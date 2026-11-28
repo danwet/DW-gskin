@@ -1465,6 +1465,7 @@ html.glas-safari .menubalk-glas {
 @media (max-width: 767px) {
   :root {
     --nav-ruimte: calc(var(--nav-hoogte) + var(--nav-onder) + 0.75rem);
-    --fab-onder: calc(var(--nav-hoogte) + var(--nav-onder) + 0.9rem);
+    /* Ruim boven de menubalk, niet er tegenaan. */
+    --fab-onder: calc(var(--nav-hoogte) + var(--nav-onder) + 1.75rem);
   }
 }

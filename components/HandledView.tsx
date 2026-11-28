@@ -7,6 +7,9 @@ import { useInbox } from "@/components/AgentInbox";
 import type { MailAssessment } from "@/lib/agent/types";
 import { PAGINA_VAK } from "@/lib/page-layout";
 
+/** Wat er staat als de inhoud van een oud bericht niet bewaard is. */
+const GEEN_INHOUD = "De inhoud van dit bericht is niet bewaard gebleven.";
+
 type GesprekBericht = {
   id: string;
   from: string;
@@ -188,6 +191,8 @@ export function HandledView() {
           onOpenChange={(open) => !open && setGekozen(null)}
           title={gekozen.subject}
           beschrijving={`${gekozen.from} · afgehandeld ${datum(afgehandeldOp(gekozen))}`}
+          // Onder de titel uitgelijnd op het midden, net als de titel zelf.
+          beschrijvingKlasse="t-meta text-center"
           className="max-w-3xl"
         >
           <div className="space-y-4">
@@ -203,7 +208,7 @@ export function HandledView() {
                         Verstuurd {datum(bericht.receivedAt)} om {tijd(bericht.receivedAt)}
                       </p>
                       <p className="mt-1 line-clamp-6 text-[13px] leading-5 whitespace-pre-line text-[var(--ink)]">
-                        {bericht.text || "(geen tekst)"}
+                        {bericht.text || GEEN_INHOUD}
                       </p>
                     </li>
                   ))}
@@ -214,7 +219,7 @@ export function HandledView() {
             <section>
               <p className="text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">De mail</p>
               <p className="mt-2 line-clamp-6 text-[13px] leading-5 whitespace-pre-line text-[var(--ink)]">
-                {mailTekst || "(geen tekst)"}
+                {mailTekst || GEEN_INHOUD}
               </p>
             </section>
 
@@ -232,7 +237,7 @@ export function HandledView() {
                           {bericht.from} · {datum(bericht.receivedAt)} {tijd(bericht.receivedAt)}
                         </p>
                         <p className="mt-1 line-clamp-4 text-[13px] leading-5 whitespace-pre-line text-[var(--ink)]">
-                          {bericht.text || "(geen tekst)"}
+                          {bericht.text || GEEN_INHOUD}
                         </p>
                       </li>
                     ))}
