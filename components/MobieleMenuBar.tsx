@@ -19,13 +19,16 @@ const TABS: { href: string; label: string; icon: NavIconNaam }[] = [
   { href: "/afgehandeld", label: "Afgehandeld", icon: "done" },
 ];
 
+/** De instellingen staan als vijfde keuze in de balk; het zijn een pagina. */
+const INSTELLINGEN = { href: "/instellingen", label: "Instellingen" };
+
 const AANTAL = TABS.length + 1;
 
-export function MobieleMenuBar({ onOpenSettings }: { onOpenSettings: () => void }) {
+export function MobieleMenuBar() {
   const pathname = usePathname();
-  const gevonden = TABS.findIndex((tab) =>
-    tab.href === "/" ? pathname === "/" : pathname.startsWith(tab.href),
-  );
+  const gevonden = pathname.startsWith(INSTELLINGEN.href)
+    ? TABS.length
+    : TABS.findIndex((tab) => (tab.href === "/" ? pathname === "/" : pathname.startsWith(tab.href)));
   // Geen enkele tab actief (zoals op /agent, dat in de instellingen zit): dan
   // staat de druppel nergens, in plaats van op de eerste.
   const index: number | null = gevonden >= 0 ? gevonden : null;
@@ -85,12 +88,16 @@ export function MobieleMenuBar({ onOpenSettings }: { onOpenSettings: () => void 
             );
           })}
 
-          <button type="button" onClick={onOpenSettings} className="menubalk-tab" aria-label="Instellingen">
+          <Link
+            href={INSTELLINGEN.href}
+            aria-current={index === TABS.length ? "page" : undefined}
+            className={`menubalk-tab ${index === TABS.length ? "is-actief" : ""}`}
+          >
             <span className="menubalk-icoon">
-              <GearIcon size={20} stroke={2} />
+              <GearIcon size={20} stroke={index === TABS.length ? 2.4 : 2} />
             </span>
-            <span className="menubalk-label">Instellingen</span>
-          </button>
+            <span className="menubalk-label">{INSTELLINGEN.label}</span>
+          </Link>
         </div>
       </div>
     </nav>

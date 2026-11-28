@@ -59,8 +59,6 @@ type AppContextValue = {
   weather: WeatherNow | null;
   weatherError: string | null;
   connections: ConnectionStatus | null;
-  settingsOpen: boolean;
-  setSettingsOpen: (open: boolean) => void;
   draft: DraftReply | null;
   setDraft: (draft: DraftReply | null) => void;
   checked: Set<string>;
@@ -129,7 +127,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [weather, setWeather] = useState<WeatherNow | null>(null);
   const [weatherError, setWeatherError] = useState<string | null>(null);
   const [connections, setConnections] = useState<ConnectionStatus | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [draft, setDraft] = useState<DraftReply | null>(null);
   const [preview, setPreview] = useState<OpenLoop | null>(null);
   const [payment, setPayment] = useState<OpenLoop | null>(null);
@@ -346,7 +343,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error("unauthorized"))))
       .then((data: ConnectionStatus) => setConnections(data))
       .catch(() => setConnections(emptyConnections));
-  }, [ready, settingsOpen]);
+  }, [ready]);
 
   const updateSettings = useCallback((patch: Partial<Settings>) => {
     setSettings((current) => {
@@ -731,8 +728,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     weather,
     weatherError,
     connections,
-    settingsOpen,
-    setSettingsOpen,
     draft,
     setDraft,
     checked,

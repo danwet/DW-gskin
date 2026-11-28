@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Modal } from "@/components/kit/modal";
+import { PageTitle } from "@/components/PageTitle";
+import { PAGINA_VAK } from "@/lib/page-layout";
 import { useApp } from "./AppProvider";
 import { opschonenHandtekening } from "@/lib/handtekening";
 
@@ -70,9 +71,15 @@ const PROVIDER_DEFAULTS: Record<string, { model: string; placeholder: string }> 
   openrouter: { model: "openai/gpt-4o-mini", placeholder: "sk-or-…" },
 };
 
-export function SettingsDialog() {
-  const { settingsOpen, setSettingsOpen, settings, updateSettings } = useApp();
+export function InstellingenView() {
+  const { settings, updateSettings } = useApp();
   const [category, setCategory] = useState<Category>("profiel");
+  // Op mobiel staan de categorieën op één doorveegbare regel; het gekozen item
+  // moet daar ook in beeld komen als je er via een andere weg komt.
+  const actieveCategorie = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    actieveCategorie.current?.scrollIntoView({ inline: "center", block: "nearest" });
+  }, [category]);
   const [server, setServer] = useState<ServerSettings | null>(null);
   const [selectedProvider, setSelectedProvider] = useState<string>("openai");
   const [apiKey, setApiKey] = useState("");
@@ -85,21 +92,11 @@ export function SettingsDialog() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // De instellingen zijn een pagina: bij het openen één keer laden.
   useEffect(() => {
-    if (!settingsOpen) return;
-    setCategory("profiel");
-    setNotice(null);
     void load();
-  }, [settingsOpen]);
-
-  useEffect(() => {
-    if (!settingsOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setSettingsOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [settingsOpen, setSettingsOpen]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function disconnectGmail() {
     setSaving(true);
@@ -179,32 +176,28 @@ export function SettingsDialog() {
     }
   }
 
-  if (!settingsOpen) return null;
-
   return (
-    <Modal
-      open
-      onOpenChange={(open) => !open && setSettingsOpen(false)}
-      title="Instellingen"
-      className="max-w-4xl"
-      vastHoogte
-    >
-      <div className="flex flex-col md:flex-row">
-        <div className="flex flex-col border-b border-hairline p-5 md:w-[220px] md:shrink-0 md:border-r md:border-b-0 md:p-6">
+    <div className={PAGINA_VAK}>
+      <PageTitle eyebrow="Dashboard" title="Instellingen" />
+      <div className="flex flex-col gap-6 md:flex-row md:gap-8">
+        <div className="flex flex-col border-b border-hairline pb-4 md:w-[220px] md:shrink-0 md:border-r md:border-b-0 md:p-6 md:pb-6">
           <nav
-            className="mt-5 flex gap-1 overflow-x-auto px-3 pt-2 pb-3 md:flex-col md:overflow-visible md:px-3 md:pt-2"
+            // Op mobiel staan de keuzes op één regel en veeg je horizontaal
+            // door de lijst; op desktop worden het gewone rijen.
+            className="flex snap-x snap-mandatory gap-1 overflow-x-auto scroll-smooth px-5 pt-1 pb-2 [scrollbar-width:none] md:mx-0 md:flex-col md:overflow-visible md:px-0 md:pt-2 md:pl-0 [&::-webkit-scrollbar]:hidden"
             aria-label="Instellingencategorieën"
           >
             {CATEGORIES.map((item) => (
               <button
                 key={item.id}
+                ref={category === item.id ? actieveCategorie : undefined}
                 type="button"
                 onClick={() => {
                   setCategory(item.id);
                   setNotice(null);
                 }}
                 aria-current={category === item.id ? "page" : undefined}
-                className={`focus-ring shrink-0 py-2.5 pr-3 pl-5 text-left text-[14px] max-md:text-[16px] !font-semibold whitespace-nowrap ${
+                className={`focus-ring shrink-0 snap-start py-2.5 pr-3 pl-5 text-left text-[14px] max-md:text-[16px] !font-semibold whitespace-nowrap ${
                   category === item.id
                     // Zelfde glas én dezelfde gedempte tint als het actieve
                     // menu-item en het actieve label in de focus-selectie.
@@ -215,14 +208,13 @@ export function SettingsDialog() {
                 {item.label}
               </button>
             ))}
-            {/* De agent heeft een eigen scherm; het menu-item daarvoor staat
+            {/* De triage heeft een eigen scherm; het menu-item daarvoor staat
                 hier, niet meer in de navigatie. */}
             <Link
               href="/agent"
-              onClick={() => setSettingsOpen(false)}
-              className="focus-ring shrink-0 rounded-full py-2.5 pr-3 pl-5 text-left text-[14px] max-md:text-[16px] !font-semibold whitespace-nowrap text-[var(--muted-app)] segment-hover hover:text-[var(--ink)]/85"
+              className="focus-ring shrink-0 snap-start rounded-full py-2.5 pr-3 pl-5 text-left text-[14px] max-md:text-[16px] !font-semibold whitespace-nowrap text-[var(--muted-app)] segment-hover hover:text-[var(--ink)]/85"
             >
-              Agent
+              Triage
             </Link>
           </nav>
         </div>
@@ -287,7 +279,7 @@ export function SettingsDialog() {
           ) : null}
         </div>
       </div>
-    </Modal>
+    </div>
   );
 }
 

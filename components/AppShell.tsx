@@ -13,7 +13,6 @@ import { DraftDialog } from "./DraftDialog";
 import { LoopPreview } from "./LoopPreview";
 import { NewMailSheet } from "./NewMailSheet";
 import { PaymentModal } from "./PaymentModal";
-import { SettingsDialog } from "./SettingsDialog";
 import { BrandMark } from "./BrandMark";
 import { MobieleMenuBar } from "./MobieleMenuBar";
 import { GearIcon, NavIcon, PanelIcon } from "./nav-iconen";
@@ -40,7 +39,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, []);
   const pathname = usePathname();
-  const { setSettingsOpen, account, settings, updateSettings, syncProgress } = useApp();
+  const { account, settings, updateSettings, syncProgress } = useApp();
 
   const pinned = settings.sidebarMode === "pinned";
   const [floatingOpen, setFloatingOpen] = useState(false);
@@ -127,7 +126,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         updateSettings({ sidebarMode: next });
         if (next === "floating") setFloatingOpen(true);
       }}
-      onOpenSettings={() => setSettingsOpen(true)}
       onNavigate={closeOverlay}
     />
   );
@@ -215,9 +213,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </svg>
       </button>
       ) : null}
-      <MobieleMenuBar onOpenSettings={() => setSettingsOpen(true)} />
+      <MobieleMenuBar />
       <NewMailSheet open={nieuweMail} onClose={() => setNieuweMail(false)} />
-      <SettingsDialog />
       <DraftDialog />
       <LoopPreview />
       <PaymentModal />
@@ -234,7 +231,6 @@ function SidebarContent({
   syncProgress,
   pinned,
   onTogglePinned,
-  onOpenSettings,
   onNavigate,
 }: {
   pathname: string;
@@ -245,7 +241,6 @@ function SidebarContent({
   syncProgress: SyncProgressView | null;
   pinned: boolean;
   onTogglePinned: () => void;
-  onOpenSettings: () => void;
   onNavigate: () => void;
 }) {
   // Two phases, two counters: fetching mail, then judging it. Showing the fetch
@@ -328,14 +323,14 @@ function SidebarContent({
             <span className="block truncate text-[14px] font-medium leading-tight max-md:text-[15px]">{accountLabel || "Account"}</span>
             <span className="block truncate text-[12px] text-[var(--muted)] max-md:text-[13px]">{email || "Geen e-mail"}</span>
           </span>
-          <button
-            type="button"
-            onClick={onOpenSettings}
+          <Link
+            href="/instellingen"
+            onClick={onNavigate}
             aria-label="Instellingen openen"
             className="focus-ring relative z-10 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--glass-bg-soft)]"
           >
             <GearIcon />
-          </button>
+          </Link>
         </div>
 
         <form action={signOutOfDashboard} className="mt-2 px-1">
