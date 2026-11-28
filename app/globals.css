@@ -1204,19 +1204,6 @@ html.glas-safari .glas-balk {
   display: none;
 }
 
-@property --randkleur {
-  syntax: "<color>";
-  inherits: true;
-  initial-value: #f2f2f2;
-}
-
-/* Het canvas en de vaste rand volgen dezelfde tussenkleur per frame. */
-@media (max-width: 767px) and (prefers-reduced-motion: no-preference) {
-  html {
-    transition: --randkleur 160ms ease-out;
-  }
-}
-
 @media (max-width: 767px) {
   html {
     --bovenmarge: env(safe-area-inset-top, 0px);
