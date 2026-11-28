@@ -41,7 +41,7 @@ function formatRunTime(iso: string | null | undefined): string {
 const dtClass = "text-[11px] font-medium tracking-[0.14em] text-[var(--muted)]";
 const ddClass = "mt-1 text-[16px] font-semibold text-[var(--ink)]";
 
-export function AgentView() {
+export function AgentView({ ingebed = false }: { ingebed?: boolean } = {}) {
   const { ready, now, refresh, refreshing } = useApp();
   const { meta: rawMeta, model, gmail } = useInbox();
   // De log volgt de hoogte van "Laatste run": even hoog, met eigen scroll.
@@ -82,8 +82,9 @@ export function AgentView() {
   const active = connected;
 
   return (
-    <div className={PAGINA_VAK}>
-      <PageTitle eyebrow="Agent" title="Mail agent" />
+    <div className={ingebed ? "" : PAGINA_VAK}>
+      {/* Ingebed in de instellingen staat de titel daar al boven. */}
+      {ingebed ? null : <PageTitle eyebrow="Agent" title="Mail agent" />}
 
       <div className="space-y-4">
         <section className="glass-panel rounded-[22px] p-5">

@@ -53,6 +53,10 @@ async function status(userId: string, origin: string, email: string) {
     email: {
       signature: config.emailSignature,
     },
+    profile: {
+      displayName: config.displayName,
+      emailName: config.emailName,
+    },
   };
 }
 
@@ -79,6 +83,8 @@ export async function PUT(request: Request) {
   }
   if (body.fixtureStage === 1 || body.fixtureStage === 2) patch.fixtureStage = body.fixtureStage;
   if (typeof body.emailSignature === "string") patch.emailSignature = body.emailSignature;
+  if (typeof body.displayName === "string") patch.displayName = body.displayName;
+  if (typeof body.emailName === "string") patch.emailName = body.emailName;
   
   if (typeof body.defaultProvider === "string" && body.defaultProvider in { openai: 0, anthropic: 0, gemini: 0, openrouter: 0 }) {
     patch.defaultProvider = body.defaultProvider as ProviderId;

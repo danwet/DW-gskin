@@ -29,6 +29,9 @@ export type AgentConfig = {
   mailAgentSource: MailSource;
   fixtureStage: 1 | 2;
   emailSignature: string;
+  /** Hoe de gebruiker aangesproken wordt en ondertekent; hoort bij het profiel. */
+  displayName: string;
+  emailName: string;
 };
 
 function filePath() {
@@ -146,6 +149,8 @@ export async function loadAgentConfig(): Promise<AgentConfig> {
     mailAgentSource: pickSource(file.mailAgentSource ?? process.env.MAIL_AGENT_SOURCE),
     fixtureStage: file.fixtureStage === 2 || process.env.MAIL_AGENT_FIXTURE_STAGE === "2" ? 2 : 1,
     emailSignature: typeof file.emailSignature === "string" ? file.emailSignature : "",
+    displayName: typeof file.displayName === "string" ? file.displayName : "",
+    emailName: typeof file.emailName === "string" ? file.emailName : "",
   };
 }
 

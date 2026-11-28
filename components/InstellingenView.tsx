@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { PageTitle } from "@/components/PageTitle";
+import { AgentView } from "@/components/AgentView";
 import { PAGINA_VAK } from "@/lib/page-layout";
 import { useApp } from "./AppProvider";
 import { opschonenHandtekening } from "@/lib/handtekening";
@@ -46,15 +46,17 @@ type ServerSettings = {
   agentApiKey: boolean;
   mail: { source: "auto" | "fixtures" | "gmail"; fixtureStage: 1 | 2 };
   email: { signature: string };
+  profile: { displayName: string; emailName: string };
 };
 
-type Category = "profiel" | "agents" | "verbindingen" | "server";
+type Category = "profiel" | "triage" | "mail" | "ai" | "status";
 
 const CATEGORIES: { id: Category; label: string }[] = [
   { id: "profiel", label: "Profiel" },
-  { id: "agents", label: "Agents" },
-  { id: "verbindingen", label: "Verbindingen" },
-  { id: "server", label: "Server & agent" },
+  { id: "triage", label: "Triage" },
+  { id: "mail", label: "Mail" },
+  { id: "ai", label: "Agent" },
+  { id: "status", label: "Status" },
 ];
 
 const PROVIDER_OPTIONS: { id: string; label: string }[] = [
@@ -72,7 +74,11 @@ const PROVIDER_DEFAULTS: Record<string, { model: string; placeholder: string }> 
 };
 
 export function InstellingenView() {
-  const { settings, updateSettings } = useApp();
+  const { settings, updateSettings, account } = useApp();
+  // De namen staan in de database (naast de rest van de instellingen). Lokaal
+  // houden we ze bij zodat je meteen ziet wat je typt.
+  const [profiel, setProfiel] = useState({ displayName: "", emailName: "" });
+  const profielOpgeslagen = useRef({ displayName: "", emailName: "" });
   const [category, setCategory] = useState<Category>("profiel");
   // Op mobiel staan de categorieën op één doorveegbare regel; het gekozen item
   // moet daar ook in beeld komen als je er via een andere weg komt.
@@ -87,10 +93,15 @@ export function InstellingenView() {
   const [providerEnabled, setProviderEnabled] = useState(false);
   const [gmailToken, setGmailToken] = useState("");
   const [signature, setSignature] = useState("");
-  const [mailSource, setMailSource] = useState<ServerSettings["mail"]["source"]>("auto");
-  const [fixtureStage, setFixtureStage] = useState<1 | 2>(1);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+
+  // Een link als /instellingen?categorie=triage opent meteen dat blok. Pas na
+  // de eerste render, zodat de server en de client dezelfde HTML geven.
+  useEffect(() => {
+    const gekozen = new URLSearchParams(window.location.search).get("categorie");
+    if (gekozen && CATEGORIES.some((item) => item.id === gekozen)) setCategory(gekozen as Category);
+  }, []);
 
   // De instellingen zijn een pagina: bij het openen één keer laden.
   useEffect(() => {
@@ -126,9 +137,11 @@ export function InstellingenView() {
             : Object.keys(data.providers)[0] || "openai";
         setSelectedProvider(preferred);
         applyProviderToForm(preferred, data.providers[preferred]);
-        setMailSource(data.mail.source);
-        setFixtureStage(data.mail.fixtureStage);
         setSignature(data.email.signature);
+        const naam = (data.profile?.emailName ?? "").trim() || (account?.name ?? "").trim();
+        const roep = (data.profile?.displayName ?? "").trim() || (account?.name ?? "").trim().split(/\s+/)[0] || "";
+        setProfiel({ displayName: roep, emailName: naam });
+        profielOpgeslagen.current = { displayName: roep, emailName: naam };
       }
     } catch {
       setNotice("Instellingen konden niet worden geladen.");
@@ -163,8 +176,6 @@ export function InstellingenView() {
       setModel(provider.model);
       setApiKey("");
       setProviderEnabled(provider.enabled);
-      setMailSource(data.mail.source);
-      setFixtureStage(data.mail.fixtureStage);
       if (data.email) setSignature(data.email.signature);
       setNotice(okMessage);
       setApiKey("");
@@ -176,6 +187,48 @@ export function InstellingenView() {
     }
   }
 
+  // Na het typen opslaan: dezelfde waarden, maar dan in de database.
+  useEffect(() => {
+    if (profiel.displayName === profielOpgeslagen.current.displayName && profiel.emailName === profielOpgeslagen.current.emailName) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      profielOpgeslagen.current = profiel;
+      void fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayName: profiel.displayName, emailName: profiel.emailName }),
+      });
+      // De rest van de app leest de naam uit de gedeelde instellingen.
+      updateSettings({ displayName: profiel.displayName, emailName: profiel.emailName });
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [profiel, updateSettings]);
+
+  const categorieKnop = (item: (typeof CATEGORIES)[number]) => (
+    <button
+      key={item.id}
+      ref={category === item.id ? actieveCategorie : undefined}
+      type="button"
+      onClick={() => {
+        setCategory(item.id);
+        setNotice(null);
+      }}
+      aria-current={category === item.id ? "page" : undefined}
+      // Symmetrische marge: het actieve pilletje moet de tekst in het midden
+      // hebben, anders lijkt het label scheef in de knop te staan.
+      className={`focus-ring shrink-0 snap-start px-2.5 py-2.5 text-center text-[14px] max-md:text-[16px] !font-semibold whitespace-nowrap ${
+        category === item.id
+          // Zelfde glas én dezelfde gedempte tint als het actieve menu-item en
+          // het actieve label in de focus-selectie.
+          ? "btn-primary menu-actief !text-[var(--ink)] rounded-full"
+          : "segment-hover rounded-full text-[var(--muted-app)] hover:text-[var(--ink)]/85"
+      }`}
+    >
+      {item.label}
+    </button>
+  );
+
   return (
     <div className={PAGINA_VAK}>
       <PageTitle eyebrow="Dashboard" title="Instellingen" />
@@ -184,44 +237,46 @@ export function InstellingenView() {
           <nav
             // Op mobiel staan de keuzes op één regel en veeg je horizontaal
             // door de lijst; op desktop worden het gewone rijen.
-            className="flex snap-x snap-mandatory gap-1 overflow-x-auto scroll-smooth px-5 pt-1 pb-2 [scrollbar-width:none] md:mx-0 md:flex-col md:overflow-visible md:px-0 md:pt-2 md:pl-0 [&::-webkit-scrollbar]:hidden"
+            className="overflow-x-auto scroll-smooth pt-1 pb-2 [scrollbar-width:none] md:overflow-visible md:pt-2 [&::-webkit-scrollbar]:hidden"
             aria-label="Instellingencategorieën"
           >
-            {CATEGORIES.map((item) => (
-              <button
-                key={item.id}
-                ref={category === item.id ? actieveCategorie : undefined}
-                type="button"
-                onClick={() => {
-                  setCategory(item.id);
-                  setNotice(null);
-                }}
-                aria-current={category === item.id ? "page" : undefined}
-                className={`focus-ring shrink-0 snap-start py-2.5 pr-3 pl-5 text-left text-[14px] max-md:text-[16px] !font-semibold whitespace-nowrap ${
-                  category === item.id
-                    // Zelfde glas én dezelfde gedempte tint als het actieve
-                    // menu-item en het actieve label in de focus-selectie.
-                    ? "btn-primary menu-actief !text-[var(--ink)] rounded-full"
-                    : "segment-hover rounded-full text-[var(--muted-app)] hover:text-[var(--ink)]/85"
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
-            {/* De triage heeft een eigen scherm; het menu-item daarvoor staat
-                hier, niet meer in de navigatie. */}
-            <Link
-              href="/agent"
-              className="focus-ring shrink-0 snap-start rounded-full py-2.5 pr-3 pl-5 text-left text-[14px] max-md:text-[16px] !font-semibold whitespace-nowrap text-[var(--muted-app)] segment-hover hover:text-[var(--ink)]/85"
-            >
-              Triage
-            </Link>
+            {/* Gecentreerd als het past, scrollbaar als het niet past. */}
+            <div className="flex w-max min-w-full snap-x snap-mandatory justify-center gap-0.5 md:w-full md:min-w-0 md:flex-col md:gap-1">
+              {CATEGORIES.map(categorieKnop)}
+            </div>
           </nav>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-5 md:p-6">
-          {category === "profiel" ? <ProfileSection settings={settings} updateSettings={updateSettings} /> : null}
-          {category === "agents" ? (
+          {category === "profiel" ? (
+            <ProfileSection
+              settings={settings}
+              updateSettings={updateSettings}
+              profiel={profiel}
+              setProfiel={(patch) => setProfiel((huidig) => ({ ...huidig, ...patch }))}
+            />
+          ) : null}
+          {category === "triage" ? <AgentView ingebed /> : null}
+          {category === "mail" ? (
+            <ServerSection
+              server={server}
+              koppelingen={
+                <ConnectionsSection
+                  server={server}
+                  gmailToken={gmailToken}
+                  setGmailToken={setGmailToken}
+                  signature={signature}
+                  setSignature={setSignature}
+                  saving={saving}
+                  zonderTitel
+                  onDisconnect={() => void disconnectGmail()}
+                  onSaveGmail={() => void save({ gmailRefreshToken: gmailToken }, "Gmail-token opgeslagen (server-side).")}
+                  onSaveSignature={() => void save({ emailSignature: signature }, "E-mailhandtekening opgeslagen.")}
+                />
+              }
+            />
+          ) : null}
+          {category === "ai" ? (
             <AgentsSection
               server={server}
               selectedProvider={selectedProvider}
@@ -250,30 +305,7 @@ export function InstellingenView() {
               }
             />
           ) : null}
-          {category === "verbindingen" ? (
-            <ConnectionsSection
-              server={server}
-              gmailToken={gmailToken}
-              setGmailToken={setGmailToken}
-              signature={signature}
-              setSignature={setSignature}
-              saving={saving}
-              onDisconnect={() => void disconnectGmail()}
-              onSaveGmail={() => void save({ gmailRefreshToken: gmailToken }, "Gmail-token opgeslagen (server-side).")}
-              onSaveSignature={() => void save({ emailSignature: signature }, "E-mailhandtekening opgeslagen.")}
-            />
-          ) : null}
-          {category === "server" ? (
-            <ServerSection
-              server={server}
-              mailSource={mailSource}
-              setMailSource={setMailSource}
-              fixtureStage={fixtureStage}
-              setFixtureStage={setFixtureStage}
-              saving={saving}
-              onSave={() => void save({ mailAgentSource: mailSource, fixtureStage }, "Agent-instellingen opgeslagen.")}
-            />
-          ) : null}
+          {category === "status" ? <OpslagSection server={server} /> : null}
           {notice ? (
             <p className="mt-4 rounded-xl bg-[var(--blue-soft)] px-3 py-2 text-[13px] text-[var(--blue)]">{notice}</p>
           ) : null}
@@ -295,75 +327,91 @@ function SectionTitle({ title, hint }: { title: string; hint?: string }) {
 function ProfileSection({
   settings,
   updateSettings,
+  profiel,
+  setProfiel,
 }: {
   settings: ReturnType<typeof useApp>["settings"];
   updateSettings: ReturnType<typeof useApp>["updateSettings"];
+  profiel: { displayName: string; emailName: string };
+  setProfiel: (patch: Partial<{ displayName: string; emailName: string }>) => void;
 }) {
   return (
     <section>
-      <SectionTitle title="Profiel" hint="Hoe Dashboard jou aanspreekt en hoe het eruitziet." />
-      <div className="space-y-5">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Volledige naam (voor e-mail)">
-            <input
-              value={settings.emailName}
-              onChange={(event) => updateSettings({ emailName: event.target.value })}
-              placeholder="John Doe"
-              className={inputClass}
-            />
-          </Field>
-          <Field label="Roepnaam">
-            <input
-              value={settings.displayName}
-              onChange={(event) => updateSettings({ displayName: event.target.value })}
-              placeholder="John"
-              className={inputClass}
-            />
-          </Field>
+      <SectionTitle title="Profiel" />
+      <div className="space-y-8">
+        <div>
+          <Gruppekop>Over jou</Gruppekop>
+          {/* Roepnaam staat naast de volledige naam, ook op mobiel. */}
+          <div className="mt-4 grid grid-cols-2 gap-4">
+            <Field label="Volledige naam">
+              <input
+                value={profiel.emailName}
+                onChange={(event) => setProfiel({ emailName: event.target.value })}
+                placeholder="John Doe"
+                className={inputClass}
+              />
+            </Field>
+            <Field label="Roepnaam">
+              <input
+                value={profiel.displayName}
+                onChange={(event) => setProfiel({ displayName: event.target.value })}
+                placeholder="John"
+                className={inputClass}
+              />
+            </Field>
+          </div>
         </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Weergave">
-            <select
-              value={settings.theme}
-              onChange={(event) => updateSettings({ theme: event.target.value as typeof settings.theme })}
-              className={inputClass}
-            >
-              <option value="system">Systeem</option>
-              <option value="light">Licht</option>
-              <option value="dark">Donker</option>
-            </select>
-          </Field>
-          <Field label="Temperatuur">
-            <select
-              value={settings.units}
-              onChange={(event) => updateSettings({ units: event.target.value as typeof settings.units })}
-              className={inputClass}
-            >
-              <option value="c">Celsius</option>
-              <option value="f">Fahrenheit</option>
-            </select>
-          </Field>
+
+        {/* Lijn tussen de twee groepen: het zijn twee onderwerpen. */}
+        <div className="border-t border-hairline pt-6">
+          <Gruppekop>Algemeen</Gruppekop>
+          {/* Weergave en temperatuur staan ook op mobiel naast elkaar. */}
+          <div className="mt-4 grid grid-cols-2 gap-4">
+            <Field label="Weergave">
+              <select
+                value={settings.theme}
+                onChange={(event) => updateSettings({ theme: event.target.value as typeof settings.theme })}
+                className={inputClass}
+              >
+                <option value="system">Systeem</option>
+                <option value="light">Licht</option>
+                <option value="dark">Donker</option>
+              </select>
+            </Field>
+            <Field label="Temperatuur">
+              <select
+                value={settings.units}
+                onChange={(event) => updateSettings({ units: event.target.value as typeof settings.units })}
+                className={inputClass}
+              >
+                <option value="c">Celsius</option>
+                <option value="f">Fahrenheit</option>
+              </select>
+            </Field>
+          </div>
+          <div className="mt-4">
+            <Field label="Weerlocatie">
+              <select
+                value={settings.locationMode}
+                onChange={(event) =>
+                  updateSettings({ locationMode: event.target.value as typeof settings.locationMode })
+                }
+                className={inputClass}
+              >
+                <option value="auto">Detecteer waar ik ben</option>
+                <option value="city">Gebruik een stad</option>
+              </select>
+              {settings.locationMode === "city" ? (
+                <input
+                  value={settings.city}
+                  placeholder="Stadsnaam"
+                  onChange={(event) => updateSettings({ city: event.target.value })}
+                  className={`${inputClass} mt-2`}
+                />
+              ) : null}
+            </Field>
+          </div>
         </div>
-        <Field label="Weerlocatie">
-          <select
-            value={settings.locationMode}
-            onChange={(event) =>
-              updateSettings({ locationMode: event.target.value as typeof settings.locationMode })
-            }
-            className={inputClass}
-          >
-            <option value="auto">Detecteer waar ik ben</option>
-            <option value="city">Gebruik een stad</option>
-          </select>
-          {settings.locationMode === "city" ? (
-            <input
-              value={settings.city}
-              placeholder="Stadsnaam"
-              onChange={(event) => updateSettings({ city: event.target.value })}
-              className={`${inputClass} mt-2`}
-            />
-          ) : null}
-        </Field>
       </div>
     </section>
   );
@@ -400,7 +448,7 @@ function AgentsSection({
   return (
     <section>
       <SectionTitle
-        title="Agents"
+        title="Agent"
         hint="Kies een AI-provider en configureer de API-sleutel en model. De sleutels worden alleen op de server opgeslagen."
       />
       <div className="space-y-5">
@@ -468,6 +516,7 @@ function ConnectionsSection({
   signature,
   setSignature,
   saving,
+  zonderTitel = false,
   onDisconnect,
   onSaveGmail,
   onSaveSignature,
@@ -478,6 +527,8 @@ function ConnectionsSection({
   signature: string;
   setSignature: (v: string) => void;
   saving: boolean;
+  /** In "Mail & AI" staat de kop al boven dit blok. */
+  zonderTitel?: boolean;
   onDisconnect: () => void;
   onSaveGmail: () => void;
   onSaveSignature: () => void;
@@ -485,7 +536,9 @@ function ConnectionsSection({
   const connection = server?.gmail.connection ?? null;
   return (
     <section>
-      <SectionTitle title="Verbindingen" hint="Google Agenda loopt via je Google-login. Gmail op de achtergrond heeft een apart server-token nodig." />
+      {zonderTitel ? null : (
+        <SectionTitle title="Verbindingen" hint="Google Agenda loopt via je Google-login. Gmail op de achtergrond heeft een apart server-token nodig." />
+      )}
       <div className="space-y-4">
         <div className="rounded-2xl border border-[var(--line)] px-4 py-3">
           <div className="flex items-center justify-between gap-3">
@@ -578,82 +631,116 @@ function ConnectionsSection({
 
 function ServerSection({
   server,
-  mailSource,
-  setMailSource,
-  fixtureStage,
-  setFixtureStage,
-  saving,
-  onSave,
+  koppelingen,
 }: {
   server: ServerSettings | null;
-  mailSource: ServerSettings["mail"]["source"];
-  setMailSource: (v: ServerSettings["mail"]["source"]) => void;
-  fixtureStage: 1 | 2;
-  setFixtureStage: (v: 1 | 2) => void;
-  saving: boolean;
-  onSave: () => void;
+  /** De koppelingen staan in hetzelfde blok, onder de kop. */
+  koppelingen?: React.ReactNode;
 }) {
   return (
     <section>
-      <SectionTitle title="Server & agent" hint="Status en bron van de achtergrondverwerking." />
+      <SectionTitle title="Mail" hint="De koppeling met Gmail, je agenda en de handtekening onder je mails." />
       <div className="space-y-5">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Mailbron">
-            <select
-              value={mailSource}
-              onChange={(event) => setMailSource(event.target.value as ServerSettings["mail"]["source"])}
-              className={inputClass}
-            >
-              <option value="auto">Automatisch</option>
-              <option value="fixtures">Testdata</option>
-              <option value="gmail">Gmail</option>
-            </select>
-          </Field>
-          <Field label="Testdata-fase">
-            <select value={fixtureStage} onChange={(event) => setFixtureStage(Number(event.target.value) as 1 | 2)} className={inputClass}>
-              <option value={1}>1 · factuur zonder herinnering</option>
-              <option value={2}>2 · met herinnering</option>
-            </select>
-          </Field>
-        </div>
-        <button type="button" onClick={onSave} disabled={saving} className={primaryClass}>
-          Agent-instellingen opslaan
-        </button>
-
-        <div className="space-y-2 rounded-2xl border border-[var(--line)] px-4 py-3 text-[13px]">
-          <p className="text-[11px] font-semibold tracking-[0.12em] text-[var(--muted)]">OPSLAG (SUPABASE)</p>
-          <Status
-            dot={server?.supabase.configured === true}
-            label={server?.supabase.configured ? "Supabase geconfigureerd" : "Niet geconfigureerd — lokale bestanden"}
-          />
-          {server && !server.supabase.configured && server.supabase.missing.length > 0 ? (
-            <p className="text-[12px] leading-5 text-[var(--muted)]">
-              Ontbreekt: <span className="font-mono">{server.supabase.missing.join(", ")}</span>
-            </p>
-          ) : null}
-          <Status dot={server?.supabase.settingsReady === true} label="Tabel dw_agent_settings" />
-          <Status dot={server?.supabase.agentStateReady === true} label="Tabel dw_agent_state" />
-          <Status
-            dot={server?.supabase.gmailReady === true}
-            label={server?.supabase.gmailReady ? "Gmail-tabellen (migrate-gmail.sql)" : "Gmail-tabellen ontbreken (migrate-gmail.sql)"}
-          />
-          <Status dot={server?.supabase.userStateReady === true} label="Tabel dw_user_state" />
-          <Status dot={server?.supabase.scanBucketReady === true} label="Bucket voor scans" />
-          {server && server.supabase.configured && !server.supabase.agentStateReady ? (
-            <p className="pt-1 text-[12px] leading-5 text-[var(--muted)]">
-              De tabellen ontbreken. Draai <span className="font-mono">supabase/migrate-nextauth.sql</span> in de
-              Supabase SQL Editor; zonder die tabellen worden de demo-kaarten niet bewaard.
-            </p>
-          ) : null}
-        </div>
-
-        <div className="space-y-2 rounded-2xl border border-[var(--line)] px-4 py-3 text-[13px]">
-          <Status dot={server?.cronSecret === true} label="CRON_SECRET op de server" />
-          <Status dot={server?.agentApiKey === true} label="AGENT_API_KEY op de server" />
-          <Status dot={server?.auth.secretSet === true} label="AUTH_SECRET op de server" />
-        </div>
+        {koppelingen}
       </div>
     </section>
+  );
+}
+
+/**
+ * Waar de gegevens staan en wie de agent mag starten. Los van de mail zelf: dit
+ * gaat over de server, niet over de inhoud.
+ */
+function OpslagSection({ server }: { server: ServerSettings | null }) {
+  const supabase = server?.supabase;
+  const klaar = supabase?.configured === true;
+  const tabellen = [supabase?.agentStateReady, supabase?.settingsReady, supabase?.userStateReady];
+  const tabellenKlaar = tabellen.every(Boolean);
+  const gmailKlaar = supabase?.gmailReady === true;
+  const bucketKlaar = supabase?.scanBucketReady === true;
+
+  return (
+    <section>
+      <SectionTitle title="Opslag & cron" hint="Waar de gegevens staan en wie de agent mag starten." />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Tegel
+          label="SUPABASE"
+          waarde={klaar ? "Verbonden" : "Niet geconfigureerd"}
+          detail={klaar ? "Gegevens blijven bewaard tussen runs" : supabase?.missing.join(", ") || "Sleutels ontbreken"}
+          ok={klaar}
+        />
+        <Tegel
+          label="TABELLEN"
+          waarde={tabellenKlaar ? "Aanwezig" : "Ontbreken"}
+          detail={tabellenKlaar ? "dw_agent_state · dw_agent_settings · dw_user_state" : "Draai de migraties uit supabase/"}
+          ok={tabellenKlaar}
+        />
+        <Tegel
+          label="GMAIL"
+          waarde={gmailKlaar ? "Tabellen aanwezig" : "Tabellen ontbreken"}
+          detail={gmailKlaar ? "Berichten, imports en voorstellen" : "Draai supabase/migrate-gmail.sql"}
+          ok={gmailKlaar}
+        />
+        <Tegel
+          label="SCANS"
+          waarde={bucketKlaar ? "Bucket aanwezig" : "Geen bucket"}
+          detail="Voor geüploade factuurfoto's"
+          ok={bucketKlaar}
+        />
+        <Tegel
+          label="CRON"
+          waarde={server?.cronSecret ? "Beveiligd" : "Open in ontwikkeling"}
+          detail={server?.cronSecret ? "Alleen met het juiste token" : "Zet CRON_SECRET in .env.local"}
+          ok={server?.cronSecret === true}
+        />
+        <Tegel
+          label="SESSIE"
+          waarde={server?.auth.secretSet ? "Ondertekend" : "Geen AUTH_SECRET"}
+          detail={server?.auth.url ?? "AUTH_URL niet gezet"}
+          ok={server?.auth.secretSet === true}
+        />
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border border-[var(--line)] px-4 py-3 text-[12px] text-[var(--muted)]">
+        <span className="font-semibold text-[var(--ink)]">Agentschema</span>
+        <span className="font-mono text-[11px]">POST /api/cron/triage</span>
+        <span>·</span>
+        <span className="font-mono text-[11px]">Authorization: Bearer &lt;CRON_SECRET&gt;</span>
+      </div>
+    </section>
+  );
+}
+
+/** Eén statuskaartje: label, stand en een regel uitleg. */
+function Tegel({ label, waarde, detail, ok }: { label: string; waarde: string; detail: string; ok: boolean }) {
+  return (
+    <div
+      className="rounded-2xl border px-4 py-3"
+      // Een lichte tint van dezelfde kleur als het lampje: zo lees je in één
+      // oogopslag wat er wel en niet staat, zonder extra iconen.
+      style={{
+        borderColor: ok ? "color-mix(in srgb, var(--dot-green) 26%, var(--line))" : "color-mix(in srgb, var(--dot-orange) 34%, var(--line))",
+        background: ok ? "color-mix(in srgb, var(--dot-green) 6%, transparent)" : "color-mix(in srgb, var(--dot-orange) 7%, transparent)",
+      }}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-[10.5px] font-semibold tracking-[0.14em] text-[var(--muted)]">{label}</p>
+        <span
+          aria-hidden
+          className="h-1.5 w-1.5 shrink-0 rounded-full"
+          style={{ background: ok ? "var(--dot-green)" : "var(--dot-orange)" }}
+        />
+      </div>
+      <p className="mt-1 text-[14px] font-semibold text-[var(--ink)]">{waarde}</p>
+      <p className="mt-0.5 text-[12px] leading-5 text-[var(--muted)]">{detail}</p>
+    </div>
+  );
+}
+
+/** Klein kopje boven een groep velden, zoals in de statuskaartjes. */
+function Gruppekop({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="text-[10.5px] font-semibold tracking-[0.14em] text-[var(--muted)] uppercase">{children}</p>
   );
 }
 
