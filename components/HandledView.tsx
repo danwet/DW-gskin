@@ -112,55 +112,47 @@ export function HandledView() {
       ) : rijen.length === 0 ? (
         <p className="text-[14px] text-[var(--muted)]">Nog niets afgehandeld.</p>
       ) : (
-        <div className="mb-5 overflow-hidden rounded-2xl border border-[var(--line)]">
-          <table className="w-full border-collapse text-left">
-            <thead>
-              <tr className="bg-[var(--bg)] text-[11px] tracking-[0.12em] text-[var(--muted)] uppercase">
-                <th className="px-4 py-2.5 font-medium">Afzender</th>
-                <th className="px-4 py-2.5 font-medium">Onderwerp</th>
-                <th className="hidden px-4 py-2.5 font-medium md:table-cell">Soort</th>
-                {/* Op mobiel heet deze kolom "Datum" en staat er 27/11; op
-                    desktop blijft het "Afgehandeld" met de volledige datum. */}
-                <th className="px-4 py-2.5 text-right font-medium">
-                  <span className="md:hidden">Datum</span>
-                  <span className="hidden md:inline">Afgehandeld</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {zichtbaar.map((item) => (
-                <tr
-                  key={item.conversationId}
+        <div className="mb-5">
+          {/* Twee regels per bericht: het onderwerp, en daaronder de afzender
+              met de datum waarop het is afgehandeld. */}
+          <ul className="divide-y divide-[var(--line)] border-t border-[var(--line)]">
+            {zichtbaar.map((item) => (
+              <li key={item.conversationId}>
+                <button
+                  type="button"
                   onClick={() => setGekozen(item)}
-                  className="cursor-pointer border-t border-[var(--line)] align-top transition-colors hover:bg-[var(--bg)]"
+                  className="focus-ring group flex w-full flex-col gap-1 py-3.5 text-left transition-colors hover:bg-[var(--glass-bg-soft)]"
                 >
-                  <td className="px-4 py-3 text-[13px] text-[var(--ink)]">
-                    {item.from}
-                  </td>
-                  <td className="px-4 py-3">
-                    <p className="line-clamp-1 text-[14px] font-medium text-[var(--ink)]">
+                  <span className="flex items-baseline justify-between gap-3">
+                    <span className="truncate text-[15px] font-medium text-[var(--ink)] max-md:text-[16px]">
                       {item.shortSubject || item.subject}
-                    </p>
-                    {item.invoice?.invoiceNumber ? (
-                      // Het factuurnummer hoort zichtbaar te zijn: daar zoek je
-                      // een factuur later op terug.
-                      <p className="mt-0.5 truncate text-[12px] text-[var(--muted)]">{item.invoice.invoiceNumber}</p>
+                    </span>
+                    {/* Alleen als het iets toevoegt: bij bijna alles staat hier
+                        anders hetzelfde woord en dan leest het als ruis. */}
+                    {soortLabel(item) !== "Gearchiveerd" && soortLabel(item) !== "Afgehandeld" ? (
+                      <span className="shrink-0 text-[10.5px] font-semibold tracking-[0.1em] text-[var(--muted)] uppercase">
+                        {soortLabel(item)}
+                      </span>
                     ) : null}
-                  </td>
-                  <td className="hidden px-4 py-3 text-[13px] text-[var(--muted)] md:table-cell">{soortLabel(item)}</td>
-                  <td className="px-4 py-3 text-right text-[13px] whitespace-nowrap text-[var(--muted)]">
-                    <span className="md:hidden">{datumKort(afgehandeldOp(item))}</span>
-                    <span className="hidden md:inline">{datum(afgehandeldOp(item))}</span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  </span>
+                  <span className="flex items-baseline justify-between gap-3">
+                    <span className="truncate text-[12.5px] text-[var(--muted)] max-md:text-[13.5px]">
+                      {item.from}
+                      {item.invoice?.invoiceNumber ? ` · ${item.invoice.invoiceNumber}` : ""}
+                    </span>
+                    <span className="shrink-0 text-[12px] text-[var(--muted)] tabular-nums max-md:text-[13px]">
+                      {datum(afgehandeldOp(item))}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
 
           {/* De paginering staat er altijd, ook bij één pagina: dan zie je ten
               minste hoeveel items er zijn en dat de pijlen niets meer doen. */}
           {rijen.length > 0 ? (
-            <div className="flex items-center justify-between gap-3 border-t border-[var(--line)] px-4 py-2.5">
+            <div className="mt-3 flex items-center justify-between gap-3">
               <p className="text-[12px] text-[var(--muted)]">
                 {huidige * PER_PAGINA + 1}–{Math.min(rijen.length, (huidige + 1) * PER_PAGINA)} van {rijen.length}
               </p>

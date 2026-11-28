@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { motion } from "framer-motion";
 import { PageTitle } from "@/components/PageTitle";
 import { AgentView } from "@/components/AgentView";
 import { SelectorPill } from "@/components/kit/selector-pill";
@@ -82,8 +83,6 @@ export function InstellingenView() {
   const [profiel, setProfiel] = useState({ displayName: "", emailName: "" });
   const profielOpgeslagen = useRef({ displayName: "", emailName: "" });
   const [category, setCategory] = useState<Category>("profiel");
-  // Op mobiel staan de categorieën op één doorveegbare regel; het gekozen item
-  // moet daar ook in beeld komen als je er via een andere weg komt.
   const [server, setServer] = useState<ServerSettings | null>(null);
   const [selectedProvider, setSelectedProvider] = useState<string>("openai");
   const [apiKey, setApiKey] = useState("");
@@ -93,6 +92,12 @@ export function InstellingenView() {
   const [signature, setSignature] = useState("");
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // Vegen over de inhoud wisselt van onderdeel, net als onder de focus-
+  // selector: op een telefoon sneller dan mikken op de pill.
+  const [veegRichting, setVeegRichting] = useState<1 | -1>(1);
+  const veegStart = useRef<{ x: number; y: number } | null>(null);
+  const veegDx = useRef(0);
+  const wisselRef = useRef<(richting: 1 | -1) => void>(() => undefined);
 
   // Een link als /instellingen?categorie=triage opent meteen dat blok. Pas na
   // de eerste render, zodat de server en de client dezelfde HTML geven.
@@ -203,6 +208,69 @@ export function InstellingenView() {
     return () => window.clearTimeout(timer);
   }, [profiel, updateSettings]);
 
+  const wissel = (richting: 1 | -1) => {
+    const nu = CATEGORIES.findIndex((item) => item.id === category);
+    const volgende = CATEGORIES[Math.min(CATEGORIES.length - 1, Math.max(0, nu + richting))];
+    if (!volgende || volgende.id === category) return;
+    setVeegRichting(richting);
+    setCategory(volgende.id);
+    setNotice(null);
+  };
+  wisselRef.current = wissel;
+
+  useEffect(() => {
+    const vlak = document.querySelector("main");
+    if (!vlak) return;
+    if (!window.matchMedia("(max-width: 767px)").matches) return;
+
+    const start = (event: TouchEvent) => {
+      const doel = event.target as Element | null;
+      // In een veld of een sheet niet meedoen: daar wil je typen of scrollen.
+      if (doel?.closest?.('[role="dialog"], input, textarea, select, [data-geen-veeg]')) {
+        veegStart.current = null;
+        return;
+      }
+      const raak = event.touches[0];
+      if (raak.clientX <= 18 || raak.clientX >= window.innerWidth - 18) {
+        veegStart.current = null;
+        return;
+      }
+      veegStart.current = { x: raak.clientX, y: raak.clientY };
+      veegDx.current = 0;
+    };
+    const schuif = (event: TouchEvent) => {
+      const begin = veegStart.current;
+      if (!begin) return;
+      const raak = event.touches[0];
+      const dx = raak.clientX - begin.x;
+      const dy = raak.clientY - begin.y;
+      if (Math.abs(dy) > Math.abs(dx)) {
+        veegStart.current = null;
+        veegDx.current = 0;
+        return;
+      }
+      veegDx.current = dx;
+    };
+    const eindig = () => {
+      const dx = veegDx.current;
+      veegStart.current = null;
+      veegDx.current = 0;
+      if (Math.abs(dx) < 56) return;
+      wisselRef.current(dx < 0 ? 1 : -1);
+    };
+
+    vlak.addEventListener("touchstart", start, { passive: true });
+    vlak.addEventListener("touchmove", schuif, { passive: true });
+    vlak.addEventListener("touchend", eindig, { passive: true });
+    vlak.addEventListener("touchcancel", eindig, { passive: true });
+    return () => {
+      vlak.removeEventListener("touchstart", start);
+      vlak.removeEventListener("touchmove", schuif);
+      vlak.removeEventListener("touchend", eindig);
+      vlak.removeEventListener("touchcancel", eindig);
+    };
+  }, []);
+
   return (
     <div className={PAGINA_VAK}>
       <PageTitle eyebrow="Dashboard" title="Instellingen" />
@@ -220,7 +288,12 @@ export function InstellingenView() {
       </div>
 
       <div>
-        <div>
+        <motion.div
+          key={category}
+          initial={{ opacity: 0.4, x: 14 * veegRichting }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
+        >
           {category === "profiel" ? (
             <ProfileSection
               settings={settings}
@@ -282,7 +355,7 @@ export function InstellingenView() {
           {notice ? (
             <p className="mt-4 rounded-xl bg-[var(--blue-soft)] px-3 py-2 text-[13px] text-[var(--blue)]">{notice}</p>
           ) : null}
-        </div>
+        </motion.div>
       </div>
     </div>
   );
