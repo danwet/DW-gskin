@@ -123,17 +123,15 @@ export function HandledView() {
                   onClick={() => setGekozen(item)}
                   className="focus-ring group flex w-full flex-col gap-1 py-3.5 text-left transition-colors hover:bg-[var(--glass-bg-soft)]"
                 >
+                  {/* Onderwerp en het label staan op één regel; past het
+                      onderwerp niet, dan vervaagt het naar rechts. */}
                   <span className="flex items-baseline justify-between gap-3">
-                    <span className="truncate text-[15px] font-medium text-[var(--ink)] max-md:text-[16px]">
+                    <span className="tekst-vervaagt min-w-0 flex-1 overflow-hidden text-[15px] font-medium whitespace-nowrap text-[var(--ink)] max-md:text-[16px]">
                       {item.shortSubject || item.subject}
                     </span>
-                    {/* Alleen als het iets toevoegt: bij bijna alles staat hier
-                        anders hetzelfde woord en dan leest het als ruis. */}
-                    {soortLabel(item) !== "Gearchiveerd" && soortLabel(item) !== "Afgehandeld" ? (
-                      <span className="shrink-0 text-[10.5px] font-semibold tracking-[0.1em] text-[var(--muted)] uppercase">
-                        {soortLabel(item)}
-                      </span>
-                    ) : null}
+                    <span className="shrink-0 text-[10.5px] font-semibold tracking-[0.1em] text-[var(--muted)] uppercase">
+                      {soortLabel(item)}
+                    </span>
                   </span>
                   <span className="flex items-baseline justify-between gap-3">
                     <span className="truncate text-[12.5px] text-[var(--muted)] max-md:text-[13.5px]">

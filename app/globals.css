@@ -1304,6 +1304,13 @@ html.glas-safari .glas-balk {
   width: min(26rem, calc(100vw - 1.5rem));
 }
 
+/* Tekst die niet past vervaagt naar rechts in plaats van af te breken met
+   een ellipsis. Beide eigenschappen, want WebKit wil de prefix. */
+.tekst-vervaagt {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+}
+
 /* De doorzichtigheid komt uit drie dingen die samenwerken: de alpha van de
    vulling, de blur van de backdrop en de rand met glans. De dekking staat in
    een variabele, zodat WebKit alleen de alpha verlaagt en het verloop gelijk
