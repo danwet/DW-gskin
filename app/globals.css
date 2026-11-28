@@ -180,18 +180,16 @@
 
 html,
 html {
+  --randkleur: var(--page);
   /* Zijwaarts mag de pagina niet meebewegen; op iOS sleepte een veeg in een
      sheet anders de hele inhoud mee. */
   overscroll-behavior-x: none;
   touch-action: pan-y;
-  /* Zonder kleur op het root-element schildert iOS de strook in de veilige
-     marge wit; body heeft de kleur, html niet. */
-  background-color: var(--page);
+  background-color: var(--randkleur);
 }
 
 body {
   min-height: 100%;
-  background-color: var(--page);
   /* The window itself never rubber-bands, so the sidebar never moves with it.
      The content column bounces on its own. */
   overscroll-behavior: none;
@@ -204,7 +202,7 @@ body {
   background:
     radial-gradient(1200px 600px at 82% -10%, var(--glow, rgba(255, 255, 255, 0.85)), transparent 60%),
     radial-gradient(1000px 520px at -10% 110%, var(--glow2, rgba(255, 255, 255, 0.45)), transparent 55%),
-    var(--page);
+    var(--randkleur);
   background-attachment: fixed;
   font-family: var(--font-geist), "Avenir Next", "Segoe UI", sans-serif;
 }
@@ -1201,46 +1199,59 @@ html.glas-safari .glas-balk {
   opacity: 0.6;
 }
 
-/* Op mobiel: als het paneel open is, krijgt ook het vlak boven het paneel de
-   kleur van de sluier (de pagina Donkerder gemaakt met zwart), zodat de veilige
-   marge bovenaan niet wit blijft. */
-@media (max-width: 767px) {
-  /* Paneel: sluier is zwart op 35%. Lade: zwart op 25%. */
-  html[data-sluier="paneel"],
-  html[data-sluier="paneel"] body {
-    background-color: color-mix(in srgb, var(--page) 65%, #000);
-    background-image: none;
-  }
-  /* De lade gebruikt dezelfde tint als het paneel. */
-  html[data-sluier="lade"],
-  html[data-sluier="lade"] body {
-    background-color: color-mix(in srgb, var(--page) 65%, #000);
-    background-image: none;
-  }
-  html[data-sluier="sheet"],
-  html[data-sluier="sheet"] body {
-    background-color: color-mix(in srgb, var(--page) 70%, #000);
-    background-image: none;
-  }
+.veilige-bovenmarge {
+  display: none;
 }
 
-/* Op mobiel schildert het app-vlak de veilige marge zelf met een dekkende
-   kleur. De filter dimt dat vlak mee, en het verwijderen van die filter dwingt
-   iOS de strook opnieuw te tekenen — een kleurwissel op alleen html deed dat
-   niet en daardoor bleef de strook na het sluiten donker. */
 @media (max-width: 767px) {
+  html {
+    --bovenmarge: env(safe-area-inset-top, 0px);
+  }
+
+  @supports (background-color: color-mix(in srgb, white, black)) {
+    html[data-sluier] {
+      --randkleur: color-mix(in srgb, var(--page) 65%, black);
+    }
+    html[data-sluier="sheet"] {
+      --randkleur: color-mix(in srgb, var(--page) 70%, black);
+    }
+  }
+
+  html[data-sluier] body {
+    background-image: none;
+  }
+
+  /* Safari kan zijn balk kleuren aan de hand van een vast vlak aan de rand.
+     Ook bij een inset van nul ligt 6px van het vlak binnen het viewport. */
+  .veilige-bovenmarge {
+    position: fixed;
+    inset: -12px 0 auto;
+    height: max(18px, calc(12px + var(--bovenmarge)));
+    z-index: 51;
+    pointer-events: none;
+    background-color: var(--randkleur);
+  }
+
+  /* Bij sluiten verdwijnt het gedimde vlak uit de renderboom. Bij een sheet
+     blijft de bovenrand vrij voor de bestaande Radix-overlay. */
+  html:not([data-sluier]) .veilige-bovenmarge[data-stand="rust"],
+  html:is([data-sluier="paneel"], [data-sluier="lade"]) .veilige-bovenmarge[data-stand="gedimd"] {
+    display: block;
+  }
+
+  #app-inhoud,
+  #mobile-sidebar,
+  [data-zijbalk="paneel"] {
+    padding-top: var(--bovenmarge);
+  }
+
   #app-inhoud {
     background-color: var(--page);
   }
-}
 
-/* De inhoud zelf dimmen met een filter: dat raakt alles in één keer, ook glas
-   met backdrop-filter dat op iOS anders boven een gewone sluier blijft staan.
-   Het paneel, de lade en de sheets hangen in een portal en blijven dus helder. */
-@media (max-width: 767px) {
+  /* De filter dimt het glas binnen de app mee. De vlakken in de portals
+     en de vaste bovenrand hebben hun eigen achtergrond. */
   html[data-sluier] #app-inhoud {
-    /* Zelfde verhouding als de tint op de veilige marge (pagina × 0,65), zodat
-       de inhoud en de strook bovenaan dezelfde kleur krijgen. */
     filter: brightness(0.65);
   }
 }

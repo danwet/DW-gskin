@@ -54,7 +54,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const ladeRef = useRef<HTMLElement | null>(null);
   const ladeBreedte = () => ladeRef.current?.offsetWidth ?? 206;
   const ladeTransform = useTransform(ladeX, (waarde) => `calc(-100% + ${waarde}px)`);
-  const ladeSluier = useTransform(ladeX, [0, 110], [0, 1]);
 
   /** Slepen aan de lade zelf: naar links volgt de vinger en klapt dicht. */
   const ladeSleep = useRef<{ startX: number; basis: number; actief: boolean } | null>(null);
@@ -242,18 +241,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {portalKlaar
         ? createPortal(
             <div className="md:hidden">
-        <motion.button
-          type="button"
-          aria-label="Navigatie sluiten"
-          onClick={sluitLade}
-          style={{
-            opacity: ladeSluier,
-            pointerEvents: mobileOpen ? "auto" : "none",
-            top: "calc(-1 * env(safe-area-inset-top) - 40px)",
-            height: "calc(100% + env(safe-area-inset-top) + 40px)",
-          }}
-          className="fixed inset-x-0 bottom-0 z-40 bg-transparent !cursor-default"
-        />
+        <div className="veilige-bovenmarge" data-stand="rust" aria-hidden="true" />
+        <div className="veilige-bovenmarge" data-stand="gedimd" aria-hidden="true" />
+        {mobileOpen ? (
+          <button
+            type="button"
+            aria-label="Navigatie sluiten"
+            onClick={sluitLade}
+            className="fixed inset-0 z-40 bg-transparent !cursor-default"
+          />
+        ) : null}
 
         <motion.aside
           ref={(element) => {

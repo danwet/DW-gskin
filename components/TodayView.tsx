@@ -195,7 +195,6 @@ export function TodayView() {
   const sleep = useMotionValue(0);
   const paneelRef = useRef<HTMLElement | null>(null);
   const paneelX = useTransform(sleep, (waarde) => `calc(100% - ${waarde}px)`);
-  const sluierOpacity = useTransform(sleep, [0, 220], [0, 1]);
   // Eén lipje voor beide standen: het schuift mee met het paneel en klapt op
   // zijn plek om, in plaats van te verdwijnen en ergens anders terug te komen.
   const lipX = useTransform(sleep, (waarde) => -waarde);
@@ -436,22 +435,14 @@ export function TodayView() {
       </motion.button>
 
       <div className="lg:hidden">
-        <motion.button
-          type="button"
-          aria-label="Sluiten"
-          onClick={sluitZijbalk}
-          // Ook boven de gewone bovenrand, zodat de strook in de veilige marge
-          // dezelfde sluier krijgt als de rest van de pagina.
-          style={{
-            opacity: sluierOpacity,
-            pointerEvents: zijbalkOpen ? "auto" : "none",
-            top: "calc(-1 * env(safe-area-inset-top) - 40px)",
-            height: "calc(100% + env(safe-area-inset-top) + 40px)",
-          }}
-          // Alleen een vanger om buiten te tikken; het donkerder maken doet de
-          // filter op de inhoud, zodat de kleur gelijk is aan de veilige marge.
-          className="fixed inset-x-0 bottom-0 z-40 !cursor-default bg-transparent"
-        />
+        {zijbalkOpen ? (
+          <button
+            type="button"
+            aria-label="Sluiten"
+            onClick={sluitZijbalk}
+            className="fixed inset-0 z-40 !cursor-default bg-transparent"
+          />
+        ) : null}
 
         <motion.aside
           ref={paneelRef}

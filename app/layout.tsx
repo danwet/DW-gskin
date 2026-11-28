@@ -18,10 +18,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  // Zonder theme-color schildert iOS de strook boven de pagina (en de
-  // statusbalk) wit. Eén vaste waarde: de app heeft zijn eigen themakeuze, dus
-  // een media-query op het systeemthema zou de verkeerde kleur geven.
-  // `ThemeKleur` zet hem bij naar de kleur die op dat moment geldt.
+  // Startkleur voor browsers die theme-color gebruiken. ThemeKleur volgt de app.
   themeColor: "#f2f2f2",
 };
 
@@ -32,8 +29,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     title: "DW Gskin",
-    // Transparant zodat de pagina zelf de kleur van de statusbalk bepaalt;
-    // "black" zou de strook juist hard zwart maken in standalone-modus.
+    // In de beginschermapp loopt de pagina door onder de statusbalk.
     statusBarStyle: "black-translucent",
   },
   icons: {
