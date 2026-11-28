@@ -182,9 +182,9 @@ html,
 html {
   --randkleur: var(--page);
   --sheet-sluier: 10%;
-  /* Zijwaarts mag de pagina niet meebewegen; op iOS sleepte een veeg in een
-     sheet anders de hele inhoud mee. */
-  overscroll-behavior-x: none;
+  /* Niet zijwaarts meebewegen (op iOS sleepte een veeg in een sheet anders de
+     hele inhoud mee) en ook niet verticaal stuiteren aan de randen. */
+  overscroll-behavior: none;
   touch-action: pan-y;
   background-color: var(--randkleur);
 }
