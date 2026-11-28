@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import { NavIcon, type NavIconNaam } from "@/components/nav-iconen";
 import { GlasDruppel } from "@/components/kit/glas-druppel";
 import { GLAS_BALK, MORFING_BLUR } from "@/components/kit/vloeibaar-glas";
 import { cn } from "@/lib/utils";
@@ -10,6 +11,8 @@ let druppelTeller = 0;
 
 export type SelectieOptie<T extends string> = {
   waarde: T;
+  /** Klein icoon voor het label. */
+  icoon?: NavIconNaam;
   /** Kort label in het vakje. */
   label: string;
   /** Volledige naam voor de tooltip, als het label is afgekort. */
@@ -61,8 +64,9 @@ export function SelectorPill<T extends string>({
   vullend?: boolean;
   className?: string;
 }) {
+  const metIconen = opties.some((optie) => optie.icoon);
   const vorm =
-    opties.length === 5 ? VORM[5] : opties.length === 6 ? VORM[6] : null;
+    metIconen ? null : opties.length === 5 ? VORM[5] : opties.length === 6 ? VORM[6] : null;
   const zes = opties.length === 6;
 
   const druppelIdRef = useRef<string | null>(null);
@@ -128,6 +132,7 @@ export function SelectorPill<T extends string>({
               >
                 {actief && <GlasDruppel layoutId={druppelId} className="inset-0" />}
                 <span className="relative z-10 inline-flex items-center gap-1.5 max-md:gap-1">
+                  {optie.icoon ? <NavIcon name={optie.icoon} active={actief} size={15} stroke={2} /> : null}
                   {/* Op een smal scherm mag het label korter zijn: "Declareren"
                       met een bedrag erachter past daar niet. */}
                   <span className="md:hidden">{optie.labelMobiel ?? optie.label}</span>

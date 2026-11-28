@@ -5,7 +5,18 @@
  * een dunne streek; de menubalk onderaan op 20 px met een iets dikkere streek,
  * omdat ze daar los op glas staan.
  */
-export type NavIconNaam = "home" | "today" | "inbox" | "agent" | "scan" | "missed" | "save" | "done";
+export type NavIconNaam =
+  | "home"
+  | "today"
+  | "inbox"
+  | "agent"
+  | "scan"
+  | "missed"
+  | "save"
+  | "done"
+  | "user"
+  | "mail"
+  | "status";
 
 export function NavIcon({
   name,
@@ -67,6 +78,37 @@ export function NavIcon({
       <svg {...common} style={{ color }}>
         <circle cx="12" cy="12" r="8.5" />
         <path d="m8.4 12.3 2.4 2.4 4.8-4.9" />
+      </svg>
+    );
+  }
+  if (name === "user") {
+    return (
+      <svg {...common} style={{ color }}>
+        <circle cx="12" cy="8.2" r="3.7" />
+        <path d="M4.8 20a7.2 7.2 0 0 1 14.4 0" />
+      </svg>
+    );
+  }
+  if (name === "mail") {
+    return (
+      <svg {...common} style={{ color }}>
+        <rect x="3" y="5" width="18" height="14" rx="2.5" />
+        <path d="m3.9 7.2 7 5.1a2 2 0 0 0 2.2 0l7-5.1" />
+      </svg>
+    );
+  }
+  if (name === "inbox") {
+    return (
+      <svg {...common} style={{ color }}>
+        <rect x="3" y="5" width="18" height="14" rx="2.5" />
+        <path d="M3 13h5l1.4 2.4h5.2L16 13h5" />
+      </svg>
+    );
+  }
+  if (name === "status") {
+    return (
+      <svg {...common} style={{ color }}>
+        <path d="M3 12h3.4l2.3-5.6 3.9 11.2 2.4-5.6H21" />
       </svg>
     );
   }

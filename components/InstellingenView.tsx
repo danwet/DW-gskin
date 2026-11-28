@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { PageTitle } from "@/components/PageTitle";
 import { AgentView } from "@/components/AgentView";
+import { SelectorPill } from "@/components/kit/selector-pill";
+import type { NavIconNaam } from "@/components/nav-iconen";
 import { PAGINA_VAK } from "@/lib/page-layout";
 import { useApp } from "./AppProvider";
 import { opschonenHandtekening } from "@/lib/handtekening";
@@ -51,12 +53,12 @@ type ServerSettings = {
 
 type Category = "profiel" | "triage" | "mail" | "ai" | "status";
 
-const CATEGORIES: { id: Category; label: string }[] = [
-  { id: "profiel", label: "Profiel" },
-  { id: "triage", label: "Triage" },
-  { id: "mail", label: "Mail" },
-  { id: "ai", label: "Agent" },
-  { id: "status", label: "Status" },
+const CATEGORIES: { id: Category; label: string; icoon: NavIconNaam }[] = [
+  { id: "triage", label: "Triage", icoon: "inbox" },
+  { id: "profiel", label: "Profiel", icoon: "user" },
+  { id: "mail", label: "Mail", icoon: "mail" },
+  { id: "ai", label: "Agent", icoon: "agent" },
+  { id: "status", label: "Status", icoon: "status" },
 ];
 
 const PROVIDER_OPTIONS: { id: string; label: string }[] = [
@@ -82,10 +84,6 @@ export function InstellingenView() {
   const [category, setCategory] = useState<Category>("profiel");
   // Op mobiel staan de categorieën op één doorveegbare regel; het gekozen item
   // moet daar ook in beeld komen als je er via een andere weg komt.
-  const actieveCategorie = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => {
-    actieveCategorie.current?.scrollIntoView({ inline: "center", block: "nearest" });
-  }, [category]);
   const [server, setServer] = useState<ServerSettings | null>(null);
   const [selectedProvider, setSelectedProvider] = useState<string>("openai");
   const [apiKey, setApiKey] = useState("");
@@ -205,49 +203,24 @@ export function InstellingenView() {
     return () => window.clearTimeout(timer);
   }, [profiel, updateSettings]);
 
-  const categorieKnop = (item: (typeof CATEGORIES)[number]) => (
-    <button
-      key={item.id}
-      ref={category === item.id ? actieveCategorie : undefined}
-      type="button"
-      onClick={() => {
-        setCategory(item.id);
-        setNotice(null);
-      }}
-      aria-current={category === item.id ? "page" : undefined}
-      // Symmetrische marge: het actieve pilletje moet de tekst in het midden
-      // hebben, anders lijkt het label scheef in de knop te staan.
-      className={`focus-ring shrink-0 snap-start px-2.5 py-2.5 text-center text-[14px] max-md:text-[16px] !font-semibold whitespace-nowrap ${
-        category === item.id
-          // Zelfde glas én dezelfde gedempte tint als het actieve menu-item en
-          // het actieve label in de focus-selectie.
-          ? "btn-primary menu-actief !text-[var(--ink)] rounded-full"
-          : "segment-hover rounded-full text-[var(--muted-app)] hover:text-[var(--ink)]/85"
-      }`}
-    >
-      {item.label}
-    </button>
-  );
-
   return (
     <div className={PAGINA_VAK}>
       <PageTitle eyebrow="Dashboard" title="Instellingen" />
-      <div className="flex flex-col gap-6 md:flex-row md:gap-8">
-        <div className="flex flex-col border-b border-hairline pb-4 md:w-[220px] md:shrink-0 md:border-r md:border-b-0 md:p-6 md:pb-6">
-          <nav
-            // Op mobiel staan de keuzes op één regel en veeg je horizontaal
-            // door de lijst; op desktop worden het gewone rijen.
-            className="overflow-x-auto scroll-smooth pt-1 pb-2 [scrollbar-width:none] md:overflow-visible md:pt-2 [&::-webkit-scrollbar]:hidden"
-            aria-label="Instellingencategorieën"
-          >
-            {/* Gecentreerd als het past, scrollbaar als het niet past. */}
-            <div className="flex w-max min-w-full snap-x snap-mandatory justify-center gap-0.5 md:w-full md:min-w-0 md:flex-col md:gap-1">
-              {CATEGORIES.map(categorieKnop)}
-            </div>
-          </nav>
-        </div>
+      <div className="mb-6 flex justify-center">
+        <SelectorPill
+          label="Instellingen"
+          className="max-w-[26rem]"
+          opties={CATEGORIES.map((item) => ({ waarde: item.id, label: item.label, icoon: item.icoon }))}
+          waarde={category}
+          onChange={(gekozen) => {
+            setCategory(gekozen);
+            setNotice(null);
+          }}
+        />
+      </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-5 md:p-6">
+      <div>
+        <div>
           {category === "profiel" ? (
             <ProfileSection
               settings={settings}
@@ -362,8 +335,9 @@ function ProfileSection({
           </div>
         </div>
 
-        {/* Lijn tussen de twee groepen: het zijn twee onderwerpen. */}
-        <div className="border-t border-hairline pt-6">
+        {/* Geen lijn, maar wel dezelfde ruimte: 24 px plus de pixel die de
+            rand innam, zodat Algemeen op dezelfde plek blijft staan. */}
+        <div className="pt-[25px]">
           <Gruppekop>Algemeen</Gruppekop>
           {/* Weergave en temperatuur staan ook op mobiel naast elkaar. */}
           <div className="mt-4 grid grid-cols-2 gap-4">
