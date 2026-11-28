@@ -11,7 +11,6 @@ import { useApp } from "./AppProvider";
 import { useRandVeeg } from "@/lib/use-rand-veeg";
 import { createPortal } from "react-dom";
 import { useSluier } from "@/lib/use-sluier";
-import { useMobielNav } from "./mobiel-nav";
 import { InboxGrid } from "./InboxGrid";
 import { LegacyLoopsCard } from "./LegacyLoopsCard";
 import { ShipmentDialog, type TrailStep } from "./ShipmentDialog";
@@ -210,7 +209,6 @@ export function TodayView() {
    * Op mobiel moet de zijbalk eerst dichtglijden voordat een agendascherm opent;
    * anders schuift dat scherm open achter een paneel dat nog in beeld is.
    */
-  const { setOpen: zetLade } = useMobielNav();
 
   // Hou de sluier ook vast terwijl het paneel plaatsmaakt voor de agenda.
   // Let op: dit attribuut heet bewust niet `data-zijbalk`; dat gebruiken de
@@ -221,8 +219,6 @@ export function TodayView() {
   // Veeg vanaf de rechterrand: het paneel volgt de vinger, net als het lipje.
   useRandVeeg("rechts", {
     onStart: () => {
-      // De lade en het paneel niet tegelijk open.
-      zetLade(false);
       void animate(sleep, sleep.get(), { duration: 0 });
     },
     onMove: (afstand) => {

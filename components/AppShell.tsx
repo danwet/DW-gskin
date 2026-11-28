@@ -4,10 +4,8 @@ import { ontgrendelGeluid } from "@/lib/geluid";
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useRandVeeg } from "@/lib/use-rand-veeg";
 import { useSluier } from "@/lib/use-sluier";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { animate, motion, useMotionValue, useTransform } from "framer-motion";
 import { createPortal } from "react-dom";
 import { signOutOfDashboard } from "@/app/login/actions";
 import { useApp, type SyncProgressView } from "./AppProvider";
@@ -17,14 +15,16 @@ import { NewMailSheet } from "./NewMailSheet";
 import { PaymentModal } from "./PaymentModal";
 import { SettingsDialog } from "./SettingsDialog";
 import { BrandMark } from "./BrandMark";
-import { MobielNavProvider } from "./mobiel-nav";
+import { MobieleMenuBar } from "./MobieleMenuBar";
+import { GearIcon, NavIcon, PanelIcon } from "./nav-iconen";
 
+// De agent heeft een eigen scherm en staat in het instellingenmenu, niet meer
+// in de navigatie zelf.
 const NAV = [
   { href: "/", label: "Focus", icon: "home" as const },
   { href: "/scan", label: "Uploaden", icon: "scan" as const },
   { href: "/bewaren", label: "Bewaard", icon: "save" as const },
   { href: "/afgehandeld", label: "Afgehandeld", icon: "done" as const },
-  { href: "/agent", label: "Agent", icon: "agent" as const },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -45,65 +45,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pinned = settings.sidebarMode === "pinned";
   const [floatingOpen, setFloatingOpen] = useState(false);
   const [nieuweMail, setNieuweMail] = useState(false);
-  const [mobileOpen, setMobileOpen] = useState(false);
+  // De vaste band bovenaan en de menubalk kunnen pas na de eerste render aan
+  // `document.body` hangen.
   const [portalKlaar, setPortalKlaar] = useState(false);
   useEffect(() => setPortalKlaar(true), []);
-  // Stand van de lade in pixels vanaf dicht (0) tot open (breedte). Zo kan hij
-  // de vinger volgen bij een veeg vanaf de linkerrand.
-  const ladeX = useMotionValue(0);
-  const ladeRef = useRef<HTMLElement | null>(null);
-  const ladeBreedte = () => ladeRef.current?.offsetWidth ?? 206;
-  const ladeTransform = useTransform(ladeX, (waarde) => `calc(-100% + ${waarde}px)`);
-
-  /** Slepen aan de lade zelf: naar links volgt de vinger en klapt dicht. */
-  const ladeSleep = useRef<{ startX: number; basis: number; actief: boolean } | null>(null);
-  const beginLadeSleep = (event: React.PointerEvent) => {
-    const doel = event.target as Element | null;
-    if (doel?.closest?.("button, a, input, textarea, select, [contenteditable]")) return;
-    if (document.querySelector('[data-slot="dialog-content"]')) return;
-    void animate(ladeX, ladeX.get(), { duration: 0 });
-    ladeSleep.current = { startX: event.clientX, basis: ladeX.get(), actief: true };
-    const beweeg = (native: PointerEvent) => {
-      const stand = ladeSleep.current;
-      if (!stand?.actief) return;
-      const dx = native.clientX - stand.startX;
-      ladeX.set(Math.max(0, Math.min(ladeBreedte(), stand.basis + dx)));
-    };
-    const stop = () => {
-      window.removeEventListener("pointermove", beweeg);
-      window.removeEventListener("pointerup", stop);
-      window.removeEventListener("pointercancel", stop);
-      ladeSleep.current = null;
-      if (ladeX.get() > ladeBreedte() * 0.5) openLade();
-      else sluitLade();
-    };
-    window.addEventListener("pointermove", beweeg, { passive: true });
-    window.addEventListener("pointerup", stop);
-    window.addEventListener("pointercancel", stop);
-  };
-
-  const openLade = () => {
-    setMobileOpen(true);
-    void animate(ladeX, ladeBreedte(), { type: "spring", stiffness: 420, damping: 38, mass: 0.9 });
-  };
-  const sluitLade = () => {
-    setMobileOpen(false);
-    void animate(ladeX, 0, { type: "spring", stiffness: 420, damping: 38, mass: 0.9 });
-  };
-  // Veeg vanaf de linkerrand opent de menubalk.
-  useRandVeeg("links", {
-    onStart: () => {
-      void animate(ladeX, ladeX.get(), { duration: 0 });
-    },
-    onMove: (afstand) => ladeX.set(Math.max(0, Math.min(ladeBreedte(), afstand))),
-    onEnd: (_afstand, genoeg) => {
-      if (genoeg || ladeX.get() > ladeBreedte() * 0.5) openLade();
-      else sluitLade();
-    },
-  });
-
-  // Zolang de lade open is, kleurt ook het gebied buiten de lade mee.
-  useSluier(mobileOpen ? "lade" : null);
 
   const asideRef = useRef<HTMLElement | null>(null);
   const openTimer = useRef<number | null>(null);
@@ -156,22 +101,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       if (event.key !== "Escape") return;
       if (!pinned && floatingOpen) {
         setFloatingOpen(false);
-      } else if (mobileOpen) {
-        sluitLade();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [pinned, floatingOpen, mobileOpen]);
+  }, [pinned, floatingOpen]);
 
   // Close the theme picker on outside click.
   useEffect(() => () => cancelTimers(), [cancelTimers]);
 
-  // Alleen de mobiele drawer sluit bij navigeren; de zwevende balk blijft staan
-  // tot de muis eruit gaat.
-  const closeOverlay = useCallback(() => {
-    sluitLade();
-  }, []);
+  // De zwevende zijbalk blijft staan tot de muis eruit gaat.
+  const closeOverlay = useCallback(() => undefined, []);
 
   const sidebar = (
     <SidebarContent
@@ -234,53 +174,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </>
       ) : null}
 
-      {/* Mobiel: geen witte balk meer. Het menu-icoon en het eiland staan in de
-          paginakop; hier alleen de lade die daarvandaan opengaat. */}
-      {/* De lade is altijd gemonteerd zodat hij de vinger kan volgen; de stand
-          komt uit `ladeX` (0 = dicht, breedte = open). */}
-      {portalKlaar
-        ? createPortal(
-            <div className="md:hidden">
-        <div className="veilige-bovenmarge" aria-hidden="true" />
-        {mobileOpen ? (
-          <button
-            type="button"
-            aria-label="Navigatie sluiten"
-            onClick={sluitLade}
-            className="fixed inset-0 z-40 bg-transparent !cursor-default"
-          />
-        ) : null}
+      {/* De band die de strook in de veilige marge schildert; hij hangt buiten
+          het app-vlak zodat de dimfilter hem niet tweemaal raakt. */}
+      {portalKlaar ? createPortal(<div className="veilige-bovenmarge" aria-hidden="true" />, document.body) : null}
 
-        <motion.aside
-          ref={(element) => {
-            ladeRef.current = element;
-          }}
-          id="mobile-sidebar"
-          aria-hidden={!mobileOpen}
-          onPointerDown={beginLadeSleep}
-          style={{ x: ladeTransform, pointerEvents: mobileOpen ? "auto" : "none" }}
-          className="glass-float fixed top-0 left-0 z-50 flex h-full w-[58vw] max-w-[206px] touch-pan-y flex-col !rounded-l-none rounded-r-lg"
-        >
-          {sidebar}
-        </motion.aside>
-            </div>,
-            document.body,
-          )
-        : null}
-
-      <MobielNavProvider value={{ open: mobileOpen, setOpen: (open) => (open ? openLade() : sluitLade()) }}>
       <main
         className="h-full min-w-0 flex-1 overflow-y-auto overscroll-contain md:min-h-0 md:overflow-y-auto"
-        // Ruimte voor de home-indicator onderaan, zodat de laatste knop niet
-        // tegen de rand van het scherm staat.
-        style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+        // Onderaan ruimte voor de menubalk en de home-indicator, zodat de
+        // laatste kaart niet achter de balk verdwijnt.
+        style={{ paddingBottom: "calc(var(--nav-ruimte) + env(safe-area-inset-bottom))" }}
       >
         {/* Ruimte die de oude bovenbalk innam, zodat elke pagina op dezelfde
             hoogte begint. De kop zelf zit in PageTitle. */}
         <div className="h-2 md:h-5" aria-hidden="true" />
         {children}
       </main>
-      </MobielNavProvider>
 
       {/* Nieuwe mail: grote glazen knop rechtsonder. Alleen op het dashboard;
           op de andere schermen hoort er geen schrijfknop te staan. */}
@@ -297,7 +205,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         // komt er dus bij, met een minimum van de gewone 24 px.
         style={{
           right: "max(1.5rem, env(safe-area-inset-right))",
-          bottom: "max(1.5rem, calc(env(safe-area-inset-bottom) + 1rem))",
+          bottom: "var(--fab-onder)",
         }}
       >
         {/* Nieuwe mail: een pen op een vel, geen plus. */}
@@ -307,6 +215,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </svg>
       </button>
       ) : null}
+      <MobieleMenuBar onOpenSettings={() => setSettingsOpen(true)} />
       <NewMailSheet open={nieuweMail} onClose={() => setNieuweMail(false)} />
       <SettingsDialog />
       <DraftDialog />
@@ -441,92 +350,5 @@ function SidebarContent({
       </div>
       </div>
     </div>
-  );
-}
-
-function NavIcon({ name, active }: { name: "home" | "today" | "inbox" | "agent" | "scan" | "missed" | "save" | "done"; active: boolean }) {
-  // Het icoon volgt zijn label: actief vol, inactief gedempt.
-  const color = active ? "var(--ink)" : "var(--muted)";
-  const common = {
-    width: 19,
-    height: 19,
-    viewBox: "0 0 24 24",
-    fill: "none",
-    stroke: "currentColor",
-    strokeWidth: 1.7,
-    strokeLinecap: "round" as const,
-    strokeLinejoin: "round" as const,
-    "aria-hidden": true,
-  };
-  if (name === "home") {
-    return (
-      <svg {...common} style={{ color }}>
-        <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4v-5H9v5H5a1 1 0 0 1-1-1v-9.5Z" />
-      </svg>
-    );
-  }
-  if (name === "scan") {
-    return (
-      <svg {...common} style={{ color }}>
-        <path d="M5 3h9l4 4v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" />
-        <path d="M14 3v4h4" />
-        <path d="M4 10h16" />
-        <path d="M4 14h16" />
-      </svg>
-    );
-  }
-  if (name === "missed") {
-    return (
-      <svg {...common} style={{ color }}>
-        <path d="M4 5h16l-6 7v5l-4 2v-7L4 5Z" />
-      </svg>
-    );
-  }
-  if (name === "save") {
-    return (
-      <svg {...common} style={{ color }}>
-        <path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z" />
-      </svg>
-    );
-  }
-  if (name === "done") {
-    return (
-      <svg {...common} style={{ color }}>
-        <circle cx="12" cy="12" r="8.5" />
-        <path d="m8.4 12.3 2.4 2.4 4.8-4.9" />
-      </svg>
-    );
-  }
-  if (name === "agent") {
-    return (
-      <svg {...common} style={{ color }}>
-        <path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z" />
-        <path d="M19 15l.7 1.8L21.5 17l-1.8.7L19 19.5l-.7-1.8L16.5 17l1.8-.7L19 15Z" />
-      </svg>
-    );
-  }
-  return (
-    <svg {...common} style={{ color }}>
-      <path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Z" />
-      <path d="M19 15l.7 1.8L21.5 17l-1.8.7L19 19.5l-.7-1.8L16.5 17l1.8-.7L19 15Z" />
-    </svg>
-  );
-}
-
-function PanelIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="3" y="4" width="18" height="16" rx="2.5" />
-      <path d="M8 4v16" />
-    </svg>
-  );
-}
-
-function GearIcon() {
-  return (
-    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
   );
 }

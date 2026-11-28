@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { Modal } from "@/components/kit/modal";
 import { useApp } from "./AppProvider";
 import { opschonenHandtekening } from "@/lib/handtekening";
@@ -214,6 +215,15 @@ export function SettingsDialog() {
                 {item.label}
               </button>
             ))}
+            {/* De agent heeft een eigen scherm; het menu-item daarvoor staat
+                hier, niet meer in de navigatie. */}
+            <Link
+              href="/agent"
+              onClick={() => setSettingsOpen(false)}
+              className="focus-ring shrink-0 rounded-full py-2.5 pr-3 pl-5 text-left text-[14px] max-md:text-[16px] !font-semibold whitespace-nowrap text-[var(--muted-app)] segment-hover hover:text-[var(--ink)]/85"
+            >
+              Agent
+            </Link>
           </nav>
         </div>
 
