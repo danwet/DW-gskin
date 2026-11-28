@@ -597,17 +597,18 @@ function ShipmentsPanel({ items, leegVerbergen = false }: { items: MailAssessmen
 
   const paymentEntries = [...payments.values()].sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
 
-  // Een zending die nog onderweg is mag blijven staan, ook als hij van gisteren
-  // is. Al het andere hoort bij de dag: na de wissel om 05:00 valt het weg.
-  const ONDERWEG = new Set(["Onderweg", "Vertraagd", "In behandeling", "Order bevestigd", "Verzonden"]);
+  // Alles wat nog niet bezorgd is blijft staan tot de bezorging binnenkomt:
+  // een orderbevestiging mag niet na één dag verdwijnen omdat de volgende
+  // statusmail nog moet komen. Alleen "Geleverd" valt terug op de dag zelf.
+  const AFGELEVERD = new Set(["Geleverd"]);
   const shipments = [...byKey.values()]
     .filter((entry) => {
       const vandaag = Date.parse(entry.receivedAt) >= startOfToday.getTime();
       if (vandaag) return true;
       const archivedToday = item_archivedToday(entry.shipment.supplier, items, startOfToday);
       if (archivedToday) return true;
-      // Een pakket dat nog loopt blijft zichtbaar tot het bezorgd is.
-      return ONDERWEG.has(entry.shipment.status);
+      // Nog niet bezorgd: blijft zichtbaar, ook zonder nieuwe statusmail.
+      return !AFGELEVERD.has(entry.shipment.status);
     })
     .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
 

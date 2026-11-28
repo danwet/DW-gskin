@@ -23,8 +23,22 @@ function afgehandeldOp(item: MailAssessment): string {
   return item.handledAt ?? item.paidAt ?? item.sentAt ?? item.archivedAt ?? item.receivedAt;
 }
 
+/** Het bedrag van een betaling of factuur, als de mail dat bevat. */
+function bedragLabel(item: MailAssessment): string {
+  const bedrag = item.payment?.amount ?? item.purchase?.amount ?? item.invoice?.amount;
+  const munt = item.payment?.currency ?? item.purchase?.currency ?? item.invoice?.currency ?? "EUR";
+  if (typeof bedrag !== "number" || !Number.isFinite(bedrag)) return "";
+  try {
+    return new Intl.NumberFormat("nl-NL", { style: "currency", currency: munt }).format(bedrag);
+  } catch {
+    return "";
+  }
+}
+
 function soortLabel(item: MailAssessment): string {
-  if (item.invoice) return "Betaald";
+  // Een betaalbevestiging is ook "Betaald", ook zonder factuur: bij een
+  // abonnement of API-verbruik krijg je alleen een bevestiging.
+  if (item.invoice || item.payment || item.purchase?.status === "paid") return "Betaald";
   if (item.sentAt) return "Beantwoord";
   if (item.savedAt) return "Bewaard";
   if (item.archivedAt) return "Gearchiveerd";
@@ -134,6 +148,7 @@ export function HandledView() {
                     </span>
                     <span className="shrink-0 text-[10.5px] font-semibold tracking-[0.1em] text-[var(--muted)] uppercase">
                       {soortLabel(item)}
+                      {soortLabel(item) === "Betaald" && bedragLabel(item) ? ` · ${bedragLabel(item)}` : ""}
                     </span>
                   </span>
                   <span className="flex items-baseline justify-between gap-3">
