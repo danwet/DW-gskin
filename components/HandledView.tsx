@@ -122,7 +122,7 @@ export function HandledView() {
 
   return (
     <div className={PAGINA_VAK}>
-      <PageTitle eyebrow="Afgehandeld" title="Afgehandelde berichten" />
+      <PageTitle eyebrow="Verwerkt" title="Verwerkte berichten" />
 
       {inbox.loading ? (
         <p className="text-[14px] text-[var(--muted)]">Laden…</p>

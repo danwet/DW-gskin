@@ -234,8 +234,10 @@ export function ScanView() {
   const field = (key: keyof FormState, value: string) => setForm((current) => (current ? { ...current, [key]: value } : current));
 
   return (
-    <div className={`${PAGINA_VAK} flex flex-col max-md:min-h-[calc(100dvh-3.5rem)]`}>
-      <PageTitle eyebrow="Uploaden" title="Hardcopy facturen" />
+    // Op mobiel precies zo hoog als het vlak: het vak staat in het midden en de
+    // pagina scrolt niet, ook niet als de onderbalk ruimte reserveert.
+    <div className={`${PAGINA_VAK} flex flex-col max-md:h-[calc(100dvh-var(--nav-ruimte)-1.5rem)]`}>
+      <PageTitle eyebrow="Scannen" title="Hardcopy facturen" />
 
       {stage === "idle" || stage === "error" ? (
         <section

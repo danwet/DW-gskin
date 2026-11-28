@@ -113,6 +113,9 @@ export function InstellingenView() {
   // Vegen over de inhoud wisselt van onderdeel, net als onder de focus-
   // selector: op een telefoon sneller dan mikken op de pill.
   const [veegRichting, setVeegRichting] = useState<1 | -1>(1);
+  // Alleen een veeg laat de inhoud meeschuiven; bij openen of tikken op de pill
+  // verschijnt het blok gewoon, zonder beweging van rechts.
+  const [animeer, setAnimeer] = useState(false);
   const veegStart = useRef<{ x: number; y: number } | null>(null);
   const veegDx = useRef(0);
   const wisselRef = useRef<(richting: 1 | -1) => void>(() => undefined);
@@ -236,6 +239,7 @@ export function InstellingenView() {
     const volgende = CATEGORIES[Math.min(CATEGORIES.length - 1, Math.max(0, nu + richting))];
     if (!volgende || volgende.id === category) return;
     setVeegRichting(richting);
+    setAnimeer(true);
     setCategory(volgende.id);
     setNotice(null);
   };
@@ -304,6 +308,7 @@ export function InstellingenView() {
           opties={CATEGORIES.map((item) => ({ waarde: item.id, label: item.label, icoon: item.icoon }))}
           waarde={category}
           onChange={(gekozen) => {
+            setAnimeer(false);
             setCategory(gekozen);
             setNotice(null);
           }}
@@ -313,7 +318,7 @@ export function InstellingenView() {
       <div>
         <motion.div
           key={category}
-          initial={{ opacity: 0.4, x: 14 * veegRichting }}
+          initial={animeer ? { opacity: 0.4, x: 14 * veegRichting } : false}
           animate={{ opacity: 1, x: 0 }}
           transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
         >

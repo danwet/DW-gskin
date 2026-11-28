@@ -14,9 +14,9 @@ import { GearIcon, NavIcon, type NavIconNaam } from "./nav-iconen";
  */
 const TABS: { href: string; label: string; icon: NavIconNaam }[] = [
   { href: "/", label: "Focus", icon: "home" },
-  { href: "/scan", label: "Uploaden", icon: "scan" },
+  { href: "/scan", label: "Scannen", icon: "scan" },
   { href: "/bewaren", label: "Bewaard", icon: "save" },
-  { href: "/afgehandeld", label: "Afgehandeld", icon: "done" },
+  { href: "/afgehandeld", label: "Verwerkt", icon: "done" },
 ];
 
 /** De instellingen staan als vijfde keuze in de balk; het zijn een pagina. */
