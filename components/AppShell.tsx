@@ -241,8 +241,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {portalKlaar
         ? createPortal(
             <div className="md:hidden">
-        <div className="veilige-bovenmarge" data-stand="rust" aria-hidden="true" />
-        <div className="veilige-bovenmarge" data-stand="gedimd" aria-hidden="true" />
+        <div className="veilige-bovenmarge" aria-hidden="true" />
         {mobileOpen ? (
           <button
             type="button"

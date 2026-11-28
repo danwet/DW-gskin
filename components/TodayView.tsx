@@ -188,6 +188,11 @@ export function TodayView() {
   // van het paneel is één motion value, zodat het lipje en het paneel samen
   // met de vinger meebewegen in plaats van pas na het loslaten te springen.
   const [zijbalkOpen, setZijbalkOpen] = useState(false);
+  const [agendaOvergang, zetAgendaOvergang] = useState<number | null>(null);
+  useEffect(() => {
+    if (agendaOvergang === null) return;
+    return () => window.clearTimeout(agendaOvergang);
+  }, [agendaOvergang]);
   // Het lipje, de sluier en het paneel hangen in een portal aan `body`; dat kan
   // pas na de eerste render aan de clientkant.
   const [portalKlaar, setPortalKlaar] = useState(false);
@@ -207,11 +212,11 @@ export function TodayView() {
    */
   const { setOpen: zetLade } = useMobielNav();
 
-  // Zolang het paneel open is, kleurt ook het gebied buiten het paneel mee.
+  // Hou de sluier ook vast terwijl het paneel plaatsmaakt voor de agenda.
   // Let op: dit attribuut heet bewust niet `data-zijbalk`; dat gebruiken de
   // lipje en het paneel zelf, en de focus-veeg slaat alles met dat attribuut
   // over. Op de html zou daardoor elke veeg worden genegeerd.
-  useSluier(zijbalkOpen ? "paneel" : null);
+  useSluier(zijbalkOpen || agendaOvergang !== null ? "paneel" : null);
 
   // Veeg vanaf de rechterrand: het paneel volgt de vinger, net als het lipje.
   useRandVeeg("rechts", {
@@ -237,7 +242,10 @@ export function TodayView() {
       return;
     }
     sluitZijbalk();
-    window.setTimeout(actie, 380);
+    zetAgendaOvergang(window.setTimeout(() => {
+      actie();
+      zetAgendaOvergang(null);
+    }, 380));
   };
 
   const openZijbalk = () => {

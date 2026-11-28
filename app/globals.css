@@ -181,6 +181,7 @@
 html,
 html {
   --randkleur: var(--page);
+  --sheet-sluier: 10%;
   /* Zijwaarts mag de pagina niet meebewegen; op iOS sleepte een veeg in een
      sheet anders de hele inhoud mee. */
   overscroll-behavior-x: none;
@@ -1206,14 +1207,16 @@ html.glas-safari .glas-balk {
 @media (max-width: 767px) {
   html {
     --bovenmarge: env(safe-area-inset-top, 0px);
+    --sluier-helderheid: 65%;
   }
 
   @supports (background-color: color-mix(in srgb, white, black)) {
     html[data-sluier] {
-      --randkleur: color-mix(in srgb, var(--page) 65%, black);
+      --gedimde-paginakleur: color-mix(in srgb, var(--page) var(--sluier-helderheid), black);
+      --randkleur: var(--gedimde-paginakleur);
     }
     html[data-sluier="sheet"] {
-      --randkleur: color-mix(in srgb, var(--page) 70%, black);
+      --randkleur: color-mix(in srgb, var(--gedimde-paginakleur), black var(--sheet-sluier));
     }
   }
 
@@ -1221,22 +1224,25 @@ html.glas-safari .glas-balk {
     background-image: none;
   }
 
-  /* Safari kan zijn balk kleuren aan de hand van een vast vlak aan de rand.
-     Ook bij een inset van nul ligt 6px van het vlak binnen het viewport. */
+  /* Safari kan de kleur uit dit vaste vlak overnemen. Het blijft tijdens
+     alle overgangen staan, achter de lade en het zijpaneel. */
   .veilige-bovenmarge {
+    display: block;
     position: fixed;
     inset: -12px 0 auto;
     height: max(18px, calc(12px + var(--bovenmarge)));
-    z-index: 51;
+    z-index: 41;
     pointer-events: none;
     background-color: var(--randkleur);
   }
 
-  /* Bij sluiten verdwijnt het gedimde vlak uit de renderboom. Bij een sheet
-     blijft de bovenrand vrij voor de bestaande Radix-overlay. */
-  html:not([data-sluier]) .veilige-bovenmarge[data-stand="rust"],
-  html:is([data-sluier="paneel"], [data-sluier="lade"]) .veilige-bovenmarge[data-stand="gedimd"] {
-    display: block;
+  [data-zijbalk="paneel"] {
+    z-index: 42;
+  }
+
+  /* Hou de rand ook boven de Radix-overlay terwijl die uitfadeert. */
+  html:is([data-sluier="sheet"], :has(body > [data-slot="dialog-overlay"])) .veilige-bovenmarge {
+    z-index: 51;
   }
 
   #app-inhoud,
@@ -1252,7 +1258,7 @@ html.glas-safari .glas-balk {
   /* De filter dimt het glas binnen de app mee. De vlakken in de portals
      en de vaste bovenrand hebben hun eigen achtergrond. */
   html[data-sluier] #app-inhoud {
-    filter: brightness(0.65);
+    filter: brightness(var(--sluier-helderheid));
   }
 }
 
