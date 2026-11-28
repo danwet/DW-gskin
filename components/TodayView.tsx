@@ -256,15 +256,18 @@ export function TodayView() {
   const declareItems = inbox.items.filter((item) => item.declaration === "pending");
   const missedItems = visibleItems.filter((item) => item.classification === "unclassified");
 
-  const zijbalk = (
+  // Op mobiel tonen Bestellingen en Weggewerkt alleen iets als er iets te
+  // melden is; op desktop houden ze hun rustige "nog niets"-regel.
+  const zijbalk = (mobiel = false) => (
     <>
       <AgendaPanel voorOpenen={openVanuitZijbalk} />
-      <ShipmentsPanel items={inbox.items} />
+      <ShipmentsPanel items={inbox.items} leegVerbergen={mobiel} />
       <DaySummary
         items={inbox.items}
         dailyChanges={inbox.meta?.dailyChanges}
         dailyPaid={inbox.meta?.dailyPaid}
         dailyAnswered={inbox.meta?.dailyAnswered}
+        leegVerbergen={mobiel}
       />
     </>
   );
@@ -409,7 +412,7 @@ export function TodayView() {
         {/* `self-start`: de kolom is zo hoog als zijn inhoud, zodat de lijn
             rechts niet doorloopt tot onder de laatste kaart. */}
         <div className="hidden lg:flex lg:flex-col lg:self-start lg:border-l lg:border-[var(--line)] lg:pl-8">
-          {zijbalk}
+          {zijbalk(false)}
         </div>
       </div>
 
@@ -472,8 +475,10 @@ export function TodayView() {
             className="pointer-events-none absolute inset-0 rounded-l-[22px]"
             style={{ opacity: schaduwOpacity, boxShadow: "-10px 0 30px -18px rgba(0,0,0,0.35)" }}
           />
-          <div className="min-h-0 overflow-y-auto pt-7 pr-6 pb-6 pl-8 [&_.truncate]:!whitespace-normal">
-            {zijbalk}
+          {/* Onder- en bovenmarge gelijk (pt-7/pb-7), zodat het laatste item
+              evenveel lucht heeft als "Op de agenda" bovenaan. */}
+          <div className="min-h-0 overflow-y-auto pt-7 pr-6 pb-7 pl-8 [&_.truncate]:!whitespace-normal">
+            {zijbalk(true)}
           </div>
         </motion.aside>
         ) : null}
@@ -495,7 +500,7 @@ function item_archivedToday(supplier: string, items: MailAssessment[], startOfTo
   );
 }
 
-function ShipmentsPanel({ items }: { items: MailAssessment[] }) {
+function ShipmentsPanel({ items, leegVerbergen = false }: { items: MailAssessment[]; leegVerbergen?: boolean }) {
   const byKey = new Map<string, { shipment: ShipmentInfo; receivedAt: string; key: string }>();
   // Every order update carries one status; together they form the trail.
   const trails = new Map<string, TrailStep[]>();
@@ -627,6 +632,9 @@ function ShipmentsPanel({ items }: { items: MailAssessment[] }) {
     });
   };
 
+  const leeg = shipments.length === 0 && paymentEntries.length === 0 && purchaseEntries.length === 0;
+  if (leegVerbergen && leeg) return null;
+
   return (
     <section className="mt-6">
       <h2 className="text-[22px] font-semibold tracking-[-0.02em] text-[var(--ink)]">Bestellingen</h2>
@@ -738,11 +746,14 @@ function DaySummary({
   dailyChanges,
   dailyPaid,
   dailyAnswered,
+  leegVerbergen = false,
 }: {
   items: MailAssessment[];
   dailyChanges?: { date: string; orderStatus: number; paymentStatus: number };
   dailyPaid?: { date: string; count: number };
   dailyAnswered?: { date: string; count: number };
+  /** Op mobiel het hele blok weglaten als er niets gebeurd is. */
+  leegVerbergen?: boolean;
 }) {
   // Counters only apply to today; yesterday's numbers must not linger.
   const today = startOfLogicalDay().toLocaleDateString("sv-SE");
@@ -781,6 +792,16 @@ function DaySummary({
   // keep those actions counted.
   if (dailyPaid?.date === today) betaald = Math.max(betaald, dailyPaid.count);
   if (dailyAnswered?.date === today) beantwoord = Math.max(beantwoord, dailyAnswered.count);
+
+  const leeg =
+    beantwoord === 0 &&
+    betaald === 0 &&
+    bestellingen === 0 &&
+    afgehandeld === 0 &&
+    gescand === 0 &&
+    orderChanges === 0 &&
+    paymentChanges === 0;
+  if (leegVerbergen && leeg) return null;
 
   return (
     <section className="mt-6">
