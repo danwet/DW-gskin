@@ -83,7 +83,8 @@ export function InstellingenView() {
   // houden we ze bij zodat je meteen ziet wat je typt.
   const [profiel, setProfiel] = useState({ displayName: "", emailName: "" });
   const profielOpgeslagen = useRef({ displayName: "", emailName: "" });
-  const [category, setCategory] = useState<Category>("profiel");
+  // De eerste keuze in het rijtje is ook de standaard als je binnenkomt.
+  const [category, setCategory] = useState<Category>(CATEGORIES[0].id);
   const [server, setServer] = useState<ServerSettings | null>(null);
   const [selectedProvider, setSelectedProvider] = useState<string>("openai");
   const [apiKey, setApiKey] = useState("");
@@ -106,7 +107,9 @@ export function InstellingenView() {
   const zoek = useSearchParams();
   useEffect(() => {
     const gekozen = zoek.get("categorie");
-    setCategory(gekozen && CATEGORIES.some((item) => item.id === gekozen) ? (gekozen as Category) : "profiel");
+    setCategory(
+      gekozen && CATEGORIES.some((item) => item.id === gekozen) ? (gekozen as Category) : CATEGORIES[0].id,
+    );
   }, [zoek]);
 
   // De instellingen zijn een pagina: bij het openen één keer laden.
