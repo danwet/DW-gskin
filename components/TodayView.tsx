@@ -112,7 +112,7 @@ function dedupeInvoices(items: MailAssessment[]): MailAssessment[] {
 }
 
 export function TodayView() {
-  const { setSyncProgress } = useApp();
+  const { setSyncProgress, ready } = useApp();
   const inbox = useInbox();
   const [progress, setProgress] = useState<InboxProgress | null>(inbox.progress);
 
@@ -406,7 +406,9 @@ export function TodayView() {
           </div>
         </div>
         {/* Desktop: de kolom rechts. Mobiel: diezelfde inhoud achter het lipje. */}
-        <div className="hidden lg:flex lg:flex-col lg:border-l lg:border-[var(--line)] lg:pl-8">
+        {/* `self-start`: de kolom is zo hoog als zijn inhoud, zodat de lijn
+            rechts niet doorloopt tot onder de laatste kaart. */}
+        <div className="hidden lg:flex lg:flex-col lg:self-start lg:border-l lg:border-[var(--line)] lg:pl-8">
           {zijbalk}
         </div>
       </div>
@@ -448,6 +450,10 @@ export function TodayView() {
           />
         ) : null}
 
+        {/* Pas tevoorschijn als de gegevens er zijn: anders schuift er een leeg
+            paneel open. Het paneel is zo hoog als zijn inhoud, gecentreerd
+            naast het lipje, met een maximum en eigen scroll. */}
+        {ready ? (
         <motion.aside
           ref={paneelRef}
           role="dialog"
@@ -455,8 +461,8 @@ export function TodayView() {
           aria-label="Zijbalk"
           data-zijbalk="paneel"
           onPointerDown={beginSleep}
-          style={{ x: paneelX, pointerEvents: zijbalkOpen ? "auto" : "none" }}
-          className="zijvlak donker-paneel dark fixed inset-y-0 right-0 z-40 w-[74vw] max-w-[304px] touch-pan-y rounded-l-[22px] [&_h2]:!mt-5 [&_h2]:!text-[19px] [&_h2:first-of-type]:!mt-0 [&_p]:!text-[14px] [&_p:first-child]:!text-[13px]"
+          style={{ x: paneelX, y: "-50%", pointerEvents: zijbalkOpen ? "auto" : "none" }}
+          className="zijvlak donker-paneel dark fixed top-1/2 right-0 z-40 flex max-h-[calc(100dvh-2.5rem)] w-[74vw] max-w-[304px] touch-pan-y flex-col rounded-l-[22px] [&_h2]:!mt-5 [&_h2]:!text-[19px] [&_h2:first-of-type]:!mt-0 [&_p]:!text-[14px] [&_p:first-child]:!text-[13px]"
         >
           {/* De schaduw zit op een eigen laag die meeschuift met de stand van het
               paneel: ingeklapt valt hij weg, anders zag je een schaduwband langs
@@ -466,10 +472,11 @@ export function TodayView() {
             className="pointer-events-none absolute inset-0 rounded-l-[22px]"
             style={{ opacity: schaduwOpacity, boxShadow: "-10px 0 30px -18px rgba(0,0,0,0.35)" }}
           />
-          <div className="h-full overflow-y-auto pt-7 pr-6 pb-[calc(2.5rem+env(safe-area-inset-bottom))] pl-8 [&_.truncate]:!whitespace-normal">
+          <div className="min-h-0 overflow-y-auto pt-7 pr-6 pb-6 pl-8 [&_.truncate]:!whitespace-normal">
             {zijbalk}
           </div>
         </motion.aside>
+        ) : null}
       </div>
             </>,
             document.body,
