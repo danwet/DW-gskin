@@ -92,11 +92,14 @@ export function AgentView({ ingebed = false }: { ingebed?: boolean } = {}) {
             <h2 className="text-[17px] font-semibold tracking-[-0.02em] text-[var(--ink)]">Mail triage</h2>
             <p className="pt-1 text-[13px] text-[var(--muted)]">{active ? "Actief" : "Inactief"}</p>
           </div>
-          <p className="text-[14px] leading-6 text-[var(--muted)]">
-            {active
-              ? "De agent leest je Gmail, beoordeelt nieuwe gesprekken, archiveert of verwijdert mail die je afhandelt en verstuurt je antwoorden. Je ziet en bevestigt alles zelf."
-              : "Er is geen Gmail-koppeling actief. Koppel Gmail bij Instellingen → Verbindingen om de agent te laten draaien."}
-          </p>
+          {/* Alleen uitleg als er nog niets gekoppeld is; daarna zegt de rest
+              van de kaart genoeg. */}
+          {active ? null : (
+            <p className="text-[14px] leading-6 text-[var(--muted)]">
+              Er is geen Gmail-koppeling actief. Koppel Gmail bij Instellingen → Mail om de agent te
+              laten draaien.
+            </p>
+          )}
           <dl className="mt-5 grid gap-4 sm:grid-cols-3">
             <div>
               <dt className={dtClass}>LAATSTE RUN</dt>

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
+import { useSearchParams } from "next/navigation";
 import { PageTitle } from "@/components/PageTitle";
 import { AgentView } from "@/components/AgentView";
 import { SelectorPill } from "@/components/kit/selector-pill";
@@ -99,12 +100,14 @@ export function InstellingenView() {
   const veegDx = useRef(0);
   const wisselRef = useRef<(richting: 1 | -1) => void>(() => undefined);
 
-  // Een link als /instellingen?categorie=triage opent meteen dat blok. Pas na
-  // de eerste render, zodat de server en de client dezelfde HTML geven.
+  // De URL bepaalt welk blok open is: /instellingen?categorie=triage opent
+  // Triage, en een link zonder parameter valt terug op Profiel. Zo blijft er
+  // geen oude keuze hangen als je via het tandwiel binnenkomt.
+  const zoek = useSearchParams();
   useEffect(() => {
-    const gekozen = new URLSearchParams(window.location.search).get("categorie");
-    if (gekozen && CATEGORIES.some((item) => item.id === gekozen)) setCategory(gekozen as Category);
-  }, []);
+    const gekozen = zoek.get("categorie");
+    setCategory(gekozen && CATEGORIES.some((item) => item.id === gekozen) ? (gekozen as Category) : "profiel");
+  }, [zoek]);
 
   // De instellingen zijn een pagina: bij het openen één keer laden.
   useEffect(() => {
@@ -581,6 +584,10 @@ function ConnectionsSection({
   onSaveSignature: () => void;
 }) {
   const connection = server?.gmail.connection ?? null;
+  // Zoals bij een binnenkomende HTML-mail: eerst klikken, anders scrolt de
+  // pagina niet meer zodra je met je vinger over het veld gaat.
+  const [vakActief, setVakActief] = useState(false);
+  const vak = useRef<HTMLTextAreaElement | null>(null);
   return (
     <section>
       {zonderTitel ? null : (
@@ -647,23 +654,47 @@ function ConnectionsSection({
         <div className="rounded-2xl border border-[var(--line)] px-4 py-3">
           <p className="text-[14px] font-semibold">E-mailhandtekening</p>
           <div className="mt-3">
-            <textarea
-              value={signature}
-              onChange={(event) => setSignature(event.target.value)}
-              rows={5}
-              aria-label="Handtekening (HTML)"
-              placeholder={'<p>Met vriendelijke groet,<br/>Je naam</p>'}
-              className={`w-full ${areaClass}`}
-            />
+            <div className="relative">
+              <textarea
+                ref={vak}
+                value={signature}
+                onChange={(event) => setSignature(event.target.value)}
+                onFocus={() => setVakActief(true)}
+                onBlur={() => setVakActief(false)}
+                rows={5}
+                aria-label="Handtekening (HTML)"
+                placeholder={'<p>Met vriendelijke groet,<br/>Je naam</p>'}
+                className={`w-full ${htmlAreaClass}`}
+                style={{ pointerEvents: vakActief ? "auto" : "none" }}
+              />
+              {vakActief ? null : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVakActief(true);
+                    vak.current?.focus();
+                  }}
+                  className="focus-ring absolute inset-0 z-10 grid place-items-center rounded-lg bg-[var(--card)]/45 backdrop-blur-[1px]"
+                >
+                  <span className="rounded-full bg-[var(--card)] px-3.5 py-2 text-[12px] font-medium text-[var(--ink)] shadow-[var(--shadow)]">
+                    Klik eerst om de inhoud te bewerken
+                  </span>
+                </button>
+              )}
+            </div>
             {/* Zoals hij onder een mail komt te staan, zodat je meteen ziet wat
                 er verstuurd wordt. */}
             {signature.trim() ? (
               <div className="mt-3 rounded-xl border border-[var(--line)] px-3 py-2">
                 <p className="text-[11px] font-semibold tracking-[0.14em] text-[var(--muted)] uppercase">Voorbeeld</p>
-                <div
-                  className="handtekening mt-1 text-[14px] leading-6 text-[var(--ink)] [&_img]:max-w-[190px]"
-                  dangerouslySetInnerHTML={{ __html: opschonenHandtekening(signature) }}
-                />
+                {/* De handtekening is vaak breder dan de kaart: hij houdt zijn
+                    eigen breedte en je veegt er horizontaal doorheen. */}
+                <div className="mt-1 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  <div
+                    className="handtekening w-max text-[14px] leading-6 text-[var(--ink)] [&_img]:max-w-[190px]"
+                    dangerouslySetInnerHTML={{ __html: opschonenHandtekening(signature) }}
+                  />
+                </div>
               </div>
             ) : null}
             <button type="button" onClick={onSaveSignature} disabled={saving} className={`${primaryClass} mt-3`}>
@@ -812,6 +843,11 @@ function Status({ dot, label }: { dot: boolean; label: string }) {
 // Zelfde veldstijl als de agenda-sheet: alleen een lijn onder het veld.
 const inputClass = "veld-underline h-9 px-0 py-0 text-[15px] text-ink";
 const areaClass = "veld-underline px-0 py-2 text-[15px] text-ink";
+/** HTML lees je het beste in een vaste breedte, twee maten kleiner dan de rest. */
+const htmlAreaClass =
+  // `!` omdat de mobiele regel alle invulvelden op 16 px zet (tegen inzoomen);
+  // dit veld moet juist klein blijven.
+  "veld-underline px-0 py-2 font-[Courier_New,Courier,monospace] !text-[13px] leading-[1.55] text-ink";
 
 // Zelfde knop als in de andere sheets en op de kaarten.
 const primaryClass =
