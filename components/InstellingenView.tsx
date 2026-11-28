@@ -77,21 +77,37 @@ const PROVIDER_DEFAULTS: Record<string, { model: string; placeholder: string }> 
   openrouter: { model: "openai/gpt-4o-mini", placeholder: "sk-or-…" },
 };
 
+/**
+ * De laatste antwoorden van /api/settings. Bij een volgend bezoek staat het
+ * scherm er meteen en vernieuwen we op de achtergrond, in plaats van eerst
+ * "laden" te tonen.
+ */
+let instellingenCache: ServerSettings | null = null;
+
 export function InstellingenView() {
   const { settings, updateSettings, account } = useApp();
   // De namen staan in de database (naast de rest van de instellingen). Lokaal
   // houden we ze bij zodat je meteen ziet wat je typt.
-  const [profiel, setProfiel] = useState({ displayName: "", emailName: "" });
+  const [profiel, setProfiel] = useState({
+    displayName: instellingenCache?.profile?.displayName ?? "",
+    emailName: instellingenCache?.profile?.emailName ?? "",
+  });
   const profielOpgeslagen = useRef({ displayName: "", emailName: "" });
   // De eerste keuze in het rijtje is ook de standaard als je binnenkomt.
   const [category, setCategory] = useState<Category>(CATEGORIES[0].id);
-  const [server, setServer] = useState<ServerSettings | null>(null);
-  const [selectedProvider, setSelectedProvider] = useState<string>("openai");
+  const [server, setServer] = useState<ServerSettings | null>(instellingenCache);
+  const eersteProvider =
+    instellingenCache?.defaultProvider && instellingenCache.providers[instellingenCache.defaultProvider]
+      ? instellingenCache.defaultProvider
+      : "openai";
+  const [selectedProvider, setSelectedProvider] = useState<string>(eersteProvider);
   const [apiKey, setApiKey] = useState("");
-  const [model, setModel] = useState("");
-  const [providerEnabled, setProviderEnabled] = useState(false);
+  const [model, setModel] = useState(instellingenCache?.providers[eersteProvider]?.model ?? "");
+  const [providerEnabled, setProviderEnabled] = useState(
+    instellingenCache?.providers[eersteProvider]?.enabled ?? false,
+  );
   const [gmailToken, setGmailToken] = useState("");
-  const [signature, setSignature] = useState("");
+  const [signature, setSignature] = useState(instellingenCache?.email.signature ?? "");
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   // Vegen over de inhoud wisselt van onderdeel, net als onder de focus-
@@ -139,6 +155,7 @@ export function InstellingenView() {
       if (response.status === 401) return;
       if (response.ok) {
         const data = (await response.json()) as ServerSettings;
+        instellingenCache = data;
         setServer(data);
         const preferred =
           data.defaultProvider && data.providers[data.defaultProvider]

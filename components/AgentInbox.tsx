@@ -1,6 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { generateEPCQRString, isValidIban } from "@/lib/epc";
 import { orderNewestFirst, urgencyFor, type UrgencyTone } from "@/lib/agent/urgency";
@@ -93,7 +102,11 @@ function formatDate(iso: string | undefined): string {
   return date.toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" });
 }
 
-export function useInbox() {
+/**
+ * De staat van de inbox. Wordt één keer opgezet door `InboxProvider`, zodat
+ * wisselen tussen schermen geen nieuwe laadronde kost: de gegevens staan er al.
+ */
+function useInboxState() {
   const { syncNonce, setSyncProgress, setTopBar } = useApp();
   const [items, setItems] = useState<MailAssessment[]>([]);
   const [pending, setPending] = useState<PendingMessage[]>([]);
@@ -572,6 +585,22 @@ export function useInbox() {
     openNewItem,
     unreadIds,
   };
+}
+
+type InboxState = ReturnType<typeof useInboxState>;
+
+const InboxContext = createContext<InboxState | null>(null);
+
+/** Houdt de inbox in leven boven de routes, zodat elk scherm dezelfde staat ziet. */
+export function InboxProvider({ children }: { children: ReactNode }) {
+  const waarde = useInboxState();
+  return <InboxContext.Provider value={waarde}>{children}</InboxContext.Provider>;
+}
+
+export function useInbox(): InboxState {
+  const waarde = useContext(InboxContext);
+  if (!waarde) throw new Error("useInbox moet binnen <InboxProvider> staan");
+  return waarde;
 }
 
 export function InboxListCard({
