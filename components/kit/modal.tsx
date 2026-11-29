@@ -138,7 +138,24 @@ export function Modal({
       hoogte.set(volgende);
     };
 
-    const bijWiel = (event: WheelEvent) => groei(event.deltaY * 1.4, event);
+    // Met de muis of trackpad omlaag draaien terwijl de sheet al op zijn
+    // laagste punt staat, sluit hem: op desktop is dat de "veeg" omlaag.
+    let omlaagSinds = 0;
+    const bijWiel = (event: WheelEvent) => {
+      const lijst = lijstRef.current;
+      const bovenaan = !lijst || lijst.scrollTop <= 0;
+      if (bovenaan && event.deltaY > 0 && hoogte.get() <= minHoogte + 1) {
+        omlaagSinds += event.deltaY;
+        if (omlaagSinds > 260) {
+          omlaagSinds = 0;
+          onOpenChange(false);
+          return;
+        }
+      } else {
+        omlaagSinds = 0;
+      }
+      groei(event.deltaY * 1.4, event);
+    };
 
     let startY: number | null = null;
     let startHoogte = 0;
@@ -189,12 +206,62 @@ export function Modal({
       void animate(hoogte, doel, { type: "spring", stiffness: 240, damping: 28, mass: 0.9 });
     };
 
+    // Slepen met de muis: dezelfde beweging als met een vinger, zodat de sheet
+    // ook op een groot scherm met één beweging pakt en sluit.
+    let wijsStart: { y: number; hoogte: number } | null = null;
+    let wijsBewogen = 0;
+
+    const bijWijsStart = (event: PointerEvent) => {
+      if (event.pointerType === "touch" || event.button !== 0) return;
+      const doel = event.target as HTMLElement | null;
+      if (doel?.closest("button, a, input, textarea, select")) return;
+      const lijst = lijstRef.current;
+      const bovenaan = !lijst || lijst.scrollTop <= 0;
+      if (!bovenaan) return;
+      wijsStart = { y: event.clientY, hoogte: hoogte.get() };
+      wijsBewogen = 0;
+    };
+
+    const bijWijsBeweeg = (event: PointerEvent) => {
+      if (!wijsStart || event.pointerType === "touch") return;
+      wijsBewogen = wijsStart.y - event.clientY;
+      const doel = pastHoogte();
+      const volgende = Math.max(minHoogte, Math.min(doel, wijsStart.hoogte + wijsBewogen * 1.2));
+      const lijst = lijstRef.current;
+      const bovenaan = !lijst || lijst.scrollTop <= 0;
+      if (!bovenaan) return;
+      if (wijsBewogen > 0 && hoogte.get() >= doel - 0.5) return;
+      if (wijsBewogen < 0 && hoogte.get() <= minHoogte + 0.5) return;
+      event.preventDefault();
+      hoogte.set(volgende);
+    };
+
+    const bijWijsEinde = () => {
+      if (!wijsStart) return;
+      const begonUitgeklapt = wijsStart.hoogte > minHoogte + 4;
+      wijsStart = null;
+      if (wijsBewogen <= -60 || (begonUitgeklapt && wijsBewogen <= -20)) {
+        onOpenChange(false);
+        return;
+      }
+      if (wijsBewogen < 12) return;
+      const doel = pastHoogte();
+      if (hoogte.get() >= doel - 1) return;
+      void animate(hoogte, doel, { type: "spring", stiffness: 240, damping: 28, mass: 0.9 });
+    };
+
+    vak.addEventListener("pointerdown", bijWijsStart);
+    window.addEventListener("pointermove", bijWijsBeweeg, { passive: false });
+    window.addEventListener("pointerup", bijWijsEinde);
     vak.addEventListener("wheel", bijWiel, { passive: false });
     vak.addEventListener("touchstart", bijAanraak, { passive: true });
     vak.addEventListener("touchmove", bijBeweeg, { passive: false });
     vak.addEventListener("touchend", bijEinde, { passive: true });
     vak.addEventListener("touchcancel", bijEinde, { passive: true });
     return () => {
+      vak.removeEventListener("pointerdown", bijWijsStart);
+      window.removeEventListener("pointermove", bijWijsBeweeg);
+      window.removeEventListener("pointerup", bijWijsEinde);
       vak.removeEventListener("wheel", bijWiel);
       vak.removeEventListener("touchstart", bijAanraak);
       vak.removeEventListener("touchmove", bijBeweeg);
