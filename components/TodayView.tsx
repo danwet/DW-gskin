@@ -441,6 +441,12 @@ export function TodayView() {
 
       {/* Apartgezet: een glazen knop links onderin die de lijst van rechts laat
           inschuiven. Zo staat de sectie niet meer in de navigatie. */}
+      {/* Het lipje, de sluier en het paneel hangen in een portal aan `body`:
+          binnen het scrollvlak van `main` tekende Safari ze niet boven de
+          inhoud, waardoor kaarten en de selector niet meedimden. */}
+      {portalKlaar
+        ? createPortal(
+            <>
       {/* Zelfde hoogte als de ronde "nieuwe mail"-knop rechts: de wikkel is
           even hoog en staat op dezelfde onderkant, zodat de knoppen in één lijn
           staan. */}
@@ -484,11 +490,11 @@ export function TodayView() {
           style={{ paddingTop: "env(safe-area-inset-top)" }}
         >
           {/* De kop staat buiten het scrollvlak: hij beweegt dus nooit mee. */}
-          <div className={`${PAGINA_VAK} w-full`}>
+          <div className={PAGINA_VAK}>
             <SchermKop titel="Apartgezet" onTerug={sluitApart} plakkerig={false} />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            <div className={`${PAGINA_VAK} w-full`}>
+            <div className={PAGINA_VAK}>
               <div className="mt-2">
                 <BewaarLijst />
               </div>
@@ -497,12 +503,7 @@ export function TodayView() {
         </motion.div>
       ) : null}
 
-      {/* Het lipje, de sluier en het paneel hangen in een portal aan `body`:
-          binnen het scrollvlak van `main` tekende Safari ze niet boven de
-          inhoud, waardoor kaarten en de selector niet meedimden. */}
-      {portalKlaar
-        ? createPortal(
-            <>
+
       {/* Mobiel: een zwart lipje aan de rechterrand, zoals iOS een beeld-in-beeld
           laat staan. Tikken opent dezelfde kolom als op de desktop. */}
       <motion.button

@@ -333,7 +333,7 @@ export function NotificationsBell({
               className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-[var(--page)]"
               style={{ paddingTop: "env(safe-area-inset-top)" }}
             >
-              <div className={`${PAGINA_VAK} w-full shrink-0`}>
+              <div className={`${PAGINA_VAK} shrink-0`}>
                 <SchermKop
                   titel="Notificaties"
                   onTerug={sluitPagina}
@@ -370,7 +370,7 @@ export function NotificationsBell({
                 />
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-                <div className={`${PAGINA_VAK} flex min-h-full w-full flex-col`}>
+                <div className={`${PAGINA_VAK} flex min-h-full flex-col`}>
                 {items.length === 0 && !showNew ? (
                   // Geen kader, groter, en lager op de pagina.
                   <div className="mt-auto mb-auto flex justify-center pt-24">

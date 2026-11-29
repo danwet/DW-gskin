@@ -1508,14 +1508,18 @@ button.menubalk-tab {
   font-weight: 700;
 }
 
-/* Tekstzoom uit de instellingen: de pagina schaalt mee, maar de menubalk en de
-   knoppen houden hun eigen maat (die corrigeren met 1 / zoom). */
-html {
+/* Tekstzoom uit de instellingen: alleen de inhoud van de pagina schaalt, met
+   een breedtecorrectie zodat hij precies binnen het scherm blijft. De menubalk,
+   de ronde knoppen en de panelen zelf blijven staan; knoppen corrigeren met
+   1 / zoom. */
+.pagina-vak {
   zoom: var(--tekst-zoom, 1);
-}
-
-.menubalk {
-  zoom: calc(1 / var(--tekst-zoom, 1));
+  /* De breedte volgt de ouder al in de gezoomde maat; alleen de maximumbreedte
+     moet worden teruggerekend, anders wordt de pagina breder dan bedoeld. */
+  max-width: calc(1180px / var(--tekst-zoom, 1));
+  /* Bij een grotere zoom wordt de inhoud een fractie breder dan het vlak; dat
+     knippen we af in plaats van er een horizontale scrollbalk van te maken. */
+  overflow-x: clip;
 }
 
 /* Alle actieknoppen op een telefoon 10% groter; de menubalk onderaan blijft
@@ -1526,15 +1530,17 @@ html {
   .btn-secondary,
   .glass-chip,
   .glas-selectie {
+    zoom: 1.21;
+  }
+
+  /* Binnen een gezoomde pagina heffen de knoppen de tekstzoom weer op. */
+  .pagina-vak :is(.btn-primary, .btn-secondary, .glass-chip, .glas-selectie) {
     zoom: calc(1.21 / var(--tekst-zoom, 1));
   }
 }
 
 @media (min-width: 768px) {
-  .btn-primary,
-  .btn-secondary,
-  .glass-chip,
-  .glas-selectie {
+  .pagina-vak :is(.btn-primary, .btn-secondary, .glass-chip, .glas-selectie) {
     zoom: calc(1 / var(--tekst-zoom, 1));
   }
 }

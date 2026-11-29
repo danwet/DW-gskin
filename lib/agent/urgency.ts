@@ -115,7 +115,7 @@ export function urgencyFor(
     const value = deadline.getTime();
     const text = deadlineText(deadline);
     if (dagen < 0) {
-      return { tone: "red", label: `Betaaltermijn ${Math.abs(dagen)} ${Math.abs(dagen) === 1 ? "dag" : "dagen"} verlopen`, deadlineValue: value, deadlineText: text };
+      return { tone: "red", label: `${Math.abs(dagen)} ${Math.abs(dagen) === 1 ? "dag" : "dagen"} verlopen`, deadlineValue: value, deadlineText: text };
     }
     if (dagen === 0) return { tone: "red", label: "Vandaag betalen", deadlineValue: value, deadlineText: text };
     if (dagen < 3) return { tone: "red", label: `Betalen in ${dagen} ${dagen === 1 ? "dag" : "dagen"}`, deadlineValue: value, deadlineText: text };

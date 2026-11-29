@@ -65,7 +65,7 @@ export function MobieleLijst({
               <span className="min-w-0 flex-1">
                 <span className="flex items-baseline justify-between gap-3">
                   <span className="truncate text-[16px] font-semibold text-[var(--ink)]">{item.from}</span>
-                  <span className="shrink-0 text-[13px] font-medium" style={{ color: TOON[toon] }}>
+                  <span className="min-w-0 shrink truncate text-right text-[13px] font-medium" style={{ color: TOON[toon] }}>
                     {urgentie.label}
                   </span>
                 </span>
@@ -86,7 +86,7 @@ export function MobieleLijst({
                     </span>
                     {/* Geen bedrag rechts: de actie erboven noemt het al. */}
                     {item.invoice?.dueDate ? (
-                      <span className="shrink-0 text-[13px] text-[var(--muted)]">
+                      <span className="shrink-0 pl-2 text-[13px] text-[var(--muted)]">
                         {datumKort(item.invoice.dueDate, timeZone)}
                       </span>
                     ) : null}
