@@ -15,16 +15,30 @@ export function PageTitle({
   eyebrow,
   title,
   subtitle,
+  plakkend = false,
 }: {
   eyebrow: string;
   title: string;
   /** Optionele regel onder de titel, voor een korte toelichting. */
   subtitle?: string;
+  /**
+   * Blijft bovenaan staan terwijl de inhoud eronder scrolt, met hetzelfde glas
+   * en dezelfde fade als de losse rechterpagina's.
+   */
+  plakkend?: boolean;
 }) {
   // `flow-root` houdt de bovenmarge van de datum binnen de kop; zonder dat
   // klapt die marge naar buiten en schuift de datum onder het eiland.
   return (
-    <header className="relative flow-root mb-[38px] md:mb-[52px]">
+    <header
+      className={`relative flow-root mb-[38px] md:mb-[52px] ${plakkend ? "sticky top-0 z-20" : ""}`}
+    >
+      {plakkend ? (
+        <>
+          <div aria-hidden="true" className="kop-glas pointer-events-none absolute inset-0" />
+          <div aria-hidden="true" className="kop-fade pointer-events-none absolute inset-x-0 top-full h-6" />
+        </>
+      ) : null}
       {/* Op mobiel trekt het eiland 8 px naar buiten, zodat het rechts gelijk
           staat met de focus-selector (die ook 8 px buiten de marge valt). */}
       {/* De rechterrand van het eiland valt samen met de rechterrand van de

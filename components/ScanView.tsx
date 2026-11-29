@@ -288,13 +288,13 @@ export function ScanView() {
     <div
       // Het lege scherm vult precies het scrollvlak; zodra er een scan is, mag
       // de pagina gewoon scrollen tot onder de foto en de gegevens.
-      className={`${PAGINA_VAK} flex min-h-0 flex-col max-md:py-0 ${
+      className={`${PAGINA_VAK} flex min-h-0 flex-col max-md:pb-0 ${
         stage === "review" || stage === "saving"
           ? ""
           : "max-md:h-[calc(100%-0.5rem)] max-md:overflow-hidden"
       }`}
     >
-      <PageTitle eyebrow="Scannen" title="Hardcopy facturen" />
+      <PageTitle eyebrow="Scannen" title="Hardcopy facturen" plakkend />
 
       {stage === "idle" || stage === "error" ? (
         <section
