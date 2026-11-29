@@ -457,6 +457,12 @@ export function upsertAssessments(updates: MailAssessment[]): Promise<MailAssess
         } else if (!update.invoice && existing.invoice) {
           update.invoice = existing.invoice;
         }
+        // Een herbeoordeling mag een eerder gemaakte korte titel niet wissen:
+        // anders valt een kaart terug op het lange originele onderwerp.
+        if (!update.shortSubject && existing.shortSubject) {
+          update.shortSubject = existing.shortSubject;
+          update.shortSubjectVersion = existing.shortSubjectVersion;
+        }
         // User decisions live in their own layer, so nothing to copy here.
         if (!isNewMessage) {
           update.needsAttention = existing.needsAttention;

@@ -13,7 +13,7 @@ const TE_LANG = 60;
  * bestaande kaarten opnieuw gedaan: de regels veranderen, dus oude titels
  * kunnen niet blijven staan.
  */
-export const SHORT_SUBJECT_VERSION = 5;
+export const SHORT_SUBJECT_VERSION = 9;
 
 /** Onderwerpen korter dan dit hoeven niet opnieuw, ook niet bij een reindex. */
 const MIN_VOOR_REINDEX = 30;
@@ -27,6 +27,8 @@ Dit geldt voor elke soort mail, ook nieuwsbrieven en informatieve mail: een te l
 Laat bij een nieuwsbrief de nieuwsbriefnaam staan en kort de rest in.
 Houd de taal van het oorspronkelijke onderwerp aan: een Engelse mail houdt een Engelse korte titel, een Nederlandse blijft Nederlands.
 Kort nooit een persoonsnaam in: "van", "van de", "de", "der", "ten" en "ter" horen bij de achternaam, dus "Van de Wetering" blijft heel.
+Noem geen persoonsnaam in de korte titel: een mail gaat over de gebruiker zelf, dus zijn naam voegt daar niets toe.
+Alleen als dezelfde afzender op dezelfde dag meerdere vrijwel gelijke mails stuurde (bijvoorbeeld één zorgpremie-overzicht per gezinslid), zet je de naam van de persoon achteraan zodat de kaarten uit elkaar te houden zijn: "Zorgpremie 2027 D.A.N.D. van de Wetering". Staat de voornaam in de tekst, gebruik dan alleen de voornaam ("Zorgpremie 2027 Seth"); staan er alleen voorletters, houd die vorm dan precies zo.
 Noem de afzender of het bedrijf niet als de mail daar zelf vandaan komt: dat staat al boven de kaart.
 Noem wél het concrete ding waar de mail over gaat: het product, het abonnement, de dienst, de bestelling of de persoon. "Je abonnement verloopt" zegt niets; "Clic-abonnement verloopt" zegt alles. Haal die naam uit de tekst als het onderwerp hem weglaat.
 Geld dat afgeschreven wordt, een deadline, iemand die op antwoord wacht, een abonnement of trial dat verlengt, verloopt of opgezegd wordt: dat is wat deze gebruiker moet zien.`;
@@ -66,6 +68,23 @@ export async function backfillShortSubjects(limit = 2): Promise<number> {
     return 0;
   }
 
+  // Zelfde afzender, zelfde dag, vrijwel hetzelfde onderwerp: dan zijn er
+  // meerdere mails over verschillende personen en is de naam juist wél nodig.
+  const normaliseer = (tekst: string) =>
+    tekst
+      .toLowerCase()
+      .replace(/\b[a-z]\.(?:\s*[a-z]\.)+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  const perDag = new Map<string, typeof items>();
+  for (const item of items) {
+    const dag = (item.receivedAt ?? "").slice(0, 10);
+    const sleutel = `${(item.from ?? "").toLowerCase()}|${dag}|${normaliseer(item.subject ?? "")}`;
+    const lijst = perDag.get(sleutel) ?? [];
+    lijst.push(item);
+    perDag.set(sleutel, lijst);
+  }
+
   let gedaan = 0;
   for (const item of zonder) {
     try {
@@ -88,6 +107,18 @@ export async function backfillShortSubjects(limit = 2): Promise<number> {
           `onderwerp: ${item.subject}`,
           `afzender: ${item.from ?? ""}`,
           item.invoice?.invoiceNumber ? `factuurnummer: ${item.invoice.invoiceNumber}` : "",
+          // Alleen bij meerdere vrijwel gelijke mails op één dag is de naam van
+          // de persoon het verschil; dan geven we de broers/zussen mee.
+          ...((): string[] => {
+            const dag = (item.receivedAt ?? "").slice(0, 10);
+            const broers = (perDag.get(`${(item.from ?? "").toLowerCase()}|${dag}|${normaliseer(item.subject ?? "")}`) ?? [])
+              .filter((ander) => ander.conversationId !== item.conversationId)
+              .map((ander) => ander.subject ?? "")
+              .filter(Boolean);
+            return broers.length > 0
+              ? [`dezelfde afzender stuurde vandaag ook: ${broers.slice(0, 3).join(" | ")}`, `zet de naam van de persoon achteraan`]
+              : ["geen tweede mail van deze afzender vandaag: laat een persoonsnaam weg"];
+          })(),
           tekst ? `tekst: ${tekst}` : "",
         ]
           .filter(Boolean)
