@@ -822,6 +822,28 @@ export function InboxCard({
   );
 }
 
+/**
+ * Een link in een mail opent niet in het voorbeeldvenster zelf: we zetten een
+ * base-target en vangen de klikken af, zodat de link buiten de app opengaat
+ * (op een telefoon in de browser van het toestel).
+ */
+function metExterneLinks(html: string): string {
+  const script = `<script>
+document.addEventListener("click", function (event) {
+  var link = event.target && event.target.closest ? event.target.closest("a") : null;
+  if (!link) return;
+  var href = link.getAttribute("href") || "";
+  if (!/^(https?:|mailto:|tel:)/i.test(href)) return;
+  event.preventDefault();
+  window.open(href, "_blank", "noopener,noreferrer");
+}, true);
+</script>`;
+  const base = '<base target="_blank">';
+  // Naar de kop van het document, en als er geen <head> is gewoon vooraan.
+  if (/<head[^>]*>/i.test(html)) return html.replace(/<head([^>]*)>/i, `<head$1>${base}${script}`);
+  return `${base}${script}${html}`;
+}
+
 function TrashIcon() {
   return (
     <svg
@@ -1022,7 +1044,7 @@ export function InboxModal({
         if (!response.ok) throw new Error("geen inhoud");
         const html = await response.text();
         if (alive && html.trim()) {
-          setPreviewHtml(html);
+          setPreviewHtml(metExterneLinks(html));
           return;
         }
         // Geen opmaak: haal de tekstversie op, zodat er toch iets te lezen is.
@@ -1253,7 +1275,7 @@ export function InboxModal({
                 <iframe
                   title={`Nieuwsbrief: ${item.subject}`}
                   srcDoc={previewHtml}
-                  sandbox=""
+                  sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
                   style={{ pointerEvents: previewActief ? "auto" : "none" }}
                   className="h-full w-full rounded-2xl border border-[var(--line)] bg-white"
                 />

@@ -1309,6 +1309,7 @@ html.glas-safari .glas-balk {
     filter: brightness(var(--sluier-helderheid));
   }
 
+
   /* De knop "Apartgezet" hangt in een portal buiten #app-inhoud en moet dus
      zijn eigen dim krijgen als het paneel open is. */
   html[data-sluier] .apart-knop {

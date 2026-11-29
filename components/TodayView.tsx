@@ -529,7 +529,9 @@ export function TodayView() {
             type="button"
             aria-label="Sluiten"
             onClick={sluitZijbalk}
-            className="fixed inset-0 z-40 !cursor-default bg-transparent"
+            // Het vlak waar het paneel over heen schuift wordt wazig; het paneel
+            // zelf blijft scherp omdat het boven deze laag ligt.
+            className="fixed inset-0 z-[35] !cursor-default bg-black/15 backdrop-blur-[2px] transition-opacity"
           />
         ) : null}
 
