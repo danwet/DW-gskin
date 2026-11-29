@@ -9,6 +9,8 @@ export type TopBarState = {
   missedItems: MailAssessment[];
   /** Mail that arrived since you last looked, minus what you already opened. */
   newItems: MailAssessment[];
+  /** Wat er de laatste tijd met binnengekomen mail gebeurde (archief, betaald, …). */
+  recent: { item: MailAssessment; uitkomst: string; at: string }[];
   onOpenNewItem: (item: MailAssessment) => void;
   onMarkAllNewRead: () => void;
   /** So a card opened from a notification can be archived or trashed too. */

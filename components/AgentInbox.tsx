@@ -12,6 +12,7 @@ import {
 } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { generateEPCQRString, isValidIban } from "@/lib/epc";
+import { startOfLogicalDay } from "@/lib/day-boundary";
 import { BetaalVelden } from "./BetaalVelden";
 import { orderNewestFirst, urgencyFor, type UrgencyTone } from "@/lib/agent/urgency";
 import type { AgentMeta, MailAssessment } from "@/lib/agent/types";
@@ -122,6 +123,29 @@ type InboxCache = {
   model: string;
 };
 let inboxCache: InboxCache | null = null;
+
+/** Verwijderde mails van de lopende dag, zodat het notificatievenster ze kan tonen. */
+const VERWIJDERD_KEY = "dw-verwijderd";
+type Verwijderd = { conversationId: string; from: string; subject: string; at: string };
+
+function leesVerwijderd(): Verwijderd[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const ruw = JSON.parse(window.localStorage.getItem(VERWIJDERD_KEY) ?? "[]") as Verwijderd[];
+    const grens = startOfLogicalDay().getTime();
+    return Array.isArray(ruw) ? ruw.filter((regel) => Date.parse(regel.at) >= grens) : [];
+  } catch {
+    return [];
+  }
+}
+
+function bewaarVerwijderd(regels: Verwijderd[]) {
+  try {
+    window.localStorage.setItem(VERWIJDERD_KEY, JSON.stringify(regels.slice(-30)));
+  } catch {
+    // Opslag kan geweigerd zijn; dan alleen deze sessie.
+  }
+}
 
 function useInboxState() {
   const { syncNonce, setSyncProgress, setTopBar } = useApp();
@@ -390,10 +414,23 @@ function useInboxState() {
     setItems((current) => current.map((entry) => (entry.conversationId === next.conversationId ? next : entry)));
   }, []);
 
+  const [verwijderd, setVerwijderd] = useState<Verwijderd[]>(() => leesVerwijderd());
+
   const removeItem = useCallback((conversationId: string) => {
     const index = itemsRef.current.findIndex((entry) => entry.conversationId === conversationId);
     // Onthoud wat er weg ging: terugzetten kan de kaart dan direct tonen.
     if (index >= 0) setLaatsteWeg({ item: itemsRef.current[index], index });
+    const weg = itemsRef.current[index];
+    if (weg) {
+      setVerwijderd((huidig) => {
+        const volgende = [
+          ...huidig.filter((regel) => regel.conversationId !== conversationId),
+          { conversationId, from: weg.from, subject: weg.shortSubject || weg.subject, at: new Date().toISOString() },
+        ];
+        bewaarVerwijderd(volgende);
+        return volgende;
+      });
+    }
     setItems((current) => current.filter((entry) => entry.conversationId !== conversationId));
     onderdrukt.current.set(conversationId, Date.now());
     // De terugzetknop meteen aanzetten; de server bevestigt het even later.
@@ -500,11 +537,61 @@ function useInboxState() {
   const newItems = useMemo(() => {
     if (!notif.since) return [];
     return items
+      // Bestellingen horen niet in het notificatievenster: die worden op de
+      // achtergrond verwerkt en hebben hun eigen status.
+      .filter((item) => !item.shipment && !item.purchase && !item.payment)
       .filter((item) => !item.archivedAt && !item.savedAt)
+      .filter((item) => Date.parse(item.receivedAt) >= startOfLogicalDay().getTime())
       .filter((item) => item.receivedAt > notif.since!)
       .filter((item) => !notif.read.includes(item.conversationId))
       .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
   }, [items, notif]);
+
+  // Wat er met eerder binnengekomen mail is gebeurd, voor het grijze deel van
+  // het notificatievenster. Bestellingen slaan we over: die worden op de
+  // achtergrond afgehandeld en hebben al hun eigen status.
+  const dagStart = startOfLogicalDay().getTime();
+  const recent = items
+    .filter((item) => !item.shipment && !item.purchase && !item.payment)
+    .map((item) => {
+      const at = item.paidAt ?? item.handledAt ?? item.archivedAt ?? item.updatedAt ?? item.receivedAt;
+      // Zo concreet mogelijk: wat er met de mail is gebeurd, niet "afgehandeld".
+      const uitkomst =
+        item.paidAt || item.invoice?.paymentStatus === "paid_confirmed"
+          ? "Betaald"
+          : item.declaration === "declared"
+            ? "Gedeclareerd"
+            : item.sentAt
+              ? "Beantwoord"
+              : item.savedAt
+                ? "Apartgezet"
+                : item.archivedAt
+                  ? "Gearchiveerd"
+                  : item.handledByUser
+                    ? "Afgevinkt"
+                    : "";
+      return { item, uitkomst, at };
+    })
+    .filter(
+      (regel) =>
+        regel.uitkomst &&
+        Date.parse(regel.item.receivedAt) >= dagStart &&
+        (!notif.since || regel.item.receivedAt <= notif.since || notif.read.includes(regel.item.conversationId)),
+    )
+    .sort((a, b) => Date.parse(b.item.receivedAt) - Date.parse(a.item.receivedAt));
+
+  // Verwijderde mails van vandaag horen er ook bij, als "Verwijderd".
+  const verwijderdVandaag: { item: MailAssessment; uitkomst: string; at: string }[] = verwijderd
+    .filter((regel) => Date.parse(regel.at) >= dagStart)
+    .map((regel) => ({
+      item: { conversationId: regel.conversationId, from: regel.from, subject: regel.subject } as MailAssessment,
+      uitkomst: "Verwijderd",
+      at: regel.at,
+    }));
+
+  const recentAlles = [...verwijderdVandaag, ...recent]
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .slice(0, 8);
 
   // With desktop notifications on, keep the inbox fresh even while the window is
   // minimised: otherwise nothing new ever arrives to announce.
@@ -568,8 +655,18 @@ function useInboxState() {
 
   useEffect(() => {
     setTopBar({
-      missedItems: items.filter((item) => item.classification === "unclassified"),
+      missedItems: items
+        .filter(
+          (item) =>
+            item.classification === "unclassified" &&
+            !item.shipment &&
+            !item.purchase &&
+            !item.payment &&
+            Date.parse(item.receivedAt) >= startOfLogicalDay().getTime(),
+        )
+        .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt)),
       newItems,
+      recent: recentAlles,
       undoable: undoable || Boolean(laatsteWeg),
       lastSyncAt: meta?.lastRunAt ?? null,
       undo: () => handlersRef.current.undo(),

@@ -26,6 +26,7 @@ const PANEEL_BREEDTE = 316;
 export function NotificationsBell({
   items,
   newItems = [],
+  recent = [],
   onToggleHandled,
   onDeclare,
   onOpenNewItem,
@@ -36,6 +37,8 @@ export function NotificationsBell({
 }: {
   items: MailAssessment[];
   newItems?: MailAssessment[];
+  /** Eerder binnengekomen mail met wat er daarna mee gebeurde. */
+  recent?: { item: MailAssessment; uitkomst: string; at: string }[];
   onToggleHandled: (item: MailAssessment) => void;
   onDeclare: (item: MailAssessment, declaration: "none" | "pending" | "declared") => void;
   onOpenNewItem?: (item: MailAssessment) => void;
@@ -213,9 +216,6 @@ export function NotificationsBell({
             {plaats ? (
               <span className="glas-paneel-pijl max-md:hidden" style={{ left: plaats.pijl }} aria-hidden />
             ) : null}
-            {items.length === 0 && !showNew ? (
-              <p className="px-3 py-4 text-center text-[13px] text-[var(--muted)] max-md:text-[15px]">Geen notificaties.</p>
-            ) : null}
 
             {showNew ? (
               <>
@@ -264,6 +264,46 @@ export function NotificationsBell({
                       </button>
                     </li>
                   ))}
+                </ul>
+              </>
+            ) : null}
+
+            {recent.length > 0 ? (
+              <>
+                <p className="px-3 pt-2 pb-1 text-[11px] font-medium tracking-[0.08em] text-[var(--muted)] max-md:text-[12px]">
+                  Eerder
+                </p>
+                <ul className="max-h-[200px] overflow-y-auto">
+                  {recent.map(({ item, uitkomst }) => {
+                    const inhoud = (
+                      <>
+                        <span className="min-w-0 truncate text-[13px] font-medium text-[var(--muted)] max-md:text-[15px]">
+                          {item.from}
+                        </span>
+                        <span className="shrink-0 text-[11px] text-[var(--faint)] max-md:text-[12px]">{uitkomst}</span>
+                      </>
+                    );
+                    return (
+                      <li key={item.conversationId} className="border-t border-black/10 dark:border-[var(--line)]">
+                        {uitkomst === "Verwijderd" ? (
+                          <div className="flex w-full items-baseline justify-between gap-3 rounded-lg px-3 py-2 opacity-60">
+                            {inhoud}
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelected(item);
+                              setOpen(false);
+                            }}
+                            className="focus-ring flex w-full items-baseline justify-between gap-3 rounded-lg px-3 py-2 text-left opacity-60 transition-opacity hover:opacity-100"
+                          >
+                            {inhoud}
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               </>
             ) : null}
@@ -356,12 +396,6 @@ export function NotificationsBell({
                     )}
       >
         <div className="flex min-h-full flex-col">
-                {/* Geen kader, groter, en in het midden van het scherm. */}
-                {items.length === 0 && !showNew ? (
-                  <div className="pointer-events-none absolute inset-x-0 top-[50dvh] -translate-y-1/2 px-6 text-center">
-                    <p className="text-[16px] text-[var(--muted)]">Geen notificaties.</p>
-                  </div>
-                ) : null}
 
                 {showNew ? (
                   <>
@@ -409,6 +443,44 @@ export function NotificationsBell({
                           <span className="truncate text-[13px] text-[var(--muted)]">{item.subject}</span>
                         </button>
                       ))}
+                    </div>
+                  </>
+                ) : null}
+
+                {recent.length > 0 ? (
+                  <>
+                    <p className="mt-5 mb-2 px-1 text-[11px] font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">
+                      Eerder
+                    </p>
+                    <div className="divide-y divide-[var(--line)]">
+                      {recent.map(({ item, uitkomst }) => {
+                        const inhoud = (
+                          <>
+                            <span className="min-w-0 truncate text-[15px] font-medium text-[var(--muted)]">{item.from}</span>
+                            <span className="shrink-0 text-[12px] text-[var(--faint)]">{uitkomst}</span>
+                          </>
+                        );
+                        return uitkomst === "Verwijderd" ? (
+                          <div
+                            key={item.conversationId}
+                            className="flex w-full items-baseline justify-between gap-3 px-4 py-3 opacity-60"
+                          >
+                            {inhoud}
+                          </div>
+                        ) : (
+                          <button
+                            key={item.conversationId}
+                            type="button"
+                            onClick={() => {
+                              setSelected(item);
+                              sluitPagina();
+                            }}
+                            className="focus-ring flex w-full items-baseline justify-between gap-3 px-4 py-3 text-left opacity-60 active:opacity-100"
+                          >
+                            {inhoud}
+                          </button>
+                        );
+                      })}
                     </div>
                   </>
                 ) : null}

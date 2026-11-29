@@ -1681,9 +1681,10 @@ export function InboxModal({
         onSluit={sluitLaag}
         laag="z-[60]"
       >
-        <div className="mb-3 flex flex-col items-center gap-1">
-          <span className="text-center text-balance text-[18px] leading-snug font-semibold tracking-[-0.01em] text-[var(--ink)]">
-            {item.subject}
+        {/* Het door het model ingekorte onderwerp, klein onder de afzender. */}
+        <div className="mb-3 flex flex-col items-center gap-1 px-2">
+          <span className="text-center text-balance text-[14px] leading-snug text-[var(--muted)]">
+            {item.shortSubject || item.subject}
           </span>
         </div>
         {inhoud}

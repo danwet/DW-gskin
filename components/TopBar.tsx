@@ -25,6 +25,7 @@ export function TopBar() {
         <NotificationsBell
           items={topBar ? topBar.missedItems : eigen.gemist}
           newItems={topBar ? topBar.newItems : eigen.nieuw}
+          recent={topBar ? topBar.recent : []}
           onToggleHandled={
             topBar
               ? topBar.onToggleHandled
