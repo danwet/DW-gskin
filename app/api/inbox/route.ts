@@ -1,5 +1,13 @@
 import { sessionUser, unauthorized } from "@/lib/api-auth";
-import { markHandled, readMeta, readStateOnce, saveConversation, setDeclaration, snoozeConversation } from "@/lib/agent/store";
+import {
+  markHandled,
+  metFeiten,
+  readMeta,
+  readStateOnce,
+  saveConversation,
+  setDeclaration,
+  snoozeConversation,
+} from "@/lib/agent/store";
 import { loadAgentConfig } from "@/lib/agent/config";
 import { gmailConfigured, resolveMailSource } from "@/lib/agent/mail-source";
 import { healInvoiceDueDates } from "@/lib/agent/invoice-heal";
@@ -81,7 +89,10 @@ export async function GET() {
       );
       // Een factuur zonder uiterste betaaldatum haalt zijn datum hier uit de
       // opgeslagen mail, zodat de kaart op eigen gegevens wordt ingedeeld.
-      const items = await healInvoiceDueDates(user.id, raw);
+      // Eerst de bewaarde feiten erover heen: een eerdere beoordeling mag nooit
+      // een bedrag of korte titel uit beeld laten verdwijnen.
+      const metBewaard = raw.map((item) => metFeiten(item, stateDoc.mailFacts?.[item.conversationId]));
+      const items = await healInvoiceDueDates(user.id, metBewaard);
 
       // De afzenderkolom toont altijd de andere partij. Voor kaarten waar je
       // eigen naam op staat halen we het gesprek bij Gmail op en zetten we het

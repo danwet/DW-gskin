@@ -6,10 +6,24 @@ import { missingTableError, requireSupabase, supabaseReadJson, supabaseWriteJson
 import type { LastMailAction } from "./types";
 import type { AgentMeta, MailAssessment, RunRecord } from "./types";
 
+/**
+ * Wat we ooit zeker wisten van een mail: bedrag, IBAN, nummer, vervaldatum,
+ * korte titel. Staat los van de beoordeling, zodat een nieuwe beoordeling die
+ * velden niet kan wissen — ook niet als een oudere versie van de app schrijft.
+ */
+type MailFacts = {
+  invoice?: Partial<NonNullable<MailAssessment["invoice"]>>;
+  shortSubject?: string;
+  shortSubjectVersion?: number;
+  deadline?: string;
+};
+
 type AgentState = {
   assessments: Record<string, MailAssessment>;
   /** User decisions, kept apart so indexing can never overwrite them. */
   userState: Record<string, UserMailState>;
+  /** Bewaarde feiten per gesprek; vullen aan wat een beoordeling leeg laat. */
+  mailFacts?: Record<string, MailFacts>;
   meta: AgentMeta;
 };
 
@@ -112,9 +126,16 @@ function parseState(raw: unknown): AgentState {
       if (value && typeof value === "object") userState[key] = value as UserMailState;
     }
   }
+  const mailFacts: Record<string, MailFacts> = {};
+  if (parsed.mailFacts && typeof parsed.mailFacts === "object") {
+    for (const [key, value] of Object.entries(parsed.mailFacts)) {
+      if (value && typeof value === "object") mailFacts[key] = value as MailFacts;
+    }
+  }
   return {
     assessments,
     userState,
+    mailFacts,
     meta: parsed.meta ? { ...EMPTY_META, ...parsed.meta } : { ...EMPTY_META },
   };
 }
@@ -160,10 +181,44 @@ async function writeState(state: AgentState): Promise<void> {
   if (!written) throw missingTableError("dw_agent_state");
 }
 
+/**
+ * Vult een kaart aan met wat we eerder zeker wisten. Zo herstelt een bedrag of
+ * korte titel zichzelf, ook als een beoordeling (of een oudere versie van de
+ * app) het veld leeg heeft achtergelaten.
+ */
+export function metFeiten(item: MailAssessment, feiten: MailFacts | undefined): MailAssessment {
+  if (!feiten) return item;
+  const samengevoegd: MailAssessment = { ...item };
+  if (feiten.invoice) {
+    const huidig = samengevoegd.invoice;
+    const gevuld = { ...(huidig ?? {}), ...zonderLeeg(feiten.invoice) };
+    for (const [veld, waarde] of Object.entries(huidig ?? {})) {
+      if (waarde !== undefined && waarde !== null && waarde !== "") (gevuld as Record<string, unknown>)[veld] = waarde;
+    }
+    samengevoegd.invoice = gevuld as MailAssessment["invoice"];
+  }
+  if (!samengevoegd.shortSubject && feiten.shortSubject) {
+    samengevoegd.shortSubject = feiten.shortSubject;
+    samengevoegd.shortSubjectVersion = feiten.shortSubjectVersion;
+  }
+  if (!samengevoegd.deadline && feiten.deadline) samengevoegd.deadline = feiten.deadline;
+  return samengevoegd;
+}
+
+function zonderLeeg<T extends object>(bron: T | undefined): Partial<T> {
+  const uit: Record<string, unknown> = {};
+  for (const [veld, waarde] of Object.entries(bron ?? {})) {
+    if (waarde !== undefined && waarde !== null && waarde !== "") uit[veld] = waarde;
+  }
+  return uit as Partial<T>;
+}
+
 export function readAssessments(): Promise<MailAssessment[]> {
   return withLock(async () => {
     const state = await readState();
-    return Object.values(state.assessments).map((item) => withUserState(item, state.userState?.[item.conversationId]));
+    return Object.values(state.assessments).map((item) =>
+      withUserState(metFeiten(item, state.mailFacts?.[item.conversationId]), state.userState?.[item.conversationId]),
+    );
   });
 }
 
@@ -368,15 +423,21 @@ export function removeAssessments(conversationIds: string[]): Promise<void> {
   });
 }
 
-export function readStateOnce(): Promise<{ assessments: MailAssessment[]; meta: AgentMeta }> {
+export function readStateOnce(): Promise<{
+  assessments: MailAssessment[];
+  meta: AgentMeta;
+  mailFacts?: Record<string, MailFacts>;
+}> {
   return withLock(async () => {
     const state = await readState();
-    // Same merge as readAssessments: the route that builds the inbox uses this.
+    // Same merge as readAssessments: the route that builds the inbox uses this,
+    // dus ook de bewaarde feiten erover heen.
     return {
       assessments: Object.values(state.assessments).map((item) =>
-        withUserState(item, state.userState?.[item.conversationId]),
+        withUserState(metFeiten(item, state.mailFacts?.[item.conversationId]), state.userState?.[item.conversationId]),
       ),
       meta: state.meta,
+      mailFacts: state.mailFacts,
     };
   });
 }
@@ -396,6 +457,19 @@ export function upsertAssessments(updates: MailAssessment[]): Promise<MailAssess
     const next: MailAssessment[] = [];
     for (const update of updates) {
       const existing = state.assessments[update.conversationId];
+      // Eerst de feiten veiligstellen: wat we nu weten mag nooit meer weg.
+      if (update.invoice || update.shortSubject || update.deadline) {
+        const feiten = (state.mailFacts ??= {})[update.conversationId] ?? {};
+        if (update.invoice) {
+          feiten.invoice = { ...(feiten.invoice ?? {}), ...zonderLeeg(update.invoice) };
+        }
+        if (update.shortSubject) {
+          feiten.shortSubject = update.shortSubject;
+          feiten.shortSubjectVersion = update.shortSubjectVersion;
+        }
+        if (update.deadline) feiten.deadline = update.deadline;
+        state.mailFacts[update.conversationId] = feiten;
+      }
       if (existing) {
         const isNewMessage = update.sourceMessageId !== existing.sourceMessageId;
 
