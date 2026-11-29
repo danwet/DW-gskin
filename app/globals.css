@@ -1524,6 +1524,6 @@ button.menubalk-tab {
   :root {
     --nav-ruimte: calc(var(--nav-hoogte) + var(--nav-onder) + 0.75rem);
     /* Ruim boven de menubalk, niet er tegenaan. */
-    --fab-onder: calc(var(--nav-hoogte) + var(--nav-onder) + 1.75rem);
+    --fab-onder: calc(var(--nav-hoogte) + var(--nav-onder) + 0.75rem);
   }
 }

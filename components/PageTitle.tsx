@@ -27,7 +27,9 @@ export function PageTitle({
     <header className="relative flow-root mb-[38px] md:mb-[52px]">
       {/* Op mobiel trekt het eiland 8 px naar buiten, zodat het rechts gelijk
           staat met de focus-selector (die ook 8 px buiten de marge valt). */}
-      <div className="absolute top-0 -right-2 flex items-center md:static md:float-right md:mt-[22px] md:right-0">
+      {/* De rechterrand van het eiland valt samen met de rechterrand van de
+          rijen eronder; op desktop blijft de oude marge. */}
+      <div className="absolute top-0 right-0 flex items-center max-md:right-0 md:static md:float-right md:mt-[22px] md:-right-2">
         <TopBar />
       </div>
 
