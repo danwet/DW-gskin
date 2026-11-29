@@ -1273,23 +1273,10 @@ html.glas-safari .glas-balk {
     background-color: var(--randkleur);
   }
 
-  /* De vaste strook bovenin kleurt mee met het zijpaneel dat je openveegt: de
-     donkerte groeit met de veeg mee in plaats van pas bij het loslaten. */
-  .veilige-bovenmarge::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: #000;
-    opacity: calc(var(--paneel-donker, 0) * 0.22);
-    pointer-events: none;
-  }
-
   /* Een scherm van rechts heeft zijn eigen achtergrond; dan hoeft de vaste
      strook bovenin niet meer mee te kleuren. */
-  html[data-schuif="open"] .veilige-bovenmarge,
-  html[data-schuif="open"] .veilige-bovenmarge::after {
+  html[data-schuif="open"] .veilige-bovenmarge {
     background-color: transparent;
-    opacity: 0;
   }
 
   [data-zijbalk="paneel"] {
@@ -1320,12 +1307,6 @@ html.glas-safari .glas-balk {
      en de vaste bovenrand hebben hun eigen achtergrond. */
   html[data-sluier] #app-inhoud {
     filter: brightness(var(--sluier-helderheid));
-  }
-
-  /* Het zijpaneel dimt de pagina niet in één keer via de sluier: die laag groeit
-     mee met de veeg (zie TodayView). Alleen de randkleur volgt de sluier nog. */
-  html[data-sluier="paneel"] #app-inhoud {
-    filter: none;
   }
 
 

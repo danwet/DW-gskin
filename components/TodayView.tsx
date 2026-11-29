@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, animate, motion, useMotionValue, useMotionValueEvent, useTransform } from "framer-motion";
+import { AnimatePresence, animate, motion, useMotionValue, useTransform } from "framer-motion";
 
 import { AgendaPanel } from "./AgendaPanel";
 import { startOfLogicalDay } from "@/lib/day-boundary";
@@ -217,19 +217,6 @@ export function TodayView() {
   const lipX = useTransform(sleep, (waarde) => -waarde);
   /** Schaduw van het paneel pas zodra het paneel echt in beeld komt. */
   const schaduwOpacity = useTransform(sleep, [0, 30], [0, 1]);
-  // Hoe ver het paneel open staat (0 = dicht, 1 = helemaal uit). De sluier erachter
-  // beweegt daarmee mee, in plaats van pas bij het loslaten aan te springen.
-  const paneelVoortgang = useTransform(sleep, (waarde) => {
-    const breedte = paneelRef.current?.offsetWidth ?? 300;
-    return Math.max(0, Math.min(1, waarde / breedte));
-  });
-  const sluierOpacity = useTransform(paneelVoortgang, [0, 1], [0, 0.22]);
-  const sluierBlur = useTransform(paneelVoortgang, (waarde) => `blur(${(waarde * 2.2).toFixed(2)}px)`);
-  // De vaste strook bovenin (veilige marge op iOS) hangt buiten dit component en
-  // kleurt mee via een CSS-variabele, zodat hij net zo meebeweegt als de sluier.
-  useMotionValueEvent(paneelVoortgang, "change", (waarde) => {
-    document.documentElement.style.setProperty("--paneel-donker", waarde.toFixed(3));
-  });
 
   /**
    * Op mobiel moet de zijbalk eerst dichtglijden voordat een agendascherm opent;
@@ -240,9 +227,6 @@ export function TodayView() {
   // Let op: dit attribuut heet bewust niet `data-zijbalk`; dat gebruiken de
   // lipje en het paneel zelf, en de focus-veeg slaat alles met dat attribuut
   // over. Op de html zou daardoor elke veeg worden genegeerd.
-  // De globale sluier houdt de randkleur en de veilige strook in dezelfde toon;
-  // het donkerder en waziger worden van de pagina doet de laag hieronder, die
-  // met de veeg meegroeit.
   useSluier(zijbalkOpen || agendaOvergang !== null ? "paneel" : null);
 
   // Veeg vanaf de rechterrand: het paneel volgt de vinger, net als het lipje.
@@ -540,20 +524,16 @@ export function TodayView() {
       </motion.button>
 
       <div className="lg:hidden">
-        {/* De sluier groeit mee met de veeg: vanaf de eerste millimeter wordt de
-            pagina erachter donkerder en waziger, en bij dichtvegen weer lichter. */}
-        <motion.button
-          type="button"
-          aria-label="Sluiten"
-          onClick={sluitZijbalk}
-          style={{ pointerEvents: zijbalkOpen ? "auto" : "none" }}
-          tabIndex={zijbalkOpen ? 0 : -1}
-          aria-hidden={!zijbalkOpen}
-          className="fixed inset-0 z-[35] !cursor-default"
-        >
-          <motion.span aria-hidden className="absolute inset-0 bg-black" style={{ opacity: sluierOpacity }} />
-          <motion.span aria-hidden className="absolute inset-0" style={{ backdropFilter: sluierBlur, WebkitBackdropFilter: sluierBlur }} />
-        </motion.button>
+        {zijbalkOpen ? (
+          <button
+            type="button"
+            aria-label="Sluiten"
+            onClick={sluitZijbalk}
+            // Het vlak waar het paneel over heen schuift wordt wazig; het paneel
+            // zelf blijft scherp omdat het boven deze laag ligt.
+            className="fixed inset-0 z-[35] !cursor-default bg-black/15 backdrop-blur-[2px] transition-opacity"
+          />
+        ) : null}
 
         {/* Pas tevoorschijn als de gegevens er zijn: anders schuift er een leeg
             paneel open. Het paneel is zo hoog als zijn inhoud, gecentreerd
