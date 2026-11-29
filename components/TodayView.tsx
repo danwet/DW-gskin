@@ -477,7 +477,6 @@ export function TodayView() {
         >
           {/* Pijl naar linksonder met een kort stokje. */}
           <svg
-            className="relative -top-px"
             width="18"
             height="18"
             viewBox="0 0 16 16"
