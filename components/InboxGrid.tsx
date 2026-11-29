@@ -8,6 +8,7 @@ import { invoiceTier } from "@/lib/agent/invoice-tier";
 import { opschonenHandtekening } from "@/lib/handtekening";
 import type { MailAssessment } from "@/lib/agent/types";
 import { InvoiceBlock, timeZoneOf, UrgencyPill } from "./AgentInbox";
+import { BetaalVelden } from "./BetaalVelden";
 import { cn } from "@/lib/utils";
 import { declareLabel } from "@/lib/declare-label";
 import { LijstPlaceholder, MobieleLijst } from "./MobieleLijst";
@@ -531,12 +532,16 @@ function preparedLabel(item: MailAssessment): string {
 
 function ctaLabel(item: MailAssessment): string {
   if (item.declaration === "pending") return "Declareer";
-  if (item.source === "scan") return "Bekijk scan";
   if (hasPayableInvoice(item)) {
     // A receipt for a payment that already went through is never payable.
     const settled = item.invoice?.paymentStatus === "paid_confirmed" || item.handledByUser;
-    return settled ? "Betaald" : "Betalen";
+    // Een gescande factuur met bedrag en IBAN is gewoon te betalen; pas als dat
+    // niet kan, is "Bekijk scan" de actie.
+    if (!settled) return "Betalen";
+    if (item.source === "scan") return "Bekijk scan";
+    return "Betaald";
   }
+  if (item.source === "scan") return "Bekijk scan";
   if (item.classification === "reply_needed") return "Concept";
   if (item.classification === "action_needed") return "Afhandelen";
   return "Bekijken";
@@ -641,8 +646,14 @@ export function InboxCard({
   const isScan = item.source === "scan";
   const isNewsletter =
     Boolean(item.unsubscribe) || item.classification === "info" || item.classification === "unclassified";
+  // Een gescande factuur met betaalgegevens opent de betaalvelden; de scan
+  // zelf blijft via de kaart te bekijken.
+  const [veldenOpen, setVeldenOpen] = useState(false);
+  const scanBetaalbaar =
+    isScan && hasPayableInvoice(item) && item.invoice?.paymentStatus !== "paid_confirmed" && !item.handledByUser;
   const openCta = () => {
-    if (isScan) window.open(`/api/scan/${item.conversationId}/file`, "_blank", "noopener,noreferrer");
+    if (scanBetaalbaar) setVeldenOpen(true);
+    else if (isScan) window.open(`/api/scan/${item.conversationId}/file`, "_blank", "noopener,noreferrer");
     else if (item.declaration === "pending") onDeclare(item, "declared");
     else onClick();
   };
@@ -782,6 +793,22 @@ export function InboxCard({
             </div>
           </div>
       </div>
+
+      {scanBetaalbaar ? (
+        <BetaalVelden
+          open={veldenOpen}
+          onOpenChange={setVeldenOpen}
+          naam={item.invoice?.supplier || item.from}
+          iban={item.invoice?.iban}
+          bedrag={
+            item.invoice?.amount != null
+              ? `€${item.invoice.amount.toFixed(2).replace(".", ",")}`
+              : undefined
+          }
+          kenmerk={item.invoice?.invoiceNumber}
+          betaalkenmerk={item.invoice?.reference}
+        />
+      ) : null}
     </div>
   );
 }
@@ -1149,7 +1176,7 @@ export function InboxModal({
             onSave?.(item, next);
             if (next) onClose();
           }}
-          className="btn-secondary focus-ring rounded-full px-4 py-2 text-[13px]"
+          className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px]"
         >
           Apartzetten
         </button>
@@ -1326,7 +1353,7 @@ export function InboxModal({
             href={`/api/scan/${item.conversationId}/file`}
             target="_blank"
             rel="noreferrer"
-            className="mt-4 inline-block text-[13px] font-medium text-[var(--blue)]"
+            className="mt-4 block text-center text-[13px] font-medium text-[var(--blue)]"
           >
             Bekijk scan →
           </a>
@@ -1486,6 +1513,33 @@ export function InboxModal({
             </>
           ) : tier === "later" || (tier === "urgent" && !hasPayableInvoice(item)) ? (
             <>
+              {/* Ook in Mag hoort "Betaald" erbij: die zet de factuur op betaald
+                  en vraagt daarna of hij gedeclareerd moet worden. */}
+              {!hasPayableInvoice(item) ? null : handled ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHandled(false);
+                    onToggleHandled(item);
+                    setShowDeclarePrompt(false);
+                  }}
+                  className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] text-[var(--muted)] order-5"
+                >
+                  Ongedaan maken
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setHandled(true);
+                    onToggleHandled(item);
+                    if (hasPayableInvoice(item) && !declaration) setShowDeclarePrompt(true);
+                  }}
+                  className="btn-primary focus-ring rounded-full px-3 py-1.5 text-[13px] order-5"
+                >
+                  {doneLabel}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void runAction("archive")}

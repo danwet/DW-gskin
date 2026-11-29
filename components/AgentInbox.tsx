@@ -864,7 +864,7 @@ export function InvoiceBlock({ item }: { item: MailAssessment }) {
         {/* Op mobiel is de QR nutteloos: daar open je de velden om ze één voor
             één in je bank-app te plakken. */}
         {canQr && !alBetaald ? (
-          <div className="mt-3 md:hidden">
+          <div className="mt-[22px] md:hidden">
             <button
               type="button"
               onClick={() => setVeldenOpen(true)}
