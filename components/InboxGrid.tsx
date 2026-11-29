@@ -1197,8 +1197,8 @@ export function InboxModal({
 
         {/* Alleen als er echt HTML is: een leeg venster met "laadt niet" helpt
             niemand. Ontbreekt de inhoud, dan staat de tekst eronder. */}
-        {/* Op mobiel de eerste rij knoppen hier, boven de aanleiding. */}
-        {smal ? <div className="mt-5 flex flex-wrap items-center justify-center gap-2">{rijBoven}</div> : null}
+        {/* De eerste rij knoppen staat boven de aanleiding, op elk scherm. */}
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-2">{rijBoven}</div>
 
         {previewHtml ? (
           <section className="mt-5">
@@ -1443,22 +1443,7 @@ export function InboxModal({
         {/* Volle breedte (de pagina heeft al marge): zo passen er drie knoppen
             per rij, ook met de 1,21-zoom op mobiel. */}
         <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-          {/* Een lege regel met `order-4` dwingt de knopgroepen naar twee rijen:
-              eerst Download/Apartzetten/Snooze, daaronder de echte acties. */}
-          <span aria-hidden className="order-4 h-0 w-full basis-full" />
-          {declaration === "pending" || item.invoice ? (
-            // Links van de declareer-knop: de onderliggende factuur ophalen.
-            <button
-              type="button"
-              onClick={() => {
-                window.location.href = `/api/gmail/bijlage?conversationId=${encodeURIComponent(item.conversationId)}`;
-              }}
-              className="btn-secondary focus-ring max-md:hidden rounded-full px-3 py-1.5 text-[13px] order-1"
-            >
-              Download
-            </button>
-          ) : null}
-          {declaration === "pending" ? (
+                    {declaration === "pending" ? (
             <button
               type="button"
               onClick={() => {
@@ -1498,20 +1483,6 @@ export function InboxModal({
               >
                 Verwijderen
               </button>
-              {!saved ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSaved(true);
-                    onSave?.(item, true);
-                    // Saving moves the mail out of Focus, so the popup can go.
-                    onClose();
-                  }}
-                  className="btn-secondary focus-ring max-md:hidden rounded-full px-4 py-2 text-[13px] order-2"
-                >
-                  Apartzetten
-                </button>
-              ) : null}
             </>
           ) : tier === "later" || (tier === "urgent" && !hasPayableInvoice(item)) ? (
             <>
@@ -1606,30 +1577,6 @@ export function InboxModal({
           ) : null}
           {unsubState === "error" && unsubMessage ? (
             <p className="order-9 w-full text-[12px] leading-5 text-[var(--danger)]">{unsubMessage}</p>
-          ) : null}
-          {!item.draftReply && onSave && tier !== "info" && !saved ? (
-            <button
-              type="button"
-              onClick={() => {
-                const next = !saved;
-                setSaved(next);
-                onSave(item, next);
-                // Saving moves the mail out of Focus, so the popup can go.
-                if (next) onClose();
-              }}
-              className="btn-secondary focus-ring max-md:hidden rounded-full px-4 py-2 text-[13px] order-2"
-            >
-              Apartzetten
-            </button>
-          ) : null}
-          {nextTier && onSnooze && !handled ? (
-            <button
-              type="button"
-              onClick={snoozeTomorrow}
-              className="btn-secondary focus-ring order-3 max-md:hidden rounded-full px-3 py-1.5 text-[13px]"
-            >
-              Snooze
-            </button>
           ) : null}
           {sendMessage ? <p className="order-9 w-full text-[12px] leading-5 text-[var(--muted)]">{sendMessage}</p> : null}
         </div>

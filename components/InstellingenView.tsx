@@ -7,6 +7,7 @@ import { NavIcon, type NavIconNaam } from "@/components/nav-iconen";
 import { PAGINA_VAK } from "@/lib/page-layout";
 import { useApp } from "./AppProvider";
 import { VerwerkteLijst } from "./HandledView";
+import { AgentView } from "./AgentView";
 import { VerifiedBadge } from "./VerifiedBadge";
 import { SchermKop } from "./SchermKop";
 import { MobieleLijst } from "./MobieleLijst";
@@ -71,6 +72,7 @@ type Pagina =
   | { id: "status" }
   | { id: "status-metric"; metric: string }
   | { id: "verwerkt" }
+  | { id: "triage" }
   | { id: "zoom" };
 
 const PROVIDER_OPTIONS: { id: string; label: string }[] = [
@@ -327,6 +329,11 @@ export function InstellingenView() {
   const tabellenKlaar = Boolean(
     supabase?.configured && supabase.agentStateReady && supabase.settingsReady && supabase.userStateReady,
   );
+  // Het lampje bij Mail Triage: groen als de laatste run goed ging.
+  const laatsteRun = inbox.meta?.runs?.[0] ?? null;
+  const triageOk = Boolean(laatsteRun && laatsteRun.ok && !laatsteRun.error);
+  const triageStand = !laatsteRun ? "Nog geen run" : triageOk ? "Geen fouten" : "Met fouten";
+
   const metrics: {
     id: string;
     label: string;
@@ -408,6 +415,7 @@ export function InstellingenView() {
     "provider-keuze": "Provider",
     status: "Status",
     verwerkt: "Verwerkt",
+    triage: "Mail Triage",
     zoom: "Tekst zoom",
   };
 
@@ -418,14 +426,19 @@ export function InstellingenView() {
         return (
           <Scherm titel="Account" onTerug={terug}>
             <Kaart>
-              <Rij label="Volledige naam" waarde={profiel.emailName} onClick={() => openModal("naam")} />
+              <Rij label="Naam" waarde={profiel.emailName} onClick={() => openModal("naam")} waardePast />
               <Rij label="Roepnaam" waarde={profiel.displayName} onClick={() => openModal("roepnaam")} />
             </Kaart>
             {/* De koppelingen staan in hun eigen kaart, los van je naam. */}
             <div className="mt-4">
               <Kaart>
-                <Rij label="Google Agenda" waarde={account?.name ?? "Niet gekoppeld"} pijl={false} />
-                <Rij label="Google Mail" waarde={account?.name ?? "Niet gekoppeld"} onClick={() => duw({ id: "gmail" })} />
+                <Rij label="Google Agenda" waarde={account?.name ?? "Niet gekoppeld"} pijl={false} waardePast />
+                <Rij
+                  label="Google Mail"
+                  waarde={account?.name ?? "Niet gekoppeld"}
+                  onClick={() => duw({ id: "gmail" })}
+                  waardePast
+                />
               </Kaart>
             </div>
           </Scherm>
@@ -682,31 +695,56 @@ export function InstellingenView() {
       case "status":
         return (
           <Scherm titel="Status" onTerug={terug}>
-            <Kaart>
-              {metrics.map((metriek) => (
+            {/* De box met de onderdelen die we monitoren; bovenaan de triage,
+                met een groen lampje zolang de laatste run goed liep. */}
+            <div className="mt-4">
+              <Kaart>
                 <button
-                  key={metriek.id}
                   type="button"
-                  onClick={() => duw({ id: "status-metric", metric: metriek.id })}
+                  onClick={() => duw({ id: "triage" })}
                   className="focus-ring flex w-full items-center gap-3 px-4 py-3.5 text-left"
                 >
                   <span
                     aria-hidden
                     className="h-2 w-2 shrink-0 rounded-full"
-                    style={{ background: metriek.ok ? "var(--dot-green)" : "var(--dot-orange)" }}
+                    style={{ background: triageOk ? "var(--dot-green)" : "var(--dot-orange)" }}
                   />
-                  <span className="min-w-0 flex-1 text-[15.5px] text-[var(--ink)] max-md:text-[16px]">{metriek.label}</span>
-                  <span className="max-w-[46%] shrink-0 truncate text-[14px] text-[var(--muted)]">{metriek.waarde}</span>
+                  <span className="min-w-0 flex-1 text-[15.5px] text-[var(--ink)] max-md:text-[16px]">Mail Triage</span>
+                  <span className="max-w-[46%] shrink-0 truncate text-[14px] text-[var(--muted)]">{triageStand}</span>
                   <Chevron />
                 </button>
-              ))}
-            </Kaart>
-            {/* Onder de statussen, als laatste keuze in het rijtje. */}
+                {metrics.map((metriek) => (
+                  <button
+                    key={metriek.id}
+                    type="button"
+                    onClick={() => duw({ id: "status-metric", metric: metriek.id })}
+                    className="focus-ring flex w-full items-center gap-3 px-4 py-3.5 text-left"
+                  >
+                    <span
+                      aria-hidden
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{ background: metriek.ok ? "var(--dot-green)" : "var(--dot-orange)" }}
+                    />
+                    <span className="min-w-0 flex-1 text-[15.5px] text-[var(--ink)] max-md:text-[16px]">{metriek.label}</span>
+                    <span className="max-w-[46%] shrink-0 truncate text-[14px] text-[var(--muted)]">{metriek.waarde}</span>
+                    <Chevron />
+                  </button>
+                ))}
+              </Kaart>
+            </div>
+
+            {/* Verwerkt onder de box met de onderdelen. */}
             <div className="mt-4">
               <Kaart>
                 <MenuRij icoon="done" label="Verwerkt" onClick={() => duw({ id: "verwerkt" })} />
               </Kaart>
             </div>
+          </Scherm>
+        );
+      case "triage":
+        return (
+          <Scherm titel="Mail Triage" onTerug={terug}>
+            <AgentView ingebed />
           </Scherm>
         );
       case "zoom": {
@@ -857,20 +895,20 @@ export function InstellingenView() {
         onOpenChange={(open) => {
           if (!open) setModal(null);
         }}
-        title={modal === "naam" ? "Volledige naam" : "Roepnaam"}
+        title={modal === "naam" ? "Naam" : "Roepnaam"}
         beschrijving={
           modal === "naam" ? "Zo onderteken je je mails." : "Zo spreekt de app je aan."
         }
       >
         <div className="pt-2">
-          <Field label={modal === "naam" ? "Volledige naam (voor e-mail)" : "Roepnaam"}>
+          <Field label={modal === "naam" ? "Naam (voor e-mail)" : "Roepnaam"}>
             <input
               autoFocus
               value={concept}
               onChange={(event) => setConcept(event.target.value)}
               onBlur={() => void slaProfielOp()}
               placeholder={modal === "naam" ? "John Doe" : "John"}
-              aria-label={modal === "naam" ? "Volledige naam" : "Roepnaam"}
+              aria-label={modal === "naam" ? "Naam" : "Roepnaam"}
               className={inputClass}
             />
           </Field>
@@ -920,17 +958,28 @@ function Rij({
   waarde,
   onClick,
   pijl = true,
+  waardePast = false,
 }: {
   label: string;
   waarde?: string;
   onClick?: () => void;
   pijl?: boolean;
+  /** Laat de waarde afbreken over twee regels in plaats van afkappen met "...". */
+  waardePast?: boolean;
 }) {
   const inhoud = (
     <>
       <span className="min-w-0 flex-1 truncate text-[15.5px] text-[var(--ink)] max-md:text-[16px]">{label}</span>
       {waarde ? (
-        <span className="max-w-[46%] shrink-0 truncate text-[14px] text-[var(--muted)] max-md:text-[15px]">{waarde}</span>
+        <span
+          className={
+            waardePast
+              ? "max-w-[60%] min-w-0 shrink-0 text-right text-[14px] leading-snug text-[var(--muted)] max-md:text-[15px]"
+              : "max-w-[46%] shrink-0 truncate text-[14px] text-[var(--muted)] max-md:text-[15px]"
+          }
+        >
+          {waarde}
+        </span>
       ) : null}
       {pijl ? <Chevron /> : null}
     </>
@@ -1026,6 +1075,8 @@ const inputClass = "veld-underline h-9 px-0 py-0 text-[15px] text-ink";
 const monoClass = "font-[Courier_New,Courier,monospace]";
 /** HTML lees je het beste in een vaste breedte, twee maten kleiner dan de rest. */
 const htmlAreaClass =
-  "veld-underline px-0 py-2 font-[Courier_New,Courier,monospace] !text-[13px] leading-[1.55] text-ink";
+  // Geen `!` voor de maat: op mobiel moet de iOS-regel (16 px) hem kunnen
+  // overrulen, anders zoomt Safari in zodra je het vak aanraakt.
+  "veld-underline px-0 py-2 font-[Courier_New,Courier,monospace] text-[13px] leading-[1.55] text-ink";
 const primaryClass =
   "btn-primary focus-ring shrink-0 rounded-full px-4 py-2 text-[13px] font-semibold disabled:opacity-60";
