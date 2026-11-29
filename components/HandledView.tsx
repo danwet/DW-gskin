@@ -131,14 +131,16 @@ export function HandledView() {
       ) : (
         <div className="mb-5">
           {/* Twee regels per bericht: het onderwerp, en daaronder de afzender
-              met de datum waarop het is afgehandeld. */}
-          <ul className="divide-y divide-[var(--line)] border-t border-[var(--line)]">
+              met de datum waarop het is afgehandeld. De lijst ligt in een kaart,
+              net als de keuzes in de instellingen. */}
+          <div className="overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--card)]">
+          <ul className="divide-y divide-[var(--line)]">
             {zichtbaar.map((item) => (
               <li key={item.conversationId}>
                 <button
                   type="button"
                   onClick={() => setGekozen(item)}
-                  className="focus-ring group flex w-full flex-col gap-1 py-3.5 text-left transition-colors hover:bg-[var(--glass-bg-soft)]"
+                  className="focus-ring group flex w-full flex-col gap-1 px-4 py-3.5 text-left transition-colors hover:bg-[var(--glass-bg-soft)]"
                 >
                   {/* Onderwerp en het label staan op één regel; past het
                       onderwerp niet, dan vervaagt het naar rechts. */}
@@ -164,6 +166,7 @@ export function HandledView() {
               </li>
             ))}
           </ul>
+          </div>
 
           {/* De paginering staat er altijd, ook bij één pagina: dan zie je ten
               minste hoeveel items er zijn en dat de pijlen niets meer doen. */}

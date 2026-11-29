@@ -143,6 +143,14 @@ export function MobieleMenuBar() {
             href={INSTELLINGEN.href}
             aria-current={index === TABS.length ? "page" : undefined}
             className={`menubalk-tab ${index === TABS.length ? "is-actief" : ""}`}
+            onClick={(event) => {
+              // Sta je al in een submenu van de instellingen, dan brengt een
+              // nieuwe tik je terug naar het hoogste niveau.
+              if (pathname.startsWith(INSTELLINGEN.href)) {
+                event.preventDefault();
+                window.dispatchEvent(new Event("dw:instellingen-naar-boven"));
+              }
+            }}
           >
             <span className="menubalk-icoon">
               <GearIcon size={20} stroke={index === TABS.length ? 2.4 : 2} />

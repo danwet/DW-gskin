@@ -64,7 +64,8 @@ export function BewarenView() {
               </div>
               {/* Mobiel: dezelfde regels als op het dashboard; de maandindeling
                   blijft. Op grotere schermen blijven de kaarten. */}
-              <div className="md:hidden">
+              {/* De regels liggen in een kaart; de maandkop blijft erboven. */}
+              <div className="overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--card)] [&_button]:pl-4 md:hidden">
                 <MobieleLijst
                   items={group.items}
                   now={now}

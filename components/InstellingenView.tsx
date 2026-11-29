@@ -111,6 +111,7 @@ export function InstellingenView() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [fotoKapot, setFotoKapot] = useState(false);
+  const schermRef = useRef<HTMLDivElement | null>(null);
 
   // De stapel schermen: leeg = de root met het profiel en de vier keuzes.
   const [stapel, setStapel] = useState<Pagina[]>([]);
@@ -129,6 +130,19 @@ export function InstellingenView() {
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Tik je in de balk of de zijbalk opnieuw op Instellingen, dan ga je terug
+  // naar het hoogste niveau in plaats van dat er niets gebeurt.
+  useEffect(() => {
+    const naarBoven = () => {
+      setStapel([]);
+      setRichting("terug");
+      setModal(null);
+      setNotice(null);
+    };
+    window.addEventListener("dw:instellingen-naar-boven", naarBoven);
+    return () => window.removeEventListener("dw:instellingen-naar-boven", naarBoven);
   }, []);
 
   async function load() {
@@ -242,6 +256,62 @@ export function InstellingenView() {
     setStapel((huidig) => huidig.slice(0, -1));
     setNotice(null);
   };
+
+  // Een veeg naar rechts vanaf de linkerrand doet hetzelfde als de terugknop:
+  // één scherm omhoog. Zonder deze afhandeling pakt de browser de veeg en ga je
+  // terug naar de pagina waar je vandaan kwam in plaats van één niveau in het menu.
+  const diepte = useRef(0);
+  const terugNu = useRef(terug);
+  diepte.current = stapel.length;
+  terugNu.current = terug;
+
+  useEffect(() => {
+    const vlak = schermRef.current;
+    if (!vlak) return;
+    let begin: { x: number; y: number } | null = null;
+    let dx = 0;
+
+    const start = (event: TouchEvent) => {
+      const raak = event.touches[0];
+      // Alleen een veeg die op de linkerrand begint, en alleen als er iets te
+      // sluiten valt: op de root blijft de gewone browser-terug werken.
+      if (!raak || raak.clientX > 24 || diepte.current === 0) return;
+      begin = { x: raak.clientX, y: raak.clientY };
+      dx = 0;
+    };
+    const schuif = (event: TouchEvent) => {
+      if (!begin) return;
+      const raak = event.touches[0];
+      if (!raak) return;
+      const dxNu = raak.clientX - begin.x;
+      const dyNu = raak.clientY - begin.y;
+      if (Math.abs(dyNu) > Math.abs(dxNu)) {
+        begin = null;
+        dx = 0;
+        return;
+      }
+      dx = dxNu;
+      // De veeg is van ons; houd de terug-veeg van de browser tegen.
+      if (dxNu > 0) event.preventDefault();
+    };
+    const stop = () => {
+      const afgelegd = dx;
+      begin = null;
+      dx = 0;
+      if (afgelegd > 60) terugNu.current();
+    };
+
+    vlak.addEventListener("touchstart", start, { passive: true });
+    vlak.addEventListener("touchmove", schuif, { passive: false });
+    vlak.addEventListener("touchend", stop);
+    vlak.addEventListener("touchcancel", stop);
+    return () => {
+      vlak.removeEventListener("touchstart", start);
+      vlak.removeEventListener("touchmove", schuif);
+      vlak.removeEventListener("touchend", stop);
+      vlak.removeEventListener("touchcancel", stop);
+    };
+  }, []);
 
   const verbinding = server?.gmail.connection ?? null;
   const providerLabel =
@@ -701,7 +771,7 @@ export function InstellingenView() {
   }
 
   return (
-    <div className={`${PAGINA_VAK} overflow-x-clip`}>
+    <div ref={schermRef} className={`${PAGINA_VAK} overflow-x-clip`}>
       <motion.div
         key={huidig ? `${huidig.id}-${"metric" in huidig ? huidig.metric : ""}` : "root"}
         initial={stapel.length === 0 ? false : { x: richting === "vooruit" ? "100%" : "-30%" }}

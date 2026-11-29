@@ -327,7 +327,14 @@ function SidebarContent({
           </span>
           <Link
             href="/instellingen"
-            onClick={onNavigate}
+            onClick={(event) => {
+              onNavigate();
+              // Al in de instellingen: terug naar het hoogste niveau.
+              if (pathname.startsWith("/instellingen")) {
+                event.preventDefault();
+                window.dispatchEvent(new Event("dw:instellingen-naar-boven"));
+              }
+            }}
             aria-label="Instellingen openen"
             className="focus-ring relative z-10 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--glass-bg-soft)]"
           >
