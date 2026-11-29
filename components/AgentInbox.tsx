@@ -818,7 +818,7 @@ export function InvoiceBlock({ item }: { item: MailAssessment }) {
         recipient_name: invoice.supplier || item.from,
         iban: invoice.iban!,
         amount: invoice.amount!,
-        reference: invoice.invoiceNumber || "",
+        reference: invoice.reference || invoice.invoiceNumber || "",
         due_date: invoice.dueDate,
       })
     : null;
@@ -907,6 +907,7 @@ export function InvoiceBlock({ item }: { item: MailAssessment }) {
         iban={invoice.iban}
         bedrag={formatMoney(invoice.amount, invoice.currency)}
         kenmerk={invoice.invoiceNumber}
+        betaalkenmerk={invoice.reference}
       />
     </div>
   );

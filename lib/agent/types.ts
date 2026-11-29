@@ -9,6 +9,8 @@ export type InvoiceAssessment = {
   currency?: string;
   iban?: string;
   dueDate?: string;
+  /** Betalingskenmerk/de referentie die je bij de overschrijving opgeeft. */
+  reference?: string;
   paymentStatus: PaymentStatus;
   paymentAdvice?: string;
   unreadAttachment?: string;

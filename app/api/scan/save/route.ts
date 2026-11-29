@@ -85,6 +85,7 @@ export async function POST(request: Request) {
       currency,
       iban: str(body.iban),
       dueDate,
+      reference: str(body.reference),
       paymentStatus: paid ? "paid_confirmed" : "unknown",
       paymentAdvice: paid ? "Handmatig als betaald gemarkeerd." : "Papieren factuur — controleer of deze al betaald is.",
       unreadAttachment: "",

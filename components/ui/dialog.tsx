@@ -25,7 +25,7 @@ function DialogOverlay({
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       className={cn(
-        "fixed inset-0 isolate z-50 bg-[rgb(0_0_0_/_var(--sheet-sluier))] duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
+        "fixed inset-0 isolate z-[70] bg-[rgb(0_0_0_/_var(--sheet-sluier))] duration-100 supports-backdrop-filter:backdrop-blur-xs data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
         className,
       )}
       {...props}
@@ -51,7 +51,7 @@ function DialogContent({
         className={cn(
           // Geen horizontale beweging: een veeg zijwaarts in een sheet mag de
           // inhoud niet laten verschuiven.
-          "fixed z-50 touch-pan-y outline-none",
+          "fixed z-[70] touch-pan-y outline-none",
           variant === "center" &&
             "top-1/2 left-1/2 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-[var(--card)] p-4 text-sm text-[var(--ink)] ring-1 ring-[var(--line)] duration-100 sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           variant === "sheet" &&

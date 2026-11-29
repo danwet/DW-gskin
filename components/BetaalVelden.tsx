@@ -15,7 +15,7 @@ export function BetaalVelden({
   iban,
   bedrag,
   kenmerk,
-  bank = "KNAB",
+  betaalkenmerk,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -23,14 +23,15 @@ export function BetaalVelden({
   iban?: string | null;
   bedrag?: string | null;
   kenmerk?: string | null;
-  bank?: string;
+  betaalkenmerk?: string | null;
 }) {
   const [gekopieerd, setGekopieerd] = useState<string | null>(null);
 
   const velden = [
+    { id: "bedrag", label: "Bedrag", waarde: bedrag },
     { id: "naam", label: "Naam", waarde: naam },
     { id: "iban", label: "IBAN", waarde: iban },
-    { id: "bedrag", label: "Bedrag", waarde: bedrag },
+    { id: "betaalkenmerk", label: "Betaalkenmerk", waarde: betaalkenmerk },
     { id: "kenmerk", label: "Kenmerk", waarde: kenmerk },
   ].filter((veld): veld is { id: string; label: string; waarde: string } => Boolean(veld.waarde));
 
@@ -62,6 +63,9 @@ export function BetaalVelden({
       onOpenChange={onOpenChange}
       title="Nu betalen"
       beschrijving={[naam, bedrag].filter(Boolean).join(" · ") || undefined}
+      beschrijvingKlasse="t-meta text-center"
+      // Alleen zo hoog als de velden nodig hebben.
+      opInhoud
     >
       <div className="divide-y divide-[var(--line)] overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--card)]">
         {velden.map((veld) => (
@@ -85,7 +89,7 @@ export function BetaalVelden({
         ))}
       </div>
       <p className="mt-3 text-center text-[12px] leading-5 text-[var(--muted)]">
-        Plak elk veld in je bank-app ({bank}).
+        Plak elk veld in je bank-app.
       </p>
     </Modal>
   );
