@@ -12,6 +12,7 @@ import {
 } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { generateEPCQRString, isValidIban } from "@/lib/epc";
+import { BetaalVelden } from "./BetaalVelden";
 import { orderNewestFirst, urgencyFor, type UrgencyTone } from "@/lib/agent/urgency";
 import type { AgentMeta, MailAssessment } from "@/lib/agent/types";
 import { notificationPermission, showMailNotification, wantedOnThisDevice } from "@/lib/desktop-notify";
@@ -781,6 +782,7 @@ function InboxItem({
 
 export function InvoiceBlock({ item }: { item: MailAssessment }) {
   const invoice = item.invoice!;
+  const [veldenOpen, setVeldenOpen] = useState(false);
   const currency = invoice.currency?.trim().toUpperCase() || "";
   const ibanValid = Boolean(invoice.iban) && isValidIban(invoice.iban!);
   const canQr = ibanValid && invoice.amount != null && (currency === "" || currency === "EUR");
@@ -798,6 +800,14 @@ export function InvoiceBlock({ item }: { item: MailAssessment }) {
   // Korte regels: het vlak waar anders de QR staat is smal.
   const qrLines = ["Gegevens", "missen voor", "maken van", "een QR-code"];
 
+  // Een factuur die al betaald of gedeclareerd is, krijgt geen betaallink: er
+  // valt niets meer over te maken.
+  const alBetaald =
+    invoice.paymentStatus === "paid_confirmed" ||
+    item.declaration === "pending" ||
+    item.declaration === "declared" ||
+    item.handledByUser === true;
+
   const qrNote = !invoice.iban
     ? "IBAN ontbreekt in deze mail."
     : !ibanValid
@@ -807,7 +817,7 @@ export function InvoiceBlock({ item }: { item: MailAssessment }) {
         : "Geen eurofactuur.";
 
   return (
-    <div className="relative mt-[2px] rounded-2xl bg-[var(--bg)] px-4 pt-3 pb-[31px]">
+    <div className="relative mt-[2px] rounded-2xl bg-[var(--bg)] px-4 pt-3 pb-3 md:pb-[31px]">
       {/* De QR ligt als losse laag boven het vlak, rechts uitgelijnd op de rand. */}
       <div className="min-w-0">
         <p className="relative -top-[2px] text-[11px] font-medium tracking-[0.14em] text-[var(--muted)]">FACTUURINFORMATIE</p>
@@ -825,26 +835,53 @@ export function InvoiceBlock({ item }: { item: MailAssessment }) {
             <p className="mt-2 text-[12px] text-[var(--orange)]">Bijlage niet gelezen: {invoice.unreadAttachment}</p>
           ) : null}
         </div>
+        {/* Op mobiel is de QR nutteloos: daar open je de velden om ze één voor
+            één in je bank-app te plakken. */}
+        {canQr && !alBetaald ? (
+          <div className="mt-3 md:hidden">
+            <button
+              type="button"
+              onClick={() => setVeldenOpen(true)}
+              className="btn-primary focus-ring w-full rounded-full px-4 py-2.5 text-[14px] font-semibold"
+            >
+              Nu betalen
+            </button>
+            <p className="mt-1.5 text-center text-[12px] leading-5 text-[var(--muted)]">
+              Kopieer de velden naar je bank-app.
+            </p>
+          </div>
+        ) : null}
       </div>
 
-      {epc ? (
-        // Alleen om de QR een wit vlak: de scanner heeft contrast nodig.
-        <div className="absolute top-[4px] right-[4px] z-10 rounded-2xl bg-white p-3">
-          <QRCodeSVG value={epc} size={128} level="M" aria-label="SEPA-betaling QR-code" />
-        </div>
-      ) : (
-        // Zonder QR staat de uitleg in hetzelfde vlak, in korte regels.
-        <div
-          className="absolute top-[4px] right-[4px] z-10 flex h-[152px] w-[152px] flex-col items-center justify-center rounded-2xl border border-[var(--line)] bg-[var(--card)] p-3 text-center shadow-[0_6px_18px_-8px_rgba(16,24,40,0.35)]"
-          title={qrNote}
-        >
-          {qrLines.map((line) => (
-            <span key={line} className="block text-[12px] leading-4 text-[var(--muted)]">
-              {line}
-            </span>
-          ))}
-        </div>
-      )}
+      <div className="hidden md:block">
+        {epc ? (
+          // Alleen om de QR een wit vlak: de scanner heeft contrast nodig.
+          <div className="absolute top-[4px] right-[4px] z-10 rounded-2xl bg-white p-3">
+            <QRCodeSVG value={epc} size={128} level="M" aria-label="SEPA-betaling QR-code" />
+          </div>
+        ) : (
+          // Zonder QR staat de uitleg in hetzelfde vlak, in korte regels.
+          <div
+            className="absolute top-[4px] right-[4px] z-10 flex h-[152px] w-[152px] flex-col items-center justify-center rounded-2xl border border-[var(--line)] bg-[var(--card)] p-3 text-center shadow-[0_6px_18px_-8px_rgba(16,24,40,0.35)]"
+            title={qrNote}
+          >
+            {qrLines.map((line) => (
+              <span key={line} className="block text-[12px] leading-4 text-[var(--muted)]">
+                {line}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <BetaalVelden
+        open={veldenOpen}
+        onOpenChange={setVeldenOpen}
+        naam={invoice.supplier || item.from}
+        iban={invoice.iban}
+        bedrag={formatMoney(invoice.amount, invoice.currency)}
+        kenmerk={invoice.invoiceNumber}
+      />
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { formatDueLabel, generateEPCQRString, isPastDue } from "@/lib/epc";
 import { SNOOZE_CHOICES, snoozeUntil } from "@/lib/settings";
+import { BetaalVelden } from "./BetaalVelden";
 import { InvoicePreview } from "./InvoicePreview";
 import { Modal } from "@/components/kit/modal";
 import { useApp } from "./AppProvider";
@@ -11,6 +12,8 @@ import { useApp } from "./AppProvider";
 export function PaymentModal() {
   const { payment, setPayment, markInvoicePaid, snoozeLoop, unsnoozeLoop, isSnoozed } = useApp();
   const [snoozeOpen, setSnoozeOpen] = useState(false);
+  const [veldenSheet, setVeldenSheet] = useState(false);
+  const [gekopieerdVeld, setGekopieerdVeld] = useState<string | null>(null);
 
   useEffect(() => {
     setSnoozeOpen(false);
@@ -39,6 +42,7 @@ export function PaymentModal() {
   const due = invoice.due_date;
   const overdue = due ? isPastDue(due) : false;
   const snoozed = isSnoozed(payment.id);
+  const bedragTekst = `€${Number(invoice.amount || 0).toFixed(2).replace(".", ",")}`;
 
   return (
     <Modal
@@ -122,18 +126,42 @@ export function PaymentModal() {
               ) : null}
             </dl>
 
-            <div className="mt-5 grid place-items-center rounded-2xl bg-white p-4">
+            {/* De QR is voor scannen vanaf een ander scherm; op een telefoon
+                heb je er niets aan, dus daar laten we hem weg. */}
+            <div className="mt-5 hidden place-items-center rounded-2xl bg-white p-4 md:grid">
               <QRCodeSVG value={epcString} size={220} level="M" aria-label="SEPA payment QR code" />
             </div>
-            <p className="mt-3 text-center text-[15px] leading-6 text-[var(--muted)]">
+            <p className="mt-3 hidden text-center text-[15px] leading-6 text-[var(--muted)] md:block">
               Scan de QR-code met je bank app en betaal direct
             </p>
+            {/* Op mobiel is de QR nutteloos: daar open je de velden om ze
+                één voor één in je bank-app te plakken. */}
+            <div className="mt-5 md:hidden">
+              <button
+                type="button"
+                onClick={() => setVeldenSheet(true)}
+                className="btn-primary focus-ring w-full rounded-full px-4 py-2.5 text-[14px] font-semibold"
+              >
+                Nu betalen
+              </button>
+            </div>
 
                         <p className="mt-5 text-[13px] leading-5 text-ink-muted md:mt-auto">
               Dit verplaatst de factuur in het dashboard. Er wordt vanaf hier niets overgemaakt.
             </p>
           </section>
       </div>
+
+      {/* Het velden-sheet: per veld een kopieerknop, want de bank-app plakt
+          alleen per veld. */}
+      <BetaalVelden
+        open={veldenSheet}
+        onOpenChange={setVeldenSheet}
+        naam={invoice.recipient_name}
+        iban={iban}
+        bedrag={bedragTekst}
+        kenmerk={invoice.reference}
+      />
     </Modal>
   );
 }
