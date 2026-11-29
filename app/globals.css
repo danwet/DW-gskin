@@ -1204,10 +1204,29 @@ html.glas-safari .glas-balk {
   display: none;
 }
 
+/* Maak de randkleur animeerbaar, zodat de achtergrond (html/body) en de vaste
+   rand in hetzelfde tempo verkleuren. Zonder registratie kan een custom
+   property niet geanimeerd worden. */
+@property --randkleur {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #f2f2f2;
+}
+
 @media (max-width: 767px) {
   html {
     --bovenmarge: env(safe-area-inset-top, 0px);
     --sluier-helderheid: 65%;
+  }
+
+  /* Licht: achtergrond, rand én inhoud krijgen dezelfde overgang, zodat alles
+     als één beweging verkleurt. De rand liep eerst een frame achter op de
+     achtergrond omdat hij een eigen paintpad had. */
+  html:not(.dark) {
+    transition: --randkleur 120ms ease-out;
+  }
+  html:not(.dark) #app-inhoud {
+    transition: filter 120ms ease-out;
   }
 
   @supports (background-color: color-mix(in srgb, white, black)) {
