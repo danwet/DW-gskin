@@ -3,9 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { PAGINA_VAK } from "@/lib/page-layout";
 import { useGeschiedenisLaag } from "@/lib/use-geschiedenis-laag";
-import { SchermKop } from "./SchermKop";
+import { SchuifPagina } from "./SchuifPagina";
 import {
   enableNotifications,
   notificationPermission,
@@ -324,26 +323,11 @@ export function NotificationsBell({
           )
         : null}
 
-      {gemonteerd
-        ? createPortal(
-            <AnimatePresence>
-            {paginaOpen ? (
-            <motion.div
-              key="notificaties"
-              initial={{ x: "100%" }}
-              animate={{ x: 0 }}
-              exit={{ x: "100%" }}
-              transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
-              className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-[var(--page)]"
-              style={{ paddingTop: "env(safe-area-inset-top)" }}
-            >
-              <div className={`${PAGINA_VAK} w-full shrink-0`}>
-                <SchermKop
-                  titel="Notificaties"
-                  onTerug={sluitPagina}
-                  plakkerig={false}
-                  rechts={
-                    notificationsSupported() ? (
+      <SchuifPagina
+        open={paginaOpen}
+        titel="Notificaties"
+        onSluit={sluitPagina}
+        rechts={notificationsSupported() ? (
                       <button
                         type="button"
                         onClick={() => void schakelMeldingen()}
@@ -369,12 +353,9 @@ export function NotificationsBell({
                       </button>
                     ) : (
                       <span aria-hidden="true" />
-                    )
-                  }
-                />
-              </div>
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-                <div className={`${PAGINA_VAK} flex min-h-full w-full flex-col`}>
+                    )}
+      >
+        <div className="flex min-h-full flex-col">
 
                 {showNew ? (
                   <>
@@ -440,23 +421,8 @@ export function NotificationsBell({
                     </button>
                   </div>
                 ) : null}
-                </div>
-              </div>
-
-              {/* In het midden van het scherm, niet van het vlak onder de kop.
-                  `50dvh` rekent met het zichtbare scherm; `top-1/2` gebruikt de
-                  layout-viewport, die op iOS onder de adresbalk doorloopt. */}
-              {items.length === 0 && !showNew ? (
-                <div className="pointer-events-none absolute inset-x-0 top-[50dvh] -translate-y-1/2 px-6 text-center">
-                  <p className="text-[16px] text-[var(--muted)]">Geen notificaties.</p>
-                </div>
-              ) : null}
-            </motion.div>
-            ) : null}
-            </AnimatePresence>,
-            document.body,
-          )
-        : null}
+        </div>
+      </SchuifPagina>
 
       {selected ? (
         <InboxModal

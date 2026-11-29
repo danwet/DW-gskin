@@ -14,6 +14,7 @@ import { useSluier } from "@/lib/use-sluier";
 import { InboxGrid } from "./InboxGrid";
 import { LegacyLoopsCard } from "./LegacyLoopsCard";
 import { BestellingDialog, type TrailStep } from "./BestellingDialog";
+import { SchuifPagina } from "./SchuifPagina";
 import { TodayHeader } from "./TodayHeader";
 import { BewaarLijst } from "./BewarenView";
 import { SchermKop } from "./SchermKop";
@@ -493,32 +494,10 @@ export function TodayView() {
         </button>
       </div>
 
-      {/* De portal blijft staan, zodat het paneel ook bij het sluiten kan
-          wegschuiven — met de terugknop én met de veeg vanaf de rand. */}
-      <AnimatePresence>
-      {apartOpen ? (
-        <motion.div
-          initial={{ x: "100%" }}
-          animate={{ x: 0 }}
-          exit={{ x: "100%" }}
-          transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
-          className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-[var(--page)]"
-          style={{ paddingTop: "env(safe-area-inset-top)" }}
-        >
-          {/* De kop staat buiten het scrollvlak: hij beweegt dus nooit mee. */}
-          <div className={`${PAGINA_VAK} w-full`}>
-            <SchermKop titel="Apartgezet" onTerug={sluitApart} plakkerig={false} />
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            <div className={`${PAGINA_VAK} w-full`}>
-              <div className="mt-2">
-                <BewaarLijst />
-              </div>
-            </div>
-          </div>
-        </motion.div>
-      ) : null}
-      </AnimatePresence>
+      {/* Zelfde rechterpagina als de rest van de app: één kop, glas en fade. */}
+      <SchuifPagina open={apartOpen} titel="Apartgezet" onSluit={sluitApart} laag="z-40">
+        <BewaarLijst />
+      </SchuifPagina>
 
       {/* Mobiel: een zwart lipje aan de rechterrand, zoals iOS een beeld-in-beeld
           laat staan. Tikken opent dezelfde kolom als op de desktop. */}

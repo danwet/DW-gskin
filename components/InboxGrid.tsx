@@ -15,6 +15,9 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Modal } from "@/components/kit/modal";
 import { PlattePillen } from "@/components/kit/platte-pillen";
 import { enqueueMailAction } from "@/lib/actie-wachtrij";
+import { useSmal } from "@/lib/use-smal";
+import { useGeschiedenisLaag } from "@/lib/use-geschiedenis-laag";
+import { SchuifPagina } from "./SchuifPagina";
 
 /**
  * Rood betekent "nu, in Moet". Dezelfde boodschap in Mag of Hoeft niet is
@@ -882,6 +885,19 @@ export function InboxModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  // Op een telefoon is dit geen sheet maar een scherm dat van rechts
+  // inschuift; op desktop blijft de sheet.
+  const smal = useSmal();
+  const [dicht, setDicht] = useState(false);
+  const sluit = () => {
+    setDicht(true);
+    window.setTimeout(onClose, 260);
+  };
+  useGeschiedenisLaag(smal && !dicht, sluit);
+  useEffect(() => {
+    setDicht(false);
+  }, [item.conversationId]);
+
   const prepared = preparedLabel(item);
   const impactText = (item.impact ?? "").trim();
   const doneLabel = hasPayableInvoice(item) ? "Betaald" : "Afhandelen";
@@ -1082,46 +1098,48 @@ export function InboxModal({
     });
   };
 
-  return (
-    <Modal
-      open
-      onOpenChange={(open) => !open && onClose()}
-      title={item.from}
-      beschrijvingKlasse=""
-      beschrijving={
-        <span className="flex flex-col items-center gap-1">
-          {item.fromEmail ? <span className="text-[12px] text-ink-muted">{item.fromEmail}</span> : null}
-          <span className="mt-2.5 text-center text-balance text-[17px] leading-snug font-semibold tracking-[-0.01em] text-ink">
-            {item.subject}
-          </span>
-        </span>
-      }
-      className="max-w-4xl"
-      vastHoogte
-      linksboven={
-        <>
-          <UrgencyPill tone={pillTone(item, urgency.tone)} label={urgency.label} />
-          {item.needsAttention ? (
-            <p className="rounded-full bg-[var(--orange-soft)] px-2.5 py-1 text-[12px] font-medium text-[var(--orange)]">
-              Opnieuw aandacht
-            </p>
-          ) : null}
-          {/* Zichtbaar wanneer de fallback is gebruikt, zodat een regelbeoordeling
-              nooit voor modelwerk wordt aangezien. */}
-          {item.viaModel === false ? (
-            <p className="rounded-full bg-[var(--muted)]/15 px-2.5 py-1 text-[11px] font-medium text-ink-faint">
-              Regelbeoordeling
-            </p>
-          ) : null}
-        </>
-      }
-    >
+  // Boven de titel: dezelfde pillen als op de kaart.
+  const badges = (
+    <>
+      <UrgencyPill tone={pillTone(item, urgency.tone)} label={urgency.label} />
+      {item.needsAttention ? (
+        <p className="rounded-full bg-[var(--orange-soft)] px-2.5 py-1 text-[12px] font-medium text-[var(--orange)]">
+          Opnieuw aandacht
+        </p>
+      ) : null}
+      {/* Zichtbaar wanneer de fallback is gebruikt, zodat een regelbeoordeling
+          nooit voor modelwerk wordt aangezien. */}
+      {item.viaModel === false ? (
+        <p className="rounded-full bg-[var(--muted)]/15 px-2.5 py-1 text-[11px] font-medium text-ink-faint">
+          Regelbeoordeling
+        </p>
+      ) : null}
+    </>
+  );
+
+  const kop = (
+    <span className="flex flex-col items-center gap-1">
+      {item.fromEmail ? <span className="text-[12px] text-ink-muted">{item.fromEmail}</span> : null}
+      <span className="mt-2.5 text-center text-balance text-[17px] leading-snug font-semibold tracking-[-0.01em] text-ink">
+        {item.subject}
+      </span>
+    </span>
+  );
+
+  const inhoud = (
+    <>
 
         <div className="flex flex-col gap-3">
           {urgency.deadlineText !== "Geen deadline" ? (
             <p className={`tnum text-center text-[13px] font-medium ${deadlineClass(item, urgency)}`}>
               {hasPayableInvoice(item) ? "Uiterste betaaldatum" : "Uiterste datum"} · {urgency.deadlineText}
             </p>
+          ) : null}
+
+          {/* Op mobiel staan de pillen op een eigen regel onder de datum; op
+              desktop hangen ze in de kop van de sheet. */}
+          {smal ? (
+            <div className="mt-1 mb-2 flex flex-wrap items-center justify-center gap-2">{badges}</div>
           ) : null}
 
         {!isNewsletter ? (
@@ -1379,7 +1397,12 @@ export function InboxModal({
           </div>
         ) : null}
 
-        <div className="mx-[5%] mt-5 flex flex-wrap items-center justify-center gap-2">
+        {/* Volle breedte (de pagina heeft al marge): zo passen er drie knoppen
+            per rij, ook met de 1,21-zoom op mobiel. */}
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+          {/* Een lege regel met `order-4` dwingt de knopgroepen naar twee rijen:
+              eerst Download/Apartzetten/Snooze, daaronder de echte acties. */}
+          <span aria-hidden className="order-4 h-0 w-full basis-full" />
           {declaration === "pending" || item.invoice ? (
             // Links van de declareer-knop: de onderliggende factuur ophalen.
             <button
@@ -1387,7 +1410,7 @@ export function InboxModal({
               onClick={() => {
                 window.location.href = `/api/gmail/bijlage?conversationId=${encodeURIComponent(item.conversationId)}`;
               }}
-              className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px]"
+              className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] order-1"
             >
               Download
             </button>
@@ -1401,7 +1424,7 @@ export function InboxModal({
                 // Gedeclareerd is klaar: de mail gaat naar het archief.
                 runAction("archive");
               }}
-              className="btn-primary focus-ring rounded-full px-3 py-1.5 text-[13px]"
+              className="btn-primary focus-ring rounded-full px-3 py-1.5 text-[13px] order-5"
             >
               Gedeclareerd
             </button>
@@ -1412,7 +1435,7 @@ export function InboxModal({
                 type="button"
                 onClick={() => void sendReply()}
                 disabled={sending || !draft.trim()}
-                className="btn-primary relative rounded-full px-4 py-2 text-[13px] disabled:opacity-60"
+                className="btn-primary relative rounded-full px-4 py-2 text-[13px] disabled:opacity-60 order-5"
               >
                 {sending ? "Versturen…" : "Verstuur"}
               </button>
@@ -1420,7 +1443,7 @@ export function InboxModal({
                 type="button"
                 onClick={() => void runAction("archive")}
                 disabled={Boolean(busyAction)}
-                className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px]"
+                className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] order-6"
               >
                 Archiveren
               </button>
@@ -1428,7 +1451,7 @@ export function InboxModal({
                 type="button"
                 onClick={() => void runAction("trash")}
                 disabled={Boolean(busyAction)}
-                className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px]"
+                className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] order-7"
               >
                 Verwijderen
               </button>
@@ -1441,7 +1464,7 @@ export function InboxModal({
                   // Saving moves the mail out of Focus, so the popup can go.
                   if (next) onClose();
                 }}
-                className="btn-secondary focus-ring ml-auto rounded-full px-4 py-2 text-[13px]"
+                className="btn-secondary focus-ring rounded-full px-4 py-2 text-[13px] order-2"
               >
                 {saved ? "Apartgezet" : "Apartzetten"}
               </button>
@@ -1452,7 +1475,7 @@ export function InboxModal({
                     setHandled((value) => !value);
                     onToggleHandled(item);
                   }}
-                  className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px]"
+                  className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] order-5"
                 >
                   {handled ? "Ongedaan maken" : "Afhandelen"}
                 </button>
@@ -1464,7 +1487,7 @@ export function InboxModal({
                 type="button"
                 onClick={() => void runAction("archive")}
                 disabled={Boolean(busyAction)}
-                className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px]"
+                className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] order-6"
               >
                 Archiveren
               </button>
@@ -1472,7 +1495,7 @@ export function InboxModal({
                 type="button"
                 onClick={() => void runAction("trash")}
                 disabled={Boolean(busyAction)}
-                className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px]"
+                className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] order-7"
               >
                 Verwijderen
               </button>
@@ -1492,7 +1515,7 @@ export function InboxModal({
                   }}
                   className={`focus-ring relative rounded-full px-3 py-1.5 text-[13px] ${
                     handled ? "btn-secondary text-[var(--muted)]" : "btn-primary"
-                  }`}
+                  } order-5`}
                 >
                   {handled ? "Ongedaan maken" : doneLabel}
                 </button>
@@ -1503,7 +1526,7 @@ export function InboxModal({
                     type="button"
                     onClick={() => void runAction("archive")}
                     disabled={Boolean(busyAction)}
-                    className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px]"
+                    className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] order-6"
                   >
                     Archiveren
                   </button>
@@ -1511,7 +1534,7 @@ export function InboxModal({
                     type="button"
                     onClick={() => void runAction("trash")}
                     disabled={Boolean(busyAction)}
-                    className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px]"
+                    className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] order-7"
                   >
                     Verwijderen
                   </button>
@@ -1525,7 +1548,7 @@ export function InboxModal({
                 type="button"
                 onClick={() => void runAction("archive")}
                 disabled={Boolean(busyAction)}
-                className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px]"
+                className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] order-6"
               >
                 Archiveren
               </button>
@@ -1533,7 +1556,7 @@ export function InboxModal({
                 type="button"
                 onClick={() => void runAction("trash")}
                 disabled={Boolean(busyAction)}
-                className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px]"
+                className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] order-7"
               >
                 Verwijderen
               </button>
@@ -1544,13 +1567,13 @@ export function InboxModal({
               type="button"
               onClick={onUnsubscribe}
               disabled={unsubState === "sending" || unsubState === "sent"}
-              className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] disabled:opacity-60"
+              className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] disabled:opacity-60 order-8"
             >
               {unsubLabel(unsub)}
             </button>
           ) : null}
           {unsubState === "error" && unsubMessage ? (
-            <p className="w-full text-[12px] leading-5 text-[var(--danger)]">{unsubMessage}</p>
+            <p className="order-9 w-full text-[12px] leading-5 text-[var(--danger)]">{unsubMessage}</p>
           ) : null}
           {!item.draftReply && onSave && tier !== "info" ? (
             <button
@@ -1562,7 +1585,7 @@ export function InboxModal({
                 // Saving moves the mail out of Focus, so the popup can go.
                 if (next) onClose();
               }}
-              className="btn-secondary focus-ring ml-auto rounded-full px-4 py-2 text-[13px]"
+              className="btn-secondary focus-ring rounded-full px-4 py-2 text-[13px] order-2"
             >
               {saved ? "Apartgezet" : "Apartzetten"}
             </button>
@@ -1571,14 +1594,12 @@ export function InboxModal({
             <button
               type="button"
               onClick={snoozeTomorrow}
-              className={`btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] ${
-                item.draftReply || (onSave && tier !== "info") ? "" : "ml-auto"
-              }`}
+              className="btn-secondary focus-ring order-3 rounded-full px-3 py-1.5 text-[13px]"
             >
               Snooze
             </button>
           ) : null}
-          {sendMessage ? <p className="w-full text-[12px] leading-5 text-[var(--muted)]">{sendMessage}</p> : null}
+          {sendMessage ? <p className="order-9 w-full text-[12px] leading-5 text-[var(--muted)]">{sendMessage}</p> : null}
         </div>
         {showDeclarePrompt ? (
           <div className="mt-3 rounded-2xl bg-[var(--bg)] p-3">
@@ -1614,9 +1635,40 @@ export function InboxModal({
           </div>
         ) : null}
       </div>
+    </>
+  );
+
+  if (smal) {
+    // Op mobiel een eigen scherm met dezelfde kop als elke andere rechterpagina.
+    return (
+      <SchuifPagina open={!dicht} titel={item.from} onSluit={sluit} laag="z-[60]">
+        <div className="mb-3 flex flex-col items-center gap-1">
+          {item.fromEmail ? <span className="text-[12px] text-[var(--muted)]">{item.fromEmail}</span> : null}
+          <span className="text-center text-balance text-[18px] leading-snug font-semibold tracking-[-0.01em] text-[var(--ink)]">
+            {item.subject}
+          </span>
+        </div>
+        {inhoud}
+      </SchuifPagina>
+    );
+  }
+
+  return (
+    <Modal
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={item.from}
+      beschrijvingKlasse=""
+      beschrijving={kop}
+      className="max-w-4xl"
+      vastHoogte
+      linksboven={badges}
+    >
+      {inhoud}
     </Modal>
   );
 }
+
 
 /** Platte tekst naar HTML, zodat het HTML-vak ook zonder opmaak klopt. */
 function escapeHtml(text: string): string {

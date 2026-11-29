@@ -28,19 +28,16 @@ export function SchermKop({
         plakkerig ? "sticky top-0 -mt-3 md:-mt-14" : "shrink-0"
       }`}
     >
-      {/* Doorschijnend glas achter de kop. */}
+      {/* Doorschijnend glas achter de kop, met een masker dat de onderkant
+          geleidelijk laat weglopen. Zo is er geen harde rand onder de kop: het
+          glas en de blur faden samen uit over de laatste 40 px. */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 backdrop-blur-xl"
-        style={{ backgroundColor: "color-mix(in srgb, var(--page) 78%, transparent)" }}
-      />
-      {/* Lichte fade onder de rand, zodat de inhoud er zacht onderdoor gaat. */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-full h-7"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[calc(100%+40px)] backdrop-blur-xl"
         style={{
-          backgroundImage:
-            "linear-gradient(to bottom, color-mix(in srgb, var(--page) 70%, transparent), transparent)",
+          backgroundColor: "color-mix(in srgb, var(--page) 78%, transparent)",
+          maskImage: "linear-gradient(to bottom, #000 0%, #000 calc(100% - 40px), transparent 100%)",
+          WebkitMaskImage: "linear-gradient(to bottom, #000 0%, #000 calc(100% - 40px), transparent 100%)",
         }}
       />
 

@@ -415,7 +415,7 @@ export function InstellingenView() {
     "provider-keuze": "Provider",
     status: "Status",
     verwerkt: "Verwerkt",
-    zoom: "Zoom",
+    zoom: "Tekst zoom",
   };
 
   function inhoud(pagina: Pagina | null) {
@@ -556,7 +556,7 @@ export function InstellingenView() {
                 onClick={() => duw({ id: "weergave-keuze" })}
               />
               <Rij label="Temperatuur" waarde={settings.units === "c" ? "Celsius" : "Fahrenheit"} onClick={() => duw({ id: "temperatuur-keuze" })} />
-              <Rij label="Zoom" waarde={`${settings.zoom}%`} onClick={() => duw({ id: "zoom" })} />
+              <Rij label="Tekst zoom" waarde={`${settings.zoom}%`} onClick={() => duw({ id: "zoom" })} />
               <Rij
                 label="Weerlocatie"
                 waarde={settings.locationMode === "auto" ? "Detecteer waar ik ben" : settings.city || "Gebruik een stad"}
@@ -720,7 +720,7 @@ export function InstellingenView() {
         // Een echte regel uit Focus als voorbeeld, zodat je ziet wat de zoom doet.
         const voorbeeld = inbox.items.find((item) => !item.archivedAt && !item.savedAt) ?? inbox.items[0] ?? null;
         return (
-          <Scherm titel="Zoom" onTerug={terug}>
+          <Scherm titel="Tekst zoom" onTerug={terug}>
             <div className="px-1">
               <input
                 type="range"
