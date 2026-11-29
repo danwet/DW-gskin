@@ -441,17 +441,31 @@ export function TodayView() {
           even hoog en staat op dezelfde onderkant, zodat de knoppen in één lijn
           staan. */}
       <div
-        // Op mobiel in het midden van de ronde knop, op desktop met dezelfde
-        // onderkant als de "nieuwe mail"-knop.
-        className="fixed left-6 z-30 flex h-16 items-center md:h-14 md:items-end"
+        // De onderkant valt samen met die van de ronde "nieuwe mail"-knop.
+        className="fixed left-6 z-30 flex h-16 items-end md:h-14"
         style={{ left: apartLinks ?? undefined, bottom: "var(--fab-onder)" }}
       >
         <button
           type="button"
           onClick={() => setApartOpen(true)}
-          className="glass-chip focus-ring rounded-full px-3.5 py-2 text-[13px] font-semibold text-[var(--ink)] max-md:text-[12.5px]"
+          className="glass-chip focus-ring flex items-center gap-0.5 rounded-full px-3.5 py-2 text-[13px] font-normal text-[var(--ink)] max-md:text-[12.5px]"
         >
-          ↙ Apartgezet
+          {/* Pijl naar linksonder met een kort stokje. */}
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M11.5 4.5 5.5 10.5" />
+            <path d="M10.5 10.5H5.5V5.5" />
+          </svg>
+          Apartgezet
         </button>
       </div>
 

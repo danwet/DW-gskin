@@ -147,6 +147,14 @@ export function NotificationsBell({
   // lijst en het bolletje nooit beïnvloeden. Nieuwe berichten blijven altijd
   // staan, ook als dit apparaat ze ook als systeemmelding toont.
   const desktopActive = desktop === "granted" && desktopWanted;
+
+  /** Meldingen aanzetten; alleen een apparaatinstelling, niets wordt gelezen. */
+  const schakelMeldingen = async () => {
+    if (desktopActive) return;
+    const result = await enableNotifications();
+    setDesktop(result);
+    setDesktopWanted(result === "granted");
+  };
   const showNew = newItems.length > 0;
   const count = items.length + newItems.length;
 
@@ -281,14 +289,7 @@ export function NotificationsBell({
                 {notificationsSupported() ? (
                   <button
                     type="button"
-                    onClick={async () => {
-                      // Alleen een apparaatinstelling: nooit iets als gelezen
-                      // wegzetten en nooit de lijst of het bolletje verbergen.
-                      if (desktopActive) return;
-                      const result = await enableNotifications();
-                      setDesktop(result);
-                      setDesktopWanted(result === "granted");
-                    }}
+                    onClick={() => void schakelMeldingen()}
                     aria-label={
                       desktop === "denied"
                         ? "Meldingen zijn geblokkeerd in de browser"
@@ -328,7 +329,7 @@ export function NotificationsBell({
               className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-[var(--page)]"
               style={{ paddingTop: "env(safe-area-inset-top)" }}
             >
-              <div className={PAGINA_VAK}>
+              <div className={`${PAGINA_VAK} flex min-h-full flex-col`}>
                 <div className="mb-4 grid grid-cols-[36px_1fr_36px] items-center pt-6">
                   <button
                     type="button"
@@ -343,7 +344,33 @@ export function NotificationsBell({
                   <h1 className="min-w-0 truncate text-center text-[20px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
                     Notificaties
                   </h1>
-                  <span aria-hidden="true" />
+                  {notificationsSupported() ? (
+                    <button
+                      type="button"
+                      onClick={() => void schakelMeldingen()}
+                      aria-label={
+                        desktop === "denied"
+                          ? "Meldingen zijn geblokkeerd in de browser"
+                          : desktopActive
+                            ? "Meldingen staan aan"
+                            : "Meldingen aanzetten"
+                      }
+                      title={
+                        desktop === "denied"
+                          ? "Geblokkeerd in de browser"
+                          : desktopActive
+                            ? "Meldingen staan aan"
+                            : "Meldingen aanzetten"
+                      }
+                      className={`glass-chip focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full ${
+                        desktopActive ? "text-[var(--ink)]" : "text-[var(--muted)]"
+                      }`}
+                    >
+                      {desktopActive ? <BellIcon /> : <BellOffIcon />}
+                    </button>
+                  ) : (
+                    <span aria-hidden="true" />
+                  )}
                 </div>
 
                 {items.length === 0 && !showNew ? (
@@ -357,7 +384,7 @@ export function NotificationsBell({
                     <p className="mb-2 px-1 text-[11px] font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">
                       {newItems.length === 1 ? "Nieuw bericht" : "Nieuwe berichten"}
                     </p>
-                    <div className="divide-y divide-[var(--line)] overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--card)]">
+                    <div className="divide-y divide-[var(--line)]">
                       {newItems.map((item) => (
                         <button
                           key={item.conversationId}
@@ -383,7 +410,7 @@ export function NotificationsBell({
                     <p className="mt-5 mb-2 px-1 text-[11px] font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">
                       Gemiste berichten
                     </p>
-                    <div className="divide-y divide-[var(--line)] overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--card)]">
+                    <div className="divide-y divide-[var(--line)]">
                       {items.map((item) => (
                         <button
                           key={item.conversationId}
@@ -403,16 +430,18 @@ export function NotificationsBell({
                 ) : null}
 
                 {showNew ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onMarkAllNewRead?.();
-                      setPaginaOpen(false);
-                    }}
-                    className="glass-chip focus-ring mt-5 w-full rounded-full px-4 py-2.5 text-[13px] font-semibold text-[var(--ink)]"
-                  >
-                    Alles markeren als gelezen
-                  </button>
+                  <div className="mt-auto flex justify-center pt-6">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onMarkAllNewRead?.();
+                        setPaginaOpen(false);
+                      }}
+                      className="glass-chip focus-ring inline-flex items-center rounded-full px-4 py-2.5 text-[13px] font-semibold text-[var(--ink)]"
+                    >
+                      Alles markeren als gelezen
+                    </button>
+                  </div>
                 ) : null}
               </div>
             </motion.div>,
