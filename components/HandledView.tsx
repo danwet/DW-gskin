@@ -40,7 +40,7 @@ function soortLabel(item: MailAssessment): string {
   // abonnement of API-verbruik krijg je alleen een bevestiging.
   if (item.invoice || item.payment || item.purchase?.status === "paid") return "Betaald";
   if (item.sentAt) return "Beantwoord";
-  if (item.savedAt) return "Bewaard";
+  if (item.savedAt) return "Apartgezet";
   if (item.archivedAt) return "Gearchiveerd";
   return "Afgehandeld";
 }

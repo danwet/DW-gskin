@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import { PAGINA_VAK } from "@/lib/page-layout";
+import { useGeschiedenisLaag } from "@/lib/use-geschiedenis-laag";
 import {
   enableNotifications,
   notificationPermission,
@@ -48,6 +49,8 @@ export function NotificationsBell({
   // groot scherm blijft het het losse paneel naast het eiland.
   const [mobiel, setMobiel] = useState(false);
   const [paginaOpen, setPaginaOpen] = useState(false);
+  // De terug-veeg van iOS sluit deze pagina in plaats van de app te verlaten.
+  const sluitPagina = useGeschiedenisLaag(paginaOpen, () => setPaginaOpen(false));
   // Een portal mag pas na de eerste render: op de server bestaat document niet.
   const [gemonteerd, setGemonteerd] = useState(false);
   useEffect(() => setGemonteerd(true), []);
@@ -333,7 +336,7 @@ export function NotificationsBell({
                 <div className="mb-4 grid grid-cols-[36px_1fr_36px] items-center pt-6">
                   <button
                     type="button"
-                    onClick={() => setPaginaOpen(false)}
+                    onClick={sluitPagina}
                     aria-label="Terug"
                     className="glass-chip focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--ink)]"
                   >
@@ -390,7 +393,7 @@ export function NotificationsBell({
                           key={item.conversationId}
                           type="button"
                           onClick={() => {
-                            setPaginaOpen(false);
+                            sluitPagina();
                             setFocusTab(focusTabFor(item));
                             setSelected(item);
                             onOpenNewItem?.(item);
@@ -417,7 +420,7 @@ export function NotificationsBell({
                           type="button"
                           onClick={() => {
                             setSelected(item);
-                            setPaginaOpen(false);
+                            sluitPagina();
                           }}
                           className="focus-ring flex w-full flex-col gap-0.5 px-4 py-3 text-left"
                         >
@@ -435,7 +438,7 @@ export function NotificationsBell({
                       type="button"
                       onClick={() => {
                         onMarkAllNewRead?.();
-                        setPaginaOpen(false);
+                        sluitPagina();
                       }}
                       className="glass-chip focus-ring inline-flex items-center rounded-full px-4 py-2.5 text-[13px] font-semibold text-[var(--ink)]"
                     >

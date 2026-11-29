@@ -1443,7 +1443,7 @@ export function InboxModal({
                 }}
                 className="btn-secondary focus-ring ml-auto rounded-full px-4 py-2 text-[13px]"
               >
-                {saved ? "Bewaard" : "Bewaren"}
+                {saved ? "Apartgezet" : "Apartzetten"}
               </button>
               {saved ? (
                 <button
@@ -1564,7 +1564,7 @@ export function InboxModal({
               }}
               className="btn-secondary focus-ring ml-auto rounded-full px-4 py-2 text-[13px]"
             >
-              {saved ? "Bewaard" : "Bewaren"}
+              {saved ? "Apartgezet" : "Apartzetten"}
             </button>
           ) : null}
           {nextTier && onSnooze && !handled ? (

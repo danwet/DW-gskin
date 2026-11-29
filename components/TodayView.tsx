@@ -16,6 +16,7 @@ import { LegacyLoopsCard } from "./LegacyLoopsCard";
 import { ShipmentDialog, type TrailStep } from "./ShipmentDialog";
 import { TodayHeader } from "./TodayHeader";
 import { BewaarLijst } from "./BewarenView";
+import { useGeschiedenisLaag } from "@/lib/use-geschiedenis-laag";
 import { PAGINA_VAK } from "@/lib/page-layout";
 
 const GMAIL_NOTICES: Record<string, { tone: "ok" | "warn"; text: string }> = {
@@ -197,6 +198,8 @@ export function TodayView() {
   // pas na de eerste render aan de clientkant.
   const [portalKlaar, setPortalKlaar] = useState(false);
   const [apartOpen, setApartOpen] = useState(false);
+  // De terug-veeg van iOS sluit dit paneel in plaats van de pagina te verlaten.
+  const sluitApart = useGeschiedenisLaag(apartOpen, () => setApartOpen(false));
   // De knop "Apartgezet" moet op dezelfde linkermarge staan als de kaarten,
   // en die marge verschuift mee als het venster breder wordt. Daarom meten we
   // hem aan de titel van de pagina in plaats van een vaste px-waarde.
@@ -481,7 +484,7 @@ export function TodayView() {
             <div className="mb-4 grid grid-cols-[36px_1fr_36px] items-center pt-6">
               <button
                 type="button"
-                onClick={() => setApartOpen(false)}
+                onClick={sluitApart}
                 aria-label="Terug"
                 className="glass-chip focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--ink)]"
               >
