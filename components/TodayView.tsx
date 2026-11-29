@@ -13,7 +13,7 @@ import { createPortal } from "react-dom";
 import { useSluier } from "@/lib/use-sluier";
 import { InboxGrid } from "./InboxGrid";
 import { LegacyLoopsCard } from "./LegacyLoopsCard";
-import { ShipmentDialog, type TrailStep } from "./ShipmentDialog";
+import { BestellingDialog, type TrailStep } from "./BestellingDialog";
 import { TodayHeader } from "./TodayHeader";
 import { BewaarLijst } from "./BewarenView";
 import { SchermKop } from "./SchermKop";
@@ -454,7 +454,7 @@ export function TodayView() {
         // De onderkant valt samen met die van de ronde "nieuwe mail"-knop. Die
         // knop is op mobiel 10% opgezoomd, waardoor ook zijn onderafstand 10%
         // groter wordt; hier trekken we dat gelijk.
-        className="fixed left-6 z-30 flex h-16 items-end max-md:bottom-[calc(var(--fab-onder)*1.21)] md:bottom-[var(--fab-onder)] md:h-14"
+        className="apart-knop fixed left-6 z-30 flex h-16 items-end max-md:bottom-[calc(var(--fab-onder)*1.21)] md:bottom-[var(--fab-onder)] md:h-14"
         style={{ left: apartLinks ?? undefined }}
       >
         <button
@@ -562,7 +562,7 @@ export function TodayView() {
           />
           {/* Onder- en bovenmarge gelijk (pt-7/pb-7), zodat het laatste item
               evenveel lucht heeft als "Op de agenda" bovenaan. */}
-          <div className="min-h-0 overflow-y-auto pt-7 pr-6 pb-7 pl-8 [&_.truncate]:!whitespace-normal">
+          <div className="tekstzoom min-h-0 overflow-y-auto pt-7 pr-6 pb-7 pl-8">
             {zijbalk(true)}
           </div>
         </motion.aside>
@@ -697,7 +697,11 @@ function ShipmentsPanel({ items, leegVerbergen = false }: { items: MailAssessmen
     })
     .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
 
-  const [openTrail, setOpenTrail] = useState<{ shipment: ShipmentInfo; trail: TrailStep[] } | null>(null);
+  const [openBestelling, setOpenBestelling] = useState<{
+    titel: string;
+    ondertitel?: string;
+    stappen: TrailStep[];
+  } | null>(null);
 
   // Dezelfde stipkleuren als op de kaarten, zodat de zijbalk één taal spreekt.
   const statusColor = (status: string) =>
@@ -734,7 +738,13 @@ function ShipmentsPanel({ items, leegVerbergen = false }: { items: MailAssessmen
             <li key={`${s.supplier}-${s.orderNumber}-${index}`}>
               <button
                 type="button"
-                onClick={() => setOpenTrail({ shipment: s, trail: trails.get(entry.key) ?? [] })}
+                onClick={() =>
+                  setOpenBestelling({
+                    titel: s.supplier,
+                    ondertitel: s.orderNumber ? `Order ${s.orderNumber}` : undefined,
+                    stappen: trails.get(entry.key) ?? [],
+                  })
+                }
                 className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
               >
               <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: statusColor(s.status) }} />
@@ -776,7 +786,18 @@ function ShipmentsPanel({ items, leegVerbergen = false }: { items: MailAssessmen
                 ? "var(--muted)"
                 : "var(--dot-green)";
           return (
-            <li key={`aankoop-${item.conversationId}`} className="flex items-start gap-3">
+            <li key={`aankoop-${item.conversationId}`}>
+              <button
+                type="button"
+                onClick={() =>
+                  setOpenBestelling({
+                    titel: p.shop ?? item.from,
+                    ondertitel: p.product && p.product !== p.shop ? p.product : undefined,
+                    stappen: [{ at: item.receivedAt, status: label, detail: entry.amount > 0 ? `€ ${entry.amount.toFixed(2).replace(".", ",")}` : undefined }],
+                  })
+                }
+                className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
+              >
               <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: kleur }} />
               <div className="min-w-0 flex-1">
                 <p className="text-[13px] font-semibold text-[var(--ink)]">
@@ -795,11 +816,23 @@ function ShipmentsPanel({ items, leegVerbergen = false }: { items: MailAssessmen
                   ) : null}
                 </div>
               </div>
+              </button>
             </li>
           );
         })}
         {paymentEntries.map((entry, index) => (
-          <li key={`betaald-${entry.supplier}-${index}`} className="flex items-start gap-3">
+          <li key={`betaald-${entry.supplier}-${index}`}>
+            <button
+              type="button"
+              onClick={() =>
+                setOpenBestelling({
+                  titel: entry.supplier,
+                  ondertitel: entry.amount != null ? `€ ${entry.amount.toFixed(2).replace(".", ",")}` : undefined,
+                  stappen: [{ at: entry.receivedAt, status: "Betaald" }],
+                })
+              }
+              className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
+            >
             <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: "var(--dot-green)" }} />
             <div className="min-w-0 flex-1">
               <p className="text-[13px] font-semibold text-[var(--ink)]">Betaald</p>
@@ -812,15 +845,17 @@ function ShipmentsPanel({ items, leegVerbergen = false }: { items: MailAssessmen
                 ) : null}
               </div>
             </div>
+            </button>
           </li>
         ))}
       </ul>
       )}
-      {openTrail ? (
-        <ShipmentDialog
-          shipment={openTrail.shipment}
-          trail={openTrail.trail}
-          onClose={() => setOpenTrail(null)}
+      {openBestelling ? (
+        <BestellingDialog
+          titel={openBestelling.titel}
+          ondertitel={openBestelling.ondertitel}
+          stappen={openBestelling.stappen}
+          onClose={() => setOpenBestelling(null)}
         />
       ) : null}
     </section>

@@ -1294,6 +1294,16 @@ html.glas-safari .glas-balk {
   html[data-sluier] #app-inhoud {
     filter: brightness(var(--sluier-helderheid));
   }
+
+  /* De knop "Apartgezet" hangt in een portal buiten #app-inhoud en moet dus
+     zijn eigen dim krijgen als het paneel open is. */
+  html[data-sluier] .apart-knop {
+    filter: brightness(var(--sluier-helderheid));
+  }
+
+  .apart-knop {
+    transition: filter 120ms ease-out;
+  }
 }
 
 /* iOS Safari zoomt de pagina in zodra je een veld met tekst onder de 16 px
@@ -1512,6 +1522,11 @@ button.menubalk-tab {
    een breedtecorrectie zodat hij precies binnen het scherm blijft. De menubalk,
    de ronde knoppen en de panelen zelf blijven staan; knoppen corrigeren met
    1 / zoom. */
+.tekstzoom {
+  zoom: var(--tekst-zoom, 1);
+  overflow-x: clip;
+}
+
 .pagina-vak {
   zoom: var(--tekst-zoom, 1);
   /* De breedte volgt de ouder al in de gezoomde maat; alleen de maximumbreedte
@@ -1534,13 +1549,15 @@ button.menubalk-tab {
   }
 
   /* Binnen een gezoomde pagina heffen de knoppen de tekstzoom weer op. */
-  .pagina-vak :is(.btn-primary, .btn-secondary, .glass-chip, .glas-selectie) {
+  .pagina-vak :is(.btn-primary, .btn-secondary, .glass-chip, .glas-selectie),
+  .tekstzoom :is(.btn-primary, .btn-secondary, .glass-chip, .glas-selectie) {
     zoom: calc(1.21 / var(--tekst-zoom, 1));
   }
 }
 
 @media (min-width: 768px) {
-  .pagina-vak :is(.btn-primary, .btn-secondary, .glass-chip, .glas-selectie) {
+  .pagina-vak :is(.btn-primary, .btn-secondary, .glass-chip, .glas-selectie),
+  .tekstzoom :is(.btn-primary, .btn-secondary, .glass-chip, .glas-selectie) {
     zoom: calc(1 / var(--tekst-zoom, 1));
   }
 }

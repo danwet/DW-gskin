@@ -1,0 +1,74 @@
+"use client";
+
+import { Modal } from "@/components/kit/modal";
+
+export type TrailStep = { at: string; status: string; detail?: string };
+
+/**
+ * De bestelling in detail: de statussen die de order doorliep, oud naar nieuw,
+ * met wat er in de update-mail stond. Voor een betaling of aankoop is dat één
+ * stap; voor een pakketje de hele reis.
+ */
+export function BestellingDialog({
+  titel,
+  ondertitel,
+  stappen,
+  onClose,
+}: {
+  titel: string;
+  ondertitel?: string;
+  stappen: TrailStep[];
+  onClose: () => void;
+}) {
+  const dotFor = (status: string): string => {
+    const value = status.toLowerCase();
+    if (/geleverd|bezorgd|afgeleverd/.test(value)) return "var(--dot-green)";
+    if (/bevestig|besteld|order geplaatst|aangemaakt/.test(value)) return "var(--dot-blue)";
+    if (/betaald/.test(value)) return "var(--dot-green)";
+    return "var(--dot-orange)";
+  };
+
+  const datum = (iso: string): string => {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" });
+  };
+
+  // Oud naar nieuw: het eerste wat er gebeurde staat bovenaan.
+  const opVolgorde = [...stappen].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+
+  return (
+    <Modal
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={titel}
+      beschrijving={ondertitel}
+      // Onder de titel uitgelijnd op het midden, net als de titel zelf.
+      beschrijvingKlasse="t-meta text-center"
+    >
+      {opVolgorde.length === 0 ? (
+        <p className="px-2 py-6 text-center text-[14px] text-[var(--muted)]">Nog geen updates ontvangen.</p>
+      ) : (
+        <div className="mt-2">
+          {opVolgorde.map((stap, index) => (
+            <div key={`${stap.at}-${index}`} className="relative flex gap-3 pb-5 last:pb-0">
+              {index < opVolgorde.length - 1 ? (
+                <span aria-hidden className="absolute top-3 left-[3px] h-full w-px bg-[var(--line)]" />
+              ) : null}
+              <span
+                aria-hidden
+                className="relative z-10 mt-1.5 h-2 w-2 shrink-0 rounded-full"
+                style={{ background: dotFor(stap.status) }}
+              />
+              <div className="min-w-0">
+                <p className="text-[14px] font-medium text-[var(--ink)]">{stap.status}</p>
+                {stap.detail ? <p className="mt-0.5 text-[13px] text-[var(--muted)]">{stap.detail}</p> : null}
+                <p className="mt-0.5 text-[12px] text-[var(--faint)]">{datum(stap.at)}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </Modal>
+  );
+}
