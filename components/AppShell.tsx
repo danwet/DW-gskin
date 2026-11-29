@@ -199,7 +199,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         // btn-primary zet zelf `position: relative`; !fixed houdt de knop rechtsonder.
         // Onder het zijpaneel (z-40) en het lipje (z-50): als het paneel
         // uitgeklapt is, valt dat over deze knop heen.
-        className="btn-primary focus-ring !fixed z-30 grid h-[50px] w-[50px] place-items-center rounded-full shadow-[var(--shadow)] max-md:h-[58px] max-md:w-[58px]"
+        className="btn-primary focus-ring !fixed z-30 grid h-[60px] w-[60px] place-items-center rounded-full shadow-[var(--shadow)] max-md:h-[52px] max-md:w-[52px]"
         // Op iOS valt de knop anders achter de home-indicator; de veilige marge
         // komt er dus bij, met een minimum van de gewone 24 px.
         style={{

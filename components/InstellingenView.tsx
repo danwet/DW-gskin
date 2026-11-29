@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { Modal } from "@/components/kit/modal";
 import { NavIcon, type NavIconNaam } from "@/components/nav-iconen";
 import { PAGINA_VAK } from "@/lib/page-layout";
@@ -829,10 +829,14 @@ export function InstellingenView() {
 
   return (
     <div ref={schermRef} className={`${PAGINA_VAK} overflow-x-clip`}>
+      {/* Met een uitgaande beweging: ook bij de terug-veeg schuift de pagina
+          weg, net als bij de terugknop. */}
+      <AnimatePresence mode="wait" initial={false}>
       <motion.div
         key={huidig ? `${huidig.id}-${"metric" in huidig ? huidig.metric : ""}` : "root"}
         initial={stapel.length === 0 ? false : { x: richting === "vooruit" ? "100%" : "-30%" }}
         animate={{ x: 0 }}
+        exit={{ x: "100%" }}
         transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
       >
         {inhoud(huidig)}
@@ -840,6 +844,7 @@ export function InstellingenView() {
           <p className="mt-4 rounded-xl bg-[var(--blue-soft)] px-3 py-2 text-[13px] text-[var(--blue)]">{notice}</p>
         ) : null}
       </motion.div>
+      </AnimatePresence>
 
       <Modal
         open={modal !== null}

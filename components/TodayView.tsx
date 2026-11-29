@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { animate, motion, useMotionValue, useTransform } from "framer-motion";
+import { AnimatePresence, animate, motion, useMotionValue, useTransform } from "framer-motion";
 
 import { AgendaPanel } from "./AgendaPanel";
 import { startOfLogicalDay } from "@/lib/day-boundary";
@@ -272,7 +272,7 @@ export function TodayView() {
   const zijbalk = (mobiel = false) => (
     <>
       <AgendaPanel voorOpenen={openVanuitZijbalk} />
-      <ShipmentsPanel items={inbox.items} leegVerbergen={mobiel} />
+      <ShipmentsPanel items={inbox.items} leegVerbergen={mobiel} openVanuitZijbalk={openVanuitZijbalk} />
       <DaySummary
         items={inbox.items}
         dailyChanges={inbox.meta?.dailyChanges}
@@ -481,10 +481,14 @@ export function TodayView() {
         </button>
       </div>
 
+      {/* De portal blijft staan, zodat het paneel ook bij het sluiten kan
+          wegschuiven — met de terugknop én met de veeg vanaf de rand. */}
+      <AnimatePresence>
       {apartOpen ? (
         <motion.div
           initial={{ x: "100%" }}
           animate={{ x: 0 }}
+          exit={{ x: "100%" }}
           transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
           className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-[var(--page)]"
           style={{ paddingTop: "env(safe-area-inset-top)" }}
@@ -502,7 +506,7 @@ export function TodayView() {
           </div>
         </motion.div>
       ) : null}
-
+      </AnimatePresence>
 
       {/* Mobiel: een zwart lipje aan de rechterrand, zoals iOS een beeld-in-beeld
           laat staan. Tikken opent dezelfde kolom als op de desktop. */}
@@ -585,7 +589,17 @@ function item_archivedToday(supplier: string, items: MailAssessment[], startOfTo
   );
 }
 
-function ShipmentsPanel({ items, leegVerbergen = false }: { items: MailAssessment[]; leegVerbergen?: boolean }) {
+function ShipmentsPanel({
+  items,
+  leegVerbergen = false,
+  openVanuitZijbalk,
+}: {
+  items: MailAssessment[];
+  leegVerbergen?: boolean;
+  /** De zijbalk intrekken voordat de sheet opengaat (zoals bij afspraken). */
+  openVanuitZijbalk?: (actie: () => void) => void;
+}) {
+  const open = openVanuitZijbalk ?? ((actie: () => void) => actie());
   const byKey = new Map<string, { shipment: ShipmentInfo; receivedAt: string; key: string }>();
   // Every order update carries one status; together they form the trail.
   const trails = new Map<string, TrailStep[]>();
@@ -739,11 +753,13 @@ function ShipmentsPanel({ items, leegVerbergen = false }: { items: MailAssessmen
               <button
                 type="button"
                 onClick={() =>
-                  setOpenBestelling({
-                    titel: s.supplier,
-                    ondertitel: s.orderNumber ? `Order ${s.orderNumber}` : undefined,
-                    stappen: trails.get(entry.key) ?? [],
-                  })
+                  open(() =>
+                    setOpenBestelling({
+                      titel: s.supplier,
+                      ondertitel: s.orderNumber ? `Order ${s.orderNumber}` : undefined,
+                      stappen: trails.get(entry.key) ?? [],
+                    }),
+                  )
                 }
                 className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
               >
@@ -790,11 +806,13 @@ function ShipmentsPanel({ items, leegVerbergen = false }: { items: MailAssessmen
               <button
                 type="button"
                 onClick={() =>
-                  setOpenBestelling({
-                    titel: p.shop ?? item.from,
-                    ondertitel: p.product && p.product !== p.shop ? p.product : undefined,
-                    stappen: [{ at: item.receivedAt, status: label, detail: entry.amount > 0 ? `€ ${entry.amount.toFixed(2).replace(".", ",")}` : undefined }],
-                  })
+                  open(() =>
+                    setOpenBestelling({
+                      titel: p.shop ?? item.from,
+                      ondertitel: p.product && p.product !== p.shop ? p.product : undefined,
+                      stappen: [{ at: item.receivedAt, status: label, detail: entry.amount > 0 ? `€ ${entry.amount.toFixed(2).replace(".", ",")}` : undefined }],
+                    }),
+                  )
                 }
                 className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
               >
@@ -825,11 +843,13 @@ function ShipmentsPanel({ items, leegVerbergen = false }: { items: MailAssessmen
             <button
               type="button"
               onClick={() =>
-                setOpenBestelling({
-                  titel: entry.supplier,
-                  ondertitel: entry.amount != null ? `€ ${entry.amount.toFixed(2).replace(".", ",")}` : undefined,
-                  stappen: [{ at: entry.receivedAt, status: "Betaald" }],
-                })
+                open(() =>
+                  setOpenBestelling({
+                    titel: entry.supplier,
+                    ondertitel: entry.amount != null ? `€ ${entry.amount.toFixed(2).replace(".", ",")}` : undefined,
+                    stappen: [{ at: entry.receivedAt, status: "Betaald" }],
+                  }),
+                )
               }
               className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
             >

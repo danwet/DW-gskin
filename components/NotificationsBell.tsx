@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { PAGINA_VAK } from "@/lib/page-layout";
 import { useGeschiedenisLaag } from "@/lib/use-geschiedenis-laag";
 import { SchermKop } from "./SchermKop";
@@ -324,11 +324,15 @@ export function NotificationsBell({
           )
         : null}
 
-      {paginaOpen && gemonteerd
+      {gemonteerd
         ? createPortal(
+            <AnimatePresence>
+            {paginaOpen ? (
             <motion.div
+              key="notificaties"
               initial={{ x: "100%" }}
               animate={{ x: 0 }}
+              exit={{ x: "100%" }}
               transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
               className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-[var(--page)]"
               style={{ paddingTop: "env(safe-area-inset-top)" }}
@@ -447,7 +451,9 @@ export function NotificationsBell({
                   <p className="text-[16px] text-[var(--muted)]">Geen notificaties.</p>
                 </div>
               ) : null}
-            </motion.div>,
+            </motion.div>
+            ) : null}
+            </AnimatePresence>,
             document.body,
           )
         : null}

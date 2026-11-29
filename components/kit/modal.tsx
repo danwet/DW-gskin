@@ -38,6 +38,7 @@ export function Modal({
   bottomPadding = 0,
   vastHoogte = false,
   vasteHoogte = false,
+  opInhoud = false,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -73,6 +74,11 @@ export function Modal({
   vastHoogte?: boolean;
   /** Vaste hoge sheet zonder de 50%-naar-80%-beweging (agenda, leveringen). */
   vasteHoogte?: boolean;
+  /**
+   * De sheet is zo hoog als zijn inhoud plus 20 px, in plaats van te beginnen
+   * op de helft van het scherm. Voor korte lijsten zoals een bestelling.
+   */
+  opInhoud?: boolean;
 }) {
   const gesplitst = kop !== undefined;
   const [lijst, setLijst] = useState<HTMLDivElement | null>(null);
@@ -113,7 +119,7 @@ export function Modal({
 
   useEffect(() => {
     const vak = groeiRef.current;
-    if (!vak || vasteHoogte) return;
+    if (!vak || vasteHoogte || opInhoud) return;
 
     const groei = (delta: number, event: Event) => {
       const doel = pastHoogte();
@@ -222,7 +228,11 @@ export function Modal({
           dragConstraints={{ top: 0, bottom: 0 }}
           dragElastic={{ top: 0.5, bottom: 0.6 }}
           onDragEnd={bijVeeg}
-          style={{ height: vasteHoogte ? "85dvh" : hoogte }}
+          style={{
+            height: opInhoud ? "auto" : vasteHoogte ? "85dvh" : hoogte,
+            maxHeight: opInhoud ? "90dvh" : undefined,
+            paddingBottom: opInhoud ? 60 : undefined,
+          }}
           className={cn(
             "sheet-licht relative flex w-full flex-col overflow-hidden rounded-t-[2.25rem] border border-hairline bg-[var(--bg)] text-ink",
           )}
@@ -340,7 +350,7 @@ export function Modal({
                 }}
                 className={cn(
                   "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain",
-                  "pb-[calc(1rem+env(safe-area-inset-bottom))]",
+                  opInhoud ? "pb-0" : "pb-[calc(1rem+env(safe-area-inset-bottom))]",
                   gecentreerd ? "gap-6 px-6 pt-16 text-center" : "gap-4 px-5 pt-16",
                 )}
               >

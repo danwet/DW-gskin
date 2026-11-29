@@ -56,8 +56,8 @@ export function PlattePillen<T extends string>({
             aria-selected={actief}
             onClick={() => onChange(optie.waarde)}
             className={cn(
-              // 5% kleiner dan de standaardmaat.
-              "focus-ring flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[12.5px] font-medium transition-colors md:gap-1.5 md:px-3.5 md:py-1.5 md:text-[13px] [zoom:0.95]",
+              // Alleen op mobiel 5% kleiner dan de standaardmaat.
+              "focus-ring flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[12.5px] font-medium transition-colors max-md:[zoom:0.95] md:gap-1.5 md:px-3.5 md:py-1.5 md:text-[13px]",
               actief
                 ? "bg-[var(--pil-actief)] text-[var(--pil-actief-ink)]"
                 : "bg-[var(--pil-rust)] text-[var(--muted)] hover:text-[var(--ink)]",

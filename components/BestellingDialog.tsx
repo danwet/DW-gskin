@@ -45,11 +45,15 @@ export function BestellingDialog({
       beschrijving={ondertitel}
       // Onder de titel uitgelijnd op het midden, net als de titel zelf.
       beschrijvingKlasse="t-meta text-center"
+      // Alleen zo hoog als de inhoud: een order heeft vaak maar een paar regels.
+      opInhoud
     >
       {opVolgorde.length === 0 ? (
         <p className="px-2 py-6 text-center text-[14px] text-[var(--muted)]">Nog geen updates ontvangen.</p>
       ) : (
-        <div className="mt-2">
+        // Ruime zijmarges: een statusregel is nooit breed, zo staat het blok
+        // onder de titel in het midden van de sheet.
+        <div className="mx-[14%] mt-2">
           {opVolgorde.map((stap, index) => (
             <div key={`${stap.at}-${index}`} className="relative flex gap-3 pb-5 last:pb-0">
               {index < opVolgorde.length - 1 ? (
