@@ -490,11 +490,11 @@ export function TodayView() {
           style={{ paddingTop: "env(safe-area-inset-top)" }}
         >
           {/* De kop staat buiten het scrollvlak: hij beweegt dus nooit mee. */}
-          <div className={PAGINA_VAK}>
+          <div className={`${PAGINA_VAK} w-full`}>
             <SchermKop titel="Apartgezet" onTerug={sluitApart} plakkerig={false} />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            <div className={PAGINA_VAK}>
+            <div className={`${PAGINA_VAK} w-full`}>
               <div className="mt-2">
                 <BewaarLijst />
               </div>

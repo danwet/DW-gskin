@@ -779,7 +779,7 @@ export function InstellingenView() {
       <>
         {/* 20 px lucht boven de foto en 50 px extra tussen het e-mailadres en
             de kaart eronder. */}
-        <div className="flex flex-col items-center pt-[52px] pb-[78px]">
+        <div className="flex flex-col items-center pt-[52px] pb-[58px]">
           <div className="h-[88px] w-[88px] overflow-hidden rounded-full bg-[var(--glass-bg-soft)]">
             {account?.image && !fotoKapot ? (
               // eslint-disable-next-line @next/next/no-img-element
