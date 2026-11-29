@@ -10,11 +10,14 @@ import type { ReactNode } from "react";
  */
 export function SchermKop({
   titel,
+  ondertitel,
   onTerug,
   rechts,
   plakkerig = true,
 }: {
   titel: string;
+  /** Kleine regel onder de titel, bijvoorbeeld het e-mailadres. */
+  ondertitel?: string;
   onTerug: () => void;
   rechts?: ReactNode;
   /** Staat de kop zelf in het scrollvlak (instellingen) of erbuiten (panelen)? */
@@ -30,14 +33,14 @@ export function SchermKop({
     >
       {/* Doorschijnend glas achter de kop, met een masker dat de onderkant
           geleidelijk laat weglopen. Zo is er geen harde rand onder de kop: het
-          glas en de blur faden samen uit over de laatste 40 px. */}
+          glas en de blur faden samen uit over de laatste 24 px. */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-[calc(100%+40px)] backdrop-blur-xl"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[calc(100%+24px)] backdrop-blur-xl"
         style={{
           backgroundColor: "color-mix(in srgb, var(--page) 78%, transparent)",
-          maskImage: "linear-gradient(to bottom, #000 0%, #000 calc(100% - 40px), transparent 100%)",
-          WebkitMaskImage: "linear-gradient(to bottom, #000 0%, #000 calc(100% - 40px), transparent 100%)",
+          maskImage: "linear-gradient(to bottom, #000 0%, #000 calc(100% - 24px), transparent 100%)",
+          WebkitMaskImage: "linear-gradient(to bottom, #000 0%, #000 calc(100% - 24px), transparent 100%)",
         }}
       />
 
@@ -64,9 +67,12 @@ export function SchermKop({
             <path d="m15 5-7 7 7 7" />
           </svg>
         </button>
-        <h1 className="min-w-0 truncate text-center text-[20px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
-          {titel}
-        </h1>
+        <div className="min-w-0 text-center">
+          <h1 className="truncate text-[20px] font-semibold tracking-[-0.02em] text-[var(--ink)]">{titel}</h1>
+          {ondertitel ? (
+            <p className="mt-0.5 truncate text-[12px] leading-tight text-[var(--muted)]">{ondertitel}</p>
+          ) : null}
+        </div>
         {rechts ?? <span aria-hidden="true" />}
       </div>
     </div>

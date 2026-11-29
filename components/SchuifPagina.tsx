@@ -16,6 +16,7 @@ import { SchermKop } from "./SchermKop";
 export function SchuifPagina({
   open,
   titel,
+  ondertitel,
   onSluit,
   rechts,
   laag = "z-50",
@@ -23,6 +24,8 @@ export function SchuifPagina({
 }: {
   open: boolean;
   titel: string;
+  /** Kleine regel onder de titel in de kop. */
+  ondertitel?: string;
   onSluit: () => void;
   /** Optionele knop rechts in de kop. */
   rechts?: ReactNode;
@@ -33,6 +36,15 @@ export function SchuifPagina({
   // Portals kunnen pas na de eerste render aan de clientkant.
   const [klaar, setKlaar] = useState(false);
   useEffect(() => setKlaar(true), []);
+
+  // Zolang er een scherm van rechts open staat, mag de vaste strook bovenin
+  // (de iOS-veilige marge) transparant zijn: dan schuift de pagina zelf onder
+  // de notch door in plaats van tegen een stilstaande band.
+  useEffect(() => {
+    if (!open) return;
+    zetBovenrand("open");
+    return () => zetBovenrand("dicht");
+  }, [open]);
   if (!klaar) return null;
 
   return createPortal(
@@ -49,11 +61,11 @@ export function SchuifPagina({
         >
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className={`${PAGINA_VAK} w-full`}>
-              <SchermKop titel={titel} onTerug={onSluit} rechts={rechts} />
+              <SchermKop titel={titel} ondertitel={ondertitel} onTerug={onSluit} rechts={rechts} />
               {/* Vaste ruimte onder de kop, zodat geen enkele pagina zijn eerste
                   regel onder het glas begint. De kop is op mobiel 12 px omhoog
                   getrokken (-mt-3), dus die tellen we erbij op. */}
-              <div className="pt-[42px] max-md:pt-[42px] md:pt-[16px]">{children}</div>
+              <div className="pt-[27px] md:pt-[16px]">{children}</div>
             </div>
           </div>
         </motion.div>
@@ -61,4 +73,14 @@ export function SchuifPagina({
     </AnimatePresence>,
     document.body,
   );
+}
+
+/** Houdt bij hoeveel schermen er open staan, zodat de laatste de strook terugzet. */
+let openSchermen = 0;
+function zetBovenrand(stand: "open" | "dicht") {
+  if (stand === "open") openSchermen += 1;
+  else openSchermen = Math.max(0, openSchermen - 1);
+  const wortel = document.documentElement;
+  if (openSchermen > 0) wortel.dataset.schuif = "open";
+  else delete wortel.dataset.schuif;
 }

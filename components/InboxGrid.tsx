@@ -1126,6 +1126,46 @@ export function InboxModal({
     </span>
   );
 
+  // Eerste rij knoppen: op mobiel boven de aanleiding, op desktop onderaan.
+  const rijBoven = (
+    <>
+      {declaration === "pending" || item.invoice ? (
+        <button
+          type="button"
+          onClick={() => {
+            window.location.href = `/api/gmail/bijlage?conversationId=${encodeURIComponent(item.conversationId)}`;
+          }}
+          className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px]"
+        >
+          Download
+        </button>
+      ) : null}
+      {item.draftReply || (!item.draftReply && onSave && tier !== "info") ? (
+        <button
+          type="button"
+          onClick={() => {
+            const next = !saved;
+            setSaved(next);
+            onSave?.(item, next);
+            if (next) onClose();
+          }}
+          className="btn-secondary focus-ring rounded-full px-4 py-2 text-[13px]"
+        >
+          {saved ? "Apartgezet" : "Apartzetten"}
+        </button>
+      ) : null}
+      {nextTier && onSnooze && !handled ? (
+        <button
+          type="button"
+          onClick={snoozeTomorrow}
+          className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px]"
+        >
+          Snooze
+        </button>
+      ) : null}
+    </>
+  );
+
   const inhoud = (
     <>
 
@@ -1157,6 +1197,9 @@ export function InboxModal({
 
         {/* Alleen als er echt HTML is: een leeg venster met "laadt niet" helpt
             niemand. Ontbreekt de inhoud, dan staat de tekst eronder. */}
+        {/* Op mobiel de eerste rij knoppen hier, boven de aanleiding. */}
+        {smal ? <div className="mt-5 flex flex-wrap items-center justify-center gap-2">{rijBoven}</div> : null}
+
         {previewHtml ? (
           <section className="mt-5">
             {/* Bij een nieuwsbrief is het de mail zelf; bij al het andere de
@@ -1410,7 +1453,7 @@ export function InboxModal({
               onClick={() => {
                 window.location.href = `/api/gmail/bijlage?conversationId=${encodeURIComponent(item.conversationId)}`;
               }}
-              className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] order-1"
+              className="btn-secondary focus-ring max-md:hidden rounded-full px-3 py-1.5 text-[13px] order-1"
             >
               Download
             </button>
@@ -1464,7 +1507,7 @@ export function InboxModal({
                   // Saving moves the mail out of Focus, so the popup can go.
                   if (next) onClose();
                 }}
-                className="btn-secondary focus-ring rounded-full px-4 py-2 text-[13px] order-2"
+                className="btn-secondary focus-ring max-md:hidden rounded-full px-4 py-2 text-[13px] order-2"
               >
                 {saved ? "Apartgezet" : "Apartzetten"}
               </button>
@@ -1585,7 +1628,7 @@ export function InboxModal({
                 // Saving moves the mail out of Focus, so the popup can go.
                 if (next) onClose();
               }}
-              className="btn-secondary focus-ring rounded-full px-4 py-2 text-[13px] order-2"
+              className="btn-secondary focus-ring max-md:hidden rounded-full px-4 py-2 text-[13px] order-2"
             >
               {saved ? "Apartgezet" : "Apartzetten"}
             </button>
@@ -1594,7 +1637,7 @@ export function InboxModal({
             <button
               type="button"
               onClick={snoozeTomorrow}
-              className="btn-secondary focus-ring order-3 rounded-full px-3 py-1.5 text-[13px]"
+              className="btn-secondary focus-ring order-3 max-md:hidden rounded-full px-3 py-1.5 text-[13px]"
             >
               Snooze
             </button>
@@ -1641,9 +1684,14 @@ export function InboxModal({
   if (smal) {
     // Op mobiel een eigen scherm met dezelfde kop als elke andere rechterpagina.
     return (
-      <SchuifPagina open={!dicht} titel={item.from} onSluit={sluit} laag="z-[60]">
+      <SchuifPagina
+        open={!dicht}
+        titel={item.from}
+        ondertitel={item.fromEmail}
+        onSluit={sluit}
+        laag="z-[60]"
+      >
         <div className="mb-3 flex flex-col items-center gap-1">
-          {item.fromEmail ? <span className="text-[12px] text-[var(--muted)]">{item.fromEmail}</span> : null}
           <span className="text-center text-balance text-[18px] leading-snug font-semibold tracking-[-0.01em] text-[var(--ink)]">
             {item.subject}
           </span>

@@ -842,9 +842,9 @@ export function InstellingenView() {
   }
 
   return (
-    // Op desktop een ruime marge links en rechts (100 px) in plaats van de
+    // Op desktop een ruime marge links en rechts (200 px) in plaats van de
     // standaard paginamarge.
-    <div ref={schermRef} className={`${PAGINA_VAK} overflow-x-clip md:px-[100px]`}>
+    <div ref={schermRef} className={`${PAGINA_VAK} overflow-x-clip md:px-[200px]`}>
       {/* Alles in één beweging: bij openen schuift de nieuwe pagina van rechts
           naar binnen; bij teruggaan schuift de oude eroverheen naar rechts weg
           (hetzelfde bij de veeg). */}
@@ -909,7 +909,7 @@ function Scherm({ titel, onTerug, children }: { titel: string; onTerug: () => vo
       <SchermKop titel={titel} onTerug={onTerug} />
       {/* Zelfde ruimte onder de kop als de losse rechterpagina's, zodat de
           eerste regel niet in de fade hangt. */}
-      <div className="mt-[34px]">{children}</div>
+      <div className="mt-[19px] md:mt-[34px]">{children}</div>
     </>
   );
 }

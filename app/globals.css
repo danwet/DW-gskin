@@ -1265,6 +1265,12 @@ html.glas-safari .glas-balk {
     background-color: var(--randkleur);
   }
 
+  /* Een scherm van rechts heeft zijn eigen achtergrond; dan hoeft de vaste
+     strook bovenin niet meer mee te kleuren. */
+  html[data-schuif="open"] .veilige-bovenmarge {
+    background-color: transparent;
+  }
+
   [data-zijbalk="paneel"] {
     z-index: 42;
   }
