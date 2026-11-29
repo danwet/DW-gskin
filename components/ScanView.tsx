@@ -6,6 +6,7 @@ import { isValidCalendarDate } from "@/lib/scan/validate";
 import { neemScanBestand, opScanBestand } from "@/lib/scan-start";
 import { PageTitle } from "./PageTitle";
 import { PAGINA_VAK } from "@/lib/page-layout";
+import { SCAN_NIEUW } from "@/lib/scan-nieuw";
 
 type UploadResult = {
   scanId: string;
@@ -259,6 +260,15 @@ export function ScanView() {
     if (inputRef.current) inputRef.current.value = "";
   }, []);
 
+  // Tik je op "Scannen", dan begin je een nieuwe factuur: een vorige, nog niet
+  // opgeslagen scan gaat weg in plaats van terug te komen als je de camera
+  // wegklikt.
+  useEffect(() => {
+    const bijNieuweScan = () => reset();
+    window.addEventListener(SCAN_NIEUW, bijNieuweScan);
+    return () => window.removeEventListener(SCAN_NIEUW, bijNieuweScan);
+  }, [reset]);
+
   const field = (key: keyof FormState, value: string) => setForm((current) => (current ? { ...current, [key]: value } : current));
 
   return (
@@ -266,7 +276,15 @@ export function ScanView() {
     // erbij, want die zou de pagina alsnog laten scrollen.
     // `100% - 0.5rem`: het vlak begint met een spatie van 8 px, en die telt mee
     // in de hoogte. Zonder die correctie scrolt de pagina precies 8 px.
-    <div className={`${PAGINA_VAK} flex min-h-0 flex-col max-md:h-[calc(100%-0.5rem)] max-md:overflow-hidden max-md:py-0`}>
+    <div
+      // Het lege scherm vult precies het scrollvlak; zodra er een scan is, mag
+      // de pagina gewoon scrollen tot onder de foto en de gegevens.
+      className={`${PAGINA_VAK} flex min-h-0 flex-col max-md:py-0 ${
+        stage === "review" || stage === "saving"
+          ? ""
+          : "max-md:h-[calc(100%-0.5rem)] max-md:overflow-hidden"
+      }`}
+    >
       <PageTitle eyebrow="Scannen" title="Hardcopy facturen" />
 
       {stage === "idle" || stage === "error" ? (
@@ -362,11 +380,15 @@ export function ScanView() {
             {/* Scan preview */}
             <section className={`glass-panel overflow-hidden rounded-[24px] p-4 ${mobileTab === "scan" ? "block" : "hidden lg:block"}`}>
               <p className={labelClass}>ORIGINELE SCAN</p>
-              <div className="mt-2 h-[420px] overflow-hidden rounded-2xl bg-[var(--bg)] sm:h-[560px]">
+              <div className="mt-2 h-[420px] overflow-hidden rounded-2xl bg-[var(--bg)] max-md:h-auto sm:h-[560px]">
                 {data.mime === "application/pdf" ? (
                   <iframe title="Scan" src={data.previewUrl} className="h-full w-full" />
                 ) : (
-                  <img src={data.previewUrl} alt="Scan" className="h-full w-full object-contain" />
+                  <img
+                    src={data.previewUrl}
+                    alt="Scan"
+                    className="h-full w-full object-contain max-md:h-auto max-md:object-fill"
+                  />
                 )}
               </div>
               <div className="mt-3 flex items-center justify-between gap-3">

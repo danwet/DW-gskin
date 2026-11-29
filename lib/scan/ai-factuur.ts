@@ -1,6 +1,6 @@
 import "server-only";
 
-import { askModel } from "@/lib/agent/classify";
+import { askModel, askModelMetBeeld } from "@/lib/agent/classify";
 import { loadAgentConfig } from "@/lib/agent/config";
 import type { ExtractedInvoice } from "./extract";
 
@@ -77,20 +77,64 @@ export async function leesFactuurMetModel(text: string): Promise<Partial<Extract
     if (start < 0 || eind <= start) return null;
     const parsed = JSON.parse(antwoord.slice(start, eind + 1)) as AiFactuur;
 
-    const uitkomst: Partial<ExtractedInvoice> = {
-      supplier: tekst(parsed.leverancier),
-      invoiceNumber: tekst(parsed.factuurnummer),
-      invoiceDate: datum(parsed.factuurdatum),
-      dueDate: datum(parsed.vervaldatum),
-      amount: bedrag(parsed.bedrag),
-      currency: tekst(parsed.valuta).toUpperCase() || "EUR",
-      iban: tekst(parsed.iban).replace(/\s+/g, "").toUpperCase(),
-      reference: tekst(parsed.kenmerk),
-      senderSays: tekst(parsed.gevolg),
-    };
-    // Niets bruikbaars? Dan liever de regelgebaseerde lezer.
-    if (!uitkomst.supplier && !uitkomst.invoiceNumber && uitkomst.amount == null) return null;
-    return uitkomst;
+    return naarExtracted(parsed);
+  } catch {
+    return null;
+  }
+}
+
+/** Zet het JSON-antwoord van het model om naar de velden die het scherm kent. */
+function naarExtracted(parsed: AiFactuur): Partial<ExtractedInvoice> | null {
+  const uitkomst: Partial<ExtractedInvoice> = {
+    supplier: tekst(parsed.leverancier),
+    invoiceNumber: tekst(parsed.factuurnummer),
+    invoiceDate: datum(parsed.factuurdatum),
+    dueDate: datum(parsed.vervaldatum),
+    amount: bedrag(parsed.bedrag),
+    currency: tekst(parsed.valuta).toUpperCase() || "EUR",
+    iban: tekst(parsed.iban).replace(/\s+/g, "").toUpperCase(),
+    reference: tekst(parsed.kenmerk),
+    senderSays: tekst(parsed.gevolg),
+  };
+  // Niets bruikbaars? Dan liever de regelgebaseerde lezer.
+  if (!uitkomst.supplier && !uitkomst.invoiceNumber && uitkomst.amount == null) return null;
+  return uitkomst;
+}
+
+function uitAntwoord(antwoord: string): Partial<ExtractedInvoice> | null {
+  const start = antwoord.indexOf("{");
+  const eind = antwoord.lastIndexOf("}");
+  if (start < 0 || eind <= start) return null;
+  try {
+    return naarExtracted(JSON.parse(antwoord.slice(start, eind + 1)) as AiFactuur);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Laat het model de foto zelf lezen (geen tekstlaag nodig) en de velden
+ * invullen. Geeft null als er geen model is of het niets bruikbaars teruggeeft.
+ */
+export async function leesFactuurFotoMetModel(
+  buffer: Buffer,
+  mime: string,
+): Promise<Partial<ExtractedInvoice> | null> {
+  const config = await loadAgentConfig().catch(() => null);
+  const provider = config?.defaultProvider ?? "openai";
+  const entry = config?.providers?.[provider];
+  if (!entry?.apiKey) return null;
+
+  try {
+    const antwoord = await askModelMetBeeld({
+      provider,
+      apiKey: entry.apiKey,
+      model: entry.model,
+      system: SYSTEM,
+      user: "Lees de factuur op deze foto en geef de JSON terug.",
+      afbeelding: { mime, base64: buffer.toString("base64") },
+    });
+    return uitAntwoord(antwoord);
   } catch {
     return null;
   }

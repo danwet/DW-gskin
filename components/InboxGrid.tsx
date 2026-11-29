@@ -893,7 +893,7 @@ export function InboxModal({
     setDicht(true);
     window.setTimeout(onClose, 260);
   };
-  useGeschiedenisLaag(smal && !dicht, sluit);
+  const sluitLaag = useGeschiedenisLaag(smal && !dicht, sluit);
   useEffect(() => {
     setDicht(false);
   }, [item.conversationId]);
@@ -1677,7 +1677,7 @@ export function InboxModal({
         open={!dicht}
         titel={item.from}
         ondertitel={item.fromEmail}
-        onSluit={sluit}
+        onSluit={sluitLaag}
         laag="z-[60]"
       >
         <div className="mb-3 flex flex-col items-center gap-1">

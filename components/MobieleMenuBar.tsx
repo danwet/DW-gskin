@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { startNieuweScan } from "@/lib/scan-nieuw";
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { startScanMet } from "@/lib/scan-start";
@@ -36,6 +37,7 @@ export function MobieleMenuBar() {
    * scanscherm staat.
    */
   const openCamera = () => {
+    startNieuweScan();
     router.push("/scan");
     cameraRef.current?.click();
   };

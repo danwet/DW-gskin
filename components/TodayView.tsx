@@ -495,7 +495,7 @@ export function TodayView() {
       </div>
 
       {/* Zelfde rechterpagina als de rest van de app: één kop, glas en fade. */}
-      <SchuifPagina open={apartOpen} titel="Apartgezet" onSluit={sluitApart} laag="z-40">
+      <SchuifPagina open={apartOpen} titel="Apartgezet" onSluit={sluitApart} laag="z-[55]">
         <BewaarLijst />
       </SchuifPagina>
 

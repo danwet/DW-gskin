@@ -47,7 +47,9 @@ export function useGeschiedenisLaag(open: boolean, sluit: () => void): () => voi
   return () => {
     if (window.history.state?.dwLaag) {
       negeer.current += 1;
-      window.history.back();
+      // Pas na de animatie de stap opeten. Meteen `history.back()` noemt iOS de
+      // terug-navigatie al aan, waardoor de eigen uitgaande beweging wegvalt.
+      window.setTimeout(() => window.history.back(), 320);
     }
     sluitRef.current();
   };

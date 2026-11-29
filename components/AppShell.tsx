@@ -4,6 +4,7 @@ import { ontgrendelGeluid } from "@/lib/geluid";
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { startNieuweScan } from "@/lib/scan-nieuw";
 import { useSluier } from "@/lib/use-sluier";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -289,7 +290,10 @@ function SidebarContent({
             <Link
               key={link.href}
               href={link.href}
-              onClick={onNavigate}
+              onClick={() => {
+                if (link.href === "/scan") startNieuweScan();
+                onNavigate();
+              }}
               aria-current={active ? "page" : undefined}
               className={`focus-ring relative flex items-center gap-3 py-2.5 pr-3 pl-5 text-[14px] max-md:text-[16px] !font-semibold whitespace-nowrap transition-colors ${
                 active

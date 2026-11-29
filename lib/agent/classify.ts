@@ -929,6 +929,130 @@ export function ruleAssessForTests(messages: InboundMessage[]): AssessmentDraft 
  * piece of reasoning rather than a full assessment, such as tying a carrier
  * mail to an earlier order.
  */
+/**
+ * Zelfde als `askModel`, maar met een afbeelding erbij (foto van een factuur).
+ * Elke provider heeft zijn eigen vorm voor een beeld; hier staat de vertaling.
+ */
+export async function askModelMetBeeld(opts: {
+  provider: ProviderId;
+  apiKey: string;
+  model?: string;
+  system: string;
+  user: string;
+  afbeelding: { mime: string; base64: string };
+}): Promise<string> {
+  const model = providerModel(opts.provider, opts.model);
+  const dataUrl = `data:${opts.afbeelding.mime};base64,${opts.afbeelding.base64}`;
+
+  if (opts.provider === "openai") {
+    const response = await fetch("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${opts.apiKey}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: agentModel(opts.model),
+        instructions: opts.system,
+        input: [
+          {
+            role: "user",
+            content: [
+              { type: "input_text", text: opts.user },
+              { type: "input_image", image_url: dataUrl },
+            ],
+          },
+        ],
+      }),
+    });
+    if (!response.ok) throw new Error(`OpenAI responded ${response.status}`);
+    return extractOutputText(await response.json().catch(() => null));
+  }
+
+  if (opts.provider === "anthropic") {
+    const match = /^data:([^;]+);base64,(.*)$/.exec(dataUrl);
+    const response = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "x-api-key": opts.apiKey,
+        "anthropic-version": "2023-06-01",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 500,
+        system: opts.system,
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "image",
+                source: { type: "base64", media_type: match?.[1] ?? opts.afbeelding.mime, data: match?.[2] ?? opts.afbeelding.base64 },
+              },
+              { type: "text", text: opts.user },
+            ],
+          },
+        ],
+      }),
+    });
+    if (!response.ok) throw new Error(`Anthropic responded ${response.status}`);
+    const data = (await response.json().catch(() => null)) as { content?: { type?: string; text?: string }[] } | null;
+    return (data?.content ?? [])
+      .filter((part) => part.type === "text" && typeof part.text === "string")
+      .map((part) => part.text as string)
+      .join("\n");
+  }
+
+  if (opts.provider === "gemini") {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "x-goog-api-key": opts.apiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: opts.system }] },
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { text: opts.user },
+              { inlineData: { mimeType: opts.afbeelding.mime, data: opts.afbeelding.base64 } },
+            ],
+          },
+        ],
+        generationConfig: { responseMimeType: "application/json" },
+      }),
+    });
+    if (!response.ok) throw new Error(`Gemini responded ${response.status}`);
+    const data = (await response.json().catch(() => null)) as {
+      candidates?: { content?: { parts?: { text?: string }[] } }[];
+    } | null;
+    return (data?.candidates?.[0]?.content?.parts ?? [])
+      .filter((part) => typeof part.text === "string")
+      .map((part) => part.text as string)
+      .join("\n");
+  }
+
+  const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${opts.apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: "system", content: opts.system },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: opts.user },
+            { type: "image_url", image_url: { url: dataUrl } },
+          ],
+        },
+      ],
+      response_format: { type: "json_object" },
+    }),
+  });
+  if (!response.ok) throw new Error(`OpenRouter responded ${response.status}`);
+  const data = (await response.json().catch(() => null)) as { choices?: { message?: { content?: string } }[] } | null;
+  return data?.choices?.[0]?.message?.content ?? "";
+}
+
 export async function askModel(opts: {
   provider: ProviderId;
   apiKey: string;

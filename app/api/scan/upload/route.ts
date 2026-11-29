@@ -1,6 +1,6 @@
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import { extractTextFromBuffer, parseInvoiceText } from "@/lib/scan/extract";
-import { leesFactuurMetModel } from "@/lib/scan/ai-factuur";
+import { leesFactuurFotoMetModel, leesFactuurMetModel } from "@/lib/scan/ai-factuur";
 import { saveScanFile } from "@/lib/scan/files";
 
 export const dynamic = "force-dynamic";
@@ -41,7 +41,12 @@ export async function POST(request: Request) {
   // onderaan beter dan patronen. De regelgebaseerde lezer vult aan wat het model
   // leeg laat, en is de enige bron als er geen model is geconfigureerd.
   const basis = parseInvoiceText(text);
-  const vanModel = await leesFactuurMetModel(text).catch(() => null);
+  // Een foto heeft geen tekstlaag: die laat het model naar het beeld kijken.
+  const vanModel =
+    (await leesFactuurMetModel(text).catch(() => null)) ??
+    (text.length === 0 && file.type.startsWith("image/")
+      ? await leesFactuurFotoMetModel(buffer, file.type).catch(() => null)
+      : null);
   const extracted = vanModel
     ? {
         supplier: vanModel.supplier || basis.supplier,
@@ -66,11 +71,12 @@ export async function POST(request: Request) {
     previewUrl: `/api/scan/preview/${saved.storedName}`,
     extracted,
     textReadable: text.length > 0,
+    // Een foto wordt door het model gelezen; lukt dat niet, dan blijft het
+    // formulier gewoon leeg zonder melding. Alleen een PDF zonder tekstlaag
+    // zegt nog iets, want daar valt niets aan te doen.
     warning:
-      text.length === 0
-        ? file.type === "application/pdf"
-          ? "Geen tekstlaag gevonden in deze PDF. Vul de gegevens hieronder handmatig in."
-          : "Foto's kunnen hier nog niet automatisch worden gelezen. Vul de gegevens hieronder handmatig in."
+      text.length === 0 && !vanModel && file.type === "application/pdf"
+        ? "Geen tekstlaag gevonden in deze PDF. Vul de gegevens hieronder handmatig in."
         : null,
   });
 }

@@ -7,6 +7,19 @@ function naarBuffer(value: string): Buffer {
   return Buffer.from(value.replace(/-/g, "+").replace(/_/g, "/"), "base64");
 }
 
+/** Alles wat we van één bericht nodig hebben om te bepalen of het de juiste pdf is. */
+type Pdf = { filename: string; attachmentId?: string; data?: string };
+
+type Bericht = {
+  id: string;
+  /** De afzender uit de kop, bijvoorbeeld "Simpel <factuur@simpel.nl>". */
+  van: string;
+  onderwerp: string;
+  pdfs: Pdf[];
+  /** Tekst van het bericht plus de bestandsnamen, om op het notanummer te matchen. */
+  tekst: string;
+};
+
 type Deel = {
   mimeType?: string;
   filename?: string;
@@ -14,9 +27,6 @@ type Deel = {
   parts?: Deel[];
 };
 
-type Pdf = { filename: string; attachmentId?: string; data?: string };
-
-/** Zoekt in een bericht naar PDF-bijlagen. */
 function zoekPdf(payload: unknown): Pdf[] {
   const gevonden: Pdf[] = [];
   const loop = (node: unknown) => {
@@ -33,30 +43,93 @@ function zoekPdf(payload: unknown): Pdf[] {
   return gevonden;
 }
 
-/** Leest één bericht en pakt de eerste PDF die eraan hangt. */
-async function pdfUitBericht(
-  accessToken: string,
-  id: string,
-): Promise<{ filename: string; buffer: Buffer } | null> {
+/** Tekst uit text/plain-delen, zodat we op het notanummer kunnen controleren. */
+function tekstUitPayload(payload: unknown): string {
+  const stukken: string[] = [];
+  const loop = (node: unknown) => {
+    if (!node || typeof node !== "object") return;
+    const deel = node as Deel;
+    const mime = (deel.mimeType ?? "").toLowerCase().split(";")[0].trim();
+    if (mime === "text/plain" && deel.body?.data) {
+      try {
+        stukken.push(naarBuffer(deel.body.data).toString("utf8"));
+      } catch {
+        // Onleesbaar deel overslaan.
+      }
+    }
+    for (const kind of deel.parts ?? []) loop(kind);
+  };
+  loop(payload);
+  return stukken.join("\n");
+}
+
+/** Kleine letters en alleen letters/cijfers, zodat "F2614268684" en "f 2614-268684" gelijk zijn. */
+function norm(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+async function leesBericht(accessToken: string, id: string): Promise<Bericht | null> {
   const response = await fetch(`${GMAIL_API}/messages/${encodeURIComponent(id)}?format=full`, {
     headers: { Authorization: `Bearer ${accessToken}` },
-  });
-  if (!response.ok) return null;
+  }).catch(() => null);
+  if (!response?.ok) return null;
 
-  const bericht = (await response.json().catch(() => null)) as { payload?: unknown } | null;
-  const pdf = zoekPdf(bericht?.payload)[0];
-  if (!pdf) return null;
+  const bericht = (await response.json().catch(() => null)) as
+    | { payload?: { headers?: { name?: string; value?: string }[] } & Deel }
+    | null;
+  if (!bericht?.payload) return null;
+
+  const kop = (naam: string) =>
+    bericht.payload?.headers?.find((h) => (h.name ?? "").toLowerCase() === naam)?.value ?? "";
+  const pdfs = zoekPdf(bericht.payload);
+  return {
+    id,
+    van: kop("from"),
+    onderwerp: kop("subject"),
+    pdfs,
+    tekst: `${tekstUitPayload(bericht.payload)}\n${pdfs.map((pdf) => pdf.filename).join("\n")}`,
+  };
+}
+
+/**
+ * Welke pdf van dit bericht is de factuur? Bij voorkeur een bestand waarvan de
+ * naam het notanummer noemt; anders de eerste pdf van het bericht.
+ */
+function kiesPdf(bericht: Bericht, nummer: string): Pdf | null {
+  if (bericht.pdfs.length === 0) return null;
+  if (nummer) {
+    const metNummer = bericht.pdfs.find((pdf) => norm(pdf.filename).includes(nummer));
+    if (metNummer) return metNummer;
+  }
+  return bericht.pdfs[0];
+}
+
+async function download(
+  accessToken: string,
+  berichtId: string,
+  pdf: Pdf,
+): Promise<{ filename: string; buffer: Buffer } | null> {
   if (pdf.data) return { filename: pdf.filename, buffer: naarBuffer(pdf.data) };
   if (!pdf.attachmentId) return null;
-
   const bijlage = await fetch(
-    `${GMAIL_API}/messages/${encodeURIComponent(id)}/attachments/${encodeURIComponent(pdf.attachmentId)}`,
+    `${GMAIL_API}/messages/${encodeURIComponent(berichtId)}/attachments/${encodeURIComponent(pdf.attachmentId)}`,
     { headers: { Authorization: `Bearer ${accessToken}` } },
-  );
-  if (!bijlage.ok) return null;
+  ).catch(() => null);
+  if (!bijlage?.ok) return null;
   const data = (await bijlage.json().catch(() => null)) as { data?: string } | null;
   if (!data?.data) return null;
   return { filename: pdf.filename, buffer: naarBuffer(data.data) };
+}
+
+/** Zoekt berichten met een bijlage; geeft alleen de id's terug. */
+async function zoekBerichten(accessToken: string, query: string): Promise<string[]> {
+  const zoek = await fetch(
+    `${GMAIL_API}/messages?q=${encodeURIComponent(query)}&maxResults=8`,
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  ).catch(() => null);
+  if (!zoek?.ok) return [];
+  const data = (await zoek.json().catch(() => null)) as { messages?: { id?: string }[] } | null;
+  return (data?.messages ?? []).map((bericht) => bericht.id).filter((id): id is string => Boolean(id));
 }
 
 /**
@@ -64,42 +137,63 @@ async function pdfUitBericht(
  * Gmail opgevraagd, zodat het niet uitmaakt of de berichtrijen hier nog staan.
  *
  * Een herinnering heeft vaak zelf geen bijlage; daarom zoeken we daarna op het
- * notanummer in de hele mailbox. Lukt dat ook niet, dan zoeken we op de afzender
- * met een bijlage.
+ * notanummer en pas daarna op de afzender. Bij die laatste twee moet het
+ * gevonden bericht wél echt over deze factuur gaan (nummer in de tekst of in de
+ * bestandsnaam, of de afzender in de kop), anders kregen we de bijlage van een
+ * willekeurige andere mail met dezelfde leverancier erin.
  */
 export async function haalFactuurbijlage(
   accessToken: string,
   threadId: string,
   zoektermen: string[] = [],
 ): Promise<{ filename: string; buffer: Buffer } | null> {
+  const nummer = norm(zoektermen[0] ?? "");
+  const afzender = norm(zoektermen[1] ?? "");
+
+  // 1. Het gesprek zelf: die pdf hoort per definitie bij deze mail.
   const thread = await fetch(`${GMAIL_API}/threads/${encodeURIComponent(threadId)}?format=full`, {
     headers: { Authorization: `Bearer ${accessToken}` },
   }).catch(() => null);
   if (thread?.ok) {
     const data = (await thread.json().catch(() => null)) as { messages?: { id?: string }[] } | null;
     const ids = (data?.messages ?? [])
-      .map((message) => message.id)
+      .map((bericht) => bericht.id)
       .filter((id): id is string => Boolean(id))
       .reverse();
     for (const id of ids) {
-      const gevonden = await pdfUitBericht(accessToken, id);
-      if (gevonden) return gevonden;
+      const bericht = await leesBericht(accessToken, id);
+      if (!bericht) continue;
+      const pdf = kiesPdf(bericht, nummer);
+      if (pdf) return download(accessToken, id, pdf);
     }
   }
 
-  for (const term of zoektermen.map((value) => value.trim()).filter(Boolean)) {
-    const zoek = await fetch(
-      `${GMAIL_API}/messages?q=${encodeURIComponent(`${term} has:attachment`)}&maxResults=8`,
-      { headers: { Authorization: `Bearer ${accessToken}` } },
-    ).catch(() => null);
-    if (!zoek?.ok) continue;
-    const data = (await zoek.json().catch(() => null)) as { messages?: { id?: string }[] } | null;
-    for (const bericht of data?.messages ?? []) {
-      if (!bericht.id) continue;
-      const gevonden = await pdfUitBericht(accessToken, bericht.id);
-      if (gevonden) return gevonden;
+  // 2. Zoeken op het notanummer: alleen als het nummer ergens in dat bericht
+  //    staat (tekst of bestandsnaam).
+  if (zoektermen[0]?.trim()) {
+    for (const id of await zoekBerichten(accessToken, `${zoektermen[0].trim()} has:attachment`)) {
+      const bericht = await leesBericht(accessToken, id);
+      if (!bericht) continue;
+      const inNaam = bericht.pdfs.find((pdf) => nummer && norm(pdf.filename).includes(nummer));
+      if (inNaam) return download(accessToken, id, inNaam);
+      if (nummer && norm(bericht.tekst).includes(nummer)) {
+        const pdf = kiesPdf(bericht, nummer);
+        if (pdf) return download(accessToken, id, pdf);
+      }
     }
   }
+
+  // 3. Zoeken op de afzender: alleen berichten die echt van die afzender komen.
+  if (zoektermen[1]?.trim()) {
+    for (const id of await zoekBerichten(accessToken, `${zoektermen[1].trim()} has:attachment`)) {
+      const bericht = await leesBericht(accessToken, id);
+      if (!bericht) continue;
+      if (!norm(bericht.van).includes(afzender)) continue;
+      const pdf = kiesPdf(bericht, nummer);
+      if (pdf) return download(accessToken, id, pdf);
+    }
+  }
+
   return null;
 }
 
@@ -115,7 +209,7 @@ export async function haalThreadBerichten(
   const data = (await thread.json().catch(() => null)) as {
     messages?: { id?: string; payload?: { headers?: { name?: string; value?: string }[] }; internalDate?: string }[];
   } | null;
-  const uit: { id: string; fromEmail: string; from: string; subject: string; receivedAt: string }[] = [];
+  const uit: { id: string; email: string; from: string; subject: string; receivedAt: string }[] = [];
   for (const bericht of data?.messages ?? []) {
     if (!bericht.id) continue;
     const kop = (naam: string) =>
@@ -124,11 +218,11 @@ export async function haalThreadBerichten(
     const email = /<([^>]+)>/.exec(van)?.[1] ?? van;
     uit.push({
       id: bericht.id,
-      fromEmail: email.trim().toLowerCase(),
+      email: email.trim().toLowerCase(),
       from: van.replace(/<[^>]*>/, "").replace(/"/g, "").trim(),
       subject: kop("subject"),
       receivedAt: bericht.internalDate ? new Date(Number(bericht.internalDate)).toISOString() : "",
     });
   }
-  return uit;
+  return uit.map(({ email, ...rest }) => ({ ...rest, fromEmail: email }));
 }

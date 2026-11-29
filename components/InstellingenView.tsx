@@ -281,9 +281,10 @@ export function InstellingenView() {
     setStapel((huidig) => huidig.slice(0, -1));
     setNotice(null);
     // De geschiedenisstap van dit niveau opeten, zodat de veeg-terug klopt.
+    // Pas na de beweging: meteen teruggaan laat iOS de eigen overgang al starten.
     if (window.history.state?.dwInstellingen) {
       negeerPops.current += 1;
-      window.history.back();
+      window.setTimeout(() => window.history.back(), 320);
     }
   };
 

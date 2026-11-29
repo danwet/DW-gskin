@@ -34,18 +34,11 @@ export function SchermKop({
         plakkerig ? "sticky top-0 -mt-3 md:-mt-14" : "shrink-0"
       }`}
     >
-      {/* Doorschijnend glas achter de kop, met een masker dat de onderkant
-          geleidelijk laat weglopen. Zo is er geen harde rand onder de kop: het
-          glas en de blur faden samen uit over de laatste 24 px. */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-[calc(100%+24px)] backdrop-blur-xl"
-        style={{
-          backgroundColor: "color-mix(in srgb, var(--page) 78%, transparent)",
-          maskImage: "linear-gradient(to bottom, #000 0%, #000 calc(100% - 24px), transparent 100%)",
-          WebkitMaskImage: "linear-gradient(to bottom, #000 0%, #000 calc(100% - 24px), transparent 100%)",
-        }}
-      />
+      {/* Glas achter de kop. Het vlak begint bovenaan de kop — die reikt op
+          mobiel tot in de iOS-veilige marge — en loopt eronder nog 24 px door
+          met een fade, zodat de inhoud er zacht onderdoor gaat. */}
+      <div aria-hidden="true" className="kop-glas pointer-events-none absolute inset-0" />
+      <div aria-hidden="true" className="kop-fade pointer-events-none absolute inset-x-0 top-full h-6" />
 
       {/* De knoppen zijn op mobiel 21% opgezoomd; de kolommen groeien mee,
           zodat de terugknop links blijft en het belletje rechts. */}
