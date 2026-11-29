@@ -1272,6 +1272,11 @@ html.glas-safari .glas-balk {
 
   #app-inhoud {
     background-color: var(--page);
+    /* `brightness(100%)` als uitgangspunt in plaats van `none`: tussen `none`
+       en `brightness(65%)` kan de browser niet interpoleren, waardoor de inhoud
+       ineens sprong terwijl de rand vloeiend vervaagde. Van 100% naar 65%
+       vervaagt hij wél, in hetzelfde tempo als de rand. */
+    filter: brightness(100%);
   }
 
   /* De filter dimt het glas binnen de app mee. De vlakken in de portals
