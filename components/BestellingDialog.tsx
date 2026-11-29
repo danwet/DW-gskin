@@ -44,7 +44,8 @@ export function BestellingDialog({
       title={titel}
       beschrijving={ondertitel}
       // Onder de titel uitgelijnd op het midden, net als de titel zelf.
-      beschrijvingKlasse="t-meta text-center"
+      // Het bedrag onder de titel mag groot: dat is het eerste wat je zoekt.
+      beschrijvingKlasse="text-center text-[20px] font-semibold text-[var(--ink)] md:text-[24px]"
       // Alleen zo hoog als de inhoud: een order heeft vaak maar een paar regels.
       opInhoud
     >
@@ -65,9 +66,15 @@ export function BestellingDialog({
                 style={{ background: dotFor(stap.status) }}
               />
               <div className="min-w-0">
-                <p className="text-[14px] font-medium text-[var(--ink)]">{stap.status}</p>
-                {stap.detail ? <p className="mt-0.5 text-[13px] text-[var(--muted)]">{stap.detail}</p> : null}
-                <p className="mt-0.5 text-[12px] text-[var(--faint)]">{datum(stap.at)}</p>
+                {/* Op desktop iets groter, in lijn met het adres onder een
+                    afspraak in de rechterzijbalk. */}
+                <p className="text-[14px] font-medium text-[var(--ink)] md:text-[16px] md:font-semibold">
+                  {stap.status}
+                </p>
+                {stap.detail ? (
+                  <p className="mt-0.5 text-[13px] text-[var(--muted)] md:text-[14px]">{stap.detail}</p>
+                ) : null}
+                <p className="mt-0.5 text-[12px] text-[var(--faint)] md:text-[13px]">{datum(stap.at)}</p>
               </div>
             </div>
           ))}

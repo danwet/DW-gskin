@@ -34,7 +34,7 @@ export function PageTitle({
       </div>
 
       {/* Op mobiel ligt het eiland boven de kop; de datum begint daaronder. */}
-      <p className="mt-[42px] text-[11px] leading-none font-medium tracking-[0.16em] text-[var(--muted)] uppercase md:mt-0">
+      <p className="mt-[37px] text-[11px] leading-none font-medium tracking-[0.16em] text-[var(--muted)] uppercase md:mt-0">
         {eyebrow}
       </p>
       <div className="mt-2 flex items-center justify-between gap-6">

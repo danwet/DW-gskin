@@ -1522,6 +1522,14 @@ button.menubalk-tab {
    een breedtecorrectie zodat hij precies binnen het scherm blijft. De menubalk,
    de ronde knoppen en de panelen zelf blijven staan; knoppen corrigeren met
    1 / zoom. */
+/* De zijbalk zet elke `p` op 13/14 px (met !important). De bestellingen in het
+   paneel mogen op desktop iets groter, in lijn met de agendaregels. */
+@media (min-width: 768px) {
+  .bestellingen-lijst p {
+    font-size: 15px !important;
+  }
+}
+
 .tekstzoom {
   zoom: var(--tekst-zoom, 1);
   overflow-x: clip;

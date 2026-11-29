@@ -115,7 +115,7 @@ function dedupeInvoices(items: MailAssessment[]): MailAssessment[] {
 }
 
 export function TodayView() {
-  const { setSyncProgress, ready } = useApp();
+  const { setSyncProgress, ready, settings } = useApp();
   const inbox = useInbox();
   const [progress, setProgress] = useState<InboxProgress | null>(inbox.progress);
 
@@ -206,6 +206,7 @@ export function TodayView() {
   // hem aan de titel van de pagina in plaats van een vaste px-waarde.
   const paginaRef = useRef<HTMLDivElement | null>(null);
   const [apartLinks, setApartLinks] = useState<number | null>(null);
+  const zijbalkStand = settings.sidebarMode;
   useEffect(() => setPortalKlaar(true), []);
   const sleep = useMotionValue(0);
   const paneelRef = useRef<HTMLElement | null>(null);
@@ -375,8 +376,19 @@ export function TodayView() {
     };
     meet();
     window.addEventListener("resize", meet);
-    return () => window.removeEventListener("resize", meet);
-  }, []);
+    // De zijbalk kan ook van stand wisselen (vast of zwevend) zonder dat het
+    // venster verandert; dan schuift de inhoud en moet de knop mee. Een
+    // ResizeObserver ziet die breedteverandering, de time-out vangt het moment
+    // waarop de animatie klaar is.
+    const kijker = new ResizeObserver(meet);
+    kijker.observe(vak);
+    const na = window.setTimeout(meet, 260);
+    return () => {
+      window.removeEventListener("resize", meet);
+      kijker.disconnect();
+      window.clearTimeout(na);
+    };
+  }, [zijbalkStand]);
 
   const lipjeKnoppen = (open: boolean) => (
     <svg width={34} height={122} viewBox="-2 -10 34 122" aria-hidden className="lipje-vlak touch-pan-y">
@@ -745,7 +757,7 @@ function ShipmentsPanel({
       {shipments.length === 0 && paymentEntries.length === 0 && purchaseEntries.length === 0 ? (
         <p className="mt-4 text-[14px] text-[var(--muted)]">Bestel maar</p>
       ) : (
-      <ul className="mt-4 space-y-4">
+      <ul className="bestellingen-lijst mt-4 space-y-4">
         {shipments.map((entry, index) => {
           const s = entry.shipment;
           return (

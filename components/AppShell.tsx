@@ -349,10 +349,14 @@ function SidebarContent({
           </span>
           <span className="min-w-0 flex-1">
             <span className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate text-[14px] font-medium leading-tight max-md:text-[15px]">{accountLabel || "Account"}</span>
+              <span className="truncate text-[14px] font-medium leading-tight max-md:text-[15px] md:text-[16px]">
+                {accountLabel || "Account"}
+              </span>
               {accountLabel ? <VerifiedBadge size={14} /> : null}
             </span>
-            <span className="block truncate text-[12px] text-[var(--muted)] max-md:text-[13px]">{email || "Geen e-mail"}</span>
+            <span className="block truncate text-[12px] text-[var(--muted)] max-md:text-[13px] md:text-[13.5px]">
+              {email || "Geen e-mail"}
+            </span>
           </span>
         </div>
 
