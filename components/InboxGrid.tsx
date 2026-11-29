@@ -385,7 +385,6 @@ export function InboxGrid({
                   now={now}
                   timeZone={timeZone}
                   // In "Hoeft niet" valt er niets te doen, dus geen actieregel.
-                  toonActie={activeTab !== "info"}
                   onOpen={(item) => {
                     onSeen?.(item);
                     setSelected(item);

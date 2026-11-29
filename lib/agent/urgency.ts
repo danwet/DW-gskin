@@ -104,7 +104,7 @@ export function urgencyFor(
     return { tone: "blue", label: "Ter informatie", deadlineValue: deadline?.getTime() ?? null, deadlineText: deadlineText(deadline) };
   }
   if (assessment.classification === "waiting") {
-    return { tone: "orange", label: "Wacht op reactie", deadlineValue: deadline?.getTime() ?? null, deadlineText: deadlineText(deadline) };
+    return { tone: "orange", label: "Mijn actie", deadlineValue: deadline?.getTime() ?? null, deadlineText: deadlineText(deadline) };
   }
 
   // Een factuur met een uiterste betaaldatum zegt zelf hoe lang je nog hebt.

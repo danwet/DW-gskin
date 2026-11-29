@@ -26,14 +26,11 @@ export function MobieleLijst({
   now,
   timeZone,
   onOpen,
-  toonActie = true,
 }: {
   items: MailAssessment[];
   now: Date;
   timeZone: string;
   onOpen: (item: MailAssessment) => void;
-  /** Bij "Hoeft niet" is er geen actie om te tonen. */
-  toonActie?: boolean;
 }) {
   return (
     <ul className="divide-y divide-[var(--line)]">
@@ -41,8 +38,12 @@ export function MobieleLijst({
         const urgentie = urgencyFor(item, now, timeZone);
         const toon = urgentie.tone;
         const declaratie = item.declaration === "pending";
-        // In "Hoeft niet" is er geen actie, dus die regel vervalt helemaal.
-        const actie = toonActie ? (declaratie ? declareLabel(item) : actieTekst(item)) : "";
+        // Een nieuwsbrief of informatieve mail heeft geen actie; al het andere
+        // laat zijn actie ook in "Hoeft niet" zien, want daar staat soms gewoon
+        // iets warms als "Activeer je incasso" tussen.
+        const isNieuwsbrief =
+          Boolean(item.unsubscribe) || item.classification === "info" || item.classification === "unclassified";
+        const actie = isNieuwsbrief ? "" : declaratie ? declareLabel(item) : actieTekst(item);
         return (
           <li key={item.conversationId}>
             <button
