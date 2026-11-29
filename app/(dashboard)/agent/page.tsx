@@ -1,6 +1,6 @@
-import { redirect } from "next/navigation";
+import { AgentView } from "@/components/AgentView";
 
-// De triage staat in de instellingen; deze oude route stuurt daarheen.
+// De triage staat niet meer in de instellingen; dit is weer een eigen scherm.
 export default function AgentPage() {
-  redirect("/instellingen?categorie=triage");
+  return <AgentView />;
 }

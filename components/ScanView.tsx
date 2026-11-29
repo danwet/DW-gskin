@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { isValidCalendarDate } from "@/lib/scan/validate";
+import { neemScanBestand, opScanBestand } from "@/lib/scan-start";
 import { PageTitle } from "./PageTitle";
 import { PAGINA_VAK } from "@/lib/page-layout";
 
@@ -160,6 +161,23 @@ export function ScanView() {
     },
     [upload],
   );
+
+  /** Een foto die net met de camera is gemaakt, meteen verwerken. */
+  const startMetBestand = useCallback(
+    (bestand: File) => {
+      setFile(bestand);
+      void upload(bestand);
+    },
+    [upload],
+  );
+
+  // De menubalk opent de camera en geeft de foto hier af: bij openen halen we
+  // hem op, staat het scherm al open dan komt hij via de luisteraar binnen.
+  useEffect(() => {
+    const binnen = neemScanBestand();
+    if (binnen) startMetBestand(binnen);
+    return opScanBestand(startMetBestand);
+  }, [startMetBestand]);
 
   const save = useCallback(
     async (opts?: { attachTo?: string; confirmDuplicate?: boolean }) => {

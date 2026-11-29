@@ -37,7 +37,7 @@ export function BewarenView() {
             {inbox.notice}
           </div>
         ) : null}
-      <PageTitle eyebrow="Bewaard" title="Belangrijke berichten" />
+      <PageTitle eyebrow="Bewaarde berichten" title="Apartgezet" />
 
       {inbox.loading ? (
         <div aria-hidden="true">

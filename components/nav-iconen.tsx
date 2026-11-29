@@ -16,7 +16,8 @@ export type NavIconNaam =
   | "done"
   | "user"
   | "mail"
-  | "status";
+  | "status"
+  | "display";
 
 export function NavIcon({
   name,
@@ -102,6 +103,14 @@ export function NavIcon({
       <svg {...common} style={{ color }}>
         <rect x="3" y="5" width="18" height="14" rx="2.5" />
         <path d="M3 13h5l1.4 2.4h5.2L16 13h5" />
+      </svg>
+    );
+  }
+  if (name === "display") {
+    return (
+      <svg {...common} style={{ color }}>
+        <rect x="3" y="4" width="18" height="12.5" rx="2" />
+        <path d="M9 20.5h6M12 16.5v4" />
       </svg>
     );
   }

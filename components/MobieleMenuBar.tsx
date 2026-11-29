@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
+import { startScanMet } from "@/lib/scan-start";
 import { GearIcon, NavIcon, type NavIconNaam } from "./nav-iconen";
 
 /**
@@ -13,7 +14,7 @@ import { GearIcon, NavIcon, type NavIconNaam } from "./nav-iconen";
  * oplicht — één element, zodat hij nooit verspringt.
  */
 const TABS: { href: string; label: string; icon: NavIconNaam }[] = [
-  { href: "/bewaren", label: "Bewaard", icon: "save" },
+  { href: "/bewaren", label: "Apart", icon: "save" },
   { href: "/scan", label: "Scannen", icon: "scan" },
   // Home staat in het midden van de balk: twee keuzes links, één rechts.
   { href: "/", label: "Focus", icon: "home" },
@@ -27,6 +28,20 @@ const AANTAL = TABS.length + 1;
 
 export function MobieleMenuBar() {
   const pathname = usePathname();
+  const router = useRouter();
+  const cameraRef = useRef<HTMLInputElement | null>(null);
+
+  /**
+   * Scannen opent meteen de camera: die moet binnen de tik starten, anders
+   * weigert iOS hem. Het scherm gaat alvast naar /scan, zodat de foto daar
+   * direct in het controleformulier belandt en je bij annuleren gewoon op het
+   * scanscherm staat.
+   */
+  const openCamera = () => {
+    router.push("/scan");
+    cameraRef.current?.click();
+  };
+
   const gevonden = pathname.startsWith(INSTELLINGEN.href)
     ? TABS.length
     : TABS.findIndex((tab) => (tab.href === "/" ? pathname === "/" : pathname.startsWith(tab.href)));
@@ -69,13 +84,8 @@ export function MobieleMenuBar() {
           ) : null}
           {TABS.map((tab, tabIndex) => {
             const active = tabIndex === index;
-            return (
-              <Link
-                key={tab.href}
-                href={tab.href}
-                aria-current={active ? "page" : undefined}
-                className={`menubalk-tab ${active ? "is-actief" : ""}`}
-              >
+            const inhoud = (
+              <>
                 <motion.span
                   className="menubalk-icoon"
                   initial={false}
@@ -85,9 +95,49 @@ export function MobieleMenuBar() {
                   <NavIcon name={tab.icon} active={active} size={20} stroke={active ? 2.4 : 2} />
                 </motion.span>
                 <span className="menubalk-label">{tab.label}</span>
+              </>
+            );
+            // Scannen is geen link maar een camera: de tik zelf moet de camera
+            // openen, en daarna gaat de foto naar het scanscherm.
+            if (tab.href === "/scan") {
+              return (
+                <button
+                  key={tab.href}
+                  type="button"
+                  aria-current={active ? "page" : undefined}
+                  className={`menubalk-tab ${active ? "is-actief" : ""}`}
+                  onClick={openCamera}
+                >
+                  {inhoud}
+                </button>
+              );
+            }
+            return (
+              <Link
+                key={tab.href}
+                href={tab.href}
+                aria-current={active ? "page" : undefined}
+                className={`menubalk-tab ${active ? "is-actief" : ""}`}
+              >
+                {inhoud}
               </Link>
             );
           })}
+
+          <input
+            ref={cameraRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            onChange={(event) => {
+              const bestand = event.target.files?.[0];
+              event.currentTarget.value = "";
+              if (!bestand) return;
+              startScanMet(bestand);
+              router.push("/scan");
+            }}
+          />
 
           <Link
             href={INSTELLINGEN.href}

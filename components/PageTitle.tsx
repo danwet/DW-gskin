@@ -11,7 +11,16 @@ import { TopBar } from "./TopBar";
  * op de kop zelf, met de datum en de titel eronder. De navigatie zit daar
  * onderaan in de menubalk.
  */
-export function PageTitle({ eyebrow, title }: { eyebrow: string; title: string }) {
+export function PageTitle({
+  eyebrow,
+  title,
+  subtitle,
+}: {
+  eyebrow: string;
+  title: string;
+  /** Optionele regel onder de titel, voor een korte toelichting. */
+  subtitle?: string;
+}) {
   // `flow-root` houdt de bovenmarge van de datum binnen de kop; zonder dat
   // klapt die marge naar buiten en schuift de datum onder het eiland.
   return (
@@ -31,6 +40,9 @@ export function PageTitle({ eyebrow, title }: { eyebrow: string; title: string }
           {title}
         </h1>
       </div>
+      {subtitle ? (
+        <p className="mt-1 text-[13px] text-[var(--muted)] max-md:text-[14px]">{subtitle}</p>
+      ) : null}
     </header>
   );
 }

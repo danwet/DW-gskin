@@ -64,7 +64,7 @@ export async function GET(request: Request) {
     brief,
     calendarError: calendar.error,
     mailError: mailbox.error,
-    account: { name: user.name, email: user.email },
+    account: { name: user.name, email: user.email, image: user.image },
     state: toWorkspace(finalRecord),
   });
 }

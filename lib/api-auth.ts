@@ -6,6 +6,7 @@ export type SessionUser = {
   id: string;
   email: string;
   name: string | null;
+  image: string | null;
 };
 
 export async function sessionUser(): Promise<SessionUser | null> {
@@ -15,7 +16,12 @@ export async function sessionUser(): Promise<SessionUser | null> {
     const email = session?.user?.email?.trim().toLowerCase() ?? "";
     const id = session?.user?.id?.trim() ?? "";
     if (!session?.user || !email || !id) return null;
-    return { id, email, name: session.user.name?.trim() || null };
+    return {
+      id,
+      email,
+      name: session.user.name?.trim() || null,
+      image: session.user.image?.trim() || null,
+    };
   } catch {
     return null;
   }

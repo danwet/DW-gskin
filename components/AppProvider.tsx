@@ -81,14 +81,14 @@ type AppContextValue = {
   approved: Set<string>;
   approveDraft: (id: string) => void;
   updateDraftBody: (id: string, text: string) => void;
-  account: { name: string | null; email: string } | null;
+  account: { name: string | null; email: string; image: string | null } | null;
   calendarError: string | null;
   mailError: string | null;
 };
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-type Account = { name: string | null; email: string };
+type Account = { name: string | null; email: string; image: string | null };
 
 type BriefPayload = {
   brief: Brief;

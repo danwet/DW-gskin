@@ -22,7 +22,7 @@ import { GearIcon, NavIcon, PanelIcon } from "./nav-iconen";
 const NAV = [
   { href: "/", label: "Focus", icon: "home" as const },
   { href: "/scan", label: "Scannen", icon: "scan" as const },
-  { href: "/bewaren", label: "Bewaard", icon: "save" as const },
+  { href: "/bewaren", label: "Apart", icon: "save" as const },
   { href: "/afgehandeld", label: "Verwerkt", icon: "done" as const },
 ];
 

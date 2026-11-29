@@ -2,11 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { useSearchParams } from "next/navigation";
-import { PageTitle } from "@/components/PageTitle";
-import { AgentView } from "@/components/AgentView";
-import { SelectorPill } from "@/components/kit/selector-pill";
-import type { NavIconNaam } from "@/components/nav-iconen";
+import { Modal } from "@/components/kit/modal";
+import { NavIcon, type NavIconNaam } from "@/components/nav-iconen";
 import { PAGINA_VAK } from "@/lib/page-layout";
 import { useApp } from "./AppProvider";
 import { opschonenHandtekening } from "@/lib/handtekening";
@@ -53,15 +50,20 @@ type ServerSettings = {
   profile: { displayName: string; emailName: string };
 };
 
-type Category = "profiel" | "triage" | "mail" | "ai" | "status";
-
-const CATEGORIES: { id: Category; label: string; icoon: NavIconNaam }[] = [
-  { id: "triage", label: "Triage", icoon: "inbox" },
-  { id: "profiel", label: "Profiel", icoon: "user" },
-  { id: "mail", label: "Mail", icoon: "mail" },
-  { id: "ai", label: "Agent", icoon: "agent" },
-  { id: "status", label: "Status", icoon: "status" },
-];
+/** Een scherm dat van rechts inschuift. De root heeft geen id. */
+type Pagina =
+  | { id: "account" }
+  | { id: "gmail" }
+  | { id: "gmail-koppeling" }
+  | { id: "handtekening" }
+  | { id: "weergave" }
+  | { id: "weergave-keuze" }
+  | { id: "temperatuur-keuze" }
+  | { id: "weerlocatie-keuze" }
+  | { id: "agents" }
+  | { id: "provider-keuze" }
+  | { id: "status" }
+  | { id: "status-metric"; metric: string };
 
 const PROVIDER_OPTIONS: { id: string; label: string }[] = [
   { id: "openai", label: "OpenAI (ChatGPT)" },
@@ -77,25 +79,24 @@ const PROVIDER_DEFAULTS: Record<string, { model: string; placeholder: string }> 
   openrouter: { model: "openai/gpt-4o-mini", placeholder: "sk-or-…" },
 };
 
-/**
- * De laatste antwoorden van /api/settings. Bij een volgend bezoek staat het
- * scherm er meteen en vernieuwen we op de achtergrond, in plaats van eerst
- * "laden" te tonen.
- */
+const THEMA_OPTIES: { id: "system" | "light" | "dark"; label: string }[] = [
+  { id: "system", label: "Systeem" },
+  { id: "light", label: "Licht" },
+  { id: "dark", label: "Donker" },
+];
+
+/** De laatste antwoorden van /api/settings, zodat het scherm meteen staat. */
 let instellingenCache: ServerSettings | null = null;
 
 export function InstellingenView() {
   const { settings, updateSettings, account } = useApp();
-  // De namen staan in de database (naast de rest van de instellingen). Lokaal
-  // houden we ze bij zodat je meteen ziet wat je typt.
+  const [server, setServer] = useState<ServerSettings | null>(instellingenCache);
   const [profiel, setProfiel] = useState({
     displayName: instellingenCache?.profile?.displayName ?? "",
     emailName: instellingenCache?.profile?.emailName ?? "",
   });
-  const profielOpgeslagen = useRef({ displayName: "", emailName: "" });
-  // De eerste keuze in het rijtje is ook de standaard als je binnenkomt.
-  const [category, setCategory] = useState<Category>(CATEGORIES[0].id);
-  const [server, setServer] = useState<ServerSettings | null>(instellingenCache);
+  const [signature, setSignature] = useState(instellingenCache?.email.signature ?? "");
+
   const eersteProvider =
     instellingenCache?.defaultProvider && instellingenCache.providers[instellingenCache.defaultProvider]
       ? instellingenCache.defaultProvider
@@ -106,38 +107,117 @@ export function InstellingenView() {
   const [providerEnabled, setProviderEnabled] = useState(
     instellingenCache?.providers[eersteProvider]?.enabled ?? false,
   );
-  const [gmailToken, setGmailToken] = useState("");
-  const [signature, setSignature] = useState(instellingenCache?.email.signature ?? "");
+
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  // Vegen over de inhoud wisselt van onderdeel, net als onder de focus-
-  // selector: op een telefoon sneller dan mikken op de pill.
-  const [veegRichting, setVeegRichting] = useState<1 | -1>(1);
-  // Alleen een veeg laat de inhoud meeschuiven; bij openen of tikken op de pill
-  // verschijnt het blok gewoon, zonder beweging van rechts.
-  const [animeer, setAnimeer] = useState(false);
-  const veegStart = useRef<{ x: number; y: number } | null>(null);
-  const veegDx = useRef(0);
-  const wisselRef = useRef<(richting: 1 | -1) => void>(() => undefined);
+  const [fotoKapot, setFotoKapot] = useState(false);
 
-  // De URL bepaalt welk blok open is: /instellingen?categorie=triage opent
-  // Triage, en een link zonder parameter valt terug op Profiel. Zo blijft er
-  // geen oude keuze hangen als je via het tandwiel binnenkomt.
-  const zoek = useSearchParams();
-  useEffect(() => {
-    const gekozen = zoek.get("categorie");
-    setCategory(
-      gekozen && CATEGORIES.some((item) => item.id === gekozen) ? (gekozen as Category) : CATEGORIES[0].id,
-    );
-  }, [zoek]);
+  // De stapel schermen: leeg = de root met het profiel en de vier keuzes.
+  const [stapel, setStapel] = useState<Pagina[]>([]);
+  const [richting, setRichting] = useState<"vooruit" | "terug">("vooruit");
+  const huidig = stapel.length > 0 ? stapel[stapel.length - 1] : null;
 
-  // De instellingen zijn een pagina: bij het openen één keer laden.
+  // Invulvenster voor de namen.
+  const [modal, setModal] = useState<"naam" | "roepnaam" | null>(null);
+  const [concept, setConcept] = useState("");
+  const profielOpgeslagen = useRef({ displayName: "", emailName: "" });
+
+  // Handtekening: eerst klikken voordat het veld scroll of typt.
+  const [vakActief, setVakActief] = useState(false);
+  const vak = useRef<HTMLTextAreaElement | null>(null);
+
   useEffect(() => {
     void load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function disconnectGmail() {
+  async function load() {
+    try {
+      const response = await fetch("/api/settings");
+      if (response.status === 401) return;
+      if (!response.ok) return;
+      const data = (await response.json()) as ServerSettings;
+      instellingenCache = data;
+      setServer(data);
+      const preferred =
+        data.defaultProvider && data.providers[data.defaultProvider]
+          ? data.defaultProvider
+          : Object.keys(data.providers)[0] || "openai";
+      setSelectedProvider(preferred);
+      pasProviderToe(preferred, data.providers[preferred]);
+      setSignature(data.email.signature);
+      const naam = (data.profile?.emailName ?? "").trim() || (account?.name ?? "").trim();
+      const roep = (data.profile?.displayName ?? "").trim() || (account?.name ?? "").trim().split(/\s+/)[0] || "";
+      setProfiel({ displayName: roep, emailName: naam });
+      profielOpgeslagen.current = { displayName: roep, emailName: naam };
+    } catch {
+      setNotice("Instellingen konden niet worden geladen.");
+    }
+  }
+
+  function pasProviderToe(providerId: string, provider?: ProviderConfig) {
+    const defaults = PROVIDER_DEFAULTS[providerId];
+    setModel(provider?.model || defaults?.model || "");
+    setProviderEnabled(provider?.enabled ?? false);
+    setApiKey("");
+  }
+
+  async function put(patch: Record<string, unknown>): Promise<boolean> {
+    try {
+      const response = await fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      if (!response.ok) throw new Error("opslaan mislukt");
+      const data = (await response.json()) as ServerSettings & { ok: boolean };
+      instellingenCache = data;
+      setServer(data);
+      return true;
+    } catch {
+      setNotice("Opslaan is niet gelukt.");
+      return false;
+    }
+  }
+
+  async function slaProfielOp() {
+    const soort = modal;
+    if (!soort) return;
+    const patch = soort === "naam" ? { emailName: concept } : { displayName: concept };
+    if (patch.emailName === profielOpgeslagen.current.emailName && patch.displayName === profielOpgeslagen.current.displayName) {
+      return;
+    }
+    const volgende = { ...profiel, ...patch };
+    setProfiel(volgende);
+    profielOpgeslagen.current = volgende;
+    // De rest van de app leest de naam uit de gedeelde instellingen.
+    updateSettings(volgende);
+    if (await put(patch)) setNotice("Opgeslagen.");
+  }
+
+  async function slaHandtekeningOp() {
+    if (signature === (server?.email.signature ?? "")) return;
+    if (await put({ emailSignature: signature })) setNotice("Handtekening opgeslagen.");
+  }
+
+  async function slaProviderOp() {
+    const gelukt = await put({
+      defaultProvider: selectedProvider,
+      providers: {
+        [selectedProvider]: {
+          ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+          model: model.trim(),
+          enabled: providerEnabled,
+        },
+      },
+    });
+    if (gelukt) {
+      setApiKey("");
+      setNotice("Provider opgeslagen.");
+    }
+  }
+
+  async function ontkoppelGmail() {
     setSaving(true);
     setNotice(null);
     try {
@@ -152,540 +232,203 @@ export function InstellingenView() {
     }
   }
 
-  async function load() {
-    try {
-      const response = await fetch("/api/settings");
-      if (response.status === 401) return;
-      if (response.ok) {
-        const data = (await response.json()) as ServerSettings;
-        instellingenCache = data;
-        setServer(data);
-        const preferred =
-          data.defaultProvider && data.providers[data.defaultProvider]
-            ? data.defaultProvider
-            : Object.keys(data.providers)[0] || "openai";
-        setSelectedProvider(preferred);
-        applyProviderToForm(preferred, data.providers[preferred]);
-        setSignature(data.email.signature);
-        const naam = (data.profile?.emailName ?? "").trim() || (account?.name ?? "").trim();
-        const roep = (data.profile?.displayName ?? "").trim() || (account?.name ?? "").trim().split(/\s+/)[0] || "";
-        setProfiel({ displayName: roep, emailName: naam });
-        profielOpgeslagen.current = { displayName: roep, emailName: naam };
-      }
-    } catch {
-      setNotice("Instellingen konden niet worden geladen.");
-    }
-  }
-
-  function applyProviderToForm(providerId: string, provider?: ProviderConfig) {
-    const defaults = PROVIDER_DEFAULTS[providerId];
-    setModel(provider?.model || defaults?.model || "");
-    setProviderEnabled(provider?.enabled ?? false);
-    setApiKey("");
-  }
-
-  function handleSelectProvider(providerId: string) {
-    setSelectedProvider(providerId);
-    applyProviderToForm(providerId, server?.providers?.[providerId]);
-  }
-
-  async function save(patch: Record<string, unknown>, okMessage: string) {
-    setSaving(true);
-    setNotice(null);
-    try {
-      const response = await fetch("/api/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(patch),
-      });
-      if (!response.ok) throw new Error("opslaan mislukt");
-      const data = (await response.json()) as ServerSettings & { ok: boolean };
-      setServer(data);
-      const provider = data.providers[selectedProvider] || { model: "", apiKeySet: false, enabled: false };
-      setModel(provider.model);
-      setApiKey("");
-      setProviderEnabled(provider.enabled);
-      if (data.email) setSignature(data.email.signature);
-      setNotice(okMessage);
-      setApiKey("");
-      setGmailToken("");
-    } catch {
-      setNotice("Opslaan is niet gelukt.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  // Na het typen opslaan: dezelfde waarden, maar dan in de database.
-  useEffect(() => {
-    if (profiel.displayName === profielOpgeslagen.current.displayName && profiel.emailName === profielOpgeslagen.current.emailName) {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      profielOpgeslagen.current = profiel;
-      void fetch("/api/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ displayName: profiel.displayName, emailName: profiel.emailName }),
-      });
-      // De rest van de app leest de naam uit de gedeelde instellingen.
-      updateSettings({ displayName: profiel.displayName, emailName: profiel.emailName });
-    }, 700);
-    return () => window.clearTimeout(timer);
-  }, [profiel, updateSettings]);
-
-  const wissel = (richting: 1 | -1) => {
-    const nu = CATEGORIES.findIndex((item) => item.id === category);
-    const volgende = CATEGORIES[Math.min(CATEGORIES.length - 1, Math.max(0, nu + richting))];
-    if (!volgende || volgende.id === category) return;
-    setVeegRichting(richting);
-    setAnimeer(true);
-    setCategory(volgende.id);
+  const duw = (pagina: Pagina) => {
+    setRichting("vooruit");
+    setStapel((huidig) => [...huidig, pagina]);
     setNotice(null);
   };
-  wisselRef.current = wissel;
+  const terug = () => {
+    setRichting("terug");
+    setStapel((huidig) => huidig.slice(0, -1));
+    setNotice(null);
+  };
 
-  useEffect(() => {
-    const vlak = document.querySelector("main");
-    if (!vlak) return;
-    if (!window.matchMedia("(max-width: 767px)").matches) return;
+  const verbinding = server?.gmail.connection ?? null;
+  const providerLabel =
+    PROVIDER_OPTIONS.find((optie) => optie.id === selectedProvider)?.label ?? selectedProvider;
+  // De kop toont de volledige naam zoals die uit het Google-account kwam; de
+  // roepnaam is alleen voor de begroeting.
+  const naam = (profiel.emailName || account?.name || "Profiel").trim();
+  const volledigeNaam = (profiel.emailName || account?.name || "").trim();
+  const initialen = (volledigeNaam || naam)
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((deel) => deel.slice(0, 1).toUpperCase())
+    .join("");
 
-    const start = (event: TouchEvent) => {
-      const doel = event.target as Element | null;
-      // In een veld of een sheet niet meedoen: daar wil je typen of scrollen.
-      if (doel?.closest?.('[role="dialog"], input, textarea, select, [data-geen-veeg]')) {
-        veegStart.current = null;
-        return;
-      }
-      const raak = event.touches[0];
-      if (raak.clientX <= 18 || raak.clientX >= window.innerWidth - 18) {
-        veegStart.current = null;
-        return;
-      }
-      veegStart.current = { x: raak.clientX, y: raak.clientY };
-      veegDx.current = 0;
-    };
-    const schuif = (event: TouchEvent) => {
-      const begin = veegStart.current;
-      if (!begin) return;
-      const raak = event.touches[0];
-      const dx = raak.clientX - begin.x;
-      const dy = raak.clientY - begin.y;
-      if (Math.abs(dy) > Math.abs(dx)) {
-        veegStart.current = null;
-        veegDx.current = 0;
-        return;
-      }
-      veegDx.current = dx;
-    };
-    const eindig = () => {
-      const dx = veegDx.current;
-      veegStart.current = null;
-      veegDx.current = 0;
-      if (Math.abs(dx) < 56) return;
-      wisselRef.current(dx < 0 ? 1 : -1);
-    };
-
-    vlak.addEventListener("touchstart", start, { passive: true });
-    vlak.addEventListener("touchmove", schuif, { passive: true });
-    vlak.addEventListener("touchend", eindig, { passive: true });
-    vlak.addEventListener("touchcancel", eindig, { passive: true });
-    return () => {
-      vlak.removeEventListener("touchstart", start);
-      vlak.removeEventListener("touchmove", schuif);
-      vlak.removeEventListener("touchend", eindig);
-      vlak.removeEventListener("touchcancel", eindig);
-    };
-  }, []);
-
-  return (
-    <div className={PAGINA_VAK}>
-      <PageTitle eyebrow="Dashboard" title="Instellingen" />
-      <div className="mb-6 flex justify-center">
-        <SelectorPill
-          label="Instellingen"
-          className="max-w-[26rem]"
-          opties={CATEGORIES.map((item) => ({ waarde: item.id, label: item.label, icoon: item.icoon }))}
-          waarde={category}
-          onChange={(gekozen) => {
-            setAnimeer(false);
-            setCategory(gekozen);
-            setNotice(null);
-          }}
-        />
-      </div>
-
-      <div>
-        <motion.div
-          key={category}
-          initial={animeer ? { opacity: 0.4, x: 14 * veegRichting } : false}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.22, ease: [0.32, 0.72, 0, 1] }}
-        >
-          {category === "profiel" ? (
-            <ProfileSection
-              settings={settings}
-              updateSettings={updateSettings}
-              profiel={profiel}
-              setProfiel={(patch) => setProfiel((huidig) => ({ ...huidig, ...patch }))}
-            />
-          ) : null}
-          {category === "triage" ? <AgentView ingebed /> : null}
-          {category === "mail" ? (
-            <ServerSection
-              server={server}
-              koppelingen={
-                <ConnectionsSection
-                  server={server}
-                  gmailToken={gmailToken}
-                  setGmailToken={setGmailToken}
-                  signature={signature}
-                  setSignature={setSignature}
-                  saving={saving}
-                  zonderTitel
-                  onDisconnect={() => void disconnectGmail()}
-                  onSaveGmail={() => void save({ gmailRefreshToken: gmailToken }, "Gmail-token opgeslagen (server-side).")}
-                  onSaveSignature={() => void save({ emailSignature: signature }, "E-mailhandtekening opgeslagen.")}
-                />
-              }
-            />
-          ) : null}
-          {category === "ai" ? (
-            <AgentsSection
-              server={server}
-              selectedProvider={selectedProvider}
-              onSelectProvider={handleSelectProvider}
-              apiKey={apiKey}
-              setApiKey={setApiKey}
-              model={model}
-              setModel={setModel}
-              providerEnabled={providerEnabled}
-              setProviderEnabled={setProviderEnabled}
-              saving={saving}
-              onSaveProvider={() =>
-                void save(
-                  {
-                    defaultProvider: selectedProvider,
-                    providers: {
-                      [selectedProvider]: {
-                        ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
-                        model: model.trim(),
-                        enabled: providerEnabled,
-                      },
-                    },
-                  },
-                  "Provider-instellingen opgeslagen.",
-                )
-              }
-            />
-          ) : null}
-          {category === "status" ? <OpslagSection server={server} /> : null}
-          {notice ? (
-            <p className="mt-4 rounded-xl bg-[var(--blue-soft)] px-3 py-2 text-[13px] text-[var(--blue)]">{notice}</p>
-          ) : null}
-        </motion.div>
-      </div>
-    </div>
+  /** De metrics onder Status: stand, waarde en uitleg voor het detailscherm. */
+  const supabase = server?.supabase;
+  const tabellenKlaar = Boolean(
+    supabase?.configured && supabase.agentStateReady && supabase.settingsReady && supabase.userStateReady,
   );
-}
+  const metrics: {
+    id: string;
+    label: string;
+    ok: boolean;
+    waarde: string;
+    detail: string;
+    uitleg: string;
+  }[] = [
+    {
+      id: "supabase",
+      label: "Supabase",
+      ok: supabase?.configured === true,
+      waarde: supabase?.configured ? "Verbonden" : "Niet geconfigureerd",
+      detail: supabase?.configured
+        ? "De gegevens blijven bewaard tussen runs."
+        : supabase?.missing.join(", ") || "De sleutels ontbreken.",
+      uitleg:
+        "Supabase bewaart je berichten, instellingen en de status van de agent. Zonder verbinding werkt de app met lokale bestanden en raak je die kwijt bij een herstart. Zet NEXT_PUBLIC_SUPABASE_URL en SUPABASE_SERVICE_ROLE_KEY in .env.local.",
+    },
+    {
+      id: "tabellen",
+      label: "Tabellen",
+      ok: tabellenKlaar,
+      waarde: tabellenKlaar ? "Aanwezig" : "Ontbreken",
+      detail: tabellenKlaar
+        ? "dw_agent_state · dw_agent_settings · dw_user_state"
+        : "Draai de migraties uit supabase/ in de SQL Editor.",
+      uitleg:
+        "Deze drie tabellen onthouden de status van de agent, je instellingen en je gebruikersgegevens. Ontbreken ze, draai dan schema.sql, migrate-nextauth.sql en migrate-gmail.sql in de Supabase SQL Editor.",
+    },
+    {
+      id: "gmail",
+      label: "Gmail-tabellen",
+      ok: supabase?.gmailReady === true,
+      waarde: supabase?.gmailReady ? "Aanwezig" : "Ontbreken",
+      detail: supabase?.gmailReady ? "Berichten, imports en voorstellen" : "Draai supabase/migrate-gmail.sql.",
+      uitleg:
+        "Hierin bewaart de app de binnengehaalde berichten, de voortgang van de import en de actievoorstellen van de agent. Ontbreken ze, draai dan supabase/migrate-gmail.sql.",
+    },
+    {
+      id: "scans",
+      label: "Scans",
+      ok: supabase?.scanBucketReady === true,
+      waarde: supabase?.scanBucketReady ? "Bucket aanwezig" : "Geen bucket",
+      detail: "Voor geüploade factuurfoto's.",
+      uitleg:
+        "De opslagbucket bewaart de scans die je met de camera maakt. Zonder bucket wordt een scan niet bewaard en kun je hem later niet meer openen.",
+    },
+    {
+      id: "cron",
+      label: "Cron",
+      ok: server?.cronSecret === true,
+      waarde: server?.cronSecret ? "Beveiligd" : "Open in ontwikkeling",
+      detail: server?.cronSecret ? "Alleen met het juiste token." : "Zet CRON_SECRET in .env.local.",
+      uitleg:
+        "Met CRON_SECRET beveilig je het agentschema. Alleen een aanroep met het juiste token mag de agent starten (POST /api/cron/triage met Authorization: Bearer <CRON_SECRET>).",
+    },
+    {
+      id: "sessie",
+      label: "Sessie",
+      ok: server?.auth.secretSet === true,
+      waarde: server?.auth.secretSet ? "Ondertekend" : "Geen AUTH_SECRET",
+      detail: server?.auth.url ?? "AUTH_URL is niet gezet.",
+      uitleg:
+        "AUTH_SECRET ondertekent je sessie; zonder geheim kan niemand veilig inloggen. AUTH_URL bepaalt naar welk adres de app terugverwijst na het inloggen.",
+    },
+  ];
 
-function SectionTitle({ title, hint }: { title: string; hint?: string }) {
-  return (
-    <div className="mb-5">
-      <h3 className="text-[17px] font-semibold tracking-[-0.02em] max-md:text-[18px]">{title}</h3>
-      {hint ? <p className="mt-1 text-[13px] leading-5 text-[var(--muted)] max-md:text-[14px]">{hint}</p> : null}
-    </div>
-  );
-}
+  const paginaTitel: Record<Exclude<Pagina["id"], "status-metric">, string> = {
+    account: "Account",
+    gmail: "Gmail",
+    "gmail-koppeling": "Gmail",
+    handtekening: "Handtekening",
+    weergave: "Weergave",
+    "weergave-keuze": "Weergave",
+    "temperatuur-keuze": "Temperatuur",
+    "weerlocatie-keuze": "Weerlocatie",
+    agents: "Agents",
+    "provider-keuze": "Provider",
+    status: "Status",
+  };
 
-function ProfileSection({
-  settings,
-  updateSettings,
-  profiel,
-  setProfiel,
-}: {
-  settings: ReturnType<typeof useApp>["settings"];
-  updateSettings: ReturnType<typeof useApp>["updateSettings"];
-  profiel: { displayName: string; emailName: string };
-  setProfiel: (patch: Partial<{ displayName: string; emailName: string }>) => void;
-}) {
-  return (
-    <section>
-      <SectionTitle title="Profiel" />
-      <div className="space-y-8">
-        <div>
-          <Gruppekop>Over jou</Gruppekop>
-          {/* Roepnaam staat naast de volledige naam, ook op mobiel. */}
-          <div className="mt-4 grid grid-cols-2 gap-4">
-            <Field label="Volledige naam">
-              <input
-                value={profiel.emailName}
-                onChange={(event) => setProfiel({ emailName: event.target.value })}
-                placeholder="John Doe"
-                className={inputClass}
+  function inhoud(pagina: Pagina | null) {
+    if (!pagina) return rootInhoud();
+    switch (pagina.id) {
+      case "account":
+        return (
+          <Scherm titel="Account" onTerug={terug}>
+            <Kaart>
+              <Rij label="Volledige naam" waarde={profiel.emailName} onClick={() => openModal("naam")} />
+              <Rij label="Roepnaam" waarde={profiel.displayName} onClick={() => openModal("roepnaam")} />
+              <Rij label="Google Agenda" waarde={account?.name ?? "Niet gekoppeld"} pijl={false} />
+              <Rij label="Gmail" waarde={account?.name ?? "Niet gekoppeld"} onClick={() => duw({ id: "gmail" })} />
+            </Kaart>
+          </Scherm>
+        );
+      case "gmail":
+        return (
+          <Scherm titel="Gmail" onTerug={terug}>
+            <Kaart>
+              <Rij
+                label="Koppelen / ontkoppelen"
+                waarde={verbinding ? "Gekoppeld" : "Niet gekoppeld"}
+                onClick={() => duw({ id: "gmail-koppeling" })}
               />
-            </Field>
-            <Field label="Roepnaam">
-              <input
-                value={profiel.displayName}
-                onChange={(event) => setProfiel({ displayName: event.target.value })}
-                placeholder="John"
-                className={inputClass}
-              />
-            </Field>
-          </div>
-        </div>
-
-        {/* Geen lijn, maar wel dezelfde ruimte: 24 px plus de pixel die de
-            rand innam, zodat Algemeen op dezelfde plek blijft staan. */}
-        <div className="pt-[25px]">
-          <Gruppekop>Algemeen</Gruppekop>
-          {/* Weergave en temperatuur staan ook op mobiel naast elkaar. */}
-          <div className="mt-4 grid grid-cols-2 gap-4">
-            <Field label="Weergave">
-              <select
-                value={settings.theme}
-                onChange={(event) => updateSettings({ theme: event.target.value as typeof settings.theme })}
-                className={inputClass}
-              >
-                <option value="system">Systeem</option>
-                <option value="light">Licht</option>
-                <option value="dark">Donker</option>
-              </select>
-            </Field>
-            <Field label="Temperatuur">
-              <select
-                value={settings.units}
-                onChange={(event) => updateSettings({ units: event.target.value as typeof settings.units })}
-                className={inputClass}
-              >
-                <option value="c">Celsius</option>
-                <option value="f">Fahrenheit</option>
-              </select>
-            </Field>
-          </div>
-          <div className="mt-4">
-            <Field label="Weerlocatie">
-              <select
-                value={settings.locationMode}
-                onChange={(event) =>
-                  updateSettings({ locationMode: event.target.value as typeof settings.locationMode })
+              <Rij label="Handtekening" onClick={() => duw({ id: "handtekening" })} />
+            </Kaart>
+          </Scherm>
+        );
+      case "gmail-koppeling":
+        return (
+          <Scherm titel="Gmail" onTerug={terug}>
+            <Kaart>
+              <Rij label="Account" waarde={verbinding?.email ?? "Nog geen koppeling"} pijl={false} />
+              <Rij
+                label="Status"
+                waarde={
+                  verbinding
+                    ? verbinding.status === "connected"
+                      ? "Gekoppeld"
+                      : "Opnieuw koppelen"
+                    : "Niet gekoppeld"
                 }
-                className={inputClass}
-              >
-                <option value="auto">Detecteer waar ik ben</option>
-                <option value="city">Gebruik een stad</option>
-              </select>
-              {settings.locationMode === "city" ? (
-                <input
-                  value={settings.city}
-                  placeholder="Stadsnaam"
-                  onChange={(event) => updateSettings({ city: event.target.value })}
-                  className={`${inputClass} mt-2`}
-                />
-              ) : null}
-            </Field>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function AgentsSection({
-  server,
-  selectedProvider,
-  onSelectProvider,
-  apiKey,
-  setApiKey,
-  model,
-  setModel,
-  providerEnabled,
-  setProviderEnabled,
-  saving,
-  onSaveProvider,
-}: {
-  server: ServerSettings | null;
-  selectedProvider: string;
-  onSelectProvider: (v: string) => void;
-  apiKey: string;
-  setApiKey: (v: string) => void;
-  model: string;
-  setModel: (v: string) => void;
-  providerEnabled: boolean;
-  setProviderEnabled: (v: boolean) => void;
-  saving: boolean;
-  onSaveProvider: () => void;
-}) {
-  const provider = server?.providers?.[selectedProvider] || { apiKeySet: false, model: "", enabled: false };
-  const defaults = PROVIDER_DEFAULTS[selectedProvider] || { model: "", placeholder: "sk-…" };
-
-  return (
-    <section>
-      <SectionTitle
-        title="Agent"
-        hint="Kies een AI-provider en configureer de API-sleutel en model. De sleutels worden alleen op de server opgeslagen."
-      />
-      <div className="space-y-5">
-        <Field label="Provider">
-          <select
-            value={selectedProvider}
-            onChange={(event) => onSelectProvider(event.target.value)}
-            className={inputClass}
-          >
-            {PROVIDER_OPTIONS.map((opt) => (
-              <option key={opt.id} value={opt.id}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-
-        <Field label="API-sleutel">
-          <div className="flex gap-2">
-            <input
-              type="password"
-              value={apiKey}
-              onChange={(event) => setApiKey(event.target.value)}
-              placeholder={provider.apiKeySet ? "••••••••••••" : defaults.placeholder}
-              autoComplete="off"
-              className={inputClass}
-            />
-            <button type="button" onClick={onSaveProvider} disabled={saving} className={primaryClass}>
-              Opslaan
-            </button>
-          </div>
-          <Status dot={provider.apiKeySet === true} label={provider.apiKeySet ? "Sleutel aanwezig" : "Nog geen sleutel"} />
-        </Field>
-
-        <Field label="Model">
-          <div className="flex gap-2">
-            <input value={model} onChange={(event) => setModel(event.target.value)} className={inputClass} />
-            <button type="button" onClick={onSaveProvider} disabled={saving} className={primaryClass}>
-              Opslaan
-            </button>
-          </div>
-          <p className="mt-1.5 text-[12px] text-[var(--faint)]">Bijv. {defaults.model} of een eigen model-ID.</p>
-        </Field>
-
-        <Field label="Actief">
-          <div className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={providerEnabled}
-              onChange={(event) => setProviderEnabled(event.target.checked)}
-              className="h-4 w-4 rounded border-[var(--line)] bg-[var(--bg)] text-[var(--accent)] focus:ring-[var(--accent)]"
-            />
-            <span className="text-[14px] text-[var(--ink)]">{providerEnabled ? "Actief" : "Inactief"}</span>
-          </div>
-        </Field>
-      </div>
-    </section>
-  );
-}
-
-function ConnectionsSection({
-  server,
-  gmailToken,
-  setGmailToken,
-  signature,
-  setSignature,
-  saving,
-  zonderTitel = false,
-  onDisconnect,
-  onSaveGmail,
-  onSaveSignature,
-}: {
-  server: ServerSettings | null;
-  gmailToken: string;
-  setGmailToken: (v: string) => void;
-  signature: string;
-  setSignature: (v: string) => void;
-  saving: boolean;
-  /** In "Mail & AI" staat de kop al boven dit blok. */
-  zonderTitel?: boolean;
-  onDisconnect: () => void;
-  onSaveGmail: () => void;
-  onSaveSignature: () => void;
-}) {
-  const connection = server?.gmail.connection ?? null;
-  // Zoals bij een binnenkomende HTML-mail: eerst klikken, anders scrolt de
-  // pagina niet meer zodra je met je vinger over het veld gaat.
-  const [vakActief, setVakActief] = useState(false);
-  const vak = useRef<HTMLTextAreaElement | null>(null);
-  return (
-    <section>
-      {zonderTitel ? null : (
-        <SectionTitle title="Verbindingen" hint="Google Agenda loopt via je Google-login. Gmail op de achtergrond heeft een apart server-token nodig." />
-      )}
-      <div className="space-y-4">
-        <div className="rounded-2xl border border-[var(--line)] px-4 py-3">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-[14px] font-semibold max-md:text-[15px]">Google Agenda</p>
-              <p className="mt-0.5 text-[13px] text-[var(--muted)] max-md:text-[14px]">Agenda lezen via je Google-account.</p>
+                pijl={false}
+              />
+              <Rij label="Scope" waarde="gmail.modify" pijl={false} />
+            </Kaart>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              {verbinding ? (
+                <button type="button" onClick={() => void ontkoppelGmail()} disabled={saving} className={primaryClass}>
+                  Ontkoppelen
+                </button>
+              ) : (
+                <a href="/api/gmail/connect" className={`${primaryClass} inline-block text-center no-underline`}>
+                  Koppelen
+                </a>
+              )}
+              {saving ? <span className="text-[13px] text-[var(--muted)]">Bezig…</span> : null}
             </div>
-            <Status dot={server?.calendar.configured === true} label={server?.calendar.configured ? "Gekoppeld" : "Niet geconfigureerd"} />
-          </div>
-          {!server?.calendar.configured ? (
-            <p className="mt-2 text-[12px] leading-5 text-[var(--muted)]">
-              Zet AUTH_GOOGLE_ID en AUTH_GOOGLE_SECRET in .env.local, log daarna opnieuw in met Google.
+            <p className="mt-3 text-[13px] leading-5 text-[var(--muted)]">
+              Lezen, archiveren en verwijderen. Het token wordt versleuteld op de server bewaard en nooit naar de
+              browser gestuurd.
             </p>
-          ) : null}
-        </div>
-
-        <div className="rounded-2xl border border-[var(--line)] px-4 py-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-[14px] font-semibold max-md:text-[15px]">Gmail</p>
-              <p className="mt-0.5 truncate text-[13px] text-[var(--muted)]">
-                {connection ? connection.email : "Alleen-lezen koppeling met je Gmail-inbox."}
+            {verbinding?.status === "needs_reconnect" ? (
+              <p className="mt-2 text-[13px] leading-5 text-[var(--danger)]">
+                De toestemming is ingetrokken of de verbinding werkt niet meer. Koppel opnieuw om verder te gaan.
               </p>
-            </div>
-            <Status
-              dot={connection?.status === "connected"}
-              label={connection ? "Gekoppeld" : "Niet gekoppeld"}
-            />
-          </div>
-
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {connection ? (
-              <button type="button" onClick={onDisconnect} disabled={saving} className={primaryClass}>
-                Ontkoppelen
-              </button>
-            ) : (
-              <a href="/api/gmail/connect" className={`${primaryClass} inline-block text-center no-underline`}>
-                Gmail koppelen
-              </a>
-            )}
-            <span className="text-[12px] text-[var(--muted)]">scope: gmail.modify</span>
-          </div>
-
-          <p className="mt-2 text-[12px] leading-5 text-[var(--muted)]">
-            Lezen, archiveren en verwijderen. De refresh token wordt versleuteld op de server bewaard en nooit naar de browser gestuurd.
-          </p>
-          {server?.gmail.redirectUri ? (
-            <p className="mt-1 break-all text-[11px] leading-5 text-[var(--muted)]">
-              Redirect URI: <span className="font-mono">{server.gmail.redirectUri}</span>
-            </p>
-          ) : null}
-          {connection?.status === "needs_reconnect" ? (
-            <p className="mt-2 text-[12px] leading-5 text-[var(--danger)]">
-              De toestemming is ingetrokken of de verbinding werkt niet meer. Koppel opnieuw om verder te gaan.
-            </p>
-          ) : null}
-        </div>
-
-        <div className="rounded-2xl border border-[var(--line)] px-4 py-3">
-          <p className="text-[14px] font-semibold">E-mailhandtekening</p>
-          <div className="mt-3">
+            ) : null}
+            {server?.gmail.redirectUri ? (
+              <p className="mt-2 break-all text-[11px] leading-5 text-[var(--muted)]">
+                Redirect URI: <span className="font-mono">{server.gmail.redirectUri}</span>
+              </p>
+            ) : null}
+          </Scherm>
+        );
+      case "handtekening":
+        return (
+          <Scherm titel="Handtekening" onTerug={terug}>
             <div className="relative">
               <textarea
                 ref={vak}
                 value={signature}
                 onChange={(event) => setSignature(event.target.value)}
                 onFocus={() => setVakActief(true)}
-                onBlur={() => setVakActief(false)}
+                onBlur={() => {
+                  setVakActief(false);
+                  void slaHandtekeningOp();
+                }}
                 rows={5}
                 aria-label="Handtekening (HTML)"
                 placeholder={'<p>Met vriendelijke groet,<br/>Je naam</p>'}
@@ -707,13 +450,9 @@ function ConnectionsSection({
                 </button>
               )}
             </div>
-            {/* Zoals hij onder een mail komt te staan, zodat je meteen ziet wat
-                er verstuurd wordt. */}
             {signature.trim() ? (
               <div className="mt-3 rounded-xl border border-[var(--line)] px-3 py-2">
                 <p className="text-[11px] font-semibold tracking-[0.14em] text-[var(--muted)] uppercase">Voorbeeld</p>
-                {/* De handtekening is vaak breder dan de kaart: hij houdt zijn
-                    eigen breedte en je veegt er horizontaal doorheen. */}
                 <div className="mt-1 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   <div
                     className="handtekening w-max text-[14px] leading-6 text-[var(--ink)] [&_img]:max-w-[190px]"
@@ -722,128 +461,454 @@ function ConnectionsSection({
                 </div>
               </div>
             ) : null}
-            <button type="button" onClick={onSaveSignature} disabled={saving} className={`${primaryClass} mt-3`}>
-              Handtekening opslaan
-            </button>
+            <p className="mt-3 text-[12px] text-[var(--muted)]">
+              {signature === (server?.email.signature ?? "") ? "Opgeslagen." : "Wordt opgeslagen als je het veld verlaat."}
+            </p>
+          </Scherm>
+        );
+      case "weergave":
+        return (
+          <Scherm titel="Weergave" onTerug={terug}>
+            <Kaart>
+              <Rij
+                label="Weergave"
+                waarde={THEMA_OPTIES.find((optie) => optie.id === settings.theme)?.label ?? "Systeem"}
+                onClick={() => duw({ id: "weergave-keuze" })}
+              />
+              <Rij label="Temperatuur" waarde={settings.units === "c" ? "Celsius" : "Fahrenheit"} onClick={() => duw({ id: "temperatuur-keuze" })} />
+              <Rij
+                label="Weerlocatie"
+                waarde={settings.locationMode === "auto" ? "Detecteer waar ik ben" : settings.city || "Gebruik een stad"}
+                onClick={() => duw({ id: "weerlocatie-keuze" })}
+              />
+            </Kaart>
+          </Scherm>
+        );
+      case "weergave-keuze":
+        return (
+          <Scherm titel="Weergave" onTerug={terug}>
+            <Kaart>
+              {THEMA_OPTIES.map((optie) => (
+                <KeuzeRij
+                  key={optie.id}
+                  label={optie.label}
+                  gekozen={settings.theme === optie.id}
+                  onClick={() => updateSettings({ theme: optie.id })}
+                />
+              ))}
+            </Kaart>
+          </Scherm>
+        );
+      case "temperatuur-keuze":
+        return (
+          <Scherm titel="Temperatuur" onTerug={terug}>
+            <Kaart>
+              <KeuzeRij
+                label="Celsius"
+                gekozen={settings.units === "c"}
+                onClick={() => updateSettings({ units: "c" })}
+              />
+              <KeuzeRij
+                label="Fahrenheit"
+                gekozen={settings.units === "f"}
+                onClick={() => updateSettings({ units: "f" })}
+              />
+            </Kaart>
+          </Scherm>
+        );
+      case "weerlocatie-keuze":
+        return (
+          <Scherm titel="Weerlocatie" onTerug={terug}>
+            <Kaart>
+              <KeuzeRij
+                label="Detecteer waar ik ben"
+                gekozen={settings.locationMode === "auto"}
+                onClick={() => updateSettings({ locationMode: "auto" })}
+              />
+              <KeuzeRij
+                label="Gebruik een stad"
+                gekozen={settings.locationMode === "city"}
+                onClick={() => updateSettings({ locationMode: "city" })}
+              />
+            </Kaart>
+            {settings.locationMode === "city" ? (
+              <div className="mt-5">
+                <Field label="Stad">
+                  <input
+                    value={settings.city}
+                    placeholder="Stadsnaam"
+                    onChange={(event) => updateSettings({ city: event.target.value })}
+                    className={inputClass}
+                  />
+                </Field>
+              </div>
+            ) : null}
+          </Scherm>
+        );
+      case "agents":
+        return (
+          <Scherm titel="Agents" onTerug={terug}>
+            <Kaart>
+              <Rij label="Provider" waarde={providerLabel} onClick={() => duw({ id: "provider-keuze" })} />
+            </Kaart>
+          </Scherm>
+        );
+      case "provider-keuze": {
+        const provider = server?.providers?.[selectedProvider];
+        const defaults = PROVIDER_DEFAULTS[selectedProvider];
+        return (
+          <Scherm titel="Provider" onTerug={terug}>
+            <Kaart>
+              {PROVIDER_OPTIONS.map((optie) => (
+                <KeuzeRij
+                  key={optie.id}
+                  label={optie.label}
+                  gekozen={selectedProvider === optie.id}
+                  onClick={() => {
+                    setSelectedProvider(optie.id);
+                    pasProviderToe(optie.id, server?.providers?.[optie.id]);
+                  }}
+                />
+              ))}
+            </Kaart>
+
+            {/* Zelfde inspringing als de rijen in de kaart erboven, met wat
+                ruimte ertussen zodat het een eigen blok lijkt. */}
+            <div className="mt-6 space-y-6 px-4">
+              <Field label="API-sleutel">
+                <div className="flex items-end gap-2">
+                  <input
+                    type="password"
+                    value={apiKey}
+                    onChange={(event) => setApiKey(event.target.value)}
+                    placeholder={provider?.apiKeySet ? "••••••••••••" : defaults?.placeholder ?? ""}
+                    autoComplete="off"
+                    className={`${inputClass} flex-1`}
+                  />
+                </div>
+                <p className="mt-1.5 text-[12px] text-[var(--muted)]">
+                  {provider?.apiKeySet ? "Sleutel aanwezig" : "Nog geen sleutel"}
+                </p>
+              </Field>
+              <Field label="Model">
+                <input
+                  value={model}
+                  onChange={(event) => setModel(event.target.value)}
+                  className={`${inputClass} ${monoClass}`}
+                  placeholder={defaults?.model ?? ""}
+                />
+              </Field>
+              <button type="button" onClick={() => void slaProviderOp()} disabled={saving} className={primaryClass}>
+                Opslaan
+              </button>
+            </div>
+          </Scherm>
+        );
+      }
+      case "status":
+        return (
+          <Scherm titel="Status" onTerug={terug}>
+            <Kaart>
+              {metrics.map((metriek) => (
+                <button
+                  key={metriek.id}
+                  type="button"
+                  onClick={() => duw({ id: "status-metric", metric: metriek.id })}
+                  className="focus-ring flex w-full items-center gap-3 px-4 py-3.5 text-left"
+                >
+                  <span
+                    aria-hidden
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ background: metriek.ok ? "var(--dot-green)" : "var(--dot-orange)" }}
+                  />
+                  <span className="min-w-0 flex-1 text-[15.5px] text-[var(--ink)] max-md:text-[16px]">{metriek.label}</span>
+                  <span className="max-w-[46%] shrink-0 truncate text-[14px] text-[var(--muted)]">{metriek.waarde}</span>
+                  <Chevron />
+                </button>
+              ))}
+            </Kaart>
+          </Scherm>
+        );
+      case "status-metric": {
+        const metriek = metrics.find((item) => item.id === pagina.metric);
+        return (
+          <Scherm titel={metriek?.label ?? "Status"} onTerug={terug}>
+            {metriek ? (
+              <Kaart>
+                <div className="flex items-center gap-2 px-4 py-3.5">
+                  <span
+                    aria-hidden
+                    className="h-2 w-2 shrink-0 rounded-full"
+                    style={{ background: metriek.ok ? "var(--dot-green)" : "var(--dot-orange)" }}
+                  />
+                  <p className="text-[15px] font-semibold text-[var(--ink)]">{metriek.waarde}</p>
+                </div>
+                <div className="px-4 py-3.5">
+                  <p className="text-[14px] leading-6 text-[var(--muted)]">{metriek.detail}</p>
+                  <p className="mt-2 text-[14px] leading-6 text-[var(--ink)]">{metriek.uitleg}</p>
+                </div>
+              </Kaart>
+            ) : null}
+          </Scherm>
+        );
+      }
+    }
+  }
+
+  function rootInhoud() {
+    return (
+      <>
+        {/* 20 px lucht boven de foto en 50 px extra tussen het e-mailadres en
+            de kaart eronder. */}
+        <div className="flex flex-col items-center pt-[52px] pb-[78px]">
+          <div className="h-[88px] w-[88px] overflow-hidden rounded-full bg-[var(--glass-bg-soft)]">
+            {account?.image && !fotoKapot ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={account.image}
+                alt=""
+                className="h-full w-full object-cover"
+                referrerPolicy="no-referrer"
+                onError={() => setFotoKapot(true)}
+              />
+            ) : (
+              <div className="grid h-full w-full place-items-center text-[28px] font-semibold text-[var(--muted)]">
+                {initialen || "?"}
+              </div>
+            )}
           </div>
+          <p className="mt-3 flex items-center gap-1.5 text-[20px] font-semibold text-[var(--ink)]">
+            {naam}
+            {/* Blauw vinkje: dit account is via Google gekoppeld en geverifieerd. */}
+            {account?.email ? <Verified /> : null}
+          </p>
+          {account?.email ? <p className="mt-0.5 text-[13px] text-[var(--muted)]">{account.email}</p> : null}
         </div>
-      </div>
-    </section>
-  );
-}
 
-function ServerSection({
-  server,
-  koppelingen,
-}: {
-  server: ServerSettings | null;
-  /** De koppelingen staan in hetzelfde blok, onder de kop. */
-  koppelingen?: React.ReactNode;
-}) {
-  return (
-    <section>
-      <SectionTitle title="Mail" hint="De koppeling met Gmail, je agenda en de handtekening onder je mails." />
-      <div className="space-y-5">
-        {koppelingen}
-      </div>
-    </section>
-  );
-}
+        <Kaart>
+          <MenuRij icoon="user" label="Account" onClick={() => duw({ id: "account" })} />
+          <MenuRij icoon="display" label="Weergave" onClick={() => duw({ id: "weergave" })} />
+          <MenuRij icoon="agent" label="Agents" onClick={() => duw({ id: "agents" })} />
+          <MenuRij icoon="status" label="Status" onClick={() => duw({ id: "status" })} />
+        </Kaart>
+      </>
+    );
+  }
 
-/**
- * Waar de gegevens staan en wie de agent mag starten. Los van de mail zelf: dit
- * gaat over de server, niet over de inhoud.
- */
-function OpslagSection({ server }: { server: ServerSettings | null }) {
-  const supabase = server?.supabase;
-  const klaar = supabase?.configured === true;
-  const tabellen = [supabase?.agentStateReady, supabase?.settingsReady, supabase?.userStateReady];
-  const tabellenKlaar = tabellen.every(Boolean);
-  const gmailKlaar = supabase?.gmailReady === true;
-  const bucketKlaar = supabase?.scanBucketReady === true;
+  function openModal(soort: "naam" | "roepnaam") {
+    setConcept(soort === "naam" ? profiel.emailName : profiel.displayName);
+    setModal(soort);
+  }
 
   return (
-    <section>
-      <SectionTitle title="Opslag & cron" hint="Waar de gegevens staan en wie de agent mag starten." />
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Tegel
-          label="SUPABASE"
-          waarde={klaar ? "Verbonden" : "Niet geconfigureerd"}
-          detail={klaar ? "Gegevens blijven bewaard tussen runs" : supabase?.missing.join(", ") || "Sleutels ontbreken"}
-          ok={klaar}
-        />
-        <Tegel
-          label="TABELLEN"
-          waarde={tabellenKlaar ? "Aanwezig" : "Ontbreken"}
-          detail={tabellenKlaar ? "dw_agent_state · dw_agent_settings · dw_user_state" : "Draai de migraties uit supabase/"}
-          ok={tabellenKlaar}
-        />
-        <Tegel
-          label="GMAIL"
-          waarde={gmailKlaar ? "Tabellen aanwezig" : "Tabellen ontbreken"}
-          detail={gmailKlaar ? "Berichten, imports en voorstellen" : "Draai supabase/migrate-gmail.sql"}
-          ok={gmailKlaar}
-        />
-        <Tegel
-          label="SCANS"
-          waarde={bucketKlaar ? "Bucket aanwezig" : "Geen bucket"}
-          detail="Voor geüploade factuurfoto's"
-          ok={bucketKlaar}
-        />
-        <Tegel
-          label="CRON"
-          waarde={server?.cronSecret ? "Beveiligd" : "Open in ontwikkeling"}
-          detail={server?.cronSecret ? "Alleen met het juiste token" : "Zet CRON_SECRET in .env.local"}
-          ok={server?.cronSecret === true}
-        />
-        <Tegel
-          label="SESSIE"
-          waarde={server?.auth.secretSet ? "Ondertekend" : "Geen AUTH_SECRET"}
-          detail={server?.auth.url ?? "AUTH_URL niet gezet"}
-          ok={server?.auth.secretSet === true}
-        />
-      </div>
+    <div className={`${PAGINA_VAK} overflow-x-clip`}>
+      <motion.div
+        key={huidig ? `${huidig.id}-${"metric" in huidig ? huidig.metric : ""}` : "root"}
+        initial={stapel.length === 0 ? false : { x: richting === "vooruit" ? "100%" : "-30%" }}
+        animate={{ x: 0 }}
+        transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
+      >
+        {inhoud(huidig)}
+        {notice ? (
+          <p className="mt-4 rounded-xl bg-[var(--blue-soft)] px-3 py-2 text-[13px] text-[var(--blue)]">{notice}</p>
+        ) : null}
+      </motion.div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border border-[var(--line)] px-4 py-3 text-[12px] text-[var(--muted)]">
-        <span className="font-semibold text-[var(--ink)]">Agentschema</span>
-        <span className="font-mono text-[11px]">POST /api/cron/triage</span>
-        <span>·</span>
-        <span className="font-mono text-[11px]">Authorization: Bearer &lt;CRON_SECRET&gt;</span>
-      </div>
-    </section>
-  );
-}
-
-/** Eén statuskaartje: label, stand en een regel uitleg. */
-function Tegel({ label, waarde, detail, ok }: { label: string; waarde: string; detail: string; ok: boolean }) {
-  return (
-    <div
-      className="rounded-2xl border px-4 py-3"
-      // Een lichte tint van dezelfde kleur als het lampje: zo lees je in één
-      // oogopslag wat er wel en niet staat, zonder extra iconen.
-      style={{
-        borderColor: ok ? "color-mix(in srgb, var(--dot-green) 26%, var(--line))" : "color-mix(in srgb, var(--dot-orange) 34%, var(--line))",
-        background: ok ? "color-mix(in srgb, var(--dot-green) 6%, transparent)" : "color-mix(in srgb, var(--dot-orange) 7%, transparent)",
-      }}
-    >
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-[10.5px] font-semibold tracking-[0.14em] text-[var(--muted)]">{label}</p>
-        <span
-          aria-hidden
-          className="h-1.5 w-1.5 shrink-0 rounded-full"
-          style={{ background: ok ? "var(--dot-green)" : "var(--dot-orange)" }}
-        />
-      </div>
-      <p className="mt-1 text-[14px] font-semibold text-[var(--ink)]">{waarde}</p>
-      <p className="mt-0.5 text-[12px] leading-5 text-[var(--muted)]">{detail}</p>
+      <Modal
+        open={modal !== null}
+        onOpenChange={(open) => {
+          if (!open) setModal(null);
+        }}
+        title={modal === "naam" ? "Volledige naam" : "Roepnaam"}
+        beschrijving={
+          modal === "naam" ? "Zo onderteken je je mails." : "Zo spreekt de app je aan."
+        }
+      >
+        <div className="pt-2">
+          <Field label={modal === "naam" ? "Volledige naam (voor e-mail)" : "Roepnaam"}>
+            <input
+              autoFocus
+              value={concept}
+              onChange={(event) => setConcept(event.target.value)}
+              onBlur={() => void slaProfielOp()}
+              placeholder={modal === "naam" ? "John Doe" : "John"}
+              aria-label={modal === "naam" ? "Volledige naam" : "Roepnaam"}
+              className={inputClass}
+            />
+          </Field>
+        </div>
+      </Modal>
     </div>
   );
 }
 
-/** Klein kopje boven een groep velden, zoals in de statuskaartjes. */
-function Gruppekop({ children }: { children: React.ReactNode }) {
+/** Kop van een ingeschoven scherm: glazen terugknop links, titel ernaast. */
+function Scherm({ titel, onTerug, children }: { titel: string; onTerug: () => void; children: React.ReactNode }) {
   return (
-    <p className="text-[10.5px] font-semibold tracking-[0.14em] text-[var(--muted)] uppercase">{children}</p>
+    <>
+      {/* Drie gelijke kolommen: de terugknop links, de titel precies in het
+          midden van de pagina, rechts een lege kolom van dezelfde breedte. */}
+      {/* 36 px onder de titel: de kaart begint daarmee 20 px lager dan eerst. */}
+      <div className="mb-9 grid grid-cols-[36px_1fr_36px] items-center pt-6">
+        <button
+          type="button"
+          onClick={onTerug}
+          aria-label="Terug"
+          className="glass-chip focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--ink)]"
+        >
+          <PijlKant />
+        </button>
+        <h1 className="min-w-0 truncate text-center text-[20px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
+          {titel}
+        </h1>
+        <span aria-hidden="true" />
+      </div>
+      <div>{children}</div>
+    </>
+  );
+}
+
+/** De kaart met rijen waar een haarlijn tussen staat. */
+function Kaart({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="divide-y divide-[var(--line)] overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--card)]">
+      {children}
+    </div>
+  );
+}
+
+/** Rij met icoon, label en pijl (voor het hoofdmenu). */
+function MenuRij({ icoon, label, onClick }: { icoon: NavIconNaam; label: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="focus-ring flex w-full items-center gap-3 px-4 py-3.5 text-left">
+      <span className="grid w-6 shrink-0 place-items-center text-[var(--muted)]">
+        <NavIcon name={icoon} active size={19} stroke={1.8} />
+      </span>
+      <span className="min-w-0 flex-1 truncate text-[15.5px] text-[var(--ink)] max-md:text-[16px]">{label}</span>
+      <Chevron />
+    </button>
+  );
+}
+
+/** Rij met een waarde rechts en een pijl; zonder onClick is hij stil. */
+function Rij({
+  label,
+  waarde,
+  onClick,
+  pijl = true,
+}: {
+  label: string;
+  waarde?: string;
+  onClick?: () => void;
+  pijl?: boolean;
+}) {
+  const inhoud = (
+    <>
+      <span className="min-w-0 flex-1 truncate text-[15.5px] text-[var(--ink)] max-md:text-[16px]">{label}</span>
+      {waarde ? (
+        <span className="max-w-[46%] shrink-0 truncate text-[14px] text-[var(--muted)] max-md:text-[15px]">{waarde}</span>
+      ) : null}
+      {pijl ? <Chevron /> : null}
+    </>
+  );
+  if (!onClick) {
+    return <div className="flex w-full items-center gap-3 px-4 py-3.5 text-left">{inhoud}</div>;
+  }
+  return (
+    <button type="button" onClick={onClick} className="focus-ring flex w-full items-center gap-3 px-4 py-3.5 text-left">
+      {inhoud}
+    </button>
+  );
+}
+
+/** Keuzerij: rechts een vinkje als deze optie gekozen is. */
+function KeuzeRij({ label, gekozen, onClick }: { label: string; gekozen: boolean; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="focus-ring flex w-full items-center gap-3 px-4 py-3.5 text-left">
+      <span className="min-w-0 flex-1 truncate text-[15.5px] text-[var(--ink)] max-md:text-[16px]">{label}</span>
+      {gekozen ? <Vinkje /> : null}
+    </button>
+  );
+}
+
+/** Blauw vinkje achter de naam: het account is via Google geverifieerd. */
+function Verified() {
+  return (
+    <span
+      className="inline-grid h-[17px] w-[17px] shrink-0 place-items-center rounded-full bg-[var(--blue)] text-white"
+      aria-label="Geverifieerd Google-account"
+      title="Geverifieerd Google-account"
+    >
+      <svg
+        width="10"
+        height="10"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="3.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="m5 12.5 4.5 4.5L19 7" />
+      </svg>
+    </span>
+  );
+}
+
+function Chevron() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="shrink-0 text-[var(--faint)]"
+    >
+      <path d="m9 5 7 7-7 7" />
+    </svg>
+  );
+}
+
+function PijlKant() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m15 5-7 7 7 7" />
+    </svg>
+  );
+}
+
+function Vinkje() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="shrink-0 text-[var(--ink)]"
+    >
+      <path d="m5 12.5 4.5 4.5L19 7" />
+    </svg>
   );
 }
 
@@ -856,24 +921,12 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-function Status({ dot, label }: { dot: boolean; label: string }) {
-  return (
-    <span className="flex shrink-0 items-center gap-1.5 text-[13px] font-semibold">
-      <span className={`h-1.5 w-1.5 rounded-full ${dot ? "bg-[var(--dot-green)]" : "bg-[var(--faint)]"}`} />
-      {label}
-    </span>
-  );
-}
-
 // Zelfde veldstijl als de agenda-sheet: alleen een lijn onder het veld.
 const inputClass = "veld-underline h-9 px-0 py-0 text-[15px] text-ink";
-const areaClass = "veld-underline px-0 py-2 text-[15px] text-ink";
+/** Modelnamen lees je het beste in een vaste breedte, net als de HTML. */
+const monoClass = "font-[Courier_New,Courier,monospace]";
 /** HTML lees je het beste in een vaste breedte, twee maten kleiner dan de rest. */
 const htmlAreaClass =
-  // `!` omdat de mobiele regel alle invulvelden op 16 px zet (tegen inzoomen);
-  // dit veld moet juist klein blijven.
   "veld-underline px-0 py-2 font-[Courier_New,Courier,monospace] !text-[13px] leading-[1.55] text-ink";
-
-// Zelfde knop als in de andere sheets en op de kaarten.
 const primaryClass =
   "btn-primary focus-ring shrink-0 rounded-full px-4 py-2 text-[13px] font-semibold disabled:opacity-60";
