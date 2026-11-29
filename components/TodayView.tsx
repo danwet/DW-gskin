@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, animate, motion, useMotionValue, useTransform } from "framer-motion";
+import { AnimatePresence, animate, motion, useMotionValue, useMotionValueEvent, useTransform } from "framer-motion";
 
 import { AgendaPanel } from "./AgendaPanel";
 import { startOfLogicalDay } from "@/lib/day-boundary";
@@ -225,6 +225,11 @@ export function TodayView() {
   });
   const sluierOpacity = useTransform(paneelVoortgang, [0, 1], [0, 0.22]);
   const sluierBlur = useTransform(paneelVoortgang, (waarde) => `blur(${(waarde * 2.2).toFixed(2)}px)`);
+  // De vaste strook bovenin (veilige marge op iOS) hangt buiten dit component en
+  // kleurt mee via een CSS-variabele, zodat hij net zo meebeweegt als de sluier.
+  useMotionValueEvent(paneelVoortgang, "change", (waarde) => {
+    document.documentElement.style.setProperty("--paneel-donker", waarde.toFixed(3));
+  });
 
   /**
    * Op mobiel moet de zijbalk eerst dichtglijden voordat een agendascherm opent;
