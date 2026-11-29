@@ -24,7 +24,7 @@ export function SchermKop({
     <div
       // `-mt-3`: de kop begint precies bovenaan het scrollvlak, zodat hij bij
       // scrollen meteen blijft staan en niet eerst nog een stukje meeschuift.
-      className={`z-20 -mx-6 px-6 pt-4 pb-3 md:-mx-8 md:px-8 ${
+      className={`relative z-20 -mx-6 px-6 pt-4 pb-3 md:-mx-8 md:px-8 ${
         plakkerig ? "sticky top-0 -mt-3 md:-mt-14" : "shrink-0"
       }`}
     >

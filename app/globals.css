@@ -1549,6 +1549,7 @@ button.menubalk-tab {
   :root {
     --nav-ruimte: calc(var(--nav-hoogte) + var(--nav-onder) + 0.75rem);
     /* Ruim boven de menubalk, niet er tegenaan. */
-    --fab-onder: calc(var(--nav-hoogte) + var(--nav-onder) + 0.75rem);
+    /* 8 px minder onderafstand: door de 1,21-zoom is dat 10 px op het scherm. */
+    --fab-onder: calc(var(--nav-hoogte) + var(--nav-onder) + 0.75rem - 8px);
   }
 }
