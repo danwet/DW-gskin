@@ -1508,6 +1508,18 @@ button.menubalk-tab {
   font-weight: 700;
 }
 
+/* Alle actieknoppen op een telefoon 10% groter; de menubalk onderaan blijft
+   zoals hij is. `zoom` schaalt ook de plek in de rij, zodat knoppen niet over
+   elkaar heen gaan staan. */
+@media (max-width: 767px) {
+  .btn-primary,
+  .btn-secondary,
+  .glass-chip,
+  .glas-selectie {
+    zoom: 1.1;
+  }
+}
+
 @media (max-width: 767px) {
   :root {
     --nav-ruimte: calc(var(--nav-hoogte) + var(--nav-onder) + 0.75rem);
