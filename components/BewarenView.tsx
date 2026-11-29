@@ -9,6 +9,16 @@ import { PageTitle } from "./PageTitle";
 import { PAGINA_VAK } from "@/lib/page-layout";
 
 export function BewarenView() {
+  return (
+    <div className={PAGINA_VAK}>
+      <PageTitle eyebrow="Bewaarde berichten" title="Apartgezet" />
+      <BewaarLijst />
+    </div>
+  );
+}
+
+/** De lijst met maandgroepen, zodat de Focus-pagina hem ook kan tonen. */
+export function BewaarLijst() {
   const inbox = useInbox();
   const [selected, setSelected] = useState<MailAssessment | null>(null);
   const now = new Date();
@@ -31,13 +41,12 @@ export function BewarenView() {
   }
 
   return (
-    <div className={PAGINA_VAK}>
+    <>
         {inbox.notice ? (
           <div className="glass-float fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-2xl px-4 py-2.5 text-[13px] text-[var(--ink)]">
             {inbox.notice}
           </div>
         ) : null}
-      <PageTitle eyebrow="Bewaarde berichten" title="Apartgezet" />
 
       {inbox.loading ? (
         <div aria-hidden="true">
@@ -107,6 +116,6 @@ export function BewarenView() {
           onError={inbox.setNotice}
         />
       ) : null}
-    </div>
+    </>
   );
 }

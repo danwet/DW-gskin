@@ -1333,9 +1333,9 @@ html.glas-safari .glas-balk {
   bottom: var(--nav-onder);
   transform: translateX(-50%);
   z-index: 30;
-  /* Vijf keuzes naast elkaar: op een telefoon de volle breedte minus de
-     kantlijn, op een breder scherm houdt hij zijn maat. */
-  width: min(26rem, calc(100vw - 1.5rem));
+  /* Drie keuzes naast elkaar: een stuk smaller dan de volle breedte, met op
+     heel smalle schermen nog de kantlijn als grens. */
+  width: min(18rem, calc(100vw - 1.5rem));
 }
 
 /* Tekst die niet past vervaagt naar rechts in plaats van af te breken met

@@ -6,6 +6,8 @@ import { Modal } from "@/components/kit/modal";
 import { NavIcon, type NavIconNaam } from "@/components/nav-iconen";
 import { PAGINA_VAK } from "@/lib/page-layout";
 import { useApp } from "./AppProvider";
+import { VerwerkteLijst } from "./HandledView";
+import { VerifiedBadge } from "./VerifiedBadge";
 import { opschonenHandtekening } from "@/lib/handtekening";
 
 type ProviderId = "openai" | "anthropic" | "gemini" | "openrouter";
@@ -63,7 +65,8 @@ type Pagina =
   | { id: "agents" }
   | { id: "provider-keuze" }
   | { id: "status" }
-  | { id: "status-metric"; metric: string };
+  | { id: "status-metric"; metric: string }
+  | { id: "verwerkt" };
 
 const PROVIDER_OPTIONS: { id: string; label: string }[] = [
   { id: "openai", label: "OpenAI (ChatGPT)" },
@@ -391,6 +394,7 @@ export function InstellingenView() {
     agents: "Agents",
     "provider-keuze": "Provider",
     status: "Status",
+    verwerkt: "Verwerkt",
   };
 
   function inhoud(pagina: Pagina | null) {
@@ -402,9 +406,14 @@ export function InstellingenView() {
             <Kaart>
               <Rij label="Volledige naam" waarde={profiel.emailName} onClick={() => openModal("naam")} />
               <Rij label="Roepnaam" waarde={profiel.displayName} onClick={() => openModal("roepnaam")} />
-              <Rij label="Google Agenda" waarde={account?.name ?? "Niet gekoppeld"} pijl={false} />
-              <Rij label="Gmail" waarde={account?.name ?? "Niet gekoppeld"} onClick={() => duw({ id: "gmail" })} />
             </Kaart>
+            {/* De koppelingen staan in hun eigen kaart, los van je naam. */}
+            <div className="mt-4">
+              <Kaart>
+                <Rij label="Google Agenda" waarde={account?.name ?? "Niet gekoppeld"} pijl={false} />
+                <Rij label="Google Mail" waarde={account?.name ?? "Niet gekoppeld"} onClick={() => duw({ id: "gmail" })} />
+              </Kaart>
+            </div>
           </Scherm>
         );
       case "gmail":
@@ -677,6 +686,18 @@ export function InstellingenView() {
                 </button>
               ))}
             </Kaart>
+            {/* Onder de statussen, als laatste keuze in het rijtje. */}
+            <div className="mt-4">
+              <Kaart>
+                <MenuRij icoon="done" label="Verwerkt" onClick={() => duw({ id: "verwerkt" })} />
+              </Kaart>
+            </div>
+          </Scherm>
+        );
+      case "verwerkt":
+        return (
+          <Scherm titel="Verwerkt" onTerug={terug}>
+            <VerwerkteLijst />
           </Scherm>
         );
       case "status-metric": {
@@ -730,7 +751,7 @@ export function InstellingenView() {
           <p className="mt-3 flex items-center gap-1.5 text-[20px] font-semibold text-[var(--ink)]">
             {naam}
             {/* Blauw vinkje: dit account is via Google gekoppeld en geverifieerd. */}
-            {account?.email ? <Verified /> : null}
+            {account?.email ? <VerifiedBadge /> : null}
           </p>
           {account?.email ? <p className="mt-0.5 text-[13px] text-[var(--muted)]">{account.email}</p> : null}
         </div>
@@ -878,31 +899,6 @@ function KeuzeRij({ label, gekozen, onClick }: { label: string; gekozen: boolean
       <span className="min-w-0 flex-1 truncate text-[15.5px] text-[var(--ink)] max-md:text-[16px]">{label}</span>
       {gekozen ? <Vinkje /> : null}
     </button>
-  );
-}
-
-/** Blauw vinkje achter de naam: het account is via Google geverifieerd. */
-function Verified() {
-  return (
-    <span
-      className="inline-grid h-[17px] w-[17px] shrink-0 place-items-center rounded-full bg-[var(--blue)] text-white"
-      aria-label="Geverifieerd Google-account"
-      title="Geverifieerd Google-account"
-    >
-      <svg
-        width="10"
-        height="10"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="3.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="m5 12.5 4.5 4.5L19 7" />
-      </svg>
-    </span>
   );
 }
 

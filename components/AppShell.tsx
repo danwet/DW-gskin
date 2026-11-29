@@ -16,14 +16,13 @@ import { PaymentModal } from "./PaymentModal";
 import { BrandMark } from "./BrandMark";
 import { MobieleMenuBar } from "./MobieleMenuBar";
 import { GearIcon, NavIcon, PanelIcon } from "./nav-iconen";
+import { VerifiedBadge } from "./VerifiedBadge";
 
 // De agent heeft een eigen scherm en staat in het instellingenmenu, niet meer
 // in de navigatie zelf.
 const NAV = [
   { href: "/", label: "Focus", icon: "home" as const },
   { href: "/scan", label: "Scannen", icon: "scan" as const },
-  { href: "/bewaren", label: "Apart", icon: "save" as const },
-  { href: "/afgehandeld", label: "Verwerkt", icon: "done" as const },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -118,6 +117,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       accountLabel={accountLabel}
       email={account?.email}
       initial={initial}
+      image={account?.image ?? null}
       settingsTheme={settings.theme}
       syncProgress={syncProgress}
       pinned={pinned}
@@ -229,6 +229,7 @@ function SidebarContent({
   accountLabel,
   email,
   initial,
+  image,
   settingsTheme,
   syncProgress,
   pinned,
@@ -239,6 +240,7 @@ function SidebarContent({
   accountLabel: string;
   email: string | undefined;
   initial: string;
+  image: string | null;
   settingsTheme: string;
   syncProgress: SyncProgressView | null;
   pinned: boolean;
@@ -317,30 +319,48 @@ function SidebarContent({
             </div>
           </div>
         ) : null}
+        {/* Instellingen als gewone menukeuze boven je naam, zoals de andere
+            keuzes in de navigatie. */}
+        <Link
+          href="/instellingen"
+          onClick={(event) => {
+            onNavigate();
+            // Al in de instellingen: terug naar het hoogste niveau.
+            if (pathname.startsWith("/instellingen")) {
+              event.preventDefault();
+              window.dispatchEvent(new Event("dw:instellingen-naar-boven"));
+            }
+          }}
+          aria-current={pathname.startsWith("/instellingen") ? "page" : undefined}
+          className={`focus-ring relative flex items-center gap-3 rounded-full py-2.5 pr-3 pl-5 text-[14px] max-md:text-[16px] !font-semibold whitespace-nowrap transition-colors ${
+            pathname.startsWith("/instellingen")
+              ? "btn-primary menu-actief !text-[var(--ink)]"
+              : "segment-hover text-[var(--muted)] hover:text-[var(--ink)]/85"
+          }`}
+        >
+          <GearIcon size={18} />
+          Instellingen
+        </Link>
+
         <div className="flex items-center gap-2.5 rounded-xl px-2 py-1.5">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[var(--ink)] text-[13px] font-semibold text-[var(--surface)]">
-            {initial}
+          <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full bg-[var(--ink)] text-[13px] font-semibold text-[var(--surface)]">
+            {image ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={image} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" />
+            ) : (
+              initial
+            )}
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[14px] font-medium leading-tight max-md:text-[15px]">{accountLabel || "Account"}</span>
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate text-[14px] font-medium leading-tight max-md:text-[15px]">{accountLabel || "Account"}</span>
+              {accountLabel ? <VerifiedBadge size={14} /> : null}
+            </span>
             <span className="block truncate text-[12px] text-[var(--muted)] max-md:text-[13px]">{email || "Geen e-mail"}</span>
           </span>
-          <Link
-            href="/instellingen"
-            onClick={(event) => {
-              onNavigate();
-              // Al in de instellingen: terug naar het hoogste niveau.
-              if (pathname.startsWith("/instellingen")) {
-                event.preventDefault();
-                window.dispatchEvent(new Event("dw:instellingen-naar-boven"));
-              }
-            }}
-            aria-label="Instellingen openen"
-            className="focus-ring relative z-10 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[var(--muted)] hover:bg-[var(--glass-bg-soft)]"
-          >
-            <GearIcon />
-          </Link>
         </div>
+
+
 
         <form action={signOutOfDashboard} className="mt-2 px-1">
           {/* Gecentreerd onder het accountblok, in de zijbalk en in de lade. */}

@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { motion } from "framer-motion";
+import { PAGINA_VAK } from "@/lib/page-layout";
 import {
   enableNotifications,
   notificationPermission,
@@ -42,6 +44,10 @@ export function NotificationsBell({
   onInboxError?: (message: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  // Op een telefoon opent het belletje een eigen pagina van rechts; op een
+  // groot scherm blijft het het losse paneel naast het eiland.
+  const [mobiel, setMobiel] = useState(false);
+  const [paginaOpen, setPaginaOpen] = useState(false);
   // Een portal mag pas na de eerste render: op de server bestaat document niet.
   const [gemonteerd, setGemonteerd] = useState(false);
   useEffect(() => setGemonteerd(true), []);
@@ -51,6 +57,14 @@ export function NotificationsBell({
   const [selected, setSelected] = useState<MailAssessment | null>(null);
   const [desktop, setDesktop] = useState<NotificationPermission | "unsupported">("default");
   const [desktopWanted, setDesktopWanted] = useState(false);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const bij = () => setMobiel(mq.matches);
+    bij();
+    mq.addEventListener("change", bij);
+    return () => mq.removeEventListener("change", bij);
+  }, []);
 
   // De toestemming van de browser is de waarheid: staat hij op "granted", dan
   // zijn meldingen aan — ook als de lokale vlag ooit is blijven hangen.
@@ -140,7 +154,14 @@ export function NotificationsBell({
     <div ref={rootRef} className="relative">
       <button
         type="button"
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => {
+          if (mobiel) {
+            setOpen(false);
+            setPaginaOpen(true);
+            return;
+          }
+          setOpen((value) => !value);
+        }}
         ref={knopRef}
         aria-label={`Notificaties (${count})`}
         aria-expanded={open}
@@ -294,6 +315,107 @@ export function NotificationsBell({
 
           </div>
             </>,
+            document.body,
+          )
+        : null}
+
+      {paginaOpen && gemonteerd
+        ? createPortal(
+            <motion.div
+              initial={{ x: "100%" }}
+              animate={{ x: 0 }}
+              transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
+              className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-[var(--page)]"
+              style={{ paddingTop: "env(safe-area-inset-top)" }}
+            >
+              <div className={PAGINA_VAK}>
+                <div className="mb-4 grid grid-cols-[36px_1fr_36px] items-center pt-6">
+                  <button
+                    type="button"
+                    onClick={() => setPaginaOpen(false)}
+                    aria-label="Terug"
+                    className="glass-chip focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--ink)]"
+                  >
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="m15 5-7 7 7 7" />
+                    </svg>
+                  </button>
+                  <h1 className="min-w-0 truncate text-center text-[20px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
+                    Notificaties
+                  </h1>
+                  <span aria-hidden="true" />
+                </div>
+
+                {items.length === 0 && !showNew ? (
+                  <p className="rounded-2xl border border-[var(--line)] bg-[var(--card)] px-4 py-6 text-center text-[14px] text-[var(--muted)]">
+                    Geen notificaties.
+                  </p>
+                ) : null}
+
+                {showNew ? (
+                  <>
+                    <p className="mb-2 px-1 text-[11px] font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">
+                      {newItems.length === 1 ? "Nieuw bericht" : "Nieuwe berichten"}
+                    </p>
+                    <div className="divide-y divide-[var(--line)] overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--card)]">
+                      {newItems.map((item) => (
+                        <button
+                          key={item.conversationId}
+                          type="button"
+                          onClick={() => {
+                            setPaginaOpen(false);
+                            setFocusTab(focusTabFor(item));
+                            setSelected(item);
+                            onOpenNewItem?.(item);
+                          }}
+                          className="focus-ring flex w-full flex-col gap-0.5 px-4 py-3 text-left"
+                        >
+                          <span className="truncate text-[15px] font-semibold text-[var(--ink)]">{item.from}</span>
+                          <span className="truncate text-[13px] text-[var(--muted)]">{item.subject}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : null}
+
+                {items.length > 0 ? (
+                  <>
+                    <p className="mt-5 mb-2 px-1 text-[11px] font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">
+                      Gemiste berichten
+                    </p>
+                    <div className="divide-y divide-[var(--line)] overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--card)]">
+                      {items.map((item) => (
+                        <button
+                          key={item.conversationId}
+                          type="button"
+                          onClick={() => {
+                            setSelected(item);
+                            setPaginaOpen(false);
+                          }}
+                          className="focus-ring flex w-full flex-col gap-0.5 px-4 py-3 text-left"
+                        >
+                          <span className="truncate text-[15px] font-semibold text-[var(--ink)]">{item.from}</span>
+                          <span className="truncate text-[13px] text-[var(--muted)]">{item.subject}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                ) : null}
+
+                {showNew ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onMarkAllNewRead?.();
+                      setPaginaOpen(false);
+                    }}
+                    className="glass-chip focus-ring mt-5 w-full rounded-full px-4 py-2.5 text-[13px] font-semibold text-[var(--ink)]"
+                  >
+                    Alles markeren als gelezen
+                  </button>
+                ) : null}
+              </div>
+            </motion.div>,
             document.body,
           )
         : null}

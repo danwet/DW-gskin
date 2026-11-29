@@ -67,6 +67,16 @@ function tijd(iso: string): string {
 }
 
 export function HandledView() {
+  return (
+    <div className={PAGINA_VAK}>
+      <PageTitle eyebrow="Verwerkt" title="Verwerkte berichten" />
+      <VerwerkteLijst />
+    </div>
+  );
+}
+
+/** De lijst zelf, zodat de instellingen hem ook kunnen tonen. */
+export function VerwerkteLijst() {
   const inbox = useInbox();
   const [gekozen, setGekozen] = useState<MailAssessment | null>(null);
   const [gesprek, setGesprek] = useState<GesprekBericht[] | null>(null);
@@ -121,9 +131,7 @@ export function HandledView() {
   const antwoorden = (gesprek ?? []).filter((m) => m.fromMe);
 
   return (
-    <div className={PAGINA_VAK}>
-      <PageTitle eyebrow="Verwerkt" title="Verwerkte berichten" />
-
+    <>
       {inbox.loading ? (
         <p className="text-[14px] text-[var(--muted)]">Laden…</p>
       ) : rijen.length === 0 ? (
@@ -265,6 +273,6 @@ export function HandledView() {
           </div>
         </Modal>
       ) : null}
-    </div>
+    </>
   );
 }

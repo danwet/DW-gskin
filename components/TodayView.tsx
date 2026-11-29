@@ -15,6 +15,7 @@ import { InboxGrid } from "./InboxGrid";
 import { LegacyLoopsCard } from "./LegacyLoopsCard";
 import { ShipmentDialog, type TrailStep } from "./ShipmentDialog";
 import { TodayHeader } from "./TodayHeader";
+import { BewaarLijst } from "./BewarenView";
 import { PAGINA_VAK } from "@/lib/page-layout";
 
 const GMAIL_NOTICES: Record<string, { tone: "ok" | "warn"; text: string }> = {
@@ -195,6 +196,12 @@ export function TodayView() {
   // Het lipje, de sluier en het paneel hangen in een portal aan `body`; dat kan
   // pas na de eerste render aan de clientkant.
   const [portalKlaar, setPortalKlaar] = useState(false);
+  const [apartOpen, setApartOpen] = useState(false);
+  // De knop "Apartgezet" moet op dezelfde linkermarge staan als de kaarten,
+  // en die marge verschuift mee als het venster breder wordt. Daarom meten we
+  // hem aan de titel van de pagina in plaats van een vaste px-waarde.
+  const paginaRef = useRef<HTMLDivElement | null>(null);
+  const [apartLinks, setApartLinks] = useState<number | null>(null);
   useEffect(() => setPortalKlaar(true), []);
   const sleep = useMotionValue(0);
   const paneelRef = useRef<HTMLElement | null>(null);
@@ -355,6 +362,18 @@ export function TodayView() {
     };
   };
 
+  useEffect(() => {
+    const vak = paginaRef.current;
+    if (!vak) return;
+    const meet = () => {
+      const titel = vak.querySelector("h1");
+      setApartLinks(Math.round((titel ?? vak).getBoundingClientRect().left));
+    };
+    meet();
+    window.addEventListener("resize", meet);
+    return () => window.removeEventListener("resize", meet);
+  }, []);
+
   const lipjeKnoppen = (open: boolean) => (
     <svg width={34} height={122} viewBox="-2 -10 34 122" aria-hidden className="lipje-vlak touch-pan-y">
       {/* Altijd dezelfde vorm: ook als het paneel open is blijft dit lipje
@@ -376,7 +395,7 @@ export function TodayView() {
   );
 
   return (
-    <div className={PAGINA_VAK}>
+    <div ref={paginaRef} className={PAGINA_VAK}>
         {inbox.notice ? (
           <div className="glass-float fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-2xl px-4 py-2.5 text-[13px] text-[var(--ink)]">
             {inbox.notice}
@@ -415,6 +434,56 @@ export function TodayView() {
           {zijbalk(false)}
         </div>
       </div>
+
+      {/* Apartgezet: een glazen knop links onderin die de lijst van rechts laat
+          inschuiven. Zo staat de sectie niet meer in de navigatie. */}
+      {/* Zelfde hoogte als de ronde "nieuwe mail"-knop rechts: de wikkel is
+          even hoog en staat op dezelfde onderkant, zodat de knoppen in één lijn
+          staan. */}
+      <div
+        // Op mobiel in het midden van de ronde knop, op desktop met dezelfde
+        // onderkant als de "nieuwe mail"-knop.
+        className="fixed left-6 z-30 flex h-16 items-center md:h-14 md:items-end"
+        style={{ left: apartLinks ?? undefined, bottom: "var(--fab-onder)" }}
+      >
+        <button
+          type="button"
+          onClick={() => setApartOpen(true)}
+          className="glass-chip focus-ring rounded-full px-3.5 py-2 text-[13px] font-semibold text-[var(--ink)] max-md:text-[12.5px]"
+        >
+          ↙ Apartgezet
+        </button>
+      </div>
+
+      {apartOpen ? (
+        <motion.div
+          initial={{ x: "100%" }}
+          animate={{ x: 0 }}
+          transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
+          className="fixed inset-0 z-40 overflow-y-auto overscroll-contain bg-[var(--page)]"
+          style={{ paddingTop: "env(safe-area-inset-top)" }}
+        >
+          <div className={PAGINA_VAK}>
+            <div className="mb-4 grid grid-cols-[36px_1fr_36px] items-center pt-6">
+              <button
+                type="button"
+                onClick={() => setApartOpen(false)}
+                aria-label="Terug"
+                className="glass-chip focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--ink)]"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="m15 5-7 7 7 7" />
+                </svg>
+              </button>
+              <h1 className="min-w-0 truncate text-center text-[20px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
+                Apartgezet
+              </h1>
+              <span aria-hidden="true" />
+            </div>
+            <BewaarLijst />
+          </div>
+        </motion.div>
+      ) : null}
 
       {/* Het lipje, de sluier en het paneel hangen in een portal aan `body`:
           binnen het scrollvlak van `main` tekende Safari ze niet boven de
