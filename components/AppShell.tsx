@@ -7,7 +7,6 @@ import { usePathname } from "next/navigation";
 import { useSluier } from "@/lib/use-sluier";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { signOutOfDashboard } from "@/app/login/actions";
 import { useApp, type SyncProgressView } from "./AppProvider";
 import { DraftDialog } from "./DraftDialog";
 import { LoopPreview } from "./LoopPreview";
@@ -200,7 +199,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         // btn-primary zet zelf `position: relative`; !fixed houdt de knop rechtsonder.
         // Onder het zijpaneel (z-40) en het lipje (z-50): als het paneel
         // uitgeklapt is, valt dat over deze knop heen.
-        className="btn-primary focus-ring !fixed z-30 grid h-14 w-14 place-items-center rounded-full shadow-[var(--shadow)] max-md:h-16 max-md:w-16"
+        className="btn-primary focus-ring !fixed z-30 grid h-[50px] w-[50px] place-items-center rounded-full shadow-[var(--shadow)] max-md:h-[58px] max-md:w-[58px]"
         // Op iOS valt de knop anders achter de home-indicator; de veilige marge
         // komt er dus bij, met een minimum van de gewone 24 px.
         style={{
@@ -306,6 +305,26 @@ function SidebarContent({
             </Link>
           );
         })}
+        {/* Instellingen hoort bij de navigatie, direct onder Scannen. */}
+        <Link
+          href="/instellingen"
+          onClick={(event) => {
+            onNavigate();
+            if (pathname.startsWith("/instellingen")) {
+              event.preventDefault();
+              window.dispatchEvent(new Event("dw:instellingen-naar-boven"));
+            }
+          }}
+          aria-current={pathname.startsWith("/instellingen") ? "page" : undefined}
+          className={`focus-ring relative flex items-center gap-3 py-2.5 pr-3 pl-5 text-[14px] max-md:text-[16px] !font-semibold whitespace-nowrap transition-colors ${
+            pathname.startsWith("/instellingen")
+              ? "btn-primary menu-actief !text-[var(--ink)] rounded-full"
+              : "segment-hover rounded-full text-[var(--muted)] hover:text-[var(--ink)]/85"
+          }`}
+        >
+          <GearIcon size={19} />
+          Instellingen
+        </Link>
       </nav>
 
       <div className="mt-auto pt-4">
@@ -319,29 +338,6 @@ function SidebarContent({
             </div>
           </div>
         ) : null}
-        {/* Instellingen als gewone menukeuze boven je naam, zoals de andere
-            keuzes in de navigatie. */}
-        <Link
-          href="/instellingen"
-          onClick={(event) => {
-            onNavigate();
-            // Al in de instellingen: terug naar het hoogste niveau.
-            if (pathname.startsWith("/instellingen")) {
-              event.preventDefault();
-              window.dispatchEvent(new Event("dw:instellingen-naar-boven"));
-            }
-          }}
-          aria-current={pathname.startsWith("/instellingen") ? "page" : undefined}
-          className={`focus-ring relative flex items-center gap-3 rounded-full py-2.5 pr-3 pl-5 text-[14px] max-md:text-[16px] !font-semibold whitespace-nowrap transition-colors ${
-            pathname.startsWith("/instellingen")
-              ? "btn-primary menu-actief !text-[var(--ink)]"
-              : "segment-hover text-[var(--muted)] hover:text-[var(--ink)]/85"
-          }`}
-        >
-          <GearIcon size={18} />
-          Instellingen
-        </Link>
-
         <div className="flex items-center gap-2.5 rounded-xl px-2 py-1.5">
           <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full bg-[var(--ink)] text-[13px] font-semibold text-[var(--surface)]">
             {image ? (
@@ -361,16 +357,6 @@ function SidebarContent({
         </div>
 
 
-
-        <form action={signOutOfDashboard} className="mt-2 px-1">
-          {/* Gecentreerd onder het accountblok, in de zijbalk en in de lade. */}
-          <button
-            type="submit"
-            className="focus-ring w-full rounded-md text-center text-[12px] font-medium text-[var(--muted)] hover:text-[var(--blue)] max-md:text-[14px]"
-          >
-            Uitloggen
-          </button>
-        </form>
       </div>
       </div>
     </div>

@@ -269,6 +269,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [settings.theme, ready]);
 
   useEffect(() => {
+    // Tekstzoom: de hele pagina schaalt mee, behalve de menubalk en de knoppen
+    // (die corrigeren in de CSS met 1 / zoom).
+    document.documentElement.style.setProperty("--tekst-zoom", String(settings.zoom / 100));
+  }, [settings.zoom]);
+
+  useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 60_000);
     return () => window.clearInterval(id);
   }, []);

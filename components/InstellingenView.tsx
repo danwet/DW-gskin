@@ -8,6 +8,10 @@ import { PAGINA_VAK } from "@/lib/page-layout";
 import { useApp } from "./AppProvider";
 import { VerwerkteLijst } from "./HandledView";
 import { VerifiedBadge } from "./VerifiedBadge";
+import { SchermKop } from "./SchermKop";
+import { MobieleLijst } from "./MobieleLijst";
+import { timeZoneOf, useInbox } from "./AgentInbox";
+import { signOutOfDashboard } from "@/app/login/actions";
 import { opschonenHandtekening } from "@/lib/handtekening";
 
 type ProviderId = "openai" | "anthropic" | "gemini" | "openrouter";
@@ -66,7 +70,8 @@ type Pagina =
   | { id: "provider-keuze" }
   | { id: "status" }
   | { id: "status-metric"; metric: string }
-  | { id: "verwerkt" };
+  | { id: "verwerkt" }
+  | { id: "zoom" };
 
 const PROVIDER_OPTIONS: { id: string; label: string }[] = [
   { id: "openai", label: "OpenAI (ChatGPT)" },
@@ -93,6 +98,7 @@ let instellingenCache: ServerSettings | null = null;
 
 export function InstellingenView() {
   const { settings, updateSettings, account } = useApp();
+  const inbox = useInbox();
   const [server, setServer] = useState<ServerSettings | null>(instellingenCache);
   const [profiel, setProfiel] = useState({
     displayName: instellingenCache?.profile?.displayName ?? "",
@@ -395,6 +401,7 @@ export function InstellingenView() {
     "provider-keuze": "Provider",
     status: "Status",
     verwerkt: "Verwerkt",
+    zoom: "Zoom",
   };
 
   function inhoud(pagina: Pagina | null) {
@@ -535,6 +542,7 @@ export function InstellingenView() {
                 onClick={() => duw({ id: "weergave-keuze" })}
               />
               <Rij label="Temperatuur" waarde={settings.units === "c" ? "Celsius" : "Fahrenheit"} onClick={() => duw({ id: "temperatuur-keuze" })} />
+              <Rij label="Zoom" waarde={`${settings.zoom}%`} onClick={() => duw({ id: "zoom" })} />
               <Rij
                 label="Weerlocatie"
                 waarde={settings.locationMode === "auto" ? "Detecteer waar ik ben" : settings.city || "Gebruik een stad"}
@@ -694,6 +702,46 @@ export function InstellingenView() {
             </div>
           </Scherm>
         );
+      case "zoom": {
+        // Een echte regel uit Focus als voorbeeld, zodat je ziet wat de zoom doet.
+        const voorbeeld = inbox.items.find((item) => !item.archivedAt && !item.savedAt) ?? inbox.items[0] ?? null;
+        return (
+          <Scherm titel="Zoom" onTerug={terug}>
+            <div className="px-1">
+              <input
+                type="range"
+                min={80}
+                max={120}
+                step={10}
+                value={settings.zoom}
+                onChange={(event) => updateSettings({ zoom: Number(event.target.value) })}
+                aria-label="Tekstzoom"
+                className="w-full accent-[var(--blue)]"
+              />
+              <div className="mt-1 flex justify-between text-[11px] text-[var(--muted)] tabular-nums">
+                {[80, 90, 100, 110, 120].map((procent) => (
+                  <span key={procent}>{procent}%</span>
+                ))}
+              </div>
+            </div>
+
+            <p className="mt-6 mb-2 px-1 text-[11px] font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">
+              Voorbeeld
+            </p>
+            <div className="rounded-2xl border border-[var(--line)] bg-[var(--card)] px-4">
+              {voorbeeld ? (
+                <MobieleLijst items={[voorbeeld]} now={new Date()} timeZone={timeZoneOf()} onOpen={() => undefined} />
+              ) : (
+                <p className="py-6 text-center text-[14px] text-[var(--muted)]">Geen bericht om te tonen.</p>
+              )}
+            </div>
+            <p className="mt-3 px-1 text-[12px] leading-5 text-[var(--muted)]">
+              De zoom geldt voor tekst op de pagina's, in de instellingen, de notificaties en de panelen — niet voor
+              de menubalk of de knoppen.
+            </p>
+          </Scherm>
+        );
+      }
       case "verwerkt":
         return (
           <Scherm titel="Verwerkt" onTerug={terug}>
@@ -754,6 +802,14 @@ export function InstellingenView() {
             {account?.email ? <VerifiedBadge /> : null}
           </p>
           {account?.email ? <p className="mt-0.5 text-[13px] text-[var(--muted)]">{account.email}</p> : null}
+          <form action={signOutOfDashboard} className="mt-2">
+            <button
+              type="submit"
+              className="glass-chip focus-ring rounded-full px-3.5 py-1.5 text-[13px] font-medium text-[var(--ink)]"
+            >
+              Uitloggen
+            </button>
+          </form>
         </div>
 
         <Kaart>
@@ -817,24 +873,8 @@ export function InstellingenView() {
 function Scherm({ titel, onTerug, children }: { titel: string; onTerug: () => void; children: React.ReactNode }) {
   return (
     <>
-      {/* Drie gelijke kolommen: de terugknop links, de titel precies in het
-          midden van de pagina, rechts een lege kolom van dezelfde breedte. */}
-      {/* 36 px onder de titel: de kaart begint daarmee 20 px lager dan eerst. */}
-      <div className="mb-9 grid grid-cols-[36px_1fr_36px] items-center pt-6">
-        <button
-          type="button"
-          onClick={onTerug}
-          aria-label="Terug"
-          className="glass-chip focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--ink)]"
-        >
-          <PijlKant />
-        </button>
-        <h1 className="min-w-0 truncate text-center text-[20px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
-          {titel}
-        </h1>
-        <span aria-hidden="true" />
-      </div>
-      <div>{children}</div>
+      <SchermKop titel={titel} onTerug={onTerug} />
+      <div className="mt-4">{children}</div>
     </>
   );
 }

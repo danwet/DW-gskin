@@ -117,6 +117,8 @@ export type Settings = {
   locationMode: "auto" | "city";
   city: string;
   sidebarMode: SidebarMode;
+  /** Tekstzoom in procenten (80–120); alleen tekst, niet de knoppen of de balk. */
+  zoom: number;
 };
 
 export type WeatherNow = {

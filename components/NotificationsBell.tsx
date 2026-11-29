@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import { PAGINA_VAK } from "@/lib/page-layout";
 import { useGeschiedenisLaag } from "@/lib/use-geschiedenis-laag";
+import { SchermKop } from "./SchermKop";
 import {
   enableNotifications,
   notificationPermission,
@@ -329,53 +330,47 @@ export function NotificationsBell({
               initial={{ x: "100%" }}
               animate={{ x: 0 }}
               transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
-              className="fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-[var(--page)]"
+              className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-[var(--page)]"
               style={{ paddingTop: "env(safe-area-inset-top)" }}
             >
-              <div className={`${PAGINA_VAK} flex min-h-full flex-col`}>
-                <div className="mb-4 grid grid-cols-[36px_1fr_36px] items-center pt-6">
-                  <button
-                    type="button"
-                    onClick={sluitPagina}
-                    aria-label="Terug"
-                    className="glass-chip focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--ink)]"
-                  >
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="m15 5-7 7 7 7" />
-                    </svg>
-                  </button>
-                  <h1 className="min-w-0 truncate text-center text-[20px] font-semibold tracking-[-0.02em] text-[var(--ink)]">
-                    Notificaties
-                  </h1>
-                  {notificationsSupported() ? (
-                    <button
-                      type="button"
-                      onClick={() => void schakelMeldingen()}
-                      aria-label={
-                        desktop === "denied"
-                          ? "Meldingen zijn geblokkeerd in de browser"
-                          : desktopActive
-                            ? "Meldingen staan aan"
-                            : "Meldingen aanzetten"
-                      }
-                      title={
-                        desktop === "denied"
-                          ? "Geblokkeerd in de browser"
-                          : desktopActive
-                            ? "Meldingen staan aan"
-                            : "Meldingen aanzetten"
-                      }
-                      className={`glass-chip focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full ${
-                        desktopActive ? "text-[var(--ink)]" : "text-[var(--muted)]"
-                      }`}
-                    >
-                      {desktopActive ? <BellIcon /> : <BellOffIcon />}
-                    </button>
-                  ) : (
-                    <span aria-hidden="true" />
-                  )}
-                </div>
-
+              <div className={`${PAGINA_VAK} w-full shrink-0`}>
+                <SchermKop
+                  titel="Notificaties"
+                  onTerug={sluitPagina}
+                  plakkerig={false}
+                  rechts={
+                    notificationsSupported() ? (
+                      <button
+                        type="button"
+                        onClick={() => void schakelMeldingen()}
+                        aria-label={
+                          desktop === "denied"
+                            ? "Meldingen zijn geblokkeerd in de browser"
+                            : desktopActive
+                              ? "Meldingen staan aan"
+                              : "Meldingen aanzetten"
+                        }
+                        title={
+                          desktop === "denied"
+                            ? "Geblokkeerd in de browser"
+                            : desktopActive
+                              ? "Meldingen staan aan"
+                              : "Meldingen aanzetten"
+                        }
+                        className={`glass-chip focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full ${
+                          desktopActive ? "text-[var(--ink)]" : "text-[var(--muted)]"
+                        }`}
+                      >
+                        {desktopActive ? <BellIcon /> : <BellOffIcon />}
+                      </button>
+                    ) : (
+                      <span aria-hidden="true" />
+                    )
+                  }
+                />
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                <div className={`${PAGINA_VAK} flex min-h-full w-full flex-col`}>
                 {items.length === 0 && !showNew ? (
                   // Geen kader, groter, en lager op de pagina.
                   <div className="mt-auto mb-auto flex justify-center pt-24">
@@ -447,6 +442,7 @@ export function NotificationsBell({
                     </button>
                   </div>
                 ) : null}
+                </div>
               </div>
             </motion.div>,
             document.body,

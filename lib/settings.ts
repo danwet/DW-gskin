@@ -16,6 +16,7 @@ export const defaultSettings: Settings = {
   locationMode: "auto",
   city: "",
   sidebarMode: "pinned",
+  zoom: 100,
 };
 
 export function loadSettings(): Settings {
