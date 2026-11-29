@@ -121,6 +121,12 @@ export function InstellingenView() {
   const [notice, setNotice] = useState<string | null>(null);
   const [fotoKapot, setFotoKapot] = useState(false);
   const schermRef = useRef<HTMLDivElement | null>(null);
+  // Bij de eerste render (net geopend) hoort geen beweging; bij elke wissel
+  // daarna wel, ook als je teruggaat naar de root.
+  const eersteRender = useRef(true);
+  useEffect(() => {
+    eersteRender.current = false;
+  }, []);
 
   // De stapel schermen: leeg = de root met het profiel en de vier keuzes.
   const [stapel, setStapel] = useState<Pagina[]>([]);
@@ -836,7 +842,7 @@ export function InstellingenView() {
           rechts naar binnen (openen) of van links terug (terug). */}
       <motion.div
         key={huidig ? `${huidig.id}-${"metric" in huidig ? huidig.metric : ""}` : "root"}
-        initial={stapel.length === 0 ? false : { x: richting === "vooruit" ? "100%" : "-30%" }}
+        initial={eersteRender.current ? false : { x: richting === "vooruit" ? "100%" : "-30%" }}
         animate={{ x: 0 }}
         transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
       >
