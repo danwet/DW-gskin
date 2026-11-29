@@ -111,7 +111,20 @@ async function keepRecords(): Promise<{ threads: Set<string>; purchases: Set<str
   for (const item of items) {
     // Ook een declaratie is administratie: die kaart mag nooit verdwijnen
     // omdat de mail uit de inbox is.
-    if (item.archivedAt || item.handledByUser || item.savedAt || item.declaration === "pending") {
+    // En een kaart die nog actie vraagt blijft staan: de gebruiker heeft er
+    // niets mee gedaan, dus hij mag niet verdwijnen alleen omdat de mail in
+    // Gmail uit de inbox is gehaald.
+    const vraagtActie =
+      item.classification === "action_needed" ||
+      item.classification === "reply_needed" ||
+      item.tier === "moet";
+    if (
+      item.archivedAt ||
+      item.handledByUser ||
+      item.savedAt ||
+      item.declaration === "pending" ||
+      vraagtActie
+    ) {
       threads.add(item.conversationId);
     }
     if (item.purchase) purchases.add(item.conversationId);

@@ -218,12 +218,12 @@ export function NotificationsBell({
             ) : null}
 
             {items.length === 0 && !showNew && recent.length === 0 ? (
-              <p className="px-3 py-4 text-center text-[13px] text-[var(--muted)] max-md:text-[15px]">Geen notificaties.</p>
+              <p className="px-3 py-4 text-center text-[14px] text-[var(--muted)] max-md:text-[15px]">Geen notificaties.</p>
             ) : null}
 
             {showNew ? (
               <>
-                <p className="px-3 pt-2 pb-1 text-[11px] font-medium tracking-[0.08em] text-[var(--muted)] max-md:text-[12px]">
+                <p className="px-3 pt-2 pb-1 text-[12px] font-medium tracking-[0.08em] text-[var(--muted)] max-md:text-[12px]">
                   {newItems.length === 1 ? "Nieuw bericht" : "Nieuwe berichten"}
                 </p>
                 <ul className="max-h-[240px] overflow-y-auto">
@@ -240,8 +240,8 @@ export function NotificationsBell({
                         }}
                         className="focus-ring w-full rounded-lg px-3 py-2 text-left transition-colors hover:bg-black/[0.045] dark:hover:bg-white/10"
                       >
-                        <p className="truncate text-[13px] font-semibold text-[var(--ink)] max-md:text-[15px]">{item.from}</p>
-                        <p className="truncate text-[12px] text-[var(--muted)] max-md:text-[13px]">{item.subject}</p>
+                        <p className="truncate text-[15px] font-semibold text-[var(--ink)] max-md:text-[15px]">{item.from}</p>
+                        <p className="truncate text-[14px] text-[var(--muted)] max-md:text-[13px]">{item.subject}</p>
                       </button>
                     </li>
                   ))}
@@ -251,7 +251,7 @@ export function NotificationsBell({
 
             {items.length > 0 ? (
               <>
-                <p className="px-3 pt-2 pb-1 text-[11px] font-medium tracking-[0.08em] text-[var(--muted)] max-md:text-[12px]">Gemiste berichten</p>
+                <p className="px-3 pt-2 pb-1 text-[12px] font-medium tracking-[0.08em] text-[var(--muted)] max-md:text-[12px]">Gemiste berichten</p>
                 <ul className="max-h-[240px] overflow-y-auto">
                   {items.map((item) => (
                     <li key={item.conversationId} className="border-t border-black/55 dark:border-[var(--line)]">
@@ -263,8 +263,8 @@ export function NotificationsBell({
                         }}
                         className="focus-ring w-full rounded-lg px-3 py-2 text-left transition-colors hover:bg-black/[0.045] dark:hover:bg-white/10"
                       >
-                        <p className="truncate text-[13px] font-semibold text-[var(--ink)] max-md:text-[15px]">{item.from}</p>
-                        <p className="truncate text-[12px] text-[var(--muted)] max-md:text-[13px]">{item.subject}</p>
+                        <p className="truncate text-[15px] font-semibold text-[var(--ink)] max-md:text-[15px]">{item.from}</p>
+                        <p className="truncate text-[14px] text-[var(--muted)] max-md:text-[13px]">{item.subject}</p>
                       </button>
                     </li>
                   ))}
@@ -274,7 +274,7 @@ export function NotificationsBell({
 
             {recent.length > 0 ? (
               <>
-                <p className="px-3 pt-2 pb-1 text-[11px] font-medium tracking-[0.08em] text-[var(--muted)] max-md:text-[12px]">
+                <p className="px-3 pt-2 pb-1 text-[12px] font-medium tracking-[0.08em] text-[var(--muted)] max-md:text-[12px]">
                   Eerder
                 </p>
                 <ul className="max-h-[200px] overflow-y-auto">
@@ -282,12 +282,12 @@ export function NotificationsBell({
                     const inhoud = (
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="flex min-w-0 items-baseline justify-between gap-3">
-                          <span className="min-w-0 truncate text-[13px] font-medium text-[var(--muted)] max-md:text-[15px]">
+                          <span className="min-w-0 truncate text-[15px] font-medium text-[var(--muted)] max-md:text-[15px]">
                             {item.from}
                           </span>
-                          <span className="shrink-0 text-[11px] text-[var(--faint)] max-md:text-[12px]">{uitkomst}</span>
+                          <span className="shrink-0 text-[13px] text-[var(--faint)] max-md:text-[12px]">{uitkomst}</span>
                         </span>
-                        <span className="mt-0.5 block truncate text-[12px] text-[var(--faint)] max-md:text-[13px]">
+                        <span className="mt-0.5 block truncate text-[14px] text-[var(--faint)] max-md:text-[13px]">
                           {item.shortSubject || item.subject}
                         </span>
                       </span>
@@ -425,7 +425,8 @@ export function NotificationsBell({
                           key={item.conversationId}
                           type="button"
                           onClick={() => {
-                            sluitPagina();
+                            // De mail opent bovenop de notificaties; pas bij
+                            // sluiten kom je terug in het venster.
                             setFocusTab(focusTabFor(item));
                             setSelected(item);
                             onOpenNewItem?.(item);
@@ -450,10 +451,7 @@ export function NotificationsBell({
                         <button
                           key={item.conversationId}
                           type="button"
-                          onClick={() => {
-                            setSelected(item);
-                            sluitPagina();
-                          }}
+                          onClick={() => setSelected(item)}
                           className="focus-ring flex w-full flex-col gap-0.5 px-4 py-3 text-left"
                         >
                           <span className="truncate text-[15px] font-semibold text-[var(--ink)]">{item.from}</span>
