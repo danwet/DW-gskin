@@ -75,12 +75,12 @@ export function MobieleLijst({
                       ) : null}
                       <span className="truncate text-[14px] text-[var(--ink)]/80">{actie}</span>
                     </span>
-                    {/* Het urgentielabel staat hier, op de actieregel, in
-                        plaats van naast de afzender. */}
+                    {/* Het urgentielabel staat hier als pil, op de actieregel. */}
                     <span
-                      className="shrink-0 pl-2 text-[13px] font-medium whitespace-nowrap"
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--line)] px-2 py-0.5 text-[12px] font-medium whitespace-nowrap"
                       style={{ color: TOON[toon] }}
                     >
+                      <span className="h-1.5 w-1.5 rounded-full" style={{ background: TOON[toon] }} />
                       {urgentie.label}
                     </span>
                   </span>
