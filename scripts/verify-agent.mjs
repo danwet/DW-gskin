@@ -94,7 +94,7 @@ try {
   });
   assert.equal(urgencyFor(metVervaldatum(5), now, "Europe/Amsterdam").tone, "orange", "5 dagen is oranje");
   assert.equal(urgencyFor(metVervaldatum(20), now, "Europe/Amsterdam").tone, "blue", "20 dagen is blauw");
-  assert.match(urgencyFor(metVervaldatum(20), now, "Europe/Amsterdam").label, /Betalen in \d+ dagen/);
+  assert.match(urgencyFor(metVervaldatum(20), now, "Europe/Amsterdam").label, /^In \d+ dagen$/);
   assert.equal(urgencyFor(map["thread-info-1"], now, "Europe/Amsterdam").tone, "blue", "info mail reads as information");
   assert.equal(urgencyFor(map["thread-inv-030"], now, "Europe/Amsterdam").tone, "red", "overdue invoice is red");
 
