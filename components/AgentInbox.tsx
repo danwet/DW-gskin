@@ -921,10 +921,23 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function UrgencyPill({ tone, label }: { tone: UrgencyTone; label: string }) {
+export function UrgencyPill({
+  tone,
+  label,
+  klein = false,
+}: {
+  tone: UrgencyTone;
+  label: string;
+  /** Compacte variant, voor in de actieregel van een kaart. */
+  klein?: boolean;
+}) {
   return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--line)] px-2.5 py-1 text-[12px] font-medium">
-      <span className="h-2 w-2 rounded-full" style={{ background: TONE_DOT[tone] }} />
+    <span
+      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[var(--line)] font-medium ${
+        klein ? "px-2 py-0.5 text-[11px]" : "px-2.5 py-1 text-[12px]"
+      }`}
+    >
+      <span className={`rounded-full ${klein ? "h-1.5 w-1.5" : "h-2 w-2"}`} style={{ background: TONE_DOT[tone] }} />
       {label}
     </span>
   );

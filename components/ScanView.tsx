@@ -1,11 +1,13 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { isValidCalendarDate } from "@/lib/scan/validate";
 import { neemScanBestand, opScanBestand } from "@/lib/scan-start";
 import { PageTitle } from "./PageTitle";
+import { useInbox } from "./AgentInbox";
 import { PAGINA_VAK } from "@/lib/page-layout";
 import { SCAN_NIEUW } from "@/lib/scan-nieuw";
 import { schoonFoto } from "@/lib/scan/foto-schonen";
@@ -95,6 +97,8 @@ function vandaagIso(): string {
 }
 
 export function ScanView() {
+  const router = useRouter();
+  const inbox = useInbox();
   const [stage, setStage] = useState<"idle" | "uploading" | "review" | "saving" | "saved" | "error">("idle");
   const [dragging, setDragging] = useState(false);
   const [file, setFile] = useState<File | null>(null);
@@ -122,6 +126,9 @@ export function ScanView() {
     smal.addEventListener("change", bijwerken);
     return () => smal.removeEventListener("change", bijwerken);
   }, []);
+
+  // `reset` staat verderop; via een ref kunnen we hem ook hier al gebruiken.
+  const resetRef = useRef<() => void>(() => undefined);
 
   const dueValid = useMemo(() => Boolean(form?.dueDate && isValidCalendarDate(form.dueDate)), [form?.dueDate]);
 
@@ -248,8 +255,12 @@ export function ScanView() {
         if (!response.ok || !payload?.ok) {
           throw new Error(payload?.error ?? "Opslaan is mislukt.");
         }
+        // Direct terug naar Focus: daar staat de nieuwe kaart. Wie nog een
+        // factuur wil scannen tikt gewoon weer op Scannen.
         setSavedMessage(opts?.attachTo ? "Scan toegevoegd aan de bestaande factuur." : "Factuur opgeslagen.");
-        setStage("saved");
+        await inbox.reload().catch(() => undefined);
+        resetRef.current();
+        router.push("/");
       } catch (err) {
         setError(err instanceof Error ? err.message : "Opslaan is mislukt.");
         setStage("review");
@@ -268,6 +279,7 @@ export function ScanView() {
     setSavedMessage(null);
     if (inputRef.current) inputRef.current.value = "";
   }, []);
+  resetRef.current = reset;
 
   // Tik je op "Scannen", dan begin je een nieuwe factuur: een vorige, nog niet
   // opgeslagen scan gaat weg in plaats van terug te komen als je de camera
@@ -601,22 +613,6 @@ export function ScanView() {
         ) : null
       ) : null}
 
-      {stage === "saved" ? (
-        <section className="glass-panel rounded-[24px] px-6 py-14 text-center">
-          <p className="text-[17px] font-semibold text-[var(--ink)]">{savedMessage ?? "Factuur opgeslagen."}</p>
-          <p className="mt-1 text-[13px] text-[var(--muted)]">
-            De factuur staat nu in je aandachtsoverzicht.
-          </p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-            <Link href="/" className="btn-primary focus-ring rounded-full px-5 py-2.5 text-[14px]">
-              Naar dashboard
-            </Link>
-            <button type="button" onClick={reset} className="btn-secondary focus-ring rounded-full px-5 py-2.5 text-[14px]">
-              Nog een factuur inscannen
-            </button>
-          </div>
-        </section>
-      ) : null}
     </div>
   );
 }

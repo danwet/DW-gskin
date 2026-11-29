@@ -14,12 +14,6 @@ const TOON: Record<UrgencyTone, string> = {
   grey: "var(--muted)",
 };
 
-function datumKort(iso: string | undefined, timeZone: string): string {
-  if (!iso) return "";
-  const datum = new Date(iso);
-  if (Number.isNaN(datum.getTime())) return "";
-  return datum.toLocaleDateString("nl-NL", { day: "numeric", month: "short", timeZone });
-}
 
 /**
  * De mobiele weergave per focus: geen grote kaarten maar regels die je snel
@@ -63,12 +57,9 @@ export function MobieleLijst({
                 style={{ background: TOON[toon] }}
               />
               <span className="min-w-0 flex-1">
-                <span className="flex items-baseline justify-between gap-3">
-                  <span className="truncate text-[16px] font-semibold text-[var(--ink)]">{item.from}</span>
-                  <span className="min-w-0 shrink truncate text-right text-[13px] font-medium" style={{ color: TOON[toon] }}>
-                    {urgentie.label}
-                  </span>
-                </span>
+                {/* De afzender krijgt de volle breedte: bij een lange naam paste
+                    het urgentielabel er niet meer naast. */}
+                <span className="block truncate text-[16px] font-semibold text-[var(--ink)]">{item.from}</span>
                 <span className="mt-1 line-clamp-2 block text-[15px] leading-[1.35] text-[var(--muted)]">
                   {item.shortSubject || item.subject}
                 </span>
@@ -84,12 +75,14 @@ export function MobieleLijst({
                       ) : null}
                       <span className="truncate text-[14px] text-[var(--ink)]/80">{actie}</span>
                     </span>
-                    {/* Geen bedrag rechts: de actie erboven noemt het al. */}
-                    {item.invoice?.dueDate ? (
-                      <span className="shrink-0 pl-2 text-[13px] text-[var(--muted)]">
-                        {datumKort(item.invoice.dueDate, timeZone)}
-                      </span>
-                    ) : null}
+                    {/* Het urgentielabel staat hier, op de actieregel, in
+                        plaats van naast de afzender. */}
+                    <span
+                      className="shrink-0 pl-2 text-[13px] font-medium whitespace-nowrap"
+                      style={{ color: TOON[toon] }}
+                    >
+                      {urgentie.label}
+                    </span>
                   </span>
                 ) : null}
               </span>

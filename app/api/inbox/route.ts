@@ -74,8 +74,11 @@ export async function GET() {
         });
       }
 
-      // Only live Gmail assessments: the demo cards never join this list.
-      const raw = stateDoc.assessments.filter((item) => item.mailbox === "gmail");
+      // Live Gmail-assessments, plus de papieren facturen die je zelf scant: die
+      // hebben geen mailbox en vielen daardoor eerder buiten de lijst.
+      const raw = stateDoc.assessments.filter(
+        (item) => item.mailbox === "gmail" || item.source === "scan",
+      );
       // Een factuur zonder uiterste betaaldatum haalt zijn datum hier uit de
       // opgeslagen mail, zodat de kaart op eigen gegevens wordt ingedeeld.
       const items = await healInvoiceDueDates(user.id, raw);
