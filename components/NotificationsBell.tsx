@@ -371,12 +371,6 @@ export function NotificationsBell({
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
                 <div className={`${PAGINA_VAK} flex min-h-full w-full flex-col`}>
-                {items.length === 0 && !showNew ? (
-                  // Geen kader, groter, en lager op de pagina.
-                  <div className="mt-auto mb-auto flex justify-center pt-24">
-                    <p className="text-[16px] text-[var(--muted)]">Geen notificaties.</p>
-                  </div>
-                ) : null}
 
                 {showNew ? (
                   <>
@@ -444,6 +438,15 @@ export function NotificationsBell({
                 ) : null}
                 </div>
               </div>
+
+              {/* In het midden van het scherm, niet van het vlak onder de kop.
+                  `50dvh` rekent met het zichtbare scherm; `top-1/2` gebruikt de
+                  layout-viewport, die op iOS onder de adresbalk doorloopt. */}
+              {items.length === 0 && !showNew ? (
+                <div className="pointer-events-none absolute inset-x-0 top-[50dvh] -translate-y-1/2 px-6 text-center">
+                  <p className="text-[16px] text-[var(--muted)]">Geen notificaties.</p>
+                </div>
+              ) : null}
             </motion.div>,
             document.body,
           )
