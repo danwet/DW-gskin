@@ -16,6 +16,7 @@ export function PageTitle({
   title,
   subtitle,
   plakkend = false,
+  eiland = true,
 }: {
   eyebrow: string;
   title: string;
@@ -26,6 +27,8 @@ export function PageTitle({
    * en dezelfde fade als de losse rechterpagina's.
    */
   plakkend?: boolean;
+  /** Toon het iconen-eiland rechtsboven (belletje); op de scanpagina niet. */
+  eiland?: boolean;
 }) {
   // `flow-root` houdt de bovenmarge van de datum binnen de kop; zonder dat
   // klapt die marge naar buiten en schuift de datum onder het eiland.
@@ -43,21 +46,23 @@ export function PageTitle({
           staat met de focus-selector (die ook 8 px buiten de marge valt). */}
       {/* De rechterrand van het eiland valt samen met de rechterrand van de
           rijen eronder; op desktop blijft de oude marge. */}
-      <div className="absolute top-0 right-0 flex items-center max-md:right-0 md:static md:float-right md:mt-[22px] md:-right-2">
-        <TopBar />
-      </div>
+      {eiland ? (
+        <div className="absolute top-0 right-0 flex items-center max-md:right-0 md:static md:float-right md:mt-[22px] md:-right-2">
+          <TopBar />
+        </div>
+      ) : null}
 
       {/* Op mobiel ligt het eiland boven de kop; de datum begint daaronder. */}
-      <p className="mt-[37px] text-[11px] leading-none font-medium tracking-[0.16em] text-[var(--muted)] uppercase md:mt-0">
+      <p className="relative mt-[37px] text-[11px] leading-none font-medium tracking-[0.16em] text-[var(--muted)] uppercase md:mt-0">
         {eyebrow}
       </p>
-      <div className="mt-2 flex items-center justify-between gap-6">
+      <div className="relative mt-2 flex items-center justify-between gap-6">
         <h1 className="min-w-0 text-[26px] leading-[1.08] font-bold tracking-[-0.025em] text-[var(--ink)] md:text-[36px] md:leading-[1.05] md:tracking-[-0.03em]">
           {title}
         </h1>
       </div>
       {subtitle ? (
-        <p className="mt-1 text-[13px] text-[var(--muted)] max-md:text-[14px]">{subtitle}</p>
+        <p className="relative mt-1 text-[13px] text-[var(--muted)] max-md:text-[14px]">{subtitle}</p>
       ) : null}
     </header>
   );

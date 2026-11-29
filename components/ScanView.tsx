@@ -294,7 +294,7 @@ export function ScanView() {
           : "max-md:h-[calc(100%-0.5rem)] max-md:overflow-hidden"
       }`}
     >
-      <PageTitle eyebrow="Scannen" title="Hardcopy facturen" plakkend />
+      <PageTitle eyebrow="Scannen" title="Hardcopy facturen" plakkend eiland={false} />
 
       {stage === "idle" || stage === "error" ? (
         <section
@@ -312,9 +312,16 @@ export function ScanView() {
           // blijft de vaste bovenmarge van 200 px.
           className={`glass-panel mx-auto w-[86%] rounded-[24px] px-6 py-14 text-center max-md:my-auto md:mt-[200px] md:w-3/4 ${dragging ? "ring-2 ring-[var(--blue)]" : ""}`}
         >
-          <p className="text-[17px] font-semibold text-[var(--ink)]">Sleep je ingescande factuur of factuurfoto hierheen</p>
-          <p className="mt-1 text-[13px] text-[var(--muted)]">PDF, JPG of PNG · één document tegelijk · maximaal 15 MB</p>
-          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+          {/* Op een telefoon kun je niets slepen, daar staat wat je wél kunt. */}
+          <p className="text-[17px] font-semibold text-[var(--ink)]">
+            <span className="max-md:hidden">Sleep je ingescande factuur of factuurfoto hierheen</span>
+            <span className="md:hidden">Maak een foto van je factuur, of upload de .pdf.</span>
+          </p>
+          <p className="mt-1 text-[13px] text-[var(--muted)] max-md:text-[12px]">
+            PDF, JPG of PNG · één document tegelijk · maximaal 15 MB
+          </p>
+          {/* Op mobiel eerst de camera: dat is daar de gewone route. */}
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3 max-md:flex-col-reverse max-md:flex-nowrap">
             <button
               type="button"
               onClick={() => inputRef.current?.click()}
