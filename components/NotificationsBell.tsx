@@ -491,10 +491,7 @@ export function NotificationsBell({
                           <button
                             key={item.conversationId}
                             type="button"
-                            onClick={() => {
-                              setSelected(item);
-                              sluitPagina();
-                            }}
+                            onClick={() => setSelected(item)}
                             className="focus-ring flex w-full items-baseline justify-between gap-3 px-4 py-3 text-left opacity-60 active:opacity-100"
                           >
                             {inhoud}
