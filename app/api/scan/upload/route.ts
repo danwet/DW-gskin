@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 const MAX_BYTES = 15 * 1024 * 1024; // 15 MB
 const ALLOWED = new Set(["application/pdf", "image/jpeg", "image/png"]);
 
-export async function POST(request: Request) {
+async function verwerk(request: Request): Promise<Response> {
   const user = await sessionUser();
   if (!user) return unauthorized();
 
@@ -79,4 +79,16 @@ export async function POST(request: Request) {
         ? "Geen tekstlaag gevonden in deze PDF. Vul de gegevens hieronder handmatig in."
         : null,
   });
+}
+
+export async function POST(request: Request) {
+  try {
+    return await verwerk(request);
+  } catch (error) {
+    console.warn("Scan uploaden mislukt:", error);
+    return Response.json(
+      { error: "De factuur kon niet worden gelezen. Probeer het opnieuw." },
+      { status: 500 },
+    );
+  }
 }

@@ -7,6 +7,7 @@ import { neemScanBestand, opScanBestand } from "@/lib/scan-start";
 import { PageTitle } from "./PageTitle";
 import { PAGINA_VAK } from "@/lib/page-layout";
 import { SCAN_NIEUW } from "@/lib/scan-nieuw";
+import { schoonFoto } from "@/lib/scan/foto-schonen";
 
 type UploadResult = {
   scanId: string;
@@ -129,11 +130,15 @@ export function ScanView() {
     setDuplicate(null);
     setSavedMessage(null);
     setDatumTekst(isoNaarBeeld(vandaagIso()));
+    // Een foto van een scherm heeft moiré-strepen; die halen we er eerst uit
+    // zodat het model de letters goed ziet. Lukt opschonen niet, dan gaat de
+    // originele foto gewoon mee.
+    const teSturen = await schoonFoto(uploaded).catch(() => uploaded);
     const body = new FormData();
-    body.append("file", uploaded);
+    body.append("file", teSturen);
     try {
       const response = await fetch("/api/scan/upload", { method: "POST", body });
-      const payload = (await response.json()) as (UploadResult & { error?: string }) | null;
+      const payload = (await response.json().catch(() => null)) as (UploadResult & { error?: string }) | null;
       if (!response.ok || !payload) throw new Error(payload?.error ?? "Uploaden is mislukt.");
       setData(payload);
       const ext = payload.extracted;
@@ -158,7 +163,10 @@ export function ScanView() {
       setDatumTekst(isoNaarBeeld(ext.invoiceDate || (ext.dueDate ? "" : vandaagIso())));
       setStage("review");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Uploaden is mislukt.");
+      // Technische meldingen (zoals "The string did not match the expected
+      // pattern") zeggen de gebruiker niets; die gaan naar de console.
+      console.warn("Scan uploaden mislukt:", err);
+      setError("De factuur kon niet worden gelezen. Probeer het opnieuw of kies een ander bestand.");
       setStage("error");
     }
   }, []);
