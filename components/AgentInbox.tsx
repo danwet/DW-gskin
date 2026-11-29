@@ -107,17 +107,33 @@ function formatDate(iso: string | undefined): string {
  * De staat van de inbox. Wordt één keer opgezet door `InboxProvider`, zodat
  * wisselen tussen schermen geen nieuwe laadronde kost: de gegevens staan er al.
  */
+/**
+ * De laatste inbox zoals de server hem gaf. Staat in het geheugen, buiten React:
+ * komt dit onderdeel opnieuw in beeld (bijvoorbeeld na een uitstapje naar
+ * scannen), dan staat de lijst er meteen en flitst er geen plaatshouder meer.
+ */
+type InboxCache = {
+  items: MailAssessment[];
+  pending: PendingMessage[];
+  progress: InboxProgress | null;
+  gmail: { email: string; status: string } | null;
+  undoable: boolean;
+  meta: AgentMeta | null;
+  model: string;
+};
+let inboxCache: InboxCache | null = null;
+
 function useInboxState() {
   const { syncNonce, setSyncProgress, setTopBar } = useApp();
-  const [items, setItems] = useState<MailAssessment[]>([]);
-  const [pending, setPending] = useState<PendingMessage[]>([]);
-  const [progress, setProgress] = useState<InboxProgress | null>(null);
-  const [gmail, setGmail] = useState<{ email: string; status: string } | null>(null);
-  const [undoable, setUndoable] = useState(false);
+  const [items, setItems] = useState<MailAssessment[]>(inboxCache?.items ?? []);
+  const [pending, setPending] = useState<PendingMessage[]>(inboxCache?.pending ?? []);
+  const [progress, setProgress] = useState<InboxProgress | null>(inboxCache?.progress ?? null);
+  const [gmail, setGmail] = useState<{ email: string; status: string } | null>(inboxCache?.gmail ?? null);
+  const [undoable, setUndoable] = useState(inboxCache?.undoable ?? false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [meta, setMeta] = useState<AgentMeta | null>(null);
-  const [model, setModel] = useState("rule");
-  const [loading, setLoading] = useState(true);
+  const [meta, setMeta] = useState<AgentMeta | null>(inboxCache?.meta ?? null);
+  const [model, setModel] = useState(inboxCache?.model ?? "rule");
+  const [loading, setLoading] = useState(!inboxCache);
   const [error, setError] = useState<string | null>(null);
 
   /**
@@ -170,6 +186,16 @@ function useInboxState() {
       setSyncProgress(data.progress ?? null);
       setMeta(data.meta);
       setModel(data.model);
+      // Bewaar wat de server gaf, zodat een volgend bezoek direct beeld heeft.
+      inboxCache = {
+        items: data.items,
+        pending: data.pending ?? [],
+        progress: data.progress ?? null,
+        gmail: data.gmail ?? null,
+        undoable: Boolean(data.undoable),
+        meta: data.meta,
+        model: data.model,
+      };
       if (data.error) setError(data.error);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Inbox could not be loaded.");
