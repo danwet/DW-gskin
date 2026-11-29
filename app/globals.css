@@ -858,6 +858,7 @@ html:not(.dark) .glas-balk {
 .sheet-licht {
   /* Het vlak van de sheet is de achtergrondkleur van de app; kaarten erin
      blijven wit. */
+  --sheet-vlak: #f7f7f7;
   --bg: #f7f7f7;
   --card: #ffffff;
   --ink: #1b1e21;
@@ -872,6 +873,7 @@ html:not(.dark) .glas-balk {
      verhoogd, net als in de rest van de app. Zo blijven de actiekaders en de
      factuurinformatie zichtbaar. */
   background-color: #1f1f21;
+  --sheet-vlak: #1f1f21;
   --bg: #2c2c30;
   --card: #2b2b2f;
   --ink: #f2f2f3;
