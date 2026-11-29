@@ -153,7 +153,7 @@ export function VerwerkteLijst() {
                   {/* Onderwerp en het label staan op één regel; past het
                       onderwerp niet, dan vervaagt het naar rechts. */}
                   <span className="flex items-baseline justify-between gap-3">
-                    <span className="tekst-vervaagt min-w-0 flex-1 overflow-hidden text-[15px] font-medium whitespace-nowrap text-[var(--ink)] max-md:text-[16px]">
+                    <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-[var(--ink)] max-md:text-[16px]">
                       {item.shortSubject || item.subject}
                     </span>
                     <span className="shrink-0 text-[10.5px] font-semibold tracking-[0.1em] text-[var(--muted)] uppercase">

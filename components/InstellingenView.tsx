@@ -907,7 +907,9 @@ function Scherm({ titel, onTerug, children }: { titel: string; onTerug: () => vo
   return (
     <>
       <SchermKop titel={titel} onTerug={onTerug} />
-      <div className="mt-4">{children}</div>
+      {/* Zelfde ruimte onder de kop als de losse rechterpagina's, zodat de
+          eerste regel niet in de fade hangt. */}
+      <div className="mt-[34px]">{children}</div>
     </>
   );
 }
