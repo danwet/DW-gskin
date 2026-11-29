@@ -692,7 +692,9 @@ export function InboxCard({
 
       {isScan ? (
         <span
-          className={`absolute left-3 rounded-full bg-[var(--blue-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--blue)] ${
+          // Zelfde maat, marge en hoogte als de urgentiepil rechtsboven, zodat
+          // beide labels op gelijke hoogte zweven.
+          className={`absolute left-3 rounded-full bg-[var(--blue-soft)] px-2.5 py-1 text-[12px] font-medium text-[var(--blue)] ${
             item.logoUrl && !isNewsletter ? "top-11" : "top-3"
           }`}
         >
