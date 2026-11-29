@@ -234,9 +234,11 @@ export function ScanView() {
   const field = (key: keyof FormState, value: string) => setForm((current) => (current ? { ...current, [key]: value } : current));
 
   return (
-    // Op mobiel precies zo hoog als het vlak: het vak staat in het midden en de
-    // pagina scrolt niet, ook niet als de onderbalk ruimte reserveert.
-    <div className={`${PAGINA_VAK} flex flex-col max-md:h-[calc(100dvh-var(--nav-ruimte)-1.5rem)]`}>
+    // Op mobiel precies zo hoog als het scrollvlak zelf: geen eigen marge
+    // erbij, want die zou de pagina alsnog laten scrollen.
+    // `100% - 0.5rem`: het vlak begint met een spatie van 8 px, en die telt mee
+    // in de hoogte. Zonder die correctie scrolt de pagina precies 8 px.
+    <div className={`${PAGINA_VAK} flex min-h-0 flex-col max-md:h-[calc(100%-0.5rem)] max-md:overflow-hidden max-md:py-0`}>
       <PageTitle eyebrow="Scannen" title="Hardcopy facturen" />
 
       {stage === "idle" || stage === "error" ? (

@@ -437,8 +437,11 @@ export function TodayView() {
         aria-label={zijbalkOpen ? "Zijbalk sluiten" : "Open de zijbalk met agenda, bestellingen en de dag"}
         data-zijbalk="lipje"
         onPointerDown={beginSleep}
-        style={{ x: lipX }}
-        className="fixed top-1/2 right-0 z-50 -translate-y-1/2 touch-pan-y lg:hidden"
+        // De verticale correctie zit in de motion-transform: een class met
+        // -translate-y-1/2 wordt door framer-motion overschreven, waardoor het
+        // lipje onder het midden hing.
+        style={{ x: lipX, y: "-50%" }}
+        className="fixed top-1/2 right-0 z-50 touch-pan-y lg:hidden"
       >
         {lipjeKnoppen(zijbalkOpen)}
       </motion.button>
