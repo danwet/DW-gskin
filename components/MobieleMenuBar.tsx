@@ -13,8 +13,8 @@ import { GearIcon, NavIcon, type NavIconNaam } from "./nav-iconen";
  * oplicht — één element, zodat hij nooit verspringt.
  */
 const TABS: { href: string; label: string; icon: NavIconNaam }[] = [
-  { href: "/scan", label: "Scannen", icon: "scan" },
   { href: "/bewaren", label: "Bewaard", icon: "save" },
+  { href: "/scan", label: "Scannen", icon: "scan" },
   // Home staat in het midden van de balk: twee keuzes links, één rechts.
   { href: "/", label: "Focus", icon: "home" },
   { href: "/afgehandeld", label: "Verwerkt", icon: "done" },
