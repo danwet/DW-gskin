@@ -8,8 +8,6 @@
 
   /* Oppervlakken: neutraal lichtgrijs canvas, witte kaarten */
   --page: #f2f2f2;
-  /* Dekking van het glas in de kop; als rgba, zodat elke Safari het snapt. */
-  --glas-kleur: rgba(242, 242, 242, 0.78);
   --bg: #f7f7f7;
   --surface: #f7f7f7;
   --sidebar: rgba(255, 255, 255, 0.72);
@@ -109,7 +107,6 @@
      verhoogde vlakken (kopregel, werkbalk, kaarten) #252527, en de lichtere
      banden #29282B. Geen blauwzweem. */
   --page: #1f1f21;
-  --glas-kleur: rgba(31, 31, 33, 0.78);
   --bg: #1f1f21;
   --surface: #252527;
   --sidebar: #252527;
@@ -1536,14 +1533,12 @@ button.menubalk-tab {
    Bewust géén masker op dit vlak: een gemaskeerde backdrop-filter valt in
    Safari weg, waardoor de kop helemaal dicht lijkt. */
 .kop-glas {
-  background-color: var(--glas-kleur);
-  -webkit-backdrop-filter: blur(24px);
-  backdrop-filter: blur(24px);
+  background-color: var(--page);
 }
 
 /* De fade onder de rand begint op precies dezelfde dekking als het glas. */
 .kop-fade {
-  background-image: linear-gradient(to bottom, var(--glas-kleur), transparent);
+  background-image: linear-gradient(to bottom, var(--page), transparent);
 }
 
 /* De zijbalk zet elke `p` op 13/14 px (met !important). De bestellingen in het
