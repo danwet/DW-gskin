@@ -107,7 +107,10 @@
      verhoogde vlakken (kopregel, werkbalk, kaarten) #252527, en de lichtere
      banden #29282B. Geen blauwzweem. */
   --page: #1f1f21;
-  --bg: #1f1f21;
+  /* Verhoogde vlakken (factuurinformatie, actiekaders, velden) mogen in het
+     donker duidelijk boven de pagina uitkomen; met dezelfde kleur als de pagina
+     vielen ze helemaal weg. */
+  --bg: #2c2c30;
   --surface: #252527;
   --sidebar: #252527;
   --card: #252527;
