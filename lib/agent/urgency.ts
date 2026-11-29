@@ -142,13 +142,20 @@ export function urgencyFor(
       // pil iets anders te zeggen dan de uiterste datum eronder.
       return { tone: "orange", label: "Over 3 dagen", deadlineValue: deadline.getTime(), deadlineText: deadlineText(deadline) };
     }
-    return { tone: "blue", label: "Geen directe tijdsdruk", deadlineValue: deadline.getTime(), deadlineText: deadlineText(deadline) };
+    // Ook een datum verder weg zegt hoe lang je nog hebt, met dezelfde vorm en
+    // kleur als bij een factuur: oranje tot tien dagen, blauw daarboven.
+    return {
+      tone: diff <= 10 ? "orange" : "blue",
+      label: `In ${diff} dagen`,
+      deadlineValue: deadline.getTime(),
+      deadlineText: deadlineText(deadline),
+    };
   }
 
   // Iets dat actie vraagt maar geen datum heeft, is niet urgent: rood is voor
   // de kaarten in Moet, hier is het neutraal.
   if (assessment.classification === "action_needed" || assessment.classification === "reply_needed") {
-    return { tone: "blue", label: "Geen directe tijdsdruk", deadlineValue: null, deadlineText: deadlineText(null) };
+    return { tone: "blue", label: "Geen tijdsdruk", deadlineValue: null, deadlineText: deadlineText(null) };
   }
   if (invoice?.paymentStatus === "unknown") {
     return { tone: "blue", label: "Betaalstatus controleren", deadlineValue: null, deadlineText: deadlineText(null) };
@@ -156,7 +163,7 @@ export function urgencyFor(
   if (invoice?.paymentStatus === "open_per_sender") {
     return { tone: "blue", label: "Openstaand volgens afzender", deadlineValue: null, deadlineText: deadlineText(null) };
   }
-  return { tone: "blue", label: "Geen directe tijdsdruk", deadlineValue: null, deadlineText: deadlineText(null) };
+  return { tone: "blue", label: "Geen tijdsdruk", deadlineValue: null, deadlineText: deadlineText(null) };
 }
 
 function deadlineText(deadline: Date | null): string {

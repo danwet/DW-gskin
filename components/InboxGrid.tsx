@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { subscribeFocusTab } from "@/lib/focus-tab";
 import { orderNewestFirst, urgencyFor, type UrgencyTone } from "@/lib/agent/urgency";
 import { invoiceTier } from "@/lib/agent/invoice-tier";
+import { deadlineIsNow } from "@/lib/agent/deadline-tier";
 import { opschonenHandtekening } from "@/lib/handtekening";
 import type { MailAssessment } from "@/lib/agent/types";
 import { InvoiceBlock, timeZoneOf, UrgencyPill } from "./AgentInbox";
@@ -498,6 +499,15 @@ function cardTier(item: MailAssessment, nowMs: number): "urgent" | "later" | "in
   // Heb je zelf al geantwoord, dan is dit nooit "hoeft niet": je hebt er naar
   // gehandeld, dus het verdient op z'n minst een plek in Mag.
   if (item.userReplied && (item.tier === "hoeft_niet" || item.classification === "info")) return "later";
+  // Een datum die de mail zelf noemt wint van een rustig oordeel: een
+  // abonnement dat bijna verloopt of een afspraak die nadert is nu belangrijk.
+  if (!item.handledByUser && deadlineIsNow(item.deadline, nowMs)) return "urgent";
+  // En andersom: een datum die nog ver weg is houdt de kaart in Mag, ook als
+  // het model hem vandaag al belangrijk vindt. De datum bepaalt het moment.
+  if (!item.handledByUser && item.deadline) {
+    const ver = Date.parse(`${item.deadline}T23:59:59`);
+    if (Number.isFinite(ver) && ver - nowMs > URGENT_WINDOW_MS) return "later";
+  }
   // Het model beoordeelt de urgentie; dat is het hele punt van deze app.
   if (item.tier) {
     if (item.tier === "moet") return "urgent";
