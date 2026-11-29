@@ -105,7 +105,9 @@ export function Modal({
   }, [open]);
 
   const scherm = typeof window === "undefined" ? 800 : window.innerHeight;
-  const minHoogte = Math.round(scherm * 0.5);
+  // De sheet begint op 60% van het scherm: genoeg om de mail te lezen zonder
+  // eerst te hoeven slepen.
+  const minHoogte = Math.round(scherm * 0.6);
   const maxHoogte = Math.round(scherm * 0.9);
   const hoogte = useMotionValue(minHoogte);
 
@@ -173,7 +175,15 @@ export function Modal({
       startY = null;
       const lijst = lijstRef.current;
       const bovenaan = !lijst || lijst.scrollTop <= 0;
-      if (!bovenaan || bewogen < 12) return;
+      if (!bovenaan) return;
+      // Omlaag vegen sluit de sheet in één beweging, ook als hij uitgeklapt was;
+      // eerst terug naar 60% en daar blijven hangen voelt als een muur.
+      const begonUitgeklapt = startHoogte > minHoogte + 4;
+      if (bewogen <= -60 || (begonUitgeklapt && bewogen <= -20)) {
+        onOpenChange(false);
+        return;
+      }
+      if (bewogen < 12) return;
       const doel = pastHoogte();
       if (hoogte.get() >= doel - 1) return;
       void animate(hoogte, doel, { type: "spring", stiffness: 240, damping: 28, mass: 0.9 });
@@ -191,7 +201,7 @@ export function Modal({
       vak.removeEventListener("touchend", bijEinde);
       vak.removeEventListener("touchcancel", bijEinde);
     };
-  }, [vasteHoogte, heeftVak, hoogte, minHoogte, maxHoogte]);
+  }, [vasteHoogte, heeftVak, hoogte, minHoogte, maxHoogte, onOpenChange]);
 
   function bijVeeg(
     _event: MouseEvent | TouchEvent | PointerEvent,
