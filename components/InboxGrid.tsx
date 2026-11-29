@@ -666,6 +666,9 @@ export function InboxCard({
       }
       className="card-surface kaart-los focus-ring relative z-[var(--card-z)] flex min-h-[270px] cursor-pointer flex-col items-center rounded-2xl px-[46px] pt-4 pb-6 text-center transition-transform hover:z-40 hover:rotate-0 sm:min-h-[410px]"
     >
+      <div className="absolute top-3 right-3 z-10">
+        <UrgencyPill tone={pillTone(item, urgency.tone)} label={urgency.label} />
+      </div>
       {item.logoUrl && !isNewsletter ? (
         <img
           src={item.logoUrl}
@@ -718,10 +721,7 @@ export function InboxCard({
             data-toon={pillTone(item, urgency.tone)}
             className="actie-kader flex w-full flex-col items-center gap-1 rounded-2xl border-2 bg-[var(--bg)] px-3 py-2.5 shadow-[0_2px_8px_rgba(16,24,40,0.12)]"
           >
-            <div className="flex items-center justify-center gap-2">
-              <p className="text-[11px] font-semibold tracking-[0.08em] text-[var(--muted)]">Actie:</p>
-              <UrgencyPill klein tone={pillTone(item, urgency.tone)} label={urgency.label} />
-            </div>
+            <p className="text-[11px] font-semibold tracking-[0.08em] text-[var(--muted)]">Actie:</p>
             <BalancedText
               text={item.declaration === "pending" ? declareLabel(item) : item.nextAction}
               className="flex min-h-[40px] w-full flex-col justify-start text-[16px] font-semibold leading-5 text-[var(--ink)]"
