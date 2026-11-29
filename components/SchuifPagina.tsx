@@ -57,11 +57,16 @@ export function SchuifPagina({
           exit={{ x: "100%" }}
           transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
           className={`fixed inset-0 ${laag} flex flex-col overflow-hidden bg-[var(--page)]`}
-          style={{ paddingTop: "env(safe-area-inset-top)" }}
         >
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <div className={`${PAGINA_VAK} w-full`}>
-              <SchermKop titel={titel} ondertitel={ondertitel} onTerug={onSluit} rechts={rechts} />
+              <SchermKop
+                titel={titel}
+                ondertitel={ondertitel}
+                onTerug={onSluit}
+                rechts={rechts}
+                totDeNotch
+              />
               {/* Vaste ruimte onder de kop, zodat geen enkele pagina zijn eerste
                   regel onder het glas begint. De kop is op mobiel 12 px omhoog
                   getrokken (-mt-3), dus die tellen we erbij op. */}

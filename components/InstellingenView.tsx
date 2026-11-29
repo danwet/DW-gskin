@@ -275,21 +275,8 @@ export function InstellingenView() {
     // Next bewaart zijn eigen gegevens in history.state; die laten we staan.
     window.history.pushState({ ...(window.history.state ?? {}), dwInstellingen: true }, "");
   };
-  // De pagina die bij het teruggaan wegschuift blijft heel even in beeld,
-  // zodat hij echt van rechts naar buiten glijdt in plaats van te verdwijnen.
-  const [uitgaand, setUitgaand] = useState<Pagina | null>(null);
-  const uitgaandTimer = useRef<number | null>(null);
-  const onthoudUitgaand = () => {
-    const oud = stapelRef.current[stapelRef.current.length - 1] ?? null;
-    if (!oud) return;
-    setUitgaand(oud);
-    if (uitgaandTimer.current) window.clearTimeout(uitgaandTimer.current);
-    uitgaandTimer.current = window.setTimeout(() => setUitgaand(null), 320);
-  };
-
   const terug = () => {
     if (stapelRef.current.length === 0) return;
-    onthoudUitgaand();
     setRichting("terug");
     setStapel((huidig) => huidig.slice(0, -1));
     setNotice(null);
@@ -307,8 +294,7 @@ export function InstellingenView() {
         return;
       }
       if (stapelRef.current.length === 0) return;
-      onthoudUitgaand();
-      setRichting("terug");
+        setRichting("terug");
       setStapel((huidig) => huidig.slice(0, -1));
       setNotice(null);
     };
@@ -845,22 +831,8 @@ export function InstellingenView() {
     // Op desktop een ruime marge links en rechts (200 px) in plaats van de
     // standaard paginamarge.
     <div ref={schermRef} className={`${PAGINA_VAK} overflow-x-clip md:px-[200px]`}>
-      {/* Alles in één beweging: bij openen schuift de nieuwe pagina van rechts
-          naar binnen; bij teruggaan schuift de oude eroverheen naar rechts weg
-          (hetzelfde bij de veeg). */}
-      <div className="relative">
-        {uitgaand ? (
-          <motion.div
-            aria-hidden
-            key="uitgaand"
-            className="pointer-events-none absolute inset-0 z-10"
-            initial={{ x: 0 }}
-            animate={{ x: "100%" }}
-            transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
-          >
-            {inhoud(uitgaand)}
-          </motion.div>
-        ) : null}
+      {/* Eén beweging, zonder kopie van de oude pagina: de nieuwe schuift van
+          rechts naar binnen (openen) of van links terug (terug). */}
       <motion.div
         key={huidig ? `${huidig.id}-${"metric" in huidig ? huidig.metric : ""}` : "root"}
         initial={stapel.length === 0 ? false : { x: richting === "vooruit" ? "100%" : "-30%" }}
@@ -872,7 +844,6 @@ export function InstellingenView() {
           <p className="mt-4 rounded-xl bg-[var(--blue-soft)] px-3 py-2 text-[13px] text-[var(--blue)]">{notice}</p>
         ) : null}
       </motion.div>
-      </div>
 
       <Modal
         open={modal !== null}

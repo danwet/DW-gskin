@@ -356,6 +356,12 @@ export function NotificationsBell({
                     )}
       >
         <div className="flex min-h-full flex-col">
+                {/* Geen kader, groter, en in het midden van het scherm. */}
+                {items.length === 0 && !showNew ? (
+                  <div className="pointer-events-none absolute inset-x-0 top-[50dvh] -translate-y-1/2 px-6 text-center">
+                    <p className="text-[16px] text-[var(--muted)]">Geen notificaties.</p>
+                  </div>
+                ) : null}
 
                 {showNew ? (
                   <>

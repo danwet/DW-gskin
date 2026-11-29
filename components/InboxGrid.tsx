@@ -1140,7 +1140,7 @@ export function InboxModal({
           Download
         </button>
       ) : null}
-      {item.draftReply || (!item.draftReply && onSave && tier !== "info") ? (
+      {!saved && (item.draftReply || (!item.draftReply && onSave && tier !== "info")) ? (
         <button
           type="button"
           onClick={() => {
@@ -1151,7 +1151,7 @@ export function InboxModal({
           }}
           className="btn-secondary focus-ring rounded-full px-4 py-2 text-[13px]"
         >
-          {saved ? "Apartgezet" : "Apartzetten"}
+          Apartzetten
         </button>
       ) : null}
       {nextTier && onSnooze && !handled ? (
@@ -1498,29 +1498,18 @@ export function InboxModal({
               >
                 Verwijderen
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !saved;
-                  setSaved(next);
-                  onSave?.(item, next);
-                  // Saving moves the mail out of Focus, so the popup can go.
-                  if (next) onClose();
-                }}
-                className="btn-secondary focus-ring max-md:hidden rounded-full px-4 py-2 text-[13px] order-2"
-              >
-                {saved ? "Apartgezet" : "Apartzetten"}
-              </button>
-              {saved ? (
+              {!saved ? (
                 <button
                   type="button"
                   onClick={() => {
-                    setHandled((value) => !value);
-                    onToggleHandled(item);
+                    setSaved(true);
+                    onSave?.(item, true);
+                    // Saving moves the mail out of Focus, so the popup can go.
+                    onClose();
                   }}
-                  className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] order-5"
+                  className="btn-secondary focus-ring max-md:hidden rounded-full px-4 py-2 text-[13px] order-2"
                 >
-                  {handled ? "Ongedaan maken" : "Afhandelen"}
+                  Apartzetten
                 </button>
               ) : null}
             </>
@@ -1618,7 +1607,7 @@ export function InboxModal({
           {unsubState === "error" && unsubMessage ? (
             <p className="order-9 w-full text-[12px] leading-5 text-[var(--danger)]">{unsubMessage}</p>
           ) : null}
-          {!item.draftReply && onSave && tier !== "info" ? (
+          {!item.draftReply && onSave && tier !== "info" && !saved ? (
             <button
               type="button"
               onClick={() => {
@@ -1630,7 +1619,7 @@ export function InboxModal({
               }}
               className="btn-secondary focus-ring max-md:hidden rounded-full px-4 py-2 text-[13px] order-2"
             >
-              {saved ? "Apartgezet" : "Apartzetten"}
+              Apartzetten
             </button>
           ) : null}
           {nextTier && onSnooze && !handled ? (

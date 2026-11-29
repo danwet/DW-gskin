@@ -17,7 +17,9 @@ export function useGeschiedenisLaag(open: boolean, sluit: () => void): () => voi
   sluitRef.current = sluit;
   // Aantal popstates dat we zelf veroorzaakten en dus moeten negeren.
   const negeer = useRef(0);
-  const vorige = useRef(open);
+  // `null` = nog niet eerder gezien, zodat een laag die al open is bij het
+  // mounten (zoals een berichtenscherm) óók een stap in de geschiedenis zet.
+  const vorige = useRef<boolean | null>(null);
 
   // Openen: één geschiedenisstap erbij.
   useEffect(() => {

@@ -14,8 +14,11 @@ export function SchermKop({
   onTerug,
   rechts,
   plakkerig = true,
+  totDeNotch = false,
 }: {
   titel: string;
+  /** Laat het glas tot in de iOS-veilige marge lopen (schermen van rechts). */
+  totDeNotch?: boolean;
   /** Kleine regel onder de titel, bijvoorbeeld het e-mailadres. */
   ondertitel?: string;
   onTerug: () => void;
@@ -27,7 +30,7 @@ export function SchermKop({
     <div
       // `-mt-3`: de kop begint precies bovenaan het scrollvlak, zodat hij bij
       // scrollen meteen blijft staan en niet eerst nog een stukje meeschuift.
-      className={`relative z-20 -mx-6 px-6 pt-4 pb-3 md:-mx-8 md:px-8 ${
+      className={`relative z-20 -mx-6 px-6 pb-3 md:-mx-8 md:px-8 ${totDeNotch ? "pt-[calc(1rem+env(safe-area-inset-top))]" : "pt-4"} ${
         plakkerig ? "sticky top-0 -mt-3 md:-mt-14" : "shrink-0"
       }`}
     >
