@@ -55,7 +55,7 @@ function DialogContent({
           variant === "center" &&
             "top-1/2 left-1/2 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-xl bg-[var(--card)] p-4 text-sm text-[var(--ink)] ring-1 ring-[var(--line)] duration-100 sm:max-w-sm data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           variant === "sheet" &&
-            "inset-x-0 bottom-0 mx-auto w-full max-w-md duration-200 data-open:animate-in data-open:slide-in-from-bottom data-closed:animate-out data-closed:slide-out-to-bottom",
+            "inset-x-0 bottom-0 mx-auto w-full max-w-md duration-100 data-open:animate-in data-open:slide-in-from-bottom data-closed:animate-out data-closed:slide-out-to-bottom",
           className,
         )}
         {...props}

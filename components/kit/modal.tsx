@@ -126,35 +126,37 @@ export function Modal({
     const groei = (delta: number, event: Event) => {
       const doel = pastHoogte();
       const huidig = hoogte.get();
-      const volgende = Math.max(minHoogte, Math.min(doel, huidig + delta));
+      // Onder de minimumhoogte mag de sheet meebewegen met de vinger of het
+      // trackpad: zo veeg je hem traploos naar beneden en daarna dicht.
+      // Per beweging hooguit 36 px, anders schiet één momentum-tik van een
+      // trackpad de sheet in één keer naar beneden.
+      const stap = Math.max(-30, Math.min(30, delta));
+      const volgende = Math.max(0, Math.min(doel, huidig + stap));
       const lijst = lijstRef.current;
       const bovenaan = !lijst || lijst.scrollTop <= 0;
       // Groeien doet de sheet alleen zolang de inhoud bovenaan staat; terug
       // scrollen gaat eerst door de inhoud en pas bovenaan krimpt de sheet.
       if (!bovenaan) return;
-      const kanGroeien = delta > 0 ? huidig < doel - 0.5 : huidig > minHoogte + 0.5;
+      const kanGroeien = delta > 0 ? huidig < doel - 0.5 : huidig > 0.5;
       if (!kanGroeien) return;
       event.preventDefault();
       hoogte.set(volgende);
+      // Ver genoeg omlaag getrokken: dan sluiten.
+      // Traploos volgt de sheet de beweging tot hij bijna weg is.
+      if (volgende < Math.round(minHoogte * 0.25)) onOpenChange(false);
     };
 
-    // Met de muis of trackpad omlaag draaien terwijl de sheet al op zijn
-    // laagste punt staat, sluit hem: op desktop is dat de "veeg" omlaag.
-    let omlaagSinds = 0;
+    // Eén krachtige tik omlaag (een snelle veeg) sluit meteen, ook als de mail
+    // nog niet bovenaan staat. Losse, langzame tikken blijven gewoon scrollen
+    // en laten de sheet traploos meebewegen.
     const bijWiel = (event: WheelEvent) => {
       const lijst = lijstRef.current;
       const bovenaan = !lijst || lijst.scrollTop <= 0;
-      if (bovenaan && event.deltaY > 0 && hoogte.get() <= minHoogte + 1) {
-        omlaagSinds += event.deltaY;
-        if (omlaagSinds > 260) {
-          omlaagSinds = 0;
-          onOpenChange(false);
-          return;
-        }
-      } else {
-        omlaagSinds = 0;
+      if (event.deltaY <= -120) {
+        onOpenChange(false);
+        return;
       }
-      groei(event.deltaY * 1.4, event);
+      groei(event.deltaY * 2.2, event);
     };
 
     let startY: number | null = null;
@@ -175,14 +177,17 @@ export function Modal({
       const doel = pastHoogte();
       // Iets meer dan 1 op 1: de sheet haalt de vinger in, wat het laat
       // doorschieten in plaats van stug meeplakken.
-      const volgende = Math.max(minHoogte, Math.min(doel, startHoogte + bewogen * 1.25));
+      const volgende = Math.max(0, Math.min(doel, startHoogte + bewogen * 1.6));
       const lijst = lijstRef.current;
       const bovenaan = !lijst || lijst.scrollTop <= 0;
       if (!bovenaan) return;
-      const kanGroeien = bewogen > 0 ? hoogte.get() < doel - 0.5 : hoogte.get() > minHoogte + 0.5;
+      const kanGroeien = bewogen > 0 ? hoogte.get() < doel - 0.5 : hoogte.get() > 0.5;
       if (!kanGroeien) return;
       event.preventDefault();
       hoogte.set(volgende);
+      if (volgende < Math.round(minHoogte * 0.25)) {
+        onOpenChange(false);
+      }
     };
 
     // Bij loslaten glijdt de sheet door naar de hoogte waarop de onderste
@@ -192,7 +197,11 @@ export function Modal({
       startY = null;
       const lijst = lijstRef.current;
       const bovenaan = !lijst || lijst.scrollTop <= 0;
-      if (!bovenaan) return;
+      if (!bovenaan) {
+        // Een snelle veeg omlaag sluit ook als de mail nog niet bovenaan staat.
+        if (bewogen <= -80) onOpenChange(false);
+        return;
+      }
       // Omlaag vegen sluit de sheet in één beweging, ook als hij uitgeklapt was;
       // eerst terug naar 60% en daar blijven hangen voelt als een muur.
       const begonUitgeklapt = startHoogte > minHoogte + 4;
@@ -206,67 +215,17 @@ export function Modal({
       void animate(hoogte, doel, { type: "spring", stiffness: 240, damping: 28, mass: 0.9 });
     };
 
-    // Slepen met de muis: dezelfde beweging als met een vinger, zodat de sheet
-    // ook op een groot scherm met één beweging pakt en sluit.
-    let wijsStart: { y: number; hoogte: number } | null = null;
-    let wijsBewogen = 0;
-
-    const bijWijsStart = (event: PointerEvent) => {
-      if (event.pointerType === "touch" || event.button !== 0) return;
-      const doel = event.target as HTMLElement | null;
-      if (doel?.closest("button, a, input, textarea, select")) return;
-      const lijst = lijstRef.current;
-      const bovenaan = !lijst || lijst.scrollTop <= 0;
-      if (!bovenaan) return;
-      wijsStart = { y: event.clientY, hoogte: hoogte.get() };
-      wijsBewogen = 0;
-    };
-
-    const bijWijsBeweeg = (event: PointerEvent) => {
-      if (!wijsStart || event.pointerType === "touch") return;
-      wijsBewogen = wijsStart.y - event.clientY;
-      const doel = pastHoogte();
-      const volgende = Math.max(minHoogte, Math.min(doel, wijsStart.hoogte + wijsBewogen * 1.2));
-      const lijst = lijstRef.current;
-      const bovenaan = !lijst || lijst.scrollTop <= 0;
-      if (!bovenaan) return;
-      if (wijsBewogen > 0 && hoogte.get() >= doel - 0.5) return;
-      if (wijsBewogen < 0 && hoogte.get() <= minHoogte + 0.5) return;
-      event.preventDefault();
-      hoogte.set(volgende);
-    };
-
-    const bijWijsEinde = () => {
-      if (!wijsStart) return;
-      const begonUitgeklapt = wijsStart.hoogte > minHoogte + 4;
-      wijsStart = null;
-      if (wijsBewogen <= -60 || (begonUitgeklapt && wijsBewogen <= -20)) {
-        onOpenChange(false);
-        return;
-      }
-      if (wijsBewogen < 12) return;
-      const doel = pastHoogte();
-      if (hoogte.get() >= doel - 1) return;
-      void animate(hoogte, doel, { type: "spring", stiffness: 240, damping: 28, mass: 0.9 });
-    };
-
-    vak.addEventListener("pointerdown", bijWijsStart);
-    window.addEventListener("pointermove", bijWijsBeweeg, { passive: false });
-    window.addEventListener("pointerup", bijWijsEinde);
-    vak.addEventListener("wheel", bijWiel, { passive: false });
-    vak.addEventListener("touchstart", bijAanraak, { passive: true });
-    vak.addEventListener("touchmove", bijBeweeg, { passive: false });
-    vak.addEventListener("touchend", bijEinde, { passive: true });
-    vak.addEventListener("touchcancel", bijEinde, { passive: true });
+    document.addEventListener("wheel", bijWiel, { passive: false });
+    document.addEventListener("touchstart", bijAanraak, { passive: true });
+    document.addEventListener("touchmove", bijBeweeg, { passive: false });
+    document.addEventListener("touchend", bijEinde, { passive: true });
+    document.addEventListener("touchcancel", bijEinde, { passive: true });
     return () => {
-      vak.removeEventListener("pointerdown", bijWijsStart);
-      window.removeEventListener("pointermove", bijWijsBeweeg);
-      window.removeEventListener("pointerup", bijWijsEinde);
-      vak.removeEventListener("wheel", bijWiel);
-      vak.removeEventListener("touchstart", bijAanraak);
-      vak.removeEventListener("touchmove", bijBeweeg);
-      vak.removeEventListener("touchend", bijEinde);
-      vak.removeEventListener("touchcancel", bijEinde);
+      document.removeEventListener("wheel", bijWiel);
+      document.removeEventListener("touchstart", bijAanraak);
+      document.removeEventListener("touchmove", bijBeweeg);
+      document.removeEventListener("touchend", bijEinde);
+      document.removeEventListener("touchcancel", bijEinde);
     };
   }, [vasteHoogte, heeftVak, hoogte, minHoogte, maxHoogte, onOpenChange]);
 
@@ -276,7 +235,7 @@ export function Modal({
   ) {
     // Omlaag trekken sluit de sheet; de hoogte volgt het scrollen.
 
-    if (info.offset.y > 120 || info.velocity.y > 700) onOpenChange(false);
+    if (info.offset.y > 70 || info.velocity.y > 500) onOpenChange(false);
   }
 
   return (
