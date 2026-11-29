@@ -1260,6 +1260,22 @@ html.glas-safari .glas-balk {
   html[data-sluier] #app-inhoud {
     filter: brightness(var(--sluier-helderheid));
   }
+
+  /* Licht, geïsoleerd experiment: de bovenrand dimt via dezelfde filter als de
+     inhoud in plaats van een eigen achtergrondkleur-wissel. Zo lopen strook en
+     inhoud door hetzelfde compositor-pad en in hetzelfde frame; de frame-race
+     die de flits veroorzaakte is weg. Donker blijft volledig ongemoeid. */
+  html:not(.dark) .veilige-bovenmarge {
+    background-color: var(--page);
+  }
+  html:not(.dark)[data-sluier] .veilige-bovenmarge {
+    filter: brightness(var(--sluier-helderheid));
+  }
+  /* Een sheet dempt de rand in de huidige opzet 10% extra; `* 0.9` is datzelfde
+     percentage, nu als filter. */
+  html:not(.dark)[data-sluier="sheet"] .veilige-bovenmarge {
+    filter: brightness(calc(var(--sluier-helderheid) * 0.9));
+  }
 }
 
 /* iOS Safari zoomt de pagina in zodra je een veld met tekst onder de 16 px
