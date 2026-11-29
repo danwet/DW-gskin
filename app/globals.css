@@ -1309,6 +1309,12 @@ html.glas-safari .glas-balk {
     filter: brightness(var(--sluier-helderheid));
   }
 
+  /* Het zijpaneel dimt de pagina niet in één keer via de sluier: die laag groeit
+     mee met de veeg (zie TodayView). Alleen de randkleur volgt de sluier nog. */
+  html[data-sluier="paneel"] #app-inhoud {
+    filter: none;
+  }
+
 
   /* De knop "Apartgezet" hangt in een portal buiten #app-inhoud en moet dus
      zijn eigen dim krijgen als het paneel open is. */
