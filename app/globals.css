@@ -868,13 +868,16 @@ html:not(.dark) .glas-balk {
 
 /* Donker: dezelfde palette als de rest van de app, geen wit vlak meer. */
 .dark .sheet-licht {
-  /* Dezelfde grijstinten als het donkere thema: #1F1F21 met #252527. */
-  --bg: #1f1f21;
-  --card: #252527;
+  /* Het vlak van de sheet zelf is de paginakleur; de vlakken erbinnen zijn
+     verhoogd, net als in de rest van de app. Zo blijven de actiekaders en de
+     factuurinformatie zichtbaar. */
+  background-color: #1f1f21;
+  --bg: #2c2c30;
+  --card: #2b2b2f;
   --ink: #f2f2f3;
   --muted: #a9a9ae;
   --faint: #7d7d83;
-  --line: rgba(255, 255, 255, 0.10);
+  --line: rgba(255, 255, 255, 0.13);
 }
 
 .t-title {
