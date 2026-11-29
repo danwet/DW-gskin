@@ -447,7 +447,7 @@ export function TodayView() {
         // De onderkant valt samen met die van de ronde "nieuwe mail"-knop. Die
         // knop is op mobiel 10% opgezoomd, waardoor ook zijn onderafstand 10%
         // groter wordt; hier trekken we dat gelijk.
-        className="fixed left-6 z-30 flex h-16 items-end max-md:bottom-[calc(var(--fab-onder)*1.1)] md:bottom-[var(--fab-onder)] md:h-14"
+        className="fixed left-6 z-30 flex h-16 items-end max-md:bottom-[calc(var(--fab-onder)*1.21)] md:bottom-[var(--fab-onder)] md:h-14"
         style={{ left: apartLinks ?? undefined }}
       >
         <button

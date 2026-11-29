@@ -377,9 +377,10 @@ export function NotificationsBell({
                 </div>
 
                 {items.length === 0 && !showNew ? (
-                  <p className="rounded-2xl border border-[var(--line)] bg-[var(--card)] px-4 py-6 text-center text-[14px] text-[var(--muted)]">
-                    Geen notificaties.
-                  </p>
+                  // Geen kader, groter, en lager op de pagina.
+                  <div className="mt-auto mb-auto flex justify-center pt-24">
+                    <p className="text-[16px] text-[var(--muted)]">Geen notificaties.</p>
+                  </div>
                 ) : null}
 
                 {showNew ? (
