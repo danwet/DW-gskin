@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { motion } from "framer-motion";
 import { isValidCalendarDate } from "@/lib/scan/validate";
 import { neemScanBestand, opScanBestand } from "@/lib/scan-start";
 import { PageTitle } from "./PageTitle";
@@ -367,22 +368,45 @@ export function ScanView() {
       {stage === "review" || stage === "saving" ? (
         data && form ? (
           <div className="grid gap-6 lg:grid-cols-2">
-            {/* Mobile tabs */}
-            <div className="flex gap-2 lg:hidden">
-              <button
-                type="button"
-                onClick={() => setMobileTab("scan")}
-                className={`focus-ring flex-1 rounded-full px-4 py-2 text-[13px] font-medium ${mobileTab === "scan" ? "glass-active" : "glass-chip text-[var(--ink)]"}`}
-              >
-                Scan
-              </button>
-              <button
-                type="button"
-                onClick={() => setMobileTab("gegevens")}
-                className={`focus-ring flex-1 rounded-full px-4 py-2 text-[13px] font-medium ${mobileTab === "gegevens" ? "glass-active" : "glass-chip text-[var(--ink)]"}`}
-              >
-                Gegevens
-              </button>
+            {/* Tabkeuze tussen de scan en de gegevens: één rustige balk met een
+                pil die meeschuift, geen actieknoppen. */}
+            <div
+              role="tablist"
+              aria-label="Scan of gegevens"
+              className="relative flex rounded-full bg-[var(--pil-rust)] p-1 lg:hidden"
+            >
+              {([
+                { id: "scan", label: "Scan" },
+                { id: "gegevens", label: "Gegevens" },
+              ] as const).map((tab) => {
+                const actief = mobileTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={actief}
+                    onClick={() => setMobileTab(tab.id)}
+                    className="relative flex-1 rounded-full px-4 py-1.5 text-[13px] font-medium"
+                  >
+                    {actief ? (
+                      <motion.span
+                        layoutId="scan-tab-pil"
+                        aria-hidden
+                        className="absolute inset-0 rounded-full bg-[var(--pil-actief)]"
+                        transition={{ type: "spring", stiffness: 380, damping: 34, mass: 0.6 }}
+                      />
+                    ) : null}
+                    <span
+                      className={`relative ${
+                        actief ? "text-[var(--pil-actief-ink)]" : "text-[var(--muted)]"
+                      }`}
+                    >
+                      {tab.label}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
             {/* Scan preview */}
