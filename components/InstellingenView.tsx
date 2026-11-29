@@ -136,10 +136,16 @@ export function InstellingenView() {
   // naar het hoogste niveau in plaats van dat er niets gebeurt.
   useEffect(() => {
     const naarBoven = () => {
+      const diepte = stapelRef.current.length;
       setStapel([]);
       setRichting("terug");
       setModal(null);
       setNotice(null);
+      // De geschiedenisstappen van de open niveaus meetellen terug.
+      if (diepte > 0) {
+        negeerPops.current += diepte;
+        window.history.go(-diepte);
+      }
     };
     window.addEventListener("dw:instellingen-naar-boven", naarBoven);
     return () => window.removeEventListener("dw:instellingen-naar-boven", naarBoven);
@@ -246,71 +252,45 @@ export function InstellingenView() {
     }
   }
 
+  // De geschiedenisstap hoort bij een niveau: iOS' veeg-terug en de terugknop
+  // van de browser landen daardoor weer op deze pagina in plaats van het scherm
+  // te verlaten. Zo sluit een veeg één niveau, net als de terugknop.
+  const stapelRef = useRef(stapel);
+  stapelRef.current = stapel;
+  const negeerPops = useRef(0);
+
   const duw = (pagina: Pagina) => {
     setRichting("vooruit");
     setStapel((huidig) => [...huidig, pagina]);
     setNotice(null);
+    // Next bewaart zijn eigen gegevens in history.state; die laten we staan.
+    window.history.pushState({ ...(window.history.state ?? {}), dwInstellingen: true }, "");
   };
   const terug = () => {
+    if (stapelRef.current.length === 0) return;
     setRichting("terug");
     setStapel((huidig) => huidig.slice(0, -1));
     setNotice(null);
+    // De geschiedenisstap van dit niveau opeten, zodat de veeg-terug klopt.
+    if (window.history.state?.dwInstellingen) {
+      negeerPops.current += 1;
+      window.history.back();
+    }
   };
 
-  // Een veeg naar rechts vanaf de linkerrand doet hetzelfde als de terugknop:
-  // één scherm omhoog. Zonder deze afhandeling pakt de browser de veeg en ga je
-  // terug naar de pagina waar je vandaan kwam in plaats van één niveau in het menu.
-  const diepte = useRef(0);
-  const terugNu = useRef(terug);
-  diepte.current = stapel.length;
-  terugNu.current = terug;
-
   useEffect(() => {
-    const vlak = schermRef.current;
-    if (!vlak) return;
-    let begin: { x: number; y: number } | null = null;
-    let dx = 0;
-
-    const start = (event: TouchEvent) => {
-      const raak = event.touches[0];
-      // Alleen een veeg die op de linkerrand begint, en alleen als er iets te
-      // sluiten valt: op de root blijft de gewone browser-terug werken.
-      if (!raak || raak.clientX > 24 || diepte.current === 0) return;
-      begin = { x: raak.clientX, y: raak.clientY };
-      dx = 0;
-    };
-    const schuif = (event: TouchEvent) => {
-      if (!begin) return;
-      const raak = event.touches[0];
-      if (!raak) return;
-      const dxNu = raak.clientX - begin.x;
-      const dyNu = raak.clientY - begin.y;
-      if (Math.abs(dyNu) > Math.abs(dxNu)) {
-        begin = null;
-        dx = 0;
+    const bijPop = () => {
+      if (negeerPops.current > 0) {
+        negeerPops.current -= 1;
         return;
       }
-      dx = dxNu;
-      // De veeg is van ons; houd de terug-veeg van de browser tegen.
-      if (dxNu > 0) event.preventDefault();
+      if (stapelRef.current.length === 0) return;
+      setRichting("terug");
+      setStapel((huidig) => huidig.slice(0, -1));
+      setNotice(null);
     };
-    const stop = () => {
-      const afgelegd = dx;
-      begin = null;
-      dx = 0;
-      if (afgelegd > 60) terugNu.current();
-    };
-
-    vlak.addEventListener("touchstart", start, { passive: true });
-    vlak.addEventListener("touchmove", schuif, { passive: false });
-    vlak.addEventListener("touchend", stop);
-    vlak.addEventListener("touchcancel", stop);
-    return () => {
-      vlak.removeEventListener("touchstart", start);
-      vlak.removeEventListener("touchmove", schuif);
-      vlak.removeEventListener("touchend", stop);
-      vlak.removeEventListener("touchcancel", stop);
-    };
+    window.addEventListener("popstate", bijPop);
+    return () => window.removeEventListener("popstate", bijPop);
   }, []);
 
   const verbinding = server?.gmail.connection ?? null;
