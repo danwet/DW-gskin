@@ -13,7 +13,7 @@ import { declareLabel } from "@/lib/declare-label";
 import { LijstPlaceholder, MobieleLijst } from "./MobieleLijst";
 import { AnimatePresence, motion } from "framer-motion";
 import { Modal } from "@/components/kit/modal";
-import { SelectorPill } from "@/components/kit/selector-pill";
+import { PlattePillen } from "@/components/kit/platte-pillen";
 import { enqueueMailAction } from "@/lib/actie-wachtrij";
 
 /**
@@ -257,9 +257,8 @@ export function InboxGrid({
     waarde: tab.id,
     label: tab.label,
     badge: String(tab.count),
-    // Op mobiel is het bedrag te breed: daar telt het aantal mails.
-    labelMobiel: tab.id === "declare" ? "Declareren" : undefined,
-    badgeMobiel: tab.id === "declare" ? String(orderedDeclare.length) : undefined,
+    // Ook op mobiel het bedrag achter "Declareren": de rij heeft er ruimte voor.
+    badgeMobiel: tab.id === "declare" ? declareLabel : undefined,
     titel: tab.id === "declare" ? `Declareren · ${declareLabel}` : tab.label,
     badgeAlert: heeftNieuwe(tab.id),
   }));
@@ -312,7 +311,7 @@ export function InboxGrid({
   return (
     <section>
       <div className="-mx-2 mb-5 md:mx-0 md:mb-12">
-        <SelectorPill
+        <PlattePillen
           opties={selectorOpties}
           waarde={activeTab}
           onChange={(next) => {
@@ -322,7 +321,6 @@ export function InboxGrid({
             setActiveTab(next);
           }}
           label="Kies een categorie"
-          vullend
         />
       </div>
 

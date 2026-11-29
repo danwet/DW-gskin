@@ -109,6 +109,16 @@ export function ScanView() {
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const photoRef = useRef<HTMLInputElement | null>(null);
+  // Op een telefoon biedt de bestandskiezer bij afbeeldingen ook "Take photo"
+  // aan; dat is dubbelop naast de knop "Foto maken". Daar dus alleen pdf's.
+  const [alleenPdf, setAlleenPdf] = useState(false);
+  useEffect(() => {
+    const smal = window.matchMedia("(max-width: 767px)");
+    const bijwerken = () => setAlleenPdf(smal.matches);
+    bijwerken();
+    smal.addEventListener("change", bijwerken);
+    return () => smal.removeEventListener("change", bijwerken);
+  }, []);
 
   const dueValid = useMemo(() => Boolean(form?.dueDate && isValidCalendarDate(form.dueDate)), [form?.dueDate]);
 
@@ -296,7 +306,7 @@ export function ScanView() {
           <input
             ref={inputRef}
             type="file"
-            accept=".pdf,application/pdf,image/jpeg,image/png"
+            accept={alleenPdf ? ".pdf,application/pdf" : ".pdf,application/pdf,image/jpeg,image/png"}
             className="hidden"
             onChange={(event) => {
               onFiles(event.target.files);
