@@ -1,6 +1,7 @@
 import "server-only";
 
 import { askModel } from "./classify";
+import { listThreadMessages } from "../gmail/store";
 import { loadAgentConfig } from "./config";
 import { readAssessments, readMeta, setShortSubject, updateMeta } from "./store";
 
@@ -12,7 +13,7 @@ const TE_LANG = 60;
  * bestaande kaarten opnieuw gedaan: de regels veranderen, dus oude titels
  * kunnen niet blijven staan.
  */
-export const SHORT_SUBJECT_VERSION = 3;
+export const SHORT_SUBJECT_VERSION = 4;
 
 /** Onderwerpen korter dan dit hoeven niet opnieuw, ook niet bij een reindex. */
 const MIN_VOOR_REINDEX = 30;
@@ -23,8 +24,11 @@ Regels: behoud de betekenis, laat beleefdheidsvormen weg, geen aanhalingstekens,
 Gaat het om een factuur, zet dan het factuurnummer in de korte titel: "Factuur <nummer>", zonder leverancier (dat is de afzender, die staat al boven de kaart).
 Dit geldt voor elke soort mail, ook nieuwsbrieven en informatieve mail: een te lang onderwerp wordt daar ook ingekort.
 Laat bij een nieuwsbrief de nieuwsbriefnaam staan en kort de rest in.
+Houd de taal van het oorspronkelijke onderwerp aan: een Engelse mail houdt een Engelse korte titel, een Nederlandse blijft Nederlands.
 Kort nooit een persoonsnaam in: "van", "van de", "de", "der", "ten" en "ter" horen bij de achternaam, dus "Van de Wetering" blijft heel.
-Noem de afzender of het bedrijf niet als de mail daar zelf vandaan komt: dat staat al boven de kaart.`;
+Noem de afzender of het bedrijf niet als de mail daar zelf vandaan komt: dat staat al boven de kaart.
+Noem wél het concrete ding waar de mail over gaat: het product, het abonnement, de dienst, de bestelling of de persoon. "Je abonnement verloopt" zegt niets; "Clic-abonnement verloopt" zegt alles. Haal die naam uit de tekst als het onderwerp hem weglaat.
+Geld dat afgeschreven wordt, een deadline, iemand die op antwoord wacht, een abonnement of trial dat verlengt, verloopt of opgezegd wordt: dat is wat deze gebruiker moet zien.`;
 
 /**
  * Kaarten van vóór dit veld krijgen alsnog een korte onderwerpregel, een paar
@@ -64,6 +68,16 @@ export async function backfillShortSubjects(limit = 2): Promise<number> {
   let gedaan = 0;
   for (const item of zonder) {
     try {
+      // De mailtekst erbij: het product of de dienst staat vaak alleen in de
+      // body, en zonder die naam wordt de titel nietszeggend.
+      const tekst = await listThreadMessages(item.ownerId ?? "", item.conversationId)
+        .then((berichten) => {
+          const laatste = berichten.at(-1);
+          const ruw = (laatste?.body || laatste?.snippet || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+          return ruw.slice(0, 700);
+        })
+        .catch(() => "");
+
       const antwoord = await askModel({
         provider,
         apiKey: entry.apiKey,
@@ -73,6 +87,7 @@ export async function backfillShortSubjects(limit = 2): Promise<number> {
           `onderwerp: ${item.subject}`,
           `afzender: ${item.from ?? ""}`,
           item.invoice?.invoiceNumber ? `factuurnummer: ${item.invoice.invoiceNumber}` : "",
+          tekst ? `tekst: ${tekst}` : "",
         ]
           .filter(Boolean)
           .join("\n"),

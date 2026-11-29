@@ -809,14 +809,17 @@ function ShipmentsPanel({
               >
               <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: kleur }} />
               <div className="min-w-0 flex-1">
+                {/* Status, daaronder de leverancier, daaronder wat je kocht
+                    (of het ordernummer als dat niet duidelijk is) met het
+                    bedrag op diezelfde regel. */}
                 <p className="text-[13px] font-semibold text-[var(--ink)]">
                   {label}
                   {entry.count > 1 ? <span className="font-normal text-[var(--muted)]"> · {entry.count}×</span> : null}
                 </p>
-                <div className="mt-1 flex items-baseline justify-between gap-3">
-                  <p className="truncate text-[13px] text-[var(--ink)]">
-                    {p.shop ?? item.from}
-                    {p.product && p.product !== p.shop ? <span className="text-[var(--muted)]"> · {p.product}</span> : null}
+                <p className="mt-0.5 truncate text-[13px] text-[var(--ink)]">{p.shop || item.from}</p>
+                <div className="mt-0.5 flex items-baseline justify-between gap-3">
+                  <p className="truncate text-[13px] text-[var(--muted)]">
+                    {p.product || (p.orderNumber ? `Order ${p.orderNumber}` : "Onbekend")}
                   </p>
                   {entry.amount > 0 ? (
                     <p className="shrink-0 text-[12px] text-[var(--muted)]">

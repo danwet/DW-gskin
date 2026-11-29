@@ -280,12 +280,17 @@ export function NotificationsBell({
                 <ul className="max-h-[200px] overflow-y-auto">
                   {recent.map(({ item, uitkomst }) => {
                     const inhoud = (
-                      <>
-                        <span className="min-w-0 truncate text-[13px] font-medium text-[var(--muted)] max-md:text-[15px]">
-                          {item.from}
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="flex min-w-0 items-baseline justify-between gap-3">
+                          <span className="min-w-0 truncate text-[13px] font-medium text-[var(--muted)] max-md:text-[15px]">
+                            {item.from}
+                          </span>
+                          <span className="shrink-0 text-[11px] text-[var(--faint)] max-md:text-[12px]">{uitkomst}</span>
                         </span>
-                        <span className="shrink-0 text-[11px] text-[var(--faint)] max-md:text-[12px]">{uitkomst}</span>
-                      </>
+                        <span className="mt-0.5 block truncate text-[12px] text-[var(--faint)] max-md:text-[13px]">
+                          {item.shortSubject || item.subject}
+                        </span>
+                      </span>
                     );
                     return (
                       <li key={item.conversationId} className="border-t border-black/10 dark:border-[var(--line)]">
@@ -467,10 +472,15 @@ export function NotificationsBell({
                     <div className="divide-y divide-[var(--line)]">
                       {recent.map(({ item, uitkomst }) => {
                         const inhoud = (
-                          <>
-                            <span className="min-w-0 truncate text-[15px] font-medium text-[var(--muted)]">{item.from}</span>
-                            <span className="shrink-0 text-[12px] text-[var(--faint)]">{uitkomst}</span>
-                          </>
+                          <span className="flex min-w-0 flex-1 flex-col">
+                            <span className="flex min-w-0 items-baseline justify-between gap-3">
+                              <span className="min-w-0 truncate text-[15px] font-medium text-[var(--muted)]">{item.from}</span>
+                              <span className="shrink-0 text-[12px] text-[var(--faint)]">{uitkomst}</span>
+                            </span>
+                            <span className="mt-0.5 block truncate text-[13px] text-[var(--faint)]">
+                              {item.shortSubject || item.subject}
+                            </span>
+                          </span>
                         );
                         return uitkomst === "Verwijderd" ? (
                           <div

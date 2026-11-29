@@ -12,6 +12,7 @@ import {
 } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { generateEPCQRString, isValidIban } from "@/lib/epc";
+import { invoiceTier } from "@/lib/agent/invoice-tier";
 import { startOfLogicalDay } from "@/lib/day-boundary";
 import { BetaalVelden } from "./BetaalVelden";
 import { orderNewestFirst, urgencyFor, type UrgencyTone } from "@/lib/agent/urgency";
@@ -123,6 +124,18 @@ type InboxCache = {
   model: string;
 };
 let inboxCache: InboxCache | null = null;
+
+/** De tab waar een kaart nu in staat, voor het label in de notificaties. */
+function tabLabel(item: MailAssessment): string {
+  const factuur = invoiceTier(item.invoice);
+  if (factuur) return factuur === "moet" ? "Moet" : "Mag";
+  if (item.tier === "moet") return "Moet";
+  if (item.tier === "hoeft_niet") return "Hoeft niet";
+  if (item.tier === "mag") return "Mag";
+  if (item.classification === "info" || item.classification === "unclassified") return "Hoeft niet";
+  if (item.classification === "reply_needed") return "Moet";
+  return "Mag";
+}
 
 /** Verwijderde mails van de lopende dag, zodat het notificatievenster ze kan tonen. */
 const VERWIJDERD_KEY = "dw-verwijderd";
@@ -569,12 +582,13 @@ function useInboxState() {
                   ? "Gearchiveerd"
                   : item.handledByUser
                     ? "Afgevinkt"
-                    : "";
+                    : // Nog niets mee gebeurd: laat zien in welke tab hij staat.
+                      tabLabel(item);
       return { item, uitkomst, at };
     })
     .filter(
       (regel) =>
-        regel.uitkomst &&
+        (regel.uitkomst || !regel.item.archivedAt) &&
         Date.parse(regel.item.receivedAt) >= dagStart &&
         (!notif.since || regel.item.receivedAt <= notif.since || notif.read.includes(regel.item.conversationId)),
     )
@@ -589,7 +603,13 @@ function useInboxState() {
       at: regel.at,
     }));
 
-  const recentAlles = [...verwijderdVandaag, ...recent]
+  const nieuwIds = new Set(newItems.map((item) => item.conversationId));
+  const recentZonderNieuw = recent.filter(
+    (regel) =>
+      !(nieuwIds.has(regel.item.conversationId) && ["Moet", "Mag", "Hoeft niet"].includes(regel.uitkomst)),
+  );
+
+  const recentAlles = [...verwijderdVandaag, ...recentZonderNieuw]
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
     .slice(0, 8);
 

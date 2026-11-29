@@ -342,7 +342,12 @@ async function archiveProcessedOrders(userId: string, refreshToken: string): Pro
       ((Boolean(item.shipment || item.payment) && item.classification === "info") ||
         // Een aankoopbewijs is verwerkt zodra het in Bestellingen staat; alleen
         // iets dat nog aandacht vraagt blijft in de inbox.
-        (Boolean(item.purchase) && item.tier !== "moet")),
+        // Een abonnement dat verloopt of verlengt vraagt aandacht, ook al is
+        // het een aankoop; die blijft dus in de inbox.
+        (Boolean(item.purchase) &&
+          item.tier !== "moet" &&
+          item.classification !== "action_needed" &&
+          item.classification !== "reply_needed")),
   );
   if (candidates.length === 0) return 0;
 

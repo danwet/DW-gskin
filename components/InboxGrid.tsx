@@ -1226,8 +1226,11 @@ export function InboxModal({
 
         {/* Alleen als er echt HTML is: een leeg venster met "laadt niet" helpt
             niemand. Ontbreekt de inhoud, dan staat de tekst eronder. */}
-        {/* De eerste rij knoppen staat boven de aanleiding, op elk scherm. */}
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-2">{rijBoven}</div>
+        {/* Op mobiel staat de eerste rij knoppen boven de aanleiding; op desktop
+            gaan ze naar de onderste rij, rechts uitgelijnd. */}
+        {smal ? (
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2">{rijBoven}</div>
+        ) : null}
 
         {previewHtml ? (
           <section className="mt-5">
@@ -1471,7 +1474,9 @@ export function InboxModal({
 
         {/* Volle breedte (de pagina heeft al marge): zo passen er drie knoppen
             per rij, ook met de 1,21-zoom op mobiel. */}
-        <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+        {/* Dezelfde marge als de blokken erboven (Actie, Aanleiding), zodat de
+            knoppen niet buiten de content van de sheet vallen. */}
+        <div className="mx-[5%] mt-5 flex flex-wrap items-center justify-center gap-2 md:justify-start">
                     {declaration === "pending" ? (
             <button
               type="button"
@@ -1635,6 +1640,9 @@ export function InboxModal({
             <p className="order-9 w-full text-[12px] leading-5 text-[var(--danger)]">{unsubMessage}</p>
           ) : null}
           {sendMessage ? <p className="order-9 w-full text-[12px] leading-5 text-[var(--muted)]">{sendMessage}</p> : null}
+          {!smal ? (
+            <div className="order-[99] flex items-center gap-2 md:ml-auto">{rijBoven}</div>
+          ) : null}
         </div>
         {showDeclarePrompt ? (
           <div className="mt-3 rounded-2xl bg-[var(--bg)] p-3">
