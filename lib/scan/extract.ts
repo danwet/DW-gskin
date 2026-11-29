@@ -15,6 +15,14 @@ export type ExtractedInvoice = {
   iban: string;
   reference: string; // betalingskenmerk / structured reference
   senderSays: string; // announced consequence of delay, if the document names one
+  /** "boete" bij een bekeuring (CJIB), anders leeg. */
+  soort?: string;
+  /** Waarvoor de bekeuring is gegeven, letterlijk uit het document. */
+  overtreding?: string;
+  /** Dezelfde overtreding in een paar gewone woorden, voor op de kaart. */
+  korteOvertreding?: string;
+  /** Kenteken van het voertuig, bij een bekeuring. */
+  kenteken?: string;
 };
 
 const MONTHS_NL: Record<string, number> = {

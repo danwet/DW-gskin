@@ -34,6 +34,14 @@ export async function POST(request: Request) {
   const supplier = str(body.supplier);
   const invoiceNumber = str(body.invoiceNumber);
   const dueDate = str(body.dueDate);
+  const overtreding = str(body.overtreding);
+  const korteOvertreding = str(body.korteOvertreding);
+  const kenteken = str(body.kenteken).toUpperCase();
+  // Het CJIB int boetes, geen facturen; een bekeuring heet hier ook zo.
+  const isBoete = Boolean(overtreding || kenteken) || /justitieel incasso|\bcjib\b/i.test(supplier);
+  // Wat de gebruiker op de kaart wil lezen: kenteken en waarvoor de boete is,
+  // niet het nummer van het CJIB.
+  const boeteTitel = [kenteken, korteOvertreding || overtreding].filter(Boolean).join(", ");
 
   if (!isValidCalendarDate(dueDate)) {
     return Response.json({ error: "Een geldige uiterste betaaldatum is verplicht." }, { status: 400 });
@@ -69,12 +77,22 @@ export async function POST(request: Request) {
 
   const assessment: MailAssessment = {
     conversationId: `scan-${scanId}`,
-    subject: invoiceNumber ? `Factuur ${invoiceNumber}` : supplier || "Papieren factuur",
+    subject: isBoete
+      ? `Bekeuring${boeteTitel ? ` ${boeteTitel}` : ""}`
+      : invoiceNumber
+        ? `Factuur ${invoiceNumber}`
+        : supplier || "Papieren factuur",
     from: supplier || "Papieren factuur",
     fromEmail: "",
     classification: "action_needed",
-    nextAction: paid ? "Geen actie nodig — betaald" : amountRaw != null ? `Betaal factuur ${formatAmount(amountRaw, currency)}` : "Betaal factuur",
-    priorityReason: paid ? "Betaald" : "Onbetaalde factuur",
+    // Boven de actie staat al dat het om een bekeuring gaat; daar hoeft het
+    // woord niet nog eens in.
+    nextAction: paid
+      ? "Geen actie nodig — betaald"
+      : `${isBoete ? "Betaal" : "Betaal factuur"}${
+          amountRaw != null ? ` ${formatAmount(amountRaw, currency)}` : ""
+        }`,
+    priorityReason: paid ? "Betaald" : isBoete ? "Openstaande bekeuring" : "Onbetaalde factuur",
     deadline: dueDate,
     consequence: senderSays ? { senderSays } : undefined,
     impact: paid ? undefined : senderSays ? "Incassokosten" : "Aanmaning volgt",
@@ -86,6 +104,9 @@ export async function POST(request: Request) {
       iban: str(body.iban),
       dueDate,
       reference: str(body.reference),
+      overtreding: overtreding || undefined,
+      korteOvertreding: korteOvertreding || undefined,
+      kenteken: kenteken || undefined,
       paymentStatus: paid ? "paid_confirmed" : "unknown",
       paymentAdvice: paid ? "Handmatig als betaald gemarkeerd." : "Papieren factuur — controleer of deze al betaald is.",
       unreadAttachment: "",

@@ -29,6 +29,10 @@ type UploadResult = {
     iban: string;
     reference: string;
     senderSays: string;
+    soort?: string;
+    overtreding?: string;
+    korteOvertreding?: string;
+    kenteken?: string;
   };
   textReadable: boolean;
   warning: string | null;
@@ -45,6 +49,9 @@ type FormState = {
   iban: string;
   reference: string;
   senderSays: string;
+  overtreding: string;
+  korteOvertreding: string;
+  kenteken: string;
 };
 
 type ExistingInvoice = {
@@ -167,6 +174,9 @@ export function ScanView() {
         // leverancier de betaling aan.
         reference: ext.reference || (ext.invoiceNumber ? `Factuur: ${ext.invoiceNumber}` : ""),
         senderSays: ext.senderSays,
+        overtreding: ext.overtreding ?? "",
+        korteOvertreding: ext.korteOvertreding ?? "",
+        kenteken: ext.kenteken ?? "",
       });
       setDatumTekst(isoNaarBeeld(ext.invoiceDate || (ext.dueDate ? "" : vandaagIso())));
       setStage("review");
@@ -234,6 +244,9 @@ export function ScanView() {
             currency: form.currency,
             iban: form.iban,
             reference: form.reference,
+            overtreding: form.overtreding,
+            korteOvertreding: form.korteOvertreding,
+            kenteken: form.kenteken,
             senderSays: form.senderSays,
             paid,
             ...(opts?.attachTo ? { attachToConversationId: opts.attachTo } : {}),
@@ -581,6 +594,32 @@ export function ScanView() {
                       placeholder="Factuur: 18312"
                     />
                   </div>
+                  {/* Een bekeuring is geen factuur: bij CJIB-brieven horen de
+                      overtreding en het kenteken erbij. */}
+                  {data?.extracted.soort === "boete" ? (
+                    <>
+                      <div>
+                        <label className={labelClass} htmlFor="scan-overtreding">Overtreding</label>
+                        <input
+                          id="scan-overtreding"
+                          className={inputClass}
+                          value={form.overtreding}
+                          onChange={(e) => field("overtreding", e.target.value)}
+                          placeholder="Bijv. telefoon in de hand tijdens het rijden"
+                        />
+                      </div>
+                      <div>
+                        <label className={labelClass} htmlFor="scan-kenteken">Kenteken</label>
+                        <input
+                          id="scan-kenteken"
+                          className={inputClass}
+                          value={form.kenteken}
+                          onChange={(e) => field("kenteken", e.target.value)}
+                          placeholder="12-ABC-3"
+                        />
+                      </div>
+                    </>
+                  ) : null}
                   <div className="sm:col-span-2">
                     <label className={labelClass} htmlFor="scan-consequence">Aangekondigd gevolg bij uitstel</label>
                     <input id="scan-consequence" className={inputClass} value={form.senderSays} onChange={(e) => field("senderSays", e.target.value)} placeholder="Bijv. incasso, opschorting…" />

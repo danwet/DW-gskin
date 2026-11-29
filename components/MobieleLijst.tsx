@@ -3,6 +3,7 @@
 import type { MailAssessment } from "@/lib/agent/types";
 import { urgencyFor, type UrgencyTone } from "@/lib/agent/urgency";
 import { bedragTekst, declareLabel } from "@/lib/declare-label";
+import { actieTekst } from "@/lib/actie-tekst";
 
 /** Kleur per urgentie, dezelfde als de pil op de kaarten. */
 const TOON: Record<UrgencyTone, string> = {
@@ -41,7 +42,7 @@ export function MobieleLijst({
         const toon = urgentie.tone;
         const declaratie = item.declaration === "pending";
         // In "Hoeft niet" is er geen actie, dus die regel vervalt helemaal.
-        const actie = toonActie ? (declaratie ? declareLabel(item) : (item.nextAction ?? "")) : "";
+        const actie = toonActie ? (declaratie ? declareLabel(item) : actieTekst(item)) : "";
         return (
           <li key={item.conversationId}>
             <button

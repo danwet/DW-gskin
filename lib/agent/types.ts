@@ -11,6 +11,10 @@ export type InvoiceAssessment = {
   dueDate?: string;
   /** Betalingskenmerk/de referentie die je bij de overschrijving opgeeft. */
   reference?: string;
+  /** Bij een bekeuring: waarvoor hij is en op welk kenteken. */
+  overtreding?: string;
+  korteOvertreding?: string;
+  kenteken?: string;
   paymentStatus: PaymentStatus;
   paymentAdvice?: string;
   unreadAttachment?: string;

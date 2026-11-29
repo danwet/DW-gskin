@@ -94,7 +94,13 @@ export function amountFromInvoiceText(text: string): number | null {
   if (total.length > 0) return Math.max(...total);
 
   const all = collect(/€\s*(\d[\d.,]*)/gi);
-  return all.length > 0 ? Math.max(...all) : null;
+  if (all.length > 0) return Math.max(...all);
+
+  // Een declaratie of nota zet het bedrag vaak in een tabel, zonder "totaal" en
+  // zonder euroteken (het staat dan bij "Bedrag" bovenaan). Het enige bedrag in
+  // zo'n brief is dan het hoogste getal met twee decimalen.
+  const bedragen = collect(/\b(\d{1,3}(?:\.\d{3})*,\d{2})\b/g);
+  return bedragen.length > 0 ? Math.max(...bedragen) : null;
 
   function collect(pattern: RegExp): number[] {
     const values: number[] = [];

@@ -5,7 +5,7 @@ import { loadAgentConfig } from "@/lib/agent/config";
 import type { ExtractedInvoice } from "./extract";
 
 const SYSTEM = `Je leest één factuur en haalt de gegevens eruit. Antwoord met precies deze JSON:
-{"leverancier":"","factuurnummer":"","factuurdatum":"YYYY-MM-DD of \\"\\"","vervaldatum":"YYYY-MM-DD of \\"\\"","bedrag":0 of null,"valuta":"EUR","iban":"","kenmerk":"","gevolg":""}
+{"leverancier":"","factuurnummer":"","factuurdatum":"YYYY-MM-DD of \\"\\"","vervaldatum":"YYYY-MM-DD of \\"\\"","bedrag":0 of null,"valuta":"EUR","iban":"","kenmerk":"","gevolg":"","soort":"","overtreding":"","korteOvertreding":"","kenteken":""}
 Regels:
 - Kijk naar het hele document, niet alleen naar de eerste regels. Het totaalbedrag staat vaak onderaan bij "Totaal", "Te betalen", "Factuurtotaal" of "Subtotaal + BTW".
 - Neem het BEDRAG DAT BETAALD MOET WORDEN, inclusief btw. Niet een subtotaal, niet een los tarief, niet een bedrag uit een eerdere factuur.
@@ -17,6 +17,11 @@ Regels:
 - iban alleen als er echt een IBAN staat, zonder spaties.
 - kenmerk is het betalingskenmerk of de referentie als dat er staat.
 - gevolg alleen als de factuur zelf een consequentie noemt bij te laat betalen.
+- Het CJIB (Centraal Justitieel Incassobureau) stuurt geen facturen maar bekeuringen: het handelt alle overheidsboetes af (Wahv, Mulder, verkeersboetes). Zo'n brief is een beschikking, geen factuur. Herken je dat (CJIB, "beschikking", "boete", "overtreding", "kenteken", een feitcode), zet soort op "boete".
+- overtreding is wat er in de brief letterlijk staat als de gedraging: bijvoorbeeld "telefoon in de hand tijdens het rijden" of "te hard gereden". Neem de formulering over, verzin niets.
+- korteOvertreding is dezelfde overtreding in twee tot vier gewone woorden, zoals de bestuurder het zelf zou zeggen: "telefoon in hand", "te hard gereden", "door rood gereden", "geen gordel". Dit is wat de gebruiker op de kaart leest, dus geen ambtelijke taal.
+- kenteken is het kenteken van het voertuig, precies zoals het er staat (bijvoorbeeld "12-ABC-3").
+- Bij een bekeuring is het kenmerk het betalingskenmerk/CJIB-nummer; factuurnummer mag hetzelfde nummer zijn.
 - Geen uitleg, geen tekst buiten de JSON.`;
 
 type AiFactuur = {
@@ -29,6 +34,10 @@ type AiFactuur = {
   iban?: string;
   kenmerk?: string;
   gevolg?: string;
+  soort?: string;
+  overtreding?: string;
+  korteOvertreding?: string;
+  kenteken?: string;
 };
 
 function tekst(value: unknown): string {
@@ -95,6 +104,10 @@ function naarExtracted(parsed: AiFactuur): Partial<ExtractedInvoice> | null {
     iban: tekst(parsed.iban).replace(/\s+/g, "").toUpperCase(),
     reference: tekst(parsed.kenmerk),
     senderSays: tekst(parsed.gevolg),
+    soort: tekst(parsed.soort).toLowerCase(),
+    overtreding: tekst(parsed.overtreding),
+    korteOvertreding: tekst(parsed.korteOvertreding),
+    kenteken: tekst(parsed.kenteken).toUpperCase(),
   };
   // Niets bruikbaars? Dan liever de regelgebaseerde lezer.
   if (!uitkomst.supplier && !uitkomst.invoiceNumber && uitkomst.amount == null) return null;

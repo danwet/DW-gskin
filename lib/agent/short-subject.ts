@@ -13,7 +13,7 @@ const TE_LANG = 60;
  * bestaande kaarten opnieuw gedaan: de regels veranderen, dus oude titels
  * kunnen niet blijven staan.
  */
-export const SHORT_SUBJECT_VERSION = 4;
+export const SHORT_SUBJECT_VERSION = 5;
 
 /** Onderwerpen korter dan dit hoeven niet opnieuw, ook niet bij een reindex. */
 const MIN_VOOR_REINDEX = 30;
@@ -22,6 +22,7 @@ const SYSTEM = `Je maakt een korte versie van een e-mailonderwerp voor op een ka
 Antwoord met precies deze JSON: {"kort":"<max 50 tekens>"}
 Regels: behoud de betekenis, laat beleefdheidsvormen weg, geen aanhalingstekens, geen punt aan het eind.
 Gaat het om een factuur, zet dan het factuurnummer in de korte titel: "Factuur <nummer>", zonder leverancier (dat is de afzender, die staat al boven de kaart).
+Gaat het om een bekeuring of boete (CJIB, beschikking), zet dan het kenteken en waarvoor de boete is in de titel: "Bekeuring 92KFS7, telefoon in hand". Het zaaknummer zegt de gebruiker niets.
 Dit geldt voor elke soort mail, ook nieuwsbrieven en informatieve mail: een te lang onderwerp wordt daar ook ingekort.
 Laat bij een nieuwsbrief de nieuwsbriefnaam staan en kort de rest in.
 Houd de taal van het oorspronkelijke onderwerp aan: een Engelse mail houdt een Engelse korte titel, een Nederlandse blijft Nederlands.

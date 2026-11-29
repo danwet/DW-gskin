@@ -59,6 +59,10 @@ async function verwerk(request: Request): Promise<Response> {
         iban: vanModel.iban || basis.iban,
         reference: vanModel.reference || basis.reference,
         senderSays: vanModel.senderSays || basis.senderSays,
+        soort: vanModel.soort || basis.soort || "",
+        overtreding: vanModel.overtreding || basis.overtreding || "",
+        korteOvertreding: vanModel.korteOvertreding || basis.korteOvertreding || "",
+        kenteken: vanModel.kenteken || basis.kenteken || "",
       }
     : basis;
 

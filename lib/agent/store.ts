@@ -422,9 +422,39 @@ export function upsertAssessments(updates: MailAssessment[]): Promise<MailAssess
           touched = true;
         }
         if (touched) state.meta.dailyChanges = changes;
-        // Een factuur die er al was mag een herbeoordeling niet wissen: dan
-        // verdwijnt de kaart uit Declareren terwijl er niets betaald is.
-        if (!update.invoice && existing.invoice) {
+        // Een herbeoordeling mag nooit gegevens wissen die we al hadden: een
+        // herinnering zonder bedrag in de mail liet eerder het bedrag en de
+        // IBAN van de kaart verdwijnen. Velden die de nieuwe beoordeling leeg
+        // laat, houden dus hun oude waarde.
+        if (existing.invoice) {
+          const samen = { ...existing.invoice, ...(update.invoice ?? {}) };
+          const velden = [
+            "supplier",
+            "invoiceNumber",
+            "amount",
+            "currency",
+            "iban",
+            "dueDate",
+            "reference",
+            "overtreding",
+            "korteOvertreding",
+            "kenteken",
+            "paymentAdvice",
+            "unreadAttachment",
+          ] as const;
+          for (const veld of velden) {
+            const nieuw = update.invoice?.[veld];
+            if ((nieuw === undefined || nieuw === null || nieuw === "") && existing.invoice[veld] !== undefined) {
+              (samen as Record<string, unknown>)[veld] = existing.invoice[veld];
+            }
+          }
+          // "onbekend" is geen nieuwe informatie: een bevestigde status blijft.
+          samen.paymentStatus =
+            update.invoice?.paymentStatus && update.invoice.paymentStatus !== "unknown"
+              ? update.invoice.paymentStatus
+              : existing.invoice.paymentStatus;
+          update.invoice = samen;
+        } else if (!update.invoice && existing.invoice) {
           update.invoice = existing.invoice;
         }
         // User decisions live in their own layer, so nothing to copy here.

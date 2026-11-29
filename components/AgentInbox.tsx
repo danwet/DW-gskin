@@ -963,11 +963,15 @@ export function InvoiceBlock({ item }: { item: MailAssessment }) {
     <div className="relative mt-[2px] rounded-2xl bg-[var(--bg)] px-4 pt-3 pb-3 md:pb-[31px]">
       {/* De QR ligt als losse laag boven het vlak, rechts uitgelijnd op de rand. */}
       <div className="min-w-0">
-        <p className="relative -top-[2px] text-[11px] font-medium tracking-[0.14em] text-[var(--muted)]">FACTUURINFORMATIE</p>
+        <p className="relative -top-[2px] text-[11px] font-medium tracking-[0.14em] text-[var(--muted)]">
+          {invoice.overtreding || invoice.kenteken ? "BEKEURING" : "FACTUURINFORMATIE"}
+        </p>
         <div className="mt-2">
           <dl className="grid gap-x-0 gap-y-1 text-[13px] leading-5 sm:grid-cols-2">
             <Row label="Leverancier" value={invoice.supplier || item.from || "Onbekend"} />
             <Row label="Factuurnummer" value={invoice.invoiceNumber || "Onbekend"} />
+            {invoice.overtreding ? <Row label="Overtreding" value={invoice.overtreding} /> : null}
+            {invoice.kenteken ? <Row label="Kenteken" value={invoice.kenteken} /> : null}
             <Row label="Bedrag" value={formatMoney(invoice.amount, invoice.currency)} />
             <Row label="Vervaldatum" value={formatDate(invoice.dueDate)} />
             <Row label="IBAN" value={invoice.iban || "Onbekend"} />

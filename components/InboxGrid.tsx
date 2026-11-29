@@ -11,6 +11,7 @@ import { InvoiceBlock, timeZoneOf, UrgencyPill } from "./AgentInbox";
 import { BetaalVelden } from "./BetaalVelden";
 import { cn } from "@/lib/utils";
 import { declareLabel } from "@/lib/declare-label";
+import { actieTekst } from "@/lib/actie-tekst";
 import { LijstPlaceholder, MobieleLijst } from "./MobieleLijst";
 import { AnimatePresence, motion } from "framer-motion";
 import { Modal } from "@/components/kit/modal";
@@ -736,7 +737,7 @@ export function InboxCard({
           >
             <p className="text-[11px] font-semibold tracking-[0.08em] text-[var(--muted)]">Actie:</p>
             <BalancedText
-              text={item.declaration === "pending" ? declareLabel(item) : item.nextAction}
+              text={item.declaration === "pending" ? declareLabel(item) : actieTekst(item)}
               className="flex min-h-[40px] w-full flex-col justify-start text-[16px] font-semibold leading-5 text-[var(--ink)]"
             />
           </div>
@@ -1215,7 +1216,7 @@ export function InboxModal({
           <div className="mx-[5%] mt-4 grid gap-3 sm:grid-cols-2">
             <div className="rounded-2xl bg-[var(--bg)] px-4 py-3">
               <p className="text-[11px] font-medium tracking-[0.08em] text-[var(--faint)]">Actie</p>
-              <p className="mt-1 text-[15px] font-semibold text-[var(--ink)]">{item.nextAction}</p>
+              <p className="mt-1 text-[15px] font-semibold text-[var(--ink)]">{actieTekst(item)}</p>
             </div>
             <div className="rounded-2xl bg-[var(--bg)] px-4 py-3">
               <p className="text-[11px] font-medium tracking-[0.08em] text-[var(--faint)]">Waarom</p>
