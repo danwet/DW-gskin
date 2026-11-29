@@ -217,6 +217,10 @@ export function NotificationsBell({
               <span className="glas-paneel-pijl max-md:hidden" style={{ left: plaats.pijl }} aria-hidden />
             ) : null}
 
+            {items.length === 0 && !showNew && recent.length === 0 ? (
+              <p className="px-3 py-4 text-center text-[13px] text-[var(--muted)] max-md:text-[15px]">Geen notificaties.</p>
+            ) : null}
+
             {showNew ? (
               <>
                 <p className="px-3 pt-2 pb-1 text-[11px] font-medium tracking-[0.08em] text-[var(--muted)] max-md:text-[12px]">
@@ -396,6 +400,14 @@ export function NotificationsBell({
                     )}
       >
         <div className="flex min-h-full flex-col">
+
+                {/* Alleen als er écht niets is: geen nieuw, geen gemist, geen
+                    eerdere berichten. */}
+                {items.length === 0 && !showNew && recent.length === 0 ? (
+                  <div className="pointer-events-none absolute inset-x-0 top-[50dvh] -translate-y-1/2 px-6 text-center">
+                    <p className="text-[16px] text-[var(--muted)]">Geen notificaties.</p>
+                  </div>
+                ) : null}
 
                 {showNew ? (
                   <>
