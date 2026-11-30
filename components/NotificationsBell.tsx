@@ -163,6 +163,8 @@ export function NotificationsBell({
   };
   const showNew = newItems.length > 0;
   const count = items.length + newItems.length;
+  // Hoeveel regels staan er in het paneel? Tot tien groeit het paneel mee.
+  const aantalMeldingen = (showNew ? newItems.length : 0) + items.length + recent.length;
 
   return (
     <div ref={rootRef} className="relative">
@@ -217,6 +219,10 @@ export function NotificationsBell({
               <span className="glas-paneel-pijl max-md:hidden" style={{ left: plaats.pijl }} aria-hidden />
             ) : null}
 
+            {/* Het paneel groeit mee met het aantal meldingen tot tien regels;
+                daarboven scrolt de lijst in plaats van het paneel. */}
+            <div className={aantalMeldingen > 10 ? "max-h-[660px] overflow-y-auto" : ""}>
+
             {items.length === 0 && !showNew && recent.length === 0 ? (
               <p className="px-3 py-4 text-center text-[14px] text-[var(--muted)] max-md:text-[15px]">Geen notificaties.</p>
             ) : null}
@@ -226,7 +232,7 @@ export function NotificationsBell({
                 <p className="px-3 pt-2 pb-1 text-[12px] font-medium tracking-[0.08em] text-[var(--muted)] max-md:text-[12px]">
                   {newItems.length === 1 ? "Nieuw bericht" : "Nieuwe berichten"}
                 </p>
-                <ul className="max-h-[240px] overflow-y-auto">
+                <ul>
                   {newItems.map((item) => (
                     <li key={item.conversationId} className="border-t border-black/25 dark:border-[var(--line)]">
                       <button
@@ -252,7 +258,7 @@ export function NotificationsBell({
             {items.length > 0 ? (
               <>
                 <p className="px-3 pt-2 pb-1 text-[12px] font-medium tracking-[0.08em] text-[var(--muted)] max-md:text-[12px]">Gemiste berichten</p>
-                <ul className="max-h-[240px] overflow-y-auto">
+                <ul>
                   {items.map((item) => (
                     <li key={item.conversationId} className="border-t border-black/55 dark:border-[var(--line)]">
                       <button
@@ -277,7 +283,7 @@ export function NotificationsBell({
                 <p className="px-3 pt-2 pb-1 text-[12px] font-medium tracking-[0.08em] text-[var(--muted)] max-md:text-[12px]">
                   Eerder
                 </p>
-                <ul className="max-h-[200px] overflow-y-auto">
+                <ul>
                   {recent.map(({ item, uitkomst }) => {
                     const inhoud = (
                       <span className="flex min-w-0 flex-1 flex-col">
@@ -316,6 +322,8 @@ export function NotificationsBell({
                 </ul>
               </>
             ) : null}
+
+            </div>
 
             {/* Eén regel onderaan: links "gelezen" afvinken, rechts het
                 belletje dat laat zien of meldingen aan staan. */}

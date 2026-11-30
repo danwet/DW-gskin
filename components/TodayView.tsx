@@ -277,6 +277,7 @@ export function TodayView() {
       <ShipmentsPanel items={inbox.items} leegVerbergen={mobiel} openVanuitZijbalk={openVanuitZijbalk} />
       <DaySummary
         items={inbox.items}
+        verwijderd={inbox.verwijderdeMails ?? []}
         dailyChanges={inbox.meta?.dailyChanges}
         dailyPaid={inbox.meta?.dailyPaid}
         dailyAnswered={inbox.meta?.dailyAnswered}
@@ -880,12 +881,15 @@ function ShipmentsPanel({
 
 function DaySummary({
   items,
+  verwijderd = [],
   dailyChanges,
   dailyPaid,
   dailyAnswered,
   leegVerbergen = false,
 }: {
   items: MailAssessment[];
+  /** Mails die je vandaag zelf verwijderde: die tellen als afgehandeld. */
+  verwijderd?: { at: string }[];
   dailyChanges?: { date: string; orderStatus: number; paymentStatus: number };
   dailyPaid?: { date: string; count: number };
   dailyAnswered?: { date: string; count: number };
@@ -905,6 +909,7 @@ function DaySummary({
   let afgehandeld = 0;
   let gescand = 0;
   let bestellingen = 0;
+  let verwijderdVandaag = verwijderd.filter((regel) => isToday(regel.at)).length;
 
   for (const item of items) {
     if (item.source === "scan" && isToday(item.receivedAt)) gescand += 1;
@@ -935,6 +940,7 @@ function DaySummary({
     betaald === 0 &&
     bestellingen === 0 &&
     afgehandeld === 0 &&
+    verwijderdVandaag === 0 &&
     gescand === 0 &&
     orderChanges === 0 &&
     paymentChanges === 0;
@@ -947,6 +953,7 @@ function DaySummary({
       betaald === 0 &&
       bestellingen === 0 &&
       afgehandeld === 0 &&
+      verwijderdVandaag === 0 &&
       gescand === 0 &&
       orderChanges === 0 &&
       paymentChanges === 0 ? (
@@ -977,6 +984,14 @@ function DaySummary({
             <li className="flex items-center gap-2.5">
               <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: "var(--muted)" }} />
               <span>{afgehandeld} {afgehandeld === 1 ? "bericht afgehandeld" : "berichten afgehandeld"}</span>
+            </li>
+          ) : null}
+          {verwijderdVandaag > 0 ? (
+            <li className="flex items-center gap-2.5">
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: "var(--dot-orange)" }} />
+              <span>
+                {verwijderdVandaag} {verwijderdVandaag === 1 ? "bericht verwijderd" : "berichten verwijderd"}
+              </span>
             </li>
           ) : null}
           {orderChanges > 0 ? (
