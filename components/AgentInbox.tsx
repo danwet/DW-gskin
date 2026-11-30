@@ -14,6 +14,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { generateEPCQRString, isValidIban } from "@/lib/epc";
 import { invoiceTier } from "@/lib/agent/invoice-tier";
 import { startOfLogicalDay } from "@/lib/day-boundary";
+import { focusLabelFor } from "@/lib/agent/focus-tab";
 import { BetaalVelden } from "./BetaalVelden";
 import { orderNewestFirst, urgencyFor, type UrgencyTone } from "@/lib/agent/urgency";
 import type { AgentMeta, MailAssessment } from "@/lib/agent/types";
@@ -136,17 +137,7 @@ type InboxCache = {
 };
 let inboxCache: InboxCache | null = null;
 
-/** De tab waar een kaart nu in staat, voor het label in de notificaties. */
-function tabLabel(item: MailAssessment): string {
-  const factuur = invoiceTier(item.invoice);
-  if (factuur) return factuur === "moet" ? "Moet" : "Mag";
-  if (item.tier === "moet") return "Moet";
-  if (item.tier === "hoeft_niet") return "Hoeft niet";
-  if (item.tier === "mag") return "Mag";
-  if (item.classification === "info" || item.classification === "unclassified") return "Hoeft niet";
-  if (item.classification === "reply_needed") return "Moet";
-  return "Mag";
-}
+
 
 /** Verwijderde mails van de lopende dag, zodat het notificatievenster ze kan tonen. */
 const VERWIJDERD_KEY = "dw-verwijderd";
@@ -616,7 +607,7 @@ function useInboxState() {
                     : item.handledByUser
                       ? "Afgevinkt"
                       : // Nog niets mee gebeurd: laat zien in welke tab hij staat.
-                        tabLabel(item);
+                        focusLabelFor(item);
       return { item, uitkomst, at };
     })
     .filter(

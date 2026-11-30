@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { subscribeFocusTab } from "@/lib/focus-tab";
 import { orderNewestFirst, urgencyFor, type UrgencyTone } from "@/lib/agent/urgency";
 import { invoiceTier } from "@/lib/agent/invoice-tier";
+import { cardTier, focusTabFor } from "@/lib/agent/focus-tab";
 import { deadlineIsNow, deadlineTier } from "@/lib/agent/deadline-tier";
 import { opschonenHandtekening } from "@/lib/handtekening";
 import type { MailAssessment } from "@/lib/agent/types";
@@ -13,6 +14,10 @@ import { BetaalVelden } from "./BetaalVelden";
 import { cn } from "@/lib/utils";
 import { declareLabel } from "@/lib/declare-label";
 import { actieTekst } from "@/lib/actie-tekst";
+
+// De tab-indeling staat in de gedeelde module; hier her-uitgegeven voor de
+// bestaande importeurs (notificaties, topbar).
+export { focusTabFor };
 import { LijstPlaceholder, MobieleLijst } from "./MobieleLijst";
 import { AnimatePresence, motion } from "framer-motion";
 import { Modal } from "@/components/kit/modal";
@@ -480,55 +485,6 @@ function hasPayableInvoice(item: MailAssessment): boolean {
  * a day and returns to its own tier automatically when the snooze expires.
  */
 /** Which Focus tab a card belongs to, so a notification can jump straight there. */
-export function focusTabFor(item: MailAssessment, nowMs = Date.now()): "urgent" | "later" | "info" | "declare" {
-  if (item.invoice && item.declaration === "pending") return "declare";
-  return cardTier(item, nowMs);
-}
-
-/** Drie dagen: dichterbij dan dat is het echt iets voor vandaag. */
-const URGENT_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
-
-function cardTier(item: MailAssessment, nowMs: number): "urgent" | "later" | "info" {
-  if (item.snoozedUntil && Date.parse(item.snoozedUntil) > nowMs) {
-    return item.snoozedTier ?? "later";
-  }
-  // Een openstaande factuur volgt zijn uiterste betaaldatum: dichtbij is nu,
-  // ver weg mag wachten. Zo werkt het ook voor kaarten van vóór deze regel.
-  if (invoiceTier(item.invoice, nowMs)) return invoiceTier(item.invoice, nowMs) === "moet" ? "urgent" : "later";
-  // Heb je zelf al geantwoord, dan is dit nooit "hoeft niet": je hebt er naar
-  // gehandeld, dus het verdient op z'n minst een plek in Mag.
-  if (item.userReplied && (item.tier === "hoeft_niet" || item.classification === "info")) return "later";
-  // Een datum die de mail zelf noemt wint van een rustig oordeel: een
-  // abonnement dat bijna verloopt of een afspraak die nadert is nu belangrijk.
-  // Een bevestiging of informatieve mail met een datum (bijvoorbeeld de datum
-  // waarop iets is opgezegd) vraagt niets van je en wordt nooit urgent.
-  const informatief = item.classification === "info" || item.classification === "unclassified";
-  if (!informatief && !item.handledByUser && deadlineIsNow(item.deadline, nowMs)) return "urgent";
-  // En andersom: een datum die nog ver weg is houdt de kaart in Mag, ook als
-  // het model hem vandaag al belangrijk vindt. De datum bepaalt het moment.
-  if (!informatief && !item.handledByUser && deadlineTier(item.deadline, nowMs) === "later") return "later";
-  // Het model beoordeelt de urgentie; dat is het hele punt van deze app.
-  if (item.tier) {
-    if (item.tier === "moet") return "urgent";
-    if (item.tier === "hoeft_niet") return "info";
-    return "later";
-  }
-  if (item.classification === "info" || item.classification === "unclassified") return "info";
-  // Iemand wacht op antwoord: dat is nu.
-  if (item.classification === "reply_needed") return "urgent";
-  if (item.classification === "action_needed") {
-    // Een factuur of betaalverzoek vraagt om geld en blijft dus staan.
-    if (item.invoice) return "urgent";
-    // Alleen "Moet" als er tijdsdruk is. Een verzoek zonder deadline — zoals een
-    // incasso-machtiging activeren — mag ook later, dus die hoort in "Mag".
-    if (!item.deadline) return "later";
-    const deadline = Date.parse(`${item.deadline}T23:59:59`);
-    if (!Number.isFinite(deadline)) return "later";
-    return deadline - nowMs <= URGENT_WINDOW_MS ? "urgent" : "later";
-  }
-  return "later";
-}
-
 function preparedLabel(item: MailAssessment): string {
   if (item.preparedAction) return item.preparedAction;
   if (hasPayableInvoice(item) && item.invoice?.iban) return "QR-code aangemaakt";
