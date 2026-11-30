@@ -1159,6 +1159,39 @@ export function InboxModal({
     });
   };
 
+  /**
+   * Archiveren zonder de kaart uit de lijst te halen. Bij "declareren?" moet de
+   * kaart meteen onder Declareren staan; de Gmail-archivering loopt op de
+   * achtergrond mee. Lukt die niet, dan volgt een melding en een herlaad.
+   */
+  const archiveerOpAchtergrond = () => {
+    setTimeout(() => onClose(), 140);
+    enqueueAction(async () => {
+      try {
+        const response = await fetch("/api/gmail/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ conversationId: item.conversationId, action: "archive" }),
+        });
+        const data = (await response.json().catch(() => null)) as
+          | { error?: string; cleanupError?: string | null }
+          | null;
+        if (!response.ok) {
+          onError?.(data?.error ?? "Actie mislukt.");
+          onReload?.();
+          return;
+        }
+        if (data?.cleanupError) {
+          onError?.("Mail verplaatst, maar de administratie bijwerken mislukte.");
+          onReload?.();
+        }
+      } catch {
+        onError?.("Actie mislukt: geen verbinding.");
+        onReload?.();
+      }
+    });
+  };
+
   // Boven de titel: dezelfde pillen als op de kaart.
   const badges = (
     <>
@@ -1718,9 +1751,9 @@ export function InboxModal({
                   setDeclaration("pending");
                   onDeclare(item, "pending");
                   setShowDeclarePrompt(false);
-                  // Paid and answered: the mail itself is done. runAction closes
-                  // the popup, drops the card and archives it as read.
-                  runAction("archive");
+                  // De kaart blijft staan (en verhuist naar Declareren); alleen
+                  // de Gmail-archivering gebeurt op de achtergrond.
+                  archiveerOpAchtergrond();
                 }}
                 className="btn-primary focus-ring rounded-full px-4 py-1.5 text-[13px]"
               >

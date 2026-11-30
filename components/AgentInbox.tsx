@@ -587,21 +587,25 @@ function useInboxState() {
     .map((item) => {
       const at = item.paidAt ?? item.handledAt ?? item.archivedAt ?? item.updatedAt ?? item.receivedAt;
       // Zo concreet mogelijk: wat er met de mail is gebeurd, niet "afgehandeld".
+      // Eerst de declaratie: een betaalde factuur die nog gedeclareerd moet
+      // worden is niet "gearchiveerd" — hij staat onder Declareren.
       const uitkomst =
-        item.paidAt || item.invoice?.paymentStatus === "paid_confirmed"
-          ? "Betaald"
+        item.declaration === "pending"
+          ? "Declareren"
           : item.declaration === "declared"
             ? "Gedeclareerd"
-            : item.sentAt
-              ? "Beantwoord"
-              : item.savedAt
-                ? "Apartgezet"
-                : item.archivedAt
-                  ? "Gearchiveerd"
-                  : item.handledByUser
-                    ? "Afgevinkt"
-                    : // Nog niets mee gebeurd: laat zien in welke tab hij staat.
-                      tabLabel(item);
+            : item.paidAt || item.invoice?.paymentStatus === "paid_confirmed"
+              ? "Betaald"
+              : item.sentAt
+                ? "Beantwoord"
+                : item.savedAt
+                  ? "Apartgezet"
+                  : item.archivedAt
+                    ? "Gearchiveerd"
+                    : item.handledByUser
+                      ? "Afgevinkt"
+                      : // Nog niets mee gebeurd: laat zien in welke tab hij staat.
+                        tabLabel(item);
       return { item, uitkomst, at };
     })
     .filter(

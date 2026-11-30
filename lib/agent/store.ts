@@ -587,6 +587,12 @@ export function upsertAssessments(updates: MailAssessment[]): Promise<MailAssess
         } else if (!update.invoice && existing.invoice) {
           update.invoice = existing.invoice;
         }
+        // Een declaratie is administratie van jou en overleeft een
+        // herbeoordeling: anders verdwijnt de kaart uit Declareren zodra de
+        // agent de mail opnieuw beoordeelt.
+        if (!update.declaration && existing.declaration) {
+          update.declaration = existing.declaration;
+        }
         // Een herbeoordeling mag een eerder gemaakte korte titel niet wissen:
         // anders valt een kaart terug op het lange originele onderwerp.
         if (!update.shortSubject && existing.shortSubject) {
