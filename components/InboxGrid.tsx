@@ -859,7 +859,11 @@ document.addEventListener("click", function (event) {
   window.open(href, "_blank", "noopener,noreferrer");
 }, true);
 </script>`;
-  const base = '<base target="_blank">';
+  const pas = `<style>
+html, body { max-width: 100%; overflow-x: hidden; }
+img, video, table { max-width: 100% !important; height: auto !important; }
+</style>`;
+  const base = `<base target="_blank">${pas}`;
   // Naar de kop van het document, en als er geen <head> is gewoon vooraan.
   if (/<head[^>]*>/i.test(html)) return html.replace(/<head([^>]*)>/i, `<head$1>${base}${script}`);
   return `${base}${script}${html}`;
@@ -1339,17 +1343,30 @@ export function InboxModal({
               {item.unsubscribe ? "Nieuwsbrief" : "Aanleiding"}
             </p>
             {previewHtml ? (
-              // De mail zelf meldt zijn hoogte; de sheet scrolt eroverheen.
-              // Geen eigen scrollvak in de iframe: dat werkt op mobiel niet.
-              <div className="mx-auto mt-2 w-[90%]">
-                <iframe
-                  title={`Nieuwsbrief: ${item.subject}`}
-                  srcDoc={previewHtml}
-                  sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
-                  scrolling="no"
-                  style={{ height: previewHoogte, pointerEvents: "none" }}
-                  className="w-full rounded-2xl border border-[var(--line)] bg-white"
-                />
+              // Vast venster met een eigen scrollvlak: de mail zelf scrollt niet
+              // (dat werkt op mobiel niet), wij scrollen de iframe.
+              <div className="relative mx-auto mt-2 h-[440px] w-[90%]">
+                <div className="h-full w-full overflow-y-auto overscroll-contain rounded-2xl border border-[var(--line)] bg-white">
+                  <iframe
+                    title={`Nieuwsbrief: ${item.subject}`}
+                    srcDoc={previewHtml}
+                    sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+                    scrolling="no"
+                    style={{ height: previewHoogte, pointerEvents: "none" }}
+                    className="w-full"
+                  />
+                </div>
+                {!previewActief ? (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewActief(true)}
+                    className="focus-ring absolute inset-0 z-10 grid place-items-center rounded-2xl bg-[var(--card)]/45 backdrop-blur-[1px]"
+                  >
+                    <span className="rounded-full bg-[var(--card)] px-3.5 py-2 text-[12px] font-medium text-[var(--ink)] shadow-[var(--shadow)]">
+                      Klik eerst om de inhoud te scrollen
+                    </span>
+                  </button>
+                ) : null}
               </div>
             ) : (
               <div className="mt-2 mx-auto grid h-[440px] w-[90%] place-items-center rounded-2xl border border-[var(--line)] bg-[var(--bg)]">
