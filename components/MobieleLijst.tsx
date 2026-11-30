@@ -51,7 +51,11 @@ export function MobieleLijst({
               onClick={() => onOpen(item)}
               // Rechts ruimte houden: op het midden van het scherm hangt het
               // lipje, en daar mogen de regels niet onder schuiven.
-              className="focus-ring flex w-full items-start gap-3 py-4 pr-2.5 text-left active:bg-black/[0.04] dark:active:bg-white/[0.06]"
+              // Geen `active:`-kleur: tijdens het scrollen rust je vinger even op
+              // een regel en dan lichtte die op. Ook de grijze tap-flits van
+              // iOS staat uit.
+              style={{ WebkitTapHighlightColor: "transparent" }}
+              className="focus-ring flex w-full items-start gap-3 py-4 pr-2.5 text-left"
             >
               <span
                 aria-hidden
