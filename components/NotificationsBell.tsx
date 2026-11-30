@@ -28,7 +28,13 @@ const PANEEL_BREEDTE = 316;
 function Enveloppe({ ongelezen }: { ongelezen: boolean }) {
   return (
     <span aria-hidden className="mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center">
-      <NavIcon name={ongelezen ? "mail" : "mail-open"} active size={15} stroke={1.7} />
+      <NavIcon
+        name={ongelezen ? "mail" : "mail-open"}
+        active={ongelezen}
+        size={15}
+        stroke={1.7}
+        className={ongelezen ? "translate-y-px" : undefined}
+      />
     </span>
   );
 }

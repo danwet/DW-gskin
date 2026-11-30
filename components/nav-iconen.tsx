@@ -25,11 +25,13 @@ export function NavIcon({
   active,
   size = 19,
   stroke = 1.7,
+  className,
 }: {
   name: NavIconNaam;
   active: boolean;
   size?: number;
   stroke?: number;
+  className?: string;
 }) {
   // Het icoon volgt zijn label: actief vol, inactief gedempt.
   const color = active ? "var(--ink)" : "var(--muted)";
@@ -43,6 +45,7 @@ export function NavIcon({
     strokeLinecap: "round" as const,
     strokeLinejoin: "round" as const,
     "aria-hidden": true,
+    className,
   };
   if (name === "home") {
     return (

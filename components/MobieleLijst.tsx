@@ -64,15 +64,14 @@ export function MobieleLijst({
             >
               {/* Gelezen = open enveloppe, ongelezen = gesloten; gescande
                   papieren documenten krijgen het scan-icoon (de inhoud kennen
-                  we daarvan al). Alle drie in de tekstkleur: wit in donker,
-                  zwart in licht. */}
+                  we daarvan al). Ongelezen in de tekstkleur, gelezen gedempt. */}
               <span aria-hidden className="mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center">
                 {item.source === "scan" ? (
-                  <NavIcon name="scan" active size={16} stroke={1.7} />
+                  <NavIcon name="scan" active={false} size={16} stroke={1.7} />
                 ) : ongelezen.has(item.conversationId) ? (
-                  <NavIcon name="mail" active size={16} stroke={1.7} />
+                  <NavIcon name="mail" active size={16} stroke={1.7} className="translate-y-px" />
                 ) : (
-                  <NavIcon name="mail-open" active size={16} stroke={1.7} />
+                  <NavIcon name="mail-open" active={false} size={16} stroke={1.7} />
                 )}
               </span>
               <span className="min-w-0 flex-1">
