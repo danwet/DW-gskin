@@ -312,11 +312,17 @@ export function VerwerkteLijst() {
                 </p>
                 <ul className="mt-2 space-y-2">
                   {gesprek
-                    .filter((m) => !m.fromMe)
+                    .filter((bericht, index, lijst) => lijst.findIndex((ander) => ander.text === bericht.text) === index)
                     .map((bericht) => (
-                      <li key={bericht.id} className="rounded-2xl border border-[var(--line)] px-3.5 py-2.5">
+                      <li
+                        key={bericht.id}
+                        className={`rounded-2xl border border-[var(--line)] px-3.5 py-2.5 ${
+                          bericht.fromMe ? "bg-[var(--bg)]" : ""
+                        }`}
+                      >
                         <p className="text-[11px] text-[var(--muted)]">
-                          {bericht.from} · {datum(bericht.receivedAt)} {tijd(bericht.receivedAt)}
+                          {bericht.fromMe ? "Jij" : bericht.from} · {datum(bericht.receivedAt)}{" "}
+                          {tijd(bericht.receivedAt)}
                         </p>
                         <p className="mt-1 line-clamp-4 text-[13px] leading-5 whitespace-pre-line text-[var(--ink)]">
                           {bericht.text || GEEN_INHOUD}

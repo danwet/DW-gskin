@@ -1035,6 +1035,36 @@ export function InboxModal({
   const berichtVoorWeergave = item.counterpartyMessageId ?? item.sourceMessageId;
   const canPreview = Boolean(berichtVoorWeergave && item.source !== "scan");
   const [previewHtml, setPreviewHtml] = useState<string | null>(null);
+  /** Het gesprek, zodat een antwoord dat je buiten de app stuurde eronder staat. */
+  const [gesprek, setGesprek] = useState<
+    { id: string; from: string; fromMe: boolean; receivedAt: string; text: string }[] | null
+  >(null);
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const response = await fetch(
+          `/api/inbox/thread?conversationId=${encodeURIComponent(item.conversationId)}`,
+          { cache: "no-store" },
+        );
+        if (!response.ok) return;
+        const data = (await response.json()) as {
+          messages?: { id: string; from: string; fromMe: boolean; receivedAt: string; text: string }[];
+        };
+        if (alive) setGesprek(data.messages ?? []);
+      } catch {
+        // Zonder gesprek blijft het bij de mail zelf.
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [item.conversationId]);
+  // Het hele gesprek: alles wat heen en weer ging, behalve de mail die al als
+  // preview bovenaan staat. Dubbele berichten (synchronisatie) vallen weg.
+  const gesprekZonderHuidig = (gesprek ?? [])
+    .filter((bericht) => bericht.id !== berichtVoorWeergave)
+    .filter((bericht, index, lijst) => lijst.findIndex((ander) => ander.text === bericht.text) === index);
   // De afmeldlink zoals hij in de mail zelf staat; die werkt beter dan wat de
   // agent eerder vond (soms een omleiding van de mailprovider).
   const [previewAfmeldUrl, setPreviewAfmeldUrl] = useState<string | null>(null);
@@ -1424,6 +1454,38 @@ export function InboxModal({
                 </a>
               </div>
             ) : null}
+          </section>
+        ) : null}
+
+        {/* Het hele gesprek eronder, ook antwoorden die je buiten de app stuurde. */}
+        {gesprekZonderHuidig.length > 0 ? (
+          <section className="-mt-[10px]">
+            <p className="md:mx-[5%] text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
+              Gesprek ({gesprekZonderHuidig.length})
+            </p>
+            <ul className="md:mx-[5%] mt-2 space-y-2">
+              {gesprekZonderHuidig.map((bericht) => (
+                <li
+                  key={bericht.id}
+                  className={`rounded-2xl border border-[var(--line)] px-3.5 py-2.5 ${
+                    bericht.fromMe ? "bg-[var(--bg)]" : ""
+                  }`}
+                >
+                  <p className="text-[11px] text-[var(--muted)]">
+                    {bericht.fromMe ? "Jij" : bericht.from} ·{" "}
+                    {new Date(bericht.receivedAt).toLocaleString("nl-NL", {
+                      day: "numeric",
+                      month: "short",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </p>
+                  <p className="mt-1 line-clamp-6 text-[13px] leading-5 whitespace-pre-line text-[var(--ink)]">
+                    {bericht.text || "Geen inhoud."}
+                  </p>
+                </li>
+              ))}
+            </ul>
           </section>
         ) : null}
 
