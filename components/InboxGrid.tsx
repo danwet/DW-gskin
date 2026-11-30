@@ -211,7 +211,6 @@ export function InboxGrid({
   // Hoogte van het lijstvlak: de lijst scrolt op mobiel in zijn eigen vlak, zodat
   // hij kan meeveren terwijl de kop blijft staan.
   const lijstRef = useRef<HTMLDivElement | null>(null);
-  const vullerRef = useRef<HTMLSpanElement | null>(null);
   useEffect(() => {
     if (!window.matchMedia("(max-width: 767px)").matches) return;
     const meet = () => {
@@ -225,15 +224,8 @@ export function InboxGrid({
       // Het venster loopt altijd door tot de onderkant van het scherm, ook bij
       // een korte lijst.
       el.style.height = `${beschikbaar}px`;
-      // Alleen het actieve paneel telt mee. Het paneel dat bij een tabwissel
-      // uitfadet staat absoluut en zou de hoogte anders veel te groot maken.
-      const paneel = el.querySelector<HTMLElement>(`[data-paneel="${activeTab}"]`);
-      const inhoud = paneel?.offsetHeight ?? 0;
-      // Zoveel vulling onderaan dat er altijd iets te scrollen valt (dan veert
-      // iOS aan beide kanten), zonder dat er berichten wegschuiven: die vulling
-      // valt in de lege onderruimte.
-      const vuller = Math.max(0, Math.round(beschikbaar + 40 - inhoud));
-      if (vullerRef.current) vullerRef.current.style.height = `${vuller}px`;
+      // Geen kunstmatige vulling: past de lijst, dan is hij niet scrollbaar en
+      // kan hij ook niet onder de kop geduwd worden.
     };
     meet();
     // Nog een keer na de veer van de tabwissel, als het oude paneel weg is.
@@ -467,7 +459,6 @@ export function InboxGrid({
             <AnimatePresence initial={false} mode="popLayout" custom={richting}>
               <motion.div
                 key={activeTab}
-                data-paneel={activeTab}
                 className="max-md:pb-[var(--nav-ruimte)]"
                 custom={richting}
                 variants={SCHUIF}
@@ -480,7 +471,6 @@ export function InboxGrid({
                 {paneelInhoud(activeTab)}
               </motion.div>
             </AnimatePresence>
-            <span ref={vullerRef} aria-hidden="true" className="block" />
           </div>
           <div className="hidden md:block">
             {activeCards.length === 0 ? (
