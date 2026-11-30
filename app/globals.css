@@ -1550,8 +1550,17 @@ button.menubalk-tab {
    terugval voor browsers zonder color-mix; de tweede maakt hem doorschijnend.
    Bewust géén masker op dit vlak: een gemaskeerde backdrop-filter valt in
    Safari weg, waardoor de kop helemaal dicht lijkt. */
+/* Doorschijnend, met een zachte afloop in plaats van een dichte balk achter de
+   titel: boven vrijwel dekt de pagina, onder loopt hij weg zodat de inhoud er
+   heel licht doorheen schuift. */
 .kop-glas {
-  background-color: var(--page);
+  background-color: transparent;
+  background-image: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--page) 94%, transparent) 0%,
+    color-mix(in srgb, var(--page) 72%, transparent) 55%,
+    color-mix(in srgb, var(--page) 0%, transparent) 100%
+  );
 }
 
 /* De fade onder de rand begint op precies dezelfde dekking als het glas. */

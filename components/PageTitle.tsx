@@ -9,20 +9,47 @@ import { TopBar } from "./TopBar";
  * precies daar begint. In een CSS-variabele op het document, want de selector
  * staat in een ander component.
  */
+/**
+ * Welke kop de variabelen bezit. Er kunnen meerdere paginakoppen in de boom
+ * staan (bijvoorbeeld een verborgen variant); alleen de eigenaar mag ze bij
+ * het opruimen weer weghalen, anders wist een verborgen kop de stand van de
+ * zichtbare.
+ */
+let kopEigenaar: symbol | null = null;
+
 function useKopHoogte(plakkend: boolean) {
   const ref = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (!plakkend || !ref.current) return;
     const kop = ref.current;
+    const id = Symbol("kop");
+    kopEigenaar = id;
     const meet = () => {
-      document.documentElement.style.setProperty("--kop-hoogte", `${Math.round(kop.getBoundingClientRect().height)}px`);
+      if (kopEigenaar !== id) return;
+      const hoogte = Math.round(kop.getBoundingClientRect().height);
+      const main = kop.closest("main");
+      let marge = 0;
+      // De natuurlijke afstand tot de bovenkant van het scrollvlak: alleen
+      // betrouwbaar zolang er niet gescrold is (anders plakt de kop al).
+      if (main && main.scrollTop <= 1) {
+        marge = Math.max(0, Math.round(kop.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop));
+        document.documentElement.style.setProperty("--kop-plak-top", `${marge}px`);
+      }
+      // De selector plakt onder de kop: de bovenmarge plus de hoogte.
+      const plakTop = Number.parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue("--kop-plak-top") || "0",
+      );
+      document.documentElement.style.setProperty("--kop-hoogte", `${Math.round((Number.isFinite(plakTop) ? plakTop : 0) + hoogte)}px`);
     };
     meet();
     const waarnemer = new ResizeObserver(meet);
     waarnemer.observe(kop);
     return () => {
       waarnemer.disconnect();
+      if (kopEigenaar !== id) return;
+      kopEigenaar = null;
       document.documentElement.style.removeProperty("--kop-hoogte");
+      document.documentElement.style.removeProperty("--kop-plak-top");
     };
   }, [plakkend]);
   return ref;
@@ -63,11 +90,15 @@ export function PageTitle({
   return (
     <header
       ref={kopRef}
-      className={`relative flow-root mb-[38px] md:mb-[52px] ${plakkend ? "sticky top-0 z-20" : ""}`}
+      className={`relative flow-root mb-[38px] md:mb-[52px] ${plakkend ? "sticky top-[var(--kop-plak-top,0px)] z-20" : ""}`}
     >
       {plakkend ? (
         <>
-          <div aria-hidden="true" className="kop-glas pointer-events-none absolute inset-0" />
+          <div
+            aria-hidden="true"
+            className="kop-glas pointer-events-none absolute inset-x-0 bottom-0"
+            style={{ top: "calc(-1 * var(--kop-plak-top, 0px))" }}
+          />
           <div aria-hidden="true" className="kop-fade pointer-events-none absolute inset-x-0 top-full h-6" />
         </>
       ) : null}
