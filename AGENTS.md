@@ -17,20 +17,18 @@ toont, is pas iets waard als je het hebt gezien. Dus:
 Bij twijfel: eerst kijken, dan pas beweren. En als iets niet getest is, dat
 letterlijk zeggen in plaats van het als opgelost te brengen.
 
-## Tempo: niet alles tien keer controleren
+## Tempo: niet controleren, gewoon doen
 
-Een kleine wijziging (tekst, marge, kleur, icoon) is klaar na de edit plus één
-keer `npx tsc --noEmit` en `npm run agent:verify`. Rapporteer in één of twee
-regels. Geen meetrondes, screenshots of herhaalde controles na elke stap — die
-kosten tijd en tokens en de gebruiker vroeg er herhaaldelijk om ze achterwege te
-laten.
+Een wijziging is klaar na de edit. Rapporteer in één of twee regels. **Niet**
+meten, geen screenshots, geen herhaalde controles, geen tsc/verify-rondes na
+elke stap — ook niet "even één keertje". De gebruiker test zelf en zegt het als
+er iets niet klopt.
 
-Wel controleren (of letterlijk zeggen dat het niet getest is):
+Alleen controleren als de gebruiker er expliciet om vraagt. `npx tsc --noEmit`
+en `npm run agent:verify` horen bij een push, niet bij elke edit.
 
-- als de gebruiker erom vraagt;
-- als je een bewering doet over data, opslag of servergedrag (zie hierboven);
-- als iets alleen op iOS of in productie te zien is — zeg dat dan, in plaats van
-  het lokaal te willen bewijzen.
+Is iets alleen op iOS, in een andere browser of in productie te zien? Zeg dat
+dan in één regel in plaats van het lokaal te willen bewijzen.
 
 ## Verder
 
