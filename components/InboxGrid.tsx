@@ -22,10 +22,21 @@ export { focusTabFor };
 import { LijstPlaceholder, MobieleLijst } from "./MobieleLijst";
 import { Modal } from "@/components/kit/modal";
 import { PlattePillen } from "@/components/kit/platte-pillen";
+import { AnimatePresence, motion } from "framer-motion";
 import { enqueueMailAction } from "@/lib/actie-wachtrij";
 import { useSmal } from "@/lib/use-smal";
 import { useGeschiedenisLaag } from "@/lib/use-geschiedenis-laag";
 import { SchuifPagina } from "./SchuifPagina";
+
+/**
+ * De schuifanimatie van de mobiele focus-lijst: de oude pagina schuift uit
+ * beeld en de nieuwe komt van de andere kant, beide met dezelfde richting.
+ */
+const SCHUIF = {
+  binnen: (richting: number) => ({ x: richting > 0 ? "100%" : "-100%" }),
+  midden: { x: 0 },
+  uit: (richting: number) => ({ x: richting > 0 ? "-100%" : "100%" }),
+};
 
 /**
  * Rood betekent "nu, in Moet". Dezelfde boodschap in Mag of Hoeft niet is
@@ -186,113 +197,51 @@ export function InboxGrid({
     return inTab.some((item) => ongelezen.has(item.conversationId));
   };
 
-  // Vegen over de lijst wisselt van focus. De lijst volgt de vinger en
-  // verspringt pas als je ver genoeg loslaat.
-  const [veer, setVeer] = useState<{ dx: number; sleept: boolean }>({ dx: 0, sleept: false });
-  // Tijdens het terugzetten na een verspringing mag er geen animatie lopen,
-  // anders schiet de nieuwe pagina zichtbaar terug.
-  const [geenTransitie, setGeenTransitie] = useState(false);
-  /** Naar welke richting de lijst onderweg is bij het loslaten (1 = volgende). */
-  const snapWacht = useRef<null | 1 | -1>(null);
-  /** Breedte van het lijstvlak, zodat de animatie naar precies één pagina gaat. */
-  const lijstRef = useRef<HTMLDivElement | null>(null);
-  // De stand van de vinger in een ref: binnen één frame kunnen meerdere
-  // touchmove-meldingen komen, en dan loopt de state achter.
-  const veegDx = useRef(0);
-  // Ook het beginmoment en de beginstand van de vinger: een langzame veeg moet
-  // niet meteen een pagina verder schieten, een snelle tik-veeg wel.
-  const veegStart = useRef<{ x: number; y: number; tijd: number } | null>(null);
+  // Vegen wisselt van focus. Dit is géén meesleep-gebaar: de lijst volgt de
+  // vinger niet. Je veegt, laat los, en dan schuift de lijst één keer naar de
+  // volgende of vorige focus. Drempel 60 px en een duidelijke horizontale
+  // richting (1,5×), zodat een schuine veeg of een tik niets doet.
+  const DREMPEL_PX = 60;
+  const SCHUINHEID = 1.5;
   const tabOrde: (typeof tabs)[number]["id"][] = ["urgent", "later", "info", "declare"];
-  // Welke buur er is, zodat een veeg op de eerste/laatste tab gewoon terugveert.
-  const buurInfo = useRef({ index: 0, aantal: 4 });
-  // De vinger kan overal in het scrollvlak beginnen, ook onder de laatste regel.
-  // De luisteraars hangen daarom aan `main`, niet aan de lijst zelf.
+  const [richting, setRichting] = useState<1 | -1>(1);
+  const veegStart = useRef({ x: 0, y: 0 });
+  // Vangt de klik op die na een veeg volgt, zodat je niet per ongeluk een
+  // bericht opent terwijl je alleen van focus wilde wisselen.
+  const geveegd = useRef(false);
   const wisselFocusRef = useRef<(richting: 1 | -1) => void>(() => undefined);
-  useEffect(() => {
-    const vlak = document.querySelector("main");
-    if (!vlak) return;
-    if (!window.matchMedia("(max-width: 767px)").matches) return;
 
-    const start = (event: TouchEvent) => {
-      const doel = event.target as Element | null;
-      // In een sheet of op een formulierveld niet meedoen.
-      if (doel?.closest?.('[role="dialog"], [data-zijbalk], input, textarea, select')) {
-        veegStart.current = null;
-        return;
-      }
-      const raak = event.touches[0];
-      // Een veeg die op de rand begint is voor de menubalk of het paneel.
-      if (raak.clientX <= 18 || raak.clientX >= window.innerWidth - 18) {
-        veegStart.current = null;
-        return;
-      }
-      // Tijdens een verspringing geen nieuwe veeg beginnen.
-      if (snapWacht.current !== null) return;
-      veegStart.current = { x: raak.clientX, y: raak.clientY, tijd: performance.now() };
-      veegDx.current = 0;
-      setVeer({ dx: 0, sleept: true });
-    };
-    const schuif = (event: TouchEvent) => {
-      const begin = veegStart.current;
-      if (!begin) return;
-      const raak = event.touches[0];
-      const dx = raak.clientX - begin.x;
-      const dy = raak.clientY - begin.y;
-      // Bij een schuine beweging eerst kijken of het vooral verticaal scrollen
-      // is; pas bij een duidelijke horizontale veeg doen we mee.
-      if (Math.abs(dy) > Math.abs(dx) * 1.1) {
-        veegStart.current = null;
-        veegDx.current = 0;
-        setVeer({ dx: 0, sleept: false });
-        return;
-      }
-      veegDx.current = dx;
-      // De lijst volgt de vinger één op één.
-      setVeer({ dx, sleept: true });
-    };
-    const eindig = () => {
-      const dx = veegDx.current;
-      const begin = veegStart.current;
-      veegStart.current = null;
-      veegDx.current = 0;
-      if (!begin) {
-        setVeer({ dx: 0, sleept: false });
-        return;
-      }
-      const breedte = lijstRef.current?.offsetWidth || window.innerWidth;
-      const afstand = Math.abs(dx);
-      const duur = Math.max(1, performance.now() - begin.tijd);
-      const snelheid = afstand / duur; // px per ms
-      const richting: 1 | -1 = dx < 0 ? 1 : -1;
-      const { index, aantal } = buurInfo.current;
-      const buur = richting === 1 ? index < aantal - 1 : index > 0;
-      // Loslaten: ver genoeg (of een snelle flick) wisselt, anders veert de
-      // lijst terug naar waar hij stond.
-      const verGenoeg = afstand > breedte * 0.3 || (afstand >= 40 && snelheid >= 0.5);
-      if (buur && verGenoeg) {
-        snapWacht.current = richting;
-        setVeer({ dx: richting * breedte, sleept: false });
-      } else {
-        setVeer({ dx: 0, sleept: false });
-      }
-    };
+  const bijVeegStart = (event: React.PointerEvent) => {
+    veegStart.current = { x: event.clientX, y: event.clientY };
+    geveegd.current = false;
+  };
 
-    vlak.addEventListener("touchstart", start, { passive: true });
-    vlak.addEventListener("touchmove", schuif, { passive: true });
-    vlak.addEventListener("touchend", eindig, { passive: true });
-    vlak.addEventListener("touchcancel", eindig, { passive: true });
-    return () => {
-      vlak.removeEventListener("touchstart", start);
-      vlak.removeEventListener("touchmove", schuif);
-      vlak.removeEventListener("touchend", eindig);
-      vlak.removeEventListener("touchcancel", eindig);
-    };
-  }, []);
+  const bijVeegEind = (event: React.PointerEvent) => {
+    const dx = event.clientX - veegStart.current.x;
+    const dy = event.clientY - veegStart.current.y;
+    if (Math.abs(dx) > DREMPEL_PX && Math.abs(dx) > Math.abs(dy) * SCHUINHEID) {
+      geveegd.current = true;
+      wisselFocusRef.current(dx < 0 ? 1 : -1);
+    }
+  };
+
+  // Neemt het systeem het gebaar over (bijvoorbeeld een OS-veeg), dan wisselen
+  // we niets: dat is geen bewuste veeg van de gebruiker.
+  const bijVeegAnnuleer = () => undefined;
+
+  const bijKlikNaVeeg = (event: React.MouseEvent) => {
+    if (!geveegd.current) return;
+    geveegd.current = false;
+    event.preventDefault();
+    event.stopPropagation();
+  };
 
   const wisselFocus = (richting: 1 | -1) => {
     const nu = tabOrde.indexOf(activeTab);
     const volgende = tabOrde[Math.min(tabOrde.length - 1, Math.max(0, nu + richting))];
     if (volgende === activeTab) return;
+    // Eerst de kant, dan de tab: de animatie leest de richting uit deze stand.
+    setRichting(richting);
     setActiveTab(volgende);
   };
   wisselFocusRef.current = wisselFocus;
@@ -317,15 +266,8 @@ export function InboxGrid({
           ? "Dat had nou niet gegaan"
           : "Declareren kun je leren";
   const activeCards = kaartenVoorTab(activeTab);
-  buurInfo.current = { index: tabOrde.indexOf(activeTab), aantal: tabOrde.length };
 
-  /** De tab links (-1) of rechts (+1) van de huidige, of null op het einde. */
-  const buur = (richting: 1 | -1) => {
-    const i = tabOrde.indexOf(activeTab) + richting;
-    return i >= 0 && i < tabOrde.length ? tabOrde[i] : null;
-  };
-
-  /** Inhoud van één pagina in het drieluik (lijst of lege staat). */
+  /** Inhoud van de mobiele pagina (de lijst, of de lege staat). */
   const paneelInhoud = (id: (typeof tabOrde)[number]) => {
     const cards = kaartenVoorTab(id);
     if (cards.length === 0) {
@@ -346,18 +288,6 @@ export function InboxGrid({
         }}
       />
     );
-  };
-
-  /** Na het verspringen: de nieuwe tab zetten en zonder animatie terugzetten. */
-  const naVerspringen = (event: React.TransitionEvent<HTMLDivElement>) => {
-    if (event.propertyName !== "transform") return;
-    const richting = snapWacht.current;
-    if (richting === null) return;
-    snapWacht.current = null;
-    setGeenTransitie(true);
-    setVeer({ dx: 0, sleept: false });
-    wisselFocusRef.current(richting);
-    requestAnimationFrame(() => setGeenTransitie(false));
   };
 
   useEffect(() => {
@@ -443,45 +373,37 @@ export function InboxGrid({
         <p className="text-[14px] leading-6 text-[var(--muted)]">{error}</p>
       ) : (
         <>
-          {/* Mobiel: regels in plaats van kaarten; die zijn te groot om te
-              scannen op een telefoon. De lijst volgt de vinger en verspringt pas
-              als je ver genoeg loslaat. */}
-          <div className="relative overflow-hidden md:hidden" ref={lijstRef}>
-            {buur(-1) ? (
-              <div
-                aria-hidden="true"
-                className="absolute inset-0"
-                style={{
-                  transform: `translateX(calc(-100% + ${veer.dx}px))`,
-                  transition: veer.sleept || geenTransitie ? "none" : "transform 320ms cubic-bezier(0.22, 1, 0.36, 1)",
-                }}
+          {/* Mobiel: regels in plaats van kaarten. Vegen wisselt van focus:
+              geen meesleep-gebaar, maar één pagina per veeg, met een veer. */}
+          <div
+            className="relative overflow-hidden md:hidden"
+            style={{ touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}
+            onPointerDown={bijVeegStart}
+            onPointerUp={bijVeegEind}
+            onPointerCancel={bijVeegAnnuleer}
+            onClickCapture={bijKlikNaVeeg}
+          >
+            <AnimatePresence initial={false} mode="popLayout" custom={richting}>
+              <motion.div
+                key={activeTab}
+                custom={richting}
+                variants={SCHUIF}
+                initial="binnen"
+                animate="midden"
+                exit="uit"
+                // Vrijwel kritisch gedempt: snel op zijn plek, geen doorschieten.
+                transition={{ type: "spring", stiffness: 320, damping: 34 }}
               >
-                {paneelInhoud(buur(-1)!)}
-              </div>
-            ) : null}
-            {buur(1) ? (
-              <div
-                aria-hidden="true"
-                className="absolute inset-0"
-                style={{
-                  transform: `translateX(calc(100% + ${veer.dx}px))`,
-                  transition: veer.sleept || geenTransitie ? "none" : "transform 320ms cubic-bezier(0.22, 1, 0.36, 1)",
-                }}
-              >
-                {paneelInhoud(buur(1)!)}
-              </div>
-            ) : null}
-            <div
-              style={{
-                transform: `translateX(${veer.dx}px)`,
-                transition: veer.sleept || geenTransitie ? "none" : "transform 320ms cubic-bezier(0.22, 1, 0.36, 1)",
-              }}
-              onTransitionEnd={naVerspringen}
-            >
-              {paneelInhoud(activeTab)}
-            </div>
+                {paneelInhoud(activeTab)}
+              </motion.div>
+            </AnimatePresence>
           </div>
           <div className="hidden md:block">
+            {activeCards.length === 0 ? (
+              <div className="flex min-h-[320px] items-center justify-center text-center">
+                <p className="text-[15px] font-medium text-[var(--ink)]">{leegBericht(activeTab)}</p>
+              </div>
+            ) : (
             <CardGrid
               items={activeCards}
               now={now}
@@ -494,6 +416,7 @@ export function InboxGrid({
               }}
               onTrash={trashFromCard}
             />
+            )}
           </div>
         </>
       )}
