@@ -274,7 +274,9 @@ export function TodayView() {
   const zijbalk = (mobiel = false) => (
     <>
       <AgendaPanel voorOpenen={openVanuitZijbalk} />
-      <ShipmentsPanel items={inbox.items} leegVerbergen={mobiel} openVanuitZijbalk={openVanuitZijbalk} />
+      {/* Bestellingen: ook op desktop het hele blok weglaten als er niets
+          onderweg is, in plaats van een lege sectie met "Bestel maar". */}
+      <ShipmentsPanel items={inbox.items} leegVerbergen openVanuitZijbalk={openVanuitZijbalk} />
       <DaySummary
         items={inbox.items}
         verwijderd={inbox.verwijderdeMails ?? []}
