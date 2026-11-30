@@ -216,17 +216,7 @@ export function InboxGrid({
     const meet = () => {
       const el = lijstRef.current;
       if (!el) return;
-      const top = Math.round(el.getBoundingClientRect().top);
-      document.documentElement.style.setProperty("--lijst-top", `${top}px`);
-      // Hoogte: precies de inhoud, maar één pixel minder. Dan valt er iets te
-      // overscrollen (anders veert iOS niet) terwijl de lijst niet onder de kop
-      // weg te schuiven is. Past de inhoud niet, dan het beschikbare vlak.
-      const main = document.querySelector("main");
-      const onderruimte = (main ? parseFloat(getComputedStyle(main).paddingBottom) || 0 : 0) + 28;
-      const beschikbaar = Math.max(120, Math.round(window.innerHeight - top - onderruimte));
-      el.style.height = "";
-      const inhoud = el.scrollHeight;
-      el.style.height = `${Math.max(80, Math.min(beschikbaar, inhoud) - 2)}px`;
+      document.documentElement.style.setProperty("--lijst-top", `${Math.round(el.getBoundingClientRect().top)}px`);
     };
     meet();
     window.addEventListener("resize", meet);
@@ -234,7 +224,7 @@ export function InboxGrid({
       window.removeEventListener("resize", meet);
       document.documentElement.style.removeProperty("--lijst-top");
     };
-  }, [items.length, activeTab]);
+  }, [items.length]);
   // Vangt de klik op die na een veeg volgt, zodat je niet per ongeluk een
   // bericht opent terwijl je alleen van focus wilde wisselen.
   const geveegd = useRef(false);
@@ -451,7 +441,7 @@ export function InboxGrid({
               geen meesleep-gebaar, maar één pagina per veeg, met een veer. */}
           <div
             ref={lijstRef}
-            className="relative overflow-hidden md:hidden max-md:overflow-y-auto max-md:overscroll-contain"
+            className="relative overflow-hidden md:hidden max-md:overflow-y-auto max-md:overscroll-contain max-md:max-h-[calc(100dvh-var(--lijst-top,190px)-var(--nav-ruimte,88px)-env(safe-area-inset-bottom)-28px)]"
             style={{ touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}
           >
             <AnimatePresence initial={false} mode="popLayout" custom={richting}>
@@ -470,7 +460,7 @@ export function InboxGrid({
             </AnimatePresence>
             {/* Eén pixel speling: ook een korte lijst is dan scrollbaar en
                 veert mee als je hem omlaag trekt. */}
-            <span aria-hidden="true" className="block h-[2px]" />
+            <span aria-hidden="true" className="block h-px" />
           </div>
           <div className="hidden md:block">
             {activeCards.length === 0 ? (
