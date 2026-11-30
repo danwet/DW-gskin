@@ -211,6 +211,7 @@ export function InboxGrid({
   // Hoogte van het lijstvlak: de lijst scrolt op mobiel in zijn eigen vlak, zodat
   // hij kan meeveren terwijl de kop blijft staan.
   const lijstRef = useRef<HTMLDivElement | null>(null);
+  const vullerRef = useRef<HTMLSpanElement | null>(null);
   useEffect(() => {
     if (!window.matchMedia("(max-width: 767px)").matches) return;
     const meet = () => {
@@ -221,16 +222,18 @@ export function InboxGrid({
       // Tot de onderkant van het scherm, dus ook achter de menubalk en door de
       // veilige marge.
       const beschikbaar = Math.max(120, Math.round(window.innerHeight - top));
+      // Het venster loopt altijd door tot de onderkant van het scherm, ook bij
+      // een korte lijst.
+      el.style.height = `${beschikbaar}px`;
       // Alleen het actieve paneel telt mee. Het paneel dat bij een tabwissel
-      // uitfadet staat absoluut en zou de hoogte anders veel te groot maken —
-      // dan is een korte lijst niet meer te stuiten.
+      // uitfadet staat absoluut en zou de hoogte anders veel te groot maken.
       const paneel = el.querySelector<HTMLElement>(`[data-paneel="${activeTab}"]`);
-      const marge = parseFloat(getComputedStyle(el).paddingBottom) || 0;
-      const inhoud = (paneel?.offsetHeight ?? 0) + marge;
-      // Korter dan de inhoud, zodat er een echte scrollbeweging is: dan veert
-      // iOS aan beide kanten. Die ruimte valt binnen de lege onderruimte van het
-      // paneel, dus er schuiven geen berichten weg.
-      el.style.height = `${Math.max(80, Math.min(beschikbaar, inhoud - 40))}px`;
+      const inhoud = paneel?.offsetHeight ?? 0;
+      // Zoveel vulling onderaan dat er altijd iets te scrollen valt (dan veert
+      // iOS aan beide kanten), zonder dat er berichten wegschuiven: die vulling
+      // valt in de lege onderruimte.
+      const vuller = Math.max(0, Math.round(beschikbaar + 40 - inhoud));
+      if (vullerRef.current) vullerRef.current.style.height = `${vuller}px`;
     };
     meet();
     // Nog een keer na de veer van de tabwissel, als het oude paneel weg is.
@@ -477,7 +480,7 @@ export function InboxGrid({
                 {paneelInhoud(activeTab)}
               </motion.div>
             </AnimatePresence>
-            <span aria-hidden="true" className="block" style={{ height: 2 }} />
+            <span ref={vullerRef} aria-hidden="true" className="block" />
           </div>
           <div className="hidden md:block">
             {activeCards.length === 0 ? (
