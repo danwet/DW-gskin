@@ -446,9 +446,10 @@ export function TodayView() {
           </div>
         </div>
         {/* Desktop: de kolom rechts. Mobiel: diezelfde inhoud achter het lipje. */}
-        {/* `self-start`: de kolom is zo hoog als zijn inhoud, zodat de lijn
-            rechts niet doorloopt tot onder de laatste kaart. */}
-        <div className="hidden lg:flex lg:flex-col lg:self-start lg:border-l lg:border-[var(--line)] lg:pl-8">
+        {/* Geen `self-start`: de kolom rekt mee tot de hoogte van de rij, dus
+            de lijn loopt door tot de langste van de twee kolommen — ook als
+            links meer kaarten staan dan rechts inhoud. */}
+        <div className="hidden lg:flex lg:flex-col lg:border-l lg:border-[var(--line)] lg:pl-8">
           {zijbalk(false)}
         </div>
       </div>

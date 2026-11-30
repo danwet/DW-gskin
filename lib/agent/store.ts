@@ -587,6 +587,14 @@ export function upsertAssessments(updates: MailAssessment[]): Promise<MailAssess
         } else if (!update.invoice && existing.invoice) {
           update.invoice = existing.invoice;
         }
+        // Een betaling die je zelf deed overleeft een herbeoordeling: anders
+        // verdwijnt "betaald vandaag" uit de dagteller.
+        if (!update.paidAt && existing.paidAt) {
+          update.paidAt = existing.paidAt;
+          if (update.invoice && existing.invoice?.paymentStatus === "paid_confirmed") {
+            update.invoice.paymentStatus = "paid_confirmed";
+          }
+        }
         // Een declaratie is administratie van jou en overleeft een
         // herbeoordeling: anders verdwijnt de kaart uit Declareren zodra de
         // agent de mail opnieuw beoordeelt.
