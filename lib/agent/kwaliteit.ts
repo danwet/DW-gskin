@@ -1,0 +1,102 @@
+import "server-only";
+
+import { readAssessments, updateMeta, upsertAssessments } from "./store";
+import type { MailAssessment } from "./types";
+
+/**
+ * Een controle ronde over de kaarten: de agent kijkt zelf of de regels zijn
+ * gevolgd en repareert wat duidelijk fout is. Geen model nodig — alleen
+ * controles die objectief te toetsen zijn, zodat een lange afzendernaam of een
+ * ontbrekende korte titel zichzelf herstelt in plaats van de gebruiker erop te
+ * laten stuiten.
+ */
+
+/** Langer dan dit past niet op een kaart of in de mobiele lijst. */
+const MAX_NAAM = 42;
+const MAX_TITEL = 60;
+
+/** "J.E. Huurdeman, tandarts mw. J.P. Moransard, tandarts" → "J.E. Huurdeman, tandarts". */
+function korteNaam(naam: string): string {
+  const schoon = naam.replace(/\s+/g, " ").trim();
+  if (schoon.length <= MAX_NAAM) return schoon;
+  const delen = schoon.split(", ");
+  if (delen.length >= 2) {
+    // Alleen het eerste woord van het tweede deel: de rol ("tandarts"), niet de
+    // namen van de behandelaars die erachter staan.
+    const rol = delen[1].split(" ")[0];
+    const kort = `${delen[0]}, ${rol}`;
+    if (kort.length <= MAX_NAAM) return kort;
+    return delen[0].slice(0, MAX_NAAM).trim();
+  }
+  return schoon.slice(0, MAX_NAAM).trim();
+}
+
+function korteTitel(tekst: string): string {
+  const schoon = tekst.replace(/\s+/g, " ").trim();
+  if (schoon.length <= MAX_TITEL) return schoon;
+  return `${schoon.slice(0, MAX_TITEL - 1).trimEnd()}…`;
+}
+
+export type Kwaliteitsverslag = {
+  at: string;
+  gecontroleerd: number;
+  gerepareerd: number;
+  voorbeelden: string[];
+};
+
+/** Loopt de kaarten na en repareert wat aantoonbaar tegen de regels is. */
+export async function controleerKaarten(limit = 300): Promise<Kwaliteitsverslag> {
+  const items = (await readAssessments()).slice(0, limit);
+  const aanpassingen: MailAssessment[] = [];
+  const voorbeelden: string[] = [];
+
+  for (const item of items) {
+    const update: MailAssessment = { ...item };
+    let gewijzigd = false;
+
+    // 1. Afzender en leverancier kort houden.
+    if (item.from && item.from.length > MAX_NAAM) {
+      update.from = korteNaam(item.from);
+      gewijzigd = true;
+      voorbeelden.push(`afzender ingekort: ${item.from} → ${update.from}`);
+    }
+    if (item.invoice?.supplier && item.invoice.supplier.length > MAX_NAAM) {
+      update.invoice = { ...item.invoice, supplier: korteNaam(item.invoice.supplier) };
+      gewijzigd = true;
+    }
+
+    // 2. Een korte titel hoort er altijd te zijn, en niet te lang.
+    if (!item.shortSubject) {
+      update.shortSubject = korteTitel(item.subject ?? "");
+      gewijzigd = true;
+    } else if (item.shortSubject.length > MAX_TITEL) {
+      update.shortSubject = korteTitel(item.shortSubject);
+      gewijzigd = true;
+    }
+
+    // 3. Geen plaatsvervanger als actie als er niets gevraagd wordt.
+    if (/^beoordeel deze mail\.?$/i.test((item.nextAction ?? "").trim())) {
+      if (item.classification === "info" || item.classification === "waiting") {
+        update.nextAction = "Geen actie";
+        gewijzigd = true;
+        voorbeelden.push(`actie opgeschoond: ${item.subject?.slice(0, 30)}`);
+      }
+    }
+
+    if (gewijzigd) {
+      update.updatedAt = new Date().toISOString();
+      aanpassingen.push(update);
+    }
+  }
+
+  if (aanpassingen.length > 0) await upsertAssessments(aanpassingen);
+
+  const verslag: Kwaliteitsverslag = {
+    at: new Date().toISOString(),
+    gecontroleerd: items.length,
+    gerepareerd: aanpassingen.length,
+    voorbeelden: voorbeelden.slice(0, 5),
+  };
+  await updateMeta({ kwaliteit: verslag }).catch(() => null);
+  return verslag;
+}

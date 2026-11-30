@@ -209,6 +209,13 @@ export type AgentMeta = {
   };
   /** Versie van de regels voor de korte titel; lager betekent opnieuw doen. */
   shortSubjectVersion?: number;
+  /** Wat de laatste kwaliteitscontrole op de kaarten vond en repareerde. */
+  kwaliteit?: {
+    at: string;
+    gecontroleerd: number;
+    gerepareerd: number;
+    voorbeelden?: string[];
+  };
 
   lastRunAt: string | null;
   lastSuccessfulRunAt: string | null;

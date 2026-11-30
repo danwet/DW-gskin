@@ -2,6 +2,7 @@ import "server-only";
 
 import { buildAssessment, groupByConversation } from "../agent/build";
 import { classifyConversation } from "../agent/classify";
+import { controleerKaarten } from "../agent/kwaliteit";
 import { loadAgentConfig, type ProviderId } from "../agent/config";
 import {
   corrigeerTegenstrijdigheden,
@@ -622,6 +623,10 @@ export async function syncStep(
 
   // Bewaarde mails zonder oordeel krijgen dat alsnog van het model.
   await backfillSavedVerdicts(userId).catch(() => 0);
+
+  // De agent controleert zijn eigen werk: te lange namen, ontbrekende korte
+  // titels en plaatsvervanger-acties worden hier gerepareerd.
+  await controleerKaarten().catch(() => 0);
   // En lange onderwerpen krijgen een korte versie voor op de kaart.
   await backfillShortSubjects().catch(() => 0);
   // Kaarten met een datum die de mail nooit noemde rechttrekken.

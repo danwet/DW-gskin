@@ -22,6 +22,8 @@ Regels:
 - korteOvertreding is dezelfde overtreding in twee tot vier gewone woorden, zoals de bestuurder het zelf zou zeggen: "telefoon in hand", "te hard gereden", "door rood gereden", "geen gordel". Dit is wat de gebruiker op de kaart leest, dus geen ambtelijke taal.
 - kenteken is het kenteken van het voertuig, precies zoals het er staat (bijvoorbeeld "12-ABC-3").
 - Bij een bekeuring is het kenmerk het betalingskenmerk/CJIB-nummer; factuurnummer mag hetzelfde nummer zijn.
+- leverancier is de praktijk, instelling of het bedrijf dat deze factuur stuurt — niet de namen van de behandelaars of medewerkers erbij. Staat er "J.E. Huurdeman, tandarts mw. J.P. Moransard, tandarts", neem dan alleen de praktijk/afzender zoals die bovenaan staat, bijvoorbeeld "J.E. Huurdeman, tandarts".
+- Leverancier en andere namen zijn kort: geen hele briefhoofden, geen tweede naam erachter.
 - Geen uitleg, geen tekst buiten de JSON.`;
 
 type AiFactuur = {

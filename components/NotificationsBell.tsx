@@ -23,6 +23,20 @@ import type { MailAssessment } from "@/lib/agent/types";
  */
 const PANEEL_BREEDTE = 316;
 
+/** De tab waar een nieuwe kaart in komt, zodat je dat al bij de melding ziet. */
+function focusLabel(item: MailAssessment): string {
+  switch (focusTabFor(item)) {
+    case "urgent":
+      return "Moet";
+    case "later":
+      return "Mag";
+    case "declare":
+      return "Declareren";
+    default:
+      return "Hoeft niet";
+  }
+}
+
 export function NotificationsBell({
   items,
   newItems = [],
@@ -246,8 +260,15 @@ export function NotificationsBell({
                         }}
                         className="focus-ring w-full rounded-lg px-3 py-2 text-left transition-colors hover:bg-black/[0.045] dark:hover:bg-white/10"
                       >
-                        <p className="truncate text-[15px] font-semibold text-[var(--ink)] max-md:text-[15px]">{item.from}</p>
-                        <p className="truncate text-[14px] text-[var(--muted)] max-md:text-[13px]">{item.subject}</p>
+                        <span className="flex items-baseline justify-between gap-3">
+                          <span className="min-w-0 truncate text-[15px] font-semibold text-[var(--ink)]">
+                            {item.from}
+                          </span>
+                          <span className="shrink-0 text-[13px] font-medium text-[var(--faint)]">
+                            {focusLabel(item)}
+                          </span>
+                        </span>
+                        <span className="block truncate text-[14px] text-[var(--muted)]">{item.subject}</span>
                       </button>
                     </li>
                   ))}
@@ -269,8 +290,15 @@ export function NotificationsBell({
                         }}
                         className="focus-ring w-full rounded-lg px-3 py-2 text-left transition-colors hover:bg-black/[0.045] dark:hover:bg-white/10"
                       >
-                        <p className="truncate text-[15px] font-semibold text-[var(--ink)] max-md:text-[15px]">{item.from}</p>
-                        <p className="truncate text-[14px] text-[var(--muted)] max-md:text-[13px]">{item.subject}</p>
+                        <span className="flex items-baseline justify-between gap-3">
+                          <span className="min-w-0 truncate text-[15px] font-semibold text-[var(--ink)]">
+                            {item.from}
+                          </span>
+                          <span className="shrink-0 text-[13px] font-medium text-[var(--faint)]">
+                            {focusLabel(item)}
+                          </span>
+                        </span>
+                        <span className="block truncate text-[14px] text-[var(--muted)]">{item.subject}</span>
                       </button>
                     </li>
                   ))}
@@ -441,7 +469,10 @@ export function NotificationsBell({
                           }}
                           className="focus-ring flex w-full flex-col gap-0.5 px-4 py-3 text-left"
                         >
-                          <span className="truncate text-[15px] font-semibold text-[var(--ink)]">{item.from}</span>
+                          <span className="flex items-baseline justify-between gap-3">
+                            <span className="min-w-0 truncate text-[15px] font-semibold text-[var(--ink)]">{item.from}</span>
+                            <span className="shrink-0 text-[12px] font-medium text-[var(--faint)]">{focusLabel(item)}</span>
+                          </span>
                           <span className="truncate text-[13px] text-[var(--muted)]">{item.subject}</span>
                         </button>
                       ))}
@@ -462,7 +493,10 @@ export function NotificationsBell({
                           onClick={() => setSelected(item)}
                           className="focus-ring flex w-full flex-col gap-0.5 px-4 py-3 text-left"
                         >
-                          <span className="truncate text-[15px] font-semibold text-[var(--ink)]">{item.from}</span>
+                          <span className="flex items-baseline justify-between gap-3">
+                            <span className="min-w-0 truncate text-[15px] font-semibold text-[var(--ink)]">{item.from}</span>
+                            <span className="shrink-0 text-[12px] font-medium text-[var(--faint)]">{focusLabel(item)}</span>
+                          </span>
                           <span className="truncate text-[13px] text-[var(--muted)]">{item.subject}</span>
                         </button>
                       ))}

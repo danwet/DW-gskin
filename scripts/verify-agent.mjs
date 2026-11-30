@@ -171,6 +171,26 @@ try {
   assert.ok(regel.from.length >= 0 && typeof regel.at === "string", "administratie heeft afzender en datum");
   assert.equal((await store.readDeletedMails())[0].conversationId, regel.conversationId, "nieuwste verwijdering staat bovenaan");
 
+  // --- Kwaliteitscontrole: te lange namen en ontbrekende titels repareren ---
+  const { controleerKaarten } = await import("../lib/agent/kwaliteit.ts");
+  const eerste = (await store.readAssessments())[0];
+  await store.upsertAssessments([
+    {
+      ...eerste,
+      conversationId: "test-kwaliteit",
+      from: "J.E. Huurdeman, tandarts mw. J.P. Moransard, tandarts",
+      subject: "Factuur 88540/1995",
+      shortSubject: undefined,
+      source: "scan",
+    },
+  ]);
+  const verslag = await controleerKaarten();
+  assert.ok(verslag.gerepareerd >= 1, "kwaliteitscontrole repareert kaarten");
+  const gerepareerd = (await store.readAssessments()).find((item) => item.conversationId === "test-kwaliteit");
+  assert.ok(gerepareerd && gerepareerd.from.length <= 42, "lange afzender wordt ingekort");
+  assert.equal(gerepareerd.from, "J.E. Huurdeman, tandarts", "inkorten houdt de praktijk en de rol");
+  assert.ok(gerepareerd.shortSubject && gerepareerd.shortSubject.length <= 60, "korte titel wordt aangevuld");
+
   console.log("✓ mail-agent verification passed");
   console.log(JSON.stringify(
     {
