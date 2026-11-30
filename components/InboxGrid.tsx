@@ -1385,15 +1385,47 @@ export function InboxModal({
           </div>
         ) : null}
 
+        {/* De gescande factuur zelf in de kaart, net als de HTML-preview van
+            een mail. Zo hoeft er geen losse browser-tab open (waar de sessie
+            van de app niet geldt) om de factuur te bekijken. */}
         {item.source === "scan" && item.scanFilePath ? (
-          <a
-            href={`/api/scan/${item.conversationId}/file`}
-            target="_blank"
-            rel="noreferrer"
-            className="mt-4 block text-center text-[13px] font-medium text-[var(--blue)]"
-          >
-            Bekijk scan →
-          </a>
+          <section className="mt-5">
+            <p className="ml-[5%] text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
+              Gescande factuur
+            </p>
+            <div className="relative mx-auto mt-2 h-[440px] w-[90%]">
+              {item.scanMime === "application/pdf" ? (
+                <iframe
+                  title="Gescande factuur"
+                  src={`/api/scan/${item.conversationId}/file`}
+                  style={{ pointerEvents: previewActief ? "auto" : "none" }}
+                  className="h-full w-full rounded-2xl border border-[var(--line)] bg-white"
+                />
+              ) : (
+                <div
+                  className="h-full w-full overflow-y-auto overscroll-contain rounded-2xl border border-[var(--line)] bg-white"
+                  style={{ pointerEvents: previewActief ? "auto" : "none" }}
+                >
+                  <img
+                    src={`/api/scan/${item.conversationId}/file`}
+                    alt="Gescande factuur"
+                    className="w-full"
+                  />
+                </div>
+              )}
+              {!previewActief ? (
+                <button
+                  type="button"
+                  onClick={() => setPreviewActief(true)}
+                  className="focus-ring absolute inset-0 z-10 grid place-items-center rounded-2xl bg-[var(--card)]/45 backdrop-blur-[1px]"
+                >
+                  <span className="rounded-full bg-[var(--card)] px-3.5 py-2 text-[12px] font-medium text-[var(--ink)] shadow-[var(--shadow)]">
+                    Klik eerst om de scan te bekijken
+                  </span>
+                </button>
+              ) : null}
+            </div>
+          </section>
         ) : null}
 
         {item.draftReply ? (

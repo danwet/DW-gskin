@@ -24,6 +24,11 @@ import type { MailAssessment } from "@/lib/agent/types";
  */
 const PANEEL_BREEDTE = 316;
 
+/** Is dit label een focus (waar de kaart staat) of een uitkomst? */
+function isFocusLabel(label: string): boolean {
+  return label === "Moet" || label === "Mag" || label === "Hoeft niet" || label === "Declareren";
+}
+
 /** De tab waar een nieuwe kaart in komt, zodat je dat al bij de melding ziet. */
 function focusLabel(item: MailAssessment): string {
   switch (focusTabFor(item)) {
@@ -322,7 +327,14 @@ export function NotificationsBell({
                           <span className="min-w-0 truncate text-[15px] font-medium text-[var(--muted)] max-md:text-[15px]">
                             {item.from}
                           </span>
-                          <span className="shrink-0 text-[13px] text-[var(--faint)] max-md:text-[12px]">→ {uitkomst}</span>
+                          {isFocusLabel(uitkomst) ? (
+                            <span className="flex shrink-0 items-center gap-1 text-[13px] text-[var(--faint)] max-md:text-[12px]">
+                              <NavIcon name="home" active={false} size={12} stroke={2.2} />
+                              {uitkomst}
+                            </span>
+                          ) : (
+                            <span className="shrink-0 text-[13px] text-[var(--faint)] max-md:text-[12px]">→ {uitkomst}</span>
+                          )}
                         </span>
                         <span className="mt-0.5 block truncate text-[14px] text-[var(--faint)] max-md:text-[13px]">
                           {item.shortSubject || item.subject}
@@ -524,7 +536,14 @@ export function NotificationsBell({
                           <span className="flex min-w-0 flex-1 flex-col">
                             <span className="flex min-w-0 items-baseline justify-between gap-3">
                               <span className="min-w-0 truncate text-[15px] font-medium text-[var(--muted)]">{item.from}</span>
-                              <span className="shrink-0 text-[12px] text-[var(--faint)]">→ {uitkomst}</span>
+                              {isFocusLabel(uitkomst) ? (
+                                <span className="flex shrink-0 items-center gap-1 text-[12px] text-[var(--faint)]">
+                                  <NavIcon name="home" active={false} size={12} stroke={2.2} />
+                                  {uitkomst}
+                                </span>
+                              ) : (
+                                <span className="shrink-0 text-[12px] text-[var(--faint)]">→ {uitkomst}</span>
+                              )}
                             </span>
                             <span className="mt-0.5 block truncate text-[13px] text-[var(--faint)]">
                               {item.shortSubject || item.subject}
