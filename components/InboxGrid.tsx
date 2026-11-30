@@ -193,7 +193,9 @@ export function InboxGrid({
   // De stand van de vinger in een ref: binnen één frame kunnen meerdere
   // touchmove-meldingen komen, en dan loopt de state achter.
   const veegDx = useRef(0);
-  const veegStart = useRef<{ x: number; y: number } | null>(null);
+  // Ook het beginmoment en de beginstand van de vinger: een langzame veeg moet
+  // niet meteen een pagina verder schieten, een snelle tik-veeg wel.
+  const veegStart = useRef<{ x: number; y: number; tijd: number } | null>(null);
   const tabOrde: (typeof tabs)[number]["id"][] = ["urgent", "later", "info", "declare"];
   // Richting van de overgang: 1 is naar links geveegd (volgende tab),
   // -1 naar rechts. De animatie schuift daarmee dezelfde kant op.
@@ -219,7 +221,7 @@ export function InboxGrid({
         veegStart.current = null;
         return;
       }
-      veegStart.current = { x: raak.clientX, y: raak.clientY };
+      veegStart.current = { x: raak.clientX, y: raak.clientY, tijd: performance.now() };
       veegDx.current = 0;
       setVeeg({ dx: 0, sleept: true });
     };
@@ -229,7 +231,9 @@ export function InboxGrid({
       const raak = event.touches[0];
       const dx = raak.clientX - begin.x;
       const dy = raak.clientY - begin.y;
-      if (Math.abs(dy) > Math.abs(dx)) {
+      // Bij een schuine beweging eerst kijken of het vooral verticaal scrollen
+      // is; pas bij een duidelijke horizontale veeg doen we mee.
+      if (Math.abs(dy) > Math.abs(dx) * 1.1) {
         veegStart.current = null;
         veegDx.current = 0;
         setVeeg({ dx: 0, sleept: false });
@@ -240,10 +244,20 @@ export function InboxGrid({
     };
     const eindig = () => {
       const dx = veegDx.current;
+      const begin = veegStart.current;
       veegStart.current = null;
       veegDx.current = 0;
       setVeeg({ dx: 0, sleept: false });
-      if (Math.abs(dx) < 56) return;
+      if (!begin) return;
+      const afstand = Math.abs(dx);
+      const duur = Math.max(1, performance.now() - begin.tijd);
+      const snelheid = afstand / duur; // px per ms
+      // Een langzame veeg moet duidelijk verder zijn voordat hij telt; een
+      // snelle flick mag eerder. Zo schiet een pagina niet weg terwijl je nog
+      // rustig aan het vegen bent.
+      const verGenoeg = afstand >= 96;
+      const snelleFlick = afstand >= 48 && snelheid >= 0.55;
+      if (!verGenoeg && !snelleFlick) return;
       wisselFocusRef.current(dx < 0 ? 1 : -1);
     };
 

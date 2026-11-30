@@ -471,7 +471,7 @@ export function TodayView() {
         // De onderkant valt samen met die van de ronde "nieuwe mail"-knop. Die
         // knop is op mobiel 10% opgezoomd, waardoor ook zijn onderafstand 10%
         // groter wordt; hier trekken we dat gelijk.
-        className="apart-knop fixed left-6 z-30 flex h-16 items-end max-md:bottom-[calc(var(--fab-onder)*1.21)] md:bottom-[var(--fab-onder)] md:h-14"
+        className="apart-knop fixed left-6 z-30 flex h-16 items-end max-md:bottom-[calc(var(--fab-onder)*1.21-9px)] md:bottom-[var(--fab-onder)] md:h-14"
         style={{ left: apartLinks ?? undefined }}
       >
         <button
@@ -490,11 +490,13 @@ export function TodayView() {
             strokeLinecap="round"
             strokeLinejoin="round"
             aria-hidden="true"
+            className="-translate-x-[3px] -translate-y-px"
           >
             <path d="M11.5 4.5 5.5 10.5" />
             <path d="M10.5 10.5H5.5V5.5" />
           </svg>
-          Apartgezet
+          {/* Pijl en woord staan 1 px hoger en 1 px naar links. */}
+          <span className="-translate-x-[3px] -translate-y-px">Apartgezet</span>
         </button>
       </div>
 
