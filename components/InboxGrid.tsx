@@ -218,27 +218,25 @@ export function InboxGrid({
       if (!el) return;
       const top = Math.round(el.getBoundingClientRect().top);
       document.documentElement.style.setProperty("--lijst-top", `${top}px`);
-      // De lijst loopt door tot achter de menubalk: alleen de strook onder de
-      // balk (de veilige marge) blijft vrij. `--nav-onder` is de onderkant van
-      // de balk en is in CSS niet uit te lezen, dus meten we hem met een probe.
-      const probe = document.createElement("div");
-      probe.style.cssText =
-        "position:fixed;left:0;bottom:var(--nav-onder,12px);width:1px;height:1px;visibility:hidden;pointer-events:none;";
-      document.body.appendChild(probe);
-      const navOnder = Math.max(0, Math.round(window.innerHeight - probe.getBoundingClientRect().bottom));
-      probe.remove();
-      const onderruimte = 0; // tot de onderkant van het scherm, ook door de veilige marge
-      const beschikbaar = Math.max(120, Math.round(window.innerHeight - top - onderruimte));
-      // Natuurlijke inhoudshoogte (zonder vaste hoogte) min de 2 px speling:
-      // zo is de lijst altijd een haar scrollbaar en veert iOS ook bij een korte
-      // lijst, terwijl hij niet onder de kop weg te schuiven is.
-      el.style.height = "auto";
-      const inhoud = el.scrollHeight;
+      // Tot de onderkant van het scherm, dus ook achter de menubalk en door de
+      // veilige marge.
+      const beschikbaar = Math.max(120, Math.round(window.innerHeight - top));
+      // Alleen het actieve paneel telt mee. Het paneel dat bij een tabwissel
+      // uitfadet staat absoluut en zou de hoogte anders veel te groot maken —
+      // dan is een korte lijst niet meer te stuiten.
+      const paneel = el.querySelector<HTMLElement>(`[data-paneel="${activeTab}"]`);
+      const marge = parseFloat(getComputedStyle(el).paddingBottom) || 0;
+      const inhoud = (paneel?.offsetHeight ?? 0) + marge;
+      // 2 px korter dan de inhoud: dan is de lijst altijd een haar scrollbaar en
+      // veert iOS ook bij een korte lijst.
       el.style.height = `${Math.max(80, Math.min(beschikbaar, inhoud - 2))}px`;
     };
     meet();
+    // Nog een keer na de veer van de tabwissel, als het oude paneel weg is.
+    const na = window.setTimeout(meet, 450);
     window.addEventListener("resize", meet);
     return () => {
+      window.clearTimeout(na);
       window.removeEventListener("resize", meet);
       document.documentElement.style.removeProperty("--lijst-top");
     };
@@ -465,6 +463,7 @@ export function InboxGrid({
             <AnimatePresence initial={false} mode="popLayout" custom={richting}>
               <motion.div
                 key={activeTab}
+                data-paneel={activeTab}
                 custom={richting}
                 variants={SCHUIF}
                 initial="binnen"
