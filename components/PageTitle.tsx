@@ -1,6 +1,32 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+
 import { TopBar } from "./TopBar";
+
+/**
+ * De hoogte van de plakkende kop, zodat wat eronder plakt (de focus-selector)
+ * precies daar begint. In een CSS-variabele op het document, want de selector
+ * staat in een ander component.
+ */
+function useKopHoogte(plakkend: boolean) {
+  const ref = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!plakkend || !ref.current) return;
+    const kop = ref.current;
+    const meet = () => {
+      document.documentElement.style.setProperty("--kop-hoogte", `${Math.round(kop.getBoundingClientRect().height)}px`);
+    };
+    meet();
+    const waarnemer = new ResizeObserver(meet);
+    waarnemer.observe(kop);
+    return () => {
+      waarnemer.disconnect();
+      document.documentElement.style.removeProperty("--kop-hoogte");
+    };
+  }, [plakkend]);
+  return ref;
+}
 
 /**
  * Eén vast stramien voor elke paginakop: klein kopje, de titel, en de
@@ -15,7 +41,7 @@ export function PageTitle({
   eyebrow,
   title,
   subtitle,
-  plakkend = false,
+  plakkend = true,
   eiland = true,
 }: {
   eyebrow: string;
@@ -24,16 +50,19 @@ export function PageTitle({
   subtitle?: string;
   /**
    * Blijft bovenaan staan terwijl de inhoud eronder scrolt, met hetzelfde glas
-   * en dezelfde fade als de losse rechterpagina's.
+   * en dezelfde fade als de losse rechterpagina's. Standaard aan; een kop die
+   * binnen een schuifpagina staat zet dit uit.
    */
   plakkend?: boolean;
   /** Toon het iconen-eiland rechtsboven (belletje); op de scanpagina niet. */
   eiland?: boolean;
 }) {
+  const kopRef = useKopHoogte(plakkend);
   // `flow-root` houdt de bovenmarge van de datum binnen de kop; zonder dat
   // klapt die marge naar buiten en schuift de datum onder het eiland.
   return (
     <header
+      ref={kopRef}
       className={`relative flow-root mb-[38px] md:mb-[52px] ${plakkend ? "sticky top-0 z-20" : ""}`}
     >
       {plakkend ? (
