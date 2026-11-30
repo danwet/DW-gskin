@@ -835,6 +835,30 @@ export function InboxCard({
  * base-target en vangen de klikken af, zodat de link buiten de app opengaat
  * (op een telefoon in de browser van het toestel).
  */
+/** De afmeldlink uit de mail zelf halen (de knop "Afmeldpagina openen"). */
+function afmeldLinkUitHtml(html: string): string | null {
+  const decode = (waarde: string) =>
+    waarde
+      .replace(/&amp;/gi, "&")
+      .replace(/&#0*38;/g, "&")
+      .replace(/&quot;/gi, '"');
+  const tekstVan = (ruw: string) =>
+    ruw
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  const trefwoord = /(afmeld|uitschrij|unsubscribe|opt[-_ ]?out|voorkeuren|preferences|abmeld)/i;
+  const ankers = html.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi);
+  for (const [, href, tekst] of ankers) {
+    const url = decode(href).trim();
+    if (!/^https?:\/\//i.test(url)) continue;
+    if (trefwoord.test(url) || trefwoord.test(tekstVan(tekst))) return url;
+  }
+  return null;
+}
+
 function metExterneLinks(html: string): string {
   const script = `<script>
 (function () {
@@ -892,7 +916,7 @@ function TrashIcon() {
 
 function DetailRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="mx-[5%]">
+    <div className="md:mx-[5%]">
       <dt className="text-[11px] font-medium tracking-[0.08em] text-[var(--faint)]">{label}</dt>
       <dd className="mt-0.5 text-[15px] leading-5 font-semibold text-[var(--ink)]">{children}</dd>
     </div>
@@ -994,15 +1018,13 @@ export function InboxModal({
   const [unsubMessage, setUnsubMessage] = useState<string | null>(unsub?.message ?? null);
 
   const onUnsubscribe = () => {
-    if (unsub?.url) window.open(unsub.url, "_blank", "noopener,noreferrer");
+    const doel = previewAfmeldUrl ?? unsub?.url;
+    if (doel) window.open(doel, "_blank", "noopener,noreferrer");
   };
 
-  const unsubLabel = (u: NonNullable<typeof unsub>) => {
+  const unsubLabel = () => {
     if (unsubState === "sending") return "Bezig met afmelden";
     if (unsubState === "sent") return "Afmeldverzoek verstuurd";
-    if (unsubState === "error") return "Afmeldpagina openen";
-    if (u.kind === "manual") return `Afmeldpagina openen${u.domain ? ` · ${u.domain}` : ""}`;
-    if (u.kind === "mailto") return "Afmelden via Gmail";
     return "Afmelden";
   };
 
@@ -1013,6 +1035,9 @@ export function InboxModal({
   const berichtVoorWeergave = item.counterpartyMessageId ?? item.sourceMessageId;
   const canPreview = Boolean(berichtVoorWeergave && item.source !== "scan");
   const [previewHtml, setPreviewHtml] = useState<string | null>(null);
+  // De afmeldlink zoals hij in de mail zelf staat; die werkt beter dan wat de
+  // agent eerder vond (soms een omleiding van de mailprovider).
+  const [previewAfmeldUrl, setPreviewAfmeldUrl] = useState<string | null>(null);
   useEffect(() => {
     const bij = (event: MessageEvent) => {
       const data = event.data as { dw?: string; hoogte?: number } | null;
@@ -1086,6 +1111,7 @@ export function InboxModal({
         if (alive && html.trim()) {
           setPreviewHoogte(440);
           setPreviewHtml(metExterneLinks(html));
+          setPreviewAfmeldUrl(afmeldLinkUitHtml(html));
           return;
         }
         // Geen opmaak: haal de tekstversie op, zodat er toch iets te lezen is.
@@ -1315,7 +1341,7 @@ export function InboxModal({
           ) : null}
 
         {!isNewsletter ? (
-          <div className="mx-[5%] mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="md:mx-[5%] mt-4 grid gap-3 sm:grid-cols-2">
             <div className="rounded-2xl bg-[var(--bg)] px-4 py-3">
               <p className="text-[11px] font-medium tracking-[0.08em] text-[var(--faint)]">Actie</p>
               <p className="mt-1 text-[15px] font-semibold text-[var(--ink)]">{actieTekst(item)}</p>
@@ -1336,17 +1362,18 @@ export function InboxModal({
         ) : null}
 
         {previewHtml ? (
-          <section className="mt-5">
+          // 30 px minder ruimte tussen de regel erboven en de preview.
+          <section className="-mt-[10px]">
             {/* Bij een nieuwsbrief is het de mail zelf; bij al het andere de
                 aanleiding van dit gesprek. */}
-            <p className="ml-[5%] text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
+            <p className="md:ml-[5%] text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
               {item.unsubscribe ? "Nieuwsbrief" : "Aanleiding"}
             </p>
             {previewHtml ? (
               // Vast venster met een eigen scrollvlak: de mail zelf scrollt niet
               // (dat werkt op mobiel niet), wij scrollen de iframe.
-              <div className="relative mx-auto mt-2 h-[440px] w-[90%]">
-                <div className="h-full w-full overflow-y-auto overscroll-contain rounded-2xl border border-[var(--line)] bg-white">
+              <div className="relative mx-auto mt-2 h-[440px] w-full md:w-[90%]">
+                <div className="h-full w-full overflow-y-auto rounded-2xl border border-[var(--line)] bg-white">
                   <iframe
                     title={`Nieuwsbrief: ${item.subject}`}
                     srcDoc={previewHtml}
@@ -1369,7 +1396,7 @@ export function InboxModal({
                 ) : null}
               </div>
             ) : (
-              <div className="mt-2 mx-auto grid h-[440px] w-[90%] place-items-center rounded-2xl border border-[var(--line)] bg-[var(--bg)]">
+              <div className="mt-2 mx-auto grid h-[440px] w-full md:w-[90%] place-items-center rounded-2xl border border-[var(--line)] bg-[var(--bg)]">
                 {previewFailed ? (
                   <p className="px-6 text-center text-[13px] text-[var(--muted)]">De opmaak kon niet worden geladen.</p>
                 ) : (
@@ -1404,11 +1431,11 @@ export function InboxModal({
             opmaak ontbreekt, tonen we de tekstversie zodat er niets wegvalt. */}
         {!previewHtml && previewTekst ? (
           <section className="mt-5">
-            <p className="mx-[5%] text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
+            <p className="md:mx-[5%] text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
               Bericht
             </p>
             <div
-              className={`mx-[5%] mt-2 space-y-3 text-[14px] leading-6 text-[var(--ink)] ${
+              className={`md:mx-[5%] mt-2 space-y-3 text-[14px] leading-6 text-[var(--ink)] ${
                 item.draftReply ? "max-h-[220px] overflow-y-auto rounded-2xl bg-[var(--bg)] px-4 py-3" : ""
               }`}
             >
@@ -1428,7 +1455,7 @@ export function InboxModal({
 
         {!isNewsletter ? (
           <dl className="mt-4 space-y-3">
-            <div className="mx-[5%] flex items-start justify-between gap-4">
+            <div className="md:mx-[5%] flex items-start justify-between gap-4">
               {/* Zonder impact is de hele regel "Wat als je niks doet" overbodig. */}
               {impactText ? (
                 <div className="min-w-0">
@@ -1454,7 +1481,7 @@ export function InboxModal({
         ) : null}
 
         {hasPayableInvoice(item) ? (
-          <div className="mx-[5%] mt-4">
+          <div className="md:mx-[5%] mt-4">
             <InvoiceBlock item={item} />
           </div>
         ) : null}
@@ -1464,10 +1491,10 @@ export function InboxModal({
             van de app niet geldt) om de factuur te bekijken. */}
         {item.source === "scan" && item.scanFilePath ? (
           <section className="mt-5">
-            <p className="ml-[5%] text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
+            <p className="md:ml-[5%] text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
               Gescande factuur
             </p>
-            <div className="relative mx-auto mt-2 h-[440px] w-[90%]">
+            <div className="relative mx-auto mt-2 h-[440px] w-full md:w-[90%]">
               {item.scanMime === "application/pdf" ? (
                 <iframe
                   title="Gescande factuur"
@@ -1504,7 +1531,7 @@ export function InboxModal({
 
         {item.draftReply ? (
           <div className="mt-4">
-            <div className="mx-[5%] flex items-center justify-between">
+            <div className="md:mx-[5%] flex items-center justify-between">
               <p className="text-[11px] font-medium tracking-[0.14em] text-[var(--muted)]">CONCEPT</p>
               <button
                 type="button"
@@ -1522,7 +1549,7 @@ export function InboxModal({
                 {copied ? "Gekopieerd" : "Kopieer"}
               </button>
             </div>
-            <div className="mx-[5%] mt-2 flex flex-col gap-[35px] sm:flex-row">
+            <div className="md:mx-[5%] mt-2 flex flex-col gap-[35px] sm:flex-row">
               {/* Echt HTML-vlak: opmaak en links worden getoond zoals ze
                   verstuurd worden, niet als losse tekens. */}
               {/* Eén vel: het concept staat bovenaan, de handtekening eronder,
@@ -1592,7 +1619,7 @@ export function InboxModal({
                 ) : null}
               </div>
             </div>
-            <p className="mx-[5%] mt-1 text-[12px] text-[var(--muted)]">Bewerk het concept voordat je verstuurt.</p>
+            <p className="md:mx-[5%] mt-1 text-[12px] text-[var(--muted)]">Bewerk het concept voordat je verstuurt.</p>
           </div>
         ) : null}
 
@@ -1614,7 +1641,7 @@ export function InboxModal({
             per rij, ook met de 1,21-zoom op mobiel. */}
         {/* Dezelfde marge als de blokken erboven (Actie, Aanleiding), zodat de
             knoppen niet buiten de content van de sheet vallen. */}
-        <div className="mx-[5%] mt-5 flex flex-wrap items-center justify-center gap-2 md:justify-start">
+        <div className="md:mx-[5%] mt-5 flex flex-wrap items-center justify-center gap-2 md:justify-start">
                     {declaration === "pending" ? (
             <button
               type="button"
@@ -1775,7 +1802,7 @@ export function InboxModal({
               disabled={unsubState === "sending" || unsubState === "sent"}
               className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] disabled:opacity-60 order-8"
             >
-              {unsubLabel(unsub)}
+              {unsubLabel()}
             </button>
           ) : null}
           {unsubState === "error" && unsubMessage ? (
@@ -1852,6 +1879,7 @@ export function InboxModal({
       beschrijvingKlasse=""
       beschrijving={kop}
       className="max-w-4xl"
+      inhoudKlasse="px-5 max-md:px-[10px]"
       vastHoogte
       linksboven={badges}
     >

@@ -39,6 +39,7 @@ export function Modal({
   vastHoogte = false,
   vasteHoogte = false,
   opInhoud = false,
+  inhoudKlasse = "px-5",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -79,6 +80,8 @@ export function Modal({
    * op de helft van het scherm. Voor korte lijsten zoals een bestelling.
    */
   opInhoud?: boolean;
+  /** Horizontale marge en onderruimte van de scrollende inhoud. */
+  inhoudKlasse?: string;
 }) {
   const gesplitst = kop !== undefined;
   const [lijst, setLijst] = useState<HTMLDivElement | null>(null);
@@ -367,7 +370,9 @@ export function Modal({
                 )}
                 {/* Ook de inhoud van een sheet houdt onderaan ruimte vrij voor
                     de home-indicator: daar staan vaak de knoppen. */}
-                <div className="flex min-h-full flex-col gap-5 px-5 pb-[calc(0.5rem+env(safe-area-inset-bottom))]">
+                <div
+                  className={`flex min-h-full flex-col gap-5 pb-[calc(0.5rem+env(safe-area-inset-bottom))] ${inhoudKlasse}`}
+                >
                   {children}
                 </div>
               </div>
@@ -387,7 +392,7 @@ export function Modal({
                 className={cn(
                   "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain",
                   opInhoud ? "pb-0" : "pb-[calc(1rem+env(safe-area-inset-bottom))]",
-                  gecentreerd ? "gap-6 px-6 pt-16 text-center" : "gap-4 px-5 pt-16",
+                  gecentreerd ? "gap-6 px-6 pt-16 text-center" : cn("gap-4 pt-16", inhoudKlasse),
                 )}
               >
                 {title !== "" || beschrijving !== undefined ? (
