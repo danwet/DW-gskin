@@ -565,7 +565,7 @@ export function InstellingenView() {
               <Rij label="Tekst zoom" waarde={`${settings.zoom}%`} onClick={() => duw({ id: "zoom" })} />
               <Rij
                 label="Weerlocatie"
-                waarde={settings.locationMode === "auto" ? "Detecteer waar ik ben" : settings.city || "Gebruik een stad"}
+                waarde={settings.locationMode === "auto" ? "Detecteer" : settings.city || "Gebruik een stad"}
                 onClick={() => duw({ id: "weerlocatie-keuze" })}
               />
             </Kaart>
@@ -608,7 +608,7 @@ export function InstellingenView() {
           <Scherm titel="Weerlocatie" onTerug={terug}>
             <Kaart>
               <KeuzeRij
-                label="Detecteer waar ik ben"
+                label="Detecteer"
                 gekozen={settings.locationMode === "auto"}
                 onClick={() => updateSettings({ locationMode: "auto" })}
               />
