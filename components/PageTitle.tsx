@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef } from "react";
+
 import { TopBar } from "./TopBar";
 
 /**
@@ -16,6 +18,7 @@ export function PageTitle({
   title,
   subtitle,
   plakkend = false,
+  plakkendMobiel = false,
   eiland = true,
 }: {
   eyebrow: string;
@@ -27,14 +30,51 @@ export function PageTitle({
    * en dezelfde fade als de losse rechterpagina's.
    */
   plakkend?: boolean;
+  /**
+   * Alleen op mobiel plakken (bijvoorbeeld de focus-pagina, waar de selector er
+   * direct onder plakt). Houdt rekening met de bovenmarge (--kop-inset) en de
+   * veilige marge voor iOS (die zit al in #app-inhoud).
+   */
+  plakkendMobiel?: boolean;
   /** Toon het iconen-eiland rechtsboven (belletje); op de scanpagina niet. */
   eiland?: boolean;
 }) {
   // `flow-root` houdt de bovenmarge van de datum binnen de kop; zonder dat
   // klapt die marge naar buiten en schuift de datum onder het eiland.
+  const kopRef = useRef<HTMLElement | null>(null);
+
+  // De focus-selector plakt onder de kop; daarvoor moet hij weten hoe hoog de
+  // kop is. We meten de kop en zetten die hoogte in een variabele.
+  useEffect(() => {
+    if (!plakkendMobiel || !kopRef.current) return;
+    const kop = kopRef.current;
+    const isMobiel = () => window.matchMedia("(max-width: 767px)").matches;
+    const meet = () => {
+      if (!isMobiel()) return;
+      document.documentElement.style.setProperty(
+        "--kop-hoogte",
+        `${Math.round(kop.getBoundingClientRect().height)}px`,
+      );
+    };
+    meet();
+    const waarnemer = new ResizeObserver(meet);
+    waarnemer.observe(kop);
+    return () => {
+      waarnemer.disconnect();
+      document.documentElement.style.removeProperty("--kop-hoogte");
+    };
+  }, [plakkendMobiel]);
+
   return (
     <header
-      className={`relative flow-root mb-[38px] md:mb-[52px] ${plakkend ? "sticky top-0 z-20" : ""}`}
+      ref={kopRef}
+      className={`relative flow-root mb-[38px] md:mb-[52px] ${
+        plakkend ? "sticky top-0 z-20" : ""
+      } ${
+        plakkendMobiel
+          ? "max-md:sticky max-md:top-[var(--kop-inset,0px)] max-md:z-20"
+          : ""
+      }`}
     >
       {plakkend ? (
         <>

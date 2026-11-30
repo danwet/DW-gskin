@@ -14,5 +14,11 @@ export function TodayHeader() {
     year: "numeric",
   });
 
-  return <PageTitle eyebrow={dateText} title="Wat verdient mijn aandacht" />;
+  return (
+    <PageTitle
+      eyebrow={dateText}
+      title="Wat verdient mijn aandacht"
+      plakkendMobiel
+    />
+  );
 }

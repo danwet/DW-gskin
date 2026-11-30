@@ -1234,7 +1234,46 @@ html.glas-safari .glas-balk {
 @media (max-width: 767px) {
   html {
     --bovenmarge: env(safe-area-inset-top, 0px);
+    /* De plakkende kop houdt zijn natuurlijke bovenmarge: 8 px van de spacer in
+       AppShell plus 4 px (pt-1) van de pagina-wrapper. De veilige marge voor de
+       notch zit al in #app-inhoud (padding-top: --bovenmarge), dus die telt hier
+       niet mee. */
+    --kop-inset: 12px;
+    /* De witte ruimte tussen de titel en de focus-selector (mb-[38px]). De
+       plakkende kopband loopt hierdoorheen, zodat er geen gat valt waarin de
+       lijst zichtbaar wordt. */
+    --kop-gat: 38px;
     --sluier-helderheid: 65%;
+  }
+
+  /* Plakkende selector: hetzelfde glas als de menubalk (dekking en blur), maar
+     getint met de achtergrondkleur in plaats van het wit van de balk. */
+  .glas-pagina {
+    --glas-dekking: 0.7;
+    background-color: color-mix(in srgb, var(--page) calc(var(--glas-dekking) * 100%), transparent);
+    -webkit-backdrop-filter: blur(8px) saturate(1.6);
+    backdrop-filter: blur(8px) saturate(1.6);
+  }
+  html.glas-safari .glas-pagina {
+    --glas-dekking: 0.6;
+  }
+  /* De pillen op de plakkende band: hetzelfde glas als de kop (dekking + blur),
+     maar iets getint met de tekstkleur zodat ze zichtbaar blijven op de band. */
+  .pil-glas {
+    background-color: color-mix(
+      in srgb,
+      var(--ink) 7%,
+      color-mix(in srgb, var(--page) calc(var(--glas-dekking, 0.7) * 100%), transparent)
+    );
+    -webkit-backdrop-filter: blur(8px) saturate(1.6);
+    backdrop-filter: blur(8px) saturate(1.6);
+  }
+  .pil-glas[data-actief="true"] {
+    background-color: color-mix(
+      in srgb,
+      var(--ink) 16%,
+      color-mix(in srgb, var(--page) calc(var(--glas-dekking, 0.7) * 100%), transparent)
+    );
   }
 
   /* Licht: achtergrond, rand én inhoud krijgen dezelfde overgang, zodat alles
@@ -1553,6 +1592,7 @@ button.menubalk-tab {
 .kop-glas {
   background-color: var(--page);
 }
+
 
 /* De fade onder de rand begint op precies dezelfde dekking als het glas. */
 .kop-fade {

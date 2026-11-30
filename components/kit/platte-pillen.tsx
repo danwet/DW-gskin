@@ -55,12 +55,16 @@ export function PlattePillen<T extends string>({
             role="tab"
             aria-selected={actief}
             onClick={() => onChange(optie.waarde)}
+            data-actief={actief}
             className={cn(
               // Alleen op mobiel 5% kleiner dan de standaardmaat.
               "focus-ring flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[12.5px] font-medium transition-colors max-md:[zoom:0.95] md:gap-1.5 md:px-3.5 md:py-1.5 md:text-[13px]",
+              // Op mobiel staat de pillenrij op het glas van de kop: dan gebruik
+              // je hetzelfde glas (pil-glas) in plaats van een eigen dekkende pil.
+              "pil-glas",
               actief
-                ? "bg-[var(--pil-actief)] text-[var(--pil-actief-ink)]"
-                : "bg-[var(--pil-rust)] text-[var(--muted)] hover:text-[var(--ink)]",
+                ? "text-[var(--ink)] md:bg-[var(--pil-actief)] md:text-[var(--pil-actief-ink)]"
+                : "text-[var(--muted)] hover:text-[var(--ink)] md:bg-[var(--pil-rust)]",
             )}
           >
             <span className="max-md:hidden">{optie.label}</span>
