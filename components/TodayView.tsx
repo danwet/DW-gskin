@@ -279,7 +279,6 @@ export function TodayView() {
         items={inbox.items}
         verwijderd={inbox.verwijderdeMails ?? []}
         dailyChanges={inbox.meta?.dailyChanges}
-        dailyPaid={inbox.meta?.dailyPaid}
         dailyAnswered={inbox.meta?.dailyAnswered}
         leegVerbergen={mobiel}
       />
@@ -431,6 +430,7 @@ export function TodayView() {
               loading={inbox.loading}
               error={inbox.error}
               onToggleHandled={inbox.toggleHandled}
+              onPaid={inbox.markPaid}
               onSnooze={inbox.snoozeItem}
               onDeclare={inbox.declareInvoice}
               onSave={inbox.saveItem}
@@ -883,7 +883,6 @@ function DaySummary({
   items,
   verwijderd = [],
   dailyChanges,
-  dailyPaid,
   dailyAnswered,
   leegVerbergen = false,
 }: {
@@ -891,7 +890,6 @@ function DaySummary({
   /** Mails die je vandaag zelf verwijderde: die tellen als afgehandeld. */
   verwijderd?: { at: string }[];
   dailyChanges?: { date: string; orderStatus: number; paymentStatus: number };
-  dailyPaid?: { date: string; count: number };
   dailyAnswered?: { date: string; count: number };
   /** Op mobiel het hele blok weglaten als er niets gebeurd is. */
   leegVerbergen?: boolean;
@@ -922,7 +920,11 @@ function DaySummary({
       bestellingen += 1;
     }
     if (item.handledByUser && isToday(item.handledAt ?? item.paidAt)) {
-      if (item.invoice) {
+      // Betaald is een eigen feit (de Betaald-knop). Archiveren of afvinken
+      // van een factuur is geen betaling.
+      const echtBetaald =
+        Boolean(item.paidAt && isToday(item.paidAt)) || item.invoice?.paymentStatus === "paid_confirmed";
+      if (item.invoice && echtBetaald) {
         betaald += 1;
       } else {
         afgehandeld += 1;
@@ -930,9 +932,9 @@ function DaySummary({
     }
   }
 
-  // A card can leave the list after being paid or answered; the day counters
-  // keep those actions counted.
-  if (dailyPaid?.date === today) betaald = Math.max(betaald, dailyPaid.count);
+  // De betaald-teller komt uit de kaarten zelf (paidAt van vandaag). Een
+  // opgeslagen teller bleek verouderd te kunnen raken doordat archiveren ook
+  // als betaling werd geteld.
   if (dailyAnswered?.date === today) beantwoord = Math.max(beantwoord, dailyAnswered.count);
 
   const leeg =

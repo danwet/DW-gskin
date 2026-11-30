@@ -78,6 +78,7 @@ export function InboxGrid({
   loading,
   error,
   onToggleHandled,
+  onPaid,
   onSnooze,
   onDeclare,
   onSave,
@@ -94,6 +95,7 @@ export function InboxGrid({
   loading: boolean;
   error: string | null;
   onToggleHandled: (item: MailAssessment) => void;
+  onPaid?: (item: MailAssessment, paid: boolean) => void;
   onSnooze: (item: MailAssessment, until: string, tier?: "later" | "info") => void;
   onDeclare: (item: MailAssessment, declaration: "none" | "pending" | "declared") => void;
   onSave: (item: MailAssessment, saved: boolean) => void;
@@ -423,6 +425,7 @@ export function InboxGrid({
           timeZone={timeZone}
           onClose={() => setSelected(null)}
           onToggleHandled={onToggleHandled}
+          onPaid={onPaid}
           onDeclare={onDeclare}
           onSnooze={onSnooze}
           onSave={onSave}
@@ -850,6 +853,7 @@ export function InboxModal({
   timeZone,
   onClose,
   onToggleHandled,
+  onPaid,
   onDeclare,
   onSnooze,
   onSave,
@@ -863,6 +867,7 @@ export function InboxModal({
   timeZone: string;
   onClose: () => void;
   onToggleHandled: (item: MailAssessment) => void;
+  onPaid?: (item: MailAssessment, paid: boolean) => void;
   onDeclare: (item: MailAssessment, declaration: "none" | "pending" | "declared") => void;
   onSnooze?: (item: MailAssessment, until: string, tier?: "later" | "info") => void;
   onSave?: (item: MailAssessment, saved: boolean) => void;
@@ -1580,7 +1585,8 @@ export function InboxModal({
                   type="button"
                   onClick={() => {
                     setHandled(false);
-                    onToggleHandled(item);
+                    if (onPaid) onPaid(item, false);
+                    else onToggleHandled(item);
                     setShowDeclarePrompt(false);
                   }}
                   className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] text-[var(--muted)] order-5"
@@ -1592,7 +1598,10 @@ export function InboxModal({
                   type="button"
                   onClick={() => {
                     setHandled(true);
-                    onToggleHandled(item);
+                    // Een factuur als betaald markeren is een eigen feit: dat
+                    // telt voor de dagteller, afvinken of archiveren niet.
+                    if (onPaid) onPaid(item, true);
+                    else onToggleHandled(item);
                     if (hasPayableInvoice(item) && !declaration) setShowDeclarePrompt(true);
                   }}
                   className="btn-primary focus-ring rounded-full px-3 py-1.5 text-[13px] order-5"

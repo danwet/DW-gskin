@@ -644,19 +644,49 @@ export function markHandled(conversationId: string, handled: boolean): Promise<M
     user.handledByUser = handled;
     user.handledAt = handled ? new Date().toISOString() : undefined;
 
-    // A paid invoice stays counted for the day even when the card is archived
-    // away or the mail is purged, so local and server agree.
-    if (existing.invoice) {
-      const today = new Date().toLocaleDateString("sv-SE");
-      const daily = state.meta.dailyPaid?.date === today ? state.meta.dailyPaid : { date: today, count: 0 };
-      if (handled && !wasHandled) daily.count += 1;
-      if (!handled && wasHandled) daily.count = Math.max(0, daily.count - 1);
-      state.meta.dailyPaid = daily;
-    }
+    // Betaald telt hier niet mee: afvinken of archiveren is geen betaling. Dat
+    // gebeurt in markInvoicePaid, wanneer je echt op Betaald klikt.
     if (handled) {
       existing.needsAttention = false;
       existing.attentionReason = undefined;
     }
+    await writeState(state);
+    return withUserState(existing, user);
+  });
+}
+
+/**
+ * Markeert een factuur als betaald (of maakt dat ongedaan). Dit is het enige
+ * moment waarop de dagteller "facturen betaald" omhoog gaat.
+ */
+export function markInvoicePaid(conversationId: string, paid: boolean): Promise<MailAssessment | null> {
+  return withLock(async () => {
+    const state = await readState();
+    const existing = state.assessments[conversationId];
+    if (!existing) return null;
+    const nu = new Date().toISOString();
+    const wasPaid = Boolean(existing.paidAt);
+    const user = (state.userState[conversationId] ??= {});
+
+    if (paid === wasPaid) return withUserState(existing, user);
+
+    if (paid) {
+      existing.paidAt = nu;
+      if (existing.invoice) existing.invoice.paymentStatus = "paid_confirmed";
+      user.handledByUser = true;
+      user.handledAt = user.handledAt ?? nu;
+    } else {
+      delete existing.paidAt;
+      if (existing.invoice) existing.invoice.paymentStatus = "unknown";
+    }
+
+    if (existing.invoice) {
+      const today = new Date().toLocaleDateString("sv-SE");
+      const daily = state.meta.dailyPaid?.date === today ? state.meta.dailyPaid : { date: today, count: 0 };
+      daily.count = Math.max(0, daily.count + (paid ? 1 : -1));
+      state.meta.dailyPaid = daily;
+    }
+
     await writeState(state);
     return withUserState(existing, user);
   });

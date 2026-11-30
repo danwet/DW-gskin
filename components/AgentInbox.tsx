@@ -326,6 +326,41 @@ function useInboxState() {
     [],
   );
 
+  /** Factuur echt als betaald markeren (dit telt voor de dagteller). */
+  const markPaid = useCallback(async (item: MailAssessment, paid: boolean) => {
+    setItems((current) =>
+      current.map((entry) =>
+        entry.conversationId === item.conversationId
+          ? {
+              ...entry,
+              paidAt: paid ? new Date().toISOString() : undefined,
+              handledByUser: paid ? true : entry.handledByUser,
+              invoice: entry.invoice
+                ? { ...entry.invoice, paymentStatus: paid ? ("paid_confirmed" as const) : ("unknown" as const) }
+                : entry.invoice,
+            }
+          : entry,
+      ),
+    );
+    try {
+      const response = await fetch("/api/inbox", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversationId: item.conversationId, paid }),
+      });
+      if (response.ok) {
+        const data = (await response.json()) as { item?: MailAssessment };
+        if (data.item) {
+          setItems((current) =>
+            current.map((entry) => (entry.conversationId === item.conversationId ? data.item! : entry)),
+          );
+        }
+      }
+    } catch {
+      // Optimistische stand blijft; een herlaad zet het recht.
+    }
+  }, []);
+
   const saveItem = useCallback(async (item: MailAssessment, saved: boolean) => {
     setItems((current) =>
       current.map((entry) => (entry.conversationId === item.conversationId ? { ...entry, savedAt: saved ? new Date().toISOString() : undefined } : entry)),
@@ -755,6 +790,7 @@ function useInboxState() {
     toggleHandled,
     snoozeItem,
     declareInvoice,
+    markPaid,
     saveItem,
     openNewItem,
     unreadIds,

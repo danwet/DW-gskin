@@ -1,6 +1,7 @@
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import {
   markHandled,
+  markInvoicePaid,
   metFeiten,
   readDeletedMails,
   readMeta,
@@ -175,6 +176,7 @@ export async function POST(request: Request) {
     snoozedTier?: "later" | "info" | null;
     declaration?: string;
     saved?: boolean;
+    paid?: boolean;
     action?: string;
     until?: string | null;
     tier?: "later" | "info" | null;
@@ -190,6 +192,8 @@ export async function POST(request: Request) {
     let item: MailAssessment | null = null;
     if (body?.action === "snooze" || snoozeUntil !== undefined) {
       item = await snoozeConversation(conversationId, snoozeUntil ?? null, snoozeTier);
+    } else if (body?.paid !== undefined) {
+      item = await markInvoicePaid(conversationId, Boolean(body.paid));
     } else if (body?.handled !== undefined) {
       item = await markHandled(conversationId, Boolean(body.handled));
     } else if (body?.declaration !== undefined) {
