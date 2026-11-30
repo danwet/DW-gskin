@@ -4,6 +4,7 @@ import { useApp } from "./AppProvider";
 import { useEffect, useRef, useState } from "react";
 import { subscribeFocusTab } from "@/lib/focus-tab";
 import { orderNewestFirst, urgencyFor, type UrgencyTone } from "@/lib/agent/urgency";
+import { sorteerOpUrgentie } from "@/lib/agent/sorteer";
 import { invoiceTier } from "@/lib/agent/invoice-tier";
 import { cardTier, focusTabFor } from "@/lib/agent/focus-tab";
 import { deadlineIsNow, deadlineTier } from "@/lib/agent/deadline-tier";
@@ -137,8 +138,9 @@ export function InboxGrid({
   const [clock, setClock] = useState(() => new Date());
   const now = clock;
   const timeZone = timeZoneOf();
-  const ordered = orderNewestFirst(items);
-  const orderedInfo = orderNewestFirst(
+  // Binnen een tab: wat het eerst moet bovenaan, wat nog ver weg is onderaan.
+  const ordered = sorteerOpUrgentie(items);
+  const orderedInfo = sorteerOpUrgentie(
     infoItems.filter((item) => !item.snoozedUntil || Date.parse(item.snoozedUntil) <= Date.now()),
   );
   const orderedDeclare = orderNewestFirst(
@@ -160,7 +162,7 @@ export function InboxGrid({
 
   // Alles samen opnieuw sorteren: een afgelopen snooze hoorde niet onderaan te
   // belanden maar gewoon op zijn plek tussen de rest.
-  const infoTab = orderNewestFirst([...orderedInfo, ...snoozedIntoInfo]);
+  const infoTab = sorteerOpUrgentie([...orderedInfo, ...snoozedIntoInfo]);
 
   const isEmpty = ordered.length === 0 && orderedInfo.length === 0 && orderedDeclare.length === 0;
 
