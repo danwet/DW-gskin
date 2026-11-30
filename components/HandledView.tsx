@@ -36,9 +36,18 @@ function bedragLabel(item: MailAssessment): string {
 }
 
 function soortLabel(item: MailAssessment): string {
-  // Een betaalbevestiging is ook "Betaald", ook zonder factuur: bij een
-  // abonnement of API-verbruik krijg je alleen een bevestiging.
-  if (item.invoice || item.payment || item.purchase?.status === "paid") return "Betaald";
+  // Een declaratie is een eigen status, vóór "Betaald".
+  if (item.declaration === "pending") return "Declareren";
+  if (item.declaration === "declared") return "Gedeclareerd";
+  // Betaald is een eigen feit (de Betaald-knop). Een factuur die alleen is
+  // gearchiveerd is niet betaald. Een betaalbevestiging is wél "Betaald", ook
+  // zonder factuur: bij een abonnement of API-verbruik krijg je alleen die.
+  const echtBetaald =
+    Boolean(item.paidAt) ||
+    item.invoice?.paymentStatus === "paid_confirmed" ||
+    Boolean(item.payment) ||
+    item.purchase?.status === "paid";
+  if (echtBetaald) return "Betaald";
   if (item.sentAt) return "Beantwoord";
   if (item.savedAt) return "Apartgezet";
   if (item.archivedAt) return "Gearchiveerd";
