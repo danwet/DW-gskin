@@ -991,7 +991,7 @@ function DaySummary({
           ) : null}
           {verwijderdVandaag > 0 ? (
             <li className="flex items-center gap-2.5">
-              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: "var(--dot-orange)" }} />
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: "var(--dot-red)" }} />
               <span>
                 {verwijderdVandaag} {verwijderdVandaag === 1 ? "bericht verwijderd" : "berichten verwijderd"}
               </span>
@@ -1011,7 +1011,7 @@ function DaySummary({
           ) : null}
           {gescand > 0 ? (
             <li className="flex items-center gap-2.5">
-              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: "var(--dot-orange)" }} />
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: "var(--dot-green)" }} />
               <span>{gescand} {gescand === 1 ? "factuur gescand" : "facturen gescand"}</span>
             </li>
           ) : null}
