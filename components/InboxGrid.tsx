@@ -218,8 +218,16 @@ export function InboxGrid({
       if (!el) return;
       const top = Math.round(el.getBoundingClientRect().top);
       document.documentElement.style.setProperty("--lijst-top", `${top}px`);
-      const main = document.querySelector("main");
-      const onderruimte = (main ? parseFloat(getComputedStyle(main).paddingBottom) || 0 : 0) + 28;
+      // De lijst loopt door tot achter de menubalk: alleen de strook onder de
+      // balk (de veilige marge) blijft vrij. `--nav-onder` is de onderkant van
+      // de balk en is in CSS niet uit te lezen, dus meten we hem met een probe.
+      const probe = document.createElement("div");
+      probe.style.cssText =
+        "position:fixed;left:0;bottom:var(--nav-onder,12px);width:1px;height:1px;visibility:hidden;pointer-events:none;";
+      document.body.appendChild(probe);
+      const navOnder = Math.max(0, Math.round(window.innerHeight - probe.getBoundingClientRect().bottom));
+      probe.remove();
+      const onderruimte = 0; // tot de onderkant van het scherm, ook door de veilige marge
       const beschikbaar = Math.max(120, Math.round(window.innerHeight - top - onderruimte));
       // Natuurlijke inhoudshoogte (zonder vaste hoogte) min de 2 px speling:
       // zo is de lijst altijd een haar scrollbaar en veert iOS ook bij een korte
@@ -451,7 +459,7 @@ export function InboxGrid({
               geen meesleep-gebaar, maar één pagina per veeg, met een veer. */}
           <div
             ref={lijstRef}
-            className="relative overflow-hidden md:hidden max-md:overflow-y-auto max-md:overscroll-contain"
+            className="relative overflow-hidden md:hidden max-md:overflow-y-auto max-md:overscroll-contain max-md:pb-[var(--nav-ruimte)]"
             style={{ touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}
           >
             <AnimatePresence initial={false} mode="popLayout" custom={richting}>
