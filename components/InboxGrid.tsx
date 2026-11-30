@@ -837,6 +837,19 @@ export function InboxCard({
  */
 function metExterneLinks(html: string): string {
   const script = `<script>
+(function () {
+  function meld() {
+    var doc = document.documentElement;
+    var body = document.body;
+    var hoogte = Math.max(doc ? doc.scrollHeight : 0, body ? body.scrollHeight : 0);
+    if (parent) parent.postMessage({ dw: "mail-hoogte", hoogte: hoogte }, "*");
+  }
+  window.addEventListener("load", meld);
+  document.addEventListener("DOMContentLoaded", meld);
+  for (var i = 1; i <= 6; i++) setTimeout(meld, i * 400);
+  if (window.ResizeObserver && document.body) new ResizeObserver(meld).observe(document.body);
+  meld();
+})();
 document.addEventListener("click", function (event) {
   var link = event.target && event.target.closest ? event.target.closest("a") : null;
   if (!link) return;
@@ -996,9 +1009,22 @@ export function InboxModal({
   const berichtVoorWeergave = item.counterpartyMessageId ?? item.sourceMessageId;
   const canPreview = Boolean(berichtVoorWeergave && item.source !== "scan");
   const [previewHtml, setPreviewHtml] = useState<string | null>(null);
+  useEffect(() => {
+    const bij = (event: MessageEvent) => {
+      const data = event.data as { dw?: string; hoogte?: number } | null;
+      if (!data || data.dw !== "mail-hoogte" || typeof data.hoogte !== "number") return;
+      setPreviewHoogte(Math.min(8000, Math.max(220, Math.ceil(data.hoogte))));
+    };
+    window.addEventListener("message", bij);
+    return () => window.removeEventListener("message", bij);
+  }, []);
   /** Tekstversie, alleen gebruikt als de opmaak ontbreekt. */
   const [previewTekst, setPreviewTekst] = useState<string>("");
   const [previewActief, setPreviewActief] = useState(false);
+  // Hoogte van de mailpreview zoals de mail zelf hem meldt: dan scrolt de sheet
+  // eroverheen in plaats van een eigen scrollvak in de iframe (dat werkt op
+  // mobiel niet).
+  const [previewHoogte, setPreviewHoogte] = useState(440);
   // Eerste versie van de handtekening, één keer vastgelegd voor het bewerkbare
   // vlak; daarna bepaalt de browser de inhoud.
   const [beginHandtekening, setBeginHandtekening] = useState("");
@@ -1054,6 +1080,7 @@ export function InboxModal({
         if (!response.ok) throw new Error("geen inhoud");
         const html = await response.text();
         if (alive && html.trim()) {
+          setPreviewHoogte(440);
           setPreviewHtml(metExterneLinks(html));
           return;
         }
@@ -1312,27 +1339,17 @@ export function InboxModal({
               {item.unsubscribe ? "Nieuwsbrief" : "Aanleiding"}
             </p>
             {previewHtml ? (
-              // Eerst bewust klikken: anders scrolt de nieuwsbrief mee met de
-              // sheet in plaats van de sheet zelf.
-              <div className="relative mx-auto mt-2 h-[440px] w-[90%]">
+              // De mail zelf meldt zijn hoogte; de sheet scrolt eroverheen.
+              // Geen eigen scrollvak in de iframe: dat werkt op mobiel niet.
+              <div className="mx-auto mt-2 w-[90%]">
                 <iframe
                   title={`Nieuwsbrief: ${item.subject}`}
                   srcDoc={previewHtml}
                   sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
-                  style={{ pointerEvents: previewActief ? "auto" : "none" }}
-                  className="h-full w-full rounded-2xl border border-[var(--line)] bg-white"
+                  scrolling="no"
+                  style={{ height: previewHoogte, pointerEvents: "none" }}
+                  className="w-full rounded-2xl border border-[var(--line)] bg-white"
                 />
-                {!previewActief ? (
-                  <button
-                    type="button"
-                    onClick={() => setPreviewActief(true)}
-                    className="focus-ring absolute inset-0 z-10 grid place-items-center rounded-2xl bg-[var(--card)]/45 backdrop-blur-[1px]"
-                  >
-                    <span className="rounded-full bg-[var(--card)] px-3.5 py-2 text-[12px] font-medium text-[var(--ink)] shadow-[var(--shadow)]">
-                      Klik eerst om de inhoud te scrollen
-                    </span>
-                  </button>
-                ) : null}
               </div>
             ) : (
               <div className="mt-2 mx-auto grid h-[440px] w-[90%] place-items-center rounded-2xl border border-[var(--line)] bg-[var(--bg)]">
