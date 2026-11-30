@@ -500,10 +500,13 @@ function cardTier(item: MailAssessment, nowMs: number): "urgent" | "later" | "in
   if (item.userReplied && (item.tier === "hoeft_niet" || item.classification === "info")) return "later";
   // Een datum die de mail zelf noemt wint van een rustig oordeel: een
   // abonnement dat bijna verloopt of een afspraak die nadert is nu belangrijk.
-  if (!item.handledByUser && deadlineIsNow(item.deadline, nowMs)) return "urgent";
+  // Een bevestiging of informatieve mail met een datum (bijvoorbeeld de datum
+  // waarop iets is opgezegd) vraagt niets van je en wordt nooit urgent.
+  const informatief = item.classification === "info" || item.classification === "unclassified";
+  if (!informatief && !item.handledByUser && deadlineIsNow(item.deadline, nowMs)) return "urgent";
   // En andersom: een datum die nog ver weg is houdt de kaart in Mag, ook als
   // het model hem vandaag al belangrijk vindt. De datum bepaalt het moment.
-  if (!item.handledByUser && deadlineTier(item.deadline, nowMs) === "later") return "later";
+  if (!informatief && !item.handledByUser && deadlineTier(item.deadline, nowMs) === "later") return "later";
   // Het model beoordeelt de urgentie; dat is het hele punt van deze app.
   if (item.tier) {
     if (item.tier === "moet") return "urgent";
