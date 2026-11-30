@@ -325,9 +325,7 @@ export function InboxGrid({
 
   return (
     <section>
-      {/* De focus-selector plakt onder de paginakop: de kaarten schuiven er
-          onderdoor. De hoogte van de kop komt in --kop-hoogte. */}
-      <div className="sticky top-[var(--kop-hoogte,0px)] z-[19] -mx-2 mb-5 bg-[var(--page)] md:mx-0 md:mb-12">
+      <div className="-mx-2 mb-5 md:mx-0 md:mb-12">
         <PlattePillen
           opties={selectorOpties}
           waarde={activeTab}
@@ -338,10 +336,6 @@ export function InboxGrid({
             setActiveTab(next);
           }}
           label="Kies een categorie"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-full h-4 bg-gradient-to-b from-[var(--page)] to-transparent"
         />
       </div>
 

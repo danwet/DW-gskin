@@ -452,11 +452,7 @@ export function TodayView() {
             de lijn loopt door tot de langste van de twee kolommen — ook als
             links meer kaarten staan dan rechts inhoud. */}
         <div className="hidden lg:flex lg:flex-col lg:border-l lg:border-[var(--line)] lg:pl-8">
-          {/* De kolom strekt mee met de rij (voor de lijn), maar de inhoud
-              blijft bovenaan plakken terwijl de kaarten links voorbij schuiven. */}
-          <div className="lg:sticky lg:top-5 lg:max-h-[calc(100dvh-2.5rem)] lg:overflow-y-auto lg:overscroll-contain">
-            {zijbalk(false)}
-          </div>
+          {zijbalk(false)}
         </div>
       </div>
 
