@@ -441,7 +441,7 @@ export function InboxGrid({
               geen meesleep-gebaar, maar één pagina per veeg, met een veer. */}
           <div
             ref={lijstRef}
-            className="relative overflow-hidden md:hidden max-md:overflow-y-auto max-md:h-[calc(100dvh-var(--lijst-top,190px)-var(--nav-ruimte,88px)-env(safe-area-inset-bottom)-28px)]"
+            className="relative overflow-hidden md:hidden max-md:overflow-y-auto max-md:max-h-[calc(100dvh-var(--lijst-top,190px)-var(--nav-ruimte,88px)-env(safe-area-inset-bottom)-28px)]"
             style={{ touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}
           >
             <AnimatePresence initial={false} mode="popLayout" custom={richting}>
