@@ -205,36 +205,79 @@ export function InboxGrid({
   const SCHUINHEID = 1.5;
   const tabOrde: (typeof tabs)[number]["id"][] = ["urgent", "later", "info", "declare"];
   const [richting, setRichting] = useState<1 | -1>(1);
-  const veegStart = useRef({ x: 0, y: 0 });
   // Vangt de klik op die na een veeg volgt, zodat je niet per ongeluk een
   // bericht opent terwijl je alleen van focus wilde wisselen.
   const geveegd = useRef(false);
   const wisselFocusRef = useRef<(richting: 1 | -1) => void>(() => undefined);
 
-  const bijVeegStart = (event: React.PointerEvent) => {
-    veegStart.current = { x: event.clientX, y: event.clientY };
-    geveegd.current = false;
-  };
+  // Het veegvlak is het hele scrollvlak onder de selector, niet alleen de
+  // regels: ook in de lege ruimte onder de lijst moet een veeg werken. De
+  // luisteraars hangen daarom aan `main`. De selector, de kop, de panelen en
+  // invoervelden doen niet mee.
+  useEffect(() => {
+    if (!window.matchMedia("(max-width: 767px)").matches) return;
+    const vlak = document.querySelector("main");
+    if (!vlak) return;
 
-  const bijVeegEind = (event: React.PointerEvent) => {
-    const dx = event.clientX - veegStart.current.x;
-    const dy = event.clientY - veegStart.current.y;
-    if (Math.abs(dx) > DREMPEL_PX && Math.abs(dx) > Math.abs(dy) * SCHUINHEID) {
-      geveegd.current = true;
-      wisselFocusRef.current(dx < 0 ? 1 : -1);
-    }
-  };
+    let begin: { x: number; y: number } | null = null;
 
-  // Neemt het systeem het gebaar over (bijvoorbeeld een OS-veeg), dan wisselen
-  // we niets: dat is geen bewuste veeg van de gebruiker.
-  const bijVeegAnnuleer = () => undefined;
+    const start = (event: PointerEvent) => {
+      const doel = event.target as Element | null;
+      if (
+        doel?.closest?.(
+          '[role="dialog"], [data-zijbalk], input, textarea, select, [role="tablist"], header',
+        )
+      ) {
+        begin = null;
+        return;
+      }
+      begin = { x: event.clientX, y: event.clientY };
+      geveegd.current = false;
+    };
 
-  const bijKlikNaVeeg = (event: React.MouseEvent) => {
-    if (!geveegd.current) return;
-    geveegd.current = false;
-    event.preventDefault();
-    event.stopPropagation();
-  };
+    const eindig = (event: PointerEvent) => {
+      if (!begin) return;
+      const dx = event.clientX - begin.x;
+      const dy = event.clientY - begin.y;
+      begin = null;
+      if (Math.abs(dx) > DREMPEL_PX && Math.abs(dx) > Math.abs(dy) * SCHUINHEID) {
+        geveegd.current = true;
+        wisselFocusRef.current(dx < 0 ? 1 : -1);
+      }
+    };
+
+    // Neemt het systeem het gebaar over (bijvoorbeeld een OS-veeg), dan
+    // wisselen we niets: dat is geen bewuste veeg van de gebruiker.
+    const afbreken = () => {
+      begin = null;
+    };
+
+    // Eén klik na een veeg opvangen, daarna weer normaal.
+    const klik = (event: MouseEvent) => {
+      if (!geveegd.current) return;
+      geveegd.current = false;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+
+    // `touch-action: pan-y` op het hele vlak: verticaal scrollen blijft van de
+    // browser, horizontaal niet — anders claimt de browser de veeg en krijgen we
+    // nooit een bruikbare pointerup (vooral in de lege ruimte onder de lijst).
+    const vorigeTouchAction = vlak.style.touchAction;
+    vlak.style.touchAction = "pan-y";
+
+    vlak.addEventListener("pointerdown", start);
+    vlak.addEventListener("pointerup", eindig);
+    vlak.addEventListener("pointercancel", afbreken);
+    vlak.addEventListener("click", klik, true);
+    return () => {
+      vlak.style.touchAction = vorigeTouchAction;
+      vlak.removeEventListener("pointerdown", start);
+      vlak.removeEventListener("pointerup", eindig);
+      vlak.removeEventListener("pointercancel", afbreken);
+      vlak.removeEventListener("click", klik, true);
+    };
+  }, []);
 
   const wisselFocus = (richting: 1 | -1) => {
     const nu = tabOrde.indexOf(activeTab);
@@ -378,10 +421,6 @@ export function InboxGrid({
           <div
             className="relative overflow-hidden md:hidden"
             style={{ touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}
-            onPointerDown={bijVeegStart}
-            onPointerUp={bijVeegEind}
-            onPointerCancel={bijVeegAnnuleer}
-            onClickCapture={bijKlikNaVeeg}
           >
             <AnimatePresence initial={false} mode="popLayout" custom={richting}>
               <motion.div
