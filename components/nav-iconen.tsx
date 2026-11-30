@@ -16,6 +16,7 @@ export type NavIconNaam =
   | "done"
   | "user"
   | "mail"
+  | "mail-open"
   | "status"
   | "display";
 
@@ -95,6 +96,16 @@ export function NavIcon({
       <svg {...common} style={{ color }}>
         <rect x="3" y="5" width="18" height="14" rx="2.5" />
         <path d="m3.9 7.2 7 5.1a2 2 0 0 0 2.2 0l7-5.1" />
+      </svg>
+    );
+  }
+  if (name === "mail-open") {
+    return (
+      <svg {...common} style={{ color }}>
+        {/* De klep staat open: een punt boven de romp in plaats van een vlakke bovenkant. */}
+        <path d="M3 10 12 3l9 7" />
+        <path d="M3 10v9a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-9" />
+        <path d="m3.6 20 8.4-6 8.4 6" />
       </svg>
     );
   }

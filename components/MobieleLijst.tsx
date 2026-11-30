@@ -4,6 +4,7 @@ import type { MailAssessment } from "@/lib/agent/types";
 import { urgencyFor, type UrgencyTone } from "@/lib/agent/urgency";
 import { bedragTekst, declareLabel } from "@/lib/declare-label";
 import { actieTekst } from "@/lib/actie-tekst";
+import { NavIcon } from "./nav-iconen";
 
 /** Kleur per urgentie, dezelfde als de pil op de kaarten. */
 const TOON: Record<UrgencyTone, string> = {
@@ -26,12 +27,16 @@ export function MobieleLijst({
   now,
   timeZone,
   onOpen,
+  ongelezenIds,
 }: {
   items: MailAssessment[];
   now: Date;
   timeZone: string;
   onOpen: (item: MailAssessment) => void;
+  /** Gesprekken die je nog niet gelezen hebt (open/gesloten enveloppe). */
+  ongelezenIds?: string[];
 }) {
+  const ongelezen = new Set(ongelezenIds ?? []);
   return (
     <ul className="divide-y divide-[var(--line)]">
       {items.map((item) => {
@@ -57,11 +62,19 @@ export function MobieleLijst({
               style={{ WebkitTapHighlightColor: "transparent" }}
               className="focus-ring flex w-full items-start gap-3 py-4 pr-2.5 text-left"
             >
-              <span
-                aria-hidden
-                className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
-                style={{ background: TOON[toon] }}
-              />
+              {/* Gelezen = open enveloppe, ongelezen = gesloten; gescande
+                  papieren documenten krijgen het scan-icoon (de inhoud kennen
+                  we daarvan al). Alle drie in de tekstkleur: wit in donker,
+                  zwart in licht. */}
+              <span aria-hidden className="mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center">
+                {item.source === "scan" ? (
+                  <NavIcon name="scan" active size={16} stroke={1.7} />
+                ) : ongelezen.has(item.conversationId) ? (
+                  <NavIcon name="mail" active size={16} stroke={1.7} />
+                ) : (
+                  <NavIcon name="mail-open" active size={16} stroke={1.7} />
+                )}
+              </span>
               <span className="min-w-0 flex-1">
                 {/* De afzender krijgt de volle breedte: bij een lange naam paste
                     het urgentielabel er niet meer naast. */}

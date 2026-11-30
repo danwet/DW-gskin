@@ -15,6 +15,8 @@ export type TopBarState = {
   onMarkAllNewRead: () => void;
   /** So a card opened from a notification can be archived or trashed too. */
   onRemoveItem: (conversationId: string, action?: "archive" | "trash") => void;
+  /** Ongelezen gesprekken: open of gesloten enveloppe in de lijst. */
+  ongelezenIds?: string[];
   onReloadInbox: () => void;
   onError: (message: string) => void;
   undoable: boolean;

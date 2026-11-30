@@ -24,6 +24,15 @@ import type { MailAssessment } from "@/lib/agent/types";
  */
 const PANEEL_BREEDTE = 316;
 
+/** Open enveloppe voor gelezen mail, gesloten voor ongelezen. */
+function Enveloppe({ ongelezen }: { ongelezen: boolean }) {
+  return (
+    <span aria-hidden className="mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center">
+      <NavIcon name={ongelezen ? "mail" : "mail-open"} active size={15} stroke={1.7} />
+    </span>
+  );
+}
+
 /** Is dit label een focus (waar de kaart staat) of een uitkomst? */
 function isFocusLabel(label: string): boolean {
   // Declareren is een tab op het focus-dashboard, dus een huisje; "Gedeclareerd"
@@ -49,6 +58,7 @@ export function NotificationsBell({
   items,
   newItems = [],
   recent = [],
+  ongelezenIds = [],
   onToggleHandled,
   onDeclare,
   onOpenNewItem,
@@ -61,6 +71,8 @@ export function NotificationsBell({
   newItems?: MailAssessment[];
   /** Eerder binnengekomen mail met wat er daarna mee gebeurde. */
   recent?: { item: MailAssessment; uitkomst: string; at: string }[];
+  /** Ongelezen gesprekken: open of gesloten enveloppe in de lijst. */
+  ongelezenIds?: string[];
   onToggleHandled: (item: MailAssessment) => void;
   onDeclare: (item: MailAssessment, declaration: "none" | "pending" | "declared") => void;
   onOpenNewItem?: (item: MailAssessment) => void;
@@ -69,6 +81,7 @@ export function NotificationsBell({
   onReloadInbox?: () => void;
   onInboxError?: (message: string) => void;
 }) {
+  const ongelezen = new Set(ongelezenIds);
   const [open, setOpen] = useState(false);
   // Op een telefoon opent het belletje een eigen pagina van rechts; op een
   // groot scherm blijft het het losse paneel naast het eiland.
@@ -209,7 +222,7 @@ export function NotificationsBell({
       >
         <BellIcon />
         {count > 0 ? (
-          <span className="absolute -top-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-[var(--danger)] px-1 text-[10px] font-semibold text-white">
+          <span className="absolute -top-[6px] -right-[6px] grid h-4 min-w-4 place-items-center rounded-full bg-[var(--danger)] px-1 text-[10px] font-semibold text-white">
             {count}
           </span>
         ) : null}
@@ -268,16 +281,21 @@ export function NotificationsBell({
                         }}
                         className="focus-ring w-full rounded-lg px-3 py-2 text-left transition-colors hover:bg-black/[0.045] dark:hover:bg-white/10"
                       >
-                        <span className="flex items-baseline justify-between gap-3">
-                          <span className="min-w-0 truncate text-[15px] font-semibold text-[var(--ink)]">
-                            {item.from}
-                          </span>
-                          <span className="flex shrink-0 items-center gap-1 text-[13px] font-medium text-[var(--faint)]">
-                            <NavIcon name="home" active={false} size={12} stroke={2.2} />
-                            {focusLabel(item)}
+                        <span className="flex w-full items-start gap-2.5">
+                          <Enveloppe ongelezen={ongelezen.has(item.conversationId)} />
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-baseline justify-between gap-3">
+                              <span className="min-w-0 truncate text-[15px] font-semibold text-[var(--ink)]">
+                                {item.from}
+                              </span>
+                              <span className="flex shrink-0 items-center gap-1 text-[13px] font-medium text-[var(--faint)]">
+                                <NavIcon name="home" active={false} size={12} stroke={2.2} />
+                                {focusLabel(item)}
+                              </span>
+                            </span>
+                            <span className="block truncate text-[14px] text-[var(--muted)]">{item.subject}</span>
                           </span>
                         </span>
-                        <span className="block truncate text-[14px] text-[var(--muted)]">{item.subject}</span>
                       </button>
                     </li>
                   ))}
@@ -299,16 +317,21 @@ export function NotificationsBell({
                         }}
                         className="focus-ring w-full rounded-lg px-3 py-2 text-left transition-colors hover:bg-black/[0.045] dark:hover:bg-white/10"
                       >
-                        <span className="flex items-baseline justify-between gap-3">
-                          <span className="min-w-0 truncate text-[15px] font-semibold text-[var(--ink)]">
-                            {item.from}
-                          </span>
-                          <span className="flex shrink-0 items-center gap-1 text-[13px] font-medium text-[var(--faint)]">
-                            <NavIcon name="home" active={false} size={12} stroke={2.2} />
-                            {focusLabel(item)}
+                        <span className="flex w-full items-start gap-2.5">
+                          <Enveloppe ongelezen={ongelezen.has(item.conversationId)} />
+                          <span className="min-w-0 flex-1">
+                            <span className="flex items-baseline justify-between gap-3">
+                              <span className="min-w-0 truncate text-[15px] font-semibold text-[var(--ink)]">
+                                {item.from}
+                              </span>
+                              <span className="flex shrink-0 items-center gap-1 text-[13px] font-medium text-[var(--faint)]">
+                                <NavIcon name="home" active={false} size={12} stroke={2.2} />
+                                {focusLabel(item)}
+                              </span>
+                            </span>
+                            <span className="block truncate text-[14px] text-[var(--muted)]">{item.subject}</span>
                           </span>
                         </span>
-                        <span className="block truncate text-[14px] text-[var(--muted)]">{item.subject}</span>
                       </button>
                     </li>
                   ))}
@@ -324,6 +347,8 @@ export function NotificationsBell({
                 <ul>
                   {recent.map(({ item, uitkomst }) => {
                     const inhoud = (
+                      <span className="flex min-w-0 flex-1 items-start gap-2.5">
+                      <Enveloppe ongelezen={ongelezen.has(item.conversationId) && uitkomst !== "Verwijderd"} />
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="flex min-w-0 items-baseline justify-between gap-3">
                           <span className="min-w-0 truncate text-[15px] font-medium text-[var(--muted)] max-md:text-[15px]">
@@ -341,6 +366,7 @@ export function NotificationsBell({
                         <span className="mt-0.5 block truncate text-[14px] text-[var(--faint)] max-md:text-[13px]">
                           {item.shortSubject || item.subject}
                         </span>
+                      </span>
                       </span>
                     );
                     return (
@@ -486,14 +512,19 @@ export function NotificationsBell({
                           }}
                           className="focus-ring flex w-full flex-col gap-0.5 px-4 py-3 text-left"
                         >
-                          <span className="flex items-baseline justify-between gap-3">
-                            <span className="min-w-0 truncate text-[15px] font-semibold text-[var(--ink)]">{item.from}</span>
-                            <span className="flex shrink-0 items-center gap-1 text-[12px] font-medium text-[var(--faint)]">
-                              <NavIcon name="home" active={false} size={12} stroke={2.2} />
-                              {focusLabel(item)}
+                          <span className="flex w-full items-start gap-2.5">
+                            <Enveloppe ongelezen={ongelezen.has(item.conversationId)} />
+                            <span className="min-w-0 flex-1">
+                              <span className="flex items-baseline justify-between gap-3">
+                                <span className="min-w-0 truncate text-[15px] font-semibold text-[var(--ink)]">{item.from}</span>
+                                <span className="flex shrink-0 items-center gap-1 text-[12px] font-medium text-[var(--faint)]">
+                                  <NavIcon name="home" active={false} size={12} stroke={2.2} />
+                                  {focusLabel(item)}
+                                </span>
+                              </span>
+                              <span className="block truncate text-[13px] text-[var(--muted)]">{item.subject}</span>
                             </span>
                           </span>
-                          <span className="truncate text-[13px] text-[var(--muted)]">{item.subject}</span>
                         </button>
                       ))}
                     </div>
@@ -513,14 +544,19 @@ export function NotificationsBell({
                           onClick={() => setSelected(item)}
                           className="focus-ring flex w-full flex-col gap-0.5 px-4 py-3 text-left"
                         >
-                          <span className="flex items-baseline justify-between gap-3">
-                            <span className="min-w-0 truncate text-[15px] font-semibold text-[var(--ink)]">{item.from}</span>
-                            <span className="flex shrink-0 items-center gap-1 text-[12px] font-medium text-[var(--faint)]">
-                              <NavIcon name="home" active={false} size={12} stroke={2.2} />
-                              {focusLabel(item)}
+                          <span className="flex w-full items-start gap-2.5">
+                            <Enveloppe ongelezen={ongelezen.has(item.conversationId)} />
+                            <span className="min-w-0 flex-1">
+                              <span className="flex items-baseline justify-between gap-3">
+                                <span className="min-w-0 truncate text-[15px] font-semibold text-[var(--ink)]">{item.from}</span>
+                                <span className="flex shrink-0 items-center gap-1 text-[12px] font-medium text-[var(--faint)]">
+                                  <NavIcon name="home" active={false} size={12} stroke={2.2} />
+                                  {focusLabel(item)}
+                                </span>
+                              </span>
+                              <span className="block truncate text-[13px] text-[var(--muted)]">{item.subject}</span>
                             </span>
                           </span>
-                          <span className="truncate text-[13px] text-[var(--muted)]">{item.subject}</span>
                         </button>
                       ))}
                     </div>
@@ -535,7 +571,9 @@ export function NotificationsBell({
                     <div className="divide-y divide-[var(--line)]">
                       {recent.map(({ item, uitkomst }) => {
                         const inhoud = (
-                          <span className="flex min-w-0 flex-1 flex-col">
+                          <span className="flex min-w-0 flex-1 items-start gap-2.5">
+                      <Enveloppe ongelezen={ongelezen.has(item.conversationId) && uitkomst !== "Verwijderd"} />
+                      <span className="flex min-w-0 flex-1 flex-col">
                             <span className="flex min-w-0 items-baseline justify-between gap-3">
                               <span className="min-w-0 truncate text-[15px] font-medium text-[var(--muted)]">{item.from}</span>
                               {isFocusLabel(uitkomst) ? (
@@ -551,6 +589,7 @@ export function NotificationsBell({
                               {item.shortSubject || item.subject}
                             </span>
                           </span>
+                      </span>
                         );
                         return uitkomst === "Verwijderd" ? (
                           <div

@@ -99,6 +99,7 @@ export function InboxGrid({
   onError,
   onSeen,
   unreadIds,
+  ongelezenIds,
 }: {
   items: MailAssessment[];
   infoItems: MailAssessment[];
@@ -118,6 +119,8 @@ export function InboxGrid({
   onSeen?: (item: MailAssessment) => void;
   /** Gesprekken die nieuw zijn sinds de laatste keer kijken. */
   unreadIds?: string[];
+  /** Ongelezen gesprekken, voor de open/gesloten enveloppe in de mobiele lijst. */
+  ongelezenIds?: string[];
 }) {
   const [selected, setSelected] = useState<MailAssessment | null>(null);
 
@@ -325,6 +328,7 @@ export function InboxGrid({
         items={cards}
         now={now}
         timeZone={timeZone}
+        ongelezenIds={ongelezenIds}
         onOpen={(item) => {
           onSeen?.(item);
           setSelected(item);

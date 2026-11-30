@@ -442,6 +442,7 @@ export function TodayView() {
               onError={inbox.setNotice}
               onSeen={inbox.openNewItem}
               unreadIds={inbox.unreadIds}
+              ongelezenIds={inbox.ongelezenIds}
             />
 
             <LegacyLoopsCard />

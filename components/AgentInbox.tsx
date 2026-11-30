@@ -615,6 +615,17 @@ function useInboxState() {
       .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
   }, [items, notif]);
 
+  // Voor de enveloppen in de lijst en de notificaties telt elke ongelezen mail
+  // mee, ook een bestelling (die zit niet in de notificatielijst).
+  const ongelezenIds = useMemo(() => {
+    if (!notif.since) return [];
+    return items
+      .filter((item) => !item.archivedAt && !item.savedAt)
+      .filter((item) => item.receivedAt > notif.since!)
+      .filter((item) => !notif.read.includes(item.conversationId))
+      .map((item) => item.conversationId);
+  }, [items, notif]);
+
   // Wat er met eerder binnengekomen mail is gebeurd, voor het grijze deel van
   // het notificatievenster. Bestellingen slaan we over: die worden op de
   // achtergrond afgehandeld en hebben al hun eigen status.
@@ -758,11 +769,12 @@ function useInboxState() {
       onDeclare: (item, declaration) => handlersRef.current.declareInvoice(item, declaration),
       onOpenNewItem: (item) => handlersRef.current.openNewItem(item),
       onMarkAllNewRead: () => handlersRef.current.markAllNewRead(),
+      ongelezenIds,
       onRemoveItem: (conversationId) => handlersRef.current.removeItem(conversationId),
       onReloadInbox: () => void handlersRef.current.reload(),
       onError: (message) => handlersRef.current.setNotice(message),
     });
-  }, [items, newItems, undoable, laatsteWeg, meta?.lastRunAt, setTopBar]);
+  }, [items, newItems, ongelezenIds, undoable, laatsteWeg, meta?.lastRunAt, setTopBar]);
 
   useEffect(() => () => setTopBar(null), [setTopBar]);
 
@@ -794,6 +806,7 @@ function useInboxState() {
     saveItem,
     openNewItem,
     unreadIds,
+    ongelezenIds,
   };
 }
 
