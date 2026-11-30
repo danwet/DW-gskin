@@ -227,9 +227,10 @@ export function InboxGrid({
       const paneel = el.querySelector<HTMLElement>(`[data-paneel="${activeTab}"]`);
       const marge = parseFloat(getComputedStyle(el).paddingBottom) || 0;
       const inhoud = (paneel?.offsetHeight ?? 0) + marge;
-      // 2 px korter dan de inhoud: dan is de lijst altijd een haar scrollbaar en
-      // veert iOS ook bij een korte lijst.
-      el.style.height = `${Math.max(80, Math.min(beschikbaar, inhoud - 2))}px`;
+      // Korter dan de inhoud, zodat er een echte scrollbeweging is: dan veert
+      // iOS aan beide kanten. Die ruimte valt binnen de lege onderruimte van het
+      // paneel, dus er schuiven geen berichten weg.
+      el.style.height = `${Math.max(80, Math.min(beschikbaar, inhoud - 40))}px`;
     };
     meet();
     // Nog een keer na de veer van de tabwissel, als het oude paneel weg is.
@@ -457,13 +458,14 @@ export function InboxGrid({
               geen meesleep-gebaar, maar één pagina per veeg, met een veer. */}
           <div
             ref={lijstRef}
-            className="relative overflow-hidden md:hidden max-md:overflow-y-auto max-md:overscroll-contain max-md:pb-[var(--nav-ruimte)]"
+            className="relative overflow-hidden md:hidden max-md:overflow-y-auto max-md:overscroll-contain"
             style={{ touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}
           >
             <AnimatePresence initial={false} mode="popLayout" custom={richting}>
               <motion.div
                 key={activeTab}
                 data-paneel={activeTab}
+                className="max-md:pb-[var(--nav-ruimte)]"
                 custom={richting}
                 variants={SCHUIF}
                 initial="binnen"
