@@ -26,9 +26,9 @@ const PANEEL_BREEDTE = 316;
 
 /** Is dit label een focus (waar de kaart staat) of een uitkomst? */
 function isFocusLabel(label: string): boolean {
-  // "Declareren" is in de grijze lijst een uitkomst (de factuur staat daar),
-  // geen tab waar hij nog in moet.
-  return label === "Moet" || label === "Mag" || label === "Hoeft niet";
+  // Declareren is een tab op het focus-dashboard, dus een huisje; "Gedeclareerd"
+  // is een echte uitkomst en houdt de pijl.
+  return label === "Moet" || label === "Mag" || label === "Hoeft niet" || label === "Declareren";
 }
 
 /** De tab waar een nieuwe kaart in komt, zodat je dat al bij de melding ziet. */

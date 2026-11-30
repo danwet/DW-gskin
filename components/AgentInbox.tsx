@@ -447,12 +447,14 @@ function useInboxState() {
 
   const [verwijderd, setVerwijderd] = useState<Verwijderd[]>(() => leesVerwijderd());
 
-  const removeItem = useCallback((conversationId: string) => {
+  const removeItem = useCallback((conversationId: string, actie: "archive" | "trash" = "archive") => {
     const index = itemsRef.current.findIndex((entry) => entry.conversationId === conversationId);
     // Onthoud wat er weg ging: terugzetten kan de kaart dan direct tonen.
     if (index >= 0) setLaatsteWeg({ item: itemsRef.current[index], index });
     const weg = itemsRef.current[index];
-    if (weg) {
+    // Alleen echt verwijderen komt in de verwijderlijst; archiveren is
+    // afhandelen en hoort onder Verwerkt, niet als "verwijderd".
+    if (weg && actie === "trash") {
       setVerwijderd((huidig) => {
         const volgende = [
           ...huidig.filter((regel) => regel.conversationId !== conversationId),
@@ -461,8 +463,17 @@ function useInboxState() {
         bewaarVerwijderd(volgende);
         return volgende;
       });
+      setItems((current) => current.filter((entry) => entry.conversationId !== conversationId));
+    } else {
+      // Archiveren: de kaart blijft bestaan, maar valt uit Focus.
+      setItems((current) =>
+        current.map((entry) =>
+          entry.conversationId === conversationId
+            ? { ...entry, archivedAt: new Date().toISOString(), handledByUser: true, handledAt: new Date().toISOString() }
+            : entry,
+        ),
+      );
     }
-    setItems((current) => current.filter((entry) => entry.conversationId !== conversationId));
     onderdrukt.current.set(conversationId, Date.now());
     // De terugzetknop meteen aanzetten; de server bevestigt het even later.
     setUndoable(true);
@@ -617,8 +628,12 @@ function useInboxState() {
     .sort((a, b) => Date.parse(b.item.receivedAt) - Date.parse(a.item.receivedAt));
 
   // Verwijderde mails van vandaag horen er ook bij, als "Verwijderd".
+  // Alleen mails die echt weg zijn: een regel waarvan de kaart nog bestaat is
+  // geen verwijdering (dat was een oude fout die archiveren als verwijderen
+  // opschreef). Die regels vallen hier vanzelf weg.
+  const bestaandeIds = new Set(items.map((item) => item.conversationId));
   const verwijderdVandaag: { item: MailAssessment; uitkomst: string; at: string }[] = verwijderd
-    .filter((regel) => Date.parse(regel.at) >= dagStart)
+    .filter((regel) => Date.parse(regel.at) >= dagStart && !bestaandeIds.has(regel.conversationId))
     .map((regel) => ({
       item: { conversationId: regel.conversationId, from: regel.from, subject: regel.subject } as MailAssessment,
       uitkomst: "Verwijderd",
@@ -631,9 +646,10 @@ function useInboxState() {
       !(nieuwIds.has(regel.item.conversationId) && ["Moet", "Mag", "Hoeft niet"].includes(regel.uitkomst)),
   );
 
+  // Geen kleine limiet meer: het paneel toont er tien en scrolt daarboven.
   const recentAlles = [...verwijderdVandaag, ...recentZonderNieuw]
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
-    .slice(0, 8);
+    .slice(0, 60);
 
   // With desktop notifications on, keep the inbox fresh even while the window is
   // minimised: otherwise nothing new ever arrives to announce.

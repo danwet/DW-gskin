@@ -14,7 +14,7 @@ export type TopBarState = {
   onOpenNewItem: (item: MailAssessment) => void;
   onMarkAllNewRead: () => void;
   /** So a card opened from a notification can be archived or trashed too. */
-  onRemoveItem: (conversationId: string) => void;
+  onRemoveItem: (conversationId: string, action?: "archive" | "trash") => void;
   onReloadInbox: () => void;
   onError: (message: string) => void;
   undoable: boolean;

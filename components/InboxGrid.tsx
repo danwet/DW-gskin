@@ -93,7 +93,7 @@ export function InboxGrid({
   onDeclare: (item: MailAssessment, declaration: "none" | "pending" | "declared") => void;
   onSave: (item: MailAssessment, saved: boolean) => void;
   onReload?: () => void;
-  onRemove?: (conversationId: string) => void;
+  onRemove?: (conversationId: string, action?: "archive" | "trash") => void;
   onUpdate?: (item: MailAssessment) => void;
   onError?: (message: string) => void;
   /** Een kaart is geopend: dan is hij geen nieuwe melding meer. */
@@ -107,7 +107,7 @@ export function InboxGrid({
   useEffect(() => subscribeFocusTab((tab) => setActiveTab(tab)), []);
   // Trash straight from the card, without opening it.
   const trashFromCard = (item: MailAssessment) => {
-    onRemove?.(item.conversationId);
+    onRemove?.(item.conversationId, "trash");
     enqueueAction(async () => {
       try {
         const response = await fetch("/api/gmail/action", {
@@ -910,7 +910,7 @@ export function InboxModal({
   onDeclare: (item: MailAssessment, declaration: "none" | "pending" | "declared") => void;
   onSnooze?: (item: MailAssessment, until: string, tier?: "later" | "info") => void;
   onSave?: (item: MailAssessment, saved: boolean) => void;
-  onRemove?: (conversationId: string) => void;
+  onRemove?: (conversationId: string, action?: "archive" | "trash") => void;
   onUpdate?: (item: MailAssessment) => void;
   onReload?: () => void;
   onError?: (message: string) => void;
@@ -1127,7 +1127,7 @@ export function InboxModal({
     // De kaart gaat meteen uit het overzicht; het verplaatsen in Gmail en de
     // administratie gebeuren op de achtergrond. Alleen het sluiten van de sheet
     // krijgt een korte tel, zodat de klik zichtbaar is voordat het vlak wegvalt.
-    onRemove?.(item.conversationId);
+    onRemove?.(item.conversationId, action);
     setTimeout(() => {
       onClose();
     }, 140);
