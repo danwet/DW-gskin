@@ -1232,6 +1232,12 @@ html.glas-safari .glas-balk {
 }
 
 @media (max-width: 767px) {
+  /* Momentum voor het scrollvlak op iOS, zodat de lijst doorloopt als je je
+     vinger loslaat (zoals een pagina in Safari). */
+  main {
+    -webkit-overflow-scrolling: touch;
+  }
+
   html {
     --bovenmarge: env(safe-area-inset-top, 0px);
     /* De plakkende kop houdt zijn natuurlijke bovenmarge: 8 px van de spacer in
