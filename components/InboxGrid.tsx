@@ -208,6 +208,23 @@ export function InboxGrid({
   const SCHUINHEID = 1.5;
   const tabOrde: (typeof tabs)[number]["id"][] = ["urgent", "later", "info", "declare"];
   const [richting, setRichting] = useState<1 | -1>(1);
+  // Hoogte van het lijstvlak: de lijst scrolt op mobiel in zijn eigen vlak, zodat
+  // hij kan meeveren terwijl de kop blijft staan.
+  const lijstRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!window.matchMedia("(max-width: 767px)").matches) return;
+    const meet = () => {
+      const el = lijstRef.current;
+      if (!el) return;
+      document.documentElement.style.setProperty("--lijst-top", `${Math.round(el.getBoundingClientRect().top)}px`);
+    };
+    meet();
+    window.addEventListener("resize", meet);
+    return () => {
+      window.removeEventListener("resize", meet);
+      document.documentElement.style.removeProperty("--lijst-top");
+    };
+  }, [items.length]);
   // Vangt de klik op die na een veeg volgt, zodat je niet per ongeluk een
   // bericht opent terwijl je alleen van focus wilde wisselen.
   const geveegd = useRef(false);
@@ -423,7 +440,8 @@ export function InboxGrid({
           {/* Mobiel: regels in plaats van kaarten. Vegen wisselt van focus:
               geen meesleep-gebaar, maar één pagina per veeg, met een veer. */}
           <div
-            className="relative overflow-hidden md:hidden"
+            ref={lijstRef}
+            className="relative overflow-hidden md:hidden max-md:overflow-y-auto max-md:h-[calc(100dvh-var(--lijst-top,190px)-var(--nav-ruimte,88px)-env(safe-area-inset-bottom)-28px)]"
             style={{ touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}
           >
             <AnimatePresence initial={false} mode="popLayout" custom={richting}>
