@@ -54,6 +54,10 @@ export function showMailNotification(input: {
   try {
     const notification = new Notification(title, {
       body,
+      // Eigen icoon en naam mee: wrappers zoals Unite tonen dan het app-icoon
+      // en de app-naam in plaats van het domein.
+      icon: "/icon-192.png",
+      badge: "/icon-192.png",
       tag: "dw-new-mail",
       // Re-use one entry in Notification Center instead of stacking.
       renotify: true,

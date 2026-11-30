@@ -23,12 +23,12 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "DW Gskin",
+  title: "Gskin",
   description: "What needs your attention after each email triage.",
-  applicationName: "DW Gskin",
+  applicationName: "Gskin",
   appleWebApp: {
     capable: true,
-    title: "DW Gskin",
+    title: "Gskin",
     // In de beginschermapp loopt de pagina door onder de statusbalk.
     statusBarStyle: "black-translucent",
   },
