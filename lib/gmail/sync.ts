@@ -24,7 +24,7 @@ import { healDeadlines } from "../agent/deadline-heal";
 import { healLanguage } from "../agent/taal-heal";
 import { healCounterparty } from "../agent/counterparty-heal";
 import { reconcileGmailHistory } from "./history";
-import { archiveGmailMessage, markGmailMessageRead } from "./actions";
+import { archiveGmailMessage, markGmailMessageRead, restoreGmailMessage } from "./actions";
 import {
   countUntriaged,
   listStoredMessages,
@@ -327,10 +327,10 @@ export async function triageStep(userId: string, ownerEmail?: string | null): Pr
 }
 
 /** One unit of work for the client runner: import a batch, then triage a batch. */
+
 /**
- * Order-status and payment-confirmation mail is read once and then has no
- * further use in the inbox. Once the status is stored on the assessment, the
- * mail is archived in Gmail (and marked read) automatically.
+ * Order-status en betaalbevestigingen zijn nieuws van de dag: die worden in
+ * Gmail én in de app gearchiveerd, zodat beide hetzelfde laten zien.
  */
 async function archiveProcessedOrders(userId: string, refreshToken: string): Promise<number> {
   const assessments = await readAssessments();
@@ -338,12 +338,9 @@ async function archiveProcessedOrders(userId: string, refreshToken: string): Pro
     (item) =>
       item.mailbox === "gmail" &&
       !item.archivedAt &&
-      // Verzend- en betaalbevestigingen zijn nieuws van de dag.
       ((Boolean(item.shipment || item.payment) && item.classification === "info") ||
         // Een aankoopbewijs is verwerkt zodra het in Bestellingen staat; alleen
         // iets dat nog aandacht vraagt blijft in de inbox.
-        // Een abonnement dat verloopt of verlengt vraagt aandacht, ook al is
-        // het een aankoop; die blijft dus in de inbox.
         (Boolean(item.purchase) &&
           item.tier !== "moet" &&
           item.classification !== "action_needed" &&
@@ -359,8 +356,9 @@ async function archiveProcessedOrders(userId: string, refreshToken: string): Pro
     const targets = ids.length > 0 ? ids : item.sourceMessageId ? [item.sourceMessageId] : [];
     if (targets.length === 0) continue;
 
-    // Een verwerkte order is gelezen en afgehandeld: eerst als gelezen
-    // markeren, dan pas archiveren, zodat er geen ongelezen mail achterblijft.
+    // Eerst als gelezen markeren, dan pas archiveren, zodat er geen ongelezen
+    // mail achterblijft. Pas als Gmail het echt deed, archiveren we ook hier:
+    // anders lopen de twee uit elkaar.
     let ok = true;
     for (const id of targets) {
       await markGmailMessageRead(refreshToken, id).catch(() => null);
@@ -373,7 +371,7 @@ async function archiveProcessedOrders(userId: string, refreshToken: string): Pro
     if (ok) archived.push(item.conversationId);
   }
 
-  await markArchivedByAgent(archived);
+  if (archived.length > 0) await markArchivedByAgent(archived);
   return archived.length;
 }
 
@@ -462,6 +460,7 @@ async function importSentReplies(userId: string, refreshToken: string): Promise<
  */
 async function applyAnsweredThreads(
   userId: string,
+  refreshToken: string,
   ownerEmail?: string | null,
 ): Promise<{ archived: number; reopened: number }> {
   const owner = (ownerEmail ?? "").trim().toLowerCase();
@@ -495,14 +494,39 @@ async function applyAnsweredThreads(
 
   if (answered.length > 0) {
     await setUserReplied(answered, true);
-    await markArchivedByAgent(answered);
+    // Je hebt geantwoord, dus de thread is afgehandeld — maar alleen als Gmail
+    // hem ook echt uit de inbox haalt. Lukt dat niet, dan blijft hij hier staan,
+    // zodat app en Gmail niet uit elkaar lopen.
+    const gelukt: string[] = [];
+    for (const id of answered) {
+      const berichten = await listThreadMessages(userId, id).catch(() => []);
+      const targets = berichten.length > 0 ? berichten.map((bericht) => bericht.id) : [];
+      let ok = targets.length > 0;
+      for (const messageId of targets) {
+        await markGmailMessageRead(refreshToken, messageId).catch(() => null);
+        const result = await archiveGmailMessage(refreshToken, messageId);
+        if (!result.ok) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) gelukt.push(id);
+    }
+    if (gelukt.length > 0) await markArchivedByAgent(gelukt);
   }
   if (reopened.length > 0) {
     await setUserReplied(reopened, true);
     // Er is weer iemand aan het woord na jouw antwoord: die wacht op jou.
     await markReplyNeeded(reopened);
-    // Er is weer iemand aan het woord: de thread hoort terug in de lijst.
-    for (const id of reopened) await unarchiveConversation(id).catch(() => undefined);
+    // Er is weer iemand aan het woord: de thread hoort terug in de lijst, in de
+    // app én in Gmail, anders lopen ze uit elkaar.
+    for (const id of reopened) {
+      await unarchiveConversation(id).catch(() => undefined);
+      const berichten = await listThreadMessages(userId, id).catch(() => []);
+      for (const bericht of berichten) {
+        await restoreGmailMessage(refreshToken, bericht.id, "archive").catch(() => null);
+      }
+    }
   }
   return { archived: answered.length, reopened: reopened.length };
 }
@@ -587,7 +611,7 @@ export async function syncStep(
   // Berichten van vóór de HTML-opslag misten hun inhoud; die halen we bij.
   await backfillHtmlBodies(userId, refreshToken).catch(() => 0);
   imported += sentImported;
-  const answered = await applyAnsweredThreads(userId, ownerEmail).catch(() => ({ archived: 0, reopened: 0 }));
+  const answered = await applyAnsweredThreads(userId, refreshToken, ownerEmail).catch(() => ({ archived: 0, reopened: 0 }));
 
   const triage = await triageStep(userId, ownerEmail);
   if (!triage.ok && !error) error = triage.error;
