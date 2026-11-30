@@ -458,6 +458,9 @@ export function InboxGrid({
                 {paneelInhoud(activeTab)}
               </motion.div>
             </AnimatePresence>
+            {/* Eén pixel speling: ook een korte lijst is dan scrollbaar en
+                veert mee als je hem omlaag trekt. */}
+            <span aria-hidden="true" className="block h-px" />
           </div>
           <div className="hidden md:block">
             {activeCards.length === 0 ? (
