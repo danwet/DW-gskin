@@ -177,9 +177,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {portalKlaar ? createPortal(<div className="veilige-bovenmarge" aria-hidden="true" />, document.body) : null}
 
       <main
-        // `overscroll-none`: aan de boven- en onderkant stuitert de inhoud niet
-        // door (iOS en macOS); voorheen kwam daar een elastische rand.
-        className="h-full min-w-0 flex-1 overflow-y-auto overscroll-none md:min-h-0 md:overflow-y-auto"
+        // Op mobiel mag de lijst meeveren zoals een pagina in Safari (momentum
+        // en een elastische rand); op desktop houdt hij zijn strakke rand.
+        className="h-full min-w-0 flex-1 overflow-y-auto md:min-h-0 md:overflow-y-auto md:overscroll-none"
         // Onderaan ruimte voor de menubalk en de home-indicator, zodat de
         // laatste kaart niet achter de balk verdwijnt.
         style={{ paddingBottom: "calc(var(--nav-ruimte) + env(safe-area-inset-bottom))" }}
