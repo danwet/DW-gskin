@@ -208,35 +208,6 @@ export function InboxGrid({
   const SCHUINHEID = 1.5;
   const tabOrde: (typeof tabs)[number]["id"][] = ["urgent", "later", "info", "declare"];
   const [richting, setRichting] = useState<1 | -1>(1);
-  // Hoogte van het lijstvlak: de lijst scrolt op mobiel in zijn eigen vlak, zodat
-  // hij kan meeveren terwijl de kop blijft staan.
-  const lijstRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (!window.matchMedia("(max-width: 767px)").matches) return;
-    const meet = () => {
-      const el = lijstRef.current;
-      if (!el) return;
-      const top = Math.round(el.getBoundingClientRect().top);
-      document.documentElement.style.setProperty("--lijst-top", `${top}px`);
-      // Tot de onderkant van het scherm, dus ook achter de menubalk en door de
-      // veilige marge.
-      const beschikbaar = Math.max(120, Math.round(window.innerHeight - top));
-      // Het venster loopt altijd door tot de onderkant van het scherm, ook bij
-      // een korte lijst.
-      el.style.height = `${beschikbaar}px`;
-      // Geen kunstmatige vulling: past de lijst, dan is hij niet scrollbaar en
-      // kan hij ook niet onder de kop geduwd worden.
-    };
-    meet();
-    // Nog een keer na de veer van de tabwissel, als het oude paneel weg is.
-    const na = window.setTimeout(meet, 450);
-    window.addEventListener("resize", meet);
-    return () => {
-      window.clearTimeout(na);
-      window.removeEventListener("resize", meet);
-      document.documentElement.style.removeProperty("--lijst-top");
-    };
-  }, [items.length, activeTab]);
   // Vangt de klik op die na een veeg volgt, zodat je niet per ongeluk een
   // bericht opent terwijl je alleen van focus wilde wisselen.
   const geveegd = useRef(false);
@@ -452,14 +423,12 @@ export function InboxGrid({
           {/* Mobiel: regels in plaats van kaarten. Vegen wisselt van focus:
               geen meesleep-gebaar, maar één pagina per veeg, met een veer. */}
           <div
-            ref={lijstRef}
-            className="relative overflow-hidden md:hidden max-md:overflow-y-auto max-md:overscroll-contain"
+            className="relative overflow-hidden md:hidden"
             style={{ touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}
           >
             <AnimatePresence initial={false} mode="popLayout" custom={richting}>
               <motion.div
                 key={activeTab}
-                className="max-md:pb-[var(--nav-ruimte)]"
                 custom={richting}
                 variants={SCHUIF}
                 initial="binnen"

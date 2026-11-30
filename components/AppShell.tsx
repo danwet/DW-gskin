@@ -177,8 +177,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {portalKlaar ? createPortal(<div className="veilige-bovenmarge" aria-hidden="true" />, document.body) : null}
 
       <main
-        // De rand blijft strak (anders veert de hele kop mee als je bovenaan
-        // naar beneden trekt); het momentum van het scrollen zit in de CSS.
+        // `overscroll-none`: aan de boven- en onderkant stuitert de inhoud niet
+        // door (iOS en macOS); voorheen kwam daar een elastische rand.
         className="h-full min-w-0 flex-1 overflow-y-auto overscroll-none md:min-h-0 md:overflow-y-auto"
         // Onderaan ruimte voor de menubalk en de home-indicator, zodat de
         // laatste kaart niet achter de balk verdwijnt.
