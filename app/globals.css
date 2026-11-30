@@ -1374,13 +1374,12 @@ html.glas-safari .glas-balk {
    vulling, de blur van de backdrop en de rand met glans. De dekking staat in
    een variabele, zodat WebKit alleen de alpha verlaagt en het verloop gelijk
    blijft. Zo schuift de inhoud zichtbaar onder de balk door. */
-.menubalk-glas {
+/* De glaslaag van de menubalk. Knoppen die er hetzelfde uit moeten zien,
+   gebruiken dezelfde klasse, zodat dekking, blur en rand nooit uiteenlopen. */
+.menubalk-glas,
+.glas-als-menubalk {
   position: relative;
-  display: flex;
-  height: var(--nav-hoogte);
-  overflow: visible;
   border-radius: 999px;
-  padding-inline: 0.375rem;
 
   --glas-dekking: 0.7;
   background-color: transparent;
@@ -1404,9 +1403,18 @@ html.glas-safari .glas-balk {
   backdrop-filter: blur(8px) saturate(1.6);
 }
 
+/* Alleen de balk zelf heeft vaste hoogte en legt de knoppen naast elkaar. */
+.menubalk-glas {
+  display: flex;
+  height: var(--nav-hoogte);
+  overflow: visible;
+  padding-inline: 0.375rem;
+}
+
 /* WebKit heeft geen morfing, dus daar is de vulling iets doorzichtiger: 0,60
    in plaats van 0,70. Alleen de alpha verandert, het verloop blijft gelijk. */
-html.glas-safari .menubalk-glas {
+html.glas-safari .menubalk-glas,
+html.glas-safari .glas-als-menubalk {
   --glas-dekking: 0.6;
 }
 
@@ -1414,7 +1422,8 @@ html.glas-safari .menubalk-glas {
    met de dekking van de menubalk erin, zodat de inhoud er nog doorheen
    schuift. De stops zijn exact de kleuren van de selector (#47474b → #3f3f43);
    alleen de alpha verschilt. */
-.dark .menubalk-glas {
+.dark .menubalk-glas,
+.dark .glas-als-menubalk {
   background-color: transparent;
   background-image: linear-gradient(
     180deg,

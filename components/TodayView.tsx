@@ -477,7 +477,7 @@ export function TodayView() {
         <button
           type="button"
           onClick={() => setApartOpen(true)}
-          className="glass-chip focus-ring flex items-center gap-0.5 rounded-full px-3.5 py-2 text-[13px] font-normal text-[var(--ink)] max-md:text-[12.5px]"
+          className="glas-als-menubalk focus-ring flex items-center gap-0.5 rounded-full px-3.5 py-2 text-[13px] font-normal text-[var(--ink)] max-md:text-[12.5px]"
         >
           {/* Pijl naar linksonder met een kort stokje. */}
           <svg
