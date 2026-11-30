@@ -208,26 +208,6 @@ export function InboxGrid({
   const SCHUINHEID = 1.5;
   const tabOrde: (typeof tabs)[number]["id"][] = ["urgent", "later", "info", "declare"];
   const [richting, setRichting] = useState<1 | -1>(1);
-  // De lijst scrolt op mobiel in zijn eigen vlak, dat doorloopt tot de onderkant
-  // van het scherm (achter de menubalk langs). Past de inhoud, dan valt er niets
-  // te scrollen en blijft de lijst staan; is hij langer, dan scrolt en veert hij.
-  const lijstRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    if (!window.matchMedia("(max-width: 767px)").matches) return;
-    const meet = () => {
-      const el = lijstRef.current;
-      if (!el) return;
-      const top = Math.round(el.getBoundingClientRect().top);
-      el.style.height = `${Math.max(120, Math.round(window.innerHeight - top))}px`;
-    };
-    meet();
-    window.addEventListener("resize", meet);
-    return () => {
-      window.removeEventListener("resize", meet);
-      const el = lijstRef.current;
-      if (el) el.style.height = "";
-    };
-  }, [items.length]);
   // Vangt de klik op die na een veeg volgt, zodat je niet per ongeluk een
   // bericht opent terwijl je alleen van focus wilde wisselen.
   const geveegd = useRef(false);
@@ -443,8 +423,7 @@ export function InboxGrid({
           {/* Mobiel: regels in plaats van kaarten. Vegen wisselt van focus:
               geen meesleep-gebaar, maar één pagina per veeg, met een veer. */}
           <div
-            ref={lijstRef}
-            className="relative overflow-hidden md:hidden max-md:overflow-y-auto max-md:overscroll-contain"
+            className="relative overflow-hidden md:hidden"
             style={{ touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}
           >
             <AnimatePresence initial={false} mode="popLayout" custom={richting}>
