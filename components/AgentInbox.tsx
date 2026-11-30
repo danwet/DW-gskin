@@ -51,7 +51,17 @@ type InboxPayload = {
   model: string;
   gmail?: { email: string; status: string } | null;
   undoable?: boolean;
+  /** Mails die je zelf verwijderde: alleen een regel, geen inhoud meer. */
+  verwijderd?: VerwijderdeMail[];
   error?: string | null;
+};
+
+type VerwijderdeMail = {
+  conversationId: string;
+  from: string;
+  subject: string;
+  shortSubject?: string;
+  at: string;
 };
 
 export type InboxFilter = "active" | "info" | "all";
@@ -122,6 +132,7 @@ type InboxCache = {
   undoable: boolean;
   meta: AgentMeta | null;
   model: string;
+  verwijderd: VerwijderdeMail[];
 };
 let inboxCache: InboxCache | null = null;
 
@@ -170,6 +181,11 @@ function useInboxState() {
   const [notice, setNotice] = useState<string | null>(null);
   const [meta, setMeta] = useState<AgentMeta | null>(inboxCache?.meta ?? null);
   const [model, setModel] = useState(inboxCache?.model ?? "rule");
+  // Verwijderde mails volgens de server (administratie voor Verwerkt); los van
+  // de lokale lijst die het notificatievenster gebruikt.
+  const [verwijderdeMails, setVerwijderdeMails] = useState<VerwijderdeMail[]>(
+    inboxCache?.verwijderd ?? [],
+  );
   const [loading, setLoading] = useState(!inboxCache);
   const [error, setError] = useState<string | null>(null);
 
@@ -217,6 +233,7 @@ function useInboxState() {
       const nu = Date.now();
       pasToe(data.items);
       setPending(data.pending ?? []);
+      setVerwijderdeMails(data.verwijderd ?? []);
       setProgress(data.progress ?? null);
       setGmail(data.gmail ?? null);
       setUndoable(Boolean(data.undoable));
@@ -232,6 +249,7 @@ function useInboxState() {
         undoable: Boolean(data.undoable),
         meta: data.meta,
         model: data.model,
+        verwijderd: data.verwijderd ?? [],
       };
       if (data.error) setError(data.error);
     } catch (err) {
@@ -719,6 +737,7 @@ function useInboxState() {
     setNotice,
     loading,
     error,
+    verwijderdeMails,
     reload,
     removeItem,
     updateItem,

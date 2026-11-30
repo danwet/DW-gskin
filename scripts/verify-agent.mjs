@@ -152,6 +152,25 @@ try {
   else process.env.OPENAI_API_KEY = originalKey;
   assert.deepEqual(await store.readAssessments(), before, "failed model call preserves assessments");
 
+  // --- Verwijderen: alleen op verzoek, met een regel in Verwerkt ---
+  const voorVerwijderen = await store.readAssessments();
+  const doel = voorVerwijderen[0];
+  const zonderVlag = await store.removeAssessments([doel.conversationId]);
+  assert.ok(zonderVlag === undefined, "removeAssessments weigert zonder gebruikersactie");
+  assert.equal((await store.readAssessments()).length, voorVerwijderen.length, "zonder vlag blijft de kaart staan");
+  await store.applyArchiveCleanup({
+    conversationId: doel.conversationId,
+    action: "trash",
+    messageIds: [doel.sourceMessageId ?? doel.conversationId],
+  });
+  const na = await store.readAssessments();
+  assert.equal(na.length, voorVerwijderen.length - 1, "verwijderen haalt de kaart weg");
+  const archief = await store.readDeletedMails();
+  assert.ok(archief.some((regel) => regel.conversationId === doel.conversationId), "verwijderde mail staat in de administratie");
+  const regel = archief.find((rij) => rij.conversationId === doel.conversationId);
+  assert.ok(regel.from.length >= 0 && typeof regel.at === "string", "administratie heeft afzender en datum");
+  assert.equal((await store.readDeletedMails())[0].conversationId, regel.conversationId, "nieuwste verwijdering staat bovenaan");
+
   console.log("✓ mail-agent verification passed");
   console.log(JSON.stringify(
     {

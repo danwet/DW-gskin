@@ -122,11 +122,33 @@ export function VerwerkteLijst() {
     };
   }, [gekozen]);
 
+  // Verwijderde mails horen hier ook bij: alleen een regel, zodat je terugziet
+  // wat er met een mail gebeurde. De inhoud is bewust weg.
+  const verwijderdeRijen = (inbox.verwijderdeMails ?? []).map((mail) => ({
+    soort: "verwijderd" as const,
+    id: mail.conversationId,
+    titel: mail.shortSubject || mail.subject || mail.from,
+    afzender: mail.from,
+    at: mail.at,
+    mail,
+  }));
+  const gecombineerd = [
+    ...rijen.map((item) => ({
+      soort: "kaart" as const,
+      id: item.conversationId,
+      titel: item.shortSubject || item.subject,
+      afzender: item.from,
+      at: afgehandeldOp(item),
+      item,
+    })),
+    ...verwijderdeRijen,
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+
   // Vijftig per pagina; de rest gaat via de paginering onderaan.
   const PER_PAGINA = 50;
-  const paginaGrootte = Math.max(1, Math.ceil(rijen.length / PER_PAGINA));
+  const paginaGrootte = Math.max(1, Math.ceil(gecombineerd.length / PER_PAGINA));
   const huidige = Math.min(pagina, paginaGrootte - 1);
-  const zichtbaar = rijen.slice(huidige * PER_PAGINA, huidige * PER_PAGINA + PER_PAGINA);
+  const zichtbaar = gecombineerd.slice(huidige * PER_PAGINA, huidige * PER_PAGINA + PER_PAGINA);
 
   const antwoorden = (gesprek ?? []).filter((m) => m.fromMe);
 
@@ -134,7 +156,7 @@ export function VerwerkteLijst() {
     <>
       {inbox.loading ? (
         <p className="text-[14px] text-[var(--muted)]">Laden…</p>
-      ) : rijen.length === 0 ? (
+      ) : gecombineerd.length === 0 ? (
         <p className="text-[14px] text-[var(--muted)]">Nog niets afgehandeld.</p>
       ) : (
         <div className="mb-5">
@@ -143,36 +165,61 @@ export function VerwerkteLijst() {
               net als de keuzes in de instellingen. */}
           <div className="overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--card)]">
           <ul className="divide-y divide-[var(--line)]">
-            {zichtbaar.map((item) => (
-              <li key={item.conversationId}>
-                <button
-                  type="button"
-                  onClick={() => setGekozen(item)}
-                  className="focus-ring group flex w-full flex-col gap-1 px-4 py-3.5 text-left transition-colors hover:bg-[var(--glass-bg-soft)]"
-                >
-                  {/* Onderwerp en het label staan op één regel; past het
-                      onderwerp niet, dan vervaagt het naar rechts. */}
-                  <span className="flex items-baseline justify-between gap-3">
-                    <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-[var(--ink)] max-md:text-[16px]">
-                      {item.shortSubject || item.subject}
+            {zichtbaar.map((rij) =>
+              rij.soort === "verwijderd" ? (
+                // Verwijderd: geen knop, de mail is er niet meer. Alleen de
+                // administratie blijft zichtbaar.
+                <li key={rij.id}>
+                  <div className="flex w-full flex-col gap-1 px-4 py-3.5 opacity-60">
+                    <span className="flex items-baseline justify-between gap-3">
+                      <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-[var(--muted)] max-md:text-[16px]">
+                        {rij.titel}
+                      </span>
+                      <span className="shrink-0 text-[10.5px] font-semibold tracking-[0.1em] text-[var(--faint)] uppercase">
+                        Verwijderd
+                      </span>
                     </span>
-                    <span className="shrink-0 text-[10.5px] font-semibold tracking-[0.1em] text-[var(--muted)] uppercase">
-                      {soortLabel(item)}
-                      {soortLabel(item) === "Betaald" && bedragLabel(item) ? ` · ${bedragLabel(item)}` : ""}
+                    <span className="flex items-baseline justify-between gap-3">
+                      <span className="truncate text-[12.5px] text-[var(--muted)] max-md:text-[13.5px]">{rij.afzender}</span>
+                      <span className="shrink-0 text-[12px] text-[var(--muted)] tabular-nums max-md:text-[13px]">
+                        {datum(rij.at)}
+                      </span>
                     </span>
-                  </span>
-                  <span className="flex items-baseline justify-between gap-3">
-                    <span className="truncate text-[12.5px] text-[var(--muted)] max-md:text-[13.5px]">
-                      {item.from}
-                      {item.invoice?.invoiceNumber ? ` · ${item.invoice.invoiceNumber}` : ""}
+                  </div>
+                </li>
+              ) : (
+                <li key={rij.id}>
+                  <button
+                    type="button"
+                    onClick={() => setGekozen(rij.item)}
+                    className="focus-ring group flex w-full flex-col gap-1 px-4 py-3.5 text-left transition-colors hover:bg-[var(--glass-bg-soft)]"
+                  >
+                    {/* Onderwerp en het label staan op één regel; past het
+                        onderwerp niet, dan vervaagt het naar rechts. */}
+                    <span className="flex items-baseline justify-between gap-3">
+                      <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-[var(--ink)] max-md:text-[16px]">
+                        {rij.item.shortSubject || rij.item.subject}
+                      </span>
+                      <span className="shrink-0 text-[10.5px] font-semibold tracking-[0.1em] text-[var(--muted)] uppercase">
+                        {soortLabel(rij.item)}
+                        {soortLabel(rij.item) === "Betaald" && bedragLabel(rij.item)
+                          ? ` · ${bedragLabel(rij.item)}`
+                          : ""}
+                      </span>
                     </span>
-                    <span className="shrink-0 text-[12px] text-[var(--muted)] tabular-nums max-md:text-[13px]">
-                      {datum(afgehandeldOp(item))}
+                    <span className="flex items-baseline justify-between gap-3">
+                      <span className="truncate text-[12.5px] text-[var(--muted)] max-md:text-[13.5px]">
+                        {rij.item.from}
+                        {rij.item.invoice?.invoiceNumber ? ` · ${rij.item.invoice.invoiceNumber}` : ""}
+                      </span>
+                      <span className="shrink-0 text-[12px] text-[var(--muted)] tabular-nums max-md:text-[13px]">
+                        {datum(afgehandeldOp(rij.item))}
+                      </span>
                     </span>
-                  </span>
-                </button>
-              </li>
-            ))}
+                  </button>
+                </li>
+              ),
+            )}
           </ul>
           </div>
 

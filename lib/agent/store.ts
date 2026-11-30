@@ -18,8 +18,22 @@ type MailFacts = {
   deadline?: string;
 };
 
+/**
+ * Een korte registratie van een mail die je zelf hebt verwijderd. Alleen om
+ * terug te kunnen zien wat er met een mail gebeurde; de inhoud is weg.
+ */
+export type VerwijderdeMail = {
+  conversationId: string;
+  from: string;
+  subject: string;
+  shortSubject?: string;
+  at: string;
+};
+
 type AgentState = {
   assessments: Record<string, MailAssessment>;
+  /** Verwijderde mails, als administratie (hooguit de laatste 100). */
+  verwijderd?: Record<string, VerwijderdeMail>;
   /** User decisions, kept apart so indexing can never overwrite them. */
   userState: Record<string, UserMailState>;
   /** Bewaarde feiten per gesprek; vullen aan wat een beoordeling leeg laat. */
@@ -132,9 +146,16 @@ function parseState(raw: unknown): AgentState {
       if (value && typeof value === "object") mailFacts[key] = value as MailFacts;
     }
   }
+  const verwijderd: Record<string, VerwijderdeMail> = {};
+  if (parsed.verwijderd && typeof parsed.verwijderd === "object") {
+    for (const [key, value] of Object.entries(parsed.verwijderd)) {
+      if (value && typeof value === "object") verwijderd[key] = value as VerwijderdeMail;
+    }
+  }
   return {
     assessments,
     userState,
+    verwijderd,
     mailFacts,
     meta: parsed.meta ? { ...EMPTY_META, ...parsed.meta } : { ...EMPTY_META },
   };
@@ -390,7 +411,22 @@ export function applyArchiveCleanup(opts: {
     const now = new Date().toISOString();
     for (const key of targets) {
       if (opts.action === "trash") {
-        // Verwijderd is verwijderd: de kaart verdwijnt uit de administratie.
+        // Verwijderd is verwijderd: de kaart gaat weg. Alleen een korte regel
+        // blijft staan, zodat je onder Verwerkt terugziet wat je verwijderde.
+        const kaart = state.assessments[key];
+        if (kaart) {
+          const archief = (state.verwijderd ??= {});
+          archief[key] = {
+            conversationId: key,
+            from: kaart.from ?? "",
+            subject: kaart.subject ?? "",
+            shortSubject: kaart.shortSubject,
+            at: now,
+          };
+          // Alleen de laatste 100 bewaren.
+          const sleutels = Object.keys(archief).sort((a, b) => Date.parse(archief[b].at) - Date.parse(archief[a].at));
+          for (const oud of sleutels.slice(100)) delete archief[oud];
+        }
         delete state.assessments[key];
         delete state.userState[key];
         continue;
@@ -407,7 +443,19 @@ export function applyArchiveCleanup(opts: {
   });
 }
 
-export function removeAssessments(conversationIds: string[]): Promise<void> {
+/**
+ * Verwijdert kaarten. Mag ALLEEN vanaf een expliciete gebruikersactie (de
+ * verwijderknop) worden aangeroepen; elke andere aanroep wordt geweigerd, zodat
+ * een sync of opruimronde nooit een mail kan wissen.
+ */
+export function removeAssessments(
+  conversationIds: string[],
+  opts?: { doorGebruiker?: boolean },
+): Promise<void> {
+  if (!opts?.doorGebruiker) {
+    console.warn("removeAssessments geweigerd: alleen de verwijderknop mag kaarten wissen.", conversationIds);
+    return Promise.resolve();
+  }
   if (conversationIds.length === 0) return Promise.resolve();
   return withLock(async () => {
     const state = await readState();
@@ -439,6 +487,14 @@ export function readStateOnce(): Promise<{
       meta: state.meta,
       mailFacts: state.mailFacts,
     };
+  });
+}
+
+/** De mails die je zelf hebt verwijderd (administratie voor Verwerkt). */
+export function readDeletedMails(): Promise<VerwijderdeMail[]> {
+  return withLock(async () => {
+    const state = await readState();
+    return Object.values(state.verwijderd ?? {}).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   });
 }
 

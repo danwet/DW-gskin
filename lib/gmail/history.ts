@@ -7,11 +7,10 @@ import {
   readAssessments,
   readMeta,
   rememberHiddenMessages,
-  removeAssessments,
   unarchiveConversation,
   updateMeta,
 } from "../agent/store";
-import { listStoredMessages, purgeMessages, saveMessages } from "./store";
+import { listStoredMessages, saveMessages } from "./store";
 import { fetchGmailMessage, listGmailInbox } from "./fetch";
 
 const GMAIL_API = "https://gmail.googleapis.com/gmail/v1/users/me";
@@ -149,14 +148,18 @@ async function pruneMissing(userId: string, accessToken: string): Promise<number
     )
     .map((row) => row.message_id);
   if (gone.length === 0) return 0;
-  // Onthoud wat hier wordt opgeruimd, anders haalt de recente-import het er
-  // elke ronde opnieuw in: dan staat er elke vijf minuten "2 gelezen" in het
+  // Onthoud wat hier uit de inbox verdween, anders haalt de recente-import het
+  // er elke ronde opnieuw in: dan staat er elke vijf minuten "2 gelezen" in het
   // logboek terwijl er niets nieuws is.
   await rememberHiddenMessages(gone).catch(() => undefined);
-  const emptied = await purgeMessages(userId, gone);
-  await removeAssessments(
-    emptied.filter((id) => !archived.has(id) && !bewaard.threads.has(id) && !bewaard.purchases.has(id)),
+  // De mail is niet weg, alleen uit de inbox gehaald. De kaart wordt daarom
+  // gearchiveerd (zichtbaar onder Verwerkt) in plaats van verwijderd; de
+  // berichten blijven bewaard, zodat je de mail nog kunt openen.
+  const getroffen = [...new Set(stored.filter((rij) => gone.includes(rij.message_id)).map((rij) => rij.thread_id))];
+  const teArchiveren = getroffen.filter(
+    (id) => !archived.has(id) && !bewaard.threads.has(id) && !bewaard.purchases.has(id),
   );
+  if (teArchiveren.length > 0) await markArchivedByAgent(teArchiveren);
   return gone.length;
 }
 
@@ -183,6 +186,9 @@ export async function reconcileGmailHistory(
     const history = await listGmailHistory(token.access_token, start);
     if (history.ok) {
       const gone = new Set<string>();
+      // Uit de inbox gehaald (gearchiveerd) is iets anders dan gewist: een
+      // gearchiveerde kaart hoort onder Verwerkt te blijven staan.
+      const gearchiveerd = new Set<string>();
       const backInInbox = new Set<string>();
 
       for (const record of history.records) {
@@ -190,7 +196,10 @@ export async function reconcileGmailHistory(
           if (entry.message?.id) gone.add(entry.message.id);
         }
         for (const entry of record.labelsRemoved ?? []) {
-          if (entry.message?.id && (entry.labelIds ?? []).includes("INBOX")) gone.add(entry.message.id);
+          if (entry.message?.id && (entry.labelIds ?? []).includes("INBOX")) {
+            gearchiveerd.add(entry.message.id);
+            gone.add(entry.message.id);
+          }
         }
         for (const entry of (record as { labelsAdded?: { message?: { id?: string }; labelIds?: string[] }[] }).labelsAdded ?? []) {
           if (entry.message?.id && (entry.labelIds ?? []).includes("INBOX")) backInInbox.add(entry.message.id);
@@ -212,10 +221,27 @@ export async function reconcileGmailHistory(
         // Onthoud wat je zelf uit de inbox haalde, zodat de recente-import het
         // niet elke ronde opnieuw binnenhaalt.
         await rememberHiddenMessages(targets);
-        const emptied = await purgeMessages(userId, targets);
-        await removeAssessments(
-          emptied.filter((id) => !archived.has(id) && !purchases.has(id) && !bewaard.threads.has(id)),
-        );
+        const gearchiveerdeBerichten = targets.filter((id) => gearchiveerd.has(id));
+        const gewisteBerichten = targets.filter((id) => !gearchiveerd.has(id));
+
+        // Uit de inbox gehaald: kaart archiveren (onder Verwerkt) en de
+        // berichten bewaren, zodat je de mail nog kunt openen. Nooit wissen.
+        const gearchiveerdeThreads = [
+          ...new Set(
+            stored.filter((rij) => gearchiveerdeBerichten.includes(rij.message_id)).map((rij) => rij.thread_id),
+          ),
+        ].filter((id) => !archived.has(id) && !bewaard.threads.has(id));
+        if (gearchiveerdeThreads.length > 0) await markArchivedByAgent(gearchiveerdeThreads);
+
+        // Ook mail die in Gmail in de prullenbak belandde, bewaren we in de
+        // app: archiveren dus, nooit wissen. Wissen gebeurt alleen via de
+        // verwijderknop in de app.
+        const gewisteThreads = [
+          ...new Set(
+            stored.filter((rij) => gewisteBerichten.includes(rij.message_id)).map((rij) => rij.thread_id),
+          ),
+        ].filter((id) => !archived.has(id) && !bewaard.threads.has(id));
+        if (gewisteThreads.length > 0) await markArchivedByAgent(gewisteThreads);
         if (purchases.size > 0) await markArchivedByAgent([...purchases]);
         removed += targets.length;
       }

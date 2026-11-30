@@ -590,6 +590,11 @@ export async function syncStep(
   let imported = 0;
   let error: string | undefined;
 
+  // Eerst kijken welke threads jij al beantwoord hebt. Dat moet vóór het
+  // opruimen: anders wordt een beantwoorde thread verwijderd (Gmail archiveert
+  // hem bij de eerste stap) in plaats van als afgehandeld te blijven staan.
+  const answered = await applyAnsweredThreads(userId, refreshToken, ownerEmail).catch(() => ({ archived: 0, reopened: 0 }));
+
   // First bring the store in line with Gmail: mail that was archived or
   // deleted elsewhere disappears before anything new is imported.
   const reconcile = await reconcileGmailHistory(userId, refreshToken).catch(() => null);
@@ -611,7 +616,6 @@ export async function syncStep(
   // Berichten van vóór de HTML-opslag misten hun inhoud; die halen we bij.
   await backfillHtmlBodies(userId, refreshToken).catch(() => 0);
   imported += sentImported;
-  const answered = await applyAnsweredThreads(userId, refreshToken, ownerEmail).catch(() => ({ archived: 0, reopened: 0 }));
 
   const triage = await triageStep(userId, ownerEmail);
   if (!triage.ok && !error) error = triage.error;

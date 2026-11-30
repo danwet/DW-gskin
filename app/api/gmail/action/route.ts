@@ -108,7 +108,7 @@ export async function POST(request: Request) {
     await applyArchiveCleanup({ conversationId, action, messageIds: ids, assessment, keepSnapshot: true });
     // Bij archiveren blijft de kaart bestaan (voor Afgehandeld); de berichtrijen
     // mogen weg, want de kaart zelf houdt de inhoud.
-    await purgeMessages(user.id, ids);
+    await purgeMessages(user.id, ids, { doorGebruiker: true });
   } catch (error) {
     cleanupError = error instanceof Error ? error.message : "Opruimen mislukt.";
   }

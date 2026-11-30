@@ -2,6 +2,7 @@ import { sessionUser, unauthorized } from "@/lib/api-auth";
 import {
   markHandled,
   metFeiten,
+  readDeletedMails,
   readMeta,
   readStateOnce,
   saveConversation,
@@ -20,6 +21,7 @@ import { herstelTegenpartijen } from "@/lib/agent/counterparty-heal";
 import { gmailRefreshTokenState } from "@/lib/gmail/connection";
 import { refreshGoogleAccessToken } from "@/lib/google-token";
 import { getSyncProgress, type SyncProgress } from "@/lib/gmail/sync";
+import { laatsteAfzenderPerThread } from "@/lib/gmail/store";
 
 export const dynamic = "force-dynamic";
 
@@ -109,8 +111,25 @@ export async function GET() {
 
       const metTegenpartij = await vulTegenpartij(user.id, items, connection?.email);
 
+      // Is jouw bericht het laatste in de thread, dan is de mail afgehandeld:
+      // de kaart verdwijnt meteen uit Focus en staat onder Afgehandeld. Het
+      // archiveren in Gmail volgt bij de volgende sync; komt er daarna weer een
+      // bericht van de ander, dan valt de kaart terug in Focus.
+      const laatsteBericht = await laatsteAfzenderPerThread(user.id).catch(() => null);
+      if (laatsteBericht) {
+        for (const item of metTegenpartij) {
+          if (item.archivedAt || item.savedAt || item.handledByUser) continue;
+          const laatste = laatsteBericht.get(item.conversationId);
+          if (!laatste) continue;
+          if (laatste.fromEmail.trim().toLowerCase() !== user.email) continue;
+          item.archivedAt = laatste.receivedAt;
+          item.userReplied = true;
+        }
+      }
+
       return Response.json({
         items: metTegenpartij,
+        verwijderd: await readDeletedMails().catch(() => []),
         pending: [],
         progress,
         meta,
@@ -131,6 +150,7 @@ export async function GET() {
     const items = rawItems;
     return Response.json({
       items,
+      verwijderd: await readDeletedMails().catch(() => []),
       pending: [],
       progress: null,
       meta: latestMeta,

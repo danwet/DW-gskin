@@ -279,6 +279,24 @@ export async function storedMessageText(userId: string, messageId: string): Prom
 
 export type StoredMessageKey = { message_id: string; thread_id: string };
 
+/** Wie stuurde het laatste bericht van elke thread? Bepaalt of jij al antwoord gaf. */
+export async function laatsteAfzenderPerThread(
+  userId: string,
+): Promise<Map<string, { fromEmail: string; receivedAt: string }>> {
+  const supabase = await dbClient();
+  const { data } = await supabase
+    .from("dw_gmail_messages")
+    .select("thread_id, from_email, received_at")
+    .eq("user_id", userId)
+    .order("received_at", { ascending: true });
+  const laatste = new Map<string, { fromEmail: string; receivedAt: string }>();
+  for (const row of (data ?? []) as { thread_id: string; from_email: string | null; received_at: string }[]) {
+    // Oplopend gesorteerd: de laatste rij per thread wint.
+    laatste.set(row.thread_id, { fromEmail: row.from_email ?? "", receivedAt: row.received_at });
+  }
+  return laatste;
+}
+
 export async function listStoredMessages(userId: string): Promise<StoredMessageKey[]> {
   const supabase = await dbClient();
   const { data } = await supabase.from("dw_gmail_messages").select("message_id, thread_id").eq("user_id", userId);
@@ -289,7 +307,15 @@ export async function listStoredMessages(userId: string): Promise<StoredMessageK
  * Deletes messages that no longer exist (or left the inbox) and returns the
  * conversations that ended up empty, so their cards can go too.
  */
-export async function purgeMessages(userId: string, messageIds: string[]): Promise<string[]> {
+export async function purgeMessages(
+  userId: string,
+  messageIds: string[],
+  opts?: { doorGebruiker?: boolean },
+): Promise<string[]> {
+  if (!opts?.doorGebruiker) {
+    console.warn("purgeMessages geweigerd: alleen de verwijderknop mag berichten wissen.", messageIds);
+    return [];
+  }
   if (messageIds.length === 0) return [];
   const supabase = await dbClient();
 
