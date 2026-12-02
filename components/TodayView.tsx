@@ -631,11 +631,13 @@ function ShipmentsPanel({
   // Payment confirmations sit in the same panel, grouped per supplier so a
   // second receipt shows as "Leverancier (2)".
   const payments = new Map<string, { supplier: string; count: number; receivedAt: string; amount?: number }>();
+  // Betaalbevestigingen blijven een dag extra staan: een betaling die 's nachts
+  // vóór 05:00 binnenkomt hoort bij de dag ervoor en zou anders meteen uit het
+  // paneel vallen.
+  const startOfPaymentWindow = startOfToday.getTime() - 24 * 60 * 60 * 1000;
   for (const item of items) {
     if (!item.payment) continue;
-    // Een betaalbevestiging hoort bij de dag dat hij binnenkwam: na de wissel
-    // om 05:00 valt hij uit het paneel én uit het bedrag.
-    if (Date.parse(item.receivedAt) < startOfToday.getTime()) continue;
+    if (Date.parse(item.receivedAt) < startOfPaymentWindow) continue;
     const key = item.payment.supplier.toLowerCase();
     const existing = payments.get(key);
     if (existing) {

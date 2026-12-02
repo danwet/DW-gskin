@@ -678,8 +678,26 @@ function useInboxState() {
   // geen verwijdering (dat was een oude fout die archiveren als verwijderen
   // opschreef). Die regels vallen hier vanzelf weg.
   const bestaandeIds = new Set(items.map((item) => item.conversationId));
-  const verwijderdVandaag: { item: MailAssessment; uitkomst: string; at: string }[] = verwijderd
+  // De server weet wat er op elk apparaat verwijderd is; de browserlijst is de
+  // spiegel van dit apparaat. Samen geven ze het volledige beeld, zodat een mail
+  // die je op je telefoon weggooide hier ook als "Verwijderd" staat.
+  const verwijderdAlles = [
+    ...verwijderdeMails.map((regel) => ({
+      conversationId: regel.conversationId,
+      from: regel.from,
+      subject: regel.subject ?? "",
+      at: regel.at,
+    })),
+    ...verwijderd,
+  ];
+  const gezienVerwijderd = new Set<string>();
+  const verwijderdVandaag: { item: MailAssessment; uitkomst: string; at: string }[] = verwijderdAlles
     .filter((regel) => Date.parse(regel.at) >= dagStart && !bestaandeIds.has(regel.conversationId))
+    .filter((regel) => {
+      if (gezienVerwijderd.has(regel.conversationId)) return false;
+      gezienVerwijderd.add(regel.conversationId);
+      return true;
+    })
     .map((regel) => ({
       item: { conversationId: regel.conversationId, from: regel.from, subject: regel.subject } as MailAssessment,
       uitkomst: "Verwijderd",
