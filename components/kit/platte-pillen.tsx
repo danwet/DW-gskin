@@ -63,7 +63,7 @@ export function PlattePillen<T extends string>({
               // je hetzelfde glas (pil-glas) in plaats van een eigen dekkende pil.
               "pil-glas",
               actief
-                ? "text-[var(--ink)] md:bg-[var(--pil-actief)] md:text-[var(--pil-actief-ink)]"
+                ? "text-[var(--ink)] max-md:text-[var(--pil-actief-ink)] md:bg-[var(--pil-actief)] md:text-[var(--pil-actief-ink)]"
                 : "text-[var(--muted)] hover:text-[var(--ink)] md:bg-[var(--pil-rust)]",
             )}
           >

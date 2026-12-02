@@ -1275,6 +1275,11 @@ html.glas-safari .glas-balk {
       color-mix(in srgb, var(--page) calc(var(--glas-dekking, 0.7) * 100%), transparent)
     );
   }
+  /* Licht: de actieve keuze is een zwarte pil, zoals op desktop. In het donker
+     blijft het glas. */
+  html:not(.dark) .pil-glas[data-actief="true"] {
+    background-color: var(--pil-actief);
+  }
 
   /* Licht: achtergrond, rand én inhoud krijgen dezelfde overgang, zodat alles
      als één beweging verkleurt. De rand liep eerst een frame achter op de
