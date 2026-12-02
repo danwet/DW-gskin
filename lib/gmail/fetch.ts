@@ -318,14 +318,19 @@ export async function fetchGmailMessage(accessToken: string, id: string): Promis
 
 /** One page of the inbox, newest first (Gmail returns newest first by default). */
 /** Onze eigen antwoorden, zodat een thread compleet is in de app. */
-/** Alles van de laatste dagen, ook wat al gearchiveerd is. */
+/**
+ * Alles van de laatste dagen wat nog in de inbox staat. `in:inbox` is
+ * essentieel: zonder dat filter komt mail die je in de prullenbak gooide of
+ * archiveerde hier opnieuw binnen, en staat de kaart even later weer in de
+ * lijst.
+ */
 export async function listGmailRecent(
   accessToken: string,
   options: { days?: number; maxResults?: number } = {},
 ): Promise<GmailListPage> {
   const params = new URLSearchParams({
     maxResults: String(options.maxResults ?? 25),
-    q: `newer_than:${options.days ?? 3}d`,
+    q: `in:inbox newer_than:${options.days ?? 3}d`,
   });
   const response = await fetch(`${GMAIL_API}/messages?${params.toString()}`, {
     headers: { Authorization: `Bearer ${accessToken}` },

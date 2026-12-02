@@ -56,6 +56,11 @@ export async function POST(request: Request) {
     // De berichtrijen zijn al eens opgeruimd (bijvoorbeeld omdat de mail in
     // Gmail al gearchiveerd was). Er valt niets meer te verplaatsen, maar de
     // kaart hoort wel gewoon weg te gaan in plaats van een fout te geven.
+    // Onthoud het gesprek als verborgen: anders haalt de recente import hem uit
+    // de prullenbak weer binnen en staat de kaart even later opnieuw in de lijst.
+    await rememberHiddenMessages(
+      [assessment?.sourceMessageId, conversationId].filter((id): id is string => Boolean(id)),
+    ).catch(() => null);
     await applyArchiveCleanup({
       conversationId,
       action,
