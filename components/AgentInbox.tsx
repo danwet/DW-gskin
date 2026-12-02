@@ -141,6 +141,17 @@ let inboxCache: InboxCache | null = null;
 
 /** Verwijderde mails van de lopende dag, zodat het notificatievenster ze kan tonen. */
 const VERWIJDERD_KEY = "dw-verwijderd";
+
+/**
+ * Het notificatiecentrum gaat over de kalenderdag: wat er vandaag binnenkwam.
+ * De focus-tabs en de snooze gebruiken de logische dag (05:00); dit overzicht
+ * laat gewoon alles van vandaag zien, ook wat na middernacht binnenkwam.
+ */
+function startVanVandaag(): number {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  return start.getTime();
+}
 type Verwijderd = { conversationId: string; from: string; subject: string; at: string };
 
 function leesVerwijderd(): Verwijderd[] {
@@ -609,7 +620,7 @@ function useInboxState() {
       // achtergrond verwerkt en hebben hun eigen status.
       .filter((item) => !item.shipment && !item.purchase && !item.payment)
       .filter((item) => !item.archivedAt && !item.savedAt)
-      .filter((item) => Date.parse(item.receivedAt) >= startOfLogicalDay().getTime())
+      .filter((item) => Date.parse(item.receivedAt) >= startVanVandaag())
       .filter((item) => item.receivedAt > notif.since!)
       .filter((item) => !notif.read.includes(item.conversationId))
       .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
@@ -629,9 +640,8 @@ function useInboxState() {
   // Wat er met eerder binnengekomen mail is gebeurd, voor het grijze deel van
   // het notificatievenster. Bestellingen slaan we over: die worden op de
   // achtergrond afgehandeld en hebben al hun eigen status.
-  const dagStart = startOfLogicalDay().getTime();
+  const dagStart = startVanVandaag();
   const recent = items
-    .filter((item) => !item.shipment && !item.purchase && !item.payment)
     .map((item) => {
       const at = item.paidAt ?? item.handledAt ?? item.archivedAt ?? item.updatedAt ?? item.receivedAt;
       // Zo concreet mogelijk: wat er met de mail is gebeurd, niet "afgehandeld".
@@ -658,9 +668,8 @@ function useInboxState() {
     })
     .filter(
       (regel) =>
-        (regel.uitkomst || !regel.item.archivedAt) &&
         Date.parse(regel.item.receivedAt) >= dagStart &&
-        (!notif.since || regel.item.receivedAt <= notif.since || notif.read.includes(regel.item.conversationId)),
+        !newItems.some((nieuw) => nieuw.conversationId === regel.item.conversationId),
     )
     .sort((a, b) => Date.parse(b.item.receivedAt) - Date.parse(a.item.receivedAt));
 
@@ -757,7 +766,7 @@ function useInboxState() {
             !item.shipment &&
             !item.purchase &&
             !item.payment &&
-            Date.parse(item.receivedAt) >= startOfLogicalDay().getTime(),
+            Date.parse(item.receivedAt) >= startVanVandaag(),
         )
         .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt)),
       newItems,

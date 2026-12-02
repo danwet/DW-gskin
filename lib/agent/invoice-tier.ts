@@ -1,3 +1,4 @@
+import { startOfLogicalDay } from "../day-boundary";
 import type { InvoiceAssessment } from "./types";
 
 /**
@@ -24,7 +25,8 @@ export function invoiceTier(
   if (!match) return "moet";
   // Vergelijk kalenderdagen, geen uren: op de dag zelf telt de volle dag mee.
   const dueDay = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).getTime();
-  const today = new Date(nowMs).setHours(0, 0, 0, 0);
+  // De dag verspringt om 05:00, niet om middernacht.
+  const today = startOfLogicalDay(new Date(nowMs)).getTime();
   const days = Math.round((dueDay - today) / 86_400_000);
   return days <= TIER_WINDOW_DAYS ? "moet" : "mag";
 }

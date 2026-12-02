@@ -1,3 +1,4 @@
+import { shiftToLogicalDay } from "../day-boundary";
 import type { MailAssessment } from "./types";
 
 export type UrgencyTone = "red" | "orange" | "yellow" | "blue" | "green" | "grey";
@@ -76,7 +77,9 @@ export function urgencyFor(
   const deadline =
     parseDeadline(assessment.deadline) ??
     (vraagtBetaling ? parseDeadline(invoice?.dueDate ?? null) : null);
-  const today = startOfDayInZone(timeZone, now);
+  // De dag verspringt om 05:00: schuif het moment terug voordat we de
+  // kalenderdag in de tijdzone bepalen.
+  const today = startOfDayInZone(timeZone, shiftToLogicalDay(now));
 
   // Bij bewaren heeft het model gezegd of het gesprek klaar is of dat er nog
   // iets wacht; dat is dan de boodschap van de pil.

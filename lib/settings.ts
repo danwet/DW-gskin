@@ -137,6 +137,8 @@ export function orderByCheckState<T extends { id: string }>(
     .map(({ item }) => item);
 }
 
+import { DAY_ROLLOVER_HOUR } from "@/lib/day-boundary";
+
 export type SnoozeLabel = "1 day" | "3 days" | "One week" | "Two weeks" | "One month";
 
 export const SNOOZE_CHOICES: SnoozeLabel[] = ["1 day", "3 days", "One week", "Two weeks", "One month"];
@@ -148,8 +150,8 @@ export function snoozeUntil(label: SnoozeLabel, now = new Date()): string {
   else if (label === "One week") end.setDate(end.getDate() + 7);
   else if (label === "Two weeks") end.setDate(end.getDate() + 14);
   else end.setMonth(end.getMonth() + 1);
-  // Ends in the morning, so a snooze never expires in the middle of the night.
-  end.setHours(6, 0, 0, 0);
+  // Eindigt bij de dagrens van 05:00, zodat een snooze nooit midden in de nacht afloopt.
+  end.setHours(DAY_ROLLOVER_HOUR, 0, 0, 0);
   return end.toISOString();
 }
 

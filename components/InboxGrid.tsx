@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { subscribeFocusTab } from "@/lib/focus-tab";
 import { orderNewestFirst, urgencyFor, type UrgencyTone } from "@/lib/agent/urgency";
 import { sorteerOpUrgentie } from "@/lib/agent/sorteer";
+import { startOfLogicalDay } from "@/lib/day-boundary";
 import { invoiceTier } from "@/lib/agent/invoice-tier";
 import { cardTier, focusTabFor } from "@/lib/agent/focus-tab";
 import { deadlineIsNow, deadlineTier } from "@/lib/agent/deadline-tier";
@@ -1167,10 +1168,9 @@ export function InboxModal({
 
   const snoozeTomorrow = () => {
     if (!onSnooze || !nextTier) return;
-    // A snooze ends in the morning, not at midnight: 06:00.
-    const until = new Date();
+    // Een snooze eindigt bij de dagrens van 05:00, niet om middernacht.
+    const until = startOfLogicalDay();
     until.setDate(until.getDate() + 1);
-    until.setHours(6, 0, 0, 0);
     onSnooze(item, until.toISOString(), nextTier);
     onClose();
   };

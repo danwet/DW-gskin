@@ -12,11 +12,15 @@ export function shiftToLogicalDay(now = new Date()): Date {
   return shifted;
 }
 
-/** Midnight of the current logical day, in local time. */
+/**
+ * Het begin van de logische dag: 05:00 lokale tijd, niet middernacht. Vóór
+ * 05:00 hoort het moment nog bij de dag van gisteren.
+ */
 export function startOfLogicalDay(now = new Date()): Date {
-  const shifted = shiftToLogicalDay(now);
-  shifted.setHours(0, 0, 0, 0);
-  return shifted;
+  const start = new Date(now);
+  start.setHours(DAY_ROLLOVER_HOUR, 0, 0, 0);
+  if (start.getTime() > now.getTime()) start.setDate(start.getDate() - 1);
+  return start;
 }
 
 /** True when the given moment falls in the current logical day. */

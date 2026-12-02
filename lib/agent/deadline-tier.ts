@@ -1,3 +1,4 @@
+import { startOfLogicalDay } from "../day-boundary";
 import { TIER_WINDOW_DAYS } from "./invoice-tier";
 
 /**
@@ -10,7 +11,8 @@ export function dagenTotDeadline(deadline: string | null | undefined, nowMs: num
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(deadline ?? "");
   if (!match) return null;
   const dag = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).getTime();
-  const vandaag = new Date(nowMs).setHours(0, 0, 0, 0);
+  // De dag verspringt om 05:00, niet om middernacht.
+  const vandaag = startOfLogicalDay(new Date(nowMs)).getTime();
   return Math.round((dag - vandaag) / 86_400_000);
 }
 
