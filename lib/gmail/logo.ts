@@ -16,7 +16,14 @@ export function extractLogoUrl(
   const candidates: Candidate[] = [];
 
   images.forEach((tag, index) => {
-    const src = /src\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1]?.trim();
+    // Gmail geeft src soms zonder aanhalingstekens terug
+    // (<img src=https://…>); die vielen voorheen buiten de boot.
+    const src =
+      /src\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>"']+))/i
+        .exec(tag)
+        ?.slice(1)
+        .find((waarde) => waarde !== undefined)
+        ?.trim();
     if (!src || !/^https?:\/\//i.test(src)) return;
 
     const alt = /alt\s*=\s*["']([^"']*)["']/i.exec(tag)?.[1] ?? "";

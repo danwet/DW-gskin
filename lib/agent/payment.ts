@@ -16,13 +16,15 @@ const CONFIRMATION =
 const CONFIRMATION_LOOSE = /betaling[^\n]{0,40}?(voltooid|ontvangen|verwerkt|geslaagd)/i;
 
 const PAID_TO =
-  /(?:betaling aan|betaald aan|payment to|paid to|ontvangen van|verzonden naar)\s+([A-Z0-9][^\n]{1,70})/i;
+  /(?:betaling aan|betaald aan|payment to|paid to|ontvangen van|verzonden naar|applied to)\s+([A-Z0-9][^\n]{1,70})/i;
 
 /** Strips the noise a receipt puts around the merchant name. */
 function cleanSupplier(value: string): string {
   return value
     .replace(/\s+is\s+voltooid.*$/i, "")
     .replace(/\s+(voor|for)\s+.*$/i, "")
+    .replace(/\s+on\s+[A-Za-z]{3,9}\s+\d{1,2}(?:,\s*\d{4})?.*$/i, "")
+    .replace(/&amp;/gi, "&")
     .replace(/["“”]/g, "")
     .trim()
     .slice(0, 60);
