@@ -883,6 +883,32 @@ document.addEventListener("click", function (event) {
   event.preventDefault();
   window.open(href, "_blank", "noopener,noreferrer");
 }, true);
+// Scrollen binnen de preview gaat naar het scrollvlak van de app: de iframe
+// zelf is zo hoog als de mail en scrollt dus niet.
+(function () {
+  function stuur(dy) {
+    if (!dy) return;
+    if (parent) parent.postMessage({ dw: "mail-scroll", dy: dy }, "*");
+  }
+  document.addEventListener("wheel", function (event) {
+    if (!event.deltaY) return;
+    stuur(event.deltaY);
+    event.preventDefault();
+  }, { passive: false });
+  var laatste = null;
+  document.addEventListener("touchstart", function (event) {
+    laatste = event.touches && event.touches[0] ? event.touches[0].clientY : null;
+  }, { passive: true });
+  document.addEventListener("touchmove", function (event) {
+    if (laatste == null) return;
+    var y = event.touches && event.touches[0] ? event.touches[0].clientY : laatste;
+    stuur(laatste - y);
+    laatste = y;
+    event.preventDefault();
+  }, { passive: false });
+  document.addEventListener("touchend", function () { laatste = null; }, { passive: true });
+  document.addEventListener("touchcancel", function () { laatste = null; }, { passive: true });
+})();
 </script>`;
   const pas = `<style>
 html, body { max-width: 100%; overflow-x: hidden; }
@@ -1071,8 +1097,14 @@ export function InboxModal({
   const [previewAfmeldUrl, setPreviewAfmeldUrl] = useState<string | null>(null);
   useEffect(() => {
     const bij = (event: MessageEvent) => {
-      const data = event.data as { dw?: string; hoogte?: number } | null;
-      if (!data || data.dw !== "mail-hoogte" || typeof data.hoogte !== "number") return;
+      const data = event.data as { dw?: string; hoogte?: number; dy?: number } | null;
+      if (!data) return;
+      if (data.dw === "mail-scroll") {
+        const scroller = previewScrollerRef.current;
+        if (scroller && typeof data.dy === "number") scroller.scrollTop += data.dy;
+        return;
+      }
+      if (data.dw !== "mail-hoogte" || typeof data.hoogte !== "number") return;
       setPreviewHoogte(Math.min(8000, Math.max(220, Math.ceil(data.hoogte))));
     };
     window.addEventListener("message", bij);
@@ -1085,6 +1117,8 @@ export function InboxModal({
   // eroverheen in plaats van een eigen scrollvak in de iframe (dat werkt op
   // mobiel niet).
   const [previewHoogte, setPreviewHoogte] = useState(440);
+  /** Het scrollvlak van de preview; daar landen de scrollberichten uit de mail. */
+  const previewScrollerRef = useRef<HTMLDivElement | null>(null);
   // Eerste versie van de handtekening, één keer vastgelegd voor het bewerkbare
   // vlak; daarna bepaalt de browser de inhoud.
   const [beginHandtekening, setBeginHandtekening] = useState("");
@@ -1403,13 +1437,18 @@ export function InboxModal({
               // Vast venster met een eigen scrollvlak: de mail zelf scrollt niet
               // (dat werkt op mobiel niet), wij scrollen de iframe.
               <div className="relative mx-auto mt-2 h-[440px] w-full md:w-[90%]">
-                <div className="h-full w-full overflow-y-auto rounded-2xl border border-[var(--line)] bg-white">
+                <div
+                  ref={previewScrollerRef}
+                  className="h-full w-full overflow-y-auto overscroll-contain rounded-2xl border border-[var(--line)] bg-white"
+                >
                   <iframe
                     title={`Nieuwsbrief: ${item.subject}`}
                     srcDoc={previewHtml}
                     sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
                     scrolling="no"
-                    style={{ height: previewHoogte, pointerEvents: "none" }}
+                    // Na de eerste klik is de mail zelf aanklikbaar (links openen
+                    // in de browser); scrollen geeft de iframe door aan ons vlak.
+                    style={{ height: previewHoogte, pointerEvents: previewActief ? "auto" : "none" }}
                     className="w-full"
                   />
                 </div>
