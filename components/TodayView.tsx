@@ -87,6 +87,20 @@ function GmailNotice() {
  * mails (reminder, final notice) must not fill the overview twice. The newest
  * message wins.
  */
+/**
+ * Dezelfde factuur in meerdere mails (origineel + herinnering): de nieuwste
+ * mail wint, maar wat die mail niet noemt (zoals het IBAN voor de betaal-QR)
+ * vullen we aan uit de andere mail over dezelfde factuur.
+ */
+function voegFactuurSamen(nieuw: MailAssessment, oud: MailAssessment): MailAssessment {
+  if (!oud.invoice) return nieuw;
+  const samen = { ...oud.invoice } as unknown as Record<string, unknown>;
+  for (const [sleutel, waarde] of Object.entries(nieuw.invoice ?? {})) {
+    if (waarde !== undefined && waarde !== null && waarde !== "") samen[sleutel] = waarde;
+  }
+  return { ...nieuw, invoice: samen as unknown as MailAssessment["invoice"] };
+}
+
 function dedupeInvoices(items: MailAssessment[]): MailAssessment[] {
   const byInvoice = new Map<string, number>();
   const out: MailAssessment[] = [];
@@ -107,10 +121,12 @@ function dedupeInvoices(items: MailAssessment[]): MailAssessment[] {
       out.push(item);
       continue;
     }
-    // Same invoice seen before: keep whichever message is newer.
-    if (Date.parse(item.receivedAt) > Date.parse(out[existingIndex].receivedAt)) {
-      out[existingIndex] = item;
-    }
+    // Same invoice seen before: keep whichever message is newer, met de
+    // ontbrekende factuurgegevens uit de andere mail erbij.
+    const bestaand = out[existingIndex];
+    const nieuwer = Date.parse(item.receivedAt) > Date.parse(bestaand.receivedAt) ? item : bestaand;
+    const ouder = nieuwer === item ? bestaand : item;
+    out[existingIndex] = voegFactuurSamen(nieuwer, ouder);
   }
   return out;
 }
