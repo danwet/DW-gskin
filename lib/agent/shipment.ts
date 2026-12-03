@@ -2,17 +2,38 @@ import "server-only";
 
 import type { InboundMessage, ShipmentInfo } from "./types";
 
-const SHIPMENT_MARKER = /track & trace|tracking|track(?:ing)?nummer|pakket|parcel|verzonden|onderweg|geleverd|bezorgd|delivered|shipped|dispatched|in transit|shipment|vervoerder|carrier|bezorging|levering|order bevestigd|orderbevestiging|order confirmed/i;
-// Een order herken je aan een nummer, niet aan het woord alleen: "in order to"
-// of "support packages" is geen zending.
-const ORDER_MARKER = /(?:bestel|order|tracking|track & trace|zendings)\s*(?:nummer|number|nr\.?|id|code)?\s*[:#]?\s*[A-Z0-9][A-Z0-9-]{3,}|order\s*#|bestelnummer|ordernummer|track & trace/i;
+const CARRIERS = /(?:postnl|dhl|dpd|ups|fedex|gls|bpost|postnord|royal mail|usps|evri|hermes|chronopost|colis)/i;
+/** Een nieuwsbrief is geen zending, ook niet als er "onderweg" in staat. */
+const NEWSLETTER = /unsubscribe|uitschrijven|afmelden|nieuwsbrief|newsletter|mailpoet|voorkeuren|preferences|list-unsubscribe/i;
+/** Een pakketwoord alleen zegt weinig; het moet met een bezorgstatus samengaan. */
+const PARCEL_WORD = /\b(?:pakket|parcel|zending|shipment|track & trace|tracktrace)\b/i;
+const TRACKING_NUMBER = /\b(?:3S[A-Z0-9]{10,}|JJD[0-9]{10,}|1Z[A-Z0-9]{10,}|[A-Z]{2}\d{9}[A-Z]{2})\b/;
+const TRACKING_WORD = /\btrack(?:ing)?(?:nummer|code)?\b|\btrack & trace\b|\bbarcode\b/i;
+const DELIVERY_PHRASE =
+  /(?:(?:je|jouw|uw|de)\s+(?:pakket|bestelling|zending|order)\s+(?:is|wordt|was)?[^\n]{0,40}?(?:onderweg|verzonden|verstuurd|bezorgd|geleverd|afgeleverd|aangekomen))|(?:(?:order|bestelling)\s+(?:is\s+|wordt\s+)?(?:verzonden|verstuurd|shipped|dispatched))|(?:out for delivery|in transit|afgeleverd op|bezorgd op|geleverd op|delivered on|shipped on)/i;
+const ORDER_CONFIRMED =
+  /(?:(?:order|bestelling|aankoop)\s+(?:is\s+|wordt\s+)?bevestigd)|(?:orderbevestiging|order confirmation)|(?:bedankt voor (?:je|uw) (?:bestelling|aankoop))|(?:we hebben (?:je|uw) bestelling (?:ontvangen|in behandeling))/i;
 
-export function isShipmentRelated(message: InboundMessage): boolean {
-  const text = `${message.subject ?? ""}\n${message.snippet ?? ""}\n${message.body ?? ""}`;
-  return SHIPMENT_MARKER.test(text) && ORDER_MARKER.test(text);
+/** URL's weg: mailkoppelingen en afbeeldingsnamen bevatten "track" en datums. */
+export function zonderUrls(text: string): string {
+  return text.replace(/https?:\/\/[^\s)<>"']+/gi, " ").replace(/\bwww\.[^\s)<>"']+/gi, " ");
 }
 
-const CARRIERS = /(?:postnl|dhl|dpd|ups|fedex|gls|bpost|postnord|royal mail|usps|evri|hermes|chronopost|colis)/i;
+export function isShipmentRelated(message: InboundMessage): boolean {
+  const text = zonderUrls(`${message.subject ?? ""}\n${message.snippet ?? ""}\n${message.body ?? ""}`);
+  const carrier = CARRIERS.test(text);
+  const tracking = TRACKING_NUMBER.test(text) || TRACKING_WORD.test(text);
+  const parcel = PARCEL_WORD.test(text);
+  const delivery = DELIVERY_PHRASE.test(text);
+  // Een nieuwsbrief is nooit een zending, tenzij er echt een vervoerder of
+  // trackingnummer in staat.
+  if (NEWSLETTER.test(text) && !carrier && !tracking) return false;
+  // Losse woorden ("onderweg", "bestelling", een bedrag) zijn geen bewijs: er
+  // moet een vervoerder, een trackingnummer of een echte bezorgstatus staan.
+  if (tracking || delivery) return true;
+  if (carrier && parcel) return true;
+  return ORDER_CONFIRMED.test(text) && !NEWSLETTER.test(text);
+}
 
 /**
  * Order numbers always contain a digit; a word like "outlook" that follows the
@@ -37,8 +58,16 @@ function orderNumber(text: string): string {
 }
 
 function statusOf(text: string): string {
-  if (/geleverd|bezorgd|afgeleverd|delivered/i.test(text)) return "Geleverd";
-  if (/onderweg|in transit|onderweg naar|aangekomen op|arrived at|customs|douane|airport|luchthaven/i.test(text)) return "Onderweg";
+  // "Wordt vandaag bezorgd" is nog onderweg; alleen een voltooide bezorging is
+  // "Geleverd".
+  if (
+    /(?:is|werd|zijn|was)\s+(?:af)?geleverd|afgeleverd\b|(?:is|zijn)\s+bezorgd\b|bezorgd\s+(?:op|bij)\b|delivered\s+(?:on|at)\b|\bdelivered\b/i.test(
+      text,
+    )
+  ) {
+    return "Geleverd";
+  }
+  if (/(?:wordt|worden)\s+(?:vandaag|morgen|vanmiddag|nu)?\s*(?:bezorgd|geleverd)|out for delivery|onderweg|in transit|aangekomen op|arrived at|customs|douane|airport|luchthaven/i.test(text)) return "Onderweg";
   if (/order bevestigd|orderbevestiging|order confirmed|bedankt voor je bestelling|we hebben je bestelling|je bestelling is geplaatst/i.test(text)) {
     return "Order bevestigd";
   }
@@ -52,6 +81,9 @@ function carrier(text: string): string {
 }
 
 function deliveredAt(text: string): string {
+  // Alleen een datum bij een echte bezorging; anders komt de datum uit een
+  // bestandsnaam of een link.
+  if (!/(?:afgeleverd|bezorgd|geleverd|delivered|bezorgdatum|leverdatum)/i.test(text)) return "";
   const candidates = text.match(/\d{1,2}[-/.]\d{1,2}[-/.]20\d{2}|20\d{2}[-/.]\d{1,2}[-/.]\d{1,2}/g) ?? [];
   for (const candidate of candidates) {
     const iso = candidate.replace(/[/.]/g, "-");
@@ -109,7 +141,7 @@ function locationOf(text: string): string {
 
 export function detectShipment(message: InboundMessage): ShipmentInfo | null {
   if (!isShipmentRelated(message)) return null;
-  const text = `${message.subject ?? ""}\n${message.body ?? ""}\n${message.snippet ?? ""}`;
+  const text = zonderUrls(`${message.subject ?? ""}\n${message.body ?? ""}\n${message.snippet ?? ""}`);
   const international = internationalOf(text);
   const shipment: ShipmentInfo = {
     supplier: message.from || "Onbekend",
