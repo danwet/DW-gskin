@@ -339,6 +339,10 @@ async function archiveProcessedOrders(userId: string, refreshToken: string): Pro
     (item) =>
       item.mailbox === "gmail" &&
       !item.archivedAt &&
+      // Een nieuwsbrief is nooit een orderstatus: die mag nooit automatisch
+      // gearchiveerd worden, ook niet als er toevallig een zendingsveld op staat.
+      !item.unsubscribe &&
+      item.category !== "newsletter" &&
       ((Boolean(item.shipment || item.payment) && item.classification === "info") ||
         // Een aankoopbewijs is verwerkt zodra het in Bestellingen staat; alleen
         // iets dat nog aandacht vraagt blijft in de inbox.
