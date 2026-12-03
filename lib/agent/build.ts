@@ -112,6 +112,21 @@ export function amountFromInvoiceText(text: string): number | null {
   }
 }
 
+/** Staat dit bedrag echt in de tekst? Zo niet, dan is het een verzinsel. */
+export function amountAppearsInText(amount: number, text: string): boolean {
+  if (!Number.isFinite(amount) || amount <= 0 || !text) return false;
+  const euro = Math.trunc(Math.abs(amount));
+  const cents = Math.round((Math.abs(amount) - euro) * 100);
+  const euroPatroon = String(euro).replace(/\B(?=(\d{3})+(?!\d))/g, "[.\\s\u00a0]?");
+  const centen = String(cents).padStart(2, "0");
+  // "717,72", "717.72", "1.234,56" en "1 234,56" moeten allemaal tellen.
+  if (new RegExp(`(?:^|[^\\d])${euroPatroon}[.,]${centen}(?![\\d])`).test(text)) return true;
+  // Een heel bedrag zonder centen telt alleen met een munteenheid ernaast,
+  // anders zou een factuur- of klantnummer als bedrag doorgaan.
+  if (cents !== 0) return false;
+  return new RegExp(`(?:€|eur|euro)\\s*${euroPatroon}(?![\\d.,])|${euroPatroon}\\s*(?:€|eur|euro)(?![\\w])`, "i").test(text);
+}
+
 /**
  * The account to pay, taken from the attachment. A supplier puts its own
  * account near the payment instructions or in the footer, while the customer's
@@ -381,11 +396,31 @@ export function buildAssessment(
   const singleTotal = singleTotalFromText(invoiceText);
   const attachmentIban = attachmentText ? ibanFromInvoiceText(attachmentText) : null;
 
+  // Het model mag een bedrag alleen doorgeven als het echt in de mail staat:
+  // anders komt er een factuurnummer of iets anders als "te betalen" op de kaart.
+  const tekstVoorBedrag = [
+    latest.subject,
+    latest.snippet,
+    latest.body,
+    ...conversation.flatMap((message) => [message.subject, message.body]),
+  ]
+    .filter((deel): deel is string => Boolean(deel))
+    .join("\n");
+  const nummerCijfers = (draft.invoice?.invoiceNumber ?? "").replace(/\D/g, "");
+  const bedragCijfers = String(draft.invoice?.amount ?? "").replace(/\D/g, "");
+  const bedragIsFactuurnummer = nummerCijfers.length >= 5 && bedragCijfers === nummerCijfers;
+  const modelAmount =
+    draft.invoice?.amount != null &&
+    !bedragIsFactuurnummer &&
+    amountAppearsInText(draft.invoice.amount, tekstVoorBedrag)
+      ? draft.invoice.amount
+      : undefined;
+
   const invoice = draft.invoice
     ? {
         supplier: draft.invoice.supplier || counterparty.from || undefined,
         invoiceNumber: draft.invoice.invoiceNumber || undefined,
-        amount: closing ?? outstanding ?? attachmentAmount ?? singleTotal ?? draft.invoice.amount ?? bodyAmount ?? undefined,
+        amount: closing ?? outstanding ?? attachmentAmount ?? singleTotal ?? modelAmount ?? bodyAmount ?? undefined,
         currency: draft.invoice.currency || undefined,
         iban: draft.invoice.iban || attachmentIban || undefined,
         dueDate: draft.invoice.dueDate ?? (attachmentText ? dueDateFromInvoiceText(attachmentText) : null) ?? undefined,

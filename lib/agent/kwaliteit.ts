@@ -83,6 +83,20 @@ export async function controleerKaarten(limit = 300): Promise<Kwaliteitsverslag>
       }
     }
 
+    // 4. Een factuurnummer is geen bedrag. Het model las "26134502" (het
+    // factuurnummer) als € 26.134.502,00; zo'n bedrag hoort nooit op een kaart.
+    const nummerCijfers = (item.invoice?.invoiceNumber ?? "").replace(/\D/g, "");
+    const bedragCijfers = String(item.invoice?.amount ?? "").replace(/\D/g, "");
+    const onwaarschijnlijkBedrag =
+      item.invoice?.amount != null &&
+      (item.invoice.amount >= 1_000_000 ||
+        (nummerCijfers.length >= 5 && bedragCijfers === nummerCijfers));
+    if (onwaarschijnlijkBedrag && item.invoice) {
+      update.invoice = { ...item.invoice, amount: undefined };
+      gewijzigd = true;
+      voorbeelden.push(`bedrag onwaarschijnlijk: ${item.invoice?.amount} bij ${item.from?.slice(0, 20)}`);
+    }
+
     if (gewijzigd) {
       update.updatedAt = new Date().toISOString();
       aanpassingen.push(update);
