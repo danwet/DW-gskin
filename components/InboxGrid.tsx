@@ -211,8 +211,6 @@ export function InboxGrid({
   const [richting, setRichting] = useState<1 | -1>(1);
   /** Het scrollvlak van de mobiele lijst; op desktop wordt het niet gebruikt. */
   const lijstRef = useRef<HTMLDivElement | null>(null);
-  /** Extra ruimte onder een lange lijst, zodat de inhoud tot in de veilige marge kan scrollen. */
-  const vullerRef = useRef<HTMLDivElement | null>(null);
   // Vangt de klik op die na een veeg volgt, zodat je niet per ongeluk een
   // bericht opent terwijl je alleen van focus wilde wisselen.
   const geveegd = useRef(false);
@@ -300,12 +298,7 @@ export function InboxGrid({
     const herstel = () => {
       main.style.overflow = vorige.overflow;
       main.style.overscrollBehavior = vorige.overscroll;
-      if (lijstRef.current) {
-        lijstRef.current.style.height = "";
-        lijstRef.current.style.marginTop = "";
-        lijstRef.current.style.paddingTop = "";
-      }
-      if (vullerRef.current) vullerRef.current.style.height = "0px";
+      if (lijstRef.current) lijstRef.current.style.height = "";
     };
 
     const meet = () => {
@@ -315,50 +308,15 @@ export function InboxGrid({
         herstel();
         return;
       }
-      // De pagina staat vast; alleen de lijst scrolt. De lijst mag boven de
-      // inhoud van main uitkomen, tot in de veilige marge: main zelf knipt niet
-      // meer af (dat doet #app-inhoud op de schermrand).
+      // De pagina staat vast; alleen de lijst scrolt.
       main.scrollTop = 0;
-      main.style.overflow = "visible";
+      main.style.overflow = "hidden";
       main.style.overscrollBehavior = "none";
       const mainRect = main.getBoundingClientRect();
-      const app = document.getElementById("app-inhoud");
-      const veiligeBoven = app ? Number.parseFloat(getComputedStyle(app).paddingTop) || 0 : 0;
-      // Het scrollvlak loopt van de bovenrand van het scherm tot onderaan, met
-      // evenveel vulling als de kop + selector innemen. Zo begint de lijst op
-      // zijn gewone plek, maar kan hij onder de kop en door de veilige marge
-      // schuiven; het glas heeft dan overal inhoud om te blurren.
-      const bovenkant = mainRect.top - veiligeBoven;
-      const selector = el.previousElementSibling as HTMLElement | null;
-      const selectorMarge =
-        (selector ? Number.parseFloat(getComputedStyle(selector).marginBottom) : 0) || 0;
-      const natuurlijkeTop = selector
-        ? selector.getBoundingClientRect().bottom + selectorMarge
-        : el.getBoundingClientRect().top;
-      const boven = Math.max(0, Math.round(natuurlijkeTop - bovenkant));
-      el.style.marginTop = `${-boven}px`;
-      el.style.paddingTop = `${boven}px`;
-      // Tot onderaan het scherm, dus ook achter de menubalk en door de veilige
-      // marge. De inhoud houdt zelf ruimte voor de balk vrij.
-      el.style.height = `${Math.max(160, Math.round(mainRect.bottom - bovenkant))}px`;
-
-      // Een lijst die onder de kop doorscrollt moet ook echt tot in de veilige
-      // marge kunnen komen; anders blijft die strook een kale pagina-kleur.
-      // Alleen voor lijsten die al scrollen: een korte lijst blijft stil.
-      const inner = el.firstElementChild as HTMLElement | null;
-      const navRuimte = inner ? Number.parseFloat(getComputedStyle(inner).paddingBottom) || 0 : 0;
-      const rijen = inner?.querySelector("ul");
-      const rijenHoogte = rijen ? rijen.getBoundingClientRect().height : 0;
-      const beschikbaarVoorRijen = el.clientHeight - boven - navRuimte;
-      let extra = 0;
-      if (rijenHoogte > beschikbaarVoorRijen + 1) {
-        const huidigeMax = boven + rijenHoogte + navRuimte - el.clientHeight;
-        // Zover dat de bovenste regel tot de bovenrand van het scherm komt;
-        // dan ligt er ook echt inhoud achter de veilige marge.
-        const nodig = boven;
-        extra = Math.max(0, Math.ceil(nodig - huidigeMax));
-      }
-      if (vullerRef.current) vullerRef.current.style.height = `${extra}px`;
+      const top = el.getBoundingClientRect().top;
+      // Het vlak loopt door tot onderaan het scherm, dus ook achter de menubalk
+      // en door de veilige marge. De inhoud houdt zelf ruimte voor de balk vrij.
+      el.style.height = `${Math.max(160, Math.round(mainRect.bottom - top))}px`;
     };
 
     const plan = () => {
@@ -562,9 +520,6 @@ export function InboxGrid({
                 </motion.div>
               </AnimatePresence>
             </div>
-            {/* Alleen gevuld als een lange lijst anders niet tot in de veilige
-                marge kan scrollen. */}
-            <div ref={vullerRef} aria-hidden="true" />
           </div>
           <div className="hidden md:block">
             {activeCards.length === 0 ? (
