@@ -209,6 +209,8 @@ export function InboxGrid({
   const SCHUINHEID = 1.5;
   const tabOrde: (typeof tabs)[number]["id"][] = ["urgent", "later", "info", "declare"];
   const [richting, setRichting] = useState<1 | -1>(1);
+  /** Het scrollvlak van de mobiele lijst; op desktop wordt het niet gebruikt. */
+  const lijstRef = useRef<HTMLDivElement | null>(null);
   // Vangt de klik op die na een veeg volgt, zodat je niet per ongeluk een
   // bericht opent terwijl je alleen van focus wilde wisselen.
   const geveegd = useRef(false);
@@ -282,6 +284,65 @@ export function InboxGrid({
       vlak.removeEventListener("click", klik, true);
     };
   }, []);
+
+  // Mobiel: de pagina zelf scrolt niet meer, alleen de lijst. Daardoor blijft
+  // de selector staan en veert de lijst aan de boven- en onderkant als een
+  // pagina in Safari. Op desktop verandert er niets.
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 767px)");
+    const main = document.querySelector("main");
+    if (!main) return;
+    const vorige = { overflow: main.style.overflow, overscroll: main.style.overscrollBehavior };
+    let frame = 0;
+
+    const herstel = () => {
+      main.style.overflow = vorige.overflow;
+      main.style.overscrollBehavior = vorige.overscroll;
+      if (lijstRef.current) lijstRef.current.style.height = "";
+    };
+
+    const meet = () => {
+      const el = lijstRef.current;
+      if (!el) return;
+      if (!media.matches) {
+        herstel();
+        return;
+      }
+      // De pagina staat vast; alleen de lijst scrolt.
+      main.scrollTop = 0;
+      main.style.overflow = "hidden";
+      main.style.overscrollBehavior = "none";
+      const mainRect = main.getBoundingClientRect();
+      const top = el.getBoundingClientRect().top;
+      // Onderaan de ruimte voor de menubalk laten staan, net als de pagina
+      // zelf al deed: zo blijft de laatste kaart boven de balk zichtbaar.
+      const paddingOnder = Number.parseFloat(getComputedStyle(main).paddingBottom) || 0;
+      el.style.height = `${Math.max(160, Math.round(mainRect.bottom - top - paddingOnder))}px`;
+    };
+
+    const plan = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(meet);
+    };
+    plan();
+    media.addEventListener("change", plan);
+    window.addEventListener("resize", plan);
+    window.addEventListener("orientationchange", plan);
+    void document.fonts?.ready.then(plan).catch(() => undefined);
+    return () => {
+      cancelAnimationFrame(frame);
+      media.removeEventListener("change", plan);
+      window.removeEventListener("resize", plan);
+      window.removeEventListener("orientationchange", plan);
+      herstel();
+    };
+  }, [activeTab, items.length, infoItems.length, declareItems.length]);
+
+  // Een nieuwe focus begint bovenaan, ook als de vorige lijst verder was
+  // gescrold.
+  useEffect(() => {
+    if (lijstRef.current) lijstRef.current.scrollTop = 0;
+  }, [activeTab]);
 
   const wisselFocus = (richting: 1 | -1) => {
     const nu = tabOrde.indexOf(activeTab);
@@ -424,23 +485,33 @@ export function InboxGrid({
           {/* Mobiel: regels in plaats van kaarten. Vegen wisselt van focus:
               geen meesleep-gebaar, maar één pagina per veeg, met een veer. */}
           <div
-            className="relative overflow-hidden md:hidden"
-            style={{ touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}
+            ref={lijstRef}
+            className="relative overflow-x-hidden overflow-y-auto overscroll-contain md:hidden"
+            style={{
+              touchAction: "pan-y",
+              userSelect: "none",
+              WebkitUserSelect: "none",
+              WebkitOverflowScrolling: "touch",
+            }}
           >
-            <AnimatePresence initial={false} mode="popLayout" custom={richting}>
-              <motion.div
-                key={activeTab}
-                custom={richting}
-                variants={SCHUIF}
-                initial="binnen"
-                animate="midden"
-                exit="uit"
-                // Vrijwel kritisch gedempt: snel op zijn plek, geen doorschieten.
-                transition={{ type: "spring", stiffness: 320, damping: 34 }}
-              >
-                {paneelInhoud(activeTab)}
-              </motion.div>
-            </AnimatePresence>
+            {/* Altijd een haar scrollbaar: dan veert iOS ook bij een korte
+                lijst, terwijl de bovenste regel niet zichtbaar verschuift. */}
+            <div style={{ minHeight: "calc(100% + 2px)" }}>
+              <AnimatePresence initial={false} mode="popLayout" custom={richting}>
+                <motion.div
+                  key={activeTab}
+                  custom={richting}
+                  variants={SCHUIF}
+                  initial="binnen"
+                  animate="midden"
+                  exit="uit"
+                  // Vrijwel kritisch gedempt: snel op zijn plek, geen doorschieten.
+                  transition={{ type: "spring", stiffness: 320, damping: 34 }}
+                >
+                  {paneelInhoud(activeTab)}
+                </motion.div>
+              </AnimatePresence>
+            </div>
           </div>
           <div className="hidden md:block">
             {activeCards.length === 0 ? (
