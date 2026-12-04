@@ -298,11 +298,7 @@ export function InboxGrid({
     const herstel = () => {
       main.style.overflow = vorige.overflow;
       main.style.overscrollBehavior = vorige.overscroll;
-      if (lijstRef.current) {
-        lijstRef.current.style.height = "";
-        lijstRef.current.style.marginTop = "";
-        lijstRef.current.style.paddingTop = "";
-      }
+      if (lijstRef.current) lijstRef.current.style.height = "";
     };
 
     const meet = () => {
@@ -317,23 +313,11 @@ export function InboxGrid({
       main.style.overflow = "hidden";
       main.style.overscrollBehavior = "none";
       const mainRect = main.getBoundingClientRect();
-      // Het scrollvlak begint achter de kop, met evenveel vulling erboven als de
-      // kop + selector innemen. Zo begint de lijst op zijn gewone plek, maar kan
-      // hij bij het scrollen onder de kop door schuiven en zie je de blur.
-      const selector = el.previousElementSibling as HTMLElement | null;
-      const kop = selector?.previousElementSibling as HTMLElement | null;
-      const kopTop = kop ? kop.getBoundingClientRect().top : mainRect.top;
-      const selectorMarge =
-        (selector ? Number.parseFloat(getComputedStyle(selector).marginBottom) : 0) || 0;
-      const natuurlijkeTop = selector
-        ? selector.getBoundingClientRect().bottom + selectorMarge
-        : el.getBoundingClientRect().top;
-      const boven = Math.max(0, Math.round(natuurlijkeTop - kopTop));
-      el.style.marginTop = `${-boven}px`;
-      el.style.paddingTop = `${boven}px`;
-      // Het vlak loopt door tot onderaan het scherm, dus ook achter de menubalk
-      // en door de veilige marge. De inhoud houdt zelf ruimte voor de balk vrij.
-      el.style.height = `${Math.max(160, Math.round(mainRect.bottom - kopTop))}px`;
+      const top = el.getBoundingClientRect().top;
+      // Onderaan de ruimte voor de menubalk laten staan, net als de pagina
+      // zelf al deed: zo blijft de laatste kaart boven de balk zichtbaar.
+      const paddingOnder = Number.parseFloat(getComputedStyle(main).paddingBottom) || 0;
+      el.style.height = `${Math.max(160, Math.round(mainRect.bottom - top - paddingOnder))}px`;
     };
 
     const plan = () => {
@@ -512,16 +496,7 @@ export function InboxGrid({
           >
             {/* Altijd een haar scrollbaar: dan veert iOS ook bij een korte
                 lijst, terwijl de bovenste regel niet zichtbaar verschuift. */}
-            <div
-              style={{
-                minHeight: "calc(100% + 2px)",
-                boxSizing: "border-box",
-                // Ruimte voor de menubalk en de home-indicator binnen de
-                // scrollende inhoud; bij een korte lijst valt die binnen de
-                // min-height en blijft hij dus even stil liggen.
-                paddingBottom: "calc(var(--nav-ruimte) + env(safe-area-inset-bottom))",
-              }}
-            >
+            <div style={{ minHeight: "calc(100% + 2px)" }}>
               <AnimatePresence initial={false} mode="popLayout" custom={richting}>
                 <motion.div
                   key={activeTab}
