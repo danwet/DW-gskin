@@ -11,7 +11,6 @@ export function TodayHeader() {
     weekday: "long",
     day: "numeric",
     month: "long",
-    year: "numeric",
   });
 
   return (
