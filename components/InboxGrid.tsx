@@ -211,6 +211,8 @@ export function InboxGrid({
   const [richting, setRichting] = useState<1 | -1>(1);
   /** Het scrollvlak van de mobiele lijst; op desktop wordt het niet gebruikt. */
   const lijstRef = useRef<HTMLDivElement | null>(null);
+  /** Extra ruimte onder een lange lijst, zodat de inhoud tot in de veilige marge kan scrollen. */
+  const vullerRef = useRef<HTMLDivElement | null>(null);
   // Vangt de klik op die na een veeg volgt, zodat je niet per ongeluk een
   // bericht opent terwijl je alleen van focus wilde wisselen.
   const geveegd = useRef(false);
@@ -303,6 +305,7 @@ export function InboxGrid({
         lijstRef.current.style.marginTop = "";
         lijstRef.current.style.paddingTop = "";
       }
+      if (vullerRef.current) vullerRef.current.style.height = "0px";
     };
 
     const meet = () => {
@@ -338,6 +341,24 @@ export function InboxGrid({
       // Tot onderaan het scherm, dus ook achter de menubalk en door de veilige
       // marge. De inhoud houdt zelf ruimte voor de balk vrij.
       el.style.height = `${Math.max(160, Math.round(mainRect.bottom - bovenkant))}px`;
+
+      // Een lijst die onder de kop doorscrollt moet ook echt tot in de veilige
+      // marge kunnen komen; anders blijft die strook een kale pagina-kleur.
+      // Alleen voor lijsten die al scrollen: een korte lijst blijft stil.
+      const inner = el.firstElementChild as HTMLElement | null;
+      const navRuimte = inner ? Number.parseFloat(getComputedStyle(inner).paddingBottom) || 0 : 0;
+      const rijen = inner?.querySelector("ul");
+      const rijenHoogte = rijen ? rijen.getBoundingClientRect().height : 0;
+      const beschikbaarVoorRijen = el.clientHeight - boven - navRuimte;
+      let extra = 0;
+      if (rijenHoogte > beschikbaarVoorRijen + 1) {
+        const huidigeMax = boven + rijenHoogte + navRuimte - el.clientHeight;
+        // Zover dat de bovenste regel tot de bovenrand van het scherm komt;
+        // dan ligt er ook echt inhoud achter de veilige marge.
+        const nodig = boven;
+        extra = Math.max(0, Math.ceil(nodig - huidigeMax));
+      }
+      if (vullerRef.current) vullerRef.current.style.height = `${extra}px`;
     };
 
     const plan = () => {
@@ -471,7 +492,7 @@ export function InboxGrid({
           aria-hidden="true"
           className="glas-pagina pointer-events-none absolute z-[-1] hidden max-md:block"
           style={{
-            top: "calc(-1 * (var(--bovenmarge, 0px) + var(--kop-inset, 0px) + var(--kop-hoogte, 0px) + var(--kop-gat, 0px)))",
+            top: "calc(-1 * (var(--kop-inset, 0px) + var(--kop-hoogte, 0px) + var(--kop-gat, 0px)))",
             bottom: 0,
             left: -16,
             right: -18,
@@ -541,6 +562,9 @@ export function InboxGrid({
                 </motion.div>
               </AnimatePresence>
             </div>
+            {/* Alleen gevuld als een lange lijst anders niet tot in de veilige
+                marge kan scrollen. */}
+            <div ref={vullerRef} aria-hidden="true" />
           </div>
           <div className="hidden md:block">
             {activeCards.length === 0 ? (
