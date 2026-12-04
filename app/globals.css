@@ -1316,7 +1316,11 @@ html.glas-safari .glas-balk {
     height: var(--bovenmarge);
     z-index: 41;
     pointer-events: none;
-    background-color: color-mix(in srgb, var(--ink) 2%, transparent);
+    background-image: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--ink) 5%, transparent),
+      color-mix(in srgb, var(--ink) 2%, transparent)
+    );
     -webkit-backdrop-filter: blur(8px) saturate(1.6);
     backdrop-filter: blur(8px) saturate(1.6);
   }
@@ -1324,7 +1328,7 @@ html.glas-safari .glas-balk {
   /* Een scherm van rechts heeft zijn eigen achtergrond; dan hoeft de vaste
      strook bovenin niet meer mee te kleuren. */
   html[data-schuif="open"] .veilige-bovenmarge {
-    background-color: transparent;
+    background-image: none;
   }
 
   [data-zijbalk="paneel"] {
