@@ -511,10 +511,10 @@ export function InboxGrid({
       x.set(waarde);
       zetVoorbij(!wiel.geenDoel && Math.abs(waarde) >= wiel.breedte / 2);
       window.clearTimeout(wielTimer);
-      if (!wiel.geenDoel && Math.abs(waarde) >= wiel.breedte) {
-        // De lijst staat helemaal opzij: de volgende tab is volledig zichtbaar.
-        // Direct wisselen (onzichtbaar naadloos) en de trackpad-natrap inslikken,
-        // zodat de veeg niet doorschiet naar de tab dáárna.
+      if (!wiel.geenDoel && Math.abs(waarde) >= wiel.breedte / 2) {
+        // De nieuwe lijst is meer dan de helft zichtbaar: direct wisselen en de
+        // trackpad-natrap inslikken, zodat de veeg niet doorschiet naar de tab
+        // dáárna.
         const huidige = wiel;
         wiel = null;
         afronden(
