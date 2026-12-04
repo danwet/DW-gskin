@@ -1,7 +1,7 @@
 "use client";
 
 import { useApp } from "./AppProvider";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { subscribeFocusTab } from "@/lib/focus-tab";
 import { orderNewestFirst, urgencyFor, type UrgencyTone } from "@/lib/agent/urgency";
 import { sorteerOpUrgentie } from "@/lib/agent/sorteer";
@@ -23,21 +23,13 @@ export { focusTabFor };
 import { LijstPlaceholder, MobieleLijst } from "./MobieleLijst";
 import { Modal } from "@/components/kit/modal";
 import { PlattePillen } from "@/components/kit/platte-pillen";
-import { AnimatePresence, motion } from "framer-motion";
+import { motion, useMotionValue } from "framer-motion";
 import { enqueueMailAction } from "@/lib/actie-wachtrij";
 import { useSmal } from "@/lib/use-smal";
 import { useGeschiedenisLaag } from "@/lib/use-geschiedenis-laag";
 import { SchuifPagina } from "./SchuifPagina";
 
-/**
- * De schuifanimatie van de mobiele focus-lijst: de oude pagina schuift uit
- * beeld en de nieuwe komt van de andere kant, beide met dezelfde richting.
- */
-const SCHUIF = {
-  binnen: (richting: number) => ({ x: richting > 0 ? "100%" : "-100%" }),
-  midden: { x: 0 },
-  uit: (richting: number) => ({ x: richting > 0 ? "-100%" : "100%" }),
-};
+type FocusTab = "urgent" | "later" | "info" | "declare";
 
 /**
  * Rood betekent "nu, in Moet". Dezelfde boodschap in Mag of Hoeft niet is
@@ -201,61 +193,257 @@ export function InboxGrid({
     return inTab.some((item) => ongelezen.has(item.conversationId));
   };
 
-  // Vegen wisselt van focus. Dit is géén meesleep-gebaar: de lijst volgt de
-  // vinger niet. Je veegt, laat los, en dan schuift de lijst één keer naar de
-  // volgende of vorige focus. Drempel 60 px en een duidelijke horizontale
-  // richting (1,5×), zodat een schuine veeg of een tik niets doet.
-  const DREMPEL_PX = 60;
+  // Vegen wisselt van focus. De lijst volgt de vinger (of de muis) en de
+  // volgende of vorige focus schuift alvast mee in beeld. Loslaten beslist:
+  // is de nieuwe lijst meer dan de helft zichtbaar, dan gaat hij open,
+  // anders veert de oude terug.
   const SCHUINHEID = 1.5;
-  const tabOrde: (typeof tabs)[number]["id"][] = ["urgent", "later", "info", "declare"];
-  const [richting, setRichting] = useState<1 | -1>(1);
+  const tabOrde: FocusTab[] = ["urgent", "later", "info", "declare"];
   /** Het scrollvlak van de mobiele lijst; op desktop wordt het niet gebruikt. */
   const lijstRef = useRef<HTMLDivElement | null>(null);
+  // De lijst bestaat pas nadat de gegevens geladen zijn; met deze state weet
+  // het veeg-effect wanneer het zich aan het vlak moet hangen.
+  const [lijstEl, setLijstEl] = useState<HTMLDivElement | null>(null);
+  const koppelLijst = useCallback((node: HTMLDivElement | null) => {
+    lijstRef.current = node;
+    setLijstEl(node);
+  }, []);
+  /** Horizontale verschuiving van de twee panelen tijdens het vegen. */
+  const x = useMotionValue(0);
+  const [sleep, setSleep] = useState<{ tab: FocusTab; top: number; richting: 1 | -1 } | null>(null);
+  // Zodra de nieuwe lijst meer dan de helft zichtbaar is, volgt de selector-pil
+  // alvast; anders blijft de oude pil actief.
+  const [voorbij, setVoorbij] = useState(false);
+  const voorbijRef = useRef(false);
+  // De tab waar de volgende veeg vanuit gaat. Die loopt voor op de React-stand,
+  // zodat je direct na een veeg kunt doorgaan zonder op de animatie te wachten.
+  const basisTab = useRef<FocusTab>(activeTab);
+  const activeTabRef = useRef<FocusTab>(activeTab);
+  // Zolang een veeg of zijn animatie loopt, mag een tabwissel de boel niet
+  // resetten; anders onderbreekt een snelle tweede veeg zichzelf.
+  const bezigRef = useRef(false);
   // Vangt de klik op die na een veeg volgt, zodat je niet per ongeluk een
   // bericht opent terwijl je alleen van focus wilde wisselen.
   const geveegd = useRef(false);
-  const wisselFocusRef = useRef<(richting: 1 | -1) => void>(() => undefined);
 
-  // Het veegvlak is het hele scrollvlak onder de selector, niet alleen de
-  // regels: ook in de lege ruimte onder de lijst moet een veeg werken. De
-  // luisteraars hangen daarom aan `main`. De selector, de kop, de panelen en
-  // invoervelden doen niet mee.
   useEffect(() => {
-    if (!window.matchMedia("(max-width: 767px)").matches) return;
+    const media = window.matchMedia("(max-width: 767px)");
     const vlak = document.querySelector("main");
-    if (!vlak) return;
+    const el = lijstEl;
+    if (!vlak || !el) return;
 
-    let begin: { x: number; y: number } | null = null;
+    type Stand = {
+      pointerId: number;
+      startX: number;
+      startY: number;
+      dragging: boolean;
+      richting: 1 | -1;
+      doel: FocusTab;
+      top: number;
+      breedte: number;
+      vorigeOverflow: string;
+      geenDoel: boolean;
+    };
+    let stand: Stand | null = null;
+    let wiel: {
+      richting: 1 | -1;
+      doel: FocusTab;
+      breedte: number;
+      vorigeOverflow: string;
+      dx: number;
+      geenDoel: boolean;
+    } | null = null;
+    let wielTimer = 0;
+    // Na een voltooide trackpad-/Magic-Mouse-veeg stuurt macOS nog ~1–2 s
+    // "momentum"-wheel-events. Die even inslikken, anders houdt de natrap de
+    // veeg open (de wissel wacht op de timer) of wisselt hij een tweede tab.
+    let wielPauze = 0;
+    // |deltaX| van de vorige horizontale wheel-event. Momentum dooft uit (de
+    // waarde daalt); een nieuwe veeg laat hem juist weer stijgen — zo herkennen
+    // we een nieuwe veeg tijdens de natrap in plaats van hem in te slikken.
+    let wielLaatste = 0;
 
-    const start = (event: PointerEvent) => {
-      const doel = event.target as Element | null;
+    const zetVoorbij = (waarde: boolean) => {
+      if (voorbijRef.current === waarde) return;
+      voorbijRef.current = waarde;
+      setVoorbij(waarde);
+    };
+    const doelVoor = (richting: 1 | -1): FocusTab | null => {
+      const index = tabOrde.indexOf(basisTab.current) + richting;
+      return index >= 0 && index < tabOrde.length ? tabOrde[index] : null;
+    };
+    const zetDoel = (richting: 1 | -1, top: number) => {
+      const doel = doelVoor(richting);
+      if (!doel) return null;
+      x.set(0);
+      setSleep({ tab: doel, top, richting });
+      return doel;
+    };
+    const afronden = (
+      doel: FocusTab,
+      richting: 1 | -1,
+      breedte: number,
+      vorigeOverflow: string,
+      geenDoel = false,
+    ) => {
+      const wisselen = !geenDoel && Math.abs(x.get()) >= breedte / 2;
+      if (wisselen) {
+        basisTab.current = doel;
+        setActiveTab(doel);
+      }
+      // Geen animatie: de nieuwe lijst staat er meteen.
+      bezigRef.current = false;
+      x.set(0);
+      setSleep(null);
+      zetVoorbij(false);
+    };
+
+    const begin = (
+      clientX: number,
+      clientY: number,
+      pointerId: number,
+      doelElement: Element | null,
+    ): boolean => {
+      if (!media.matches) return false;
+      // Een nieuwe aanraking is altijd een nieuwe veeg. Zo blijft een gemiste
+      // pointerup (bijvoorbeeld na een onderbroken gebaar) de volgende veeg
+      // niet blokkeren. Ook een tik op de selector of een knop na een veeg moet
+      // weer gewoon werken.
+      geveegd.current = false;
+      stand = null;
+      wiel = null;
+      window.clearTimeout(wielTimer);
+      window.clearTimeout(wielPauze);
+      wielPauze = 0;
+      wielLaatste = 0;
+      bezigRef.current = false;
+      if (activeTabRef.current !== basisTab.current) setActiveTab(basisTab.current);
       if (
-        doel?.closest?.(
+        doelElement?.closest?.(
           '[role="dialog"], [data-zijbalk], input, textarea, select, [role="tablist"], header',
         )
       ) {
-        begin = null;
-        return;
+        return false;
       }
-      begin = { x: event.clientX, y: event.clientY };
-      geveegd.current = false;
+      x.set(0);
+      setSleep(null);
+      zetVoorbij(false);
+      stand = {
+        pointerId,
+        startX: clientX,
+        startY: clientY,
+        dragging: false,
+        richting: 1,
+        doel: basisTab.current,
+        top: el.scrollTop,
+        breedte: el.clientWidth,
+        vorigeOverflow: el.style.overflowY,
+        geenDoel: false,
+      };
+      return true;
     };
 
-    const eindig = (event: PointerEvent) => {
-      if (!begin) return;
-      const dx = event.clientX - begin.x;
-      const dy = event.clientY - begin.y;
-      begin = null;
-      if (Math.abs(dx) > DREMPEL_PX && Math.abs(dx) > Math.abs(dy) * SCHUINHEID) {
+    const startMuis = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse" || event.button !== 0) return;
+      begin(event.clientX, event.clientY, -1, event.target as Element | null);
+    };
+    const startTouch = (event: TouchEvent) => {
+      const aanraking = event.touches[0];
+      if (!aanraking) return;
+      begin(aanraking.clientX, aanraking.clientY, aanraking.identifier, event.target as Element | null);
+    };
+
+    const beweegNaar = (clientX: number, clientY: number, pointerId: number): boolean => {
+      if (!stand || pointerId !== stand.pointerId) return false;
+      const dx = clientX - stand.startX;
+      const dy = clientY - stand.startY;
+      if (!stand.dragging) {
+        if (Math.abs(dx) < 8 || Math.abs(dx) <= Math.abs(dy) * SCHUINHEID) return false;
+        const richting: 1 | -1 = dx < 0 ? 1 : -1;
+        const doel = doelVoor(richting);
+        stand.dragging = true;
+        bezigRef.current = true;
+        stand.richting = richting;
+        stand.geenDoel = !doel;
+        stand.doel = doel ?? basisTab.current;
+        if (doel) {
+          zetDoel(richting, stand.top);
+        } else {
+          // Aan de eerste of laatste tab is er niets om naartoe te gaan; geef
+          // alleen een beetje mee zodat de veeg niet als een storing voelt.
+          x.set(0);
+          setSleep(null);
+        }
+        // De lijst kan tussen aanraken en slepen nog verticaal bewogen zijn.
+        stand.top = el.scrollTop;
         geveegd.current = true;
-        wisselFocusRef.current(dx < 0 ? 1 : -1);
+      }
+      const grens = stand.breedte;
+      let waarde = stand.richting === 1 ? Math.min(0, dx) : Math.max(0, dx);
+      if (Math.abs(waarde) > grens) waarde = stand.richting === 1 ? -grens : grens;
+      if (stand.geenDoel) waarde *= 0.25;
+      x.set(waarde);
+      zetVoorbij(!stand.geenDoel && Math.abs(waarde) >= stand.breedte / 2);
+      return true;
+    };
+
+    const beweegMuis = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse") return;
+      if (beweegNaar(event.clientX, event.clientY, -1)) event.preventDefault();
+    };
+    const beweegTouch = (event: TouchEvent) => {
+      if (!stand) return;
+      const aanraking = event.changedTouches[0];
+      if (!aanraking || aanraking.identifier !== stand.pointerId) return;
+      // Zodra we horizontaal volgen stopt de native scroll: anders schuift de
+      // lijst verticaal mee met de vinger en moet iOS na afloop even "uitbollen"
+      // voordat de volgende aanraking weer aankomt. Die pauze is de ~2 s.
+      if (beweegNaar(aanraking.clientX, aanraking.clientY, stand.pointerId)) {
+        event.preventDefault();
       }
     };
 
-    // Neemt het systeem het gebaar over (bijvoorbeeld een OS-veeg), dan
-    // wisselen we niets: dat is geen bewuste veeg van de gebruiker.
-    const afbreken = () => {
-      begin = null;
+    const eindigNaar = (pointerId: number) => {
+      if (!stand || pointerId !== stand.pointerId) return;
+      const huidige = stand;
+      stand = null;
+      if (!huidige.dragging) return;
+      afronden(
+        huidige.doel,
+        huidige.richting,
+        huidige.breedte,
+        huidige.vorigeOverflow,
+        huidige.geenDoel,
+      );
+    };
+
+    const breekAf = (pointerId: number) => {
+      if (!stand || pointerId !== stand.pointerId) return;
+      stand = null;
+      x.set(0);
+      setSleep(null);
+      zetVoorbij(false);
+      bezigRef.current = false;
+    };
+
+    const eindigMuis = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse") return;
+      if (stand && stand.pointerId === -1 && stand.dragging) event.preventDefault();
+      eindigNaar(-1);
+    };
+    const breekMuis = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse") return;
+      breekAf(-1);
+    };
+    const eindigTouch = (event: TouchEvent) => {
+      if (!stand) return;
+      const aanraking = event.changedTouches[0];
+      if (!aanraking || aanraking.identifier !== stand.pointerId) return;
+      if (stand.dragging) event.preventDefault();
+      eindigNaar(stand.pointerId);
+    };
+    const breekTouch = () => {
+      if (stand) breekAf(stand.pointerId);
     };
 
     // Eén klik na een veeg opvangen, daarna weer normaal.
@@ -266,24 +454,140 @@ export function InboxGrid({
       event.stopPropagation();
     };
 
+    // Trackpad en Magic Mouse: horizontaal scrollen is een veeg. De browser
+    // krijgt hem niet (geen geschiedenis-navigatie), wij schuiven de lijst.
+    const wielBeweging = (event: WheelEvent) => {
+      if (!media.matches) return;
+      if (stand) return;
+      const doelElement = event.target as Element | null;
+      if (!doelElement || !el.contains(doelElement)) return;
+      const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientHeight : 1;
+      const dx = -event.deltaX * factor;
+      const dy = -event.deltaY * factor;
+      if (Math.abs(dx) < 1 || Math.abs(dx) <= Math.abs(dy) * 1.2) return;
+      event.preventDefault();
+      const abs = Math.abs(dx);
+      if (wielPauze) {
+        // Nieuwe veeg herkennen: de delta stijgt duidelijk ten opzichte van de
+        // uitdovende momentum (die alleen maar daalt). Dan mag hij er meteen
+        // doorheen; anders blijft het natrappen inslikken.
+        if (abs >= 24 && abs > wielLaatste * 1.5) {
+          window.clearTimeout(wielPauze);
+          wielPauze = 0;
+        } else {
+          wielLaatste = abs;
+          window.clearTimeout(wielPauze);
+          wielPauze = window.setTimeout(() => {
+            wielPauze = 0;
+            wielLaatste = 0;
+          }, 160);
+          return;
+        }
+      }
+      wielLaatste = abs;
+      if (!wiel) {
+        const richting: 1 | -1 = dx < 0 ? 1 : -1;
+        const doel = doelVoor(richting);
+        if (doel) {
+          zetDoel(richting, el.scrollTop);
+        } else {
+          x.set(0);
+          setSleep(null);
+        }
+        wiel = {
+          richting,
+          doel: doel ?? basisTab.current,
+          breedte: el.clientWidth,
+          vorigeOverflow: el.style.overflowY,
+          dx: 0,
+          geenDoel: !doel,
+        };
+        bezigRef.current = true;
+      }
+      wiel.dx += dx;
+      let waarde = wiel.richting === 1 ? Math.min(0, wiel.dx) : Math.max(0, wiel.dx);
+      if (Math.abs(waarde) > wiel.breedte) waarde = wiel.richting === 1 ? -wiel.breedte : wiel.breedte;
+      if (wiel.geenDoel) waarde *= 0.25;
+      x.set(waarde);
+      zetVoorbij(!wiel.geenDoel && Math.abs(waarde) >= wiel.breedte / 2);
+      window.clearTimeout(wielTimer);
+      if (!wiel.geenDoel && Math.abs(waarde) >= wiel.breedte) {
+        // De lijst staat helemaal opzij: de volgende tab is volledig zichtbaar.
+        // Direct wisselen (onzichtbaar naadloos) en de trackpad-natrap inslikken,
+        // zodat de veeg niet doorschiet naar de tab dáárna.
+        const huidige = wiel;
+        wiel = null;
+        afronden(
+          huidige.doel,
+          huidige.richting,
+          huidige.breedte,
+          huidige.vorigeOverflow,
+          huidige.geenDoel,
+        );
+        window.clearTimeout(wielPauze);
+        wielPauze = window.setTimeout(() => {
+          wielPauze = 0;
+        }, 160);
+      } else {
+        wielTimer = window.setTimeout(() => {
+          const huidige = wiel;
+          wiel = null;
+          if (!huidige) return;
+          afronden(
+            huidige.doel,
+            huidige.richting,
+            huidige.breedte,
+            huidige.vorigeOverflow,
+            huidige.geenDoel,
+          );
+          window.clearTimeout(wielPauze);
+          wielPauze = window.setTimeout(() => {
+            wielPauze = 0;
+          }, 160);
+        }, 140);
+      }
+    };
+
+    const geenSleep = (event: DragEvent) => {
+      if (media.matches) event.preventDefault();
+    };
+
     // `touch-action: pan-y` op het hele vlak: verticaal scrollen blijft van de
     // browser, horizontaal niet — anders claimt de browser de veeg en krijgen we
     // nooit een bruikbare pointerup (vooral in de lege ruimte onder de lijst).
     const vorigeTouchAction = vlak.style.touchAction;
     vlak.style.touchAction = "pan-y";
 
-    vlak.addEventListener("pointerdown", start);
-    vlak.addEventListener("pointerup", eindig);
-    vlak.addEventListener("pointercancel", afbreken);
+    vlak.addEventListener("pointerdown", startMuis);
+    vlak.addEventListener("pointermove", beweegMuis, { passive: false });
+    vlak.addEventListener("pointerup", eindigMuis);
+    vlak.addEventListener("pointercancel", breekMuis);
+    vlak.addEventListener("touchstart", startTouch, { passive: true });
+    vlak.addEventListener("touchmove", beweegTouch, { passive: false });
+    vlak.addEventListener("touchend", eindigTouch);
+    vlak.addEventListener("touchcancel", breekTouch);
     vlak.addEventListener("click", klik, true);
+    vlak.addEventListener("wheel", wielBeweging, { passive: false });
+    vlak.addEventListener("dragstart", geenSleep);
     return () => {
+      window.clearTimeout(wielTimer);
+      window.clearTimeout(wielPauze);
+      zetVoorbij(false);
+      bezigRef.current = false;
       vlak.style.touchAction = vorigeTouchAction;
-      vlak.removeEventListener("pointerdown", start);
-      vlak.removeEventListener("pointerup", eindig);
-      vlak.removeEventListener("pointercancel", afbreken);
+      vlak.removeEventListener("pointerdown", startMuis);
+      vlak.removeEventListener("pointermove", beweegMuis);
+      vlak.removeEventListener("pointerup", eindigMuis);
+      vlak.removeEventListener("pointercancel", breekMuis);
+      vlak.removeEventListener("touchstart", startTouch);
+      vlak.removeEventListener("touchmove", beweegTouch);
+      vlak.removeEventListener("touchend", eindigTouch);
+      vlak.removeEventListener("touchcancel", breekTouch);
       vlak.removeEventListener("click", klik, true);
+      vlak.removeEventListener("wheel", wielBeweging);
+      vlak.removeEventListener("dragstart", geenSleep);
     };
-  }, []);
+  }, [lijstEl]);
 
   // Mobiel: de pagina zelf scrolt niet meer, alleen de lijst. Daardoor blijft
   // de selector staan en veert de lijst aan de boven- en onderkant als een
@@ -352,23 +656,21 @@ export function InboxGrid({
       window.removeEventListener("orientationchange", plan);
       herstel();
     };
-  }, [activeTab, items.length, infoItems.length, declareItems.length]);
+  }, [lijstEl]);
 
   // Een nieuwe focus begint bovenaan, ook als de vorige lijst verder was
   // gescrold.
   useEffect(() => {
+    if (!bezigRef.current) {
+      x.set(0);
+      setSleep(null);
+      setVoorbij(false);
+      voorbijRef.current = false;
+      basisTab.current = activeTab;
+    }
     if (lijstRef.current) lijstRef.current.scrollTop = 0;
-  }, [activeTab]);
-
-  const wisselFocus = (richting: 1 | -1) => {
-    const nu = tabOrde.indexOf(activeTab);
-    const volgende = tabOrde[Math.min(tabOrde.length - 1, Math.max(0, nu + richting))];
-    if (volgende === activeTab) return;
-    // Eerst de kant, dan de tab: de animatie leest de richting uit deze stand.
-    setRichting(richting);
-    setActiveTab(volgende);
-  };
-  wisselFocusRef.current = wisselFocus;
+    activeTabRef.current = activeTab;
+  }, [activeTab, x]);
 
   const selectorOpties = tabs.map((tab) => ({
     waarde: tab.id,
@@ -475,7 +777,7 @@ export function InboxGrid({
         />
         <PlattePillen
           opties={selectorOpties}
-          waarde={activeTab}
+          waarde={sleep && voorbij ? sleep.tab : activeTab}
           onChange={(next) => setActiveTab(next)}
           label="Kies een categorie"
         />
@@ -501,7 +803,7 @@ export function InboxGrid({
           {/* Mobiel: regels in plaats van kaarten. Vegen wisselt van focus:
               geen meesleep-gebaar, maar één pagina per veeg, met een veer. */}
           <div
-            ref={lijstRef}
+            ref={koppelLijst}
             className="relative overflow-x-hidden overflow-y-auto overscroll-contain md:hidden"
             style={{
               touchAction: "pan-y",
@@ -522,20 +824,20 @@ export function InboxGrid({
                 paddingBottom: "calc(var(--nav-ruimte) + env(safe-area-inset-bottom))",
               }}
             >
-              <AnimatePresence initial={false} mode="popLayout" custom={richting}>
-                <motion.div
-                  key={activeTab}
-                  custom={richting}
-                  variants={SCHUIF}
-                  initial="binnen"
-                  animate="midden"
-                  exit="uit"
-                  // Vrijwel kritisch gedempt: snel op zijn plek, geen doorschieten.
-                  transition={{ type: "spring", stiffness: 320, damping: 34 }}
-                >
-                  {paneelInhoud(activeTab)}
-                </motion.div>
-              </AnimatePresence>
+              <motion.div style={{ x }} className="relative">
+                <div>{paneelInhoud(activeTab)}</div>
+                {sleep ? (
+                  <div
+                    className="absolute w-full"
+                    style={{
+                      top: sleep.top,
+                      left: sleep.richting === 1 ? "100%" : "-100%",
+                    }}
+                  >
+                    {paneelInhoud(sleep.tab)}
+                  </div>
+                ) : null}
+              </motion.div>
             </div>
           </div>
           <div className="hidden md:block">
