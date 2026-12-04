@@ -198,6 +198,8 @@ export function InboxGrid({
   // is de nieuwe lijst meer dan de helft zichtbaar, dan gaat hij open,
   // anders veert de oude terug.
   const SCHUINHEID = 1.5;
+  // Minimale loslaatsnelheid (px/ms) om een korte veeg alsnog te laten doorglijden.
+  const GLIJ_DREMPEL = 0.5;
   const tabOrde: FocusTab[] = ["urgent", "later", "info", "declare"];
   /** Het scrollvlak van de mobiele lijst; op desktop wordt het niet gebruikt. */
   const lijstRef = useRef<HTMLDivElement | null>(null);
@@ -246,6 +248,10 @@ export function InboxGrid({
       breedte: number;
       vorigeOverflow: string;
       geenDoel: boolean;
+      // Loslaatsnelheid (px/ms, negatief = naar links) voor korte fling-vegen.
+      laatsteX: number;
+      laatsteTijd: number;
+      snelheid: number;
     };
     let stand: Stand | null = null;
     let wiel: {
@@ -292,8 +298,12 @@ export function InboxGrid({
       breedte: number,
       vorigeOverflow: string,
       geenDoel = false,
+      snelheid = 0,
     ) => {
-      const wisselen = !geenDoel && Math.abs(x.get()) >= breedte / 2;
+      // Een korte maar snelle veeg mag doorglijden: de loslaatsnelheid telt mee.
+      const glijSnelheid = richting === 1 ? -snelheid : snelheid;
+      const wisselen =
+        !geenDoel && (Math.abs(x.get()) >= breedte / 2 || glijSnelheid >= GLIJ_DREMPEL);
       if (wisselen) {
         basisTab.current = doel;
         // Snappy uitschuif: laat de nieuwe lijst kort doorschuiven tot hij vol
@@ -371,6 +381,9 @@ export function InboxGrid({
         breedte: el.clientWidth,
         vorigeOverflow: el.style.overflowY,
         geenDoel: false,
+        laatsteX: clientX,
+        laatsteTijd: performance.now(),
+        snelheid: 0,
       };
       return true;
     };
@@ -387,6 +400,15 @@ export function InboxGrid({
 
     const beweegNaar = (clientX: number, clientY: number, pointerId: number): boolean => {
       if (!stand || pointerId !== stand.pointerId) return false;
+      const nu = performance.now();
+      const dt = nu - stand.laatsteTijd;
+      if (dt > 0) {
+        const v = (clientX - stand.laatsteX) / dt;
+        // Licht dempen zodat één hapering de snelheid niet weggooit.
+        stand.snelheid = stand.snelheid * 0.5 + v * 0.5;
+      }
+      stand.laatsteX = clientX;
+      stand.laatsteTijd = nu;
       const dx = clientX - stand.startX;
       const dy = clientY - stand.startY;
       if (!stand.dragging) {
@@ -446,6 +468,7 @@ export function InboxGrid({
         huidige.breedte,
         huidige.vorigeOverflow,
         huidige.geenDoel,
+        huidige.snelheid,
       );
     };
 
