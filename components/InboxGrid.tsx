@@ -271,6 +271,11 @@ export function InboxGrid({
     // waarde daalt); een nieuwe veeg laat hem juist weer stijgen — zo herkennen
     // we een nieuwe veeg tijdens de natrap in plaats van hem in te slikken.
     let wielLaatste = 0;
+    // As-vergrendeling voor trackpad/Magic Mouse: een gebaar is horizontaal
+    // (swipen) of verticaal (scrollen), nooit allebei. Zo beweegt een diagonale
+    // scroll niet tegelijk de lijst opzij én omhoog/omlaag.
+    let wielAs: "x" | "y" | null = null;
+    let wielAsTimer = 0;
 
     const zetVoorbij = (waarde: boolean) => {
       if (voorbijRef.current === waarde) return;
@@ -299,11 +304,13 @@ export function InboxGrid({
       vorigeOverflow: string,
       geenDoel = false,
       snelheid = 0,
+      altijd = false,
     ) => {
       // Een korte maar snelle veeg mag doorglijden: de loslaatsnelheid telt mee.
       const glijSnelheid = richting === 1 ? -snelheid : snelheid;
       const wisselen =
-        !geenDoel && (Math.abs(x.get()) >= breedte / 2 || glijSnelheid >= GLIJ_DREMPEL);
+        !geenDoel &&
+        (altijd || Math.abs(x.get()) >= breedte / 2 || glijSnelheid >= GLIJ_DREMPEL);
       if (wisselen) {
         basisTab.current = doel;
         // Snappy uitschuif: laat de nieuwe lijst kort doorschuiven tot hij vol
@@ -355,8 +362,10 @@ export function InboxGrid({
       wiel = null;
       window.clearTimeout(wielTimer);
       window.clearTimeout(wielPauze);
+      window.clearTimeout(wielAsTimer);
       wielPauze = 0;
       wielLaatste = 0;
+      wielAs = null;
       stopAnimatie();
       bezigRef.current = false;
       if (activeTabRef.current !== basisTab.current) setActiveTab(basisTab.current);
@@ -388,14 +397,9 @@ export function InboxGrid({
       return true;
     };
 
-    const startMuis = (event: PointerEvent) => {
-      if (event.pointerType !== "mouse" || event.button !== 0) return;
-      begin(event.clientX, event.clientY, -1, event.target as Element | null);
-    };
-    const startTouch = (event: TouchEvent) => {
-      const aanraking = event.touches[0];
-      if (!aanraking) return;
-      begin(aanraking.clientX, aanraking.clientY, aanraking.identifier, event.target as Element | null);
+    const start = (event: PointerEvent) => {
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      begin(event.clientX, event.clientY, event.pointerId, event.target as Element | null);
     };
 
     const beweegNaar = (clientX: number, clientY: number, pointerId: number): boolean => {
@@ -441,20 +445,8 @@ export function InboxGrid({
       return true;
     };
 
-    const beweegMuis = (event: PointerEvent) => {
-      if (event.pointerType !== "mouse") return;
-      if (beweegNaar(event.clientX, event.clientY, -1)) event.preventDefault();
-    };
-    const beweegTouch = (event: TouchEvent) => {
-      if (!stand) return;
-      const aanraking = event.changedTouches[0];
-      if (!aanraking || aanraking.identifier !== stand.pointerId) return;
-      // Zodra we horizontaal volgen stopt de native scroll: anders schuift de
-      // lijst verticaal mee met de vinger en moet iOS na afloop even "uitbollen"
-      // voordat de volgende aanraking weer aankomt. Die pauze is de ~2 s.
-      if (beweegNaar(aanraking.clientX, aanraking.clientY, stand.pointerId)) {
-        event.preventDefault();
-      }
+    const beweeg = (event: PointerEvent) => {
+      if (beweegNaar(event.clientX, event.clientY, event.pointerId)) event.preventDefault();
     };
 
     const eindigNaar = (pointerId: number) => {
@@ -469,6 +461,7 @@ export function InboxGrid({
         huidige.vorigeOverflow,
         huidige.geenDoel,
         huidige.snelheid,
+        true,
       );
     };
 
@@ -482,24 +475,12 @@ export function InboxGrid({
       bezigRef.current = false;
     };
 
-    const eindigMuis = (event: PointerEvent) => {
-      if (event.pointerType !== "mouse") return;
-      if (stand && stand.pointerId === -1 && stand.dragging) event.preventDefault();
-      eindigNaar(-1);
+    const eindig = (event: PointerEvent) => {
+      if (stand && event.pointerId === stand.pointerId && stand.dragging) event.preventDefault();
+      eindigNaar(event.pointerId);
     };
-    const breekMuis = (event: PointerEvent) => {
-      if (event.pointerType !== "mouse") return;
-      breekAf(-1);
-    };
-    const eindigTouch = (event: TouchEvent) => {
-      if (!stand) return;
-      const aanraking = event.changedTouches[0];
-      if (!aanraking || aanraking.identifier !== stand.pointerId) return;
-      if (stand.dragging) event.preventDefault();
-      eindigNaar(stand.pointerId);
-    };
-    const breekTouch = () => {
-      if (stand) breekAf(stand.pointerId);
+    const afbreken = (event: PointerEvent) => {
+      breekAf(event.pointerId);
     };
 
     // Eén klik na een veeg opvangen, daarna weer normaal.
@@ -520,9 +501,24 @@ export function InboxGrid({
       const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientHeight : 1;
       const dx = -event.deltaX * factor;
       const dy = -event.deltaY * factor;
-      if (Math.abs(dx) < 1 || Math.abs(dx) <= Math.abs(dy) * 1.2) return;
+      const ax = Math.abs(dx);
+      const ay = Math.abs(dy);
+      if (ax < 1 && ay < 1) return;
+      // Kies bij het eerste event een as en houd die vast tot het gebaar stilvalt.
+      // Zo kan een diagonale scroll nooit tegelijk swipen én verticaal scrollen.
+      if (!wielAs) {
+        wielAs = ax > ay * 1.2 ? "x" : "y";
+      }
+      window.clearTimeout(wielAsTimer);
+      wielAsTimer = window.setTimeout(() => {
+        wielAs = null;
+      }, 180);
+      if (wielAs === "y") return;
       event.preventDefault();
-      const abs = Math.abs(dx);
+      // Geen horizontale uitslag en geen lopende veeg: niets te swipen, maar de
+      // verticale scroll wel blokkeren omdat dit gebaar horizontaal is vergrendeld.
+      if (ax < 1 && !wiel) return;
+      const abs = ax;
       if (wielPauze) {
         // Nieuwe veeg herkennen: de delta stijgt duidelijk ten opzichte van de
         // uitdovende momentum (die alleen maar daalt). Dan mag hij er meteen
@@ -609,38 +605,32 @@ export function InboxGrid({
       if (media.matches) event.preventDefault();
     };
 
-    // `touch-action: pan-y` op het hele vlak: verticaal scrollen blijft van de
-    // browser, horizontaal niet — anders claimt de browser de veeg en krijgen we
-    // nooit een bruikbare pointerup (vooral in de lege ruimte onder de lijst).
+    // `touch-action: pan-y` laat de browser de as kiezen: bij verticaal scrollen
+    // krijgen we pointercancel en blijft de native scroll/overscroll intact;
+    // bij horizontaal blijven de pointermoves bij ons en voorkomt preventDefault
+    // dat de lijst diagonaal meebeweegt.
     const vorigeTouchAction = vlak.style.touchAction;
     vlak.style.touchAction = "pan-y";
 
-    vlak.addEventListener("pointerdown", startMuis);
-    vlak.addEventListener("pointermove", beweegMuis, { passive: false });
-    vlak.addEventListener("pointerup", eindigMuis);
-    vlak.addEventListener("pointercancel", breekMuis);
-    vlak.addEventListener("touchstart", startTouch, { passive: true });
-    vlak.addEventListener("touchmove", beweegTouch, { passive: false });
-    vlak.addEventListener("touchend", eindigTouch);
-    vlak.addEventListener("touchcancel", breekTouch);
+    vlak.addEventListener("pointerdown", start);
+    vlak.addEventListener("pointermove", beweeg, { passive: false });
+    vlak.addEventListener("pointerup", eindig);
+    vlak.addEventListener("pointercancel", afbreken);
     vlak.addEventListener("click", klik, true);
     vlak.addEventListener("wheel", wielBeweging, { passive: false });
     vlak.addEventListener("dragstart", geenSleep);
     return () => {
       window.clearTimeout(wielTimer);
       window.clearTimeout(wielPauze);
+      window.clearTimeout(wielAsTimer);
       stopAnimatie();
       zetVoorbij(false);
       bezigRef.current = false;
       vlak.style.touchAction = vorigeTouchAction;
-      vlak.removeEventListener("pointerdown", startMuis);
-      vlak.removeEventListener("pointermove", beweegMuis);
-      vlak.removeEventListener("pointerup", eindigMuis);
-      vlak.removeEventListener("pointercancel", breekMuis);
-      vlak.removeEventListener("touchstart", startTouch);
-      vlak.removeEventListener("touchmove", beweegTouch);
-      vlak.removeEventListener("touchend", eindigTouch);
-      vlak.removeEventListener("touchcancel", breekTouch);
+      vlak.removeEventListener("pointerdown", start);
+      vlak.removeEventListener("pointermove", beweeg);
+      vlak.removeEventListener("pointerup", eindig);
+      vlak.removeEventListener("pointercancel", afbreken);
       vlak.removeEventListener("click", klik, true);
       vlak.removeEventListener("wheel", wielBeweging);
       vlak.removeEventListener("dragstart", geenSleep);
