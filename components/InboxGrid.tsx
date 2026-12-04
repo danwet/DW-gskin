@@ -314,10 +314,9 @@ export function InboxGrid({
       main.style.overscrollBehavior = "none";
       const mainRect = main.getBoundingClientRect();
       const top = el.getBoundingClientRect().top;
-      // Onderaan de ruimte voor de menubalk laten staan, net als de pagina
-      // zelf al deed: zo blijft de laatste kaart boven de balk zichtbaar.
-      const paddingOnder = Number.parseFloat(getComputedStyle(main).paddingBottom) || 0;
-      el.style.height = `${Math.max(160, Math.round(mainRect.bottom - top - paddingOnder))}px`;
+      // Het vlak loopt door tot onderaan het scherm, dus ook achter de menubalk
+      // en door de veilige marge. De inhoud houdt zelf ruimte voor de balk vrij.
+      el.style.height = `${Math.max(160, Math.round(mainRect.bottom - top))}px`;
     };
 
     const plan = () => {
@@ -496,7 +495,16 @@ export function InboxGrid({
           >
             {/* Altijd een haar scrollbaar: dan veert iOS ook bij een korte
                 lijst, terwijl de bovenste regel niet zichtbaar verschuift. */}
-            <div style={{ minHeight: "calc(100% + 2px)" }}>
+            <div
+              style={{
+                minHeight: "calc(100% + 2px)",
+                boxSizing: "border-box",
+                // Ruimte voor de menubalk en de home-indicator binnen de
+                // scrollende inhoud; bij een korte lijst valt die binnen de
+                // min-height en blijft hij dus even stil liggen.
+                paddingBottom: "calc(var(--nav-ruimte) + env(safe-area-inset-bottom))",
+              }}
+            >
               <AnimatePresence initial={false} mode="popLayout" custom={richting}>
                 <motion.div
                   key={activeTab}
