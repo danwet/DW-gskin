@@ -120,7 +120,7 @@ export function urgencyFor(
     if (dagen < 0) {
       return { tone: "red", label: `${Math.abs(dagen)} ${Math.abs(dagen) === 1 ? "dag" : "dagen"} verlopen`, deadlineValue: value, deadlineText: text };
     }
-    if (dagen === 0) return { tone: "red", label: "Vandaag betalen", deadlineValue: value, deadlineText: text };
+    if (dagen === 0) return { tone: "red", label: "Vandaag", deadlineValue: value, deadlineText: text };
     if (dagen < 3) return { tone: "red", label: `In ${dagen} ${dagen === 1 ? "dag" : "dagen"}`, deadlineValue: value, deadlineText: text };
     if (dagen <= 10) return { tone: "orange", label: `In ${dagen} dagen`, deadlineValue: value, deadlineText: text };
     return { tone: "blue", label: `In ${dagen} dagen`, deadlineValue: value, deadlineText: text };
