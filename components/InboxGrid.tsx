@@ -23,7 +23,7 @@ export { focusTabFor };
 import { LijstPlaceholder, MobieleLijst } from "./MobieleLijst";
 import { Modal } from "@/components/kit/modal";
 import { PlattePillen } from "@/components/kit/platte-pillen";
-import { motion, useMotionValue } from "framer-motion";
+import { animate, motion, useMotionValue } from "framer-motion";
 import { enqueueMailAction } from "@/lib/actie-wachtrij";
 import { useSmal } from "@/lib/use-smal";
 import { useGeschiedenisLaag } from "@/lib/use-geschiedenis-laag";
@@ -225,6 +225,9 @@ export function InboxGrid({
   // Vangt de klik op die na een veeg volgt, zodat je niet per ongeluk een
   // bericht opent terwijl je alleen van focus wilde wisselen.
   const geveegd = useRef(false);
+  // Een lopende release-animatie (uitschuiven/terugveren), om hem te stoppen
+  // zodra er een nieuwe veeg begint.
+  const animatieRef = useRef<{ stop: () => void } | null>(null);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 767px)");
@@ -279,6 +282,10 @@ export function InboxGrid({
       setSleep({ tab: doel, top, richting });
       return doel;
     };
+    const stopAnimatie = () => {
+      animatieRef.current?.stop();
+      animatieRef.current = null;
+    };
     const afronden = (
       doel: FocusTab,
       richting: 1 | -1,
@@ -289,13 +296,37 @@ export function InboxGrid({
       const wisselen = !geenDoel && Math.abs(x.get()) >= breedte / 2;
       if (wisselen) {
         basisTab.current = doel;
-        setActiveTab(doel);
+        // Snappy uitschuif: laat de nieuwe lijst kort doorschuiven tot hij vol
+        // staat en wissel dan pas van tab (naadloos, geen sprong).
+        const doelPunt = richting === 1 ? -breedte : breedte;
+        stopAnimatie();
+        animatieRef.current = animate(x, doelPunt, {
+          duration: 0.16,
+          ease: [0.2, 0.8, 0.2, 1],
+          onComplete: () => {
+            animatieRef.current = null;
+            setActiveTab(doel);
+            x.set(0);
+            setSleep(null);
+            zetVoorbij(false);
+            bezigRef.current = false;
+          },
+        });
+      } else {
+        // Kort terugveren naar de oude lijst.
+        stopAnimatie();
+        animatieRef.current = animate(x, 0, {
+          duration: 0.13,
+          ease: [0.2, 0.8, 0.2, 1],
+          onComplete: () => {
+            animatieRef.current = null;
+            x.set(0);
+            setSleep(null);
+            zetVoorbij(false);
+            bezigRef.current = false;
+          },
+        });
       }
-      // Geen animatie: de nieuwe lijst staat er meteen.
-      bezigRef.current = false;
-      x.set(0);
-      setSleep(null);
-      zetVoorbij(false);
     };
 
     const begin = (
@@ -316,6 +347,7 @@ export function InboxGrid({
       window.clearTimeout(wielPauze);
       wielPauze = 0;
       wielLaatste = 0;
+      stopAnimatie();
       bezigRef.current = false;
       if (activeTabRef.current !== basisTab.current) setActiveTab(basisTab.current);
       if (
@@ -420,6 +452,7 @@ export function InboxGrid({
     const breekAf = (pointerId: number) => {
       if (!stand || pointerId !== stand.pointerId) return;
       stand = null;
+      stopAnimatie();
       x.set(0);
       setSleep(null);
       zetVoorbij(false);
@@ -486,6 +519,7 @@ export function InboxGrid({
       }
       wielLaatste = abs;
       if (!wiel) {
+        stopAnimatie();
         const richting: 1 | -1 = dx < 0 ? 1 : -1;
         const doel = doelVoor(richting);
         if (doel) {
@@ -572,6 +606,7 @@ export function InboxGrid({
     return () => {
       window.clearTimeout(wielTimer);
       window.clearTimeout(wielPauze);
+      stopAnimatie();
       zetVoorbij(false);
       bezigRef.current = false;
       vlak.style.touchAction = vorigeTouchAction;
