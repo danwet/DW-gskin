@@ -1305,10 +1305,11 @@ html.glas-safari .glas-balk {
     background-image: none;
   }
 
-  /* De strook in de veilige marge bovenin is doorschijnend glas in plaats van
-     een dekkende kleur: inhoud die eronderdoor scrolt blijft zichtbaar en
-     wazig. Safari kan de kleur uit dit vaste vlak overnemen; het blijft tijdens
-     alle overgangen staan, achter de lade en het zijpaneel. */
+  /* De strook in de veilige marge bovenin is transparant: de glazen band van
+     de kop loopt eronderdoor, zodat de veilige marge exact hetzelfde glas
+     krijgt als de header en de selector. Safari kan de kleur uit dit vaste vlak
+     overnemen; het blijft tijdens alle overgangen staan, achter de lade en het
+     zijpaneel. */
   .veilige-bovenmarge {
     display: block;
     position: fixed;
@@ -1317,8 +1318,6 @@ html.glas-safari .glas-balk {
     z-index: 41;
     pointer-events: none;
     background-color: transparent;
-    -webkit-backdrop-filter: blur(8px) saturate(1.6);
-    backdrop-filter: blur(8px) saturate(1.6);
   }
 
   /* Een scherm van rechts heeft zijn eigen achtergrond; dan hoeft de vaste

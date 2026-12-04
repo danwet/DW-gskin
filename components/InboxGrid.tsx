@@ -312,28 +312,32 @@ export function InboxGrid({
         herstel();
         return;
       }
-      // De pagina staat vast; alleen de lijst scrolt.
+      // De pagina staat vast; alleen de lijst scrolt. De lijst mag boven de
+      // inhoud van main uitkomen, tot in de veilige marge: main zelf knipt niet
+      // meer af (dat doet #app-inhoud op de schermrand).
       main.scrollTop = 0;
-      main.style.overflow = "hidden";
+      main.style.overflow = "visible";
       main.style.overscrollBehavior = "none";
       const mainRect = main.getBoundingClientRect();
-      // Het scrollvlak begint achter de kop, met evenveel vulling erboven als de
-      // kop + selector innemen. Zo begint de lijst op zijn gewone plek, maar kan
-      // hij bij het scrollen onder de kop door schuiven en zie je de blur.
+      const app = document.getElementById("app-inhoud");
+      const veiligeBoven = app ? Number.parseFloat(getComputedStyle(app).paddingTop) || 0 : 0;
+      // Het scrollvlak loopt van de bovenrand van het scherm tot onderaan, met
+      // evenveel vulling als de kop + selector innemen. Zo begint de lijst op
+      // zijn gewone plek, maar kan hij onder de kop en door de veilige marge
+      // schuiven; het glas heeft dan overal inhoud om te blurren.
+      const bovenkant = mainRect.top - veiligeBoven;
       const selector = el.previousElementSibling as HTMLElement | null;
-      const kop = selector?.previousElementSibling as HTMLElement | null;
-      const kopTop = kop ? kop.getBoundingClientRect().top : mainRect.top;
       const selectorMarge =
         (selector ? Number.parseFloat(getComputedStyle(selector).marginBottom) : 0) || 0;
       const natuurlijkeTop = selector
         ? selector.getBoundingClientRect().bottom + selectorMarge
         : el.getBoundingClientRect().top;
-      const boven = Math.max(0, Math.round(natuurlijkeTop - kopTop));
+      const boven = Math.max(0, Math.round(natuurlijkeTop - bovenkant));
       el.style.marginTop = `${-boven}px`;
       el.style.paddingTop = `${boven}px`;
-      // Het vlak loopt door tot onderaan het scherm, dus ook achter de menubalk
-      // en door de veilige marge. De inhoud houdt zelf ruimte voor de balk vrij.
-      el.style.height = `${Math.max(160, Math.round(mainRect.bottom - kopTop))}px`;
+      // Tot onderaan het scherm, dus ook achter de menubalk en door de veilige
+      // marge. De inhoud houdt zelf ruimte voor de balk vrij.
+      el.style.height = `${Math.max(160, Math.round(mainRect.bottom - bovenkant))}px`;
     };
 
     const plan = () => {
@@ -467,7 +471,7 @@ export function InboxGrid({
           aria-hidden="true"
           className="glas-pagina pointer-events-none absolute z-[-1] hidden max-md:block"
           style={{
-            top: "calc(-1 * (var(--kop-inset, 0px) + var(--kop-hoogte, 0px) + var(--kop-gat, 0px)))",
+            top: "calc(-1 * (var(--bovenmarge, 0px) + var(--kop-inset, 0px) + var(--kop-hoogte, 0px) + var(--kop-gat, 0px)))",
             bottom: 0,
             left: -16,
             right: -18,
