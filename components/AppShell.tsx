@@ -47,30 +47,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // `document.body` hangen.
   const [portalKlaar, setPortalKlaar] = useState(false);
   useEffect(() => setPortalKlaar(true), []);
-  // De vaste glasstrook in de veilige marge moet opnieuw worden opgebouwd als
-  // het thema wisselt: iOS houdt de oude backdrop anders vast tot een herstart.
-  const [donker, setDonker] = useState(
-    () => typeof document !== "undefined" && document.documentElement.classList.contains("dark"),
-  );
-  const [stripVersie, setStripVersie] = useState(0);
-  const eersteThema = useRef(true);
-  useEffect(() => {
-    const lees = () => setDonker(document.documentElement.classList.contains("dark"));
-    lees();
-    const kijker = new MutationObserver(lees);
-    kijker.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-    return () => kijker.disconnect();
-  }, []);
-  useEffect(() => {
-    if (eersteThema.current) {
-      eersteThema.current = false;
-      return;
-    }
-    // De achtergrond fade 120 ms; pas daarna de glaslaag opnieuw opbouwen,
-    // anders bemonstert hij weer de oude tussenkleur.
-    const timer = window.setTimeout(() => setStripVersie((v) => v + 1), 180);
-    return () => window.clearTimeout(timer);
-  }, [donker]);
 
   const asideRef = useRef<HTMLElement | null>(null);
   const openTimer = useRef<number | null>(null);
@@ -198,7 +174,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* De band die de strook in de veilige marge schildert; hij hangt buiten
           het app-vlak zodat de dimfilter hem niet tweemaal raakt. */}
-      {portalKlaar ? createPortal(<div key={stripVersie} className="veilige-bovenmarge" aria-hidden="true" />, document.body) : null}
+      {portalKlaar ? createPortal(<div className="veilige-bovenmarge" aria-hidden="true" />, document.body) : null}
 
       <main
         // `overscroll-none`: aan de boven- en onderkant stuitert de inhoud niet
