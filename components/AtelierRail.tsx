@@ -80,7 +80,7 @@ export function AtelierRail({
           {dag("Morgen", morgen)}
         </div>
       )}
-      <hr />
+      <br />
       <h2>Weggewerkt</h2>
       <p>
         <b>{afgehandeld}</b> berichten afgehandeld

@@ -1678,9 +1678,19 @@ button.menubalk-tab {
 /* De instellingen gebruiken hetzelfde font als in de kaarten-weergave. */
 /* De instellingen gebruiken hetzelfde font als in de kaarten-weergave. Op
    mobiel vullen ze de volle breedte; op desktop de breedte naast de zijbalk. */
+/* In het dashboard trekken de instellingenschermen zich met een negatieve
+   marge omhoog; daar valt de kop dan over de paginaheader. Hier rechtzetten. */
+.atelier .instellingen-pagina :is(.-mt-14,.-mt-3) {margin-top:0}
+.atelier .instellingen-pagina {padding-top:14px}
+
 /* Instellingen: volle schermbreedte met de gewone paginamarges (geen
    desktop-zijbalk-aftrek en geen extra brede zijpadding). */
-.atelier .instellingen-pagina {max-width:100%!important;margin-inline:auto;padding-inline:var(--atelier-gutter)!important;font-family:var(--font-geist),"Avenir Next","Segoe UI",sans-serif}
+/* Desktop: dezelfde breedte als het oude ontwerp (1180px met 200px zijmarge);
+   op mobiel de volle breedte met de gewone paginamarges. */
+.atelier .instellingen-pagina {font-family:var(--font-geist),"Avenir Next","Segoe UI",sans-serif}
+@media(max-width:767px) {
+  .atelier .instellingen-pagina {max-width:100%!important;margin-inline:auto;padding-inline:var(--atelier-gutter)!important}
+}
 .dark .atelier {background:#202127;color:#ebebf4;--atelier-paper:#292a33;--atelier-line:#464853;--atelier-accent:#c2c7ee;--atelier-muted:#b8bac7}
 .atelier>header {background:var(--atelier-paper);border-bottom:1px solid var(--atelier-line)}
 .atelier>header nav,.atelier-hero,.atelier .pagina-vak:has(.atelier-columns) {width:100%;max-width:1760px;margin:auto;padding-inline:var(--atelier-gutter)}
@@ -1795,7 +1805,7 @@ button.menubalk-tab {
 .atelier-copy,.atelier-status {display:grid;gap:4px;color:var(--atelier-muted);font-size:13px}
 .atelier-copy small,.atelier-status small {font-size:12px}
 .atelier-copy small {font-weight:600}
-.atelier-summary strong {color:#303449;font:normal clamp(22px,2.1vw,32px)/1.14 Georgia,serif;letter-spacing:-.035em}
+.atelier-summary strong {color:var(--atelier-accent);font:normal clamp(22px,2.1vw,32px)/1.14 Georgia,serif;letter-spacing:-.035em}
 .atelier-status {justify-items:end;gap:7px}
 .atelier-badge {border:1px solid var(--atelier-line);border-radius:6px;padding:3px 8px;color:var(--atelier-accent)}
 .atelier-summary[aria-expanded=true] .atelier-chevron {transform:rotate(180deg)}
@@ -1809,11 +1819,13 @@ button.menubalk-tab {
 .atelier-actions details[open] summary {display:none}
 .atelier-declare-vraag {align-items:center}
 .atelier-declare-tekst {margin-right:4px;font:600 13px/1.3 "Avenir Next","Segoe UI",sans-serif;color:var(--ink)}
+.dark .atelier-declare-tekst {color:#ebebf4}
 .atelier-actions .primary {background:var(--atelier-accent);color:var(--atelier-paper)}
 .atelier-detail iframe {width:100%;height:clamp(250px,48vh,580px);background:white}
 .atelier-payment,.atelier-invoice {border:1px solid var(--atelier-line);border-radius:12px}
 .atelier-payment {background:color-mix(in srgb,var(--atelier-accent) 6%,var(--atelier-paper));display:flex;justify-content:space-between;align-items:center;gap:14px;padding:18px 22px;margin-bottom:14px}
 .atelier-payment h3,.atelier-invoice h3 {font:normal clamp(28px,3vw,44px)/1.1 Georgia,serif;margin:6px 0;letter-spacing:-.045em}
+.atelier-payment h3 {color:var(--atelier-accent)}
 .atelier-payment figcaption,.atelier-payment p {font-size:12px;color:var(--atelier-muted)}
 .atelier-payment figure {text-align:center;flex:none}
 .atelier-payment figure svg {background:white;border-radius:6px;border:1px solid var(--atelier-line)}
@@ -1863,6 +1875,9 @@ button.menubalk-tab {
 .atelier-fine dd {margin:0;font-weight:600;text-align:right;max-width:70%}
 @media(min-width:1024px) {
   .atelier .atelier-columns {grid-template-columns:minmax(0,1fr) 360px;gap:clamp(24px,2.6vw,48px)}
+  /* De scheidingslijn volgt de gemeten hoogte van de langste kolominhoud. */
+  .atelier .atelier-columns>div:last-child {border-left:0;position:relative}
+  .atelier-kolom-lijn {position:absolute;top:0;left:-1px;width:1px;background:var(--atelier-line);pointer-events:none}
   .atelier-columns>div:first-child {grid-column:auto}
   .atelier-columns>div:last-child h2 {font:normal 29px/1.15 Georgia,serif;letter-spacing:-.045em}
 /* Scannen: dezelfde kaart en hetzelfde sleepvak als de mockup. */

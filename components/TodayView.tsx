@@ -225,9 +225,37 @@ export function TodayView() {
   // en die marge verschuift mee als het venster breder wordt. Daarom meten we
   // hem aan de titel van de pagina in plaats van een vaste px-waarde.
   const paginaRef = useRef<HTMLDivElement | null>(null);
+  // De scheidingslijn volgt de langste inhoud van de twee kolommen (net als in
+  // het oude ontwerp); de hoogte meten we aan de kaartenlijst en de rail.
+  const kolomLinks = useRef<HTMLDivElement | null>(null);
+  const kolomRechts = useRef<HTMLDivElement | null>(null);
+  const [lijnHoogte, setLijnHoogte] = useState<number | null>(null);
   const [apartLinks, setApartLinks] = useState<number | null>(null);
   const zijbalkStand = settings.sidebarMode;
   useEffect(() => setPortalKlaar(true), []);
+  useEffect(() => {
+    const links = kolomLinks.current;
+    const rechts = kolomRechts.current;
+    if (!links || !rechts) return;
+    const meet = () => {
+      const lijst = links.querySelector<HTMLElement>(".atelier-list");
+      const kolom = rechts.lastElementChild as HTMLElement | null;
+      const linksHoogte = lijst ? lijst.scrollHeight : links.scrollHeight;
+      const rechtsHoogte = kolom ? kolom.offsetHeight : rechts.scrollHeight;
+      setLijnHoogte(Math.max(linksHoogte, rechtsHoogte));
+    };
+    meet();
+    const kijker = new ResizeObserver(meet);
+    kijker.observe(links);
+    kijker.observe(rechts);
+    const na = window.setTimeout(meet, 400);
+    window.addEventListener("resize", meet);
+    return () => {
+      kijker.disconnect();
+      window.clearTimeout(na);
+      window.removeEventListener("resize", meet);
+    };
+  }, [inbox.items, inbox.verwijderdeMails, settings.skin]);
   const sleep = useMotionValue(0);
   const paneelRef = useRef<HTMLElement | null>(null);
   const paneelX = useTransform(sleep, (waarde) => `calc(100% - ${waarde}px)`);
@@ -442,7 +470,7 @@ export function TodayView() {
       <GmailNotice />
       {settings.skin !== "dashboard" && <TodayHeader />}
       <div className="atelier-columns grid gap-0 lg:grid-cols-3 lg:gap-8">
-        <div className="lg:col-span-2">
+        <div className="lg:col-span-2" ref={kolomLinks}>
           <div className="w-full space-y-6">
             <InboxGrid
               items={activeItems}
@@ -472,7 +500,8 @@ export function TodayView() {
         {/* Geen `self-start`: de kolom rekt mee tot de hoogte van de rij, dus
             de lijn loopt door tot de langste van de twee kolommen — ook als
             links meer kaarten staan dan rechts inhoud. */}
-        <div className="hidden lg:flex lg:flex-col lg:border-l lg:border-[var(--line)] lg:pl-8">
+        <div ref={kolomRechts} className="atelier-rechterkolom hidden lg:flex lg:flex-col lg:border-l lg:border-[var(--line)] lg:pl-8">
+          <div aria-hidden="true" className="atelier-kolom-lijn" style={lijnHoogte ? { height: `${lijnHoogte}px` } : undefined} />
           {settings.skin === "dashboard" ? (
             <AtelierRail items={inbox.items} verwijderd={inbox.verwijderdeMails ?? []} />
           ) : (
