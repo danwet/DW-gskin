@@ -359,19 +359,19 @@ export function NotificationsBell({
                       <Enveloppe ongelezen={ongelezen.has(item.conversationId) && uitkomst !== "Verwijderd"} scan={item.source === "scan"} />
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="flex min-w-0 items-baseline justify-between gap-3">
-                          <span className="min-w-0 truncate text-[15px] font-medium text-[var(--antraciet)] max-md:text-[15px]">
+                          <span className="min-w-0 truncate text-[15px] font-medium text-[var(--faint)] max-md:text-[15px]">
                             {item.from}
                           </span>
                           {isFocusLabel(uitkomst) ? (
-                            <span className="flex shrink-0 items-center gap-1 text-[13px] text-[var(--antraciet)] max-md:text-[12px]">
+                            <span className="flex shrink-0 items-center gap-1 text-[13px] text-[var(--faint)] max-md:text-[12px]">
                               <NavIcon name="home" active={false} size={12} stroke={2.2} />
                               {uitkomst}
                             </span>
                           ) : (
-                            <span className="shrink-0 text-[13px] text-[var(--antraciet)] max-md:text-[12px]">→ {uitkomst}</span>
+                            <span className="shrink-0 text-[13px] text-[var(--faint)] max-md:text-[12px]">→ {uitkomst}</span>
                           )}
                         </span>
-                        <span className="mt-0.5 block truncate text-[14px] text-[var(--antraciet)] max-md:text-[13px]">
+                        <span className="mt-0.5 block truncate text-[14px] text-[var(--faint)] max-md:text-[13px]">
                           {item.shortSubject || item.subject}
                         </span>
                       </span>
@@ -583,17 +583,17 @@ export function NotificationsBell({
                       <Enveloppe ongelezen={ongelezen.has(item.conversationId) && uitkomst !== "Verwijderd"} scan={item.source === "scan"} />
                       <span className="flex min-w-0 flex-1 flex-col">
                             <span className="flex min-w-0 items-baseline justify-between gap-3">
-                              <span className="min-w-0 truncate text-[15px] font-medium text-[var(--antraciet)]">{item.from}</span>
+                              <span className="min-w-0 truncate text-[15px] font-medium text-[var(--faint)]">{item.from}</span>
                               {isFocusLabel(uitkomst) ? (
-                                <span className="flex shrink-0 items-center gap-1 text-[12px] text-[var(--antraciet)]">
+                                <span className="flex shrink-0 items-center gap-1 text-[12px] text-[var(--faint)]">
                                   <NavIcon name="home" active={false} size={12} stroke={2.2} />
                                   {uitkomst}
                                 </span>
                               ) : (
-                                <span className="shrink-0 text-[12px] text-[var(--antraciet)]">→ {uitkomst}</span>
+                                <span className="shrink-0 text-[12px] text-[var(--faint)]">→ {uitkomst}</span>
                               )}
                             </span>
-                            <span className="mt-0.5 block truncate text-[13px] text-[var(--antraciet)]">
+                            <span className="mt-0.5 block truncate text-[13px] text-[var(--faint)]">
                               {item.shortSubject || item.subject}
                             </span>
                           </span>
