@@ -179,6 +179,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </svg>
         </button>
       ) : null}
+      {/* Witte strook achter de notch/statusbalk, zoals de kop. */}
+      {portalKlaar ? createPortal(<div className="veilige-bovenmarge" aria-hidden="true" />, document.body) : null}
       <NewMailSheet open={nieuweMail} onClose={() => setNieuweMail(false)} />
       <DraftDialog /><LoopPreview /><PaymentModal />
     </div>
