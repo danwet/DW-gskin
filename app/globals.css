@@ -1928,6 +1928,10 @@ button.menubalk-tab {
 .dark .atelier-notificaties li {border-color:#3a3c47}
 .atelier-notificaties li button:hover {background:rgb(0 0 0 / .045)}
 .dark .atelier-notificaties li button:hover {background:rgb(255 255 255 / .06)}
+/* Op mobiel staat de teller 4px verder naar links en naar beneden. */
+@media(max-width:767px) {
+  .bel-teller {top:2px!important;right:2px!important}
+}
 .atelier-notificaties-chip {
   background:#fff !important;
   background-image:none !important;

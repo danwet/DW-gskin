@@ -7,6 +7,9 @@ import type { MailAssessment } from "./agent/types";
  */
 
 const GEEN_ACTIE = /^\s*(geen actie|no action|niets te doen|niets|none)\s*[.!]?\s*$/i;
+const WAARSCHUWING =
+  /approaching your limits|usage at \d+%|free tier|service disruption|will be paused|worden .* gepauzeerd|limiet bijna|quota|bijna aan je limiet/i;
+
 const BEVEILIGING =
   /security alert|beveiligings|beveiliging|wachtwoord|verificatie|inlog|login|sign-?in|aanmelding|oauth|nieuwe apparaat|onbekend apparaat|verdachte|twee-staps|2fa|toegang tot je account|inbraak/i;
 
@@ -48,7 +51,7 @@ export function veiligheidsActie(item: MailAssessment): string | null {
   const actie = (item.nextAction ?? "").trim();
   if (!GEEN_ACTIE.test(actie)) return null;
   const tekst = `${item.subject ?? ""} ${item.nextAction ?? ""}`;
-  return BEVEILIGING.test(tekst) ? "Waarschuwing" : null;
+  return BEVEILIGING.test(tekst) || WAARSCHUWING.test(tekst) ? "Waarschuwing" : null;
 }
 
 export function actieTekst(item: MailAssessment): string {

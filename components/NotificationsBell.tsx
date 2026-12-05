@@ -240,7 +240,7 @@ export function NotificationsBell({
       >
         <BellIcon />
         {count > 0 ? (
-          <span className="absolute -top-[2px] -right-[2px] grid h-4 min-w-4 place-items-center rounded-full bg-[var(--danger)] px-1 text-[10px] font-semibold text-white">
+          <span className="bel-teller absolute -top-[2px] -right-[2px] grid h-4 min-w-4 place-items-center rounded-full bg-[var(--danger)] px-1 text-[10px] font-semibold text-white">
             {count}
           </span>
         ) : null}
