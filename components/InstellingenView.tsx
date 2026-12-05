@@ -913,7 +913,7 @@ export function InstellingenView() {
   return (
     // Op desktop een ruime marge links en rechts (200 px) in plaats van de
     // standaard paginamarge.
-    <div ref={schermRef} className={`${PAGINA_VAK} instellingen-pagina overflow-x-clip md:px-[200px]`}>
+    <div ref={schermRef} className={`${PAGINA_VAK} instellingen-pagina overflow-x-clip`}>
       {/* Eén beweging, zonder kopie van de oude pagina: de nieuwe schuift van
           rechts naar binnen (openen) of van links terug (terug). */}
       <motion.div

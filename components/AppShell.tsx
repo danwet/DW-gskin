@@ -153,7 +153,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         const titels: Record<string, React.ReactNode> = {
           "/": <>Wat verdient mijn <em>aandacht?</em></>,
           "/scan": <>Papieren <em>facturen.</em></>,
-          "/instellingen": <>Mijn <em>instellingen.</em></>,
+          // Instellingen heeft geen losse paginakop meer.
         };
         const titel = titels[pathname];
         return titel ? (

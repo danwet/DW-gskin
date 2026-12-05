@@ -1678,8 +1678,9 @@ button.menubalk-tab {
 /* De instellingen gebruiken hetzelfde font als in de kaarten-weergave. */
 /* De instellingen gebruiken hetzelfde font als in de kaarten-weergave. Op
    mobiel vullen ze de volle breedte; op desktop de breedte naast de zijbalk. */
-.atelier .instellingen-pagina {max-width:100%;margin-inline:auto;font-family:var(--font-geist),"Avenir Next","Segoe UI",sans-serif}
-@media(min-width:1024px) {.atelier .instellingen-pagina {max-width:calc(100vw - 224px)}}
+/* Instellingen: volle schermbreedte met de gewone paginamarges (geen
+   desktop-zijbalk-aftrek en geen extra brede zijpadding). */
+.atelier .instellingen-pagina {max-width:100%!important;margin-inline:auto;padding-inline:var(--atelier-gutter)!important;font-family:var(--font-geist),"Avenir Next","Segoe UI",sans-serif}
 .dark .atelier {background:#202127;color:#ebebf4;--atelier-paper:#292a33;--atelier-line:#464853;--atelier-accent:#c2c7ee;--atelier-muted:#b8bac7}
 .atelier>header {background:var(--atelier-paper);border-bottom:1px solid var(--atelier-line)}
 .atelier>header nav,.atelier-hero,.atelier .pagina-vak:has(.atelier-columns) {width:100%;max-width:1760px;margin:auto;padding-inline:var(--atelier-gutter)}
@@ -1721,22 +1722,26 @@ button.menubalk-tab {
 .atelier-tabs small {margin-left:5px;font-weight:400}
 .atelier-tabs [aria-pressed=true] {border-color:var(--atelier-accent);color:var(--atelier-accent)}
 /* Mobiel: de focuskeuze plakt boven de lijst; geen glas, gewoon de pagina. */
-.atelier-tabs-plak {position:sticky;top:0;z-index:20;margin-bottom:0;padding-bottom:14px;background:#f1f1f1;border-bottom:0}
-.atelier-tabs-plak:before {content:"";position:absolute;left:0;right:0;bottom:14px;height:1px;background:var(--atelier-line)}
+.atelier-tabs-plak {position:sticky;top:0;z-index:20;margin-bottom:0;background:#f1f1f1;border-bottom:1px solid var(--atelier-line)}
 .dark .atelier-tabs-plak {background:#202127}
-.atelier-mobiel-lijst {position:relative}
+.atelier-mobiel-lijst {position:relative;margin-top:14px}
 /* Mobiel: de pagina zelf scrolt niet; de lijst onder de focuskeuze scrolt met
    eigen overscroll (rubber band), net als in de kaarten-weergave. */
 @media(max-width:767px) {
-  /* Mobiel: de pagina zelf scrolt niet; het blok onder de kop (focuskeuze +
-     lijst) scrolt met eigen overscroll, zodat het omhoog/omlaag vegen onder de
-     lijn weer veert. */
-  .atelier {display:flex;flex-direction:column;height:100dvh;overflow:hidden}
-  .atelier>main {flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
-  .atelier>main>.pagina-vak {flex:1;min-height:0;display:flex;flex-direction:column}
-  .atelier>main>.pagina-vak>.atelier-columns {flex:1;min-height:0;display:flex;flex-direction:column}
-  .atelier>main>.pagina-vak>.atelier-columns>div:first-child {flex:1;min-height:0;display:flex;flex-direction:column}
-  .atelier>main>.pagina-vak>.atelier-columns>div:first-child>.space-y-6 {flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  /* Alleen de focuspagina (met de kolommen) heeft een niet-scrollende pagina;
+     daarbinnen scrolt de lijst zelf, onder de focuskeuze. Andere pagina's
+     (zoals Instellingen) scrollen gewoon. */
+  .atelier {height:100dvh}
+  .atelier:has(.atelier-columns) {display:flex;flex-direction:column;overflow:hidden}
+  .atelier:has(.atelier-columns)>main {flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+  .atelier>main>.pagina-vak:has(.atelier-columns),
+  .atelier>main>.pagina-vak:has(.atelier-columns)>.atelier-columns,
+  .atelier>main>.pagina-vak:has(.atelier-columns)>.atelier-columns>div:first-child,
+  .atelier>main>.pagina-vak:has(.atelier-columns)>.atelier-columns>div:first-child>.space-y-6,
+  .atelier>main>.pagina-vak:has(.atelier-columns)>.atelier-columns>div:first-child>.space-y-6>section,
+  .atelier-mobiel-vlak {flex:1;min-height:0;display:flex;flex-direction:column}
+  .atelier-tabs-plak {flex:none}
+  .atelier-mobiel-lijst {flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 }
 .atelier-mobiel-lijst .atelier-list {display:flow-root}
 .atelier-laden {padding:20px 0;color:var(--atelier-muted)}
@@ -1842,6 +1847,10 @@ button.menubalk-tab {
 .atelier-rail .atelier-event b {font-size:14px;font-weight:600;text-align:left}
 .atelier-round {display:grid;place-items:center;width:34px;height:34px;flex:none;border:1px solid var(--atelier-line);border-radius:50%;background:var(--atelier-paper);font:600 18px/1 "Avenir Next","Segoe UI",sans-serif;color:#394678;cursor:pointer}
 .atelier-round:hover {background:#eef0f5}
+/* Apartgezet in het dashboard: op de linkermarge van de pagina en onderaan het
+   scherm (het dashboard heeft geen menubalk onderaan). */
+.apart-knop-atelier {left:var(--atelier-gutter,clamp(18px,4.9vw,86px))!important;bottom:calc(max(1.25rem,env(safe-area-inset-bottom)) + 8px)!important}
+@media(min-width:768px) {.apart-knop-atelier {bottom:calc(max(1.5rem,env(safe-area-inset-bottom)) + 8px)!important}}
 .dark .atelier-rail .atelier-day h3 {color:#c2c7ee}
 .dark .atelier-rail .atelier-event time {color:#b8bac7}
 .dark .atelier-rail .atelier-event:hover {background:#33343c}
