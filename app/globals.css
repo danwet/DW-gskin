@@ -1725,6 +1725,9 @@ button.menubalk-tab {
    alleen de lijst scrolt, zodat de kaarten onder de focuskeuze door glijden. */
 @media(min-width:768px) {
   .atelier:has(.atelier-columns) {display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+  /* De pagina-onderpadding weghalen op de focuspagina, zodat het leesvenster
+     helemaal tot de onderkant van het scherm doorloopt. */
+  .atelier .pagina-vak:has(.atelier-columns) {padding-bottom:0}
   .atelier:has(.atelier-columns)>main {flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
   .atelier-hero {flex:none}
   .atelier>main>.pagina-vak:has(.atelier-columns),
@@ -1768,7 +1771,22 @@ button.menubalk-tab {
 .atelier-mobiel-lijst .atelier-list {display:flow-root}
 .atelier-laden {padding:20px 0;color:var(--atelier-muted)}
 .atelier-leeg {padding:26px 0;color:var(--atelier-muted);text-align:center}
-.atelier-list article {background:var(--atelier-paper);border:1px solid var(--atelier-line);border-radius:13px;margin-bottom:9px;overflow:hidden}
+.atelier-list article {background:var(--atelier-paper);border:1px solid var(--atelier-line);border-radius:13px;margin-bottom:9px;overflow:clip}
+/* Een opengeklapte kaart houdt zijn kop bovenin staan; de preview eronder
+   scrollt eronderdoor. De kop legt zich precies over de bovenrand van het
+   kader (zelfde ronding en rand), zodat het kader heel blijft. */
+/* Opengeklapte kaart: het kader wordt door kop + details gevormd. De kop
+   plakt onder de tabselector en blijft visueel exact hetzelfde; de details
+   scrollen eronderdoor. */
+.atelier-list article:has(.atelier-detail) {display:flex;flex-direction:column;min-height:100%;border:0;background:transparent;overflow:visible}
+.atelier-list article:has(.atelier-detail) .atelier-summary {flex:none;position:sticky;top:0;z-index:6;
+  /* Onderlaag: de paginakleur over de volle breedte, zodat kaarten die
+     eronderdoor schuiven niet in de hoeken tevoorschijn komen. */
+  background:#f1f1f1;border:0;border-radius:0}
+.atelier-list article:has(.atelier-detail) .atelier-summary::before {content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:var(--atelier-paper);border:1px solid var(--atelier-line);border-bottom:1px solid var(--atelier-line);border-radius:13px 13px 0 0}
+.dark .atelier-list article:has(.atelier-detail) .atelier-summary {background:#202127}
+.atelier-list article:has(.atelier-detail) .atelier-detail {flex:1 0 auto;border-left:1px solid var(--atelier-line);border-right:1px solid var(--atelier-line);border-bottom:1px solid var(--atelier-line);border-top:0;border-radius:0 0 13px 13px;background:var(--atelier-paper)}
 /* De apartgezet-pagina schuift als portal over de app heen; hier zetten we de
    atelier-kleuren klaar zodat de kaarten er hetzelfde uitzien. */
 .atelier-paneel-lijst {--atelier-line:#d8d9e1;--atelier-paper:#fff;--atelier-accent:#505887;--atelier-muted:#606578;color:#292b40}
