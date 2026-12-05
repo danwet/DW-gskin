@@ -224,7 +224,9 @@ export function NotificationsBell({
         aria-expanded={open}
         // !overflow-visible: de teller hangt boven de knop en mag niet afgeknipt
         // worden door de overflow van de glasstijl.
-        className="focus-ring relative grid h-7 w-7 !overflow-visible place-items-center rounded-full text-[var(--ink)] hover:bg-black/[0.06] max-md:h-8 max-md:w-8"
+        // De knop vult het hele glas-eiland (de wikkel heeft geen padding meer),
+        // zodat ook de rand van het zichtbare vlak klikbaar is.
+        className="focus-ring relative grid h-9 w-9 !overflow-visible place-items-center rounded-full text-[var(--ink)] hover:bg-black/[0.06] max-md:h-11 max-md:w-11"
       >
         <BellIcon />
         {count > 0 ? (
@@ -357,19 +359,19 @@ export function NotificationsBell({
                       <Enveloppe ongelezen={ongelezen.has(item.conversationId) && uitkomst !== "Verwijderd"} scan={item.source === "scan"} />
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span className="flex min-w-0 items-baseline justify-between gap-3">
-                          <span className="min-w-0 truncate text-[15px] font-medium text-[var(--muted)] max-md:text-[15px]">
+                          <span className="min-w-0 truncate text-[15px] font-medium text-[var(--antraciet)] max-md:text-[15px]">
                             {item.from}
                           </span>
                           {isFocusLabel(uitkomst) ? (
-                            <span className="flex shrink-0 items-center gap-1 text-[13px] text-[var(--faint)] max-md:text-[12px]">
+                            <span className="flex shrink-0 items-center gap-1 text-[13px] text-[var(--antraciet)] max-md:text-[12px]">
                               <NavIcon name="home" active={false} size={12} stroke={2.2} />
                               {uitkomst}
                             </span>
                           ) : (
-                            <span className="shrink-0 text-[13px] text-[var(--faint)] max-md:text-[12px]">→ {uitkomst}</span>
+                            <span className="shrink-0 text-[13px] text-[var(--antraciet)] max-md:text-[12px]">→ {uitkomst}</span>
                           )}
                         </span>
-                        <span className="mt-0.5 block truncate text-[14px] text-[var(--faint)] max-md:text-[13px]">
+                        <span className="mt-0.5 block truncate text-[14px] text-[var(--antraciet)] max-md:text-[13px]">
                           {item.shortSubject || item.subject}
                         </span>
                       </span>
@@ -378,7 +380,7 @@ export function NotificationsBell({
                     return (
                       <li key={item.conversationId} className="border-t border-black/10 dark:border-[var(--line)]">
                         {uitkomst === "Verwijderd" ? (
-                          <div className="flex w-full items-baseline justify-between gap-3 rounded-lg px-3 py-2 opacity-60">
+                          <div className="flex w-full items-baseline justify-between gap-3 rounded-lg px-3 py-2">
                             {inhoud}
                           </div>
                         ) : (
@@ -388,7 +390,7 @@ export function NotificationsBell({
                               setSelected(item);
                               setOpen(false);
                             }}
-                            className="focus-ring flex w-full items-baseline justify-between gap-3 rounded-lg px-3 py-2 text-left opacity-60 transition-opacity hover:opacity-100"
+                            className="focus-ring flex w-full items-baseline justify-between gap-3 rounded-lg px-3 py-2 text-left"
                           >
                             {inhoud}
                           </button>
@@ -581,17 +583,17 @@ export function NotificationsBell({
                       <Enveloppe ongelezen={ongelezen.has(item.conversationId) && uitkomst !== "Verwijderd"} scan={item.source === "scan"} />
                       <span className="flex min-w-0 flex-1 flex-col">
                             <span className="flex min-w-0 items-baseline justify-between gap-3">
-                              <span className="min-w-0 truncate text-[15px] font-medium text-[var(--muted)]">{item.from}</span>
+                              <span className="min-w-0 truncate text-[15px] font-medium text-[var(--antraciet)]">{item.from}</span>
                               {isFocusLabel(uitkomst) ? (
-                                <span className="flex shrink-0 items-center gap-1 text-[12px] text-[var(--faint)]">
+                                <span className="flex shrink-0 items-center gap-1 text-[12px] text-[var(--antraciet)]">
                                   <NavIcon name="home" active={false} size={12} stroke={2.2} />
                                   {uitkomst}
                                 </span>
                               ) : (
-                                <span className="shrink-0 text-[12px] text-[var(--faint)]">→ {uitkomst}</span>
+                                <span className="shrink-0 text-[12px] text-[var(--antraciet)]">→ {uitkomst}</span>
                               )}
                             </span>
-                            <span className="mt-0.5 block truncate text-[13px] text-[var(--faint)]">
+                            <span className="mt-0.5 block truncate text-[13px] text-[var(--antraciet)]">
                               {item.shortSubject || item.subject}
                             </span>
                           </span>
@@ -600,7 +602,7 @@ export function NotificationsBell({
                         return uitkomst === "Verwijderd" ? (
                           <div
                             key={item.conversationId}
-                            className="flex w-full items-baseline justify-between gap-3 px-4 py-3 opacity-60"
+                            className="flex w-full items-baseline justify-between gap-3 px-4 py-3"
                           >
                             {inhoud}
                           </div>
@@ -609,7 +611,7 @@ export function NotificationsBell({
                             key={item.conversationId}
                             type="button"
                             onClick={() => setSelected(item)}
-                            className="focus-ring flex w-full items-baseline justify-between gap-3 px-4 py-3 text-left opacity-60 active:opacity-100"
+                            className="focus-ring flex w-full items-baseline justify-between gap-3 px-4 py-3 text-left"
                           >
                             {inhoud}
                           </button>

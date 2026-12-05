@@ -20,8 +20,10 @@ export function TopBar() {
 
   return (
     <div data-topbar-rij className="flex items-center gap-3 md:gap-5">
-      {/* Eén glas-eiland met het belletje; undo en sync zitten er niet meer in. */}
-      <div className="glas-balk mx-auto flex items-center gap-1 rounded-full p-1 max-md:gap-1.5 max-md:p-1.5">
+      {/* Eén glas-eiland met het belletje; undo en sync zitten er niet meer in.
+          Geen padding hier: de belknop zelf vult het eiland, zodat het hele
+          zichtbare vlak klikbaar is. */}
+      <div className="glas-balk mx-auto flex items-center rounded-full">
         <NotificationsBell
           items={topBar ? topBar.missedItems : eigen.gemist}
           newItems={topBar ? topBar.newItems : eigen.nieuw}

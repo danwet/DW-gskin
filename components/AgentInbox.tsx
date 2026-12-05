@@ -198,15 +198,26 @@ function useInboxState() {
    */
   const pasToe = useCallback((basis: MailAssessment[]) => {
     const nu = Date.now();
+    const huidig = new Map(itemsRef.current.map((entry) => [entry.conversationId, entry]));
     const zichtbaar = basis.filter((item) => {
       const weg = onderdrukt.current.get(item.conversationId);
       if (!weg) return true;
-      if (nu - weg > ONDERDRUK_MS) {
+      if (nu - weg.at > ONDERDRUK_MS) {
         onderdrukt.current.delete(item.conversationId);
         return true;
       }
       return false;
     });
+    // Een kaart die je net archiveerde houden we lokaal in de lijst (met
+    // archivedAt). De grid verbergt hem daarop, maar het notificatiecentrum
+    // leest uit dezelfde lijst en moet de mail van vandaag blijven tonen. Zonder
+    // dit verdween hij uit "Eerder" zodra een herlaadactie langskwam. Alleen
+    // echt verwijderde (trash) kaarten laten we weg.
+    const gearchiveerdLokaal = [...onderdrukt.current.entries()]
+      .filter(([, weg]) => weg.actie === "archive" && nu - weg.at <= ONDERDRUK_MS)
+      .map(([id]) => huidig.get(id))
+      .filter((item): item is MailAssessment => Boolean(item))
+      .filter((item) => !zichtbaar.some((entry) => entry.conversationId === item.conversationId));
     // Wat de server nu kent hoeft niet meer optimistisch te blijven.
     for (const id of [...teruggezet.current.keys()]) {
       if (basis.some((item) => item.conversationId === id)) teruggezet.current.delete(id);
@@ -214,7 +225,7 @@ function useInboxState() {
     const extra = [...teruggezet.current.values()].filter(
       (item) => !zichtbaar.some((entry) => entry.conversationId === item.conversationId),
     );
-    setItems([...zichtbaar, ...extra]);
+    setItems([...zichtbaar, ...extra, ...gearchiveerdLokaal]);
   }, []);
 
   const reload = useCallback(async () => {
@@ -435,7 +446,7 @@ function useInboxState() {
    * terugzetten voordat de achtergrondtaak klaar is; na een minuut geven we het
    * weer aan de server over, zodat een mislukte actie niet voor altijd verbergt.
    */
-  const onderdrukt = useRef<Map<string, number>>(new Map());
+  const onderdrukt = useRef<Map<string, { at: number; actie: "archive" | "trash" }>>(new Map());
   const ONDERDRUK_MS = 60_000;
   /**
    * Kaarten die je terugzette maar die de server nog niet kent. Ze blijven in
@@ -511,7 +522,7 @@ function useInboxState() {
         ),
       );
     }
-    onderdrukt.current.set(conversationId, Date.now());
+    onderdrukt.current.set(conversationId, { at: Date.now(), actie });
     // De terugzetknop meteen aanzetten; de server bevestigt het even later.
     setUndoable(true);
   }, []);

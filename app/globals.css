@@ -20,6 +20,8 @@
      een sheet dezelfde kleur te geven als de rest van de app. */
   --muted-app: #5c6267;
   --faint: #8b9095;
+  /* Antraciet: tussen de inkt en het gedempte grijs in, voor gelezen rijen. */
+  --antraciet: #343a40;
 
   /* Lijnen */
   --line: #dedede;
@@ -119,6 +121,8 @@
   --muted: #a9a9ae;
   --muted-app: #a9a9ae;
   --faint: #7d7d83;
+  /* Antraciet in donker: licht genoeg om te lezen op het donkere vlak. */
+  --antraciet: #c9ccd0;
 
   --line: rgba(255, 255, 255, 0.13);
 
