@@ -6,7 +6,9 @@ import type { MailAssessment } from "./agent/types";
  * de kaart moet het bedrag wél laten zien, want dat is wat je moet overmaken.
  */
 export function actieTekst(item: MailAssessment): string {
-  const actie = (item.nextAction ?? "").trim();
+  const ruw = (item.nextAction ?? "").trim();
+  // Op de kaart is "Betaal €213" genoeg; "Betaal factuur €213" is te lang.
+  const actie = ruw.replace(/^betaal\s+(?:de\s+)?factuur\b/i, "Betaal");
   const bedrag = Number(item.invoice?.amount ?? 0);
   if (!item.invoice || !Number.isFinite(bedrag) || bedrag <= 0) return actie;
   // Staat het bedrag er al in, of is het geen betaalactie? Dan niets toevoegen.

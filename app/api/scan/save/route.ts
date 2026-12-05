@@ -86,12 +86,15 @@ export async function POST(request: Request) {
     fromEmail: "",
     classification: "action_needed",
     // Boven de actie staat al dat het om een bekeuring gaat; daar hoeft het
-    // woord niet nog eens in.
+    // woord niet nog eens in. Met een bedrag is "Betaal € 213" genoeg; het
+    // woord "factuur" voegt op de kaart niets toe.
     nextAction: paid
       ? "Geen actie nodig — betaald"
-      : `${isBoete ? "Betaal" : "Betaal factuur"}${
-          amountRaw != null ? ` ${formatAmount(amountRaw, currency)}` : ""
-        }`,
+      : amountRaw != null
+        ? `Betaal ${formatAmount(amountRaw, currency)}`
+        : isBoete
+          ? "Betaal"
+          : "Betaal factuur",
     priorityReason: paid ? "Betaald" : isBoete ? "Openstaande bekeuring" : "Onbetaalde factuur",
     deadline: dueDate,
     consequence: senderSays ? { senderSays } : undefined,
