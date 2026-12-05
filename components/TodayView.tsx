@@ -347,6 +347,10 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
     }
     // Niet bewogen? Dan is het een tik; die handelt de klik af.
     if (!sleepGesleept.current) return;
+    // De klik die op de sleep volgt mag geen knop indrukken.
+    window.setTimeout(() => {
+      sleepGesleept.current = false;
+    }, 320);
     const breedte = paneelRef.current?.offsetWidth ?? 300;
     const stand0 = sleep.get();
     // Zeventig pixel is genoeg om te wisselen; minder veert terug.
@@ -365,10 +369,9 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
     // Ligt er een sheet bovenop? Dan is die leidend en doen lipje en paneel
     // niet mee met slepen.
     if (document.querySelector('[data-slot="dialog-content"]')) return;
-    // Ook niet slepen aan een knop of veld ín het paneel.
-    if (doel?.closest?.('button, a, input, textarea, select, [contenteditable]')) {
-      if (doel.closest('[aria-label="Zijbalk"]')) return;
-    }
+    // Het hele paneel is sleepbaar, ook vanaf een kaart of agendaregel. Alleen
+    // tekstvelden laten we met rust, anders kun je daar niet meer selecteren.
+    if (doel?.closest?.("input, textarea, select, [contenteditable]")) return;
 
     // Een lopende veer stilleggen, anders vecht hij met de vinger.
     void animate(sleep, sleep.get(), { duration: 0 });
@@ -604,8 +607,14 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
           aria-label="Zijbalk"
           data-zijbalk="paneel"
           onPointerDown={beginSleep}
+          onClickCapture={(event) => {
+            if (!sleepGesleept.current) return;
+            sleepGesleept.current = false;
+            event.preventDefault();
+            event.stopPropagation();
+          }}
           style={{ x: paneelX, y: "-50%", pointerEvents: zijbalkOpen ? "auto" : "none" }}
-          className={`zijvlak donker-paneel dark fixed top-1/2 right-0 z-40 flex max-h-[calc(100dvh-2.5rem)] w-[74vw] max-w-[304px] touch-pan-y flex-col rounded-l-[22px] ${
+          className={`zijvlak donker-paneel dark fixed top-1/2 right-0 z-40 flex max-h-[calc(100dvh-2.5rem)] w-[92.5vw] max-w-[380px] touch-pan-y flex-col rounded-l-[22px] ${
             settings.skin === "dashboard" ? "" : "[&_h2]:!mt-5 [&_h2]:!text-[19px] [&_h2:first-of-type]:!mt-0 [&_p]:!text-[14px] [&_p:first-child]:!text-[13px]"
           }`}
         >

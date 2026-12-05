@@ -3,8 +3,9 @@
 import { ontgrendelGeluid } from "@/lib/geluid";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { startNieuweScan } from "@/lib/scan-nieuw";
+import { startScanMet } from "@/lib/scan-start";
 import { useSluier } from "@/lib/use-sluier";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -52,6 +53,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const asideRef = useRef<HTMLElement | null>(null);
   // De hero op /bewaren plakt; de opengeklapte kaart schuift er precies onder.
   const heroRef = useRef<HTMLDivElement | null>(null);
+  const router = useRouter();
+  /** Verborgen camera-invoer: op mobiel opent "Scannen" meteen de camera. */
+  const cameraRef = useRef<HTMLInputElement | null>(null);
   const openTimer = useRef<number | null>(null);
   const closeTimer = useRef<number | null>(null);
 
@@ -116,6 +120,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       document.documentElement.style.removeProperty("--atelier-topbalk");
     };
   }, [pathname, settingsReady]);
+  /**
+   * Op mobiel opent "Scannen" meteen de camera, net als in het oude ontwerp.
+   * iOS staat dat alleen toe binnen de tik van de gebruiker zelf, dus de klik
+   * op de link start de camera en navigeert pas daarna.
+   */
+  const openScan = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (typeof window === "undefined" || !window.matchMedia("(max-width: 767px)").matches) {
+      startNieuweScan();
+      return;
+    }
+    event.preventDefault();
+    startNieuweScan();
+    router.push("/scan");
+    cameraRef.current?.click();
+  };
+
   const edgeEnter = useCallback(() => {
     cancelTimers();
     pointerOnEdge.current = true;
@@ -181,9 +201,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </Link>
         <div className="atelier-chapters">{NAV.map(link =>
           <Link key={link.href} aria-current={pathname === link.href ? "page" : undefined} href={link.href}
-            onClick={link.href === "/scan" ? startNieuweScan : undefined}>{link.label}</Link>)}</div>
+            onClick={link.href === "/scan" ? openScan : undefined}>{link.label}</Link>)}</div>
         <div className="atelier-tools"><TopBar atelier /><Link href="/instellingen" aria-label="Account" className="atelier-account">{account?.image ? <img src={account.image} alt="" /> : initial}</Link></div>
       </nav></header>
+      <input
+        ref={cameraRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={(event) => {
+          const bestand = event.target.files?.[0];
+          event.currentTarget.value = "";
+          if (!bestand) return;
+          startScanMet(bestand);
+          router.push("/scan");
+        }}
+      />
       <main>{(() => {
         const titels: Record<string, React.ReactNode> = {
           "/": <>Wat verdient mijn <em>aandacht?</em></>,
@@ -207,13 +241,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           type="button"
           onClick={() => setNieuweMail(true)}
           aria-label="Nieuwe mail"
-          className="glas-als-menubalk focus-ring !fixed z-30 grid h-[60px] w-[60px] place-items-center rounded-full max-md:h-[52px] max-md:w-[52px]"
+          className="glas-als-menubalk focus-ring !fixed z-30 grid h-[60px] w-[60px] place-items-center rounded-full max-md:h-[65px] max-md:w-[65px]"
           style={{
             right: "max(1.5rem, env(safe-area-inset-right))",
             bottom: "max(1.5rem, env(safe-area-inset-bottom))",
           }}
         >
-          <svg className="max-md:h-[26px] max-md:w-[26px]" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg className="max-md:h-[33px] max-md:w-[33px]" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
             <path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z" />
           </svg>
