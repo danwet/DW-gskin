@@ -28,7 +28,6 @@ import { enqueueMailAction } from "@/lib/actie-wachtrij";
 import { useSmal } from "@/lib/use-smal";
 import { useGeschiedenisLaag } from "@/lib/use-geschiedenis-laag";
 import { SchuifPagina } from "./SchuifPagina";
-import { OpenuiFocus } from "./openui/OpenuiFocus";
 
 type FocusTab = "urgent" | "later" | "info" | "declare";
 
@@ -1767,27 +1766,6 @@ export function InboxModal({
     });
   };
 
-  // Acties uit de gegenereerde OpenUI-knoppen: zelfde flows als de vaste knoppen.
-  const factuurRef = useRef<HTMLDivElement | null>(null);
-  const voerActie = (soort: string) => {
-    if (soort === "archief") runAction("archive");
-    else if (soort === "prullenbak") runAction("trash");
-    else if (soort === "snooze") snoozeTomorrow();
-    else if (soort === "apart") {
-      setSaved(true);
-      onSave?.(item, true);
-      onClose();
-    } else if (soort === "declareer") {
-      onDeclare(item, "pending");
-      archiveerOpAchtergrond();
-    } else if (soort === "betaal") {
-      // Betaalinfo tonen: naar de factuurblok met QR/velden scrollen.
-      factuurRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    } else if (soort === "afmelden") {
-      onUnsubscribe();
-    }
-  };
-
   // Boven de titel: dezelfde pillen als op de kaart.
   const badges = (
     <>
@@ -1858,8 +1836,6 @@ export function InboxModal({
 
   const inhoud = (
     <>
-
-        <OpenuiFocus item={item} onActie={voerActie} />
 
         <div className="flex flex-col gap-3">
           {urgency.deadlineText !== "Geen deadline" ? (
@@ -2051,9 +2027,15 @@ export function InboxModal({
           </dl>
         ) : null}
 
-        {/* De gescande factuur zelf in de kaart, boven de factuurinformatie.
-            Zo hoeft er geen losse browser-tab open (waar de sessie van de app
-            niet geldt) om de factuur te bekijken. */}
+        {hasPayableInvoice(item) ? (
+          <div className="md:mx-[5%] mt-4">
+            <InvoiceBlock item={item} />
+          </div>
+        ) : null}
+
+        {/* De gescande factuur zelf in de kaart, net als de HTML-preview van
+            een mail. Zo hoeft er geen losse browser-tab open (waar de sessie
+            van de app niet geldt) om de factuur te bekijken. */}
         {item.source === "scan" && item.scanFilePath ? (
           <section className="mt-5">
             <p className="md:ml-[5%] text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
@@ -2092,12 +2074,6 @@ export function InboxModal({
               ) : null}
             </div>
           </section>
-        ) : null}
-
-        {hasPayableInvoice(item) ? (
-          <div ref={factuurRef} className="md:mx-[5%] mt-4">
-            <InvoiceBlock item={item} />
-          </div>
         ) : null}
 
         {item.draftReply ? (
