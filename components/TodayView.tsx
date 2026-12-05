@@ -134,6 +134,8 @@ function dedupeInvoices(items: MailAssessment[]): MailAssessment[] {
 export function TodayView() {
   const { setSyncProgress, ready, settings } = useApp();
   const inbox = useInbox();
+  // Zelfde telling als de Bewaren-lijst: alles wat een savedAt heeft.
+  const aantalBewaard = inbox.items.filter((item) => Boolean(item.savedAt)).length;
   const [progress, setProgress] = useState<InboxProgress | null>(inbox.progress);
 
   useEffect(() => {
@@ -514,6 +516,14 @@ export function TodayView() {
           </svg>
           {/* Pijl en woord staan 1 px hoger en 1 px naar links. */}
           <span className="-translate-x-[3px] -translate-y-px">Apartgezet</span>
+          {aantalBewaard > 0 ? (
+            <span
+              aria-label={`${aantalBewaard} bewaard`}
+              className="ml-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[var(--ink)] px-1.5 text-[11px] font-semibold leading-none text-[var(--card)] max-md:h-[17px] max-md:min-w-[17px] max-md:text-[10.5px]"
+            >
+              {aantalBewaard}
+            </span>
+          ) : null}
         </button>
       </div>
 
