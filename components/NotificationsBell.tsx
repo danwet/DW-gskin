@@ -367,12 +367,20 @@ export function NotificationsBell({
                               <NavIcon name="home" active={false} size={12} stroke={2.2} />
                               {uitkomst}
                             </span>
-                          ) : (
-                            <span className="shrink-0 text-[13px] text-[var(--faint)] max-md:text-[12px]">→ {uitkomst}</span>
-                          )}
+                          ) : null}
                         </span>
-                        <span className="mt-0.5 block truncate text-[14px] text-[var(--faint)] max-md:text-[13px]">
-                          {item.shortSubject || item.subject}
+                        <span className="mt-0.5 flex min-w-0 items-baseline gap-2">
+                          <span
+                            className="min-w-0 flex-1 overflow-hidden whitespace-nowrap text-[14px] text-[var(--faint)] max-md:text-[13px]"
+                            style={{ maskImage: "linear-gradient(to right, #000 calc(100% - 22px), transparent)", WebkitMaskImage: "linear-gradient(to right, #000 calc(100% - 22px), transparent)" }}
+                          >
+                            {item.shortSubject || item.subject}
+                          </span>
+                          {/* Vaste kolombreedte: de fade van het onderwerp houdt
+                              zo op dezelfde plek en de status staat in een kolom. */}
+                          <span className="w-[112px] shrink-0 whitespace-nowrap text-right text-[13px] text-[var(--faint)] max-md:w-[102px] max-md:text-[12px]">
+                            {isFocusLabel(uitkomst) ? null : `→ ${uitkomst}`}
+                          </span>
                         </span>
                       </span>
                       </span>
@@ -503,7 +511,7 @@ export function NotificationsBell({
 
                 {showNew ? (
                   <>
-                    <p className="mb-2 px-1 text-[11px] font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">
+                    <p className="mb-2 text-[11px] font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">
                       {newItems.length === 1 ? "Nieuw bericht" : "Nieuwe berichten"}
                     </p>
                     <div className="divide-y divide-[var(--line)]">
@@ -518,7 +526,7 @@ export function NotificationsBell({
                             setSelected(item);
                             onOpenNewItem?.(item);
                           }}
-                          className="focus-ring flex w-full flex-col gap-0.5 px-4 py-3 text-left"
+                          className="focus-ring flex w-full flex-col gap-0.5 py-3 text-left"
                         >
                           <span className="flex w-full items-start gap-2.5">
                             <Enveloppe ongelezen={ongelezen.has(item.conversationId)} scan={item.source === "scan"} />
@@ -541,7 +549,7 @@ export function NotificationsBell({
 
                 {items.length > 0 ? (
                   <>
-                    <p className="mt-5 mb-2 px-1 text-[11px] font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">
+                    <p className="mt-5 mb-2 text-[11px] font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">
                       Gemiste berichten
                     </p>
                     <div className="divide-y divide-[var(--line)]">
@@ -550,7 +558,7 @@ export function NotificationsBell({
                           key={item.conversationId}
                           type="button"
                           onClick={() => setSelected(item)}
-                          className="focus-ring flex w-full flex-col gap-0.5 px-4 py-3 text-left"
+                          className="focus-ring flex w-full flex-col gap-0.5 py-3 text-left"
                         >
                           <span className="flex w-full items-start gap-2.5">
                             <Enveloppe ongelezen={ongelezen.has(item.conversationId)} scan={item.source === "scan"} />
@@ -573,7 +581,7 @@ export function NotificationsBell({
 
                 {recent.length > 0 ? (
                   <>
-                    <p className="mt-5 mb-2 px-1 text-[11px] font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">
+                    <p className="mt-5 mb-2 text-[11px] font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">
                       Eerder
                     </p>
                     <div className="divide-y divide-[var(--line)]">
@@ -589,12 +597,19 @@ export function NotificationsBell({
                                   <NavIcon name="home" active={false} size={12} stroke={2.2} />
                                   {uitkomst}
                                 </span>
-                              ) : (
-                                <span className="shrink-0 text-[12px] text-[var(--faint)]">→ {uitkomst}</span>
-                              )}
+                              ) : null}
                             </span>
-                            <span className="mt-0.5 block truncate text-[13px] text-[var(--faint)]">
-                              {item.shortSubject || item.subject}
+                            <span className="mt-0.5 flex min-w-0 items-baseline gap-2">
+                              <span
+                                className="min-w-0 flex-1 overflow-hidden whitespace-nowrap text-[13px] text-[var(--faint)]"
+                                style={{ maskImage: "linear-gradient(to right, #000 calc(100% - 22px), transparent)", WebkitMaskImage: "linear-gradient(to right, #000 calc(100% - 22px), transparent)" }}
+                              >
+                                {item.shortSubject || item.subject}
+                              </span>
+                              {/* Vaste kolombreedte: fade op vaste plek, status in een kolom. */}
+                              <span className="w-[102px] shrink-0 whitespace-nowrap text-right text-[12px] text-[var(--faint)]">
+                                {isFocusLabel(uitkomst) ? null : `→ ${uitkomst}`}
+                              </span>
                             </span>
                           </span>
                       </span>
@@ -602,7 +617,7 @@ export function NotificationsBell({
                         return uitkomst === "Verwijderd" ? (
                           <div
                             key={item.conversationId}
-                            className="flex w-full items-baseline justify-between gap-3 px-4 py-3"
+                            className="flex w-full items-baseline justify-between gap-3 py-3"
                           >
                             {inhoud}
                           </div>
@@ -611,7 +626,7 @@ export function NotificationsBell({
                             key={item.conversationId}
                             type="button"
                             onClick={() => setSelected(item)}
-                            className="focus-ring flex w-full items-baseline justify-between gap-3 px-4 py-3 text-left"
+                            className="focus-ring flex w-full items-baseline justify-between gap-3 py-3 text-left"
                           >
                             {inhoud}
                           </button>
