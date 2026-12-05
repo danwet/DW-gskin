@@ -894,7 +894,7 @@ export function InboxGrid({
   return (
     <section>
       {settings.skin === "dashboard" ? <>
-        <div className="hidden md:block">
+        <div className="atelier-desktop-vlak hidden md:block">
           <div className="atelier-tabs">{tabs.map(tab => <button key={tab.id} aria-pressed={tab.id === activeTab}
             onClick={() => setActiveTab(tab.id)}>{tab.label} <small>{tab.count}</small></button>)}</div>
           {loading ? <p>Berichten laden…</p> : error ? <p role="alert">{error}</p> :

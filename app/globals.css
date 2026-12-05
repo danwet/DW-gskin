@@ -1721,6 +1721,22 @@ button.menubalk-tab {
 .atelier-tabs button {white-space:nowrap;font-size:14px;font-weight:600;padding:10px 1px 12px;border-bottom:2px solid transparent;color:var(--atelier-muted)}
 .atelier-tabs small {margin-left:5px;font-weight:400}
 .atelier-tabs [aria-pressed=true] {border-color:var(--atelier-accent);color:var(--atelier-accent)}
+/* Desktop: het frame (kop, hero, focuskeuze en rechterkolom) blijft staan;
+   alleen de lijst scrolt, zodat de kaarten onder de focuskeuze door glijden. */
+@media(min-width:768px) {
+  .atelier:has(.atelier-columns) {display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+  .atelier:has(.atelier-columns)>main {flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+  .atelier-hero {flex:none}
+  .atelier>main>.pagina-vak:has(.atelier-columns),
+  .atelier>main>.pagina-vak:has(.atelier-columns)>.atelier-columns>div:first-child,
+  .atelier>main>.pagina-vak:has(.atelier-columns)>.atelier-columns>div:first-child>.space-y-6,
+  .atelier>main>.pagina-vak:has(.atelier-columns)>.atelier-columns>div:first-child>.space-y-6>section,
+  .atelier-desktop-vlak {flex:1;min-height:0;display:flex;flex-direction:column}
+  /* De twee kolommen blijven naast elkaar staan. */
+  .atelier>main>.pagina-vak:has(.atelier-columns)>.atelier-columns {flex:1;min-height:0;display:grid}
+  .atelier-desktop-vlak>.atelier-tabs {flex:none}
+  .atelier-desktop-vlak>.atelier-list {flex:1;min-height:0;overflow-y:auto}
+}
 /* Mobiel: de focuskeuze plakt boven de lijst; geen glas, gewoon de pagina. */
 .atelier-tabs-plak {position:sticky;top:0;z-index:20;margin-bottom:0;background:#f1f1f1;border-bottom:1px solid var(--atelier-line)}
 .dark .atelier-tabs-plak {background:#202127}
