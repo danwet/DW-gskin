@@ -38,6 +38,9 @@ export type SyncProgressView = {
 
 type AppContextValue = {
   ready: boolean;
+  /** Weten we al welk uiterlijk (skin) je gekozen hebt? Zo niet, dan tonen we
+   * een neutraal startscherm in plaats van de laadkaarten van het andere ontwerp. */
+  settingsReady: boolean;
   now: Date;
   settings: Settings;
   updateSettings: (patch: Partial<Settings>) => void;
@@ -112,6 +115,7 @@ const emptyConnections: ConnectionStatus = {
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
+  const [settingsReady, setSettingsReady] = useState(false);
   const [now, setNow] = useState(() => new Date());
   const [settings, setSettings] = useState<Settings>(defaultSettings);
   const [lastRun, setLastRun] = useState<string | null>(null);
@@ -190,6 +194,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useLayoutEffect(() => {
     setSettings(loadSettings());
+    setSettingsReady(true);
   }, []);
 
   useEffect(() => {
@@ -717,6 +722,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value: AppContextValue = {
     ready,
+    settingsReady,
     now,
     settings,
     updateSettings,

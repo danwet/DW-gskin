@@ -1,3 +1,4 @@
+import { invoiceDetails } from "@/lib/scan/invoice-details";
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import { attachScanToAssessment, findInvoiceDuplicate, readAssessment, upsertAssessments } from "@/lib/agent/store";
 import type { MailAssessment } from "@/lib/agent/types";
@@ -100,8 +101,10 @@ export async function POST(request: Request) {
     consequence: senderSays ? { senderSays } : undefined,
     impact: paid ? undefined : senderSays ? "Incassokosten" : "Aanmaning volgt",
     invoice: {
+      ...invoiceDetails({lines:body.lines, vat:body.vat}),
       supplier,
       invoiceNumber,
+      invoiceDate: isValidCalendarDate(str(body.invoiceDate)) ? str(body.invoiceDate) : undefined,
       amount: amountRaw ?? undefined,
       currency,
       iban: str(body.iban),

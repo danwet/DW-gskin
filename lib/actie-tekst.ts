@@ -5,7 +5,51 @@ import type { MailAssessment } from "./agent/types";
  * woorden en laat het bedrag er vaak uit (het staat dan alleen in de bijlage);
  * de kaart moet het bedrag wél laten zien, want dat is wat je moet overmaken.
  */
+
+const GEEN_ACTIE = /^\s*(geen actie|no action|niets te doen|niets|none)\s*[.!]?\s*$/i;
+const BEVEILIGING =
+  /security alert|beveiligings|beveiliging|wachtwoord|verificatie|inlog|login|sign-?in|aanmelding|oauth|nieuwe apparaat|onbekend apparaat|verdachte|twee-staps|2fa|toegang tot je account|inbraak/i;
+
+/**
+ * Een beveiligingsmelding (nieuwe login, wachtwoord, gekoppelde app, verdachte
+ * activiteit) leest niet als "geen actie": er valt wél iets te doen — opletten.
+ */
+
+/** Een factuur in Declareren met het bedrag: "Declareer € 245,15". */
+export function declareerTekst(item: MailAssessment): string | null {
+  if (item.declaration !== "pending") return null;
+  const bedrag = Number(item.invoice?.amount);
+  if (!Number.isFinite(bedrag) || bedrag <= 0) return "Declareer factuur";
+  const getal = bedrag % 1 === 0 ? String(bedrag) : bedrag.toFixed(2).replace(".", ",");
+  return `Declareer € ${getal}`;
+}
+
+
+/** Een te betalen factuur met het bedrag: "Betaal € 172,23". */
+export function betaalTekst(item: MailAssessment): string | null {
+  if (item.declaration === "pending") return null;
+  const bedrag = Number(item.invoice?.amount);
+  if (!item.invoice || !Number.isFinite(bedrag) || bedrag <= 0) return null;
+  const actie = (item.nextAction ?? "").trim();
+  if (!/betaal|betalen|voldoe|maak .* over|overmaken/i.test(actie)) return null;
+  const getal = bedrag % 1 === 0 ? String(bedrag) : bedrag.toFixed(2).replace(".", ",");
+  return `Betaal € ${getal}`;
+}
+
+export function veiligheidsActie(item: MailAssessment): string | null {
+  const actie = (item.nextAction ?? "").trim();
+  if (!GEEN_ACTIE.test(actie)) return null;
+  const tekst = `${item.subject ?? ""} ${item.nextAction ?? ""}`;
+  return BEVEILIGING.test(tekst) ? "Wees alert" : null;
+}
+
 export function actieTekst(item: MailAssessment): string {
+  const veilig = veiligheidsActie(item);
+  if (veilig) return veilig;
+  // Een factuur komt pas in Declareren als hij al betaald is; de actie is dan
+  // declareren (met bedrag), niet betalen.
+  const declareer = declareerTekst(item);
+  if (declareer) return declareer;
   const ruw = (item.nextAction ?? "").trim();
   // Op de kaart is "Betaal €213" genoeg; "Betaal factuur €213" is te lang.
   const actie = ruw.replace(/^betaal\s+(?:de\s+)?factuur\b/i, "Betaal");

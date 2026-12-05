@@ -1057,6 +1057,27 @@ export function setInvoiceDueDate(
   });
 }
 
+/**
+ * Vult de factuurregels en btw aan. Gebruikt wanneer een oude scan geen
+ * regels had opgeslagen: de informatie mag bij het beoordelen niet ontbreken.
+ */
+export function setInvoiceDetails(
+  conversationId: string,
+  lines: { description: string; amount?: number }[],
+  vat?: number,
+): Promise<MailAssessment | null> {
+  return withLock(async () => {
+    const state = await readState();
+    const item = state.assessments[conversationId];
+    if (!item?.invoice) return null;
+    if (lines.length > 0) item.invoice.lines = lines;
+    if (vat != null) item.invoice.vat = vat;
+    item.updatedAt = new Date().toISOString();
+    await writeState(state);
+    return item;
+  });
+}
+
 /** Zet alleen het urgentie-oordeel van het model op een bestaande kaart. */
 export function setAssessmentTier(conversationId: string, tier: "moet" | "mag" | "hoeft_niet"): Promise<void> {
   return withLock(async () => {

@@ -49,6 +49,8 @@ async function verwerk(request: Request): Promise<Response> {
       : null);
   const extracted = vanModel
     ? {
+        lines: vanModel.lines,
+        vat: vanModel.vat,
         supplier: vanModel.supplier || basis.supplier,
         invoiceNumber: vanModel.invoiceNumber || basis.invoiceNumber,
         invoiceDate: vanModel.invoiceDate || basis.invoiceDate,

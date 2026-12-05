@@ -1,0 +1,154 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import type { MailAssessment } from "@/lib/agent/types";
+import { AtelierDetail, partUrl, type MailPart } from "./AtelierDetail";
+import { snoozeUntil } from "@/lib/settings";
+import { betaalTekst, declareerTekst, veiligheidsActie } from "@/lib/actie-tekst";
+
+type Events = {
+  onDraft:(item:MailAssessment)=>void;
+  onUpdate?:(item:MailAssessment)=>void;
+  onRemove?:(id:string,action:"archive"|"trash")=>void;
+};
+function Panel({item,onDraft,onUpdate,onRemove}:Events & {item:MailAssessment}) {
+  // Voorkom dat elke keer dat je de kaart openklapt opnieuw het model wordt
+  // aangeroepen voor een scan zonder regels.
+  const reedsGeprobeerd = useRef(false);
+  const id = item.counterpartyMessageId || item.sourceMessageId;
+  const [parts,setParts] = useState<MailPart[]>([]);
+  const [error,setError] = useState("");
+  const [busy,setBusy] = useState(false);
+  // Na "Markeer als betaald" verschijnen de knoppen niet terug: op dezelfde
+  // regel komt de vraag of de factuur gedeclareerd moet worden.
+  const [declareVraag,setDeclareVraag] = useState(false);
+  // Oude scans hebben soms geen factuurregels opgeslagen. Die vullen we hier
+  // één keer aan, zodat de line items bij het beoordelen niet ontbreken.
+  useEffect(() => {
+    if (item.source !== "scan" || !item.invoice || item.invoice.lines?.length) return;
+    if (reedsGeprobeerd.current) return;
+    reedsGeprobeerd.current = true;
+    let alive = true;
+    void (async () => {
+      try {
+        const response = await fetch("/api/scan/details", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ conversationId: item.conversationId }),
+        });
+        if (!response.ok) return;
+        const data = (await response.json()) as { item?: MailAssessment };
+        if (alive && data.item) onUpdate?.(data.item);
+      } catch {
+        // Dan blijven de regels ontbreken; de originele scan staat eronder.
+      }
+    })();
+    return () => { alive = false; };
+  }, [item.conversationId, item.source, item.invoice, onUpdate]);
+  useEffect(() => {
+    if (item.source === "scan" || !id || item.mailbox === "fixtures") return;
+    const controller = new AbortController();
+    fetch("/api/gmail/berichtdelen?id=" + encodeURIComponent(id),{signal:controller.signal})
+      .then(async r => {if (r.ok) setParts(await r.json());}).catch(() => {});
+    return () => controller.abort();
+  },[id,item.source,item.mailbox]);
+  async function change(label:string, values:Record<string,unknown>, action?:"archive"|"trash") {
+    if (busy || !window.confirm(label + "?\n" + item.from + " · " + item.subject)) return;
+    setBusy(true);setError("");
+    try {
+      const r = await fetch(action ? "/api/gmail/action" : "/api/inbox",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({conversationId:item.conversationId,...values,action})
+      });
+      const result = await r.json();
+      if (!r.ok || !result.ok) throw new Error(result.error || "Wijziging mislukt.");
+      if (action) onRemove?.(item.conversationId,action);
+      else if (result.item) onUpdate?.(result.item);
+    } catch (e) {setError(e instanceof Error ? e.message : "Wijziging mislukt.");}
+    finally {setBusy(false);}
+  }
+  function markeerBetaald() {
+    if (busy) return;
+    // Nog niets opslaan: eerst de vraag tonen. Anders verdwijnt de kaart al
+    // uit de lijst voordat de keuze gemaakt is.
+    setDeclareVraag(true);
+  }
+
+  async function kiesDeclareren(ja: boolean) {
+    if (busy) return;
+    setBusy(true);setError("");
+    try {
+      // Eerst als betaald markeren (dat is wat de knop deed), daarna de keuze.
+      const betaald = await fetch("/api/inbox",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({conversationId:item.conversationId,paid:true})});
+      const betaaldData = await betaald.json();
+      if (!betaald.ok || !betaaldData.ok) throw new Error(betaaldData.error || "Wijziging mislukt.");
+      if (betaaldData.item) onUpdate?.(betaaldData.item);
+      if (ja) {
+        const r = await fetch("/api/inbox",{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({conversationId:item.conversationId,declaration:"pending"})});
+        const result = await r.json();
+        if (!r.ok || !result.ok) throw new Error(result.error || "Declareren mislukt.");
+        if (result.item) onUpdate?.(result.item);
+      }
+      // De mail is afgehandeld: archiveer hem (achtergrond). Lukt dat niet, dan
+      // blijft hij staan met een melding; de betaling/declaratie is al gezet.
+      const arch = await fetch("/api/gmail/action",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({conversationId:item.conversationId,action:"archive"})});
+      if (arch.ok) onRemove?.(item.conversationId,"archive");
+      else {
+        const result = await arch.json().catch(() => null) as {error?:string} | null;
+        setError(result?.error || "Archiveren mislukt.");
+      }
+      setDeclareVraag(false);
+    } catch (e) {setError(e instanceof Error ? e.message : "Actie mislukt.");}
+    finally {setBusy(false);}
+  }
+
+  const payable = item.invoice && !item.paidAt && item.invoice.paymentStatus !== "paid_confirmed";
+  const draft = Boolean(item.draftReply?.trim() && !item.sentAt);
+  const actions = declareVraag ? (
+    <fieldset disabled={busy} className="atelier-actions atelier-declare-vraag">
+      <span className="atelier-declare-tekst">Declareren?</span>
+      <button className="primary" onClick={()=>void kiesDeclareren(true)}>Ja</button>
+      <button onClick={()=>void kiesDeclareren(false)}>Nee</button>
+      {error && <p role="alert">{error}</p>}
+    </fieldset>
+  ) : <><fieldset disabled={busy} className="atelier-actions">
+    {payable && <button className="primary" onClick={()=>void markeerBetaald()}>Markeer als betaald</button>}
+    {draft && <button className={payable ? "" : "primary"} onClick={()=>onDraft(item)}>Concept openen</button>}
+    {item.source !== "scan" && <>
+      <button className={payable || draft ? "" : "primary"} onClick={()=>change("Archiveren",{},"archive")}>Archiveren</button>
+      <button onClick={()=>change("Verwijderen",{},"trash")}>Verwijderen</button>
+    </>}
+    <details><summary>Meer</summary>
+      <button onClick={()=>change("Snooze tot morgen",{snoozedUntil:snoozeUntil("1 day")})}>Snooze tot morgen</button>
+      <button onClick={()=>change(item.savedAt ? "Terugzetten" : "Apartzetten",{saved:!item.savedAt})}>{item.savedAt ? "Terugzetten" : "Apartzetten"}</button>
+      {parts.filter(p=>!p.inline).map(p=><a key={p.part} download={p.name} href={partUrl(id,p.part)}>Download {p.name}</a>)}
+      {item.scanFilePath && <a download={item.scanFileName} href={`/api/scan/${encodeURIComponent(item.conversationId)}/file`}>Download</a>}
+    </details></fieldset>{error && <p role="alert">{error}</p>}</>;
+  return <AtelierDetail item={item} actions={actions} parts={parts}/>;
+}
+
+function deadlineLabel(value:string) {
+  const date = new Date(value.slice(0,10) + "T12:00:00");
+  if (!Number.isFinite(date.getTime())) return value;
+  const today = new Date();
+  today.setHours(12,0,0,0);
+  const days = Math.round((today.getTime()-date.getTime()) / 86400000);
+  if (days > 0) return days === 1 ? "1 dag verlopen" : days + " dagen verlopen";
+  return days === 0 ? "Vandaag" : "Vóór " + date.toLocaleDateString("nl-NL",{day:"numeric",month:"long"});
+}
+
+export function AtelierList({items,empty,onSeen,...events}:Events & {items:MailAssessment[];empty:string;onSeen?:(item:MailAssessment)=>void}) {
+  const [open,setOpen] = useState<string|null>(null);
+  return <div className="atelier-list">{!items.length && <p>{empty}</p>}{items.map(item => {
+    const expanded = item.conversationId === open;
+    return <article key={item.conversationId}><button className="atelier-summary" aria-expanded={expanded}
+      onClick={()=>{setOpen(expanded ? null : item.conversationId);if (!expanded) onSeen?.(item);}}>
+      <span className="atelier-copy"><small>{item.from}</small><strong>{declareerTekst(item) ?? veiligheidsActie(item) ?? betaalTekst(item) ?? (item.nextAction || "Ter informatie")}</strong><span>{item.shortSubject || item.subject}</span></span><span className="atelier-status">
+      
+      {item.draftReply?.trim() && !item.sentAt && <small className="atelier-badge">AI-concept klaar</small>}
+      {item.deadline && <small className={deadlineLabel(item.deadline).endsWith("verlopen") ? "atelier-late" : undefined}>{deadlineLabel(item.deadline)}</small>}</span><span aria-hidden="true" className="atelier-chevron">⌄</span>
+    </button>{expanded && <Panel item={item} {...events}/>}</article>;
+  })}</div>;
+}

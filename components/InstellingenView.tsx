@@ -65,6 +65,7 @@ type Pagina =
   | { id: "handtekening" }
   | { id: "weergave" }
   | { id: "weergave-keuze" }
+  | { id: "skin-keuze" }
   | { id: "temperatuur-keuze" }
   | { id: "weerlocatie-keuze" }
   | { id: "agents" }
@@ -88,6 +89,10 @@ const PROVIDER_DEFAULTS: Record<string, { model: string; placeholder: string }> 
   gemini: { model: "gemini-1.5-pro", placeholder: "AIza…" },
   openrouter: { model: "openai/gpt-4o-mini", placeholder: "sk-or-…" },
 };
+
+/** Bij een skinwissel wordt het hele scherm opnieuw opgebouwd; onthoud dan dat
+ * we in "Weergave" moeten terugkomen in plaats van op het hoogste niveau. */
+let hervatNaSkin: Pagina | null = null;
 
 const THEMA_OPTIES: { id: "system" | "light" | "dark"; label: string }[] = [
   { id: "system", label: "Systeem" },
@@ -131,7 +136,11 @@ export function InstellingenView() {
   }, []);
 
   // De stapel schermen: leeg = de root met het profiel en de vier keuzes.
-  const [stapel, setStapel] = useState<Pagina[]>([]);
+  const [stapel, setStapel] = useState<Pagina[]>(() => {
+    const hervat = hervatNaSkin;
+    hervatNaSkin = null;
+    return hervat ? [hervat] : [];
+  });
   const [richting, setRichting] = useState<"vooruit" | "terug">("vooruit");
   const huidig = stapel.length > 0 ? stapel[stapel.length - 1] : null;
 
@@ -408,7 +417,8 @@ export function InstellingenView() {
     "gmail-koppeling": "Gmail",
     handtekening: "Handtekening",
     weergave: "Weergave",
-    "weergave-keuze": "Weergave",
+    "weergave-keuze": "Thema",
+    "skin-keuze": "Skin",
     "temperatuur-keuze": "Temperatuur",
     "weerlocatie-keuze": "Weerlocatie",
     agents: "Agents",
@@ -557,9 +567,14 @@ export function InstellingenView() {
           <Scherm titel="Weergave" onTerug={terug}>
             <Kaart>
               <Rij
-                label="Weergave"
+                label="Thema"
                 waarde={THEMA_OPTIES.find((optie) => optie.id === settings.theme)?.label ?? "Systeem"}
                 onClick={() => duw({ id: "weergave-keuze" })}
+              />
+              <Rij
+                label="Skin"
+                waarde={settings.skin === "dashboard" ? "Dashboard" : "Cards"}
+                onClick={() => duw({ id: "skin-keuze" })}
               />
               <Rij label="Temperatuur" waarde={settings.units === "c" ? "Celsius" : "Fahrenheit"} onClick={() => duw({ id: "temperatuur-keuze" })} />
               <Rij label="Tekst zoom" waarde={`${settings.zoom}%`} onClick={() => duw({ id: "zoom" })} />
@@ -573,7 +588,7 @@ export function InstellingenView() {
         );
       case "weergave-keuze":
         return (
-          <Scherm titel="Weergave" onTerug={terug}>
+          <Scherm titel="Thema" onTerug={terug}>
             <Kaart>
               {THEMA_OPTIES.map((optie) => (
                 <KeuzeRij
@@ -583,6 +598,29 @@ export function InstellingenView() {
                   onClick={() => updateSettings({ theme: optie.id })}
                 />
               ))}
+            </Kaart>
+          </Scherm>
+        );
+      case "skin-keuze":
+        return (
+          <Scherm titel="Skin" onTerug={terug}>
+            <Kaart>
+              <KeuzeRij
+                label="Cards"
+                gekozen={settings.skin !== "dashboard"}
+                onClick={() => {
+                  hervatNaSkin = { id: "skin-keuze" };
+                  updateSettings({ skin: "cards" });
+                }}
+              />
+              <KeuzeRij
+                label="Dashboard"
+                gekozen={settings.skin === "dashboard"}
+                onClick={() => {
+                  hervatNaSkin = { id: "skin-keuze" };
+                  updateSettings({ skin: "dashboard" });
+                }}
+              />
             </Kaart>
           </Scherm>
         );
@@ -875,7 +913,7 @@ export function InstellingenView() {
   return (
     // Op desktop een ruime marge links en rechts (200 px) in plaats van de
     // standaard paginamarge.
-    <div ref={schermRef} className={`${PAGINA_VAK} overflow-x-clip md:px-[200px]`}>
+    <div ref={schermRef} className={`${PAGINA_VAK} instellingen-pagina overflow-x-clip md:px-[200px]`}>
       {/* Eén beweging, zonder kopie van de oude pagina: de nieuwe schuift van
           rechts naar binnen (openen) of van links terug (terug). */}
       <motion.div

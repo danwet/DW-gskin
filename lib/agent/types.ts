@@ -5,6 +5,9 @@ export type PaymentStatus = "unknown" | "open_per_sender" | "paid_confirmed";
 export type InvoiceAssessment = {
   supplier?: string;
   invoiceNumber?: string;
+  invoiceDate?: string;
+  lines?: { description: string; amount?: number }[];
+  vat?: number;
   amount?: number;
   currency?: string;
   iban?: string;

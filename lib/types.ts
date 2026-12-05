@@ -109,6 +109,7 @@ export type ThemeChoice = "system" | "light" | "dark";
 export type UnitChoice = "c" | "f";
 export type SidebarMode = "pinned" | "floating";
 export type Settings = {
+  skin: "cards" | "dashboard";
   /** Volledige naam die als afzender in e-mails meegaat. */
   emailName: string;
   displayName: string;

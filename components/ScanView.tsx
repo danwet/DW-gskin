@@ -8,6 +8,7 @@ import { isValidCalendarDate } from "@/lib/scan/validate";
 import { neemScanBestand, opScanBestand } from "@/lib/scan-start";
 import { PageTitle } from "./PageTitle";
 import { useInbox } from "./AgentInbox";
+import { useApp } from "./AppProvider";
 import { PAGINA_VAK } from "@/lib/page-layout";
 import { SCAN_NIEUW } from "@/lib/scan-nieuw";
 import { schoonFoto } from "@/lib/scan/foto-schonen";
@@ -19,6 +20,8 @@ type UploadResult = {
   mime: string;
   previewUrl: string;
   extracted: {
+    lines?: { description: string; amount?: number }[];
+    vat?: number;
     supplier: string;
     invoiceNumber: string;
     invoiceDate: string;
@@ -106,6 +109,8 @@ function vandaagIso(): string {
 export function ScanView() {
   const router = useRouter();
   const inbox = useInbox();
+  const { settings } = useApp();
+  const atelier = settings.skin === "dashboard";
   const [stage, setStage] = useState<"idle" | "uploading" | "review" | "saving" | "saved" | "error">("idle");
   const [dragging, setDragging] = useState(false);
   const [file, setFile] = useState<File | null>(null);
@@ -166,7 +171,7 @@ export function ScanView() {
         dueDate: ext.dueDate,
         dueDateSource: ext.dueDateSource,
         amount: ext.amount != null ? String(ext.amount) : "",
-        currency: "EUR",
+        currency: ext.currency || "EUR",
         iban: ext.iban,
         // Het declaratie-/factuurnummer is het betalingskenmerk; staat er een
         // eigen kenmerk in de factuur, dan gaat dat voor.
@@ -233,6 +238,8 @@ export function ScanView() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             scanId: data.scanId,
+            lines: data.extracted.lines,
+            vat: data.extracted.vat,
             storedName: data.storedName,
             fileName: data.fileName,
             mime: data.mime,
@@ -314,12 +321,14 @@ export function ScanView() {
       // Het lege scherm vult precies het scrollvlak; zodra er een scan is, mag
       // de pagina gewoon scrollen tot onder de foto en de gegevens.
       className={`${PAGINA_VAK} flex min-h-0 flex-col max-md:pb-0 ${
+        atelier ? "atelier-scan-pagina" : ""
+      } ${
         stage === "review" || stage === "saving"
           ? ""
           : "max-md:h-[calc(100%-0.5rem)] max-md:overflow-hidden"
       }`}
     >
-      <PageTitle eyebrow="Scannen" title="Hardcopy facturen" plakkend eiland={false} />
+      {!atelier && <PageTitle eyebrow="Scannen" title="Hardcopy facturen" plakkend eiland={false} />}
 
       {stage === "idle" || stage === "error" ? (
         <section
@@ -335,8 +344,26 @@ export function ScanView() {
           }}
           // Op mobiel staat het vak in het midden van de pagina; op desktop
           // blijft de vaste bovenmarge van 200 px.
-          className={`glass-panel mx-auto w-[86%] rounded-[24px] px-6 py-14 text-center max-md:my-auto md:mt-[200px] md:w-3/4 ${dragging ? "ring-2 ring-[var(--blue)]" : ""}`}
+          className={
+            atelier
+              ? "atelier-scan"
+              : `glass-panel mx-auto w-[86%] rounded-[24px] px-6 py-14 text-center max-md:my-auto md:mt-[200px] md:w-3/4 ${dragging ? "ring-2 ring-[var(--blue)]" : ""}`
+          }
         >
+          {atelier ? (
+            <div className={dragging ? "atelier-drop over" : "atelier-drop"}>
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M5 8V3h14v5 M3 11h18v9H3z M7 16h10" />
+              </svg>
+              <h2>Sleep je factuur hierheen</h2>
+              <p>PDF, JPG of PNG · één bestand · maximaal 15 MB</p>
+              <button type="button" onClick={() => inputRef.current?.click()} className="atelier-kies">
+                Kies bestand
+              </button>
+              {error ? <p className="mt-4 text-[13px] text-[var(--danger)]">{error}</p> : null}
+            </div>
+          ) : (
+            <>
           {/* Op een telefoon kun je niets slepen, daar staat wat je wél kunt. */}
           <p className="text-[17px] font-semibold text-[var(--ink)]">
             <span className="max-md:hidden">Sleep je ingescande factuur of factuurfoto hierheen</span>
@@ -362,6 +389,8 @@ export function ScanView() {
               Foto maken
             </button>
           </div>
+            </>
+          )}
           <input
             ref={inputRef}
             type="file"

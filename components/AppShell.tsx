@@ -13,6 +13,8 @@ import { DraftDialog } from "./DraftDialog";
 import { LoopPreview } from "./LoopPreview";
 import { NewMailSheet } from "./NewMailSheet";
 import { PaymentModal } from "./PaymentModal";
+import { TopBar } from "./TopBar";
+import { SquarePen } from "lucide-react";
 import { BrandMark } from "./BrandMark";
 import { MobieleMenuBar } from "./MobieleMenuBar";
 import { GearIcon, NavIcon, PanelIcon } from "./nav-iconen";
@@ -38,7 +40,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, []);
   const pathname = usePathname();
-  const { account, settings, updateSettings, syncProgress } = useApp();
+  const { account, settings, updateSettings, syncProgress, settingsReady } = useApp();
 
   const pinned = settings.sidebarMode === "pinned";
   const [floatingOpen, setFloatingOpen] = useState(false);
@@ -130,6 +132,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     />
   );
 
+  // Zolang we het gekozen uiterlijk nog niet kennen (SSR/eerste frame) tonen we
+  // een neutraal vlak. Zo flitst het laadscherm van het andere ontwerp er niet
+  // doorheen als je het dashboard-uiterlijk gebruikt.
+  if (!settingsReady) {
+    return <div id="app-inhoud" className="min-h-dvh w-full bg-[var(--bg)]" aria-busy="true" />;
+  }
+  if (settings.skin === "dashboard") return (
+    <div id="app-inhoud" className="atelier">
+      <header><nav aria-label="Hoofdnavigatie">
+        <Link className="atelier-brand" href="/" aria-label="DW Focus">
+          <span className="atelier-brand-merk" aria-hidden="true" />
+          <span className="atelier-brand-naam">GSKIN</span>
+        </Link>
+        <div className="atelier-chapters">{NAV.map(link =>
+          <Link key={link.href} aria-current={pathname === link.href ? "page" : undefined} href={link.href}
+            onClick={link.href === "/scan" ? startNieuweScan : undefined}>{link.label}</Link>)}</div>
+        <div className="atelier-tools"><TopBar /><Link href="/instellingen" aria-label="Account" className="atelier-account">{account?.image ? <img src={account.image} alt="" /> : initial}</Link></div>
+      </nav></header>
+      <main>{(() => {
+        const titels: Record<string, React.ReactNode> = {
+          "/": <>Wat verdient mijn <em>aandacht?</em></>,
+          "/scan": <>Papieren <em>facturen.</em></>,
+          "/instellingen": <>Mijn <em>instellingen.</em></>,
+        };
+        const titel = titels[pathname];
+        return titel ? (
+          <div className="atelier-hero"><div><time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time><h1>{titel}</h1></div>
+            <button onClick={() => setNieuweMail(true)}><SquarePen size={15}/> Nieuwe e-mail</button></div>
+        ) : null;
+      })()}{children}</main>
+      <NewMailSheet open={nieuweMail} onClose={() => setNieuweMail(false)} />
+      <DraftDialog /><LoopPreview /><PaymentModal />
+    </div>
+  );
   return (
     // Op mobiel is de pagina zelf niet scrollbaar: alleen `main` scrolt, en
     // alleen als de inhoud hoger is dan het scherm. Zo kan de kop niet

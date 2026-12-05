@@ -1,0 +1,104 @@
+"use client";
+
+import { useState } from "react";
+import { useApp } from "./AppProvider";
+import { AppointmentDialog } from "./AppointmentDialog";
+import { formatHourMinute } from "@/lib/greeting";
+import { startOfLogicalDay } from "@/lib/day-boundary";
+import type { CalendarEvent } from "@/lib/types";
+import type { MailAssessment } from "@/lib/agent/types";
+
+/**
+ * De rechterkolom van het nieuwe desktop-ontwerp: agenda en "Weggewerkt" in
+ * dezelfde vorm als de mockup (serif-kop, daglabels met een stip, tijd+afspraak,
+ * en daaronder de tellers).
+ */
+export function AtelierRail({
+  items,
+  verwijderd = [],
+}: {
+  items: MailAssessment[];
+  verwijderd?: { at: string }[];
+}) {
+  const { brief, ready, calendarError, refreshCalendar } = useApp();
+  const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<CalendarEvent | null>(null);
+
+  const vandaag = [...brief.events].sort((a, b) => a.hour * 60 + a.minute - (b.hour * 60 + b.minute));
+  const morgen = [...(brief.tomorrowEvents ?? [])].sort(
+    (a, b) => a.hour * 60 + a.minute - (b.hour * 60 + b.minute),
+  );
+
+  const startOfToday = startOfLogicalDay();
+  const isToday = (iso?: string) => Boolean(iso) && new Date(iso!).getTime() >= startOfToday.getTime();
+  let afgehandeld = 0;
+  for (const item of items) {
+    if (item.handledByUser && isToday(item.handledAt ?? item.paidAt)) {
+      const echtBetaald =
+        Boolean(item.paidAt && isToday(item.paidAt)) || item.invoice?.paymentStatus === "paid_confirmed";
+      if (!(item.invoice && echtBetaald)) afgehandeld += 1;
+    }
+  }
+  const verwijderdVandaag = verwijderd.filter((regel) => isToday(regel.at)).length;
+
+  const dag = (label: string, events: CalendarEvent[]) =>
+    events.length > 0 ? (
+      <section className="atelier-day" key={label}>
+        <h3>{label}</h3>
+        {events.map((event) => (
+          <button key={event.id} type="button" className="atelier-event" onClick={() => setEditing(event)}>
+            <time>{event.allDay ? "Hele dag" : formatHourMinute(event.hour, event.minute)}</time>
+            <b>{event.title}</b>
+          </button>
+        ))}
+      </section>
+    ) : null;
+
+  return (
+    <section className="atelier-rail" aria-label="Agenda en weggewerkt">
+      <div className="atelier-between">
+        <h2>Op de agenda</h2>
+        <button
+          type="button"
+          className="atelier-round"
+          onClick={() => setCreating(true)}
+          aria-label="Afspraak toevoegen"
+          title="Afspraak toevoegen"
+        >
+          +
+        </button>
+      </div>
+      {!ready ? (
+        <p className="atelier-rail-leeg">Agenda wordt geladen…</p>
+      ) : calendarError ? (
+        <p className="atelier-rail-leeg">{calendarError}</p>
+      ) : vandaag.length === 0 && morgen.length === 0 ? (
+        <p className="atelier-rail-leeg">Lekker niks</p>
+      ) : (
+        <div className="atelier-events">
+          {dag("Vandaag", vandaag)}
+          {dag("Morgen", morgen)}
+        </div>
+      )}
+      <hr />
+      <h2>Weggewerkt</h2>
+      <p>
+        <b>{afgehandeld}</b> berichten afgehandeld
+      </p>
+      <p>
+        <b>{verwijderdVandaag}</b> berichten verwijderd
+      </p>
+
+      {creating ? (
+        <AppointmentDialog onClose={() => setCreating(false)} onSaved={() => void refreshCalendar()} />
+      ) : null}
+      {editing ? (
+        <AppointmentDialog
+          event={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => void refreshCalendar()}
+        />
+      ) : null}
+    </section>
+  );
+}

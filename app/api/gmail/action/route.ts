@@ -53,38 +53,9 @@ export async function POST(request: Request) {
       : [];
 
   if (ids.length === 0) {
-    // De berichtrijen zijn al eens opgeruimd (bijvoorbeeld omdat de mail in
-    // Gmail al gearchiveerd was). Er valt niets meer te verplaatsen, maar de
-    // kaart hoort wel gewoon weg te gaan in plaats van een fout te geven.
-    // Onthoud het gesprek als verborgen: anders haalt de recente import hem uit
-    // de prullenbak weer binnen en staat de kaart even later opnieuw in de lijst.
-    await rememberHiddenMessages(
-      [assessment?.sourceMessageId, conversationId].filter((id): id is string => Boolean(id)),
-    ).catch(() => null);
-    await applyArchiveCleanup({
-      conversationId,
-      action,
-      messageIds: [],
-      assessment,
-      keepSnapshot: false,
-    }).catch(() => null);
-    return Response.json({ ok: true, action, messages: 0, note: "De mail was al opgeruimd." });
+    return Response.json({ error: "Geen Gmail-bericht gevonden om te verplaatsen." }, { status: 404 });
   }
 
-  // Record the undo before anything moves. If Gmail then refuses, the record is
-  // dropped again; if the cleanup fails, a restore is still possible.
-  await recordMailAction({
-    conversationId,
-    action,
-    messageIds: ids,
-    assessment,
-    at: new Date().toISOString(),
-  }).catch(() => null);
-
-  // Lukt het verplaatsen in Gmail niet (bijvoorbeeld omdat de sleutel hier niet
-  // past), dan behandelen we de mail als afgehandeld in de app zelf: de kaart
-  // gaat naar Afgehandeld en komt niet elke ronde terug. Dat is eerlijker dan
-  // hem laten terugspringen naar de lijst.
   let gmailFout: string | null = null;
   for (const id of ids) {
     const result = await runGmailAction(refreshToken, id, action);
@@ -95,12 +66,16 @@ export async function POST(request: Request) {
   }
 
   if (gmailFout) {
-    await rememberHiddenMessages(ids).catch(() => null);
-    await applyArchiveCleanup({ conversationId, action, messageIds: ids, assessment, keepSnapshot: true }).catch(
-      () => null,
-    );
-    return Response.json({ ok: true, action, messages: ids.length, gmailError: gmailFout });
+    return Response.json({ error: gmailFout }, { status: 409 });
   }
+
+  await recordMailAction({
+    conversationId,
+    action,
+    messageIds: ids,
+    assessment,
+    at: new Date().toISOString(),
+  }).catch(() => null);
 
   // Gmail is now changed. Everything below is bookkeeping: if that fails the
   // request must still report success, because the mail really is archived.

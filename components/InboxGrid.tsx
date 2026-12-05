@@ -1,5 +1,6 @@
 "use client";
 
+import { AtelierList } from "./AtelierList";
 import { useApp } from "./AppProvider";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { subscribeFocusTab } from "@/lib/focus-tab";
@@ -115,6 +116,7 @@ export function InboxGrid({
   /** Ongelezen gesprekken, voor de open/gesloten enveloppe in de mobiele lijst. */
   ongelezenIds?: string[];
 }) {
+  const { settings } = useApp();
   const [selected, setSelected] = useState<MailAssessment | null>(null);
 
   // A notification in the header asks for a tab; nothing else needs to know.
@@ -766,6 +768,7 @@ export function InboxGrid({
   };
 
   useEffect(() => {
+    if (settings.skin === "dashboard") return;
     setActiveTab((current) => {
       const currentCards =
         current === "urgent" ? urgent : current === "later" ? later : current === "info" ? infoTab : orderedDeclare;
@@ -776,7 +779,7 @@ export function InboxGrid({
       if (orderedDeclare.length > 0) return "declare";
       return current;
     });
-  }, [urgent.length, later.length, orderedInfo.length, orderedDeclare.length]);
+  }, [settings.skin, urgent.length, later.length, orderedInfo.length, orderedDeclare.length]);
 
   useEffect(() => {
     const tick = () => setClock(new Date());
@@ -801,6 +804,13 @@ export function InboxGrid({
 
   return (
     <section>
+      {settings.skin === "dashboard" ? <>
+        <div className="atelier-tabs">{tabs.map(tab => <button key={tab.id} aria-pressed={tab.id === activeTab}
+          onClick={() => setActiveTab(tab.id)}>{tab.label} <small>{tab.count}</small></button>)}</div>
+        {loading ? <p>Berichten laden…</p> : error ? <p role="alert">{error}</p> :
+          <AtelierList key={activeTab} items={activeCards} empty={leegBericht(activeTab)} onSeen={onSeen}
+            onDraft={setSelected} onRemove={onRemove} onUpdate={onUpdate} />}
+      </> : <>
       {/* Op mobiel plakt de selector onder de paginakop, zodat de lijst er
           onderdoor schuift. De achtergrond dekt de kaarten af en de fade eronder
           maakt de overgang zacht. */}
@@ -911,6 +921,7 @@ export function InboxGrid({
         </>
       )}
 
+      </>}
       {selected ? (
         <InboxModal
           item={selected}

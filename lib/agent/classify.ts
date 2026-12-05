@@ -2,12 +2,16 @@ import "server-only";
 
 import { detectLanguage, type MailLanguage } from "../language";
 import { isShipmentRelated } from "./shipment";
+import { invoiceDetails } from "../scan/invoice-details";
 import type { AgentClassification, InboundMessage, PaymentStatus, PurchaseInfo } from "./types";
 import type { ProviderId } from "./config";
 
 export type MailCategory = "order" | "invoice" | "appointment" | "question" | "admin" | "newsletter" | "other";
 
 export type InvoiceDraft = {
+  invoiceDate?: string;
+  lines?: { description: string; amount?: number }[];
+  vat?: number;
   supplier: string;
   invoiceNumber: string;
   amount: number | null;
@@ -105,6 +109,12 @@ const ASSESSMENT_SCHEMA = {
       properties: {
         supplier: { type: "string" },
         invoiceNumber: { type: "string" },
+        invoiceDate: { type: ["string", "null"] },
+        vat: { type: ["number", "null"], description: "Explicit VAT total only." },
+        lines: { type: "array", description: "Only itemized lines present on this invoice.", items: {
+          type: "object", additionalProperties: false, required: ["description", "amount"],
+          properties: { description: {type:"string"}, amount: {type:["number","null"]} }
+        } },
         amount: { type: ["number", "null"] },
         currency: { type: "string" },
         iban: { type: "string" },
@@ -113,7 +123,7 @@ const ASSESSMENT_SCHEMA = {
         paymentAdvice: { type: "string" },
         unreadAttachment: { type: "string", description: "Note when a relevant attachment could not be read, else empty string." },
       },
-      required: ["supplier", "invoiceNumber", "amount", "currency", "iban", "dueDate", "paymentStatus", "paymentAdvice", "unreadAttachment"],
+      required: ["supplier", "invoiceNumber", "invoiceDate", "vat", "lines", "amount", "currency", "iban", "dueDate", "paymentStatus", "paymentAdvice", "unreadAttachment"],
     },
     purchase: {
       type: ["object", "null"],
@@ -246,6 +256,8 @@ function normalizeInvoice(value: unknown): InvoiceDraft | null {
   const row = value as Record<string, unknown>;
   const paymentStatus = STATUSES.includes(row.paymentStatus as PaymentStatus) ? (row.paymentStatus as PaymentStatus) : "unknown";
   const invoice = {
+    ...invoiceDetails({lines:row.lines, vat:row.vat}),
+    invoiceDate: normalizeDate(row.invoiceDate) ?? undefined,
     supplier: str(row.supplier),
     invoiceNumber: str(row.invoiceNumber),
     amount: normalizeAmount(row.amount),

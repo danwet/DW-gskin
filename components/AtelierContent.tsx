@@ -1,0 +1,251 @@
+"use client";
+import { defineComponent } from "@openuidev/react-lang";
+import { z } from "zod/v4";
+import { sanitizeEmailHtml } from "@/lib/gmail/html";
+import { hoofdletter } from "@/lib/tekst";
+
+const Text = defineComponent({name:"Alinea",description:"Tekstalinea",props:z.object({text:z.string()}),
+  component:({props})=><p>{props.text}</p>});
+const Heading = defineComponent({name:"Tussenkop",description:"Sectiekop",props:z.object({text:z.string()}),
+  component:({props})=><h4>{props.text}</h4>});
+const Link = defineComponent({name:"Verwijzing",description:"Link uit het bericht",props:z.object({text:z.string(),url:z.string()}),
+  component:({props})=><a href={props.url} target="_blank" rel="noopener noreferrer">{props.text}</a>});
+const Image = defineComponent({name:"Illustratie",description:"Berichtafbeelding",props:z.object({alt:z.string(),url:z.string(),width:z.string().optional(),height:z.string().optional()}),
+  component:({props})=><img alt={props.alt} src={props.url} width={props.width||undefined} height={props.height||undefined} loading="lazy" referrerPolicy="no-referrer"/>});
+const Table = defineComponent({name:"Tabel",description:"Gespecificeerde gegevens",props:z.object({headers:z.array(z.string()),rows:z.array(z.array(z.string()))}),
+  component:({props})=>{
+    // Staat er in de laatste kolom een bedrag, dan hoort die rechts uitgelijnd
+    // en op de komma's onder elkaar te staan.
+    const cijfer = props.rows.length>0 && props.rows.every((row)=>{const v=row[row.length-1] ?? "";return !v || /^[-+€$£\s\d.,()]+$/.test(v);});
+    return <div className={cijfer ? "atelier-data-table cijfer-laatst" : "atelier-data-table"}><table>{props.headers.length>0 && <thead><tr>{props.headers.map((v,i)=><th key={i}>{v}</th>)}</tr></thead>}
+  <tbody>{props.rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j}>{v}</td>)}</tr>)}</tbody></table></div>;
+  }});
+const Stuk = defineComponent({name:"Stuk",description:"Los tekststuk in een regel",props:z.object({text:z.string()}),
+  component:({props})=><span>{props.text}</span>});
+const Regel = defineComponent({name:"Regel",description:"Delen die naast elkaar op één regel horen (bijv. footerlinks)",props:z.object({delen:z.array(z.union([Link.ref,Stuk.ref]))}),
+  component:({props,renderNode})=><p className="atelier-regel">{renderNode(props.delen)}</p>});
+const Html = defineComponent({name:"Html",description:"Oorspronkelijke opmaak uit het bericht (complexe tabel of paneel)",props:z.object({html:z.string()}),
+  component:({props})=><div className="atelier-html" dangerouslySetInnerHTML={{__html:sanitizeEmailHtml(props.html)}}/>});
+const contentRefs=z.union([Text.ref,Heading.ref,Link.ref,Image.ref,Table.ref,Html.ref,Regel.ref]);
+export const Content = defineComponent({name:"Inhoud",description:"Opgemaakte berichtinhoud",props:z.object({blocks:z.array(contentRefs)}),
+  component:({props,renderNode})=><div className="atelier-content">{renderNode(props.blocks)}</div>});
+export const Mail = defineComponent({name:"Mail",description:"E-mail of nieuwsbrief",props:z.object({kind:z.string(),from:z.string(),subject:z.string(),content:Content.ref}),
+  component:({props,renderNode})=><section className="atelier-mail">
+    <header><small>{props.kind} · {props.from}</small><h3>{props.subject}</h3></header>{renderNode(props.content)}</section>});
+export const contentComponents=[Text,Heading,Link,Image,Table,Html,Stuk,Regel,Content,Mail];
+
+export function call(name:string,...values:unknown[]) {
+  const echte=values.filter((value)=>value!==undefined);
+  return name+"("+echte.map(value=>JSON.stringify(value)).join(", ")+")";
+}
+
+export type InvoicePreview = Partial<Record<"number"|"date"|"due"|"supplier"|"vat"|"total", string>>;
+const invoiceLabels: Record<string,keyof InvoicePreview> = {
+  factuurnummer:"number", "invoice number":"number", factuurdatum:"date", "invoice date":"date",
+  vervaldatum:"due", "due date":"due", leverancier:"supplier", btw:"vat", vat:"vat",
+  totaal:"total", factuurtotaal:"total", "totaal te betalen":"total", "total due":"total"
+};
+
+// Read detached markup only. Source attributes and styles never reach the dashboard.
+export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=>string|undefined, invoice?:InvoicePreview) {
+  type Blok = { n: string; v: unknown[] };
+  const blokken: Blok[] = [];
+  const push = (n: string, ...v: unknown[]) => { blokken.push({ n, v }); };
+  const afronden = () => {
+    // Een losse bullet en de tekst erachter horen op één regel, ook als ze uit
+    // aparte alinea's of tabelrijen komen.
+    for (let i = 0; i < blokken.length - 1; i++) {
+      const blok = blokken[i];
+      if (blok.n === "Alinea" && /^[•\-–—*·]$/.test(String(blok.v[0] ?? "").trim())) {
+        const next = blokken[i + 1];
+        if (next.n === "Alinea") {
+          blok.v = [`${String(blok.v[0]).trim()} ${String(next.v[0] ?? "").trim()}`];
+          blokken.splice(i + 1, 1);
+          i--;
+        }
+      }
+    }
+    // Losse leestekens (zoals een punt na een inline link) horen achter het
+    // blok ervoor, niet op een eigen regel.
+    for (let i = 1; i < blokken.length; i++) {
+      const blok = blokken[i];
+      if (blok.n !== "Alinea") continue;
+      if (!/^[.,;:!?)\]"']+$/.test(String(blok.v[0] ?? "").trim())) continue;
+      const prev = blokken[i - 1];
+      if (!prev || (prev.n !== "Alinea" && prev.n !== "Verwijzing")) continue;
+      prev.v[0] = `${String(prev.v[0] ?? "").trimEnd()}${String(blok.v[0]).trim()}`;
+      blokken.splice(i, 1);
+      i--;
+    }
+    return blokken.map((b) => (b.n === "__raw" ? String(b.v[0]) : call(b.n, ...b.v)));
+  };
+
+  if (!html) {
+    const tekst = plain.split(/\n\s*\n/).map(s=>s.trim()).filter(Boolean)
+      .map(s=>hoofdletter(s.replace(/•\s*\n\s*/g,"• ")));
+    return tekst.length ? tekst.map(s=>call("Alinea",s)) : [];
+  }
+  const template=document.createElement("template");
+  template.innerHTML=html;
+  const root=template.content;
+  root.querySelectorAll("script,style,head,title,form,iframe,object,embed,svg,video,audio,[hidden],[aria-hidden=true]").forEach(node=>node.remove());
+  for(const node of root.querySelectorAll<HTMLElement>("[style]")) {
+    if(node.style.display==="none" || node.style.visibility==="hidden" || node.style.getPropertyValue("mso-hide")==="all") node.remove();
+  }
+  // Eén "run" is de lopende regel: tekst met eventuele inline links. Zo blijven
+  // links en scheidingstekens ("|") op dezelfde regel als de tekst eromheen
+  // staan in plaats van elk op een eigen regel.
+  type Deel = { tekst: string; url?: string };
+  let buffer="";
+  let delen: Deel[] = [];
+  const flushTekst=()=>{
+    // Spaties aan de randen bewaren: de stukjes staan straks inline achter
+    // elkaar, dus zonder die spatie zou "de" + "link" aan elkaar plakken.
+    const text=buffer.replace(/[^\S\n]+/g," ").replace(/ *\n */g,"\n").replace(/•\s*\n\s*/g,"• ");
+    if(text.trim()) delen.push({ tekst: text });
+    buffer="";
+  };
+  const flush=()=>{
+    flushTekst();
+    // Zinnen beginnen met een hoofdletter.
+    if(delen.length) delen[0].tekst = hoofdletter(delen[0].tekst);
+    if(delen.length===1 && !delen[0].url){
+      push("Alinea", delen[0].tekst);
+    } else if(delen.length>0){
+      const raw="Regel([" + delen.map(d=>d.url?call("Verwijzing",d.tekst,d.url):call("Stuk",d.tekst)).join(", ") + "])";
+      blokken.push({ n: "__raw", v: [raw] });
+    }
+    delen=[];
+  };
+  function visit(node:Node) {
+    if(node.nodeType===3){buffer+=(node.textContent || "").replace(/\s+/g," ");return}
+    if(!(node.nodeType===1)) return;
+    const el=node as HTMLElement;
+    const tag=el.tagName;
+    if(tag==="BR"){buffer+="\n";return}
+    if(/^H[1-6]$/.test(tag)){flush();push("Tussenkop",el.textContent?.trim() || "");return}
+    if(tag==="IMG"){
+      const src=el.getAttribute("src") || "";
+      const url=/^cid:/i.test(src)?inlineImage(src.slice(4)):/^https:\/\//i.test(src)?src:undefined;
+      // De maat uit de mail aanhouden: een logo niet uitvergroten over de volle
+      // breedte. Alleen absolute maten (px/getal), geen percentages.
+      const stijl=el.getAttribute("style") ?? "";
+      const maat=(attr:string, prop:string):string|undefined=>{
+        const uitAttr=(el.getAttribute(attr) ?? "").trim();
+        if(/^\d{1,4}$/.test(uitAttr)) return uitAttr;
+        const uitStijl=new RegExp(prop+"\\s*:\\s*(\\d{1,4})(?:px)?","i").exec(stijl)?.[1];
+        return uitStijl || undefined;
+      };
+      const breedte=maat("width","width");
+      const hoogte=maat("height","height");
+      if(url && el.getAttribute("width")!=="1" && el.getAttribute("height")!=="1"){flush();push("Illustratie",el.getAttribute("alt")||"",url,breedte,hoogte)}
+      return;
+    }
+    if(tag==="A"){
+      const href=el.getAttribute("href")||"";
+      if(/^(https?:\/\/|mailto:|tel:)/i.test(href) && el.textContent?.trim()){
+        // De link hoort ín de lopende regel, niet als los blok.
+        flushTekst();
+        delen.push({ tekst: el.textContent.trim(), url: href });
+        return;
+      }
+    }
+    if(tag==="TR" && invoice){
+      const cells=Array.from((el as HTMLTableRowElement).cells);
+      if(cells.length===2 && !el.querySelector("table")) {
+        const label=cells[0].textContent?.trim().toLowerCase().replace(/:$/, "");
+        const key=label && invoiceLabels[label];
+        const value=cells[1].textContent?.trim();
+        if(key && value && !invoice[key]) { invoice[key]=value;return }
+      }
+    }
+    if(tag==="TABLE" && el.getAttribute("role")!=="presentation"){
+      // Een gekleurd opgemaakt paneel (zoals FBTO's premieblok) nemen we over
+      // zoals het in de mail staat: eigen kleuren en kolommen blijven dan
+      // kloppen. Zelf nabouwen gaf andere kleuren en verspringende bedragen.
+      const eigenStijl=(el.getAttribute("style") ?? "") + " " + (el.getAttribute("bgcolor") ?? "");
+      const bg=(/background(?:-color)?\s*:\s*([^;"]+)/i.exec(eigenStijl)?.[1] ?? "").trim().toLowerCase();
+      const gekleurd=bg!=="" && !/^(#fff(?:fff)?|white|transparent|none|inherit|initial)$/.test(bg);
+      if(gekleurd){
+        flush();
+        push("Html", el.outerHTML);
+        return;
+      }
+      const rows=Array.from((el as HTMLTableElement).rows).filter(row => {
+        if(!invoice || row.cells.length!==2) return true;
+        const key=invoiceLabels[row.cells[0].textContent?.trim().toLowerCase().replace(/:$/,"") || ""];
+        const value=row.cells[1].textContent?.trim();
+        if(!key || !value || invoice[key]) return true;
+        invoice[key]=value;
+        return false;
+      });
+      if(rows.length){
+        const values=rows.map(row=>Array.from(row.cells,cell=>cell.textContent?.replace(/\u00a0/g," ").replace(/\s+/g," ").trim() || ""));
+        const kolommen=Math.max(...values.map(row=>row.length));
+        const eersteRijKop=/^(omschrijving|description|artikel|product|aantal|item|datum|bedrag|amount|premie|totaal)\b/i.test(values[0][0] ?? "");
+        const bullets=values.filter(row=>/^[•\-–—*·]$/.test((row[0] ?? "").trim())).length;
+        const cellen=values.flat().filter(Boolean);
+        const kort=cellen.length===0 || cellen.filter(v=>v.length<=70).length >= Math.ceil(cellen.length*0.75);
+        const echteData =
+          kolommen>=2 &&
+          values.length>=2 &&
+          bullets===0 &&
+          kort &&
+          (Boolean(rows[0].querySelector("th")) || eersteRijKop || /\d|€/.test(values.flat().join(" ")));
+        if(echteData){
+          flush();
+          const header=Boolean(rows[0].querySelector("th")) || eersteRijKop;
+          push("Tabel",header?values[0]:[],header?values.slice(1):values);
+          return;
+        }
+        // Kleine opmaaktabel, bijvoorbeeld een bedrag in losse cellen
+        // ("€" | "164,95"): dat hoort één stukje tekst te zijn, niet los.
+        if(values.length<=2 && cellen.every(v=>v.length<=30)){
+          flush();
+          const tekst=values.map(row=>row.filter(Boolean).join(" ").trim()).filter(Boolean).join(" ");
+          if(tekst) push("Alinea",tekst);
+          return;
+        }
+        // Een complex opgemaakt paneel zonder eigen achtergrond (geneste
+        // tabellen, geen lopende-tekstblokken): ook als HTML overnemen.
+        if(kolommen>=2 && el.querySelector("table") && !el.querySelector("p,h1,h2,h3,h4,h5,h6")){
+          flush();
+          push("Html", el.outerHTML);
+          return;
+        }
+      }
+      // Geen gegevenstabel: de kinderen worden hieronder gewoon bezocht.
+    }
+    // Een rij korte cellen (zoals footerlinks met "|") hoort op één regel,
+    // niet elk stukje op een eigen regel.
+    if(tag==="TR" && !invoice){
+      const cells=Array.from((el as HTMLTableRowElement).cells);
+      const teksten=cells.map(cell=>(cell.textContent ?? "").replace(/\s+/g," ").trim());
+      const nietLeeg=teksten.filter(Boolean);
+      if(cells.length>=2 && nietLeeg.length>=2 && nietLeeg.every(t=>t.length<=40) && !el.querySelector("table")){
+        const delen:string[]=[];
+        for(const cell of cells){
+          const tekst=(cell.textContent ?? "").replace(/\s+/g," ").trim();
+          if(!tekst) continue;
+          const link=cell.querySelector("a[href]");
+          const href=link?.getAttribute("href") ?? "";
+          if(link && /^(https?:\/\/|mailto:|tel:)/i.test(href)) delen.push(call("Verwijzing",tekst,href));
+          else delen.push(call("Stuk",tekst));
+        }
+        if(delen.length>=2){
+          flush();
+          blokken.push({ n: "__raw", v: ["Regel([" + delen.join(", ") + "])"] });
+          return;
+        }
+      }
+    }
+    const block=/^(DIV|P|TR|TD|LI|SECTION|ARTICLE|BLOCKQUOTE|HR)$/.test(tag);
+    if(block) flush();
+    if(tag==="LI") buffer="• ";
+    el.childNodes.forEach(visit);
+    if(block) flush();
+  }
+  root.childNodes.forEach(visit);flush();
+  const uit=afronden();
+  return uit.length?uit:plain.trim()?[call("Alinea",plain)]:[];
+}

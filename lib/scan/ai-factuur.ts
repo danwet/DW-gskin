@@ -1,11 +1,12 @@
 import "server-only";
+import { invoiceDetails } from "./invoice-details";
 
 import { askModel, askModelMetBeeld } from "@/lib/agent/classify";
 import { loadAgentConfig } from "@/lib/agent/config";
 import type { ExtractedInvoice } from "./extract";
 
 const SYSTEM = `Je leest één factuur en haalt de gegevens eruit. Antwoord met precies deze JSON:
-{"leverancier":"","factuurnummer":"","factuurdatum":"YYYY-MM-DD of \\"\\"","vervaldatum":"YYYY-MM-DD of \\"\\"","bedrag":0 of null,"valuta":"EUR","iban":"","kenmerk":"","gevolg":"","soort":"","overtreding":"","korteOvertreding":"","kenteken":""}
+{"leverancier":"","factuurnummer":"","factuurdatum":"YYYY-MM-DD of \\"\\"","vervaldatum":"YYYY-MM-DD of \\"\\"","bedrag":0 of null,"valuta":"EUR","iban":"","kenmerk":"","gevolg":"","soort":"","overtreding":"","korteOvertreding":"","kenteken":"","lines":[{"description":"","amount":0}],"vat":null}
 Regels:
 - Kijk naar het hele document, niet alleen naar de eerste regels. Het totaalbedrag staat vaak onderaan bij "Totaal", "Te betalen", "Factuurtotaal" of "Subtotaal + BTW".
 - Neem het BEDRAG DAT BETAALD MOET WORDEN, inclusief btw. Niet een subtotaal, niet een los tarief, niet een bedrag uit een eerdere factuur.
@@ -24,9 +25,12 @@ Regels:
 - Bij een bekeuring is het kenmerk het betalingskenmerk/CJIB-nummer; factuurnummer mag hetzelfde nummer zijn.
 - leverancier is de praktijk, instelling of het bedrijf dat deze factuur stuurt — niet de namen van de behandelaars of medewerkers erbij. Staat er "J.E. Huurdeman, tandarts mw. J.P. Moransard, tandarts", neem dan alleen de praktijk/afzender zoals die bovenaan staat, bijvoorbeeld "J.E. Huurdeman, tandarts".
 - Leverancier en andere namen zijn kort: geen hele briefhoofden, geen tweede naam erachter.
+- Neem uitsluitend de werkelijk vermelde factuurregels en het vermelde btw-bedrag over. Gebruik een lege lijst of null bij ontbrekende gegevens.
 - Geen uitleg, geen tekst buiten de JSON.`;
 
 type AiFactuur = {
+  lines?: unknown;
+  vat?: unknown;
   leverancier?: string;
   factuurnummer?: string;
   factuurdatum?: string;
@@ -97,6 +101,7 @@ export async function leesFactuurMetModel(text: string): Promise<Partial<Extract
 /** Zet het JSON-antwoord van het model om naar de velden die het scherm kent. */
 function naarExtracted(parsed: AiFactuur): Partial<ExtractedInvoice> | null {
   const uitkomst: Partial<ExtractedInvoice> = {
+    ...invoiceDetails(parsed),
     supplier: tekst(parsed.leverancier),
     invoiceNumber: tekst(parsed.factuurnummer),
     invoiceDate: datum(parsed.factuurdatum),

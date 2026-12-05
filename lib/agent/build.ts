@@ -419,6 +419,9 @@ export function buildAssessment(
   const invoice = draft.invoice
     ? {
         supplier: draft.invoice.supplier || counterparty.from || undefined,
+        invoiceDate: draft.invoice.invoiceDate,
+        vat: draft.invoice.vat,
+        lines: draft.invoice.lines,
         invoiceNumber: draft.invoice.invoiceNumber || undefined,
         amount: closing ?? outstanding ?? attachmentAmount ?? singleTotal ?? modelAmount ?? bodyAmount ?? undefined,
         currency: draft.invoice.currency || undefined,

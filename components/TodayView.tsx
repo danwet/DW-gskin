@@ -17,6 +17,7 @@ import { BestellingDialog, type TrailStep } from "./BestellingDialog";
 import { SchuifPagina } from "./SchuifPagina";
 import { TodayHeader } from "./TodayHeader";
 import { BewaarLijst } from "./BewarenView";
+import { AtelierRail } from "./AtelierRail";
 import { SchermKop } from "./SchermKop";
 import { useGeschiedenisLaag } from "@/lib/use-geschiedenis-laag";
 import { PAGINA_VAK } from "@/lib/page-layout";
@@ -439,8 +440,8 @@ export function TodayView() {
           </div>
         ) : null}
       <GmailNotice />
-      <TodayHeader />
-      <div className="grid gap-0 lg:grid-cols-3 lg:gap-8">
+      {settings.skin !== "dashboard" && <TodayHeader />}
+      <div className="atelier-columns grid gap-0 lg:grid-cols-3 lg:gap-8">
         <div className="lg:col-span-2">
           <div className="w-full space-y-6">
             <InboxGrid
@@ -464,6 +465,7 @@ export function TodayView() {
             />
 
             <LegacyLoopsCard />
+            {settings.skin === "dashboard" && <button className="atelier-aside-button" onClick={()=>setApartOpen(true)}>Apartgezet&nbsp; {aantalBewaard}</button>}
           </div>
         </div>
         {/* Desktop: de kolom rechts. Mobiel: diezelfde inhoud achter het lipje. */}
@@ -471,7 +473,11 @@ export function TodayView() {
             de lijn loopt door tot de langste van de twee kolommen — ook als
             links meer kaarten staan dan rechts inhoud. */}
         <div className="hidden lg:flex lg:flex-col lg:border-l lg:border-[var(--line)] lg:pl-8">
-          {zijbalk(false)}
+          {settings.skin === "dashboard" ? (
+            <AtelierRail items={inbox.items} verwijderd={inbox.verwijderdeMails ?? []} />
+          ) : (
+            zijbalk(false)
+          )}
         </div>
       </div>
 
@@ -490,7 +496,7 @@ export function TodayView() {
         // De onderkant valt samen met die van de ronde "nieuwe mail"-knop. Die
         // knop is op mobiel 10% opgezoomd, waardoor ook zijn onderafstand 10%
         // groter wordt; hier trekken we dat gelijk.
-        className="apart-knop fixed left-6 z-30 flex h-16 items-end max-md:bottom-[calc(var(--fab-onder)*1.21-11px)] md:bottom-[var(--fab-onder)] md:h-14"
+        hidden={settings.skin === "dashboard"} className="apart-knop fixed left-6 z-30 flex h-16 items-end max-md:bottom-[calc(var(--fab-onder)*1.21-11px)] md:bottom-[var(--fab-onder)] md:h-14"
         style={{ left: apartLinks ?? undefined }}
       >
         <button

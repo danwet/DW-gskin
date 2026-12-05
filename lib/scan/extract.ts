@@ -7,6 +7,8 @@ import { isValidCalendarDate } from "./validate";
 export type ExtractedInvoice = {
   supplier: string;
   invoiceNumber: string;
+  lines?: { description: string; amount?: number }[];
+  vat?: number;
   invoiceDate: string; // YYYY-MM-DD or ""
   dueDate: string; // YYYY-MM-DD or ""
   dueDateSource: string; // explanation of how dueDate was derived
