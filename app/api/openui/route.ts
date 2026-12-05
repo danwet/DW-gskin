@@ -7,6 +7,15 @@ import type { MailAssessment } from "@/lib/agent/types";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/**
+ * Server-side cache: de modeluitvoer hangt alleen af van de systeemprompt
+ * (vast) en van `gegevensTekst`. Is die ongewijzigd, dan hoeven we OpenRouter
+ * niet opnieuw aan te roepen. In-memory is genoeg voor de dev-server; op
+ * serverless zou dit naar een persistente store moeten.
+ */
+const openuiCache = new Map<string, { invoer: string; lang: string }>();
+const OPENUI_CACHE_MAX = 200;
+
 /** Korte, vaste weergave van een datum als YYYY-MM-DD of "onbekend". */
 function datum(waarde: string | null | undefined): string | null {
   if (!waarde) return null;
@@ -70,9 +79,22 @@ export async function GET(request: Request) {
 
   const berichtId = item.counterpartyMessageId ?? item.sourceMessageId;
   const brontekst = berichtId ? await storedMessageText(user.id, berichtId).catch(() => null) : null;
+  const invoer = gegevensTekst(item, brontekst);
+
+  const gecached = openuiCache.get(conversationId);
+  if (gecached && gecached.invoer === invoer) {
+    return Response.json({ lang: gecached.lang });
+  }
 
   try {
-    const lang = await generateOpenuiLang(gegevensTekst(item, brontekst));
+    const lang = await generateOpenuiLang(invoer);
+    if (lang && lang.trim()) {
+      openuiCache.set(conversationId, { invoer, lang });
+      if (openuiCache.size > OPENUI_CACHE_MAX) {
+        const oudste = openuiCache.keys().next().value;
+        if (oudste !== undefined) openuiCache.delete(oudste);
+      }
+    }
     return Response.json({ lang });
   } catch (error) {
     return Response.json({ error: (error as Error).message }, { status: 502 });
