@@ -1721,11 +1721,24 @@ button.menubalk-tab {
 .atelier-tabs small {margin-left:5px;font-weight:400}
 .atelier-tabs [aria-pressed=true] {border-color:var(--atelier-accent);color:var(--atelier-accent)}
 /* Mobiel: de focuskeuze plakt boven de lijst; geen glas, gewoon de pagina. */
-.atelier-tabs-plak {position:sticky;top:0;z-index:20;margin-bottom:0;background:#f1f1f1;border-bottom:1px solid var(--atelier-line)}
+.atelier-tabs-plak {position:sticky;top:0;z-index:20;margin-bottom:0;padding-bottom:14px;background:#f1f1f1;border-bottom:0}
+.atelier-tabs-plak:before {content:"";position:absolute;left:0;right:0;bottom:14px;height:1px;background:var(--atelier-line)}
 .dark .atelier-tabs-plak {background:#202127}
 .atelier-mobiel-lijst {position:relative}
+/* Mobiel: de pagina zelf scrolt niet; de lijst onder de focuskeuze scrolt met
+   eigen overscroll (rubber band), net als in de kaarten-weergave. */
+@media(max-width:767px) {
+  /* Mobiel: de pagina zelf scrolt niet; het blok onder de kop (focuskeuze +
+     lijst) scrolt met eigen overscroll, zodat het omhoog/omlaag vegen onder de
+     lijn weer veert. */
+  .atelier {display:flex;flex-direction:column;height:100dvh;overflow:hidden}
+  .atelier>main {flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+  .atelier>main>.pagina-vak {flex:1;min-height:0;display:flex;flex-direction:column}
+  .atelier>main>.pagina-vak>.atelier-columns {flex:1;min-height:0;display:flex;flex-direction:column}
+  .atelier>main>.pagina-vak>.atelier-columns>div:first-child {flex:1;min-height:0;display:flex;flex-direction:column}
+  .atelier>main>.pagina-vak>.atelier-columns>div:first-child>.space-y-6 {flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+}
 .atelier-mobiel-lijst .atelier-list {display:flow-root}
-.atelier-mobiel-lijst .atelier-list>article:first-child {margin-top:14px}
 .atelier-laden {padding:20px 0;color:var(--atelier-muted)}
 .atelier-leeg {padding:26px 0;color:var(--atelier-muted);text-align:center}
 .atelier-list article {background:var(--atelier-paper);border:1px solid var(--atelier-line);border-radius:13px;margin-bottom:9px;overflow:hidden}
@@ -1797,10 +1810,24 @@ button.menubalk-tab {
 .dark .atelier-drop {background:#2b2c33;border-color:#5c5e6b}
 .dark .atelier-drop h2 {color:#ebebf4}
 .dark .atelier-drop p {color:#b8bac7}
+}
+
 /* Rechterkolom zoals de mockup: serif-kop, daglabels met stip, tijd + afspraak. */
 .atelier-rail h2 {margin:0;font:normal 29px/1.15 Georgia,serif;letter-spacing:-.045em}
 /* Zelfde afstand onder "Op de agenda" als onder "Weggewerkt". */
 .atelier-rail h2 + p {margin-top:20px}
+/* Het donkere mobiele paneel toont de rechterkolom van het nieuwe ontwerp:
+   dezelfde fonts en opmaak, met lichte kleuren op het donkere vlak. */
+.zijvlak {--atelier-line:#464853;--atelier-paper:#292a33;--atelier-accent:#c2c7ee;--atelier-muted:#b8bac7;color:#ebebf4}
+.zijvlak .atelier-rail {color:#ebebf4}
+.zijvlak .atelier-rail h2,.zijvlak .atelier-rail h3,.zijvlak .atelier-rail b,.zijvlak .atelier-rail p {color:#ebebf4}
+.zijvlak .atelier-rail h2,.zijvlak .atelier-rail h3 {color:#ebebf4}
+.zijvlak .atelier-rail .atelier-day h3 {color:#b8bac7}
+.zijvlak .atelier-rail .atelier-event time {color:#b8bac7}
+.zijvlak .atelier-rail .atelier-rail-leeg {color:#b8bac7}
+.zijvlak .atelier-rail hr {border-top-color:#464853}
+.zijvlak .atelier-rail .atelier-round {color:#ebebf4;border-color:#464853;background:transparent}
+
 .atelier-rail .atelier-between {display:flex;align-items:center;justify-content:space-between;gap:12px}
 .atelier-rail hr {border:0;border-top:1px solid var(--atelier-line);margin:24px 0 17px}
 .atelier-rail p {font-size:14px;margin:6px 0}
@@ -1819,7 +1846,6 @@ button.menubalk-tab {
 .dark .atelier-rail .atelier-event time {color:#b8bac7}
 .dark .atelier-rail .atelier-event:hover {background:#33343c}
 .dark .atelier-round {background:var(--atelier-paper);color:#ebebf4}
-}
 @media(max-width:700px) {
   /* Mobiel: geen logo; Focus en Scannen staan gecentreerd op de bovenste regel. */
   .atelier>header nav {height:auto;grid-template-columns:1fr auto 1fr;gap:8px;padding-block:6px 0}

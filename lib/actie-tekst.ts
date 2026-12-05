@@ -48,7 +48,7 @@ export function veiligheidsActie(item: MailAssessment): string | null {
   const actie = (item.nextAction ?? "").trim();
   if (!GEEN_ACTIE.test(actie)) return null;
   const tekst = `${item.subject ?? ""} ${item.nextAction ?? ""}`;
-  return BEVEILIGING.test(tekst) ? "Wees alert" : null;
+  return BEVEILIGING.test(tekst) ? "Waarschuwing" : null;
 }
 
 export function actieTekst(item: MailAssessment): string {

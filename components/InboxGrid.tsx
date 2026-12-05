@@ -901,7 +901,7 @@ export function InboxGrid({
             <AtelierList key={activeTab} items={activeCards} empty={leegBericht(activeTab)} onSeen={onSeen} toonDeadline={activeTab !== "declare"}
               onDraft={setSelected} onRemove={onRemove} onUpdate={onUpdate} />}
         </div>
-        <div className="md:hidden">
+        <div className="atelier-mobiel-vlak md:hidden">
           <div className="atelier-tabs atelier-tabs-plak">{tabs.map(tab => <button key={tab.id} aria-pressed={tab.id === activeTab}
             onClick={() => setActiveTab(tab.id)}>{tab.label} <small>{tab.count}</small></button>)}</div>
           {loading ? <p className="atelier-laden">Berichten laden…</p> : error ? <p role="alert" className="atelier-laden">{error}</p> : (

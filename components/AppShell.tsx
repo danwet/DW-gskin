@@ -14,7 +14,6 @@ import { LoopPreview } from "./LoopPreview";
 import { NewMailSheet } from "./NewMailSheet";
 import { PaymentModal } from "./PaymentModal";
 import { TopBar } from "./TopBar";
-import { SquarePen } from "lucide-react";
 import { BrandMark } from "./BrandMark";
 import { MobieleMenuBar } from "./MobieleMenuBar";
 import { GearIcon, NavIcon, PanelIcon } from "./nav-iconen";
@@ -158,10 +157,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         };
         const titel = titels[pathname];
         return titel ? (
-          <div className="atelier-hero"><div><time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time><h1>{titel}</h1></div>
-            <button onClick={() => setNieuweMail(true)}><SquarePen size={15}/> Nieuwe e-mail</button></div>
+          <div className="atelier-hero"><div><time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time><h1>{titel}</h1></div></div>
         ) : null;
       })()}{children}</main>
+      {/* Nieuwe mail: dezelfde zwevende glazen knop rechtsonder als in het
+          oude ontwerp; alleen op het dashboard. */}
+      {pathname === "/" ? (
+        <button
+          type="button"
+          onClick={() => setNieuweMail(true)}
+          aria-label="Nieuwe mail"
+          className="glas-als-menubalk focus-ring !fixed z-30 grid h-[60px] w-[60px] place-items-center rounded-full max-md:h-[52px] max-md:w-[52px]"
+          style={{
+            right: "max(1.5rem, env(safe-area-inset-right))",
+            bottom: "max(1.5rem, env(safe-area-inset-bottom))",
+          }}
+        >
+          <svg className="max-md:h-[26px] max-md:w-[26px]" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+            <path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z" />
+          </svg>
+        </button>
+      ) : null}
       <NewMailSheet open={nieuweMail} onClose={() => setNieuweMail(false)} />
       <DraftDialog /><LoopPreview /><PaymentModal />
     </div>

@@ -465,14 +465,7 @@ export function TodayView() {
             />
 
             <LegacyLoopsCard />
-            {settings.skin === "dashboard" && <button className="atelier-aside-button" onClick={()=>setApartOpen(true)}>
-              {/* Zelfde diagonale pijltje als de knop in de kaarten-weergave. */}
-              <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M11.5 4.5 5.5 10.5" />
-                <path d="M10.5 10.5H5.5V5.5" />
-              </svg>
-              Apartgezet <small className="atelier-aside-teller">{aantalBewaard}</small>
-            </button>}
+
           </div>
         </div>
         {/* Desktop: de kolom rechts. Mobiel: diezelfde inhoud achter het lipje. */}
@@ -503,7 +496,7 @@ export function TodayView() {
         // De onderkant valt samen met die van de ronde "nieuwe mail"-knop. Die
         // knop is op mobiel 10% opgezoomd, waardoor ook zijn onderafstand 10%
         // groter wordt; hier trekken we dat gelijk.
-        hidden={settings.skin === "dashboard"} className="apart-knop fixed left-6 z-30 flex h-16 items-end max-md:bottom-[calc(var(--fab-onder)*1.21-11px)] md:bottom-[var(--fab-onder)] md:h-14"
+        className="apart-knop fixed left-6 z-30 flex h-16 items-end max-md:bottom-[calc(var(--fab-onder)*1.21-11px)] md:bottom-[var(--fab-onder)] md:h-14"
         style={{ left: apartLinks ?? undefined }}
       >
         <button
@@ -593,7 +586,9 @@ export function TodayView() {
           data-zijbalk="paneel"
           onPointerDown={beginSleep}
           style={{ x: paneelX, y: "-50%", pointerEvents: zijbalkOpen ? "auto" : "none" }}
-          className="zijvlak donker-paneel dark fixed top-1/2 right-0 z-40 flex max-h-[calc(100dvh-2.5rem)] w-[74vw] max-w-[304px] touch-pan-y flex-col rounded-l-[22px] [&_h2]:!mt-5 [&_h2]:!text-[19px] [&_h2:first-of-type]:!mt-0 [&_p]:!text-[14px] [&_p:first-child]:!text-[13px]"
+          className={`zijvlak donker-paneel dark fixed top-1/2 right-0 z-40 flex max-h-[calc(100dvh-2.5rem)] w-[74vw] max-w-[304px] touch-pan-y flex-col rounded-l-[22px] ${
+            settings.skin === "dashboard" ? "" : "[&_h2]:!mt-5 [&_h2]:!text-[19px] [&_h2:first-of-type]:!mt-0 [&_p]:!text-[14px] [&_p:first-child]:!text-[13px]"
+          }`}
         >
           {/* De schaduw zit op een eigen laag die meeschuift met de stand van het
               paneel: ingeklapt valt hij weg, anders zag je een schaduwband langs
@@ -606,7 +601,11 @@ export function TodayView() {
           {/* Onder- en bovenmarge gelijk (pt-7/pb-7), zodat het laatste item
               evenveel lucht heeft als "Op de agenda" bovenaan. */}
           <div className="tekstzoom min-h-0 overflow-y-auto pt-7 pr-6 pb-7 pl-8">
-            {zijbalk(true)}
+            {settings.skin === "dashboard" ? (
+              <AtelierRail items={inbox.items} verwijderd={inbox.verwijderdeMails ?? []} />
+            ) : (
+              zijbalk(true)
+            )}
           </div>
         </motion.aside>
         ) : null}
