@@ -212,8 +212,9 @@ export function NotificationsBell({
     setDesktopWanted(result === "granted");
   };
   const showNew = newItems.length > 0;
-  // De teller telt ook ongelezen nieuwe mail mee, net als in het oude ontwerp.
-  const count = Math.max(items.length + newItems.length, ongelezen.size);
+  // De teller telt alleen nieuwe, ongelezen mail — niet de gemiste berichten
+  // uit het paneel eronder.
+  const count = newItems.length;
   // Hoeveel regels staan er in het paneel? Tot tien groeit het paneel mee.
   const aantalMeldingen = (showNew ? newItems.length : 0) + items.length + recent.length;
 
