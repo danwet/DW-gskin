@@ -51,3 +51,9 @@ export function zonderPostcode(adres: string): string {
     .filter(Boolean)
     .join(", ");
 }
+
+/** Een locatie zoals je hem op de agenda zet: "Dorpsstraat 12, Alkmaar" bij een
+ * adres, of gewoon "Kantoor" als het geen adres is. */
+export function locatieLabel(locatie: string | null | undefined): string {
+  return zonderPostcode(zonderLand((locatie ?? "").trim())).replace(/\s+/g, " ").trim();
+}

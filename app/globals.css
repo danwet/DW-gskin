@@ -2114,6 +2114,9 @@ button.menubalk-tab {
 .atelier-rail .atelier-event:hover {background:#e8ecf1}
 .atelier-rail .atelier-event time {font:13px ui-monospace,monospace;color:#596572;text-align:left;white-space:nowrap}
 .atelier-rail .atelier-event b {font-size:14px;font-weight:600;text-align:left}
+.atelier-rail .atelier-event-tekst {display:flex;flex-direction:column;gap:2px;min-width:0}
+.atelier-rail .atelier-event-tekst small {font-size:12px;line-height:1.35;color:#596572}
+.dark .atelier-rail .atelier-event-tekst small {color:#b8bac7}
 .atelier-round {display:grid;place-items:center;width:34px;height:34px;flex:none;border:1px solid var(--atelier-line);border-radius:50%;background:var(--atelier-paper);font:600 18px/1 "Avenir Next","Segoe UI",sans-serif;color:#394678;cursor:pointer}
 .atelier-round:hover {background:#eef0f5}
 /* Zwevende knoppen in het dashboard (nieuwe mail, Apartgezet): dezelfde kleur

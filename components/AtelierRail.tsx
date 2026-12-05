@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useApp } from "./AppProvider";
 import { AppointmentDialog } from "./AppointmentDialog";
+import { locatieLabel } from "@/lib/adres";
 import { formatHourMinute } from "@/lib/greeting";
 import { startOfLogicalDay } from "@/lib/day-boundary";
 import type { CalendarEvent } from "@/lib/types";
@@ -48,7 +49,12 @@ export function AtelierRail({
         {events.map((event) => (
           <button key={event.id} type="button" className="atelier-event" onClick={() => setEditing(event)}>
             <time>{event.allDay ? "Hele dag" : formatHourMinute(event.hour, event.minute)}</time>
-            <b>{event.title}</b>
+            <span className="atelier-event-tekst">
+              <b>{event.title}</b>
+              {locatieLabel(event.location) ? (
+                <small>{locatieLabel(event.location)}</small>
+              ) : null}
+            </span>
           </button>
         ))}
       </section>
