@@ -68,8 +68,23 @@ export function invoiceDocument(item:MailAssessment, blocks:string[] = [], previ
   if (boete) sections.push("Bekeuring(" + args(inv.kenteken || "", inv.overtreding || inv.korteOvertreding || "", money(inv.amount)) + ")");
   if (inv.lines?.length) sections.push("Specificatie([" + inv.lines.map(line =>
     "Factuurregel(" + args(line.description,money(line.amount)) + ")").join(", ") + "])");
-  if (blocks.length) sections.push("Inhoud([" + blocks.join(", ") + "])");
-  if (preview.vat || preview.total || inv.vat != null || inv.amount != null) sections.push("Bedragen(" + args(preview.vat || money(inv.vat),preview.total || money(inv.amount)) + ")");
+  // De bedragenregel hoort direct onder de factuurtabel, niet helemaal onderaan
+  // na alle mailtekst. Daarom splitsen we de inhoud rond de laatste tabel.
+  const totaalCall = (preview.vat || preview.total || inv.vat != null || inv.amount != null)
+    ? "Bedragen(" + args(preview.vat || money(inv.vat),preview.total || money(inv.amount)) + ")"
+    : "";
+  let tabelIndex = -1;
+  for (let i = blocks.length - 1; i >= 0; i--) { if (blocks[i].startsWith("Tabel(")) { tabelIndex = i; break; } }
+  if (totaalCall && tabelIndex >= 0) {
+    const voor = blocks.slice(0, tabelIndex + 1);
+    const na = blocks.slice(tabelIndex + 1);
+    sections.push("Inhoud([" + voor.join(", ") + "])");
+    sections.push(totaalCall);
+    if (na.length) sections.push("Inhoud([" + na.join(", ") + "])");
+  } else {
+    if (blocks.length) sections.push("Inhoud([" + blocks.join(", ") + "])");
+    if (totaalCall) sections.push(totaalCall);
+  }
 
   const nodes = ["Acties()"];
   if (!item.paidAt && !item.handledByUser && inv.paymentStatus !== "paid_confirmed" && (!item.declaration || item.declaration === "none")) {

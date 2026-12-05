@@ -1751,7 +1751,7 @@ button.menubalk-tab {
 .atelier-invoice tr>:last-child {text-align:right;font-variant-numeric:tabular-nums}
 .atelier-invoice footer {max-width:300px;margin:22px 0 0 auto;font-variant-numeric:tabular-nums}
 .atelier-invoice footer p:last-child {align-items:baseline;color:var(--atelier-accent)}
-.atelier-invoice strong {font:26px Georgia,serif}
+.atelier-invoice footer strong {font:26px Georgia,serif}
 .atelier-fine {margin-top:18px}
 .atelier-fine dl {display:grid;gap:8px}
 .atelier-fine div {display:flex;justify-content:space-between;gap:16px;font-size:14px;border-bottom:1px solid var(--atelier-line);padding-bottom:8px}
@@ -1828,11 +1828,15 @@ button.menubalk-tab {
 /* Footerlinks die in de mail op één regel stonden, blijven één regel. */
 .atelier-regel {display:block;margin:0;white-space:pre-line;font-size:14px;line-height:1.55;color:var(--atelier-muted)}
 .atelier-regel a {color:var(--atelier-accent);text-decoration:underline}
-.atelier-content img {max-width:100%;height:auto}
+.atelier-content img {max-width:600px;max-width:min(100%,600px);height:auto}
+/* Ook afbeeldingen buiten de tekstblokken (kop/voettekening van de mail) niet
+   groter maken dan de e-mail zelf. */
+.atelier-mail img, .atelier-invoice img, .atelier-html img {max-width:600px;max-width:min(100%,600px);height:auto}
 .atelier-data-table {overflow-x:auto}
 .atelier-data-table table {width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .atelier-data-table :is(td,th) {text-align:start;padding:8px}
 .atelier-data-table tbody tr {border-bottom:1px solid var(--atelier-line)}
+.atelier-data-table tbody tr.totaal {font-weight:700}
 .atelier-data-table.cijfer-laatst :is(td,th):last-child {text-align:right;font-variant-numeric:tabular-nums}
 /* Oorspronkelijke opmaak uit het bericht (complexe panelen/tabellen). */
 .atelier-html {margin-top:14px;overflow-x:auto;line-height:1.55}

@@ -17,8 +17,10 @@ const Table = defineComponent({name:"Tabel",description:"Gespecificeerde gegeven
     // Staat er in de laatste kolom een bedrag, dan hoort die rechts uitgelijnd
     // en op de komma's onder elkaar te staan.
     const cijfer = props.rows.length>0 && props.rows.every((row)=>{const v=row[row.length-1] ?? "";return !v || /^[-+€$£\s\d.,()]+$/.test(v);});
+    // De totaalregel van een factuurtabel staat vet.
+    const isTotaal=(row:string[])=>/^(totaal|total|eindtotaal|eindbedrag)\b/i.test((row.find(Boolean) ?? "").trim());
     return <div className={cijfer ? "atelier-data-table cijfer-laatst" : "atelier-data-table"}><table>{props.headers.length>0 && <thead><tr>{props.headers.map((v,i)=><th key={i}>{v}</th>)}</tr></thead>}
-  <tbody>{props.rows.map((row,i)=><tr key={i}>{row.map((v,j)=><td key={j}>{v}</td>)}</tr>)}</tbody></table></div>;
+  <tbody>{props.rows.map((row,i)=><tr key={i} className={isTotaal(row) ? "totaal" : undefined}>{row.map((v,j)=><td key={j}>{v}</td>)}</tr>)}</tbody></table></div>;
   }});
 const Stuk = defineComponent({name:"Stuk",description:"Los tekststuk in een regel",props:z.object({text:z.string()}),
   component:({props})=><span>{props.text}</span>});
@@ -47,6 +49,12 @@ const invoiceLabels: Record<string,keyof InvoicePreview> = {
 };
 
 // Read detached markup only. Source attributes and styles never reach the dashboard.
+/** Afbeeldingen in overgenomen HTML niet op 100% breedte zetten: hun eigen
+ * (oorspronkelijke) maat aanhouden. */
+function zonderVolleBreedte(html: string): string {
+  return html.replace(/(<img\b[^>]*?style="[^"]*?)\bwidth\s*:\s*100%\s*;?/gi, "$1");
+}
+
 export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=>string|undefined, invoice?:InvoicePreview) {
   type Blok = { n: string; v: unknown[] };
   const blokken: Blok[] = [];
@@ -125,6 +133,8 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
     if(tag==="BR"){buffer+="\n";return}
     if(/^H[1-6]$/.test(tag)){flush();push("Tussenkop",el.textContent?.trim() || "");return}
     if(tag==="IMG"){
+      // Geen logo's of sfeerbeelden in de preview: een schone weergave.
+      return;
       const src=el.getAttribute("src") || "";
       const url=/^cid:/i.test(src)?inlineImage(src.slice(4)):/^https:\/\//i.test(src)?src:undefined;
       // De maat uit de mail aanhouden: een logo niet uitvergroten over de volle
@@ -165,10 +175,20 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
       // kloppen. Zelf nabouwen gaf andere kleuren en verspringende bedragen.
       const eigenStijl=(el.getAttribute("style") ?? "") + " " + (el.getAttribute("bgcolor") ?? "");
       const bg=(/background(?:-color)?\s*:\s*([^;"]+)/i.exec(eigenStijl)?.[1] ?? "").trim().toLowerCase();
-      const gekleurd=bg!=="" && !/^(#fff(?:fff)?|white|transparent|none|inherit|initial)$/.test(bg);
+      // Alleen een écht gekleurd paneel (donker of verzadigd) nemen we als HTML
+      // over. Bijna-witte achtergronden (#f9f9f9 enz.) zijn gewoon de pagina.
+      const kleurWaarde=/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(bg);
+      let gekleurd=false;
+      if(kleurWaarde){
+        let h=kleurWaarde[1];
+        if(h.length===3) h=h.split("").map(c=>c+c).join("");
+        const r=parseInt(h.slice(0,2),16), g=parseInt(h.slice(2,4),16), b=parseInt(h.slice(4,6),16);
+        const lum=(0.299*r+0.587*g+0.114*b)/255;
+        gekleurd = lum < 0.8 || Math.max(r,g,b)-Math.min(r,g,b) > 40;
+      }
       if(gekleurd){
         flush();
-        push("Html", el.outerHTML);
+        push("Html", zonderVolleBreedte(el.outerHTML.replace(/<img\b[^>]*>/gi, "")));
         return;
       }
       const rows=Array.from((el as HTMLTableElement).rows).filter(row => {
@@ -179,8 +199,18 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
         invoice[key]=value;
         return false;
       });
-      if(rows.length){
-        const values=rows.map(row=>Array.from(row.cells,cell=>cell.textContent?.replace(/\u00a0/g," ").replace(/\s+/g," ").trim() || ""));
+      // Lege tussenregels (spacers uit de e-mail) zouden losse lijnen trekken;
+      // die laten we weg. Alleen rijen met inhoud blijven over. Bij een factuur
+      // valt de totaalregel van de tabel weg: het totaal staat al in de
+      // bedragenregel onderaan de factuur.
+      const gevuld=rows.filter(row=>Array.from(row.cells).some(cell=>(cell.textContent ?? "").replace(/[\s\u00a0]/g,"").length>0))
+        .filter(row=>{
+          if(!invoice) return true;
+          const eerste=(Array.from(row.cells)[0]?.textContent ?? "").replace(/\s+/g," ").trim();
+          return !/^(totaal|total|eindtotaal|eindbedrag)\b/i.test(eerste);
+        });
+      if(gevuld.length){
+        const values=gevuld.map(row=>Array.from(row.cells,cell=>cell.textContent?.replace(/\u00a0/g," ").replace(/\s+/g," ").trim() || ""));
         const kolommen=Math.max(...values.map(row=>row.length));
         const eersteRijKop=/^(omschrijving|description|artikel|product|aantal|item|datum|bedrag|amount|premie|totaal)\b/i.test(values[0][0] ?? "");
         const bullets=values.filter(row=>/^[•\-–—*·]$/.test((row[0] ?? "").trim())).length;
@@ -191,10 +221,10 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
           values.length>=2 &&
           bullets===0 &&
           kort &&
-          (Boolean(rows[0].querySelector("th")) || eersteRijKop || /\d|€/.test(values.flat().join(" ")));
+          (Boolean(gevuld[0].querySelector("th")) || eersteRijKop || /\d|€/.test(values.flat().join(" ")));
         if(echteData){
           flush();
-          const header=Boolean(rows[0].querySelector("th")) || eersteRijKop;
+          const header=Boolean(gevuld[0].querySelector("th")) || eersteRijKop;
           push("Tabel",header?values[0]:[],header?values.slice(1):values);
           return;
         }
@@ -206,13 +236,7 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
           if(tekst) push("Alinea",tekst);
           return;
         }
-        // Een complex opgemaakt paneel zonder eigen achtergrond (geneste
-        // tabellen, geen lopende-tekstblokken): ook als HTML overnemen.
-        if(kolommen>=2 && el.querySelector("table") && !el.querySelector("p,h1,h2,h3,h4,h5,h6")){
-          flush();
-          push("Html", el.outerHTML);
-          return;
-        }
+
       }
       // Geen gegevenstabel: de kinderen worden hieronder gewoon bezocht.
     }
