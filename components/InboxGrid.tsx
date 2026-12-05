@@ -647,6 +647,18 @@ export function InboxGrid({
     const main = document.querySelector("main");
     if (!main) return;
     const vorige = { overflow: main.style.overflow, overscroll: main.style.overscrollBehavior };
+    // In het dashboard regelt CSS het vaste frame (selector + scrollende lijst).
+    // Deze JS-vulling is alleen voor de kaarten-weergave; zonder deze uitstap
+    // schuift de lijst onder de selector en plakt de kaartkop achter de tabbalk.
+    if (settings.skin === "dashboard") {
+      const el = lijstRef.current;
+      if (el) {
+        el.style.height = "";
+        el.style.marginTop = "";
+        el.style.paddingTop = "";
+      }
+      return;
+    }
     let frame = 0;
 
     const herstel = () => {
@@ -706,7 +718,7 @@ export function InboxGrid({
       window.removeEventListener("orientationchange", plan);
       herstel();
     };
-  }, [lijstEl]);
+  }, [lijstEl, settings.skin]);
 
   // Een nieuwe focus begint bovenaan, ook als de vorige lijst verder was
   // gescrold.
@@ -909,7 +921,7 @@ export function InboxGrid({
           {loading ? <p className="atelier-laden">Berichten laden…</p> : error ? <p role="alert" className="atelier-laden">{error}</p> : (
             <div ref={koppelLijst} className="atelier-mobiel-lijst"
               style={{ touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}>
-              <div style={{ minHeight: "calc(100% + 2px)", boxSizing: "border-box", paddingBottom: "calc(var(--nav-ruimte) + env(safe-area-inset-bottom))" }}>
+              <div style={{ minHeight: "100%", boxSizing: "border-box", paddingBottom: "calc(var(--nav-ruimte) + env(safe-area-inset-bottom))" }}>
                 <motion.div style={{ x }} className="relative">
                   <div>{atelierPaneel(activeTab)}</div>
                   {sleep ? (

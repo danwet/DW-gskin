@@ -272,7 +272,7 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,...events}:E
       <span className="atelier-copy"><small>{item.from}</small><strong>{declareerTekst(item) ?? veiligheidsActie(item) ?? betaalTekst(item) ?? (schoneActie(item.nextAction) || "Ter informatie")}</strong><span>{item.shortSubject || item.subject}</span></span><span className="atelier-status">
       
       {item.draftReply?.trim() && !item.sentAt && <small className="atelier-badge">Concept gemaakt</small>}
-      {toonDeadline && item.deadline && <small className={deadlineLabel(item.deadline).endsWith("verlopen") ? "atelier-late" : undefined}>{deadlineLabel(item.deadline)}</small>}</span><span aria-hidden="true" className="atelier-chevron">⌄</span>
+      {toonDeadline && item.deadline && <small className={deadlineLabel(item.deadline).endsWith("verlopen") ? "atelier-late" : undefined}>{deadlineLabel(item.deadline)}</small>}</span><span aria-hidden="true" className="atelier-chevron"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6.5 8 10.5 12 6.5" /></svg></span>
     </button>{expanded && <Panel item={item} {...events}/>}</article>;
   })}</div>;
 }
