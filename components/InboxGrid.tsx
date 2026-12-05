@@ -1614,25 +1614,35 @@ export function InboxModal({
   useEffect(() => {
     if (!canPreview || !item.sourceMessageId) return;
     let alive = true;
+    const toonTekst = async () => {
+      const tekstResponse = await fetch(
+        `/api/inbox/preview?tekst=1&id=${encodeURIComponent(berichtVoorWeergave ?? "")}`,
+      );
+      const tekst = tekstResponse.ok ? await tekstResponse.text() : "";
+      if (!alive) return;
+      if (tekst.trim()) setPreviewTekst(tekst);
+      else setPreviewFailed(true);
+    };
     void (async () => {
       try {
-        const response = await fetch(`/api/inbox/preview?id=${encodeURIComponent(berichtVoorWeergave ?? "")}`);
-        if (!response.ok) throw new Error("geen inhoud");
-        const html = await response.text();
-        if (alive && html.trim()) {
-          setPreviewHoogte(440);
-          setPreviewHtml(metExterneLinks(html));
-          setPreviewAfmeldUrl(afmeldLinkUitHtml(html));
+        // Zonder opmaak (bekend via hasHtml) meteen de tekstversie: de
+        // HTML-route geeft dan 404 en zonder deze stap bleef de preview leeg.
+        if (item.hasHtml === false) {
+          await toonTekst();
           return;
         }
-        // Geen opmaak: haal de tekstversie op, zodat er toch iets te lezen is.
-        const tekstResponse = await fetch(
-          `/api/inbox/preview?tekst=1&id=${encodeURIComponent(berichtVoorWeergave ?? "")}`,
-        );
-        const tekst = tekstResponse.ok ? await tekstResponse.text() : "";
-        if (!alive) return;
-        if (tekst.trim()) setPreviewTekst(tekst);
-        else setPreviewFailed(true);
+        const response = await fetch(`/api/inbox/preview?id=${encodeURIComponent(berichtVoorWeergave ?? "")}`);
+        if (response.ok) {
+          const html = await response.text();
+          if (alive && html.trim()) {
+            setPreviewHoogte(440);
+            setPreviewHtml(metExterneLinks(html));
+            setPreviewAfmeldUrl(afmeldLinkUitHtml(html));
+            return;
+          }
+        }
+        // Geen (bruikbare) opmaak: val terug op de tekstversie.
+        await toonTekst();
       } catch {
         if (alive) setPreviewFailed(true);
       }
@@ -1640,7 +1650,7 @@ export function InboxModal({
     return () => {
       alive = false;
     };
-  }, [canPreview, berichtVoorWeergave]);
+  }, [canPreview, berichtVoorWeergave, item.hasHtml]);
 
   // Snoozing drops the card exactly one tier for a day.
   const tier = cardTier(item, Date.now());
