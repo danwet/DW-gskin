@@ -24,7 +24,7 @@ import { VerifiedBadge } from "./VerifiedBadge";
 // in de navigatie zelf.
 const NAV = [
   { href: "/", label: "Focus", icon: "home" as const },
-  { href: "/scan", label: "Scannen", icon: "scan" as const },
+  { href: "/scan", label: "Document", icon: "scan" as const },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -90,7 +90,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!settingsReady) return;
-    if (pathname !== "/bewaren" && pathname !== "/afgehandeld" && pathname !== "/instellingen") return;
+    // De hoogte van de vaste bovenbalk hebben alle atelier-pagina's nodig; de
+    // hero meten we alleen waar hij vastgezet wordt (ref is dan gezet).
     const balk = document.querySelector<HTMLElement>("#app-inhoud.atelier > header");
     const hero = heroRef.current;
     if (!balk && !hero) return;
@@ -194,7 +195,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
   if (settings.skin === "dashboard") return (
     <div id="app-inhoud" className="atelier">
-      <header className={pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/instellingen" ? "atelier-kop-plak" : undefined}><nav aria-label="Hoofdnavigatie">
+      <header className={pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/instellingen" || pathname === "/scan" ? "atelier-kop-plak" : undefined}><nav aria-label="Hoofdnavigatie">
         <Link className="atelier-brand" href="/" aria-label="DW Focus">
           <span className="atelier-brand-merk" aria-hidden="true" />
           <span className="atelier-brand-naam">GSKIN</span>
@@ -220,8 +221,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       />
       <main>{(() => {
         const titels: Record<string, React.ReactNode> = {
-          "/": <>Wat verdient mijn <em>aandacht?</em></>,
-          "/scan": <>Papieren <em>facturen.</em></>,
+          "/": <><em>Focus</em> dashboard.</>,
+          "/scan": <><em>Document</em> verwerken.</>,
           "/bewaren": <><em>Apart</em> gezet</>,
           "/afgehandeld": <>Verwerkte <em>berichten.</em></>,
           // Instellingen heeft geen losse paginakop meer.
@@ -229,9 +230,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         const titel = titels[pathname];
         return titel ? (
           <div
-            ref={pathname === "/bewaren" || pathname === "/afgehandeld" ? heroRef : undefined}
-            className={`atelier-hero${pathname === "/bewaren" || pathname === "/afgehandeld" ? " atelier-hero-plak" : ""}`}
-          ><div><time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time><h1>{titel}</h1></div></div>
+            ref={pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/scan" ? heroRef : undefined}
+            className={`atelier-hero${pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/scan" ? " atelier-hero-plak" : ""}`}
+          ><img className="atelier-hero-lijnen" src="/atelier-lijnen.svg" alt="" aria-hidden="true" /><div><time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time><h1>{titel}</h1></div></div>
         ) : null;
       })()}{children}</main>
       {/* Nieuwe mail: dezelfde zwevende glazen knop rechtsonder als in het

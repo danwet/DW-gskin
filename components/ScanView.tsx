@@ -9,6 +9,7 @@ import { neemScanBestand, opScanBestand } from "@/lib/scan-start";
 import { PageTitle } from "./PageTitle";
 import { useInbox } from "./AgentInbox";
 import { useApp } from "./AppProvider";
+import { InvoicePreview } from "./InvoicePreview";
 import { PAGINA_VAK } from "@/lib/page-layout";
 import { SCAN_NIEUW } from "@/lib/scan-nieuw";
 import { schoonFoto } from "@/lib/scan/foto-schonen";
@@ -126,6 +127,10 @@ export function ScanView() {
   const [error, setError] = useState<string | null>(null);
   const [duplicate, setDuplicate] = useState<ExistingInvoice | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
+  // De preview in de review toont de originele foto/het originele pdf, niet de
+  // opgeschoonde versie die alleen voor het model bedoeld is.
+  const [origineelUrl, setOrigineelUrl] = useState<string | null>(null);
+  const origineelUrlRef = useRef<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const photoRef = useRef<HTMLInputElement | null>(null);
   // Op een telefoon biedt de bestandskiezer bij afbeeldingen ook "Take photo"
@@ -145,6 +150,13 @@ export function ScanView() {
   const dueValid = useMemo(() => Boolean(form?.dueDate && isValidCalendarDate(form.dueDate)), [form?.dueDate]);
 
   const upload = useCallback(async (uploaded: File) => {
+    // Onthoud het origineel voor de preview; de upload gebruikt de opgeschoonde
+    // versie voor het model.
+    const vorigeUrl = origineelUrlRef.current;
+    const nieuweUrl = URL.createObjectURL(uploaded);
+    origineelUrlRef.current = nieuweUrl;
+    setOrigineelUrl(nieuweUrl);
+    if (vorigeUrl) URL.revokeObjectURL(vorigeUrl);
     setStage("uploading");
     setError(null);
     setDuplicate(null);
@@ -297,7 +309,17 @@ export function ScanView() {
     setError(null);
     setDuplicate(null);
     setSavedMessage(null);
+    if (origineelUrlRef.current) {
+      URL.revokeObjectURL(origineelUrlRef.current);
+      origineelUrlRef.current = null;
+    }
+    setOrigineelUrl(null);
     if (inputRef.current) inputRef.current.value = "";
+  }, []);
+
+  // Bij het verlaten van de pagina de laatste preview-URL opruimen.
+  useEffect(() => () => {
+    if (origineelUrlRef.current) URL.revokeObjectURL(origineelUrlRef.current);
   }, []);
   resetRef.current = reset;
 
@@ -328,7 +350,7 @@ export function ScanView() {
           : "max-md:h-[calc(100%-0.5rem)] max-md:overflow-hidden"
       }`}
     >
-      {!atelier && <PageTitle eyebrow="Scannen" title="Hardcopy facturen" plakkend eiland={false} />}
+      {!atelier && <PageTitle eyebrow="Document" title="Document verwerken" plakkend eiland={false} />}
 
       {stage === "idle" || stage === "error" ? (
         <section
@@ -352,14 +374,25 @@ export function ScanView() {
         >
           {atelier ? (
             <div className={dragging ? "atelier-drop over" : "atelier-drop"}>
-              <svg aria-hidden="true" viewBox="0 0 24 24">
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="hidden min-[1025px]:block">
                 <path d="M5 8V3h14v5 M3 11h18v9H3z M7 16h10" />
               </svg>
-              <h2>Sleep je factuur hierheen</h2>
-              <p>PDF, JPG of PNG · één bestand · maximaal 15 MB</p>
-              <button type="button" onClick={() => inputRef.current?.click()} className="atelier-kies">
-                Kies bestand
-              </button>
+              <h2>
+                <span className="hidden min-[1025px]:inline">Sleep je factuur hierheen</span>
+                <span className="min-[1025px]:hidden">Upload je factuur</span>
+              </h2>
+              <p>
+                <span className="hidden min-[1025px]:inline">PDF, JPG of PNG · één bestand · maximaal 15 MB</span>
+                <span className="min-[1025px]:hidden">PDF of een foto · maximaal 15 MB</span>
+              </p>
+              <div className="atelier-actions atelier-kies-rij">
+                <button type="button" onClick={() => inputRef.current?.click()} className="primary">
+                  Upload pdf
+                </button>
+                <button type="button" onClick={() => photoRef.current?.click()}>
+                  Upload foto
+                </button>
+              </div>
               {error ? <p className="mt-4 text-[13px] text-[var(--danger)]">{error}</p> : null}
             </div>
           ) : (
@@ -417,13 +450,24 @@ export function ScanView() {
       ) : null}
 
       {stage === "uploading" ? (
-        // Dezelfde bovenmarge als het sleepvak: het vlak blijft staan waar het
-        // staat terwijl de factuur wordt uitgelezen.
-        <section className="glass-panel mx-auto w-[86%] rounded-[24px] px-6 py-14 text-center max-md:my-auto md:mt-[200px] md:w-3/4">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[var(--line)] border-t-[var(--blue)]" />
-          <p className="mt-4 text-[15px] font-medium text-[var(--ink)]">Factuur wordt uitgelezen…</p>
-          <p className="mt-1 text-[13px] text-[var(--muted)]">Dit kan even duren.</p>
-        </section>
+        atelier ? (
+          // Zelfde kaart en positie als het uploadvak op het scherm ervoor.
+          <section className="atelier-scan">
+            <div className="atelier-laden">
+              <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[var(--atelier-line)] border-t-[var(--atelier-accent)]" />
+              <h2>Factuur wordt uitgelezen…</h2>
+              <p>Dit kan even duren.</p>
+            </div>
+          </section>
+        ) : (
+          // Dezelfde bovenmarge als het sleepvak: het vlak blijft staan waar het
+          // staat terwijl de factuur wordt uitgelezen.
+          <section className="glass-panel mx-auto w-[86%] rounded-[24px] px-6 py-14 text-center max-md:my-auto md:mt-[200px] md:w-3/4">
+            <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[var(--line)] border-t-[var(--blue)]" />
+            <p className="mt-4 text-[15px] font-medium text-[var(--ink)]">Factuur wordt uitgelezen…</p>
+            <p className="mt-1 text-[13px] text-[var(--muted)]">Dit kan even duren.</p>
+          </section>
+        )
       ) : null}
 
       {stage === "review" || stage === "saving" ? (
@@ -473,21 +517,25 @@ export function ScanView() {
             {/* Scan preview */}
             <section className={`glass-panel overflow-hidden rounded-[24px] p-4 ${mobileTab === "scan" ? "block" : "hidden lg:block"}`}>
               <p className={labelClass}>ORIGINELE SCAN</p>
-              <div className="mt-2 h-[420px] overflow-hidden rounded-2xl bg-[var(--bg)] max-md:h-auto sm:h-[560px]">
-                {data.mime === "application/pdf" ? (
-                  <iframe title="Scan" src={data.previewUrl} className="h-full w-full" />
-                ) : (
+              {data.mime === "application/pdf" ? (
+                // Een pdf toont in een iframe niet in elke browser; render de
+                // eerste pagina daarom als afbeelding, zoals bij facturen.
+                <div className="mt-2">
+                  <InvoicePreview url={origineelUrl ?? data.previewUrl} title="Scan" />
+                </div>
+              ) : (
+                <div className="mt-2 h-[420px] overflow-hidden rounded-2xl bg-[var(--bg)] max-md:h-auto sm:h-[560px]">
                   <img
-                    src={data.previewUrl}
+                    src={origineelUrl ?? data.previewUrl}
                     alt="Scan"
                     className="h-full w-full object-contain max-md:h-auto max-md:object-fill"
                   />
-                )}
-              </div>
+                </div>
+              )}
               <div className="mt-3 flex items-center justify-between gap-3">
                 <p className="truncate text-[12px] text-[var(--muted)]">{data.fileName}</p>
                 <a
-                  href={data.previewUrl}
+                  href={origineelUrl ?? data.previewUrl}
                   target="_blank"
                   rel="noreferrer"
                   className="shrink-0 text-[13px] font-medium text-[var(--blue)]"

@@ -543,6 +543,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         kop={
           <div className="atelier-paneel-kop">
             <div className="atelier-hero">
+              <img className="atelier-hero-lijnen" src="/atelier-lijnen.svg" alt="" aria-hidden="true" />
               <div>
                 <time suppressHydrationWarning>
                   {new Date().toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Amsterdam" })}
@@ -614,7 +615,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
             event.stopPropagation();
           }}
           style={{ x: paneelX, y: "-50%", pointerEvents: zijbalkOpen ? "auto" : "none" }}
-          className={`zijvlak donker-paneel dark fixed top-1/2 right-0 z-40 flex max-h-[calc(100dvh-2.5rem)] w-[92.5vw] max-w-[380px] touch-pan-y flex-col rounded-l-[22px] ${
+          className={`zijvlak donker-paneel dark fixed top-1/2 right-0 z-40 flex max-h-[calc(100dvh-2.5rem)] w-[78.6vw] max-w-[323px] touch-pan-y flex-col rounded-l-[22px] ${
             settings.skin === "dashboard" ? "" : "[&_h2]:!mt-5 [&_h2]:!text-[19px] [&_h2:first-of-type]:!mt-0 [&_p]:!text-[14px] [&_p:first-child]:!text-[13px]"
           }`}
         >

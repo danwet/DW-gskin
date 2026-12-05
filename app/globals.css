@@ -1722,7 +1722,7 @@ button.menubalk-tab {
 .atelier-hero time {grid-column:1/-1}
 .atelier-hero h1 {grid-column:1;margin:0}
 .atelier-hero button {grid-column:3}
-.atelier-hero:before {content:"";position:absolute;z-index:-1;left:35%;right:var(--atelier-gutter);top:13%;height:74%;background:url("/atelier-lijnen.svg") center/100% 100% no-repeat;opacity:.42;mask-image:linear-gradient(90deg,transparent,#0002 8%,#0009 27%,#000 55%,#000c 82%,transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#0002 8%,#0009 27%,#000 55%,#000c 82%,transparent)}
+.atelier-hero-lijnen {position:absolute;z-index:-1;left:35%;top:13%;height:74%;width:calc(65% - var(--atelier-gutter));object-fit:fill;pointer-events:none;opacity:.42;mask-image:linear-gradient(90deg,transparent,#0002 8%,#0009 27%,#000 55%,#000c 82%,transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#0002 8%,#0009 27%,#000 55%,#000c 82%,transparent)}
 .atelier-hero button,.atelier-actions :is(button,a,summary),.atelier-aside-button,.atelier-nu-betalen button {display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:5px 12px;border:1px solid var(--atelier-line);border-radius:20px;background:var(--atelier-paper);font:600 13px/1.3 "Avenir Next",sans-serif;cursor:pointer}
 .atelier-aside-button .atelier-aside-teller {margin-left:2px;font-weight:400}
 .atelier .pagina-vak:has(.atelier-columns) {padding-top:0}
@@ -1969,7 +1969,7 @@ button.menubalk-tab {
   --atelier-line:#d8d9e1;--atelier-paper:#fff;--atelier-accent:#505887;--atelier-muted:#606578;color:#292b40}
 .dark .atelier-paneel-kop {--atelier-line:#464853;--atelier-paper:#292a33;--atelier-accent:#c2c7ee;--atelier-muted:#b8bac7;color:#ebebf4}
 /* Het lijnenspel loopt in de popup door tot de rechterrand. */
-.atelier-paneel-kop .atelier-hero:before {right:-14px}
+.atelier-paneel-kop .atelier-hero-lijnen {width:calc(65% + 14px)}
 /* De kop in de popup staat 20px verder naar links dan de gewone hero. */
 @media(min-width:768px) {
   .atelier-paneel-kop .atelier-hero {padding-left:calc(var(--atelier-gutter) - 20px);padding-bottom:5px}
@@ -2080,13 +2080,39 @@ button.menubalk-tab {
 .atelier-drop h2 {margin:10px;font:normal 29px/1.15 Georgia,serif;letter-spacing:-.045em}
 .atelier-drop p {color:#616c7a}
 .atelier-drop:after {content:"";position:absolute;z-index:-1;right:-20px;bottom:-4px;width:clamp(95px,22%,250px);height:105px;background:url("/atelier-lijnen.svg") center/contain no-repeat;opacity:.13;pointer-events:none}
-.atelier-kies {display:inline-flex;align-items:center;justify-content:center;gap:7px;margin-top:12px;padding:8px 14px;border-radius:22px;border:1px solid #4868b4;background:linear-gradient(#567bd0,#385cae);color:#fff;font:600 13px/1.2 "Avenir Next","Segoe UI",sans-serif;cursor:pointer;box-shadow:inset 0 1px #ffffff68,0 2px 4px #223a6f1c}
-.atelier-kies:hover {background:#274672}
 .dark .atelier-scan {background:var(--atelier-paper);border-color:var(--atelier-line)}
 .dark .atelier-drop {background:#2b2c33;border-color:#5c5e6b}
 .dark .atelier-drop h2 {color:#ebebf4}
 .dark .atelier-drop p {color:#b8bac7}
 }
+@media(max-width:1024px) {
+  .atelier .atelier-scan-pagina {max-width:100%;padding-inline:var(--atelier-gutter)}
+  /* Op een telefoon is er niets te slepen: geen sleepvak, gewoon de twee
+     uploadkeuzes. */
+  /* De scanpagina vult het scherm onder de bovenbalk, zodat het uploadvak op
+     de onderkant van het scherm uitkomt. */
+  .atelier>main:has(.atelier-scan-pagina) {display:flex;flex-direction:column;min-height:calc(100dvh - var(--atelier-topbalk, 51px))}
+  .atelier-scan-pagina {flex:1;min-height:0;height:auto!important}
+  .atelier-scan {display:flex;flex:1;flex-direction:column;justify-content:center;margin-top:12px;background:transparent;padding:0 0 env(safe-area-inset-bottom);border:0;border-radius:0}
+  .atelier-drop {position:relative;padding:6px 0 0;border:0;background:transparent;text-align:center}
+  .atelier-drop h2 {margin:4px 0 6px;font:normal 23px/1.2 Georgia,serif;letter-spacing:-.03em}
+  .atelier-drop p {font-size:13px;color:#616c7a}
+  .atelier-laden {padding:0 0 12px}
+  .atelier-laden h2 {font-size:23px}
+  .atelier-kies-rij {margin-top:16px;gap:10px}
+  .dark .atelier-scan {background:transparent;border-color:transparent}
+  .dark .atelier-drop {background:transparent;border-color:transparent}
+  .dark .atelier-drop h2 {color:#ebebf4}
+  .dark .atelier-drop p {color:#b8bac7}
+}
+
+/* Laadscherm tijdens het uitlezen: dezelfde kaart en plek als het uploadvak. */
+.atelier-laden {padding:65px 20px;text-align:center}
+.atelier-laden h2 {margin:14px 0 6px;font:normal 29px/1.15 Georgia,serif;letter-spacing:-.045em}
+.atelier-laden p {color:var(--atelier-muted)}
+
+/* Scan-upload: twee duidelijke keuzes naast elkaar (pdf of foto). */
+.atelier-actions.atelier-kies-rij {justify-content:center;gap:8px;margin:14px 0 0}
 
 /* Rechterkolom zoals de mockup: serif-kop, daglabels met stip, tijd + afspraak. */
 .atelier-rail h2 {margin:0;font:normal 29px/1.15 Georgia,serif;letter-spacing:-.045em}
