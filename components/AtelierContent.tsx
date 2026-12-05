@@ -33,7 +33,7 @@ export const Content = defineComponent({name:"Inhoud",description:"Opgemaakte be
   component:({props,renderNode})=><div className="atelier-content">{renderNode(props.blocks)}</div>});
 export const Mail = defineComponent({name:"Mail",description:"E-mail of nieuwsbrief",props:z.object({kind:z.string(),from:z.string(),subject:z.string(),content:Content.ref}),
   component:({props,renderNode})=><section className="atelier-mail">
-    <header><small>{props.kind} · {props.from}</small><h3>{props.subject}</h3></header>{renderNode(props.content)}</section>});
+    <header><h3>{props.subject}</h3></header>{renderNode(props.content)}</section>});
 export const contentComponents=[Text,Heading,Link,Image,Table,Html,Stuk,Regel,Content,Mail];
 
 export function call(name:string,...values:unknown[]) {

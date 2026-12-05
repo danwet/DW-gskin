@@ -12,12 +12,15 @@ export function partUrl(id: string, part: string) {
 }
 
 const Slots = createContext<ReactNode>(null);
+/** Het concept-antwoord, als los onderdeel in het berichtpaneel (onder de preview). */
+const ConceptSlot = createContext<ReactNode>(null);
 const Actions = defineComponent({name:"Acties", description:"Berichtacties", props:z.object({}), component:() => useContext(Slots)});
-const Message = defineComponent({name:"Bericht", description:"Berichtpaneel", props:z.object({parts:z.array(z.union([Actions.ref, Payment.ref, Invoice.ref, Mail.ref]))}),
+const Concept = defineComponent({name:"Concept", description:"AI-concept antwoord", props:z.object({}), component:() => useContext(ConceptSlot)});
+const Message = defineComponent({name:"Bericht", description:"Berichtpaneel", props:z.object({parts:z.array(z.union([Actions.ref, Concept.ref, Payment.ref, Invoice.ref, Mail.ref]))}),
   component:({props, renderNode}) => <div className="atelier-detail">{renderNode(props.parts)}</div>});
-const library = createLibrary({root:"Bericht", components:[Message, Actions, ...contentComponents, ...invoiceComponents]});
+const library = createLibrary({root:"Bericht", components:[Message, Actions, Concept, ...contentComponents, ...invoiceComponents]});
 
-export function AtelierDetail({item, parts, actions}: {item:MailAssessment;parts:MailPart[];actions:ReactNode}) {
+export function AtelierDetail({item, parts, actions, concept}: {item:MailAssessment;parts:MailPart[];actions:ReactNode;concept?:ReactNode}) {
   const id = item.counterpartyMessageId || item.sourceMessageId;
   const [html,setHtml] = useState(item.bodyHtml || "");
   const [body,setBody] = useState(item.body || "");
@@ -47,7 +50,7 @@ export function AtelierDetail({item, parts, actions}: {item:MailAssessment;parts
     if (!blocks.length) blocks.push(call("Alinea",loading ? "Bericht laden…" : "Berichtinhoud niet beschikbaar."));
     const kind = item.category === "newsletter" || item.unsubscribe ? "Nieuwsbrief" : "E-mail";
     return "root = Bericht([Mail(" + [kind,item.from,item.shortSubject || item.subject].map(v=>JSON.stringify(v)).join(", ")
-      + ", Inhoud([" + blocks.join(", ") + "])), Acties()])";
-  },[body,html,id,item,loading,parts]);
-  return <Slots.Provider value={actions}><Renderer library={library} response={response} isStreaming={false}/></Slots.Provider>;
+      + ", Inhoud([" + blocks.join(", ") + "])), " + (concept ? "Concept(), " : "") + "Acties()])";
+  },[body,html,id,item,loading,parts,concept]);
+  return <Slots.Provider value={actions}><ConceptSlot.Provider value={concept}><Renderer library={library} response={response} isStreaming={false}/></ConceptSlot.Provider></Slots.Provider>;
 }

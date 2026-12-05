@@ -416,7 +416,7 @@ export function buildAssessment(
       ? draft.invoice.amount
       : undefined;
 
-  const invoice = draft.invoice
+  let invoice = draft.invoice
     ? {
         supplier: draft.invoice.supplier || counterparty.from || undefined,
         invoiceDate: draft.invoice.invoiceDate,
@@ -432,6 +432,10 @@ export function buildAssessment(
         unreadAttachment: draft.invoice.unreadAttachment || undefined,
       }
     : undefined;
+  // Een bedrag in een persoonlijke mail is geen factuur. Alleen een echt
+  // factuurnummer (met een cijfer erin) maakt er een betaalverzoek van; zonder
+  // dat nummer blijft het een gewone e-mail.
+  if (invoice && !/\d/.test(invoice.invoiceNumber ?? "")) invoice = undefined;
   const consequence = draft.senderSays || draft.possibleConsequence
     ? {
         senderSays: draft.senderSays ?? undefined,

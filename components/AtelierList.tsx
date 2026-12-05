@@ -4,6 +4,7 @@ import type { MailAssessment } from "@/lib/agent/types";
 import { AtelierDetail, partUrl, type MailPart } from "./AtelierDetail";
 import { snoozeUntil } from "@/lib/settings";
 import { betaalTekst, declareerTekst, schoneActie, veiligheidsActie } from "@/lib/actie-tekst";
+import { haalHandtekening, handtekeningUitCache } from "@/lib/handtekening";
 
 type Events = {
   onDraft:(item:MailAssessment)=>void;
@@ -148,8 +149,7 @@ function Panel({item,onDraft,onUpdate,onRemove}:Events & {item:MailAssessment}) 
       {downloadHref && <a download={downloadNaam} href={downloadHref}>Download</a>}
     </> : <>
       {payable && <button className="primary" onClick={()=>void markeerBetaald()}>Betaald</button>}
-      {draft && <button className={payable ? "" : "primary"} onClick={()=>onDraft(item)}>Concept openen</button>}
-      {item.source !== "scan" && <>
+        {item.source !== "scan" && <>
         <button className={payable || draft ? "" : "primary"} onClick={()=>change("Archiveren",{},"archive")}>Archiveren</button>
         <button onClick={()=>change("Verwijderen",{},"trash")}>Verwijderen</button>
       </>}
@@ -160,7 +160,97 @@ function Panel({item,onDraft,onUpdate,onRemove}:Events & {item:MailAssessment}) 
         {item.scanFilePath && <a download={item.scanFileName} href={`/api/scan/${encodeURIComponent(item.conversationId)}/file`}>Download</a>}
       </details>
     </>}</fieldset>{error && <p role="alert">{error}</p>}</>;
-  return <AtelierDetail item={item} actions={actions} parts={parts}/>;
+  const concept = item.draftReply?.trim() && !item.sentAt
+    ? <ConceptVak item={item} onUpdate={onUpdate}/>
+    : undefined;
+  return <AtelierDetail item={item} actions={actions} parts={parts} concept={concept}/>;
+}
+
+/** Het concept-antwoord, direct onder de preview van de mail. */
+function ConceptVak({item, onUpdate}:{item:MailAssessment; onUpdate?:(item:MailAssessment)=>void}) {
+  // Eén doorlopend bewerkbaar veld: het concept bovenaan, daaronder (met een
+  // witregel) de handtekening. Je kunt met de cursor van de tekst naar de
+  // handtekening en die ook aanpassen.
+  const [handtekening, setHandtekening] = useState<string | null>(() => handtekeningUitCache());
+  const [bezig, setBezig] = useState(false);
+  const [klaar, setKlaar] = useState(false);
+  const [fout, setFout] = useState("");
+  const [bijlagen, setBijlagen] = useState<File[]>([]);
+  const veld = useRef<HTMLDivElement>(null);
+  const bestandInvoer = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (handtekening !== null) return;
+    void haalHandtekening().then((signatuur) => setHandtekening(signatuur));
+  }, [handtekening]);
+
+  // Eenmalig vullen: concept + witregel + handtekening, in hetzelfde veld.
+  useEffect(() => {
+    const el = veld.current;
+    if (!el || handtekening === null || el.dataset.gevuld) return;
+    const esc = (regel: string) => regel.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const concept = (item.draftReply ?? "").split("\n").map(esc).join("<br>");
+    el.innerHTML = concept + "<br><br>" + (handtekening ? `<div data-handtekening="1">${handtekening}</div>` : "");
+    el.dataset.gevuld = "1";
+    // Het concept in het font (en de grootte) van de eerste regel van de
+    // handtekening; de handtekening zelf houdt zijn eigen opmaak en grootte.
+    // Het concept houdt zijn eigen font en grootte (uit de CSS van het veld);
+    // de handtekening eronder houdt de opmaak die erin zit.
+  }, [handtekening, item.draftReply]);
+
+  async function verstuur() {
+    const el = veld.current;
+    if (bezig || !el) return;
+    const tekst = el.innerText.trim();
+    if (!tekst) return;
+    setBezig(true); setFout("");
+    try {
+      const vorm = new FormData();
+      vorm.set("conversationId", item.conversationId);
+      vorm.set("body", tekst);
+      // De HTML van het veld bevat al concept én handtekening.
+      vorm.set("html", `<div>${el.innerHTML}</div>`);
+      vorm.set("signature", "included");
+      for (const bestand of bijlagen) vorm.append("files", bestand);
+      const response = await fetch("/api/agent/send", { method: "POST", body: vorm });
+      const data = (await response.json().catch(() => null)) as { ok?:boolean; error?:string; item?:MailAssessment } | null;
+      if (!response.ok || !data?.ok) throw new Error(data?.error || "Versturen mislukte.");
+      setKlaar(true);
+      if (data.item) onUpdate?.(data.item);
+    } catch (e) { setFout(e instanceof Error ? e.message : "Versturen mislukte."); }
+    finally { setBezig(false); }
+  }
+
+  return <section className="atelier-concept">
+    <small>Concept</small>
+    {handtekening === null
+      ? <p className="atelier-concept-notitie">Concept laden…</p>
+      : <div ref={veld} className="atelier-concept-veld" contentEditable role="textbox" aria-multiline="true"
+          aria-label="Concept antwoord" suppressContentEditableWarning onInput={() => setKlaar(false)}/>}
+    {bijlagen.length > 0 ? (
+      <ul className="atelier-concept-bijlagen">
+        {bijlagen.map((bestand, index) => (
+          <li key={`${bestand.name}-${index}`}>
+            <span>{bestand.name}</span>
+            <button type="button" aria-label={`${bestand.name} verwijderen`}
+              onClick={() => setBijlagen((huidig) => huidig.filter((_, i) => i !== index))}>×</button>
+          </li>
+        ))}
+      </ul>
+    ) : null}
+    <input ref={bestandInvoer} type="file" multiple hidden
+      onChange={(event) => {
+        setBijlagen((huidig) => [...huidig, ...Array.from(event.target.files ?? [])].slice(0, 10));
+        if (bestandInvoer.current) bestandInvoer.current.value = "";
+      }}/>
+    <fieldset className="atelier-actions">
+      <button className="primary" onClick={()=>void verstuur()} disabled={bezig}>{bezig ? "Versturen…" : klaar ? "Verstuurd" : "Verstuur"}</button>
+      <button onClick={()=>bestandInvoer.current?.click()}>Bestand toevoegen</button>
+      <button onClick={()=>void navigator.clipboard?.writeText(veld.current?.innerText ?? "")}>Kopiëren</button>
+    </fieldset>
+    {klaar && <p className="atelier-concept-notitie">Verstuurd. De mail gaat naar je verzonden items.</p>}
+    {fout && <p role="alert" className="atelier-concept-notitie">{fout}</p>}
+  </section>;
 }
 
 function deadlineLabel(value:string) {
@@ -181,7 +271,7 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,...events}:E
       onClick={()=>{setOpen(expanded ? null : item.conversationId);if (!expanded) onSeen?.(item);}}>
       <span className="atelier-copy"><small>{item.from}</small><strong>{declareerTekst(item) ?? veiligheidsActie(item) ?? betaalTekst(item) ?? (schoneActie(item.nextAction) || "Ter informatie")}</strong><span>{item.shortSubject || item.subject}</span></span><span className="atelier-status">
       
-      {item.draftReply?.trim() && !item.sentAt && <small className="atelier-badge">AI-concept klaar</small>}
+      {item.draftReply?.trim() && !item.sentAt && <small className="atelier-badge">Concept gemaakt</small>}
       {toonDeadline && item.deadline && <small className={deadlineLabel(item.deadline).endsWith("verlopen") ? "atelier-late" : undefined}>{deadlineLabel(item.deadline)}</small>}</span><span aria-hidden="true" className="atelier-chevron">⌄</span>
     </button>{expanded && <Panel item={item} {...events}/>}</article>;
   })}</div>;

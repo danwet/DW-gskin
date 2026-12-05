@@ -7,6 +7,8 @@ import { LijstPlaceholder, MobieleLijst } from "./MobieleLijst";
 import type { MailAssessment } from "@/lib/agent/types";
 import { PageTitle } from "./PageTitle";
 import { PAGINA_VAK } from "@/lib/page-layout";
+import { AtelierList } from "./AtelierList";
+import { useApp } from "./AppProvider";
 
 export function BewarenView() {
   return (
@@ -20,6 +22,7 @@ export function BewarenView() {
 /** De lijst met maandgroepen, zodat de Focus-pagina hem ook kan tonen. */
 export function BewaarLijst() {
   const inbox = useInbox();
+  const { settings } = useApp();
   const [selected, setSelected] = useState<MailAssessment | null>(null);
   const now = new Date();
   const timeZone = timeZoneOf();
@@ -57,6 +60,12 @@ export function BewaarLijst() {
         </div>
       ) : inbox.error ? (
         <p className="text-[14px] text-[var(--muted)]">{inbox.error}</p>
+      ) : settings.skin === "dashboard" ? (
+        /* Dashboard: dezelfde kaartlijst als Moet/Mag/Hoeft niet. */
+        <div className="atelier-paneel-lijst">
+          <AtelierList items={saved} empty="Nog niets bewaard." toonDeadline={false}
+            onDraft={(item) => setSelected(item)} onUpdate={inbox.updateItem} onRemove={inbox.removeItem} />
+        </div>
       ) : saved.length === 0 ? (
         <p className="text-[14px] text-[var(--muted)]">Nog niets bewaard.</p>
       ) : (

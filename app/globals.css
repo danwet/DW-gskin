@@ -1753,6 +1753,10 @@ button.menubalk-tab {
 .atelier-laden {padding:20px 0;color:var(--atelier-muted)}
 .atelier-leeg {padding:26px 0;color:var(--atelier-muted);text-align:center}
 .atelier-list article {background:var(--atelier-paper);border:1px solid var(--atelier-line);border-radius:13px;margin-bottom:9px;overflow:hidden}
+/* De apartgezet-pagina schuift als portal over de app heen; hier zetten we de
+   atelier-kleuren klaar zodat de kaarten er hetzelfde uitzien. */
+.atelier-paneel-lijst {--atelier-line:#d8d9e1;--atelier-paper:#fff;--atelier-accent:#505887;--atelier-muted:#606578;color:#292b40}
+.dark .atelier-paneel-lijst {--atelier-line:#464853;--atelier-paper:#292a33;--atelier-accent:#c2c7ee;--atelier-muted:#b8bac7;color:#ebebf4}
 .atelier-summary {display:grid;grid-template-columns:minmax(0,1fr) auto 14px;align-items:center;gap:16px;text-align:left;width:100%;padding:17px 21px;overflow-wrap:anywhere}
 .atelier-copy,.atelier-status {display:grid;gap:4px;color:var(--atelier-muted);font-size:13px}
 .atelier-copy small,.atelier-status small {font-size:12px}
@@ -1798,6 +1802,19 @@ button.menubalk-tab {
 .atelier-invoice footer p:last-child {align-items:baseline;color:var(--atelier-accent)}
 .atelier-invoice footer strong {font:26px Georgia,serif}
 .atelier-fine {margin-top:18px}
+/* Het concept-antwoord onder de preview. */
+.atelier-concept {margin:0 auto;max-width:840px;padding:18px 22px;background:color-mix(in srgb,var(--atelier-accent) 6%,var(--atelier-paper));border:1px solid var(--atelier-line);border-radius:12px;box-shadow:0 4px 16px #3333440b}
+/* Zelfde verbinding als de betaalgegevens onder een factuur: één geheel. */
+.atelier-detail .atelier-mail:has(+ .atelier-concept) {border-bottom-left-radius:0;border-bottom-right-radius:0;box-shadow:none}
+.atelier-detail .atelier-mail + .atelier-concept {border-top:0;border-top-left-radius:0;border-top-right-radius:0}
+.atelier-concept small {display:block;margin-bottom:8px;color:var(--atelier-muted);font-size:11px;font-weight:650;letter-spacing:.14em;text-transform:uppercase}
+.atelier-concept-veld {min-height:90px;padding:10px 12px;border:1px solid var(--atelier-line);border-radius:8px;background:#fff;color:#292b40;white-space:normal;overflow-wrap:normal;overflow-x:auto;outline:none;font-family:Helvetica,Arial,sans-serif!important;font-size:14px!important;line-height:1.55!important}
+.atelier-concept-veld:focus {outline:2px solid var(--atelier-accent);outline-offset:1px}
+.dark .atelier-concept-veld {background:var(--atelier-paper);color:#ebebf4}
+.atelier-concept-notitie {margin:8px 0 0;font-size:13px;color:var(--atelier-muted)}
+.atelier-concept-bijlagen {margin:10px 0 0;padding:0;list-style:none;display:grid;gap:6px}
+.atelier-concept-bijlagen li {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px;border:1px solid var(--atelier-line);border-radius:8px;background:#fff;color:#292b40;font-size:13px}
+.atelier-concept-bijlagen button {border:0;background:transparent;color:var(--atelier-muted);font-size:16px;cursor:pointer}
 /* Mobiel: geen QR, maar de betaalgegevens per veld (kopiëren naar de bank-app). */
 .atelier-nu-betalen {display:none}
 @media(max-width:767px) {
