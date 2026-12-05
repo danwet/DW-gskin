@@ -1777,13 +1777,18 @@ button.menubalk-tab {
   /* De sectie knipt de scrollende lijst af: zonder deze clip groeit de
      pagina mee en scrollt de inhoud tussen de kaarten en de tabselector. */
   .atelier>main>.pagina-vak:has(.atelier-columns)>.atelier-columns>div:first-child>.space-y-6>section {overflow:hidden}
-  .atelier-mobiel-lijst {flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  /* Eigen compositielaag: Safari knipt de inhoud dan op hele schermpunten af,
+     zodat er geen 1px van de inhoud boven de plakkende kaartkop doorlekt. */
+  .atelier-mobiel-lijst {flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;transform:translateZ(0)}
   .atelier .pagina-vak:has(.atelier-columns) {padding-bottom:0}
   .atelier-mobiel-lijst>div {padding-bottom:calc(env(safe-area-inset-bottom) + 12px)!important}
 }
 .atelier-mobiel-lijst .atelier-list {display:flow-root}
 .atelier-laden {padding:20px 0;color:var(--atelier-muted)}
 .atelier-leeg {padding:26px 0;color:var(--atelier-muted);text-align:center}
+/* Ruimte onder de laatste kaart, alleen als de lijst al scrolt (zie
+   AtelierList), zodat de actierij niet achter de zwevende knoppen valt. */
+.atelier-lijst-ruimte {padding-bottom:70px}
 .atelier-list article {background:var(--atelier-paper);border:1px solid var(--atelier-line);border-radius:13px;margin-bottom:9px;overflow:clip}
 /* Een opengeklapte kaart houdt zijn kop bovenin staan; de preview eronder
    scrollt eronderdoor. De kop legt zich precies over de bovenrand van het
@@ -1802,7 +1807,7 @@ button.menubalk-tab {
   /* Vult de hoeken buiten de ronding met de paginakleur, zodat de kaart
      eronder niet door de hoeken heen schijnt. */
   background:var(--page)}
-.atelier-list article:has(.atelier-detail) .atelier-detail {flex:1 0 auto;border-left:1px solid var(--atelier-line);border-right:1px solid var(--atelier-line);border-bottom:1px solid var(--atelier-line);border-top:0;border-radius:0 0 13px 13px;background:var(--atelier-paper);padding-bottom:78px}
+.atelier-list article:has(.atelier-detail) .atelier-detail {flex:1 0 auto;border-left:1px solid var(--atelier-line);border-right:1px solid var(--atelier-line);border-bottom:1px solid var(--atelier-line);border-top:0;border-radius:0 0 13px 13px;background:var(--atelier-paper)}
 /* De apartgezet-pagina schuift als portal over de app heen; hier zetten we de
    atelier-kleuren klaar zodat de kaarten er hetzelfde uitzien. */
 .atelier-paneel-lijst {--atelier-line:#d8d9e1;--atelier-paper:#fff;--atelier-accent:#505887;--atelier-muted:#606578;color:#292b40}

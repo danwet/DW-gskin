@@ -921,7 +921,10 @@ export function InboxGrid({
           {loading ? <p className="atelier-laden">Berichten laden…</p> : error ? <p role="alert" className="atelier-laden">{error}</p> : (
             <div ref={koppelLijst} className="atelier-mobiel-lijst"
               style={{ touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}>
-              <div style={{ minHeight: "100%", boxSizing: "border-box", paddingBottom: "calc(var(--nav-ruimte) + env(safe-area-inset-bottom))" }}>
+              {/* Altijd een haar scrollbaar: dan veert iOS ook bij een korte lijst,
+                terwijl de bovenste regel niet zichtbaar verschuift. Precies zoals
+                in de kaarten-weergave. */}
+              <div style={{ minHeight: "calc(100% + 2px)", boxSizing: "border-box", paddingBottom: "calc(var(--nav-ruimte) + env(safe-area-inset-bottom))" }}>
                 <motion.div style={{ x }} className="relative">
                   <div>{atelierPaneel(activeTab)}</div>
                   {sleep ? (

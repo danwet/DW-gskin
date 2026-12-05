@@ -264,8 +264,35 @@ function deadlineLabel(value:string) {
 }
 
 export function AtelierList({items,empty,onSeen,toonDeadline = true,...events}:Events & {items:MailAssessment[];empty:string;onSeen?:(item:MailAssessment)=>void;toonDeadline?:boolean}) {
+  const lijstRef = useRef<HTMLDivElement | null>(null);
   const [open,setOpen] = useState<string|null>(null);
-  return <div className="atelier-list">{!items.length && <p>{empty}</p>}{items.map(item => {
+  // Ruimte onder de laatste kaart (voor de zwevende knoppen) alleen als de
+  // lijst al scrolt: anders zou een korte lijst onnodig scrolbaar worden.
+  useEffect(() => {
+    const el = lijstRef.current;
+    if (!el) return;
+    // Op mobiel scrolt de wikkel eromheen; op desktop de lijst zelf.
+    const scroller = el.closest<HTMLElement>(".atelier-mobiel-lijst") ?? el;
+    const meet = () => {
+      el.classList.remove("atelier-lijst-ruimte");
+      const scrolt = scroller.scrollHeight - scroller.clientHeight > 8;
+      el.classList.toggle("atelier-lijst-ruimte", scrolt);
+    };
+    meet();
+    const kijker = new ResizeObserver(meet);
+    kijker.observe(scroller);
+    kijker.observe(el);
+    const mutatie = new MutationObserver(meet);
+    mutatie.observe(scroller, { childList: true, subtree: true });
+    window.addEventListener("resize", meet);
+    return () => {
+      kijker.disconnect();
+      mutatie.disconnect();
+      window.removeEventListener("resize", meet);
+    };
+  }, []);
+
+  return <div className="atelier-list" ref={lijstRef}>{!items.length && <p>{empty}</p>}{items.map(item => {
     const expanded = item.conversationId === open;
     return <article key={item.conversationId}><button className="atelier-summary" aria-expanded={expanded}
       onClick={()=>{setOpen(expanded ? null : item.conversationId);if (!expanded) onSeen?.(item);}}>

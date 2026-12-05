@@ -198,6 +198,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSettingsReady(true);
   }, []);
 
+  // De skin en het thema horen bij het account, niet bij deze browser. Bij het
+  // inloggen halen we ze op zodat een nieuwe browser dezelfde weergave krijgt.
+  const weergaveGeladen = useRef(false);
+  useEffect(() => {
+    if (!ready || weergaveGeladen.current) return;
+    weergaveGeladen.current = true;
+    void fetch("/api/settings")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { weergave?: { skin?: string; theme?: string } } | null) => {
+        const weergave = data?.weergave;
+        if (!weergave) return;
+        setSettings((huidig) => {
+          const volgende = { ...huidig };
+          if (weergave.skin === "dashboard" || weergave.skin === "cards") volgende.skin = weergave.skin;
+          if (weergave.theme === "light" || weergave.theme === "dark" || weergave.theme === "system") {
+            volgende.theme = weergave.theme;
+          }
+          if (volgende.skin === huidig.skin && volgende.theme === huidig.theme) return huidig;
+          saveSettings(volgende);
+          return volgende;
+        });
+      })
+      .catch(() => undefined);
+  }, [ready]);
+
   // De handtekening alvast ophalen, zodat de mail-popup meteen op de juiste
   // hoogte staat zodra je hem opent.
   useEffect(() => {
@@ -369,6 +394,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       saveSettings(next);
       return next;
     });
+    // Skin en thema bewaren we ook bij het account (server), zodat een volgende
+    // keer inloggen dezelfde weergave geeft.
+    if (patch.skin !== undefined || patch.theme !== undefined) {
+      void fetch("/api/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ skin: patch.skin, theme: patch.theme }),
+      }).catch(() => undefined);
+    }
   }, []);
 
   const refresh = useCallback(async () => {
