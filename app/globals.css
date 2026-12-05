@@ -1775,12 +1775,16 @@ button.menubalk-tab {
      de sectie knipt de scrollende inhoud af. */
   .atelier>header {position:relative;z-index:30}
   .atelier>main {position:relative;z-index:1}
-  .atelier>main>.pagina-vak:has(.atelier-columns)>.atelier-columns>div:first-child>.space-y-6>section {overflow:hidden}
   .atelier-mobiel-lijst {flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  .atelier .pagina-vak:has(.atelier-columns) {padding-bottom:0}
+  .atelier-mobiel-lijst>div {padding-bottom:calc(env(safe-area-inset-bottom) + 12px)!important}
 }
 .atelier-mobiel-lijst .atelier-list {display:flow-root}
 .atelier-laden {padding:20px 0;color:var(--atelier-muted)}
 .atelier-leeg {padding:26px 0;color:var(--atelier-muted);text-align:center}
+/* Ruimte onder de laatste kaart, zodat de actierij niet achter de
+   zwevende knoppen (Apartgezet / nieuwe mail) valt. */
+.atelier-list {padding-bottom:70px}
 .atelier-list article {background:var(--atelier-paper);border:1px solid var(--atelier-line);border-radius:13px;margin-bottom:9px;overflow:clip}
 /* Een opengeklapte kaart houdt zijn kop bovenin staan; de preview eronder
    scrollt eronderdoor. De kop legt zich precies over de bovenrand van het
@@ -1793,6 +1797,8 @@ button.menubalk-tab {
   /* Onderlaag: de paginakleur over de volle breedte, zodat kaarten die
      eronderdoor schuiven niet in de hoeken tevoorschijn komen. */
   background:#f1f1f1;border:0;border-radius:0}
+.atelier-list article:has(.atelier-detail) .atelier-summary::after {content:"";position:absolute;left:0;right:0;top:-140px;height:140px;z-index:-1;pointer-events:none;background:#f1f1f1}
+.dark .atelier-list article:has(.atelier-detail) .atelier-summary::after {background:#202127}
 .atelier-list article:has(.atelier-detail) .atelier-summary::before {content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
   background:var(--atelier-paper);border:1px solid var(--atelier-line);border-bottom:1px solid var(--atelier-line);border-radius:13px 13px 0 0}
 .dark .atelier-list article:has(.atelier-detail) .atelier-summary {background:#202127}
@@ -1875,9 +1881,7 @@ button.menubalk-tab {
 .atelier-fine dd {margin:0;font-weight:600;text-align:right;max-width:70%}
 @media(min-width:1024px) {
   .atelier .atelier-columns {grid-template-columns:minmax(0,1fr) 360px;gap:clamp(24px,2.6vw,48px)}
-  /* De scheidingslijn volgt de gemeten hoogte van de langste kolominhoud. */
-  .atelier .atelier-columns>div:last-child {border-left:0;position:relative}
-  .atelier-kolom-lijn {position:absolute;top:0;left:-1px;width:1px;background:var(--atelier-line);pointer-events:none}
+
   .atelier-columns>div:first-child {grid-column:auto}
   .atelier-columns>div:last-child h2 {font:normal 29px/1.15 Georgia,serif;letter-spacing:-.045em}
 /* Scannen: dezelfde kaart en hetzelfde sleepvak als de mockup. */
