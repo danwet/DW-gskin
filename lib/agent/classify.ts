@@ -4,6 +4,7 @@ import { detectLanguage, type MailLanguage } from "../language";
 import { htmlToText } from "../gmail/html";
 import { isShipmentRelated } from "./shipment";
 import { invoiceDetails } from "../scan/invoice-details";
+import { parseInvoiceLines } from "../scan/lines";
 import type { AgentClassification, InboundMessage, PaymentStatus, PurchaseInfo } from "./types";
 import type { ProviderId } from "./config";
 
@@ -945,6 +946,21 @@ async function assessWithProvider(
   return assessWithOpenAI(messages, opts);
 }
 
+/**
+ * Een e-mailfactuur heeft soms geen regels van het model (de specificatie staat
+ * alleen in de pdf-bijlage). Dan halen we de regels uit de tekst van die
+ * bijlage, zodat de factuur dezelfde specificatie toont als een scan.
+ */
+function metFactuurregels(draft: AssessmentDraft, messages: InboundMessage[]): AssessmentDraft {
+  if (!draft.invoice || draft.invoice.lines?.length) return draft;
+  // De platte tekst bevat ook de tekst van een pdf-bijlage; de html-versie
+  // meestal niet. Daarom hier bewust de body's gebruiken.
+  const plat = messages.map((m) => `${m.subject}\n${m.body ?? ""}`).join("\n\n");
+  const lines = parseInvoiceLines(plat);
+  if (lines.length < 2) return draft;
+  return { ...draft, invoice: { ...draft.invoice, lines } };
+}
+
 /** Dispatches to the configured provider, else to the deterministic rule classifier. */
 export async function classifyConversation(
   messages: InboundMessage[],
@@ -952,13 +968,16 @@ export async function classifyConversation(
 ): Promise<AssessmentDraft> {
   const provider = opts?.provider ?? "openai";
   const apiKey = opts?.apiKey ?? providerEnvKey(provider);
-  if (!apiKey) return ruleAssess(messages);
+  if (!apiKey) return metFactuurregels(ruleAssess(messages), messages);
   try {
-    return await assessWithProvider(messages, provider, { apiKey, model: opts?.model });
+    return metFactuurregels(
+      await assessWithProvider(messages, provider, { apiKey, model: opts?.model }),
+      messages,
+    );
   } catch {
     // A malformed or rate-limited model response must not stall the import:
     // fall back to the deterministic classifier for this conversation.
-    return ruleAssess(messages);
+    return metFactuurregels(ruleAssess(messages), messages);
   }
 }
 

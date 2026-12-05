@@ -2106,6 +2106,10 @@ button.menubalk-tab {
   .dark .atelier-drop p {color:#b8bac7}
 }
 
+/* Geel sterretje op de plek van de "vervallen"-marker in een factuurmail. */
+.atelier-ster {color:#d99a00;font-weight:700}
+.dark .atelier-ster {color:#ffd25e}
+
 /* Laadscherm tijdens het uitlezen: dezelfde kaart en plek als het uploadvak. */
 .atelier-laden {padding:65px 20px;text-align:center}
 .atelier-laden h2 {margin:14px 0 6px;font:normal 29px/1.15 Georgia,serif;letter-spacing:-.045em}

@@ -4,10 +4,24 @@ import { z } from "zod/v4";
 import { sanitizeEmailHtml } from "@/lib/gmail/html";
 import { hoofdletter } from "@/lib/tekst";
 
+const STER = "★";
+/** Een los uitroepteken is de "vervallen"-marker van een factuur, geen uitroep. */
+function sterTekst(tekst: string): string {
+  return tekst.replace(/(^|\s)!(?=\s|$)/g, `$1${STER}`);
+}
+/** Tekst met een geel sterretje op de plek van de vervallen-marker. */
+function Sterren({ tekst }: { tekst: string }) {
+  const delen = sterTekst(tekst).split(STER);
+  if (delen.length === 1) return <>{tekst}</>;
+  return <>{delen.map((deel, i) => (
+    <span key={i}>{deel}{i < delen.length - 1 ? <span className="atelier-ster">{STER}</span> : null}</span>
+  ))}</>;
+}
+
 const Text = defineComponent({name:"Alinea",description:"Tekstalinea",props:z.object({text:z.string()}),
-  component:({props})=><p>{props.text}</p>});
+  component:({props})=><p><Sterren tekst={props.text}/></p>});
 const Heading = defineComponent({name:"Tussenkop",description:"Sectiekop",props:z.object({text:z.string()}),
-  component:({props})=><h4>{props.text}</h4>});
+  component:({props})=><h4><Sterren tekst={props.text}/></h4>});
 const Link = defineComponent({name:"Verwijzing",description:"Link uit het bericht",props:z.object({text:z.string(),url:z.string()}),
   component:({props})=><a href={props.url} target="_blank" rel="noopener noreferrer">{props.text}</a>});
 const Image = defineComponent({name:"Illustratie",description:"Berichtafbeelding",props:z.object({alt:z.string(),url:z.string(),width:z.string().optional(),height:z.string().optional()}),
@@ -20,10 +34,10 @@ const Table = defineComponent({name:"Tabel",description:"Gespecificeerde gegeven
     // De totaalregel van een factuurtabel staat vet.
     const isTotaal=(row:string[])=>/^(totaal|total|eindtotaal|eindbedrag)\b/i.test((row.find(Boolean) ?? "").trim());
     return <div className={cijfer ? "atelier-data-table cijfer-laatst" : "atelier-data-table"}><table>{props.headers.length>0 && <thead><tr>{props.headers.map((v,i)=><th key={i}>{v}</th>)}</tr></thead>}
-  <tbody>{props.rows.map((row,i)=><tr key={i} className={isTotaal(row) ? "totaal" : undefined}>{row.map((v,j)=><td key={j}>{v}</td>)}</tr>)}</tbody></table></div>;
+  <tbody>{props.rows.map((row,i)=><tr key={i} className={isTotaal(row) ? "totaal" : undefined}>{row.map((v,j)=><td key={j}><Sterren tekst={v}/></td>)}</tr>)}</tbody></table></div>;
   }});
 const Stuk = defineComponent({name:"Stuk",description:"Los tekststuk in een regel",props:z.object({text:z.string()}),
-  component:({props})=><span>{props.text}</span>});
+  component:({props})=><span><Sterren tekst={props.text}/></span>});
 const Regel = defineComponent({name:"Regel",description:"Delen die naast elkaar op één regel horen (bijv. footerlinks)",props:z.object({delen:z.array(z.union([Link.ref,Stuk.ref]))}),
   component:({props,renderNode})=><p className="atelier-regel">{renderNode(props.delen)}</p>});
 const Html = defineComponent({name:"Html",description:"Oorspronkelijke opmaak uit het bericht (complexe tabel of paneel)",props:z.object({html:z.string()}),
@@ -212,7 +226,9 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
       if(gevuld.length){
         const values=gevuld.map(row=>Array.from(row.cells,cell=>cell.textContent?.replace(/\u00a0/g," ").replace(/\s+/g," ").trim() || ""));
         const kolommen=Math.max(...values.map(row=>row.length));
-        const eersteRijKop=/^(omschrijving|description|artikel|product|aantal|item|datum|bedrag|amount|premie|totaal)\b/i.test(values[0][0] ?? "");
+        // Ook de samenvattingskop van een factuur (Factuurnummer / Saldo) is
+        // een kop, zodat hij dezelfde kopstijl krijgt als de specificatie.
+        const eersteRijKop=/^(omschrijving|description|artikel|product|aantal|item|datum|bedrag|amount|premie|totaal|factuurnummer|factuurdatum|vervaldatum|valuta|saldo)\b/i.test(values[0][0] ?? "");
         const bullets=values.filter(row=>/^[•\-–—*·]$/.test((row[0] ?? "").trim())).length;
         const cellen=values.flat().filter(Boolean);
         const kort=cellen.length===0 || cellen.filter(v=>v.length<=70).length >= Math.ceil(cellen.length*0.75);
