@@ -451,7 +451,7 @@ export function ScanView() {
           <input
             ref={galerijRef}
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/png"
             className="hidden"
             onChange={(event) => {
               onFiles(event.target.files);
