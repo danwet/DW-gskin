@@ -457,6 +457,7 @@ export function TodayView() {
               onSave={inbox.saveItem}
               onReload={inbox.reload}
               onRemove={inbox.removeItem}
+              onTerug={inbox.herstelItem}
               onUpdate={inbox.updateItem}
               onError={inbox.setNotice}
               onSeen={inbox.openNewItem}

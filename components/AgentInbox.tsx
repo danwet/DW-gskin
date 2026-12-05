@@ -527,6 +527,14 @@ function useInboxState() {
     setUndoable(true);
   }, []);
 
+  /** Terugzetten als een actie op de server mislukt: kaart weer in de lijst. */
+  const herstelItem = useCallback((item: MailAssessment) => {
+    onderdrukt.current.delete(item.conversationId);
+    setItems((current) =>
+      current.some((entry) => entry.conversationId === item.conversationId) ? current : [item, ...current],
+    );
+  }, []);
+
   // New mail since you last looked. Kept on the server so the badge is the same
   // on every device; the browser only mirrors it.
   const [notif, setNotif] = useState<{ since: string | null; read: string[] }>(() => ({
@@ -783,8 +791,8 @@ function useInboxState() {
 
   // Publish the header data once, with stable callbacks: the shell renders it
   // so the cluster sits in the same place on every page.
-  const handlersRef = useRef({ undo, toggleHandled, declareInvoice, openNewItem, markAllNewRead, markNewRead, removeItem, reload, setNotice });
-  handlersRef.current = { undo, toggleHandled, declareInvoice, openNewItem, markAllNewRead, markNewRead, removeItem, reload, setNotice };
+  const handlersRef = useRef({ undo, toggleHandled, declareInvoice, openNewItem, markAllNewRead, markNewRead, removeItem, reload, setNotice, herstelItem });
+  handlersRef.current = { undo, toggleHandled, declareInvoice, openNewItem, markAllNewRead, markNewRead, removeItem, reload, setNotice, herstelItem };
 
   useEffect(() => {
     setTopBar({
@@ -836,6 +844,7 @@ function useInboxState() {
     verwijderdeMails,
     reload,
     removeItem,
+    herstelItem,
     updateItem,
     toggleHandled,
     snoozeItem,

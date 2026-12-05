@@ -1935,6 +1935,23 @@ button.menubalk-tab {
 .atelier-rail .atelier-event b {font-size:14px;font-weight:600;text-align:left}
 .atelier-round {display:grid;place-items:center;width:34px;height:34px;flex:none;border:1px solid var(--atelier-line);border-radius:50%;background:var(--atelier-paper);font:600 18px/1 "Avenir Next","Segoe UI",sans-serif;color:#394678;cursor:pointer}
 .atelier-round:hover {background:#eef0f5}
+/* Zwevende knoppen in het dashboard (nieuwe mail, Apartgezet): dezelfde kleur
+   als de paginakop van het nieuwe ontwerp in plaats van het oude glas. */
+.atelier .glas-als-menubalk,
+.apart-knop-atelier .glas-als-menubalk {
+  background-image: none;
+  background-color: #fff;
+  border-color: #d8d9e1;
+  color: #292b40;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.dark .atelier .glas-als-menubalk,
+.dark .apart-knop-atelier .glas-als-menubalk {
+  background-color: #292a33;
+  border-color: #464853;
+  color: #ebebf4;
+}
 /* Apartgezet in het dashboard: op de linkermarge van de pagina en onderaan het
    scherm (het dashboard heeft geen menubalk onderaan). */
 .apart-knop-atelier {left:var(--atelier-gutter,clamp(18px,4.9vw,86px))!important;bottom:calc(max(1.25rem,env(safe-area-inset-bottom)) + 8px)!important}

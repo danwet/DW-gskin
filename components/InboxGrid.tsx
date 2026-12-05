@@ -89,6 +89,7 @@ export function InboxGrid({
   onSave,
   onReload,
   onRemove,
+  onTerug,
   onUpdate,
   onError,
   onSeen,
@@ -107,6 +108,8 @@ export function InboxGrid({
   onSave: (item: MailAssessment, saved: boolean) => void;
   onReload?: () => void;
   onRemove?: (conversationId: string, action?: "archive" | "trash") => void;
+  /** Terugzetten als een actie op de server mislukt. */
+  onTerug?: (item: MailAssessment) => void;
   onUpdate?: (item: MailAssessment) => void;
   onError?: (message: string) => void;
   /** Een kaart is geopend: dan is hij geen nieuwe melding meer. */
@@ -761,7 +764,7 @@ export function InboxGrid({
       return <p className="atelier-leeg">{leegBericht(id)}</p>;
     }
     return <AtelierList key={id} items={cards} empty={leegBericht(id)} onSeen={onSeen} toonDeadline={id !== "declare"}
-      onDraft={setSelected} onRemove={onRemove} onUpdate={onUpdate} />;
+      onDraft={setSelected} onRemove={onRemove} onTerug={onTerug} onUpdate={onUpdate} />;
   };
 
   /** Inhoud van de mobiele pagina (de lijst, of de lege staat). */
@@ -911,7 +914,7 @@ export function InboxGrid({
             onClick={() => setActiveTab(tab.id)}>{tab.label} <small>{tab.count}</small></button>)}</div>
           {loading ? <p>Berichten laden…</p> : error ? <p role="alert">{error}</p> :
             <AtelierList key={activeTab} items={activeCards} empty={leegBericht(activeTab)} onSeen={onSeen} toonDeadline={activeTab !== "declare"}
-              onDraft={setSelected} onRemove={onRemove} onUpdate={onUpdate} />}
+              onDraft={setSelected} onRemove={onRemove} onTerug={onTerug} onUpdate={onUpdate} />}
         </div>
         <div className="atelier-mobiel-vlak md:hidden">
           <div className="atelier-tabs atelier-tabs-plak">{tabs.map(tab => <button key={tab.id} aria-pressed={tab.id === activeTab}

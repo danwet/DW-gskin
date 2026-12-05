@@ -5,13 +5,16 @@ import { AtelierDetail, partUrl, type MailPart } from "./AtelierDetail";
 import { snoozeUntil } from "@/lib/settings";
 import { betaalTekst, declareerTekst, schoneActie, veiligheidsActie } from "@/lib/actie-tekst";
 import { haalHandtekening, handtekeningUitCache } from "@/lib/handtekening";
+import { AnimatePresence, motion } from "framer-motion";
 
 type Events = {
   onDraft:(item:MailAssessment)=>void;
   onUpdate?:(item:MailAssessment)=>void;
   onRemove?:(id:string,action:"archive"|"trash")=>void;
+  /** Terugzetten als de server de actie niet accepteert. */
+  onTerug?:(item:MailAssessment)=>void;
 };
-function Panel({item,onDraft,onUpdate,onRemove}:Events & {item:MailAssessment}) {
+function Panel({item,onDraft,onUpdate,onRemove,onTerug}:Events & {item:MailAssessment}) {
   // Voorkom dat elke keer dat je de kaart openklapt opnieuw het model wordt
   // aangeroepen voor een scan zonder regels.
   const reedsGeprobeerd = useRef(false);
@@ -56,16 +59,31 @@ function Panel({item,onDraft,onUpdate,onRemove}:Events & {item:MailAssessment}) 
     // Geen browser-bevestiging: de actie gaat direct door en is via de
     // meldingen (ongedaan maken) terug te draaien.
     if (busy) return;
+    // Eerst meteen visueel afhandelen (kaart weg), daarna pas de server.
+    if (action) {
+      onRemove?.(item.conversationId, action);
+      try {
+        const r = await fetch("/api/gmail/action",{
+          method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({conversationId:item.conversationId,...values,action})
+        });
+        const result = await r.json();
+        if (!r.ok || !result.ok) throw new Error(result.error || "Wijziging mislukt.");
+      } catch (e) {
+        onTerug?.(item);
+        setError(e instanceof Error ? e.message : "Wijziging mislukt.");
+      }
+      return;
+    }
     setBusy(true);setError("");
     try {
-      const r = await fetch(action ? "/api/gmail/action" : "/api/inbox",{
+      const r = await fetch("/api/inbox",{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({conversationId:item.conversationId,...values,action})
+        body:JSON.stringify({conversationId:item.conversationId,...values})
       });
       const result = await r.json();
       if (!r.ok || !result.ok) throw new Error(result.error || "Wijziging mislukt.");
-      if (action) onRemove?.(item.conversationId,action);
-      else if (result.item) onUpdate?.(result.item);
+      if (result.item) onUpdate?.(result.item);
     } catch (e) {setError(e instanceof Error ? e.message : "Wijziging mislukt.");}
     finally {setBusy(false);}
   }
@@ -109,21 +127,28 @@ function Panel({item,onDraft,onUpdate,onRemove}:Events & {item:MailAssessment}) 
 
   async function declareerKlaar() {
     if (busy) return;
+    // Eerst visueel: de kaart gaat meteen weg (uit Declareren) of naar archief.
+    onUpdate?.({...item, declaration:"declared"});
+    if (item.source !== "scan") onRemove?.(item.conversationId,"archive");
     setBusy(true);setError("");
     try {
       const r = await fetch("/api/inbox",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({conversationId:item.conversationId,declaration:"declared"})});
       const result = await r.json();
       if (!r.ok || !result.ok) throw new Error(result.error || "Declareren mislukt.");
-      if (result.item) onUpdate?.(result.item);
-      // Bij een mail gaat hij daarna naar het archief; een scan heeft geen
-      // Gmail-bericht en verdwijnt vanzelf uit Declareren zodra hij klaar is.
       if (item.source !== "scan") {
         const arch = await fetch("/api/gmail/action",{method:"POST",headers:{"Content-Type":"application/json"},
           body:JSON.stringify({conversationId:item.conversationId,action:"archive"})});
-        if (arch.ok) onRemove?.(item.conversationId,"archive");
+        if (!arch.ok) {
+          const antwoord = await arch.json().catch(() => null) as {error?:string} | null;
+          throw new Error(antwoord?.error || "Archiveren mislukt.");
+        }
       }
-    } catch (e) {setError(e instanceof Error ? e.message : "Actie mislukt.");}
+      if (result.item) onUpdate?.(result.item);
+    } catch (e) {
+      onTerug?.(item);
+      setError(e instanceof Error ? e.message : "Actie mislukt.");
+    }
     finally {setBusy(false);}
   }
 
@@ -302,14 +327,16 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,...events}:E
     };
   }, []);
 
-  return <div className="atelier-list" ref={lijstRef}>{!items.length && <p>{empty}</p>}{items.map(item => {
+  return <div className="atelier-list" ref={lijstRef}>{!items.length && <p>{empty}</p>}<AnimatePresence initial={false}>{items.map(item => {
     const expanded = item.conversationId === open;
-    return <article key={item.conversationId}><button className="atelier-summary" aria-expanded={expanded}
+    return <motion.article key={item.conversationId} layout="position" initial={false}
+      exit={{opacity:0,height:0,marginBottom:0,overflow:"hidden"}}
+      transition={{duration:0.22,ease:"easeOut"}}><button className="atelier-summary" aria-expanded={expanded}
       onClick={()=>{setOpen(expanded ? null : item.conversationId);if (!expanded) onSeen?.(item);}}>
       <span className="atelier-copy"><small>{item.from}</small><strong>{declareerTekst(item) ?? veiligheidsActie(item) ?? betaalTekst(item) ?? (schoneActie(item.nextAction) || "Ter informatie")}</strong><span>{item.shortSubject || item.subject}</span></span><span className="atelier-status">
       
       {item.draftReply?.trim() && !item.sentAt && <small className="atelier-badge">Concept gemaakt</small>}
       {toonDeadline && item.deadline && <small className={deadlineLabel(item.deadline).endsWith("verlopen") ? "atelier-late" : undefined}>{deadlineLabel(item.deadline)}</small>}</span><span aria-hidden="true" className="atelier-chevron"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6.5 8 10.5 12 6.5" /></svg></span>
-    </button>{expanded && <Panel item={item} {...events}/>}</article>;
-  })}</div>;
+    </button>{expanded && <Panel item={item} {...events}/>}</motion.article>;
+  })}</AnimatePresence></div>;
 }

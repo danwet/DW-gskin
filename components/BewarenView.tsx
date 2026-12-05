@@ -64,7 +64,7 @@ export function BewaarLijst() {
         /* Dashboard: dezelfde kaartlijst als Moet/Mag/Hoeft niet. */
         <div className="atelier-paneel-lijst">
           <AtelierList items={saved} empty="Nog niets bewaard." toonDeadline={false}
-            onDraft={(item) => setSelected(item)} onUpdate={inbox.updateItem} onRemove={inbox.removeItem} />
+            onDraft={(item) => setSelected(item)} onUpdate={inbox.updateItem} onRemove={inbox.removeItem} onTerug={inbox.herstelItem} />
         </div>
       ) : saved.length === 0 ? (
         <p className="text-[14px] text-[var(--muted)]">Nog niets bewaard.</p>
