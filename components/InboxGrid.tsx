@@ -742,6 +742,15 @@ export function InboxGrid({
           ? "Dat had nou niet gegaan"
           : "Declareren kun je leren";
   const activeCards = kaartenVoorTab(activeTab);
+  /** Inhoud van de mobiele pagina in dashboard-stijl. */
+  const atelierPaneel = (id: (typeof tabOrde)[number]) => {
+    const cards = kaartenVoorTab(id);
+    if (cards.length === 0) {
+      return <p className="atelier-leeg">{leegBericht(id)}</p>;
+    }
+    return <AtelierList key={id} items={cards} empty={leegBericht(id)} onSeen={onSeen} toonDeadline={id !== "declare"}
+      onDraft={setSelected} onRemove={onRemove} onUpdate={onUpdate} />;
+  };
 
   /** Inhoud van de mobiele pagina (de lijst, of de lege staat). */
   const paneelInhoud = (id: (typeof tabOrde)[number]) => {
@@ -802,14 +811,115 @@ export function InboxGrid({
     };
   }, []);
 
+  // Mobiel: dezelfde lijst-interface als in de kaarten-weergave — de selector
+  // plakt boven de lijst, vegen wisselt van focus en de lijst glijdt eronderdoor.
+  const mobieleWeergave = () => (
+    <>
+      <div className="-mx-2 mb-5 max-md:mb-[5px] max-md:pb-[20px] md:mx-0 md:mb-12 max-md:sticky max-md:top-[calc(var(--kop-inset,0px)+var(--kop-hoogte,0px)+var(--kop-gat,0px))] max-md:z-[19]">
+        {/* Eén doorlopend glas over de hele band (kop + selector + ondermarge).
+            Het glas loopt van rand tot rand: de selector staat 16 px van links en
+            18 px van rechts (pagina-padding 24/26 min de -mx-2 van de selector),
+            dus die trekken we er weer af. */}
+        <div
+          aria-hidden="true"
+          className="glas-pagina pointer-events-none absolute z-[-1] hidden max-md:block"
+          style={{
+            top: "calc(-1 * (var(--kop-inset, 0px) + var(--kop-hoogte, 0px) + var(--kop-gat, 0px)))",
+            bottom: 0,
+            left: -16,
+            right: -18,
+          }}
+        />
+        <PlattePillen
+          opties={selectorOpties}
+          waarde={sleep && voorbij ? sleep.tab : activeTab}
+          onChange={(next) => setActiveTab(next)}
+          label="Kies een categorie"
+        />
+      </div>
+
+      {loading ? (
+        <div aria-hidden="true" className="md:hidden">
+          <LijstPlaceholder rijen={5} />
+        </div>
+      ) : error ? (
+        <p className="text-[14px] leading-6 text-[var(--muted)] md:hidden">{error}</p>
+      ) : (
+        <>
+          {/* Mobiel: regels in plaats van kaarten. Vegen wisselt van focus:
+              geen meesleep-gebaar, maar één pagina per veeg, met een veer. */}
+          <div
+            ref={koppelLijst}
+            className="relative overflow-x-hidden overflow-y-auto overscroll-contain md:hidden"
+            style={{
+              touchAction: "pan-y",
+              userSelect: "none",
+              WebkitUserSelect: "none",
+              WebkitOverflowScrolling: "touch",
+            }}
+          >
+            {/* Altijd een haar scrollbaar: dan veert iOS ook bij een korte
+                lijst, terwijl de bovenste regel niet zichtbaar verschuift. */}
+            <div
+              style={{
+                minHeight: "calc(100% + 2px)",
+                boxSizing: "border-box",
+                // Ruimte voor de menubalk en de home-indicator binnen de
+                // scrollende inhoud; bij een korte lijst valt die binnen de
+                // min-height en blijft hij dus even stil liggen.
+                paddingBottom: "calc(var(--nav-ruimte) + env(safe-area-inset-bottom))",
+              }}
+            >
+              <motion.div style={{ x }} className="relative">
+                <div>{paneelInhoud(activeTab)}</div>
+                {sleep ? (
+                  <div
+                    className="absolute w-full"
+                    style={{
+                      top: sleep.top,
+                      left: sleep.richting === 1 ? "100%" : "-100%",
+                    }}
+                  >
+                    {paneelInhoud(sleep.tab)}
+                  </div>
+                ) : null}
+              </motion.div>
+            </div>
+          </div>
+        </>
+      )}
+    </>
+  );
+
   return (
     <section>
       {settings.skin === "dashboard" ? <>
-        <div className="atelier-tabs">{tabs.map(tab => <button key={tab.id} aria-pressed={tab.id === activeTab}
-          onClick={() => setActiveTab(tab.id)}>{tab.label} <small>{tab.count}</small></button>)}</div>
-        {loading ? <p>Berichten laden…</p> : error ? <p role="alert">{error}</p> :
-          <AtelierList key={activeTab} items={activeCards} empty={leegBericht(activeTab)} onSeen={onSeen} toonDeadline={activeTab !== "declare"}
-            onDraft={setSelected} onRemove={onRemove} onUpdate={onUpdate} />}
+        <div className="hidden md:block">
+          <div className="atelier-tabs">{tabs.map(tab => <button key={tab.id} aria-pressed={tab.id === activeTab}
+            onClick={() => setActiveTab(tab.id)}>{tab.label} <small>{tab.count}</small></button>)}</div>
+          {loading ? <p>Berichten laden…</p> : error ? <p role="alert">{error}</p> :
+            <AtelierList key={activeTab} items={activeCards} empty={leegBericht(activeTab)} onSeen={onSeen} toonDeadline={activeTab !== "declare"}
+              onDraft={setSelected} onRemove={onRemove} onUpdate={onUpdate} />}
+        </div>
+        <div className="md:hidden">
+          <div className="atelier-tabs atelier-tabs-plak">{tabs.map(tab => <button key={tab.id} aria-pressed={tab.id === activeTab}
+            onClick={() => setActiveTab(tab.id)}>{tab.label} <small>{tab.count}</small></button>)}</div>
+          {loading ? <p className="atelier-laden">Berichten laden…</p> : error ? <p role="alert" className="atelier-laden">{error}</p> : (
+            <div ref={koppelLijst} className="atelier-mobiel-lijst"
+              style={{ touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}>
+              <div style={{ minHeight: "calc(100% + 2px)", boxSizing: "border-box", paddingBottom: "calc(var(--nav-ruimte) + env(safe-area-inset-bottom))" }}>
+                <motion.div style={{ x }} className="relative">
+                  <div>{atelierPaneel(activeTab)}</div>
+                  {sleep ? (
+                    <div className="absolute w-full" style={{ top: sleep.top, left: sleep.richting === 1 ? "100%" : "-100%" }}>
+                      {atelierPaneel(sleep.tab)}
+                    </div>
+                  ) : null}
+                </motion.div>
+              </div>
+            </div>
+          )}
+        </div>
       </> : <>
       {/* Op mobiel plakt de selector onder de paginakop, zodat de lijst er
           onderdoor schuift. De achtergrond dekt de kaarten af en de fade eronder

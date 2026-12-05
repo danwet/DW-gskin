@@ -147,7 +147,7 @@ function Panel({item,onDraft,onUpdate,onRemove}:Events & {item:MailAssessment}) 
       <button className="primary" onClick={()=>void declareerKlaar()}>Gedeclareerd</button>
       {downloadHref && <a download={downloadNaam} href={downloadHref}>Download</a>}
     </> : <>
-      {payable && <button className="primary" onClick={()=>void markeerBetaald()}>Markeer als betaald</button>}
+      {payable && <button className="primary" onClick={()=>void markeerBetaald()}>Betaald</button>}
       {draft && <button className={payable ? "" : "primary"} onClick={()=>onDraft(item)}>Concept openen</button>}
       {item.source !== "scan" && <>
         <button className={payable || draft ? "" : "primary"} onClick={()=>change("Archiveren",{},"archive")}>Archiveren</button>
