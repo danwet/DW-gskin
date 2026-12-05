@@ -1821,7 +1821,7 @@ button.menubalk-tab {
 /* Opengeklapte kaart: het kader wordt door kop + details gevormd. De kop
    plakt onder de tabselector en blijft visueel exact hetzelfde; de details
    scrollen eronderdoor. */
-.atelier-list article:has(.atelier-detail) {display:flex;flex-direction:column;min-height:100%;border:0;background:transparent;overflow:visible}
+.atelier-list article:has(.atelier-detail) {display:flex;flex-direction:column;min-height:100%;border:0;background:transparent;overflow:visible;margin-right:1px}
 .atelier-list article:has(.atelier-detail) .atelier-summary {flex:none;position:sticky;top:0;z-index:6;
   /* Zelfde maat als een gesloten kaart (kader + padding), maar het zichtbare
      kader wordt door de lagen hieronder getekend. */
@@ -2011,7 +2011,7 @@ button.menubalk-tab {
 .atelier-actions .primary,.atelier-nu-betalen .primary {background:var(--atelier-accent);color:var(--atelier-paper);border-color:var(--atelier-accent)}
 .atelier-detail iframe {width:100%;height:clamp(250px,48vh,580px);background:white}
 .atelier-payment,.atelier-invoice {border:1px solid var(--atelier-line);border-radius:12px}
-.atelier-payment {background:color-mix(in srgb,var(--atelier-accent) 6%,var(--atelier-paper));display:flex;justify-content:space-between;align-items:center;gap:14px;padding:18px 22px;margin-bottom:14px}
+.atelier-payment {background:color-mix(in srgb,var(--atelier-accent) 6%,var(--atelier-paper));display:flex;justify-content:space-between;align-items:center;gap:14px;padding:18px 22px;margin-bottom:14px;max-width:840px;margin-inline:auto}
 .atelier-payment h3,.atelier-invoice h3 {font:normal clamp(28px,3vw,44px)/1.1 Georgia,serif;margin:6px 0;letter-spacing:-.045em}
 .atelier-payment h3 {color:var(--atelier-accent)}
 .atelier-payment figcaption,.atelier-payment p {font-size:12px;color:var(--atelier-muted)}

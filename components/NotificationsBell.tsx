@@ -212,7 +212,8 @@ export function NotificationsBell({
     setDesktopWanted(result === "granted");
   };
   const showNew = newItems.length > 0;
-  const count = items.length + newItems.length;
+  // De teller telt ook ongelezen nieuwe mail mee, net als in het oude ontwerp.
+  const count = Math.max(items.length + newItems.length, ongelezen.size);
   // Hoeveel regels staan er in het paneel? Tot tien groeit het paneel mee.
   const aantalMeldingen = (showNew ? newItems.length : 0) + items.length + recent.length;
 
@@ -239,7 +240,7 @@ export function NotificationsBell({
       >
         <BellIcon />
         {count > 0 ? (
-          <span className="absolute -top-[6px] -right-[6px] grid h-4 min-w-4 place-items-center rounded-full bg-[var(--danger)] px-1 text-[10px] font-semibold text-white">
+          <span className="absolute -top-[2px] -right-[2px] grid h-4 min-w-4 place-items-center rounded-full bg-[var(--danger)] px-1 text-[10px] font-semibold text-white">
             {count}
           </span>
         ) : null}
