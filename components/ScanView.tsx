@@ -133,6 +133,8 @@ export function ScanView() {
   const origineelUrlRef = useRef<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const photoRef = useRef<HTMLInputElement | null>(null);
+  /** Fotobibliotheek (geen camera): de "Upload foto"-knop op mobiel/iPad. */
+  const galerijRef = useRef<HTMLInputElement | null>(null);
   // Op een telefoon biedt de bestandskiezer bij afbeeldingen ook "Take photo"
   // aan; dat is dubbelop naast de knop "Foto maken". Daar dus alleen pdf's.
   const [alleenPdf, setAlleenPdf] = useState(false);
@@ -315,6 +317,7 @@ export function ScanView() {
     }
     setOrigineelUrl(null);
     if (inputRef.current) inputRef.current.value = "";
+    if (galerijRef.current) galerijRef.current.value = "";
   }, []);
 
   // Bij het verlaten van de pagina de laatste preview-URL opruimen.
@@ -389,7 +392,7 @@ export function ScanView() {
                 <button type="button" onClick={() => inputRef.current?.click()} className="primary">
                   Upload pdf
                 </button>
-                <button type="button" onClick={() => photoRef.current?.click()}>
+                <button type="button" onClick={() => galerijRef.current?.click()}>
                   Upload foto
                 </button>
               </div>
@@ -439,6 +442,16 @@ export function ScanView() {
             type="file"
             accept="image/*"
             capture="environment"
+            className="hidden"
+            onChange={(event) => {
+              onFiles(event.target.files);
+              event.currentTarget.value = "";
+            }}
+          />
+          <input
+            ref={galerijRef}
+            type="file"
+            accept="image/*"
             className="hidden"
             onChange={(event) => {
               onFiles(event.target.files);
