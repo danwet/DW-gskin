@@ -273,7 +273,17 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,...events}:E
     if (!el) return;
     // Op mobiel scrolt de wikkel eromheen; op desktop de lijst zelf.
     const scroller = el.closest<HTMLElement>(".atelier-mobiel-lijst") ?? el;
+    // De bovenrand van het scrollvlak op een heel pixel zetten: anders knipt de
+    // browser de inhoud op een halve pixel af en lekt er 1px onder de
+    // plakkende kaartkop door (alleen zichtbaar bij 100% zoom).
+    const snap = () => {
+      scroller.style.marginTop = "";
+      const top = scroller.getBoundingClientRect().top;
+      const rest = top - Math.round(top);
+      if (Math.abs(rest) > 0.02) scroller.style.marginTop = `${-rest}px`;
+    };
     const meet = () => {
+      snap();
       el.classList.remove("atelier-lijst-ruimte");
       const scrolt = scroller.scrollHeight - scroller.clientHeight > 8;
       el.classList.toggle("atelier-lijst-ruimte", scrolt);
