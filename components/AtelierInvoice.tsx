@@ -1,5 +1,7 @@
 "use client";
+import { useState } from "react";
 import { Content, type InvoicePreview } from "./AtelierContent";
+import { BetaalVelden } from "./BetaalVelden";
 import { defineComponent } from "@openuidev/react-lang";
 import { QRCodeSVG } from "qrcode.react";
 import { z } from "zod/v4";
@@ -7,14 +9,28 @@ import { generateEPCQRString, isValidIban } from "@/lib/epc";
 import { hoofdletter } from "@/lib/tekst";
 import type { MailAssessment } from "@/lib/agent/types";
 
+/**
+ * Mobiel alternatief voor de QR: de betaalgegevens per veld, zodat je ze in je
+ * bank-app kunt plakken.
+ */
+function BetaalKnop({naam, iban, bedrag, kenmerk}: {naam:string; iban:string; bedrag:string; kenmerk:string}) {
+  const [open, setOpen] = useState(false);
+  return <div className="atelier-nu-betalen">
+    <button type="button" className="primary" onClick={()=>setOpen(true)}>Nu betalen</button>
+    <p>Kopieer de velden naar je bank-app.</p>
+    <BetaalVelden open={open} onOpenChange={setOpen} naam={naam} iban={iban} bedrag={bedrag} kenmerk={kenmerk}/>
+  </div>;
+}
+
 export const Payment = defineComponent({
   name: "Betaling", description: "Betaalgegevens van deze factuur",
-  props: z.object({ amount:z.string(), recipient:z.string(), reference:z.string(), payload:z.string(), note:z.string() }),
+  props: z.object({ amount:z.string(), recipient:z.string(), reference:z.string(), payload:z.string(), note:z.string(), iban:z.string() }),
   component: ({props}) => <section className="atelier-payment">
     <div><small>Betalingsgegevens</small><h3>{props.amount}</h3><b>{props.recipient}</b>
       {props.reference && <p>Kenmerk · {props.reference}</p>}{props.note && <p>{props.note}</p>}</div>
-    {props.payload && <figure><QRCodeSVG value={props.payload} size={132} level="M" marginSize={4} aria-label="SEPA-betaalcode"/>
+    {props.payload && <figure className="atelier-qr"><QRCodeSVG value={props.payload} size={132} level="M" marginSize={4} aria-label="SEPA-betaalcode"/>
       <figcaption>Scan met je bankapp</figcaption></figure>}
+    <BetaalKnop naam={props.recipient} iban={props.iban} bedrag={props.amount} kenmerk={props.reference}/>
   </section>,
 });
 
@@ -93,7 +109,7 @@ export function invoiceDocument(item:MailAssessment, blocks:string[] = [], previ
     const reason = !inv.iban ? "IBAN ontbreekt." : !isValidIban(inv.iban) ? "IBAN is ongeldig." :
       !inv.amount || inv.amount <= 0 ? "Positief betaalbedrag ontbreekt." : currency !== "EUR" ? "Eurovaluta niet bevestigd." : !supplier ? "Ontvanger ontbreekt." : "";
     const payload = reason ? "" : generateEPCQRString({id:item.conversationId,recipient_name:supplier,iban:inv.iban!,amount:inv.amount!,reference:reference || ""});
-    nodes.push("Betaling(" + args(money(inv.amount),supplier,reference,payload,reason && "Geen betaal-QR. " + reason) + ")");
+    nodes.push("Betaling(" + args(money(inv.amount),supplier,reference,payload,reason && "Geen betaal-QR. " + reason,inv.iban ?? "") + ")");
   }
   // De actieknoppen horen onder de preview.
   nodes.push("Acties()");

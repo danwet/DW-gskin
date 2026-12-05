@@ -1724,7 +1724,7 @@ button.menubalk-tab {
 /* Mobiel: de focuskeuze plakt boven de lijst; geen glas, gewoon de pagina. */
 .atelier-tabs-plak {position:sticky;top:0;z-index:20;margin-bottom:0;background:#f1f1f1;border-bottom:1px solid var(--atelier-line)}
 .dark .atelier-tabs-plak {background:#202127}
-.atelier-mobiel-lijst {position:relative}
+.atelier-mobiel-lijst {position:relative;overflow-x:hidden}
 .atelier-lijn-ruimte {height:14px;flex:none}
 /* Mobiel: de pagina zelf scrolt niet; de lijst onder de focuskeuze scrolt met
    eigen overscroll (rubber band), net als in de kaarten-weergave. */
@@ -1747,7 +1747,7 @@ button.menubalk-tab {
   .atelier>header {position:relative;z-index:30}
   .atelier>main {position:relative;z-index:1}
   .atelier>main>.pagina-vak:has(.atelier-columns)>.atelier-columns>div:first-child>.space-y-6>section {overflow:hidden}
-  .atelier-mobiel-lijst {flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  .atelier-mobiel-lijst {flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 }
 .atelier-mobiel-lijst .atelier-list {display:flow-root}
 .atelier-laden {padding:20px 0;color:var(--atelier-muted)}
@@ -1798,6 +1798,14 @@ button.menubalk-tab {
 .atelier-invoice footer p:last-child {align-items:baseline;color:var(--atelier-accent)}
 .atelier-invoice footer strong {font:26px Georgia,serif}
 .atelier-fine {margin-top:18px}
+/* Mobiel: geen QR, maar de betaalgegevens per veld (kopiëren naar de bank-app). */
+.atelier-nu-betalen {display:none}
+@media(max-width:767px) {
+  .atelier-payment .atelier-qr {display:none}
+  .atelier-nu-betalen {display:block;flex-basis:100%;margin-top:4px}
+  .atelier-nu-betalen .primary {width:100%}
+  .atelier-nu-betalen p {margin:6px 0 0;text-align:center;font-size:12px}
+}
 .atelier-fine dl {display:grid;gap:8px}
 .atelier-fine div {display:flex;justify-content:space-between;gap:16px;font-size:14px;border-bottom:1px solid var(--atelier-line);padding-bottom:8px}
 .atelier-fine dt {color:var(--atelier-muted)}
