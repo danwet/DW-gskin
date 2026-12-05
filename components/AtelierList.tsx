@@ -51,8 +51,10 @@ function Panel({item,onDraft,onUpdate,onRemove}:Events & {item:MailAssessment}) 
       .then(async r => {if (r.ok) setParts(await r.json());}).catch(() => {});
     return () => controller.abort();
   },[id,item.source,item.mailbox]);
-  async function change(label:string, values:Record<string,unknown>, action?:"archive"|"trash") {
-    if (busy || !window.confirm(label + "?\n" + item.from + " · " + item.subject)) return;
+  async function change(_label:string, values:Record<string,unknown>, action?:"archive"|"trash") {
+    // Geen browser-bevestiging: de actie gaat direct door en is via de
+    // meldingen (ongedaan maken) terug te draaien.
+    if (busy) return;
     setBusy(true);setError("");
     try {
       const r = await fetch(action ? "/api/gmail/action" : "/api/inbox",{
