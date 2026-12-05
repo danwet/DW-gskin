@@ -5,7 +5,6 @@ import { timeZoneOf, useInbox } from "./AgentInbox";
 import { InboxCard, InboxModal } from "./InboxGrid";
 import { LijstPlaceholder, MobieleLijst } from "./MobieleLijst";
 import type { MailAssessment } from "@/lib/agent/types";
-import { PageTitle } from "./PageTitle";
 import { PAGINA_VAK } from "@/lib/page-layout";
 import { AtelierList } from "./AtelierList";
 import { useApp } from "./AppProvider";
@@ -13,7 +12,6 @@ import { useApp } from "./AppProvider";
 export function BewarenView() {
   return (
     <div className={PAGINA_VAK}>
-      <PageTitle eyebrow="Bewaarde berichten" title="Apartgezet" />
       <BewaarLijst />
     </div>
   );
@@ -61,10 +59,18 @@ export function BewaarLijst() {
       ) : inbox.error ? (
         <p className="text-[14px] text-[var(--muted)]">{inbox.error}</p>
       ) : settings.skin === "dashboard" ? (
-        /* Dashboard: dezelfde kaartlijst als Moet/Mag/Hoeft niet. */
+        /* Dashboard: dezelfde kaartlijst als Moet/Mag/Hoeft niet, verdeeld
+           per maand van verzenden (meerdere kaarten per maand kan). */
         <div className="atelier-paneel-lijst">
-          <AtelierList items={saved} empty="Nog niets bewaard." toonDeadline={false}
-            onDraft={(item) => setSelected(item)} onUpdate={inbox.updateItem} onRemove={inbox.removeItem} onTerug={inbox.herstelItem} />
+          {saved.length === 0 ? (
+            <p className="atelier-leeg-melding"><span>Nog niets bewaard.</span></p>
+          ) : groups.map((group) => (
+            <section key={group.key} className="atelier-maandgroep">
+              <h2 className="atelier-maand">{group.label}</h2>
+              <AtelierList items={group.items} empty="" toonDeadline={false}
+                onDraft={(item) => setSelected(item)} onUpdate={inbox.updateItem} onRemove={inbox.removeItem} onTerug={inbox.herstelItem} />
+            </section>
+          ))}
         </div>
       ) : saved.length === 0 ? (
         <p className="text-[14px] text-[var(--muted)]">Nog niets bewaard.</p>

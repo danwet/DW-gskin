@@ -309,6 +309,20 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,...events}:E
     };
     const meet = () => {
       snap();
+      // In panelen met een plakkende paginakop (Apartgezet) schuift de
+      // opengeklapte kaartkop daar precies onder, met wat marge.
+      const kop = scroller.querySelector<HTMLElement>(".atelier-hero-plak, .atelier-paneel-kop");
+      if (kop) {
+        // Staat de paginakop onder de (eveneens plakkende) bovenbalk, dan telt
+        // die mee; in een schuifpaneel plakt de kop vanaf de bovenrand.
+        const extra = kop.classList.contains("atelier-hero-plak")
+          ? "calc(var(--bovenmarge, 0px) + var(--atelier-topbalk, 0px) + "
+          : "";
+        el.style.setProperty(
+          "--plak-top",
+          extra ? `calc(${extra}${Math.round(kop.getBoundingClientRect().height)}px + 14px)` : `${Math.round(kop.getBoundingClientRect().height) + 14}px`,
+        );
+      }
       el.classList.remove("atelier-lijst-ruimte");
       const scrolt = scroller.scrollHeight - scroller.clientHeight > 8;
       el.classList.toggle("atelier-lijst-ruimte", scrolt);

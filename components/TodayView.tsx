@@ -522,7 +522,7 @@ export function TodayView() {
             <path d="M10.5 10.5H5.5V5.5" />
           </svg>
           {/* Pijl en woord staan 1 px hoger en 1 px naar links. */}
-          <span className="-translate-x-[3px] -translate-y-px">Apartgezet</span>
+          <span className="-translate-x-[3px] -translate-y-px">Apart gezet</span>
           {/* Zoals de tellers op de focus-selector (PlattePillen): kaal getal
               in --faint, geen cirkel of vulling. */}
           <span
@@ -535,7 +535,24 @@ export function TodayView() {
       </div>
 
       {/* Zelfde rechterpagina als de rest van de app: één kop, glas en fade. */}
-      <SchuifPagina open={apartOpen} titel="Apartgezet" onSluit={sluitApart} laag="z-[55]">
+      <SchuifPagina open={apartOpen} titel="Apart gezet" onSluit={sluitApart} laag="z-[55]" kant="links"
+        kop={
+          <div className="atelier-paneel-kop">
+            <div className="atelier-hero">
+              <div>
+                <time suppressHydrationWarning>
+                  {new Date().toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Amsterdam" })}
+                </time>
+                <h1><em>Apart</em> gezet</h1>
+              </div>
+            </div>
+            <button type="button" onClick={sluitApart} aria-label="Terug" className="atelier-paneel-terug">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M15 18 9 12l6-6" />
+              </svg>
+            </button>
+          </div>
+        }>
         <BewaarLijst />
       </SchuifPagina>
 

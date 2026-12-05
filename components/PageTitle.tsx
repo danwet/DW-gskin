@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import { TopBar } from "./TopBar";
 
@@ -22,7 +22,7 @@ export function PageTitle({
   eiland = true,
 }: {
   eyebrow: string;
-  title: string;
+  title: ReactNode;
   /** Optionele regel onder de titel, voor een korte toelichting. */
   subtitle?: string;
   /**
@@ -46,11 +46,11 @@ export function PageTitle({
   // De focus-selector plakt onder de kop; daarvoor moet hij weten hoe hoog de
   // kop is. We meten de kop en zetten die hoogte in een variabele.
   useEffect(() => {
-    if (!plakkendMobiel || !kopRef.current) return;
+    if ((!plakkend && !plakkendMobiel) || !kopRef.current) return;
     const kop = kopRef.current;
-    const isMobiel = () => window.matchMedia("(max-width: 767px)").matches;
+    // De hoogte is ook buiten mobiel nodig: panelen met een plakkende kaartkop
+    // (zoals Apartgezet) schuiven daar precies onder.
     const meet = () => {
-      if (!isMobiel()) return;
       document.documentElement.style.setProperty(
         "--kop-hoogte",
         `${Math.round(kop.getBoundingClientRect().height)}px`,
@@ -63,7 +63,7 @@ export function PageTitle({
       waarnemer.disconnect();
       document.documentElement.style.removeProperty("--kop-hoogte");
     };
-  }, [plakkendMobiel]);
+  }, [plakkend, plakkendMobiel]);
 
   return (
     <header

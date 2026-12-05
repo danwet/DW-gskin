@@ -761,7 +761,11 @@ export function InboxGrid({
   const atelierPaneel = (id: (typeof tabOrde)[number]) => {
     const cards = kaartenVoorTab(id);
     if (cards.length === 0) {
-      return <p className="atelier-leeg">{leegBericht(id)}</p>;
+      return (
+        <div className="atelier-leeg-vlak">
+          <p className="atelier-laden atelier-leeg-melding"><span>{leegBericht(id)}</span></p>
+        </div>
+      );
     }
     return <AtelierList key={id} items={cards} empty={leegBericht(id)} onSeen={onSeen} toonDeadline={id !== "declare"}
       onDraft={setSelected} onRemove={onRemove} onTerug={onTerug} onUpdate={onUpdate} />;
@@ -921,9 +925,7 @@ export function InboxGrid({
             onClick={() => setActiveTab(tab.id)}>{tab.label} <small>{tab.count}</small></button>)}</div>
           {/* Vaste ruimte onder de lijn; hoort niet bij het scrollende vlak. */}
           <div aria-hidden className="atelier-lijn-ruimte" />
-          {loading ? <p className="atelier-laden"><span>Berichten laden…</span></p> : error ? <p role="alert" className="atelier-laden"><span>{error}</span></p> : activeCards.length === 0 ? (
-            <p className="atelier-laden atelier-leeg-melding"><span>{leegBericht(activeTab)}</span></p>
-          ) : (
+          {loading ? <p className="atelier-laden"><span>Berichten laden…</span></p> : error ? <p role="alert" className="atelier-laden"><span>{error}</span></p> : (
             <div ref={koppelLijst} className="atelier-mobiel-lijst"
               style={{ touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}>
               {/* Altijd een haar scrollbaar: dan veert iOS ook bij een korte lijst,

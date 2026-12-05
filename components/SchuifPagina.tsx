@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { PAGINA_VAK } from "@/lib/page-layout";
 import { SchermKop } from "./SchermKop";
+import { useApp } from "./AppProvider";
 
 /**
  * Eén universele rechterpagina voor de hele app. Schuift van rechts in, heeft
@@ -20,6 +21,8 @@ export function SchuifPagina({
   onSluit,
   rechts,
   laag = "z-50",
+  kop,
+  kant = "rechts",
   children,
 }: {
   open: boolean;
@@ -31,11 +34,33 @@ export function SchuifPagina({
   rechts?: ReactNode;
   /** Laag boven de rest; het berichtenscherm moet boven het lipje uitkomen. */
   laag?: string;
+  /** Eigen kop in plaats van de standaard scherm-kop (bijv. de hero). */
+  kop?: ReactNode;
+  /** Van welke kant de pagina inschuift. */
+  kant?: "links" | "rechts";
   children: ReactNode;
 }) {
+  const { settings } = useApp();
+  const atelier = settings.skin === "dashboard";
   // Portals kunnen pas na de eerste render aan de clientkant.
   const [klaar, setKlaar] = useState(false);
   useEffect(() => setKlaar(true), []);
+
+  // Op mobiel schuift de pagina onder de bestaande kop door; daarvoor meten we
+  // waar die kop ophoudt, zodat de bovenbalk zichtbaar blijft.
+  const [balkHoogte, setBalkHoogte] = useState(51);
+  useEffect(() => {
+    if (!open || !atelier) return;
+    const meet = () => {
+      const balk = document.querySelector<HTMLElement>(".atelier>header");
+      if (!balk) return;
+      const mobiel = window.matchMedia("(max-width: 767px)").matches;
+      setBalkHoogte(mobiel ? Math.round(balk.getBoundingClientRect().bottom) : 0);
+    };
+    meet();
+    window.addEventListener("resize", meet);
+    return () => window.removeEventListener("resize", meet);
+  }, [open, atelier]);
 
   // Zolang er een scherm van rechts open staat, mag de vaste strook bovenin
   // (de iOS-veilige marge) transparant zijn: dan schuift de pagina zelf onder
@@ -50,30 +75,54 @@ export function SchuifPagina({
   return createPortal(
     <AnimatePresence>
       {open ? (
+        <>
+        {/* Bij een popup van links sluit je hem door ernaast te klikken. */}
+        {kant === "links" ? (
+          <button
+            key="popup-sluier"
+            type="button"
+            aria-label="Sluiten"
+            onClick={onSluit}
+            className="atelier-popup-sluier"
+          />
+        ) : null}
         <motion.div
           key="schuifpagina"
-          initial={{ x: "100%" }}
+          initial={{ x: kant === "links" ? "-100%" : "100%" }}
           animate={{ x: 0 }}
-          exit={{ x: "100%" }}
+          exit={{ x: kant === "links" ? "-100%" : "100%" }}
           transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
-          className={`fixed inset-0 ${laag} flex flex-col overflow-hidden bg-[var(--page)]`}
+          className={`fixed inset-0 ${laag} flex flex-col overflow-hidden${atelier ? " atelier-pagina" : ""}${kant === "links" ? " atelier-popup-links" : ""}`}
+          style={{ backgroundColor: "var(--page)", ["--popup-top" as string]: `${balkHoogte}px` } as CSSProperties}
         >
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            <div className={`${PAGINA_VAK} w-full`}>
-              <SchermKop
-                titel={titel}
-                ondertitel={ondertitel}
-                onTerug={onSluit}
-                rechts={rechts}
-                totDeNotch
-              />
-              {/* Vaste ruimte onder de kop, zodat geen enkele pagina zijn eerste
-                  regel onder het glas begint. De kop is op mobiel 12 px omhoog
-                  getrokken (-mt-3), dus die tellen we erbij op. */}
-              <div className="pt-[27px] md:pt-[16px]">{children}</div>
+          {kop ? (
+            <>
+              {/* Eigen kop (zoals de hero): die staat buiten het scrollvlak,
+                  zodat de inhoud er nooit overheen kan schuiven. */}
+              <div className="shrink-0"><div className={`${PAGINA_VAK} w-full`}>{kop}</div></div>
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+                <div className={`${PAGINA_VAK} w-full`}>{children}</div>
+              </div>
+            </>
+          ) : (
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              <div className={`${PAGINA_VAK} w-full`}>
+                <SchermKop
+                  titel={titel}
+                  ondertitel={ondertitel}
+                  onTerug={onSluit}
+                  rechts={rechts}
+                  totDeNotch
+                />
+                {/* Vaste ruimte onder de kop, zodat geen enkele pagina zijn eerste
+                    regel onder het glas begint. De kop is op mobiel 12 px omhoog
+                    getrokken (-mt-3), dus die tellen we erbij op. */}
+                <div className="pt-[27px] md:pt-[16px]">{children}</div>
+              </div>
             </div>
-          </div>
+          )}
         </motion.div>
+        </>
       ) : null}
     </AnimatePresence>,
     document.body,
