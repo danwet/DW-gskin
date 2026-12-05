@@ -754,7 +754,7 @@ export function InboxGrid({
       : id === "later"
         ? "Niks moet, alles mocht"
         : id === "info"
-          ? "Dat had nou niet gegaan"
+          ? "Dat had nou ook weer niet gehoeven"
           : "Declareren kun je leren";
   const activeCards = kaartenVoorTab(activeTab);
   /** Inhoud van de mobiele pagina in dashboard-stijl. */
@@ -912,7 +912,7 @@ export function InboxGrid({
         <div className="atelier-desktop-vlak hidden md:block">
           <div className="atelier-tabs">{tabs.map(tab => <button key={tab.id} aria-pressed={tab.id === activeTab}
             onClick={() => setActiveTab(tab.id)}>{tab.label} <small>{tab.count}</small></button>)}</div>
-          {loading ? <p>Berichten laden…</p> : error ? <p role="alert">{error}</p> :
+          {loading ? <p className="atelier-laden"><span>Berichten laden…</span></p> : error ? <p role="alert" className="atelier-laden"><span>{error}</span></p> :
             <AtelierList key={activeTab} items={activeCards} empty={leegBericht(activeTab)} onSeen={onSeen} toonDeadline={activeTab !== "declare"}
               onDraft={setSelected} onRemove={onRemove} onTerug={onTerug} onUpdate={onUpdate} />}
         </div>
@@ -921,7 +921,9 @@ export function InboxGrid({
             onClick={() => setActiveTab(tab.id)}>{tab.label} <small>{tab.count}</small></button>)}</div>
           {/* Vaste ruimte onder de lijn; hoort niet bij het scrollende vlak. */}
           <div aria-hidden className="atelier-lijn-ruimte" />
-          {loading ? <p className="atelier-laden">Berichten laden…</p> : error ? <p role="alert" className="atelier-laden">{error}</p> : (
+          {loading ? <p className="atelier-laden"><span>Berichten laden…</span></p> : error ? <p role="alert" className="atelier-laden"><span>{error}</span></p> : activeCards.length === 0 ? (
+            <p className="atelier-laden atelier-leeg-melding"><span>{leegBericht(activeTab)}</span></p>
+          ) : (
             <div ref={koppelLijst} className="atelier-mobiel-lijst"
               style={{ touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}>
               {/* Altijd een haar scrollbaar: dan veert iOS ook bij een korte lijst,

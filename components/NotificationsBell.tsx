@@ -16,13 +16,14 @@ import {
 import { timeZoneOf } from "./AgentInbox";
 import { focusTabFor, InboxModal } from "./InboxGrid";
 import { setFocusTab } from "@/lib/focus-tab";
+import { useApp } from "./AppProvider";
 import type { MailAssessment } from "@/lib/agent/types";
 
 /**
  * Eén breedte voor alle schermen; het dashboard is daarin leidend. Zo ziet het
  * paneel er overal hetzelfde uit, ook op pagina's zonder rechterkolom.
  */
-const PANEEL_BREEDTE = 316;
+const PANEEL_BREEDTE = 356;
 
 /** Open enveloppe voor gelezen mail, gesloten voor ongelezen. */
 function Enveloppe({ ongelezen, scan }: { ongelezen: boolean; scan?: boolean }) {
@@ -87,6 +88,8 @@ export function NotificationsBell({
   onReloadInbox?: () => void;
   onInboxError?: (message: string) => void;
 }) {
+  const { settings } = useApp();
+  const atelier = settings.skin === "dashboard";
   const ongelezen = new Set(ongelezenIds);
   const [open, setOpen] = useState(false);
   // Op een telefoon opent het belletje een eigen pagina van rechts; op een
@@ -155,7 +158,13 @@ export function NotificationsBell({
       // rij van de topbalk zelf: dat is op elk scherm dezelfde rand, ook op
       // pagina's zonder rechterkolom.
       const rijVak = document.querySelector('[data-topbar-rij]')?.getBoundingClientRect();
-      const kantlijn = Math.round(rijVak?.right ?? rij.getBoundingClientRect().right);
+      // In het dashboard is de kantlijn de rechterrand van de pagina-inhoud
+      // (dezelfde marge als de kaarten en de hero), niet die van de topbalk.
+      const hero = atelier ? document.querySelector(".atelier-hero") : null;
+      const heroRechts = hero
+        ? hero.getBoundingClientRect().right - (Number.parseFloat(getComputedStyle(hero).paddingRight) || 0)
+        : null;
+      const kantlijn = Math.round(heroRechts ?? rijVak?.right ?? rij.getBoundingClientRect().right);
       const links = kantlijn - breedte;
       // clientWidth in plaats van innerWidth: zo valt de rand van het paneel
       // precies op de kantlijn, ook als er een scrollbar staat.
@@ -251,7 +260,7 @@ export function NotificationsBell({
           />
           <div
             ref={paneelRef}
-            className="glas-paneel fixed z-50 rounded-3xl p-2"
+            className={`glas-paneel fixed z-50 rounded-3xl p-2${atelier ? " atelier-notificaties" : ""}`}
             style={
               plaats
                 ? { top: plaats.top, right: plaats.right, width: plaats.breedte }
@@ -489,7 +498,7 @@ export function NotificationsBell({
                               ? "Meldingen staan aan"
                               : "Meldingen aanzetten"
                         }
-                        className={`glass-chip focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full ${
+                        className={`glass-chip focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full ${atelier ? "atelier-notificaties-chip " : ""}${
                           desktopActive ? "text-[var(--ink)]" : "text-[var(--muted)]"
                         }`}
                       >

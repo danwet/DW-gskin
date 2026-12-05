@@ -12,6 +12,7 @@ import {
 import { useScrollShadow } from "@/hooks/use-scroll-shadow";
 import { cn } from "@/lib/utils";
 import { useSluier } from "@/lib/use-sluier";
+import { useApp } from "@/components/AppProvider";
 
 /**
  * Eén modal voor de hele app: sheet-stijl (schuift van onderen omhoog,
@@ -83,6 +84,8 @@ export function Modal({
   /** Horizontale marge en onderruimte van de scrollende inhoud. */
   inhoudKlasse?: string;
 }) {
+  const { settings } = useApp();
+  const atelier = settings.skin === "dashboard";
   const gesplitst = kop !== undefined;
   const [lijst, setLijst] = useState<HTMLDivElement | null>(null);
   // In de eenvoudige modus scrolt de hele inhoud; die container bepaalt de gradient.
@@ -274,6 +277,7 @@ export function Modal({
           }}
           className={cn(
             "sheet-licht relative flex w-full flex-col overflow-hidden rounded-t-[2.25rem] border border-hairline bg-[var(--bg)] text-ink",
+            atelier && "atelier-sheet",
           )}
         >
           {/* Bovenbalk: grabber, actie-pil links en de glazen sluitknop rechts.

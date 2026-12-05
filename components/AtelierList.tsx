@@ -327,7 +327,7 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,...events}:E
     };
   }, []);
 
-  return <div className="atelier-list" ref={lijstRef}>{!items.length && <p>{empty}</p>}<AnimatePresence initial={false}>{items.map(item => {
+  return <div className="atelier-list" ref={lijstRef}>{!items.length && <p className="atelier-leeg-melding"><span>{empty}</span></p>}<AnimatePresence initial={false}>{items.map(item => {
     const expanded = item.conversationId === open;
     return <motion.article key={item.conversationId} layout="position" initial={false}
       exit={{opacity:0,height:0,marginBottom:0,overflow:"hidden"}}

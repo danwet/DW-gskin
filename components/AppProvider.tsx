@@ -294,6 +294,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [applyWorkspace]);
 
+  // De gekozen skin ook als class op <html>: zo kunnen ook panelen die in een
+  // portal aan body hangen (sheets, notificaties, zwevende knoppen) zich
+  // naar de nieuwe stijl voegen.
+  useEffect(() => {
+    document.documentElement.classList.toggle("skin-atelier", settings.skin === "dashboard");
+  }, [settings.skin]);
+
   useEffect(() => {
     document.documentElement.classList.toggle("dark", resolveDark(settings.theme));
     if (!ready) return;
