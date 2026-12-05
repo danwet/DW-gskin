@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 /**
  * De kop van een pagina die van rechts inschuift: terugknop links, de titel in
@@ -15,6 +15,8 @@ export function SchermKop({
   rechts,
   plakkerig = true,
   totDeNotch = false,
+  plakTop,
+  plakMarge = 0,
 }: {
   titel: string;
   /** Laat het glas tot in de iOS-veilige marge lopen (schermen van rechts). */
@@ -25,9 +27,36 @@ export function SchermKop({
   rechts?: ReactNode;
   /** Staat de kop zelf in het scrollvlak (instellingen) of erbuiten (panelen)? */
   plakkerig?: boolean;
+  /** Waar de kop plakt; in de instellingen onder de vaste bovenbalk. */
+  plakTop?: string;
+  /** Dek deze marge boven de kop mee, zodat de kop niet omhoog springt. */
+  plakMarge?: number;
 }) {
+  // De hoogte van de plakkende kop, zodat inhoud eronder (zoals de
+  // Verwerkt-tabs) precies daaronder kan blijven staan.
+  const kopRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!plakkerig || !kopRef.current) return;
+    const el = kopRef.current;
+    const meet = () => {
+      document.documentElement.style.setProperty(
+        "--scherm-kop-hoogte",
+        `${Math.round(el.getBoundingClientRect().height)}px`,
+      );
+    };
+    meet();
+    const kijker = new ResizeObserver(meet);
+    kijker.observe(el);
+    return () => {
+      kijker.disconnect();
+      document.documentElement.style.removeProperty("--scherm-kop-hoogte");
+    };
+  }, [plakkerig]);
+
   return (
     <div
+      ref={kopRef}
+      style={plakkerig && plakTop ? { top: plakTop } : undefined}
       // `-mt-3`: de kop begint precies bovenaan het scrollvlak, zodat hij bij
       // scrollen meteen blijft staan en niet eerst nog een stukje meeschuift.
       className={`relative z-20 -mx-6 px-6 pb-3 md:-mx-8 md:px-8 ${totDeNotch ? "pt-[calc(1rem+env(safe-area-inset-top))]" : "pt-4"} ${
@@ -38,6 +67,13 @@ export function SchermKop({
           mobiel tot in de iOS-veilige marge — en loopt eronder nog 24 px door
           met een fade, zodat de inhoud er zacht onderdoor gaat. */}
       <div aria-hidden="true" className="kop-glas pointer-events-none absolute inset-0" />
+      {plakMarge > 0 ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-full"
+          style={{ height: plakMarge, backgroundColor: "var(--page)" }}
+        />
+      ) : null}
       <div aria-hidden="true" className="kop-fade pointer-events-none absolute inset-x-0 top-full h-6" />
 
       {/* De knoppen zijn op mobiel 21% opgezoomd; de kolommen groeien mee,

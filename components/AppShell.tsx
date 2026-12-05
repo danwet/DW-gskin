@@ -85,10 +85,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pointerOnEdge = useRef(false);
 
   useEffect(() => {
-    if (pathname !== "/bewaren") return;
+    if (!settingsReady) return;
+    if (pathname !== "/bewaren" && pathname !== "/afgehandeld" && pathname !== "/instellingen") return;
+    const balk = document.querySelector<HTMLElement>("#app-inhoud.atelier > header");
     const hero = heroRef.current;
-    if (!hero) return;
-    const balk = hero.closest(".atelier")?.querySelector<HTMLElement>(":scope > header");
+    if (!balk && !hero) return;
     const meet = () => {
       // De bovenbalk (Focus/Scannen) blijft staan; de hero plakt daar direct
       // onder, zodat de hele kop incl. de ruimte boven de datum vast blijft.
@@ -98,21 +99,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           `${Math.round(balk.getBoundingClientRect().height)}px`,
         );
       }
-      document.documentElement.style.setProperty(
-        "--kop-hoogte",
-        `${Math.round(hero.getBoundingClientRect().height)}px`,
-      );
+      if (hero) {
+        document.documentElement.style.setProperty(
+          "--kop-hoogte",
+          `${Math.round(hero.getBoundingClientRect().height)}px`,
+        );
+      }
     };
     meet();
     const kijker = new ResizeObserver(meet);
-    kijker.observe(hero);
+    if (hero) kijker.observe(hero);
     if (balk) kijker.observe(balk);
     return () => {
       kijker.disconnect();
       document.documentElement.style.removeProperty("--kop-hoogte");
       document.documentElement.style.removeProperty("--atelier-topbalk");
     };
-  }, [pathname]);
+  }, [pathname, settingsReady]);
   const edgeEnter = useCallback(() => {
     cancelTimers();
     pointerOnEdge.current = true;
@@ -171,7 +174,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
   if (settings.skin === "dashboard") return (
     <div id="app-inhoud" className="atelier">
-      <header className={pathname === "/bewaren" ? "atelier-kop-plak" : undefined}><nav aria-label="Hoofdnavigatie">
+      <header className={pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/instellingen" ? "atelier-kop-plak" : undefined}><nav aria-label="Hoofdnavigatie">
         <Link className="atelier-brand" href="/" aria-label="DW Focus">
           <span className="atelier-brand-merk" aria-hidden="true" />
           <span className="atelier-brand-naam">GSKIN</span>
@@ -186,13 +189,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           "/": <>Wat verdient mijn <em>aandacht?</em></>,
           "/scan": <>Papieren <em>facturen.</em></>,
           "/bewaren": <><em>Apart</em> gezet</>,
+          "/afgehandeld": <>Verwerkte <em>berichten.</em></>,
           // Instellingen heeft geen losse paginakop meer.
         };
         const titel = titels[pathname];
         return titel ? (
           <div
-            ref={pathname === "/bewaren" ? heroRef : undefined}
-            className={`atelier-hero${pathname === "/bewaren" ? " atelier-hero-plak" : ""}`}
+            ref={pathname === "/bewaren" || pathname === "/afgehandeld" ? heroRef : undefined}
+            className={`atelier-hero${pathname === "/bewaren" || pathname === "/afgehandeld" ? " atelier-hero-plak" : ""}`}
           ><div><time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time><h1>{titel}</h1></div></div>
         ) : null;
       })()}{children}</main>

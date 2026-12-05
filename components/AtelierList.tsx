@@ -1,9 +1,10 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { MailAssessment } from "@/lib/agent/types";
 import { AtelierDetail, partUrl, type MailPart } from "./AtelierDetail";
 import { snoozeUntil } from "@/lib/settings";
 import { betaalTekst, declareerTekst, schoneActie, veiligheidsActie } from "@/lib/actie-tekst";
+import { cardTier } from "@/lib/agent/focus-tab";
 import { haalHandtekening, handtekeningUitCache } from "@/lib/handtekening";
 import { AnimatePresence, motion } from "framer-motion";
 
@@ -179,7 +180,7 @@ function Panel({item,onDraft,onUpdate,onRemove,onTerug}:Events & {item:MailAsses
         <button onClick={()=>change("Verwijderen",{},"trash")}>Verwijderen</button>
       </>}
       <details><summary>Meer</summary>
-        <button onClick={()=>change("Snooze tot morgen",{snoozedUntil:snoozeUntil("1 day")})}>Snooze tot morgen</button>
+        <button onClick={()=>change("Snooze tot morgen",{snoozedUntil:snoozeUntil("1 day"),snoozedTier:snoozeTierVoor(item)})}>Snooze tot morgen</button>
         <button onClick={()=>change(item.savedAt ? "Terugzetten" : "Apartzetten",{saved:!item.savedAt})}>{item.savedAt ? "Terugzetten" : "Apartzetten"}</button>
         {parts.filter(p=>!p.inline).map(p=><a key={p.part} download={p.name} href={partUrl(id,p.part)}>Download {p.name}</a>)}
         {item.scanFilePath && <a download={item.scanFileName} href={`/api/scan/${encodeURIComponent(item.conversationId)}/file`}>Download</a>}
@@ -278,6 +279,20 @@ function ConceptVak({item, onUpdate}:{item:MailAssessment; onUpdate?:(item:MailA
   </section>;
 }
 
+/** De datum waarop de mail binnenkwam, kort: "27 nov 2026". */
+function ontvangenLabel(iso: string): string {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return "";
+  return d.toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" });
+}
+
+/** Snoozen zet een kaart één focus-tab lager, net als in de oude kaartenweergave.
+    In "Hoeft niet" blijft hij in die tab, maar verdwijnt hij een dag uit beeld. */
+function snoozeTierVoor(item: MailAssessment): "later" | "info" {
+  const tier = cardTier(item, Date.now());
+  return tier === "urgent" ? "later" : "info";
+}
+
 function deadlineLabel(value:string) {
   const date = new Date(value.slice(0,10) + "T12:00:00");
   if (!Number.isFinite(date.getTime())) return value;
@@ -288,9 +303,28 @@ function deadlineLabel(value:string) {
   return days === 0 ? "Vandaag" : "Vóór " + date.toLocaleDateString("nl-NL",{day:"numeric",month:"long"});
 }
 
-export function AtelierList({items,empty,onSeen,toonDeadline = true,...events}:Events & {items:MailAssessment[];empty:string;onSeen?:(item:MailAssessment)=>void;toonDeadline?:boolean}) {
+export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = null,statusFor,afzenderKop = false,...events}:Events & {items:MailAssessment[];empty:string;onSeen?:(item:MailAssessment)=>void;toonDeadline?:boolean;openId?:string|null;statusFor?:(item:MailAssessment)=>ReactNode;afzenderKop?:boolean}) {
   const lijstRef = useRef<HTMLDivElement | null>(null);
-  const [open,setOpen] = useState<string|null>(null);
+  const [open,setOpen] = useState<string|null>(openId);
+
+  // Komt de URL met een ?open=… binnen (of wisselt die), dan klapt die kaart
+  // hier open. Handmatig sluiten klapt niet meteen weer open: openId blijft dan
+  // gelijk, dus deze effect draait niet opnieuw.
+  useEffect(() => {
+    if (!openId) return;
+    setOpen(openId);
+  }, [openId]);
+
+  // Breng de opengeklapte kaart in beeld zodra hij gemonteerd is.
+  useEffect(() => {
+    if (!open) return;
+    const el = lijstRef.current?.querySelector<HTMLElement>(`[data-cid="${CSS.escape(open)}"]`);
+    if (!el) return;
+    const timer = window.setTimeout(() => {
+      el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [open]);
   // Ruimte onder de laatste kaart (voor de zwevende knoppen) alleen als de
   // lijst al scrolt: anders zou een korte lijst onnodig scrolbaar worden.
   useEffect(() => {
@@ -322,6 +356,16 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,...events}:E
           "--plak-top",
           extra ? `calc(${extra}${Math.round(kop.getBoundingClientRect().height)}px + 14px)` : `${Math.round(kop.getBoundingClientRect().height) + 14}px`,
         );
+      } else {
+        // Op een gewone pagina met een plakkende tabselector (Verwerkt) plakt
+        // de opengeklapte kaartkop daar netjes onder, niet over de tabs heen.
+        const vak = el.closest<HTMLElement>(".atelier-paneel-lijst")?.parentElement;
+        const tabsWrap = vak?.querySelector<HTMLElement>(".atelier-tabs")?.parentElement;
+        if (tabsWrap && getComputedStyle(tabsWrap).position === "sticky") {
+          const top = Number.parseFloat(getComputedStyle(tabsWrap).top) || 0;
+          const hoogte = tabsWrap.getBoundingClientRect().height;
+          el.style.setProperty("--plak-top", `${Math.round(top + hoogte + 14)}px`);
+        }
       }
       el.classList.remove("atelier-lijst-ruimte");
       const scrolt = scroller.scrollHeight - scroller.clientHeight > 8;
@@ -343,12 +387,13 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,...events}:E
 
   return <div className="atelier-list" ref={lijstRef}>{!items.length && <p className="atelier-leeg-melding"><span>{empty}</span></p>}<AnimatePresence initial={false}>{items.map(item => {
     const expanded = item.conversationId === open;
-    return <motion.article key={item.conversationId} layout="position" initial={false}
+    const statusTekst = statusFor ? statusFor(item) : (declareerTekst(item) ?? veiligheidsActie(item) ?? betaalTekst(item) ?? (schoneActie(item.nextAction) || "Ter informatie"));
+    return <motion.article key={item.conversationId} data-cid={item.conversationId} layout="position" initial={false}
       exit={{opacity:0,height:0,marginBottom:0,overflow:"hidden"}}
-      transition={{duration:0.22,ease:"easeOut"}}><button className="atelier-summary" aria-expanded={expanded}
+      transition={{duration:0.22,ease:"easeOut"}}><button className={`atelier-summary${afzenderKop ? " afzender-kop" : ""}`} aria-expanded={expanded}
       onClick={()=>{setOpen(expanded ? null : item.conversationId);if (!expanded) onSeen?.(item);}}>
-      <span className="atelier-copy"><small>{item.from}</small><strong>{declareerTekst(item) ?? veiligheidsActie(item) ?? betaalTekst(item) ?? (schoneActie(item.nextAction) || "Ter informatie")}</strong><span>{item.shortSubject || item.subject}</span></span><span className="atelier-status">
-      
+      <span className="atelier-copy">{afzenderKop ? <><small className="atelier-kop-datum">{ontvangenLabel(item.receivedAt)}</small><strong>{item.from}</strong></> : <><small>{item.from}</small><strong>{statusTekst}</strong></>}<span>{item.shortSubject || item.subject}</span></span><span className="atelier-status">
+      {afzenderKop ? <small className="atelier-kop-status">{statusTekst}</small> : null}
       {item.draftReply?.trim() && !item.sentAt && <small className="atelier-badge">Concept gemaakt</small>}
       {toonDeadline && item.deadline && <small className={deadlineLabel(item.deadline).endsWith("verlopen") ? "atelier-late" : undefined}>{deadlineLabel(item.deadline)}</small>}</span><span aria-hidden="true" className="atelier-chevron"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6.5 8 10.5 12 6.5" /></svg></span>
     </button>{expanded && <Panel item={item} {...events}/>}</motion.article>;

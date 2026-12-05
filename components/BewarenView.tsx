@@ -9,16 +9,16 @@ import { PAGINA_VAK } from "@/lib/page-layout";
 import { AtelierList } from "./AtelierList";
 import { useApp } from "./AppProvider";
 
-export function BewarenView() {
+export function BewarenView({ openId = null }: { openId?: string | null }) {
   return (
     <div className={PAGINA_VAK}>
-      <BewaarLijst />
+      <BewaarLijst openId={openId} />
     </div>
   );
 }
 
 /** De lijst met maandgroepen, zodat de Focus-pagina hem ook kan tonen. */
-export function BewaarLijst() {
+export function BewaarLijst({ openId = null }: { openId?: string | null }) {
   const inbox = useInbox();
   const { settings } = useApp();
   const [selected, setSelected] = useState<MailAssessment | null>(null);
@@ -67,7 +67,7 @@ export function BewaarLijst() {
           ) : groups.map((group) => (
             <section key={group.key} className="atelier-maandgroep">
               <h2 className="atelier-maand">{group.label}</h2>
-              <AtelierList items={group.items} empty="" toonDeadline={false}
+              <AtelierList items={group.items} empty="" toonDeadline={false} openId={openId}
                 onDraft={(item) => setSelected(item)} onUpdate={inbox.updateItem} onRemove={inbox.removeItem} onTerug={inbox.herstelItem} />
             </section>
           ))}

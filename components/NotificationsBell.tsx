@@ -13,10 +13,9 @@ import {
   setWantedOnThisDevice,
   wantedOnThisDevice,
 } from "@/lib/desktop-notify";
-import { timeZoneOf } from "./AgentInbox";
-import { focusTabFor, InboxModal } from "./InboxGrid";
-import { setFocusTab } from "@/lib/focus-tab";
+import { focusTabFor } from "./InboxGrid";
 import { useApp } from "./AppProvider";
+import { useOpenGesprek } from "@/lib/open-gesprek";
 import type { MailAssessment } from "@/lib/agent/types";
 
 /**
@@ -61,18 +60,20 @@ function focusLabel(item: MailAssessment): string {
   }
 }
 
+/** Is deze mail op dit moment gesnoozed? */
+function isSnoozed(item: MailAssessment): boolean {
+  if (!item.snoozedUntil) return false;
+  const end = Date.parse(item.snoozedUntil);
+  return Number.isFinite(end) && end > Date.now();
+}
+
 export function NotificationsBell({
   items,
   newItems = [],
   recent = [],
   ongelezenIds = [],
-  onToggleHandled,
-  onDeclare,
   onOpenNewItem,
   onMarkAllNewRead,
-  onRemoveItem,
-  onReloadInbox,
-  onInboxError,
 }: {
   items: MailAssessment[];
   newItems?: MailAssessment[];
@@ -80,13 +81,8 @@ export function NotificationsBell({
   recent?: { item: MailAssessment; uitkomst: string; at: string }[];
   /** Ongelezen gesprekken: open of gesloten enveloppe in de lijst. */
   ongelezenIds?: string[];
-  onToggleHandled: (item: MailAssessment) => void;
-  onDeclare: (item: MailAssessment, declaration: "none" | "pending" | "declared") => void;
   onOpenNewItem?: (item: MailAssessment) => void;
   onMarkAllNewRead?: () => void;
-  onRemoveItem?: (conversationId: string) => void;
-  onReloadInbox?: () => void;
-  onInboxError?: (message: string) => void;
 }) {
   const { settings } = useApp();
   const atelier = settings.skin === "dashboard";
@@ -104,7 +100,14 @@ export function NotificationsBell({
   const knopRef = useRef<HTMLButtonElement | null>(null);
   /** Positie van het paneel: rechts tegen de kantlijn, pijl onder het icoon. */
   const [plaats, setPlaat] = useState<{ top: number; right: number; pijl: number; breedte: number } | null>(null);
-  const [selected, setSelected] = useState<MailAssessment | null>(null);
+  const openGesprek = useOpenGesprek();
+  /** Open een melding waar de mail nu ook staat; niet in een popup. */
+  function openItem(item: MailAssessment) {
+    setOpen(false);
+    sluitPagina();
+    onOpenNewItem?.(item); // markeert het bericht als gelezen
+    openGesprek(item); // navigeert naar focus / bewaard / verwerkt
+  }
   const [desktop, setDesktop] = useState<NotificationPermission | "unsupported">("default");
   const [desktopWanted, setDesktopWanted] = useState(false);
 
@@ -291,13 +294,7 @@ export function NotificationsBell({
                     <li key={item.conversationId} className="border-t border-black/25 dark:border-[var(--line)]">
                       <button
                         type="button"
-                        onClick={() => {
-                          setOpen(false);
-                          // Land on the tab that holds this card and open it.
-                          setFocusTab(focusTabFor(item));
-                          setSelected(item);
-                          onOpenNewItem?.(item);
-                        }}
+                        onClick={() => openItem(item)}
                         className="focus-ring w-full rounded-lg px-3 py-2 text-left transition-colors hover:bg-black/[0.045] dark:hover:bg-white/10"
                       >
                         <span className="flex w-full items-start gap-2.5">
@@ -309,7 +306,7 @@ export function NotificationsBell({
                               </span>
                               <span className="flex shrink-0 items-center gap-1 text-[13px] font-medium text-[var(--faint)]">
                                 <NavIcon name="home" active={false} size={12} stroke={2.2} />
-                                {focusLabel(item)}
+                                {isSnoozed(item) ? "Snoozed" : focusLabel(item)}
                               </span>
                             </span>
                             <span className="block truncate text-[14px] text-[var(--muted)]">{item.subject}</span>
@@ -330,10 +327,7 @@ export function NotificationsBell({
                     <li key={item.conversationId} className="border-t border-black/55 dark:border-[var(--line)]">
                       <button
                         type="button"
-                        onClick={() => {
-                          setSelected(item);
-                          setOpen(false);
-                        }}
+                        onClick={() => openItem(item)}
                         className="focus-ring w-full rounded-lg px-3 py-2 text-left transition-colors hover:bg-black/[0.045] dark:hover:bg-white/10"
                       >
                         <span className="flex w-full items-start gap-2.5">
@@ -345,7 +339,7 @@ export function NotificationsBell({
                               </span>
                               <span className="flex shrink-0 items-center gap-1 text-[13px] font-medium text-[var(--faint)]">
                                 <NavIcon name="home" active={false} size={12} stroke={2.2} />
-                                {focusLabel(item)}
+                                {isSnoozed(item) ? "Snoozed" : focusLabel(item)}
                               </span>
                             </span>
                             <span className="block truncate text-[14px] text-[var(--muted)]">{item.subject}</span>
@@ -365,6 +359,7 @@ export function NotificationsBell({
                 </p>
                 <ul>
                   {recent.map(({ item, uitkomst }) => {
+                    const label = isSnoozed(item) ? "Snoozed" : uitkomst;
                     const inhoud = (
                       <span className="flex min-w-0 flex-1 items-start gap-2.5">
                       <Enveloppe ongelezen={ongelezen.has(item.conversationId) && uitkomst !== "Verwijderd"} scan={item.source === "scan"} />
@@ -373,10 +368,10 @@ export function NotificationsBell({
                           <span className="min-w-0 truncate text-[15px] font-medium text-[var(--faint)] max-md:text-[15px]">
                             {item.from}
                           </span>
-                          {isFocusLabel(uitkomst) ? (
+                          {isFocusLabel(label) ? (
                             <span className="flex shrink-0 items-center gap-1 text-[13px] text-[var(--faint)] max-md:text-[12px]">
                               <NavIcon name="home" active={false} size={12} stroke={2.2} />
-                              {uitkomst}
+                              {label}
                             </span>
                           ) : null}
                         </span>
@@ -390,7 +385,7 @@ export function NotificationsBell({
                           {/* Vaste kolombreedte: de fade van het onderwerp houdt
                               zo op dezelfde plek en de status staat in een kolom. */}
                           <span className="w-[112px] shrink-0 whitespace-nowrap text-right text-[13px] text-[var(--faint)] max-md:w-[102px] max-md:text-[12px]">
-                            {isFocusLabel(uitkomst) ? null : `→ ${uitkomst}`}
+                            {isFocusLabel(label) ? null : `→ ${label}`}
                           </span>
                         </span>
                       </span>
@@ -405,10 +400,7 @@ export function NotificationsBell({
                         ) : (
                           <button
                             type="button"
-                            onClick={() => {
-                              setSelected(item);
-                              setOpen(false);
-                            }}
+                            onClick={() => openItem(item)}
                             className="focus-ring flex w-full items-baseline justify-between gap-3 rounded-lg px-3 py-2 text-left"
                           >
                             {inhoud}
@@ -530,13 +522,7 @@ export function NotificationsBell({
                         <button
                           key={item.conversationId}
                           type="button"
-                          onClick={() => {
-                            // De mail opent bovenop de notificaties; pas bij
-                            // sluiten kom je terug in het venster.
-                            setFocusTab(focusTabFor(item));
-                            setSelected(item);
-                            onOpenNewItem?.(item);
-                          }}
+                          onClick={() => openItem(item)}
                           className="focus-ring flex w-full flex-col gap-0.5 py-3 text-left"
                         >
                           <span className="flex w-full items-start gap-2.5">
@@ -546,7 +532,7 @@ export function NotificationsBell({
                                 <span className="min-w-0 truncate text-[15px] font-semibold text-[var(--ink)]">{item.from}</span>
                                 <span className="flex shrink-0 items-center gap-1 text-[12px] font-medium text-[var(--faint)]">
                                   <NavIcon name="home" active={false} size={12} stroke={2.2} />
-                                  {focusLabel(item)}
+                                  {isSnoozed(item) ? "Snoozed" : focusLabel(item)}
                                 </span>
                               </span>
                               <span className="block truncate text-[13px] text-[var(--muted)]">{item.subject}</span>
@@ -568,7 +554,7 @@ export function NotificationsBell({
                         <button
                           key={item.conversationId}
                           type="button"
-                          onClick={() => setSelected(item)}
+                          onClick={() => openItem(item)}
                           className="focus-ring flex w-full flex-col gap-0.5 py-3 text-left"
                         >
                           <span className="flex w-full items-start gap-2.5">
@@ -578,7 +564,7 @@ export function NotificationsBell({
                                 <span className="min-w-0 truncate text-[15px] font-semibold text-[var(--ink)]">{item.from}</span>
                                 <span className="flex shrink-0 items-center gap-1 text-[12px] font-medium text-[var(--faint)]">
                                   <NavIcon name="home" active={false} size={12} stroke={2.2} />
-                                  {focusLabel(item)}
+                                  {isSnoozed(item) ? "Snoozed" : focusLabel(item)}
                                 </span>
                               </span>
                               <span className="block truncate text-[13px] text-[var(--muted)]">{item.subject}</span>
@@ -597,16 +583,17 @@ export function NotificationsBell({
                     </p>
                     <div className="divide-y divide-[var(--line)]">
                       {recent.map(({ item, uitkomst }) => {
+                        const label = isSnoozed(item) ? "Snoozed" : uitkomst;
                         const inhoud = (
                           <span className="flex min-w-0 flex-1 items-start gap-2.5">
                       <Enveloppe ongelezen={ongelezen.has(item.conversationId) && uitkomst !== "Verwijderd"} scan={item.source === "scan"} />
                       <span className="flex min-w-0 flex-1 flex-col">
                             <span className="flex min-w-0 items-baseline justify-between gap-3">
                               <span className="min-w-0 truncate text-[15px] font-medium text-[var(--faint)]">{item.from}</span>
-                              {isFocusLabel(uitkomst) ? (
+                              {isFocusLabel(label) ? (
                                 <span className="flex shrink-0 items-center gap-1 text-[12px] text-[var(--faint)]">
                                   <NavIcon name="home" active={false} size={12} stroke={2.2} />
-                                  {uitkomst}
+                                  {label}
                                 </span>
                               ) : null}
                             </span>
@@ -619,7 +606,7 @@ export function NotificationsBell({
                               </span>
                               {/* Vaste kolombreedte: fade op vaste plek, status in een kolom. */}
                               <span className="w-[102px] shrink-0 whitespace-nowrap text-right text-[12px] text-[var(--faint)]">
-                                {isFocusLabel(uitkomst) ? null : `→ ${uitkomst}`}
+                                {isFocusLabel(label) ? null : `→ ${label}`}
                               </span>
                             </span>
                           </span>
@@ -636,7 +623,7 @@ export function NotificationsBell({
                           <button
                             key={item.conversationId}
                             type="button"
-                            onClick={() => setSelected(item)}
+                            onClick={() => openItem(item)}
                             className="focus-ring flex w-full items-baseline justify-between gap-3 py-3 text-left"
                           >
                             {inhoud}
@@ -663,20 +650,6 @@ export function NotificationsBell({
                 ) : null}
         </div>
       </SchuifPagina>
-
-      {selected ? (
-        <InboxModal
-          item={selected}
-          now={new Date()}
-          timeZone={timeZoneOf()}
-          onClose={() => setSelected(null)}
-          onToggleHandled={onToggleHandled}
-          onDeclare={onDeclare}
-          onRemove={onRemoveItem}
-          onReload={onReloadInbox}
-          onError={onInboxError}
-        />
-      ) : null}
     </div>
   );
 }

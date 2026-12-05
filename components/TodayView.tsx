@@ -132,7 +132,7 @@ function dedupeInvoices(items: MailAssessment[]): MailAssessment[] {
   return out;
 }
 
-export function TodayView() {
+export function TodayView({ openId = null }: { openId?: string | null }) {
   const { setSyncProgress, ready, settings } = useApp();
   const inbox = useInbox();
   // Zelfde telling als de Bewaren-lijst: alles wat een savedAt heeft.
@@ -463,6 +463,7 @@ export function TodayView() {
               onSeen={inbox.openNewItem}
               unreadIds={inbox.unreadIds}
               ongelezenIds={inbox.ongelezenIds}
+              openId={openId}
             />
 
             <LegacyLoopsCard />
@@ -553,7 +554,7 @@ export function TodayView() {
             </button>
           </div>
         }>
-        <BewaarLijst />
+        <BewaarLijst openId={openId} />
       </SchuifPagina>
 
       {/* Mobiel: een zwart lipje aan de rechterrand, zoals iOS een beeld-in-beeld

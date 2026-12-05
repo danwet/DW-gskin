@@ -827,8 +827,8 @@ export function InstellingenView() {
       }
       case "verwerkt":
         return (
-          <Scherm titel="Verwerkt" onTerug={terug}>
-            <VerwerkteLijst />
+          <Scherm titel="Verwerkt" onTerug={terug} zonderKopMarge>
+            <VerwerkteLijst plakkerig plakTop="calc(var(--bovenmarge, 0px) + var(--atelier-topbalk, 0px) + 14px + var(--scherm-kop-hoogte, 64px))" />
           </Scherm>
         );
       case "status-metric": {
@@ -957,13 +957,14 @@ export function InstellingenView() {
 }
 
 /** Kop van een ingeschoven scherm: glazen terugknop links, titel ernaast. */
-function Scherm({ titel, onTerug, children }: { titel: string; onTerug: () => void; children: React.ReactNode }) {
+function Scherm({ titel, onTerug, children, zonderKopMarge = false }: { titel: string; onTerug: () => void; children: React.ReactNode; zonderKopMarge?: boolean }) {
   return (
     <>
-      <SchermKop titel={titel} onTerug={onTerug} />
+      <SchermKop titel={titel} onTerug={onTerug} plakMarge={14} plakTop="calc(var(--bovenmarge, 0px) + var(--atelier-topbalk, 0px) + 14px)" />
       {/* Zelfde ruimte onder de kop als de losse rechterpagina's, zodat de
-          eerste regel niet in de fade hangt. */}
-      <div className="mt-[19px] md:mt-[34px]">{children}</div>
+          eerste regel niet in de fade hangt. Op Verwerkt staat de tabselector
+          direct onder de kop. */}
+      <div className={zonderKopMarge ? "" : "mt-[19px] md:mt-[34px]"}>{children}</div>
     </>
   );
 }

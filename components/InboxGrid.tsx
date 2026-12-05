@@ -95,6 +95,7 @@ export function InboxGrid({
   onSeen,
   unreadIds,
   ongelezenIds,
+  openId = null,
 }: {
   items: MailAssessment[];
   infoItems: MailAssessment[];
@@ -118,12 +119,22 @@ export function InboxGrid({
   unreadIds?: string[];
   /** Ongelezen gesprekken, voor de open/gesloten enveloppe in de mobiele lijst. */
   ongelezenIds?: string[];
+  /** Kaart die al opengeklapt moet staan (via ?open=…). */
+  openId?: string | null;
 }) {
   const { settings } = useApp();
   const [selected, setSelected] = useState<MailAssessment | null>(null);
 
   // A notification in the header asks for a tab; nothing else needs to know.
   useEffect(() => subscribeFocusTab((tab) => setActiveTab(tab)), []);
+
+  // Met ?open=… moet de focuspagina zelf de juiste tab kiezen, ook als je vanaf
+  // een ander scherm navigeert en de bel de tab nog niet kon zetten.
+  useEffect(() => {
+    if (!openId) return;
+    const item = [...items, ...infoItems, ...declareItems].find((entry) => entry.conversationId === openId);
+    if (item) setActiveTab(focusTabFor(item));
+  }, [openId, items, infoItems, declareItems]);
   // Trash straight from the card, without opening it.
   const trashFromCard = (item: MailAssessment) => {
     onRemove?.(item.conversationId, "trash");
@@ -768,7 +779,7 @@ export function InboxGrid({
       );
     }
     return <AtelierList key={id} items={cards} empty={leegBericht(id)} onSeen={onSeen} toonDeadline={id !== "declare"}
-      onDraft={setSelected} onRemove={onRemove} onTerug={onTerug} onUpdate={onUpdate} />;
+      onDraft={setSelected} onRemove={onRemove} onTerug={onTerug} onUpdate={onUpdate} openId={openId} />;
   };
 
   /** Inhoud van de mobiele pagina (de lijst, of de lege staat). */
@@ -918,7 +929,7 @@ export function InboxGrid({
             onClick={() => setActiveTab(tab.id)}>{tab.label} <small>{tab.count}</small></button>)}</div>
           {loading ? <p className="atelier-laden"><span>Berichten laden…</span></p> : error ? <p role="alert" className="atelier-laden"><span>{error}</span></p> :
             <AtelierList key={activeTab} items={activeCards} empty={leegBericht(activeTab)} onSeen={onSeen} toonDeadline={activeTab !== "declare"}
-              onDraft={setSelected} onRemove={onRemove} onTerug={onTerug} onUpdate={onUpdate} />}
+              onDraft={setSelected} onRemove={onRemove} onTerug={onTerug} onUpdate={onUpdate} openId={openId} />}
         </div>
         <div className="atelier-mobiel-vlak md:hidden">
           <div className="atelier-tabs atelier-tabs-plak">{tabs.map(tab => <button key={tab.id} aria-pressed={tab.id === activeTab}
