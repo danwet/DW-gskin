@@ -267,7 +267,7 @@ function geenActie(text: string | undefined): boolean {
 
 export function normalizeNextAction(nextAction: string, invoiceAmount?: number | null): string {
   const text = (nextAction ?? "").trim();
-  if (!text) return "Bekijk deze mail.";
+  if (!text) return "Bekijk deze mail";
   if (invoiceAmount != null) return text;
   const cleaned = text
     .replace(/\s*(?:€|eur)\s*\d[\d.,]*/gi, "")
@@ -460,8 +460,8 @@ export function buildAssessment(
       // 'Geen actie' kan niet samengaan met werk dat bij jou ligt.
       normalizeNextAction(
         geenActie(draft.nextAction) && draft.classification !== "info" && draft.classification !== "waiting"
-          ? "Beoordeel deze mail."
-          : draft.nextAction || "Bekijk deze mail.",
+          ? "Beoordeel deze mail"
+          : draft.nextAction || "Bekijk deze mail",
         invoice?.amount,
       ),
       invoice?.amount,

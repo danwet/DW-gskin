@@ -86,13 +86,16 @@ export function invoiceDocument(item:MailAssessment, blocks:string[] = [], previ
     if (totaalCall) sections.push(totaalCall);
   }
 
-  const nodes = ["Acties()"];
+  const nodes:string[] = [];
+  nodes.push("Factuur(" + args(preview.supplier || supplier,preview.number || inv.invoiceNumber,preview.date || inv.invoiceDate,preview.due || inv.dueDate,boete ? "Bekeuring" : "Factuur") + ", [" + sections.join(", ") + "])");
+  // De betaalgegevens horen onder de factuurpreview, niet erboven.
   if (!item.paidAt && !item.handledByUser && inv.paymentStatus !== "paid_confirmed" && (!item.declaration || item.declaration === "none")) {
     const reason = !inv.iban ? "IBAN ontbreekt." : !isValidIban(inv.iban) ? "IBAN is ongeldig." :
       !inv.amount || inv.amount <= 0 ? "Positief betaalbedrag ontbreekt." : currency !== "EUR" ? "Eurovaluta niet bevestigd." : !supplier ? "Ontvanger ontbreekt." : "";
     const payload = reason ? "" : generateEPCQRString({id:item.conversationId,recipient_name:supplier,iban:inv.iban!,amount:inv.amount!,reference:reference || ""});
     nodes.push("Betaling(" + args(money(inv.amount),supplier,reference,payload,reason && "Geen betaal-QR. " + reason) + ")");
   }
-  nodes.push("Factuur(" + args(preview.supplier || supplier,preview.number || inv.invoiceNumber,preview.date || inv.invoiceDate,preview.due || inv.dueDate,boete ? "Bekeuring" : "Factuur") + ", [" + sections.join(", ") + "])");
+  // De actieknoppen horen onder de preview.
+  nodes.push("Acties()");
   return "root = Bericht([" + nodes.join(", ") + "])";
 }

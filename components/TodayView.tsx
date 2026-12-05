@@ -465,7 +465,14 @@ export function TodayView() {
             />
 
             <LegacyLoopsCard />
-            {settings.skin === "dashboard" && <button className="atelier-aside-button" onClick={()=>setApartOpen(true)}>Apartgezet&nbsp; {aantalBewaard}</button>}
+            {settings.skin === "dashboard" && <button className="atelier-aside-button" onClick={()=>setApartOpen(true)}>
+              {/* Zelfde diagonale pijltje als de knop in de kaarten-weergave. */}
+              <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M11.5 4.5 5.5 10.5" />
+                <path d="M10.5 10.5H5.5V5.5" />
+              </svg>
+              Apartgezet <small className="atelier-aside-teller">{aantalBewaard}</small>
+            </button>}
           </div>
         </div>
         {/* Desktop: de kolom rechts. Mobiel: diezelfde inhoud achter het lipje. */}

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { detectLanguage, type MailLanguage } from "../language";
+import { htmlToText } from "../gmail/html";
 import { isShipmentRelated } from "./shipment";
 import { invoiceDetails } from "../scan/invoice-details";
 import type { AgentClassification, InboundMessage, PaymentStatus, PurchaseInfo } from "./types";
@@ -201,6 +202,9 @@ const INSTRUCTION_LINES = [
   "shortSubject keeps the language of the original subject: an English mail keeps an English short subject, a Dutch mail stays Dutch. The other fields stay Dutch as instructed above.",
   "A fine (bekeuring, CJIB, beschikking, boete) is never described by its case number: the number means nothing to the user. Name the licence plate and what the fine was for, like 'Bekeuring 92KFS7, telefoon in hand'. Use that shape for shortSubject too, and keep nextAction short without repeating the word: 'Betaal €449'. Keep the plate in the invoice object when it is printed.",
   "What this user cares about, judge everything from that: money that is due or about to be taken, a deadline, someone waiting on an answer, a subscription or trial that renews, expires or is cancelled (a surprise charge is the worst outcome), and contracts or documents to sign. Say in shortSubject, nextAction, priorityReason and impact which thing it is and what is at stake — never a generic phrase that could belong to any mail.",
+  "A mail that offers a decision window — you may change, cancel or adjust something until a stated closing date ('aanpassen kan tot en met 31 december', 'opzeggen vóór 1 januari', 'wijzig je polis vóór 15 december') — is NEVER info and never 'Geen actie'. The user must decide before that date or the option lapses. Return action_needed, put that closing date in deadline and name the decision in nextAction ('Beoordeel premie', 'Controleer polis', 'Beoordeel abonnement'), even when the mail mainly reports a price, a confirmation or a renewal.",
+  "The yearly health-insurance premium overview is exactly such a decision: a mail such as 'Uw zorgpremie in 2027 is …' with 'Wilt u iets aanpassen in de basisverzekering? Dat kan tot en met 31 december 2026' is action_needed with deadline 2026-12-31 and nextAction 'Beoordeel premie'. It is never hoeft_niet: after that closing date the user cannot change the policy for the whole following year, which is exactly what this user cares about.",
+  "tier for a decision window: 'mag' while the closing date is more than about a week away, 'moet' when it is within a week — but never 'hoeft_niet' when a real option, money or a change deadline would lapse.",
   "For an invoice the short subject must contain the invoice number, because that is how the user finds the invoice back later: for example 'Factuur 26134502'. Leave the supplier out of it — that is the sender and the card already shows it. An invoice without its number is useless in the archive.",
   "This applies to every kind of mail, newsletters and purely informational mail included: a long subject there also gets a short version, so no card shows a subject that does not fit on two lines.",
   "Never shorten a person's name: tussenvoegsels such as 'van', 'van de', 'de', 'der', 'ten' and 'ter' belong to the surname, so 'Van de Wetering' stays whole. Shortening the mail subject never shortens names.",
@@ -362,9 +366,21 @@ function normalizeShipment(value: unknown): ShipmentDraft | null {
   return { isShipment: true, shop, carrier, orderNumber, tracking, status };
 }
 
+/**
+ * De tekst die het model leest. De platte tekstpart is bij veel mails afgekapt
+ * (de datum of het besluit staat dan alleen in de HTML); daarom vullen we aan
+ * met de HTML-tekst zodra die meer bevat.
+ */
+function berichtTekst(message: InboundMessage): string {
+  const plat = (message.body ?? "").trim();
+  const html = message.bodyHtml ? htmlToText(message.bodyHtml) : "";
+  const tekst = html && (plat.length < 400 || html.length > plat.length * 1.5) ? html : plat || html;
+  return tekst.slice(0, 12000);
+}
+
 function conversationText(messages: InboundMessage[]): string {
   return messages
-    .map((m) => `From: ${m.from} <${m.fromEmail}>\nSubject: ${m.subject}\n${m.snippet}\n${m.body ?? ""}`)
+    .map((m) => `From: ${m.from} <${m.fromEmail}>\nSubject: ${m.subject}\n${m.snippet}\n${berichtTekst(m)}`)
     .join("\n\n");
 }
 

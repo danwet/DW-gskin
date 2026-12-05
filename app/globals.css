@@ -1706,6 +1706,7 @@ button.menubalk-tab {
 .atelier-hero button {grid-column:3}
 .atelier-hero:before {content:"";position:absolute;z-index:-1;left:35%;right:var(--atelier-gutter);top:13%;height:74%;background:url("/atelier-lijnen.svg") center/100% 100% no-repeat;opacity:.42;mask-image:linear-gradient(90deg,transparent,#0002 8%,#0009 27%,#000 55%,#000c 82%,transparent);-webkit-mask-image:linear-gradient(90deg,transparent,#0002 8%,#0009 27%,#000 55%,#000c 82%,transparent)}
 .atelier-hero button,.atelier-actions :is(button,a,summary),.atelier-aside-button {display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:5px 12px;border:1px solid var(--atelier-line);border-radius:20px;background:var(--atelier-paper);font:600 13px/1.3 "Avenir Next",sans-serif;cursor:pointer}
+.atelier-aside-button .atelier-aside-teller {margin-left:2px;font-weight:400}
 .atelier .pagina-vak:has(.atelier-columns) {padding-top:0}
 .atelier-tabs,.atelier-actions {display:flex;align-items:center;gap:6px}
 .atelier-tabs {border-bottom:1px solid var(--atelier-line);margin-bottom:13px;gap:clamp(12px,2.2vw,32px);overflow:auto}
@@ -1721,8 +1722,9 @@ button.menubalk-tab {
 .atelier-status {justify-items:end;gap:7px}
 .atelier-badge {border:1px solid var(--atelier-line);border-radius:6px;padding:3px 8px;color:var(--atelier-accent)}
 .atelier-summary[aria-expanded=true] .atelier-chevron {transform:rotate(180deg)}
-.atelier-detail {padding:16px 21px;border-top:1px solid var(--atelier-line)}
-.atelier-actions {flex-wrap:wrap;margin-bottom:15px}
+.atelier-detail {padding:16px 21px 8px;border-top:1px solid var(--atelier-line)}
+.atelier-actions {flex-wrap:wrap;margin:20px 0 7px;padding:0;border:0;min-width:0;align-items:center}
+.atelier-actions>* {align-self:center}
 .atelier-actions details {margin-left:auto}
 /* Eenmaal open verdwijnt "Meer" zelf: de extra knoppen schuiven op dezelfde
    regel als de gewone knoppen, rechts uitgelijnd. */
@@ -1740,6 +1742,10 @@ button.menubalk-tab {
 .atelier-payment figure svg {background:white;border-radius:6px;border:1px solid var(--atelier-line)}
 .atelier-original summary {cursor:pointer;font-size:13px;font-weight:600}
 .atelier-invoice {background:var(--atelier-paper);margin:14px auto 0;padding:clamp(18px,3vw,44px);max-width:840px;border-top:4px solid var(--atelier-accent);box-shadow:0 4px 16px #3333440b}
+/* De betaalgegevens horen vast aan de factuurpreview: samen één kaart, zonder
+   dubbele lijn of knip ertussen. */
+.atelier-detail .atelier-invoice:has(+ .atelier-payment) {border-bottom-left-radius:0;border-bottom-right-radius:0;box-shadow:none}
+.atelier-detail .atelier-invoice + .atelier-payment {margin-top:0;border-top:0;border-top-left-radius:0;border-top-right-radius:0;box-shadow:0 4px 16px #3333440b}
 .atelier-invoice header {display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;padding-bottom:24px;border-bottom:1px solid var(--atelier-line)}
 .atelier-invoice header small {font-size:14px;font-weight:600}
 .atelier-invoice dl>div,.atelier-invoice footer p {display:flex;justify-content:space-between;gap:20px;font-size:13px;margin:4px 0}
@@ -1758,7 +1764,7 @@ button.menubalk-tab {
 .atelier-fine dt {color:var(--atelier-muted)}
 .atelier-fine dd {margin:0;font-weight:600;text-align:right;max-width:70%}
 @media(min-width:1024px) {
-  .atelier .atelier-columns {grid-template-columns:minmax(0,3.55fr) minmax(0,1fr);gap:3vw}
+  .atelier .atelier-columns {grid-template-columns:minmax(0,1fr) 360px;gap:clamp(24px,2.6vw,48px)}
   .atelier-columns>div:first-child {grid-column:auto}
   .atelier-columns>div:last-child h2 {font:normal 29px/1.15 Georgia,serif;letter-spacing:-.045em}
 /* Scannen: dezelfde kaart en hetzelfde sleepvak als de mockup. */
@@ -1810,7 +1816,7 @@ button.menubalk-tab {
   .atelier-summary {grid-template-columns:minmax(0,1fr) 14px;padding:14px;gap:5px}
   .atelier-status {grid-column:1;justify-items:start}.atelier-status:empty {display:none}
   .atelier-chevron {grid-column:2;grid-row:1/3}
-  .atelier-detail {padding:14px}.atelier-payment {flex-wrap:wrap;padding:14px}
+  .atelier-detail {padding:14px 14px 7px}.atelier-payment {flex-wrap:wrap;padding:14px}
 }
 .atelier-source {margin-top:24px;padding-top:16px;border-top:1px solid var(--atelier-line)}
 .atelier-source>small {display:block;color:var(--atelier-muted);margin-bottom:10px}

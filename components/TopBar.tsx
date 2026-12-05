@@ -10,7 +10,7 @@ import { WeatherChip } from "./WeatherChip";
  * Notification, undo, sync and weather. It lives in the shell so it sits at the
  * same spot on every page; the page that owns the inbox publishes the data.
  */
-export function TopBar() {
+export function TopBar({ atelier = false }: { atelier?: boolean } = {}) {
   const { topBar } = useApp();
   const router = useRouter();
   // Op schermen zonder inbox (zoals Uploaden) haalt de bel zelf de berichten op,
@@ -23,7 +23,7 @@ export function TopBar() {
       {/* Eén glas-eiland met het belletje; undo en sync zitten er niet meer in.
           Geen padding hier: de belknop zelf vult het eiland, zodat het hele
           zichtbare vlak klikbaar is. */}
-      <div className="glas-balk mx-auto flex items-center rounded-full">
+      <div className={atelier ? "flex items-center" : "glas-balk mx-auto flex items-center rounded-full"}>
         <NotificationsBell
           items={topBar ? topBar.missedItems : eigen.gemist}
           newItems={topBar ? topBar.newItems : eigen.nieuw}
@@ -78,7 +78,7 @@ export function TopBar() {
 
       {/* Op een telefoon is er naast het eiland geen ruimte voor het weer. */}
       <div className="hidden sm:block">
-        <WeatherChip />
+        <WeatherChip atelier={atelier} />
       </div>
     </div>
   );

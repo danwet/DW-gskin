@@ -119,27 +119,32 @@ export function AppointmentDialog({
   const [error, setError] = useState<string | null>(null);
   const [askScope, setAskScope] = useState(false);
 
-  // Een bestaande locatie is losse tekst; zoek er coördinaten bij voor de kaart.
+  // Zoek bij de (getypte of bestaande) locatie coördinaten, zodat er een
+  // kaartje verschijnt — ook als je zelf een adres intypt zonder suggestie te
+  // kiezen.
   useEffect(() => {
-    const address = (event?.location ?? "").trim();
-    if (address.length < 3) return;
+    const adres = location.trim();
+    if (adres.length < 3) return;
     let alive = true;
-    void (async () => {
-      try {
-        const response = await fetch(`/api/calendar/place?q=${encodeURIComponent(address)}`, { cache: "no-store" });
-        const data = (await response.json()) as { places?: { label: string; lat: number | null; lon: number | null }[] };
-        const first = data.places?.[0];
-        if (alive && first && typeof first.lat === "number" && typeof first.lon === "number") {
-          setCoords({ lat: first.lat, lon: first.lon, label: first.label });
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const response = await fetch(`/api/calendar/place?q=${encodeURIComponent(adres)}`, { cache: "no-store" });
+          const data = (await response.json()) as { places?: { label: string; lat: number | null; lon: number | null }[] };
+          const first = data.places?.[0];
+          if (alive && first && typeof first.lat === "number" && typeof first.lon === "number") {
+            setCoords({ lat: first.lat, lon: first.lon, label: first.label });
+          }
+        } catch {
+          // Zonder coördinaten blijft het gewoon een tekstveld.
         }
-      } catch {
-        // Zonder coördinaten blijft het gewoon een tekstveld.
-      }
-    })();
+      })();
+    }, 400);
     return () => {
       alive = false;
+      window.clearTimeout(timer);
     };
-  }, [event?.location]);
+  }, [location]);
 
   useEffect(() => {
     let alive = true;
@@ -240,7 +245,7 @@ export function AppointmentDialog({
       open
       onOpenChange={(open) => !open && onClose()}
       title={editing ? "Afspraak" : "Nieuwe afspraak"}
-      vasteHoogte
+      opInhoud
       voet={
         <div className="flex w-full flex-col items-center gap-2">
           {readOnly ? <p className="t-meta text-center text-ink-muted">Deze agenda is alleen-lezen.</p> : null}

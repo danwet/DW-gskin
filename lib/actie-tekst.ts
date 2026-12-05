@@ -16,6 +16,14 @@ const BEVEILIGING =
  */
 
 /** Een factuur in Declareren met het bedrag: "Declareer € 245,15". */
+/**
+ * Actielabels zijn korte opdrachten en eindigen niet op een punt (behalve als
+ * het hele label uit leestekens bestaat).
+ */
+export function schoneActie(tekst: string | null | undefined): string {
+  return (tekst ?? "").trim().replace(/\.$/, "");
+}
+
 export function declareerTekst(item: MailAssessment): string | null {
   if (item.declaration !== "pending") return null;
   const bedrag = Number(item.invoice?.amount);
@@ -52,7 +60,7 @@ export function actieTekst(item: MailAssessment): string {
   if (declareer) return declareer;
   const ruw = (item.nextAction ?? "").trim();
   // Op de kaart is "Betaal €213" genoeg; "Betaal factuur €213" is te lang.
-  const actie = ruw.replace(/^betaal\s+(?:de\s+)?factuur\b/i, "Betaal");
+  const actie = schoneActie(ruw.replace(/^betaal\s+(?:de\s+)?factuur\b/i, "Betaal"));
   const bedrag = Number(item.invoice?.amount ?? 0);
   if (!item.invoice || !Number.isFinite(bedrag) || bedrag <= 0) return actie;
   // Staat het bedrag er al in, of is het geen betaalactie? Dan niets toevoegen.

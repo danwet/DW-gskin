@@ -24,6 +24,7 @@ import {
   saveSettings,
 } from "@/lib/settings";
 import { toFahrenheit } from "@/lib/weather";
+import { haalHandtekening } from "@/lib/handtekening";
 import type { Brief, BriefRun, ConnectionStatus, DraftReply, OpenLoop, Settings, UserWorkspace, WeatherNow } from "@/lib/types";
 
 export type SyncProgressView = {
@@ -195,6 +196,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useLayoutEffect(() => {
     setSettings(loadSettings());
     setSettingsReady(true);
+  }, []);
+
+  // De handtekening alvast ophalen, zodat de mail-popup meteen op de juiste
+  // hoogte staat zodra je hem opent.
+  useEffect(() => {
+    void haalHandtekening();
   }, []);
 
   useEffect(() => {

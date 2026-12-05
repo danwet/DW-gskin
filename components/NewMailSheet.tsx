@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/kit/modal";
-import { opschonenHandtekening } from "@/lib/handtekening";
+import { haalHandtekening, handtekeningUitCache } from "@/lib/handtekening";
 import { useApp } from "./AppProvider";
 
 const VELD =
@@ -38,35 +38,25 @@ export function NewMailSheet({ open, onClose }: { open: boolean; onClose: () => 
     if (veld.current) delete veld.current.dataset.gevuld;
     setStand("rust");
     setMelding(null);
-    setHandtekeningKlaar(false);
+    // De handtekening blijft bekend; zo opent de sheet direct op de juiste
+    // hoogte in plaats van eerst leeg en daarna met handtekening.
     let alive = true;
     void (async () => {
-      try {
-        const response = await fetch("/api/settings", { cache: "no-store" });
-        if (!response.ok) return;
-        const data = (await response.json()) as { email?: { signature?: string } };
-        if (!alive) return;
-        const schoon = opschonenHandtekening(data.email?.signature?.trim() ?? "");
-        setBeginHandtekening((huidig) => huidig || schoon);
-      } catch {
-        // Zonder handtekening blijft het vlak leeg.
-      } finally {
-        if (alive) setHandtekeningKlaar(true);
-      }
+      const schoon = handtekeningUitCache() ?? (await haalHandtekening());
+      if (!alive) return;
+      setBeginHandtekening((huidig) => huidig || schoon);
+      setHandtekeningKlaar(true);
     })();
     return () => {
       alive = false;
     };
   }, [open]);
 
-  // Het vel één keer vullen: lege regel bovenaan, handtekening eronder, en de
-  // cursor meteen boven de handtekening.
+  // De inhoud (met handtekening) staat er al meteen in; hier alleen nog de
+  // cursor bovenaan zetten, zodat de hoogte niet meer verspringt.
   useEffect(() => {
     const element = veld.current;
     if (!element || !handtekeningKlaar || element.dataset.gevuld) return;
-    element.innerHTML = `<p><br></p>${
-      beginHandtekening ? `<div class="handtekening" data-handtekening="1" style="margin-top:16px">${beginHandtekening}</div>` : ""
-    }`;
     element.dataset.gevuld = "1";
     element.focus();
     const eerste = element.firstElementChild;
@@ -78,7 +68,11 @@ export function NewMailSheet({ open, onClose }: { open: boolean; onClose: () => 
       selectie?.removeAllRanges();
       selectie?.addRange(bereik);
     }
-  }, [handtekeningKlaar, beginHandtekening]);
+  }, [handtekeningKlaar]);
+
+  const beginInhoud = `<p><br></p>${
+    beginHandtekening ? `<div class="handtekening" data-handtekening="1" style="margin-top:16px">${beginHandtekening}</div>` : ""
+  }`;
 
   /**
    * De AI haalt de spelfouten eruit. De handtekening onderaan het vel blijft
@@ -168,12 +162,12 @@ export function NewMailSheet({ open, onClose }: { open: boolean; onClose: () => 
 
   return (
     <Modal
-      open={open}
+      open={open && handtekeningKlaar}
       onOpenChange={(value) => !value && onClose()}
       title="Nieuwe mail"
       beschrijving=""
       className="max-w-4xl"
-      vasteHoogte
+      opInhoud
       voet={
         <div className="flex w-full flex-col items-center gap-2">
           {melding ? <p className="text-center text-[13px] text-[var(--muted)]">{melding}</p> : null}
@@ -276,6 +270,7 @@ export function NewMailSheet({ open, onClose }: { open: boolean; onClose: () => 
               aria-multiline="true"
               aria-label="Bericht"
               suppressContentEditableWarning
+              dangerouslySetInnerHTML={{ __html: beginInhoud }}
               onInput={(event) => {
                 setTekst(event.currentTarget.innerText);
                 setHtml(event.currentTarget.innerHTML);

@@ -808,7 +808,7 @@ export function InboxGrid({
         <div className="atelier-tabs">{tabs.map(tab => <button key={tab.id} aria-pressed={tab.id === activeTab}
           onClick={() => setActiveTab(tab.id)}>{tab.label} <small>{tab.count}</small></button>)}</div>
         {loading ? <p>Berichten laden…</p> : error ? <p role="alert">{error}</p> :
-          <AtelierList key={activeTab} items={activeCards} empty={leegBericht(activeTab)} onSeen={onSeen}
+          <AtelierList key={activeTab} items={activeCards} empty={leegBericht(activeTab)} onSeen={onSeen} toonDeadline={activeTab !== "declare"}
             onDraft={setSelected} onRemove={onRemove} onUpdate={onUpdate} />}
       </> : <>
       {/* Op mobiel plakt de selector onder de paginakop, zodat de lijst er

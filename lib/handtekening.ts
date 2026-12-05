@@ -18,3 +18,30 @@ export function opschonenHandtekening(html: string): string {
     .replace(/<div[^>]*>(\s|&nbsp;)*<\/div>/gi, "")
     .trim();
 }
+
+// De handtekening wordt bij het openen van de mail-popup gebruikt. Om te
+// voorkomen dat de sheet eerst zonder en daarna mét handtekening wordt getoond
+// (en dus verspringt), halen we hem één keer op en bewaren we hem.
+let handtekeningCache: string | null = null;
+
+/** De al opgehaalde handtekening, of null als die nog niet bekend is. */
+export function handtekeningUitCache(): string | null {
+  return handtekeningCache;
+}
+
+/** Haalt de handtekening uit de instellingen en bewaart hem voor volgende keren. */
+export async function haalHandtekening(): Promise<string> {
+  if (handtekeningCache !== null) return handtekeningCache;
+  try {
+    const response = await fetch("/api/settings", { cache: "no-store" });
+    if (!response.ok) {
+      handtekeningCache = "";
+      return "";
+    }
+    const data = (await response.json()) as { email?: { signature?: string } };
+    handtekeningCache = opschonenHandtekening(data.email?.signature?.trim() ?? "");
+  } catch {
+    handtekeningCache = "";
+  }
+  return handtekeningCache;
+}

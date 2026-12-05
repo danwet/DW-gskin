@@ -2,8 +2,22 @@
 
 import { useApp } from "./AppProvider";
 
-export function WeatherChip() {
+export function WeatherChip({ atelier = false }: { atelier?: boolean }) {
   const { weather, weatherError } = useApp();
+
+  // In het dashboard-ontwerp staat het weer als één regel tekst, zonder icoon.
+  if (atelier) {
+    return (
+      <div className="flex items-baseline gap-1.5" title={weather?.city ? `${weather.condition} · ${weather.city}` : undefined}>
+        <span className="text-[13px] text-[var(--atelier-muted)]">
+          {weather ? `${weather.temperature}°` : weatherError ? "—" : "…"}
+        </span>
+        <span className="text-[13px] text-[var(--atelier-muted)]">
+          {weather?.condition ?? (weatherError ? "Locatie onbekend" : "Weer laden")}
+        </span>
+      </div>
+    );
+  }
 
   return (
     <div

@@ -148,7 +148,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="atelier-chapters">{NAV.map(link =>
           <Link key={link.href} aria-current={pathname === link.href ? "page" : undefined} href={link.href}
             onClick={link.href === "/scan" ? startNieuweScan : undefined}>{link.label}</Link>)}</div>
-        <div className="atelier-tools"><TopBar /><Link href="/instellingen" aria-label="Account" className="atelier-account">{account?.image ? <img src={account.image} alt="" /> : initial}</Link></div>
+        <div className="atelier-tools"><TopBar atelier /><Link href="/instellingen" aria-label="Account" className="atelier-account">{account?.image ? <img src={account.image} alt="" /> : initial}</Link></div>
       </nav></header>
       <main>{(() => {
         const titels: Record<string, React.ReactNode> = {

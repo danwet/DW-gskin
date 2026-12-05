@@ -46,8 +46,8 @@ export function AtelierDetail({item, parts, actions}: {item:MailAssessment;parts
     if (item.invoice) return invoiceDocument(item,blocks,preview);
     if (!blocks.length) blocks.push(call("Alinea",loading ? "Bericht laden…" : "Berichtinhoud niet beschikbaar."));
     const kind = item.category === "newsletter" || item.unsubscribe ? "Nieuwsbrief" : "E-mail";
-    return "root = Bericht([Acties(), Mail(" + [kind,item.from,item.shortSubject || item.subject].map(v=>JSON.stringify(v)).join(", ")
-      + ", Inhoud([" + blocks.join(", ") + "]))])";
+    return "root = Bericht([Mail(" + [kind,item.from,item.shortSubject || item.subject].map(v=>JSON.stringify(v)).join(", ")
+      + ", Inhoud([" + blocks.join(", ") + "])), Acties()])";
   },[body,html,id,item,loading,parts]);
   return <Slots.Provider value={actions}><Renderer library={library} response={response} isStreaming={false}/></Slots.Provider>;
 }

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { MailAssessment } from "@/lib/agent/types";
 import { AtelierDetail, partUrl, type MailPart } from "./AtelierDetail";
 import { snoozeUntil } from "@/lib/settings";
-import { betaalTekst, declareerTekst, veiligheidsActie } from "@/lib/actie-tekst";
+import { betaalTekst, declareerTekst, schoneActie, veiligheidsActie } from "@/lib/actie-tekst";
 
 type Events = {
   onDraft:(item:MailAssessment)=>void;
@@ -104,7 +104,34 @@ function Panel({item,onDraft,onUpdate,onRemove}:Events & {item:MailAssessment}) 
     finally {setBusy(false);}
   }
 
+  async function declareerKlaar() {
+    if (busy) return;
+    setBusy(true);setError("");
+    try {
+      const r = await fetch("/api/inbox",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({conversationId:item.conversationId,declaration:"declared"})});
+      const result = await r.json();
+      if (!r.ok || !result.ok) throw new Error(result.error || "Declareren mislukt.");
+      if (result.item) onUpdate?.(result.item);
+      // Bij een mail gaat hij daarna naar het archief; een scan heeft geen
+      // Gmail-bericht en verdwijnt vanzelf uit Declareren zodra hij klaar is.
+      if (item.source !== "scan") {
+        const arch = await fetch("/api/gmail/action",{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({conversationId:item.conversationId,action:"archive"})});
+        if (arch.ok) onRemove?.(item.conversationId,"archive");
+      }
+    } catch (e) {setError(e instanceof Error ? e.message : "Actie mislukt.");}
+    finally {setBusy(false);}
+  }
+
   const payable = item.invoice && !item.paidAt && item.invoice.paymentStatus !== "paid_confirmed";
+  const inDeclareren = item.declaration === "pending";
+  // Voor Declareren haalt Download de originele factuur op: de scan, of de
+  // pdf-bijlage van de mail (ook als die niet in de berichtdelen zat).
+  const downloadHref = item.scanFilePath
+    ? `/api/scan/${encodeURIComponent(item.conversationId)}/file`
+    : `/api/gmail/bijlage?conversationId=${encodeURIComponent(item.conversationId)}`;
+  const downloadNaam = item.scanFileName ?? undefined;
   const draft = Boolean(item.draftReply?.trim() && !item.sentAt);
   const actions = declareVraag ? (
     <fieldset disabled={busy} className="atelier-actions atelier-declare-vraag">
@@ -114,18 +141,23 @@ function Panel({item,onDraft,onUpdate,onRemove}:Events & {item:MailAssessment}) 
       {error && <p role="alert">{error}</p>}
     </fieldset>
   ) : <><fieldset disabled={busy} className="atelier-actions">
-    {payable && <button className="primary" onClick={()=>void markeerBetaald()}>Markeer als betaald</button>}
-    {draft && <button className={payable ? "" : "primary"} onClick={()=>onDraft(item)}>Concept openen</button>}
-    {item.source !== "scan" && <>
-      <button className={payable || draft ? "" : "primary"} onClick={()=>change("Archiveren",{},"archive")}>Archiveren</button>
-      <button onClick={()=>change("Verwijderen",{},"trash")}>Verwijderen</button>
-    </>}
-    <details><summary>Meer</summary>
-      <button onClick={()=>change("Snooze tot morgen",{snoozedUntil:snoozeUntil("1 day")})}>Snooze tot morgen</button>
-      <button onClick={()=>change(item.savedAt ? "Terugzetten" : "Apartzetten",{saved:!item.savedAt})}>{item.savedAt ? "Terugzetten" : "Apartzetten"}</button>
-      {parts.filter(p=>!p.inline).map(p=><a key={p.part} download={p.name} href={partUrl(id,p.part)}>Download {p.name}</a>)}
-      {item.scanFilePath && <a download={item.scanFileName} href={`/api/scan/${encodeURIComponent(item.conversationId)}/file`}>Download</a>}
-    </details></fieldset>{error && <p role="alert">{error}</p>}</>;
+    {inDeclareren ? <>
+      <button className="primary" onClick={()=>void declareerKlaar()}>Gedeclareerd</button>
+      {downloadHref && <a download={downloadNaam} href={downloadHref}>Download</a>}
+    </> : <>
+      {payable && <button className="primary" onClick={()=>void markeerBetaald()}>Markeer als betaald</button>}
+      {draft && <button className={payable ? "" : "primary"} onClick={()=>onDraft(item)}>Concept openen</button>}
+      {item.source !== "scan" && <>
+        <button className={payable || draft ? "" : "primary"} onClick={()=>change("Archiveren",{},"archive")}>Archiveren</button>
+        <button onClick={()=>change("Verwijderen",{},"trash")}>Verwijderen</button>
+      </>}
+      <details><summary>Meer</summary>
+        <button onClick={()=>change("Snooze tot morgen",{snoozedUntil:snoozeUntil("1 day")})}>Snooze tot morgen</button>
+        <button onClick={()=>change(item.savedAt ? "Terugzetten" : "Apartzetten",{saved:!item.savedAt})}>{item.savedAt ? "Terugzetten" : "Apartzetten"}</button>
+        {parts.filter(p=>!p.inline).map(p=><a key={p.part} download={p.name} href={partUrl(id,p.part)}>Download {p.name}</a>)}
+        {item.scanFilePath && <a download={item.scanFileName} href={`/api/scan/${encodeURIComponent(item.conversationId)}/file`}>Download</a>}
+      </details>
+    </>}</fieldset>{error && <p role="alert">{error}</p>}</>;
   return <AtelierDetail item={item} actions={actions} parts={parts}/>;
 }
 
@@ -139,16 +171,16 @@ function deadlineLabel(value:string) {
   return days === 0 ? "Vandaag" : "Vóór " + date.toLocaleDateString("nl-NL",{day:"numeric",month:"long"});
 }
 
-export function AtelierList({items,empty,onSeen,...events}:Events & {items:MailAssessment[];empty:string;onSeen?:(item:MailAssessment)=>void}) {
+export function AtelierList({items,empty,onSeen,toonDeadline = true,...events}:Events & {items:MailAssessment[];empty:string;onSeen?:(item:MailAssessment)=>void;toonDeadline?:boolean}) {
   const [open,setOpen] = useState<string|null>(null);
   return <div className="atelier-list">{!items.length && <p>{empty}</p>}{items.map(item => {
     const expanded = item.conversationId === open;
     return <article key={item.conversationId}><button className="atelier-summary" aria-expanded={expanded}
       onClick={()=>{setOpen(expanded ? null : item.conversationId);if (!expanded) onSeen?.(item);}}>
-      <span className="atelier-copy"><small>{item.from}</small><strong>{declareerTekst(item) ?? veiligheidsActie(item) ?? betaalTekst(item) ?? (item.nextAction || "Ter informatie")}</strong><span>{item.shortSubject || item.subject}</span></span><span className="atelier-status">
+      <span className="atelier-copy"><small>{item.from}</small><strong>{declareerTekst(item) ?? veiligheidsActie(item) ?? betaalTekst(item) ?? (schoneActie(item.nextAction) || "Ter informatie")}</strong><span>{item.shortSubject || item.subject}</span></span><span className="atelier-status">
       
       {item.draftReply?.trim() && !item.sentAt && <small className="atelier-badge">AI-concept klaar</small>}
-      {item.deadline && <small className={deadlineLabel(item.deadline).endsWith("verlopen") ? "atelier-late" : undefined}>{deadlineLabel(item.deadline)}</small>}</span><span aria-hidden="true" className="atelier-chevron">⌄</span>
+      {toonDeadline && item.deadline && <small className={deadlineLabel(item.deadline).endsWith("verlopen") ? "atelier-late" : undefined}>{deadlineLabel(item.deadline)}</small>}</span><span aria-hidden="true" className="atelier-chevron">⌄</span>
     </button>{expanded && <Panel item={item} {...events}/>}</article>;
   })}</div>;
 }
