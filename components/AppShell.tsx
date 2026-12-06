@@ -248,7 +248,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             bottom: "max(1.5rem, env(safe-area-inset-bottom))",
           }}
         >
-          <svg className="max-md:h-[33px] max-md:w-[33px]" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          {/* Nieuwe mail: een pen op een vel, geen plus. */}
+          <svg className="atelier-compose-icoon max-md:h-[33px] max-md:w-[33px]" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
             <path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z" />
           </svg>
