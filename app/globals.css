@@ -2073,7 +2073,7 @@ button.menubalk-tab {
   .atelier .atelier-columns {grid-template-columns:minmax(0,1fr) 360px;gap:clamp(24px,2.6vw,48px)}
 
   .atelier-columns>div:first-child {grid-column:auto}
-  .atelier-columns>div:last-child h2 {font:normal 29px/1.15 Georgia,serif;letter-spacing:-.045em}
+  .atelier-columns>div:last-child h2 {font:italic normal 29px/1.15 Georgia,serif;letter-spacing:-.045em}
 /* Scannen: dezelfde kaart en hetzelfde sleepvak als de mockup. */
 .atelier .atelier-scan-pagina {max-width:1760px;padding-inline:var(--atelier-gutter)}
 .atelier-scan {margin-top:20px;background:var(--atelier-paper);padding:22px;border-radius:12px;border:1px solid var(--atelier-line)}
@@ -2122,7 +2122,38 @@ button.menubalk-tab {
 .atelier-actions.atelier-kies-rij {justify-content:center;gap:8px;margin:14px 0 0}
 
 /* Rechterkolom zoals de mockup: serif-kop, daglabels met stip, tijd + afspraak. */
-.atelier-rail h2 {margin:0;font:normal 29px/1.15 Georgia,serif;letter-spacing:-.045em}
+.atelier-rail h2 {margin:0;font:italic normal 29px/1.15 Georgia,serif;letter-spacing:-.045em;color:var(--atelier-accent)}
+.atelier-rail h2::after {content:"."}
+/* Mobiel zijpaneel achter het lipje: de koppen krijgen de maat van de grote
+   titel op het hoofdscherm, met een punt erachter. */
+.atelier-rail-mobiel .atelier-rail h2 {font-family:Georgia,serif;font-style:italic;font-weight:normal;font-size:30px;line-height:1.15;letter-spacing:-.02em;margin:0}
+.atelier-rail-mobiel .atelier-rail h2::after {content:"."}
+/* Statisch lijnenspel achter de koppen in het mobiele zijpaneel: de linkerhelft
+   van de tekening is zichtbaar, de rechterhelft loopt van het scherm af. De +
+   knop blijft er bovenop liggen. */
+.atelier-rail-mobiel {position:relative;overflow:hidden}
+.atelier-rail-mobiel .atelier-between {position:relative}
+.atelier-rail-mobiel .atelier-between>h2,
+.atelier-rail-mobiel .atelier-between>.atelier-round {position:relative;z-index:1}
+.atelier-rail-mobiel .atelier-between::after {
+  content:"";position:absolute;z-index:0;pointer-events:none;
+  top:-6px;bottom:-6px;left:100%;aspect-ratio:5/1;width:auto;
+  transform:translateX(calc(-50% - 20px));
+  background:url("/atelier-lijnen-oud.svg") left center/100% 100% no-repeat;
+  opacity:.45;
+  -webkit-mask-image:linear-gradient(to right,#000 0%,#000 38%,transparent 50%);
+  mask-image:linear-gradient(to right,#000 0%,#000 38%,transparent 50%);
+}
+.atelier-rail-mobiel .atelier-rail>h2 {position:relative;z-index:1}
+.atelier-rail-mobiel .atelier-rail>h2::before {
+  content:"";position:absolute;z-index:-1;pointer-events:none;
+  top:50%;left:50%;width:100%;height:1.6em;transform:translateY(-50%);
+  background:url("/atelier-lijnen-oud.svg") left center/100% auto no-repeat;
+  opacity:.5;
+  -webkit-mask-image:linear-gradient(to right,#000 0%,#000 38%,transparent 50%);
+  mask-image:linear-gradient(to right,#000 0%,#000 38%,transparent 50%);
+}
+.atelier-rail-mobiel .atelier-between h2 {color:var(--atelier-accent)}
 /* Zelfde afstand onder "Op de agenda" als onder "Weggewerkt". */
 .atelier-rail h2 + p {margin-top:20px}
 /* Het donkere mobiele paneel toont de rechterkolom van het nieuwe ontwerp:
@@ -2131,11 +2162,14 @@ button.menubalk-tab {
 .zijvlak .atelier-rail {color:#ebebf4}
 .zijvlak .atelier-rail h2,.zijvlak .atelier-rail h3,.zijvlak .atelier-rail b,.zijvlak .atelier-rail p {color:#ebebf4}
 .zijvlak .atelier-rail h2,.zijvlak .atelier-rail h3 {color:#ebebf4}
-.zijvlak.dark .atelier-rail .atelier-day h3 {color:#fff}
+/* De koppen in het mobiele zijpaneel in de accentkleur (paars). */
+.zijvlak .atelier-rail-mobiel .atelier-rail h2,
+.zijvlak .atelier-rail-mobiel .atelier-rail>h2 {color:#c2c7ee!important}
+.zijvlak.dark .atelier-rail .atelier-day h3 {color:#c2c7ee}
 .zijvlak .atelier-rail .atelier-event time {color:#b8bac7}
 .zijvlak .atelier-rail .atelier-rail-leeg {color:#b8bac7}
 .zijvlak .atelier-rail hr {border-top-color:#464853}
-.zijvlak .atelier-rail .atelier-round {color:#ebebf4;border-color:#464853;background:transparent}
+.zijvlak .atelier-rail .atelier-round {color:#ebebf4;border-color:rgba(255,255,255,.14);background-color:rgba(255,255,255,.08);background-image:linear-gradient(180deg,rgba(255,255,255,.16) 0%,rgba(255,255,255,.05) 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
 
 .atelier-rail .atelier-between {display:flex;align-items:center;justify-content:space-between;gap:12px}
 .atelier-rail hr {border:0;border-top:1px solid var(--atelier-line);margin:24px 0 17px}

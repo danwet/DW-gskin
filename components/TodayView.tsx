@@ -631,7 +631,9 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
               evenveel lucht heeft als "Op de agenda" bovenaan. */}
           <div className="tekstzoom min-h-0 overflow-y-auto pt-7 pr-6 pb-7 pl-8">
             {settings.skin === "dashboard" ? (
-              <AtelierRail items={inbox.items} verwijderd={inbox.verwijderdeMails ?? []} />
+              <div className="atelier-rail-mobiel">
+                <AtelierRail items={inbox.items} verwijderd={inbox.verwijderdeMails ?? []} />
+              </div>
             ) : (
               zijbalk(true)
             )}
