@@ -2075,7 +2075,7 @@ button.menubalk-tab {
   .atelier .atelier-columns {grid-template-columns:minmax(0,1fr) 360px;gap:clamp(24px,2.6vw,48px)}
 
   .atelier-columns>div:first-child {grid-column:auto}
-  .atelier-columns>div:last-child h2 {font:italic normal 29px/1.15 Georgia,serif;letter-spacing:-.045em}
+  .atelier-columns>div:last-child h2 {font:italic normal 29px/1.15 Georgia,serif;letter-spacing:-.061em}
 /* Scannen: dezelfde kaart en hetzelfde sleepvak als de mockup. */
 .atelier .atelier-scan-pagina {max-width:1760px;padding-inline:var(--atelier-gutter)}
 .atelier-scan {margin-top:20px;background:var(--atelier-paper);padding:22px;border-radius:12px;border:1px solid var(--atelier-line)}
@@ -2124,11 +2124,11 @@ button.menubalk-tab {
 .atelier-actions.atelier-kies-rij {justify-content:center;gap:8px;margin:14px 0 0}
 
 /* Rechterkolom zoals de mockup: serif-kop, daglabels met stip, tijd + afspraak. */
-.atelier-rail h2 {margin:0;font:italic normal 29px/1.15 Georgia,serif;letter-spacing:-.045em;color:var(--atelier-accent)}
+.atelier-rail h2 {margin:0;font:italic normal 29px/1.15 Georgia,serif;letter-spacing:-.061em;color:var(--atelier-accent)}
 .atelier-rail h2::after {content:"."}
 /* Mobiel zijpaneel achter het lipje: de koppen krijgen de maat van de grote
    titel op het hoofdscherm, met een punt erachter. */
-.atelier-rail-mobiel .atelier-rail h2 {font-family:Georgia,serif;font-style:italic;font-weight:normal;font-size:27px;line-height:1.15;letter-spacing:-.02em;margin:0}
+.atelier-rail-mobiel .atelier-rail h2 {font-family:Georgia,serif;font-style:italic;font-weight:normal;font-size:27px;line-height:1.15;letter-spacing:-.061em;margin:0}
 .atelier-rail-mobiel .atelier-rail h2::after {content:"."}
 /* Statisch lijnenspel achter de koppen in het mobiele zijpaneel: de linkerhelft
    van de tekening is zichtbaar, de rechterhelft loopt van het scherm af. De +
