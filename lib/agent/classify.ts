@@ -951,6 +951,20 @@ async function assessWithProvider(
  * alleen in de pdf-bijlage). Dan halen we de regels uit de tekst van die
  * bijlage, zodat de factuur dezelfde specificatie toont als een scan.
  */
+/** Bulkafzenders (no-reply@, nieuws@) zijn nieuwsbrieven, ook als het model
+ *  geen categorie meegaf. */
+function metCategorie(draft: AssessmentDraft, messages: InboundMessage[]): AssessmentDraft {
+  if (draft.classification !== "info" || draft.category) return draft;
+  // Bestelupdates en betaalbevestigingen zijn geen nieuwsbrief, ook niet als ze
+  // van een no-reply-adres komen; die hebben hun eigen verwerking.
+  if (draft.shipment || draft.purchase) return draft;
+  const laatste = messages[messages.length - 1];
+  if (!laatste || isShipmentRelated(laatste)) return draft;
+  const afzender = `${laatste.fromEmail ?? ""} ${laatste.from ?? ""}`.toLowerCase();
+  if (!/no-?reply|noreply|nieuwsbrief|newsletter|digest|mailing|redactie/.test(afzender)) return draft;
+  return { ...draft, category: "newsletter" };
+}
+
 function metFactuurregels(draft: AssessmentDraft, messages: InboundMessage[]): AssessmentDraft {
   if (!draft.invoice || draft.invoice.lines?.length) return draft;
   // De platte tekst bevat ook de tekst van een pdf-bijlage; de html-versie
@@ -968,16 +982,19 @@ export async function classifyConversation(
 ): Promise<AssessmentDraft> {
   const provider = opts?.provider ?? "openai";
   const apiKey = opts?.apiKey ?? providerEnvKey(provider);
-  if (!apiKey) return metFactuurregels(ruleAssess(messages), messages);
+  if (!apiKey) return metCategorie(metFactuurregels(ruleAssess(messages), messages), messages);
   try {
-    return metFactuurregels(
-      await assessWithProvider(messages, provider, { apiKey, model: opts?.model }),
+    return metCategorie(
+      metFactuurregels(
+        await assessWithProvider(messages, provider, { apiKey, model: opts?.model }),
+        messages,
+      ),
       messages,
     );
   } catch {
     // A malformed or rate-limited model response must not stall the import:
     // fall back to the deterministic classifier for this conversation.
-    return metFactuurregels(ruleAssess(messages), messages);
+    return metCategorie(metFactuurregels(ruleAssess(messages), messages), messages);
   }
 }
 

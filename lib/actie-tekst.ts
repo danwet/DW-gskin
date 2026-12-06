@@ -54,6 +54,23 @@ export function veiligheidsActie(item: MailAssessment): string | null {
   return BEVEILIGING.test(tekst) || WAARSCHUWING.test(tekst) ? "Waarschuwing" : null;
 }
 
+/** Heeft deze mail echt geen actie voor de gebruiker? */
+export function heeftGeenActie(item: MailAssessment): boolean {
+  return GEEN_ACTIE.test((item.nextAction ?? "").trim());
+}
+
+/** Een betekenisvol label voor mail zonder actie, in plaats van "Geen actie". */
+export function informatieLabel(item: MailAssessment): string {
+  if (item.category === "newsletter" || item.unsubscribe) return "Nieuwsbrief";
+  if (item.category === "appointment") return "Afspraak";
+  if (item.shipment) return "Bestelling";
+  if (item.purchase || item.payment) return "Bevestiging";
+  // Een afzender als no-reply@ of nieuws@ is vrijwel altijd een nieuwsbrief.
+  const afzender = `${item.fromEmail ?? ""} ${item.from ?? ""}`.toLowerCase();
+  if (/no-?reply|noreply|nieuwsbrief|newsletter|digest|mailing|redactie/.test(afzender)) return "Nieuwsbrief";
+  return "Ter informatie";
+}
+
 export function actieTekst(item: MailAssessment): string {
   const veilig = veiligheidsActie(item);
   if (veilig) return veilig;
@@ -61,6 +78,7 @@ export function actieTekst(item: MailAssessment): string {
   // declareren (met bedrag), niet betalen.
   const declareer = declareerTekst(item);
   if (declareer) return declareer;
+  if (heeftGeenActie(item)) return informatieLabel(item);
   const ruw = (item.nextAction ?? "").trim();
   // Op de kaart is "Betaal €213" genoeg; "Betaal factuur €213" is te lang.
   const actie = schoneActie(ruw.replace(/^betaal\s+(?:de\s+)?factuur\b/i, "Betaal"));
