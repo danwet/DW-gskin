@@ -1731,7 +1731,7 @@ button.menubalk-tab {
 .atelier-tabs button {white-space:nowrap;font-size:14px;font-weight:600;padding:10px 1px 12px;border-bottom:2px solid transparent;color:var(--atelier-muted)}
 .atelier-tabs small {margin-left:2px;font-weight:400}
 .atelier-tabs [aria-pressed=true] {border-color:var(--atelier-accent);color:var(--atelier-accent)}
-.atelier-tab-stip {display:inline-block;width:6px;height:6px;margin-left:5px;border-radius:999px;background:var(--dot-red);vertical-align:middle}
+.atelier-tab-stip {display:inline-block;position:relative;top:-1px;width:6px;height:6px;margin-left:5px;border-radius:999px;background:var(--dot-red);vertical-align:middle}
 .atelier-tab-stip + small {margin-left:1px}
 .atelier-ongelezen-stip {position:absolute;left:9px;top:21px;width:7px;height:7px;border-radius:999px;background:var(--dot-red)}
 /* Desktop: het frame (kop, hero, focuskeuze en rechterkolom) blijft staan;
