@@ -531,7 +531,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
               in --faint, geen cirkel of vulling. */}
           <span
             aria-label={`${aantalBewaard} bewaard`}
-            className="-ml-[2px] text-[12px] tabular-nums text-[var(--faint)]"
+            className="text-[12px] tabular-nums text-[var(--faint)]"
           >
             {aantalBewaard}
           </span>

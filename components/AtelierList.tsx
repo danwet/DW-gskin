@@ -180,7 +180,7 @@ function Panel({item,onDraft,onUpdate,onRemove,onTerug}:Events & {item:MailAsses
         <button onClick={()=>change("Verwijderen",{},"trash")}>Verwijderen</button>
       </>}
       <details><summary>Meer</summary>
-        <button onClick={()=>change("Snooze tot morgen",{snoozedUntil:snoozeUntil("1 day"),snoozedTier:snoozeTierVoor(item)})}>Snooze tot morgen</button>
+        <button onClick={()=>change("Snooze tot morgen",{snoozedUntil:snoozeUntil("1 day"),snoozedTier:snoozeTierVoor(item)})}>Snooze</button>
         <button onClick={()=>change(item.savedAt ? "Terugzetten" : "Apartzetten",{saved:!item.savedAt})}>{item.savedAt ? "Terugzetten" : "Apartzetten"}</button>
         {parts.filter(p=>!p.inline).map(p=><a key={p.part} download={p.name} href={partUrl(id,p.part)}>Download {p.name}</a>)}
         {item.scanFilePath && <a download={item.scanFileName} href={`/api/scan/${encodeURIComponent(item.conversationId)}/file`}>Download</a>}
@@ -300,7 +300,7 @@ function deadlineLabel(value:string) {
   today.setHours(12,0,0,0);
   const days = Math.round((today.getTime()-date.getTime()) / 86400000);
   if (days > 0) return days === 1 ? "1 dag verlopen" : days + " dagen verlopen";
-  return days === 0 ? "Vandaag" : "Vóór " + date.toLocaleDateString("nl-NL",{day:"numeric",month:"long"});
+  return days === 0 ? "Vandaag" : date.toLocaleDateString("nl-NL",{day:"numeric",month:"long"});
 }
 
 export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = null,statusFor,afzenderKop = false,ongelezenIds = [],...events}:Events & {items:MailAssessment[];empty:string;onSeen?:(item:MailAssessment)=>void;toonDeadline?:boolean;openId?:string|null;statusFor?:(item:MailAssessment)=>ReactNode;afzenderKop?:boolean;ongelezenIds?:string[]}) {
@@ -397,7 +397,7 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
       <span className="atelier-copy">{afzenderKop ? <><small className="atelier-kop-datum">{ontvangenLabel(item.receivedAt)}</small><strong>{item.from}</strong></> : <><small>{item.from}</small><strong>{statusTekst}</strong></>}<span>{item.shortSubject || item.subject}</span></span><span className="atelier-status">
       {afzenderKop ? <small className="atelier-kop-status">{statusTekst}</small> : null}
       {item.draftReply?.trim() && !item.sentAt && <small className="atelier-badge">Concept gemaakt</small>}
-      {toonDeadline && item.deadline && <small className={deadlineLabel(item.deadline).endsWith("verlopen") ? "atelier-late" : undefined}>{deadlineLabel(item.deadline)}</small>}</span><span aria-hidden="true" className="atelier-chevron"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6.5 8 10.5 12 6.5" /></svg></span>
+      {toonDeadline && item.deadline && <small className={"atelier-deadline-pill" + (deadlineLabel(item.deadline).endsWith("verlopen") ? " atelier-late" : "")}>{deadlineLabel(item.deadline)}</small>}</span><span aria-hidden="true" className="atelier-chevron"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6.5 8 10.5 12 6.5" /></svg></span>
     </button>{expanded && <Panel item={item} {...events}/>}</motion.article>;
   })}</AnimatePresence></div>;
 }

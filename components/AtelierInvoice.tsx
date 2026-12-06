@@ -77,6 +77,11 @@ export function invoiceDocument(item:MailAssessment, blocks:string[] = [], previ
   const args = (...values:(string|undefined)[]) => values.map(v=>JSON.stringify(v ?? "")).join(", ");
   const supplier = inv.supplier || item.from;
   const reference = inv.reference || inv.invoiceNumber;
+  // Datums in de factuurkop als dd-mm-jjjj tonen, ook als de opslag iso is.
+  const datum = (waarde?: string) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((waarde ?? "").trim());
+    return m ? `${m[3]}-${m[2]}-${m[1]}` : (waarde ?? "");
+  };
   // Een bekeuring is geen gewone factuur: laat kenteken en overtreding zien,
   // ook als er geen factuurregels zijn. Zo blijft de inhoud begrijpelijk.
   const boete = Boolean(inv.kenteken || inv.overtreding || inv.korteOvertreding);
@@ -103,7 +108,7 @@ export function invoiceDocument(item:MailAssessment, blocks:string[] = [], previ
   }
 
   const nodes:string[] = [];
-  nodes.push("Factuur(" + args(preview.supplier || supplier,preview.number || inv.invoiceNumber,preview.date || inv.invoiceDate,preview.due || inv.dueDate,boete ? "Bekeuring" : "Factuur") + ", [" + sections.join(", ") + "])");
+  nodes.push("Factuur(" + args(preview.supplier || supplier,preview.number || inv.invoiceNumber,datum(preview.date || inv.invoiceDate),datum(preview.due || inv.dueDate),boete ? "Bekeuring" : "Factuur") + ", [" + sections.join(", ") + "])");
   // De betaalgegevens horen onder de factuurpreview, niet erboven.
   if (!item.paidAt && !item.handledByUser && inv.paymentStatus !== "paid_confirmed" && (!item.declaration || item.declaration === "none")) {
     const reason = !inv.iban ? "IBAN ontbreekt." : !isValidIban(inv.iban) ? "IBAN is ongeldig." :

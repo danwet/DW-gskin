@@ -2206,6 +2206,8 @@ button.menubalk-tab {
 .atelier-source {margin-top:24px;padding-top:16px;border-top:1px solid var(--atelier-line)}
 .atelier-source>small {display:block;color:var(--atelier-muted);margin-bottom:10px}
 .atelier-source>img {max-width:100%;height:auto;margin:auto}
+.atelier-deadline-pill {display:inline-flex;align-items:center;justify-self:start;width:fit-content;padding:1px 8px;border:1px solid var(--atelier-line);border-radius:999px;font-size:11px;font-weight:600;line-height:1.6;color:var(--atelier-muted)}
+.atelier-deadline-pill.atelier-late {border-color:color-mix(in srgb, currentColor 35%, transparent)}
 .atelier-late {color:#b24c36}
 .dark .atelier-late {color:#f3a38e}
 .atelier-mail {margin:14px auto 0;padding:clamp(18px,3vw,44px);max-width:840px;background:var(--atelier-paper);border:1px solid var(--atelier-line);border-top:4px solid var(--atelier-accent);border-radius:12px;box-shadow:0 4px 16px #3333440b}
