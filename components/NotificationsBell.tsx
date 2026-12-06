@@ -474,7 +474,8 @@ export function NotificationsBell({
         open={paginaOpen}
         titel="Notificaties"
         onSluit={sluitPagina}
-        rechts={notificationsSupported() ? (
+        sluitX
+        links={notificationsSupported() ? (
                       <button
                         type="button"
                         onClick={() => void schakelMeldingen()}

@@ -13,6 +13,8 @@ export function SchermKop({
   ondertitel,
   onTerug,
   rechts,
+  links,
+  sluitX = false,
   plakkerig = true,
   totDeNotch = false,
   plakTop,
@@ -25,6 +27,10 @@ export function SchermKop({
   ondertitel?: string;
   onTerug: () => void;
   rechts?: ReactNode;
+  /** Vervangt de terugknop links (bijvoorbeeld de bel in het notificatiecentrum). */
+  links?: ReactNode;
+  /** Toon rechts een X-sluitknop in plaats van `rechts`. */
+  sluitX?: boolean;
   /** Staat de kop zelf in het scrollvlak (instellingen) of erbuiten (panelen)? */
   plakkerig?: boolean;
   /** Waar de kop plakt; in de instellingen onder de vaste bovenbalk. */
@@ -79,33 +85,59 @@ export function SchermKop({
       {/* De knoppen zijn op mobiel 21% opgezoomd; de kolommen groeien mee,
           zodat de terugknop links blijft en het belletje rechts. */}
       <div className="relative grid grid-cols-[44px_1fr_44px] items-center md:grid-cols-[36px_1fr_36px]">
-        <button
-          type="button"
-          onClick={onTerug}
-          aria-label="Terug"
-          className="glass-chip focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--ink)]"
-        >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
+        {links ?? (
+          <button
+            type="button"
+            onClick={onTerug}
+            aria-label="Terug"
+            className="glass-chip focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--ink)]"
           >
-            <path d="m15 5-7 7 7 7" />
-          </svg>
-        </button>
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m15 5-7 7 7 7" />
+            </svg>
+          </button>
+        )}
         <div className="min-w-0 text-center">
           <h1 className="truncate text-[20px] font-semibold tracking-[-0.02em] text-[var(--ink)]">{titel}</h1>
           {ondertitel ? (
             <p className="mt-0.5 truncate text-[12px] leading-tight text-[var(--muted)]">{ondertitel}</p>
           ) : null}
         </div>
-        {rechts ?? <span aria-hidden="true" />}
+        {sluitX ? (
+          <button
+            type="button"
+            onClick={onTerug}
+            aria-label="Sluiten"
+            className="glass-chip focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--ink)]"
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M6 6l12 12" />
+              <path d="M18 6L6 18" />
+            </svg>
+          </button>
+        ) : (
+          rechts ?? <span aria-hidden="true" />
+        )}
       </div>
     </div>
   );

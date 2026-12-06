@@ -20,6 +20,8 @@ export function SchuifPagina({
   ondertitel,
   onSluit,
   rechts,
+  links,
+  sluitX = false,
   laag = "z-50",
   kop,
   kant = "rechts",
@@ -32,6 +34,10 @@ export function SchuifPagina({
   onSluit: () => void;
   /** Optionele knop rechts in de kop. */
   rechts?: ReactNode;
+  /** Vervangt de terugknop links (bijv. de bel in het notificatiecentrum). */
+  links?: ReactNode;
+  /** Toon rechts een X-sluitknop in plaats van `rechts`. */
+  sluitX?: boolean;
   /** Laag boven de rest; het berichtenscherm moet boven het lipje uitkomen. */
   laag?: string;
   /** Eigen kop in plaats van de standaard scherm-kop (bijv. de hero). */
@@ -112,6 +118,8 @@ export function SchuifPagina({
                   ondertitel={ondertitel}
                   onTerug={onSluit}
                   rechts={rechts}
+                  links={links}
+                  sluitX={sluitX}
                   totDeNotch
                 />
                 {/* Vaste ruimte onder de kop, zodat geen enkele pagina zijn eerste
