@@ -1984,7 +1984,7 @@ button.menubalk-tab {
 @media(min-width:768px) {
   .atelier-paneel-kop .atelier-hero {padding-left:calc(var(--atelier-gutter) - 20px);padding-bottom:5px}
 }
-.atelier-paneel-terug {position:absolute;top:calc(env(safe-area-inset-top) + 15px);right:3px;display:none;place-items:center;width:38px;height:38px;border-radius:999px;border:1px solid var(--atelier-line);background:var(--atelier-paper);color:inherit;cursor:pointer;box-shadow:0 4px 14px rgb(0 0 0 / .25)}
+.atelier-paneel-terug {position:absolute;top:calc(env(safe-area-inset-top) + 15px);right:3px;display:none;place-items:center;width:38px;height:38px;border-radius:999px;cursor:pointer}
 @media(max-width:767px){.atelier-paneel-terug{display:grid}}
 
 /* Kop van de Apartgezet-pagina in het serif-font van de homepage: "Apart"
