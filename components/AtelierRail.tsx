@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useApp } from "./AppProvider";
 import { AppointmentDialog } from "./AppointmentDialog";
+import { ShipmentsPanel } from "./ShipmentsPanel";
 import { locatieLabel } from "@/lib/adres";
 import { formatHourMinute } from "@/lib/greeting";
 import { startOfLogicalDay } from "@/lib/day-boundary";
@@ -17,9 +18,13 @@ import type { MailAssessment } from "@/lib/agent/types";
 export function AtelierRail({
   items,
   verwijderd = [],
+  dailyChanges,
+  dailyAnswered,
 }: {
   items: MailAssessment[];
   verwijderd?: { at: string }[];
+  dailyChanges?: { date: string; orderStatus: number; paymentStatus: number };
+  dailyAnswered?: { date: string; count: number };
 }) {
   const { brief, ready, calendarError, refreshCalendar } = useApp();
   const [creating, setCreating] = useState(false);
@@ -32,14 +37,28 @@ export function AtelierRail({
 
   const startOfToday = startOfLogicalDay();
   const isToday = (iso?: string) => Boolean(iso) && new Date(iso!).getTime() >= startOfToday.getTime();
+  const today = startOfToday.toLocaleDateString("sv-SE");
+  const orderChanges = dailyChanges?.date === today ? dailyChanges.orderStatus : 0;
+  const paymentChanges = dailyChanges?.date === today ? dailyChanges.paymentStatus : 0;
+
+  // Dezelfde tellers als de dag-samenvatting van het oude ontwerp.
+  let beantwoord = 0;
+  let bestellingen = 0;
+  let betaald = 0;
   let afgehandeld = 0;
+  let gescand = 0;
   for (const item of items) {
+    if (item.source === "scan" && isToday(item.receivedAt)) gescand += 1;
+    if (item.sentAt && isToday(item.sentAt)) beantwoord += 1;
+    if ((item.purchase || item.payment) && isToday(item.receivedAt)) bestellingen += 1;
     if (item.handledByUser && isToday(item.handledAt ?? item.paidAt)) {
       const echtBetaald =
         Boolean(item.paidAt && isToday(item.paidAt)) || item.invoice?.paymentStatus === "paid_confirmed";
-      if (!(item.invoice && echtBetaald)) afgehandeld += 1;
+      if (item.invoice && echtBetaald) betaald += 1;
+      else afgehandeld += 1;
     }
   }
+  if (dailyAnswered?.date === today) beantwoord = Math.max(beantwoord, dailyAnswered.count);
   const verwijderdVandaag = verwijderd.filter((regel) => isToday(regel.at)).length;
 
   const dag = (label: string, events: CalendarEvent[]) =>
@@ -86,14 +105,52 @@ export function AtelierRail({
           {dag("Morgen", morgen)}
         </div>
       )}
-      <br />
+      {/* Bestellingen: stond in het oude ontwerp in de zijbalk; hier dezelfde
+          sectie tussen agenda en "Weggewerkt". */}
+      <ShipmentsPanel items={items} leegVerbergen />
       <h2>Weggewerkt</h2>
-      <p>
-        <b>{afgehandeld}</b> berichten afgehandeld
-      </p>
-      <p>
-        <b>{verwijderdVandaag}</b> berichten verwijderd
-      </p>
+      {/* Dezelfde tellers als de dag-samenvatting van het oude ontwerp; elke
+          regel alleen bij > 0. */}
+      {beantwoord > 0 ? (
+        <p>
+          <b>{beantwoord}</b> {beantwoord === 1 ? "bericht beantwoord" : "berichten beantwoord"}
+        </p>
+      ) : null}
+      {bestellingen > 0 ? (
+        <p>
+          <b>{bestellingen}</b> {bestellingen === 1 ? "bestelling verwerkt" : "bestellingen verwerkt"}
+        </p>
+      ) : null}
+      {betaald > 0 ? (
+        <p>
+          <b>{betaald}</b> {betaald === 1 ? "factuur betaald" : "facturen betaald"}
+        </p>
+      ) : null}
+      {afgehandeld > 0 ? (
+        <p>
+          <b>{afgehandeld}</b> {afgehandeld === 1 ? "bericht afgehandeld" : "berichten afgehandeld"}
+        </p>
+      ) : null}
+      {verwijderdVandaag > 0 ? (
+        <p>
+          <b>{verwijderdVandaag}</b> {verwijderdVandaag === 1 ? "bericht verwijderd" : "berichten verwijderd"}
+        </p>
+      ) : null}
+      {orderChanges > 0 ? (
+        <p>
+          <b>{orderChanges}</b> orderstatus bijgewerkt
+        </p>
+      ) : null}
+      {paymentChanges > 0 ? (
+        <p>
+          <b>{paymentChanges}</b> betaalstatus bijgewerkt
+        </p>
+      ) : null}
+      {gescand > 0 ? (
+        <p>
+          <b>{gescand}</b> {gescand === 1 ? "factuur gescand" : "facturen gescand"}
+        </p>
+      ) : null}
 
       {creating ? (
         <AppointmentDialog onClose={() => setCreating(false)} onSaved={() => void refreshCalendar()} />

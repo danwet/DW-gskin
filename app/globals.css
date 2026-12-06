@@ -2134,6 +2134,10 @@ button.menubalk-tab {
 /* Mobiel zijpaneel achter het lipje: de koppen krijgen de maat van de grote
    titel op het hoofdscherm, met een punt erachter. */
 .atelier-rail-mobiel .atelier-rail h2 {font-family:Georgia,serif;font-style:italic;font-weight:normal;font-size:27px;line-height:1.15;letter-spacing:-.061em;margin:0}
+/* Zelfde visuele afstand boven "Weggewerkt" als boven "Bestellingen":
+   24px sectiemarge + 8px onderpadding van het laatste agenda-item. */
+.atelier-rail>h2,
+.atelier-rail-mobiel .atelier-rail>h2 {margin-top:32px}
 /* "agenda" in "Op de agenda": rechtop en wit (donker) in plaats van cursief/paars. */
 .atelier-agenda-woord {font-style:normal;color:#292b40}
 .dark .atelier-agenda-woord,
@@ -2155,10 +2159,12 @@ button.menubalk-tab {
   -webkit-mask-image:linear-gradient(to right,#000 0%,#000 50%,transparent 62%);
   mask-image:linear-gradient(to right,#000 0%,#000 50%,transparent 62%);
 }
-.atelier-rail-mobiel .atelier-rail>h2 {position:relative;z-index:1}
-.atelier-rail-mobiel .atelier-rail>h2::before {
+.atelier-rail-mobiel .atelier-rail>h2,
+.atelier-rail-mobiel .atelier-rail section>h2 {position:relative;z-index:1}
+.atelier-rail-mobiel .atelier-rail>h2::before,
+.atelier-rail-mobiel .atelier-rail section>h2::before {
   content:"";position:absolute;z-index:-1;pointer-events:none;
-  top:50%;left:50%;width:100%;height:2.4em;transform:translateY(-50%);
+  top:50%;left:50%;width:100%;height:2.4em;transform:translate(calc(-50% - 20px),-50%);
   background:url("/atelier-lijnen-oud.svg") left center/100% auto no-repeat;
   opacity:.5;
   -webkit-mask-image:linear-gradient(to right,#000 0%,#000 50%,transparent 60%);
@@ -2190,14 +2196,25 @@ button.menubalk-tab {
 .atelier-rail .atelier-between {display:flex;align-items:center;justify-content:space-between;gap:12px}
 .atelier-rail hr {border:0;border-top:1px solid var(--atelier-line);margin:24px 0 17px}
 .atelier-rail p {font-size:14px;margin:6px 0}
+/* Betaalregel in Bestellingen: strakke regelafstand (de rail zet 6px marge op p). */
+.atelier-rail .atelier-betaald-titel {margin:0}
+.atelier-rail .atelier-betaald-inhoud {margin-top:2px}
+.atelier-rail .atelier-betaald-inhoud p {margin:0}
 .atelier-rail .atelier-rail-leeg {font-size:14px;color:var(--atelier-muted);margin-top:12px}
 .atelier-rail .atelier-day {margin-top:20px}
 .atelier-rail .atelier-day h3 {font-size:12px;letter-spacing:.07em;color:#585d87;text-transform:uppercase;font-weight:600}
 .atelier-rail .atelier-event {display:grid;grid-template-columns:70px 1fr;width:100%;text-align:left;gap:7px;padding:8px 0;border-radius:6px;cursor:pointer;color:inherit;background:transparent;border:0;font:inherit}
 .atelier-rail .atelier-event time {font:13px ui-monospace,monospace;color:#596572;text-align:left;white-space:nowrap}
+/* Bedragen in Bestellingen: zelfde font als de tijd bij agenda-afspraken. */
+.atelier-rail .atelier-bestelling-bedrag {font:13px ui-monospace,monospace;color:#596572;transform:translateY(-1px)}
+.dark .atelier-rail .atelier-bestelling-bedrag {color:#b8bac7}
+.zijvlak .atelier-rail .atelier-bestelling-bedrag {color:#b8bac7}
 .atelier-rail .atelier-event b {font-size:14px;font-weight:600;text-align:left}
 .atelier-rail .atelier-event-tekst {display:flex;flex-direction:column;gap:2px;min-width:0}
 .atelier-rail .atelier-event-tekst small {font-size:12px;line-height:1.35;color:#596572}
+/* Leverancier bij een betaalbevestiging: zelfde font als de locatie bij afspraken. */
+.atelier-rail .atelier-bestelling-verkoper {font-size:12px;line-height:1.35;color:#596572}
+.dark .atelier-rail .atelier-bestelling-verkoper {color:#b8bac7}
 .dark .atelier-rail .atelier-event-tekst small {color:#b8bac7}
 .atelier-round {display:grid;place-items:center;width:34px;height:34px;flex:none;border:1px solid var(--atelier-line);border-radius:50%;background:var(--atelier-paper);font:600 18px/1 "Avenir Next","Segoe UI",sans-serif;color:#394678;cursor:pointer}
 .atelier-round:hover {background:#eef0f5}

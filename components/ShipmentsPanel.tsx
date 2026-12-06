@@ -1,0 +1,317 @@
+"use client";
+
+import { useState } from "react";
+import { startOfLogicalDay } from "@/lib/day-boundary";
+import type { MailAssessment, ShipmentInfo } from "@/lib/agent/types";
+import { BestellingDialog, type TrailStep } from "./BestellingDialog";
+
+/**
+ * "Bestellingen": pakketten, aankopen en betaalbevestigingen. Stond in het
+ * oude ontwerp in de zijbalk; nu een eigen module zodat ook de Atelier-rail
+ * hem kan gebruiken.
+ */
+function item_archivedToday(supplier: string, items: MailAssessment[], startOfToday: Date): boolean {
+  return items.some(
+    (item) =>
+      item.archivedAt &&
+      Date.parse(item.archivedAt) >= startOfToday.getTime() &&
+      (item.shipment?.supplier ?? item.from ?? "").toLowerCase().includes(supplier.toLowerCase()),
+  );
+}
+
+export function ShipmentsPanel({
+  items,
+  leegVerbergen = false,
+  openVanuitZijbalk,
+}: {
+  items: MailAssessment[];
+  leegVerbergen?: boolean;
+  /** De zijbalk intrekken voordat de sheet opengaat (zoals bij afspraken). */
+  openVanuitZijbalk?: (actie: () => void) => void;
+}) {
+  const open = openVanuitZijbalk ?? ((actie: () => void) => actie());
+  const byKey = new Map<string, { shipment: ShipmentInfo; receivedAt: string; key: string }>();
+  // Every order update carries one status; together they form the trail.
+  const trails = new Map<string, TrailStep[]>();
+  for (const item of items) {
+    if (!item.shipment) continue;
+    // One trail per order: the agent's order key already spans carrier mails.
+    const key =
+      item.shipment.orderKey ||
+      `${item.shipment.supplier.toLowerCase()}::${item.shipment.orderNumber.toLowerCase()}`;
+    const existing = byKey.get(key);
+    if (!existing || Date.parse(item.receivedAt) > Date.parse(existing.receivedAt)) {
+      byKey.set(key, { shipment: item.shipment, receivedAt: item.receivedAt, key });
+    }
+    const steps = trails.get(key) ?? [];
+    steps.push({
+      at: item.receivedAt,
+      status: item.shipment.status,
+      detail: item.shipment.location ?? item.shipment.carrier ?? undefined,
+    });
+    trails.set(key, steps);
+  }
+  for (const steps of trails.values()) {
+    steps.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  }
+  // A delivered order is relevant until 05:00 the next morning; then the
+  // dashboard day rolls over and it drops out of the panel.
+  const startOfToday = startOfLogicalDay();
+
+  // Payment confirmations sit in the same panel, grouped per supplier so a
+  // second receipt shows as "Leverancier (2)".
+  const payments = new Map<string, { supplier: string; count: number; receivedAt: string; amount?: number }>();
+  // Betaalbevestigingen blijven een dag extra staan: een betaling die 's nachts
+  // vóór 05:00 binnenkomt hoort bij de dag ervoor en zou anders meteen uit het
+  // paneel vallen.
+  const startOfPaymentWindow = startOfToday.getTime() - 24 * 60 * 60 * 1000;
+  for (const item of items) {
+    if (!item.payment) continue;
+    if (Date.parse(item.receivedAt) < startOfPaymentWindow) continue;
+    const key = item.payment.supplier.toLowerCase();
+    const existing = payments.get(key);
+    if (existing) {
+      // Het bedrag telt op: meerdere betalingen aan dezelfde leverancier.
+      existing.count += 1;
+      existing.amount = Number(existing.amount ?? 0) + Number(item.payment.amount ?? 0);
+      if (Date.parse(item.receivedAt) > Date.parse(existing.receivedAt)) existing.receivedAt = item.receivedAt;
+    } else {
+      payments.set(key, {
+        supplier: item.payment.supplier,
+        count: 1,
+        receivedAt: item.receivedAt,
+        amount: Number(item.payment.amount ?? 0),
+      });
+    }
+  }
+  // Iets dat gekocht is (licentie, abonnement, trial) hoort bij Bestellingen,
+  // ook als er geen pakket bij komt kijken.
+  // Eén regel per aankoop, niet per bevestiging: een payment provider stuurt
+  // vaak meerdere ontvangstbewijzen voor hetzelfde bedrag. Dezelfde
+  // transactiereferentie, of hetzelfde bedrag bij dezelfde winkel, is dezelfde
+  // aankoop; het aantal komt achter de regel te staan.
+  const purchaseGroups = new Map<
+    string,
+    { item: (typeof items)[number]; count: number; amount: number; receivedAt: string }
+  >();
+  for (const item of items) {
+    // Een betaalbevestiging staat al bij "Betaald"; hier zou hij dubbel tellen.
+    if (item.payment) continue;
+    // Bestellingen horen bij de dag: ze verdwijnen pas bij de wissel om 05:00,
+    // niet zodra de mail gearchiveerd wordt.
+    if (Date.parse(item.receivedAt) < startOfToday.getTime()) continue;
+    const p = item.purchase;
+    if (!p) continue;
+    const bedrag = Number(p.amount ?? 0);
+    // Een gratis trial kost niets; dat mag hem niet uit de lijst halen.
+    // Dezelfde aankoop herken je aan de transactiereferentie, anders aan
+    // hetzelfde bedrag (of dezelfde einddatum) bij dezelfde winkel.
+    const shop = (p.shop ?? item.from ?? "").toLowerCase().trim();
+    const key = p.orderNumber
+      ? `ref:${shop}:${p.orderNumber.toLowerCase()}`
+      : `amt:${shop}:${bedrag > 0 ? bedrag : (p.endsAt ?? "geen")}`;
+    const group = purchaseGroups.get(key);
+    if (!group) {
+      purchaseGroups.set(key, { item, count: 1, amount: bedrag, receivedAt: item.receivedAt });
+    } else {
+      group.count += 1;
+      group.amount += bedrag;
+      if (Date.parse(item.receivedAt) > Date.parse(group.receivedAt)) {
+        group.item = item;
+        group.receivedAt = item.receivedAt;
+      }
+    }
+  }
+  const purchaseEntries = [...purchaseGroups.values()]
+    .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt))
+    .slice(0, 6);
+
+  const paymentEntries = [...payments.values()].sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
+
+  // Alles wat nog niet bezorgd is blijft staan tot de bezorging binnenkomt:
+  // een orderbevestiging mag niet na één dag verdwijnen omdat de volgende
+  // statusmail nog moet komen. Alleen "Geleverd" valt terug op de dag zelf.
+  const AFGELEVERD = new Set(["Geleverd"]);
+  const shipments = [...byKey.values()]
+    .filter((entry) => {
+      const vandaag = Date.parse(entry.receivedAt) >= startOfToday.getTime();
+      if (vandaag) return true;
+      const archivedToday = item_archivedToday(entry.shipment.supplier, items, startOfToday);
+      if (archivedToday) return true;
+      // Nog niet bezorgd: blijft zichtbaar, ook zonder nieuwe statusmail.
+      return !AFGELEVERD.has(entry.shipment.status);
+    })
+    .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
+
+  const [openBestelling, setOpenBestelling] = useState<{
+    titel: string;
+    ondertitel?: string;
+    stappen: TrailStep[];
+  } | null>(null);
+
+  // Dezelfde stipkleuren als op de kaarten, zodat de zijbalk één taal spreekt.
+  const statusColor = (status: string) =>
+    status === "Geleverd"
+      ? "var(--dot-green)"
+      : status === "Onderweg"
+        ? "var(--dot-blue)"
+        : status === "Verzonden"
+          ? "var(--dot-orange)"
+          : "var(--muted)";
+
+  const formatDate = (iso: string) => {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    if (!match) return iso;
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])).toLocaleDateString("nl-NL", {
+      day: "numeric",
+      month: "short",
+    });
+  };
+
+  const leeg = shipments.length === 0 && paymentEntries.length === 0 && purchaseEntries.length === 0;
+  if (leegVerbergen && leeg) return null;
+
+  return (
+    <section className="mt-6">
+      <h2 className="text-[22px] font-semibold tracking-[-0.02em] text-[var(--ink)]">Bestellingen</h2>
+      {shipments.length === 0 && paymentEntries.length === 0 && purchaseEntries.length === 0 ? (
+        <p className="mt-4 text-[14px] text-[var(--muted)]">Bestel maar</p>
+      ) : (
+      <ul className="bestellingen-lijst mt-4 space-y-4">
+        {shipments.map((entry, index) => {
+          const s = entry.shipment;
+          return (
+            <li key={`${s.supplier}-${s.orderNumber}-${index}`}>
+              <button
+                type="button"
+                onClick={() =>
+                  open(() =>
+                    setOpenBestelling({
+                      titel: s.supplier,
+                      ondertitel: s.orderNumber ? `Order ${s.orderNumber}` : undefined,
+                      stappen: trails.get(entry.key) ?? [],
+                    }),
+                  )
+                }
+                className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
+              >
+              <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: statusColor(s.status) }} />
+              <div className="min-w-0 flex-1">
+                <p className="text-[13px] font-semibold text-[var(--ink)]">
+                  {s.status}
+                  {s.deliveredAt ? <span className="font-normal text-[var(--muted)]"> · {formatDate(s.deliveredAt)}</span> : null}
+                </p>
+                {s.location ? <p className="mt-0.5 text-[12px] text-[var(--blue)]">{s.location}</p> : null}
+                <div className="mt-1 flex items-baseline justify-between gap-3">
+                  <p className="truncate text-[13px] text-[var(--ink)]">{s.supplier}</p>
+                  {s.carrier ? <p className="shrink-0 text-[12px] text-[var(--muted)]">{s.carrier}</p> : null}
+                </div>
+                {s.orderNumber ? <p className="truncate text-[12px] text-[var(--muted)]">Order {s.orderNumber}</p> : null}
+              </div>
+              </button>
+            </li>
+          );
+        })}
+        {purchaseEntries.map((entry) => {
+          const item = entry.item;
+          const p = item.purchase ?? { status: "unknown" as const };
+          const label =
+            p.status === "trial"
+              ? `Proefperiode${p.endsAt ? ` t/m ${formatDate(p.endsAt)}` : ""}`
+              : p.status === "paid" || p.status === "unknown"
+                ? "Betaald"
+                : p.status === "renewed"
+                  ? "Verlengd"
+                  : p.status === "refunded"
+                    ? "Terugbetaald"
+                    : p.status === "cancelled"
+                      ? "Opgezegd"
+                      : "Betaald";
+          const kleur =
+            p.status === "trial"
+              ? "var(--dot-orange)"
+              : p.status === "refunded" || p.status === "cancelled"
+                ? "var(--muted)"
+                : "var(--dot-green)";
+          return (
+            <li key={`aankoop-${item.conversationId}`}>
+              <button
+                type="button"
+                onClick={() =>
+                  open(() =>
+                    setOpenBestelling({
+                      titel: p.shop ?? item.from,
+                      ondertitel: p.product && p.product !== p.shop ? p.product : undefined,
+                      stappen: [{ at: item.receivedAt, status: label, detail: entry.amount > 0 ? `€ ${entry.amount.toFixed(2).replace(".", ",")}` : undefined }],
+                    }),
+                  )
+                }
+                className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
+              >
+              <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: kleur }} />
+              <div className="min-w-0 flex-1">
+                {/* Status, daaronder de leverancier, daaronder wat je kocht
+                    (of het ordernummer als dat niet duidelijk is) met het
+                    bedrag op diezelfde regel. */}
+                <p className="text-[13px] font-semibold text-[var(--ink)]">
+                  {label}
+                  {entry.count > 1 ? <span className="font-normal text-[var(--muted)]"> · {entry.count}×</span> : null}
+                </p>
+                <p className="mt-0.5 truncate text-[13px] text-[var(--ink)]">{p.shop || item.from}</p>
+                <div className="mt-0.5 flex items-baseline justify-between gap-3">
+                  <p className="truncate text-[13px] text-[var(--muted)]">
+                    {p.product || (p.orderNumber ? `Order ${p.orderNumber}` : "Onbekend")}
+                  </p>
+                  {entry.amount > 0 ? (
+                    <p className="atelier-bestelling-bedrag shrink-0 text-[12px] text-[var(--muted)]">
+                      € {entry.amount.toFixed(2).replace(".", ",")}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+              </button>
+            </li>
+          );
+        })}
+        {paymentEntries.map((entry, index) => (
+          <li key={`betaald-${entry.supplier}-${index}`}>
+            <button
+              type="button"
+              onClick={() =>
+                open(() =>
+                  setOpenBestelling({
+                    titel: entry.supplier,
+                    ondertitel: entry.amount != null ? `€ ${entry.amount.toFixed(2).replace(".", ",")}` : undefined,
+                    stappen: [{ at: entry.receivedAt, status: "Betaald" }],
+                  }),
+                )
+              }
+              className="focus-ring flex w-full items-start rounded-xl text-left"
+            >
+            <div className="atelier-betaald-inhoud min-w-0 flex-1">
+              <p className="atelier-betaald-titel text-[13px] font-semibold text-[var(--ink)]">Betaald</p>
+              <div className="flex items-baseline justify-between gap-3">
+                <p className="atelier-bestelling-verkoper truncate">
+                  {entry.supplier}
+                </p>
+                {entry.amount != null ? (
+                  <p className="atelier-bestelling-bedrag shrink-0 text-[12px] text-[var(--muted)]">€ {entry.amount.toFixed(2).replace(".", ",")}</p>
+                ) : null}
+              </div>
+            </div>
+            </button>
+          </li>
+        ))}
+      </ul>
+      )}
+      {openBestelling ? (
+        <BestellingDialog
+          titel={openBestelling.titel}
+          ondertitel={openBestelling.ondertitel}
+          stappen={openBestelling.stappen}
+          onClose={() => setOpenBestelling(null)}
+        />
+      ) : null}
+    </section>
+  );
+}
