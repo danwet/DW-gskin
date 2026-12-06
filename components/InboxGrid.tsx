@@ -128,13 +128,36 @@ export function InboxGrid({
   // A notification in the header asks for a tab; nothing else needs to know.
   useEffect(() => subscribeFocusTab((tab) => setActiveTab(tab)), []);
 
+  // Een ?open=… hoort bij de sprong vanuit het notificatiecentrum. Bij een
+  // herlaadbeurt negeren we hem: dan begin je weer op de hoogste prioriteit in
+  // plaats van de mail van de vorige keer opnieuw open te klappen.
+  const beginOpenId = useRef(openId);
+  const bijHerladen = useRef<boolean | null>(null);
+  if (bijHerladen.current === null) {
+    const navigatie = typeof performance !== "undefined"
+      ? (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined)
+      : undefined;
+    bijHerladen.current = navigatie?.type === "reload";
+  }
+  const openIdVoorKaart = bijHerladen.current && openId === beginOpenId.current ? null : openId;
+
   // Met ?open=… moet de focuspagina zelf de juiste tab kiezen, ook als je vanaf
   // een ander scherm navigeert en de bel de tab nog niet kon zetten.
   useEffect(() => {
-    if (!openId) return;
-    const item = [...items, ...infoItems, ...declareItems].find((entry) => entry.conversationId === openId);
+    if (!openIdVoorKaart) {
+      // Bij een herlaadbeurt met een oude ?open=… mag de URL weer schoon.
+      if (openId && bijHerladen.current && openId === beginOpenId.current) {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has("open")) {
+          url.searchParams.delete("open");
+          window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+        }
+      }
+      return;
+    }
+    const item = [...items, ...infoItems, ...declareItems].find((entry) => entry.conversationId === openIdVoorKaart);
     if (item) setActiveTab(focusTabFor(item));
-  }, [openId, items, infoItems, declareItems]);
+  }, [openId, openIdVoorKaart, items, infoItems, declareItems]);
   // Trash straight from the card, without opening it.
   const trashFromCard = (item: MailAssessment) => {
     onRemove?.(item.conversationId, "trash");
@@ -779,7 +802,7 @@ export function InboxGrid({
       );
     }
     return <AtelierList key={id} items={cards} empty={leegBericht(id)} onSeen={onSeen} toonDeadline={id !== "declare"}
-      onDraft={setSelected} onRemove={onRemove} onTerug={onTerug} onUpdate={onUpdate} openId={openId} ongelezenIds={unreadIds} />;
+      onDraft={setSelected} onRemove={onRemove} onTerug={onTerug} onUpdate={onUpdate} openId={openIdVoorKaart} ongelezenIds={unreadIds} />;
   };
 
   /** Inhoud van de mobiele pagina (de lijst, of de lege staat). */
@@ -929,7 +952,7 @@ export function InboxGrid({
             onClick={() => setActiveTab(tab.id)}>{tab.label}{heeftNieuwe(tab.id) ? <span className="atelier-tab-stip" aria-hidden="true" title="Nieuwe mail" /> : null} <small>{tab.count}</small></button>)}</div>
           {loading ? <p className="atelier-laden"><span>Berichten laden…</span></p> : error ? <p role="alert" className="atelier-laden"><span>{error}</span></p> :
             <AtelierList key={activeTab} items={activeCards} empty={leegBericht(activeTab)} onSeen={onSeen} toonDeadline={activeTab !== "declare"}
-              onDraft={setSelected} onRemove={onRemove} onTerug={onTerug} onUpdate={onUpdate} openId={openId} ongelezenIds={unreadIds} />}
+              onDraft={setSelected} onRemove={onRemove} onTerug={onTerug} onUpdate={onUpdate} openId={openIdVoorKaart} ongelezenIds={unreadIds} />}
         </div>
         <div className="atelier-mobiel-vlak md:hidden">
           <div className="atelier-tabs atelier-tabs-plak">{tabs.map(tab => <button key={tab.id} aria-pressed={tab.id === activeTab}

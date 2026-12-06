@@ -80,12 +80,31 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
       const blok = blokken[i];
       if (blok.n === "Alinea" && /^[•\-–—*·]$/.test(String(blok.v[0] ?? "").trim())) {
         const next = blokken[i + 1];
-        if (next.n === "Alinea") {
+        if (next && (next.n === "Alinea" || next.n === "Tussenkop")) {
           blok.v = [`${String(blok.v[0]).trim()} ${String(next.v[0] ?? "").trim()}`];
           blokken.splice(i + 1, 1);
           i--;
         }
       }
+    }
+    // Een losse korte regel boven een beschrijving is een titel (bijv. de naam
+    // van een dier in een nieuwsbrief), ook als de mail er geen h-tag van maakt.
+    const actieTekst = /^(bekijk|lees|open|ontdek|meer|bestel|shop|download|aanmelden|inschrijven|nu\b|word\b|start\b|probeer)\b/i;
+    const groet = /^(hi\b|hallo\b|hoi\b|hey\b|beste\b|geachte\b|lieve\b|met vriendelijke|groet|groeten|mvg\b|tot\b|bedankt\b)/i;
+    for (let i = 0; i < blokken.length; i++) {
+      const blok = blokken[i];
+      if (blok.n !== "Alinea") continue;
+      const tekst = String(blok.v[0] ?? "").trim();
+      if (!tekst || tekst.includes("\n")) continue;
+      if (tekst.length > 40 || tekst.split(/\s+/).length > 4) continue;
+      if (/[.!?:;]$/.test(tekst) || tekst.endsWith(",")) continue;
+      if (!/^[A-ZÀ-Ý]/.test(tekst)) continue;
+      if (actieTekst.test(tekst) || groet.test(tekst)) continue;
+      if (/^[€$£\d]/.test(tekst)) continue;
+      const next = blokken[i + 1];
+      // Alleen boven een echte beschrijving; anders is het geen kop.
+      if (!next || next.n !== "Alinea" || String(next.v[0] ?? "").length < 40) continue;
+      blok.n = "Tussenkop";
     }
     // Losse leestekens (zoals een punt na een inline link) horen achter het
     // blok ervoor, niet op een eigen regel.
@@ -145,7 +164,16 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
     const el=node as HTMLElement;
     const tag=el.tagName;
     if(tag==="BR"){buffer+="\n";return}
-    if(/^H[1-6]$/.test(tag)){flush();push("Tussenkop",el.textContent?.trim() || "");return}
+    if(/^H[1-6]$/.test(tag)){
+      flush();
+      const tekst=el.textContent?.trim() || "";
+      // Veel mails zetten hun hele tekst in h1/h2. Alleen korte regels zonder
+      // zinseinde zijn echte koppen; de rest is gewone alinea.
+      const kort=tekst.length<=60 && tekst.split(/\s+/).filter(Boolean).length<=12;
+      const zin=/[.!?](?:\s|$)/.test(tekst) || /,$/.test(tekst);
+      push(kort && !zin ? "Tussenkop" : "Alinea", tekst);
+      return;
+    }
     if(tag==="IMG"){
       // Geen logo's of sfeerbeelden in de preview: een schone weergave.
       return;
