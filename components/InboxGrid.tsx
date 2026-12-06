@@ -779,7 +779,7 @@ export function InboxGrid({
       );
     }
     return <AtelierList key={id} items={cards} empty={leegBericht(id)} onSeen={onSeen} toonDeadline={id !== "declare"}
-      onDraft={setSelected} onRemove={onRemove} onTerug={onTerug} onUpdate={onUpdate} openId={openId} />;
+      onDraft={setSelected} onRemove={onRemove} onTerug={onTerug} onUpdate={onUpdate} openId={openId} ongelezenIds={unreadIds} />;
   };
 
   /** Inhoud van de mobiele pagina (de lijst, of de lege staat). */
@@ -929,7 +929,7 @@ export function InboxGrid({
             onClick={() => setActiveTab(tab.id)}>{tab.label}{heeftNieuwe(tab.id) ? <span className="atelier-tab-stip" aria-hidden="true" title="Nieuwe mail" /> : null} <small>{tab.count}</small></button>)}</div>
           {loading ? <p className="atelier-laden"><span>Berichten laden…</span></p> : error ? <p role="alert" className="atelier-laden"><span>{error}</span></p> :
             <AtelierList key={activeTab} items={activeCards} empty={leegBericht(activeTab)} onSeen={onSeen} toonDeadline={activeTab !== "declare"}
-              onDraft={setSelected} onRemove={onRemove} onTerug={onTerug} onUpdate={onUpdate} openId={openId} />}
+              onDraft={setSelected} onRemove={onRemove} onTerug={onTerug} onUpdate={onUpdate} openId={openId} ongelezenIds={unreadIds} />}
         </div>
         <div className="atelier-mobiel-vlak md:hidden">
           <div className="atelier-tabs atelier-tabs-plak">{tabs.map(tab => <button key={tab.id} aria-pressed={tab.id === activeTab}

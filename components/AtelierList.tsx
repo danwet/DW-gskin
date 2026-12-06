@@ -303,7 +303,7 @@ function deadlineLabel(value:string) {
   return days === 0 ? "Vandaag" : "Vóór " + date.toLocaleDateString("nl-NL",{day:"numeric",month:"long"});
 }
 
-export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = null,statusFor,afzenderKop = false,...events}:Events & {items:MailAssessment[];empty:string;onSeen?:(item:MailAssessment)=>void;toonDeadline?:boolean;openId?:string|null;statusFor?:(item:MailAssessment)=>ReactNode;afzenderKop?:boolean}) {
+export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = null,statusFor,afzenderKop = false,ongelezenIds = [],...events}:Events & {items:MailAssessment[];empty:string;onSeen?:(item:MailAssessment)=>void;toonDeadline?:boolean;openId?:string|null;statusFor?:(item:MailAssessment)=>ReactNode;afzenderKop?:boolean;ongelezenIds?:string[]}) {
   const lijstRef = useRef<HTMLDivElement | null>(null);
   const [open,setOpen] = useState<string|null>(openId);
 
@@ -387,11 +387,13 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
 
   return <div className="atelier-list" ref={lijstRef}>{!items.length && <p className="atelier-leeg-melding"><span>{empty}</span></p>}<AnimatePresence initial={false}>{items.map(item => {
     const expanded = item.conversationId === open;
+    const ongelezen = ongelezenIds.includes(item.conversationId);
     const statusTekst = statusFor ? statusFor(item) : (declareerTekst(item) ?? veiligheidsActie(item) ?? betaalTekst(item) ?? (schoneActie(item.nextAction) || "Ter informatie"));
     return <motion.article key={item.conversationId} data-cid={item.conversationId} layout="position" initial={false}
       exit={{opacity:0,height:0,marginBottom:0,overflow:"hidden"}}
       transition={{duration:0.22,ease:"easeOut"}}><button className={`atelier-summary${afzenderKop ? " afzender-kop" : ""}`} aria-expanded={expanded}
       onClick={()=>{setOpen(expanded ? null : item.conversationId);if (!expanded) onSeen?.(item);}}>
+      {ongelezen ? <span className="atelier-ongelezen-stip" title="Ongelezen" aria-hidden="true" /> : null}
       <span className="atelier-copy">{afzenderKop ? <><small className="atelier-kop-datum">{ontvangenLabel(item.receivedAt)}</small><strong>{item.from}</strong></> : <><small>{item.from}</small><strong>{statusTekst}</strong></>}<span>{item.shortSubject || item.subject}</span></span><span className="atelier-status">
       {afzenderKop ? <small className="atelier-kop-status">{statusTekst}</small> : null}
       {item.draftReply?.trim() && !item.sentAt && <small className="atelier-badge">Concept gemaakt</small>}
