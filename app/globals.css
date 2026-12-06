@@ -2197,6 +2197,9 @@ button.menubalk-tab {
   /* Opengeklapte kaart heeft geen 1px kaderrand meer; de status is absoluut
      gepositioneerd en moet die rand compenseren, anders springt hij 1px. */
   .atelier-list article:has(.atelier-detail) .atelier-summary .atelier-status {top:15px;right:15px}
+  /* Deadline-pill op mobiel een puntgrootte kleiner (staat in de status). */
+  .atelier-copy .atelier-deadline-pill,
+  .atelier-status .atelier-deadline-pill {font-size:10px}
   .atelier-status:empty {display:none}
   /* Verwerkt: de status staat naast het dakje, rechtsonder. */
   .atelier-summary.afzender-kop .atelier-status {top:auto;bottom:14px;right:30px;max-width:none}
