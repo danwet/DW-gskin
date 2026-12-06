@@ -2189,9 +2189,9 @@ button.menubalk-tab {
      de afzender, rechts uitgelijnd. Hij ligt boven de kaarttekst in plaats van
      in een eigen kolom, zodat de onderwerpregel niet smaller wordt en gewoon
      door kan lopen. De chevron blijft verticaal gecentreerd. */
-  .atelier-summary {position:relative;grid-template-columns:minmax(0,1fr) 14px;padding:14px;gap:5px 10px;align-items:start}
-  .atelier-ongelezen-stip {left:7px;top:17px}
-  .atelier-list article:has(.atelier-detail) .atelier-summary {padding:15px}
+  .atelier-summary {position:relative;grid-template-columns:minmax(0,1fr) 14px;padding:14px 18px;gap:5px 10px;align-items:start}
+  .atelier-ongelezen-stip {left:8px;top:18px}
+  .atelier-list article:has(.atelier-detail) .atelier-summary {padding:15px 19px}
   .atelier-copy {grid-column:1;grid-row:1/-1}
   .atelier-status {position:absolute;top:14px;right:14px;justify-items:end;text-align:right;max-width:60%}
   .atelier-status:empty {display:none}
