@@ -1824,7 +1824,7 @@ button.menubalk-tab {
 /* Opengeklapte kaart: het kader wordt door kop + details gevormd. De kop
    plakt onder de tabselector en blijft visueel exact hetzelfde; de details
    scrollen eronderdoor. */
-.atelier-list article:has(.atelier-detail) {display:flex;flex-direction:column;min-height:100%;border:0;background:transparent;overflow:visible;margin-right:1px}
+.atelier-list article:has(.atelier-detail) {display:flex;flex-direction:column;min-height:100%;border:0;background:transparent;overflow:visible}
 .atelier-list article:has(.atelier-detail) .atelier-summary {flex:none;position:sticky;top:0;z-index:6;
   /* Zelfde maat als een gesloten kaart (kader + padding), maar het zichtbare
      kader wordt door de lagen hieronder getekend. */
@@ -2194,6 +2194,9 @@ button.menubalk-tab {
   .atelier-list article:has(.atelier-detail) .atelier-summary {padding:15px 19px}
   .atelier-copy {grid-column:1;grid-row:1/-1}
   .atelier-status {position:absolute;top:14px;right:14px;justify-items:end;text-align:right;max-width:60%}
+  /* Opengeklapte kaart heeft geen 1px kaderrand meer; de status is absoluut
+     gepositioneerd en moet die rand compenseren, anders springt hij 1px. */
+  .atelier-list article:has(.atelier-detail) .atelier-summary .atelier-status {top:15px;right:15px}
   .atelier-status:empty {display:none}
   /* Verwerkt: de status staat naast het dakje, rechtsonder. */
   .atelier-summary.afzender-kop .atelier-status {top:auto;bottom:14px;right:30px;max-width:none}
