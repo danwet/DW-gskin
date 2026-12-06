@@ -392,7 +392,13 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
     return <motion.article key={item.conversationId} data-cid={item.conversationId} layout="position" initial={false}
       exit={{opacity:0,height:0,marginBottom:0,overflow:"hidden"}}
       transition={{duration:0.22,ease:"easeOut"}}><button className={`atelier-summary${afzenderKop ? " afzender-kop" : ""}`} aria-expanded={expanded}
-      onClick={()=>{setOpen(expanded ? null : item.conversationId);if (!expanded) onSeen?.(item);}}>
+      onClick={(event)=>{if(expanded){
+        // Dichtklappen met een plakkende kop: houd de kop op zijn plek door het
+        // artikel naar de bovenrand te schuiven, anders valt de dichtgeklapte
+        // kaart uit beeld (hij was ver gescrold).
+        const artikel=(event.currentTarget as HTMLElement).closest("article");
+        artikel?.scrollIntoView({block:"start"});
+      }setOpen(expanded ? null : item.conversationId);if (!expanded) onSeen?.(item);}}>
       {ongelezen ? <span className="atelier-ongelezen-stip" title="Ongelezen" aria-hidden="true" /> : null}
       <span className="atelier-copy">{afzenderKop ? <><small className="atelier-kop-datum">{ontvangenLabel(item.receivedAt)}</small><strong>{item.from}</strong></> : <><small>{item.from}</small><strong>{statusTekst}</strong></>}<span>{item.shortSubject || item.subject}</span></span><span className="atelier-status">
       {afzenderKop ? <small className="atelier-kop-status">{statusTekst}</small> : null}
