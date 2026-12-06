@@ -978,7 +978,12 @@ html:not(.dark) .glas-balk {
    schaduw. Die volgt de vorm van de tekening, inclusief de bochten. */
 .lipje-vlak {
   display: block;
-  filter: drop-shadow(-2px 5px 7px rgba(0, 0, 0, 0.22));
+  filter: drop-shadow(-2px 6px 9px rgba(0, 0, 0, 0.45));
+}
+/* Geopend paneel: geen eigen schaduw meer, anders loopt er een donkere
+   lijn tussen het lipje en het paneel. */
+.lipje-vlak-open {
+  filter: none;
 }
 
 /* De mobiele zijbalk is een zwart vlak; de glasknoppen daarbinnen moeten dus
@@ -2149,7 +2154,7 @@ button.menubalk-tab {
 .atelier-rail-mobiel .atelier-rail>h2 {position:relative;z-index:1}
 .atelier-rail-mobiel .atelier-rail>h2::before {
   content:"";position:absolute;z-index:-1;pointer-events:none;
-  top:50%;left:50%;width:100%;height:2.4em;transform:translateY(calc(-50% - 10px));
+  top:50%;left:50%;width:100%;height:2.4em;transform:translateY(-50%);
   background:url("/atelier-lijnen-oud.svg") left center/100% auto no-repeat;
   opacity:.5;
   -webkit-mask-image:linear-gradient(to right,#000 0%,#000 50%,transparent 60%);

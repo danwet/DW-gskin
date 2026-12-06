@@ -416,13 +416,13 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
   }, [zijbalkStand]);
 
   const lipjeKnoppen = (open: boolean) => (
-    <svg width={34} height={122} viewBox="-2 -10 34 122" aria-hidden className="lipje-vlak touch-pan-y">
+    <svg width={34} height={122} viewBox="-2 -10 34 122" aria-hidden className={`lipje-vlak touch-pan-y${open ? " lipje-vlak-open" : ""}`}>
       {/* Altijd dezelfde vorm: ook als het paneel open is blijft dit lipje
           hetzelfde, alleen de punt wijst dan de andere kant op. De holle
           bochten vallen dan over het paneel heen, in dezelfde kleur. */}
       <path
         d="M0 9 A9 9 0 0 1 9 0 L22 0 Q32 -1 32 -8 L32 112 Q32 105 22 104 L9 104 A9 9 0 0 1 0 95 Z"
-        fill="#202326"
+        fill="#202026"
       />
       <path
         d={open ? "M13 45l7 9-7 9" : "M19 45l-7 9 7 9"}
@@ -625,7 +625,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
           <motion.div
             aria-hidden
             className="pointer-events-none absolute inset-0 rounded-l-[22px]"
-            style={{ opacity: schaduwOpacity, boxShadow: "-10px 0 30px -18px rgba(0,0,0,0.35)" }}
+            style={{ opacity: schaduwOpacity, boxShadow: zijbalkOpen ? "none" : "-10px 0 30px -18px rgba(0,0,0,0.35)" }}
           />
           {/* Onder- en bovenmarge gelijk (pt-7/pb-7), zodat het laatste item
               evenveel lucht heeft als "Op de agenda" bovenaan. */}
