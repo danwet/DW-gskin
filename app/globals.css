@@ -2164,7 +2164,7 @@ button.menubalk-tab {
 .atelier-rail-mobiel .atelier-rail>h2::before {
   content:"";position:absolute;z-index:-1;pointer-events:none;
   top:-15px;bottom:-15px;left:100%;width:575px;
-  transform:translate(calc(-50% - 100px),-3px);
+  transform:translate(calc(-50% - 100px),2px);
   background:url("/atelier-lijnen-oud.svg") left center/100% 100% no-repeat;
   opacity:.45;
   /* Het zichtbare deel loopt tot ~79% van deze afbeelding (paneelrand);
