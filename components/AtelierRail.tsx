@@ -63,7 +63,7 @@ export function AtelierRail({
   return (
     <section className="atelier-rail" aria-label="Agenda en weggewerkt">
       <div className="atelier-between">
-        <h2>Op de agenda</h2>
+        <h2>Op de Agenda</h2>
         <button
           type="button"
           className="atelier-round"

@@ -2126,7 +2126,7 @@ button.menubalk-tab {
 .atelier-rail h2::after {content:"."}
 /* Mobiel zijpaneel achter het lipje: de koppen krijgen de maat van de grote
    titel op het hoofdscherm, met een punt erachter. */
-.atelier-rail-mobiel .atelier-rail h2 {font-family:Georgia,serif;font-style:italic;font-weight:normal;font-size:30px;line-height:1.15;letter-spacing:-.02em;margin:0}
+.atelier-rail-mobiel .atelier-rail h2 {font-family:Georgia,serif;font-style:italic;font-weight:normal;font-size:27px;line-height:1.15;letter-spacing:-.02em;margin:0}
 .atelier-rail-mobiel .atelier-rail h2::after {content:"."}
 /* Statisch lijnenspel achter de koppen in het mobiele zijpaneel: de linkerhelft
    van de tekening is zichtbaar, de rechterhelft loopt van het scherm af. De +
