@@ -2329,12 +2329,10 @@ button.menubalk-tab {
 
 /* Bestelregels in de rail (ook desktop): klein adresfont voor leverancier en
    omschrijving, mono voor het bedrag. Top-level zodat het op elke breedte geldt. */
-.atelier-rail .atelier-bestelling-verkoper {font-size:12px !important;line-height:1.35;color:#596572}
-.dark .atelier-rail .atelier-bestelling-verkoper {color:#b8bac7}
-.zijvlak .atelier-rail .atelier-bestelling-verkoper {color:#b8bac7}
-.atelier-rail .atelier-bestelling-omschrijving {font-size:10px !important;line-height:1.35;color:#596572;margin-top:2px}
-.dark .atelier-rail .atelier-bestelling-omschrijving {color:#b8bac7}
-.zijvlak .atelier-rail .atelier-bestelling-omschrijving {color:#b8bac7}
+.atelier-rail .atelier-bestelling-verkoper {font-size:14px !important;line-height:1.45;font-weight:600;color:inherit}
+.atelier-rail .atelier-betaald-inhoud p.atelier-bestelling-omschrijving {font-size:12px !important;line-height:1.35;color:#596572;margin-top:2px}
+.dark .atelier-rail .atelier-betaald-inhoud p.atelier-bestelling-omschrijving {color:#b8bac7}
+.zijvlak .atelier-rail .atelier-betaald-inhoud p.atelier-bestelling-omschrijving {color:#b8bac7}
 .atelier-rail .atelier-bestelling-bedrag {font-size:13px !important;line-height:1.2;font-family:ui-monospace,monospace;color:#596572;transform:translateY(-1px)}
 .dark .atelier-rail .atelier-bestelling-bedrag {color:#b8bac7}
 .zijvlak .atelier-rail .atelier-bestelling-bedrag {color:#b8bac7}

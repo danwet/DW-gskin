@@ -104,3 +104,20 @@ export function locatieLabel(locatie: string | null | undefined): string {
   }
   return alleen.replace(/\s+/g, " ").trim();
 }
+
+/**
+ * Haalt een bedrijfsvorm achter de naam weg: "Swappie Oy" → "Swappie",
+ * "Apple, Inc." → "Apple". Zo staat er wat mensen zelf ook zeggen.
+ */
+export function zonderBedrijfsvorm(naam: string): string {
+  let uit = (naam ?? "").trim();
+  if (!uit) return "";
+  const vorm =
+    /^(.*?)[,\s]+((?:o\.?y\.?|b\.?v\.?|n\.?v\.?|inc\.?|llc|ltd\.?|gmbh|ag|b\.?v\.?b\.?a\.?|vof|c\.?v\.?|plc|corp\.?|corporation|company|co\.?|s\.?a\.?|s\.?a\.?r\.?l\.?|ug|kg|se)\.?)$/i;
+  let m = vorm.exec(uit);
+  while (m && m[1].trim().length >= 2) {
+    uit = m[1].trim();
+    m = vorm.exec(uit);
+  }
+  return uit.replace(/[,\s]+$/, "");
+}

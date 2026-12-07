@@ -4,12 +4,22 @@ import { useState } from "react";
 import { startOfLogicalDay } from "@/lib/day-boundary";
 import type { MailAssessment, ShipmentInfo } from "@/lib/agent/types";
 import { BestellingDialog, type TrailStep } from "./BestellingDialog";
+import { zonderBedrijfsvorm } from "@/lib/adres";
 
 /**
  * "Bestellingen": pakketten, aankopen en betaalbevestigingen. Stond in het
  * oude ontwerp in de zijbalk; nu een eigen module zodat ook de Atelier-rail
  * hem kan gebruiken.
  */
+/** "PURE: Open-Minded Dating App – Compliment bundle (15 items)" → "Compliment bundle (15 items)". */
+function kortProduct(tekst: string): string {
+  const metStreep = /^(.*?)\s*(?:–|—| - )\s*(.+)$/.exec(tekst);
+  if (metStreep && metStreep[2].trim().length >= 3) return metStreep[2].trim();
+  const metDubbelePunt = /^[^:]{2,40}:\s*(.+)$/.exec(tekst);
+  if (metDubbelePunt) return metDubbelePunt[1].trim();
+  return tekst;
+}
+
 function item_archivedToday(supplier: string, items: MailAssessment[], startOfToday: Date): boolean {
   return items.some(
     (item) =>
@@ -60,7 +70,18 @@ export function ShipmentsPanel({
 
   // Payment confirmations sit in the same panel, grouped per supplier so a
   // second receipt shows as "Leverancier (2)".
-  const payments = new Map<string, { supplier: string; count: number; receivedAt: string; amount?: number }>();
+  const payments = new Map<
+    string,
+    {
+      supplier: string;
+      count: number;
+      receivedAt: string;
+      amount?: number;
+      reference?: string;
+      product?: string;
+      orderNumber?: string;
+    }
+  >();
   // Betaalbevestigingen blijven een dag extra staan: een betaling die 's nachts
   // vóór 05:00 binnenkomt hoort bij de dag ervoor en zou anders meteen uit het
   // paneel vallen.
@@ -74,13 +95,21 @@ export function ShipmentsPanel({
       // Het bedrag telt op: meerdere betalingen aan dezelfde leverancier.
       existing.count += 1;
       existing.amount = Number(existing.amount ?? 0) + Number(item.payment.amount ?? 0);
-      if (Date.parse(item.receivedAt) > Date.parse(existing.receivedAt)) existing.receivedAt = item.receivedAt;
+      if (Date.parse(item.receivedAt) > Date.parse(existing.receivedAt)) {
+        existing.receivedAt = item.receivedAt;
+        existing.reference = item.payment.reference ?? existing.reference;
+        existing.product = item.purchase?.product ?? existing.product;
+        existing.orderNumber = item.purchase?.orderNumber ?? existing.orderNumber;
+      }
     } else {
       payments.set(key, {
         supplier: item.payment.supplier,
         count: 1,
         receivedAt: item.receivedAt,
         amount: Number(item.payment.amount ?? 0),
+        reference: item.payment.reference,
+        product: item.purchase?.product,
+        orderNumber: item.purchase?.orderNumber,
       });
     }
   }
@@ -250,7 +279,7 @@ export function ShipmentsPanel({
                   {entry.count > 1 ? <span className="font-normal text-[var(--muted)]"> · {entry.count}×</span> : null}
                 </p>
                 <div className="flex items-baseline justify-between gap-3">
-                  <p className="atelier-bestelling-verkoper truncate">{p.shop || item.from}</p>
+                  <p className="atelier-bestelling-verkoper truncate">{zonderBedrijfsvorm(item.from || p.shop || "")}</p>
                   {entry.amount > 0 ? (
                     <p className="atelier-bestelling-bedrag shrink-0 text-[12px] text-[var(--muted)]">
                       € {entry.amount.toFixed(2).replace(".", ",")}
@@ -258,7 +287,7 @@ export function ShipmentsPanel({
                   ) : null}
                 </div>
                 {p.product ? (
-                  <p className="atelier-bestelling-omschrijving truncate">{p.product}</p>
+                  <p className="atelier-bestelling-omschrijving truncate">{kortProduct(p.product)}</p>
                 ) : null}
               </div>
               </button>
@@ -284,12 +313,20 @@ export function ShipmentsPanel({
               <p className="atelier-betaald-titel text-[13px] font-semibold text-[var(--ink)]">Betaald</p>
               <div className="flex items-baseline justify-between gap-3">
                 <p className="atelier-bestelling-verkoper truncate">
-                  {entry.supplier}
+                  {zonderBedrijfsvorm(entry.supplier)}
                 </p>
                 {entry.amount != null ? (
                   <p className="atelier-bestelling-bedrag shrink-0 text-[12px] text-[var(--muted)]">€ {entry.amount.toFixed(2).replace(".", ",")}</p>
                 ) : null}
               </div>
+              {entry.product ? (
+                <p className="atelier-bestelling-omschrijving truncate">{kortProduct(entry.product)}</p>
+              ) : null}
+              {entry.reference || entry.orderNumber ? (
+                <p className="atelier-bestelling-omschrijving truncate">
+                  {entry.reference ? `Factuurref. ${entry.reference}` : `Transactieref. ${entry.orderNumber}`}
+                </p>
+              ) : null}
             </div>
             </button>
           </li>

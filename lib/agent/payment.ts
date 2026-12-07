@@ -8,6 +8,8 @@ export type PaymentInfo = {
   amount?: number;
   currency?: string;
   paidAt?: string;
+  /** Factuurreferentie uit het ontvangstbewijs: koppelt de betaling aan de aankoop. */
+  reference?: string;
 };
 
 const CONFIRMATION =
@@ -52,10 +54,17 @@ export function detectPayment(message: InboundMessage): PaymentInfo | null {
 
   const currency = /(?:\$|usd)/i.test(amountMatch?.[0] ?? "") ? "USD" : /(?:£|gbp)/i.test(amountMatch?.[0] ?? "") ? "GBP" : "EUR";
 
+  // "Factuurreferentie 210046472" koppelt de betaling aan wat je afneemt.
+  const refMatch =
+    /(?:factuurreferentie|factuur\s*referentie|invoice\s*reference|invoice\s*(?:id|number)|factuurnummer)\s*[:#]?\s*([A-Z0-9][A-Z0-9/.-]{3,})/i.exec(
+      text,
+    );
+
   return {
     supplier,
     amount: Number.isFinite(amount) ? amount : undefined,
     currency,
     paidAt: message.receivedAt,
+    reference: refMatch?.[1],
   };
 }
