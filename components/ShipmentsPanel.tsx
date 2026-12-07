@@ -197,6 +197,72 @@ export function ShipmentsPanel({
     });
   };
 
+  // Alle "Betaald"-regels (aankopen én betaalbevestigingen) onder één kop.
+  type BetaaldRij = {
+    key: string;
+    naam: string;
+    bedrag: number;
+    product?: string;
+    ref?: string;
+    naar: () => void;
+  };
+  const aankoopLabel = (p: NonNullable<(typeof purchaseEntries)[number]["item"]["purchase"]>) =>
+    p.status === "trial"
+      ? `Proefperiode${p.endsAt ? ` t/m ${formatDate(p.endsAt)}` : ""}`
+      : p.status === "paid" || p.status === "unknown"
+        ? "Betaald"
+        : p.status === "renewed"
+          ? "Verlengd"
+          : p.status === "refunded"
+            ? "Terugbetaald"
+            : p.status === "cancelled"
+              ? "Opgezegd"
+              : "Betaald";
+  const betaaldRijen: BetaaldRij[] = [];
+  for (const entry of purchaseEntries) {
+    const item = entry.item;
+    const p = item.purchase ?? { status: "unknown" as const };
+    const label = aankoopLabel(p);
+    if (label !== "Betaald") continue;
+    betaaldRijen.push({
+      key: `aankoop-${item.conversationId}`,
+      naam: zonderBedrijfsvorm(item.from || p.shop || ""),
+      bedrag: entry.amount,
+      product: p.product,
+      naar: () =>
+        setOpenBestelling({
+          titel: p.shop ?? item.from,
+          ondertitel: p.product && p.product !== p.shop ? p.product : undefined,
+          stappen: [
+            {
+              at: item.receivedAt,
+              status: label,
+              detail: entry.amount > 0 ? `€ ${entry.amount.toFixed(2).replace(".", ",")}` : undefined,
+            },
+          ],
+        }),
+    });
+  }
+  for (const entry of paymentEntries) {
+    betaaldRijen.push({
+      key: `betaald-${entry.supplier}-${entry.receivedAt}`,
+      naam: zonderBedrijfsvorm(entry.supplier),
+      bedrag: Number(entry.amount ?? 0),
+      product: entry.product,
+      ref: entry.reference
+        ? `Factuurref. ${entry.reference}`
+        : entry.orderNumber
+          ? `Transactieref. ${entry.orderNumber}`
+          : undefined,
+      naar: () =>
+        setOpenBestelling({
+          titel: entry.supplier,
+          ondertitel: entry.amount != null ? `€ ${entry.amount.toFixed(2).replace(".", ",")}` : undefined,
+          stappen: [{ at: entry.receivedAt, status: "Betaald" }],
+        }),
+    });
+  }
+
   const leeg = shipments.length === 0 && paymentEntries.length === 0 && purchaseEntries.length === 0;
   if (leegVerbergen && leeg) return null;
 
@@ -241,7 +307,9 @@ export function ShipmentsPanel({
             </li>
           );
         })}
-        {purchaseEntries.map((entry) => {
+        {purchaseEntries
+          .filter((entry) => aankoopLabel(entry.item.purchase ?? { status: "unknown" as const }) !== "Betaald")
+          .map((entry) => {
           const item = entry.item;
           const p = item.purchase ?? { status: "unknown" as const };
           const label =
@@ -294,43 +362,36 @@ export function ShipmentsPanel({
             </li>
           );
         })}
-        {paymentEntries.map((entry, index) => (
-          <li key={`betaald-${entry.supplier}-${index}`}>
-            <button
-              type="button"
-              onClick={() =>
-                open(() =>
-                  setOpenBestelling({
-                    titel: entry.supplier,
-                    ondertitel: entry.amount != null ? `€ ${entry.amount.toFixed(2).replace(".", ",")}` : undefined,
-                    stappen: [{ at: entry.receivedAt, status: "Betaald" }],
-                  }),
-                )
-              }
-              className="focus-ring flex w-full items-start rounded-xl text-left"
-            >
-            <div className="atelier-betaald-inhoud min-w-0 flex-1">
-              <p className="atelier-betaald-titel text-[13px] font-semibold text-[var(--ink)]">Betaald</p>
-              <div className="flex items-baseline justify-between gap-3">
-                <p className="atelier-bestelling-verkoper truncate">
-                  {zonderBedrijfsvorm(entry.supplier)}
-                </p>
-                {entry.amount != null ? (
-                  <p className="atelier-bestelling-bedrag shrink-0 text-[12px] text-[var(--muted)]">€ {entry.amount.toFixed(2).replace(".", ",")}</p>
-                ) : null}
-              </div>
-              {entry.product ? (
-                <p className="atelier-bestelling-omschrijving truncate">{kortProduct(entry.product)}</p>
-              ) : null}
-              {entry.reference || entry.orderNumber ? (
-                <p className="atelier-bestelling-omschrijving truncate">
-                  {entry.reference ? `Factuurref. ${entry.reference}` : `Transactieref. ${entry.orderNumber}`}
-                </p>
-              ) : null}
+        {betaaldRijen.length > 0 ? (
+          <li className="bestellingen-betaald-groep">
+            <p className="atelier-betaald-titel text-[13px] font-semibold text-[var(--ink)]">Betaald</p>
+            <div className="mt-2 space-y-2">
+              {betaaldRijen.map((rij) => (
+                <button
+                  key={rij.key}
+                  type="button"
+                  onClick={() => open(rij.naar)}
+                  className="focus-ring flex w-full items-start rounded-xl text-left"
+                >
+                  <div className="atelier-betaald-inhoud min-w-0 flex-1">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <p className="atelier-bestelling-verkoper truncate">{rij.naam}</p>
+                      {rij.bedrag > 0 ? (
+                        <p className="atelier-bestelling-bedrag shrink-0 text-[12px] text-[var(--muted)]">
+                          € {rij.bedrag.toFixed(2).replace(".", ",")}
+                        </p>
+                      ) : null}
+                    </div>
+                    {rij.product ? (
+                      <p className="atelier-bestelling-omschrijving truncate">{kortProduct(rij.product)}</p>
+                    ) : null}
+                    {!rij.product && rij.ref ? <p className="atelier-bestelling-omschrijving truncate">{rij.ref}</p> : null}
+                  </div>
+                </button>
+              ))}
             </div>
-            </button>
           </li>
-        ))}
+        ) : null}
       </ul>
       )}
       {openBestelling ? (
