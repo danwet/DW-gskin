@@ -680,6 +680,8 @@ function DaySummary({
   let gescand = 0;
   let bestellingen = 0;
   let verwijderdVandaag = verwijderd.filter((regel) => isToday(regel.at)).length;
+  // Zelfde venster als de Bestellingen-lijst: betalingen kijken een dag extra terug.
+  const startOfPaymentWindow = startOfToday.getTime() - 24 * 60 * 60 * 1000;
 
   for (const item of items) {
     if (item.source === "scan" && isToday(item.receivedAt)) gescand += 1;
@@ -688,8 +690,9 @@ function DaySummary({
     // wanneer de app hem verwerkte. Een oude mail die vandaag gearchiveerd wordt
     // is geen bestelling van vandaag. Eén mail met zowel betaling als aankoop
     // blijft één bestelling.
-    if ((item.purchase || item.payment) && isToday(item.receivedAt)) {
-      bestellingen += 1;
+    if (item.purchase || item.payment) {
+      const grens = item.payment ? startOfPaymentWindow : startOfToday.getTime();
+      if (Date.parse(item.receivedAt) >= grens) bestellingen += 1;
     }
     if (item.handledByUser && isToday(item.handledAt ?? item.paidAt)) {
       // Betaald is een eigen feit (de Betaald-knop). Archiveren of afvinken

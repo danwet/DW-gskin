@@ -38,6 +38,8 @@ export function AtelierRail({
   const startOfToday = startOfLogicalDay();
   const isToday = (iso?: string) => Boolean(iso) && new Date(iso!).getTime() >= startOfToday.getTime();
   const today = startOfToday.toLocaleDateString("sv-SE");
+  // Zelfde venster als de Bestellingen-lijst: betalingen kijken een dag extra terug.
+  const startOfPaymentWindow = startOfToday.getTime() - 24 * 60 * 60 * 1000;
   const orderChanges = dailyChanges?.date === today ? dailyChanges.orderStatus : 0;
   const paymentChanges = dailyChanges?.date === today ? dailyChanges.paymentStatus : 0;
 
@@ -50,7 +52,10 @@ export function AtelierRail({
   for (const item of items) {
     if (item.source === "scan" && isToday(item.receivedAt)) gescand += 1;
     if (item.sentAt && isToday(item.sentAt)) beantwoord += 1;
-    if ((item.purchase || item.payment) && isToday(item.receivedAt)) bestellingen += 1;
+    if (item.purchase || item.payment) {
+      const grens = item.payment ? startOfPaymentWindow : startOfToday.getTime();
+      if (Date.parse(item.receivedAt) >= grens) bestellingen += 1;
+    }
     if (item.handledByUser && isToday(item.handledAt ?? item.paidAt)) {
       const echtBetaald =
         Boolean(item.paidAt && isToday(item.paidAt)) || item.invoice?.paymentStatus === "paid_confirmed";
