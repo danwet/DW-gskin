@@ -52,8 +52,55 @@ export function zonderPostcode(adres: string): string {
     .join(", ");
 }
 
-/** Een locatie zoals je hem op de agenda zet: "Dorpsstraat 12, Alkmaar" bij een
- * adres, of gewoon "Kantoor" als het geen adres is. */
+/** Haalt een land aan het eind weg, ook zonder komma ertussen. */
+function landErAf(tekst: string): string {
+  let uit = tekst.trim();
+  for (const land of LANDEN) {
+    const esc = land.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(`(?:,\\s*|\\s+)${esc}$`, "i");
+    if (re.test(uit)) return uit.replace(re, "").trim();
+  }
+  return uit;
+}
+
+/** Een locatie zoals je hem op de agenda zet: alleen straat + huisnummer en de
+ * plaats ("Dorpsstraat 12, Alkmaar"), of gewoon "Kantoor" als het geen adres
+ * is. Extra delen (zaalnaam, gebouw, land) laten we weg. Werkt ook als het
+ * adres geen komma's bevat, zoals "Strooijonkerstraat 13 1812 PJ Alkmaar". */
 export function locatieLabel(locatie: string | null | undefined): string {
-  return zonderPostcode(zonderLand((locatie ?? "").trim())).replace(/\s+/g, " ").trim();
+  const ruw = (locatie ?? "").trim();
+  if (!ruw) return "";
+  const zonderLandTekst = landErAf(ruw);
+  const delen = zonderLandTekst.split(",").map((deel) => deel.trim()).filter(Boolean);
+
+  if (delen.length > 1) {
+    // Komma-adres: haal de postcode uit de delen ná de straat.
+    const schoon = delen
+      .map((deel, index) =>
+        index === 0
+          ? deel
+          : deel
+              .replace(/\b\d{4}\s?[A-Za-z]{2}\b/g, " ")
+              .replace(/\b\d{4}\b/g, " ")
+              .replace(/\s+/g, " ")
+              .trim(),
+      )
+      .filter(Boolean);
+    if (schoon.length <= 1) return schoon.join(", ");
+    const straatIndex = schoon.findIndex((deel) => /\d/.test(deel));
+    if (straatIndex === -1) return schoon.join(", ");
+    const straat = schoon[straatIndex];
+    const plaats = schoon[schoon.length - 1];
+    return [straat, plaats !== straat ? plaats : undefined].filter(Boolean).join(", ");
+  }
+
+  // Eén deel: straat, postcode en plaats staan achter elkaar.
+  const alleen = delen[0] ?? "";
+  const match = /\b(\d{4}\s?[A-Za-z]{2})\b/.exec(alleen) ?? /\b(\d{4})\b(?![\s\S]*\d)/.exec(alleen);
+  if (match) {
+    const straat = alleen.slice(0, match.index).trim();
+    const plaats = alleen.slice(match.index + match[0].length).replace(/\s+/g, " ").trim();
+    if (straat && plaats) return [straat, plaats].join(", ");
+  }
+  return alleen.replace(/\s+/g, " ").trim();
 }

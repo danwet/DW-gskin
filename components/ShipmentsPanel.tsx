@@ -227,12 +227,6 @@ export function ShipmentsPanel({
                     : p.status === "cancelled"
                       ? "Opgezegd"
                       : "Betaald";
-          const kleur =
-            p.status === "trial"
-              ? "var(--dot-orange)"
-              : p.status === "refunded" || p.status === "cancelled"
-                ? "var(--muted)"
-                : "var(--dot-green)";
           return (
             <li key={`aankoop-${item.conversationId}`}>
               <button
@@ -246,28 +240,26 @@ export function ShipmentsPanel({
                     }),
                   )
                 }
-                className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
+                className="focus-ring flex w-full items-start rounded-xl text-left"
               >
-              <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: kleur }} />
-              <div className="min-w-0 flex-1">
-                {/* Status, daaronder de leverancier, daaronder wat je kocht
-                    (of het ordernummer als dat niet duidelijk is) met het
-                    bedrag op diezelfde regel. */}
-                <p className="text-[13px] font-semibold text-[var(--ink)]">
+              <div className="atelier-betaald-inhoud min-w-0 flex-1">
+                {/* Zelfde opbouw als een betaalbevestiging: status, leverancier
+                    en het bedrag op één regel. */}
+                <p className="atelier-betaald-titel text-[13px] font-semibold text-[var(--ink)]">
                   {label}
                   {entry.count > 1 ? <span className="font-normal text-[var(--muted)]"> · {entry.count}×</span> : null}
                 </p>
-                <p className="mt-0.5 truncate text-[13px] text-[var(--ink)]">{p.shop || item.from}</p>
-                <div className="mt-0.5 flex items-baseline justify-between gap-3">
-                  <p className="truncate text-[13px] text-[var(--muted)]">
-                    {p.product || (p.orderNumber ? `Order ${p.orderNumber}` : "Onbekend")}
-                  </p>
+                <div className="flex items-baseline justify-between gap-3">
+                  <p className="atelier-bestelling-verkoper truncate">{p.shop || item.from}</p>
                   {entry.amount > 0 ? (
                     <p className="atelier-bestelling-bedrag shrink-0 text-[12px] text-[var(--muted)]">
                       € {entry.amount.toFixed(2).replace(".", ",")}
                     </p>
                   ) : null}
                 </div>
+                {p.product ? (
+                  <p className="atelier-bestelling-omschrijving truncate">{p.product}</p>
+                ) : null}
               </div>
               </button>
             </li>
