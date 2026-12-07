@@ -2233,7 +2233,7 @@ button.menubalk-tab {
 .dark .atelier-rail .atelier-bestelling-verkoper {color:#b8bac7}
 /* Omschrijving onder een bestelregel: zelfde kleine font als de locatie bij
    een agenda-afspraak. */
-.atelier-rail .atelier-bestelling-omschrijving {font-size:12px;line-height:1.35;color:#596572}
+.atelier-rail .atelier-bestelling-omschrijving {font-size:10px;line-height:1.35;color:#596572}
 .dark .atelier-rail .atelier-bestelling-omschrijving {color:#b8bac7}
 .zijvlak .atelier-rail .atelier-bestelling-omschrijving {color:#b8bac7}
 .dark .atelier-rail .atelier-event-tekst small {color:#b8bac7}
@@ -2326,3 +2326,15 @@ button.menubalk-tab {
 .atelier-html {margin-top:14px;overflow-x:auto;line-height:1.55}
 .atelier-html table {max-width:100%;border-collapse:collapse}
 .atelier-html img {max-width:100%;height:auto}
+
+/* Bestelregels in de rail (ook desktop): klein adresfont voor leverancier en
+   omschrijving, mono voor het bedrag. Top-level zodat het op elke breedte geldt. */
+.atelier-rail .atelier-bestelling-verkoper {font-size:12px !important;line-height:1.35;color:#596572}
+.dark .atelier-rail .atelier-bestelling-verkoper {color:#b8bac7}
+.zijvlak .atelier-rail .atelier-bestelling-verkoper {color:#b8bac7}
+.atelier-rail .atelier-bestelling-omschrijving {font-size:10px !important;line-height:1.35;color:#596572}
+.dark .atelier-rail .atelier-bestelling-omschrijving {color:#b8bac7}
+.zijvlak .atelier-rail .atelier-bestelling-omschrijving {color:#b8bac7}
+.atelier-rail .atelier-bestelling-bedrag {font-size:13px !important;line-height:1.2;font-family:ui-monospace,monospace;color:#596572;transform:translateY(-1px)}
+.dark .atelier-rail .atelier-bestelling-bedrag {color:#b8bac7}
+.zijvlak .atelier-rail .atelier-bestelling-bedrag {color:#b8bac7}
