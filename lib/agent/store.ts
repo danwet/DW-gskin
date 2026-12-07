@@ -683,6 +683,23 @@ export function markInvoicePaid(conversationId: string, paid: boolean): Promise<
       if (existing.invoice) existing.invoice.paymentStatus = "paid_confirmed";
       user.handledByUser = true;
       user.handledAt = user.handledAt ?? nu;
+
+      // Eén betaling dekt alle mails over dezelfde factuur: de oorspronkelijke
+      // factuur en eventuele herinneringen mogen mee gearchiveerd worden. Ze
+      // gelden niet als aparte betaling; het telt dus als één betaling.
+      const factuurNummer = (existing.invoice?.invoiceNumber ?? "").trim();
+      if (factuurNummer) {
+        for (const [id, ander] of Object.entries(state.assessments)) {
+          if (id === conversationId) continue;
+          if ((ander.invoice?.invoiceNumber ?? "").trim() !== factuurNummer) continue;
+          const anderGebruiker = (state.userState[id] ??= {});
+          anderGebruiker.archivedAt = anderGebruiker.archivedAt ?? nu;
+          anderGebruiker.handledByUser = true;
+          anderGebruiker.handledAt = anderGebruiker.handledAt ?? nu;
+          ander.needsAttention = false;
+          ander.attentionReason = undefined;
+        }
+      }
     } else {
       delete existing.paidAt;
       if (existing.invoice) existing.invoice.paymentStatus = "unknown";

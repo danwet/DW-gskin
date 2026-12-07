@@ -188,6 +188,8 @@ const INSTRUCTION_LINES = [
   "A receipt or confirmation of a payment you already sent (for example a PayPal receipt) is info, never action_needed, and it is never something to pay again.",
   "A confirmation that a request of yours has been processed is info, not a task: a cancellation or opzegging that is bevestigd ('hierbij bevestigen wij uw opzegging', 'in goede orde ontvangen', 'uw wijziging is doorgevoerd'), a change of address or bank account, a delivered document. Nothing is asked of the user, so nextAction is 'Geen actie', there is no deadline, tier is 'hoeft_niet' and it never belongs in moet. Say in the short subject what was confirmed: 'Opzegging onderhoudscontract bevestigd'.",
   "An invoice, factuur, nota or rekening from a supplier is always action_needed — also when the amount is not stated, when it comes from a noreply address, and when it can only be paid in the supplier's own portal instead of from the mail. It is never info and never a newsletter.",
+  "A monthly or periodic invoice — for example 'Je maandfactuur staat klaar', 'je factuur staat voor je klaar', or an invoice PDF from an energy, telecom or subscription supplier — is an invoice: action_needed with nextAction like 'Betaal factuur', never waiting and never info. That stays true when the same mail also mentions an automatic debit or a direct-debit authorisation: the payment obligation is what counts, not the payment method.",
+  "A mail is only an invoice when it actually states an amount (€, EUR, USD, $) or an invoice/nota number. A newsletter, marketing mail or bank/credit-card promotion that merely mentions paying, a card or a 'factuur' in passing is NOT an invoice: no invoice object, no 'Betaal factuur', and it is info unless it asks the user something concrete.",
   "Only fill the invoice object for an actual supplier invoice, payment reminder or payment confirmation. Security alerts, sign-in or verification codes, newsletters, order and shipping confirmations and other notifications must return invoice null — never invent amounts, IBANs or invoice numbers.",
   "An amount in the text never makes a mail an invoice by itself. A private person (family, friend, acquaintance) who writes about money — a gift or donation ('schenking'), a loan, alimony, an agreement — is not sending an invoice: invoice stays null and the mail is a normal conversation. Only an actual invoice, nota, rekening, aanmaning or payment request from a supplier gets the invoice object.",
   "If the conversation concerns an invoice, fill the invoice object. A received invoice does NOT prove it is unpaid: use paymentStatus unknown and paymentAdvice 'Controleer of factuur al betaald is'. Use open_per_sender only for an explicit reminder/overdue notice, and paid_confirmed only for an explicit payment confirmation for the same invoice. Mark handled items as the user resolves them, not by inference.",
@@ -500,8 +502,31 @@ function ruleAssess(messages: InboundMessage[]): AssessmentDraft {
     };
   }
 
+  // Alleen een echte factuur-signaal telt: een marketingmail die ergens
+  // "betaal" of "factuur" noemt (bijv. een creditcard-aanbieding) is geen
+  // openstaande factuur. Daarom eisen we een factuurwoord én sluiten we
+  // nieuwsbrief-/marketingafzenders uit.
+  const kop = `${latest?.from ?? ""} ${latest?.fromEmail ?? ""} ${latest?.subject ?? ""}`;
+  const marketingMail = /nieuwsbrief|newsletter|promo|marketing|aanbieding|digest|updates?/i.test(kop);
+  const invoiceSignal =
+    /\b(factuur|facturen|invoice|nota|rekening|aanmaning|herinnering|betaalverzoek|incasso|termijnbedrag)\b/i.test(
+      `${kop} ${text}`,
+    );
+  // Een factuur is het pas als er ook een bedrag of een factuur-/notanummer
+  // in staat. Zonder een van beide is het geen openstaande factuur (vaak een
+  // nieuwsbrief of marketingmail die "betaal" alleen noemt).
+  const bedragInTekst =
+    /(?:€|eur\b|usd\b|\$)\s?\d{1,3}(?:[.\s]\d{3})*(?:[.,]\d{2})?|\b\d{1,3}(?:[.\s]\d{3})*[.,]\d{2}\b/i.test(
+      `${kop} ${text}`,
+    );
+  const notanummerInTekst =
+    /\b(?:factuur|invoice|nota|rekening|aanmaning)\s*(?:nummer|nr\.?|#|:)?\s*[:#]?\s*[A-Z0-9][A-Z0-9/.-]{3,}/i.test(
+      `${kop} ${text}`,
+    ) || /\b\d{6,}\b/.test(kop);
   const invoiceRelated =
-    /factuur|invoice|reminder|herinnering|betaal|pay|amount|bedrag|vervaldatum|due date/i.test(text) &&
+    invoiceSignal &&
+    (bedragInTekst || notanummerInTekst) &&
+    !marketingMail &&
     !/orderbevestiging|order bevestigd|order confirmation|bestelling|uw bestelling|je bestelling/i.test(text);
 
   if (invoiceRelated) {

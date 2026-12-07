@@ -1,5 +1,6 @@
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import {
+  markArchivedByAgent,
   markHandled,
   markInvoicePaid,
   metFeiten,
@@ -111,6 +112,32 @@ export async function GET() {
       }
 
       const metTegenpartij = await vulTegenpartij(user.id, items, connection?.email);
+
+      // Eén betaling dekt alle mails over dezelfde factuur: is de factuur (of
+      // een herinnering erover) betaald, dan horen de originele factuur en
+      // eerdere herinneringen met hetzelfde factuurnummer ook gearchiveerd te
+      // zijn. Repareer dat hier, zodat er geen losse mail blijft staan.
+      const betaaldPerFactuur = new Map<string, string>();
+      for (const item of metTegenpartij) {
+        const nummer = (item.invoice?.invoiceNumber ?? "").trim();
+        if (!nummer) continue;
+        if (!item.paidAt && item.invoice?.paymentStatus !== "paid_confirmed") continue;
+        const moment = item.paidAt ?? item.handledAt ?? item.archivedAt ?? new Date().toISOString();
+        const eerder = betaaldPerFactuur.get(nummer);
+        if (!eerder || Date.parse(moment) > Date.parse(eerder)) betaaldPerFactuur.set(nummer, moment);
+      }
+      const meeTeArchiveren: string[] = [];
+      if (betaaldPerFactuur.size > 0) {
+        for (const item of metTegenpartij) {
+          const nummer = (item.invoice?.invoiceNumber ?? "").trim();
+          if (!nummer || !betaaldPerFactuur.has(nummer) || item.archivedAt) continue;
+          item.archivedAt = betaaldPerFactuur.get(nummer)!;
+          item.handledByUser = true;
+          item.handledAt = item.handledAt ?? item.archivedAt;
+          meeTeArchiveren.push(item.conversationId);
+        }
+        if (meeTeArchiveren.length > 0) await markArchivedByAgent(meeTeArchiveren);
+      }
 
       // Is jouw bericht het laatste in de thread, dan is de mail afgehandeld:
       // de kaart verdwijnt meteen uit Focus en staat onder Afgehandeld. Het
