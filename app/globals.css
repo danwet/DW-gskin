@@ -2339,10 +2339,12 @@ button.menubalk-tab {
 
 @media (max-width:767px) {
   /* Verschuif ook het tikvlak; de lijst behoudt de volle schermhoogte. */
-  #app-inhoud.atelier > button[aria-label="Nieuwe mail"],
-  #atelier-apart-knop > .apart-knop-atelier {
+  #app-inhoud.atelier > button[aria-label="Nieuwe mail"] {
     translate: 0 -30px;
+    width:75px;height:75px;
   }
+  .atelier-compose-icoon {width:27.5px;height:27.5px}
+  #atelier-apart-knop > .apart-knop-atelier {translate:0 -45px}
   #app-inhoud.atelier {--focus-knop-onder:15px}
   .atelier .apart-knop-atelier {bottom:var(--focus-knop-onder)!important}
   html[data-focus-schermvullend] #app-inhoud.atelier:has(.atelier-columns) {
