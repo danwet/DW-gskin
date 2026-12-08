@@ -2350,7 +2350,7 @@ button.menubalk-tab {
   /* Verschuif ook het tikvlak; de lijst behoudt de volle schermhoogte. */
   #app-inhoud.atelier > button[aria-label="Nieuwe mail"],
   #atelier-apart-knop > .apart-knop-atelier {
-    translate: 0 -15px;
+    translate: 0 -30px;
   }
   #app-inhoud.atelier {--focus-knop-onder:15px}
   .atelier .apart-knop-atelier {bottom:var(--focus-knop-onder)!important}
