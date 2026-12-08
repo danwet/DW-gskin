@@ -1364,7 +1364,7 @@ html.glas-safari .glas-balk {
 
   /* De knop "Apartgezet" hangt in een portal buiten #app-inhoud en moet dus
      zijn eigen dim krijgen als het paneel open is. */
-  html[data-sluier] .apart-knop {
+  html[data-sluier] body > .apart-knop {
     filter: brightness(var(--sluier-helderheid));
   }
 
@@ -2347,6 +2347,11 @@ button.menubalk-tab {
 .zijvlak .atelier-rail .atelier-bestelling-bedrag {color:#b8bac7}
 
 @media (max-width:767px) {
+  /* Verschuif ook het tikvlak; de lijst behoudt de volle schermhoogte. */
+  #app-inhoud.atelier > button[aria-label="Nieuwe mail"],
+  #atelier-apart-knop > .apart-knop-atelier {
+    translate: 0 -15px;
+  }
   #app-inhoud.atelier {--focus-knop-onder:15px}
   .atelier .apart-knop-atelier {bottom:var(--focus-knop-onder)!important}
   html[data-focus-schermvullend] #app-inhoud.atelier:has(.atelier-columns) {
