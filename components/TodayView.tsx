@@ -595,6 +595,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
             onClick={sluitZijbalk}
             // Het vlak waar het paneel over heen schuift wordt wazig; het paneel
             // zelf blijft scherp omdat het boven deze laag ligt.
+            data-zijbalk="sluier"
             className="fixed inset-0 z-[35] !cursor-default bg-black/15 backdrop-blur-xs transition-opacity"
           />
         ) : null}

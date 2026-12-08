@@ -101,7 +101,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       if (balk) {
         document.documentElement.style.setProperty(
           "--atelier-topbalk",
-          `${Math.round(balk.getBoundingClientRect().height)}px`,
+          `${Math.round(balk.getBoundingClientRect().height - parseFloat(getComputedStyle(balk).paddingTop))}px`,
         );
       }
       if (hero) {
@@ -255,8 +255,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </svg>
         </button>
       ) : null}
-      {/* Witte strook achter de notch/statusbalk, zoals de kop. */}
-      {portalKlaar ? createPortal(<div className="veilige-bovenmarge" aria-hidden="true" />, document.body) : null}
       <NewMailSheet open={nieuweMail} onClose={() => setNieuweMail(false)} />
       <DraftDialog /><LoopPreview /><PaymentModal />
     </div>

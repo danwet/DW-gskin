@@ -1325,11 +1325,6 @@ html.glas-safari .glas-balk {
     pointer-events: none;
     background-color: var(--randkleur);
   }
-  /* In het dashboard-ontwerp is de bovenkant (notch/statusbalk) wit, net als
-     de kop; in donker thema donker. */
-  html:has(#app-inhoud.atelier) .veilige-bovenmarge {background-color:#fff}
-  html.dark:has(#app-inhoud.atelier) .veilige-bovenmarge {background-color:#292a33}
-
   /* Een scherm van rechts heeft zijn eigen achtergrond; dan hoeft de vaste
      strook bovenin niet meer mee te kleuren. */
   html[data-schuif="open"] .veilige-bovenmarge {
@@ -1770,6 +1765,16 @@ button.menubalk-tab {
   /* Alleen de focuspagina (met de kolommen) heeft een niet-scrollende pagina;
      daarbinnen scrolt de lijst zelf, onder de focuskeuze. Andere pagina's
      (zoals Instellingen) scrollen gewoon. */
+  /* De kop schildert zelf tot achter de klok; alleen de navigatie krijgt
+     veilige ruimte. Boven- en onderrand liggen nu onder dezelfde paneelsluier. */
+  #app-inhoud.atelier {padding-top:0}
+  .atelier > header {padding-top:env(safe-area-inset-top,0px)}
+  #app-inhoud.atelier > header.atelier-kop-plak {top:0}
+  html[data-sluier="paneel"]:has([data-zijbalk="sluier"]) #app-inhoud.atelier:has(.atelier-columns) {filter:none;transition:none}
+  html[data-sluier="paneel"]:has(#app-inhoud.atelier .atelier-columns) [data-zijbalk="sluier"] {
+    inset:0;
+    background-color:rgb(0 0 0 / 44.75%); /* Eén laag vervangt brightness(65%) plus 15% zwart. */
+  }
   .atelier {height:100dvh}
   .atelier:has(.atelier-columns) {display:flex;flex-direction:column;overflow:hidden}
   .atelier:has(.atelier-columns)>main {flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
