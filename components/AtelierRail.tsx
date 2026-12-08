@@ -113,7 +113,7 @@ export function AtelierRail({
       {/* Bestellingen: stond in het oude ontwerp in de zijbalk; hier dezelfde
           sectie tussen agenda en "Weggewerkt". */}
       <ShipmentsPanel items={items} leegVerbergen />
-      <h2>Weggewerkt</h2>
+      <h2>Weg<span className="atelier-gewerkt-woord">gewerkt</span></h2>
       {/* Dezelfde tellers als de dag-samenvatting van het oude ontwerp; elke
           regel alleen bij > 0. */}
       {beantwoord > 0 ? (

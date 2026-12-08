@@ -2144,6 +2144,8 @@ button.menubalk-tab {
 /* Rechterkolom zoals de mockup: serif-kop, daglabels met stip, tijd + afspraak. */
 .atelier-rail h2 {margin:0;font:italic normal 29px/1.15 Georgia,serif;letter-spacing:-.061em;color:var(--atelier-accent)}
 .atelier-rail h2::after {content:"."}
+/* "Weg" blijft zoals het is (cursief, accent); "gewerkt" rechtop en zwart. */
+.atelier-gewerkt-woord {font-style:normal;color:#000}
 /* Mobiel zijpaneel achter het lipje: de koppen krijgen de maat van de grote
    titel op het hoofdscherm, met een punt erachter. */
 .atelier-rail-mobiel .atelier-rail h2 {font-family:Georgia,serif;font-style:italic;font-weight:normal;font-size:27px;line-height:1.15;letter-spacing:-.061em;margin:0}
