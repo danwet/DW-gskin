@@ -1751,8 +1751,11 @@ button.menubalk-tab {
   .atelier-desktop-vlak {flex:1;min-height:0;display:flex;flex-direction:column}
   /* De twee kolommen blijven naast elkaar staan. */
   .atelier>main>.pagina-vak:has(.atelier-columns)>.atelier-columns {flex:1;min-height:0;display:grid}
-  .atelier-desktop-vlak>.atelier-tabs {flex:none}
-  .atelier-desktop-vlak>.atelier-list {flex:1;min-height:0;overflow-y:auto}
+  .atelier-desktop-vlak>.atelier-tabs {flex:none;margin-bottom:11px}
+  .atelier-desktop-vlak>.atelier-list {position:relative;flex:1;min-height:0;overflow-y:auto;padding-top:2px}
+  /* Geef ook korte lijsten native overscroll. De 2px bovenpadding houden
+     de bovenste kaartrand zichtbaar aan beide uiteinden van het scrollbereik. */
+  .atelier-desktop-vlak>.atelier-list::after {content:"";position:absolute;top:100%;left:0;width:1px;height:2px;pointer-events:none}
 }
 /* Mobiel: de focuskeuze plakt boven de lijst; geen glas, gewoon de pagina. */
 .atelier-tabs-plak {position:sticky;top:0;z-index:20;margin-bottom:0;background:var(--page);border-bottom:1px solid var(--atelier-line)}
