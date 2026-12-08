@@ -42,6 +42,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { account, settings, updateSettings, syncProgress, settingsReady } = useApp();
 
+  // Een geïnstalleerde iPhone-app kan een kortere layoutviewport rapporteren
+  // dan het scherm. Gebruik de schermmaat alleen in een schermvullend venster.
+  useEffect(() => {
+    if (settings.skin !== "dashboard" || pathname !== "/") return;
+    const standalone = matchMedia("(display-mode: standalone)");
+    const root = document.documentElement;
+    const measure = () => {
+      const fullWidth = Math.abs(screen.width - innerWidth) <= 1;
+      const installed = standalone.matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+      const fullScreen = installed && fullWidth && innerWidth <= 767;
+      root.toggleAttribute("data-focus-schermvullend", fullScreen);
+      if (fullScreen) {
+        root.style.setProperty("--focus-schermhoogte", screen.height + "px");
+        root.style.setProperty("--focus-viewportverschil", Math.max(0, screen.height - innerHeight) + "px");
+      } else {
+        root.style.removeProperty("--focus-schermhoogte");
+        root.style.removeProperty("--focus-viewportverschil");
+      }
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    window.addEventListener("pageshow", measure);
+    return () => {
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("pageshow", measure);
+      root.removeAttribute("data-focus-schermvullend");
+      root.style.removeProperty("--focus-schermhoogte");
+      root.style.removeProperty("--focus-viewportverschil");
+    };
+  }, [pathname, settings.skin]);
+
   const pinned = settings.sidebarMode === "pinned";
   const [floatingOpen, setFloatingOpen] = useState(false);
   const [nieuweMail, setNieuweMail] = useState(false);
@@ -245,7 +276,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           className="glas-als-menubalk focus-ring !fixed z-30 grid h-[60px] w-[60px] place-items-center rounded-full"
           style={{
             right: "max(1.5rem, env(safe-area-inset-right))",
-            bottom: "max(1.5rem, env(safe-area-inset-bottom))",
+            bottom: "var(--focus-knop-onder, max(1.5rem, env(safe-area-inset-bottom)))",
           }}
         >
           {/* Nieuwe mail: een pen op een vel, geen plus. */}

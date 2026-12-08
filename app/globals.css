@@ -2345,3 +2345,14 @@ button.menubalk-tab {
 .atelier-rail .atelier-bestelling-bedrag {font-size:13px !important;line-height:1.2;font-family:ui-monospace,monospace;color:#596572;transform:translateY(-1px)}
 .dark .atelier-rail .atelier-bestelling-bedrag {color:#b8bac7}
 .zijvlak .atelier-rail .atelier-bestelling-bedrag {color:#b8bac7}
+
+@media (max-width:767px) {
+  html[data-focus-schermvullend] #app-inhoud.atelier:has(.atelier-columns) {
+    position:relative;
+    height:var(--focus-schermhoogte,100dvh);
+    --focus-knop-onder:12px;
+  }
+  /* De schrijfknop hoort bij het dashboard; Apartgezet hangt in een body-portal. */
+  html[data-focus-schermvullend] #app-inhoud.atelier:has(.atelier-columns)>button[aria-label="Nieuwe mail"] {position:absolute!important}
+  html[data-focus-schermvullend] .apart-knop-atelier {bottom:calc(12px - var(--focus-viewportverschil,0px))!important}
+}
