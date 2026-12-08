@@ -449,24 +449,22 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
           onClick={() => setApartOpen(true)}
           className="glas-als-menubalk focus-ring flex items-center gap-0.5 rounded-full px-3.5 py-2 text-[14px] font-normal text-[var(--ink)]"
         >
-          {/* Pijl naar linksonder met een kort stokje. */}
           <svg
-            width="18"
-            height="18"
-            viewBox="0 0 16 16"
+            width="9"
+            height="9"
+            viewBox="4.9 3.9 7.2 7.2"
             fill="none"
             stroke="currentColor"
             strokeWidth="1.2"
             strokeLinecap="round"
             strokeLinejoin="round"
             aria-hidden="true"
-            className="-translate-x-[3px] -translate-y-px"
+            className="mx-[5px] -translate-x-[3px]"
           >
             <path d="M11.5 4.5 5.5 10.5" />
             <path d="M10.5 10.5H5.5V5.5" />
           </svg>
-          {/* Pijl en woord staan 1 px hoger en 1 px naar links. */}
-          <span className="-translate-x-[3px] -translate-y-px">Apart gezet</span>
+          <span className="-translate-x-[3px]">Apart gezet</span>
           {/* Zoals de tellers op de focus-selector (PlattePillen): kaal getal
               in --faint, geen cirkel of vulling. */}
           <span

@@ -2090,7 +2090,7 @@ button.menubalk-tab {
 .atelier-fine dt {color:var(--atelier-muted)}
 .atelier-fine dd {margin:0;font-weight:600;text-align:right;max-width:70%}
 @media(min-width:1024px) {
-  .atelier .atelier-columns {grid-template-columns:minmax(0,1fr) 360px;gap:clamp(24px,2.6vw,48px)}
+  .atelier .atelier-columns {grid-template-columns:minmax(0,1fr) 302px;gap:clamp(24px,2.6vw,48px)}
 
   .atelier-columns>div:first-child {grid-column:auto}
   .atelier-columns>div:last-child h2 {font:italic normal 29px/1.15 Georgia,serif;letter-spacing:-.061em}

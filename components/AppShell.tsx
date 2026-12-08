@@ -271,14 +271,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           type="button"
           onClick={() => setNieuweMail(true)}
           aria-label="Nieuwe mail"
-          className="glas-als-menubalk focus-ring !fixed z-30 grid h-[60px] w-[60px] place-items-center rounded-full"
+          className="glas-als-menubalk focus-ring !fixed z-30 grid h-[60px] w-[60px] place-items-center rounded-full lg:h-[69px] lg:w-[69px]"
           style={{
             right: "max(1.5rem, env(safe-area-inset-right))",
             bottom: "var(--focus-knop-onder, max(1.5rem, env(safe-area-inset-bottom)))",
           }}
         >
           {/* Nieuwe mail: een pen op een vel, geen plus. */}
-          <svg className="atelier-compose-icoon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg className="atelier-compose-icoon lg:h-[25px] lg:w-[25px]" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
             <path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z" />
           </svg>
