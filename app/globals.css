@@ -1341,8 +1341,7 @@ html.glas-safari .glas-balk {
   }
 
   #app-inhoud,
-  #mobile-sidebar,
-  [data-zijbalk="paneel"] {
+  #mobile-sidebar {
     padding-top: var(--bovenmarge);
   }
 
@@ -1794,12 +1793,12 @@ button.menubalk-tab {
   .atelier>main>.pagina-vak:has(.atelier-columns)>.atelier-columns>div:first-child>.space-y-6>section {overflow:hidden}
   /* Eigen compositielaag: Safari knipt de inhoud dan op hele schermpunten af,
      zodat er geen 1px van de inhoud boven de plakkende kaartkop doorlekt. */
-  .atelier-mobiel-lijst {container-type:size;--lijst-onderruimte:calc(env(safe-area-inset-bottom) + 12px);flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  .atelier-mobiel-lijst {flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
   .atelier .pagina-vak:has(.atelier-columns) {padding-bottom:0}
   .atelier-mobiel-lijst>div {padding-bottom:var(--lijst-onderruimte)!important}
-  /* Ook het absoluut geplaatste veegpaneel krijgt de zichtbare lijsthoogte,
-     onafhankelijk van de lengte van de lijst waaruit je vertrekt. */
-  .atelier-mobiel-lijst .absolute > .atelier-leeg-vlak {height:calc(100cqh + 2px - var(--lijst-onderruimte));flex:none}
+  .atelier-veegvenster {--lijst-onderruimte:calc(env(safe-area-inset-bottom) + 12px);position:relative;overflow:hidden;flex:1;min-height:0;display:flex;flex-direction:column}
+  .atelier-meldingenbaan {position:absolute;inset:0 0 calc(var(--lijst-onderruimte) - 2px);pointer-events:none}
+  .atelier-meldingenbaan>.atelier-leeg-vlak {position:absolute;inset-block:0;width:100%}
 }
 .atelier-mobiel-lijst .atelier-list {display:flow-root}
 /* Lege focus-tab: het veegvlak blijft bestaan (zodat je naar de volgende lijst

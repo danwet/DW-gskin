@@ -794,13 +794,7 @@ export function InboxGrid({
   /** Inhoud van de mobiele pagina in dashboard-stijl. */
   const atelierPaneel = (id: (typeof tabOrde)[number]) => {
     const cards = kaartenVoorTab(id);
-    if (cards.length === 0) {
-      return (
-        <div className="atelier-leeg-vlak">
-          <p className="atelier-laden atelier-leeg-melding"><span>{leegBericht(id)}</span></p>
-        </div>
-      );
-    }
+    if (cards.length === 0) return null;
     return <AtelierList key={id} items={cards} empty={leegBericht(id)} onSeen={onSeen} toonDeadline={id !== "declare"}
       onDraft={setSelected} onRemove={onRemove} onTerug={onTerug} onUpdate={onUpdate} openId={openIdVoorKaart} ongelezenIds={unreadIds} />;
   };
@@ -960,21 +954,34 @@ export function InboxGrid({
           {/* Vaste ruimte onder de lijn; hoort niet bij het scrollende vlak. */}
           <div aria-hidden className="atelier-lijn-ruimte" />
           {loading ? <p className="atelier-laden"><span>Berichten laden…</span></p> : error ? <p role="alert" className="atelier-laden"><span>{error}</span></p> : (
-            <div ref={koppelLijst} className="atelier-mobiel-lijst"
-              style={{ touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}>
-              {/* Altijd een haar scrollbaar: dan veert iOS ook bij een korte lijst,
-                terwijl de bovenste regel niet zichtbaar verschuift. Precies zoals
-                in de kaarten-weergave. */}
-              <div style={{ minHeight: "calc(100% + 2px)", boxSizing: "border-box", paddingBottom: "calc(var(--nav-ruimte) + env(safe-area-inset-bottom))" }}>
-                <motion.div style={{ x }} className="relative">
-                  <div>{atelierPaneel(activeTab)}</div>
-                  {sleep ? (
-                    <div className="absolute w-full" style={{ top: sleep.top, left: sleep.richting === 1 ? "100%" : "-100%" }}>
-                      {atelierPaneel(sleep.tab)}
-                    </div>
-                  ) : null}
-                </motion.div>
+            <div className="atelier-veegvenster">
+              <div ref={koppelLijst} className="atelier-mobiel-lijst"
+                style={{ touchAction: "pan-y", userSelect: "none", WebkitUserSelect: "none" }}>
+                {/* Altijd een haar scrollbaar: dan veert iOS ook bij een korte lijst,
+                  terwijl de bovenste regel niet zichtbaar verschuift. Precies zoals
+                  in de kaarten-weergave. */}
+                <div style={{ minHeight: "calc(100% + 2px)", boxSizing: "border-box", paddingBottom: "calc(var(--nav-ruimte) + env(safe-area-inset-bottom))" }}>
+                  <motion.div style={{ x }} className="relative">
+                    <div>{atelierPaneel(activeTab)}</div>
+                    {sleep ? (
+                      <div className="absolute w-full" style={{ top: sleep.top, left: sleep.richting === 1 ? "100%" : "-100%" }}>
+                        {atelierPaneel(sleep.tab)}
+                      </div>
+                    ) : null}
+                  </motion.div>
+                </div>
               </div>
+              {(activeCards.length === 0 || (sleep && kaartenVoorTab(sleep.tab).length === 0)) && (
+                <motion.div className="atelier-meldingenbaan" style={{ x }}>
+                  {[{ tab: activeTab, offset: 0 }, ...(sleep ? [{ tab: sleep.tab, offset: sleep.richting }] : [])].map(({ tab, offset }) =>
+                    kaartenVoorTab(tab).length === 0 && (
+                      <div key={tab} className="atelier-leeg-vlak" style={{ left: `${offset * 100}%` }}>
+                        <p className="atelier-laden atelier-leeg-melding"><span>{leegBericht(tab)}</span></p>
+                      </div>
+                    )
+                  )}
+                </motion.div>
+              )}
             </div>
           )}
         </div>
