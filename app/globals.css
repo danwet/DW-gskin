@@ -1865,19 +1865,19 @@ button.menubalk-tab {
 .skin-atelier :is(.btn-primary, .btn-secondary)::before {background: none}
 /* Hover/actief van glazen knoppen: dezelfde tint als het vlak, alleen iets
    lichter (dark) of donkerder (light) — geen grijze/bruine gradient. */
-.skin-atelier :is(.btn-primary, .btn-secondary, .glass-chip, .glas-als-menubalk):hover {
+.skin-atelier :is(.btn-primary, .btn-secondary, .glass-chip):hover {
   background-image: none;
   background-color: #f2f3f7;
 }
-.dark.skin-atelier :is(.btn-primary, .btn-secondary, .glass-chip, .glas-als-menubalk):hover {
+.dark.skin-atelier :is(.btn-primary, .btn-secondary, .glass-chip):hover {
   background-image: none;
   background-color: #33343d;
 }
-.skin-atelier :is(.btn-primary, .btn-secondary, .glass-chip, .glas-als-menubalk):active {
+.skin-atelier :is(.btn-primary, .btn-secondary, .glass-chip):active {
   background-image: none;
   background-color: #e9eaf1;
 }
-.dark.skin-atelier :is(.btn-primary, .btn-secondary, .glass-chip, .glas-als-menubalk):active {
+.dark.skin-atelier :is(.btn-primary, .btn-secondary, .glass-chip):active {
   background-image: none;
   background-color: #3a3b46;
 }
@@ -1902,7 +1902,7 @@ button.menubalk-tab {
    ontwerp in plaats van het oude glas. Werkt ook in portals (sheets,
    notificaties, zwevende knoppen) via de skin-class op <html>. */
 .skin-atelier :is(.glass-chip, .glass-panel, .glass-float, .glas-eiland, .glas-balk,
-  .glas-paneel, .glas-als-menubalk, .atelier-notificaties-chip) {
+  .glas-paneel, .atelier-notificaties-chip) {
   background-color: #fff;
   background-image: none;
   border-color: #d8d9e1;
@@ -1911,7 +1911,7 @@ button.menubalk-tab {
   backdrop-filter: none;
 }
 .dark.skin-atelier :is(.glass-chip, .glass-panel, .glass-float, .glas-eiland, .glas-balk,
-  .glas-paneel, .glas-als-menubalk, .atelier-notificaties-chip) {
+  .glas-paneel, .atelier-notificaties-chip) {
   background-color: #292a33;
   background-image: none;
   border-color: #464853;
@@ -2248,23 +2248,6 @@ button.menubalk-tab {
 .dark .atelier-rail .atelier-event-tekst small {color:#b8bac7}
 .atelier-round {display:grid;place-items:center;width:34px;height:34px;flex:none;border:1px solid var(--atelier-line);border-radius:50%;background:var(--atelier-paper);font:600 18px/1 "Avenir Next","Segoe UI",sans-serif;color:#394678;cursor:pointer}
 .atelier-round:hover {background:#eef0f5}
-/* Zwevende knoppen in het dashboard (nieuwe mail, Apartgezet): dezelfde kleur
-   als de paginakop van het nieuwe ontwerp in plaats van het oude glas. */
-.atelier .glas-als-menubalk,
-.apart-knop-atelier .glas-als-menubalk {
-  background-image: none;
-  background-color: #fff;
-  border-color: #d8d9e1;
-  color: #292b40;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-.dark .atelier .glas-als-menubalk,
-.dark .apart-knop-atelier .glas-als-menubalk {
-  background-color: #292a33;
-  border-color: #464853;
-  color: #ebebf4;
-}
 /* Apartgezet in het dashboard: op de linkermarge van de pagina en onderaan het
    scherm (het dashboard heeft geen menubalk onderaan). */
 .apart-knop-atelier {left:var(--atelier-gutter,clamp(18px,4.9vw,86px))!important;bottom:calc(max(1.25rem,env(safe-area-inset-bottom)) + 8px)!important}
