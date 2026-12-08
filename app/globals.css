@@ -1751,11 +1751,14 @@ button.menubalk-tab {
   .atelier-desktop-vlak {flex:1;min-height:0;display:flex;flex-direction:column}
   /* De twee kolommen blijven naast elkaar staan. */
   .atelier>main>.pagina-vak:has(.atelier-columns)>.atelier-columns {flex:1;min-height:0;display:grid}
-  .atelier-desktop-vlak>.atelier-tabs {flex:none;margin-bottom:11px}
+  .atelier-desktop-vlak>.atelier-tabs {flex:none}
+  /* Bij een open mail zit de volledige afstand onder de tabs buiten het
+     scrollvlak. De kaartkop begint dan meteen op zijn vaste positie. */
+  .atelier-desktop-vlak:not(:has(.atelier-detail))>.atelier-tabs {margin-bottom:11px}
   .atelier-desktop-vlak>.atelier-list {position:relative;flex:1;min-height:0;overflow-y:auto}
   /* Geef ook korte lijsten native overscroll. De aanloop scrolt mee, zodat de kaartkop
      bij elke tekstzoom direct tegen de rand van het scrollvlak plakt. */
-  .atelier-desktop-vlak>.atelier-list::before {content:"";display:block;height:2px}
+  .atelier-desktop-vlak>.atelier-list:not(:has(.atelier-detail))::before {content:"";display:block;height:2px}
   .atelier-desktop-vlak>.atelier-list::after {content:"";position:absolute;top:100%;left:0;width:1px;height:2px;pointer-events:none}
 }
 /* Mobiel: de focuskeuze plakt boven de lijst; geen glas, gewoon de pagina. */
@@ -1801,6 +1804,10 @@ button.menubalk-tab {
   .atelier .pagina-vak:has(.atelier-columns) {padding-bottom:0}
   .atelier-mobiel-lijst>div {padding-bottom:var(--lijst-onderruimte)!important}
   .atelier-veegvenster {--lijst-onderruimte:calc(env(safe-area-inset-bottom) + 12px);position:relative;overflow:hidden;flex:1;min-height:0;display:flex;flex-direction:column}
+  /* Een open kaart begint direct op de plakrand. De 2px komen dan
+     buiten de scroller te liggen, op dezelfde hoogte onder de tabs. */
+  .atelier-veegvenster:has(.atelier-veegpagina>div:first-child .atelier-detail) {padding-top:2px}
+  .atelier-mobiel-lijst:has(.atelier-veegpagina>div:first-child .atelier-detail)>div {padding-top:0}
   .atelier-meldingenbaan {position:absolute;inset:0 0 calc(var(--lijst-onderruimte) - 2px);pointer-events:none}
   .atelier-meldingenbaan>.atelier-leeg-vlak {position:absolute;inset-block:0;width:100%}
 }
