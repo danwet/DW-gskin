@@ -493,8 +493,19 @@ async function applyAnsweredThreads(
     const hasOutbound = thread.some((message) => message.fromEmail.trim().toLowerCase() === owner);
     if (!hasOutbound) continue;
 
-    if (last.fromEmail.trim().toLowerCase() === owner) answered.push(item.conversationId);
-    else reopened.push(item.conversationId);
+    if (last.fromEmail.trim().toLowerCase() === owner) {
+      answered.push(item.conversationId);
+      continue;
+    }
+    // De gebruiker archiveerde deze thread zelf ná het laatste bericht: dat is
+    // een beslissing, geen "wacht op jou". Niet heropenen en niet in Gmail
+    // terugzetten — anders komt de mail elke ronde opnieuw in de inbox.
+    const laatsteAt = Date.parse(last.receivedAt ?? "");
+    const afgehandeldAt = Date.parse(item.archivedAt ?? item.handledAt ?? "");
+    if (Number.isFinite(laatsteAt) && Number.isFinite(afgehandeldAt) && afgehandeldAt >= laatsteAt) {
+      continue;
+    }
+    reopened.push(item.conversationId);
   }
 
   if (answered.length > 0) {

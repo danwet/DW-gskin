@@ -459,17 +459,17 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
             strokeLinecap="round"
             strokeLinejoin="round"
             aria-hidden="true"
-            className="mx-[5px] -translate-x-[3px]"
+            className="mx-[5px] -translate-x-[3px] -translate-y-px"
           >
             <path d="M11.5 4.5 5.5 10.5" />
             <path d="M10.5 10.5H5.5V5.5" />
           </svg>
-          <span className="-translate-x-[3px]">Apart gezet</span>
+          <span className="-translate-x-[3px] -translate-y-px">Apart gezet</span>
           {/* Zoals de tellers op de focus-selector (PlattePillen): kaal getal
               in --faint, geen cirkel of vulling. */}
           <span
             aria-label={`${aantalBewaard} bewaard`}
-            className="text-[12px] tabular-nums text-[var(--faint)]"
+            className="text-[12px] tabular-nums text-[var(--atelier-muted)]"
           >
             {aantalBewaard}
           </span>

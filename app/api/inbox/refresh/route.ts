@@ -1,6 +1,7 @@
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import { runMailAgent } from "@/lib/agent/pipeline";
 import { readAssessments, readMeta } from "@/lib/agent/store";
+import { meldInboxWijziging } from "@/lib/realtime";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -15,6 +16,8 @@ export async function POST() {
 
   try {
     const result = await runMailAgent();
+    // Andere apparaten laten verversen na een handmatige sync.
+    void meldInboxWijziging();
     const [items, meta] = await Promise.all([readAssessments(), readMeta()]);
     return Response.json({
       ok: result.ok,

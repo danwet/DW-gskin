@@ -24,6 +24,7 @@ import { gmailRefreshTokenState } from "@/lib/gmail/connection";
 import { refreshGoogleAccessToken } from "@/lib/google-token";
 import { getSyncProgress, type SyncProgress } from "@/lib/gmail/sync";
 import { laatsteAfzenderPerThread } from "@/lib/gmail/store";
+import { meldInboxWijziging } from "@/lib/realtime";
 
 export const dynamic = "force-dynamic";
 
@@ -242,6 +243,8 @@ export async function POST(request: Request) {
     // Hand the counters back with the mutation so the panel updates at once
     // instead of waiting for the next full load.
     const meta = await readMeta().catch(() => null);
+    // Andere apparaten met dezelfde inbox laten verversen.
+    void meldInboxWijziging();
     return Response.json({ ok: true, item, meta: meta ?? undefined });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Actie mislukt.";

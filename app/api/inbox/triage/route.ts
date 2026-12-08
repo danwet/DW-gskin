@@ -1,6 +1,7 @@
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import { runMailAgent } from "@/lib/agent/pipeline";
 import { readMeta } from "@/lib/agent/store";
+import { meldInboxWijziging } from "@/lib/realtime";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -24,6 +25,8 @@ export async function POST() {
       return Response.json({ ok: true, skipped: true, reason: "recent" });
     }
     const result = await runMailAgent();
+    // Andere apparaten laten verversen na de triage bij het openen.
+    if ((result.processed ?? 0) > 0) void meldInboxWijziging();
     return Response.json({
       ok: result.ok,
       processed: result.processed,

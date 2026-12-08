@@ -21,6 +21,7 @@ import type { AgentMeta, MailAssessment } from "@/lib/agent/types";
 import { notificationPermission, showMailNotification, wantedOnThisDevice } from "@/lib/desktop-notify";
 import { Avatar, Card, CardHeading } from "./ui";
 import { useApp } from "./AppProvider";
+import { useInboxRealtime } from "@/lib/use-realtime";
 import { enqueueMailAction } from "@/lib/actie-wachtrij";
 import { speelNotificatieGeluid } from "@/lib/geluid";
 
@@ -275,6 +276,15 @@ function useInboxState() {
   useEffect(() => {
     void reload();
   }, [reload, syncNonce]);
+
+  // Live-sync: een wijziging op een ander apparaat ververst deze inbox meteen.
+  const realtimeVerbonden = useInboxRealtime(() => void reload());
+  // Vangnet: alleen als de listener wegvalt, af en toe zelf kijken.
+  useEffect(() => {
+    if (realtimeVerbonden) return;
+    const timer = window.setInterval(() => void reload(), 60_000);
+    return () => window.clearInterval(timer);
+  }, [realtimeVerbonden, reload]);
 
   // Bij het openen van de app een triage triggeren (de cron draait elke 15 min;
   // dit vult de gaten). De server slaat een run over als er net al een was.
