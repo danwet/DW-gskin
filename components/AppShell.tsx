@@ -55,10 +55,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       root.toggleAttribute("data-focus-schermvullend", fullScreen);
       if (fullScreen) {
         root.style.setProperty("--focus-schermhoogte", screen.height + "px");
-        root.style.setProperty("--focus-viewportverschil", Math.max(0, screen.height - innerHeight) + "px");
       } else {
         root.style.removeProperty("--focus-schermhoogte");
-        root.style.removeProperty("--focus-viewportverschil");
       }
     };
     measure();
@@ -69,7 +67,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       window.removeEventListener("pageshow", measure);
       root.removeAttribute("data-focus-schermvullend");
       root.style.removeProperty("--focus-schermhoogte");
-      root.style.removeProperty("--focus-viewportverschil");
     };
   }, [pathname, settings.skin]);
 
@@ -266,6 +263,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           ><img className="atelier-hero-lijnen" src="/atelier-lijnen.svg" alt="" aria-hidden="true" /><div><time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time><h1>{titel}</h1></div></div>
         ) : null;
       })()}{children}</main>
+      {pathname === "/" && <div id="atelier-apart-knop" />}
       {/* Nieuwe mail: dezelfde zwevende glazen knop rechtsonder als in het
           oude ontwerp; alleen op het dashboard. */}
       {pathname === "/" ? (

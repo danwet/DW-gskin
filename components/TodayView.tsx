@@ -436,6 +436,49 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
     </svg>
   );
 
+  const apartKnop = (
+      <div
+        // De onderkant valt samen met die van de ronde "nieuwe mail"-knop. Die
+        // knop is op mobiel 10% opgezoomd, waardoor ook zijn onderafstand 10%
+        // groter wordt; hier trekken we dat gelijk.
+        className={`apart-knop fixed left-6 z-30 flex h-16 items-end max-md:bottom-[calc(var(--fab-onder)*1.21-11px)] md:bottom-[var(--fab-onder)] md:h-14 ${settings.skin === "dashboard" ? "apart-knop-atelier" : ""}`}
+        style={{ left: settings.skin === "dashboard" ? undefined : apartLinks ?? undefined }}
+      >
+        <button
+          type="button"
+          onClick={() => setApartOpen(true)}
+          className="glas-als-menubalk focus-ring flex items-center gap-0.5 rounded-full px-3.5 py-2 text-[13px] font-normal text-[var(--ink)] max-md:text-[12.5px]"
+        >
+          {/* Pijl naar linksonder met een kort stokje. */}
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+            className="-translate-x-[3px] -translate-y-px"
+          >
+            <path d="M11.5 4.5 5.5 10.5" />
+            <path d="M10.5 10.5H5.5V5.5" />
+          </svg>
+          {/* Pijl en woord staan 1 px hoger en 1 px naar links. */}
+          <span className="-translate-x-[3px] -translate-y-px">Apart gezet</span>
+          {/* Zoals de tellers op de focus-selector (PlattePillen): kaal getal
+              in --faint, geen cirkel of vulling. */}
+          <span
+            aria-label={`${aantalBewaard} bewaard`}
+            className="text-[12px] tabular-nums text-[var(--faint)]"
+          >
+            {aantalBewaard}
+          </span>
+        </button>
+      </div>
+  );
+
   return (
     <div ref={paginaRef} className={PAGINA_VAK}>
         {inbox.notice ? (
@@ -495,49 +538,11 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
       {portalKlaar
         ? createPortal(
             <>
-      {/* Zelfde hoogte als de ronde "nieuwe mail"-knop rechts: de wikkel is
-          even hoog en staat op dezelfde onderkant, zodat de knoppen in één lijn
-          staan. */}
-      <div
-        // De onderkant valt samen met die van de ronde "nieuwe mail"-knop. Die
-        // knop is op mobiel 10% opgezoomd, waardoor ook zijn onderafstand 10%
-        // groter wordt; hier trekken we dat gelijk.
-        className={`apart-knop fixed left-6 z-30 flex h-16 items-end max-md:bottom-[calc(var(--fab-onder)*1.21-11px)] md:bottom-[var(--fab-onder)] md:h-14 ${settings.skin === "dashboard" ? "apart-knop-atelier" : ""}`}
-        style={{ left: settings.skin === "dashboard" ? undefined : apartLinks ?? undefined }}
-      >
-        <button
-          type="button"
-          onClick={() => setApartOpen(true)}
-          className="glas-als-menubalk focus-ring flex items-center gap-0.5 rounded-full px-3.5 py-2 text-[13px] font-normal text-[var(--ink)] max-md:text-[12.5px]"
-        >
-          {/* Pijl naar linksonder met een kort stokje. */}
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-            className="-translate-x-[3px] -translate-y-px"
-          >
-            <path d="M11.5 4.5 5.5 10.5" />
-            <path d="M10.5 10.5H5.5V5.5" />
-          </svg>
-          {/* Pijl en woord staan 1 px hoger en 1 px naar links. */}
-          <span className="-translate-x-[3px] -translate-y-px">Apart gezet</span>
-          {/* Zoals de tellers op de focus-selector (PlattePillen): kaal getal
-              in --faint, geen cirkel of vulling. */}
-          <span
-            aria-label={`${aantalBewaard} bewaard`}
-            className="text-[12px] tabular-nums text-[var(--faint)]"
-          >
-            {aantalBewaard}
-          </span>
-        </button>
-      </div>
+      {settings.skin === "dashboard" && document.getElementById("atelier-apart-knop")
+        ? createPortal(apartKnop, document.getElementById("atelier-apart-knop")!)
+        : apartKnop}
+
+
 
       {/* Zelfde rechterpagina als de rest van de app: één kop, glas en fade. */}
       <SchuifPagina open={apartOpen} titel="Apart gezet" onSluit={sluitApart} laag="z-[55]" kant="links"
