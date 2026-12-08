@@ -156,6 +156,18 @@ export function AtelierRail({
           <b>{gescand}</b> {gescand === 1 ? "factuur gescand" : "facturen gescand"}
         </p>
       ) : null}
+      {/* Niets verwerkt vandaag: één rustige regel in plaats van een lege lijst. */}
+      {beantwoord +
+        bestellingen +
+        betaald +
+        afgehandeld +
+        verwijderdVandaag +
+        orderChanges +
+        paymentChanges +
+        gescand ===
+      0 ? (
+        <p>Nog niks gedaan vandaag</p>
+      ) : null}
 
       {creating ? (
         <AppointmentDialog onClose={() => setCreating(false)} onSaved={() => void refreshCalendar()} />
