@@ -276,6 +276,23 @@ function useInboxState() {
     void reload();
   }, [reload, syncNonce]);
 
+  // Bij het openen van de app een triage triggeren (de cron draait elke 15 min;
+  // dit vult de gaten). De server slaat een run over als er net al een was.
+  useEffect(() => {
+    if (triageAangevraagd) return;
+    triageAangevraagd = true;
+    void (async () => {
+      try {
+        const response = await fetch("/api/inbox/triage", { method: "POST" });
+        if (!response.ok) return;
+        const data = (await response.json()) as { ok?: boolean; skipped?: boolean; processed?: number };
+        if (data.ok && !data.skipped && (data.processed ?? 0) > 0) await reload();
+      } catch {
+        // Stille trigger: een mislukte triage mag de app niet storen.
+      }
+    })();
+  }, [reload]);
+
   const toggleHandled = useCallback(async (item: MailAssessment) => {
     const handled = !(item.handledByUser === true);
     // Instant feedback: the tally moves with the click, the database follows.
@@ -861,7 +878,11 @@ type InboxState = ReturnType<typeof useInboxState>;
 
 const InboxContext = createContext<InboxState | null>(null);
 
+// Eén triage per paginalaad, ook onder StrictMode-dubbele effecten.
+let triageAangevraagd = false;
+
 /** Houdt de inbox in leven boven de routes, zodat elk scherm dezelfde staat ziet. */
+
 export function InboxProvider({ children }: { children: ReactNode }) {
   const waarde = useInboxState();
   return <InboxContext.Provider value={waarde}>{children}</InboxContext.Provider>;
