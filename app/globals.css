@@ -1757,7 +1757,7 @@ button.menubalk-tab {
 /* Mobiel: de focuskeuze plakt boven de lijst; geen glas, gewoon de pagina. */
 .atelier-tabs-plak {position:sticky;top:0;z-index:20;margin-bottom:0;background:var(--page);border-bottom:1px solid var(--atelier-line)}
 .atelier-mobiel-lijst {position:relative;overflow-x:hidden}
-.atelier-lijn-ruimte {height:14px;flex:none}
+.atelier-lijn-ruimte {height:12px;flex:none}
 /* Mobiel: de pagina zelf scrolt niet; de lijst onder de focuskeuze scrolt met
    eigen overscroll (rubber band), net als in de kaarten-weergave. */
 @media(max-width:767px) {
@@ -1805,9 +1805,10 @@ button.menubalk-tab {
    kunt vegen) en de melding staat op een derde van de hoogte. */
 .atelier-leeg-vlak {flex:1;display:grid;grid-template-rows:2fr auto 4fr;place-items:center;min-height:0}
 .atelier-leeg-vlak>p {grid-row:2;margin:0}
-.atelier-mobiel-lijst>div {display:flex;flex-direction:column}
-.atelier-mobiel-lijst>div>.relative {flex:1;display:flex;flex-direction:column}
-.atelier-mobiel-lijst>div>.relative>div {flex:1;display:flex;flex-direction:column}
+/* De laatste 2px van de 14px tussen tabs en kaarten scrollen mee. */
+.atelier-mobiel-lijst>div {display:flex;flex-direction:column;padding-top:2px}
+.atelier-veegpagina {position:relative;flex:1;display:flex;flex-direction:column}
+.atelier-veegpagina>div {flex:1;display:flex;flex-direction:column}
 .atelier-laden {padding:20px 0;color:var(--atelier-muted)}
 /* Laad-, fout- en leegmeldingen staan in het midden van het vlak tussen de
    tabselector en de onderkant van het scherm. */
