@@ -1799,6 +1799,13 @@ button.menubalk-tab {
   .atelier>main>.pagina-vak:has(.atelier-columns)>.atelier-columns>div:first-child>.space-y-6>section,
   .atelier-mobiel-vlak {flex:1;min-height:0;display:flex;flex-direction:column}
   .atelier-tabs-plak {flex:none}
+  .atelier-tabs-plak.atelier-focustabs {
+    background-image:linear-gradient(var(--atelier-accent),var(--atelier-accent));
+    background-repeat:no-repeat;background-size:var(--focus-streep-breedte,0px) 2px;
+    background-position:left var(--focus-streep-links,0px) bottom;
+  }
+  .atelier-tabs-plak.atelier-focustabs::after {content:none}
+
   /* De lijst mag niet over de kop/hero heen schilderen: de kop staat erboven en
      de sectie knipt de scrollende inhoud af. */
   .atelier>header {position:relative;z-index:30}

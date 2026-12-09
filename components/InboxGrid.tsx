@@ -263,17 +263,22 @@ export function InboxGrid({
   const x = useMotionValue(0);
   const desktopTabs = useRef<HTMLDivElement>(null);
   const mobieleTabs = useRef<HTMLDivElement>(null);
-  const mobieleStreepTab = useRef(activeTab);
+  const afgerondeVeeg = useRef<FocusTab | null>(null);
   useLayoutEffect(() => {
     const rij = smalDashboard ? mobieleTabs.current : desktopTabs.current;
     const vlak = desktopVlak.current;
     if (!rij || !vlak) return;
-    mobieleStreepTab.current = activeTab;
+    // Herstel de lijstpositie pas in de layoutfase van de nieuwe tab.
+    // De oude tab en een teruggezette x komen zo nooit samen in beeld.
+    if (afgerondeVeeg.current === activeTab) {
+      afgerondeVeeg.current = null;
+      x.set(0);
+    }
     const knoppen = Array.from(rij.querySelectorAll("button"));
     let maten: { links: number; breedte: number }[] = [];
     const teken = () => {
       if (!maten.length) return;
-      const index = tabOrde.indexOf(smalDashboard ? mobieleStreepTab.current : activeTab);
+      const index = tabOrde.indexOf(activeTab);
       const positie = smalDashboard
         ? index - x.get() / (lijstEl?.clientWidth || 1)
         : !loading && !error && vlak.scrollWidth ? vlak.scrollLeft * maten.length / vlak.scrollWidth : index;
@@ -412,10 +417,9 @@ export function InboxGrid({
           ease: [0.2, 0.8, 0.2, 1],
           onComplete: () => {
             animatieRef.current = null;
-            // x meldt de reset direct, nog vóór React de nieuwe tab tekent.
-            mobieleStreepTab.current = doel;
+            if (mobieleTabs.current) afgerondeVeeg.current = doel;
+            else x.set(0);
             setActiveTab(doel);
-            x.set(0);
             setSleep(null);
             zetVoorbij(false);
             bezigRef.current = false;
