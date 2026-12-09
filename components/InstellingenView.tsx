@@ -573,7 +573,7 @@ export function InstellingenView() {
               />
               <Rij
                 label="Skin"
-                waarde={settings.skin === "dashboard" ? "Dashboard" : "Cards"}
+                waarde={settings.skin === "dashboard" ? "Atelier" : "Cards"}
                 onClick={() => duw({ id: "skin-keuze" })}
               />
               <Rij label="Temperatuur" waarde={settings.units === "c" ? "Celsius" : "Fahrenheit"} onClick={() => duw({ id: "temperatuur-keuze" })} />
@@ -614,7 +614,7 @@ export function InstellingenView() {
                 }}
               />
               <KeuzeRij
-                label="Dashboard"
+                label="Atelier"
                 gekozen={settings.skin === "dashboard"}
                 onClick={() => {
                   hervatNaSkin = { id: "skin-keuze" };
