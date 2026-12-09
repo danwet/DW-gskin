@@ -2,7 +2,7 @@
 
 import { AtelierList } from "./AtelierList";
 import { useApp } from "./AppProvider";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { subscribeFocusTab } from "@/lib/focus-tab";
 import { orderNewestFirst, urgencyFor, type UrgencyTone } from "@/lib/agent/urgency";
 import { sorteerOpUrgentie } from "@/lib/agent/sorteer";
@@ -31,6 +31,7 @@ import { useGeschiedenisLaag } from "@/lib/use-geschiedenis-laag";
 import { SchuifPagina } from "./SchuifPagina";
 
 type FocusTab = "urgent" | "later" | "info" | "declare";
+const tabOrde: FocusTab[] = ["urgent", "later", "info", "declare"];
 
 /**
  * Rood betekent "nu, in Moet". Dezelfde boodschap in Mag of Hoeft niet is
@@ -239,7 +240,16 @@ export function InboxGrid({
   const SCHUINHEID = 1.5;
   // Minimale loslaatsnelheid (px/ms) om een korte veeg alsnog te laten doorglijden.
   const GLIJ_DREMPEL = 0.5;
-  const tabOrde: FocusTab[] = ["urgent", "later", "info", "declare"];
+
+  const desktopVlak = useRef<HTMLDivElement>(null);
+  const smalDashboard = useSmal();
+  useLayoutEffect(() => {
+    const vlak = desktopVlak.current;
+    if (!vlak || smalDashboard || loading || error) return;
+    const doel = tabOrde.indexOf(activeTab) * (vlak.scrollWidth / tabOrde.length);
+    if (Math.abs(vlak.scrollLeft - doel) > 1) vlak.scrollLeft = doel;
+  }, [activeTab, smalDashboard, loading, error, settings.skin]);
+
   /** Het scrollvlak van de mobiele lijst; op desktop wordt het niet gebruikt. */
   const lijstRef = useRef<HTMLDivElement | null>(null);
   // De lijst bestaat pas nadat de gegevens geladen zijn; met deze state weet
@@ -251,6 +261,44 @@ export function InboxGrid({
   }, []);
   /** Horizontale verschuiving van de twee panelen tijdens het vegen. */
   const x = useMotionValue(0);
+  const desktopTabs = useRef<HTMLDivElement>(null);
+  const mobieleTabs = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const rij = smalDashboard ? mobieleTabs.current : desktopTabs.current;
+    const vlak = desktopVlak.current;
+    if (!rij || !vlak) return;
+    const knoppen = Array.from(rij.querySelectorAll("button"));
+    let maten: { links: number; breedte: number }[] = [];
+    const teken = () => {
+      if (!maten.length) return;
+      const index = tabOrde.indexOf(activeTab);
+      const positie = smalDashboard
+        ? index - x.get() / (lijstEl?.clientWidth || 1)
+        : !loading && !error && vlak.scrollWidth ? vlak.scrollLeft * maten.length / vlak.scrollWidth : index;
+      const begrensd = Math.max(0, Math.min(maten.length - 1, positie));
+      const begin = Math.floor(begrensd);
+      const van = maten[begin];
+      const naar = maten[Math.min(begin + 1, maten.length - 1)];
+      const deel = begrensd - begin;
+      rij.style.setProperty("--focus-streep-links", `${van.links + deel * (naar.links - van.links)}px`);
+      rij.style.setProperty("--focus-streep-breedte", `${van.breedte + deel * (naar.breedte - van.breedte)}px`);
+    };
+    const meet = () => {
+      maten = knoppen.map(knop => ({ links: knop.offsetLeft, breedte: knop.offsetWidth }));
+      teken();
+    };
+    meet();
+    const wijzigingen = new ResizeObserver(meet);
+    wijzigingen.observe(rij);
+    knoppen.forEach(knop => wijzigingen.observe(knop));
+    const stop = smalDashboard ? x.on("change", teken) : undefined;
+    if (!smalDashboard) vlak.addEventListener("scroll", teken, { passive: true });
+    return () => {
+      stop?.();
+      vlak.removeEventListener("scroll", teken);
+      wijzigingen.disconnect();
+    };
+  }, [activeTab, smalDashboard, lijstEl, x, settings.skin, loading, error]);
   const [sleep, setSleep] = useState<{ tab: FocusTab; top: number; richting: 1 | -1 } | null>(null);
   // Zodra de nieuwe lijst meer dan de helft zichtbaar is, volgt de selector-pil
   // alvast; anders blijft de oude pil actief.
@@ -301,6 +349,7 @@ export function InboxGrid({
       dx: number;
       geenDoel: boolean;
     } | null = null;
+    let vorigeWieltijd = 0;
     let wielTimer = 0;
     // Na een voltooide trackpad-/Magic-Mouse-veeg stuurt macOS nog ~1–2 s
     // "momentum"-wheel-events. Die even inslikken, anders houdt de natrap de
@@ -533,11 +582,12 @@ export function InboxGrid({
     // Trackpad en Magic Mouse: horizontaal scrollen is een veeg. De browser
     // krijgt hem niet (geen geschiedenis-navigatie), wij schuiven de lijst.
     const wielBeweging = (event: WheelEvent) => {
+      if (stand || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
       if (!media.matches) return;
-      if (stand) return;
+      const gebied = el;
       const doelElement = event.target as Element | null;
-      if (!doelElement || !el.contains(doelElement)) return;
-      const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? el.clientHeight : 1;
+      if (!doelElement || !gebied.contains(doelElement)) return;
+      const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? gebied.clientHeight : 1;
       const dx = -event.deltaX * factor;
       const dy = -event.deltaY * factor;
       const ax = Math.abs(dx);
@@ -576,12 +626,15 @@ export function InboxGrid({
         }
       }
       wielLaatste = abs;
+      const interval = event.timeStamp - vorigeWieltijd;
+      const snelheid = wiel && interval > 0 && interval < 100 ? dx / interval : 0;
+      vorigeWieltijd = event.timeStamp;
       if (!wiel) {
         stopAnimatie();
         const richting: 1 | -1 = dx < 0 ? 1 : -1;
         const doel = doelVoor(richting);
         if (doel) {
-          zetDoel(richting, el.scrollTop);
+          zetDoel(richting, media.matches ? el.scrollTop : 0);
         } else {
           x.set(0);
           setSleep(null);
@@ -589,7 +642,7 @@ export function InboxGrid({
         wiel = {
           richting,
           doel: doel ?? basisTab.current,
-          breedte: el.clientWidth,
+          breedte: gebied.clientWidth,
           vorigeOverflow: el.style.overflowY,
           dx: 0,
           geenDoel: !doel,
@@ -603,7 +656,7 @@ export function InboxGrid({
       x.set(waarde);
       zetVoorbij(!wiel.geenDoel && Math.abs(waarde) >= wiel.breedte / 2);
       window.clearTimeout(wielTimer);
-      if (!wiel.geenDoel && Math.abs(waarde) >= wiel.breedte / 2) {
+      if (media.matches && !wiel.geenDoel && Math.abs(waarde) >= wiel.breedte / 2) {
         // De nieuwe lijst is meer dan de helft zichtbaar: direct wisselen en de
         // trackpad-natrap inslikken, zodat de veeg niet doorschiet naar de tab
         // dáárna.
@@ -631,6 +684,7 @@ export function InboxGrid({
             huidige.breedte,
             huidige.vorigeOverflow,
             huidige.geenDoel,
+            media.matches ? 0 : snelheid,
           );
           window.clearTimeout(wielPauze);
           wielPauze = window.setTimeout(() => {
@@ -792,9 +846,9 @@ export function InboxGrid({
           : "Declareren kun je leren";
   const activeCards = kaartenVoorTab(activeTab);
   /** Inhoud van de mobiele pagina in dashboard-stijl. */
-  const atelierPaneel = (id: (typeof tabOrde)[number]) => {
+  const atelierPaneel = (id: FocusTab, toonLegeLijst = false) => {
     const cards = kaartenVoorTab(id);
-    if (cards.length === 0) return null;
+    if (cards.length === 0 && !toonLegeLijst) return null;
     return <AtelierList key={id} items={cards} empty={leegBericht(id)} onSeen={onSeen} toonDeadline={id !== "declare"}
       onDraft={setSelected} onRemove={onRemove} onTerug={onTerug} onUpdate={onUpdate} openId={openIdVoorKaart} ongelezenIds={unreadIds} />;
   };
@@ -941,15 +995,24 @@ export function InboxGrid({
   return (
     <section>
       {settings.skin === "dashboard" ? <>
-        <div className="atelier-desktop-vlak hidden md:block">
-          <div className="atelier-tabs">{tabs.map(tab => <button key={tab.id} aria-pressed={tab.id === activeTab}
+        <div ref={desktopVlak} className="atelier-desktop-vlak hidden md:block" onScroll={event => {
+          const vlak = event.currentTarget;
+          if (!vlak.clientWidth || loading || error) return;
+          const breedte = vlak.scrollWidth / tabOrde.length;
+          const index = Math.round(vlak.scrollLeft / breedte);
+          if (tabOrde[index] && Math.abs(vlak.scrollLeft - index * breedte) <= 1) setActiveTab(tabOrde[index]);
+        }}>
+          <div ref={desktopTabs} className="atelier-tabs atelier-focustabs">{tabs.map(tab => <button key={tab.id} aria-pressed={tab.id === activeTab}
             onClick={() => setActiveTab(tab.id)}>{tab.label}{heeftNieuwe(tab.id) ? <span className="atelier-tab-stip" aria-hidden="true" title="Nieuwe mail" /> : null} <small>{tab.count}</small></button>)}</div>
           {loading ? <p className="atelier-laden"><span>Berichten laden…</span></p> : error ? <p role="alert" className="atelier-laden"><span>{error}</span></p> :
-            <AtelierList key={activeTab} items={activeCards} empty={leegBericht(activeTab)} onSeen={onSeen} toonDeadline={activeTab !== "declare"}
-              onDraft={setSelected} onRemove={onRemove} onTerug={onTerug} onUpdate={onUpdate} openId={openIdVoorKaart} ongelezenIds={unreadIds} />}
+            !smalDashboard && tabOrde.map(tab => (
+              <div key={tab} className="atelier-desktop-paneel" inert={tab !== activeTab}>
+                {atelierPaneel(tab, true)}
+              </div>
+            ))}
         </div>
         <div className="atelier-mobiel-vlak md:hidden">
-          <div className="atelier-tabs atelier-tabs-plak">{tabs.map(tab => <button key={tab.id} aria-pressed={tab.id === activeTab}
+          <div ref={mobieleTabs} className="atelier-tabs atelier-tabs-plak atelier-focustabs">{tabs.map(tab => <button key={tab.id} aria-pressed={tab.id === activeTab}
             onClick={() => setActiveTab(tab.id)}>{tab.label}{heeftNieuwe(tab.id) ? <span className="atelier-tab-stip" aria-hidden="true" title="Nieuwe mail" /> : null} <small>{tab.count}</small></button>)}</div>
           {/* Vaste ruimte onder de lijn; hoort niet bij het scrollende vlak. */}
           <div aria-hidden className="atelier-lijn-ruimte" />

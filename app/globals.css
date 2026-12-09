@@ -1732,6 +1732,10 @@ button.menubalk-tab {
 .atelier-tabs button {white-space:nowrap;font-size:14px;font-weight:600;padding:10px 1px 12px;border-bottom:2px solid transparent;color:var(--atelier-muted)}
 .atelier-tabs small {margin-left:2px;font-weight:400}
 .atelier-tabs [aria-pressed=true] {border-color:var(--atelier-accent);color:var(--atelier-accent)}
+.atelier-focustabs [aria-pressed=true] {border-bottom-color:transparent}
+.atelier-focustabs::after {content:"";position:absolute;bottom:0;left:0;height:2px;pointer-events:none;
+  width:var(--focus-streep-breedte,0px);transform:translateX(var(--focus-streep-links,0px));background:var(--atelier-accent)}
+
 .atelier-tab-stip {display:inline-block;position:relative;top:-1px;width:6px;height:6px;margin-left:5px;border-radius:999px;background:var(--dot-red);vertical-align:middle}
 .atelier-tab-stip + small {margin-left:1px}
 .atelier-ongelezen-stip {position:absolute;left:9px;top:21px;width:7px;height:7px;border-radius:999px;background:var(--dot-red)}
@@ -1751,15 +1755,19 @@ button.menubalk-tab {
   .atelier-desktop-vlak {flex:1;min-height:0;display:flex;flex-direction:column}
   /* De twee kolommen blijven naast elkaar staan. */
   .atelier>main>.pagina-vak:has(.atelier-columns)>.atelier-columns {flex:1;min-height:0;display:grid}
-  .atelier-desktop-vlak>.atelier-tabs {flex:none}
+  .atelier-desktop-vlak {display:grid;grid-template-columns:repeat(4,100%);grid-template-rows:auto minmax(0,1fr);
+    overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none}
+  .atelier-desktop-vlak::-webkit-scrollbar {display:none}
+  .atelier-desktop-vlak>.atelier-tabs {grid-column:1/-1;width:25%;position:sticky;left:0;z-index:1}
   /* Bij een open mail zit de volledige afstand onder de tabs buiten het
      scrollvlak. De kaartkop begint dan meteen op zijn vaste positie. */
-  .atelier-desktop-vlak:not(:has(.atelier-detail))>.atelier-tabs {margin-bottom:11px}
-  .atelier-desktop-vlak>.atelier-list {position:relative;flex:1;min-height:0;overflow-y:auto}
+  .atelier-desktop-vlak:not(:has(.atelier-desktop-paneel:not([inert]) .atelier-detail))>.atelier-tabs {margin-bottom:11px}
+  .atelier-desktop-paneel {grid-row:2;min-height:0;min-width:0;display:flex;flex-direction:column;scroll-snap-align:start;scroll-snap-stop:always}
+  .atelier-desktop-paneel>.atelier-list {position:relative;flex:1;min-height:0;overflow-y:auto}
   /* Geef ook korte lijsten native overscroll. De aanloop scrolt mee, zodat de kaartkop
      bij elke tekstzoom direct tegen de rand van het scrollvlak plakt. */
-  .atelier-desktop-vlak>.atelier-list:not(:has(.atelier-detail))::before {content:"";display:block;height:2px}
-  .atelier-desktop-vlak>.atelier-list::after {content:"";position:absolute;top:100%;left:0;width:1px;height:2px;pointer-events:none}
+  .atelier-desktop-paneel>.atelier-list:not(:has(.atelier-detail))::before {content:"";display:block;height:2px}
+  .atelier-desktop-paneel>.atelier-list::after {content:"";position:absolute;top:100%;left:0;width:1px;height:2px;pointer-events:none}
 }
 /* Mobiel: de focuskeuze plakt boven de lijst; geen glas, gewoon de pagina. */
 .atelier-tabs-plak {position:sticky;top:0;z-index:20;margin-bottom:0;background:var(--page);border-bottom:1px solid var(--atelier-line)}
