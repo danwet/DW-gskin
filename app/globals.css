@@ -1756,7 +1756,7 @@ button.menubalk-tab {
   /* De twee kolommen blijven naast elkaar staan. */
   .atelier>main>.pagina-vak:has(.atelier-columns)>.atelier-columns {flex:1;min-height:0;display:grid}
   .atelier-desktop-vlak {display:grid;grid-template-columns:repeat(4,100%);grid-template-rows:auto minmax(0,1fr);
-    overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none}
+    overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:none;scrollbar-width:none}
   .atelier-desktop-vlak::-webkit-scrollbar {display:none}
   .atelier-desktop-vlak>.atelier-tabs {grid-column:1/-1;width:25%;position:sticky;left:0;z-index:1}
   /* Bij een open mail zit de volledige afstand onder de tabs buiten het

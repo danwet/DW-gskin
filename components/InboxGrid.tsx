@@ -263,15 +263,17 @@ export function InboxGrid({
   const x = useMotionValue(0);
   const desktopTabs = useRef<HTMLDivElement>(null);
   const mobieleTabs = useRef<HTMLDivElement>(null);
+  const mobieleStreepTab = useRef(activeTab);
   useLayoutEffect(() => {
     const rij = smalDashboard ? mobieleTabs.current : desktopTabs.current;
     const vlak = desktopVlak.current;
     if (!rij || !vlak) return;
+    mobieleStreepTab.current = activeTab;
     const knoppen = Array.from(rij.querySelectorAll("button"));
     let maten: { links: number; breedte: number }[] = [];
     const teken = () => {
       if (!maten.length) return;
-      const index = tabOrde.indexOf(activeTab);
+      const index = tabOrde.indexOf(smalDashboard ? mobieleStreepTab.current : activeTab);
       const positie = smalDashboard
         ? index - x.get() / (lijstEl?.clientWidth || 1)
         : !loading && !error && vlak.scrollWidth ? vlak.scrollLeft * maten.length / vlak.scrollWidth : index;
@@ -410,6 +412,8 @@ export function InboxGrid({
           ease: [0.2, 0.8, 0.2, 1],
           onComplete: () => {
             animatieRef.current = null;
+            // x meldt de reset direct, nog vóór React de nieuwe tab tekent.
+            mobieleStreepTab.current = doel;
             setActiveTab(doel);
             x.set(0);
             setSleep(null);
@@ -515,8 +519,6 @@ export function InboxGrid({
         if (doel) {
           zetDoel(richting, stand.top);
         } else {
-          // Aan de eerste of laatste tab is er niets om naartoe te gaan; geef
-          // alleen een beetje mee zodat de veeg niet als een storing voelt.
           x.set(0);
           setSleep(null);
         }
@@ -527,7 +529,7 @@ export function InboxGrid({
       const grens = stand.breedte;
       let waarde = stand.richting === 1 ? Math.min(0, dx) : Math.max(0, dx);
       if (Math.abs(waarde) > grens) waarde = stand.richting === 1 ? -grens : grens;
-      if (stand.geenDoel) waarde *= 0.25;
+      if (stand.geenDoel) waarde = 0;
       x.set(waarde);
       zetVoorbij(!stand.geenDoel && Math.abs(waarde) >= stand.breedte / 2);
       return true;
@@ -652,7 +654,7 @@ export function InboxGrid({
       wiel.dx += dx;
       let waarde = wiel.richting === 1 ? Math.min(0, wiel.dx) : Math.max(0, wiel.dx);
       if (Math.abs(waarde) > wiel.breedte) waarde = wiel.richting === 1 ? -wiel.breedte : wiel.breedte;
-      if (wiel.geenDoel) waarde *= 0.25;
+      if (wiel.geenDoel) waarde = 0;
       x.set(waarde);
       zetVoorbij(!wiel.geenDoel && Math.abs(waarde) >= wiel.breedte / 2);
       window.clearTimeout(wielTimer);
