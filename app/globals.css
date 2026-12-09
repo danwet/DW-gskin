@@ -1758,12 +1758,12 @@ button.menubalk-tab {
   .atelier-desktop-vlak {display:grid;grid-template-columns:repeat(4,100%);grid-template-rows:auto minmax(0,1fr);
     overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:none;scrollbar-width:none}
   .atelier-desktop-vlak::-webkit-scrollbar {display:none}
-  .atelier-desktop-vlak>.atelier-tabs {grid-column:1/-1;width:25%;position:sticky;left:0;z-index:1}
+  .atelier-desktop-vlak>.atelier-tabs {grid-column:1/-1;width:25%;position:sticky;left:0;z-index:1;overflow:clip}
   /* Bij een open mail zit de volledige afstand onder de tabs buiten het
      scrollvlak. De kaartkop begint dan meteen op zijn vaste positie. */
   .atelier-desktop-vlak:not(:has(.atelier-desktop-paneel:not([inert]) .atelier-detail))>.atelier-tabs {margin-bottom:11px}
   .atelier-desktop-paneel {grid-row:2;min-height:0;min-width:0;display:flex;flex-direction:column;scroll-snap-align:start;scroll-snap-stop:always}
-  .atelier-desktop-paneel>.atelier-list {position:relative;flex:1;min-height:0;overflow-y:auto}
+  .atelier-desktop-paneel>.atelier-list {position:relative;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
   /* Geef ook korte lijsten native overscroll. De aanloop scrolt mee, zodat de kaartkop
      bij elke tekstzoom direct tegen de rand van het scrollvlak plakt. */
   .atelier-desktop-paneel>.atelier-list:not(:has(.atelier-detail))::before {content:"";display:block;height:2px}

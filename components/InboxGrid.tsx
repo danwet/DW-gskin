@@ -250,6 +250,23 @@ export function InboxGrid({
     if (Math.abs(vlak.scrollLeft - doel) > 1) vlak.scrollLeft = doel;
   }, [activeTab, smalDashboard, loading, error, settings.skin]);
 
+  useEffect(() => {
+    const vlak = desktopVlak.current;
+    if (!vlak || smalDashboard) return;
+    const begrensVeeg = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+      const stap = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? vlak.clientWidth : 1;
+      const einde = vlak.scrollWidth - vlak.clientWidth;
+      const volgende = vlak.scrollLeft + event.deltaX * stap;
+      if (volgende > 0 && volgende < einde) return;
+      event.preventDefault();
+      const grens = volgende <= 0 ? 0 : einde;
+      if (vlak.scrollLeft !== grens) vlak.scrollLeft = grens;
+    };
+    vlak.addEventListener("wheel", begrensVeeg, { passive: false, capture: true });
+    return () => vlak.removeEventListener("wheel", begrensVeeg, true);
+  }, [smalDashboard, settings.skin]);
+
   /** Het scrollvlak van de mobiele lijst; op desktop wordt het niet gebruikt. */
   const lijstRef = useRef<HTMLDivElement | null>(null);
   // De lijst bestaat pas nadat de gegevens geladen zijn; met deze state weet
