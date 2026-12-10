@@ -5,14 +5,74 @@ import { sanitizeEmailHtml } from "@/lib/gmail/html";
 import { hoofdletter } from "@/lib/tekst";
 
 const STER = "★";
+
+/** Veelgebruikte gezichtjes: van echte emoji naar een ouderwetse emoticon. */
+const FACE_MAP: Record<string, string> = {
+  "😀": ":)", "😃": ":)", "😄": ":D", "😁": ":D", "😆": ":D", "😅": ":)", "😂": ":')", "🤣": ":'(",
+  "😊": ":)", "🙂": ":)", "🙃": ":)", "😉": ";)", "😌": ":)", "😍": "<3", "🥰": "<3", "😘": ":*",
+  "😗": ":*", "😙": ":*", "😚": ":*", "😋": ":P", "😛": ":P", "😜": ";P", "🤪": ";P", "😝": ";P",
+  "🤔": ":?", "😐": ":|", "😑": ":|", "😶": ":|", "😏": ":)", "😒": ":/", "🙄": ":/", "😬": ":/",
+  "😮": ":o", "😯": ":o", "😲": ":o", "😳": ":$", "🥺": ":'(", "😢": ":'(", "😭": ":'(", "😞": ":(",
+  "😔": ":(", "😟": ":(", "😕": ":/", "🙁": ":(", "☹": ":(", "😣": ":(", "😖": ":(", "😫": ":(",
+  "😩": ":(", "😤": ">:(", "😠": ">:(", "😡": ">:(", "🤬": ">:(", "😱": "O_O", "😨": ":o", "😰": ":o",
+  "😥": ":(", "😓": ":(", "😴": "-_-", "😪": "-_-", "😎": "B)", "🤓": ":)", "🧐": ":?", "😇": "O:)",
+  "☺": ":)", "❤": "<3",
+};
+const EMOJI = new RegExp("\\p{Extended_Pictographic}[\\uFE0F\\u200D]*", "gu");
+const EMOJI_EIND = new RegExp("([\\p{Extended_Pictographic}\\uFE0F\\u200D]+)([.!?…]*)\\s*$", "u");
+/** Tekens die op emoji lijken maar gewoon leestekens zijn (©, ®, ™, ℹ). */
+const BEHOUD = new Set(["\u00a9", "\u00ae", "\u2122", "\u2139"]);
+
+/**
+ * Opgemaakte "wiskundige" letters (𝐁𝐎𝐑𝐈𝐒, 𝔹𝕆𝕃𝔻, ℝ) zien er in een mail als
+ * een ander, zwaar lettertype uit en verstoren de rust. We zetten ze terug naar
+ * gewone letters; superscripts (m³) en ©/™ blijven ongemoeid.
+ */
+const FANCY = /[\u{1D400}-\u{1D7FF}\u2102\u210A-\u2113\u2115\u2118-\u211D\u2124\u2128\u212C-\u2134]/gu;
+function normaliseerLetters(tekst: string): string {
+  return tekst.replace(FANCY, (ch) => {
+    const gewoon = ch.normalize("NFKC");
+    return /^[A-Za-z0-9]$/.test(gewoon) ? gewoon : ch;
+  });
+}
+
+/** Alle emoji weg, behalve © ® ™ ℹ. Spaties blijven staan voor inline tekst. */
+function stripEmoji(tekst: string): string {
+  return tekst
+    .replace(EMOJI, (match) => Array.from(match).filter((ch) => BEHOUD.has(ch)).join(""))
+    .replace(/[ \t]{2,}/g, " ");
+}
+function zonderEmoji(tekst: string): string {
+  return stripEmoji(tekst).trim();
+}
+
+/**
+ * Echte emoji worden ouderwetse smileys, maar alleen als ze een zin afsluiten
+ * ("Leuk zeg 😉" → "Leuk zeg ;)"). Losse of opmaak-emoji's verdwijnen.
+ */
+function emoticoniseer(tekst: string): string {
+  let uit = tekst;
+  const eind = EMOJI_EIND.exec(uit);
+  if (eind && eind.index > 0) {
+    const cluster = eind[1];
+    const leestekens = eind[2];
+    const voor = uit.slice(0, eind.index).replace(/[ \t]+$/, "");
+    const gezicht = Array.from(cluster).find((ch) => FACE_MAP[ch]);
+    uit = voor + (gezicht && voor.trim() ? ` ${FACE_MAP[gezicht]}` : "") + leestekens;
+  }
+  return stripEmoji(uit);
+}
+
 /** Een los uitroepteken is de "vervallen"-marker van een factuur, geen uitroep. */
 function sterTekst(tekst: string): string {
   return tekst.replace(/(^|\s)!(?=\s|$)/g, `$1${STER}`);
 }
-/** Tekst met een geel sterretje op de plek van de vervallen-marker. */
-function Sterren({ tekst }: { tekst: string }) {
-  const delen = sterTekst(tekst).split(STER);
-  if (delen.length === 1) return <>{tekst}</>;
+/** Tekst met smileys en een geel sterretje op de plek van de vervallen-marker. */
+function Sterren({ tekst, strip }: { tekst: string; strip?: boolean }) {
+  const gewoon = normaliseerLetters(tekst);
+  const schoon = strip ? zonderEmoji(gewoon) : emoticoniseer(gewoon);
+  const delen = sterTekst(schoon).split(STER);
+  if (delen.length === 1) return <>{schoon}</>;
   return <>{delen.map((deel, i) => (
     <span key={i}>{deel}{i < delen.length - 1 ? <span className="atelier-ster">{STER}</span> : null}</span>
   ))}</>;
@@ -21,9 +81,9 @@ function Sterren({ tekst }: { tekst: string }) {
 const Text = defineComponent({name:"Alinea",description:"Tekstalinea",props:z.object({text:z.string()}),
   component:({props})=><p><Sterren tekst={props.text}/></p>});
 const Heading = defineComponent({name:"Tussenkop",description:"Sectiekop",props:z.object({text:z.string()}),
-  component:({props})=><h4><Sterren tekst={props.text}/></h4>});
+  component:({props})=><h4><Sterren tekst={props.text} strip/></h4>});
 const Link = defineComponent({name:"Verwijzing",description:"Link uit het bericht",props:z.object({text:z.string(),url:z.string()}),
-  component:({props})=><a href={props.url} target="_blank" rel="noopener noreferrer">{props.text}</a>});
+  component:({props})=><a href={props.url} target="_blank" rel="noopener noreferrer">{stripEmoji(normaliseerLetters(props.text))}</a>});
 const Image = defineComponent({name:"Illustratie",description:"Berichtafbeelding",props:z.object({alt:z.string(),url:z.string(),width:z.string().optional(),height:z.string().optional()}),
   component:({props})=><img alt={props.alt} src={props.url} width={props.width||undefined} height={props.height||undefined} loading="lazy" referrerPolicy="no-referrer"/>});
 const Table = defineComponent({name:"Tabel",description:"Gespecificeerde gegevens",props:z.object({headers:z.array(z.string()),rows:z.array(z.array(z.string()))}),
@@ -34,15 +94,15 @@ const Table = defineComponent({name:"Tabel",description:"Gespecificeerde gegeven
     // De totaalregel van een factuurtabel staat vet.
     const isTotaal=(row:string[])=>/^(totaal|total|eindtotaal|eindbedrag)\b/i.test((row.find(Boolean) ?? "").trim());
     return <div className={cijfer ? "atelier-data-table cijfer-laatst" : "atelier-data-table"}><table>{props.headers.length>0 && <thead><tr>{props.headers.map((v,i)=><th key={i}>{v}</th>)}</tr></thead>}
-  <tbody>{props.rows.map((row,i)=><tr key={i} className={isTotaal(row) ? "totaal" : undefined}>{row.map((v,j)=><td key={j}><Sterren tekst={v}/></td>)}</tr>)}</tbody></table></div>;
+  <tbody>{props.rows.map((row,i)=><tr key={i} className={isTotaal(row) ? "totaal" : undefined}>{row.map((v,j)=><td key={j}><Sterren tekst={v} strip/></td>)}</tr>)}</tbody></table></div>;
   }});
 /** Een rij kerncijfers of stappen uit een mail als kaartjes naast elkaar. */
 const Tegel = z.object({ kop: z.string(), titel: z.string(), regels: z.array(z.string()) });
 const Tegels = defineComponent({name:"Tegels",description:"Rij met kerncijfers of stappen",props:z.object({tegels:z.array(Tegel)}),
   component:({props})=><div className="atelier-tegels">{props.tegels.map((tegel,i)=><div className="atelier-tegel" key={i}>
     {tegel.kop ? <span className="atelier-tegel-kop">{tegel.kop}</span> : null}
-    <span className="atelier-tegel-waarde"><Sterren tekst={tegel.titel}/></span>
-    {tegel.regels.map((regel,j)=><small key={j}><Sterren tekst={regel}/></small>)}
+    <span className="atelier-tegel-waarde"><Sterren tekst={tegel.titel} strip/></span>
+    {tegel.regels.map((regel,j)=><small key={j}><Sterren tekst={regel} strip/></small>)}
   </div>)}</div>});
 const Stuk = defineComponent({name:"Stuk",description:"Los tekststuk in een regel",props:z.object({text:z.string()}),
   component:({props})=><span><Sterren tekst={props.text}/></span>});
@@ -55,7 +115,7 @@ export const Content = defineComponent({name:"Inhoud",description:"Opgemaakte be
   component:({props,renderNode})=><div className="atelier-content">{renderNode(props.blocks)}</div>});
 export const Mail = defineComponent({name:"Mail",description:"E-mail of nieuwsbrief",props:z.object({kind:z.string(),from:z.string(),subject:z.string(),content:Content.ref}),
   component:({props,renderNode})=><section className="atelier-mail">
-    <header><h3>{props.subject}</h3></header>{renderNode(props.content)}</section>});
+    <header><h3>{zonderEmoji(normaliseerLetters(props.subject))}</h3></header>{renderNode(props.content)}</section>});
 export const contentComponents=[Text,Heading,Link,Image,Table,Tegels,Html,Stuk,Regel,Content,Mail];
 
 export function call(name:string,...values:unknown[]) {
