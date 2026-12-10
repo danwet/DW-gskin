@@ -133,7 +133,7 @@ export async function deleteTask(userId: string, id: string): Promise<void> {
 /** Bewaart de handmatige volgorde: sort_order = positie in de lijst. */
 export async function reorderTasks(userId: string, ids: string[]): Promise<void> {
   const supabase = await dbClient();
-  await Promise.all(
+  const resultaten = await Promise.all(
     ids.map((id, index) =>
       supabase
         .from("dw_tasks")
@@ -142,6 +142,8 @@ export async function reorderTasks(userId: string, ids: string[]): Promise<void>
         .eq("id", id),
     ),
   );
+  const fout = resultaten.find((rij) => rij.error)?.error;
+  if (fout) throw new Error(missing(fout) ? SCHEMA_HINT : `Volgorde opslaan mislukt: ${fout.message}`);
 }
 
 /**

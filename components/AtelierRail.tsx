@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion, Reorder } from "framer-motion";
+import { useTakenRealtime } from "@/lib/use-realtime";
 import { useApp } from "./AppProvider";
 import { PlanDialog } from "./PlanDialog";
 import { ShipmentsPanel } from "./ShipmentsPanel";
@@ -82,6 +83,12 @@ export function AtelierRail({
       setTakenFout("Taken konden niet worden geladen.");
     }
   }, []);
+
+  // Live-sync tussen schermen: zodra een ander apparaat een taak wijzigt of
+  // versleept, halen we de taken (incl. de opgeslagen volgorde) opnieuw op.
+  useTakenRealtime(() => {
+    void laadTaken();
+  });
 
   useEffect(() => {
     void laadTaken();
@@ -341,8 +348,6 @@ export function AtelierRail({
               key={task.id}
               as="div"
               value={task}
-              layout
-              transition={{ layout: { duration: 0.28, ease: [0.2, 0.8, 0.2, 1] } }}
               className={"atelier-todo" + (task.completed ? " is-klaar" : "")}
             >
               {vinkKnop(task.completed, () => void toggleTaak(task), task.completed ? "Weer openzetten" : "Afvinken")}

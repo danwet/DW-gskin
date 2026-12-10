@@ -2,6 +2,7 @@ import { after } from "next/server";
 
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import { createTask, deleteTask, getTask, listTasks, reorderTasks, rolloverTasks, setTaskExternal, updateTask } from "@/lib/tasks/store";
+import { meldTakenWijziging } from "@/lib/realtime";
 import {
   createGoogleTask,
   deleteGoogleTask,
@@ -73,6 +74,7 @@ export async function POST(request: Request) {
         if (externalId) await setTaskExternal(user.id, task.id, externalId, lijst.id).catch(() => undefined);
       });
     }
+    void meldTakenWijziging();
     return Response.json({ task });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Taak opslaan mislukt.";
@@ -116,6 +118,7 @@ export async function PATCH(request: Request) {
       }
     }
     const task = await updateTask(user.id, body.id, patch as never);
+    void meldTakenWijziging();
     return Response.json({ task });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Taak wijzigen mislukt.";
@@ -134,6 +137,7 @@ export async function PUT(request: Request) {
   if (!order) return Response.json({ error: "Ongeldige volgorde." }, { status: 400 });
   try {
     await reorderTasks(user.id, order);
+    void meldTakenWijziging();
     return Response.json({ ok: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Volgorde opslaan mislukt.";
@@ -159,6 +163,7 @@ export async function DELETE(request: Request) {
       }
     }
     await deleteTask(user.id, id);
+    void meldTakenWijziging();
     return Response.json({ ok: true });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Taak verwijderen mislukt.";
