@@ -257,8 +257,6 @@ export function InboxGrid({
     let start = 0;
     let afstand = 0;
     let laatste = -Infinity;
-    let vorigeDelta = 0;
-    let kleinsteUitloop = Infinity;
     let beslist = false;
     let timer = 0;
     const afronden = () => {
@@ -266,7 +264,6 @@ export function InboxGrid({
       const doel = Math.max(0, Math.min(tabOrde.length - 1, start + richting));
       const stap = (vlak.scrollWidth - vlak.clientWidth) / (tabOrde.length - 1);
       beslist = true;
-      kleinsteUitloop = Math.abs(vorigeDelta);
       setActiveTab(tabOrde[doel]);
       vlak.scrollTo({ left: doel * stap, behavior: "smooth" });
     };
@@ -277,25 +274,21 @@ export function InboxGrid({
       if (!stap) return;
       const delta = event.deltaX * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stap : 1);
       const pauze = event.timeStamp - laatste;
-      const nieuweInzet = beslist && Math.abs(delta) >= 8 && (
-        delta * vorigeDelta < 0 || (kleinsteUitloop <= 8 && Math.abs(delta) >= kleinsteUitloop * 2 + 5)
-      );
-      if (pauze > 180 || nieuweInzet) {
+      // Ook een piek of richtingswisseling in de uitloop hoort bij dezelfde
+      // veeg. Geef pas na een korte stilte een volgende tab vrij.
+      if (pauze >= 120) {
+        window.clearTimeout(timer);
         start = tabOrde.indexOf(activeTabRef.current);
         afstand = 0;
         beslist = false;
       }
       laatste = event.timeStamp;
-      vorigeDelta = delta;
-      if (beslist) {
-        kleinsteUitloop = Math.min(kleinsteUitloop, Math.abs(delta));
-        return;
-      }
+      if (beslist) return;
       afstand = Math.max(-stap, Math.min(stap, afstand + delta));
       vlak.scrollLeft = start * stap + afstand;
       window.clearTimeout(timer);
       if (Math.abs(afstand) >= Math.min(80, stap / 2)) afronden();
-      else timer = window.setTimeout(afronden, 150);
+      else timer = window.setTimeout(afronden, 120);
     };
     vlak.addEventListener("wheel", schuif, { passive: false });
     return () => {
