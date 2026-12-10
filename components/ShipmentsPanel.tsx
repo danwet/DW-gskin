@@ -278,6 +278,7 @@ export function ShipmentsPanel({
       <ul className="bestellingen-lijst mt-4 space-y-4">
         {shipments.map((entry, index) => {
           const s = entry.shipment;
+          const afgeleverd = normaliseerStatus(s.status) === "Afgeleverd";
           return (
             <li key={`${s.supplier}-${s.orderNumber}-${index}`}>
               <button
@@ -293,18 +294,33 @@ export function ShipmentsPanel({
                 }
                 className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
               >
-              <span className="bestelling-dot shrink-0 rounded-full" style={{ background: statusColor(s.status) }} />
+              <span
+                className={"bestelling-dot shrink-0 rounded-full" + (afgeleverd ? " is-afgeleverd" : "")}
+                style={afgeleverd ? undefined : { background: statusColor(s.status) }}
+              >
+                {afgeleverd ? (
+                  <svg className="bestelling-dot-vink" viewBox="0 0 12 12" aria-hidden="true">
+                    <path
+                      d="M2.6 6.2 5 8.6l4.4-5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                ) : null}
+              </span>
               <div className="min-w-0 flex-1">
                 <p className="bestelling-status text-[13px] font-semibold text-[var(--ink)]">
                   {normaliseerStatus(s.status)}
-                  {s.deliveredAt ? <span className="font-normal text-[var(--muted)]"> · {formatDate(s.deliveredAt)}</span> : null}
                 </p>
                 {s.location ? <p className="mt-0.5 text-[12px] text-[var(--blue)]">{s.location}</p> : null}
-                <div className="mt-1 flex items-baseline justify-between gap-3">
-                  <p className="truncate text-[13px] text-[var(--ink)]">{s.supplier}</p>
+                <div className="bestelling-supplier-rij mt-1 flex items-baseline justify-between gap-3">
+                  <p className="bestelling-supplier truncate text-[13px] text-[var(--ink)]">{s.supplier}</p>
                   {s.carrier ? <p className="shrink-0 text-[12px] text-[var(--muted)]">{s.carrier}</p> : null}
                 </div>
-                {s.orderNumber ? <p className="truncate text-[12px] text-[var(--muted)]">Order {s.orderNumber}</p> : null}
+                {s.orderNumber ? <p className="bestelling-order truncate text-[12px] text-[var(--muted)]">Order {s.orderNumber}</p> : null}
               </div>
               </button>
             </li>
