@@ -257,6 +257,7 @@ export function InboxGrid({
     let start = 0;
     let afstand = 0;
     let laatste = -Infinity;
+    let laatsteDuidelijkeBeweging = -Infinity;
     let beslist = false;
     let timer = 0;
     const afronden = () => {
@@ -274,9 +275,12 @@ export function InboxGrid({
       if (!stap) return;
       const delta = event.deltaX * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stap : 1);
       const pauze = event.timeStamp - laatste;
-      // Ook een piek of richtingswisseling in de uitloop hoort bij dezelfde
-      // veeg. Geef pas na een korte stilte een volgende tab vrij.
-      if (pauze >= 120) {
+      // Kleine momentum-events mogen de invoer niet blijven blokkeren.
+      // Een losse piek na de uitloop moet nog steeds zelf de veegdrempel halen.
+      const krachtig = Math.abs(delta) >= 8;
+      const nieuweInzet = beslist && krachtig && event.timeStamp - laatsteDuidelijkeBeweging >= 95;
+      if (krachtig) laatsteDuidelijkeBeweging = event.timeStamp;
+      if (pauze >= 120 || nieuweInzet) {
         window.clearTimeout(timer);
         start = tabOrde.indexOf(activeTabRef.current);
         afstand = 0;
