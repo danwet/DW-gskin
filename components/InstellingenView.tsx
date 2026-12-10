@@ -62,6 +62,7 @@ type Pagina =
   | { id: "account" }
   | { id: "gmail" }
   | { id: "gmail-koppeling" }
+  | { id: "taken" }
   | { id: "handtekening" }
   | { id: "weergave" }
   | { id: "weergave-keuze" }
@@ -321,6 +322,28 @@ export function InstellingenView() {
   }, []);
 
   const verbinding = server?.gmail.connection ?? null;
+
+  // Status van de Google Tasks-koppeling voor de rij in het accountscherm.
+  const [taakStatus, setTaakStatus] = useState<{ status: string; email: string | null }>({
+    status: "disconnected",
+    email: null,
+  });
+  useEffect(() => {
+    let alive = true;
+    void fetch("/api/tasks/settings", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { settings?: { status?: string; providerEmail?: string | null } } | null) => {
+        if (!alive || !data?.settings) return;
+        setTaakStatus({
+          status: data.settings.status ?? "disconnected",
+          email: data.settings.providerEmail ?? null,
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
   const providerLabel =
     PROVIDER_OPTIONS.find((optie) => optie.id === selectedProvider)?.label ?? selectedProvider;
   // De kop toont de volledige naam zoals die uit het Google-account kwam; de
@@ -449,8 +472,20 @@ export function InstellingenView() {
                   onClick={() => duw({ id: "gmail" })}
                   waardePast
                 />
+                <Rij
+                  label="Google Tasks"
+                  waarde={taakStatus.status === "connected" ? (taakStatus.email ?? "Gekoppeld") : "Niet gekoppeld"}
+                  onClick={() => duw({ id: "taken" })}
+                  waardePast
+                />
               </Kaart>
             </div>
+          </Scherm>
+        );
+      case "taken":
+        return (
+          <Scherm titel="Google Tasks" onTerug={terug}>
+            <TakenKoppeling />
           </Scherm>
         );
       case "gmail":
@@ -1119,3 +1154,108 @@ const htmlAreaClass =
   "veld-underline px-0 py-2 font-[Courier_New,Courier,monospace] text-[13px] leading-[1.55] text-ink";
 const primaryClass =
   "btn-primary focus-ring shrink-0 rounded-full px-4 py-2 text-[13px] font-semibold disabled:opacity-60";
+
+/** Google Tasks koppelen, status tonen en een standaardlijst kiezen. */
+function TakenKoppeling() {
+  const [settings, setSettings] = useState<{
+    status: string;
+    providerEmail: string | null;
+    defaultListId: string | null;
+  } | null>(null);
+  const [lists, setLists] = useState<{ id: string; title: string }[]>([]);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    void fetch("/api/tasks/settings", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { settings?: typeof settings; lists?: { id: string; title: string }[] } | null) => {
+        if (!alive || !data) return;
+        setSettings(data.settings ?? null);
+        setLists(data.lists ?? []);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const verbonden = settings?.status === "connected";
+
+  const ontkoppel = async () => {
+    setBusy(true);
+    try {
+      await fetch("/api/tasks/google/disconnect", { method: "POST" });
+      setSettings((huidig) => (huidig ? { ...huidig, status: "disconnected", providerEmail: null } : huidig));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const kiesLijst = async (listId: string) => {
+    const lijst = lists.find((entry) => entry.id === listId);
+    if (!lijst) return;
+    setBusy(true);
+    try {
+      await fetch("/api/tasks/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ listId: lijst.id, listName: lijst.title }),
+      });
+      setSettings((huidig) => (huidig ? { ...huidig, defaultListId: lijst.id } : huidig));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <Kaart>
+        <Rij label="Account" waarde={settings?.providerEmail ?? "Nog geen koppeling"} pijl={false} />
+        <Rij
+          label="Status"
+          waarde={verbonden ? "Gekoppeld" : settings?.status === "needs_reconnect" ? "Opnieuw koppelen" : "Niet gekoppeld"}
+          pijl={false}
+        />
+      </Kaart>
+
+      {verbonden && lists.length > 0 ? (
+        <div className="mt-4">
+          <Kaart>
+            <label className="block px-4 pt-3 text-[11px] font-medium tracking-[0.12em] text-[var(--muted)] uppercase">
+              Standaard takenlijst
+            </label>
+            <select
+              value={settings?.defaultListId ?? ""}
+              onChange={(event) => void kiesLijst(event.target.value)}
+              className="veld-underline mx-4 mb-3 mt-1 h-9 px-0 py-0 text-[15px] text-ink"
+            >
+              <option value="" disabled>Kies een lijst</option>
+              {lists.map((lijst) => (
+                <option key={lijst.id} value={lijst.id}>{lijst.title}</option>
+              ))}
+            </select>
+          </Kaart>
+        </div>
+      ) : null}
+
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        {verbonden ? (
+          <button type="button" onClick={() => void ontkoppel()} disabled={busy} className={primaryClass}>
+            Ontkoppelen
+          </button>
+        ) : (
+          <a href="/api/tasks/google/connect" className={`${primaryClass} inline-block text-center no-underline`}>
+            Koppelen
+          </a>
+        )}
+        {busy ? <span className="text-[13px] text-[var(--muted)]">Bezig…</span> : null}
+      </div>
+
+      <p className="mt-3 text-[13px] leading-5 text-[var(--muted)]">
+        Titel, notities, lijst en datum worden met Google Tasks gesynchroniseerd. Het tijdstip bewaart Gskin zelf en is
+        alleen in Gskin zichtbaar.
+      </p>
+    </>
+  );
+}

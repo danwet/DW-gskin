@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/kit/modal";
 import { PlaceField } from "@/components/PlaceField";
 import { zonderLand } from "@/lib/adres";
+import { DatumKalender } from "./DatumKalender";
 import type { CalendarEvent } from "@/lib/types";
 
 type CalendarChoice = { id: string; name: string; primary: boolean };
@@ -96,10 +97,16 @@ export function AppointmentDialog({
   event,
   onClose,
   onSaved,
+  embedded = false,
+  onPickerOpenChange,
+  actief = true,
 }: {
   event?: CalendarEvent | null;
   onClose: () => void;
   onSaved: () => void;
+  embedded?: boolean;
+  onPickerOpenChange?: (open: boolean) => void;
+  actief?: boolean;
 }) {
   const editing = Boolean(event);
   const [calendars, setCalendars] = useState<CalendarChoice[]>([]);
@@ -118,6 +125,11 @@ export function AppointmentDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [askScope, setAskScope] = useState(false);
+  const titelRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (actief) titelRef.current?.focus();
+  }, [actief]);
 
   // Zoek bij de (getypte of bestaande) locatie coördinaten, zodat er een
   // kaartje verschijnt — ook als je zelf een adres intypt zonder suggestie te
@@ -240,13 +252,7 @@ export function AppointmentDialog({
 
   const readOnly = editing && event?.editable === false;
 
-  return (
-    <Modal
-      open
-      onOpenChange={(open) => !open && onClose()}
-      title={editing ? "Afspraak" : "Nieuwe afspraak"}
-      opInhoud
-      voet={
+  const voet = (
         <div className="flex w-full flex-col items-center gap-2">
           {readOnly ? <p className="t-meta text-center text-ink-muted">Deze agenda is alleen-lezen.</p> : null}
           {error ? <p className="t-meta text-center text-[var(--danger)]">{error}</p> : null}
@@ -273,23 +279,23 @@ export function AppointmentDialog({
             ) : null}
           </div>
         </div>
-      }
-    >
+  );
+  const velden = (
       <div className="flex flex-col gap-3">
-        <div>
-          <label className="text-[11px] font-medium tracking-[0.12em] text-ink-faint uppercase" htmlFor="appointment-name">Titel</label>
-          <input
-            id="appointment-name"
-            value={title}
-            onChange={(entry) => setTitle(entry.target.value)}
-            disabled={readOnly}
-            placeholder="Tandarts"
-            className="veld-underline mt-1 h-9 px-0 py-0 text-[15px] text-ink"
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <div>
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <label className="text-[11px] font-medium tracking-[0.12em] text-ink-faint uppercase" htmlFor="appointment-name">Titel</label>
+            <input
+              id="appointment-name"
+              ref={titelRef}
+              value={title}
+              onChange={(entry) => setTitle(entry.target.value)}
+              disabled={readOnly}
+              placeholder="Tandarts"
+              className="veld-underline mt-1 h-9 px-0 py-0 text-[15px] text-ink"
+            />
+          </div>
+          <div className="w-40 shrink-0">
             <label className="text-[11px] font-medium tracking-[0.12em] text-ink-faint uppercase" htmlFor="appointment-calendar">Agenda</label>
             <select
               id="appointment-calendar"
@@ -303,58 +309,31 @@ export function AppointmentDialog({
               ))}
             </select>
           </div>
-          <div>
-            <label className="text-[11px] font-medium tracking-[0.12em] text-ink-faint uppercase" htmlFor="appointment-date">Datum</label>
-            <span aria-hidden className="relative block">
-              <Chevron className="absolute -top-[7px] left-1/2 -translate-x-1/2 text-ink-faint" />
-            </span>
-            <input
-              id="appointment-date"
-              type="text"
-              inputMode="numeric"
-              placeholder="dd / mm / jjjj"
-              onKeyDown={(event) => {
-                if (readOnly) return;
-                if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-                event.preventDefault();
-                const iso = displayToIso(dateText) ?? date;
-                const next = shiftIso(iso, event.key === "ArrowUp" ? -1 : 1);
-                setDate(next);
-                setDateText(isoToDisplay(next));
-              }}
-              value={dateText}
-              onChange={(entry) => {
-                setDateText(entry.target.value);
-                const iso = displayToIso(entry.target.value);
-                if (iso) setDate(iso);
-              }}
-              onBlur={() => {
-                const iso = displayToIso(dateText);
-                if (!iso) return;
-                // Het veld zet zichzelf netjes op dd / mm / jjjj.
-                setDate(iso);
-                setDateText(isoToDisplay(iso));
-              }}
-              disabled={readOnly}
-              className="veld-underline mt-1 h-9 px-0 py-0 text-[15px] text-ink"
-            />
-            <span aria-hidden className="relative block">
-              <Chevron className="absolute -bottom-[7px] left-1/2 -translate-x-1/2 rotate-180 text-ink-faint" />
-            </span>
-          </div>
         </div>
 
-        <label className="flex items-center gap-2 text-[13px] text-ink">
-          <input type="checkbox" checked={allDay} onChange={(entry) => setAllDay(entry.target.checked)} disabled={readOnly} className="h-4 w-4 rounded border-hairline" />
-          Hele dag
-        </label>
-
-        {!allDay ? (
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="text-[11px] font-medium tracking-[0.12em] text-ink-faint uppercase" htmlFor="appointment-start">Begintijd</label>
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <label className="text-[11px] font-medium tracking-[0.12em] text-ink-faint uppercase">Datum</label>
+            {readOnly ? (
+              <p className="mt-1 h-9 border-b border-[var(--line)] text-[15px] leading-9 text-ink">{isoToDisplay(date)}</p>
+            ) : (
+              <DatumKalender
+                waarde={date}
+                onChange={(iso) => {
+                  setDate(iso);
+                  setDateText(isoToDisplay(iso));
+                }}
+                label="Datum"
+                onOpenChange={onPickerOpenChange}
+              />
+            )}
+          </div>
+          {!allDay ? (
+            <>
+              <div className="w-24 shrink-0">
+                <label className="text-[11px] font-medium tracking-[0.12em] text-ink-faint uppercase" htmlFor="appointment-start">Begintijd</label>
               <span aria-hidden className="relative block">
-                <Chevron className="absolute -top-[7px] left-1/2 -translate-x-1/2 text-ink-faint" />
+                <Chevron className="absolute top-[5px] left-1/2 -translate-x-1/2 text-ink-faint" />
               </span>
               <input
                 id="appointment-start"
@@ -389,10 +368,10 @@ export function AppointmentDialog({
                 <Chevron className="absolute -bottom-[7px] left-1/2 -translate-x-1/2 rotate-180 text-ink-faint" />
               </span>
             </div>
-            <div>
+            <div className="w-24 shrink-0">
               <label className="text-[11px] font-medium tracking-[0.12em] text-ink-faint uppercase" htmlFor="appointment-end">Eindtijd</label>
               <span aria-hidden className="relative block">
-                <Chevron className="absolute -top-[7px] left-1/2 -translate-x-1/2 text-ink-faint" />
+                <Chevron className="absolute top-[5px] left-1/2 -translate-x-1/2 text-ink-faint" />
               </span>
               <input
                 id="appointment-end"
@@ -420,8 +399,14 @@ export function AppointmentDialog({
                 <Chevron className="absolute -bottom-[7px] left-1/2 -translate-x-1/2 rotate-180 text-ink-faint" />
               </span>
             </div>
-          </div>
-        ) : null}
+            </>
+          ) : null}
+        </div>
+
+        <label className="flex items-center gap-2 text-[13px] text-ink">
+          <input type="checkbox" checked={allDay} onChange={(entry) => setAllDay(entry.target.checked)} disabled={readOnly} className="h-4 w-4 rounded border-hairline" />
+          Hele dag
+        </label>
 
         <div>
           <label className="text-[11px] font-medium tracking-[0.12em] text-ink-faint uppercase" htmlFor="appointment-location">Locatie</label>
@@ -440,7 +425,11 @@ export function AppointmentDialog({
             disabled={readOnly}
             className="veld-underline mt-1 h-9 px-0 py-0 text-[15px] text-ink"
           />
-          {coords ? <MapPreview lat={coords.lat} lon={coords.lon} label={coords.label} /> : null}
+          {coords ? (
+            <MapPreview lat={coords.lat} lon={coords.lon} label={coords.label} />
+          ) : embedded ? (
+            <div className="atelier-map-placeholder" aria-hidden />
+          ) : null}
         </div>
 
         <div>
@@ -459,6 +448,24 @@ export function AppointmentDialog({
           </div>
         ) : null}
       </div>
+  );
+  if (embedded) {
+    return (
+      <div className="plan-form">
+        <div className="plan-form-velden">{velden}</div>
+        {voet}
+      </div>
+    );
+  }
+  return (
+    <Modal
+      open
+      onOpenChange={(value) => !value && onClose()}
+      title={editing ? "Afspraak" : "Nieuwe afspraak"}
+      opInhoud
+      voet={voet}
+    >
+      {velden}
     </Modal>
   );
 }

@@ -1,20 +1,35 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useApp } from "./AppProvider";
-import { AppointmentDialog } from "./AppointmentDialog";
+import { PlanDialog } from "./PlanDialog";
 import { ShipmentsPanel } from "./ShipmentsPanel";
 import { locatieLabel } from "@/lib/adres";
 import { formatHourMinute } from "@/lib/greeting";
 import { startOfLogicalDay } from "@/lib/day-boundary";
+import { dagLabel, dashboardDate, dashboardDateOf, isGeplandOp, shiftDag } from "@/lib/tasks/day";
+import type { Task } from "@/lib/tasks/types";
 import type { CalendarEvent } from "@/lib/types";
 import type { MailAssessment } from "@/lib/agent/types";
 
-/**
- * De rechterkolom van het nieuwe desktop-ontwerp: agenda en "Weggewerkt" in
- * dezelfde vorm als de mockup (serif-kop, daglabels met een stip, tijd+afspraak,
- * en daaronder de tellers).
- */
+const minutenVanTijd = (tijd?: string | null) => {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(tijd ?? "");
+  return match ? Number(match[1]) * 60 + Number(match[2]) : 0;
+};
+
+/** Sorteer: gedateerd eerst (vroegste datum), daarna ongedateerd. */
+function sorteerTaken(taken: Task[]): Task[] {
+  return [...taken].sort((a, b) => {
+    if (a.dueDate && b.dueDate) {
+      if (a.dueDate !== b.dueDate) return a.dueDate < b.dueDate ? -1 : 1;
+      return minutenVanTijd(a.dueTime) - minutenVanTijd(b.dueTime);
+    }
+    if (a.dueDate) return -1;
+    if (b.dueDate) return 1;
+    return a.createdAt < b.createdAt ? -1 : 1;
+  });
+}
+
 export function AtelierRail({
   items,
   verwijderd = [],
@@ -27,23 +42,111 @@ export function AtelierRail({
   dailyAnswered?: { date: string; count: number };
 }) {
   const { brief, ready, calendarError, refreshCalendar } = useApp();
-  const [creating, setCreating] = useState(false);
-  const [editing, setEditing] = useState<CalendarEvent | null>(null);
+  // Eén pop-up met tabs; beide formulieren blijven gemonteerd zodat een
+  // half ingevuld concept bewaard blijft bij het wisselen van tab.
+  const [plan, setPlan] = useState<{ tab: "afspraak" | "todo"; event: CalendarEvent | null; task: Task | null } | null>(null);
+  const rootRef = useRef<HTMLElement | null>(null);
+  const openAfspraak = (event: CalendarEvent | null) => setPlan({ tab: "afspraak", event, task: null });
+  const openTaak = (task: Task | null) => setPlan({ tab: "todo", event: null, task });
+  const [taken, setTaken] = useState<Task[]>([]);
+  const [takenFout, setTakenFout] = useState<string | null>(null);
+  const [toonAlle, setToonAlle] = useState(false);
+  // Net afgevinkte lijsttaken blijven even zichtbaar (met vinkje) zodat je ze
+  // meteen weer open kunt zetten; na herladen zijn ze voltooid en weg.
+  const [zichtbaarKlaar, setZichtbaarKlaar] = useState<Set<string>>(new Set());
+
+  const vandaagDag = dashboardDate();
+  const morgenDag = shiftDag(vandaagDag, 1);
+  // Taken die in de zichtbare agenda staan, horen niet ook in de lijst.
+  const inAgenda = (task: Task) => Boolean(task.dueTime) && (task.dueDate === vandaagDag || task.dueDate === morgenDag);
+
+  const laadTaken = useCallback(async () => {
+    try {
+      const response = await fetch("/api/tasks", { cache: "no-store" });
+      const data = (await response.json().catch(() => null)) as { tasks?: Task[]; error?: string } | null;
+      if (!response.ok) {
+        setTakenFout(data?.error ?? "Taken konden niet worden geladen.");
+        return;
+      }
+      setTakenFout(null);
+      setTaken(data?.tasks ?? []);
+    } catch {
+      setTakenFout("Taken konden niet worden geladen.");
+    }
+  }, []);
+
+  useEffect(() => {
+    void laadTaken();
+    const timer = window.setInterval(() => void laadTaken(), 60_000);
+    const bijZicht = () => {
+      if (document.visibilityState === "visible") void laadTaken();
+    };
+    document.addEventListener("visibilitychange", bijZicht);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", bijZicht);
+    };
+  }, [laadTaken]);
+
+  const bewaarTaak = (task: Task) => {
+    setTaken((huidig) => {
+      const bestaat = huidig.some((entry) => entry.id === task.id);
+      return bestaat ? huidig.map((entry) => (entry.id === task.id ? task : entry)) : [...huidig, task];
+    });
+  };
+
+  const toggleTaak = async (task: Task) => {
+    const nieuw = !task.completed;
+    setTaken((huidig) =>
+      huidig.map((entry) => (entry.id === task.id ? { ...entry, completed: nieuw } : entry)),
+    );
+    if (nieuw) {
+      if (!inAgenda(task)) setZichtbaarKlaar((huidig) => new Set(huidig).add(task.id));
+    } else {
+      setZichtbaarKlaar((huidig) => {
+        const next = new Set(huidig);
+        next.delete(task.id);
+        return next;
+      });
+    }
+    try {
+      const response = await fetch("/api/tasks", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: task.id, completed: nieuw }),
+      });
+      if (!response.ok) throw new Error();
+      const data = (await response.json().catch(() => null)) as { task?: Task } | null;
+      if (data?.task) bewaarTaak(data.task);
+    } catch {
+      // Terugdraaien als de server het niet aannam.
+      setTaken((huidig) => huidig.map((entry) => (entry.id === task.id ? task : entry)));
+      setZichtbaarKlaar((huidig) => {
+        const next = new Set(huidig);
+        if (task.completed && !inAgenda(task)) next.add(task.id);
+        else next.delete(task.id);
+        return next;
+      });
+      setTakenFout("Afvinken mislukte. Probeer het opnieuw.");
+    }
+  };
 
   const vandaag = [...brief.events].sort((a, b) => a.hour * 60 + a.minute - (b.hour * 60 + b.minute));
-  const morgen = [...(brief.tomorrowEvents ?? [])].sort(
-    (a, b) => a.hour * 60 + a.minute - (b.hour * 60 + b.minute),
+  const morgen = [...(brief.tomorrowEvents ?? [])].sort((a, b) => a.hour * 60 + a.minute - (b.hour * 60 + b.minute));
+
+  const takenOpDag = (dag: string) => taken.filter((task) => isGeplandOp(task, dag));
+
+  const lijstTaken = sorteerTaken(
+    taken.filter((task) => !inAgenda(task) && (!task.completed || zichtbaarKlaar.has(task.id))),
   );
 
   const startOfToday = startOfLogicalDay();
   const isToday = (iso?: string) => Boolean(iso) && new Date(iso!).getTime() >= startOfToday.getTime();
   const today = startOfToday.toLocaleDateString("sv-SE");
-  // Zelfde venster als de Bestellingen-lijst: betalingen kijken een dag extra terug.
   const startOfPaymentWindow = startOfToday.getTime() - 24 * 60 * 60 * 1000;
   const orderChanges = dailyChanges?.date === today ? dailyChanges.orderStatus : 0;
   const paymentChanges = dailyChanges?.date === today ? dailyChanges.paymentStatus : 0;
 
-  // Dezelfde tellers als de dag-samenvatting van het oude ontwerp.
   let beantwoord = 0;
   let bestellingen = 0;
   let betaald = 0;
@@ -65,36 +168,113 @@ export function AtelierRail({
   }
   if (dailyAnswered?.date === today) beantwoord = Math.max(beantwoord, dailyAnswered.count);
   const verwijderdVandaag = verwijderd.filter((regel) => isToday(regel.at)).length;
+  const takenAfgerond = taken.filter(
+    (task) => task.completed && task.completedAt && dashboardDateOf(task.completedAt) === vandaagDag,
+  ).length;
 
-  const dag = (label: string, events: CalendarEvent[]) =>
-    events.length > 0 ? (
+  const vinkKnop = (aan: boolean, onClick: () => void, label: string) => (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      aria-pressed={aan}
+      className={"atelier-vink focus-ring" + (aan ? " is-aan" : "")}
+    >
+      <span className="atelier-vink-bol">
+        {aan ? (
+          <svg viewBox="0 0 16 16" width="8" height="8" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+          </svg>
+        ) : null}
+      </span>
+    </button>
+  );
+
+  const dagSectie = (label: string, dag: string, events: CalendarEvent[]) => {
+    const rijen = [
+      ...events.map((event) => ({ soort: "event" as const, minuut: event.allDay ? -1 : event.hour * 60 + event.minute, event })),
+      ...takenOpDag(dag).map((task) => ({ soort: "taak" as const, minuut: minutenVanTijd(task.dueTime), task })),
+    ].sort((a, b) => a.minuut - b.minuut);
+    if (rijen.length === 0) return null;
+    return (
       <section className="atelier-day" key={label}>
         <h3>{label}</h3>
-        {events.map((event) => (
-          <button key={event.id} type="button" className="atelier-event" onClick={() => setEditing(event)}>
-            <time>{event.allDay ? "Hele dag" : formatHourMinute(event.hour, event.minute)}</time>
-            <span className="atelier-event-tekst">
-              <b>{event.title}</b>
-              {locatieLabel(event.location) ? (
-                <small>{locatieLabel(event.location)}</small>
-              ) : null}
-            </span>
-          </button>
-        ))}
+        <div className="atelier-dag-rijen">
+        {rijen.map((rij) =>
+          rij.soort === "event" ? (
+            <button key={`e-${rij.event.id}`} type="button" className="atelier-event" onClick={() => openAfspraak(rij.event)}>
+              <time>{rij.event.allDay ? "Hele dag" : formatHourMinute(rij.event.hour, rij.event.minute)}</time>
+              <span className="atelier-event-tekst">
+                <span className="atelier-event-titel">
+                  <span className="atelier-agenda-bal" aria-hidden onClick={(event) => event.stopPropagation()} />
+                  <b>{rij.event.title}</b>
+                </span>
+                {locatieLabel(rij.event.location) ? <small>{locatieLabel(rij.event.location)}</small> : null}
+              </span>
+            </button>
+          ) : (
+            <div key={`t-${rij.task.id}`} className={"atelier-taak" + (rij.task.completed ? " is-klaar" : "")}>
+              <time>{rij.task.dueTime}</time>
+              <div className="atelier-taak-regel">
+                {vinkKnop(rij.task.completed, () => void toggleTaak(rij.task), rij.task.completed ? "Weer openzetten" : "Afvinken")}
+                <button type="button" className="atelier-taak-titel focus-ring" onClick={() => openTaak(rij.task)}>
+                  {rij.task.title}
+                </button>
+              </div>
+            </div>
+          ),
+        )}
+        </div>
       </section>
-    ) : null;
+    );
+  };
+
+  const zichtbareLijst = toonAlle ? lijstTaken : lijstTaken.slice(0, 6);
+
+  // Meet de tijdlijn per dag: van het eerste balletje tot de laatste regel,
+  // achter de balletjes die de lijn afdekken. Eén item = geen lijn.
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const teken = () => {
+      root.querySelectorAll<HTMLElement>(".atelier-dag-rijen").forEach((lijst) => {
+        const items = Array.from(lijst.children).filter((el): el is HTMLElement => el instanceof HTMLElement);
+        const eersteBal = items[0]?.querySelector<HTMLElement>(".atelier-agenda-bal, .atelier-vink-bol");
+        if (items.length < 2 || !eersteBal) {
+          lijst.style.setProperty("--lijn-hoogte", "0px");
+          return;
+        }
+        const kader = lijst.getBoundingClientRect();
+        const bal = eersteBal.getBoundingClientRect();
+        const top = bal.top + bal.height / 2 - kader.top;
+        const laatste = items[items.length - 1];
+        const laatsteBal = laatste.querySelector<HTMLElement>(".atelier-agenda-bal, .atelier-vink-bol");
+        // De lijn eindigt in het midden van het laatste balletje: eronder loopt
+        // hij niet meer door.
+        const bottom = laatsteBal
+          ? laatsteBal.getBoundingClientRect().top + laatsteBal.getBoundingClientRect().height / 2 - kader.top
+          : laatste.getBoundingClientRect().bottom - kader.top;
+        lijst.style.setProperty("--lijn-top", `${top}px`);
+        lijst.style.setProperty("--lijn-hoogte", `${Math.max(0, bottom - top)}px`);
+      });
+    };
+    teken();
+    const frame = requestAnimationFrame(teken);
+    const kijker = new ResizeObserver(() => teken());
+    kijker.observe(root);
+    window.addEventListener("resize", teken);
+    return () => {
+      cancelAnimationFrame(frame);
+      kijker.disconnect();
+      window.removeEventListener("resize", teken);
+    };
+  }, [taken, brief.events, brief.tomorrowEvents]);
 
   return (
-    <section className="atelier-rail" aria-label="Agenda en weggewerkt">
+    <section ref={rootRef} className="atelier-rail" aria-label="Agenda, to-do's en weggewerkt">
       <div className="atelier-between">
         <h2>Op de <span className="atelier-agenda-woord">agenda</span></h2>
-        <button
-          type="button"
-          className="atelier-round"
-          onClick={() => setCreating(true)}
-          aria-label="Afspraak toevoegen"
-          title="Afspraak toevoegen"
-        >
+        <button type="button" className="atelier-round" onClick={() => openAfspraak(null)} aria-label="Afspraak toevoegen" title="Afspraak toevoegen">
           +
         </button>
       </div>
@@ -102,81 +282,87 @@ export function AtelierRail({
         <p className="atelier-rail-leeg">Agenda wordt geladen…</p>
       ) : calendarError ? (
         <p className="atelier-rail-leeg">{calendarError}</p>
-      ) : vandaag.length === 0 && morgen.length === 0 ? (
-        <p className="atelier-rail-leeg">Lekker niks</p>
       ) : (
         <div className="atelier-events">
-          {dag("Vandaag", vandaag)}
-          {dag("Morgen", morgen)}
+          {dagSectie("Vandaag", vandaagDag, vandaag)}
+          {dagSectie("Morgen", morgenDag, morgen)}
+          {vandaag.length === 0 && morgen.length === 0 && takenOpDag(vandaagDag).length === 0 && takenOpDag(morgenDag).length === 0 ? (
+            <p className="atelier-rail-leeg">Lekker niks</p>
+          ) : null}
         </div>
       )}
-      {/* Bestellingen: stond in het oude ontwerp in de zijbalk; hier dezelfde
-          sectie tussen agenda en "Weggewerkt". */}
+
+      <div className="atelier-between atelier-todo-kop">
+        <h2>Te <span className="atelier-todo-woord">doen</span></h2>
+        <button type="button" className="atelier-round" onClick={() => openTaak(null)} aria-label="To-do toevoegen" title="To-do toevoegen">
+          +
+        </button>
+      </div>
+      {takenFout ? <p className="atelier-rail-leeg">{takenFout}</p> : null}
+      {lijstTaken.length === 0 ? (
+        <p className="atelier-rail-leeg">Geen openstaande to-do&rsquo;s</p>
+      ) : (
+        <div className="atelier-todos">
+          {zichtbareLijst.map((task) => (
+            <div key={task.id} className={"atelier-todo" + (task.completed ? " is-klaar" : "")}>
+              {vinkKnop(task.completed, () => void toggleTaak(task), task.completed ? "Weer openzetten" : "Afvinken")}
+              <button type="button" className="atelier-todo-tekst focus-ring" onClick={() => openTaak(task)}>
+                <span>{task.title}</span>
+                {task.dueDate ? (
+                  <small>{dagLabel(task.dueDate, vandaagDag)}{task.dueTime ? ` · ${task.dueTime}` : ""}</small>
+                ) : null}
+              </button>
+            </div>
+          ))}
+          {lijstTaken.length > 6 && !toonAlle ? (
+            <button type="button" className="atelier-toon-alles" onClick={() => setToonAlle(true)}>
+              Toon alle ({lijstTaken.length})
+            </button>
+          ) : null}
+        </div>
+      )}
+
       <ShipmentsPanel items={items} leegVerbergen />
       <h2>Weg<span className="atelier-gewerkt-woord">gewerkt</span></h2>
-      {/* Dezelfde tellers als de dag-samenvatting van het oude ontwerp; elke
-          regel alleen bij > 0. */}
       {beantwoord > 0 ? (
-        <p>
-          <b>{beantwoord}</b> {beantwoord === 1 ? "bericht beantwoord" : "berichten beantwoord"}
-        </p>
+        <p><b>{beantwoord}</b> {beantwoord === 1 ? "bericht beantwoord" : "berichten beantwoord"}</p>
       ) : null}
       {bestellingen > 0 ? (
-        <p>
-          <b>{bestellingen}</b> {bestellingen === 1 ? "bestelling verwerkt" : "bestellingen verwerkt"}
-        </p>
+        <p><b>{bestellingen}</b> {bestellingen === 1 ? "bestelling verwerkt" : "bestellingen verwerkt"}</p>
       ) : null}
       {betaald > 0 ? (
-        <p>
-          <b>{betaald}</b> {betaald === 1 ? "factuur betaald" : "facturen betaald"}
-        </p>
+        <p><b>{betaald}</b> {betaald === 1 ? "factuur betaald" : "facturen betaald"}</p>
       ) : null}
       {afgehandeld > 0 ? (
-        <p>
-          <b>{afgehandeld}</b> {afgehandeld === 1 ? "bericht afgehandeld" : "berichten afgehandeld"}
-        </p>
+        <p><b>{afgehandeld}</b> {afgehandeld === 1 ? "bericht afgehandeld" : "berichten afgehandeld"}</p>
+      ) : null}
+      {takenAfgerond > 0 ? (
+        <p><b>{takenAfgerond}</b> {takenAfgerond === 1 ? "taak afgerond" : "taken afgerond"}</p>
       ) : null}
       {verwijderdVandaag > 0 ? (
-        <p>
-          <b>{verwijderdVandaag}</b> {verwijderdVandaag === 1 ? "bericht verwijderd" : "berichten verwijderd"}
-        </p>
+        <p><b>{verwijderdVandaag}</b> {verwijderdVandaag === 1 ? "bericht verwijderd" : "berichten verwijderd"}</p>
       ) : null}
-      {orderChanges > 0 ? (
-        <p>
-          <b>{orderChanges}</b> orderstatus bijgewerkt
-        </p>
-      ) : null}
-      {paymentChanges > 0 ? (
-        <p>
-          <b>{paymentChanges}</b> betaalstatus bijgewerkt
-        </p>
-      ) : null}
-      {gescand > 0 ? (
-        <p>
-          <b>{gescand}</b> {gescand === 1 ? "factuur gescand" : "facturen gescand"}
-        </p>
-      ) : null}
-      {/* Niets verwerkt vandaag: één rustige regel in plaats van een lege lijst. */}
-      {beantwoord +
-        bestellingen +
-        betaald +
-        afgehandeld +
-        verwijderdVandaag +
-        orderChanges +
-        paymentChanges +
-        gescand ===
-      0 ? (
+      {orderChanges > 0 ? <p><b>{orderChanges}</b> orderstatus bijgewerkt</p> : null}
+      {paymentChanges > 0 ? <p><b>{paymentChanges}</b> betaalstatus bijgewerkt</p> : null}
+      {gescand > 0 ? <p><b>{gescand}</b> {gescand === 1 ? "factuur gescand" : "facturen gescand"}</p> : null}
+      {beantwoord + bestellingen + betaald + afgehandeld + takenAfgerond + verwijderdVandaag + orderChanges + paymentChanges + gescand === 0 ? (
         <p>Nog niks gedaan vandaag</p>
       ) : null}
 
-      {creating ? (
-        <AppointmentDialog onClose={() => setCreating(false)} onSaved={() => void refreshCalendar()} />
-      ) : null}
-      {editing ? (
-        <AppointmentDialog
-          event={editing}
-          onClose={() => setEditing(null)}
-          onSaved={() => void refreshCalendar()}
+      {plan ? (
+        <PlanDialog
+          beginTab={plan.tab}
+          event={plan.event}
+          task={plan.task}
+          onClose={() => setPlan(null)}
+          onSavedAppointment={() => {
+            setPlan(null);
+            void refreshCalendar();
+          }}
+          onSavedTask={(task) => {
+            bewaarTaak(task);
+            setPlan(null);
+          }}
         />
       ) : null}
     </section>
