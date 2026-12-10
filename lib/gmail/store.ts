@@ -2,7 +2,7 @@ import "server-only";
 
 import type { InboundMessage } from "../agent/types";
 import { dbClient } from "../supabase/db";
-import { senderDisplayName } from "./fetch";
+import { senderDisplayName, afzenderNaam } from "./fetch";
 
 export type ImportPhase = "idle" | "importing" | "triaging" | "done" | "error";
 
@@ -45,7 +45,7 @@ function rowToMessage(row: MessageRow): InboundMessage {
   return {
     id: row.message_id,
     threadId: row.thread_id,
-    from: senderDisplayName(row.from_name, row.from_email),
+    from: afzenderNaam(senderDisplayName(row.from_name, row.from_email), row.from_email, row.subject, row.body),
     fromEmail: row.from_email,
     subject: row.subject,
     snippet: row.snippet,

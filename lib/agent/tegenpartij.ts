@@ -1,6 +1,7 @@
 import "server-only";
 
 import { listThreadMessages } from "../gmail/store";
+import { afzenderNaam, isGeneriekeAfzenderNaam } from "../gmail/fetch";
 import type { MailAssessment } from "./types";
 
 /**
@@ -39,4 +40,26 @@ export async function vulTegenpartij(
     if (!ander) return item;
     return { ...item, from: ander.name, fromEmail: ander.email };
   });
+}
+
+/**
+ * Kaarten waarvan de afzender een postbus is ("Solliciteren", "administratie")
+ * in plaats van een bedrijf: lees het bedrijf uit het onderwerp of de
+ * handtekening van het bewaarde bericht. Zo blijft de afzenderkolom een naam
+ * tonen zonder dat daar een nieuwe sync voor nodig is.
+ */
+export async function herstelGeneriekeAfzenders(
+  userId: string,
+  items: MailAssessment[],
+): Promise<void> {
+  for (const item of items) {
+    if (!isGeneriekeAfzenderNaam(item.from)) continue;
+    const berichten = await listThreadMessages(userId, item.conversationId).catch(() => []);
+    if (!berichten.length) continue;
+    const bericht =
+      berichten.find((entry) => entry.id === (item.counterpartyMessageId || item.sourceMessageId)) ??
+      berichten[berichten.length - 1];
+    const naam = afzenderNaam(item.from, item.fromEmail, bericht.subject, bericht.body);
+    if (naam && naam !== item.from) item.from = naam;
+  }
 }

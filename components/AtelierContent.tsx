@@ -36,19 +36,27 @@ const Table = defineComponent({name:"Tabel",description:"Gespecificeerde gegeven
     return <div className={cijfer ? "atelier-data-table cijfer-laatst" : "atelier-data-table"}><table>{props.headers.length>0 && <thead><tr>{props.headers.map((v,i)=><th key={i}>{v}</th>)}</tr></thead>}
   <tbody>{props.rows.map((row,i)=><tr key={i} className={isTotaal(row) ? "totaal" : undefined}>{row.map((v,j)=><td key={j}><Sterren tekst={v}/></td>)}</tr>)}</tbody></table></div>;
   }});
+/** Een rij kerncijfers of stappen uit een mail als kaartjes naast elkaar. */
+const Tegel = z.object({ kop: z.string(), titel: z.string(), regels: z.array(z.string()) });
+const Tegels = defineComponent({name:"Tegels",description:"Rij met kerncijfers of stappen",props:z.object({tegels:z.array(Tegel)}),
+  component:({props})=><div className="atelier-tegels">{props.tegels.map((tegel,i)=><div className="atelier-tegel" key={i}>
+    {tegel.kop ? <span className="atelier-tegel-kop">{tegel.kop}</span> : null}
+    <span className="atelier-tegel-waarde"><Sterren tekst={tegel.titel}/></span>
+    {tegel.regels.map((regel,j)=><small key={j}><Sterren tekst={regel}/></small>)}
+  </div>)}</div>});
 const Stuk = defineComponent({name:"Stuk",description:"Los tekststuk in een regel",props:z.object({text:z.string()}),
   component:({props})=><span><Sterren tekst={props.text}/></span>});
 const Regel = defineComponent({name:"Regel",description:"Delen die naast elkaar op één regel horen (bijv. footerlinks)",props:z.object({delen:z.array(z.union([Link.ref,Stuk.ref]))}),
   component:({props,renderNode})=><p className="atelier-regel">{renderNode(props.delen)}</p>});
 const Html = defineComponent({name:"Html",description:"Oorspronkelijke opmaak uit het bericht (complexe tabel of paneel)",props:z.object({html:z.string()}),
   component:({props})=><div className="atelier-html" dangerouslySetInnerHTML={{__html:sanitizeEmailHtml(props.html)}}/>});
-const contentRefs=z.union([Text.ref,Heading.ref,Link.ref,Image.ref,Table.ref,Html.ref,Regel.ref]);
+const contentRefs=z.union([Text.ref,Heading.ref,Link.ref,Image.ref,Table.ref,Tegels.ref,Html.ref,Regel.ref]);
 export const Content = defineComponent({name:"Inhoud",description:"Opgemaakte berichtinhoud",props:z.object({blocks:z.array(contentRefs)}),
   component:({props,renderNode})=><div className="atelier-content">{renderNode(props.blocks)}</div>});
 export const Mail = defineComponent({name:"Mail",description:"E-mail of nieuwsbrief",props:z.object({kind:z.string(),from:z.string(),subject:z.string(),content:Content.ref}),
   component:({props,renderNode})=><section className="atelier-mail">
     <header><h3>{props.subject}</h3></header>{renderNode(props.content)}</section>});
-export const contentComponents=[Text,Heading,Link,Image,Table,Html,Stuk,Regel,Content,Mail];
+export const contentComponents=[Text,Heading,Link,Image,Table,Tegels,Html,Stuk,Regel,Content,Mail];
 
 export function call(name:string,...values:unknown[]) {
   const echte=values.filter((value)=>value!==undefined);
@@ -67,6 +75,46 @@ const invoiceLabels: Record<string,keyof InvoicePreview> = {
  * (oorspronkelijke) maat aanhouden. */
 function zonderVolleBreedte(html: string): string {
   return html.replace(/(<img\b[^>]*?style="[^"]*?)\bwidth\s*:\s*100%\s*;?/gi, "$1");
+}
+
+/** De inhoud van één tegelcel: optioneel nummer, titel en regels eronder. */
+function celInhoud(cel: HTMLTableCellElement): { kop: string; titel: string; regels: string[] } | null {
+  const alineas = Array.from(cel.querySelectorAll("p"))
+    .map((p) => (p.textContent ?? "").replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  const titel = alineas[0] ?? (cel.textContent ?? "").replace(/\s+/g, " ").trim();
+  if (!titel) return null;
+  // Een los stapnummer staat vaak in een eigen (geneste) tabelcel.
+  const kop =
+    Array.from(cel.querySelectorAll("td"))
+      .map((td) => (td.textContent ?? "").replace(/\s+/g, " ").trim())
+      .find((tekst) => /^\d{1,2}$/.test(tekst)) ?? "";
+  return { kop, titel, regels: alineas.slice(1) };
+}
+
+/**
+ * Een rij kerncijfers (drie bedragen naast elkaar) of een rij stappen (1 / 2 / 3
+ * met titel en uitleg) is één tabelrij met enkele korte cellen. Zo'n rij tonen
+ * we als kaartjes naast elkaar in plaats van losse regels onder elkaar.
+ */
+function tegelRij(table: HTMLTableElement): { kop: string; titel: string; regels: string[] }[] | null {
+  const rijen = Array.from(table.rows).filter((row) =>
+    Array.from(row.cells).some((cel) => (cel.textContent ?? "").replace(/\s/g, "").length > 0),
+  );
+  if (rijen.length !== 1) return null;
+  const cellen = Array.from(rijen[0].cells)
+    .map(celInhoud)
+    .filter((cel): cel is { kop: string; titel: string; regels: string[] } => Boolean(cel));
+  if (cellen.length < 2 || cellen.length > 3) return null;
+  // Elke tegel begint met een getal/bedrag, of draagt een los stapnummer.
+  const geldig = cellen.every(
+    (cel) =>
+      cel.titel.length <= 60 &&
+      (/^[€$£]?\s?\d/.test(cel.titel) || /^\d{1,2}$/.test(cel.kop)) &&
+      cel.regels.length <= 2 &&
+      cel.regels.every((regel) => regel.length <= 70),
+  );
+  return geldig ? cellen : null;
 }
 
 export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=>string|undefined, invoice?:InvoicePreview) {
@@ -95,6 +143,11 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
       const blok = blokken[i];
       if (blok.n !== "Alinea") continue;
       const tekst = String(blok.v[0] ?? "").trim();
+      // Genummerde sectiekop ("01 / HET NIEUWS") is een kop, geen alinea.
+      if (tekst.length <= 60 && /^\d{1,2}\s*\/\s*[A-Za-zÀ-Ý]/.test(tekst)) {
+        blok.n = "Tussenkop";
+        continue;
+      }
       if (!tekst || tekst.includes("\n")) continue;
       if (tekst.length > 40 || tekst.split(/\s+/).length > 4) continue;
       if (/[.!?:;]$/.test(tekst) || tekst.endsWith(",")) continue;
@@ -211,7 +264,18 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
         if(key && value && !invoice[key]) { invoice[key]=value;return }
       }
     }
-    if(tag==="TABLE" && el.getAttribute("role")!=="presentation"){
+    if(tag==="TABLE"){
+      const presentatie=el.getAttribute("role")==="presentation";
+      // Een rij kerncijfers (drie bedragen naast elkaar) wordt een tegeltjesrij.
+      if(!invoice){
+        const tegels=tegelRij(el as HTMLTableElement);
+        if(tegels){ flush(); push("Tegels", tegels); return; }
+      }
+      // Presentatietabellen zijn meestal lay-out, maar nieuwsbrief- en
+      // informatietabellen dragen die rol soms ten onrechte (zoals de
+      // cijfertabel van Shave). Zonder factuur herkennen we zo'n tabel alsnog
+      // als echte gegevenstabel; met factuur laten we het oude gedrag staan.
+      if(!presentatie || !invoice){
       // Een gekleurd opgemaakt paneel (zoals FBTO's premieblok) nemen we over
       // zoals het in de mail staat: eigen kleuren en kolommen blijven dan
       // kloppen. Zelf nabouwen gaf andere kleuren en verspringende bedragen.
@@ -228,7 +292,7 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
         const lum=(0.299*r+0.587*g+0.114*b)/255;
         gekleurd = lum < 0.8 || Math.max(r,g,b)-Math.min(r,g,b) > 40;
       }
-      if(gekleurd){
+      if(!presentatie && gekleurd){
         flush();
         push("Html", zonderVolleBreedte(el.outerHTML.replace(/<img\b[^>]*>/gi, "")));
         return;
@@ -260,15 +324,24 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
         const bullets=values.filter(row=>/^[•\-–—*·]$/.test((row[0] ?? "").trim())).length;
         const cellen=values.flat().filter(Boolean);
         const kort=cellen.length===0 || cellen.filter(v=>v.length<=70).length >= Math.ceil(cellen.length*0.75);
+        // Een echte gegevenstabel heeft gevulde rijen: meerdere cellen naast
+        // elkaar. Een lay-outtabel zet de inhoud juist in één kolom met lege
+        // opvulcellen ernaast (zoals Google Alerts); die mag geen tabel worden.
+        const gevuldeRijen=values.filter(row=>row.filter(Boolean).length>=2).length;
         const echteData =
           kolommen>=2 &&
           values.length>=2 &&
           bullets===0 &&
           kort &&
+          gevuldeRijen >= Math.ceil(values.length*0.75) &&
           (Boolean(gevuld[0].querySelector("th")) || eersteRijKop || /\d|€/.test(values.flat().join(" ")));
         if(echteData){
           flush();
-          const header=Boolean(gevuld[0].querySelector("th")) || eersteRijKop;
+          // Een kopregel herkennen we ook zonder <th>: korte cellen zonder
+          // bedrag of decimaal getal boven de rest van de tabel.
+          const kopCellen=values[0].filter(Boolean);
+          const kopVorm=kopCellen.length>=2 && kopCellen.every(v=>v.length<=30) && !kopCellen.some(v=>/€|\d{1,3}[.,]\d{2}/.test(v));
+          const header=Boolean(gevuld[0].querySelector("th")) || eersteRijKop || kopVorm;
           push("Tabel",header?values[0]:[],header?values.slice(1):values);
           return;
         }
@@ -283,6 +356,7 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
 
       }
       // Geen gegevenstabel: de kinderen worden hieronder gewoon bezocht.
+      }
     }
     // Een rij korte cellen (zoals footerlinks met "|") hoort op één regel,
     // niet elk stukje op een eigen regel.

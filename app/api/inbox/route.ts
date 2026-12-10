@@ -18,7 +18,7 @@ import { judgeSavedConversation } from "@/lib/agent/saved-verdict";
 import { runMailAgent } from "@/lib/agent/pipeline";
 import type { MailAssessment } from "@/lib/agent/types";
 import { resolveGmailConnection } from "@/lib/gmail/connection";
-import { vulTegenpartij } from "@/lib/agent/tegenpartij";
+import { vulTegenpartij, herstelGeneriekeAfzenders } from "@/lib/agent/tegenpartij";
 import { herstelTegenpartijen } from "@/lib/agent/counterparty-heal";
 import { gmailRefreshTokenState } from "@/lib/gmail/connection";
 import { refreshGoogleAccessToken } from "@/lib/google-token";
@@ -98,6 +98,9 @@ export async function GET() {
       // een bedrag of korte titel uit beeld laten verdwijnen.
       const metBewaard = raw.map((item) => metFeiten(item, stateDoc.mailFacts?.[item.conversationId]));
       const items = await healInvoiceDueDates(user.id, metBewaard);
+      // Een postbus als afzender ("Solliciteren") wordt het bedrijf uit de
+      // onderwerpregel of handtekening, zonder op een sync te wachten.
+      await herstelGeneriekeAfzenders(user.id, items).catch(() => undefined);
 
       // De afzenderkolom toont altijd de andere partij. Voor kaarten waar je
       // eigen naam op staat halen we het gesprek bij Gmail op en zetten we het

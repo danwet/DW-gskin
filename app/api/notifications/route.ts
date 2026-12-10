@@ -1,5 +1,6 @@
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import { readNotificationState, writeNotificationState } from "@/lib/agent/store";
+import { meldInboxWijziging } from "@/lib/realtime";
 
 export const dynamic = "force-dynamic";
 
@@ -29,6 +30,9 @@ export async function POST(request: Request) {
     if (Array.isArray(body.read)) patch.read = body.read.filter((id) => typeof id === "string");
     await writeNotificationState(patch);
   }
+
+  // Andere apparaten meteen laten verversen: de gelezen-stand is gedeeld.
+  await meldInboxWijziging();
 
   const state = await readNotificationState();
   return Response.json(state);

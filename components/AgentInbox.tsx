@@ -174,6 +174,30 @@ function bewaarVerwijderd(regels: Verwijderd[]) {
   }
 }
 
+/** Gelezen-stand van de bel: de server is leidend, dit is de spiegel. */
+type NotifStand = { since: string | null; read: string[] };
+const NOTIF_KEY = "dw-notifications-v1";
+
+function leesLokaleNotif(): NotifStand {
+  if (typeof window === "undefined") return { since: null, read: [] };
+  try {
+    const raw = window.localStorage.getItem(NOTIF_KEY);
+    if (!raw) return { since: null, read: [] };
+    const data = JSON.parse(raw) as { since?: string | null; read?: string[] };
+    return { since: data.since ?? null, read: Array.isArray(data.read) ? data.read : [] };
+  } catch {
+    return { since: null, read: [] };
+  }
+}
+
+function schrijfLokaleNotif(stand: NotifStand) {
+  try {
+    window.localStorage.setItem(NOTIF_KEY, JSON.stringify(stand));
+  } catch {
+    // Zonder opslag werkt de server nog.
+  }
+}
+
 function useInboxState() {
   const { syncNonce, setSyncProgress, setTopBar } = useApp();
   const [items, setItems] = useState<MailAssessment[]>(inboxCache?.items ?? []);
@@ -276,15 +300,6 @@ function useInboxState() {
   useEffect(() => {
     void reload();
   }, [reload, syncNonce]);
-
-  // Live-sync: een wijziging op een ander apparaat ververst deze inbox meteen.
-  const realtimeVerbonden = useInboxRealtime(() => void reload());
-  // Vangnet: alleen als de listener wegvalt, af en toe zelf kijken.
-  useEffect(() => {
-    if (realtimeVerbonden) return;
-    const timer = window.setInterval(() => void reload(), 60_000);
-    return () => window.clearInterval(timer);
-  }, [realtimeVerbonden, reload]);
 
   // Bij het openen van de app een triage triggeren (de cron draait elke 15 min;
   // dit vult de gaten). De server slaat een run over als er net al een was.
@@ -574,17 +589,11 @@ function useInboxState() {
   // het bolletje kloppen ook als het ophalen een keer misgaat.
   const saveNotif = useCallback((next: { since?: string | null; read?: string[]; markAllRead?: boolean }) => {
     if (!next.markAllRead) {
-      try {
-        const raw = window.localStorage.getItem("dw-notifications-v1");
-        const current = raw ? (JSON.parse(raw) as { since?: string | null; read?: string[] }) : {};
-        const merged = {
-          since: next.since !== undefined ? next.since : (current.since ?? null),
-          read: next.read !== undefined ? next.read : (current.read ?? []),
-        };
-        window.localStorage.setItem("dw-notifications-v1", JSON.stringify(merged));
-      } catch {
-        // Zonder opslag werkt de server nog steeds.
-      }
+      const current = leesLokaleNotif();
+      schrijfLokaleNotif({
+        since: next.since !== undefined ? next.since : current.since,
+        read: next.read !== undefined ? next.read : current.read,
+      });
     }
     void fetch("/api/notifications", {
       method: "POST",
@@ -593,63 +602,43 @@ function useInboxState() {
     }).catch(() => undefined);
   }, []);
 
-  useEffect(() => {
-    let alive = true;
-    void (async () => {
-      try {
-        const response = await fetch("/api/notifications", { cache: "no-store" });
-        // Bij een fout niets overschrijven; de spiegel hieronder vult het gat.
-        if (!response.ok) throw new Error(String(response.status));
+  /**
+   * Haalt de gedeelde gelezen-stand op. Een bericht dat je op één apparaat
+   * gelezen hebt, mag nooit weer ongelezen worden door een trage of oudere
+   * reactie: daarom voegen we samen met wat dit apparaat al weet.
+   */
+  const refreshNotif = useCallback(async () => {
+    const lokaal = leesLokaleNotif();
+    let server: NotifStand | null = null;
+    try {
+      const response = await fetch("/api/notifications", { cache: "no-store" });
+      if (response.ok) {
         const data = (await response.json()) as { since?: string | null; read?: string[] };
-        if (!alive) return;
-        // De server is leidend: die stand is op elk apparaat hetzelfde. Alleen
-        // als er nog niets staat, of als het ophalen mislukt, gebruiken we de
-        // spiegel in deze browser.
-        const leesLokaal = (): { since: string | null; read: string[] } => {
-          try {
-            const raw = window.localStorage.getItem("dw-notifications-v1");
-            if (!raw) return { since: null, read: [] };
-            const parsed = JSON.parse(raw) as { since?: string | null; read?: string[] };
-            return { since: parsed.since ?? null, read: Array.isArray(parsed.read) ? parsed.read : [] };
-          } catch {
-            return { since: null, read: [] };
-          }
-        };
-        if (data.since || (data.read ?? []).length > 0) {
-          const vanServer = { since: data.since ?? null, read: Array.isArray(data.read) ? data.read : [] };
-          setNotif(vanServer);
-          try {
-            window.localStorage.setItem("dw-notifications-v1", JSON.stringify(vanServer));
-          } catch {
-            // Spiegelen is optioneel.
-          }
-        } else {
-          // Eerste keer op de server: neem de stand van dit apparaat over.
-          const lokaal = leesLokaal();
-          if (lokaal.since || lokaal.read.length > 0) {
-            setNotif(lokaal);
-            saveNotif(lokaal);
-          }
-        }
-      } catch {
-        // Server onbereikbaar: val terug op de spiegel in deze browser.
-        try {
-          const raw = window.localStorage.getItem("dw-notifications-v1");
-          if (raw && alive) {
-            const parsed = JSON.parse(raw) as { since?: string | null; read?: string[] };
-            setNotif({ since: parsed.since ?? null, read: Array.isArray(parsed.read) ? parsed.read : [] });
-          }
-        } catch {
-          // Dan begint de lijst gewoon leeg.
-        }
-      } finally {
-        if (alive) setNotifLoaded(true);
+        server = { since: data.since ?? null, read: Array.isArray(data.read) ? data.read : [] };
       }
-    })();
-    return () => {
-      alive = false;
-    };
+    } catch {
+      // Server onbereikbaar: de spiegel hieronder vult het gat.
+    }
+    setNotif((current) => {
+      const read = Array.from(new Set([...current.read, ...lokaal.read, ...(server?.read ?? [])]));
+      const since =
+        [current.since, lokaal.since, server?.since ?? null]
+          .filter((waarde): waarde is string => Boolean(waarde))
+          .sort((a, b) => (Date.parse(b) || 0) - (Date.parse(a) || 0))[0] ?? null;
+      const next: NotifStand = { since, read };
+      schrijfLokaleNotif(next);
+      return next;
+    });
+    setNotifLoaded(true);
+    // Eerste keer: stond er nog niets op de server, neem dan deze stand over.
+    if (server && !server.since && server.read.length === 0 && (lokaal.since || lokaal.read.length > 0)) {
+      saveNotif(lokaal);
+    }
   }, [saveNotif]);
+
+  useEffect(() => {
+    void refreshNotif();
+  }, [refreshNotif]);
 
   useEffect(() => {
     if (!notifLoaded || notif.since !== null || items.length === 0) return;
@@ -658,6 +647,37 @@ function useInboxState() {
     setNotif(next);
     saveNotif(next);
   }, [items, notif, notifLoaded, saveNotif]);
+
+  // Live-sync: een wijziging op een ander apparaat ververst zowel de inbox als
+  // de gelezen-stand, zodat de rode stippen en de teller meteen kloppen.
+  const realtimeVerbonden = useInboxRealtime(() => {
+    void reload();
+    void refreshNotif();
+  });
+  // Vangnet: alleen als de listener wegvalt, af en toe zelf kijken.
+  useEffect(() => {
+    if (realtimeVerbonden) return;
+    const timer = window.setInterval(() => {
+      void reload();
+      void refreshNotif();
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [realtimeVerbonden, reload, refreshNotif]);
+
+  // Terug naar dit tabblad (of wakker uit slaapstand): haal de gedeelde stand op.
+  useEffect(() => {
+    const bijZicht = () => {
+      if (document.visibilityState !== "visible") return;
+      void reload();
+      void refreshNotif();
+    };
+    document.addEventListener("visibilitychange", bijZicht);
+    window.addEventListener("focus", bijZicht);
+    return () => {
+      document.removeEventListener("visibilitychange", bijZicht);
+      window.removeEventListener("focus", bijZicht);
+    };
+  }, [reload, refreshNotif]);
 
   const newItems = useMemo(() => {
     if (!notif.since) return [];

@@ -79,6 +79,72 @@ export function senderDisplayName(from?: string | null, fromEmail?: string | nul
   return local || name || "Onbekend";
 }
 
+/** Een weergavenaam die een rol of actie is, geen bedrijf (bijv. "Solliciteren"). */
+const GENERIC_SENDER =
+  /^(solliciteren|sollicitatie|sollicitaties|vacature|vacatures|recruitment|werving|careers|jobs|applications?|noreply|no-reply|donotreply|do-not-reply|administratie|debiteurenbeheer|debiteuren|crediteuren|facturatie|finance|financien|klantenservice|support|service|sales|hr|info|informatie|mail|office|team)$/i;
+
+export function isGeneriekeAfzenderNaam(naam?: string | null): boolean {
+  return GENERIC_SENDER.test((naam ?? "").trim());
+}
+
+function schoonNaam(waarde: string): string {
+  return (waarde ?? "")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s|·•\-–,;:]+|[\s|·•\-–,;:.]+$/g, "")
+    .trim();
+}
+
+/** "… - vacature bij M&I/Partners" → "M&I/Partners". */
+function bedrijfUitOnderwerp(onderwerp?: string | null): string {
+  const match =
+    /(?:vacature|functie|opdracht|bestelling|factuur|aanvraag|offerte|abonnement|sollicitatie)\s+(?:bij|van|voor)\s+(.+)$/i.exec(
+      onderwerp ?? "",
+    );
+  if (!match) return "";
+  return schoonNaam((match[1] ?? "").split(/\s+[-–|]\s+/)[0] ?? "");
+}
+
+/** De bedrijfsregel direct onder de groet in de handtekening. */
+function bedrijfUitHandtekening(body?: string | null): string {
+  const regels = (body ?? "")
+    .split(/\r?\n/)
+    .map((regel) => regel.trim())
+    .filter(Boolean);
+  const groet = regels.findIndex((regel) =>
+    /^(met\s+)?(vriendelijke\s+groet|groet|hartelijke\s+groet|vriendelijke\s+groeten|groetjes)\b/i.test(regel),
+  );
+  if (groet < 0) return "";
+  const bedrijfswoord =
+    /(&|\/|\.b\.?v\.?|\.n\.?v\.?|partners?|group|solutions?|services?|bureau|studio|agency|consultancy|advies|holding|groep|inc\.?|ltd|gmbh)/i;
+  for (let i = groet + 1; i < Math.min(regels.length, groet + 8); i += 1) {
+    const regel = regels[i].replace(/<[^>]*>/g, " ").trim();
+    if (!regel || /@|https?:|www\.|\d{2,}|linkedin|afwezig|privacy|vacature|[<>]/i.test(regel)) continue;
+    if (bedrijfswoord.test(regel)) return schoonNaam(regel);
+  }
+  return "";
+}
+
+/**
+ * De afzenderkolom hoort een naam te tonen, geen postbus. Heet de afzender
+ * "Solliciteren" of "administratie", dan zoeken we het bedrijf in het onderwerp
+ * of de handtekening en pas daarna in het e-maildomein.
+ */
+export function afzenderNaam(
+  naam: string,
+  fromEmail?: string | null,
+  onderwerp?: string | null,
+  body?: string | null,
+): string {
+  const huidig = (naam ?? "").trim();
+  if (!isGeneriekeAfzenderNaam(huidig)) return huidig;
+  return (
+    bedrijfUitOnderwerp(onderwerp) ||
+    bedrijfUitHandtekening(body) ||
+    organisationFromEmail(fromEmail ?? "") ||
+    huidig
+  );
+}
+
 export type GmailListPage = {
   ok: boolean;
   ids: string[];
@@ -202,10 +268,11 @@ export function mapGmailMessage(data: unknown): InboundMessage | null {
   if (!fromEmail && rawFrom.includes("@")) {
     fromEmail = rawFrom.replace(/^["']|["']$/g, "").trim();
   }
-  const from = senderDisplayName(rawName, fromEmail);
 
   const plain = findPlainText(message.payload);
   const html = findHtml(message.payload);
+  const body = plain || (html ? htmlToText(html) : "");
+  const from = afzenderNaam(senderDisplayName(rawName, fromEmail), fromEmail, subject, body);
   return {
     id: message.id,
     threadId: message.threadId ?? message.id,
@@ -214,7 +281,7 @@ export function mapGmailMessage(data: unknown): InboundMessage | null {
     subject: subject || "(geen onderwerp)",
     snippet: message.snippet ?? "",
     // Multipart newsletters often only carry HTML: read it as text.
-    body: plain || (html ? htmlToText(html) : ""),
+    body,
     bodyHtml: html || undefined,
     receivedAt: message.internalDate
       ? new Date(Number(message.internalDate)).toISOString()
