@@ -246,7 +246,9 @@ export function InboxGrid({
   useLayoutEffect(() => {
     const vlak = desktopVlak.current;
     if (!vlak || smalDashboard || loading || error) return;
-    const doel = tabOrde.indexOf(activeTab) * (vlak.scrollWidth / tabOrde.length);
+    const panes = vlak.querySelectorAll<HTMLElement>(".atelier-desktop-paneel");
+    const stap = panes.length > 1 ? panes[1].offsetLeft - panes[0].offsetLeft : vlak.clientWidth;
+    const doel = tabOrde.indexOf(activeTab) * stap;
     if (Math.abs(vlak.scrollLeft - doel) > 1) vlak.scrollLeft = doel;
   }, [activeTab, smalDashboard, loading, error, settings.skin]);
 
@@ -296,9 +298,11 @@ export function InboxGrid({
     const teken = () => {
       if (!maten.length) return;
       const index = tabOrde.indexOf(activeTab);
+      const panes = vlak.querySelectorAll<HTMLElement>(".atelier-desktop-paneel");
+      const stap = panes.length > 1 ? panes[1].offsetLeft - panes[0].offsetLeft : vlak.clientWidth;
       const positie = smalDashboard
         ? index - x.get() / (lijstEl?.clientWidth || 1)
-        : !loading && !error && vlak.scrollWidth ? vlak.scrollLeft * maten.length / vlak.scrollWidth : index;
+        : !loading && !error && stap ? vlak.scrollLeft / stap : index;
       const begrensd = Math.max(0, Math.min(maten.length - 1, positie));
       const begin = Math.floor(begrensd);
       const van = maten[begin];
@@ -1021,7 +1025,8 @@ export function InboxGrid({
         <div ref={desktopVlak} className="atelier-desktop-vlak hidden md:block" onScroll={event => {
           const vlak = event.currentTarget;
           if (!vlak.clientWidth || loading || error) return;
-          const breedte = vlak.scrollWidth / tabOrde.length;
+          const panes = vlak.querySelectorAll<HTMLElement>(".atelier-desktop-paneel");
+          const breedte = panes.length > 1 ? panes[1].offsetLeft - panes[0].offsetLeft : vlak.clientWidth;
           const index = Math.round(vlak.scrollLeft / breedte);
           if (tabOrde[index] && Math.abs(vlak.scrollLeft - index * breedte) <= 1) setActiveTab(tabOrde[index]);
         }}>

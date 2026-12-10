@@ -973,14 +973,6 @@ html:not(.dark) .glas-balk {
   background-image: linear-gradient(90deg, #202026 0%, #29292f 58%, #1d1d23 100%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
-/* Desktop-dashboard gebruikt hetzelfde antraciet-verloop als het mobiele
-   paneel achter het lipje. */
-@media (min-width: 1024px) {
-  .dark .atelier.atelier-dashboard {
-    background-color: #202026;
-    background-image: linear-gradient(90deg, #202026 0%, #29292f 58%, #1d1d23 100%);
-  }
-}
 
 /* Het lipje: de vorm zelf komt uit een svg (zie TodayView), hier alleen de
    schaduw. Die volgt de vorm van de tekening, inclusief de bochten. */
@@ -1763,14 +1755,14 @@ button.menubalk-tab {
   .atelier-desktop-vlak {flex:1;min-height:0;display:flex;flex-direction:column}
   /* De twee kolommen blijven naast elkaar staan. */
   .atelier>main>.pagina-vak:has(.atelier-columns)>.atelier-columns {flex:1;min-height:0;display:grid}
-  .atelier-desktop-vlak {display:grid;grid-template-columns:repeat(4,100%);grid-template-rows:auto minmax(0,1fr);
-    overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:none;scrollbar-width:none}
+  .atelier-desktop-vlak {display:grid;grid-template-columns:repeat(4,100%);grid-template-rows:auto minmax(0,1fr);column-gap:10px;
+    overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:none;scrollbar-width:none}
   .atelier-desktop-vlak::-webkit-scrollbar {display:none}
   .atelier-desktop-vlak>.atelier-tabs {grid-column:1/-1;width:25%;position:sticky;left:0;z-index:1;overflow:clip}
   /* Bij een open mail zit de volledige afstand onder de tabs buiten het
      scrollvlak. De kaartkop begint dan meteen op zijn vaste positie. */
   .atelier-desktop-vlak:not(:has(.atelier-desktop-paneel:not([inert]) .atelier-detail))>.atelier-tabs {margin-bottom:11px}
-  .atelier-desktop-paneel {grid-row:2;min-height:0;min-width:0;display:flex;flex-direction:column;scroll-snap-stop:always}
+  .atelier-desktop-paneel {grid-row:2;min-height:0;min-width:0;display:flex;flex-direction:column;scroll-snap-align:start;scroll-snap-stop:always}
   .atelier-desktop-paneel>.atelier-list {position:relative;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
   /* Geef ook korte lijsten native overscroll. De aanloop scrolt mee, zodat de kaartkop
      bij elke tekstzoom direct tegen de rand van het scrollvlak plakt. */
@@ -2512,7 +2504,7 @@ button.menubalk-tab {
 .bestelling-dot {display:flex;align-items:center;justify-content:center;width:8px;height:8px;margin-top:6px}
 .atelier-rail .bestelling-dot {width:13px;height:13px;margin-top:2px}
 .bestelling-dot-vink {display:block;width:70%;height:70%;color:inherit}
-.bestelling-dot.is-afgeleverd {background:#fff;border:1px solid #c8cbd4;color:#292b40}
+.bestelling-dot.is-afgeleverd {background:#a9a9ae;border:0;color:#292b40}
 .atelier-rail .bestellingen-lijst {margin-top:6px}
 .atelier-rail .bestellingen-lijst > * + * {margin-top:-10px}
 .atelier-rail .bestellingen-lijst > li {padding:8px 0;margin-bottom:0}
