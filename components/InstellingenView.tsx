@@ -438,6 +438,7 @@ export function InstellingenView() {
     account: "Account",
     gmail: "Gmail",
     "gmail-koppeling": "Gmail",
+    taken: "Google Tasks",
     handtekening: "Handtekening",
     weergave: "Weergave",
     "weergave-keuze": "Thema",
