@@ -475,7 +475,7 @@ export function InstellingenView() {
                 />
                 <Rij
                   label="Google Tasks"
-                  waarde={taakStatus.status === "connected" ? (taakStatus.email ?? "Gekoppeld") : "Niet gekoppeld"}
+                  waarde={taakStatus.status === "connected" ? (account?.name ?? taakStatus.email ?? "Gekoppeld") : "Niet gekoppeld"}
                   onClick={() => duw({ id: "taken" })}
                   waardePast
                 />
