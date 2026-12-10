@@ -6,6 +6,7 @@ import type { PurchaseInfo } from "./types";
 import type { InboundMessage, MailAssessment, ShipmentInfo } from "./types";
 import { detectUnsubscribe } from "./unsubscribe";
 import { deadlineUitBerichten, TERMIJN_VERSION } from "./deadline-termijn";
+import { normaliseerStatus } from "../zendingsstatus";
 import { extractLogoUrl } from "../gmail/logo";
 import { detectShipment } from "./shipment";
 import { detectPayment } from "./payment";
@@ -351,7 +352,7 @@ function mergeShipment(
     carrier: draft?.carrier || detected?.carrier || undefined,
     orderNumber,
     tracking: draft?.tracking || detected?.tracking || undefined,
-    status,
+    status: normaliseerStatus(status),
     international: detected?.international,
     deliveredAt: detected?.deliveredAt,
     location: detected?.location,

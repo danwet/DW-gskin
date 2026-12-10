@@ -13,6 +13,7 @@ export const defaultSettings: Settings = {
   emailName: "",
   theme: "system",
   skin: "cards",
+  toonWeggewerkt: true,
   units: "c",
   locationMode: "auto",
   city: "",

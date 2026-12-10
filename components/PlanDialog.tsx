@@ -11,11 +11,11 @@ type Tab = "afspraak" | "todo";
 const VOLGORDE: Tab[] = ["afspraak", "todo"];
 
 /**
- * Eén pop-up met twee formulieren (Afspraak / Te doen). De actieve tab wordt
- * via een transform getoond (geen scroll-afhankelijkheid, dus altijd meteen de
- * juiste velden). Vegen kan met Magic Mouse/trackpad (deltaX) of touch; het
- * paarse streepje schuift mee. Beide panelen blijven gemonteerd, dus concepten
- * per tab blijven bewaard en de hoogte staat vast.
+ * Eén pop-up met twee formulieren (Afspraak / Te doen). Alleen het actieve
+ * paneel is zichtbaar (via visibility/hidden), dus je krijgt gegarandeerd de
+ * juiste velden — geen scroll- of transform-trucs meer. Het afspraakpaneel
+ * bepaalt de hoogte (vast, met gereserveerde kaartruimte), het taakpaneel ligt
+ * eroverheen. Beide blijven gemonteerd, dus concepten per tab blijven bewaard.
  */
 export function PlanDialog({
   beginTab,
@@ -111,8 +111,6 @@ export function PlanDialog({
     if (index >= 0 && index < VOLGORDE.length) wissel(VOLGORDE[index]);
   };
 
-  const index = VOLGORDE.indexOf(tab);
-
   return (
     <Modal open onOpenChange={(value) => !value && onClose()} title="" opInhoud>
       <div ref={tabsRef} className="atelier-tabs plan-tabs" role="tablist" aria-label="Afspraak of to-do">
@@ -133,13 +131,16 @@ export function PlanDialog({
       </div>
 
       <div
-        className="plan-pager"
+        className="plan-slide"
         onWheel={bijWheel}
         onPointerDown={bijPointerDown}
         onPointerUp={bijPointerUp}
         onPointerCancel={() => undefined}
       >
-        <div className="plan-track" style={{ transform: `translateX(-${index * 100}%)` }}>
+        <div
+          className="plan-track"
+          style={{ transform: `translateX(-${VOLGORDE.indexOf(tab) * 100}%)` }}
+        >
           <div className="plan-pane" aria-hidden={tab !== "afspraak"} inert={tab !== "afspraak"}>
             <AppointmentDialog embedded actief={tab === "afspraak"} event={event} onClose={onClose} onSaved={onSavedAppointment} onPickerOpenChange={setPickerOpen} />
           </div>

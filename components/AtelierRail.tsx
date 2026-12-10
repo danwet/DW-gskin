@@ -41,7 +41,7 @@ export function AtelierRail({
   dailyChanges?: { date: string; orderStatus: number; paymentStatus: number };
   dailyAnswered?: { date: string; count: number };
 }) {
-  const { brief, ready, calendarError, refreshCalendar } = useApp();
+  const { brief, ready, calendarError, refreshCalendar, settings } = useApp();
   // Eén pop-up met tabs; beide formulieren blijven gemonteerd zodat een
   // half ingevuld concept bewaard blijft bij het wisselen van tab.
   const [plan, setPlan] = useState<{ tab: "afspraak" | "todo"; event: CalendarEvent | null; task: Task | null } | null>(null);
@@ -327,6 +327,7 @@ export function AtelierRail({
       )}
 
       <ShipmentsPanel items={items} leegVerbergen />
+      {settings.toonWeggewerkt ? <>
       <h2>Weg<span className="atelier-gewerkt-woord">gewerkt</span></h2>
       {beantwoord > 0 ? (
         <p><b>{beantwoord}</b> {beantwoord === 1 ? "bericht beantwoord" : "berichten beantwoord"}</p>
@@ -352,6 +353,7 @@ export function AtelierRail({
       {beantwoord + bestellingen + betaald + afgehandeld + takenAfgerond + verwijderdVandaag + orderChanges + paymentChanges + gescand === 0 ? (
         <p>Nog niks gedaan vandaag</p>
       ) : null}
+      </> : null}
 
       {plan ? (
         <PlanDialog

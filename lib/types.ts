@@ -110,6 +110,8 @@ export type UnitChoice = "c" | "f";
 export type SidebarMode = "pinned" | "floating";
 export type Settings = {
   skin: "cards" | "dashboard";
+  /** Toon of verberg de sectie Weggewerkt in de rechterkolom. */
+  toonWeggewerkt: boolean;
   /** Volledige naam die als afzender in e-mails meegaat. */
   emailName: string;
   displayName: string;

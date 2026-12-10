@@ -158,7 +158,8 @@ const ASSESSMENT_SCHEMA = {
         tracking: { type: "string", description: "Tracking or barcode, exactly as printed. Empty when absent." },
         status: {
           type: "string",
-          description: "One of: Order bevestigd, Verzonden, Onderweg, Geleverd, Update.",
+          description:
+            "Zeer korte Nederlandse status (max 3 woorden), nooit Engels en nooit een zin. Bijv. Opgehaald, Onderweg, Ingeklaard, Afgeleverd, Verzonden, Order bevestigd, Vertraagd, Retour, Update. Vertaal een Engelse status altijd naar zo'n kort Nederlands label.",
         },
       },
       required: ["shop", "carrier", "orderNumber", "tracking", "status"],

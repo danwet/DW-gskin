@@ -12,6 +12,8 @@ import { VerifiedBadge } from "./VerifiedBadge";
 import { SchermKop } from "./SchermKop";
 import { MobieleLijst } from "./MobieleLijst";
 import { timeZoneOf, useInbox } from "./AgentInbox";
+import { startOfLogicalDay } from "@/lib/day-boundary";
+import { dashboardDate, dashboardDateOf } from "@/lib/tasks/day";
 import { signOutOfDashboard } from "@/app/login/actions";
 import { opschonenHandtekening } from "@/lib/handtekening";
 
@@ -67,6 +69,7 @@ type Pagina =
   | { id: "weergave" }
   | { id: "weergave-keuze" }
   | { id: "skin-keuze" }
+  | { id: "weggewerkt-keuze" }
   | { id: "temperatuur-keuze" }
   | { id: "weerlocatie-keuze" }
   | { id: "agents" }
@@ -443,6 +446,7 @@ export function InstellingenView() {
     weergave: "Weergave",
     "weergave-keuze": "Thema",
     "skin-keuze": "Skin",
+    "weggewerkt-keuze": "Weggewerkt",
     "temperatuur-keuze": "Temperatuur",
     "weerlocatie-keuze": "Weerlocatie",
     agents: "Agents",
@@ -612,6 +616,11 @@ export function InstellingenView() {
                 waarde={settings.skin === "dashboard" ? "Atelier" : "Cards"}
                 onClick={() => duw({ id: "skin-keuze" })}
               />
+              <Rij
+                label="Weggewerkt"
+                waarde={settings.toonWeggewerkt ? "Toon" : "Verberg"}
+                onClick={() => duw({ id: "weggewerkt-keuze" })}
+              />
               <Rij label="Temperatuur" waarde={settings.units === "c" ? "Celsius" : "Fahrenheit"} onClick={() => duw({ id: "temperatuur-keuze" })} />
               <Rij label="Tekst zoom" waarde={`${settings.zoom}%`} onClick={() => duw({ id: "zoom" })} />
               <Rij
@@ -658,6 +667,20 @@ export function InstellingenView() {
                 }}
               />
             </Kaart>
+          </Scherm>
+        );
+      case "weggewerkt-keuze":
+        return (
+          <Scherm titel="Weggewerkt" onTerug={terug}>
+            <div className="atelier-rail weggewerkt-preview">
+              <WeggewerktKaart />
+            </div>
+            <div className="mt-4">
+              <Kaart>
+                <KeuzeRij label="Toon" gekozen={settings.toonWeggewerkt} onClick={() => updateSettings({ toonWeggewerkt: true })} />
+                <KeuzeRij label="Verberg" gekozen={!settings.toonWeggewerkt} onClick={() => updateSettings({ toonWeggewerkt: false })} />
+              </Kaart>
+            </div>
           </Scherm>
         );
       case "temperatuur-keuze":
@@ -1263,6 +1286,85 @@ function TakenKoppeling() {
         Titel, notities, lijst en datum worden met Google Tasks gesynchroniseerd. Het tijdstip bewaart Gskin zelf en is
         alleen in Gskin zichtbaar.
       </p>
+    </>
+  );
+}
+
+/** Fancy samenvatting van wat vandaag is weggewerkt (altijd bekijkbaar, ook
+ * als de sectie in de rechterkolom verborgen staat). */
+function WeggewerktKaart() {
+  const { items, meta, verwijderdeMails } = useInbox();
+  const [takenAfgerond, setTakenAfgerond] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    void fetch("/api/tasks", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { tasks?: { completed?: boolean; completedAt?: string | null }[] } | null) => {
+        if (!alive || !data?.tasks) return;
+        const vandaag = dashboardDate();
+        setTakenAfgerond(
+          data.tasks.filter((t) => t.completed && t.completedAt && dashboardDateOf(t.completedAt) === vandaag).length,
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const startOfToday = startOfLogicalDay();
+  const isToday = (iso?: string) => Boolean(iso) && new Date(iso as string).getTime() >= startOfToday.getTime();
+  const today = startOfToday.toLocaleDateString("sv-SE");
+  const startOfPaymentWindow = startOfToday.getTime() - 24 * 60 * 60 * 1000;
+  const orderChanges = meta?.dailyChanges?.date === today ? (meta.dailyChanges.orderStatus ?? 0) : 0;
+  const paymentChanges = meta?.dailyChanges?.date === today ? (meta.dailyChanges.paymentStatus ?? 0) : 0;
+
+  let beantwoord = 0;
+  let bestellingen = 0;
+  let betaald = 0;
+  let afgehandeld = 0;
+  let gescand = 0;
+  for (const item of items) {
+    if (item.source === "scan" && isToday(item.receivedAt)) gescand += 1;
+    if (item.sentAt && isToday(item.sentAt)) beantwoord += 1;
+    if (item.purchase || item.payment) {
+      const grens = item.payment ? startOfPaymentWindow : startOfToday.getTime();
+      if (Date.parse(item.receivedAt) >= grens) bestellingen += 1;
+    }
+    if (item.handledByUser && isToday(item.handledAt ?? item.paidAt)) {
+      const echtBetaald =
+        Boolean(item.paidAt && isToday(item.paidAt)) || item.invoice?.paymentStatus === "paid_confirmed";
+      if (item.invoice && echtBetaald) betaald += 1;
+      else afgehandeld += 1;
+    }
+  }
+  if (meta?.dailyAnswered?.date === today) beantwoord = Math.max(beantwoord, meta.dailyAnswered.count ?? 0);
+  const verwijderdVandaag = (verwijderdeMails ?? []).filter((regel) => isToday(regel.at)).length;
+
+  const alle: [number, string][] = [
+    [beantwoord, beantwoord === 1 ? "bericht beantwoord" : "berichten beantwoord"],
+    [bestellingen, bestellingen === 1 ? "bestelling verwerkt" : "bestellingen verwerkt"],
+    [betaald, betaald === 1 ? "factuur betaald" : "facturen betaald"],
+    [afgehandeld, afgehandeld === 1 ? "bericht afgehandeld" : "berichten afgehandeld"],
+    [takenAfgerond, takenAfgerond === 1 ? "taak afgerond" : "taken afgerond"],
+    [verwijderdVandaag, verwijderdVandaag === 1 ? "bericht verwijderd" : "berichten verwijderd"],
+    [orderChanges, "orderstatus bijgewerkt"],
+    [paymentChanges, "betaalstatus bijgewerkt"],
+    [gescand, gescand === 1 ? "factuur gescand" : "facturen gescand"],
+  ];
+  const regels = alle.filter(([n]) => n > 0);
+
+  return (
+    <>
+      <h2>Weg<span className="atelier-gewerkt-woord">gewerkt</span></h2>
+      {regels.length === 0 ? (
+        <p>Nog niks gedaan vandaag</p>
+      ) : (
+        regels.map(([n, tekst]) => (
+          <p key={tekst}><b>{n}</b> {tekst}</p>
+        ))
+      )}
     </>
   );
 }

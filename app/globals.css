@@ -2286,7 +2286,7 @@ button.menubalk-tab {
 .atelier-rail .atelier-toon-alles {align-self:flex-start;margin-top:8px;padding:0;border:0;background:transparent;font:inherit;font-size:13px;color:var(--atelier-accent);cursor:pointer}
 .atelier-rail .atelier-day {margin-top:20px}
 /* Iets dichter op elkaar: de afstand tussen 'Vandaag' en 'Morgen' 10px kleiner. */
-.atelier-rail .atelier-day + .atelier-day {margin-top:5px}
+.atelier-rail .atelier-day + .atelier-day {margin-top:10px}
 .atelier-rail .atelier-day h3 {font-size:12px;letter-spacing:.07em;color:#585d87;text-transform:uppercase;font-weight:600}
 .atelier-rail .atelier-event {display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;gap:2px;padding:8px 0;border-radius:6px;cursor:pointer;color:inherit;background:transparent;border:0;font:inherit}
 .atelier-rail .atelier-event time {padding-left:26px;font:12px ui-monospace,monospace;color:#596572;text-align:left;white-space:nowrap}
@@ -2427,9 +2427,9 @@ button.menubalk-tab {
    hoogte is de hoogte van het hoogste (afspraak) paneel en verspringt niet. */
 .plan-tabs {position:relative;overflow:visible;width:fit-content;margin:0 auto 8px;border-bottom:1px solid var(--atelier-line)}
 .plan-line {position:absolute;bottom:0;left:0;width:0;height:2px;background:var(--atelier-accent);pointer-events:none;transition:left .2s ease,width .2s ease}
-.plan-pager {overflow:hidden}
-.plan-track {display:flex;align-items:stretch;transition:transform .25s ease;will-change:transform}
-.plan-pane {display:flex;flex:0 0 100%;min-width:100%}
+.plan-slide {overflow:hidden}
+.plan-track {display:flex;align-items:stretch;transition:transform .3s ease-out;will-change:transform}
+.plan-pane {display:flex;width:100%;flex:0 0 100%;min-width:100%}
 .plan-form {display:flex;flex-direction:column;width:100%;min-height:0}
 .plan-form-velden {flex:1 1 auto;min-height:0}
 .atelier-map-placeholder {margin-top:8px;height:140px}
@@ -2470,3 +2470,17 @@ button.menubalk-tab {
 @media (min-width: 768px) {
   .atelier-hero {padding-bottom:25px}
 }
+
+/* Weggewerkt-preview in Instellingen: smal en exact als de rechterkolom. */
+.weggewerkt-preview {max-width:302px;margin:0 auto;--atelier-line:#d8d9e1;--atelier-accent:#505887;--atelier-muted:#606578;color:#292b40}
+.dark .weggewerkt-preview {--atelier-line:#464853;--atelier-accent:#c2c7ee;--atelier-muted:#b8bac7;color:#ebebf4}
+.weggewerkt-preview>h2 {margin-top:0}
+
+/* Bestellingen in de rechterkolom: zelfde maat en ritme als agenda/te doen. */
+.bestelling-dot {width:8px;height:8px;margin-top:6px}
+.atelier-rail .bestelling-dot {width:13px;height:13px;margin-top:2px}
+.atelier-rail .bestellingen-lijst {margin-top:6px}
+.atelier-rail .bestellingen-lijst > * + * {margin-top:0}
+.atelier-rail .bestellingen-lijst > li {padding:8px 0}
+.atelier-rail .bestellingen-lijst button {gap:13px}
+.atelier-rail .bestelling-status {font-size:14px;font-weight:600}

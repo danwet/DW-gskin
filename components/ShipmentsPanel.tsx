@@ -5,6 +5,7 @@ import { startOfLogicalDay } from "@/lib/day-boundary";
 import type { MailAssessment, ShipmentInfo } from "@/lib/agent/types";
 import { BestellingDialog, type TrailStep } from "./BestellingDialog";
 import { zonderBedrijfsvorm } from "@/lib/adres";
+import { normaliseerStatus } from "@/lib/zendingsstatus";
 
 /**
  * "Bestellingen": pakketten, aankopen en betaalbevestigingen. Stond in het
@@ -56,7 +57,7 @@ export function ShipmentsPanel({
     const steps = trails.get(key) ?? [];
     steps.push({
       at: item.receivedAt,
-      status: item.shipment.status,
+      status: normaliseerStatus(item.shipment.status),
       detail: item.shipment.location ?? item.shipment.carrier ?? undefined,
     });
     trails.set(key, steps);
@@ -160,7 +161,7 @@ export function ShipmentsPanel({
   // Alles wat nog niet bezorgd is blijft staan tot de bezorging binnenkomt:
   // een orderbevestiging mag niet na één dag verdwijnen omdat de volgende
   // statusmail nog moet komen. Alleen "Geleverd" valt terug op de dag zelf.
-  const AFGELEVERD = new Set(["Geleverd"]);
+  const AFGELEVERD = new Set(["Afgeleverd"]);
   const shipments = [...byKey.values()]
     .filter((entry) => {
       const vandaag = Date.parse(entry.receivedAt) >= startOfToday.getTime();
@@ -168,7 +169,7 @@ export function ShipmentsPanel({
       const archivedToday = item_archivedToday(entry.shipment.supplier, items, startOfToday);
       if (archivedToday) return true;
       // Nog niet bezorgd: blijft zichtbaar, ook zonder nieuwe statusmail.
-      return !AFGELEVERD.has(entry.shipment.status);
+      return !AFGELEVERD.has(normaliseerStatus(entry.shipment.status));
     })
     .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
 
@@ -179,14 +180,16 @@ export function ShipmentsPanel({
   } | null>(null);
 
   // Dezelfde stipkleuren als op de kaarten, zodat de zijbalk één taal spreekt.
-  const statusColor = (status: string) =>
-    status === "Geleverd"
+  const statusColor = (status: string) => {
+    const s = normaliseerStatus(status);
+    return s === "Afgeleverd"
       ? "var(--dot-green)"
-      : status === "Onderweg"
+      : s === "Onderweg"
         ? "var(--dot-blue)"
-        : status === "Verzonden"
+        : s === "Verzonden" || s === "Opgehaald"
           ? "var(--dot-orange)"
           : "var(--muted)";
+  };
 
   const formatDate = (iso: string) => {
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
@@ -290,10 +293,10 @@ export function ShipmentsPanel({
                 }
                 className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
               >
-              <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: statusColor(s.status) }} />
+              <span className="bestelling-dot shrink-0 rounded-full" style={{ background: statusColor(s.status) }} />
               <div className="min-w-0 flex-1">
-                <p className="text-[13px] font-semibold text-[var(--ink)]">
-                  {s.status}
+                <p className="bestelling-status text-[13px] font-semibold text-[var(--ink)]">
+                  {normaliseerStatus(s.status)}
                   {s.deliveredAt ? <span className="font-normal text-[var(--muted)]"> · {formatDate(s.deliveredAt)}</span> : null}
                 </p>
                 {s.location ? <p className="mt-0.5 text-[12px] text-[var(--blue)]">{s.location}</p> : null}
