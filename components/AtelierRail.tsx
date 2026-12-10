@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { motion } from "framer-motion";
 import { useApp } from "./AppProvider";
 import { PlanDialog } from "./PlanDialog";
 import { ShipmentsPanel } from "./ShipmentsPanel";
@@ -20,6 +21,9 @@ const minutenVanTijd = (tijd?: string | null) => {
 /** Sorteer: gedateerd eerst (vroegste datum), daarna ongedateerd. */
 function sorteerTaken(taken: Task[]): Task[] {
   return [...taken].sort((a, b) => {
+    // Afgevinkte taken blijven tot de 05:00-wissel in beeld, maar zakken naar
+    // onderen zodat de open taken bovenaan staan.
+    if (a.completed !== b.completed) return a.completed ? 1 : -1;
     if (a.dueDate && b.dueDate) {
       if (a.dueDate !== b.dueDate) return a.dueDate < b.dueDate ? -1 : 1;
       return minutenVanTijd(a.dueTime) - minutenVanTijd(b.dueTime);
@@ -140,8 +144,14 @@ export function AtelierRail({
 
   const takenOpDag = (dag: string) => taken.filter((task) => task.dueDate === dag);
 
+  // Afgevinkte taak blijft zichtbaar tot de 05:00-wissel: dan valt de
+  // voltooiingsdatum buiten de huidige logische dag en verdwijnt hij.
+  const klaarVandaag = (task: Task) =>
+    task.completedAt ? dashboardDateOf(task.completedAt) === vandaagDag : false;
   const lijstTaken = sorteerTaken(
-    taken.filter((task) => !inAgenda(task) && (!task.completed || zichtbaarKlaar.has(task.id))),
+    taken.filter(
+      (task) => !inAgenda(task) && (!task.completed || klaarVandaag(task) || zichtbaarKlaar.has(task.id)),
+    ),
   );
 
   const startOfToday = startOfLogicalDay();
@@ -308,7 +318,12 @@ export function AtelierRail({
       ) : (
         <div className="atelier-todos">
           {zichtbareLijst.map((task) => (
-            <div key={task.id} className={"atelier-todo" + (task.completed ? " is-klaar" : "")}>
+            <motion.div
+              key={task.id}
+              layout
+              transition={{ layout: { duration: 0.28, ease: [0.2, 0.8, 0.2, 1] } }}
+              className={"atelier-todo" + (task.completed ? " is-klaar" : "")}
+            >
               {vinkKnop(task.completed, () => void toggleTaak(task), task.completed ? "Weer openzetten" : "Afvinken")}
               <button type="button" className="atelier-todo-tekst focus-ring" onClick={() => openTaak(task)}>
                 <span>{task.title}</span>
@@ -316,7 +331,7 @@ export function AtelierRail({
                   <small>{dagLabel(task.dueDate, vandaagDag)}{task.dueTime ? ` · ${task.dueTime}` : ""}</small>
                 ) : null}
               </button>
-            </div>
+            </motion.div>
           ))}
           {lijstTaken.length > 6 && !toonAlle ? (
             <button type="button" className="atelier-toon-alles" onClick={() => setToonAlle(true)}>

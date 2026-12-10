@@ -2266,7 +2266,7 @@ button.menubalk-tab {
 .atelier-rail .atelier-rail-leeg {font-size:14px;color:var(--atelier-muted);margin-top:12px}
 /* Persoonlijke to-do's en geplande taken in de rechterkolom. */
 .atelier-rail .atelier-todo-kop {margin-top:22px}
-.atelier-rail .atelier-todos {margin-top:10px;display:flex;flex-direction:column;gap:2px}
+.atelier-rail .atelier-todos {margin-top:6px;display:flex;flex-direction:column;gap:2px}
 .atelier-rail .atelier-todos > * + * {margin-top:-10px}
 .atelier-rail .atelier-todo {display:grid;grid-template-columns:22px 1fr;align-items:center;gap:8px;padding:7px 0}
 .atelier-rail .atelier-todo-tekst {display:flex;flex-direction:column;gap:1px;min-width:0;padding:0;border:0;background:transparent;font:inherit;text-align:left;font-size:14px;color:inherit;cursor:pointer;overflow-wrap:anywhere}
@@ -2285,7 +2285,7 @@ button.menubalk-tab {
 .atelier-rail .atelier-taak-titel {min-width:0;padding:0;border:0;background:transparent;font:inherit;font-size:14px;font-weight:600;text-align:left;color:inherit;cursor:pointer;overflow-wrap:anywhere}
 .atelier-rail .atelier-taak.is-klaar .atelier-vink-bol {background:#d3d6de;border-color:#c2c5cf}
 .atelier-rail .atelier-toon-alles {align-self:flex-start;margin-top:8px;padding:0;border:0;background:transparent;font:inherit;font-size:13px;color:var(--atelier-accent);cursor:pointer}
-.atelier-rail .atelier-day {margin-top:20px}
+.atelier-rail .atelier-day {margin-top:17px}
 /* Iets dichter op elkaar: de afstand tussen 'Vandaag' en 'Morgen' 10px kleiner. */
 .atelier-rail .atelier-day + .atelier-day {margin-top:10px}
 .atelier-rail .atelier-day h3 {font-size:12px;letter-spacing:.07em;color:#585d87;text-transform:uppercase;font-weight:600}

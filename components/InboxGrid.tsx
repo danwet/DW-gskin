@@ -247,8 +247,11 @@ export function InboxGrid({
     const vlak = desktopVlak.current;
     if (!vlak || smalDashboard || loading || error) return;
     const panes = vlak.querySelectorAll<HTMLElement>(".atelier-desktop-paneel");
-    const stap = panes.length > 1 ? panes[1].offsetLeft - panes[0].offsetLeft : vlak.clientWidth;
-    const doel = tabOrde.indexOf(activeTab) * stap;
+    const actief = panes[tabOrde.indexOf(activeTab)];
+    if (!actief) return;
+    // Richt op de echte positie van dit paneel, niet op een opgetelde stap:
+    // anders ontstaat per lijst een afrondingsverschil dat tegen de rand trilt.
+    const doel = vlak.scrollLeft + (actief.getBoundingClientRect().left - vlak.getBoundingClientRect().left);
     if (Math.abs(vlak.scrollLeft - doel) > 1) vlak.scrollLeft = doel;
   }, [activeTab, smalDashboard, loading, error, settings.skin]);
 
@@ -299,7 +302,7 @@ export function InboxGrid({
       if (!maten.length) return;
       const index = tabOrde.indexOf(activeTab);
       const panes = vlak.querySelectorAll<HTMLElement>(".atelier-desktop-paneel");
-      const stap = panes.length > 1 ? panes[1].offsetLeft - panes[0].offsetLeft : vlak.clientWidth;
+      const stap = panes.length > 1 ? panes[1].getBoundingClientRect().left - panes[0].getBoundingClientRect().left : vlak.clientWidth;
       const positie = smalDashboard
         ? index - x.get() / (lijstEl?.clientWidth || 1)
         : !loading && !error && stap ? vlak.scrollLeft / stap : index;
@@ -1026,7 +1029,7 @@ export function InboxGrid({
           const vlak = event.currentTarget;
           if (!vlak.clientWidth || loading || error) return;
           const panes = vlak.querySelectorAll<HTMLElement>(".atelier-desktop-paneel");
-          const breedte = panes.length > 1 ? panes[1].offsetLeft - panes[0].offsetLeft : vlak.clientWidth;
+          const breedte = panes.length > 1 ? panes[1].getBoundingClientRect().left - panes[0].getBoundingClientRect().left : vlak.clientWidth;
           const index = Math.round(vlak.scrollLeft / breedte);
           if (tabOrde[index] && Math.abs(vlak.scrollLeft - index * breedte) <= 1) setActiveTab(tabOrde[index]);
         }}>
