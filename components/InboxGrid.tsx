@@ -248,7 +248,7 @@ export function InboxGrid({
     const vlak = desktopVlak.current;
     if (!vlak || smalDashboard || loading || error) return;
     const stap = (vlak.scrollWidth - vlak.clientWidth) / (tabOrde.length - 1);
-    vlak.scrollTo({ left: tabOrde.indexOf(activeTab) * stap, behavior: "smooth" });
+    vlak.scrollTo({ left: tabOrde.indexOf(activeTab) * stap });
   }, [activeTab, smalDashboard, loading, error, settings.skin]);
 
   // scrollLeft blijft bij resizen in pixels staan, terwijl de panelen
@@ -283,7 +283,7 @@ export function InboxGrid({
       const stap = (vlak.scrollWidth - vlak.clientWidth) / (tabOrde.length - 1);
       beslist = true;
       setActiveTab(tabOrde[doel]);
-      vlak.scrollTo({ left: doel * stap, behavior: "smooth" });
+      vlak.scrollTo({ left: doel * stap });
     };
     const schuif = (event: WheelEvent) => {
       if (event.ctrlKey || event.metaKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;

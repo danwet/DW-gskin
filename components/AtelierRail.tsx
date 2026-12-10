@@ -348,6 +348,7 @@ export function AtelierRail({
               key={task.id}
               as="div"
               value={task}
+              layout={false as unknown as true}
               className={"atelier-todo" + (task.completed ? " is-klaar" : "")}
             >
               {vinkKnop(task.completed, () => void toggleTaak(task), task.completed ? "Weer openzetten" : "Afvinken")}
