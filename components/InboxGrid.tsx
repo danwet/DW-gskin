@@ -247,9 +247,8 @@ export function InboxGrid({
   useLayoutEffect(() => {
     const vlak = desktopVlak.current;
     if (!vlak || smalDashboard || loading || error) return;
-    const breedte = vlak.scrollWidth / tabOrde.length;
-    const doel = tabOrde.indexOf(activeTab) * breedte;
-    if (Math.abs(vlak.scrollLeft - doel) > 1) vlak.scrollLeft = doel;
+    const stap = (vlak.scrollWidth - vlak.clientWidth) / (tabOrde.length - 1);
+    vlak.scrollTo({ left: tabOrde.indexOf(activeTab) * stap, behavior: "smooth" });
   }, [activeTab, smalDashboard, loading, error, settings.skin]);
 
   useEffect(() => {
@@ -258,39 +257,49 @@ export function InboxGrid({
     let start = 0;
     let afstand = 0;
     let laatste = -Infinity;
+    let vorigeDelta = 0;
+    let kleinsteUitloop = Infinity;
     let beslist = false;
     let timer = 0;
     const afronden = () => {
-      const breedte = vlak.scrollWidth / tabOrde.length;
-      const stap = Math.abs(afstand) >= 48 ? Math.sign(afstand) : 0;
-      const doel = Math.max(0, Math.min(tabOrde.length - 1, start + stap));
-      vlak.style.scrollSnapType = "";
-      vlak.scrollTo({ left: doel * breedte, behavior: "smooth" });
+      const richting = Math.abs(afstand) >= 48 ? Math.sign(afstand) : 0;
+      const doel = Math.max(0, Math.min(tabOrde.length - 1, start + richting));
+      const stap = (vlak.scrollWidth - vlak.clientWidth) / (tabOrde.length - 1);
       beslist = true;
+      kleinsteUitloop = Math.abs(vorigeDelta);
+      setActiveTab(tabOrde[doel]);
+      vlak.scrollTo({ left: doel * stap, behavior: "smooth" });
     };
     const schuif = (event: WheelEvent) => {
       if (event.ctrlKey || event.metaKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
       event.preventDefault();
-      const breedte = vlak.scrollWidth / tabOrde.length;
-      if (event.timeStamp - laatste > 180) {
-        start = Math.round(vlak.scrollLeft / breedte);
+      const stap = (vlak.scrollWidth - vlak.clientWidth) / (tabOrde.length - 1);
+      if (!stap) return;
+      const delta = event.deltaX * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stap : 1);
+      const pauze = event.timeStamp - laatste;
+      const nieuweInzet = beslist && Math.abs(delta) >= 8 && (
+        delta * vorigeDelta < 0 || (kleinsteUitloop <= 8 && Math.abs(delta) >= kleinsteUitloop * 2 + 5)
+      );
+      if (pauze > 180 || nieuweInzet) {
+        start = tabOrde.indexOf(activeTabRef.current);
         afstand = 0;
         beslist = false;
       }
       laatste = event.timeStamp;
-      if (beslist) return;
-      const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? breedte : 1;
-      afstand = Math.max(-breedte, Math.min(breedte, afstand + event.deltaX * factor));
-      vlak.style.scrollSnapType = "none";
-      vlak.scrollLeft = start * breedte + afstand;
+      vorigeDelta = delta;
+      if (beslist) {
+        kleinsteUitloop = Math.min(kleinsteUitloop, Math.abs(delta));
+        return;
+      }
+      afstand = Math.max(-stap, Math.min(stap, afstand + delta));
+      vlak.scrollLeft = start * stap + afstand;
       window.clearTimeout(timer);
-      if (Math.abs(afstand) >= breedte / 2) afronden();
+      if (Math.abs(afstand) >= Math.min(80, stap / 2)) afronden();
       else timer = window.setTimeout(afronden, 150);
     };
     vlak.addEventListener("wheel", schuif, { passive: false });
     return () => {
       window.clearTimeout(timer);
-      vlak.style.scrollSnapType = "";
       vlak.removeEventListener("wheel", schuif);
     };
   }, [smalDashboard, loading, error, settings.skin]);
@@ -325,7 +334,7 @@ export function InboxGrid({
       if (!maten.length) return;
       const index = tabOrde.indexOf(activeTab);
       const positie = smalDashboard ? index - x.get() / (lijstEl?.clientWidth || 1)
-        : vlak.scrollWidth && !loading && !error ? vlak.scrollLeft * tabOrde.length / vlak.scrollWidth : index;
+        : vlak.scrollWidth > vlak.clientWidth && !loading && !error ? vlak.scrollLeft * (tabOrde.length - 1) / (vlak.scrollWidth - vlak.clientWidth) : index;
       const begrensd = Math.max(0, Math.min(maten.length - 1, positie));
       const begin = Math.floor(begrensd);
       const van = maten[begin];
@@ -1045,13 +1054,7 @@ export function InboxGrid({
   return (
     <section>
       {settings.skin === "dashboard" ? <>
-        <div ref={desktopVlak} className="atelier-desktop-vlak hidden md:block" onScroll={event => {
-          const vlak = event.currentTarget;
-          if (!vlak.clientWidth || loading || error) return;
-          const breedte = vlak.scrollWidth / tabOrde.length;
-          const index = Math.round(vlak.scrollLeft / breedte);
-          if (tabOrde[index] && Math.abs(vlak.scrollLeft - index * breedte) <= 1) setActiveTab(tabOrde[index]);
-        }}>
+        <div ref={desktopVlak} className="atelier-desktop-vlak hidden md:block">
           <div ref={desktopTabs} className="atelier-tabs atelier-focustabs">{tabs.map(tab => <button key={tab.id} aria-pressed={tab.id === activeTab}
             onClick={() => setActiveTab(tab.id)}>{tab.label}{heeftNieuwe(tab.id) ? <span className="atelier-tab-stip" aria-hidden="true" title="Nieuwe mail" /> : null} <small>{tab.count}</small></button>)}</div>
           {loading ? <p className="atelier-laden"><span>Berichten laden…</span></p> : error ? <p role="alert" className="atelier-laden"><span>{error}</span></p> : (
