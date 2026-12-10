@@ -243,34 +243,17 @@ export function InboxGrid({
 
   const desktopVlak = useRef<HTMLDivElement>(null);
   const smalDashboard = useSmal();
-  useLayoutEffect(() => {
-    const vlak = desktopVlak.current;
-    if (!vlak || smalDashboard || loading || error) return;
-    const panes = vlak.querySelectorAll<HTMLElement>(".atelier-desktop-paneel");
-    const actief = panes[tabOrde.indexOf(activeTab)];
-    if (!actief) return;
-    // Richt op de echte positie van dit paneel, niet op een opgetelde stap:
-    // anders ontstaat per lijst een afrondingsverschil dat tegen de rand trilt.
-    const doel = vlak.scrollLeft + (actief.getBoundingClientRect().left - vlak.getBoundingClientRect().left);
-    if (Math.abs(vlak.scrollLeft - doel) > 1) vlak.scrollLeft = doel;
-  }, [activeTab, smalDashboard, loading, error, settings.skin]);
 
-  useEffect(() => {
-    const vlak = desktopVlak.current;
-    if (!vlak || smalDashboard) return;
-    const begrensVeeg = (event: WheelEvent) => {
-      if (event.ctrlKey || event.metaKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
-      const stap = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? vlak.clientWidth : 1;
-      const einde = vlak.scrollWidth - vlak.clientWidth;
-      const volgende = vlak.scrollLeft + event.deltaX * stap;
-      if (volgende > 0 && volgende < einde) return;
-      event.preventDefault();
-      const grens = volgende <= 0 ? 0 : einde;
-      if (vlak.scrollLeft !== grens) vlak.scrollLeft = grens;
-    };
-    vlak.addEventListener("wheel", begrensVeeg, { passive: false, capture: true });
-    return () => vlak.removeEventListener("wheel", begrensVeeg, true);
-  }, [smalDashboard, settings.skin]);
+  // Tab aanklikken: direct de lijst tonen, zonder veeg.
+  const kiesTab = (id: FocusTab) => {
+    animatieRef.current?.stop();
+    animatieRef.current = null;
+    basisTab.current = id;
+    bezigRef.current = false;
+    x.set(0);
+    setSleep(null);
+    setActiveTab(id);
+  };
 
   /** Het scrollvlak van de mobiele lijst; op desktop wordt het niet gebruikt. */
   const lijstRef = useRef<HTMLDivElement | null>(null);
@@ -301,11 +284,9 @@ export function InboxGrid({
     const teken = () => {
       if (!maten.length) return;
       const index = tabOrde.indexOf(activeTab);
-      const panes = vlak.querySelectorAll<HTMLElement>(".atelier-desktop-paneel");
-      const stap = panes.length > 1 ? panes[1].getBoundingClientRect().left - panes[0].getBoundingClientRect().left : vlak.clientWidth;
-      const positie = smalDashboard
-        ? index - x.get() / (lijstEl?.clientWidth || 1)
-        : !loading && !error && stap ? vlak.scrollLeft / stap : index;
+      // Desktop: de streep volgt simpelweg de actieve tab (geen scroll meer).
+      // Mobiel: de streep schuift mee met de veeg.
+      const positie = smalDashboard ? index - x.get() / (lijstEl?.clientWidth || 1) : index;
       const begrensd = Math.max(0, Math.min(maten.length - 1, positie));
       const begin = Math.floor(begrensd);
       const van = maten[begin];
@@ -323,10 +304,8 @@ export function InboxGrid({
     wijzigingen.observe(rij);
     knoppen.forEach(knop => wijzigingen.observe(knop));
     const stop = smalDashboard ? x.on("change", teken) : undefined;
-    if (!smalDashboard) vlak.addEventListener("scroll", teken, { passive: true });
     return () => {
       stop?.();
-      vlak.removeEventListener("scroll", teken);
       wijzigingen.disconnect();
     };
   }, [activeTab, smalDashboard, lijstEl, x, settings.skin, loading, error]);
@@ -348,6 +327,158 @@ export function InboxGrid({
   // Een lopende release-animatie (uitschuiven/terugveren), om hem te stoppen
   // zodra er een nieuwe veeg begint.
   const animatieRef = useRef<{ stop: () => void } | null>(null);
+
+  // Desktop: Magic Mouse / trackpad horizontaal scrollen veegt tussen de
+  // focuslijsten. Geen native scroll of scroll-snap — wij sturen de verschuiving
+  // zelf met `x`, precies zoals de mobiele veeg (die werkt).
+  useEffect(() => {
+    const vlak = desktopVlak.current;
+    if (!vlak || smalDashboard) return;
+
+    let wiel: { richting: 1 | -1; doel: FocusTab; dx: number; geenDoel: boolean } | null = null;
+    let wielTimer = 0;
+    let wielPauze = 0;
+    let wielLaatste = 0;
+    let wielAs: "x" | "y" | null = null;
+    let wielAsTimer = 0;
+    let vorigeWieltijd = 0;
+    // Ruimte tussen de twee lijsten terwijl ze langs elkaar schuiven.
+    const GAP = 10;
+    // Een Magic Mouse-veeg moet een stukje halen, maar niet overdreven veel.
+    const DREMPEL = 160;
+
+    const doelVoor = (richting: 1 | -1): FocusTab | null => {
+      const index = tabOrde.indexOf(basisTab.current) + richting;
+      return index >= 0 && index < tabOrde.length ? tabOrde[index] : null;
+    };
+    const stopAnimatie = () => {
+      animatieRef.current?.stop();
+      animatieRef.current = null;
+    };
+    const zetDoel = (richting: 1 | -1): FocusTab | null => {
+      const doel = doelVoor(richting);
+      if (!doel) return null;
+      x.set(0);
+      setSleep({ tab: doel, top: 0, richting });
+      return doel;
+    };
+    const afronden = (doel: FocusTab, richting: 1 | -1, breedte: number, geenDoel = false, snelheid = 0) => {
+      const glijSnelheid = richting === 1 ? -snelheid : snelheid;
+      const wisselen =
+        !geenDoel && (Math.abs(x.get()) >= DREMPEL || glijSnelheid >= GLIJ_DREMPEL);
+      if (wisselen) {
+        basisTab.current = doel;
+        const doelPunt = richting === 1 ? -(breedte + GAP) : breedte + GAP;
+        stopAnimatie();
+        animatieRef.current = animate(x, doelPunt, {
+          duration: 0.22,
+          ease: [0.2, 0.8, 0.2, 1],
+          onComplete: () => {
+            animatieRef.current = null;
+            afgerondeVeeg.current = doel;
+            setActiveTab(doel);
+            setSleep(null);
+            bezigRef.current = false;
+          },
+        });
+      } else {
+        stopAnimatie();
+        animatieRef.current = animate(x, 0, {
+          duration: 0.13,
+          ease: [0.2, 0.8, 0.2, 1],
+          onComplete: () => {
+            animatieRef.current = null;
+            x.set(0);
+            setSleep(null);
+            bezigRef.current = false;
+          },
+        });
+      }
+    };
+
+    const wielBeweging = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+      const doelElement = event.target as Element | null;
+      if (!doelElement || !vlak.contains(doelElement)) return;
+      const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? vlak.clientHeight : 1;
+      const dx = -event.deltaX * factor;
+      const dy = -event.deltaY * factor;
+      const ax = Math.abs(dx);
+      const ay = Math.abs(dy);
+      if (ax < 1 && ay < 1) return;
+      if (!wielAs) wielAs = ax > ay * 1.2 ? "x" : "y";
+      window.clearTimeout(wielAsTimer);
+      wielAsTimer = window.setTimeout(() => {
+        wielAs = null;
+      }, 180);
+      if (wielAs === "y") return;
+      event.preventDefault();
+      if (ax < 1 && !wiel) return;
+      const abs = ax;
+      if (wielPauze) {
+        if (abs >= 24 && abs > wielLaatste * 1.5) {
+          window.clearTimeout(wielPauze);
+          wielPauze = 0;
+        } else {
+          wielLaatste = abs;
+          window.clearTimeout(wielPauze);
+          wielPauze = window.setTimeout(() => {
+            wielPauze = 0;
+            wielLaatste = 0;
+          }, 160);
+          return;
+        }
+      }
+      wielLaatste = abs;
+      const interval = event.timeStamp - vorigeWieltijd;
+      const snelheid = wiel && interval > 0 && interval < 100 ? dx / interval : 0;
+      vorigeWieltijd = event.timeStamp;
+      if (!wiel) {
+        stopAnimatie();
+        const richting: 1 | -1 = dx < 0 ? 1 : -1;
+        const doel = zetDoel(richting);
+        wiel = { richting, doel: doel ?? basisTab.current, dx: 0, geenDoel: !doel };
+        bezigRef.current = true;
+      }
+      wiel.dx += dx;
+      const breedte = vlak.clientWidth;
+      let waarde = wiel.richting === 1 ? Math.min(0, wiel.dx) : Math.max(0, wiel.dx);
+      if (Math.abs(waarde) > breedte) waarde = wiel.richting === 1 ? -breedte : breedte;
+      if (wiel.geenDoel) waarde = 0;
+      x.set(waarde);
+      window.clearTimeout(wielTimer);
+      if (!wiel.geenDoel && Math.abs(waarde) >= DREMPEL) {
+        const huidige = wiel;
+        wiel = null;
+        afronden(huidige.doel, huidige.richting, breedte, huidige.geenDoel);
+        window.clearTimeout(wielPauze);
+        wielPauze = window.setTimeout(() => {
+          wielPauze = 0;
+        }, 160);
+      } else {
+        wielTimer = window.setTimeout(() => {
+          const huidige = wiel;
+          wiel = null;
+          if (!huidige) return;
+          afronden(huidige.doel, huidige.richting, breedte, huidige.geenDoel, snelheid);
+          window.clearTimeout(wielPauze);
+          wielPauze = window.setTimeout(() => {
+            wielPauze = 0;
+          }, 160);
+        }, 140);
+      }
+    };
+
+    vlak.addEventListener("wheel", wielBeweging, { passive: false });
+    return () => {
+      window.clearTimeout(wielTimer);
+      window.clearTimeout(wielPauze);
+      window.clearTimeout(wielAsTimer);
+      stopAnimatie();
+      bezigRef.current = false;
+      vlak.removeEventListener("wheel", wielBeweging);
+    };
+  }, [smalDashboard, settings.skin]);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 767px)");
@@ -1025,22 +1156,21 @@ export function InboxGrid({
   return (
     <section>
       {settings.skin === "dashboard" ? <>
-        <div ref={desktopVlak} className="atelier-desktop-vlak hidden md:block" onScroll={event => {
-          const vlak = event.currentTarget;
-          if (!vlak.clientWidth || loading || error) return;
-          const panes = vlak.querySelectorAll<HTMLElement>(".atelier-desktop-paneel");
-          const breedte = panes.length > 1 ? panes[1].getBoundingClientRect().left - panes[0].getBoundingClientRect().left : vlak.clientWidth;
-          const index = Math.round(vlak.scrollLeft / breedte);
-          if (tabOrde[index] && Math.abs(vlak.scrollLeft - index * breedte) <= 1) setActiveTab(tabOrde[index]);
-        }}>
+        <div ref={desktopVlak} className="atelier-desktop-vlak hidden md:block">
           <div ref={desktopTabs} className="atelier-tabs atelier-focustabs">{tabs.map(tab => <button key={tab.id} aria-pressed={tab.id === activeTab}
-            onClick={() => setActiveTab(tab.id)}>{tab.label}{heeftNieuwe(tab.id) ? <span className="atelier-tab-stip" aria-hidden="true" title="Nieuwe mail" /> : null} <small>{tab.count}</small></button>)}</div>
-          {loading ? <p className="atelier-laden"><span>Berichten laden…</span></p> : error ? <p role="alert" className="atelier-laden"><span>{error}</span></p> :
-            !smalDashboard && tabOrde.map(tab => (
-              <div key={tab} className="atelier-desktop-paneel" inert={tab !== activeTab}>
-                {atelierPaneel(tab, true)}
-              </div>
-            ))}
+            onClick={() => kiesTab(tab.id)}>{tab.label}{heeftNieuwe(tab.id) ? <span className="atelier-tab-stip" aria-hidden="true" title="Nieuwe mail" /> : null} <small>{tab.count}</small></button>)}</div>
+          {loading ? <p className="atelier-laden"><span>Berichten laden…</span></p> : error ? <p role="alert" className="atelier-laden"><span>{error}</span></p> : (
+            <div className="atelier-desktop-veegvenster">
+              <motion.div style={{ x }} className="atelier-desktop-veegpagina">
+                <div className="atelier-desktop-paneel">{atelierPaneel(activeTab, true)}</div>
+                {sleep ? (
+                  <div className="atelier-desktop-paneel is-sleep" style={{ left: sleep.richting === 1 ? "calc(100% + 10px)" : "calc(-100% - 10px)" }}>
+                    {atelierPaneel(sleep.tab, true)}
+                  </div>
+                ) : null}
+              </motion.div>
+            </div>
+          )}
         </div>
         <div className="atelier-mobiel-vlak md:hidden">
           <div ref={mobieleTabs} className="atelier-tabs atelier-tabs-plak atelier-focustabs">{tabs.map(tab => <button key={tab.id} aria-pressed={tab.id === activeTab}
