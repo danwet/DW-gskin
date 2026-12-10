@@ -63,12 +63,35 @@ export function PlanDialog({
   useEffect(() => {
     const pager = pagerRef.current;
     if (!pager) return;
-    pager.scrollLeft = pager.clientWidth * VOLGORDE.indexOf(beginTab);
-    meet();
-    teken(VOLGORDE.indexOf(beginTab));
-    const kijker = new ResizeObserver(() => {
+    const index = VOLGORDE.indexOf(beginTab);
+    // Het vlak heeft soms pas na een frame (of na de modal-animatie) een
+    // breedte; anders blijft de pager op paneel 0 staan terwijl de tab al 'Te
+    // doen' is. Daarom positioneren we opnieuw tot de breedte bekend is.
+    let geplaatst = false;
+    const plaats = () => {
+      const breedte = pager.clientWidth;
+      if (!breedte) return false;
+      pager.scrollLeft = breedte * index;
       meet();
-      teken(pager.clientWidth ? pager.scrollLeft / pager.clientWidth : VOLGORDE.indexOf(beginTab));
+      teken(index);
+      if (Math.round(pager.scrollLeft / breedte) !== index) {
+        pager.scrollLeft = breedte * index;
+      }
+      geplaatst = true;
+      return true;
+    };
+    if (!plaats()) requestAnimationFrame(() => plaats());
+    let pogingen = 0;
+    const vangnet = () => {
+      if (geplaatst) return;
+      if (plaats()) return;
+      if (pogingen++ < 60) requestAnimationFrame(vangnet);
+    };
+    requestAnimationFrame(vangnet);
+    const kijker = new ResizeObserver(() => {
+      if (!geplaatst && plaats()) return;
+      meet();
+      teken(pager.clientWidth ? pager.scrollLeft / pager.clientWidth : index);
     });
     kijker.observe(pager);
     if (tabsRef.current) {

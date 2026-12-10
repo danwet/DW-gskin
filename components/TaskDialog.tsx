@@ -115,7 +115,7 @@ export function TaskDialog({
   const voet = (
         <div className="flex w-full flex-col items-center gap-2">
           {error ? <p className="t-meta text-center text-[var(--danger)]">{error}</p> : null}
-          <div className="mx-auto flex w-full max-w-[340px] items-stretch justify-center gap-2">
+          <div className="mx-auto mt-5 flex w-full max-w-[340px] items-stretch justify-center gap-2">
             {editing ? (
               <button
                 type="button"
@@ -132,7 +132,7 @@ export function TaskDialog({
               disabled={busy}
               className="btn-primary focus-ring shrink-0 rounded-full px-8 py-3 text-[14px] leading-none disabled:opacity-60"
             >
-              {busy ? "Bezig…" : "To-do opslaan"}
+              {busy ? "Bezig…" : "Opslaan"}
             </button>
           </div>
         </div>

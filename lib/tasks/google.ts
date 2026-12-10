@@ -153,6 +153,17 @@ export async function listTaskLists(userId: string): Promise<{ id: string; title
     .map((item) => ({ id: item.id, title: item.title ?? "Lijst" }));
 }
 
+/** Zorgt dat er een standaardlijst is (pakt de eerste; "Mijn taken"). */
+export async function ensureDefaultList(userId: string): Promise<{ id: string; name: string } | null> {
+  const settings = await readGoogleTaskSettings(userId);
+  if (settings.status !== "connected" || settings.provider !== "google") return null;
+  if (settings.defaultListId) return { id: settings.defaultListId, name: settings.defaultListName ?? "" };
+  const lists = await listTaskLists(userId);
+  if (!lists.length) return null;
+  await saveDefaultTaskList(userId, lists[0].id, lists[0].title).catch(() => undefined);
+  return { id: lists[0].id, name: lists[0].title };
+}
+
 export async function readGoogleTaskSettings(userId: string): Promise<TaskSettings & { timeZone: string }> {
   const row = await readRow(userId);
   return {

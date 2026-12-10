@@ -256,7 +256,7 @@ export function AppointmentDialog({
         <div className="flex w-full flex-col items-center gap-2">
           {readOnly ? <p className="t-meta text-center text-ink-muted">Deze agenda is alleen-lezen.</p> : null}
           {error ? <p className="t-meta text-center text-[var(--danger)]">{error}</p> : null}
-          <div className="mx-auto flex w-full max-w-[340px] items-stretch justify-center gap-2">
+          <div className="mx-auto mt-5 flex w-full max-w-[340px] items-stretch justify-center gap-2">
             {editing && !readOnly ? (
               <button
                 type="button"

@@ -3,6 +3,7 @@ import { createTask, deleteTask, getTask, listTasks, rolloverTasks, updateTask }
 import {
   createGoogleTask,
   deleteGoogleTask,
+  ensureDefaultList,
   patchGoogleTask,
   readGoogleTaskSettings,
   syncGoogleTasks,
@@ -17,6 +18,7 @@ export async function GET() {
   if (!user) return unauthorized();
   try {
     await rolloverTasks(user.id).catch(() => undefined);
+    await ensureDefaultList(user.id).catch(() => null);
     await syncGoogleTasks(user.id).catch(() => undefined);
     const tasks = await listTasks(user.id);
     return Response.json({ tasks });
@@ -33,9 +35,15 @@ export async function POST(request: Request) {
   if (!body?.title?.trim()) return Response.json({ error: "Geef de taak een titel." }, { status: 400 });
   try {
     const settings = await readGoogleTaskSettings(user.id);
-    const viaGoogle = settings.status === "connected" && settings.provider === "google" && settings.defaultListId;
-    if (viaGoogle && settings.defaultListId) {
-      const externalId = await createGoogleTask(user.id, settings.defaultListId, {
+    if (settings.status === "connected" && settings.provider === "google") {
+      const lijst = await ensureDefaultList(user.id);
+      if (!lijst) {
+        return Response.json(
+          { error: "Kan de Google Tasks-lijst niet ophalen. Controleer de koppeling." },
+          { status: 502 },
+        );
+      }
+      const externalId = await createGoogleTask(user.id, lijst.id, {
         title: body.title.trim(),
         notes: body.notes ?? "",
         dueDate: body.dueDate ?? null,
@@ -48,9 +56,9 @@ export async function POST(request: Request) {
         title: body.title,
         provider: "google",
         externalId,
-        externalListId: settings.defaultListId,
-        listId: settings.defaultListId,
-        listName: settings.defaultListName ?? "",
+        externalListId: lijst.id,
+        listId: lijst.id,
+        listName: lijst.name,
       });
       return Response.json({ task });
     }
