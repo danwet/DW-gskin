@@ -341,7 +341,6 @@ export function InboxGrid({
     let wielLaatste = 0;
     let wielAs: "x" | "y" | null = null;
     let wielAsTimer = 0;
-    let vorigeWieltijd = 0;
     // Ruimte tussen de twee lijsten terwijl ze langs elkaar schuiven.
     const GAP = 10;
     // Een Magic Mouse-veeg moet een stukje halen, maar niet overdreven veel.
@@ -362,10 +361,7 @@ export function InboxGrid({
       setSleep({ tab: doel, top: 0, richting });
       return doel;
     };
-    const afronden = (doel: FocusTab, richting: 1 | -1, breedte: number, geenDoel = false, snelheid = 0) => {
-      const glijSnelheid = richting === 1 ? -snelheid : snelheid;
-      const wisselen =
-        !geenDoel && (Math.abs(x.get()) >= DREMPEL || glijSnelheid >= GLIJ_DREMPEL);
+    const afronden = (doel: FocusTab, richting: 1 | -1, breedte: number, wisselen: boolean) => {
       if (wisselen) {
         basisTab.current = doel;
         const doelPunt = richting === 1 ? -(breedte + GAP) : breedte + GAP;
@@ -416,6 +412,9 @@ export function InboxGrid({
       if (ax < 1 && !wiel) return;
       const abs = ax;
       if (wielPauze) {
+        // Tijdens de cooldown herken je een echt nieuwe veeg aan een duidelijk
+        // oplopende delta; uitdovende momentum wordt ingeslikt (en verlengt de
+        // cooldown), zodat één harde veeg niet dubbel telt.
         if (abs >= 24 && abs > wielLaatste * 1.5) {
           window.clearTimeout(wielPauze);
           wielPauze = 0;
@@ -425,14 +424,11 @@ export function InboxGrid({
           wielPauze = window.setTimeout(() => {
             wielPauze = 0;
             wielLaatste = 0;
-          }, 160);
+          }, 180);
           return;
         }
       }
       wielLaatste = abs;
-      const interval = event.timeStamp - vorigeWieltijd;
-      const snelheid = wiel && interval > 0 && interval < 100 ? dx / interval : 0;
-      vorigeWieltijd = event.timeStamp;
       if (!wiel) {
         stopAnimatie();
         const richting: 1 | -1 = dx < 0 ? 1 : -1;
@@ -450,21 +446,21 @@ export function InboxGrid({
       if (!wiel.geenDoel && Math.abs(waarde) >= DREMPEL) {
         const huidige = wiel;
         wiel = null;
-        afronden(huidige.doel, huidige.richting, breedte, huidige.geenDoel);
+        afronden(huidige.doel, huidige.richting, breedte, true);
         window.clearTimeout(wielPauze);
         wielPauze = window.setTimeout(() => {
           wielPauze = 0;
-        }, 160);
+        }, 180);
       } else {
         wielTimer = window.setTimeout(() => {
           const huidige = wiel;
           wiel = null;
           if (!huidige) return;
-          afronden(huidige.doel, huidige.richting, breedte, huidige.geenDoel, snelheid);
+          afronden(huidige.doel, huidige.richting, breedte, false);
           window.clearTimeout(wielPauze);
           wielPauze = window.setTimeout(() => {
             wielPauze = 0;
-          }, 160);
+          }, 180);
         }, 140);
       }
     };

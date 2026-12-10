@@ -127,7 +127,7 @@ export function AtelierRail({
       const data = (await response.json().catch(() => null)) as { task?: Task } | null;
       if (data?.task) bewaarTaak(data.task);
     } catch {
-      // Terugdraaien als de server het niet aannam.
+      // Terugdraaien als de server het niet aannam; verder stil blijven.
       setTaken((huidig) => huidig.map((entry) => (entry.id === task.id ? task : entry)));
       setZichtbaarKlaar((huidig) => {
         const next = new Set(huidig);
@@ -135,7 +135,6 @@ export function AtelierRail({
         else next.delete(task.id);
         return next;
       });
-      setTakenFout("Afvinken mislukte. Probeer het opnieuw.");
     }
   };
 

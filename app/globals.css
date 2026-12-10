@@ -1764,7 +1764,7 @@ button.menubalk-tab {
   .atelier-desktop-veegpagina {position:relative;display:flex;flex:1;min-height:0}
   .atelier-desktop-veegpagina>.atelier-desktop-paneel {width:100%;flex:0 0 100%;min-height:0;display:flex;flex-direction:column}
   .atelier-desktop-veegpagina>.atelier-desktop-paneel.is-sleep {position:absolute;top:0;bottom:0}
-  .atelier-desktop-paneel>.atelier-list {position:relative;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
+  .atelier-desktop-paneel>.atelier-list {position:relative;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;transform:translateZ(0)}
   .atelier-desktop-paneel>.atelier-list:not(:has(.atelier-detail))::before {content:"";display:block;height:2px}
   .atelier-desktop-paneel>.atelier-list::after {content:"";position:absolute;top:100%;left:0;width:1px;height:2px;pointer-events:none}
 }
