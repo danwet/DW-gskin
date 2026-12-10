@@ -4,7 +4,7 @@ import { dbClient } from "../supabase/db";
 import { decryptSecret, encryptSecret } from "../token-crypto";
 import { refreshGoogleAccessToken } from "../google-token";
 import type { TaskSettings } from "./types";
-import { createTask, deleteTask, listTasks, updateTask } from "./store";
+import { createTask, deleteTask, listTasks, setTaskExternal, updateTask } from "./store";
 import { TASK_TIME_ZONE } from "./day";
 
 export const TASKS_SCOPE = "https://www.googleapis.com/auth/tasks";
@@ -274,8 +274,11 @@ export async function patchGoogleTask(
   return Boolean(res && res.ok);
 }
 
-export async function deleteGoogleTask(userId: string, listId: string, taskId: string): Promise<void> {
-  await googleFetch(userId, `/lists/${encodeURIComponent(listId)}/tasks/${encodeURIComponent(taskId)}`, { method: "DELETE" });
+export async function deleteGoogleTask(userId: string, listId: string, taskId: string): Promise<boolean> {
+  const res = await googleFetch(userId, `/lists/${encodeURIComponent(listId)}/tasks/${encodeURIComponent(taskId)}`, {
+    method: "DELETE",
+  });
+  return Boolean(res && (res.ok || res.status === 404));
 }
 
 /**
@@ -286,10 +289,25 @@ export async function deleteGoogleTask(userId: string, listId: string, taskId: s
 export async function syncGoogleTasks(userId: string): Promise<void> {
   const settings = await readGoogleTaskSettings(userId);
   if (settings.status !== "connected" || !settings.defaultListId) return;
-  const remote = await listGoogleTasks(userId, settings.defaultListId);
-  if (!remote) return;
+  const listId = settings.defaultListId;
 
-  const local = await listTasks(userId);
+  let local = await listTasks(userId);
+  // Nog niet naar Google geschreven taken (bijv. omdat de push mislukte) alsnog
+  // aanmaken, zodat "op de achtergrond" vanzelf inhalen.
+  for (const taak of local) {
+    if (taak.provider === "google" && !taak.externalId) {
+      const externalId = await createGoogleTask(userId, listId, {
+        title: taak.title,
+        notes: taak.notes,
+        dueDate: taak.dueDate,
+      }).catch(() => null);
+      if (externalId) await setTaskExternal(userId, taak.id, externalId, listId).catch(() => undefined);
+    }
+  }
+  local = await listTasks(userId);
+
+  const remote = await listGoogleTasks(userId, listId);
+  if (!remote) return;
   const byExternal = new Map(local.filter((task) => task.externalId).map((task) => [task.externalId as string, task]));
   const remoteIds = new Set(remote.map((task) => task.id));
 

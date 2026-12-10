@@ -7,7 +7,7 @@ import { ShipmentsPanel } from "./ShipmentsPanel";
 import { locatieLabel } from "@/lib/adres";
 import { formatHourMinute } from "@/lib/greeting";
 import { startOfLogicalDay } from "@/lib/day-boundary";
-import { dagLabel, dashboardDate, dashboardDateOf, isGeplandOp, shiftDag } from "@/lib/tasks/day";
+import { dagLabel, dashboardDate, dashboardDateOf, shiftDag } from "@/lib/tasks/day";
 import type { Task } from "@/lib/tasks/types";
 import type { CalendarEvent } from "@/lib/types";
 import type { MailAssessment } from "@/lib/agent/types";
@@ -58,7 +58,7 @@ export function AtelierRail({
   const vandaagDag = dashboardDate();
   const morgenDag = shiftDag(vandaagDag, 1);
   // Taken die in de zichtbare agenda staan, horen niet ook in de lijst.
-  const inAgenda = (task: Task) => Boolean(task.dueTime) && (task.dueDate === vandaagDag || task.dueDate === morgenDag);
+  const inAgenda = (task: Task) => Boolean(task.dueDate) && (task.dueDate === vandaagDag || task.dueDate === morgenDag);
 
   const laadTaken = useCallback(async () => {
     try {
@@ -87,6 +87,10 @@ export function AtelierRail({
       document.removeEventListener("visibilitychange", bijZicht);
     };
   }, [laadTaken]);
+
+  const verwijderTaakLokaal = (id: string) => {
+    setTaken((huidig) => huidig.filter((entry) => entry.id !== id));
+  };
 
   const bewaarTaak = (task: Task) => {
     setTaken((huidig) => {
@@ -134,7 +138,7 @@ export function AtelierRail({
   const vandaag = [...brief.events].sort((a, b) => a.hour * 60 + a.minute - (b.hour * 60 + b.minute));
   const morgen = [...(brief.tomorrowEvents ?? [])].sort((a, b) => a.hour * 60 + a.minute - (b.hour * 60 + b.minute));
 
-  const takenOpDag = (dag: string) => taken.filter((task) => isGeplandOp(task, dag));
+  const takenOpDag = (dag: string) => taken.filter((task) => task.dueDate === dag);
 
   const lijstTaken = sorteerTaken(
     taken.filter((task) => !inAgenda(task) && (!task.completed || zichtbaarKlaar.has(task.id))),
@@ -193,7 +197,7 @@ export function AtelierRail({
   const dagSectie = (label: string, dag: string, events: CalendarEvent[]) => {
     const rijen = [
       ...events.map((event) => ({ soort: "event" as const, minuut: event.allDay ? -1 : event.hour * 60 + event.minute, event })),
-      ...takenOpDag(dag).map((task) => ({ soort: "taak" as const, minuut: minutenVanTijd(task.dueTime), task })),
+      ...takenOpDag(dag).map((task) => ({ soort: "taak" as const, minuut: task.dueTime ? minutenVanTijd(task.dueTime) : -1, task })),
     ].sort((a, b) => a.minuut - b.minuut);
     if (rijen.length === 0) return null;
     return (
@@ -214,7 +218,7 @@ export function AtelierRail({
             </button>
           ) : (
             <div key={`t-${rij.task.id}`} className={"atelier-taak" + (rij.task.completed ? " is-klaar" : "")}>
-              <time>{rij.task.dueTime}</time>
+              <time>{rij.task.dueTime ?? "Hele dag"}</time>
               <div className="atelier-taak-regel">
                 {vinkKnop(rij.task.completed, () => void toggleTaak(rij.task), rij.task.completed ? "Weer openzetten" : "Afvinken")}
                 <button type="button" className="atelier-taak-titel focus-ring" onClick={() => openTaak(rij.task)}>
@@ -361,8 +365,9 @@ export function AtelierRail({
           }}
           onSavedTask={(task) => {
             bewaarTaak(task);
-            setPlan(null);
           }}
+          onDeleteTask={verwijderTaakLokaal}
+          onTaskError={(message) => setTakenFout(message)}
         />
       ) : null}
     </section>

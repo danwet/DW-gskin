@@ -11,11 +11,11 @@ type Tab = "afspraak" | "todo";
 const VOLGORDE: Tab[] = ["afspraak", "todo"];
 
 /**
- * Eén pop-up met twee formulieren. De panelen zitten in een native horizontaal
- * scrollvlak, net als de focus-tabs op het dashboard: een Magic Mouse-veeg
- * (deltaX) of een touch-swipe schuift de panelen, en het paarse streepje loopt
- * mee. Beide panelen blijven gemonteerd, dus concepten per tab blijven bewaard
- * en de hoogte staat vast.
+ * Eén pop-up met twee formulieren (Afspraak / Te doen). De actieve tab wordt
+ * via een transform getoond (geen scroll-afhankelijkheid, dus altijd meteen de
+ * juiste velden). Vegen kan met Magic Mouse/trackpad (deltaX) of touch; het
+ * paarse streepje schuift mee. Beide panelen blijven gemonteerd, dus concepten
+ * per tab blijven bewaard en de hoogte staat vast.
  */
 export function PlanDialog({
   beginTab,
@@ -24,6 +24,8 @@ export function PlanDialog({
   onClose,
   onSavedAppointment,
   onSavedTask,
+  onDeleteTask,
+  onTaskError,
 }: {
   beginTab: Tab;
   event: CalendarEvent | null;
@@ -31,27 +33,19 @@ export function PlanDialog({
   onClose: () => void;
   onSavedAppointment: () => void;
   onSavedTask: (task: Task) => void;
+  onDeleteTask?: (id: string) => void;
+  onTaskError?: (message: string) => void;
 }) {
   const [tab, setTab] = useState<Tab>(beginTab);
-  // Zolang de datumpicker open is, ligt de horizontale tab-veeg stil zodat de
-  // kalender de links/rechts-veeg krijgt.
   const [pickerOpen, setPickerOpen] = useState(false);
   const tabsRef = useRef<HTMLDivElement | null>(null);
-  const pagerRef = useRef<HTMLDivElement | null>(null);
   const lineRef = useRef<HTMLSpanElement | null>(null);
   const matenRef = useRef<{ links: number; breedte: number }[]>([]);
-  const plaatsKlaar = useRef(false);
-
-  const teken = useCallback((deel: number) => {
-    const maten = matenRef.current;
-    const lijn = lineRef.current;
-    if (!lijn || maten.length < 2) return;
-    const p = Math.max(0, Math.min(1, deel));
-    const links = maten[0].links + p * (maten[1].links - maten[0].links);
-    const breedte = maten[0].breedte + p * (maten[1].breedte - maten[0].breedte);
-    lijn.style.left = `${links}px`;
-    lijn.style.width = `${breedte}px`;
-  }, []);
+  const tabRef = useRef<Tab>(beginTab);
+  tabRef.current = tab;
+  const laatsteWiel = useRef(0);
+  const wielBezig = useRef(false);
+  const start = useRef({ x: 0, y: 0 });
 
   const meet = useCallback(() => {
     const rij = tabsRef.current;
@@ -60,84 +54,64 @@ export function PlanDialog({
     matenRef.current = knoppen.map((knop) => ({ links: knop.offsetLeft, breedte: knop.offsetWidth }));
   }, []);
 
-  // Beginpositie, meten en de streep tekenen.
-  useEffect(() => {
-    const pager = pagerRef.current;
-    if (!pager) return;
-    const index = VOLGORDE.indexOf(beginTab);
-    let geplaatst = false;
-    // Blijf positioneren tot de scroll écht op de juiste tab staat. Direct na
-    // openen is de track soms nog niet breed genoeg en klemt de browser de
-    // scroll terug naar 0; dan zou paneel 0 zichtbaar blijven bij tab 'Te doen'.
-    const plaats = () => {
-      const breedte = pager.clientWidth;
-      if (!breedte) return false;
-      const doel = Math.round(breedte * index);
-      pager.scrollLeft = doel;
-      if (Math.abs(pager.scrollLeft - doel) > 1) return false;
-      meet();
-      teken(index);
-      geplaatst = true;
-      plaatsKlaar.current = true;
-      return true;
-    };
-    if (!plaats()) requestAnimationFrame(() => plaats());
-    let frames = 0;
-    const tik = () => {
-      if (geplaatst) return;
-      if (plaats()) return;
-      if (frames++ < 300) requestAnimationFrame(tik);
-    };
-    requestAnimationFrame(tik);
-    const kijker = new ResizeObserver(() => {
-      if (!geplaatst) {
-        plaats();
-        return;
-      }
-      meet();
-      teken(pager.clientWidth ? pager.scrollLeft / pager.clientWidth : index);
-    });
-    kijker.observe(pager);
-    const track = pager.firstElementChild as HTMLElement | null;
-    if (track) kijker.observe(track);
-    if (tabsRef.current) {
-      Array.from(tabsRef.current.querySelectorAll("button")).forEach((knop) => kijker.observe(knop));
-    }
-    return () => kijker.disconnect();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  const teken = useCallback((index: number) => {
+    const maten = matenRef.current;
+    const lijn = lineRef.current;
+    if (!lijn || maten.length < 2) return;
+    const i = Math.max(0, Math.min(maten.length - 1, index));
+    lijn.style.left = `${maten[i].links}px`;
+    lijn.style.width = `${maten[i].breedte}px`;
   }, []);
 
-  // Native scroll: Magic Mouse (deltaX) en touch schuiven de panelen, en de
-  // streep volgt de tussenstand (net als de focus-tabs op het dashboard).
-  const verwerkScroll = useCallback(() => {
-    if (!plaatsKlaar.current) return;
-    const pager = pagerRef.current;
-    if (!pager || !pager.clientWidth) return;
-    const deel = pager.scrollLeft / pager.clientWidth;
-    teken(deel);
-    const dichtbij = Math.max(0, Math.min(VOLGORDE.length - 1, Math.round(deel)));
-    setTab((huidig) => (VOLGORDE[dichtbij] !== huidig ? VOLGORDE[dichtbij] : huidig));
-  }, [teken]);
-
   useEffect(() => {
-    const pager = pagerRef.current;
-    if (!pager) return;
-    const bij = () => {
+    meet();
+    teken(VOLGORDE.indexOf(tabRef.current));
+    const kijker = new ResizeObserver(() => {
       meet();
-      verwerkScroll();
-    };
-    pager.addEventListener("scroll", bij, { passive: true });
-    return () => pager.removeEventListener("scroll", bij);
-  }, [meet, verwerkScroll]);
+      teken(VOLGORDE.indexOf(tabRef.current));
+    });
+    if (tabsRef.current) {
+      Array.from(tabsRef.current.querySelectorAll("button")).forEach((knop) => kijker.observe(knop));
+      kijker.observe(tabsRef.current);
+    }
+    return () => kijker.disconnect();
+  }, [meet, teken]);
 
   const wissel = (naar: Tab) => {
+    if (!VOLGORDE.includes(naar)) return;
     setTab(naar);
-    const pager = pagerRef.current;
-    if (!pager) return;
-    const doel = pager.clientWidth * VOLGORDE.indexOf(naar);
-    pager.scrollLeft = doel;
     teken(VOLGORDE.indexOf(naar));
   };
+
+  // Magic Mouse / trackpad: één tab per veeg (niet doorschieten door momentum).
+  const bijWheel = (event: React.WheelEvent) => {
+    if (pickerOpen) return;
+    if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+    event.preventDefault();
+    const nu = performance.now();
+    if (nu - laatsteWiel.current > 30) wielBezig.current = false;
+    laatsteWiel.current = nu;
+    if (wielBezig.current) return;
+    if (Math.abs(event.deltaX) < 6) return;
+    wielBezig.current = true;
+    const index = VOLGORDE.indexOf(tabRef.current) + (event.deltaX > 0 ? 1 : -1);
+    if (index >= 0 && index < VOLGORDE.length) wissel(VOLGORDE[index]);
+  };
+
+  const bijPointerDown = (event: React.PointerEvent) => {
+    if (pickerOpen || event.pointerType === "mouse") return;
+    start.current = { x: event.clientX, y: event.clientY };
+  };
+  const bijPointerUp = (event: React.PointerEvent) => {
+    if (pickerOpen || event.pointerType === "mouse") return;
+    const dx = event.clientX - start.current.x;
+    const dy = event.clientY - start.current.y;
+    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+    const index = VOLGORDE.indexOf(tabRef.current) + (dx < 0 ? 1 : -1);
+    if (index >= 0 && index < VOLGORDE.length) wissel(VOLGORDE[index]);
+  };
+
+  const index = VOLGORDE.indexOf(tab);
 
   return (
     <Modal open onOpenChange={(value) => !value && onClose()} title="" opInhoud>
@@ -158,13 +132,19 @@ export function PlanDialog({
         <span ref={lineRef} className="plan-line" aria-hidden />
       </div>
 
-      <div ref={pagerRef} className="plan-pager" style={{ overflowX: pickerOpen ? "hidden" : "auto" }}>
-        <div className="plan-track">
+      <div
+        className="plan-pager"
+        onWheel={bijWheel}
+        onPointerDown={bijPointerDown}
+        onPointerUp={bijPointerUp}
+        onPointerCancel={() => undefined}
+      >
+        <div className="plan-track" style={{ transform: `translateX(-${index * 100}%)` }}>
           <div className="plan-pane" aria-hidden={tab !== "afspraak"} inert={tab !== "afspraak"}>
             <AppointmentDialog embedded actief={tab === "afspraak"} event={event} onClose={onClose} onSaved={onSavedAppointment} onPickerOpenChange={setPickerOpen} />
           </div>
           <div className="plan-pane" aria-hidden={tab !== "todo"} inert={tab !== "todo"}>
-            <TaskDialog embedded actief={tab === "todo"} task={task} onClose={onClose} onSaved={onSavedTask} onPickerOpenChange={setPickerOpen} />
+            <TaskDialog embedded actief={tab === "todo"} task={task} onClose={onClose} onSaved={onSavedTask} onDeleteTask={onDeleteTask} onTaskError={onTaskError} onPickerOpenChange={setPickerOpen} />
           </div>
         </div>
       </div>

@@ -346,7 +346,7 @@ export function AppointmentDialog({
                   event.preventDefault();
                   const current = normalizeTime(startTime);
                   if (!current) return;
-                  const next = addMinutes(current, event.key === "ArrowUp" ? -15 : 15);
+                  const next = addMinutes(current, event.key === "ArrowUp" ? 15 : -15);
                   setStartTime(next);
                   const end = normalizeTime(endTime);
                   if (!end || end <= next) setEndTime(addMinutes(next, 30));
@@ -384,7 +384,7 @@ export function AppointmentDialog({
                   event.preventDefault();
                   const current = normalizeTime(endTime);
                   if (!current) return;
-                  setEndTime(addMinutes(current, event.key === "ArrowUp" ? -15 : 15));
+                  setEndTime(addMinutes(current, event.key === "ArrowUp" ? 15 : -15));
                 }}
                 value={endTime}
                 onChange={(entry) => setEndTime(entry.target.value)}

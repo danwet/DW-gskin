@@ -21,6 +21,8 @@ export type Task = {
 };
 
 export type TaskInput = {
+  /** Optionele client-id, zodat de UI optimistisch kan tonen. */
+  id?: string;
   title: string;
   notes?: string;
   listId?: string;

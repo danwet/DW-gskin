@@ -67,6 +67,7 @@ export async function createTask(userId: string, input: TaskInput): Promise<Task
     .from("dw_tasks")
     .insert({
       user_id: userId,
+      ...(input.id ? { id: input.id } : {}),
       title: input.title.trim(),
       notes: input.notes ?? "",
       list_id: input.listId ?? "local",
@@ -176,4 +177,19 @@ export async function writeTaskSettings(userId: string, patch: Partial<TaskSetti
   if (patch.status !== undefined) rij.status = patch.status;
   const { error } = await supabase.from("dw_task_settings").upsert(rij, { onConflict: "user_id" });
   if (error) throw new Error(missing(error) ? SCHEMA_HINT : `To-do-instellingen opslaan mislukt: ${error.message}`);
+}
+
+export async function setTaskExternal(
+  userId: string,
+  id: string,
+  externalId: string,
+  externalListId: string,
+): Promise<void> {
+  const supabase = await dbClient();
+  const { error } = await supabase
+    .from("dw_tasks")
+    .update({ external_id: externalId, external_list_id: externalListId, provider: "google", updated_at: new Date().toISOString() })
+    .eq("user_id", userId)
+    .eq("id", id);
+  if (error && !missing(error)) throw new Error(`Koppeling aan Google-taak mislukt: ${error.message}`);
 }

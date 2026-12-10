@@ -36,6 +36,8 @@ export function TaskDialog({
   embedded = false,
   actief = true,
   onPickerOpenChange,
+  onDeleteTask,
+  onTaskError,
 }: {
   task?: Task | null;
   onClose: () => void;
@@ -44,6 +46,8 @@ export function TaskDialog({
   embedded?: boolean;
   actief?: boolean;
   onPickerOpenChange?: (open: boolean) => void;
+  onDeleteTask?: (id: string) => void;
+  onTaskError?: (message: string) => void;
 }) {
   const editing = Boolean(task);
   const [title, setTitle] = useState(task?.title ?? "");
@@ -63,53 +67,94 @@ export function TaskDialog({
 
   const hint = datum && tijd ? `${dagLabel(datum)} om ${tijd} in je dagplanning` : "";
 
-  const save = async () => {
-    if (busy) return;
+  const save = () => {
     if (!title.trim()) return setError("Geef de taak een titel.");
     if (dateText.trim() && !datum) return setError("Vul de datum in als dd / mm / jjjj.");
     if (timeText.trim() && !tijd) return setError("Vul een tijd in als 14:00.");
     if (tijd && !datum) return setError("Kies eerst een datum voor het tijdstip.");
-    setBusy(true);
     setError(null);
-    const payload = {
-      title: title.trim(),
+
+    const nu = new Date().toISOString();
+    const schoon = { title: title.trim(), notes, dueDate: datum, dueTime: tijd };
+
+    if (editing && task) {
+      // Optimistisch bijwerken; de server (en Google) volgt op de achtergrond.
+      const optimistisch: Task = { ...task, ...schoon, updatedAt: nu };
+      onSaved(optimistisch);
+      onClose();
+      void (async () => {
+        try {
+          const response = await fetch("/api/tasks", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...schoon, id: task.id }),
+          });
+          const data = (await response.json().catch(() => null)) as { task?: Task; error?: string } | null;
+          if (!response.ok || !data?.task) throw new Error(data?.error ?? "Opslaan mislukt.");
+          onSaved(data.task);
+        } catch {
+          onSaved(task);
+          onTaskError?.("Wijzigen mislukte; de taak is teruggezet.");
+        }
+      })();
+      return;
+    }
+
+    const id = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}`;
+    const optimistisch: Task = {
+      id,
+      title: schoon.title,
       notes,
+      listId: "",
+      listName: defaultListName,
       dueDate: datum,
       dueTime: tijd,
+      timeZone: "Europe/Amsterdam",
+      completed: false,
+      completedAt: null,
+      provider: "local",
+      externalId: null,
+      externalListId: null,
+      createdAt: nu,
+      updatedAt: nu,
     };
-    try {
-      const response = await fetch("/api/tasks", {
-        method: editing ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(editing ? { ...payload, id: task?.id } : { ...payload, listName: defaultListName }),
-      });
-      const data = (await response.json().catch(() => null)) as { task?: Task; error?: string } | null;
-      if (!response.ok || !data?.task) return setError(data?.error ?? "Opslaan mislukt.");
-      onSaved(data.task);
-      onClose();
-    } catch {
-      setError("Opslaan mislukt: geen verbinding.");
-    } finally {
-      setBusy(false);
-    }
+    onSaved(optimistisch);
+    onClose();
+    void (async () => {
+      try {
+        const response = await fetch("/api/tasks", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...schoon, id, listName: defaultListName }),
+        });
+        const data = (await response.json().catch(() => null)) as { task?: Task; error?: string } | null;
+        if (!response.ok || !data?.task) throw new Error(data?.error ?? "Opslaan mislukt.");
+        if (data.task.id !== id) onDeleteTask?.(id);
+        onSaved(data.task);
+      } catch {
+        onDeleteTask?.(id);
+        onTaskError?.("Taak opslaan mislukte; probeer het opnieuw.");
+      }
+    })();
   };
 
-  const remove = async () => {
-    if (!task || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const response = await fetch(`/api/tasks?id=${encodeURIComponent(task.id)}`, { method: "DELETE" });
-      if (!response.ok) {
-        const data = (await response.json().catch(() => null)) as { error?: string } | null;
-        return setError(data?.error ?? "Verwijderen mislukt.");
+  const remove = () => {
+    if (!task) return;
+    const origineel = task;
+    onDeleteTask?.(origineel.id);
+    onClose();
+    void (async () => {
+      try {
+        const response = await fetch(`/api/tasks?id=${encodeURIComponent(origineel.id)}`, { method: "DELETE" });
+        if (!response.ok) {
+          const data = (await response.json().catch(() => null)) as { error?: string } | null;
+          throw new Error(data?.error ?? "Verwijderen mislukt.");
+        }
+      } catch {
+        onSaved(origineel);
+        onTaskError?.("Verwijderen mislukte; de taak is teruggezet.");
       }
-      onClose();
-    } catch {
-      setError("Verwijderen mislukt: geen verbinding.");
-    } finally {
-      setBusy(false);
-    }
+    })();
   };
 
   const voet = (
@@ -197,7 +242,7 @@ export function TaskDialog({
                 if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
                 event.preventDefault();
                 const current = normalizeTime(timeText) ?? "12:00";
-                setTimeText(addMinutes(current, event.key === "ArrowUp" ? -15 : 15));
+                setTimeText(addMinutes(current, event.key === "ArrowUp" ? 15 : -15));
               }}
               onBlur={() => {
                 const normalized = normalizeTime(timeText);

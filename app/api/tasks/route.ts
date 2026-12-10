@@ -1,5 +1,7 @@
+import { after } from "next/server";
+
 import { sessionUser, unauthorized } from "@/lib/api-auth";
-import { createTask, deleteTask, getTask, listTasks, rolloverTasks, updateTask } from "@/lib/tasks/store";
+import { createTask, deleteTask, getTask, listTasks, rolloverTasks, setTaskExternal, updateTask } from "@/lib/tasks/store";
 import {
   createGoogleTask,
   deleteGoogleTask,
@@ -11,6 +13,8 @@ import {
 import type { TaskInput } from "@/lib/tasks/types";
 
 export const dynamic = "force-dynamic";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Taken van de gebruiker; eerst de 05:00-dagwissel en de Google-sync inhalen. */
 export async function GET() {
@@ -28,41 +32,37 @@ export async function GET() {
   }
 }
 
+/**
+ * Slaat de taak meteen lokaal op (dashboard update direct) en regelt Google op
+ * de achtergrond. Mislukt de Google-push, dan haalt de sync het later in.
+ */
 export async function POST(request: Request) {
   const user = await sessionUser();
   if (!user) return unauthorized();
   const body = (await request.json().catch(() => null)) as (TaskInput & { title?: string }) | null;
   if (!body?.title?.trim()) return Response.json({ error: "Geef de taak een titel." }, { status: 400 });
+  const id = typeof body.id === "string" && UUID.test(body.id) ? body.id : undefined;
   try {
     const settings = await readGoogleTaskSettings(user.id);
-    if (settings.status === "connected" && settings.provider === "google") {
-      const lijst = await ensureDefaultList(user.id);
-      if (!lijst.id) {
-        return Response.json(
-          { error: `Kan de Google Tasks-lijst niet ophalen${lijst.error ? `: ${lijst.error}` : "."}` },
-          { status: 502 },
-        );
-      }
-      const externalId = await createGoogleTask(user.id, lijst.id, {
-        title: body.title.trim(),
-        notes: body.notes ?? "",
-        dueDate: body.dueDate ?? null,
+    const viaGoogle = settings.status === "connected" && settings.provider === "google";
+    const task = await createTask(user.id, {
+      ...body,
+      id,
+      title: body.title,
+      provider: viaGoogle ? "google" : "local",
+    });
+    if (viaGoogle) {
+      after(async () => {
+        const lijst = await ensureDefaultList(user.id).catch(() => null);
+        if (!lijst?.id) return;
+        const externalId = await createGoogleTask(user.id, lijst.id, {
+          title: task.title,
+          notes: task.notes,
+          dueDate: task.dueDate,
+        }).catch(() => null);
+        if (externalId) await setTaskExternal(user.id, task.id, externalId, lijst.id).catch(() => undefined);
       });
-      if (!externalId) {
-        return Response.json({ error: "Naar Google Tasks schrijven mislukte. Probeer het opnieuw." }, { status: 502 });
-      }
-      const task = await createTask(user.id, {
-        ...body,
-        title: body.title,
-        provider: "google",
-        externalId,
-        externalListId: lijst.id,
-        listId: lijst.id,
-        listName: lijst.name,
-      });
-      return Response.json({ task });
     }
-    const task = await createTask(user.id, { ...body, title: body.title });
     return Response.json({ task });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Taak opslaan mislukt.";
@@ -123,7 +123,12 @@ export async function DELETE(request: Request) {
     if (bestaand?.provider === "google" && bestaand.externalId) {
       const settings = await readGoogleTaskSettings(user.id);
       const listId = bestaand.externalListId ?? settings.defaultListId;
-      if (listId) await deleteGoogleTask(user.id, listId, bestaand.externalId);
+      if (listId) {
+        const ok = await deleteGoogleTask(user.id, listId, bestaand.externalId);
+        if (!ok) {
+          return Response.json({ error: "Verwijderen bij Google mislukte. Probeer het opnieuw." }, { status: 502 });
+        }
+      }
     }
     await deleteTask(user.id, id);
     return Response.json({ ok: true });
