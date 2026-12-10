@@ -222,7 +222,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return <div id="app-inhoud" className="min-h-dvh w-full bg-[var(--bg)]" aria-busy="true" />;
   }
   if (settings.skin === "dashboard") return (
-    <div id="app-inhoud" className="atelier">
+    <div id="app-inhoud" className={`atelier${pathname === "/" ? " atelier-dashboard" : ""}`}>
       <header className={pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/instellingen" || pathname === "/scan" ? "atelier-kop-plak" : undefined}><nav aria-label="Hoofdnavigatie">
         <Link className="atelier-brand" href="/" aria-label="DW Focus">
           <span className="atelier-brand-merk" aria-hidden="true" />

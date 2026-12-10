@@ -973,6 +973,14 @@ html:not(.dark) .glas-balk {
   background-image: linear-gradient(90deg, #202026 0%, #29292f 58%, #1d1d23 100%);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
+/* Desktop-dashboard gebruikt hetzelfde antraciet-verloop als het mobiele
+   paneel achter het lipje. */
+@media (min-width: 1024px) {
+  .dark .atelier.atelier-dashboard {
+    background-color: #202026;
+    background-image: linear-gradient(90deg, #202026 0%, #29292f 58%, #1d1d23 100%);
+  }
+}
 
 /* Het lipje: de vorm zelf komt uit een svg (zie TodayView), hier alleen de
    schaduw. Die volgt de vorm van de tekening, inclusief de bochten. */
@@ -2265,8 +2273,9 @@ button.menubalk-tab {
 .atelier-rail .atelier-betaald-inhoud p {margin:0}
 .atelier-rail .atelier-rail-leeg {font-size:14px;color:var(--atelier-muted);margin-top:12px}
 /* Persoonlijke to-do's en geplande taken in de rechterkolom. */
-.atelier-rail .atelier-todo-kop {margin-top:32px}
+.atelier-rail .atelier-todo-kop {margin-top:22px}
 .atelier-rail .atelier-todos {margin-top:10px;display:flex;flex-direction:column;gap:2px}
+.atelier-rail .atelier-todos > * + * {margin-top:-10px}
 .atelier-rail .atelier-todo {display:grid;grid-template-columns:22px 1fr;align-items:center;gap:8px;padding:7px 0}
 .atelier-rail .atelier-todo-tekst {display:flex;flex-direction:column;gap:1px;min-width:0;padding:0;border:0;background:transparent;font:inherit;text-align:left;font-size:14px;color:inherit;cursor:pointer;overflow-wrap:anywhere}
 .atelier-rail .atelier-todo-tekst span {font-size:14px;font-weight:600;color:inherit}
@@ -2430,7 +2439,7 @@ button.menubalk-tab {
 .plan-slide {overflow:hidden}
 .plan-track {display:flex;align-items:stretch;transition:transform .3s ease-out;will-change:transform}
 .plan-pane {display:flex;width:100%;flex:0 0 100%;min-width:100%}
-.plan-form {display:flex;flex-direction:column;width:100%;min-height:0}
+.plan-form {display:flex;flex-direction:column;width:100%;min-height:0;padding-bottom:20px}
 .plan-form-velden {flex:1 1 auto;min-height:0}
 .atelier-map-placeholder {margin-top:8px;height:140px}
 
@@ -2475,6 +2484,29 @@ button.menubalk-tab {
 .weggewerkt-preview {max-width:302px;margin:0 auto;--atelier-line:#d8d9e1;--atelier-accent:#505887;--atelier-muted:#606578;color:#292b40}
 .dark .weggewerkt-preview {--atelier-line:#464853;--atelier-accent:#c2c7ee;--atelier-muted:#b8bac7;color:#ebebf4}
 .weggewerkt-preview>h2 {margin-top:0}
+/* Fraai kader om de Weggewerkt-preview (Instellingen). */
+.weggewerkt-kader {
+  --atelier-line:#d8d9e1;
+  max-width:348px;
+  margin:0 auto;
+  padding:22px;
+  overflow:hidden;
+  border:1px solid var(--atelier-line);
+  border-radius:18px;
+  background:color-mix(in srgb, #fff 55%, transparent);
+}
+.dark .weggewerkt-kader {--atelier-line:#464853;background:color-mix(in srgb, #fff 4%, transparent)}
+/* Het lijnenspel uit de rechterkolom, achter "Weggewerkt". */
+.weggewerkt-preview>h2 {position:relative;z-index:1}
+.weggewerkt-preview>h2::before {
+  content:"";position:absolute;z-index:-1;pointer-events:none;
+  top:-15px;bottom:-15px;left:100%;width:575px;
+  transform:translate(calc(-50% - 100px),2px);
+  background:url("/atelier-lijnen-oud.svg") left center/100% 100% no-repeat;
+  opacity:.45;
+  -webkit-mask-image:linear-gradient(to right,transparent 0%,#000 10%,#000 62%,transparent 72%);
+  mask-image:linear-gradient(to right,transparent 0%,#000 10%,#000 62%,transparent 72%);
+}
 
 /* Bestellingen in de rechterkolom: zelfde maat en ritme als agenda/te doen. */
 .bestelling-dot {display:flex;align-items:center;justify-content:center;width:8px;height:8px;margin-top:6px}
@@ -2482,8 +2514,8 @@ button.menubalk-tab {
 .bestelling-dot-vink {display:block;width:70%;height:70%;color:inherit}
 .bestelling-dot.is-afgeleverd {background:#fff;border:1px solid #c8cbd4;color:#292b40}
 .atelier-rail .bestellingen-lijst {margin-top:6px}
-.atelier-rail .bestellingen-lijst > * + * {margin-top:0}
-.atelier-rail .bestellingen-lijst > li {padding:8px 0;margin-top:0;margin-bottom:0}
+.atelier-rail .bestellingen-lijst > * + * {margin-top:-10px}
+.atelier-rail .bestellingen-lijst > li {padding:8px 0;margin-bottom:0}
 .atelier-rail .bestellingen-lijst button {gap:13px}
 
 

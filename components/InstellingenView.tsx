@@ -672,10 +672,12 @@ export function InstellingenView() {
       case "weggewerkt-keuze":
         return (
           <Scherm titel="Weggewerkt" onTerug={terug}>
-            <div className="atelier-rail weggewerkt-preview">
-              <WeggewerktKaart />
+            <div className="weggewerkt-kader">
+              <div className="atelier-rail weggewerkt-preview">
+                <WeggewerktKaart />
+              </div>
             </div>
-            <div className="mt-4">
+            <div style={{ marginTop: 50 }}>
               <Kaart>
                 <KeuzeRij label="Toon" gekozen={settings.toonWeggewerkt} onClick={() => updateSettings({ toonWeggewerkt: true })} />
                 <KeuzeRij label="Verberg" gekozen={!settings.toonWeggewerkt} onClick={() => updateSettings({ toonWeggewerkt: false })} />

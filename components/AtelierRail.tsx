@@ -297,7 +297,7 @@ export function AtelierRail({
       )}
 
       <div className="atelier-between atelier-todo-kop">
-        <h2>Te <span className="atelier-todo-woord">doen</span></h2>
+        <h2>Nog te <span className="atelier-todo-woord">doen</span></h2>
         <button type="button" className="atelier-round" onClick={() => openTaak(null)} aria-label="To-do toevoegen" title="To-do toevoegen">
           +
         </button>
