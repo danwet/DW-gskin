@@ -1164,16 +1164,18 @@ function TakenKoppeling() {
     defaultListId: string | null;
   } | null>(null);
   const [lists, setLists] = useState<{ id: string; title: string }[]>([]);
+  const [listsError, setListsError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let alive = true;
     void fetch("/api/tasks/settings", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
-      .then((data: { settings?: typeof settings; lists?: { id: string; title: string }[] } | null) => {
+      .then((data: { settings?: typeof settings; lists?: { id: string; title: string }[]; listsError?: string | null } | null) => {
         if (!alive || !data) return;
         setSettings(data.settings ?? null);
         setLists(data.lists ?? []);
+        setListsError(data.listsError ?? null);
       })
       .catch(() => undefined);
     return () => {
@@ -1219,6 +1221,10 @@ function TakenKoppeling() {
           pijl={false}
         />
       </Kaart>
+
+      {verbonden && listsError ? (
+        <p className="mt-3 text-[13px] leading-5 text-[var(--danger)]">{listsError}</p>
+      ) : null}
 
       {verbonden && lists.length > 0 ? (
         <div className="mt-4">

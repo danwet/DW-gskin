@@ -300,7 +300,7 @@ export function AtelierRail({
       </div>
       {takenFout ? <p className="atelier-rail-leeg">{takenFout}</p> : null}
       {lijstTaken.length === 0 ? (
-        <p className="atelier-rail-leeg">Geen openstaande to-do&rsquo;s</p>
+        <p className="atelier-rail-leeg">Niks te doen</p>
       ) : (
         <div className="atelier-todos">
           {zichtbareLijst.map((task) => (

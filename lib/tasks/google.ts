@@ -140,26 +140,36 @@ export async function clearTasksConnection(userId: string): Promise<void> {
   if (error) throw new Error(`Ontkoppelen mislukt: ${error.message}`);
 }
 
-export async function listTaskLists(userId: string): Promise<{ id: string; title: string }[]> {
+export async function listTaskLists(
+  userId: string,
+): Promise<{ lists: { id: string; title: string }[]; error: string | null }> {
   const token = await readTasksToken(userId);
-  if (!token) return [];
+  if (!token) return { lists: [], error: "Geen geldig Google-token. Koppel Google Tasks opnieuw." };
   const response = await fetch("https://tasks.googleapis.com/tasks/v1/users/@me/lists?maxResults=100", {
     headers: { Authorization: `Bearer ${token}` },
   });
-  if (!response.ok) return [];
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    return { lists: [], error: `${response.status} ${body.replace(/\s+/g, " ").slice(0, 200)}` };
+  }
   const data = (await response.json().catch(() => null)) as { items?: { id?: string; title?: string }[] } | null;
-  return (data?.items ?? [])
-    .filter((item): item is { id: string; title?: string } => Boolean(item.id))
-    .map((item) => ({ id: item.id, title: item.title ?? "Lijst" }));
+  return {
+    lists: (data?.items ?? [])
+      .filter((item): item is { id: string; title?: string } => Boolean(item.id))
+      .map((item) => ({ id: item.id, title: item.title ?? "Lijst" })),
+    error: null,
+  };
 }
 
 /** Zorgt dat er een standaardlijst is (pakt de eerste; "Mijn taken"). */
-export async function ensureDefaultList(userId: string): Promise<{ id: string; name: string } | null> {
+export async function ensureDefaultList(
+  userId: string,
+): Promise<{ id?: string; name?: string; error?: string }> {
   const settings = await readGoogleTaskSettings(userId);
-  if (settings.status !== "connected" || settings.provider !== "google") return null;
+  if (settings.status !== "connected" || settings.provider !== "google") return { error: "Geen Google Tasks-koppeling." };
   if (settings.defaultListId) return { id: settings.defaultListId, name: settings.defaultListName ?? "" };
-  const lists = await listTaskLists(userId);
-  if (!lists.length) return null;
+  const { lists, error } = await listTaskLists(userId);
+  if (!lists.length) return { error: error ?? "Geen takenlijsten gevonden." };
   await saveDefaultTaskList(userId, lists[0].id, lists[0].title).catch(() => undefined);
   return { id: lists[0].id, name: lists[0].title };
 }

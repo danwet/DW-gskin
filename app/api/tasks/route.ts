@@ -37,9 +37,9 @@ export async function POST(request: Request) {
     const settings = await readGoogleTaskSettings(user.id);
     if (settings.status === "connected" && settings.provider === "google") {
       const lijst = await ensureDefaultList(user.id);
-      if (!lijst) {
+      if (!lijst.id) {
         return Response.json(
-          { error: "Kan de Google Tasks-lijst niet ophalen. Controleer de koppeling." },
+          { error: `Kan de Google Tasks-lijst niet ophalen${lijst.error ? `: ${lijst.error}` : "."}` },
           { status: 502 },
         );
       }
