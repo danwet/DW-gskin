@@ -251,6 +251,23 @@ export function InboxGrid({
     vlak.scrollTo({ left: tabOrde.indexOf(activeTab) * stap, behavior: "smooth" });
   }, [activeTab, smalDashboard, loading, error, settings.skin]);
 
+  // scrollLeft blijft bij resizen in pixels staan, terwijl de panelen
+  // meeschalen. Lijn de gekozen lijst bij een breedtewijziging opnieuw uit.
+  useLayoutEffect(() => {
+    const vlak = desktopVlak.current;
+    if (!vlak || smalDashboard || loading || error) return;
+    let breedte = vlak.getBoundingClientRect().width;
+    const waarnemer = new ResizeObserver(() => {
+      const nieuw = vlak.getBoundingClientRect().width;
+      if (nieuw === breedte) return;
+      breedte = nieuw;
+      const stap = (vlak.scrollWidth - vlak.clientWidth) / (tabOrde.length - 1);
+      vlak.scrollLeft = tabOrde.indexOf(activeTab) * stap;
+    });
+    waarnemer.observe(vlak);
+    return () => waarnemer.disconnect();
+  }, [activeTab, smalDashboard, loading, error, settings.skin]);
+
   useEffect(() => {
     const vlak = desktopVlak.current;
     if (!vlak || smalDashboard || loading || error) return;
