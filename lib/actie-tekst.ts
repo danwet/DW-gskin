@@ -24,7 +24,12 @@ const BEVEILIGING =
  * het hele label uit leestekens bestaat).
  */
 export function schoneActie(tekst: string | null | undefined): string {
-  return (tekst ?? "").trim().replace(/\.$/, "");
+  const schoon = (tekst ?? "").trim().replace(/\.$/, "");
+  // "Beantwoord e-mail" zegt niet wát je moet doen; zo'n mail stelt een vraag.
+  if (/^(?:beantwoord|antwoord|reageer\s+op)\s+(?:de\s+|het\s+)?(?:e-?mail|mail|bericht|vraag)$/i.test(schoon)) {
+    return "Beantwoord vraag";
+  }
+  return schoon;
 }
 
 export function declareerTekst(item: MailAssessment): string | null {
