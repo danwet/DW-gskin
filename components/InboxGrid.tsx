@@ -335,61 +335,69 @@ export function InboxGrid({
     const vlak = desktopVlak.current;
     if (!vlak || smalDashboard) return;
 
-    let wiel: { richting: 1 | -1; doel: FocusTab; dx: number; geenDoel: boolean } | null = null;
-    let wielTimer = 0;
-    let wielPauze = 0;
-    let wielLaatste = 0;
+    let accum = 0;
+    let richting: 1 | -1 = 1;
+    let doel: FocusTab | null = null;
+    let idleTimer = 0;
     let wielAs: "x" | "y" | null = null;
     let wielAsTimer = 0;
     // Ruimte tussen de twee lijsten terwijl ze langs elkaar schuiven.
     const GAP = 10;
-    // Een Magic Mouse-veeg moet een stukje halen, maar niet overdreven veel.
-    const DREMPEL = 160;
+    // Totale veeg (inclusief natrap) die nodig is om te wisselen.
+    const DREMPEL = 80;
 
-    const doelVoor = (richting: 1 | -1): FocusTab | null => {
-      const index = tabOrde.indexOf(basisTab.current) + richting;
+    const doelVoor = (r: 1 | -1): FocusTab | null => {
+      const index = tabOrde.indexOf(basisTab.current) + r;
       return index >= 0 && index < tabOrde.length ? tabOrde[index] : null;
     };
     const stopAnimatie = () => {
       animatieRef.current?.stop();
       animatieRef.current = null;
     };
-    const zetDoel = (richting: 1 | -1): FocusTab | null => {
-      const doel = doelVoor(richting);
-      if (!doel) return null;
-      x.set(0);
-      setSleep({ tab: doel, top: 0, richting });
-      return doel;
+    const terugVeren = () => {
+      stopAnimatie();
+      animatieRef.current = animate(x, 0, {
+        duration: 0.16,
+        ease: [0.2, 0.8, 0.2, 1],
+        onComplete: () => {
+          animatieRef.current = null;
+          x.set(0);
+          setSleep(null);
+          bezigRef.current = false;
+        },
+      });
     };
-    const afronden = (doel: FocusTab, richting: 1 | -1, breedte: number, wisselen: boolean) => {
-      if (wisselen) {
-        basisTab.current = doel;
-        const doelPunt = richting === 1 ? -(breedte + GAP) : breedte + GAP;
-        stopAnimatie();
-        animatieRef.current = animate(x, doelPunt, {
-          duration: 0.22,
-          ease: [0.2, 0.8, 0.2, 1],
-          onComplete: () => {
-            animatieRef.current = null;
-            afgerondeVeeg.current = doel;
-            setActiveTab(doel);
-            setSleep(null);
-            bezigRef.current = false;
-          },
-        });
-      } else {
-        stopAnimatie();
-        animatieRef.current = animate(x, 0, {
-          duration: 0.13,
-          ease: [0.2, 0.8, 0.2, 1],
-          onComplete: () => {
-            animatieRef.current = null;
-            x.set(0);
-            setSleep(null);
-            bezigRef.current = false;
-          },
-        });
+
+    // Eén beslissing per gebeuren: pas als de hele veeg (incl. natrap) stilvalt.
+    const eindig = () => {
+      const totaal = Math.abs(accum);
+      const r = richting;
+      const d = doel;
+      accum = 0;
+      doel = null;
+      if (!d) {
+        terugVeren();
+        return;
       }
+      if (totaal < DREMPEL) {
+        terugVeren();
+        return;
+      }
+      const breedte = vlak.clientWidth;
+      basisTab.current = d;
+      const doelPunt = r === 1 ? -(breedte + GAP) : breedte + GAP;
+      stopAnimatie();
+      animatieRef.current = animate(x, doelPunt, {
+        duration: 0.22,
+        ease: [0.2, 0.8, 0.2, 1],
+        onComplete: () => {
+          animatieRef.current = null;
+          afgerondeVeeg.current = d;
+          setActiveTab(d);
+          setSleep(null);
+          bezigRef.current = false;
+        },
+      });
     };
 
     const wielBeweging = (event: WheelEvent) => {
@@ -406,69 +414,28 @@ export function InboxGrid({
       window.clearTimeout(wielAsTimer);
       wielAsTimer = window.setTimeout(() => {
         wielAs = null;
-      }, 180);
-      if (wielAs === "y") return;
+      }, 150);
+      if (wielAs !== "x") return;
       event.preventDefault();
-      if (ax < 1 && !wiel) return;
-      const abs = ax;
-      if (wielPauze) {
-        // Tijdens de cooldown herken je een echt nieuwe veeg aan een duidelijk
-        // oplopende delta; uitdovende momentum wordt ingeslikt (en verlengt de
-        // cooldown), zodat één harde veeg niet dubbel telt.
-        if (abs >= 24 && abs > wielLaatste * 1.5) {
-          window.clearTimeout(wielPauze);
-          wielPauze = 0;
-        } else {
-          wielLaatste = abs;
-          window.clearTimeout(wielPauze);
-          wielPauze = window.setTimeout(() => {
-            wielPauze = 0;
-            wielLaatste = 0;
-          }, 180);
-          return;
-        }
-      }
-      wielLaatste = abs;
-      if (!wiel) {
-        stopAnimatie();
-        const richting: 1 | -1 = dx < 0 ? 1 : -1;
-        const doel = zetDoel(richting);
-        wiel = { richting, doel: doel ?? basisTab.current, dx: 0, geenDoel: !doel };
+      if (!doel) {
+        richting = dx < 0 ? 1 : -1;
+        doel = doelVoor(richting);
+        if (doel) setSleep({ tab: doel, top: 0, richting });
         bezigRef.current = true;
       }
-      wiel.dx += dx;
+      accum += dx;
       const breedte = vlak.clientWidth;
-      let waarde = wiel.richting === 1 ? Math.min(0, wiel.dx) : Math.max(0, wiel.dx);
-      if (Math.abs(waarde) > breedte) waarde = wiel.richting === 1 ? -breedte : breedte;
-      if (wiel.geenDoel) waarde = 0;
+      let waarde = richting === 1 ? Math.min(0, accum) : Math.max(0, accum);
+      if (Math.abs(waarde) > breedte) waarde = richting === 1 ? -breedte : breedte;
+      if (!doel) waarde = 0;
       x.set(waarde);
-      window.clearTimeout(wielTimer);
-      if (!wiel.geenDoel && Math.abs(waarde) >= DREMPEL) {
-        const huidige = wiel;
-        wiel = null;
-        afronden(huidige.doel, huidige.richting, breedte, true);
-        window.clearTimeout(wielPauze);
-        wielPauze = window.setTimeout(() => {
-          wielPauze = 0;
-        }, 180);
-      } else {
-        wielTimer = window.setTimeout(() => {
-          const huidige = wiel;
-          wiel = null;
-          if (!huidige) return;
-          afronden(huidige.doel, huidige.richting, breedte, false);
-          window.clearTimeout(wielPauze);
-          wielPauze = window.setTimeout(() => {
-            wielPauze = 0;
-          }, 180);
-        }, 140);
-      }
+      window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(eindig, 110);
     };
 
     vlak.addEventListener("wheel", wielBeweging, { passive: false });
     return () => {
-      window.clearTimeout(wielTimer);
-      window.clearTimeout(wielPauze);
+      window.clearTimeout(idleTimer);
       window.clearTimeout(wielAsTimer);
       stopAnimatie();
       bezigRef.current = false;
