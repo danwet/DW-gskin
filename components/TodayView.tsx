@@ -584,8 +584,8 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         // De verticale correctie zit in de motion-transform: een class met
         // -translate-y-1/2 wordt door framer-motion overschreven, waardoor het
         // lipje onder het midden hing.
-        style={{ x: lipX, y: "-50%" }}
-        className="fixed top-1/2 right-0 z-50 touch-pan-y lg:hidden"
+        style={{ x: lipX, y: "-50%", top: "calc(50% + env(safe-area-inset-top) / 2)" }}
+        className="fixed right-0 z-50 touch-pan-y lg:hidden"
       >
         {lipjeKnoppen(zijbalkOpen)}
       </motion.button>
@@ -620,8 +620,8 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
             event.preventDefault();
             event.stopPropagation();
           }}
-          style={{ x: paneelX, y: "-50%", pointerEvents: zijbalkOpen ? "auto" : "none" }}
-          className={`zijvlak donker-paneel dark fixed top-1/2 right-0 z-40 flex max-h-[calc(100dvh-2.5rem)] w-[82.5vw] max-w-[339px] touch-pan-y flex-col rounded-l-[22px] ${
+          style={{ x: paneelX, y: "-50%", top: "calc(50% + env(safe-area-inset-top) / 2)", pointerEvents: zijbalkOpen ? "auto" : "none" }}
+          className={`zijvlak donker-paneel dark fixed right-0 z-40 flex max-h-[calc(100dvh-2.5rem)] w-[82.5vw] max-w-[339px] touch-pan-y flex-col rounded-l-[22px] ${
             settings.skin === "dashboard" ? "" : "[&_h2]:!mt-5 [&_h2]:!text-[19px] [&_h2:first-of-type]:!mt-0 [&_p]:!text-[14px] [&_p:first-child]:!text-[13px]"
           }`}
         >
