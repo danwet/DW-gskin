@@ -21,6 +21,7 @@ type Row = {
   external_list_id: string | null;
   created_at: string;
   updated_at: string;
+  sort_order: number | null;
 };
 
 const missing = (error: { message?: string; code?: string } | null) =>
@@ -43,6 +44,7 @@ function toTask(row: Row): Task {
     externalListId: row.external_list_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    sortOrder: row.sort_order ?? null,
   };
 }
 
@@ -95,7 +97,7 @@ export async function getTask(userId: string, id: string): Promise<Task | null> 
 export async function updateTask(
   userId: string,
   id: string,
-  patch: Partial<Pick<Task, "title" | "notes" | "listId" | "listName" | "dueDate" | "dueTime" | "timeZone" | "completed">>,
+  patch: Partial<Pick<Task, "title" | "notes" | "listId" | "listName" | "dueDate" | "dueTime" | "timeZone" | "completed" | "sortOrder">>,
 ): Promise<Task> {
   const supabase = await dbClient();
   const rij: Record<string, unknown> = { updated_at: new Date().toISOString() };
@@ -110,6 +112,7 @@ export async function updateTask(
     rij.completed = patch.completed;
     rij.completed_at = patch.completed ? new Date().toISOString() : null;
   }
+  if (patch.sortOrder !== undefined) rij.sort_order = patch.sortOrder;
   const { data, error } = await supabase
     .from("dw_tasks")
     .update(rij)
@@ -125,6 +128,20 @@ export async function deleteTask(userId: string, id: string): Promise<void> {
   const supabase = await dbClient();
   const { error } = await supabase.from("dw_tasks").delete().eq("user_id", userId).eq("id", id);
   if (error) throw new Error(missing(error) ? SCHEMA_HINT : `Taak verwijderen mislukt: ${error.message}`);
+}
+
+/** Bewaart de handmatige volgorde: sort_order = positie in de lijst. */
+export async function reorderTasks(userId: string, ids: string[]): Promise<void> {
+  const supabase = await dbClient();
+  await Promise.all(
+    ids.map((id, index) =>
+      supabase
+        .from("dw_tasks")
+        .update({ sort_order: index, updated_at: new Date().toISOString() })
+        .eq("user_id", userId)
+        .eq("id", id),
+    ),
+  );
 }
 
 /**

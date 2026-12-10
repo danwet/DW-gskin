@@ -117,6 +117,7 @@ export function TaskDialog({
       externalListId: null,
       createdAt: nu,
       updatedAt: nu,
+      sortOrder: null,
     };
     onSaved(optimistisch);
     onClose();

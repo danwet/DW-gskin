@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { motion } from "framer-motion";
+import { motion, Reorder } from "framer-motion";
 import { useApp } from "./AppProvider";
 import { PlanDialog } from "./PlanDialog";
 import { ShipmentsPanel } from "./ShipmentsPanel";
@@ -18,12 +18,16 @@ const minutenVanTijd = (tijd?: string | null) => {
   return match ? Number(match[1]) * 60 + Number(match[2]) : 0;
 };
 
-/** Sorteer: gedateerd eerst (vroegste datum), daarna ongedateerd. */
+/** Sorteer: afgevinkt onderaan; daarbinnen de handmatige volgorde. */
 function sorteerTaken(taken: Task[]): Task[] {
   return [...taken].sort((a, b) => {
     // Afgevinkte taken blijven tot de 05:00-wissel in beeld, maar zakken naar
     // onderen zodat de open taken bovenaan staan.
     if (a.completed !== b.completed) return a.completed ? 1 : -1;
+    // Handmatige volgorde (na slepen). Wie nog geen positie heeft, valt terug.
+    const ao = a.sortOrder ?? Number.MAX_SAFE_INTEGER;
+    const bo = b.sortOrder ?? Number.MAX_SAFE_INTEGER;
+    if (ao !== bo) return ao - bo;
     if (a.dueDate && b.dueDate) {
       if (a.dueDate !== b.dueDate) return a.dueDate < b.dueDate ? -1 : 1;
       return minutenVanTijd(a.dueTime) - minutenVanTijd(b.dueTime);
@@ -244,6 +248,21 @@ export function AtelierRail({
 
   const zichtbareLijst = toonAlle ? lijstTaken : lijstTaken.slice(0, 6);
 
+  // Na slepen: nieuwe volgorde lokaal zetten en op de server bewaren.
+  const herorden = (nieuw: Task[]) => {
+    setTaken((huidig) =>
+      huidig.map((taak) => {
+        const positie = nieuw.findIndex((t) => t.id === taak.id);
+        return positie === -1 ? taak : { ...taak, sortOrder: positie };
+      }),
+    );
+    void fetch("/api/tasks", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ order: nieuw.map((t) => t.id) }),
+    }).catch(() => undefined);
+  };
+
   // Meet de tijdlijn per dag: van het eerste balletje tot de laatste regel,
   // achter de balletjes die de lijn afdekken. Eén item = geen lijn.
   useEffect(() => {
@@ -315,10 +334,13 @@ export function AtelierRail({
       {lijstTaken.length === 0 ? (
         <p className="atelier-rail-leeg">Niks te doen</p>
       ) : (
-        <div className="atelier-todos">
+        <>
+        <Reorder.Group axis="y" as="div" values={zichtbareLijst} onReorder={herorden} className="atelier-todos">
           {zichtbareLijst.map((task) => (
-            <motion.div
+            <Reorder.Item
               key={task.id}
+              as="div"
+              value={task}
               layout
               transition={{ layout: { duration: 0.28, ease: [0.2, 0.8, 0.2, 1] } }}
               className={"atelier-todo" + (task.completed ? " is-klaar" : "")}
@@ -330,14 +352,15 @@ export function AtelierRail({
                   <small>{dagLabel(task.dueDate, vandaagDag)}{task.dueTime ? ` · ${task.dueTime}` : ""}</small>
                 ) : null}
               </button>
-            </motion.div>
+            </Reorder.Item>
           ))}
-          {lijstTaken.length > 6 && !toonAlle ? (
-            <button type="button" className="atelier-toon-alles" onClick={() => setToonAlle(true)}>
-              Toon alle ({lijstTaken.length})
-            </button>
-          ) : null}
-        </div>
+        </Reorder.Group>
+        {lijstTaken.length > 6 && !toonAlle ? (
+          <button type="button" className="atelier-toon-alles" onClick={() => setToonAlle(true)}>
+            Toon alle ({lijstTaken.length})
+          </button>
+        ) : null}
+        </>
       )}
 
       <ShipmentsPanel items={items} leegVerbergen />

@@ -18,6 +18,8 @@ export type Task = {
   externalListId: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Handmatige volgorde in "Nog te doen" (kleiner = hoger). null = nog niet gesleept. */
+  sortOrder: number | null;
 };
 
 export type TaskInput = {

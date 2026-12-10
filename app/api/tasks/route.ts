@@ -1,7 +1,7 @@
 import { after } from "next/server";
 
 import { sessionUser, unauthorized } from "@/lib/api-auth";
-import { createTask, deleteTask, getTask, listTasks, rolloverTasks, setTaskExternal, updateTask } from "@/lib/tasks/store";
+import { createTask, deleteTask, getTask, listTasks, reorderTasks, rolloverTasks, setTaskExternal, updateTask } from "@/lib/tasks/store";
 import {
   createGoogleTask,
   deleteGoogleTask,
@@ -119,6 +119,24 @@ export async function PATCH(request: Request) {
     return Response.json({ task });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Taak wijzigen mislukt.";
+    return Response.json({ error: message }, { status: 503 });
+  }
+}
+
+/** Bewaart de volgorde van "Nog te doen" na het slepen. */
+export async function PUT(request: Request) {
+  const user = await sessionUser();
+  if (!user) return unauthorized();
+  const body = (await request.json().catch(() => null)) as { order?: unknown } | null;
+  const order = Array.isArray(body?.order)
+    ? body.order.filter((id): id is string => typeof id === "string")
+    : null;
+  if (!order) return Response.json({ error: "Ongeldige volgorde." }, { status: 400 });
+  try {
+    await reorderTasks(user.id, order);
+    return Response.json({ ok: true });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Volgorde opslaan mislukt.";
     return Response.json({ error: message }, { status: 503 });
   }
 }
