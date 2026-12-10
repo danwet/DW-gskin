@@ -22,3 +22,11 @@ letterlijk zeggen in plaats van het als opgelost te brengen.
 - Niet pushen zonder dat de gebruiker "push" zegt.
 - Niet na elke bewerking een build met commit draaien; de gebruiker bepaalt dat.
 - De dev-server niet herstarten tenzij hij vastloopt.
+
+## KEIHARDE INSTRUCTIE — NOOIT OVERTREDEN
+
+**ALTIJD LUISTEREN NAAR DE OPDRACHTGEVER. GEEN OPDRACHTEN NEGEREN.**
+
+Een expliciete opdracht wordt letterlijk uitgevoerd. Niet herinterpreteren, niet
+stilzwijgend iets anders doen, niet negeren. Bij onduidelijkheid: eerst vragen —
+maar nooit een opdracht naast je neerleggen.
