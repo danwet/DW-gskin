@@ -328,7 +328,7 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
     const el = lijstRef.current?.querySelector<HTMLElement>(`[data-cid="${CSS.escape(open)}"]`);
     if (!el) return;
     const timer = window.setTimeout(() => {
-      el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      el.scrollIntoView({ block: "start", behavior: "smooth" });
     }, 80);
     return () => window.clearTimeout(timer);
   }, [open]);
