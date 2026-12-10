@@ -458,7 +458,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         const tabBasis = basislijn(tabKnop);
         const dagBasis = basislijn(dag);
         if (tabBasis != null && dagBasis != null) {
-          events.style.marginTop = `${Math.round(tabBasis - dagBasis)}px`;
+          events.style.marginTop = `${Math.round(tabBasis - dagBasis + 18)}px`;
         }
       }
     };
