@@ -1755,15 +1755,12 @@ button.menubalk-tab {
   .atelier-desktop-vlak {flex:1;min-height:0;display:flex;flex-direction:column}
   /* De twee kolommen blijven naast elkaar staan. */
   .atelier>main>.pagina-vak:has(.atelier-columns)>.atelier-columns {flex:1;min-height:0;display:grid}
-  .atelier-desktop-vlak {display:flex;flex-direction:column}
-  /* Desktop-focus als pager: geen native scroll, de verschuiving loopt via
-     framer-motion. De twee lijsten liggen naast elkaar in een meeschuivende
-     pagina; het veegvenster knipt wat buiten de kolom valt. */
-  .atelier-desktop-vlak>.atelier-tabs {flex:none;width:100%;position:relative;z-index:1;overflow:visible}
-  .atelier-desktop-veegvenster {position:relative;overflow:hidden;flex:1;min-height:0;display:flex;flex-direction:column}
-  .atelier-desktop-veegpagina {position:relative;display:flex;flex:1;min-height:0}
-  .atelier-desktop-veegpagina>.atelier-desktop-paneel {width:100%;flex:0 0 100%;min-height:0;display:flex;flex-direction:column}
-  .atelier-desktop-veegpagina>.atelier-desktop-paneel.is-sleep {position:absolute;top:0;bottom:0}
+  .atelier-desktop-vlak {display:grid;grid-template-columns:repeat(4,100%);grid-template-rows:auto minmax(0,1fr);
+    overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;overscroll-behavior-x:none;scrollbar-width:none}
+  .atelier-desktop-vlak::-webkit-scrollbar {display:none}
+  .atelier-desktop-vlak>.atelier-tabs {grid-column:1/-1;width:25%;position:sticky;left:0;z-index:1;overflow:clip}
+  .atelier-desktop-paneel {grid-row:2;min-height:0;min-width:0;display:flex;flex-direction:column;
+    scroll-snap-align:start;scroll-snap-stop:always}
   .atelier-desktop-paneel>.atelier-list {position:relative;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;transform:translateZ(0)}
   .atelier-desktop-paneel>.atelier-list:not(:has(.atelier-detail))::before {content:"";display:block;height:2px}
   .atelier-desktop-paneel>.atelier-list::after {content:"";position:absolute;top:100%;left:0;width:1px;height:2px;pointer-events:none}
