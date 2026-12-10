@@ -248,6 +248,7 @@ export function InboxGrid({
   const kiesTab = (id: FocusTab) => {
     animatieRef.current?.stop();
     animatieRef.current = null;
+    afgerondeVeeg.current = null;
     basisTab.current = id;
     bezigRef.current = false;
     x.set(0);
@@ -284,9 +285,8 @@ export function InboxGrid({
     const teken = () => {
       if (!maten.length) return;
       const index = tabOrde.indexOf(activeTab);
-      // Desktop: de streep volgt simpelweg de actieve tab (geen scroll meer).
-      // Mobiel: de streep schuift mee met de veeg.
-      const positie = smalDashboard ? index - x.get() / (lijstEl?.clientWidth || 1) : index;
+      const breedte = smalDashboard ? lijstEl?.clientWidth : vlak.clientWidth + 10;
+      const positie = index - x.get() / (breedte || 1);
       const begrensd = Math.max(0, Math.min(maten.length - 1, positie));
       const begin = Math.floor(begrensd);
       const van = maten[begin];
@@ -303,7 +303,7 @@ export function InboxGrid({
     const wijzigingen = new ResizeObserver(meet);
     wijzigingen.observe(rij);
     knoppen.forEach(knop => wijzigingen.observe(knop));
-    const stop = smalDashboard ? x.on("change", teken) : undefined;
+    const stop = x.on("change", teken);
     return () => {
       stop?.();
       wijzigingen.disconnect();
@@ -328,120 +328,94 @@ export function InboxGrid({
   // zodra er een nieuwe veeg begint.
   const animatieRef = useRef<{ stop: () => void } | null>(null);
 
-  // Desktop: Magic Mouse / trackpad horizontaal scrollen veegt tussen de
-  // focuslijsten. Geen native scroll of scroll-snap — wij sturen de verschuiving
-  // zelf met `x`, precies zoals de mobiele veeg (die werkt).
+  // WheelEvent heeft geen loslaatmoment. Neem per reeks één beslissing en
+  // gebruik de resterende momentum-events alleen om het einde te herkennen.
   useEffect(() => {
     const vlak = desktopVlak.current;
-    if (!vlak || smalDashboard) return;
+    if (!vlak || smalDashboard || loading || error) return;
+    let afstand = 0;
+    let gekozen = false;
+    let as: "x" | "y" | null = null;
+    let laatsteTijd = -Infinity;
+    let timer = 0;
+    let richting = 0;
 
-    let accum = 0;
-    let richting: 1 | -1 = 1;
-    let doel: FocusTab | null = null;
-    let idleTimer = 0;
-    let wielAs: "x" | "y" | null = null;
-    let wielAsTimer = 0;
-    // Ruimte tussen de twee lijsten terwijl ze langs elkaar schuiven.
-    const GAP = 10;
-    // Totale veeg (inclusief natrap) die nodig is om te wisselen.
-    const DREMPEL = 80;
-
-    const doelVoor = (r: 1 | -1): FocusTab | null => {
-      const index = tabOrde.indexOf(basisTab.current) + r;
-      return index >= 0 && index < tabOrde.length ? tabOrde[index] : null;
+    const terug = () => {
+      animatieRef.current?.stop();
+      animatieRef.current = animate(x, 0, {
+        duration: 0.13,
+        onComplete: () => {
+          setSleep(null);
+          bezigRef.current = false;
+          animatieRef.current = null;
+        },
+      });
     };
-    const stopAnimatie = () => {
+    const veeg = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey || event.defaultPrevented) return;
+      if (!event.deltaX && !event.deltaY) return;
+      if (event.timeStamp - laatsteTijd > 200) {
+        as = null;
+        gekozen = false;
+        richting = 0;
+        afstand = 0;
+      }
+      laatsteTijd = event.timeStamp;
+      as ??= Math.abs(event.deltaX) > 1.2 * Math.abs(event.deltaY) ? "x" : "y";
+      if (as === "y") return;
+      event.preventDefault();
+      if (gekozen || (animatieRef.current && afgerondeVeeg.current)) return;
+
+      window.clearTimeout(timer);
       animatieRef.current?.stop();
       animatieRef.current = null;
-    };
-    const terugVeren = () => {
-      stopAnimatie();
-      animatieRef.current = animate(x, 0, {
-        duration: 0.16,
-        ease: [0.2, 0.8, 0.2, 1],
-        onComplete: () => {
-          animatieRef.current = null;
-          x.set(0);
-          setSleep(null);
-          bezigRef.current = false;
-        },
-      });
-    };
-
-    // Eén beslissing per gebeuren: pas als de hele veeg (incl. natrap) stilvalt.
-    const eindig = () => {
-      const totaal = Math.abs(accum);
-      const r = richting;
-      const d = doel;
-      accum = 0;
-      doel = null;
-      if (!d) {
-        terugVeren();
-        return;
+      const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? vlak.clientWidth : 1;
+      afstand += event.deltaX * factor;
+      const stap = afstand < 0 ? -1 : 1;
+      const doel = tabOrde[tabOrde.indexOf(basisTab.current) + stap];
+      if (richting !== stap) {
+        richting = stap;
+        setSleep(doel ? { tab: doel, top: 0, richting: stap } : null);
       }
-      if (totaal < DREMPEL) {
-        terugVeren();
-        return;
-      }
-      const breedte = vlak.clientWidth;
-      basisTab.current = d;
-      const doelPunt = r === 1 ? -(breedte + GAP) : breedte + GAP;
-      stopAnimatie();
-      animatieRef.current = animate(x, doelPunt, {
-        duration: 0.22,
-        ease: [0.2, 0.8, 0.2, 1],
-        onComplete: () => {
-          animatieRef.current = null;
-          afgerondeVeeg.current = d;
-          setActiveTab(d);
-          setSleep(null);
-          bezigRef.current = false;
-        },
-      });
-    };
-
-    const wielBeweging = (event: WheelEvent) => {
-      if (event.ctrlKey || event.metaKey || event.defaultPrevented) return;
-      const doelElement = event.target as Element | null;
-      if (!doelElement || !vlak.contains(doelElement)) return;
-      const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? vlak.clientHeight : 1;
-      const dx = -event.deltaX * factor;
-      const dy = -event.deltaY * factor;
-      const ax = Math.abs(dx);
-      const ay = Math.abs(dy);
-      if (ax < 1 && ay < 1) return;
-      if (!wielAs) wielAs = ax > ay * 1.2 ? "x" : "y";
-      window.clearTimeout(wielAsTimer);
-      wielAsTimer = window.setTimeout(() => {
-        wielAs = null;
-      }, 150);
-      if (wielAs !== "x") return;
-      event.preventDefault();
       if (!doel) {
-        richting = dx < 0 ? 1 : -1;
-        doel = doelVoor(richting);
-        if (doel) setSleep({ tab: doel, top: 0, richting });
-        bezigRef.current = true;
+        afstand = 0;
+        x.set(0);
+        return;
       }
-      accum += dx;
-      const breedte = vlak.clientWidth;
-      let waarde = richting === 1 ? Math.min(0, accum) : Math.max(0, accum);
-      if (Math.abs(waarde) > breedte) waarde = richting === 1 ? -breedte : breedte;
-      if (!doel) waarde = 0;
-      x.set(waarde);
-      window.clearTimeout(idleTimer);
-      idleTimer = window.setTimeout(eindig, 110);
+      bezigRef.current = true;
+      const breedte = vlak.clientWidth + 10;
+      x.set(-stap * Math.min(Math.abs(afstand), breedte));
+      if (Math.abs(afstand) < 80) {
+        timer = window.setTimeout(() => {
+          gekozen = true;
+          terug();
+        }, 200);
+        return;
+      }
+      gekozen = true;
+      afgerondeVeeg.current = doel;
+      animatieRef.current = animate(x, -stap * breedte, {
+        duration: 0.18,
+        ease: [0.2, 0.8, 0.2, 1],
+        onComplete: () => {
+          basisTab.current = doel;
+          setActiveTab(doel);
+          setSleep(null);
+          bezigRef.current = false;
+          animatieRef.current = null;
+        },
+      });
     };
-
-    vlak.addEventListener("wheel", wielBeweging, { passive: false });
+    vlak.addEventListener("wheel", veeg, { passive: false });
     return () => {
-      window.clearTimeout(idleTimer);
-      window.clearTimeout(wielAsTimer);
-      stopAnimatie();
+      window.clearTimeout(timer);
+      vlak.removeEventListener("wheel", veeg);
+      animatieRef.current?.stop();
+      animatieRef.current = null;
+      afgerondeVeeg.current = null;
       bezigRef.current = false;
-      vlak.removeEventListener("wheel", wielBeweging);
     };
-  }, [smalDashboard, settings.skin]);
+  }, [smalDashboard, settings.skin, loading, error, x]);
 
   useEffect(() => {
     const media = window.matchMedia("(max-width: 767px)");
@@ -1125,9 +1099,9 @@ export function InboxGrid({
           {loading ? <p className="atelier-laden"><span>Berichten laden…</span></p> : error ? <p role="alert" className="atelier-laden"><span>{error}</span></p> : (
             <div className="atelier-desktop-veegvenster">
               <motion.div style={{ x }} className="atelier-desktop-veegpagina">
-                <div className="atelier-desktop-paneel">{atelierPaneel(activeTab, true)}</div>
+                <div key={activeTab} className="atelier-desktop-paneel">{atelierPaneel(activeTab, true)}</div>
                 {sleep ? (
-                  <div className="atelier-desktop-paneel is-sleep" style={{ left: sleep.richting === 1 ? "calc(100% + 10px)" : "calc(-100% - 10px)" }}>
+                  <div key={sleep.tab} inert className="atelier-desktop-paneel is-sleep" style={{ left: sleep.richting === 1 ? "calc(100% + 10px)" : "calc(-100% - 10px)" }}>
                     {atelierPaneel(sleep.tab, true)}
                   </div>
                 ) : null}
