@@ -294,10 +294,7 @@ export function ShipmentsPanel({
                 }
                 className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
               >
-              <span
-                className={"bestelling-dot shrink-0 rounded-full" + (afgeleverd ? " is-afgeleverd" : "")}
-                style={afgeleverd ? undefined : { background: statusColor(s.status) }}
-              >
+              <span className="bestelling-dot shrink-0 rounded-full">
                 {afgeleverd ? (
                   <svg className="bestelling-dot-vink" viewBox="0 0 12 12" aria-hidden="true">
                     <path

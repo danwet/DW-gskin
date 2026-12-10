@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { MailAssessment } from "@/lib/agent/types";
 import { AtelierDetail, partUrl, type MailPart } from "./AtelierDetail";
 import { snoozeUntil } from "@/lib/settings";
+import { startOfLogicalDay } from "@/lib/day-boundary";
 import { betaalTekst, declareerTekst, heeftGeenActie, informatieLabel, schoneActie, veiligheidsActie } from "@/lib/actie-tekst";
 import { cardTier } from "@/lib/agent/focus-tab";
 import { haalHandtekening, handtekeningUitCache } from "@/lib/handtekening";
@@ -296,7 +297,8 @@ function snoozeTierVoor(item: MailAssessment): "later" | "info" {
 function deadlineLabel(value:string) {
   const date = new Date(value.slice(0,10) + "T12:00:00");
   if (!Number.isFinite(date.getTime())) return value;
-  const today = new Date();
+  // "Vandaag" volgt de 05:00-dagwissel, niet middernacht.
+  const today = startOfLogicalDay();
   today.setHours(12,0,0,0);
   const dagen = Math.round((today.getTime()-date.getTime()) / 86400000);
   // Vanaf drie dagen voor de deadline telt de kaart af; daar voorbij toont hij
@@ -395,7 +397,8 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
     const ongelezen = ongelezenIds.includes(item.conversationId);
     const concept = Boolean(item.draftReply?.trim()) && !item.sentAt;
     const statusTekst = statusFor ? statusFor(item) : (declareerTekst(item) ?? veiligheidsActie(item) ?? betaalTekst(item) ?? (heeftGeenActie(item) ? informatieLabel(item) : (schoneActie(item.nextAction) || "Ter informatie")));
-    const deadlineTekst = item.deadline ? deadlineLabel(item.deadline) : "";
+    // Een waarschuwing is altijd urgent: de pill springt op "Vandaag".
+    const deadlineTekst = item.deadline ? deadlineLabel(item.deadline) : statusTekst === "Waarschuwing" ? "Vandaag" : "";
     const deadlineDringend = deadlineTekst === "Vandaag" || deadlineTekst === "Binnen 1 dag" || deadlineTekst.endsWith("te laat");
     return <motion.article key={item.conversationId} data-cid={item.conversationId} layout="position" initial={false}
       exit={{opacity:0,height:0,marginBottom:0,overflow:"hidden"}}
@@ -414,7 +417,7 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
       {ongelezen ? <span className="atelier-ongelezen-stip" title="Ongelezen" aria-hidden="true" /> : null}
       <span className="atelier-copy">{afzenderKop ? <><small className="atelier-kop-datum">{ontvangenLabel(item.receivedAt)}</small><strong>{item.from}</strong></> : <><small>{item.from}</small><span className="atelier-actie"><strong>{statusTekst}</strong>{concept ? <small className="atelier-badge">Concept</small> : null}</span></>}<span>{item.shortSubject || item.subject}</span></span><span className="atelier-status">
       {afzenderKop ? <><small className="atelier-kop-status">{statusTekst}</small>{concept ? <small className="atelier-badge">Concept</small> : null}</> : null}
-      {toonDeadline && item.deadline && <small className={"atelier-deadline-pill" + (deadlineDringend ? " atelier-late" : "")}>{deadlineTekst}</small>}</span><span aria-hidden="true" className="atelier-chevron"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6.5 8 10.5 12 6.5" /></svg></span>
+      {toonDeadline && deadlineTekst && <small className={"atelier-deadline-pill" + (deadlineDringend ? " atelier-late" : "")}>{deadlineTekst}</small>}</span><span aria-hidden="true" className="atelier-chevron"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6.5 8 10.5 12 6.5" /></svg></span>
     </button>{expanded && <Panel item={item} {...events}/>}</motion.article>;
   })}</AnimatePresence></div>;
 }

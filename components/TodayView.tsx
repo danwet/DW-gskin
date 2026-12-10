@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useTransform } from "framer-motion";
 
 import { AgendaPanel } from "./AgendaPanel";
@@ -226,6 +226,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
   // en die marge verschuift mee als het venster breder wordt. Daarom meten we
   // hem aan de titel van de pagina in plaats van een vaste px-waarde.
   const paginaRef = useRef<HTMLDivElement | null>(null);
+  const railRef = useRef<HTMLDivElement | null>(null);
   const [apartLinks, setApartLinks] = useState<number | null>(null);
   const zijbalkStand = settings.sidebarMode;
   useEffect(() => setPortalKlaar(true), []);
@@ -416,6 +417,68 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
     };
   }, [zijbalkStand]);
 
+  // Desktop-rechterkolom uitlijnen op de paginakop: de basislijn van
+  // "Op de agenda" op de basislijn van de paginatitel. Gemeten aan de echte
+  // font-metriek, dus het schaalt mee als de titel groter wordt.
+  useEffect(() => {
+    const wrap = railRef.current;
+    if (!wrap) return;
+    // Y-positie van de basislijn van een element (via de font-metriek).
+    const basislijn = (el: Element): number | null => {
+      const cs = getComputedStyle(el);
+      const fontSize = parseFloat(cs.fontSize);
+      const lineHeight = parseFloat(cs.lineHeight) || fontSize * 1.15;
+      const padTop = parseFloat(cs.paddingTop) || 0;
+      const ctx = document.createElement("canvas").getContext("2d");
+      if (!ctx) return null;
+      ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const m = ctx.measureText("Ag");
+      const ascent =
+        m.fontBoundingBoxAscent ?? m.actualBoundingBoxAscent ?? fontSize * 0.9;
+      return el.getBoundingClientRect().top + padTop + (lineHeight - fontSize) / 2 + ascent;
+    };
+    const meet = () => {
+      if (wrap.getBoundingClientRect().width === 0) return; // verborgen (mobiel)
+      const titel = document.querySelector(".atelier-hero h1");
+      if (!titel) return;
+      // Basislijn van "Op de agenda" gelijk aan de basislijn van de titel.
+      wrap.style.marginTop = "0px";
+      const kop = wrap.querySelector(".atelier-rail h2");
+      const titelBasis = basislijn(titel);
+      const kopBasis = kop ? basislijn(kop) : null;
+      if (titelBasis != null && kopBasis != null) {
+        wrap.style.marginTop = `${Math.round(titelBasis - kopBasis)}px`;
+      }
+      // "Vandaag" op dezelfde basislijn als de focus-labels.
+      const events = wrap.querySelector(".atelier-events") as HTMLElement | null;
+      const dag = wrap.querySelector(".atelier-day h3");
+      const tabKnop = document.querySelector(".atelier-desktop-vlak .atelier-focustabs button");
+      if (events && dag && tabKnop) {
+        events.style.marginTop = "0px";
+        const tabBasis = basislijn(tabKnop);
+        const dagBasis = basislijn(dag);
+        if (tabBasis != null && dagBasis != null) {
+          events.style.marginTop = `${Math.round(tabBasis - dagBasis)}px`;
+        }
+      }
+    };
+    meet();
+    const kijker = new ResizeObserver(meet);
+    kijker.observe(document.body);
+    kijker.observe(wrap);
+    window.addEventListener("resize", meet);
+    const t1 = window.setTimeout(meet, 300);
+    const t2 = window.setTimeout(meet, 1200);
+    const t3 = window.setTimeout(meet, 2200);
+    return () => {
+      kijker.disconnect();
+      window.removeEventListener("resize", meet);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+    };
+  }, []);
+
   const lipjeKnoppen = (open: boolean) => (
     <svg width={34} height={122} viewBox="-2 -10 34 122" aria-hidden className={`lipje-vlak touch-pan-y${open ? " lipje-vlak-open" : ""}`}>
       {/* Altijd dezelfde vorm: ook als het paneel open is blijft dit lipje
@@ -519,7 +582,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         {/* Geen `self-start`: de kolom rekt mee tot de hoogte van de rij, dus
             de lijn loopt door tot de langste van de twee kolommen — ook als
             links meer kaarten staan dan rechts inhoud. */}
-        <div className="hidden lg:flex lg:flex-col lg:pl-8">
+        <div ref={railRef} className="hidden lg:flex lg:flex-col lg:pl-8">
           {settings.skin === "dashboard" ? (
             <AtelierRail items={inbox.items} verwijderd={inbox.verwijderdeMails ?? []} dailyChanges={inbox.meta?.dailyChanges} dailyAnswered={inbox.meta?.dailyAnswered} />
           ) : (
