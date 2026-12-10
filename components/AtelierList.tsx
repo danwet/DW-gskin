@@ -397,8 +397,9 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
     const ongelezen = ongelezenIds.includes(item.conversationId);
     const concept = Boolean(item.draftReply?.trim()) && !item.sentAt;
     const statusTekst = statusFor ? statusFor(item) : (declareerTekst(item) ?? veiligheidsActie(item) ?? betaalTekst(item) ?? (heeftGeenActie(item) ? informatieLabel(item) : (schoneActie(item.nextAction) || "Ter informatie")));
-    // Een waarschuwing is altijd urgent: de pill springt op "Vandaag".
-    const deadlineTekst = item.deadline ? deadlineLabel(item.deadline) : statusTekst === "Waarschuwing" ? "Vandaag" : "";
+    // Een waarschuwing is altijd urgent: de pill wordt "Vandaag" (rood),
+    // ook als de mail een eigen deadline heeft.
+    const deadlineTekst = statusTekst === "Waarschuwing" ? "Vandaag" : item.deadline ? deadlineLabel(item.deadline) : "";
     const deadlineDringend = deadlineTekst === "Vandaag" || deadlineTekst === "Binnen 1 dag" || deadlineTekst.endsWith("te laat");
     return <motion.article key={item.conversationId} data-cid={item.conversationId} layout="position" initial={false}
       exit={{opacity:0,height:0,marginBottom:0,overflow:"hidden"}}
