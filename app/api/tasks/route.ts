@@ -21,8 +21,18 @@ export async function GET() {
   const user = await sessionUser();
   if (!user) return unauthorized();
   try {
-    await rolloverTasks(user.id).catch(() => undefined);
-    await ensureDefaultList(user.id).catch(() => null);
+    const gerold = await rolloverTasks(user.id).catch(() => []);
+    const lijst = await ensureDefaultList(user.id).catch(() => null);
+    // De dagwissel wist de datum lokaal; maak hem ook in Google leeg, zodat de
+    // taak daar niet met een oude datum blijft staan.
+    for (const taak of gerold) {
+      if (taak.provider === "google" && taak.externalId) {
+        const listId = taak.externalListId ?? lijst?.id;
+        if (listId) {
+          await patchGoogleTask(user.id, listId, taak.externalId, { dueDate: null }).catch(() => undefined);
+        }
+      }
+    }
     await syncGoogleTasks(user.id).catch(() => undefined);
     const tasks = await listTasks(user.id);
     return Response.json({ tasks });

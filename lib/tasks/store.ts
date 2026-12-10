@@ -128,23 +128,39 @@ export async function deleteTask(userId: string, id: string): Promise<void> {
 }
 
 /**
- * De dagwissel om 05:00: openstaande taken met datum én tijdstip waarvan de
- * geplande dag voorbij is, vallen terug naar de gewone lijst. Datum en tijd
- * wissen we; identiteit, titel, notities en status blijven. Nooit aanroepen
- * voor taken met alleen een datum, of voor afgeronde taken.
+ * De dagwissel om 05:00: openstaande taken waarvan de geplande dag voorbij is,
+ * vallen terug naar de gewone lijst. Datum en tijd wissen we; identiteit, titel,
+ * notities en status blijven. Geldt ook voor taken met alleen een datum (geen
+ * tijd), zodat ze onder "Nog te doen" blijven staan tot je ze afvinkt of
+ * verwijdert. Geeft de omgezette taken terug, zodat de caller de datum ook in
+ * Google kan leegmaken.
  */
-export async function rolloverTasks(userId: string, now = new Date()): Promise<void> {
+export async function rolloverTasks(userId: string, now = new Date()): Promise<Task[]> {
   const vandaag = dashboardDate(now);
   const supabase = await dbClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("dw_tasks")
-    .update({ due_date: null, due_time: null, updated_at: new Date().toISOString() })
+    .select("*")
     .eq("user_id", userId)
     .eq("completed", false)
     .not("due_date", "is", null)
-    .not("due_time", "is", null)
     .lt("due_date", vandaag);
-  if (error && !missing(error)) throw new Error(`Dagwissel mislukt: ${error.message}`);
+  if (error) {
+    if (!missing(error)) throw new Error(`Dagwissel mislukt: ${error.message}`);
+    return [];
+  }
+  const rijen = (data ?? []) as Row[];
+  if (!rijen.length) return [];
+  const { error: updateError } = await supabase
+    .from("dw_tasks")
+    .update({ due_date: null, due_time: null, updated_at: new Date().toISOString() })
+    .eq("user_id", userId)
+    .in(
+      "id",
+      rijen.map((rij) => rij.id),
+    );
+  if (updateError && !missing(updateError)) throw new Error(`Dagwissel mislukt: ${updateError.message}`);
+  return rijen.map(toTask);
 }
 
 export async function readTaskSettings(userId: string): Promise<TaskSettings> {
