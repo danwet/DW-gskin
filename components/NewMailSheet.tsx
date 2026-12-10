@@ -172,9 +172,6 @@ export function NewMailSheet({ open, onClose }: { open: boolean; onClose: () => 
         <div className="flex w-full flex-col items-center gap-2">
           {melding ? <p className="text-center text-[13px] text-[var(--muted)]">{melding}</p> : null}
           <div className="flex items-center gap-2">
-            <button type="button" onClick={onClose} className="rounded-full px-3 py-2 text-[14px] text-ink-muted">
-              Annuleren
-            </button>
             <button
               type="button"
               onClick={() => void verstuur()}
