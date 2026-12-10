@@ -2181,7 +2181,9 @@ button.menubalk-tab {
 .atelier-rail>h2,
 .atelier-rail-mobiel .atelier-rail>h2 {margin-top:32px}
 /* "agenda" in "Op de agenda": rechtop en wit (donker) in plaats van cursief/paars. */
-.atelier-todo-woord {font-style:normal;color:#fff}
+.atelier-todo-woord {font-style:normal;color:#000}
+.dark .atelier-todo-woord,
+.zijvlak .atelier-todo-woord {color:#fff}
 .atelier-agenda-woord {font-style:normal;color:#292b40}
 .dark .atelier-agenda-woord,
 .zijvlak .atelier-agenda-woord {color:#fff}

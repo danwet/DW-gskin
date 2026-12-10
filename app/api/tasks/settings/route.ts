@@ -9,6 +9,13 @@ export async function GET() {
   try {
     const settings = await readGoogleTaskSettings(user.id);
     const lists = settings.status === "connected" ? await listTaskLists(user.id) : [];
+    // Nog geen standaardlijst gekozen? Neem de eerste (meestal "Mijn taken"),
+    // zodat wegschrijven meteen werkt na het koppelen.
+    if (settings.status === "connected" && lists.length > 0 && !settings.defaultListId) {
+      await saveDefaultTaskList(user.id, lists[0].id, lists[0].title).catch(() => undefined);
+      settings.defaultListId = lists[0].id;
+      settings.defaultListName = lists[0].title;
+    }
     return Response.json({ settings, lists });
   } catch (error) {
     return Response.json({ error: error instanceof Error ? error.message : "Instellingen laden mislukt." }, { status: 503 });

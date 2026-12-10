@@ -5,6 +5,7 @@ import type { AssessmentDraft, ShipmentDraft } from "./classify";
 import type { PurchaseInfo } from "./types";
 import type { InboundMessage, MailAssessment, ShipmentInfo } from "./types";
 import { detectUnsubscribe } from "./unsubscribe";
+import { deadlineUitBerichten, TERMIJN_VERSION } from "./deadline-termijn";
 import { extractLogoUrl } from "../gmail/logo";
 import { detectShipment } from "./shipment";
 import { detectPayment } from "./payment";
@@ -476,8 +477,13 @@ export function buildAssessment(
     // Geen datum in de mail? Dan hanteren we een normale reactietermijn van
     // drie dagen in plaats van een verzonnen datum. Zo blijft de pil eerlijk:
     // "over 3 dagen" en de datum eronder wijzen dezelfde kant op.
-    deadlineVersion: 2,
+    deadlineVersion: TERMIJN_VERSION,
     deadline:
+      // Een termijn als "in 6 dagen" is betrouwbaarder dan het model: reken die
+      // zelf om vanaf de ontvangstdatum (alleen bij mail met een actie).
+      (!invoice && (draft.classification === "action_needed" || draft.classification === "reply_needed")
+        ? deadlineUitBerichten(conversation)
+        : undefined) ??
       draft.deadline ??
       (draft.classification === "action_needed" || draft.classification === "reply_needed"
         ? adviesDeadline(latest.receivedAt)

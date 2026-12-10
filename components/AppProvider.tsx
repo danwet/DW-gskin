@@ -302,14 +302,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [settings.skin]);
 
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", resolveDark(settings.theme));
-    if (!ready) return;
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
     const apply = () => {
       document.documentElement.classList.toggle("dark", resolveDark(settings.theme));
     };
+    apply();
+    if (!ready) return;
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
     media.addEventListener("change", apply);
-    return () => media.removeEventListener("change", apply);
+    // Na terugkeer uit een andere app/browser (of uit de bfcache) opnieuw
+    // toepassen: het systeemthema kan dan anders zijn dan bij het laden.
+    const hervat = () => {
+      if (document.visibilityState === "visible") apply();
+    };
+    window.addEventListener("pageshow", apply);
+    window.addEventListener("focus", apply);
+    document.addEventListener("visibilitychange", hervat);
+    return () => {
+      media.removeEventListener("change", apply);
+      window.removeEventListener("pageshow", apply);
+      window.removeEventListener("focus", apply);
+      document.removeEventListener("visibilitychange", hervat);
+    };
   }, [settings.theme, ready]);
 
   useEffect(() => {

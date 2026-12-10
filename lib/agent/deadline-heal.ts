@@ -3,6 +3,9 @@ import "server-only";
 import { askModel } from "./classify";
 import { loadAgentConfig } from "./config";
 import { readAssessments, setAssessmentDeadlines, type DeadlineWijziging } from "./store";
+import { listThreadMessages } from "../gmail/store";
+import { deadlineUitBerichten, TERMIJN_VERSION } from "./deadline-termijn";
+import type { MailAssessment } from "./types";
 
 /** Bewijsversie: bij een nieuwe regel doen bestaande kaarten opnieuw mee. */
 export const DEADLINE_VERSION = 2;
@@ -70,5 +73,37 @@ export async function healDeadlines(limit = 3): Promise<number> {
     }
   }
   await setAssessmentDeadlines(wijzigingen);
+  return hersteld;
+}
+
+/**
+ * Bestaande kaarten met de automatische +3-dagen-fallback: als de mail zelf een
+ * termijn noemt ("in 6 dagen"), zet die echte datum er dan neer. Zo leest een
+ * kaart niet onterecht "te laat" op een verzonnen adviesdatum.
+ */
+export async function herstelTermijnDeadlines(userId: string, items: MailAssessment[]): Promise<number> {
+  const kandidaten = items
+    .filter(
+      (item) =>
+        !item.invoice &&
+        (item.classification === "action_needed" || item.classification === "reply_needed") &&
+        (item.deadlineVersion ?? 2) < TERMIJN_VERSION,
+    )
+    .sort((a, b) => Date.parse(b.receivedAt ?? "") - Date.parse(a.receivedAt ?? ""))
+    .slice(0, 8);
+  let hersteld = 0;
+  const wijzigingen: DeadlineWijziging[] = [];
+  for (const item of kandidaten) {
+    const berichten = await listThreadMessages(userId, item.conversationId).catch(() => []);
+    const datum = berichten.length ? deadlineUitBerichten(berichten) : undefined;
+    const volgende = datum ?? item.deadline;
+    if (!volgende) continue;
+    if (volgende !== item.deadline) {
+      item.deadline = volgende;
+      hersteld += 1;
+    }
+    wijzigingen.push({ conversationId: item.conversationId, deadline: volgende, version: TERMIJN_VERSION });
+  }
+  if (wijzigingen.length) await setAssessmentDeadlines(wijzigingen);
   return hersteld;
 }

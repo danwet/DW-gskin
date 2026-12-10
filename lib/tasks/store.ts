@@ -74,11 +74,21 @@ export async function createTask(userId: string, input: TaskInput): Promise<Task
       due_date: input.dueDate ?? null,
       due_time: input.dueTime ?? null,
       time_zone: input.timeZone ?? TASK_TIME_ZONE,
+      provider: input.provider ?? "local",
+      external_id: input.externalId ?? null,
+      external_list_id: input.externalListId ?? null,
     })
     .select("*")
     .single();
   if (error) throw new Error(missing(error) ? SCHEMA_HINT : `Taak opslaan mislukt: ${error.message}`);
   return toTask(data as Row);
+}
+
+export async function getTask(userId: string, id: string): Promise<Task | null> {
+  const supabase = await dbClient();
+  const { data, error } = await supabase.from("dw_tasks").select("*").eq("user_id", userId).eq("id", id).maybeSingle();
+  if (error) throw new Error(missing(error) ? SCHEMA_HINT : `Taak laden mislukt: ${error.message}`);
+  return data ? toTask(data as Row) : null;
 }
 
 export async function updateTask(

@@ -14,6 +14,7 @@ import {
 import { loadAgentConfig } from "@/lib/agent/config";
 import { gmailConfigured, resolveMailSource } from "@/lib/agent/mail-source";
 import { healInvoiceDueDates } from "@/lib/agent/invoice-heal";
+import { herstelTermijnDeadlines } from "@/lib/agent/deadline-heal";
 import { judgeSavedConversation } from "@/lib/agent/saved-verdict";
 import { runMailAgent } from "@/lib/agent/pipeline";
 import type { MailAssessment } from "@/lib/agent/types";
@@ -101,6 +102,8 @@ export async function GET() {
       // Een postbus als afzender ("Solliciteren") wordt het bedrijf uit de
       // onderwerpregel of handtekening, zonder op een sync te wachten.
       await herstelGeneriekeAfzenders(user.id, items).catch(() => undefined);
+      // Verzonnen +3-dagen-datums vervangen door de echte termijn uit de mail.
+      await herstelTermijnDeadlines(user.id, items).catch(() => undefined);
 
       // De afzenderkolom toont altijd de andere partij. Voor kaarten waar je
       // eigen naam op staat halen we het gesprek bij Gmail op en zetten we het

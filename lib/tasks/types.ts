@@ -28,6 +28,9 @@ export type TaskInput = {
   dueDate?: string | null;
   dueTime?: string | null;
   timeZone?: string;
+  provider?: TaskProvider;
+  externalId?: string | null;
+  externalListId?: string | null;
 };
 
 export type TaskSettings = {

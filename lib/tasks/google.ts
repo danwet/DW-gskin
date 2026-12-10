@@ -4,6 +4,7 @@ import { dbClient } from "../supabase/db";
 import { decryptSecret, encryptSecret } from "../token-crypto";
 import { refreshGoogleAccessToken } from "../google-token";
 import type { TaskSettings } from "./types";
+import { createTask, deleteTask, listTasks, updateTask } from "./store";
 import { TASK_TIME_ZONE } from "./day";
 
 export const TASKS_SCOPE = "https://www.googleapis.com/auth/tasks";
@@ -173,4 +174,156 @@ export async function saveDefaultTaskList(userId: string, listId: string, listNa
       { onConflict: "user_id" },
     );
   if (error) throw new Error(`Standaardlijst opslaan mislukt: ${error.message}`);
+}
+
+// ---- Google Tasks API ----
+
+const TASKS_API = "https://tasks.googleapis.com/tasks/v1";
+
+async function googleFetch(userId: string, path: string, init?: RequestInit): Promise<Response | null> {
+  const token = await readTasksToken(userId);
+  if (!token) return null;
+  return fetch(`${TASKS_API}${path}`, {
+    ...init,
+    headers: { ...(init?.headers ?? {}), Authorization: `Bearer ${token}` },
+  }).catch(() => null);
+}
+
+/** YYYY-MM-DD → RFC3339 op middernacht UTC, of null om de datum te wissen. */
+function naarGoogleDatum(dueDate: string | null | undefined): string | null | undefined {
+  if (dueDate === undefined) return undefined;
+  if (!dueDate) return null;
+  return `${dueDate}T00:00:00.000Z`;
+}
+
+type GoogleTask = { id: string; title?: string; notes?: string; due?: string; status?: string; updated?: string };
+
+export async function listGoogleTasks(userId: string, listId: string): Promise<GoogleTask[] | null> {
+  const uit: GoogleTask[] = [];
+  let pageToken: string | undefined;
+  for (let i = 0; i < 10; i += 1) {
+    const qs = new URLSearchParams({ maxResults: "100", showCompleted: "true", showHidden: "true" });
+    if (pageToken) qs.set("pageToken", pageToken);
+    const res = await googleFetch(userId, `/lists/${encodeURIComponent(listId)}/tasks?${qs.toString()}`);
+    if (!res || !res.ok) return null;
+    const data = (await res.json().catch(() => null)) as { items?: (GoogleTask & { deleted?: boolean })[]; nextPageToken?: string } | null;
+    for (const item of data?.items ?? []) if (item.id && item.deleted !== true) uit.push(item);
+    pageToken = data?.nextPageToken ?? undefined;
+    if (!pageToken) break;
+  }
+  return uit;
+}
+
+export async function createGoogleTask(
+  userId: string,
+  listId: string,
+  input: { title: string; notes?: string; dueDate?: string | null },
+): Promise<string | null> {
+  const body: Record<string, unknown> = { title: input.title };
+  if (input.notes) body.notes = input.notes;
+  const due = naarGoogleDatum(input.dueDate ?? null);
+  if (due) body.due = due;
+  const res = await googleFetch(userId, `/lists/${encodeURIComponent(listId)}/tasks`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!res || !res.ok) return null;
+  const data = (await res.json().catch(() => null)) as { id?: string } | null;
+  return data?.id ?? null;
+}
+
+export async function patchGoogleTask(
+  userId: string,
+  listId: string,
+  taskId: string,
+  patch: { title?: string; notes?: string; dueDate?: string | null; completed?: boolean },
+): Promise<boolean> {
+  const body: Record<string, unknown> = {};
+  if (patch.title !== undefined) body.title = patch.title;
+  if (patch.notes !== undefined) body.notes = patch.notes;
+  if (patch.dueDate !== undefined) body.due = naarGoogleDatum(patch.dueDate);
+  if (patch.completed !== undefined) body.status = patch.completed ? "completed" : "needsAction";
+  if (Object.keys(body).length === 0) return true;
+  const res = await googleFetch(userId, `/lists/${encodeURIComponent(listId)}/tasks/${encodeURIComponent(taskId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return Boolean(res && res.ok);
+}
+
+export async function deleteGoogleTask(userId: string, listId: string, taskId: string): Promise<void> {
+  await googleFetch(userId, `/lists/${encodeURIComponent(listId)}/tasks/${encodeURIComponent(taskId)}`, { method: "DELETE" });
+}
+
+/**
+ * Haalt de taken uit de gekoppelde Google-lijst en werkt de lokale kopie bij.
+ * Het Gskin-tijdstip blijft bewaard: alleen als Google de datum wist, wissen we
+ * ook het tijdstip; bij een datumverschuiving nemen we de tijd mee.
+ */
+export async function syncGoogleTasks(userId: string): Promise<void> {
+  const settings = await readGoogleTaskSettings(userId);
+  if (settings.status !== "connected" || !settings.defaultListId) return;
+  const remote = await listGoogleTasks(userId, settings.defaultListId);
+  if (!remote) return;
+
+  const local = await listTasks(userId);
+  const byExternal = new Map(local.filter((task) => task.externalId).map((task) => [task.externalId as string, task]));
+  const remoteIds = new Set(remote.map((task) => task.id));
+
+  for (const item of remote) {
+    const bestaand = byExternal.get(item.id);
+    const googleDatum = item.due ? item.due.slice(0, 10) : null;
+    const googleKlaar = item.status === "completed";
+
+    if (!bestaand) {
+      await createTask(userId, {
+        title: item.title?.trim() || "(zonder titel)",
+        notes: item.notes ?? "",
+        dueDate: googleDatum,
+        dueTime: null,
+        listId: settings.defaultListId,
+        listName: settings.defaultListName ?? "",
+        provider: "google",
+        externalId: item.id,
+        externalListId: settings.defaultListId,
+      }).catch(() => undefined);
+      continue;
+    }
+
+    // Een recentere lokale wijziging (of afvinking) wint van een oudere respons.
+    const lokaalTijd = Date.parse(bestaand.updatedAt) || 0;
+    const remoteTijd = Date.parse(item.updated ?? "") || 0;
+    if (lokaalTijd > remoteTijd + 1000) continue;
+
+    let dueDate = bestaand.dueDate;
+    let dueTime = bestaand.dueTime;
+    if (googleDatum === null) {
+      dueDate = null;
+      dueTime = null;
+    } else {
+      dueDate = googleDatum;
+    }
+
+    await updateTask(userId, bestaand.id, {
+      title: item.title?.trim() || bestaand.title,
+      notes: item.notes ?? bestaand.notes,
+      dueDate,
+      dueTime,
+      completed: googleKlaar,
+    }).catch(() => undefined);
+  }
+
+  // Lokaal verwijderde Google-taken (extern weggehaald) ook hier opruimen.
+  for (const task of local) {
+    if (
+      task.provider === "google" &&
+      task.externalId &&
+      task.externalListId === settings.defaultListId &&
+      !remoteIds.has(task.externalId)
+    ) {
+      await deleteTask(userId, task.id).catch(() => undefined);
+    }
+  }
 }
