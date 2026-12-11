@@ -322,6 +322,18 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
     sluitPositie.current = null;
     const zoom = lijst.getBoundingClientRect().width / lijst.offsetWidth || 1;
     lijst.scrollTop += (positie.kaart.getBoundingClientRect().top - positie.boven) / zoom;
+
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    // Laat de kaart vanaf haar vorige plek kort zakken. Begrens de
+    // beweging als het scrollbereik na sluiten ineens veel korter is.
+    const eindBoven = positie.kaart.getBoundingClientRect().top;
+    const vanaf = Math.min(20, Math.max(6, (eindBoven - positie.boven) / zoom));
+    const animatie = positie.kaart.animate(
+      [{ translate: `0 -${vanaf}px` }, { translate: "0 0" }],
+      { duration: 190, easing: "cubic-bezier(.2,.8,.25,1)" },
+    );
+    return () => animatie.cancel();
   }, [open]);
 
 
