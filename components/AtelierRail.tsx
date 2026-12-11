@@ -60,6 +60,8 @@ export function AtelierRail({
   const [taken, setTaken] = useState<Task[]>([]);
   const [takenFout, setTakenFout] = useState<string | null>(null);
   const [toonAlle, setToonAlle] = useState(false);
+  // Handmatige volgorde (ids) tijdens het slepen; taken blijven identiek.
+  const [handmatigeOrde, setHandmatigeOrde] = useState<string[] | null>(null);
   // Net afgevinkte lijsttaken blijven even zichtbaar (met vinkje) zodat je ze
   // meteen weer open kunt zetten; na herladen zijn ze voltooid en weg.
   const [zichtbaarKlaar, setZichtbaarKlaar] = useState<Set<string>>(new Set());
@@ -158,11 +160,19 @@ export function AtelierRail({
   // voltooiingsdatum buiten de huidige logische dag en verdwijnt hij.
   const klaarVandaag = (task: Task) =>
     task.completedAt ? dashboardDateOf(task.completedAt) === vandaagDag : false;
-  const lijstTaken = sorteerTaken(
-    taken.filter(
-      (task) => !inAgenda(task) && (!task.completed || klaarVandaag(task) || zichtbaarKlaar.has(task.id)),
-    ),
+  const basisTaken = taken.filter(
+    (task) => !inAgenda(task) && (!task.completed || klaarVandaag(task) || zichtbaarKlaar.has(task.id)),
   );
+  // Handmatige volgorde (ids) tijdens/na het slepen. Taak-objecten blijven zo
+  // identiek tijdens de drag — dat voorkomt Reorder-desync en sprongen.
+  const lijstTaken = handmatigeOrde
+    ? [
+        ...handmatigeOrde
+          .map((id) => basisTaken.find((t) => t.id === id))
+          .filter((t): t is Task => Boolean(t)),
+        ...basisTaken.filter((t) => !handmatigeOrde.includes(t.id)),
+      ]
+    : sorteerTaken(basisTaken);
 
   const startOfToday = startOfLogicalDay();
   const isToday = (iso?: string) => Boolean(iso) && new Date(iso!).getTime() >= startOfToday.getTime();
@@ -255,18 +265,29 @@ export function AtelierRail({
 
   const zichtbareLijst = toonAlle ? lijstTaken : lijstTaken.slice(0, 6);
 
-  // Na slepen: nieuwe volgorde lokaal zetten en op de server bewaren.
+  // Sleep-reorder zonder animatie: de volgorde schuift direct mee, het item
+  // blijft netjes onder de aanwijzer. Geen framer-layoutprojectie, dus geen
+  // Tijdens het slepen de volgorde live bijwerken via een id-lijst; de taken
+  // zelf blijven dezelfde objecten (anders desynchroniseert Reorder).
   const herorden = (nieuw: Task[]) => {
+    setHandmatigeOrde(nieuw.map((t) => t.id));
+  };
+  // Bij loslaten de volgorde definitief toepassen en bewaren.
+  const klaarMetSlepen = () => {
+    if (!handmatigeOrde) return;
+    const orde = handmatigeOrde;
+    setHandmatigeOrde(null);
+    const metOrde = orde.map((id, i) => ({ id, sortOrder: i }));
     setTaken((huidig) =>
       huidig.map((taak) => {
-        const positie = nieuw.findIndex((t) => t.id === taak.id);
-        return positie === -1 ? taak : { ...taak, sortOrder: positie };
+        const n = metOrde.find((x) => x.id === taak.id);
+        return n ? { ...taak, sortOrder: n.sortOrder } : taak;
       }),
     );
     void fetch("/api/tasks", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ order: nieuw.map((t) => t.id) }),
+      body: JSON.stringify({ order: orde }),
     }).catch(() => undefined);
   };
 
@@ -348,7 +369,7 @@ export function AtelierRail({
               key={task.id}
               as="div"
               value={task}
-              layout={false as unknown as true}
+              onDragEnd={klaarMetSlepen}
               className={"atelier-todo" + (task.completed ? " is-klaar" : "")}
             >
               {vinkKnop(task.completed, () => void toggleTaak(task), task.completed ? "Weer openzetten" : "Afvinken")}

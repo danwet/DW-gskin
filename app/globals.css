@@ -1761,7 +1761,7 @@ button.menubalk-tab {
   .atelier-desktop-vlak>.atelier-tabs {grid-column:1/-1;width:calc((100% - 30px) / 4);position:sticky;left:0;z-index:1;overflow:clip}
   .atelier-desktop-paneel {grid-row:2;min-height:0;min-width:0;display:flex;flex-direction:column;
     }
-  .atelier-desktop-paneel>.atelier-list {position:relative;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding-inline:2px;overscroll-behavior:contain}
+  .atelier-desktop-paneel>.atelier-list {position:relative;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding-inline:2px;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
   .atelier-desktop-paneel>.atelier-list::before {content:"";display:block;height:2px}
   .atelier-desktop-paneel>.atelier-list::after {content:"";position:absolute;top:100%;left:0;width:1px;height:2px;pointer-events:none}
 }

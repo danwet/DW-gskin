@@ -582,7 +582,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         {/* Geen `self-start`: de kolom rekt mee tot de hoogte van de rij, dus
             de lijn loopt door tot de langste van de twee kolommen — ook als
             links meer kaarten staan dan rechts inhoud. */}
-        <div ref={railRef} className="hidden lg:flex lg:flex-col lg:pl-8">
+        <div ref={railRef} className="relative z-10 hidden lg:flex lg:flex-col lg:pl-8">
           {settings.skin === "dashboard" ? (
             <AtelierRail items={inbox.items} verwijderd={inbox.verwijderdeMails ?? []} dailyChanges={inbox.meta?.dailyChanges} dailyAnswered={inbox.meta?.dailyAnswered} />
           ) : (

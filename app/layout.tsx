@@ -18,6 +18,9 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  // Laat het layout-viewport meekrimpen als het toetsenbord op iOS uitklapt;
+  // vaste elementen (zoals de popup-sheet) blijven dan op hun plek.
+  interactiveWidget: "resizes-content",
   // Startkleur voor browsers die theme-color gebruiken. ThemeKleur volgt de app.
   themeColor: "#f2f2f2",
 };
