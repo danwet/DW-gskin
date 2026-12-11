@@ -381,13 +381,16 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
     const el = lijst.querySelector<HTMLElement>(`[data-cid="${CSS.escape(open)}"]`);
     if (!el) return;
     const timer = window.setTimeout(() => {
-      // De eerste desktopkaart staat al in beeld. Bewaar bij het openen
-      // de ruimte erboven, zodat de kop pas plakt als de gebruiker scrolt.
-      if (
-        desktopFocus &&
-        el === lijst.querySelector("article") &&
-        el.getBoundingClientRect().top >= lijst.getBoundingClientRect().top
-      ) return;
+      if (desktopFocus) {
+        const boven = el.getBoundingClientRect().top;
+        const venster = lijst.getBoundingClientRect();
+        // Een kaart die al tegen de plakrand staat hoeft niet nog eens
+        // uitgelijnd te worden door scrollIntoView.
+        if (boven >= venster.top && (
+          el === lijst.querySelector("article") ||
+          el.style.getPropertyValue("--focus-kop-correctie")
+        )) return;
+      }
       el.scrollIntoView({ block: "start", behavior: "smooth" });
     }, 80);
     return () => window.clearTimeout(timer);
@@ -475,7 +478,7 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
             scrollTop: eerder?.kaart === kaart ? eerder.scrollTop : undefined,
           };
           leesPositie.current = null;
-          kaart.style.removeProperty("--focus-eerste-scrollpositie");
+          kaart.style.removeProperty("--focus-kop-correctie");
           setOpen(null);
           return;
         }
@@ -493,10 +496,14 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
         if (desktopFocus && kaart && lijstRef.current) {
           const scrollTop = lijstRef.current.scrollTop;
           leesPositie.current = { kaart, scrollTop };
-          // De lijst begint net binnen haar scrollbereik voor native overscroll.
-          // Laat de eerste kop op die kleine aanloop aansluiten bij het openen.
-          if (kaart === lijstRef.current.querySelector("article") && scrollTop > 0 && scrollTop <= 1.5) {
-            kaart.style.setProperty("--focus-eerste-scrollpositie", `${scrollTop}px`);
+          const venster = lijstRef.current.getBoundingClientRect();
+          const zoom = venster.width / lijstRef.current.offsetWidth || 1;
+          const plakruimte = parseFloat(getComputedStyle(lijstRef.current).getPropertyValue("--focus-lijst-bovenruimte"));
+          const correctie = plakruimte - (kaart.getBoundingClientRect().top - venster.top) / zoom;
+          // Behoud de getekende positie als de kaart al tegen de plakrand staat.
+          kaart.style.removeProperty("--focus-kop-correctie");
+          if (Math.abs(correctie) <= 1.5) {
+            kaart.style.setProperty("--focus-kop-correctie", `${correctie}px`);
           }
         }
         setOpen(item.conversationId);

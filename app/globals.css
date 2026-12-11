@@ -1767,7 +1767,7 @@ button.menubalk-tab {
   }
   /* Gebruik dezelfde bovenruimte bij de eerste kaart en bij een vastgeplakte kop. */
   .atelier-desktop-paneel>.atelier-list article:has(.atelier-detail) .atelier-summary {
-    top:calc(var(--focus-lijst-bovenruimte) - var(--focus-eerste-scrollpositie, 0px))
+    top:calc(var(--focus-lijst-bovenruimte) - var(--focus-kop-correctie, 0px))
   }
   .atelier-desktop-paneel>.atelier-list article:has(.atelier-detail) .atelier-summary::before {
     top:calc(-1 * var(--focus-lijst-bovenruimte) - 3px)
@@ -1838,6 +1838,16 @@ button.menubalk-tab {
   }
   .atelier-meldingenbaan {position:absolute;inset:12px 0 calc(var(--lijst-onderruimte) - 2px);pointer-events:none}
   .atelier-meldingenbaan>.atelier-leeg-vlak {position:absolute;inset-block:0;width:100%}
+}
+/* Een smal venster met een muis houdt aan beide kanten lokaal
+   horizontaal scrollbereik, ook als het tabblad zelf aan de rand staat. */
+@media(max-width:767px) and (hover:hover) and (pointer:fine) {
+  .atelier-veegvenster {overflow-x:auto;overscroll-behavior-x:none;scrollbar-width:none}
+  .atelier-veegvenster::after {
+    content:"";position:absolute;left:100%;top:0;width:4px;height:1px;pointer-events:none;
+  }
+  .atelier-veegvenster>.atelier-mobiel-lijst {position:sticky;left:0}
+  .atelier-veegvenster>.atelier-meldingenbaan {inset-inline:2px -2px}
 }
 .atelier-mobiel-lijst .atelier-list {display:flow-root}
 /* Lege focus-tab: het veegvlak blijft bestaan (zodat je naar de volgende lijst

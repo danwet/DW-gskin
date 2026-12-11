@@ -333,6 +333,23 @@ export function InboxGrid({
     lijstRef.current = node;
     setLijstEl(node);
   }, []);
+  useLayoutEffect(() => {
+    const venster = lijstEl?.closest<HTMLElement>(".atelier-veegvenster");
+    if (!venster) return;
+    const muis = window.matchMedia("(max-width: 767px) and (hover: hover) and (pointer: fine)");
+    const centreer = () => {
+      const midden = muis.matches ? 2 : 0;
+      if (venster.scrollLeft !== midden) venster.scrollLeft = midden;
+    };
+    centreer();
+    muis.addEventListener("change", centreer);
+    venster.addEventListener("scroll", centreer, { passive: true });
+    return () => {
+      muis.removeEventListener("change", centreer);
+      venster.removeEventListener("scroll", centreer);
+    };
+  }, [lijstEl]);
+
   /** Horizontale verschuiving van de twee panelen tijdens het vegen. */
   const x = useMotionValue(0);
   const desktopTabs = useRef<HTMLDivElement>(null);

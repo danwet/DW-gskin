@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { motion, Reorder } from "framer-motion";
 import { useTakenRealtime } from "@/lib/use-realtime";
 import { useApp } from "./AppProvider";
@@ -114,6 +114,42 @@ export function AtelierRail({
       const bestaat = huidig.some((entry) => entry.id === task.id);
       return bestaat ? huidig.map((entry) => (entry.id === task.id ? task : entry)) : [...huidig, task];
     });
+  };
+
+  const taakPosities = useRef<Map<string, number> | null>(null);
+  const taakAnimaties = useRef<Animation[]>([]);
+
+  // Meet alleen rond een vinkactie, zodat slepen en het schuiven van het
+  // zijpaneel hun bestaande layoutgedrag behouden.
+  useLayoutEffect(() => {
+    const vorige = taakPosities.current;
+    taakPosities.current = null;
+    if (!vorige) return;
+    const rijen = rootRef.current?.querySelectorAll<HTMLElement>(".atelier-todos > [data-taak-id]");
+    taakAnimaties.current.forEach(animatie => animatie.cancel());
+    taakAnimaties.current = [];
+    for (const rij of rijen ?? []) {
+      const boven = vorige.get(rij.dataset.taakId ?? "");
+      if (boven === undefined) continue;
+      const kader = rij.getBoundingClientRect();
+      const zoom = kader.width / rij.offsetWidth || 1;
+      const afstand = (boven - kader.top) / zoom;
+      if (Math.abs(afstand) < 1) continue;
+      taakAnimaties.current.push(rij.animate(
+        [{ translate: `0 ${afstand}px` }, { translate: "0 0" }],
+        { duration: 250, easing: "cubic-bezier(.2,.8,.25,1)" },
+      ));
+    }
+  }, [taken]);
+
+  const vinkLijstTaak = (task: Task) => {
+    if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const rijen = rootRef.current?.querySelectorAll<HTMLElement>(".atelier-todos > [data-taak-id]");
+      taakPosities.current = new Map(Array.from(rijen ?? [], rij =>
+        [rij.dataset.taakId ?? "", rij.getBoundingClientRect().top],
+      ));
+    }
+    void toggleTaak(task);
   };
 
   const toggleTaak = async (task: Task) => {
@@ -263,7 +299,11 @@ export function AtelierRail({
     );
   };
 
-  const zichtbareLijst = toonAlle ? lijstTaken : lijstTaken.slice(0, 6);
+  // Houd een zojuist afgevinkte rij gemonteerd als die door het sorteren
+  // voorbij de eerste zes komt. Daardoor heeft de animatie een eindpositie.
+  const zichtbareLijst = toonAlle ? lijstTaken : lijstTaken.filter((taak, index) =>
+    index < 6 || (taak.completed && zichtbaarKlaar.has(taak.id)),
+  );
 
   // Sleep-reorder zonder animatie: de volgorde schuift direct mee, het item
   // blijft netjes onder de aanwijzer. Geen framer-layoutprojectie, dus geen
@@ -291,31 +331,27 @@ export function AtelierRail({
     }).catch(() => undefined);
   };
 
-  // Meet de tijdlijn per dag: van het eerste balletje tot de laatste regel,
+  // Meet de tijdlijn per dag: van het eerste tot het laatste balletje,
   // achter de balletjes die de lijn afdekken. Eén item = geen lijn.
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
     const teken = () => {
       root.querySelectorAll<HTMLElement>(".atelier-dag-rijen").forEach((lijst) => {
-        const items = Array.from(lijst.children).filter((el): el is HTMLElement => el instanceof HTMLElement);
-        const eersteBal = items[0]?.querySelector<HTMLElement>(".atelier-agenda-bal, .atelier-vink-bol");
-        if (items.length < 2 || !eersteBal) {
+        const bolletjes = lijst.querySelectorAll(".atelier-agenda-bal, .atelier-vink-bol");
+        if (bolletjes.length < 2) {
           lijst.style.setProperty("--lijn-hoogte", "0px");
           return;
         }
         const kader = lijst.getBoundingClientRect();
-        const bal = eersteBal.getBoundingClientRect();
-        const top = bal.top + bal.height / 2 - kader.top;
-        const laatste = items[items.length - 1];
-        const laatsteBal = laatste.querySelector<HTMLElement>(".atelier-agenda-bal, .atelier-vink-bol");
-        // De lijn eindigt in het midden van het laatste balletje: eronder loopt
-        // hij niet meer door.
-        const bottom = laatsteBal
-          ? laatsteBal.getBoundingClientRect().top + laatsteBal.getBoundingClientRect().height / 2 - kader.top
-          : laatste.getBoundingClientRect().bottom - kader.top;
+        const eerste = bolletjes[0].getBoundingClientRect();
+        const laatste = bolletjes[bolletjes.length - 1].getBoundingClientRect();
+        // De rechthoeken zijn al ingezoomd. CSS schaalt de lijn zelf ook.
+        const zoom = lijst.currentCSSZoom || kader.width / lijst.offsetWidth || 1;
+        const top = (eerste.top + eerste.height / 2 - kader.top) / zoom;
+        const einde = (laatste.top + laatste.height / 2 - kader.top) / zoom;
         lijst.style.setProperty("--lijn-top", `${top}px`);
-        lijst.style.setProperty("--lijn-hoogte", `${Math.max(0, bottom - top)}px`);
+        lijst.style.setProperty("--lijn-hoogte", `${Math.max(0, einde - top)}px`);
       });
     };
     teken();
@@ -369,13 +405,14 @@ export function AtelierRail({
               key={task.id}
               as="div"
               value={task}
+              data-taak-id={task.id}
               // Layoutprojectie direct toepassen (duur 0): geen in-bounce als
               // het mobiele paneel schuift, wel nette meetdata voor de reorder.
               transition={{ layout: { duration: 0 } }}
               onDragEnd={klaarMetSlepen}
               className={"atelier-todo" + (task.completed ? " is-klaar" : "")}
             >
-              {vinkKnop(task.completed, () => void toggleTaak(task), task.completed ? "Weer openzetten" : "Afvinken")}
+              {vinkKnop(task.completed, () => vinkLijstTaak(task), task.completed ? "Weer openzetten" : "Afvinken")}
               <button type="button" className="atelier-todo-tekst focus-ring" onClick={() => openTaak(task)}>
                 <span>{task.title}</span>
                 {task.dueDate ? (
@@ -385,7 +422,7 @@ export function AtelierRail({
             </Reorder.Item>
           ))}
         </Reorder.Group>
-        {lijstTaken.length > 6 && !toonAlle ? (
+        {lijstTaken.length > zichtbareLijst.length && !toonAlle ? (
           <button type="button" className="atelier-toon-alles" onClick={() => setToonAlle(true)}>
             Toon alle ({lijstTaken.length})
           </button>
