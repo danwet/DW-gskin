@@ -2449,10 +2449,28 @@ button.menubalk-tab {
 .plan-form-velden {flex:1 1 auto;min-height:0}
 .atelier-map-placeholder {margin-top:8px;height:140px}
 
+/* Randkleuren voor de agenda en taken, los van de vulling van de bolletjes. */
+.atelier-rail {
+  --atelier-tijdlijn: #b4b7c1;
+  --atelier-bolrand: #aeb1bc;
+  --atelier-gevulde-bolrand: #a5a9b5;
+}
+.dark .atelier-rail,
+.zijvlak .atelier-rail,
+.atelier-rail-mobiel .atelier-rail {
+  --atelier-tijdlijn: #737786;
+  --atelier-bolrand: #8b8f9e;
+  --atelier-gevulde-bolrand: #e2e4ec;
+}
+.atelier-rail .atelier-vink-bol {border-color:var(--atelier-bolrand)}
+.atelier-rail .atelier-agenda-bal,
+.atelier-rail .atelier-vink.is-aan .atelier-vink-bol,
+.atelier-rail .atelier-taak.is-klaar .atelier-vink-bol {border-color:var(--atelier-gevulde-bolrand)}
+
 /* Tijdlijn: één doorlopende lijn per dag achter de balletjes; de balletjes
    zijn dekkend en liggen erboven, dus de lijn loopt netjes van bal tot bal. */
 .atelier-rail .atelier-dag-rijen {position:relative}
-.atelier-rail .atelier-dag-rijen::before {content:"";position:absolute;left:6px;width:1px;top:var(--lijn-top,0px);height:var(--lijn-hoogte,0px);background:var(--atelier-line);pointer-events:none;z-index:0}
+.atelier-rail .atelier-dag-rijen::before {content:"";position:absolute;left:6px;width:1px;top:var(--lijn-top,0px);height:var(--lijn-hoogte,0px);background:var(--atelier-tijdlijn);pointer-events:none;z-index:0}
 .atelier-rail .atelier-event,.atelier-rail .atelier-taak {position:relative;z-index:1}
 
 /* Datumpicker (geport uit GodsDienst, in Gskin-thema). */
