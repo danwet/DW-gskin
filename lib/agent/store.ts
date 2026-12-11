@@ -222,7 +222,16 @@ export function metFeiten(item: MailAssessment, feiten: MailFacts | undefined): 
     samengevoegd.shortSubject = feiten.shortSubject;
     samengevoegd.shortSubjectVersion = feiten.shortSubjectVersion;
   }
-  if (!samengevoegd.deadline && feiten.deadline) samengevoegd.deadline = feiten.deadline;
+  // Alleen werk dat nog bij jou ligt erft een eerder gevonden datum; een
+  // afgeronde of informatieve kaart hoort geen deadline-pil te houden.
+  if (
+    !samengevoegd.deadline &&
+    feiten.deadline &&
+    samengevoegd.classification !== "info" &&
+    samengevoegd.classification !== "waiting"
+  ) {
+    samengevoegd.deadline = feiten.deadline;
+  }
   return samengevoegd;
 }
 

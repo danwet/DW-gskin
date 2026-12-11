@@ -2561,7 +2561,7 @@ button.menubalk-tab {
 .atelier-rail .bestellingen-lijst button:has(.atelier-betaald-inhoud) .bestelling-dot {margin-top:4px}
 .bestelling-dot-vink {display:block;width:70%;height:70%;color:inherit}
 .atelier-rail .bestellingen-lijst {margin-top:6px}
-.atelier-rail .bestellingen-lijst > * + * {margin-top:-10px}
+.atelier-rail .bestellingen-lijst > * + * {margin-top:-5px}
 .atelier-rail .bestellingen-lijst > li {padding:8px 0;margin-bottom:0}
 .atelier-rail .bestellingen-lijst button {gap:13px}
 
