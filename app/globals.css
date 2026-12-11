@@ -1766,7 +1766,9 @@ button.menubalk-tab {
     padding-inline:2px;overflow-anchor:none;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch
   }
   /* Gebruik dezelfde bovenruimte bij de eerste kaart en bij een vastgeplakte kop. */
-  .atelier-desktop-paneel>.atelier-list article:has(.atelier-detail) .atelier-summary {top:var(--focus-lijst-bovenruimte)}
+  .atelier-desktop-paneel>.atelier-list article:has(.atelier-detail) .atelier-summary {
+    top:calc(var(--focus-lijst-bovenruimte) - var(--focus-eerste-scrollpositie, 0px))
+  }
   .atelier-desktop-paneel>.atelier-list article:has(.atelier-detail) .atelier-summary::before {
     top:calc(-1 * var(--focus-lijst-bovenruimte) - 3px)
   }

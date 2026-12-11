@@ -461,6 +461,7 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
             scrollTop: eerder?.kaart === kaart ? eerder.scrollTop : undefined,
           };
           leesPositie.current = null;
+          kaart.style.removeProperty("--focus-eerste-scrollpositie");
           setOpen(null);
           return;
         }
@@ -476,7 +477,13 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
       } else {
         const kaart = event.currentTarget.closest("article");
         if (desktopFocus && kaart && lijstRef.current) {
-          leesPositie.current = { kaart, scrollTop: lijstRef.current.scrollTop };
+          const scrollTop = lijstRef.current.scrollTop;
+          leesPositie.current = { kaart, scrollTop };
+          // De lijst begint net binnen haar scrollbereik voor native overscroll.
+          // Laat de eerste kop op die kleine aanloop aansluiten bij het openen.
+          if (kaart === lijstRef.current.querySelector("article") && scrollTop > 0 && scrollTop <= 1.5) {
+            kaart.style.setProperty("--focus-eerste-scrollpositie", `${scrollTop}px`);
+          }
         }
         setOpen(item.conversationId);
         onSeen?.(item);
