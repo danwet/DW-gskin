@@ -25,8 +25,9 @@ const BEVEILIGING =
  */
 export function schoneActie(tekst: string | null | undefined): string {
   const schoon = (tekst ?? "").trim().replace(/\.$/, "");
-  // "Beantwoord e-mail" zegt niet wát je moet doen; zo'n mail stelt een vraag.
-  if (/^(?:beantwoord|antwoord|reageer\s+op)\s+(?:de\s+|het\s+)?(?:e-?mail|mail|bericht|vraag)$/i.test(schoon)) {
+  // "Beantwoord e-mail"/"Beantwoord vacaturemail" zegt niet wát je moet doen;
+  // zo'n mail stelt een vraag. Vang ook modelvariaties met extra woorden.
+  if (/^(?:beantwoord|antwoord|reageer\s+op)\s+(?:(?:de|het|je|jouw|haar|zijn)\s+)?(?:[\w-]+\s+)*[\w-]*(?:e-?mail|mail|bericht|vraag)$/i.test(schoon)) {
     return "Beantwoord vraag";
   }
   return schoon;

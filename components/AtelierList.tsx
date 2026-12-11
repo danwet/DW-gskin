@@ -203,8 +203,14 @@ function ConceptVak({item, onUpdate}:{item:MailAssessment; onUpdate?:(item:MailA
   const [klaar, setKlaar] = useState(false);
   const [fout, setFout] = useState("");
   const [bijlagen, setBijlagen] = useState<File[]>([]);
+  const [sleep, setSleep] = useState(false);
   const veld = useRef<HTMLDivElement>(null);
   const bestandInvoer = useRef<HTMLInputElement>(null);
+  // Bestanden toevoegen, zoals in de "Nieuwe mail"-sheet: kiezen of slepen.
+  const voegToe = (files: FileList | null) => {
+    setBijlagen((huidig) => [...huidig, ...Array.from(files ?? [])].slice(0, 10));
+    if (bestandInvoer.current) bestandInvoer.current.value = "";
+  };
 
   useEffect(() => {
     if (handtekening !== null) return;
@@ -252,27 +258,54 @@ function ConceptVak({item, onUpdate}:{item:MailAssessment; onUpdate?:(item:MailA
     <small>Concept</small>
     {handtekening === null
       ? <p className="atelier-concept-notitie">Concept laden…</p>
-      : <div ref={veld} className="atelier-concept-veld" contentEditable role="textbox" aria-multiline="true"
-          aria-label="Concept antwoord" suppressContentEditableWarning onInput={() => setKlaar(false)}/>}
-    {bijlagen.length > 0 ? (
-      <ul className="atelier-concept-bijlagen">
-        {bijlagen.map((bestand, index) => (
-          <li key={`${bestand.name}-${index}`}>
-            <span>{bestand.name}</span>
-            <button type="button" aria-label={`${bestand.name} verwijderen`}
-              onClick={() => setBijlagen((huidig) => huidig.filter((_, i) => i !== index))}>×</button>
-          </li>
-        ))}
-      </ul>
-    ) : null}
-    <input ref={bestandInvoer} type="file" multiple hidden
-      onChange={(event) => {
-        setBijlagen((huidig) => [...huidig, ...Array.from(event.target.files ?? [])].slice(0, 10));
-        if (bestandInvoer.current) bestandInvoer.current.value = "";
-      }}/>
+      : <div className="flex flex-col gap-[10px] sm:flex-row">
+          <div ref={veld} className="atelier-concept-veld min-w-0 flex-1" contentEditable role="textbox" aria-multiline="true"
+            aria-label="Concept antwoord" suppressContentEditableWarning onInput={() => setKlaar(false)}/>
+          <div
+            onDragOver={(event) => {
+              event.preventDefault();
+              setSleep(true);
+            }}
+            onDragLeave={() => setSleep(false)}
+            onDrop={(event) => {
+              event.preventDefault();
+              setSleep(false);
+              voegToe(event.dataTransfer.files);
+            }}
+            className={`flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed bg-[var(--atelier-paper)] p-4 text-center transition-colors sm:w-[190px] ${
+              sleep ? "border-[var(--blue)] bg-[var(--blue-soft)]" : "border-[var(--line)]"
+            }`}
+          >
+            <p className="text-[12px] text-[var(--muted)]">Sleep bestanden hierheen</p>
+            <button
+              type="button"
+              onClick={() => bestandInvoer.current?.click()}
+              className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[12px]"
+            >
+              Kies bestanden
+            </button>
+            <input ref={bestandInvoer} type="file" multiple className="hidden" onChange={(event) => voegToe(event.target.files)} />
+            {bijlagen.length > 0 ? (
+              <ul className="mt-1 max-h-[90px] w-full space-y-1 overflow-y-auto text-left text-[12px] text-[var(--ink)]">
+                {bijlagen.map((bestand, index) => (
+                  <li key={`${bestand.name}-${index}`} className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate">{bestand.name}</span>
+                    <button
+                      type="button"
+                      aria-label={`${bestand.name} verwijderen`}
+                      onClick={() => setBijlagen((huidig) => huidig.filter((_, i) => i !== index))}
+                      className="shrink-0 text-[var(--muted)]"
+                    >
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        </div>}
     <fieldset className="atelier-actions">
       <button className="primary" onClick={()=>void verstuur()} disabled={bezig}>{bezig ? "Versturen…" : klaar ? "Verstuurd" : "Verstuur"}</button>
-      <button onClick={()=>bestandInvoer.current?.click()}>Bestand toevoegen</button>
       <button onClick={()=>void navigator.clipboard?.writeText(veld.current?.innerText ?? "")}>Kopiëren</button>
     </fieldset>
     {klaar && <p className="atelier-concept-notitie">Verstuurd. De mail gaat naar je verzonden items.</p>}
