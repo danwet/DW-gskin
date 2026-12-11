@@ -2581,7 +2581,9 @@ button.menubalk-tab {
   .atelier-rail .atelier-event time {line-height:1.14}
   .atelier-rail .atelier-event b {line-height:1.15}
   .atelier-rail .atelier-event-tekst small {line-height:1.28}
-  .atelier-rail .atelier-taak {gap:1.9px;padding-block:7.6px}
+  .atelier-rail .atelier-taak {gap:1.9px;padding-block:5.6px}
   .atelier-rail .atelier-taak time {margin-bottom:1.9px;line-height:1.14}
   .atelier-rail .atelier-taak-titel {line-height:1.15}
+  .atelier-rail .atelier-todo-kop {margin-top:17.8695px}
+  .atelier-rail section.mt-6 {margin-top:17px}
 }
