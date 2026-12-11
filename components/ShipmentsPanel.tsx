@@ -405,16 +405,18 @@ export function ShipmentsPanel({
                     <p className="bestelling-status text-[13px] font-semibold text-[var(--ink)]">Betaald</p>
                     <div className="bestelling-supplier-rij mt-1 flex items-baseline justify-between gap-3">
                       <p className="bestelling-supplier truncate text-[13px] text-[var(--ink)]">{rij.naam}</p>
+                    </div>
+                    {/* Bedrag hoort op de subjectregel. */}
+                    <div className="-mt-[2px] flex items-baseline justify-between gap-3">
+                      <p className="atelier-bestelling-omschrijving truncate">
+                        {rij.product ? kortProduct(rij.product) : rij.ref ?? ""}
+                      </p>
                       {rij.bedrag > 0 ? (
                         <p className="atelier-bestelling-bedrag shrink-0 text-[12px] text-[var(--muted)]">
                           € {rij.bedrag.toFixed(2).replace(".", ",")}
                         </p>
                       ) : null}
                     </div>
-                    {rij.product ? (
-                      <p className="atelier-bestelling-omschrijving truncate">{kortProduct(rij.product)}</p>
-                    ) : null}
-                    {!rij.product && rij.ref ? <p className="atelier-bestelling-omschrijving truncate">{rij.ref}</p> : null}
                   </div>
                 </button>
               ))}
