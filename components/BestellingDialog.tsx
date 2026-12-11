@@ -45,7 +45,9 @@ export function BestellingDialog({
       beschrijving={ondertitel}
       // Onder de titel uitgelijnd op het midden, net als de titel zelf.
       // Het bedrag onder de titel mag groot: dat is het eerste wat je zoekt.
-      beschrijvingKlasse="text-center text-[20px] font-semibold text-[var(--ink)] md:text-[24px]"
+      beschrijvingKlasse="text-center text-[15px] text-[var(--muted)]"
+      // Afzender groter, de regel eronder (subject/ordernummer) klein.
+      className="[&_h2]:!text-[28px] md:[&_h2]:!text-[32px]"
       // Alleen zo hoog als de inhoud: een order heeft vaak maar een paar regels.
       opInhoud
     >
@@ -54,7 +56,7 @@ export function BestellingDialog({
       ) : (
         // Ruime zijmarges: een statusregel is nooit breed, zo staat het blok
         // onder de titel in het midden van de sheet.
-        <div className="mx-[14%] mt-2">
+        <div className="mx-[14%] mt-2 pb-[50px]">
           {opVolgorde.map((stap, index) => (
             <div key={`${stap.at}-${index}`} className="relative flex gap-3 pb-5 last:pb-0">
               {index < opVolgorde.length - 1 ? (

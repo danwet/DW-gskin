@@ -2557,6 +2557,7 @@ button.menubalk-tab {
 /* Bestellingen in de rechterkolom: zelfde maat en ritme als agenda/te doen. */
 .bestelling-dot {display:flex;align-items:center;justify-content:center;width:8px;height:8px;margin-top:6px;background:#d3d6de;border:1px solid #c2c5cf;color:#292b40}
 .atelier-rail .bestelling-dot {width:13px;height:13px;margin-top:2px;border-color:var(--atelier-gevulde-bolrand)}
+.atelier-rail .bestellingen-lijst button:has(.atelier-betaald-inhoud) .bestelling-dot {margin-top:3px}
 .bestelling-dot-vink {display:block;width:70%;height:70%;color:inherit}
 .atelier-rail .bestellingen-lijst {margin-top:6px}
 .atelier-rail .bestellingen-lijst > * + * {margin-top:-10px}
@@ -2578,4 +2579,8 @@ button.menubalk-tab {
 .atelier-rail .bestellingen-lijst .bestelling-status {font-size:14px !important;font-weight:600 !important;line-height:1.3 !important}
 .atelier-rail .bestellingen-lijst .bestelling-supplier {font-size:13px !important}
 .atelier-rail .bestellingen-lijst .bestelling-order {font-size:12px !important;line-height:1.35 !important;color:#596572 !important}
+/* Bezorgregels dezelfde compacte regelafstand als de Betaald-regels: de
+   vervoerder mag de rij niet groter of lager op de lijn zetten. */
+.atelier-rail .bestellingen-lijst .bestelling-supplier-rij > p {margin:0 !important;font-size:13px !important;line-height:1.45}
+.atelier-rail .bestellingen-lijst .bestelling-order {margin-top:2px !important}
 .dark .atelier-rail .bestellingen-lijst .bestelling-order {color:#b8bac7 !important}

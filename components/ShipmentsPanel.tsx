@@ -229,7 +229,7 @@ export function ShipmentsPanel({
     if (label !== "Betaald") continue;
     betaaldRijen.push({
       key: `aankoop-${item.conversationId}`,
-      naam: zonderBedrijfsvorm(item.from || p.shop || ""),
+      naam: zonderBedrijfsvorm(p.shop || item.from || ""),
       bedrag: entry.amount,
       product: p.product,
       naar: () =>
@@ -315,7 +315,6 @@ export function ShipmentsPanel({
                 {s.location ? <p className="mt-0.5 text-[12px] text-[var(--blue)]">{s.location}</p> : null}
                 <div className="bestelling-supplier-rij mt-1 flex items-baseline justify-between gap-3">
                   <p className="bestelling-supplier truncate text-[13px] text-[var(--ink)]">{s.supplier}</p>
-                  {s.carrier ? <p className="shrink-0 text-[12px] text-[var(--muted)]">{s.carrier}</p> : null}
                 </div>
                 {s.orderNumber ? <p className="bestelling-order truncate text-[12px] text-[var(--muted)]">Order {s.orderNumber}</p> : null}
               </div>
@@ -363,7 +362,7 @@ export function ShipmentsPanel({
                   {entry.count > 1 ? <span className="font-normal text-[var(--muted)]"> · {entry.count}×</span> : null}
                 </p>
                 <div className="flex items-baseline justify-between gap-3">
-                  <p className="atelier-bestelling-verkoper truncate">{zonderBedrijfsvorm(item.from || p.shop || "")}</p>
+                  <p className="atelier-bestelling-verkoper truncate">{zonderBedrijfsvorm(p.shop || item.from || "")}</p>
                   {entry.amount > 0 ? (
                     <p className="atelier-bestelling-bedrag shrink-0 text-[12px] text-[var(--muted)]">
                       € {entry.amount.toFixed(2).replace(".", ",")}
@@ -380,18 +379,32 @@ export function ShipmentsPanel({
         })}
         {betaaldRijen.length > 0 ? (
           <li className="bestellingen-betaald-groep">
-            <p className="atelier-betaald-titel text-[13px] font-semibold text-[var(--ink)]">Betaald</p>
-            <div className="mt-2 space-y-2">
+            <div className="space-y-2">
               {betaaldRijen.map((rij) => (
                 <button
                   key={rij.key}
                   type="button"
                   onClick={() => open(rij.naar)}
-                  className="focus-ring flex w-full items-start rounded-xl text-left"
+                  className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
                 >
+                  <span className="bestelling-dot shrink-0 rounded-full">
+                    <svg className="bestelling-dot-vink" viewBox="0 0 12 12" aria-hidden="true">
+                      <path
+                        d="M2.6 6.2 5 8.6l4.4-5"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.7"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  </span>
                   <div className="atelier-betaald-inhoud min-w-0 flex-1">
-                    <div className="flex items-baseline justify-between gap-3">
-                      <p className="atelier-bestelling-verkoper truncate">{rij.naam}</p>
+                    {/* Zelfde opbouw als een bestelling: status naast het
+                        bolletje, de leverancier eronder. */}
+                    <p className="bestelling-status text-[13px] font-semibold text-[var(--ink)]">Betaald</p>
+                    <div className="bestelling-supplier-rij mt-1 flex items-baseline justify-between gap-3">
+                      <p className="bestelling-supplier truncate text-[13px] text-[var(--ink)]">{rij.naam}</p>
                       {rij.bedrag > 0 ? (
                         <p className="atelier-bestelling-bedrag shrink-0 text-[12px] text-[var(--muted)]">
                           € {rij.bedrag.toFixed(2).replace(".", ",")}
