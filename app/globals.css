@@ -1821,7 +1821,7 @@ button.menubalk-tab {
   .atelier>main>.pagina-vak:has(.atelier-columns)>.atelier-columns>div:first-child>.space-y-6>section {overflow:hidden}
   /* Eigen compositielaag: Safari knipt de inhoud dan op hele schermpunten af,
      zodat er geen 1px van de inhoud boven de plakkende kaartkop doorlekt. */
-  .atelier-mobiel-lijst {flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  .atelier-mobiel-lijst {flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior-x:none;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch}
   .atelier .pagina-vak:has(.atelier-columns) {padding-bottom:0}
   .atelier-mobiel-lijst>div {padding-bottom:var(--lijst-onderruimte)!important}
   .atelier-veegvenster {--focus-lijst-bovenruimte:14px;--lijst-onderruimte:calc(env(safe-area-inset-bottom) + 12px);position:relative;overflow:hidden;flex:1;min-height:0;display:flex;flex-direction:column}

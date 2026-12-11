@@ -32,6 +32,7 @@ import { SchuifPagina } from "./SchuifPagina";
 
 type FocusTab = "urgent" | "later" | "info" | "declare";
 const tabOrde: FocusTab[] = ["urgent", "later", "info", "declare"];
+const MOBIELE_DASHBOARD_TUSSENRUIMTE = 10;
 
 /**
  * Rood betekent "nu, in Moet". Dezelfde boodschap in Mag of Hoeft niet is
@@ -241,6 +242,7 @@ export function InboxGrid({
   // Minimale loslaatsnelheid (px/ms) om een korte veeg alsnog te laten doorglijden.
   const GLIJ_DREMPEL = 0.5;
 
+  const mobieleTussenruimte = settings.skin === "dashboard" ? MOBIELE_DASHBOARD_TUSSENRUIMTE : 0;
   const desktopVlak = useRef<HTMLDivElement>(null);
   const smalDashboard = useSmal();
 
@@ -351,7 +353,7 @@ export function InboxGrid({
     const teken = () => {
       if (!maten.length) return;
       const index = tabOrde.indexOf(activeTab);
-      const positie = smalDashboard ? index - x.get() / (lijstEl?.clientWidth || 1)
+      const positie = smalDashboard ? index - x.get() / ((lijstEl?.clientWidth ?? 0) + mobieleTussenruimte || 1)
         : vlak.scrollWidth > vlak.clientWidth && !loading && !error ? vlak.scrollLeft * (tabOrde.length - 1) / (vlak.scrollWidth - vlak.clientWidth) : index;
       const begrensd = Math.max(0, Math.min(maten.length - 1, positie));
       const begin = Math.floor(begrensd);
@@ -376,7 +378,7 @@ export function InboxGrid({
       vlak.removeEventListener("scroll", teken);
       wijzigingen.disconnect();
     };
-  }, [activeTab, smalDashboard, lijstEl, x, settings.skin, loading, error]);
+  }, [activeTab, smalDashboard, lijstEl, x, settings.skin, loading, error, mobieleTussenruimte]);
   const [sleep, setSleep] = useState<{ tab: FocusTab; top: number; richting: 1 | -1 } | null>(null);
   // Zodra de nieuwe lijst meer dan de helft zichtbaar is, volgt de selector-pil
   // alvast; anders blijft de oude pil actief.
@@ -554,7 +556,7 @@ export function InboxGrid({
         richting: 1,
         doel: basisTab.current,
         top: el.scrollTop,
-        breedte: el.clientWidth,
+        breedte: el.clientWidth + mobieleTussenruimte,
         vorigeOverflow: el.style.overflowY,
         geenDoel: false,
         laatsteX: clientX,
@@ -611,7 +613,12 @@ export function InboxGrid({
     };
 
     const beweeg = (event: PointerEvent) => {
-      if (beweegNaar(event.clientX, event.clientY, event.pointerId)) event.preventDefault();
+      if (!beweegNaar(event.clientX, event.clientY, event.pointerId)) return;
+      if (mobieleTussenruimte && event.pointerType === "mouse" && event.buttons === 1 &&
+          !vlak.hasPointerCapture(event.pointerId)) {
+        vlak.setPointerCapture(event.pointerId);
+      }
+      event.preventDefault();
     };
 
     const eindigNaar = (pointerId: number) => {
@@ -659,19 +666,27 @@ export function InboxGrid({
     // Trackpad en Magic Mouse: horizontaal scrollen is een veeg. De browser
     // krijgt hem niet (geen geschiedenis-navigatie), wij schuiven de lijst.
     const wielBeweging = (event: WheelEvent) => {
-      if (stand || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
-      if (!media.matches) return;
+      if (!media.matches || event.ctrlKey || event.metaKey || event.defaultPrevented) return;
       const gebied = el;
       const doelElement = event.target as Element | null;
-      if (!doelElement || !gebied.contains(doelElement)) return;
+      if (!doelElement) return;
+      if (mobieleTussenruimte) {
+        if (doelElement.closest('[role="dialog"], [data-zijbalk]')) return;
+      } else if (!gebied.contains(doelElement)) return;
+
       const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? gebied.clientHeight : 1;
       const dx = -event.deltaX * factor;
       const dy = -event.deltaY * factor;
       const ax = Math.abs(dx);
       const ay = Math.abs(dy);
+      // Claim ook het eerste kleine horizontale event en de uitloop.
+      // Wachten op de veegdrempel geeft de browser tijd om Terug te starten.
+      if (mobieleTussenruimte && ax > ay * 1.2) event.preventDefault();
+      if (stand) return;
       if (ax < 1 && ay < 1) return;
       // Kies bij het eerste event een as en houd die vast tot het gebaar stilvalt.
       // Zo kan een diagonale scroll nooit tegelijk swipen én verticaal scrollen.
+      if (mobieleTussenruimte && !wiel && ax >= 4 && ax > ay * 1.2) wielAs = "x";
       if (!wielAs) {
         wielAs = ax > ay * 1.2 ? "x" : "y";
       }
@@ -719,7 +734,7 @@ export function InboxGrid({
         wiel = {
           richting,
           doel: doel ?? basisTab.current,
-          breedte: gebied.clientWidth,
+          breedte: gebied.clientWidth + mobieleTussenruimte,
           vorigeOverflow: el.style.overflowY,
           dx: 0,
           geenDoel: !doel,
@@ -761,7 +776,8 @@ export function InboxGrid({
             huidige.breedte,
             huidige.vorigeOverflow,
             huidige.geenDoel,
-            media.matches ? 0 : snelheid,
+            mobieleTussenruimte ? snelheid : 0,
+            mobieleTussenruimte > 0 && Math.abs(huidige.dx) >= 48,
           );
           window.clearTimeout(wielPauze);
           wielPauze = window.setTimeout(() => {
@@ -787,7 +803,7 @@ export function InboxGrid({
     vlak.addEventListener("pointerup", eindig);
     vlak.addEventListener("pointercancel", afbreken);
     vlak.addEventListener("click", klik, true);
-    vlak.addEventListener("wheel", wielBeweging, { passive: false });
+    vlak.addEventListener("wheel", wielBeweging, { passive: false, capture: true });
     vlak.addEventListener("dragstart", geenSleep);
     return () => {
       window.clearTimeout(wielTimer);
@@ -802,10 +818,11 @@ export function InboxGrid({
       vlak.removeEventListener("pointerup", eindig);
       vlak.removeEventListener("pointercancel", afbreken);
       vlak.removeEventListener("click", klik, true);
-      vlak.removeEventListener("wheel", wielBeweging);
+      vlak.removeEventListener("wheel", wielBeweging, true);
       vlak.removeEventListener("dragstart", geenSleep);
+
     };
-  }, [lijstEl]);
+  }, [lijstEl, mobieleTussenruimte]);
 
   // Mobiel: de pagina zelf scrolt niet meer, alleen de lijst. Daardoor blijft
   // de selector staan en veert de lijst aan de boven- en onderkant als een
@@ -1095,7 +1112,7 @@ export function InboxGrid({
                   <motion.div style={{ x }} className="atelier-veegpagina">
                     <div>{atelierPaneel(activeTab)}</div>
                     {sleep ? (
-                      <div className="absolute w-full" style={{ top: sleep.top, left: sleep.richting === 1 ? "100%" : "-100%" }}>
+                      <div className="absolute w-full" style={{ top: sleep.top, left: `calc(${sleep.richting * 100}% + ${sleep.richting * mobieleTussenruimte}px)` }}>
                         {atelierPaneel(sleep.tab)}
                       </div>
                     ) : null}
@@ -1106,7 +1123,7 @@ export function InboxGrid({
                 <motion.div className="atelier-meldingenbaan" style={{ x }}>
                   {[{ tab: activeTab, offset: 0 }, ...(sleep ? [{ tab: sleep.tab, offset: sleep.richting }] : [])].map(({ tab, offset }) =>
                     kaartenVoorTab(tab).length === 0 && (
-                      <div key={tab} className="atelier-leeg-vlak" style={{ left: `${offset * 100}%` }}>
+                      <div key={tab} className="atelier-leeg-vlak" style={{ left: `calc(${offset * 100}% + ${offset * mobieleTussenruimte}px)` }}>
                         <p className="atelier-laden atelier-leeg-melding"><span>{leegBericht(tab)}</span></p>
                       </div>
                     )
