@@ -2577,10 +2577,10 @@ button.menubalk-tab {
 
 /* Bestellingen matchen qua maat met de agenda: status=titel, Temu=tijd, Order=adres. */
 .atelier-rail .bestellingen-lijst .bestelling-status {font-size:14px !important;font-weight:600 !important;line-height:1.3 !important}
-.atelier-rail .bestellingen-lijst .bestelling-supplier {font-size:13px !important}
+.atelier-rail .bestellingen-lijst .bestelling-supplier {font-size:14px !important}
 .atelier-rail .bestellingen-lijst .bestelling-order {font-size:12px !important;line-height:1.35 !important;color:#596572 !important}
 /* Bezorgregels dezelfde compacte regelafstand als de Betaald-regels: de
    vervoerder mag de rij niet groter of lager op de lijn zetten. */
-.atelier-rail .bestellingen-lijst .bestelling-supplier-rij > p {margin:0 !important;font-size:13px !important;line-height:1.45}
+.atelier-rail .bestellingen-lijst .bestelling-supplier-rij > p {margin:0 !important;font-size:14px !important;line-height:1.45}
 .atelier-rail .bestellingen-lijst .bestelling-order {margin-top:2px !important}
 .dark .atelier-rail .bestellingen-lijst .bestelling-order {color:#b8bac7 !important}
