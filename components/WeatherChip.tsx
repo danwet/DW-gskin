@@ -5,14 +5,18 @@ import { useApp } from "./AppProvider";
 export function WeatherChip({ atelier = false }: { atelier?: boolean }) {
   const { weather, weatherError } = useApp();
 
-  // In het dashboard-ontwerp staat het weer als één regel tekst, zonder icoon.
+  // In het dashboard-ontwerp: één plain lijn-icoontje naast de tekst, in
+  // dezelfde stijl als het belletje.
   if (atelier) {
     return (
-      <div className="flex items-baseline gap-1.5" title={weather?.city ? `${weather.condition} · ${weather.city}` : undefined}>
-        <span className="text-[13px] text-[var(--atelier-muted)]">
+      <div className="flex items-center gap-1.5" title={weather?.city ? `${weather.condition} · ${weather.city}` : undefined}>
+        <span className="text-[var(--ink)]">
+          <WeatherLijnIcon condition={weather?.condition ?? ""} />
+        </span>
+        <span className="text-[14px] text-[var(--ink)]">
           {weather ? `${weather.temperature}°` : weatherError ? "—" : "…"}
         </span>
-        <span className="text-[13px] text-[var(--atelier-muted)]">
+        <span className="text-[14px] text-[var(--ink)]">
           {weather?.condition ?? (weatherError ? "Locatie onbekend" : "Weer laden")}
         </span>
       </div>
@@ -36,6 +40,44 @@ export function WeatherChip({ atelier = false }: { atelier?: boolean }) {
         </span>
       </span>
     </div>
+  );
+}
+
+/** Zelfde platte lijnstijl als het belletje: alleen contouren. */
+function WeatherLijnIcon({ condition }: { condition: string }) {
+  const rainy = /rain|drizzle|shower|storm|motregen/i.test(condition);
+  const cloudy = /cloud|overcast|fog|mist/i.test(condition);
+  const gemeen = {
+    width: 16,
+    height: 16,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.7,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    "aria-hidden": true,
+  };
+  if (rainy) {
+    return (
+      <svg {...gemeen}>
+        <path d="M17.5 13.5A4.5 4.5 0 0 0 16 4.7 6 6 0 0 0 4.6 7 4 4 0 0 0 6.5 15" />
+        <path d="M8 17.5v2M12 17.5v3M16 17.5v2" />
+      </svg>
+    );
+  }
+  if (cloudy) {
+    return (
+      <svg {...gemeen}>
+        <path d="M17.5 17a4.5 4.5 0 0 0-1.5-8.8A6 6 0 0 0 4.6 9 4 4 0 0 0 6 17h11.5Z" />
+      </svg>
+    );
+  }
+  return (
+    <svg {...gemeen}>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5 5l1.4 1.4M17.6 17.6 19 19M19 5l-1.4 1.4M6.4 17.6 5 19" />
+    </svg>
   );
 }
 
