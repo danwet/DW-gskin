@@ -227,6 +227,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
   // hem aan de titel van de pagina in plaats van een vaste px-waarde.
   const paginaRef = useRef<HTMLDivElement | null>(null);
   const railRef = useRef<HTMLDivElement | null>(null);
+  const agendaLijnRef = useRef<HTMLSpanElement>(null);
   const [apartLinks, setApartLinks] = useState<number | null>(null);
   const zijbalkStand = settings.sidebarMode;
   useEffect(() => setPortalKlaar(true), []);
@@ -447,8 +448,39 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         m.fontBoundingBoxAscent ?? m.actualBoundingBoxAscent ?? fontSize * 0.9;
       return el.getBoundingClientRect().top + padTop + (lineHeight - fontSize) / 2 + ascent;
     };
+    const verbindLijnen = () => {
+      const lijn = agendaLijnRef.current;
+      const kolommen = lijn?.closest<HTMLElement>(".atelier-columns");
+      const tabs = paginaRef.current?.querySelector(".atelier-desktop-vlak .atelier-focustabs");
+      const vandaag = wrap.querySelector<HTMLElement>("[data-agenda-vandaag] .atelier-dag-rijen");
+      if (!lijn || !kolommen) return;
+      if (!tabs || !wrap.getBoundingClientRect().width) {
+        lijn.hidden = true;
+        return;
+      }
+
+      const vlak = kolommen.getBoundingClientRect();
+      const zoom = kolommen.currentCSSZoom || vlak.width / kolommen.offsetWidth || 1;
+      const tabRand = tabs.getBoundingClientRect();
+      const links = (tabRand.left - vlak.left) / zoom;
+      const boven = (tabRand.bottom - vlak.top) / zoom - parseFloat(getComputedStyle(tabs).borderBottomWidth);
+      let rechts = (tabRand.right - vlak.left) / zoom;
+      if (vandaag) {
+        const tijdlijn = vandaag.getBoundingClientRect();
+        const stijl = getComputedStyle(vandaag, "::before");
+        rechts = (tijdlijn.left - vlak.left) / zoom + parseFloat(stijl.left) + parseFloat(stijl.width);
+        vandaag.style.setProperty("--lijn-aansluiting", `${boven - (tijdlijn.top - vlak.top) / zoom}px`);
+      }
+      lijn.style.left = `${links}px`;
+      lijn.style.top = `${boven}px`;
+      lijn.style.width = `${Math.max(0, rechts - links)}px`;
+      lijn.hidden = false;
+    };
     const meet = () => {
-      if (wrap.getBoundingClientRect().width === 0) return; // verborgen (mobiel)
+      if (wrap.getBoundingClientRect().width === 0) {
+        verbindLijnen();
+        return;
+      }
       const titel = document.querySelector(".atelier-hero h1");
       if (!titel) return;
       // Basislijn van "Op de agenda" gelijk aan de basislijn van de titel.
@@ -471,23 +503,27 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
           events.style.marginTop = `${Math.round(tabBasis - dagBasis + 18)}px`;
         }
       }
+      verbindLijnen();
     };
     meet();
     const kijker = new ResizeObserver(meet);
     kijker.observe(document.body);
     kijker.observe(wrap);
+    const wijzigingen = new MutationObserver(meet);
+    wijzigingen.observe(wrap, { childList: true, subtree: true });
     window.addEventListener("resize", meet);
     const t1 = window.setTimeout(meet, 300);
     const t2 = window.setTimeout(meet, 1200);
     const t3 = window.setTimeout(meet, 2200);
     return () => {
+      wijzigingen.disconnect();
       kijker.disconnect();
       window.removeEventListener("resize", meet);
       window.clearTimeout(t1);
       window.clearTimeout(t2);
       window.clearTimeout(t3);
     };
-  }, []);
+  }, [settings.skin]);
 
   const lipjeKnoppen = (open: boolean) => (
     <svg width={34} height={122} viewBox="-2 -10 34 122" aria-hidden className={`lipje-vlak touch-pan-y${open ? " lipje-vlak-open" : ""}`}>
@@ -559,7 +595,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         ) : null}
       <GmailNotice />
       {settings.skin !== "dashboard" && <TodayHeader />}
-      <div className="atelier-columns grid gap-0 lg:grid-cols-3 lg:gap-8">
+      <div className="atelier-columns relative grid gap-0 lg:grid-cols-3 lg:gap-8">
         <div className="lg:col-span-2">
           <div className="w-full space-y-6">
             <InboxGrid
@@ -587,6 +623,9 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
             <LegacyLoopsCard />
 
           </div>
+          {settings.skin === "dashboard" && (
+            <span ref={agendaLijnRef} aria-hidden="true" hidden className="atelier-focus-agendalijn" />
+          )}
         </div>
         {/* Desktop: de kolom rechts. Mobiel: diezelfde inhoud achter het lipje. */}
         {/* Geen `self-start`: de kolom rekt mee tot de hoogte van de rij, dus

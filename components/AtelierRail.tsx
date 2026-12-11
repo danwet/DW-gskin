@@ -296,7 +296,7 @@ export function AtelierRail({
     ].sort((a, b) => a.minuut - b.minuut);
     if (rijen.length === 0) return null;
     return (
-      <section className="atelier-day" key={label}>
+      <section className="atelier-day" data-agenda-vandaag={dag === vandaagDag ? "" : undefined} key={label}>
         <h3>{label}</h3>
         <div className="atelier-dag-rijen">
         {rijen.map((rij) =>
@@ -391,9 +391,8 @@ export function AtelierRail({
         const laatste = bolletjes[bolletjes.length - 1].getBoundingClientRect();
         // De rechthoeken zijn al ingezoomd. CSS schaalt de lijn zelf ook.
         const zoom = lijst.currentCSSZoom || kader.width / lijst.offsetWidth || 1;
-        const top = 11;
+        const top = parseFloat(getComputedStyle(lijst).getPropertyValue("--lijn-top"));
         const einde = (laatste.top + laatste.height / 2 - kader.top) / zoom;
-        lijst.style.setProperty("--lijn-top", `${top}px`);
         lijst.style.setProperty("--lijn-hoogte", `${Math.max(0, einde - top)}px`);
       });
     };

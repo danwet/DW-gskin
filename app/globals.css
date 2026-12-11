@@ -2477,11 +2477,13 @@ button.menubalk-tab {
 .atelier-map-placeholder {margin-top:8px;height:140px}
 
 /* Randkleuren voor de agenda en taken, los van de vulling van de bolletjes. */
+.atelier-columns,
 .atelier-rail {
   --atelier-tijdlijn: #b4b7c1;
   --atelier-bolrand: #aeb1bc;
   --atelier-gevulde-bolrand: #a5a9b5;
 }
+.dark .atelier-columns,
 .dark .atelier-rail,
 .zijvlak .atelier-rail,
 .atelier-rail-mobiel .atelier-rail {
@@ -2496,7 +2498,18 @@ button.menubalk-tab {
 
 /* Tijdlijn: één doorlopende lijn per dag achter de balletjes; de balletjes
    zijn dekkend en liggen erboven, dus de lijn loopt netjes van bal tot bal. */
-.atelier-rail .atelier-dag-rijen {position:relative}
+.atelier-focus-agendalijn {display:none;position:absolute;pointer-events:none;border-top:1px solid var(--atelier-tijdlijn)}
+@media(min-width:1024px) {
+  .atelier-focus-agendalijn:not([hidden]) {display:block}
+  .atelier-columns:has(.atelier-focus-agendalijn:not([hidden])) .atelier-desktop-vlak>.atelier-focustabs {
+    border-bottom-color:transparent;
+  }
+  .atelier-columns:has(.atelier-focus-agendalijn:not([hidden])) [data-agenda-vandaag] .atelier-dag-rijen::before {
+    top:var(--lijn-aansluiting);
+    height:max(0px, calc(var(--lijn-hoogte, 0px) + var(--lijn-top) - var(--lijn-aansluiting)));
+  }
+}
+.atelier-rail .atelier-dag-rijen {position:relative;--lijn-top:11px}
 .atelier-rail .atelier-dag-rijen::before {content:"";position:absolute;left:6px;width:1px;top:var(--lijn-top,0px);height:var(--lijn-hoogte,0px);background:var(--atelier-tijdlijn);pointer-events:none;z-index:0}
 .atelier-rail .atelier-event,.atelier-rail .atelier-taak {position:relative;z-index:1}
 
