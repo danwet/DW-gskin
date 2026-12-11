@@ -926,7 +926,7 @@ export function InboxGrid({
   const atelierPaneel = (id: FocusTab, toonLegeLijst = false) => {
     const cards = kaartenVoorTab(id);
     if (cards.length === 0 && !toonLegeLijst) return null;
-    return <AtelierList key={id} items={cards} empty={leegBericht(id)} onSeen={onSeen} toonDeadline={id !== "declare"}
+    return <AtelierList key={id} desktopFocus={toonLegeLijst} items={cards} empty={leegBericht(id)} onSeen={onSeen} toonDeadline={id !== "declare"}
       onDraft={setSelected} onRemove={onRemove} onTerug={onTerug} onUpdate={onUpdate} openId={openIdVoorKaart} ongelezenIds={unreadIds} />;
   };
 

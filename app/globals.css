@@ -1761,16 +1761,17 @@ button.menubalk-tab {
   .atelier-desktop-vlak>.atelier-tabs {grid-column:1/-1;width:calc((100% - 30px) / 4);margin-bottom:0;position:sticky;left:0;z-index:1;overflow:clip}
   .atelier-desktop-paneel {grid-row:2;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:clip;isolation:isolate}
   .atelier-desktop-paneel>.atelier-list {
+    --focus-lijst-bovenruimte:15px;
     position:relative;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;
-    padding-inline:2px;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch
+    padding-inline:2px;overflow-anchor:none;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch
   }
-  /* Houd de afstand tussen kaarten ook boven de vastgeplakte kaartkop. */
-  .atelier-desktop-paneel>.atelier-list article:has(.atelier-detail) .atelier-summary {top:var(--atelier-kaartafstand)}
+  /* Gebruik dezelfde bovenruimte bij de eerste kaart en bij een vastgeplakte kop. */
+  .atelier-desktop-paneel>.atelier-list article:has(.atelier-detail) .atelier-summary {top:var(--focus-lijst-bovenruimte)}
   .atelier-desktop-paneel>.atelier-list article:has(.atelier-detail) .atelier-summary::before {
-    top:calc(-1 * var(--atelier-kaartafstand) - 3px)
+    top:calc(-1 * var(--focus-lijst-bovenruimte) - 3px)
   }
   /* De ruimte onder de focustabs scrolt volledig mee met de kaarten. */
-  .atelier-desktop-paneel>.atelier-list::before {content:"";display:block;height:15px}
+  .atelier-desktop-paneel>.atelier-list::before {content:"";display:block;height:var(--focus-lijst-bovenruimte)}
   .atelier-desktop-paneel>.atelier-list::after {content:"";position:absolute;top:100%;left:0;width:1px;height:4px;pointer-events:none}
 }
 /* Mobiel: de focuskeuze plakt boven de lijst; geen glas, gewoon de pagina. */

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { MailAssessment } from "@/lib/agent/types";
 import { AtelierDetail, partUrl, type MailPart } from "./AtelierDetail";
 import { snoozeUntil } from "@/lib/settings";
@@ -310,9 +310,20 @@ function deadlineLabel(value:string) {
   return date.toLocaleDateString("nl-NL",{day:"numeric",month:"long"});
 }
 
-export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = null,statusFor,afzenderKop = false,ongelezenIds = [],...events}:Events & {items:MailAssessment[];empty:string;onSeen?:(item:MailAssessment)=>void;toonDeadline?:boolean;openId?:string|null;statusFor?:(item:MailAssessment)=>ReactNode;afzenderKop?:boolean;ongelezenIds?:string[]}) {
+export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = null,statusFor,afzenderKop = false,ongelezenIds = [],desktopFocus = false,...events}:Events & {items:MailAssessment[];empty:string;onSeen?:(item:MailAssessment)=>void;toonDeadline?:boolean;openId?:string|null;statusFor?:(item:MailAssessment)=>ReactNode;afzenderKop?:boolean;ongelezenIds?:string[];desktopFocus?:boolean}) {
   const lijstRef = useRef<HTMLDivElement | null>(null);
   const [open,setOpen] = useState<string|null>(openId);
+  const sluitPositie = useRef<{ kaart: HTMLElement; boven: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const positie = sluitPositie.current;
+    const lijst = lijstRef.current;
+    if (open || !positie || !lijst) return;
+    sluitPositie.current = null;
+    const zoom = lijst.getBoundingClientRect().width / lijst.offsetWidth || 1;
+    lijst.scrollTop += (positie.kaart.getBoundingClientRect().top - positie.boven) / zoom;
+  }, [open]);
+
 
   // Komt de URL met een ?open=… binnen (of wisselt die), dan klapt die kaart
   // hier open. Handmatig sluiten klapt niet meteen weer open: openId blijft dan
@@ -332,14 +343,14 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
       // De eerste desktopkaart staat al in beeld. Bewaar bij het openen
       // de ruimte erboven, zodat de kop pas plakt als de gebruiker scrolt.
       if (
-        lijst.parentElement?.matches(".atelier-desktop-paneel") &&
+        desktopFocus &&
         el === lijst.querySelector("article") &&
         el.getBoundingClientRect().top >= lijst.getBoundingClientRect().top
       ) return;
       el.scrollIntoView({ block: "start", behavior: "smooth" });
     }, 80);
     return () => window.clearTimeout(timer);
-  }, [open]);
+  }, [open, desktopFocus]);
   // Ruimte onder de laatste kaart (voor de zwevende knoppen) alleen als de
   // lijst al scrolt: anders zou een korte lijst onnodig scrolbaar worden.
   useEffect(() => {
@@ -409,10 +420,16 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
     // ook als de mail een eigen deadline heeft.
     const deadlineTekst = statusTekst === "Waarschuwing" ? "Vandaag" : item.deadline ? deadlineLabel(item.deadline) : "";
     const deadlineDringend = deadlineTekst === "Vandaag" || deadlineTekst === "Binnen 1 dag" || deadlineTekst.endsWith("te laat");
-    return <motion.article key={item.conversationId} data-cid={item.conversationId} layout="position" initial={false}
+    return <motion.article key={item.conversationId} data-cid={item.conversationId} layout={desktopFocus ? false : "position"} initial={false}
       exit={{opacity:0,height:0,marginBottom:0,overflow:"hidden"}}
       transition={{duration:0.22,ease:"easeOut"}}><button className={`atelier-summary${afzenderKop ? " afzender-kop" : ""}`} aria-expanded={expanded}
-      onClick={()=>{if(expanded){
+      onClick={(event)=>{if(expanded){
+        const kaart = event.currentTarget.closest("article");
+        if (desktopFocus && kaart) {
+          sluitPositie.current = { kaart, boven: event.currentTarget.getBoundingClientRect().top };
+          setOpen(null);
+          return;
+        }
         // Alleen dichtklappen; achteraf de kaart minimaal in beeld houden zodat
         // een lange lijst niet de kaart kwijtraakt. We scrollen bewust niet
         // naar de bovenkant.
