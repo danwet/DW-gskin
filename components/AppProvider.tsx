@@ -395,8 +395,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     if (ready) void loadWeather();
+    // Elk kwartier verversen; de geolocatie-cache staat ook op 15 minuten.
+    const timer = window.setInterval(() => {
+      void loadWeather();
+    }, 15 * 60 * 1000);
     return () => {
       ignore = true;
+      window.clearInterval(timer);
     };
   }, [ready, settings.locationMode, settings.city, settings.units]);
 
