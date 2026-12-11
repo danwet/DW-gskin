@@ -1828,8 +1828,13 @@ button.menubalk-tab {
   .atelier-veegvenster .atelier-mobiel-lijst article:has(.atelier-detail) .atelier-summary {
     top:var(--focus-lijst-bovenruimte);
   }
-  .atelier-veegvenster .atelier-mobiel-lijst article:has(.atelier-detail) .atelier-summary::before {
-    top:calc(-1 * var(--focus-lijst-bovenruimte) - 3px);
+  /* Dek de ruimte boven de plakrand af op het scrollvlak zelf. Zo
+     schuift de afdekking nooit over de onderrand van de vorige kaart. */
+  .atelier-mobiel-lijst:has(.atelier-veegpagina>div:first-child .atelier-detail)::before {
+    content:"";display:block;position:sticky;top:0;z-index:7;pointer-events:none;
+    height:var(--focus-lijst-bovenruimte);
+    margin-bottom:calc(-1 * var(--focus-lijst-bovenruimte));
+    background:var(--page);
   }
   .atelier-meldingenbaan {position:absolute;inset:12px 0 calc(var(--lijst-onderruimte) - 2px);pointer-events:none}
   .atelier-meldingenbaan>.atelier-leeg-vlak {position:absolute;inset-block:0;width:100%}
