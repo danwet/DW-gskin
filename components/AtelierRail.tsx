@@ -369,6 +369,9 @@ export function AtelierRail({
               key={task.id}
               as="div"
               value={task}
+              // Layoutprojectie direct toepassen (duur 0): geen in-bounce als
+              // het mobiele paneel schuift, wel nette meetdata voor de reorder.
+              transition={{ layout: { duration: 0 } }}
               onDragEnd={klaarMetSlepen}
               className={"atelier-todo" + (task.completed ? " is-klaar" : "")}
             >
