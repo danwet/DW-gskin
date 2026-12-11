@@ -188,7 +188,16 @@ export function TaskDialog({
         </div>
   );
   const velden = (
-      <div className="flex flex-col gap-3">
+      <div
+        className="flex flex-col gap-3"
+        // Enter in een invoerveld slaat de afspraak/taak direct op.
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          if (!(event.target instanceof HTMLInputElement)) return;
+          event.preventDefault();
+          if (!busy) save();
+        }}
+      >
         <div>
           <label className={labelClass} htmlFor="taak-titel">Titel</label>
           <input

@@ -285,7 +285,16 @@ export function AppointmentDialog({
         </div>
   );
   const velden = (
-      <div className="flex flex-col gap-3">
+      <div
+        className="flex flex-col gap-3"
+        // Enter in een invoerveld slaat de afspraak/taak direct op.
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          if (!(event.target instanceof HTMLInputElement)) return;
+          event.preventDefault();
+          if (!busy) save();
+        }}
+      >
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <label className="text-[11px] font-medium tracking-[0.12em] text-ink-faint uppercase" htmlFor="appointment-name">Titel</label>
