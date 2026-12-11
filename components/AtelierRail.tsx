@@ -373,7 +373,7 @@ export function AtelierRail({
     <section ref={rootRef} className="atelier-rail" aria-label="Agenda, to-do's en weggewerkt">
       <div className="atelier-between">
         <h2>Op de <span className="atelier-agenda-woord">agenda</span></h2>
-        <button type="button" className="atelier-round" onClick={() => openAfspraak(null)} aria-label="Afspraak toevoegen" title="Afspraak toevoegen">
+        <button type="button" className="atelier-round glas-als-menubalk" onClick={() => openAfspraak(null)} aria-label="Afspraak toevoegen" title="Afspraak toevoegen">
           +
         </button>
       </div>
@@ -393,7 +393,7 @@ export function AtelierRail({
 
       <div className="atelier-between atelier-todo-kop">
         <h2>Nog te <span className="atelier-todo-woord">doen</span></h2>
-        <button type="button" className="atelier-round" onClick={() => openTaak(null)} aria-label="To-do toevoegen" title="To-do toevoegen">
+        <button type="button" className="atelier-round glas-als-menubalk" onClick={() => openTaak(null)} aria-label="To-do toevoegen" title="To-do toevoegen">
           +
         </button>
       </div>

@@ -2278,7 +2278,7 @@ button.menubalk-tab {
 .zijvlak .atelier-rail h2 ~ p b {color:#fff}
 .zijvlak .atelier-rail .atelier-rail-leeg {color:#b8bac7}
 .zijvlak .atelier-rail hr {border-top-color:#464853}
-.zijvlak .atelier-rail .atelier-round {color:#ebebf4;border-color:rgba(255,255,255,.14);background-color:rgba(255,255,255,.08);background-image:linear-gradient(180deg,rgba(255,255,255,.16) 0%,rgba(255,255,255,.05) 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+.zijvlak .atelier-rail .atelier-round {color:#ebebf4}
 
 .atelier-rail .atelier-between {display:flex;align-items:center;justify-content:space-between;gap:12px}
 .atelier-rail hr {border:0;border-top:1px solid var(--atelier-line);margin:24px 0 17px}
@@ -2334,8 +2334,7 @@ button.menubalk-tab {
 .dark .atelier-rail .atelier-bestelling-omschrijving {color:#b8bac7}
 .zijvlak .atelier-rail .atelier-bestelling-omschrijving {color:#b8bac7}
 .dark .atelier-rail .atelier-event-tekst small {color:#b8bac7}
-.atelier-round {display:grid;place-items:center;width:34px;height:34px;flex:none;border:1px solid var(--atelier-line);border-radius:50%;background:var(--atelier-paper);font:600 18px/1 "Avenir Next","Segoe UI",sans-serif;color:#394678;cursor:pointer}
-.atelier-round:hover {background:#eef0f5}
+.atelier-round {display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:50%;font:600 18px/1 "Avenir Next","Segoe UI",sans-serif;color:#394678;cursor:pointer}
 /* Apartgezet in het dashboard: op de linkermarge van de pagina en onderaan het
    scherm (het dashboard heeft geen menubalk onderaan). */
 .apart-knop-atelier {left:var(--atelier-gutter,clamp(18px,4.9vw,86px))!important;bottom:calc(max(1.25rem,env(safe-area-inset-bottom)) + 8px)!important}
