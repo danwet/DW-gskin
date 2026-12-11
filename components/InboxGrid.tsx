@@ -291,8 +291,26 @@ export function InboxGrid({
       setActiveTab(tabOrde[doel]);
       vlak.scrollTo({ left: doel * stap, behavior: "smooth" });
     };
+    // Ligt de muisaanwijzer op iets dat zelf horizontaal kan scrollen (zoals
+    // een brede mail in een open kaart)? Dan is de veeg voor dat vlak bedoeld
+    // en niet voor het wisselen van focuslijst.
+    const zelfScrollbaar = (doel: EventTarget | null, delta: number): boolean => {
+      let el = doel instanceof Element ? (doel as HTMLElement) : null;
+      while (el && el !== vlak) {
+        if (el.scrollWidth > el.clientWidth + 1) {
+          const kanRechts = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+          const kanLinks = el.scrollLeft > 0;
+          if ((delta > 0 && kanRechts) || (delta < 0 && kanLinks)) return true;
+        }
+        el = el.parentElement;
+      }
+      return false;
+    };
     const schuif = (event: WheelEvent) => {
       if (event.ctrlKey || event.metaKey || Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+      if (zelfScrollbaar(event.target, event.deltaX)) return;
+      // Lees je een open kaart? Dan wisselt een horizontale veeg geen lijst.
+      if (document.querySelector(".atelier-detail")) return;
       event.preventDefault();
       const stap = (vlak.scrollWidth - vlak.clientWidth) / (tabOrde.length - 1);
       if (!stap) return;
@@ -562,6 +580,7 @@ export function InboxGrid({
       ) {
         return false;
       }
+      if (document.querySelector(".atelier-detail")) return false;
       x.set(0);
       setSleep(null);
       zetVoorbij(false);
@@ -687,6 +706,8 @@ export function InboxGrid({
       const gebied = el;
       const doelElement = event.target as Element | null;
       if (!doelElement) return;
+      // Open kaart? Dan is de veeg voor de mailinhoud, niet voor de lijst.
+      if (document.querySelector(".atelier-detail")) return;
       if (mobieleTussenruimte) {
         if (doelElement.closest('[role="dialog"], [data-zijbalk]')) return;
       } else if (!gebied.contains(doelElement)) return;
@@ -813,7 +834,14 @@ export function InboxGrid({
     // bij horizontaal blijven de pointermoves bij ons en voorkomt preventDefault
     // dat de lijst diagonaal meebeweegt.
     const vorigeTouchAction = vlak.style.touchAction;
-    vlak.style.touchAction = "pan-y";
+    // Staat er een kaart open (mailpreview)? Dan mag de vinger horizontaal in
+    // de mail panselen en niet tussen lijsten vegen.
+    const zetTouchAction = () => {
+      vlak.style.touchAction = document.querySelector(".atelier-detail") ? "" : "pan-y";
+    };
+    zetTouchAction();
+    const mutatie = new MutationObserver(zetTouchAction);
+    mutatie.observe(document.body, { childList: true, subtree: true });
 
     vlak.addEventListener("pointerdown", start);
     vlak.addEventListener("pointermove", beweeg, { passive: false });
@@ -829,6 +857,7 @@ export function InboxGrid({
       stopAnimatie();
       zetVoorbij(false);
       bezigRef.current = false;
+      mutatie.disconnect();
       vlak.style.touchAction = vorigeTouchAction;
       vlak.removeEventListener("pointerdown", start);
       vlak.removeEventListener("pointermove", beweeg);
