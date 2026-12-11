@@ -2075,7 +2075,7 @@ button.menubalk-tab {
 .atelier-chevron svg {display:block}
 .atelier-summary[aria-expanded=true] .atelier-chevron {transform:rotate(180deg)}
 .atelier-detail {padding:16px 21px 8px;border-top:1px solid var(--atelier-line)}
-.atelier-actions {flex-wrap:wrap;margin:20px 0 7px;padding:0;border:0;min-width:0;align-items:center}
+.atelier-actions {max-width:840px;margin:20px auto 7px;padding:0;border:0;min-width:0;align-items:center;flex-wrap:wrap}
 .atelier-actions>* {align-self:center}
 .atelier-actions details {margin-left:auto}
 /* Eenmaal open verdwijnt "Meer" zelf: de extra knoppen schuiven op dezelfde
