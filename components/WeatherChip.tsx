@@ -13,10 +13,10 @@ export function WeatherChip({ atelier = false }: { atelier?: boolean }) {
         <span className="text-[var(--ink)]">
           <WeatherLijnIcon condition={weather?.condition ?? ""} />
         </span>
-        <span className="text-[14px] text-[var(--ink)]">
+        <span className="text-[14px] font-medium text-[var(--ink)]">
           {weather ? `${weather.temperature}°` : weatherError ? "—" : "…"}
         </span>
-        <span className="text-[14px] text-[var(--ink)]">
+        <span className="text-[14px] font-medium text-[var(--ink)]">
           {weather?.condition ?? (weatherError ? "Locatie onbekend" : "Weer laden")}
         </span>
       </div>
