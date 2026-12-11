@@ -2574,3 +2574,14 @@ button.menubalk-tab {
 .atelier-rail .bestellingen-lijst .bestelling-supplier-rij > p {margin:0 !important;font-size:13px !important;line-height:1.45}
 .atelier-rail .bestellingen-lijst .bestelling-order {margin-top:0 !important}
 .dark .atelier-rail .bestellingen-lijst .bestelling-order {color:#b8bac7 !important}
+
+/* Desktop-rechterkolom: alles onder "Hele dag" (de agendarjen zelf) 5% strakker. */
+@media (min-width: 1024px) {
+  .atelier-rail .atelier-event {gap:1.9px;padding-block:7.6px}
+  .atelier-rail .atelier-event time {line-height:1.14}
+  .atelier-rail .atelier-event b {line-height:1.15}
+  .atelier-rail .atelier-event-tekst small {line-height:1.28}
+  .atelier-rail .atelier-taak {gap:1.9px;padding-block:7.6px}
+  .atelier-rail .atelier-taak time {margin-bottom:1.9px;line-height:1.14}
+  .atelier-rail .atelier-taak-titel {line-height:1.15}
+}

@@ -10,14 +10,14 @@ export function WeatherChip({ atelier = false }: { atelier?: boolean }) {
   if (atelier) {
     return (
       <div className="flex items-center gap-1.5" title={weather?.city ? `${weather.condition} · ${weather.city}` : undefined}>
-        <span className="text-[var(--ink)]">
-          <WeatherLijnIcon condition={weather?.condition ?? ""} />
-        </span>
         <span className="text-[14px] font-medium text-[var(--ink)]">
           {weather ? `${weather.temperature}°` : weatherError ? "—" : "…"}
         </span>
-        <span className="text-[14px] font-medium text-[var(--ink)]">
+        <span className="hidden text-[14px] font-medium text-[var(--ink)] sm:inline">
           {weather?.condition ?? (weatherError ? "Locatie onbekend" : "Weer laden")}
+        </span>
+        <span className="text-[var(--ink)]">
+          <WeatherLijnIcon condition={weather?.condition ?? ""} />
         </span>
       </div>
     );

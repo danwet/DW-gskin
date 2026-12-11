@@ -17,7 +17,7 @@ export function TopBar({ atelier = false }: { atelier?: boolean } = {}) {
   const undoable = Boolean(topBar?.undoable);
 
   return (
-    <div data-topbar-rij className="flex items-center gap-3 md:gap-5">
+    <div data-topbar-rij className={atelier ? "flex items-center gap-3 md:gap-[14px]" : "flex items-center gap-3 md:gap-5"}>
       {/* Eén glas-eiland met het belletje; undo en sync zitten er niet meer in.
           Geen padding hier: de belknop zelf vult het eiland, zodat het hele
           zichtbare vlak klikbaar is. */}
@@ -39,8 +39,8 @@ export function TopBar({ atelier = false }: { atelier?: boolean } = {}) {
         />
       </div>
 
-      {/* Op een telefoon is er naast het eiland geen ruimte voor het weer. */}
-      <div className="hidden sm:block">
+      {/* Op een telefoon alleen temperatuur + icoon (zonder conditietekst). */}
+      <div>
         <WeatherChip atelier={atelier} />
       </div>
     </div>
