@@ -334,24 +334,24 @@ export function AtelierRail({
     }).catch(() => undefined);
   };
 
-  // Meet de tijdlijn per dag: van het eerste tot het laatste balletje,
-  // achter de balletjes die de lijn afdekken. Eén item = geen lijn.
+  // Meet de tijdlijn per dag: van boven de dag (naast "Hele dag"/het tijdstip)
+  // tot het midden van het laatste balletje. Ook één bolletje krijgt het
+  // opstaande stukje, ook als het een taak is.
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
     const teken = () => {
       root.querySelectorAll<HTMLElement>(".atelier-dag-rijen").forEach((lijst) => {
         const bolletjes = lijst.querySelectorAll(".atelier-agenda-bal, .atelier-vink-bol");
-        if (bolletjes.length < 2) {
+        if (bolletjes.length === 0) {
           lijst.style.setProperty("--lijn-hoogte", "0px");
           return;
         }
         const kader = lijst.getBoundingClientRect();
-        const eerste = bolletjes[0].getBoundingClientRect();
         const laatste = bolletjes[bolletjes.length - 1].getBoundingClientRect();
         // De rechthoeken zijn al ingezoomd. CSS schaalt de lijn zelf ook.
         const zoom = lijst.currentCSSZoom || kader.width / lijst.offsetWidth || 1;
-        const top = (eerste.top + eerste.height / 2 - kader.top) / zoom;
+        const top = 10;
         const einde = (laatste.top + laatste.height / 2 - kader.top) / zoom;
         lijst.style.setProperty("--lijn-top", `${top}px`);
         lijst.style.setProperty("--lijn-hoogte", `${Math.max(0, einde - top)}px`);

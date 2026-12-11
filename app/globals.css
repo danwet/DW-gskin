@@ -2452,10 +2452,14 @@ button.menubalk-tab {
    hoogte is de hoogte van het hoogste (afspraak) paneel en verspringt niet. */
 .plan-tabs {position:relative;overflow:visible;width:fit-content;margin:0 auto 8px;border-bottom:1px solid var(--atelier-line)}
 .plan-line {position:absolute;bottom:0;left:0;width:0;height:2px;background:var(--atelier-accent);pointer-events:none;transition:left .2s ease,width .2s ease}
-.plan-slide {overflow-x:hidden;overflow-y:auto}
+.plan-slide {flex:none;overflow:hidden}
 .plan-track {display:flex;align-items:stretch;transition:transform .3s ease-out;will-change:transform}
 .plan-pane {display:flex;width:100%;flex:0 0 100%;min-width:100%}
-.plan-form {display:flex;flex-direction:column;width:100%;min-height:0;padding-bottom:20px}
+.plan-form {display:flex;flex-direction:column;width:100%;min-height:0;padding-bottom:20px;--atelier-line:#d8d9e1;--atelier-bolrand:#aeb1bc;--atelier-gevulde-bolrand:#a5a9b5}
+.plan-form .atelier-vink {margin-right:0}
+.plan-form .atelier-vink-bol {width:16px;height:16px;border:1.5px solid var(--atelier-bolrand)}
+.plan-form .atelier-vink-bol svg {width:10px;height:10px}
+.plan-form .atelier-vink.is-aan .atelier-vink-bol {border-color:var(--atelier-gevulde-bolrand)}
 .plan-form-velden {flex:1 1 auto;min-height:0}
 .atelier-map-placeholder {margin-top:8px;height:140px}
 

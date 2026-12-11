@@ -71,7 +71,7 @@ export function DatumKalender({
   waarde,
   onChange,
   label = "Datum",
-  leeg = "Kies een datum",
+  leeg = "Kies",
   onOpenChange,
 }: {
   waarde: string;

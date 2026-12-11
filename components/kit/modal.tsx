@@ -273,7 +273,7 @@ export function Modal({
           style={{
             height: opInhoud ? "auto" : vasteHoogte ? "85dvh" : hoogte,
             maxHeight: opInhoud ? "90dvh" : undefined,
-            paddingBottom: opInhoud ? 60 : undefined,
+            paddingBottom: opInhoud ? "calc(1rem + env(safe-area-inset-bottom))" : undefined,
           }}
           className={cn(
             "sheet-licht relative flex w-full flex-col overflow-hidden rounded-t-[2.25rem] border border-hairline bg-[var(--bg)] text-ink",

@@ -128,7 +128,7 @@ export function AppointmentDialog({
   const titelRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (actief) titelRef.current?.focus();
+    if (actief) titelRef.current?.focus({ preventScroll: true });
   }, [actief]);
 
   // Zoek bij de (getypte of bestaande) locatie coördinaten, zodat er een
@@ -291,7 +291,7 @@ export function AppointmentDialog({
               value={title}
               onChange={(entry) => setTitle(entry.target.value)}
               disabled={readOnly}
-              placeholder="Tandarts"
+              placeholder="Wat ga je doen?"
               className="veld-underline mt-1 h-9 px-0 py-0 text-[15px] text-ink"
             />
           </div>
@@ -313,7 +313,28 @@ export function AppointmentDialog({
 
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
-            <label className="text-[11px] font-medium tracking-[0.12em] text-ink-faint uppercase">Datum</label>
+            <div className="flex h-[18px] items-center justify-between gap-3">
+              <label className="text-[11px] font-medium tracking-[0.12em] text-ink-faint uppercase">Datum</label>
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={allDay}
+                disabled={readOnly}
+                onClick={() => setAllDay(!allDay)}
+                className="focus-ring flex items-center gap-1 text-[13px] text-ink disabled:opacity-60"
+              >
+                <span className={"atelier-vink" + (allDay ? " is-aan" : "")} aria-hidden>
+                  <span className="atelier-vink-bol">
+                    {allDay ? (
+                      <svg viewBox="0 0 16 16" width="8" height="8" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                        <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                      </svg>
+                    ) : null}
+                  </span>
+                </span>
+                Hele dag
+              </button>
+            </div>
             {readOnly ? (
               <p className="mt-1 h-9 border-b border-[var(--line)] text-[15px] leading-9 text-ink">{isoToDisplay(date)}</p>
             ) : (
@@ -331,7 +352,7 @@ export function AppointmentDialog({
           {!allDay ? (
             <>
               <div className="w-24 shrink-0">
-                <label className="text-[11px] font-medium tracking-[0.12em] text-ink-faint uppercase" htmlFor="appointment-start">Begintijd</label>
+                <label className="flex h-[18px] items-center justify-center text-[11px] font-medium tracking-[0.12em] text-ink-faint uppercase" htmlFor="appointment-start">Begintijd</label>
               <span aria-hidden className="relative block">
                 <Chevron className="absolute top-[5px] left-1/2 -translate-x-1/2 text-ink-faint" />
               </span>
@@ -362,14 +383,14 @@ export function AppointmentDialog({
                   if (!current || current <= normalized) setEndTime(addMinutes(normalized, 30));
                 }}
                 disabled={readOnly}
-                className="veld-underline mt-1 h-9 px-0 py-0 text-[15px] text-ink"
+                className="veld-underline mt-1 h-9 px-0 py-0 text-center text-[15px] text-ink"
               />
               <span aria-hidden className="relative block">
                 <Chevron className="absolute -bottom-[7px] left-1/2 -translate-x-1/2 rotate-180 text-ink-faint" />
               </span>
             </div>
             <div className="w-24 shrink-0">
-              <label className="text-[11px] font-medium tracking-[0.12em] text-ink-faint uppercase" htmlFor="appointment-end">Eindtijd</label>
+              <label className="flex h-[18px] items-center justify-center text-[11px] font-medium tracking-[0.12em] text-ink-faint uppercase" htmlFor="appointment-end">Eindtijd</label>
               <span aria-hidden className="relative block">
                 <Chevron className="absolute top-[5px] left-1/2 -translate-x-1/2 text-ink-faint" />
               </span>
@@ -393,7 +414,7 @@ export function AppointmentDialog({
                   if (normalized) setEndTime(normalized);
                 }}
                 disabled={readOnly}
-                className="veld-underline mt-1 h-9 px-0 py-0 text-[15px] text-ink"
+                className="veld-underline mt-1 h-9 px-0 py-0 text-center text-[15px] text-ink"
               />
               <span aria-hidden className="relative block">
                 <Chevron className="absolute -bottom-[7px] left-1/2 -translate-x-1/2 rotate-180 text-ink-faint" />
@@ -402,11 +423,6 @@ export function AppointmentDialog({
             </>
           ) : null}
         </div>
-
-        <label className="flex items-center gap-2 text-[13px] text-ink">
-          <input type="checkbox" checked={allDay} onChange={(entry) => setAllDay(entry.target.checked)} disabled={readOnly} className="h-4 w-4 rounded border-hairline" />
-          Hele dag
-        </label>
 
         <div>
           <label className="text-[11px] font-medium tracking-[0.12em] text-ink-faint uppercase" htmlFor="appointment-location">Locatie</label>

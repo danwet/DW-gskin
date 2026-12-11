@@ -59,7 +59,7 @@ export function TaskDialog({
   const titelRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (actief) titelRef.current?.focus();
+    if (actief) titelRef.current?.focus({ preventScroll: true });
   }, [actief]);
 
   const datum = dateText.trim() ? displayToIso(dateText) : null;
@@ -192,7 +192,7 @@ export function TaskDialog({
             ref={titelRef}
             value={title}
             onChange={(event) => setTitle(event.target.value)}
-            placeholder="Mam bellen"
+            placeholder="Wat moet je doen?"
             className="veld-underline mt-1 h-9 px-0 py-0 text-[15px] text-ink"
           />
         </div>
@@ -210,13 +210,13 @@ export function TaskDialog({
 
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
-            <label className={labelClass}>Gepland op</label>
+            <label className={labelClass + " flex h-[18px] items-center"}>Datum</label>
             <div className="flex items-center gap-2">
               <div className="min-w-0 flex-1">
                 <DatumKalender
                   waarde={datum ?? ""}
                   onChange={(iso) => setDateText(isoToDisplay(iso))}
-                  label="Gepland op"
+                  label="Datum"
                   onOpenChange={onPickerOpenChange}
                 />
               </div>
@@ -228,7 +228,7 @@ export function TaskDialog({
             </div>
           </div>
           <div className="w-24 shrink-0">
-            <label className={labelClass} htmlFor="taak-tijd">Tijdstip</label>
+            <label className={labelClass + " flex h-[18px] items-center justify-center"} htmlFor="taak-tijd">Tijd</label>
             <span aria-hidden className="relative block">
               <Chevron className="absolute top-[5px] left-1/2 -translate-x-1/2 text-ink-faint" />
             </span>
@@ -249,7 +249,7 @@ export function TaskDialog({
                 const normalized = normalizeTime(timeText);
                 if (normalized) setTimeText(normalized);
               }}
-              className="veld-underline mt-1 h-9 px-0 py-0 text-[15px] text-ink"
+              className="veld-underline mt-1 h-9 px-0 py-0 text-center text-[15px] text-ink"
             />
             <span aria-hidden className="relative block">
               <Chevron className="absolute -bottom-[7px] left-1/2 -translate-x-1/2 rotate-180 text-ink-faint" />
