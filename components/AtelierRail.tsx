@@ -195,6 +195,16 @@ export function AtelierRail({
 
   const takenOpDag = (dag: string) => taken.filter((task) => task.dueDate === dag);
 
+  // Elke halve minuut verversen, zodat een afgelopen afspraak vanzelf een
+  // vinkje in het bolletje krijgt.
+  const [, setKlok] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => setKlok((n) => n + 1), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const isVoorbij = (event: CalendarEvent) =>
+    Boolean(event.end) && !event.allDay && Date.now() >= Date.parse(event.end!);
+
   // Afgevinkte taak blijft zichtbaar tot de 05:00-wissel: dan valt de
   // voltooiingsdatum buiten de huidige logische dag en verdwijnt hij.
   const klaarVandaag = (task: Task) =>
@@ -279,7 +289,13 @@ export function AtelierRail({
               <time>{rij.event.allDay ? "Hele dag" : formatHourMinute(rij.event.hour, rij.event.minute)}</time>
               <span className="atelier-event-tekst">
                 <span className="atelier-event-titel">
-                  <span className="atelier-agenda-bal" aria-hidden />
+                  <span className={"atelier-agenda-bal" + (isVoorbij(rij.event) ? " is-voorbij" : "")} aria-hidden>
+                    {isVoorbij(rij.event) ? (
+                      <svg className="atelier-agenda-vink" viewBox="0 0 16 16" width="8" height="8" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                        <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
+                      </svg>
+                    ) : null}
+                  </span>
                   <button type="button" className="atelier-event-knop focus-ring" onClick={() => openAfspraak(rij.event)}>
                     <b>{rij.event.title}</b>
                   </button>

@@ -2321,7 +2321,8 @@ button.menubalk-tab {
 .dark .atelier-rail .atelier-bestelling-bedrag {color:#b8bac7}
 .zijvlak .atelier-rail .atelier-bestelling-bedrag {color:#b8bac7}
 .atelier-rail .atelier-event b {font-size:14px;font-weight:600;text-align:left}
-.atelier-rail .atelier-agenda-bal {flex:none;width:13px;height:13px;border-radius:50%;background:#d3d6de;border:1px solid #c2c5cf;cursor:default}
+.atelier-rail .atelier-agenda-bal {flex:none;display:grid;place-items:center;width:13px;height:13px;border-radius:50%;background:#d3d6de;border:1px solid #c2c5cf;cursor:default}
+.atelier-rail .atelier-agenda-vink {width:8px;height:8px;color:#394678}
 .atelier-rail .atelier-event-tijd {position:relative;z-index:1;display:flex;align-items:center;gap:13px}
 .atelier-rail .atelier-event-titel {display:flex;align-items:center;gap:13px;min-width:0}
 .atelier-rail .atelier-event-tekst {display:flex;flex-direction:column;gap:2px;min-width:0}
