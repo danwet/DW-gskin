@@ -318,6 +318,50 @@ export function InboxGrid({
     };
   }, [smalDashboard, loading, error, settings.skin]);
 
+  useEffect(() => {
+    const vlak = desktopVlak.current;
+    if (!vlak || smalDashboard || loading || error) return;
+    let lijst: HTMLElement | null = null;
+    let afstand = 0;
+    let timer = 0;
+
+    const terugveren = () => {
+      lijst?.style.removeProperty("--focus-overscroll-y");
+      lijst = null;
+      afstand = 0;
+      window.clearTimeout(timer);
+    };
+    const veer = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey || event.defaultPrevented ||
+          Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      const doel = (event.target as Element).closest<HTMLElement>(
+        ".atelier-desktop-paneel:not([inert]) > .atelier-list",
+      );
+      if (!doel) return;
+      const grens = doel.scrollHeight - doel.clientHeight;
+      const aanRand = event.deltaY < 0 ? doel.scrollTop <= 1 : doel.scrollTop >= grens - 1;
+      if (!aanRand) {
+        terugveren();
+        return;
+      }
+      if (!event.cancelable) return;
+      event.preventDefault();
+      if (lijst !== doel) terugveren();
+      lijst = doel;
+      const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? doel.clientHeight : 1;
+      afstand += Math.min(120, Math.abs(event.deltaY * factor));
+      const uitslag = 32 * afstand / (afstand + 85);
+      doel.style.setProperty("--focus-overscroll-y", `${-Math.sign(event.deltaY) * uitslag}px`);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(terugveren, 65);
+    };
+    vlak.addEventListener("wheel", veer, { passive: false });
+    return () => {
+      terugveren();
+      vlak.removeEventListener("wheel", veer);
+    };
+  }, [activeTab, smalDashboard, loading, error, settings.skin]);
+
   /** Het scrollvlak van de mobiele lijst; op desktop wordt het niet gebruikt. */
   const lijstRef = useRef<HTMLDivElement | null>(null);
   // De lijst bestaat pas nadat de gegevens geladen zijn; met deze state weet
