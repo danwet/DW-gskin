@@ -166,8 +166,14 @@ export function AtelierRail({
 
   const toggleTaak = async (task: Task) => {
     const nieuw = !task.completed;
+    // completedAt meteen meegeven: anders sorteert de taak eerst onderaan
+    // (geen afvinktijd) en schiet hij daarna alsnog naar de bovenkant van de
+    // afgevinkte groep. Zo is het één beweging.
+    const nu = new Date().toISOString();
     setTaken((huidig) =>
-      huidig.map((entry) => (entry.id === task.id ? { ...entry, completed: nieuw } : entry)),
+      huidig.map((entry) =>
+        entry.id === task.id ? { ...entry, completed: nieuw, completedAt: nieuw ? nu : null } : entry,
+      ),
     );
     if (nieuw) {
       if (!inAgenda(task)) setZichtbaarKlaar((huidig) => new Set(huidig).add(task.id));
