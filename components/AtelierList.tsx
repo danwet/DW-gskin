@@ -313,7 +313,12 @@ function deadlineLabel(value:string) {
 export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = null,statusFor,afzenderKop = false,ongelezenIds = [],desktopFocus = false,...events}:Events & {items:MailAssessment[];empty:string;onSeen?:(item:MailAssessment)=>void;toonDeadline?:boolean;openId?:string|null;statusFor?:(item:MailAssessment)=>ReactNode;afzenderKop?:boolean;ongelezenIds?:string[];desktopFocus?:boolean}) {
   const lijstRef = useRef<HTMLDivElement | null>(null);
   const [open,setOpen] = useState<string|null>(openId);
-  const sluitPositie = useRef<{ kaart: HTMLElement; boven: number } | null>(null);
+  const leesPositie = useRef<{ kaart: HTMLElement; scrollTop: number } | null>(null);
+  const sluitPositie = useRef<{
+    kaart: HTMLElement;
+    boven: number;
+    scrollTop?: number;
+  } | null>(null);
 
   useLayoutEffect(() => {
     const positie = sluitPositie.current;
@@ -321,19 +326,29 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
     if (open || !positie || !lijst) return;
     sluitPositie.current = null;
     const zoom = lijst.getBoundingClientRect().width / lijst.offsetWidth || 1;
-    lijst.scrollTop += (positie.kaart.getBoundingClientRect().top - positie.boven) / zoom;
+    lijst.scrollTop = positie.scrollTop ??
+      lijst.scrollTop + (positie.kaart.getBoundingClientRect().top - positie.boven) / zoom;
 
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
-    // Laat de kaart vanaf haar vorige plek kort zakken. Begrens de
-    // beweging als het scrollbereik na sluiten ineens veel korter is.
-    const eindBoven = positie.kaart.getBoundingClientRect().top;
-    const vanaf = Math.min(20, Math.max(6, (eindBoven - positie.boven) / zoom));
-    const animatie = positie.kaart.animate(
-      [{ translate: `0 -${vanaf}px` }, { translate: "0 0" }],
-      { duration: 190, easing: "cubic-bezier(.2,.8,.25,1)" },
-    );
-    return () => animatie.cancel();
+    const venster = lijst.getBoundingClientRect();
+    const verschil = positie.boven - positie.kaart.getBoundingClientRect().top;
+    const vanaf = verschil / zoom;
+    if (Math.abs(vanaf) < 1) return;
+
+    // Beweeg de zichtbare lijst als één geheel terug. Korte lijsten hebben
+    // na het sluiten te weinig scrollbereik om die beweging te scrollen.
+    const animaties: Animation[] = [];
+    for (const kaart of lijst.querySelectorAll<HTMLElement>(":scope > article")) {
+      const kader = kaart.getBoundingClientRect();
+      if (kader.bottom + Math.max(0, verschil) <= venster.top ||
+          kader.top + Math.min(0, verschil) >= venster.bottom) continue;
+      animaties.push(kaart.animate(
+        [{ translate: `0 ${vanaf}px` }, { translate: "0 0" }],
+        { duration: 230, easing: "cubic-bezier(.2,.8,.25,1)" },
+      ));
+    }
+    return () => animaties.forEach(animatie => animatie.cancel());
   }, [open]);
 
 
@@ -437,8 +452,15 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
       transition={{duration:0.22,ease:"easeOut"}}><button className={`atelier-summary${afzenderKop ? " afzender-kop" : ""}`} aria-expanded={expanded}
       onClick={(event)=>{if(expanded){
         const kaart = event.currentTarget.closest("article");
-        if (desktopFocus && kaart) {
-          sluitPositie.current = { kaart, boven: event.currentTarget.getBoundingClientRect().top };
+        const lijst = lijstRef.current;
+        if (desktopFocus && kaart && lijst) {
+          const eerder = leesPositie.current;
+          sluitPositie.current = {
+            kaart,
+            boven: event.currentTarget.getBoundingClientRect().top,
+            scrollTop: eerder?.kaart === kaart ? eerder.scrollTop : undefined,
+          };
+          leesPositie.current = null;
           setOpen(null);
           return;
         }
@@ -451,7 +473,14 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
           const el=lijstRef.current?.querySelector<HTMLElement>(`[data-cid="${CSS.escape(cid)}"]`);
           el?.scrollIntoView({block:"nearest"});
         }, 80);
-      }else{setOpen(item.conversationId);onSeen?.(item);}}}>
+      } else {
+        const kaart = event.currentTarget.closest("article");
+        if (desktopFocus && kaart && lijstRef.current) {
+          leesPositie.current = { kaart, scrollTop: lijstRef.current.scrollTop };
+        }
+        setOpen(item.conversationId);
+        onSeen?.(item);
+      }}}>
       {ongelezen ? <span className="atelier-ongelezen-stip" title="Ongelezen" aria-hidden="true" /> : null}
       <span className="atelier-copy">{afzenderKop ? <><small className="atelier-kop-datum">{ontvangenLabel(item.receivedAt)}</small><strong>{item.from}</strong></> : <><small>{item.from}</small><span className="atelier-actie"><strong>{statusTekst}</strong>{concept ? <small className="atelier-badge">Concept</small> : null}</span></>}<span>{item.shortSubject || item.subject}</span></span><span className="atelier-status">
       {afzenderKop ? <><small className="atelier-kop-status">{statusTekst}</small>{concept ? <small className="atelier-badge">Concept</small> : null}</> : null}
