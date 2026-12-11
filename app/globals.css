@@ -2339,7 +2339,7 @@ button.menubalk-tab {
 /* Apartgezet in het dashboard: op de linkermarge van de pagina en onderaan het
    scherm (het dashboard heeft geen menubalk onderaan). */
 .apart-knop-atelier {left:var(--atelier-gutter,clamp(18px,4.9vw,86px))!important;bottom:calc(max(1.25rem,env(safe-area-inset-bottom)) + 8px)!important}
-@media(min-width:768px) {.apart-knop-atelier {bottom:calc(max(1.5rem,env(safe-area-inset-bottom)) + 8px)!important;left:calc(var(--atelier-gutter,clamp(18px,4.9vw,86px)) - 35px)!important}}
+@media(min-width:768px) {.apart-knop-atelier {bottom:calc(max(1.5rem,env(safe-area-inset-bottom)) + 12px)!important;left:calc(var(--atelier-gutter,clamp(18px,4.9vw,86px)) - 35px)!important}}
 .dark .atelier-rail .atelier-day h3 {color:#c2c7ee}
 .dark .atelier-rail .atelier-event time {color:#b8bac7}
 .dark .atelier-round {background:var(--atelier-paper);color:#ebebf4}
