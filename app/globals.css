@@ -2068,7 +2068,7 @@ button.menubalk-tab {
 .atelier-summary strong {color:var(--atelier-accent);font:normal clamp(22px,2.1vw,32px)/1.14 Georgia,serif;letter-spacing:-.035em}
 .atelier-actie {display:flex;align-items:baseline;gap:8px;flex-wrap:nowrap}
 .atelier-actie strong {min-width:0}
-.atelier-actie .atelier-badge {flex:none;font-size:10px;transform:translateY(-5px)}
+.atelier-actie .atelier-badge {flex:none;font-size:10px;transform:translateY(-4px)}
 .atelier-status {justify-items:end;gap:7px}
 .atelier-badge {border:1px solid var(--atelier-line);border-radius:6px;padding:3px 8px;color:var(--atelier-accent)}
 .atelier-chevron {display:flex;align-items:center;justify-content:center;width:14px;height:14px}
