@@ -2423,7 +2423,7 @@ button.menubalk-tab {
 /* Bestelregels in de rail (ook desktop): klein adresfont voor leverancier en
    omschrijving, mono voor het bedrag. Top-level zodat het op elke breedte geldt. */
 .atelier-rail .atelier-bestelling-verkoper {font-size:14px !important;line-height:1.45;font-weight:600;color:inherit}
-.atelier-rail .atelier-betaald-inhoud p.atelier-bestelling-omschrijving {font-size:12px !important;line-height:1.35;color:#596572;margin-top:2px}
+.atelier-rail .atelier-betaald-inhoud p.atelier-bestelling-omschrijving {font-size:12px !important;line-height:1.35;color:#596572;margin-top:-2px}
 .dark .atelier-rail .atelier-betaald-inhoud p.atelier-bestelling-omschrijving {color:#b8bac7}
 .zijvlak .atelier-rail .atelier-betaald-inhoud p.atelier-bestelling-omschrijving {color:#b8bac7}
 .atelier-rail .atelier-bestelling-bedrag {font-size:13px !important;line-height:1.2;font-family:ui-monospace,monospace;color:#596572;transform:translateY(-1px)}
@@ -2571,7 +2571,7 @@ button.menubalk-tab {
 
 /* Bestellingen-rij: status 5px hoger, tussenruimtes 8px strakker. */
 .atelier-rail .bestellingen-lijst .bestelling-status {margin:0}
-.atelier-rail .bestellingen-lijst .bestelling-supplier-rij {margin-top:2px}
+.atelier-rail .bestellingen-lijst .bestelling-supplier-rij {margin-top:-2px}
 .atelier-rail .bestellingen-lijst .bestelling-supplier {margin:0}
 .atelier-rail .bestellingen-lijst .bestelling-order {margin-top:0}
 
@@ -2582,5 +2582,5 @@ button.menubalk-tab {
 /* Bezorgregels dezelfde compacte regelafstand als de Betaald-regels: de
    vervoerder mag de rij niet groter of lager op de lijn zetten. */
 .atelier-rail .bestellingen-lijst .bestelling-supplier-rij > p {margin:0 !important;font-size:14px !important;line-height:1.45}
-.atelier-rail .bestellingen-lijst .bestelling-order {margin-top:2px !important}
+.atelier-rail .bestellingen-lijst .bestelling-order {margin-top:-2px !important}
 .dark .atelier-rail .bestellingen-lijst .bestelling-order {color:#b8bac7 !important}
