@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { animate, motion, useDragControls, useMotionValue } from "framer-motion";
+import { animate, motion, useDragControls, useMotionValue, useMotionValueEvent } from "framer-motion";
 import { X } from "lucide-react";
 import {
   Dialog,
@@ -96,13 +96,27 @@ export function Modal({
   // openen); pas daarna gaat de dialoog echt dicht.
   const [naarBeneden, setNaarBeneden] = useState(false);
   const sluitBezig = useRef(false);
+  // De donkere sluier achter de sheet loopt mee met dezelfde beweging: hij
+  // fadet in tijdens het omhoogkomen en uit tijdens het wegzakken.
+  const sluierFade = useMotionValue(1);
+  useMotionValueEvent(sluierFade, "change", (waarde) => {
+    document.documentElement.style.setProperty("--modal-sluier-dekking", String(waarde));
+  });
   useEffect(() => {
-    if (open) setNaarBeneden(false);
-  }, [open]);
+    if (!open) return;
+    setNaarBeneden(false);
+    sluierFade.set(0);
+    const beweging = animate(sluierFade, 1, { type: "spring", stiffness: 180, damping: 22, mass: 1 });
+    return () => {
+      beweging.stop();
+      document.documentElement.style.removeProperty("--modal-sluier-dekking");
+    };
+  }, [open, sluierFade]);
   const sluitMetAnimatie = () => {
     if (sluitBezig.current) return;
     sluitBezig.current = true;
     setNaarBeneden(true);
+    void animate(sluierFade, 0, { duration: 0.24, ease: [0.4, 0, 0.9, 0.6] });
     window.setTimeout(() => {
       sluitBezig.current = false;
       onOpenChange(false);

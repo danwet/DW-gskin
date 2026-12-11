@@ -1791,7 +1791,7 @@ button.menubalk-tab {
   .atelier > header {padding-top:env(safe-area-inset-top,0px)}
   #app-inhoud.atelier > header.atelier-kop-plak {top:0}
   html[data-sluier="paneel"]:has([data-zijbalk="sluier"]) #app-inhoud.atelier:has(.atelier-columns) {filter:none;transition:none}
-  html[data-sluier="paneel"]:has(#app-inhoud.atelier .atelier-columns) [data-zijbalk="sluier"] {
+  html:has(#app-inhoud.atelier .atelier-columns) [data-zijbalk="sluier"] {
     inset:0;
     background-color:rgb(0 0 0 / 44.75%); /* Eén laag vervangt brightness(65%) plus 15% zwart. */
   }
@@ -2336,6 +2336,8 @@ button.menubalk-tab {
 .zijvlak .atelier-rail .atelier-bestelling-omschrijving {color:#b8bac7}
 .dark .atelier-rail .atelier-event-tekst small {color:#b8bac7}
 .atelier-round {display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:50%;font:600 18px/1 "Avenir Next","Segoe UI",sans-serif;color:#394678;cursor:pointer}
+/* De dimlaag van elke sheet volgt de beweging van de sheet zelf. */
+[data-slot="dialog-overlay"] {opacity:var(--modal-sluier-dekking,1)}
 /* Apartgezet in het dashboard: op de linkermarge van de pagina en onderaan het
    scherm (het dashboard heeft geen menubalk onderaan). */
 .apart-knop-atelier {left:var(--atelier-gutter,clamp(18px,4.9vw,86px))!important;bottom:calc(max(1.25rem,env(safe-area-inset-bottom)) + 8px)!important}

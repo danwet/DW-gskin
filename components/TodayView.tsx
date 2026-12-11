@@ -238,6 +238,11 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
   const lipX = useTransform(sleep, (waarde) => -waarde);
   /** Schaduw van het paneel pas zodra het paneel echt in beeld komt. */
   const schaduwOpacity = useTransform(sleep, [0, 30], [0, 1]);
+  /** De sluier (donker + blur) loopt mee met hoe ver het paneel open staat. */
+  const sluierOpacity = useTransform(sleep, (waarde) => {
+    const breedte = paneelRef.current?.offsetWidth ?? 300;
+    return Math.max(0, Math.min(1, waarde / breedte));
+  });
 
   /**
    * Op mobiel moet de zijbalk eerst dichtglijden voordat een agendascherm opent;
@@ -256,6 +261,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
       void animate(sleep, sleep.get(), { duration: 0 });
     },
     onMove: (afstand) => {
+      sleepGesleept.current = true;
       const breedte = paneelRef.current?.offsetWidth ?? 300;
       sleep.set(Math.max(0, Math.min(breedte, afstand)));
     },
@@ -263,6 +269,10 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
       const breedte = paneelRef.current?.offsetWidth ?? 300;
       if (genoeg || sleep.get() > breedte * 0.5) openZijbalk();
       else sluitZijbalk();
+      // De klik na de veeg mag het paneel niet meteen weer sluiten.
+      window.setTimeout(() => {
+        sleepGesleept.current = false;
+      }, 320);
     },
   });
 
@@ -654,17 +664,28 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
       </motion.button>
 
       <div className="lg:hidden">
-        {zijbalkOpen ? (
-          <button
-            type="button"
-            aria-label="Sluiten"
-            onClick={sluitZijbalk}
-            // Het vlak waar het paneel over heen schuift wordt wazig; het paneel
-            // zelf blijft scherp omdat het boven deze laag ligt.
-            data-zijbalk="sluier"
-            className="fixed inset-0 z-[35] !cursor-default bg-black/15 backdrop-blur-xs transition-opacity"
-          />
-        ) : null}
+        {/* Altijd gemonteerd, zodat hij met de veeg meekleurt: opacity volgt
+            de stand van het paneel; hij vangt pas klikken als hij open is. */}
+        <motion.button
+          type="button"
+          aria-label="Sluiten"
+          aria-hidden={!zijbalkOpen}
+          tabIndex={zijbalkOpen ? 0 : -1}
+          disabled={!zijbalkOpen}
+          onClick={() => {
+            // De klik die op een veeg volgt mag het paneel niet meteen sluiten.
+            if (sleepGesleept.current) {
+              sleepGesleept.current = false;
+              return;
+            }
+            sluitZijbalk();
+          }}
+          // Het vlak waar het paneel over heen schuift wordt wazig; het paneel
+          // zelf blijft scherp omdat het boven deze laag ligt.
+          data-zijbalk="sluier"
+          style={{ opacity: sluierOpacity, pointerEvents: zijbalkOpen ? "auto" : "none" }}
+          className="fixed inset-0 z-[35] !cursor-default bg-black/15 backdrop-blur-xs"
+        />
 
         {/* Pas tevoorschijn als de gegevens er zijn: anders schuift er een leeg
             paneel open. Het paneel is zo hoog als zijn inhoud, gecentreerd
