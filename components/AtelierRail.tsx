@@ -62,6 +62,9 @@ export function AtelierRail({
   const [toonAlle, setToonAlle] = useState(false);
   // Handmatige volgorde (ids) tijdens het slepen; taken blijven identiek.
   const [handmatigeOrde, setHandmatigeOrde] = useState<string[] | null>(null);
+  // Tijdens het slepen mogen de andere rijen met een spring uitwijken;
+  // daarbuiten is de layoutcorrectie direct (geen in-bounce bij het paneel).
+  const [sleeptTaak, setSleeptTaak] = useState(false);
   // Net afgevinkte lijsttaken blijven even zichtbaar (met vinkje) zodat je ze
   // meteen weer open kunt zetten; na herladen zijn ze voltooid en weg.
   const [zichtbaarKlaar, setZichtbaarKlaar] = useState<Set<string>>(new Set());
@@ -406,10 +409,14 @@ export function AtelierRail({
               as="div"
               value={task}
               data-taak-id={task.id}
-              // Layoutprojectie direct toepassen (duur 0): geen in-bounce als
-              // het mobiele paneel schuift, wel nette meetdata voor de reorder.
-              transition={{ layout: { duration: 0 } }}
-              onDragEnd={klaarMetSlepen}
+              // Tijdens het slepen een spring, zodat de rij eronder vloeiend
+              // uitwijkt; daarbuiten direct (geen in-bounce bij het paneel).
+              transition={{ layout: sleeptTaak ? { type: "spring", stiffness: 500, damping: 40 } : { duration: 0 } }}
+              onDragStart={() => setSleeptTaak(true)}
+              onDragEnd={() => {
+                setSleeptTaak(false);
+                klaarMetSlepen();
+              }}
               className={"atelier-todo" + (task.completed ? " is-klaar" : "")}
             >
               {vinkKnop(task.completed, () => vinkLijstTaak(task), task.completed ? "Weer openzetten" : "Afvinken")}
