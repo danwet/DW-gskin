@@ -324,10 +324,18 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
 
   // Breng de opengeklapte kaart in beeld zodra hij gemonteerd is.
   useEffect(() => {
-    if (!open) return;
-    const el = lijstRef.current?.querySelector<HTMLElement>(`[data-cid="${CSS.escape(open)}"]`);
+    const lijst = lijstRef.current;
+    if (!open || !lijst) return;
+    const el = lijst.querySelector<HTMLElement>(`[data-cid="${CSS.escape(open)}"]`);
     if (!el) return;
     const timer = window.setTimeout(() => {
+      // De eerste desktopkaart staat al in beeld. Bewaar bij het openen
+      // de ruimte erboven, zodat de kop pas plakt als de gebruiker scrolt.
+      if (
+        lijst.parentElement?.matches(".atelier-desktop-paneel") &&
+        el === lijst.querySelector("article") &&
+        el.getBoundingClientRect().top >= lijst.getBoundingClientRect().top
+      ) return;
       el.scrollIntoView({ block: "start", behavior: "smooth" });
     }, 80);
     return () => window.clearTimeout(timer);

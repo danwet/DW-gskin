@@ -1758,16 +1758,19 @@ button.menubalk-tab {
   .atelier-desktop-vlak {display:grid;grid-template-columns:repeat(4,100%);grid-template-rows:auto minmax(0,1fr);
     column-gap:10px;overflow:hidden;overscroll-behavior-x:none;scrollbar-width:none}
   .atelier-desktop-vlak::-webkit-scrollbar {display:none}
-  .atelier-desktop-vlak>.atelier-tabs {grid-column:1/-1;width:calc((100% - 30px) / 4);margin-bottom:8px;position:sticky;left:0;z-index:1;overflow:clip}
+  .atelier-desktop-vlak>.atelier-tabs {grid-column:1/-1;width:calc((100% - 30px) / 4);margin-bottom:0;position:sticky;left:0;z-index:1;overflow:clip}
   .atelier-desktop-paneel {grid-row:2;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:clip;isolation:isolate}
   .atelier-desktop-paneel>.atelier-list {
     position:relative;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;
     padding-inline:2px;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch
   }
-  /* Dek afrondingsverschillen tussen de plakrand en het scrollvlak af. */
-  .atelier-desktop-paneel>.atelier-list article:has(.atelier-detail) .atelier-summary::before {top:-3px}
-  /* Laat 5px van de ruimte onder de tabs met de kaarten meescrollen. */
-  .atelier-desktop-paneel>.atelier-list::before {content:"";display:block;height:7px}
+  /* Houd de afstand tussen kaarten ook boven de vastgeplakte kaartkop. */
+  .atelier-desktop-paneel>.atelier-list article:has(.atelier-detail) .atelier-summary {top:var(--atelier-kaartafstand)}
+  .atelier-desktop-paneel>.atelier-list article:has(.atelier-detail) .atelier-summary::before {
+    top:calc(-1 * var(--atelier-kaartafstand) - 3px)
+  }
+  /* De ruimte onder de focustabs scrolt volledig mee met de kaarten. */
+  .atelier-desktop-paneel>.atelier-list::before {content:"";display:block;height:15px}
   .atelier-desktop-paneel>.atelier-list::after {content:"";position:absolute;top:100%;left:0;width:1px;height:4px;pointer-events:none}
 }
 /* Mobiel: de focuskeuze plakt boven de lijst; geen glas, gewoon de pagina. */
@@ -1859,7 +1862,8 @@ button.menubalk-tab {
 /* Ruimte onder de laatste kaart, alleen als de lijst al scrolt (zie
    AtelierList), zodat de actierij niet achter de zwevende knoppen valt. */
 .atelier-lijst-ruimte {padding-bottom:70px}
-.atelier-list article {background:var(--atelier-paper);border:1px solid var(--atelier-line);border-radius:13px;margin-bottom:9px;overflow:clip}
+.atelier-list {--atelier-kaartafstand:9px}
+.atelier-list article {background:var(--atelier-paper);border:1px solid var(--atelier-line);border-radius:13px;margin-bottom:var(--atelier-kaartafstand);overflow:clip}
 /* Een opengeklapte kaart houdt zijn kop bovenin staan; de preview eronder
    scrollt eronderdoor. De kop legt zich precies over de bovenrand van het
    kader (zelfde ronding en rand), zodat het kader heel blijft. */
