@@ -1764,11 +1764,9 @@ button.menubalk-tab {
   .atelier-desktop-paneel>.atelier-list {position:relative;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding-inline:2px;overscroll-behavior-y:none}
   .atelier-desktop-paneel>.atelier-list {
     translate:0 var(--focus-overscroll-y,0px);
-    transition:translate 230ms cubic-bezier(.2,.8,.2,1);
   }
-  .atelier-desktop-paneel>.atelier-list[style*="--focus-overscroll-y"] {transition:none}
   @media(prefers-reduced-motion:reduce) {
-    .atelier-desktop-paneel>.atelier-list {translate:none;transition:none}
+    .atelier-desktop-paneel>.atelier-list {translate:none}
   }
   /* Dek afrondingsverschillen tussen de plakrand en het scrollvlak af. */
   .atelier-desktop-paneel>.atelier-list article:has(.atelier-detail) .atelier-summary::before {top:-3px}

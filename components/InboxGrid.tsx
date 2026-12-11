@@ -321,43 +321,70 @@ export function InboxGrid({
   useEffect(() => {
     const vlak = desktopVlak.current;
     if (!vlak || smalDashboard || loading || error) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     let lijst: HTMLElement | null = null;
     let afstand = 0;
+    let positie = 0;
     let timer = 0;
+    let veerAnimatie: { stop: () => void } | undefined;
 
-    const terugveren = () => {
+    const reset = () => {
+      window.clearTimeout(timer);
+      veerAnimatie?.stop();
+      veerAnimatie = undefined;
       lijst?.style.removeProperty("--focus-overscroll-y");
       lijst = null;
       afstand = 0;
-      window.clearTimeout(timer);
+      positie = 0;
+    };
+    const terugveren = () => {
+      const doel = lijst;
+      if (!doel) return;
+      veerAnimatie = animate(positie, 0, {
+        type: "spring",
+        stiffness: 190,
+        damping: 18,
+        onUpdate: (waarde) => {
+          positie = waarde;
+          doel.style.setProperty("--focus-overscroll-y", `${waarde}px`);
+        },
+        onComplete: reset,
+      });
     };
     const veer = (event: WheelEvent) => {
       if (event.ctrlKey || event.metaKey || event.defaultPrevented ||
           Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
-      const doel = (event.target as Element).closest<HTMLElement>(
-        ".atelier-desktop-paneel:not([inert]) > .atelier-list",
-      );
+      // De paneelrand blijft onder de cursor wanneer de lijst zelf verschuift.
+      const paneel = (event.target as Element).closest(".atelier-desktop-paneel:not([inert])");
+      const doel = paneel?.querySelector<HTMLElement>(":scope > .atelier-list");
       if (!doel) return;
       const grens = doel.scrollHeight - doel.clientHeight;
       const aanRand = event.deltaY < 0 ? doel.scrollTop <= 1 : doel.scrollTop >= grens - 1;
       if (!aanRand) {
-        terugveren();
+        if (lijst && !veerAnimatie) {
+          window.clearTimeout(timer);
+          terugveren();
+        }
         return;
       }
-      if (!event.cancelable) return;
-      event.preventDefault();
-      if (lijst !== doel) terugveren();
+      if (event.cancelable) event.preventDefault();
+      if (lijst !== doel) reset();
+      if (veerAnimatie) {
+        veerAnimatie.stop();
+        veerAnimatie = undefined;
+        afstand = 60 * positie / Math.max(1, 68 - Math.abs(positie));
+      }
       lijst = doel;
       const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? doel.clientHeight : 1;
-      afstand += Math.min(120, Math.abs(event.deltaY * factor));
-      const uitslag = 32 * afstand / (afstand + 85);
-      doel.style.setProperty("--focus-overscroll-y", `${-Math.sign(event.deltaY) * uitslag}px`);
+      afstand -= Math.sign(event.deltaY) * Math.min(120, Math.abs(event.deltaY * factor));
+      positie = 68 * afstand / (Math.abs(afstand) + 60);
+      doel.style.setProperty("--focus-overscroll-y", `${positie}px`);
       window.clearTimeout(timer);
-      timer = window.setTimeout(terugveren, 65);
+      timer = window.setTimeout(terugveren, 85);
     };
     vlak.addEventListener("wheel", veer, { passive: false });
     return () => {
-      terugveren();
+      reset();
       vlak.removeEventListener("wheel", veer);
     };
   }, [activeTab, smalDashboard, loading, error, settings.skin]);
