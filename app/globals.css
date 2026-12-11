@@ -2452,7 +2452,7 @@ button.menubalk-tab {
    hoogte is de hoogte van het hoogste (afspraak) paneel en verspringt niet. */
 .plan-tabs {position:relative;overflow:visible;width:fit-content;margin:0 auto 8px;border-bottom:1px solid var(--atelier-line)}
 .plan-line {position:absolute;bottom:0;left:0;width:0;height:2px;background:var(--atelier-accent);pointer-events:none;transition:left .2s ease,width .2s ease}
-.plan-slide {overflow:hidden}
+.plan-slide {overflow-x:hidden;overflow-y:auto}
 .plan-track {display:flex;align-items:stretch;transition:transform .3s ease-out;will-change:transform}
 .plan-pane {display:flex;width:100%;flex:0 0 100%;min-width:100%}
 .plan-form {display:flex;flex-direction:column;width:100%;min-height:0;padding-bottom:20px}
