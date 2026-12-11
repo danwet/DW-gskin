@@ -19,23 +19,32 @@ const minutenVanTijd = (tijd?: string | null) => {
   return match ? Number(match[1]) * 60 + Number(match[2]) : 0;
 };
 
-/** Sorteer: afgevinkt onderaan; daarbinnen de handmatige volgorde. */
+/** Sorteer: nieuwe taken bovenaan, afgevinkt onderaan (laatst afgevinkt eerst). */
 function sorteerTaken(taken: Task[]): Task[] {
   return [...taken].sort((a, b) => {
     // Afgevinkte taken blijven tot de 05:00-wissel in beeld, maar zakken naar
     // onderen zodat de open taken bovenaan staan.
     if (a.completed !== b.completed) return a.completed ? 1 : -1;
-    // Handmatige volgorde (na slepen). Wie nog geen positie heeft, valt terug.
-    const ao = a.sortOrder ?? Number.MAX_SAFE_INTEGER;
-    const bo = b.sortOrder ?? Number.MAX_SAFE_INTEGER;
-    if (ao !== bo) return ao - bo;
+    if (a.completed && b.completed) {
+      // De laatst afgevinkte taak bovenaan de afgevinkte taken.
+      const ac = a.completedAt ? Date.parse(a.completedAt) : 0;
+      const bc = b.completedAt ? Date.parse(b.completedAt) : 0;
+      if (ac !== bc) return bc - ac;
+    }
+    // Nieuwe taken (nog geen handmatige plek) staan bovenaan; nieuwste eerst.
+    const ao = a.sortOrder ?? null;
+    const bo = b.sortOrder ?? null;
+    if ((ao === null) !== (bo === null)) return ao === null ? -1 : 1;
+    // Handmatige volgorde (na slepen).
+    if (ao !== null && bo !== null && ao !== bo) return ao - bo;
     if (a.dueDate && b.dueDate) {
       if (a.dueDate !== b.dueDate) return a.dueDate < b.dueDate ? -1 : 1;
       return minutenVanTijd(a.dueTime) - minutenVanTijd(b.dueTime);
     }
     if (a.dueDate) return -1;
     if (b.dueDate) return 1;
-    return a.createdAt < b.createdAt ? -1 : 1;
+    // Zonder handmatige volgorde: de nieuwste taak bovenaan.
+    return a.createdAt < b.createdAt ? 1 : -1;
   });
 }
 
@@ -493,8 +502,8 @@ export function AtelierRail({
           event={plan.event}
           task={plan.task}
           onClose={() => setPlan(null)}
+          // De popup sluit zichzelf met de animatie; hier alleen verversen.
           onSavedAppointment={() => {
-            setPlan(null);
             void refreshCalendar();
           }}
           onSavedTask={(task) => {

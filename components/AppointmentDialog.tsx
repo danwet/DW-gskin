@@ -5,6 +5,7 @@ import { Modal } from "@/components/kit/modal";
 import { PlaceField } from "@/components/PlaceField";
 import { zonderLand } from "@/lib/adres";
 import { DatumKalender } from "./DatumKalender";
+import { useModalSluitAnimatie } from "./kit/modal";
 import type { CalendarEvent } from "@/lib/types";
 
 type CalendarChoice = { id: string; name: string; primary: boolean };
@@ -215,7 +216,7 @@ export function AppointmentDialog({
         return;
       }
       onSaved();
-      onClose();
+      afsluiten();
     } catch {
       setError("Opslaan mislukt: geen verbinding.");
     } finally {
@@ -241,7 +242,7 @@ export function AppointmentDialog({
         return;
       }
       onSaved();
-      onClose();
+      afsluiten();
     } catch {
       setError("Verwijderen mislukt: geen verbinding.");
     } finally {
@@ -251,6 +252,9 @@ export function AppointmentDialog({
   };
 
   const readOnly = editing && event?.editable === false;
+  // Sluit via de sheet-animatie als we binnen een modal zitten.
+  const sluitAnimatie = useModalSluitAnimatie();
+  const afsluiten = () => (sluitAnimatie ? sluitAnimatie() : onClose());
 
   const voet = (
         <div className="flex w-full flex-col items-center gap-2">

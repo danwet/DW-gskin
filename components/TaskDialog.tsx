@@ -5,6 +5,7 @@ import { Modal } from "@/components/kit/modal";
 import { displayToIso } from "./AppointmentDialog";
 import { dagLabel } from "@/lib/tasks/day";
 import { DatumKalender } from "./DatumKalender";
+import { useModalSluitAnimatie } from "./kit/modal";
 import type { Task } from "@/lib/tasks/types";
 
 const labelClass = "text-[11px] font-medium tracking-[0.12em] text-[var(--muted)] uppercase";
@@ -57,6 +58,9 @@ export function TaskDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const titelRef = useRef<HTMLInputElement | null>(null);
+  // Sluit via de sheet-animatie als we binnen een modal zitten.
+  const sluitAnimatie = useModalSluitAnimatie();
+  const afsluiten = () => (sluitAnimatie ? sluitAnimatie() : onClose());
 
   useEffect(() => {
     if (actief) titelRef.current?.focus({ preventScroll: true });
@@ -81,7 +85,7 @@ export function TaskDialog({
       // Optimistisch bijwerken; de server (en Google) volgt op de achtergrond.
       const optimistisch: Task = { ...task, ...schoon, updatedAt: nu };
       onSaved(optimistisch);
-      onClose();
+      afsluiten();
       void (async () => {
         try {
           const response = await fetch("/api/tasks", {
@@ -120,7 +124,7 @@ export function TaskDialog({
       sortOrder: null,
     };
     onSaved(optimistisch);
-    onClose();
+    afsluiten();
     void (async () => {
       try {
         const response = await fetch("/api/tasks", {
@@ -143,7 +147,7 @@ export function TaskDialog({
     if (!task) return;
     const origineel = task;
     onDeleteTask?.(origineel.id);
-    onClose();
+    afsluiten();
     void (async () => {
       try {
         const response = await fetch(`/api/tasks?id=${encodeURIComponent(origineel.id)}`, { method: "DELETE" });

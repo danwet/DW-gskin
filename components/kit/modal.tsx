@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { animate, motion, useDragControls, useMotionValue, useMotionValueEvent } from "framer-motion";
 import { X } from "lucide-react";
 import {
@@ -13,6 +13,12 @@ import { useScrollShadow } from "@/hooks/use-scroll-shadow";
 import { cn } from "@/lib/utils";
 import { useSluier } from "@/lib/use-sluier";
 import { useApp } from "@/components/AppProvider";
+
+/** Sluit de sheet met dezelfde animatie als de rode kruis-knop/ernaast klikken. */
+const ModalSluitContext = createContext<(() => void) | null>(null);
+export function useModalSluitAnimatie() {
+  return useContext(ModalSluitContext);
+}
 
 /**
  * Eén modal voor de hele app: sheet-stijl (schuift van onderen omhoog,
@@ -41,6 +47,7 @@ export function Modal({
   vasteHoogte = false,
   opInhoud = false,
   inhoudKlasse = "px-5",
+  sluitRef,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -83,6 +90,8 @@ export function Modal({
   opInhoud?: boolean;
   /** Horizontale marge en onderruimte van de scrollende inhoud. */
   inhoudKlasse?: string;
+  /** Krijgt de close-met-animatie, voor knoppen buiten de modal-children. */
+  sluitRef?: { current: (() => void) | null };
 }) {
   const { settings } = useApp();
   const atelier = settings.skin === "dashboard";
@@ -123,6 +132,9 @@ export function Modal({
     // Sluiten gebeurt pas als de sheet écht beneden is (zie onAnimationComplete
     // op de sheet), niet na een vaste tijd: anders knipt de animatie af.
   };
+  useEffect(() => {
+    if (sluitRef) sluitRef.current = sluitMetAnimatie;
+  });
 
   // De sheet begint op de helft van het scherm. Scrollen laat hem meegroeien met
   // de beweging tot hij past (max 90% van het scherm); pas daarna scrolt de
@@ -416,7 +428,7 @@ export function Modal({
                 <div
                   className={`flex min-h-full flex-col gap-5 pb-[calc(0.5rem+env(safe-area-inset-bottom))] ${inhoudKlasse}`}
                 >
-                  {children}
+                  <ModalSluitContext.Provider value={sluitMetAnimatie}>{children}</ModalSluitContext.Provider>
                 </div>
               </div>
               {voet !== undefined && (
@@ -479,7 +491,7 @@ export function Modal({
                 ) : (
                   <DialogTitle className="sr-only">Dialoog</DialogTitle>
                 )}
-                {children}
+                <ModalSluitContext.Provider value={sluitMetAnimatie}>{children}</ModalSluitContext.Provider>
               </div>
               {voet !== undefined && (
                 <div className="mx-[5%] flex shrink-0 justify-center px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">

@@ -14,6 +14,8 @@ const VELD =
  * aanpassen voordat je verstuurt.
  */
 export function NewMailSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  // Via de modal zelf, zodat ook "Verzenden" de sluitanimatie laat zien.
+  const sluitRef = useRef<(() => void) | null>(null);
   const [aan, setAan] = useState("");
   const [cc, setCc] = useState("");
   const [bcc, setBcc] = useState("");
@@ -153,7 +155,7 @@ export function NewMailSheet({ open, onClose }: { open: boolean; onClose: () => 
       setTekst("");
       setHtml("");
       setBijlagen([]);
-      onClose();
+      (sluitRef.current ?? onClose)();
     } catch {
       setStand("fout");
       setMelding("Versturen mislukte: geen verbinding.");
@@ -163,6 +165,7 @@ export function NewMailSheet({ open, onClose }: { open: boolean; onClose: () => 
   return (
     <Modal
       open={open && handtekeningKlaar}
+      sluitRef={sluitRef}
       onOpenChange={(value) => !value && onClose()}
       title="Nieuwe mail"
       beschrijving=""
