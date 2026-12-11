@@ -2557,7 +2557,7 @@ button.menubalk-tab {
 /* Bestellingen in de rechterkolom: zelfde maat en ritme als agenda/te doen. */
 .bestelling-dot {display:flex;align-items:center;justify-content:center;width:8px;height:8px;margin-top:6px;background:#d3d6de;border:1px solid #c2c5cf;color:#292b40}
 .atelier-rail .bestelling-dot {width:13px;height:13px;margin-top:2px;border-color:var(--atelier-gevulde-bolrand)}
-.atelier-rail .bestellingen-lijst button:has(.atelier-betaald-inhoud) .bestelling-dot {margin-top:3px}
+.atelier-rail .bestellingen-lijst button:has(.atelier-betaald-inhoud) .bestelling-dot {margin-top:4px}
 .bestelling-dot-vink {display:block;width:70%;height:70%;color:inherit}
 .atelier-rail .bestellingen-lijst {margin-top:6px}
 .atelier-rail .bestellingen-lijst > * + * {margin-top:-10px}
