@@ -315,9 +315,14 @@ export function AtelierRail({
   const herorden = (nieuw: Task[]) => {
     setHandmatigeOrde(nieuw.map((t) => t.id));
   };
-  // Bij loslaten de volgorde definitief toepassen en bewaren.
+  // Bij loslaten de volgorde definitief toepassen en bewaren. De layout-spring
+  // blijft nog even aan, zodat een afgevinkte taak die de sortering terugzet
+  // net zo vloeiend naar onderen zakt als de andere rijen tijdens het slepen.
   const klaarMetSlepen = () => {
-    if (!handmatigeOrde) return;
+    if (!handmatigeOrde) {
+      setSleeptTaak(false);
+      return;
+    }
     const orde = handmatigeOrde;
     setHandmatigeOrde(null);
     const metOrde = orde.map((id, i) => ({ id, sortOrder: i }));
@@ -332,6 +337,7 @@ export function AtelierRail({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ order: orde }),
     }).catch(() => undefined);
+    window.setTimeout(() => setSleeptTaak(false), 350);
   };
 
   // Meet de tijdlijn per dag: van boven de dag (naast "Hele dag"/het tijdstip)
@@ -413,10 +419,7 @@ export function AtelierRail({
               // uitwijkt; daarbuiten direct (geen in-bounce bij het paneel).
               transition={{ layout: sleeptTaak ? { type: "spring", stiffness: 500, damping: 40 } : { duration: 0 } }}
               onDragStart={() => setSleeptTaak(true)}
-              onDragEnd={() => {
-                setSleeptTaak(false);
-                klaarMetSlepen();
-              }}
+              onDragEnd={() => klaarMetSlepen()}
               className={"atelier-todo" + (task.completed ? " is-klaar" : "")}
             >
               {vinkKnop(task.completed, () => vinkLijstTaak(task), task.completed ? "Weer openzetten" : "Afvinken")}
