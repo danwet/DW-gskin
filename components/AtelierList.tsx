@@ -543,7 +543,7 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
         onSeen?.(item);
       }}}>
       {ongelezen ? <span className="atelier-ongelezen-stip" title="Ongelezen" aria-hidden="true" /> : null}
-      <span className="atelier-copy">{afzenderKop ? <><small className="atelier-kop-datum">{ontvangenLabel(item.receivedAt)}</small><strong>{item.from}</strong></> : <><small>{item.from}</small><span className="atelier-actie"><strong>{statusTekst}</strong>{concept ? <small className="atelier-badge">Concept</small> : null}</span></>}<span>{item.shortSubject || item.subject}</span></span><span className="atelier-status">
+      <span className="atelier-copy">{afzenderKop ? <><small className="atelier-kop-datum">{ontvangenLabel(item.receivedAt)}</small><strong>{item.from}</strong></> : <><small>{item.from}</small><span className="atelier-actie"><strong>{statusTekst}</strong>{concept ? <small className="atelier-badge">Concept</small> : null}</span></>}<span className="atelier-onderwerp">{item.shortSubject || item.subject}</span></span><span className="atelier-status">
       {afzenderKop ? <><small className="atelier-kop-status">{statusTekst}</small>{concept ? <small className="atelier-badge">Concept</small> : null}</> : null}
       {toonDeadline && deadlineTekst && <small className={"atelier-deadline-pill" + (deadlineDringend ? " atelier-late" : "")}>{deadlineTekst}</small>}</span><span aria-hidden="true" className="atelier-chevron"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 6.5 8 10.5 12 6.5" /></svg></span>
     </button>{expanded && <Panel item={item} {...events}/>}</motion.article>;
