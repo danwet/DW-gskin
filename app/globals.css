@@ -2336,8 +2336,13 @@ button.menubalk-tab {
 .zijvlak .atelier-rail .atelier-bestelling-omschrijving {color:#b8bac7}
 .dark .atelier-rail .atelier-event-tekst small {color:#b8bac7}
 .atelier-round {display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:50%;font:600 18px/1 "Avenir Next","Segoe UI",sans-serif;color:#394678;cursor:pointer}
-/* De dimlaag van elke sheet volgt de beweging van de sheet zelf. */
-[data-slot="dialog-overlay"] {opacity:var(--modal-sluier-dekking,1)}
+/* De dimlaag van elke sheet volgt de beweging van de sheet zelf: donker én
+   blur faden samen, in elke engine. */
+[data-slot="dialog-overlay"] {
+  opacity:var(--modal-sluier-dekking,1);
+  -webkit-backdrop-filter:blur(calc(4px * var(--modal-sluier-dekking,1)));
+  backdrop-filter:blur(calc(4px * var(--modal-sluier-dekking,1)));
+}
 /* Apartgezet in het dashboard: op de linkermarge van de pagina en onderaan het
    scherm (het dashboard heeft geen menubalk onderaan). */
 .apart-knop-atelier {left:var(--atelier-gutter,clamp(18px,4.9vw,86px))!important;bottom:calc(max(1.25rem,env(safe-area-inset-bottom)) + 8px)!important}

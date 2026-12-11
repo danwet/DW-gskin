@@ -116,11 +116,12 @@ export function Modal({
     if (sluitBezig.current) return;
     sluitBezig.current = true;
     setNaarBeneden(true);
-    void animate(sluierFade, 0, { duration: 0.24, ease: [0.4, 0, 0.9, 0.6] });
-    window.setTimeout(() => {
-      sluitBezig.current = false;
-      onOpenChange(false);
-    }, 320);
+    // Zelfde frame als de sheet-animatie, zodat dimmen en wegschuiven gelijk lopen.
+    requestAnimationFrame(() => {
+      void animate(sluierFade, 0, { duration: 0.18, ease: [0.3, 0, 0.8, 0.5] });
+    });
+    // Sluiten gebeurt pas als de sheet écht beneden is (zie onAnimationComplete
+    // op de sheet), niet na een vaste tijd: anders knipt de animatie af.
   };
 
   // De sheet begint op de helft van het scherm. Scrollen laat hem meegroeien met
@@ -290,9 +291,14 @@ export function Modal({
           initial={{ y: "100%" }}
           animate={
             naarBeneden
-              ? { y: "100%", transition: { duration: 0.24, ease: [0.4, 0, 0.9, 0.6] } }
+              ? { y: "100%", transition: { duration: 0.18, ease: [0.3, 0, 0.8, 0.5] } }
               : { y: 0, transition: { type: "spring", stiffness: 180, damping: 22, mass: 1 } }
           }
+          onAnimationComplete={() => {
+            if (!naarBeneden) return;
+            sluitBezig.current = false;
+            onOpenChange(false);
+          }}
           drag="y"
           dragListener={false}
           dragControls={dragControls}
