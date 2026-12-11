@@ -407,7 +407,7 @@ export function ShipmentsPanel({
                       <p className="bestelling-supplier truncate text-[13px] text-[var(--ink)]">{rij.naam}</p>
                     </div>
                     {/* Bedrag hoort op de subjectregel. */}
-                    <div className="-mt-[3px] flex items-baseline justify-between gap-3">
+                    <div className="-mt-[2px] flex items-baseline justify-between gap-3">
                       <p className="atelier-bestelling-omschrijving truncate">
                         {rij.product ? kortProduct(rij.product) : rij.ref ?? ""}
                       </p>

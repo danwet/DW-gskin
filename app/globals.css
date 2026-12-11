@@ -2571,7 +2571,7 @@ button.menubalk-tab {
 
 /* Bestellingen-rij: status 5px hoger, tussenruimtes 8px strakker. */
 .atelier-rail .bestellingen-lijst .bestelling-status {margin:0}
-.atelier-rail .bestellingen-lijst .bestelling-supplier-rij {margin-top:-1px}
+.atelier-rail .bestellingen-lijst .bestelling-supplier-rij {margin-top:-2px}
 .atelier-rail .bestellingen-lijst .bestelling-supplier {margin:0}
 .atelier-rail .bestellingen-lijst .bestelling-order {margin-top:0}
 
