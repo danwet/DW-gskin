@@ -151,8 +151,9 @@ export async function reorderTasks(userId: string, ids: string[]): Promise<void>
  * vallen terug naar de gewone lijst. Datum en tijd wissen we; identiteit, titel,
  * notities en status blijven. Geldt ook voor taken met alleen een datum (geen
  * tijd), zodat ze onder "Nog te doen" blijven staan tot je ze afvinkt of
- * verwijdert. Geeft de omgezette taken terug, zodat de caller de datum ook in
- * Google kan leegmaken.
+ * verwijdert; ze krijgen sort_order -1 en komen daardoor bovenaan "Nog te
+ * doen" te staan. Geeft de omgezette taken terug, zodat de caller de datum
+ * ook in Google kan leegmaken.
  */
 export async function rolloverTasks(userId: string, now = new Date()): Promise<Task[]> {
   const vandaag = dashboardDate(now);
@@ -170,9 +171,11 @@ export async function rolloverTasks(userId: string, now = new Date()): Promise<T
   }
   const rijen = (data ?? []) as Row[];
   if (!rijen.length) return [];
+  // Omgezette taken komen bovenaan "Nog te doen": sort_order -1 sorteert vóór
+  // de handmatige posities (0, 1, 2, ...) van de bestaande lijsttaken.
   const { error: updateError } = await supabase
     .from("dw_tasks")
-    .update({ due_date: null, due_time: null, updated_at: new Date().toISOString() })
+    .update({ due_date: null, due_time: null, sort_order: -1, updated_at: new Date().toISOString() })
     .eq("user_id", userId)
     .in(
       "id",
