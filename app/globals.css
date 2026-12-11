@@ -2309,7 +2309,7 @@ button.menubalk-tab {
 .atelier-rail .atelier-taak {display:flex;flex-direction:column;align-items:stretch;gap:2px;padding:8px 0}
 .atelier-rail .atelier-taak-tijd {position:relative;z-index:1;display:flex;align-items:center;gap:8px}
 .atelier-rail .atelier-taak-regel {display:flex;align-items:center;gap:13px;min-width:0}
-.atelier-rail .atelier-taak time {padding-left:26px;font:11px ui-monospace,monospace;color:#596572;white-space:nowrap}
+.atelier-rail .atelier-taak time {padding-left:26px;font:12px ui-monospace,monospace;color:#596572;white-space:nowrap}
 .dark .atelier-rail .atelier-taak time,.zijvlak .atelier-rail .atelier-taak time {color:#b8bac7}
 .atelier-rail .atelier-taak-titel {min-width:0;padding:0;border:0;background:transparent;font:inherit;font-size:16px;font-weight:500;text-align:left;color:inherit;cursor:pointer;overflow-wrap:anywhere}
 .atelier-rail .atelier-taak.is-klaar .atelier-vink-bol {background:#d3d6de;border-color:#c2c5cf}
@@ -2320,7 +2320,7 @@ button.menubalk-tab {
 .atelier-rail .atelier-day h3 {font-size:12px;letter-spacing:.07em;color:#585d87;text-transform:uppercase;font-weight:600}
 .atelier-rail .atelier-event {display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;gap:2px;padding:8px 0;border-radius:6px;cursor:default;color:inherit;background:transparent;border:0;font:inherit}
 .atelier-rail .atelier-event-knop {padding:0;border:0;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer}
-.atelier-rail .atelier-event time {padding-left:26px;font:11px ui-monospace,monospace;color:#596572;text-align:left;white-space:nowrap}
+.atelier-rail .atelier-event time {padding-left:26px;font:12px ui-monospace,monospace;color:#596572;text-align:left;white-space:nowrap}
 /* Bedragen in Bestellingen: zelfde font als de tijd bij agenda-afspraken. */
 .atelier-rail .atelier-bestelling-bedrag {font:13px ui-monospace,monospace;color:#596572;transform:translateY(-1px)}
 .dark .atelier-rail .atelier-bestelling-bedrag {color:#b8bac7}
