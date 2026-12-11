@@ -249,6 +249,10 @@ export function InboxGrid({
     if (!vlak || smalDashboard || loading || error) return;
     const stap = (vlak.scrollWidth - vlak.clientWidth) / (tabOrde.length - 1);
     vlak.scrollTo({ left: tabOrde.indexOf(activeTab) * stap, behavior: "smooth" });
+    // Begin binnen het verticale scrollbereik. De 2px bovenruimte vangt
+    // de eerste beweging op, ook bij een lijst die verder helemaal past.
+    const lijst = vlak.querySelector<HTMLElement>(".atelier-desktop-paneel:not([inert]) > .atelier-list");
+    if (lijst && lijst.scrollTop === 0) lijst.scrollTop = 1;
   }, [activeTab, smalDashboard, loading, error, settings.skin]);
 
   // scrollLeft blijft bij resizen in pixels staan, terwijl de panelen
@@ -317,77 +321,6 @@ export function InboxGrid({
       vlak.removeEventListener("wheel", schuif);
     };
   }, [smalDashboard, loading, error, settings.skin]);
-
-  useEffect(() => {
-    const vlak = desktopVlak.current;
-    if (!vlak || smalDashboard || loading || error) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    let lijst: HTMLElement | null = null;
-    let afstand = 0;
-    let positie = 0;
-    let timer = 0;
-    let veerAnimatie: { stop: () => void } | undefined;
-
-    const reset = () => {
-      window.clearTimeout(timer);
-      veerAnimatie?.stop();
-      veerAnimatie = undefined;
-      lijst?.style.removeProperty("--focus-overscroll-y");
-      lijst = null;
-      afstand = 0;
-      positie = 0;
-    };
-    const terugveren = () => {
-      const doel = lijst;
-      if (!doel) return;
-      veerAnimatie = animate(positie, 0, {
-        type: "spring",
-        stiffness: 190,
-        damping: 18,
-        onUpdate: (waarde) => {
-          positie = waarde;
-          doel.style.setProperty("--focus-overscroll-y", `${waarde}px`);
-        },
-        onComplete: reset,
-      });
-    };
-    const veer = (event: WheelEvent) => {
-      if (event.ctrlKey || event.metaKey || event.defaultPrevented ||
-          Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
-      // De paneelrand blijft onder de cursor wanneer de lijst zelf verschuift.
-      const paneel = (event.target as Element).closest(".atelier-desktop-paneel:not([inert])");
-      const doel = paneel?.querySelector<HTMLElement>(":scope > .atelier-list");
-      if (!doel) return;
-      const grens = doel.scrollHeight - doel.clientHeight;
-      const aanRand = event.deltaY < 0 ? doel.scrollTop <= 1 : doel.scrollTop >= grens - 1;
-      if (!aanRand) {
-        if (lijst && !veerAnimatie) {
-          window.clearTimeout(timer);
-          terugveren();
-        }
-        return;
-      }
-      if (event.cancelable) event.preventDefault();
-      if (lijst !== doel) reset();
-      if (veerAnimatie) {
-        veerAnimatie.stop();
-        veerAnimatie = undefined;
-        afstand = 60 * positie / Math.max(1, 68 - Math.abs(positie));
-      }
-      lijst = doel;
-      const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? doel.clientHeight : 1;
-      afstand -= Math.sign(event.deltaY) * Math.min(120, Math.abs(event.deltaY * factor));
-      positie = 68 * afstand / (Math.abs(afstand) + 60);
-      doel.style.setProperty("--focus-overscroll-y", `${positie}px`);
-      window.clearTimeout(timer);
-      timer = window.setTimeout(terugveren, 85);
-    };
-    vlak.addEventListener("wheel", veer, { passive: false });
-    return () => {
-      reset();
-      vlak.removeEventListener("wheel", veer);
-    };
-  }, [activeTab, smalDashboard, loading, error, settings.skin]);
 
   /** Het scrollvlak van de mobiele lijst; op desktop wordt het niet gebruikt. */
   const lijstRef = useRef<HTMLDivElement | null>(null);

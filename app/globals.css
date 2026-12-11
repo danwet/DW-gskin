@@ -1759,19 +1759,15 @@ button.menubalk-tab {
     column-gap:10px;overflow:hidden;overscroll-behavior-x:none;scrollbar-width:none}
   .atelier-desktop-vlak::-webkit-scrollbar {display:none}
   .atelier-desktop-vlak>.atelier-tabs {grid-column:1/-1;width:calc((100% - 30px) / 4);position:sticky;left:0;z-index:1;overflow:clip}
-  .atelier-desktop-paneel {grid-row:2;min-height:0;min-width:0;display:flex;flex-direction:column;
-    }
-  .atelier-desktop-paneel>.atelier-list {position:relative;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding-inline:2px;overscroll-behavior-y:none}
+  .atelier-desktop-paneel {grid-row:2;min-height:0;min-width:0;display:flex;flex-direction:column;overflow:clip;isolation:isolate}
   .atelier-desktop-paneel>.atelier-list {
-    translate:0 var(--focus-overscroll-y,0px);
-  }
-  @media(prefers-reduced-motion:reduce) {
-    .atelier-desktop-paneel>.atelier-list {translate:none}
+    position:relative;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;
+    padding-inline:2px;overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch
   }
   /* Dek afrondingsverschillen tussen de plakrand en het scrollvlak af. */
   .atelier-desktop-paneel>.atelier-list article:has(.atelier-detail) .atelier-summary::before {top:-3px}
   .atelier-desktop-paneel>.atelier-list::before {content:"";display:block;height:2px}
-  .atelier-desktop-paneel>.atelier-list::after {content:"";position:absolute;top:100%;left:0;width:1px;height:2px;pointer-events:none}
+  .atelier-desktop-paneel>.atelier-list::after {content:"";position:absolute;top:100%;left:0;width:1px;height:4px;pointer-events:none}
 }
 /* Mobiel: de focuskeuze plakt boven de lijst; geen glas, gewoon de pagina. */
 .atelier-tabs-plak {position:sticky;top:0;z-index:20;margin-bottom:0;background:var(--page);border-bottom:1px solid var(--atelier-line)}
