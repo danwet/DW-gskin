@@ -2208,7 +2208,6 @@ button.menubalk-tab {
 /* "agenda" in "Op de agenda": rechtop en wit (donker) in plaats van cursief/paars. */
 .atelier-todo-woord {font-style:normal;color:#000}
 .atelier-update-woord {font-style:normal;color:#000}
-.atelier-rail h2:has(.atelier-update-woord)::after {content:none}
 .dark .atelier-todo-woord,
 .zijvlak .atelier-todo-woord,
 .dark .atelier-update-woord,
@@ -2217,47 +2216,18 @@ button.menubalk-tab {
 .dark .atelier-agenda-woord,
 .zijvlak .atelier-agenda-woord {color:#fff}
 .atelier-rail-mobiel .atelier-rail h2::after {content:"."}
-/* Statisch lijnenspel achter de koppen in het mobiele zijpaneel: de linkerhelft
-   van de tekening is zichtbaar, de rechterhelft loopt van het scherm af. De +
-   knop blijft er bovenop liggen. */
+/* De punt zit in het woord zelf (wit/donker mee); geen extra lavendel punt,
+   ook niet in het mobiele zijpaneel waar de h2-regel hierboven later komt. */
+.atelier-rail h2:has(.atelier-update-woord)::after,
+.atelier-rail h2:has(.atelier-agenda-woord)::after,
+.atelier-rail h2:has(.atelier-todo-woord)::after {content:none}
+/* Geen lijnenspel achter de koppen in het mobiele zijpaneel. */
 .atelier-rail-mobiel {position:relative;overflow:hidden;margin-right:-24px;padding-right:24px}
 .atelier-rail-mobiel .atelier-between {position:relative}
 .atelier-rail-mobiel .atelier-between>h2,
 .atelier-rail-mobiel .atelier-between>.atelier-round {position:relative;z-index:1}
-.atelier-rail-mobiel .atelier-between::after {
-  content:"";position:absolute;z-index:0;pointer-events:none;
-  top:-25px;bottom:-25px;left:100%;aspect-ratio:5/1;width:auto;
-  transform:translate(-50%,-3px);
-  background:url("/atelier-lijnen-oud.svg") left center/100% 100% no-repeat;
-  opacity:.45;
-  -webkit-mask-image:linear-gradient(to right,transparent 0%,#000 10%,#000 50%,transparent 62%);
-  mask-image:linear-gradient(to right,transparent 0%,#000 10%,#000 50%,transparent 62%);
-}
 .atelier-rail-mobiel .atelier-rail>h2,
 .atelier-rail-mobiel .atelier-rail section>h2 {position:relative;z-index:1}
-.atelier-rail-mobiel .atelier-rail>h2::before {
-  content:"";position:absolute;z-index:-1;pointer-events:none;
-  top:-15px;bottom:-15px;left:100%;width:575px;
-  transform:translate(calc(-50% - 100px),2px);
-  background:url("/atelier-lijnen-oud.svg") left center/100% 100% no-repeat;
-  opacity:.45;
-  /* Het zichtbare deel loopt tot ~79% van deze afbeelding (paneelrand);
-     daar moet de fade vallen, niet halverwege. */
-  -webkit-mask-image:linear-gradient(to right,transparent 0%,#000 10%,#000 62%,transparent 72%);
-  mask-image:linear-gradient(to right,transparent 0%,#000 10%,#000 62%,transparent 72%);
-}
-/* Bestellingen staat 20px verder naar rechts dan Weggewerkt. */
-.atelier-rail-mobiel .atelier-rail section>h2::before {
-  content:"";position:absolute;z-index:-1;pointer-events:none;
-  top:-35px;bottom:-35px;left:100%;aspect-ratio:5/1;width:auto;
-  transform:translate(calc(-50% + 80px),-13px);
-  background:url("/atelier-lijnen-oud.svg") left center/100% 100% no-repeat;
-  opacity:.45;
-  /* Deze afbeelding is breder en verder naar rechts; de fade moet op de
-     zichtbare paneelrand vallen (~39% van deze afbeelding). */
-  -webkit-mask-image:linear-gradient(to right,transparent 0%,#000 10%,#000 30%,transparent 39%);
-  mask-image:linear-gradient(to right,transparent 0%,#000 10%,#000 30%,transparent 39%);
-}
 .atelier-rail-mobiel .atelier-between h2 {color:var(--atelier-accent)}
 /* Zelfde afstand onder "Op de agenda" als onder "Weggewerkt". */
 .atelier-rail h2 + p {margin-top:20px}
@@ -2591,7 +2561,7 @@ button.menubalk-tab {
 
 /* Bestellingen-rij: status 5px hoger, tussenruimtes 8px strakker. */
 .atelier-rail .bestellingen-lijst .bestelling-status {margin:0}
-.atelier-rail .bestellingen-lijst .bestelling-supplier-rij {margin-top:-2px}
+.atelier-rail .bestellingen-lijst .bestelling-supplier-rij {margin-top:4px}
 .atelier-rail .bestellingen-lijst .bestelling-supplier {margin:0}
 .atelier-rail .bestellingen-lijst .bestelling-order {margin-top:0}
 
@@ -2602,5 +2572,5 @@ button.menubalk-tab {
 /* Bezorgregels dezelfde compacte regelafstand als de Betaald-regels: de
    vervoerder mag de rij niet groter of lager op de lijn zetten. */
 .atelier-rail .bestellingen-lijst .bestelling-supplier-rij > p {margin:0 !important;font-size:13px !important;line-height:1.45}
-.atelier-rail .bestellingen-lijst .bestelling-order {margin-top:-2px !important}
+.atelier-rail .bestellingen-lijst .bestelling-order {margin-top:0 !important}
 .dark .atelier-rail .bestellingen-lijst .bestelling-order {color:#b8bac7 !important}
