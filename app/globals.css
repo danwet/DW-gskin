@@ -2313,7 +2313,8 @@ button.menubalk-tab {
 /* Iets dichter op elkaar: de afstand tussen 'Vandaag' en 'Morgen' 10px kleiner. */
 .atelier-rail .atelier-day + .atelier-day {margin-top:10px}
 .atelier-rail .atelier-day h3 {font-size:12px;letter-spacing:.07em;color:#585d87;text-transform:uppercase;font-weight:600}
-.atelier-rail .atelier-event {display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;gap:2px;padding:8px 0;border-radius:6px;cursor:pointer;color:inherit;background:transparent;border:0;font:inherit}
+.atelier-rail .atelier-event {display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;gap:2px;padding:8px 0;border-radius:6px;cursor:default;color:inherit;background:transparent;border:0;font:inherit}
+.atelier-rail .atelier-event-knop {padding:0;border:0;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer}
 .atelier-rail .atelier-event time {padding-left:26px;font:12px ui-monospace,monospace;color:#596572;text-align:left;white-space:nowrap}
 /* Bedragen in Bestellingen: zelfde font als de tijd bij agenda-afspraken. */
 .atelier-rail .atelier-bestelling-bedrag {font:13px ui-monospace,monospace;color:#596572;transform:translateY(-1px)}

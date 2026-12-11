@@ -92,6 +92,22 @@ export function Modal({
   const [lijstEenvoudig, setLijstEenvoudig] = useState<HTMLDivElement | null>(null);
   const schaduw = useScrollShadow(gesplitst ? lijst : lijstEenvoudig);
   const dragControls = useDragControls();
+  // Sluiten animeert de sheet eerst naar beneden (zelfde beweging als bij het
+  // openen); pas daarna gaat de dialoog echt dicht.
+  const [naarBeneden, setNaarBeneden] = useState(false);
+  const sluitBezig = useRef(false);
+  useEffect(() => {
+    if (open) setNaarBeneden(false);
+  }, [open]);
+  const sluitMetAnimatie = () => {
+    if (sluitBezig.current) return;
+    sluitBezig.current = true;
+    setNaarBeneden(true);
+    window.setTimeout(() => {
+      sluitBezig.current = false;
+      onOpenChange(false);
+    }, 320);
+  };
 
   // De sheet begint op de helft van het scherm. Scrollen laat hem meegroeien met
   // de beweging tot hij past (max 90% van het scherm); pas daarna scrolt de
@@ -245,7 +261,7 @@ export function Modal({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(value) => (value ? onOpenChange(true) : sluitMetAnimatie())}>
       <DialogContent
         showCloseButton={false}
         variant="sheet"
@@ -258,8 +274,11 @@ export function Modal({
           // de standaard die iOS 26 voor sheet-presentatie gebruikt (~0,82 damping,
           // gelijk aan Apple's spring(response: 0.5, dampingFraction: 0.825)).
           initial={{ y: "100%" }}
-          animate={{ y: 0 }}
-          transition={{ type: "spring", stiffness: 180, damping: 22, mass: 1 }}
+          animate={
+            naarBeneden
+              ? { y: "100%", transition: { duration: 0.24, ease: [0.4, 0, 0.9, 0.6] } }
+              : { y: 0, transition: { type: "spring", stiffness: 180, damping: 22, mass: 1 } }
+          }
           drag="y"
           dragListener={false}
           dragControls={dragControls}

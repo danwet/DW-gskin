@@ -275,16 +275,18 @@ export function AtelierRail({
         <div className="atelier-dag-rijen">
         {rijen.map((rij) =>
           rij.soort === "event" ? (
-            <button key={`e-${rij.event.id}`} type="button" className="atelier-event" onClick={() => openAfspraak(rij.event)}>
+            <div key={`e-${rij.event.id}`} className="atelier-event">
               <time>{rij.event.allDay ? "Hele dag" : formatHourMinute(rij.event.hour, rij.event.minute)}</time>
               <span className="atelier-event-tekst">
                 <span className="atelier-event-titel">
-                  <span className="atelier-agenda-bal" aria-hidden onClick={(event) => event.stopPropagation()} />
-                  <b>{rij.event.title}</b>
+                  <span className="atelier-agenda-bal" aria-hidden />
+                  <button type="button" className="atelier-event-knop focus-ring" onClick={() => openAfspraak(rij.event)}>
+                    <b>{rij.event.title}</b>
+                  </button>
                 </span>
                 {locatieLabel(rij.event.location) ? <small>{locatieLabel(rij.event.location)}</small> : null}
               </span>
-            </button>
+            </div>
           ) : (
             <div key={`t-${rij.task.id}`} className={"atelier-taak" + (rij.task.completed ? " is-klaar" : "")}>
               <time>{rij.task.dueTime ?? "Hele dag"}</time>
