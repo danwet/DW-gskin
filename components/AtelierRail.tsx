@@ -80,8 +80,9 @@ export function AtelierRail({
 
   const vandaagDag = dashboardDate();
   const morgenDag = shiftDag(vandaagDag, 1);
-  // Taken die in de zichtbare agenda staan, horen niet ook in de lijst.
-  const inAgenda = (task: Task) => Boolean(task.dueDate) && (task.dueDate === vandaagDag || task.dueDate === morgenDag);
+  // Een taak met een geplande datum hoort niet in "Nog te doen": hij komt
+  // vanzelf boven in Vandaag of Morgen als die dag aanbreekt.
+  const inAgenda = (task: Task) => Boolean(task.dueDate);
 
   const laadTaken = useCallback(async () => {
     try {

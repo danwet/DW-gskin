@@ -73,12 +73,15 @@ export function DatumKalender({
   label = "Datum",
   leeg = "Kies",
   onOpenChange,
+  nietInHetVerleden = false,
 }: {
   waarde: string;
   onChange: (iso: string) => void;
   label?: string;
   leeg?: string;
   onOpenChange?: (open: boolean) => void;
+  /** Dagen vóór vandaag niet aanklikbaar maken (voor taken). */
+  nietInHetVerleden?: boolean;
 }) {
   const root = useRef<HTMLDivElement | null>(null);
   const paneelRef = useRef<HTMLDivElement | null>(null);
@@ -227,10 +230,12 @@ export function DatumKalender({
                   {cellen(zicht).map((cel) => {
                     const gekozen = cel.iso === waarde;
                     const isVandaag = cel.iso === vandaag;
+                    const verleden = nietInHetVerleden && cel.iso < vandaag;
                     return (
                       <button
                         key={cel.iso}
                         type="button"
+                        disabled={verleden}
                         aria-pressed={gekozen}
                         aria-label={ariaDatum(cel.iso)}
                         data-vandaag={isVandaag ? "true" : undefined}
@@ -238,7 +243,8 @@ export function DatumKalender({
                           "datumkalender-dag" +
                           (cel.inMaand ? "" : " is-uit") +
                           (gekozen ? " is-gekozen" : "") +
-                          (isVandaag ? " is-vandaag" : "")
+                          (isVandaag ? " is-vandaag" : "") +
+                          (verleden ? " is-verleden" : "")
                         }
                         onClick={() => {
                           if (geswiped.current) {

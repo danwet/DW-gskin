@@ -2513,6 +2513,7 @@ button.menubalk-tab {
 .datumkalender-dag {display:flex;align-items:center;justify-content:center;height:36px;padding:0;border:0;border-radius:999px;background:transparent;color:var(--ink);font-size:14px;font-variant-numeric:tabular-nums;cursor:pointer}
 .datumkalender-dag:hover {background:color-mix(in srgb,var(--ink) 6%,transparent)}
 .datumkalender-dag.is-uit {opacity:.38}
+.datumkalender-dag.is-verleden {opacity:.32;cursor:default}
 .datumkalender-dag.is-gekozen {background:color-mix(in srgb,var(--blue) 16%,transparent);color:var(--blue);font-weight:600}
 .datumkalender-dag.is-vandaag {background:var(--blue);color:#fff;font-weight:600}
 

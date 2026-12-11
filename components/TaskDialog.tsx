@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/kit/modal";
 import { displayToIso } from "./AppointmentDialog";
-import { dagLabel } from "@/lib/tasks/day";
+import { dagLabel, dashboardDate } from "@/lib/tasks/day";
 import { DatumKalender } from "./DatumKalender";
 import { useModalSluitAnimatie } from "./kit/modal";
 import type { Task } from "@/lib/tasks/types";
@@ -74,6 +74,7 @@ export function TaskDialog({
   const save = () => {
     if (!title.trim()) return setError("Geef de taak een titel.");
     if (dateText.trim() && !datum) return setError("Vul de datum in als dd / mm / jjjj.");
+    if (datum && datum < dashboardDate()) return setError("Kies een datum van vandaag of later.");
     if (timeText.trim() && !tijd) return setError("Vul een tijd in als 14:00.");
     if (tijd && !datum) return setError("Kies eerst een datum voor het tijdstip.");
     setError(null);
@@ -230,6 +231,7 @@ export function TaskDialog({
                   waarde={datum ?? ""}
                   onChange={(iso) => setDateText(isoToDisplay(iso))}
                   label="Datum"
+                  nietInHetVerleden
                   onOpenChange={onPickerOpenChange}
                 />
               </div>
