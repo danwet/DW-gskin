@@ -325,13 +325,28 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
     const lijst = lijstRef.current;
     if (open || !positie || !lijst) return;
     sluitPositie.current = null;
-    const zoom = lijst.getBoundingClientRect().width / lijst.offsetWidth || 1;
-    lijst.scrollTop = positie.scrollTop ??
-      lijst.scrollTop + (positie.kaart.getBoundingClientRect().top - positie.boven) / zoom;
+    const scroller = lijst.closest<HTMLElement>(".atelier-mobiel-lijst") ?? lijst;
+    const venster = scroller.getBoundingClientRect();
+    const zoom = venster.width / scroller.offsetWidth || 1;
+    const onderruimte = lijst.classList.contains("atelier-lijst-ruimte")
+      ? parseFloat(getComputedStyle(lijst).paddingBottom) : 0;
+    const scrollbereik = scroller.scrollHeight - scroller.clientHeight - onderruimte;
+    const huidigePositie = scroller.scrollTop +
+      (positie.kaart.getBoundingClientRect().top - positie.boven) / zoom;
+
+    // Meet na het inklappen, zodat de geopende mail niet meetelt als lijstlengte.
+    if (scrollbereik > 8) {
+      scroller.scrollTop = huidigePositie;
+      return;
+    }
+    if (!desktopFocus) {
+      const timer = window.setTimeout(() => positie.kaart.scrollIntoView({ block: "nearest" }), 80);
+      return () => window.clearTimeout(timer);
+    }
+    scroller.scrollTop = positie.scrollTop ?? huidigePositie;
 
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
-    const venster = lijst.getBoundingClientRect();
     const verschil = positie.boven - positie.kaart.getBoundingClientRect().top;
     const vanaf = verschil / zoom;
     if (Math.abs(vanaf) < 1) return;
@@ -349,8 +364,7 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
       ));
     }
     return () => animaties.forEach(animatie => animatie.cancel());
-  }, [open]);
-
+  }, [open, desktopFocus]);
 
   // Komt de URL met een ?open=… binnen (of wisselt die), dan klapt die kaart
   // hier open. Handmatig sluiten klapt niet meteen weer open: openId blijft dan
@@ -453,7 +467,7 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
       onClick={(event)=>{if(expanded){
         const kaart = event.currentTarget.closest("article");
         const lijst = lijstRef.current;
-        if (desktopFocus && kaart && lijst) {
+        if (kaart && lijst && (desktopFocus || lijst.closest(".atelier-mobiel-lijst"))) {
           const eerder = leesPositie.current;
           sluitPositie.current = {
             kaart,
