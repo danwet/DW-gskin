@@ -2189,6 +2189,8 @@ button.menubalk-tab {
 
 /* Scan-upload: twee duidelijke keuzes naast elkaar (pdf of foto). */
 .atelier-actions.atelier-kies-rij {justify-content:center;gap:8px;margin:14px 0 0}
+/* Desktop: alleen "Upload factuur" in het scanvak; mobiel houdt de fotoknop. */
+@media(min-width:768px) {.atelier-actions .atelier-kies-foto {display:none !important}}
 
 /* Rechterkolom zoals de mockup: serif-kop, daglabels met stip, tijd + afspraak. */
 .atelier-rail h2 {margin:0;font:italic normal 29px/1.15 Georgia,serif;letter-spacing:-.061em;color:var(--atelier-accent)}
@@ -2579,6 +2581,7 @@ button.menubalk-tab {
 .atelier-rail .atelier-event {gap:1.9px;padding-block:5px}
 .atelier-rail .atelier-event time {line-height:1.14}
 .atelier-rail .atelier-event b {line-height:1.15}
+.atelier-rail .atelier-event-knop {line-height:1.15}
 .atelier-rail .atelier-event-tekst small {line-height:1.28}
 .atelier-rail .atelier-taak {gap:1.9px;padding-block:5px}
 .atelier-rail .atelier-taak time {margin-bottom:1.9px;line-height:1.14}

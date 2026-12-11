@@ -382,17 +382,22 @@ export function ScanView() {
               </svg>
               <h2>
                 <span className="hidden min-[1025px]:inline">Sleep je factuur hierheen</span>
-                <span className="min-[1025px]:hidden">Upload je factuur</span>
+                <span className="md:hidden">Upload je factuur</span>
               </h2>
               <p>
                 <span className="hidden min-[1025px]:inline">PDF, JPG of PNG · één bestand · maximaal 15 MB</span>
-                <span className="min-[1025px]:hidden">PDF of een foto · maximaal 15 MB</span>
+                <span className="md:hidden">PDF of een foto · maximaal 15 MB</span>
               </p>
               <div className="atelier-actions atelier-kies-rij">
+                {/* Desktop: één knop die pdf én foto accepteert. */}
                 <button type="button" onClick={() => inputRef.current?.click()} className="primary">
-                  Upload pdf
+                  Upload factuur
                 </button>
-                <button type="button" onClick={() => galerijRef.current?.click()}>
+                <button
+                  type="button"
+                  onClick={() => galerijRef.current?.click()}
+                  className="atelier-kies-foto"
+                >
                   Upload foto
                 </button>
               </div>
