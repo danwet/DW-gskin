@@ -116,10 +116,28 @@ export type MailAssessment = {
   /** Wanneer we voor het laatst de tegenpartij bij Gmail zochten. */
   counterpartyCheckedAt?: string;
 
+  paymentFailed?: boolean;
+  deadlineIsEstimate?: boolean;
+  tijdslotUur?: string;
+  tijdslotEerst?: boolean;
+  focusCorrectie?: "moet" | "mag" | "hoeft_niet";
+  focusUitleg?: string;
   classification: AgentClassification;
   nextAction: string;
   priorityReason: string;
   deadline?: string | null;
+  /**
+   * Wanneer een informatieve mail zijn nut verliest (bijvoorbeeld de dienst van
+   * morgenochtend). Alleen gevuld als de mail zelf een moment noemt; daarna
+   * hoort hij niet meer bij "Even lezen".
+   */
+  relevantUntil?: string;
+  /**
+   * Automatische incasso: het bedrag wordt vanzelf afgeschreven, dus geen te
+   * betalen factuur. Hij blijft zichtbaar op de tijdlijn en in Bestellingen.
+   */
+  incasso?: boolean;
+  incassoDate?: string;
   consequence?: Consequence;
   impact?: string;
   purchase?: PurchaseInfo;

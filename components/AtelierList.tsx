@@ -2,6 +2,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { MailAssessment } from "@/lib/agent/types";
 import { AtelierDetail, partUrl, type MailPart } from "./AtelierDetail";
+import { DocxPreview } from "./DocxPreview";
 import { snoozeUntil } from "@/lib/settings";
 import { startOfLogicalDay } from "@/lib/day-boundary";
 import { betaalTekst, declareerTekst, heeftGeenActie, informatieLabel, schoneActie, veiligheidsActie } from "@/lib/actie-tekst";
@@ -16,12 +17,33 @@ type Events = {
   /** Terugzetten als de server de actie niet accepteert. */
   onTerug?:(item:MailAssessment)=>void;
 };
-function Panel({item,onDraft,onUpdate,onRemove,onTerug}:Events & {item:MailAssessment}) {
+export function atelierActietitel(item: MailAssessment) {
+  return (declareerTekst(item) ?? veiligheidsActie(item) ?? betaalTekst(item) ?? (heeftGeenActie(item) ? informatieLabel(item) : (schoneActie(item.nextAction) || "Ter informatie")));
+}
+
+/** Bij de FBTO-premiebrief is er geen antwoord van Daniel nodig. Verberg
+ * eventuele oude concepten die nog in de opgeslagen beoordeling staan. */
+function heeftAntwoordconcept(item: MailAssessment) {
+  const fbto = /\bfbto\b/i.test(`${item.from} ${item.fromEmail} ${item.invoice?.supplier ?? ""}`);
+  return Boolean(item.draftReply?.trim() && !item.sentAt && !fbto);
+}
+
+export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,documentvel}:Omit<Events,"onDraft"> & {
+  item:MailAssessment;inline?:boolean;bijlagenBekijken?:boolean;documentvel?:boolean;
+}) {
   // Voorkom dat elke keer dat je de kaart openklapt opnieuw het model wordt
   // aangeroepen voor een scan zonder regels.
   const reedsGeprobeerd = useRef(false);
   const id = item.counterpartyMessageId || item.sourceMessageId;
   const [parts,setParts] = useState<MailPart[]>([]);
+  const [bijlagenFout,zetBijlagenFout] = useState(false);
+  const [bijlage,zetBijlage] = useState<MailPart | null>(null);
+  const bijlageDialoog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialoog = bijlageDialoog.current;
+    if (!bijlage || !dialoog) return;
+    dialoog.showModal();
+  }, [bijlage]);
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
   // Na "Markeer als betaald" verschijnen de knoppen niet terug: op dezelfde
@@ -53,10 +75,17 @@ function Panel({item,onDraft,onUpdate,onRemove,onTerug}:Events & {item:MailAsses
   useEffect(() => {
     if (item.source === "scan" || !id || item.mailbox === "fixtures") return;
     const controller = new AbortController();
-    fetch("/api/gmail/berichtdelen?id=" + encodeURIComponent(id),{signal:controller.signal})
-      .then(async r => {if (r.ok) setParts(await r.json());}).catch(() => {});
+    zetBijlagenFout(false);
+    const params = new URLSearchParams({id});
+    if (bijlagenBekijken) params.set("gesprek","1");
+    fetch("/api/gmail/berichtdelen?" + params,{signal:controller.signal})
+      .then(async r => {
+        if (!r.ok) throw Error();
+        const delen = await r.json();
+        if (!controller.signal.aborted) setParts(delen);
+      }).catch(() => {if (!controller.signal.aborted) zetBijlagenFout(true);});
     return () => controller.abort();
-  },[id,item.source,item.mailbox]);
+  },[id,item.source,item.mailbox,bijlagenBekijken]);
   async function change(_label:string, values:Record<string,unknown>, action?:"archive"|"trash") {
     // Geen browser-bevestiging: de actie gaat direct door en is via de
     // meldingen (ongedaan maken) terug te draaien.
@@ -162,7 +191,8 @@ function Panel({item,onDraft,onUpdate,onRemove,onTerug}:Events & {item:MailAsses
     ? `/api/scan/${encodeURIComponent(item.conversationId)}/file`
     : `/api/gmail/bijlage?conversationId=${encodeURIComponent(item.conversationId)}`;
   const downloadNaam = item.scanFileName ?? undefined;
-  const draft = Boolean(item.draftReply?.trim() && !item.sentAt);
+  const bijlagen = parts.filter(p=>!p.inline);
+  const draft = heeftAntwoordconcept(item);
   const actions = declareVraag ? (
     <fieldset disabled={busy} className="atelier-actions atelier-declare-vraag">
       <span className="atelier-declare-tekst">Declareren?</span>
@@ -180,17 +210,43 @@ function Panel({item,onDraft,onUpdate,onRemove,onTerug}:Events & {item:MailAsses
         <button className={payable || draft ? "" : "primary"} onClick={()=>change("Archiveren",{},"archive")}>Archiveren</button>
         <button onClick={()=>change("Verwijderen",{},"trash")}>Verwijderen</button>
       </>}
+      {bijlagenBekijken && bijlagen.map(p=>
+        <button key={`${p.messageId ?? id}:${p.part}`} type="button" title={p.name} aria-label={`Bekijk bijlage: ${p.name}`}
+          aria-haspopup="dialog" onClick={()=>zetBijlage(p)}>{bijlagen.length === 1 ? "Bekijk bijlage" : `Bekijk ${p.name}`}</button>)}
+      {bijlagenBekijken && bijlagenFout && <p role="status">Bijlagen konden niet worden opgehaald.</p>}
       <details><summary>Meer</summary>
         <button onClick={()=>change("Snooze tot morgen",{snoozedUntil:snoozeUntil("1 day"),snoozedTier:snoozeTierVoor(item)})}>Snooze</button>
-        <button onClick={()=>change(item.savedAt ? "Terugzetten" : "Apartzetten",{saved:!item.savedAt})}>{item.savedAt ? "Terugzetten" : "Apartzetten"}</button>
-        {parts.filter(p=>!p.inline).map(p=><a key={p.part} download={p.name} href={partUrl(id,p.part)}>Download {p.name}</a>)}
+        <button onClick={()=>change(item.savedAt ? "Terugzetten" : "Bewaren",{saved:!item.savedAt})}>{item.savedAt ? "Terugzetten" : "Bewaren"}</button>
+        {!bijlagenBekijken && bijlagen.map(p=><a key={p.part} download={p.name} href={partUrl(id,p.part)}>Download {p.name}</a>)}
         {item.scanFilePath && <a download={item.scanFileName} href={`/api/scan/${encodeURIComponent(item.conversationId)}/file`}>Download</a>}
       </details>
     </>}</fieldset>{error && <p role="alert">{error}</p>}</>;
-  const concept = item.draftReply?.trim() && !item.sentAt
+  const concept = heeftAntwoordconcept(item)
     ? <ConceptVak item={item} onUpdate={onUpdate}/>
     : undefined;
-  return <AtelierDetail item={item} actions={actions} parts={parts} concept={concept}/>;
+  const bediening = <>
+    {actions}
+    {inline && item.mailbox === "gmail" && <a className="gskin2-bron" target="_blank" rel="noopener noreferrer"
+      href={"https://mail.google.com/mail/#all/" + encodeURIComponent(item.conversationId)}>Originele e-mail ↗</a>}
+  </>;
+  return <><AtelierDetail item={item} toonBeelden={inline && item.category === "newsletter"} documentvel={documentvel}
+    actions={documentvel ? <footer className="gskin2-document-acties">{bediening}</footer> : bediening}
+    parts={parts} concept={concept}/>
+    {bijlage && <dialog className="atelier-bijlage-dialoog" ref={bijlageDialoog} aria-label={bijlage.name}
+      onClose={()=>zetBijlage(null)} onClick={event=>{if(event.target===event.currentTarget) event.currentTarget.close();}}>
+      <div>
+        <header>
+          <strong>{bijlage.name}</strong>
+          <a download={bijlage.name} href={partUrl(bijlage.messageId ?? id,bijlage.part)}>Download</a>
+          <form method="dialog"><button type="submit" autoFocus>Sluiten ×</button></form>
+        </header>
+        {bijlage.preview === "docx" ? <DocxPreview url={partUrl(bijlage.messageId ?? id,bijlage.part,true)} /> :
+          bijlage.preview === "image" ? <img src={partUrl(bijlage.messageId ?? id,bijlage.part,true)} alt={bijlage.name} /> :
+          bijlage.preview ? <iframe title={bijlage.name} src={partUrl(bijlage.messageId ?? id,bijlage.part,true)} /> :
+          <p>Voor dit bestandstype is geen voorbeeld beschikbaar. Je kunt de bijlage downloaden.</p>}
+      </div>
+    </dialog>}
+  </>;
 }
 
 /** Het concept-antwoord, direct onder de preview van de mail. */
@@ -407,6 +463,34 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
     setOpen(openId);
   }, [openId]);
 
+  // Volg alleen de verplaatsing van de sticky kop binnen de geopende kaart.
+  // Zodra de kop aan het einde doorschuift, gaat de vorige kaart vanzelf mee.
+  useLayoutEffect(() => {
+    const lijst = lijstRef.current;
+    if (!desktopFocus || !open || !lijst?.closest(".gskin2-inbox")) return;
+    const kaart = lijst.querySelector<HTMLElement>(`[data-cid="${CSS.escape(open)}"]`);
+    const vorige = kaart?.previousElementSibling;
+    const kop = kaart?.querySelector<HTMLElement>(".atelier-summary");
+    if (!kaart || !kop || !(vorige instanceof HTMLElement) || !vorige.matches("article")) return;
+
+    const volgKop = () => {
+      const schaal = lijst.getBoundingClientRect().width / lijst.offsetWidth || 1;
+      const verschil = kop.getBoundingClientRect().top - kaart.getBoundingClientRect().top;
+      vorige.style.setProperty("--volg-mailkop", Math.max(0, verschil / schaal) + "px");
+    };
+    volgKop();
+    const observer = new ResizeObserver(volgKop);
+    observer.observe(kaart);
+    observer.observe(kop);
+    observer.observe(lijst);
+    lijst.addEventListener("scroll", volgKop, { passive: true });
+    return () => {
+      lijst.removeEventListener("scroll", volgKop);
+      observer.disconnect();
+      vorige.style.removeProperty("--volg-mailkop");
+    };
+  }, [desktopFocus, open, items]);
+
   // Breng de opengeklapte kaart in beeld zodra hij gemonteerd is.
   useEffect(() => {
     const lijst = lijstRef.current;
@@ -491,8 +575,8 @@ export function AtelierList({items,empty,onSeen,toonDeadline = true,openId = nul
   return <div className="atelier-list" ref={lijstRef}>{!items.length && <p className="atelier-leeg-melding"><span>{empty}</span></p>}<AnimatePresence initial={false}>{items.map(item => {
     const expanded = item.conversationId === open;
     const ongelezen = ongelezenIds.includes(item.conversationId);
-    const concept = Boolean(item.draftReply?.trim()) && !item.sentAt;
-    const statusTekst = statusFor ? statusFor(item) : (declareerTekst(item) ?? veiligheidsActie(item) ?? betaalTekst(item) ?? (heeftGeenActie(item) ? informatieLabel(item) : (schoneActie(item.nextAction) || "Ter informatie")));
+    const concept = heeftAntwoordconcept(item);
+    const statusTekst = statusFor ? statusFor(item) : atelierActietitel(item);
     // Een waarschuwing is altijd urgent: de pill wordt "Vandaag" (rood),
     // ook als de mail een eigen deadline heeft.
     const deadlineTekst = statusTekst === "Waarschuwing" ? "Vandaag" : item.deadline ? deadlineLabel(item.deadline) : "";

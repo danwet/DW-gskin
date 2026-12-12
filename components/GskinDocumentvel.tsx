@@ -1,0 +1,176 @@
+"use client";
+
+import { createContext, useContext, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
+import { useInbox } from "./AgentInbox";
+import { Panel } from "./AtelierList";
+import type { MailAssessment } from "@/lib/agent/types";
+
+type Document = { sleutel: string; titel: string; inhoud: ReactNode; onSluiten?: () => void };
+type OpenDocument = Document & { bron: HTMLButtonElement; x: number; y: number };
+const DocumentContext = createContext<{
+  sleutel?: string;
+  open: (event: MouseEvent<HTMLButtonElement>, document: Document) => void;
+} | null>(null);
+
+export const useGskinDocumentvel = () => useContext(DocumentContext);
+
+export function GskinMailDocument({ item }: { item: MailAssessment }) {
+  const inbox = useInbox();
+  const actueel = inbox.items.find(mail => mail.conversationId === item.conversationId) ?? item;
+  return <Panel inline bijlagenBekijken documentvel item={actueel} onUpdate={inbox.updateItem}
+    onRemove={inbox.removeItem} onTerug={inbox.herstelItem} />;
+}
+
+function bronZichtbaar(bron: HTMLElement) {
+  if (!bron.isConnected || bron.closest("[inert]") || bron.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) === false) return false;
+  const r = bron.getBoundingClientRect();
+  let links = Math.max(0, r.left), rechts = Math.min(innerWidth, r.right);
+  let boven = Math.max(0, r.top), onder = Math.min(innerHeight, r.bottom);
+  for (let ouder = bron.parentElement; ouder; ouder = ouder.parentElement) {
+    const stijl = getComputedStyle(ouder);
+    if (stijl.overflowX === "visible" && stijl.overflowY === "visible") continue;
+    const grens = ouder.getBoundingClientRect();
+    if (stijl.overflowX !== "visible") {
+      links = Math.max(links, grens.left);
+      rechts = Math.min(rechts, grens.right);
+    }
+    if (stijl.overflowY !== "visible") {
+      boven = Math.max(boven, grens.top);
+      onder = Math.min(onder, grens.bottom);
+    }
+  }
+  return rechts > links && onder > boven;
+}
+
+function kleinVel(x: number, y: number, kader: DOMRect) {
+  const schaal = .13;
+  return `translate(${x - kader.left - kader.width * schaal / 2}px, ${y - kader.top - kader.height * schaal / 2}px) scale(${schaal})`;
+}
+
+const beweging = { duration: 280, easing: "cubic-bezier(.2,.8,.2,1)" };
+const minderBeweging = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+export function GskinDocumentvel({ bestemming, actief, children }: {
+  bestemming: RefObject<HTMLDivElement | null>; actief: boolean; children: ReactNode;
+}) {
+  const [document, zetDocument] = useState<OpenDocument | null>(null);
+  const vel = useRef<HTMLElement>(null);
+  const animatie = useRef<Animation | null>(null);
+  const sluitBezig = useRef(false);
+  const sluitDocument = useRef<((herstelFocus: boolean) => void) | null>(null);
+
+  function open(event: MouseEvent<HTMLButtonElement>, nieuw: Document) {
+    const bron = event.currentTarget;
+    if (document?.sleutel === nieuw.sleutel && document.bron === bron && !sluitBezig.current) {
+      sluitDocument.current?.(true);
+      return;
+    }
+    if (document && document.sleutel !== nieuw.sleutel && !sluitBezig.current) document.onSluiten?.();
+    const r = bron.getBoundingClientRect();
+    zetDocument({
+      ...nieuw, bron,
+      x: event.detail ? event.clientX : r.left + r.width / 2,
+      y: event.detail ? event.clientY : r.top + r.height / 2,
+    });
+  }
+
+  useLayoutEffect(() => {
+    const element = vel.current, vak = bestemming.current;
+    if (!actief || !document || !element || !vak) return;
+    sluitBezig.current = false;
+    const tijdlijn = () => vak.parentElement?.querySelector(".komend-as");
+    const volgBestemming = () => {
+      const r = vak.getBoundingClientRect();
+      const as = tijdlijn()?.getBoundingClientRect();
+      const lijnGrens = as ? as.top - 20 : Infinity;
+      const onder = Math.min(r.bottom, innerHeight, lijnGrens);
+      Object.assign(element.style, {
+        left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`,
+        height: `${Math.max(0, onder - r.top)}px`,
+      });
+    };
+    volgBestemming();
+    if (!minderBeweging()) {
+      animatie.current = element.animate([
+        { transform: kleinVel(document.x, document.y, element.getBoundingClientRect()) },
+        { transform: "none" },
+      ], beweging);
+    }
+    element.focus({ preventScroll: true });
+    const observer = new ResizeObserver(volgBestemming);
+    observer.observe(vak);
+    const tijdlijnObserver = new ResizeObserver(volgBestemming);
+    function volgTijdlijn() {
+      tijdlijnObserver.disconnect();
+      const baan = tijdlijn()?.parentElement;
+      if (baan) tijdlijnObserver.observe(baan);
+      volgBestemming();
+    }
+    const wijzigingen = new MutationObserver(volgTijdlijn);
+    if (vak.parentElement) wijzigingen.observe(vak.parentElement, { childList: true });
+    volgTijdlijn();
+    window.addEventListener("resize", volgBestemming);
+    window.addEventListener("scroll", volgBestemming, true);
+
+    function sluit(herstelFocus: boolean) {
+      if (sluitBezig.current || !element || !document) return;
+      sluitBezig.current = true;
+      document.onSluiten?.();
+      animatie.current?.cancel();
+      const herstel = () => {
+        zetDocument(huidig => huidig === document ? null : huidig);
+        if (herstelFocus && bronZichtbaar(document.bron)) document.bron.focus({ preventScroll: true });
+      };
+      if (minderBeweging()) {
+        herstel();
+        return;
+      }
+      const r = document.bron.getBoundingClientRect();
+      const eind = bronZichtbaar(document.bron)
+        ? { transform: kleinVel(r.left + r.width / 2, r.top + r.height / 2, element.getBoundingClientRect()), opacity: 0 }
+        : { opacity: 0 };
+      animatie.current = element.animate([{ transform: "none", opacity: 1 }, eind], { ...beweging, duration: 190, fill: "forwards" });
+      animatie.current.onfinish = herstel;
+    }
+    sluitDocument.current = sluit;
+    const dialoogOpen = () => window.document.querySelector("dialog[open], [role=dialog][data-state=open]");
+    function escape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented || dialoogOpen()) return;
+      event.preventDefault();
+      sluit(true);
+    }
+    function klikBuiten(event: globalThis.MouseEvent) {
+      const doel = event.target;
+      if (!(doel instanceof Element) || element?.contains(doel) ||
+          doel.closest("[data-gskin-document-bron]") || dialoogOpen()) return;
+      sluit(false);
+    }
+    window.addEventListener("keydown", escape, true);
+    window.addEventListener("click", klikBuiten, true);
+    return () => {
+      sluitDocument.current = null;
+      observer.disconnect();
+      tijdlijnObserver.disconnect();
+      wijzigingen.disconnect();
+      window.removeEventListener("resize", volgBestemming);
+      window.removeEventListener("scroll", volgBestemming, true);
+      window.removeEventListener("keydown", escape, true);
+      window.removeEventListener("click", klikBuiten, true);
+      animatie.current?.cancel();
+    };
+  }, [actief, bestemming, document]);
+
+  useLayoutEffect(() => {
+    if (!actief) zetDocument(null);
+  }, [actief]);
+
+  return <DocumentContext.Provider value={actief ? { sleutel: document?.sleutel, open } : null}>
+    {children}
+    {actief && document && createPortal(
+      <section ref={vel} className="gskin2-documentvel" role="dialog" tabIndex={-1} aria-label={document.titel}>
+        <div className="gskin2-documentvel-inhoud" key={document.sleutel}>{document.inhoud}</div>
+      </section>, window.document.body,
+    )}
+  </DocumentContext.Provider>;
+}

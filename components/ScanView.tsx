@@ -111,7 +111,7 @@ export function ScanView() {
   const router = useRouter();
   const inbox = useInbox();
   const { settings } = useApp();
-  const atelier = settings.skin === "dashboard";
+  const atelier = settings.skin !== "cards";
   const [stage, setStage] = useState<"idle" | "uploading" | "review" | "saving" | "saved" | "error">("idle");
   const [dragging, setDragging] = useState(false);
   const [file, setFile] = useState<File | null>(null);

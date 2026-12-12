@@ -89,7 +89,7 @@ export async function PUT(request: Request) {
   if (typeof body.emailSignature === "string") patch.emailSignature = body.emailSignature;
   if (typeof body.displayName === "string") patch.displayName = body.displayName;
   if (typeof body.emailName === "string") patch.emailName = body.emailName;
-  if (body.skin === "dashboard" || body.skin === "cards") patch.skin = body.skin;
+  if (body.skin === "dashboard" || body.skin === "cards" || body.skin === "gskin2") patch.skin = body.skin;
   if (body.theme === "light" || body.theme === "dark" || body.theme === "system") patch.theme = body.theme;
   
   if (typeof body.defaultProvider === "string" && body.defaultProvider in { openai: 0, anthropic: 0, gemini: 0, openrouter: 0 }) {

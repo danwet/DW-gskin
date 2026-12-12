@@ -5,6 +5,7 @@ import path from "path";
 import { missingTableError, requireSupabase, supabaseReadJson, supabaseWriteJson } from "../supabase/kv";
 import type { LastMailAction } from "./types";
 import type { AgentMeta, MailAssessment, RunRecord } from "./types";
+import { normaliseerIncasso } from "./incasso";
 
 /**
  * Wat we ooit zeker wisten van een mail: bedrag, IBAN, nummer, vervaldatum,
@@ -247,7 +248,7 @@ export function readAssessments(): Promise<MailAssessment[]> {
   return withLock(async () => {
     const state = await readState();
     return Object.values(state.assessments).map((item) =>
-      withUserState(metFeiten(item, state.mailFacts?.[item.conversationId]), state.userState?.[item.conversationId]),
+      normaliseerIncasso(withUserState(metFeiten(item, state.mailFacts?.[item.conversationId]), state.userState?.[item.conversationId])),
     );
   });
 }

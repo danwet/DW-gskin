@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useTransform } from "framer-motion";
 
 import { AgendaPanel } from "./AgendaPanel";
@@ -12,15 +12,22 @@ import { useRandVeeg } from "@/lib/use-rand-veeg";
 import { createPortal } from "react-dom";
 import { useSluier } from "@/lib/use-sluier";
 import { InboxGrid } from "./InboxGrid";
+import { ArrowLeft, ArrowRight, Mail } from "lucide-react";
+import { useVoorkeurenprofiel } from "./Voorkeurenprofiel";
+import { KomendeActies } from "./KomendeActies";
+import { GskinDocumentvel } from "./GskinDocumentvel";
+import { GskinContext, GskinVooruitzicht, useVooruitzicht } from "./GskinVooruitzicht";
+import { dagActies } from "@/lib/agent/dagbriefing";
+import { komendeActies } from "@/lib/agent/komende-acties";
+import { dedupeInvoices } from "@/lib/agent/factuur-samenvoegen";
+import { setFocusTab } from "@/lib/focus-tab";
 import { LegacyLoopsCard } from "./LegacyLoopsCard";
 import { BestellingDialog, type TrailStep } from "./BestellingDialog";
-import { SchuifPagina } from "./SchuifPagina";
 import { TodayHeader } from "./TodayHeader";
-import { BewaarLijst } from "./BewarenView";
+import type { Task } from "@/lib/tasks/types";
 import { AtelierRail } from "./AtelierRail";
 import { ShipmentsPanel } from "./ShipmentsPanel";
 import { SchermKop } from "./SchermKop";
-import { useGeschiedenisLaag } from "@/lib/use-geschiedenis-laag";
 import { PAGINA_VAK } from "@/lib/page-layout";
 
 const GMAIL_NOTICES: Record<string, { tone: "ok" | "warn"; text: string }> = {
@@ -42,11 +49,22 @@ const GMAIL_NOTICES: Record<string, { tone: "ok" | "warn"; text: string }> = {
   not_configured: { tone: "warn", text: "Google OAuth is niet geconfigureerd (AUTH_GOOGLE_ID / AUTH_GOOGLE_SECRET)." },
 };
 
+const geenTaken: Task[] = [];
+
 function GmailNotice() {
   const [notice, setNotice] = useState<{ tone: "ok" | "warn"; text: string } | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const yt=params.get("youtube");
+    if(yt){
+      setNotice(yt==="ok"?{tone:"ok",text:"YouTube gekoppeld. Kies je abonnementen via Instellingen → Account → YouTube."}:
+        {tone:"warn",text:yt==="api"?"Controleer je YouTube-kanaal en de activering van YouTube Data API v3.":"YouTube is niet gekoppeld. Probeer het opnieuw via Account."});
+      const url=new URL(window.location.href);
+      url.searchParams.delete("youtube");
+      window.history.replaceState({},"",url.toString());
+      return;
+    }
     const status = params.get("gmail");
     if (!status) return;
     const reason = params.get("reason");
@@ -84,60 +102,78 @@ function GmailNotice() {
   );
 }
 
-/**
- * One card per invoice: a supplier that chases the same invoice in several
- * mails (reminder, final notice) must not fill the overview twice. The newest
- * message wins.
- */
-/**
- * Dezelfde factuur in meerdere mails (origineel + herinnering): de nieuwste
- * mail wint, maar wat die mail niet noemt (zoals het IBAN voor de betaal-QR)
- * vullen we aan uit de andere mail over dezelfde factuur.
- */
-function voegFactuurSamen(nieuw: MailAssessment, oud: MailAssessment): MailAssessment {
-  if (!oud.invoice) return nieuw;
-  const samen = { ...oud.invoice } as unknown as Record<string, unknown>;
-  for (const [sleutel, waarde] of Object.entries(nieuw.invoice ?? {})) {
-    if (waarde !== undefined && waarde !== null && waarde !== "") samen[sleutel] = waarde;
-  }
-  return { ...nieuw, invoice: samen as unknown as MailAssessment["invoice"] };
-}
-
-function dedupeInvoices(items: MailAssessment[]): MailAssessment[] {
-  const byInvoice = new Map<string, number>();
-  const out: MailAssessment[] = [];
-
-  for (const item of items) {
-    const invoice = item.invoice;
-    const key =
-      invoice?.invoiceNumber && invoice?.supplier
-        ? `${invoice.supplier.toLowerCase()}::${invoice.invoiceNumber.toLowerCase()}`
-        : "";
-    if (!key) {
-      out.push(item);
-      continue;
-    }
-    const existingIndex = byInvoice.get(key);
-    if (existingIndex === undefined) {
-      byInvoice.set(key, out.length);
-      out.push(item);
-      continue;
-    }
-    // Same invoice seen before: keep whichever message is newer, met de
-    // ontbrekende factuurgegevens uit de andere mail erbij.
-    const bestaand = out[existingIndex];
-    const nieuwer = Date.parse(item.receivedAt) > Date.parse(bestaand.receivedAt) ? item : bestaand;
-    const ouder = nieuwer === item ? bestaand : item;
-    out[existingIndex] = voegFactuurSamen(nieuwer, ouder);
-  }
-  return out;
-}
-
 export function TodayView({ openId = null }: { openId?: string | null }) {
-  const { setSyncProgress, ready, settings } = useApp();
+  const { setSyncProgress, ready, settings, syncNonce } = useApp();
+  const gskin2 = settings.skin === "gskin2";
+  const [desktop, zetDesktop] = useState(false);
+  const [mailOpen, zetMailOpen] = useState(false);
+  const [dashboardTaken, zetDashboardTaken] = useState<Task[] | null>(null);
+  const envelop = useRef<HTMLButtonElement>(null);
+  const mailPaneel = useRef<HTMLDivElement>(null);
+  const contextTabs = useRef<HTMLDivElement>(null);
+  const documentBestemming = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const breedte = window.matchMedia("(min-width: 1024px)");
+    const meet = () => zetDesktop(breedte.matches);
+    meet();
+    breedte.addEventListener("change", meet);
+    return () => breedte.removeEventListener("change", meet);
+  }, []);
+
+  useEffect(() => {
+    if (openId && gskin2 && desktop && performance.getEntriesByType("navigation")[0]?.toJSON().type !== "reload") {
+      zetMailOpen(true);
+    }
+  }, [openId, gskin2, desktop]);
+
+  useEffect(() => {
+    if (!gskin2 || !desktop || !mailOpen) return;
+    if (mailPaneel.current) {
+      const knop = mailPaneel.current.querySelector<HTMLButtonElement>('.atelier-desktop-vlak button[aria-pressed="true"]');
+      (knop || mailPaneel.current).focus({ preventScroll: true });
+    }
+    const dialoogOpen = () => Array.from(
+      document.querySelectorAll<HTMLElement>('dialog[open], [role="dialog"], [role="alertdialog"]'),
+    ).some(dialoog => !dialoog.closest('[inert], [aria-hidden="true"], [data-state="closed"]') &&
+      dialoog.getClientRects().length > 0 && getComputedStyle(dialoog).visibility === "visible");
+    const sluit = () => {
+      zetMailOpen(false);
+      if (mailPaneel.current?.contains(document.activeElement) || document.activeElement === document.body) {
+        envelop.current?.focus({ preventScroll: true });
+      }
+    };
+    const ontgrendel = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || dialoogOpen()) return;
+      e.preventDefault();
+      sluit();
+      envelop.current?.focus({ preventScroll: true });
+    };
+    const klikBuiten = (e: MouseEvent) => {
+      if (!(e.target instanceof Node) || mailPaneel.current?.contains(e.target) ||
+          envelop.current?.contains(e.target) || dialoogOpen()) return;
+      sluit();
+    };
+    document.addEventListener("click", klikBuiten, true);
+    document.addEventListener("keydown", ontgrendel);
+    return () => {
+      document.removeEventListener("click", klikBuiten, true);
+      document.removeEventListener("keydown", ontgrendel);
+    };
+  }, [gskin2, desktop, mailOpen]);
+
   const inbox = useInbox();
+  const [klok, verzetKlok] = useState(Date.now);
+  useEffect(() => {
+    if (!gskin2 || !desktop) return;
+    verzetKlok(Date.now());
+    const timer = window.setInterval(() => verzetKlok(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, [gskin2, desktop]);
+  const { profiel } = useVoorkeurenprofiel(gskin2 && desktop, syncNonce);
+  const punten = useMemo(() => gskin2 && desktop ? dagActies(inbox.items, klok, profiel) : [],
+    [gskin2, desktop, inbox.items, klok, profiel]);
   // Zelfde telling als de Bewaren-lijst: alles wat een savedAt heeft.
-  const aantalBewaard = inbox.items.filter((item) => Boolean(item.savedAt)).length;
   const [progress, setProgress] = useState<InboxProgress | null>(inbox.progress);
 
   useEffect(() => {
@@ -145,6 +181,20 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
   }, [inbox.progress]);
 
   const syncing = progress?.phase === "importing" || progress?.phase === "triaging";
+  const vooruitblikLaden = inbox.loading || dashboardTaken === null;
+  const vooruitblikVerouderd = Boolean(progress?.lastError || syncing ||
+    inbox.meta?.lastRunAt && Date.now() - Date.parse(inbox.meta.lastRunAt) > 86400000);
+  const vooruitblikReden = !gskin2 || !desktop ? "Dashboardweergave niet actief" :
+    inbox.error ? "Inbox onbereikbaar" : vooruitblikLaden ? "Inbox wordt geladen" :
+    vooruitblikVerouderd ? "Inboxgegevens zijn verouderd" : !profiel ? "Voorkeuren nog niet geladen" : undefined;
+  const { plan } = useVooruitzicht(punten, vooruitblikReden, profiel, klok, settings.lokaleEngine,
+    dashboardTaken ?? geenTaken, inbox.items);
+  const elders = useMemo(() => {
+    if (!gskin2 || !desktop) return [];
+    const klaargezet = new Set(plan?.secties.flatMap(sectie => sectie.ids));
+    return [...punten.filter(({item}) => klaargezet.has(item.conversationId)).map(({item}) => item),
+      ...komendeActies(inbox.items,new Date(klok)).map(({item}) => item)];
+  }, [gskin2, desktop, plan, punten, inbox.items, klok]);
 
   // Client-driven runner: repeats the resumable step until the import and the
   // triage are done, then reloads the cards. Every step is persisted in
@@ -189,19 +239,20 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
     };
   }, [syncing]);
 
-  const nowMs = Date.now();
   // Bewaren moves a mail out of Focus, and order mail the agent archived itself
   // leaves too (it stays available for the shipments panel).
   const visibleItems = dedupeInvoices(inbox.items.filter((item) => !item.archivedAt && !item.savedAt));
 
   const activeItems = visibleItems.filter(
     (item) =>
-      item.classification !== "info" &&
-      item.classification !== "unclassified" &&
+      (item.focusCorrectie === "moet" || item.focusCorrectie === "mag" ||
+        (item.classification !== "info" && item.classification !== "unclassified")) &&
       item.handledByUser !== true,
   );
   const infoItems = visibleItems.filter(
-    (item) => item.classification === "info" || (item.source === "scan" && item.handledByUser === true),
+    (item) => (!item.focusCorrectie && item.classification === "info") ||
+      (item.focusCorrectie === "hoeft_niet" && ["info", "unclassified"].includes(item.classification)) ||
+      (item.source === "scan" && item.handledByUser === true),
   );
   // A paid invoice that still has to be declared keeps its card, even though the
   // mail itself is already archived.
@@ -219,17 +270,9 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
   // Het lipje, de sluier en het paneel hangen in een portal aan `body`; dat kan
   // pas na de eerste render aan de clientkant.
   const [portalKlaar, setPortalKlaar] = useState(false);
-  const [apartOpen, setApartOpen] = useState(false);
-  // De terug-veeg van iOS sluit dit paneel in plaats van de pagina te verlaten.
-  const sluitApart = useGeschiedenisLaag(apartOpen, () => setApartOpen(false));
-  // De knop "Apartgezet" moet op dezelfde linkermarge staan als de kaarten,
-  // en die marge verschuift mee als het venster breder wordt. Daarom meten we
-  // hem aan de titel van de pagina in plaats van een vaste px-waarde.
   const paginaRef = useRef<HTMLDivElement | null>(null);
   const railRef = useRef<HTMLDivElement | null>(null);
   const agendaLijnRef = useRef<HTMLSpanElement>(null);
-  const [apartLinks, setApartLinks] = useState<number | null>(null);
-  const zijbalkStand = settings.sidebarMode;
   useEffect(() => setPortalKlaar(true), []);
   const sleep = useMotionValue(0);
   const paneelRef = useRef<HTMLElement | null>(null);
@@ -405,35 +448,14 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
     };
   };
 
-  useEffect(() => {
-    const vak = paginaRef.current;
-    if (!vak) return;
-    const meet = () => {
-      const titel = vak.querySelector("h1");
-      setApartLinks(Math.round((titel ?? vak).getBoundingClientRect().left));
-    };
-    meet();
-    window.addEventListener("resize", meet);
-    // De zijbalk kan ook van stand wisselen (vast of zwevend) zonder dat het
-    // venster verandert; dan schuift de inhoud en moet de knop mee. Een
-    // ResizeObserver ziet die breedteverandering, de time-out vangt het moment
-    // waarop de animatie klaar is.
-    const kijker = new ResizeObserver(meet);
-    kijker.observe(vak);
-    const na = window.setTimeout(meet, 260);
-    return () => {
-      window.removeEventListener("resize", meet);
-      kijker.disconnect();
-      window.clearTimeout(na);
-    };
-  }, [zijbalkStand]);
-
   // Desktop-rechterkolom uitlijnen op de paginakop: de basislijn van
   // "Op de agenda" op de basislijn van de paginatitel. Gemeten aan de echte
   // font-metriek, dus het schaalt mee als de titel groter wordt.
   useEffect(() => {
     const wrap = railRef.current;
     if (!wrap) return;
+    const dashboard = gskin2 ? wrap.closest<HTMLElement>(".gskin2-dashboard") : null;
+    const watermerk = dashboard?.querySelector<HTMLElement>(".gskin2-watermerk");
     // Y-positie van de basislijn van een element (via de font-metriek).
     const basislijn = (el: Element): number | null => {
       const cs = getComputedStyle(el);
@@ -451,7 +473,8 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
     const verbindLijnen = () => {
       const lijn = agendaLijnRef.current;
       const kolommen = lijn?.closest<HTMLElement>(".atelier-columns");
-      const tabs = paginaRef.current?.querySelector(".atelier-desktop-vlak .atelier-focustabs");
+      const tabs = gskin2 ? contextTabs.current?.querySelector(".gskin2-context-tabs")
+        : paginaRef.current?.querySelector(".atelier-desktop-vlak .atelier-focustabs");
       const vandaag = wrap.querySelector<HTMLElement>("[data-agenda-vandaag] .atelier-dag-rijen");
       if (!lijn || !kolommen) return;
       if (!tabs || !wrap.getBoundingClientRect().width) {
@@ -463,8 +486,15 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
       const zoom = kolommen.currentCSSZoom || vlak.width / kolommen.offsetWidth || 1;
       const tabRand = tabs.getBoundingClientRect();
       const links = (tabRand.left - vlak.left) / zoom;
-      const boven = (tabRand.bottom - vlak.top) / zoom - parseFloat(getComputedStyle(tabs).borderBottomWidth);
-      let rechts = (tabRand.right - vlak.left) / zoom;
+      const randDikte = parseFloat(getComputedStyle(tabs).borderBottomWidth);
+      const boven = (tabRand.bottom - vlak.top) / zoom - randDikte;
+      if (dashboard && watermerk) {
+        const watermerkKader = watermerk.getBoundingClientRect();
+        const watermerkZoom = watermerk.currentCSSZoom || 1;
+        const ondergrens = (tabRand.bottom - randDikte * zoom - watermerkKader.top) / watermerkZoom;
+        dashboard.style.setProperty("--gskin2-watermerk-ondergrens", `${ondergrens}px`);
+      }
+      let rechts = ((gskin2 ? mailPaneel.current?.parentElement?.getBoundingClientRect().right ?? tabRand.right : tabRand.right) - vlak.left) / zoom;
       if (vandaag) {
         const tijdlijn = vandaag.getBoundingClientRect();
         const stijl = getComputedStyle(vandaag, "::before");
@@ -472,7 +502,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         vandaag.style.setProperty("--lijn-aansluiting", `${boven - (tijdlijn.top - vlak.top) / zoom}px`);
       }
       lijn.style.left = `${links}px`;
-      lijn.style.top = `${boven}px`;
+      lijn.style.top = gskin2 ? "" : `${boven}px`;
       lijn.style.width = `${Math.max(0, rechts - links)}px`;
       lijn.hidden = false;
     };
@@ -494,7 +524,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
       // "Vandaag" op dezelfde basislijn als de focus-labels.
       const events = wrap.querySelector(".atelier-events") as HTMLElement | null;
       const dag = wrap.querySelector(".atelier-day h3");
-      const tabKnop = document.querySelector(".atelier-desktop-vlak .atelier-focustabs button");
+      const tabKnop = gskin2 ? contextTabs.current?.querySelector("button") : document.querySelector(".atelier-desktop-vlak .atelier-focustabs button");
       if (events && dag && tabKnop) {
         events.style.marginTop = "0px";
         const tabBasis = basislijn(tabKnop);
@@ -509,6 +539,8 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
     const kijker = new ResizeObserver(meet);
     kijker.observe(document.body);
     kijker.observe(wrap);
+    const kop = dashboard?.querySelector(".atelier-hero");
+    if (kop) kijker.observe(kop);
     const wijzigingen = new MutationObserver(meet);
     wijzigingen.observe(wrap, { childList: true, subtree: true });
     window.addEventListener("resize", meet);
@@ -522,6 +554,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
       window.clearTimeout(t3);
+      dashboard?.style.removeProperty("--gskin2-watermerk-ondergrens");
     };
   }, [settings.skin]);
 
@@ -545,48 +578,36 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
     </svg>
   );
 
-  const apartKnop = (
-      <div
-        // De onderkant valt samen met die van de ronde "nieuwe mail"-knop. Die
-        // knop is op mobiel 10% opgezoomd, waardoor ook zijn onderafstand 10%
-        // groter wordt; hier trekken we dat gelijk.
-        className={`apart-knop fixed left-6 z-30 flex h-16 items-end max-md:bottom-[calc(var(--fab-onder)*1.21-11px)] md:bottom-[var(--fab-onder)] md:h-14 ${settings.skin === "dashboard" ? "apart-knop-atelier" : ""}`}
-        style={{ left: settings.skin === "dashboard" ? undefined : apartLinks ?? undefined }}
-      >
-        <button
-          type="button"
-          onClick={() => setApartOpen(true)}
-          className="glas-als-menubalk focus-ring flex items-center gap-0.5 rounded-full px-3.5 py-2 text-[14px] font-normal text-[var(--ink)]"
-        >
-          <svg
-            width="9"
-            height="9"
-            viewBox="4.9 3.9 7.2 7.2"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-            className="mx-[5px] -translate-x-[3px] -translate-y-px"
-          >
-            <path d="M11.5 4.5 5.5 10.5" />
-            <path d="M10.5 10.5H5.5V5.5" />
-          </svg>
-          <span className="-translate-x-[3px] -translate-y-px">Apart gezet</span>
-          {/* Zoals de tellers op de focus-selector (PlattePillen): kaal getal
-              in --faint, geen cirkel of vulling. */}
-          <span
-            aria-label={`${aantalBewaard} bewaard`}
-            className="text-[12px] tabular-nums text-[var(--atelier-muted)]"
-          >
-            {aantalBewaard}
-          </span>
-        </button>
-      </div>
+  const focusInbox = (
+    <>
+      <InboxGrid
+        items={activeItems}
+        infoItems={infoItems}
+        declareItems={declareItems}
+        loading={inbox.loading}
+        error={inbox.error}
+        onToggleHandled={inbox.toggleHandled}
+        onPaid={inbox.markPaid}
+        onSnooze={inbox.snoozeItem}
+        onDeclare={inbox.declareInvoice}
+        onSave={inbox.saveItem}
+        onReload={inbox.reload}
+        onRemove={inbox.removeItem}
+        onTerug={inbox.herstelItem}
+        onUpdate={inbox.updateItem}
+        onError={inbox.setNotice}
+        onSeen={inbox.openNewItem}
+        unreadIds={inbox.unreadIds}
+        ongelezenIds={inbox.ongelezenIds}
+        openId={openId}
+      />
+
+      <LegacyLoopsCard />
+    </>
   );
 
   return (
+    <GskinDocumentvel bestemming={documentBestemming} actief={gskin2 && desktop && !mailOpen}>
     <div ref={paginaRef} className={PAGINA_VAK}>
         {inbox.notice ? (
           <div className="glass-float fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-2xl px-4 py-2.5 text-[13px] text-[var(--ink)]">
@@ -594,36 +615,52 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
           </div>
         ) : null}
       <GmailNotice />
-      {settings.skin !== "dashboard" && <TodayHeader />}
-      <div className="atelier-columns relative grid gap-0 lg:grid-cols-3 lg:gap-8">
+      {settings.skin === "cards" && <TodayHeader />}
+      <div className={`atelier-columns relative grid gap-0 lg:grid-cols-3 lg:gap-8${gskin2 ? " gskin2-columns" : ""}`}>
         <div className="lg:col-span-2">
-          <div className="w-full space-y-6">
-            <InboxGrid
-              items={activeItems}
-              infoItems={infoItems}
-              declareItems={declareItems}
-              loading={inbox.loading}
-              error={inbox.error}
-              onToggleHandled={inbox.toggleHandled}
-              onPaid={inbox.markPaid}
-              onSnooze={inbox.snoozeItem}
-              onDeclare={inbox.declareInvoice}
-              onSave={inbox.saveItem}
-              onReload={inbox.reload}
-              onRemove={inbox.removeItem}
-              onTerug={inbox.herstelItem}
-              onUpdate={inbox.updateItem}
-              onError={inbox.setNotice}
-              onSeen={inbox.openNewItem}
-              unreadIds={inbox.unreadIds}
-              ongelezenIds={inbox.ongelezenIds}
-              openId={openId}
-            />
-
-            <LegacyLoopsCard />
-
+          {gskin2 && <div ref={contextTabs} className="gskin2-context-vak">
+            <GskinContext gedimd={desktop && mailOpen} items={desktop ? inbox.items : []} elders={elders} klok={klok} />
+          </div>}
+          <div className={gskin2 ? "gskin2-midden w-full space-y-6" : "w-full space-y-6"}>
+            {gskin2 ? <>
+              <div className="gskin2-midden-kop">
+                <h2>Vooruitblik</h2>
+                <button ref={envelop} type="button" className="focus-ring" aria-expanded={mailOpen}
+                  aria-controls="gskin2-inbox" aria-label={mailOpen ? "Inbox sluiten" : "Inbox openen"}
+                  onClick={() => {
+                    zetMailOpen(!mailOpen);
+                  }}>
+                  {!mailOpen && <ArrowLeft size={13} strokeWidth={1.7} aria-hidden="true" />}
+                  <Mail size={18} strokeWidth={1.6} aria-hidden="true" />
+                  {mailOpen && <ArrowRight size={13} strokeWidth={1.7} aria-hidden="true" />}
+                </button>
+              </div>
+              {desktop && <div className="gskin2-vooruitzicht" inert={mailOpen} aria-hidden={mailOpen || undefined}>
+                <div ref={documentBestemming} className="gskin2-document-bestemming" aria-hidden="true" />
+                <div className="gskin2-daginhoud">
+                <GskinVooruitzicht
+                  punten={punten}
+                  plan={plan}
+                  profiel={profiel}
+                  loading={vooruitblikLaden}
+                  error={inbox.error}
+                  verouderd={vooruitblikVerouderd}
+                  items={inbox.items}
+                  klok={klok}
+                />
+                </div>
+                <KomendeActies klok={klok}/>
+              </div>}
+              <div className="gskin2-inbox-venster">
+                <div id="gskin2-inbox" ref={mailPaneel} className="gskin2-inbox" data-open={mailOpen}
+                  role={desktop ? "region" : undefined} aria-label={desktop ? "Inbox" : undefined}
+                  tabIndex={desktop ? -1 : undefined} inert={desktop && !mailOpen}>
+                  {focusInbox}
+                </div>
+              </div>
+            </> : focusInbox}
           </div>
-          {settings.skin === "dashboard" && (
+          {settings.skin !== "cards" && (
             <span ref={agendaLijnRef} aria-hidden="true" hidden className="atelier-focus-agendalijn" />
           )}
         </div>
@@ -632,52 +669,20 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
             de lijn loopt door tot de langste van de twee kolommen — ook als
             links meer kaarten staan dan rechts inhoud. */}
         <div ref={railRef} className="relative z-10 hidden lg:flex lg:flex-col lg:pl-8">
-          {settings.skin === "dashboard" ? (
-            <AtelierRail items={inbox.items} verwijderd={inbox.verwijderdeMails ?? []} dailyChanges={inbox.meta?.dailyChanges} dailyAnswered={inbox.meta?.dailyAnswered} />
+          {settings.skin !== "cards" ? (
+            <AtelierRail gskin2Tools={gskin2} onTaken={gskin2 && desktop ? zetDashboardTaken : undefined} items={inbox.items} verwijderd={inbox.verwijderdeMails ?? []} dailyChanges={inbox.meta?.dailyChanges} dailyAnswered={inbox.meta?.dailyAnswered} />
           ) : (
             zijbalk(false)
           )}
         </div>
       </div>
 
-      {/* Apartgezet: een glazen knop links onderin die de lijst van rechts laat
-          inschuiven. Zo staat de sectie niet meer in de navigatie. */}
       {/* Het lipje, de sluier en het paneel hangen in een portal aan `body`:
           binnen het scrollvlak van `main` tekende Safari ze niet boven de
           inhoud, waardoor kaarten en de selector niet meedimden. */}
       {portalKlaar
         ? createPortal(
             <>
-      {settings.skin === "dashboard" && document.getElementById("atelier-apart-knop")
-        ? createPortal(apartKnop, document.getElementById("atelier-apart-knop")!)
-        : apartKnop}
-
-
-
-      {/* Zelfde rechterpagina als de rest van de app: één kop, glas en fade. */}
-      <SchuifPagina open={apartOpen} titel="Apart gezet" onSluit={sluitApart} laag="z-[55]" kant="links"
-        kop={
-          <div className="atelier-paneel-kop">
-            <div className="atelier-hero">
-              <img className="atelier-hero-lijnen" src="/atelier-lijnen.svg" alt="" aria-hidden="true" />
-              <div>
-                <time suppressHydrationWarning>
-                  {new Date().toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Amsterdam" })}
-                </time>
-                <h1><em>Apart</em> gezet</h1>
-              </div>
-            </div>
-            <button type="button" onClick={sluitApart} aria-label="Sluiten" className="atelier-paneel-terug btn-primary focus-ring">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M6 6l12 12" />
-                <path d="M18 6L6 18" />
-              </svg>
-            </button>
-          </div>
-        }>
-        <BewaarLijst openId={openId} />
-      </SchuifPagina>
-
       {/* Mobiel: een zwart lipje aan de rechterrand, zoals iOS een beeld-in-beeld
           laat staan. Tikken opent dezelfde kolom als op de desktop. */}
       <motion.button
@@ -745,7 +750,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
           }}
           style={{ x: paneelX, y: "-50%", top: "calc(50% + env(safe-area-inset-top) / 2)", pointerEvents: zijbalkOpen ? "auto" : "none" }}
           className={`zijvlak donker-paneel dark fixed right-0 z-40 flex max-h-[calc(100dvh-2.5rem)] w-[82.5vw] max-w-[339px] touch-pan-y flex-col rounded-l-[22px] ${
-            settings.skin === "dashboard" ? "" : "[&_h2]:!mt-5 [&_h2]:!text-[19px] [&_h2:first-of-type]:!mt-0 [&_p]:!text-[14px] [&_p:first-child]:!text-[13px]"
+            settings.skin !== "cards" ? "" : "[&_h2]:!mt-5 [&_h2]:!text-[19px] [&_h2:first-of-type]:!mt-0 [&_p]:!text-[14px] [&_p:first-child]:!text-[13px]"
           }`}
         >
           {/* De schaduw zit op een eigen laag die meeschuift met de stand van het
@@ -759,7 +764,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
           {/* Onder- en bovenmarge gelijk (pt-7/pb-7), zodat het laatste item
               evenveel lucht heeft als "Op de agenda" bovenaan. */}
           <div className="tekstzoom min-h-0 overflow-y-auto pt-7 pr-6 pb-7 pl-8">
-            {settings.skin === "dashboard" ? (
+            {settings.skin !== "cards" ? (
               <div className="atelier-rail-mobiel">
                 <AtelierRail items={inbox.items} verwijderd={inbox.verwijderdeMails ?? []} dailyChanges={inbox.meta?.dailyChanges} dailyAnswered={inbox.meta?.dailyAnswered} />
               </div>
@@ -775,6 +780,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
           )
         : null}
     </div>
+    </GskinDocumentvel>
   );
 }
 

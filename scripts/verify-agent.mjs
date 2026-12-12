@@ -16,7 +16,7 @@ registerHooks({
     const parent = context.parentURL ?? "";
     const hasExtension = /\.[a-zA-Z0-9]+$/.test(specifier);
     if (
-      parent.startsWith(projectRoot) &&
+      parent.startsWith(projectRoot) && !parent.includes("/node_modules/") &&
       (specifier.startsWith("./") || specifier.startsWith("../")) &&
       !hasExtension
     ) {
@@ -26,12 +26,76 @@ registerHooks({
   },
 });
 
+const { komendeActies } = await import("../lib/agent/komende-acties.ts");
+{
+  const nu=new Date("2026-12-12T12:00:00+01:00");
+  const boete={from:"CJIB",subject:"Boete",classification:"action_needed",nextAction:"Betaal factuur",
+    conversationId:"boete",invoice:{supplier:"CJIB",invoiceNumber:"TEST",dueDate:"2027-01-03",amount:449,currency:"EUR",paymentStatus:"open_per_sender"}};
+  const premie={from:"Test",subject:"Polis",classification:"action_needed",nextAction:"Bekijk premie",deadline:"2026-12-31",focusCorrectie:"mag"};
+  const items=Array.from({length:14},(_,i)=>({...premie,conversationId:"test"+i}));
+  const reeks=komendeActies([...items,boete],nu);
+  assert.equal(reeks.length,15);
+  assert.equal(reeks.at(-1).dagen,22);
+  assert.equal(reeks.at(-1).titel,"Betaal CJIB-boete");
+  assert.match(reeks.at(-1).bedrag,/449/);
+  assert.deepEqual(komendeActies([boete,{...boete,invoice:{...boete.invoice,paymentStatus:"paid_confirmed"}},
+    {...premie,deadlineIsEstimate:true},{...premie,handledByUser:true},{...premie,deadline:null},
+    {...premie,deadline:"2026-12-12"},{...premie,deadline:"2026-11-30"}],nu),[]);
+}
+
+{
+  const {abonnementen,recenteVideos}=await import("../lib/youtube.ts");
+  const vorig=globalThis.fetch;
+  try {
+    globalThis.fetch=async (url,opts)=>{
+      assert.equal(opts.headers.Authorization,"Bearer test");
+      const pad=url.pathname.split("/").pop();
+      const volgende=url.searchParams.get("pageToken");
+      if(pad==="subscriptions") return Response.json({items:[{snippet:{title:"Test",resourceId:{channelId:volgende||"een"}}}],nextPageToken:volgende?undefined:"twee"});
+      if(pad==="channels") {assert.equal(url.searchParams.get("id"),"een");return Response.json({items:[{contentDetails:{relatedPlaylists:{uploads:"lijst"}}}]})}
+      if(pad==="playlistItems") return Response.json({items:["12345678901","12345678902"].map(videoId=>({contentDetails:{videoId,videoPublishedAt:"2026-12-10"}}))});
+      return Response.json({items:["12345678901","12345678902"].map((id,i)=>({id,snippet:{title:"Test",channelTitle:"Test"},status:{privacyStatus:"public",embeddable:!i}}))});
+    };
+    assert.deepEqual((await abonnementen("test")).map(k=>k.id),["een","twee"]);
+    assert.deepEqual((await recenteVideos("test",["een"])).map(a=>a.youtube),["12345678901"]);
+  } finally {globalThis.fetch=vorig}
+}
+const { artikelTekst }=await import("../lib/nieuwsartikel.ts");
+const { voegMediaToe }=await import("../lib/nieuwsbronnen.ts");
+const { leesSelectie }=await import("../lib/agent/media.ts");
+{
+  const b=artikelTekst('<article><div class="entry-content"><div class="author-box"><p>Over</p></div><p>Begin</p><p>Foto: © Test</p><h4>Kop</h4><p>Promotie</p><p>Slot</p><div class="subscription"><p>Abonneer</p></div><h3>Meer van deze auteur</h3><p>Ander stuk</p></div><p>Tags</p></article>');
+  const tekst=artikelTekst('<main><article><p>AI Beeld: © Studio</p><p>Een <a href="/">woord</a> in context.</p><p><a href="/">Losse link</a></p><p>Conclusie.</p><p>Wat je alleen leest in Test</p><p>Dossiers</p><ul><li>Tag</li></ul></article></main>');
+  assert.deepEqual(tekst.map(a=>a.tekst),["Een woord in context.","Conclusie."]);
+  assert.deepEqual(b.map(a=>a.tekst),["Begin","Kop","Promotie","Slot"]);
+  assert.deepEqual((await leesSelectie(b,"ollama",async()=>({waarde:{ballast:[{id:2,bewijs:"Promotie"}]}}))).map(a=>a.tekst),["Begin","Kop","Slot"]);
+  assert.deepEqual(await leesSelectie(b,"ollama",async()=>({waarde:{ballast:[{id:9,bewijs:"Promotie"}]}})),b);
+  assert.deepEqual(voegMediaToe([{link:"a"},{link:"b"}],[{link:"c"},{link:"a"}]).map(a=>a.link),["c","a","b"]);
+}
+const { mediaSelectie } = await import("../lib/agent/media.ts");
+{
+  const artikelen = ["Man breekt record met langste armhaar ter wereld", "Nieuw debat over vaccinatieschade", "Interview over woningbouw", "Voetbal in Israël"].map((titel,i)=>({titel,datum:i,tekst:"",bron:"Test"}));
+  const profiel = {volgen:["vaccinatieschade","Israël"],vermijden:["voetbal"],xAccounts:["privenaam"]};
+  const resultaat = await mediaSelectie(artikelen,profiel,"ollama",async (_,invoer)=>{
+    assert.doesNotMatch(invoer,/privenaam|armhaar|Voetbal|woningbouw/);
+    return {waarde:{ids:[1]}};
+  });
+  assert.deepEqual(resultaat.artikelen,[artikelen[1]]);
+  const fout = await mediaSelectie(artikelen,profiel,"ollama",async()=>({waarde:{ids:[999]}}));
+  assert.equal(fout.lokaal,false);
+  assert.deepEqual(fout.artikelen,[artikelen[1]]);
+}
+
 const { buildAssessment, groupByConversation } = await import("../lib/agent/build.ts");
 const { ruleAssessForTests } = await import("../lib/agent/classify.ts");
 const { buildFixtureMessages } = await import("../lib/agent/fixtures.ts");
 const store = await import("../lib/agent/store.ts");
 const { urgencyFor } = await import("../lib/agent/urgency.ts");
 const { runMailAgentOnMessages } = await import("../lib/agent/pipeline.ts");
+
+const { mailGeheugenSchema, pasMailGeheugenToe, voorkeurenprofiel } = await import("../lib/agent/mail-voorkeur.ts");
+const { cardTier } = await import("../lib/agent/focus-tab.ts");
+const { betaalGroepen, voorsteActieIds, aandachtspunten, eenvoudigVooruitzicht, valideerVooruitzicht } = await import("../lib/agent/vooruitzicht.ts");
 
 const dir = await mkdtemp(path.join(tmpdir(), "dw-agent-"));
 store.setAgentStoreDirectoryForTests(dir);
@@ -190,6 +254,273 @@ try {
   assert.ok(gerepareerd && gerepareerd.from.length <= 42, "lange afzender wordt ingekort");
   assert.equal(gerepareerd.from, "J.E. Huurdeman, tandarts", "inkorten houdt de praktijk en de rol");
   assert.ok(gerepareerd.shortSubject && gerepareerd.shortSubject.length <= 60, "korte titel wordt aangevuld");
+
+  // --- Gskin 2.0: vaste voorkeuren, status en toegestane OpenUI-onderdelen ---
+  const openFactuur = map["thread-inv-030"];
+  const antwoord = map["thread-reply-1"];
+  const bevestiging = {
+    ...openFactuur, invoice: undefined, classification: "info", subject: "Betaling ontvangen",
+    payment: { supplier: openFactuur.from }, conversationId: "ontvangst-1", sourceMessageId: "receipt-1",
+  };
+  const geheugen = {
+    voorkeuren: [{ id: "fixture-ontvangst", soort: "betaalbevestiging", afzender: bevestiging.fromEmail.toLowerCase(), keuze: "hoeft_niet" }],
+    correcties: { "ontvangst-1": { bericht: "receipt-1", keuze: "hoeft_niet" } },
+  };
+  const herbeoordeeld = { ...bevestiging, classification: "action_needed", tier: "moet" };
+  assert.equal(cardTier(pasMailGeheugenToe(herbeoordeeld, geheugen), now.getTime()), "info");
+  const vergelijkbaar = { ...herbeoordeeld, conversationId: "ontvangst-2", sourceMessageId: "receipt-2" };
+  assert.match(pasMailGeheugenToe(vergelijkbaar, geheugen).focusUitleg, /je voorkeur/);
+  const mislukt = { ...vergelijkbaar, subject: "Update over je account", payment: undefined, body: "Je betaling is helaas niet verwerkt." };
+  assert.equal(cardTier(pasMailGeheugenToe(mislukt, geheugen), now.getTime()), "urgent");
+  assert.equal(aandachtspunten([pasMailGeheugenToe(mislukt, geheugen)], now.getTime())[0]?.soort, "beslissen");
+  const opvolging = { ...openFactuur, conversationId: "bevestigd", invoice: { ...openFactuur.invoice, paymentStatus: "paid_confirmed" } };
+  const punten = aandachtspunten([openFactuur, antwoord], now.getTime());
+  const overzicht = eenvoudigVooruitzicht(punten);
+  assert.deepEqual(new Set(overzicht.secties.map(s => s.soort)), new Set(["betalen", "beantwoorden"]));
+  assert.equal(aandachtspunten([openFactuur, opvolging, antwoord], now.getTime()).some(p => p.soort === "betalen"), false);
+  assert.equal(eenvoudigVooruitzicht(aandachtspunten([bevestiging, opvolging], now.getTime())), null);
+  assert.deepEqual(valideerVooruitzicht(overzicht, punten), overzicht);
+  assert.equal(valideerVooruitzicht({ ...overzicht, secties: [{ soort: "VerzendEmail", ids: [openFactuur.conversationId] }] }, punten), null);
+  assert.equal(valideerVooruitzicht({ ...overzicht, secties: [{ soort: "betalen", ids: ["onbekend"] }] }, punten), null);
+
+  // Alleen fictieve acties en een nagebootste Ollama-API, ook bij een lokaal draaiend model.
+  const { vraagLokaal, modelVerzoek, lokaalPlan, modelInvoer } = await import("../lib/agent/lokaal-vooruitzicht.ts");
+  const proef = [
+    { item: antwoord, soort: "beantwoorden", dringend: false },
+    { item: openFactuur, soort: "betalen", dringend: true, termijn: "2026-12-15" },
+    { item: { ...antwoord, conversationId: "optioneel" }, soort: "voorbereiden", dringend: false },
+  ];
+  const klok = new Date("2026-12-14T10:00:00+01:00");
+  // Oud account, nieuwe keuze en herladen uit dezelfde JSON-rij.
+  const oudProfiel = { ...geheugen, tijdslotEerst: true, extraGegeven: "bewaard" };
+  assert.deepEqual(voorkeurenprofiel(mailGeheugenSchema.parse(oudProfiel)),
+    { tijdslotEerst: true, zelfDeclareren: false, bundelFacturen: false });
+  const bewaard = mailGeheugenSchema.parse(JSON.parse(JSON.stringify({
+    ...mailGeheugenSchema.parse(oudProfiel), zelfDeclareren: true, bundelFacturen: true,
+  })));
+  assert.deepEqual(bewaard.voorkeuren, geheugen.voorkeuren);
+  assert.deepEqual(bewaard.correcties, geheugen.correcties);
+  assert.equal(bewaard.extraGegeven, "bewaard");
+  const profiel = voorkeurenprofiel(bewaard);
+  const tweedeFactuur = (id, patch) => ({ ...openFactuur, conversationId: id,
+    invoice: { ...openFactuur.invoice, invoiceNumber: id, paymentStatus: "open_per_sender",
+      dueDate: "2026-12-15", amount: 25, currency: "EUR", iban: "NL91ABNA0417164300", reference: id, ...patch } });
+  const facturen = [
+    tweedeFactuur("a", { amount: 50 }), tweedeFactuur("b", { amount: 75 }),
+    tweedeFactuur("andere-dag", { dueDate: "2026-12-16" }),
+    tweedeFactuur("andere-valuta", { currency: "USD" }),
+    tweedeFactuur("andere-leverancier", { supplier: "Andere leverancier" }),
+    tweedeFactuur("betaald", { paymentStatus: "paid_confirmed" }),
+  ];
+  const { dagActies, dagContext, dagBriefing } = await import("../lib/agent/dagbriefing.ts");
+  const zaterdag = new Date("2026-12-12T12:00:00+01:00");
+  const vandaagActief = dagActies([
+    ...facturen.slice(0,2), tweedeFactuur("boete", { dueDate:"2027-01-03", amount:449 }),
+    { ...antwoord, conversationId:"premie", deadline:"2026-12-31", nextAction:"Beoordeel premie" },
+  ], zaterdag.getTime(), profiel);
+  assert.deepEqual(vandaagActief.map(p => p.item.conversationId).sort(), ["a","b"]);
+  const dag = dagContext([], [{ title:"Spelen muziekteam",hour:8,minute:45 }],
+    [{title:"Auto wassen",dueDate:"2026-12-12"}],
+    [{category:"newsletter",subject:"Kerkdiensten",from:"De Rank",receivedAt:zaterdag.toISOString()}], zaterdag.getTime());
+  const selectieDag = { acties:[],vandaag:[1],morgen:[],nieuws:[1],bezorging:[] };
+  for (const selectie of [undefined,selectieDag]) {
+    const resultaat = dagBriefing(vandaagActief,dag,zaterdag,selectie);
+    assert.match(resultaat.samenvatting,/Morgen speel je met het muziekteam/);
+    assert.doesNotMatch(resultaat.samenvatting,/Auto wassen|[‘’()]/);
+    assert.match(resultaat.samenvatting,/De Rank/);
+    assert.equal(resultaat.secties.flatMap(s=>s.ids).length,2);
+  }
+  assert.equal(dagBriefing(vandaagActief,dag,zaterdag,{...selectieDag,nieuws:[99]}),null);
+  const praktijk = vandaagActief.map(p => ({...p, soort:"beslissen",item:{...p.item,invoice:{
+    ...p.item.invoice, supplier:"Testpraktijk, tandarts",paymentStatus:"unknown",
+  }}}));
+  const kerkdiensten = dagContext([], [{ title:"Spelen muziekteam",hour:8,minute:45 }], [],
+    [{category:"newsletter",subject:"Kerstdiensten bij de Baptistengemeente Teststad",from:"BaptistenTeststadDeBron",receivedAt:zaterdag.toISOString()}],zaterdag.getTime());
+  for (const selectie of [undefined,{...selectieDag,vandaag:[]}]) {
+    const zin = dagBriefing(praktijk,kerkdiensten,zaterdag,selectie).samenvatting;
+    assert.match(zin,/Morgen speel je met het muziekteam.*de twee facturen van de tandarts al hebt betaald.*Ik heb ze hieronder voor je klaargezet.*Baptistengemeente De Bron heeft nieuws over kerstdiensten/);
+    assert.doesNotMatch(zin,/Testpraktijk|moet betalen/);
+    const open = praktijk.map(p => ({...p,soort:"betalen",item:{...p.item,invoice:{
+      ...p.item.invoice,paymentStatus:"open_per_sender",
+    }}}));
+    assert.match(dagBriefing(open,kerkdiensten,zaterdag,selectie).samenvatting,
+      /Je moet nog twee facturen van de tandarts betalen\. Ik heb ze hieronder voor je klaargezet\./);
+    assert.equal(JSON.parse(modelInvoer(open,zaterdag)).acties[0].factuurVan,"de tandarts");
+  }
+  const betaalPunten = aandachtspunten(facturen, klok.getTime(), profiel);
+  const betaalIds = betaalPunten.map(p => p.item.conversationId);
+  assert.ok(!betaalIds.includes("betaald"));
+  const bundels = betaalGroepen(betaalIds, betaalPunten, true);
+  const bundel = bundels.find(g => g.length === 2);
+  assert.deepEqual(bundel.map(p => p.item.invoice.amount).sort(), [50, 75]);
+  assert.deepEqual(bundel.map(p => p.item.invoice.invoiceNumber).sort(), ["a", "b"]);
+  const { factuurBetaalgegevens } = await import("../lib/agent/factuur-betaalgegevens.ts");
+  const codes = Object.fromEntries(bundel.map(p => [p.item.conversationId, factuurBetaalgegevens(p.item).payload]));
+  assert.match(codes.a, /EUR50\.00/);
+  assert.match(codes.b, /EUR75\.00/);
+  assert.notEqual(codes.a, codes.b);
+  assert.equal(factuurBetaalgegevens(facturen.at(-1)), null);
+  assert.equal(bundels.length, 4);
+  assert.equal(betaalGroepen(betaalIds, betaalPunten, false).length, 5);
+  assert.equal(betaalGroepen(["a"], betaalPunten, true)[0].length, 2);
+  assert.doesNotMatch(modelInvoer(betaalPunten, klok, profiel), /bundelFacturen|zelfDeclareren/);
+
+  const gelijk = betaalPunten.filter(p => ["a", "b"].includes(p.item.conversationId)).map(p => ({
+    ...p, soort: "beslissen", dringend: true,
+    item: { ...p.item, invoice: { ...p.item.invoice, paymentStatus: "unknown" } },
+  }));
+  const laterOnderwerp = { ...proef[2], termijn: "2027-01-15",
+    item: { ...proef[2].item, subject: "Zorgpremie voor 2027", shortSubject: undefined } };
+  const briefpunten = [...gelijk, laterOnderwerp];
+  const gegroepeerdeInvoer = modelInvoer(briefpunten, klok, { ...profiel, bundelFacturen: false });
+  assert.equal(gegroepeerdeInvoer, modelInvoer(briefpunten, klok, { ...profiel, bundelFacturen: true }));
+  assert.deepEqual(JSON.parse(gegroepeerdeInvoer).gelijkeFacturen, [{ ids: [1, 2], verwijzing: "{facturen:1}" }]);
+  const briefing = {
+    samenvatting: "{facturen:1} De zorgpremie kun je later bekijken.",
+    secties: [{ soort: "beslissen", ids: [1, 2] }, { soort: "voorbereiden", ids: [3] }],
+  };
+  for (const plan of [eenvoudigVooruitzicht(briefpunten, klok), lokaalPlan(briefing, briefpunten, klok)]) {
+    assert.match(plan.samenvatting, /^Controleer eerst of de twee facturen .* al betaald zijn\./);
+    assert.equal((plan.samenvatting.match(/15 december/g) ?? []).length, 1);
+    assert.match(plan.samenvatting, /zorgpremie/i);
+    assert.equal(plan.secties[0].ids.length, 2);
+  }
+  assert.match(lokaalPlan({ ...briefing, samenvatting: "{facturen:1}" }, briefpunten, klok).samenvatting, /zorgpremie/i);
+  assert.equal(lokaalPlan({ ...briefing, samenvatting: "{facturen:1} Bekijk de zorgpremie vandaag morgen." }, briefpunten, klok), null);
+  const nacht = new Date("2026-12-12T03:30:00+01:00");
+  const nachtPunten = [...gelijk.map(p => ({ ...p, dringend: false })), laterOnderwerp];
+  const keuzeNacht = lokaalPlan({ vervolg: 3 }, nachtPunten, nacht);
+  assert.match(keuzeNacht.samenvatting, /Controleer eerst.*15 december.*zorgpremie/i);
+  for (const plan of [keuzeNacht, eenvoudigVooruitzicht(nachtPunten, nacht)]) {
+    assert.deepEqual([...voorsteActieIds(plan, nachtPunten)], nachtPunten.slice(0, 2).map(p => p.item.conversationId));
+  }
+  assert.equal(lokaalPlan({ vervolg: 1 }, nachtPunten, nacht), null);
+  assert.equal(lokaalPlan({ vervolg: 9 }, nachtPunten, nacht), null);
+  assert.deepEqual(JSON.parse(modelInvoer(nachtPunten, nacht, profiel)).eersteControle, [1, 2]);
+  const declaratie = { ...facturen[0], declaration: "pending", paidAt: klok.toISOString(),
+    nextAction: "Declareer de reiskosten", deadline: undefined };
+  assert.equal(eenvoudigVooruitzicht(aandachtspunten([declaratie], klok.getTime(), profiel)), null);
+  const metDeadline = aandachtspunten([{ ...declaratie, deadline: "2026-12-14" }], klok.getTime(), profiel);
+  assert.equal(metDeadline[0].dringend, true);
+  assert.match(eenvoudigVooruitzicht(metDeadline).samenvatting, /Declareer.*14 december/);
+  const declaratieInvoer = JSON.parse(modelInvoer(metDeadline, klok, profiel));
+  assert.equal(declaratieInvoer.zelfDeclareren, true);
+  assert.equal(declaratieInvoer.acties[0].termijn, "nabij");
+  const voorkeur = bewaard;
+  const slot = { ...antwoord, classification: "reply_needed", subject: "Bevestiging tijdslot",
+    body: "De reservering vervalt vandaag om 15.00 uur", deadline: "2026-12-14" };
+  const reactie = { ...proef[0], item: pasMailGeheugenToe(slot, voorkeur), termijn: slot.deadline };
+  const onbekend = { ...reactie, termijn: undefined, item: { ...reactie.item, body: undefined, nextAction: "Bevestig het tijdslot" } };
+  assert.equal(JSON.parse(modelInvoer([onbekend, proef[1]], klok, profiel)).voorkeur, undefined);
+  const alleenDatum = { ...onbekend, termijn: "2026-12-14" };
+  assert.match(eenvoudigVooruitzicht([proef[1], alleenDatum], klok).samenvatting, /Het vervalt vandaag\./);
+  assert.doesNotMatch(eenvoudigVooruitzicht([proef[1], alleenDatum], klok).samenvatting, /\buur\b/);
+  for (const invoervolgorde of [[slot, facturen[0]], [facturen[0], slot]]) {
+    const actueel = aandachtspunten(invoervolgorde, klok.getTime(), profiel);
+    assert.deepEqual(actueel.map(p => p.soort), ["beantwoorden", "betalen"]);
+  }
+  for (const lijst of [[reactie, proef[1]], [proef[1], reactie]]) {
+    const eerst = lijst.indexOf(reactie) + 1;
+    const input = JSON.parse(modelInvoer(lijst, klok));
+    assert.deepEqual(input.voorkeur, { eerst, daarna: [3 - eerst] });
+    assert.equal(JSON.parse(modelInvoer(lijst, new Date("2026-12-14T15:05:00+01:00"))).voorkeur, undefined);
+    const omgekeerd = { samenvatting: "Betaal eerst.", secties: [
+      { soort: "betalen", ids: [3 - eerst] }, { soort: "beantwoorden", ids: [eerst] }] };
+    assert.equal(lokaalPlan(omgekeerd, lijst, klok), null);
+    const modeltekst = {
+      samenvatting: "Bevestig eerst het tijdslot, want het vervalt {termijn:" + eerst + "}. Daarna is de factuur aan de beurt.",
+      secties: [...omgekeerd.secties].reverse(),
+    };
+    assert.match(lokaalPlan(modeltekst, lijst, klok).samenvatting, /^Bevestig eerst.*15\.00.*Daarna/);
+    for (const plan of [eenvoudigVooruitzicht(lijst, klok)]) {
+      assert.deepEqual(plan.secties.map(s => s.soort), ["beantwoorden", "betalen"]);
+      assert.match(plan.samenvatting, /^Beantwoord.*15\.00/);
+    }
+  }
+  assert.equal(JSON.parse(modelInvoer([{ ...reactie, item: pasMailGeheugenToe(slot, geheugen) }, proef[1]], klok)).voorkeur, undefined);
+  const { triageVoorkeur } = await import("../lib/agent/classify.ts");
+  const mail = { ...slot, snippet: slot.body, fromEmail: "voorbeeld@example.test" };
+  const hint = triageVoorkeur([mail], voorkeur);
+  assert.match(hint, /time slot/);
+  assert.doesNotMatch(hint, /@|hoeft_niet|receipt-1|fixture/);
+  assert.equal(triageVoorkeur([mail], geheugen), "");
+  assert.equal(triageVoorkeur([{ ...mail, subject: "Factuur F-12345", body: "Betaal EUR 52,00", snippet: "" }], voorkeur), "");
+  const echtFetch = globalThis.fetch;
+  try {
+    const { classifyConversation } = await import("../lib/agent/classify.ts");
+    for (const provider of ["openai", "anthropic", "gemini", "openrouter"]) {
+      const aanvragen = [];
+      globalThis.fetch = async (_, opties) => {
+        aanvragen.push(JSON.parse(opties.body));
+        return new Response("test", { status: 503 });
+      };
+      const opties = { provider, apiKey: "test", geheugen: { ...voorkeur, voorkeuren: [
+        ...voorkeur.voorkeuren, { id: "privé-regel", soort: "antwoordverzoek", keuze: "mag", afzender: mail.fromEmail },
+      ] } };
+      await classifyConversation([mail], opties);
+      await classifyConversation([{ ...mail, subject: "Factuur F-12345", body: "Betaal EUR 52,00", snippet: "" }], opties);
+      assert.equal(aanvragen.length, 2);
+      const instructies = aanvragen.map(a => a.instructions ?? a.system ?? a.systemInstruction?.parts[0].text ?? a.messages[0].content);
+      assert.match(instructies[0], /Preferred tier.*antwoordverzoek: mag/);
+      assert.match(instructies[0], /time slot expiring today/);
+      assert.doesNotMatch(instructies[0], /voorbeeld@example|privé-regel|receipt-1|fixture-ontvangst|zelfDeclareren|bundelFacturen/);
+      assert.doesNotMatch(instructies[1], /Confirmed user preferences/);
+    }
+  } finally { globalThis.fetch = echtFetch; }
+  const invoer = modelInvoer(proef, now);
+  assert.ok(!invoer.includes(openFactuur.conversationId) && !invoer.includes(openFactuur.fromEmail));
+  const selectie = {
+    samenvatting: "Betaal de factuur uiterlijk {termijn:2}. Beantwoord daarna de vraag.",
+    secties: [{ soort: "betalen", ids: [2] }, { soort: "beantwoorden", ids: [1] }],
+  };
+  // Twee verschillende acties in één briefing, met de onzekerheid uit Gskin.
+  const openStatus = { ...proef[1], soort: "beslissen", item: {
+    ...openFactuur, invoice: { ...openFactuur.invoice, paymentStatus: "unknown" },
+  } };
+  const samenhang = {
+    samenvatting: "Controleer eerst de factuur, omdat {betaalstatus:1}. Daarna kun je de vraag beantwoorden.",
+    secties: [{ soort: "beslissen", ids: [1] }, { soort: "beantwoorden", ids: [2] }],
+  };
+  assert.equal(lokaalPlan(samenhang, [openStatus, proef[0]]).samenvatting,
+    "Controleer eerst de factuur, omdat het nog onzeker is of die factuur al betaald is. Daarna kun je de vraag beantwoorden.");
+  for (const ongeschikt of [
+    "Controleer de factuur.\nBeantwoord de vraag.",
+    "Controleer de factuur en beantwoord de vraag.",
+    "De factuur is betaald. Beantwoord de vraag.",
+    "Controleer de factuur vandaag morgen, omdat {betaalstatus:1}. Daarna kun je de vraag beantwoorden.",
+  ]) assert.equal(lokaalPlan({ ...samenhang, samenvatting: ongeschikt }, [openStatus, proef[0]]), null);
+  const rustig = { samenvatting: "Beantwoord de openstaande vraag.", secties: [{ soort: "beantwoorden", ids: [1] }] };
+  assert.equal(lokaalPlan(rustig, [proef[0]]).samenvatting, rustig.samenvatting);
+  const simulatie = async (url, opties) => {
+    assert.equal(new URL(url).hostname, "127.0.0.1");
+    assert.equal(opties.redirect, "error");
+    if (url.endsWith("/show")) return Response.json({ details: { format: "gguf" }, model_info: { "general.architecture": "qwen2" } });
+    assert.equal(JSON.parse(opties.body).messages[1].content, invoer);
+    return Response.json({ done: true, message: { content: JSON.stringify(selectie) } });
+  };
+  const lokaal = lokaalPlan(await vraagLokaal("ollama", invoer, simulatie), proef);
+  assert.match(lokaal.samenvatting, /15 december/);
+  assert.deepEqual(lokaal.secties.map(s => s.ids[0]), [openFactuur.conversationId, antwoord.conversationId]);
+  for (const fout of [null, { ...selectie, samenvatting: "Betaal € 500." },
+    { ...selectie, secties: [{ soort: "betalen", ids: [1] }] },
+    { ...selectie, secties: [{ soort: "betalen", ids: [2, 2] }] },
+    { ...selectie, samenvatting: "Controleer dit uiterlijk {termijn:3}." }]) {
+    assert.equal(lokaalPlan(fout, proef), null);
+  }
+  assert.equal(await vraagLokaal("ollama", invoer, async () => { throw Error("offline"); }), null);
+  assert.equal(await vraagLokaal("ollama", invoer, async () => Response.json({ remote_model: "cloud" })), null);
+
+  const ollama = modelVerzoek("ollama", invoer);
+  const llama = modelVerzoek("llama", invoer);
+  assert.deepEqual(ollama.messages, llama.messages);
+  assert.deepEqual(ollama.format, llama.response_format.json_schema.schema);
+  for (const engine of ["llama", "mlx"]) {
+    const waarde = await vraagLokaal(engine, invoer, async url => {
+      assert.equal(new URL(url).hostname, "127.0.0.1");
+      return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify(selectie) } }] });
+    });
+    assert.deepEqual(lokaalPlan(waarde, proef), lokaal);
+  }
 
   console.log("✓ mail-agent verification passed");
   console.log(JSON.stringify(

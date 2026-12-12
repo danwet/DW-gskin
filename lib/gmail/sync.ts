@@ -1,6 +1,7 @@
 import "server-only";
 
 import { buildAssessment, groupByConversation } from "../agent/build";
+import { leesMailGeheugen } from "../agent/mail-geheugen";
 import { classifyConversation } from "../agent/classify";
 import { controleerKaarten } from "../agent/kwaliteit";
 import { loadAgentConfig, type ProviderId } from "../agent/config";
@@ -22,10 +23,10 @@ import { fetchGmailMessage, listGmailInbox, listGmailRecent, listGmailSent } fro
 import { backfillSavedVerdicts } from "../agent/saved-verdict";
 import { backfillShortSubjects } from "../agent/short-subject";
 import { healDeadlines } from "../agent/deadline-heal";
+import { archiveGmailMessage, markGmailMessageRead, restoreGmailMessage } from "./actions";
 import { healLanguage } from "../agent/taal-heal";
 import { healCounterparty } from "../agent/counterparty-heal";
 import { reconcileGmailHistory } from "./history";
-import { archiveGmailMessage, markGmailMessageRead, restoreGmailMessage } from "./actions";
 import {
   countUntriaged,
   listStoredMessages,
@@ -226,11 +227,12 @@ async function backfillTiers(
   const items = await readAssessments();
   const zonder = items.filter((item) => !item.tier && item.mailbox === "gmail").slice(0, 2);
   let done = 0;
+  const geheugen = zonder.length ? await leesMailGeheugen(userId).catch(() => undefined) : undefined;
   for (const item of zonder) {
     const conversation = await listThreadMessages(userId, item.conversationId);
     if (conversation.length === 0) continue;
     try {
-      const draft = await classifyConversation(conversation, opts);
+      const draft = await classifyConversation(conversation, { ...opts, geheugen });
       if (draft.tier) {
         await setAssessmentTier(item.conversationId, draft.tier);
         done += 1;
@@ -261,7 +263,7 @@ export async function triageStep(userId: string, ownerEmail?: string | null): Pr
   // Een bericht van jezelf in een gesprek dat al een kaart heeft, is je eigen
   // antwoord: daar maken we geen tweede kaart van. Een mail aan jezelf in een
   // nieuw gesprek is wél gewoon mail.
-  const bestaand = new Set((await readAssessments()).map((item) => item.conversationId));
+  const bestaand = new Set((await readAssessments()).map(item => item.conversationId));
   const eigen = (ownerEmail ?? "").trim().toLowerCase();
   const relevant = eigen
     ? untriaged.filter(
@@ -287,12 +289,13 @@ export async function triageStep(userId: string, ownerEmail?: string | null): Pr
 
   const updates = [];
   const errors: string[] = [];
+  const geheugen = await leesMailGeheugen(userId).catch(() => undefined);
   for (const thread of threads) {
     const threadId = thread.latest.threadId ?? thread.latest.id;
     const conversation = await listThreadMessages(userId, threadId);
     const target = conversation.length > 0 ? conversation : grouped.get(thread.conversationId) ?? [thread.latest];
     try {
-      const draft = await classifyConversation(target, { provider, apiKey, model });
+      const draft = await classifyConversation(target, { provider, apiKey, model, geheugen });
       updates.push(buildAssessment(target, draft, new Date(), "gmail", ownerEmail));
       await markThreadTriaged(userId, threadId);
     } catch (error) {

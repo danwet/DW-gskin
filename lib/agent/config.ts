@@ -17,7 +17,7 @@ export const DEFAULT_MODEL = "gpt-4o-mini";
 export type ProviderId = "openai" | "anthropic" | "gemini" | "openrouter";
 
 /** Weergavekeuze die bij het account hoort (niet alleen in deze browser). */
-export type Skin = "cards" | "dashboard";
+export type Skin = "cards" | "dashboard" | "gskin2";
 export type Thema = "light" | "dark" | "system";
 
 export type ProviderConfig = {
@@ -158,7 +158,7 @@ export async function loadAgentConfig(): Promise<AgentConfig> {
     emailSignature: typeof file.emailSignature === "string" ? file.emailSignature : "",
     displayName: typeof file.displayName === "string" ? file.displayName : "",
     emailName: typeof file.emailName === "string" ? file.emailName : "",
-    skin: file.skin === "dashboard" ? "dashboard" : "cards",
+    skin: file.skin === "dashboard" || file.skin === "gskin2" ? file.skin : "cards",
     theme: file.theme === "light" || file.theme === "dark" ? file.theme : "system",
   };
 }

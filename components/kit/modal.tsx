@@ -94,7 +94,7 @@ export function Modal({
   sluitRef?: { current: (() => void) | null };
 }) {
   const { settings } = useApp();
-  const atelier = settings.skin === "dashboard";
+  const atelier = settings.skin !== "cards";
   const gesplitst = kop !== undefined;
   const [lijst, setLijst] = useState<HTMLDivElement | null>(null);
   // In de eenvoudige modus scrolt de hele inhoud; die container bepaalt de gradient.

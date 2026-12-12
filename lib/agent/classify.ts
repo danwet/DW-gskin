@@ -5,6 +5,7 @@ import { htmlToText } from "../gmail/html";
 import { isShipmentRelated } from "./shipment";
 import { invoiceDetails } from "../scan/invoice-details";
 import { parseInvoiceLines } from "../scan/lines";
+import { isTijdslot, meldtMislukteBetaling, type MailGeheugen, type MailVoorkeur } from "./mail-voorkeur";
 import type { AgentClassification, InboundMessage, PaymentStatus, PurchaseInfo } from "./types";
 import type { ProviderId } from "./config";
 
@@ -57,6 +58,7 @@ export type AssessmentDraft = {
   impact: string | null;
   preparedAction: string;
   draftReply: string | null;
+  relevantUntil?: string;
   invoice: InvoiceDraft | null;
   purchase?: PurchaseInfo;
   /** Optional: the rule-based path has none, the model fills it. */
@@ -91,6 +93,11 @@ const ASSESSMENT_SCHEMA = {
     nextAction: { type: "string" },
     priorityReason: { type: "string" },
     deadline: { type: ["string", "null"], description: "Date in YYYY-MM-DD, or null when no deadline was found." },
+    relevantUntil: {
+      type: "string",
+      description:
+        "For informational mail whose usefulness ends at some moment (a church service, appointment, gathering, broadcast): the moment the information stops being useful, not just the printed date. Use the stated time when the mail names one; otherwise infer the natural end of that day part (a morning service until about 13:00, an afternoon event until about 18:00, an evening event until about 23:00). Format YYYY-MM-DD or YYYY-MM-DDTHH:MM. Empty string when the mail has no such moment.",
+    },
     senderSays: { type: ["string", "null"], description: "What the sender literally claims will happen. Null if none." },
     possibleConsequence: {
       type: ["string", "null"],
@@ -200,9 +207,10 @@ const INSTRUCTION_LINES = [
   "preparedAction: a short label of what you prepared, e.g. 'Concept gemaakt', 'QR-code aangemaakt', 'Gefilterd', 'Actie voorbereid'.",
   "draftReply: never sign off yourself. Do not write 'Best regards', 'Kind regards', 'Met vriendelijke groet', a closing line or the user's name: the mail signature is added automatically and would then appear twice. Stop after the last sentence of the message itself.",
   "draftReply (continued): write it in short paragraphs separated by an empty line: a greeting on its own line, then the body in one or two paragraphs, and never one solid block of text. A reader should see white space between the parts.",
-  "draftReply (continued): a short, ready-to-send reply in the language of the sender. Write one whenever a person or a support address could receive an answer from the user — a question, a request, or an action that a single mail can settle. That includes action_needed and question mail, not only reply_needed. Never write a draft for an invoice, factuur, nota or payment request: the user pays that, they do not answer it. Also never write a draft for a mail that only closes a conversation — a thank-you, a congratulation, a 'succes met je nieuwe baan': there is nothing to answer, so draftReply stays null. Leave it null for newsletters, receipts, notifications, invoices and noreply addresses.",
+  "draftReply (continued): a short, ready-to-send reply in the language of the sender. Write one only when the sender actually asks the user a question or explicitly requests a response. An action_needed item does not by itself need an email reply: paying an invoice, reviewing a policy, reading an information-only premium overview, or completing an action inside Gskin must have draftReply null unless the sender asks for a reply. Never write a draft for an invoice, factuur, nota or payment request: the user pays that, they do not answer it. Also never write a draft for a mail that only closes a conversation — a thank-you, a congratulation, a 'succes met je nieuwe baan': there is nothing to answer, so draftReply stays null. Leave it null for newsletters, receipts, notifications, invoices and noreply addresses.",
   "Never invent amounts, dates, or consequences. Prefer null or empty over guessing.",
   "If the thread already contains a message from the user (you answered earlier), the latest mail is a reply to you. Judge it on its content: when it asks a question or needs something from the user, use action_needed or reply_needed (reply_needed is 'moet': a person is waiting for the answer). But when it only closes the conversation — a thank-you, 'succes met je nieuwe baan', an acknowledgement that nothing further is needed — it is info: tier 'hoeft_niet', nextAction 'Geen actie', no deadline, no draftReply, and never 'moet' or 'mag'. A courtesy closing is never a question, however polite it is.",
+  "relevantUntil: for informational mail whose usefulness ends at some moment (a church service, appointment, gathering, broadcast), give the moment the information STOPS being useful — not just the date that is printed. A Sunday-morning service is no longer useful around the early afternoon, even when the mail only says 'zondag 13 december'; a 'vanavond' gathering ends that evening. Use the stated time when the mail names one; otherwise infer the natural end of that day part (morning service ~13:00, afternoon event ~18:00, evening event ~23:00). Format YYYY-MM-DD or YYYY-MM-DDTHH:MM, so the app stops showing it after that moment. Use it also when the mail asks nothing of the user; leave it empty when the mail has no such moment. Never invent an event the mail does not mention.",
   "shortSubject: the subject often runs long. Give a shorter version of at most about 50 characters or seven words that still says what the mail is about; leave it empty when the subject already fits on two lines. Never invent a different subject.",
   "shortSubject (continued): it must name the concrete thing the mail is about — the product, subscription, service, order, contract or person. 'Your subscription is expiring' says nothing; 'Your Clic subscription is expiring' is what the user needs. Read the body for that name when the subject leaves it out, and keep the name even when it costs extra characters.",
   "shortSubject keeps the language of the original subject: an English mail keeps an English short subject, a Dutch mail stays Dutch. The other fields stay Dutch as instructed above.",
@@ -237,9 +245,32 @@ const INSTRUCTION_LINES = [
  * Het model heeft een datum nodig om 'nu' te kunnen beoordelen; zonder anker
  * wordt een factuur van vorige week al snel 'kan wachten'.
  */
+// Nooit geheugen, afzenderregels of voorbeelden naar een provider sturen.
+export function triageVoorkeur(messages: InboundMessage[], geheugen?: MailGeheugen) {
+  const m = messages.at(-1);
+  if (!m || !geheugen) return "";
+  const tekst = [m.subject, m.snippet, m.body?.slice(0, 1800)].join("\n");
+  if (meldtMislukteBetaling(m.subject, m.body ?? m.snippet)) return "";
+  const tijdslot = isTijdslot(m.subject, m.snippet, m.body);
+  const draft = metCategorie(ruleAssess([m]), [m]);
+  const soort: MailVoorkeur["soort"] | undefined =
+    /betaling ontvangen|betaalbevestiging|payment received/i.test(tekst) ? "betaalbevestiging" :
+    draft.invoice ? "factuur" : draft.shipment || draft.purchase || isShipmentRelated(m) ? "bestelling" :
+    draft.category === "newsletter" ? "nieuwsbrief" :
+    tijdslot || draft.classification === "reply_needed" ? "antwoordverzoek" :
+    draft.category === "admin" ? "administratie" : undefined;
+  const regels = geheugen.voorkeuren.filter(v => v.soort === soort);
+  const keuze = regels.find(v => v.afzender === m.fromEmail.trim().toLowerCase()) ?? regels.find(v => !v.afzender);
+  const hints = [];
+  if (keuze) hints.push("Preferred tier for this message if confirmed as " + soort + ": " + keuze.keuze + ".");
+  if (tijdslot && soort === "antwoordverzoek" && geheugen.tijdslotEerst)
+    hints.push("If a reply is required to keep a time slot expiring today, prioritize it over invoices due tomorrow. Preserve the exact deadline.");
+  return hints.length ? "\nConfirmed user preferences (never change facts or payment status): " + hints.join(" ") : "";
+}
+
 export function buildInstructions(): string {
   const today = new Date().toISOString().slice(0, 10);
-  return [`Today is ${today}.`, ...INSTRUCTION_LINES].join("\n");
+  return [`Today is ${today}.`, INSTRUCTION_LINES].join("\n");
 }
 
 function str(value: unknown): string {
@@ -352,6 +383,7 @@ export function normalizeDraft(value: unknown): AssessmentDraft {
     nextAction: str(row.nextAction),
     priorityReason: str(row.priorityReason),
     deadline: normalizeDate(row.deadline),
+    relevantUntil: str(row.relevantUntil).trim() || undefined,
     senderSays: nullableStr(row.senderSays),
     possibleConsequence: nullableStr(row.possibleConsequence),
     impact: nullableStr(row.impact),
@@ -835,7 +867,7 @@ function extractOutputText(data: unknown): string {
 
 export async function assessWithOpenAI(
   messages: InboundMessage[],
-  opts?: { apiKey?: string; model?: string },
+  opts?: { apiKey?: string; model?: string; geheugen?: MailGeheugen },
 ): Promise<AssessmentDraft> {
   const apiKey = opts?.apiKey ?? process.env.OPENAI_API_KEY;
   if (!apiKey) throw new Error("OPENAI_API_KEY is not set");
@@ -849,7 +881,7 @@ export async function assessWithOpenAI(
     },
     body: JSON.stringify({
       model,
-      instructions: buildInstructions(),
+      instructions: buildInstructions() + triageVoorkeur(messages, opts?.geheugen),
       input: conversationText(messages),
       text: {
         format: {
@@ -873,7 +905,7 @@ export async function assessWithOpenAI(
 
 export async function assessWithAnthropic(
   messages: InboundMessage[],
-  opts?: { apiKey?: string; model?: string },
+  opts?: { apiKey?: string; model?: string; geheugen?: MailGeheugen },
 ): Promise<AssessmentDraft> {
   const apiKey = opts?.apiKey ?? process.env.ANTHROPIC_API_KEY;
   if (!apiKey) throw new Error("ANTHROPIC_API_KEY is not set");
@@ -889,7 +921,7 @@ export async function assessWithAnthropic(
     body: JSON.stringify({
       model,
       max_tokens: 1200,
-      system: buildInstructions(),
+      system: buildInstructions() + triageVoorkeur(messages, opts?.geheugen),
       messages: [{ role: "user", content: conversationText(messages) }],
     }),
   });
@@ -912,7 +944,7 @@ export async function assessWithAnthropic(
 
 export async function assessWithGemini(
   messages: InboundMessage[],
-  opts?: { apiKey?: string; model?: string },
+  opts?: { apiKey?: string; model?: string; geheugen?: MailGeheugen },
 ): Promise<AssessmentDraft> {
   const apiKey = opts?.apiKey ?? process.env.GEMINI_API_KEY;
   if (!apiKey) throw new Error("GEMINI_API_KEY is not set");
@@ -926,7 +958,7 @@ export async function assessWithGemini(
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      systemInstruction: { parts: [{ text: buildInstructions() }] },
+      systemInstruction: { parts: [{ text: buildInstructions() + triageVoorkeur(messages, opts?.geheugen) }] },
       contents: [{ role: "user", parts: [{ text: conversationText(messages) }] }],
       generationConfig: { responseMimeType: "application/json" },
     }),
@@ -950,7 +982,7 @@ export async function assessWithGemini(
 
 export async function assessWithOpenRouter(
   messages: InboundMessage[],
-  opts?: { apiKey?: string; model?: string },
+  opts?: { apiKey?: string; model?: string; geheugen?: MailGeheugen },
 ): Promise<AssessmentDraft> {
   const apiKey = opts?.apiKey ?? process.env.OPENROUTER_API_KEY;
   if (!apiKey) throw new Error("OPENROUTER_API_KEY is not set");
@@ -965,7 +997,7 @@ export async function assessWithOpenRouter(
     body: JSON.stringify({
       model,
       messages: [
-        { role: "system", content: buildInstructions() },
+        { role: "system", content: buildInstructions() + triageVoorkeur(messages, opts?.geheugen) },
         { role: "user", content: conversationText(messages) },
       ],
       response_format: { type: "json_object" },
@@ -988,7 +1020,7 @@ export async function assessWithOpenRouter(
 async function assessWithProvider(
   messages: InboundMessage[],
   provider: ProviderId,
-  opts?: { apiKey?: string; model?: string },
+  opts?: { apiKey?: string; model?: string; geheugen?: MailGeheugen },
 ): Promise<AssessmentDraft> {
   if (provider === "anthropic") return assessWithAnthropic(messages, opts);
   if (provider === "gemini") return assessWithGemini(messages, opts);
@@ -1028,7 +1060,7 @@ function metFactuurregels(draft: AssessmentDraft, messages: InboundMessage[]): A
 /** Dispatches to the configured provider, else to the deterministic rule classifier. */
 export async function classifyConversation(
   messages: InboundMessage[],
-  opts?: { provider?: ProviderId; apiKey?: string; model?: string },
+  opts?: { provider?: ProviderId; apiKey?: string; model?: string; geheugen?: MailGeheugen },
 ): Promise<AssessmentDraft> {
   const provider = opts?.provider ?? "openai";
   const apiKey = opts?.apiKey ?? providerEnvKey(provider);
@@ -1036,7 +1068,7 @@ export async function classifyConversation(
   try {
     return metCategorie(
       metFactuurregels(
-        await assessWithProvider(messages, provider, { apiKey, model: opts?.model }),
+        await assessWithProvider(messages, provider, { apiKey, model: opts?.model, geheugen: opts?.geheugen }),
         messages,
       ),
       messages,

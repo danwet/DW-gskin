@@ -1,0 +1,466 @@
+"use client";
+
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { Archive } from "lucide-react";
+import { NavIcon } from "./nav-iconen";
+import { BronLijst, FeedKaart } from "./Nieuwsbronnen";
+import type { Artikel } from "@/lib/nieuwsbronnen";
+import { ThuisPaneel } from "./ThuisPaneel";
+import { NieuwsKop } from "./NieuwsKop";
+import { atelierActietitel, Panel } from "./AtelierList";
+import { useInbox } from "./AgentInbox";
+import { useApp } from "./AppProvider";
+import type { Task } from "@/lib/tasks/types";
+import { dagContext, nieuwsItems, dagBriefing } from "@/lib/agent/dagbriefing";
+import { overigeMailgroepen } from "@/lib/agent/overig";
+import { leesKandidaten, momentEpoch, type LeesKandidaat } from "@/lib/agent/lezen";
+import type { Kijkmodus } from "@/lib/youtube-leren";
+import {
+  betaalGroepen, datumVooruitzicht, sectieNamen,
+  type Aandachtspunt,
+} from "@/lib/agent/vooruitzicht";
+import { modelInvoer, vraagLokaalMetStatus, engines, type Engine, type LokaalAntwoord } from "@/lib/agent/lokaal-vooruitzicht";
+import type { Voorkeurenprofiel } from "@/lib/agent/mail-voorkeur";
+import type { MailAssessment } from "@/lib/agent/types";
+import { netteTitel } from "@/lib/schrijfregel";
+import { GskinMailDocument, useGskinDocumentvel } from "./GskinDocumentvel";
+
+/** Het icoon uit het notificatiecentrum, hergebruikt en groter op de kaart. */
+function MailTypeIcoon({ item }: { item: MailAssessment }) {
+  // Zelfde onderscheid als Enveloppe in het notificatiecentrum: een gescande
+  // factuur krijgt het scan-icoon, de rest de gesloten enveloppe.
+  return item.source === "scan"
+    ? <NavIcon name="scan" active={false} size={30} stroke={1.5} />
+    : <NavIcon name="mail" active size={30} stroke={1.5} />;
+}
+
+function Uitklapper({ item, inline, nieuws, gebruikOnderwerp, geenIcoon }: {
+  item: MailAssessment; inline?: {open:boolean; wissel:()=>void}; nieuws?: boolean; gebruikOnderwerp?: boolean; geenIcoon?: boolean;
+}) {
+  const documentvel = useGskinDocumentvel();
+  const inDocumentvel = documentvel && !geenIcoon;
+  const sleutel = `${nieuws ? "nieuws" : inline ? "overig" : "klaargezet"}:${item.conversationId}`;
+  const open = inDocumentvel ? documentvel.sleutel === sleutel : inline?.open ?? false;
+  const actieDialoog = useRef<HTMLDialogElement>(null);
+  const inbox = useInbox();
+  const punt = useContext(Context).find(p => p.item.conversationId === item.conversationId);
+  const context = { van: item.from, fromEmail: item.fromEmail };
+  const onderwerp = netteTitel(gebruikOnderwerp ? item.subject : item.shortSubject || item.subject, context);
+  const titel = gebruikOnderwerp ? onderwerp : atelierActietitel(item);
+  const factuur = item.invoice;
+  const partij = inline ? item.from : factuur?.supplier || item.from;
+  const nummer = factuur?.invoiceNumber;
+  // Regeldetails (bijvoorbeeld een behandeling) horen alleen in het document.
+  const toelichting = gebruikOnderwerp ? "" : factuur && !inline
+    ? nummer ? "Factuur " + nummer : "Factuur"
+    : onderwerp !== titel && onderwerp !== partij ? onderwerp : "";
+  const bedrag = factuur?.amount != null && Number.isFinite(factuur.amount)
+    ? factuur.amount.toLocaleString("nl-NL", {style:"currency", currency:/^[A-Z]{3}$/.test(factuur.currency ?? "") ? factuur.currency! : "EUR"})
+    : "";
+  const metIcoon = !inline && !nieuws && !geenIcoon;
+  return <div className="gskin2-uitklapper" data-open={open}>
+    <button className={"gskin2-actie focus-ring" + (metIcoon ? " gskin2-actie-met-icoon" : "")} type="button"
+      aria-expanded={open} aria-haspopup={inDocumentvel ? "dialog" : undefined}
+      data-gskin-document-bron={inDocumentvel ? "" : undefined}
+      onClick={event => {
+        if (inDocumentvel) documentvel.open(event, { sleutel, titel: nieuws ? onderwerp : titel, inhoud: <GskinMailDocument item={item} /> });
+        else if (inline) inline.wissel();
+        else actieDialoog.current?.showModal();
+      }}>
+      {nieuws ? <NieuwsKop key={item.counterpartyMessageId || item.sourceMessageId} item={item}/> : <>
+        {metIcoon && <span className="gskin2-kaart-icoon"><MailTypeIcoon item={item}/></span>}
+        <span className="gskin2-kaart-regel">
+          <span className="gskin2-koptekst">
+            <small>{partij}</small>
+            <span>{titel}</span>
+            {toelichting && <small>{toelichting}</small>}
+          </span>
+          {!inline && <span className="gskin2-termijn">
+            {bedrag && !titel.includes("€") && <b>{bedrag}</b>}
+          </span>}
+        </span>
+        {!inline && punt?.termijn && <time className="gskin2-datum-pil" dateTime={punt.termijn}>{datumVooruitzicht(punt.termijn)}</time>}
+      </>}
+    </button>
+    {inline && !inDocumentvel ? (
+      <AnimatePresence initial={false}>
+        {open && <motion.div key="detail" initial={{height:0}} animate={{height:"auto"}} exit={{height:0}}
+          transition={{duration:0.24,ease:"easeInOut"}} style={{overflow:"hidden"}}>
+          <Panel inline bijlagenBekijken item={item} onUpdate={inbox.updateItem} onRemove={inbox.removeItem} onTerug={inbox.herstelItem}/>
+        </motion.div>}
+      </AnimatePresence>
+    ) : null}
+    {!inline && !inDocumentvel ? (
+      <dialog ref={actieDialoog} className="komend-detail" aria-label={item.from}
+        onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
+        <div>
+          <Panel inline item={item} onUpdate={inbox.updateItem} onRemove={inbox.removeItem} onTerug={inbox.herstelItem}/>
+        </div>
+      </dialog>
+    ) : null}
+  </div>;
+}
+
+const Context = createContext<Aandachtspunt[]>([]);
+function Actiegroep({ groep }: { groep: Aandachtspunt[] }) {
+  if (groep.length === 1) return <Uitklapper item={groep[0].item}/>;
+  const factuur = groep[0].item.invoice!;
+  const totaal = groep.reduce((som,p) => som + p.item.invoice!.amount!, 0);
+  return <div className="gskin2-bundel">
+    <strong>{factuur.supplier} · {datumVooruitzicht(factuur.dueDate!)} · {totaal.toLocaleString("nl-NL", {style:"currency", currency:factuur.currency})}</strong>
+    {groep.map(p => <Uitklapper key={p.item.conversationId} item={p.item}/>)}
+  </div>;
+}
+
+const cacheNaam = "gskin2-dag-v9";
+type Herkomst = "sessie" | "gedeeld" | "lokaal" | "wolk";
+type Antwoord = LokaalAntwoord & { uitCache: boolean; herkomst: Herkomst };
+const lopend = new Map<string, Promise<Antwoord>>();
+
+const vandaagDag = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
+type GedeeldeBriefing = { dag: string; engine: string; bijgewerkt: string; waarde: unknown };
+// Eén keer per pagina laden: de briefing die de Mac lokaal heeft gemaakt.
+let gedeeldeBriefing: Promise<GedeeldeBriefing | null> | null = null;
+function laadGedeeldeBriefing() {
+  gedeeldeBriefing ??= fetch("/api/dagbriefing", { cache: "no-store" })
+    .then((response) => (response.ok ? response.json() : null))
+    .then((data) => (data ?? null))
+    .catch(() => null);
+  return gedeeldeBriefing;
+}
+
+async function leesOfGenereer(sleutel: string, invoer: string, engine: Engine, geldig: (waarde: unknown) => boolean): Promise<Antwoord> {
+  let hash: string | undefined;
+  try {
+    sessionStorage.removeItem("gskin2-lokaal-v4");
+    sessionStorage.removeItem("gskin2-lokaal-v3");
+    sessionStorage.removeItem("gskin2-lokaal-v2");
+    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sleutel));
+    hash = Array.from(new Uint8Array(bytes)).join("-");
+    const bewaard = JSON.parse(sessionStorage.getItem(cacheNaam) ?? "null");
+    if (bewaard?.hash === hash && geldig(bewaard.waarde)) {
+      return { waarde: bewaard.waarde, uitCache: true, herkomst: "sessie" };
+    }
+  } catch {
+    // De browser kan opslag uitschakelen.
+  }
+  const gedeeld = await laadGedeeldeBriefing();
+  const antwoord = await vraagLokaalMetStatus(engine, invoer);
+  if (antwoord.waarde != null && geldig(antwoord.waarde)) {
+    try {
+      sessionStorage.setItem(cacheNaam, JSON.stringify({ hash, waarde: antwoord.waarde }));
+    } catch {
+      // De huidige weergave werkt ook zonder cache.
+    }
+    // Delen met andere apparaten (de telefoon leest dit zonder lokale AI).
+    void fetch("/api/dagbriefing", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dag: vandaagDag(), engine, bijgewerkt: new Date().toISOString(), waarde: antwoord.waarde }),
+    }).catch(() => undefined);
+    return { ...antwoord, uitCache: false, herkomst: "lokaal" };
+  }
+  // Geen lokale engine bereikbaar (bijv. telefoon): gebruik de briefing van de Mac.
+  if (gedeeld && gedeeld.dag === vandaagDag() && geldig(gedeeld.waarde)) {
+    return { waarde: gedeeld.waarde, uitCache: true, herkomst: "gedeeld" };
+  }
+  // Ook zonder Mac moet Klaargezet blijven werken: dezelfde opdracht via de
+  // cloudprovider in de instellingen. Klein verzoek; de client valideert het
+  // antwoord met dezelfde briefingregels.
+  try {
+    const wolk = await fetch("/api/dagbriefing", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ invoer, dag: vandaagDag() }),
+    }).then(response => (response.ok ? response.json() : null));
+    if (wolk?.waarde && geldig(wolk.waarde)) {
+      try {
+        sessionStorage.setItem(cacheNaam, JSON.stringify({ hash, waarde: wolk.waarde }));
+      } catch {
+        // De huidige weergave werkt ook zonder cache.
+      }
+      void fetch("/api/dagbriefing", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dag: vandaagDag(), engine: "wolk", bijgewerkt: new Date().toISOString(), waarde: wolk.waarde }),
+      }).catch(() => undefined);
+      return { waarde: wolk.waarde, uitCache: false, herkomst: "wolk" };
+    }
+  } catch {
+    // Geen bereik of geen provider: de deterministische terugval blijft.
+  }
+  return { ...antwoord, uitCache: false, herkomst: "lokaal" };
+}
+
+export function useVooruitzicht(punten: Aandachtspunt[], reden: string | undefined, profiel: Voorkeurenprofiel | null, klok: number, engine: Engine, taken: Task[], items: MailAssessment[]) {
+  const { brief } = useApp();
+  const dashboard = useMemo(() => dagContext(brief.events, brief.tomorrowEvents ?? [], taken, items, klok), [brief, taken, items, klok]);
+  // "Even lezen" hoort niet in de modelinvoer: de briefing voegt die zin zelf
+  // toe, zodat het model hem niet dubbel kan noemen.
+  const invoer = useMemo(() => {
+    const { lezen: _lezen, ...zonderLezen } = dashboard;
+    return JSON.stringify({ ...JSON.parse(modelInvoer(punten, new Date(klok), profiel)), dashboard: zonderLezen });
+  }, [punten, klok, profiel, dashboard]);
+  const sleutel = !reden && (punten.length || dashboard.vandaag.length || dashboard.morgen.length || dashboard.nieuws.length || dashboard.bezorging.length) ? JSON.stringify([
+    engine, profiel, invoer, punten.map(({ item }) => [item.conversationId, item.sourceMessageId, item.invoice?.paymentStatus]),
+  ]) : "";
+  const [antwoord, zetAntwoord] = useState<{ sleutel: string; resultaat: Antwoord } | null>(null);
+  useEffect(() => {
+    if (!sleutel) return;
+    let actief = true;
+    let aanvraag = lopend.get(sleutel);
+    if (!aanvraag) {
+      aanvraag = leesOfGenereer(sleutel, invoer, engine, waarde =>
+        Boolean(waarde && dagBriefing(punten, dashboard, new Date(klok), waarde))).finally(() => lopend.delete(sleutel));
+      lopend.set(sleutel, aanvraag);
+    }
+    void aanvraag.then(resultaat => {
+      if (actief) zetAntwoord({ sleutel, resultaat });
+    });
+    return () => { actief = false; };
+  }, [sleutel, invoer, engine, punten, klok, dashboard]);
+
+  const resultaat = antwoord?.sleutel === sleutel ? antwoord.resultaat : undefined;
+  const lokaal = resultaat?.waarde != null && dagBriefing(punten, dashboard, new Date(klok), resultaat.waarde);
+  return {
+    plan: lokaal || dagBriefing(punten, dashboard, new Date(klok)),
+    route: lokaal ? resultaat.herkomst === "gedeeld" ? "gedeeld" : resultaat.uitCache ? "cache" : "lokaal" : "terugval",
+    reden: lokaal ? undefined : resultaat?.reden ?? (resultaat ? "Modeluitvoer voldeed niet aan de briefingregels" :
+      reden ?? (sleutel ? "Lokale briefing wordt opgehaald" : "Geen aandachtspunten")),
+  };
+}
+
+const BRIEF_WEG = "gskin2-brief-weg";
+
+/** Samenvattingsballon met een sluitkruisje; komt terug zodra de tekst wijzigt. */
+function BriefBubble({ tekst }: { tekst: string }) {
+  const [weg, zetWeg] = useState<string | null>(() => {
+    try { return localStorage.getItem(BRIEF_WEG); } catch { return null; }
+  });
+  if (weg === tekst) return null;
+  return <div className="gskin2-briefing">
+    <button type="button" className="gskin2-briefing-weg focus-ring" aria-label="Samenvatting sluiten"
+      onClick={() => { zetWeg(tekst); try { localStorage.setItem(BRIEF_WEG, tekst); } catch {} }}>×</button>
+    {tekst}
+  </div>;
+}
+
+export function GskinVooruitzicht({ punten, plan, profiel, loading, error, verouderd, items, klok }: {
+  punten: Aandachtspunt[];
+  plan: ReturnType<typeof dagBriefing>;
+  profiel: Voorkeurenprofiel | null;
+  loading: boolean;
+  error?: string | null;
+  verouderd: boolean;
+  items: MailAssessment[];
+  klok: number;
+}) {
+  // Secties op volgorde van tijd: wat nú het dichtstbij is staat bovenaan.
+  const puntTijd = (punt: Aandachtspunt) => punt.termijn
+    ? Date.parse(punt.termijn)
+    : punt.dringend ? klok : Date.parse(punt.item.receivedAt);
+  const getoond = new Set<string>();
+  const actieSecties = (plan?.secties ?? []).flatMap(sectie => {
+    const groepen = betaalGroepen(sectie.ids.filter(id => !getoond.has(id)), punten, !!profiel?.bundelFacturen)
+      .map(groep => groep.filter(lid => !getoond.has(lid.item.conversationId)))
+      .filter(groep => groep.length);
+    for (const groep of groepen) for (const lid of groep) getoond.add(lid.item.conversationId);
+    if (!groepen.length) return [];
+    const label = groepen.some(groep => groep[0].item.invoice) ? "Te betalen" : sectieNamen[sectie.soort];
+    return [{ key: sectie.soort, label, tijd: Math.min(...groepen.flat().map(puntTijd)), groepen }];
+  });
+  const lezen = leesKandidaten(items, klok);
+  const secties = [
+    ...actieSecties.map(sectie => ({ ...sectie, lezen: [] as LeesKandidaat[] })),
+    ...(lezen.length ? [{
+      key: "lezen",
+      label: "Even lezen",
+      tijd: Math.min(...lezen.map(kandidaat => momentEpoch(kandidaat.moment))),
+      groepen: [] as Aandachtspunt[][],
+      lezen,
+    }] : []),
+  ].sort((a, b) => a.tijd - b.tijd);
+  const acties = secties.length > 0;
+  // Alle kaarten even hoog als de hoogste, voor een rustige raster.
+  const rasterRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const raster = rasterRef.current;
+    if (!raster) return;
+    const pasAan = () => {
+      const kaarten = raster.querySelectorAll<HTMLElement>(".gskin2-klaargezet-items .gskin2-actie");
+      let hoogste = 0;
+      for (const kaart of kaarten) hoogste = Math.max(hoogste, kaart.getBoundingClientRect().height);
+      raster.style.setProperty("--kaart-hoogte", hoogste ? `${Math.round(hoogste)}px` : "auto");
+    };
+    pasAan();
+    const observer = new ResizeObserver(pasAan);
+    raster.querySelectorAll(".gskin2-klaargezet-items").forEach(el => observer.observe(el));
+    window.addEventListener("resize", pasAan);
+    return () => { observer.disconnect(); window.removeEventListener("resize", pasAan); };
+  }, [secties, plan]);
+  return <>
+    {loading && !plan ? <p role="status">Vooruitblik laden…</p> : error ? (
+      <p role="status">De inbox is niet beschikbaar. Daardoor kan Gskin geen actuele vooruitblik tonen.</p>
+    ) : <>
+      {verouderd && <p role="status" className="gskin2-melding">De laatste mailgegevens zijn mogelijk verouderd.</p>}
+      <BriefBubble tekst={plan?.samenvatting ?? "Op dit moment vraagt niets je aandacht."} />
+      {acties && (
+        <h2 className="gskin2-klaargezet">Klaar<span className="gskin2-klaargezet-woord">gezet.</span></h2>
+      )}
+      <Context.Provider value={punten}>
+        <div ref={rasterRef} className={"gskin2-klaargezet-raster" + (secties.length === 1 ? " gskin2-klaargezet-raster--enkel" : "")}>
+          {secties.map(sectie => <section key={sectie.key} className="gskin2-klaargezet-sectie">
+            <h3 className="gskin2-sectiekop">{sectie.label}</h3>
+            <div className="gskin2-klaargezet-items">
+              {sectie.lezen.length
+                ? sectie.lezen.map(({ item }) => <Uitklapper key={item.conversationId} item={item}/>)
+                : sectie.groepen.map(groep => <Actiegroep key={groep[0].item.conversationId} groep={groep}/>)}
+            </div>
+          </section>)}
+        </div>
+      </Context.Provider>
+    </>}
+  </>;
+}
+
+const contextTabs = ["Thuis", "Media", "Nieuws", "Overig"] as const;
+
+type BewaardMedia = { id: string; artikel: Artikel; savedAt: string };
+
+/** Centrale opslag: bewaarde e-mails, video's en nieuwsartikelen per maand. */
+function Bewaard({ items, engine }: { items: MailAssessment[]; engine: Engine }) {
+  const [media, zetMedia] = useState<BewaardMedia[]>([]);
+  const [openMedia, zetOpenMedia] = useState<string | null>(null);
+  useEffect(() => {
+    const c = new AbortController();
+    fetch("/api/media/bewaard", { cache: "no-store", signal: c.signal })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (!c.signal.aborted && Array.isArray(d?.items)) zetMedia(d.items as BewaardMedia[]); })
+      .catch(() => undefined);
+    return () => c.abort();
+  }, []);
+  async function verwijderMedia(id: string) {
+    const antwoord = await fetch("/api/media/bewaard", {
+      method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }),
+    }).catch(() => null);
+    if (antwoord?.ok) zetMedia(huidig => huidig.filter(m => m.id !== id));
+  }
+  const emails = items.filter(i => Boolean(i.savedAt))
+    .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
+  const groepen = new Map<string, { label: string; emails: MailAssessment[]; media: BewaardMedia[] }>();
+  const voeg = (sleutel: string, label: string) => {
+    let groep = groepen.get(sleutel);
+    if (!groep) { groep = { label, emails: [], media: [] }; groepen.set(sleutel, groep); }
+    return groep;
+  };
+  for (const item of emails) {
+    const d = new Date(item.receivedAt);
+    voeg(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, d.toLocaleDateString("nl-NL", { month: "long", year: "numeric" })).emails.push(item);
+  }
+  for (const m of media) {
+    const d = new Date(m.artikel.datum);
+    voeg(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, d.toLocaleDateString("nl-NL", { month: "long", year: "numeric" })).media.push(m);
+  }
+  const gesorteerd = [...groepen.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  if (!emails.length && !media.length) return <p>Nog niets bewaard.</p>;
+  return <div className="gskin2-bewaard">
+    {gesorteerd.map(([sleutel, groep]) => <section key={sleutel} aria-label={groep.label}>
+      <h2 className="gskin2-bewaard-maand">{groep.label}</h2>
+      {groep.emails.map(item => <Uitklapper key={item.conversationId} item={item} geenIcoon />)}
+      {groep.media.map(m => <FeedKaart key={m.id} engine={engine} artikel={m.artikel}
+        open={openMedia === m.id} wissel={() => zetOpenMedia(vorige => vorige === m.id ? null : m.id)}
+        bewaard opBewaren={() => verwijderMedia(m.id)}/>)}
+    </section>)}
+  </div>;
+}
+
+function Overig({ items, elders, klok }: {items:MailAssessment[]; elders:MailAssessment[]; klok:number}) {
+  const [open, zetOpen] = useState<string | null>(null);
+  const groepen = overigeMailgroepen(items, elders, klok);
+  if (!groepen.length) return <p>Geen overige berichten.</p>;
+  return <div className="gskin2-overig">
+    {groepen.map(groep => <section key={groep.titel} aria-label={groep.titel}>
+      <h2>{groep.titel}</h2>
+      {groep.items.map(item => <Uitklapper key={item.conversationId} item={item}
+        gebruikOnderwerp={groep.titel !== "Even bekijken"}
+        inline={{open:open === item.conversationId, wissel:() => zetOpen(vorige => vorige === item.conversationId ? null : item.conversationId)}} />)}
+    </section>)}
+  </div>;
+}
+
+export function GskinContext({ gedimd, items, elders, klok }: {
+  gedimd: boolean; items: MailAssessment[]; elders: MailAssessment[]; klok: number;
+}) {
+  const [tab, zetTab] = useState<string>("Thuis");
+  // De volgorde van Media (YouTube/Focus) hoort boven de kolom te zweven,
+  // daarom woont de keuze hier en niet in BronLijst. YouTube is de stand bij de
+  // eerste keer; daarna onthoudt de browser de gekozen volgorde.
+  const [modus, zetModus] = useState<Kijkmodus>(() => {
+    try { return localStorage.getItem("gskin2-youtube-modus") === "focus" ? "focus" : "standaard"; }
+    catch { return "standaard"; }
+  });
+  function kiesModus(nieuw: Kijkmodus) {
+    if (nieuw === modus) return;
+    try { localStorage.setItem("gskin2-youtube-modus", nieuw); } catch {}
+    zetModus(nieuw);
+  }
+  const {settings,account}=useApp();
+  const nieuws = nieuwsItems(items);
+  // Standaard/Focus gecentreerd onder het tabje "Media", niet onder de kolom.
+  const navRef = useRef<HTMLElement>(null);
+  const modiRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (tab !== "Media") return;
+    const modi = modiRef.current;
+    const nav = navRef.current;
+    if (!modi || !nav) return;
+    const pasAan = () => {
+      const media = [...nav.querySelectorAll("button")].find(button => button.textContent === "Media");
+      const ouder = modi.offsetParent as HTMLElement | null;
+      if (!media || !ouder) return;
+      const mediaRect = media.getBoundingClientRect();
+      const ouderRect = ouder.getBoundingClientRect();
+      const midden = mediaRect.left - ouderRect.left + mediaRect.width / 2;
+      modi.style.left = `${Math.round(midden - modi.offsetWidth / 2)}px`;
+      modi.style.transform = "none";
+    };
+    pasAan();
+    const observer = new ResizeObserver(pasAan);
+    observer.observe(nav);
+    window.addEventListener("resize", pasAan);
+    return () => { observer.disconnect(); window.removeEventListener("resize", pasAan); };
+  }, [tab]);
+  return (
+    <section className="gskin2-context" aria-label="Thuis, Media, Nieuws, Overig en Bewaard">
+      <nav ref={navRef} className="atelier-tabs gskin2-context-tabs" aria-label="Context">
+        {contextTabs.map(naam => <button key={naam} type="button" aria-pressed={tab === naam}
+          onClick={() => {
+            // Een spelende video popt uit voordat de lijst van tab wisselt.
+            if (naam !== tab) window.dispatchEvent(new CustomEvent("gskin2:video-popout"));
+            zetTab(naam);
+          }}>{naam}</button>)}
+        <button type="button" aria-pressed={tab === "Bewaard"} aria-label="Bewaard" title="Bewaard"
+          className="gskin2-context-tab-icoon focus-ring" onClick={() => {
+            if ("Bewaard" !== tab) window.dispatchEvent(new CustomEvent("gskin2:video-popout"));
+            zetTab("Bewaard");
+          }}>
+          <Archive size={19} strokeWidth={1.7} aria-hidden />
+        </button>
+      </nav>
+      {tab === "Media" && <div ref={modiRef} className="gskin2-media-modi" role="tablist" aria-label="Volgorde van de video's">
+        {(["standaard","focus"] as const).map(naam => <button key={naam} type="button" role="tab"
+          aria-selected={modus===naam} className="focus-ring" onClick={() => kiesModus(naam)}>
+          {naam === "standaard" ? "YouTube" : "Focus"}
+        </button>)}
+      </div>}
+      <div className="gskin2-context-inhoud" inert={gedimd}>
+        {tab === "Thuis" && <ThuisPaneel/>}
+        {(tab === "Media" || tab === "Nieuws") && <BronLijst engine={settings.lokaleEngine} key={tab+account?.email} tab={tab} nieuws={nieuws} modus={modus}
+          kaart={(item,open,wissel)=><Uitklapper item={item} nieuws inline={{open,wissel}} />}/>}
+        {tab === "Overig" && <Overig items={items} elders={elders} klok={klok} />}
+        {tab === "Bewaard" && <Bewaard items={items} engine={settings.lokaleEngine} />}
+      </div>
+    </section>
+  );
+}

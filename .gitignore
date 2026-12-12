@@ -10,3 +10,6 @@ tsconfig.tsbuildinfo
 
 # npm cache (install via werkmap vanwege sandbox-schrijfrechten)
 .npm-cache/
+
+desktop-dist/
+src-tauri/target/

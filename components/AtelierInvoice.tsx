@@ -5,7 +5,7 @@ import { BetaalVelden } from "./BetaalVelden";
 import { defineComponent } from "@openuidev/react-lang";
 import { QRCodeSVG } from "qrcode.react";
 import { z } from "zod/v4";
-import { generateEPCQRString, isValidIban } from "@/lib/epc";
+import { factuurBetaalgegevens } from "@/lib/agent/factuur-betaalgegevens";
 import { hoofdletter } from "@/lib/tekst";
 import type { MailAssessment } from "@/lib/agent/types";
 
@@ -76,7 +76,6 @@ export function invoiceDocument(item:MailAssessment, blocks:string[] = [], previ
     : n.toLocaleString("nl-NL",{maximumFractionDigits:20});
   const args = (...values:(string|undefined)[]) => values.map(v=>JSON.stringify(v ?? "")).join(", ");
   const supplier = inv.supplier || item.from;
-  const reference = inv.reference || inv.invoiceNumber;
   // Datums in de factuurkop als dd-mm-jjjj tonen, ook als de opslag iso is.
   const datum = (waarde?: string) => {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((waarde ?? "").trim());
@@ -110,11 +109,9 @@ export function invoiceDocument(item:MailAssessment, blocks:string[] = [], previ
   const nodes:string[] = [];
   nodes.push("Factuur(" + args(preview.supplier || supplier,preview.number || inv.invoiceNumber,datum(preview.date || inv.invoiceDate),datum(preview.due || inv.dueDate),boete ? "Bekeuring" : "Factuur") + ", [" + sections.join(", ") + "])");
   // De betaalgegevens horen onder de factuurpreview, niet erboven.
-  if (!item.paidAt && !item.handledByUser && inv.paymentStatus !== "paid_confirmed" && (!item.declaration || item.declaration === "none")) {
-    const reason = !inv.iban ? "IBAN ontbreekt." : !isValidIban(inv.iban) ? "IBAN is ongeldig." :
-      !inv.amount || inv.amount <= 0 ? "Positief betaalbedrag ontbreekt." : currency !== "EUR" ? "Eurovaluta niet bevestigd." : !supplier ? "Ontvanger ontbreekt." : "";
-    const payload = reason ? "" : generateEPCQRString({id:item.conversationId,recipient_name:supplier,iban:inv.iban!,amount:inv.amount!,reference:reference || ""});
-    nodes.push("Betaling(" + args(money(inv.amount),supplier,reference,payload,reason && "Geen betaal-QR. " + reason,inv.iban ?? "") + ")");
+  const betaling = factuurBetaalgegevens(item);
+  if (betaling) {
+    nodes.push("Betaling(" + args(money(inv.amount),betaling.supplier,betaling.reference,betaling.payload,betaling.reason && "Geen betaal-QR. " + betaling.reason,inv.iban ?? "") + ")");
   }
   // De actieknoppen horen onder de preview.
   nodes.push("Acties()");

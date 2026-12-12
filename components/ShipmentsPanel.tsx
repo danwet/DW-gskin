@@ -158,6 +158,11 @@ export function ShipmentsPanel({
 
   const paymentEntries = [...payments.values()].sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
 
+  // Automatische incasso's: gepland, niet te betalen, maar wel zichtbaar.
+  const incassoRijen = items
+    .filter((item) => item.incasso && !item.archivedAt && !item.handledByUser && !item.paidAt)
+    .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
+
   // Alles wat nog niet bezorgd is blijft staan tot de bezorging binnenkomt:
   // een orderbevestiging mag niet na één dag verdwijnen omdat de volgende
   // statusmail nog moet komen. Alleen "Geleverd" valt terug op de dag zelf.
@@ -266,13 +271,13 @@ export function ShipmentsPanel({
     });
   }
 
-  const leeg = shipments.length === 0 && paymentEntries.length === 0 && purchaseEntries.length === 0;
+  const leeg = shipments.length === 0 && paymentEntries.length === 0 && purchaseEntries.length === 0 && incassoRijen.length === 0;
   if (leegVerbergen && leeg) return null;
 
   return (
     <section className="mt-6">
       <h2 className="text-[22px] font-semibold tracking-[-0.02em] text-[var(--ink)]">Up to <span className="atelier-update-woord">date.</span></h2>
-      {shipments.length === 0 && paymentEntries.length === 0 && purchaseEntries.length === 0 ? (
+      {shipments.length === 0 && paymentEntries.length === 0 && purchaseEntries.length === 0 && incassoRijen.length === 0 ? (
         <p className="mt-4 text-[14px] text-[var(--muted)]">Bestel maar</p>
       ) : (
       <ul className="bestellingen-lijst mt-4 space-y-4">
@@ -322,6 +327,33 @@ export function ShipmentsPanel({
             </div>
           </li>
         ) : null}
+        {incassoRijen.map((item) => {
+          const supplier = item.invoice?.supplier || item.from || "Leverancier";
+          const nummer = item.invoice?.invoiceNumber;
+          const datum = item.incassoDate || item.invoice?.dueDate;
+          return (
+            <li key={`incasso-${item.conversationId}`}>
+              <button
+                type="button"
+                className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
+              >
+                <span className="bestelling-dot shrink-0 rounded-full" />
+                <div className="atelier-betaald-inhoud min-w-0 flex-1">
+                  <p className="bestelling-status text-[13px] font-semibold text-[var(--ink)]">Incasso gepland</p>
+                  <div className="bestelling-supplier-rij mt-1 flex items-baseline justify-between gap-3">
+                    <p className="bestelling-supplier truncate text-[13px] text-[var(--ink)]">{supplier}</p>
+                  </div>
+                  <div className="mt-0 flex items-baseline justify-between gap-3">
+                    <p className="bestelling-order min-w-0 truncate text-[12px] text-[var(--muted)]">{nummer ? `Factuur ${nummer}` : ""}</p>
+                    {datum ? (
+                      <p className="atelier-bestelling-bedrag shrink-0 text-[12px] text-[var(--muted)]">{formatDate(datum)}</p>
+                    ) : null}
+                  </div>
+                </div>
+              </button>
+            </li>
+          );
+        })}
         {shipments.map((entry, index) => {
           const s = entry.shipment;
           const afgeleverd = normaliseerStatus(s.status) === "Afgeleverd";

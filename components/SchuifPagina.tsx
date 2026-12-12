@@ -47,7 +47,7 @@ export function SchuifPagina({
   children: ReactNode;
 }) {
   const { settings } = useApp();
-  const atelier = settings.skin === "dashboard";
+  const atelier = settings.skin !== "cards";
   // Portals kunnen pas na de eerste render aan de clientkant.
   const [klaar, setKlaar] = useState(false);
   useEffect(() => setKlaar(true), []);

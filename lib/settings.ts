@@ -13,12 +13,16 @@ export const defaultSettings: Settings = {
   emailName: "",
   theme: "system",
   skin: "cards",
+  lokaleEngine: "ollama",
   toonWeggewerkt: true,
   units: "c",
   locationMode: "auto",
   city: "",
   sidebarMode: "pinned",
   zoom: 100,
+  hueBrug: "",
+  hueSleutel: "",
+  sonosKamer: "Woonkamer",
 };
 
 export function loadSettings(): Settings {

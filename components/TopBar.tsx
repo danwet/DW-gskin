@@ -9,7 +9,7 @@ import { WeatherChip } from "./WeatherChip";
  * Notification, undo, sync and weather. It lives in the shell so it sits at the
  * same spot on every page; the page that owns the inbox publishes the data.
  */
-export function TopBar({ atelier = false }: { atelier?: boolean } = {}) {
+export function TopBar({ atelier = false, hideWeather = false }: { atelier?: boolean; hideWeather?: boolean } = {}) {
   const { topBar } = useApp();
   // Op schermen zonder inbox (zoals Uploaden) haalt de bel zelf de berichten op,
   // zodat de knop overal hetzelfde werkt.
@@ -40,9 +40,7 @@ export function TopBar({ atelier = false }: { atelier?: boolean } = {}) {
       </div>
 
       {/* Op een telefoon alleen temperatuur + icoon (zonder conditietekst). */}
-      <div>
-        <WeatherChip atelier={atelier} />
-      </div>
+      {!hideWeather && <div><WeatherChip atelier={atelier} /></div>}
     </div>
   );
 }

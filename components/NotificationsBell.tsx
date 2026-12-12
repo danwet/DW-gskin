@@ -85,7 +85,7 @@ export function NotificationsBell({
   onMarkAllNewRead?: () => void;
 }) {
   const { settings } = useApp();
-  const atelier = settings.skin === "dashboard";
+  const atelier = settings.skin !== "cards";
   const ongelezen = new Set(ongelezenIds);
   const [open, setOpen] = useState(false);
   // Op een telefoon opent het belletje een eigen pagina van rechts; op een

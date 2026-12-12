@@ -109,7 +109,8 @@ export type ThemeChoice = "system" | "light" | "dark";
 export type UnitChoice = "c" | "f";
 export type SidebarMode = "pinned" | "floating";
 export type Settings = {
-  skin: "cards" | "dashboard";
+  lokaleEngine: import("./agent/lokaal-vooruitzicht").Engine;
+  skin: "cards" | "dashboard" | "gskin2";
   /** Toon of verberg de sectie Weggewerkt in de rechterkolom. */
   toonWeggewerkt: boolean;
   /** Volledige naam die als afzender in e-mails meegaat. */
@@ -122,6 +123,11 @@ export type Settings = {
   sidebarMode: SidebarMode;
   /** Tekstzoom in procenten (80–120); alleen tekst, niet de knoppen of de balk. */
   zoom: number;
+  /** Thuis: Hue-brug (IP) en de application key uit de Hue-app. */
+  hueBrug: string;
+  hueSleutel: string;
+  /** Sonos-kamer waarmee de Thuis-bediening praat. */
+  sonosKamer: string;
 };
 
 export type WeatherNow = {

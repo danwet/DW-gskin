@@ -6,6 +6,8 @@ import type { PurchaseInfo } from "./types";
 import type { InboundMessage, MailAssessment, ShipmentInfo } from "./types";
 import { detectUnsubscribe } from "./unsubscribe";
 import { deadlineUitBerichten, TERMIJN_VERSION } from "./deadline-termijn";
+import { tijdslotUur, meldtMislukteBetaling } from "./mail-voorkeur";
+import { meldtIncasso, incassoDatum } from "./incasso";
 import { normaliseerStatus } from "../zendingsstatus";
 import { extractLogoUrl } from "../gmail/logo";
 import { detectShipment } from "./shipment";
@@ -418,6 +420,12 @@ export function buildAssessment(
       ? draft.invoice.amount
       : undefined;
 
+  // Een automatische incasso is geen te betalen factuur. Herstel dat hier ook
+  // wanneer het model hem als factuur zag, zodat de opgeslagen rij klopt.
+  const incassoBron = [draft.invoice?.paymentAdvice ?? "", latest.subject ?? "", latest.body ?? "", latest.snippet ?? ""].join("\n");
+  const incassoVlag = meldtIncasso(incassoBron);
+  const incassoDag = incassoVlag ? incassoDatum(incassoBron) ?? draft.invoice?.dueDate ?? undefined : undefined;
+
   let invoice = draft.invoice
     ? {
         supplier: draft.invoice.supplier || counterparty.from || undefined,
@@ -428,7 +436,7 @@ export function buildAssessment(
         amount: closing ?? outstanding ?? attachmentAmount ?? singleTotal ?? modelAmount ?? bodyAmount ?? undefined,
         currency: draft.invoice.currency || undefined,
         iban: draft.invoice.iban || attachmentIban || undefined,
-        dueDate: draft.invoice.dueDate ?? (attachmentText ? dueDateFromInvoiceText(attachmentText) : null) ?? undefined,
+        dueDate: incassoDag ?? draft.invoice.dueDate ?? (attachmentText ? dueDateFromInvoiceText(attachmentText) : null) ?? undefined,
         paymentStatus: draft.invoice.paymentStatus,
         paymentAdvice: draft.invoice.paymentAdvice || undefined,
         unreadAttachment: draft.invoice.unreadAttachment || undefined,
@@ -444,6 +452,9 @@ export function buildAssessment(
         possible: draft.possibleConsequence ?? undefined,
       }
     : undefined;
+  const actieVerwacht = draft.classification === "action_needed" || draft.classification === "reply_needed";
+  const explicieteDeadline = (!invoice && actieVerwacht ? deadlineUitBerichten(conversation) : undefined) ?? draft.deadline;
+  const paymentFailed = meldtMislukteBetaling(latest.subject, latest.body || latest.snippet);
   return {
     mailbox,
     conversationId: conversationKey(latest),
@@ -451,18 +462,21 @@ export function buildAssessment(
     from: counterparty.from,
     fromEmail: counterparty.fromEmail,
     link: latest.link,
-    classification: draft.classification,
+    classification: incassoVlag ? "waiting" : draft.classification,
+    tijdslotUur: draft.classification === "reply_needed"
+      ? tijdslotUur(latest.subject + "\n" + (latest.body || latest.snippet)) : undefined,
     category: draft.category,
     shortSubject: draft.shortSubject,
     shortSubjectVersion: draft.shortSubject ? SHORT_SUBJECT_VERSION : undefined,
     viaModel: draft.viaModel ?? false,
     // Een factuur volgt de uiterste betaaldatum, niet het bedrag en niet het
     // model: ver weg is 'mag', dichtbij (of onbekend) is 'moet'.
-    tier:
-      invoice && invoice.paymentStatus
+    tier: incassoVlag
+      ? "mag"
+      : invoice && invoice.paymentStatus
         ? (invoiceTier(invoice as InvoiceAssessment) ?? draft.tier)
         : draft.tier,
-    nextAction: withInvoiceAmount(
+    nextAction: incassoVlag ? "Incasso" : withInvoiceAmount(
       // 'Geen actie' kan niet samengaan met werk dat bij jou ligt.
       normalizeNextAction(
         geenActie(draft.nextAction) && draft.classification !== "info" && draft.classification !== "waiting"
@@ -479,16 +493,13 @@ export function buildAssessment(
     // drie dagen in plaats van een verzonnen datum. Zo blijft de pil eerlijk:
     // "over 3 dagen" en de datum eronder wijzen dezelfde kant op.
     deadlineVersion: TERMIJN_VERSION,
-    deadline:
-      // Een termijn als "in 6 dagen" is betrouwbaarder dan het model: reken die
-      // zelf om vanaf de ontvangstdatum (alleen bij mail met een actie).
-      (!invoice && (draft.classification === "action_needed" || draft.classification === "reply_needed")
-        ? deadlineUitBerichten(conversation)
-        : undefined) ??
-      draft.deadline ??
-      (draft.classification === "action_needed" || draft.classification === "reply_needed"
-        ? adviesDeadline(latest.receivedAt)
-        : undefined),
+    deadline: incassoVlag ? undefined : explicieteDeadline ?? (actieVerwacht ? adviesDeadline(latest.receivedAt) : undefined),
+    deadlineIsEstimate: incassoVlag ? undefined : !explicieteDeadline && actieVerwacht || undefined,
+    incasso: incassoVlag || undefined,
+    incassoDate: incassoDag,
+    relevantUntil: /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?$/.test(draft.relevantUntil ?? "")
+      ? draft.relevantUntil : undefined,
+    paymentFailed: paymentFailed || undefined,
     consequence,
     impact: draft.impact ?? undefined,
     invoice,
@@ -520,7 +531,7 @@ export function buildAssessment(
     shipment: mergeShipment(draft.shipment, detectShipment(latest)),
     // Iets dat gekocht is hoort bij Bestellingen, niet bij de losse berichten.
     purchase: purchaseFromDraft(draft.purchase, counterparty.from || latest.from, invoiceText),
-    payment: detectPayment(latest) ?? undefined,
+    payment: paymentFailed ? undefined : detectPayment(latest) ?? undefined,
     // Geen gesprekskopie in de kaart: die werd nergens gelezen en kostte 230 KB
     // in het statusdocument. De berichten staan in dw_gmail_messages.
   };

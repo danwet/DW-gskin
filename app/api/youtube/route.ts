@@ -1,0 +1,96 @@
+import { randomBytes } from "node:crypto";
+import { cookies } from "next/headers";
+import { z } from "zod/v4";
+import { sessionUser, unauthorized } from "@/lib/api-auth";
+import { decryptSecret, encryptSecret } from "@/lib/token-crypto";
+import { refreshGoogleAccessToken } from "@/lib/google-token";
+import { supabaseReadJson, supabaseWriteJson } from "@/lib/supabase/kv";
+import { abonnementen, mediaVideos } from "@/lib/youtube";
+import { leegProfiel, verdeel, type Kijkmodus, type Kijkprofiel } from "@/lib/youtube-leren";
+
+const scope="https://www.googleapis.com/auth/youtube.readonly";
+const cookie="gskin_youtube_state";
+const sleutel=(id:string)=>"youtube:"+id;
+const keuze=z.array(z.string().regex(/^UC[\w-]{22}$/)).max(50);
+const verbinding=z.object({token:z.string(),kanaal:z.string(),handmatig:z.boolean().optional(),keuze});
+const fout=(error:string)=>Response.json({error},{status:503});
+
+async function lees(id:string) {
+  const doc=await supabaseReadJson("dw_user_state","user_id",sleutel(id));
+  if(!doc.ok) throw Error();
+  return doc.value && Object.keys(doc.value).length ? verbinding.parse(doc.value) : null;
+}
+
+export async function GET(req:Request) {
+  const user=await sessionUser();
+  if(!user) return unauthorized();
+  const url=new URL(req.url);
+  const params=url.searchParams;
+  const redirect_uri=url.origin+"/api/youtube";
+  const client_id=process.env.AUTH_GOOGLE_ID;
+  const client_secret=process.env.AUTH_GOOGLE_SECRET;
+  const terug=(status:string)=>Response.redirect(url.origin+"/?youtube="+status,303);
+  if(params.has("connect")) {
+    if(!client_id || !client_secret) return terug("error");
+    const state=randomBytes(24).toString("base64url");
+    (await cookies()).set(cookie,user.id+":"+state,{httpOnly:true,sameSite:"lax",secure:url.protocol==="https:",maxAge:600,path:"/api/youtube"});
+    const query=new URLSearchParams({client_id,redirect_uri,scope,state,response_type:"code",access_type:"offline",prompt:"select_account consent",include_granted_scopes:"false"});
+    return Response.redirect("https://accounts.google.com/o/oauth2/v2/auth?"+query,303);
+  }
+  if(params.has("code") || params.has("error")) {
+    const jar=await cookies();
+    const code=params.get("code");
+    if(!code || !client_id || !client_secret || !params.get("state") ||
+        jar.get(cookie)?.value!==user.id+":"+params.get("state")) return terug("error");
+    jar.set(cookie,"",{maxAge:0,path:"/api/youtube"});
+    try {
+      const r=await fetch("https://oauth2.googleapis.com/token",{method:"POST",
+        body:new URLSearchParams({client_id,client_secret,redirect_uri,code,grant_type:"authorization_code"})});
+      const t=await r.json();
+      if(!r.ok || !t.refresh_token || t.scope!==scope) return terug("error");
+      const res=await fetch("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",
+        {headers:{Authorization:"Bearer "+t.access_token},cache:"no-store"});
+      const kanaal=(await res.json()).items?.[0];
+      if(!res.ok || !kanaal?.id) return terug("api");
+      const oud=await lees(user.id);
+      const data={token:encryptSecret(t.refresh_token),kanaal:kanaal.id,handmatig:oud?.kanaal===kanaal.id && !!oud?.handmatig,keuze:oud && oud.kanaal===kanaal.id?oud.keuze:[]};
+      return terug(await supabaseWriteJson("dw_user_state","user_id",sleutel(user.id),data)?"ok":"error");
+    } catch {return terug("error")}
+  }
+  try {
+    const data=await lees(user.id);
+    const videos=params.has("videos");
+    if(!data || (videos && data.handmatig && !data.keuze.length)) return Response.json(videos?[]:{gekoppeld:false});
+    const token=await refreshGoogleAccessToken(decryptSecret(data.token));
+    if(!token) return fout("Koppel YouTube opnieuw via Account.");
+    // Video's ordenen op wat Daniel vaker afkijkt (kanalen en onderwerpen).
+    const kijkdoc=videos ? await supabaseReadJson("dw_user_state","user_id","youtube-kijkgedrag:"+user.id) : {ok:false as const};
+    const kijkprofiel=videos && kijkdoc.ok && kijkdoc.value && typeof kijkdoc.value==="object"
+      ? (kijkdoc.value as Kijkprofiel) : leegProfiel;
+    const bekeken = new Set(Object.keys(kijkprofiel.gekeken ?? {}));
+    const modus: Kijkmodus = params.get("modus") === "focus" ? "focus" : "standaard";
+    const resultaat=videos ? verdeel(await mediaVideos(token.access_token,data.keuze,data.handmatig),kijkprofiel,modus)
+        .sort((a,b)=>Number(bekeken.has(a.youtube??""))-Number(bekeken.has(b.youtube??""))) :
+      {gekoppeld:true,automatisch:!data.handmatig && !data.keuze.length,keuze:data.keuze,kanalen:await abonnementen(token.access_token)};
+    return Response.json(resultaat,{headers:{"Cache-Control":"private, no-store"}});
+  } catch {return fout("YouTube kon niet worden geladen. Controleer de koppeling en YouTube Data API v3.")}
+}
+
+export async function PUT(req:Request) {
+  const user=await sessionUser();
+  if(!user) return unauthorized();
+  if(req.headers.get("x-gskin-actie")!=="youtube") return unauthorized();
+  const body=await req.json().catch(()=>null);
+  try {
+    const data=await lees(user.id);
+    if(!data) return fout("Koppel YouTube eerst.");
+    if(body?.ontkoppel!==true) {
+      const ids=keuze.safeParse(body?.keuze);
+      if(!ids.success) return Response.json({error:"Kies maximaal 50 kanalen."},{status:400});
+      data.handmatig=true;
+      data.keuze=[...new Set(ids.data)];
+    }
+    const ok=await supabaseWriteJson("dw_user_state","user_id",sleutel(user.id),body.ontkoppel===true?{}:data);
+    return ok?Response.json({ok}):fout("Opslaan mislukt.");
+  } catch {return fout("Opslaan mislukt.")}
+}

@@ -1,0 +1,170 @@
+"use client";
+
+import {useEffect,useRef,useState} from "react";
+import {Play} from "lucide-react";
+import {useApp} from "./AppProvider";
+import {broncacheSleutel,wisBroncache} from "@/lib/broncache";
+
+const knop="glass-chip focus-ring inline-flex px-4 py-2 text-sm";
+type Kanaal={id:string;naam:string};
+
+export function YouTubeAccount(){
+  const {account}=useApp();
+  const [kanalen,zet]=useState<Kanaal[]|null>(null);
+  const [keuze,kies]=useState<string[]>([]);
+  const [status,meld]=useState("Abonnementen laden…");
+  const [bezig,start]=useState(false);
+  const [zoek,filter]=useState("");
+  useEffect(()=>{
+    const c=new AbortController();
+    fetch("/api/youtube",{signal:c.signal,cache:"no-store"}).then(async r=>{
+      const data=await r.json();
+      if(c.signal.aborted) return;
+      zet(data.gekoppeld?data.kanalen:null);
+      kies(data.keuze??[]);
+      meld(data.error??(data.automatisch?"Media toont automatisch video’s van maximaal tien door YouTube gerangschikte abonnementen totdat je een eigen selectie opslaat.":""));
+    }).catch(()=>{if(!c.signal.aborted) meld("Abonnementen niet beschikbaar.")});
+    return ()=>c.abort();
+  },[]);
+  async function bewaar(ontkoppel:boolean){
+    start(true);
+    try {
+      const r=await fetch("/api/youtube",{method:"PUT",headers:{"Content-Type":"application/json","x-gskin-actie":"youtube"},
+        body:JSON.stringify({keuze,ontkoppel})});
+      if(!r.ok) {meld((await r.json()).error);return}
+      if(ontkoppel){zet(null);kies([])}
+      wisBroncache(broncacheSleutel("Media",account?.email));
+      wisBroncache(broncacheSleutel("Media",account?.email,"standaard"));
+      wisBroncache(broncacheSleutel("Media",account?.email,"focus"));
+      meld(ontkoppel?"YouTube losgekoppeld.":"Je keuze is opgeslagen.");
+    } catch {meld("Opslaan mislukt.")}
+    finally {start(false)}
+  }
+  return <section className="space-y-4 text-sm">
+    <p>Kies welke abonnementen in Media verschijnen. Gskin vraagt alleen leestoegang tot YouTube.</p>
+    <a className={knop} href="/api/youtube?connect=1">{kanalen?"Ander kanaal koppelen":"YouTube koppelen"}</a>
+    {kanalen && <>
+      <input type="search" className="focus-ring block w-full rounded-lg border border-[var(--line)] p-2" placeholder="Zoek abonnement" aria-label="Zoek abonnement" value={zoek} onChange={e=>filter(e.target.value)}/>
+      <div className="max-h-[42vh] overflow-auto">
+        {!kanalen.length && <p>Dit kanaal heeft geen abonnementen.</p>}
+        {kanalen.filter(k=>k.naam.toLowerCase().includes(zoek.toLowerCase())).map(k=>
+          <label key={k.id} className="flex items-center gap-3 border-b border-[var(--line)] py-2">
+            <input type="checkbox" checked={keuze.includes(k.id)} disabled={bezig || (keuze.length>=50 && !keuze.includes(k.id))}
+              onChange={e=>kies(e.target.checked?[...keuze,k.id]:keuze.filter(id=>id!==k.id))}/>{k.naam}
+          </label>)}
+      </div>
+      <div className="flex flex-wrap gap-2"><button disabled={bezig} className={knop} onClick={()=>bewaar(false)}>Opslaan · {keuze.length}/50</button>
+        <button disabled={bezig} className={knop} onClick={()=>bewaar(true)}>Ontkoppelen</button></div>
+    </>}
+    <p role="status">{status}</p>
+  </section>;
+}
+
+type PiP={requestWindow:(opt:{width:number;height:number})=>Promise<Window>};
+
+export function Video({id,titel,kanaal=""}:{id:string;titel:string;kanaal?:string}){
+  const speler=useRef<HTMLIFrameElement>(null);
+  const tijd=useRef(0);
+  // Focus leert pas van een video als je hem echt langer dan 30 seconden hebt
+  // afgespeeld. Een misklik of korte autoplay mag het algoritme niet bijsturen.
+  const kijk=useRef({gestart:false,volledig:false});
+  const gespeeld=useRef(0);                 // ms daadwerkelijk afgespeeld
+  const speeltSinds=useRef<number|null>(null); // start van het huidige speelsegment
+  const gespeeldNu=()=>gespeeld.current+(speeltSinds.current!=null?Date.now()-speeltSinds.current:0);
+  const stoptSegment=()=>{
+    if(speeltSinds.current!=null){gespeeld.current+=Date.now()-speeltSinds.current;speeltSinds.current=null;}
+  };
+  const meldKijk=(volledig:boolean)=>{
+    if(gespeeldNu()<=30_000) return;
+    if(volledig?kijk.current.volledig:kijk.current.gestart) return;
+    if(volledig) kijk.current.volledig=true;
+    kijk.current.gestart=true;
+    void fetch("/api/youtube/kijkgedrag",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({videoId:id,titel,kanaal,volledig})}).catch(()=>undefined);
+  };
+  const [melding,meld]=useState("");
+  const [gestart,startVideo]=useState(false);
+  const [extern,zetExtern]=useState(false);
+  const oorsprong="https://www.youtube-nocookie.com";
+  const bron=oorsprong+"/embed/"+id+"?playsinline=1&enablejsapi=1&origin="+encodeURIComponent(window.location.origin);
+  useEffect(()=>{
+    function info(e:MessageEvent){
+      if(e.origin!==oorsprong || e.source!==speler.current?.contentWindow) return;
+      try{
+        const info=JSON.parse(e.data)?.info;
+        const t=info?.currentTime;
+        if(Number.isFinite(t)) tijd.current=Math.floor(t);
+        const staat=info?.playerState;
+        if(staat===1){
+          if(speeltSinds.current==null) speeltSinds.current=Date.now();
+        } else if(staat===2 || staat===3 || staat===0){
+          stoptSegment();
+          meldKijk(staat===0);
+        }
+      }catch{}
+    }
+    window.addEventListener("message",info);
+    return ()=>window.removeEventListener("message",info);
+  },[]);
+  // Tijdens het afspelen de 30-secondendrempel blijven controleren, en bij
+  // unmount (tabwissel) de teller afronden.
+  useEffect(()=>{
+    const timer=window.setInterval(()=>{ if(speeltSinds.current!=null) meldKijk(false); },3000);
+    return ()=>{ window.clearInterval(timer); stoptSegment(); meldKijk(false); };
+  },[]);
+  async function los(){
+    try {
+      // De pop-out leert zelf verder; stop de teller hier zodat de tijd in het
+      // pop-outvenster niet dubbel bij deze tegel wordt opgeteld.
+      stoptSegment();
+      const pip=(window as Window & {documentPictureInPicture?:PiP}).documentPictureInPicture;
+      const venster=pip?await pip.requestWindow({width:480,height:270}):window.open("","_blank","popup,width=560,height=315");
+      if(!venster) throw Error();
+      const doc=venster.document;
+      doc.title=titel;
+      doc.body.style.cssText="margin:0;background:#000";
+      const frame=doc.createElement("iframe");
+      frame.title=titel;
+      frame.allow="autoplay; encrypted-media; picture-in-picture; fullscreen";
+      frame.style.cssText="display:block;width:100vw;height:100vh;border:0";
+      frame.src=new URL("/api/youtube/player?"+new URLSearchParams({id,start:String(tijd.current),titel,kanaal}),window.location.origin).href;
+      doc.body.append(frame);
+      startVideo(false);
+      zetExtern(true);
+      venster.addEventListener("pagehide",()=>zetExtern(false),{once:true});
+    } catch {meld("Sta pop-ups toe of gebruik beeld-in-beeld in de videospeler.")}
+  }
+  // Bij het wisselen van tabblad (bijv. naar Nieuws) blijft de video spelen
+  // in de pop-out, in plaats van te stoppen doordat de tegel unmount.
+  const externRef = useRef(extern);
+  externRef.current = extern;
+  useEffect(() => {
+    const popout = () => {
+      if (gestart && !externRef.current) void los();
+    };
+    window.addEventListener("gskin2:video-popout", popout);
+    return () => window.removeEventListener("gskin2:video-popout", popout);
+  });
+  return <div className="space-y-2">
+    {extern?<p>Video geopend in een apart venster.</p>:<>
+      {!gestart ? <button type="button" className="focus-ring relative block aspect-video w-full overflow-hidden rounded-lg bg-black"
+        aria-label={"Speel af: "+titel} onClick={()=>startVideo(true)}>
+        <img src={"https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"} alt="" referrerPolicy="no-referrer"
+          style={{width:"100%",height:"100%",objectFit:"cover",margin:0}}/>
+        <span className="absolute inset-0 grid place-items-center">
+          <span className="grid size-14 place-items-center rounded-full bg-black/65 text-white">
+            <Play size={24} fill="currentColor" aria-hidden/>
+          </span>
+        </span>
+      </button> : <iframe ref={speler} title={titel} src={bron+"&autoplay=1"} className="aspect-video w-full min-h-[200px]" allowFullScreen
+        allow="autoplay; encrypted-media; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin"
+        onLoad={()=>{
+          const raam=speler.current?.contentWindow;
+          raam?.postMessage(JSON.stringify({event:"listening",id:1}),oorsprong);
+          raam?.postMessage(JSON.stringify({event:"command",func:"addEventListener",args:["onStateChange"]}),oorsprong);
+        }}/> }
+      <button className={knop} onClick={los}>Pop-out ↗</button>
+    </>}
+    {melding && <p role="status">{melding}</p>}
+  </div>;
+}

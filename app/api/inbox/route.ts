@@ -1,3 +1,6 @@
+import { leesMailGeheugen } from "@/lib/agent/mail-geheugen";
+import { pasMailGeheugenToe, type MailGeheugen } from "@/lib/agent/mail-voorkeur";
+import { normaliseerIncasso } from "@/lib/agent/incasso";
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import {
   markArchivedByAgent,
@@ -46,7 +49,7 @@ export async function GET() {
   try {
     // Everything independent of the source is fetched in parallel: this route
     // is on the critical path of the first paint.
-    const [config, connection, stateDoc, progress] = await Promise.all([
+    const [config, connection, stateDoc, progress, geheugen] = await Promise.all([
       loadAgentConfig(),
       resolveGmailConnection(user.id, user.email).catch(() => null),
       readStateOnce(),
@@ -59,8 +62,14 @@ export async function GET() {
         pending: 0,
         lastError: null,
       })),
+      leesMailGeheugen(user.id).catch((): MailGeheugen => ({ voorkeuren: [], correcties: {} })),
     ]);
     const meta = stateDoc.meta;
+    const bevestigdeVoorbeelden = stateDoc.assessments.filter(item =>
+      (item.handledAt || item.archivedAt || item.savedAt) &&
+      Object.hasOwn(geheugen.correcties, item.conversationId) &&
+      geheugen.correcties[item.conversationId].bericht === item.sourceMessageId,
+    ).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
 
     const connectionUsable = connection?.status === "connected";
     const legacyGmail = gmailConfigured(config);
@@ -163,7 +172,7 @@ export async function GET() {
       }
 
       return Response.json({
-        items: metTegenpartij,
+        items: metTegenpartij.map(item => normaliseerIncasso(pasMailGeheugenToe(item, geheugen, bevestigdeVoorbeelden))),
         verwijderd: await readDeletedMails().catch(() => []),
         pending: [],
         progress,
@@ -182,7 +191,7 @@ export async function GET() {
     const latestMeta = meta;
     // Test data only: anything assessed from a linked Gmail account stays out.
     const rawItems = stateDoc.assessments.filter((item) => item.mailbox !== "gmail");
-    const items = rawItems;
+    const items = rawItems.map(item => normaliseerIncasso(pasMailGeheugenToe(item, geheugen)));
     return Response.json({
       items,
       verwijderd: await readDeletedMails().catch(() => []),
@@ -248,10 +257,12 @@ export async function POST(request: Request) {
     }
     // Hand the counters back with the mutation so the panel updates at once
     // instead of waiting for the next full load.
-    const meta = await readMeta().catch(() => null);
+    const [meta, geheugen] = await Promise.all([
+      readMeta().catch(() => null), leesMailGeheugen(user.id).catch(() => null),
+    ]);
     // Andere apparaten met dezelfde inbox laten verversen.
     void meldInboxWijziging();
-    return Response.json({ ok: true, item, meta: meta ?? undefined });
+    return Response.json({ ok: true, item: item && geheugen ? pasMailGeheugenToe(item, geheugen) : item, meta: meta ?? undefined });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Actie mislukt.";
     return Response.json({ error: message }, { status: 503 });

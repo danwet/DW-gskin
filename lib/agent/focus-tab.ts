@@ -19,6 +19,12 @@ export function cardTier(item: MailAssessment, nowMs: number): "urgent" | "later
   if (item.snoozedUntil && Date.parse(item.snoozedUntil) > nowMs) {
     return item.snoozedTier ?? "later";
   }
+  if (item.focusCorrectie) {
+    return item.focusCorrectie === "moet" ? "urgent" : item.focusCorrectie === "mag" ? "later" : "info";
+  }
+  // Een automatische incasso is nooit een te betalen factuur: hij vraagt niets
+  // en hoort dus niet in "Moet". Hij blijft zichtbaar in "Mag".
+  if (item.incasso) return "later";
   // Een openstaande factuur volgt zijn uiterste betaaldatum: dichtbij is nu,
   // ver weg mag wachten. Zo werkt het ook voor kaarten van vóór deze regel.
   if (invoiceTier(item.invoice, nowMs)) return invoiceTier(item.invoice, nowMs) === "moet" ? "urgent" : "later";

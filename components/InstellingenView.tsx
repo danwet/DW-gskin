@@ -6,6 +6,11 @@ import { Modal } from "@/components/kit/modal";
 import { NavIcon, type NavIconNaam } from "@/components/nav-iconen";
 import { PAGINA_VAK } from "@/lib/page-layout";
 import { useApp } from "./AppProvider";
+import { engines, type Engine } from "@/lib/agent/lokaal-vooruitzicht";
+import { YouTubeAccount } from "./YouTube";
+import { BronnenBeheer } from "./Nieuwsbronnen";
+import { ProfielKeuzes } from "./Voorkeurenprofiel";
+import { MailVoorkeuren } from "./MailGeheugen";
 import { VerwerkteLijst } from "./HandledView";
 import { AgentView } from "./AgentView";
 import { VerifiedBadge } from "./VerifiedBadge";
@@ -64,10 +69,13 @@ type Pagina =
   | { id: "account" }
   | { id: "gmail" }
   | { id: "gmail-koppeling" }
+  | { id: "youtube" }
   | { id: "taken" }
   | { id: "handtekening" }
   | { id: "weergave" }
   | { id: "weergave-keuze" }
+  | { id: "lokale-engine" }
+  | { id: "nieuwsbronnen" }
   | { id: "skin-keuze" }
   | { id: "weggewerkt-keuze" }
   | { id: "temperatuur-keuze" }
@@ -77,7 +85,10 @@ type Pagina =
   | { id: "status" }
   | { id: "status-metric"; metric: string }
   | { id: "verwerkt" }
+  | { id: "voorkeuren" }
+  | { id: "mail-geheugen" }
   | { id: "triage" }
+  | { id: "thuis" }
   | { id: "zoom" };
 
 const PROVIDER_OPTIONS: { id: string; label: string }[] = [
@@ -441,11 +452,14 @@ export function InstellingenView() {
     account: "Account",
     gmail: "Gmail",
     "gmail-koppeling": "Gmail",
+    youtube: "YouTube",
     taken: "Google Tasks",
     handtekening: "Handtekening",
+    nieuwsbronnen: "Nieuwsbronnen",
     weergave: "Weergave",
     "weergave-keuze": "Thema",
     "skin-keuze": "Skin",
+    "lokale-engine": "Lokale AI",
     "weggewerkt-keuze": "Weggewerkt",
     "temperatuur-keuze": "Temperatuur",
     "weerlocatie-keuze": "Weerlocatie",
@@ -453,7 +467,10 @@ export function InstellingenView() {
     "provider-keuze": "Provider",
     status: "Status",
     verwerkt: "Verwerkt",
+    voorkeuren: "Voorkeuren",
+    "mail-geheugen": "Mailgeheugen",
     triage: "Mail Triage",
+    thuis: "Thuis",
     zoom: "Tekst zoom",
   };
 
@@ -483,10 +500,13 @@ export function InstellingenView() {
                   onClick={() => duw({ id: "taken" })}
                   waardePast
                 />
+                <Rij label="YouTube" waarde="Abonnementen" onClick={()=>duw({id:"youtube"})}/>
               </Kaart>
             </div>
           </Scherm>
         );
+      case "youtube":
+        return <Scherm titel="YouTube" onTerug={terug}><YouTubeAccount/></Scherm>;
       case "taken":
         return (
           <Scherm titel="Google Tasks" onTerug={terug}>
@@ -602,6 +622,33 @@ export function InstellingenView() {
             </p>
           </Scherm>
         );
+      case "nieuwsbronnen":
+        return <Scherm titel="Nieuwsbronnen" onTerug={terug}><BronnenBeheer/></Scherm>;
+      case "thuis":
+        return (
+          <Scherm titel="Thuis" onTerug={terug}>
+            <Kaart>
+              <div className="space-y-4 px-4 py-4">
+                <Field label="Hue-brug (IP)">
+                  <input value={settings.hueBrug} onChange={(event) => updateSettings({ hueBrug: event.target.value })}
+                    placeholder="192.168.1.20" autoComplete="off" inputMode="decimal" className={inputClass}/>
+                </Field>
+                <Field label="Hue application key">
+                  <input type="password" value={settings.hueSleutel} onChange={(event) => updateSettings({ hueSleutel: event.target.value })}
+                    placeholder="Maak hem aan in de Hue-app" autoComplete="off" className={inputClass}/>
+                </Field>
+                <Field label="Sonos-kamer">
+                  <input value={settings.sonosKamer} onChange={(event) => updateSettings({ sonosKamer: event.target.value })}
+                    placeholder="Woonkamer" autoComplete="off" className={inputClass}/>
+                </Field>
+                <p className="text-[12px] leading-relaxed text-[var(--muted)]">
+                  De Hue application key maak je eenmalig in de Hue-app (Instellingen → Slimme apparaten → Hue Bridge → Apparaten).
+                  Sonos heeft lokaal geen sleutel nodig; de kamer moet precies zo heten als in de Sonos-app.
+                </p>
+              </div>
+            </Kaart>
+          </Scherm>
+        );
       case "weergave":
         return (
           <Scherm titel="Weergave" onTerug={terug}>
@@ -613,9 +660,13 @@ export function InstellingenView() {
               />
               <Rij
                 label="Skin"
-                waarde={settings.skin === "dashboard" ? "Atelier" : "Cards"}
+                waarde={settings.skin === "gskin2" ? "Gskin 2.0" : settings.skin === "dashboard" ? "Atelier" : "Cards"}
                 onClick={() => duw({ id: "skin-keuze" })}
               />
+              {settings.skin === "gskin2" && (
+                <Rij label="Vooruitblik op dit apparaat" waarde={engines[settings.lokaleEngine]}
+                  onClick={() => duw({ id: "lokale-engine" })} />
+              )}
               <Rij
                 label="Weggewerkt"
                 waarde={settings.toonWeggewerkt ? "Toon" : "Verberg"}
@@ -646,13 +697,27 @@ export function InstellingenView() {
             </Kaart>
           </Scherm>
         );
+      case "lokale-engine":
+        return (
+          <Scherm titel="Lokale AI" onTerug={terug}>
+            <Kaart>
+              {(Object.keys(engines) as Engine[]).map(engine => (
+                <KeuzeRij key={engine} label={engines[engine]} gekozen={settings.lokaleEngine === engine}
+                  onClick={() => updateSettings({ lokaleEngine: engine })} />
+              ))}
+            </Kaart>
+            <p className="mt-3 text-[12px] text-[var(--muted)]">
+              Start de gekozen server op deze Mac. Als die niet bereikbaar is, gebruikt Vooruitblik de bestaande regels.
+            </p>
+          </Scherm>
+        );
       case "skin-keuze":
         return (
           <Scherm titel="Skin" onTerug={terug}>
             <Kaart>
               <KeuzeRij
                 label="Cards"
-                gekozen={settings.skin !== "dashboard"}
+                gekozen={settings.skin === "cards"}
                 onClick={() => {
                   hervatNaSkin = { id: "skin-keuze" };
                   updateSettings({ skin: "cards" });
@@ -664,6 +729,14 @@ export function InstellingenView() {
                 onClick={() => {
                   hervatNaSkin = { id: "skin-keuze" };
                   updateSettings({ skin: "dashboard" });
+                }}
+              />
+              <KeuzeRij
+                label="Gskin 2.0"
+                gekozen={settings.skin === "gskin2"}
+                onClick={() => {
+                  hervatNaSkin = { id: "skin-keuze" };
+                  updateSettings({ skin: "gskin2" });
                 }}
               />
             </Kaart>
@@ -836,6 +909,7 @@ export function InstellingenView() {
             <div className="mt-4">
               <Kaart>
                 <MenuRij icoon="done" label="Verwerkt" onClick={() => duw({ id: "verwerkt" })} />
+                <MenuRij icoon="done" label="Mailgeheugen" onClick={() => duw({ id: "mail-geheugen" })} />
               </Kaart>
             </div>
           </Scherm>
@@ -886,6 +960,10 @@ export function InstellingenView() {
           </Scherm>
         );
       }
+      case "voorkeuren":
+        return <Scherm titel="Voorkeuren" onTerug={terug}><Kaart><ProfielKeuzes /></Kaart></Scherm>;
+      case "mail-geheugen":
+        return <Scherm titel="Mailgeheugen" onTerug={terug}><MailVoorkeuren /><Kaart><MenuRij icoon="done" label="Voorkeuren" onClick={() => duw({ id: "voorkeuren" })} /></Kaart></Scherm>;
       case "verwerkt":
         return (
           <Scherm titel="Verwerkt" onTerug={terug} zonderKopMarge>
@@ -959,6 +1037,9 @@ export function InstellingenView() {
         <Kaart>
           <MenuRij icoon="user" label="Account" onClick={() => duw({ id: "account" })} />
           <MenuRij icoon="display" label="Weergave" onClick={() => duw({ id: "weergave" })} />
+          <MenuRij icoon="display" label="Nieuwsbronnen" onClick={() => duw({ id: "nieuwsbronnen" })} />
+          <MenuRij icoon="display" label="Thuis" onClick={() => duw({ id: "thuis" })} />
+          <MenuRij icoon="done" label="Voorkeuren" onClick={() => duw({ id: "voorkeuren" })} />
           <MenuRij icoon="agent" label="Agents" onClick={() => duw({ id: "agents" })} />
           <MenuRij icoon="status" label="Status" onClick={() => duw({ id: "status" })} />
         </Kaart>

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { extractTextFromBuffer } from "../scan/extract";
+import { extractTextFromBuffer, isLeesbaarDocument } from "../scan/extract";
 
 import type { InboundMessage } from "../agent/types";
 
@@ -294,6 +294,29 @@ export function mapGmailMessage(data: unknown): InboundMessage | null {
   };
 }
 
+/** Bijlagen waarvan de agent de inhoud moet kunnen lezen: losse tekst en documenten. */
+function findLeesbareBijlagen(payload: unknown): { filename: string; mime: string; attachmentId?: string; data?: string }[] {
+  const gevonden: { filename: string; mime: string; attachmentId?: string; data?: string }[] = [];
+  const loop = (node: unknown) => {
+    if (!node || typeof node !== "object") return;
+    const deel = node as {
+      mimeType?: string;
+      filename?: string;
+      body?: { attachmentId?: string; data?: string; size?: number };
+      parts?: unknown[];
+    };
+    const mime = (deel.mimeType ?? "").toLowerCase().split(";")[0].trim();
+    const naam = deel.filename ?? "";
+    const leesbaar = mime.startsWith("text/") ? mime !== "text/html" : isLeesbaarDocument(mime, naam);
+    if (naam && leesbaar && (deel.body?.attachmentId || deel.body?.data)) {
+      gevonden.push({ filename: naam, mime, attachmentId: deel.body?.attachmentId, data: deel.body?.data });
+    }
+    for (const kind of deel.parts ?? []) loop(kind);
+  };
+  loop(payload);
+  return gevonden;
+}
+
 function base64UrlToBuffer(value: string): Buffer {
   return Buffer.from(value.replace(/-/g, "+").replace(/_/g, "/"), "base64");
 }
@@ -337,6 +360,15 @@ function findHtmlAttachmentId(payload: unknown): string {
   return "";
 }
 
+/** Haalt de bytes van een bijlage op; nodig voor pdf- en docx-inhoud. */
+async function fetchAttachmentBuffer(accessToken: string, messageId: string, attachmentId: string): Promise<Buffer | null> {
+  const url = `${GMAIL_API}/messages/${messageId}/attachments/${attachmentId}`;
+  const response = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (!response.ok) return null;
+  const data = (await response.json().catch(() => null)) as { data?: string } | null;
+  return data?.data ? base64UrlToBuffer(data.data) : null;
+}
+
 /** Haalt een deel op dat niet inline in het bericht zat. */
 async function fetchAttachmentData(accessToken: string, messageId: string, attachmentId: string): Promise<string> {
   const url = `${GMAIL_API}/messages/${messageId}/attachments/${attachmentId}`;
@@ -367,14 +399,33 @@ export async function fetchGmailMessage(accessToken: string, id: string): Promis
   }
   if (!mapped) return null;
 
-  // Invoice details live in the PDF, not in the mail text. A failing download
-  // or parse must never cost us the message itself.
+  // Bijlagen horen bij de beoordeling: de agent moet ook de inhoud van een
+  // pdf of tekstbestand kunnen lezen, niet alleen de mailtekst. Elke bijlage
+  // wordt apart gemarkeerd; een mislukte download kost nooit het bericht.
   try {
     for (const part of mapped.pdfAttachments ?? []) {
       const text = await pdfTextFromPayload(part, accessToken, id);
       if (text) {
-        mapped.body = `${mapped.body ?? ""}\n\n--- Factuurbijlage: ${part.filename} ---\n${text}`.trim();
-        break;
+        mapped.body = `${mapped.body ?? ""}\n\n--- Bijlage: ${part.filename} ---\n${text.slice(0, 6000)}`.trim();
+      }
+    }
+  } catch {
+    // keep the mail text we already have
+  }
+  try {
+    for (const deel of findLeesbareBijlagen((raw as { payload?: unknown } | null)?.payload)) {
+      const buffer = deel.data
+        ? base64UrlToBuffer(deel.data)
+        : deel.attachmentId
+          ? await fetchAttachmentBuffer(accessToken, id, deel.attachmentId).catch(() => null)
+          : null;
+      if (!buffer) continue;
+      const tekst =
+        deel.mime.startsWith("text/") && !isLeesbaarDocument(deel.mime, deel.filename)
+          ? buffer.toString("utf8")
+          : await extractTextFromBuffer(buffer, deel.mime, deel.filename);
+      if (tekst.trim()) {
+        mapped.body = `${mapped.body ?? ""}\n\n--- Bijlage: ${deel.filename} ---\n${tekst.trim().slice(0, 6000)}`.trim();
       }
     }
   } catch {

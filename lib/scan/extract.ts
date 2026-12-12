@@ -1,5 +1,6 @@
 import "server-only";
 
+import { inflateRawSync } from "zlib";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { isValidIban } from "../epc";
 import { isValidCalendarDate } from "./validate";
@@ -206,10 +207,77 @@ export async function extractPdfTextStrict(buffer: Buffer): Promise<string> {
   return text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
 }
 
-export async function extractTextFromBuffer(buffer: Buffer, mime: string): Promise<string> {
-  if (mime !== "application/pdf") return "";
+/** Leest één bestand uit een zip-archief (docx/odt) zonder externe dependency. */
+function zipInhoud(buffer: Buffer, doel: string): Buffer | null {
+  const eocd = buffer.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  if (eocd < 0) return null;
+  const aantal = buffer.readUInt16LE(eocd + 10);
+  let offset = buffer.readUInt32LE(eocd + 16);
+  for (let i = 0; i < aantal; i += 1) {
+    if (buffer.readUInt32LE(offset) !== 0x02014b50) return null;
+    const methode = buffer.readUInt16LE(offset + 10);
+    const gecomprimeerd = buffer.readUInt32LE(offset + 20);
+    const naamLengte = buffer.readUInt16LE(offset + 28);
+    const extraLengte = buffer.readUInt16LE(offset + 30);
+    const commentaarLengte = buffer.readUInt16LE(offset + 32);
+    const lokaleOffset = buffer.readUInt32LE(offset + 42);
+    const naam = buffer.subarray(offset + 46, offset + 46 + naamLengte).toString("utf8");
+    offset += 46 + naamLengte + extraLengte + commentaarLengte;
+    if (naam !== doel) continue;
+    if (buffer.readUInt32LE(lokaleOffset) !== 0x04034b50) return null;
+    const start =
+      lokaleOffset + 30 + buffer.readUInt16LE(lokaleOffset + 26) + buffer.readUInt16LE(lokaleOffset + 28);
+    const data = buffer.subarray(start, start + gecomprimeerd);
+    try {
+      return methode === 8 ? inflateRawSync(data) : Buffer.from(data);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function xmlNaarTekst(xml: string): string {
+  return xml
+    .replace(/<w:tab\b[^>]*\/>/g, "\t")
+    .replace(/<w:(br|cr)\b[^>]*\/>/g, "\n")
+    .replace(/<\/w:p>/g, "\n")
+    .replace(/<\/text:p>/g, "\n")
+    .replace(/<\/text:h>/g, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
+    .replace(/&amp;/g, "&")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n");
+}
+
+/** Tekst uit een Word- of ODT-document (de leesbare inhoud, geen opmaak). */
+export function extractDocxText(buffer: Buffer, mime: string): string {
+  const doel = mime.includes("opendocument") ? "content.xml" : "word/document.xml";
+  const xml = zipInhoud(buffer, doel)?.toString("utf8") ?? "";
+  return xml ? xmlNaarTekst(xml).trim() : "";
+}
+
+export function isLeesbaarDocument(mime: string, filename = ""): boolean {
+  return (
+    mime === "application/pdf" ||
+    /\.pdf$/i.test(filename) ||
+    /wordprocessingml|msword|opendocument\.text/i.test(mime) ||
+    /\.(docx|odt|doc)$/i.test(filename)
+  );
+}
+
+export async function extractTextFromBuffer(buffer: Buffer, mime: string, filename = ""): Promise<string> {
+  const soort = mime === "application/pdf" || /\.pdf$/i.test(filename) ? "pdf" : isLeesbaarDocument(mime, filename) ? "doc" : "";
+  if (!soort) return "";
   try {
-    return await extractPdfTextStrict(buffer);
+    const tekst = soort === "pdf" ? await extractPdfTextStrict(buffer) : extractDocxText(buffer, mime);
+    // eslint-disable-next-line no-control-regex
+    return tekst.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
   } catch {
     return "";
   }

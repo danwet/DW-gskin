@@ -15,6 +15,7 @@ import { LoopPreview } from "./LoopPreview";
 import { NewMailSheet } from "./NewMailSheet";
 import { PaymentModal } from "./PaymentModal";
 import { TopBar } from "./TopBar";
+import { WeatherChip } from "./WeatherChip";
 import { BrandMark } from "./BrandMark";
 import { MobieleMenuBar } from "./MobieleMenuBar";
 import { GearIcon, NavIcon, PanelIcon } from "./nav-iconen";
@@ -41,11 +42,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
   const pathname = usePathname();
   const { account, settings, updateSettings, syncProgress, settingsReady } = useApp();
+  const documentNaastWeer = settings.skin === "gskin2";
+  const [agendaKolom, zetAgendaKolom] = useState(false);
+  const [gskin2RailActionsTarget, zetGskin2RailActionsTarget] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const breedte = window.matchMedia("(min-width: 1024px)");
+    const meet = () => zetAgendaKolom(breedte.matches);
+    meet();
+    breedte.addEventListener("change", meet);
+    return () => breedte.removeEventListener("change", meet);
+  }, []);
+  const zonderBovenbalk = documentNaastWeer && agendaKolom;
+  useEffect(() => {
+    if (!documentNaastWeer || pathname !== "/" || !agendaKolom) {
+      zetGskin2RailActionsTarget(null);
+      return;
+    }
+    zetGskin2RailActionsTarget(document.querySelector<HTMLElement>("[data-gskin2-rail-actions]"));
+  }, [documentNaastWeer, pathname, agendaKolom]);
 
   // Een geïnstalleerde iPhone-app kan een kortere layoutviewport rapporteren
   // dan het scherm. Gebruik de schermmaat alleen in een schermvullend venster.
   useEffect(() => {
-    if (settings.skin !== "dashboard" || pathname !== "/") return;
+    if (settings.skin === "cards" || pathname !== "/") return;
     const standalone = matchMedia("(display-mode: standalone)");
     const root = document.documentElement;
     const measure = () => {
@@ -148,7 +167,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       document.documentElement.style.removeProperty("--kop-hoogte");
       document.documentElement.style.removeProperty("--atelier-topbalk");
     };
-  }, [pathname, settingsReady]);
+  }, [pathname, settingsReady, zonderBovenbalk]);
   /**
    * Op mobiel opent "Scannen" meteen de camera, net als in het oude ontwerp.
    * iOS staat dat alleen toe binnen de tik van de gebruiker zelf, dus de klik
@@ -221,18 +240,57 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   if (!settingsReady) {
     return <div id="app-inhoud" className="min-h-dvh w-full bg-[var(--bg)]" aria-busy="true" />;
   }
-  if (settings.skin === "dashboard") return (
-    <div id="app-inhoud" className="atelier">
-      <header className={pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/instellingen" || pathname === "/scan" ? "atelier-kop-plak" : undefined}><nav aria-label="Hoofdnavigatie">
+  const atelierTools = (
+    <div className="atelier-tools">
+      {zonderBovenbalk && pathname !== "/" && <Link href="/" title="Terug naar Focus" aria-label="Terug naar Focus"
+        className="atelier-round glas-als-menubalk focus-ring">
+        <NavIcon name="home" active size={16} />
+      </Link>}
+      {documentNaastWeer && pathname === "/" && !agendaKolom && <button type="button" onClick={() => setNieuweMail(true)}
+        title="Nieuwe e-mail" aria-label="Nieuwe e-mail"
+        className="atelier-round glas-als-menubalk focus-ring">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+          <path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z" />
+        </svg>
+      </button>}
+      {documentNaastWeer && !(pathname === "/" && agendaKolom) && <Link href="/scan" onClick={openScan} title="Document" aria-label="Document"
+        aria-current={pathname === "/scan" ? "page" : undefined}
+        className="atelier-round glas-als-menubalk focus-ring aria-[current=page]:border-[var(--atelier-accent)]">
+        <NavIcon name="scan" active={pathname === "/scan"} size={16} />
+      </Link>}
+      <TopBar atelier hideWeather={documentNaastWeer && pathname === "/"} />
+      <Link href="/instellingen" aria-label="Account" className="atelier-account">{account?.image ? <img src={account.image} alt="" /> : initial}</Link>
+    </div>
+  );
+  const gskin2RailActions = gskin2RailActionsTarget && documentNaastWeer && pathname === "/" ? createPortal(
+    <div className="gskin2-rail-actions-buttons">
+      <button type="button" onClick={() => setNieuweMail(true)} title="Nieuwe e-mail" aria-label="Nieuwe e-mail"
+        className="atelier-round glas-als-menubalk focus-ring">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+          <path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z" />
+        </svg>
+      </button>
+      <Link href="/scan" onClick={openScan} title="Document" aria-label="Document"
+        className="atelier-round glas-als-menubalk focus-ring">
+        <NavIcon name="scan" active={false} size={16} />
+      </Link>
+    </div>, gskin2RailActionsTarget,
+  ) : null;
+  if (settings.skin !== "cards") return (
+    <div id="app-inhoud" className={`atelier${documentNaastWeer && pathname === "/" ? " gskin2-dashboard" : ""}${zonderBovenbalk ? " gskin2-zonder-bovenbalk" : ""}`}>
+      {documentNaastWeer && pathname === "/" && <div className="gskin2-watermerk" aria-hidden="true" />}
+      {!zonderBovenbalk && <header className={pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/instellingen" || pathname === "/scan" ? "atelier-kop-plak" : undefined}><nav aria-label="Hoofdnavigatie">
         <Link className="atelier-brand" href="/" aria-label="DW Focus">
           <span className="atelier-brand-merk" aria-hidden="true" />
           <span className="atelier-brand-naam">GSKIN</span>
         </Link>
-        <div className="atelier-chapters">{NAV.map(link =>
+        <div className="atelier-chapters">{NAV.filter(link => !documentNaastWeer || link.href !== "/scan").map(link =>
           <Link key={link.href} aria-current={pathname === link.href ? "page" : undefined} href={link.href}
             onClick={link.href === "/scan" ? openScan : undefined}>{link.label}</Link>)}</div>
-        <div className="atelier-tools"><TopBar atelier /><Link href="/instellingen" aria-label="Account" className="atelier-account">{account?.image ? <img src={account.image} alt="" /> : initial}</Link></div>
-      </nav></header>
+        {atelierTools}
+      </nav></header>}
       <input
         ref={cameraRef}
         type="file"
@@ -260,13 +318,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div
             ref={pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/scan" ? heroRef : undefined}
             className={`atelier-hero${pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/scan" ? " atelier-hero-plak" : ""}`}
-          ><img className="atelier-hero-lijnen" src="/atelier-lijnen.svg" alt="" aria-hidden="true" /><div><time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time><h1>{titel}</h1></div></div>
-        ) : null;
+          ><img className="atelier-hero-lijnen" src="/atelier-lijnen.svg" alt="" aria-hidden="true" /><div className={documentNaastWeer && pathname === "/" ? "gskin2-hero-heading" : undefined}>{documentNaastWeer && pathname === "/" ? <div className="gskin2-hero-meta"><time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time><span className="gskin2-hero-weather"><WeatherChip atelier /></span></div> : <time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time>}<h1>{titel}</h1></div>
+          {zonderBovenbalk && atelierTools}</div>
+        ) : zonderBovenbalk ? <div className="gskin2-pagina-tools">{atelierTools}</div> : null;
       })()}{children}</main>
       {pathname === "/" && <div id="atelier-apart-knop" />}
       {/* Nieuwe mail: dezelfde zwevende glazen knop rechtsonder als in het
           oude ontwerp; alleen op het dashboard. */}
-      {pathname === "/" ? (
+      {pathname === "/" && !documentNaastWeer ? (
         <button
           type="button"
           onClick={() => setNieuweMail(true)}
@@ -285,6 +344,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </button>
       ) : null}
       <NewMailSheet open={nieuweMail} onClose={() => setNieuweMail(false)} />
+      {gskin2RailActions}
       <DraftDialog /><LoopPreview /><PaymentModal />
     </div>
   );

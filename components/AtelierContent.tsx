@@ -1,4 +1,5 @@
 "use client";
+import { useState } from "react";
 import { defineComponent } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { sanitizeEmailHtml } from "@/lib/gmail/html";
@@ -84,8 +85,13 @@ const Heading = defineComponent({name:"Tussenkop",description:"Sectiekop",props:
   component:({props})=><h4><Sterren tekst={props.text} strip/></h4>});
 const Link = defineComponent({name:"Verwijzing",description:"Link uit het bericht",props:z.object({text:z.string(),url:z.string()}),
   component:({props})=><a href={props.url} target="_blank" rel="noopener noreferrer">{stripEmoji(normaliseerLetters(props.text))}</a>});
+function NieuwsFoto({url,alt}: {url:string;alt:string}) {
+  const [toestaan, toon] = useState(false);
+  return toestaan ? <img src={url} alt={alt} loading="lazy" referrerPolicy="no-referrer"/> :
+    <button type="button" className="gskin2-bron" onClick={() => toon(true)}>Externe afbeelding laden{alt ? " · " + alt : ""}</button>;
+}
 const Image = defineComponent({name:"Illustratie",description:"Berichtafbeelding",props:z.object({alt:z.string(),url:z.string(),width:z.string().optional(),height:z.string().optional()}),
-  component:({props})=><img alt={props.alt} src={props.url} width={props.width||undefined} height={props.height||undefined} loading="lazy" referrerPolicy="no-referrer"/>});
+  component:({props})=>props.url.startsWith("https://") ? <NieuwsFoto key={props.url} url={props.url} alt={props.alt}/> : <img alt={props.alt} src={props.url} width={props.width||undefined} height={props.height||undefined} loading="lazy" referrerPolicy="no-referrer"/>});
 const Table = defineComponent({name:"Tabel",description:"Gespecificeerde gegevens",props:z.object({headers:z.array(z.string()),rows:z.array(z.array(z.string()))}),
   component:({props})=>{
     // Staat er in de laatste kolom een bedrag, dan hoort die rechts uitgelijnd
@@ -177,20 +183,31 @@ function tegelRij(table: HTMLTableElement): { kop: string; titel: string; regels
   return geldig ? cellen : null;
 }
 
-export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=>string|undefined, invoice?:InvoicePreview) {
+export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=>string|undefined, invoice?:InvoicePreview, toonBeelden = false) {
   type Blok = { n: string; v: unknown[] };
   const blokken: Blok[] = [];
+  const ingeslotenAfbeeldingen: string[] = [];
   const push = (n: string, ...v: unknown[]) => { blokken.push({ n, v }); };
   const afronden = () => {
-    // Een losse bullet en de tekst erachter horen op één regel, ook als ze uit
+    for (const blok of blokken) {
+      if (blok.n === "Alinea" && typeof blok.v[0] === "string") {
+        blok.v[0] = blok.v[0].replace(/^([\t ]*(?:[•–—*·-]|\d{1,2}[.)]))[\t ]*\n[\t ]*(?=\S)/gm,"$1 ");
+      }
+    }
+    // Losse opsommingstekens en de tekst erachter horen op één regel, ook als ze uit
     // aparte alinea's of tabelrijen komen.
     for (let i = 0; i < blokken.length - 1; i++) {
       const blok = blokken[i];
-      if (blok.n === "Alinea" && /^[•\-–—*·]$/.test(String(blok.v[0] ?? "").trim())) {
+      const teken = String(blok.v[0] ?? "").trim();
+      if (blok.n === "Alinea" && /^(?:[•\-–—*·]|\d{1,2}[.)])$/.test(teken)) {
         const next = blokken[i + 1];
         if (next && (next.n === "Alinea" || next.n === "Tussenkop")) {
-          blok.v = [`${String(blok.v[0]).trim()} ${String(next.v[0] ?? "").trim()}`];
+          blok.n = next.n;
+          blok.v = [`${teken} ${String(next.v[0] ?? "").trim()}`];
           blokken.splice(i + 1, 1);
+        } else if (next?.n === "__raw" && String(next.v[0]).startsWith("Regel([")) {
+          next.v[0] = String(next.v[0]).replace("Regel([", () => "Regel([" + call("Stuk",teken+" ") + ", ");
+          blokken.splice(i, 1);
           i--;
         }
       }
@@ -237,7 +254,8 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
   if (!html) {
     const tekst = plain.split(/\n\s*\n/).map(s=>s.trim()).filter(Boolean)
       .map(s=>hoofdletter(s.replace(/•\s*\n\s*/g,"• ")));
-    return tekst.length ? tekst.map(s=>call("Alinea",s)) : [];
+    for (const alinea of tekst) push("Alinea", alinea);
+    return afronden();
   }
   const template=document.createElement("template");
   template.innerHTML=html;
@@ -288,22 +306,29 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
       return;
     }
     if(tag==="IMG"){
-      // Geen logo's of sfeerbeelden in de preview: een schone weergave.
-      return;
-      const src=el.getAttribute("src") || "";
-      const url=/^cid:/i.test(src)?inlineImage(src.slice(4)):/^https:\/\//i.test(src)?src:undefined;
-      // De maat uit de mail aanhouden: een logo niet uitvergroten over de volle
-      // breedte. Alleen absolute maten (px/getal), geen percentages.
-      const stijl=el.getAttribute("style") ?? "";
-      const maat=(attr:string, prop:string):string|undefined=>{
-        const uitAttr=(el.getAttribute(attr) ?? "").trim();
-        if(/^\d{1,4}$/.test(uitAttr)) return uitAttr;
-        const uitStijl=new RegExp(prop+"\\s*:\\s*(\\d{1,4})(?:px)?","i").exec(stijl)?.[1];
-        return uitStijl || undefined;
-      };
-      const breedte=maat("width","width");
-      const hoogte=maat("height","height");
-      if(url && el.getAttribute("width")!=="1" && el.getAttribute("height")!=="1"){flush();push("Illustratie",el.getAttribute("alt")||"",url,breedte,hoogte)}
+      // Als de hele mail een flyer of uitnodiging is, kan het ingesloten
+      // beeld de enige inhoud zijn. Gebruik alleen Gmail-berichtdelen.
+      const src = el.getAttribute("src")?.trim() ?? "";
+      if (["width","height"].some(key => /^(?:0|1)(?:px)?$/.test(el.getAttribute(key) ?? ""))) return;
+      if (toonBeelden && src.startsWith("https://")) {
+        flush();
+        push("Illustratie", el.getAttribute("alt")?.trim() || "", src);
+        return;
+      }
+      if (!/^cid:/i.test(src)) return;
+      const url = inlineImage(src.slice(4));
+      if (!url) return;
+      const alt = el.getAttribute("alt")?.trim() || "Ingesloten afbeelding uit het bericht";
+      const breedte = el.getAttribute("width");
+      const hoogte = el.getAttribute("height");
+      if (toonBeelden) {
+        flush();
+        push("Illustratie", alt, url);
+        return;
+      }
+      ingeslotenAfbeeldingen.push(call("Illustratie", alt, url,
+        breedte && /^\d{1,4}$/.test(breedte) ? breedte : "",
+        hoogte && /^\d{1,4}$/.test(hoogte) ? hoogte : ""));
       return;
     }
     if(tag==="A"){
@@ -324,7 +349,7 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
         if(key && value && !invoice[key]) { invoice[key]=value;return }
       }
     }
-    if(tag==="TABLE"){
+    if(tag==="TABLE" && !(toonBeelden && el.querySelector("img,h1,h2,h3"))){
       const presentatie=el.getAttribute("role")==="presentation";
       // Een rij kerncijfers (drie bedragen naast elkaar) wordt een tegeltjesrij.
       if(!invoice){
@@ -420,7 +445,7 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
     }
     // Een rij korte cellen (zoals footerlinks met "|") hoort op één regel,
     // niet elk stukje op een eigen regel.
-    if(tag==="TR" && !invoice){
+    if(tag==="TR" && !invoice && !(toonBeelden && el.querySelector("img"))){
       const cells=Array.from((el as HTMLTableRowElement).cells);
       const teksten=cells.map(cell=>(cell.textContent ?? "").replace(/\s+/g," ").trim());
       const nietLeeg=teksten.filter(Boolean);
@@ -449,5 +474,7 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
   }
   root.childNodes.forEach(visit);flush();
   const uit=afronden();
-  return uit.length?uit:plain.trim()?[call("Alinea",plain)]:[];
+  if (uit.length) return uit;
+  if (ingeslotenAfbeeldingen.length) return ingeslotenAfbeeldingen;
+  return plain.trim() ? [call("Alinea", plain)] : [];
 }

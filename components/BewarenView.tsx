@@ -58,7 +58,7 @@ export function BewaarLijst({ openId = null }: { openId?: string | null }) {
         </div>
       ) : inbox.error ? (
         <p className="text-[14px] text-[var(--muted)]">{inbox.error}</p>
-      ) : settings.skin === "dashboard" ? (
+      ) : settings.skin !== "cards" ? (
         /* Dashboard: dezelfde kaartlijst als Moet/Mag/Hoeft niet, verdeeld
            per maand van verzenden (meerdere kaarten per maand kan). */
         <div className="atelier-paneel-lijst">

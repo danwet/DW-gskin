@@ -1,0 +1,418 @@
+"use client";
+
+import { useEffect, useState, useRef, type ReactNode } from "react";
+import { ChevronRight, RefreshCw, Rss } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
+import { useApp } from "./AppProvider";
+import { Video } from "./YouTube";
+import { berichtId, voegMediaToe, bronnen, leesFeed, nieuwsDatum, type Bron, type Artikel } from "@/lib/nieuwsbronnen";
+import { netteTitel } from "@/lib/schrijfregel";
+import { createLibrary, Renderer } from "@openuidev/react-lang";
+import { contentComponents, call } from "./AtelierContent";
+import { leesSelectie, mediaSelectie } from "@/lib/agent/media";
+import { mediaProfielSchema, standaardMedia } from "@/lib/agent/mail-voorkeur";
+import { broncacheDuur, broncacheSleutel, leesBroncache, schrijfBroncache, wisBroncache } from "@/lib/broncache";
+import type { Engine } from "@/lib/agent/lokaal-vooruitzicht";
+import type { NieuwsBlok } from "@/lib/nieuwsartikel";
+import type { MailAssessment } from "@/lib/agent/types";
+import type { Kijkmodus } from "@/lib/youtube-leren";
+import { useGskinDocumentvel } from "./GskinDocumentvel";
+
+const leeg:Bron = {naam:"",tab:"Nieuws",url:""};
+const knop="glass-chip focus-ring rounded-full px-4 py-2 text-sm font-medium";
+const veld="focus-ring block w-full min-w-0 rounded-xl border border-[var(--line)] bg-[var(--card)] px-3 py-2 text-sm text-[var(--ink)]";
+
+export function BronnenBeheer() {
+  const {account}=useApp();
+  const [lijst,zetLijst]=useState<Bron[]|null>(null);
+  const [bron,zetBron]=useState(leeg);
+  const [bewerkt,bewerk]=useState("");
+  const [bezig,start]=useState(false);
+  const [fout,meld]=useState("");
+  const [poging,herlaad]=useState(0);
+  useEffect(()=>{
+    let actief=true;
+    bronnen().then(b=>{if(actief) zetLijst(b)}).catch(()=>{if(actief) meld("Bronnen ophalen is mislukt.")});
+    return ()=>{actief=false};
+  },[poging]);
+  function reset() {zetBron(leeg); bewerk(""); meld("");}
+  async function opslaan(verwijder=false) {
+    if (!lijst || bezig) return;
+    start(true); meld("");
+    try {
+      let nieuw=lijst.filter(b=>b.url!==bewerkt);
+      if (!verwijder) {
+        const url=new URL(bron.url.trim());
+        url.hash="";
+        if (url.protocol!=="https:") throw Error("Gebruik een HTTPS-adres.");
+        if (nieuw.some(b=>b.url===url.href)) throw Error("Deze feed staat al in je lijst.");
+        if (nieuw.length>=30) throw Error("Je kunt maximaal 30 bronnen bewaren.");
+        const naam=bron.url===bewerkt ? bron.naam.trim() || url.hostname : (await leesFeed(url.href)).naam;
+        const invoer:Bron={...bron,tab:"Nieuws",naam:bron.naam.trim() || naam,url:url.href};
+        nieuw=bewerkt ? lijst.map(b=>b.url===bewerkt?invoer:b) : [...nieuw,invoer];
+      }
+      const r=await fetch("/api/nieuwsbronnen",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(nieuw)});
+      if (!r.ok) throw Error("Opslaan is mislukt. Probeer het opnieuw.");
+      wisBroncache(broncacheSleutel("Nieuws",account?.email));
+      zetLijst(nieuw); reset();
+    } catch(e) {meld(e instanceof TypeError ? "Controleer het adres en je verbinding." : e instanceof Error ? e.message : "Opslaan mislukt.");}
+    finally {start(false);}
+  }
+  if (!lijst) return fout ? <button className={knop} onClick={()=>{meld("");herlaad(poging+1)}}>{fout} Opnieuw proberen</button> : <p>Bronnen laden…</p>;
+  return <div className="space-y-5">
+    <p className="text-sm text-[var(--muted)]">Voeg een openbare RSS- of Atom-feed toe aan Nieuws op het Gskin 2.0-dashboard.</p>
+    <form onSubmit={e=>{e.preventDefault();void opslaan()}}>
+      <fieldset disabled={bezig} className="min-w-0 space-y-3 rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4">
+        <legend className="sr-only">Nieuwsbron</legend>
+        <label className="block text-sm">Feedadres
+          <input className={veld} type="url" required maxLength={2048} placeholder="https://…" value={bron.url} onChange={e=>zetBron({...bron,url:e.target.value})}/>
+        </label>
+        <label className="block text-sm">Bronnaam
+          <input className={veld} maxLength={100} placeholder="Automatisch uit de feed" value={bron.naam} onChange={e=>zetBron({...bron,naam:e.target.value})}/>
+        </label>
+        {fout && <p role="alert" className="text-sm text-[var(--danger)]">{fout}</p>}
+        <div className="flex flex-wrap gap-2">
+          <button type="submit" className={knop}>{bezig?"Bezig…":bewerkt?"Opslaan":"Bron toevoegen"}</button>
+          {bewerkt && <><button type="button" className={knop} onClick={reset}>Annuleren</button>
+            <button type="button" className={knop} onClick={()=>void opslaan(true)}>Verwijderen</button></>}
+        </div>
+      </fieldset>
+    </form>
+    <div className="divide-y divide-[var(--line)]">
+      {lijst.map(b=><button type="button" key={b.url} disabled={bezig} onClick={e=>{zetBron(b);bewerk(b.url);meld("");e.currentTarget.parentElement?.previousElementSibling?.scrollIntoView({block:"nearest"})}}
+        className="focus-ring flex w-full items-center gap-3 py-3 text-left text-sm">
+        <Rss size={17}/><span className="min-w-0 flex-1"><strong>{b.naam}</strong><small className="block truncate">{b.url}</small></span>Nieuws<ChevronRight size={16}/>
+      </button>)}
+    </div>
+  </div>;
+}
+
+function feedTekst(tekst:string):NieuwsBlok[] {
+  return tekst.split(/\n+/).filter(Boolean).map(tekst=>({kop:false,tekst}));
+}
+
+const leesBibliotheek = createLibrary({root:"Inhoud",components:contentComponents});
+
+function LeesArtikel({artikel:a,engine}:{engine:Engine;artikel:Artikel}) {
+  const [uitFeed,zetUitFeed]=useState(false);
+  const [tekst,zetTekst]=useState<NieuwsBlok[]|null>(null);
+  const ophalen=!!a.link && !a.betaald && !a.media && !a.x;
+  useEffect(()=>{
+    if (!ophalen) return;
+    const c=new AbortController();
+    fetch("/api/nieuwsbronnen",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({url:a.link,artikel:true}),signal:c.signal})
+      .then(async r=>r.ok ? (await r.json()).blokken : [])
+      .then(async b=>{
+        if(c.signal.aborted) return;
+        zetUitFeed(!b.length);
+        const bron=b.length?b:feedTekst(a.tekst);
+        const selectie=await leesSelectie(bron,engine).catch(()=>bron);
+        if(!c.signal.aborted) zetTekst(selectie);
+      })
+      .catch(()=>{if(!c.signal.aborted) zetTekst([])});
+    return ()=>c.abort();
+  },[a.link,a.tekst,ophalen,engine]);
+  const blokken=[...(tekst ?? [])];
+  if (!blokken.length && (!ophalen || tekst) && a.tekst) {
+    blokken.push(...feedTekst(a.tekst));
+  }
+  const response="root = Inhoud(["+blokken.map(b=>call(b.kop?"Tussenkop":"Alinea",b.tekst)).join(", ")+"])";
+  return <div className="gskin2-artikel">
+    {blokken.length>0 && <Renderer library={leesBibliotheek} response={response} isStreaming={false}/>}
+    {ophalen && !tekst && <small role="status">Artikel laden…</small>}
+    {a.betaald && <small>Dit artikel is alleen beschikbaar voor abonnees.</small>}
+    {ophalen && tekst && (uitFeed || tekst.length===0) && <small>{a.tekst?"Alleen de tekst uit de feed is beschikbaar.":"De uitgever heeft geen leesbare artikeltekst beschikbaar gesteld."}</small>}
+  </div>;
+}
+
+function FeedInhoud({artikel:a,engine,bewaard,opBewaren,documentvel}:{
+  engine:Engine;artikel:Artikel;bewaard?:boolean;opBewaren?:(status:boolean)=>void | Promise<boolean | void>;documentvel?:boolean;
+}) {
+  const [opgeslagen, zetOpgeslagen] = useState<boolean | undefined>();
+  const isBewaard = opgeslagen ?? bewaard;
+  const bewaarknop = opBewaren && <button type="button" className="focus-ring text-sm font-medium"
+    onClick={async () => {
+      const nieuw = await opBewaren(Boolean(isBewaard));
+      if (typeof nieuw === "boolean") zetOpgeslagen(nieuw);
+    }} aria-pressed={isBewaard}>{isBewaard ? "Bewaard ✓" : "Bewaren"}</button>;
+  return <>
+    {a.youtube ? <Video id={a.youtube} titel={a.titel} kanaal={a.bron}/> : <LeesArtikel engine={engine} artikel={a}/>}
+    {a.media && (a.soort==="audio" ? <audio className="w-full" controls preload="none" src={a.media}/> : <video className="w-full" controls playsInline preload="none" src={a.media}/>)}
+    {documentvel && bewaarknop ? <footer className="gskin2-document-acties">{bewaarknop}</footer> : bewaarknop}
+  </>;
+}
+
+export function FeedKaart({artikel:a,open,wissel,engine,bewaard,opBewaren,nieuwsDocument,opGelezen}:{
+  engine:Engine;artikel:Artikel;open:boolean;wissel:()=>void;bewaard?:boolean;
+  opBewaren?:(status:boolean)=>void | Promise<boolean | void>;nieuwsDocument?:boolean;opGelezen?:()=>void;
+}) {
+  const [beeld,zetBeeld]=useState(a.foto || a.logo);
+  const documentvel = useGskinDocumentvel();
+  const inDocumentvel = nieuwsDocument && documentvel;
+  const sleutel = `artikel:${berichtId(a)}`;
+  const titel = netteTitel(a.titel, { van: a.bron }, { altijdTitelstijl: true });
+  const actief = inDocumentvel ? documentvel.sleutel === sleutel : open;
+  return <div className="gskin2-uitklapper" data-open={actief}>
+    <button className="gskin2-actie focus-ring" aria-expanded={actief} aria-haspopup={inDocumentvel ? "dialog" : undefined}
+      data-gskin-document-bron={inDocumentvel ? "" : undefined}
+      onClick={event => {
+        if (inDocumentvel) documentvel.open(event, { sleutel, titel, onSluiten: opGelezen, inhoud:
+          <article className="atelier-mail">
+            <header><small>{a.bron}{nieuwsDatum(a.datum)}</small><h3>{titel}</h3></header>
+            <FeedInhoud artikel={a} engine={engine} bewaard={bewaard} opBewaren={opBewaren} documentvel />
+          </article>,
+        });
+        else wissel();
+      }}>
+      <span className="gskin2-nieuwskop"><span className="gskin2-nieuwstekst">
+        <small>{a.youtube && "▶ YouTube · "}{a.bron}{nieuwsDatum(a.datum)}</small>
+        <span>{titel}</span>
+      </span>{beeld && <img alt="" src={beeld} data-logo={beeld===a.logo} loading="lazy" referrerPolicy="no-referrer" onError={()=>zetBeeld(beeld===a.logo?undefined:a.logo)}/>}</span>
+    </button>
+    <AnimatePresence initial={false}>{open && !inDocumentvel && <motion.div initial={{height:0}} animate={{height:"auto"}} exit={{height:0}} transition={{duration:.24}} style={{overflow:"hidden"}}>
+      <div className="m-2 mt-0 space-y-3 rounded-lg bg-[var(--atelier-paper)] p-4 text-sm leading-relaxed">
+        <FeedInhoud artikel={a} engine={engine} bewaard={bewaard} opBewaren={opBewaren}/>
+      </div>
+    </motion.div>}</AnimatePresence>
+  </div>;
+}
+
+export function BronLijst({tab,nieuws,kaart,engine,modus}:{engine:Engine;tab:Bron["tab"];nieuws:MailAssessment[];modus:Kijkmodus;kaart:(item:MailAssessment,open:boolean,wissel:()=>void)=>ReactNode}) {
+  const {account}=useApp();
+  // Media heeft twee volgordes: Standaard mengt, Focus zet interesses voorop.
+  // De keuze zelf leeft in GskinContext, zodat de tabjes boven de kolom zweven.
+  const sleutel=broncacheSleutel(tab,account?.email,modus);
+  const [artikelen,zet]=useState<Artikel[]>(()=>leesBroncache(sleutel)?.items??[]);
+  const inhoud=useRef(artikelen);
+  const zichtbareSleutel=useRef(sleutel);
+  const configuratie=useRef("");
+  const [fout,meld]=useState("");
+  const [laden,start]=useState(true);
+  const [heeftX,zetHeeftX]=useState(false);
+  const [posts,zetPosts]=useState<Artikel[]>([]);
+  const [xBezig,zetXBezig]=useState(false);
+  // Eerder bekeken (verberg bij verversen) en nu bekeken (dim deze sessie).
+  const [eerderGekeken,zetEerderGekeken]=useState<Set<string>>(new Set());
+  const [bekeken,zetBekeken]=useState<Set<string>>(new Set());
+  const sessieBekeken=useRef(new Set<string>());
+  // Bewaarde media (video's en artikelen) voor de centrale opslag.
+  const [bewaard,zetBewaard]=useState<Set<string>>(new Set());
+  async function wisselBewaard(a: Artikel, lokaalBewaard?: boolean) {
+    const id = berichtId(a);
+    const isBewaard = lokaalBewaard ?? bewaard.has(id);
+    const antwoord = await fetch("/api/media/bewaard", {
+      method: isBewaard ? "DELETE" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, artikel: a }),
+    }).catch(() => null);
+    if (!antwoord?.ok) return;
+    zetBewaard(huidig => {
+      const nieuw = new Set(huidig);
+      if (isBewaard) nieuw.delete(id); else nieuw.add(id);
+      return nieuw;
+    });
+    return !isBewaard;
+  }
+  useEffect(()=>{
+    if(tab!=="Media" && tab!=="Nieuws") return;
+    const c=new AbortController();
+    fetch("/api/media/gekeken",{cache:"no-store",signal:c.signal})
+      .then(r=>r.ok?r.json():null)
+      .then(d=>{if(!c.signal.aborted && Array.isArray(d?.ids)) zetEerderGekeken(new Set(d.ids))})
+      .catch(()=>undefined);
+    fetch("/api/media/bewaard",{cache:"no-store",signal:c.signal})
+      .then(r=>r.ok?r.json():null)
+      .then(d=>{if(!c.signal.aborted && Array.isArray(d?.items)) zetBewaard(new Set(d.items.map((it:{id:string})=>it.id)))})
+      .catch(()=>undefined);
+    return ()=>c.abort();
+  },[tab]);
+  async function haalX(){
+    zetXBezig(true);
+    try {
+      const r=await fetch("/api/nieuwsbronnen/x",{method:"POST",headers:{"x-gskin-actie":"x-ophalen"}});
+      const data=await r.json();
+      if(!r.ok) {meld(data.error);return;}
+      if(!data.length) {meld("Geen recente berichten van deze X-accounts.");return;}
+      zetPosts(data);
+    } catch {meld("X is niet bereikbaar.");}
+    finally {zetXBezig(false);}
+  }
+  const [toelichting,schrijf]=useState("");
+  const [versie,ververs]=useState(0);
+  useEffect(()=>{
+    const c=new AbortController();
+    const cache=leesBroncache(sleutel);
+    const gewisseld=zichtbareSleutel.current!==sleutel;
+    if(gewisseld){
+      zichtbareSleutel.current=sleutel;
+      if(cache){inhoud.current=cache.items;zet(cache.items);}
+    }
+    const resterend=cache ? broncacheDuur-(Date.now()-cache.bijgewerkt) : 0;
+    if((versie===0 || gewisseld) && !posts.length && cache?.versie===3 && resterend>0) {
+      schrijfBroncache(sleutel,cache);
+      configuratie.current=cache.config??"";
+      if(tab==="Nieuws" && cache.config) try {
+        zetHeeftX(Boolean(JSON.parse(cache.config)[1]?.xAccounts?.length));
+      } catch {}
+      start(false);
+      const timer=window.setTimeout(()=>ververs(v=>v+1),resterend);
+      return ()=>{c.abort();window.clearTimeout(timer);};
+    }
+    let timer:number|undefined;
+    function publiceer(items:Artikel[]) {
+      if(c.signal.aborted) return;
+      inhoud.current=items;
+      zet(items);
+      schrijfBroncache(sleutel,{versie:3,config:configuratie.current,items,bijgewerkt:Date.now()});
+    }
+    async function laad(){
+      start(true);meld("");
+      if(tab==="Media"){
+        const r=await fetch("/api/youtube?videos=1&modus="+modus,{signal:c.signal,cache:"no-store"});
+        const data=await r.json();
+        if(!r.ok){if(!c.signal.aborted) meld(data.error||"YouTube niet bereikbaar.");return}
+        publiceer(data);
+        return;
+      }
+      // Pas de leesgeschiedenis toe op de nieuwe selectie. De vorige blijft staan.
+      const antwoordBekeken=await fetch("/api/media/gekeken",{cache:"no-store",signal:c.signal});
+      if(!antwoordBekeken.ok) throw Error();
+      const {ids}=await antwoordBekeken.json() as {ids:string[]};
+      const bekend=new Set(ids);
+      const ongelezen=(a:Artikel)=>!bekend.has(berichtId(a)) && !sessieBekeken.current.has(berichtId(a));
+      const cacheItems:Artikel[]=Array.isArray(cache?.items)?cache.items:[];
+      if(c.signal.aborted) return;
+      const [feeds,antwoord]=await Promise.all([bronnen(),fetch("/api/mail-voorkeuren",{cache:"no-store",signal:c.signal})]);
+      if (!antwoord.ok) throw Error();
+      const profiel=mediaProfielSchema.parse((await antwoord.json()).media ?? standaardMedia);
+      const config=JSON.stringify([feeds,profiel]);
+      if(c.signal.aborted) return;
+      const vorigeConfig=configuratie.current || cache?.config;
+      zetHeeftX(!!profiel.xAccounts?.length);
+      schrijf("");
+      const mislukt:string[]=[];
+      const alle:Artikel[]=[...posts];
+      async function volgende(){
+        while (!c.signal.aborted && feeds.length) {
+          const b=feeds.shift()!;
+          try {
+            const feed=await leesFeed(b.url,c.signal);
+            alle.push(...feed.artikelen.map(a=>({...a,bron:b.naam})));
+          } catch {mislukt.push(b.naam)}
+        }
+      }
+      await Promise.all([volgende(),volgende(),volgende()]);
+      if (c.signal.aborted) return;
+      if (!alle.length && mislukt.length) {
+        meld("Niet bereikbaar: "+mislukt.join(", "));
+        return;
+      }
+      const vorige=vorigeConfig===config ? (configuratie.current ? inhoud.current : cacheItems).filter(ongelezen) : [];
+      const vorigeIds=new Set(vorige.map(berichtId));
+      const nieuw=alle.filter(a=>ongelezen(a) && !vorigeIds.has(berichtId(a)));
+      const resultaat=await mediaSelectie(nieuw,profiel,engine);
+      if(c.signal.aborted) return;
+      const selectie=voegMediaToe(vorige,resultaat.artikelen).filter(ongelezen);
+      const gekozenIds=new Set(selectie.map(berichtId));
+      const items=[...selectie,...resultaat.reserve.filter(a=>ongelezen(a) && !gekozenIds.has(berichtId(a)))];
+      configuratie.current=config;
+      publiceer(items);
+      const uitleg=[];
+      if (!profiel.volgen.length) uitleg.push("Stel je media-interesses in via Instellingen → Voorkeuren. Tot dan zie je algemeen nieuws.");
+      if (alle.length && !items.length) uitleg.push("Geen passende artikelen gevonden.");
+      if (!resultaat.lokaal && resultaat.artikelen.length) uitleg.push("Selectie op trefwoorden · lokale AI niet beschikbaar.");
+      schrijf(uitleg.join(" "));
+      if (mislukt.length) meld("Niet bereikbaar: "+mislukt.join(", "));
+    }
+    void laad().catch(()=>{if(!c.signal.aborted) meld("Bronnen niet beschikbaar.")}).finally(()=>{
+      if(c.signal.aborted) return;
+      start(false);
+      timer=window.setTimeout(()=>ververs(v=>v+1),broncacheDuur);
+    });
+    return ()=>{c.abort();window.clearTimeout(timer);};
+  },[tab,versie,engine,posts,sleutel,modus,account?.email]);
+  const [actief,kies]=useState("");
+  // Vijftien items in één keer, voor Media én Nieuws; daarna per klik vijftien bij.
+  const stap=15;
+  const [aantal,toon]=useState(stap);
+  const lijst=useRef<HTMLUListElement>(null);
+  const volgKop=useRef<ResizeObserver|null>(null);
+  useEffect(()=>()=>volgKop.current?.disconnect(),[]);
+  // Alleen nieuwsartikelen en video's kennen "bekeken"; e-mails beheert de
+  // gebruiker zelf met archiveren/snoozen en mogen nooit automatisch vervallen.
+  const feedIds=new Set(artikelen.map(berichtId));
+  function markeerBekeken(id:string) {
+    sessieBekeken.current.add(id);
+    zetBekeken(huidig=>new Set(huidig).add(id));
+    void fetch("/api/media/gekeken",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({id})}).catch(()=>undefined);
+  }
+  function wissel(id:string) {
+    // Pas bij dichtklappen geldt een artikel/video als bekeken: grijze
+    // achtergrond nu, verbergen bij de volgende verversing.
+    if (actief && feedIds.has(actief)) {
+      markeerBekeken(actief);
+    }
+    volgKop.current?.disconnect();
+    const kop=lijst.current?.querySelector<HTMLElement>('[data-bericht="'+CSS.escape(id)+'"]');
+    const eerder=lijst.current?.querySelector<HTMLElement>('[aria-expanded="true"]')?.closest("li");
+    const vlak=lijst.current?.parentElement;
+    // Sluit je een spelende video, dan gaat hij in de pop-out verder (de
+    // klik is het gebruikersgebaar dat het pop-outvenster mag openen).
+    if (id===actief) window.dispatchEvent(new CustomEvent("gskin2:video-popout"));
+    kies(id===actief?"":id);
+    if (!kop || !vlak || id===actief) return;
+    // Volg de krimpende vorige kaart in plaats van naar de oude positie te scrollen.
+    // Op Media begint de lijst op dezelfde lijn als de eerste kaart van Thuis
+    // (de bovenrand van het scrollvlak); op Nieuws houden we 12px lucht.
+    const marge=tab==="Media"?0:12;
+    const uitlijnen=()=>{
+      vlak.scrollTop+=kop.getBoundingClientRect().top-vlak.getBoundingClientRect().top-marge;
+    };
+    if (eerder && (eerder.compareDocumentPosition(kop)&Node.DOCUMENT_POSITION_FOLLOWING)) {
+      const observer=new ResizeObserver(()=>{
+        uitlijnen();
+        if ((eerder.querySelector(".gskin2-actie + div")?.getBoundingClientRect().height ?? 0)<1) observer.disconnect();
+      });
+      volgKop.current=observer;
+      observer.observe(eerder);
+    }
+    requestAnimationFrame(uitlijnen);
+  }
+  const rijen = new Map<string,ReactNode>();
+  if(tab==="Nieuws") for(const item of nieuws) {
+    const id=item.conversationId;
+    rijen.set(id,kaart(item,actief===id,()=>wissel(id)));
+  }
+  const mediaVolgorde=tab==="Media"
+    ? [...artikelen].sort((a,b)=>Number(eerderGekeken.has(berichtId(a)))-Number(eerderGekeken.has(berichtId(b))))
+    : artikelen;
+  for(const a of mediaVolgorde) {
+    const id=berichtId(a);
+    if(!rijen.has(id)) rijen.set(id,<FeedKaart engine={engine} artikel={a} open={actief===id} wissel={()=>wissel(id)}
+      bewaard={bewaard.has(id)} opBewaren={status=>wisselBewaard(a,status)}
+      nieuwsDocument={tab==="Nieuws"} opGelezen={()=>markeerBekeken(id)}/>);
+  }
+  const volgorde=[...rijen];
+  const zichtbareVolgorde=tab==="Nieuws"
+    ? [...volgorde.filter(([id])=>!feedIds.has(id)),...volgorde.filter(([id])=>feedIds.has(id))]
+    : volgorde;
+  const zichtbaar=aantal+(tab==="Nieuws"?nieuws.length:0);
+  return <>
+    <ul ref={lijst}><AnimatePresence initial={false}>
+      {zichtbareVolgorde.slice(0,zichtbaar).map(([id,r],i)=><motion.li data-bericht={id} key={id} className={bekeken.has(id)?"is-bekeken":undefined}
+        initial={i<6 ? {opacity:0,y:-18,height:0}:false}
+        animate={{opacity:1,y:0,height:"auto"}} transition={{duration:.28,delay:Math.min(i,5)*.035}}
+        style={{overflow:"clip"}}>{r}</motion.li>)}
+    </AnimatePresence></ul>
+    {zichtbaar<rijen.size && <button className="focus-ring py-2 text-sm font-medium" onClick={()=>toon(aantal+stap)}>Meer berichten tonen</button>}
+    {toelichting && <p className="py-2 text-sm">{toelichting}</p>}
+    {!laden && !fout && !rijen.size && !toelichting && <p>{tab==="Nieuws"?"Geen recente nieuwsbrieven of artikelen.":"Geen video’s beschikbaar. Kies YouTube-kanalen via Instellingen → Account → YouTube."}</p>}
+    {fout && <p role="status">{fout}</p>}
+    {heeftX && <button type="button" disabled={laden||xBezig} onClick={haalX} className="focus-ring py-2 text-sm">{xBezig?"X laden…":"X-berichten ophalen · betaald API-gebruik"}</button>}
+    <button type="button" className="focus-ring flex items-center gap-2 py-2 text-sm" disabled={laden} onClick={()=>ververs(versie+1)}>
+      <RefreshCw size={14}/>{laden?(tab==="Media"?"Video’s ophalen…":"Nieuws selecteren…"):"Vernieuwen"}
+    </button>
+  </>;
+}

@@ -211,7 +211,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (!weergave) return;
         setSettings((huidig) => {
           const volgende = { ...huidig };
-          if (weergave.skin === "dashboard" || weergave.skin === "cards") volgende.skin = weergave.skin;
+          if (weergave.skin === "dashboard" || weergave.skin === "cards" || weergave.skin === "gskin2") volgende.skin = weergave.skin;
           if (weergave.theme === "light" || weergave.theme === "dark" || weergave.theme === "system") {
             volgende.theme = weergave.theme;
           }
@@ -298,7 +298,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // portal aan body hangen (sheets, notificaties, zwevende knoppen) zich
   // naar de nieuwe stijl voegen.
   useEffect(() => {
-    document.documentElement.classList.toggle("skin-atelier", settings.skin === "dashboard");
+    document.documentElement.classList.toggle("skin-atelier", settings.skin !== "cards");
   }, [settings.skin]);
 
   useEffect(() => {

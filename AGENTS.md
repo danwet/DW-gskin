@@ -30,3 +30,9 @@ letterlijk zeggen in plaats van het als opgelost te brengen.
 Een expliciete opdracht wordt letterlijk uitgevoerd. Niet herinterpreteren, niet
 stilzwijgend iets anders doen, niet negeren. Bij onduidelijkheid: eerst vragen —
 maar nooit een opdracht naast je neerleggen.
+
+## Hergebruik, geen lappendeken
+
+Als de opdrachtgever zegt: "neem X over van Y", "precies zoals bij Z" of "implementeer hetzelfde als W": kopieer de aanpak van dat werkende voorbeeld. Niet eromheen patchen, niet "bijna" gelijk maken en niet met eigen oplossingen komen. Eerst het voorbeeld bestuderen (DOM, CSS, component), dan dezelfde structuur toepassen. Als iets net anders uitpakt dan het voorbeeld, is het fout — ook al lijkt het te werken.
+
+Dit is een harde eis: patchen en fixen kost de opdrachtgever enorm veel tijd. Hergebruik bestaande, werkende componenten en stijlen liever dan nieuwe varianten te maken.

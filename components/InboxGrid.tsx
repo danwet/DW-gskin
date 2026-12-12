@@ -242,7 +242,7 @@ export function InboxGrid({
   // Minimale loslaatsnelheid (px/ms) om een korte veeg alsnog te laten doorglijden.
   const GLIJ_DREMPEL = 0.5;
 
-  const mobieleTussenruimte = settings.skin === "dashboard" ? MOBIELE_DASHBOARD_TUSSENRUIMTE : 0;
+  const mobieleTussenruimte = settings.skin !== "cards" ? MOBIELE_DASHBOARD_TUSSENRUIMTE : 0;
   const desktopVlak = useRef<HTMLDivElement>(null);
   const smalDashboard = useSmal();
 
@@ -881,7 +881,7 @@ export function InboxGrid({
     // In het dashboard regelt CSS het vaste frame (selector + scrollende lijst).
     // Deze JS-vulling is alleen voor de kaarten-weergave; zonder deze uitstap
     // schuift de lijst onder de selector en plakt de kaartkop achter de tabbalk.
-    if (settings.skin === "dashboard") {
+    if (settings.skin !== "cards") {
       const el = lijstRef.current;
       if (el) {
         el.style.height = "";
@@ -1018,7 +1018,7 @@ export function InboxGrid({
   };
 
   useEffect(() => {
-    if (settings.skin === "dashboard") return;
+    if (settings.skin !== "cards") return;
     setActiveTab((current) => {
       const currentCards =
         current === "urgent" ? urgent : current === "later" ? later : current === "info" ? infoTab : orderedDeclare;
@@ -1134,7 +1134,7 @@ export function InboxGrid({
 
   return (
     <section>
-      {settings.skin === "dashboard" ? <>
+      {settings.skin !== "cards" ? <>
         <div ref={desktopVlak} className="atelier-desktop-vlak hidden md:block">
           <div ref={desktopTabs} className="atelier-tabs atelier-focustabs">{tabs.map(tab => <button key={tab.id} aria-pressed={tab.id === activeTab}
             onClick={() => setActiveTab(tab.id)}>{tab.label}{heeftNieuwe(tab.id) ? <span className="atelier-tab-stip" aria-hidden="true" title="Nieuwe mail" /> : null} <small>{tab.count}</small></button>)}</div>

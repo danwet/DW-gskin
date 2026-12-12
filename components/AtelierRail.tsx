@@ -53,7 +53,11 @@ export function AtelierRail({
   verwijderd = [],
   dailyChanges,
   dailyAnswered,
+  onTaken,
+  gskin2Tools = false,
 }: {
+  onTaken?: (taken: Task[]) => void;
+  gskin2Tools?: boolean;
   items: MailAssessment[];
   verwijderd?: { at: string }[];
   dailyChanges?: { date: string; orderStatus: number; paymentStatus: number };
@@ -67,6 +71,10 @@ export function AtelierRail({
   const openAfspraak = (event: CalendarEvent | null) => setPlan({ tab: "afspraak", event, task: null });
   const openTaak = (task: Task | null) => setPlan({ tab: "todo", event: null, task });
   const [taken, setTaken] = useState<Task[]>([]);
+  const [takenGeladen, zetTakenGeladen] = useState(false);
+  useEffect(() => {
+    if (takenGeladen) onTaken?.(taken);
+  }, [taken, onTaken, takenGeladen]);
   const [takenFout, setTakenFout] = useState<string | null>(null);
   const [toonAlle, setToonAlle] = useState(false);
   // Handmatige volgorde (ids) tijdens het slepen; taken blijven identiek.
@@ -96,6 +104,8 @@ export function AtelierRail({
       setTaken(data?.tasks ?? []);
     } catch {
       setTakenFout("Taken konden niet worden geladen.");
+    } finally {
+      zetTakenGeladen(true);
     }
   }, []);
 
@@ -410,6 +420,7 @@ export function AtelierRail({
 
   return (
     <section ref={rootRef} className="atelier-rail" aria-label="Agenda, to-do's en weggewerkt">
+      {gskin2Tools && <div data-gskin2-rail-actions className="gskin2-rail-actions" />}
       <div className="atelier-between">
         <h2>Op de <span className="atelier-agenda-woord">agenda.</span></h2>
         <button type="button" className="atelier-round glas-als-menubalk" onClick={() => openAfspraak(null)} aria-label="Afspraak toevoegen" title="Afspraak toevoegen">
