@@ -13,9 +13,10 @@ function documentBlokken(html: string) {
     if (!/^data:image\/(?:png|jpeg|gif|webp);base64,/i.test(afbeelding.getAttribute("src") ?? "")) afbeelding.remove();
   }
   for (const link of fragment.content.querySelectorAll("a[href]")) {
-    if (/^https?:\/\//i.test(link.getAttribute("href") ?? "")) {
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
+    const anchor = link as HTMLAnchorElement;
+    if (/^https?:\/\//i.test(anchor.getAttribute("href") ?? "")) {
+      anchor.target = "_blank";
+      anchor.rel = "noopener noreferrer";
     }
   }
   return Array.from(fragment.content.children).flatMap(element => {
