@@ -4,6 +4,7 @@ import {useEffect,useRef,useState} from "react";
 import {Play} from "lucide-react";
 import {useApp} from "./AppProvider";
 import {broncacheSleutel,wisBroncache} from "@/lib/broncache";
+import {wisAfspelendeVideo,zetAfspelendeVideo} from "@/lib/video-status";
 
 const knop="glass-chip focus-ring inline-flex px-4 py-2 text-sm";
 type Kanaal={id:string;naam:string};
@@ -121,7 +122,7 @@ export function Video({id,titel,kanaal=""}:{id:string;titel:string;kanaal?:strin
   // unmount (tabwissel) de teller afronden.
   useEffect(()=>{
     const timer=window.setInterval(()=>{ if(speeltSinds.current!=null) meldKijk(false); schrijfVoortgang(id,tijd.current); },3000);
-    return ()=>{ window.clearInterval(timer); stoptSegment(); meldKijk(false); schrijfVoortgang(id,tijd.current); };
+    return ()=>{ window.clearInterval(timer); stoptSegment(); meldKijk(false); schrijfVoortgang(id,tijd.current); wisAfspelendeVideo(id); };
   },[]);
   async function los(){
     try {
@@ -149,6 +150,8 @@ export function Video({id,titel,kanaal=""}:{id:string;titel:string;kanaal?:strin
   // in de pop-out, in plaats van te stoppen doordat de tegel unmount.
   const externRef = useRef(extern);
   externRef.current = extern;
+  const gestartRef = useRef(gestart);
+  gestartRef.current = gestart;
   useEffect(() => {
     const popout = () => {
       if (gestart && !externRef.current) void los();
@@ -156,10 +159,23 @@ export function Video({id,titel,kanaal=""}:{id:string;titel:string;kanaal?:strin
     window.addEventListener("gskin2:video-popout", popout);
     return () => window.removeEventListener("gskin2:video-popout", popout);
   });
+  // Eén video tegelijk: start er een andere, dan stopt deze (zonder het
+  // fragment of de voortgang kwijt te raken).
+  useEffect(() => {
+    const stop = (event: Event) => {
+      const andere = (event as CustomEvent<{ id: string }>).detail?.id;
+      if (andere === id || !gestartRef.current || speeltSinds.current === null) return;
+      stoptSegment();
+      startVideo(false);
+      wisAfspelendeVideo(id);
+    };
+    window.addEventListener("gskin2:video-start", stop);
+    return () => window.removeEventListener("gskin2:video-start", stop);
+  }, [id]);
   return <div className="space-y-2">
     {extern?<p>Video geopend in een apart venster.</p>:<>
       {!gestart ? <button type="button" className="focus-ring relative block aspect-video w-full overflow-hidden rounded-lg bg-black"
-        aria-label={"Speel af: "+titel} onClick={()=>{zetStartAt(leesVoortgang(id));startVideo(true);}}>
+        aria-label={"Speel af: "+titel} onClick={()=>{window.dispatchEvent(new CustomEvent("gskin2:video-start",{detail:{id}}));zetStartAt(leesVoortgang(id));startVideo(true);zetAfspelendeVideo(id);}}>
         <img src={"https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"} alt="" referrerPolicy="no-referrer"
           style={{width:"100%",height:"100%",objectFit:"cover",margin:0}}/>
         <span className="absolute inset-0 grid place-items-center">

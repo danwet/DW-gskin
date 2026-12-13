@@ -2850,6 +2850,7 @@ button.menubalk-tab {
     color:var(--atelier-accent);letter-spacing:.015em;
     font:600 12px/1.35 var(--font-geist),"Avenir Next","Segoe UI",sans-serif
   }
+  .gskin2-youtube-speelt {color:#ff0000!important}
   .gskin2-nieuwskop img {
     margin-left:auto;flex:none;width:clamp(64px,23cqi,106px);aspect-ratio:1.24;
     object-fit:cover;border-radius:7px

@@ -7,6 +7,7 @@ import { useApp } from "./AppProvider";
 import { Video } from "./YouTube";
 import { berichtId, voegMediaToe, bronnen, leesFeed, nieuwsDatum, type Bron, type Artikel } from "@/lib/nieuwsbronnen";
 import { netteTitel } from "@/lib/schrijfregel";
+import { gebruikAfspelendeVideo } from "@/lib/video-status";
 import { createLibrary, Renderer } from "@openuidev/react-lang";
 import { contentComponents, call } from "./AtelierContent";
 import { leesSelectie, mediaSelectie } from "@/lib/agent/media";
@@ -156,6 +157,8 @@ export function FeedKaart({artikel:a,open,wissel,engine,bewaard,opBewaren,nieuws
   const inDocumentvel = nieuwsDocument && documentvel;
   const sleutel = `artikel:${berichtId(a)}`;
   const titel = netteTitel(a.titel, { van: a.bron }, { altijdTitelstijl: true });
+  const spelendeVideo = gebruikAfspelendeVideo();
+  const speelt = typeof a.youtube === "string" && a.youtube === spelendeVideo;
   const actief = inDocumentvel ? documentvel.sleutel === sleutel : open;
   return <div className="gskin2-uitklapper" data-open={actief}>
     <button className="gskin2-actie focus-ring" aria-expanded={actief} aria-haspopup={inDocumentvel ? "dialog" : undefined}
@@ -170,7 +173,7 @@ export function FeedKaart({artikel:a,open,wissel,engine,bewaard,opBewaren,nieuws
         else wissel();
       }}>
       <span className="gskin2-nieuwskop"><span className="gskin2-nieuwstekst">
-        <small>{a.youtube && "▶ YouTube · "}{a.bron}{nieuwsDatum(a.datum)}</small>
+        <small>{a.youtube && <span className={speelt ? "gskin2-youtube-speelt" : undefined}>▶ YouTube · </span>}{a.bron}{nieuwsDatum(a.datum)}</small>
         <span>{titel}</span>
       </span>{beeld && <img alt="" src={beeld} data-logo={beeld===a.logo} loading="lazy" referrerPolicy="no-referrer" onError={()=>zetBeeld(beeld===a.logo?undefined:a.logo)}/>}</span>
     </button>

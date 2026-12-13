@@ -138,6 +138,15 @@ export function netteTitel(
   const kapitalen = koppen > 0.75;
   const altijdTitelstijl = opties?.altijdTitelstijl === true;
   const namen = eigennamen(context?.van, context?.fromEmail);
+  // Een losse afkorting of heel kort woord laten we met rust.
+  if (woorden.length === 1 && schoon.length <= 4) return schoon;
+  // Video-/artikeltitels: altijd naar zinsstijl (geen kapitalen, titelstijl of
+  // emoji's), ook als de titel er niet "titelstijl" uitziet. Alleen namen,
+  // merken, christelijke woorden, afkortingen uit VAST en woorden met cijfers
+  // of eigen schrijfwijze (iPhone, PostNL) houden hun hoofdletters.
+  if (altijdTitelstijl) {
+    return zinVan(schoon, namen, false);
+  }
   // "Ieder woord een hoofdletter" alleen omzetten als elk woord bekend is
   // (gewoon woord, merk of afkorting). Een onbekend eigen woord is meestal een
   // naam of plaats ("Offerte Heilooerdijk 34, Alkmaar") en blijft staan.
@@ -146,11 +155,7 @@ export function netteTitel(
     const kern = stuk.toLowerCase();
     return !(GEWOON.has(kern) || VAST.has(kern) || namen.has(kern));
   }));
-  const titelstijl = woorden.length >= 3 && metHoofdletter / woorden.length >= 0.8 && (altijdTitelstijl || onbekend.length === 0);
+  const titelstijl = woorden.length >= 3 && metHoofdletter / woorden.length >= 0.8 && onbekend.length === 0;
   if (!kapitalen && !titelstijl) return schoon;
-  // Een losse afkorting of heel kort woord laten we met rust.
-  if (woorden.length === 1 && schoon.length <= 4) return schoon;
-  // Losse kapitalen zijn alleen een afkorting in titelstijl, niet in een
-  // onderwerp dat volledig in kapitalen staat.
-  return zinVan(schoon, namen, altijdTitelstijl && !kapitalen);
+  return zinVan(schoon, namen, false);
 }

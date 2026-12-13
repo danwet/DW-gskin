@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Archive } from "lucide-react";
+import { Archive, Euro } from "lucide-react";
 import { NavIcon } from "./nav-iconen";
 import { BronLijst, FeedKaart } from "./Nieuwsbronnen";
 import type { Artikel } from "@/lib/nieuwsbronnen";
@@ -380,6 +380,14 @@ function Bewaard({ items, engine }: { items: MailAssessment[]; engine: Engine })
   </div>;
 }
 
+/** Betaalde facturen die nog gedeclareerd moeten worden (kaarten met lijnenspel). */
+function Declareren({ items }: { items: MailAssessment[] }) {
+  if (!items.length) return <p>Niets te declareren.</p>;
+  return <div className="gskin2-bewaard">
+    {items.map(item => <Uitklapper key={item.conversationId} item={item} />)}
+  </div>;
+}
+
 function Overig({ items, elders, klok }: {items:MailAssessment[]; elders:MailAssessment[]; klok:number}) {
   const [open, zetOpen] = useState<string | null>(null);
   const groepen = overigeMailgroepen(items, elders, klok);
@@ -394,8 +402,8 @@ function Overig({ items, elders, klok }: {items:MailAssessment[]; elders:MailAss
   </div>;
 }
 
-export function GskinContext({ gedimd, items, elders, klok }: {
-  gedimd: boolean; items: MailAssessment[]; elders: MailAssessment[]; klok: number;
+export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
+  gedimd: boolean; items: MailAssessment[]; elders: MailAssessment[]; declareItems: MailAssessment[]; klok: number;
 }) {
   const [tab, zetTab] = useState<string>("Thuis");
   // De volgorde van Media (YouTube/Focus) hoort boven de kolom te zweven,
@@ -437,7 +445,7 @@ export function GskinContext({ gedimd, items, elders, klok }: {
     return () => { observer.disconnect(); window.removeEventListener("resize", pasAan); };
   }, [tab]);
   return (
-    <section className="gskin2-context" aria-label="Thuis, Media, Nieuws, Overig en Bewaard">
+    <section className="gskin2-context" aria-label="Thuis, Media, Nieuws, Overig, Bewaard en Declareren">
       <nav ref={navRef} className="atelier-tabs gskin2-context-tabs" aria-label="Context">
         {contextTabs.map(naam => <button key={naam} type="button" aria-pressed={tab === naam}
           onClick={() => {
@@ -452,6 +460,13 @@ export function GskinContext({ gedimd, items, elders, klok }: {
           }}>
           <Archive size={19} strokeWidth={1.7} aria-hidden />
         </button>
+        <button type="button" aria-pressed={tab === "Declareren"} aria-label="Declareren" title="Declareren"
+          className="gskin2-context-tab-icoon focus-ring" onClick={() => {
+            if ("Declareren" !== tab) window.dispatchEvent(new CustomEvent("gskin2:video-popout"));
+            zetTab("Declareren");
+          }}>
+          <Euro size={19} strokeWidth={1.7} aria-hidden />
+        </button>
       </nav>
       {tab === "Media" && <div ref={modiRef} className="gskin2-media-modi" role="tablist" aria-label="Volgorde van de video's">
         {(["standaard","focus"] as const).map(naam => <button key={naam} type="button" role="tab"
@@ -465,6 +480,7 @@ export function GskinContext({ gedimd, items, elders, klok }: {
           kaart={(item,open,wissel)=><Uitklapper item={item} nieuws inline={{open,wissel}} />}/>}
         {tab === "Overig" && <Overig items={items} elders={elders} klok={klok} />}
         {tab === "Bewaard" && <Bewaard items={items} engine={settings.lokaleEngine} />}
+        {tab === "Declareren" && <Declareren items={declareItems} />}
       </div>
     </section>
   );
