@@ -605,6 +605,8 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
       <LegacyLoopsCard />
     </>
   );
+  // Onder de desktopgrens heeft de focuslijst dezelfde flexketen als Atelier.
+  const desktopDashboard = gskin2 && desktop;
 
   return (
     <GskinDocumentvel bestemming={documentBestemming} actief={gskin2 && desktop && !mailOpen}>
@@ -618,11 +620,11 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
       {settings.skin === "cards" && <TodayHeader />}
       <div className={`atelier-columns relative grid gap-0 lg:grid-cols-3 lg:gap-8${gskin2 ? " gskin2-columns" : ""}`}>
         <div className="lg:col-span-2">
-          {gskin2 && <div ref={contextTabs} className="gskin2-context-vak">
+          {desktopDashboard && <div ref={contextTabs} className="gskin2-context-vak">
             <GskinContext gedimd={desktop && mailOpen} items={desktop ? inbox.items : []} elders={elders} declareItems={declareItems} klok={klok} />
           </div>}
-          <div className={gskin2 ? "gskin2-midden w-full space-y-6" : "w-full space-y-6"}>
-            {gskin2 ? <>
+          <div className={desktopDashboard ? "gskin2-midden w-full space-y-6" : "w-full space-y-6"}>
+            {desktopDashboard ? <>
               <div className="gskin2-midden-kop">
                 <h2>Vooruitblik</h2>
                 <button ref={envelop} type="button" className="focus-ring" aria-expanded={mailOpen}

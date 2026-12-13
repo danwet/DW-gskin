@@ -13,3 +13,4 @@ tsconfig.tsbuildinfo
 
 desktop-dist/
 src-tauri/target/
+src-tauri/gen/

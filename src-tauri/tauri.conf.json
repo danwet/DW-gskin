@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Gskin",
+  "version": "0.1.0",
+  "identifier": "me.danwet.gskin",
+  "build": {
+    "beforeBuildCommand": "npm run desktop:frontend",
+    "frontendDist": "../desktop-dist"
+  },
+  "app": { "windows": [] },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "icon": ["icons/icon.icns"],
+    "macOS": { "minimumSystemVersion": "14.0", "signingIdentity": "-" }
+  }
+}

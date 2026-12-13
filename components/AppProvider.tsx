@@ -114,7 +114,7 @@ const emptyConnections: ConnectionStatus = {
   agentApiKey: false,
 };
 
-export function AppProvider({ children }: { children: React.ReactNode }) {
+export function AppProvider({ children, desktop = false }: { children: React.ReactNode; desktop?: boolean }) {
   const [ready, setReady] = useState(false);
   const [settingsReady, setSettingsReady] = useState(false);
   const [now, setNow] = useState(() => new Date());
@@ -194,9 +194,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [queueSave]);
 
   useLayoutEffect(() => {
-    setSettings(loadSettings());
+    const opgeslagen = loadSettings();
+    setSettings(desktop ? { ...opgeslagen, skin: "gskin2", lokaleEngine: "ollama" } : opgeslagen);
     setSettingsReady(true);
-  }, []);
+  }, [desktop]);
 
   // De skin en het thema horen bij het account, niet bij deze browser. Bij het
   // inloggen halen we ze op zodat een nieuwe browser dezelfde weergave krijgt.
@@ -211,7 +212,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (!weergave) return;
         setSettings((huidig) => {
           const volgende = { ...huidig };
-          if (weergave.skin === "dashboard" || weergave.skin === "cards" || weergave.skin === "gskin2") volgende.skin = weergave.skin;
+          if (!desktop && (weergave.skin === "dashboard" || weergave.skin === "cards" || weergave.skin === "gskin2")) volgende.skin = weergave.skin;
           if (weergave.theme === "light" || weergave.theme === "dark" || weergave.theme === "system") {
             volgende.theme = weergave.theme;
           }
@@ -221,7 +222,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
       })
       .catch(() => undefined);
-  }, [ready]);
+  }, [ready, desktop]);
 
   // De handtekening alvast ophalen, zodat de mail-popup meteen op de juiste
   // hoogte staat zodra je hem opent.

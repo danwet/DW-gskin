@@ -147,8 +147,11 @@ export type LokaalAntwoord = { waarde: unknown; reden?: string };
 
 export async function vraagLokaalMetStatus(engine: Engine, invoer: string, verstuur = fetch): Promise<LokaalAntwoord> {
   const post = async (url: string, body: object, timeout: number) => {
-    const antwoord = await verstuur(url, {
-      method: "POST", redirect: "error", credentials: "omit", referrerPolicy: "no-referrer",
+    const nativeOllama = engine === "ollama" && typeof document !== "undefined" &&
+      document.documentElement.hasAttribute("data-gskin-desktop");
+    const doel = nativeOllama ? "/native/ollama/" + (url.endsWith("/show") ? "show" : "chat") : url;
+    const antwoord = await verstuur(doel, {
+      method: "POST", redirect: "error", credentials: nativeOllama ? "same-origin" : "omit", referrerPolicy: "no-referrer",
       cache: "no-store", headers: { "Content-Type": "application/json" },
       signal: AbortSignal.timeout(timeout), body: JSON.stringify(body),
     });

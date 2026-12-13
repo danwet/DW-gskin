@@ -1,0 +1,362 @@
+use axum::{
+    body::{to_bytes, Body},
+    extract::{Query, Request, State},
+    http::{header, HeaderMap, Method, StatusCode},
+    response::{Html, IntoResponse, Redirect, Response},
+    Json, Router,
+};
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use reqwest::{Client, Url};
+use security_framework::passwords::{delete_generic_password, get_generic_password, set_generic_password};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{net::TcpListener, process::Command, sync::Arc, time::{Duration, Instant}};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use tokio::sync::Mutex;
+
+const KEYCHAIN: &str = "me.danwet.gskin";
+const BACKEND: &str = match option_env!("GSKIN_BACKEND_URL") {
+    Some(value) => value,
+    None => "https://dw-gskin.vercel.app",
+};
+const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: blob:; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com blob:; worker-src 'self' blob:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+
+struct Poging { verifier: String, state: String, begonnen: Instant }
+struct Desktop {
+    app: tauri::AppHandle,
+    origin: String,
+    backend: Url,
+    client: Client,
+    venster: String,
+    sessie: Mutex<String>,
+    poging: Mutex<Option<Poging>>,
+    melding: Mutex<Option<String>>,
+}
+
+fn nonce() -> std::io::Result<String> {
+    let mut buffer = [0; 32];
+    getrandom::fill(&mut buffer).map_err(|e| std::io::Error::other(e.to_string()))?;
+    Ok(URL_SAFE_NO_PAD.encode(buffer))
+}
+
+fn fout(code: StatusCode, tekst: &str) -> Response {
+    (code, Json(json!({ "error": tekst }))).into_response()
+}
+
+fn browser(url: &Url) -> std::io::Result<()> {
+    Command::new("/usr/bin/open").arg(url.as_str()).spawn().map(|_| ())
+}
+
+fn cookie_naam(naam: &str) -> bool {
+    let naam = naam.strip_prefix("__Secure-").unwrap_or(naam);
+    naam == "authjs.session-token" || naam.strip_prefix("authjs.session-token.")
+        .is_some_and(|deel| !deel.is_empty() && deel.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn cookie_deel(deel: &str) -> Option<(&str, &str)> {
+    let (naam, waarde) = deel.trim().split_once('=')?;
+    (cookie_naam(naam) && waarde.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)))
+        .then_some((naam, waarde))
+}
+
+impl Desktop {
+    fn account(&self) -> String { self.backend.origin().ascii_serialization() }
+
+    fn bewaar(&self, waarde: &str) -> bool {
+        if waarde.is_empty() {
+            let _ = delete_generic_password(KEYCHAIN, &self.account());
+            return true;
+        }
+        set_generic_password(KEYCHAIN, &self.account(), waarde.as_bytes()).is_ok()
+    }
+
+    fn url(&self, pad: &str) -> Url { self.backend.join(pad).expect("vast pad") }
+
+    fn beschermd(&self, koppen: &HeaderMap) -> bool {
+        let host = koppen.get(header::HOST).and_then(|v| v.to_str().ok());
+        let origin = koppen.get(header::ORIGIN).and_then(|v| v.to_str().ok());
+        host == self.origin.strip_prefix("http://") && origin.is_none_or(|o| o == self.origin) &&
+            koppen.get(header::COOKIE).and_then(|v| v.to_str().ok()).is_some_and(|kop| {
+                kop.split(';').any(|cookie| cookie.trim().strip_prefix("gskin_venster=") == Some(self.venster.as_str()))
+            })
+    }
+
+    async fn auth(&self, cookie: &str) -> Result<(bool, HeaderMap), reqwest::Error> {
+        let r = self.client.get(self.url("/api/auth/session")).header(header::COOKIE, cookie)
+            .timeout(Duration::from_secs(5)).send().await?.error_for_status()?;
+        let headers = r.headers().clone();
+        let body = r.json::<Value>().await?;
+        Ok((body["user"]["email"].is_string(), headers))
+    }
+
+    async fn vernieuw(&self, verstuurd: &str, headers: &HeaderMap) {
+        let wijzigingen: Vec<_> = headers.get_all(header::SET_COOKIE).iter().filter_map(|kop| {
+            cookie_deel(kop.to_str().ok()?.split(';').next()?)
+        }).collect();
+        if wijzigingen.is_empty() { return; }
+        let mut sessie = self.sessie.lock().await;
+        if *sessie != verstuurd { return; }
+        let mut delen: Vec<_> = sessie.split(';').filter_map(cookie_deel).collect();
+        for (naam, waarde) in wijzigingen {
+            delen.retain(|deel| deel.0 != naam);
+            if !waarde.is_empty() { delen.push((naam, waarde)); }
+        }
+        let volgende = delen.iter().map(|(n,v)| format!("{n}={v}")).collect::<Vec<_>>().join("; ");
+        if volgende != *sessie && self.bewaar(&volgende) { *sessie = volgende; }
+    }
+
+    async fn status(&self) -> Response {
+        let cookie = self.sessie.lock().await.clone();
+        let (status, sessie) = match self.auth(&cookie).await {
+            Ok((true, koppen)) => {
+                self.vernieuw(&cookie, &koppen).await;
+                ("aangemeld", true)
+            }
+            Ok((false, _)) => {
+                let mut lokaal = self.sessie.lock().await;
+                if !cookie.is_empty() && *lokaal == cookie {
+                    self.bewaar("");
+                    lokaal.clear();
+                }
+                ("uitgelogd", false)
+            }
+            Err(_) => ("offline", !cookie.is_empty()),
+        };
+        let mut poging = self.poging.lock().await;
+        if poging.as_ref().is_some_and(|p| p.begonnen.elapsed() > Duration::from_secs(300)) {
+            *poging = None;
+            *self.melding.lock().await = Some("De aanmelding is verlopen. Probeer opnieuw.".into());
+        }
+        let melding = self.melding.lock().await.clone();
+        ([(header::CACHE_CONTROL, "no-store")], Json(json!({
+            "status":status,"sessie":sessie,"bezig":poging.is_some(),"melding":melding,
+        }))).into_response()
+    }
+
+    async fn meld_aan(&self) -> Response {
+        let antwoord = self.client.get(self.url("/api/desktop/session")).timeout(Duration::from_secs(8)).send().await;
+        let klaar = match antwoord {
+            Ok(r) if r.status().is_success() => r.json::<Value>().await.ok().is_some_and(|r| r["versie"] == 1),
+            _ => false,
+        };
+        if !klaar { return fout(StatusCode::SERVICE_UNAVAILABLE, "Desktopaanmelding is nog niet beschikbaar op deze Gskin-server."); }
+        let (Ok(state), Ok(verifier)) = (nonce(), nonce()) else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
+        let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+        let port = self.origin.rsplit(':').next().unwrap_or_default();
+        let mut doel = self.url("/desktop/aanmelden");
+        doel.query_pairs_mut().append_pair("port", port).append_pair("state", &state).append_pair("challenge", &challenge);
+        let mut poging = self.poging.lock().await;
+        *poging = Some(Poging { state, verifier, begonnen: Instant::now() });
+        *self.melding.lock().await = None;
+        if browser(&doel).is_err() {
+            *poging = None;
+            return fout(StatusCode::SERVICE_UNAVAILABLE, "De systeembrowser kon niet worden geopend.");
+        }
+        StatusCode::NO_CONTENT.into_response()
+    }
+
+    async fn terug(&self, data: Terug) -> Response {
+        let verifier = {
+            let mut slot = self.poging.lock().await;
+            match slot.as_ref() {
+                Some(p) if p.state == data.state && p.begonnen.elapsed() < Duration::from_secs(300) =>
+                    slot.take().map(|p| p.verifier),
+                _ => None,
+            }
+        };
+        let Some(verifier) = verifier else { return fout(StatusCode::BAD_REQUEST, "De aanmelding is verlopen."); };
+        let resultaat = async {
+            let antwoord = self.client.post(self.url("/api/desktop/session")).json(&json!({
+                "code":data.code,"verifier":verifier,
+            })).send().await.ok()?.error_for_status().ok()?.json::<Koppeling>().await.ok()?;
+            if antwoord.cookies.is_empty() { return None; }
+            let delen = antwoord.cookies.iter().map(|c| format!("{}={}",c.name,c.value)).collect::<Vec<_>>();
+            if !delen.iter().all(|deel| cookie_deel(deel).is_some()) { return None; }
+            let cookie = delen.join("; ");
+            if !self.auth(&cookie).await.ok()?.0 { return None; }
+            let mut sessie = self.sessie.lock().await;
+            if !self.bewaar(&cookie) { return None; }
+            *sessie = cookie;
+            Some(())
+        }.await;
+        let melding = if resultaat.is_some() {
+            if let Some(window) = self.app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+            "Je bent aangemeld. Je kunt terug naar Gskin."
+        } else {
+            let tekst = "De backend kon de Mac-sessie niet bevestigen. Probeer opnieuw.";
+            *self.melding.lock().await = Some(tekst.into());
+            tekst
+        };
+        ([(header::REFERRER_POLICY,"no-referrer"),(header::CACHE_CONTROL,"no-store")], Html(format!(
+            "<!doctype html><meta charset=utf-8><title>Gskin</title><p>{melding}</p>"
+        ))).into_response()
+    }
+
+    async fn ollama(&self, request: Request, pad: &str) -> Response {
+        let Ok(body) = to_bytes(request.into_body(), 256 * 1024).await else { return StatusCode::PAYLOAD_TOO_LARGE.into_response() };
+        let Ok(body) = serde_json::from_slice::<Value>(&body) else { return StatusCode::BAD_REQUEST.into_response() };
+        if body["model"] != "qwen2.5:3b" || (pad == "chat" && body["stream"] != false) {
+            return fout(StatusCode::BAD_REQUEST, "Dit Ollama-verzoek is niet beschikbaar.");
+        }
+        let url = format!("http://127.0.0.1:11434/api/{pad}");
+        let tijd = if pad == "show" { 3 } else { 45 };
+        if let Ok(r) = self.client.post(url).timeout(Duration::from_secs(tijd)).json(&body).send().await {
+            let code = r.status();
+            if let Ok(bytes) = r.bytes().await {
+                return (code,[(header::CONTENT_TYPE,"application/json")],bytes).into_response();
+            }
+        }
+        fout(StatusCode::SERVICE_UNAVAILABLE, "Ollama is lokaal onbereikbaar.")
+    }
+
+    async fn api(&self, request: Request) -> Response {
+        let (parts, body) = request.into_parts();
+        let pad = parts.uri.path();
+        if pad.starts_with("/api/desktop/") || (pad.starts_with("/api/auth/") && pad != "/api/auth/session") {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        let mut url = self.backend.clone();
+        url.set_path(pad);
+        url.set_query(parts.uri.query());
+        if matches!(pad,"/api/gmail/connect"|"/api/tasks/google/connect") ||
+           (pad == "/api/youtube" && url.query() == Some("connect=1")) {
+            let _ = browser(&url);
+            return Redirect::to("/instellingen").into_response();
+        }
+        let Ok(bytes) = to_bytes(body,32 * 1024 * 1024).await else { return StatusCode::PAYLOAD_TOO_LARGE.into_response() };
+        let cookie = self.sessie.lock().await.clone();
+        let mut builder = self.client.request(parts.method,url).header(header::COOKIE,&cookie).body(bytes);
+        for naam in ["content-type","accept","range","x-gskin-actie"] {
+            if let Some(waarde) = parts.headers.get(naam) { builder = builder.header(naam,waarde); }
+        }
+        let Ok(r) = builder.send().await else { return fout(StatusCode::SERVICE_UNAVAILABLE,"De Gskin-server is tijdelijk onbereikbaar.") };
+        self.vernieuw(&cookie,r.headers()).await;
+        if r.status().is_redirection() {
+            if let Some(doel) = r.headers().get(header::LOCATION).and_then(|v| v.to_str().ok()) {
+                if let Ok(url) = self.backend.join(doel) {
+                    if url.origin() == self.backend.origin() && url.path() != "/login" {
+                        let eind = url.query().map_or_else(|| url.path().into(),|q| format!("{}?{q}",url.path()));
+                        return Redirect::to(&eind).into_response();
+                    }
+                }
+            }
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        let mut resultaat = Response::builder().status(r.status()).header(header::X_CONTENT_TYPE_OPTIONS,"nosniff")
+            .header(header::CACHE_CONTROL,"no-store");
+        for naam in [header::CONTENT_TYPE,header::CONTENT_DISPOSITION,header::CONTENT_RANGE,header::ACCEPT_RANGES] {
+            if let Some(waarde) = r.headers().get(&naam) { resultaat = resultaat.header(naam,waarde); }
+        }
+        let csp = if pad == "/api/youtube/player" {
+            r.headers().get(header::CONTENT_SECURITY_POLICY).and_then(|v| v.to_str().ok()).unwrap_or("sandbox")
+        } else { "sandbox; default-src 'none'" };
+        resultaat = resultaat.header(header::CONTENT_SECURITY_POLICY,csp);
+        match r.bytes().await {
+            Ok(bytes) => resultaat.body(Body::from(bytes)).unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response()),
+            Err(_) => StatusCode::BAD_GATEWAY.into_response(),
+        }
+    }
+
+    fn asset(&self, pad: &str) -> Response {
+        let naam = pad.trim_start_matches('/');
+        let naam = if naam.contains('.') { naam } else { "index.html" };
+        if naam.contains("..") || naam.contains('%') { return StatusCode::NOT_FOUND.into_response(); }
+        match self.app.asset_resolver().get(naam.into()) {
+            Some(a) => ([(header::CONTENT_TYPE,a.mime_type),(header::CONTENT_SECURITY_POLICY,CSP.into())],a.bytes).into_response(),
+            None => StatusCode::NOT_FOUND.into_response(),
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Terug { state: String, code: String }
+#[derive(Deserialize)]
+struct Koppeling { cookies: Vec<Koekje> }
+#[derive(Deserialize)]
+struct Koekje { name: String, value: String }
+
+async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response {
+    let pad = request.uri().path().to_owned();
+    let methode = request.method().clone();
+    if methode == Method::GET && pad == format!("/start/{}",gskin.venster) {
+        return ([(header::SET_COOKIE,format!("gskin_venster={}; HttpOnly; SameSite=Strict; Path=/",gskin.venster))],
+            Redirect::to("/")).into_response();
+    }
+    if methode == Method::GET && pad == "/native/aanmelding-terug" {
+        let Ok(Query(data)) = Query::<Terug>::try_from_uri(request.uri()) else { return StatusCode::BAD_REQUEST.into_response() };
+        return gskin.terug(data).await;
+    }
+    if !gskin.beschermd(request.headers()) { return StatusCode::FORBIDDEN.into_response(); }
+    match (methode,pad.as_str()) {
+        (Method::GET,"/native/status") => gskin.status().await,
+        (Method::POST,"/native/aanmelden") => gskin.meld_aan().await,
+        (Method::POST,"/native/afmelden") => {
+            gskin.bewaar("");
+            gskin.sessie.lock().await.clear();
+            *gskin.poging.lock().await = None;
+            StatusCode::NO_CONTENT.into_response()
+        }
+        (Method::POST,"/native/ollama/show") => gskin.ollama(request,"show").await,
+        (Method::POST,"/native/ollama/chat") => gskin.ollama(request,"chat").await,
+        (_,path) if path.starts_with("/api/") => gskin.api(request).await,
+        (Method::GET,path) if !path.starts_with("/native/") => gskin.asset(path),
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+fn main() {
+    tauri::Builder::default().menu(tauri::menu::Menu::default).setup(|app| {
+        let backend = Url::parse(BACKEND)?;
+        if !backend.username().is_empty() || backend.password().is_some() ||
+            !(backend.scheme() == "https" || (backend.scheme() == "http" && matches!(backend.host_str(),Some("localhost"|"127.0.0.1")))) {
+            return Err(std::io::Error::other("Ongeldige Gskin-backend").into());
+        }
+        let listener = TcpListener::bind("127.0.0.1:47183").or_else(|_| TcpListener::bind("127.0.0.1:0"))?;
+        listener.set_nonblocking(true)?;
+        let origin = format!("http://{}",listener.local_addr()?);
+        let sessie = get_generic_password(KEYCHAIN,&backend.origin().ascii_serialization()).ok()
+            .and_then(|b| String::from_utf8(b).ok()).filter(|s| s.split(';').all(|c| cookie_deel(c).is_some())).unwrap_or_default();
+        let gskin = Arc::new(Desktop {
+            app:app.handle().clone(),origin:origin.clone(),backend,sessie:Mutex::new(sessie),
+            client:Client::builder().redirect(reqwest::redirect::Policy::none()).no_proxy().timeout(Duration::from_secs(60)).build()?,
+            venster:nonce()?,poging:Mutex::new(None),melding:Mutex::new(None),
+        });
+        let begin = format!("{}/start/{}",origin,gskin.venster).parse()?;
+        tauri::async_runtime::spawn(async move {
+            let listener = tokio::net::TcpListener::from_std(listener).expect("loopback listener");
+            let _ = axum::serve(listener,Router::new().fallback(lokaal).with_state(gskin)).await;
+        });
+        let eigen = origin.clone();
+        WebviewWindowBuilder::new(app,"main",WebviewUrl::External(begin))
+            .title("Gskin").inner_size(1420.0,960.0).min_inner_size(1024.0,620.0)
+            .on_navigation(move |url| {
+                if url.origin().ascii_serialization() == eigen { return true; }
+                if matches!(url.scheme(),"http"|"https") { let _ = browser(url); }
+                false
+            })
+            .on_new_window(move |url,_| {
+                if url.origin().ascii_serialization() == origin || url.as_str() == "about:blank" {
+                    return tauri::webview::NewWindowResponse::Allow;
+                }
+                if matches!(url.scheme(),"http"|"https") { let _ = browser(&url); }
+                tauri::webview::NewWindowResponse::Deny
+            }).build()?;
+        Ok(())
+    }).on_window_event(|window,event| {
+        if let tauri::WindowEvent::CloseRequested {api,..} = event {
+            api.prevent_close();
+            let _ = window.hide();
+        }
+    }).build(tauri::generate_context!()).expect("Gskin kon niet starten").run(|app, event| {
+        if let tauri::RunEvent::Reopen { has_visible_windows:false,.. } = event {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+        }
+    });
+}
