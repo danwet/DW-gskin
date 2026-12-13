@@ -35,7 +35,8 @@ export async function POST(request: Request) {
     const n = Number(process.env[naam]);
     return Number.isFinite(n) && n >= min && n <= max ? n : val;
   };
-  const stability = tussen("ELEVENLABS_STABILITY", 0, 1, 0.5);
+  // 0.4: net wat meer natuurlijke ademhaling en expressieve klemtonen.
+  const stability = tussen("ELEVENLABS_STABILITY", 0, 1, 0.4);
   // Minder krampachtig kopiëren van de bronopname: een te hoge waarde geeft
   // een metalige, blikkerige klank. 0.5 klinkt warmer en natuurlijker.
   const similarity_boost = tussen("ELEVENLABS_SIMILARITY", 0, 1, 0.5);
