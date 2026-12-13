@@ -39,6 +39,7 @@ export type SyncProgressView = {
 };
 
 type AppContextValue = {
+  desktop: boolean;
   skinGewijzigd: boolean;
   ready: boolean;
   /** Weten we al welk uiterlijk (skin) je gekozen hebt? Zo niet, dan tonen we
@@ -818,6 +819,7 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
   );
 
   const value: AppContextValue = {
+    desktop,
     ready,
     settingsReady,
     now,

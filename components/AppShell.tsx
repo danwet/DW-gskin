@@ -23,6 +23,7 @@ import { WeatherChip } from "./WeatherChip";
 import { BrandMark } from "./BrandMark";
 import { MobieleMenuBar } from "./MobieleMenuBar";
 import { GearIcon, NavIcon, PanelIcon } from "./nav-iconen";
+import { BriefingLijnenPlek } from "./GskinBriefingSpraak";
 import { VerifiedBadge } from "./VerifiedBadge";
 
 // De agent heeft een eigen scherm en staat in het instellingenmenu, niet meer
@@ -47,6 +48,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { account, settings, updateSettings, syncProgress, settingsReady } = useApp();
   const documentNaastWeer = isGskin2(settings.skin);
+  const [briefingPlek, zetBriefingPlek] = useState<HTMLDivElement | null>(null);
   const [agendaKolom, zetAgendaKolom] = useState(false);
   const [gskin2RailActionsTarget, zetGskin2RailActionsTarget] = useState<HTMLElement | null>(null);
   useEffect(() => {
@@ -343,10 +345,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div
             ref={pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/scan" ? heroRef : undefined}
             className={`atelier-hero${pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/scan" ? " atelier-hero-plak" : ""}`}
-          ><img className="atelier-hero-lijnen" src="/atelier-lijnen.svg" alt="" aria-hidden="true" /><div className={documentNaastWeer && pathname === "/" ? "gskin2-hero-heading" : undefined}>{documentNaastWeer && pathname === "/" ? <div className="gskin2-hero-meta"><time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time><span className="gskin2-hero-weather"><WeatherChip atelier /></span></div> : <time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time>}<h1>{titel}</h1></div>
+          >{settings.skin === "gskin2" && agendaKolom && pathname === "/" ? <div ref={zetBriefingPlek} id="gskin-briefing-lijnen" className="atelier-hero-lijnen" /> : <img className="atelier-hero-lijnen" src="/atelier-lijnen.svg" alt="" aria-hidden="true" />}<div className={documentNaastWeer && pathname === "/" ? "gskin2-hero-heading" : undefined}>{documentNaastWeer && pathname === "/" ? <div className="gskin2-hero-meta"><time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time><span className="gskin2-hero-weather"><WeatherChip atelier /></span></div> : <time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time>}<h1>{titel}</h1></div>
           {zonderBovenbalk && atelierTools}</div>
         ) : zonderBovenbalk ? <div className="gskin2-pagina-tools">{atelierTools}</div> : null;
-      })()}{children}</main>
+      })()}<BriefingLijnenPlek.Provider value={briefingPlek}>{children}</BriefingLijnenPlek.Provider></main>
       {pathname === "/" && <div id="atelier-apart-knop" />}
       {/* Nieuwe mail: dezelfde zwevende glazen knop rechtsonder als in het
           oude ontwerp; alleen op het dashboard. */}

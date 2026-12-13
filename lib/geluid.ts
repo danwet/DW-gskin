@@ -9,7 +9,7 @@
  */
 let context: AudioContext | null = null;
 
-function ctx(): AudioContext | null {
+export function openAudioContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
   const Bouwer =
     window.AudioContext ??
@@ -89,13 +89,13 @@ function luidBel(
 }
 
 export function ontgrendelGeluid(): void {
-  const audio = ctx();
+  const audio = openAudioContext();
   if (!audio || audio.state === "running") return;
   void audio.resume().catch(() => undefined);
 }
 
 export function speelNotificatieGeluid(): void {
-  const audio = ctx();
+  const audio = openAudioContext();
   if (!audio) return;
 
   const speel = () => {

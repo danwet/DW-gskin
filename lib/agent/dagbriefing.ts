@@ -122,6 +122,7 @@ export function factuurRol(item: MailAssessment) {
 function actieZin(punten: Aandachtspunt[]) {
   const p = punten[0];
   const factuur = p.item.invoice;
+  if (p.soort === "beantwoorden" && !p.item.invoice) return beantwoordZin(p);
   if (!factuur || p.item.payment || (!onzekereBetaling(p) && p.soort !== "betalen")) {
     const actie = compact(tekstAandachtspunt(p).split(" · ")[0]);
     return actie ? actie+"." : "";
@@ -136,9 +137,35 @@ function actieZin(punten: Aandachtspunt[]) {
   return "Kijk"+termijn+" even of je "+(groep ? "de "+wat : "de factuur")+van+" al hebt betaald.";
 }
 
-export type Dagmededeling = { sleutels: string[]; tekst: string };
+// De voornaam van de afzender: "JenPklercq" wordt "Jen", "Corine Oerlemans"
+// blijft "Corine". Alleen de rol; namen horen op de kaart, niet in de ballon.
+function voornaam(van: string | undefined | null): string {
+  const naam = (van ?? "").split("<")[0].trim().replace(/^["']|["']$/g, "");
+  if (!naam || naam.includes("@")) return "";
+  return naam.replace(/([a-z])([A-Z])/g, "$1 $2").split(/[\s.,]+/).filter(Boolean)[0] ?? "";
+}
 
-export function dagMededelingen(punten: Aandachtspunt[], dag: Dag, nu: Date, overgeslagen: ReadonlySet<string>) {
+// Nieuwe ontwikkelingen in spreektaal: warm, kort, eerste persoon ("ik").
+// "Hoi, Jen heeft je net een email gestuurd met een vraag, ik heb alvast een
+// concept gemaakt en voor je klaargezet." Zonder concept of naam blijft hij
+// net zo vriendelijk maar concreet over wat er klaarstaat.
+function beantwoordZin(p: Aandachtspunt) {
+  const item = p.item;
+  const naam = voornaam(item.from);
+  const vraag = item.category === "question" || /\?/.test(item.subject ?? "");
+  const aanhef = vraag
+    ? (naam ? naam+" heeft je net een email gestuurd met een vraag" : "Je hebt net een email gekregen met een vraag")
+    : (naam ? naam+" wacht op je antwoord" : "Er wacht iemand op je antwoord");
+  const concept = Boolean(item.draftReply?.trim());
+  const slot = concept
+    ? ", ik heb alvast een concept gemaakt en voor je klaargezet."
+    : ", ik heb hem voor je klaargezet.";
+  return aanhef+slot;
+}
+
+export type Dagmededeling = { sleutels: string[]; tekst: string; stemming?: "aandacht" | "alertheid"; betaalstatusOnzeker?: boolean };
+
+export function dagMededelingen(punten: Aandachtspunt[], dag: Dag, nu: Date, overgeslagen: ReadonlySet<string>): Dagmededeling[] {
   const regel = prioriteit(punten, nu);
   const geordend = [...new Set([...(regel ? [regel.tijdslot, ...regel.later] : []), ...punten])]
     .filter(punt => punt.dringend);
@@ -152,14 +179,24 @@ export function dagMededelingen(punten: Aandachtspunt[], dag: Dag, nu: Date, ove
     ...dag.vandaag.filter(e => e.afspraak && !gezamenlijk(e)).map(e => ({ e, wanneer: "Vandaag" as const })),
   ].filter(({ e }) => !overgeslagen.has(e.sleutel));
 
+  let begroet = false;
   const actie = (p: Aandachtspunt, lijst: Aandachtspunt[]): Dagmededeling => {
     const groep = gelijkeFactuuracties(lijst).find(g => g.includes(p)) ?? [p];
     const tijdslot = p === regel?.tijdslot;
-    const tekst = tijdslot
-      ? "Reageer "+(regel.uur ? "vóór "+regel.uur+" uur" : "vandaag")+" op het tijdslot. De mail staat klaar."
-      : actieZin(groep) + (p.item.invoice && !p.item.payment && (onzekereBetaling(p) || p.soort === "betalen")
+    let tekst: string;
+    if (tijdslot) {
+      tekst = "Reageer "+(regel.uur ? "vóór "+regel.uur+" uur" : "vandaag")+" op het tijdslot. De mail staat klaar.";
+    } else if (p.soort === "beantwoorden" && !p.item.invoice) {
+      // De eerste persoonlijke melding opent met "Hoi"; daarna volgen de
+      // ontwikkelingen elkaar gewoon op.
+      let groet = "";
+      if (!begroet) { begroet = true; groet = "Hoi, "; }
+      tekst = groet+actieZin(groep);
+    } else {
+      tekst = actieZin(groep) + (p.item.invoice && !p.item.payment && (onzekereBetaling(p) || p.soort === "betalen")
         ? " "+(groep.length > 1 ? "Ze staan" : "Die staat")+" hieronder klaar." : "");
-    return { sleutels: groep.map(mailSleutel), tekst };
+    }
+    return { sleutels: groep.map(mailSleutel), tekst, betaalstatusOnzeker: groep.some(onzekereBetaling), stemming: tijdslot || (p.termijn && p.termijn.slice(0, 10) <= dag.dag) ? "alertheid" : "aandacht" };
   };
 
   const mededelingen: Dagmededeling[] = [];
@@ -177,7 +214,7 @@ export function dagMededelingen(punten: Aandachtspunt[], dag: Dag, nu: Date, ove
     mededelingen.push(melding);
   }
   for (const lezen of dag.lezen.filter(k => k.waarschuwing && !overgeslagen.has(k.sleutel))) {
-    mededelingen.push({ sleutels: [lezen.sleutel], tekst: "Let op: "+compact(lezen.titel)+". Het bericht staat klaar." });
+    mededelingen.push({ sleutels: [lezen.sleutel], stemming: "aandacht", tekst: "Let op: "+compact(lezen.titel)+". Het bericht staat klaar." });
   }
   for (const zending of dag.bezorging.filter(z => !overgeslagen.has(z.sleutel))) {
     if (zending.leverancier) mededelingen.push({

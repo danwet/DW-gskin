@@ -19,6 +19,7 @@
     "framer-motion": "^14.14.0",
     "lucide-react": "^1.77.0",
     "mammoth": "^1.11.0",
+    "mpg123-decoder": "1.0.3",
     "next": "^15.5.4",
     "next-auth": "^5.0.0-beta.32",
     "node-html-parser": "^7.1.0",

@@ -3132,3 +3132,16 @@ button.menubalk-tab {
 .thuis-speel {display:grid;place-items:center;width:40px;height:40px;border:0;border-radius:50%;background:var(--atelier-accent);color:var(--atelier-paper);cursor:pointer}
 .thuis-volgende {display:grid;place-items:center;width:32px;height:32px;border:0;background:transparent;color:var(--atelier-accent);cursor:pointer}
 .thuis-tijden {display:flex;justify-content:space-between;font-size:11px;color:var(--atelier-muted)}
+
+/* Het lijnenspel behoudt de positie en het masker van de bestaande illustratie. */
+#gskin-briefing-lijnen {display:block;z-index:0;pointer-events:none;mask-image:none;-webkit-mask-image:none;opacity:1}
+.gskin-briefing-spraak {position:absolute;inset:0;pointer-events:auto;cursor:pointer;background:none;border:0;padding:0}
+.gskin-briefing-spraak :is(svg,img) {pointer-events:none;position:absolute;inset:0;width:100%;height:100%;opacity:.42;mask-image:linear-gradient(90deg,transparent,#0002 8%,#0009 27%,#000 55%,#000c 82%,transparent)}
+.gskin-briefing-spraak:focus-visible {outline:1px solid var(--atelier-accent);outline-offset:-2px;border-radius:4px}
+/* De lege ruimte van de overhangende agendarail laat het klikvak door. */
+.gskin2-dashboard:has(#gskin-briefing-lijnen) .gskin2-columns > :last-child,
+.gskin2-dashboard:has(#gskin-briefing-lijnen) .gskin2-columns .gskin2-rail-actions {pointer-events:none}
+.gskin2-dashboard:has(#gskin-briefing-lijnen) .atelier-rail > :not(.gskin2-rail-actions),
+.gskin2-dashboard:has(#gskin-briefing-lijnen) .gskin2-rail-actions :is(button,a) {pointer-events:auto}
+.gskin-briefing-spraak-melding {position:absolute;right:4%;bottom:0;color:var(--atelier-ink);font-size:12px}
+.gskin2-hero-heading {position:relative}

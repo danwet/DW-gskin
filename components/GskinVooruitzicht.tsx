@@ -3,6 +3,8 @@
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Archive, Euro, Pause, Play } from "lucide-react";
+import { leesSpreektekst, spreektekstInvoer } from "@/lib/agent/spreektekst";
+import { GskinBriefingSpraak } from "./GskinBriefingSpraak";
 import { NavIcon } from "./nav-iconen";
 import { BronLijst, FeedKaart } from "./Nieuwsbronnen";
 import type { Artikel } from "@/lib/nieuwsbronnen";
@@ -250,6 +252,7 @@ function BriefBubble({ punten, dashboard, klok, account }: {
   punten: Aandachtspunt[]; dashboard: ReturnType<typeof dagContext>; klok: number; account: string;
 }) {
   const sleutel = "gskin2-briefing-gezien:" + account.trim().toLowerCase();
+  const { desktop, settings } = useApp();
   const [geheugen, zetGeheugen] = useState(() => leesBriefingGeheugen(sleutel));
   const [oudeMelding] = useState<{ dag: string; tekst: string } | null>(() => {
     try {
@@ -277,7 +280,38 @@ function BriefBubble({ punten, dashboard, klok, account }: {
   const aanbod = dagMededelingen(punten, dashboard, new Date(klok), bekendeSleutels);
   const oudeZinnen = oudeMelding?.dag === dashboard.dag ? oudeMelding.tekst.split(/(?<=[.!?])\s+/) : [];
   const getoond = aanbod.filter(m => !oudeZinnen.includes(m.tekst.split(/(?<=[.!?])\s+/)[0])).slice(0, 2);
-  const nieuw = getoond.map(m => m.tekst).join(" ");
+  const terugval = getoond.map(m => m.tekst).join(" ");
+  const invoer = spreektekstInvoer(getoond);
+  const engine = desktop ? "ollama" : settings.lokaleEngine;
+  const inhoudSleutel = JSON.stringify([dashboard.dag, getoond.map(m => m.sleutels), invoer]);
+  const schrijfSleutel = JSON.stringify([engine, inhoudSleutel]);
+  const cache = useRef(new Map<string, string>());
+  const [geschreven, zetGeschreven] = useState<{ sleutel: string; tekst: string }>();
+  const [voorleestekst, zetVoorleestekst] = useState<{ sleutel: string; tekst: string } | null>(null);
+  const nieuw = settings.skin === "gskin2" && voorleestekst?.sleutel === inhoudSleutel ? voorleestekst.tekst
+    : geschreven?.sleutel === schrijfSleutel ? geschreven.tekst : terugval;
+  useEffect(() => {
+    if (!invoer) return;
+    const bekend = cache.current.get(schrijfSleutel);
+    if (bekend) {
+      zetGeschreven({ sleutel: schrijfSleutel, tekst: bekend });
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      const antwoord = await vraagLokaalMetStatus(engine, invoer, fetch, controller.signal);
+      if (controller.signal.aborted) return;
+      const tekst = leesSpreektekst(antwoord.waarde, invoer);
+      if (!tekst) return;
+      if (cache.current.size >= 16) cache.current.clear();
+      cache.current.set(schrijfSleutel, tekst);
+      zetGeschreven({ sleutel: schrijfSleutel, tekst });
+    }, 350);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [engine, invoer, schrijfSleutel]);
+  useEffect(() => {
+    if (settings.skin !== "gskin2") zetVoorleestekst(null);
+  }, [settings.skin]);
   useLayoutEffect(() => {
     const ballon = ballonRef.current;
     const midden = ballon?.closest<HTMLElement>(".gskin2-midden");
@@ -297,8 +331,12 @@ function BriefBubble({ punten, dashboard, klok, account }: {
     window.addEventListener("resize", begrens);
     return () => { kijker.disconnect(); window.removeEventListener("resize", begrens); };
   }, [nieuw]);
-  if (!nieuw) return null;
-  return <div ref={ballonRef} className="gskin2-briefing">
+  const stemming = getoond.some(m => m.stemming === "alertheid") ? "alertheid"
+    : getoond.some(m => m.stemming === "aandacht") ? "aandacht" : "rust";
+  return <>
+    {settings.skin === "gskin2" && <GskinBriefingSpraak tekst={nieuw} stemming={stemming} desktop={desktop}
+      onLezen={tekst => zetVoorleestekst(tekst ? { sleutel: inhoudSleutel, tekst } : null)} />}
+    {nieuw && <div ref={ballonRef} className="gskin2-briefing">
     <button type="button" className="gskin2-briefing-weg focus-ring"
       onClick={() => {
         const bewaard = leesBriefingGeheugen(sleutel);
@@ -314,7 +352,8 @@ function BriefBubble({ punten, dashboard, klok, account }: {
       }}>
       {nieuw}<span className="sr-only"> Samenvatting sluiten</span><span className="gskin2-briefing-kruis" aria-hidden="true">×</span>
     </button>
-  </div>;
+  </div>}
+  </>;
 }
 
 export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, error, verouderd, items, klok }: {

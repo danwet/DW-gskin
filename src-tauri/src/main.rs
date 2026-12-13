@@ -23,6 +23,7 @@ const BACKEND: &str = match option_env!("GSKIN_BACKEND_URL") {
 const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: blob:; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com blob:; worker-src 'self' blob:; connect-src 'self' https: ipc://localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 extern "C" {
+    fn gskin_briefing_spraak(opdracht: i32, id: *const std::ffi::c_char, tekst: *const std::ffi::c_char) -> i32;
     fn gskin_vensterknoppen(venster: *mut std::ffi::c_void);
     fn gskin_lees_weggewerkt() -> bool;
     fn gskin_bewaar_weggewerkt(toon: bool);
@@ -310,6 +311,10 @@ impl Desktop {
             r.headers().get(header::CONTENT_SECURITY_POLICY).and_then(|v| v.to_str().ok()).unwrap_or("sandbox")
         } else { "sandbox; default-src 'none'" };
         resultaat = resultaat.header(header::CONTENT_SECURITY_POLICY,csp);
+        if pad == "/api/spraak/elevenlabs" && r.status().is_success() {
+            return resultaat.body(Body::from_stream(r.bytes_stream()))
+                .unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response());
+        }
         match r.bytes().await {
             Ok(bytes) => resultaat.body(Body::from(bytes)).unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response()),
             Err(_) => StatusCode::BAD_GATEWAY.into_response(),
@@ -339,6 +344,36 @@ struct Video { id: String }
 #[serde(rename_all = "camelCase")]
 struct Weergave { toon_weggewerkt: bool }
 
+#[derive(Deserialize)]
+struct BriefingSpraak { opdracht: String, id: String, tekst: Option<String> }
+
+async fn briefing_spraak(gskin: &Arc<Desktop>, request: Request) -> Response {
+    let Ok(Json(invoer)) = Json::<BriefingSpraak>::from_request(request, gskin).await else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    if invoer.id.len() != 36 || !invoer.id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let opdracht = match invoer.opdracht.as_str() {
+        "status" => 0,
+        "start" if invoer.tekst.as_ref().is_some_and(|t| !t.trim().is_empty() && t.len() <= 8000) => 1,
+        "stop" => 2,
+        _ => return StatusCode::BAD_REQUEST.into_response(),
+    };
+    let Ok(tekst) = std::ffi::CString::new(invoer.tekst.unwrap_or_default()) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    let id = std::ffi::CString::new(invoer.id).expect("uuid zonder nulbytes");
+    let status = match unsafe { gskin_briefing_spraak(opdracht, id.as_ptr(), tekst.as_ptr()) } {
+        0 => "wacht",
+        1 => "spreekt",
+        2 => "klaar",
+        3 => "onbeschikbaar",
+        _ => "fout",
+    };
+    ([(header::CACHE_CONTROL, "no-store")], Json(json!({ "status": status }))).into_response()
+}
+
 async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response {
     let pad = request.uri().path().to_owned();
     let methode = request.method().clone();
@@ -363,6 +398,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         }
         (Method::POST,"/native/ollama/show") => gskin.ollama(request,"show").await,
         (Method::POST,"/native/ollama/chat") => gskin.ollama(request,"chat").await,
+        (Method::POST,"/native/briefing-spraak") => briefing_spraak(&gskin, request).await,
         (Method::POST,"/native/youtube-pip") => gskin.beeld_in_beeld(request).await,
         (Method::GET,"/native/weergave") => {
             let toon = unsafe { gskin_lees_weggewerkt() };
@@ -435,6 +471,7 @@ fn main() {
     }).on_window_event(|window,event| {
         if let tauri::WindowEvent::CloseRequested {api,..} = event {
             api.prevent_close();
+            unsafe { gskin_briefing_spraak(2, std::ptr::null(), std::ptr::null()); }
             let _ = window.hide();
         }
     }).build(tauri::generate_context!()).expect("Gskin kon niet starten").run(|app, event| {
