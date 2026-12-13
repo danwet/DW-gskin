@@ -62,6 +62,16 @@ export function YouTubeAccount(){
 
 type PiP={requestWindow:(opt:{width:number;height:number})=>Promise<Window>};
 
+// Onthoud hoe ver je in een video zat, zodat je bij terugkomen verdergaat.
+const VOORTGANG="gskin2-yt-voortgang";
+function leesVoortgang(id:string):number{
+  try{const d=JSON.parse(localStorage.getItem(VOORTGANG)||"{}");const s=Number(d[id]);return Number.isFinite(s)&&s>5?Math.floor(s):0;}catch{return 0;}
+}
+function schrijfVoortgang(id:string,seconden:number){
+  if(!Number.isFinite(seconden)||seconden<1) return;
+  try{const d=JSON.parse(localStorage.getItem(VOORTGANG)||"{}");d[id]=Math.floor(seconden);localStorage.setItem(VOORTGANG,JSON.stringify(d));}catch{}
+}
+
 export function Video({id,titel,kanaal=""}:{id:string;titel:string;kanaal?:string}){
   const speler=useRef<HTMLIFrameElement>(null);
   const tijd=useRef(0);
@@ -85,6 +95,7 @@ export function Video({id,titel,kanaal=""}:{id:string;titel:string;kanaal?:strin
   const [melding,meld]=useState("");
   const [gestart,startVideo]=useState(false);
   const [extern,zetExtern]=useState(false);
+  const [startAt,zetStartAt]=useState(0);
   const oorsprong="https://www.youtube-nocookie.com";
   const bron=oorsprong+"/embed/"+id+"?playsinline=1&enablejsapi=1&origin="+encodeURIComponent(window.location.origin);
   useEffect(()=>{
@@ -109,8 +120,8 @@ export function Video({id,titel,kanaal=""}:{id:string;titel:string;kanaal?:strin
   // Tijdens het afspelen de 30-secondendrempel blijven controleren, en bij
   // unmount (tabwissel) de teller afronden.
   useEffect(()=>{
-    const timer=window.setInterval(()=>{ if(speeltSinds.current!=null) meldKijk(false); },3000);
-    return ()=>{ window.clearInterval(timer); stoptSegment(); meldKijk(false); };
+    const timer=window.setInterval(()=>{ if(speeltSinds.current!=null) meldKijk(false); schrijfVoortgang(id,tijd.current); },3000);
+    return ()=>{ window.clearInterval(timer); stoptSegment(); meldKijk(false); schrijfVoortgang(id,tijd.current); };
   },[]);
   async function los(){
     try {
@@ -148,7 +159,7 @@ export function Video({id,titel,kanaal=""}:{id:string;titel:string;kanaal?:strin
   return <div className="space-y-2">
     {extern?<p>Video geopend in een apart venster.</p>:<>
       {!gestart ? <button type="button" className="focus-ring relative block aspect-video w-full overflow-hidden rounded-lg bg-black"
-        aria-label={"Speel af: "+titel} onClick={()=>startVideo(true)}>
+        aria-label={"Speel af: "+titel} onClick={()=>{zetStartAt(leesVoortgang(id));startVideo(true);}}>
         <img src={"https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"} alt="" referrerPolicy="no-referrer"
           style={{width:"100%",height:"100%",objectFit:"cover",margin:0}}/>
         <span className="absolute inset-0 grid place-items-center">
@@ -156,13 +167,15 @@ export function Video({id,titel,kanaal=""}:{id:string;titel:string;kanaal?:strin
             <Play size={24} fill="currentColor" aria-hidden/>
           </span>
         </span>
-      </button> : <iframe ref={speler} title={titel} src={bron+"&autoplay=1"} className="aspect-video w-full min-h-[200px]" allowFullScreen
-        allow="autoplay; encrypted-media; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin"
-        onLoad={()=>{
-          const raam=speler.current?.contentWindow;
-          raam?.postMessage(JSON.stringify({event:"listening",id:1}),oorsprong);
-          raam?.postMessage(JSON.stringify({event:"command",func:"addEventListener",args:["onStateChange"]}),oorsprong);
-        }}/> }
+      </button> : <div className="aspect-video w-full min-h-[200px] overflow-hidden rounded-lg bg-black">
+        <iframe ref={speler} title={titel} src={bron+"&autoplay=1"+(startAt>0?"&start="+startAt:"")} className="h-full w-full border-0" allowFullScreen
+          allow="autoplay; encrypted-media; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin"
+          onLoad={()=>{
+            const raam=speler.current?.contentWindow;
+            raam?.postMessage(JSON.stringify({event:"listening",id:1}),oorsprong);
+            raam?.postMessage(JSON.stringify({event:"command",func:"addEventListener",args:["onStateChange"]}),oorsprong);
+          }}/>
+      </div> }
       <button className={knop} onClick={los}>Pop-out ↗</button>
     </>}
     {melding && <p role="status">{melding}</p>}

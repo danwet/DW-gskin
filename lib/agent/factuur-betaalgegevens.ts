@@ -3,7 +3,8 @@ import type { MailAssessment } from "./types";
 
 export function factuurBetaalgegevens(item: MailAssessment) {
   const inv = item.invoice;
-  if (!inv || item.paidAt || item.handledByUser || inv.paymentStatus === "paid_confirmed" ||
+  // Een automatische incasso wordt vanzelf afgeschreven: geen betaal-QR/velden.
+  if (!inv || item.incasso || item.paidAt || item.handledByUser || inv.paymentStatus === "paid_confirmed" ||
       (item.declaration && item.declaration !== "none")) return null;
   const supplier = inv.supplier || item.from;
   const reference = inv.reference || inv.invoiceNumber;

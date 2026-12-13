@@ -1105,7 +1105,9 @@ export function InvoiceBlock({ item }: { item: MailAssessment }) {
   const [veldenOpen, setVeldenOpen] = useState(false);
   const currency = invoice.currency?.trim().toUpperCase() || "";
   const ibanValid = Boolean(invoice.iban) && isValidIban(invoice.iban!);
-  const canQr = ibanValid && invoice.amount != null && (currency === "" || currency === "EUR");
+  // Een automatische incasso wordt vanzelf afgeschreven: geen betaal-QR.
+  const incasso = item.incasso === true;
+  const canQr = !incasso && ibanValid && invoice.amount != null && (currency === "" || currency === "EUR");
   const epc = canQr
     ? generateEPCQRString({
         id: item.conversationId,
@@ -1178,7 +1180,7 @@ export function InvoiceBlock({ item }: { item: MailAssessment }) {
       </div>
 
       <div className="hidden md:block">
-        {epc ? (
+        {incasso ? null : epc ? (
           // Alleen om de QR een wit vlak: de scanner heeft contrast nodig.
           <div className="absolute top-[4px] right-[4px] z-10 rounded-2xl bg-white p-3">
             <QRCodeSVG value={epc} size={128} level="M" aria-label="SEPA-betaling QR-code" />

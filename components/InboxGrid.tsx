@@ -1352,7 +1352,8 @@ function CardGrid({
  * never show a pay button, even if the model attached invoice fields.
  */
 function hasPayableInvoice(item: MailAssessment): boolean {
-  if (!item.invoice) return false;
+  // Een automatische incasso is geen te betalen factuur: geen QR/betaalactie.
+  if (!item.invoice || item.incasso) return false;
   return item.classification !== "info" && item.classification !== "unclassified";
 }
 

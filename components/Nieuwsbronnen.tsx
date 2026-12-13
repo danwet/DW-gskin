@@ -148,6 +148,10 @@ export function FeedKaart({artikel:a,open,wissel,engine,bewaard,opBewaren,nieuws
   opBewaren?:(status:boolean)=>void | Promise<boolean | void>;nieuwsDocument?:boolean;opGelezen?:()=>void;
 }) {
   const [beeld,zetBeeld]=useState(a.foto || a.logo);
+  // Video: eenmaal geopend blijft de speler gemonteerd, zodat een spelende video
+  // doorspeelt als je de kaart dichtklapt (alleen de hoogte gaat naar 0).
+  const geopend=useRef(false);
+  if(open) geopend.current=true;
   const documentvel = useGskinDocumentvel();
   const inDocumentvel = nieuwsDocument && documentvel;
   const sleutel = `artikel:${berichtId(a)}`;
@@ -170,11 +174,17 @@ export function FeedKaart({artikel:a,open,wissel,engine,bewaard,opBewaren,nieuws
         <span>{titel}</span>
       </span>{beeld && <img alt="" src={beeld} data-logo={beeld===a.logo} loading="lazy" referrerPolicy="no-referrer" onError={()=>zetBeeld(beeld===a.logo?undefined:a.logo)}/>}</span>
     </button>
-    <AnimatePresence initial={false}>{open && !inDocumentvel && <motion.div initial={{height:0}} animate={{height:"auto"}} exit={{height:0}} transition={{duration:.24}} style={{overflow:"hidden"}}>
-      <div className="m-2 mt-0 space-y-3 rounded-lg bg-[var(--atelier-paper)] p-4 text-sm leading-relaxed">
-        <FeedInhoud artikel={a} engine={engine} bewaard={bewaard} opBewaren={opBewaren}/>
-      </div>
-    </motion.div>}</AnimatePresence>
+    {!inDocumentvel && (a.youtube
+      ? geopend.current && <motion.div initial={false} animate={{height: open ? "auto" : 0}} transition={{duration:.24}} style={{overflow:"hidden"}}>
+          <div className="m-2 mt-0 space-y-3 rounded-lg bg-[var(--atelier-paper)] p-4 text-sm leading-relaxed">
+            <FeedInhoud artikel={a} engine={engine} bewaard={bewaard} opBewaren={opBewaren}/>
+          </div>
+        </motion.div>
+      : <AnimatePresence initial={false}>{open && <motion.div initial={{height:0}} animate={{height:"auto"}} exit={{height:0}} transition={{duration:.24}} style={{overflow:"hidden"}}>
+          <div className="m-2 mt-0 space-y-3 rounded-lg bg-[var(--atelier-paper)] p-4 text-sm leading-relaxed">
+            <FeedInhoud artikel={a} engine={engine} bewaard={bewaard} opBewaren={opBewaren}/>
+          </div>
+        </motion.div>}</AnimatePresence>)}
   </div>;
 }
 
