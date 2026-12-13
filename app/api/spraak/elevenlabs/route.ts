@@ -4,7 +4,12 @@ import { sessionUser, unauthorized } from "@/lib/api-auth";
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "no-store" };
 const voiceId = z.string().regex(/^[A-Za-z0-9_-]{1,80}$/);
-const invoer = z.strictObject({ text: z.string().trim().min(1).max(2500), voiceId: voiceId.optional() });
+const invoer = z.strictObject({
+  text: z.string().trim().min(1).max(2500),
+  voiceId: voiceId.optional(),
+  // De frontend kan bij een decode-probleem expliciet MP3 aanvragen.
+  format: z.enum(["pcm_44100", "pcm_24000", "opus_48000_128", "mp3_44100_128"]).optional(),
+});
 const fout = (status: number, code: string, error: string) => Response.json({ code, error }, { status, headers });
 
 export async function POST(request: Request) {
@@ -49,10 +54,10 @@ export async function POST(request: Request) {
   // Lossless PCM klinkt warmer dan MP3 128 kbps; de tier kan het weigeren,
   // dan valt de route zelf terug op MP3. ELEVENLABS_FORMAT kan per omgeving
   // een ander formaat kiezen.
-  const gekozenFormat = process.env.ELEVENLABS_FORMAT?.trim() ?? "pcm_44100";
+  const gekozenFormat = aanvraag.data.format ?? process.env.ELEVENLABS_FORMAT?.trim() ?? "opus_48000_128";
   const bekend = ["pcm_44100", "mp3_44100_128", "pcm_24000", "opus_48000_128"].includes(gekozenFormat)
     ? gekozenFormat
-    : "pcm_44100";
+    : "opus_48000_128";
   // MP3 staat er altijd achter: het formaat van de eerste keuze kan door de
   // tier geweigerd worden, dan blijft er altijd een werkende terugval over.
   const formaten = [...new Set([bekend, "mp3_44100_128"])];
