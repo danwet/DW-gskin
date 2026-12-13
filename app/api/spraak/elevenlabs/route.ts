@@ -36,7 +36,9 @@ export async function POST(request: Request) {
     return Number.isFinite(n) && n >= min && n <= max ? n : val;
   };
   const stability = tussen("ELEVENLABS_STABILITY", 0, 1, 0.5);
-  const similarity_boost = tussen("ELEVENLABS_SIMILARITY", 0, 1, 0.75);
+  // Minder krampachtig kopiëren van de bronopname: een te hoge waarde geeft
+  // een metalige, blikkerige klank. 0.5 klinkt warmer en natuurlijker.
+  const similarity_boost = tussen("ELEVENLABS_SIMILARITY", 0, 1, 0.5);
   const ingesteldeSeed = /^(none|uit|geen)$/i.test(process.env.ELEVENLABS_SEED?.trim() ?? "") ? NaN : Number(process.env.ELEVENLABS_SEED);
   const seed = Number.isInteger(ingesteldeSeed) ? ingesteldeSeed : 42;
   const timeout = AbortSignal.timeout(50_000);
