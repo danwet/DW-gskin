@@ -239,15 +239,35 @@ function BriefBubble({ tekst }: { tekst: string }) {
   const [weg, zetWeg] = useState<string | null>(() => {
     try { return localStorage.getItem(BRIEF_WEG); } catch { return null; }
   });
-  if (weg === tekst) return null;
+  const ballonRef = useRef<HTMLDivElement>(null);
   // Zinnen die nog niet in de weggeklikte brief stonden.
   const zinnen = weg ? tekst.split(/(?<=[.!?])\s+/).filter(zin => !weg.includes(zin.trim())) : [tekst];
-  const nieuw = zinnen.join(" ").trim();
+  const nieuw = weg === tekst ? "" : zinnen.join(" ").trim();
+  useLayoutEffect(() => {
+    const ballon = ballonRef.current;
+    const midden = ballon?.closest<HTMLElement>(".gskin2-midden");
+    if (!ballon || !midden) return;
+    const begrens = () => {
+      ballon.style.removeProperty("--briefing-correctie");
+      const zoom = ballon.currentCSSZoom || 1;
+      const knip = parseFloat(getComputedStyle(midden).getPropertyValue("--gskin2-midden-knip-boven"));
+      const boven = Math.max(0, midden.getBoundingClientRect().top - knip * zoom) + 8;
+      const tekort = boven - ballon.getBoundingClientRect().top;
+      if (tekort > 0) ballon.style.setProperty("--briefing-correctie", `${tekort / zoom}px`);
+    };
+    begrens();
+    const kijker = new ResizeObserver(begrens);
+    kijker.observe(ballon);
+    kijker.observe(midden);
+    window.addEventListener("resize", begrens);
+    return () => { kijker.disconnect(); window.removeEventListener("resize", begrens); };
+  }, [nieuw]);
   if (!nieuw) return null;
-  return <div className="gskin2-briefing">
-    <button type="button" className="gskin2-briefing-weg focus-ring" aria-label="Samenvatting sluiten"
-      onClick={() => { zetWeg(tekst); try { localStorage.setItem(BRIEF_WEG, tekst); } catch {} }}>×</button>
-    {nieuw}
+  return <div ref={ballonRef} className="gskin2-briefing">
+    <button type="button" className="gskin2-briefing-weg focus-ring"
+      onClick={() => { zetWeg(tekst); try { localStorage.setItem(BRIEF_WEG, tekst); } catch {} }}>
+      {nieuw}<span className="sr-only"> Samenvatting sluiten</span><span className="gskin2-briefing-kruis" aria-hidden="true">×</span>
+    </button>
   </div>;
 }
 

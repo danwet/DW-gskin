@@ -8,6 +8,8 @@ Na **elke** bewerking wordt dit bestand bijgewerkt met wat er is veranderd, zoda
 
 ### Wijzigingen na het schrijven van deze overdracht
 
+- **Briefingballon blijft bereikbaar**. De hele ballon is een sluitknop. Bij lange tekst of een klein venster schuift de ballon onder de bovenste kniprand en kan de tekst binnen de ballon scrollen. De weggeklikte tekst wordt zoals voorheen onthouden.
+
 - **Compose en Document volgen de meldingenbel**. Op Gskin 2.0-desktop meet `TodayView` het midden van de bel en verplaatst het alleen de knoppen in de agendarail naar die hoogte. Dit vervangt de vaste correctie van 23 px en behoudt de positie van de agendakop.
 
 - **Mac-venster met alleen de drie systeemknoppen**. De inhoud loopt door onder de transparante titelzone. Slepen en dubbelklikken kan via een onzichtbare zone bovenaan, met toestemming beperkt tot het eigen lokale hoofdvenster.
