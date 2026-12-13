@@ -23,6 +23,8 @@ export async function POST(request: Request) {
   const stem = voiceId.safeParse(aanvraag.data.voiceId ?? standaard);
   if (!stem.success) return fout(400, "ongeldige_stem", "De ElevenLabs voice_id is ongeldig.");
 
+  const ingesteldTempo = Number(process.env.ELEVENLABS_SPEED);
+  const speed = ingesteldTempo >= 0.7 && ingesteldTempo <= 1.2 ? ingesteldTempo : 0.85;
   const timeout = AbortSignal.timeout(50_000);
   let audio: Response;
   try {
@@ -32,7 +34,7 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         text: aanvraag.data.text,
         model_id: "eleven_flash_v2_5",
-        voice_settings: { stability: 0.5, similarity_boost: 0.75 },
+        voice_settings: { stability: 0.5, similarity_boost: 0.75, speed },
       }),
       signal: AbortSignal.any([request.signal, timeout]),
       cache: "no-store",
