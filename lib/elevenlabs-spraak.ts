@@ -43,54 +43,26 @@ export function speelElevenLabs(
       }
       throw new Error(fout?.error ?? "De Gskin-server kon de spraak niet ophalen.");
     }
-    if (!antwoord.body) throw new Error("Gskin heeft geen audiostream ontvangen.");
 
-    const lezer = antwoord.body.getReader();
-    let decoder: InstanceType<typeof import("mpg123-decoder").MPEGDecoder> | undefined;
-    let decoderGereed = false;
-    let volgend = 0;
-    let gestart = false;
-    let uitgelezen = false;
-    const eventueelKlaar = () => {
-      if (uitgelezen && !bronnen.size && !signal.aborted) meld("klaar");
+    // De browser decodeert zelf (WAV, MP3, Opus) zonder extra MP3-compressie of
+    // filters: dat is de keten die de blikkerige klank vermijdt.
+    const blob = await antwoord.blob();
+    signal.throwIfAborted();
+    const buffer = await audio.decodeAudioData(await blob.arrayBuffer());
+    signal.throwIfAborted();
+    if (buffer.duration <= 0) throw new Error("ElevenLabs gaf geen afspeelbare audio terug.");
+
+    const bron = audio.createBufferSource();
+    bron.buffer = buffer;
+    bron.connect(audio.destination);
+    bron.onended = () => {
+      bron.disconnect();
+      bronnen.delete(bron);
+      if (!signal.aborted) meld("klaar");
     };
-    try {
-      const { MPEGDecoder } = await import("mpg123-decoder");
-      decoder = new MPEGDecoder({ enableGapless: false });
-      await decoder.ready;
-      decoderGereed = true;
-      while (!signal.aborted) {
-        const { done, value } = await lezer.read();
-        if (done || signal.aborted) break;
-        const { samplesDecoded, channelData, sampleRate } = decoder.decode(value);
-        if (!samplesDecoded) continue;
-        const buffer = audio.createBuffer(channelData.length, samplesDecoded, sampleRate);
-        channelData.forEach((kanaal, i) => buffer.getChannelData(i).set(kanaal));
-        const bron = audio.createBufferSource();
-        bron.buffer = buffer;
-        bron.connect(audio.destination);
-        const start = volgend > audio.currentTime ? volgend : audio.currentTime + 0.1;
-        bron.onended = () => {
-          bron.disconnect();
-          bronnen.delete(bron);
-          eventueelKlaar();
-        };
-        bron.start(start);
-        bronnen.add(bron);
-        volgend = start + buffer.duration;
-        if (!gestart) {
-          gestart = true;
-          meld("spreekt");
-        }
-      }
-      if (!signal.aborted && !gestart) throw new Error("ElevenLabs gaf geen afspeelbare audio terug.");
-      uitgelezen = true;
-      eventueelKlaar();
-    } finally {
-      if (!uitgelezen) await lezer.cancel().catch(() => {});
-      lezer.releaseLock();
-      if (decoderGereed) decoder?.free();
-    }
+    bron.start();
+    bronnen.add(bron);
+    meld("spreekt");
   }
 
   void speel().catch(error => {

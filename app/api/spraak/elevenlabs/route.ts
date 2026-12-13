@@ -42,27 +42,49 @@ export async function POST(request: Request) {
   const similarity_boost = tussen("ELEVENLABS_SIMILARITY", 0, 1, 0.5);
   const ingesteldeSeed = /^(none|uit|geen)$/i.test(process.env.ELEVENLABS_SEED?.trim() ?? "") ? NaN : Number(process.env.ELEVENLABS_SEED);
   const seed = Number.isInteger(ingesteldeSeed) ? ingesteldeSeed : 42;
+  // Speaker boost tilt de verstaanbaarheid op maar kan scherpe, blikkerige
+  // hoge tonen toevoegen; uit tot Daniel hem weer aan wil.
+  const speakerBoost = (process.env.ELEVENLABS_SPEAKER_BOOST ?? "").trim().toLowerCase() === "true";
+  // Lossless PCM klinkt warmer dan MP3 128 kbps; de tier kan het weigeren,
+  // dan valt de route zelf terug op MP3. ELEVENLABS_FORMAT kan per omgeving
+  // een ander formaat kiezen.
+  const gekozenFormat = process.env.ELEVENLABS_FORMAT?.trim() ?? "pcm_44100";
+  const formaten = ["pcm_44100", "mp3_44100_128", "pcm_24000", "opus_48000_128"].includes(gekozenFormat)
+    ? [gekozenFormat]
+    : ["pcm_44100", "mp3_44100_128"];
   const timeout = AbortSignal.timeout(50_000);
-  let audio: Response;
+  const lijf = () => JSON.stringify({
+    text: aanvraag.data.text,
+    model_id,
+    seed,
+    voice_settings: { stability, similarity_boost, speed, use_speaker_boost: speakerBoost },
+  });
+  let audio: Response | null = null;
+  let gebruiktFormat = "mp3_44100_128";
   try {
-    audio = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${stem.data}/stream?output_format=mp3_44100_128`, {
-      method: "POST",
-      headers: { "xi-api-key": sleutel, "Content-Type": "application/json", Accept: "audio/mpeg" },
-      body: JSON.stringify({
-        text: aanvraag.data.text,
-        model_id,
-        seed,
-        voice_settings: { stability, similarity_boost, speed },
-      }),
-      signal: AbortSignal.any([request.signal, timeout]),
-      cache: "no-store",
-      redirect: "error",
-    });
+    for (const formaat of formaten) {
+      const antwoord = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${stem.data}/stream?output_format=${formaat}`, {
+        method: "POST",
+        headers: { "xi-api-key": sleutel, "Content-Type": "application/json", Accept: "audio/*" },
+        body: lijf(),
+        signal: AbortSignal.any([request.signal, timeout]),
+        cache: "no-store",
+        redirect: "error",
+      });
+      gebruiktFormat = formaat;
+      if (antwoord.ok || antwoord.status !== 400 && antwoord.status !== 422) {
+        audio = antwoord;
+        break;
+      }
+      // Formaat (bijv. PCM) wordt door de tier geweigerd: MP3 proberen.
+      await antwoord.body?.cancel();
+    }
   } catch {
     return timeout.aborted
       ? fout(504, "timeout", "ElevenLabs reageerde niet op tijd.")
       : fout(502, "onbereikbaar", "ElevenLabs is tijdelijk onbereikbaar.");
   }
+  if (!audio) return fout(502, "upstream", "ElevenLabs kon de spraak niet maken.");
   if (!audio.ok) {
     const details = await audio.json().catch(() => null);
     const code = details?.detail?.status ?? details?.detail?.code;
@@ -73,9 +95,10 @@ export async function POST(request: Request) {
     if (audio.status === 422 || audio.status === 400) return fout(400, "geweigerd", "ElevenLabs weigert de tekst of de gekozen stem.");
     return fout(502, "upstream", "ElevenLabs kon de spraak niet maken.");
   }
-  if (!audio.body || !audio.headers.get("content-type")?.toLowerCase().startsWith("audio/mpeg")) {
+  const type = audio.headers.get("content-type")?.toLowerCase() ?? "";
+  if (!audio.body || !type.startsWith("audio/")) {
     await audio.body?.cancel();
-    return fout(502, "ongeldige_audio", "ElevenLabs gaf geen MP3-audiostream terug.");
+    return fout(502, "ongeldige_audio", "ElevenLabs gaf geen afspeelbare audiostream terug.");
   }
-  return new Response(audio.body, { headers: { ...headers, "Content-Type": "audio/mpeg", "X-Content-Type-Options": "nosniff" } });
+  return new Response(audio.body, { headers: { ...headers, "Content-Type": type, "X-Content-Type-Options": "nosniff" } });
 }
