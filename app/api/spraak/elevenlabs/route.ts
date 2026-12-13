@@ -50,9 +50,12 @@ export async function POST(request: Request) {
   // dan valt de route zelf terug op MP3. ELEVENLABS_FORMAT kan per omgeving
   // een ander formaat kiezen.
   const gekozenFormat = process.env.ELEVENLABS_FORMAT?.trim() ?? "pcm_44100";
-  const formaten = ["pcm_44100", "mp3_44100_128", "pcm_24000", "opus_48000_128"].includes(gekozenFormat)
-    ? [gekozenFormat]
-    : ["pcm_44100", "mp3_44100_128"];
+  const bekend = ["pcm_44100", "mp3_44100_128", "pcm_24000", "opus_48000_128"].includes(gekozenFormat)
+    ? gekozenFormat
+    : "pcm_44100";
+  // MP3 staat er altijd achter: het formaat van de eerste keuze kan door de
+  // tier geweigerd worden, dan blijft er altijd een werkende terugval over.
+  const formaten = [...new Set([bekend, "mp3_44100_128"])];
   const timeout = AbortSignal.timeout(50_000);
   const lijf = () => {
     const settings: Record<string, number | boolean> = { stability, similarity_boost, speed };
@@ -65,7 +68,7 @@ export async function POST(request: Request) {
     for (const formaat of formaten) {
       const antwoord = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${stem.data}/stream?output_format=${formaat}`, {
         method: "POST",
-        headers: { "xi-api-key": sleutel, "Content-Type": "application/json", Accept: "audio/*" },
+        headers: { "xi-api-key": sleutel, "Content-Type": "application/json", Accept: formaat.startsWith("pcm") ? "audio/wav" : "audio/mpeg" },
         body: lijf(),
         signal: AbortSignal.any([request.signal, timeout]),
         cache: "no-store",
@@ -98,8 +101,8 @@ export async function POST(request: Request) {
     if (code === "quota_exceeded" || audio.status === 402) return fout(429, "quota", "Het ElevenLabs-quotum is op.");
     if (audio.status === 429) return fout(429, "limiet", "ElevenLabs ontvangt te veel aanvragen. Probeer het zo opnieuw.");
     if (audio.status === 404 || code === "voice_not_found") return fout(400, "ongeldige_stem", "ElevenLabs kan deze voice_id niet vinden.");
-    if (audio.status === 401 || audio.status === 403) return fout(502, "geen_toegang", "Controleer de ElevenLabs-sleutel en toegang tot de gekozen stem.");
-    if (audio.status === 422 || audio.status === 400) return fout(400, "geweigerd", "ElevenLabs weigert de tekst of de gekozen stem.");
+    if (audio.status === 401 || audio.status === 403) return fout(502, "geen_toegang", `Controleer de ElevenLabs-sleutel en toegang tot de gekozen stem (${audio.status}, ${gebruiktFormat}).`);
+    if (audio.status === 422 || audio.status === 400) return fout(400, "geweigerd", `ElevenLabs weigert de tekst of de gekozen stem (${audio.status}, ${gebruiktFormat}).`);
     return fout(502, "upstream", "ElevenLabs kon de spraak niet maken.");
   }
   const type = audio.headers.get("content-type")?.toLowerCase() ?? "";
