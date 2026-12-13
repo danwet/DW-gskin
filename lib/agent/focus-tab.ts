@@ -39,7 +39,10 @@ export function cardTier(item: MailAssessment, nowMs: number): "urgent" | "later
   if (!informatief && !item.handledByUser && deadlineIsNow(item.deadline, nowMs)) return "urgent";
   // En andersom: een datum die nog ver weg is houdt de kaart in Mag, ook als
   // het model hem vandaag al belangrijk vindt. De datum bepaalt het moment.
-  if (!informatief && !item.handledByUser && deadlineTier(item.deadline, nowMs) === "later") return "later";
+  // Iemand die op jouw antwoord wacht is altijd nu: een verre datum dempt dat
+  // niet, anders ontsnapt zo'n mail aan de aandacht.
+  if (!informatief && !item.handledByUser && item.classification !== "reply_needed" &&
+      deadlineTier(item.deadline, nowMs) === "later") return "later";
   // Het model beoordeelt de urgentie; dat is het hele punt van deze app.
   if (item.tier) {
     if (item.tier === "moet") return "urgent";

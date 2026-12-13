@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Modal } from "@/components/kit/modal";
+import { kopieerTekst } from "@/lib/klembord";
 
 /**
  * De betaalgegevens als losse velden met een kopieerknop per veld. In een
@@ -37,19 +38,7 @@ export function BetaalVelden({
 
   async function kopieer(id: string, waarde: string) {
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(waarde);
-      } else {
-        // De clipboard-API werkt alleen op https; op het LAN-adres niet.
-        const veld = document.createElement("textarea");
-        veld.value = waarde;
-        veld.style.position = "fixed";
-        veld.style.opacity = "0";
-        document.body.appendChild(veld);
-        veld.select();
-        document.execCommand("copy");
-        veld.remove();
-      }
+      await kopieerTekst(waarde);
       setGekopieerd(id);
       window.setTimeout(() => setGekopieerd(null), 1600);
     } catch {

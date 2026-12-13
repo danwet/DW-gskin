@@ -6,6 +6,7 @@ import { nieuwsbron } from "@/lib/agent/dagbriefing";
 import type { MailAssessment } from "@/lib/agent/types";
 import { netteTitel } from "@/lib/schrijfregel";
 import { partUrl, type MailPart } from "./AtelierDetail";
+import { MailLijnIcoon } from "./gskin-lijn-iconen";
 
 type Beeld = { url: string; logo: boolean };
 
@@ -92,7 +93,7 @@ export function NieuwsKop({item}: {item: MailAssessment}) {
   const volgende = () => zetBeelden(lijst => lijst.slice(1));
   return <span ref={ref} className="gskin2-nieuwskop">
     <span className="gskin2-nieuwstekst">
-      <small>{bron}{nieuwsDatum(verzonden ?? Date.parse(item.receivedAt))}</small>
+      <small><MailLijnIcoon item={item}/>{bron}{nieuwsDatum(verzonden ?? Date.parse(item.receivedAt))}</small>
       <span>{netteTitel(item.subject || item.shortSubject || "Nieuwsbrief", { van: item.from, fromEmail: item.fromEmail })}</span>
     </span>
     {beeld && <img key={beeld.url} alt="" data-logo={beeld.logo} src={beeld.url}

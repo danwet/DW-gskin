@@ -1,11 +1,12 @@
 "use client";
 
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Archive, Euro } from "lucide-react";
+import { Archive, Euro, Pause, Play } from "lucide-react";
 import { NavIcon } from "./nav-iconen";
 import { BronLijst, FeedKaart } from "./Nieuwsbronnen";
 import type { Artikel } from "@/lib/nieuwsbronnen";
+import { broncacheSleutel, schrijfBroncache } from "@/lib/broncache";
 import { ThuisPaneel } from "./ThuisPaneel";
 import { NieuwsKop } from "./NieuwsKop";
 import { atelierActietitel, Panel } from "./AtelierList";
@@ -25,6 +26,8 @@ import type { Voorkeurenprofiel } from "@/lib/agent/mail-voorkeur";
 import type { MailAssessment } from "@/lib/agent/types";
 import { netteTitel } from "@/lib/schrijfregel";
 import { GskinMailDocument, useGskinDocumentvel } from "./GskinDocumentvel";
+import { MailLijnIcoon } from "./gskin-lijn-iconen";
+import { gebruikVideoStatus } from "@/lib/video-status";
 
 /** Het icoon uit het notificatiecentrum, hergebruikt en groter op de kaart. */
 function MailTypeIcoon({ item }: { item: MailAssessment }) {
@@ -35,8 +38,8 @@ function MailTypeIcoon({ item }: { item: MailAssessment }) {
     : <NavIcon name="mail" active size={30} stroke={1.5} />;
 }
 
-function Uitklapper({ item, inline, nieuws, gebruikOnderwerp, geenIcoon }: {
-  item: MailAssessment; inline?: {open:boolean; wissel:()=>void}; nieuws?: boolean; gebruikOnderwerp?: boolean; geenIcoon?: boolean;
+function Uitklapper({ item, inline, nieuws, gebruikOnderwerp, geenIcoon, lijnIcoon }: {
+  item: MailAssessment; inline?: {open:boolean; wissel:()=>void}; nieuws?: boolean; gebruikOnderwerp?: boolean; geenIcoon?: boolean; lijnIcoon?: boolean;
 }) {
   const documentvel = useGskinDocumentvel();
   const inDocumentvel = documentvel && !geenIcoon;
@@ -58,7 +61,9 @@ function Uitklapper({ item, inline, nieuws, gebruikOnderwerp, geenIcoon }: {
   const bedrag = factuur?.amount != null && Number.isFinite(factuur.amount)
     ? factuur.amount.toLocaleString("nl-NL", {style:"currency", currency:/^[A-Z]{3}$/.test(factuur.currency ?? "") ? factuur.currency! : "EUR"})
     : "";
-  const metIcoon = !inline && !nieuws && !geenIcoon;
+  // In de contextlijst (lijnIcoon) staat het type-icoon klein op de eerste
+  // regel; dan geen groot kaart-icoon meer.
+  const metIcoon = !inline && !nieuws && !geenIcoon && !lijnIcoon;
   return <div className="gskin2-uitklapper gskin2-mailkaart" data-open={open}>
     <button className={"gskin2-actie focus-ring" + (metIcoon ? " gskin2-actie-met-icoon" : "")} type="button"
       aria-expanded={open} aria-haspopup={inDocumentvel ? "dialog" : undefined}
@@ -72,7 +77,7 @@ function Uitklapper({ item, inline, nieuws, gebruikOnderwerp, geenIcoon }: {
         {metIcoon && <span className="gskin2-kaart-icoon"><MailTypeIcoon item={item}/></span>}
         <span className="gskin2-kaart-regel">
           <span className="gskin2-koptekst">
-            <small>{partij}</small>
+            <small>{lijnIcoon && <MailLijnIcoon item={item}/>}{partij}</small>
             <span>{titel}</span>
             {toelichting && <small>{toelichting}</small>}
           </span>
@@ -435,7 +440,7 @@ function Bewaard({ items, engine }: { items: MailAssessment[]; engine: Engine })
   return <div className="gskin2-bewaard">
     {gesorteerd.map(([sleutel, groep]) => <section key={sleutel} aria-label={groep.label}>
       <h2 className="gskin2-bewaard-maand">{groep.label}</h2>
-      {groep.emails.map(item => <Uitklapper key={item.conversationId} item={item} geenIcoon />)}
+      {groep.emails.map(item => <Uitklapper key={item.conversationId} item={item} geenIcoon lijnIcoon />)}
       {groep.media.map(m => <FeedKaart key={m.id} engine={engine} artikel={m.artikel}
         open={openMedia === m.id} wissel={() => zetOpenMedia(vorige => vorige === m.id ? null : m.id)}
         bewaard opBewaren={() => verwijderMedia(m.id)}/>)}
@@ -458,7 +463,7 @@ function Overig({ items, elders, klok }: {items:MailAssessment[]; elders:MailAss
   return <div className="gskin2-overig">
     {groepen.map(groep => <section key={groep.titel} aria-label={groep.titel}>
       <h2>{groep.titel}</h2>
-      {groep.items.map(item => <Uitklapper key={item.conversationId} item={item}
+      {groep.items.map(item => <Uitklapper key={item.conversationId} item={item} lijnIcoon
         gebruikOnderwerp={groep.titel !== "Even bekijken"}
         inline={{open:open === item.conversationId, wissel:() => zetOpen(vorige => vorige === item.conversationId ? null : item.conversationId)}} />)}
     </section>)}
@@ -469,6 +474,7 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
   gedimd: boolean; items: MailAssessment[]; elders: MailAssessment[]; declareItems: MailAssessment[]; klok: number;
 }) {
   const [tab, zetTab] = useState<string>("Thuis");
+  const videoStatus = gebruikVideoStatus();
   const macApp = typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop");
   const [mediaBezocht, zetMediaBezocht] = useState(false);
   const [bewaardBezocht, zetBewaardBezocht] = useState(false);
@@ -477,6 +483,12 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
     window.dispatchEvent(new CustomEvent("gskin2:video-popout"));
     if (macApp && naam === "Media") zetMediaBezocht(true);
     if (macApp && naam === "Bewaard") zetBewaardBezocht(true);
+    // Media opent altijd op YouTube als default; Focus laadt dan op de
+    // achtergrond (zie het prefetch-effect hieronder).
+    if (naam === "Media") {
+      try { localStorage.setItem("gskin2-youtube-modus", "standaard"); } catch {}
+      zetModus("standaard");
+    }
     zetTab(naam);
   }
   // De volgorde van Media (YouTube/Focus) hoort boven de kolom te zweven,
@@ -492,6 +504,22 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
     zetModus(nieuw);
   }
   const {settings,account}=useApp();
+  // Zolang Media op YouTube staat, laadt de Focus-lijst alvast op de
+  // achtergrond (in de broncache), zodat wisselen naar Focus direct toont.
+  useEffect(() => {
+    if (tab !== "Media" || modus !== "standaard") return;
+    const sleutel = broncacheSleutel("Media", account?.email, "focus");
+    if (!sleutel) return;
+    const c = new AbortController();
+    fetch("/api/youtube?videos=1&modus=focus", { signal: c.signal, cache: "no-store" })
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (c.signal.aborted || !Array.isArray(data)) return;
+        schrijfBroncache(sleutel, { versie: 3, config: "", items: data as Artikel[], bijgewerkt: Date.now() });
+      })
+      .catch(() => undefined);
+    return () => c.abort();
+  }, [tab, modus, account?.email]);
   const nieuws = nieuwsItems(items);
   // Standaard/Focus gecentreerd onder het tabje "Media", niet onder de kolom.
   const navRef = useRef<HTMLElement>(null);
@@ -520,8 +548,18 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
   return (
     <section className="gskin2-context" aria-label="Thuis, Media, Nieuws, Overig, Bewaard en Declareren">
       <nav ref={navRef} className="atelier-tabs gskin2-context-tabs" aria-label="Context">
-        {contextTabs.map(naam => <button key={naam} type="button" aria-pressed={tab === naam}
-          onClick={() => kiesTab(naam)}>{naam}</button>)}
+        {contextTabs.map(naam => <Fragment key={naam}>
+          <button type="button" aria-pressed={tab === naam}
+            onClick={() => kiesTab(naam)}>{naam}</button>
+          {naam === "Media" && videoStatus.id && (
+            <button type="button" className="gskin2-media-toggle focus-ring"
+              aria-label={videoStatus.speelt ? "Video pauzeren" : "Video afspelen"}
+              title={videoStatus.speelt ? "Video pauzeren" : "Video afspelen"}
+              onClick={() => window.dispatchEvent(new CustomEvent("gskin2:video-toggle", { detail: { id: videoStatus.id } }))}>
+              {videoStatus.speelt ? <Pause size={15} strokeWidth={2} fill="currentColor" aria-hidden="true" /> : <Play size={15} strokeWidth={2} fill="currentColor" aria-hidden="true" />}
+            </button>
+          )}
+        </Fragment>)}
         <button type="button" aria-pressed={tab === "Bewaard"} aria-label="Bewaard" title="Bewaard"
           className="gskin2-context-tab-icoon focus-ring" onClick={() => kiesTab("Bewaard")}>
           <Archive size={19} strokeWidth={1.7} aria-hidden />

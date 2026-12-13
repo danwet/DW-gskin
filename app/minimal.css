@@ -1,0 +1,114 @@
+/* Gskin 2.0 Minimal. The dashboard structure and document content are shared. */
+.atelier.gskin-minimal {
+  --minimal-font: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --page:#f4f4f5;
+  --ink:#24252a;
+  --atelier-paper:#fafafb;
+  --atelier-line:#d8d9de;
+  --atelier-muted:#60636c;
+  --atelier-accent:#0d9488;
+  --atelier-tijdlijn:var(--atelier-line);
+  color:var(--ink);
+  font-family:var(--minimal-font);
+}
+.dark .atelier.gskin-minimal {
+  --page:#1c1d20;
+  --ink:#eeeef1;
+  --atelier-paper:#25262b;
+  --atelier-line:#404147;
+  --atelier-muted:#b1b2bd;
+  --atelier-accent:#2dd4bf;
+}
+.gskin-minimal :is(h1,h2,.atelier-tabs button,.atelier-summary strong,.gskin2-actie,.gskin2-briefing,
+  .atelier-event-knop,.atelier-taak-titel,.atelier-todo-tekst>span,.bestelling-status,.atelier-betaald-titel,
+  .atelier-bestelling-bedrag,.atelier-events time,.gskin2-nieuwstekst small,.gskin2-kaart-regel time,
+  .komend-label,.komend-label strong,.komend-dag,.thuis-nummer,.thuis-nummer strong,.atelier-actions :is(button,a,summary)),
+body:has(.gskin-minimal) .gskin2-document-acties :is(button,a,summary) {
+  font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif !important;
+  font-style:normal;
+  letter-spacing:normal;
+}
+.gskin-minimal :is(.atelier-hero em,.gskin2-klaargezet-woord,.atelier-rail h2 span) {font-style:normal;color:inherit}
+.gskin-minimal .atelier-hero h1 {
+  font-size:clamp(34px,4.2vw,68px);
+  font-weight:600;
+  letter-spacing:-.045em;
+}
+.gskin-minimal .gskin2-klaargezet {color:var(--ink);font-size:clamp(20px,2vw,28px);font-weight:600}
+/* Rechts-kolomkoppen: eerste deel grijs, tweede (span) in inkt — de afwisseling
+   uit Exquisite, maar grijs i.p.v. accent, en zonder cursief. */
+.atelier.gskin-minimal .atelier-rail h2 {color:var(--atelier-accent);font-size:clamp(20px,2vw,28px);font-weight:600;font-style:normal;letter-spacing:-.061em}
+.gskin-minimal .atelier-rail h2 :is(.atelier-agenda-woord,.atelier-todo-woord,.atelier-gewerkt-woord,.atelier-update-woord) {color:var(--ink)}
+/* "Focus" in de titel onderscheiden van "dashboard": grijs. (Hogere
+   specificiteit dan de gedeelde `color:inherit`-regel.) */
+.atelier.gskin-minimal .atelier-hero em {color:var(--atelier-accent)}
+.gskin-minimal :is(.gskin2-watermerk,.atelier-hero-lijnen,.komend-baan)::before {opacity:.05}
+.gskin-minimal .atelier-hero-lijnen {opacity:.14}
+.gskin-minimal .atelier-hero .atelier-hero-lijnen {display:none}
+.gskin-minimal .gskin2-context-inhoud :is(.gskin2-uitklapper,.gskin2-uitklapper[data-open=true]) {
+  margin-bottom:0;
+  border:0;
+  border-radius:0;
+  border-bottom:1px solid var(--atelier-line);
+  background:transparent;
+  box-shadow:none;
+}
+.gskin-minimal .gskin2-mailkaart::before {display:none}
+.gskin-minimal .gskin2-context-inhoud .gskin2-actie {padding:13px 0;font-size:15px;line-height:1.35}
+.gskin-minimal .gskin2-context-inhoud .gskin2-uitklapper > div > div {background:transparent;padding-inline:0;margin-inline:0}
+.gskin-minimal .gskin2-context-inhoud li.is-bekeken .gskin2-actie {color:var(--atelier-muted)}
+.gskin-minimal .gskin2-context-inhoud :is(small,.gskin2-nieuwstekst small) {color:var(--atelier-muted)}
+.gskin-minimal [data-youtube=true] .gskin2-nieuwskop img {order:-1;width:clamp(60px,22cqi,92px);aspect-ratio:16/10;margin:0}
+.gskin-minimal [data-youtube=true] .gskin2-nieuwstekst small {order:1;font-weight:400}
+/* Apple Music-stijl: de haarlijn tussen items begint bij de tekst (na de
+   video-preview), niet aan de linker kantlijn. */
+.gskin-minimal .gskin2-context-inhoud .gskin2-uitklapper[data-youtube=true] {
+  border-bottom:0;
+  position:relative;
+}
+.gskin-minimal .gskin2-context-inhoud .gskin2-uitklapper[data-youtube=true]::after {
+  content:"";
+  position:absolute;
+  left:calc(clamp(60px,22cqi,92px) + 14px);
+  right:0;
+  bottom:0;
+  height:1px;
+  background:var(--atelier-line);
+  pointer-events:none;
+}
+/* Zelfde, maar voor items met de preview rechts (Nieuws/RSS): de haarlijn
+   stopt vóór de preview i.p.v. eronderdoor te lopen. */
+.gskin-minimal .gskin2-context-inhoud .gskin2-uitklapper:not([data-youtube=true]):has(.gskin2-nieuwskop img) {
+  border-bottom:0;
+  position:relative;
+}
+.gskin-minimal .gskin2-context-inhoud .gskin2-uitklapper:not([data-youtube=true]):has(.gskin2-nieuwskop img)::after {
+  content:"";
+  position:absolute;
+  left:0;
+  right:calc(clamp(64px,23cqi,106px) + 14px);
+  bottom:0;
+  height:1px;
+  background:var(--atelier-line);
+  pointer-events:none;
+}
+.gskin-minimal .gskin2-klaargezet-items .gskin2-uitklapper {border-radius:8px}
+.gskin-minimal .gskin2-klaargezet-items .gskin2-actie {font-size:17px}
+.gskin-minimal .komend-label {background:transparent;font-size:13px}
+.gskin-minimal .komend-label strong {font-size:13px;font-weight:600}
+.gskin-minimal .komend-label[aria-expanded=true] {background:var(--atelier-paper)}
+.gskin-minimal .komend-label[aria-expanded=true] strong {font-size:13px}
+@container (max-width: 430px) {
+  .gskin-minimal .gskin2-klaargezet-raster,
+  .gskin-minimal .gskin2-klaargezet-raster--enkel .gskin2-klaargezet-items {grid-template-columns:1fr}
+}
+
+
+/* Overig-categorieën (Even bekijken, Ter informatie, …): haarlijn boven én
+   onder de categorieregel. Het laatste item van een categorie krijgt geen
+   haarlijn — de volgende categorieregel heeft er zelf een. Alleen het
+   allerlaatste item van de lijst houdt er één. */
+.gskin-minimal .gskin2-overig section > h2 {margin:0;padding:8px 0;border-top:1px solid var(--atelier-line);border-bottom:1px solid var(--atelier-line)}
+.gskin-minimal .gskin2-overig>section+section {margin-top:0}
+.gskin-minimal .gskin2-overig section > .gskin2-uitklapper:last-of-type {border-bottom:0}
+.gskin-minimal .gskin2-overig section:last-of-type > .gskin2-uitklapper:last-of-type {border-bottom:1px solid var(--atelier-line)}

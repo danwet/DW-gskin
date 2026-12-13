@@ -1,5 +1,7 @@
 "use client";
 
+import { isGskin2, skins } from "@/lib/settings";
+
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Modal } from "@/components/kit/modal";
@@ -77,6 +79,7 @@ type Pagina =
   | { id: "lokale-engine" }
   | { id: "nieuwsbronnen" }
   | { id: "skin-keuze" }
+  | { id: "versie-keuze" }
   | { id: "weggewerkt-keuze" }
   | { id: "temperatuur-keuze" }
   | { id: "weerlocatie-keuze" }
@@ -154,7 +157,7 @@ export function InstellingenView() {
   const [stapel, setStapel] = useState<Pagina[]>(() => {
     const hervat = hervatNaSkin;
     hervatNaSkin = null;
-    return hervat ? [hervat] : [];
+    return hervat ? [{ id: "weergave" }, hervat] : [];
   });
   const [richting, setRichting] = useState<"vooruit" | "terug">("vooruit");
   const huidig = stapel.length > 0 ? stapel[stapel.length - 1] : null;
@@ -457,7 +460,8 @@ export function InstellingenView() {
     handtekening: "Handtekening",
     nieuwsbronnen: "Nieuwsbronnen",
     weergave: "Weergave",
-    "weergave-keuze": "Thema",
+    "weergave-keuze": "Kleurmodus",
+    "versie-keuze": "Gskin-versie",
     "skin-keuze": "Skin",
     "lokale-engine": "Lokale AI",
     "weggewerkt-keuze": "Weggewerkt",
@@ -653,17 +657,16 @@ export function InstellingenView() {
         return (
           <Scherm titel="Weergave" onTerug={terug}>
             <Kaart>
-              <Rij
-                label="Thema"
-                waarde={THEMA_OPTIES.find((optie) => optie.id === settings.theme)?.label ?? "Systeem"}
-                onClick={() => duw({ id: "weergave-keuze" })}
-              />
+              <Rij label="Gskin-versie" waarde={isGskin2(settings.skin) ? "Gskin 2.0" : "Gskin 1.0"}
+                onClick={() => duw({ id: "versie-keuze" })} />
               <Rij
                 label="Skin"
-                waarde={settings.skin === "gskin2" ? "Gskin 2.0" : settings.skin === "dashboard" ? "Atelier" : "Cards"}
+                waarde={skins[settings.skin]}
                 onClick={() => duw({ id: "skin-keuze" })}
               />
-              {settings.skin === "gskin2" && (
+              <Rij label="Kleurmodus" waarde={THEMA_OPTIES.find(optie => optie.id === settings.theme)?.label ?? "Systeem"}
+                onClick={() => duw({ id: "weergave-keuze" })} />
+              {isGskin2(settings.skin) && (
                 <Rij label="Vooruitblik op dit apparaat" waarde={engines[settings.lokaleEngine]}
                   onClick={() => duw({ id: "lokale-engine" })} />
               )}
@@ -684,7 +687,7 @@ export function InstellingenView() {
         );
       case "weergave-keuze":
         return (
-          <Scherm titel="Thema" onTerug={terug}>
+          <Scherm titel="Kleurmodus" onTerug={terug}>
             <Kaart>
               {THEMA_OPTIES.map((optie) => (
                 <KeuzeRij
@@ -711,34 +714,34 @@ export function InstellingenView() {
             </p>
           </Scherm>
         );
+      case "versie-keuze":
+        return (
+          <Scherm titel="Gskin-versie" onTerug={terug}>
+            <Kaart>
+              {[settings.skin1, settings.skin2].map((skin, index) => (
+                <KeuzeRij key={index} label={index === 0 ? "Gskin 1.0" : "Gskin 2.0"}
+                  gekozen={isGskin2(settings.skin) === (index === 1)}
+                  onClick={() => {
+                    if (isGskin2(settings.skin) === (index === 1)) return;
+                    if ((skin === "cards") !== (settings.skin === "cards")) hervatNaSkin = { id: "versie-keuze" };
+                    updateSettings({ skin });
+                  }} />
+              ))}
+            </Kaart>
+          </Scherm>
+        );
       case "skin-keuze":
         return (
           <Scherm titel="Skin" onTerug={terug}>
             <Kaart>
-              <KeuzeRij
-                label="Cards"
-                gekozen={settings.skin === "cards"}
-                onClick={() => {
-                  hervatNaSkin = { id: "skin-keuze" };
-                  updateSettings({ skin: "cards" });
-                }}
-              />
-              <KeuzeRij
-                label="Atelier"
-                gekozen={settings.skin === "dashboard"}
-                onClick={() => {
-                  hervatNaSkin = { id: "skin-keuze" };
-                  updateSettings({ skin: "dashboard" });
-                }}
-              />
-              <KeuzeRij
-                label="Gskin 2.0"
-                gekozen={settings.skin === "gskin2"}
-                onClick={() => {
-                  hervatNaSkin = { id: "skin-keuze" };
-                  updateSettings({ skin: "gskin2" });
-                }}
-              />
+              {(isGskin2(settings.skin) ? ["gskin2", "minimal"] as const : ["cards", "dashboard"] as const).map(skin => (
+                <KeuzeRij key={skin} label={skins[skin]} gekozen={settings.skin === skin}
+                  onClick={() => {
+                    if (settings.skin === skin) return;
+                    if ((skin === "cards") !== (settings.skin === "cards")) hervatNaSkin = { id: "skin-keuze" };
+                    updateSettings({ skin });
+                  }} />
+              ))}
             </Kaart>
           </Scherm>
         );

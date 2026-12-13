@@ -1,5 +1,7 @@
 "use client";
 
+import { isGskin2 } from "@/lib/settings";
+
 import { ontgrendelGeluid } from "@/lib/geluid";
 
 import Link from "next/link";
@@ -44,7 +46,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
   const pathname = usePathname();
   const { account, settings, updateSettings, syncProgress, settingsReady } = useApp();
-  const documentNaastWeer = settings.skin === "gskin2";
+  const documentNaastWeer = isGskin2(settings.skin);
   const [agendaKolom, zetAgendaKolom] = useState(false);
   const [gskin2RailActionsTarget, zetGskin2RailActionsTarget] = useState<HTMLElement | null>(null);
   useEffect(() => {
@@ -302,7 +304,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     </div>, gskin2RailActionsTarget,
   ) : null;
   if (settings.skin !== "cards") return (
-    <div id="app-inhoud" className={`atelier${documentNaastWeer && pathname === "/" ? " gskin2-dashboard" : ""}${zonderBovenbalk ? " gskin2-zonder-bovenbalk" : ""}`}>
+    <div id="app-inhoud" className={`atelier${settings.skin === "minimal" ? " gskin-minimal" : ""}${documentNaastWeer && pathname === "/" ? " gskin2-dashboard" : ""}${zonderBovenbalk ? " gskin2-zonder-bovenbalk" : ""}`}>
       {documentNaastWeer && pathname === "/" && <div className="gskin2-watermerk" aria-hidden="true" />}
       {!zonderBovenbalk && <header className={pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/instellingen" || pathname === "/scan" ? "atelier-kop-plak" : undefined}><nav aria-label="Hoofdnavigatie">
         <Link className="atelier-brand" href="/" aria-label="DW Focus">

@@ -13,6 +13,8 @@ export const defaultSettings: Settings = {
   emailName: "",
   theme: "system",
   skin: "cards",
+  skin1: "cards",
+  skin2: "gskin2",
   lokaleEngine: "ollama",
   toonWeggewerkt: false,
   units: "c",
@@ -25,17 +27,35 @@ export const defaultSettings: Settings = {
   sonosKamer: "Woonkamer",
 };
 
-export function loadSettings(): Settings {
-  if (typeof window === "undefined") return defaultSettings;
+export const skins = { cards: "Cards", dashboard: "Atelier", gskin2: "Exquisite", minimal: "Minimal" } as const;
+
+export function isSkin(skin: unknown): skin is Settings["skin"] {
+  return typeof skin === "string" && Object.hasOwn(skins, skin);
+}
+
+export const isGskin2 = (skin: Settings["skin"]) => skin === "gskin2" || skin === "minimal";
+
+export function metSkin(settings: Settings, skin: Settings["skin"]): Settings {
+  return skin === "gskin2" || skin === "minimal"
+    ? { ...settings, skin, skin2: skin }
+    : { ...settings, skin, skin1: skin };
+}
+
+export function loadSettings(standaardSkin: Settings["skin"] = "cards"): Settings {
+  if (typeof window === "undefined") return metSkin(defaultSettings, standaardSkin);
   try {
     const raw = window.localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return defaultSettings;
+    if (!raw) return metSkin(defaultSettings, standaardSkin);
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const settings: Settings = { ...defaultSettings };
     for (const key of Object.keys(defaultSettings) as (keyof Settings)[]) {
       if (!(key in parsed)) continue;
       (settings as Record<string, unknown>)[key] = parsed[key];
     }
+    settings.skin1 = settings.skin1 === "dashboard" ? "dashboard" : "cards";
+    settings.skin2 = settings.skin2 === "minimal" ? "minimal" : "gskin2";
+    Object.assign(settings, metSkin(settings, isSkin(parsed.skin) ? parsed.skin : standaardSkin));
+    if (!["light","dark","system"].includes(settings.theme)) settings.theme = "system";
     // Oude standaardwaarden ("Daniel", en de korte tijd "John") vallen terug op
     // het lege veld met de grijze suggestie.
     if (settings.displayName === "Daniel" || settings.displayName === "John") {
@@ -45,7 +65,7 @@ export function loadSettings(): Settings {
     if (unknownKey) saveSettings(settings);
     return settings;
   } catch {
-    return defaultSettings;
+    return metSkin(defaultSettings, standaardSkin);
   }
 }
 
@@ -143,7 +163,7 @@ export function orderByCheckState<T extends { id: string }>(
     .map(({ item }) => item);
 }
 
-import { DAY_ROLLOVER_HOUR } from "@/lib/day-boundary";
+import { DAY_ROLLOVER_HOUR } from "./day-boundary";
 
 export type SnoozeLabel = "1 day" | "3 days" | "One week" | "Two weeks" | "One month";
 

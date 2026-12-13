@@ -17,6 +17,7 @@ export type NavIconNaam =
   | "user"
   | "mail"
   | "mail-open"
+  | "article"
   | "status"
   | "display";
 
@@ -109,6 +110,18 @@ export function NavIcon({
         <path d="M3 10 12 3l9 7" />
         <path d="M3 10v9a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-9" />
         <path d="m3.6 20 8.4-6 8.4 6" />
+      </svg>
+    );
+  }
+  if (name === "article") {
+    return (
+      <svg {...common} style={{ color }}>
+        {/* Krant/artikel: paginakader met een fotoblok en regels. */}
+        <rect x="4" y="5" width="16" height="14" rx="2" />
+        <rect x="7" y="8" width="4.6" height="4" rx="0.7" />
+        <path d="M14 8.6h3.2" />
+        <path d="M14 11.4h3.2" />
+        <path d="M7 15.2h10" />
       </svg>
     );
   }

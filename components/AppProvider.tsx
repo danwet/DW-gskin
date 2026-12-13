@@ -25,6 +25,7 @@ import {
 } from "@/lib/settings";
 import { toFahrenheit } from "@/lib/weather";
 import { haalHandtekening } from "@/lib/handtekening";
+import { isSkin, metSkin } from "@/lib/settings";
 import type { Brief, BriefRun, ConnectionStatus, DraftReply, OpenLoop, Settings, UserWorkspace, WeatherNow } from "@/lib/types";
 
 export type SyncProgressView = {
@@ -38,6 +39,7 @@ export type SyncProgressView = {
 };
 
 type AppContextValue = {
+  skinGewijzigd: boolean;
   ready: boolean;
   /** Weten we al welk uiterlijk (skin) je gekozen hebt? Zo niet, dan tonen we
    * een neutraal startscherm in plaats van de laadkaarten van het andere ontwerp. */
@@ -123,6 +125,8 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
   const [runs, setRuns] = useState<BriefRun[]>([]);
   const [refreshing, setRefreshing] = useState(() => briefInFlight());
   const [syncNonce, setSyncNonce] = useState(0);
+  const [skinGewijzigd, zetSkinGewijzigd] = useState(false);
+  useEffect(() => zetSkinGewijzigd(false), [syncNonce]);
   const [syncProgress, setSyncProgress] = useState<SyncProgressView | null>(null);
   const [topBar, setTopBar] = useState<TopBarState | null>(null);
   const [sourceBrief, setSourceBrief] = useState<Brief>(emptyBrief());
@@ -196,8 +200,8 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
   }, [queueSave]);
 
   useLayoutEffect(() => {
-    const opgeslagen = loadSettings();
-    setSettings(desktop ? { ...opgeslagen, skin: "gskin2", lokaleEngine: "ollama", toonWeggewerkt: false } : opgeslagen);
+    const opgeslagen = loadSettings(desktop ? "gskin2" : "cards");
+    setSettings(desktop ? { ...opgeslagen, lokaleEngine: "ollama", toonWeggewerkt: false } : opgeslagen);
     setSettingsReady(true);
   }, [desktop]);
 
@@ -221,16 +225,18 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
     weergaveGeladen.current = true;
     void fetch("/api/settings")
       .then((response) => (response.ok ? response.json() : null))
-      .then((data: { weergave?: { skin?: string; theme?: string } } | null) => {
+      .then((data: { weergave?: Partial<Pick<Settings, "skin" | "skin1" | "skin2" | "theme">> } | null) => {
         const weergave = data?.weergave;
         if (!weergave) return;
         setSettings((huidig) => {
-          const volgende = { ...huidig };
-          if (!desktop && (weergave.skin === "dashboard" || weergave.skin === "cards" || weergave.skin === "gskin2")) volgende.skin = weergave.skin;
+          const lokaal = { ...huidig };
+          if (!desktop && (weergave.skin1 === "cards" || weergave.skin1 === "dashboard")) lokaal.skin1 = weergave.skin1;
+          if (!desktop && (weergave.skin2 === "gskin2" || weergave.skin2 === "minimal")) lokaal.skin2 = weergave.skin2;
+          const volgende = !desktop && isSkin(weergave.skin) ? metSkin(lokaal, weergave.skin) : lokaal;
           if (weergave.theme === "light" || weergave.theme === "dark" || weergave.theme === "system") {
             volgende.theme = weergave.theme;
           }
-          if (volgende.skin === huidig.skin && volgende.theme === huidig.theme) return huidig;
+          if (volgende.skin === huidig.skin && volgende.theme === huidig.theme && volgende.skin1 === huidig.skin1 && volgende.skin2 === huidig.skin2) return huidig;
           saveSettings(volgende);
           return volgende;
         });
@@ -429,6 +435,7 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
   }, [ready]);
 
   const updateSettings = useCallback((patch: Partial<Settings>) => {
+    if (patch.skin !== undefined) zetSkinGewijzigd(true);
     if (desktop && typeof patch.toonWeggewerkt === "boolean") {
       weggewerktGewijzigd.current = true;
       const body = JSON.stringify({ toonWeggewerkt: patch.toonWeggewerkt });
@@ -439,7 +446,7 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
       }).catch(() => undefined);
     }
     setSettings((current) => {
-      const next = { ...current, ...patch };
+      const next = patch.skin ? metSkin({ ...current, ...patch }, patch.skin) : { ...current, ...patch };
       saveSettings(next);
       return next;
     });
@@ -815,6 +822,7 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
     settingsReady,
     now,
     settings,
+    skinGewijzigd,
     updateSettings,
     brief,
     lastRun,

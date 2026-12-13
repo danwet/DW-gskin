@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "./minimal.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -2850,7 +2851,12 @@ button.menubalk-tab {
     color:var(--atelier-accent);letter-spacing:.015em;
     font:600 12px/1.35 var(--font-geist),"Avenir Next","Segoe UI",sans-serif
   }
-  .gskin2-youtube-speelt {color:#ff0000!important}
+  /* Klein icoon op de eerste regel van een lijstitem: erft de kleur van de regel. */
+  .gskin2-lijn-icoon {display:inline-flex;align-items:center;vertical-align:-2px;margin-right:5px}
+  .gskin2-lijn-icoon svg {color:inherit!important;flex:none}
+  /* Play/pauze-knop naast het Media-label: de contrastkleur, niet rood en niet
+     de gedempte tabkleur (die .atelier-tabs button zou winnen). */
+  .gskin2-context-tabs .gskin2-media-toggle {display:grid;place-items:center;align-self:center;color:var(--atelier-accent);margin-left:-4px}
   .gskin2-nieuwskop img {
     margin-left:auto;flex:none;width:clamp(64px,23cqi,106px);aspect-ratio:1.24;
     object-fit:cover;border-radius:7px

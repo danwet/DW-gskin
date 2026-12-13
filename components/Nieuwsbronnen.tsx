@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useState, useRef, type ReactNode } from "react";
-import { ChevronRight, RefreshCw, Rss } from "lucide-react";
+import { Check, ChevronRight, Link2, RefreshCw, Rss } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useApp } from "./AppProvider";
 import { Video } from "./YouTube";
 import { berichtId, voegMediaToe, bronnen, leesFeed, nieuwsDatum, type Bron, type Artikel } from "@/lib/nieuwsbronnen";
 import { netteTitel } from "@/lib/schrijfregel";
+import { kopieerTekst } from "@/lib/klembord";
 import { gebruikAfspelendeVideo } from "@/lib/video-status";
+import { ArtikelLijnIcoon } from "./gskin-lijn-iconen";
 import { createLibrary, Renderer } from "@openuidev/react-lang";
 import { contentComponents, call } from "./AtelierContent";
 import { leesSelectie, mediaSelectie } from "@/lib/agent/media";
@@ -138,11 +140,40 @@ function FeedInhoud({artikel:a,engine,bewaard,opBewaren,documentvel}:{
       const nieuw = await opBewaren(Boolean(isBewaard));
       if (typeof nieuw === "boolean") zetOpgeslagen(nieuw);
     }} aria-pressed={isBewaard}>{isBewaard ? "Bewaard ✓" : "Bewaren"}</button>;
-  if (a.youtube) return <Video id={a.youtube} titel={a.titel} kanaal={a.bron} bewaaractie={bewaarknop} />;
+  const url = a.link || (a.youtube ? `https://www.youtube.com/watch?v=${encodeURIComponent(a.youtube)}` : a.media);
+  const acties = (url || bewaarknop) && <div className="inline-flex items-center gap-2">
+    {url && <KopieerLink url={url} />}
+    {bewaarknop}
+  </div>;
+  if (a.youtube) return <Video id={a.youtube} titel={a.titel} kanaal={a.bron} bewaaractie={acties} />;
   return <>
     <LeesArtikel engine={engine} artikel={a}/>
     {a.media && (a.soort==="audio" ? <audio className="w-full" controls preload="none" src={a.media}/> : <video className="w-full" controls playsInline preload="none" src={a.media}/>)}
-    {documentvel && bewaarknop ? <footer className="gskin2-document-acties">{bewaarknop}</footer> : bewaarknop}
+    {documentvel && acties ? <footer className="gskin2-document-acties">{acties}</footer> : acties}
+  </>;
+}
+
+function KopieerLink({ url }: { url: string }) {
+  const [stand, zetStand] = useState<"" | "gekopieerd" | "fout">("");
+  useEffect(() => {
+    if (!stand) return;
+    const timer = window.setTimeout(() => zetStand(""), 2200);
+    return () => window.clearTimeout(timer);
+  }, [stand]);
+
+  const label = stand === "gekopieerd" ? "Link gekopieerd" : "Link kopiëren";
+  const Icoon = stand === "gekopieerd" ? Check : Link2;
+  return <>
+    <button type="button" className="focus-ring grid size-8 shrink-0 place-items-center rounded-full"
+      aria-label={label} title={label} onClick={async () => {
+        try { await kopieerTekst(url); zetStand("gekopieerd"); }
+        catch { zetStand("fout"); }
+      }}>
+      <Icoon size={16} aria-hidden />
+    </button>
+    <span role="status" className={stand === "fout" ? "text-xs" : "sr-only"}>
+      {stand === "fout" ? "Link kopiëren mislukt." : stand === "gekopieerd" ? "Link gekopieerd." : ""}
+    </span>
   </>;
 }
 
@@ -159,10 +190,9 @@ export function FeedKaart({artikel:a,open,wissel,engine,bewaard,opBewaren,nieuws
   const inDocumentvel = nieuwsDocument && documentvel;
   const sleutel = `artikel:${berichtId(a)}`;
   const titel = netteTitel(a.titel, { van: a.bron }, { altijdTitelstijl: true });
-  const spelendeVideo = gebruikAfspelendeVideo();
-  const speelt = typeof a.youtube === "string" && a.youtube === spelendeVideo;
+  const videoActief = typeof a.youtube === "string" && a.youtube === gebruikAfspelendeVideo();
   const actief = inDocumentvel ? documentvel.sleutel === sleutel : open;
-  return <div className="gskin2-uitklapper" data-open={actief}>
+  return <div className="gskin2-uitklapper" data-open={actief} data-youtube={Boolean(a.youtube)}>
     <button className="gskin2-actie focus-ring" aria-expanded={actief} aria-haspopup={inDocumentvel ? "dialog" : undefined}
       data-gskin-document-bron={inDocumentvel ? "" : undefined}
       onClick={event => {
@@ -175,7 +205,7 @@ export function FeedKaart({artikel:a,open,wissel,engine,bewaard,opBewaren,nieuws
         else wissel();
       }}>
       <span className="gskin2-nieuwskop"><span className="gskin2-nieuwstekst">
-        <small>{a.youtube && <><span aria-hidden="true" className={speelt ? "gskin2-youtube-speelt" : undefined}>▶</span>{" YouTube · "}</>}{a.bron}{nieuwsDatum(a.datum)}</small>
+        <small><ArtikelLijnIcoon youtube={a.youtube} actief={videoActief}/>{a.bron}{nieuwsDatum(a.datum)}</small>
         <span>{titel}</span>
       </span>{beeld && <img alt="" src={beeld} data-logo={beeld===a.logo} loading="lazy" referrerPolicy="no-referrer" onError={()=>zetBeeld(beeld===a.logo?undefined:a.logo)}/>}</span>
     </button>
@@ -426,7 +456,7 @@ export function BronLijst({tab,nieuws,kaart,engine,modus}:{engine:Engine;tab:Bro
   return <>
     <ul ref={lijst}><AnimatePresence initial={false}>
       {zichtbareVolgorde.slice(0,zichtbaar).map(([id,r],i)=><motion.li data-bericht={id} key={id}
-        className={feedIds.has(id) && (bekeken.has(id) || (tab === "Nieuws" && eerderGekeken.has(id))) ? "is-bekeken" : undefined}
+        className={feedIds.has(id) && (bekeken.has(id) || eerderGekeken.has(id)) ? "is-bekeken" : undefined}
         initial={i<6 ? {opacity:0,y:-18,height:0}:false}
         animate={{opacity:1,y:0,height:"auto"}} transition={{duration:.28,delay:Math.min(i,5)*.035}}
         style={{overflow:"clip"}}>{r}</motion.li>)}

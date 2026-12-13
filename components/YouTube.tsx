@@ -4,7 +4,7 @@ import {useEffect,useRef,useState,type ReactNode} from "react";
 import {Play} from "lucide-react";
 import {useApp} from "./AppProvider";
 import {broncacheSleutel,wisBroncache} from "@/lib/broncache";
-import {sluitLosVenster,speeltInLosVenster,volgLosVenster,wisAfspelendeVideo,zetAfspelendeVideo} from "@/lib/video-status";
+import {sluitLosVenster,speeltInLosVenster,volgLosVenster,wisAfspelendeVideo,zetAfspelendeVideo,meldVideoStatus} from "@/lib/video-status";
 
 const knop="glass-chip focus-ring inline-flex px-4 py-2 text-sm";
 type Kanaal={id:string;naam:string};
@@ -113,7 +113,9 @@ export function Video({id,titel,kanaal="",bewaaractie}:{id:string;titel:string;k
           zetAfspelendeVideo(id);
           if(speeltSinds.current==null) speeltSinds.current=Date.now();
         } else if(staat===2 || staat===3 || staat===0){
-          if(staat!==3) wisAfspelendeVideo(id);
+          // Pauze: video blijft actief (play-knop naast Media); einde: weg.
+          if(staat===0) wisAfspelendeVideo(id);
+          else if(staat===2) meldVideoStatus(id,false);
           stoptSegment();
           meldKijk(staat===0);
         }
@@ -190,10 +192,26 @@ export function Video({id,titel,kanaal="",bewaaractie}:{id:string;titel:string;k
     window.addEventListener("gskin2:video-start", stop);
     return () => window.removeEventListener("gskin2:video-start", stop);
   }, [id]);
+  // Play/pauze-knop naast het Media-label: toggle de actieve video.
+  useEffect(() => {
+    const toggle = (event: Event) => {
+      const doel = (event as CustomEvent<{ id: string }>).detail?.id;
+      if (doel !== id || !gestartRef.current) return;
+      const raam = speler.current?.contentWindow;
+      if (!raam) return;
+      if (speeltSinds.current !== null) {
+        raam.postMessage(JSON.stringify({event:"command",func:"pauseVideo",args:[]}),oorsprong);
+      } else {
+        raam.postMessage(JSON.stringify({event:"command",func:"playVideo",args:[]}),oorsprong);
+      }
+    };
+    window.addEventListener("gskin2:video-toggle", toggle);
+    return () => window.removeEventListener("gskin2:video-toggle", toggle);
+  }, [id, oorsprong]);
   return <div className="space-y-2">
     {extern?<p>Video geopend in een apart venster.</p>:<>
       {!gestart ? <button type="button" className="focus-ring relative block aspect-video w-full overflow-hidden rounded-lg bg-black"
-        aria-label={"Speel af: "+titel} onClick={()=>{sluitLosVenster();window.dispatchEvent(new CustomEvent("gskin2:video-start",{detail:{id}}));zetStartAt(leesVoortgang(id));startVideo(true);}}>
+        aria-label={"Speel af: "+titel} onClick={()=>{sluitLosVenster();window.dispatchEvent(new CustomEvent("gskin2:video-start",{detail:{id}}));zetStartAt(leesVoortgang(id));startVideo(true);zetAfspelendeVideo(id);}}>
         <img src={"https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"} alt="" referrerPolicy="no-referrer"
           style={{width:"100%",height:"100%",objectFit:"cover",margin:0}}/>
         <span className="absolute inset-0 grid place-items-center">

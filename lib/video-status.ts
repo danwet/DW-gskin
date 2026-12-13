@@ -2,20 +2,32 @@
 
 import { useEffect, useState } from "react";
 
-// Welke YouTube-video er nu speelt (één tegelijk). De kaart gebruikt dit om
-// het play-icoontje rood te kleuren zolang de video speelt.
-let actiefId: string | null = null;
-const luisteraars = new Set<(id: string | null) => void>();
+// Welke YouTube-video er nu actief is in de app en of hij speelt of pauzeert
+// (één tegelijk). De kaart en de play/pauze-knop naast het Media-label volgen
+// deze stand; het losse venster (pop-out) meldt alleen "speelt of niet".
+export type VideoStatus = { id: string | null; speelt: boolean };
+let status: VideoStatus = { id: null, speelt: false };
+const luisteraars = new Set<(s: VideoStatus) => void>();
 let losseSpeler: { id: string; venster: Window } | null = null;
 
+function zetStatus(volgende: VideoStatus) {
+  if (status.id === volgende.id && status.speelt === volgende.speelt) return;
+  status = volgende;
+  luisteraars.forEach(l => l(status));
+}
+
+/** Video speelt: id wordt de actieve video (speelt = true). */
 export function zetAfspelendeVideo(id: string | null) {
-  if (actiefId === id) return;
-  actiefId = id;
-  luisteraars.forEach(l => l(id));
+  zetStatus({ id, speelt: id !== null });
+}
+
+/** Video blijft actief, maar pauzeert/verder afspelen. */
+export function meldVideoStatus(id: string | null, speelt: boolean) {
+  zetStatus({ id, speelt });
 }
 
 export function wisAfspelendeVideo(alleenAls: string | null) {
-  if (actiefId === alleenAls) zetAfspelendeVideo(null);
+  if (status.id === alleenAls) zetStatus({ id: null, speelt: false });
 }
 
 export function speeltInLosVenster(id: string) {
@@ -49,11 +61,22 @@ export function volgLosVenster(id: string, venster: Window, frame: HTMLIFrameEle
   }, { once: true });
 }
 
+/** Id van de actieve video (speelt of pauzeert), of null. */
 export function gebruikAfspelendeVideo(): string | null {
-  const [id, setId] = useState<string | null>(actiefId);
+  const [s, setS] = useState(status);
   useEffect(() => {
-    luisteraars.add(setId);
-    return () => { luisteraars.delete(setId); };
+    luisteraars.add(setS);
+    return () => { luisteraars.delete(setS); };
   }, []);
-  return id;
+  return s.id;
+}
+
+/** Volledige stand (id + speelt/pauze) voor de play/pauze-knop. */
+export function gebruikVideoStatus(): VideoStatus {
+  const [s, setS] = useState(status);
+  useEffect(() => {
+    luisteraars.add(setS);
+    return () => { luisteraars.delete(setS); };
+  }, []);
+  return s;
 }

@@ -1,3 +1,4 @@
+import { isSkin } from "../settings";
 import "server-only";
 
 import { mkdir, readFile, rename, writeFile } from "fs/promises";
@@ -17,7 +18,7 @@ export const DEFAULT_MODEL = "gpt-4o-mini";
 export type ProviderId = "openai" | "anthropic" | "gemini" | "openrouter";
 
 /** Weergavekeuze die bij het account hoort (niet alleen in deze browser). */
-export type Skin = "cards" | "dashboard" | "gskin2";
+export type Skin = import("../types").Settings["skin"];
 export type Thema = "light" | "dark" | "system";
 
 export type ProviderConfig = {
@@ -38,6 +39,8 @@ export type AgentConfig = {
   emailName: string;
   /** Gekozen skin en thema; horen bij het account in plaats van de browser. */
   skin: Skin;
+  skin1?: "cards" | "dashboard";
+  skin2?: "gskin2" | "minimal";
   theme: Thema;
 };
 
@@ -158,7 +161,9 @@ export async function loadAgentConfig(): Promise<AgentConfig> {
     emailSignature: typeof file.emailSignature === "string" ? file.emailSignature : "",
     displayName: typeof file.displayName === "string" ? file.displayName : "",
     emailName: typeof file.emailName === "string" ? file.emailName : "",
-    skin: file.skin === "dashboard" || file.skin === "gskin2" ? file.skin : "cards",
+    skin: isSkin(file.skin) ? file.skin : "cards",
+    skin1: file.skin1 === "cards" || file.skin1 === "dashboard" ? file.skin1 : undefined,
+    skin2: file.skin2 === "gskin2" || file.skin2 === "minimal" ? file.skin2 : undefined,
     theme: file.theme === "light" || file.theme === "dark" ? file.theme : "system",
   };
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { isGskin2 } from "@/lib/settings";
+
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useTransform } from "framer-motion";
 
@@ -103,8 +105,8 @@ function GmailNotice() {
 }
 
 export function TodayView({ openId = null }: { openId?: string | null }) {
-  const { setSyncProgress, ready, settings, syncNonce } = useApp();
-  const gskin2 = settings.skin === "gskin2";
+  const { setSyncProgress, ready, settings, syncNonce, skinGewijzigd } = useApp();
+  const gskin2 = isGskin2(settings.skin);
   const [desktop, zetDesktop] = useState(false);
   const [mailOpen, zetMailOpen] = useState(false);
   const [dashboardTaken, zetDashboardTaken] = useState<Task[] | null>(null);
@@ -186,7 +188,8 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
     inbox.meta?.lastRunAt && Date.now() - Date.parse(inbox.meta.lastRunAt) > 86400000);
   const vooruitblikReden = !gskin2 || !desktop ? "Dashboardweergave niet actief" :
     inbox.error ? "Inbox onbereikbaar" : vooruitblikLaden ? "Inbox wordt geladen" :
-    vooruitblikVerouderd ? "Inboxgegevens zijn verouderd" : !profiel ? "Voorkeuren nog niet geladen" : undefined;
+    vooruitblikVerouderd ? "Inboxgegevens zijn verouderd" : !profiel ? "Voorkeuren nog niet geladen" :
+    skinGewijzigd ? "Weergave gewijzigd" : undefined;
   const { plan, dashboard } = useVooruitzicht(punten, vooruitblikReden, profiel, klok, settings.lokaleEngine,
     dashboardTaken ?? geenTaken, inbox.items);
   const elders = useMemo(() => {
