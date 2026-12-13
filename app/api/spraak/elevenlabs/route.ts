@@ -11,12 +11,13 @@ export async function POST(request: Request) {
   const account = await sessionUser();
   if (!account || request.headers.get("x-gskin-actie") !== "elevenlabs-spraak") return unauthorized();
   const eigenaar = process.env.ELEVENLABS_ACCOUNT_EMAIL?.trim().toLowerCase();
-  if (!eigenaar || eigenaar !== account.email) return fout(403, "niet_ingeschakeld", "ElevenLabs is voor dit account niet ingeschakeld.");
+  if (!eigenaar) return fout(403, "niet_ingeschakeld", "ELEVENLABS_ACCOUNT_EMAIL ontbreekt op de Gskin-server.");
+  if (eigenaar !== account.email) return fout(403, "niet_ingeschakeld", "ELEVENLABS_ACCOUNT_EMAIL komt niet overeen met het account waarmee je in Gskin bent ingelogd.");
 
   const aanvraag = invoer.safeParse(await request.json().catch(() => null));
   if (!aanvraag.success) return fout(400, "ongeldige_invoer", "Gebruik tekst van 1 tot 2500 tekens en een geldige voice_id.");
   const standaard = process.env.ELEVENLABS_VOICE_ID?.trim();
-  if (!aanvraag.data.voiceId && !standaard) return fout(503, "niet_ingeschakeld", "Er is geen standaardstem voor ElevenLabs ingesteld.");
+  if (!aanvraag.data.voiceId && !standaard) return fout(503, "niet_ingeschakeld", "ELEVENLABS_VOICE_ID ontbreekt op de Gskin-server.");
   const sleutel = process.env.ELEVENLABS_API_KEY?.trim();
   if (!sleutel) return fout(503, "ontbrekende_sleutel", "De Gskin-server mist ELEVENLABS_API_KEY.");
   const stem = voiceId.safeParse(aanvraag.data.voiceId ?? standaard);

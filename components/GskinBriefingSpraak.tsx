@@ -117,7 +117,13 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen }: {
         if (sessie.current !== poging) return;
         if (status === "niet_ingeschakeld") {
           bewaakStart();
-          stopAudio = leesBriefing(zin, desktop, bijSpraak);
+          const reden = uitleg ?? "ElevenLabs is voor dit account niet beschikbaar.";
+          stopAudio = leesBriefing(zin, desktop, gebeurtenis => {
+            if (sessie.current !== poging) return;
+            bijSpraak(gebeurtenis);
+            zetSpraakFout(true);
+            zetMelding(`${reden} Gskin gebruikt de lokale stem.`);
+          });
         } else {
           bijSpraak(status, uitleg);
         }
