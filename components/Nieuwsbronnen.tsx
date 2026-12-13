@@ -19,7 +19,8 @@ import { broncacheDuur, broncacheSleutel, leesBroncache, leesNieuwsGeschiedenis,
 import type { Engine } from "@/lib/agent/lokaal-vooruitzicht";
 import type { NieuwsBlok } from "@/lib/nieuwsartikel";
 import type { MailAssessment } from "@/lib/agent/types";
-import type { Kijkmodus } from "@/lib/youtube-leren";
+import { recenteFocus, type Kijkmodus, type Kijkprofiel } from "@/lib/youtube-leren";
+import { kijkgedragBijgewerkt, leesBekekenVideos, leesKijkmomenten, onthoudKijkmomenten, youtubeBerichtId } from "@/lib/youtube-historie";
 import { useGskinDocumentvel } from "./GskinDocumentvel";
 
 const leeg:Bron = {naam:"",tab:"Nieuws",url:""};
@@ -228,7 +229,8 @@ export function BronLijst({tab,nieuws,kaart,engine,modus}:{engine:Engine;tab:Bro
   // Media heeft twee volgordes: Standaard mengt, Focus zet interesses voorop.
   // De keuze zelf leeft in GskinContext, zodat de tabjes boven de kolom zweven.
   const sleutel=broncacheSleutel(tab,account?.email,modus);
-  const leesSleutel=tab === "Nieuws" ? sleutel : "";
+  const email=account?.email;
+  const leesSleutel=tab === "Nieuws" ? sleutel : broncacheSleutel("Media",email);
   const [artikelen,zet]=useState<Artikel[]>(()=>leesBroncache(sleutel)?.items??[]);
   const inhoud=useRef(artikelen);
   const zichtbareSleutel=useRef(sleutel);
@@ -243,6 +245,34 @@ export function BronLijst({tab,nieuws,kaart,engine,modus}:{engine:Engine;tab:Bro
   const [eerderGekeken,zetEerderGekeken]=useState<Set<string>>(new Set());
   const [bekeken,zetBekeken]=useState<Set<string>>(() => leesNieuwsGeschiedenis(leesSleutel));
   const sessieBekeken=useRef(new Set(bekeken));
+  const [kijkmomenten,zetKijkmomenten]=useState(()=>tab==="Media"?leesKijkmomenten(email):[]);
+  const [bekekenVideos,zetBekekenVideos]=useState(()=>tab==="Media"?leesBekekenVideos(email):new Set<string>());
+  useEffect(()=>{
+    if(tab!=="Media" || !email) return;
+    const c=new AbortController();
+    const lees=()=>{
+      zetKijkmomenten(leesKijkmomenten(email));
+      zetBekekenVideos(leesBekekenVideos(email));
+    };
+    const haal=()=>void fetch("/api/youtube/kijkgedrag",{cache:"no-store",signal:c.signal})
+      .then(r=>r.ok ? r.json() as Promise<Kijkprofiel> : null)
+      .then(profiel=>{
+        if(!profiel || c.signal.aborted) return;
+        onthoudKijkmomenten(email,profiel.recent ?? [],Object.keys(profiel.gekeken ?? {}));
+        lees();
+      }).catch(()=>undefined);
+    const lokaal=(event:Event)=>{
+      if((event as CustomEvent<string>).detail===email) lees();
+    };
+    window.addEventListener(kijkgedragBijgewerkt,lokaal);
+    window.addEventListener("focus",haal);
+    haal();
+    return ()=>{
+      c.abort();
+      window.removeEventListener(kijkgedragBijgewerkt,lokaal);
+      window.removeEventListener("focus",haal);
+    };
+  },[tab,email]);
   // Bewaarde media (video's en artikelen) voor de centrale opslag.
   const [bewaard,zetBewaard]=useState<Set<string>>(new Set());
   async function wisselBewaard(a: Artikel, lokaalBewaard?: boolean) {
@@ -393,6 +423,7 @@ export function BronLijst({tab,nieuws,kaart,engine,modus}:{engine:Engine;tab:Bro
   const [aantal,toon]=useState(stap);
   const lijst=useRef<HTMLUListElement>(null);
   const volgKop=useRef<ResizeObserver|null>(null);
+  const volglijst=useRef<{ modus: Kijkmodus; ids: string[] } | null>(null);
   useEffect(()=>()=>volgKop.current?.disconnect(),[]);
   // Alleen nieuwsartikelen en video's kennen "bekeken"; e-mails beheert de
   // gebruiker zelf met archiveren/snoozen en mogen nooit automatisch vervallen.
@@ -400,16 +431,19 @@ export function BronLijst({tab,nieuws,kaart,engine,modus}:{engine:Engine;tab:Bro
   function markeerBekeken(id:string) {
     if (sessieBekeken.current.has(id)) return;
     sessieBekeken.current.add(id);
-    if (tab === "Nieuws") onthoudGelezenNieuws(sleutel,[id]);
+    onthoudGelezenNieuws(leesSleutel,[id]);
     zetBekeken(huidig=>new Set(huidig).add(id));
     void fetch("/api/media/gekeken",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({id}),keepalive:true}).catch(()=>undefined);
   }
   function wissel(id:string) {
-    // Pas bij dichtklappen geldt een artikel/video als bekeken: grijze
-    // achtergrond nu, verbergen bij de volgende verversing.
-    if (actief && feedIds.has(actief)) {
+    // Nieuws bewaart de leesstatus bij sluiten. De videospeler bevestigt
+    // afspelen zelf, onafhankelijk van sluiten of opnieuw opstarten.
+    if (tab==="Nieuws" && actief && feedIds.has(actief)) {
       markeerBekeken(actief);
+    }
+    if (tab==="Media" && (!actief || volglijst.current?.modus!==modus)) {
+      volglijst.current={modus,ids:geordend.map(berichtId)};
     }
     volgKop.current?.disconnect();
     const kop=lijst.current?.querySelector<HTMLElement>('[data-bericht="'+CSS.escape(id)+'"]');
@@ -439,9 +473,17 @@ export function BronLijst({tab,nieuws,kaart,engine,modus}:{engine:Engine;tab:Bro
     const id=item.conversationId;
     rijen.set(id,kaart(item,actief===id,()=>wissel(id)));
   }
-  const mediaVolgorde=tab==="Media"
-    ? [...artikelen].sort((a,b)=>Number(eerderGekeken.has(berichtId(a)))-Number(eerderGekeken.has(berichtId(b))))
+  const isBekeken=(id:string)=>bekeken.has(id) || eerderGekeken.has(id);
+  const gezieneVideoIds=new Set([...bekekenVideos,...artikelen.flatMap(a=>a.youtube && isBekeken(berichtId(a)) ? [a.youtube] : [])]);
+  const geordend=tab==="Media"
+    ? recenteFocus(artikelen,modus==="focus" ? kijkmomenten : [],gezieneVideoIds)
     : artikelen;
+  // Houd de afspeelkaart op haar plek tot de gebruiker het item weer sluit.
+  const posities=new Map(volglijst.current?.ids.map((id,i)=>[id,i]));
+  const mediaVolgorde=tab==="Media" && actief && volglijst.current?.modus===modus
+    ? [...geordend].sort((a,b)=>(posities.get(berichtId(a)) ?? Infinity)-(posities.get(berichtId(b)) ?? Infinity))
+    : geordend;
+  const gedimVideos=new Set([...bekekenVideos].map(youtubeBerichtId));
   for(const a of mediaVolgorde) {
     const id=berichtId(a);
     if(!rijen.has(id)) rijen.set(id,<FeedKaart engine={engine} artikel={a} open={actief===id} wissel={()=>wissel(id)}
@@ -456,7 +498,7 @@ export function BronLijst({tab,nieuws,kaart,engine,modus}:{engine:Engine;tab:Bro
   return <>
     <ul ref={lijst}><AnimatePresence initial={false}>
       {zichtbareVolgorde.slice(0,zichtbaar).map(([id,r],i)=><motion.li data-bericht={id} key={id}
-        className={feedIds.has(id) && (bekeken.has(id) || eerderGekeken.has(id)) ? "is-bekeken" : undefined}
+        className={feedIds.has(id) && (isBekeken(id) || gedimVideos.has(id)) ? "is-bekeken" : undefined}
         initial={i<6 ? {opacity:0,y:-18,height:0}:false}
         animate={{opacity:1,y:0,height:"auto"}} transition={{duration:.28,delay:Math.min(i,5)*.035}}
         style={{overflow:"clip"}}>{r}</motion.li>)}

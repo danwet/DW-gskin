@@ -4,12 +4,17 @@
  * nodig: klein, voorspelbaar en goedkoop.
  */
 
+export const kijkdrempel = 5_000;
+export type Kijkmoment = { videoId: string; titel: string; kanaal: string; volledig: boolean };
+export type RecentKijkmoment = Kijkmoment & { tijd: number };
+
 export type Kijkprofiel = {
+  recent?: RecentKijkmoment[];
   /** Kanaalnaam (kleine letters) → gewicht. */
   kanalen: Record<string, number>;
   /** Term uit de titel → gewicht. */
   termen: Record<string, number>;
-  /** Uitgekeken video's (id → moment), om ze uit de lijst te filteren. */
+  /** Bekeken video’s (id → moment). */
   gekeken: Record<string, string>;
   volledig: number;
   gestart: number;
@@ -46,7 +51,11 @@ function ruim(op: Record<string, number>, max: number): Record<string, number> {
 }
 
 /** Verwerkt één kijkmoment; volledig afkijken telt zwaarder dan starten. */
-export function leer(profiel: Kijkprofiel, kijk: { videoId?: string; titel: string; kanaal: string; volledig: boolean }): Kijkprofiel {
+export function leer(profiel: Kijkprofiel, kijk: Omit<Kijkmoment, "videoId"> & { videoId?: string }, nu = Date.now()): Kijkprofiel {
+  const eerder = profiel.recent?.find(moment => moment.videoId === kijk.videoId);
+  // Meermaals dezelfde video afspelen telt binnen één dag als één interesse.
+  if (eerder && nu - eerder.tijd < 86_400_000 && (eerder.volledig || !kijk.volledig)) return profiel;
+  const tijd = new Date(nu).toISOString();
   const gewicht = kijk.volledig ? 1 : 0.35;
   const decay = 0.985;
   const kanalen: Record<string, number> = {};
@@ -57,7 +66,7 @@ export function leer(profiel: Kijkprofiel, kijk: { videoId?: string; titel: stri
   if (kanaal) kanalen[kanaal] = (kanalen[kanaal] ?? 0) + gewicht * 1.5;
   for (const term of termenVan(kijk.titel)) termen[term] = (termen[term] ?? 0) + gewicht;
   const gekeken = { ...(profiel.gekeken ?? {}) };
-  if (kijk.volledig && kijk.videoId) gekeken[kijk.videoId] = new Date().toISOString();
+  if (kijk.videoId) gekeken[kijk.videoId] = tijd;
   const recent = Object.entries(gekeken)
     .sort((a, b) => Date.parse(b[1]) - Date.parse(a[1]))
     .slice(0, 400);
@@ -67,8 +76,54 @@ export function leer(profiel: Kijkprofiel, kijk: { videoId?: string; titel: stri
     gekeken: Object.fromEntries(recent),
     volledig: profiel.volledig + (kijk.volledig ? 1 : 0),
     gestart: profiel.gestart + (kijk.volledig ? 0 : 1),
-    bijgewerkt: new Date().toISOString(),
+    bijgewerkt: tijd,
+    recent: kijk.videoId ? bewaarKijkmomenten(profiel.recent ?? [], [{ ...kijk, videoId: kijk.videoId, tijd: nu }], nu) : profiel.recent,
   };
+}
+
+export function bewaarKijkmomenten(oud: RecentKijkmoment[], nieuw: RecentKijkmoment[], nu = Date.now()) {
+  const uniek = new Map<string, RecentKijkmoment>();
+  for (const moment of [...oud, ...nieuw]) {
+    if (nu - moment.tijd >= 86_400_000 || moment.tijd > nu + 60_000) continue;
+    const bestaand = uniek.get(moment.videoId);
+    if (!bestaand || moment.tijd >= bestaand.tijd) uniek.set(moment.videoId, moment);
+  }
+  return [...uniek.values()].sort((a,b) => b.tijd-a.tijd).slice(0, 100);
+}
+
+type VideoKandidaat = { youtube?: string; titel: string; bron: string; datum: number };
+const onderwerpenVan = (titel: string, kanaal: string) => new Set(termenVan(titel).concat(termenVan(kanaal)));
+const kanaalSleutel = (naam: string) => naam.trim().toLowerCase();
+
+/** Zet de recente kijkreeks boven de bestaande volgorde, met ruimte voor variatie. */
+export function recenteFocus<T extends VideoKandidaat>(
+  items: T[], kijkmomenten: RecentKijkmoment[], bekeken: ReadonlySet<string>, nu = Date.now(),
+): T[] {
+  const nieuw = items.filter(item => !item.youtube || !bekeken.has(item.youtube));
+  const oud = items.filter(item => item.youtube && bekeken.has(item.youtube));
+  const recent = bewaarKijkmomenten([], kijkmomenten, nu);
+  const kandidaten = nieuw.map(item => ({ item, termen: onderwerpenVan(item.titel, item.bron), kanaal: kanaalSleutel(item.bron) }));
+  const interesses = new Map<string, { aantal: number; score: number }>();
+  for (const moment of recent) {
+    const gewicht = 2 ** (-(nu - moment.tijd) / (8 * 3_600_000)) * (moment.volledig ? 1.15 : 1);
+    const signalen = [...onderwerpenVan(moment.titel, moment.kanaal)];
+    if (moment.kanaal.trim()) signalen.push("kanaal:" + kanaalSleutel(moment.kanaal));
+    for (const signaal of signalen) {
+      const vorig = interesses.get(signaal) ?? { aantal: 0, score: 0 };
+      interesses.set(signaal, { aantal: vorig.aantal + 1, score: vorig.score + gewicht });
+    }
+  }
+  const sterkste = [...interesses].filter(([sleutel, waarde]) =>
+    waarde.aantal >= 2 && waarde.score >= 1.25 && kandidaten.some(({termen,kanaal}) => termen.has(sleutel) || sleutel === "kanaal:" + kanaal)
+  ).sort(([a,x],[b,y]) => y.score-x.score || Number(a.startsWith("kanaal:"))-Number(b.startsWith("kanaal:")))[0]?.[0];
+  if (!sterkste) return [...nieuw, ...oud];
+  const focus = kandidaten.filter(({termen,kanaal}) => termen.has(sterkste) || sterkste === "kanaal:" + kanaal)
+    .map(({item}) => item);
+  const focusSet = new Set(focus);
+  const variatie = nieuw.filter(item => !focusSet.has(item));
+  const gemengd = [...focus.slice(0,4), ...variatie.slice(0,1), ...focus.slice(4,7), ...variatie.slice(1,3)];
+  const getoond = new Set(gemengd);
+  return [...gemengd, ...nieuw.filter(item => !getoond.has(item)), ...oud];
 }
 
 /**

@@ -42,14 +42,18 @@ export function sluitLosVenster() {
   venster.close();
 }
 
-export function volgLosVenster(id: string, venster: Window, frame: HTMLIFrameElement) {
+export function volgLosVenster(id: string, venster: Window, frame: HTMLIFrameElement, opKijkmoment: (volledig: boolean) => void) {
   sluitLosVenster();
   losseSpeler = { id, venster };
   // De afspeelpagina bevestigt zelf spelen/pauzeren. Deze luisteraar hangt
   // aan de pop-out en blijft bestaan als de dashboardkaart verdwijnt.
   const luister = (event: MessageEvent) => {
     if (losseSpeler?.venster !== venster || event.origin !== window.location.origin || event.source !== frame.contentWindow ||
-        event.data?.type !== "gskin-youtube-speler" || event.data.id !== id) return;
+        event.data?.id !== id) return;
+    if (event.data.type === "gskin-youtube-kijkmoment" && typeof event.data.volledig === "boolean") {
+      opKijkmoment(event.data.volledig);
+    }
+    if (event.data.type !== "gskin-youtube-speler") return;
     if (event.data.staat === 1) zetAfspelendeVideo(id);
     if (event.data.staat === 0 || event.data.staat === 2 || event.data.staat === -1) wisAfspelendeVideo(id);
   };

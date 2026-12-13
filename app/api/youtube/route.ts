@@ -6,7 +6,7 @@ import { decryptSecret, encryptSecret } from "@/lib/token-crypto";
 import { refreshGoogleAccessToken } from "@/lib/google-token";
 import { supabaseReadJson, supabaseWriteJson } from "@/lib/supabase/kv";
 import { abonnementen, mediaVideos } from "@/lib/youtube";
-import { leegProfiel, verdeel, type Kijkmodus, type Kijkprofiel } from "@/lib/youtube-leren";
+import { leegProfiel, recenteFocus, verdeel, type Kijkmodus, type Kijkprofiel } from "@/lib/youtube-leren";
 
 const scope="https://www.googleapis.com/auth/youtube.readonly";
 const cookie="gskin_youtube_state";
@@ -69,8 +69,14 @@ export async function GET(req:Request) {
       ? (kijkdoc.value as Kijkprofiel) : leegProfiel;
     const bekeken = new Set(Object.keys(kijkprofiel.gekeken ?? {}));
     const modus: Kijkmodus = params.get("modus") === "focus" ? "focus" : "standaard";
-    const resultaat=videos ? verdeel(await mediaVideos(token.access_token,data.keuze,data.handmatig),kijkprofiel,modus)
-        .sort((a,b)=>Number(bekeken.has(a.youtube??""))-Number(bekeken.has(b.youtube??""))) :
+    const resultaat=videos ? await (async () => {
+      const items = verdeel(await mediaVideos(token.access_token,data.keuze,data.handmatig),kijkprofiel,modus);
+      const recent = items.flatMap(item => {
+        const tijd = Date.parse(kijkprofiel.gekeken?.[item.youtube ?? ""] ?? "");
+        return item.youtube && Number.isFinite(tijd) ? [{ videoId:item.youtube, titel:item.titel, kanaal:item.bron, volledig:true, tijd }] : [];
+      });
+      return recenteFocus(items, modus === "focus" ? [...recent, ...(kijkprofiel.recent ?? [])] : [], bekeken);
+    })() :
       {gekoppeld:true,automatisch:!data.handmatig && !data.keuze.length,keuze:data.keuze,kanalen:await abonnementen(token.access_token)};
     return Response.json(resultaat,{headers:{"Cache-Control":"private, no-store"}});
   } catch {return fout("YouTube kon niet worden geladen. Controleer de koppeling en YouTube Data API v3.")}

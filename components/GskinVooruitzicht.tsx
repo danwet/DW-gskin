@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Archive, Euro, Pause, Play } from "lucide-react";
 import { leesSpreektekst, spreektekstInvoer } from "@/lib/agent/spreektekst";
@@ -587,18 +587,24 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
   return (
     <section className="gskin2-context" aria-label="Thuis, Media, Nieuws, Overig, Bewaard en Declareren">
       <nav ref={navRef} className="atelier-tabs gskin2-context-tabs" aria-label="Context">
-        {contextTabs.map(naam => <Fragment key={naam}>
-          <button type="button" aria-pressed={tab === naam}
-            onClick={() => kiesTab(naam)}>{naam}</button>
+        {contextTabs.map(naam => <button key={naam} type="button" aria-pressed={tab === naam}
+          onClick={() => kiesTab(naam)}>
+          {naam}
           {naam === "Media" && videoStatus.id && (
-            <button type="button" className="gskin2-media-toggle focus-ring"
+            <span className="gskin2-media-toggle focus-ring" role="button" tabIndex={0}
               aria-label={videoStatus.speelt ? "Video pauzeren" : "Video afspelen"}
               title={videoStatus.speelt ? "Video pauzeren" : "Video afspelen"}
-              onClick={() => window.dispatchEvent(new CustomEvent("gskin2:video-toggle", { detail: { id: videoStatus.id } }))}>
-              {videoStatus.speelt ? <Pause size={15} strokeWidth={2} fill="currentColor" aria-hidden="true" /> : <Play size={15} strokeWidth={2} fill="currentColor" aria-hidden="true" />}
-            </button>
+              onClick={event => { event.stopPropagation(); window.dispatchEvent(new CustomEvent("gskin2:video-toggle", { detail: { id: videoStatus.id } })); }}
+              onKeyDown={event => {
+                if (event.key === " " || event.key === "Enter") {
+                  event.preventDefault(); event.stopPropagation();
+                  window.dispatchEvent(new CustomEvent("gskin2:video-toggle", { detail: { id: videoStatus.id } }));
+                }
+              }}>
+              {videoStatus.speelt ? <Play size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" /> : <Pause size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" />}
+            </span>
           )}
-        </Fragment>)}
+        </button>)}
         <button type="button" aria-pressed={tab === "Bewaard"} aria-label="Bewaard" title="Bewaard"
           className="gskin2-context-tab-icoon focus-ring" onClick={() => kiesTab("Bewaard")}>
           <Archive size={19} strokeWidth={1.7} aria-hidden />

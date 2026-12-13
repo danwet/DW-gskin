@@ -25,6 +25,20 @@ export async function POST(request: Request) {
 
   const ingesteldTempo = Number(process.env.ELEVENLABS_SPEED);
   const speed = ingesteldTempo >= 0.7 && ingesteldTempo <= 1.2 ? ingesteldTempo : 1;
+  // Stemafstelling via de serveromgeving, zodat de stem gelijk kan lopen met
+  // de web-app zonder code te wijzigen. Model mag elke id uit de ElevenLabs-
+  // lijst zijn; bij een lege/ongeldige waarde valt alles terug op de
+  // standaardinstellingen hieronder — de standaardwaarden van Eleven v4 in de
+  // web-app, met een vaste seed voor een gelijkblijvende intonatie.
+  const model_id = /^[a-z0-9_]{3,60}$/i.test(process.env.ELEVENLABS_MODEL?.trim() ?? "") ? process.env.ELEVENLABS_MODEL!.trim() : "eleven_v4";
+  const tussen = (naam: string, min: number, max: number, val: number) => {
+    const n = Number(process.env[naam]);
+    return Number.isFinite(n) && n >= min && n <= max ? n : val;
+  };
+  const stability = tussen("ELEVENLABS_STABILITY", 0, 1, 0.5);
+  const similarity_boost = tussen("ELEVENLABS_SIMILARITY", 0, 1, 0.75);
+  const ingesteldeSeed = /^(none|uit|geen)$/i.test(process.env.ELEVENLABS_SEED?.trim() ?? "") ? NaN : Number(process.env.ELEVENLABS_SEED);
+  const seed = Number.isInteger(ingesteldeSeed) ? ingesteldeSeed : 42;
   const timeout = AbortSignal.timeout(50_000);
   let audio: Response;
   try {
@@ -33,8 +47,9 @@ export async function POST(request: Request) {
       headers: { "xi-api-key": sleutel, "Content-Type": "application/json", Accept: "audio/mpeg" },
       body: JSON.stringify({
         text: aanvraag.data.text,
-        model_id: "eleven_flash_v2_5",
-        voice_settings: { stability: 0.5, similarity_boost: 0.75, speed },
+        model_id,
+        seed,
+        voice_settings: { stability, similarity_boost, speed },
       }),
       signal: AbortSignal.any([request.signal, timeout]),
       cache: "no-store",

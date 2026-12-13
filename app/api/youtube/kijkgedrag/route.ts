@@ -16,6 +16,7 @@ const profielSchema = z.object({
   kanalen: z.record(z.string(), z.number()),
   termen: z.record(z.string(), z.number()),
   gekeken: z.record(z.string(), z.string()).optional(),
+  recent: z.array(kijk.extend({tijd:z.number()})).max(100).optional(),
   volledig: z.number(),
   gestart: z.number(),
   bijgewerkt: z.string().nullable(),
@@ -35,7 +36,9 @@ export async function POST(req: Request) {
   const parsed = kijk.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "Ongeldig kijkmoment." }, { status: 400 });
   const doc = await supabaseReadJson("dw_user_state", "user_id", sleutel(user.id));
-  const bestaand = profielSchema.safeParse(doc.ok ? doc.value ?? null : null);
+  if (!doc.ok) return Response.json({ ok: false }, { status: 503 });
+  const bestaand = profielSchema.safeParse(doc.value);
+  if (doc.value && !bestaand.success) return Response.json({ ok: false }, { status: 503 });
   const profiel: Kijkprofiel = bestaand.success
     ? { ...leegProfiel, ...bestaand.data, gekeken: bestaand.data.gekeken ?? {} }
     : leegProfiel;

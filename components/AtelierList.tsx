@@ -316,11 +316,11 @@ function ConceptVak({item, onUpdate}:{item:MailAssessment; onUpdate?:(item:MailA
     finally { setBezig(false); }
   }
 
-  return <section className="atelier-concept">
+  return <section className="atelier-concept gskin2-mailpapier">
     <small>Concept</small>
     {handtekening === null
       ? <p className="atelier-concept-notitie">Concept laden…</p>
-      : <div className="flex flex-col gap-[10px] sm:flex-row">
+      : <div className="flex flex-col gap-[10px]">
           <div ref={veld} className="atelier-concept-veld min-w-0 flex-1" contentEditable role="textbox" aria-multiline="true"
             aria-label="Concept antwoord" suppressContentEditableWarning onInput={() => setKlaar(false)}/>
           <div
@@ -334,7 +334,7 @@ function ConceptVak({item, onUpdate}:{item:MailAssessment; onUpdate?:(item:MailA
               setSleep(false);
               voegToe(event.dataTransfer.files);
             }}
-            className={`flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed bg-[var(--atelier-paper)] p-4 text-center transition-colors sm:w-[190px] ${
+            className={`flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed p-4 text-center transition-colors ${
               sleep ? "border-[var(--blue)] bg-[var(--blue-soft)]" : "border-[var(--line)]"
             }`}
           >

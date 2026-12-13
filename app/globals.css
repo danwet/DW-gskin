@@ -2200,7 +2200,17 @@ button.menubalk-tab {
 .atelier-concept small {display:block;margin-bottom:8px;color:var(--atelier-muted);font-size:11px;font-weight:650;letter-spacing:.14em;text-transform:uppercase}
 .atelier-concept-veld {min-height:90px;padding:10px 12px;border:1px solid var(--atelier-line);border-radius:8px;background:#fff;color:#292b40;white-space:normal;overflow-wrap:normal;overflow-x:auto;outline:none;font-family:Helvetica,Arial,sans-serif!important;font-size:14px!important;line-height:1.55!important}
 .atelier-concept-veld:focus {outline:2px solid var(--atelier-accent);outline-offset:1px}
-.dark .atelier-concept-veld {background:var(--atelier-paper);color:#ebebf4}
+/* E-mail is altijd een wit vel papier: preview, concept en opstellen blijven
+   in light mode, ook als de app dark is. */
+.gskin2-mailpapier {
+  --paper:#fff;--ink:#242639;--line:#d8d9e1;--muted:#606578;--blue:#245fb8;
+  --atelier-paper:#fff;--atelier-line:#d8d9e1;--atelier-muted:#606578;--atelier-accent:#505887;
+  background:#fff;color:#292b40;color-scheme:light;
+}
+.gskin2-mailpapier-vel {border-radius:16px;padding:16px}
+.dark .gskin2-mailpapier .handtekening,
+.dark .gskin2-mailpapier .handtekening img,
+.dark .gskin2-mailpapier .handtekening svg {color:#292b40;filter:none}
 .atelier-concept-notitie {margin:8px 0 0;font-size:13px;color:var(--atelier-muted)}
 .atelier-concept-bijlagen {margin:10px 0 0;padding:0;list-style:none;display:grid;gap:6px}
 .atelier-concept-bijlagen li {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 10px;border:1px solid var(--atelier-line);border-radius:8px;background:#fff;color:#292b40;font-size:13px}
@@ -2796,7 +2806,7 @@ button.menubalk-tab {
   .gskin2-context-tabs {margin:0;border-bottom:1px solid transparent;gap:clamp(12px,2vw,32px);flex:none;
     height:var(--gskin2-tabhoogte);align-items:stretch}
   .gskin2-context-tabs button {position:relative;z-index:1}
-  .gskin2-context-tabs .gskin2-context-tab-icoon {display:grid;place-items:center;color:var(--atelier-muted)}
+  .gskin2-context-tabs .gskin2-context-tab-icoon {display:grid;place-items:center;color:var(--atelier-muted);transform:translateY(-2px)}
   .gskin2-context-tabs .gskin2-context-tab-icoon[aria-pressed=true] {color:var(--atelier-accent)}
   .gskin2-context-inhoud,.gskin2-vooruitzicht {min-height:0;overflow:auto;overscroll-behavior:contain}
   .gskin2-vooruitzicht {padding-top:39px}
@@ -2854,9 +2864,9 @@ button.menubalk-tab {
   /* Klein icoon op de eerste regel van een lijstitem: erft de kleur van de regel. */
   .gskin2-lijn-icoon {display:inline-flex;align-items:center;vertical-align:-2px;margin-right:5px}
   .gskin2-lijn-icoon svg {color:inherit!important;flex:none}
-  /* Play/pauze-knop naast het Media-label: de contrastkleur, niet rood en niet
-     de gedempte tabkleur (die .atelier-tabs button zou winnen). */
-  .gskin2-context-tabs .gskin2-media-toggle {display:grid;place-items:center;align-self:center;color:var(--atelier-accent);margin-left:-4px}
+  /* Play/pauze zit óp de Media-tab, direct naast het label: onderdeel van de
+     tab, even groot als het play-icoontje op de kaart, in de contrastkleur. */
+  .gskin2-context-tabs .gskin2-media-toggle {display:inline-flex;align-items:center;vertical-align:-1px;margin-left:7px;color:var(--atelier-accent);cursor:pointer}
   .gskin2-nieuwskop img {
     margin-left:auto;flex:none;width:clamp(64px,23cqi,106px);aspect-ratio:1.24;
     object-fit:cover;border-radius:7px

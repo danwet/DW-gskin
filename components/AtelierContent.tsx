@@ -120,7 +120,7 @@ const contentRefs=z.union([Text.ref,Heading.ref,Link.ref,Image.ref,Table.ref,Teg
 export const Content = defineComponent({name:"Inhoud",description:"Opgemaakte berichtinhoud",props:z.object({blocks:z.array(contentRefs)}),
   component:({props,renderNode})=><div className="atelier-content">{renderNode(props.blocks)}</div>});
 export const Mail = defineComponent({name:"Mail",description:"E-mail of nieuwsbrief",props:z.object({kind:z.string(),from:z.string(),subject:z.string(),content:Content.ref}),
-  component:({props,renderNode})=><section className="atelier-mail">
+  component:({props,renderNode})=><section className="atelier-mail gskin2-mailpapier">
     <header><h3>{zonderEmoji(normaliseerLetters(props.subject))}</h3></header>{renderNode(props.content)}</section>});
 export const contentComponents=[Text,Heading,Link,Image,Table,Tegels,Html,Stuk,Regel,Content,Mail];
 

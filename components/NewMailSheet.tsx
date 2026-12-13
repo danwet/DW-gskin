@@ -178,7 +178,7 @@ export function NewMailSheet({ open, onClose, embedded = false }: { open: boolea
     </div>
   );
   const velden = (
-    <div className="mx-[5%] flex flex-col gap-4 pb-3">
+    <div className={"gskin2-mailpapier" + (embedded ? "" : " gskin2-mailpapier-vel") + " mx-[5%] flex flex-col gap-4 pb-3"}>
       <div>
         <label htmlFor="nieuw-aan" className="text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
           Aan

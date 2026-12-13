@@ -1,6 +1,8 @@
 // Een leeg picture-in-picture-document heeft geen eigen HTTP-adres.
 // Laat de embed daarom laden vanuit een echte pagina op de Gskin-origin.
-// De pagina leert ook van het kijkgedrag (zelfde 30-secondenregel als in de app),
+import { kijkdrempel } from "@/lib/youtube-leren";
+
+// De pagina leert ook tijdens het afspelen in de pop-out,
 // zodat de Focus-lijst ook bijwerken wanneer je in de pop-out kijkt.
 export function GET(req:Request) {
   const url = new URL(req.url);
@@ -39,13 +41,14 @@ export function GET(req:Request) {
     try{frame.contentWindow.postMessage(JSON.stringify({event:"command",func:func,args:args}),OORSPRONG);}catch(e){}
   }
   function meld(isVolledig){
-    if(nu()<=30000) return;
+    if(nu()<${kijkdrempel}) return;
     if(isVolledig?volledig:gestart) return;
     if(isVolledig) volledig=true;
     gestart=true;
+    if(parent!==window) parent.postMessage({type:"gskin-youtube-kijkmoment",id:ID,volledig:isVolledig},location.origin);
     try{
       fetch("/api/youtube/kijkgedrag",{method:"POST",headers:{"Content-Type":"application/json"},
-        credentials:"same-origin",
+        credentials:"same-origin",keepalive:true,
         body:JSON.stringify({videoId:ID,titel:TITEL,kanaal:KANAAL,volledig:isVolledig})}).catch(function(){});
     }catch(e){}
   }

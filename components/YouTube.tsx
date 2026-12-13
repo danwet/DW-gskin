@@ -3,6 +3,8 @@
 import {useEffect,useRef,useState,type ReactNode} from "react";
 import {Play} from "lucide-react";
 import {useApp} from "./AppProvider";
+import {kijkdrempel} from "@/lib/youtube-leren";
+import {meldLokaalKijkmoment} from "@/lib/youtube-historie";
 import {broncacheSleutel,wisBroncache} from "@/lib/broncache";
 import {sluitLosVenster,speeltInLosVenster,volgLosVenster,wisAfspelendeVideo,zetAfspelendeVideo,meldVideoStatus} from "@/lib/video-status";
 
@@ -75,9 +77,10 @@ function schrijfVoortgang(id:string,seconden:number){
 
 export function Video({id,titel,kanaal="",bewaaractie}:{id:string;titel:string;kanaal?:string;bewaaractie?:ReactNode}){
   const speler=useRef<HTMLIFrameElement>(null);
+  const {account}=useApp();
+  const email=account?.email;
   const tijd=useRef(0);
-  // Focus leert pas van een video als je hem echt langer dan 30 seconden hebt
-  // afgespeeld. Een misklik of korte autoplay mag het algoritme niet bijsturen.
+  // Begin te leren zodra de speler enkele seconden echt afspeelt.
   const kijk=useRef({gestart:false,volledig:false});
   const gespeeld=useRef(0);                 // ms daadwerkelijk afgespeeld
   const speeltSinds=useRef<number|null>(null); // start van het huidige speelsegment
@@ -86,17 +89,21 @@ export function Video({id,titel,kanaal="",bewaaractie}:{id:string;titel:string;k
     if(speeltSinds.current!=null){gespeeld.current+=Date.now()-speeltSinds.current;speeltSinds.current=null;}
   };
   const meldKijk=(volledig:boolean)=>{
-    if(gespeeldNu()<=30_000) return;
+    if(!email || gespeeldNu()<kijkdrempel) return;
     if(volledig?kijk.current.volledig:kijk.current.gestart) return;
     if(volledig) kijk.current.volledig=true;
     kijk.current.gestart=true;
+    const moment={videoId:id,titel:titel.slice(0,200),kanaal:kanaal.slice(0,100),volledig};
+    meldLokaalKijkmoment(email,moment);
     void fetch("/api/youtube/kijkgedrag",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({videoId:id,titel,kanaal,volledig})}).catch(()=>undefined);
+      body:JSON.stringify(moment),keepalive:true}).catch(()=>undefined);
   };
   const [melding,meld]=useState("");
   const [gestart,startVideo]=useState(false);
   const [extern,zetExtern]=useState(false);
   const [startAt,zetStartAt]=useState(0);
+  const startAtRef=useRef(0);
+  startAtRef.current=startAt;
   const macApp = typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop");
   const oorsprong="https://www.youtube-nocookie.com";
   const bron=oorsprong+"/embed/"+id+"?playsinline=1&enablejsapi=1&origin="+encodeURIComponent(window.location.origin);
@@ -108,6 +115,15 @@ export function Video({id,titel,kanaal="",bewaaractie}:{id:string;titel:string;k
         const info=bericht?.info;
         const t=info?.currentTime;
         if(Number.isFinite(t)) tijd.current=Math.floor(t);
+        // Herstart in het midden: YouTube blijft hangen op de spinner wanneer
+        // autoplay+start samengaan en autoplay wordt tegengehouden. De player
+        // laadt daarom zonder autoplay; zodra hij klaar is, springen we hier
+        // naar het fragment en spelen we af.
+        if(bericht?.event === "onReady" && startAtRef.current>0 && speeltSinds.current===null){
+          const raam=speler.current?.contentWindow;
+          raam?.postMessage(JSON.stringify({event:"command",func:"seekTo",args:[startAtRef.current,true]}),oorsprong);
+          raam?.postMessage(JSON.stringify({event:"command",func:"playVideo",args:[]}),oorsprong);
+        }
         const staat=bericht?.event === "onStateChange" ? info : info?.playerState;
         if(staat===1){
           zetAfspelendeVideo(id);
@@ -124,8 +140,7 @@ export function Video({id,titel,kanaal="",bewaaractie}:{id:string;titel:string;k
     window.addEventListener("message",info);
     return ()=>window.removeEventListener("message",info);
   },[]);
-  // Tijdens het afspelen de 30-secondendrempel blijven controleren, en bij
-  // unmount (tabwissel) de teller afronden.
+  // Controleer ook tijdens het afspelen, zonder op pauze of sluiten te wachten.
   useEffect(()=>{
     const timer=window.setInterval(()=>{ if(speeltSinds.current!=null) meldKijk(false); schrijfVoortgang(id,tijd.current); },3000);
     return ()=>{
@@ -159,7 +174,9 @@ export function Video({id,titel,kanaal="",bewaaractie}:{id:string;titel:string;k
       frame.allow="autoplay; encrypted-media; picture-in-picture; fullscreen";
       frame.style.cssText="display:block;width:100vw;height:100vh;border:0";
       frame.src=new URL("/api/youtube/player?"+new URLSearchParams({id,start:String(tijd.current),titel,kanaal}),window.location.origin).href;
-      volgLosVenster(id, venster, frame);
+      volgLosVenster(id, venster, frame, volledig => {
+        if(email) meldLokaalKijkmoment(email,{videoId:id,titel:titel.slice(0,200),kanaal:kanaal.slice(0,100),volledig});
+      });
       doc.body.append(frame);
       startVideo(false);
       zetExtern(true);
@@ -220,12 +237,22 @@ export function Video({id,titel,kanaal="",bewaaractie}:{id:string;titel:string;k
           </span>
         </span>
       </button> : <div className="aspect-video w-full min-h-[200px] overflow-hidden rounded-lg bg-black">
-        <iframe ref={speler} title={titel} src={bron+"&autoplay=1"+(startAt>0?"&start="+startAt:"")} className="h-full w-full border-0" allowFullScreen
+        <iframe ref={speler} title={titel} src={bron+(startAt>0?"&start="+startAt:"&autoplay=1")} className="h-full w-full border-0" allowFullScreen
           allow="autoplay; encrypted-media; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin"
           onLoad={()=>{
             const raam=speler.current?.contentWindow;
             raam?.postMessage(JSON.stringify({event:"listening",id:1}),oorsprong);
             raam?.postMessage(JSON.stringify({event:"command",func:"addEventListener",args:["onStateChange"]}),oorsprong);
+            raam?.postMessage(JSON.stringify({event:"command",func:"addEventListener",args:["onReady"]}),oorsprong);
+            // Vangnet als onReady uitblijft: spring alsnog naar het fragment en
+            // speel af, zodat een herstart nooit op de spinner blijft hangen.
+            if(startAtRef.current>0) window.setTimeout(()=>{
+              if(speeltSinds.current===null && speler.current){
+                const r=speler.current.contentWindow;
+                r?.postMessage(JSON.stringify({event:"command",func:"seekTo",args:[startAtRef.current,true]}),oorsprong);
+                r?.postMessage(JSON.stringify({event:"command",func:"playVideo",args:[]}),oorsprong);
+              }
+            },2200);
           }}/>
       </div> }
     </>}
