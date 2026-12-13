@@ -43,8 +43,9 @@ export async function POST(request: Request) {
   const ingesteldeSeed = /^(none|uit|geen)$/i.test(process.env.ELEVENLABS_SEED?.trim() ?? "") ? NaN : Number(process.env.ELEVENLABS_SEED);
   const seed = Number.isInteger(ingesteldeSeed) ? ingesteldeSeed : 42;
   // Speaker boost tilt de verstaanbaarheid op maar kan scherpe, blikkerige
-  // hoge tonen toevoegen; uit tot Daniel hem weer aan wil.
-  const speakerBoost = (process.env.ELEVENLABS_SPEAKER_BOOST ?? "").trim().toLowerCase() === "true";
+  // hoge tonen toevoegen; uit tot Daniel hem weer aan wil. Eleven v4 accepteert
+  // het veld niet, dus het gaat alleen mee bij v2-familiemodellen.
+  const speakerBoost = !model_id.startsWith("eleven_v4") && (process.env.ELEVENLABS_SPEAKER_BOOST ?? "").trim().toLowerCase() === "true";
   // Lossless PCM klinkt warmer dan MP3 128 kbps; de tier kan het weigeren,
   // dan valt de route zelf terug op MP3. ELEVENLABS_FORMAT kan per omgeving
   // een ander formaat kiezen.
@@ -53,12 +54,11 @@ export async function POST(request: Request) {
     ? [gekozenFormat]
     : ["pcm_44100", "mp3_44100_128"];
   const timeout = AbortSignal.timeout(50_000);
-  const lijf = () => JSON.stringify({
-    text: aanvraag.data.text,
-    model_id,
-    seed,
-    voice_settings: { stability, similarity_boost, speed, use_speaker_boost: speakerBoost },
-  });
+  const lijf = () => {
+    const settings: Record<string, number | boolean> = { stability, similarity_boost, speed };
+    if (!model_id.startsWith("eleven_v4")) settings.use_speaker_boost = speakerBoost;
+    return JSON.stringify({ text: aanvraag.data.text, model_id, seed, voice_settings: settings });
+  };
   let audio: Response | null = null;
   let gebruiktFormat = "mp3_44100_128";
   try {
@@ -72,12 +72,19 @@ export async function POST(request: Request) {
         redirect: "error",
       });
       gebruiktFormat = formaat;
-      if (antwoord.ok || antwoord.status !== 400 && antwoord.status !== 422) {
+      if (antwoord.ok) {
         audio = antwoord;
         break;
       }
-      // Formaat (bijv. PCM) wordt door de tier geweigerd: MP3 proberen.
-      await antwoord.body?.cancel();
+      const nogEenFormaat = formaten.indexOf(formaat) < formaten.length - 1;
+      // Het formaat (bijv. PCM) wordt door de tier geweigerd: probeer het
+      // volgende formaat. Alleen de laatste poging meldt de fout zelf.
+      if (nogEenFormaat && [400, 401, 403, 422].includes(antwoord.status)) {
+        await antwoord.body?.cancel();
+        continue;
+      }
+      audio = antwoord;
+      break;
     }
   } catch {
     return timeout.aborted
