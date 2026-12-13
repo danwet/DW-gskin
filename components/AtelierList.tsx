@@ -28,8 +28,8 @@ function heeftAntwoordconcept(item: MailAssessment) {
   return Boolean(item.draftReply?.trim() && !item.sentAt && !fbto);
 }
 
-export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,documentvel}:Omit<Events,"onDraft"> & {
-  item:MailAssessment;inline?:boolean;bijlagenBekijken?:boolean;documentvel?:boolean;
+export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,documentvel,onActie}:Omit<Events,"onDraft"> & {
+  item:MailAssessment;inline?:boolean;bijlagenBekijken?:boolean;documentvel?:boolean;onActie?:()=>void;
 }) {
   // Voorkom dat elke keer dat je de kaart openklapt opnieuw het model wordt
   // aangeroepen voor een scan zonder regels.
@@ -93,6 +93,7 @@ export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,do
     // Eerst meteen visueel afhandelen (kaart weg), daarna pas de server.
     if (action) {
       onRemove?.(item.conversationId, action);
+      onActie?.();
       try {
         const r = await fetch("/api/gmail/action",{
           method:"POST",headers:{"Content-Type":"application/json"},
@@ -115,6 +116,7 @@ export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,do
       const result = await r.json();
       if (!r.ok || !result.ok) throw new Error(result.error || "Wijziging mislukt.");
       if (result.item) onUpdate?.(result.item);
+      onActie?.();
     } catch (e) {setError(e instanceof Error ? e.message : "Wijziging mislukt.");}
     finally {setBusy(false);}
   }
@@ -152,6 +154,7 @@ export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,do
         setError(result?.error || "Archiveren mislukt.");
       }
       setDeclareVraag(false);
+      onActie?.();
     } catch (e) {setError(e instanceof Error ? e.message : "Actie mislukt.");}
     finally {setBusy(false);}
   }
@@ -176,6 +179,7 @@ export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,do
         }
       }
       if (result.item) onUpdate?.(result.item);
+      onActie?.();
     } catch (e) {
       onTerug?.(item);
       setError(e instanceof Error ? e.message : "Actie mislukt.");

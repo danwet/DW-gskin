@@ -5,6 +5,7 @@ import { motion, Reorder } from "framer-motion";
 import { useTakenRealtime } from "@/lib/use-realtime";
 import { useApp } from "./AppProvider";
 import { PlanDialog } from "./PlanDialog";
+import { useGskinDocumentvel } from "./GskinDocumentvel";
 import { ShipmentsPanel } from "./ShipmentsPanel";
 import { locatieLabel } from "@/lib/adres";
 import { formatHourMinute } from "@/lib/greeting";
@@ -68,8 +69,25 @@ export function AtelierRail({
   // half ingevuld concept bewaard blijft bij het wisselen van tab.
   const [plan, setPlan] = useState<{ tab: "afspraak" | "todo"; event: CalendarEvent | null; task: Task | null } | null>(null);
   const rootRef = useRef<HTMLElement | null>(null);
-  const openAfspraak = (event: CalendarEvent | null) => setPlan({ tab: "afspraak", event, task: null });
-  const openTaak = (task: Task | null) => setPlan({ tab: "todo", event: null, task });
+  const documentvel = useGskinDocumentvel();
+  const openPlan = (gebeurtenis: React.MouseEvent<HTMLButtonElement>, tab: "afspraak" | "todo", event: CalendarEvent | null, task: Task | null) => {
+    if (documentvel) {
+      documentvel.open(gebeurtenis, {
+        sleutel: `plan:${tab}`,
+        titel: tab === "afspraak" ? "Afspraak" : "Te doen",
+        inhoud: <PlanDialog embedded beginTab={tab} event={event} task={task}
+          onClose={() => documentvel.sluit()}
+          onSavedAppointment={() => { void refreshCalendar(); }}
+          onSavedTask={(t) => bewaarTaak(t)}
+          onDeleteTask={verwijderTaakLokaal}
+          onTaskError={(m) => setTakenFout(m)} />,
+      });
+      return;
+    }
+    setPlan({ tab, event, task });
+  };
+  const openAfspraak = (gebeurtenis: React.MouseEvent<HTMLButtonElement>, event: CalendarEvent | null) => openPlan(gebeurtenis, "afspraak", event, null);
+  const openTaak = (gebeurtenis: React.MouseEvent<HTMLButtonElement>, task: Task | null) => openPlan(gebeurtenis, "todo", null, task);
   const [taken, setTaken] = useState<Task[]>([]);
   const [takenGeladen, zetTakenGeladen] = useState(false);
   useEffect(() => {
@@ -322,7 +340,7 @@ export function AtelierRail({
                       </svg>
                     ) : null}
                   </span>
-                  <button type="button" className="atelier-event-knop focus-ring" onClick={() => openAfspraak(rij.event)}>
+                  <button type="button" className="atelier-event-knop focus-ring" onClick={(gebeurtenis) => openAfspraak(gebeurtenis, rij.event)}>
                     <b>{rij.event.title}</b>
                   </button>
                 </span>
@@ -334,7 +352,7 @@ export function AtelierRail({
               <time>{rij.task.dueTime ?? "Hele dag"}</time>
               <div className="atelier-taak-regel">
                 {vinkKnop(rij.task.completed, () => void toggleTaak(rij.task), rij.task.completed ? "Weer openzetten" : "Afvinken")}
-                <button type="button" className="atelier-taak-titel focus-ring" onClick={() => openTaak(rij.task)}>
+                <button type="button" className="atelier-taak-titel focus-ring" onClick={(gebeurtenis) => openTaak(gebeurtenis, rij.task)}>
                   {rij.task.title}
                 </button>
               </div>
@@ -423,7 +441,7 @@ export function AtelierRail({
       {gskin2Tools && <div data-gskin2-rail-actions className="gskin2-rail-actions" />}
       <div className="atelier-between">
         <h2>Op de <span className="atelier-agenda-woord">agenda.</span></h2>
-        <button type="button" className="atelier-round glas-als-menubalk" onClick={() => openAfspraak(null)} aria-label="Afspraak toevoegen" title="Afspraak toevoegen">
+        <button type="button" className="atelier-round glas-als-menubalk" onClick={(gebeurtenis) => openAfspraak(gebeurtenis, null)} aria-label="Afspraak toevoegen" title="Afspraak toevoegen">
           +
         </button>
       </div>
@@ -443,7 +461,7 @@ export function AtelierRail({
 
       <div className="atelier-between atelier-todo-kop">
         <h2>Nog te <span className="atelier-todo-woord">doen.</span></h2>
-        <button type="button" className="atelier-round glas-als-menubalk" onClick={() => openTaak(null)} aria-label="To-do toevoegen" title="To-do toevoegen">
+        <button type="button" className="atelier-round glas-als-menubalk" onClick={(gebeurtenis) => openTaak(gebeurtenis, null)} aria-label="To-do toevoegen" title="To-do toevoegen">
           +
         </button>
       </div>
@@ -467,7 +485,7 @@ export function AtelierRail({
               className={"atelier-todo" + (task.completed ? " is-klaar" : "")}
             >
               {vinkKnop(task.completed, () => vinkLijstTaak(task), task.completed ? "Weer openzetten" : "Afvinken")}
-              <button type="button" className="atelier-todo-tekst focus-ring" onClick={() => openTaak(task)}>
+              <button type="button" className="atelier-todo-tekst focus-ring" onClick={(gebeurtenis) => openTaak(gebeurtenis, task)}>
                 <span>{task.title}</span>
                 {task.dueDate ? (
                   <small>{dagLabel(task.dueDate, vandaagDag)}{task.dueTime ? ` · ${task.dueTime}` : ""}</small>

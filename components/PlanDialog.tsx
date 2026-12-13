@@ -26,10 +26,12 @@ export function PlanDialog({
   onSavedTask,
   onDeleteTask,
   onTaskError,
+  embedded = false,
 }: {
   beginTab: Tab;
   event: CalendarEvent | null;
   task: Task | null;
+  embedded?: boolean;
   onClose: () => void;
   onSavedAppointment: () => void;
   onSavedTask: (task: Task) => void;
@@ -111,8 +113,8 @@ export function PlanDialog({
     if (index >= 0 && index < VOLGORDE.length) wissel(VOLGORDE[index]);
   };
 
-  return (
-    <Modal open onOpenChange={(value) => !value && onClose()} title="" opInhoud>
+  const inhoud = (
+    <>
       <div ref={tabsRef} className="atelier-tabs plan-tabs" role="tablist" aria-label="Afspraak of to-do">
         {VOLGORDE.map((waarde) => (
           <button
@@ -149,6 +151,10 @@ export function PlanDialog({
           </div>
         </div>
       </div>
-    </Modal>
+    </>
+  );
+  if (embedded) return <div className="plan-form">{inhoud}</div>;
+  return (
+    <Modal open onOpenChange={(value) => !value && onClose()} title="" opInhoud>{inhoud}</Modal>
   );
 }

@@ -11,15 +11,30 @@ type OpenDocument = Document & { bron: HTMLButtonElement; x: number; y: number }
 const DocumentContext = createContext<{
   sleutel?: string;
   open: (event: MouseEvent<HTMLButtonElement>, document: Document) => void;
+  sluit: () => void;
 } | null>(null);
 
 export const useGskinDocumentvel = () => useContext(DocumentContext);
 
+// Brug voor knoppen buiten de provider (bijv. de compose-knop in AppShell):
+// het documentvel registreert hier zijn `open`/`sluit`-functies zodra hij actief is.
+let openDocumentvel: ((event: MouseEvent<HTMLButtonElement>, document: Document) => void) | null = null;
+let sluitDocumentvel: (() => void) | null = null;
+export function openGskinDocumentvel(event: MouseEvent<HTMLButtonElement>, document: Document): boolean {
+  if (!openDocumentvel) return false;
+  openDocumentvel(event, document);
+  return true;
+}
+export function sluitGskinDocumentvel() {
+  sluitDocumentvel?.();
+}
+
 export function GskinMailDocument({ item }: { item: MailAssessment }) {
+  const documentvel = useGskinDocumentvel();
   const inbox = useInbox();
   const actueel = inbox.items.find(mail => mail.conversationId === item.conversationId) ?? item;
   return <Panel inline bijlagenBekijken documentvel item={actueel} onUpdate={inbox.updateItem}
-    onRemove={inbox.removeItem} onTerug={inbox.herstelItem} />;
+    onRemove={inbox.removeItem} onTerug={inbox.herstelItem} onActie={() => documentvel?.sluit()} />;
 }
 
 function bronZichtbaar(bron: HTMLElement) {
@@ -49,6 +64,7 @@ function kleinVel(x: number, y: number, kader: DOMRect) {
 }
 
 const beweging = { duration: 280, easing: "cubic-bezier(.2,.8,.2,1)" };
+const sluitBeweging = { duration: 190, easing: "linear" };
 const minderBeweging = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export function GskinDocumentvel({ bestemming, actief, children }: {
@@ -62,7 +78,9 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
 
   function open(event: MouseEvent<HTMLButtonElement>, nieuw: Document) {
     const bron = event.currentTarget;
-    if (document?.sleutel === nieuw.sleutel && document.bron === bron && !sluitBezig.current) {
+    // Zelfde document (zelfde sleutel) nog eens openen = weer dichtklappen, ook
+    // als de knop intussen opnieuw is gerenderd (bron-node verschilt dan).
+    if (document?.sleutel === nieuw.sleutel && !sluitBezig.current) {
       sluitDocument.current?.(true);
       return;
     }
@@ -130,7 +148,7 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
       const eind = bronZichtbaar(document.bron)
         ? { transform: kleinVel(r.left + r.width / 2, r.top + r.height / 2, element.getBoundingClientRect()), opacity: 0 }
         : { opacity: 0 };
-      animatie.current = element.animate([{ transform: "none", opacity: 1 }, eind], { ...beweging, duration: 190, fill: "forwards" });
+      animatie.current = element.animate([{ transform: "none", opacity: 1 }, eind], { ...sluitBeweging, fill: "forwards" });
       animatie.current.onfinish = herstel;
     }
     sluitDocument.current = sluit;
@@ -165,7 +183,18 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
     if (!actief) zetDocument(null);
   }, [actief]);
 
-  return <DocumentContext.Provider value={actief ? { sleutel: document?.sleutel, open } : null}>
+  useLayoutEffect(() => {
+    openDocumentvel = actief ? open : null;
+    sluitDocumentvel = actief ? () => sluitDocument.current?.(false) : null;
+    return () => {
+      if (openDocumentvel === open) openDocumentvel = null;
+      sluitDocumentvel = null;
+    };
+  }, [actief, document]);
+
+  const sluit = () => sluitDocument.current?.(false);
+
+  return <DocumentContext.Provider value={actief ? { sleutel: document?.sleutel, open, sluit } : null}>
     {children}
     {actief && document && createPortal(
       <section ref={vel} className="gskin2-documentvel" role="dialog" tabIndex={-1} aria-label={document.titel}>

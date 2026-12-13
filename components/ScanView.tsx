@@ -107,7 +107,7 @@ function vandaagIso(): string {
   return new Date().toLocaleDateString("sv-SE");
 }
 
-export function ScanView() {
+export function ScanView({ embedded = false, onClose }: { embedded?: boolean; onClose?: () => void } = {}) {
   const router = useRouter();
   const inbox = useInbox();
   const { settings } = useApp();
@@ -294,7 +294,7 @@ export function ScanView() {
         setSavedMessage(opts?.attachTo ? "Scan toegevoegd aan de bestaande factuur." : "Factuur opgeslagen.");
         await inbox.reload().catch(() => undefined);
         resetRef.current();
-        router.push("/");
+        if (embedded) onClose?.(); else router.push("/");
       } catch (err) {
         setError(err instanceof Error ? err.message : "Opslaan is mislukt.");
         setStage("review");
@@ -345,15 +345,14 @@ export function ScanView() {
     <div
       // Het lege scherm vult precies het scrollvlak; zodra er een scan is, mag
       // de pagina gewoon scrollen tot onder de foto en de gegevens.
-      className={`${PAGINA_VAK} flex min-h-0 flex-col max-md:pb-0 ${
-        atelier ? "atelier-scan-pagina" : ""
-      } ${
-        stage === "review" || stage === "saving"
-          ? ""
-          : "max-md:h-[calc(100%-0.5rem)] max-md:overflow-hidden"
-      }`}
+      className={embedded
+        ? "scan-embedded flex min-h-0 flex-col"
+        : `${PAGINA_VAK} flex min-h-0 flex-col max-md:pb-0 ${atelier ? "atelier-scan-pagina" : ""} ${stage === "review" || stage === "saving" ? "" : "max-md:h-[calc(100%-0.5rem)] max-md:overflow-hidden"}`}
     >
-      {!atelier && <PageTitle eyebrow="Document" title="Document verwerken" plakkend eiland={false} />}
+      {!atelier && !embedded && <PageTitle eyebrow="Document" title="Document verwerken" plakkend eiland={false} />}
+      {embedded && (stage === "idle" || stage === "error" || stage === "uploading") && (
+        <h2 className="scan-embedded-kop">Document uploaden</h2>
+      )}
 
       {stage === "idle" || stage === "error" ? (
         <section

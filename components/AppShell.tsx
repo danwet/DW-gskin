@@ -13,6 +13,8 @@ import { useApp, type SyncProgressView } from "./AppProvider";
 import { DraftDialog } from "./DraftDialog";
 import { LoopPreview } from "./LoopPreview";
 import { NewMailSheet } from "./NewMailSheet";
+import { openGskinDocumentvel, sluitGskinDocumentvel } from "./GskinDocumentvel";
+import { ScanView } from "./ScanView";
 import { PaymentModal } from "./PaymentModal";
 import { TopBar } from "./TopBar";
 import { WeatherChip } from "./WeatherChip";
@@ -183,6 +185,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     router.push("/scan");
     cameraRef.current?.click();
   };
+  /**
+   * Op het Gskin 2.0-dashboard opent Document hetzelfde vel op papier als mail en
+   * afspraken: uploadvak → uitlezen → preview + invulvelden. Lukt dat niet (mobiel
+   * of een andere pagina), dan valt het terug op de losse /scan-pagina.
+   */
+  const openScanAction = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (openGskinDocumentvel(event as unknown as React.MouseEvent<HTMLButtonElement>, {
+      sleutel: "scan", titel: "Document",
+      inhoud: <ScanView embedded onClose={() => sluitGskinDocumentvel()} />,
+    })) {
+      event.preventDefault();
+      return;
+    }
+    openScan(event);
+  };
 
   const edgeEnter = useCallback(() => {
     cancelTimers();
@@ -246,15 +263,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         className="atelier-round glas-als-menubalk focus-ring">
         <NavIcon name="home" active size={16} />
       </Link>}
-      {documentNaastWeer && pathname === "/" && !agendaKolom && <button type="button" onClick={() => setNieuweMail(true)}
-        title="Nieuwe e-mail" aria-label="Nieuwe e-mail"
+      {documentNaastWeer && pathname === "/" && !agendaKolom && <button type="button" onClick={(gebeurtenis) => {
+          if (!openGskinDocumentvel(gebeurtenis, { sleutel: "nieuwe-mail", titel: "Nieuwe mail", inhoud: <NewMailSheet embedded open onClose={() => sluitGskinDocumentvel()} /> })) setNieuweMail(true);
+        }}
+        data-gskin-document-bron="" title="Nieuwe e-mail" aria-label="Nieuwe e-mail"
         className="atelier-round glas-als-menubalk focus-ring">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
           <path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z" />
         </svg>
       </button>}
-      {documentNaastWeer && !(pathname === "/" && agendaKolom) && <Link href="/scan" onClick={openScan} title="Document" aria-label="Document"
+      {documentNaastWeer && !(pathname === "/" && agendaKolom) && <Link href="/scan" onClick={openScanAction} data-gskin-document-bron="" title="Document" aria-label="Document"
         aria-current={pathname === "/scan" ? "page" : undefined}
         className="atelier-round glas-als-menubalk focus-ring aria-[current=page]:border-[var(--atelier-accent)]">
         <NavIcon name="scan" active={pathname === "/scan"} size={16} />
@@ -263,16 +282,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <Link href="/instellingen" aria-label="Account" className="atelier-account">{account?.image ? <img src={account.image} alt="" /> : initial}</Link>
     </div>
   );
+  // Compose + Document staan links in de agendarail (rechterkolom), op de
+  // hoogte van de meldingenbel/avatar, links uitgelijnd met "Op de agenda".
   const gskin2RailActions = gskin2RailActionsTarget && documentNaastWeer && pathname === "/" ? createPortal(
     <div className="gskin2-rail-actions-buttons">
-      <button type="button" onClick={() => setNieuweMail(true)} title="Nieuwe e-mail" aria-label="Nieuwe e-mail"
+      <button type="button" onClick={(gebeurtenis) => {
+          if (!openGskinDocumentvel(gebeurtenis, { sleutel: "nieuwe-mail", titel: "Nieuwe mail", inhoud: <NewMailSheet embedded open onClose={() => sluitGskinDocumentvel()} /> })) setNieuweMail(true);
+        }} data-gskin-document-bron="" title="Nieuwe e-mail" aria-label="Nieuwe e-mail"
         className="atelier-round glas-als-menubalk focus-ring">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
           <path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z" />
         </svg>
       </button>
-      <Link href="/scan" onClick={openScan} title="Document" aria-label="Document"
+      <Link href="/scan" onClick={openScanAction} data-gskin-document-bron="" title="Document" aria-label="Document"
         className="atelier-round glas-als-menubalk focus-ring">
         <NavIcon name="scan" active={false} size={16} />
       </Link>

@@ -358,9 +358,6 @@ export function BronLijst({tab,nieuws,kaart,engine,modus}:{engine:Engine;tab:Bro
     const kop=lijst.current?.querySelector<HTMLElement>('[data-bericht="'+CSS.escape(id)+'"]');
     const eerder=lijst.current?.querySelector<HTMLElement>('[aria-expanded="true"]')?.closest("li");
     const vlak=lijst.current?.parentElement;
-    // Sluit je een spelende video, dan gaat hij in de pop-out verder (de
-    // klik is het gebruikersgebaar dat het pop-outvenster mag openen).
-    if (id===actief) window.dispatchEvent(new CustomEvent("gskin2:video-popout"));
     kies(id===actief?"":id);
     if (!kop || !vlak || id===actief) return;
     // Volg de krimpende vorige kaart in plaats van naar de oude positie te scrollen.

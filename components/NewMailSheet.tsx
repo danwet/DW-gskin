@@ -13,7 +13,7 @@ const VELD =
  * bestaand gesprek. Met de handtekening uit Instellingen, die je hier ook kunt
  * aanpassen voordat je verstuurt.
  */
-export function NewMailSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function NewMailSheet({ open, onClose, embedded = false }: { open: boolean; onClose: () => void; embedded?: boolean }) {
   // Via de modal zelf, zodat ook "Verzenden" de sluitanimatie laat zien.
   const sluitRef = useRef<(() => void) | null>(null);
   const [aan, setAan] = useState("");
@@ -162,6 +162,171 @@ export function NewMailSheet({ open, onClose }: { open: boolean; onClose: () => 
     }
   };
 
+  const voet = (
+    <div className="flex w-full flex-col items-center gap-2">
+      {melding ? <p className="text-center text-[13px] text-[var(--muted)]">{melding}</p> : null}
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void verstuur()}
+          disabled={stand === "bezig" || !aan.trim() || !onderwerp.trim()}
+          className="btn-primary focus-ring rounded-full px-5 py-2 text-[14px] disabled:opacity-60"
+        >
+          {stand === "bezig" ? "Versturen…" : "Versturen"}
+        </button>
+      </div>
+    </div>
+  );
+  const velden = (
+    <div className="mx-[5%] flex flex-col gap-4 pb-3">
+      <div>
+        <label htmlFor="nieuw-aan" className="text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
+          Aan
+        </label>
+        <input
+          id="nieuw-aan"
+          value={aan}
+          onChange={(event) => setAan(event.target.value)}
+          placeholder="naam@voorbeeld.nl"
+          autoComplete="off"
+          className={VELD}
+        />
+      </div>
+
+      {toonCc ? (
+        <>
+          <div>
+            <label htmlFor="nieuw-cc" className="text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
+              CC
+            </label>
+            <input id="nieuw-cc" value={cc} onChange={(event) => setCc(event.target.value)} className={VELD} />
+          </div>
+          <div>
+            <label htmlFor="nieuw-bcc" className="text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
+              BCC
+            </label>
+            <input id="nieuw-bcc" value={bcc} onChange={(event) => setBcc(event.target.value)} className={VELD} />
+          </div>
+        </>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setToonCc(true)}
+          className="self-start text-[12px] font-medium text-[var(--blue)]"
+        >
+          + CC / BCC
+        </button>
+      )}
+
+      <div>
+        <label
+          htmlFor="nieuw-onderwerp"
+          className="text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase"
+        >
+          Onderwerp
+        </label>
+        <input
+          id="nieuw-onderwerp"
+          value={onderwerp}
+          onChange={(event) => setOnderwerp(event.target.value)}
+          className={VELD}
+        />
+      </div>
+
+      <div className="flex flex-col gap-[10px]">
+        <div className="veld-underline relative min-w-0 flex-1 px-0 py-2">
+          <button
+            type="button"
+            onClick={() => void corrigeer()}
+            disabled={spellBezig || !tekst.trim()}
+            aria-label="Spelfouten verbeteren"
+            title="Spelfouten verbeteren"
+            className="glass-chip focus-ring !absolute top-0 right-0 z-10 grid h-8 w-8 place-items-center rounded-full text-[var(--ink)] disabled:opacity-50"
+          >
+            {spellBezig ? (
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                <path d="M12 3a9 9 0 1 0 9 9" strokeLinecap="round" />
+              </svg>
+            ) : (
+              <SparklesIcon />
+            )}
+          </button>
+          <div
+            ref={veld}
+            contentEditable
+            role="textbox"
+            aria-multiline="true"
+            aria-label="Bericht"
+            suppressContentEditableWarning
+            dangerouslySetInnerHTML={{ __html: beginInhoud }}
+            onInput={(event) => {
+              setTekst(event.currentTarget.innerText);
+              setHtml(event.currentTarget.innerHTML);
+            }}
+            className="min-h-[120px] w-full overflow-x-hidden break-words bg-transparent pr-10 text-[14px] leading-6 text-[var(--ink)] touch-pan-y outline-none [font-family:Helvetica,Arial,sans-serif] [&_a]:text-[var(--blue)] [&_a]:underline"
+          />
+        </div>
+
+        <div
+          onDragOver={(event) => {
+            event.preventDefault();
+            setSleep(true);
+          }}
+          onDragLeave={() => setSleep(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setSleep(false);
+            voegToe(event.dataTransfer.files);
+          }}
+          className={`flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed p-4 text-center transition-colors ${
+            sleep ? "border-[var(--blue)] bg-[var(--blue-soft)]" : "border-[var(--line)]"
+          }`}
+        >
+          <p className="text-[12px] text-[var(--muted)]">Sleep bestanden hierheen</p>
+          <button
+            type="button"
+            onClick={() => invoer.current?.click()}
+            className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[12px]"
+          >
+            Kies bestanden
+          </button>
+          <input
+            ref={invoer}
+            type="file"
+            multiple
+            className="hidden"
+            onChange={(event) => voegToe(event.target.files)}
+          />
+          {bijlagen.length > 0 ? (
+            <ul className="mt-1 max-h-[90px] w-full space-y-1 overflow-y-auto text-left text-[12px] text-[var(--ink)]">
+              {bijlagen.map((bestand, index) => (
+                <li key={`${bestand.name}-${index}`} className="flex items-center justify-between gap-2">
+                  <span className="min-w-0 truncate">{bestand.name}</span>
+                  <button
+                    type="button"
+                    aria-label={`${bestand.name} verwijderen`}
+                    onClick={() => setBijlagen((huidig) => huidig.filter((_, i) => i !== index))}
+                    className="shrink-0 text-[var(--muted)]"
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+
+  if (embedded) {
+    return (
+      <div className="plan-form">
+        <div className="plan-form-velden">{velden}</div>
+        {voet}
+      </div>
+    );
+  }
   return (
     <Modal
       open={open && handtekeningKlaar}
@@ -171,166 +336,9 @@ export function NewMailSheet({ open, onClose }: { open: boolean; onClose: () => 
       beschrijving=""
       className="max-w-4xl"
       opInhoud
-      voet={
-        <div className="flex w-full flex-col items-center gap-2">
-          {melding ? <p className="text-center text-[13px] text-[var(--muted)]">{melding}</p> : null}
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void verstuur()}
-              disabled={stand === "bezig" || !aan.trim() || !onderwerp.trim()}
-              className="btn-primary focus-ring rounded-full px-5 py-2 text-[14px] disabled:opacity-60"
-            >
-              {stand === "bezig" ? "Versturen…" : "Versturen"}
-            </button>
-          </div>
-        </div>
-      }
+      voet={voet}
     >
-      <div className="mx-[5%] flex flex-col gap-4 pb-3">
-        <div>
-          <label htmlFor="nieuw-aan" className="text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
-            Aan
-          </label>
-          <input
-            id="nieuw-aan"
-            value={aan}
-            onChange={(event) => setAan(event.target.value)}
-            placeholder="naam@voorbeeld.nl"
-            autoComplete="off"
-            className={VELD}
-          />
-        </div>
-
-        {toonCc ? (
-          <>
-            <div>
-              <label htmlFor="nieuw-cc" className="text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
-                CC
-              </label>
-              <input id="nieuw-cc" value={cc} onChange={(event) => setCc(event.target.value)} className={VELD} />
-            </div>
-            <div>
-              <label htmlFor="nieuw-bcc" className="text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
-                BCC
-              </label>
-              <input id="nieuw-bcc" value={bcc} onChange={(event) => setBcc(event.target.value)} className={VELD} />
-            </div>
-          </>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setToonCc(true)}
-            className="self-start text-[12px] font-medium text-[var(--blue)]"
-          >
-            + CC / BCC
-          </button>
-        )}
-
-        <div>
-          <label
-            htmlFor="nieuw-onderwerp"
-            className="text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase"
-          >
-            Onderwerp
-          </label>
-          <input
-            id="nieuw-onderwerp"
-            value={onderwerp}
-            onChange={(event) => setOnderwerp(event.target.value)}
-            className={VELD}
-          />
-        </div>
-
-        <div className="flex flex-col gap-[10px] sm:flex-row">
-          <div className="veld-underline relative min-w-0 flex-1 px-0 py-2">
-            {/* De AI-knop hoort bij dit vak, niet bij de sheet: hij werkt op
-                de tekst die hier staat. */}
-            <button
-              type="button"
-              onClick={() => void corrigeer()}
-              disabled={spellBezig || !tekst.trim()}
-              aria-label="Spelfouten verbeteren"
-              title="Spelfouten verbeteren"
-              className="glass-chip focus-ring !absolute top-0 right-0 z-10 grid h-8 w-8 place-items-center rounded-full text-[var(--ink)] disabled:opacity-50"
-            >
-              {spellBezig ? (
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-                  <path d="M12 3a9 9 0 1 0 9 9" strokeLinecap="round" />
-                </svg>
-              ) : (
-                <SparklesIcon />
-              )}
-            </button>
-            {/* Eén vel: de handtekening staat er al in, jij typt erboven. */}
-            <div
-              ref={veld}
-              contentEditable
-              role="textbox"
-              aria-multiline="true"
-              aria-label="Bericht"
-              suppressContentEditableWarning
-              dangerouslySetInnerHTML={{ __html: beginInhoud }}
-              onInput={(event) => {
-                setTekst(event.currentTarget.innerText);
-                setHtml(event.currentTarget.innerHTML);
-              }}
-              // Geen zijwaartse beweging: een veeg met de vinger mag de mailtekst
-              // niet opzij schuiven; lange regels breken af.
-              className="min-h-[120px] w-full overflow-x-hidden break-words bg-transparent pr-10 text-[14px] leading-6 text-[var(--ink)] touch-pan-y outline-none [font-family:Helvetica,Arial,sans-serif] [&_a]:text-[var(--blue)] [&_a]:underline"
-            />
-          </div>
-
-          <div
-            onDragOver={(event) => {
-              event.preventDefault();
-              setSleep(true);
-            }}
-            onDragLeave={() => setSleep(false)}
-            onDrop={(event) => {
-              event.preventDefault();
-              setSleep(false);
-              voegToe(event.dataTransfer.files);
-            }}
-            className={`flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed p-4 text-center transition-colors sm:w-[190px] ${
-              sleep ? "border-[var(--blue)] bg-[var(--blue-soft)]" : "border-[var(--line)]"
-            }`}
-          >
-            <p className="text-[12px] text-[var(--muted)]">Sleep bestanden hierheen</p>
-            <button
-              type="button"
-              onClick={() => invoer.current?.click()}
-              className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[12px]"
-            >
-              Kies bestanden
-            </button>
-            <input
-              ref={invoer}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(event) => voegToe(event.target.files)}
-            />
-            {bijlagen.length > 0 ? (
-              <ul className="mt-1 max-h-[90px] w-full space-y-1 overflow-y-auto text-left text-[12px] text-[var(--ink)]">
-                {bijlagen.map((bestand, index) => (
-                  <li key={`${bestand.name}-${index}`} className="flex items-center justify-between gap-2">
-                    <span className="min-w-0 truncate">{bestand.name}</span>
-                    <button
-                      type="button"
-                      aria-label={`${bestand.name} verwijderen`}
-                      onClick={() => setBijlagen((huidig) => huidig.filter((_, i) => i !== index))}
-                      className="shrink-0 text-[var(--muted)]"
-                    >
-                      ×
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-        </div>
-      </div>
+      {velden}
     </Modal>
   );
 }

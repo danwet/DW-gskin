@@ -59,7 +59,7 @@ function Uitklapper({ item, inline, nieuws, gebruikOnderwerp, geenIcoon }: {
     ? factuur.amount.toLocaleString("nl-NL", {style:"currency", currency:/^[A-Z]{3}$/.test(factuur.currency ?? "") ? factuur.currency! : "EUR"})
     : "";
   const metIcoon = !inline && !nieuws && !geenIcoon;
-  return <div className="gskin2-uitklapper" data-open={open}>
+  return <div className="gskin2-uitklapper gskin2-mailkaart" data-open={open}>
     <button className={"gskin2-actie focus-ring" + (metIcoon ? " gskin2-actie-met-icoon" : "")} type="button"
       aria-expanded={open} aria-haspopup={inDocumentvel ? "dialog" : undefined}
       data-gskin-document-bron={inDocumentvel ? "" : undefined}
@@ -233,16 +233,21 @@ export function useVooruitzicht(punten: Aandachtspunt[], reden: string | undefin
 
 const BRIEF_WEG = "gskin2-brief-weg";
 
-/** Samenvattingsballon met een sluitkruisje; komt terug zodra de tekst wijzigt. */
+/** Samenvattingsballon met een sluitkruisje; komt terug zodra de tekst wijzigt,
+ *  maar toont dan alléén de nieuwe zinnen (wat je nog niet wegklikte). */
 function BriefBubble({ tekst }: { tekst: string }) {
   const [weg, zetWeg] = useState<string | null>(() => {
     try { return localStorage.getItem(BRIEF_WEG); } catch { return null; }
   });
   if (weg === tekst) return null;
+  // Zinnen die nog niet in de weggeklikte brief stonden.
+  const zinnen = weg ? tekst.split(/(?<=[.!?])\s+/).filter(zin => !weg.includes(zin.trim())) : [tekst];
+  const nieuw = zinnen.join(" ").trim();
+  if (!nieuw) return null;
   return <div className="gskin2-briefing">
     <button type="button" className="gskin2-briefing-weg focus-ring" aria-label="Samenvatting sluiten"
       onClick={() => { zetWeg(tekst); try { localStorage.setItem(BRIEF_WEG, tekst); } catch {} }}>×</button>
-    {tekst}
+    {nieuw}
   </div>;
 }
 

@@ -87,7 +87,8 @@ export async function POST(req: Request) {
       bezorging: gegevens.dashboard?.bezorging?.length ?? 0,
     };
     for (const [naam, ids] of Object.entries(waarde)) {
-      if (ids.some(id => id > (grens[naam] ?? 0))) {
+      if (naam === "tekst") continue;
+      if ((ids as number[]).some(id => id > (grens[naam] ?? 0))) {
         return Response.json({ error: "Cloudbriefing verwees buiten de lijst." }, { status: 502 });
       }
     }
