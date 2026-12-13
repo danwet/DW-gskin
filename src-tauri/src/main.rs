@@ -20,7 +20,7 @@ const BACKEND: &str = match option_env!("GSKIN_BACKEND_URL") {
     Some(value) => value,
     None => "https://dw-gskin.vercel.app",
 };
-const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: blob:; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com blob:; worker-src 'self' blob:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: blob:; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com blob:; worker-src 'self' blob:; connect-src 'self' https: ipc://localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 struct Poging { verifier: String, state: String, begonnen: Instant }
 struct Desktop {
@@ -318,6 +318,14 @@ fn main() {
         let listener = TcpListener::bind("127.0.0.1:47183").or_else(|_| TcpListener::bind("127.0.0.1:0"))?;
         listener.set_nonblocking(true)?;
         let origin = format!("http://{}",listener.local_addr()?);
+        app.add_capability(
+            tauri::ipc::CapabilityBuilder::new("gskin-venster-slepen")
+                .local(false)
+                .remote(format!("{origin}/*"))
+                .webview("main")
+                .permission("core:window:allow-start-dragging")
+                .permission("core:window:allow-internal-toggle-maximize"),
+        )?;
         let sessie = get_generic_password(KEYCHAIN,&backend.origin().ascii_serialization()).ok()
             .and_then(|b| String::from_utf8(b).ok()).filter(|s| s.split(';').all(|c| cookie_deel(c).is_some())).unwrap_or_default();
         let gskin = Arc::new(Desktop {
@@ -333,6 +341,8 @@ fn main() {
         let eigen = origin.clone();
         WebviewWindowBuilder::new(app,"main",WebviewUrl::External(begin))
             .title("Gskin").inner_size(1420.0,960.0).min_inner_size(1024.0,620.0)
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true)
             .on_navigation(move |url| {
                 if url.origin().ascii_serialization() == eigen { return true; }
                 if matches!(url.scheme(),"http"|"https") { let _ = browser(url); }

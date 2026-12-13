@@ -521,6 +521,15 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
       if (titelBasis != null && kopBasis != null) {
         wrap.style.marginTop = `${Math.round(titelBasis - kopBasis)}px`;
       }
+      const acties = dashboard && wrap.querySelector<HTMLElement>("[data-gskin2-rail-actions]");
+      const bel = dashboard?.querySelector(".atelier-hero [data-topbar-rij] [data-meldingenknop]");
+      if (acties?.offsetHeight && bel) {
+        const rij = acties.getBoundingClientRect();
+        const meldingen = bel.getBoundingClientRect();
+        const zoom = acties.currentCSSZoom || rij.height / acties.offsetHeight || 1;
+        const verschil = meldingen.top + meldingen.height / 2 - (rij.top + rij.height / 2);
+        acties.style.setProperty("--gskin2-rail-acties-verschuiving", `${verschil / zoom}px`);
+      }
       // "Vandaag" op dezelfde basislijn als de focus-labels.
       const events = wrap.querySelector(".atelier-events") as HTMLElement | null;
       const dag = wrap.querySelector(".atelier-day h3");

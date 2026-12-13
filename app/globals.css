@@ -2271,8 +2271,8 @@ button.menubalk-tab {
 
 /* Rechterkolom zoals de mockup: serif-kop, daglabels met stip, tijd + afspraak. */
 .atelier-rail h2 {margin:0;font:italic normal 29px/1.15 Georgia,serif;letter-spacing:-.061em;color:var(--atelier-accent)}
-.gskin2-rail-actions {display:flex;justify-content:flex-start;margin:0 0 16px;position:relative;top:-23px}
-.gskin2-rail-actions-buttons {display:flex;align-items:center;gap:14px}
+.gskin2-rail-actions {display:flex;justify-content:flex-start;margin:0 0 16px}
+.gskin2-rail-actions-buttons {display:flex;align-items:center;gap:14px;translate:0 var(--gskin2-rail-acties-verschuiving,0px)}
 .atelier-round[aria-label="Document"] svg {color:inherit!important}
 .dark .gskin2-context .gskin2-actie svg {color:#ebebf4!important}
 .atelier-rail h2::after {content:"."}

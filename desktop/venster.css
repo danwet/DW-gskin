@@ -1,0 +1,12 @@
+.mac-sleepzone {
+  position: fixed;
+  inset: 0 0 auto 80px;
+  z-index: 20;
+  height: 24px;
+  background: transparent;
+  user-select: none;
+}
+
+:fullscreen .mac-sleepzone {
+  display: none;
+}

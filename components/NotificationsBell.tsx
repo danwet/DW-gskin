@@ -234,6 +234,7 @@ export function NotificationsBell({
           setOpen((value) => !value);
         }}
         ref={knopRef}
+        data-meldingenknop
         aria-label={`Notificaties (${count})`}
         aria-expanded={open}
         // !overflow-visible: de teller hangt boven de knop en mag niet afgeknipt

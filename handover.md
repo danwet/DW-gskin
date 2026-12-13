@@ -8,6 +8,10 @@ Na **elke** bewerking wordt dit bestand bijgewerkt met wat er is veranderd, zoda
 
 ### Wijzigingen na het schrijven van deze overdracht
 
+- **Compose en Document volgen de meldingenbel**. Op Gskin 2.0-desktop meet `TodayView` het midden van de bel en verplaatst het alleen de knoppen in de agendarail naar die hoogte. Dit vervangt de vaste correctie van 23 px en behoudt de positie van de agendakop.
+
+- **Mac-venster met alleen de drie systeemknoppen**. De inhoud loopt door onder de transparante titelzone. Slepen en dubbelklikken kan via een onzichtbare zone bovenaan, met toestemming beperkt tot het eigen lokale hoofdvenster.
+
 - **Oplevercontrole Mac en mobiel**. De ad-hoc ondertekende arm64-bundel is via Finder gestart terwijl de Next.js-devserver gepauzeerd was. De Google-loginproef is op verzoek overgeslagen. De gedeelde Vooruitblik-code kreeg met fictieve gegevens een schemageldig antwoord van lokaal Ollama, los van de ingelogde app. In Chrome bleef de mobiele selector staan bij een veeg door de lange lijst. Bij één kaart was de scrollhoogte precies 2 px groter dan de hoogte van het lijstvlak. De native bounce op een fysieke iPhone staat nog open.
 
 - **Installeerbare Gskin voor Mac**. `npm run desktop:build` bundelt het gedeelde dashboard via Vite en bouwt de Apple Silicon-app met Tauri 2. Het hoofdvenster gebruikt de lokaal meegeleverde assets. Aanmelding via de systeembrowser en lokale Ollama worden afgehandeld in Tauri. De twee nieuwe aanmeldroutes moeten op de backend uitgerold zijn voor productielogin. Zie `desktop/README.md`.
