@@ -24,3 +24,18 @@ export function wisBroncache(sleutel: string) {
   if (!sleutel) return;
   try { localStorage.removeItem(sleutel); sessionStorage.removeItem(sleutel); } catch {}
 }
+
+export function leesNieuwsGeschiedenis(sleutel: string): Set<string> {
+  if (!sleutel) return new Set();
+  try {
+    const ids: unknown = JSON.parse(localStorage.getItem(sleutel + ":gelezen") ?? "null");
+    if (Array.isArray(ids)) return new Set(ids.filter(id => typeof id === "string"));
+  } catch {}
+  return new Set();
+}
+
+export function onthoudGelezenNieuws(sleutel: string, gelezen: string[]) {
+  if (!sleutel) return;
+  const ids = new Set([...leesNieuwsGeschiedenis(sleutel), ...gelezen]);
+  try { localStorage.setItem(sleutel + ":gelezen", JSON.stringify([...ids].slice(-1500))); } catch {}
+}

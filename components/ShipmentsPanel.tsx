@@ -6,6 +6,7 @@ import type { MailAssessment, ShipmentInfo } from "@/lib/agent/types";
 import { BestellingDialog, type TrailStep } from "./BestellingDialog";
 import { zonderBedrijfsvorm } from "@/lib/adres";
 import { normaliseerStatus } from "@/lib/zendingsstatus";
+import { geplandeIncassodatum, recenteIncassos, type VerwijderdeMail } from "@/lib/agent/incasso";
 
 /**
  * "Bestellingen": pakketten, aankopen en betaalbevestigingen. Stond in het
@@ -32,10 +33,12 @@ function item_archivedToday(supplier: string, items: MailAssessment[], startOfTo
 
 export function ShipmentsPanel({
   items,
+  verwijderd = [],
   leegVerbergen = false,
   openVanuitZijbalk,
 }: {
   items: MailAssessment[];
+  verwijderd?: VerwijderdeMail[];
   leegVerbergen?: boolean;
   /** De zijbalk intrekken voordat de sheet opengaat (zoals bij afspraken). */
   openVanuitZijbalk?: (actie: () => void) => void;
@@ -159,9 +162,7 @@ export function ShipmentsPanel({
   const paymentEntries = [...payments.values()].sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
 
   // Automatische incasso's: gepland, niet te betalen, maar wel zichtbaar.
-  const incassoRijen = items
-    .filter((item) => item.incasso && !item.archivedAt && !item.handledByUser && !item.paidAt)
-    .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
+  const incassoRijen = recenteIncassos(items, verwijderd, new Date());
 
   // Alles wat nog niet bezorgd is blijft staan tot de bezorging binnenkomt:
   // een orderbevestiging mag niet na één dag verdwijnen omdat de volgende
@@ -330,7 +331,7 @@ export function ShipmentsPanel({
         {incassoRijen.map((item) => {
           const supplier = item.invoice?.supplier || item.from || "Leverancier";
           const nummer = item.invoice?.invoiceNumber;
-          const datum = item.incassoDate || item.invoice?.dueDate;
+          const datum = geplandeIncassodatum(item);
           return (
             <li key={`incasso-${item.conversationId}`}>
               <button

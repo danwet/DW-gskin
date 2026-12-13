@@ -219,10 +219,12 @@ export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,do
           aria-haspopup="dialog" onClick={()=>zetBijlage(p)}>{bijlagen.length === 1 ? "Bekijk bijlage" : `Bekijk ${p.name}`}</button>)}
       {bijlagenBekijken && bijlagenFout && <p role="status">Bijlagen konden niet worden opgehaald.</p>}
       <details><summary>Meer</summary>
-        <button onClick={()=>change("Snooze tot morgen",{snoozedUntil:snoozeUntil("1 day"),snoozedTier:snoozeTierVoor(item)})}>Snooze</button>
-        <button onClick={()=>change(item.savedAt ? "Terugzetten" : "Bewaren",{saved:!item.savedAt})}>{item.savedAt ? "Terugzetten" : "Bewaren"}</button>
-        {!bijlagenBekijken && bijlagen.map(p=><a key={p.part} download={p.name} href={partUrl(id,p.part)}>Download {p.name}</a>)}
-        {item.scanFilePath && <a download={item.scanFileName} href={`/api/scan/${encodeURIComponent(item.conversationId)}/file`}>Download</a>}
+        <div className="atelier-meer-acties">
+          <button onClick={()=>change("Snooze tot morgen",{snoozedUntil:snoozeUntil("1 day"),snoozedTier:snoozeTierVoor(item)})}>Snooze</button>
+          <button onClick={()=>change(item.savedAt ? "Terugzetten" : "Bewaren",{saved:!item.savedAt})}>{item.savedAt ? "Terugzetten" : "Bewaren"}</button>
+          {!bijlagenBekijken && bijlagen.map(p=><a key={p.part} download={p.name} href={partUrl(id,p.part)}>Download {p.name}</a>)}
+          {item.scanFilePath && <a download={item.scanFileName} href={`/api/scan/${encodeURIComponent(item.conversationId)}/file`}>Download</a>}
+        </div>
       </details>
     </>}</fieldset>{error && <p role="alert">{error}</p>}</>;
   const concept = heeftAntwoordconcept(item)

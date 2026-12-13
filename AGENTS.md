@@ -22,6 +22,7 @@ letterlijk zeggen in plaats van het als opgelost te brengen.
 - Niet pushen zonder dat de gebruiker "push" zegt.
 - Niet na elke bewerking een build met commit draaien; de gebruiker bepaalt dat.
 - De dev-server niet herstarten tenzij hij vastloopt.
+- Bouw de Mac-app alleen als de gebruiker er expliciet om vraagt. Gebruik daarvoor `npm run desktop:build`, dat de app installeert in `/Applications/Gskin.app`. Gebruik die installatie voor Finder, Dock en oplevercontroles.
 
 ## KEIHARDE INSTRUCTIE — NOOIT OVERTREDEN
 

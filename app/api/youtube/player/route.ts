@@ -51,13 +51,18 @@ export function GET(req:Request) {
   }
   window.addEventListener("message",function(e){
     if(e.origin!==OORSPRONG || e.source!==frame.contentWindow) return;
-    var info; try{info=JSON.parse(e.data).info;}catch(err){return;}
-    if(!info) return;
-    var s=info.playerState;
+    var bericht; try{bericht=JSON.parse(e.data);}catch(err){return;}
+    var info=bericht.info;
+    if(info==null) return;
+    var s=bericht.event==="onStateChange"?info:info.playerState;
+    if(typeof s==="number" && parent!==window) parent.postMessage({type:"gskin-youtube-speler",id:ID,staat:s},location.origin);
     if(s===1){ if(speeltSinds==null) speeltSinds=Date.now(); }
     else if(s===2||s===3||s===0){ stopSegment(); meld(s===0); }
   });
-  function activeer(){ stuur("addEventListener",["onStateChange"]); }
+  function activeer(){
+    frame.contentWindow?.postMessage(JSON.stringify({event:"listening",id:1}),OORSPRONG);
+    stuur("addEventListener",["onStateChange"]);
+  }
   frame.addEventListener("load",activeer);
   activeer();
   setTimeout(activeer,800);

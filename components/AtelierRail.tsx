@@ -7,6 +7,7 @@ import { useApp } from "./AppProvider";
 import { PlanDialog } from "./PlanDialog";
 import { useGskinDocumentvel } from "./GskinDocumentvel";
 import { ShipmentsPanel } from "./ShipmentsPanel";
+import type { VerwijderdeMail } from "@/lib/agent/incasso";
 import { locatieLabel } from "@/lib/adres";
 import { formatHourMinute } from "@/lib/greeting";
 import { startOfLogicalDay } from "@/lib/day-boundary";
@@ -60,7 +61,7 @@ export function AtelierRail({
   onTaken?: (taken: Task[]) => void;
   gskin2Tools?: boolean;
   items: MailAssessment[];
-  verwijderd?: { at: string }[];
+  verwijderd?: VerwijderdeMail[];
   dailyChanges?: { date: string; orderStatus: number; paymentStatus: number };
   dailyAnswered?: { date: string; count: number };
 }) {
@@ -502,7 +503,7 @@ export function AtelierRail({
         </>
       )}
 
-      <ShipmentsPanel items={items} leegVerbergen />
+      <ShipmentsPanel items={items} verwijderd={verwijderd} leegVerbergen />
       {settings.toonWeggewerkt ? <>
       <h2>Weg<span className="atelier-gewerkt-woord">gewerkt</span></h2>
       {beantwoord > 0 ? (

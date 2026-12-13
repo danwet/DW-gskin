@@ -14,7 +14,7 @@ export const defaultSettings: Settings = {
   theme: "system",
   skin: "cards",
   lokaleEngine: "ollama",
-  toonWeggewerkt: true,
+  toonWeggewerkt: false,
   units: "c",
   locationMode: "auto",
   city: "",

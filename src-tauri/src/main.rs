@@ -1,6 +1,6 @@
 use axum::{
     body::{to_bytes, Body},
-    extract::{Query, Request, State},
+    extract::{FromRequest, Query, Request, State},
     http::{header, HeaderMap, Method, StatusCode},
     response::{Html, IntoResponse, Redirect, Response},
     Json, Router,
@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{net::TcpListener, process::Command, sync::Arc, time::{Duration, Instant}};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OnceCell};
 
 const KEYCHAIN: &str = "me.danwet.gskin";
 const BACKEND: &str = match option_env!("GSKIN_BACKEND_URL") {
@@ -22,6 +22,15 @@ const BACKEND: &str = match option_env!("GSKIN_BACKEND_URL") {
 };
 const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: blob:; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com blob:; worker-src 'self' blob:; connect-src 'self' https: ipc://localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
+extern "C" {
+    fn gskin_vensterknoppen(venster: *mut std::ffi::c_void);
+    fn gskin_lees_weggewerkt() -> bool;
+    fn gskin_bewaar_weggewerkt(toon: bool);
+    fn gskin_installeer_beeld_in_beeld(webview: *mut std::ffi::c_void);
+    fn gskin_open_beeld_in_beeld(webview: *mut std::ffi::c_void, video: *const std::ffi::c_char,
+        context: *mut std::ffi::c_void, klaar: extern "C" fn(*mut std::ffi::c_void, bool));
+}
+
 struct Poging { verifier: String, state: String, begonnen: Instant }
 struct Desktop {
     app: tauri::AppHandle,
@@ -29,7 +38,7 @@ struct Desktop {
     backend: Url,
     client: Client,
     venster: String,
-    sessie: Mutex<String>,
+    sessie: OnceCell<Mutex<String>>,
     poging: Mutex<Option<Poging>>,
     melding: Mutex<Option<String>>,
 }
@@ -52,9 +61,17 @@ fn youtube_embed(url: &Url) -> bool {
     url.scheme() == "https"
         && url.host_str() == Some("www.youtube-nocookie.com")
         && url.port().is_none()
-        && url.path().strip_prefix("/embed/").is_some_and(|id| {
-            id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-        })
+        && url.path().strip_prefix("/embed/").is_some_and(youtube_id)
+}
+
+fn youtube_id(id: &str) -> bool {
+    id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+extern "C" fn beeld_in_beeld_klaar(context: *mut std::ffi::c_void, gelukt: bool) {
+    // De AppKit-bridge roept deze callback precies één keer aan.
+    let zender = unsafe { Box::from_raw(context.cast::<tokio::sync::oneshot::Sender<bool>>()) };
+    let _ = zender.send(gelukt);
 }
 
 fn cookie_naam(naam: &str) -> bool {
@@ -71,6 +88,19 @@ fn cookie_deel(deel: &str) -> Option<(&str, &str)> {
 
 impl Desktop {
     fn account(&self) -> String { self.backend.origin().ascii_serialization() }
+
+    async fn sessie(&self) -> &Mutex<String> {
+        self.sessie.get_or_init(|| async {
+            let account = self.account();
+            // Een nieuwe lokale bundel kan wachten op Sleutelhanger-toestemming.
+            // Laat in die tijd het AppKit-venster en de bediening beschikbaar.
+            let sessie = tokio::task::spawn_blocking(move || {
+                get_generic_password(KEYCHAIN, &account).ok().and_then(|b| String::from_utf8(b).ok())
+                    .filter(|s| s.split(';').all(|c| cookie_deel(c).is_some())).unwrap_or_default()
+            }).await.unwrap_or_default();
+            Mutex::new(sessie)
+        }).await
+    }
 
     fn bewaar(&self, waarde: &str) -> bool {
         if waarde.is_empty() {
@@ -104,7 +134,7 @@ impl Desktop {
             cookie_deel(kop.to_str().ok()?.split(';').next()?)
         }).collect();
         if wijzigingen.is_empty() { return; }
-        let mut sessie = self.sessie.lock().await;
+        let mut sessie = self.sessie().await.lock().await;
         if *sessie != verstuurd { return; }
         let mut delen: Vec<_> = sessie.split(';').filter_map(cookie_deel).collect();
         for (naam, waarde) in wijzigingen {
@@ -116,14 +146,14 @@ impl Desktop {
     }
 
     async fn status(&self) -> Response {
-        let cookie = self.sessie.lock().await.clone();
+        let cookie = self.sessie().await.lock().await.clone();
         let (status, sessie) = match self.auth(&cookie).await {
             Ok((true, koppen)) => {
                 self.vernieuw(&cookie, &koppen).await;
                 ("aangemeld", true)
             }
             Ok((false, _)) => {
-                let mut lokaal = self.sessie.lock().await;
+                let mut lokaal = self.sessie().await.lock().await;
                 if !cookie.is_empty() && *lokaal == cookie {
                     self.bewaar("");
                     lokaal.clear();
@@ -184,7 +214,7 @@ impl Desktop {
             if !delen.iter().all(|deel| cookie_deel(deel).is_some()) { return None; }
             let cookie = delen.join("; ");
             if !self.auth(&cookie).await.ok()?.0 { return None; }
-            let mut sessie = self.sessie.lock().await;
+            let mut sessie = self.sessie().await.lock().await;
             if !self.bewaar(&cookie) { return None; }
             *sessie = cookie;
             Some(())
@@ -222,6 +252,22 @@ impl Desktop {
         fout(StatusCode::SERVICE_UNAVAILABLE, "Ollama is lokaal onbereikbaar.")
     }
 
+    async fn beeld_in_beeld(&self, request: Request) -> Response {
+        let Ok(Query(video)) = Query::<Video>::try_from_uri(request.uri()) else { return StatusCode::BAD_REQUEST.into_response() };
+        if !youtube_id(&video.id) { return StatusCode::BAD_REQUEST.into_response(); }
+        let Some(venster) = self.app.get_webview_window("main") else { return StatusCode::NOT_FOUND.into_response() };
+        let video = std::ffi::CString::new(video.id).expect("gevalideerd video-id");
+        let (zender, antwoord) = tokio::sync::oneshot::channel();
+        if venster.with_webview(move |webview| {
+            let context = Box::into_raw(Box::new(zender)).cast();
+            unsafe { gskin_open_beeld_in_beeld(webview.inner(), video.as_ptr(), context, beeld_in_beeld_klaar); }
+        }).is_err() { return StatusCode::SERVICE_UNAVAILABLE.into_response(); }
+        match tokio::time::timeout(Duration::from_secs(3), antwoord).await {
+            Ok(Ok(true)) => StatusCode::NO_CONTENT.into_response(),
+            _ => fout(StatusCode::CONFLICT, "Beeld-in-beeld is beschikbaar zodra een geschikte video speelt."),
+        }
+    }
+
     async fn api(&self, request: Request) -> Response {
         let (parts, body) = request.into_parts();
         let pad = parts.uri.path();
@@ -237,7 +283,7 @@ impl Desktop {
             return Redirect::to("/instellingen").into_response();
         }
         let Ok(bytes) = to_bytes(body,32 * 1024 * 1024).await else { return StatusCode::PAYLOAD_TOO_LARGE.into_response() };
-        let cookie = self.sessie.lock().await.clone();
+        let cookie = self.sessie().await.lock().await.clone();
         let mut builder = self.client.request(parts.method,url).header(header::COOKIE,&cookie).body(bytes);
         for naam in ["content-type","accept","range","x-gskin-actie"] {
             if let Some(waarde) = parts.headers.get(naam) { builder = builder.header(naam,waarde); }
@@ -287,6 +333,11 @@ struct Terug { state: String, code: String }
 struct Koppeling { cookies: Vec<Koekje> }
 #[derive(Deserialize)]
 struct Koekje { name: String, value: String }
+#[derive(Deserialize)]
+struct Video { id: String }
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Weergave { toon_weggewerkt: bool }
 
 async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response {
     let pad = request.uri().path().to_owned();
@@ -304,13 +355,26 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         (Method::GET,"/native/status") => gskin.status().await,
         (Method::POST,"/native/aanmelden") => gskin.meld_aan().await,
         (Method::POST,"/native/afmelden") => {
+            let mut sessie = gskin.sessie().await.lock().await;
             gskin.bewaar("");
-            gskin.sessie.lock().await.clear();
+            sessie.clear();
             *gskin.poging.lock().await = None;
             StatusCode::NO_CONTENT.into_response()
         }
         (Method::POST,"/native/ollama/show") => gskin.ollama(request,"show").await,
         (Method::POST,"/native/ollama/chat") => gskin.ollama(request,"chat").await,
+        (Method::POST,"/native/youtube-pip") => gskin.beeld_in_beeld(request).await,
+        (Method::GET,"/native/weergave") => {
+            let toon = unsafe { gskin_lees_weggewerkt() };
+            ([(header::CACHE_CONTROL, "no-store")], Json(json!({ "toonWeggewerkt": toon }))).into_response()
+        }
+        (Method::PUT,"/native/weergave") => {
+            let Ok(Json(weergave)) = Json::<Weergave>::from_request(request, &gskin).await else {
+                return StatusCode::BAD_REQUEST.into_response();
+            };
+            unsafe { gskin_bewaar_weggewerkt(weergave.toon_weggewerkt); }
+            StatusCode::NO_CONTENT.into_response()
+        }
         (_,path) if path.starts_with("/api/") => gskin.api(request).await,
         (Method::GET,path) if !path.starts_with("/native/") => gskin.asset(path),
         _ => StatusCode::NOT_FOUND.into_response(),
@@ -335,10 +399,8 @@ fn main() {
                 .permission("core:window:allow-start-dragging")
                 .permission("core:window:allow-internal-toggle-maximize"),
         )?;
-        let sessie = get_generic_password(KEYCHAIN,&backend.origin().ascii_serialization()).ok()
-            .and_then(|b| String::from_utf8(b).ok()).filter(|s| s.split(';').all(|c| cookie_deel(c).is_some())).unwrap_or_default();
         let gskin = Arc::new(Desktop {
-            app:app.handle().clone(),origin:origin.clone(),backend,sessie:Mutex::new(sessie),
+            app:app.handle().clone(),origin:origin.clone(),backend,sessie:OnceCell::new(),
             client:Client::builder().redirect(reqwest::redirect::Policy::none()).no_proxy().timeout(Duration::from_secs(60)).build()?,
             venster:nonce()?,poging:Mutex::new(None),melding:Mutex::new(None),
         });
@@ -348,7 +410,7 @@ fn main() {
             let _ = axum::serve(listener,Router::new().fallback(lokaal).with_state(gskin)).await;
         });
         let eigen = origin.clone();
-        WebviewWindowBuilder::new(app,"main",WebviewUrl::External(begin))
+        let venster = WebviewWindowBuilder::new(app,"main",WebviewUrl::External(begin))
             .title("Gskin").inner_size(1420.0,960.0).min_inner_size(1024.0,620.0)
             .title_bar_style(tauri::TitleBarStyle::Overlay)
             .hidden_title(true)
@@ -366,6 +428,9 @@ fn main() {
                 if matches!(url.scheme(),"http"|"https") { let _ = browser(&url); }
                 tauri::webview::NewWindowResponse::Deny
             }).build()?;
+        // De Tauri setup draait op de hoofdthread. Het NSWindow blijft in bezit van Tauri.
+        unsafe { gskin_vensterknoppen(venster.ns_window()?); }
+        venster.with_webview(|webview| unsafe { gskin_installeer_beeld_in_beeld(webview.inner()); })?;
         Ok(())
     }).on_window_event(|window,event| {
         if let tauri::WindowEvent::CloseRequested {api,..} = event {

@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { komendeActies, type KomendeActie } from "@/lib/agent/komende-acties";
 import { useInbox } from "./AgentInbox";
 import { GskinMailDocument, useGskinDocumentvel } from "./GskinDocumentvel";
+import { AtelierDetail } from "./AtelierDetail";
 
 const datum=(dag:string,metDag=true)=>new Date(dag).toLocaleDateString("nl-NL",{
   timeZone:"UTC",month:"short",day:metDag?"numeric":undefined,
@@ -18,7 +19,7 @@ function posities(acties:KomendeActie[],breedte:number) {
     groepen.set(actie.dagen,groep);
   }
   const dagen=[...groepen.keys()];
-  const einde=dagen[dagen.length-1];
+  const einde=Math.max(1,dagen[dagen.length-1]);
   const ruimte=10, rand=8;
   const vasteRuimte=2*rand+(dagen.length-1)*ruimte;
   const breed=Math.max(breedte,vasteRuimte+dagen.length*88);
@@ -43,9 +44,9 @@ function posities(acties:KomendeActie[],breedte:number) {
 
 }
 
-export function KomendeActies({klok}:{klok:number}) {
+export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
   const inbox=useInbox();
-  const acties=komendeActies(inbox.items,new Date(klok));
+  const acties=komendeActies(inbox.items,new Date(klok),inbox.verwijderdeMails);
   const documentvel = useGskinDocumentvel();
   const sleutel = (actie: KomendeActie) => `tijdlijn:${actie.item.conversationId}`;
   const gekozen = acties.find(actie => sleutel(actie) === documentvel?.sleutel);
@@ -113,10 +114,12 @@ export function KomendeActies({klok}:{klok:number}) {
   if (!zichtbaar) return null;
   const {breed,kolommen,vak:labelBreedte,extraDatumRuimte}=posities(acties,breedte);
   function open(event: MouseEvent<HTMLButtonElement>, actie: KomendeActie) {
-    documentvel?.open(event, { sleutel: sleutel(actie), titel: actie.titel, inhoud: <GskinMailDocument item={actie.item} /> });
+    documentvel?.open(event, { sleutel: sleutel(actie), titel: actie.titel, inhoud: actie.bronVerwijderd
+      ? <AtelierDetail item={actie.item} parts={[]} actions={null} documentvel />
+      : <GskinMailDocument item={actie.item} /> });
   }
-  return <>{laag && createPortal(<svg className="tijdlijn-lijn" aria-hidden="true"><path ref={lijnRef} fill="none" /></svg>,laag)}
-  <section className="komend" aria-label="Wat in het vat zit.">
+  return <>{laag && createPortal(<svg className="tijdlijn-lijn" data-mail-open={mailOpen} aria-hidden="true"><path ref={lijnRef} fill="none" /></svg>,laag)}
+  <section className="komend" data-mail-open={mailOpen} inert={mailOpen} aria-label="Wat in het vat zit.">
     <header>
       <h2 className="komend-titel-weg">Wat in het <span className="komend-vat">vat</span> zit<span>.</span></h2>
     </header>

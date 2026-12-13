@@ -12,7 +12,8 @@ import { createLibrary, Renderer } from "@openuidev/react-lang";
 import { contentComponents, call } from "./AtelierContent";
 import { leesSelectie, mediaSelectie } from "@/lib/agent/media";
 import { mediaProfielSchema, standaardMedia } from "@/lib/agent/mail-voorkeur";
-import { broncacheDuur, broncacheSleutel, leesBroncache, schrijfBroncache, wisBroncache } from "@/lib/broncache";
+import { broncacheDuur, broncacheSleutel, leesBroncache, leesNieuwsGeschiedenis,
+  onthoudGelezenNieuws, schrijfBroncache, wisBroncache } from "@/lib/broncache";
 import type { Engine } from "@/lib/agent/lokaal-vooruitzicht";
 import type { NieuwsBlok } from "@/lib/nieuwsartikel";
 import type { MailAssessment } from "@/lib/agent/types";
@@ -137,8 +138,9 @@ function FeedInhoud({artikel:a,engine,bewaard,opBewaren,documentvel}:{
       const nieuw = await opBewaren(Boolean(isBewaard));
       if (typeof nieuw === "boolean") zetOpgeslagen(nieuw);
     }} aria-pressed={isBewaard}>{isBewaard ? "Bewaard ✓" : "Bewaren"}</button>;
+  if (a.youtube) return <Video id={a.youtube} titel={a.titel} kanaal={a.bron} bewaaractie={bewaarknop} />;
   return <>
-    {a.youtube ? <Video id={a.youtube} titel={a.titel} kanaal={a.bron}/> : <LeesArtikel engine={engine} artikel={a}/>}
+    <LeesArtikel engine={engine} artikel={a}/>
     {a.media && (a.soort==="audio" ? <audio className="w-full" controls preload="none" src={a.media}/> : <video className="w-full" controls playsInline preload="none" src={a.media}/>)}
     {documentvel && bewaarknop ? <footer className="gskin2-document-acties">{bewaarknop}</footer> : bewaarknop}
   </>;
@@ -196,6 +198,7 @@ export function BronLijst({tab,nieuws,kaart,engine,modus}:{engine:Engine;tab:Bro
   // Media heeft twee volgordes: Standaard mengt, Focus zet interesses voorop.
   // De keuze zelf leeft in GskinContext, zodat de tabjes boven de kolom zweven.
   const sleutel=broncacheSleutel(tab,account?.email,modus);
+  const leesSleutel=tab === "Nieuws" ? sleutel : "";
   const [artikelen,zet]=useState<Artikel[]>(()=>leesBroncache(sleutel)?.items??[]);
   const inhoud=useRef(artikelen);
   const zichtbareSleutel=useRef(sleutel);
@@ -205,10 +208,11 @@ export function BronLijst({tab,nieuws,kaart,engine,modus}:{engine:Engine;tab:Bro
   const [heeftX,zetHeeftX]=useState(false);
   const [posts,zetPosts]=useState<Artikel[]>([]);
   const [xBezig,zetXBezig]=useState(false);
-  // Eerder bekeken (verberg bij verversen) en nu bekeken (dim deze sessie).
+  // De kaart blijft gedimd in de huidige feed. De volgende selectie gebruikt
+  // zowel de lokale historie als de geschiedenis van het account.
   const [eerderGekeken,zetEerderGekeken]=useState<Set<string>>(new Set());
-  const [bekeken,zetBekeken]=useState<Set<string>>(new Set());
-  const sessieBekeken=useRef(new Set<string>());
+  const [bekeken,zetBekeken]=useState<Set<string>>(() => leesNieuwsGeschiedenis(leesSleutel));
+  const sessieBekeken=useRef(new Set(bekeken));
   // Bewaarde media (video's en artikelen) voor de centrale opslag.
   const [bewaard,zetBewaard]=useState<Set<string>>(new Set());
   async function wisselBewaard(a: Artikel, lokaalBewaard?: boolean) {
@@ -232,14 +236,18 @@ export function BronLijst({tab,nieuws,kaart,engine,modus}:{engine:Engine;tab:Bro
     const c=new AbortController();
     fetch("/api/media/gekeken",{cache:"no-store",signal:c.signal})
       .then(r=>r.ok?r.json():null)
-      .then(d=>{if(!c.signal.aborted && Array.isArray(d?.ids)) zetEerderGekeken(new Set(d.ids))})
+      .then(d=>{
+        if(c.signal.aborted || !Array.isArray(d?.ids)) return;
+        onthoudGelezenNieuws(leesSleutel,d.ids);
+        zetEerderGekeken(vorig => new Set([...vorig, ...d.ids]));
+      })
       .catch(()=>undefined);
     fetch("/api/media/bewaard",{cache:"no-store",signal:c.signal})
       .then(r=>r.ok?r.json():null)
       .then(d=>{if(!c.signal.aborted && Array.isArray(d?.items)) zetBewaard(new Set(d.items.map((it:{id:string})=>it.id)))})
       .catch(()=>undefined);
     return ()=>c.abort();
-  },[tab]);
+  },[tab,account?.email,leesSleutel]);
   async function haalX(){
     zetXBezig(true);
     try {
@@ -288,11 +296,15 @@ export function BronLijst({tab,nieuws,kaart,engine,modus}:{engine:Engine;tab:Bro
         publiceer(data);
         return;
       }
-      // Pas de leesgeschiedenis toe op de nieuwe selectie. De vorige blijft staan.
-      const antwoordBekeken=await fetch("/api/media/gekeken",{cache:"no-store",signal:c.signal});
-      if(!antwoordBekeken.ok) throw Error();
-      const {ids}=await antwoordBekeken.json() as {ids:string[]};
-      const bekend=new Set(ids);
+      // Lokale markeringen tellen meteen mee, ook wanneer de server ze nog niet heeft opgeslagen.
+      const geschiedenis=await fetch("/api/media/gekeken",{cache:"no-store",signal:c.signal})
+        .then(r=>r.ok?r.json():null).catch(()=>null);
+      const bekend=leesNieuwsGeschiedenis(sleutel);
+      if (Array.isArray(geschiedenis?.ids)) {
+        for (const id of geschiedenis.ids) bekend.add(id);
+        if (!c.signal.aborted) onthoudGelezenNieuws(sleutel,geschiedenis.ids);
+      }
+      if (!c.signal.aborted) zetEerderGekeken(vorig => new Set([...vorig, ...bekend]));
       const ongelezen=(a:Artikel)=>!bekend.has(berichtId(a)) && !sessieBekeken.current.has(berichtId(a));
       const cacheItems:Artikel[]=Array.isArray(cache?.items)?cache.items:[];
       if(c.signal.aborted) return;
@@ -356,10 +368,12 @@ export function BronLijst({tab,nieuws,kaart,engine,modus}:{engine:Engine;tab:Bro
   // gebruiker zelf met archiveren/snoozen en mogen nooit automatisch vervallen.
   const feedIds=new Set(artikelen.map(berichtId));
   function markeerBekeken(id:string) {
+    if (sessieBekeken.current.has(id)) return;
     sessieBekeken.current.add(id);
+    if (tab === "Nieuws") onthoudGelezenNieuws(sleutel,[id]);
     zetBekeken(huidig=>new Set(huidig).add(id));
     void fetch("/api/media/gekeken",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({id})}).catch(()=>undefined);
+      body:JSON.stringify({id}),keepalive:true}).catch(()=>undefined);
   }
   function wissel(id:string) {
     // Pas bij dichtklappen geldt een artikel/video als bekeken: grijze
@@ -411,7 +425,8 @@ export function BronLijst({tab,nieuws,kaart,engine,modus}:{engine:Engine;tab:Bro
   const zichtbaar=aantal+(tab==="Nieuws"?nieuws.length:0);
   return <>
     <ul ref={lijst}><AnimatePresence initial={false}>
-      {zichtbareVolgorde.slice(0,zichtbaar).map(([id,r],i)=><motion.li data-bericht={id} key={id} className={bekeken.has(id)?"is-bekeken":undefined}
+      {zichtbareVolgorde.slice(0,zichtbaar).map(([id,r],i)=><motion.li data-bericht={id} key={id}
+        className={feedIds.has(id) && (bekeken.has(id) || (tab === "Nieuws" && eerderGekeken.has(id))) ? "is-bekeken" : undefined}
         initial={i<6 ? {opacity:0,y:-18,height:0}:false}
         animate={{opacity:1,y:0,height:"auto"}} transition={{duration:.28,delay:Math.min(i,5)*.035}}
         style={{overflow:"clip"}}>{r}</motion.li>)}

@@ -4,6 +4,7 @@ import { buildAssessment, groupByConversation } from "../agent/build";
 import { leesMailGeheugen } from "../agent/mail-geheugen";
 import { classifyConversation } from "../agent/classify";
 import { controleerKaarten } from "../agent/kwaliteit";
+import { magIncassoArchiveren } from "../agent/incasso";
 import { loadAgentConfig, type ProviderId } from "../agent/config";
 import {
   corrigeerTegenstrijdigheden,
@@ -333,10 +334,10 @@ export async function triageStep(userId: string, ownerEmail?: string | null): Pr
 /** One unit of work for the client runner: import a batch, then triage a batch. */
 
 /**
- * Order-status en betaalbevestigingen zijn nieuws van de dag: die worden in
- * Gmail én in de app gearchiveerd, zodat beide hetzelfde laten zien.
+ * Verwerkte orderstatus, betaalbevestigingen en geplande afschrijvingen
+ * gaan uit de inbox. De opgeslagen gegevens blijven bij Up to date beschikbaar.
  */
-async function archiveProcessedOrders(userId: string, refreshToken: string): Promise<number> {
+async function archiveProcessedUpdates(userId: string, refreshToken: string): Promise<number> {
   const assessments = await readAssessments();
   const candidates = assessments.filter(
     (item) =>
@@ -347,6 +348,7 @@ async function archiveProcessedOrders(userId: string, refreshToken: string): Pro
       !item.unsubscribe &&
       item.category !== "newsletter" &&
       ((Boolean(item.shipment || item.payment) && item.classification === "info") ||
+        magIncassoArchiveren(item) ||
         // Een aankoopbewijs is verwerkt zodra het in Bestellingen staat; alleen
         // iets dat nog aandacht vraagt blijft in de inbox.
         (Boolean(item.purchase) &&
@@ -361,7 +363,9 @@ async function archiveProcessedOrders(userId: string, refreshToken: string): Pro
 
   for (const item of candidates) {
     const ids = stored.filter((row) => row.thread_id === item.conversationId).map((row) => row.message_id);
-    const targets = ids.length > 0 ? ids : item.sourceMessageId ? [item.sourceMessageId] : [];
+    const targets = item.incasso || ids.length === 0
+      ? item.sourceMessageId ? [item.sourceMessageId] : []
+      : ids;
     if (targets.length === 0) continue;
 
     // Eerst als gelezen markeren, dan pas archiveren, zodat er geen ongelezen
@@ -660,8 +664,7 @@ export async function syncStep(
     await healCounterparty(userId, heelToken.access_token, ownerEmail).catch(() => 0);
   }
 
-  // Order mail whose status is now stored goes to the archive by itself.
-  const autoArchived = await archiveProcessedOrders(userId, refreshToken).catch(() => 0);
+  const autoArchived = await archiveProcessedUpdates(userId, refreshToken).catch(() => 0);
 
   return {
     ok: !error,

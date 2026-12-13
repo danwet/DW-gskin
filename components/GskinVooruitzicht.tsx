@@ -12,7 +12,7 @@ import { atelierActietitel, Panel } from "./AtelierList";
 import { useInbox } from "./AgentInbox";
 import { useApp } from "./AppProvider";
 import type { Task } from "@/lib/tasks/types";
-import { dagContext, nieuwsItems, dagBriefing } from "@/lib/agent/dagbriefing";
+import { dagContext, dagMededelingen, nieuwsItems, dagBriefing } from "@/lib/agent/dagbriefing";
 import { overigeMailgroepen } from "@/lib/agent/overig";
 import { leesKandidaten, momentEpoch, type LeesKandidaat } from "@/lib/agent/lezen";
 import type { Kijkmodus } from "@/lib/youtube-leren";
@@ -113,7 +113,7 @@ function Actiegroep({ groep }: { groep: Aandachtspunt[] }) {
   </div>;
 }
 
-const cacheNaam = "gskin2-dag-v9";
+const cacheNaam = "gskin2-dag-v10";
 type Herkomst = "sessie" | "gedeeld" | "lokaal" | "wolk";
 type Antwoord = LokaalAntwoord & { uitCache: boolean; herkomst: Herkomst };
 const lopend = new Map<string, Promise<Antwoord>>();
@@ -196,13 +196,12 @@ async function leesOfGenereer(sleutel: string, invoer: string, engine: Engine, g
 export function useVooruitzicht(punten: Aandachtspunt[], reden: string | undefined, profiel: Voorkeurenprofiel | null, klok: number, engine: Engine, taken: Task[], items: MailAssessment[]) {
   const { brief } = useApp();
   const dashboard = useMemo(() => dagContext(brief.events, brief.tomorrowEvents ?? [], taken, items, klok), [brief, taken, items, klok]);
-  // "Even lezen" hoort niet in de modelinvoer: de briefing voegt die zin zelf
-  // toe, zodat het model hem niet dubbel kan noemen.
-  const invoer = useMemo(() => {
-    const { lezen: _lezen, ...zonderLezen } = dashboard;
-    return JSON.stringify({ ...JSON.parse(modelInvoer(punten, new Date(klok), profiel)), dashboard: zonderLezen });
-  }, [punten, klok, profiel, dashboard]);
-  const sleutel = !reden && (punten.length || dashboard.vandaag.length || dashboard.morgen.length || dashboard.nieuws.length || dashboard.bezorging.length) ? JSON.stringify([
+  // Het model sorteert Klaargezet. De ballon gebruikt de agenda en bezorgingen lokaal.
+  const invoer = useMemo(() => JSON.stringify({
+    ...JSON.parse(modelInvoer(punten, new Date(klok), profiel)),
+    dashboard: { vandaag: [], morgen: [], nieuws: [], bezorging: [] },
+  }), [punten, klok, profiel]);
+  const sleutel = !reden && punten.length ? JSON.stringify([
     engine, profiel, invoer, punten.map(({ item }) => [item.conversationId, item.sourceMessageId, item.invoice?.paymentStatus]),
   ]) : "";
   const [antwoord, zetAntwoord] = useState<{ sleutel: string; resultaat: Antwoord } | null>(null);
@@ -225,24 +224,55 @@ export function useVooruitzicht(punten: Aandachtspunt[], reden: string | undefin
   const lokaal = resultaat?.waarde != null && dagBriefing(punten, dashboard, new Date(klok), resultaat.waarde);
   return {
     plan: lokaal || dagBriefing(punten, dashboard, new Date(klok)),
+    dashboard,
     route: lokaal ? resultaat.herkomst === "gedeeld" ? "gedeeld" : resultaat.uitCache ? "cache" : "lokaal" : "terugval",
     reden: lokaal ? undefined : resultaat?.reden ?? (resultaat ? "Modeluitvoer voldeed niet aan de briefingregels" :
       reden ?? (sleutel ? "Lokale briefing wordt opgehaald" : "Geen aandachtspunten")),
   };
 }
 
-const BRIEF_WEG = "gskin2-brief-weg";
+type BriefingGeheugen = { gezien: string[]; dag?: string; overgeslagen: string[] };
 
-/** Samenvattingsballon met een sluitkruisje; komt terug zodra de tekst wijzigt,
- *  maar toont dan alléén de nieuwe zinnen (wat je nog niet wegklikte). */
-function BriefBubble({ tekst }: { tekst: string }) {
-  const [weg, zetWeg] = useState<string | null>(() => {
-    try { return localStorage.getItem(BRIEF_WEG); } catch { return null; }
+function leesBriefingGeheugen(sleutel: string): BriefingGeheugen {
+  try {
+    const data = JSON.parse(localStorage.getItem(sleutel) ?? "null");
+    if (data && Array.isArray(data.gezien) && Array.isArray(data.overgeslagen)) return data;
+  } catch { /* Opslag kan uitgeschakeld zijn. */ }
+  return { gezien: [], overgeslagen: [] };
+}
+
+function BriefBubble({ punten, dashboard, klok, account }: {
+  punten: Aandachtspunt[]; dashboard: ReturnType<typeof dagContext>; klok: number; account: string;
+}) {
+  const sleutel = "gskin2-briefing-gezien:" + account.trim().toLowerCase();
+  const [geheugen, zetGeheugen] = useState(() => leesBriefingGeheugen(sleutel));
+  const [oudeMelding] = useState<{ dag: string; tekst: string } | null>(() => {
+    try {
+      const vorigeSleutel = "gskin2-brief-weg";
+      const tekst = localStorage.getItem(vorigeSleutel);
+      if (tekst) return { dag: dashboard.dag, tekst };
+      return JSON.parse(localStorage.getItem(sleutel + ":vorige") ?? "null");
+    } catch { return null; }
   });
   const ballonRef = useRef<HTMLDivElement>(null);
-  // Zinnen die nog niet in de weggeklikte brief stonden.
-  const zinnen = weg ? tekst.split(/(?<=[.!?])\s+/).filter(zin => !weg.includes(zin.trim())) : [tekst];
-  const nieuw = weg === tekst ? "" : zinnen.join(" ").trim();
+  useEffect(() => {
+    if (oudeMelding) {
+      try {
+        localStorage.setItem(sleutel + ":vorige", JSON.stringify(oudeMelding));
+        localStorage.removeItem("gskin2-brief-weg");
+      } catch {}
+    }
+    const lees = (event: StorageEvent) => {
+      if (event.key === sleutel) zetGeheugen(leesBriefingGeheugen(sleutel));
+    };
+    window.addEventListener("storage", lees);
+    return () => window.removeEventListener("storage", lees);
+  }, [sleutel, oudeMelding]);
+  const bekendeSleutels = new Set([...geheugen.gezien, ...(geheugen.dag === dashboard.dag ? geheugen.overgeslagen : [])]);
+  const aanbod = dagMededelingen(punten, dashboard, new Date(klok), bekendeSleutels);
+  const oudeZinnen = oudeMelding?.dag === dashboard.dag ? oudeMelding.tekst.split(/(?<=[.!?])\s+/) : [];
+  const getoond = aanbod.filter(m => !oudeZinnen.includes(m.tekst.split(/(?<=[.!?])\s+/)[0])).slice(0, 2);
+  const nieuw = getoond.map(m => m.tekst).join(" ");
   useLayoutEffect(() => {
     const ballon = ballonRef.current;
     const midden = ballon?.closest<HTMLElement>(".gskin2-midden");
@@ -265,15 +295,27 @@ function BriefBubble({ tekst }: { tekst: string }) {
   if (!nieuw) return null;
   return <div ref={ballonRef} className="gskin2-briefing">
     <button type="button" className="gskin2-briefing-weg focus-ring"
-      onClick={() => { zetWeg(tekst); try { localStorage.setItem(BRIEF_WEG, tekst); } catch {} }}>
+      onClick={() => {
+        const bewaard = leesBriefingGeheugen(sleutel);
+        const gezien = [...new Set([...bewaard.gezien, ...geheugen.gezien, ...getoond.flatMap(m => m.sleutels)])].slice(-250);
+        // De rest blijft op het dashboard. Het wegklikken hoort geen tweede
+        // reeks meldingen te starten. Een nieuwe wijziging krijgt een eigen sleutel.
+        const eerderOvergeslagen = bewaard.dag === dashboard.dag ? bewaard.overgeslagen : [];
+        const overgeslagen = [...new Set([...eerderOvergeslagen, ...bekendeSleutels, ...aanbod.flatMap(m => m.sleutels)])]
+          .filter(id => !gezien.includes(id));
+        const volgend = { dag: dashboard.dag, gezien, overgeslagen };
+        zetGeheugen(volgend);
+        try { localStorage.setItem(sleutel, JSON.stringify(volgend)); } catch {}
+      }}>
       {nieuw}<span className="sr-only"> Samenvatting sluiten</span><span className="gskin2-briefing-kruis" aria-hidden="true">×</span>
     </button>
   </div>;
 }
 
-export function GskinVooruitzicht({ punten, plan, profiel, loading, error, verouderd, items, klok }: {
+export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, error, verouderd, items, klok }: {
   punten: Aandachtspunt[];
   plan: ReturnType<typeof dagBriefing>;
+  dashboard: ReturnType<typeof dagContext>;
   profiel: Voorkeurenprofiel | null;
   loading: boolean;
   error?: string | null;
@@ -281,6 +323,7 @@ export function GskinVooruitzicht({ punten, plan, profiel, loading, error, verou
   items: MailAssessment[];
   klok: number;
 }) {
+  const { account } = useApp();
   // Secties op volgorde van tijd: wat nú het dichtstbij is staat bovenaan.
   const puntTijd = (punt: Aandachtspunt) => punt.termijn
     ? Date.parse(punt.termijn)
@@ -329,7 +372,7 @@ export function GskinVooruitzicht({ punten, plan, profiel, loading, error, verou
       <p role="status">De inbox is niet beschikbaar. Daardoor kan Gskin geen actuele vooruitblik tonen.</p>
     ) : <>
       {verouderd && <p role="status" className="gskin2-melding">De laatste mailgegevens zijn mogelijk verouderd.</p>}
-      <BriefBubble tekst={plan?.samenvatting ?? "Op dit moment vraagt niets je aandacht."} />
+      {account?.email && <BriefBubble key={account.email} account={account.email} dashboard={dashboard} punten={punten} klok={klok} />}
       {acties && (
         <h2 className="gskin2-klaargezet">Klaar<span className="gskin2-klaargezet-woord">gezet.</span></h2>
       )}
@@ -426,6 +469,16 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
   gedimd: boolean; items: MailAssessment[]; elders: MailAssessment[]; declareItems: MailAssessment[]; klok: number;
 }) {
   const [tab, zetTab] = useState<string>("Thuis");
+  const macApp = typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop");
+  const [mediaBezocht, zetMediaBezocht] = useState(false);
+  const [bewaardBezocht, zetBewaardBezocht] = useState(false);
+  function kiesTab(naam: string) {
+    if (naam === tab) return;
+    window.dispatchEvent(new CustomEvent("gskin2:video-popout"));
+    if (macApp && naam === "Media") zetMediaBezocht(true);
+    if (macApp && naam === "Bewaard") zetBewaardBezocht(true);
+    zetTab(naam);
+  }
   // De volgorde van Media (YouTube/Focus) hoort boven de kolom te zweven,
   // daarom woont de keuze hier en niet in BronLijst. YouTube is de stand bij de
   // eerste keer; daarna onthoudt de browser de gekozen volgorde.
@@ -468,23 +521,13 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
     <section className="gskin2-context" aria-label="Thuis, Media, Nieuws, Overig, Bewaard en Declareren">
       <nav ref={navRef} className="atelier-tabs gskin2-context-tabs" aria-label="Context">
         {contextTabs.map(naam => <button key={naam} type="button" aria-pressed={tab === naam}
-          onClick={() => {
-            // Een spelende video popt uit voordat de lijst van tab wisselt.
-            if (naam !== tab) window.dispatchEvent(new CustomEvent("gskin2:video-popout"));
-            zetTab(naam);
-          }}>{naam}</button>)}
+          onClick={() => kiesTab(naam)}>{naam}</button>)}
         <button type="button" aria-pressed={tab === "Bewaard"} aria-label="Bewaard" title="Bewaard"
-          className="gskin2-context-tab-icoon focus-ring" onClick={() => {
-            if ("Bewaard" !== tab) window.dispatchEvent(new CustomEvent("gskin2:video-popout"));
-            zetTab("Bewaard");
-          }}>
+          className="gskin2-context-tab-icoon focus-ring" onClick={() => kiesTab("Bewaard")}>
           <Archive size={19} strokeWidth={1.7} aria-hidden />
         </button>
         <button type="button" aria-pressed={tab === "Declareren"} aria-label="Declareren" title="Declareren"
-          className="gskin2-context-tab-icoon focus-ring" onClick={() => {
-            if ("Declareren" !== tab) window.dispatchEvent(new CustomEvent("gskin2:video-popout"));
-            zetTab("Declareren");
-          }}>
+          className="gskin2-context-tab-icoon focus-ring" onClick={() => kiesTab("Declareren")}>
           <Euro size={19} strokeWidth={1.7} aria-hidden />
         </button>
       </nav>
@@ -496,10 +539,18 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
       </div>}
       <div className="gskin2-context-inhoud" inert={gedimd}>
         {tab === "Thuis" && <ThuisPaneel/>}
-        {(tab === "Media" || tab === "Nieuws") && <BronLijst engine={settings.lokaleEngine} key={tab+account?.email} tab={tab} nieuws={nieuws} modus={modus}
+        {/* PiP is eigendom van de bestaande WKWebView-video. Laat het frame
+            tijdens het wisselen van dashboardtab daarom gemonteerd op de Mac. */}
+        {(tab === "Media" || mediaBezocht) && <div hidden={tab !== "Media"}>
+          <BronLijst engine={settings.lokaleEngine} key={account?.email} tab="Media" nieuws={nieuws} modus={modus}
+            kaart={(item,open,wissel)=><Uitklapper item={item} nieuws inline={{open,wissel}} />} />
+        </div>}
+        {tab === "Nieuws" && <BronLijst engine={settings.lokaleEngine} key={account?.email} tab="Nieuws" nieuws={nieuws} modus={modus}
           kaart={(item,open,wissel)=><Uitklapper item={item} nieuws inline={{open,wissel}} />}/>}
         {tab === "Overig" && <Overig items={items} elders={elders} klok={klok} />}
-        {tab === "Bewaard" && <Bewaard items={items} engine={settings.lokaleEngine} />}
+        {(tab === "Bewaard" || bewaardBezocht) && <div hidden={tab !== "Bewaard"}>
+          <Bewaard items={items} engine={settings.lokaleEngine} />
+        </div>}
         {tab === "Declareren" && <Declareren items={declareItems} />}
       </div>
     </section>

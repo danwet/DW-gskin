@@ -8,8 +8,8 @@ import { loadAgentConfig } from "@/lib/agent/config";
 export const dynamic = "force-dynamic";
 
 /**
- * De briefing die de lokale AI op de Mac heeft gemaakt, zodat andere apparaten
- * (zoals de telefoon) dezelfde tekst kunnen tonen zonder lokale engine.
+ * De modelselectie voor Klaargezet, zodat andere apparaten die ook zonder
+ * lokale engine kunnen gebruiken.
  */
 const opgeslagen = z.object({
   dag: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

@@ -9,7 +9,7 @@ npm ci
 npm run desktop:build
 ```
 
-Open `src-tauri/target/aarch64-apple-darwin/release/bundle/macos/Gskin.app` in Finder. De app kan naar Apps worden gesleept of in het Dock worden gehouden. Deze build gebruikt een lokale ad-hoc-handtekening. Distributie naar andere Macs vraagt een aparte Developer ID-release.
+Het buildcommando installeert de gecontroleerde bundel in `/Applications/Gskin.app`. Open die app vanuit Finder of voeg hem toe aan het Dock. Sluit een nog draaiende versie af met ⌘Q voordat je de nieuwe versie opent. Deze build gebruikt een lokale ad-hoc-handtekening. Distributie naar andere Macs vraagt een aparte Developer ID-release.
 
 ## Wat wordt waar uitgevoerd?
 

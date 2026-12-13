@@ -2155,11 +2155,11 @@ button.menubalk-tab {
 .atelier-docx-preview td {padding:4px 8px;border:1px solid var(--atelier-line)}
 .atelier-docx-preview tr:nth-child(even) {background:color-mix(in srgb,var(--atelier-accent) 6%,transparent)}
 .atelier-docx-preview a {color:var(--atelier-accent);text-decoration:underline}
-.atelier-actions details {margin-left:auto}
+.atelier-actions details {margin-left:auto;max-width:100%;min-width:0}
 /* Eenmaal open verdwijnt "Meer" zelf: de extra knoppen schuiven op dezelfde
    regel als de gewone knoppen, rechts uitgelijnd. */
-.atelier-actions details[open] {display:flex;align-items:center;gap:6px;margin-left:auto}
 .atelier-actions details[open] summary {display:none}
+.atelier-meer-acties {display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px}
 .atelier-declare-vraag {align-items:center}
 .atelier-declare-tekst {margin-right:4px;font:600 13px/1.3 "Avenir Next","Segoe UI",sans-serif;color:var(--ink)}
 .dark .atelier-declare-tekst {color:#ebebf4}
@@ -2932,13 +2932,13 @@ button.menubalk-tab {
   .gskin2-midden-kop button[aria-expanded=true] {left:-40px}
   .gskin2-midden-kop button svg + svg {margin-left:-3px}
   .gskin2-midden>.gskin2-midden-kop {margin-block-end:0}
-  .gskin2-vooruitzicht {--briefing-ruimte:24px;flex:1;display:flex;flex-direction:column;overflow:visible;transition:opacity .2s;position:relative}
+  .gskin2-vooruitzicht {--briefing-ruimte:24px;flex:1;display:flex;flex-direction:column;overflow:visible;position:relative}
   .gskin2-daginhoud {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;
-    padding-inline:2px;scrollbar-width:none}
+    padding-inline:2px;scrollbar-width:none;transition:opacity .2s}
   .gskin2-daginhoud::-webkit-scrollbar {display:none}
   .gskin2-daginhoud::after {content:"";display:block;height:var(--briefing-ruimte)}
   .gskin2-vooruitzicht:has(.komend) .gskin2-daginhoud::after {height:calc(var(--briefing-ruimte) + 30%)}
-  .gskin2-vooruitzicht[inert] {opacity:0}
+  .gskin2-daginhoud[inert] {opacity:0}
   .gskin2-briefing {
     position:absolute;top:21px;left:50px;right:-30px;z-index:3;margin:0;
     transform:translateY(calc(-100% + var(--briefing-correctie,0px))) scale(.8);transform-origin:33px 100%;
@@ -2985,7 +2985,7 @@ button.menubalk-tab {
   .gskin2-regel .atelier-actions :is(a,button) {min-height:26px;padding:4px 8px;font-size:12px}
   .gskin2-regel figure {margin-top:10px}
   /* Geef de animatie rechts extra ruimte en houd de inbox op kolombreedte. */
-  .gskin2-inbox-venster {--inbox-uitloop:45px;display:block;position:absolute;inset:0 calc(-1 * var(--inbox-uitloop)) 0 0;z-index:1;overflow:clip;pointer-events:none}
+  .gskin2-inbox-venster {--inbox-uitloop:45px;display:block;position:absolute;inset:0 calc(-1 * var(--inbox-uitloop)) 0 0;z-index:4;overflow:clip;pointer-events:none}
   .gskin2-inbox {display:flex;flex-direction:column;position:absolute;inset:0 var(--inbox-uitloop) 0 0;min-width:0;
     transform:translateX(100%);visibility:hidden;transition:transform .2s linear,visibility 0s .2s}
   .gskin2-inbox[data-open=true] {transform:translateX(0);visibility:visible;transition-delay:0s;pointer-events:auto}
@@ -3001,7 +3001,7 @@ button.menubalk-tab {
   }
 }
 @media (prefers-reduced-motion:reduce) {
-  .gskin2-inbox,.gskin2-context-inhoud,.gskin2-vooruitzicht,.gskin2-midden-kop h2,.gskin2-midden-kop button {transition:none}
+  .gskin2-inbox,.gskin2-context-inhoud,.gskin2-daginhoud,.gskin2-midden-kop h2,.gskin2-midden-kop button {transition:none}
 }
 
 @media (min-width:768px) and (max-width:1023px) {
@@ -3026,6 +3026,8 @@ button.menubalk-tab {
     .komend {padding-block:8px 12px}
   }
   .tijdlijn-lijn {position:fixed;inset:0;width:100%;height:100%;z-index:20;pointer-events:none}
+  .tijdlijn-lijn[data-mail-open=true] {z-index:10}
+  .komend[data-mail-open=true] {filter:blur(4px)}
   .komend>header {display:flex;align-items:center;justify-content:space-between}
   /* De titel "Wat in het vat zit." is verborgen, maar houdt zijn ruimte zodat
      de tijdlijn even groot blijft. */

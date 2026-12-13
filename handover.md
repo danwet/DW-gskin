@@ -8,6 +8,34 @@ Na **elke** bewerking wordt dit bestand bijgewerkt met wat er is veranderd, zoda
 
 ### Wijzigingen na het schrijven van deze overdracht
 
+- **Tijdlijn blijft staan onder het mailpaneel**. De kaarten en datumstippen vervagen bij het openen van het paneel. De horizontale lijn en de verticale aansluiting rechts blijven scherp. De mailuitklap ligt boven de tijdlijn.
+
+- **Incassogegevens blijven na mailopruiming**. Een geplande incasso blijft 24 uur na verwerking in Up to date en tot en met de incassodag op de tijdlijn. Bij verwijderen bewaart de bestaande administratie alleen de benodigde factuurgegevens. Oudere verwijderingen kunnen uit bewaarde factuurfeiten of de laatste herstelactie worden aangevuld.
+
+- **Ruimte tussen knoppen onder Meer**. De extra e-mailacties staan in een flexrij met 6 px tussenruimte en lopen op smalle detailpanelen door op de volgende regel.
+
+- **Mac-vensterknoppen 5 px naar rechts en omlaag**. De native knoppen, ruststippen en hoverzone staan samen op de nieuwe positie.
+
+- **Mac-build alleen op verzoek**. Lokale codewijzigingen leiden niet automatisch tot een nieuwe Mac-build. Een gevraagde Mac-build blijft automatisch installeren in `/Applications`.
+
+- **YouTube-knop heet Pop-out ↗**. Op de Mac opent dezelfde knop de macOS-beeld-in-beeldweergave. Bewaren staat op dezelfde regel, rechts uitgelijnd met het videovak.
+
+- **Gelezen RSS-artikelen blijven grijs bij tabwissels**. Nieuws bewaart de leesstatus lokaal per account en gebruikt daarnaast de bestaande serverhistorie. Bij de volgende feedverversing worden gelezen artikelen uit de cache en uit de nieuwe selectie gefilterd. Nieuwsbrieven per e-mail volgen hun bestaande afhandeling.
+
+- **Weggewerkt staat standaard uit**. In de Mac-app wordt Toon/Verberg via de lokale bridge in macOS-voorkeuren bewaard. De keuze blijft bestaan als het webvenster bij een volgende build op een andere lokale poort draait.
+
+- **Vensterknoppen met subtiele rand**. In rust tonen de drie native knoppen een dun omlijnde cirkel met een transparante tint die mengt met het dashboardcanvas. De bestaande systeemkleuren verschijnen bij hover.
+
+- **Mac-pop-out gebruikt macOS-beeld-in-beeld**. De beveiligde lokale bridge vraagt WKWebView de bestaande YouTube-video los te maken. Media en Bewaard houden het videoframe gemonteerd bij wisselen van dashboardtab. Het rode afspeeldriehoekje volgt de spelerstatus, ook als het beeld los staat. De web-pop-out geeft die status door aan de dashboardkaart.
+
+- **Mac-build installeert in `/Applications`**. `npm run desktop:build` controleert de handtekening en installeert Gskin automatisch in `/Applications/Gskin.app`. De drie AppKit-knoppen zijn grijs tot de muis boven de knopgroep staat. De sleutelhangervraag wacht op de achtergrond, zodat het venster bij een nieuwe lokale handtekening al zichtbaar is.
+
+- **Korte briefing met geheugen**. De ballon gebruikt maximaal twee brongebonden mededelingen over relevante afspraken en mailacties, waarschuwingen of een echte bezorgupdate. Herdenkingsdata worden vóór selectie uitgefilterd. Afgevinkte bronidentiteiten worden lokaal per account onthouden. Het model bepaalt alleen de selectie voor Klaargezet.
+
+- **Geplande incasso wordt automatisch gearchiveerd**. De bestaande Gmail-sync archiveert verwerkte automatische incassoberichten met een bekende datum. De opgeslagen afschrijving blijft zichtbaar in Up to date en de tijdlijn zolang die nog gepland staat.
+
+- **Oplevercontrole**. De Apple Silicon-bundel staat onder `/Applications`. Een AppKit-venster toonde grijs, kleur bij hover en grijs na het verlaten. Een echte YouTube-testvideo speelde in systeembeeld-in-beeld door nadat het iframe verborgen werd. Met fictieve browsergegevens bleven weggeklikte mededelingen ook na herladen weg, verscheen een nieuwe bezorgupdate, bleef een gearchiveerde incasso op beide plekken zichtbaar en volgde het rode driehoekje de afspeelstatus. De live Gmail-sync is nog niet uitgerold.
+
 - **YouTube in het Mac-venster**. De WKWebView-navigatie laat HTTPS-embeds voor geldige YouTube-video-id's in het videovak laden. Gewone externe links gebruiken de systeembrowser. Bij afspelen kleurt alleen het driehoekje in de Media-kaart rood.
 
 - **Briefingballon blijft bereikbaar**. De hele ballon is een sluitknop. Bij lange tekst of een klein venster schuift de ballon onder de bovenste kniprand en kan de tekst binnen de ballon scrollen. De weggeklikte tekst wordt zoals voorheen onthouden.

@@ -1,4 +1,26 @@
 import type { MailAssessment } from "./types";
+import { meldtMislukteBetaling } from "./mail-voorkeur";
+import { dedupeInvoices, factuurSleutel } from "./factuur-samenvoegen";
+
+type Incassogegevens = {
+  datum: string;
+  verwerktOp: string;
+  ontvangenOp: string;
+  leverancier?: string;
+  factuurnummer?: string;
+  bedrag?: number;
+  valuta?: string;
+};
+
+/** Registratie voor Verwerkt, met bij een incasso alleen de benodigde factuurgegevens. */
+export type VerwijderdeMail = {
+  conversationId: string;
+  from: string;
+  subject: string;
+  shortSubject?: string;
+  at: string;
+  incasso?: Incassogegevens;
+};
 
 const MAANDEN = [
   "januari", "februari", "maart", "april", "mei", "juni",
@@ -35,7 +57,7 @@ export function incassoDatum(tekst: string): string | null {
 export function normaliseerIncasso(item: MailAssessment): MailAssessment {
   const bron = [item.invoice?.paymentAdvice ?? "", item.nextAction ?? "", item.subject ?? ""].join("\n");
   if (!meldtIncasso(bron)) return item;
-  const datum = incassoDatum(bron) ?? item.invoice?.dueDate ?? undefined;
+  const datum = item.incassoDate ?? incassoDatum(bron) ?? item.invoice?.dueDate ?? undefined;
   return {
     ...item,
     incasso: true,
@@ -47,4 +69,57 @@ export function normaliseerIncasso(item: MailAssessment): MailAssessment {
     tier: "mag",
     invoice: item.invoice ? { ...item.invoice, dueDate: datum ?? item.invoice.dueDate } : item.invoice,
   };
+}
+
+export function geplandeIncassodatum(item: MailAssessment) {
+  const datum = item.incassoDate || item.invoice?.dueDate;
+  if (item.incasso && item.invoice && datum && /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(datum) && Number.isFinite(Date.parse(datum)) &&
+    !item.paidAt && item.invoice.paymentStatus !== "paid_confirmed" &&
+    !item.paymentFailed && !meldtMislukteBetaling(item.subject, item.body)) {
+    return datum.includes("T") ? incassoKalenderdag(new Date(datum)) : datum;
+  }
+}
+
+export const incassoKalenderdag = (nu: Date) => nu.toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
+
+export function maakIncassogegevens(item: MailAssessment, verwerktOp: string): Incassogegevens | undefined {
+  const datum = geplandeIncassodatum(item);
+  if (!datum || !item.invoice) return;
+  return {
+    datum, verwerktOp: item.archivedAt ?? item.handledAt ?? verwerktOp, ontvangenOp: item.receivedAt,
+    leverancier: item.invoice.supplier, factuurnummer: item.invoice.invoiceNumber,
+    bedrag: item.invoice.amount, valuta: item.invoice.currency,
+  };
+}
+
+export function incassosUitVerwijderdeMails(verwijderd: VerwijderdeMail[], items: MailAssessment[]): MailAssessment[] {
+  const aanwezig = new Set(items.map(item => item.conversationId));
+  return verwijderd.flatMap(mail => {
+    const incasso = mail.incasso;
+    if (!incasso || aanwezig.has(mail.conversationId)) return [];
+    return [{
+      conversationId: mail.conversationId, from: mail.from, fromEmail: "", subject: mail.subject,
+      shortSubject: mail.shortSubject, sourceMessageId: "", updatedAt: mail.at, receivedAt: incasso.ontvangenOp,
+      archivedAt: incasso.verwerktOp, classification: "waiting" as const, nextAction: "Incasso", priorityReason: "Incasso gepland",
+      incasso: true, incassoDate: incasso.datum,
+      invoice: { supplier: incasso.leverancier, invoiceNumber: incasso.factuurnummer,
+        amount: incasso.bedrag, currency: incasso.valuta, dueDate: incasso.datum, paymentStatus: "unknown" as const },
+    }];
+  });
+}
+
+export function recenteIncassos(items: MailAssessment[], verwijderd: VerwijderdeMail[], nu: Date) {
+  const grens = nu.getTime() - 86_400_000;
+  const betaald = new Set(items.filter(item => item.paidAt || item.invoice?.paymentStatus === "paid_confirmed")
+    .map(factuurSleutel).filter(Boolean));
+  return dedupeInvoices([...items, ...incassosUitVerwijderdeMails(verwijderd, items)]).filter(item => {
+    const datum = geplandeIncassodatum(item);
+    const verwerkt = Date.parse(item.archivedAt ?? item.handledAt ?? item.receivedAt);
+    return datum && !betaald.has(factuurSleutel(item)) && verwerkt > grens && verwerkt <= nu.getTime();
+  }).sort((a, b) => Date.parse(b.archivedAt ?? b.handledAt ?? b.receivedAt) - Date.parse(a.archivedAt ?? a.handledAt ?? a.receivedAt));
+}
+
+export function magIncassoArchiveren(item: MailAssessment) {
+  return Boolean(geplandeIncassodatum(item) && item.classification === "waiting" && item.focusCorrectie !== "moet" &&
+    !item.savedAt && !item.handledAt && !item.handledByUser && !item.draftReply);
 }

@@ -3,7 +3,7 @@
  * Nederlands, maar carrier-mails (en oudere data) kunnen Engels bevatten.
  */
 const REGELS: [RegExp, string][] = [
-  [/ready for pickup|klaar om op te halen|afhaalpunt|afhaal/, "Klaar om op te halen"],
+  [/ready for pickup|klaar om (?:op|af) te halen|afhaalpunt|afhaal/, "Klaar om op te halen"],
   [/delivered|afgeleverd|bezorgd|geleverd/, "Afgeleverd"],
   [/picked up|opgehaald|collected|ingehaald/, "Opgehaald"],
   [/customs cleared|ingeklaard|cleared customs|douane|in clearing/, "Ingeklaard"],

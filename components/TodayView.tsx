@@ -187,7 +187,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
   const vooruitblikReden = !gskin2 || !desktop ? "Dashboardweergave niet actief" :
     inbox.error ? "Inbox onbereikbaar" : vooruitblikLaden ? "Inbox wordt geladen" :
     vooruitblikVerouderd ? "Inboxgegevens zijn verouderd" : !profiel ? "Voorkeuren nog niet geladen" : undefined;
-  const { plan } = useVooruitzicht(punten, vooruitblikReden, profiel, klok, settings.lokaleEngine,
+  const { plan, dashboard } = useVooruitzicht(punten, vooruitblikReden, profiel, klok, settings.lokaleEngine,
     dashboardTaken ?? geenTaken, inbox.items);
   const elders = useMemo(() => {
     if (!gskin2 || !desktop) return [];
@@ -351,7 +351,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
       <AgendaPanel voorOpenen={openVanuitZijbalk} />
       {/* Bestellingen: ook op desktop het hele blok weglaten als er niets
           onderweg is, in plaats van een lege sectie met "Bestel maar". */}
-      <ShipmentsPanel items={inbox.items} leegVerbergen openVanuitZijbalk={openVanuitZijbalk} />
+      <ShipmentsPanel items={inbox.items} verwijderd={inbox.verwijderdeMails} leegVerbergen openVanuitZijbalk={openVanuitZijbalk} />
       <DaySummary
         items={inbox.items}
         verwijderd={inbox.verwijderdeMails ?? []}
@@ -646,12 +646,13 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
                   {mailOpen && <ArrowRight size={13} strokeWidth={1.7} aria-hidden="true" />}
                 </button>
               </div>
-              {desktop && <div className="gskin2-vooruitzicht" inert={mailOpen} aria-hidden={mailOpen || undefined}>
+              {desktop && <div className="gskin2-vooruitzicht">
                 <div ref={documentBestemming} className="gskin2-document-bestemming" aria-hidden="true" />
-                <div className="gskin2-daginhoud">
+                <div className="gskin2-daginhoud" inert={mailOpen} aria-hidden={mailOpen || undefined}>
                 <GskinVooruitzicht
                   punten={punten}
                   plan={plan}
+                  dashboard={dashboard}
                   profiel={profiel}
                   loading={vooruitblikLaden}
                   error={inbox.error}
@@ -660,7 +661,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
                   klok={klok}
                 />
                 </div>
-                <KomendeActies klok={klok}/>
+                <KomendeActies klok={klok} mailOpen={mailOpen}/>
               </div>}
               <div className="gskin2-inbox-venster">
                 <div id="gskin2-inbox" ref={mailPaneel} className="gskin2-inbox" data-open={mailOpen}

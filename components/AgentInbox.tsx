@@ -18,6 +18,7 @@ import { focusLabelFor } from "@/lib/agent/focus-tab";
 import { BetaalVelden } from "./BetaalVelden";
 import { orderNewestFirst, urgencyFor, type UrgencyTone } from "@/lib/agent/urgency";
 import type { AgentMeta, MailAssessment } from "@/lib/agent/types";
+import { maakIncassogegevens, type VerwijderdeMail } from "@/lib/agent/incasso";
 import { notificationPermission, showMailNotification, wantedOnThisDevice } from "@/lib/desktop-notify";
 import { Avatar, Card, CardHeading } from "./ui";
 import { useApp } from "./AppProvider";
@@ -56,14 +57,6 @@ type InboxPayload = {
   /** Mails die je zelf verwijderde: alleen een regel, geen inhoud meer. */
   verwijderd?: VerwijderdeMail[];
   error?: string | null;
-};
-
-type VerwijderdeMail = {
-  conversationId: string;
-  from: string;
-  subject: string;
-  shortSubject?: string;
-  at: string;
 };
 
 export type InboxFilter = "active" | "info" | "all";
@@ -271,7 +264,14 @@ function useInboxState() {
       const nu = Date.now();
       pasToe(data.items);
       setPending(data.pending ?? []);
-      setVerwijderdeMails(data.verwijderd ?? []);
+      setVerwijderdeMails(huidig => {
+        const regels = data.verwijderd ?? [];
+        const bekend = new Set(regels.map(regel => regel.conversationId));
+        return [...regels, ...huidig.filter(regel => {
+          const weg = onderdrukt.current.get(regel.conversationId);
+          return weg?.actie === "trash" && nu - weg.at <= ONDERDRUK_MS && !bekend.has(regel.conversationId);
+        })];
+      });
       setProgress(data.progress ?? null);
       setGmail(data.gmail ?? null);
       setUndoable(Boolean(data.undoable));
@@ -545,6 +545,12 @@ function useInboxState() {
     // Alleen echt verwijderen komt in de verwijderlijst; archiveren is
     // afhandelen en hoort onder Verwerkt, niet als "verwijderd".
     if (weg && actie === "trash") {
+      const at = new Date().toISOString();
+      const incasso = maakIncassogegevens(weg, at);
+      if (incasso) setVerwijderdeMails(huidig => [
+        { conversationId, from: weg.from, subject: weg.subject, shortSubject: weg.shortSubject, at, incasso },
+        ...huidig.filter(regel => regel.conversationId !== conversationId),
+      ]);
       setVerwijderd((huidig) => {
         const volgende = [
           ...huidig.filter((regel) => regel.conversationId !== conversationId),
@@ -572,8 +578,11 @@ function useInboxState() {
   /** Terugzetten als een actie op de server mislukt: kaart weer in de lijst. */
   const herstelItem = useCallback((item: MailAssessment) => {
     onderdrukt.current.delete(item.conversationId);
+    setVerwijderdeMails(huidig => huidig.filter(regel => regel.conversationId !== item.conversationId));
     setItems((current) =>
-      current.some((entry) => entry.conversationId === item.conversationId) ? current : [item, ...current],
+      current.some((entry) => entry.conversationId === item.conversationId)
+        ? current.map(entry => entry.conversationId === item.conversationId ? item : entry)
+        : [item, ...current],
     );
   }, []);
 

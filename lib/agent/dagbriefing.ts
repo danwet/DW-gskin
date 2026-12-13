@@ -4,7 +4,8 @@ import type { Task } from "../tasks/types";
 import { dashboardDate, shiftDag } from "../tasks/day";
 import type { MailAssessment } from "./types";
 import { leesKandidaten } from "./lezen";
-import { aandachtspunten, datumVooruitzicht, gelijkeFactuuracties, onzekereBetaling, eenvoudigVooruitzicht, prioriteit, type Aandachtspunt } from "./vooruitzicht";
+import { normaliseerStatus } from "../zendingsstatus";
+import { aandachtspunten, datumVooruitzicht, tekstAandachtspunt, gelijkeFactuuracties, onzekereBetaling, eenvoudigVooruitzicht, prioriteit, type Aandachtspunt } from "./vooruitzicht";
 
 export function dagActies(...args: Parameters<typeof aandachtspunten>) {
   return aandachtspunten(...args).filter(punt => punt.dringend);
@@ -27,12 +28,21 @@ export function nieuwsItems(items: MailAssessment[]) {
 const kort = (s: string) => s.replace(/https?:\/\/\S+|\S+@\S+|<[^>]*>|(?:€|EUR)\s*[\d.,]+|\b[A-Z]{2}\d{2}[\w ]{10,30}/gi,"")
   .replace(/\s+/g," ").trim().slice(0,95);
 
+const compact = (s: string) => kort(s).replace(/[.!?]+$/, "");
+const genormaliseerd = (s: string) => s.trim().toLocaleLowerCase("nl-NL").replace(/\s+/g, " ");
+const herinneringsdatum = /\b(?:overleden|overlijden|sterfdag|sterfdatum|gedenkdag|herdenkingsdag|in memoriam|death anniversary|passed away)\b/i;
+const bezorgstatussen = new Set(["Klaar om op te halen", "Afgeleverd", "Opgehaald", "Ingeklaard",
+  "Onderweg", "Verzonden", "Vertraagd", "Retour", "Aangekomen"]);
+
 export function dagContext(events: CalendarEvent[], morgen: CalendarEvent[], taken: Task[], items: MailAssessment[], klok: number) {
   const dag = dashboardDate(new Date(klok));
   const planning = (lijst: CalendarEvent[], datum: string) => [
-    ...lijst.filter(e => !e.end || e.allDay || Date.parse(e.end) > klok).map(e => ({ titel: kort(e.title), afspraak: true, minuut: e.hour*60+e.minute })),
+    ...lijst.filter(e => !herinneringsdatum.test(e.title) && (!e.end || e.allDay || Date.parse(e.end) > klok)).map(e => ({
+      titel: kort(e.title), afspraak: true, minuut: e.hour*60+e.minute,
+      sleutel: JSON.stringify(["agenda", e.id ?? genormaliseerd(e.title), datum, e.hour, e.minute]),
+    })),
     ...taken.filter(t => !t.completed && t.dueDate === datum).map(t => ({
-      titel: kort(t.title), afspraak: false, minuut: t.dueTime ? Number(t.dueTime.slice(0,2))*60+Number(t.dueTime.slice(3)) : 1440,
+      titel: kort(t.title), afspraak: false, sleutel: "", minuut: t.dueTime ? Number(t.dueTime.slice(0,2))*60+Number(t.dueTime.slice(3)) : 1440,
     })),
   ].filter(x => x.titel).sort((a,b) => Number(b.afspraak)-Number(a.afspraak) || a.minuut-b.minuut)
     .filter((x,i,a) => a.findIndex(y => y.titel === x.titel) === i).slice(0,10);
@@ -41,14 +51,21 @@ export function dagContext(events: CalendarEvent[], morgen: CalendarEvent[], tak
   const nieuws = nieuwsItems(items).filter(i => recent(i,3)).slice(0,5).map(i => ({
     van: kort(nieuwsbron(i)), titel: kort(i.subject),
   })).filter(n => n.titel);
-  const bezorging = items.filter(i => i.shipment && recent(i,1) && !i.handledByUser)
-    .sort((a,b) => Date.parse(b.receivedAt)-Date.parse(a.receivedAt))
-    .filter((i,k,a) => a.findIndex(j => (j.shipment!.orderKey || j.shipment!.orderNumber) ===
-      (i.shipment!.orderKey || i.shipment!.orderNumber)) === k)
-    .map(i => kort(i.shipment!.supplier + " · " + i.shipment!.status)).slice(0,3);
+  const bezorging = items.filter(i => i.shipment?.supplier && i.shipment.status && recent(i,1) && !i.handledByUser)
+    .sort((a,b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt))
+    .map(i => {
+      const zending = i.shipment!;
+      const zendingId = zending.orderKey || zending.tracking || zending.orderNumber || i.conversationId;
+      const status = normaliseerStatus(zending.status);
+      return {
+        leverancier: compact(zending.supplier), status,
+        sleutel: JSON.stringify(["bezorging", genormaliseerd(zending.supplier), zendingId, status]),
+        zendingId: JSON.stringify([genormaliseerd(zending.supplier), zendingId]),
+      };
+    }).filter((z,i,a) => bezorgstatussen.has(z.status) && a.findIndex(andere => andere.zendingId === z.zendingId) === i).slice(0,3);
   const lezen = leesKandidaten(items, klok).map(k => ({
     van: kort(nieuwsbron(k.item)), titel: kort(k.item.subject), wanneer: k.wanneer,
-    reden: kort(k.item.priorityReason || ""),
+    sleutel: JSON.stringify(["waarschuwing", k.item.sourceMessageId || k.item.conversationId]),
     waarschuwing: /waarschuw/i.test(k.item.nextAction || ""),
   })).filter(k => k.titel);
   return { dag, vandaag: planning(events,dag), morgen: planning(morgen,shiftDag(dag,1)), nieuws, bezorging, lezen };
@@ -58,11 +75,10 @@ type Dag = ReturnType<typeof dagContext>;
 const nummers = (max: number) => z.array(z.number().int().positive()).max(max);
 export const dagKeuze = z.strictObject({
   acties: nummers(12), vandaag: nummers(3), morgen: nummers(1), nieuws: nummers(2), bezorging: nummers(1),
-  // Spreektaal-samenvatting van de AI (voor de brief-bubbel en later spraak).
-  // Optioneel, zodat een oud opgeslagen briefing zonder dit veld blijft werken.
+  // Accepteer opgeslagen antwoorden van oudere clients. De ballon gebruikt deze tekst niet.
   tekst: z.string().trim().min(1).max(700).optional(),
 });
-export function dagSchema(dag: Dag, aantal: number) {
+export function dagSchema(dag: Pick<Dag, "vandaag" | "morgen" | "nieuws" | "bezorging">, aantal: number) {
   const bronnen = { ...dag, acties: { length: aantal } } as Record<string, unknown> & { acties: { length: number } };
   const properties: Record<string, unknown> = {};
   for (const [naam, veld] of Object.entries(dagKeuze.shape)) {
@@ -72,11 +88,8 @@ export function dagSchema(dag: Dag, aantal: number) {
     properties[naam] = n ? { type, maxItems: Math.min(maxItems ?? n,n),
       items: { type:"integer", enum: Array.from({length:n},(_,i) => i+1) } } : { type:"array", const:[] };
   }
-  properties.tekst = { type: "string", maxLength: 700 };
   return { type:"object", properties, required:Object.keys(properties), additionalProperties:false };
 }
-
-const samen = (waarden: string[]) => new Intl.ListFormat("nl-NL").format(waarden);
 
 type Moment = Dag["vandaag"][number];
 const gezamenlijk = (e: Moment) => e.afspraak &&
@@ -88,14 +101,14 @@ function spreekTitel(titel: string) {
 }
 
 function afspraakZin(e: Moment, wanneer: "Vandaag" | "Morgen") {
-  const titel = spreekTitel(e.titel);
+  const titel = spreekTitel(e.titel).replace(/[.!?]+$/, "");
   if (/^spelen (?:met (?:het |je )?)?muziekteam$/i.test(titel)) return wanneer+" speel je met het muziekteam.";
   if (/^(?:een )?(?:afspraak|vergadering|repetitie|optreden|les)\b/i.test(titel))
     return wanneer+" heb je een "+titel.replace(/^een /i,"")+".";
   if (/^(team)?overleg\b/i.test(titel)) return wanneer+" heb je "+titel+".";
   if (/^(?:auto wassen|planten water geven|.+ (?:vervangen|ophalen|bellen|afmaken|inleveren|wassen))$/i.test(titel))
     return wanneer+" wil je "+titel.replace(/^auto wassen$/,"de auto wassen")+".";
-  return wanneer+" staat "+titel+" op je agenda.";
+  return wanneer+" staat ‘"+titel+"’ op je agenda.";
 }
 
 // Alleen de rol uit de bron gebruiken. Namen, bedragen en medische regels
@@ -106,13 +119,16 @@ export function factuurRol(item: MailAssessment) {
   if (/\b(?:tandarts(?:en)?(?:praktijk|factu(?:ur|ren))?|tandheelkund(?:e|ig centrum))\b/i.test(bron)) return "de tandarts";
 }
 
-function actieZin(punten: Aandachtspunt[], origineel: string) {
+function actieZin(punten: Aandachtspunt[]) {
   const p = punten[0];
   const factuur = p.item.invoice;
-  if (!factuur || p.item.payment || (!onzekereBetaling(p) && p.soort !== "betalen")) return origineel;
+  if (!factuur || p.item.payment || (!onzekereBetaling(p) && p.soort !== "betalen")) {
+    const actie = compact(tekstAandachtspunt(p).split(" · ")[0]);
+    return actie ? actie+"." : "";
+  }
   const groep = gelijkeFactuuracties(punten).find(g => g.includes(p));
   const rol = factuurRol(p.item);
-  const partij = rol || factuur.supplier || p.item.from;
+  const partij = compact(rol || factuur.supplier || p.item.from);
   const termijn = !rol && p.termijn ? " uiterlijk "+datumVooruitzicht(p.termijn) : "";
   const wat = groep ? (groep.length === 2 ? "twee" : groep.length)+" facturen" : "een factuur";
   const van = partij ? " van "+partij : "";
@@ -120,46 +136,55 @@ function actieZin(punten: Aandachtspunt[], origineel: string) {
   return "Kijk"+termijn+" even of je "+(groep ? "de "+wat : "de factuur")+van+" al hebt betaald.";
 }
 
-function klaarVoorJe(punten: Aandachtspunt[]) {
-  const eerste = punten[0];
-  if (!eerste) return "";
-  if (eerste.soort === "beantwoorden") {
-    return eerste.item.draftReply?.trim() && !eerste.item.sentAt
-      ? "Je conceptantwoord staat hieronder klaar. Je kunt het nog aanpassen voordat je het verstuurt."
-      : "Ik heb de mail hieronder voor je klaargezet, zodat je direct kunt reageren.";
-  }
-  if (!eerste.item.invoice || !(onzekereBetaling(eerste) || eerste.soort === "betalen")) return "";
-  const groep = gelijkeFactuuracties(punten).find(g => g.includes(eerste));
-  return "Ik heb "+(groep ? "ze" : "die")+" hieronder voor je klaargezet.";
-}
+export type Dagmededeling = { sleutels: string[]; tekst: string };
 
-/** De kern van een onderwerp, zonder datums, weekdagen en opvulwoorden. */
-function leesKern(titel: string) {
-  return titel
-    .replace(/^(?:re|fwd|fw)\s*:\s*/i, "")
-    .replace(/\b(?:dv|v\.d\.)\b/gi, " ")
-    .replace(/\b(?:maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag)\b/gi, " ")
-    .replace(/\b\d{1,2}\s+(?:januari|februari|maart|april|mei|juni|juli|augustus|september|oktober|november|december)\b(?:\s+\d{2,4})?/gi, " ")
-    .replace(/\b\d{1,2}[-/]\d{1,2}(?:[-/]\d{2,4})?\b/g, " ")
-    .replace(/\s+/g, " ").trim()
-    .replace(/^(?:uitwerking|update|informatie|nieuws|bericht|mail|overzicht)\s+/i, "")
-    .trim().toLowerCase();
-}
+export function dagMededelingen(punten: Aandachtspunt[], dag: Dag, nu: Date, overgeslagen: ReadonlySet<string>) {
+  const regel = prioriteit(punten, nu);
+  const geordend = [...new Set([...(regel ? [regel.tijdslot, ...regel.later] : []), ...punten])]
+    .filter(punt => punt.dringend);
+  const mailSleutel = (p: Aandachtspunt) => JSON.stringify([
+    "mail", p.item.conversationId, p.soort, p.termijn, p.item.invoice?.amount ?? p.item.sourceMessageId,
+  ]);
+  const open = geordend.filter(p => !overgeslagen.has(mailSleutel(p)));
+  const afspraken = [
+    ...dag.vandaag.filter(gezamenlijk).map(e => ({ e, wanneer: "Vandaag" as const })),
+    ...dag.morgen.filter(gezamenlijk).map(e => ({ e, wanneer: "Morgen" as const })),
+    ...dag.vandaag.filter(e => e.afspraak && !gezamenlijk(e)).map(e => ({ e, wanneer: "Vandaag" as const })),
+  ].filter(({ e }) => !overgeslagen.has(e.sleutel));
 
-/** "Jan heeft ook een mail gestuurd met de liederen voor morgen." */
-function leesZin(lezen: Dag["lezen"][number]) {
-  // Een waarschuwing (bv. mislukte deployment): gebruik de door het model zelf
-  // geschreven Nederlandse reden, zodat de brief hem noemt zonder losse template.
-  if (lezen.waarschuwing && lezen.reden) {
-    const reden = lezen.reden.replace(/^./, c => c.toLowerCase());
-    return "Let op: " + reden + (lezen.van ? " (" + lezen.van + ")" : "") + ". Ik heb het bericht klaargezet.";
+  const actie = (p: Aandachtspunt, lijst: Aandachtspunt[]): Dagmededeling => {
+    const groep = gelijkeFactuuracties(lijst).find(g => g.includes(p)) ?? [p];
+    const tijdslot = p === regel?.tijdslot;
+    const tekst = tijdslot
+      ? "Reageer "+(regel.uur ? "vóór "+regel.uur+" uur" : "vandaag")+" op het tijdslot. De mail staat klaar."
+      : actieZin(groep) + (p.item.invoice && !p.item.payment && (onzekereBetaling(p) || p.soort === "betalen")
+        ? " "+(groep.length > 1 ? "Ze staan" : "Die staat")+" hieronder klaar." : "");
+    return { sleutels: groep.map(mailSleutel), tekst };
+  };
+
+  const mededelingen: Dagmededeling[] = [];
+  if (open[0] && (open[0] === regel?.tijdslot || open[0].soort === "beantwoorden" ||
+      (open[0].termijn && open[0].termijn.slice(0,10) <= dag.dag))) {
+    mededelingen.push(actie(open[0], open));
   }
-  const kern = leesKern(lezen.titel) || lezen.titel.toLowerCase();
-  const metLidwoord = /^(?:de|het|een|je|jouw|mijn|uw|ons|onze)\b/i.test(kern) ? kern : "de " + kern;
-  const voor = lezen.wanneer === "morgen" || lezen.wanneer === "vandaag" ? " voor " + lezen.wanneer : "";
-  return lezen.van
-    ? lezen.van + " heeft ook een mail gestuurd met " + metLidwoord + voor + "."
-    : "Er is ook een mail met " + metLidwoord + voor + ".";
+  const agenda = afspraken.map(({ e, wanneer }) => ({ sleutels: [e.sleutel], tekst: afspraakZin(e, wanneer) }));
+  if (agenda[0]) mededelingen.push(agenda[0]);
+  const behandeld = new Set(mededelingen.flatMap(m => m.sleutels));
+  for (const punt of open) {
+    if (behandeld.has(mailSleutel(punt))) continue;
+    const melding = actie(punt, open);
+    melding.sleutels.forEach(sleutel => behandeld.add(sleutel));
+    mededelingen.push(melding);
+  }
+  for (const lezen of dag.lezen.filter(k => k.waarschuwing && !overgeslagen.has(k.sleutel))) {
+    mededelingen.push({ sleutels: [lezen.sleutel], tekst: "Let op: "+compact(lezen.titel)+". Het bericht staat klaar." });
+  }
+  for (const zending of dag.bezorging.filter(z => !overgeslagen.has(z.sleutel))) {
+    if (zending.leverancier) mededelingen.push({
+      sleutels: [zending.sleutel], tekst: "Bezorgupdate van "+zending.leverancier+": "+zending.status+".",
+    });
+  }
+  return [...mededelingen, ...agenda.slice(1)];
 }
 
 export function dagBriefing(punten: Aandachtspunt[], dag: Dag, nu: Date, antwoord?: unknown) {
@@ -183,67 +208,5 @@ export function dagBriefing(punten: Aandachtspunt[], dag: Dag, nu: Date, antwoor
   ]));
   if (punten.length && !selectie.length) return null;
   const plan = eenvoudigVooruitzicht(selectie,nu);
-  const tekst: string[] = [];
-  const gekozen = ids.vandaag.map(i => dag.vandaag[i-1]);
-  const vandaag = gekozen.find(gezamenlijk) ?? dag.vandaag.find(gezamenlijk) ??
-    gekozen.find(e => e.afspraak) ?? dag.vandaag.find(e => e.afspraak);
-  const morgen = dag.morgen.find(gezamenlijk) ?? dag.morgen[ids.morgen[0]-1];
-  const direct = regel || tijdkritiek.length > 0;
-  let actie = plan?.samenvatting;
-  if (plan && !regel) {
-    const eerste = selectie[0];
-    const overige = selectie.slice(1);
-    if (eerste.soort === "beantwoorden" && overige[0]?.item.invoice) {
-      actie = eenvoudigVooruitzicht([eerste],nu)!.samenvatting + " " +
-        actieZin(overige,eenvoudigVooruitzicht(overige,nu)!.samenvatting);
-    } else actie = actieZin(selectie,plan.samenvatting);
-  }
-  if (actie && direct) tekst.push(actie);
-  if (vandaag && (gezamenlijk(vandaag) || !morgen || !gezamenlijk(morgen) || !/wassen|vervangen|stofzuigen|afwassen|opruimen/i.test(vandaag.titel))) tekst.push(afspraakZin(vandaag,"Vandaag"));
-  if (morgen?.afspraak) tekst.push(afspraakZin(morgen,"Morgen"));
-  if (actie && !direct) tekst.push(actie);
-  if (!vandaag && !morgen?.afspraak && !direct) {
-    const taken = gekozen.filter(e => !e.afspraak).slice(0,2);
-    if (taken.length) tekst.push("Vandaag wil je "+samen(taken.map(t => spreekTitel(t.titel)))+".");
-  }
-  if (ids.bezorging.length) tekst.push("Er is een bezorgupdate van " + dag.bezorging[ids.bezorging[0]-1] + ".");
-  // Elke "Even lezen"-mail die vandaag of morgen speelt hoort in de briefing, ook
-  // als het model hem niet noemt. Waarschuwingen (bv. mislukte deployment) eerst,
-  // zodat een nieuwe waarschuwing altijd genoemd wordt. Na de gebeurtenis valt de
-  // mail hier vanzelf weg.
-  const leesVolgorde = [...dag.lezen].sort((a, b) => Number(b.waarschuwing) - Number(a.waarschuwing));
-  for (const k of leesVolgorde) {
-    if (tekst.length >= 4) break;
-    const kern = leesKern(k.titel);
-    const alBenoemd = kern.length > 3 && tekst.join(" ").toLowerCase().includes(kern);
-    if (!alBenoemd) tekst.push(leesZin(k));
-  }
-  if (ids.nieuws.length && tekst.length < 3) {
-    const n = dag.nieuws[ids.nieuws[0]-1];
-    const titel = spreekTitel(n.titel)
-      .replace(/^(Kerst|Kerk)diensten bij (?:de )?baptistengemeente\b.*$/i, (_, soort: string) => soort.toLowerCase()+"diensten")
-      .replace(/[.!?]+$/, "");
-    tekst.push(n.van && !titel.includes(n.van) ? n.van+" heeft nieuws over "+titel+"." : "Er is nieuws over "+titel+".");
-  }
-  const klaar = klaarVoorJe(selectie);
-  // Houd de verwijzing direct bij de bijbehorende actie, ook als er nieuws volgt.
-  if (klaar && actie) {
-    const positie = tekst.indexOf(actie);
-    if (positie >= 0) tekst[positie] += " "+klaar;
-  }
-  const fragmenten = tekst.slice(0,4);
-  // Voorkeur: de spreektaal-samenvatting die het model zelf schreef. Alleen als
-  // die ontbreekt of onbruikbaar is, valt de brief terug op de vaste zinnen.
-  const gesproken = bruikbareSpreektaal(ids.tekst);
-  const samenvatting = gesproken ?? fragmenten.join(" ");
-  return (gesproken || fragmenten.length) ? { secties: plan?.secties ?? [], samenvatting } : null;
-}
-
-/** Keurt de door het model geschreven spreektaal-samenvatting. */
-function bruikbareSpreektaal(tekst: unknown): string | null {
-  if (typeof tekst !== "string") return null;
-  const schoon = tekst.trim();
-  if (schoon.length < 12 || schoon.length > 700) return null;
-  if (/[{}<>]|https?:\/\//.test(schoon)) return null;
-  return schoon;
+  return { secties: plan?.secties ?? [] };
 }

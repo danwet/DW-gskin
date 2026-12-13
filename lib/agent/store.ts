@@ -5,7 +5,7 @@ import path from "path";
 import { missingTableError, requireSupabase, supabaseReadJson, supabaseWriteJson } from "../supabase/kv";
 import type { LastMailAction } from "./types";
 import type { AgentMeta, MailAssessment, RunRecord } from "./types";
-import { normaliseerIncasso } from "./incasso";
+import { incassoKalenderdag, maakIncassogegevens, normaliseerIncasso, type VerwijderdeMail } from "./incasso";
 
 /**
  * Wat we ooit zeker wisten van een mail: bedrag, IBAN, nummer, vervaldatum,
@@ -17,18 +17,6 @@ type MailFacts = {
   shortSubject?: string;
   shortSubjectVersion?: number;
   deadline?: string;
-};
-
-/**
- * Een korte registratie van een mail die je zelf hebt verwijderd. Alleen om
- * terug te kunnen zien wat er met een mail gebeurde; de inhoud is weg.
- */
-export type VerwijderdeMail = {
-  conversationId: string;
-  from: string;
-  subject: string;
-  shortSubject?: string;
-  at: string;
 };
 
 type AgentState = {
@@ -305,6 +293,7 @@ export function restoreAssessment(item: MailAssessment): Promise<void> {
   return withLock(async () => {
     const state = await readState();
     state.assessments[item.conversationId] = item;
+    if (state.verwijderd) delete state.verwijderd[item.conversationId];
     await writeState(state);
   });
 }
@@ -425,6 +414,7 @@ export function applyArchiveCleanup(opts: {
         // blijft staan, zodat je onder Verwerkt terugziet wat je verwijderde.
         const kaart = state.assessments[key];
         if (kaart) {
+          const item = normaliseerIncasso(withUserState(metFeiten(kaart, state.mailFacts?.[key]), state.userState[key]));
           const archief = (state.verwijderd ??= {});
           archief[key] = {
             conversationId: key,
@@ -432,10 +422,17 @@ export function applyArchiveCleanup(opts: {
             subject: kaart.subject ?? "",
             shortSubject: kaart.shortSubject,
             at: now,
+            incasso: maakIncassogegevens(item, now),
           };
-          // Alleen de laatste 100 bewaren.
+          // Bewaar oudere incassogegevens zolang de afschrijving nog gepland staat.
           const sleutels = Object.keys(archief).sort((a, b) => Date.parse(archief[b].at) - Date.parse(archief[a].at));
-          for (const oud of sleutels.slice(100)) delete archief[oud];
+          const vandaag = incassoKalenderdag(new Date(now));
+          for (const oud of sleutels.slice(100)) {
+            const incasso = archief[oud].incasso;
+            if (!incasso || (incasso.datum < vandaag && Date.parse(now) - Date.parse(incasso.verwerktOp) >= 86_400_000)) {
+              delete archief[oud];
+            }
+          }
         }
         delete state.assessments[key];
         delete state.userState[key];
@@ -504,7 +501,29 @@ export function readStateOnce(): Promise<{
 export function readDeletedMails(): Promise<VerwijderdeMail[]> {
   return withLock(async () => {
     const state = await readState();
-    return Object.values(state.verwijderd ?? {}).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    const verwijderd = Object.values(state.verwijderd ?? {});
+    const nu = new Date();
+    const vandaag = incassoKalenderdag(nu);
+    const laatste = state.meta.lastAction;
+    let aangevuld = false;
+    for (const mail of verwijderd) {
+      if (mail.incasso || state.assessments[mail.conversationId]) continue;
+      const oud = laatste?.action === "trash" && laatste.conversationId === mail.conversationId ? laatste.assessment : undefined;
+      // Oudere versies verwijderden de kaart, maar bewaarden de factuurfeiten en
+      // soms het undo-snapshot. Herstel alleen een aantoonbaar geplande incasso.
+      const basis: MailAssessment = oud ?? {
+        conversationId: mail.conversationId, from: mail.from, fromEmail: "", subject: mail.subject,
+        sourceMessageId: "", receivedAt: mail.at, updatedAt: mail.at,
+        classification: "info", nextAction: "", priorityReason: "",
+      };
+      const incasso = maakIncassogegevens(normaliseerIncasso(metFeiten(basis, state.mailFacts?.[mail.conversationId])), mail.at);
+      if (incasso && (incasso.datum >= vandaag || nu.getTime() - Date.parse(incasso.verwerktOp) < 86_400_000)) {
+        mail.incasso = incasso;
+        aangevuld = true;
+      }
+    }
+    if (aangevuld) await writeState(state);
+    return verwijderd.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   });
 }
 

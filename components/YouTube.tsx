@@ -1,10 +1,10 @@
 "use client";
 
-import {useEffect,useRef,useState} from "react";
+import {useEffect,useRef,useState,type ReactNode} from "react";
 import {Play} from "lucide-react";
 import {useApp} from "./AppProvider";
 import {broncacheSleutel,wisBroncache} from "@/lib/broncache";
-import {wisAfspelendeVideo,zetAfspelendeVideo} from "@/lib/video-status";
+import {sluitLosVenster,speeltInLosVenster,volgLosVenster,wisAfspelendeVideo,zetAfspelendeVideo} from "@/lib/video-status";
 
 const knop="glass-chip focus-ring inline-flex px-4 py-2 text-sm";
 type Kanaal={id:string;naam:string};
@@ -73,7 +73,7 @@ function schrijfVoortgang(id:string,seconden:number){
   try{const d=JSON.parse(localStorage.getItem(VOORTGANG)||"{}");d[id]=Math.floor(seconden);localStorage.setItem(VOORTGANG,JSON.stringify(d));}catch{}
 }
 
-export function Video({id,titel,kanaal=""}:{id:string;titel:string;kanaal?:string}){
+export function Video({id,titel,kanaal="",bewaaractie}:{id:string;titel:string;kanaal?:string;bewaaractie?:ReactNode}){
   const speler=useRef<HTMLIFrameElement>(null);
   const tijd=useRef(0);
   // Focus leert pas van een video als je hem echt langer dan 30 seconden hebt
@@ -97,19 +97,23 @@ export function Video({id,titel,kanaal=""}:{id:string;titel:string;kanaal?:strin
   const [gestart,startVideo]=useState(false);
   const [extern,zetExtern]=useState(false);
   const [startAt,zetStartAt]=useState(0);
+  const macApp = typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop");
   const oorsprong="https://www.youtube-nocookie.com";
   const bron=oorsprong+"/embed/"+id+"?playsinline=1&enablejsapi=1&origin="+encodeURIComponent(window.location.origin);
   useEffect(()=>{
     function info(e:MessageEvent){
       if(e.origin!==oorsprong || e.source!==speler.current?.contentWindow) return;
       try{
-        const info=JSON.parse(e.data)?.info;
+        const bericht=JSON.parse(e.data);
+        const info=bericht?.info;
         const t=info?.currentTime;
         if(Number.isFinite(t)) tijd.current=Math.floor(t);
-        const staat=info?.playerState;
+        const staat=bericht?.event === "onStateChange" ? info : info?.playerState;
         if(staat===1){
+          zetAfspelendeVideo(id);
           if(speeltSinds.current==null) speeltSinds.current=Date.now();
         } else if(staat===2 || staat===3 || staat===0){
+          if(staat!==3) wisAfspelendeVideo(id);
           stoptSegment();
           meldKijk(staat===0);
         }
@@ -122,9 +126,22 @@ export function Video({id,titel,kanaal=""}:{id:string;titel:string;kanaal?:strin
   // unmount (tabwissel) de teller afronden.
   useEffect(()=>{
     const timer=window.setInterval(()=>{ if(speeltSinds.current!=null) meldKijk(false); schrijfVoortgang(id,tijd.current); },3000);
-    return ()=>{ window.clearInterval(timer); stoptSegment(); meldKijk(false); schrijfVoortgang(id,tijd.current); wisAfspelendeVideo(id); };
+    return ()=>{
+      window.clearInterval(timer); stoptSegment(); meldKijk(false); schrijfVoortgang(id,tijd.current);
+      if (!speeltInLosVenster(id)) wisAfspelendeVideo(id);
+    };
   },[]);
-  async function los(){
+  async function los(automatisch = false){
+    if (macApp) {
+      try {
+        const antwoord = await fetch("/native/youtube-pip?"+new URLSearchParams({ id }), { method: "POST" });
+        if (!antwoord.ok) throw Error();
+        meld("");
+      } catch {
+        if (!automatisch) meld("Start de video en probeer beeld-in-beeld opnieuw zodra die speelt.");
+      }
+      return;
+    }
     try {
       // De pop-out leert zelf verder; stop de teller hier zodat de tijd in het
       // pop-outvenster niet dubbel bij deze tegel wordt opgeteld.
@@ -140,6 +157,7 @@ export function Video({id,titel,kanaal=""}:{id:string;titel:string;kanaal?:strin
       frame.allow="autoplay; encrypted-media; picture-in-picture; fullscreen";
       frame.style.cssText="display:block;width:100vw;height:100vh;border:0";
       frame.src=new URL("/api/youtube/player?"+new URLSearchParams({id,start:String(tijd.current),titel,kanaal}),window.location.origin).href;
+      volgLosVenster(id, venster, frame);
       doc.body.append(frame);
       startVideo(false);
       zetExtern(true);
@@ -154,7 +172,7 @@ export function Video({id,titel,kanaal=""}:{id:string;titel:string;kanaal?:strin
   gestartRef.current = gestart;
   useEffect(() => {
     const popout = () => {
-      if (gestart && !externRef.current) void los();
+      if (gestart && !externRef.current) void los(true);
     };
     window.addEventListener("gskin2:video-popout", popout);
     return () => window.removeEventListener("gskin2:video-popout", popout);
@@ -164,7 +182,7 @@ export function Video({id,titel,kanaal=""}:{id:string;titel:string;kanaal?:strin
   useEffect(() => {
     const stop = (event: Event) => {
       const andere = (event as CustomEvent<{ id: string }>).detail?.id;
-      if (andere === id || !gestartRef.current || speeltSinds.current === null) return;
+      if (andere === id || !gestartRef.current) return;
       stoptSegment();
       startVideo(false);
       wisAfspelendeVideo(id);
@@ -175,7 +193,7 @@ export function Video({id,titel,kanaal=""}:{id:string;titel:string;kanaal?:strin
   return <div className="space-y-2">
     {extern?<p>Video geopend in een apart venster.</p>:<>
       {!gestart ? <button type="button" className="focus-ring relative block aspect-video w-full overflow-hidden rounded-lg bg-black"
-        aria-label={"Speel af: "+titel} onClick={()=>{window.dispatchEvent(new CustomEvent("gskin2:video-start",{detail:{id}}));zetStartAt(leesVoortgang(id));startVideo(true);zetAfspelendeVideo(id);}}>
+        aria-label={"Speel af: "+titel} onClick={()=>{sluitLosVenster();window.dispatchEvent(new CustomEvent("gskin2:video-start",{detail:{id}}));zetStartAt(leesVoortgang(id));startVideo(true);}}>
         <img src={"https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"} alt="" referrerPolicy="no-referrer"
           style={{width:"100%",height:"100%",objectFit:"cover",margin:0}}/>
         <span className="absolute inset-0 grid place-items-center">
@@ -192,8 +210,11 @@ export function Video({id,titel,kanaal=""}:{id:string;titel:string;kanaal?:strin
             raam?.postMessage(JSON.stringify({event:"command",func:"addEventListener",args:["onStateChange"]}),oorsprong);
           }}/>
       </div> }
-      <button className={knop} onClick={los}>Pop-out ↗</button>
     </>}
+    {(!extern || bewaaractie) && <div className="flex items-center justify-between gap-2">
+      {!extern && <button className={knop} disabled={macApp && !gestart} onClick={() => void los()}>Pop-out ↗</button>}
+      {bewaaractie && <div className="ml-auto">{bewaaractie}</div>}
+    </div>}
     {melding && <p role="status">{melding}</p>}
   </div>;
 }

@@ -3,6 +3,7 @@ import { dedupeInvoices, factuurSleutel } from "./factuur-samenvoegen";
 import { dashboardDate } from "../tasks/day";
 import { heeftGeenActie, schoneActie } from "../actie-tekst";
 import { zonderBedrijfsvorm } from "../adres";
+import { geplandeIncassodatum, incassoKalenderdag, incassosUitVerwijderdeMails, type VerwijderdeMail } from "./incasso";
 
 const dagMs=86400000;
 function kalenderdag(waarde?:string|null) {
@@ -13,23 +14,28 @@ function kalenderdag(waarde?:string|null) {
   if (new Date(tijd).toISOString().slice(0,10)===waarde) return waarde;
 }
 
-export function komendeActies(items:MailAssessment[],nu:Date) {
+export function komendeActies(items:MailAssessment[],nu:Date,verwijderd:VerwijderdeMail[] = []) {
   const vandaag=dashboardDate(nu);
+  const kalenderVandaag=incassoKalenderdag(nu);
+  const zonderMail=incassosUitVerwijderdeMails(verwijderd, items);
+  const verwijderdeIds=new Set(zonderMail.map(item=>item.conversationId));
   const betaald=new Set(items.filter(i=>i.paidAt || i.invoice?.paymentStatus==="paid_confirmed")
     .map(factuurSleutel).filter(Boolean));
-  return dedupeInvoices(items).flatMap(item=>{
+  return dedupeInvoices([...items,...zonderMail]).flatMap(item=>{
     const f=item.invoice;
-    if (item.handledAt || item.handledByUser || item.archivedAt || item.paidAt ||
-      f?.paymentStatus==="paid_confirmed" || betaald.has(factuurSleutel(item)) ||
+    const incasso=geplandeIncassodatum(item);
+    if (item.paidAt || f?.paymentStatus==="paid_confirmed" || betaald.has(factuurSleutel(item))) return [];
+    if (!incasso && (item.incasso || item.handledAt || item.handledByUser || item.archivedAt ||
       item.declaration==="declared" || item.declaration==="pending" ||
       (item.sentAt && Date.parse(item.sentAt)>=Date.parse(item.receivedAt)) ||
-      (item.payment && !item.paymentFailed)) return [];
+      (item.payment && !item.paymentFailed))) return [];
     const taak=item.classification==="action_needed" || item.classification==="reply_needed" ||
       (item.classification==="waiting" && !heeftGeenActie(item) && !!item.nextAction) ||
       item.focusCorrectie==="moet" || item.focusCorrectie==="mag";
     if (!taak && !f) return [];
-    const dag=kalenderdag(f?.dueDate) ?? (!item.deadlineIsEstimate ? kalenderdag(item.deadline) : undefined);
-    if (!dag || dag<=vandaag) return [];
+    const dag=incasso ?? kalenderdag(f?.dueDate) ??
+      (!item.deadlineIsEstimate ? kalenderdag(item.deadline) : undefined);
+    if (!dag || (incasso ? dag<kalenderVandaag : dag<=vandaag)) return [];
     const dagen=(Date.parse(dag)-Date.parse(vandaag))/dagMs;
     let titel=schoneActie(item.nextAction);
     if (item.incasso && f) {
@@ -45,7 +51,7 @@ export function komendeActies(items:MailAssessment[],nu:Date) {
       f.amount.toLocaleString("nl-NL",{style:"currency",currency:f.currency,minimumFractionDigits:Number.isInteger(f.amount)?0:2}) : "";
     if (bedrag) titel=titel.replace(/\s*€\s*[\d.,]+/,"").trim();
     if (!titel || heeftGeenActie(item)) titel=item.shortSubject || item.subject;
-    return [{item,titel,bedrag,dag,dagen}];
+    return [{item,titel,bedrag,dag,dagen,bronVerwijderd:verwijderdeIds.has(item.conversationId)}];
   }).sort((a,b)=>a.dagen-b.dagen);
 }
 export type KomendeActie=ReturnType<typeof komendeActies>[number];

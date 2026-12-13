@@ -156,6 +156,8 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
 
   const pendingState = useRef<StatePatch>({});
   const saveTimer = useRef<number | null>(null);
+  const weggewerktGewijzigd = useRef(false);
+  const bewaarMacWeergave = useRef(Promise.resolve());
 
   const flushSave = useCallback(async () => {
     if (saveTimer.current) {
@@ -195,8 +197,20 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
 
   useLayoutEffect(() => {
     const opgeslagen = loadSettings();
-    setSettings(desktop ? { ...opgeslagen, skin: "gskin2", lokaleEngine: "ollama" } : opgeslagen);
+    setSettings(desktop ? { ...opgeslagen, skin: "gskin2", lokaleEngine: "ollama", toonWeggewerkt: false } : opgeslagen);
     setSettingsReady(true);
+  }, [desktop]);
+
+  useEffect(() => {
+    if (!desktop) return;
+    const controller = new AbortController();
+    void fetch("/native/weergave", { cache: "no-store", signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => {
+        if (controller.signal.aborted || weggewerktGewijzigd.current || typeof data?.toonWeggewerkt !== "boolean") return;
+        setSettings(current => ({ ...current, toonWeggewerkt: data.toonWeggewerkt }));
+      }).catch(() => undefined);
+    return () => controller.abort();
   }, [desktop]);
 
   // De skin en het thema horen bij het account, niet bij deze browser. Bij het
@@ -415,6 +429,15 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
   }, [ready]);
 
   const updateSettings = useCallback((patch: Partial<Settings>) => {
+    if (desktop && typeof patch.toonWeggewerkt === "boolean") {
+      weggewerktGewijzigd.current = true;
+      const body = JSON.stringify({ toonWeggewerkt: patch.toonWeggewerkt });
+      bewaarMacWeergave.current = bewaarMacWeergave.current.then(async () => {
+        await fetch("/native/weergave", {
+          method: "PUT", headers: { "Content-Type": "application/json" }, body, keepalive: true,
+        });
+      }).catch(() => undefined);
+    }
     setSettings((current) => {
       const next = { ...current, ...patch };
       saveSettings(next);
@@ -429,7 +452,7 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
         body: JSON.stringify({ skin: patch.skin, theme: patch.theme }),
       }).catch(() => undefined);
     }
-  }, []);
+  }, [desktop]);
 
   const refresh = useCallback(async () => {
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
