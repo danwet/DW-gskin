@@ -173,7 +173,7 @@ export function FeedKaart({artikel:a,open,wissel,engine,bewaard,opBewaren,nieuws
         else wissel();
       }}>
       <span className="gskin2-nieuwskop"><span className="gskin2-nieuwstekst">
-        <small>{a.youtube && <span className={speelt ? "gskin2-youtube-speelt" : undefined}>▶ YouTube · </span>}{a.bron}{nieuwsDatum(a.datum)}</small>
+        <small>{a.youtube && <><span aria-hidden="true" className={speelt ? "gskin2-youtube-speelt" : undefined}>▶</span>{" YouTube · "}</>}{a.bron}{nieuwsDatum(a.datum)}</small>
         <span>{titel}</span>
       </span>{beeld && <img alt="" src={beeld} data-logo={beeld===a.logo} loading="lazy" referrerPolicy="no-referrer" onError={()=>zetBeeld(beeld===a.logo?undefined:a.logo)}/>}</span>
     </button>

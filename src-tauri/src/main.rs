@@ -48,6 +48,15 @@ fn browser(url: &Url) -> std::io::Result<()> {
     Command::new("/usr/bin/open").arg(url.as_str()).spawn().map(|_| ())
 }
 
+fn youtube_embed(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some("www.youtube-nocookie.com")
+        && url.port().is_none()
+        && url.path().strip_prefix("/embed/").is_some_and(|id| {
+            id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        })
+}
+
 fn cookie_naam(naam: &str) -> bool {
     let naam = naam.strip_prefix("__Secure-").unwrap_or(naam);
     naam == "authjs.session-token" || naam.strip_prefix("authjs.session-token.")
@@ -344,7 +353,9 @@ fn main() {
             .title_bar_style(tauri::TitleBarStyle::Overlay)
             .hidden_title(true)
             .on_navigation(move |url| {
-                if url.origin().ascii_serialization() == eigen { return true; }
+                // WKWebView asks the policy about iframe loads as well. Keep the
+                // embed in its document so WebKit sends the document's Referer.
+                if url.origin().ascii_serialization() == eigen || youtube_embed(url) { return true; }
                 if matches!(url.scheme(),"http"|"https") { let _ = browser(url); }
                 false
             })
