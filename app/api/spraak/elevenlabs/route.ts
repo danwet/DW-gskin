@@ -24,7 +24,7 @@ export async function POST(request: Request) {
   if (!stem.success) return fout(400, "ongeldige_stem", "De ElevenLabs voice_id is ongeldig.");
 
   const ingesteldTempo = Number(process.env.ELEVENLABS_SPEED);
-  const speed = ingesteldTempo >= 0.7 && ingesteldTempo <= 1.2 ? ingesteldTempo : 0.85;
+  const speed = ingesteldTempo >= 0.7 && ingesteldTempo <= 1.2 ? ingesteldTempo : 1;
   const timeout = AbortSignal.timeout(50_000);
   let audio: Response;
   try {
