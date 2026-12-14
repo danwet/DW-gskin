@@ -8,6 +8,7 @@ Na **elke** bewerking wordt dit bestand bijgewerkt met wat er is veranderd, zoda
 
 ### Wijzigingen na het schrijven van deze overdracht
 
+- **ElevenLabs-tuning gepauzeerd: gratis credits op.** Stand bij de pauze: model `eleven_v4`, stability 0.4, similarity 0.5, seed 42, speed 1.0; formaatketen `opus_48000_128` → `mp3_44100_128` (PCM wordt door de tier geweigerd; opus klinkt dichter bij de web-app dan MP3 128 kbps). Frontend decodeert via `decodeAudioData` met één MP3-herkansing bij een decode-fout. Laatste commit `5762ee4` is gepusht. **Nog te doen zodra er weer credits zijn:** (1) luisteren of opus het blikkerige verschil met de ElevenLabs-site wegneemt; (2) zo niet, `eleven_multilingual_v2` proberen (`ELEVENLABS_MODEL` op Vercel) of een andere `ELEVENLABS_SEED` (de site varieert per generatie, onze vaste seed 42 kan een mindere 'take' zijn).
 - **ElevenLabs-tempo terug op 1,0.** De standaardwaarde is teruggezet. Een expliciete serverwaarde via `ELEVENLABS_SPEED` blijft voorrang krijgen.
 
 - **Rustiger ElevenLabs-tempo.** De spraakroute stuurt nu `speed: 0.85` mee. De optionele servervariabele `ELEVENLABS_SPEED` kan het tempo aanpassen binnen 0.7–1.2. De voorbeeldopname duurt circa 2,59 seconden. Een nieuwe generatie kan een andere intonatie hebben. De wijziging is lokaal en nog niet live beluisterd.
