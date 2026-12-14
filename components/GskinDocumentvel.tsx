@@ -193,17 +193,20 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
   }, [actief, document]);
 
   const sluit = () => sluitDocument.current?.(false);
+  const portalDoel = typeof window === "undefined"
+    ? null
+    : window.document.querySelector<HTMLElement>(".gskin2-dashboard") ?? window.document.body;
 
   return <DocumentContext.Provider value={actief ? { sleutel: document?.sleutel, open, sluit } : null}>
     {children}
-    {actief && document && createPortal(
+    {actief && document && portalDoel && createPortal(
       <section ref={vel} className="gskin2-documentvel" role="dialog" tabIndex={-1} aria-label={document.titel}>
         <div className="gskin2-documentvel-inhoud" key={document.sleutel}>
           {document.metKader
             ? <div className="atelier-mail gskin2-document-formulier">{document.inhoud}</div>
             : document.inhoud}
         </div>
-      </section>, window.document.body,
+      </section>, portalDoel,
     )}
   </DocumentContext.Provider>;
 }

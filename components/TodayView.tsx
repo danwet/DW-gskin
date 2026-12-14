@@ -684,18 +684,11 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         return;
       }
       if (event.clientX <= r.left + 2) {
-        // Niet openen op/naast het envelopje als dat links in de marge staat
-        // (mailpaneel open bij ingeklapte kolom), anders is het niet terug te
-        // klikken.
-        const k = envelop.current?.getBoundingClientRect();
-        const bijEnvelop = !!k && k.left < r.left + 2
-          && event.clientY >= k.top - 10 && event.clientY <= k.bottom + 10
-          && event.clientX <= Math.max(r.left + 2, k.right + 24);
-        if (!bijEnvelop && !peekOnderdruk.current) zetContextPeek(true);
+        if (!peekOnderdruk.current) zetContextPeek(true);
         return;
       }
       peekOnderdruk.current = false;
-      if (event.clientX > r.left + breedte + 4) zetContextPeek(false);
+      if (event.clientX > r.left + breedte + 29) zetContextPeek(false);
     };
     window.addEventListener("pointermove", beweeg, { passive: true });
     document.documentElement.addEventListener("pointerleave", sluit);
@@ -706,7 +699,6 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
   }, [desktopDashboard, linksIngeklapt]);
 
   const linksDicht = linksIngeklapt && !contextPeek;
-  const pinVerborgen = linksIngeklapt && mailOpen;
 
   return (
     <GskinDocumentvel bestemming={documentBestemming} actief={gskin2 && desktop && !mailOpen}>
@@ -725,7 +717,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
           {desktopDashboard && (
             <button
               type="button"
-              className={"gskin2-pin focus-ring" + (pinVerborgen ? " is-verborgen" : "")}
+              className="gskin2-pin focus-ring"
               aria-pressed={linksIngeklapt}
               aria-label={linksIngeklapt ? "Linkerkolom terugzetten" : "Linkerkolom wegklappen"}
               title={linksIngeklapt ? "Linkerkolom terugzetten" : "Linkerkolom wegklappen"}

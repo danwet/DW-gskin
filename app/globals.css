@@ -2807,7 +2807,7 @@ button.menubalk-tab {
   .atelier>main>.pagina-vak:has(.atelier-columns)>.gskin2-columns>div:first-child {
     display:grid;
     grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);
-    gap:clamp(20px,2.4vw,48px);
+    gap:var(--gskin2-kolomgap,clamp(20px,2.4vw,48px));
   }
   .gskin2-context-vak {display:flex;flex-direction:column;min-width:0;min-height:0}
   .gskin2-context {display:flex;flex-direction:column;min-height:0;position:relative}
@@ -2820,12 +2820,42 @@ button.menubalk-tab {
      over de Vooruitblik heen zolang de muis erop staat; de middenkolom
      blijft ingeklapt liggen. Pas bij een klik op de pin klapt hij echt open. */
   .gskin2-columns[data-links-weg="true"][data-links-peek="true"] .gskin2-context-vak {
-    transform:none;visibility:visible;z-index:30;background:var(--page);
+    position:relative;transform:none;visibility:visible;z-index:30;
     transition:transform .2s linear,visibility 0s 0s
   }
+  /* De tabs houden een transparante achtergrond zodat het DW-watermerk
+     erachter zichtbaar blijft; de achtergrond en de schaduw naar rechts
+     beginnen pas onder de horizontale lijn. */
+  .gskin2-columns[data-links-weg="true"][data-links-peek="true"] .gskin2-context-vak::before {
+    content:"";position:absolute;left:0;right:-25px;top:calc(var(--gskin2-tabhoogte) - 1px);bottom:0;
+    background:var(--page);pointer-events:none;z-index:-1
+  }
+  .gskin2-columns[data-links-weg="true"][data-links-peek="true"] .gskin2-context-vak::after {
+    content:"";position:absolute;left:calc(100% + 25px);top:calc(var(--gskin2-tabhoogte) - 1px);bottom:0;width:32px;
+    background:linear-gradient(to right,rgba(24,24,26,.16),rgba(24,24,26,.07) 35%,rgba(24,24,26,.02) 70%,transparent);
+    pointer-events:none;z-index:-1
+  }
+  .dark .gskin2-columns[data-links-weg="true"][data-links-peek="true"] .gskin2-context-vak::after {
+    background:linear-gradient(to right,rgba(0,0,0,.45),rgba(0,0,0,.2) 40%,transparent)
+  }
+  .gskin2-columns[data-links-weg="true"][data-links-peek="true"] .gskin2-midden-kop h2 {opacity:0}
+  /* De horizontale lijn onder de tabs en de tijdlijnlijn aan de onderkant
+     van de lijst blijven boven de zwevende kolom zichtbaar. */
+  .gskin2-columns[data-links-weg="true"][data-links-peek="true"] .atelier-focus-agendalijn {z-index:31}
+  .gskin2-dashboard:has(.gskin2-columns[data-links-peek="true"]) > .tijdlijn-lijn {z-index:32}
   .gskin2-columns .gskin2-midden {width:auto;transition:margin-left .2s linear}
+  .gskin2-columns .gskin2-inbox-venster {transition:left .2s linear}
+  /* In opgerekte modus blijft het mailpaneel even breed en rechts uitgelijnd
+     als in normale modus; alleen Vooruitblik rekt uit. Het envelopje schuift
+     met dezelfde offset mee zodat het links van het paneel blijft staan. */
+  .gskin2-columns[data-links-weg="true"] .gskin2-inbox-venster {
+    left:calc(var(--links-breedte,0px) + var(--gskin2-kolomgap,clamp(20px,2.4vw,48px)))
+  }
+  .gskin2-columns[data-links-weg="true"] .gskin2-midden-kop button[aria-expanded=true] {
+    translate:calc(var(--links-breedte,0px) + var(--gskin2-kolomgap,clamp(20px,2.4vw,48px))) 0
+  }
   .gskin2-columns[data-links-weg="true"] .gskin2-midden {
-    margin-left:calc(-1 * (var(--links-breedte,0px) + clamp(20px,2.4vw,48px)))
+    margin-left:calc(-1 * (var(--links-breedte,0px) + var(--gskin2-kolomgap,clamp(20px,2.4vw,48px))))
   }
   .gskin2-pin {
     position:absolute;left:calc(var(--atelier-gutter) * -1 + 11px);top:7px;z-index:20;
@@ -2835,9 +2865,7 @@ button.menubalk-tab {
   }
   .gskin2-pin:hover {color:var(--atelier-accent);background:color-mix(in srgb,var(--atelier-accent) 10%,transparent)}
   .gskin2-pin[aria-pressed="true"] {color:var(--atelier-accent)}
-  /* Als het envelopje bij een weggeklapte kolom op de pin ligt, wijkt de pin. */
-  .gskin2-pin.is-verborgen {visibility:hidden;pointer-events:none}
-  .gskin2-columns {--gskin2-tabhoogte:44px}
+  .gskin2-columns {--gskin2-tabhoogte:44px;--gskin2-kolomgap:clamp(20px,2.4vw,48px)}
   /* Gskin 2.0: 20px meer lucht tussen de selectortabs en de eerste kaart.
      Dezelfde variabele voedt de spacers en plakkende koppen, dus de
      overscroll-ruimte bovenin blijft bestaan (wordt juist 20px ruimer). */
@@ -3001,7 +3029,7 @@ button.menubalk-tab {
   .gskin2-midden-kop button {
     position:absolute;z-index:3;top:calc((var(--gskin2-tabhoogte) - 36px) / 2 - 2px);
     left:calc(100% + 7px);width:38px;height:34px;display:flex;align-items:center;
-    justify-content:center;gap:0;color:inherit;transition:left .38s cubic-bezier(.2,.8,.2,1)
+    justify-content:center;gap:0;color:inherit;transition:left .38s cubic-bezier(.2,.8,.2,1),translate .2s linear
   }
   .gskin2-midden-kop button[aria-expanded=true] {left:-40px}
   .gskin2-midden-kop button svg + svg {margin-left:-3px}
@@ -3076,7 +3104,8 @@ button.menubalk-tab {
 }
 @media (prefers-reduced-motion:reduce) {
   .gskin2-inbox,.gskin2-context-inhoud,.gskin2-daginhoud,.gskin2-midden-kop h2,.gskin2-midden-kop button,
-  .gskin2-columns .gskin2-context-vak,.gskin2-columns .gskin2-midden {transition:none}
+  .gskin2-columns .gskin2-context-vak,.gskin2-columns .gskin2-midden,
+  .gskin2-columns .gskin2-inbox-venster {transition:none}
 }
 
 @media (min-width:768px) and (max-width:1023px) {
