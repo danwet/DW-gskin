@@ -317,13 +317,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
             }}/>
         )}
       </div>
-      <div className="gskin2-speler-balk">
-        <button type="button" className="gskin2-speler-speel" aria-label={speelt?"Pauzeren":"Afspelen"} onClick={hoofdKnop}>
-          {speelt ? <Pause size={18} fill="currentColor" aria-hidden/> : <Play size={18} fill="currentColor" aria-hidden/>}
-        </button>
-        <button type="button" className="gskin2-speler-knop" aria-label="Stoppen" title="Stoppen" onClick={stop}>
-          <Square size={15} fill="currentColor" aria-hidden/>
-        </button>
+      <div className="gskin2-speler-tijdlijn">
         <input type="range" className="gskin2-speler-seek" min={0} max={duur||1} step={1}
           value={Math.min(positie, duur||0)} disabled={!duur} aria-label="Voortgang"
           onPointerDown={()=>{schuift.current=true;}}
@@ -331,6 +325,14 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
           onPointerUp={()=>{schuift.current=false;}}
           onPointerCancel={()=>{schuift.current=false;}}/>
         <span className="gskin2-speler-tijd">{tijdLabel(positie)} / {tijdLabel(duur)}</span>
+      </div>
+      <div className="gskin2-speler-balk">
+        <button type="button" className="gskin2-speler-speel" aria-label={speelt?"Pauzeren":"Afspelen"} onClick={hoofdKnop}>
+          {speelt ? <Pause size={18} fill="currentColor" aria-hidden/> : <Play size={18} fill="currentColor" aria-hidden/>}
+        </button>
+        <button type="button" className="gskin2-speler-knop" aria-label="Stoppen" title="Stoppen" onClick={stop}>
+          <Square size={15} fill="currentColor" aria-hidden/>
+        </button>
         <button type="button" className="gskin2-speler-knop" aria-label={muted?"Geluid aan":"Dempen"} title={muted?"Geluid aan":"Dempen"} onClick={toggleMute}>
           {muted ? <VolumeX size={16} aria-hidden/> : <Volume2 size={16} aria-hidden/>}
         </button>
