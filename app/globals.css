@@ -2816,6 +2816,13 @@ button.menubalk-tab {
      breedte (negatieve marge op de gemeten kolombreedte + kolomgap). */
   .gskin2-columns .gskin2-context-vak {transition:transform .2s linear,visibility 0s 0s}
   .gskin2-columns[data-links-weg="true"] .gskin2-context-vak {transform:translateX(-100%);visibility:hidden;transition:transform .2s linear,visibility 0s .2s}
+  /* Zweven in de linkermarge bij een weggeklapte kolom: de kolom schuift
+     over de Vooruitblik heen zolang de muis erop staat; de middenkolom
+     blijft ingeklapt liggen. Pas bij een klik op de pin klapt hij echt open. */
+  .gskin2-columns[data-links-weg="true"][data-links-peek="true"] .gskin2-context-vak {
+    transform:none;visibility:visible;z-index:30;background:var(--page);
+    transition:transform .2s linear,visibility 0s 0s
+  }
   .gskin2-columns .gskin2-midden {width:auto;transition:margin-left .2s linear}
   .gskin2-columns[data-links-weg="true"] .gskin2-midden {
     margin-left:calc(-1 * (var(--links-breedte,0px) + clamp(20px,2.4vw,48px)))

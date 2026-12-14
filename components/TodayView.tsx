@@ -684,7 +684,14 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         return;
       }
       if (event.clientX <= r.left + 2) {
-        if (!peekOnderdruk.current) zetContextPeek(true);
+        // Niet openen op/naast het envelopje als dat links in de marge staat
+        // (mailpaneel open bij ingeklapte kolom), anders is het niet terug te
+        // klikken.
+        const k = envelop.current?.getBoundingClientRect();
+        const bijEnvelop = !!k && k.left < r.left + 2
+          && event.clientY >= k.top - 10 && event.clientY <= k.bottom + 10
+          && event.clientX <= Math.max(r.left + 2, k.right + 24);
+        if (!bijEnvelop && !peekOnderdruk.current) zetContextPeek(true);
         return;
       }
       peekOnderdruk.current = false;
@@ -699,7 +706,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
   }, [desktopDashboard, linksIngeklapt]);
 
   const linksDicht = linksIngeklapt && !contextPeek;
-  const pinVerborgen = linksDicht && mailOpen;
+  const pinVerborgen = linksIngeklapt && mailOpen;
 
   return (
     <GskinDocumentvel bestemming={documentBestemming} actief={gskin2 && desktop && !mailOpen}>
@@ -711,7 +718,8 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         ) : null}
       <GmailNotice />
       {settings.skin === "cards" && <TodayHeader />}
-      <div ref={kolommenRef} data-links-weg={linksDicht ? "true" : undefined}
+      <div ref={kolommenRef} data-links-weg={linksIngeklapt ? "true" : undefined}
+        data-links-peek={contextPeek ? "true" : undefined}
         className={`atelier-columns relative grid gap-0 lg:grid-cols-3 lg:gap-8${gskin2 ? " gskin2-columns" : ""}`}>
         <div className="lg:col-span-2">
           {desktopDashboard && (
