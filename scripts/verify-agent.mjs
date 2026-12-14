@@ -56,6 +56,19 @@ const { komendeActies } = await import("../lib/agent/komende-acties.ts");
   assert.equal(incassodag[0].dagen,0);
   assert.equal(incassodag[0].bronVerwijderd,true);
   assert.equal(komendeActies([],new Date("2026-12-21T00:00:00+01:00"),verwijderd).length,0);
+  const tandarts = { ...boete, conversationId: "tandarts", from: "Tandarts Test",
+    invoice: { ...boete.invoice, supplier: "Tandarts Test", dueDate: "2026-12-15" } };
+  const vervaldag = new Date("2026-12-15T12:00:00+01:00");
+  const teLaat = new Date("2026-12-17T12:00:00+01:00");
+  assert.equal(komendeActies([tandarts], vervaldag)[0].dagen, 0);
+  const [verlopen, toekomstige] = komendeActies([boete, tandarts], teLaat);
+  assert.equal(verlopen.dag, "2026-12-15");
+  assert.equal(verlopen.dagen, -2);
+  assert.equal(toekomstige.dag, "2027-01-03");
+  for (const status of [{ focusCorrectie: "mag" }, { paidAt: teLaat.toISOString() },
+    { handledByUser: true }, { archivedAt: teLaat.toISOString() }]) {
+    assert.equal(komendeActies([{ ...tandarts, ...status }], teLaat).length, 0);
+  }
   const premie={from:"Test",subject:"Polis",classification:"action_needed",nextAction:"Bekijk premie",deadline:"2026-12-31",focusCorrectie:"mag"};
   const items=Array.from({length:14},(_,i)=>({...premie,conversationId:"test"+i}));
   const reeks=komendeActies([...items,boete],nu);

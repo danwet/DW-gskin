@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pause, Play, SkipForward } from "lucide-react";
 import { ThuisScene, type ThuisSceneNaam } from "./ThuisScene";
 import { ThuisSceneDag } from "./ThuisSceneDag";
+import { useApp } from "./AppProvider";
+import { hueLampen, type HueScene } from "@/lib/hue";
 
 const SCENES: { id: ThuisSceneNaam; naam: string; dim: number; stip: string }[] = [
   { id: "avond", naam: "Avond", dim: 65, stip: "#e89155" },
@@ -31,7 +33,7 @@ function useDonker() {
 /**
  * Thuis: Hue-scènes met dimmer en het Sonos-blok. Vormgeving volgt de mockup
  * (nachtraam + lavendel accent); kleuren komen uit het thema zodat light en
- * dark allebei kloppen. De API-koppelingen volgen later.
+ * dark allebei kloppen.
  */
 export function ThuisPaneel() {
   const [scene, zetScene] = useState<ThuisSceneNaam>("avond");
@@ -40,10 +42,55 @@ export function ThuisPaneel() {
   const [speelt, zetSpeelt] = useState(true);
   const [alternatief, zetAlternatief] = useState(false);
   const donker = useDonker();
+  const { desktop, settings: { hueBrug, hueSleutel, hueLampIds } } = useApp();
+  const gekoppeld = desktop && !!hueBrug.trim() && !!hueSleutel.trim() && hueLampIds.length === 2;
+  const [hueFout, zetHueFout] = useState("");
+  const revisie = useRef(0);
+  const timer = useRef<number | undefined>(undefined);
+  const reeks = useRef(Promise.resolve());
+
+  useEffect(() => {
+    if (!gekoppeld) return;
+    const controller = new AbortController();
+    const start = revisie.current;
+    void hueLampen(hueBrug.trim(), hueSleutel.trim(), undefined, controller.signal).then(lampen => {
+      if (controller.signal.aborted || start !== revisie.current) return;
+      const groep = lampen.filter(lamp=>hueLampIds.includes(lamp.id));
+      if (groep.length !== 2) throw new Error("Haal de lampen opnieuw op in Instellingen.");
+      zetDim(Math.round((groep[0].niveau + groep[1].niveau) / 2));
+      zetHueFout("");
+    }).catch(fout => {
+      if (!controller.signal.aborted && start === revisie.current) zetHueFout(fout.message);
+    });
+    return () => {
+      controller.abort();
+      revisie.current++;
+      window.clearTimeout(timer.current);
+    };
+  }, [gekoppeld, hueBrug, hueSleutel, hueLampIds]);
+
+  function stelDimIn(niveau: number, kleur?: HueScene) {
+    zetDim(niveau);
+    if (!gekoppeld) return;
+    const versie = ++revisie.current;
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      reeks.current = reeks.current.then(async () => {
+        if (versie !== revisie.current) return;
+        try {
+          await hueLampen(hueBrug.trim(), hueSleutel.trim(), { ids: hueLampIds, niveau, scene: kleur });
+          if (versie === revisie.current) zetHueFout("");
+        } catch (fout) {
+          if (versie === revisie.current) zetHueFout(fout instanceof Error ? fout.message : "Dimmen is mislukt.");
+        }
+      });
+    }, 140);
+  }
+
 
   const kiesScene = (id: ThuisSceneNaam, niveau: number) => {
     zetScene(id);
-    zetDim(niveau);
+    stelDimIn(niveau, id === "uit" ? undefined : id);
   };
 
   return <div className="thuis">
@@ -71,12 +118,14 @@ export function ThuisPaneel() {
       <input type="range" min={0} max={100} value={dim} aria-label="Helderheid"
         onChange={(event) => {
           const niveau = Number(event.target.value);
-          zetDim(niveau);
+          stelDimIn(niveau);
           if (niveau > 0 && scene === "uit") zetScene("avond");
           if (niveau === 0) zetScene("uit");
         }} />
       <small>{dim}%</small>
     </div>
+
+    {gekoppeld && hueFout && <p role="status" className="text-[12px] text-[var(--muted)]">{hueFout}</p>}
 
     <div className="thuis-sonos">
       <small className="thuis-label">SONOS / {KAMERS[kamer].toUpperCase()}</small>

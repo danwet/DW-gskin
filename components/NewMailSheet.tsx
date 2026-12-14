@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/kit/modal";
 import { haalHandtekening, handtekeningUitCache } from "@/lib/handtekening";
 import { useApp } from "./AppProvider";
@@ -22,7 +22,6 @@ export function NewMailSheet({ open, onClose, embedded = false }: { open: boolea
   const [onderwerp, setOnderwerp] = useState("");
   const [toonCc, setToonCc] = useState(false);
   const [tekst, setTekst] = useState("");
-  const [html, setHtml] = useState("");
   const [bijlagen, setBijlagen] = useState<File[]>([]);
   const [sleep, setSleep] = useState(false);
   const [stand, setStand] = useState<"rust" | "bezig" | "klaar" | "fout">("rust");
@@ -34,10 +33,10 @@ export function NewMailSheet({ open, onClose, embedded = false }: { open: boolea
   const [spellBezig, setSpellBezig] = useState(false);
   const { settings, account } = useApp();
 
-  // Bij openen de handtekening ophalen en het vlak leegmaken.
+  // Bij openen de handtekening voor het nieuwe bericht ophalen.
   useEffect(() => {
     if (!open) return;
-    if (veld.current) delete veld.current.dataset.gevuld;
+    setTekst("");
     setStand("rust");
     setMelding(null);
     // De handtekening blijft bekend; zo opent de sheet direct op de juiste
@@ -54,27 +53,31 @@ export function NewMailSheet({ open, onClose, embedded = false }: { open: boolea
     };
   }, [open]);
 
-  // De inhoud (met handtekening) staat er al meteen in; hier alleen nog de
-  // cursor bovenaan zetten, zodat de hoogte niet meer verspringt.
-  useEffect(() => {
-    const element = veld.current;
-    if (!element || !handtekeningKlaar || element.dataset.gevuld) return;
-    element.dataset.gevuld = "1";
-    element.focus();
-    const eerste = element.firstElementChild;
-    if (eerste) {
-      const bereik = document.createRange();
-      bereik.setStart(eerste, 0);
-      bereik.collapse(true);
-      const selectie = window.getSelection();
-      selectie?.removeAllRanges();
-      selectie?.addRange(bereik);
-    }
-  }, [handtekeningKlaar]);
+  // Alleen het bewerkbare veld beheert zijn inhoud. Na initialisatie mogen
+  // React-renders de getypte tekst en cursorpositie niet overschrijven.
+  const koppelVeld = useCallback((element: HTMLDivElement | null) => {
+    veld.current = element;
+    if (!element || !open) return;
+    if (!element.hasChildNodes()) element.innerHTML = "<p><br></p>";
+    if (!handtekeningKlaar || element.dataset.gevuld) return;
 
-  const beginInhoud = `<p><br></p>${
-    beginHandtekening ? `<div class="handtekening" data-handtekening="1" style="margin-top:16px">${beginHandtekening}</div>` : ""
-  }`;
+    const leeg = element.innerHTML === "<p><br></p>";
+    const eerste = element.firstElementChild;
+    element.dataset.gevuld = "1";
+    if (beginHandtekening) {
+      element.insertAdjacentHTML("beforeend",
+        `<div class="handtekening" data-handtekening="1" style="margin-top:16px">${beginHandtekening}</div>`);
+    }
+    if (!leeg || !eerste) return;
+
+    element.focus();
+    const bereik = document.createRange();
+    bereik.setStart(eerste, 0);
+    bereik.collapse(true);
+    const selectie = window.getSelection();
+    selectie?.removeAllRanges();
+    selectie?.addRange(bereik);
+  }, [open, handtekeningKlaar, beginHandtekening]);
 
   /**
    * De AI haalt de spelfouten eruit. De handtekening onderaan het vel blijft
@@ -108,7 +111,6 @@ export function NewMailSheet({ open, onClose, embedded = false }: { open: boolea
       const gecorrigeerd = escapeHtml(data.text);
       element.innerHTML = `${gecorrigeerd}${ondertekst}`;
       setTekst(data.text);
-      setHtml(element.innerHTML);
       setMelding(null);
     } catch {
       setMelding("De AI kon de tekst niet nakijken.");
@@ -131,8 +133,8 @@ export function NewMailSheet({ open, onClose, embedded = false }: { open: boolea
       vorm.set("cc", toonCc ? cc : "");
       vorm.set("bcc", toonCc ? bcc : "");
       vorm.set("subject", onderwerp);
-      vorm.set("body", tekst);
-      vorm.set("html", html || tekst);
+      vorm.set("body", veld.current?.innerText ?? tekst);
+      vorm.set("html", veld.current?.innerHTML ?? tekst);
       vorm.set("signature", "included");
       // De volledige naam uit Instellingen gaat als afzender mee.
       // Naam uit Instellingen, anders de naam uit je account.
@@ -153,7 +155,6 @@ export function NewMailSheet({ open, onClose, embedded = false }: { open: boolea
       setBcc("");
       setOnderwerp("");
       setTekst("");
-      setHtml("");
       setBijlagen([]);
       (sluitRef.current ?? onClose)();
     } catch {
@@ -252,17 +253,13 @@ export function NewMailSheet({ open, onClose, embedded = false }: { open: boolea
             )}
           </button>
           <div
-            ref={veld}
+            ref={koppelVeld}
             contentEditable
             role="textbox"
             aria-multiline="true"
             aria-label="Bericht"
             suppressContentEditableWarning
-            dangerouslySetInnerHTML={{ __html: beginInhoud }}
-            onInput={(event) => {
-              setTekst(event.currentTarget.innerText);
-              setHtml(event.currentTarget.innerHTML);
-            }}
+            onInput={(event) => setTekst(event.currentTarget.innerText)}
             className="min-h-[120px] w-full overflow-x-hidden break-words bg-transparent pr-10 text-[14px] leading-6 text-[var(--ink)] touch-pan-y outline-none [font-family:Helvetica,Arial,sans-serif] [&_a]:text-[var(--blue)] [&_a]:underline"
           />
         </div>
@@ -278,7 +275,7 @@ export function NewMailSheet({ open, onClose, embedded = false }: { open: boolea
             setSleep(false);
             voegToe(event.dataTransfer.files);
           }}
-          className={`flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed p-4 text-center transition-colors ${
+          className={`gskin2-bijlage-upload flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed p-4 text-center transition-colors ${
             sleep ? "border-[var(--blue)] bg-[var(--blue-soft)]" : "border-[var(--line)]"
           }`}
         >

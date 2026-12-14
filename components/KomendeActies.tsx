@@ -11,7 +11,9 @@ const datum=(dag:string,metDag=true)=>new Date(dag).toLocaleDateString("nl-NL",{
   timeZone:"UTC",month:"short",day:metDag?"numeric":undefined,
 });
 
-function posities(acties:KomendeActie[],breedte:number) {
+type DatumLabel = { stip: number; breedte: number; links: number; verschuiving: number };
+
+function posities(acties:KomendeActie[],breedte:number,datumBreedtes:Map<string,number>) {
   const groepen=new Map<number,KomendeActie[]>();
   for (const actie of acties) {
     const groep=groepen.get(actie.dagen) ?? [];
@@ -19,6 +21,7 @@ function posities(acties:KomendeActie[],breedte:number) {
     groepen.set(actie.dagen,groep);
   }
   const dagen=[...groepen.keys()];
+  const start=Math.min(0,dagen[0]);
   const einde=Math.max(1,dagen[dagen.length-1]);
   const ruimte=10, rand=8;
   const vasteRuimte=2*rand+(dagen.length-1)*ruimte;
@@ -26,19 +29,40 @@ function posities(acties:KomendeActie[],breedte:number) {
   const vak=Math.min(154,Math.floor((breed-vasteRuimte)/dagen.length));
   // De stippen volgen de schaal van de zichtbare baan. Alleen de titels schuiven
   // opzij wanneer ze anders tegen elkaar of buiten de rechterrand komen.
-  const x=(d:number)=>breed*(.09+.78*d/einde);
-  const datumRijen:number[]=[];
+  const x=(d:number)=>breed*(.09+.78*(d-start)/(einde-start));
+  const datumRijen:DatumLabel[][]=[];
+  const datumRuimte=4;
   let begin=rand;
   const kolommen=dagen.map((d,i)=>{
     const stip=x(d);
     const laatstePlek=breed-rand-vak-(dagen.length-1-i)*(vak+ruimte);
     const links=Math.min(laatstePlek,Math.max(begin,stip-vak/2));
     begin=links+vak+ruimte;
-    const rij=datumRijen.findIndex(vorige=>stip-vorige>=52);
-    const datumRij=rij<0?datumRijen.length:rij;
-    datumRijen[datumRij]=stip;
+    const groep=groepen.get(d)!;
+    const datumBreedte=datumBreedtes.get(groep[0].dag) ?? 48;
+    const label:DatumLabel={stip,breedte:datumBreedte,links:stip-datumBreedte/2,verschuiving:-50};
+    let datumRij=0;
+    for (;datumRij<datumRijen.length;datumRij++) {
+      const rij=datumRijen[datumRij];
+      const vorige=rij[rij.length-1];
+      if (label.links>=vorige.links+vorige.breedte+datumRuimte) break;
+
+      // Bij botsing eindigt het linker label onder zijn stip en begint
+      // het rechter label onder die van zichzelf.
+      const ervoor=rij[rij.length-2];
+      const vorigeLinks=vorige.stip-vorige.breedte;
+      const minimumLinks=ervoor ? ervoor.links+ervoor.breedte+datumRuimte : 0;
+      if (vorigeLinks<minimumLinks || stip-vorige.stip<datumRuimte || stip+datumBreedte>breed) continue;
+
+      vorige.links=vorigeLinks;
+      vorige.verschuiving=-100;
+      label.links=stip;
+      label.verschuiving=0;
+      break;
+    }
+    (datumRijen[datumRij] ??= []).push(label);
     const aansluiting=Math.max(links+12,Math.min(links+vak-12,stip));
-    return {d,links,stip,datumRij,aansluiting,groep:groepen.get(d)!,hoog:[32,60,44][i%3]};
+    return {d,links,stip,datumRij,label,aansluiting,groep,hoog:[32,60,44][i%3]};
   });
   return {breed,kolommen,vak,extraDatumRuimte:(datumRijen.length-1)*18};
 
@@ -52,6 +76,8 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
   const gekozen = acties.find(actie => sleutel(actie) === documentvel?.sleutel);
   const vak=useRef<HTMLDivElement>(null);
   const [breedte,meet]=useState(0);
+  const [datumBreedtes,zetDatumBreedtes]=useState(() => new Map<string,number>());
+  const datums=acties.map(actie=>actie.dag).join(",");
   const asRef=useRef<HTMLDivElement>(null);
   const lijnRef=useRef<SVGPathElement>(null);
   const [laag,zetLaag]=useState<HTMLElement | null>(null);
@@ -111,8 +137,22 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
     meet(element.clientWidth);
     return ()=>observer.disconnect();
   },[zichtbaar]);
+  useLayoutEffect(()=>{
+    const labels=vak.current?.querySelectorAll<HTMLElement>("[data-tijdlijn-datum]");
+    if (!labels?.length) return;
+    const meetDatums=()=>{
+      // offsetWidth is in dezelfde CSS-pixels als de baan, ook bij dashboardzoom.
+      const volgende=new Map(Array.from(labels,label=>[label.dataset.tijdlijnDatum!,label.offsetWidth]));
+      zetDatumBreedtes(huidig=>huidig.size===volgende.size &&
+        [...volgende].every(([dag,maat])=>huidig.get(dag)===maat) ? huidig : volgende);
+    };
+    meetDatums();
+    const observer=new ResizeObserver(meetDatums);
+    labels.forEach(label=>observer.observe(label));
+    return ()=>observer.disconnect();
+  },[datums]);
   if (!zichtbaar) return null;
-  const {breed,kolommen,vak:labelBreedte,extraDatumRuimte}=posities(acties,breedte);
+  const {breed,kolommen,vak:labelBreedte,extraDatumRuimte}=posities(acties,breedte,datumBreedtes);
   function open(event: MouseEvent<HTMLButtonElement>, actie: KomendeActie) {
     documentvel?.open(event, { sleutel: sleutel(actie), titel: actie.titel, inhoud: actie.bronVerwijderd
       ? <AtelierDetail item={actie.item} parts={[]} actions={null} documentvel />
@@ -126,7 +166,7 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
     <div className="komend-venster" ref={vak} style={{paddingBottom:extraDatumRuimte}}>
       <div className="komend-baan" style={{width:breed}}>
         <div ref={asRef} className="komend-as" aria-hidden="true"/>
-        {kolommen.map(({d,links,stip,datumRij,aansluiting,groep,hoog})=>{
+        {kolommen.map(({d,links,stip,datumRij,label,aansluiting,groep,hoog})=>{
           const volgende=groep[(groep.findIndex(actie => actie === gekozen)+1)%groep.length];
           const horizontaal=aansluiting-stip;
           return <div key={d} className="komend-groep" style={{left:links,width:labelBreedte,paddingBottom:hoog}}>
@@ -141,9 +181,9 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
             <span className="komend-stam" style={{left:stip-links,height:Math.hypot(hoog,horizontaal),
               transform:`rotate(${Math.atan2(horizontaal,hoog)}rad)`}} aria-hidden="true"/>
             <button type="button" className="komend-dag focus-ring" style={{left:stip-links}}
-              aria-pressed={gekozen?.dagen===d} data-gskin-document-bron
+              aria-pressed={gekozen?.dagen===d} data-verstreken={d<0} data-gskin-document-bron
               aria-label={datum(groep[0].dag)+", "+groep.length+" "+(groep.length===1?"actie":"acties")+", "+volgende.titel}
-              onClick={event=>open(event,volgende)}><span style={{top:25+datumRij*18}}>{datum(groep[0].dag)}</span></button>
+              onClick={event=>open(event,volgende)}><span data-tijdlijn-datum={groep[0].dag} style={{top:25+datumRij*18,transform:`translateX(${label.verschuiving}%)`}}>{datum(groep[0].dag)}</span></button>
           </div>;
         })}
       </div>

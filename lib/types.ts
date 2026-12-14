@@ -129,6 +129,7 @@ export type Settings = {
   /** Thuis: Hue-brug (IP) en de application key uit de Hue-app. */
   hueBrug: string;
   hueSleutel: string;
+  hueLampIds: number[];
   /** Sonos-kamer waarmee de Thuis-bediening praat. */
   sonosKamer: string;
 };

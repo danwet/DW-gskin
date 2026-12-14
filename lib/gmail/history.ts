@@ -1,6 +1,8 @@
 import "server-only";
 
 import { refreshGoogleAccessToken } from "../google-token";
+import { komendeActies } from "../agent/komende-acties";
+import type { MailAssessment } from "../agent/types";
 import {
   forgetHiddenMessages,
   markArchivedByAgent,
@@ -102,7 +104,7 @@ async function archivedThreads(): Promise<Set<string>> {
  * afgevinkt) zijn administratie: die mogen nooit worden opgeruimd omdat de mail
  * uit de inbox verdwijnt. Anders is iets ariveren hetzelfde als het wissen.
  */
-async function keepRecords(): Promise<{ threads: Set<string>; purchases: Set<string> }> {
+async function keepRecords(): Promise<{ threads: Set<string>; purchases: Set<string>; items: MailAssessment[] }> {
   // readAssessments voegt de gebruikerslaag (archivedAt, handledAt) al samen.
   const items = await readAssessments();
   const threads = new Set<string>();
@@ -110,9 +112,8 @@ async function keepRecords(): Promise<{ threads: Set<string>; purchases: Set<str
   for (const item of items) {
     // Ook een declaratie is administratie: die kaart mag nooit verdwijnen
     // omdat de mail uit de inbox is.
-    // En een kaart die nog actie vraagt blijft staan: de gebruiker heeft er
-    // niets mee gedaan, dus hij mag niet verdwijnen alleen omdat de mail in
-    // Gmail uit de inbox is gehaald.
+    // Bescherm open acties tegen algemene opschoning. Tijdlijnkaarten krijgen
+    // apart een archiefstatus als Gmail die voor het hele gesprek bevestigt.
     const vraagtActie =
       item.classification === "action_needed" ||
       item.classification === "reply_needed" ||
@@ -128,16 +129,49 @@ async function keepRecords(): Promise<{ threads: Set<string>; purchases: Set<str
     }
     if (item.purchase) purchases.add(item.conversationId);
   }
-  return { threads, purchases };
+  return { threads, purchases, items };
+}
+
+/**
+ * Een actiekaart kan buiten de inbox staan zonder gewist te zijn. Lees de
+ * actuele labels van het gesprek voordat we een tijdlijnkaart archiveren.
+ */
+async function archiveerTijdlijnkaarten(
+  items: MailAssessment[], inbox: Set<string>, opgeslagen: Awaited<ReturnType<typeof listStoredMessages>>, accessToken: string,
+): Promise<number> {
+  const bronIds = new Set(opgeslagen.map(rij => rij.message_id));
+  const threadsInInbox = new Set(opgeslagen.filter(rij => inbox.has(rij.message_id)).map(rij => rij.thread_id));
+  const kandidaten = komendeActies(items, new Date()).map(({item}) => item).filter(item =>
+    item.mailbox === "gmail" && !item.incasso && !item.savedAt && !item.purchase &&
+    bronIds.has(item.sourceMessageId) && !threadsInInbox.has(item.conversationId),
+  );
+  const gecontroleerd = await Promise.all(kandidaten.map(async item => {
+    try {
+      const url = `${GMAIL_API}/threads/${encodeURIComponent(item.conversationId)}?format=minimal&fields=messages(id,labelIds)`;
+      const reactie = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+      if (!reactie.ok) return null;
+      const data = await reactie.json() as { messages?: { id: string; labelIds?: string[] }[] };
+      if (!Array.isArray(data.messages) || data.messages.some(bericht => bericht.labelIds?.includes("INBOX"))) return null;
+      const bron = data.messages.find(bericht => bericht.id === item.sourceMessageId);
+      if (!bron || bron.labelIds?.some(label => label === "TRASH" || label === "SPAM")) return null;
+      return item;
+    } catch {
+      return null;
+    }
+  }));
+  const bronnen = new Map(gecontroleerd.flatMap(item => item ? [[item.conversationId, item.sourceMessageId] as const] : []));
+  await markArchivedByAgent([...bronnen.keys()], bronnen);
+  return bronnen.size;
 }
 
 async function pruneMissing(userId: string, accessToken: string): Promise<number> {
   const inbox = await listAllInboxIds(accessToken);
-  if (inbox.size === 0) return 0;
   const stored = await listStoredMessages(userId);
-  // Cards the agent archived itself keep their data for the shipments panel.
-  const archived = await archivedThreads();
   const bewaard = await keepRecords();
+  const gearchiveerd = await archiveerTijdlijnkaarten(bewaard.items, inbox, stored, accessToken);
+  if (inbox.size === 0) return gearchiveerd;
+  // Cards the agent archived itself keep their data for the shipments panel.
+  const archived = new Set(bewaard.items.filter(item => item.archivedAt).map(item => item.conversationId));
   // Ook als Gmail geen label-event meer teruggeeft, is een gearchiveerd
   // bericht dat opnieuw in de live inbox staat aantoonbaar teruggezet.
   const laatste = (await readMeta()).lastAction;
@@ -157,7 +191,7 @@ async function pruneMissing(userId: string, accessToken: string): Promise<number
         !bewaard.purchases.has(row.thread_id),
     )
     .map((row) => row.message_id);
-  if (gone.length === 0) return 0;
+  if (gone.length === 0) return gearchiveerd;
   // Onthoud wat hier uit de inbox verdween, anders haalt de recente-import het
   // er elke ronde opnieuw in: dan staat er elke vijf minuten "2 gelezen" in het
   // logboek terwijl er niets nieuws is.
@@ -170,7 +204,7 @@ async function pruneMissing(userId: string, accessToken: string): Promise<number
     (id) => !archived.has(id) && !bewaard.threads.has(id) && !bewaard.purchases.has(id),
   );
   if (teArchiveren.length > 0) await markArchivedByAgent(teArchiveren);
-  return gone.length;
+  return gone.length + gearchiveerd;
 }
 
 /**

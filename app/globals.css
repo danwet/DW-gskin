@@ -29,6 +29,7 @@
 
   /* Acties / nadruk: blauw */
   --accent: #245fb8;
+  --atelier-lavendel: #c2c7ee;
   --blue: #245fb8;
   --blue-soft: rgba(17, 17, 19, 0.06);
   --purple: #6b5bd2;
@@ -1224,6 +1225,15 @@ html.glas-safari .glas-balk {
   border-bottom-color: var(--blue);
   outline: none;
 }
+#taak-notities::selection,
+#appointment-note::selection {
+  background-color: var(--accent);
+  color: var(--page);
+}
+.skin-atelier :is(#taak-notities, #appointment-note)::selection {
+  background-color: var(--atelier-lavendel);
+  color: #292b40;
+}
 .veld-underline:disabled {
   opacity: 0.6;
 }
@@ -1692,11 +1702,13 @@ button.menubalk-tab {
 @media(max-width:767px) {
   .atelier .instellingen-pagina {max-width:100%!important;margin-inline:auto;padding-inline:var(--atelier-gutter)!important}
 }
-.dark .atelier {background:var(--page);color:#ebebf4;--atelier-paper:#292a33;--atelier-line:#464853;--atelier-accent:#c2c7ee;--atelier-muted:#b8bac7}
+.dark .atelier {background:var(--page);color:#ebebf4;--atelier-paper:#292a33;--atelier-line:#464853;--atelier-accent:var(--atelier-lavendel);--atelier-muted:#b8bac7}
 .gskin2-dashboard {--gskin2-kop-bovenruimte:44px}
 .gskin2-watermerk {display:none}
 @media (min-width:1024px) {
-  .gskin2-dashboard {isolation:isolate}
+  .gskin2-dashboard {isolation:isolate;--atelier-gutter:49px;--atelier-breedte:100%;--gskin2-header-omhoog:15px}
+  .gskin2-dashboard > main > .atelier-hero > :is(.gskin2-hero-heading,.atelier-hero-lijnen),
+  .gskin2-dashboard > .gskin2-watermerk::before {translate:0 calc(-1 * var(--gskin2-header-omhoog))}
   .gskin2-watermerk {
     display:block;position:fixed;inset:0;z-index:-1;overflow:clip;pointer-events:none;
     mask-image:radial-gradient(62% 58% at 19% 22%,#000 30%,transparent 74%);
@@ -1706,7 +1718,7 @@ button.menubalk-tab {
     --watermerk-ruimte:max(0px,calc(var(--gskin2-watermerk-ondergrens,0px) - var(--watermerk-boven)));
     content:"";position:absolute;top:var(--watermerk-boven);
     left:calc(max(0px,(100% - var(--atelier-breedte)) / 2) + var(--atelier-gutter) - 11px);
-    width:calc(min(40% - 144.1px,415.9px,var(--watermerk-ruimte) * 503 / 265) + 4px * 503 / 265);
+    width:calc(min(40% - 144.1px,415.9px,var(--watermerk-ruimte) * 503 / 265) + 19px * 503 / 265);
     aspect-ratio:503 / 265;
     background:linear-gradient(110deg,#6a76a4 0%,#9891b0 50%,#6a76a4 100%);
     background-size:220% 100%;animation:gskin2-watermerk-kleur 18s ease-in-out infinite alternate;opacity:.18;
@@ -1743,8 +1755,9 @@ button.menubalk-tab {
 .atelier-account img {width:100%;height:100%;object-fit:cover}
 .atelier-hero {display:flex;align-items:center;justify-content:space-between;position:relative;isolation:isolate;overflow:hidden;padding-block:44px 55px}
 @media (min-width:1024px) {
-  .gskin2-dashboard > main > .atelier-hero {padding-block-start:var(--gskin2-kop-bovenruimte)}
+  .gskin2-dashboard > main > .atelier-hero {padding-block-start:var(--gskin2-kop-bovenruimte);margin-block-end:-40px}
 }
+[data-gskin2-grondlijn] {display:inline-block;width:0;height:0;vertical-align:baseline}
 .atelier-hero time,.atelier-payment small {font-size:11px;text-transform:uppercase;letter-spacing:.16em;font-weight:650;color:var(--atelier-muted)}
 .gskin2-hero-heading {display:flex!important;grid-column:1;grid-row:1 / span 2;flex-direction:column;gap:8px;width:max-content;max-width:100%;min-width:0}
 .gskin2-hero-meta {display:flex;align-items:center;justify-content:space-between;gap:20px;min-width:0}
@@ -2208,6 +2221,11 @@ button.menubalk-tab {
   background:#fff;color:#292b40;color-scheme:light;
 }
 .gskin2-mailpapier-vel {border-radius:16px;padding:16px}
+.dark.skin-atelier .gskin2-mailpapier .gskin2-bijlage-upload .btn-secondary {
+  background:#fff;border-color:var(--line);color:var(--ink)
+}
+.dark.skin-atelier .gskin2-mailpapier .gskin2-bijlage-upload .btn-secondary:hover {background:#f2f3f7}
+.dark.skin-atelier .gskin2-mailpapier .gskin2-bijlage-upload .btn-secondary:active {background:#e9eaf1}
 .dark .gskin2-mailpapier .handtekening,
 .dark .gskin2-mailpapier .handtekening img,
 .dark .gskin2-mailpapier .handtekening svg {color:#292b40;filter:none}
@@ -2744,7 +2762,9 @@ button.menubalk-tab {
   flex-direction:column;
   flex:1 0 auto;
 }
-.gskin2-documentvel-inhoud > .plan-form {flex:1 0 auto}
+.gskin2-documentvel .gskin2-document-formulier {display:flex;flex:1 0 auto;flex-direction:column;min-width:0}
+.gskin2-documentvel-inhoud > .plan-form,
+.gskin2-document-formulier > .plan-form {flex:1 0 auto}
 .gskin2-documentvel-inhoud > .plan-form > .plan-slide {flex:1 1 auto;min-height:0}
 .gskin2-documentvel .plan-slide .plan-track {height:100%}
 .gskin2-documentvel .plan-pane > .plan-form {height:100%}
@@ -2763,11 +2783,18 @@ button.menubalk-tab {
 .gskin2-documentvel .gskin2-document-acties .atelier-actions {max-width:none;margin:0 0 7px}
 .gskin2-documentvel .atelier-content :is(th,td) {color:inherit}
 .gskin2-documentvel .gskin2-artikel small {color:var(--atelier-muted)}
-/* Scan in het documentvel: kop boven, uploadvak en analyse gecentreerd in het vel. */
+/* Uploaden en uitlezen in het documentvel. */
+.gskin2-documentvel-inhoud:has(> .gskin2-document-formulier) {padding-inline:35px}
+.gskin2-documentvel .gskin2-document-formulier {margin-inline:0;max-width:none}
 .gskin2-documentvel .scan-embedded {position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
-.gskin2-documentvel .scan-embedded-kop {position:absolute;top:50px;left:0;right:0;margin:0;font:normal clamp(20px,3.2cqi,28px)/1.15 Georgia,serif;letter-spacing:-.02em;color:var(--ink);text-align:center;pointer-events:none;z-index:1}
 .gskin2-documentvel .scan-embedded .atelier-scan {flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;margin:0;padding:0;background:transparent;border:0;border-radius:0}
-.gskin2-documentvel .scan-embedded .atelier-scan .atelier-drop {width:70%}
+.gskin2-documentvel .gskin2-document-formulier:has(> .scan-embedded > .scan-upload) {padding:0;overflow:hidden}
+.gskin2-documentvel .scan-upload .atelier-drop {
+  display:flex;flex:1;align-self:stretch;flex-direction:column;align-items:center;justify-content:center;
+  padding:24px;border:0;border-radius:0;background:none
+}
+.gskin2-documentvel .scan-upload .atelier-drop::after {content:none}
+.dark .gskin2-documentvel .scan-embedded .atelier-drop :is(h2,p) {color:var(--ink)}
 .gskin2-documentvel .scan-embedded .scan-review-grid {grid-template-columns:1fr}
 .gskin2-context-vak,.gskin2-midden-kop {display:none}
 /* Bekeken (dichtgeklapt) nieuws/video: grijze achtergrond; bij verversen weg. */
@@ -3035,10 +3062,10 @@ button.menubalk-tab {
 
 /* Gskin 2.0: de tijdlijn volgt de acties in Vooruitzicht. */
 @media (min-width:1024px) {
-  .komend {min-width:0;min-height:0;max-height:52%;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;position:absolute;left:0;right:-339px;bottom:-15px;z-index:2;background:linear-gradient(to bottom,transparent 0,transparent 40%,var(--page) 50%);
+  .komend {min-width:0;min-height:0;max-height:52%;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;position:absolute;left:0;right:-339px;bottom:-5px;z-index:2;background:linear-gradient(to bottom,transparent 0,transparent 40%,var(--page) 50%);
     scrollbar-width:thin;color:var(--atelier-accent);padding:14px 0 20px}
   @media (max-height:850px) {
-    .komend .komend-baan {margin-block:10px 49px;min-height:74px}
+    .komend .komend-baan {margin-block:10px 24px;min-height:74px}
     .komend .komend-label {padding-block:3px}
     .komend {padding-block:8px 12px}
   }
@@ -3055,7 +3082,7 @@ button.menubalk-tab {
   .komend-venster {display:block;width:100%;min-width:0;max-width:100%;overflow-x:auto;overflow-y:hidden;
     overscroll-behavior-x:contain;scrollbar-width:thin;scroll-padding-inline:16px}
   .komend-baan {position:relative;isolation:isolate;display:grid;grid-template-columns:100%;align-items:end;
-    box-sizing:border-box;margin:22px 0 64px;min-height:110px}
+    box-sizing:border-box;margin:22px 0 39px;min-height:110px}
   .komend-baan::before {content:"";position:absolute;inset:auto 0 0;height:85px;
     background:url(/atelier-lijnen.svg) center/100% 100% no-repeat;opacity:.14;z-index:-1;
     -webkit-mask-image:linear-gradient(90deg,transparent 0,#000 10%,#000 90%,transparent 100%);
@@ -3076,6 +3103,7 @@ button.menubalk-tab {
   .komend-dag span {position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}
   .komend-dag::before {content:"";position:absolute;top:8px;left:50%;transform:translateX(-50%);
     width:9px;height:9px;background:var(--atelier-accent);border-radius:50%}
+  .komend-dag[data-verstreken=true]::before {background:var(--danger)}
   .komend-dag[aria-pressed=true]::before,.komend-dag:hover::before {outline:1px solid var(--atelier-accent);outline-offset:4px}
   dialog.komend-detail {color:var(--ink);background:transparent;width:min(860px,92vw);
     margin:auto;max-height:88dvh;overflow:auto;overscroll-behavior:contain;border:0;

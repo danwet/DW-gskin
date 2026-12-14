@@ -14,7 +14,7 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, elevenLabsAan, o
   const plek = useContext(BriefingLijnenPlek);
   const [status, zetStatus] = useState<"rust" | "wacht" | "spreekt">("rust");
   const [melding, zetMelding] = useState("");
-  const [spraakFout, zetSpraakFout] = useState(false);
+  const [spraakFout, zetSpraakFout] = useState<"lokaal" | "elevenlabs" | null>(null);
   const [geladen, zetGeladen] = useState(false);
   const svg = useRef<SVGSVGElement>(null);
   const beweging = useRef<Awaited<ReturnType<typeof maakLijnbeweging>> | null>(null);
@@ -55,7 +55,15 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, elevenLabsAan, o
     return () => { window.removeEventListener("pagehide", vertrek); stop(); };
   }, []);
 
+  useEffect(() => {
+    if (elevenLabsAan || spraakFout !== "elevenlabs") return;
+    zetMelding("");
+    zetSpraakFout(null);
+  }, [elevenLabsAan, spraakFout]);
+
   const beschikbaar = !!tekst.trim();
+  const gebruiktElevenLabs = !beschikbaar && elevenLabsAan;
+  const toonMelding = elevenLabsAan || spraakFout !== "elevenlabs";
   const actief = status !== "rust";
   const bediening = () => {
     if (sessie.current) {
@@ -81,8 +89,12 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, elevenLabsAan, o
       },
     };
     sessie.current = poging;
-    zetSpraakFout(false);
-    const bijSpraak = (gebeurtenis: Parameters<Parameters<typeof leesBriefing>[2]>[0], uitleg?: string) => {
+    zetSpraakFout(null);
+    const bijSpraak = (
+      gebeurtenis: Parameters<Parameters<typeof leesBriefing>[2]>[0],
+      uitleg?: string,
+      bron: "lokaal" | "elevenlabs" = gebruiktElevenLabs ? "elevenlabs" : "lokaal",
+    ) => {
       if (sessie.current !== poging) return;
       clearTimeout(tijdslimiet);
       if (gebeurtenis === "spreekt") {
@@ -98,7 +110,7 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, elevenLabsAan, o
       if (gebeurtenis === "fout") poging.stop();
       zetStatus("rust");
       bijStart(null);
-      zetSpraakFout(gebeurtenis === "fout" || gebeurtenis === "onbeschikbaar");
+      zetSpraakFout(gebeurtenis === "fout" || gebeurtenis === "onbeschikbaar" ? bron : null);
       zetMelding(gebeurtenis === "onbeschikbaar" ? "Geen lokale Nederlandse stem beschikbaar."
         : gebeurtenis === "fout" ? uitleg ?? "Het afspelen is mislukt." : beschikbaar ? "Briefing voorgelezen." : "");
     };
@@ -110,7 +122,7 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, elevenLabsAan, o
     };
     bewaakStart();
     const zin = beschikbaar ? tekst : "Hey, ik heb nu even niks voor je...";
-    if (beschikbaar || !elevenLabsAan) {
+    if (!gebruiktElevenLabs) {
       stopAudio = leesBriefing(zin, desktop, bijSpraak);
     } else {
       stopAudio = speelElevenLabs(zin, undefined, (status, uitleg) => {
@@ -121,7 +133,7 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, elevenLabsAan, o
           stopAudio = leesBriefing(zin, desktop, gebeurtenis => {
             if (sessie.current !== poging) return;
             bijSpraak(gebeurtenis);
-            zetSpraakFout(true);
+            zetSpraakFout("elevenlabs");
             zetMelding(`${reden} Gskin gebruikt de lokale stem.`);
           });
         } else {
@@ -139,8 +151,8 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, elevenLabsAan, o
       {!geladen && <img src="/atelier-lijnen-rust.svg" alt="" aria-hidden="true" />}
       <svg ref={svg} aria-hidden="true" viewBox="0 0 900 180" preserveAspectRatio="none" fill="none" />
     </button>
-    <span role="status" className={spraakFout ? "gskin-briefing-spraak-melding" : "sr-only"}>
-      {melding || (!beschikbaar ? label : "")}
+    <span role="status" className={spraakFout && toonMelding ? "gskin-briefing-spraak-melding" : "sr-only"}>
+      {(toonMelding && melding) || (!beschikbaar ? label : "")}
     </span>
   </>, plek);
 }

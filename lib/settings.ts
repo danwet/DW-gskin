@@ -25,6 +25,7 @@ export const defaultSettings: Settings = {
   zoom: 100,
   hueBrug: "",
   hueSleutel: "",
+  hueLampIds: [],
   sonosKamer: "Woonkamer",
 };
 
@@ -53,6 +54,8 @@ export function loadSettings(standaardSkin: Settings["skin"] = "cards"): Setting
       if (!(key in parsed)) continue;
       (settings as Record<string, unknown>)[key] = parsed[key];
     }
+    settings.hueLampIds = Array.isArray(settings.hueLampIds)
+      ? [...new Set(settings.hueLampIds.filter(id=>Number.isSafeInteger(id) && id>0 && id<=0xffff_ffff))].slice(0,2) : [];
     settings.elevenLabsAan = settings.elevenLabsAan !== false;
     settings.skin1 = settings.skin1 === "dashboard" ? "dashboard" : "cards";
     settings.skin2 = settings.skin2 === "minimal" ? "minimal" : "gskin2";

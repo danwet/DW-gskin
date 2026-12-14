@@ -196,7 +196,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
    */
   const openScanAction = (event: React.MouseEvent<HTMLAnchorElement>) => {
     if (openGskinDocumentvel(event as unknown as React.MouseEvent<HTMLButtonElement>, {
-      sleutel: "scan", titel: "Document",
+      sleutel: "scan", titel: "Document", metKader: true,
       inhoud: <ScanView embedded onClose={() => sluitGskinDocumentvel()} />,
     })) {
       event.preventDefault();
@@ -268,7 +268,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <NavIcon name="home" active size={16} />
       </Link>}
       {documentNaastWeer && pathname === "/" && !agendaKolom && <button type="button" onClick={(gebeurtenis) => {
-          if (!openGskinDocumentvel(gebeurtenis, { sleutel: "nieuwe-mail", titel: "Nieuwe mail", inhoud: <NewMailSheet embedded open onClose={() => sluitGskinDocumentvel()} /> })) setNieuweMail(true);
+          if (!openGskinDocumentvel(gebeurtenis, { sleutel: "nieuwe-mail", titel: "Nieuwe mail", metKader: true, inhoud: <NewMailSheet embedded open onClose={() => sluitGskinDocumentvel()} /> })) setNieuweMail(true);
         }}
         data-gskin-document-bron="" title="Nieuwe e-mail" aria-label="Nieuwe e-mail"
         className="atelier-round glas-als-menubalk focus-ring">
@@ -291,7 +291,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const gskin2RailActions = gskin2RailActionsTarget && documentNaastWeer && pathname === "/" ? createPortal(
     <div className="gskin2-rail-actions-buttons">
       <button type="button" onClick={(gebeurtenis) => {
-          if (!openGskinDocumentvel(gebeurtenis, { sleutel: "nieuwe-mail", titel: "Nieuwe mail", inhoud: <NewMailSheet embedded open onClose={() => sluitGskinDocumentvel()} /> })) setNieuweMail(true);
+          if (!openGskinDocumentvel(gebeurtenis, { sleutel: "nieuwe-mail", titel: "Nieuwe mail", metKader: true, inhoud: <NewMailSheet embedded open onClose={() => sluitGskinDocumentvel()} /> })) setNieuweMail(true);
         }} data-gskin-document-bron="" title="Nieuwe e-mail" aria-label="Nieuwe e-mail"
         className="atelier-round glas-als-menubalk focus-ring">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -345,7 +345,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div
             ref={pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/scan" ? heroRef : undefined}
             className={`atelier-hero${pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/scan" ? " atelier-hero-plak" : ""}`}
-          >{settings.skin === "gskin2" && agendaKolom && pathname === "/" ? <div ref={zetBriefingPlek} id="gskin-briefing-lijnen" className="atelier-hero-lijnen" /> : <img className="atelier-hero-lijnen" src="/atelier-lijnen.svg" alt="" aria-hidden="true" />}<div className={documentNaastWeer && pathname === "/" ? "gskin2-hero-heading" : undefined}>{documentNaastWeer && pathname === "/" ? <div className="gskin2-hero-meta"><time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time><span className="gskin2-hero-weather"><WeatherChip atelier /></span></div> : <time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time>}<h1>{titel}</h1></div>
+          >{settings.skin === "gskin2" && agendaKolom && pathname === "/" ? <div ref={zetBriefingPlek} id="gskin-briefing-lijnen" className="atelier-hero-lijnen" /> : <img className="atelier-hero-lijnen" src="/atelier-lijnen.svg" alt="" aria-hidden="true" />}<div className={documentNaastWeer && pathname === "/" ? "gskin2-hero-heading" : undefined}>{documentNaastWeer && pathname === "/" ? <div className="gskin2-hero-meta"><time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time><span className="gskin2-hero-weather"><WeatherChip atelier /></span></div> : <time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time>}<h1>{titel}{documentNaastWeer && pathname === "/" && <span data-gskin2-grondlijn aria-hidden="true" />}</h1></div>
           {zonderBovenbalk && atelierTools}</div>
         ) : zonderBovenbalk ? <div className="gskin2-pagina-tools">{atelierTools}</div> : null;
       })()}<BriefingLijnenPlek.Provider value={briefingPlek}>{children}</BriefingLijnenPlek.Provider></main>

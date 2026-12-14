@@ -1,5 +1,6 @@
 "use client";
 
+import { GroeiendTekstveld } from "@/components/kit/groeiend-tekstveld";
 import { useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/kit/modal";
 import { displayToIso } from "./AppointmentDialog";
@@ -213,7 +214,7 @@ export function TaskDialog({
 
         <div>
           <label className={labelClass} htmlFor="taak-notities">Notities</label>
-          <textarea
+          <GroeiendTekstveld
             id="taak-notities"
             value={notes}
             onChange={(event) => setNotes(event.target.value)}

@@ -1,5 +1,11 @@
 # Werkafspraken
 
+## Vragen beantwoorden en wijzigingen uitvoeren
+
+- Beantwoord vragen eerst kort en direct. Bij een waaromvraag geef je de oorzaak. Zeg het als die nog onbekend is.
+- Een observatie, foutmelding of vraag geeft op zichzelf geen opdracht om code, gegevens of instellingen te wijzigen. Wijzig alleen wat de gebruiker expliciet vraagt.
+- Houd onderzoek en uitleg beperkt tot wat nodig is om de vraag te beantwoorden. Als een wijziging is gevraagd, houd die bij de afgesproken scope.
+
 ## Geen aannames over data
 
 Een bewering over wat de app doet, wat er in de opslag staat of wat een scherm

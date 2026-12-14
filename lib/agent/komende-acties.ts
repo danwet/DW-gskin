@@ -1,6 +1,7 @@
 import type { MailAssessment } from "./types";
 import { dedupeInvoices, factuurSleutel } from "./factuur-samenvoegen";
 import { dashboardDate } from "../tasks/day";
+import { focusTabFor } from "./focus-tab";
 import { heeftGeenActie, schoneActie } from "../actie-tekst";
 import { zonderBedrijfsvorm } from "../adres";
 import { geplandeIncassodatum, incassoKalenderdag, incassosUitVerwijderdeMails, type VerwijderdeMail } from "./incasso";
@@ -41,7 +42,8 @@ export function komendeActies(items:MailAssessment[],nu:Date,verwijderd:Verwijde
     if (!taak && !f) return [];
     const dag=incasso ?? kalenderdag(f?.dueDate) ??
       (!item.deadlineIsEstimate || f?.paymentRequest ? kalenderdag(item.deadline) : undefined);
-    if (!dag || (incasso ? dag<kalenderVandaag : dag<=vandaag)) return [];
+    const openInMoet = f && !f.paymentRequest && focusTabFor(item, nu.getTime()) === "urgent";
+    if (!dag || (incasso ? dag<kalenderVandaag : dag<=vandaag && !openInMoet)) return [];
     const dagen=(Date.parse(dag)-Date.parse(incasso ? kalenderVandaag : vandaag))/dagMs;
     let titel=schoneActie(item.nextAction);
     if (item.incasso && f) {

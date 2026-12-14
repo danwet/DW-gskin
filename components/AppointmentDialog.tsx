@@ -1,5 +1,6 @@
 "use client";
 
+import { GroeiendTekstveld } from "@/components/kit/groeiend-tekstveld";
 import { useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/kit/modal";
 import { PlaceField } from "@/components/PlaceField";
@@ -463,7 +464,7 @@ export function AppointmentDialog({
 
         <div>
           <label className="text-[11px] font-medium tracking-[0.12em] text-ink-faint uppercase" htmlFor="appointment-note">Notitie</label>
-          <textarea id="appointment-note" value={description} onChange={(entry) => setDescription(entry.target.value)} disabled={readOnly} rows={2} className="veld-underline mt-1 px-0 py-2 text-[15px] text-ink" />
+          <GroeiendTekstveld id="appointment-note" value={description} onChange={(entry) => setDescription(entry.target.value)} disabled={readOnly} rows={2} className="veld-underline mt-1 px-0 py-2 text-[15px] text-ink" />
         </div>
 
         {askScope ? (

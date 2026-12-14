@@ -1,6 +1,7 @@
 "use client";
 
 import { isGskin2, skins } from "@/lib/settings";
+import { hueLampen, type HueLamp } from "@/lib/hue";
 
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
@@ -122,7 +123,7 @@ const THEMA_OPTIES: { id: "system" | "light" | "dark"; label: string }[] = [
 let instellingenCache: ServerSettings | null = null;
 
 export function InstellingenView() {
-  const { settings, updateSettings, account } = useApp();
+  const { settings, updateSettings, account, desktop } = useApp();
   const inbox = useInbox();
   const [server, setServer] = useState<ServerSettings | null>(instellingenCache);
   const [profiel, setProfiel] = useState({
@@ -130,6 +131,43 @@ export function InstellingenView() {
     emailName: instellingenCache?.profile?.emailName ?? "",
   });
   const [signature, setSignature] = useState(instellingenCache?.email.signature ?? "");
+  const [hueKoppelt, zetHueKoppelt] = useState(false);
+  const [hueMelding, zetHueMelding] = useState("");
+  const [lampen, zetLampen] = useState<HueLamp[]>([]);
+
+  async function laadHueLampen() {
+    try {
+      zetLampen(await hueLampen(settings.hueBrug.trim(), settings.hueSleutel.trim()));
+      zetHueMelding("");
+    } catch (fout) {
+      zetHueMelding(fout instanceof Error ? fout.message : "De lampen konden niet worden opgehaald.");
+    }
+  }
+
+  async function koppelHue() {
+    const ip = settings.hueBrug.trim();
+    zetHueKoppelt(true);
+    zetHueMelding("Druk nu op de grote knop van de Hue Bridge.");
+    try {
+      const antwoord = await fetch("/native/hue/koppelen", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ip }),
+      });
+      const data = await antwoord.json() as { sleutel?: string; error?: string };
+      if (!antwoord.ok || !data.sleutel) {
+        zetHueMelding(data.error ?? "De Hue-koppeling is mislukt.");
+        return;
+      }
+      updateSettings({ hueBrug: ip, hueSleutel: data.sleutel, hueLampIds: [] });
+      zetHueMelding("Hue Bridge gekoppeld.");
+    } catch {
+      zetHueMelding("De Hue-koppeling is mislukt.");
+    } finally {
+      zetHueKoppelt(false);
+    }
+  }
+
 
   const eersteProvider =
     instellingenCache?.defaultProvider && instellingenCache.providers[instellingenCache.defaultProvider]
@@ -161,6 +199,17 @@ export function InstellingenView() {
   });
   const [richting, setRichting] = useState<"vooruit" | "terug">("vooruit");
   const huidig = stapel.length > 0 ? stapel[stapel.length - 1] : null;
+  useEffect(() => {
+    if (!desktop || huidig?.id !== "thuis" || !settings.hueBrug.trim() || !settings.hueSleutel.trim()) return;
+    const controller = new AbortController();
+    void hueLampen(settings.hueBrug.trim(), settings.hueSleutel.trim(), undefined, controller.signal)
+      .then(resultaat => { if (!controller.signal.aborted) zetLampen(resultaat); })
+      .catch(fout => {
+        if (!controller.signal.aborted) zetHueMelding(fout instanceof Error ? fout.message : "De lampen konden niet worden opgehaald.");
+      });
+    return () => controller.abort();
+  }, [desktop, huidig?.id, settings.hueBrug, settings.hueSleutel]);
+
 
   // Invulvenster voor de namen.
   const [modal, setModal] = useState<"naam" | "roepnaam" | null>(null);
@@ -634,19 +683,39 @@ export function InstellingenView() {
             <Kaart>
               <div className="space-y-4 px-4 py-4">
                 <Field label="Hue-brug (IP)">
-                  <input value={settings.hueBrug} onChange={(event) => updateSettings({ hueBrug: event.target.value })}
-                    placeholder="192.168.1.20" autoComplete="off" inputMode="decimal" className={inputClass}/>
+                  <input value={settings.hueBrug} onChange={(event) => { zetLampen([]); updateSettings({ hueBrug: event.target.value, hueSleutel: "", hueLampIds: [] }); }}
+                    placeholder="192.168.1.20" disabled={hueKoppelt} autoComplete="off" inputMode="decimal" className={inputClass}/>
                 </Field>
                 <Field label="Hue application key">
-                  <input type="password" value={settings.hueSleutel} onChange={(event) => updateSettings({ hueSleutel: event.target.value })}
-                    placeholder="Maak hem aan in de Hue-app" autoComplete="off" className={inputClass}/>
+                  <input type="password" value={settings.hueSleutel} onChange={(event) => { zetLampen([]); updateSettings({ hueSleutel: event.target.value, hueLampIds: [] }); }}
+                    placeholder="Wordt ingevuld bij het koppelen" disabled={hueKoppelt} autoComplete="off" className={inputClass}/>
                 </Field>
+                {desktop ? <>
+                  <button type="button" className="btn-secondary focus-ring rounded-full px-4 py-2 text-[13px]"
+                    disabled={hueKoppelt || !settings.hueBrug.trim()} onClick={() => void koppelHue()}>
+                    {hueKoppelt ? "Wacht op de Hue Bridge…" : "Hue Bridge koppelen"}
+                  </button>
+                  {settings.hueSleutel && <button type="button" className="btn-secondary focus-ring rounded-full px-4 py-2 text-[13px]"
+                    disabled={hueKoppelt} onClick={() => void laadHueLampen()}>Lampen ophalen</button>}
+                  {lampen.length > 0 && <fieldset className="space-y-2">
+                    <legend className="text-[13px]">Kies twee lampen voor de dimmer op Thuis</legend>
+                    {lampen.map(lamp => {
+                      const gekozen = settings.hueLampIds.includes(lamp.id);
+                      return <label key={lamp.id} className="flex items-center gap-2 text-[13px]">
+                        <input type="checkbox" checked={gekozen} disabled={!gekozen && settings.hueLampIds.length >= 2}
+                          onChange={() => updateSettings({ hueLampIds: gekozen
+                            ? settings.hueLampIds.filter(id=>id!==lamp.id) : [...settings.hueLampIds,lamp.id] })} />
+                        {lamp.naam}
+                      </label>;
+                    })}
+                  </fieldset>}
+                  {hueMelding && <p role="status" className="text-[12px] text-[var(--muted)]">{hueMelding}</p>}
+                </> : <p className="text-[12px] text-[var(--muted)]">Gebruik de Mac-app om je Hue Bridge op het lokale netwerk te koppelen.</p>}
                 <Field label="Sonos-kamer">
                   <input value={settings.sonosKamer} onChange={(event) => updateSettings({ sonosKamer: event.target.value })}
                     placeholder="Woonkamer" autoComplete="off" className={inputClass}/>
                 </Field>
                 <p className="text-[12px] leading-relaxed text-[var(--muted)]">
-                  De Hue application key maak je eenmalig in de Hue-app (Instellingen → Slimme apparaten → Hue Bridge → Apparaten).
                   Sonos heeft lokaal geen sleutel nodig; de kamer moet precies zo heten als in de Sonos-app.
                 </p>
               </div>

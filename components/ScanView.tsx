@@ -350,9 +350,6 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
         : `${PAGINA_VAK} flex min-h-0 flex-col max-md:pb-0 ${atelier ? "atelier-scan-pagina" : ""} ${stage === "review" || stage === "saving" ? "" : "max-md:h-[calc(100%-0.5rem)] max-md:overflow-hidden"}`}
     >
       {!atelier && !embedded && <PageTitle eyebrow="Document" title="Document verwerken" plakkend eiland={false} />}
-      {embedded && (stage === "idle" || stage === "error" || stage === "uploading") && (
-        <h2 className="scan-embedded-kop">Document uploaden</h2>
-      )}
 
       {stage === "idle" || stage === "error" ? (
         <section
@@ -370,7 +367,7 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
           // blijft de vaste bovenmarge van 200 px.
           className={
             atelier
-              ? "atelier-scan"
+              ? (embedded ? "atelier-scan scan-upload" : "atelier-scan")
               : `glass-panel mx-auto w-[86%] rounded-[24px] px-6 py-14 text-center max-md:my-auto md:mt-[200px] md:w-3/4 ${dragging ? "ring-2 ring-[var(--blue)]" : ""}`
           }
         >

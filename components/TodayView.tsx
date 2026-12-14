@@ -471,7 +471,8 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
       const m = ctx.measureText("Ag");
       const ascent =
         m.fontBoundingBoxAscent ?? m.actualBoundingBoxAscent ?? fontSize * 0.9;
-      return el.getBoundingClientRect().top + padTop + (lineHeight - fontSize) / 2 + ascent;
+      const zoom = dashboard ? el.currentCSSZoom || 1 : 1;
+      return el.getBoundingClientRect().top + (padTop + (lineHeight - fontSize) / 2 + ascent) * zoom;
     };
     const verbindLijnen = () => {
       const lijn = agendaLijnRef.current;
@@ -514,15 +515,16 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         verbindLijnen();
         return;
       }
-      const titel = document.querySelector(".atelier-hero h1");
+      const titel = document.querySelector<HTMLElement>(".atelier-hero h1");
       if (!titel) return;
       // Basislijn van "Op de agenda" gelijk aan de basislijn van de titel.
       wrap.style.marginTop = "0px";
       const kop = wrap.querySelector(".atelier-rail h2");
-      const titelBasis = basislijn(titel);
-      const kopBasis = kop ? basislijn(kop) : null;
+      const titelBasis = titel.querySelector("[data-gskin2-grondlijn]")?.getBoundingClientRect().top ?? basislijn(titel);
+      const kopBasis = kop ? kop.querySelector("[data-gskin2-grondlijn]")?.getBoundingClientRect().top ?? basislijn(kop) : null;
       if (titelBasis != null && kopBasis != null) {
-        wrap.style.marginTop = `${Math.round(titelBasis - kopBasis)}px`;
+        const zoom = dashboard ? wrap.currentCSSZoom || 1 : 1;
+        wrap.style.marginTop = `${(titelBasis - kopBasis) / zoom}px`;
       }
       const acties = dashboard && wrap.querySelector<HTMLElement>("[data-gskin2-rail-actions]");
       const bel = dashboard?.querySelector(".atelier-hero [data-topbar-rij] [data-meldingenknop]");
@@ -542,7 +544,8 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         const tabBasis = basislijn(tabKnop);
         const dagBasis = basislijn(dag);
         if (tabBasis != null && dagBasis != null) {
-          events.style.marginTop = `${Math.round(tabBasis - dagBasis + 18)}px`;
+          const zoom = dashboard ? events.currentCSSZoom || 1 : 1;
+          events.style.marginTop = `${(tabBasis - dagBasis) / zoom + 18}px`;
         }
       }
       verbindLijnen();

@@ -6,7 +6,7 @@ import { useInbox } from "./AgentInbox";
 import { Panel } from "./AtelierList";
 import type { MailAssessment } from "@/lib/agent/types";
 
-type Document = { sleutel: string; titel: string; inhoud: ReactNode; onSluiten?: () => void };
+type Document = { sleutel: string; titel: string; inhoud: ReactNode; metKader?: boolean; onSluiten?: () => void };
 type OpenDocument = Document & { bron: HTMLButtonElement; x: number; y: number };
 const DocumentContext = createContext<{
   sleutel?: string;
@@ -198,7 +198,11 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
     {children}
     {actief && document && createPortal(
       <section ref={vel} className="gskin2-documentvel" role="dialog" tabIndex={-1} aria-label={document.titel}>
-        <div className="gskin2-documentvel-inhoud" key={document.sleutel}>{document.inhoud}</div>
+        <div className="gskin2-documentvel-inhoud" key={document.sleutel}>
+          {document.metKader
+            ? <div className="atelier-mail gskin2-document-formulier">{document.inhoud}</div>
+            : document.inhoud}
+        </div>
       </section>, window.document.body,
     )}
   </DocumentContext.Provider>;

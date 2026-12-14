@@ -358,7 +358,7 @@ export function setUserReplied(conversationIds: string[], value: boolean): Promi
   });
 }
 
-export function markArchivedByAgent(conversationIds: string[]): Promise<void> {
+export function markArchivedByAgent(conversationIds: string[], verwachteBronnen?: ReadonlyMap<string, string>): Promise<void> {
   if (conversationIds.length === 0) return Promise.resolve();
   return withLock(async () => {
     const state = await readState();
@@ -366,7 +366,7 @@ export function markArchivedByAgent(conversationIds: string[]): Promise<void> {
     let changed = false;
     for (const id of conversationIds) {
       const item = state.assessments[id];
-      if (!item) continue;
+      if (!item || (verwachteBronnen && item.sourceMessageId !== verwachteBronnen.get(id))) continue;
       const user = (state.userState[id] ??= {});
       if (!user.archivedAt) {
         user.archivedAt = now;

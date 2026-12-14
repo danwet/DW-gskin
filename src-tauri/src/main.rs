@@ -374,6 +374,144 @@ async fn briefing_spraak(gskin: &Arc<Desktop>, request: Request) -> Response {
     ([(header::CACHE_CONTROL, "no-store")], Json(json!({ "status": status }))).into_response()
 }
 
+#[derive(Deserialize)]
+struct HueKoppeling { ip: std::net::Ipv4Addr }
+
+async fn koppel_hue(ip: std::net::Ipv4Addr) -> Result<String, &'static str> {
+    if !ip.is_private() {
+        return Err("Gebruik het lokale IPv4-adres van de Hue Bridge.");
+    }
+    let client = Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(3))
+        .build().map_err(|_| "De Hue-koppeling kon niet starten.")?;
+    let url = format!("http://{ip}/api");
+    let tot = Instant::now() + Duration::from_secs(45);
+    let mut bereikbaar = false;
+    while Instant::now() < tot {
+        if let Ok(antwoord) = client.post(&url).json(&json!({"devicetype":"gskin#mac"})).send().await {
+            let regels = antwoord.error_for_status()
+                .map_err(|_| "Dit adres antwoordt niet als een Hue Bridge.")?
+                .json::<Vec<Value>>().await
+                .map_err(|_| "Dit adres antwoordt niet als een Hue Bridge.")?;
+            if let Some(sleutel) = regels.iter().find_map(|regel| regel.pointer("/success/username").and_then(Value::as_str)) {
+                if !sleutel.is_empty() && sleutel.len() <= 128 {
+                    return Ok(sleutel.to_owned());
+                }
+            }
+            if !regels.iter().any(|regel| regel.pointer("/error/type").and_then(Value::as_u64) == Some(101)) {
+                return Err("De Hue Bridge weigerde de koppeling.");
+            }
+            bereikbaar = true;
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    Err(if bereikbaar { "De koppeltijd is verlopen. Klik opnieuw op Koppelen en druk op de knop van de bridge." }
+        else { "De Hue Bridge is niet bereikbaar op dit adres. Controleer het IP-adres en je lokale netwerk." })
+}
+
+#[derive(Deserialize)]
+struct HueLampen {
+    ip: std::net::Ipv4Addr,
+    sleutel: String,
+    dim: Option<HueDim>,
+}
+
+#[derive(Deserialize)]
+struct HueDim { ids: [u32; 2], niveau: u8, scene: Option<HueScene> }
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum HueScene { Avond, Lezen, Film }
+
+fn hue_status(niveau: u8, scene: Option<HueScene>, lamp: &Value) -> Value {
+    if niveau == 0 { return json!({"on":false}); }
+    let mut status = json!({"on":true,"bri":(u16::from(niveau) * 254).div_ceil(100)});
+    if let Some(scene) = scene {
+        let kleur = lamp.pointer("/state/hue").is_some() && lamp.pointer("/state/sat").is_some();
+        let temperatuur = lamp.pointer("/state/ct").is_some();
+        let (hue, sat, ct) = match scene {
+            HueScene::Avond => (7200, 180, 400),
+            HueScene::Lezen => (8500, 30, 250),
+            HueScene::Film => (50000, 185, 325),
+        };
+        if kleur && (!matches!(scene, HueScene::Lezen) || !temperatuur) {
+            status["hue"] = json!(hue);
+            status["sat"] = json!(sat);
+        } else if temperatuur {
+            let min = lamp.pointer("/capabilities/control/ct/min").and_then(Value::as_u64).unwrap_or(153);
+            let max = lamp.pointer("/capabilities/control/ct/max").and_then(Value::as_u64).unwrap_or(500);
+            status["ct"] = json!(ct.max(min).min(max.max(min)));
+        }
+    }
+    status
+}
+
+#[cfg(test)]
+mod hue_tests {
+    use super::*;
+
+    #[test]
+    fn hue_scene_respecteert_lampmogelijkheden() {
+        let lamp = json!({"state":{"hue":0,"sat":0,"ct":300},"capabilities":{"control":{"ct":{"min":270,"max":490}}}});
+        assert_eq!(hue_status(30, Some(HueScene::Film), &lamp), json!({"on":true,"bri":77,"hue":50000,"sat":185}));
+        assert_eq!(hue_status(100, Some(HueScene::Lezen), &lamp)["ct"], 270);
+        assert_eq!(hue_status(65, Some(HueScene::Avond), &json!({"state":{"bri":100}})), json!({"on":true,"bri":166}));
+        assert_eq!(hue_status(30, None, &lamp), json!({"on":true,"bri":77}));
+        assert_eq!(hue_status(0, Some(HueScene::Film), &lamp), json!({"on":false}));
+    }
+}
+
+async fn hue_lampen(invoer: HueLampen) -> Result<Value, &'static str> {
+    if !invoer.ip.is_private() || invoer.sleutel.is_empty() || invoer.sleutel.len() > 128 ||
+        !invoer.sleutel.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')) {
+        return Err("Controleer het lokale bridge-adres en de Hue-sleutel.");
+    }
+    let client = Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(3)).build().map_err(|_| "Hue kon niet starten.")?;
+    let url = format!("http://{}/api/{}/lights", invoer.ip, invoer.sleutel);
+    if let Some(dim) = invoer.dim {
+        let [a, b] = dim.ids;
+        if a == 0 || b == 0 || a == b || dim.niveau > 100 { return Err("Kies twee verschillende lampen en een geldig dimniveau."); }
+        let zet = |id| {
+            let client = &client;
+            let url = &url;
+            async move {
+                let lamp = if dim.scene.is_some() && dim.niveau > 0 {
+                    client.get(format!("{url}/{id}")).send().await.and_then(reqwest::Response::error_for_status)
+                        .map_err(|_| "Een van de lampen is niet bereikbaar.")?
+                        .json::<Value>().await.map_err(|_| "Ongeldig antwoord van Hue.")?
+                } else { Value::Null };
+                let status = hue_status(dim.niveau, dim.scene, &lamp);
+                let antwoord = client.put(format!("{url}/{id}/state")).json(&status).send().await
+                    .and_then(reqwest::Response::error_for_status).map_err(|_| "De Hue Bridge is niet bereikbaar.")?
+                    .json::<Vec<Value>>().await.map_err(|_| "Ongeldig antwoord van Hue.")?;
+                if !antwoord.iter().any(|regel| regel.get("success").is_some()) ||
+                    antwoord.iter().any(|regel| regel.get("error").is_some()) {
+                    return Err("Een van de lampen kon niet worden ingesteld.");
+                }
+                Ok(())
+            }
+        };
+        let (eerste, tweede) = tokio::join!(zet(a), zet(b));
+        eerste?;
+        tweede?;
+        return Ok(json!({"ok":true}));
+    }
+    let antwoord = client.get(url).send().await.and_then(reqwest::Response::error_for_status)
+        .map_err(|_| "De Hue Bridge is niet bereikbaar.")?.json::<Value>().await.map_err(|_| "Ongeldig antwoord van Hue.")?;
+    let lampen = antwoord.as_object().ok_or("Hue weigerde de sleutel. Koppel de bridge opnieuw.")?
+        .iter().filter_map(|(id, lamp)| {
+            let id = id.parse::<u32>().ok()?;
+            let naam = lamp.get("name")?.as_str()?;
+            let bri = lamp.pointer("/state/bri")?.as_u64()?.min(254);
+            let niveau = if lamp.pointer("/state/on")?.as_bool()? { (bri * 100 + 127) / 254 } else { 0 };
+            Some(json!({"id":id,"naam":naam,"niveau":niveau}))
+        }).collect::<Vec<_>>();
+    Ok(json!({"lampen":lampen}))
+}
+
 async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response {
     let pad = request.uri().path().to_owned();
     let methode = request.method().clone();
@@ -398,6 +536,26 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         }
         (Method::POST,"/native/ollama/show") => gskin.ollama(request,"show").await,
         (Method::POST,"/native/ollama/chat") => gskin.ollama(request,"chat").await,
+        (Method::POST,"/native/hue/lampen") => {
+            let Ok(Json(invoer)) = Json::<HueLampen>::from_request(request, &gskin).await else {
+                return (StatusCode::BAD_REQUEST, Json(json!({ "error": "Ongeldige Hue-instellingen." }))).into_response();
+            };
+            let (status, data) = match hue_lampen(invoer).await {
+                Ok(data) => (StatusCode::OK, data),
+                Err(fout) => (StatusCode::BAD_REQUEST, json!({ "error": fout })),
+            };
+            (status, [(header::CACHE_CONTROL, "no-store")], Json(data)).into_response()
+        }
+        (Method::POST,"/native/hue/koppelen") => {
+            let Ok(Json(invoer)) = Json::<HueKoppeling>::from_request(request, &gskin).await else {
+                return (StatusCode::BAD_REQUEST, Json(json!({ "error": "Vul het lokale IPv4-adres van de Hue Bridge in." }))).into_response();
+            };
+            let (status, data) = match koppel_hue(invoer.ip).await {
+                Ok(sleutel) => (StatusCode::OK, json!({ "sleutel": sleutel })),
+                Err(fout) => (StatusCode::BAD_REQUEST, json!({ "error": fout })),
+            };
+            (status, [(header::CACHE_CONTROL, "no-store")], Json(data)).into_response()
+        }
         (Method::POST,"/native/briefing-spraak") => briefing_spraak(&gskin, request).await,
         (Method::POST,"/native/youtube-pip") => gskin.beeld_in_beeld(request).await,
         (Method::GET,"/native/weergave") => {
