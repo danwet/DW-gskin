@@ -2,8 +2,8 @@
 
 import { useEffect, useRef } from "react";
 
-const SCENES = { avond: "#ffbd79", lezen: "#fffddd", film: "#9369ff", uit: "#8786a1" } as const;
-const BULBS = { avond: "#ffbf6a", lezen: "#fffbd6", film: "#be97ff", uit: "#222" } as const;
+const SCENES = { avond: "#ffb368", lezen: "#fffddd", film: "#cd3535", uit: "#8786a1" } as const;
+const BULBS = { avond: "#ffb65f", lezen: "#fffbd6", film: "#ff6666", uit: "#222" } as const;
 export type ThuisSceneNaam = keyof typeof SCENES;
 
 /** Het nachtraam met de lamp en de verlichte ramen; kleur en dim volgen de scène. */

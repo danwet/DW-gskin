@@ -81,8 +81,8 @@
         NSValue *laatste = [self.laatstePosities objectForKey:knop];
         // AppKit kan de knoppen bij herindeling terugzetten. Voeg de marge
         // alleen toe op assen die sinds de vorige plaatsing veranderd zijn.
-        if (!laatste || positie.x != laatste.pointValue.x) positie.x += 5.0;
-        if (!laatste || positie.y != laatste.pointValue.y) positie.y += knop.superview.isFlipped ? 5.0 : -5.0;
+        if (!laatste || positie.x != laatste.pointValue.x) positie.x += 2.0;
+        if (!laatste || positie.y != laatste.pointValue.y) positie.y += knop.superview.isFlipped ? 2.0 : -2.0;
         [knop setFrameOrigin:positie];
         [self.laatstePosities setObject:[NSValue valueWithPoint:knop.frame.origin] forKey:knop];
         NSRect kader = [titelvlak convertRect:knop.bounds fromView:knop];

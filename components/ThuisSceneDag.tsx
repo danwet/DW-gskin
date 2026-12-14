@@ -5,9 +5,9 @@ import type { ThuisSceneNaam } from "./ThuisScene";
 
 /** Kleur van het daglicht per scène (uit de daglicht-mockup). */
 export const DAG_KLEUREN: Record<ThuisSceneNaam, string> = {
-  avond: "#ffcb86",
+  avond: "#ffc07c",
   lezen: "#fff1bd",
-  film: "#b79af8",
+  film: "#ec6262",
   uit: "#787b8b",
 };
 

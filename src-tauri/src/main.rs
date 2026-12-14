@@ -279,7 +279,7 @@ impl Desktop {
         url.set_path(pad);
         url.set_query(parts.uri.query());
         if matches!(pad,"/api/gmail/connect"|"/api/tasks/google/connect") ||
-           (pad == "/api/youtube" && url.query() == Some("connect=1")) {
+           (matches!(pad, "/api/youtube" | "/api/sonos") && url.query() == Some("connect=1")) {
             let _ = browser(&url);
             return Redirect::to("/instellingen").into_response();
         }
@@ -432,9 +432,9 @@ fn hue_status(niveau: u8, scene: Option<HueScene>, lamp: &Value) -> Value {
         let kleur = lamp.pointer("/state/hue").is_some() && lamp.pointer("/state/sat").is_some();
         let temperatuur = lamp.pointer("/state/ct").is_some();
         let (hue, sat, ct) = match scene {
-            HueScene::Avond => (7200, 180, 400),
+            HueScene::Avond => (5800, 185, 425),
             HueScene::Lezen => (8500, 30, 250),
-            HueScene::Film => (50000, 185, 325),
+            HueScene::Film => (0, 254, 325),
         };
         if kleur && (!matches!(scene, HueScene::Lezen) || !temperatuur) {
             status["hue"] = json!(hue);
@@ -455,7 +455,7 @@ mod hue_tests {
     #[test]
     fn hue_scene_respecteert_lampmogelijkheden() {
         let lamp = json!({"state":{"hue":0,"sat":0,"ct":300},"capabilities":{"control":{"ct":{"min":270,"max":490}}}});
-        assert_eq!(hue_status(30, Some(HueScene::Film), &lamp), json!({"on":true,"bri":77,"hue":50000,"sat":185}));
+        assert_eq!(hue_status(30, Some(HueScene::Film), &lamp), json!({"on":true,"bri":77,"hue":0,"sat":254}));
         assert_eq!(hue_status(100, Some(HueScene::Lezen), &lamp)["ct"], 270);
         assert_eq!(hue_status(65, Some(HueScene::Avond), &json!({"state":{"bri":100}})), json!({"on":true,"bri":166}));
         assert_eq!(hue_status(30, None, &lamp), json!({"on":true,"bri":77}));

@@ -11,6 +11,7 @@ import { PAGINA_VAK } from "@/lib/page-layout";
 import { useApp } from "./AppProvider";
 import { engines, type Engine } from "@/lib/agent/lokaal-vooruitzicht";
 import { YouTubeAccount } from "./YouTube";
+import { SonosInstellingen } from "./Sonos";
 import { BronnenBeheer } from "./Nieuwsbronnen";
 import { ProfielKeuzes } from "./Voorkeurenprofiel";
 import { MailVoorkeuren } from "./MailGeheugen";
@@ -199,6 +200,10 @@ export function InstellingenView() {
   });
   const [richting, setRichting] = useState<"vooruit" | "terug">("vooruit");
   const huidig = stapel.length > 0 ? stapel[stapel.length - 1] : null;
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has("sonos")) setStapel([{ id: "thuis" }]);
+  }, []);
+
   useEffect(() => {
     if (!desktop || huidig?.id !== "thuis" || !settings.hueBrug.trim() || !settings.hueSleutel.trim()) return;
     const controller = new AbortController();
@@ -711,13 +716,7 @@ export function InstellingenView() {
                   </fieldset>}
                   {hueMelding && <p role="status" className="text-[12px] text-[var(--muted)]">{hueMelding}</p>}
                 </> : <p className="text-[12px] text-[var(--muted)]">Gebruik de Mac-app om je Hue Bridge op het lokale netwerk te koppelen.</p>}
-                <Field label="Sonos-kamer">
-                  <input value={settings.sonosKamer} onChange={(event) => updateSettings({ sonosKamer: event.target.value })}
-                    placeholder="Woonkamer" autoComplete="off" className={inputClass}/>
-                </Field>
-                <p className="text-[12px] leading-relaxed text-[var(--muted)]">
-                  Sonos heeft lokaal geen sleutel nodig; de kamer moet precies zo heten als in de Sonos-app.
-                </p>
+                <SonosInstellingen />
               </div>
             </Kaart>
           </Scherm>

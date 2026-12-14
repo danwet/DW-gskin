@@ -1,20 +1,18 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Pause, Play, SkipForward } from "lucide-react";
+import { SonosSpeler } from "./Sonos";
 import { ThuisScene, type ThuisSceneNaam } from "./ThuisScene";
 import { ThuisSceneDag } from "./ThuisSceneDag";
 import { useApp } from "./AppProvider";
 import { hueLampen, type HueScene } from "@/lib/hue";
 
 const SCENES: { id: ThuisSceneNaam; naam: string; dim: number; stip: string }[] = [
-  { id: "avond", naam: "Avond", dim: 65, stip: "#e89155" },
+  { id: "avond", naam: "Avond", dim: 40, stip: "#ec8b4d" },
   { id: "lezen", naam: "Lezen", dim: 100, stip: "#ffe9b6" },
-  { id: "film", naam: "Film", dim: 30, stip: "#aa95e8" },
+  { id: "film", naam: "Film", dim: 30, stip: "#e44646" },
   { id: "uit", naam: "Uit", dim: 0, stip: "#737483" },
 ];
-
-const KAMERS = ["Woonkamer", "Keuken", "Slaapkamer"];
 
 /** Volgt het dark-thema (de app zet daarvoor de `dark`-klasse op <html>). */
 function useDonker() {
@@ -37,10 +35,7 @@ function useDonker() {
  */
 export function ThuisPaneel() {
   const [scene, zetScene] = useState<ThuisSceneNaam>("avond");
-  const [dim, zetDim] = useState(65);
-  const [kamer, zetKamer] = useState(0);
-  const [speelt, zetSpeelt] = useState(true);
-  const [alternatief, zetAlternatief] = useState(false);
+  const [dim, zetDim] = useState(SCENES[0].dim);
   const donker = useDonker();
   const { desktop, settings: { hueBrug, hueSleutel, hueLampIds } } = useApp();
   const gekoppeld = desktop && !!hueBrug.trim() && !!hueSleutel.trim() && hueLampIds.length === 2;
@@ -96,10 +91,6 @@ export function ThuisPaneel() {
   return <div className="thuis">
     <div className="thuis-venster">
       {donker ? <ThuisScene scene={scene} dim={dim} /> : <ThuisSceneDag scene={scene} dim={dim} />}
-      <button type="button" className="thuis-kamer focus-ring" aria-label="Kamer kiezen"
-        onClick={() => zetKamer((huidig) => (huidig + 1) % KAMERS.length)}>
-        {KAMERS[kamer]} ⌄
-      </button>
       <span className="thuis-aanwezig">Ik ben thuis</span>
     </div>
 
@@ -127,29 +118,6 @@ export function ThuisPaneel() {
 
     {gekoppeld && hueFout && <p role="status" className="text-[12px] text-[var(--muted)]">{hueFout}</p>}
 
-    <div className="thuis-sonos">
-      <small className="thuis-label">SONOS / {KAMERS[kamer].toUpperCase()}</small>
-      <div className="thuis-speler">
-        <span className="thuis-hoes" aria-hidden />
-        <span className="thuis-nummer">
-          <strong>{alternatief ? "Gravity" : "Slow Dancing in a Burning Room"}</strong>
-          <small>{alternatief ? "John Mayer · Continuum" : "John Mayer · Continuum"}</small>
-        </span>
-        <span className="thuis-knoppen">
-          <button type="button" className="thuis-speel focus-ring" aria-label={speelt ? "Pauzeren" : "Afspelen"}
-            onClick={() => zetSpeelt((huidig) => !huidig)}>
-            {speelt ? <Pause size={16} fill="currentColor" aria-hidden /> : <Play size={16} fill="currentColor" aria-hidden />}
-          </button>
-          <button type="button" className="thuis-volgende focus-ring" aria-label="Volgende"
-            onClick={() => zetAlternatief((huidig) => !huidig)}>
-            <SkipForward size={20} aria-hidden />
-          </button>
-        </span>
-      </div>
-      <div className="thuis-tijden">
-        <small>1:39</small>
-        <small>{alternatief ? "3:24" : "4:02"}</small>
-      </div>
-    </div>
+    <SonosSpeler />
   </div>;
 }
