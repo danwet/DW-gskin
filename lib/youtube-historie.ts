@@ -23,11 +23,11 @@ export function onthoudKijkmomenten(account: string, recent: RecentKijkmoment[],
   onthoudGelezenNieuws(id, bekeken);
 }
 
-export function meldLokaalKijkmoment(account: string, kijk: Kijkmoment) {
+export function meldLokaalKijkmoment(account: string, kijk: Kijkmoment, datum?: number, voorlopig = false) {
   const tijd = Date.now();
   const eerder = leesKijkmomenten(account).find(item => item.videoId === kijk.videoId);
-  if (!eerder || (!eerder.volledig && kijk.volledig)) {
-    onthoudKijkmomenten(account, [{ ...kijk, tijd }], [kijk.videoId]);
+  if (!eerder || (!eerder.volledig && (voorlopig || kijk.volledig || eerder.voorlopig))) {
+    onthoudKijkmomenten(account, [{ ...kijk, tijd, datum, voorlopig: voorlopig && (!eerder || !!eerder.voorlopig) }], [kijk.videoId]);
     window.dispatchEvent(new CustomEvent(kijkgedragBijgewerkt, { detail: account }));
   }
 }

@@ -7,11 +7,11 @@ import { leesSpreektekst, spreektekstInvoer } from "@/lib/agent/spreektekst";
 import { GskinBriefingSpraak } from "./GskinBriefingSpraak";
 import { NavIcon } from "./nav-iconen";
 import { BronLijst, FeedKaart } from "./Nieuwsbronnen";
-import type { Artikel } from "@/lib/nieuwsbronnen";
+import { nieuwsDatum, type Artikel } from "@/lib/nieuwsbronnen";
 import { broncacheSleutel, schrijfBroncache } from "@/lib/broncache";
 import { ThuisPaneel } from "./ThuisPaneel";
 import { NieuwsKop } from "./NieuwsKop";
-import { atelierActietitel, Panel } from "./AtelierList";
+import { atelierActietitel, deadlineLabel, Panel } from "./AtelierList";
 import { useInbox } from "./AgentInbox";
 import { useApp } from "./AppProvider";
 import type { Task } from "@/lib/tasks/types";
@@ -29,7 +29,7 @@ import type { MailAssessment } from "@/lib/agent/types";
 import { netteTitel } from "@/lib/schrijfregel";
 import { GskinMailDocument, useGskinDocumentvel } from "./GskinDocumentvel";
 import { MailLijnIcoon } from "./gskin-lijn-iconen";
-import { gebruikVideoStatus } from "@/lib/video-status";
+import { gebruikVideoStatus, schakelLosVenster } from "@/lib/video-status";
 
 /** Het icoon uit het notificatiecentrum, hergebruikt en groter op de kaart. */
 function MailTypeIcoon({ item }: { item: MailAssessment }) {
@@ -40,24 +40,34 @@ function MailTypeIcoon({ item }: { item: MailAssessment }) {
     : <NavIcon name="mail" active size={30} stroke={1.5} />;
 }
 
+function titelDeadline(item: MailAssessment, termijn?: string) {
+  return atelierActietitel(item) === "Waarschuwing" ? "Vandaag" : termijn ? deadlineLabel(termijn) : "";
+}
+
 function Uitklapper({ item, inline, nieuws, gebruikOnderwerp, geenIcoon, lijnIcoon }: {
   item: MailAssessment; inline?: {open:boolean; wissel:()=>void}; nieuws?: boolean; gebruikOnderwerp?: boolean; geenIcoon?: boolean; lijnIcoon?: boolean;
 }) {
   const documentvel = useGskinDocumentvel();
-  const inDocumentvel = documentvel && !geenIcoon;
+  const inDocumentvel = !!documentvel;
   const sleutel = `${nieuws ? "nieuws" : inline ? "overig" : "klaargezet"}:${item.conversationId}`;
   const open = inDocumentvel ? documentvel.sleutel === sleutel : inline?.open ?? false;
   const actieDialoog = useRef<HTMLDialogElement>(null);
   const inbox = useInbox();
   const punt = useContext(Context).find(p => p.item.conversationId === item.conversationId);
+  const termijn = punt?.termijn ?? item.invoice?.dueDate ?? item.deadline ?? undefined;
+  const deadlineTekst = titelDeadline(item, termijn);
+  const deadlineDringend = deadlineTekst === "Vandaag" || deadlineTekst === "Binnen 1 dag" || deadlineTekst.endsWith("te laat");
+  const nieuweMail = inbox.unreadIds.includes(item.conversationId);
   const context = { van: item.from, fromEmail: item.fromEmail };
-  const onderwerp = netteTitel(gebruikOnderwerp ? item.subject : item.shortSubject || item.subject, context);
-  const titel = gebruikOnderwerp ? onderwerp : atelierActietitel(item);
   const factuur = item.invoice;
+  const onderwerp = factuur?.paymentRequest
+    ? item.subject
+    : netteTitel(gebruikOnderwerp ? item.subject : item.shortSubject || item.subject, context);
+  const titel = gebruikOnderwerp ? onderwerp : atelierActietitel(item);
   const partij = inline ? item.from : factuur?.supplier || item.from;
   const nummer = factuur?.invoiceNumber;
   // Regeldetails (bijvoorbeeld een behandeling) horen alleen in het document.
-  const toelichting = gebruikOnderwerp ? "" : factuur && !inline
+  const toelichting = gebruikOnderwerp ? "" : factuur && !factuur.paymentRequest && !inline
     ? nummer ? "Factuur " + nummer : "Factuur"
     : onderwerp !== titel && onderwerp !== partij ? onderwerp : "";
   const bedrag = factuur?.amount != null && Number.isFinite(factuur.amount)
@@ -71,15 +81,17 @@ function Uitklapper({ item, inline, nieuws, gebruikOnderwerp, geenIcoon, lijnIco
       aria-expanded={open} aria-haspopup={inDocumentvel ? "dialog" : undefined}
       data-gskin-document-bron={inDocumentvel ? "" : undefined}
       onClick={event => {
+        if (!open && nieuweMail) inbox.openNewItem(item);
         if (inDocumentvel) documentvel.open(event, { sleutel, titel: nieuws ? onderwerp : titel, inhoud: <GskinMailDocument item={item} /> });
         else if (inline) inline.wissel();
         else actieDialoog.current?.showModal();
       }}>
-      {nieuws ? <NieuwsKop key={item.counterpartyMessageId || item.sourceMessageId} item={item}/> : <>
+      {nieuws ? <NieuwsKop key={item.counterpartyMessageId || item.sourceMessageId} item={item} nieuweMail={nieuweMail}/> : <>
         {metIcoon && <span className="gskin2-kaart-icoon"><MailTypeIcoon item={item}/></span>}
         <span className="gskin2-kaart-regel">
           <span className="gskin2-koptekst">
-            <small>{lijnIcoon && <MailLijnIcoon item={item}/>}{partij}</small>
+            <small>{lijnIcoon && <MailLijnIcoon item={item} nieuweMail={!!inline && nieuweMail}/>}
+              {partij}{inline && lijnIcoon && nieuwsDatum(Date.parse(item.receivedAt))}</small>
             <span>{titel}</span>
             {toelichting && <small>{toelichting}</small>}
           </span>
@@ -87,7 +99,7 @@ function Uitklapper({ item, inline, nieuws, gebruikOnderwerp, geenIcoon, lijnIco
             {bedrag && !titel.includes("€") && <b>{bedrag}</b>}
           </span>}
         </span>
-        {!inline && punt?.termijn && <time className="gskin2-datum-pil" dateTime={punt.termijn}>{datumVooruitzicht(punt.termijn)}</time>}
+        {!inline && !geenIcoon && deadlineTekst && <time className={`gskin2-datum-pil${deadlineDringend ? " atelier-late" : ""}`} dateTime={termijn}>{deadlineTekst}</time>}
       </>}
     </button>
     {inline && !inDocumentvel ? (
@@ -334,7 +346,7 @@ function BriefBubble({ punten, dashboard, klok, account }: {
   const stemming = getoond.some(m => m.stemming === "alertheid") ? "alertheid"
     : getoond.some(m => m.stemming === "aandacht") ? "aandacht" : "rust";
   return <>
-    {settings.skin === "gskin2" && <GskinBriefingSpraak tekst={nieuw} stemming={stemming} desktop={desktop}
+    {settings.skin === "gskin2" && <GskinBriefingSpraak tekst={nieuw} stemming={stemming} desktop={desktop} elevenLabsAan={settings.elevenLabsAan}
       onLezen={tekst => zetVoorleestekst(tekst ? { sleutel: inhoudSleutel, tekst } : null)} />}
     {nieuw && <div ref={ballonRef} className="gskin2-briefing">
     <button type="button" className="gskin2-briefing-weg focus-ring"
@@ -514,6 +526,10 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
 }) {
   const [tab, zetTab] = useState<string>("Thuis");
   const videoStatus = gebruikVideoStatus();
+  const wisselVideo = () => {
+    const id = videoStatus.id;
+    if (id && !schakelLosVenster(id)) window.dispatchEvent(new CustomEvent("gskin2:video-toggle", { detail: { id } }));
+  };
   const macApp = typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop");
   const [mediaBezocht, zetMediaBezocht] = useState(false);
   const [bewaardBezocht, zetBewaardBezocht] = useState(false);
@@ -560,6 +576,11 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
     return () => c.abort();
   }, [tab, modus, account?.email]);
   const nieuws = nieuwsItems(items);
+  const inbox = useInbox();
+  const ongelezen = new Set(inbox.unreadIds);
+  const nieuwNieuws = nieuws.some(item => ongelezen.has(item.conversationId));
+  const nieuwOverig = overigeMailgroepen(items, elders, klok).some(groep =>
+    groep.items.some(item => ongelezen.has(item.conversationId)));
   // Standaard/Focus gecentreerd onder het tabje "Media", niet onder de kolom.
   const navRef = useRef<HTMLElement>(null);
   const modiRef = useRef<HTMLDivElement>(null);
@@ -590,15 +611,17 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
         {contextTabs.map(naam => <button key={naam} type="button" aria-pressed={tab === naam}
           onClick={() => kiesTab(naam)}>
           {naam}
+          {(naam === "Nieuws" && nieuwNieuws || naam === "Overig" && nieuwOverig) &&
+            <span className="atelier-tab-stip" title="Nieuwe mail"><span className="sr-only">Nieuwe mail</span></span>}
           {naam === "Media" && videoStatus.id && (
             <span className="gskin2-media-toggle focus-ring" role="button" tabIndex={0}
               aria-label={videoStatus.speelt ? "Video pauzeren" : "Video afspelen"}
               title={videoStatus.speelt ? "Video pauzeren" : "Video afspelen"}
-              onClick={event => { event.stopPropagation(); window.dispatchEvent(new CustomEvent("gskin2:video-toggle", { detail: { id: videoStatus.id } })); }}
+              onClick={event => { event.stopPropagation(); wisselVideo(); }}
               onKeyDown={event => {
                 if (event.key === " " || event.key === "Enter") {
                   event.preventDefault(); event.stopPropagation();
-                  window.dispatchEvent(new CustomEvent("gskin2:video-toggle", { detail: { id: videoStatus.id } }));
+                  wisselVideo();
                 }
               }}>
               {videoStatus.speelt ? <Play size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" /> : <Pause size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" />}
@@ -607,11 +630,11 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
         </button>)}
         <button type="button" aria-pressed={tab === "Bewaard"} aria-label="Bewaard" title="Bewaard"
           className="gskin2-context-tab-icoon focus-ring" onClick={() => kiesTab("Bewaard")}>
-          <Archive size={19} strokeWidth={1.7} aria-hidden />
+          <Archive size={15} strokeWidth={1.7} aria-hidden />
         </button>
         <button type="button" aria-pressed={tab === "Declareren"} aria-label="Declareren" title="Declareren"
           className="gskin2-context-tab-icoon focus-ring" onClick={() => kiesTab("Declareren")}>
-          <Euro size={19} strokeWidth={1.7} aria-hidden />
+          <Euro size={15} strokeWidth={1.7} aria-hidden />
         </button>
       </nav>
       {tab === "Media" && <div ref={modiRef} className="gskin2-media-modi" role="tablist" aria-label="Volgorde van de video's">

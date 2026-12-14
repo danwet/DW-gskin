@@ -6,7 +6,7 @@
 
 export const kijkdrempel = 5_000;
 export type Kijkmoment = { videoId: string; titel: string; kanaal: string; volledig: boolean };
-export type RecentKijkmoment = Kijkmoment & { tijd: number };
+export type RecentKijkmoment = Kijkmoment & { tijd: number; voorlopig?: boolean; datum?: number };
 
 export type Kijkprofiel = {
   recent?: RecentKijkmoment[];
@@ -86,7 +86,9 @@ export function bewaarKijkmomenten(oud: RecentKijkmoment[], nieuw: RecentKijkmom
   for (const moment of [...oud, ...nieuw]) {
     if (nu - moment.tijd >= 86_400_000 || moment.tijd > nu + 60_000) continue;
     const bestaand = uniek.get(moment.videoId);
-    if (!bestaand || moment.tijd >= bestaand.tijd) uniek.set(moment.videoId, moment);
+    if (!bestaand || (moment.tijd >= bestaand.tijd && (!moment.voorlopig || bestaand.voorlopig))) {
+      uniek.set(moment.videoId, { ...moment, datum: moment.datum ?? bestaand?.datum });
+    }
   }
   return [...uniek.values()].sort((a,b) => b.tijd-a.tijd).slice(0, 100);
 }
@@ -101,7 +103,7 @@ export function recenteFocus<T extends VideoKandidaat>(
 ): T[] {
   const nieuw = items.filter(item => !item.youtube || !bekeken.has(item.youtube));
   const oud = items.filter(item => item.youtube && bekeken.has(item.youtube));
-  const recent = bewaarKijkmomenten([], kijkmomenten, nu);
+  const recent = bewaarKijkmomenten([], kijkmomenten, nu).filter(moment => !moment.voorlopig);
   const kandidaten = nieuw.map(item => ({ item, termen: onderwerpenVan(item.titel, item.bron), kanaal: kanaalSleutel(item.bron) }));
   const interesses = new Map<string, { aantal: number; score: number }>();
   for (const moment of recent) {

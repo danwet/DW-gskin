@@ -52,6 +52,7 @@ export async function backfillShortSubjects(limit = 2): Promise<number> {
     // onderwerp dat lang genoeg is om er een te hebben. Nieuwsbrieven en
     // informatieve mail doen gewoon mee.
     .filter((item) => {
+      if (item.invoice?.paymentRequest) return false;
       const lengte = (item.subject ?? "").length;
       const versie = item.shortSubjectVersion ?? 0;
       // Bij een reindex telt elke kaart mee die nog met een oudere versie is

@@ -44,7 +44,7 @@ function kandidaten(html: string, logoUrl?: string) {
   return [...fotos.slice(0,1), ...logos].filter((b,i,a) => a.findIndex(x => x.url === b.url) === i).slice(0,3);
 }
 
-export function NieuwsKop({item}: {item: MailAssessment}) {
+export function NieuwsKop({item, nieuweMail}: {item: MailAssessment; nieuweMail?: boolean}) {
   const ref = useRef<HTMLSpanElement>(null);
   const [beelden, zetBeelden] = useState<Beeld[]>([]);
   const id = item.counterpartyMessageId || item.sourceMessageId;
@@ -93,7 +93,7 @@ export function NieuwsKop({item}: {item: MailAssessment}) {
   const volgende = () => zetBeelden(lijst => lijst.slice(1));
   return <span ref={ref} className="gskin2-nieuwskop">
     <span className="gskin2-nieuwstekst">
-      <small><MailLijnIcoon item={item}/>{bron}{nieuwsDatum(verzonden ?? Date.parse(item.receivedAt))}</small>
+      <small><MailLijnIcoon item={item} nieuweMail={nieuweMail}/>{bron}{nieuwsDatum(verzonden ?? Date.parse(item.receivedAt))}</small>
       <span>{netteTitel(item.subject || item.shortSubject || "Nieuwsbrief", { van: item.from, fromEmail: item.fromEmail })}</span>
     </span>
     {beeld && <img key={beeld.url} alt="" data-logo={beeld.logo} src={beeld.url}

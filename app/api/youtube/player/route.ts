@@ -33,7 +33,7 @@ export function GET(req:Request) {
   var ID=${json(id)},TITEL=${json(titel)},KANAAL=${json(kanaal)};
   var OORSPRONG="https://www.youtube-nocookie.com";
   var frame=document.getElementById("yt");
-  var gestart=false,volledig=false,gespeeld=0,speeltSinds=null;
+  var gestart=false,volledig=false,gespeeld=0,speeltSinds=null,tijd=0;
   function nu(){return gespeeld+(speeltSinds!=null?Date.now()-speeltSinds:0);}
   function stopSegment(){if(speeltSinds!=null){gespeeld+=Date.now()-speeltSinds;speeltSinds=null;}}
   function stuur(func,args){
@@ -57,10 +57,20 @@ export function GET(req:Request) {
     var bericht; try{bericht=JSON.parse(e.data);}catch(err){return;}
     var info=bericht.info;
     if(info==null) return;
+    if(Number.isFinite(info.currentTime) && Math.floor(info.currentTime)!==tijd){
+      tijd=Math.floor(info.currentTime);
+      if(parent!==window) parent.postMessage({type:"gskin-youtube-voortgang",id:ID,seconden:tijd},location.origin);
+    }
     var s=bericht.event==="onStateChange"?info:info.playerState;
     if(typeof s==="number" && parent!==window) parent.postMessage({type:"gskin-youtube-speler",id:ID,staat:s},location.origin);
     if(s===1){ if(speeltSinds==null) speeltSinds=Date.now(); }
     else if(s===2||s===3||s===0){ stopSegment(); meld(s===0); }
+  });
+  window.addEventListener("message",function(e){
+    var sleutel=location.hash.slice(1);
+    if(!sleutel || e.origin!==location.origin || e.data?.type!=="gskin-youtube-bediening" ||
+      e.data.id!==ID || e.data.sleutel!==sleutel) return;
+    if(e.data.opdracht==="pauseVideo" || e.data.opdracht==="playVideo") stuur(e.data.opdracht,[]);
   });
   function activeer(){
     frame.contentWindow?.postMessage(JSON.stringify({event:"listening",id:1}),OORSPRONG);

@@ -29,11 +29,13 @@ export function ArtikelLijnIcoon({ youtube, actief }: { youtube?: string; actief
   );
 }
 
-export function MailLijnIcoon({ item }: { item: MailAssessment }) {
+export function MailLijnIcoon({ item, nieuweMail = false }: { item: MailAssessment; nieuweMail?: boolean }) {
   const inbox = useInbox();
-  const naam = item.source === "scan" ? "scan" : inbox.ongelezenIds.includes(item.conversationId) ? "mail" : "mail-open";
+  const naam = item.source === "scan" ? "scan" : (nieuweMail || inbox.ongelezenIds.includes(item.conversationId)) ? "mail" : "mail-open";
   return (
-    <span className="gskin2-lijn-icoon">
+    <span className={`gskin2-lijn-icoon${nieuweMail && naam === "mail" ? " gskin2-nieuwe-envelop" : ""}`}
+      title={nieuweMail ? "Nieuwe mail" : undefined}>
+      {nieuweMail && <span className="sr-only">Nieuwe mail</span>}
       <NavIcon name={naam} active={false} size={13} stroke={1.6} />
     </span>
   );

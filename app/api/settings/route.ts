@@ -1,4 +1,3 @@
-import { isSkin } from "@/lib/settings";
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import { loadAgentConfig, saveAgentConfig, type MailSource, type ProviderId } from "@/lib/agent/config";
 import { supabaseProbe, supabaseScanBucketReady } from "@/lib/supabase/kv";
@@ -58,12 +57,6 @@ async function status(userId: string, origin: string, email: string) {
       displayName: config.displayName,
       emailName: config.emailName,
     },
-    weergave: {
-      skin: config.skin,
-      skin1: config.skin1,
-      skin2: config.skin2,
-      theme: config.theme,
-    },
   };
 }
 
@@ -92,13 +85,6 @@ export async function PUT(request: Request) {
   if (typeof body.emailSignature === "string") patch.emailSignature = body.emailSignature;
   if (typeof body.displayName === "string") patch.displayName = body.displayName;
   if (typeof body.emailName === "string") patch.emailName = body.emailName;
-  if (isSkin(body.skin)) {
-    patch.skin = body.skin;
-    if (body.skin === "cards" || body.skin === "dashboard") patch.skin1 = body.skin;
-    else patch.skin2 = body.skin;
-  }
-  if (body.theme === "light" || body.theme === "dark" || body.theme === "system") patch.theme = body.theme;
-  
   if (typeof body.defaultProvider === "string" && body.defaultProvider in { openai: 0, anthropic: 0, gemini: 0, openrouter: 0 }) {
     patch.defaultProvider = body.defaultProvider as ProviderId;
   }

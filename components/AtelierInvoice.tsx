@@ -107,11 +107,11 @@ export function invoiceDocument(item:MailAssessment, blocks:string[] = [], previ
   }
 
   const nodes:string[] = [];
-  nodes.push("Factuur(" + args(preview.supplier || supplier,preview.number || inv.invoiceNumber,datum(preview.date || inv.invoiceDate),datum(preview.due || inv.dueDate),boete ? "Bekeuring" : "Factuur") + ", [" + sections.join(", ") + "])");
+  nodes.push("Factuur(" + args(preview.supplier || supplier,preview.number || inv.invoiceNumber,datum(preview.date || inv.invoiceDate),datum(preview.due || inv.dueDate),boete ? "Bekeuring" : inv.paymentRequest ? item.subject : "Factuur") + ", [" + sections.join(", ") + "])");
   // De betaalgegevens horen onder de factuurpreview, niet erboven.
   const betaling = factuurBetaalgegevens(item);
   if (betaling) {
-    nodes.push("Betaling(" + args(money(inv.amount),betaling.supplier,betaling.reference,betaling.payload,betaling.reason && "Geen betaal-QR. " + betaling.reason,inv.iban ?? "") + ")");
+    nodes.push("Betaling(" + args(money(inv.amount),betaling.supplier,betaling.reference,betaling.payload,betaling.reason && "Geen betaal-QR. " + betaling.reason,betaling.iban ?? "") + ")");
   }
   // De actieknoppen horen onder de preview.
   nodes.push("Acties()");

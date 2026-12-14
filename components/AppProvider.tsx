@@ -25,7 +25,7 @@ import {
 } from "@/lib/settings";
 import { toFahrenheit } from "@/lib/weather";
 import { haalHandtekening } from "@/lib/handtekening";
-import { isSkin, metSkin } from "@/lib/settings";
+import { metSkin } from "@/lib/settings";
 import type { Brief, BriefRun, ConnectionStatus, DraftReply, OpenLoop, Settings, UserWorkspace, WeatherNow } from "@/lib/types";
 
 export type SyncProgressView = {
@@ -217,33 +217,6 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
       }).catch(() => undefined);
     return () => controller.abort();
   }, [desktop]);
-
-  // De skin en het thema horen bij het account, niet bij deze browser. Bij het
-  // inloggen halen we ze op zodat een nieuwe browser dezelfde weergave krijgt.
-  const weergaveGeladen = useRef(false);
-  useEffect(() => {
-    if (!ready || weergaveGeladen.current) return;
-    weergaveGeladen.current = true;
-    void fetch("/api/settings")
-      .then((response) => (response.ok ? response.json() : null))
-      .then((data: { weergave?: Partial<Pick<Settings, "skin" | "skin1" | "skin2" | "theme">> } | null) => {
-        const weergave = data?.weergave;
-        if (!weergave) return;
-        setSettings((huidig) => {
-          const lokaal = { ...huidig };
-          if (!desktop && (weergave.skin1 === "cards" || weergave.skin1 === "dashboard")) lokaal.skin1 = weergave.skin1;
-          if (!desktop && (weergave.skin2 === "gskin2" || weergave.skin2 === "minimal")) lokaal.skin2 = weergave.skin2;
-          const volgende = !desktop && isSkin(weergave.skin) ? metSkin(lokaal, weergave.skin) : lokaal;
-          if (weergave.theme === "light" || weergave.theme === "dark" || weergave.theme === "system") {
-            volgende.theme = weergave.theme;
-          }
-          if (volgende.skin === huidig.skin && volgende.theme === huidig.theme && volgende.skin1 === huidig.skin1 && volgende.skin2 === huidig.skin2) return huidig;
-          saveSettings(volgende);
-          return volgende;
-        });
-      })
-      .catch(() => undefined);
-  }, [ready, desktop]);
 
   // De handtekening alvast ophalen, zodat de mail-popup meteen op de juiste
   // hoogte staat zodra je hem opent.
@@ -451,15 +424,6 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
       saveSettings(next);
       return next;
     });
-    // Skin en thema bewaren we ook bij het account (server), zodat een volgende
-    // keer inloggen dezelfde weergave geeft.
-    if (patch.skin !== undefined || patch.theme !== undefined) {
-      void fetch("/api/settings", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ skin: patch.skin, theme: patch.theme }),
-      }).catch(() => undefined);
-    }
   }, [desktop]);
 
   const refresh = useCallback(async () => {

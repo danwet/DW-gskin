@@ -21,7 +21,13 @@ export function komendeActies(items:MailAssessment[],nu:Date,verwijderd:Verwijde
   const verwijderdeIds=new Set(zonderMail.map(item=>item.conversationId));
   const betaald=new Set(items.filter(i=>i.paidAt || i.invoice?.paymentStatus==="paid_confirmed")
     .map(factuurSleutel).filter(Boolean));
-  return dedupeInvoices([...items,...zonderMail]).flatMap(item=>{
+  const alle=[...items,...zonderMail];
+  // Een nieuwere mail over dezelfde factuur kan geen geplande afschrijving
+  // vervangen. Voeg zulke mails pas samen binnen hun eigen categorie.
+  const incassos=dedupeInvoices(alle.filter(item => geplandeIncassodatum(item)));
+  const incassoFacturen=new Set(incassos.map(factuurSleutel).filter(Boolean));
+  const acties=dedupeInvoices(alle.filter(item => !item.incasso && !incassoFacturen.has(factuurSleutel(item))));
+  return [...incassos,...acties].flatMap(item=>{
     const f=item.invoice;
     const incasso=geplandeIncassodatum(item);
     if (item.paidAt || f?.paymentStatus==="paid_confirmed" || betaald.has(factuurSleutel(item))) return [];
@@ -34,16 +40,19 @@ export function komendeActies(items:MailAssessment[],nu:Date,verwijderd:Verwijde
       item.focusCorrectie==="moet" || item.focusCorrectie==="mag";
     if (!taak && !f) return [];
     const dag=incasso ?? kalenderdag(f?.dueDate) ??
-      (!item.deadlineIsEstimate ? kalenderdag(item.deadline) : undefined);
+      (!item.deadlineIsEstimate || f?.paymentRequest ? kalenderdag(item.deadline) : undefined);
     if (!dag || (incasso ? dag<kalenderVandaag : dag<=vandaag)) return [];
-    const dagen=(Date.parse(dag)-Date.parse(vandaag))/dagMs;
+    const dagen=(Date.parse(dag)-Date.parse(incasso ? kalenderVandaag : vandaag))/dagMs;
     let titel=schoneActie(item.nextAction);
     if (item.incasso && f) {
       // "Incasso" vervangt "Betaal", maar noem wél van wie het geld komt.
       titel = "Incasso " + (zonderBedrijfsvorm(f.supplier ?? "") || item.from || "factuur");
     } else if (f && !item.paymentFailed && (/^betaal\b/i.test(titel) || f.paymentStatus==="open_per_sender")) {
       const bron=[f.supplier,item.from,item.subject,titel].join(" ");
-      if (/\bcjib\b|centraal justitieel incassobureau/i.test(bron)) titel="Betaal CJIB-boete";
+      if (f.paymentRequest) {
+        const afzender = zonderBedrijfsvorm(f.supplier ?? "") || item.from || item.subject;
+        titel = "Betaal " + (/^(?:ICS\b|International Card Services\b)/i.test(afzender) ? "ICS" : afzender);
+      } else if (/\bcjib\b|centraal justitieel incassobureau/i.test(bron)) titel="Betaal CJIB-boete";
       else if (/\btandarts/i.test(bron)) titel="Betaal tandartsfactuur";
       else if (!titel || /^betaal(?: de)?(?: factuur)?(?: €.*)?$/i.test(titel)) titel="Betaal "+(f.supplier || item.from || "factuur");
     }

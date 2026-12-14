@@ -49,6 +49,16 @@ export function incassoDatum(tekst: string): string | null {
   return `${jaar}-${String(maand).padStart(2, "0")}-${String(dag).padStart(2, "0")}`;
 }
 
+export function incassoDatumUitMail(tekst: string): string | null {
+  // Alleen een datum uit de zin over de afschrijving. Een factuurdatum
+  // eerder in de mail zegt niets over het moment van incasso.
+  const zinnen = tekst.replace(/\s+/g, " ").split(/[.!?;]\s+/);
+  const passage = zinnen.map(zin => zin.match(/(?:rond|op|omstreeks|vanaf)\s+(\d{1,2}\s+[a-z]+\s+\d{4})(?=[^.!?]{0,80}(?:afgeschreven|afschrijven|ge[ïi]ncasseerd|incasseren))|(?:afgeschreven|afschrijven|ge[ïi]ncasseerd|incasseren|incasso)[^.!?]{0,60}?(?:rond|op|omstreeks|vanaf)\s+(\d{1,2}\s+[a-z]+\s+\d{4})/i))
+    .find(Boolean);
+  return passage ? incassoDatum(passage[1] ?? passage[2]) : null;
+}
+
+
 /**
  * Herstelt een automatische incasso die het model als betaalfactuur zag: het
  * wordt "waiting" met "Incasso", zonder betaaldatum. De incassodatum blijft

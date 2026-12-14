@@ -68,20 +68,20 @@ type PiP={requestWindow:(opt:{width:number;height:number})=>Promise<Window>};
 // Onthoud hoe ver je in een video zat, zodat je bij terugkomen verdergaat.
 const VOORTGANG="gskin2-yt-voortgang";
 function leesVoortgang(id:string):number{
-  try{const d=JSON.parse(localStorage.getItem(VOORTGANG)||"{}");const s=Number(d[id]);return Number.isFinite(s)&&s>5?Math.floor(s):0;}catch{return 0;}
+  try{const d=JSON.parse(localStorage.getItem(VOORTGANG)||"{}");const s=Number(d[id]);return Number.isFinite(s)&&s>=1?Math.floor(s):0;}catch{return 0;}
 }
 function schrijfVoortgang(id:string,seconden:number){
   if(!Number.isFinite(seconden)||seconden<1) return;
   try{const d=JSON.parse(localStorage.getItem(VOORTGANG)||"{}");d[id]=Math.floor(seconden);localStorage.setItem(VOORTGANG,JSON.stringify(d));}catch{}
 }
 
-export function Video({id,titel,kanaal="",bewaaractie}:{id:string;titel:string;kanaal?:string;bewaaractie?:ReactNode}){
+export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:string;kanaal?:string;datum?:number;bewaaractie?:ReactNode}){
   const speler=useRef<HTMLIFrameElement>(null);
   const {account}=useApp();
   const email=account?.email;
   const tijd=useRef(0);
   // Begin te leren zodra de speler enkele seconden echt afspeelt.
-  const kijk=useRef({gestart:false,volledig:false});
+  const kijk=useRef({begonnen:false,gestart:false,volledig:false});
   const gespeeld=useRef(0);                 // ms daadwerkelijk afgespeeld
   const speeltSinds=useRef<number|null>(null); // start van het huidige speelsegment
   const gespeeldNu=()=>gespeeld.current+(speeltSinds.current!=null?Date.now()-speeltSinds.current:0);
@@ -94,7 +94,7 @@ export function Video({id,titel,kanaal="",bewaaractie}:{id:string;titel:string;k
     if(volledig) kijk.current.volledig=true;
     kijk.current.gestart=true;
     const moment={videoId:id,titel:titel.slice(0,200),kanaal:kanaal.slice(0,100),volledig};
-    meldLokaalKijkmoment(email,moment);
+    meldLokaalKijkmoment(email,moment,datum);
     void fetch("/api/youtube/kijkgedrag",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify(moment),keepalive:true}).catch(()=>undefined);
   };
@@ -128,6 +128,10 @@ export function Video({id,titel,kanaal="",bewaaractie}:{id:string;titel:string;k
         if(staat===1){
           zetAfspelendeVideo(id);
           if(speeltSinds.current==null) speeltSinds.current=Date.now();
+          if(email && !kijk.current.begonnen){
+            kijk.current.begonnen=true;
+            meldLokaalKijkmoment(email,{videoId:id,titel:titel.slice(0,200),kanaal:kanaal.slice(0,100),volledig:false},datum,true);
+          }
         } else if(staat===2 || staat===3 || staat===0){
           // Pauze: video blijft actief (play-knop naast Media); einde: weg.
           if(staat===0) wisAfspelendeVideo(id);
@@ -175,7 +179,10 @@ export function Video({id,titel,kanaal="",bewaaractie}:{id:string;titel:string;k
       frame.style.cssText="display:block;width:100vw;height:100vh;border:0";
       frame.src=new URL("/api/youtube/player?"+new URLSearchParams({id,start:String(tijd.current),titel,kanaal}),window.location.origin).href;
       volgLosVenster(id, venster, frame, volledig => {
-        if(email) meldLokaalKijkmoment(email,{videoId:id,titel:titel.slice(0,200),kanaal:kanaal.slice(0,100),volledig});
+        if(email) meldLokaalKijkmoment(email,{videoId:id,titel:titel.slice(0,200),kanaal:kanaal.slice(0,100),volledig},datum);
+      }, seconden => {
+        tijd.current = seconden;
+        schrijfVoortgang(id,seconden);
       });
       doc.body.append(frame);
       startVideo(false);
@@ -228,7 +235,7 @@ export function Video({id,titel,kanaal="",bewaaractie}:{id:string;titel:string;k
   return <div className="space-y-2">
     {extern?<p>Video geopend in een apart venster.</p>:<>
       {!gestart ? <button type="button" className="focus-ring relative block aspect-video w-full overflow-hidden rounded-lg bg-black"
-        aria-label={"Speel af: "+titel} onClick={()=>{sluitLosVenster();window.dispatchEvent(new CustomEvent("gskin2:video-start",{detail:{id}}));zetStartAt(leesVoortgang(id));startVideo(true);zetAfspelendeVideo(id);}}>
+        aria-label={"Speel af: "+titel} onClick={()=>{sluitLosVenster();window.dispatchEvent(new CustomEvent("gskin2:video-start",{detail:{id}}));zetStartAt(leesVoortgang(id));startVideo(true);}}>
         <img src={"https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"} alt="" referrerPolicy="no-referrer"
           style={{width:"100%",height:"100%",objectFit:"cover",margin:0}}/>
         <span className="absolute inset-0 grid place-items-center">

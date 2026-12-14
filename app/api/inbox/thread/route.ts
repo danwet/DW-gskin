@@ -11,7 +11,8 @@ export async function GET(request: Request) {
   const user = await sessionUser();
   if (!user) return unauthorized();
 
-  const id = new URL(request.url).searchParams.get("conversationId") ?? "";
+  const params = new URL(request.url).searchParams;
+  const id = params.get("conversationId") ?? "";
   if (!id) return Response.json({ error: "Onbekend gesprek." }, { status: 400 });
 
   let messages = await listThreadMessages(user.id, id).catch(() => []);
@@ -19,7 +20,7 @@ export async function GET(request: Request) {
 
   // De opslag kan onvolledig zijn (berichten die ooit zijn opgeruimd). Vraag het
   // gesprek dan bij Gmail op en zet het terug, zodat de geschiedenis compleet is.
-  if (messages.length > 0) {
+  if (messages.length > 0 || params.get("volledig") === "1") {
     const connection = await resolveGmailConnection(user.id, user.email).catch(() => null);
     const tokenState = connection ? await gmailRefreshTokenState(connection.userId).catch(() => null) : null;
     if (connection && tokenState?.ok) {

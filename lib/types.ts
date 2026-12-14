@@ -109,6 +109,7 @@ export type ThemeChoice = "system" | "light" | "dark";
 export type UnitChoice = "c" | "f";
 export type SidebarMode = "pinned" | "floating";
 export type Settings = {
+  elevenLabsAan: boolean;
   lokaleEngine: import("./agent/lokaal-vooruitzicht").Engine;
   skin: "cards" | "dashboard" | "gskin2" | "minimal";
   skin1: "cards" | "dashboard";

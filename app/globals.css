@@ -2286,6 +2286,7 @@ button.menubalk-tab {
 .gskin2-rail-actions-buttons {display:flex;align-items:center;gap:14px;translate:0 var(--gskin2-rail-acties-verschuiving,0px)}
 .atelier-round[aria-label="Document"] svg {color:inherit!important}
 .dark .gskin2-context .gskin2-actie svg {color:#ebebf4!important}
+.gskin2-context .gskin2-actie .gskin2-nieuwe-envelop svg {color:var(--dot-red)!important}
 .atelier-rail h2::after {content:"."}
 /* "Weg" blijft zoals het is (cursief, accent); "gewerkt" rechtop en zwart,
    en wit op de donkere achtergrond (mobiel zijpaneel en dark thema). */
@@ -3144,7 +3145,7 @@ button.menubalk-tab {
 .thuis-tijden {display:flex;justify-content:space-between;font-size:11px;color:var(--atelier-muted)}
 
 /* Het lijnenspel behoudt de positie en het masker van de bestaande illustratie. */
-#gskin-briefing-lijnen {display:block;z-index:0;pointer-events:none;mask-image:none;-webkit-mask-image:none;opacity:1}
+#gskin-briefing-lijnen {display:block;z-index:0;right:24%;width:auto;pointer-events:none;mask-image:none;-webkit-mask-image:none;opacity:1}
 .gskin-briefing-spraak {position:absolute;inset:0;pointer-events:auto;cursor:pointer;background:none;border:0;padding:0}
 .gskin-briefing-spraak :is(svg,img) {pointer-events:none;position:absolute;inset:0;width:100%;height:100%;opacity:.42;mask-image:linear-gradient(90deg,transparent,#0002 8%,#0009 27%,#000 55%,#000c 82%,transparent)}
 .gskin-briefing-spraak:focus-visible {outline:1px solid var(--atelier-accent);outline-offset:-2px;border-radius:4px}
@@ -3155,3 +3156,8 @@ button.menubalk-tab {
 .gskin2-dashboard:has(#gskin-briefing-lijnen) .gskin2-rail-actions :is(button,a) {pointer-events:auto}
 .gskin-briefing-spraak-melding {position:absolute;right:4%;bottom:0;color:var(--atelier-ink);font-size:12px}
 .gskin2-hero-heading {position:relative}
+.gskin2-dashboard .atelier-hero > .atelier-tools {position:relative;z-index:1}
+.gskin2-datum-pil.atelier-late {color:var(--dot-red);border-color:color-mix(in srgb,var(--dot-red) 40%,var(--atelier-line))}
+.atelier-gesprek {margin-block:14px;color:var(--ink)}
+.atelier-gesprek > summary {cursor:pointer;font-size:13px;font-weight:600}
+.atelier-gesprek > .atelier-mail {margin-top:10px;overflow-wrap:anywhere}

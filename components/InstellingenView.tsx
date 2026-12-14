@@ -812,6 +812,8 @@ export function InstellingenView() {
           <Scherm titel="Agents" onTerug={terug}>
             <Kaart>
               <Rij label="Provider" waarde={providerLabel} onClick={() => duw({ id: "provider-keuze" })} />
+              <Rij label="ElevenLabs" waarde={settings.elevenLabsAan ? "Aan" : "Uit"} pijl={false}
+                schakelaar={settings.elevenLabsAan} onClick={() => updateSettings({ elevenLabsAan: !settings.elevenLabsAan })} />
             </Kaart>
           </Scherm>
         );
@@ -1143,6 +1145,7 @@ function Rij({
   onClick,
   pijl = true,
   waardePast = false,
+  schakelaar,
 }: {
   label: string;
   waarde?: string;
@@ -1150,6 +1153,7 @@ function Rij({
   pijl?: boolean;
   /** Laat de waarde afbreken over twee regels in plaats van afkappen met "...". */
   waardePast?: boolean;
+  schakelaar?: boolean;
 }) {
   const inhoud = (
     <>
@@ -1172,7 +1176,7 @@ function Rij({
     return <div className="flex w-full items-center gap-3 px-4 py-3.5 text-left">{inhoud}</div>;
   }
   return (
-    <button type="button" onClick={onClick} className="focus-ring flex w-full items-center gap-3 px-4 py-3.5 text-left">
+    <button type="button" onClick={onClick} role={schakelaar === undefined ? undefined : "switch"} aria-label={schakelaar === undefined ? undefined : label} aria-checked={schakelaar} className="focus-ring flex w-full items-center gap-3 px-4 py-3.5 text-left">
       {inhoud}
     </button>
   );

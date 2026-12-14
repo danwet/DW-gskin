@@ -7,12 +7,13 @@ import type { InboundMessage, MailAssessment, ShipmentInfo } from "./types";
 import { detectUnsubscribe } from "./unsubscribe";
 import { deadlineUitBerichten, TERMIJN_VERSION } from "./deadline-termijn";
 import { tijdslotUur, meldtMislukteBetaling } from "./mail-voorkeur";
-import { meldtIncasso, incassoDatum } from "./incasso";
+import { meldtIncasso, incassoDatum, incassoDatumUitMail } from "./incasso";
 import { normaliseerStatus } from "../zendingsstatus";
 import { extractLogoUrl } from "../gmail/logo";
 import { detectShipment } from "./shipment";
 import { detectPayment } from "./payment";
 import { isValidIban } from "../epc";
+import { htmlToText } from "../gmail/html";
 
 /** The text that came out of a PDF attachment, if the mail carried one. */
 export function extractAttachmentText(body?: string): string {
@@ -194,6 +195,12 @@ export function dueDateFromInvoiceText(text: string): string | null {
   );
   if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
 
+  const uitersteDag = text.match(/(?:uiterste\s+betaaldatum|betaal(?:datum|termijn)|vervaldatum|(?:betaal|betalen|overmaken)[^.!?]{0,40}uiterlijk|uiterlijk(?:\s+op)?)[^0-9.!?]{0,20}(\d{1,2}\s+[a-z]+\s+20\d{2})/i);
+  if (uitersteDag) {
+    const datum = incassoDatum(uitersteDag[1]);
+    if (datum) return datum;
+  }
+
   // Betaaltermijn: "binnen 14 dagen" gerekend vanaf de factuurdatum.
   const term = text.match(/binnen\s+(\d{1,2})\s+(?:werk)?dagen/i);
   const invoiceDate = text.match(/factuurdatum[^0-9]{0,20}(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/i);
@@ -362,6 +369,52 @@ function mergeShipment(
   };
 }
 
+/** Lees een betaalverzoek zonder factuurnummer uit de bron, los van het model. */
+export function betaalverzoekUitMail(
+  message: Pick<InboundMessage, "subject" | "from" | "body" | "bodyHtml">,
+): InvoiceAssessment | undefined {
+  const bron = stripAttachmentText(message.body || htmlToText(message.bodyHtml ?? ""))
+    .replace(/&(?:#0*8364|#x0*20ac|euro);/gi, "€")
+    .replace(/[\u200b-\u200d\ufeff]/g, "")
+    .split(/^\s*(?:On .+ wrote:|Op .+ schreef .+:|[- ]{2,}(?:Forwarded message|Oorspronkelijk bericht))/im)[0];
+  const verzoek = /^(?:\s*[-–·•]?\s*)?(?:betaal|maak\b[^.!?\n]{0,80}\bover\b)|\b(?:verzoeken (?:wij )?u|vragen (?:wij )?u)\b[^.!?\n]{0,100}\b(?:te betalen|over te maken)\b/im;
+  const herinnering = /\b(?:betalingsherinnering|betaalverzoek|aanmaning)\b/i.test(message.subject);
+  const vraagtBetaling = verzoek.test(bron) || /[.!?]\s+Betaal\b/.test(bron);
+  if (!vraagtBetaling && !herinnering) return;
+  if (meldtIncasso(bron) || /\b(?:betaalbevestiging|betalingsbevestiging|betaling ontvangen|payment received)\b/i.test(message.subject)) return;
+  const explicietBedrag = /(?:openstaand(?:e)?\s+(?:bedrag|saldo)|(?:nog\s+|door\s+u\s+)?te betalen(?:\s+bedrag)?|betaal(?:\s+nu)?|maak)\s*(?::|is\b|van\b)?\s*(?:€|EUR\b)\s*(\d+(?:\.\d{3})*(?:,\d{2})?)(?![\d.,]\d)/gi;
+  const bedragen = new Set([...bron.matchAll(explicietBedrag)]
+    .map(match => Number(match[1].replace(/\./g, "").replace(",", ".")))
+    .filter(bedrag => Number.isFinite(bedrag) && bedrag > 0));
+  if (bedragen.size !== 1) return;
+  // De betaalgegevens moeten in hetzelfde overschrijfblok staan. Een IBAN
+  // elders in de mail kan bijvoorbeeld het rekeningnummer van de lezer zijn.
+  const rekening = /(?:^|\n)[ \t]*(?:iban(?:-nummer)?|(?:bank)?rekeningnummer)\s*:[ \t]*([^\n]+)/i.exec(bron);
+  const blok = rekening ? bron.slice(rekening.index + rekening[0].length)
+    .split("\n").map(regel => regel.trim()).filter(Boolean).slice(0, 4)
+    .join("\n") : "";
+  const iban = rekening?.[1].replace(/\s/g, "").trim().toUpperCase();
+  const ontvanger = blok.match(/(?:^|\n)[ \t]*(?:ten name van|t\.?n\.?v\.?|begunstigde|ontvanger|rekeninghouder)\s*:[ \t]*([^\n]+)/i)?.[1].trim();
+  const kenmerk = blok.match(/(?:^|\n)[ \t]*(?:betalingskenmerk|betaalkenmerk|betaalreferentie|referentie|omschrijving|mededeling)\s*:[ \t]*([^\n]+)/i)?.[1].trim();
+  const deadline = dueDateFromInvoiceText(bron);
+  return {
+    supplier: message.from || ontvanger,
+    paymentRequest: {
+      iban: iban && isValidIban(iban) ? iban : undefined,
+      recipientName: ontvanger,
+      reference: kenmerk,
+    },
+    amount: [...bedragen][0],
+    currency: "EUR",
+    dueDate: deadline ?? undefined,
+    paymentStatus: "open_per_sender",
+  };
+}
+
+export function betaalverzoekActie(amount: number): string {
+  return `Betaal €${amount.toFixed(2).replace(".", ",")}`;
+}
+
 export function buildAssessment(
   conversation: InboundMessage[],
   draft: AssessmentDraft,
@@ -424,9 +477,9 @@ export function buildAssessment(
   // wanneer het model hem als factuur zag, zodat de opgeslagen rij klopt.
   const incassoBron = [draft.invoice?.paymentAdvice ?? "", latest.subject ?? "", latest.body ?? "", latest.snippet ?? ""].join("\n");
   const incassoVlag = meldtIncasso(incassoBron);
-  const incassoDag = incassoVlag ? incassoDatum(incassoBron) ?? draft.invoice?.dueDate ?? undefined : undefined;
+  const incassoDag = incassoVlag ? incassoDatumUitMail(latest.body ?? "") ?? incassoDatumUitMail(latest.snippet ?? "") ?? incassoDatum(incassoBron) ?? draft.invoice?.dueDate ?? undefined : undefined;
 
-  let invoice = draft.invoice
+  let invoice: InvoiceAssessment | undefined = draft.invoice
     ? {
         supplier: draft.invoice.supplier || counterparty.from || undefined,
         invoiceDate: draft.invoice.invoiceDate,
@@ -436,47 +489,55 @@ export function buildAssessment(
         amount: closing ?? outstanding ?? attachmentAmount ?? singleTotal ?? modelAmount ?? bodyAmount ?? undefined,
         currency: draft.invoice.currency || undefined,
         iban: draft.invoice.iban || attachmentIban || undefined,
-        dueDate: incassoDag ?? draft.invoice.dueDate ?? (attachmentText ? dueDateFromInvoiceText(attachmentText) : null) ?? undefined,
+        dueDate: incassoDag ?? dueDateFromInvoiceText(latest.body ?? "") ?? draft.invoice.dueDate ?? (attachmentText ? dueDateFromInvoiceText(attachmentText) : null) ?? undefined,
         paymentStatus: draft.invoice.paymentStatus,
         paymentAdvice: draft.invoice.paymentAdvice || undefined,
         unreadAttachment: draft.invoice.unreadAttachment || undefined,
       }
     : undefined;
-  // Een bedrag in een persoonlijke mail is geen factuur. Alleen een echt
-  // factuurnummer (met een cijfer erin) maakt er een betaalverzoek van; zonder
-  // dat nummer blijft het een gewone e-mail.
   if (invoice && !/\d/.test(invoice.invoiceNumber ?? "")) invoice = undefined;
+  if (!incassoVlag && draft.invoice?.paymentStatus !== "paid_confirmed" &&
+      (!owner || latest.fromEmail?.toLowerCase() !== owner) &&
+      (!invoice?.invoiceNumber || !tekstVoorBedrag.includes(invoice.invoiceNumber))) {
+    invoice = betaalverzoekUitMail(latest) ?? invoice;
+  }
+  const classification = incassoVlag ? "waiting" : invoice?.paymentRequest ? "action_needed" : draft.classification;
   const consequence = draft.senderSays || draft.possibleConsequence
     ? {
         senderSays: draft.senderSays ?? undefined,
         possible: draft.possibleConsequence ?? undefined,
       }
     : undefined;
-  const actieVerwacht = draft.classification === "action_needed" || draft.classification === "reply_needed";
-  const explicieteDeadline = (!invoice && actieVerwacht ? deadlineUitBerichten(conversation) : undefined) ?? draft.deadline;
+  const actieVerwacht = classification === "action_needed" || classification === "reply_needed";
+  const explicieteDeadline = invoice?.paymentRequest ? invoice.dueDate :
+    (!invoice && actieVerwacht ? deadlineUitBerichten(conversation) : undefined) ?? draft.deadline;
   const paymentFailed = meldtMislukteBetaling(latest.subject, latest.body || latest.snippet);
+  const subject = capitalizeSubject(latest.subject);
+  const shortSubject = invoice?.paymentRequest ? subject : draft.shortSubject;
   return {
     mailbox,
     conversationId: conversationKey(latest),
-    subject: capitalizeSubject(latest.subject),
+    subject,
     from: counterparty.from,
     fromEmail: counterparty.fromEmail,
     link: latest.link,
-    classification: incassoVlag ? "waiting" : draft.classification,
+    classification,
     tijdslotUur: draft.classification === "reply_needed"
       ? tijdslotUur(latest.subject + "\n" + (latest.body || latest.snippet)) : undefined,
     category: draft.category,
-    shortSubject: draft.shortSubject,
-    shortSubjectVersion: draft.shortSubject ? SHORT_SUBJECT_VERSION : undefined,
+    shortSubject,
+    shortSubjectVersion: shortSubject ? SHORT_SUBJECT_VERSION : undefined,
     viaModel: draft.viaModel ?? false,
     // Een factuur volgt de uiterste betaaldatum, niet het bedrag en niet het
     // model: ver weg is 'mag', dichtbij (of onbekend) is 'moet'.
     tier: incassoVlag
       ? "mag"
       : invoice && invoice.paymentStatus
-        ? (invoiceTier(invoice as InvoiceAssessment) ?? draft.tier)
+        ? (invoiceTier(invoice, now.getTime()) ?? draft.tier)
         : draft.tier,
-    nextAction: incassoVlag ? "Incasso" : withInvoiceAmount(
+    nextAction: incassoVlag ? "Incasso" : invoice?.paymentRequest
+      ? betaalverzoekActie(invoice.amount!)
+      : withInvoiceAmount(
       // 'Geen actie' kan niet samengaan met werk dat bij jou ligt.
       normalizeNextAction(
         geenActie(draft.nextAction) && draft.classification !== "info" && draft.classification !== "waiting"
@@ -494,7 +555,7 @@ export function buildAssessment(
     // "over 3 dagen" en de datum eronder wijzen dezelfde kant op.
     deadlineVersion: TERMIJN_VERSION,
     deadline: incassoVlag ? undefined : explicieteDeadline ?? (actieVerwacht ? adviesDeadline(latest.receivedAt) : undefined),
-    deadlineIsEstimate: incassoVlag ? undefined : !explicieteDeadline && actieVerwacht || undefined,
+    deadlineIsEstimate: !incassoVlag && !explicieteDeadline && actieVerwacht || undefined,
     incasso: incassoVlag || undefined,
     incassoDate: incassoDag,
     relevantUntil: /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?$/.test(draft.relevantUntil ?? "")
@@ -504,7 +565,7 @@ export function buildAssessment(
     impact: draft.impact ?? undefined,
     invoice,
     preparedAction: draft.preparedAction || undefined,
-    draftReply: draft.draftReply || undefined,
+    draftReply: invoice?.paymentRequest ? undefined : draft.draftReply || undefined,
     sourceMessageId: latest.id,
     // Voor weergave: het laatste bericht van de andere partij, zodat je niet je
     // eigen antwoord te zien krijgt als je de mail opent.
@@ -531,7 +592,7 @@ export function buildAssessment(
     shipment: mergeShipment(draft.shipment, detectShipment(latest)),
     // Iets dat gekocht is hoort bij Bestellingen, niet bij de losse berichten.
     purchase: purchaseFromDraft(draft.purchase, counterparty.from || latest.from, invoiceText),
-    payment: paymentFailed ? undefined : detectPayment(latest) ?? undefined,
+    payment: paymentFailed || invoice?.paymentRequest ? undefined : detectPayment(latest) ?? undefined,
     // Geen gesprekskopie in de kaart: die werd nergens gelezen en kostte 230 KB
     // in het statusdocument. De berichten staan in dw_gmail_messages.
   };

@@ -12,6 +12,7 @@ import {
 } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { generateEPCQRString, isValidIban } from "@/lib/epc";
+import { factuurBetaalgegevens } from "@/lib/agent/factuur-betaalgegevens";
 import { invoiceTier } from "@/lib/agent/invoice-tier";
 import { startOfLogicalDay } from "@/lib/day-boundary";
 import { focusLabelFor } from "@/lib/agent/focus-tab";
@@ -1117,7 +1118,8 @@ export function InvoiceBlock({ item }: { item: MailAssessment }) {
   // Een automatische incasso wordt vanzelf afgeschreven: geen betaal-QR.
   const incasso = item.incasso === true;
   const canQr = !incasso && ibanValid && invoice.amount != null && (currency === "" || currency === "EUR");
-  const epc = canQr
+  const betaalverzoek = invoice.paymentRequest ? factuurBetaalgegevens(item) : null;
+  const epc = invoice.paymentRequest ? betaalverzoek?.payload : canQr
     ? generateEPCQRString({
         id: item.conversationId,
         recipient_name: invoice.supplier || item.from,
@@ -1139,30 +1141,32 @@ export function InvoiceBlock({ item }: { item: MailAssessment }) {
     item.declaration === "declared" ||
     item.handledByUser === true;
 
-  const qrNote = !invoice.iban
+  const qrNote = betaalverzoek?.reason || (!invoice.iban
     ? "IBAN ontbreekt in deze mail."
     : !ibanValid
       ? "IBAN is ongeldig."
       : invoice.amount == null
         ? "Bedrag ontbreekt in deze mail."
-        : "Geen eurofactuur.";
+        : "Geen eurofactuur.");
 
   return (
     <div className="relative mt-[2px] rounded-2xl bg-[var(--bg)] px-4 pt-3 pb-3 md:pb-[31px]">
       {/* De QR ligt als losse laag boven het vlak, rechts uitgelijnd op de rand. */}
       <div className="min-w-0">
         <p className="relative -top-[2px] text-[11px] font-medium tracking-[0.14em] text-[var(--muted)]">
-          {invoice.overtreding || invoice.kenteken ? "BEKEURING" : "FACTUURINFORMATIE"}
+          {invoice.overtreding || invoice.kenteken ? "BEKEURING" : invoice.paymentRequest ? "BETAALVERZOEK" : "FACTUURINFORMATIE"}
         </p>
         <div className="mt-2">
           <dl className="grid gap-x-0 gap-y-1 text-[13px] leading-5 sm:grid-cols-2">
             <Row label="Leverancier" value={invoice.supplier || item.from || "Onbekend"} />
-            <Row label="Factuurnummer" value={invoice.invoiceNumber || "Onbekend"} />
+            {invoice.paymentRequest
+              ? <Row label="Betaalomschrijving" value={invoice.paymentRequest.reference || "Onbekend"} />
+              : <Row label="Factuurnummer" value={invoice.invoiceNumber || "Onbekend"} />}
             {invoice.overtreding ? <Row label="Overtreding" value={invoice.overtreding} /> : null}
             {invoice.kenteken ? <Row label="Kenteken" value={invoice.kenteken} /> : null}
             <Row label="Bedrag" value={formatMoney(invoice.amount, invoice.currency)} />
             <Row label="Vervaldatum" value={formatDate(invoice.dueDate)} />
-            <Row label="IBAN" value={invoice.iban || "Onbekend"} />
+            <Row label="IBAN" value={(invoice.paymentRequest?.iban ?? invoice.iban) || "Onbekend"} />
             <Row label="Betaalstatus" value={PAYMENT_LABEL[invoice.paymentStatus] ?? "Onbekend"} />
             <Row label="Advies" value={invoice.paymentAdvice || "Controleer of factuur al betaald is"} />
           </dl>

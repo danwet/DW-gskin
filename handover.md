@@ -8,6 +8,18 @@ Na **elke** bewerking wordt dit bestand bijgewerkt met wat er is veranderd, zoda
 
 ### Wijzigingen na het schrijven van deze overdracht
 
+- **ICS Betalingsherinnering echt nagekeken.** De mail is geïmporteerd, maar alleen de archiefvlag was al gewist. De afhandelvlag stond nog aan. Inbox-herstel herkent nu ook deze gedeeltelijk herstelde staat aan de geregistreerde laatste archiefactie. Gskin had geen factuurgegevens en alleen een geschatte deadline op 17 december. Er is geen uiterste betaaldatum bevestigd.
+
+- **Teruggezette Gmail-betaalmail.** Gmail-synchronisatie heropent een gearchiveerde kaart zodra die weer in de live inbox staat, ook zonder label-event. De afzonderlijke afhandelvlag die bij archiveren werd gezet wordt dan ook gewist. De factuurparser leest een expliciete uiterste datum met een maandnaam uit de mail. Betaalverzoeken volgen de bestaande termijn van drie dagen voor Moet, Klaargezet en de bubbel. De echte ICS-mail is lokaal niet aangetroffen.
+
+- **Datum van Vodafone-incasso.** De opgeslagen beoordeling en factuurfeiten noemden 12 december 2026. De originele mail noemt 20 december 2026 in de zin over afschrijving. De datumherkenning gebruikt nu die zin, en de bestaande inboxreparatie herstelt de beoordeling met de opgeslagen mailtekst.
+
+- **Weergave per apparaat.** Zoom, skin, laatste skin per versie en kleurmodus blijven in de bestaande lokale instellingen. De app leest of schrijft die opties niet meer via `/api/settings`.
+- **Dashboardbediening en nieuwe mail.** Het voorleesvak stopt vóór de avatar en de headerbediening ligt vóór het klikvlak. Nieuws en Overig tonen bij nieuwe mail de bestaande rode tabstip en op kaarten een rood gesloten envelopje vooraan. Achter de datum en op de grote inbox-envelop staat geen stip. Bewaard en Declareren gebruiken iconen van 15 px. Klaargezet gebruikt het eigen deadline-label van het e-mailpaneel, inclusief “Binnen 1 dag”.
+- **Bewaard en tijdlijn.** Bewaarde mail opent in het OpenUI-documentvel met origineel bericht, voorgeschiedenis en eventueel concept. Oudere lege gesprekken worden via de bestaande Gmail-route aangevuld. Geplande incasso’s worden voor de tijdlijn los gehouden van andere mails over dezelfde factuur. Gecontroleerd met fictieve Vodafone-gegevens inclusief archiveren, verwijderen, een nieuwere dubbele factuur en de kalendergrens in Europe/Amsterdam. De echte Vodafone-rij is niet geverifieerd.
+- **Media.** De Media-knop stuurt afspelen/pauze ook naar de losse browserspeler. Bij verversen blijft de actieve kaart met iframe gemonteerd. Gedeeltelijk bekeken video’s blijven als grijze kaarten minimaal 24 uur beschikbaar met hun voortgang. De browserproef gebruikte een fictieve YouTube-speler. De native Mac-pop-out is niet beproefd.
+- **ElevenLabs in Agents.** De schakelaar wordt op het apparaat bewaard en staat standaard aan om de bestaande keuze te behouden. Uit gebruikt voor de vaste zin lokale spraak en slaat het ElevenLabs-verzoek over. In Chrome getest op herladen. De overige dashboardcontroles zijn met fictieve gegevens uitgevoerd. Voor deze ronde is niet gepusht of geïnstalleerd.
+
 - **ElevenLabs-tuning gepauzeerd: gratis credits op.** Stand bij de pauze: model `eleven_v4`, stability 0.4, similarity 0.5, seed 42, speed 1.0; formaatketen `opus_48000_128` → `mp3_44100_128` (PCM wordt door de tier geweigerd; opus klinkt dichter bij de web-app dan MP3 128 kbps). Frontend decodeert via `decodeAudioData` met één MP3-herkansing bij een decode-fout. Laatste commit `5762ee4` is gepusht. **Nog te doen zodra er weer credits zijn:** (1) luisteren of opus het blikkerige verschil met de ElevenLabs-site wegneemt; (2) zo niet, `eleven_multilingual_v2` proberen (`ELEVENLABS_MODEL` op Vercel) of een andere `ELEVENLABS_SEED` (de site varieert per generatie, onze vaste seed 42 kan een mindere 'take' zijn).
 - **ElevenLabs-tempo terug op 1,0.** De standaardwaarde is teruggezet. Een expliciete serverwaarde via `ELEVENLABS_SPEED` blijft voorrang krijgen.
 
@@ -374,3 +386,11 @@ Deze controles slaagden na de wijziging van het videostartbeeld. Na de laatste t
 - De artikelparser is op echte artikelen van OpinieZ en De Andere Krant getest. De genoemde extra blokken verdwenen. Andere uitgevers kunnen afwijkende opmaak hebben.
 - YouTube-data is met de echte koppeling gecontroleerd. Een Chrome-proef met een voorbeeldvideo bevestigde dat de pop-out het herkomstadres meestuurt en afspeelt. De uiteindelijke combinatie van de nieuwe tabindeling, sessiecache, het schone startbeeld en Phi is niet integraal getest.
 - Als Daniel verder wil met de tabbladen, controleer eerst in de ingelogde browser de huidige situatie. Test terugwisselen, verversen, animatie, uitklappen en afspelen. Maak onderscheid tussen gemeten gedrag en verwachtingen uit de code.
+
+### ICS-betaalherinnering (14 december 2026)
+
+- Een expliciet betaalverzoek zonder factuurnummer krijgt een betaaldetail en een actie met het bedrag uit de mail. De betaal-QR gebruikt het gevalideerde rekeningnummer, de naam en de exacte betaalomschrijving uit het overschrijfblok. Afgehandelde betalingen en incasso’s krijgen deze QR niet.
+- ICS gebruikt de bestaande tijdlijn op 17 december met ‘Betaal ICS’ en €257,93. Gskin bewaart 17 december als geschatte termijn. De e-mail noemt ‘zo snel mogelijk’. Er is geen nieuwe tijdlijnsectie.
+- De bestaande ICS-beoordeling in Supabase is gericht hersteld. De opgeslagen rij is teruggelezen en met de gewijzigde kaart-, QR- en tijdlijnfuncties getest. Het Gmail-bericht is niet gewijzigd. Geen push of Mac-build.
+- TypeScript en git diff --check slaagden. De algemene agenttest stopte op de verwachting voor ‘premie’ in de dagbriefing.
+- Correctie onderwerpregel: Klaargezet en het OpenUI-document tonen bij betaalverzoeken het originele mailonderwerp. ICS toont ‘Betalingsherinnering’. Factuurnummers blijven als toelichting op echte factuurkaarten staan.

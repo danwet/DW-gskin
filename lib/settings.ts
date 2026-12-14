@@ -16,6 +16,7 @@ export const defaultSettings: Settings = {
   skin1: "cards",
   skin2: "gskin2",
   lokaleEngine: "ollama",
+  elevenLabsAan: true,
   toonWeggewerkt: false,
   units: "c",
   locationMode: "auto",
@@ -52,6 +53,7 @@ export function loadSettings(standaardSkin: Settings["skin"] = "cards"): Setting
       if (!(key in parsed)) continue;
       (settings as Record<string, unknown>)[key] = parsed[key];
     }
+    settings.elevenLabsAan = settings.elevenLabsAan !== false;
     settings.skin1 = settings.skin1 === "dashboard" ? "dashboard" : "cards";
     settings.skin2 = settings.skin2 === "minimal" ? "minimal" : "gskin2";
     Object.assign(settings, metSkin(settings, isSkin(parsed.skin) ? parsed.skin : standaardSkin));

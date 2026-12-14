@@ -389,7 +389,7 @@ function snoozeTierVoor(item: MailAssessment): "later" | "info" {
   return tier === "urgent" ? "later" : "info";
 }
 
-function deadlineLabel(value:string) {
+export function deadlineLabel(value:string) {
   const date = new Date(value.slice(0,10) + "T12:00:00");
   if (!Number.isFinite(date.getTime())) return value;
   // "Vandaag" volgt de 05:00-dagwissel, niet middernacht.

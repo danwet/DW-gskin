@@ -207,7 +207,7 @@ export function metFeiten(item: MailAssessment, feiten: MailFacts | undefined): 
     }
     samengevoegd.invoice = gevuld as MailAssessment["invoice"];
   }
-  if (!samengevoegd.shortSubject && feiten.shortSubject) {
+  if (!samengevoegd.invoice?.paymentRequest && !samengevoegd.shortSubject && feiten.shortSubject) {
     samengevoegd.shortSubject = feiten.shortSubject;
     samengevoegd.shortSubjectVersion = feiten.shortSubjectVersion;
   }
@@ -316,12 +316,26 @@ export function revertDeclaration(
   });
 }
 
-/** Drops the archived flag so a restored card is visible again. */
+/** Heropen een Gmail-archief zonder afzonderlijke betaal- of bewaaracties te wissen. */
 export function unarchiveConversation(conversationId: string): Promise<void> {
   return withLock(async () => {
     const state = await readState();
     const user = state.userState[conversationId];
-    if (!user || !user.archivedAt) return;
+    if (!user) return;
+    const actie = state.meta.lastAction;
+    const laatstGearchiveerd = actie?.action === "archive" && actie.conversationId === conversationId
+      ? actie.at : undefined;
+    const archiefMoment = user.archivedAt ?? laatstGearchiveerd;
+    if (!archiefMoment) return;
+    // De archiefactie wordt vlak vóór het opruimen vastgelegd. Bij een
+    // ouder, half hersteld record kan die tweede tijdstempel iets later zijn.
+    const naArchief = Date.parse(user.handledAt ?? "") - Date.parse(archiefMoment);
+    const restVanArchief = !user.archivedAt && !!laatstGearchiveerd && !actie?.assessment?.handledByUser &&
+      naArchief >= 0 && naArchief <= 60_000;
+    if ((user.handledAt === archiefMoment || restVanArchief) && user.handledByUser && !user.paidAt && user.declaration !== "declared") {
+      delete user.handledByUser;
+      delete user.handledAt;
+    }
     delete user.archivedAt;
     await writeState(state);
   });
@@ -1088,6 +1102,21 @@ export async function corrigeerTegenstrijdigheden(): Promise<number> {
   });
 }
 
+/** Herstel ontbrekende betaalgegevens alleen zolang dezelfde beoordeling actief is. */
+export function herstelBetaalverzoek(
+  vorige: MailAssessment,
+  patch: Pick<MailAssessment, "invoice" | "nextAction" | "tier" | "deadline" | "deadlineIsEstimate" | "draftReply" | "shortSubject">,
+): Promise<boolean> {
+  return withLock(async () => {
+    const state = await readState();
+    const item = state.assessments[vorige.conversationId];
+    if (!item || item.invoice || item.updatedAt !== vorige.updatedAt) return false;
+    state.assessments[vorige.conversationId] = { ...item, ...patch };
+    await writeState(state);
+    return true;
+  });
+}
+
 export function setInvoiceDueDate(
   conversationId: string,
   dueDate: string,
@@ -1096,8 +1125,13 @@ export function setInvoiceDueDate(
   return withLock(async () => {
     const state = await readState();
     const item = state.assessments[conversationId];
-    if (!item?.invoice || item.invoice.dueDate === dueDate) return;
+    if (!item?.invoice || (item.invoice.dueDate === dueDate && (!item.incasso || item.incassoDate === dueDate))) return;
     item.invoice.dueDate = dueDate;
+    if (item.incasso) {
+      item.incassoDate = dueDate;
+      const feiten = state.mailFacts?.[conversationId];
+      if (feiten?.invoice) feiten.invoice.dueDate = dueDate;
+    }
     if (tier) item.tier = tier;
     await writeState(state);
   });

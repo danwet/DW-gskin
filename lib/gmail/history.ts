@@ -138,6 +138,16 @@ async function pruneMissing(userId: string, accessToken: string): Promise<number
   // Cards the agent archived itself keep their data for the shipments panel.
   const archived = await archivedThreads();
   const bewaard = await keepRecords();
+  // Ook als Gmail geen label-event meer teruggeeft, is een gearchiveerd
+  // bericht dat opnieuw in de live inbox staat aantoonbaar teruggezet.
+  const laatste = (await readMeta()).lastAction;
+  const laatsteArchief = laatste?.action === "archive" ? laatste.conversationId : undefined;
+  const terug = stored.filter(row => inbox.has(row.message_id) &&
+    (archived.has(row.thread_id) || row.thread_id === laatsteArchief));
+  if (terug.length > 0) {
+    await forgetHiddenMessages(terug.map(row => row.message_id));
+    for (const id of new Set(terug.map(row => row.thread_id))) await unarchiveConversation(id);
+  }
   const gone = stored
     .filter(
       (row) =>

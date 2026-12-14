@@ -146,7 +146,7 @@ function FeedInhoud({artikel:a,engine,bewaard,opBewaren,documentvel}:{
     {url && <KopieerLink url={url} />}
     {bewaarknop}
   </div>;
-  if (a.youtube) return <Video id={a.youtube} titel={a.titel} kanaal={a.bron} bewaaractie={acties} />;
+  if (a.youtube) return <Video id={a.youtube} titel={a.titel} kanaal={a.bron} datum={a.datum} bewaaractie={acties} />;
   return <>
     <LeesArtikel engine={engine} artikel={a}/>
     {a.media && (a.soort==="audio" ? <audio className="w-full" controls preload="none" src={a.media}/> : <video className="w-full" controls playsInline preload="none" src={a.media}/>)}
@@ -191,7 +191,8 @@ export function FeedKaart({artikel:a,open,wissel,engine,bewaard,opBewaren,nieuws
   const inDocumentvel = nieuwsDocument && documentvel;
   const sleutel = `artikel:${berichtId(a)}`;
   const titel = netteTitel(a.titel, { van: a.bron }, { altijdTitelstijl: true });
-  const videoActief = typeof a.youtube === "string" && a.youtube === gebruikAfspelendeVideo();
+  const videoId = gebruikAfspelendeVideo();
+  const videoActief = !!a.youtube && a.youtube === videoId;
   const actief = inDocumentvel ? documentvel.sleutel === sleutel : open;
   return <div className="gskin2-uitklapper" data-open={actief} data-youtube={Boolean(a.youtube)}>
     <button className="gskin2-actie focus-ring" aria-expanded={actief} aria-haspopup={inDocumentvel ? "dialog" : undefined}
@@ -233,6 +234,14 @@ export function BronLijst({tab,nieuws,kaart,engine,modus}:{engine:Engine;tab:Bro
   const leesSleutel=tab === "Nieuws" ? sleutel : broncacheSleutel("Media",email);
   const [artikelen,zet]=useState<Artikel[]>(()=>leesBroncache(sleutel)?.items??[]);
   const inhoud=useRef(artikelen);
+  const spelendId = gebruikAfspelendeVideo();
+  const spelendArtikel = useRef<Artikel | undefined>(undefined);
+  useEffect(() => {
+    if (tab !== "Media") return;
+    const actueel = artikelen.find(a => a.youtube && a.youtube === spelendId);
+    if (actueel) spelendArtikel.current = actueel;
+    else if (spelendArtikel.current?.youtube !== spelendId) spelendArtikel.current = undefined;
+  }, [tab,spelendId,artikelen]);
   const zichtbareSleutel=useRef(sleutel);
   const configuratie=useRef("");
   const [fout,meld]=useState("");
@@ -427,7 +436,26 @@ export function BronLijst({tab,nieuws,kaart,engine,modus}:{engine:Engine;tab:Bro
   useEffect(()=>()=>volgKop.current?.disconnect(),[]);
   // Alleen nieuwsartikelen en video's kennen "bekeken"; e-mails beheert de
   // gebruiker zelf met archiveren/snoozen en mogen nooit automatisch vervallen.
-  const feedIds=new Set(artikelen.map(berichtId));
+  // Een recente, deels bekeken video blijft ook na herladen beschikbaar als
+  // YouTube hem intussen niet meer in de gewone kandidaten teruggeeft.
+  const deelsBekeken = tab === "Media" ? kijkmomenten.filter(kijk =>
+    !kijk.volledig && Date.now() - kijk.tijd < 86_400_000
+  ) : [];
+  const hervat = new Set(deelsBekeken.map(kijk => youtubeBerichtId(kijk.videoId)));
+  const catalogus = new Map(artikelen.map(a => [berichtId(a),a]));
+  if (tab === "Media") {
+    const huidig = spelendArtikel.current;
+    if (huidig && huidig.youtube === spelendId) catalogus.set(berichtId(huidig), huidig);
+    for (const kijk of deelsBekeken) {
+      const link = youtubeBerichtId(kijk.videoId);
+      if (!catalogus.has(link)) {
+        catalogus.set(link, { youtube:kijk.videoId, titel:kijk.titel, bron:kijk.kanaal, datum:kijk.datum ?? 0, tekst:"",
+          link, foto:`https://i.ytimg.com/vi/${kijk.videoId}/mqdefault.jpg` });
+      }
+    }
+  }
+  const kandidaten=[...catalogus.values()];
+  const feedIds=new Set(catalogus.keys());
   function markeerBekeken(id:string) {
     if (sessieBekeken.current.has(id)) return;
     sessieBekeken.current.add(id);
@@ -474,9 +502,9 @@ export function BronLijst({tab,nieuws,kaart,engine,modus}:{engine:Engine;tab:Bro
     rijen.set(id,kaart(item,actief===id,()=>wissel(id)));
   }
   const isBekeken=(id:string)=>bekeken.has(id) || eerderGekeken.has(id);
-  const gezieneVideoIds=new Set([...bekekenVideos,...artikelen.flatMap(a=>a.youtube && isBekeken(berichtId(a)) ? [a.youtube] : [])]);
+  const gezieneVideoIds=new Set([...bekekenVideos,...kandidaten.flatMap(a=>a.youtube && isBekeken(berichtId(a)) ? [a.youtube] : [])]);
   const geordend=tab==="Media"
-    ? recenteFocus(artikelen,modus==="focus" ? kijkmomenten : [],gezieneVideoIds)
+    ? recenteFocus(kandidaten,modus==="focus" ? kijkmomenten : [],gezieneVideoIds)
     : artikelen;
   // Houd de afspeelkaart op haar plek tot de gebruiker het item weer sluit.
   const posities=new Map(volglijst.current?.ids.map((id,i)=>[id,i]));
@@ -495,15 +523,17 @@ export function BronLijst({tab,nieuws,kaart,engine,modus}:{engine:Engine;tab:Bro
     ? [...volgorde.filter(([id])=>!feedIds.has(id)),...volgorde.filter(([id])=>feedIds.has(id))]
     : volgorde;
   const zichtbaar=aantal+(tab==="Nieuws"?nieuws.length:0);
+  const getoond = zichtbareVolgorde.filter(([id],i) =>
+    i < zichtbaar || (tab === "Media" && (hervat.has(id) || catalogus.get(id)?.youtube === spelendId)));
   return <>
     <ul ref={lijst}><AnimatePresence initial={false}>
-      {zichtbareVolgorde.slice(0,zichtbaar).map(([id,r],i)=><motion.li data-bericht={id} key={id}
+      {getoond.map(([id,r],i)=><motion.li data-bericht={id} key={id}
         className={feedIds.has(id) && (isBekeken(id) || gedimVideos.has(id)) ? "is-bekeken" : undefined}
         initial={i<6 ? {opacity:0,y:-18,height:0}:false}
         animate={{opacity:1,y:0,height:"auto"}} transition={{duration:.28,delay:Math.min(i,5)*.035}}
         style={{overflow:"clip"}}>{r}</motion.li>)}
     </AnimatePresence></ul>
-    {zichtbaar<rijen.size && <button className="focus-ring py-2 text-sm font-medium" onClick={()=>toon(aantal+stap)}>Meer berichten tonen</button>}
+    {getoond.length<rijen.size && <button className="focus-ring py-2 text-sm font-medium" onClick={()=>toon(aantal+stap)}>Meer berichten tonen</button>}
     {toelichting && <p className="py-2 text-sm">{toelichting}</p>}
     {!laden && !fout && !rijen.size && !toelichting && <p>{tab==="Nieuws"?"Geen recente nieuwsbrieven of artikelen.":"Geen video’s beschikbaar. Kies YouTube-kanalen via Instellingen → Account → YouTube."}</p>}
     {fout && <p role="status">{fout}</p>}

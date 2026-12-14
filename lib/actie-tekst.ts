@@ -50,7 +50,7 @@ export function betaalTekst(item: MailAssessment): string | null {
   const actie = (item.nextAction ?? "").trim();
   if (!/betaal|betalen|voldoe|maak .* over|overmaken/i.test(actie)) return null;
   const getal = bedrag % 1 === 0 ? String(bedrag) : bedrag.toFixed(2).replace(".", ",");
-  return `Betaal € ${getal}`;
+  return `Betaal €${item.invoice.paymentRequest ? "" : " "}${getal}`;
 }
 
 export function veiligheidsActie(item: MailAssessment): string | null {

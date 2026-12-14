@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 export type VideoStatus = { id: string | null; speelt: boolean };
 let status: VideoStatus = { id: null, speelt: false };
 const luisteraars = new Set<(s: VideoStatus) => void>();
-let losseSpeler: { id: string; venster: Window } | null = null;
+let losseSpeler: { id: string; venster: Window; frame: HTMLIFrameElement; sleutel: string } | null = null;
 
 function zetStatus(volgende: VideoStatus) {
   if (status.id === volgende.id && status.speelt === volgende.speelt) return;
@@ -34,6 +34,14 @@ export function speeltInLosVenster(id: string) {
   return losseSpeler?.id === id && !losseSpeler.venster.closed;
 }
 
+export function schakelLosVenster(id: string) {
+  if (losseSpeler?.id !== id || losseSpeler.venster.closed || !losseSpeler.frame.contentWindow) return false;
+  losseSpeler.frame.contentWindow.postMessage({
+    type: "gskin-youtube-bediening", id, sleutel: losseSpeler.sleutel, opdracht: status.speelt ? "pauseVideo" : "playVideo",
+  }, window.location.origin);
+  return true;
+}
+
 export function sluitLosVenster() {
   if (!losseSpeler) return;
   const { id, venster } = losseSpeler;
@@ -42,9 +50,15 @@ export function sluitLosVenster() {
   venster.close();
 }
 
-export function volgLosVenster(id: string, venster: Window, frame: HTMLIFrameElement, opKijkmoment: (volledig: boolean) => void) {
+export function volgLosVenster(id: string, venster: Window, frame: HTMLIFrameElement, opKijkmoment: (volledig: boolean) => void, opVoortgang: (seconden: number) => void) {
   sluitLosVenster();
-  losseSpeler = { id, venster };
+  // De dashboardknop en de speler staan in verschillende vensters. De
+  // bediening gebruikt een sleutel uit het iframe-fragment, ook zonder opener.
+  const sleutel = crypto.randomUUID();
+  const url = new URL(frame.src);
+  url.hash = sleutel;
+  frame.src = url.href;
+  losseSpeler = { id, venster, frame, sleutel };
   // De afspeelpagina bevestigt zelf spelen/pauzeren. Deze luisteraar hangt
   // aan de pop-out en blijft bestaan als de dashboardkaart verdwijnt.
   const luister = (event: MessageEvent) => {
@@ -53,9 +67,13 @@ export function volgLosVenster(id: string, venster: Window, frame: HTMLIFrameEle
     if (event.data.type === "gskin-youtube-kijkmoment" && typeof event.data.volledig === "boolean") {
       opKijkmoment(event.data.volledig);
     }
+    if (event.data.type === "gskin-youtube-voortgang" && Number.isFinite(event.data.seconden)) {
+      opVoortgang(event.data.seconden);
+    }
     if (event.data.type !== "gskin-youtube-speler") return;
     if (event.data.staat === 1) zetAfspelendeVideo(id);
-    if (event.data.staat === 0 || event.data.staat === 2 || event.data.staat === -1) wisAfspelendeVideo(id);
+    if (event.data.staat === 2) meldVideoStatus(id, false);
+    if (event.data.staat === 0) wisAfspelendeVideo(id);
   };
   venster.addEventListener("message", luister);
   venster.addEventListener("pagehide", () => {

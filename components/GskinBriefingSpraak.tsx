@@ -8,8 +8,8 @@ import { leesBriefing } from "@/lib/briefing-spraak";
 
 export const BriefingLijnenPlek = createContext<HTMLElement | null>(null);
 
-export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen }: {
-  tekst: string; stemming: Stemming; desktop: boolean; onLezen: (tekst: string | null) => void;
+export function GskinBriefingSpraak({ tekst, stemming, desktop, elevenLabsAan, onLezen }: {
+  tekst: string; stemming: Stemming; desktop: boolean; elevenLabsAan: boolean; onLezen: (tekst: string | null) => void;
 }) {
   const plek = useContext(BriefingLijnenPlek);
   const [status, zetStatus] = useState<"rust" | "wacht" | "spreekt">("rust");
@@ -109,10 +109,10 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen }: {
       }, 8_000);
     };
     bewaakStart();
-    if (beschikbaar) {
-      stopAudio = leesBriefing(tekst, desktop, bijSpraak);
+    const zin = beschikbaar ? tekst : "Hey, ik heb nu even niks voor je...";
+    if (beschikbaar || !elevenLabsAan) {
+      stopAudio = leesBriefing(zin, desktop, bijSpraak);
     } else {
-      const zin = "Hey, ik heb nu even niks voor je...";
       stopAudio = speelElevenLabs(zin, undefined, (status, uitleg) => {
         if (sessie.current !== poging) return;
         if (status === "niet_ingeschakeld") {
