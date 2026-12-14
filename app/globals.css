@@ -2300,7 +2300,8 @@ button.menubalk-tab {
 
 /* Rechterkolom zoals de mockup: serif-kop, daglabels met stip, tijd + afspraak. */
 .atelier-rail h2 {margin:0;font:italic normal 29px/1.15 Georgia,serif;letter-spacing:-.061em;color:var(--atelier-accent)}
-.gskin2-rail-actions {display:flex;justify-content:flex-start;margin:0 0 16px}
+.gskin2-rail-actions {display:flex;justify-content:flex-start;margin:0 0 16px;pointer-events:none}
+.gskin2-rail-actions :is(button,a) {pointer-events:auto}
 .gskin2-rail-actions-buttons {display:flex;align-items:center;gap:14px;translate:0 var(--gskin2-rail-acties-verschuiving,0px)}
 .atelier-round[aria-label="Document"] svg {color:inherit!important}
 .dark .gskin2-context .gskin2-actie svg {color:#ebebf4!important}
@@ -2810,6 +2811,25 @@ button.menubalk-tab {
   }
   .gskin2-context-vak {display:flex;flex-direction:column;min-width:0;min-height:0}
   .gskin2-context {display:flex;flex-direction:column;min-height:0;position:relative}
+  /* Linkerkolom wegklappen: de kolom schuift als het mailpaneel naar links weg
+     (.2s linear) terwijl de middenkolom links uitrekt over de vrijgekomen
+     breedte (negatieve marge op de gemeten kolombreedte + kolomgap). */
+  .gskin2-columns .gskin2-context-vak {transition:transform .2s linear,visibility 0s 0s}
+  .gskin2-columns[data-links-weg="true"] .gskin2-context-vak {transform:translateX(-100%);visibility:hidden;transition:transform .2s linear,visibility 0s .2s}
+  .gskin2-columns .gskin2-midden {width:auto;transition:margin-left .2s linear}
+  .gskin2-columns[data-links-weg="true"] .gskin2-midden {
+    margin-left:calc(-1 * (var(--links-breedte,0px) + clamp(20px,2.4vw,48px)))
+  }
+  .gskin2-pin {
+    position:absolute;left:calc(var(--atelier-gutter) * -1 + 11px);top:7px;z-index:20;
+    display:grid;place-items:center;width:28px;height:28px;padding:0;border:0;border-radius:999px;
+    background:transparent;color:var(--atelier-muted);cursor:pointer;
+    transition:color .15s ease,background-color .15s ease
+  }
+  .gskin2-pin:hover {color:var(--atelier-accent);background:color-mix(in srgb,var(--atelier-accent) 10%,transparent)}
+  .gskin2-pin[aria-pressed="true"] {color:var(--atelier-accent)}
+  /* Als het envelopje bij een weggeklapte kolom op de pin ligt, wijkt de pin. */
+  .gskin2-pin.is-verborgen {visibility:hidden;pointer-events:none}
   .gskin2-columns {--gskin2-tabhoogte:44px}
   /* Gskin 2.0: 20px meer lucht tussen de selectortabs en de eerste kaart.
      Dezelfde variabele voedt de spacers en plakkende koppen, dus de
@@ -2893,6 +2913,8 @@ button.menubalk-tab {
   /* Klein icoon op de eerste regel van een lijstitem: erft de kleur van de regel. */
   .gskin2-lijn-icoon {display:inline-flex;align-items:center;vertical-align:-2px;margin-right:5px}
   .gskin2-lijn-icoon svg {color:inherit!important;flex:none}
+  .gskin2-lijn-icoon--play {color:var(--atelier-accent)}
+  .gskin2-lijn-icoon--play[data-speelt] {color:#ff0000}
   /* Play/pauze zit óp de Media-tab, direct naast het label: onderdeel van de
      tab, even groot als het play-icoontje op de kaart, in de contrastkleur. */
   .gskin2-context-tabs .gskin2-media-toggle {display:inline-flex;align-items:center;vertical-align:-1px;margin-left:7px;color:var(--atelier-accent);cursor:pointer}
@@ -2966,7 +2988,7 @@ button.menubalk-tab {
     font-family:inherit;font-size:clamp(11px,1.05vw,14px);font-weight:600;line-height:inherit
   }
   .gskin2-midden-kop h2 {display:flex;align-items:center;align-self:stretch;
-    margin:0;padding:10px 0 12px;border-bottom:2px solid transparent;transition:opacity .2s
+    margin:0;padding:10px 0 12px;border-bottom:2px solid var(--atelier-accent);transition:opacity .2s
   }
   .gskin2-midden:has(.gskin2-inbox[data-open=true]) .gskin2-midden-kop h2 {opacity:0}
   .gskin2-midden-kop button {
@@ -3046,7 +3068,8 @@ button.menubalk-tab {
   }
 }
 @media (prefers-reduced-motion:reduce) {
-  .gskin2-inbox,.gskin2-context-inhoud,.gskin2-daginhoud,.gskin2-midden-kop h2,.gskin2-midden-kop button {transition:none}
+  .gskin2-inbox,.gskin2-context-inhoud,.gskin2-daginhoud,.gskin2-midden-kop h2,.gskin2-midden-kop button,
+  .gskin2-columns .gskin2-context-vak,.gskin2-columns .gskin2-midden {transition:none}
 }
 
 @media (min-width:768px) and (max-width:1023px) {
@@ -3071,7 +3094,6 @@ button.menubalk-tab {
     .komend {padding-block:8px 12px}
   }
   .tijdlijn-lijn {position:fixed;inset:0;width:100%;height:100%;z-index:20;pointer-events:none}
-  .tijdlijn-lijn[data-mail-open=true] {z-index:10}
   .komend[data-mail-open=true] {filter:blur(4px)}
   .komend>header {display:flex;align-items:center;justify-content:space-between}
   /* De titel "Wat in het vat zit." is verborgen, maar houdt zijn ruimte zodat
@@ -3188,10 +3210,10 @@ button.menubalk-tab {
 .gskin-briefing-spraak :is(svg,img) {pointer-events:none;position:absolute;inset:0;width:100%;height:100%;opacity:.42;mask-image:linear-gradient(90deg,transparent,#0002 8%,#0009 27%,#000 55%,#000c 82%,transparent)}
 .gskin-briefing-spraak:focus-visible {outline:1px solid var(--atelier-accent);outline-offset:-2px;border-radius:4px}
 /* De lege ruimte van de overhangende agendarail laat het klikvak door. */
-.gskin2-dashboard:has(#gskin-briefing-lijnen) .gskin2-columns > :last-child,
-.gskin2-dashboard:has(#gskin-briefing-lijnen) .gskin2-columns .gskin2-rail-actions {pointer-events:none}
-.gskin2-dashboard:has(#gskin-briefing-lijnen) .atelier-rail > :not(.gskin2-rail-actions),
-.gskin2-dashboard:has(#gskin-briefing-lijnen) .gskin2-rail-actions :is(button,a) {pointer-events:auto}
+.gskin2-dashboard .gskin2-columns > :last-child,
+.gskin2-dashboard .gskin2-columns .gskin2-rail-actions {pointer-events:none}
+.gskin2-dashboard .atelier-rail > :not(.gskin2-rail-actions),
+.gskin2-dashboard .gskin2-rail-actions :is(button,a) {pointer-events:auto}
 .gskin-briefing-spraak-melding {position:absolute;right:4%;bottom:0;color:var(--atelier-ink);font-size:12px}
 .gskin2-hero-heading {position:relative}
 .gskin2-dashboard .atelier-hero > .atelier-tools {position:relative;z-index:1}

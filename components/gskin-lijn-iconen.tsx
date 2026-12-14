@@ -11,13 +11,11 @@ import type { MailAssessment } from "@/lib/agent/types";
  * e-mail → open/gesloten envelop (gelezen/ongelezen) of scan.
  */
 
-export function ArtikelLijnIcoon({ youtube, actief }: { youtube?: string; actief: boolean }) {
+export function ArtikelLijnIcoon({ youtube, speelt = false }: { youtube?: string; speelt?: boolean }) {
   if (youtube) {
-    // Zodra de video speelt (of pauzeert) staat de play/pauze-knop naast het
-    // Media-label; het icoontje op de kaart valt dan weg.
-    if (actief) return null;
+    // Altijd het paarse play-pijltje vóór het kanaal; rood terwijl de video speelt.
     return (
-      <span className="gskin2-lijn-icoon">
+      <span className="gskin2-lijn-icoon gskin2-lijn-icoon--play" data-speelt={speelt ? "true" : undefined}>
         <Play size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" />
       </span>
     );

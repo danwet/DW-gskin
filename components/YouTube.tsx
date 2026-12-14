@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect,useRef,useState,type ReactNode} from "react";
-import {Play,Pause,Square,Volume2,VolumeX,Maximize} from "lucide-react";
+import {Play,Pause,Square,Volume2,VolumeX,Maximize,ArrowUpRight} from "lucide-react";
 import {useApp} from "./AppProvider";
 import {kijkdrempel} from "@/lib/youtube-leren";
 import {meldLokaalKijkmoment} from "@/lib/youtube-historie";
@@ -120,7 +120,8 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
   const spelerDoos=useRef<HTMLDivElement|null>(null);
   const macApp = typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop");
   const oorsprong="https://www.youtube-nocookie.com";
-  const bron=oorsprong+"/embed/"+id+"?playsinline=1&enablejsapi=1&origin="+encodeURIComponent(window.location.origin);
+  // Geen YouTube-chroom: eigen bediening, dus ook geen titel/logo/overlays.
+  const bron=oorsprong+"/embed/"+id+"?playsinline=1&enablejsapi=1&controls=0&modestbranding=1&rel=0&showinfo=0&iv_load_policy=3&disablekb=1&fs=0&origin="+encodeURIComponent(window.location.origin);
   useEffect(()=>{
     function info(e:MessageEvent){
       if(e.origin!==oorsprong || e.source!==speler.current?.contentWindow) return;
@@ -275,30 +276,35 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
   const stuur = (func: string, args: unknown[] = []) => {
     speler.current?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args }), oorsprong);
   };
-  const togglePlay = () => { if (speeltSinds.current !== null) stuur("pauseVideo"); else stuur("playVideo"); };
+  const begin = () => {
+    sluitLosVenster();
+    window.dispatchEvent(new CustomEvent("gskin2:video-start",{detail:{id}}));
+    zetStartAt(leesVoortgang(id));
+    startVideo(true);
+  };
+  const hoofdKnop = () => {
+    if (!gestartRef.current) { begin(); return; }
+    if (speeltSinds.current !== null) stuur("pauseVideo"); else stuur("playVideo");
+  };
   const stop = () => { stuur("stopVideo"); };
   const zetVol = (n: number) => { zetVolume(n); stuur("setVolume", [n]); if (n > 0 && muted) stuur("unMute"); };
   const toggleMute = () => { if (muted) stuur("unMute"); else stuur("mute"); };
   return <div className="space-y-2">
-    {extern?<p>Video geopend in een apart venster.</p>:<>
-      {!gestart ? <button type="button" className="focus-ring relative block aspect-video w-full overflow-hidden rounded-lg bg-black"
-        aria-label={"Speel af: "+titel} onClick={()=>{sluitLosVenster();window.dispatchEvent(new CustomEvent("gskin2:video-start",{detail:{id}}));zetStartAt(leesVoortgang(id));startVideo(true);}}>
-        <img src={"https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"} alt="" referrerPolicy="no-referrer"
-          style={{width:"100%",height:"100%",objectFit:"cover",margin:0}}/>
-        <span className="absolute inset-0 grid place-items-center">
-          <span className="grid size-14 place-items-center rounded-full bg-black/65 text-white">
-            <Play size={24} fill="currentColor" aria-hidden/>
-          </span>
-        </span>
-      </button> : <div ref={spelerDoos} className="gskin2-speler">
-        <div className="aspect-video w-full min-h-[200px] overflow-hidden rounded-lg bg-black">
-          <iframe ref={speler} title={titel} src={bron+"&controls=0"+(startAt>0?"&start="+startAt:"&autoplay=1")} className="h-full w-full border-0" allowFullScreen
+    {extern ? <p>Video geopend in een apart venster.</p> : <div ref={spelerDoos} className="gskin2-speler">
+      <div className="aspect-video w-full min-h-[200px] overflow-hidden rounded-lg bg-black">
+        {!gestart ? (
+          <img src={"https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"} alt="" referrerPolicy="no-referrer"
+            style={{width:"100%",height:"100%",objectFit:"cover",margin:0,display:"block"}}/>
+        ) : (
+          <iframe ref={speler} title={titel} src={bron+(startAt>0?"&start="+startAt:"&autoplay=1")} className="pointer-events-none h-full w-full border-0" allowFullScreen
             allow="autoplay; encrypted-media; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin"
             onLoad={()=>{
               const raam=speler.current?.contentWindow;
               raam?.postMessage(JSON.stringify({event:"listening",id:1}),oorsprong);
               raam?.postMessage(JSON.stringify({event:"command",func:"addEventListener",args:["onStateChange"]}),oorsprong);
               raam?.postMessage(JSON.stringify({event:"command",func:"addEventListener",args:["onReady"]}),oorsprong);
+              raam?.postMessage(JSON.stringify({event:"command",func:"setVolume",args:[volume]}),oorsprong);
+              raam?.postMessage(JSON.stringify({event:"command",func:muted?"mute":"unMute",args:[]}),oorsprong);
               // Vangnet als onReady uitblijft: spring alsnog naar het fragment en
               // speel af, zodat een herstart nooit op de spinner blijft hangen.
               if(startAtRef.current>0) window.setTimeout(()=>{
@@ -309,35 +315,35 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
                 }
               },2200);
             }}/>
-        </div>
-        <div className="gskin2-speler-balk">
-          <button type="button" className="gskin2-speler-speel" aria-label={speelt?"Pauzeren":"Afspelen"} onClick={togglePlay}>
-            {speelt ? <Pause size={18} fill="currentColor" aria-hidden/> : <Play size={18} fill="currentColor" aria-hidden/>}
-          </button>
-          <button type="button" className="gskin2-speler-knop" aria-label="Stoppen" title="Stoppen" onClick={stop}>
-            <Square size={15} fill="currentColor" aria-hidden/>
-          </button>
-          <input type="range" className="gskin2-speler-seek" min={0} max={duur||1} step={1}
-            value={Math.min(positie, duur||0)} disabled={!duur} aria-label="Voortgang"
-            onPointerDown={()=>{schuift.current=true;}}
-            onChange={event=>{const n=Number(event.target.value); zetPositie(n); stuur("seekTo",[n,true]);}}
-            onPointerUp={()=>{schuift.current=false;}}
-            onPointerCancel={()=>{schuift.current=false;}}/>
-          <span className="gskin2-speler-tijd">{tijdLabel(positie)} / {tijdLabel(duur)}</span>
-          <button type="button" className="gskin2-speler-knop" aria-label={muted?"Geluid aan":"Dempen"} title={muted?"Geluid aan":"Dempen"} onClick={toggleMute}>
-            {muted ? <VolumeX size={16} aria-hidden/> : <Volume2 size={16} aria-hidden/>}
-          </button>
-          <input type="range" className="gskin2-speler-volume" min={0} max={100} value={muted?0:volume} aria-label="Volume" onChange={event=>zetVol(Number(event.target.value))}/>
-          <button type="button" className="gskin2-speler-knop" aria-label="Volledig scherm" title="Volledig scherm" onClick={()=>spelerDoos.current?.requestFullscreen?.()}>
-            <Maximize size={16} aria-hidden/>
-          </button>
-        </div>
-      </div> }
-    </>}
-    {(!extern || bewaaractie) && <div className="flex items-center justify-between gap-2">
-      {!extern && <button className={knop} disabled={macApp && !gestart} onClick={() => void los()}>Pop-out ↗</button>}
-      {bewaaractie && <div className="ml-auto">{bewaaractie}</div>}
+        )}
+      </div>
+      <div className="gskin2-speler-balk">
+        <button type="button" className="gskin2-speler-speel" aria-label={speelt?"Pauzeren":"Afspelen"} onClick={hoofdKnop}>
+          {speelt ? <Pause size={18} fill="currentColor" aria-hidden/> : <Play size={18} fill="currentColor" aria-hidden/>}
+        </button>
+        <button type="button" className="gskin2-speler-knop" aria-label="Stoppen" title="Stoppen" onClick={stop}>
+          <Square size={15} fill="currentColor" aria-hidden/>
+        </button>
+        <input type="range" className="gskin2-speler-seek" min={0} max={duur||1} step={1}
+          value={Math.min(positie, duur||0)} disabled={!duur} aria-label="Voortgang"
+          onPointerDown={()=>{schuift.current=true;}}
+          onChange={event=>{const n=Number(event.target.value); zetPositie(n); stuur("seekTo",[n,true]);}}
+          onPointerUp={()=>{schuift.current=false;}}
+          onPointerCancel={()=>{schuift.current=false;}}/>
+        <span className="gskin2-speler-tijd">{tijdLabel(positie)} / {tijdLabel(duur)}</span>
+        <button type="button" className="gskin2-speler-knop" aria-label={muted?"Geluid aan":"Dempen"} title={muted?"Geluid aan":"Dempen"} onClick={toggleMute}>
+          {muted ? <VolumeX size={16} aria-hidden/> : <Volume2 size={16} aria-hidden/>}
+        </button>
+        <input type="range" className="gskin2-speler-volume" min={0} max={100} value={muted?0:volume} aria-label="Volume" onChange={event=>zetVol(Number(event.target.value))}/>
+        <button type="button" className="gskin2-speler-knop" aria-label="Volledig scherm" title="Volledig scherm" onClick={()=>spelerDoos.current?.requestFullscreen?.()}>
+          <Maximize size={16} aria-hidden/>
+        </button>
+        <button type="button" className="gskin2-speler-knop" aria-label={macApp?"Beeld-in-beeld":"Pop-out"} title={macApp?"Beeld-in-beeld":"Pop-out"} disabled={macApp && !gestart} onClick={()=>void los()}>
+          <ArrowUpRight size={16} aria-hidden/>
+        </button>
+      </div>
     </div>}
+    {bewaaractie && <div className="flex items-center justify-end gap-2">{bewaaractie}</div>}
     {melding && <p role="status">{melding}</p>}
   </div>;
 }

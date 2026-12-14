@@ -69,6 +69,15 @@ fn youtube_id(id: &str) -> bool {
     id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+// Het kaartje in de agenda-popup is een OpenStreetMap-embed. Die moet in zijn
+// iframe blijven laden en niet als externe link in de systeembrowser openen.
+fn kaart_embed(url: &Url) -> bool {
+    url.scheme() == "https"
+        && url.host_str() == Some("www.openstreetmap.org")
+        && url.port().is_none()
+        && url.path().strip_prefix("/export/embed.html").is_some()
+}
+
 extern "C" fn beeld_in_beeld_klaar(context: *mut std::ffi::c_void, gelukt: bool) {
     // De AppKit-bridge roept deze callback precies één keer aan.
     let zender = unsafe { Box::from_raw(context.cast::<tokio::sync::oneshot::Sender<bool>>()) };
@@ -611,7 +620,7 @@ fn main() {
             .on_navigation(move |url| {
                 // WKWebView asks the policy about iframe loads as well. Keep the
                 // embed in its document so WebKit sends the document's Referer.
-                if url.origin().ascii_serialization() == eigen || youtube_embed(url) { return true; }
+                if url.origin().ascii_serialization() == eigen || youtube_embed(url) || kaart_embed(url) { return true; }
                 if matches!(url.scheme(),"http"|"https") { let _ = browser(url); }
                 false
             })

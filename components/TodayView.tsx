@@ -14,7 +14,7 @@ import { useRandVeeg } from "@/lib/use-rand-veeg";
 import { createPortal } from "react-dom";
 import { useSluier } from "@/lib/use-sluier";
 import { InboxGrid } from "./InboxGrid";
-import { ArrowLeft, ArrowRight, Mail } from "lucide-react";
+import { ArrowLeft, ArrowRight, Mail, Pin } from "lucide-react";
 import { useVoorkeurenprofiel } from "./Voorkeurenprofiel";
 import { KomendeActies } from "./KomendeActies";
 import { GskinDocumentvel } from "./GskinDocumentvel";
@@ -114,6 +114,10 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
   const mailPaneel = useRef<HTMLDivElement>(null);
   const contextTabs = useRef<HTMLDivElement>(null);
   const documentBestemming = useRef<HTMLDivElement>(null);
+  const kolommenRef = useRef<HTMLDivElement>(null);
+  const [linksIngeklapt, zetLinksIngeklapt] = useState(false);
+  const [contextPeek, zetContextPeek] = useState(false);
+  const peekOnderdruk = useRef(false);
 
   useEffect(() => {
     const breedte = window.matchMedia("(min-width: 1024px)");
@@ -489,7 +493,9 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
       const vlak = kolommen.getBoundingClientRect();
       const zoom = kolommen.currentCSSZoom || vlak.width / kolommen.offsetWidth || 1;
       const tabRand = tabs.getBoundingClientRect();
-      const links = (tabRand.left - vlak.left) / zoom;
+      // Als de linkerkolom is weggeklapt, schuift de tabsrij links buiten beeld;
+      // de lijn moet dan gewoon vanaf de linkerkant van de kolommen beginnen.
+      const links = Math.max(0, (tabRand.left - vlak.left) / zoom);
       const randDikte = parseFloat(getComputedStyle(tabs).borderBottomWidth);
       const boven = (tabRand.bottom - vlak.top) / zoom - randDikte;
       if (dashboard && watermerk) {
@@ -623,6 +629,78 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
   // Onder de desktopgrens heeft de focuslijst dezelfde flexketen als Atelier.
   const desktopDashboard = gskin2 && desktop;
 
+  // Linkerkolom uitklappen: de kolom schuift naar links weg en de middenkolom
+  // rekt uit over de vrijgekomen ruimte. De gemeten breedte van de linkerkolom
+  // staat als CSS-variabele op de kolommen, zodat de animatie geen tekst
+  // opnieuw hoeft te laten aflopen tijdens het schuiven.
+  useEffect(() => {
+    if (!desktopDashboard) return;
+    const kolommen = kolommenRef.current;
+    const vak = contextTabs.current;
+    if (!kolommen || !vak) return;
+    const meet = () => {
+      const zoom = kolommen.currentCSSZoom || 1;
+      const breedte = vak.getBoundingClientRect().width / zoom;
+      if (breedte > 0) kolommen.style.setProperty("--links-breedte", `${Math.round(breedte)}px`);
+    };
+    meet();
+    const kijker = new ResizeObserver(meet);
+    kijker.observe(vak);
+    kijker.observe(kolommen);
+    window.addEventListener("resize", meet);
+    return () => {
+      kijker.disconnect();
+      window.removeEventListener("resize", meet);
+      kolommen.style.removeProperty("--links-breedte");
+    };
+  }, [desktopDashboard, settings.skin]);
+
+  const meetLinksBreedte = () => {
+    const kolommen = kolommenRef.current;
+    const vak = contextTabs.current;
+    if (!kolommen || !vak) return;
+    const zoom = kolommen.currentCSSZoom || 1;
+    const breedte = vak.getBoundingClientRect().width / zoom;
+    if (breedte > 0) kolommen.style.setProperty("--links-breedte", `${Math.round(breedte)}px`);
+  };
+
+  // Ingeklapte linkerkolom: zweven in de linkermarge schuift hem tijdelijk
+  // terug zodat je een andere selectie kunt maken; van het paneel af glijden
+  // klapt hem weer weg.
+  useEffect(() => {
+    if (!desktopDashboard || !linksIngeklapt) {
+      zetContextPeek(false);
+      return;
+    }
+    const kolommen = kolommenRef.current;
+    const vak = contextTabs.current;
+    if (!kolommen || !vak) return;
+    const sluit = () => zetContextPeek(false);
+    const beweeg = (event: PointerEvent) => {
+      const r = kolommen.getBoundingClientRect();
+      const breedte = vak.getBoundingClientRect().width || vak.offsetWidth;
+      if (event.clientY < r.top || event.clientY > r.bottom) {
+        zetContextPeek(false);
+        return;
+      }
+      if (event.clientX <= r.left + 2) {
+        if (!peekOnderdruk.current) zetContextPeek(true);
+        return;
+      }
+      peekOnderdruk.current = false;
+      if (event.clientX > r.left + breedte + 4) zetContextPeek(false);
+    };
+    window.addEventListener("pointermove", beweeg, { passive: true });
+    document.documentElement.addEventListener("pointerleave", sluit);
+    return () => {
+      window.removeEventListener("pointermove", beweeg);
+      document.documentElement.removeEventListener("pointerleave", sluit);
+    };
+  }, [desktopDashboard, linksIngeklapt]);
+
+  const linksDicht = linksIngeklapt && !contextPeek;
+  const pinVerborgen = linksDicht && mailOpen;
+
   return (
     <GskinDocumentvel bestemming={documentBestemming} actief={gskin2 && desktop && !mailOpen}>
     <div ref={paginaRef} className={PAGINA_VAK}>
@@ -633,12 +711,38 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         ) : null}
       <GmailNotice />
       {settings.skin === "cards" && <TodayHeader />}
-      <div className={`atelier-columns relative grid gap-0 lg:grid-cols-3 lg:gap-8${gskin2 ? " gskin2-columns" : ""}`}>
+      <div ref={kolommenRef} data-links-weg={linksDicht ? "true" : undefined}
+        className={`atelier-columns relative grid gap-0 lg:grid-cols-3 lg:gap-8${gskin2 ? " gskin2-columns" : ""}`}>
         <div className="lg:col-span-2">
-          {desktopDashboard && <div ref={contextTabs} className="gskin2-context-vak">
+          {desktopDashboard && (
+            <button
+              type="button"
+              className={"gskin2-pin focus-ring" + (pinVerborgen ? " is-verborgen" : "")}
+              aria-pressed={linksIngeklapt}
+              aria-label={linksIngeklapt ? "Linkerkolom terugzetten" : "Linkerkolom wegklappen"}
+              title={linksIngeklapt ? "Linkerkolom terugzetten" : "Linkerkolom wegklappen"}
+              onClick={() => {
+                meetLinksBreedte();
+                peekOnderdruk.current = !linksIngeklapt;
+                zetLinksIngeklapt((huidig) => !huidig);
+              }}
+            >
+              <motion.span
+                className="gskin2-pin-icoon"
+                initial={false}
+                animate={{ rotate: linksIngeklapt ? 0 : 40 }}
+                transition={{ type: "spring", stiffness: 620, damping: 24, mass: 0.55 }}
+                style={{ display: "inline-flex" }}
+              >
+                <Pin size={17} strokeWidth={1.9} fill="currentColor" aria-hidden />
+              </motion.span>
+            </button>
+          )}
+          {desktopDashboard && <div ref={contextTabs} className="gskin2-context-vak"
+            inert={linksDicht} aria-hidden={linksDicht || undefined}>
             <GskinContext gedimd={desktop && mailOpen} items={desktop ? inbox.items : []} elders={elders} declareItems={declareItems} klok={klok} />
           </div>}
-          <div className={desktopDashboard ? "gskin2-midden w-full space-y-6" : "w-full space-y-6"}>
+          <div className={desktopDashboard ? "gskin2-midden space-y-6" : "w-full space-y-6"}>
             {desktopDashboard ? <>
               <div className="gskin2-midden-kop">
                 <h2>Vooruitblik</h2>
