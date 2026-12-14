@@ -34,6 +34,16 @@ export function speeltInLosVenster(id: string) {
   return losseSpeler?.id === id && !losseSpeler.venster.closed;
 }
 
+// In welke Media-modus (YouTube/Focus) de uitgepopt staande video thuishoort.
+// De pop-out mag pas sluiten wanneer de gebruiker diezelfde lijst ziet.
+let losseModus: "standaard" | "focus" | null = null;
+export function zetLosseModus(modus: "standaard" | "focus" | null) {
+  losseModus = modus;
+}
+export function leesLosseModus() {
+  return losseModus;
+}
+
 export function schakelLosVenster(id: string) {
   if (losseSpeler?.id !== id || losseSpeler.venster.closed || !losseSpeler.frame.contentWindow) return false;
   losseSpeler.frame.contentWindow.postMessage({

@@ -198,11 +198,27 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
   gestartRef.current = gestart;
   useEffect(() => {
     const popout = () => {
-      if (gestart && !externRef.current) void los(true);
+      // Alleen een daadwerkelijk spelende video popt uit; gepauzeerd is geen
+      // reden voor een nieuwe pop-up.
+      if (gestart && !externRef.current && speeltSinds.current !== null) void los(true);
     };
     window.addEventListener("gskin2:video-popout", popout);
     return () => window.removeEventListener("gskin2:video-popout", popout);
   });
+  // Wanneer de video weer in de zichtbare lijst staat, mag de pop-out dicht en
+  // speelt de video verder in de kaart (op de bewaarde voortgang).
+  useEffect(() => {
+    const terug = (event: Event) => {
+      const doel = (event as CustomEvent<{ id: string }>).detail?.id;
+      if (doel !== id || !externRef.current) return;
+      sluitLosVenster();
+      zetStartAt(tijd.current);
+      startVideo(true);
+      zetExtern(false);
+    };
+    window.addEventListener("gskin2:video-terug", terug);
+    return () => window.removeEventListener("gskin2:video-terug", terug);
+  }, [id]);
   // Eén video tegelijk: start er een andere, dan stopt deze (zonder het
   // fragment of de voortgang kwijt te raken).
   useEffect(() => {

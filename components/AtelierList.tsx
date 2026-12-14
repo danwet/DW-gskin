@@ -120,6 +120,26 @@ export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,do
     } catch (e) {setError(e instanceof Error ? e.message : "Wijziging mislukt.");}
     finally {setBusy(false);}
   }
+  // Bewaren is meteen zichtbaar; de administratie (en het AI-oordeel of het
+  // gesprek klaar is) draait op de achtergrond, zodat de klik niet blokkeert.
+  async function bewaarOptimistisch() {
+    if (busy) return;
+    const wordtBewaard = !item.savedAt;
+    onUpdate?.({ ...item, savedAt: wordtBewaard ? new Date().toISOString() : undefined });
+    onActie?.();
+    try {
+      const r = await fetch("/api/inbox", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversationId: item.conversationId, saved: wordtBewaard }),
+      });
+      const result = await r.json();
+      if (!r.ok || !result.ok) throw new Error(result.error || "Wijziging mislukt.");
+      if (result.item) onUpdate?.(result.item);
+    } catch (e) {
+      onUpdate?.(item);
+      setError(e instanceof Error ? e.message : "Wijziging mislukt.");
+    }
+  }
   function markeerBetaald() {
     if (busy) return;
     // Nog niets opslaan: eerst de vraag tonen. Anders verdwijnt de kaart al
@@ -218,14 +238,10 @@ export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,do
         <button key={`${p.messageId ?? id}:${p.part}`} type="button" title={p.name} aria-label={`Bekijk bijlage: ${p.name}`}
           aria-haspopup="dialog" onClick={()=>zetBijlage(p)}>{bijlagen.length === 1 ? "Bekijk bijlage" : `Bekijk ${p.name}`}</button>)}
       {bijlagenBekijken && bijlagenFout && <p role="status">Bijlagen konden niet worden opgehaald.</p>}
-      <details><summary>Meer</summary>
-        <div className="atelier-meer-acties">
-          <button onClick={()=>change("Snooze tot morgen",{snoozedUntil:snoozeUntil("1 day"),snoozedTier:snoozeTierVoor(item)})}>Snooze</button>
-          <button onClick={()=>change(item.savedAt ? "Terugzetten" : "Bewaren",{saved:!item.savedAt})}>{item.savedAt ? "Terugzetten" : "Bewaren"}</button>
-          {!bijlagenBekijken && bijlagen.map(p=><a key={p.part} download={p.name} href={partUrl(id,p.part)}>Download {p.name}</a>)}
-          {item.scanFilePath && <a download={item.scanFileName} href={`/api/scan/${encodeURIComponent(item.conversationId)}/file`}>Download</a>}
-        </div>
-      </details>
+      <button onClick={()=>change("Snooze tot morgen",{snoozedUntil:snoozeUntil("1 day"),snoozedTier:snoozeTierVoor(item)})}>Snooze</button>
+      <button onClick={()=>void bewaarOptimistisch()}>{item.savedAt ? "Terugzetten" : "Bewaren"}</button>
+      {!bijlagenBekijken && bijlagen.map(p=><a key={p.part} download={p.name} href={partUrl(id,p.part)}>Download {p.name}</a>)}
+      {item.scanFilePath && <a download={item.scanFileName} href={`/api/scan/${encodeURIComponent(item.conversationId)}/file`}>Download</a>}
     </>}</fieldset>{error && <p role="alert">{error}</p>}</>;
   const concept = heeftAntwoordconcept(item)
     ? <ConceptVak item={item} onUpdate={onUpdate}/>
@@ -320,20 +336,14 @@ function ConceptVak({item, onUpdate}:{item:MailAssessment; onUpdate?:(item:MailA
     <small style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>Concept
       <button type="button" aria-label="Concept verwijderen" title="Concept verwijderen" disabled={bezig}
         style={{fontSize:20,lineHeight:1,width:24,height:24,cursor:"pointer",color:"inherit"}}
-        onClick={async () => {
-          setBezig(true);
-          setFout("");
-          try {
-            const response = await fetch("/api/inbox", {
-              method:"POST", headers:{"Content-Type":"application/json"},
-              body:JSON.stringify({action:"discardDraft", conversationId:item.conversationId, sourceMessageId:item.sourceMessageId}),
-            });
-            const data = await response.json();
-            if (!response.ok || !data.item) throw new Error(data.error || "Concept verwijderen mislukt.");
-            onUpdate?.(data.item);
-          } catch (e) {
-            setFout(e instanceof Error ? e.message : "Concept verwijderen mislukt.");
-          } finally { setBezig(false); }
+        onClick={() => {
+          // Direct wegklikken: de administratieve afhandeling draait op de
+          // achtergrond, de kaart verdwijnt meteen uit beeld.
+          onUpdate?.({ ...item, draftReply: undefined, preparedAction: undefined });
+          void fetch("/api/inbox", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "discardDraft", conversationId: item.conversationId, sourceMessageId: item.sourceMessageId }),
+          }).catch(() => undefined);
         }}>×</button>
     </small>
     {handtekening === null

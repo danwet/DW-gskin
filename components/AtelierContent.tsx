@@ -86,9 +86,7 @@ const Heading = defineComponent({name:"Tussenkop",description:"Sectiekop",props:
 const Link = defineComponent({name:"Verwijzing",description:"Link uit het bericht",props:z.object({text:z.string(),url:z.string()}),
   component:({props})=><a href={props.url} target="_blank" rel="noopener noreferrer">{stripEmoji(normaliseerLetters(props.text))}</a>});
 function NieuwsFoto({url,alt}: {url:string;alt:string}) {
-  const [toestaan, toon] = useState(false);
-  return toestaan ? <img src={url} alt={alt} loading="lazy" referrerPolicy="no-referrer"/> :
-    <button type="button" className="gskin2-bron" onClick={() => toon(true)}>Externe afbeelding laden{alt ? " · " + alt : ""}</button>;
+  return <img src={url} alt={alt} loading="lazy" referrerPolicy="no-referrer"/>;
 }
 const Image = defineComponent({name:"Illustratie",description:"Berichtafbeelding",props:z.object({alt:z.string(),url:z.string(),width:z.string().optional(),height:z.string().optional()}),
   component:({props})=>props.url.startsWith("https://") ? <NieuwsFoto key={props.url} url={props.url} alt={props.alt}/> : <img alt={props.alt} src={props.url} width={props.width||undefined} height={props.height||undefined} loading="lazy" referrerPolicy="no-referrer"/>});

@@ -29,7 +29,7 @@ import type { MailAssessment } from "@/lib/agent/types";
 import { netteTitel } from "@/lib/schrijfregel";
 import { GskinMailDocument, useGskinDocumentvel } from "./GskinDocumentvel";
 import { MailLijnIcoon } from "./gskin-lijn-iconen";
-import { gebruikVideoStatus, schakelLosVenster } from "@/lib/video-status";
+import { gebruikVideoStatus, schakelLosVenster, zetLosseModus, leesLosseModus, speeltInLosVenster } from "@/lib/video-status";
 
 /** Het icoon uit het notificatiecentrum, hergebruikt en groter op de kaart. */
 function MailTypeIcoon({ item }: { item: MailAssessment }) {
@@ -99,7 +99,7 @@ function Uitklapper({ item, inline, nieuws, gebruikOnderwerp, geenIcoon, lijnIco
             {bedrag && !titel.includes("€") && <b>{bedrag}</b>}
           </span>}
         </span>
-        {!inline && !geenIcoon && deadlineTekst && <time className={`gskin2-datum-pil${deadlineDringend ? " atelier-late" : ""}`} dateTime={termijn}>{deadlineTekst}</time>}
+        {!inline && !geenIcoon && item.declaration !== "pending" && deadlineTekst && <time className={`gskin2-datum-pil${deadlineDringend ? " atelier-late" : ""}`} dateTime={termijn}>{deadlineTekst}</time>}
       </>}
     </button>
     {inline && !inDocumentvel ? (
@@ -535,9 +535,12 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
   const [bewaardBezocht, zetBewaardBezocht] = useState(false);
   function kiesTab(naam: string) {
     if (naam === tab) return;
+    // Bij het verlaten van Media onthouden we in welke modus de video speelde
+    // en zetten we hem in de pop-out; zo blijft hij doorspelen.
+    if (tab === "Media" && videoStatus.id) zetLosseModus(modus);
     window.dispatchEvent(new CustomEvent("gskin2:video-popout"));
-    if (macApp && naam === "Media") zetMediaBezocht(true);
-    if (macApp && naam === "Bewaard") zetBewaardBezocht(true);
+    if (naam === "Media") zetMediaBezocht(true);
+    if (naam === "Bewaard") zetBewaardBezocht(true);
     // Media opent altijd op YouTube als default; Focus laadt dan op de
     // achtergrond (zie het prefetch-effect hieronder).
     if (naam === "Media") {
@@ -558,6 +561,14 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
     try { localStorage.setItem("gskin2-youtube-modus", nieuw); } catch {}
     zetModus(nieuw);
   }
+  // De pop-out mag pas dicht zodra de uitgepopte video zichtbaar is in de
+  // juiste lijst (YouTube of Focus). Dan speelt hij daar verder in de kaart.
+  useEffect(() => {
+    if (tab !== "Media" || !videoStatus.id || !speeltInLosVenster(videoStatus.id)) return;
+    if (leesLosseModus() !== modus) return;
+    window.dispatchEvent(new CustomEvent("gskin2:video-terug", { detail: { id: videoStatus.id } }));
+    zetLosseModus(null);
+  }, [tab, modus, videoStatus.id, videoStatus.speelt]);
   const {settings,account}=useApp();
   // Zolang Media op YouTube staat, laadt de Focus-lijst alvast op de
   // achtergrond (in de broncache), zodat wisselen naar Focus direct toont.
@@ -645,8 +656,8 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
       </div>}
       <div className="gskin2-context-inhoud" inert={gedimd}>
         {tab === "Thuis" && <ThuisPaneel/>}
-        {/* PiP is eigendom van de bestaande WKWebView-video. Laat het frame
-            tijdens het wisselen van dashboardtab daarom gemonteerd op de Mac. */}
+        {/* Laat de lijst (en het videoframe) gemonteerd tijdens tabwissels, zodat
+            er geen herlading is en een spelende video gewoon doorspeelt. */}
         {(tab === "Media" || mediaBezocht) && <div hidden={tab !== "Media"}>
           <BronLijst engine={settings.lokaleEngine} key={account?.email} tab="Media" nieuws={nieuws} modus={modus}
             kaart={(item,open,wissel)=><Uitklapper item={item} nieuws inline={{open,wissel}} />} />
