@@ -125,9 +125,12 @@ export function PlaceField({
           } else if (event.key === "ArrowUp") {
             event.preventDefault();
             setActive((current) => (current <= 0 ? suggestions.length - 1 : current - 1));
-          } else if (event.key === "Enter" && active >= 0) {
+          } else if (event.key === "Enter") {
+            // Enter kiest het gemarkeerde (of eerste) adres en mag de afspraak
+            // niet meteen opslaan: een tweede Enter doet dat pas.
             event.preventDefault();
-            choose(suggestions[active]);
+            event.stopPropagation();
+            choose(suggestions[active >= 0 ? active : 0]);
           } else if (event.key === "Escape") {
             setOpen(false);
             setActive(-1);

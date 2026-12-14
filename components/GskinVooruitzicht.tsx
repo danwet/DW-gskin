@@ -541,12 +541,6 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
     window.dispatchEvent(new CustomEvent("gskin2:video-popout"));
     if (naam === "Media") zetMediaBezocht(true);
     if (naam === "Bewaard") zetBewaardBezocht(true);
-    // Media opent altijd op YouTube als default; Focus laadt dan op de
-    // achtergrond (zie het prefetch-effect hieronder).
-    if (naam === "Media") {
-      try { localStorage.setItem("gskin2-youtube-modus", "standaard"); } catch {}
-      zetModus("standaard");
-    }
     zetTab(naam);
   }
   // De volgorde van Media (YouTube/Focus) hoort boven de kolom te zweven,
@@ -558,6 +552,10 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
   });
   function kiesModus(nieuw: Kijkmodus) {
     if (nieuw === modus) return;
+    // Wisselen van lijst (YouTube↔Focus) is ook een lijstwissel voor de speler:
+    // een spelende video popt uit zodat hij niet stopt door de herlading.
+    if (videoStatus.id) zetLosseModus(modus);
+    window.dispatchEvent(new CustomEvent("gskin2:video-popout"));
     try { localStorage.setItem("gskin2-youtube-modus", nieuw); } catch {}
     zetModus(nieuw);
   }

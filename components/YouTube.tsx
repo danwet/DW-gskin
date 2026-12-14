@@ -1,7 +1,7 @@
 "use client";
 
 import {useEffect,useRef,useState,type ReactNode} from "react";
-import {Play} from "lucide-react";
+import {Play,Pause,Square,Volume2,VolumeX,Maximize} from "lucide-react";
 import {useApp} from "./AppProvider";
 import {kijkdrempel} from "@/lib/youtube-leren";
 import {meldLokaalKijkmoment} from "@/lib/youtube-historie";
@@ -10,6 +10,12 @@ import {sluitLosVenster,speeltInLosVenster,volgLosVenster,wisAfspelendeVideo,zet
 
 const knop="glass-chip focus-ring inline-flex px-4 py-2 text-sm";
 type Kanaal={id:string;naam:string};
+
+const tijdLabel=(seconden:number)=>{
+  if(!Number.isFinite(seconden) || seconden<0) return "0:00";
+  const s=Math.floor(seconden);
+  return `${Math.floor(s/60)}:${String(s%60).padStart(2,"0")}`;
+};
 
 export function YouTubeAccount(){
   const {account}=useApp();
@@ -104,6 +110,14 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
   const [startAt,zetStartAt]=useState(0);
   const startAtRef=useRef(0);
   startAtRef.current=startAt;
+  // Eigen spelerbediening: speelt, positie, lengte, volume en dempen.
+  const [speelt,zetSpeelt]=useState(false);
+  const [positie,zetPositie]=useState(0);
+  const [duur,zetDuur]=useState(0);
+  const [volume,zetVolume]=useState(100);
+  const [muted,zetMuted]=useState(false);
+  const schuift=useRef(false);
+  const spelerDoos=useRef<HTMLDivElement|null>(null);
   const macApp = typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop");
   const oorsprong="https://www.youtube-nocookie.com";
   const bron=oorsprong+"/embed/"+id+"?playsinline=1&enablejsapi=1&origin="+encodeURIComponent(window.location.origin);
@@ -114,7 +128,15 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
         const bericht=JSON.parse(e.data);
         const info=bericht?.info;
         const t=info?.currentTime;
-        if(Number.isFinite(t)) tijd.current=Math.floor(t);
+        if(Number.isFinite(t)){
+          tijd.current=Math.floor(t);
+          if(!schuift.current) zetPositie(t);
+        }
+        const d=info?.duration;
+        if(Number.isFinite(d) && d>0) zetDuur(d);
+        const v=info?.volume;
+        if(Number.isFinite(v)) zetVolume(v);
+        if(typeof info?.muted==="boolean") zetMuted(info.muted);
         // Herstart in het midden: YouTube blijft hangen op de spinner wanneer
         // autoplay+start samengaan en autoplay wordt tegengehouden. De player
         // laadt daarom zonder autoplay; zodra hij klaar is, springen we hier
@@ -127,6 +149,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
         const staat=bericht?.event === "onStateChange" ? info : info?.playerState;
         if(staat===1){
           zetAfspelendeVideo(id);
+          zetSpeelt(true);
           if(speeltSinds.current==null) speeltSinds.current=Date.now();
           if(email && !kijk.current.begonnen){
             kijk.current.begonnen=true;
@@ -136,6 +159,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
           // Pauze: video blijft actief (play-knop naast Media); einde: weg.
           if(staat===0) wisAfspelendeVideo(id);
           else if(staat===2) meldVideoStatus(id,false);
+          zetSpeelt(false);
           stoptSegment();
           meldKijk(staat===0);
         }
@@ -248,6 +272,13 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
     window.addEventListener("gskin2:video-toggle", toggle);
     return () => window.removeEventListener("gskin2:video-toggle", toggle);
   }, [id, oorsprong]);
+  const stuur = (func: string, args: unknown[] = []) => {
+    speler.current?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args }), oorsprong);
+  };
+  const togglePlay = () => { if (speeltSinds.current !== null) stuur("pauseVideo"); else stuur("playVideo"); };
+  const stop = () => { stuur("stopVideo"); };
+  const zetVol = (n: number) => { zetVolume(n); stuur("setVolume", [n]); if (n > 0 && muted) stuur("unMute"); };
+  const toggleMute = () => { if (muted) stuur("unMute"); else stuur("mute"); };
   return <div className="space-y-2">
     {extern?<p>Video geopend in een apart venster.</p>:<>
       {!gestart ? <button type="button" className="focus-ring relative block aspect-video w-full overflow-hidden rounded-lg bg-black"
@@ -259,24 +290,48 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
             <Play size={24} fill="currentColor" aria-hidden/>
           </span>
         </span>
-      </button> : <div className="aspect-video w-full min-h-[200px] overflow-hidden rounded-lg bg-black">
-        <iframe ref={speler} title={titel} src={bron+(startAt>0?"&start="+startAt:"&autoplay=1")} className="h-full w-full border-0" allowFullScreen
-          allow="autoplay; encrypted-media; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin"
-          onLoad={()=>{
-            const raam=speler.current?.contentWindow;
-            raam?.postMessage(JSON.stringify({event:"listening",id:1}),oorsprong);
-            raam?.postMessage(JSON.stringify({event:"command",func:"addEventListener",args:["onStateChange"]}),oorsprong);
-            raam?.postMessage(JSON.stringify({event:"command",func:"addEventListener",args:["onReady"]}),oorsprong);
-            // Vangnet als onReady uitblijft: spring alsnog naar het fragment en
-            // speel af, zodat een herstart nooit op de spinner blijft hangen.
-            if(startAtRef.current>0) window.setTimeout(()=>{
-              if(speeltSinds.current===null && speler.current){
-                const r=speler.current.contentWindow;
-                r?.postMessage(JSON.stringify({event:"command",func:"seekTo",args:[startAtRef.current,true]}),oorsprong);
-                r?.postMessage(JSON.stringify({event:"command",func:"playVideo",args:[]}),oorsprong);
-              }
-            },2200);
-          }}/>
+      </button> : <div ref={spelerDoos} className="gskin2-speler">
+        <div className="aspect-video w-full min-h-[200px] overflow-hidden rounded-lg bg-black">
+          <iframe ref={speler} title={titel} src={bron+"&controls=0"+(startAt>0?"&start="+startAt:"&autoplay=1")} className="h-full w-full border-0" allowFullScreen
+            allow="autoplay; encrypted-media; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin"
+            onLoad={()=>{
+              const raam=speler.current?.contentWindow;
+              raam?.postMessage(JSON.stringify({event:"listening",id:1}),oorsprong);
+              raam?.postMessage(JSON.stringify({event:"command",func:"addEventListener",args:["onStateChange"]}),oorsprong);
+              raam?.postMessage(JSON.stringify({event:"command",func:"addEventListener",args:["onReady"]}),oorsprong);
+              // Vangnet als onReady uitblijft: spring alsnog naar het fragment en
+              // speel af, zodat een herstart nooit op de spinner blijft hangen.
+              if(startAtRef.current>0) window.setTimeout(()=>{
+                if(speeltSinds.current===null && speler.current){
+                  const r=speler.current.contentWindow;
+                  r?.postMessage(JSON.stringify({event:"command",func:"seekTo",args:[startAtRef.current,true]}),oorsprong);
+                  r?.postMessage(JSON.stringify({event:"command",func:"playVideo",args:[]}),oorsprong);
+                }
+              },2200);
+            }}/>
+        </div>
+        <div className="gskin2-speler-balk">
+          <button type="button" className="gskin2-speler-speel" aria-label={speelt?"Pauzeren":"Afspelen"} onClick={togglePlay}>
+            {speelt ? <Pause size={18} fill="currentColor" aria-hidden/> : <Play size={18} fill="currentColor" aria-hidden/>}
+          </button>
+          <button type="button" className="gskin2-speler-knop" aria-label="Stoppen" title="Stoppen" onClick={stop}>
+            <Square size={15} fill="currentColor" aria-hidden/>
+          </button>
+          <input type="range" className="gskin2-speler-seek" min={0} max={duur||1} step={1}
+            value={Math.min(positie, duur||0)} disabled={!duur} aria-label="Voortgang"
+            onPointerDown={()=>{schuift.current=true;}}
+            onChange={event=>{const n=Number(event.target.value); zetPositie(n); stuur("seekTo",[n,true]);}}
+            onPointerUp={()=>{schuift.current=false;}}
+            onPointerCancel={()=>{schuift.current=false;}}/>
+          <span className="gskin2-speler-tijd">{tijdLabel(positie)} / {tijdLabel(duur)}</span>
+          <button type="button" className="gskin2-speler-knop" aria-label={muted?"Geluid aan":"Dempen"} title={muted?"Geluid aan":"Dempen"} onClick={toggleMute}>
+            {muted ? <VolumeX size={16} aria-hidden/> : <Volume2 size={16} aria-hidden/>}
+          </button>
+          <input type="range" className="gskin2-speler-volume" min={0} max={100} value={muted?0:volume} aria-label="Volume" onChange={event=>zetVol(Number(event.target.value))}/>
+          <button type="button" className="gskin2-speler-knop" aria-label="Volledig scherm" title="Volledig scherm" onClick={()=>spelerDoos.current?.requestFullscreen?.()}>
+            <Maximize size={16} aria-hidden/>
+          </button>
+        </div>
       </div> }
     </>}
     {(!extern || bewaaractie) && <div className="flex items-center justify-between gap-2">
