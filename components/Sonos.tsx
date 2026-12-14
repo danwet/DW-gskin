@@ -25,6 +25,10 @@ const voerUit = (actie: Actie) => sonos(fetch("/api/sonos", {
 }));
 const uitleg = (fout: unknown) => fout instanceof Error ? fout.message : "Sonos is tijdelijk niet beschikbaar.";
 
+// Laatste bekende status over de hele sessie, zodat de speler bij terugkeren
+// naar Thuis meteen verschijnt en de check op de achtergrond doordraait.
+let spelerCache: Status | undefined;
+
 export function SonosInstellingen() {
   const [status, zetStatus] = useState<Status>();
   const [keuze, zetKeuze] = useState<Keuze>();
@@ -100,7 +104,7 @@ const tijd = (ms: number) => {
 };
 
 export function SonosSpeler() {
-  const [status, zetStatus] = useState<Status>();
+  const [status, zetStatus] = useState<Status | undefined>(spelerCache);
   const [melding, zetMelding] = useState("");
   const [busy, zetBusy] = useState(false);
   const [volume, zetVolume] = useState<number>();
@@ -118,6 +122,7 @@ export function SonosSpeler() {
       const start = revisie.current;
       void sonos(fetch("/api/sonos", { cache: "no-store", signal: controller.signal })).then(data => {
         if (!controller.signal.aborted && start === revisie.current) {
+          spelerCache = data;
           zetStatus(data);
           zetMelding("");
         }
@@ -145,6 +150,7 @@ export function SonosSpeler() {
       if (!gemonteerd.current) return;
       await voerUit(actie);
       const data = await sonos(fetch("/api/sonos", { cache: "no-store" }));
+      spelerCache = data;
       if (gemonteerd.current && versie === revisie.current) zetStatus(data);
     }).catch(fout => { if (gemonteerd.current) zetMelding(uitleg(fout)); }).finally(() => {
       actieveActies.current--;

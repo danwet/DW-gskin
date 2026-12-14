@@ -3,6 +3,7 @@ import { pasMailGeheugenToe, type MailGeheugen } from "@/lib/agent/mail-voorkeur
 import { normaliseerIncasso } from "@/lib/agent/incasso";
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import {
+  discardDraft,
   markArchivedByAgent,
   markHandled,
   markInvoicePaid,
@@ -214,6 +215,7 @@ export async function POST(request: Request) {
 
   const body = (await request.json().catch(() => null)) as {
     conversationId?: string;
+    sourceMessageId?: string;
     handled?: boolean;
     snoozedUntil?: string | null;
     snoozedTier?: "later" | "info" | null;
@@ -233,7 +235,10 @@ export async function POST(request: Request) {
 
   try {
     let item: MailAssessment | null = null;
-    if (body?.action === "snooze" || snoozeUntil !== undefined) {
+    if (body?.action === "discardDraft") {
+      item = await discardDraft(conversationId, body.sourceMessageId ?? "");
+      if (!item) return Response.json({ error: "Het bericht is gewijzigd. Open de mail opnieuw." }, { status: 409 });
+    } else if (body?.action === "snooze" || snoozeUntil !== undefined) {
       item = await snoozeConversation(conversationId, snoozeUntil ?? null, snoozeTier);
     } else if (body?.paid !== undefined) {
       item = await markInvoicePaid(conversationId, Boolean(body.paid));

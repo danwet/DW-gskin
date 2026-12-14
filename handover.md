@@ -8,6 +8,8 @@ Na **elke** bewerking wordt dit bestand bijgewerkt met wat er is veranderd, zoda
 
 ### Wijzigingen na het schrijven van deze overdracht
 
+- **"Ik ben thuis"-pil linksboven in het Hue-vak.** `.thuis-aanwezig` van `right:12px;bottom:12px` naar `left:12px;top:12px`.
+- **Sonos-speler flitst niet meer bij terugkeren naar Thuis.** `SonosSpeler` hield de status lokaal in de component, die bij elke tabwissel unmount — vandaar "Sonos wordt geladen…". Nu wordt de laatste status in een modulebrede `spelerCache` bewaard en als beginwaarde gebruikt, zodat de speler (of de koppel-status) direct verschijnt en de check op de achtergrond doordraait (`laad()` en `stuur()` schrijven de cache bij). `tsc` schoon. **Nog niet gepusht.**
 - **ICS Betalingsherinnering echt nagekeken.** De mail is geïmporteerd, maar alleen de archiefvlag was al gewist. De afhandelvlag stond nog aan. Inbox-herstel herkent nu ook deze gedeeltelijk herstelde staat aan de geregistreerde laatste archiefactie. Gskin had geen factuurgegevens en alleen een geschatte deadline op 17 december. Er is geen uiterste betaaldatum bevestigd.
 
 - **Teruggezette Gmail-betaalmail.** Gmail-synchronisatie heropent een gearchiveerde kaart zodra die weer in de live inbox staat, ook zonder label-event. De afzonderlijke afhandelvlag die bij archiveren werd gezet wordt dan ook gewist. De factuurparser leest een expliciete uiterste datum met een maandnaam uit de mail. Betaalverzoeken volgen de bestaande termijn van drie dagen voor Moet, Klaargezet en de bubbel. De echte ICS-mail is lokaal niet aangetroffen.

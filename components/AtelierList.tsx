@@ -317,7 +317,25 @@ function ConceptVak({item, onUpdate}:{item:MailAssessment; onUpdate?:(item:MailA
   }
 
   return <section className="atelier-concept gskin2-mailpapier">
-    <small>Concept</small>
+    <small style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>Concept
+      <button type="button" aria-label="Concept verwijderen" title="Concept verwijderen" disabled={bezig}
+        style={{fontSize:20,lineHeight:1,width:24,height:24,cursor:"pointer",color:"inherit"}}
+        onClick={async () => {
+          setBezig(true);
+          setFout("");
+          try {
+            const response = await fetch("/api/inbox", {
+              method:"POST", headers:{"Content-Type":"application/json"},
+              body:JSON.stringify({action:"discardDraft", conversationId:item.conversationId, sourceMessageId:item.sourceMessageId}),
+            });
+            const data = await response.json();
+            if (!response.ok || !data.item) throw new Error(data.error || "Concept verwijderen mislukt.");
+            onUpdate?.(data.item);
+          } catch (e) {
+            setFout(e instanceof Error ? e.message : "Concept verwijderen mislukt.");
+          } finally { setBezig(false); }
+        }}>×</button>
+    </small>
     {handtekening === null
       ? <p className="atelier-concept-notitie">Concept laden…</p>
       : <div className="flex flex-col gap-[10px]">

@@ -3151,7 +3151,7 @@ button.menubalk-tab {
 .gskin2-context .thuis {display:flex;flex-direction:column;gap:14px;padding-bottom:6px}
 .thuis-venster {position:relative;border-radius:11px;overflow:hidden;aspect-ratio:485/209;background:#0d0f18}
 .thuis-scene,.thuis-scene svg {display:block;width:100%;height:100%}
-.thuis-aanwezig {position:absolute;right:12px;bottom:12px;padding:6px 12px;border-radius:999px;background:rgb(32 33 51 / .66);color:#fff;font-size:12px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.thuis-aanwezig {position:absolute;left:12px;top:12px;padding:6px 12px;border-radius:999px;background:rgb(32 33 51 / .66);color:#fff;font-size:12px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .thuis-scenes {display:flex;flex-wrap:wrap;gap:8px}
 .thuis-scene-knop {display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 14px;border:1px solid var(--atelier-line);border-radius:20px;background:color-mix(in srgb,var(--atelier-paper) 72%,var(--atelier-line));color:var(--ink);font-size:14px;cursor:pointer}
 .thuis-scene-knop.is-aan {background:var(--atelier-accent);border-color:var(--atelier-accent);color:var(--atelier-paper);font-weight:600}

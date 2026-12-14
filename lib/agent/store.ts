@@ -75,6 +75,7 @@ export type UserMailState = {
   archivedAt?: string;
   paidAt?: string;
   sentAt?: string;
+  discardedDraftMessageId?: string;
   snoozedUntil?: string;
   snoozedTier?: "later" | "info";
 };
@@ -82,6 +83,17 @@ export type UserMailState = {
 /** Applies the user layer on top of a freshly indexed assessment. */
 function withUserState(item: MailAssessment, user?: UserMailState): MailAssessment {
   if (!user) return item;
+  if (item.sourceMessageId && user.discardedDraftMessageId === item.sourceMessageId) {
+    item = { ...item, draftReply: undefined };
+    if (item.proposal?.action === "reply") delete item.proposal;
+    const antwoord = item.classification === "reply_needed" || item.classification === "waiting" ||
+      /^(?:beantwoord|antwoord|reageer|wacht(?:en)? op (?:een )?antwoord|stuur (?:een )?(?:reactie|antwoord))\b/i.test(item.nextAction);
+    if (antwoord && !item.invoice && !item.incasso) {
+      item = { ...item, classification: "info", tier: "hoeft_niet", nextAction: "Ter informatie",
+        preparedAction: undefined, priorityReason: "Geen antwoord nodig.", deadline: null,
+        needsAttention: false, attentionReason: undefined };
+    }
+  }
 
   // Is er ná jouw afhandeling een nieuw bericht binnengekomen, dan geldt die
   // afhandeling niet meer. Zonder deze controle blijft zo'n kaart voor altijd
@@ -760,11 +772,25 @@ export function markInvoicePaid(conversationId: string, paid: boolean): Promise<
   });
 }
 
+export function discardDraft(conversationId: string, messageId: string) {
+  return withLock(async () => {
+    const state = await readState();
+    const item = state.assessments[conversationId];
+    if (!item || !messageId || item.sourceMessageId !== messageId || item.sentAt) return null;
+    const user = (state.userState[conversationId] ??= {});
+    user.discardedDraftMessageId = messageId;
+    delete item.draftReply;
+    await writeState(state);
+    return withUserState(metFeiten(item, state.mailFacts?.[conversationId]), user);
+  });
+}
+
 export function saveDraft(conversationId: string, draftReply: string): Promise<MailAssessment | null> {
   return withLock(async () => {
     const state = await readState();
     const existing = state.assessments[conversationId];
     if (!existing) return null;
+    delete state.userState[conversationId]?.discardedDraftMessageId;
     existing.draftReply = draftReply;
     await writeState(state);
     return existing;
