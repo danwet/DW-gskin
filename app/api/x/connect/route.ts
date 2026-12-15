@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 function instellingen(origin: string, status: string, reason?: string) {
   const url = new URL("/instellingen", origin);
-  url.searchParams.set("accounts", "x");
+  url.searchParams.set("socialit", "x");
   url.searchParams.set("x", status);
   if (reason) url.searchParams.set("reason", reason.slice(0, 120));
   return Response.redirect(url, 303);

@@ -53,4 +53,6 @@ export const xPostSchema = z.object({
   bookmarks: z.number().int().nonnegative().optional(),
   impressions: z.number().int().nonnegative().optional(),
   possiblySensitive: z.boolean().optional(),
+  quotedTweet: z.unknown().optional(),
+  retweetedTweet: z.unknown().optional(),
 });

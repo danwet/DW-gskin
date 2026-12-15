@@ -1,3 +1,5 @@
+import { verwijderEmoji } from "./tekst";
+
 export type XAccount = {
   id: string;
   platform: string;
@@ -62,6 +64,10 @@ export type XPost = {
   bookmarks?: number;
   impressions?: number;
   possiblySensitive?: boolean;
+  /** Door Socialit meegeleverde of opgehaalde geciteerde tweet. */
+  quotedTweet?: XPost | null;
+  /** Originele tweet van een RT-wrapper, opgehaald als Socialit die niet meelevert. */
+  retweetedTweet?: XPost | null;
 };
 
 export type XBookmark = {
@@ -115,18 +121,18 @@ const datumTekst = (waarde: unknown): string => {
 const object = (waarde: unknown): Record<string, unknown> | null =>
   waarde && typeof waarde === "object" && !Array.isArray(waarde) ? (waarde as Record<string, unknown>) : null;
 
-export function normaliseerXPost(waarde: unknown): XPost | null {
+export function normaliseerXPost(waarde: unknown, diepte = 0): XPost | null {
   const raw = object(waarde);
   if (!raw) return null;
   const id = tekst(raw.id).trim();
   if (!id) return null;
   const auteurRaw = object(raw.author) ?? {};
   const username = (tekst(raw.author_username ?? auteurRaw.username).trim()).replace(/^@/, "");
-  const authorId = tekst(raw.author_id ?? auteurRaw.id).trim();
-  const name = tekst(raw.author_name ?? auteurRaw.name).trim() || (username ? `@${username}` : "Onbekend");
+  const authorId = tekst(raw.author_id ?? (typeof raw.author === "string" ? raw.author : undefined) ?? auteurRaw.id).trim();
+  const name = verwijderEmoji(tekst(raw.author_name ?? auteurRaw.name)) || (username ? `@${username}` : "Onbekend");
   const avatarUrl = httpsUrl(raw.author_avatar_url ?? auteurRaw.avatar_url) ?? "";
   const conversationId = tekst(raw.conversation_id ?? raw.conversationId).trim() || null;
-  const replyToId = tekst(raw.reply_to_id ?? raw.in_reply_to_tweet_id ?? raw.replyToId).trim() || null;
+  const replyToId = tekst(raw.reply_to_id ?? raw.parent_id ?? raw.in_reply_to_tweet_id ?? raw.replyToId).trim() || null;
   const replyToUserId = tekst(raw.in_reply_to_user_id).trim() || null;
   const quotedId = tekst(raw.quoted_id ?? raw.quotedId).trim() || null;
   const repostedId = tekst(raw.reposted_id ?? raw.repostedId).trim() || null;
@@ -176,6 +182,10 @@ export function normaliseerXPost(waarde: unknown): XPost | null {
     }
   }
   const publicMetrics = object(raw.public_metrics) ?? {};
+  const quotedRaw = diepte < 1 ? object(raw.quotedTweet) : null;
+  const quotedTweet = quotedRaw ? normaliseerXPost(quotedRaw, diepte + 1) : undefined;
+  const retweetedRaw = diepte < 1 ? object(raw.retweetedTweet) : null;
+  const retweetedTweet = retweetedRaw ? normaliseerXPost(retweetedRaw, diepte + 1) : undefined;
   const likes = getal(raw.likes ?? raw.like_count ?? publicMetrics.like_count);
   const reposts = getal(raw.reposts ?? raw.retweet_count ?? publicMetrics.retweet_count);
   const replies = getal(raw.replies ?? raw.reply_count ?? publicMetrics.reply_count);
@@ -202,6 +212,8 @@ export function normaliseerXPost(waarde: unknown): XPost | null {
     bookmarks: optioneelGetal(raw.bookmarks ?? publicMetrics.bookmark_count),
     impressions: optioneelGetal(raw.impressions ?? publicMetrics.impression_count),
     possiblySensitive: typeof raw.possibly_sensitive === "boolean" ? raw.possibly_sensitive : undefined,
+    ...(quotedTweet ? { quotedTweet } : {}),
+    ...(retweetedTweet ? { retweetedTweet } : {}),
   };
 }
 
@@ -234,7 +246,13 @@ export function voegXPostsSamen(bestaand: XPost[], nieuw: XPost[]): XPost[] {
     if (!post?.id) continue;
     const eerder = perId.get(post.id);
     perId.set(post.id, eerder
-      ? { ...eerder, ...post, media: post.media.length ? post.media : eerder.media, poll: post.poll ?? eerder.poll }
+      ? {
+          ...eerder, ...post,
+          media: post.media.length ? post.media : eerder.media,
+          poll: post.poll ?? eerder.poll,
+          quotedTweet: post.quotedTweet ?? eerder.quotedTweet,
+          retweetedTweet: post.retweetedTweet ?? eerder.retweetedTweet,
+        }
       : post);
   }
   return [...perId.values()].sort((a, b) => {

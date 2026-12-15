@@ -7,10 +7,10 @@ import { Panel } from "./AtelierList";
 import type { MailAssessment } from "@/lib/agent/types";
 
 type Document = { sleutel: string; titel: string; inhoud: ReactNode; metKader?: boolean; onSluiten?: () => void };
-type OpenDocument = Document & { bron: HTMLButtonElement; x: number; y: number };
+type OpenDocument = Document & { bron: HTMLElement; x: number; y: number };
 const DocumentContext = createContext<{
   sleutel?: string;
-  open: (event: MouseEvent<HTMLButtonElement>, document: Document) => void;
+  open: (event: MouseEvent<HTMLElement>, document: Document) => void;
   sluit: () => void;
 } | null>(null);
 
@@ -18,9 +18,9 @@ export const useGskinDocumentvel = () => useContext(DocumentContext);
 
 // Brug voor knoppen buiten de provider (bijv. de compose-knop in AppShell):
 // het documentvel registreert hier zijn `open`/`sluit`-functies zodra hij actief is.
-let openDocumentvel: ((event: MouseEvent<HTMLButtonElement>, document: Document) => void) | null = null;
+let openDocumentvel: ((event: MouseEvent<HTMLElement>, document: Document) => void) | null = null;
 let sluitDocumentvel: (() => void) | null = null;
-export function openGskinDocumentvel(event: MouseEvent<HTMLButtonElement>, document: Document): boolean {
+export function openGskinDocumentvel(event: MouseEvent<HTMLElement>, document: Document): boolean {
   if (!openDocumentvel) return false;
   openDocumentvel(event, document);
   return true;
@@ -76,7 +76,7 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
   const sluitBezig = useRef(false);
   const sluitDocument = useRef<((herstelFocus: boolean) => void) | null>(null);
 
-  function open(event: MouseEvent<HTMLButtonElement>, nieuw: Document) {
+  function open(event: MouseEvent<HTMLElement>, nieuw: Document) {
     const bron = event.currentTarget;
     // Zelfde document (zelfde sleutel) nog eens openen = weer dichtklappen, ook
     // als de knop intussen opnieuw is gerenderd (bron-node verschilt dan).

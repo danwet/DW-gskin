@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import type { XPost } from "@/lib/x/types";
 import { xFoutMelding } from "@/lib/x/client";
@@ -9,6 +9,7 @@ import { XLogo } from "./XLogo";
 import { XTweetKaart } from "./XTweet";
 import { XTweetPreview } from "./XTweetPreview";
 import { useXBookmarks } from "./useXBookmarks";
+import { useGskinDocumentvel } from "./GskinDocumentvel";
 
 type FoutInfo = { melding: string; code?: string; reconnectUrl?: string };
 
@@ -45,13 +46,13 @@ export function XTimeline() {
   const [verversFout, zetVerversFout] = useState("");
   const [meerBezig, zetMeerBezig] = useState(false);
   const [meerFout, zetMeerFout] = useState("");
-  const [preview, zetPreview] = useState<XPost | null>(null);
   const eersteKeer = useRef(true);
   const bezig = useRef(false);
   const meerBezigRef = useRef(false);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const postsRef = useRef<XPost[]>([]);
   const { ids: bookmarked, wissel } = useXBookmarks();
+  const documentvel = useGskinDocumentvel();
   useEffect(() => { postsRef.current = posts; }, [posts]);
 
   const laad = useCallback(async (force = false) => {
@@ -144,6 +145,15 @@ export function XTimeline() {
 
   const reconnect = fout?.reconnectUrl || "/api/x/connect";
 
+  function openTweet(tweet: XPost, event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) {
+    if (!documentvel) return;
+    documentvel.open(event as ReactMouseEvent<HTMLElement>, {
+      sleutel: `x:${tweet.id}`,
+      titel: `${tweet.author.name} op X`,
+      inhoud: <XTweetPreview tweet={tweet} />,
+    });
+  }
+
   return <div className="gskin-x">
     <div className="gskin-x-balk">
       <span className="gskin-x-merk"><XLogo size={13} /> Following</span>
@@ -165,7 +175,7 @@ export function XTimeline() {
         <p>{fout.melding}</p>
         <div className="flex flex-wrap items-center justify-center gap-2">
           {fout.code === "not_connected" || fout.code === "not_configured" ? (
-            <a href="/instellingen?accounts=x" className={koppelKnop}>Naar Instellingen → Accounts</a>
+            <a href="/instellingen?socialit=x" className={koppelKnop}>Naar Instellingen → Socialit</a>
           ) : null}
           {fout.code === "needs_reconnect" || fout.code === "missing_scopes" ? (
             <a href={reconnect} className={koppelKnop}>Opnieuw verbinden</a>
@@ -185,7 +195,7 @@ export function XTimeline() {
 
     {posts.length > 0 && <ul className="gskin-x-lijst">
       {posts.map(post => <li key={post.id}>
-        <XTweetKaart tweet={post} bookmarked={bookmarked.has(post.id)} onBookmark={wissel} onOpen={zetPreview} />
+        <XTweetKaart tweet={post} bookmarked={bookmarked.has(post.retweetedTweet?.id ?? post.id)} onBookmark={wissel} onOpen={openTweet} />
       </li>)}
     </ul>}
 
@@ -198,6 +208,5 @@ export function XTimeline() {
       </div>
     )}
 
-    {preview && <XTweetPreview tweet={preview} onClose={() => zetPreview(null)} bookmarks={bookmarked} onBookmark={wissel} />}
   </div>;
 }

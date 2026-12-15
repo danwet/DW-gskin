@@ -18,8 +18,8 @@ export type XReplyCache = {
   fetchedAt: number;
 };
 
-const timelineSleutel = (userId: string) => `x-timeline:${userId}`;
-const repliesSleutel = (userId: string, tweetId: string) => `x-replies:${userId}:${tweetId}`;
+const timelineSleutel = (userId: string) => `x-timeline-v2:${userId}`;
+const repliesSleutel = (userId: string, tweetId: string) => `x-replies-v2:${userId}:${tweetId}`;
 const bookmarksSleutel = (userId: string) => `x-bookmarks:${userId}`;
 
 const MAX_TIMELINE_CACHE = 400;

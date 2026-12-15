@@ -1,14 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Loader2, RefreshCw } from "lucide-react";
-import { Modal } from "@/components/kit/modal";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { Loader2 } from "lucide-react";
 import { bouwXConversatie, type XConversatieKnoop } from "@/lib/x/conversatie";
 import { xFoutMelding } from "@/lib/x/client";
 import { X_MAX_TEKST, xDatum, xTekstLengte } from "@/lib/x/tekst";
 import type { XPost } from "@/lib/x/types";
-import { XAvatar, XTweetActies, XTweetMedia, XTweetTekst, XPollWeergave } from "./XTweet";
+import { XAvatar, XQuotedTweet, XTweetActies, XTweetMedia, XTweetTekst, XPollWeergave, type XOpenHandler } from "./XTweet";
 import { XLogo } from "./XLogo";
+import { useGskinDocumentvel } from "./GskinDocumentvel";
+import { useXBookmarks } from "./useXBookmarks";
 
 type FoutInfo = { melding: string; code?: string; reconnectUrl?: string };
 
@@ -40,7 +41,6 @@ function XAntwoordVeld({
   const [tekst, zetTekst] = useState(voorgevuld);
   const [bezig, zetBezig] = useState(false);
   const [fout, zetFout] = useState("");
-  const [status, zetStatus] = useState("");
   const idempotentie = useRef<string | null>(null);
   const lengte = xTekstLengte(tekst);
   const teLang = lengte > X_MAX_TEKST;
@@ -51,7 +51,6 @@ function XAntwoordVeld({
     if (bezig || leeg || teLang) return;
     zetBezig(true);
     zetFout("");
-    zetStatus("");
     if (!idempotentie.current) idempotentie.current = nieuweIdempotentie();
     try {
       const r = await fetch(`/api/x/tweets/${rootId}/reply`, {
@@ -64,7 +63,6 @@ function XAntwoordVeld({
       onGeplaatst(data.reply);
       zetTekst("");
       idempotentie.current = null;
-      zetStatus("Reactie geplaatst.");
     } catch (error) {
       zetFout(error instanceof Error ? error.message : "Reactie plaatsen mislukt.");
     } finally {
@@ -76,7 +74,7 @@ function XAntwoordVeld({
     {compact && doelUsername && <p className="gskin-x-antwoord-aan">Antwoord aan @{doelUsername}</p>}
     <textarea
       value={tekst}
-      onChange={event => { zetTekst(event.target.value); idempotentie.current = null; zetStatus(""); zetFout(""); }}
+      onChange={event => { zetTekst(event.target.value); idempotentie.current = null; zetFout(""); }}
       placeholder="Schrijf een reactie..."
       rows={compact ? 2 : 3}
       aria-label={compact && doelUsername ? `Schrijf een reactie op @${doelUsername}` : "Schrijf een reactie"}
@@ -96,13 +94,12 @@ function XAntwoordVeld({
         </button>
       </div>
     </div>
-    {status && <p role="status" className="gskin-x-antwoord-status">{status}</p>}
     {fout && <p role="alert" className="gskin-x-actie-fout">{fout}</p>}
   </form>;
 }
 
 function XReactieKnoop({
-  knoop, diepte, rootId, ouders, antwoordOpen, zetAntwoordOpen, onGeplaatst, bookmarks, onBookmark,
+  knoop, diepte, rootId, ouders, antwoordOpen, zetAntwoordOpen, onGeplaatst, onOpenTweet, bookmarks, onBookmark,
 }: {
   knoop: XConversatieKnoop;
   diepte: number;
@@ -111,6 +108,7 @@ function XReactieKnoop({
   antwoordOpen: string | null;
   zetAntwoordOpen: (id: string | null) => void;
   onGeplaatst: (reply: XPost) => void;
+  onOpenTweet: XOpenHandler;
   bookmarks: Set<string>;
   onBookmark: (tweet: XPost, bewaren: boolean) => Promise<{ ok: boolean; error?: string }>;
 }) {
@@ -131,6 +129,7 @@ function XReactieKnoop({
         <XTweetTekst tekst={tweet.text} />
         <XTweetMedia media={tweet.media} />
         <XPollWeergave poll={tweet.poll} />
+        <XQuotedTweet tweet={tweet.quotedTweet} onOpen={onOpenTweet} />
         <XTweetActies tweet={tweet} bookmarked={bookmarks.has(tweet.id)} onBookmark={onBookmark} compact
           onReply={() => zetAntwoordOpen(open ? null : tweet.id)} />
         {open && <XAntwoordVeld rootId={rootId} replyToId={tweet.id} doelUsername={tweet.author.username}
@@ -139,19 +138,16 @@ function XReactieKnoop({
     </article>
     {knoop.kinderen.map(kind => <XReactieKnoop key={kind.tweet.id} knoop={kind} diepte={diepte + 1} rootId={rootId}
       ouders={ouders} antwoordOpen={antwoordOpen} zetAntwoordOpen={zetAntwoordOpen} onGeplaatst={onGeplaatst}
-      bookmarks={bookmarks} onBookmark={onBookmark} />)}
+      onOpenTweet={onOpenTweet} bookmarks={bookmarks} onBookmark={onBookmark} />)}
   </div>;
 }
 
-export function XTweetPreview({
-  tweet, onClose, bookmarks, onBookmark,
-}: {
-  tweet: XPost;
-  onClose: () => void;
-  bookmarks: Set<string>;
-  onBookmark: (tweet: XPost, bewaren: boolean) => Promise<{ ok: boolean; error?: string }>;
-}) {
-  const [post, zetPost] = useState<XPost>(tweet);
+export function XTweetPreview({ tweet }: { tweet: XPost }) {
+  const documentvel = useGskinDocumentvel();
+  const { ids: bookmarks, wissel: wisselBookmark } = useXBookmarks();
+  const begin = tweet.retweetedTweet ?? tweet;
+  const basisId = begin.id;
+  const [post, zetPost] = useState<XPost>(begin);
   const [tweetFout, zetTweetFout] = useState<FoutInfo | null>(null);
   const [nietBeschikbaar, zetNietBeschikbaar] = useState(false);
   const [replies, zetReplies] = useState<XPost[]>([]);
@@ -174,7 +170,7 @@ export function XTweetPreview({
     let actief = true;
     zetTweetFout(null);
     zetNietBeschikbaar(false);
-    fetch(`/api/x/tweets/${encodeURIComponent(tweet.id)}`, { cache: "no-store" })
+    fetch(`/api/x/tweets/${encodeURIComponent(basisId)}`, { cache: "no-store" })
       .then(async r => {
         const data = await r.json().catch(() => ({})) as { tweet?: XPost } & Record<string, unknown>;
         if (!actief) return;
@@ -185,14 +181,14 @@ export function XTweetPreview({
       })
       .catch(() => { if (actief) zetTweetFout({ melding: "X is tijdelijk niet beschikbaar." }); });
     return () => { actief = false; };
-  }, [tweet.id]);
+  }, [basisId]);
 
   const laadReplies = useCallback(() => {
     let actief = true;
     zetRepliesLaden(true);
     zetRepliesFout(null);
     zetMeerFout(null);
-    fetch(`/api/x/tweets/${encodeURIComponent(tweet.id)}/replies`, { cache: "no-store" })
+    fetch(`/api/x/tweets/${encodeURIComponent(basisId)}/replies`, { cache: "no-store" })
       .then(async r => {
         const data = await r.json().catch(() => ({})) as { replies?: XPost[]; nextCursor?: string | null } & Record<string, unknown>;
         if (!actief) return;
@@ -208,7 +204,7 @@ export function XTweetPreview({
       .catch(() => { if (actief) zetRepliesFout({ melding: "X is tijdelijk niet beschikbaar." }); })
       .finally(() => { if (actief) zetRepliesLaden(false); });
     return () => { actief = false; };
-  }, [tweet.id]);
+  }, [basisId]);
 
   useEffect(() => laadTweet(), [laadTweet]);
   useEffect(() => laadReplies(), [laadReplies]);
@@ -219,7 +215,7 @@ export function XTweetPreview({
     zetMeerFout(null);
     const cursor = nextCursor;
     try {
-      const r = await fetch(`/api/x/tweets/${encodeURIComponent(tweet.id)}/replies?cursor=${encodeURIComponent(cursor)}`, { cache: "no-store" });
+      const r = await fetch(`/api/x/tweets/${encodeURIComponent(basisId)}/replies?cursor=${encodeURIComponent(cursor)}`, { cache: "no-store" });
       const data = await r.json().catch(() => ({})) as { replies?: XPost[]; nextCursor?: string | null } & Record<string, unknown>;
       if (!r.ok) {
         zetMeerFout(foutInfo(data, "Meer reacties laden mislukt."));
@@ -227,13 +223,10 @@ export function XTweetPreview({
       }
       const nieuw = Array.isArray(data.replies) ? data.replies : [];
       const volgende = typeof data.nextCursor === "string" && data.nextCursor ? data.nextCursor : null;
-      zetReplies(huidig => {
-        const bekend = new Set(huidig.map(item => item.id));
-        const toevoeging = nieuw.filter(item => !bekend.has(item.id));
-        if (!toevoeging.length && volgende === cursor) zetNextCursor(null);
-        else zetNextCursor(volgende);
-        return [...huidig, ...toevoeging];
-      });
+      const bekend = new Set(replies.map(item => item.id));
+      const toevoeging = nieuw.filter(item => !bekend.has(item.id));
+      zetReplies([...replies, ...toevoeging]);
+      zetNextCursor(!toevoeging.length && volgende === cursor ? null : volgende);
     } catch {
       zetMeerFout({ melding: "X is tijdelijk niet beschikbaar." });
     } finally {
@@ -250,10 +243,7 @@ export function XTweetPreview({
   const boom = useMemo(() => bouwXConversatie(post, replies), [post, replies]);
 
   function opGeplaatst(reply: XPost) {
-    zetReplies(huidig => {
-      const zonder = huidig.filter(item => item.id !== reply.id);
-      return [...zonder, reply];
-    });
+    zetReplies(huidig => [...huidig.filter(item => item.id !== reply.id), reply]);
     zetPost(huidig => ({ ...huidig, replies: huidig.replies + 1 }));
     zetAntwoordOpen(null);
     zetSucces("Reactie geplaatst.");
@@ -264,82 +254,90 @@ export function XTweetPreview({
     laadReplies();
   }
 
+  function openTweet(quote: XPost, event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) {
+    if (!documentvel) return;
+    documentvel.open(event as ReactMouseEvent<HTMLElement>, {
+      sleutel: `x:${quote.id}`,
+      titel: `${quote.author.name} op X`,
+      inhoud: <XTweetPreview tweet={quote} />,
+    });
+  }
+
   const xLink = <a href={post.url} target="_blank" rel="noopener noreferrer" className="glass-chip focus-ring inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] font-medium text-[var(--ink)] no-underline">
     <XLogo size={13} /> Openen op X
   </a>;
 
-  return <Modal open onOpenChange={open => { if (!open) onClose(); }} title="" vastHoogte inhoudKlasse="px-4">
-    <div className="gskin-x-preview">
-      {nietBeschikbaar ? (
-        <div className="gskin-x-leeg">
-          <p>Deze tweet is verwijderd of niet meer beschikbaar.</p>
+  return <div className="gskin-x-preview">
+    {nietBeschikbaar ? (
+      <div className="gskin-x-leeg">
+        <p>Deze tweet is verwijderd of niet meer beschikbaar.</p>
+        {xLink}
+      </div>
+    ) : <>
+      {tweetFout && <p role="status" className="gskin-x-melding">{tweetFout.melding} {xLink}</p>}
+      <article className="gskin-x-preview-hoofd">
+        {(post.kind === "repost" || post.repostedId || /^RT @[A-Za-z0-9_]{1,15}:/i.test(post.text)) && (
+          <p className="gskin-x-repost">Gerepost</p>
+        )}
+        <header className="gskin-x-kop">
+          <XAvatar tweet={post} size={42} />
+          <span className="gskin-x-auteur">
+            <strong>{post.author.name}</strong>
+            <span>@{post.author.username || "onbekend"}{post.createdAt ? ` · ${xDatum(post.createdAt, true)}` : ""}</span>
+          </span>
+        </header>
+        <XTweetTekst tekst={post.text} />
+        <XTweetMedia media={post.media} groot />
+        <XPollWeergave poll={post.poll} />
+        <XQuotedTweet tweet={post.quotedTweet} onOpen={openTweet} />
+        <div className="gskin-x-preview-acties">
+          <XTweetActies tweet={post} bookmarked={bookmarks.has(post.id)} onBookmark={wisselBookmark}
+            onReply={() => rootComposer.current?.querySelector("textarea")?.focus()} />
           {xLink}
         </div>
-      ) : <>
-        {tweetFout && <p role="status" className="gskin-x-melding">{tweetFout.melding} {xLink}</p>}
-        <article className="gskin-x-preview-hoofd">
-          {(post.kind === "repost" || post.repostedId) && <p className="gskin-x-repost"><RefreshCw size={13} aria-hidden /> Gerepost</p>}
-          <header className="gskin-x-kop">
-            <XAvatar tweet={post} size={42} />
-            <span className="gskin-x-auteur">
-              <strong>{post.author.name}</strong>
-              <span>@{post.author.username || "onbekend"}{post.createdAt ? ` · ${xDatum(post.createdAt, true)}` : ""}</span>
-            </span>
-          </header>
-          <XTweetTekst tekst={post.text} />
-          <XTweetMedia media={post.media} groot />
-          <XPollWeergave poll={post.poll} />
-          <div className="gskin-x-preview-acties">
-            <XTweetActies tweet={post} bookmarked={bookmarks.has(post.id)} onBookmark={onBookmark}
-              onReply={() => rootComposer.current?.querySelector("textarea")?.focus()} />
+      </article>
+
+      <div ref={rootComposer} className="gskin-x-reactie-blok">
+        <XAntwoordVeld rootId={post.id} replyToId={post.id} onGeplaatst={opGeplaatst} />
+        {succes && <p role="status" className="gskin-x-antwoord-status">{succes}</p>}
+      </div>
+
+      <section className="gskin-x-conversatie" aria-label="Reacties">
+        <div className="gskin-x-conversatie-kop">
+          <h3>Reacties</h3>
+          <span>{replies.length ? `${replies.length} geladen` : ""}</span>
+        </div>
+        {repliesLaden && <p role="status" className="gskin-x-status"><Loader2 size={15} className="animate-spin" aria-hidden /> Reacties laden…</p>}
+        {repliesFout && <div role="alert" className="gskin-x-fout">
+          <p>{repliesFout.melding}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            {repliesFout.code === "needs_reconnect" || repliesFout.code === "missing_scopes" ? (
+              <a href={repliesFout.reconnectUrl || "/api/x/connect"} className="glass-chip focus-ring rounded-full px-3 py-1.5 text-[13px] font-medium text-[var(--ink)] no-underline">Opnieuw verbinden</a>
+            ) : (
+              <button type="button" className="glass-chip focus-ring rounded-full px-3 py-1.5 text-[13px] font-medium text-[var(--ink)]" onClick={nieuwePoging}>Opnieuw proberen</button>
+            )}
             {xLink}
           </div>
-        </article>
-
-        <div ref={rootComposer} className="gskin-x-reactie-blok">
-          <XAntwoordVeld rootId={post.id} replyToId={post.id} onGeplaatst={opGeplaatst} />
-          {succes && <p role="status" className="gskin-x-antwoord-status">{succes}</p>}
-        </div>
-
-        <section className="gskin-x-conversatie" aria-label="Reacties">
-          <div className="gskin-x-conversatie-kop">
-            <h3>Reacties</h3>
-            <span>{replies.length ? `${replies.length} geladen` : ""}</span>
+        </div>}
+        {!repliesLaden && !repliesFout && replies.length === 0 && (
+          <p className="gskin-x-status">Geen reacties beschikbaar.</p>
+        )}
+        {!repliesLaden && !repliesFout && boom.length > 0 && (
+          <div className="gskin-x-boom">
+            {boom.map(knoop => <XReactieKnoop key={knoop.tweet.id} knoop={knoop} diepte={0} rootId={post.id}
+              ouders={ouders} antwoordOpen={antwoordOpen} zetAntwoordOpen={zetAntwoordOpen}
+              onGeplaatst={opGeplaatst} onOpenTweet={openTweet} bookmarks={bookmarks} onBookmark={wisselBookmark} />)}
           </div>
-          {repliesLaden && <p role="status" className="gskin-x-status"><Loader2 size={15} className="animate-spin" aria-hidden /> Reacties laden…</p>}
-          {repliesFout && <div role="alert" className="gskin-x-fout">
-            <p>{repliesFout.melding}</p>
-            <div className="flex flex-wrap items-center gap-2">
-              {repliesFout.code === "needs_reconnect" || repliesFout.code === "missing_scopes" ? (
-                <a href={repliesFout.reconnectUrl || "/api/x/connect"} className="glass-chip focus-ring rounded-full px-3 py-1.5 text-[13px] font-medium text-[var(--ink)] no-underline">Opnieuw verbinden</a>
-              ) : (
-                <button type="button" className="glass-chip focus-ring rounded-full px-3 py-1.5 text-[13px] font-medium text-[var(--ink)]" onClick={nieuwePoging}>Opnieuw proberen</button>
-              )}
-              {xLink}
-            </div>
-          </div>}
-          {!repliesLaden && !repliesFout && replies.length === 0 && (
-            <p className="gskin-x-status">Geen reacties beschikbaar.</p>
-          )}
-          {!repliesLaden && !repliesFout && boom.length > 0 && (
-            <div className="gskin-x-boom">
-              {boom.map(knoop => <XReactieKnoop key={knoop.tweet.id} knoop={knoop} diepte={0} rootId={post.id}
-                ouders={ouders} antwoordOpen={antwoordOpen} zetAntwoordOpen={zetAntwoordOpen}
-                onGeplaatst={opGeplaatst} bookmarks={bookmarks} onBookmark={onBookmark} />)}
-            </div>
-          )}
-          {meerFout && <p role="alert" className="gskin-x-actie-fout">{meerFout.melding} {xLink}</p>}
-          {nextCursor && !repliesLaden && !repliesFout && (
-            <button type="button" className="glass-chip focus-ring mx-auto mt-2 inline-flex rounded-full px-4 py-2 text-[13px] font-medium text-[var(--ink)]"
-              disabled={meerBezig} onClick={() => void laadMeer()}>
-              {meerBezig ? "Laden…" : "Meer reacties laden"}
-            </button>
-          )}
-          {repliesFout && !repliesLaden && (
-            <div className="mt-2">{xLink}</div>
-          )}
-        </section>
-      </>}
-    </div>
-  </Modal>;
+        )}
+        {meerFout && <p role="alert" className="gskin-x-actie-fout">{meerFout.melding} {xLink}</p>}
+        {nextCursor && !repliesLaden && !repliesFout && (
+          <button type="button" className="glass-chip focus-ring mx-auto mt-2 inline-flex rounded-full px-4 py-2 text-[13px] font-medium text-[var(--ink)]"
+            disabled={meerBezig} onClick={() => void laadMeer()}>
+            {meerBezig ? "Laden…" : "Meer reacties laden"}
+          </button>
+        )}
+        {repliesFout && !repliesLaden && <div className="mt-2">{xLink}</div>}
+      </section>
+    </>}
+  </div>;
 }

@@ -27,3 +27,43 @@ export function xDatum(iso: string, volledig = false): string {
   if (!Number.isFinite(d.getTime())) return "";
   return (volledig ? datumVolledig : datumTijd).format(d);
 }
+
+/** Haalt het "RT @account: "-voorvoegsel van een repost weg (alleen voor kaarten). */
+export function verwijderRtVoorvoegsel(tekst: string): string {
+  return (tekst ?? "").replace(/^(?:RT\s+@[A-Za-z0-9_]{1,15}:\s*)+/i, "");
+}
+
+/** Eerste x.com/twitter.com-statuslink in een tweettekst. */
+export function eersteXStatusId(tekst: string): string | null {
+  const match = /(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/[A-Za-z0-9_]+\/status\/(\d{1,25})/i.exec(tekst ?? "");
+  return match?.[1] ?? null;
+}
+
+/**
+ * Op een kaart hoeft de t.co-link niet meer in de tekst als de media of de
+ * geciteerde tweet al op de kaart geladen is. In de OpenUI-preview blijft de
+ * oorspronkelijke tekst staan.
+ */
+export function verwijderGeladenLinks(tekst: string, opties: { media?: number; quoted?: boolean }): string {
+  let resultaat = tekst ?? "";
+  if ((opties.media ?? 0) > 0 || opties.quoted) {
+    resultaat = resultaat.replace(/https?:\/\/t\.co\/[A-Za-z0-9]+/gi, "");
+  }
+  if (opties.quoted) {
+    resultaat = resultaat.replace(/https?:\/\/(?:www\.)?(?:x|twitter)\.com\/[A-Za-z0-9_]+\/status\/\d{1,25}(?:\?\S*)?/gi, "");
+  }
+  return resultaat
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .trim();
+}
+
+/** Haalt emoji's (en variant-selectoren/ZWJ-resten) uit weergavenamen. */
+export function verwijderEmoji(tekst: string): string {
+  return (tekst ?? "")
+    .replace(/[0-9#*]\uFE0F?\u20E3/gu, "")
+    .replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\uFE0F\u200D\u20E3]/gu, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}

@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { Bookmark, Heart, MessageCircle, Play, Repeat2, Share2 } from "lucide-react";
 import type { XMedia, XPoll, XPost } from "@/lib/x/types";
-import { xDatum } from "@/lib/x/tekst";
+import { verwijderGeladenLinks, verwijderRtVoorvoegsel, xDatum } from "@/lib/x/tekst";
 import { deelXTweet, xFoutMelding } from "@/lib/x/client";
 import { XLogo } from "./XLogo";
 
@@ -129,7 +129,7 @@ export function XTweetActies({ tweet, bookmarked, onBookmark, onReply, compact =
   tweet: XPost;
   bookmarked: boolean;
   onBookmark: (tweet: XPost, bewaren: boolean) => Promise<{ ok: boolean; error?: string }>;
-  onReply?: () => void;
+  onReply?: (event: ReactMouseEvent<HTMLButtonElement>) => void;
   compact?: boolean;
 }) {
   const [geliked, zetGeliked] = useState(false);
@@ -221,7 +221,7 @@ export function XTweetActies({ tweet, bookmarked, onBookmark, onReply, compact =
 
   return <div className="gskin-x-acties-wrap">
     <div className={`gskin-x-acties${compact ? " is-compact" : ""}`} onClick={event => event.stopPropagation()}>
-      <button type="button" className="gskin-x-actie focus-ring" aria-label="Reageren" title="Reageren" onClick={() => onReply?.()}>
+      <button type="button" className="gskin-x-actie focus-ring" aria-label="Reageren" title="Reageren" onClick={event => onReply?.(event)}>
         <MessageCircle size={16} aria-hidden /><span>{getalKort(tweet.replies)}</span>
       </button>
       <button type="button" className="gskin-x-actie focus-ring" data-aan={gerepost} aria-label={gerepost ? "Repost ongedaan maken" : "Reposten"}
@@ -245,45 +245,88 @@ export function XTweetActies({ tweet, bookmarked, onBookmark, onReply, compact =
   </div>;
 }
 
+export type XOpenHandler = (tweet: XPost, event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) => void;
+
+export function XQuotedTweet({ tweet, onOpen, stripRt = false }: {
+  tweet?: XPost | null;
+  onOpen?: XOpenHandler;
+  stripRt?: boolean;
+}) {
+  if (!tweet) return null;
+  const open = (event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) => {
+    event.stopPropagation();
+    onOpen?.(tweet, event);
+  };
+  const kaartTekst = stripRt
+    ? verwijderGeladenLinks(verwijderRtVoorvoegsel(tweet.text), { media: tweet.media.length, quoted: Boolean(tweet.quotedTweet || tweet.quotedId) })
+    : tweet.text;
+  return <div className="gskin-x-quote" role={onOpen ? "button" : undefined} tabIndex={onOpen ? 0 : undefined}
+    aria-label={onOpen ? `Geciteerde tweet van ${tweet.author.name} openen` : undefined}
+    onClick={onOpen ? open : undefined}
+    onKeyDown={onOpen ? event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        open(event);
+      }
+    } : undefined}>
+    <header className="gskin-x-kop is-compact">
+      <XAvatar tweet={tweet} size={22} />
+      <span className="gskin-x-auteur">
+        <strong>{tweet.author.name}</strong>
+        <span>@{tweet.author.username || "onbekend"}{tweet.createdAt ? ` · ${xDatum(tweet.createdAt)}` : ""}</span>
+      </span>
+    </header>
+    {kaartTekst && <XTweetTekst tekst={kaartTekst} />}
+    <XTweetMedia media={tweet.media} />
+    <XPollWeergave poll={tweet.poll} />
+  </div>;
+}
+
 export function XTweetKaart({ tweet, bookmarked, onBookmark, onOpen }: {
   tweet: XPost;
   bookmarked: boolean;
   onBookmark: (tweet: XPost, bewaren: boolean) => Promise<{ ok: boolean; error?: string }>;
-  onOpen: (tweet: XPost) => void;
+  onOpen: XOpenHandler;
 }) {
-  const isRepost = tweet.kind === "repost" || Boolean(tweet.repostedId);
+  const weergave = tweet.retweetedTweet ?? tweet;
+  const isRepost = Boolean(tweet.retweetedTweet) || tweet.kind === "repost" || Boolean(tweet.repostedId) || /^RT @[A-Za-z0-9_]{1,15}:/i.test(tweet.text);
+  const kaartTekst = verwijderGeladenLinks(
+    tweet.retweetedTweet ? weergave.text : verwijderRtVoorvoegsel(weergave.text),
+    { media: weergave.media.length, quoted: Boolean(weergave.quotedTweet || weergave.quotedId) },
+  );
   return <article className="gskin2-uitklapper gskin-x-kaart">
-    {isRepost && <p className="gskin-x-repost"><Repeat2 size={13} aria-hidden /> Gerepost</p>}
+    {isRepost && <p className="gskin-x-repost"><Repeat2 size={13} aria-hidden /> Gerepost{tweet.author.username ? ` door @${tweet.author.username}` : ""}</p>}
     <div className="gskin-x-open" role="button" tabIndex={0}
-      aria-label={`Tweet van ${tweet.author.name} openen`}
+      aria-label={`Tweet van ${weergave.author.name} openen`}
       onClick={event => {
         const doel = event.target as Element | null;
         if (doel?.closest("a,video,button,input,textarea,select,[data-x-stop]")) return;
-        onOpen(tweet);
+        onOpen(weergave, event);
       }}
       onKeyDown={event => {
         if (event.key === "Enter" || event.key === " ") {
           const doel = event.target as Element | null;
           if (doel?.closest("a,video,button,input,textarea,select,[data-x-stop]")) return;
           event.preventDefault();
-          onOpen(tweet);
+          onOpen(weergave, event);
         }
       }}>
       <header className="gskin-x-kop">
-        <XAvatar tweet={tweet} />
+        <XAvatar tweet={weergave} />
         <span className="gskin-x-auteur">
-          <strong>{tweet.author.name}</strong>
-          <span>@{tweet.author.username || "onbekend"}{tweet.createdAt ? ` · ${xDatum(tweet.createdAt)}` : ""}</span>
+          <strong>{weergave.author.name}</strong>
+          <span>@{weergave.author.username || "onbekend"}{weergave.createdAt ? ` · ${xDatum(weergave.createdAt)}` : ""}</span>
         </span>
-        <a className="gskin-x-open-x focus-ring" href={tweet.url} target="_blank" rel="noopener noreferrer"
+        <a className="gskin-x-open-x focus-ring" href={weergave.url} target="_blank" rel="noopener noreferrer"
           aria-label="Openen op X" title="Openen op X" onClick={event => event.stopPropagation()}>
           <XLogo size={13} />
         </a>
       </header>
-      <XTweetTekst tekst={tweet.text} />
-      <XTweetMedia media={tweet.media} />
-      <XPollWeergave poll={tweet.poll} />
+      {kaartTekst && <XTweetTekst tekst={kaartTekst} />}
+      <XTweetMedia media={weergave.media} />
+      <XPollWeergave poll={weergave.poll} />
+      <XQuotedTweet tweet={weergave.quotedTweet} onOpen={onOpen} stripRt />
     </div>
-    <XTweetActies tweet={tweet} bookmarked={bookmarked} onBookmark={onBookmark} onReply={() => onOpen(tweet)} />
+    <XTweetActies tweet={weergave} bookmarked={bookmarked} onBookmark={onBookmark} onReply={event => onOpen(weergave, event)} />
   </article>;
 }

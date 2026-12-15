@@ -49,9 +49,10 @@ export function XAccounts() {
     if (status === "connected") zetMelding("X-account gekoppeld.");
     else if (status === "not_configured") zetMelding("Socialit is nog niet geconfigureerd.");
     else if (status === "error") zetFout("Koppelen mislukt" + (reden ? `: ${reden}` : "."));
-    if (params.get("accounts") === "x") {
+    if (params.get("socialit") === "x" || params.get("accounts") === "x") {
       window.setTimeout(() => {
         const url = new URL(window.location.href);
+        url.searchParams.delete("socialit");
         url.searchParams.delete("accounts");
         url.searchParams.delete("x");
         url.searchParams.delete("reason");

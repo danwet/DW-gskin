@@ -461,7 +461,7 @@ type BewaardMedia = { id: string; artikel: Artikel; savedAt: string };
 function Bewaard({ items }: { items: MailAssessment[] }) {
   const [media, zetMedia] = useState<BewaardMedia[]>([]);
   const [openMedia, zetOpenMedia] = useState<string | null>(null);
-  const [previewX, zetPreviewX] = useState<XPost | null>(null);
+  const documentvel = useGskinDocumentvel();
   const { bookmarks: xBookmarks, wissel: wisselXBookmark } = useXBookmarks();
   useEffect(() => {
     const c = new AbortController();
@@ -499,7 +499,14 @@ function Bewaard({ items }: { items: MailAssessment[] }) {
     voeg(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, d.toLocaleDateString("nl-NL", { month: "long", year: "numeric" })).tweets.push(bookmark);
   }
   const gesorteerd = [...groepen.entries()].sort((a, b) => b[0].localeCompare(a[0]));
-  const xIds = new Set(xBookmarks.map(bookmark => bookmark.tweet.id));
+  function openTweet(tweet: XPost, event: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>) {
+    if (!documentvel) return;
+    documentvel.open(event as React.MouseEvent<HTMLElement>, {
+      sleutel: `x:${tweet.id}`,
+      titel: `${tweet.author.name} op X`,
+      inhoud: <XTweetPreview tweet={tweet} />,
+    });
+  }
   if (!emails.length && !media.length && !xBookmarks.length) return <p>Nog niets bewaard.</p>;
   return <div className="gskin2-bewaard">
     {gesorteerd.map(([sleutel, groep]) => <section key={sleutel} aria-label={groep.label}>
@@ -509,9 +516,8 @@ function Bewaard({ items }: { items: MailAssessment[] }) {
         open={openMedia === m.id} wissel={() => zetOpenMedia(vorige => vorige === m.id ? null : m.id)}
         bewaard opBewaren={() => verwijderMedia(m.id)} />)}
       {groep.tweets.map(bookmark => <XTweetKaart key={`x-${bookmark.tweet.id}`} tweet={bookmark.tweet}
-        bookmarked onBookmark={wisselXBookmark} onOpen={zetPreviewX} />)}
+        bookmarked onBookmark={(tweet, bewaren) => wisselXBookmark(bewaren ? tweet : bookmark.tweet, bewaren)} onOpen={openTweet} />)}
     </section>)}
-    {previewX && <XTweetPreview tweet={previewX} onClose={() => zetPreviewX(null)} bookmarks={xIds} onBookmark={wisselXBookmark} />}
   </div>;
 }
 

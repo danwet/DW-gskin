@@ -45,15 +45,46 @@ export function sonosConfig() {
   } catch { return null; }
 }
 
+const GEBRUIKER = "Gskin/1.0 (+https://dw-gskin.vercel.app)";
+const wacht = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+async function sonosVerzoek(url: string, init: RequestInit, opties: { herhaalStatus?: boolean } = {}): Promise<Response> {
+  const methode = (init.method ?? "GET").toUpperCase();
+  const magHerhalen = opties.herhaalStatus === true || methode === "GET";
+  for (let poging = 0; poging < 3; poging++) {
+    let antwoord: Response;
+    try {
+      antwoord = await fetch(url, {
+        ...init,
+        headers: { "User-Agent": GEBRUIKER, ...(init.headers ?? {}) },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8000),
+      });
+    } catch {
+      if (magHerhalen && poging < 2) { await wacht(250 * (poging + 1) + Math.random() * 120); continue; }
+      throw new SonosFout("Sonos is tijdelijk niet bereikbaar.");
+    }
+    if (antwoord.status === 429 && poging < 2) {
+      const hdr = Number(antwoord.headers.get("retry-after"));
+      await wacht(Math.min(1200, Math.max(150, Number.isFinite(hdr) ? hdr * 1000 : 300)) + Math.random() * 120);
+      continue;
+    }
+    if (magHerhalen && [500, 502, 503, 504].includes(antwoord.status) && poging < 2) {
+      await wacht(300 * (poging + 1) + Math.random() * 120);
+      continue;
+    }
+    return antwoord;
+  }
+  throw new SonosFout("Sonos is tijdelijk niet bereikbaar.");
+}
+
 async function sonosToken(params: URLSearchParams) {
   const config = sonosConfig();
   if (!config) throw new SonosFout("Sonos is nog niet ingesteld op de Gskin-server.");
-  const reactie = await fetch("https://api.sonos.com/login/v3/oauth/access", {
+  const reactie = await sonosVerzoek("https://api.sonos.com/login/v3/oauth/access", {
     method: "POST",
     headers: { Authorization: "Basic " + Buffer.from(config.client + ":" + config.secret).toString("base64") },
     body: params,
-    cache: "no-store",
-    signal: AbortSignal.timeout(8000),
   });
   if (!reactie.ok) throw new SonosFout("Sonos-aanmelding verlopen of geweigerd. Koppel je account opnieuw.", 401);
   return tokenData.parse(await reactie.json());
@@ -95,19 +126,31 @@ async function toegang(id: string) {
   return verzoek;
 }
 
-async function control(token: string, pad: string, body?: Record<string, unknown>) {
-  const antwoord = await fetch("https://api.ws.sonos.com/control/api/v1/" + pad, {
-    method: body === undefined ? "GET" : "POST",
-    headers: { Authorization: "Bearer " + token, ...(body ? { "Content-Type": "application/json" } : {}) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    cache: "no-store",
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!antwoord.ok) {
-    if (antwoord.status === 401 || antwoord.status === 403) throw new SonosFout("Sonos geeft geen toegang meer. Koppel je account opnieuw.", 401);
-    throw new SonosFout(antwoord.status === 404 ? "Deze Sonos-groep is niet meer beschikbaar." : "Sonos kon de opdracht niet uitvoeren.");
+async function control(token: string, pad: string, body?: Record<string, unknown> | null) {
+  const isPost = body !== undefined;
+  const headers: Record<string, string> = { Authorization: "Bearer " + token };
+  let init: RequestInit = { method: isPost ? "POST" : "GET", headers };
+  if (isPost) {
+    headers["Content-Type"] = "application/json";
+    if (body !== null) init = { ...init, body: JSON.stringify(body) };
   }
-  if (body !== undefined) return null;
+  const antwoord = await sonosVerzoek("https://api.ws.sonos.com/control/api/v1/" + pad, init);
+  if (!antwoord.ok) {
+    const ruw = await antwoord.text().catch(() => "");
+    let fout: Record<string, unknown> | null = null;
+    try { fout = JSON.parse(ruw) as Record<string, unknown>; } catch { /* lege of niet-JSON-fout */ }
+    const code = String(fout?.errorCode ?? fout?.errorcode ?? fout?.error ?? "").trim();
+    const reden = String(fout?.reason ?? fout?.error_description ?? (fout?.fault as Record<string, unknown> | undefined)?.faultstring ?? "").trim();
+    if (antwoord.status !== 401 && antwoord.status !== 403 && antwoord.status !== 404) {
+      console.error("[sonos] opdracht mislukt:", antwoord.status, code || "-", reden || "-");
+    }
+    if (antwoord.status === 401 || antwoord.status === 403) throw new SonosFout("Sonos geeft geen toegang meer. Koppel je account opnieuw.", 401);
+    if (antwoord.status === 429) throw new SonosFout("Sonos is even druk. Probeer het over een paar seconden opnieuw.", 503);
+    if (antwoord.status === 404 || /INVALID_OBJECT_ID|RESOURCE_GONE/i.test(code)) throw new SonosFout("Deze Sonos-groep is niet meer beschikbaar.", 404);
+    if (/MISSING_PARAMETER|INVALID_PARAMETER/i.test(code)) throw new SonosFout("Sonos kon de opdracht niet uitvoeren: ongeldige instelling.", 400);
+    throw new SonosFout("Sonos kon de opdracht niet uitvoeren.");
+  }
+  if (isPost) return null;
   return antwoord.json();
 }
 
@@ -172,5 +215,5 @@ export async function bedienSonos(id: string, invoer: z.infer<typeof sonosActie>
     const huidig = volumeSchema.parse(await control(token, pad + "/groupVolume"));
     if (huidig.fixed) throw new SonosFout("Het volume van deze Sonos-groep staat vast.", 409);
     await control(token, pad + "/groupVolume", { volume: invoer.volume, muted: huidig.muted });
-  } else await control(token, pad + "/playback/" + invoer.actie, {});
+  } else await control(token, pad + "/playback/" + invoer.actie, null);
 }

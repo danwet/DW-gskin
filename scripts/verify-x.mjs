@@ -21,11 +21,12 @@ registerHooks({
 
 const { normaliseerXPost, normaliseerXAccount, voegXPostsSamen } = await import("../lib/x/types.ts");
 const { bouwXConversatie } = await import("../lib/x/conversatie.ts");
-const { xTekstLengte, X_MAX_TEKST } = await import("../lib/x/tekst.ts");
+const { xTekstLengte, X_MAX_TEKST, verwijderRtVoorvoegsel, eersteXStatusId, verwijderGeladenLinks, verwijderEmoji } = await import("../lib/x/tekst.ts");
 const {
   lijstXAccounts, wisXAccountsCache, resolveerXAccount, startXVerbinding, xFollowingTimeline,
-  xReacties, xPlaatsReactie, xLike, xRepost, xFoutAntwoord, SocialitError,
+  xReacties, xPlaatsReactie, xLike, xRepost, xFoutAntwoord, SocialitError, verrijkXQuotes,
 } = await import("../lib/x/socialit.ts");
+const { verrijkXRetweets } = await import("../lib/x/tweet-result.ts");
 
 const rawPost = {
   id: "111", text: "Hallo @iemand https://example.com/a", created_at: "2026-12-15T10:00:00.000Z",
@@ -84,6 +85,35 @@ assert.equal(xTekstLengte("a".repeat(X_MAX_TEKST)), X_MAX_TEKST);
 assert.equal(xTekstLengte("https://example.com/" + "a".repeat(100)), 23);
 assert.ok(xTekstLengte("😀") >= 2);
 assert.ok(xTekstLengte("漢") >= 2);
+assert.equal(verwijderRtVoorvoegsel("RT @JushuaHoster: Originele tekst"), "Originele tekst");
+assert.equal(verwijderRtVoorvoegsel("Gewone tekst"), "Gewone tekst");
+assert.equal(eersteXStatusId("Kijk https://x.com/iemand/status/1234567890?s=20"), "1234567890");
+assert.equal(verwijderGeladenLinks("Beleid! https://t.co/UzcNghPNIn", { media: 1 }), "Beleid!");
+assert.equal(verwijderGeladenLinks("Beleid! https://t.co/UzcNghPNIn", { media: 0 }), "Beleid! https://t.co/UzcNghPNIn");
+assert.equal(verwijderGeladenLinks("Kijk https://x.com/a/status/12345", { quoted: true }), "Kijk");
+assert.equal(verwijderEmoji("🇺🇸 Great Society Enjoyer 🎉"), "Great Society Enjoyer");
+const metEmojiNaam = normaliseerXPost({ ...rawPost, author_name: "Frank 🇳🇱 🚀" });
+assert.equal(metEmojiNaam.author.name, "Frank");
+
+// Antwoorden van Socialit komen met parent_id en een string-author.
+const rawReply = {
+  id: "555", text: "@iemand antwoord", author: "987", created_at: "2026-12-15T10:05:00.000Z",
+  author_username: "reageerder", author_name: "Reageerder", author_avatar_url: "https://pbs.twimg.com/r.jpg",
+  like_count: 3, reply_count: 1, conversation_id: "111", parent_id: "111",
+  url: "https://x.com/reageerder/status/555",
+};
+const genormaliseerdeReply = normaliseerXPost(rawReply);
+assert.equal(genormaliseerdeReply.author.id, "987");
+assert.equal(genormaliseerdeReply.author.username, "reageerder");
+assert.equal(genormaliseerdeReply.replyToId, "111");
+assert.equal(genormaliseerdeReply.kind, "reply");
+assert.equal(genormaliseerdeReply.likes, 3);
+assert.equal(genormaliseerdeReply.replies, 1);
+const boomMetReply = bouwXConversatie(ouder, [genormaliseerdeReply]);
+assert.equal(boomMetReply.length, 1);
+assert.equal(boomMetReply[0].tweet.id, "555");
+const metQuote = normaliseerXPost({ ...rawPost, id: "777", quoted_id: "222", quotedTweet: { ...rawPost, id: "222" } });
+assert.equal(metQuote.quotedTweet?.id, "222");
 
 const origineleFetch = globalThis.fetch;
 let laatste = null;
@@ -135,9 +165,32 @@ try {
   mockFetch(() => Response.json({ ok: true }));
   await xLike("sa_x", "111");
   assert.equal(laatste.url.pathname, "/v1/accounts/sa_x/x/posts/111/like");
+  assert.deepEqual(JSON.parse(laatste.opts.body), {});
   mockFetch(() => Response.json({ ok: true }));
   await xRepost("sa_x", "111");
   assert.equal(laatste.url.pathname, "/v1/accounts/sa_x/x/posts/111/repost");
+
+  mockFetch(({ url }) => {
+    if (url.pathname.endsWith("/x/posts/222")) return Response.json({ ...rawPost, id: "222", text: "Geciteerde tweet" });
+    return Response.json({ ...rawPost, id: "111", quoted_id: "222" });
+  });
+  const verrijkt = await verrijkXQuotes("sa_x", [{ ...norm, id: "111", quotedId: "222", quotedTweet: undefined }]);
+  assert.equal(verrijkt[0].quotedTweet?.text, "Geciteerde tweet");
+
+  mockFetch(({ url }) => {
+    assert.equal(url.hostname, "cdn.syndication.twimg.com");
+    return Response.json({
+      id_str: "888", text: "Volledige originele tekst", created_at: "2026-12-15T10:00:00.000Z",
+      favorite_count: 5, conversation_count: 1,
+      user: { id_str: "77", screen_name: "origineel", name: "Origineel", profile_image_url_https: "https://pbs.twimg.com/o.jpg" },
+      mediaDetails: [{ type: "photo", media_url_https: "https://pbs.twimg.com/media/o.jpg", original_info: { width: 800, height: 600 } }],
+    });
+  });
+  const [rt] = await verrijkXRetweets([{ ...norm, id: "999", text: "RT @origineel: afgekapt…", retweetedTweet: undefined }]);
+  assert.equal(rt.retweetedTweet?.id, "888");
+  assert.equal(rt.retweetedTweet?.author.username, "origineel");
+  assert.equal(rt.retweetedTweet?.text, "Volledige originele tekst");
+  assert.equal(rt.retweetedTweet?.media.length, 1);
 
   mockFetch(() => Response.json({ object: "connect_url", url: "https://auth.socialit.test/start", state: "st" }));
   const verbinding = await startXVerbinding("https://gskin.test", "sa_x");

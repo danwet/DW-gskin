@@ -1,6 +1,6 @@
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import {
-  resolveerXAccount, socialitConfigured, X_REACTIES_TTL_MS, xFoutAntwoord, xReacties,
+  resolveerXAccount, socialitConfigured, verrijkXQuotes, X_REACTIES_TTL_MS, xFoutAntwoord, xReacties,
 } from "@/lib/x/socialit";
 import { leesXReplyCache, schrijfXReplyCache } from "@/lib/x/store";
 import { voegXPostsSamen } from "@/lib/x/types";
@@ -31,7 +31,8 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       }, { headers: { "Cache-Control": "private, no-store" } });
     }
     const pagina = await xReacties(account.id, tweetId, cursor, 20);
-    const replies = voegXPostsSamen(geldig?.replies ?? [], pagina.replies);
+    const verrijkt = await verrijkXQuotes(account.id, pagina.replies, 4);
+    const replies = voegXPostsSamen(geldig?.replies ?? [], verrijkt);
     const nieuwe = {
       accountId: account.id, tweetId, replies,
       nextCursor: pagina.nextCursor ?? null,

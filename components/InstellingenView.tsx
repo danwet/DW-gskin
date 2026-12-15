@@ -79,7 +79,7 @@ type Pagina =
   | { id: "weergave" }
   | { id: "weergave-keuze" }
   | { id: "lokale-engine" }
-  | { id: "accounts" }
+  | { id: "socialit" }
   | { id: "skin-keuze" }
   | { id: "versie-keuze" }
   | { id: "weggewerkt-keuze" }
@@ -94,6 +94,8 @@ type Pagina =
   | { id: "mail-geheugen" }
   | { id: "triage" }
   | { id: "thuis" }
+  | { id: "hue" }
+  | { id: "sonos" }
   | { id: "zoom" };
 
 const PROVIDER_OPTIONS: { id: string; label: string }[] = [
@@ -202,12 +204,12 @@ export function InstellingenView() {
   const huidig = stapel.length > 0 ? stapel[stapel.length - 1] : null;
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.has("sonos")) setStapel([{ id: "thuis" }]);
-    else if (params.has("accounts")) setStapel([{ id: "accounts" }]);
+    if (params.has("sonos")) setStapel([{ id: "sonos" }]);
+    else if (params.has("socialit") || params.has("accounts")) setStapel([{ id: "socialit" }]);
   }, []);
 
   useEffect(() => {
-    if (!desktop || huidig?.id !== "thuis" || !settings.hueBrug.trim() || !settings.hueSleutel.trim()) return;
+    if (!desktop || huidig?.id !== "hue" || !settings.hueBrug.trim() || !settings.hueSleutel.trim()) return;
     const controller = new AbortController();
     void hueLampen(settings.hueBrug.trim(), settings.hueSleutel.trim(), undefined, controller.signal)
       .then(resultaat => { if (!controller.signal.aborted) zetLampen(resultaat); })
@@ -508,13 +510,15 @@ export function InstellingenView() {
   ];
 
   const paginaTitel: Record<Exclude<Pagina["id"], "status-metric">, string> = {
-    account: "Account",
+    account: "Accounts",
     gmail: "Gmail",
     "gmail-koppeling": "Gmail",
     youtube: "YouTube",
     taken: "Google Tasks",
     handtekening: "Handtekening",
-    accounts: "Accounts",
+    socialit: "Socialit",
+    hue: "Hue",
+    sonos: "Sonos",
     weergave: "Weergave",
     "weergave-keuze": "Kleurmodus",
     "versie-keuze": "Gskin-versie",
@@ -539,7 +543,7 @@ export function InstellingenView() {
     switch (pagina.id) {
       case "account":
         return (
-          <Scherm titel="Account" onTerug={terug}>
+          <Scherm titel="Accounts" onTerug={terug}>
             <Kaart>
               <Rij label="Naam" waarde={profiel.emailName} onClick={() => openModal("naam")} waardePast />
               <Rij label="Roepnaam" waarde={profiel.displayName} onClick={() => openModal("roepnaam")} />
@@ -682,11 +686,20 @@ export function InstellingenView() {
             </p>
           </Scherm>
         );
-      case "accounts":
-        return <Scherm titel="Accounts" onTerug={terug}><XAccounts/></Scherm>;
+      case "socialit":
+        return <Scherm titel="Socialit" onTerug={terug}><XAccounts/></Scherm>;
       case "thuis":
         return (
           <Scherm titel="Thuis" onTerug={terug}>
+            <Kaart>
+              <MenuRij icoon="display" label="Hue" onClick={() => duw({ id: "hue" })} />
+              <MenuRij icoon="display" label="Sonos" onClick={() => duw({ id: "sonos" })} />
+            </Kaart>
+          </Scherm>
+        );
+      case "hue":
+        return (
+          <Scherm titel="Hue" onTerug={terug}>
             <Kaart>
               <div className="space-y-4 px-4 py-4">
                 <Field label="Hue-brug (IP)">
@@ -718,6 +731,15 @@ export function InstellingenView() {
                   </fieldset>}
                   {hueMelding && <p role="status" className="text-[12px] text-[var(--muted)]">{hueMelding}</p>}
                 </> : <p className="text-[12px] text-[var(--muted)]">Gebruik de Mac-app om je Hue Bridge op het lokale netwerk te koppelen.</p>}
+              </div>
+            </Kaart>
+          </Scherm>
+        );
+      case "sonos":
+        return (
+          <Scherm titel="Sonos" onTerug={terug}>
+            <Kaart>
+              <div className="px-4 py-4">
                 <SonosInstellingen />
               </div>
             </Kaart>
@@ -1110,10 +1132,12 @@ export function InstellingenView() {
         </div>
 
         <Kaart>
-          <MenuRij icoon="user" label="Account" onClick={() => duw({ id: "account" })} />
+          <MenuRij icoon="user" label="Accounts" onClick={() => duw({ id: "account" })} />
+          <MenuRij icoon="user" label="Socialit" onClick={() => duw({ id: "socialit" })} />
           <MenuRij icoon="display" label="Weergave" onClick={() => duw({ id: "weergave" })} />
-          <MenuRij icoon="user" label="Accounts" onClick={() => duw({ id: "accounts" })} />
           <MenuRij icoon="display" label="Thuis" onClick={() => duw({ id: "thuis" })} />
+          <MenuRij icoon="display" label="Hue" onClick={() => duw({ id: "hue" })} />
+          <MenuRij icoon="display" label="Sonos" onClick={() => duw({ id: "sonos" })} />
           <MenuRij icoon="done" label="Voorkeuren" onClick={() => duw({ id: "voorkeuren" })} />
           <MenuRij icoon="agent" label="Agents" onClick={() => duw({ id: "agents" })} />
           <MenuRij icoon="status" label="Status" onClick={() => duw({ id: "status" })} />

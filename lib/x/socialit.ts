@@ -1,6 +1,7 @@
 import "server-only";
 
 import { normaliseerXAccount, normaliseerXPost, type XAccount, type XPost } from "./types";
+import { eersteXStatusId } from "./tekst";
 
 const STANDAARD_BASIS = "https://api.socialit.com/v1";
 
@@ -239,9 +240,43 @@ export async function xPlaatsReactie(accountId: string, replyToId: string, tekst
   return post;
 }
 
+/**
+ * Vult quoted_id (of een expliciete x.com/twitter.com-statuslink in de tekst)
+ * aan met de geciteerde tweet, zodat de kaart die als quote-kaart kan tonen.
+ */
+export async function verrijkXQuotes(accountId: string, posts: XPost[], max = 4): Promise<XPost[]> {
+  if (!posts.length) return posts;
+  const bekend = new Map(posts.map(post => [post.id, post]));
+  const teHalen: string[] = [];
+  const gezien = new Set<string>();
+  for (const post of posts) {
+    if (post.quotedTweet) continue;
+    const quoteId = post.quotedId || eersteXStatusId(post.text);
+    if (!quoteId || quoteId === post.id || gezien.has(quoteId)) continue;
+    gezien.add(quoteId);
+    teHalen.push(quoteId);
+  }
+  if (!teHalen.length) return posts;
+  await Promise.all(teHalen.slice(0, max).filter(id => !bekend.has(id)).map(async id => {
+    try {
+      const quote = await xTweet(accountId, id);
+      bekend.set(id, quote);
+    } catch {
+      // Een geciteerde tweet die weg is of niet opgehaald kan worden, mag de hoofdtweet niet blokkeren.
+    }
+  }));
+  return posts.map(post => {
+    if (post.quotedTweet) return post;
+    const quoteId = post.quotedId || eersteXStatusId(post.text);
+    const quote = quoteId && quoteId !== post.id ? bekend.get(quoteId) : undefined;
+    return quote ? { ...post, quotedTweet: quote } : post;
+  });
+}
+
 export async function xLike(accountId: string, tweetId: string, idempotencyKey?: string): Promise<void> {
   await socialitVerzoek(`/accounts/${encodeURIComponent(accountId)}/x/posts/${encodeURIComponent(tweetId)}/like`, {
     methode: "POST",
+    body: {},
     idempotencyKey,
   });
 }
@@ -249,6 +284,7 @@ export async function xLike(accountId: string, tweetId: string, idempotencyKey?:
 export async function xUnlike(accountId: string, tweetId: string, idempotencyKey?: string): Promise<void> {
   await socialitVerzoek(`/accounts/${encodeURIComponent(accountId)}/x/posts/${encodeURIComponent(tweetId)}/unlike`, {
     methode: "POST",
+    body: {},
     idempotencyKey,
   });
 }
@@ -256,6 +292,7 @@ export async function xUnlike(accountId: string, tweetId: string, idempotencyKey
 export async function xRepost(accountId: string, tweetId: string, idempotencyKey?: string): Promise<void> {
   await socialitVerzoek(`/accounts/${encodeURIComponent(accountId)}/x/posts/${encodeURIComponent(tweetId)}/repost`, {
     methode: "POST",
+    body: {},
     idempotencyKey,
   });
 }
@@ -263,6 +300,7 @@ export async function xRepost(accountId: string, tweetId: string, idempotencyKey
 export async function xUndoRepost(accountId: string, tweetId: string, idempotencyKey?: string): Promise<void> {
   await socialitVerzoek(`/accounts/${encodeURIComponent(accountId)}/x/posts/${encodeURIComponent(tweetId)}/undo-repost`, {
     methode: "POST",
+    body: {},
     idempotencyKey,
   });
 }
