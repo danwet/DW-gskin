@@ -7,7 +7,7 @@ import type { InboundMessage, MailAssessment, ShipmentInfo } from "./types";
 import { detectUnsubscribe } from "./unsubscribe";
 import { deadlineUitBerichten, TERMIJN_VERSION } from "./deadline-termijn";
 import { tijdslotUur, meldtMislukteBetaling } from "./mail-voorkeur";
-import { meldtIncasso, incassoDatum, incassoDatumUitMail } from "./incasso";
+import { meldtIncasso, incassoDatum, incassoDatumUitMail, isFactuurmail } from "./incasso";
 import { normaliseerStatus } from "../zendingsstatus";
 import { extractLogoUrl } from "../gmail/logo";
 import { detectShipment } from "./shipment";
@@ -476,7 +476,10 @@ export function buildAssessment(
   // Een automatische incasso is geen te betalen factuur. Herstel dat hier ook
   // wanneer het model hem als factuur zag, zodat de opgeslagen rij klopt.
   const incassoBron = [draft.invoice?.paymentAdvice ?? "", latest.subject ?? "", latest.body ?? "", latest.snippet ?? ""].join("\n");
-  const incassoVlag = meldtIncasso(incassoBron);
+  // Een factuur/afrekening (ook een maandfactuur met automatische incasso) is
+  // een te betalen factuur, geen incasso-melding.
+  const factuurInMail = isFactuurmail([latest.subject ?? "", latest.snippet ?? "", latest.body ?? "", draft.shortSubject ?? ""].join("\n"));
+  const incassoVlag = meldtIncasso(incassoBron) && !factuurInMail;
   const incassoDag = incassoVlag ? incassoDatumUitMail(latest.body ?? "") ?? incassoDatumUitMail(latest.snippet ?? "") ?? incassoDatum(incassoBron) ?? draft.invoice?.dueDate ?? undefined : undefined;
 
   let invoice: InvoiceAssessment | undefined = draft.invoice
@@ -501,7 +504,8 @@ export function buildAssessment(
       (!invoice?.invoiceNumber || !tekstVoorBedrag.includes(invoice.invoiceNumber))) {
     invoice = betaalverzoekUitMail(latest) ?? invoice;
   }
-  const classification = incassoVlag ? "waiting" : invoice?.paymentRequest ? "action_needed" : draft.classification;
+  const factuurZonderIncasso = Boolean(factuurInMail && !incassoVlag && invoice && invoice.paymentStatus !== "paid_confirmed");
+  const classification = incassoVlag ? "waiting" : invoice?.paymentRequest || factuurZonderIncasso ? "action_needed" : draft.classification;
   const consequence = draft.senderSays || draft.possibleConsequence
     ? {
         senderSays: draft.senderSays ?? undefined,
@@ -538,16 +542,18 @@ export function buildAssessment(
     nextAction: incassoVlag ? "Incasso" : invoice?.paymentRequest
       ? betaalverzoekActie(invoice.amount!)
       : withInvoiceAmount(
-      // 'Geen actie' kan niet samengaan met werk dat bij jou ligt.
-      normalizeNextAction(
-        geenActie(draft.nextAction) && draft.classification !== "info" && draft.classification !== "waiting"
-          ? "Beoordeel deze mail"
-          : draft.nextAction || "Bekijk deze mail",
-        invoice?.amount,
-      ),
+      factuurZonderIncasso
+        ? "Betaal factuur"
+        : // 'Geen actie' kan niet samengaan met werk dat bij jou ligt.
+          normalizeNextAction(
+            geenActie(draft.nextAction) && draft.classification !== "info" && draft.classification !== "waiting"
+              ? "Beoordeel deze mail"
+              : draft.nextAction || "Bekijk deze mail",
+            invoice?.amount,
+          ),
       invoice?.amount,
       invoice?.currency,
-      draft.classification === "action_needed",
+      factuurZonderIncasso || draft.classification === "action_needed",
     ),
     priorityReason: draft.priorityReason || "",
     // Geen datum in de mail? Dan hanteren we een normale reactietermijn van

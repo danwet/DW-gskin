@@ -138,8 +138,10 @@ export type MailAssessment = {
    */
   relevantUntil?: string;
   /**
-   * Automatische incasso: het bedrag wordt vanzelf afgeschreven, dus geen te
-   * betalen factuur. Hij blijft zichtbaar op de tijdlijn en in Bestellingen.
+   * Zuivere incasso-melding of -machtiging (geen factuur/afrekening): het bedrag
+   * wordt vanzelf afgeschreven. Een factuur die meldt dat er automatisch wordt
+   * geïncasseerd houdt deze vlag niet. Hij blijft zichtbaar op de tijdlijn en
+   * in Bestellingen.
    */
   incasso?: boolean;
   incassoDate?: string;

@@ -1,13 +1,12 @@
 import { z } from "zod/v4";
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import { leesMailGeheugen, wijzigMailGeheugen } from "@/lib/agent/mail-geheugen";
-import { mediaProfielSchema, standaardMedia, focusKeuze, mailSoort, pasMailGeheugenToe, profielSleutel, voorkeurenprofiel, voorkeurSchema } from "@/lib/agent/mail-voorkeur";
+import { focusKeuze, mailSoort, pasMailGeheugenToe, profielSleutel, voorkeurenprofiel, voorkeurSchema } from "@/lib/agent/mail-voorkeur";
 import { readAssessment } from "@/lib/agent/store";
 import { listThreadMessages } from "@/lib/gmail/store";
 
 const wijziging = z.discriminatedUnion("actie", [
   z.object({ actie: z.literal("corrigeer"), id: z.string().min(1).max(500), keuze: focusKeuze, onthoud: z.boolean() }),
-  z.object({ actie: z.literal("media"), media: mediaProfielSchema }),
   z.object({ actie: z.literal("profiel"), sleutel: profielSleutel, actief: z.boolean() }),
   z.object({ actie: z.literal("bewerk"), regel: voorkeurSchema }),
   z.object({ actie: z.literal("verwijder"), id: z.string().min(1).max(500) }),
@@ -17,7 +16,7 @@ export async function GET() {
   if (!user) return unauthorized();
   try {
     const geheugen = await leesMailGeheugen(user.id);
-    return Response.json({ media: geheugen.media ?? standaardMedia, voorkeuren: geheugen.voorkeuren, profiel: voorkeurenprofiel(geheugen) });
+    return Response.json({ voorkeuren: geheugen.voorkeuren, profiel: voorkeurenprofiel(geheugen) });
   } catch {
     return Response.json({ error: "Mailgeheugen niet bereikbaar." }, { status: 503 });
   }
@@ -48,8 +47,7 @@ export async function POST(request: Request) {
       return Response.json({ item: pasMailGeheugenToe(item, geheugen) });
     }
     const geheugen = await wijzigMailGeheugen(user.id, huidig => {
-      if (body.actie === "media") huidig.media = body.media;
-      else if (body.actie === "profiel") huidig[body.sleutel] = body.actief;
+      if (body.actie === "profiel") huidig[body.sleutel] = body.actief;
       else if (body.actie === "verwijder") huidig.voorkeuren = huidig.voorkeuren.filter(regel => regel.id !== body.id);
       else {
         const identiteit = huidig.voorkeuren.find(regel => regel.id === body.regel.id);
@@ -57,7 +55,7 @@ export async function POST(request: Request) {
           regel.id === identiteit.id ? { ...regel, keuze: body.regel.keuze } : regel);
       }
     });
-    return Response.json({ media: geheugen.media ?? standaardMedia, voorkeuren: geheugen.voorkeuren, profiel: voorkeurenprofiel(geheugen) });
+    return Response.json({ voorkeuren: geheugen.voorkeuren, profiel: voorkeurenprofiel(geheugen) });
   } catch {
     return Response.json({ error: "Mailgeheugen kon niet worden bijgewerkt." }, { status: 503 });
   }

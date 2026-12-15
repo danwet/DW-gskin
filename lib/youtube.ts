@@ -1,4 +1,4 @@
-import type { Artikel } from "./nieuwsbronnen";
+import type { Artikel } from "./media";
 
 type Item={id:string;snippet:{title:string;resourceId?:{channelId:string};channelTitle:string};
   contentDetails?:{relatedPlaylists?:{uploads:string};videoId?:string;videoPublishedAt?:string};

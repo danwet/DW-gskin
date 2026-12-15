@@ -12,7 +12,7 @@ import { useApp } from "./AppProvider";
 import { engines, type Engine } from "@/lib/agent/lokaal-vooruitzicht";
 import { YouTubeAccount } from "./YouTube";
 import { SonosInstellingen } from "./Sonos";
-import { BronnenBeheer } from "./Nieuwsbronnen";
+import { XAccounts } from "./XAccounts";
 import { ProfielKeuzes } from "./Voorkeurenprofiel";
 import { MailVoorkeuren } from "./MailGeheugen";
 import { VerwerkteLijst } from "./HandledView";
@@ -79,7 +79,7 @@ type Pagina =
   | { id: "weergave" }
   | { id: "weergave-keuze" }
   | { id: "lokale-engine" }
-  | { id: "nieuwsbronnen" }
+  | { id: "accounts" }
   | { id: "skin-keuze" }
   | { id: "versie-keuze" }
   | { id: "weggewerkt-keuze" }
@@ -201,7 +201,9 @@ export function InstellingenView() {
   const [richting, setRichting] = useState<"vooruit" | "terug">("vooruit");
   const huidig = stapel.length > 0 ? stapel[stapel.length - 1] : null;
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).has("sonos")) setStapel([{ id: "thuis" }]);
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("sonos")) setStapel([{ id: "thuis" }]);
+    else if (params.has("accounts")) setStapel([{ id: "accounts" }]);
   }, []);
 
   useEffect(() => {
@@ -512,7 +514,7 @@ export function InstellingenView() {
     youtube: "YouTube",
     taken: "Google Tasks",
     handtekening: "Handtekening",
-    nieuwsbronnen: "Nieuwsbronnen",
+    accounts: "Accounts",
     weergave: "Weergave",
     "weergave-keuze": "Kleurmodus",
     "versie-keuze": "Gskin-versie",
@@ -680,8 +682,8 @@ export function InstellingenView() {
             </p>
           </Scherm>
         );
-      case "nieuwsbronnen":
-        return <Scherm titel="Nieuwsbronnen" onTerug={terug}><BronnenBeheer/></Scherm>;
+      case "accounts":
+        return <Scherm titel="Accounts" onTerug={terug}><XAccounts/></Scherm>;
       case "thuis":
         return (
           <Scherm titel="Thuis" onTerug={terug}>
@@ -1110,7 +1112,7 @@ export function InstellingenView() {
         <Kaart>
           <MenuRij icoon="user" label="Account" onClick={() => duw({ id: "account" })} />
           <MenuRij icoon="display" label="Weergave" onClick={() => duw({ id: "weergave" })} />
-          <MenuRij icoon="display" label="Nieuwsbronnen" onClick={() => duw({ id: "nieuwsbronnen" })} />
+          <MenuRij icoon="user" label="Accounts" onClick={() => duw({ id: "accounts" })} />
           <MenuRij icoon="display" label="Thuis" onClick={() => duw({ id: "thuis" })} />
           <MenuRij icoon="done" label="Voorkeuren" onClick={() => duw({ id: "voorkeuren" })} />
           <MenuRij icoon="agent" label="Agents" onClick={() => duw({ id: "agents" })} />

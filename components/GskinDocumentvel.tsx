@@ -158,14 +158,15 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
       event.preventDefault();
       sluit(true);
     }
-    function klikBuiten(event: globalThis.MouseEvent) {
+    function klikInPreview(event: globalThis.MouseEvent) {
       const doel = event.target;
-      if (!(doel instanceof Element) || element?.contains(doel) ||
-          doel.closest("[data-gskin-document-bron]") || dialoogOpen()) return;
+      if (!(doel instanceof Element) || !element?.contains(doel) ||
+          dialoogOpen() ||
+          doel.closest("button,a,input,textarea,select,label,summary,[role=button],[contenteditable=true]")) return;
       sluit(false);
     }
     window.addEventListener("keydown", escape, true);
-    window.addEventListener("click", klikBuiten, true);
+    window.addEventListener("click", klikInPreview, true);
     return () => {
       sluitDocument.current = null;
       observer.disconnect();
@@ -174,7 +175,7 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
       window.removeEventListener("resize", volgBestemming);
       window.removeEventListener("scroll", volgBestemming, true);
       window.removeEventListener("keydown", escape, true);
-      window.removeEventListener("click", klikBuiten, true);
+      window.removeEventListener("click", klikInPreview, true);
       animatie.current?.cancel();
     };
   }, [actief, bestemming, document]);

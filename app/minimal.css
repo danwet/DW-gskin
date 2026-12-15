@@ -76,7 +76,7 @@ body:has(.gskin-minimal) .gskin2-document-acties :is(button,a,summary) {
   background:var(--atelier-line);
   pointer-events:none;
 }
-/* Zelfde, maar voor items met de preview rechts (Nieuws/RSS): de haarlijn
+/* Zelfde, maar voor items met de preview rechts (Nieuws): de haarlijn
    stopt vóór de preview i.p.v. eronderdoor te lopen. */
 .gskin-minimal .gskin2-context-inhoud .gskin2-uitklapper:not([data-youtube=true]):has(.gskin2-nieuwskop img) {
   border-bottom:0;

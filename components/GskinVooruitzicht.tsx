@@ -6,8 +6,13 @@ import { Archive, Euro, Pause, Play } from "lucide-react";
 import { leesSpreektekst, spreektekstInvoer } from "@/lib/agent/spreektekst";
 import { GskinBriefingSpraak } from "./GskinBriefingSpraak";
 import { NavIcon } from "./nav-iconen";
-import { BronLijst, FeedKaart } from "./Nieuwsbronnen";
-import { nieuwsDatum, type Artikel } from "@/lib/nieuwsbronnen";
+import { MediaLijst, FeedKaart } from "./MediaLijst";
+import { XTimeline } from "./XTimeline";
+import { XTweetKaart } from "./XTweet";
+import { XTweetPreview } from "./XTweetPreview";
+import { useXBookmarks } from "./useXBookmarks";
+import type { XPost } from "@/lib/x/types";
+import { nieuwsDatum, type Artikel } from "@/lib/media";
 import { broncacheSleutel, schrijfBroncache } from "@/lib/broncache";
 import { ThuisPaneel } from "./ThuisPaneel";
 import { NieuwsKop } from "./NieuwsKop";
@@ -452,10 +457,12 @@ const contextTabs = ["Thuis", "Media", "Nieuws", "Overig"] as const;
 
 type BewaardMedia = { id: string; artikel: Artikel; savedAt: string };
 
-/** Centrale opslag: bewaarde e-mails, video's en nieuwsartikelen per maand. */
-function Bewaard({ items, engine }: { items: MailAssessment[]; engine: Engine }) {
+/** Centrale opslag: bewaarde e-mails, video's, nieuwsartikelen en X-bookmarks per maand. */
+function Bewaard({ items }: { items: MailAssessment[] }) {
   const [media, zetMedia] = useState<BewaardMedia[]>([]);
   const [openMedia, zetOpenMedia] = useState<string | null>(null);
+  const [previewX, zetPreviewX] = useState<XPost | null>(null);
+  const { bookmarks: xBookmarks, wissel: wisselXBookmark } = useXBookmarks();
   useEffect(() => {
     const c = new AbortController();
     fetch("/api/media/bewaard", { cache: "no-store", signal: c.signal })
@@ -472,10 +479,10 @@ function Bewaard({ items, engine }: { items: MailAssessment[]; engine: Engine })
   }
   const emails = items.filter(i => Boolean(i.savedAt))
     .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
-  const groepen = new Map<string, { label: string; emails: MailAssessment[]; media: BewaardMedia[] }>();
+  const groepen = new Map<string, { label: string; emails: MailAssessment[]; media: BewaardMedia[]; tweets: typeof xBookmarks }>();
   const voeg = (sleutel: string, label: string) => {
     let groep = groepen.get(sleutel);
-    if (!groep) { groep = { label, emails: [], media: [] }; groepen.set(sleutel, groep); }
+    if (!groep) { groep = { label, emails: [], media: [], tweets: [] }; groepen.set(sleutel, groep); }
     return groep;
   };
   for (const item of emails) {
@@ -486,16 +493,25 @@ function Bewaard({ items, engine }: { items: MailAssessment[]; engine: Engine })
     const d = new Date(m.artikel.datum);
     voeg(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, d.toLocaleDateString("nl-NL", { month: "long", year: "numeric" })).media.push(m);
   }
+  for (const bookmark of xBookmarks) {
+    const d = new Date(Date.parse(bookmark.tweet.createdAt) || Date.parse(bookmark.savedAt));
+    if (!Number.isFinite(d.getTime())) continue;
+    voeg(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, d.toLocaleDateString("nl-NL", { month: "long", year: "numeric" })).tweets.push(bookmark);
+  }
   const gesorteerd = [...groepen.entries()].sort((a, b) => b[0].localeCompare(a[0]));
-  if (!emails.length && !media.length) return <p>Nog niets bewaard.</p>;
+  const xIds = new Set(xBookmarks.map(bookmark => bookmark.tweet.id));
+  if (!emails.length && !media.length && !xBookmarks.length) return <p>Nog niets bewaard.</p>;
   return <div className="gskin2-bewaard">
     {gesorteerd.map(([sleutel, groep]) => <section key={sleutel} aria-label={groep.label}>
       <h2 className="gskin2-bewaard-maand">{groep.label}</h2>
       {groep.emails.map(item => <Uitklapper key={item.conversationId} item={item} geenIcoon lijnIcoon />)}
-      {groep.media.map(m => <FeedKaart key={m.id} engine={engine} artikel={m.artikel}
+      {groep.media.map(m => <FeedKaart key={m.id} artikel={m.artikel}
         open={openMedia === m.id} wissel={() => zetOpenMedia(vorige => vorige === m.id ? null : m.id)}
-        bewaard opBewaren={() => verwijderMedia(m.id)}/>)}
+        bewaard opBewaren={() => verwijderMedia(m.id)} />)}
+      {groep.tweets.map(bookmark => <XTweetKaart key={`x-${bookmark.tweet.id}`} tweet={bookmark.tweet}
+        bookmarked onBookmark={wisselXBookmark} onOpen={zetPreviewX} />)}
     </section>)}
+    {previewX && <XTweetPreview tweet={previewX} onClose={() => zetPreviewX(null)} bookmarks={xIds} onBookmark={wisselXBookmark} />}
   </div>;
 }
 
@@ -533,6 +549,7 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
   const macApp = typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop");
   const [mediaBezocht, zetMediaBezocht] = useState(false);
   const [bewaardBezocht, zetBewaardBezocht] = useState(false);
+  const [nieuwsOpen, zetNieuwsOpen] = useState<string | null>(null);
   function kiesTab(naam: string) {
     if (naam === tab) return;
     // Bij het verlaten van Media onthouden we in welke modus de video speelde
@@ -544,7 +561,7 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
     zetTab(naam);
   }
   // De volgorde van Media (YouTube/Focus) hoort boven de kolom te zweven,
-  // daarom woont de keuze hier en niet in BronLijst. YouTube is de stand bij de
+  // daarom woont de keuze hier en niet in MediaLijst. YouTube is de stand bij de
   // eerste keer; daarna onthoudt de browser de gekozen volgorde.
   const [modus, zetModus] = useState<Kijkmodus>(() => {
     try { return localStorage.getItem("gskin2-youtube-modus") === "focus" ? "focus" : "standaard"; }
@@ -657,14 +674,19 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
         {/* Laat de lijst (en het videoframe) gemonteerd tijdens tabwissels, zodat
             er geen herlading is en een spelende video gewoon doorspeelt. */}
         {(tab === "Media" || mediaBezocht) && <div hidden={tab !== "Media"}>
-          <BronLijst engine={settings.lokaleEngine} key={account?.email} tab="Media" nieuws={nieuws} modus={modus}
-            kaart={(item,open,wissel)=><Uitklapper item={item} nieuws inline={{open,wissel}} />} />
+          <MediaLijst key={account?.email} modus={modus} />
         </div>}
-        {tab === "Nieuws" && <BronLijst engine={settings.lokaleEngine} key={account?.email} tab="Nieuws" nieuws={nieuws} modus={modus}
-          kaart={(item,open,wissel)=><Uitklapper item={item} nieuws inline={{open,wissel}} />}/>}
+        {tab === "Nieuws" && <div className="gskin-x-nieuws">
+          <XTimeline key={account?.email} />
+          {nieuws.length > 0 && <section className="gskin-x-nieuwsbrieven" aria-label="Nieuwsbrieven">
+            <h3 className="gskin2-sectiekop">Nieuwsbrieven</h3>
+            {nieuws.map(item => <Uitklapper key={item.conversationId} item={item} nieuws
+              inline={{ open: nieuwsOpen === item.conversationId, wissel: () => zetNieuwsOpen(vorig => vorig === item.conversationId ? null : item.conversationId) }} />)}
+          </section>}
+        </div>}
         {tab === "Overig" && <Overig items={items} elders={elders} klok={klok} />}
         {(tab === "Bewaard" || bewaardBezocht) && <div hidden={tab !== "Bewaard"}>
-          <Bewaard items={items} engine={settings.lokaleEngine} />
+          <Bewaard items={items} />
         </div>}
         {tab === "Declareren" && <Declareren items={declareItems} />}
       </div>

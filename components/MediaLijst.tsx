@@ -1,0 +1,311 @@
+"use client";
+
+import { useEffect, useState, useRef } from "react";
+import { Check, Link2, RefreshCw } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
+import { useApp } from "./AppProvider";
+import { Video } from "./YouTube";
+import { berichtId, nieuwsDatum, type Artikel } from "@/lib/media";
+import { netteTitel } from "@/lib/schrijfregel";
+import { kopieerTekst } from "@/lib/klembord";
+import { gebruikAfspelendeVideo, gebruikVideoStatus } from "@/lib/video-status";
+import { ArtikelLijnIcoon } from "./gskin-lijn-iconen";
+import { broncacheDuur, broncacheSleutel, leesBroncache, leesNieuwsGeschiedenis, onthoudGelezenNieuws, schrijfBroncache } from "@/lib/broncache";
+import { recenteFocus, type Kijkmodus } from "@/lib/youtube-leren";
+import { kijkgedragBijgewerkt, leesBekekenVideos, leesKijkmomenten, onthoudKijkmomenten, youtubeBerichtId } from "@/lib/youtube-historie";
+
+function KopieerLink({ url }: { url: string }) {
+  const [stand, zetStand] = useState<"" | "gekopieerd" | "fout">("");
+  useEffect(() => {
+    if (!stand) return;
+    const timer = window.setTimeout(() => zetStand(""), 2200);
+    return () => window.clearTimeout(timer);
+  }, [stand]);
+  const label = stand === "gekopieerd" ? "Link gekopieerd" : "Link kopiëren";
+  const Icoon = stand === "gekopieerd" ? Check : Link2;
+  return <>
+    <button type="button" className="focus-ring grid size-8 shrink-0 place-items-center rounded-full"
+      aria-label={label} title={label} onClick={async () => {
+        try { await kopieerTekst(url); zetStand("gekopieerd"); }
+        catch { zetStand("fout"); }
+      }}>
+      <Icoon size={16} aria-hidden />
+    </button>
+    <span role="status" className={stand === "fout" ? "text-xs" : "sr-only"}>
+      {stand === "fout" ? "Link kopiëren mislukt." : stand === "gekopieerd" ? "Link gekopieerd." : ""}
+    </span>
+  </>;
+}
+
+function FeedInhoud({ artikel: a, bewaard, opBewaren }: {
+  artikel: Artikel;
+  bewaard?: boolean;
+  opBewaren?: (status: boolean) => void | Promise<boolean | void>;
+}) {
+  const [opgeslagen, zetOpgeslagen] = useState<boolean | undefined>();
+  const isBewaard = opgeslagen ?? bewaard;
+  const bewaarknop = opBewaren && <button type="button" className="focus-ring text-sm font-medium"
+    onClick={async () => {
+      const nieuw = await opBewaren(Boolean(isBewaard));
+      if (typeof nieuw === "boolean") zetOpgeslagen(nieuw);
+    }} aria-pressed={isBewaard}>{isBewaard ? "Bewaard ✓" : "Bewaren"}</button>;
+  const url = a.link || (a.youtube ? `https://www.youtube.com/watch?v=${encodeURIComponent(a.youtube)}` : a.media);
+  const acties = (url || bewaarknop) && <div className="inline-flex items-center gap-2">
+    {url && <KopieerLink url={url} />}
+    {bewaarknop}
+  </div>;
+  if (a.youtube) return <Video id={a.youtube} titel={a.titel} kanaal={a.bron} datum={a.datum} bewaaractie={acties} />;
+  return <>
+    {a.tekst && <div className="gskin2-artikel"><p style={{ whiteSpace: "pre-wrap" }}>{a.tekst}</p></div>}
+    {a.media && (a.soort === "audio" ? <audio className="w-full" controls preload="none" src={a.media} /> : <video className="w-full" controls playsInline preload="none" src={a.media} />)}
+    {acties}
+  </>;
+}
+
+export function FeedKaart({ artikel: a, open, wissel, bewaard, opBewaren }: {
+  artikel: Artikel; open: boolean; wissel: () => void; bewaard?: boolean;
+  opBewaren?: (status: boolean) => void | Promise<boolean | void>;
+}) {
+  const [beeld, zetBeeld] = useState(a.foto || a.logo);
+  const geopend = useRef(false);
+  if (open) geopend.current = true;
+  const titel = netteTitel(a.titel, { van: a.bron }, { altijdTitelstijl: true });
+  const videoStatus = gebruikVideoStatus();
+  const videoActief = !!a.youtube && a.youtube === videoStatus.id;
+  return <div className="gskin2-uitklapper" data-open={open} data-youtube={Boolean(a.youtube)}>
+    <button className="gskin2-actie focus-ring" aria-expanded={open} onClick={wissel}>
+      <span className="gskin2-nieuwskop"><span className="gskin2-nieuwstekst">
+        <small><ArtikelLijnIcoon youtube={a.youtube} speelt={videoActief && videoStatus.speelt} />{a.bron}{nieuwsDatum(a.datum)}</small>
+        <span>{titel}</span>
+      </span>{beeld && <img alt="" src={beeld} data-logo={beeld === a.logo} loading="lazy" referrerPolicy="no-referrer" onError={() => zetBeeld(beeld === a.logo ? undefined : a.logo)} />}</span>
+    </button>
+    {a.youtube
+      ? geopend.current && <motion.div initial={false} animate={{ height: open ? "auto" : 0 }} transition={{ duration: .24 }} style={{ overflow: "hidden" }}>
+          <div className="m-2 mt-0 space-y-3 rounded-lg bg-[var(--atelier-paper)] p-4 text-sm leading-relaxed">
+            <FeedInhoud artikel={a} bewaard={bewaard} opBewaren={opBewaren} />
+          </div>
+        </motion.div>
+      : <AnimatePresence initial={false}>{open && <motion.div initial={{ height: 0 }} animate={{ height: "auto" }} exit={{ height: 0 }} transition={{ duration: .24 }} style={{ overflow: "hidden" }}>
+          <div className="m-2 mt-0 space-y-3 rounded-lg bg-[var(--atelier-paper)] p-4 text-sm leading-relaxed">
+            <FeedInhoud artikel={a} bewaard={bewaard} opBewaren={opBewaren} />
+          </div>
+        </motion.div>}</AnimatePresence>}
+  </div>;
+}
+
+export function MediaLijst({ modus }: { modus: Kijkmodus }) {
+  const { account } = useApp();
+  const email = account?.email;
+  const sleutel = broncacheSleutel("Media", email, modus);
+  const leesSleutel = broncacheSleutel("Media", email);
+  const [artikelen, zet] = useState<Artikel[]>(() => leesBroncache(sleutel)?.items ?? []);
+  const inhoud = useRef(artikelen);
+  const spelendId = gebruikAfspelendeVideo();
+  const spelendArtikel = useRef<Artikel | undefined>(undefined);
+  useEffect(() => {
+    const actueel = artikelen.find(a => a.youtube && a.youtube === spelendId);
+    if (actueel) spelendArtikel.current = actueel;
+    else if (spelendArtikel.current?.youtube !== spelendId) spelendArtikel.current = undefined;
+  }, [spelendId, artikelen]);
+  const zichtbareSleutel = useRef(sleutel);
+  const [fout, meld] = useState("");
+  const [laden, start] = useState(true);
+  const [eerderGekeken, zetEerderGekeken] = useState<Set<string>>(new Set());
+  const [bekeken, zetBekeken] = useState<Set<string>>(() => leesNieuwsGeschiedenis(leesSleutel));
+  const sessieBekeken = useRef(new Set(bekeken));
+  const [kijkmomenten, zetKijkmomenten] = useState(() => leesKijkmomenten(email));
+  const [bekekenVideos, zetBekekenVideos] = useState(() => leesBekekenVideos(email));
+
+  useEffect(() => {
+    if (!email) return;
+    const c = new AbortController();
+    const lees = () => {
+      zetKijkmomenten(leesKijkmomenten(email));
+      zetBekekenVideos(leesBekekenVideos(email));
+    };
+    const haal = () => void fetch("/api/youtube/kijkgedrag", { cache: "no-store", signal: c.signal })
+      .then(r => r.ok ? r.json() : null)
+      .then(profiel => {
+        if (!profiel || c.signal.aborted) return;
+        onthoudKijkmomenten(email, profiel.recent ?? [], Object.keys(profiel.gekeken ?? {}));
+        lees();
+      }).catch(() => undefined);
+    const lokaal = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === email) lees();
+    };
+    window.addEventListener(kijkgedragBijgewerkt, lokaal);
+    window.addEventListener("focus", haal);
+    haal();
+    return () => {
+      c.abort();
+      window.removeEventListener(kijkgedragBijgewerkt, lokaal);
+      window.removeEventListener("focus", haal);
+    };
+  }, [email]);
+
+  const [bewaard, zetBewaard] = useState<Set<string>>(new Set());
+  async function wisselBewaard(a: Artikel, lokaalBewaard?: boolean) {
+    const id = berichtId(a);
+    const isBewaard = lokaalBewaard ?? bewaard.has(id);
+    const antwoord = await fetch("/api/media/bewaard", {
+      method: isBewaard ? "DELETE" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, artikel: a }),
+    }).catch(() => null);
+    if (!antwoord?.ok) return;
+    zetBewaard(huidig => {
+      const nieuw = new Set(huidig);
+      if (isBewaard) nieuw.delete(id); else nieuw.add(id);
+      return nieuw;
+    });
+    return !isBewaard;
+  }
+
+  useEffect(() => {
+    const c = new AbortController();
+    fetch("/api/media/gekeken", { cache: "no-store", signal: c.signal })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => {
+        if (c.signal.aborted || !Array.isArray(d?.ids)) return;
+        onthoudGelezenNieuws(leesSleutel, d.ids);
+        zetEerderGekeken(vorig => new Set([...vorig, ...d.ids]));
+      })
+      .catch(() => undefined);
+    fetch("/api/media/bewaard", { cache: "no-store", signal: c.signal })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (!c.signal.aborted && Array.isArray(d?.items)) zetBewaard(new Set(d.items.map((it: { id: string }) => it.id))); })
+      .catch(() => undefined);
+    return () => c.abort();
+  }, [leesSleutel, account?.email]);
+
+  const [versie, ververs] = useState(0);
+  useEffect(() => {
+    const c = new AbortController();
+    const cache = leesBroncache(sleutel);
+    const gewisseld = zichtbareSleutel.current !== sleutel;
+    if (gewisseld) {
+      zichtbareSleutel.current = sleutel;
+      if (cache) { inhoud.current = cache.items; zet(cache.items); }
+    }
+    const resterend = cache ? broncacheDuur - (Date.now() - cache.bijgewerkt) : 0;
+    if ((versie === 0 || gewisseld) && cache?.versie === 3 && resterend > 0) {
+      schrijfBroncache(sleutel, cache);
+      start(false);
+      const timer = window.setTimeout(() => ververs(v => v + 1), resterend);
+      return () => { c.abort(); window.clearTimeout(timer); };
+    }
+    let timer: number | undefined;
+    function publiceer(items: Artikel[]) {
+      if (c.signal.aborted) return;
+      inhoud.current = items;
+      zet(items);
+      schrijfBroncache(sleutel, { versie: 3, config: "", items, bijgewerkt: Date.now() });
+    }
+    async function laad() {
+      start(true);
+      meld("");
+      const r = await fetch("/api/youtube?videos=1&modus=" + modus, { signal: c.signal, cache: "no-store" });
+      const data = await r.json();
+      if (!r.ok) { if (!c.signal.aborted) meld(data.error || "YouTube niet bereikbaar."); return; }
+      publiceer(data);
+    }
+    void laad().catch(() => { if (!c.signal.aborted) meld("Video’s niet beschikbaar."); }).finally(() => {
+      if (c.signal.aborted) return;
+      start(false);
+      timer = window.setTimeout(() => ververs(v => v + 1), broncacheDuur);
+    });
+    return () => { c.abort(); window.clearTimeout(timer); };
+  }, [versie, sleutel, modus, account?.email]);
+
+  const [actief, kies] = useState("");
+  const stap = 15;
+  const [aantal, toon] = useState(stap);
+  const lijst = useRef<HTMLUListElement>(null);
+  const volgKop = useRef<ResizeObserver | null>(null);
+  const volglijst = useRef<{ modus: Kijkmodus; ids: string[] } | null>(null);
+  useEffect(() => () => volgKop.current?.disconnect(), []);
+
+  const deelsBekeken = kijkmomenten.filter(kijk => !kijk.volledig && Date.now() - kijk.tijd < 86_400_000);
+  const hervat = new Set(deelsBekeken.map(kijk => youtubeBerichtId(kijk.videoId)));
+  const catalogus = new Map(artikelen.map(a => [berichtId(a), a]));
+  const huidig = spelendArtikel.current;
+  if (huidig && huidig.youtube === spelendId) catalogus.set(berichtId(huidig), huidig);
+  for (const kijk of deelsBekeken) {
+    const link = youtubeBerichtId(kijk.videoId);
+    if (!catalogus.has(link)) {
+      catalogus.set(link, {
+        youtube: kijk.videoId, titel: kijk.titel, bron: kijk.kanaal, datum: kijk.datum ?? 0, tekst: "",
+        link, foto: `https://i.ytimg.com/vi/${kijk.videoId}/mqdefault.jpg`,
+      });
+    }
+  }
+  const kandidaten = [...catalogus.values()];
+  const feedIds = new Set(catalogus.keys());
+
+  function markeerBekeken(id: string) {
+    if (sessieBekeken.current.has(id)) return;
+    sessieBekeken.current.add(id);
+    onthoudGelezenNieuws(leesSleutel, [id]);
+    zetBekeken(huidig => new Set(huidig).add(id));
+    void fetch("/api/media/gekeken", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }), keepalive: true,
+    }).catch(() => undefined);
+  }
+
+  function wissel(id: string) {
+    if (!actief || volglijst.current?.modus !== modus) {
+      volglijst.current = { modus, ids: geordend.map(berichtId) };
+    }
+    volgKop.current?.disconnect();
+    const kop = lijst.current?.querySelector<HTMLElement>('[data-bericht="' + CSS.escape(id) + '"]');
+    const eerder = lijst.current?.querySelector<HTMLElement>('[aria-expanded="true"]')?.closest("li");
+    const vlak = lijst.current?.parentElement;
+    kies(id === actief ? "" : id);
+    if (!kop || !vlak || id === actief) return;
+    const uitlijnen = () => {
+      vlak.scrollTop += kop.getBoundingClientRect().top - vlak.getBoundingClientRect().top;
+    };
+    if (eerder && (eerder.compareDocumentPosition(kop) & Node.DOCUMENT_POSITION_FOLLOWING)) {
+      const observer = new ResizeObserver(() => {
+        uitlijnen();
+        if ((eerder.querySelector(".gskin2-actie + div")?.getBoundingClientRect().height ?? 0) < 1) observer.disconnect();
+      });
+      volgKop.current = observer;
+      observer.observe(eerder);
+    }
+    requestAnimationFrame(uitlijnen);
+  }
+
+  const isBekeken = (id: string) => bekeken.has(id) || eerderGekeken.has(id);
+  const gezieneVideoIds = new Set([...bekekenVideos, ...kandidaten.flatMap(a => a.youtube && isBekeken(berichtId(a)) ? [a.youtube] : [])]);
+  const geordend = recenteFocus(kandidaten, modus === "focus" ? kijkmomenten : [], gezieneVideoIds);
+  const posities = new Map(volglijst.current?.ids.map((id, i) => [id, i]));
+  const mediaVolgorde = actief && volglijst.current?.modus === modus
+    ? [...geordend].sort((a, b) => (posities.get(berichtId(a)) ?? Infinity) - (posities.get(berichtId(b)) ?? Infinity))
+    : geordend;
+  const gedimVideos = new Set([...bekekenVideos].map(youtubeBerichtId));
+  const rijen = mediaVolgorde.map(a => {
+    const id = berichtId(a);
+    return [id, <FeedKaart key={id} artikel={a} open={actief === id} wissel={() => wissel(id)}
+      bewaard={bewaard.has(id)} opBewaren={status => wisselBewaard(a, status)} />] as const;
+  });
+  const getoond = rijen.filter(([id], i) =>
+    i < aantal || hervat.has(id) || catalogus.get(id)?.youtube === spelendId);
+
+  return <>
+    <ul ref={lijst}><AnimatePresence initial={false}>
+      {getoond.map(([id, r], i) => <motion.li data-bericht={id} key={id}
+        className={feedIds.has(id) && (isBekeken(id) || gedimVideos.has(id)) ? "is-bekeken" : undefined}
+        initial={i < 6 ? { opacity: 0, y: -18, height: 0 } : false}
+        animate={{ opacity: 1, y: 0, height: "auto" }} transition={{ duration: .28, delay: Math.min(i, 5) * .035 }}
+        style={{ overflow: "clip" }}>{r}</motion.li>)}
+    </AnimatePresence></ul>
+    {getoond.length < rijen.length && <button className="focus-ring py-2 text-sm font-medium" onClick={() => toon(aantal + stap)}>Meer berichten tonen</button>}
+    {!laden && !fout && !rijen.length && <p>Geen video’s beschikbaar. Kies YouTube-kanalen via Instellingen → Account → YouTube.</p>}
+    {fout && <p role="status">{fout}</p>}
+    <button type="button" className="focus-ring flex items-center gap-2 py-2 text-sm" disabled={laden} onClick={() => ververs(versie + 1)}>
+      <RefreshCw size={14} />{laden ? "Video’s ophalen…" : "Vernieuwen"}
+    </button>
+  </>;
+}

@@ -1,6 +1,7 @@
 import type { MailAssessment } from "./types";
 import { meldtMislukteBetaling } from "./mail-voorkeur";
 import { dedupeInvoices, factuurSleutel } from "./factuur-samenvoegen";
+import { invoiceTier } from "./invoice-tier";
 
 type Incassogegevens = {
   datum: string;
@@ -26,6 +27,21 @@ const MAANDEN = [
   "januari", "februari", "maart", "april", "mei", "juni",
   "juli", "augustus", "september", "oktober", "november", "december",
 ];
+
+/**
+ * Herkent een factuur/afrekening zelf: factuurnummer, factuurdatum, een
+ * maandfactuur of een rekening die klaarstaat. Zo'n mail blijft een te betalen
+ * factuur, ook als er in staat dat het bedrag automatisch wordt geïncasseerd.
+ */
+export function isFactuurmail(tekst: string): boolean {
+  if (!tekst) return false;
+  return new RegExp([
+    String.raw`factuurnummer|factuurdatum|notanummer|maandfactuur|maandafrekening|termijnfactuur`,
+    String.raw`\bfactuur\b\s*[:#-]?\s*[A-Z0-9][A-Z0-9./-]{2,}`,
+    String.raw`\bfactuur\b[^.\n]{0,80}\b(?:staat\s+klaar|is\s+beschikbaar|bijgevoegd|in\s+de\s+bijlage|te\s+betalen|nummer|nr\.?)\b`,
+    String.raw`\b(?:je|uw)\s+(?:maand)?rekening\b[^.\n]{0,100}\b(?:bedraagt|is\s+bijgevoegd|toegevoegd|staat\s+klaar)\b`,
+  ].join("|"), "i").test(tekst);
+}
 
 /**
  * Herkent een automatische incasso: het bedrag wordt vanzelf afgeschreven, dus
@@ -59,13 +75,48 @@ export function incassoDatumUitMail(tekst: string): string | null {
 }
 
 
+function betaalActie(amount?: number | null, currency?: string): string {
+  if (amount == null || !Number.isFinite(amount)) return "Betaal factuur";
+  const code = (currency ?? "").toUpperCase();
+  const symbool = code === "USD" ? "$" : code === "GBP" ? "£" : "€";
+  const bedrag = amount.toFixed(2).replace(".", ",");
+  return `Betaal ${symbool}\u00A0${bedrag}`;
+}
+
 /**
- * Herstelt een automatische incasso die het model als betaalfactuur zag: het
- * wordt "waiting" met "Incasso", zonder betaaldatum. De incassodatum blijft
- * bewaard zodat de tijdlijn en Bestellingen hem kunnen tonen.
+ * Houdt facturen en incasso's gescheiden. Een factuur/afrekening blijft een te
+ * betalen factuur, ook als de mail meldt dat het bedrag automatisch wordt
+ * geïncasseerd. Een zuivere incasso-opdracht of -melding wordt "waiting" met
+ * "Incasso", zonder betaaldatum; de incassodatum blijft bewaard voor de
+ * tijdlijn en Bestellingen.
  */
 export function normaliseerIncasso(item: MailAssessment): MailAssessment {
   const bron = [item.invoice?.paymentAdvice ?? "", item.nextAction ?? "", item.subject ?? ""].join("\n");
+  const factuurBron = [
+    item.subject ?? "",
+    item.shortSubject ?? "",
+    item.invoice?.paymentAdvice ?? "",
+    item.invoice?.invoiceNumber ?? "",
+    ...(item.invoice?.lines?.map(regel => regel.description) ?? []),
+  ].join("\n");
+  if (isFactuurmail(factuurBron)) {
+    if (!item.incasso) return item;
+    const betaald = Boolean(item.paidAt || item.invoice?.paymentStatus === "paid_confirmed" || item.payment);
+    const autoGearchiveerd = !item.handledByUser && !item.handledAt && Boolean(item.archivedAt);
+    return {
+      ...item,
+      incasso: undefined,
+      incassoDate: undefined,
+      category: item.category ?? "invoice",
+      classification: betaald ? "info" : "action_needed",
+      nextAction: betaald ? "Geen actie" : betaalActie(item.invoice?.amount, item.invoice?.currency),
+      priorityReason: betaald ? item.priorityReason || "Betaling bevestigd" : "Openstaande factuur",
+      tier: betaald ? "hoeft_niet" : invoiceTier(item.invoice) ?? "moet",
+      deadline: betaald ? undefined : item.invoice?.dueDate ?? item.deadline,
+      deadlineIsEstimate: undefined,
+      archivedAt: !betaald && autoGearchiveerd ? undefined : item.archivedAt,
+    };
+  }
   if (!meldtIncasso(bron)) return item;
   const datum = item.incassoDate ?? incassoDatum(bron) ?? item.invoice?.dueDate ?? undefined;
   return {

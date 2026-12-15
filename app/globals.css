@@ -2809,40 +2809,59 @@ button.menubalk-tab {
     grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);
     gap:var(--gskin2-kolomgap,clamp(20px,2.4vw,48px));
   }
-  .gskin2-context-vak {display:flex;flex-direction:column;min-width:0;min-height:0}
+  .gskin2-context-vak {display:flex;flex-direction:column;min-width:0;min-height:0;position:relative}
   .gskin2-context {display:flex;flex-direction:column;min-height:0;position:relative}
   /* Linkerkolom wegklappen: de kolom schuift als het mailpaneel naar links weg
      (.2s linear) terwijl de middenkolom links uitrekt over de vrijgekomen
      breedte (negatieve marge op de gemeten kolombreedte + kolomgap). */
   .gskin2-columns .gskin2-context-vak {transition:transform .2s linear,visibility 0s 0s}
-  .gskin2-columns[data-links-weg="true"] .gskin2-context-vak {transform:translateX(-100%);visibility:hidden;transition:transform .2s linear,visibility 0s .2s}
+  .gskin2-columns[data-links-weg="true"] .gskin2-context-vak {
+    position:relative;z-index:30;transform:translateX(-100%);visibility:hidden;
+    transition:transform .2s linear,visibility 0s .2s
+  }
   /* Zweven in de linkermarge bij een weggeklapte kolom: de kolom schuift
      over de Vooruitblik heen zolang de muis erop staat; de middenkolom
      blijft ingeklapt liggen. Pas bij een klik op de pin klapt hij echt open. */
   .gskin2-columns[data-links-weg="true"][data-links-peek="true"] .gskin2-context-vak {
-    position:relative;transform:none;visibility:visible;z-index:30;
-    transition:transform .2s linear,visibility 0s 0s
+    transform:none;visibility:visible;transition:transform .2s linear,visibility 0s 0s
+  }
+  /* Tijdens het openklappen via de pin blijft de overlay-achtergrond nog heel
+     even staan terwijl Vooruitblik terugschuift. */
+  .gskin2-columns[data-links-overgang="true"] .gskin2-context-vak {
+    position:relative;z-index:30;visibility:visible
   }
   /* De tabs houden een transparante achtergrond zodat het DW-watermerk
      erachter zichtbaar blijft; de achtergrond en de schaduw naar rechts
-     beginnen pas onder de horizontale lijn. */
-  .gskin2-columns[data-links-weg="true"][data-links-peek="true"] .gskin2-context-vak::before {
-    content:"";position:absolute;left:0;right:-25px;top:calc(var(--gskin2-tabhoogte) - 1px);bottom:0;
+     beginnen pas onder de horizontale lijn. Blijven ook tijdens het
+     terugschuiven aanwezig zodat de inhoud er niet doorheen schijnt. */
+  .gskin2-columns[data-links-weg="true"] .gskin2-context-vak::before,
+  .gskin2-columns[data-links-overgang="true"] .gskin2-context-vak::before {
+    content:"";position:absolute;left:0;right:-25px;top:calc(var(--gskin2-tabhoogte) - 1px);
+    height:calc(var(--gskin2-context-streep,100%) - var(--gskin2-tabhoogte) + 1px);
     background:var(--page);pointer-events:none;z-index:-1
   }
-  .gskin2-columns[data-links-weg="true"][data-links-peek="true"] .gskin2-context-vak::after {
-    content:"";position:absolute;left:calc(100% + 25px);top:calc(var(--gskin2-tabhoogte) - 1px);bottom:0;width:32px;
+  .gskin2-columns[data-links-weg="true"] .gskin2-context-vak::after,
+  .gskin2-columns[data-links-overgang="true"] .gskin2-context-vak::after {
+    content:"";position:absolute;left:calc(100% + 25px);top:calc(var(--gskin2-tabhoogte) - 1px);
+    height:calc(var(--gskin2-context-streep,100%) - var(--gskin2-tabhoogte) + 1px);width:32px;
     background:linear-gradient(to right,rgba(24,24,26,.16),rgba(24,24,26,.07) 35%,rgba(24,24,26,.02) 70%,transparent);
     pointer-events:none;z-index:-1
   }
-  .dark .gskin2-columns[data-links-weg="true"][data-links-peek="true"] .gskin2-context-vak::after {
+  .dark .gskin2-columns[data-links-weg="true"] .gskin2-context-vak::after,
+  .dark .gskin2-columns[data-links-overgang="true"] .gskin2-context-vak::after {
     background:linear-gradient(to right,rgba(0,0,0,.45),rgba(0,0,0,.2) 40%,transparent)
   }
-  .gskin2-columns[data-links-weg="true"][data-links-peek="true"] .gskin2-midden-kop h2 {opacity:0}
+  /* Tijdens het terugglijden van het floating panel blijft de kop met het
+     streepje eronder nog even weg tot het paneel helemaal dicht is. */
+  .gskin2-columns[data-links-weg="true"] .gskin2-midden-kop h2 {transition:opacity .2s .2s}
+  .gskin2-columns[data-links-weg="true"][data-links-peek="true"] .gskin2-midden-kop h2,
+  .gskin2-columns[data-links-overgang="true"] .gskin2-midden-kop h2 {opacity:0;transition:opacity 0s}
   /* De horizontale lijn onder de tabs en de tijdlijnlijn aan de onderkant
      van de lijst blijven boven de zwevende kolom zichtbaar. */
-  .gskin2-columns[data-links-weg="true"][data-links-peek="true"] .atelier-focus-agendalijn {z-index:31}
-  .gskin2-dashboard:has(.gskin2-columns[data-links-peek="true"]) > .tijdlijn-lijn {z-index:32}
+  .gskin2-columns[data-links-weg="true"][data-links-peek="true"] .atelier-focus-agendalijn,
+  .gskin2-columns[data-links-overgang="true"] .atelier-focus-agendalijn {z-index:31}
+  .gskin2-dashboard:has(.gskin2-columns[data-links-peek="true"]) > .tijdlijn-lijn,
+  .gskin2-dashboard:has(.gskin2-columns[data-links-overgang="true"]) > .tijdlijn-lijn {z-index:32}
   .gskin2-columns .gskin2-midden {width:auto;transition:margin-left .2s linear}
   .gskin2-columns .gskin2-inbox-venster {transition:left .2s linear}
   /* In opgerekte modus blijft het mailpaneel even breed en rechts uitgelijnd
@@ -2865,6 +2884,14 @@ button.menubalk-tab {
   }
   .gskin2-pin:hover {color:var(--atelier-accent);background:color-mix(in srgb,var(--atelier-accent) 10%,transparent)}
   .gskin2-pin[aria-pressed="true"] {color:var(--atelier-accent)}
+  /* De pin naast Vooruitblik wijkt zolang het floating panel (of de terug-
+     animatie) onderweg is; de pin naast Thuis schuift met de kolom mee. */
+  .gskin2-pin.gskin2-pin--rust {opacity:0;visibility:hidden;
+    transition:color .15s ease,background-color .15s ease,opacity 0s,visibility 0s}
+  .gskin2-columns[data-links-weg="true"]:not([data-links-peek="true"]):not([data-links-overgang="true"]) .gskin2-pin.gskin2-pin--rust {
+    opacity:1;visibility:visible;
+    transition:color .15s ease,background-color .15s ease,opacity .12s ease .22s,visibility 0s .22s
+  }
   .gskin2-columns {--gskin2-tabhoogte:44px;--gskin2-kolomgap:clamp(20px,2.4vw,48px)}
   /* Gskin 2.0: 20px meer lucht tussen de selectortabs en de eerste kaart.
      Dezelfde variabele voedt de spacers en plakkende koppen, dus de
@@ -2890,7 +2917,7 @@ button.menubalk-tab {
   .gskin2-context-tabs {margin:0;border-bottom:1px solid transparent;gap:clamp(12px,2vw,32px);flex:none;
     height:var(--gskin2-tabhoogte);align-items:stretch}
   .gskin2-context-tabs button {position:relative;z-index:1}
-  .gskin2-context-tabs .gskin2-context-tab-icoon {display:grid;place-items:center;color:var(--atelier-muted);transform:translateY(-2px)}
+  .gskin2-context-tabs .gskin2-context-tab-icoon {display:grid;place-items:center;color:var(--atelier-muted);transform:translateY(0)}
   .gskin2-context-tabs .gskin2-context-tab-icoon[aria-pressed=true] {color:var(--atelier-accent)}
   .gskin2-context-inhoud,.gskin2-vooruitzicht {min-height:0;overflow:auto;overscroll-behavior:contain}
   .gskin2-vooruitzicht {padding-top:39px}
@@ -3130,6 +3157,10 @@ button.menubalk-tab {
     .komend {padding-block:8px 12px}
   }
   .tijdlijn-lijn {position:fixed;inset:0;width:100%;height:100%;z-index:20;pointer-events:none}
+  .tijdlijn-stippen {opacity:0}
+  .tijdlijn-stip {fill:var(--atelier-accent)}
+  .tijdlijn-stip[data-verstreken="true"] {fill:var(--danger)}
+  .gskin2-dashboard:has(.gskin2-columns[data-links-weg="true"][data-links-peek="true"]) > .tijdlijn-lijn .tijdlijn-stippen {opacity:1}
   .komend[data-mail-open=true] {filter:blur(4px)}
   .komend>header {display:flex;align-items:center;justify-content:space-between}
   /* De titel "Wat in het vat zit." is verborgen, maar houdt zijn ruimte zodat
@@ -3258,3 +3289,99 @@ button.menubalk-tab {
 .atelier-gesprek {margin-block:14px;color:var(--ink)}
 .atelier-gesprek > summary {cursor:pointer;font-size:13px;font-weight:600}
 .atelier-gesprek > .atelier-mail {margin-top:10px;overflow-wrap:anywhere}
+
+/* ---------------------------------------------------------------------------
+   X (Twitter) Following Timeline via Socialit
+   --------------------------------------------------------------------------- */
+.gskin-x {display:flex;flex-direction:column;gap:10px;min-width:0}
+.gskin-x-nieuws {display:flex;flex-direction:column;gap:10px;min-width:0}
+.gskin-x-nieuwsbrieven {margin-top:18px;padding-top:4px;border-top:1px solid var(--atelier-line,var(--line))}
+.gskin-x-balk {display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.gskin-x-merk {display:inline-flex;align-items:center;gap:6px;font:600 12px/1.3 var(--font-geist),"Avenir Next","Segoe UI",sans-serif;letter-spacing:.02em;color:var(--atelier-accent,var(--blue))}
+.gskin-x-bijgewerkt {flex:1;min-width:0;font-size:11px;color:var(--atelier-muted,var(--muted));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gskin-x-lijst {list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.gskin-x-lijst>li {min-width:0}
+.gskin-x-kaart {margin-bottom:0;padding:0;border:1px solid var(--atelier-line,var(--line));border-radius:12px;background:var(--atelier-paper,var(--card,#fff));color:var(--ink);overflow:hidden;overflow-wrap:anywhere}
+.gskin-x-kaart[data-open="true"] {border-color:var(--atelier-line,var(--line));background:var(--atelier-paper,var(--card,#fff))}
+.gskin-x-open {display:block;padding:12px 14px 8px;cursor:pointer;text-align:left}
+.gskin-x-open:focus-visible {outline:2px solid var(--blue);outline-offset:-2px;border-radius:10px}
+.gskin-x-repost {display:inline-flex;align-items:center;gap:5px;margin:8px 14px 0;font:600 11px/1.3 var(--font-geist),"Avenir Next","Segoe UI",sans-serif;color:var(--atelier-muted,var(--muted));text-transform:uppercase;letter-spacing:.05em}
+.gskin-x-kop {display:flex;align-items:center;gap:10px;min-width:0}
+.gskin-x-kop.is-compact {gap:8px}
+.gskin-x-avatar {display:grid;place-items:center;flex:none;overflow:hidden;border-radius:50%;background:var(--glass-bg-soft,var(--atelier-line,var(--line)));color:var(--atelier-muted,var(--muted))}
+.gskin-x-avatar img {display:block;width:100%;height:100%;object-fit:cover}
+.gskin-x-auteur {display:flex;flex-direction:column;min-width:0;flex:1;line-height:1.25}
+.gskin-x-auteur strong {font-size:14px;font-weight:650;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gskin-x-auteur span {font-size:12px;color:var(--atelier-muted,var(--muted));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gskin-x-open-x {display:grid;place-items:center;flex:none;width:26px;height:26px;border-radius:999px;color:var(--atelier-muted,var(--muted));text-decoration:none}
+.gskin-x-open-x:hover {color:var(--ink);background:color-mix(in srgb,var(--ink) 7%,transparent)}
+.gskin-x-tekst {margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14.5px;line-height:1.5;color:var(--ink)}
+.gskin-x-tekst a {color:var(--atelier-accent,var(--blue));text-decoration:none}
+.gskin-x-tekst a:hover {text-decoration:underline}
+.gskin-x-media {display:grid;gap:4px;margin-top:10px;border-radius:10px;overflow:hidden}
+.gskin-x-media--1 {grid-template-columns:1fr}
+.gskin-x-media--2 {grid-template-columns:1fr 1fr}
+.gskin-x-media--3,.gskin-x-media--4 {grid-template-columns:1fr 1fr}
+.gskin-x-media-item {display:block;position:relative;overflow:hidden;border-radius:8px;background:color-mix(in srgb,var(--ink) 6%,transparent);min-width:0}
+.gskin-x-media-item img {display:block;width:100%;height:auto;max-height:460px;object-fit:cover}
+.gskin-x-media-item video {display:block;width:100%;max-height:460px;background:#000;border-radius:8px}
+.gskin-x-media-item.is-poster img {max-height:460px;object-fit:cover}
+.gskin-x-media.is-groot .gskin-x-media-item img,.gskin-x-media.is-groot .gskin-x-media-item video {max-height:60dvh}
+.gskin-x-play {position:absolute;inset:0;display:grid;place-items:center;color:#fff;background:rgb(0 0 0 / 18%);pointer-events:none}
+.gskin-x-play svg {filter:drop-shadow(0 2px 6px rgb(0 0 0 / 45%))}
+.gskin-x-poll {display:grid;gap:6px;margin-top:10px}
+.gskin-x-poll-optie {position:relative;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 10px;border:1px solid var(--atelier-line,var(--line));border-radius:8px;overflow:hidden;font-size:13px;line-height:1.35;color:var(--ink)}
+.gskin-x-poll-vulling {position:absolute;inset:0 auto 0 0;background:color-mix(in srgb,var(--atelier-accent,var(--blue)) 14%,transparent)}
+.gskin-x-poll-optie[data-leidt="true"] .gskin-x-poll-vulling {background:color-mix(in srgb,var(--atelier-accent,var(--blue)) 26%,transparent)}
+.gskin-x-poll-label,.gskin-x-poll-procent {position:relative;z-index:1;min-width:0}
+.gskin-x-poll-label {overflow-wrap:anywhere}
+.gskin-x-poll-procent {flex:none;font-weight:600;font-variant-numeric:tabular-nums}
+.gskin-x-poll-voet {margin:0;font-size:11px;color:var(--atelier-muted,var(--muted))}
+.gskin-x-acties-wrap {padding:0 8px 8px}
+.gskin-x-acties {display:flex;align-items:center;gap:2px;flex-wrap:wrap;padding:4px 2px 0;border-top:1px solid color-mix(in srgb,var(--atelier-line,var(--line)) 70%,transparent)}
+.gskin-x-actie {display:inline-flex;align-items:center;gap:4px;min-height:30px;padding:4px 8px;border:0;border-radius:999px;background:transparent;color:var(--atelier-muted,var(--muted));font:600 12px/1.2 var(--font-geist),"Avenir Next","Segoe UI",sans-serif;cursor:pointer}
+.gskin-x-actie:hover {color:var(--ink);background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.gskin-x-actie[data-aan="true"] {color:var(--atelier-accent,var(--blue))}
+.gskin-x-like[data-aan="true"] {color:#e0245e}
+.gskin-x-actie:disabled {opacity:.55;cursor:default}
+.gskin-x-actie-status {font-size:11px;color:var(--atelier-muted,var(--muted));margin-left:4px}
+.gskin-x-actie-fout {margin:4px 0 0;font-size:12px;line-height:1.35;color:var(--danger)}
+.gskin-x-melding {margin:0;padding:8px 10px;border-radius:9px;background:var(--blue-soft,color-mix(in srgb,var(--blue) 10%,transparent));font-size:12px;line-height:1.45;color:var(--ink)}
+.gskin-x-status {display:flex;align-items:center;justify-content:center;gap:6px;margin:0;padding:14px 8px;font-size:13px;color:var(--atelier-muted,var(--muted))}
+.gskin-x-leeg {display:grid;gap:10px;justify-items:center;padding:20px 14px;text-align:center;border:1px dashed var(--atelier-line,var(--line));border-radius:12px;font-size:13px;line-height:1.45;color:var(--atelier-muted,var(--muted))}
+.gskin-x-leeg p {margin:0}
+.gskin-x-meer {display:flex;justify-content:center;padding:6px 0 2px;min-height:1px}
+.gskin-x-preview {display:flex;flex-direction:column;gap:14px;padding-top:4px;color:var(--ink)}
+.gskin-x-preview-hoofd {display:flex;flex-direction:column;gap:6px}
+.gskin-x-preview-hoofd>.gskin-x-repost {margin:0}
+.gskin-x-preview .gskin-x-tekst {font-size:16px;line-height:1.55}
+.gskin-x-preview-acties {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:4px}
+.gskin-x-preview-acties .gskin-x-acties-wrap {padding:0;flex:1;min-width:190px}
+.gskin-x-preview-acties .gskin-x-acties {border-top:0;padding:0}
+.gskin-x-reactie-blok {padding-top:2px}
+.gskin-x-antwoordveld {display:flex;flex-direction:column;gap:6px;margin-top:8px;padding:10px;border:1px solid var(--atelier-line,var(--line));border-radius:12px;background:var(--card,var(--atelier-paper,#fff))}
+.gskin-x-antwoordveld.is-compact {background:color-mix(in srgb,var(--page,#f2f2f2) 55%,transparent)}
+.gskin-x-antwoord-aan,.gskin-x-antwoord-op {margin:0;font-size:11.5px;color:var(--atelier-muted,var(--muted))}
+.gskin-x-invoer {width:100%;min-height:60px;resize:vertical;border:1px solid var(--line,var(--atelier-line));border-radius:10px;background:var(--card,#fff);padding:8px 10px;font:inherit;font-size:14px;line-height:1.4;color:var(--ink)}
+.gskin-x-antwoord-rij {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.gskin-x-teller {font-size:11.5px;font-variant-numeric:tabular-nums;color:var(--atelier-muted,var(--muted))}
+.gskin-x-teller.is-fout {color:var(--danger)}
+.gskin-x-antwoord-status {margin:0;font-size:12px;color:var(--dot-green,var(--atelier-accent))}
+.gskin-x-conversatie {display:flex;flex-direction:column;gap:9px}
+.gskin-x-conversatie-kop {display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.gskin-x-conversatie-kop h3 {margin:0;font-size:14px;font-weight:650;color:var(--ink)}
+.gskin-x-conversatie-kop span {font-size:11.5px;color:var(--atelier-muted,var(--muted))}
+.gskin-x-boom {display:flex;flex-direction:column;gap:9px}
+.gskin-x-reactie {display:flex;gap:9px;padding:10px;border:1px solid var(--atelier-line,var(--line));border-radius:12px;background:var(--card,var(--atelier-paper,#fff));min-width:0}
+.gskin-x-reactie-inhoud {flex:1;min-width:0}
+.gskin-x-reactie .gskin-x-acties-wrap {padding:2px 0 0}
+.gskin-x-reactie .gskin-x-acties {border-top:0}
+.gskin-x-reactiviteit.is-genest {margin-top:8px;padding-left:6px;border-left:1px solid var(--atelier-line,var(--line))}
+.gskin-x-fout {display:grid;gap:8px;padding:10px;border:1px solid color-mix(in srgb,var(--danger) 40%,var(--atelier-line,var(--line)));border-radius:12px;font-size:13px;line-height:1.45;color:var(--ink)}
+.gskin-x-fout p {margin:0}
+@media (max-width:540px) {
+  .gskin-x-open {padding:11px 12px 6px}
+  .gskin-x-acties-wrap {padding:0 5px 6px}
+  .gskin-x-reactie {padding:9px}
+  .gskin-x-reactiviteit.is-genest {padding-left:4px}
+}

@@ -31,7 +31,24 @@ const { komendeActies } = await import("../lib/agent/komende-acties.ts");
   const nu=new Date("2026-12-12T12:00:00+01:00");
   const boete={from:"CJIB",subject:"Boete",classification:"action_needed",nextAction:"Betaal factuur",
     conversationId:"boete",invoice:{supplier:"CJIB",invoiceNumber:"TEST",dueDate:"2027-01-03",amount:449,currency:"EUR",paymentStatus:"open_per_sender"}};
-  const { magIncassoArchiveren, maakIncassogegevens, recenteIncassos } = await import("../lib/agent/incasso.ts");
+  const { magIncassoArchiveren, maakIncassogegevens, recenteIncassos, isFactuurmail, meldtIncasso, normaliseerIncasso } = await import("../lib/agent/incasso.ts");
+  const shaveMail = "Shave Energy: Je maandfactuur voor je kleinverbruik aansluiting(en) staat klaar! Factuurnummer 26145214 Factuurdatum 15-12-2026. Het verschuldigde bedrag wordt binnen 14 dagen automatisch afgeschreven middels een automatische incasso.";
+  assert.equal(isFactuurmail(shaveMail), true, "maandfactuur blijft een factuur");
+  assert.equal(meldtIncasso(shaveMail), true, "incasso-taalkennis blijft losstaan");
+  const hersteldeShave = normaliseerIncasso({ ...boete, conversationId: "shave", from: "Shave Energy",
+    subject: shaveMail, invoice: { ...boete.invoice, invoiceNumber: "26145214", amount: 844.24,
+      paymentAdvice: "Wordt automatisch geïncasseerd", paymentStatus: "unknown" },
+    classification: "waiting", nextAction: "Incasso", incasso: true, incassoDate: "2026-12-29",
+    archivedAt: "2026-12-15T03:16:14.982Z" });
+  assert.equal(hersteldeShave.incasso, undefined, "factuur wordt geen incasso");
+  assert.equal(hersteldeShave.classification, "action_needed");
+  assert.match(hersteldeShave.nextAction, /^Betaal /);
+  assert.equal(hersteldeShave.archivedAt, undefined, "onterecht automatisch gearchiveerde factuur komt terug");
+  const bankIncasso = "Automatische incasso op je Knab Betaalrekening. We hebben een periodieke incasso-opdracht ontvangen voor je rekening eindigend op 682, deze zal op 16-12-2026 worden uitgevoerd. Gepland op datum: 16-12-2026.";
+  assert.equal(isFactuurmail(bankIncasso), false, "bank-incassomelding is geen factuur");
+  assert.equal(meldtIncasso(bankIncasso), true);
+  assert.equal(normaliseerIncasso({ ...boete, conversationId: "knab-incasso", subject: bankIncasso,
+    invoice: undefined, classification: "waiting", nextAction: "Geen actie" }).incasso, true, "zuivere incassomelding blijft incasso");
   const incasso = { ...boete, from:"Fictieve telecom", subject:"Geplande incasso", classification:"waiting",
     nextAction:"Incasso", incasso:true, incassoDate:"2026-12-20", receivedAt:nu.toISOString(),
     invoice:{supplier:"Fictieve telecom",invoiceNumber:"100",amount:49.34,currency:"EUR"},
@@ -98,32 +115,6 @@ const { komendeActies } = await import("../lib/agent/komende-acties.ts");
     assert.deepEqual((await recenteVideos("test",["een"])).map(a=>a.youtube),["12345678901"]);
   } finally {globalThis.fetch=vorig}
 }
-const { artikelTekst }=await import("../lib/nieuwsartikel.ts");
-const { voegMediaToe }=await import("../lib/nieuwsbronnen.ts");
-const { leesSelectie }=await import("../lib/agent/media.ts");
-{
-  const b=artikelTekst('<article><div class="entry-content"><div class="author-box"><p>Over</p></div><p>Begin</p><p>Foto: © Test</p><h4>Kop</h4><p>Promotie</p><p>Slot</p><div class="subscription"><p>Abonneer</p></div><h3>Meer van deze auteur</h3><p>Ander stuk</p></div><p>Tags</p></article>');
-  const tekst=artikelTekst('<main><article><p>AI Beeld: © Studio</p><p>Een <a href="/">woord</a> in context.</p><p><a href="/">Losse link</a></p><p>Conclusie.</p><p>Wat je alleen leest in Test</p><p>Dossiers</p><ul><li>Tag</li></ul></article></main>');
-  assert.deepEqual(tekst.map(a=>a.tekst),["Een woord in context.","Conclusie."]);
-  assert.deepEqual(b.map(a=>a.tekst),["Begin","Kop","Promotie","Slot"]);
-  assert.deepEqual((await leesSelectie(b,"ollama",async()=>({waarde:{ballast:[{id:2,bewijs:"Promotie"}]}}))).map(a=>a.tekst),["Begin","Kop","Slot"]);
-  assert.deepEqual(await leesSelectie(b,"ollama",async()=>({waarde:{ballast:[{id:9,bewijs:"Promotie"}]}})),b);
-  assert.deepEqual(voegMediaToe([{link:"a"},{link:"b"}],[{link:"c"},{link:"a"}]).map(a=>a.link),["c","a","b"]);
-}
-const { mediaSelectie } = await import("../lib/agent/media.ts");
-{
-  const artikelen = ["Man breekt record met langste armhaar ter wereld", "Nieuw debat over vaccinatieschade", "Interview over woningbouw", "Voetbal in Israël"].map((titel,i)=>({titel,datum:i,tekst:"",bron:"Test"}));
-  const profiel = {volgen:["vaccinatieschade","Israël"],vermijden:["voetbal"],xAccounts:["privenaam"]};
-  const resultaat = await mediaSelectie(artikelen,profiel,"ollama",async (_,invoer)=>{
-    assert.doesNotMatch(invoer,/privenaam|armhaar|Voetbal|woningbouw/);
-    return {waarde:{ids:[1]}};
-  });
-  assert.deepEqual(resultaat.artikelen,[artikelen[1]]);
-  const fout = await mediaSelectie(artikelen,profiel,"ollama",async()=>({waarde:{ids:[999]}}));
-  assert.equal(fout.lokaal,false);
-  assert.deepEqual(fout.artikelen,[artikelen[1]]);
-}
-
 const { buildAssessment, groupByConversation } = await import("../lib/agent/build.ts");
 const { ruleAssessForTests } = await import("../lib/agent/classify.ts");
 const { buildFixtureMessages } = await import("../lib/agent/fixtures.ts");

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { nieuwsDatum } from "@/lib/nieuwsbronnen";
+import { nieuwsDatum } from "@/lib/media";
 import { nieuwsbron } from "@/lib/agent/dagbriefing";
 import type { MailAssessment } from "@/lib/agent/types";
 import { netteTitel } from "@/lib/schrijfregel";
@@ -53,7 +53,7 @@ export function NieuwsKop({item, nieuweMail}: {item: MailAssessment; nieuweMail?
   useEffect(()=>{
     if (item.mailbox!=="gmail" || !id) return;
     const c=new AbortController();
-    fetch("/api/nieuwsbronnen/verzenddatum?id="+encodeURIComponent(id),{signal:c.signal})
+    fetch("/api/gmail/verzenddatum?id="+encodeURIComponent(id),{signal:c.signal})
       .then(async r=>r.ok ? (await r.json()).datum : null)
       .then(d=>{if (!c.signal.aborted && Number.isFinite(d)) zetVerzonden(d)})
       .catch(()=>{ /* De ontvangstdatum blijft zichtbaar. */ });

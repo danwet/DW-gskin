@@ -1,4 +1,4 @@
-import type { Artikel } from "./nieuwsbronnen";
+import type { Artikel } from "./media";
 
 export const broncacheDuur = 15 * 60_000;
 type Broncache = { versie: number; config?: string; items: Artikel[]; bijgewerkt: number };

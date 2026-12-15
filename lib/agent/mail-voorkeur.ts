@@ -24,16 +24,7 @@ export function voorkeurenprofiel(bewaard: Partial<Voorkeurenprofiel>): Voorkeur
   };
 }
 
-export const mediaProfielSchema = z.object({
-  xAccounts: z.array(z.string().regex(/^[A-Za-z0-9_]{1,15}$/)).max(15).optional(),
-  volgen: z.array(z.string().trim().min(1).max(80)).max(20),
-  vermijden: z.array(z.string().trim().min(1).max(80)).max(20),
-});
-export type MediaProfiel = z.infer<typeof mediaProfielSchema>;
-export const standaardMedia: MediaProfiel = { volgen: [], vermijden: [] };
-
 export const mailGeheugenSchema = z.looseObject({
-  media: mediaProfielSchema.optional(),
   revisie: z.number().int().nonnegative().optional(),
   zelfDeclareren: z.boolean().optional(),
   bundelFacturen: z.boolean().optional(),
@@ -42,7 +33,6 @@ export const mailGeheugenSchema = z.looseObject({
   correcties: z.record(z.string(), correctieSchema),
 });
 export type MailGeheugen = Partial<Voorkeurenprofiel> & {
-  media?: MediaProfiel;
   voorkeuren: MailVoorkeur[];
   correcties: Record<string, z.infer<typeof correctieSchema>>;
 };

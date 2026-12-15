@@ -80,6 +80,8 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
   const datums=acties.map(actie=>actie.dag).join(",");
   const asRef=useRef<HTMLDivElement>(null);
   const lijnRef=useRef<SVGPathElement>(null);
+  const stippenRef=useRef<SVGGElement>(null);
+  const herMeetRef=useRef<(()=>void)|null>(null);
   const [laag,zetLaag]=useState<HTMLElement | null>(null);
   const zichtbaar=acties.length>0;
   useLayoutEffect(()=>{
@@ -92,6 +94,7 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
     const venster=vak.current;
     const kolommen=venster?.closest(".gskin2-columns");
     const context=kolommen?.querySelector<HTMLElement>(".gskin2-context-inhoud");
+    const contextVak=context?.closest<HTMLElement>(".gskin2-context-vak") ?? context;
     const rail=kolommen?.querySelector(".atelier-rail");
     if(!lijn || !as || !venster || !kolommen || !context || !rail) return;
     const pasAan=()=>{
@@ -105,6 +108,10 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
       if (!ar.width || !zoom) return;
       const hoogte=Math.max(0,(y-contextBoven.top)/zoom);
       context.style.setProperty("--gskin2-context-hoogte",`${hoogte}px`);
+      if(contextVak){
+        const vakBoven=contextVak.getBoundingClientRect();
+        contextVak.style.setProperty("--gskin2-context-streep",`${Math.max(0,(y-vakBoven.top)/zoom)}px`);
+      }
 
       const laatsteBestelling=rail.querySelector(".bestellingen-lijst > li:last-child");
       const taken=rail.querySelectorAll(".atelier-todo,.atelier-taak");
@@ -112,7 +119,24 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
       const top=doel?.getBoundingClientRect().bottom??y;
       lijn.setAttribute("d",`M ${start} ${y} H ${x}${top<y ? ` V ${top}` : ""}`);
       lijn.setAttribute("stroke",getComputedStyle(kolommen).getPropertyValue("--atelier-tijdlijn").trim());
+      const stippen=stippenRef.current;
+      if(stippen){
+        while(stippen.firstChild) stippen.removeChild(stippen.firstChild);
+        kolommen.querySelectorAll<HTMLButtonElement>(".komend-dag").forEach(knop=>{
+          const r=knop.getBoundingClientRect();
+          if(!r.width) return;
+          const schaal=r.width/18;
+          const stip=document.createElementNS("http://www.w3.org/2000/svg","circle");
+          stip.setAttribute("cx",`${r.left+r.width/2}`);
+          stip.setAttribute("cy",`${r.top+r.height*(12.5/24)}`);
+          stip.setAttribute("r",`${4.5*schaal}`);
+          stip.setAttribute("class","tijdlijn-stip");
+          if(knop.dataset.verstreken==="true") stip.setAttribute("data-verstreken","true");
+          stippen.appendChild(stip);
+        });
+      }
     };
+    herMeetRef.current=pasAan;
     pasAan();
     const obs=new ResizeObserver(pasAan);
     for (const element of [kolommen,context,rail,as,venster]) obs.observe(element);
@@ -125,10 +149,15 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
       obs.disconnect();
       tabs.disconnect();
       context.style.removeProperty("--gskin2-context-hoogte");
+      contextVak?.style.removeProperty("--gskin2-context-streep");
+      if(herMeetRef.current===pasAan) herMeetRef.current=null;
       window.removeEventListener("resize",pasAan);
       window.removeEventListener("scroll",pasAan,true);
     };
   },[laag,zichtbaar,breedte]);
+  useLayoutEffect(()=>{
+    herMeetRef.current?.();
+  },[datums,breedte,datumBreedtes]);
   useLayoutEffect(()=>{
     if (!vak.current) return;
     const element=vak.current;
@@ -158,7 +187,7 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
       ? <AtelierDetail item={actie.item} parts={[]} actions={null} documentvel />
       : <GskinMailDocument item={actie.item} /> });
   }
-  return <>{laag && createPortal(<svg className="tijdlijn-lijn" data-mail-open={mailOpen} aria-hidden="true"><path ref={lijnRef} fill="none" /></svg>,laag)}
+  return <>{laag && createPortal(<svg className="tijdlijn-lijn" data-mail-open={mailOpen} aria-hidden="true"><path ref={lijnRef} fill="none" /><g ref={stippenRef} className="tijdlijn-stippen" /></svg>,laag)}
   <section className="komend" data-mail-open={mailOpen} inert={mailOpen} aria-label="Wat in het vat zit.">
     <header>
       <h2 className="komend-titel-weg">Wat in het <span className="komend-vat">vat</span> zit<span>.</span></h2>

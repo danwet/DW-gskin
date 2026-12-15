@@ -1,0 +1,249 @@
+export type XAccount = {
+  id: string;
+  platform: string;
+  accountType?: string;
+  profileId: string | null;
+  username: string | null;
+  name: string | null;
+  displayName: string | null;
+  avatarUrl: string | null;
+  profileUrl: string | null;
+  status: string;
+  needsReconnect: boolean;
+  isActive: boolean;
+};
+
+export type XMedia = {
+  mediaKey?: string;
+  type: "photo" | "video" | "animated_gif" | string;
+  url: string | null;
+  previewImageUrl: string | null;
+  width?: number;
+  height?: number;
+  durationMs?: number;
+  altText?: string;
+};
+
+export type XPollOption = { position: number; label: string; votes: number };
+
+export type XPoll = {
+  id?: string;
+  options: XPollOption[];
+  totalVotes: number;
+  votingStatus?: string;
+  endDatetime?: string | null;
+  durationMinutes?: number;
+};
+
+export type XPost = {
+  id: string;
+  text: string;
+  createdAt: string;
+  url: string;
+  kind: "post" | "reply" | "quote" | "repost" | string;
+  author: {
+    id: string;
+    username: string;
+    name: string;
+    avatarUrl: string;
+  };
+  conversationId: string | null;
+  replyToId: string | null;
+  replyToUserId: string | null;
+  quotedId: string | null;
+  repostedId: string | null;
+  lang?: string;
+  media: XMedia[];
+  poll: XPoll | null;
+  likes: number;
+  reposts: number;
+  replies: number;
+  quotes: number;
+  bookmarks?: number;
+  impressions?: number;
+  possiblySensitive?: boolean;
+};
+
+export type XBookmark = {
+  tweet: XPost;
+  savedAt: string;
+};
+
+export type XTimelinePage = {
+  posts: XPost[];
+  nextCursor: string | null;
+};
+
+const tekst = (waarde: unknown): string => {
+  if (typeof waarde === "string") return waarde;
+  if (typeof waarde === "number" && Number.isFinite(waarde)) return String(waarde);
+  return "";
+};
+
+const getal = (waarde: unknown): number => {
+  if (typeof waarde === "number" && Number.isFinite(waarde)) return Math.max(0, Math.round(waarde));
+  if (typeof waarde === "string" && waarde.trim()) {
+    const n = Number(waarde);
+    if (Number.isFinite(n)) return Math.max(0, Math.round(n));
+  }
+  return 0;
+};
+
+const optioneelGetal = (waarde: unknown): number | undefined => {
+  const n = getal(waarde);
+  if (typeof waarde === "number" && Number.isFinite(waarde)) return Math.max(0, Math.round(waarde));
+  return typeof waarde === "string" && waarde.trim() && Number.isFinite(Number(waarde)) ? n : undefined;
+};
+
+const httpsUrl = (waarde: unknown): string | null => {
+  const s = tekst(waarde).trim();
+  if (!s) return null;
+  try {
+    const url = new URL(s);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+  } catch {
+    return null;
+  }
+};
+
+const datumTekst = (waarde: unknown): string => {
+  const s = tekst(waarde).trim();
+  if (!s) return "";
+  return Number.isFinite(Date.parse(s)) ? s : "";
+};
+
+const object = (waarde: unknown): Record<string, unknown> | null =>
+  waarde && typeof waarde === "object" && !Array.isArray(waarde) ? (waarde as Record<string, unknown>) : null;
+
+export function normaliseerXPost(waarde: unknown): XPost | null {
+  const raw = object(waarde);
+  if (!raw) return null;
+  const id = tekst(raw.id).trim();
+  if (!id) return null;
+  const auteurRaw = object(raw.author) ?? {};
+  const username = (tekst(raw.author_username ?? auteurRaw.username).trim()).replace(/^@/, "");
+  const authorId = tekst(raw.author_id ?? auteurRaw.id).trim();
+  const name = tekst(raw.author_name ?? auteurRaw.name).trim() || (username ? `@${username}` : "Onbekend");
+  const avatarUrl = httpsUrl(raw.author_avatar_url ?? auteurRaw.avatar_url) ?? "";
+  const conversationId = tekst(raw.conversation_id ?? raw.conversationId).trim() || null;
+  const replyToId = tekst(raw.reply_to_id ?? raw.in_reply_to_tweet_id ?? raw.replyToId).trim() || null;
+  const replyToUserId = tekst(raw.in_reply_to_user_id).trim() || null;
+  const quotedId = tekst(raw.quoted_id ?? raw.quotedId).trim() || null;
+  const repostedId = tekst(raw.reposted_id ?? raw.repostedId).trim() || null;
+  const kindRaw = tekst(raw.kind).trim();
+  const kind = kindRaw || (repostedId ? "repost" : replyToId ? "reply" : quotedId ? "quote" : "post");
+  const tekstRaw = tekst(raw.text ?? raw.full_text ?? object(raw.note_tweet)?.text);
+  const url = httpsUrl(raw.url) ?? (username ? `https://x.com/${username}/status/${id}` : `https://x.com/i/status/${id}`);
+  const mediaRaw = Array.isArray(raw.media) ? raw.media : [];
+  const media: XMedia[] = mediaRaw.flatMap((item): XMedia[] => {
+    const m = object(item);
+    if (!m) return [];
+    const type = tekst(m.type).trim() || "photo";
+    const urlWaarde = httpsUrl(m.url ?? m.media_url_https) ?? httpsUrl(m.preview_image_url);
+    if (!urlWaarde) return [];
+    return [{
+      mediaKey: tekst(m.media_key).trim() || undefined,
+      type,
+      url: httpsUrl(m.url ?? m.media_url_https),
+      previewImageUrl: httpsUrl(m.preview_image_url) ?? httpsUrl(m.media_url_https),
+      width: optioneelGetal(m.width),
+      height: optioneelGetal(m.height),
+      durationMs: optioneelGetal(m.duration_ms),
+      altText: tekst(m.alt_text).trim() || undefined,
+    }];
+  });
+  const pollRaw = object(raw.poll);
+  let poll: XPoll | null = null;
+  if (pollRaw) {
+    const optiesRaw = Array.isArray(pollRaw.options) ? pollRaw.options : [];
+    const opties = optiesRaw.flatMap((optie): XPollOption[] => {
+      const o = object(optie);
+      if (!o) return [];
+      const label = tekst(o.label).trim();
+      if (!label) return [];
+      return [{ position: getal(o.position), label, votes: getal(o.votes) }];
+    });
+    if (opties.length) {
+      const som = opties.reduce((totaal, optie) => totaal + optie.votes, 0);
+      poll = {
+        id: tekst(pollRaw.id).trim() || undefined,
+        options: opties.sort((a, b) => a.position - b.position),
+        totalVotes: optioneelGetal(pollRaw.total_votes) ?? som,
+        votingStatus: tekst(pollRaw.voting_status).trim() || undefined,
+        endDatetime: datumTekst(pollRaw.end_datetime) || null,
+        durationMinutes: optioneelGetal(pollRaw.duration_minutes),
+      };
+    }
+  }
+  const publicMetrics = object(raw.public_metrics) ?? {};
+  const likes = getal(raw.likes ?? raw.like_count ?? publicMetrics.like_count);
+  const reposts = getal(raw.reposts ?? raw.retweet_count ?? publicMetrics.retweet_count);
+  const replies = getal(raw.replies ?? raw.reply_count ?? publicMetrics.reply_count);
+  const quotes = getal(raw.quotes ?? raw.quote_count ?? publicMetrics.quote_count);
+  return {
+    id,
+    text: tekstRaw,
+    createdAt: datumTekst(raw.created_at ?? raw.createdAt),
+    url,
+    kind,
+    author: { id: authorId, username, name, avatarUrl },
+    conversationId,
+    replyToId,
+    replyToUserId,
+    quotedId,
+    repostedId,
+    lang: tekst(raw.lang).trim() || undefined,
+    media,
+    poll,
+    likes,
+    reposts,
+    replies,
+    quotes,
+    bookmarks: optioneelGetal(raw.bookmarks ?? publicMetrics.bookmark_count),
+    impressions: optioneelGetal(raw.impressions ?? publicMetrics.impression_count),
+    possiblySensitive: typeof raw.possibly_sensitive === "boolean" ? raw.possibly_sensitive : undefined,
+  };
+}
+
+export function normaliseerXAccount(waarde: unknown): XAccount | null {
+  const raw = object(waarde);
+  if (!raw) return null;
+  const id = tekst(raw.id).trim();
+  if (!id) return null;
+  const status = tekst(raw.status).trim() || "active";
+  const needsReconnect = raw.needs_reconnect === true || status === "needs_reconnect";
+  return {
+    id,
+    platform: tekst(raw.platform).trim().toLowerCase() || "x",
+    accountType: tekst(raw.account_type).trim() || undefined,
+    profileId: tekst(raw.profile_id).trim() || null,
+    username: tekst(raw.username).trim() || null,
+    name: tekst(raw.name).trim() || null,
+    displayName: tekst(raw.display_name).trim() || null,
+    avatarUrl: httpsUrl(raw.avatar_url),
+    profileUrl: httpsUrl(raw.profile_url),
+    status,
+    needsReconnect,
+    isActive: raw.is_active !== false && !needsReconnect,
+  };
+}
+
+export function voegXPostsSamen(bestaand: XPost[], nieuw: XPost[]): XPost[] {
+  const perId = new Map<string, XPost>();
+  for (const post of [...bestaand, ...nieuw]) {
+    if (!post?.id) continue;
+    const eerder = perId.get(post.id);
+    perId.set(post.id, eerder
+      ? { ...eerder, ...post, media: post.media.length ? post.media : eerder.media, poll: post.poll ?? eerder.poll }
+      : post);
+  }
+  return [...perId.values()].sort((a, b) => {
+    const tijda = Date.parse(a.createdAt) || 0;
+    const tijdb = Date.parse(b.createdAt) || 0;
+    return tijdb - tijda || b.id.localeCompare(a.id);
+  });
+}
+
+export function isXPostWaarde(waarde: unknown): waarde is XPost {
+  return Boolean(normaliseerXPost(waarde));
+}

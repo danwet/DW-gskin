@@ -9,7 +9,8 @@
     "desktop:build": "tauri build --target aarch64-apple-darwin --bundles app && /bin/sh scripts/install-mac-app.sh",
     "agent:run": "node scripts/run-agent.mjs",
     "agent:verify": "node --conditions=react-server scripts/verify-agent.mjs",
-    "seed:demo": "node scripts/seed-demo.mjs"
+    "seed:demo": "node scripts/seed-demo.mjs",
+    "x:verify": "node --conditions=react-server scripts/verify-x.mjs"
   },
   "dependencies": {
     "@openuidev/react-lang": "^1.2.1",
@@ -22,7 +23,6 @@
     "mpg123-decoder": "1.0.3",
     "next": "^15.5.4",
     "next-auth": "^5.0.0-beta.32",
-    "node-html-parser": "^7.1.0",
     "pdfjs-dist": "^4.10.38",
     "qrcode.react": "^4.2.0",
     "radix-ui": "^1.8.1",

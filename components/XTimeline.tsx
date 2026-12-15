@@ -1,0 +1,203 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Loader2, RefreshCw } from "lucide-react";
+import type { XPost } from "@/lib/x/types";
+import { xFoutMelding } from "@/lib/x/client";
+import { xDatum } from "@/lib/x/tekst";
+import { XLogo } from "./XLogo";
+import { XTweetKaart } from "./XTweet";
+import { XTweetPreview } from "./XTweetPreview";
+import { useXBookmarks } from "./useXBookmarks";
+
+type FoutInfo = { melding: string; code?: string; reconnectUrl?: string };
+
+type TimelineAntwoord = {
+  posts?: XPost[];
+  nextCursor?: string | null;
+  fetchedAt?: number;
+  stale?: boolean;
+  warning?: unknown;
+  error?: string;
+  code?: string;
+  reconnectUrl?: string;
+};
+
+function foutInfo(data: unknown, terugval: string): FoutInfo {
+  const raw = data && typeof data === "object" && !Array.isArray(data) ? data as Record<string, unknown> : {};
+  return {
+    melding: xFoutMelding(data, terugval),
+    code: typeof raw.code === "string" ? raw.code : undefined,
+    reconnectUrl: typeof raw.reconnectUrl === "string" ? raw.reconnectUrl : undefined,
+  };
+}
+
+const koppelKnop = "focus-ring inline-flex items-center gap-2 rounded-full bg-[var(--blue)] px-4 py-2 text-[13px] font-semibold text-white no-underline";
+const zachtKnop = "glass-chip focus-ring inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] font-medium text-[var(--ink)]";
+
+export function XTimeline() {
+  const [posts, zetPosts] = useState<XPost[]>([]);
+  const [nextCursor, zetNextCursor] = useState<string | null>(null);
+  const [fetchedAt, zetFetchedAt] = useState<number | null>(null);
+  const [laden, zetLaden] = useState(true);
+  const [verversen, zetVerversen] = useState(false);
+  const [fout, zetFout] = useState<FoutInfo | null>(null);
+  const [verversFout, zetVerversFout] = useState("");
+  const [meerBezig, zetMeerBezig] = useState(false);
+  const [meerFout, zetMeerFout] = useState("");
+  const [preview, zetPreview] = useState<XPost | null>(null);
+  const eersteKeer = useRef(true);
+  const bezig = useRef(false);
+  const meerBezigRef = useRef(false);
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const postsRef = useRef<XPost[]>([]);
+  const { ids: bookmarked, wissel } = useXBookmarks();
+  useEffect(() => { postsRef.current = posts; }, [posts]);
+
+  const laad = useCallback(async (force = false) => {
+    if (bezig.current) return;
+    bezig.current = true;
+    const eerste = eersteKeer.current;
+    if (eerste) zetLaden(true); else zetVerversen(true);
+    if (!force) zetVerversFout("");
+    try {
+      const r = await fetch(`/api/x/timeline${force ? "?force=1" : ""}`, { cache: "no-store" });
+      const data = await r.json().catch(() => ({})) as TimelineAntwoord;
+      if (!r.ok) {
+        const info = foutInfo(data, "X-timeline kon niet worden geladen.");
+        if (eerste) zetFout(info);
+        else zetVerversFout(info.melding);
+        return;
+      }
+      zetFout(null);
+      const nieuw = Array.isArray(data.posts) ? data.posts : [];
+      zetPosts(nieuw);
+      zetNextCursor(typeof data.nextCursor === "string" && data.nextCursor ? data.nextCursor : null);
+      zetFetchedAt(typeof data.fetchedAt === "number" ? data.fetchedAt : null);
+      if (data.stale && data.warning) zetVerversFout(foutInfo(data.warning, "X is tijdelijk niet beschikbaar.").melding);
+      else zetVerversFout("");
+    } catch {
+      const melding = "X is tijdelijk niet beschikbaar. Probeer het later opnieuw.";
+      if (eerste) zetFout({ melding, code: "unavailable" });
+      else zetVerversFout(melding);
+    } finally {
+      eersteKeer.current = false;
+      bezig.current = false;
+      zetLaden(false);
+      zetVerversen(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void laad(false);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void laad(false);
+    }, 120_000);
+    const bijZicht = () => { if (document.visibilityState === "visible") void laad(false); };
+    document.addEventListener("visibilitychange", bijZicht);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", bijZicht);
+    };
+  }, [laad]);
+
+  const laadMeer = useCallback(async () => {
+    if (!nextCursor || meerBezigRef.current) return;
+    meerBezigRef.current = true;
+    zetMeerBezig(true);
+    zetMeerFout("");
+    const cursor = nextCursor;
+    try {
+      const r = await fetch(`/api/x/timeline?cursor=${encodeURIComponent(cursor)}`, { cache: "no-store" });
+      const data = await r.json().catch(() => ({})) as TimelineAntwoord;
+      if (!r.ok) {
+        zetMeerFout(foutInfo(data, "Oudere tweets laden mislukt.").melding);
+        return;
+      }
+      const nieuw = Array.isArray(data.posts) ? data.posts : [];
+      const volgende = typeof data.nextCursor === "string" && data.nextCursor ? data.nextCursor : null;
+      const bekend = new Set(postsRef.current.map(post => post.id));
+      const groei = nieuw.length > bekend.size || nieuw.some(post => !bekend.has(post.id));
+      zetPosts(nieuw);
+      zetNextCursor(!groei && volgende === cursor ? null : volgende);
+      if (typeof data.fetchedAt === "number") zetFetchedAt(data.fetchedAt);
+    } catch {
+      zetMeerFout("X is tijdelijk niet beschikbaar.");
+    } finally {
+      meerBezigRef.current = false;
+      zetMeerBezig(false);
+    }
+  }, [nextCursor]);
+
+  useEffect(() => {
+    if (!nextCursor || meerBezig) return;
+    const doel = sentinelRef.current;
+    if (!doel) return;
+    const root = doel.closest<HTMLElement>(".gskin2-context-inhoud");
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) void laadMeer();
+    }, { root, rootMargin: "280px 0px" });
+    observer.observe(doel);
+    return () => observer.disconnect();
+  }, [nextCursor, meerBezig, laadMeer]);
+
+  const reconnect = fout?.reconnectUrl || "/api/x/connect";
+
+  return <div className="gskin-x">
+    <div className="gskin-x-balk">
+      <span className="gskin-x-merk"><XLogo size={13} /> Following</span>
+      {fetchedAt && <span className="gskin-x-bijgewerkt">Bijgewerkt {xDatum(new Date(fetchedAt).toISOString())}</span>}
+      <button type="button" className={zachtKnop} disabled={laden || verversen} onClick={() => void laad(true)}>
+        <RefreshCw size={14} className={verversen ? "animate-spin" : undefined} aria-hidden />
+        {verversen ? "Vernieuwen…" : "Vernieuwen"}
+      </button>
+    </div>
+
+    {verversFout && <p role="status" className="gskin-x-melding">{verversFout}</p>}
+
+    {laden && !posts.length && !fout && (
+      <p role="status" className="gskin-x-status"><Loader2 size={15} className="animate-spin" aria-hidden /> X-timeline laden…</p>
+    )}
+
+    {fout && !posts.length && (
+      <div className="gskin-x-leeg" role="status">
+        <p>{fout.melding}</p>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {fout.code === "not_connected" || fout.code === "not_configured" ? (
+            <a href="/instellingen?accounts=x" className={koppelKnop}>Naar Instellingen → Accounts</a>
+          ) : null}
+          {fout.code === "needs_reconnect" || fout.code === "missing_scopes" ? (
+            <a href={reconnect} className={koppelKnop}>Opnieuw verbinden</a>
+          ) : null}
+          {fout.code !== "not_configured" && (
+            <button type="button" className={zachtKnop} onClick={() => void laad(true)}>Opnieuw proberen</button>
+          )}
+        </div>
+      </div>
+    )}
+
+    {!laden && !fout && posts.length === 0 && (
+      <div className="gskin-x-leeg">
+        <p>Nog geen tweets in je Following Timeline.</p>
+      </div>
+    )}
+
+    {posts.length > 0 && <ul className="gskin-x-lijst">
+      {posts.map(post => <li key={post.id}>
+        <XTweetKaart tweet={post} bookmarked={bookmarked.has(post.id)} onBookmark={wissel} onOpen={zetPreview} />
+      </li>)}
+    </ul>}
+
+    {meerFout && <p role="alert" className="gskin-x-actie-fout">{meerFout}</p>}
+    {nextCursor && posts.length > 0 && (
+      <div ref={sentinelRef} className="gskin-x-meer">
+        <button type="button" className={zachtKnop} disabled={meerBezig} onClick={() => void laadMeer()}>
+          {meerBezig ? "Oudere tweets laden…" : "Meer tweets laden"}
+        </button>
+      </div>
+    )}
+
+    {preview && <XTweetPreview tweet={preview} onClose={() => zetPreview(null)} bookmarks={bookmarked} onBookmark={wissel} />}
+  </div>;
+}

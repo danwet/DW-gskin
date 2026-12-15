@@ -117,6 +117,8 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
   const kolommenRef = useRef<HTMLDivElement>(null);
   const [linksIngeklapt, zetLinksIngeklapt] = useState(false);
   const [contextPeek, zetContextPeek] = useState(false);
+  const [linksOvergang, zetLinksOvergang] = useState(false);
+  const overgangTimer = useRef<number | null>(null);
   const peekOnderdruk = useRef(false);
 
   useEffect(() => {
@@ -698,7 +700,49 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
     };
   }, [desktopDashboard, linksIngeklapt]);
 
+  useEffect(() => () => {
+    if (overgangTimer.current) window.clearTimeout(overgangTimer.current);
+  }, []);
+
   const linksDicht = linksIngeklapt && !contextPeek;
+
+  const pinKnop = (klasse: string) => (
+    <button
+      type="button"
+      className={`gskin2-pin focus-ring ${klasse}`}
+      aria-pressed={!linksIngeklapt}
+      aria-label={linksIngeklapt ? "Linkerkolom terugzetten" : "Linkerkolom wegklappen"}
+      title={linksIngeklapt ? "Linkerkolom terugzetten" : "Linkerkolom wegklappen"}
+      onClick={() => {
+        if (overgangTimer.current) {
+          window.clearTimeout(overgangTimer.current);
+          overgangTimer.current = null;
+        }
+        if (linksIngeklapt) {
+          zetLinksOvergang(true);
+          overgangTimer.current = window.setTimeout(() => {
+            zetLinksOvergang(false);
+            overgangTimer.current = null;
+          }, 220);
+        } else {
+          zetLinksOvergang(false);
+        }
+        meetLinksBreedte();
+        peekOnderdruk.current = !linksIngeklapt;
+        zetLinksIngeklapt((huidig) => !huidig);
+      }}
+    >
+      <motion.span
+        className="gskin2-pin-icoon"
+        initial={false}
+        animate={{ rotate: linksIngeklapt ? 40 : 0 }}
+        transition={{ type: "spring", stiffness: 620, damping: 24, mass: 0.55 }}
+        style={{ display: "inline-flex" }}
+      >
+        <Pin size={17} strokeWidth={1.9} fill="currentColor" aria-hidden />
+      </motion.span>
+    </button>
+  );
 
   return (
     <GskinDocumentvel bestemming={documentBestemming} actief={gskin2 && desktop && !mailOpen}>
@@ -712,34 +756,13 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
       {settings.skin === "cards" && <TodayHeader />}
       <div ref={kolommenRef} data-links-weg={linksIngeklapt ? "true" : undefined}
         data-links-peek={contextPeek ? "true" : undefined}
+        data-links-overgang={linksOvergang ? "true" : undefined}
         className={`atelier-columns relative grid gap-0 lg:grid-cols-3 lg:gap-8${gskin2 ? " gskin2-columns" : ""}`}>
         <div className="lg:col-span-2">
-          {desktopDashboard && (
-            <button
-              type="button"
-              className="gskin2-pin focus-ring"
-              aria-pressed={linksIngeklapt}
-              aria-label={linksIngeklapt ? "Linkerkolom terugzetten" : "Linkerkolom wegklappen"}
-              title={linksIngeklapt ? "Linkerkolom terugzetten" : "Linkerkolom wegklappen"}
-              onClick={() => {
-                meetLinksBreedte();
-                peekOnderdruk.current = !linksIngeklapt;
-                zetLinksIngeklapt((huidig) => !huidig);
-              }}
-            >
-              <motion.span
-                className="gskin2-pin-icoon"
-                initial={false}
-                animate={{ rotate: linksIngeklapt ? 0 : 40 }}
-                transition={{ type: "spring", stiffness: 620, damping: 24, mass: 0.55 }}
-                style={{ display: "inline-flex" }}
-              >
-                <Pin size={17} strokeWidth={1.9} fill="currentColor" aria-hidden />
-              </motion.span>
-            </button>
-          )}
+          {desktopDashboard && pinKnop("gskin2-pin--rust")}
           {desktopDashboard && <div ref={contextTabs} className="gskin2-context-vak"
             inert={linksDicht} aria-hidden={linksDicht || undefined}>
+            {pinKnop("gskin2-pin--meeglijden")}
             <GskinContext gedimd={desktop && mailOpen} items={desktop ? inbox.items : []} elders={elders} declareItems={declareItems} klok={klok} />
           </div>}
           <div className={desktopDashboard ? "gskin2-midden space-y-6" : "w-full space-y-6"}>

@@ -1,0 +1,21 @@
+import { sessionUser, unauthorized } from "@/lib/api-auth";
+import { resolveerXAccount, xTweet, xFoutAntwoord } from "@/lib/x/socialit";
+import { xTweetId } from "@/lib/x/schema";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
+  const user = await sessionUser();
+  if (!user) return unauthorized();
+  const { id } = await context.params;
+  const parsed = xTweetId.safeParse(id);
+  if (!parsed.success) return Response.json({ error: "Ongeldige tweet-id." }, { status: 400 });
+  try {
+    const account = await resolveerXAccount();
+    const tweet = await xTweet(account.id, parsed.data);
+    return Response.json({ tweet }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch (fout) {
+    const { status, body } = xFoutAntwoord(fout);
+    return Response.json(body, { status });
+  }
+}
