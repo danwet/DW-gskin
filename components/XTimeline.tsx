@@ -91,15 +91,6 @@ export function XTimeline() {
 
   useEffect(() => {
     void laad(false);
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void laad(false);
-    }, 120_000);
-    const bijZicht = () => { if (document.visibilityState === "visible") void laad(false); };
-    document.addEventListener("visibilitychange", bijZicht);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", bijZicht);
-    };
   }, [laad]);
 
   const laadMeer = useCallback(async () => {

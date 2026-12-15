@@ -6,6 +6,8 @@ import type { XMedia, XPoll, XPost } from "@/lib/x/types";
 import { verwijderGeladenLinks, verwijderRtVoorvoegsel, xDatum } from "@/lib/x/tekst";
 import { deelXTweet, xFoutMelding } from "@/lib/x/client";
 import { XLogo } from "./XLogo";
+import { XAfbeeldingPreview } from "./XAfbeeldingPreview";
+import { useGskinDocumentvel } from "./GskinDocumentvel";
 
 export function XAvatar({ tweet, size = 36 }: { tweet: XPost; size?: number }) {
   const [kapot, zetKapot] = useState(false);
@@ -54,7 +56,9 @@ export function XTweetTekst({ tekst }: { tekst: string }) {
   return <p className="gskin-x-tekst">{delen.length ? delen : tekst}</p>;
 }
 
-function MediaItem({ media, groot = false }: { media: XMedia; groot?: boolean }) {
+type AfbeeldingOpen = (media: XMedia, event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) => void;
+
+function MediaItem({ media, groot = false, onOpenAfbeelding }: { media: XMedia; groot?: boolean; onOpenAfbeelding?: AfbeeldingOpen }) {
   const poster = media.previewImageUrl ?? undefined;
   if (media.type === "video" || media.type === "animated_gif") {
     if (media.url) {
@@ -84,17 +88,40 @@ function MediaItem({ media, groot = false }: { media: XMedia; groot?: boolean })
   }
   const src = media.url ?? media.previewImageUrl;
   if (!src) return null;
-  return <span className={`gskin-x-media-item${groot ? " is-groot" : ""}`}>
+  const open = (event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) => {
+    event.stopPropagation();
+    onOpenAfbeelding?.(media, event);
+  };
+  return <span className={`gskin-x-media-item is-foto${groot ? " is-groot" : ""}`}
+    data-x-stop={onOpenAfbeelding ? "" : undefined}
+    role={onOpenAfbeelding ? "button" : undefined}
+    tabIndex={onOpenAfbeelding ? 0 : undefined}
+    aria-label={onOpenAfbeelding ? (media.altText || "Afbeelding groot bekijken") : undefined}
+    title={onOpenAfbeelding ? "Afbeelding groot bekijken" : undefined}
+    onClick={onOpenAfbeelding ? open : event => event.stopPropagation()}
+    onKeyDown={onOpenAfbeelding ? event => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        open(event);
+      }
+    } : undefined}>
     {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img src={src} alt={media.altText || "Afbeelding in tweet"} loading="lazy" referrerPolicy="no-referrer"
-      onClick={event => event.stopPropagation()} />
+    <img src={src} alt={media.altText || "Afbeelding in tweet"} loading="lazy" referrerPolicy="no-referrer" />
   </span>;
 }
 
-export function XTweetMedia({ media, groot = false }: { media: XMedia[]; groot?: boolean }) {
+export function XTweetMedia({ media, tweet, groot = false }: { media: XMedia[]; tweet?: XPost; groot?: boolean }) {
+  const documentvel = useGskinDocumentvel();
   if (!media.length) return null;
+  const openAfbeelding: AfbeeldingOpen | undefined = documentvel && tweet ? (item, event) => {
+    documentvel.open(event as ReactMouseEvent<HTMLElement>, {
+      sleutel: `x-afbeelding:${tweet.id}:${item.mediaKey || item.url || item.previewImageUrl || ""}`,
+      titel: item.altText || `Afbeelding van @${tweet.author.username}`,
+      inhoud: <XAfbeeldingPreview media={item} tweet={tweet} />,
+    });
+  } : undefined;
   return <div className={`gskin-x-media gskin-x-media--${Math.min(media.length, 4)}${groot ? " is-groot" : ""}`}>
-    {media.slice(0, 4).map((item, index) => <MediaItem key={item.mediaKey || `${item.url ?? item.previewImageUrl}-${index}`} media={item} groot={groot} />)}
+    {media.slice(0, 4).map((item, index) => <MediaItem key={item.mediaKey || `${item.url ?? item.previewImageUrl}-${index}`} media={item} groot={groot} onOpenAfbeelding={openAfbeelding} />)}
   </div>;
 }
 
@@ -125,11 +152,12 @@ function getalKort(n: number): string {
   return String(n);
 }
 
-export function XTweetActies({ tweet, bookmarked, onBookmark, onReply, compact = false }: {
+export function XTweetActies({ tweet, bookmarked, onBookmark, onReply, openUrl, compact = false }: {
   tweet: XPost;
   bookmarked: boolean;
   onBookmark: (tweet: XPost, bewaren: boolean) => Promise<{ ok: boolean; error?: string }>;
   onReply?: (event: ReactMouseEvent<HTMLButtonElement>) => void;
+  openUrl?: string;
   compact?: boolean;
 }) {
   const [geliked, zetGeliked] = useState(false);
@@ -239,6 +267,8 @@ export function XTweetActies({ tweet, bookmarked, onBookmark, onReply, compact =
       <button type="button" className="gskin-x-actie focus-ring" aria-label="Delen" title="Delen" disabled={deelBezig} onClick={() => void deel()}>
         <Share2 size={16} aria-hidden />
       </button>
+      {openUrl && <a className="gskin-x-actie gskin-x-actie-open focus-ring" href={openUrl} target="_blank" rel="noopener noreferrer"
+        aria-label="Openen op X" title="Openen op X" onClick={event => event.stopPropagation()}><XLogo size={15} /></a>}
       {deelStatus && <span role="status" className="gskin-x-actie-status">{deelStatus}</span>}
     </div>
     {fout && <p role="alert" className="gskin-x-actie-fout">{fout}</p>}
@@ -277,7 +307,7 @@ export function XQuotedTweet({ tweet, onOpen, stripRt = false }: {
       </span>
     </header>
     {kaartTekst && <XTweetTekst tekst={kaartTekst} />}
-    <XTweetMedia media={tweet.media} />
+    <XTweetMedia media={tweet.media} tweet={tweet} />
     <XPollWeergave poll={tweet.poll} />
   </div>;
 }
@@ -323,7 +353,7 @@ export function XTweetKaart({ tweet, bookmarked, onBookmark, onOpen }: {
         </a>
       </header>
       {kaartTekst && <XTweetTekst tekst={kaartTekst} />}
-      <XTweetMedia media={weergave.media} />
+      <XTweetMedia media={weergave.media} tweet={weergave} />
       <XPollWeergave poll={weergave.poll} />
       <XQuotedTweet tweet={weergave.quotedTweet} onOpen={onOpen} stripRt />
     </div>

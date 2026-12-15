@@ -18,7 +18,7 @@ export type XReplyCache = {
   fetchedAt: number;
 };
 
-const timelineSleutel = (userId: string) => `x-timeline-v2:${userId}`;
+const timelineSleutel = (userId: string) => `x-timeline-v3:${userId}`;
 const repliesSleutel = (userId: string, tweetId: string) => `x-replies-v2:${userId}:${tweetId}`;
 const bookmarksSleutel = (userId: string) => `x-bookmarks:${userId}`;
 

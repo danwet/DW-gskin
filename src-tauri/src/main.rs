@@ -278,6 +278,48 @@ impl Desktop {
         }
     }
 
+    async fn youtube_popout(&self, request: Request) -> Response {
+        let Ok(Query(video)) = Query::<VideoPopout>::try_from_uri(request.uri()) else { return StatusCode::BAD_REQUEST.into_response() };
+        if !youtube_id(&video.id) { return StatusCode::BAD_REQUEST.into_response(); }
+        let start = video.start.unwrap_or_else(|| "0".into());
+        if start.is_empty() || start.len() > 8 || !start.bytes().all(|b| b.is_ascii_digit()) {
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+        let titel: String = video.titel.unwrap_or_default().chars().take(200).collect();
+        let kanaal: String = video.kanaal.unwrap_or_default().chars().take(100).collect();
+        let mut speler = Url::parse("http://gskin.local/api/youtube/player").expect("vast pad");
+        speler.query_pairs_mut().append_pair("id", &video.id).append_pair("start", &start)
+            .append_pair("titel", &titel).append_pair("kanaal", &kanaal).append_pair("desktop", "1");
+        let next = format!("{}?{}", speler.path(), speler.query().unwrap_or(""));
+        let mut url = Url::parse(&format!("{}/start/{}", self.origin, self.venster)).expect("lokale start");
+        url.query_pairs_mut().append_pair("next", &next);
+        if let Some(bestaand) = self.app.get_webview_window("youtube-popout") {
+            if bestaand.navigate(url.clone()).is_ok() {
+                let _ = bestaand.show();
+                let _ = bestaand.set_focus();
+                return StatusCode::NO_CONTENT.into_response();
+            }
+            let _ = bestaand.close();
+        }
+        let eigen = self.origin.clone();
+        match WebviewWindowBuilder::new(&self.app, "youtube-popout", WebviewUrl::External(url))
+            .title("YouTube")
+            .inner_size(480.0, 270.0)
+            .min_inner_size(240.0, 135.0)
+            .decorations(false)
+            .transparent(true)
+            .shadow(true)
+            .always_on_top(true)
+            .resizable(true)
+            .on_navigation(move |url| url.origin().ascii_serialization() == eigen || youtube_embed(url))
+            .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+            .build()
+        {
+            Ok(venster) => { let _ = venster.set_focus(); StatusCode::NO_CONTENT.into_response() }
+            Err(_) => fout(StatusCode::INTERNAL_SERVER_ERROR, "Het losse videovenster kon niet worden geopend."),
+        }
+    }
+
     async fn api(&self, request: Request) -> Response {
         let (parts, body) = request.into_parts();
         let pad = parts.uri.path();
@@ -349,6 +391,10 @@ struct Koppeling { cookies: Vec<Koekje> }
 struct Koekje { name: String, value: String }
 #[derive(Deserialize)]
 struct Video { id: String }
+#[derive(Deserialize)]
+struct VideoPopout { id: String, start: Option<String>, titel: Option<String>, kanaal: Option<String> }
+#[derive(Deserialize)]
+struct StartDoel { next: Option<String> }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Weergave { toon_weggewerkt: bool }
@@ -525,8 +571,12 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
     let pad = request.uri().path().to_owned();
     let methode = request.method().clone();
     if methode == Method::GET && pad == format!("/start/{}",gskin.venster) {
+        let doel = Query::<StartDoel>::try_from_uri(request.uri()).ok()
+            .and_then(|Query(q)| q.next)
+            .filter(|next| next.starts_with("/api/youtube/player?"))
+            .unwrap_or_else(|| "/".into());
         return ([(header::SET_COOKIE,format!("gskin_venster={}; HttpOnly; SameSite=Strict; Path=/",gskin.venster))],
-            Redirect::to("/")).into_response();
+            Redirect::to(&doel)).into_response();
     }
     if methode == Method::GET && pad == "/native/aanmelding-terug" {
         let Ok(Query(data)) = Query::<Terug>::try_from_uri(request.uri()) else { return StatusCode::BAD_REQUEST.into_response() };
@@ -567,6 +617,11 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         }
         (Method::POST,"/native/briefing-spraak") => briefing_spraak(&gskin, request).await,
         (Method::POST,"/native/youtube-pip") => gskin.beeld_in_beeld(request).await,
+        (Method::POST,"/native/youtube-popout") => gskin.youtube_popout(request).await,
+        (Method::POST,"/native/youtube-popout/close") => {
+            if let Some(venster) = gskin.app.get_webview_window("youtube-popout") { let _ = venster.close(); }
+            StatusCode::NO_CONTENT.into_response()
+        }
         (Method::GET,"/native/weergave") => {
             let toon = unsafe { gskin_lees_weggewerkt() };
             ([(header::CACHE_CONTROL, "no-store")], Json(json!({ "toonWeggewerkt": toon }))).into_response()
@@ -602,6 +657,13 @@ fn main() {
                 .permission("core:window:allow-start-dragging")
                 .permission("core:window:allow-internal-toggle-maximize"),
         )?;
+        app.add_capability(
+            tauri::ipc::CapabilityBuilder::new("gskin-popout-slepen")
+                .local(false)
+                .remote(format!("{origin}/*"))
+                .webview("youtube-popout")
+                .permission("core:window:allow-start-dragging"),
+        )?;
         let gskin = Arc::new(Desktop {
             app:app.handle().clone(),origin:origin.clone(),backend,sessie:OnceCell::new(),
             client:Client::builder().redirect(reqwest::redirect::Policy::none()).no_proxy().timeout(Duration::from_secs(60)).build()?,
@@ -636,6 +698,14 @@ fn main() {
         venster.with_webview(|webview| unsafe { gskin_installeer_beeld_in_beeld(webview.inner()); })?;
         Ok(())
     }).on_window_event(|window,event| {
+        if window.label() != "main" {
+            if let tauri::WindowEvent::Destroyed = event {
+                if let Some(main) = window.app_handle().get_webview_window("main") {
+                    let _ = main.eval("window.dispatchEvent(new Event('gskin2:video-popout-terug'))");
+                }
+            }
+            return;
+        }
         if let tauri::WindowEvent::CloseRequested {api,..} = event {
             api.prevent_close();
             unsafe { gskin_briefing_spraak(2, std::ptr::null(), std::ptr::null()); }

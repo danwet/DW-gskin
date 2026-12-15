@@ -126,7 +126,7 @@ type RawAccount = Record<string, unknown>;
 type LijstRespons = { data?: unknown[]; next_page_url?: string | null };
 
 let accountsCache: { opgehaald: number; accounts: XAccount[] } | null = null;
-const ACCOUNTS_TTL = 20_000;
+const ACCOUNTS_TTL = 15 * 60_000;
 
 export async function lijstXAccounts(force = false): Promise<XAccount[]> {
   if (!force && accountsCache && Date.now() - accountsCache.opgehaald < ACCOUNTS_TTL) {
@@ -194,7 +194,7 @@ export async function xAccountGezondheid(accountId: string): Promise<Record<stri
 
 type RemoteLijst = { data?: unknown[]; next_cursor?: string | null };
 
-export async function xFollowingTimeline(accountId: string, cursor?: string | null, limit = 20): Promise<{ posts: XPost[]; nextCursor: string | null }> {
+export async function xFollowingTimeline(accountId: string, cursor?: string | null, limit = 10): Promise<{ posts: XPost[]; nextCursor: string | null }> {
   const antwoord = await socialitVerzoek<RemoteLijst>(`/accounts/${encodeURIComponent(accountId)}/x/home-timeline`, {
     query: { limit, cursor: cursor || undefined },
   });
@@ -219,7 +219,7 @@ export async function xTweet(accountId: string, tweetId: string): Promise<XPost>
   return post;
 }
 
-export async function xReacties(accountId: string, tweetId: string, cursor?: string | null, limit = 20): Promise<{ replies: XPost[]; nextCursor: string | null }> {
+export async function xReacties(accountId: string, tweetId: string, cursor?: string | null, limit = 10): Promise<{ replies: XPost[]; nextCursor: string | null }> {
   const antwoord = await socialitVerzoek<RemoteLijst>(`/accounts/${encodeURIComponent(accountId)}/x/replies`, {
     query: { post_id: tweetId, limit, cursor: cursor || undefined },
   });
@@ -238,39 +238,6 @@ export async function xPlaatsReactie(accountId: string, replyToId: string, tekst
   const post = normaliseerXPost(antwoord);
   if (!post) throw new SocialitError(502, "api_error", "Socialit gaf geen geldige reactie terug.");
   return post;
-}
-
-/**
- * Vult quoted_id (of een expliciete x.com/twitter.com-statuslink in de tekst)
- * aan met de geciteerde tweet, zodat de kaart die als quote-kaart kan tonen.
- */
-export async function verrijkXQuotes(accountId: string, posts: XPost[], max = 4): Promise<XPost[]> {
-  if (!posts.length) return posts;
-  const bekend = new Map(posts.map(post => [post.id, post]));
-  const teHalen: string[] = [];
-  const gezien = new Set<string>();
-  for (const post of posts) {
-    if (post.quotedTweet) continue;
-    const quoteId = post.quotedId || eersteXStatusId(post.text);
-    if (!quoteId || quoteId === post.id || gezien.has(quoteId)) continue;
-    gezien.add(quoteId);
-    teHalen.push(quoteId);
-  }
-  if (!teHalen.length) return posts;
-  await Promise.all(teHalen.slice(0, max).filter(id => !bekend.has(id)).map(async id => {
-    try {
-      const quote = await xTweet(accountId, id);
-      bekend.set(id, quote);
-    } catch {
-      // Een geciteerde tweet die weg is of niet opgehaald kan worden, mag de hoofdtweet niet blokkeren.
-    }
-  }));
-  return posts.map(post => {
-    if (post.quotedTweet) return post;
-    const quoteId = post.quotedId || eersteXStatusId(post.text);
-    const quote = quoteId && quoteId !== post.id ? bekend.get(quoteId) : undefined;
-    return quote ? { ...post, quotedTweet: quote } : post;
-  });
 }
 
 export async function xLike(accountId: string, tweetId: string, idempotencyKey?: string): Promise<void> {
@@ -362,5 +329,4 @@ export async function xApiPricing(): Promise<unknown> {
   return socialitVerzoek("/billing/x-pricing");
 }
 
-export const X_REACTIES_TTL_MS = 5 * 60_000;
-export const X_TIMELINE_TTL_MS = 120_000;
+export const X_REACTIES_TTL_MS = 30 * 60_000;

@@ -180,11 +180,18 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
   async function los(automatisch = false){
     if (macApp) {
       try {
-        const antwoord = await fetch("/native/youtube-pip?"+new URLSearchParams({ id }), { method: "POST" });
+        const antwoord = await fetch("/native/youtube-popout?"+new URLSearchParams({
+          id, start: String(tijd.current), titel, kanaal,
+        }), { method: "POST" });
         if (!antwoord.ok) throw Error();
+        stoptSegment();
+        zetSpeelt(false);
+        startVideo(false);
+        zetExtern(true);
+        wisAfspelendeVideo(id);
         meld("");
       } catch {
-        if (!automatisch) meld("Start de video en probeer beeld-in-beeld opnieuw zodra die speelt.");
+        if (!automatisch) meld("De pop-out kon niet worden geopend.");
       }
       return;
     }
@@ -243,6 +250,16 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
     };
     window.addEventListener("gskin2:video-terug", terug);
     return () => window.removeEventListener("gskin2:video-terug", terug);
+  }, [id]);
+  // Sluit de gebruiker het losse Mac-videovenster, dan keert de tegel terug.
+  useEffect(() => {
+    const terug = () => {
+      if (!externRef.current) return;
+      startVideo(false);
+      zetExtern(false);
+    };
+    window.addEventListener("gskin2:video-popout-terug", terug);
+    return () => window.removeEventListener("gskin2:video-popout-terug", terug);
   }, [id]);
   // Eén video tegelijk: start er een andere, dan stopt deze (zonder het
   // fragment of de voortgang kwijt te raken).
@@ -340,7 +357,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
         <button type="button" className="gskin2-speler-knop" aria-label="Volledig scherm" title="Volledig scherm" onClick={()=>spelerDoos.current?.requestFullscreen?.()}>
           <Maximize size={16} aria-hidden/>
         </button>
-        <button type="button" className="gskin2-speler-knop" aria-label={macApp?"Beeld-in-beeld":"Pop-out"} title={macApp?"Beeld-in-beeld":"Pop-out"} disabled={macApp && !gestart} onClick={()=>void los()}>
+        <button type="button" className="gskin2-speler-knop" aria-label="Pop-out" title="Pop-out" onClick={()=>void los()}>
           <ArrowUpRight size={16} aria-hidden/>
         </button>
       </div>

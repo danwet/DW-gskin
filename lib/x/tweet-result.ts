@@ -1,6 +1,7 @@
 import "server-only";
 
 import { normaliseerXPost, type XPost } from "./types";
+import { eersteXStatusId } from "./tekst";
 
 const EINDPUNT = "https://cdn.syndication.twimg.com/tweet-result";
 
@@ -80,11 +81,11 @@ function ruweTweetVanSyndicatie(data: Record<string, unknown>, diepte = 0): Reco
  * via X's publieke tweet-result-endpoint op; lukt dat niet, dan blijft de
  * wrapper bruikbaar.
  */
-export async function haalRetweetOrigineel(wrapperId: string): Promise<XPost | null> {
-  if (!/^\d{1,25}$/.test(wrapperId)) return null;
+export async function haalTweetResult(tweetId: string): Promise<XPost | null> {
+  if (!/^\d{1,25}$/.test(tweetId)) return null;
   try {
     const url = new URL(EINDPUNT);
-    url.searchParams.set("id", wrapperId);
+    url.searchParams.set("id", tweetId);
     url.searchParams.set("lang", "nl");
     url.searchParams.set("token", "a");
     const res = await fetch(url, {
@@ -97,17 +98,39 @@ export async function haalRetweetOrigineel(wrapperId: string): Promise<XPost | n
     const data = object(await res.json());
     if (!data) return null;
     const raw = ruweTweetVanSyndicatie(data);
-    if (!raw || raw.id === wrapperId) return null;
+    if (!raw) return null;
     return normaliseerXPost(raw);
   } catch {
     return null;
   }
 }
 
+export async function haalRetweetOrigineel(wrapperId: string): Promise<XPost | null> {
+  const origineel = await haalTweetResult(wrapperId);
+  return origineel && origineel.id !== wrapperId ? origineel : null;
+}
+
+/**
+ * Verrijkt een batch posts zonder Socialit/X API-kosten via X's publieke tweet-result:
+ * - RT-wrappers krijgen hun originele tweet;
+ * - teksten die met een ellipsis zijn afgekapt, worden aangevuld;
+ * - quote-tweets krijgen hun geciteerde tweet.
+ */
 export async function verrijkXRetweets(posts: XPost[]): Promise<XPost[]> {
+  if (!posts.length) return posts;
   const retweets = posts.filter(post => !post.retweetedTweet && /^RT @[A-Za-z0-9_]{1,15}:/i.test(post.text)).slice(0, 20);
-  if (!retweets.length) return posts;
+  const afgekapt = posts.filter(post => !post.retweetedTweet && post.text.endsWith("…") && !retweets.includes(post)).slice(0, 12);
+  const quoteIds: string[] = [];
+  for (const post of posts) {
+    if (post.quotedTweet) continue;
+    const quoteId = post.quotedId || eersteXStatusId(post.text);
+    if (!quoteId || quoteId === post.id || quoteIds.includes(quoteId)) continue;
+    quoteIds.push(quoteId);
+    if (quoteIds.length >= 4) break;
+  }
   const originelen = new Map<string, XPost>();
+  const volledige = new Map<string, XPost>();
+  const quotes = new Map<string, XPost>();
   let volgende = 0;
   async function werk() {
     while (volgende < retweets.length) {
@@ -116,9 +139,45 @@ export async function verrijkXRetweets(posts: XPost[]): Promise<XPost[]> {
       if (origineel) originelen.set(post.id, origineel);
     }
   }
-  await Promise.all(Array.from({ length: Math.min(6, retweets.length) }, werk));
+  let volgendeTekst = 0;
+  async function werkTekst() {
+    while (volgendeTekst < afgekapt.length) {
+      const post = afgekapt[volgendeTekst++];
+      const resultaat = await haalTweetResult(post.id);
+      if (resultaat && resultaat.text.length > post.text.length) volledige.set(post.id, resultaat);
+    }
+  }
+  let volgendeQuote = 0;
+  async function werkQuote() {
+    while (volgendeQuote < quoteIds.length) {
+      const quoteId = quoteIds[volgendeQuote++];
+      const resultaat = await haalTweetResult(quoteId);
+      if (resultaat) quotes.set(quoteId, resultaat);
+    }
+  }
+  await Promise.all([
+    ...Array.from({ length: Math.min(6, Math.max(0, retweets.length)) }, werk),
+    ...Array.from({ length: Math.min(4, Math.max(0, afgekapt.length)) }, werkTekst),
+    ...Array.from({ length: Math.min(4, Math.max(0, quoteIds.length)) }, werkQuote),
+  ]);
   return posts.map(post => {
+    let volgendePost = post;
     const origineel = originelen.get(post.id);
-    return origineel ? { ...post, retweetedTweet: origineel } : post;
+    if (origineel) volgendePost = { ...volgendePost, retweetedTweet: origineel };
+    const tekst = volledige.get(post.id);
+    if (tekst) {
+      volgendePost = {
+        ...volgendePost,
+        text: tekst.text,
+        media: tekst.media.length ? tekst.media : volgendePost.media,
+        poll: tekst.poll ?? volgendePost.poll,
+      };
+    }
+    if (!volgendePost.quotedTweet) {
+      const quoteId = post.quotedId || eersteXStatusId(post.text);
+      const quote = quoteId && quoteId !== post.id ? quotes.get(quoteId) : undefined;
+      if (quote) volgendePost = { ...volgendePost, quotedTweet: quote };
+    }
+    return volgendePost;
   });
 }

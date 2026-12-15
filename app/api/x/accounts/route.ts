@@ -6,14 +6,15 @@ export const dynamic = "force-dynamic";
 
 const accountId = z.string().trim().regex(/^[A-Za-z0-9_-]{3,100}$/);
 
-export async function GET() {
+export async function GET(request: Request) {
   const user = await sessionUser();
   if (!user) return unauthorized();
   if (!socialitConfigured()) {
     return Response.json({ configured: false, accounts: [], missing: ["SOCIALIT_API_KEY"] });
   }
   try {
-    const accounts = await lijstXAccounts(true);
+    const force = new URL(request.url).searchParams.get("force") === "1";
+    const accounts = await lijstXAccounts(force);
     return Response.json({ configured: true, accounts });
   } catch (fout) {
     const { status, body } = xFoutAntwoord(fout);

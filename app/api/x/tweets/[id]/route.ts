@@ -1,5 +1,5 @@
 import { sessionUser, unauthorized } from "@/lib/api-auth";
-import { resolveerXAccount, verrijkXQuotes, xTweet, xFoutAntwoord } from "@/lib/x/socialit";
+import { resolveerXAccount, xTweet, xFoutAntwoord } from "@/lib/x/socialit";
 import { verrijkXRetweets } from "@/lib/x/tweet-result";
 import { xTweetId } from "@/lib/x/schema";
 
@@ -14,8 +14,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   try {
     const account = await resolveerXAccount();
     const ruw = await xTweet(account.id, parsed.data);
-    const [metRetweet] = await verrijkXRetweets([ruw]);
-    const [tweet] = await verrijkXQuotes(account.id, [metRetweet], 2);
+    const [tweet] = await verrijkXRetweets([ruw]);
     return Response.json({ tweet }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (fout) {
     const { status, body } = xFoutAntwoord(fout);

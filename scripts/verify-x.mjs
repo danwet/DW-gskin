@@ -24,7 +24,7 @@ const { bouwXConversatie } = await import("../lib/x/conversatie.ts");
 const { xTekstLengte, X_MAX_TEKST, verwijderRtVoorvoegsel, eersteXStatusId, verwijderGeladenLinks, verwijderEmoji } = await import("../lib/x/tekst.ts");
 const {
   lijstXAccounts, wisXAccountsCache, resolveerXAccount, startXVerbinding, xFollowingTimeline,
-  xReacties, xPlaatsReactie, xLike, xRepost, xFoutAntwoord, SocialitError, verrijkXQuotes,
+  xReacties, xPlaatsReactie, xLike, xRepost, xFoutAntwoord, SocialitError,
 } = await import("../lib/x/socialit.ts");
 const { verrijkXRetweets } = await import("../lib/x/tweet-result.ts");
 
@@ -171,11 +171,14 @@ try {
   assert.equal(laatste.url.pathname, "/v1/accounts/sa_x/x/posts/111/repost");
 
   mockFetch(({ url }) => {
-    if (url.pathname.endsWith("/x/posts/222")) return Response.json({ ...rawPost, id: "222", text: "Geciteerde tweet" });
-    return Response.json({ ...rawPost, id: "111", quoted_id: "222" });
+    assert.equal(url.hostname, "cdn.syndication.twimg.com");
+    return Response.json({
+      id_str: "222", text: "Geciteerde tweet", created_at: "2026-12-15T10:00:00.000Z",
+      user: { id_str: "7", screen_name: "ander", name: "Ander", profile_image_url_https: "https://pbs.twimg.com/b.jpg" },
+    });
   });
-  const verrijkt = await verrijkXQuotes("sa_x", [{ ...norm, id: "111", quotedId: "222", quotedTweet: undefined }]);
-  assert.equal(verrijkt[0].quotedTweet?.text, "Geciteerde tweet");
+  const [geciteerd] = await verrijkXRetweets([{ ...norm, id: "111", quotedId: "222", quotedTweet: undefined }]);
+  assert.equal(geciteerd.quotedTweet?.text, "Geciteerde tweet");
 
   mockFetch(({ url }) => {
     assert.equal(url.hostname, "cdn.syndication.twimg.com");
@@ -191,6 +194,13 @@ try {
   assert.equal(rt.retweetedTweet?.author.username, "origineel");
   assert.equal(rt.retweetedTweet?.text, "Volledige originele tekst");
   assert.equal(rt.retweetedTweet?.media.length, 1);
+
+  mockFetch(() => Response.json({
+    id_str: "777", text: "Dit is de volledige lange tekst die niet is afgekapt", created_at: "2026-12-15T10:00:00.000Z",
+    user: { id_str: "1", screen_name: "lang", name: "Lang", profile_image_url_https: "https://pbs.twimg.com/l.jpg" },
+  }));
+  const [lang] = await verrijkXRetweets([{ ...norm, id: "777", text: "Dit is afgekapt…" }]);
+  assert.equal(lang.text, "Dit is de volledige lange tekst die niet is afgekapt");
 
   mockFetch(() => Response.json({ object: "connect_url", url: "https://auth.socialit.test/start", state: "st" }));
   const verbinding = await startXVerbinding("https://gskin.test", "sa_x");

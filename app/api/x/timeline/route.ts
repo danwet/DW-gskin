@@ -1,6 +1,6 @@
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import {
-  resolveerXAccount, socialitConfigured, verrijkXQuotes, X_TIMELINE_TTL_MS, xFollowingTimeline, xFoutAntwoord,
+  resolveerXAccount, socialitConfigured, xFollowingTimeline, xFoutAntwoord,
 } from "@/lib/x/socialit";
 import { leesXTimelineCache, schrijfXTimelineCache } from "@/lib/x/store";
 import { verrijkXRetweets } from "@/lib/x/tweet-result";
@@ -27,7 +27,7 @@ export async function GET(request: Request) {
     const cache = await leesXTimelineCache(user.id);
     const geldig = cache && cache.accountId === account.id ? cache : null;
     const nu = Date.now();
-    if (!cursor && !force && geldig && nu - geldig.fetchedAt < X_TIMELINE_TTL_MS) {
+    if (!cursor && !force && geldig) {
       return Response.json({
         posts: geldig.posts, nextCursor: geldig.nextCursor, fetchedAt: geldig.fetchedAt, cached: true,
       }, { headers: { "Cache-Control": "private, no-store" } });
@@ -39,11 +39,10 @@ export async function GET(request: Request) {
     }
     try {
       if (!cursor) {
-        const pagina = await xFollowingTimeline(account.id, null, 20);
+        const pagina = await xFollowingTimeline(account.id, null, 10);
         const metRetweets = await verrijkXRetweets(pagina.posts);
         const samengevoegd = voegXPostsSamen(geldig?.posts ?? [], metRetweets);
-        const verrijkt = await verrijkXQuotes(account.id, samengevoegd, 4);
-        const posts = verrijkt.slice(0, 400);
+        const posts = samengevoegd.slice(0, 400);
         const nextCursor = geldig && (geldig.nextCursor !== null || geldig.posts.length > pagina.posts.length)
           ? geldig.nextCursor
           : pagina.nextCursor;
@@ -51,11 +50,10 @@ export async function GET(request: Request) {
         await schrijfXTimelineCache(user.id, nieuwe);
         return Response.json({ posts, nextCursor, fetchedAt: nu, cached: false }, { headers: { "Cache-Control": "private, no-store" } });
       }
-      const pagina = await xFollowingTimeline(account.id, cursor, 20);
+      const pagina = await xFollowingTimeline(account.id, cursor, 10);
       const metRetweets = await verrijkXRetweets(pagina.posts);
       const samengevoegd = voegXPostsSamen(geldig?.posts ?? [], metRetweets);
-      const verrijkt = await verrijkXQuotes(account.id, samengevoegd, 4);
-      const posts = verrijkt.slice(0, 400);
+      const posts = samengevoegd.slice(0, 400);
       const nieuwe = { accountId: account.id, posts, nextCursor: pagina.nextCursor ?? null, fetchedAt: geldig?.fetchedAt ?? nu };
       await schrijfXTimelineCache(user.id, nieuwe);
       return Response.json({

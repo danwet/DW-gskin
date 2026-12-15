@@ -4,7 +4,7 @@ import { kijkdrempel } from "@/lib/youtube-leren";
 
 // De pagina leert ook tijdens het afspelen in de pop-out,
 // zodat de Focus-lijst ook bijwerken wanneer je in de pop-out kijkt.
-export function GET(req:Request) {
+export function GET(req: Request) {
   const url = new URL(req.url);
   const params = url.searchParams;
   const id = params.get("id") ?? "";
@@ -13,27 +13,83 @@ export function GET(req:Request) {
   const tijd = /^[0-9]{1,8}$/.test(start) ? start : "0";
   const titel = params.get("titel") ?? "";
   const kanaal = params.get("kanaal") ?? "";
+  const desktop = params.get("desktop") === "1";
   const origin = url.origin;
   // Veilig in de <script> zetten: JSON-escape + `<` → \u003c tegen </script>.
   const json = (waarde: string) => JSON.stringify(waarde).replace(/</g, "\\u003c");
   const embed =
     "https://www.youtube-nocookie.com/embed/" + id +
     "?playsinline=1&autoplay=1&start=" + tijd +
-    "&enablejsapi=1&origin=" + encodeURIComponent(origin);
+    "&enablejsapi=1&controls=0&modestbranding=1&rel=0&showinfo=0&iv_load_policy=3&disablekb=1&fs=0" +
+    "&origin=" + encodeURIComponent(origin);
 
   const html =
-`<!doctype html><html lang="nl"><head><meta charset="utf-8">
+`<!doctype html><html lang="nl"${desktop ? ' class="desktop"' : ""}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>YouTube · Gskin</title>
-<style>body{margin:0;background:#000}iframe{display:block;width:100vw;height:100vh;border:0}</style></head>
-<body><iframe id="yt" title="YouTube-video" referrerpolicy="strict-origin-when-cross-origin"
-  allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen
-  src="${embed}"></iframe>
+<style>
+*{box-sizing:border-box}
+html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#000}
+html.desktop,html.desktop body{background:transparent}
+body{position:relative;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif;-webkit-user-select:none;user-select:none}
+#kader{position:absolute;inset:0;overflow:hidden;background:#000}
+html.desktop #kader{border-radius:13px;box-shadow:0 0 0 1px rgba(255,255,255,.08)}
+iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
+.midden{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:58px;height:58px;border:1px solid rgba(255,255,255,.16);
+  border-radius:50%;background:rgba(24,24,28,.58);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);color:#fff;
+  display:grid;place-items:center;cursor:pointer;z-index:4;padding:0;transition:opacity .18s,transform .18s}
+.midden:hover{background:rgba(40,40,46,.72);transform:translate(-50%,-50%) scale(1.04)}
+body.is-speelt .midden{opacity:0;pointer-events:none}
+.sluit{position:absolute;top:8px;right:8px;z-index:6;width:26px;height:26px;padding:0;border:0;border-radius:50%;
+  background:rgba(24,24,28,.55);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);color:#fff;
+  display:grid;place-items:center;cursor:pointer;opacity:0;transition:opacity .18s,background .15s}
+.sluit:hover{background:rgba(40,40,46,.8)}
+body:not(.is-speelt) .sluit,body:hover .sluit,.sluit:focus-visible{opacity:1}
+.bediening{position:absolute;left:0;right:0;bottom:0;z-index:5;display:flex;align-items:center;gap:8px;
+  padding:38px 10px 10px;background:linear-gradient(to bottom,transparent,rgba(0,0,0,.76));
+  opacity:0;transition:opacity .18s;pointer-events:none}
+body:hover .bediening,body:not(.is-speelt) .bediening,.bediening:focus-within{opacity:1}
+.bediening>*{pointer-events:auto}
+.bediening button{flex:none;width:30px;height:30px;padding:0;border:0;border-radius:50%;background:transparent;color:#fff;
+  display:grid;place-items:center;cursor:pointer;transition:background .15s}
+.bediening button:hover{background:rgba(255,255,255,.16)}
+.bediening input[type=range]{accent-color:#fff;cursor:pointer;margin:0}
+.bediening .seek{flex:1;min-width:40px}
+.bediening .vol{width:62px;flex:none}
+.tijd{flex:none;font-size:11px;line-height:1;font-variant-numeric:tabular-nums;color:rgba(255,255,255,.9);white-space:nowrap}
+</style></head>
+<body${desktop ? ' class="desktop"' : ""} data-tauri-drag-region="deep">
+<div id="kader">
+  <iframe id="yt" title="YouTube-video" referrerpolicy="strict-origin-when-cross-origin"
+    allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen
+    src="${embed}"></iframe>
+  <button id="midden" class="midden" type="button" aria-label="Afspelen">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+  </button>
+  <button id="sluit" class="sluit" type="button" aria-label="Sluiten" title="Sluiten">
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
+  <div id="bediening" class="bediening">
+    <button id="speel" type="button" aria-label="Pauzeren" title="Pauzeren">
+      <svg id="speel-icoon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4h4v16H7zM13 4h4v16h-4z"/></svg>
+    </button>
+    <input id="seek" class="seek" type="range" min="0" max="1000" step="1" value="0" aria-label="Voortgang">
+    <span id="tijd" class="tijd">0:00 / 0:00</span>
+    <button id="geluid" type="button" aria-label="Dempen" title="Dempen">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path id="geluid-golven" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
+    </button>
+    <input id="volume" class="vol" type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
+  </div>
+</div>
 <script>(function(){
-  var ID=${json(id)},TITEL=${json(titel)},KANAAL=${json(kanaal)};
+  var ID=${json(id)},TITEL=${json(titel)},KANAAL=${json(kanaal)},DESKTOP=${desktop ? "true" : "false"};
   var OORSPRONG="https://www.youtube-nocookie.com";
   var frame=document.getElementById("yt");
+  var speelKnop=document.getElementById("speel"), speelIcoon=document.getElementById("speel-icoon");
+  var midden=document.getElementById("midden"), seek=document.getElementById("seek"), tijdEl=document.getElementById("tijd");
+  var geluidKnop=document.getElementById("geluid"), volumeEl=document.getElementById("volume"), sluitKnop=document.getElementById("sluit");
   var gestart=false,volledig=false,gespeeld=0,speeltSinds=null,tijd=0;
+  var duur=0,positie=0,speelt=false,gedempt=false,vol=100,schuift=false;
   function nu(){return gespeeld+(speeltSinds!=null?Date.now()-speeltSinds:0);}
   function stopSegment(){if(speeltSinds!=null){gespeeld+=Date.now()-speeltSinds;speeltSinds=null;}}
   function stuur(func,args){
@@ -52,25 +108,101 @@ export function GET(req:Request) {
         body:JSON.stringify({videoId:ID,titel:TITEL,kanaal:KANAAL,volledig:isVolledig})}).catch(function(){});
     }catch(e){}
   }
+  function klok(seconden){
+    if(!Number.isFinite(seconden)||seconden<0) seconden=0;
+    var s=Math.floor(seconden);
+    return Math.floor(s/60)+":"+("0"+(s%60)).slice(-2);
+  }
+  function teken(){
+    document.body.classList.toggle("is-speelt",speelt);
+    speelIcoon.innerHTML=speelt
+      ? '<path d="M7 4h4v16H7zM13 4h4v16h-4z"/>'
+      : '<path d="M8 5.5v13l11-6.5z"/>';
+    speelKnop.setAttribute("aria-label",speelt?"Pauzeren":"Afspelen");
+    speelKnop.title=speelt?"Pauzeren":"Afspelen";
+    if(!schuift && duur>0) seek.value=String(Math.round(Math.min(1,positie/duur)*1000));
+    else if(!schuift) seek.value="0";
+    tijdEl.textContent=klok(positie)+" / "+klok(duur);
+    geluidKnop.setAttribute("aria-label",gedempt?"Geluid aan":"Dempen");
+    geluidKnop.title=gedempt?"Geluid aan":"Dempen";
+    var golven=document.getElementById("geluid-golven");
+    if(golven) golven.style.display=gedempt?"none":"";
+    if(document.activeElement!==volumeEl) volumeEl.value=String(gedempt?0:Math.round(vol));
+  }
+  function wissel(){
+    if(speeltSinds!=null) stuur("pauseVideo",[]); else stuur("playVideo",[]);
+  }
+  function sluit(){
+    if(DESKTOP){
+      fetch("/native/youtube-popout/close",{method:"POST",keepalive:true}).catch(function(){});
+    }else{
+      window.close();
+    }
+  }
+  speelKnop.addEventListener("click",function(e){e.stopPropagation();wissel();});
+  midden.addEventListener("click",function(e){e.stopPropagation();wissel();});
+  sluitKnop.addEventListener("click",function(e){e.stopPropagation();sluit();});
+  seek.addEventListener("pointerdown",function(){schuift=true;});
+  seek.addEventListener("input",function(){
+    if(duur>0) positie=(Number(seek.value)/1000)*duur;
+    teken();
+  });
+  seek.addEventListener("change",function(){
+    if(duur>0){
+      positie=(Number(seek.value)/1000)*duur;
+      stuur("seekTo",[positie,true]);
+    }
+    schuift=false;
+    teken();
+  });
+  seek.addEventListener("pointerup",function(){schuift=false;teken();});
+  seek.addEventListener("pointercancel",function(){schuift=false;teken();});
+  geluidKnop.addEventListener("click",function(e){
+    e.stopPropagation();
+    if(gedempt) stuur("unMute",[]); else stuur("mute",[]);
+  });
+  volumeEl.addEventListener("input",function(){
+    var v=Number(volumeEl.value);
+    vol=v;
+    stuur("setVolume",[v]);
+    if(v>0 && gedempt) stuur("unMute",[]);
+  });
+  document.addEventListener("keydown",function(e){
+    if(e.key==="Escape") sluit();
+    else if(e.key===" " || e.key==="k"){e.preventDefault();wissel();}
+    else if(e.key==="m"){if(gedempt) stuur("unMute",[]); else stuur("mute",[]);}
+  });
+  if(!DESKTOP){
+    document.addEventListener("click",function(e){
+      if(e.target===document.body || e.target===document.documentElement) wissel();
+    });
+  }
   window.addEventListener("message",function(e){
     if(e.origin!==OORSPRONG || e.source!==frame.contentWindow) return;
     var bericht; try{bericht=JSON.parse(e.data);}catch(err){return;}
     var info=bericht.info;
     if(info==null) return;
+    if(Number.isFinite(info.duration) && info.duration>0) duur=info.duration;
+    if(Number.isFinite(info.volume)) vol=info.volume;
+    if(typeof info.muted==="boolean") gedempt=info.muted;
     if(Number.isFinite(info.currentTime) && Math.floor(info.currentTime)!==tijd){
+      positie=info.currentTime;
       tijd=Math.floor(info.currentTime);
+      try{
+        var voortgang=JSON.parse(localStorage.getItem("gskin2-yt-voortgang")||"{}");
+        if(tijd>=1){ voortgang[ID]=tijd; localStorage.setItem("gskin2-yt-voortgang",JSON.stringify(voortgang)); }
+      }catch(e){}
       if(parent!==window) parent.postMessage({type:"gskin-youtube-voortgang",id:ID,seconden:tijd},location.origin);
+    } else if(Number.isFinite(info.currentTime)) {
+      positie=info.currentTime;
     }
     var s=bericht.event==="onStateChange"?info:info.playerState;
-    if(typeof s==="number" && parent!==window) parent.postMessage({type:"gskin-youtube-speler",id:ID,staat:s},location.origin);
-    if(s===1){ if(speeltSinds==null) speeltSinds=Date.now(); }
-    else if(s===2||s===3||s===0){ stopSegment(); meld(s===0); }
-  });
-  window.addEventListener("message",function(e){
-    var sleutel=location.hash.slice(1);
-    if(!sleutel || e.origin!==location.origin || e.data?.type!=="gskin-youtube-bediening" ||
-      e.data.id!==ID || e.data.sleutel!==sleutel) return;
-    if(e.data.opdracht==="pauseVideo" || e.data.opdracht==="playVideo") stuur(e.data.opdracht,[]);
+    if(typeof s==="number"){
+      if(parent!==window) parent.postMessage({type:"gskin-youtube-speler",id:ID,staat:s},location.origin);
+      if(s===1){ speelt=true; if(speeltSinds==null) speeltSinds=Date.now(); }
+      else if(s===2||s===3||s===0){ speelt=false; stopSegment(); meld(s===0); }
+    }
+    teken();
   });
   function activeer(){
     frame.contentWindow?.postMessage(JSON.stringify({event:"listening",id:1}),OORSPRONG);
@@ -81,6 +213,7 @@ export function GET(req:Request) {
   setTimeout(activeer,800);
   setTimeout(activeer,2500);
   setInterval(function(){ if(speeltSinds!=null) meld(false); },3000);
+  teken();
 })();</script>
 </body></html>`;
 

@@ -3393,3 +3393,15 @@ button.menubalk-tab {
 .gskin-x-quote .gskin-x-tekst {margin-top:6px;font-size:13.5px;line-height:1.45}
 .gskin-x-quote .gskin-x-media-item img,.gskin-x-quote .gskin-x-media-item video {max-height:300px}
 .gskin-x-quote .gskin-x-kop.is-compact .gskin-x-auteur strong {font-size:13px}
+
+/* Groot bekijken van een afbeelding uit een tweet in de OpenUI-preview */
+.gskin-x-media-item.is-foto[role="button"] {cursor:zoom-in}
+.gskin-x-media-item.is-foto[role="button"]:focus-visible {outline:2px solid var(--blue);outline-offset:2px}
+.gskin-x-bijlage {display:flex;flex-direction:column;align-items:center;gap:10px;margin:0;min-width:0}
+.gskin-x-bijlage-beeld {display:flex;justify-content:center;align-items:center;width:100%;border-radius:12px;overflow:hidden;background:color-mix(in srgb,var(--ink) 5%,transparent)}
+.gskin-x-bijlage-beeld img {display:block;width:auto;height:auto;max-width:100%;max-height:68dvh;object-fit:contain}
+.gskin-x-bijlage-meta {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;width:100%;font-size:12px;line-height:1.4;color:var(--atelier-muted,var(--muted))}
+.gskin-x-bijlage-meta span {min-width:0;overflow-wrap:anywhere}
+
+.gskin-x-actie-open {text-decoration:none}
+.gskin-x-preview-acties .gskin-x-acties-wrap {padding:0}

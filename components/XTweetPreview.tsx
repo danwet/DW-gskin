@@ -127,7 +127,7 @@ function XReactieKnoop({
         </header>
         {ouder && <p className="gskin-x-antwoord-op">Antwoord op @{ouder.author.username || "onbekend"}</p>}
         <XTweetTekst tekst={tweet.text} />
-        <XTweetMedia media={tweet.media} />
+        <XTweetMedia media={tweet.media} tweet={tweet} />
         <XPollWeergave poll={tweet.poll} />
         <XQuotedTweet tweet={tweet.quotedTweet} onOpen={onOpenTweet} />
         <XTweetActies tweet={tweet} bookmarked={bookmarks.has(tweet.id)} onBookmark={onBookmark} compact
@@ -263,7 +263,7 @@ export function XTweetPreview({ tweet }: { tweet: XPost }) {
     });
   }
 
-  const xLink = <a href={post.url} target="_blank" rel="noopener noreferrer" className="glass-chip focus-ring inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] font-medium text-[var(--ink)] no-underline">
+  const xLink = <a href={post.url} target="_blank" rel="noopener noreferrer" className="gskin-x-actie gskin-x-actie-open focus-ring">
     <XLogo size={13} /> Openen op X
   </a>;
 
@@ -287,13 +287,13 @@ export function XTweetPreview({ tweet }: { tweet: XPost }) {
           </span>
         </header>
         <XTweetTekst tekst={post.text} />
-        <XTweetMedia media={post.media} groot />
+        <XTweetMedia media={post.media} tweet={post} groot />
         <XPollWeergave poll={post.poll} />
         <XQuotedTweet tweet={post.quotedTweet} onOpen={openTweet} />
         <div className="gskin-x-preview-acties">
           <XTweetActies tweet={post} bookmarked={bookmarks.has(post.id)} onBookmark={wisselBookmark}
+            openUrl={post.url}
             onReply={() => rootComposer.current?.querySelector("textarea")?.focus()} />
-          {xLink}
         </div>
       </article>
 
