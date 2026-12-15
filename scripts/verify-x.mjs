@@ -27,6 +27,7 @@ const {
   xReacties, xPlaatsReactie, xLike, xRepost, xFoutAntwoord, SocialitError,
 } = await import("../lib/x/socialit.ts");
 const { verrijkXRetweets } = await import("../lib/x/tweet-result.ts");
+const { netteTweet } = await import("../lib/schrijfregel.ts");
 
 const rawPost = {
   id: "111", text: "Hallo @iemand https://example.com/a", created_at: "2026-12-15T10:00:00.000Z",
@@ -88,6 +89,15 @@ assert.ok(xTekstLengte("漢") >= 2);
 assert.equal(verwijderRtVoorvoegsel("RT @JushuaHoster: Originele tekst"), "Originele tekst");
 assert.equal(verwijderRtVoorvoegsel("Gewone tekst"), "Gewone tekst");
 assert.equal(eersteXStatusId("Kijk https://x.com/iemand/status/1234567890?s=20"), "1234567890");
+assert.equal(netteTweet("🚨 BREAKING: DIT IS EEN TEST 🎉"), "Breaking: dit is een test");
+assert.equal(netteTweet("Ik ga naar New York met @Jan."), "Ik ga naar New York met @Jan.");
+assert.equal(netteTweet("Eerste regel ✅\n\nTweede regel"), "Eerste regel\n\nTweede regel");
+assert.equal(netteTweet("Kijk https://example.com/ABC?x=1&y=2 voor meer"), "Kijk https://example.com/ABC?x=1&y=2 voor meer");
+assert.equal(netteTweet("Abraham didn’t\n&amp; took Hagar"), "Abraham didn’t\n& took Hagar");
+assert.equal(netteTweet("G20 FAMILY PHOTO LINE-UP REVEALS FOREIGN POLICY POSITIONS"), "G20 family photo line-up reveals foreign policy positions");
+assert.equal(netteTweet("Trump Announces New Policy"), "Trump announces new policy");
+assert.equal(netteTweet("PostNL Bezorgt Vandaag Alle Pakketten"), "PostNL bezorgt vandaag alle pakketten");
+
 assert.equal(verwijderGeladenLinks("Beleid! https://t.co/UzcNghPNIn", { media: 1 }), "Beleid!");
 assert.equal(verwijderGeladenLinks("Beleid! https://t.co/UzcNghPNIn", { media: 0 }), "Beleid! https://t.co/UzcNghPNIn");
 assert.equal(verwijderGeladenLinks("Kijk https://x.com/a/status/12345", { quoted: true }), "Kijk");

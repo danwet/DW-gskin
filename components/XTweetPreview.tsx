@@ -126,9 +126,9 @@ function XReactieKnoop({
           </span>
         </header>
         {ouder && <p className="gskin-x-antwoord-op">Antwoord op @{ouder.author.username || "onbekend"}</p>}
-        <XTweetTekst tekst={tweet.text} />
+        <XTweetTekst tekst={tweet.text} auteur={tweet.author.name} />
         <XTweetMedia media={tweet.media} tweet={tweet} />
-        <XPollWeergave poll={tweet.poll} />
+        <XPollWeergave poll={tweet.poll} auteur={tweet.author.name} />
         <XQuotedTweet tweet={tweet.quotedTweet} onOpen={onOpenTweet} />
         <XTweetActies tweet={tweet} bookmarked={bookmarks.has(tweet.id)} onBookmark={onBookmark} compact
           onReply={() => zetAntwoordOpen(open ? null : tweet.id)} />
@@ -286,9 +286,9 @@ export function XTweetPreview({ tweet }: { tweet: XPost }) {
             <span>@{post.author.username || "onbekend"}{post.createdAt ? ` · ${xDatum(post.createdAt, true)}` : ""}</span>
           </span>
         </header>
-        <XTweetTekst tekst={post.text} />
+        <XTweetTekst tekst={post.text} auteur={post.author.name} />
         <XTweetMedia media={post.media} tweet={post} groot />
-        <XPollWeergave poll={post.poll} />
+        <XPollWeergave poll={post.poll} auteur={post.author.name} />
         <XQuotedTweet tweet={post.quotedTweet} onOpen={openTweet} />
         <div className="gskin-x-preview-acties">
           <XTweetActies tweet={post} bookmarked={bookmarks.has(post.id)} onBookmark={wisselBookmark}

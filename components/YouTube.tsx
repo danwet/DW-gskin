@@ -188,7 +188,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
         zetSpeelt(false);
         startVideo(false);
         zetExtern(true);
-        wisAfspelendeVideo(id);
+        zetAfspelendeVideo(id);
         meld("");
       } catch {
         if (!automatisch) meld("De pop-out kon niet worden geopend.");
@@ -251,15 +251,34 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
     window.addEventListener("gskin2:video-terug", terug);
     return () => window.removeEventListener("gskin2:video-terug", terug);
   }, [id]);
-  // Sluit de gebruiker het losse Mac-videovenster, dan keert de tegel terug.
+  // Sluit de gebruiker het losse Mac-videovenster, dan keert de tegel terug
+  // op de positie waar de pop-out gebleven is.
   useEffect(() => {
     const terug = () => {
       if (!externRef.current) return;
+      const seconden = leesVoortgang(id);
+      tijd.current = seconden;
+      zetStartAt(seconden);
+      zetSpeelt(false);
       startVideo(false);
       zetExtern(false);
+      wisAfspelendeVideo(id);
     };
     window.addEventListener("gskin2:video-popout-terug", terug);
     return () => window.removeEventListener("gskin2:video-popout-terug", terug);
+  }, [id]);
+  // De pop-out in een apart Tauri-venster meldt hier zijn speelstatus, zodat
+  // de Media-knop naast het tabje blijft staan en de juiste stand toont.
+  useEffect(() => {
+    const status = (event: Event) => {
+      const data = (event as CustomEvent<{ id?: string; staat?: number }>).detail;
+      if (data?.id !== id || !externRef.current) return;
+      if (data.staat === 1) zetAfspelendeVideo(id);
+      else if (data.staat === 2) meldVideoStatus(id, false);
+      else if (data.staat === 0) wisAfspelendeVideo(id);
+    };
+    window.addEventListener("gskin2:video-popout-status", status);
+    return () => window.removeEventListener("gskin2:video-popout-status", status);
   }, [id]);
   // Eén video tegelijk: start er een andere, dan stopt deze (zonder het
   // fragment of de voortgang kwijt te raken).
@@ -277,8 +296,17 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
   // Play/pauze-knop naast het Media-label: toggle de actieve video.
   useEffect(() => {
     const toggle = (event: Event) => {
-      const doel = (event as CustomEvent<{ id: string }>).detail?.id;
-      if (doel !== id || !gestartRef.current) return;
+      const data = (event as CustomEvent<{ id: string; opdracht?: string }>).detail;
+      if (data?.id !== id) return;
+      if (externRef.current) {
+        const opdracht = data.opdracht === "pauseVideo" ? "pauseVideo" : "playVideo";
+        void fetch("/native/youtube-popout/bediening", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ opdracht }),
+        }).catch(() => undefined);
+        return;
+      }
+      if (!gestartRef.current) return;
       const raam = speler.current?.contentWindow;
       if (!raam) return;
       if (speeltSinds.current !== null) {

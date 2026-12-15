@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, 
 import { Bookmark, Heart, MessageCircle, Play, Repeat2, Share2 } from "lucide-react";
 import type { XMedia, XPoll, XPost } from "@/lib/x/types";
 import { verwijderGeladenLinks, verwijderRtVoorvoegsel, xDatum } from "@/lib/x/tekst";
+import { netteTweet } from "@/lib/schrijfregel";
 import { deelXTweet, xFoutMelding } from "@/lib/x/client";
 import { XLogo } from "./XLogo";
 import { XAfbeeldingPreview } from "./XAfbeeldingPreview";
@@ -28,14 +29,16 @@ function externeUrl(ruw: string): string {
   } catch { return ""; }
 }
 
-export function XTweetTekst({ tekst }: { tekst: string }) {
+export function XTweetTekst({ tekst, auteur }: { tekst: string; auteur?: string }) {
+  const net = netteTweet(tekst, auteur ? { van: auteur } : undefined);
+  if (!net) return null;
   const delen: ReactNode[] = [];
   const patroon = /(https?:\/\/[^\s]+|[@#][A-Za-z0-9_]+)/g;
   let vorige = 0;
   let teller = 0;
-  for (const match of tekst.matchAll(patroon)) {
+  for (const match of net.matchAll(patroon)) {
     const index = match.index ?? 0;
-    if (index > vorige) delen.push(tekst.slice(vorige, index));
+    if (index > vorige) delen.push(net.slice(vorige, index));
     const stuk = match[0];
     const sleutel = `x-tekst-${teller++}`;
     if (stuk.startsWith("http")) {
@@ -52,8 +55,8 @@ export function XTweetTekst({ tekst }: { tekst: string }) {
     }
     vorige = index + stuk.length;
   }
-  if (vorige < tekst.length) delen.push(tekst.slice(vorige));
-  return <p className="gskin-x-tekst">{delen.length ? delen : tekst}</p>;
+  if (vorige < net.length) delen.push(net.slice(vorige));
+  return <p className="gskin-x-tekst">{delen.length ? delen : net}</p>;
 }
 
 type AfbeeldingOpen = (media: XMedia, event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) => void;
@@ -125,16 +128,17 @@ export function XTweetMedia({ media, tweet, groot = false }: { media: XMedia[]; 
   </div>;
 }
 
-export function XPollWeergave({ poll }: { poll: XPoll | null }) {
+export function XPollWeergave({ poll, auteur }: { poll: XPoll | null; auteur?: string }) {
   if (!poll || !poll.options.length) return null;
   const totaal = Math.max(poll.totalVotes, poll.options.reduce((som, optie) => som + optie.votes, 0), 1);
   const hoogste = Math.max(...poll.options.map(optie => optie.votes));
   return <div className="gskin-x-poll" onClick={event => event.stopPropagation()}>
     {poll.options.map(optie => {
       const procent = Math.round((optie.votes / totaal) * 100);
+      const label = netteTweet(optie.label, auteur ? { van: auteur } : undefined);
       return <div key={`${optie.position}-${optie.label}`} className="gskin-x-poll-optie" data-leidt={optie.votes === hoogste && hoogste > 0}>
         <span className="gskin-x-poll-vulling" style={{ width: `${procent}%` }} aria-hidden="true" />
-        <span className="gskin-x-poll-label">{optie.label}</span>
+        <span className="gskin-x-poll-label">{label}</span>
         <span className="gskin-x-poll-procent">{procent}%</span>
       </div>;
     })}
@@ -306,9 +310,9 @@ export function XQuotedTweet({ tweet, onOpen, stripRt = false }: {
         <span>@{tweet.author.username || "onbekend"}{tweet.createdAt ? ` · ${xDatum(tweet.createdAt)}` : ""}</span>
       </span>
     </header>
-    {kaartTekst && <XTweetTekst tekst={kaartTekst} />}
+    {kaartTekst && <XTweetTekst tekst={kaartTekst} auteur={tweet.author.name} />}
     <XTweetMedia media={tweet.media} tweet={tweet} />
-    <XPollWeergave poll={tweet.poll} />
+    <XPollWeergave poll={tweet.poll} auteur={tweet.author.name} />
   </div>;
 }
 
@@ -352,9 +356,9 @@ export function XTweetKaart({ tweet, bookmarked, onBookmark, onOpen }: {
           <XLogo size={13} />
         </a>
       </header>
-      {kaartTekst && <XTweetTekst tekst={kaartTekst} />}
+      {kaartTekst && <XTweetTekst tekst={kaartTekst} auteur={weergave.author.name} />}
       <XTweetMedia media={weergave.media} tweet={weergave} />
-      <XPollWeergave poll={weergave.poll} />
+      <XPollWeergave poll={weergave.poll} auteur={weergave.author.name} />
       <XQuotedTweet tweet={weergave.quotedTweet} onOpen={onOpen} stripRt />
     </div>
     <XTweetActies tweet={weergave} bookmarked={bookmarked} onBookmark={onBookmark} onReply={event => onOpen(weergave, event)} />

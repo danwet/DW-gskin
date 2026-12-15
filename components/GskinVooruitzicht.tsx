@@ -550,7 +550,9 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
   const videoStatus = gebruikVideoStatus();
   const wisselVideo = () => {
     const id = videoStatus.id;
-    if (id && !schakelLosVenster(id)) window.dispatchEvent(new CustomEvent("gskin2:video-toggle", { detail: { id } }));
+    if (id && !schakelLosVenster(id)) window.dispatchEvent(new CustomEvent("gskin2:video-toggle", {
+      detail: { id, opdracht: videoStatus.speelt ? "pauseVideo" : "playVideo" },
+    }));
   };
   const macApp = typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop");
   const [mediaBezocht, zetMediaBezocht] = useState(false);

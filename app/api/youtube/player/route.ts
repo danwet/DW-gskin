@@ -93,7 +93,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   var geluidKnop=document.getElementById("geluid"), volumeEl=document.getElementById("volume"), sluitKnop=document.getElementById("sluit");
   var gestart=false,volledig=false,gespeeld=0,speeltSinds=null,tijd=0;
   var duur=0,positie=0,speelt=false,gedempt=false,vol=100,schuift=false;
-  var bedieningTimer=null,startGesprongen=false;
+  var bedieningTimer=null,startGesprongen=false,wilSpelen=false,gemeldeStaat=null;
   function nu(){return gespeeld+(speeltSinds!=null?Date.now()-speeltSinds:0);}
   function stopSegment(){if(speeltSinds!=null){gespeeld+=Date.now()-speeltSinds;speeltSinds=null;}}
   function stuur(func,args){
@@ -143,11 +143,34 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
       },2800);
     }
   }
+  function meldVoortgangServer(){
+    if(!DESKTOP || tijd<1) return;
+    try{
+      fetch("/native/youtube-voortgang",{method:"POST",headers:{"Content-Type":"application/json"},
+        credentials:"same-origin",keepalive:true,
+        body:JSON.stringify({id:ID,seconden:tijd})}).catch(function(){});
+    }catch(e){}
+  }
+  function meldSpelerstatus(staat){
+    if(!DESKTOP) return;
+    try{
+      fetch("/native/youtube-spelerstatus",{method:"POST",headers:{"Content-Type":"application/json"},
+        credentials:"same-origin",keepalive:true,
+        body:JSON.stringify({id:ID,staat:staat})}).catch(function(){});
+    }catch(e){}
+  }
+  window.__gskinPopoutBediening=function(opdracht){
+    toonBediening();
+    if(opdracht==="pauseVideo"){ wilSpelen=false; stuur("pauseVideo",[]); }
+    else if(opdracht==="playVideo"){ wilSpelen=true; stuur("playVideo",[]); }
+  };
   function wissel(){
     toonBediening();
-    if(speeltSinds!=null) stuur("pauseVideo",[]); else stuur("playVideo",[]);
+    if(speelt || speeltSinds!=null){ wilSpelen=false; stuur("pauseVideo",[]); }
+    else { wilSpelen=true; stuur("playVideo",[]); }
   }
   function sluit(){
+    meldVoortgangServer();
     if(DESKTOP){
       fetch("/native/youtube-popout/close",{method:"POST",keepalive:true}).catch(function(){});
     }else{
@@ -157,7 +180,11 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   speelKnop.addEventListener("click",function(e){e.stopPropagation();wissel();});
   sluitKnop.addEventListener("click",function(e){e.stopPropagation();sluit();});
   document.addEventListener("pointermove",toonBediening,{passive:true});
+  document.addEventListener("pointerover",toonBediening,{passive:true});
+  document.addEventListener("mousemove",toonBediening,{passive:true});
   document.addEventListener("pointerdown",toonBediening,{passive:true});
+  document.documentElement.addEventListener("mouseenter",toonBediening,{passive:true});
+  window.addEventListener("pagehide",meldVoortgangServer);
   seek.addEventListener("pointerdown",function(){schuift=true;});
   seek.addEventListener("input",function(){
     if(duur>0) positie=(Number(seek.value)/1000)*duur;
@@ -209,6 +236,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
         var voortgang=JSON.parse(localStorage.getItem("gskin2-yt-voortgang")||"{}");
         if(tijd>=1){ voortgang[ID]=tijd; localStorage.setItem("gskin2-yt-voortgang",JSON.stringify(voortgang)); }
       }catch(e){}
+      meldVoortgangServer();
       if(parent!==window) parent.postMessage({type:"gskin-youtube-voortgang",id:ID,seconden:tijd},location.origin);
     } else if(Number.isFinite(info.currentTime)) {
       positie=info.currentTime;
@@ -216,19 +244,21 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     if(bericht.event==="onReady" && START>0 && !startGesprongen) startVanafFragment();
     var s=bericht.event==="onStateChange"?info:info.playerState;
     if(typeof s==="number"){
+      if(s!==gemeldeStaat){ gemeldeStaat=s; meldSpelerstatus(s); }
       if(parent!==window) parent.postMessage({type:"gskin-youtube-speler",id:ID,staat:s},location.origin);
       if(s===1){
         var nieuw = !speelt;
-        speelt=true; if(speeltSinds==null) speeltSinds=Date.now();
+        speelt=true; wilSpelen=false; if(speeltSinds==null) speeltSinds=Date.now();
         if(nieuw) toonBediening();
       }
-      else if(s===2||s===3||s===0){ speelt=false; stopSegment(); meld(s===0); toonBediening(); }
+      else if(s===2||s===0){ wilSpelen=false; speelt=false; stopSegment(); meld(s===0); toonBediening(); }
     }
     teken();
   });
   function startVanafFragment(){
     if(START<=0 || startGesprongen) return;
     startGesprongen=true;
+    wilSpelen=true;
     stuur("seekTo",[START,true]);
     stuur("playVideo",[]);
   }
@@ -237,13 +267,14 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     frame.contentWindow.postMessage(JSON.stringify({event:"listening",id:1}),OORSPRONG);
     stuur("addEventListener",["onStateChange"]);
     stuur("addEventListener",["onReady"]);
+    if(wilSpelen && !speelt) stuur("playVideo",[]);
   }
-  frame.addEventListener("load",activeer);
+  frame.addEventListener("load",function(){ activeer(); if(wilSpelen && !speelt) stuur("playVideo",[]); });
   activeer();
   setTimeout(activeer,800);
   setTimeout(activeer,2500);
   if(START>0) setTimeout(function(){ if(speeltSinds==null) startVanafFragment(); },2200);
-  setInterval(function(){ if(speeltSinds!=null) meld(false); },3000);
+  setInterval(function(){ if(speeltSinds!=null){ meld(false); meldVoortgangServer(); } },3000);
   toonBediening();
   teken();
 })();</script>

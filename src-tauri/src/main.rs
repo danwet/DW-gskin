@@ -11,7 +11,7 @@ use security_framework::passwords::{delete_generic_password, get_generic_passwor
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{net::TcpListener, process::Command, sync::Arc, time::{Duration, Instant}};
+use std::{net::TcpListener, process::Command, sync::{Arc, Mutex as StdMutex}, time::{Duration, Instant}};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 use tokio::sync::{Mutex, OnceCell};
 
@@ -37,6 +37,8 @@ struct Poging { verifier: String, state: String, begonnen: Instant }
 struct Desktop {
     app: tauri::AppHandle,
     origin: String,
+    popout_origin: String,
+    voortgang: Arc<StdMutex<Option<(String, u64)>>>,
     backend: Url,
     client: Client,
     venster: String,
@@ -126,7 +128,9 @@ impl Desktop {
     fn beschermd(&self, koppen: &HeaderMap) -> bool {
         let host = koppen.get(header::HOST).and_then(|v| v.to_str().ok());
         let origin = koppen.get(header::ORIGIN).and_then(|v| v.to_str().ok());
-        host == self.origin.strip_prefix("http://") && origin.is_none_or(|o| o == self.origin) &&
+        let host_ok = host == self.origin.strip_prefix("http://") || host == self.popout_origin.strip_prefix("http://");
+        let origin_ok = origin.is_none_or(|o| o == self.origin || o == self.popout_origin);
+        host_ok && origin_ok &&
             koppen.get(header::COOKIE).and_then(|v| v.to_str().ok()).is_some_and(|kop| {
                 kop.split(';').any(|cookie| cookie.trim().strip_prefix("gskin_venster=") == Some(self.venster.as_str()))
             })
@@ -288,12 +292,13 @@ impl Desktop {
         }
         let titel: String = video.titel.unwrap_or_default().chars().take(200).collect();
         let kanaal: String = video.kanaal.unwrap_or_default().chars().take(100).collect();
+        if let Ok(mut slot) = self.voortgang.lock() { *slot = None; }
         let mut speler = Url::parse("http://gskin.local/api/youtube/player").expect("vast pad");
         speler.query_pairs_mut().append_pair("id", &video.id).append_pair("start", &start)
             .append_pair("titel", &titel).append_pair("kanaal", &kanaal).append_pair("desktop", "1")
-            .append_pair("origin", &self.origin);
+            .append_pair("origin", &self.popout_origin);
         let next = format!("{}?{}", speler.path(), speler.query().unwrap_or(""));
-        let mut url = Url::parse(&format!("{}/start/{}", self.origin, self.venster)).expect("lokale start");
+        let mut url = Url::parse(&format!("{}/start/{}", self.popout_origin, self.venster)).expect("lokale start");
         url.query_pairs_mut().append_pair("next", &next);
         if let Some(bestaand) = self.app.get_webview_window("youtube-popout") {
             if bestaand.navigate(url.clone()).is_ok() {
@@ -303,7 +308,7 @@ impl Desktop {
             }
             let _ = bestaand.close();
         }
-        let eigen = self.origin.clone();
+        let eigen = self.popout_origin.clone();
         match WebviewWindowBuilder::new(&self.app, "youtube-popout", WebviewUrl::External(url))
             .title("YouTube")
             .inner_size(480.0, 270.0)
@@ -401,6 +406,12 @@ struct Koekje { name: String, value: String }
 struct Video { id: String }
 #[derive(Deserialize)]
 struct VideoPopout { id: String, start: Option<String>, titel: Option<String>, kanaal: Option<String> }
+#[derive(Deserialize)]
+struct Voortgang { id: String, seconden: u64 }
+#[derive(Deserialize)]
+struct Spelerstatus { id: String, staat: i64 }
+#[derive(Deserialize)]
+struct PopoutBediening { opdracht: String }
 #[derive(Deserialize)]
 struct StartDoel { next: Option<String> }
 #[derive(Deserialize)]
@@ -630,6 +641,40 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             if let Some(venster) = gskin.app.get_webview_window("youtube-popout") { let _ = venster.close(); }
             StatusCode::NO_CONTENT.into_response()
         }
+        (Method::POST,"/native/youtube-voortgang") => {
+            let Ok(Json(voortgang)) = Json::<Voortgang>::from_request(request, &gskin).await else {
+                return StatusCode::BAD_REQUEST.into_response();
+            };
+            if !youtube_id(&voortgang.id) || voortgang.seconden > 864_000 { return StatusCode::BAD_REQUEST.into_response(); }
+            if let Ok(mut slot) = gskin.voortgang.lock() { *slot = Some((voortgang.id, voortgang.seconden)); }
+            StatusCode::NO_CONTENT.into_response()
+        }
+        (Method::POST,"/native/youtube-spelerstatus") => {
+            let Ok(Json(status)) = Json::<Spelerstatus>::from_request(request, &gskin).await else {
+                return StatusCode::BAD_REQUEST.into_response();
+            };
+            if !youtube_id(&status.id) || !(-1..=5).contains(&status.staat) { return StatusCode::BAD_REQUEST.into_response(); }
+            if let Some(main) = gskin.app.get_webview_window("main") {
+                let detail = json!({"id": status.id, "staat": status.staat}).to_string();
+                let _ = main.eval(format!("window.dispatchEvent(new CustomEvent('gskin2:video-popout-status',{{detail:{detail}}}))"));
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
+        (Method::POST,"/native/youtube-popout/bediening") => {
+            let Ok(Json(bediening)) = Json::<PopoutBediening>::from_request(request, &gskin).await else {
+                return StatusCode::BAD_REQUEST.into_response();
+            };
+            let opdracht = match bediening.opdracht.as_str() {
+                "pauseVideo" | "playVideo" => bediening.opdracht.as_str(),
+                _ => return StatusCode::BAD_REQUEST.into_response(),
+            };
+            if let Some(venster) = gskin.app.get_webview_window("youtube-popout") {
+                let _ = venster.eval(format!("window.__gskinPopoutBediening && window.__gskinPopoutBediening('{opdracht}')"));
+                StatusCode::NO_CONTENT.into_response()
+            } else {
+                StatusCode::CONFLICT.into_response()
+            }
+        }
         (Method::GET,"/native/weergave") => {
             let toon = unsafe { gskin_lees_weggewerkt() };
             ([(header::CACHE_CONTROL, "no-store")], Json(json!({ "toonWeggewerkt": toon }))).into_response()
@@ -656,7 +701,11 @@ fn main() {
         }
         let listener = TcpListener::bind("127.0.0.1:47183").or_else(|_| TcpListener::bind("127.0.0.1:0"))?;
         listener.set_nonblocking(true)?;
-        let origin = format!("http://{}",listener.local_addr()?);
+        let port = listener.local_addr()?.port();
+        let origin = format!("http://127.0.0.1:{port}");
+        // YouTube's embed API weigert een IP-origin (127.0.0.1) voor de JS API;
+        // het popoutvenster draait daarom op localhost, de hoofdapp blijft 127.0.0.1.
+        let popout_origin = format!("http://localhost:{port}");
         app.add_capability(
             tauri::ipc::CapabilityBuilder::new("gskin-venster-slepen")
                 .local(false)
@@ -668,15 +717,18 @@ fn main() {
         app.add_capability(
             tauri::ipc::CapabilityBuilder::new("gskin-popout-slepen")
                 .local(false)
-                .remote(format!("{origin}/*"))
+                .remote(format!("{popout_origin}/*"))
                 .webview("youtube-popout")
                 .permission("core:window:allow-start-dragging"),
         )?;
+        let voortgang = Arc::new(StdMutex::new(None));
         let gskin = Arc::new(Desktop {
-            app:app.handle().clone(),origin:origin.clone(),backend,sessie:OnceCell::new(),
+            app:app.handle().clone(),origin:origin.clone(),popout_origin:popout_origin.clone(),
+            voortgang:voortgang.clone(),backend,sessie:OnceCell::new(),
             client:Client::builder().redirect(reqwest::redirect::Policy::none()).no_proxy().timeout(Duration::from_secs(60)).build()?,
             venster:nonce()?,poging:Mutex::new(None),melding:Mutex::new(None),
         });
+        let _ = app.manage(voortgang);
         let begin = format!("{}/start/{}",origin,gskin.venster).parse()?;
         tauri::async_runtime::spawn(async move {
             let listener = tokio::net::TcpListener::from_std(listener).expect("loopback listener");
@@ -709,7 +761,16 @@ fn main() {
         if window.label() != "main" {
             if let tauri::WindowEvent::Destroyed = event {
                 if let Some(main) = window.app_handle().get_webview_window("main") {
-                    let _ = main.eval("window.dispatchEvent(new Event('gskin2:video-popout-terug'))");
+                    let voortgang = window.app_handle()
+                        .try_state::<Arc<StdMutex<Option<(String, u64)>>>>()
+                        .and_then(|state| state.lock().ok().and_then(|mut slot| slot.take()));
+                    let script = match voortgang {
+                        Some((id, seconden)) => format!(
+                            "(()=>{{try{{const d=JSON.parse(localStorage.getItem('gskin2-yt-voortgang')||'{{}}');d[{}]={};localStorage.setItem('gskin2-yt-voortgang',JSON.stringify(d));}}catch(e){{}}window.dispatchEvent(new Event('gskin2:video-popout-terug'));}})()",
+                            serde_json::to_string(&id).unwrap_or_else(|_| "\"\"".into()), seconden),
+                        None => "window.dispatchEvent(new Event('gskin2:video-popout-terug'))".into(),
+                    };
+                    let _ = main.eval(script);
                 }
             }
             return;

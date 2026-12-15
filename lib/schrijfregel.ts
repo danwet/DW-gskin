@@ -98,12 +98,21 @@ function zinVan(tekst: string, namen: Map<string, string>, bewaarAfkortingen = f
     const kaal = deel.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "");
     if (!kaal) return deel;
     // Organisaties met een teken (V&VN) en afkortingen in kapitalen blijven staan.
-    if (/&/.test(kaal)) return deel;
+    if (/&/.test(kaal)) {
+      if (eerste && /\p{L}/u.test(kaal)) eerste = false;
+      return deel;
+    }
     // Losse afkortingen in kapitalen (PC, USA) blijven staan bij titelstijl.
-    if (bewaarAfkortingen && /^\p{Lu}{2,5}$/u.test(kaal)) return deel;
+    if (bewaarAfkortingen && /^\p{Lu}{2,5}$/u.test(kaal)) {
+      if (eerste) eerste = false;
+      return deel;
+    }
     const kern = kaal.toLowerCase();
     // Namen met eigen schrijfwijze (PostNL, iPhone) of cijfers blijven staan.
-    if (!namen.has(kern) && /[a-z][A-Z]|\d/.test(kaal)) return deel;
+    if (!namen.has(kern) && /[a-z][A-Z]|\d/.test(kaal)) {
+      if (eerste && /\p{L}/u.test(kaal)) eerste = false;
+      return deel;
+    }
     const bewaard = namen.get(kern) ?? VAST.get(kern);
     const vervangen = bewaard ? deel.replace(new RegExp(kaal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu"), bewaard) : deel.toLowerCase();
     if (eerste && /\p{L}/u.test(vervangen)) {
@@ -116,6 +125,56 @@ function zinVan(tekst: string, namen: Map<string, string>, bewaarAfkortingen = f
     return vervangen;
   });
   return PHRASES.reduce((zin, [patroon, vervanging]) => zin.replace(patroon, vervanging), delen.join(""));
+}
+
+function titelachtig(tekst: string): boolean {
+  const woorden = tekst.split(/\s+/).filter(woord => /\p{L}/u.test(woord));
+  const letters = [...tekst].filter(teken => /\p{L}/u.test(teken));
+  if (!woorden.length || !letters.length) return false;
+  const koppen = letters.filter(teken => /\p{Lu}/u.test(teken)).length / letters.length;
+  if (koppen > 0.75) return true;
+  const metHoofdletter = woorden.filter(woord => {
+    const eerste = woord.match(/\p{L}/u)?.[0];
+    return eerste ? /\p{Lu}/u.test(eerste) : false;
+  }).length;
+  return woorden.length >= 3 && metHoofdletter / woorden.length >= 0.8;
+}
+
+function zonderEntiteiten(tekst: string): string {
+  return tekst
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;|&#39;|&#x27;/gi, "'");
+}
+
+/**
+ * Schrijfregel voor tweets: dezelfde regels als video-/artikeltitels (geen
+ * emoji's; kapitalen en titelstijl worden gewone zinnen; vaste schrijfwijzen,
+ * merken, afkortingen en namen uit de auteur blijven staan), maar dan per
+ * regel en met behoud van regeleinden. Links, mentions en hashtags worden
+ * letterlijk overgenomen.
+ */
+export function netteTweet(tekst: string, context?: { van?: string; fromEmail?: string }): string {
+  const bron = zonderEntiteiten(tekst ?? "").replace(/\r\n?/g, "\n");
+  if (!bron.trim()) return "";
+  const regels = bron.split("\n").map(regel => {
+    if (!regel.trim()) return "";
+    const bewaard: string[] = [];
+    const staart = regel.match(/[-:;,.]+$/u)?.[0] ?? "";
+    const kern = staart ? regel.slice(0, -staart.length) : regel;
+    const gemaskeerd = kern.replace(/(https?:\/\/[^\s]+|[@#$][A-Za-z0-9_]+)/g, stuk => {
+      const index = bewaard.push(stuk) - 1;
+      return `\uE000${index}\uE001`;
+    });
+    const netto = netteTitel(gemaskeerd, context, titelachtig(gemaskeerd) ? { altijdTitelstijl: true } : undefined)
+      .replace(/\uE000(\d+)\uE001/g, (_, nummer: string) => bewaard[Number(nummer)] ?? "");
+    return `${netto}${staart}`.trimEnd();
+  });
+  while (regels.length && !regels[0]) regels.shift();
+  while (regels.length && !regels[regels.length - 1]) regels.pop();
+  return regels.join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
 /**
