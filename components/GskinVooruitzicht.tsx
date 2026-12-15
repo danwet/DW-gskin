@@ -8,7 +8,8 @@ import { GskinBriefingSpraak } from "./GskinBriefingSpraak";
 import { NavIcon } from "./nav-iconen";
 import { MediaLijst, FeedKaart } from "./MediaLijst";
 import { XReplies, XTimeline } from "./XTimeline";
-import { XDM } from "./XDM";
+import { XLogo } from "./XLogo";
+import { XDM, XDMProvider, useXDM } from "./XDM";
 import { XTweetKaart } from "./XTweet";
 import { XTweetPreview } from "./XTweetPreview";
 import { useXBookmarks } from "./useXBookmarks";
@@ -41,6 +42,9 @@ import {
   gebruikVideoStatus, schakelLosVenster, zetLosseModus, leesLosseModus, speeltInLosVenster,
   zetAfspelendeVideo, meldVideoStatus, wisAfspelendeVideo, zetMacPopout,
 } from "@/lib/video-status";
+import {
+  gebruikXVideoStatus, meldXPopoutStatus, wisXPopout, wisselXVideo,
+} from "@/lib/x-video-status";
 
 /** Het icoon uit het notificatiecentrum, hergebruikt en groter op de kaart. */
 function MailTypeIcoon({ item }: { item: MailAssessment }) {
@@ -549,12 +553,48 @@ function Overig({ items, elders, klok }: {items:MailAssessment[]; elders:MailAss
   </div>;
 }
 
-export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
+type GskinContextProps = {
   gedimd: boolean; items: MailAssessment[]; elders: MailAssessment[]; declareItems: MailAssessment[]; klok: number;
-}) {
+};
+
+export function GskinContext(props: GskinContextProps) {
+  return <XDMProvider><GskinContextInhoud {...props} /></XDMProvider>;
+}
+
+function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: GskinContextProps) {
+  const { gesprekken: dmGesprekken, fetchedAt: dmFetchedAt, laad: laadDm } = useXDM();
   const [tab, zetTab] = useState<string>("Thuis");
   const videoStatus = gebruikVideoStatus();
+  const xVideoStatus = gebruikXVideoStatus();
   const macApp = typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop");
+  const wisselXVideoKnop = () => {
+    const { id, speelt, popout } = xVideoStatus;
+    if (!id) return;
+    if (popout) {
+      if (!macApp) return;
+      void fetch("/native/x-video-bediening", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ opdracht: speelt ? "pause" : "play" }),
+      }).catch(() => undefined);
+      return;
+    }
+    wisselXVideo(id);
+  };
+  useEffect(() => {
+    const status = (event: Event) => {
+      const data = (event as CustomEvent<{ id?: string; speelt?: boolean; eind?: boolean }>).detail;
+      if (!data?.id || typeof data.speelt !== "boolean") return;
+      if (data.eind) wisXPopout();
+      else meldXPopoutStatus(data.id, data.speelt);
+    };
+    const terug = () => wisXPopout();
+    window.addEventListener("gskin2:x-video-popout-status", status);
+    window.addEventListener("gskin2:x-video-popout-terug", terug);
+    return () => {
+      window.removeEventListener("gskin2:x-video-popout-status", status);
+      window.removeEventListener("gskin2:x-video-popout-terug", terug);
+    };
+  }, []);
   const wisselVideo = () => {
     const { id, speelt } = videoStatus;
     if (!id) return;
@@ -595,6 +635,7 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
   }, [videoStatus.id]);
   const [mediaBezocht, zetMediaBezocht] = useState(false);
   const [bewaardBezocht, zetBewaardBezocht] = useState(false);
+  const [nieuwsBezocht, zetNieuwsBezocht] = useState(false);
   const [nieuwsOpen, zetNieuwsOpen] = useState<string | null>(null);
   const [nieuwsModus, zetNieuwsModus] = useState<NieuwsModus>(() => {
     try {
@@ -602,6 +643,7 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
       return opgeslagen === "x" || opgeslagen === "replies" || opgeslagen === "dm" ? opgeslagen : "persoonlijk";
     } catch { return "persoonlijk"; }
   });
+  const [bezochtNieuws, zetBezochtNieuws] = useState<Set<NieuwsModus>>(() => new Set([nieuwsModus]));
   function kiesTab(naam: string) {
     if (naam === tab) return;
     // Bij het verlaten van Media onthouden we in welke modus de video speelde
@@ -609,6 +651,7 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
     if (tab === "Media" && videoStatus.id) zetLosseModus(modus);
     window.dispatchEvent(new CustomEvent("gskin2:video-popout"));
     if (naam === "Media") zetMediaBezocht(true);
+    if (naam === "Nieuws") zetNieuwsBezocht(true);
     if (naam === "Bewaard") zetBewaardBezocht(true);
     zetTab(naam);
   }
@@ -630,9 +673,24 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
   }
   function kiesNieuwsModus(nieuw: NieuwsModus) {
     if (nieuw === nieuwsModus) return;
+    zetBezochtNieuws(vorig => vorig.has(nieuw) ? vorig : new Set([...vorig, nieuw]));
     try { localStorage.setItem("gskin2-nieuws-modus", nieuw); } catch {}
     zetNieuwsModus(nieuw);
   }
+  // Buiten de Mac-app (mobiel/website) wordt de DM-lijst alleen geladen als de
+  // gebruiker het DM-tabblad opent; geen automatische X-calls.
+  useEffect(() => {
+    if (macApp) return;
+    if (tab !== "Nieuws" || nieuwsModus !== "dm" || dmFetchedAt) return;
+    void laadDm(false);
+  }, [macApp, tab, nieuwsModus, dmFetchedAt, laadDm]);
+  // De native Mac-app ververst DM/replies elke 15 minuten op de achtergrond
+  // (ook als Nieuws niet open is) en seint daarna deze gebeurtenis.
+  useEffect(() => {
+    const bijgewerkt = () => { void laadDm(false); };
+    window.addEventListener("gskin2:x-periodiek-ververst", bijgewerkt);
+    return () => window.removeEventListener("gskin2:x-periodiek-ververst", bijgewerkt);
+  }, [laadDm]);
   // De pop-out mag pas dicht zodra de uitgepopte video zichtbaar is in de
   // juiste lijst (YouTube of Focus). Dan speelt hij daar verder in de kaart.
   useEffect(() => {
@@ -662,6 +720,7 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
   const inbox = useInbox();
   const ongelezen = new Set(inbox.unreadIds);
   const nieuwNieuws = nieuws.some(item => ongelezen.has(item.conversationId));
+  const ongelezenDm = dmGesprekken.some(gesprek => gesprek.unreadCount > 0);
   const nieuwOverig = overigeMailgroepen(items, elders, klok).some(groep =>
     groep.items.some(item => ongelezen.has(item.conversationId)));
   // Subtabjes (Media: YouTube/Focus, Nieuws: Persoonlijk/X) gecentreerd onder
@@ -695,8 +754,22 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
         {contextTabs.map(naam => <button key={naam} type="button" aria-pressed={tab === naam}
           onClick={() => kiesTab(naam)}>
           {naam}
-          {(naam === "Nieuws" && nieuwNieuws || naam === "Overig" && nieuwOverig) &&
-            <span className="atelier-tab-stip" title="Nieuwe mail"><span className="sr-only">Nieuwe mail</span></span>}
+          {naam === "Nieuws" && xVideoStatus.id && (
+            <span className="gskin2-media-toggle focus-ring" role="button" tabIndex={0}
+              aria-label={xVideoStatus.speelt ? "Video pauzeren" : "Video afspelen"}
+              title={xVideoStatus.speelt ? "Video pauzeren" : "Video afspelen"}
+              onClick={event => { event.stopPropagation(); wisselXVideoKnop(); }}
+              onKeyDown={event => {
+                if (event.key === " " || event.key === "Enter") {
+                  event.preventDefault(); event.stopPropagation();
+                  wisselXVideoKnop();
+                }
+              }}>
+              {xVideoStatus.speelt ? <Play size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" /> : <Pause size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" />}
+            </span>
+          )}
+          {(naam === "Nieuws" && (nieuwNieuws || ongelezenDm) || naam === "Overig" && nieuwOverig) &&
+            <span className="atelier-tab-stip" title="Nieuwe meldingen"><span className="sr-only">Nieuwe meldingen</span></span>}
           {naam === "Media" && videoStatus.id && (
             <span className="gskin2-media-toggle focus-ring" role="button" tabIndex={0}
               aria-label={videoStatus.speelt ? "Video pauzeren" : "Video afspelen"}
@@ -728,13 +801,17 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
               aria-selected={modus===naam} className="focus-ring" onClick={() => kiesModus(naam)}>
               {naam === "standaard" ? "YouTube" : "Focus"}
             </button>)
-          : (["persoonlijk","x","replies","dm"] as const).map(naam => <button key={naam} type="button" role="tab"
-              aria-selected={nieuwsModus===naam} className="focus-ring"
-              aria-label={naam === "replies" ? "Replies" : naam === "dm" ? "DM" : undefined}
-              title={naam === "replies" ? "Replies" : naam === "dm" ? "DM" : undefined}
-              onClick={() => kiesNieuwsModus(naam)}>
-              {naam === "persoonlijk" ? "Persoonlijk" : naam === "x" ? "X" : naam === "replies" ? <Reply size={14} strokeWidth={1.8} aria-hidden /> : "DM"}
-            </button>)}
+          : (["persoonlijk","x","replies","dm"] as const).map(naam => {
+              const stip = naam === "persoonlijk" ? nieuwNieuws : naam === "dm" ? ongelezenDm : false;
+              return <button key={naam} type="button" role="tab"
+                aria-selected={nieuwsModus===naam} className="focus-ring"
+                aria-label={naam === "x" ? "X" : naam === "replies" ? "Replies" : undefined}
+                title={naam === "x" ? "X" : naam === "replies" ? "Replies" : undefined}
+                onClick={() => kiesNieuwsModus(naam)}>
+                {naam === "persoonlijk" ? "Persoonlijk" : naam === "x" ? <XLogo size={13} /> : naam === "replies" ? <Reply size={14} strokeWidth={1.8} aria-hidden /> : "DM"}
+                {stip && <span className="atelier-tab-stip" title={naam === "dm" ? "Ongelezen DM's" : "Ongelezen mail"}><span className="sr-only">{naam === "dm" ? "Ongelezen DM's" : "Ongelezen mail"}</span></span>}
+              </button>;
+            })}
       </div>}
       <div className="gskin2-context-inhoud" inert={gedimd}>
         {tab === "Thuis" && <ThuisPaneel/>}
@@ -743,18 +820,23 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
         {(tab === "Media" || mediaBezocht) && <div hidden={tab !== "Media"}>
           <MediaLijst key={account?.email} modus={modus} />
         </div>}
-        {tab === "Nieuws" && (nieuwsModus === "x"
-          ? <div className="gskin-x-nieuws"><XTimeline key={account?.email} /></div>
-          : nieuwsModus === "replies"
-          ? <div className="gskin-x-nieuws"><XReplies key={account?.email} /></div>
-          : nieuwsModus === "dm"
-          ? <div className="gskin-x-nieuws"><XDM key={account?.email} /></div>
-          : <div className="gskin-x-persoonlijk">
-              {nieuws.length > 0
-                ? nieuws.map(item => <Uitklapper key={item.conversationId} item={item} nieuws
-                    inline={{ open: nieuwsOpen === item.conversationId, wissel: () => zetNieuwsOpen(vorig => vorig === item.conversationId ? null : item.conversationId) }} />)
-                : <div className="gskin-x-leeg"><p>Geen nieuwsbrieven beschikbaar.</p></div>}
-            </div>)}
+        {(tab === "Nieuws" || nieuwsBezocht) && <div hidden={tab !== "Nieuws"}>
+          {(nieuwsModus === "persoonlijk" || bezochtNieuws.has("persoonlijk")) && <div hidden={nieuwsModus !== "persoonlijk"} className="gskin-x-persoonlijk">
+            {nieuws.length > 0
+              ? nieuws.map(item => <Uitklapper key={item.conversationId} item={item} nieuws
+                  inline={{ open: nieuwsOpen === item.conversationId, wissel: () => zetNieuwsOpen(vorig => vorig === item.conversationId ? null : item.conversationId) }} />)
+              : <div className="gskin-x-leeg"><p>Geen nieuwsbrieven beschikbaar.</p></div>}
+          </div>}
+          {(nieuwsModus === "x" || bezochtNieuws.has("x")) && <div hidden={nieuwsModus !== "x"} className="gskin-x-nieuws">
+            <XTimeline key={`x-timeline:${account?.email ?? ""}`} />
+          </div>}
+          {(nieuwsModus === "replies" || bezochtNieuws.has("replies")) && <div hidden={nieuwsModus !== "replies"} className="gskin-x-nieuws">
+            <XReplies key={`x-replies:${account?.email ?? ""}`} />
+          </div>}
+          {(nieuwsModus === "dm" || bezochtNieuws.has("dm")) && <div hidden={nieuwsModus !== "dm"} className="gskin-x-nieuws">
+            <XDM key={`x-dm:${account?.email ?? ""}`} />
+          </div>}
+        </div>}
         {tab === "Overig" && <Overig items={items} elders={elders} klok={klok} />}
         {(tab === "Bewaard" || bewaardBezocht) && <div hidden={tab !== "Bewaard"}>
           <Bewaard items={items} />

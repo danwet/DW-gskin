@@ -1,7 +1,7 @@
 import "server-only";
 
 import { normaliseerXPost, type XPost } from "./types";
-import { eersteXStatusId } from "./tekst";
+import { eersteXStatusId, isXVideoUrl } from "./tekst";
 
 const EINDPUNT = "https://cdn.syndication.twimg.com/tweet-result";
 
@@ -111,10 +111,36 @@ export async function haalRetweetOrigineel(wrapperId: string): Promise<XPost | n
 }
 
 /**
+ * Vervangt video-thumbnails (Socialit levert bij video's alleen de jpg-URL)
+ * door de echte mp4-URL uit X's publieke tweet-result. Geen API-kosten.
+ */
+export async function verrijkXVideos(posts: XPost[]): Promise<XPost[]> {
+  if (!posts.length) return posts;
+  const nodig = posts.filter(post => post.media.some(media =>
+    (media.type === "video" || media.type === "animated_gif") && !isXVideoUrl(media.url))).slice(0, 12);
+  if (!nodig.length) return posts;
+  const vervangen = new Map<string, XPost["media"]>();
+  let volgende = 0;
+  async function werk() {
+    while (volgende < nodig.length) {
+      const post = nodig[volgende++];
+      const resultaat = await haalTweetResult(post.id);
+      const speelbaar = resultaat?.media.some(media =>
+        (media.type === "video" || media.type === "animated_gif") && isXVideoUrl(media.url));
+      if (resultaat && speelbaar) vervangen.set(post.id, resultaat.media);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, nodig.length) }, werk));
+  if (!vervangen.size) return posts;
+  return posts.map(post => vervangen.has(post.id) ? { ...post, media: vervangen.get(post.id)! } : post);
+}
+
+/**
  * Verrijkt een batch posts zonder Socialit/X API-kosten via X's publieke tweet-result:
  * - RT-wrappers krijgen hun originele tweet;
  * - teksten die met een ellipsis zijn afgekapt, worden aangevuld;
- * - quote-tweets krijgen hun geciteerde tweet.
+ * - quote-tweets krijgen hun geciteerde tweet;
+ * - video's krijgen hun speelbare mp4-URL.
  */
 export async function verrijkXRetweets(posts: XPost[]): Promise<XPost[]> {
   if (!posts.length) return posts;
@@ -160,7 +186,7 @@ export async function verrijkXRetweets(posts: XPost[]): Promise<XPost[]> {
     ...Array.from({ length: Math.min(4, Math.max(0, afgekapt.length)) }, werkTekst),
     ...Array.from({ length: Math.min(4, Math.max(0, quoteIds.length)) }, werkQuote),
   ]);
-  return posts.map(post => {
+  const verrijkt = posts.map(post => {
     let volgendePost = post;
     const origineel = originelen.get(post.id);
     if (origineel) volgendePost = { ...volgendePost, retweetedTweet: origineel };
@@ -180,4 +206,5 @@ export async function verrijkXRetweets(posts: XPost[]): Promise<XPost[]> {
     }
     return volgendePost;
   });
+  return verrijkXVideos(verrijkt);
 }

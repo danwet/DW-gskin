@@ -3,7 +3,7 @@ import {
   resolveerXAccount, socialitConfigured, xRecenteReacties, xFoutAntwoord,
 } from "@/lib/x/socialit";
 import { leesXRepliesFeedCache, schrijfXRepliesFeedCache } from "@/lib/x/store";
-import { verrijkXRetweets } from "@/lib/x/tweet-result";
+import { verrijkXRetweets, verrijkXVideos } from "@/lib/x/tweet-result";
 import { voegXPostsSamen } from "@/lib/x/types";
 
 export const dynamic = "force-dynamic";
@@ -32,13 +32,17 @@ export async function GET(request: Request) {
     const geldig = cache && cache.accountId === account.id ? cache : null;
     const nu = Date.now();
     if (!cursor && !force && geldig && nu - geldig.fetchedAt < TTL_MS) {
+      const posts = await verrijkXVideos(geldig.posts);
+      if (posts !== geldig.posts) await schrijfXRepliesFeedCache(user.id, { ...geldig, posts });
       return Response.json({
-        posts: geldig.posts, nextCursor: geldig.nextCursor, fetchedAt: geldig.fetchedAt, cached: true,
+        posts, nextCursor: geldig.nextCursor, fetchedAt: geldig.fetchedAt, cached: true,
       }, { headers: { "Cache-Control": "private, no-store" } });
     }
     if (!cursor && force && geldig && nu - geldig.fetchedAt < FORCE_MIN_MS) {
+      const posts = await verrijkXVideos(geldig.posts);
+      if (posts !== geldig.posts) await schrijfXRepliesFeedCache(user.id, { ...geldig, posts });
       return Response.json({
-        posts: geldig.posts, nextCursor: geldig.nextCursor, fetchedAt: geldig.fetchedAt, cached: true, throttled: true,
+        posts, nextCursor: geldig.nextCursor, fetchedAt: geldig.fetchedAt, cached: true, throttled: true,
       }, { headers: { "Cache-Control": "private, no-store" } });
     }
     try {
@@ -69,8 +73,10 @@ export async function GET(request: Request) {
     } catch (fout) {
       if (!cursor && geldig && geldig.posts.length > 0) {
         const { body } = xFoutAntwoord(fout);
+        const posts = await verrijkXVideos(geldig.posts);
+        if (posts !== geldig.posts) await schrijfXRepliesFeedCache(user.id, { ...geldig, posts });
         return Response.json({
-          posts: geldig.posts, nextCursor: geldig.nextCursor, fetchedAt: geldig.fetchedAt,
+          posts, nextCursor: geldig.nextCursor, fetchedAt: geldig.fetchedAt,
           cached: true, stale: true, warning: body,
         }, { headers: { "Cache-Control": "private, no-store" } });
       }

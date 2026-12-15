@@ -27,9 +27,9 @@ const { bouwXConversatie } = await import("../lib/x/conversatie.ts");
 const { xTekstLengte, X_MAX_TEKST, verwijderRtVoorvoegsel, eersteXStatusId, verwijderGeladenLinks, verwijderEmoji } = await import("../lib/x/tekst.ts");
 const {
   lijstXAccounts, wisXAccountsCache, resolveerXAccount, startXVerbinding, xFollowingTimeline,
-  xRecenteReacties, xGesprekken, xReacties, xPlaatsReactie, xLike, xRepost, xFoutAntwoord, SocialitError,
+  xRecenteReacties, xGesprekken, xStuurDm, xReacties, xPlaatsReactie, xLike, xRepost, xFoutAntwoord, SocialitError,
 } = await import("../lib/x/socialit.ts");
-const { verrijkXRetweets } = await import("../lib/x/tweet-result.ts");
+const { verrijkXRetweets, verrijkXVideos } = await import("../lib/x/tweet-result.ts");
 const { netteTweet } = await import("../lib/schrijfregel.ts");
 
 const rawPost = {
@@ -195,6 +195,18 @@ try {
   assert.equal(laatste.url.pathname, "/v1/accounts/sa_x/x/conversations");
   assert.equal(laatste.url.searchParams.get("limit"), "5");
 
+  mockFetch(() => Response.json({
+    id: "m3", text: "Tot straks", direction: "out", sent_at: "2026-12-15T12:05:00.000Z",
+    from_id: "999", conversation_id: "111-222", event_type: "MessageCreate", attachments: [],
+  }, { status: 201 }));
+  const verzonden = await xStuurDm("sa_x", "111-222", "Tot straks", null, "idem-dm-1234");
+  assert.equal(verzonden.id, "m3");
+  assert.equal(verzonden.direction, "out");
+  assert.equal(laatste.opts.method, "POST");
+  assert.equal(laatste.url.pathname, "/v1/accounts/sa_x/x/dm-events");
+  assert.equal(laatste.opts.headers["Idempotency-Key"], "idem-dm-1234");
+  assert.deepEqual(JSON.parse(laatste.opts.body), { conversation_id: "111-222", text: "Tot straks" });
+
   mockFetch(() => Response.json({ object: "list", data: [{ ...rawPost, id: "12", reply_to_id: "11" }, rawPost], has_more: false, next_cursor: null }));
   const reacties = await xReacties("sa_x", "111", "cur-1", 20);
   assert.equal(reacties.replies.length, 1, "root wordt uit reacties gefilterd");
@@ -249,6 +261,28 @@ try {
   }));
   const [lang] = await verrijkXRetweets([{ ...norm, id: "777", text: "Dit is afgekapt…" }]);
   assert.equal(lang.text, "Dit is de volledige lange tekst die niet is afgekapt");
+
+  mockFetch(({ url }) => {
+    assert.equal(url.hostname, "cdn.syndication.twimg.com");
+    return Response.json({
+      id_str: "444", text: "Video tweet", created_at: "2026-12-15T10:00:00.000Z",
+      favorite_count: 1, conversation_count: 0,
+      user: { id_str: "7", screen_name: "video", name: "Video", profile_image_url_https: "https://pbs.twimg.com/v.jpg" },
+      mediaDetails: [{
+        type: "video", media_url_https: "https://pbs.twimg.com/thumb.jpg", original_info: { width: 1280, height: 720 },
+        video_info: { variants: [
+          { content_type: "application/x-mpegURL", url: "https://video.twimg.com/video.m3u8" },
+          { content_type: "video/mp4", bitrate: 100, url: "https://video.twimg.com/low.mp4" },
+          { content_type: "video/mp4", bitrate: 500, url: "https://video.twimg.com/high.mp4" },
+        ] },
+      }],
+    });
+  });
+  const videoPost = normaliseerXPost({ ...rawPost, id: "444", text: "Video tweet", media: [{ type: "video", url: "https://pbs.twimg.com/thumb.jpg" }] });
+  const [metVideo] = await verrijkXVideos([videoPost]);
+  assert.equal(metVideo.media[0].type, "video");
+  assert.equal(metVideo.media[0].url, "https://video.twimg.com/high.mp4");
+  assert.equal(metVideo.media[0].previewImageUrl, "https://pbs.twimg.com/thumb.jpg");
 
   mockFetch(() => Response.json({ object: "connect_url", url: "https://auth.socialit.test/start", state: "st" }));
   const verbinding = await startXVerbinding("https://gskin.test", "sa_x");

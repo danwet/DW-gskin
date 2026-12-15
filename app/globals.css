@@ -2994,6 +2994,7 @@ button.menubalk-tab {
     font:600 12px/1.4 var(--font-geist),"Avenir Next","Segoe UI",sans-serif;cursor:pointer
   }
   .gskin2-media-modi button svg {display:block}
+  .gskin2-media-modi .atelier-tab-stip {margin-left:4px}
   .gskin2-media-modi button[aria-selected=true] {color:var(--atelier-accent)}
   .gskin2-overig>section+section {margin-top:22px}
   .gskin2-bewaard>section+section {margin-top:22px}
@@ -3329,6 +3330,13 @@ button.menubalk-tab {
 .gskin-x-media-item video {display:block;width:100%;max-height:460px;background:#000;border-radius:8px}
 .gskin-x-media-item.is-poster img {max-height:460px;object-fit:cover}
 .gskin-x-media.is-groot .gskin-x-media-item img,.gskin-x-media.is-groot .gskin-x-media-item video {max-height:60dvh}
+.gskin-x-video-item {display:flex;flex-direction:column;gap:4px;min-width:0}
+.gskin-x-video-speler {display:block;width:100%;max-height:460px;background:#000;border-radius:8px}
+.gskin-x-video-item.is-groot .gskin-x-video-speler {max-height:60dvh}
+.gskin-x-video-acties {display:flex;align-items:center;gap:8px;min-height:24px}
+.gskin-x-popout-knop {display:inline-flex;align-items:center;gap:4px;min-height:24px;padding:2px 8px;border:0;border-radius:999px;background:transparent;color:var(--atelier-muted,var(--muted));font:600 11px/1.2 var(--font-geist),"Avenir Next","Segoe UI",sans-serif;cursor:pointer}
+.gskin-x-popout-knop:hover {color:var(--ink);background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.gskin-x-video-fout {font-size:11px;line-height:1.3;color:var(--danger)}
 .gskin-x-play {position:absolute;inset:0;display:grid;place-items:center;color:#fff;background:rgb(0 0 0 / 18%);pointer-events:none}
 .gskin-x-play svg {filter:drop-shadow(0 2px 6px rgb(0 0 0 / 45%))}
 .gskin-x-poll {display:grid;gap:6px;margin-top:10px}
@@ -3362,7 +3370,7 @@ button.menubalk-tab {
 .gskin-x-dm-tijd {flex:none;margin-left:auto;font-size:11px;line-height:1.3;color:var(--atelier-muted,var(--muted));white-space:nowrap}
 .gskin-x-dm-sub {font-size:12px;line-height:1.35;color:var(--atelier-muted,var(--muted));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gskin-x-dm-laatste {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13.5px;line-height:1.45;color:var(--ink);overflow-wrap:anywhere}
-.gskin-x-dm-ongelezen {display:inline-grid;place-items:center;flex:none;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--atelier-accent,var(--blue));color:#fff;font-size:10px;font-weight:700;line-height:1}
+.gskin-x-stip {display:inline-block;flex:none;width:7px;height:7px;margin-left:5px;border-radius:999px;background:var(--dot-red,#e5484d)}
 .gskin-x-dm-preview {gap:10px}
 .gskin-x-dm-berichten {display:flex;flex-direction:column;gap:8px}
 .gskin-x-dm-bericht {max-width:88%;padding:8px 10px;border:1px solid var(--atelier-line,var(--line));border-radius:11px;background:var(--atelier-paper,var(--card,#fff))}
@@ -3373,6 +3381,22 @@ button.menubalk-tab {
 .gskin-x-dm-bijlage {display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 0;font-size:12px}
 .gskin-x-dm-bijlage a {color:var(--atelier-accent,var(--blue));text-decoration:none}
 .gskin-x-dm-bijlage a:hover {text-decoration:underline}
+.gskin-x-dm-composer {display:flex;flex-direction:column;gap:8px;margin-top:2px;padding-top:12px;border-top:1px solid var(--atelier-line,var(--line))}
+.gskin-x-dm-bijlage-preview {position:relative;align-self:flex-start;max-width:220px;border-radius:10px;overflow:hidden;background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.gskin-x-dm-bijlage-preview img,.gskin-x-dm-bijlage-preview video {display:block;max-width:100%;max-height:160px;width:auto;height:auto;object-fit:cover}
+.gskin-x-dm-bijlage-weg {position:absolute;top:5px;right:5px;display:grid;place-items:center;width:22px;height:22px;padding:0;border:0;border-radius:50%;background:rgba(20,21,28,.72);color:#fff;cursor:pointer}
+.gskin-x-dm-bijlage-weg:hover {background:rgba(20,21,28,.9)}
+.gskin-x-dm-composer-rij {display:flex;align-items:flex-end;gap:6px}
+.gskin-x-dm-bijlage-knop {display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;color:var(--atelier-muted,var(--muted));cursor:pointer}
+.gskin-x-dm-bijlage-knop:hover {color:var(--ink);background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.gskin-x-dm-invoer {flex:1;min-width:0;min-height:36px;max-height:140px;resize:vertical;border:1px solid var(--atelier-line,var(--line));border-radius:18px;background:var(--atelier-paper,var(--card,#fff));padding:8px 12px;font-family:inherit;font-size:14px;line-height:1.4;color:var(--ink)}
+.gskin-x-dm-invoer:focus {outline:2px solid color-mix(in srgb,var(--atelier-accent,var(--blue)) 45%,transparent);outline-offset:-1px}
+.gskin-x-dm-stuur {display:grid;place-items:center;flex:none;width:34px;height:34px;padding:0;border:0;border-radius:50%;background:var(--atelier-accent,var(--blue));color:#fff;cursor:pointer}
+.gskin-x-dm-stuur:disabled {opacity:.45;cursor:default}
+.gskin-x-dm-composer-voet {display:flex;justify-content:space-between;align-items:flex-start;gap:8px;min-height:14px;font-size:11px;line-height:1.35;color:var(--atelier-muted,var(--muted))}
+.gskin-x-dm-composer-voet .is-fout {color:var(--danger)}
+.gskin-x-dm-verzendfout {text-align:right;color:var(--danger)}
+.gskin-x-dm-verzendfout a {color:inherit;font-weight:600}
 .gskin-x-preview {display:flex;flex-direction:column;gap:14px;padding-top:4px;color:var(--ink)}
 .gskin-x-preview-hoofd {display:flex;flex-direction:column;gap:6px}
 .gskin-x-preview-hoofd>.gskin-x-repost {margin:0}

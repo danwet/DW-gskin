@@ -1,6 +1,6 @@
 import "server-only";
 
-import { normaliseerXAccount, normaliseerXDMGesprek, normaliseerXPost, type XAccount, type XDMGesprek, type XPost } from "./types";
+import { normaliseerXAccount, normaliseerXDMBericht, normaliseerXDMGesprek, normaliseerXPost, type XAccount, type XDMBericht, type XDMGesprek, type XPost } from "./types";
 import { eersteXStatusId } from "./tekst";
 
 const STANDAARD_BASIS = "https://api.socialit.com/v1";
@@ -225,6 +225,28 @@ export async function xGesprekken(accountId: string, cursor?: string | null, lim
     .filter((gesprek): gesprek is XDMGesprek => Boolean(gesprek))
     .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
   return { gesprekken, nextCursor: antwoord?.next_cursor ?? null };
+}
+
+export async function xStuurDm(accountId: string, gesprekId: string, tekst: string, media?: string | null, idempotencyKey?: string): Promise<XDMBericht> {
+  const antwoord = await socialitVerzoek<unknown>(`/accounts/${encodeURIComponent(accountId)}/x/dm-events`, {
+    methode: "POST",
+    body: {
+      conversation_id: gesprekId,
+      ...(tekst ? { text: tekst } : {}),
+      ...(media ? { media } : {}),
+    },
+    idempotencyKey,
+  });
+  const bron = antwoord && typeof antwoord === "object" && !Array.isArray(antwoord) && "result" in antwoord
+    ? (antwoord as { result?: unknown }).result
+    : antwoord;
+  const bericht = normaliseerXDMBericht(bron) ?? normaliseerXDMBericht(antwoord);
+  if (!bericht) throw new SocialitError(502, "api_error", "Socialit gaf geen geldig DM-bericht terug.");
+  return {
+    ...bericht,
+    conversationId: bericht.conversationId ?? gesprekId,
+    direction: bericht.direction || "out",
+  };
 }
 
 export async function xGesprek(accountId: string, gesprekId: string): Promise<XDMGesprek> {

@@ -4,7 +4,7 @@ import {
 } from "@/lib/x/socialit";
 import { leesXReplyCache, schrijfXReplyCache } from "@/lib/x/store";
 import { voegXPostsSamen } from "@/lib/x/types";
-import { verrijkXRetweets } from "@/lib/x/tweet-result";
+import { verrijkXRetweets, verrijkXVideos } from "@/lib/x/tweet-result";
 import { xTweetId } from "@/lib/x/schema";
 
 export const dynamic = "force-dynamic";
@@ -27,8 +27,10 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const geldig = cache && cache.accountId === account.id ? cache : null;
     const nu = Date.now();
     if (!cursor && geldig && nu - geldig.fetchedAt < X_REACTIES_TTL_MS) {
+      const replies = await verrijkXVideos(geldig.replies);
+      if (replies !== geldig.replies) await schrijfXReplyCache(user.id, { ...geldig, replies });
       return Response.json({
-        tweetId, replies: geldig.replies, nextCursor: geldig.nextCursor, fetchedAt: geldig.fetchedAt, cached: true,
+        tweetId, replies, nextCursor: geldig.nextCursor, fetchedAt: geldig.fetchedAt, cached: true,
       }, { headers: { "Cache-Control": "private, no-store" } });
     }
     const pagina = await xReacties(account.id, tweetId, cursor, 10);

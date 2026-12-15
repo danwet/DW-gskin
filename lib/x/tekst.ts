@@ -28,6 +28,17 @@ export function xDatum(iso: string, volledig = false): string {
   return (volledig ? datumVolledig : datumTijd).format(d);
 }
 
+/** Is dit een directe X-video-URL (video.twimg.com of .mp4/.m3u8), geen thumb? */
+export function isXVideoUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" && (parsed.hostname === "video.twimg.com" || /\.(?:mp4|m3u8)$/i.test(parsed.pathname));
+  } catch {
+    return false;
+  }
+}
+
 /** Haalt het "RT @account: "-voorvoegsel van een repost weg (alleen voor kaarten). */
 export function verwijderRtVoorvoegsel(tekst: string): string {
   return (tekst ?? "").replace(/^(?:RT\s+@[A-Za-z0-9_]{1,15}:\s*)+/i, "");

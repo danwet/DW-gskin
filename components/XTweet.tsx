@@ -3,11 +3,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { Bookmark, Heart, MessageCircle, Play, Repeat2, Share2 } from "lucide-react";
 import type { XMedia, XPoll, XPost } from "@/lib/x/types";
-import { verwijderGeladenLinks, verwijderRtVoorvoegsel, xDatum } from "@/lib/x/tekst";
+import { isXVideoUrl, verwijderGeladenLinks, verwijderRtVoorvoegsel, xDatum } from "@/lib/x/tekst";
 import { netteTweet } from "@/lib/schrijfregel";
 import { deelXTweet, xFoutMelding } from "@/lib/x/client";
 import { XLogo } from "./XLogo";
 import { useXAfbeeldingVergroten } from "./XAfbeeldingPreview";
+import { XVideo } from "./XVideo";
 
 export function XAvatar({ tweet, size = 36 }: { tweet: XPost; size?: number }) {
   const [kapot, zetKapot] = useState(false);
@@ -60,24 +61,18 @@ export function XTweetTekst({ tekst, auteur }: { tekst: string; auteur?: string 
 
 type AfbeeldingOpen = (media: XMedia, event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) => void;
 
-function MediaItem({ media, groot = false, onOpenAfbeelding }: { media: XMedia; groot?: boolean; onOpenAfbeelding?: AfbeeldingOpen }) {
-  const poster = media.previewImageUrl ?? undefined;
+function MediaItem({ media, tweet, videoId, groot = false, onOpenAfbeelding }: {
+  media: XMedia;
+  tweet?: XPost;
+  videoId: string;
+  groot?: boolean;
+  onOpenAfbeelding?: AfbeeldingOpen;
+}) {
+  const videoBron = isXVideoUrl(media.url) ? media.url : null;
+  const poster = media.previewImageUrl ?? (videoBron ? null : media.url);
   if (media.type === "video" || media.type === "animated_gif") {
-    if (media.url) {
-      return <video
-        className={`gskin-x-media-item${groot ? " is-groot" : ""}`}
-        controls
-        playsInline
-        muted={media.type === "animated_gif"}
-        loop={media.type === "animated_gif"}
-        autoPlay={media.type === "animated_gif"}
-        preload="metadata"
-        poster={poster}
-        aria-label={media.altText || "Video in tweet"}
-        onClick={event => event.stopPropagation()}
-      >
-        <source src={media.url} />
-      </video>;
+    if (videoBron) {
+      return <XVideo videoId={videoId} bron={videoBron} poster={poster} media={media} tweet={tweet} groot={groot} />;
     }
     if (poster) {
       const open = (event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) => {
@@ -134,7 +129,10 @@ export function XTweetMedia({ media, tweet, groot = false }: { media: XMedia[]; 
     vergroot(item, tweet);
   } : undefined;
   return <div className={`gskin-x-media gskin-x-media--${Math.min(media.length, 4)}${groot ? " is-groot" : ""}`}>
-    {media.slice(0, 4).map((item, index) => <MediaItem key={item.mediaKey || `${item.url ?? item.previewImageUrl}-${index}`} media={item} groot={groot} onOpenAfbeelding={openAfbeelding} />)}
+    {media.slice(0, 4).map((item, index) => <MediaItem
+      key={item.mediaKey || `${item.url ?? item.previewImageUrl}-${index}`}
+      media={item} tweet={tweet} videoId={`${tweet?.id ?? "x"}:${item.mediaKey || index}`}
+      groot={groot} onOpenAfbeelding={openAfbeelding} />)}
   </div>;
 }
 

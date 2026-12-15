@@ -72,6 +72,26 @@ fn youtube_id(id: &str) -> bool {
     id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+fn x_video_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 160 &&
+        id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'_' | b'-'))
+}
+
+fn x_video_bron(waarde: &str) -> Option<Url> {
+    let url = Url::parse(waarde).ok()?;
+    if url.scheme() != "https" || url.host_str() != Some("video.twimg.com") || url.port().is_some() ||
+        !url.username().is_empty() || url.password().is_some() ||
+        !url.path().to_ascii_lowercase().ends_with(".mp4") { return None; }
+    Some(url)
+}
+
+fn x_video_poster(waarde: &str) -> Option<Url> {
+    let url = Url::parse(waarde).ok()?;
+    if url.scheme() != "https" || url.port().is_some() || !url.username().is_empty() || url.password().is_some() ||
+        !matches!(url.host_str(), Some("pbs.twimg.com" | "video.twimg.com")) { return None; }
+    Some(url)
+}
+
 // Het kaartje in de agenda-popup is een OpenStreetMap-embed. Die moet in zijn
 // iframe blijven laden en niet als externe link in de systeembrowser openen.
 fn kaart_embed(url: &Url) -> bool {
@@ -333,6 +353,62 @@ impl Desktop {
         }
     }
 
+    async fn x_video_popout(&self, request: Request) -> Response {
+        let Ok(Query(video)) = Query::<XVideoPopout>::try_from_uri(request.uri()) else { return StatusCode::BAD_REQUEST.into_response() };
+        if !x_video_id(&video.id) { return StatusCode::BAD_REQUEST.into_response(); }
+        let Some(bron) = x_video_bron(&video.src) else { return StatusCode::BAD_REQUEST.into_response(); };
+        let poster = video.poster.as_deref().and_then(x_video_poster);
+        let start = video.start.unwrap_or_else(|| "0".into());
+        if start.is_empty() || start.len() > 8 || !start.bytes().all(|b| b.is_ascii_digit()) {
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+        let titel: String = video.titel.unwrap_or_default().chars().take(200).collect();
+        let (bw, bh) = match (video.breedte, video.hoogte) {
+            (Some(w), Some(h)) if w.is_finite() && h.is_finite() && (1.0..=10_000.0).contains(&w) && (1.0..=10_000.0).contains(&h) => (w, h),
+            _ => (16.0, 9.0),
+        };
+        let mut pagina = Url::parse("http://gskin.local/api/x/video-popout").expect("vast pad");
+        pagina.query_pairs_mut().append_pair("id", &video.id).append_pair("src", bron.as_str())
+            .append_pair("start", &start).append_pair("titel", &titel).append_pair("desktop", "1");
+        if let Some(p) = poster { pagina.query_pairs_mut().append_pair("poster", p.as_str()); }
+        let next = format!("{}?{}", pagina.path(), pagina.query().unwrap_or(""));
+        let mut url = Url::parse(&format!("{}/start/{}", self.popout_origin, self.venster)).expect("lokale start");
+        url.query_pairs_mut().append_pair("next", &next);
+        if let Some(bestaand) = self.app.get_webview_window("x-video-popout") {
+            if bestaand.navigate(url.clone()).is_ok() {
+                let _ = bestaand.show();
+                let _ = bestaand.set_focus();
+                return StatusCode::NO_CONTENT.into_response();
+            }
+            let _ = bestaand.close();
+        }
+        let max_dim = 480.0_f64;
+        let (breedte, hoogte) = if bw >= bh { (max_dim, (max_dim * bh / bw).max(160.0)) } else { ((max_dim * bw / bh).max(160.0), max_dim) };
+        let eigen = self.popout_origin.clone();
+        match WebviewWindowBuilder::new(&self.app, "x-video-popout", WebviewUrl::External(url))
+            .title("X-video")
+            .inner_size(breedte, hoogte)
+            .min_inner_size(160.0, 160.0)
+            .decorations(false)
+            .transparent(true)
+            .shadow(true)
+            .always_on_top(true)
+            .resizable(true)
+            .on_navigation(move |url| url.origin().ascii_serialization() == eigen)
+            .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+            .build()
+        {
+            Ok(venster) => {
+                if let Ok(pointer) = venster.ns_window() {
+                    unsafe { gskin_vergrendel_verhouding(pointer, bw, bh); }
+                }
+                let _ = venster.set_focus();
+                StatusCode::NO_CONTENT.into_response()
+            }
+            Err(_) => fout(StatusCode::INTERNAL_SERVER_ERROR, "Het losse videovenster kon niet worden geopend."),
+        }
+    }
+
     async fn api(&self, request: Request) -> Response {
         let (parts, body) = request.into_parts();
         let pad = parts.uri.path();
@@ -371,7 +447,7 @@ impl Desktop {
         for naam in [header::CONTENT_TYPE,header::CONTENT_DISPOSITION,header::CONTENT_RANGE,header::ACCEPT_RANGES] {
             if let Some(waarde) = r.headers().get(&naam) { resultaat = resultaat.header(naam,waarde); }
         }
-        let csp = if pad == "/api/youtube/player" {
+        let csp = if pad == "/api/youtube/player" || pad == "/api/x/video-popout" {
             r.headers().get(header::CONTENT_SECURITY_POLICY).and_then(|v| v.to_str().ok()).unwrap_or("sandbox")
         } else { "sandbox; default-src 'none'" };
         resultaat = resultaat.header(header::CONTENT_SECURITY_POLICY,csp);
@@ -406,6 +482,12 @@ struct Koekje { name: String, value: String }
 struct Video { id: String }
 #[derive(Deserialize)]
 struct VideoPopout { id: String, start: Option<String>, titel: Option<String>, kanaal: Option<String> }
+#[derive(Deserialize)]
+struct XVideoPopout { id: String, src: String, poster: Option<String>, titel: Option<String>, start: Option<String>, breedte: Option<f64>, hoogte: Option<f64> }
+#[derive(Deserialize)]
+struct XVideoStatus { id: String, speelt: bool, eind: Option<bool> }
+#[derive(Deserialize)]
+struct XVideoBediening { opdracht: String }
 #[derive(Deserialize)]
 struct Voortgang { id: String, seconden: u64 }
 #[derive(Deserialize)]
@@ -592,7 +674,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
     if methode == Method::GET && pad == format!("/start/{}",gskin.venster) {
         let doel = Query::<StartDoel>::try_from_uri(request.uri()).ok()
             .and_then(|Query(q)| q.next)
-            .filter(|next| next.starts_with("/api/youtube/player?"))
+            .filter(|next| next.starts_with("/api/youtube/player?") || next.starts_with("/api/x/video-popout?"))
             .unwrap_or_else(|| "/".into());
         return ([(header::SET_COOKIE,format!("gskin_venster={}; HttpOnly; SameSite=Strict; Path=/",gskin.venster))],
             Redirect::to(&doel)).into_response();
@@ -675,6 +757,37 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 StatusCode::CONFLICT.into_response()
             }
         }
+        (Method::POST,"/native/x-video-popout") => gskin.x_video_popout(request).await,
+        (Method::POST,"/native/x-video-popout/close") => {
+            if let Some(venster) = gskin.app.get_webview_window("x-video-popout") { let _ = venster.close(); }
+            StatusCode::NO_CONTENT.into_response()
+        }
+        (Method::POST,"/native/x-video-status") => {
+            let Ok(Json(status)) = Json::<XVideoStatus>::from_request(request, &gskin).await else {
+                return StatusCode::BAD_REQUEST.into_response();
+            };
+            if !x_video_id(&status.id) { return StatusCode::BAD_REQUEST.into_response(); }
+            if let Some(main) = gskin.app.get_webview_window("main") {
+                let detail = json!({"id": status.id, "speelt": status.speelt, "eind": status.eind.unwrap_or(false)}).to_string();
+                let _ = main.eval(format!("window.dispatchEvent(new CustomEvent('gskin2:x-video-popout-status',{{detail:{detail}}}))"));
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
+        (Method::POST,"/native/x-video-bediening") => {
+            let Ok(Json(bediening)) = Json::<XVideoBediening>::from_request(request, &gskin).await else {
+                return StatusCode::BAD_REQUEST.into_response();
+            };
+            let opdracht = match bediening.opdracht.as_str() {
+                "play" | "pause" => bediening.opdracht.as_str(),
+                _ => return StatusCode::BAD_REQUEST.into_response(),
+            };
+            if let Some(venster) = gskin.app.get_webview_window("x-video-popout") {
+                let _ = venster.eval(format!("window.__xVideoBediening && window.__xVideoBediening('{opdracht}')"));
+                StatusCode::NO_CONTENT.into_response()
+            } else {
+                StatusCode::CONFLICT.into_response()
+            }
+        }
         (Method::GET,"/native/weergave") => {
             let toon = unsafe { gskin_lees_weggewerkt() };
             ([(header::CACHE_CONTROL, "no-store")], Json(json!({ "toonWeggewerkt": toon }))).into_response()
@@ -721,6 +834,13 @@ fn main() {
                 .webview("youtube-popout")
                 .permission("core:window:allow-start-dragging"),
         )?;
+        app.add_capability(
+            tauri::ipc::CapabilityBuilder::new("gskin-x-popout-slepen")
+                .local(false)
+                .remote(format!("{popout_origin}/*"))
+                .webview("x-video-popout")
+                .permission("core:window:allow-start-dragging"),
+        )?;
         let voortgang = Arc::new(StdMutex::new(None));
         let gskin = Arc::new(Desktop {
             app:app.handle().clone(),origin:origin.clone(),popout_origin:popout_origin.clone(),
@@ -729,6 +849,38 @@ fn main() {
             venster:nonce()?,poging:Mutex::new(None),melding:Mutex::new(None),
         });
         let _ = app.manage(voortgang);
+        // Alleen de Mac-app ververst de X-lijsten op de achtergrond (elke 15
+        // minuten), ook zonder dat de Nieuws-tab open is. Dit stopt zodra de
+        // app wordt afgesloten; mobiel/website doen deze automatische calls niet.
+        let periodiek = gskin.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut ticker = tokio::time::interval(Duration::from_secs(15 * 60));
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            ticker.tick().await;
+            loop {
+                ticker.tick().await;
+                let cookie = periodiek.sessie().await.lock().await.clone();
+                if cookie.is_empty() { continue; }
+                let mut bijgewerkt = false;
+                for pad in ["/api/x/dm?force=1", "/api/x/replies?force=1"] {
+                    let Ok(url) = periodiek.backend.join(pad) else { continue };
+                    let antwoord = periodiek.client.get(url).header(header::COOKIE, &cookie)
+                        .timeout(Duration::from_secs(60)).send().await;
+                    if let Ok(antwoord) = antwoord {
+                        let koppen = antwoord.headers().clone();
+                        let status = antwoord.status();
+                        periodiek.vernieuw(&cookie, &koppen).await;
+                        let _ = antwoord.bytes().await;
+                        if status.is_success() { bijgewerkt = true; }
+                    }
+                }
+                if bijgewerkt {
+                    if let Some(main) = periodiek.app.get_webview_window("main") {
+                        let _ = main.eval("window.dispatchEvent(new Event('gskin2:x-periodiek-ververst'))");
+                    }
+                }
+            }
+        });
         let begin = format!("{}/start/{}",origin,gskin.venster).parse()?;
         tauri::async_runtime::spawn(async move {
             let listener = tokio::net::TcpListener::from_std(listener).expect("loopback listener");
@@ -760,17 +912,23 @@ fn main() {
     }).on_window_event(|window,event| {
         if window.label() != "main" {
             if let tauri::WindowEvent::Destroyed = event {
-                if let Some(main) = window.app_handle().get_webview_window("main") {
-                    let voortgang = window.app_handle()
-                        .try_state::<Arc<StdMutex<Option<(String, u64)>>>>()
-                        .and_then(|state| state.lock().ok().and_then(|mut slot| slot.take()));
-                    let script = match voortgang {
-                        Some((id, seconden)) => format!(
-                            "(()=>{{try{{const d=JSON.parse(localStorage.getItem('gskin2-yt-voortgang')||'{{}}');d[{}]={};localStorage.setItem('gskin2-yt-voortgang',JSON.stringify(d));}}catch(e){{}}window.dispatchEvent(new Event('gskin2:video-popout-terug'));}})()",
-                            serde_json::to_string(&id).unwrap_or_else(|_| "\"\"".into()), seconden),
-                        None => "window.dispatchEvent(new Event('gskin2:video-popout-terug'))".into(),
-                    };
-                    let _ = main.eval(script);
+                if window.label() == "youtube-popout" {
+                    if let Some(main) = window.app_handle().get_webview_window("main") {
+                        let voortgang = window.app_handle()
+                            .try_state::<Arc<StdMutex<Option<(String, u64)>>>>()
+                            .and_then(|state| state.lock().ok().and_then(|mut slot| slot.take()));
+                        let script = match voortgang {
+                            Some((id, seconden)) => format!(
+                                "(()=>{{try{{const d=JSON.parse(localStorage.getItem('gskin2-yt-voortgang')||'{{}}');d[{}]={};localStorage.setItem('gskin2-yt-voortgang',JSON.stringify(d));}}catch(e){{}}window.dispatchEvent(new Event('gskin2:video-popout-terug'));}})()",
+                                serde_json::to_string(&id).unwrap_or_else(|_| "\"\"".into()), seconden),
+                            None => "window.dispatchEvent(new Event('gskin2:video-popout-terug'))".into(),
+                        };
+                        let _ = main.eval(script);
+                    }
+                } else if window.label() == "x-video-popout" {
+                    if let Some(main) = window.app_handle().get_webview_window("main") {
+                        let _ = main.eval("window.dispatchEvent(new Event('gskin2:x-video-popout-terug'))");
+                    }
                 }
             }
             return;

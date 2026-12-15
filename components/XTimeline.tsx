@@ -50,6 +50,7 @@ function XFeed({ bron }: { bron: XFeedBron }) {
   const [verversFout, zetVerversFout] = useState("");
   const [meerBezig, zetMeerBezig] = useState(false);
   const [meerFout, zetMeerFout] = useState("");
+  const [laadZichtbaar, zetLaadZichtbaar] = useState(false);
   const eersteKeer = useRef(true);
   const bezig = useRef(false);
   const meerBezigRef = useRef(false);
@@ -95,12 +96,26 @@ function XFeed({ bron }: { bron: XFeedBron }) {
 
   useEffect(() => {
     void laad(false);
+  }, [laad]);
+
+  // De Mac-app ververst de cache elke 15 minuten op de achtergrond; deze
+  // component leest daarna de bijgewerkte cache uit (zonder extra X-calls).
+  useEffect(() => {
     if (!isReplies) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void laad(false);
-    }, 15 * 60_000);
-    return () => window.clearInterval(timer);
+    const bijgewerkt = () => { void laad(false); };
+    window.addEventListener("gskin2:x-periodiek-ververst", bijgewerkt);
+    return () => window.removeEventListener("gskin2:x-periodiek-ververst", bijgewerkt);
   }, [laad, isReplies]);
+
+  // Als de server uit cache antwoordt, hoeft er geen laadmelding te knipperen.
+  useEffect(() => {
+    if (!laden || posts.length) {
+      zetLaadZichtbaar(false);
+      return;
+    }
+    const timer = window.setTimeout(() => zetLaadZichtbaar(true), 500);
+    return () => window.clearTimeout(timer);
+  }, [laden, posts.length]);
 
   const laadMeer = useCallback(async () => {
     if (!nextCursor || meerBezigRef.current) return;
@@ -168,7 +183,7 @@ function XFeed({ bron }: { bron: XFeedBron }) {
 
     {verversFout && <p role="status" className="gskin-x-melding">{verversFout}</p>}
 
-    {laden && !posts.length && !fout && (
+    {laden && !posts.length && !fout && laadZichtbaar && (
       <p role="status" className="gskin-x-status"><Loader2 size={15} className="animate-spin" aria-hidden /> {isReplies ? "Replies laden…" : "X-timeline laden…"}</p>
     )}
 
