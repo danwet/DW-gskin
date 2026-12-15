@@ -6,7 +6,7 @@ import {useApp} from "./AppProvider";
 import {kijkdrempel} from "@/lib/youtube-leren";
 import {meldLokaalKijkmoment} from "@/lib/youtube-historie";
 import {broncacheSleutel,wisBroncache} from "@/lib/broncache";
-import {sluitLosVenster,speeltInLosVenster,volgLosVenster,wisAfspelendeVideo,zetAfspelendeVideo,meldVideoStatus} from "@/lib/video-status";
+import {sluitLosVenster,speeltInLosVenster,volgLosVenster,wisAfspelendeVideo,zetAfspelendeVideo,meldVideoStatus,isMacPopout,zetMacPopout} from "@/lib/video-status";
 
 const knop="glass-chip focus-ring inline-flex px-4 py-2 text-sm";
 type Kanaal={id:string;naam:string};
@@ -174,7 +174,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
     const timer=window.setInterval(()=>{ if(speeltSinds.current!=null) meldKijk(false); schrijfVoortgang(id,tijd.current); },3000);
     return ()=>{
       window.clearInterval(timer); stoptSegment(); meldKijk(false); schrijfVoortgang(id,tijd.current);
-      if (!speeltInLosVenster(id)) wisAfspelendeVideo(id);
+      if (!speeltInLosVenster(id) && !isMacPopout(id)) wisAfspelendeVideo(id);
     };
   },[]);
   async function los(automatisch = false){
@@ -188,6 +188,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
         zetSpeelt(false);
         startVideo(false);
         zetExtern(true);
+        zetMacPopout(id);
         zetAfspelendeVideo(id);
         meld("");
       } catch {
@@ -262,23 +263,11 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
       zetSpeelt(false);
       startVideo(false);
       zetExtern(false);
+      if (isMacPopout(id)) zetMacPopout(null);
       wisAfspelendeVideo(id);
     };
     window.addEventListener("gskin2:video-popout-terug", terug);
     return () => window.removeEventListener("gskin2:video-popout-terug", terug);
-  }, [id]);
-  // De pop-out in een apart Tauri-venster meldt hier zijn speelstatus, zodat
-  // de Media-knop naast het tabje blijft staan en de juiste stand toont.
-  useEffect(() => {
-    const status = (event: Event) => {
-      const data = (event as CustomEvent<{ id?: string; staat?: number }>).detail;
-      if (data?.id !== id || !externRef.current) return;
-      if (data.staat === 1) zetAfspelendeVideo(id);
-      else if (data.staat === 2) meldVideoStatus(id, false);
-      else if (data.staat === 0) wisAfspelendeVideo(id);
-    };
-    window.addEventListener("gskin2:video-popout-status", status);
-    return () => window.removeEventListener("gskin2:video-popout-status", status);
   }, [id]);
   // Eén video tegelijk: start er een andere, dan stopt deze (zonder het
   // fragment of de voortgang kwijt te raken).

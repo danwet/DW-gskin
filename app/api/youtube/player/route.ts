@@ -59,6 +59,9 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
 .bediening button{flex:none;width:30px;height:30px;padding:0;border:0;border-radius:50%;background:transparent;color:#fff;
   display:grid;place-items:center;cursor:pointer;transition:background .15s}
 .bediening button:hover{background:rgba(255,255,255,.16)}
+.bediening #cc{font-size:10px;font-weight:800;letter-spacing:.02em;line-height:1}
+.bediening #cc[data-aan="true"]{background:rgba(255,255,255,.92);color:#111}
+.bediening #cc[data-aan="true"]:hover{background:#fff}
 .bediening input[type=range]{accent-color:#fff;cursor:pointer;margin:0}
 .bediening .seek{flex:1;min-width:40px}
 .bediening .vol{width:62px;flex:none}
@@ -81,6 +84,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     <button id="geluid" type="button" aria-label="Dempen" title="Dempen">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path id="geluid-golven" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
     </button>
+    <button id="cc" type="button" aria-label="Ondertiteling aanzetten" title="Ondertiteling aanzetten" aria-pressed="false" data-aan="false">CC</button>
     <input id="volume" class="vol" type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
   </div>
 </div>
@@ -91,8 +95,9 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   var speelKnop=document.getElementById("speel"), speelIcoon=document.getElementById("speel-icoon");
   var seek=document.getElementById("seek"), tijdEl=document.getElementById("tijd");
   var geluidKnop=document.getElementById("geluid"), volumeEl=document.getElementById("volume"), sluitKnop=document.getElementById("sluit");
+  var ccKnop=document.getElementById("cc");
   var gestart=false,volledig=false,gespeeld=0,speeltSinds=null,tijd=0;
-  var duur=0,positie=0,speelt=false,gedempt=false,vol=100,schuift=false;
+  var duur=0,positie=0,speelt=false,gedempt=false,vol=100,schuift=false,ccAan=false;
   var bedieningTimer=null,startGesprongen=false,wilSpelen=false,gemeldeStaat=null;
   function nu(){return gespeeld+(speeltSinds!=null?Date.now()-speeltSinds:0);}
   function stopSegment(){if(speeltSinds!=null){gespeeld+=Date.now()-speeltSinds;speeltSinds=null;}}
@@ -132,6 +137,10 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     var golven=document.getElementById("geluid-golven");
     if(golven) golven.style.display=gedempt?"none":"";
     if(document.activeElement!==volumeEl) volumeEl.value=String(gedempt?0:Math.round(vol));
+    ccKnop.setAttribute("data-aan",ccAan?"true":"false");
+    ccKnop.setAttribute("aria-pressed",ccAan?"true":"false");
+    ccKnop.setAttribute("aria-label",ccAan?"Ondertiteling uitzetten":"Ondertiteling aanzetten");
+    ccKnop.title=ccAan?"Ondertiteling uitzetten":"Ondertiteling aanzetten";
   }
   function toonBediening(){
     document.body.classList.add("bediening-zichtbaar");
@@ -164,6 +173,19 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     if(opdracht==="pauseVideo"){ wilSpelen=false; stuur("pauseVideo",[]); }
     else if(opdracht==="playVideo"){ wilSpelen=true; stuur("playVideo",[]); }
   };
+  function pasCCToe(){
+    stuur(ccAan?"loadModule":"unloadModule",["captions"]);
+  }
+  function zetCC(aan){
+    ccAan=aan;
+    stuur(aan?"loadModule":"unloadModule",["captions"]);
+    teken();
+  }
+  function verbergBijVerlaten(){
+    if(!speelt) return;
+    if(bedieningTimer){clearTimeout(bedieningTimer);bedieningTimer=null;}
+    document.body.classList.remove("bediening-zichtbaar");
+  }
   function wissel(){
     toonBediening();
     if(speelt || speeltSinds!=null){ wilSpelen=false; stuur("pauseVideo",[]); }
@@ -178,7 +200,10 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     }
   }
   speelKnop.addEventListener("click",function(e){e.stopPropagation();wissel();});
+  ccKnop.addEventListener("click",function(e){e.stopPropagation();toonBediening();zetCC(!ccAan);});
   sluitKnop.addEventListener("click",function(e){e.stopPropagation();sluit();});
+  document.documentElement.addEventListener("mouseleave",verbergBijVerlaten);
+  window.addEventListener("mouseout",function(e){ if(!e.relatedTarget) verbergBijVerlaten(); });
   document.addEventListener("pointermove",toonBediening,{passive:true});
   document.addEventListener("pointerover",toonBediening,{passive:true});
   document.addEventListener("mousemove",toonBediening,{passive:true});
@@ -224,6 +249,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   window.addEventListener("message",function(e){
     if(e.origin!==OORSPRONG || e.source!==frame.contentWindow) return;
     var bericht; try{bericht=JSON.parse(e.data);}catch(err){return;}
+    if(bericht.event==="onApiChange"){ pasCCToe(); return; }
     var info=bericht.info;
     if(info==null) return;
     if(Number.isFinite(info.duration) && info.duration>0) duur=info.duration;
@@ -241,7 +267,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     } else if(Number.isFinite(info.currentTime)) {
       positie=info.currentTime;
     }
-    if(bericht.event==="onReady" && START>0 && !startGesprongen) startVanafFragment();
+    if(bericht.event==="onReady"){ pasCCToe(); if(START>0 && !startGesprongen) startVanafFragment(); }
     var s=bericht.event==="onStateChange"?info:info.playerState;
     if(typeof s==="number"){
       if(s!==gemeldeStaat){ gemeldeStaat=s; meldSpelerstatus(s); }
@@ -249,7 +275,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
       if(s===1){
         var nieuw = !speelt;
         speelt=true; wilSpelen=false; if(speeltSinds==null) speeltSinds=Date.now();
-        if(nieuw) toonBediening();
+        if(nieuw){ pasCCToe(); toonBediening(); }
       }
       else if(s===2||s===0){ wilSpelen=false; speelt=false; stopSegment(); meld(s===0); toonBediening(); }
     }
@@ -267,6 +293,8 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     frame.contentWindow.postMessage(JSON.stringify({event:"listening",id:1}),OORSPRONG);
     stuur("addEventListener",["onStateChange"]);
     stuur("addEventListener",["onReady"]);
+    stuur("addEventListener",["onApiChange"]);
+    pasCCToe();
     if(wilSpelen && !speelt) stuur("playVideo",[]);
   }
   frame.addEventListener("load",function(){ activeer(); if(wilSpelen && !speelt) stuur("playVideo",[]); });

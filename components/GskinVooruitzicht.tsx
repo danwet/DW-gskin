@@ -34,7 +34,10 @@ import type { MailAssessment } from "@/lib/agent/types";
 import { netteTitel } from "@/lib/schrijfregel";
 import { GskinMailDocument, useGskinDocumentvel } from "./GskinDocumentvel";
 import { MailLijnIcoon } from "./gskin-lijn-iconen";
-import { gebruikVideoStatus, schakelLosVenster, zetLosseModus, leesLosseModus, speeltInLosVenster } from "@/lib/video-status";
+import {
+  gebruikVideoStatus, schakelLosVenster, zetLosseModus, leesLosseModus, speeltInLosVenster,
+  zetAfspelendeVideo, meldVideoStatus, wisAfspelendeVideo, zetMacPopout,
+} from "@/lib/video-status";
 
 /** Het icoon uit het notificatiecentrum, hergebruikt en groter op de kaart. */
 function MailTypeIcoon({ item }: { item: MailAssessment }) {
@@ -548,13 +551,45 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
 }) {
   const [tab, zetTab] = useState<string>("Thuis");
   const videoStatus = gebruikVideoStatus();
-  const wisselVideo = () => {
-    const id = videoStatus.id;
-    if (id && !schakelLosVenster(id)) window.dispatchEvent(new CustomEvent("gskin2:video-toggle", {
-      detail: { id, opdracht: videoStatus.speelt ? "pauseVideo" : "playVideo" },
-    }));
-  };
   const macApp = typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop");
+  const wisselVideo = () => {
+    const { id, speelt } = videoStatus;
+    if (!id) return;
+    if (schakelLosVenster(id)) return;
+    const opdracht = speelt ? "pauseVideo" : "playVideo";
+    if (macApp) {
+      // De Mac-popout is een apart Tauri-venster; stuur de opdracht daarheen.
+      // Bestaat er geen popout, dan valt de knop terug op de speler in de kaart.
+      const naarKaart = () => window.dispatchEvent(new CustomEvent("gskin2:video-toggle", { detail: { id, opdracht } }));
+      void fetch("/native/youtube-popout/bediening", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ opdracht }),
+      }).then(antwoord => { if (!antwoord.ok) naarKaart(); }).catch(naarKaart);
+      return;
+    }
+    window.dispatchEvent(new CustomEvent("gskin2:video-toggle", { detail: { id, opdracht } }));
+  };
+  // Houd de Media-knop ook bij een losstaande popout actueel, ongeacht of de
+  // videokaart (en daarmee de Video-component) nog gemonteerd is.
+  useEffect(() => {
+    const status = (event: Event) => {
+      const data = (event as CustomEvent<{ id?: string; staat?: number }>).detail;
+      if (!data?.id || data.id !== videoStatus.id) return;
+      if (data.staat === 1) zetAfspelendeVideo(data.id);
+      else if (data.staat === 2) meldVideoStatus(data.id, false);
+      else if (data.staat === 0) wisAfspelendeVideo(data.id);
+    };
+    const terug = () => {
+      zetMacPopout(null);
+      if (videoStatus.id) wisAfspelendeVideo(videoStatus.id);
+    };
+    window.addEventListener("gskin2:video-popout-status", status);
+    window.addEventListener("gskin2:video-popout-terug", terug);
+    return () => {
+      window.removeEventListener("gskin2:video-popout-status", status);
+      window.removeEventListener("gskin2:video-popout-terug", terug);
+    };
+  }, [videoStatus.id]);
   const [mediaBezocht, zetMediaBezocht] = useState(false);
   const [bewaardBezocht, zetBewaardBezocht] = useState(false);
   const [nieuwsOpen, zetNieuwsOpen] = useState<string | null>(null);

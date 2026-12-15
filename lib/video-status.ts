@@ -9,6 +9,7 @@ export type VideoStatus = { id: string | null; speelt: boolean };
 let status: VideoStatus = { id: null, speelt: false };
 const luisteraars = new Set<(s: VideoStatus) => void>();
 let losseSpeler: { id: string; venster: Window; frame: HTMLIFrameElement; sleutel: string } | null = null;
+let macPopoutId: string | null = null;
 
 function zetStatus(volgende: VideoStatus) {
   if (status.id === volgende.id && status.speelt === volgende.speelt) return;
@@ -32,6 +33,14 @@ export function wisAfspelendeVideo(alleenAls: string | null) {
 
 export function speeltInLosVenster(id: string) {
   return losseSpeler?.id === id && !losseSpeler.venster.closed;
+}
+
+export function zetMacPopout(id: string | null) {
+  macPopoutId = id;
+}
+
+export function isMacPopout(id: string) {
+  return macPopoutId === id;
 }
 
 // In welke Media-modus (YouTube/Focus) de uitgepopt staande video thuishoort.
