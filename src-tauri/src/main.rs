@@ -25,6 +25,7 @@ const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; sty
 extern "C" {
     fn gskin_briefing_spraak(opdracht: i32, id: *const std::ffi::c_char, tekst: *const std::ffi::c_char) -> i32;
     fn gskin_vensterknoppen(venster: *mut std::ffi::c_void);
+    fn gskin_vergrendel_verhouding(venster: *mut std::ffi::c_void, breedte: f64, hoogte: f64);
     fn gskin_lees_weggewerkt() -> bool;
     fn gskin_bewaar_weggewerkt(toon: bool);
     fn gskin_installeer_beeld_in_beeld(webview: *mut std::ffi::c_void);
@@ -289,7 +290,8 @@ impl Desktop {
         let kanaal: String = video.kanaal.unwrap_or_default().chars().take(100).collect();
         let mut speler = Url::parse("http://gskin.local/api/youtube/player").expect("vast pad");
         speler.query_pairs_mut().append_pair("id", &video.id).append_pair("start", &start)
-            .append_pair("titel", &titel).append_pair("kanaal", &kanaal).append_pair("desktop", "1");
+            .append_pair("titel", &titel).append_pair("kanaal", &kanaal).append_pair("desktop", "1")
+            .append_pair("origin", &self.origin);
         let next = format!("{}?{}", speler.path(), speler.query().unwrap_or(""));
         let mut url = Url::parse(&format!("{}/start/{}", self.origin, self.venster)).expect("lokale start");
         url.query_pairs_mut().append_pair("next", &next);
@@ -315,7 +317,13 @@ impl Desktop {
             .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
             .build()
         {
-            Ok(venster) => { let _ = venster.set_focus(); StatusCode::NO_CONTENT.into_response() }
+            Ok(venster) => {
+                if let Ok(pointer) = venster.ns_window() {
+                    unsafe { gskin_vergrendel_verhouding(pointer, 16.0, 9.0); }
+                }
+                let _ = venster.set_focus();
+                StatusCode::NO_CONTENT.into_response()
+            }
             Err(_) => fout(StatusCode::INTERNAL_SERVER_ERROR, "Het losse videovenster kon niet worden geopend."),
         }
     }

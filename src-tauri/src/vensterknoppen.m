@@ -104,6 +104,12 @@
 
 @end
 
+void gskin_vergrendel_verhouding(void *pointer, double breedte, double hoogte) {
+    NSWindow *venster = (__bridge NSWindow *)pointer;
+    if (!venster || breedte <= 0 || hoogte <= 0) return;
+    venster.contentAspectRatio = NSMakeSize(breedte, hoogte);
+}
+
 void gskin_vensterknoppen(void *pointer) {
     NSWindow *venster = (__bridge NSWindow *)pointer;
     GskinVensterknoppen *knoppen = [GskinVensterknoppen new];

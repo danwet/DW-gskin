@@ -209,7 +209,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
       frame.title=titel;
       frame.allow="autoplay; encrypted-media; picture-in-picture; fullscreen";
       frame.style.cssText="display:block;width:100vw;height:100vh;border:0";
-      frame.src=new URL("/api/youtube/player?"+new URLSearchParams({id,start:String(tijd.current),titel,kanaal}),window.location.origin).href;
+      frame.src=new URL("/api/youtube/player?"+new URLSearchParams({id,start:String(tijd.current),titel,kanaal,origin:window.location.origin}),window.location.origin).href;
       volgLosVenster(id, venster, frame, volledig => {
         if(email) meldLokaalKijkmoment(email,{videoId:id,titel:titel.slice(0,200),kanaal:kanaal.slice(0,100),volledig},datum);
       }, seconden => {
