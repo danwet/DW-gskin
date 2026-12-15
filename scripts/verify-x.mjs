@@ -19,12 +19,15 @@ registerHooks({
   },
 });
 
-const { normaliseerXPost, normaliseerXAccount, voegXPostsSamen } = await import("../lib/x/types.ts");
+const {
+  normaliseerXPost, normaliseerXAccount, voegXPostsSamen,
+  normaliseerXDMGesprek, voegXGesprekkenSamen,
+} = await import("../lib/x/types.ts");
 const { bouwXConversatie } = await import("../lib/x/conversatie.ts");
 const { xTekstLengte, X_MAX_TEKST, verwijderRtVoorvoegsel, eersteXStatusId, verwijderGeladenLinks, verwijderEmoji } = await import("../lib/x/tekst.ts");
 const {
   lijstXAccounts, wisXAccountsCache, resolveerXAccount, startXVerbinding, xFollowingTimeline,
-  xReacties, xPlaatsReactie, xLike, xRepost, xFoutAntwoord, SocialitError,
+  xRecenteReacties, xGesprekken, xReacties, xPlaatsReactie, xLike, xRepost, xFoutAntwoord, SocialitError,
 } = await import("../lib/x/socialit.ts");
 const { verrijkXRetweets } = await import("../lib/x/tweet-result.ts");
 const { netteTweet } = await import("../lib/schrijfregel.ts");
@@ -105,6 +108,23 @@ assert.equal(verwijderEmoji("🇺🇸 Great Society Enjoyer 🎉"), "Great Socie
 const metEmojiNaam = normaliseerXPost({ ...rawPost, author_name: "Frank 🇳🇱 🚀" });
 assert.equal(metEmojiNaam.author.name, "Frank");
 
+const dmGesprek = normaliseerXDMGesprek({
+  id: "111-222", type: "one_to_one", unread_count: 2, message_count: 2,
+  participants: [{ id: "222", name: "Jan 🎉", username: "@jan" }],
+  last_message: "Tot straks", last_sender_id: "222", updated_at: "2026-12-15T12:05:00.000Z",
+  messages: [
+    { id: "m2", text: "Tot straks", direction: "in", sent_at: "2026-12-15T12:05:00.000Z", from_id: "222", sender_username: "jan", sender_name: "Jan" },
+    { id: "m1", text: "Hoi", direction: "out", sent_at: "2026-12-15T12:00:00.000Z", from_id: "999" },
+  ],
+});
+assert.equal(dmGesprek.participants[0].name, "Jan");
+assert.equal(dmGesprek.participants[0].username, "jan");
+assert.equal(dmGesprek.unreadCount, 2);
+assert.equal(dmGesprek.messages[0].id, "m1", "berichten staan chronologisch");
+assert.equal(dmGesprek.messages[1].text, "Tot straks");
+assert.equal(voegXGesprekkenSamen([dmGesprek], [{ ...dmGesprek, lastMessage: "Nieuw", updatedAt: "2026-12-15T13:00:00.000Z" }])[0].lastMessage, "Nieuw");
+assert.equal(normaliseerXAccount({ id: "sa_x", platform: "x", external_id: "999" }).externalId, "999");
+
 // Antwoorden van Socialit komen met parent_id en een string-author.
 const rawReply = {
   id: "555", text: "@iemand antwoord", author: "987", created_at: "2026-12-15T10:05:00.000Z",
@@ -156,6 +176,24 @@ try {
   assert.equal(timeline.nextCursor, "cursor-2");
   assert.equal(laatste.url.pathname, "/v1/accounts/sa_x/x/home-timeline");
   assert.equal(laatste.url.searchParams.get("limit"), "20");
+
+  mockFetch(() => Response.json({ object: "list", data: [{ ...rawPost, id: "77", reply_to_id: "1" }], has_more: true, next_cursor: "r-2" }));
+  const recenteReplies = await xRecenteReacties("sa_x", null, 10);
+  assert.equal(recenteReplies.replies[0].id, "77");
+  assert.equal(recenteReplies.nextCursor, "r-2");
+  assert.equal(laatste.url.pathname, "/v1/accounts/sa_x/x/replies");
+  assert.equal(laatste.url.searchParams.get("post_id"), null);
+  assert.equal(laatste.url.searchParams.get("limit"), "10");
+
+  mockFetch(() => Response.json({ object: "list", data: [{
+    id: "111-222", type: "one_to_one", participants: [{ id: "222", username: "jan" }],
+    last_message: "Hoi", last_sender_id: "222", updated_at: "2026-12-15T12:00:00.000Z", unread_count: 1, message_count: 1,
+  }], has_more: false, next_cursor: null }));
+  const dmLijst = await xGesprekken("sa_x", null, 5);
+  assert.equal(dmLijst.gesprekken[0].id, "111-222");
+  assert.equal(dmLijst.gesprekken[0].lastMessage, "Hoi");
+  assert.equal(laatste.url.pathname, "/v1/accounts/sa_x/x/conversations");
+  assert.equal(laatste.url.searchParams.get("limit"), "5");
 
   mockFetch(() => Response.json({ object: "list", data: [{ ...rawPost, id: "12", reply_to_id: "11" }, rawPost], has_more: false, next_cursor: null }));
   const reacties = await xReacties("sa_x", "111", "cur-1", 20);

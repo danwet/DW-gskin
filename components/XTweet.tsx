@@ -7,8 +7,7 @@ import { verwijderGeladenLinks, verwijderRtVoorvoegsel, xDatum } from "@/lib/x/t
 import { netteTweet } from "@/lib/schrijfregel";
 import { deelXTweet, xFoutMelding } from "@/lib/x/client";
 import { XLogo } from "./XLogo";
-import { XAfbeeldingPreview } from "./XAfbeeldingPreview";
-import { useGskinDocumentvel } from "./GskinDocumentvel";
+import { useXAfbeeldingVergroten } from "./XAfbeeldingPreview";
 
 export function XAvatar({ tweet, size = 36 }: { tweet: XPost; size?: number }) {
   const [kapot, zetKapot] = useState(false);
@@ -81,7 +80,22 @@ function MediaItem({ media, groot = false, onOpenAfbeelding }: { media: XMedia; 
       </video>;
     }
     if (poster) {
-      return <span className={`gskin-x-media-item is-poster${groot ? " is-groot" : ""}`}>
+      const open = (event: ReactMouseEvent<HTMLElement> | ReactKeyboardEvent<HTMLElement>) => {
+        event.stopPropagation();
+        onOpenAfbeelding?.(media, event);
+      };
+      return <span className={`gskin-x-media-item is-poster${groot ? " is-groot" : ""}`}
+        role={onOpenAfbeelding ? "button" : undefined}
+        tabIndex={onOpenAfbeelding ? 0 : undefined}
+        aria-label={onOpenAfbeelding ? (media.altText || "Afbeelding groot bekijken") : undefined}
+        title={onOpenAfbeelding ? "Afbeelding groot bekijken" : undefined}
+        onClick={onOpenAfbeelding ? open : undefined}
+        onKeyDown={onOpenAfbeelding ? event => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            open(event);
+          }
+        } : undefined}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={poster} alt={media.altText || ""} loading="lazy" referrerPolicy="no-referrer" />
         <span className="gskin-x-play" aria-hidden="true"><Play size={22} fill="currentColor" /></span>
@@ -96,12 +110,11 @@ function MediaItem({ media, groot = false, onOpenAfbeelding }: { media: XMedia; 
     onOpenAfbeelding?.(media, event);
   };
   return <span className={`gskin-x-media-item is-foto${groot ? " is-groot" : ""}`}
-    data-x-stop={onOpenAfbeelding ? "" : undefined}
     role={onOpenAfbeelding ? "button" : undefined}
     tabIndex={onOpenAfbeelding ? 0 : undefined}
     aria-label={onOpenAfbeelding ? (media.altText || "Afbeelding groot bekijken") : undefined}
     title={onOpenAfbeelding ? "Afbeelding groot bekijken" : undefined}
-    onClick={onOpenAfbeelding ? open : event => event.stopPropagation()}
+    onClick={onOpenAfbeelding ? open : undefined}
     onKeyDown={onOpenAfbeelding ? event => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
@@ -114,14 +127,11 @@ function MediaItem({ media, groot = false, onOpenAfbeelding }: { media: XMedia; 
 }
 
 export function XTweetMedia({ media, tweet, groot = false }: { media: XMedia[]; tweet?: XPost; groot?: boolean }) {
-  const documentvel = useGskinDocumentvel();
+  const vergroot = useXAfbeeldingVergroten();
   if (!media.length) return null;
-  const openAfbeelding: AfbeeldingOpen | undefined = documentvel && tweet ? (item, event) => {
-    documentvel.open(event as ReactMouseEvent<HTMLElement>, {
-      sleutel: `x-afbeelding:${tweet.id}:${item.mediaKey || item.url || item.previewImageUrl || ""}`,
-      titel: item.altText || `Afbeelding van @${tweet.author.username}`,
-      inhoud: <XAfbeeldingPreview media={item} tweet={tweet} />,
-    });
+  const openAfbeelding: AfbeeldingOpen | undefined = vergroot && tweet ? (item, event) => {
+    event.stopPropagation();
+    vergroot(item, tweet);
   } : undefined;
   return <div className={`gskin-x-media gskin-x-media--${Math.min(media.length, 4)}${groot ? " is-groot" : ""}`}>
     {media.slice(0, 4).map((item, index) => <MediaItem key={item.mediaKey || `${item.url ?? item.previewImageUrl}-${index}`} media={item} groot={groot} onOpenAfbeelding={openAfbeelding} />)}

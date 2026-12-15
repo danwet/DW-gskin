@@ -2,6 +2,7 @@ import { verwijderEmoji } from "./tekst";
 
 export type XAccount = {
   id: string;
+  externalId: string | null;
   platform: string;
   accountType?: string;
   profileId: string | null;
@@ -73,6 +74,32 @@ export type XPost = {
 export type XBookmark = {
   tweet: XPost;
   savedAt: string;
+};
+
+export type XDMBijlage = { type: string; url: string | null };
+export type XDMDeelnemer = { id: string; name: string | null; username: string | null; avatarUrl: string | null };
+export type XDMBericht = {
+  id: string;
+  text: string;
+  direction: "in" | "out" | string;
+  sentAt: string;
+  senderId: string;
+  senderUsername: string | null;
+  senderName: string | null;
+  conversationId: string | null;
+  eventType: string;
+  attachments: XDMBijlage[];
+};
+export type XDMGesprek = {
+  id: string;
+  type: "one_to_one" | "group" | string;
+  participants: XDMDeelnemer[];
+  lastMessage: string;
+  lastSenderId: string | null;
+  updatedAt: string;
+  unreadCount: number;
+  messageCount: number;
+  messages: XDMBericht[];
 };
 
 export type XTimelinePage = {
@@ -226,6 +253,7 @@ export function normaliseerXAccount(waarde: unknown): XAccount | null {
   const needsReconnect = raw.needs_reconnect === true || status === "needs_reconnect";
   return {
     id,
+    externalId: tekst(raw.external_id ?? raw.externalId).trim() || null,
     platform: tekst(raw.platform).trim().toLowerCase() || "x",
     accountType: tekst(raw.account_type).trim() || undefined,
     profileId: tekst(raw.profile_id).trim() || null,
@@ -260,6 +288,99 @@ export function voegXPostsSamen(bestaand: XPost[], nieuw: XPost[]): XPost[] {
     const tijdb = Date.parse(b.createdAt) || 0;
     return tijdb - tijda || b.id.localeCompare(a.id);
   });
+}
+
+export function normaliseerXDMDeelnemer(waarde: unknown): XDMDeelnemer | null {
+  const raw = object(waarde);
+  if (!raw) return null;
+  const id = tekst(raw.id ?? raw.external_id ?? raw.user_id).trim();
+  if (!id) return null;
+  const bijnaam = tekst(raw.username).trim().replace(/^@/, "");
+  const naam = verwijderEmoji(tekst(raw.name ?? raw.display_name ?? raw.displayName));
+  return {
+    id,
+    name: naam || null,
+    username: bijnaam || null,
+    avatarUrl: httpsUrl(raw.avatar_url ?? raw.avatarUrl ?? raw.profile_image_url_https),
+  };
+}
+
+export function normaliseerXDMBericht(waarde: unknown): XDMBericht | null {
+  const raw = object(waarde);
+  if (!raw) return null;
+  const id = tekst(raw.id).trim();
+  if (!id) return null;
+  const bijlagenRaw = Array.isArray(raw.attachments) ? raw.attachments : [];
+  const attachments: XDMBijlage[] = bijlagenRaw.flatMap(item => {
+    const bijlage = object(item);
+    if (!bijlage) return [];
+    const type = tekst(bijlage.type).trim() || "bestand";
+    const url = httpsUrl(bijlage.url);
+    return type || url ? [{ type, url }] : [];
+  });
+  const fromId = tekst(raw.from_id ?? raw.sender_id ?? raw.fromId).trim();
+  const directionRaw = tekst(raw.direction).trim();
+  return {
+    id,
+    text: tekst(raw.text),
+    direction: directionRaw === "out" || directionRaw === "in" ? directionRaw : fromId ? "in" : "",
+    sentAt: datumTekst(raw.sent_at ?? raw.created_at ?? raw.createdAt),
+    senderId: fromId,
+    senderUsername: tekst(raw.sender_username ?? raw.senderUsername).trim().replace(/^@/, "") || null,
+    senderName: verwijderEmoji(tekst(raw.sender_name ?? raw.senderName)) || null,
+    conversationId: tekst(raw.conversation_id ?? raw.conversationId).trim() || null,
+    eventType: tekst(raw.event_type ?? raw.eventType).trim() || "MessageCreate",
+    attachments,
+  };
+}
+
+export function normaliseerXDMGesprek(waarde: unknown): XDMGesprek | null {
+  const raw = object(waarde);
+  if (!raw) return null;
+  const id = tekst(raw.id ?? raw.conversation_id ?? raw.conversationId).trim();
+  if (!id) return null;
+  const deelnemersRaw = Array.isArray(raw.participants) ? raw.participants : [];
+  const participants = deelnemersRaw
+    .map(normaliseerXDMDeelnemer)
+    .filter((deelnemer): deelnemer is XDMDeelnemer => Boolean(deelnemer));
+  const berichtenRaw = Array.isArray(raw.messages) ? raw.messages : [];
+  const messages = berichtenRaw
+    .map(normaliseerXDMBericht)
+    .filter((bericht): bericht is XDMBericht => Boolean(bericht))
+    .sort((a, b) => (Date.parse(a.sentAt) || 0) - (Date.parse(b.sentAt) || 0));
+  const laatsteBericht = messages.at(-1);
+  const typeRaw = tekst(raw.type).trim();
+  return {
+    id,
+    type: typeRaw === "group" || participants.length > 2 ? "group" : "one_to_one",
+    participants,
+    lastMessage: tekst(raw.last_message ?? raw.lastMessage ?? laatsteBericht?.text),
+    lastSenderId: tekst(raw.last_sender_id ?? raw.lastSenderId).trim() || laatsteBericht?.senderId || null,
+    updatedAt: datumTekst(raw.updated_at ?? raw.updatedAt ?? laatsteBericht?.sentAt),
+    unreadCount: getal(raw.unread_count ?? raw.unreadCount),
+    messageCount: getal(raw.message_count ?? raw.messageCount) || messages.length,
+    messages,
+  };
+}
+
+export function voegXGesprekkenSamen(bestaand: XDMGesprek[], nieuw: XDMGesprek[]): XDMGesprek[] {
+  const perId = new Map<string, XDMGesprek>();
+  for (const gesprek of [...bestaand, ...nieuw]) {
+    if (!gesprek?.id) continue;
+    const eerder = perId.get(gesprek.id);
+    perId.set(gesprek.id, eerder
+      ? {
+          ...eerder,
+          ...gesprek,
+          participants: gesprek.participants.length ? gesprek.participants : eerder.participants,
+          messages: gesprek.messages.length ? gesprek.messages : eerder.messages,
+          lastMessage: gesprek.lastMessage || eerder.lastMessage,
+          updatedAt: gesprek.updatedAt || eerder.updatedAt,
+        }
+      : gesprek);
+  }
+  return [...perId.values()].sort((a, b) =>
+    (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0) || b.id.localeCompare(a.id));
 }
 
 export function isXPostWaarde(waarde: unknown): waarde is XPost {

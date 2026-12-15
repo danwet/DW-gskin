@@ -2,12 +2,13 @@
 
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Archive, Euro, Pause, Play } from "lucide-react";
+import { Archive, Euro, Pause, Play, Reply } from "lucide-react";
 import { leesSpreektekst, spreektekstInvoer } from "@/lib/agent/spreektekst";
 import { GskinBriefingSpraak } from "./GskinBriefingSpraak";
 import { NavIcon } from "./nav-iconen";
 import { MediaLijst, FeedKaart } from "./MediaLijst";
-import { XTimeline } from "./XTimeline";
+import { XReplies, XTimeline } from "./XTimeline";
+import { XDM } from "./XDM";
 import { XTweetKaart } from "./XTweet";
 import { XTweetPreview } from "./XTweetPreview";
 import { useXBookmarks } from "./useXBookmarks";
@@ -24,6 +25,8 @@ import { dagContext, dagMededelingen, nieuwsItems, dagBriefing } from "@/lib/age
 import { overigeMailgroepen } from "@/lib/agent/overig";
 import { leesKandidaten, momentEpoch, type LeesKandidaat } from "@/lib/agent/lezen";
 import type { Kijkmodus } from "@/lib/youtube-leren";
+
+type NieuwsModus = "persoonlijk" | "x" | "replies" | "dm";
 import {
   betaalGroepen, datumVooruitzicht, sectieNamen,
   type Aandachtspunt,
@@ -593,9 +596,11 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
   const [mediaBezocht, zetMediaBezocht] = useState(false);
   const [bewaardBezocht, zetBewaardBezocht] = useState(false);
   const [nieuwsOpen, zetNieuwsOpen] = useState<string | null>(null);
-  const [nieuwsModus, zetNieuwsModus] = useState<"persoonlijk" | "x">(() => {
-    try { return localStorage.getItem("gskin2-nieuws-modus") === "x" ? "x" : "persoonlijk"; }
-    catch { return "persoonlijk"; }
+  const [nieuwsModus, zetNieuwsModus] = useState<NieuwsModus>(() => {
+    try {
+      const opgeslagen = localStorage.getItem("gskin2-nieuws-modus");
+      return opgeslagen === "x" || opgeslagen === "replies" || opgeslagen === "dm" ? opgeslagen : "persoonlijk";
+    } catch { return "persoonlijk"; }
   });
   function kiesTab(naam: string) {
     if (naam === tab) return;
@@ -623,7 +628,7 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
     try { localStorage.setItem("gskin2-youtube-modus", nieuw); } catch {}
     zetModus(nieuw);
   }
-  function kiesNieuwsModus(nieuw: "persoonlijk" | "x") {
+  function kiesNieuwsModus(nieuw: NieuwsModus) {
     if (nieuw === nieuwsModus) return;
     try { localStorage.setItem("gskin2-nieuws-modus", nieuw); } catch {}
     zetNieuwsModus(nieuw);
@@ -723,9 +728,12 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
               aria-selected={modus===naam} className="focus-ring" onClick={() => kiesModus(naam)}>
               {naam === "standaard" ? "YouTube" : "Focus"}
             </button>)
-          : (["persoonlijk","x"] as const).map(naam => <button key={naam} type="button" role="tab"
-              aria-selected={nieuwsModus===naam} className="focus-ring" onClick={() => kiesNieuwsModus(naam)}>
-              {naam === "persoonlijk" ? "Persoonlijk" : "X"}
+          : (["persoonlijk","x","replies","dm"] as const).map(naam => <button key={naam} type="button" role="tab"
+              aria-selected={nieuwsModus===naam} className="focus-ring"
+              aria-label={naam === "replies" ? "Replies" : naam === "dm" ? "DM" : undefined}
+              title={naam === "replies" ? "Replies" : naam === "dm" ? "DM" : undefined}
+              onClick={() => kiesNieuwsModus(naam)}>
+              {naam === "persoonlijk" ? "Persoonlijk" : naam === "x" ? "X" : naam === "replies" ? <Reply size={14} strokeWidth={1.8} aria-hidden /> : "DM"}
             </button>)}
       </div>}
       <div className="gskin2-context-inhoud" inert={gedimd}>
@@ -737,6 +745,10 @@ export function GskinContext({ gedimd, items, elders, declareItems, klok }: {
         </div>}
         {tab === "Nieuws" && (nieuwsModus === "x"
           ? <div className="gskin-x-nieuws"><XTimeline key={account?.email} /></div>
+          : nieuwsModus === "replies"
+          ? <div className="gskin-x-nieuws"><XReplies key={account?.email} /></div>
+          : nieuwsModus === "dm"
+          ? <div className="gskin-x-nieuws"><XDM key={account?.email} /></div>
           : <div className="gskin-x-persoonlijk">
               {nieuws.length > 0
                 ? nieuws.map(item => <Uitklapper key={item.conversationId} item={item} nieuws

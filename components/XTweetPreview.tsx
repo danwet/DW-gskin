@@ -8,6 +8,7 @@ import { X_MAX_TEKST, xDatum, xTekstLengte } from "@/lib/x/tekst";
 import type { XPost } from "@/lib/x/types";
 import { XAvatar, XQuotedTweet, XTweetActies, XTweetMedia, XTweetTekst, XPollWeergave, type XOpenHandler } from "./XTweet";
 import { XLogo } from "./XLogo";
+import { XAfbeeldingProvider } from "./XAfbeeldingPreview";
 import { useGskinDocumentvel } from "./GskinDocumentvel";
 import { useXBookmarks } from "./useXBookmarks";
 
@@ -267,7 +268,7 @@ export function XTweetPreview({ tweet }: { tweet: XPost }) {
     <XLogo size={13} /> Openen op X
   </a>;
 
-  return <div className="gskin-x-preview">
+  return <XAfbeeldingProvider><div className="gskin-x-preview">
     {nietBeschikbaar ? (
       <div className="gskin-x-leeg">
         <p>Deze tweet is verwijderd of niet meer beschikbaar.</p>
@@ -339,5 +340,5 @@ export function XTweetPreview({ tweet }: { tweet: XPost }) {
         {repliesFout && !repliesLaden && <div className="mt-2">{xLink}</div>}
       </section>
     </>}
-  </div>;
+  </div></XAfbeeldingProvider>;
 }

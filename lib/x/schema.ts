@@ -1,6 +1,7 @@
 import { z } from "zod/v4";
 
 export const xTweetId = z.string().trim().regex(/^\d{1,25}$/);
+export const xGesprekId = z.string().trim().regex(/^[A-Za-z0-9_-]{1,512}$/);
 
 const xMediaSchema = z.object({
   mediaKey: z.string().max(200).optional(),

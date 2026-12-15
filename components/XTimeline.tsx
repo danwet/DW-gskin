@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
-import { Loader2, RefreshCw } from "lucide-react";
+import { Loader2, RefreshCw, Reply } from "lucide-react";
 import type { XPost } from "@/lib/x/types";
 import { xFoutMelding } from "@/lib/x/client";
 import { xDatum } from "@/lib/x/tekst";
@@ -36,7 +36,11 @@ function foutInfo(data: unknown, terugval: string): FoutInfo {
 const koppelKnop = "focus-ring inline-flex items-center gap-2 rounded-full bg-[var(--blue)] px-4 py-2 text-[13px] font-semibold text-white no-underline";
 const zachtKnop = "glass-chip focus-ring inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] font-medium text-[var(--ink)]";
 
-export function XTimeline() {
+type XFeedBron = "timeline" | "replies";
+
+function XFeed({ bron }: { bron: XFeedBron }) {
+  const isReplies = bron === "replies";
+  const apiPad = isReplies ? "/api/x/replies" : "/api/x/timeline";
   const [posts, zetPosts] = useState<XPost[]>([]);
   const [nextCursor, zetNextCursor] = useState<string | null>(null);
   const [fetchedAt, zetFetchedAt] = useState<number | null>(null);
@@ -62,10 +66,10 @@ export function XTimeline() {
     if (eerste) zetLaden(true); else zetVerversen(true);
     if (!force) zetVerversFout("");
     try {
-      const r = await fetch(`/api/x/timeline${force ? "?force=1" : ""}`, { cache: "no-store" });
+      const r = await fetch(`${apiPad}${force ? "?force=1" : ""}`, { cache: "no-store" });
       const data = await r.json().catch(() => ({})) as TimelineAntwoord;
       if (!r.ok) {
-        const info = foutInfo(data, "X-timeline kon niet worden geladen.");
+        const info = foutInfo(data, isReplies ? "Replies konden niet worden geladen." : "X-timeline kon niet worden geladen.");
         if (eerste) zetFout(info);
         else zetVerversFout(info.melding);
         return;
@@ -87,11 +91,16 @@ export function XTimeline() {
       zetLaden(false);
       zetVerversen(false);
     }
-  }, []);
+  }, [apiPad, isReplies]);
 
   useEffect(() => {
     void laad(false);
-  }, [laad]);
+    if (!isReplies) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void laad(false);
+    }, 15 * 60_000);
+    return () => window.clearInterval(timer);
+  }, [laad, isReplies]);
 
   const laadMeer = useCallback(async () => {
     if (!nextCursor || meerBezigRef.current) return;
@@ -100,10 +109,10 @@ export function XTimeline() {
     zetMeerFout("");
     const cursor = nextCursor;
     try {
-      const r = await fetch(`/api/x/timeline?cursor=${encodeURIComponent(cursor)}`, { cache: "no-store" });
+      const r = await fetch(`${apiPad}?cursor=${encodeURIComponent(cursor)}`, { cache: "no-store" });
       const data = await r.json().catch(() => ({})) as TimelineAntwoord;
       if (!r.ok) {
-        zetMeerFout(foutInfo(data, "Oudere tweets laden mislukt.").melding);
+        zetMeerFout(foutInfo(data, isReplies ? "Oudere replies laden mislukt." : "Oudere tweets laden mislukt.").melding);
         return;
       }
       const nieuw = Array.isArray(data.posts) ? data.posts : [];
@@ -119,7 +128,7 @@ export function XTimeline() {
       meerBezigRef.current = false;
       zetMeerBezig(false);
     }
-  }, [nextCursor]);
+  }, [nextCursor, apiPad, isReplies]);
 
   useEffect(() => {
     if (!nextCursor || meerBezig) return;
@@ -147,7 +156,9 @@ export function XTimeline() {
 
   return <div className="gskin-x">
     <div className="gskin-x-balk">
-      <span className="gskin-x-merk"><XLogo size={13} /> Following</span>
+      <span className="gskin-x-merk" aria-label={isReplies ? "Replies" : undefined} title={isReplies ? "Replies" : undefined}>
+        {isReplies ? <Reply size={13} aria-hidden /> : <><XLogo size={13} /> Following</>}
+      </span>
       {fetchedAt && <span className="gskin-x-bijgewerkt">Bijgewerkt {xDatum(new Date(fetchedAt).toISOString())}</span>}
       <button type="button" className={zachtKnop} disabled={laden || verversen} onClick={() => void laad(true)}>
         <RefreshCw size={14} className={verversen ? "animate-spin" : undefined} aria-hidden />
@@ -158,7 +169,7 @@ export function XTimeline() {
     {verversFout && <p role="status" className="gskin-x-melding">{verversFout}</p>}
 
     {laden && !posts.length && !fout && (
-      <p role="status" className="gskin-x-status"><Loader2 size={15} className="animate-spin" aria-hidden /> X-timeline laden…</p>
+      <p role="status" className="gskin-x-status"><Loader2 size={15} className="animate-spin" aria-hidden /> {isReplies ? "Replies laden…" : "X-timeline laden…"}</p>
     )}
 
     {fout && !posts.length && (
@@ -180,7 +191,7 @@ export function XTimeline() {
 
     {!laden && !fout && posts.length === 0 && (
       <div className="gskin-x-leeg">
-        <p>Nog geen tweets in je Following Timeline.</p>
+        <p>{isReplies ? "Nog geen reacties op je tweets." : "Nog geen tweets in je Following Timeline."}</p>
       </div>
     )}
 
@@ -194,10 +205,18 @@ export function XTimeline() {
     {nextCursor && posts.length > 0 && (
       <div ref={sentinelRef} className="gskin-x-meer">
         <button type="button" className={zachtKnop} disabled={meerBezig} onClick={() => void laadMeer()}>
-          {meerBezig ? "Oudere tweets laden…" : "Meer tweets laden"}
+          {meerBezig ? (isReplies ? "Oudere replies laden…" : "Oudere tweets laden…") : (isReplies ? "Meer replies laden" : "Meer tweets laden")}
         </button>
       </div>
     )}
 
   </div>;
+}
+
+export function XTimeline() {
+  return <XFeed bron="timeline" />;
+}
+
+export function XReplies() {
+  return <XFeed bron="replies" />;
 }

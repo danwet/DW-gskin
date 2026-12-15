@@ -1,6 +1,6 @@
 import "server-only";
 
-import { normaliseerXAccount, normaliseerXPost, type XAccount, type XPost } from "./types";
+import { normaliseerXAccount, normaliseerXDMGesprek, normaliseerXPost, type XAccount, type XDMGesprek, type XPost } from "./types";
 import { eersteXStatusId } from "./tekst";
 
 const STANDAARD_BASIS = "https://api.socialit.com/v1";
@@ -202,6 +202,36 @@ export async function xFollowingTimeline(accountId: string, cursor?: string | nu
     .map(normaliseerXPost)
     .filter((post): post is XPost => Boolean(post));
   return { posts, nextCursor: antwoord?.next_cursor ?? null };
+}
+
+/** Reacties op je recente posts (zonder post_id), nieuwste eerst. */
+export async function xRecenteReacties(accountId: string, cursor?: string | null, limit = 10): Promise<{ replies: XPost[]; nextCursor: string | null }> {
+  const antwoord = await socialitVerzoek<RemoteLijst>(`/accounts/${encodeURIComponent(accountId)}/x/replies`, {
+    query: { limit, cursor: cursor || undefined },
+  });
+  const replies = (antwoord?.data ?? [])
+    .map(normaliseerXPost)
+    .filter((post): post is XPost => Boolean(post))
+    .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+  return { replies, nextCursor: antwoord?.next_cursor ?? null };
+}
+
+export async function xGesprekken(accountId: string, cursor?: string | null, limit = 5): Promise<{ gesprekken: XDMGesprek[]; nextCursor: string | null }> {
+  const antwoord = await socialitVerzoek<RemoteLijst>(`/accounts/${encodeURIComponent(accountId)}/x/conversations`, {
+    query: { limit, cursor: cursor || undefined },
+  });
+  const gesprekken = (antwoord?.data ?? [])
+    .map(normaliseerXDMGesprek)
+    .filter((gesprek): gesprek is XDMGesprek => Boolean(gesprek))
+    .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+  return { gesprekken, nextCursor: antwoord?.next_cursor ?? null };
+}
+
+export async function xGesprek(accountId: string, gesprekId: string): Promise<XDMGesprek> {
+  const antwoord = await socialitVerzoek<unknown>(`/accounts/${encodeURIComponent(accountId)}/x/conversations/${encodeURIComponent(gesprekId)}`);
+  const gesprek = normaliseerXDMGesprek(antwoord);
+  if (!gesprek) throw new SocialitError(502, "api_error", "Socialit gaf geen geldig DM-gesprek terug.");
+  return gesprek;
 }
 
 export async function xTweet(accountId: string, tweetId: string): Promise<XPost> {
