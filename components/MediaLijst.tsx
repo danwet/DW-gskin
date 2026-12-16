@@ -202,8 +202,8 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
       zichtbareSleutel.current = sleutel;
       if (cache) { inhoud.current = cache.items; zet(cache.items); }
     }
-    const resterend = cache ? broncacheDuur - (Date.now() - cache.bijgewerkt) : 0;
-    if ((versie === 0 || gewisseld) && cache?.versie === 6 && resterend > 0) {
+    const resterend = cache ? cacheDuur - (Date.now() - cache.bijgewerkt) : 0;
+    if ((versie === 0 || gewisseld) && cache?.versie === 7 && resterend > 0) {
       schrijfBroncache(sleutel, cache);
       start(false);
       const timer = window.setTimeout(() => ververs(v => v + 1), resterend);
@@ -214,7 +214,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
       if (c.signal.aborted) return;
       inhoud.current = items;
       zet(items);
-      schrijfBroncache(sleutel, { versie: 6, config: "", items, bijgewerkt: Date.now() });
+      schrijfBroncache(sleutel, { versie: 7, config: "", items, bijgewerkt: Date.now() });
     }
     async function laad() {
       start(true);
@@ -227,7 +227,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
     void laad().catch(() => { if (!c.signal.aborted) meld("Video’s niet beschikbaar."); }).finally(() => {
       if (c.signal.aborted) return;
       start(false);
-      timer = window.setTimeout(() => ververs(v => v + 1), broncacheDuur);
+      timer = window.setTimeout(() => ververs(v => v + 1), cacheDuur);
     });
     return () => { c.abort(); window.clearTimeout(timer); };
   }, [versie, sleutel, modus, account?.email]);
@@ -243,6 +243,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
   useEffect(() => () => volgKop.current?.disconnect(), []);
 
   const isFocus = modus === "focus";
+  const cacheDuur = isFocus ? 30 * 60_000 : broncacheDuur;
   const deelsBekeken = isFocus
     ? kijkmomenten.filter(kijk => !kijk.volledig && Date.now() - kijk.tijd < 86_400_000)
     : [];
@@ -255,7 +256,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
       const link = youtubeBerichtId(kijk.videoId);
       if (!catalogus.has(link)) {
         catalogus.set(link, {
-          youtube: kijk.videoId, titel: kijk.titel, bron: kijk.kanaal, datum: kijk.datum ?? 0, tekst: "",
+          youtube: kijk.videoId, titel: kijk.titel, bron: kijk.kanaal, datum: kijk.datum ?? kijk.tijd, tekst: "",
           link, foto: `https://i.ytimg.com/vi/${kijk.videoId}/mqdefault.jpg`,
         });
       }
@@ -381,8 +382,6 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
       const id = berichtId(a);
       if (!focusOrde.current.posities.has(id)) focusOrde.current.posities.set(id, focusOrde.current.posities.size);
     }
-  } else {
-    focusOrde.current = null;
   }
   const orde = focusOrde.current;
   const mediaVolgorde = isFocus && orde

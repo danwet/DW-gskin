@@ -138,7 +138,7 @@ const { komendeActies } = await import("../lib/agent/komende-acties.ts");
     assert.deepEqual((await abonnementen("test")).map(k=>k.id),["een","twee"]);
     assert.deepEqual((await recenteVideos("test",["een"])).map(a=>a.youtube),["12345678901"]);
     const items=[{youtube:"a",titel:"Oud",bron:"Kanaal",datum:3},{youtube:"b",titel:"Nieuw",bron:"Kanaal",datum:2},{youtube:"c",titel:"Nieuw 2",bron:"Kanaal",datum:1}];
-    assert.deepEqual(recenteFocus(items,[],new Set(["a"])).map(v=>v.youtube),["b","c","a"]);
+    assert.deepEqual(recenteFocus(items,[],new Set(["a"])).map(v=>v.youtube),["a","b","c"]);
   } finally {globalThis.fetch=vorig}
 }
 const { buildAssessment, groupByConversation } = await import("../lib/agent/build.ts");
