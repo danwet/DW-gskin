@@ -170,10 +170,13 @@ export function SonosSpeler() {
       : status ? "Koppel Sonos onder Instellingen → Thuis." : "Sonos wordt geladen…")}</p>
   </div>;
 
-  const titel = speler.zender || speler.nummer?.name || "Geen nummerinformatie";
-  const ondertitel = speler.zender
-    ? [speler.nummer?.artist?.name, speler.nummer?.name, !speler.nummer ? speler.dienst : null].filter(Boolean).join(" · ")
-    : [speler.nummer?.artist?.name, speler.nummer?.album?.name].filter(Boolean).join(" · ");
+  const trackTitel = speler.nummer?.name?.trim();
+  const titel = trackTitel || speler.zender || "Geen nummerinformatie";
+  const ondertitel = trackTitel
+    ? [speler.nummer?.artist?.name, speler.nummer?.album?.name].filter(Boolean).join(" · ")
+    : speler.zender
+      ? speler.dienst || ""
+      : [speler.nummer?.artist?.name, speler.nummer?.album?.name].filter(Boolean).join(" · ");
   return <div className="thuis-sonos">
     <small className="thuis-label">SONOS / {speler.naam.toUpperCase()}</small>
     <div className="thuis-speler">
