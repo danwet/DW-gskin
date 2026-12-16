@@ -2,6 +2,8 @@ import { sessionUser, unauthorized } from "@/lib/api-auth";
 import { extractTextFromBuffer, parseInvoiceText } from "@/lib/scan/extract";
 import { leesFactuurFotoMetModel, leesFactuurMetModel } from "@/lib/scan/ai-factuur";
 import { saveScanFile } from "@/lib/scan/files";
+import { leesBonnetjeFotoMetModel, leesBonnetjeMetModel } from "@/lib/scan/ai-bonnetje";
+import { leegBonnetje } from "@/lib/scan/bonnetje";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +15,11 @@ async function verwerk(request: Request): Promise<Response> {
   if (!user) return unauthorized();
 
   const form = await request.formData().catch(() => null);
+  const soort = form?.get("soort") === "bonnetje" ? "bonnetje" : "factuur";
+  const origineleNaam = form?.get("origineleNaam");
+  const weergaveNaam = typeof origineleNaam === "string" && origineleNaam.trim()
+    ? origineleNaam.trim().slice(0, 200)
+    : "";
   const file = form?.get("file");
   if (!(file instanceof File)) {
     return Response.json({ error: "Geen bestand ontvangen." }, { status: 400 });
@@ -35,6 +42,31 @@ async function verwerk(request: Request): Promise<Response> {
     text = await extractTextFromBuffer(buffer, file.type);
   } catch {
     text = "";
+  }
+
+  if (soort === "bonnetje") {
+    const vanModel =
+      (await leesBonnetjeMetModel(text).catch(() => null)) ??
+      (text.length === 0 && file.type.startsWith("image/")
+        ? await leesBonnetjeFotoMetModel(buffer, file.type).catch(() => null)
+        : null);
+    const bonnetje = vanModel ?? leegBonnetje();
+    return Response.json({
+      ok: true,
+      soort: "bonnetje",
+      scanId: saved.scanId,
+      storedName: saved.storedName,
+      fileName: weergaveNaam || file.name || saved.storedName,
+      mime: saved.mime,
+      previewUrl: `/api/scan/preview/${saved.storedName}`,
+      bonnetje,
+      textReadable: text.length > 0,
+      warning: !vanModel
+        ? file.type === "application/pdf"
+          ? "Geen tekstlaag gevonden in deze bon. Vul de gegevens hieronder handmatig in."
+          : "De bon kon niet automatisch worden gelezen. Vul de gegevens hieronder aan."
+        : null,
+    });
   }
 
   // Eerst het model laten lezen: dat begrijpt een factuurlayout met een totaal
@@ -72,7 +104,7 @@ async function verwerk(request: Request): Promise<Response> {
     ok: true,
     scanId: saved.scanId,
     storedName: saved.storedName,
-    fileName: file.name || saved.storedName,
+    fileName: weergaveNaam || file.name || saved.storedName,
     mime: saved.mime,
     previewUrl: `/api/scan/preview/${saved.storedName}`,
     extracted,

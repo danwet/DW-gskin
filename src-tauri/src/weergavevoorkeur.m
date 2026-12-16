@@ -74,11 +74,13 @@ void gskin_speler_koppel(void *speler, void *hoofd, bool ingebed) {
             [kind setLevel:NSNormalWindowLevel];
             [kind setMovable:NO];
             [kind setHasShadow:NO];
+            [kind setIgnoresMouseEvents:YES];
         } else {
             [ouder removeChildWindow:kind];
             [kind setLevel:NSFloatingWindowLevel];
             [kind setMovable:YES];
             [kind setHasShadow:YES];
+            [kind setIgnoresMouseEvents:NO];
         }
     }
 }

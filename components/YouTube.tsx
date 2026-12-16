@@ -74,6 +74,7 @@ type PiP={requestWindow:(opt:{width:number;height:number})=>Promise<Window>};
 
 // Onthoud hoe ver je in een video zat, zodat je bij terugkomen verdergaat.
 const VOORTGANG="gskin2-yt-voortgang";
+let positieVolgorde=0;
 function leesVoortgang(id:string):number{
   try{const d=JSON.parse(localStorage.getItem(VOORTGANG)||"{}");const s=Number(d[id]);return Number.isFinite(s)&&s>=1?Math.floor(s):0;}catch{return 0;}
 }
@@ -399,6 +400,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
   useEffect(() => {
     const naarKaart = async () => {
       if (!externRef.current) return;
+      window.dispatchEvent(new CustomEvent("gskin2:video-kaart-open", { detail: { videoId: id } }));
       zetExtern(false);
       await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
       const doel = beeldDoos.current?.getBoundingClientRect();
@@ -587,6 +589,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
           breedte:zichtbaar?breedte:1, hoogte:zichtbaar?hoogte:1,
           zichtbaar, offset_x:zichtbaar?x-r.left:0, offset_y:zichtbaar?y-r.top:0,
           volle_breedte:r.width, volle_hoogte:r.height,
+          volgorde:++positieVolgorde,
         })}).catch(()=>undefined);
     };
     const plan=()=>{ if(!raf) raf=requestAnimationFrame(stuur); };

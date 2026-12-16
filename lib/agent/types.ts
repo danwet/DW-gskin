@@ -28,6 +28,22 @@ export type InvoiceAssessment = {
   unreadAttachment?: string;
 };
 
+/** Gegevens van een kassabon die je voor werk wilt declareren. */
+export type BonnetjeAssessment = {
+  bedrijfsnaam: string;
+  adres: string;
+  woonplaats: string;
+  telefoon: string;
+  datum: string;
+  bonnummer: string;
+  lines: { description: string; amount?: number }[];
+  totaal: number | null;
+  valuta: string;
+  btw?: number | null;
+  pasnummer?: string;
+  betaalmethode?: string;
+};
+
 /** Iets dat je gekocht hebt: abonnement, licentie, trial of los product. */
 export type PurchaseInfo = {
   shop?: string;
@@ -200,6 +216,8 @@ export type MailAssessment = {
   archivedAt?: string;
   /** Declaration state for a paid invoice: none / pending (in "Declareren") / declared. */
   declaration?: "none" | "pending" | "declared";
+  /** Een geüpload bonnetje voor declaratie (los van de factuurworkflow). */
+  bonnetje?: BonnetjeAssessment;
   /** Laatste bericht van de andere partij: dit toont de sheet als "De mail". */
   counterpartyMessageId?: string;
 

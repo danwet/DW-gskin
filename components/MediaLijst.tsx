@@ -291,6 +291,37 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
     requestAnimationFrame(uitlijnen);
   }
 
+  function toonKaart(id: string) {
+    if (!catalogus.has(id)) return;
+    if (!actief || volglijst.current?.modus !== modus) {
+      volglijst.current = { modus, ids: geordend.map(berichtId) };
+    }
+    const index = geordend.findIndex(a => berichtId(a) === id);
+    if (index >= aantal) toon(huidig => Math.max(huidig, index + 1));
+    kies(id);
+    volgKop.current?.disconnect();
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const kop = lijst.current?.querySelector<HTMLElement>('[data-bericht="' + CSS.escape(id) + '"]');
+      const vlak = lijst.current?.parentElement;
+      if (kop && vlak) vlak.scrollTop += kop.getBoundingClientRect().top - vlak.getBoundingClientRect().top;
+    }));
+  }
+  const bijKaartOpen = useRef<(videoId: string) => void>(() => {});
+  bijKaartOpen.current = (videoId: string) => {
+    if (!videoId) return;
+    const kaart = mediaVolgorde.find(a => a.youtube === videoId) ?? kandidaten.find(a => a.youtube === videoId);
+    if (!kaart) return;
+    const id = berichtId(kaart);
+    if (id !== actief) toonKaart(id);
+  };
+  useEffect(() => {
+    const open = (event: Event) => {
+      const videoId = (event as CustomEvent<{ videoId?: string }>).detail?.videoId;
+      if (videoId) bijKaartOpen.current(videoId);
+    };
+    window.addEventListener("gskin2:video-kaart-open", open);
+    return () => window.removeEventListener("gskin2:video-kaart-open", open);
+  }, []);
   const isBekeken = (id: string) => bekeken.has(id) || eerderGekeken.has(id);
   const bijEinde = useRef<(id: string) => void>(() => {});
   bijEinde.current = (id: string) => {

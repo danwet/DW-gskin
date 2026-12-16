@@ -1102,6 +1102,7 @@ export async function askModelMetBeeld(opts: {
   system: string;
   user: string;
   afbeelding: { mime: string; base64: string };
+  maxTokens?: number;
 }): Promise<string> {
   const model = providerModel(opts.provider, opts.model);
   const dataUrl = `data:${opts.afbeelding.mime};base64,${opts.afbeelding.base64}`;
@@ -1139,7 +1140,7 @@ export async function askModelMetBeeld(opts: {
       },
       body: JSON.stringify({
         model,
-        max_tokens: 500,
+        max_tokens: opts.maxTokens ?? 500,
         system: opts.system,
         messages: [
           {
@@ -1221,6 +1222,7 @@ export async function askModel(opts: {
   model?: string;
   system: string;
   user: string;
+  maxTokens?: number;
 }): Promise<string> {
   const model = providerModel(opts.provider, opts.model);
 
@@ -1244,7 +1246,7 @@ export async function askModel(opts: {
       },
       body: JSON.stringify({
         model,
-        max_tokens: 400,
+        max_tokens: opts.maxTokens ?? 400,
         system: opts.system,
         messages: [{ role: "user", content: opts.user }],
       }),

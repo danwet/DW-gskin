@@ -3345,6 +3345,23 @@ button.menubalk-tab {
 .gskin2-hero-heading {position:relative}
 .gskin2-dashboard .atelier-hero > .atelier-tools {position:relative;z-index:1}
 .gskin2-datum-pil.atelier-late {color:var(--danger);border-color:color-mix(in srgb,var(--danger) 40%,var(--atelier-line))}
+/* Bonnetjes onder Declareren → Declaraties. */
+.gskin2-bonnetje {border-bottom:1px solid var(--atelier-line)}
+.gskin2-bonnetje:last-child {border-bottom:0}
+.gskin2-bonnetje-detail {padding:0 18px 16px;color:var(--ink);font-size:13px}
+.gskin2-bonnetje-detail dl {display:grid;gap:6px;margin:0 0 12px}
+.gskin2-bonnetje-detail dl>div {display:flex;justify-content:space-between;gap:14px;border-bottom:1px solid var(--atelier-line);padding-bottom:5px}
+.gskin2-bonnetje-detail dt {color:var(--atelier-muted)}
+.gskin2-bonnetje-detail dd {margin:0;text-align:right;font-weight:500}
+.gskin2-bonnetje-lijnen {width:100%;border-collapse:collapse;margin:4px 0 10px;font-size:13px}
+.gskin2-bonnetje-lijnen th {text-align:left;font-weight:600;color:var(--atelier-muted);padding:4px 0;border-bottom:1px solid var(--atelier-line)}
+.gskin2-bonnetje-lijnen th:last-child,.gskin2-bonnetje-lijnen td:last-child {text-align:right;white-space:nowrap}
+.gskin2-bonnetje-lijnen td {padding:5px 0;border-bottom:1px solid color-mix(in srgb,var(--atelier-line) 55%,transparent);vertical-align:top}
+.gskin2-bonnetje-totaal {display:flex;justify-content:space-between;gap:14px;margin:8px 0 0;padding-top:8px;border-top:1px solid var(--atelier-line);font-size:14px}
+.gskin2-bonnetje-acties {display:flex;align-items:center;justify-content:flex-end;gap:14px;margin-top:12px}
+.gskin2-bonnetje-acties a,.gskin2-bonnetje-acties button {color:var(--atelier-accent);font-size:13px;font-weight:600}
+.gskin2-bonnetje-acties button {border:0;background:transparent;cursor:pointer}
+.gskin2-bonnetje-fout {margin:8px 0 0;color:var(--danger);font-size:12px}
 .atelier-gesprek {margin-block:14px;color:var(--ink)}
 .atelier-gesprek > summary {cursor:pointer;font-size:13px;font-weight:600}
 .atelier-gesprek > .atelier-mail {margin-top:10px;overflow-wrap:anywhere}

@@ -4,11 +4,12 @@ import { readScanFile } from "@/lib/scan/files";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await sessionUser();
   if (!user) return unauthorized();
 
   const { id } = await params;
+  const download = new URL(request.url).searchParams.get("download") === "1";
   const item = await readAssessment(id);
   if (!item || !item.scanFilePath) {
     return Response.json({ error: "Scan niet gevonden." }, { status: 404 });
@@ -22,7 +23,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     return new Response(new Uint8Array(buffer), {
       headers: {
         "Content-Type": mime,
-        "Content-Disposition": `inline; filename="${item.scanFileName ?? item.scanFilePath}"`,
+        "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${item.scanFileName ?? item.scanFilePath}"`,
         "Cache-Control": "private, max-age=3600",
       },
     });

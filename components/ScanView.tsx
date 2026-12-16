@@ -13,6 +13,7 @@ import { InvoicePreview } from "./InvoicePreview";
 import { PAGINA_VAK } from "@/lib/page-layout";
 import { SCAN_NIEUW } from "@/lib/scan-nieuw";
 import { schoonFoto } from "@/lib/scan/foto-schonen";
+import type { BonnetjeGegevens } from "@/lib/scan/bonnetje";
 
 type UploadResult = {
   scanId: string;
@@ -20,7 +21,8 @@ type UploadResult = {
   fileName: string;
   mime: string;
   previewUrl: string;
-  extracted: {
+  soort?: "factuur" | "bonnetje";
+  extracted?: {
     lines?: { description: string; amount?: number }[];
     vat?: number;
     supplier: string;
@@ -38,8 +40,23 @@ type UploadResult = {
     korteOvertreding?: string;
     kenteken?: string;
   };
+  bonnetje?: BonnetjeGegevens;
   textReadable: boolean;
   warning: string | null;
+};
+
+type BonnetjeForm = {
+  bedrijfsnaam: string;
+  adres: string;
+  woonplaats: string;
+  telefoon: string;
+  datum: string;
+  bonnummer: string;
+  pasnummer: string;
+  betaalmethode: string;
+  totaal: string;
+  valuta: string;
+  lines: { description: string; amount: string }[];
 };
 
 type FormState = {
@@ -112,6 +129,9 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
   const inbox = useInbox();
   const { settings } = useApp();
   const atelier = settings.skin !== "cards";
+  const [soort, zetSoort] = useState<"factuur" | "bonnetje">("factuur");
+  const [bonForm, zetBonForm] = useState<BonnetjeForm | null>(null);
+  const [bonDatumTekst, zetBonDatumTekst] = useState(() => isoNaarBeeld(vandaagIso()));
   const [stage, setStage] = useState<"idle" | "uploading" | "review" | "saving" | "saved" | "error">("idle");
   const [dragging, setDragging] = useState(false);
   const [file, setFile] = useState<File | null>(null);
@@ -131,6 +151,7 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
   // opgeschoonde versie die alleen voor het model bedoeld is.
   const [origineelUrl, setOrigineelUrl] = useState<string | null>(null);
   const origineelUrlRef = useRef<string | null>(null);
+  const uploadVolgnummer = useRef(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const photoRef = useRef<HTMLInputElement | null>(null);
   /** Fotobibliotheek (geen camera): de "Upload foto"-knop op mobiel/iPad. */
@@ -150,8 +171,10 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
   const resetRef = useRef<() => void>(() => undefined);
 
   const dueValid = useMemo(() => Boolean(form?.dueDate && isValidCalendarDate(form.dueDate)), [form?.dueDate]);
+  const bonBedrag = Number((bonForm?.totaal ?? "").replace(",", "."));
+  const bonValid = Boolean(bonForm?.datum && isValidCalendarDate(bonForm.datum) && Number.isFinite(bonBedrag) && bonBedrag > 0);
 
-  const upload = useCallback(async (uploaded: File) => {
+  const upload = useCallback(async (uploaded: File, gekozenSoort: "factuur" | "bonnetje" = soort) => {
     // Onthoud het origineel voor de preview; de upload gebruikt de opgeschoonde
     // versie voor het model.
     const vorigeUrl = origineelUrlRef.current;
@@ -167,15 +190,44 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
     // Een foto van een scherm heeft moiré-strepen; die halen we er eerst uit
     // zodat het model de letters goed ziet. Lukt opschonen niet, dan gaat de
     // originele foto gewoon mee.
+    const nummer = ++uploadVolgnummer.current;
     const teSturen = await schoonFoto(uploaded).catch(() => uploaded);
     const body = new FormData();
     body.append("file", teSturen);
+    body.append("soort", gekozenSoort);
+    body.append("origineleNaam", uploaded.name);
     try {
       const response = await fetch("/api/scan/upload", { method: "POST", body });
       const payload = (await response.json().catch(() => null)) as (UploadResult & { error?: string }) | null;
       if (!response.ok || !payload) throw new Error(payload?.error ?? "Uploaden is mislukt.");
+      if (uploadVolgnummer.current !== nummer) return;
       setData(payload);
+      if (gekozenSoort === "bonnetje") {
+        const ext = payload.bonnetje;
+        const datum = ext?.datum || vandaagIso();
+        zetBonForm({
+          bedrijfsnaam: ext?.bedrijfsnaam ?? "",
+          adres: ext?.adres ?? "",
+          woonplaats: ext?.woonplaats ?? "",
+          telefoon: ext?.telefoon ?? "",
+          datum,
+          bonnummer: ext?.bonnummer ?? "",
+          pasnummer: ext?.pasnummer ?? "",
+          betaalmethode: ext?.betaalmethode ?? "",
+          totaal: ext?.totaal != null ? String(ext.totaal) : "",
+          valuta: ext?.valuta || "EUR",
+          lines: (ext?.lines ?? []).map(regel => ({
+            description: regel.description,
+            amount: regel.amount != null ? String(regel.amount) : "",
+          })),
+        });
+        zetBonDatumTekst(isoNaarBeeld(datum));
+        setForm(null);
+        setStage("review");
+        return;
+      }
       const ext = payload.extracted;
+      if (!ext) throw new Error("Geen factuurgegevens ontvangen.");
       setForm({
         supplier: ext.supplier,
         invoiceNumber: ext.invoiceNumber,
@@ -197,16 +249,20 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
         korteOvertreding: ext.korteOvertreding ?? "",
         kenteken: ext.kenteken ?? "",
       });
+      zetBonForm(null);
       setDatumTekst(isoNaarBeeld(ext.invoiceDate || (ext.dueDate ? "" : vandaagIso())));
       setStage("review");
     } catch (err) {
+      if (uploadVolgnummer.current !== nummer) return;
       // Technische meldingen (zoals "The string did not match the expected
       // pattern") zeggen de gebruiker niets; die gaan naar de console.
       console.warn("Scan uploaden mislukt:", err);
-      setError("De factuur kon niet worden gelezen. Probeer het opnieuw of kies een ander bestand.");
+      setError(gekozenSoort === "bonnetje"
+        ? "De bon kon niet worden gelezen. Probeer het opnieuw of kies een ander bestand."
+        : "De factuur kon niet worden gelezen. Probeer het opnieuw of kies een ander bestand.");
       setStage("error");
     }
-  }, []);
+  }, [soort]);
 
   const onFiles = useCallback(
     (list: FileList | null) => {
@@ -252,8 +308,8 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             scanId: data.scanId,
-            lines: data.extracted.lines,
-            vat: data.extracted.vat,
+            lines: data.extracted?.lines,
+            vat: data.extracted?.vat,
             storedName: data.storedName,
             fileName: data.fileName,
             mime: data.mime,
@@ -303,10 +359,68 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
     [data, form, paid],
   );
 
+  const saveBonnetje = useCallback(async () => {
+    if (!data || !bonForm) return;
+    if (!isValidCalendarDate(bonForm.datum)) {
+      setError("Vul een geldige datum in.");
+      return;
+    }
+    const totaal = Number(bonForm.totaal.replace(",", "."));
+    if (!Number.isFinite(totaal) || totaal <= 0) {
+      setError("Vul een geldig totaalbedrag in.");
+      return;
+    }
+    setStage("saving");
+    setError(null);
+    const lines = bonForm.lines.flatMap(regel => {
+      const omschrijving = regel.description.trim();
+      if (!omschrijving) return [];
+      const ruw = regel.amount.trim();
+      const bedrag = ruw === "" ? undefined : Number(ruw.replace(",", "."));
+      return [{ description: omschrijving, ...(Number.isFinite(bedrag) ? { amount: bedrag } : {}) }];
+    });
+    try {
+      const response = await fetch("/api/scan/bonnetje/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scanId: data.scanId,
+          storedName: data.storedName,
+          fileName: data.fileName,
+          mime: data.mime,
+          bedrijfsnaam: bonForm.bedrijfsnaam,
+          adres: bonForm.adres,
+          woonplaats: bonForm.woonplaats,
+          telefoon: bonForm.telefoon,
+          datum: bonForm.datum,
+          bonnummer: bonForm.bonnummer,
+          pasnummer: bonForm.pasnummer,
+          betaalmethode: bonForm.betaalmethode,
+          lines,
+          totaal,
+          valuta: bonForm.valuta,
+          btw: data.bonnetje?.btw ?? null,
+        }),
+      });
+      const payload = (await response.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      if (!response.ok || !payload?.ok) throw new Error(payload?.error ?? "Opslaan is mislukt.");
+      setSavedMessage("Bonnetje opgeslagen.");
+      await inbox.reload().catch(() => undefined);
+      resetRef.current();
+      if (embedded) onClose?.(); else router.push("/");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Opslaan is mislukt.");
+      setStage("review");
+    }
+  }, [data, bonForm, inbox, embedded, onClose, router]);
+
   const reset = useCallback(() => {
+    uploadVolgnummer.current += 1;
     setStage("idle");
     setData(null);
     setForm(null);
+    zetBonForm(null);
+    zetBonDatumTekst(isoNaarBeeld(vandaagIso()));
     setFile(null);
     setError(null);
     setDuplicate(null);
@@ -336,6 +450,39 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
   }, [reset]);
 
   const field = (key: keyof FormState, value: string) => setForm((current) => (current ? { ...current, [key]: value } : current));
+  const bonField = (key: keyof Omit<BonnetjeForm, "lines">, value: string) => zetBonForm((current) => (current ? { ...current, [key]: value } : current));
+  const bonRegel = (index: number, veld: "description" | "amount", value: string) =>
+    zetBonForm((current) => current ? { ...current, lines: current.lines.map((regel, i) => i === index ? { ...regel, [veld]: value } : regel) } : current);
+
+  const kiesSoort = useCallback((nieuw: "factuur" | "bonnetje") => {
+    if (nieuw === soort || stage === "saving") return;
+    const huidigBestand = file;
+    const heeftScan = stage === "uploading" || stage === "review" || stage === "error";
+    zetSoort(nieuw);
+    if (huidigBestand && heeftScan) {
+      void upload(huidigBestand, nieuw);
+      return;
+    }
+    resetRef.current();
+  }, [soort, file, stage, upload]);
+  const veegStart = useRef<{ x: number; y: number } | null>(null);
+  const onTouchStart = (event: React.TouchEvent) => {
+    const doel = event.target as HTMLElement;
+    if (doel.closest("input,textarea,select")) { veegStart.current = null; return; }
+    const touch = event.touches[0];
+    if (touch) veegStart.current = { x: touch.clientX, y: touch.clientY };
+  };
+  const onTouchEnd = (event: React.TouchEvent) => {
+    const start = veegStart.current;
+    veegStart.current = null;
+    const touch = event.changedTouches[0];
+    if (!start || !touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) < 48 || Math.abs(dx) <= Math.abs(dy)) return;
+    if (dx < 0 && soort === "factuur") kiesSoort("bonnetje");
+    else if (dx > 0 && soort === "bonnetje") kiesSoort("factuur");
+  };
 
   return (
     // Op mobiel precies zo hoog als het scrollvlak zelf: geen eigen marge
@@ -343,12 +490,30 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
     // `100% - 0.5rem`: het vlak begint met een spatie van 8 px, en die telt mee
     // in de hoogte. Zonder die correctie scrolt de pagina precies 8 px.
     <div
+      onTouchStart={onTouchStart}
+      onTouchEnd={onTouchEnd}
       // Het lege scherm vult precies het scrollvlak; zodra er een scan is, mag
       // de pagina gewoon scrollen tot onder de foto en de gegevens.
       className={embedded
         ? "scan-embedded flex min-h-0 flex-col"
         : `${PAGINA_VAK} flex min-h-0 flex-col max-md:pb-0 ${atelier ? "atelier-scan-pagina" : ""} ${stage === "review" || stage === "saving" ? "" : "max-md:h-[calc(100%-0.5rem)] max-md:overflow-hidden"}`}
     >
+      <div role="tablist" aria-label="Factuur of bonnetje"
+        className="relative mx-auto mb-3 flex w-full max-w-[320px] shrink-0 rounded-full bg-[var(--pil-rust)] p-1">
+        {(["factuur", "bonnetje"] as const).map((tab) => {
+          const actief = soort === tab;
+          return <button key={tab} type="button" role="tab" aria-selected={actief}
+            onClick={() => kiesSoort(tab)}
+            className="relative flex-1 rounded-full px-4 py-1.5 text-[13px] font-medium">
+            {actief ? <motion.span layoutId="scan-soort-pil" aria-hidden
+              className="absolute inset-0 rounded-full bg-[var(--pil-actief)]"
+              transition={{ type: "spring", stiffness: 380, damping: 34, mass: 0.6 }} /> : null}
+            <span className={`relative ${actief ? "text-[var(--pil-actief-ink)]" : "text-[var(--muted)]"}`}>
+              {tab === "factuur" ? "Factuur" : "Bonnetje"}
+            </span>
+          </button>;
+        })}
+      </div>
       {!atelier && !embedded && <PageTitle eyebrow="Document" title="Document verwerken" plakkend eiland={false} />}
 
       {stage === "idle" || stage === "error" ? (
@@ -377,8 +542,8 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
                 <path d="M5 8V3h14v5 M3 11h18v9H3z M7 16h10" />
               </svg>
               <h2>
-                <span className="hidden min-[1025px]:inline">Sleep je factuur hierheen</span>
-                <span className="md:hidden">Upload je factuur</span>
+                <span className="hidden min-[1025px]:inline">{soort === "bonnetje" ? "Sleep je bonnetje hierheen" : "Sleep je factuur hierheen"}</span>
+                <span className="md:hidden">{soort === "bonnetje" ? "Upload je bonnetje" : "Upload je factuur"}</span>
               </h2>
               <p>
                 <span className="hidden min-[1025px]:inline">PDF, JPG of PNG · één bestand · maximaal 15 MB</span>
@@ -387,7 +552,7 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
               <div className="atelier-actions atelier-kies-rij">
                 {/* Desktop: één knop die pdf én foto accepteert. */}
                 <button type="button" onClick={() => inputRef.current?.click()} className="primary">
-                  Upload factuur
+                  {soort === "bonnetje" ? "Upload bonnetje" : "Upload factuur"}
                 </button>
                 <button
                   type="button"
@@ -403,8 +568,8 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
             <>
           {/* Op een telefoon kun je niets slepen, daar staat wat je wél kunt. */}
           <p className="text-[17px] font-semibold text-[var(--ink)]">
-            <span className="max-md:hidden">Sleep je ingescande factuur of factuurfoto hierheen</span>
-            <span className="md:hidden">Maak een foto van je factuur, of upload de .pdf.</span>
+            <span className="max-md:hidden">{soort === "bonnetje" ? "Sleep je bonnetje of bonfoto hierheen" : "Sleep je ingescande factuur of factuurfoto hierheen"}</span>
+            <span className="md:hidden">{soort === "bonnetje" ? "Maak een foto van je bonnetje, of upload de .pdf." : "Maak een foto van je factuur, of upload de .pdf."}</span>
           </p>
           <p className="mt-1 text-[13px] text-[var(--muted)] max-md:text-[12px]">
             PDF, JPG of PNG · één document tegelijk · maximaal 15 MB
@@ -469,7 +634,7 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
           <section className="atelier-scan">
             <div className="atelier-laden">
               <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[var(--atelier-line)] border-t-[var(--atelier-accent)]" />
-              <h2>Factuur wordt uitgelezen…</h2>
+              <h2>{soort === "bonnetje" ? "Bonnetje wordt uitgelezen…" : "Factuur wordt uitgelezen…"}</h2>
               <p>Dit kan even duren.</p>
             </div>
           </section>
@@ -478,14 +643,14 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
           // staat terwijl de factuur wordt uitgelezen.
           <section className="glass-panel mx-auto w-[86%] rounded-[24px] px-6 py-14 text-center max-md:my-auto md:mt-[200px] md:w-3/4">
             <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-[var(--line)] border-t-[var(--blue)]" />
-            <p className="mt-4 text-[15px] font-medium text-[var(--ink)]">Factuur wordt uitgelezen…</p>
+            <p className="mt-4 text-[15px] font-medium text-[var(--ink)]">{soort === "bonnetje" ? "Bonnetje wordt uitgelezen…" : "Factuur wordt uitgelezen…"}</p>
             <p className="mt-1 text-[13px] text-[var(--muted)]">Dit kan even duren.</p>
           </section>
         )
       ) : null}
 
       {stage === "review" || stage === "saving" ? (
-        data && form ? (
+        data && (soort === "bonnetje" ? bonForm : form) ? (
           <div className="grid gap-6 lg:grid-cols-2">
             {/* Tabkeuze tussen de scan en de gegevens: één rustige balk met een
                 pil die meeschuift, geen actieknoppen. */}
@@ -548,14 +713,23 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
               )}
               <div className="mt-3 flex items-center justify-between gap-3">
                 <p className="truncate text-[12px] text-[var(--muted)]">{data.fileName}</p>
-                <a
-                  href={origineelUrl ?? data.previewUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="shrink-0 text-[13px] font-medium text-[var(--blue)]"
-                >
-                  Open volledig
-                </a>
+                <div className="flex shrink-0 items-center gap-3">
+                  <a
+                    href={origineelUrl ?? `${data.previewUrl}?download=1`}
+                    download={data.fileName}
+                    className="text-[13px] font-medium text-[var(--blue)]"
+                  >
+                    Download
+                  </a>
+                  <a
+                    href={origineelUrl ?? data.previewUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[13px] font-medium text-[var(--blue)]"
+                  >
+                    Open volledig
+                  </a>
+                </div>
               </div>
             </section>
 
@@ -606,6 +780,7 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
                 </div>
               ) : null}
 
+              {soort === "factuur" && form ? <>
               <div className="glass-panel rounded-[24px] p-5">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
@@ -687,7 +862,7 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
                   </div>
                   {/* Een bekeuring is geen factuur: bij CJIB-brieven horen de
                       overtreding en het kenteken erbij. */}
-                  {data?.extracted.soort === "boete" ? (
+                  {data?.extracted?.soort === "boete" ? (
                     <>
                       <div>
                         <label className={labelClass} htmlFor="scan-overtreding">Overtreding</label>
@@ -738,6 +913,149 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
                 </button>
                 {error ? <p className="text-[13px] text-[var(--danger)]">{error}</p> : null}
               </div>
+              </> : null}
+
+
+              {soort === "bonnetje" && bonForm ? <>
+                <div className="glass-panel rounded-[24px] p-5">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className={labelClass} htmlFor="bon-bedrijf">Bedrijfsnaam</label>
+                      <input id="bon-bedrijf" className={inputClass} value={bonForm.bedrijfsnaam} onChange={(e) => bonField("bedrijfsnaam", e.target.value)} placeholder="Naam winkel of leverancier" />
+                    </div>
+                    <div>
+                      <label className={labelClass} htmlFor="bon-datum">Datum *</label>
+                      <input
+                        id="bon-datum"
+                        type="text"
+                        inputMode="numeric"
+                        placeholder="dd / mm / jjjj"
+                        className={inputClass}
+                        value={bonDatumTekst}
+                        onKeyDown={(event) => {
+                          if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                          event.preventDefault();
+                          const iso = beeldNaarIso(bonDatumTekst) ?? bonForm.datum ?? vandaagIso();
+                          const volgende = schuifIso(iso, event.key === "ArrowUp" ? -1 : 1);
+                          bonField("datum", volgende);
+                          zetBonDatumTekst(isoNaarBeeld(volgende));
+                        }}
+                        onChange={(event) => {
+                          zetBonDatumTekst(event.target.value);
+                          const iso = beeldNaarIso(event.target.value);
+                          if (iso) bonField("datum", iso);
+                        }}
+                        onBlur={() => {
+                          const iso = beeldNaarIso(bonDatumTekst);
+                          if (!iso) {
+                            zetBonDatumTekst(isoNaarBeeld(bonForm.datum || vandaagIso()));
+                            return;
+                          }
+                          bonField("datum", iso);
+                          zetBonDatumTekst(isoNaarBeeld(iso));
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass} htmlFor="bon-adres">Adres</label>
+                      <input id="bon-adres" className={inputClass} value={bonForm.adres} onChange={(e) => bonField("adres", e.target.value)} placeholder="Straat en huisnummer" />
+                    </div>
+                    <div>
+                      <label className={labelClass} htmlFor="bon-woonplaats">Woonplaats</label>
+                      <input id="bon-woonplaats" className={inputClass} value={bonForm.woonplaats} onChange={(e) => bonField("woonplaats", e.target.value)} placeholder="Woonplaats" />
+                    </div>
+                    <div>
+                      <label className={labelClass} htmlFor="bon-telefoon">Telefoonnummer</label>
+                      <input id="bon-telefoon" className={inputClass} value={bonForm.telefoon} onChange={(e) => bonField("telefoon", e.target.value)} placeholder="Telefoonnummer" />
+                    </div>
+                    <div>
+                      <label className={labelClass} htmlFor="bon-nummer">Bonnummer</label>
+                      <input id="bon-nummer" className={inputClass} value={bonForm.bonnummer} onChange={(e) => bonField("bonnummer", e.target.value)} placeholder="Bijv. 1842 of CT480561" />
+                    </div>
+                    <div>
+                      <label className={labelClass} htmlFor="bon-pasnummer">Pasnummer</label>
+                      <input id="bon-pasnummer" className={inputClass} value={bonForm.pasnummer} onChange={(e) => bonField("pasnummer", e.target.value)} placeholder="Bijv. 1270" />
+                    </div>
+                    <div>
+                      <label className={labelClass} htmlFor="bon-betaalmethode">Betaalmethode</label>
+                      <input id="bon-betaalmethode" className={inputClass} value={bonForm.betaalmethode} onChange={(e) => bonField("betaalmethode", e.target.value)} placeholder="Bijv. Apple Pay" />
+                    </div>
+                    <div>
+                      <label className={labelClass} htmlFor="bon-totaal">Totaalbedrag *</label>
+                      <div className="veld-underline mt-1 flex h-9 items-center gap-1 text-[14px] text-ink">
+                        <span aria-hidden="true">€</span>
+                        <input
+                          id="bon-totaal"
+                          type="number"
+                          inputMode="decimal"
+                          step="0.01"
+                          min="0"
+                          className="w-full min-w-0 bg-transparent px-0 py-0 text-[14px] text-ink outline-none"
+                          value={bonForm.totaal}
+                          onChange={(e) => bonField("totaal", e.target.value)}
+                          placeholder="0,00"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className={labelClass} htmlFor="bon-valuta">Valuta</label>
+                      <input id="bon-valuta" className={inputClass} value={bonForm.valuta} onChange={(e) => bonField("valuta", e.target.value)} placeholder="EUR" />
+                    </div>
+                  </div>
+                  <div className="mt-5">
+                    <p className={labelClass}>Regels op de bon</p>
+                    <div className="mt-2 space-y-2">
+                      {bonForm.lines.map((regel, index) => (
+                        <div key={index} className="flex items-center gap-2">
+                          <input
+                            aria-label={`Omschrijving regel ${index + 1}`}
+                            className="veld-underline h-9 min-w-0 flex-1 px-0 py-0 text-[14px] text-ink"
+                            value={regel.description}
+                            onChange={(e) => bonRegel(index, "description", e.target.value)}
+                            placeholder="Omschrijving"
+                          />
+                          <input
+                            aria-label={`Bedrag regel ${index + 1}`}
+                            inputMode="decimal"
+                            className="veld-underline h-9 w-24 px-0 py-0 text-right text-[14px] text-ink"
+                            value={regel.amount}
+                            onChange={(e) => bonRegel(index, "amount", e.target.value)}
+                            placeholder="0,00"
+                          />
+                          <button type="button" aria-label="Regel verwijderen" title="Regel verwijderen"
+                            onClick={() => zetBonForm((current) => current ? { ...current, lines: current.lines.filter((_, i) => i !== index) } : current)}
+                            className="focus-ring size-8 shrink-0 rounded-full text-[18px] text-[var(--muted)]">×</button>
+                        </div>
+                      ))}
+                      <button type="button"
+                        onClick={() => zetBonForm((current) => current ? { ...current, lines: [...current.lines, { description: "", amount: "" }] } : current)}
+                        className="focus-ring text-[13px] font-medium text-[var(--blue)]">
+                        + Regel toevoegen
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {!bonValid ? (
+                  <p className="mb-3 text-center text-[12px] font-medium text-[var(--danger)]">
+                    Vul een geldige datum en een geldig totaalbedrag in om op te slaan.
+                  </p>
+                ) : null}
+                <div className="flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => void saveBonnetje()}
+                    disabled={!bonValid || stage === "saving"}
+                    className="btn-primary focus-ring rounded-full px-5 py-2.5 text-[14px] disabled:opacity-50"
+                  >
+                    {stage === "saving" ? "Opslaan…" : "Bonnetje opslaan"}
+                  </button>
+                  <button type="button" onClick={reset} className="focus-ring rounded-full px-4 py-2.5 text-[13px] text-[var(--muted)]">
+                    Annuleren
+                  </button>
+                  {error ? <p className="text-[13px] text-[var(--danger)]">{error}</p> : null}
+                </div>
+              </> : null}
             </section>
           </div>
         ) : null

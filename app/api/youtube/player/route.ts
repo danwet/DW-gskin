@@ -352,9 +352,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   function zetKnipp(offsetX,offsetY,volleBreedte,volleHoogte){
     var kader=document.getElementById("kader");
     if(!kader) return;
-    var afwijkend = volleBreedte>0 && volleHoogte>0 &&
-      (Math.abs(volleBreedte-window.innerWidth)>.5 || Math.abs(volleHoogte-window.innerHeight)>.5 || offsetX>.01 || offsetY>.01);
-    if(afwijkend){
+    if(volleBreedte>0 && volleHoogte>0){
       kader.style.left=(-offsetX)+"px";
       kader.style.top=(-offsetY)+"px";
       kader.style.right="auto";

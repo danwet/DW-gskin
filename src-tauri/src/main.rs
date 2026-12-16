@@ -11,7 +11,7 @@ use security_framework::passwords::{delete_generic_password, get_generic_passwor
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{net::TcpListener, process::Command, sync::{Arc, Mutex as StdMutex, atomic::{AtomicBool, Ordering}}, time::{Duration, Instant}};
+use std::{net::TcpListener, process::Command, sync::{Arc, Mutex as StdMutex, atomic::{AtomicBool, AtomicU64, Ordering}}, time::{Duration, Instant}};
 use tauri::{LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
 use tokio::sync::{Mutex, OnceCell};
 
@@ -23,6 +23,8 @@ const BACKEND: &str = match option_env!("GSKIN_BACKEND_URL") {
 const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: blob:; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://www.openstreetmap.org https://platform.twitter.com blob:; worker-src 'self' blob:; connect-src 'self' https: ipc://localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 static SPELER_INGEBED: AtomicBool = AtomicBool::new(false);
+static SPELER_VERVANGEN: AtomicBool = AtomicBool::new(false);
+static SPELER_POSITIE_VOLGORDE: AtomicU64 = AtomicU64::new(0);
 
 extern "C" {
     fn gskin_briefing_spraak(opdracht: i32, id: *const std::ffi::c_char, tekst: *const std::ffi::c_char) -> i32;
@@ -429,11 +431,17 @@ impl Desktop {
         };
         let eigen = self.popout_origin.clone();
         if let Some(bestaand) = self.app.get_webview_window("youtube-popout") {
-            if bestaand.navigate(url.clone()).is_ok() {
-                self.configureer_speler(&bestaand, video.ingebed, rect);
-                return StatusCode::NO_CONTENT.into_response();
-            }
+            SPELER_VERVANGEN.store(true, Ordering::SeqCst);
             let _ = bestaand.close();
+            let mut weg = false;
+            for _ in 0..150 {
+                if self.app.get_webview_window("youtube-popout").is_none() { weg = true; break; }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            if !weg {
+                SPELER_VERVANGEN.store(false, Ordering::SeqCst);
+                return fout(StatusCode::CONFLICT, "Het videovenster kon niet worden vernieuwd.");
+            }
         }
         match WebviewWindowBuilder::new(&self.app, "youtube-popout", WebviewUrl::External(url))
             .title("YouTube")
@@ -469,6 +477,12 @@ impl Desktop {
     }
 
     fn speler_positie(&self, pos: SpelerPositie) -> Response {
+        if let Some(volgorde) = pos.volgorde {
+            if volgorde < SPELER_POSITIE_VOLGORDE.load(Ordering::SeqCst) {
+                return StatusCode::NO_CONTENT.into_response();
+            }
+            SPELER_POSITIE_VOLGORDE.store(volgorde, Ordering::SeqCst);
+        }
         if !SPELER_INGEBED.load(Ordering::SeqCst) { return StatusCode::NO_CONTENT.into_response(); }
         let Some(venster) = self.app.get_webview_window("youtube-popout") else {
             return StatusCode::NO_CONTENT.into_response();
@@ -770,6 +784,7 @@ struct SpelerPositie {
     #[serde(default)] offset_y: Option<f64>,
     #[serde(default)] volle_breedte: Option<f64>,
     #[serde(default)] volle_hoogte: Option<f64>,
+    #[serde(default)] volgorde: Option<u64>,
 }
 #[derive(Deserialize)]
 struct XVideoPopout { id: String, src: String, poster: Option<String>, titel: Option<String>, start: Option<String>, breedte: Option<f64>, hoogte: Option<f64> }
@@ -1294,6 +1309,12 @@ fn main() {
             return;
         }
         if window.label() != "main" {
+            if window.label() == "youtube-popout" && matches!(event, tauri::WindowEvent::Destroyed)
+                && SPELER_VERVANGEN.swap(false, Ordering::SeqCst)
+            {
+                SPELER_INGEBED.store(false, Ordering::SeqCst);
+                return;
+            }
             if let tauri::WindowEvent::Destroyed = event {
                 if window.label() == "youtube-popout" {
                     SPELER_INGEBED.store(false, Ordering::SeqCst);
