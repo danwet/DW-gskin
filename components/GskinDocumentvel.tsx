@@ -12,6 +12,7 @@ const DocumentContext = createContext<{
   sleutel?: string;
   open: (event: MouseEvent<HTMLElement>, document: Document) => void;
   sluit: () => void;
+  actiesDoel?: HTMLElement | null;
 } | null>(null);
 
 export const useGskinDocumentvel = () => useContext(DocumentContext);
@@ -33,7 +34,7 @@ export function GskinMailDocument({ item }: { item: MailAssessment }) {
   const documentvel = useGskinDocumentvel();
   const inbox = useInbox();
   const actueel = inbox.items.find(mail => mail.conversationId === item.conversationId) ?? item;
-  return <Panel inline bijlagenBekijken documentvel item={actueel} onUpdate={inbox.updateItem}
+  return <Panel inline bijlagenBekijken documentvel actiesDoel={documentvel?.actiesDoel} item={actueel} onUpdate={inbox.updateItem}
     onRemove={inbox.removeItem} onTerug={inbox.herstelItem} onActie={() => documentvel?.sluit()} />;
 }
 
@@ -71,6 +72,7 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
   bestemming: RefObject<HTMLDivElement | null>; actief: boolean; children: ReactNode;
 }) {
   const [document, zetDocument] = useState<OpenDocument | null>(null);
+  const [actiesDoel, zetActiesDoel] = useState<HTMLDivElement | null>(null);
   const vel = useRef<HTMLElement>(null);
   const animatie = useRef<Animation | null>(null);
   const sluitBezig = useRef(false);
@@ -199,7 +201,7 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
     ? null
     : window.document.querySelector<HTMLElement>(".gskin2-dashboard") ?? window.document.body;
 
-  return <DocumentContext.Provider value={actief ? { sleutel: document?.sleutel, open, sluit } : null}>
+  return <DocumentContext.Provider value={actief ? { sleutel: document?.sleutel, open, sluit, actiesDoel } : null}>
     {children}
     {actief && document && portalDoel && createPortal(
       <section ref={vel} className="gskin2-documentvel" role="dialog" tabIndex={-1} aria-label={document.titel}>
@@ -208,6 +210,7 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
             ? <div className="atelier-mail gskin2-document-formulier">{document.inhoud}</div>
             : document.inhoud}
         </div>
+        <div ref={zetActiesDoel} className="gskin2-documentvel-acties" />
       </section>, portalDoel,
     )}
   </DocumentContext.Provider>;

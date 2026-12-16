@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { MailAssessment } from "@/lib/agent/types";
 import { AtelierDetail, partUrl, type MailPart } from "./AtelierDetail";
 import { DocxPreview } from "./DocxPreview";
@@ -28,8 +29,8 @@ function heeftAntwoordconcept(item: MailAssessment) {
   return Boolean(item.draftReply?.trim() && !item.sentAt && !fbto);
 }
 
-export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,documentvel,onActie}:Omit<Events,"onDraft"> & {
-  item:MailAssessment;inline?:boolean;bijlagenBekijken?:boolean;documentvel?:boolean;onActie?:()=>void;
+export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,documentvel,actiesDoel,onActie}:Omit<Events,"onDraft"> & {
+  item:MailAssessment;inline?:boolean;bijlagenBekijken?:boolean;documentvel?:boolean;actiesDoel?:HTMLElement|null;onActie?:()=>void;
 }) {
   // Voorkom dat elke keer dat je de kaart openklapt opnieuw het model wordt
   // aangeroepen voor een scan zonder regels.
@@ -251,8 +252,11 @@ export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,do
     {inline && item.mailbox === "gmail" && <a className="gskin2-bron" target="_blank" rel="noopener noreferrer"
       href={"https://mail.google.com/mail/#all/" + encodeURIComponent(item.conversationId)}>Originele e-mail ↗</a>}
   </>;
+  const acties = documentvel
+    ? (actiesDoel ? createPortal(<footer className="gskin2-document-acties">{bediening}</footer>, actiesDoel) : null)
+    : bediening;
   return <><AtelierDetail item={item} toonBeelden={inline && item.category === "newsletter"} documentvel={documentvel}
-    actions={documentvel ? <footer className="gskin2-document-acties">{bediening}</footer> : bediening}
+    actions={acties}
     parts={parts} concept={concept}/>
     {bijlage && <dialog className="atelier-bijlage-dialoog" ref={bijlageDialoog} aria-label={bijlage.name}
       onClose={()=>zetBijlage(null)} onClick={event=>{if(event.target===event.currentTarget) event.currentTarget.close();}}>

@@ -2734,6 +2734,7 @@ button.menubalk-tab {
   --atelier-line:var(--line);
   --atelier-muted:var(--muted);
   --atelier-accent:#505887;
+  --documentvel-pad:clamp(12px,1.8vw,26px);
   position:fixed;
   z-index:25;
   display:flex;
@@ -2755,11 +2756,39 @@ button.menubalk-tab {
   min-height:0;
   overflow:auto;
   overscroll-behavior:contain;
-  padding:clamp(12px,1.8vw,26px);
+  padding:var(--documentvel-pad);
   overflow-wrap:anywhere;
   container-type:inline-size;
 }
-.gskin2-documentvel-inhoud:has(.gskin2-document-acties) {padding-bottom:0}
+.gskin2-documentvel:has(.gskin2-documentvel-acties:not(:empty)) .gskin2-documentvel-inhoud {
+  overflow:hidden;
+  padding-bottom:0;
+}
+.gskin2-documentvel:has(.gskin2-documentvel-acties:not(:empty)) :is(.gskin2-document-opmaak,.atelier-detail) {
+  flex:1 1 auto;
+  min-height:0;
+}
+.gskin2-documentvel:has(.gskin2-documentvel-acties:not(:empty)) .atelier-detail {overflow:hidden}
+.gskin2-documentvel:has(.gskin2-documentvel-acties:not(:empty)) .atelier-detail > :is(.atelier-invoice,.atelier-mail) {
+  display:flex;
+  flex:1 1 auto;
+  flex-direction:column;
+  min-height:0;
+  overflow:hidden;
+}
+.gskin2-documentvel:has(.gskin2-documentvel-acties:not(:empty)) .atelier-detail > :is(.atelier-invoice,.atelier-mail) > header {flex:none}
+.gskin2-documentvel:has(.gskin2-documentvel-acties:not(:empty)) .atelier-invoice-inhoud,
+.gskin2-documentvel:has(.gskin2-documentvel-acties:not(:empty)) .atelier-mail > .atelier-content {
+  flex:1 1 auto;
+  min-height:0;
+  overflow:auto;
+  overscroll-behavior:contain;
+}
+.gskin2-documentvel:has(.gskin2-documentvel-acties:not(:empty)) .atelier-invoice-inhoud {display:flex;flex-direction:column}
+.gskin2-documentvel:has(.gskin2-documentvel-acties:not(:empty)) .atelier-invoice-inhoud > * {flex:none}
+.gskin2-documentvel:has(.gskin2-documentvel-acties:not(:empty)) .atelier-detail > :is(.atelier-payment,.atelier-concept,.atelier-gesprek) {flex:none;min-height:0;overflow:auto;overscroll-behavior:contain}
+.gskin2-documentvel:has(.gskin2-documentvel-acties:not(:empty)) .atelier-detail > :is(.atelier-payment,.atelier-concept) {max-height:55%}
+.gskin2-documentvel:has(.gskin2-documentvel-acties:not(:empty)) .atelier-detail > .atelier-gesprek {max-height:35%}
 .gskin2-documentvel :is(.gskin2-document-opmaak,.atelier-detail,article.atelier-mail) {
   display:flex;
   flex-direction:column;
@@ -2778,18 +2807,12 @@ button.menubalk-tab {
 .gskin2-documentvel .atelier-invoice {display:flex;flex-direction:column}
 .gskin2-documentvel .atelier-invoice footer:last-child {margin-top:auto;padding-top:22px;width:100%}
 .gskin2-documentvel .atelier-payment {flex-wrap:wrap}
-.gskin2-documentvel .gskin2-document-acties {
-  position:sticky;
-  bottom:0;
-  z-index:5;
+.gskin2-documentvel-acties {
   flex:none;
-  width:100%;
-  margin:auto 0 0;
-  padding:8px 0 9px;
-  background:var(--paper);
-  border-top:1px solid var(--atelier-line);
+  padding:14px var(--documentvel-pad);
 }
-.gskin2-documentvel .atelier-detail > .gskin2-document-acties {margin-top:auto}
+.gskin2-documentvel-acties:empty {display:none}
+.gskin2-documentvel .gskin2-document-acties {width:100%;margin:0;padding:0}
 .gskin2-documentvel .gskin2-document-acties .atelier-actions {max-width:none;margin:0}
 .gskin2-documentvel .atelier-content :is(th,td) {color:inherit}
 .gskin2-documentvel .gskin2-artikel small {color:var(--atelier-muted)}

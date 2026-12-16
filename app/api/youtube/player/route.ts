@@ -97,6 +97,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   var geluidKnop=document.getElementById("geluid"), volumeEl=document.getElementById("volume"), sluitKnop=document.getElementById("sluit");
   var ccKnop=document.getElementById("cc");
   var gestart=false,volledig=false,gespeeld=0,speeltSinds=null,tijd=0;
+  var gemeld={gespeeld:-1,percentage:-1};
   var duur=0,positie=0,speelt=false,gedempt=false,vol=100,schuift=false,ccAan=false;
   var bedieningTimer=null,startGesprongen=false,wilSpelen=false,gemeldeStaat=null;
   function nu(){return gespeeld+(speeltSinds!=null?Date.now()-speeltSinds:0);}
@@ -105,16 +106,30 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     if(!frame||!frame.contentWindow) return;
     try{frame.contentWindow.postMessage(JSON.stringify({event:"command",func:func,args:args}),OORSPRONG);}catch(e){}
   }
-  function meld(isVolledig){
+  function meld(isVolledig,force){
     if(nu()<${kijkdrempel}) return;
-    if(isVolledig?volledig:gestart) return;
+    if(volledig && !isVolledig) return;
+    if(isVolledig && volledig) return;
+    var gespeeldSeconden=Math.round(nu()/1000);
+    var duurSeconden=duur>0?Math.round(duur):null;
+    var percentage=duurSeconden?Math.min(1,gespeeldSeconden/duurSeconden):null;
+    if(!isVolledig && gestart){
+      var nieuweTijd=gespeeldSeconden-gemeld.gespeeld>=(force?1:20);
+      var nieuwDeel=percentage!=null && (gemeld.percentage<0 || percentage-gemeld.percentage>=0.08);
+      if(!nieuweTijd && !nieuwDeel) return;
+    }
     if(isVolledig) volledig=true;
     gestart=true;
-    if(parent!==window) parent.postMessage({type:"gskin-youtube-kijkmoment",id:ID,volledig:isVolledig},location.origin);
+    gemeld={gespeeld:gespeeldSeconden,percentage:percentage!=null?percentage:-1};
+    var bericht={type:"gskin-youtube-kijkmoment",id:ID,volledig:isVolledig,gespeeld:gespeeldSeconden};
+    var data={videoId:ID,titel:TITEL,kanaal:KANAAL,volledig:isVolledig,gespeeld:gespeeldSeconden};
+    if(duurSeconden){ bericht.duur=duurSeconden; data.duur=duurSeconden; }
+    if(percentage!=null){ bericht.percentage=percentage; data.percentage=percentage; }
+    if(parent!==window) parent.postMessage(bericht,location.origin);
     try{
       fetch("/api/youtube/kijkgedrag",{method:"POST",headers:{"Content-Type":"application/json"},
         credentials:"same-origin",keepalive:true,
-        body:JSON.stringify({videoId:ID,titel:TITEL,kanaal:KANAAL,volledig:isVolledig})}).catch(function(){});
+        body:JSON.stringify(data)}).catch(function(){});
     }catch(e){}
   }
   function klok(seconden){
@@ -192,6 +207,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     else { wilSpelen=true; stuur("playVideo",[]); }
   }
   function sluit(){
+    meld(false,true);
     meldVoortgangServer();
     if(DESKTOP){
       fetch("/native/youtube-popout/close",{method:"POST",keepalive:true}).catch(function(){});
@@ -209,7 +225,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   document.addEventListener("mousemove",toonBediening,{passive:true});
   document.addEventListener("pointerdown",toonBediening,{passive:true});
   document.documentElement.addEventListener("mouseenter",toonBediening,{passive:true});
-  window.addEventListener("pagehide",meldVoortgangServer);
+  window.addEventListener("pagehide",function(){ meld(false,true); meldVoortgangServer(); });
   seek.addEventListener("pointerdown",function(){schuift=true;});
   seek.addEventListener("input",function(){
     if(duur>0) positie=(Number(seek.value)/1000)*duur;
@@ -277,7 +293,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
         speelt=true; wilSpelen=false; if(speeltSinds==null) speeltSinds=Date.now();
         if(nieuw){ pasCCToe(); toonBediening(); }
       }
-      else if(s===2||s===0){ wilSpelen=false; speelt=false; stopSegment(); meld(s===0); toonBediening(); }
+      else if(s===2||s===0){ wilSpelen=false; speelt=false; meld(s===0,true); stopSegment(); toonBediening(); }
     }
     teken();
   });

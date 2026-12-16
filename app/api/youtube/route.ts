@@ -6,6 +6,7 @@ import { decryptSecret, encryptSecret } from "@/lib/token-crypto";
 import { refreshGoogleAccessToken } from "@/lib/google-token";
 import { supabaseReadJson, supabaseWriteJson } from "@/lib/supabase/kv";
 import { abonnementen, mediaVideos } from "@/lib/youtube";
+import { aanbevelingenVoorProfiel } from "@/lib/youtube-aanbevelingen";
 import { leegProfiel, recenteFocus, verdeel, type Kijkmodus, type Kijkprofiel } from "@/lib/youtube-leren";
 
 const scope="https://www.googleapis.com/auth/youtube.readonly";
@@ -70,10 +71,24 @@ export async function GET(req:Request) {
     const bekeken = new Set(Object.keys(kijkprofiel.gekeken ?? {}));
     const modus: Kijkmodus = params.get("modus") === "focus" ? "focus" : "standaard";
     const resultaat=videos ? await (async () => {
-      const items = verdeel(await mediaVideos(token.access_token,data.keuze,data.handmatig),kijkprofiel,modus);
+      const [eigen, aanbevolen] = await Promise.all([
+        mediaVideos(token.access_token,data.keuze,data.handmatig),
+        modus === "focus"
+          ? aanbevelingenVoorProfiel(user.id,token.access_token,kijkprofiel).catch(() => [])
+          : Promise.resolve([]),
+      ]);
+      const uniek = new Map<string, (typeof eigen)[number]>();
+      for (const item of [...eigen, ...aanbevolen]) {
+        const id = item.youtube ?? item.link;
+        if (id && !uniek.has(id)) uniek.set(id, item);
+      }
+      const items = verdeel([...uniek.values()],kijkprofiel,modus);
+      const bekend = new Map((kijkprofiel.recent ?? []).map(moment => [moment.videoId, moment]));
       const recent = items.flatMap(item => {
         const tijd = Date.parse(kijkprofiel.gekeken?.[item.youtube ?? ""] ?? "");
-        return item.youtube && Number.isFinite(tijd) ? [{ videoId:item.youtube, titel:item.titel, kanaal:item.bron, volledig:true, tijd }] : [];
+        if (!item.youtube || !Number.isFinite(tijd)) return [];
+        const moment = bekend.get(item.youtube);
+        return [{ ...(moment ?? {}), videoId:item.youtube, titel:item.titel, kanaal:item.bron, volledig:moment?.volledig ?? true, tijd }];
       });
       return recenteFocus(items, modus === "focus" ? [...recent, ...(kijkprofiel.recent ?? [])] : [], bekeken);
     })() :

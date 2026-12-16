@@ -11,6 +11,9 @@ const kijk = z.object({
   titel: z.string().trim().min(1).max(200),
   kanaal: z.string().trim().max(100),
   volledig: z.boolean(),
+  gespeeld: z.number().min(0).max(86_400).optional(),
+  duur: z.number().min(0).max(86_400).optional(),
+  percentage: z.number().min(0).max(1).optional(),
 });
 const profielSchema = z.object({
   kanalen: z.record(z.string(), z.number()),

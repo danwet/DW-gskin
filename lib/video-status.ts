@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { Kijkmoment } from "./youtube-leren";
 
 // Welke YouTube-video er nu actief is in de app en of hij speelt of pauzeert
 // (één tegelijk). De kaart en de play/pauze-knop naast het Media-label volgen
@@ -73,7 +74,9 @@ export function sluitLosVenster() {
   venster.close();
 }
 
-export function volgLosVenster(id: string, venster: Window, frame: HTMLIFrameElement, opKijkmoment: (volledig: boolean) => void, opVoortgang: (seconden: number) => void) {
+type LosKijkmoment = Pick<Kijkmoment, "volledig" | "gespeeld" | "duur" | "percentage">;
+
+export function volgLosVenster(id: string, venster: Window, frame: HTMLIFrameElement, opKijkmoment: (moment: LosKijkmoment) => void, opVoortgang: (seconden: number) => void) {
   sluitLosVenster();
   // De dashboardknop en de speler staan in verschillende vensters. De
   // bediening gebruikt een sleutel uit het iframe-fragment, ook zonder opener.
@@ -88,7 +91,12 @@ export function volgLosVenster(id: string, venster: Window, frame: HTMLIFrameEle
     if (losseSpeler?.venster !== venster || event.origin !== window.location.origin || event.source !== frame.contentWindow ||
         event.data?.id !== id) return;
     if (event.data.type === "gskin-youtube-kijkmoment" && typeof event.data.volledig === "boolean") {
-      opKijkmoment(event.data.volledig);
+      opKijkmoment({
+        volledig: event.data.volledig,
+        gespeeld: Number.isFinite(event.data.gespeeld) ? event.data.gespeeld : undefined,
+        duur: Number.isFinite(event.data.duur) ? event.data.duur : undefined,
+        percentage: Number.isFinite(event.data.percentage) ? event.data.percentage : undefined,
+      });
     }
     if (event.data.type === "gskin-youtube-voortgang" && Number.isFinite(event.data.seconden)) {
       opVoortgang(event.data.seconden);

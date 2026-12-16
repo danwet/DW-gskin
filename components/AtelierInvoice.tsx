@@ -64,7 +64,7 @@ export const Invoice = defineComponent({
   name:"Factuur", description:"Factuurdocument",props:z.object({supplier:z.string(),number:z.string(),date:z.string(),due:z.string(),title:z.string().optional(),sections:z.array(z.union([Lines.ref,Totals.ref,Content.ref,Bekeuring.ref]))}),
   component:({props,renderNode})=><section className="atelier-invoice"><header><div><small>{props.supplier}</small><h3>{props.title || "Factuur"}</h3></div>
       <dl>{[["Factuurnummer",props.number],["Factuurdatum",props.date],[props.title === "Incasso" ? "Incassodatum" : "Vervaldatum",props.due]].map(([label,value])=>value && <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></header>
-      {renderNode(props.sections)}</section>,
+      <div className="atelier-invoice-inhoud">{renderNode(props.sections)}</div></section>,
 });
 export const invoiceComponents = [Payment, Invoice, Lines, Line, Totals, Bekeuring];
 

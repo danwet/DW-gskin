@@ -101,3 +101,57 @@ export async function recenteVideos(token:string,ids:string[]):Promise<Artikel[]
       link:"https://www.youtube.com/watch?v="+id,foto:"https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"}];
   }).sort((a,b)=>b.datum-a.datum);
 }
+
+
+type ZoekItem = {
+  id?: { videoId?: string };
+  snippet?: {
+    title?: string;
+    channelTitle?: string;
+    publishedAt?: string;
+    liveBroadcastContent?: string;
+  };
+};
+
+/**
+ * Video's van buiten de abonnementen op basis van een onderwerp of kanaal.
+ * Alleen voor de Focus-lijst; de aanroeper cachet de resultaten vanwege de
+ * zoekquota van de YouTube Data API.
+ */
+export async function aanbevolenVideos(token: string, query: string, maxResults = 20): Promise<Artikel[]> {
+  const q = query.trim().slice(0, 100);
+  if (!q) return [];
+  const url = new URL("https://www.googleapis.com/youtube/v3/search");
+  url.search = new URLSearchParams({
+    part: "snippet",
+    q,
+    type: "video",
+    maxResults: String(Math.min(50, Math.max(1, Math.round(maxResults)))),
+    order: "relevance",
+    videoEmbeddable: "true",
+    safeSearch: "none",
+  }).toString();
+  const r = await fetch(url, {
+    headers: { Authorization: "Bearer " + token },
+    cache: "no-store",
+    signal: AbortSignal.timeout(9000),
+  });
+  if (!r.ok) throw Error("YouTube " + r.status);
+  const data = await r.json() as { items?: ZoekItem[] };
+  return (data.items ?? []).flatMap(item => {
+    const id = item.id?.videoId;
+    const snippet = item.snippet;
+    if (!id || !/^[\w-]{11}$/.test(id) || !snippet?.title || !snippet.channelTitle) return [];
+    if (snippet.liveBroadcastContent && snippet.liveBroadcastContent !== "none") return [];
+    const datum = snippet.publishedAt ? Date.parse(snippet.publishedAt) : NaN;
+    return [{
+      youtube: id,
+      titel: snippet.title,
+      bron: snippet.channelTitle,
+      tekst: "",
+      datum: Number.isFinite(datum) ? datum : 0,
+      link: "https://www.youtube.com/watch?v=" + id,
+      foto: "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg",
+    }];
+  });
+}

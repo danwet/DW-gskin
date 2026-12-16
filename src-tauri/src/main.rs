@@ -28,6 +28,8 @@ extern "C" {
     fn gskin_vergrendel_verhouding(venster: *mut std::ffi::c_void, breedte: f64, hoogte: f64);
     fn gskin_lees_weggewerkt() -> bool;
     fn gskin_bewaar_weggewerkt(toon: bool);
+    fn gskin_bewaar_youtube_popout_frame(venster: *mut std::ffi::c_void);
+    fn gskin_herstel_youtube_popout_frame(venster: *mut std::ffi::c_void);
     fn gskin_installeer_beeld_in_beeld(webview: *mut std::ffi::c_void);
     fn gskin_open_beeld_in_beeld(webview: *mut std::ffi::c_void, video: *const std::ffi::c_char,
         context: *mut std::ffi::c_void, klaar: extern "C" fn(*mut std::ffi::c_void, bool));
@@ -356,15 +358,27 @@ impl Desktop {
             .shadow(true)
             .always_on_top(true)
             .resizable(true)
+            .visible(false)
             .on_navigation(move |url| url.origin().ascii_serialization() == eigen || youtube_embed(url))
             .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
             .build()
         {
             Ok(venster) => {
-                if let Ok(pointer) = venster.ns_window() {
-                    unsafe { gskin_vergrendel_verhouding(pointer, 16.0, 9.0); }
-                }
-                let _ = venster.set_focus();
+                let app = self.app.clone();
+                let _ = venster.run_on_main_thread(move || {
+                    let Some(venster) = app.get_webview_window("youtube-popout") else { return; };
+                    if let Ok(pointer) = venster.ns_window() {
+                        unsafe {
+                            gskin_herstel_youtube_popout_frame(pointer);
+                            gskin_vergrendel_verhouding(pointer, 16.0, 9.0);
+                        }
+                    }
+                    let _ = venster.show();
+                    let _ = venster.set_focus();
+                    if let Ok(pointer) = venster.ns_window() {
+                        unsafe { gskin_bewaar_youtube_popout_frame(pointer); }
+                    }
+                });
                 StatusCode::NO_CONTENT.into_response()
             }
             Err(_) => fout(StatusCode::INTERNAL_SERVER_ERROR, "Het losse videovenster kon niet worden geopend."),
@@ -992,6 +1006,14 @@ fn main() {
         venster.with_webview(|webview| unsafe { gskin_installeer_beeld_in_beeld(webview.inner()); })?;
         Ok(())
     }).on_window_event(|window,event| {
+        if window.label() == "youtube-popout"
+            && matches!(event, tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) |
+                tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Focused(false))
+        {
+            if let Ok(pointer) = window.ns_window() {
+                unsafe { gskin_bewaar_youtube_popout_frame(pointer); }
+            }
+        }
         if window.label() == "x-page-popup" {
             if let tauri::WindowEvent::Focused(false) = event {
                 let venster = window.clone();

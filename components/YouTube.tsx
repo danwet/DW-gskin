@@ -3,7 +3,7 @@
 import {useEffect,useRef,useState,type ReactNode} from "react";
 import {Play,Pause,Square,Volume2,VolumeX,Maximize,ArrowUpRight} from "lucide-react";
 import {useApp} from "./AppProvider";
-import {kijkdrempel} from "@/lib/youtube-leren";
+import {kijkdrempel, type Kijkmoment} from "@/lib/youtube-leren";
 import {meldLokaalKijkmoment} from "@/lib/youtube-historie";
 import {broncacheSleutel,wisBroncache} from "@/lib/broncache";
 import {sluitLosVenster,speeltInLosVenster,volgLosVenster,wisAfspelendeVideo,zetAfspelendeVideo,meldVideoStatus,isMacPopout,zetMacPopout} from "@/lib/video-status";
@@ -86,20 +86,37 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
   const {account}=useApp();
   const email=account?.email;
   const tijd=useRef(0);
+  const duurRef=useRef(0);
   // Begin te leren zodra de speler enkele seconden echt afspeelt.
   const kijk=useRef({begonnen:false,gestart:false,volledig:false});
   const gespeeld=useRef(0);                 // ms daadwerkelijk afgespeeld
   const speeltSinds=useRef<number|null>(null); // start van het huidige speelsegment
+  const laatstGemeld=useRef({gespeeld:-1,percentage:-1,volledig:false});
+  const stopHandmatig=useRef(false);
   const gespeeldNu=()=>gespeeld.current+(speeltSinds.current!=null?Date.now()-speeltSinds.current:0);
   const stoptSegment=()=>{
     if(speeltSinds.current!=null){gespeeld.current+=Date.now()-speeltSinds.current;speeltSinds.current=null;}
   };
-  const meldKijk=(volledig:boolean)=>{
-    if(!email || gespeeldNu()<kijkdrempel) return;
-    if(volledig?kijk.current.volledig:kijk.current.gestart) return;
+  const meldKijk=(volledig:boolean,force=false)=>{
+    if(!email) return;
+    if(kijk.current.volledig && !volledig) return;
+    const nuGespeeld=gespeeldNu();
+    if(nuGespeeld<kijkdrempel) return;
+    if(volledig && kijk.current.volledig) return;
+    const gespeeldSeconden=Math.max(0,Math.round(nuGespeeld/1000));
+    const duurSeconden=duurRef.current>0?Math.round(duurRef.current):undefined;
+    const percentage=duurSeconden?Math.min(1,gespeeldSeconden/duurSeconden):undefined;
+    const laatste=laatstGemeld.current;
+    if(!volledig && kijk.current.gestart){
+      const nieuweTijd=gespeeldSeconden-laatste.gespeeld>=(force?1:20);
+      const nieuwDeel=percentage!=null && (laatste.percentage<0 || percentage-laatste.percentage>=0.08);
+      if(!nieuweTijd && !nieuwDeel) return;
+    }
     if(volledig) kijk.current.volledig=true;
     kijk.current.gestart=true;
-    const moment={videoId:id,titel:titel.slice(0,200),kanaal:kanaal.slice(0,100),volledig};
+    const moment:Kijkmoment={videoId:id,titel:titel.slice(0,200),kanaal:kanaal.slice(0,100),volledig,
+      gespeeld:gespeeldSeconden,duur:duurSeconden,percentage};
+    laatstGemeld.current={gespeeld:gespeeldSeconden,percentage:percentage??-1,volledig:volledig||laatste.volledig};
     meldLokaalKijkmoment(email,moment,datum);
     void fetch("/api/youtube/kijkgedrag",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify(moment),keepalive:true}).catch(()=>undefined);
@@ -134,7 +151,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
           if(!schuift.current) zetPositie(t);
         }
         const d=info?.duration;
-        if(Number.isFinite(d) && d>0) zetDuur(d);
+        if(Number.isFinite(d) && d>0){ duurRef.current=d; zetDuur(d); }
         const v=info?.volume;
         if(Number.isFinite(v)) zetVolume(v);
         if(typeof info?.muted==="boolean") zetMuted(info.muted);
@@ -149,6 +166,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
         }
         const staat=bericht?.event === "onStateChange" ? info : info?.playerState;
         if(staat===1){
+          stopHandmatig.current=false;
           zetAfspelendeVideo(id);
           zetSpeelt(true);
           if(speeltSinds.current==null) speeltSinds.current=Date.now();
@@ -161,8 +179,10 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
           if(staat===0) wisAfspelendeVideo(id);
           else if(staat===2) meldVideoStatus(id,false);
           zetSpeelt(false);
+          const handmatig=stopHandmatig.current;
+          if(staat===0) stopHandmatig.current=false;
+          if(staat===2 || staat===0) meldKijk(staat===0 && !handmatig,true);
           stoptSegment();
-          meldKijk(staat===0);
         }
       }catch{}
     }
@@ -173,7 +193,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
   useEffect(()=>{
     const timer=window.setInterval(()=>{ if(speeltSinds.current!=null) meldKijk(false); schrijfVoortgang(id,tijd.current); },3000);
     return ()=>{
-      window.clearInterval(timer); stoptSegment(); meldKijk(false); schrijfVoortgang(id,tijd.current);
+      window.clearInterval(timer); meldKijk(false,true); stoptSegment(); schrijfVoortgang(id,tijd.current);
       if (!speeltInLosVenster(id) && !isMacPopout(id)) wisAfspelendeVideo(id);
     };
   },[]);
@@ -184,6 +204,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
           id, start: String(tijd.current), titel, kanaal,
         }), { method: "POST" });
         if (!antwoord.ok) throw Error();
+        meldKijk(false,true);
         stoptSegment();
         zetSpeelt(false);
         startVideo(false);
@@ -199,6 +220,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
     try {
       // De pop-out leert zelf verder; stop de teller hier zodat de tijd in het
       // pop-outvenster niet dubbel bij deze tegel wordt opgeteld.
+      meldKijk(false,true);
       stoptSegment();
       const pip=(window as Window & {documentPictureInPicture?:PiP}).documentPictureInPicture;
       const venster=pip?await pip.requestWindow({width:480,height:270}):window.open("","_blank","popup,width=560,height=315");
@@ -211,8 +233,8 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
       frame.allow="autoplay; encrypted-media; picture-in-picture; fullscreen";
       frame.style.cssText="display:block;width:100vw;height:100vh;border:0";
       frame.src=new URL("/api/youtube/player?"+new URLSearchParams({id,start:String(tijd.current),titel,kanaal,origin:window.location.origin}),window.location.origin).href;
-      volgLosVenster(id, venster, frame, volledig => {
-        if(email) meldLokaalKijkmoment(email,{videoId:id,titel:titel.slice(0,200),kanaal:kanaal.slice(0,100),volledig},datum);
+      volgLosVenster(id, venster, frame, moment => {
+        if(email) meldLokaalKijkmoment(email,{videoId:id,titel:titel.slice(0,200),kanaal:kanaal.slice(0,100),...moment},datum);
       }, seconden => {
         tijd.current = seconden;
         schrijfVoortgang(id,seconden);
@@ -275,6 +297,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
     const stop = (event: Event) => {
       const andere = (event as CustomEvent<{ id: string }>).detail?.id;
       if (andere === id || !gestartRef.current) return;
+      meldKijk(false,true);
       stoptSegment();
       startVideo(false);
       wisAfspelendeVideo(id);
@@ -320,7 +343,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
     if (!gestartRef.current) { begin(); return; }
     if (speeltSinds.current !== null) stuur("pauseVideo"); else stuur("playVideo");
   };
-  const stop = () => { stuur("stopVideo"); };
+  const stop = () => { stopHandmatig.current = true; stuur("stopVideo"); };
   const zetVol = (n: number) => { zetVolume(n); stuur("setVolume", [n]); if (n > 0 && muted) stuur("unMute"); };
   const toggleMute = () => { if (muted) stuur("unMute"); else stuur("mute"); };
   return <div className="space-y-2">
