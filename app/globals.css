@@ -3249,9 +3249,12 @@ button.menubalk-tab {
 .thuis-scenes {display:flex;flex-wrap:wrap;gap:8px}
 .thuis-scene-knop {display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 14px;border:1px solid var(--atelier-line);border-radius:20px;background:color-mix(in srgb,var(--atelier-paper) 72%,var(--atelier-line));color:var(--ink);font-size:14px;cursor:pointer}
 .thuis-scene-knop.is-aan {background:var(--atelier-accent);border-color:var(--atelier-accent);color:var(--atelier-paper);font-weight:600}
-.thuis-sonos-favorieten {flex-wrap:nowrap;gap:6px}
-.thuis-sonos-favorieten .thuis-scene-knop {flex:0 1 auto;min-width:0;max-width:100%;padding:0 8px;gap:6px}
-.thuis-favoriet-naam {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.thuis-sonos-favorieten {flex-wrap:nowrap;gap:6px;max-width:100%;min-width:0;overflow-x:auto;overflow-y:hidden;
+  padding:2px 0 4px;scrollbar-width:none;-webkit-overflow-scrolling:touch;touch-action:pan-x;cursor:grab;user-select:none;overscroll-behavior-x:contain}
+.thuis-sonos-favorieten::-webkit-scrollbar {display:none}
+.thuis-sonos-favorieten.is-slepend {cursor:grabbing}
+.thuis-sonos-favorieten .thuis-scene-knop {flex:0 0 auto;min-width:auto;max-width:none;padding:0 10px;gap:6px}
+.thuis-favoriet-naam {white-space:nowrap}
 .thuis-dot {width:7px;height:7px;border-radius:50%;flex:none}
 .thuis-dim {display:flex;align-items:center;gap:10px}
 .thuis-dim input[type=range] {flex:1;accent-color:var(--atelier-accent)}

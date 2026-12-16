@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Pause, Play, SkipForward, Volume2, VolumeX } from "lucide-react";
 import { netteTitel } from "@/lib/schrijfregel";
 
@@ -209,6 +209,64 @@ function SonosTitel({ titel }: { titel: string }) {
   return <strong ref={ref}>{titel}</strong>;
 }
 
+function SonosFavorieten({ favorieten, busy, onKies }: {
+  favorieten: Favoriet[]; busy: boolean; onKies: (favoriet: Favoriet) => void;
+}) {
+  const blokkeerClick = useRef(false);
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(() => () => stop.current?.(), []);
+  function beginSleep(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.pointerType === "touch" || (event.pointerType === "mouse" && event.button !== 0)) return;
+    const el = event.currentTarget;
+    const startX = event.clientX;
+    const startScroll = el.scrollLeft;
+    let moved = false;
+    const cleanup = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      el.classList.remove("is-slepend");
+      stop.current = null;
+    };
+    const move = (e: PointerEvent) => {
+      if (e.pointerId !== event.pointerId) return;
+      const dx = e.clientX - startX;
+      if (!moved && Math.abs(dx) < 4) return;
+      moved = true;
+      el.classList.add("is-slepend");
+      el.scrollLeft = startScroll - dx;
+      if (e.cancelable) e.preventDefault();
+    };
+    const up = (e: PointerEvent) => {
+      if (e.pointerId !== event.pointerId) return;
+      cleanup();
+      if (!moved) return;
+      blokkeerClick.current = true;
+      window.setTimeout(() => { blokkeerClick.current = false; }, 0);
+    };
+    stop.current?.();
+    stop.current = cleanup;
+    window.addEventListener("pointermove", move, { passive: false });
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  }
+  return <div className="thuis-scenes thuis-sonos-favorieten" role="group" aria-label="Sonos-favorieten"
+    onPointerDown={beginSleep} onClickCapture={event => {
+      if (!blokkeerClick.current) return;
+      event.preventDefault();
+      event.stopPropagation();
+      blokkeerClick.current = false;
+    }}>
+    {favorieten.map(favoriet => (
+      <button key={favoriet.id} type="button" className="thuis-scene-knop focus-ring" disabled={busy}
+        onClick={() => onKies(favoriet)}>
+        <span className="thuis-dot" style={{ background: "var(--atelier-accent)" }} aria-hidden />
+        <span className="thuis-favoriet-naam">{favoriet.naam}</span>
+      </button>
+    ))}
+  </div>;
+}
+
 function SonosHoes({ src }: { src?: string }) {
   const [kapot, zetKapot] = useState(false);
   useEffect(() => zetKapot(false), [src]);
@@ -344,15 +402,8 @@ export function SonosSpeler() {
       <small>{volume ?? speler.volume}%</small>
     </div>
     {!!speler.favorieten?.length && (
-      <div className="thuis-scenes thuis-sonos-favorieten" role="group" aria-label="Sonos-favorieten">
-        {speler.favorieten.map(favoriet => (
-          <button key={favoriet.id} type="button" className="thuis-scene-knop focus-ring" disabled={busy}
-            onClick={() => stuur({ actie: "favoriet", favoriteId: favoriet.id })}>
-            <span className="thuis-dot" style={{ background: "var(--atelier-accent)" }} aria-hidden />
-            <span className="thuis-favoriet-naam">{favoriet.naam}</span>
-          </button>
-        ))}
-      </div>
+      <SonosFavorieten favorieten={speler.favorieten} busy={busy}
+        onKies={favoriet => stuur({ actie: "favoriet", favoriteId: favoriet.id })} />
     )}
     {melding && <p role="status" className="text-[12px] text-[var(--muted)]">{melding}</p>}
   </div>;
