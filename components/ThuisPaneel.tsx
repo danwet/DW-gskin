@@ -52,7 +52,9 @@ export function ThuisPaneel() {
       if (controller.signal.aborted || start !== revisie.current) return;
       const groep = lampen.filter(lamp=>hueLampIds.includes(lamp.id));
       if (groep.length !== 2) throw new Error("Haal de lampen opnieuw op in Instellingen.");
-      zetDim(Math.round((groep[0].niveau + groep[1].niveau) / 2));
+      const gemiddeld = Math.round((groep[0].niveau + groep[1].niveau) / 2);
+      zetDim(gemiddeld);
+      zetScene(huidig => gemiddeld === 0 ? "uit" : huidig === "uit" ? "avond" : huidig);
       zetHueFout("");
     }).catch(fout => {
       if (!controller.signal.aborted && start === revisie.current) zetHueFout(fout.message);
