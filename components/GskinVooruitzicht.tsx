@@ -797,7 +797,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
       .then(r => (r.ok ? r.json() : null))
       .then(data => {
         if (c.signal.aborted || !Array.isArray(data)) return;
-        schrijfBroncache(sleutel, { versie: 4, config: "", items: data as Artikel[], bijgewerkt: Date.now() });
+        schrijfBroncache(sleutel, { versie: 5, config: "", items: data as Artikel[], bijgewerkt: Date.now() });
       })
       .catch(() => undefined);
     return () => c.abort();

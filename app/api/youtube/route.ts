@@ -64,12 +64,17 @@ export async function GET(req:Request) {
     if(!data || (videos && data.handmatig && !data.keuze.length)) return Response.json(videos?[]:{gekoppeld:false});
     const token=await refreshGoogleAccessToken(decryptSecret(data.token));
     if(!token) return fout("Koppel YouTube opnieuw via Account.");
+    const modus: Kijkmodus = params.get("modus") === "focus" ? "focus" : "standaard";
+    // YouTube toont uitsluitend de abonnementen, chronologisch op nieuwste video.
+    if (videos && modus !== "focus") {
+      const items = await mediaVideos(token.access_token, data.keuze, data.handmatig);
+      return Response.json(items.sort((a, b) => b.datum - a.datum), {headers:{"Cache-Control":"private, no-store"}});
+    }
     // Video's ordenen op wat Daniel vaker afkijkt (kanalen en onderwerpen).
     const kijkdoc=videos ? await supabaseReadJson("dw_user_state","user_id","youtube-kijkgedrag:"+user.id) : {ok:false as const};
     const kijkprofiel=videos && kijkdoc.ok && kijkdoc.value && typeof kijkdoc.value==="object"
       ? (kijkdoc.value as Kijkprofiel) : leegProfiel;
     const bekeken = new Set(Object.keys(kijkprofiel.gekeken ?? {}));
-    const modus: Kijkmodus = params.get("modus") === "focus" ? "focus" : "standaard";
     const resultaat=videos ? await (async () => {
       const [eigen, aanbevolen] = await Promise.all([
         mediaVideos(token.access_token,data.keuze,data.handmatig),

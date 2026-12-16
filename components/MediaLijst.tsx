@@ -203,7 +203,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
       if (cache) { inhoud.current = cache.items; zet(cache.items); }
     }
     const resterend = cache ? broncacheDuur - (Date.now() - cache.bijgewerkt) : 0;
-    if ((versie === 0 || gewisseld) && cache?.versie === 4 && resterend > 0) {
+    if ((versie === 0 || gewisseld) && cache?.versie === 5 && resterend > 0) {
       schrijfBroncache(sleutel, cache);
       start(false);
       const timer = window.setTimeout(() => ververs(v => v + 1), resterend);
@@ -214,7 +214,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
       if (c.signal.aborted) return;
       inhoud.current = items;
       zet(items);
-      schrijfBroncache(sleutel, { versie: 4, config: "", items, bijgewerkt: Date.now() });
+      schrijfBroncache(sleutel, { versie: 5, config: "", items, bijgewerkt: Date.now() });
     }
     async function laad() {
       start(true);
@@ -242,21 +242,28 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
   const volglijst = useRef<{ modus: Kijkmodus; ids: string[] } | null>(null);
   useEffect(() => () => volgKop.current?.disconnect(), []);
 
-  const deelsBekeken = kijkmomenten.filter(kijk => !kijk.volledig && Date.now() - kijk.tijd < 86_400_000);
+  const isFocus = modus === "focus";
+  const deelsBekeken = isFocus
+    ? kijkmomenten.filter(kijk => !kijk.volledig && Date.now() - kijk.tijd < 86_400_000)
+    : [];
   const hervat = new Set(deelsBekeken.map(kijk => youtubeBerichtId(kijk.videoId)));
   const catalogus = new Map(artikelen.map(a => [berichtId(a), a]));
-  const huidig = spelendArtikel.current;
-  if (huidig && huidig.youtube === spelendId) catalogus.set(berichtId(huidig), huidig);
-  for (const kijk of deelsBekeken) {
-    const link = youtubeBerichtId(kijk.videoId);
-    if (!catalogus.has(link)) {
-      catalogus.set(link, {
-        youtube: kijk.videoId, titel: kijk.titel, bron: kijk.kanaal, datum: kijk.datum ?? 0, tekst: "",
-        link, foto: `https://i.ytimg.com/vi/${kijk.videoId}/mqdefault.jpg`,
-      });
+  if (isFocus) {
+    const huidig = spelendArtikel.current;
+    if (huidig && huidig.youtube === spelendId) catalogus.set(berichtId(huidig), huidig);
+    for (const kijk of deelsBekeken) {
+      const link = youtubeBerichtId(kijk.videoId);
+      if (!catalogus.has(link)) {
+        catalogus.set(link, {
+          youtube: kijk.videoId, titel: kijk.titel, bron: kijk.kanaal, datum: kijk.datum ?? 0, tekst: "",
+          link, foto: `https://i.ytimg.com/vi/${kijk.videoId}/mqdefault.jpg`,
+        });
+      }
     }
   }
-  const kandidaten = [...catalogus.values()];
+  const kandidaten = isFocus
+    ? [...catalogus.values()]
+    : [...catalogus.values()].sort((a, b) => b.datum - a.datum);
   const feedIds = new Set(catalogus.keys());
 
   function markeerBekeken(id: string) {
@@ -368,7 +375,9 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
     const artikel = kandidaten.find(a => a.youtube === videoId);
     return [videoId, { ...stem, titel: stem.titel || artikel?.titel || "", kanaal: stem.kanaal || artikel?.bron || "" }];
   }));
-  const geordend = recenteFocus(kandidaten, modus === "focus" ? kijkmomenten : [], gezieneVideoIds, Date.now(), modus === "focus" ? stemmenVoorFocus : undefined);
+  const geordend = isFocus
+    ? recenteFocus(kandidaten, kijkmomenten, gezieneVideoIds, Date.now(), stemmenVoorFocus)
+    : kandidaten;
   const posities = new Map(volglijst.current?.ids.map((id, i) => [id, i]));
   const mediaVolgorde = actief && volglijst.current?.modus === modus
     ? [...geordend].sort((a, b) => (posities.get(berichtId(a)) ?? Infinity) - (posities.get(berichtId(b)) ?? Infinity))
@@ -380,7 +389,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
       autoplay={modus === "focus" && autoplayId === id} />] as const;
   });
   const getoond = rijen.filter(([id], i) =>
-    i < aantal || hervat.has(id) || catalogus.get(id)?.youtube === spelendId);
+    i < aantal || (isFocus && hervat.has(id)) || catalogus.get(id)?.youtube === spelendId);
 
   return <>
     <ul ref={lijst}><AnimatePresence initial={false}>
