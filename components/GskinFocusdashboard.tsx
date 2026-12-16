@@ -120,6 +120,10 @@ function swashTeken(nummer: number): string {
   const index = ((Math.max(1, Math.round(waarde)) - 1) % 4 + 4) % 4;
   return String.fromCodePoint(0xe001 + index);
 }
+
+function termijnWeergave(termijn: string): string {
+  return /^(vandaag|\d+ dag(?:en)? te laat)$/i.test(termijn.trim()) ? `${termijn}!` : termijn;
+}
 function cirkelPad(sleutel: string): string {
   const hash = hashVan(sleutel || "nu");
   const cx = 32 + ((hash % 7) - 3) * 0.65;
@@ -206,7 +210,7 @@ const Postit = defineComponent({
           </svg>
         </span>}
         {props.termijn && <span className="gskin2-sticky-deadline">
-          <span className="gskin2-sticky-deadline-tekst">{props.termijn}</span>
+          <span className="gskin2-sticky-deadline-tekst">{termijnWeergave(props.termijn)}</span>
           <span className="gskin2-sticky-swash gskin2-sticky-swash-deadline" aria-hidden="true">{swashTeken(props.swashDeadline)}</span>
         </span>}
         <span className="gskin2-sticky-actie">
