@@ -6,7 +6,7 @@ import {useApp} from "./AppProvider";
 import {kijkdrempel, type Kijkmoment} from "@/lib/youtube-leren";
 import {meldLokaalKijkmoment} from "@/lib/youtube-historie";
 import {broncacheSleutel,wisBroncache} from "@/lib/broncache";
-import {sluitLosVenster,speeltInLosVenster,volgLosVenster,wisAfspelendeVideo,zetAfspelendeVideo,meldVideoStatus,isMacPopout,zetMacPopout,gebruikVideoStatus,bedienLosVenster} from "@/lib/video-status";
+import {sluitLosVenster,speeltInLosVenster,volgLosVenster,wisAfspelendeVideo,zetAfspelendeVideo,meldVideoStatus,isMacPopout,zetMacPopout,isMacExtern,zetMacExtern,wisMacExtern,gebruikVideoStatus,bedienLosVenster} from "@/lib/video-status";
 import {useYoutubeLive,wisYoutubeLive,zetYoutubeLive} from "@/lib/youtube-live";
 import {leesYoutubeStem,bewaarYoutubeStem} from "@/lib/youtube-stemmen";
 
@@ -127,8 +127,8 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
       body:JSON.stringify(moment),keepalive:true}).catch(()=>undefined);
   };
   const [melding,meld]=useState("");
-  const [gestart,startVideo]=useState(false);
-  const [extern,zetExtern]=useState(false);
+  const [gestart,startVideo]=useState(()=>typeof document!=="undefined" && document.documentElement.hasAttribute("data-gskin-desktop") && isMacPopout(id));
+  const [extern,zetExtern]=useState(()=>typeof document!=="undefined" && document.documentElement.hasAttribute("data-gskin-desktop") && isMacExtern(id));
   const [startAt,zetStartAt]=useState(0);
   const startAtRef=useRef(0);
   startAtRef.current=startAt;
@@ -285,6 +285,9 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
   async function los(automatisch = false){
     if (macApp) {
       if (gestartRef.current || externRef.current) {
+        // Alvast als popout markeren: de kaart kan tijdens het wachten
+        // ontmounten (lijstwissel) en moet bij terugkomst het grijze vlak tonen.
+        zetMacExtern(id);
         try {
           const antwoord = await fetch("/native/youtube-speler/modus", {
             method: "POST", headers: { "Content-Type": "application/json" },
@@ -294,8 +297,10 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
           zetYoutubeLive({id,titel,kanaal,positie:tijd.current,duur:duurRef.current>0?duurRef.current:undefined});
           zetExtern(true);
           zetMacPopout(id);
+          zetMacExtern(id);
           zetAfspelendeVideo(id);
         } catch {
+          wisMacExtern(id);
           if (!automatisch) meld("De pop-out kon niet worden geopend.");
         }
         return;
@@ -308,6 +313,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
       startVideo(true);
       zetExtern(true);
       zetMacPopout(id);
+      zetMacExtern(id);
       zetAfspelendeVideo(id);
       try {
         const antwoord = await fetch("/native/youtube-speler/start", {
@@ -320,6 +326,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
         startVideo(false);
         zetExtern(false);
         if (isMacPopout(id)) zetMacPopout(null);
+        wisMacExtern(id);
         wisAfspelendeVideo(id);
         if (!automatisch) meld("De pop-out kon niet worden geopend.");
       }
@@ -398,6 +405,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
       startVideo(false);
       zetExtern(false);
       if (isMacPopout(id)) zetMacPopout(null);
+      wisMacExtern(id);
       wisAfspelendeVideo(id);
     };
     window.addEventListener("gskin2:video-popout-terug", terug);
@@ -407,9 +415,10 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
   // naar de kaart en speelt zonder onderbreking verder.
   useEffect(() => {
     const naarKaart = async () => {
-      if (!externRef.current) return;
+      if (!externRef.current && !isMacExtern(id)) return;
       window.dispatchEvent(new CustomEvent("gskin2:video-kaart-open", { detail: { videoId: id } }));
       zetExtern(false);
+      wisMacExtern(id);
       await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
       const doel = beeldDoos.current?.getBoundingClientRect();
       const rect = doel && doel.width > 1 && doel.height > 1
@@ -424,6 +433,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
         window.dispatchEvent(new Event("resize"));
       } catch {
         zetExtern(true);
+        zetMacExtern(id);
       }
     };
     window.addEventListener("gskin2:video-popout-naar-kaart", naarKaart);
@@ -438,6 +448,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
       if (macApp) {
         schrijfVoortgang(id, tijd.current);
         if (isMacPopout(id)) zetMacPopout(null);
+        wisMacExtern(id);
         startVideo(false);
         zetExtern(false);
         zetSpeelt(false);
@@ -505,6 +516,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
       startVideo(true);
       zetExtern(false);
       zetMacPopout(id);
+      wisMacExtern(id);
       zetAfspelendeVideo(id);
       void fetch("/native/youtube-speler/start", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -512,6 +524,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
       }).then(antwoord => { if (!antwoord.ok) throw Error(); }).catch(() => {
         startVideo(false);
         if (isMacPopout(id)) zetMacPopout(null);
+        wisMacExtern(id);
         wisAfspelendeVideo(id);
         meld("De video kon niet worden gestart.");
       });

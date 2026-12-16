@@ -11,6 +11,7 @@ let status: VideoStatus = { id: null, speelt: false };
 const luisteraars = new Set<(s: VideoStatus) => void>();
 let losseSpeler: { id: string; venster: Window; frame: HTMLIFrameElement; sleutel: string } | null = null;
 let macPopoutId: string | null = null;
+let macExternId: string | null = null;
 
 function zetStatus(volgende: VideoStatus) {
   if (status.id === volgende.id && status.speelt === volgende.speelt) return;
@@ -46,6 +47,20 @@ export function zetMacPopout(id: string | null) {
 
 export function isMacPopout(id: string) {
   return macPopoutId === id;
+}
+
+// Of de native speler op dit moment echt in een popout staat (en niet ingebed
+// in de kaart). Nodig om na een lijstwissel de kaart weer als popout te tonen.
+export function zetMacExtern(id: string | null) {
+  macExternId = id;
+}
+
+export function isMacExtern(id: string) {
+  return macExternId === id;
+}
+
+export function wisMacExtern(id: string) {
+  if (macExternId === id) macExternId = null;
 }
 
 // In welke Media-modus (YouTube/Focus) de uitgepopt staande video thuishoort.
