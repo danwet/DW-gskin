@@ -6,7 +6,7 @@ import { useInbox } from "./AgentInbox";
 import { Panel } from "./AtelierList";
 import type { MailAssessment } from "@/lib/agent/types";
 
-type Document = { sleutel: string; titel: string; inhoud: ReactNode; metKader?: boolean; onSluiten?: () => void; klikSluit?: boolean };
+type Document = { sleutel: string; titel: string; inhoud: ReactNode; metKader?: boolean; onSluiten?: () => void };
 type OpenDocument = Document & { bron: HTMLElement; x: number; y: number };
 const DocumentContext = createContext<{
   sleutel?: string;
@@ -163,7 +163,7 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
     }
     function klikInPreview(event: globalThis.MouseEvent) {
       const doel = event.target;
-      if (document?.klikSluit === false || !(doel instanceof Element) || !element?.contains(doel) ||
+      if (!(doel instanceof Element) || !element?.contains(doel) ||
           dialoogOpen() ||
           doel.closest("button,a,input,textarea,select,label,summary,video,audio,[role=button],[contenteditable=true],[data-gskin-lokaal-popup]")) return;
       sluit(false);

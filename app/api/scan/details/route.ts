@@ -4,6 +4,7 @@ import { extractTextFromBuffer } from "@/lib/scan/extract";
 import { leesFactuurFotoMetModel, leesFactuurMetModel } from "@/lib/scan/ai-factuur";
 import { invoiceDetails } from "@/lib/scan/invoice-details";
 import { readScanFile } from "@/lib/scan/files";
+import { leesPersoonlijkeInstructies } from "@/lib/agent/persoonlijke-instructies";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -39,10 +40,11 @@ export async function POST(request: Request) {
     } catch {
       text = "";
     }
+    const instructies = await leesPersoonlijkeInstructies(user.id).catch(() => null);
     const vanModel =
-      (await leesFactuurMetModel(text).catch(() => null)) ??
+      (await leesFactuurMetModel(text, instructies).catch(() => null)) ??
       (text.length === 0 && mime.startsWith("image/")
-        ? await leesFactuurFotoMetModel(buffer, mime).catch(() => null)
+        ? await leesFactuurFotoMetModel(buffer, mime, instructies).catch(() => null)
         : null);
     const details = invoiceDetails({ lines: vanModel?.lines, vat: vanModel?.vat });
     if (!details.lines?.length && details.vat == null) {

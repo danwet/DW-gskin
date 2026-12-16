@@ -37,6 +37,7 @@ import { focusTabFor } from "@/lib/agent/focus-tab";
 import { GskinFocusdashboard, type FocusActie } from "./GskinFocusdashboard";
 import { modelInvoer, vraagLokaalMetStatus, engines, type Engine, type LokaalAntwoord } from "@/lib/agent/lokaal-vooruitzicht";
 import type { Voorkeurenprofiel } from "@/lib/agent/mail-voorkeur";
+import type { PersoonlijkeInstructies } from "@/lib/persoonlijke-instructies";
 import type { MailAssessment } from "@/lib/agent/types";
 import { netteTitel } from "@/lib/schrijfregel";
 import { GskinMailDocument, useGskinDocumentvel } from "./GskinDocumentvel";
@@ -236,11 +237,25 @@ async function leesOfGenereer(sleutel: string, invoer: string, engine: Engine, g
 export function useVooruitzicht(punten: Aandachtspunt[], reden: string | undefined, profiel: Voorkeurenprofiel | null, klok: number, engine: Engine, taken: Task[], items: MailAssessment[]) {
   const { brief } = useApp();
   const dashboard = useMemo(() => dagContext(brief.events, brief.tomorrowEvents ?? [], taken, items, klok), [brief, taken, items, klok]);
+  const [instructies, zetInstructies] = useState<PersoonlijkeInstructies | null>(null);
+  useEffect(() => {
+    let actief = true;
+    fetch("/api/persoonlijke-instructies", { cache: "no-store" })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (actief && data && typeof data.werkafspraken === "string") {
+          zetInstructies({ werkafspraken: data.werkafspraken, persoonlijkeDetails: typeof data.persoonlijkeDetails === "string" ? data.persoonlijkeDetails : "" });
+        }
+      })
+      .catch(() => undefined);
+    return () => { actief = false; };
+  }, []);
   // Het model sorteert Klaargezet. De ballon gebruikt de agenda en bezorgingen lokaal.
   const invoer = useMemo(() => JSON.stringify({
     ...JSON.parse(modelInvoer(punten, new Date(klok), profiel)),
+    ...(instructies ? { werkafspraken: instructies.werkafspraken, persoonlijkeDetails: instructies.persoonlijkeDetails } : {}),
     dashboard: { vandaag: [], morgen: [], nieuws: [], bezorging: [] },
-  }), [punten, klok, profiel]);
+  }), [punten, klok, profiel, instructies]);
   const sleutel = !reden && punten.length ? JSON.stringify([
     engine, profiel, invoer, punten.map(({ item }) => [item.conversationId, item.sourceMessageId, item.invoice?.paymentStatus]),
   ]) : "";

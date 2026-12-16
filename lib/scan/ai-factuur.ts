@@ -2,6 +2,16 @@ import "server-only";
 import { invoiceDetails } from "./invoice-details";
 
 import { askModel, askModelMetBeeld } from "@/lib/agent/classify";
+import { agentInstructiesBlok, werkafsprakenSectie, type PersoonlijkeInstructies } from "@/lib/persoonlijke-instructies";
+
+function instructiesBlok(instructies?: PersoonlijkeInstructies | null): string {
+  if (!instructies) return "";
+  return agentInstructiesBlok({
+    ...instructies,
+    werkafspraken: werkafsprakenSectie(instructies.werkafspraken, ["Algemeen en veiligheid", "Factuur en bonnetje uitlezen"]),
+  });
+}
+
 import { loadAgentConfig } from "@/lib/agent/config";
 import type { ExtractedInvoice } from "./extract";
 
@@ -69,7 +79,7 @@ function bedrag(value: unknown): number | null {
  * model is geconfigureerd of het antwoord onbruikbaar is; de aanroeper valt dan
  * terug op de regelgebaseerde lezer.
  */
-export async function leesFactuurMetModel(text: string): Promise<Partial<ExtractedInvoice> | null> {
+export async function leesFactuurMetModel(text: string, instructies?: PersoonlijkeInstructies | null): Promise<Partial<ExtractedInvoice> | null> {
   const schoon = text.replace(/\r/g, "").trim();
   if (schoon.length < 20) return null;
 
@@ -83,7 +93,7 @@ export async function leesFactuurMetModel(text: string): Promise<Partial<Extract
       provider,
       apiKey: entry.apiKey,
       model: entry.model,
-      system: SYSTEM,
+      system: SYSTEM + instructiesBlok(instructies),
       // Ruim genoeg voor een volledige factuur, maar geen eindeloze bijlagen.
       user: schoon.slice(0, 12_000),
     });
@@ -139,6 +149,7 @@ function uitAntwoord(antwoord: string): Partial<ExtractedInvoice> | null {
 export async function leesFactuurFotoMetModel(
   buffer: Buffer,
   mime: string,
+  instructies?: PersoonlijkeInstructies | null,
 ): Promise<Partial<ExtractedInvoice> | null> {
   const config = await loadAgentConfig().catch(() => null);
   const provider = config?.defaultProvider ?? "openai";
@@ -150,7 +161,7 @@ export async function leesFactuurFotoMetModel(
       provider,
       apiKey: entry.apiKey,
       model: entry.model,
-      system: SYSTEM,
+      system: SYSTEM + instructiesBlok(instructies),
       user: "Lees de factuur op deze foto en geef de JSON terug.",
       afbeelding: { mime, base64: buffer.toString("base64") },
     });

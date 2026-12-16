@@ -4,6 +4,7 @@ import { z } from "zod/v4";
 import { modelVerzoek } from "@/lib/agent/lokaal-vooruitzicht";
 import { dagKeuze } from "@/lib/agent/dagbriefing";
 import { loadAgentConfig } from "@/lib/agent/config";
+import { leesPersoonlijkeInstructies } from "@/lib/agent/persoonlijke-instructies";
 
 export const dynamic = "force-dynamic";
 
@@ -61,7 +62,13 @@ export async function POST(req: Request) {
   if (!provider.enabled || !provider.apiKey) {
     return Response.json({ error: "Geen cloudprovider beschikbaar." }, { status: 503 });
   }
-  const { messages } = modelVerzoek("llama", parsed.data.invoer, provider.model);
+  const instructies = await leesPersoonlijkeInstructies(user.id).catch(() => null);
+  const gegevens = JSON.parse(parsed.data.invoer) as Record<string, unknown>;
+  if (instructies) {
+    gegevens.werkafspraken = instructies.werkafspraken;
+    gegevens.persoonlijkeDetails = instructies.persoonlijkeDetails;
+  }
+  const { messages } = modelVerzoek("llama", JSON.stringify(gegevens), provider.model);
   const antwoord = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: `Bearer ${provider.apiKey}`, "Content-Type": "application/json" },

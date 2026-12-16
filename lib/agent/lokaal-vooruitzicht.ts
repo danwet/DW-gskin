@@ -1,6 +1,7 @@
 import { spreektekstInstructie, spreektekstSchema } from "./spreektekst";
 import { dagSchema, factuurRol } from "./dagbriefing";
 import type { Voorkeurenprofiel } from "./mail-voorkeur";
+import { agentInstructiesBlok, werkafsprakenSectie } from "../persoonlijke-instructies";
 import { z } from "zod/v4";
 import {
   prioriteit, datumVooruitzicht, onzekereBetaling, gelijkeFactuuracties, beschrijfFactuuractie, laterInBriefing, eersteFactuurcontrole, sectieSchema, tekstAandachtspunt, valideerVooruitzicht,
@@ -110,7 +111,14 @@ export function modelVerzoek(engine: Engine, invoer: string, modelnaam = model) 
       samenvatting: { type: "string", minLength: 1, maxLength: 540, pattern: "^" + opening.replace(/[{}]/g, "\\$&") + "( .+)?$" },
     },
   } : schema;
-  const messages = [{ role: "system", content: briefingInstructie }, { role: "user", content: invoer }];
+  const context = agentInstructiesBlok({
+    werkafspraken: werkafsprakenSectie(
+      typeof gegevens.werkafspraken === "string" ? gegevens.werkafspraken : "",
+      ["Algemeen en veiligheid", "Briefing en Klaargezet"],
+    ),
+    persoonlijkeDetails: typeof gegevens.persoonlijkeDetails === "string" ? gegevens.persoonlijkeDetails : "",
+  });
+  const messages = [{ role: "system", content: briefingInstructie + context }, { role: "user", content: invoer }];
   if (engine === "ollama") {
     return { model: modelnaam, stream: false, messages, format: berichtSchema,
       options: { temperature: 0, num_predict: 768, num_ctx: 4096 } };

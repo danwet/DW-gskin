@@ -13,7 +13,8 @@ import { engines, type Engine } from "@/lib/agent/lokaal-vooruitzicht";
 import { YouTubeAccount } from "./YouTube";
 import { SonosInstellingen } from "./Sonos";
 import { XAccounts } from "./XAccounts";
-import { ProfielKeuzes } from "./Voorkeurenprofiel";
+import { XLogo } from "./XLogo";
+import { PersoonlijkeInstellingen } from "./PersoonlijkeInstellingen";
 import { MailVoorkeuren } from "./MailGeheugen";
 import { VerwerkteLijst } from "./HandledView";
 import { AgentView } from "./AgentView";
@@ -71,6 +72,7 @@ type ServerSettings = {
 /** Een scherm dat van rechts inschuift. De root heeft geen id. */
 type Pagina =
   | { id: "account" }
+  | { id: "socialit" }
   | { id: "gmail" }
   | { id: "gmail-koppeling" }
   | { id: "youtube" }
@@ -89,7 +91,7 @@ type Pagina =
   | { id: "status" }
   | { id: "status-metric"; metric: string }
   | { id: "verwerkt" }
-  | { id: "voorkeuren" }
+  | { id: "persoonlijk" }
   | { id: "mail-geheugen" }
   | { id: "triage" }
   | { id: "thuis" }
@@ -124,27 +126,11 @@ const THEMA_OPTIES: { id: "system" | "light" | "dark"; label: string }[] = [
 /** De laatste antwoorden van /api/settings, zodat het scherm meteen staat. */
 let instellingenCache: ServerSettings | null = null;
 
-/** In het dashboard opent Instellingen als popup (documentvel); dan tonen we
- * een compacte kop met sluitknop in plaats van de losse paginakop. */
-const InstellingenEmbedContext = createContext<{ onClose?: () => void } | null>(null);
+/** In het dashboard opent Instellingen als popup (documentvel); de kop en
+ * sluitknop horen dan bij het OpenUI-venster zelf. */
+const InstellingenEmbedContext = createContext(false);
 
-function SluitKnop({ onClick }: { onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label="Sluiten"
-      className="glass-chip focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--ink)]"
-    >
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M6 6l12 12" />
-        <path d="M18 6L6 18" />
-      </svg>
-    </button>
-  );
-}
-
-export function InstellingenView({ embedded = false, onClose }: { embedded?: boolean; onClose?: () => void } = {}) {
+export function InstellingenView({ embedded = false }: { embedded?: boolean } = {}) {
   const { settings, updateSettings, account, desktop } = useApp();
   const inbox = useInbox();
   const [server, setServer] = useState<ServerSettings | null>(instellingenCache);
@@ -224,7 +210,8 @@ export function InstellingenView({ embedded = false, onClose }: { embedded?: boo
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.has("sonos")) setStapel([{ id: "sonos" }]);
-    else if (params.has("socialit") || params.has("accounts")) setStapel([{ id: "account" }]);
+    else if (params.has("socialit")) setStapel([{ id: "socialit" }]);
+    else if (params.has("accounts")) setStapel([{ id: "account" }]);
   }, []);
 
   useEffect(() => {
@@ -530,6 +517,7 @@ export function InstellingenView({ embedded = false, onClose }: { embedded?: boo
 
   const paginaTitel: Record<Exclude<Pagina["id"], "status-metric">, string> = {
     account: "Accounts",
+    socialit: "Socialit",
     gmail: "Gmail",
     "gmail-koppeling": "Gmail",
     youtube: "YouTube",
@@ -549,7 +537,7 @@ export function InstellingenView({ embedded = false, onClose }: { embedded?: boo
     "provider-keuze": "Provider",
     status: "Status",
     verwerkt: "Verwerkt",
-    voorkeuren: "Interesseprofiel",
+    persoonlijk: "Persoonlijke instellingen",
     "mail-geheugen": "Mailgeheugen",
     triage: "Mail Triage",
     thuis: "Thuis",
@@ -585,12 +573,10 @@ export function InstellingenView({ embedded = false, onClose }: { embedded?: boo
                 <Rij label="YouTube" waarde="Abonnementen" onClick={()=>duw({id:"youtube"})}/>
               </Kaart>
             </div>
-            <div className="mt-6">
-              <p className="mb-2 px-1 text-[11px] font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">Socialit</p>
-              <XAccounts/>
-            </div>
           </Scherm>
         );
+      case "socialit":
+        return <Scherm titel="Socialit" onTerug={terug}><XAccounts/></Scherm>;
       case "youtube":
         return <Scherm titel="YouTube" onTerug={terug}><YouTubeAccount/></Scherm>;
       case "taken":
@@ -1077,10 +1063,10 @@ export function InstellingenView({ embedded = false, onClose }: { embedded?: boo
           </Scherm>
         );
       }
-      case "voorkeuren":
-        return <Scherm titel="Interesseprofiel" onTerug={terug}><Kaart><ProfielKeuzes /></Kaart></Scherm>;
+      case "persoonlijk":
+        return <Scherm titel="Persoonlijke instellingen" onTerug={terug}><PersoonlijkeInstellingen /></Scherm>;
       case "mail-geheugen":
-        return <Scherm titel="Mailgeheugen" onTerug={terug}><MailVoorkeuren /><Kaart><MenuRij icoon="done" label="Interesseprofiel" onClick={() => duw({ id: "voorkeuren" })} /></Kaart></Scherm>;
+        return <Scherm titel="Mailgeheugen" onTerug={terug}><MailVoorkeuren /></Scherm>;
       case "verwerkt":
         return (
           <Scherm titel="Verwerkt" onTerug={terug} zonderKopMarge>
@@ -1153,9 +1139,10 @@ export function InstellingenView({ embedded = false, onClose }: { embedded?: boo
 
         <Kaart>
           <MenuRij icoon="user" label="Accounts" onClick={() => duw({ id: "account" })} />
+          <MenuRij icoon="socialit" label="Socialit" onClick={() => duw({ id: "socialit" })} />
           <MenuRij icoon="display" label="Weergave" onClick={() => duw({ id: "weergave" })} />
           <MenuRij icoon="display" label="Thuis" onClick={() => duw({ id: "thuis" })} />
-          <MenuRij icoon="done" label="Interesseprofiel" onClick={() => duw({ id: "voorkeuren" })} />
+          <MenuRij icoon="done" label="Persoonlijke instellingen" onClick={() => duw({ id: "persoonlijk" })} />
           <MenuRij icoon="agent" label="Agents" onClick={() => duw({ id: "agents" })} />
           <MenuRij icoon="status" label="Status" onClick={() => duw({ id: "status" })} />
         </Kaart>
@@ -1168,19 +1155,12 @@ export function InstellingenView({ embedded = false, onClose }: { embedded?: boo
     setModal(soort);
   }
 
-  const embedContext = embedded ? { onClose } : null;
   return (
-    <InstellingenEmbedContext.Provider value={embedContext}>
+    <InstellingenEmbedContext.Provider value={embedded}>
     {/* Op desktop een ruime marge links en rechts (200 px) in plaats van de
         standaard paginamarge. In het documentvel bestaat die marge al uit de
         vel-padding. */}
     <div ref={schermRef} className={`${embedded ? "instellingen-embedded" : `${PAGINA_VAK} md:px-[200px]`} instellingen-pagina overflow-x-clip`}>
-      {embedded && !huidig && (
-        <div className="instellingen-embedded-kop">
-          <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-[var(--ink)]">Instellingen</h1>
-          {onClose && <SluitKnop onClick={onClose} />}
-        </div>
-      )}
       {/* Eén beweging, zonder kopie van de oude pagina: de nieuwe schuift van
           rechts naar binnen (openen) of van links terug (terug). */}
       <motion.div
@@ -1235,7 +1215,6 @@ function Scherm({ titel, onTerug, children, zonderKopMarge = false }: { titel: s
         plakkerig={!ingebed}
         plakMarge={ingebed ? 0 : 14}
         plakTop={ingebed ? undefined : "calc(var(--bovenmarge, 0px) + var(--atelier-topbalk, 0px) + 14px)"}
-        rechts={ingebed?.onClose ? <SluitKnop onClick={ingebed.onClose} /> : undefined}
       />
       {/* Zelfde ruimte onder de kop als de losse rechterpagina's, zodat de
           eerste regel niet in de fade hangt. Op Verwerkt staat de tabselector
@@ -1255,11 +1234,11 @@ function Kaart({ children }: { children: React.ReactNode }) {
 }
 
 /** Rij met icoon, label en pijl (voor het hoofdmenu). */
-function MenuRij({ icoon, label, onClick }: { icoon: NavIconNaam; label: string; onClick: () => void }) {
+function MenuRij({ icoon, label, onClick }: { icoon: NavIconNaam | "socialit"; label: string; onClick: () => void }) {
   return (
     <button type="button" onClick={onClick} className="focus-ring flex w-full items-center gap-3 px-4 py-3.5 text-left">
       <span className="grid w-6 shrink-0 place-items-center text-[var(--muted)]">
-        <NavIcon name={icoon} active size={19} stroke={1.8} />
+        {icoon === "socialit" ? <XLogo size={17} /> : <NavIcon name={icoon} active size={19} stroke={1.8} />}
       </span>
       <span className="min-w-0 flex-1 truncate text-[15.5px] text-[var(--ink)] max-md:text-[16px]">{label}</span>
       <Chevron />

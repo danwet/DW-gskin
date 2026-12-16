@@ -4,6 +4,7 @@ import { leesFactuurFotoMetModel, leesFactuurMetModel } from "@/lib/scan/ai-fact
 import { saveScanFile } from "@/lib/scan/files";
 import { leesBonnetjeFotoMetModel, leesBonnetjeMetModel } from "@/lib/scan/ai-bonnetje";
 import { leegBonnetje } from "@/lib/scan/bonnetje";
+import { leesPersoonlijkeInstructies } from "@/lib/agent/persoonlijke-instructies";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,7 @@ async function verwerk(request: Request): Promise<Response> {
 
   const buffer = Buffer.from(await file.arrayBuffer());
   const saved = await saveScanFile(buffer, file.type);
+  const instructies = await leesPersoonlijkeInstructies(user.id).catch(() => null);
 
   let text = "";
   try {
@@ -46,9 +48,9 @@ async function verwerk(request: Request): Promise<Response> {
 
   if (soort === "bonnetje") {
     const vanModel =
-      (await leesBonnetjeMetModel(text).catch(() => null)) ??
+      (await leesBonnetjeMetModel(text, instructies).catch(() => null)) ??
       (text.length === 0 && file.type.startsWith("image/")
-        ? await leesBonnetjeFotoMetModel(buffer, file.type).catch(() => null)
+        ? await leesBonnetjeFotoMetModel(buffer, file.type, instructies).catch(() => null)
         : null);
     const bonnetje = vanModel ?? leegBonnetje();
     return Response.json({
@@ -75,9 +77,9 @@ async function verwerk(request: Request): Promise<Response> {
   const basis = parseInvoiceText(text);
   // Een foto heeft geen tekstlaag: die laat het model naar het beeld kijken.
   const vanModel =
-    (await leesFactuurMetModel(text).catch(() => null)) ??
+    (await leesFactuurMetModel(text, instructies).catch(() => null)) ??
     (text.length === 0 && file.type.startsWith("image/")
-      ? await leesFactuurFotoMetModel(buffer, file.type).catch(() => null)
+      ? await leesFactuurFotoMetModel(buffer, file.type, instructies).catch(() => null)
       : null);
   const extracted = vanModel
     ? {

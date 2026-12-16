@@ -2,6 +2,7 @@ import "server-only";
 
 import { buildAssessment, groupByConversation } from "../agent/build";
 import { leesMailGeheugen } from "../agent/mail-geheugen";
+import { leesPersoonlijkeInstructies } from "../agent/persoonlijke-instructies";
 import { classifyConversation } from "../agent/classify";
 import { controleerKaarten } from "../agent/kwaliteit";
 import { magIncassoArchiveren } from "../agent/incasso";
@@ -229,11 +230,12 @@ async function backfillTiers(
   const zonder = items.filter((item) => !item.tier && item.mailbox === "gmail").slice(0, 2);
   let done = 0;
   const geheugen = zonder.length ? await leesMailGeheugen(userId).catch(() => undefined) : undefined;
+  const instructies = zonder.length ? await leesPersoonlijkeInstructies(userId).catch(() => undefined) : undefined;
   for (const item of zonder) {
     const conversation = await listThreadMessages(userId, item.conversationId);
     if (conversation.length === 0) continue;
     try {
-      const draft = await classifyConversation(conversation, { ...opts, geheugen });
+      const draft = await classifyConversation(conversation, { ...opts, geheugen, instructies });
       if (draft.tier) {
         await setAssessmentTier(item.conversationId, draft.tier);
         done += 1;
@@ -291,12 +293,13 @@ export async function triageStep(userId: string, ownerEmail?: string | null): Pr
   const updates = [];
   const errors: string[] = [];
   const geheugen = await leesMailGeheugen(userId).catch(() => undefined);
+  const instructies = await leesPersoonlijkeInstructies(userId).catch(() => undefined);
   for (const thread of threads) {
     const threadId = thread.latest.threadId ?? thread.latest.id;
     const conversation = await listThreadMessages(userId, threadId);
     const target = conversation.length > 0 ? conversation : grouped.get(thread.conversationId) ?? [thread.latest];
     try {
-      const draft = await classifyConversation(target, { provider, apiKey, model, geheugen });
+      const draft = await classifyConversation(target, { provider, apiKey, model, geheugen, instructies });
       updates.push(buildAssessment(target, draft, new Date(), "gmail", ownerEmail));
       await markThreadTriaged(userId, threadId);
     } catch (error) {

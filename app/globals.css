@@ -2315,6 +2315,7 @@ button.menubalk-tab {
 .atelier-round[aria-label="Document"] svg {color:inherit!important}
 .dark .gskin2-context .gskin2-actie svg {color:#ebebf4!important}
 .gskin2-context .gskin2-actie .gskin2-nieuwe-envelop svg {color:var(--dot-red)!important}
+.dark .gskin2-context .gskin2-actie .gskin2-lijn-icoon--play svg {color:inherit!important}
 .atelier-rail h2::after {content:"."}
 /* "Weg" blijft zoals het is (cursief, accent); "gewerkt" rechtop en zwart,
    en wit op de donkere achtergrond (mobiel zijpaneel en dark thema). */
@@ -3486,7 +3487,7 @@ button.menubalk-tab {
 .gskin-x-status {display:flex;align-items:center;justify-content:center;gap:6px;margin:0;padding:14px 8px;font-size:13px;color:var(--atelier-muted,var(--muted))}
 .gskin-x-leeg {display:grid;gap:10px;justify-items:center;padding:20px 14px;text-align:center;border:1px dashed var(--atelier-line,var(--line));border-radius:12px;font-size:13px;line-height:1.45;color:var(--atelier-muted,var(--muted))}
 .gskin-x-leeg p {margin:0}
-.gskin-x-leeg.gskin-x-leeg-nieuws {display:block;margin-top:50px;padding:0;border:0;border-radius:0;font:normal 14px/1.45 Georgia,serif;color:var(--atelier-lavendel)}
+.gskin-x-leeg.gskin-x-leeg-nieuws {display:block;margin-top:50px;padding:0;border:0;border-radius:0;font:normal 14px/1.45 Georgia,serif;color:var(--atelier-accent)}
 .gskin-x-meer {display:flex;justify-content:center;padding:6px 0 2px;min-height:1px}
 .gskin-x-dm-kaart {margin-bottom:0}
 .gskin-x-dm-open {display:flex;align-items:flex-start;gap:10px;width:100%;padding:12px 14px;border:0;background:none;color:inherit;text-align:left;font:inherit;cursor:pointer;border-radius:12px}
@@ -3732,15 +3733,17 @@ button.menubalk-tab {
   content:none;
 }
 /* Instellingen als popup in het Gskin 2.0-dashboard. */
-.gskin2-documentvel .instellingen-pagina {max-width:none;padding:0}
-.instellingen-embedded-kop {
-  position:sticky;top:calc(-1 * var(--documentvel-pad));z-index:15;
-  display:flex;align-items:center;justify-content:space-between;gap:12px;
-  margin:0 calc(-1 * var(--documentvel-pad));
-  padding:calc(var(--documentvel-pad) + 2px) var(--documentvel-pad) 10px;
-  background:var(--paper);
+.gskin2-documentvel .instellingen-pagina {
+  --page:#fff;
+  --bg:#f7f7f7;
+  --surface:#f7f7f7;
+  --line:#d8d9e1;
+  --glass-bg-strong:rgba(255,255,255,.92);
+  --glass-hl:rgba(255,255,255,.9);
+  --glass-bottom:rgba(24,24,26,.05);
+  --chip-border:1px solid #d7d7d7;
+  max-width:none;padding:0;
 }
-
 /* Post-it-muur: notities mogen over de rand van het OpenUI-vak vallen. */
 .gskin2-daginhoud:has(.gskin2-sticky-wall) {overflow:visible}
 /* Post-its mogen over de rechterkolom vallen; met de linkerkolom gepind ook

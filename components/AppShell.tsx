@@ -214,8 +214,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (!openGskinDocumentvel(event as unknown as React.MouseEvent<HTMLButtonElement>, {
       sleutel: "instellingen",
       titel: "Instellingen",
-      klikSluit: false,
-      inhoud: <InstellingenView embedded onClose={() => sluitGskinDocumentvel()} />,
+      inhoud: <InstellingenView embedded />,
     })) return false;
     return true;
   };

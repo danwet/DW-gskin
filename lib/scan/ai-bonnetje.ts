@@ -1,5 +1,15 @@
 import "server-only";
 import { askModel, askModelMetBeeld } from "@/lib/agent/classify";
+import { agentInstructiesBlok, werkafsprakenSectie, type PersoonlijkeInstructies } from "@/lib/persoonlijke-instructies";
+
+function instructiesBlok(instructies?: PersoonlijkeInstructies | null): string {
+  if (!instructies) return "";
+  return agentInstructiesBlok({
+    ...instructies,
+    werkafspraken: werkafsprakenSectie(instructies.werkafspraken, ["Algemeen en veiligheid", "Factuur en bonnetje uitlezen"]),
+  });
+}
+
 import { loadAgentConfig } from "@/lib/agent/config";
 import { leegBonnetje, type BonnetjeGegevens, type BonnetjeRegel } from "./bonnetje";
 
@@ -148,7 +158,7 @@ export function leesBonnetjeUitTekst(text: string): BonnetjeGegevens | null {
 }
 
 /** Laat het model de tekst van een bonnetje lezen. */
-export async function leesBonnetjeMetModel(text: string): Promise<BonnetjeGegevens | null> {
+export async function leesBonnetjeMetModel(text: string, instructies?: PersoonlijkeInstructies | null): Promise<BonnetjeGegevens | null> {
   const schoon = text.replace(/\r/g, "").trim();
   if (schoon.length < 5) return null;
   const config = await loadAgentConfig().catch(() => null);
@@ -160,7 +170,7 @@ export async function leesBonnetjeMetModel(text: string): Promise<BonnetjeGegeve
       provider,
       apiKey: entry.apiKey,
       model: entry.model,
-      system: SYSTEM,
+      system: SYSTEM + instructiesBlok(instructies),
       user: schoon.slice(0, 12_000),
       maxTokens: 1200,
     });
@@ -174,7 +184,7 @@ export async function leesBonnetjeMetModel(text: string): Promise<BonnetjeGegeve
 }
 
 /** Laat het model de foto van een bonnetje zelf lezen. */
-export async function leesBonnetjeFotoMetModel(buffer: Buffer, mime: string): Promise<BonnetjeGegevens | null> {
+export async function leesBonnetjeFotoMetModel(buffer: Buffer, mime: string, instructies?: PersoonlijkeInstructies | null): Promise<BonnetjeGegevens | null> {
   const config = await loadAgentConfig().catch(() => null);
   const provider = config?.defaultProvider ?? "openai";
   const entry = config?.providers?.[provider];
@@ -184,7 +194,7 @@ export async function leesBonnetjeFotoMetModel(buffer: Buffer, mime: string): Pr
       provider,
       apiKey: entry.apiKey,
       model: entry.model,
-      system: SYSTEM,
+      system: SYSTEM + instructiesBlok(instructies),
       user: "Lees het bonnetje op deze foto en geef de JSON terug.",
       afbeelding: { mime, base64: buffer.toString("base64") },
       maxTokens: 1200,
