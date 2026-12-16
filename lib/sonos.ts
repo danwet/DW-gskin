@@ -56,6 +56,8 @@ const metadataSchema = z.object({
   currentItem: z.object({ track: trackSchema.nullable().optional() }).nullable().optional(),
 });
 
+const GEBRUIKER = "Gskin/1.0 (+https://dw-gskin.vercel.app)";
+
 function schoneAfbeelding(ruw: unknown): string | undefined {
   if (typeof ruw !== "string") return undefined;
   const s = ruw.trim();
@@ -89,6 +91,11 @@ function afbeeldingUit(ruw: unknown): string | undefined {
   return undefined;
 }
 
+export function normaliseerSonosMetadata(waarde: unknown) {
+  const parsed = metadataSchema.safeParse(waarde);
+  return parsed.success ? leesMetadata(parsed.data) : null;
+}
+
 function bruikbareStreamInfo(ruw?: string | null): string | undefined {
   let s = ruw?.trim();
   if (!s) return undefined;
@@ -98,6 +105,14 @@ function bruikbareStreamInfo(ruw?: string | null): string | undefined {
   if (/^[a-z0-9_-]+-(?:hifi|high|low|lo|hi)(?:\.(?:aac|mp3))?$/i.test(s)) return undefined;
   if (/^(?:ZPSTR_|TYPE=)/i.test(s)) return undefined;
   return s;
+}
+
+function splitsStreamTekst(tekst: string): { naam: string; artiest?: string } {
+  const match = /^(.+?)\s+[-–—]\s+(.+)$/.exec(tekst.trim());
+  if (!match) return { naam: tekst.trim() };
+  const artiest = match[1].trim();
+  const naam = match[2].trim();
+  return artiest && naam ? { naam, artiest } : { naam: tekst.trim() };
 }
 
 function leesMetadata(metadata: z.infer<typeof metadataSchema> | null) {
@@ -112,24 +127,151 @@ function leesMetadata(metadata: z.infer<typeof metadataSchema> | null) {
   const streamIsStation = streamTekst && (streamTekst.toLowerCase() === (containerNaam ?? "").toLowerCase() ||
     streamTekst.toLowerCase() === (zender ?? "").toLowerCase());
   let naam = trackNaam;
-  if (naam && zender && naam.toLowerCase() === zender.toLowerCase() && streamTekst && !streamIsStation) {
-    naam = streamTekst;
-  } else if (!naam && streamTekst && !streamIsStation) {
-    naam = streamTekst;
+  let streamArtiest: string | undefined;
+  const gebruikStream = Boolean(streamTekst && !streamIsStation &&
+    ((naam && zender && naam.toLowerCase() === zender.toLowerCase()) || !naam));
+  if (gebruikStream && streamTekst) {
+    const delen = splitsStreamTekst(streamTekst);
+    naam = delen.naam;
+    streamArtiest = delen.artiest;
   }
   if (!naam && !zender) naam = containerNaam;
   const dienst = container?.service?.name?.trim() || undefined;
+  const artiest = track?.artist?.name?.trim() || streamArtiest;
+  const album = track?.album?.name?.trim() || undefined;
   const trackAfbeelding = afbeeldingUit(track?.imageUrl) ?? afbeeldingUit(track?.images) ??
     afbeeldingUit(track?.album?.imageUrl) ?? afbeeldingUit(track?.artist?.imageUrl);
-  const containerAfbeelding = afbeeldingUit(container?.imageUrl) ?? afbeeldingUit(container?.images);
+  const zenderAfbeelding = afbeeldingUit(container?.imageUrl) ?? afbeeldingUit(container?.images);
   const dienstAfbeelding = afbeeldingUit(container?.service?.imageUrl);
-  const nummer = naam || track?.artist?.name || track?.album?.name ? {
+  const nummer = naam || artiest || album ? {
     name: naam,
     durationMillis: track?.durationMillis ?? undefined,
-    artist: track?.artist?.name ? { name: track.artist.name } : undefined,
-    album: track?.album?.name ? { name: track.album.name } : undefined,
+    artist: artiest ? { name: artiest } : undefined,
+    album: album ? { name: album } : undefined,
   } : undefined;
-  return { nummer, zender, dienst, afbeelding: (naam ? trackAfbeelding : undefined) ?? containerAfbeelding, dienstAfbeelding };
+  return { nummer, zender, dienst, trackAfbeelding: naam ? trackAfbeelding : undefined, zenderAfbeelding, dienstAfbeelding };
+}
+
+type AlbumcoverResultaat = { url?: string; tot: number };
+const albumcoverCache = new Map<string, AlbumcoverResultaat>();
+const albumcoverBezig = new Map<string, Promise<string | undefined>>();
+const ALBUMCOVER_TTL_MS = 24 * 60 * 60_000;
+const ALBUMCOVER_NEGATIEF_MS = 30 * 60_000;
+
+function titelKern(tekst: string) {
+  return tekst.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s*[\(\[][^\)\]]*(?:radio|edit|remix|live|version|single)[^\)\]]*[\)\]]/g, " ")
+    .replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function titelPast(kandidaat: string, titel: string) {
+  const a = titelKern(kandidaat);
+  const b = titelKern(titel);
+  return Boolean(a && b && (a === b || a.includes(b) || b.includes(a)));
+}
+
+function artiestPast(kandidaat: string, artiest: string) {
+  if (!kandidaat.trim() || !artiest.trim()) return true;
+  const woorden = (tekst: string) => new Set(titelKern(tekst).split(" ").filter(woord => woord.length >= 2));
+  const a = woorden(kandidaat);
+  const b = woorden(artiest);
+  if (!a.size || !b.size) return true;
+  for (const woord of a) if (b.has(woord)) return true;
+  return false;
+}
+
+function albumcoverOpdrachten(artiest: string, titel: string) {
+  const titels = [...new Set([
+    titel.trim(),
+    titel.replace(/\s*[\(\[][^\)\]]*[\)\]]\s*/g, " ").replace(/\s+/g, " ").trim(),
+  ].filter(Boolean))];
+  const artiesten = [...new Set([
+    artiest.trim(),
+    ...artiest.split(/\s*(?:&|,|feat\.?|ft\.?|\+)\s*/i).map(deel => deel.trim()),
+  ].filter(Boolean))].slice(0, 2);
+  const queries: string[] = [];
+  if (artiest.trim()) queries.push(`${artiest.trim()} ${titels[0]}`);
+  for (const a of artiesten) for (const t of titels) queries.push(`${a} ${t}`);
+  for (const t of titels) queries.push(t);
+  return [...new Set(queries.map(q => q.replace(/\s+/g, " ").trim()).filter(Boolean))].slice(0, 3);
+}
+
+function vergrootItunesCover(url: string) {
+  return url.replace(/\/\d+x\d+bb\.(jpg|png)(\?.*)?$/i, "/600x600bb.$1$2");
+}
+
+async function itunesAlbumcover(artiest: string, titel: string): Promise<string | undefined> {
+  for (const term of albumcoverOpdrachten(artiest, titel)) {
+    try {
+      const url = new URL("https://itunes.apple.com/search");
+      url.searchParams.set("term", term);
+      url.searchParams.set("entity", "song");
+      url.searchParams.set("limit", "5");
+      url.searchParams.set("country", "NL");
+      const res = await fetch(url, {
+        headers: { Accept: "application/json", "User-Agent": GEBRUIKER },
+        cache: "no-store", signal: AbortSignal.timeout(3500),
+      });
+      if (!res.ok) continue;
+      const data = await res.json() as { results?: Record<string, unknown>[] };
+      for (const item of data.results ?? []) {
+        const naam = typeof item.trackName === "string" ? item.trackName : "";
+        const art = typeof item.artistName === "string" ? item.artistName : "";
+        if (!titelPast(naam, titel) || !artiestPast(art, artiest)) continue;
+        const cover = schoneAfbeelding(item.artworkUrl100 ?? item.artworkUrl60);
+        if (cover) return vergrootItunesCover(cover);
+      }
+    } catch { /* volgende zoekterm of bron */ }
+  }
+  return undefined;
+}
+
+async function deezerAlbumcover(artiest: string, titel: string): Promise<string | undefined> {
+  for (const term of albumcoverOpdrachten(artiest, titel)) {
+    try {
+      const url = new URL("https://api.deezer.com/search");
+      url.searchParams.set("q", term);
+      url.searchParams.set("limit", "5");
+      const res = await fetch(url, {
+        headers: { Accept: "application/json", "User-Agent": GEBRUIKER },
+        cache: "no-store", signal: AbortSignal.timeout(3500),
+      });
+      if (!res.ok) continue;
+      const data = await res.json() as { data?: Record<string, unknown>[] };
+      for (const item of data.data ?? []) {
+        const naam = typeof item.title === "string" ? item.title : "";
+        const artiestObj = item.artist && typeof item.artist === "object" ? item.artist as Record<string, unknown> : {};
+        const art = typeof artiestObj.name === "string" ? artiestObj.name : "";
+        if (!titelPast(naam, titel) || !artiestPast(art, artiest)) continue;
+        const albumObj = item.album && typeof item.album === "object" ? item.album as Record<string, unknown> : {};
+        const cover = schoneAfbeelding(albumObj.cover_xl ?? albumObj.cover_big ?? albumObj.cover_medium);
+        if (cover) return cover;
+      }
+    } catch { /* volgende zoekterm of bron */ }
+  }
+  return undefined;
+}
+
+export function zoekAlbumcover(artiest: string, titel: string): Promise<string | undefined> {
+  const a = artiest.trim();
+  const t = titel.trim();
+  if (!t) return Promise.resolve(undefined);
+  const sleutel = `${a.toLowerCase()}|${t.toLowerCase()}`;
+  const bekend = albumcoverCache.get(sleutel);
+  if (bekend && bekend.tot > Date.now()) return Promise.resolve(bekend.url);
+  const bezig = albumcoverBezig.get(sleutel);
+  if (bezig) return bezig;
+  const zoek = (async () => {
+    const url = await itunesAlbumcover(a, t) ?? await deezerAlbumcover(a, t);
+    albumcoverCache.set(sleutel, { url, tot: Date.now() + (url ? ALBUMCOVER_TTL_MS : ALBUMCOVER_NEGATIEF_MS) });
+    if (albumcoverCache.size > 200) {
+      const oudste = albumcoverCache.keys().next().value;
+      if (oudste) albumcoverCache.delete(oudste);
+    }
+    return url;
+  })().finally(() => albumcoverBezig.delete(sleutel));
+  albumcoverBezig.set(sleutel, zoek);
+  return zoek;
 }
 const playbackSchema = z.object({ playbackState: z.string().optional(), positionMillis: z.number().nonnegative().optional() });
 
@@ -149,7 +291,6 @@ export function sonosConfig() {
   } catch { return null; }
 }
 
-const GEBRUIKER = "Gskin/1.0 (+https://dw-gskin.vercel.app)";
 const wacht = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 async function sonosVerzoek(url: string, init: RequestInit, opties: { herhaalStatus?: boolean } = {}): Promise<Response> {
@@ -296,7 +437,14 @@ export async function sonosStatus(id: string, speakers: boolean, huisQuery?: str
     const gekozenHuis = huisQuery && huizen.some(huis => huis.id === huisQuery) ? huisQuery
       : keuze?.huis && huizen.some(huis => huis.id === keuze.huis) ? keuze.huis : huizen[0]?.id;
     const favorieten = gekozenHuis ? await favorietenVoor(token, gekozenHuis) : { lijst: [] };
-    return { configured, verbonden: true, huizen, keuze, favorietenLijst: favorieten.lijst, favorietenFout: favorieten.fout };
+    const verrijkteKeuze = keuze ? {
+      ...keuze,
+      favorieten: keuze.favorieten?.map(favoriet => ({
+        ...favoriet,
+        afbeelding: favoriet.afbeelding ?? favorieten.lijst.find(item => item.id === favoriet.id)?.afbeelding,
+      })),
+    } : keuze;
+    return { configured, verbonden: true, huizen, keuze: verrijkteKeuze, favorietenLijst: favorieten.lijst, favorietenFout: favorieten.fout };
   }
   if (!keuze) return { configured, verbonden: true };
   const groep = (await huizengroepen(token, keuze.huis)).groups.find(groep => zelfdeGroep(groep, keuze.speakers));
@@ -307,14 +455,39 @@ export async function sonosStatus(id: string, speakers: boolean, huisQuery?: str
     control(token, pad + "/playback").then(data => playbackSchema.parse(data)),
     control(token, pad + "/playbackMetadata").then(data => metadataSchema.parse(data)).catch(() => null),
   ]);
-  const { nummer, zender, dienst, afbeelding, dienstAfbeelding } = leesMetadata(metadata);
-  const favorietAfbeelding = zender ? (keuze.favorieten ?? []).find(favoriet =>
+  const { nummer, zender, dienst, trackAfbeelding, zenderAfbeelding, dienstAfbeelding } = leesMetadata(metadata);
+  let favorieten = keuze.favorieten ?? [];
+  let favorietAfbeelding = zender ? favorieten.find(favoriet =>
     favoriet.naam.trim().toLowerCase() === zender.trim().toLowerCase())?.afbeelding : undefined;
+  // Oudere selecties hebben nog geen afbeelding. Vul die één keer aan uit de
+  // Sonos-favorieten, zodat een radiostation zonder track-art alsnog zijn logo toont.
+  if (zender && !zenderAfbeelding && !favorietAfbeelding && favorieten.some(favoriet => !favoriet.afbeelding)) {
+    const { lijst } = await favorietenVoor(token, keuze.huis);
+    if (lijst.length) {
+      const perId = new Map(lijst.map(favoriet => [favoriet.id, favoriet]));
+      const verrijkt = favorieten.map(favoriet => ({
+        ...favoriet, afbeelding: favoriet.afbeelding ?? perId.get(favoriet.id)?.afbeelding,
+      }));
+      if (verrijkt.some((favoriet, index) => favoriet.afbeelding !== favorieten[index].afbeelding)) {
+        favorieten = verrijkt;
+        await bewaar(groepSleutel(id), { ...keuze, favorieten }).catch(() => undefined);
+        favorietAfbeelding = favorieten.find(favoriet =>
+          favoriet.naam.trim().toLowerCase() === zender.trim().toLowerCase())?.afbeelding;
+      }
+    }
+  }
+  const zenderAfbeeldingTotaal = zenderAfbeelding ?? favorietAfbeelding ?? dienstAfbeelding;
+  let afbeelding = zenderAfbeeldingTotaal;
+  if (nummer?.name) {
+    afbeelding = trackAfbeelding ??
+      await zoekAlbumcover(nummer.artist?.name ?? "", nummer.name).catch(() => undefined) ??
+      zenderAfbeeldingTotaal;
+  }
   return { configured, verbonden: true, speler: { naam: groep.name, ...volume,
     speelt: (afspelen.playbackState ?? groep.playbackState) === "PLAYBACK_STATE_PLAYING",
     positie: afspelen.positionMillis, nummer, zender, dienst,
-    afbeelding: afbeelding ?? favorietAfbeelding ?? dienstAfbeelding,
-    favorieten: keuze.favorieten ?? [] } };
+    afbeelding,
+    favorieten } };
 }
 
 export async function bedienSonos(id: string, invoer: z.infer<typeof sonosActie>) {

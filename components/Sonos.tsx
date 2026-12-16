@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Pause, Play, SkipForward, Volume2, VolumeX } from "lucide-react";
+import { netteTitel } from "@/lib/schrijfregel";
 
 type Favoriet = { id: string; naam: string; dienst?: string; afbeelding?: string };
 type Keuze = { huis: string; speakers: string[]; favorieten?: Favoriet[] };
@@ -66,6 +67,10 @@ export function SonosInstellingen() {
   const gekozenFavorieten = keuze?.favorieten ?? [];
   const geldigeFavorieten = status?.favorietenLijst && !status.favorietenFout
     ? gekozenFavorieten.filter(item => status.favorietenLijst!.some(favoriet => favoriet.id === item.id))
+      .map(item => {
+        const bron = status.favorietenLijst!.find(favoriet => favoriet.id === item.id);
+        return { ...item, naam: bron?.naam ?? item.naam, dienst: item.dienst ?? bron?.dienst, afbeelding: item.afbeelding ?? bron?.afbeelding };
+      })
     : gekozenFavorieten;
   function wisselFavoriet(favoriet: Favoriet, aan: boolean) {
     if (!keuze) return;
@@ -159,6 +164,51 @@ const tijd = (ms: number) => {
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 };
 
+function SonosTitel({ titel }: { titel: string }) {
+  const ref = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const vak = el?.parentElement;
+    if (!el || !vak) return;
+    let laatsteBreedte = -1;
+    const aantalRegels = () => {
+      const bereik = document.createRange();
+      bereik.selectNodeContents(el);
+      const toppen = new Set<number>();
+      for (const r of Array.from(bereik.getClientRects())) {
+        if (r.width > 0 && r.height > 0) toppen.add(Math.round(r.top));
+      }
+      return toppen.size;
+    };
+    const pasAan = () => {
+      const breedte = vak.clientWidth;
+      if (Math.abs(breedte - laatsteBreedte) < 0.5) return;
+      laatsteBreedte = breedte;
+      el.classList.remove("is-meerregelig", "is-afgekapt");
+      el.style.fontSize = "";
+      // Korte titels blijven op één regel. Langere titels mogen over twee
+      // regels, maar met een kleiner font zodat het blok binnen de 54 px hoge
+      // hoes blijft en de widget niet verspringt.
+      if (el.scrollWidth <= el.clientWidth + 0.5) return;
+      el.classList.add("is-meerregelig");
+      let grootte = 15;
+      const zetGrootte = (waarde: number) => { el.style.fontSize = `${waarde}px`; };
+      zetGrootte(grootte);
+      while (grootte > 12 && aantalRegels() > 2) {
+        grootte -= 0.5;
+        zetGrootte(grootte);
+      }
+      if (aantalRegels() > 2) el.classList.add("is-afgekapt");
+    };
+    pasAan();
+    const kijker = new ResizeObserver(pasAan);
+    kijker.observe(vak);
+    void document.fonts?.ready.then(pasAan).catch(() => undefined);
+    return () => kijker.disconnect();
+  }, [titel]);
+  return <strong ref={ref}>{titel}</strong>;
+}
+
 function SonosHoes({ src }: { src?: string }) {
   const [kapot, zetKapot] = useState(false);
   useEffect(() => zetKapot(false), [src]);
@@ -236,19 +286,30 @@ export function SonosSpeler() {
       : status ? "Koppel Sonos onder Instellingen → Thuis." : "Sonos wordt geladen…")}</p>
   </div>;
 
-  const trackTitel = speler.nummer?.name?.trim();
-  const titel = trackTitel || speler.zender || "Geen nummerinformatie";
+  const ruweTitel = speler.nummer?.name?.trim();
+  const ruweArtiest = speler.nummer?.artist?.name?.trim();
+  const ruweAlbum = speler.nummer?.album?.name?.trim();
+  const trackTitel = ruweTitel
+    ? netteTitel(ruweTitel, ruweArtiest ? { van: ruweArtiest } : undefined, { altijdTitelstijl: true })
+    : "";
+  const artiest = ruweArtiest ? netteTitel(ruweArtiest) : "";
+  const album = ruweAlbum
+    ? netteTitel(ruweAlbum, ruweArtiest ? { van: ruweArtiest } : undefined, { altijdTitelstijl: true })
+    : "";
+  const zender = speler.zender ? netteTitel(speler.zender) : "";
+  const dienst = speler.dienst ? netteTitel(speler.dienst) : "";
+  const titel = trackTitel || zender || "Geen nummerinformatie";
   const ondertitel = trackTitel
-    ? ([speler.nummer?.artist?.name, speler.nummer?.album?.name].filter(Boolean).join(" · ") || speler.zender || speler.dienst || "")
+    ? ([artiest, album].filter(Boolean).join(" · ") || zender || dienst)
     : speler.zender
-      ? speler.dienst || ""
-      : [speler.nummer?.artist?.name, speler.nummer?.album?.name].filter(Boolean).join(" · ");
+      ? dienst
+      : [artiest, album].filter(Boolean).join(" · ");
   return <div className="thuis-sonos">
     <small className="thuis-label">SONOS / {speler.naam.toUpperCase()}</small>
     <div className="thuis-speler">
       <SonosHoes src={speler.afbeelding} />
       <span className="thuis-nummer">
-        <strong>{titel}</strong>
+        <SonosTitel titel={titel} />
         <small>{ondertitel}</small>
       </span>
       <span className="thuis-knoppen">
