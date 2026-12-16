@@ -2139,6 +2139,11 @@ button.menubalk-tab {
 .atelier-detail {padding:16px 21px 8px;border-top:1px solid var(--atelier-line)}
 .atelier-actions {max-width:840px;margin:20px auto 7px;padding:0;border:0;min-width:0;align-items:center;flex-wrap:wrap}
 .atelier-actions>* {align-self:center}
+.atelier-actions .atelier-bijlagen-fout {flex:1 0 100%;order:10;width:100%;margin:2px 0 0;text-align:center;font-size:12px;line-height:1.35;color:var(--atelier-muted)}
+.atelier-actions .atelier-acties-rechts {display:inline-flex;align-items:center;gap:6px;margin-left:auto;flex:none}
+.atelier-actions .atelier-acties-midden {display:inline-flex;align-items:center;justify-content:center;margin-left:auto;margin-right:auto;flex:none}
+.atelier-actions .atelier-acties-midden + .atelier-acties-rechts {margin-left:0}
+.atelier-actions .atelier-acties-midden .gskin2-bron {margin:0;padding:0;min-height:0;border:0;border-radius:0;background:transparent;color:var(--atelier-accent);text-decoration:underline}
 .atelier-bijlage-dialoog {
   width:min(940px,92vw);max-height:88dvh;margin:auto;padding:0;overflow:auto;
   overscroll-behavior:contain;color:var(--ink);background:var(--atelier-paper);
@@ -2973,52 +2978,78 @@ button.menubalk-tab {
   /* Eén sectie vult de hele breedte en de items stromen in twee kolommen. */
   .gskin2-klaargezet-raster--enkel .gskin2-klaargezet-sectie {grid-column:1 / -1}
   .gskin2-klaargezet-raster--enkel .gskin2-klaargezet-items {grid-template-columns:1fr 1fr;gap:12px}
-  /* OpenUI-weekstroom: focuskaart bovenaan, daaronder de week in een
-     meebewegende stroom met pijlen tussen de kaarten. */
-  .gskin2-weekstroom-kop {display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin:0 0 20px}
-  .gskin2-weekstroom-kop .gskin2-klaargezet {margin:0}
-  .gskin2-weekstroom-periode {flex:none;font-size:12px;letter-spacing:.02em;color:var(--atelier-muted);white-space:nowrap}
-  .gskin2-weekstroom-leeg {margin:0;color:var(--atelier-muted);font-size:14px}
-  .gskin2-weekstroom {position:relative;margin:0 0 18px;padding:2px 0 6px}
-  .gskin2-weekstroom-layout {position:relative;width:100%;min-height:120px}
-  .gskin2-weekstroom-pijlen {position:absolute;inset:0;z-index:0;width:100%;height:100%;overflow:visible;pointer-events:none}
-  .gskin2-stroom-pijl {fill:none;stroke:var(--atelier-accent);stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;opacity:.5;stroke-dasharray:1;stroke-dashoffset:1;animation:gskin2-stroom-pijl .65s cubic-bezier(.2,.8,.2,1) .08s forwards}
-  .gskin2-stroom-pijlkop {fill:var(--atelier-accent);opacity:.76}
-  .gskin2-stroom-stap {position:absolute;min-width:0;margin:0;z-index:1;animation:gskin2-stroom-in .4s ease both}
-  .gskin2-stroom-stap:nth-child(2) {animation-delay:.04s}
-  .gskin2-stroom-stap:nth-child(3) {animation-delay:.08s}
-  .gskin2-stroom-stap:nth-child(4) {animation-delay:.12s}
-  .gskin2-stroom-stap:nth-child(n+5) {animation-delay:.16s}
-  .gskin2-stroom-kaart {position:relative;display:flex;flex-direction:column;gap:6px;width:100%;padding:13px 15px 14px;border:1px solid var(--atelier-line);border-radius:12px;background:var(--atelier-paper);color:var(--ink);text-align:left;font-family:inherit;cursor:pointer;overflow:hidden;appearance:none;transition:transform .18s ease,border-color .18s ease,box-shadow .18s ease}
-  div.gskin2-stroom-kaart {cursor:default}
-  button.gskin2-stroom-kaart:hover {transform:translateY(-2px);border-color:color-mix(in srgb,var(--atelier-accent) 42%,var(--atelier-line));box-shadow:0 12px 24px -18px rgba(26,30,58,.48)}
-  button.gskin2-stroom-kaart:focus-visible {outline:2px solid var(--atelier-accent);outline-offset:2px}
-  .gskin2-stroom-stap:first-child .gskin2-stroom-kaart {padding:18px 20px 19px;border-color:color-mix(in srgb,var(--atelier-accent) 38%,var(--atelier-line));background:linear-gradient(140deg,color-mix(in srgb,var(--atelier-accent) 8%,var(--atelier-paper)),var(--atelier-paper) 58%);box-shadow:0 16px 38px -26px rgba(25,30,60,.46)}
-  .gskin2-stroom-kop {display:flex;align-items:center;gap:6px;flex-wrap:wrap;width:100%}
-  .gskin2-stroom-icoon {display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;background:color-mix(in srgb,var(--atelier-accent) 10%,transparent);color:var(--atelier-accent)}
-  .gskin2-stroom-badge {display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
-  .fase-moet .gskin2-stroom-badge {background:var(--danger-soft);color:var(--danger)}
-  .fase-mag .gskin2-stroom-badge {background:color-mix(in srgb,var(--atelier-accent) 12%,transparent);color:var(--atelier-accent)}
-  .fase-week .gskin2-stroom-badge {background:color-mix(in srgb,var(--atelier-muted) 12%,transparent);color:var(--atelier-muted)}
-  .gskin2-stroom-soort {font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--atelier-muted)}
-  .gskin2-stroom-test {padding:1px 6px;border:1px dashed color-mix(in srgb,var(--atelier-muted) 55%,transparent);border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--atelier-muted)}
-  .gskin2-stroom-nummer {margin-left:auto;font:italic 13px/1 Georgia,serif;color:color-mix(in srgb,var(--atelier-muted) 65%,transparent)}
-  .gskin2-stroom-titel {font:normal 17px/1.22 Georgia,serif;letter-spacing:-.02em;color:var(--ink);overflow-wrap:anywhere}
-  .gskin2-stroom-stap:first-child .gskin2-stroom-titel {font-size:21px}
-  .gskin2-stroom-detail {font-size:12px;line-height:1.35;color:var(--atelier-muted);overflow-wrap:anywhere}
-  .gskin2-stroom-voet {display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:24px;margin-top:auto;padding-top:4px}
-  .gskin2-stroom-bedrag {font-size:13px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
-  .gskin2-stroom-termijn {margin-left:auto;padding:3px 8px;border-radius:999px;background:color-mix(in srgb,var(--atelier-muted) 9%,transparent);font-size:11px;font-weight:650;color:var(--atelier-muted);white-space:nowrap}
-  .gskin2-stroom-stap.is-dringend .gskin2-stroom-termijn {background:var(--danger-soft);color:var(--danger)}
-  .gskin2-weekstroom-testdetail {padding:24px;color:var(--ink);font-size:14px;line-height:1.5}
-  .gskin2-weekstroom-testdetail small {font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--atelier-muted)}
-  .gskin2-weekstroom-testdetail h3 {margin:7px 0 8px;font:italic 26px/1.15 Georgia,serif;color:var(--atelier-accent)}
-  .gskin2-weekstroom-testdetail strong {display:block;margin:10px 0;font-size:18px}
-  @keyframes gskin2-stroom-in {from {opacity:0} to {opacity:1}}
-  @keyframes gskin2-stroom-pijl {to {stroke-dashoffset:0}}
+  /* OpenUI-focusdashboard: één heldere focuskaart met daaronder een
+     rustige tijdlijnrail zonder losse kaarten of kruisende pijlen. */
+  .gskin2-focusdashboard-kop {display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin:0 0 18px}
+  .gskin2-focusdashboard-kop .gskin2-klaargezet {margin:0}
+  .gskin2-focusdashboard-periode {flex:none;font-size:12px;letter-spacing:.02em;color:var(--atelier-muted);white-space:nowrap}
+  .gskin2-focusdashboard-leeg {margin:0;color:var(--atelier-muted);font-size:14px}
+  .gskin2-focusdashboard {position:relative;margin:0 0 22px;padding:4px 0 2px}
+  .gskin2-focus-hero {position:relative;max-width:580px;margin:0 auto 24px;padding:8px 0 0;isolation:isolate}
+  .gskin2-focus-hero::before,.gskin2-focus-hero::after {content:"";position:absolute;left:50%;top:13px;width:88%;height:100%;border:1px solid color-mix(in srgb,var(--atelier-accent) 16%,var(--atelier-line));border-radius:18px;background:var(--atelier-paper);opacity:.62;transform-origin:center;pointer-events:none;z-index:-1}
+  .gskin2-focus-hero::before {transform:translateX(-50%) rotate(-2.2deg)}
+  .gskin2-focus-hero::after {top:9px;width:94%;opacity:.38;transform:translateX(-50%) rotate(1.6deg)}
+  .gskin2-focus-kaart {position:relative;display:flex;flex-direction:column;gap:9px;width:100%;padding:22px 24px 20px;border:1px solid color-mix(in srgb,var(--atelier-accent) 36%,var(--atelier-line));border-radius:18px;background:linear-gradient(145deg,color-mix(in srgb,var(--atelier-accent) 11%,var(--atelier-paper)),var(--atelier-paper) 56%,color-mix(in srgb,var(--atelier-accent) 4%,var(--atelier-paper)));color:var(--ink);text-align:left;font-family:inherit;cursor:pointer;overflow:hidden;appearance:none;box-shadow:0 22px 44px -30px rgba(25,30,60,.5),0 2px 6px rgba(25,30,60,.05);transition:transform .2s ease,box-shadow .2s ease,border-color .2s ease}
+  .gskin2-focus-kaart:hover {transform:translateY(-2px);border-color:color-mix(in srgb,var(--atelier-accent) 58%,var(--atelier-line));box-shadow:0 26px 50px -30px rgba(25,30,60,.58),0 3px 8px rgba(25,30,60,.07)}
+  .gskin2-focus-kaart:focus-visible {outline:2px solid var(--atelier-accent);outline-offset:3px}
+  .gskin2-focus-glow {position:absolute;right:-70px;top:-90px;width:240px;height:240px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--atelier-accent) 20%,transparent),transparent 68%);pointer-events:none;z-index:0}
+  .gskin2-focus-kaart > * {position:relative;z-index:1}
+  .gskin2-focus-kop {display:flex;align-items:center;gap:7px;flex-wrap:wrap;width:100%}
+  .gskin2-focus-icoon {display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:color-mix(in srgb,var(--atelier-accent) 12%,var(--atelier-paper));color:var(--atelier-accent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--atelier-accent) 22%,transparent)}
+  .gskin2-focus-nu {display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:999px;background:var(--ink);color:var(--atelier-paper);font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
+  .gskin2-focus-puls {width:5px;height:5px;border-radius:50%;background:var(--dot-orange);box-shadow:0 0 0 3px color-mix(in srgb,var(--dot-orange) 25%,transparent)}
+  .gskin2-focus-badge {display:inline-flex;align-items:center;padding:3px 8px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+  .fase-moet .gskin2-focus-badge {background:var(--danger-soft);color:var(--danger)}
+  .fase-mag .gskin2-focus-badge {background:color-mix(in srgb,var(--atelier-accent) 12%,transparent);color:var(--atelier-accent)}
+  .gskin2-focus-soort {font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--atelier-muted)}
+  .gskin2-focus-test {padding:1px 6px;border:1px dashed color-mix(in srgb,var(--atelier-muted) 55%,transparent);border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--atelier-muted)}
+  .gskin2-focus-nummer {margin-left:auto;font:italic 16px/1 Georgia,serif;color:color-mix(in srgb,var(--atelier-muted) 62%,transparent)}
+  .gskin2-focus-titel {font:normal 28px/1.15 Georgia,serif;letter-spacing:-.035em;color:var(--ink);overflow-wrap:anywhere;text-wrap:balance}
+  .gskin2-focus-detail {font-size:13px;line-height:1.45;color:var(--atelier-muted);overflow-wrap:anywhere}
+  .gskin2-focus-voet {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px;padding-top:13px;border-top:1px solid color-mix(in srgb,var(--atelier-line) 72%,transparent)}
+  .gskin2-focus-bedrag {font-size:20px;font-weight:700;letter-spacing:-.01em;color:var(--ink);font-variant-numeric:tabular-nums}
+  .gskin2-focus-termijn {margin-left:auto;padding:5px 10px;border-radius:999px;background:color-mix(in srgb,var(--atelier-muted) 9%,transparent);font-size:11px;font-weight:700;color:var(--atelier-muted);white-space:nowrap}
+  .gskin2-focus-hero.is-dringend .gskin2-focus-termijn {background:var(--danger-soft);color:var(--danger)}
+  .gskin2-focus-volgend {max-width:580px;margin:0 auto;animation:gskin2-focus-in .35s ease both}
+  .gskin2-focus-volgend-kop {display:flex;align-items:center;gap:9px;margin:0 0 11px;padding:0 4px}
+  .gskin2-focus-volgend-titel {font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--atelier-muted)}
+  .gskin2-focus-volgend-kop small {font-size:11px;color:color-mix(in srgb,var(--atelier-muted) 78%,transparent)}
+  .gskin2-focus-schakel {margin-left:auto;display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border:0;border-radius:999px;background:transparent;color:var(--atelier-accent);font:600 11px/1.2 inherit;cursor:pointer}
+  .gskin2-focus-schakel:hover {background:color-mix(in srgb,var(--atelier-accent) 10%,transparent)}
+  .gskin2-focus-rail {position:relative;display:flex;flex-direction:column;gap:8px;margin:0;padding:0;list-style:none}
+  .gskin2-focus-rail::before {content:"";position:absolute;left:18px;top:22px;bottom:22px;width:1px;background:linear-gradient(to bottom,color-mix(in srgb,var(--atelier-accent) 42%,var(--atelier-line)),color-mix(in srgb,var(--atelier-line) 62%,transparent));pointer-events:none}
+  .gskin2-focus-stap {position:relative;z-index:1;margin:0;animation:gskin2-focus-in .32s ease both}
+  .gskin2-focus-stap:nth-child(2) {animation-delay:.04s}
+  .gskin2-focus-stap:nth-child(3) {animation-delay:.08s}
+  .gskin2-focus-stap:nth-child(n+4) {animation-delay:.12s}
+  .gskin2-focus-rij {display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:12px;width:100%;padding:11px 14px 11px 0;border:1px solid transparent;border-radius:14px;background:transparent;color:var(--ink);text-align:left;font-family:inherit;cursor:pointer;appearance:none;transition:background .16s ease,border-color .16s ease,transform .16s ease}
+  .gskin2-focus-rij:hover {background:color-mix(in srgb,var(--atelier-paper) 82%,transparent);border-color:color-mix(in srgb,var(--atelier-accent) 24%,var(--atelier-line));transform:translateX(2px)}
+  .gskin2-focus-rij:focus-visible {outline:2px solid var(--atelier-accent);outline-offset:1px}
+  .gskin2-focus-stip {display:grid;place-items:center;width:36px;height:36px;border-radius:50%;border:1px solid color-mix(in srgb,var(--atelier-accent) 26%,var(--atelier-line));background:var(--atelier-paper);color:var(--atelier-accent);box-shadow:0 0 0 4px var(--page)}
+  .gskin2-focus-stap.is-dringend .gskin2-focus-stip {border-color:color-mix(in srgb,var(--danger) 38%,var(--atelier-line));color:var(--danger)}
+  .gskin2-focus-rij-inhoud {display:grid;gap:3px;min-width:0}
+  .gskin2-focus-rij-kop {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .gskin2-focus-rij-nummer {font:italic 12px/1 Georgia,serif;color:color-mix(in srgb,var(--atelier-muted) 55%,transparent)}
+  .gskin2-focus-rij-titel {font:normal 16px/1.25 Georgia,serif;letter-spacing:-.015em;color:var(--ink);overflow-wrap:anywhere}
+  .gskin2-focus-rij-detail {font-size:11.5px;line-height:1.35;color:var(--atelier-muted);overflow-wrap:anywhere}
+  .gskin2-focus-rij-rechts {display:flex;flex-direction:column;align-items:flex-end;gap:4px;text-align:right;white-space:nowrap}
+  .gskin2-focus-rij-bedrag {font-size:13px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+  .gskin2-focus-rij-termijn {font-size:11px;font-weight:650;color:var(--atelier-muted)}
+  .gskin2-focus-stap.is-dringend .gskin2-focus-rij-termijn {color:var(--danger)}
+  .gskin2-focus-testdetail {padding:24px;color:var(--ink);font-size:14px;line-height:1.5}
+  .gskin2-focus-testdetail small {font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--atelier-muted)}
+  .gskin2-focus-testdetail h3 {margin:7px 0 8px;font:italic 26px/1.15 Georgia,serif;color:var(--atelier-accent)}
+  .gskin2-focus-testdetail strong {display:block;margin:10px 0;font-size:18px}
+  @keyframes gskin2-focus-in {from {opacity:0;transform:translateY(6px)} to {opacity:1;transform:none}}
+  @media (max-width:520px) {
+    .gskin2-focus-kaart {padding:18px 18px 16px}
+    .gskin2-focus-titel {font-size:24px}
+    .gskin2-focus-rij {grid-template-columns:auto minmax(0,1fr)}
+    .gskin2-focus-rij-rechts {grid-column:2;flex-direction:row;align-items:center;gap:8px;justify-content:flex-start;text-align:left;white-space:normal;padding-bottom:2px}
+  }
   @media (prefers-reduced-motion:reduce) {
-    .gskin2-stroom-stap,.gskin2-stroom-pijl {animation:none}
-    .gskin2-stroom-pijl {stroke-dashoffset:0}
+    .gskin2-focus-volgend,.gskin2-focus-stap {animation:none}
+    .gskin2-focus-kaart,.gskin2-focus-rij {transition:none}
   }
   /* Lijnenspel (statisch) als voetje op alle mailkaarten (Nieuws/Overig/Bewaard/Klaargezet), niet op media (FeedKaart). */
   .gskin2-mailkaart {position:relative;isolation:isolate;overflow:clip}

@@ -797,7 +797,6 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
                   verouderd={vooruitblikVerouderd}
                   items={inbox.items}
                   klok={klok}
-                  taken={dashboardTaken ?? []}
                 />
                 </div>
                 <KomendeActies klok={klok} mailOpen={mailOpen}/>

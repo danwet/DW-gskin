@@ -2,7 +2,7 @@
   "name": "brief",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "NODE_OPTIONS=--max-old-space-size=6144 next dev",
     "build": "next build",
     "start": "next start",
     "desktop:frontend": "vite build --config desktop/vite.config.ts",

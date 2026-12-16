@@ -612,7 +612,8 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
       const y=Math.max(r.top,boven);
       const breedte=Math.min(r.right,rechts)-x;
       const hoogte=Math.min(r.bottom,onder)-y;
-      const zichtbaar=kaartOpen && r.width>1 && r.height>1 && breedte>0.5 && hoogte>0.5;
+      const kolomVerborgen=getComputedStyle(el).visibility==="hidden";
+      const zichtbaar=!kolomVerborgen && kaartOpen && r.width>1 && r.height>1 && breedte>0.5 && hoogte>0.5;
       void fetch("/native/youtube-speler/positie",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({
           x:zichtbaar?x:r.left, y:zichtbaar?y:r.top,

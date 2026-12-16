@@ -34,9 +34,7 @@ import {
   type Aandachtspunt,
 } from "@/lib/agent/vooruitzicht";
 import { focusTabFor } from "@/lib/agent/focus-tab";
-import type { CalendarEvent } from "@/lib/types";
-import { GskinWeekstroom, type WeekstroomItem } from "./GskinWeekstroom";
-import { weekstroomTestitems } from "@/lib/weekstroom-testdata";
+import { GskinFocusdashboard, type FocusActie } from "./GskinFocusdashboard";
 import { modelInvoer, vraagLokaalMetStatus, engines, type Engine, type LokaalAntwoord } from "@/lib/agent/lokaal-vooruitzicht";
 import type { Voorkeurenprofiel } from "@/lib/agent/mail-voorkeur";
 import type { MailAssessment } from "@/lib/agent/types";
@@ -397,13 +395,6 @@ function voegDagenToe(dag: string, aantal: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function weekDagLabel(dag: string, vandaag: string): string {
-  if (dag === vandaag) return "Vandaag";
-  if (dag === voegDagenToe(vandaag, 1)) return "Morgen";
-  const d = new Date(dag + "T12:00:00Z");
-  return d.toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
-}
-
 function weekPeriodeLabel(dag: string): string {
   const a = new Date(dag + "T12:00:00Z");
   const b = new Date(a.getTime() + 6 * 86_400_000);
@@ -413,7 +404,7 @@ function weekPeriodeLabel(dag: string): string {
     : `${fmt.format(a)} – ${fmt.format(b)}`;
 }
 
-export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, error, verouderd, items, klok, taken = [] }: {
+export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, error, verouderd, items, klok }: {
   punten: Aandachtspunt[];
   plan: ReturnType<typeof dagBriefing>;
   dashboard: ReturnType<typeof dagContext>;
@@ -423,36 +414,11 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
   verouderd: boolean;
   items: MailAssessment[];
   klok: number;
-  taken?: Task[];
 }) {
-  const { account, brief } = useApp();
+  const { account } = useApp();
   const documentvel = useGskinDocumentvel();
-  const [weekAfspraken, zetWeekAfspraken] = useState<{
-    events: (CalendarEvent & { datum: string })[];
-    geladen: boolean;
-    fout: boolean;
-  }>({ events: [], geladen: false, fout: false });
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const tijdzone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Amsterdam";
-    fetch(`/api/calendar/week?timeZone=${encodeURIComponent(tijdzone)}`, { signal: controller.signal, cache: "no-store" })
-      .then(r => r.ok ? r.json() : null)
-      .then(data => {
-        if (controller.signal.aborted) return;
-        if (Array.isArray(data?.events)) {
-          zetWeekAfspraken({ events: data.events as (CalendarEvent & { datum: string })[], geladen: true, fout: Boolean(data.error) });
-        } else {
-          zetWeekAfspraken({ events: [], geladen: true, fout: true });
-        }
-      })
-      .catch(() => { if (!controller.signal.aborted) zetWeekAfspraken({ events: [], geladen: true, fout: true }); });
-    return () => controller.abort();
-  }, []);
-
-  const testItems = useMemo(() => weekstroomTestitems(dashboard.dag), [dashboard.dag]);
-  const weekItems = useMemo(() => {
-    const maakStap = (punt: Aandachtspunt, fase: "moet" | "mag"): WeekstroomItem => {
+  const acties = useMemo(() => {
+    const maakStap = (punt: Aandachtspunt, fase: "moet" | "mag"): FocusActie => {
       const item = punt.item;
       const factuur = item.invoice;
       const termijn = punt.termijn ?? factuur?.dueDate ?? item.deadline ?? "";
@@ -475,7 +441,6 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
         termijn: termijn ? deadlineLabel(termijn) : fase === "moet" ? "Nu" : "Deze week",
         dringend: fase === "moet",
         test: false,
-        koppelbaar: true,
       };
     };
     const eindDag = voegDagenToe(dashboard.dag, 6);
@@ -499,7 +464,7 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
     const datumVanPunt = (punt: Aandachtspunt) => punt.termijn ?? punt.item.invoice?.dueDate ?? punt.item.deadline ?? "";
     const soortOrde = (item: MailAssessment, soort: string) =>
       item.invoice || soort === "Betaling" ? 0 : soort === "E-mail" ? 1 : 2;
-    const alle: { sort: number; tie: number; item: WeekstroomItem }[] = [];
+    const alle: { sort: number; tie: number; item: FocusActie }[] = [];
     const voegPuntToe = (punt: Aandachtspunt, fase: "moet" | "mag") => {
       const { dag: ruweDag, tijd } = dagEnTijd(datumVanPunt(punt));
       const dag = ruweDag || dashboard.dag;
@@ -522,93 +487,17 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
       const dag = dagEnTijd(datumVanPunt(punt)).dag;
       if (!dag || dag <= eindDag) voegPuntToe(punt, "moet");
     }
-    for (const punt of magPunten.slice(0, 4)) voegPuntToe(punt, "mag");
-
-    for (const taak of taken) {
-      if (taak.completed || !taak.dueDate || taak.dueDate < dashboard.dag || taak.dueDate > eindDag) continue;
-      alle.push({
-        sort: momentVoor(taak.dueDate, taak.dueTime ?? "23:59"),
-        tie: 30,
-        item: {
-          sleutel: `taak:${taak.id}`,
-          fase: "week",
-          soort: "Taak",
-          icoon: "taak",
-          titel: taak.title,
-          detail: taak.listName && taak.listName !== "Mijn taken" ? taak.listName : "",
-          bedrag: "",
-          termijn: `${weekDagLabel(taak.dueDate, dashboard.dag)}${taak.dueTime ? " · " + taak.dueTime : ""}`,
-          dringend: false,
-          test: false,
-          koppelbaar: false,
-        },
-      });
-    }
-    const agenda = weekAfspraken.geladen && !weekAfspraken.fout && weekAfspraken.events.length
-      ? weekAfspraken.events
-      : [
-          ...brief.events.map(event => ({ ...event, datum: dashboard.dag })),
-          ...(brief.tomorrowEvents ?? []).map(event => ({ ...event, datum: voegDagenToe(dashboard.dag, 1) })),
-        ];
-    for (const event of agenda) {
-      if (event.datum < dashboard.dag || event.datum > eindDag) continue;
-      const tijd = event.allDay ? "" : `${String(event.hour).padStart(2, "0")}:${String(event.minute).padStart(2, "0")}`;
-      alle.push({
-        sort: momentVoor(event.datum, tijd || "00:00"),
-        tie: 31,
-        item: {
-          sleutel: `agenda:${event.id}:${event.datum}`,
-          fase: "week",
-          soort: "Afspraak",
-          icoon: "agenda",
-          titel: event.title,
-          detail: event.location || event.detail || "",
-          bedrag: "",
-          termijn: `${weekDagLabel(event.datum, dashboard.dag)}${tijd ? " · " + tijd : ""}`,
-          dringend: false,
-          test: false,
-          koppelbaar: false,
-        },
-      });
-    }
-    for (const item of testItems) {
-      const dag = item.datum ?? dashboard.dag;
-      if (dag < dashboard.dag || dag > eindDag) continue;
-      const tijd = item.tijd ?? "23:59";
-      alle.push({
-        sort: momentVoor(dag, tijd),
-        tie: (item.fase === "moet" ? 0 : item.fase === "mag" ? 10 : 20) +
-          (item.icoon === "factuur" ? 0 : item.icoon === "mail" ? 1 : 2),
-        item,
-      });
-    }
+    for (const punt of magPunten.slice(0, 6)) voegPuntToe(punt, "mag");
     alle.sort((a, b) => a.sort - b.sort || a.tie - b.tie);
     return alle.map(entry => entry.item);
-  }, [punten, items, profiel, klok, taken, dashboard.dag, weekAfspraken, testItems, brief.events, brief.tomorrowEvents]);
+  }, [punten, items, profiel, klok, dashboard.dag]);
 
-  function openWeekstroom(sleutel: string, event: React.MouseEvent<HTMLElement>) {
+  function openWeekstroom(sleutel: string, event: React.MouseEvent<HTMLElement> | null) {
     if (!documentvel) return;
-    if (sleutel.startsWith("test:")) {
-      const test = testItems.find(item => item.sleutel === sleutel);
-      if (!test) return;
-      documentvel.open(event, {
-        sleutel: `weekstroom:${sleutel}`,
-        titel: test.titel,
-        inhoud: <div className="gskin2-weekstroom-testdetail">
-          <small>Fictief testitem</small>
-          <h3>{test.titel}</h3>
-          <p>{test.detail}</p>
-          {test.bedrag && <strong>{test.bedrag}</strong>}
-          <p>{test.termijn}</p>
-          <p>Dit is een tijdelijk testitem voor het ontwerpen van de weekstroom.</p>
-        </div>,
-      });
-      return;
-    }
     if (sleutel.startsWith("mail:")) {
       const id = sleutel.slice(5);
       const item = items.find(mail => mail.conversationId === id);
-      if (!item) return;
+      if (!item || !event) return;
       documentvel.open(event, {
         sleutel: `klaargezet:${id}`,
         titel: atelierActietitel(item),
@@ -617,20 +506,20 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
     }
   }
 
-  const heeftWeek = weekItems.length > 0;
+  const heeftActies = acties.length > 0;
   return <>
     {loading && !plan ? <p role="status">Vooruitblik laden…</p> : error ? (
       <p role="status">De inbox is niet beschikbaar. Daardoor kan Gskin geen actuele vooruitblik tonen.</p>
     ) : <>
       {verouderd && <p role="status" className="gskin2-melding">De laatste mailgegevens zijn mogelijk verouderd.</p>}
       {account?.email && <BriefBubble key={account.email} account={account.email} dashboard={dashboard} punten={punten} klok={klok} />}
-      {heeftWeek && <div className="gskin2-weekstroom-kop">
+      {heeftActies && <div className="gskin2-focusdashboard-kop">
         <h2 className="gskin2-klaargezet">Klaar<span className="gskin2-klaargezet-woord">gezet.</span></h2>
-        <span className="gskin2-weekstroom-periode">{weekPeriodeLabel(dashboard.dag)}</span>
+        <span className="gskin2-focusdashboard-periode">{weekPeriodeLabel(dashboard.dag)}</span>
       </div>}
-      {heeftWeek
-        ? <GskinWeekstroom items={weekItems} onOpen={openWeekstroom} />
-        : <p className="gskin2-weekstroom-leeg">Geen open acties voor deze week.</p>}
+      {heeftActies
+        ? <GskinFocusdashboard items={acties} onOpen={openWeekstroom} />
+        : <p className="gskin2-focusdashboard-leeg">Niets vraagt nu je aandacht.</p>}
     </>}
   </>;
 }

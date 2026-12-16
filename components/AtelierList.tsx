@@ -238,20 +238,22 @@ export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,do
       {bijlagenBekijken && bijlagen.map(p=>
         <button key={`${p.messageId ?? id}:${p.part}`} type="button" title={p.name} aria-label={`Bekijk bijlage: ${p.name}`}
           aria-haspopup="dialog" onClick={()=>zetBijlage(p)}>{bijlagen.length === 1 ? "Bekijk bijlage" : `Bekijk ${p.name}`}</button>)}
-      {bijlagenBekijken && bijlagenFout && <p role="status">Bijlagen konden niet worden opgehaald.</p>}
-      <button onClick={()=>change("Snooze tot morgen",{snoozedUntil:snoozeUntil("1 day"),snoozedTier:snoozeTierVoor(item)})}>Snooze</button>
-      <button onClick={()=>void bewaarOptimistisch()}>{item.savedAt ? "Terugzetten" : "Bewaren"}</button>
+      {bijlagenBekijken && bijlagenFout && <p role="status" className="atelier-bijlagen-fout">Bijlagen konden niet worden opgehaald.</p>}
       {!bijlagenBekijken && bijlagen.map(p=><a key={p.part} download={p.name} href={partUrl(id,p.part)}>Download {p.name}</a>)}
       {item.scanFilePath && <a download={item.scanFileName} href={`/api/scan/${encodeURIComponent(item.conversationId)}/file`}>Download</a>}
+      {inline && item.mailbox === "gmail" && <span className="atelier-acties-midden">
+        <a className="gskin2-bron" target="_blank" rel="noopener noreferrer"
+          href={"https://mail.google.com/mail/#all/" + encodeURIComponent(item.conversationId)}>Originele e-mail ↗</a>
+      </span>}
+      <span className="atelier-acties-rechts">
+        <button onClick={()=>change("Snooze tot morgen",{snoozedUntil:snoozeUntil("1 day"),snoozedTier:snoozeTierVoor(item)})}>Snooze</button>
+        <button onClick={()=>void bewaarOptimistisch()}>{item.savedAt ? "Terugzetten" : "Bewaren"}</button>
+      </span>
     </>}</fieldset>{error && <p role="alert">{error}</p>}</>;
   const concept = heeftAntwoordconcept(item)
     ? <ConceptVak item={item} onUpdate={onUpdate}/>
     : undefined;
-  const bediening = <>
-    {actions}
-    {inline && item.mailbox === "gmail" && <a className="gskin2-bron" target="_blank" rel="noopener noreferrer"
-      href={"https://mail.google.com/mail/#all/" + encodeURIComponent(item.conversationId)}>Originele e-mail ↗</a>}
-  </>;
+  const bediening = <>{actions}</>;
   const acties = documentvel
     ? (actiesDoel ? createPortal(<footer className="gskin2-document-acties">{bediening}</footer>, actiesDoel) : null)
     : bediening;
