@@ -99,7 +99,7 @@ export function ThuisPaneel() {
     <div className="thuis-scenes" role="group" aria-label="Lichtscène">
       {SCENES.map((optie) => (
         <button key={optie.id} type="button" aria-pressed={scene === optie.id}
-          className={"thuis-scene-knop" + (scene === optie.id ? " is-aan" : "")}
+          className={"thuis-scene-knop" + (optie.id === "uit" ? " thuis-scene-uit" : "") + (scene === optie.id ? " is-aan" : "")}
           onClick={() => kiesScene(optie.id, optie.dim)}>
           <span className="thuis-dot" style={{ background: optie.stip }} aria-hidden />
           {optie.naam}

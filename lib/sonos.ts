@@ -16,7 +16,7 @@ const favorietSchema = z.object({
   id: z.string().min(1).max(36), naam: z.string().min(1).max(100),
   dienst: z.string().max(100).optional(), afbeelding: z.string().max(1200).optional(),
 });
-export const sonosKeuze = z.object({ huis: id, speakers: speakerIds, favorieten: z.array(favorietSchema).max(3).optional() });
+export const sonosKeuze = z.object({ huis: id, speakers: speakerIds, favorieten: z.array(favorietSchema).optional() });
 export const sonosActie = z.discriminatedUnion("actie", [
   z.object({ actie: z.literal("groepeer"), keuze: sonosKeuze }),
   z.object({ actie: z.enum(["play", "pause", "skipToNextTrack"]) }),
@@ -153,7 +153,7 @@ function leesMetadata(metadata: z.infer<typeof metadataSchema> | null) {
     artist: artiest ? { name: artiest } : undefined,
     album: album ? { name: album } : undefined,
   } : undefined;
-  return { nummer, zender, dienst, trackAfbeelding: naam ? trackAfbeelding : undefined, zenderAfbeelding, dienstAfbeelding };
+  return { nummer, zender, containerNaam, dienst, trackAfbeelding: naam ? trackAfbeelding : undefined, zenderAfbeelding, dienstAfbeelding };
 }
 
 type AlbumcoverResultaat = { url?: string; tot: number };
@@ -430,6 +430,30 @@ async function favorietenVoor(token: string, huis: string): Promise<{ lijst: Son
   }
 }
 
+function normaliseerFavorietNaam(tekst: string) {
+  return tekst.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+export function vindActieveFavoriet(favorieten: SonosFavoriet[], kandidaten: (string | undefined | null)[]): string | undefined {
+  const genormaliseerd = kandidaten.map(tekst => normaliseerFavorietNaam(tekst ?? "")).filter(Boolean);
+  if (!genormaliseerd.length) return undefined;
+  const namen = favorieten.map(favoriet => ({ favoriet, naam: normaliseerFavorietNaam(favoriet.naam) })).filter(item => item.naam);
+  const exact = namen.find(({ naam }) => genormaliseerd.some(kandidaat => kandidaat === naam));
+  if (exact) return exact.favoriet.id;
+  const gedeeltelijk = namen.find(({ naam }) => naam.length >= 5 &&
+    genormaliseerd.some(kandidaat => kandidaat.includes(naam) || naam.includes(kandidaat)));
+  return gedeeltelijk?.favoriet.id;
+}
+
+function metTijdslimiet<T>(belofte: Promise<T>, ms: number, terug: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    belofte.catch(() => terug),
+    new Promise<T>(resolve => { timer = setTimeout(() => resolve(terug), ms); }),
+  ]).finally(() => { if (timer) clearTimeout(timer); });
+}
+
 export async function sonosStatus(id: string, speakers: boolean, huisQuery?: string | null) {
   const configured = !!sonosConfig();
   const token = configured ? await toegang(id) : null;
@@ -459,7 +483,7 @@ export async function sonosStatus(id: string, speakers: boolean, huisQuery?: str
     control(token, pad + "/playback").then(data => playbackSchema.parse(data)),
     control(token, pad + "/playbackMetadata").then(data => metadataSchema.parse(data)).catch(() => null),
   ]);
-  const { nummer, zender, dienst, trackAfbeelding, zenderAfbeelding, dienstAfbeelding } = leesMetadata(metadata);
+  const { nummer, zender, containerNaam, dienst, trackAfbeelding, zenderAfbeelding, dienstAfbeelding } = leesMetadata(metadata);
   let favorieten = keuze.favorieten ?? [];
   let favorietAfbeelding = zender ? favorieten.find(favoriet =>
     favoriet.naam.trim().toLowerCase() === zender.trim().toLowerCase())?.afbeelding : undefined;
@@ -484,12 +508,10 @@ export async function sonosStatus(id: string, speakers: boolean, huisQuery?: str
   let afbeelding = zenderAfbeeldingTotaal;
   if (nummer?.name) {
     afbeelding = trackAfbeelding ??
-      await zoekAlbumcover(nummer.artist?.name ?? "", nummer.name).catch(() => undefined) ??
+      await metTijdslimiet(zoekAlbumcover(nummer.artist?.name ?? "", nummer.name), 2500, undefined) ??
       zenderAfbeeldingTotaal;
   }
-  const actieveFavoriet = zender
-    ? favorieten.find(favoriet => favoriet.naam.trim().toLowerCase() === zender.trim().toLowerCase())?.id
-    : undefined;
+  const actieveFavoriet = vindActieveFavoriet(favorieten, [zender, containerNaam]);
   return { configured, verbonden: true, speler: { naam: groep.name, ...volume,
     speelt: (afspelen.playbackState ?? groep.playbackState) === "PLAYBACK_STATE_PLAYING",
     positie: afspelen.positionMillis, nummer, zender, dienst,

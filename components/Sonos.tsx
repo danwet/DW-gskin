@@ -76,7 +76,7 @@ export function SonosInstellingen() {
     if (!keuze) return;
     const huidig = geldigeFavorieten;
     const volgende = aan
-      ? (huidig.some(item => item.id === favoriet.id) || huidig.length >= 3 ? huidig : [...huidig, { id: favoriet.id, naam: favoriet.naam, dienst: favoriet.dienst, afbeelding: favoriet.afbeelding }])
+      ? (huidig.some(item => item.id === favoriet.id) ? huidig : [...huidig, { id: favoriet.id, naam: favoriet.naam, dienst: favoriet.dienst, afbeelding: favoriet.afbeelding }])
       : huidig.filter(item => item.id !== favoriet.id);
     zetKeuze({ ...keuze, favorieten: volgende });
   }
@@ -130,7 +130,7 @@ export function SonosInstellingen() {
       </fieldset>
       {status?.favorietenLijst !== undefined && (
         <fieldset disabled={bezig} className="space-y-2">
-          <legend className="text-[13px]">Kies maximaal drie favorieten voor Thuis</legend>
+          <legend className="text-[13px]">Kies favorieten voor Thuis</legend>
           {status.favorietenFout ? (
             <p role="status" className="text-[12px] text-[var(--muted)]">{status.favorietenFout}</p>
           ) : status.favorietenLijst.length === 0 ? (
@@ -141,7 +141,6 @@ export function SonosInstellingen() {
                 const gekozen = geldigeFavorieten.some(item => item.id === favoriet.id);
                 return <label key={favoriet.id} className="flex items-center gap-2 text-[13px]">
                   <input type="checkbox" checked={gekozen}
-                    disabled={!gekozen && geldigeFavorieten.length >= 3}
                     onChange={event => wisselFavoriet(favoriet, event.target.checked)} />
                   {favoriet.naam}{favoriet.dienst ? ` · ${favoriet.dienst}` : ""}
                 </label>;
@@ -362,6 +361,10 @@ export function SonosSpeler() {
     : speler.zender
       ? dienst
       : [artiest, album].filter(Boolean).join(" · ");
+  const actieveNamen = [speler.zender, speler.nummer?.name]
+    .map(naam => naam?.trim().toLowerCase() ?? "").filter(Boolean);
+  const actiefFavoriet = speler.actieveFavoriet ?? speler.favorieten?.find(favoriet =>
+    actieveNamen.includes(favoriet.naam.trim().toLowerCase()))?.id;
   return <div className="thuis-sonos">
     <small className="thuis-label">SONOS / {speler.naam.toUpperCase()}</small>
     <div className="thuis-speler">
@@ -402,7 +405,7 @@ export function SonosSpeler() {
       <small>{volume ?? speler.volume}%</small>
     </div>
     {!!speler.favorieten?.length && (
-      <SonosFavorieten favorieten={speler.favorieten} actiefId={speler.actieveFavoriet} busy={busy}
+      <SonosFavorieten favorieten={speler.favorieten} actiefId={actiefFavoriet} busy={busy}
         onKies={favoriet => stuur({ actie: "favoriet", favoriteId: favoriet.id })} />
     )}
     {melding && <p role="status" className="text-[12px] text-[var(--muted)]">{melding}</p>}
