@@ -29,6 +29,7 @@ import type { Kijkmodus } from "@/lib/youtube-leren";
 import { zetYoutubeLive } from "@/lib/youtube-live";
 
 type NieuwsModus = "persoonlijk" | "x" | "replies" | "dm";
+type DeclarerenModus = "declaraties" | "zorg";
 import {
   betaalGroepen, datumVooruitzicht, sectieNamen,
   type Aandachtspunt,
@@ -657,6 +658,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
     window.addEventListener("gskin2:video-popout-status", status);
     return () => window.removeEventListener("gskin2:video-popout-status", status);
   }, [macApp]);
+  const [declarerenModus, zetDeclarerenModus] = useState<DeclarerenModus>("zorg");
   const [nieuwsBezocht, zetNieuwsBezocht] = useState(false);
   const [nieuwsOpen, zetNieuwsOpen] = useState<string | null>(null);
   const [nieuwsModus, zetNieuwsModus] = useState<NieuwsModus>(() => {
@@ -701,6 +703,11 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
     zetBezochtNieuws(vorig => vorig.has(nieuw) ? vorig : new Set([...vorig, nieuw]));
     try { localStorage.setItem("gskin2-nieuws-modus", nieuw); } catch {}
     zetNieuwsModus(nieuw);
+  }
+  function kiesDeclarerenModus(nieuw: DeclarerenModus) {
+    if (nieuw === declarerenModus) return;
+    bewaarScroll();
+    zetDeclarerenModus(nieuw);
   }
   useEffect(() => {
     const naarMedia = () => { if (tab !== "Media") kiesTab("Media"); };
@@ -759,7 +766,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
   const modiRef = useRef<HTMLDivElement>(null);
   const inhoudRef = useRef<HTMLDivElement>(null);
   const scrollPosities = useRef(new Map<string, number>());
-  const scrollSleutel = () => tab === "Media" ? `Media:${modus}` : tab === "Nieuws" ? `Nieuws:${nieuwsModus}` : tab;
+  const scrollSleutel = () => tab === "Media" ? `Media:${modus}` : tab === "Nieuws" ? `Nieuws:${nieuwsModus}` : tab === "Declareren" ? `Declareren:${declarerenModus}` : tab;
   function bewaarScroll() {
     const el = inhoudRef.current;
     if (!el) return;
@@ -774,14 +781,15 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
       if (inhoudRef.current) inhoudRef.current.scrollTop = doel;
     });
     return () => cancelAnimationFrame(raf);
-  }, [tab, modus, nieuwsModus]);
+  }, [tab, modus, nieuwsModus, declarerenModus]);
   useLayoutEffect(() => {
-    if (tab !== "Media" && tab !== "Nieuws") return;
+    if (tab !== "Media" && tab !== "Nieuws" && tab !== "Declareren") return;
     const modi = modiRef.current;
     const nav = navRef.current;
     if (!modi || !nav) return;
     const pasAan = () => {
-      const actief = [...nav.querySelectorAll("button")].find(button => button.textContent?.trim().startsWith(tab));
+      const actief = [...nav.querySelectorAll("button")].find(button =>
+        button.textContent?.trim().startsWith(tab) || button.getAttribute("aria-label") === tab);
       const ouder = modi.offsetParent as HTMLElement | null;
       if (!actief || !ouder) return;
       const actiefRect = actief.getBoundingClientRect();
@@ -842,14 +850,15 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
           <Euro size={15} strokeWidth={1.7} aria-hidden />
         </button>
       </nav>
-      {(tab === "Media" || tab === "Nieuws") && <div ref={modiRef} className="gskin2-media-modi" role="tablist"
-        aria-label={tab === "Media" ? "Volgorde van de video's" : "Nieuws"}>
+      {(tab === "Media" || tab === "Nieuws" || tab === "Declareren") && <div ref={modiRef} className="gskin2-media-modi" role="tablist"
+        aria-label={tab === "Media" ? "Volgorde van de video's" : tab === "Nieuws" ? "Nieuws" : "Declaraties en Zorg"}>
         {tab === "Media"
           ? (["standaard","focus"] as const).map(naam => <button key={naam} type="button" role="tab"
               aria-selected={modus===naam} className="focus-ring" onClick={() => kiesModus(naam)}>
               {naam === "standaard" ? "YouTube" : "Focus"}
             </button>)
-          : (["persoonlijk","x","replies","dm"] as const).map(naam => {
+          : tab === "Nieuws"
+          ? (["persoonlijk","x","replies","dm"] as const).map(naam => {
               const stip = naam === "persoonlijk" ? nieuwNieuws : naam === "dm" ? ongelezenDm : false;
               return <button key={naam} type="button" role="tab"
                 aria-selected={nieuwsModus===naam} className="focus-ring"
@@ -859,7 +868,11 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
                 {naam === "persoonlijk" ? "Persoonlijk" : naam === "x" ? <XLogo size={11} className="gskin2-subtab-x" /> : naam === "replies" ? <Reply size={14} strokeWidth={1.8} aria-hidden /> : "DM"}
                 {stip && <span className="atelier-tab-stip" title={naam === "dm" ? "Ongelezen DM's" : "Ongelezen mail"}><span className="sr-only">{naam === "dm" ? "Ongelezen DM's" : "Ongelezen mail"}</span></span>}
               </button>;
-            })}
+            })
+          : (["declaraties","zorg"] as const).map(naam => <button key={naam} type="button" role="tab"
+              aria-selected={declarerenModus===naam} className="focus-ring" onClick={() => kiesDeclarerenModus(naam)}>
+              {naam === "declaraties" ? "Declaraties" : "Zorg"}
+            </button>)}
       </div>}
       <div ref={inhoudRef} className="gskin2-context-inhoud" inert={gedimd}>
         {tab === "Thuis" && <ThuisPaneel/>}
@@ -889,7 +902,9 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
         {(tab === "Bewaard" || bewaardBezocht) && <div hidden={tab !== "Bewaard"}>
           <Bewaard items={items} />
         </div>}
-        {tab === "Declareren" && <Declareren items={declareItems} />}
+        {tab === "Declareren" && (declarerenModus === "zorg"
+          ? <Declareren items={declareItems} />
+          : <p>Geen declaraties.</p>)}
       </div>
     </section>
   );

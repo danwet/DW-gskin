@@ -204,6 +204,7 @@ html {
   /* Niet zijwaarts meebewegen (op iOS sleepte een veeg in een sheet anders de
      hele inhoud mee) en ook niet verticaal stuiteren aan de randen. */
   overscroll-behavior: none;
+  overflow-x: clip;
   touch-action: pan-y;
   background-color: var(--randkleur);
 }
@@ -213,6 +214,7 @@ body {
   /* The window itself never rubber-bands, so the sidebar never moves with it.
      The content column bounces on its own. */
   overscroll-behavior: none;
+  overflow-x: clip;
 }
 
 body {
@@ -2950,7 +2952,7 @@ button.menubalk-tab {
   .gskin2-context-tabs button {position:relative;z-index:1}
   .gskin2-context-tabs .gskin2-context-tab-icoon {display:grid;place-items:center;color:var(--atelier-muted);transform:translateY(0)}
   .gskin2-context-tabs .gskin2-context-tab-icoon[aria-pressed=true] {color:var(--atelier-accent)}
-  .gskin2-context-inhoud,.gskin2-vooruitzicht {min-height:0;overflow:auto;overscroll-behavior:contain}
+  .gskin2-context-inhoud,.gskin2-vooruitzicht {min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain}
   .gskin2-vooruitzicht {padding-top:39px}
   .gskin2-context-inhoud {max-height:var(--gskin2-context-hoogte,none);padding:39px 4px 24px;color:var(--atelier-muted);transition:filter .28s,opacity .28s}
   /* Media: de lijst begint op dezelfde lijn als het eerste item van Thuis; de
