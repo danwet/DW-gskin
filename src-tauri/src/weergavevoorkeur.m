@@ -84,3 +84,23 @@ void gskin_speler_koppel(void *speler, void *hoofd, bool ingebed) {
         }
     }
 }
+
+
+// Ingebedde speler: wel boven het hoofdvenster tonen, maar nooit de focus
+// stelen (Tauri's show() doet makeKeyAndOrderFront en veroorzaakt anders een
+// focuslus met het hoofdvenster).
+void gskin_speler_toon(void *speler) {
+    @autoreleasepool {
+        NSWindow *kind = (__bridge NSWindow *)speler;
+        if (!kind) return;
+        [kind orderFront:nil];
+    }
+}
+
+void gskin_speler_verberg(void *speler) {
+    @autoreleasepool {
+        NSWindow *kind = (__bridge NSWindow *)speler;
+        if (!kind) return;
+        [kind orderOut:nil];
+    }
+}

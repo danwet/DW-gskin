@@ -37,6 +37,8 @@ extern "C" {
     fn gskin_herstel_youtube_popout_frame(venster: *mut std::ffi::c_void);
     fn gskin_herstel_youtube_popout_frame_indien(venster: *mut std::ffi::c_void) -> bool;
     fn gskin_speler_koppel(speler: *mut std::ffi::c_void, hoofd: *mut std::ffi::c_void, ingebed: bool);
+    fn gskin_speler_toon(speler: *mut std::ffi::c_void);
+    fn gskin_speler_verberg(speler: *mut std::ffi::c_void);
     fn gskin_installeer_beeld_in_beeld(webview: *mut std::ffi::c_void);
     fn gskin_open_beeld_in_beeld(webview: *mut std::ffi::c_void, video: *const std::ffi::c_char,
         context: *mut std::ffi::c_void, klaar: extern "C" fn(*mut std::ffi::c_void, bool));
@@ -367,7 +369,7 @@ impl Desktop {
                     let _ = speler.set_position(PhysicalPosition::new(px, py));
                 }
                 let _ = speler.eval("window.__gskinSpelerModus && window.__gskinSpelerModus('kaart')");
-                let _ = speler.show();
+                if let Ok(pointer) = speler.ns_window() { unsafe { gskin_speler_toon(pointer); } }
             } else {
                 if let (Ok(kind), Ok(main_pointer)) = (speler.ns_window(), ouder.ns_window()) {
                     unsafe { gskin_speler_koppel(kind, main_pointer, false); }
@@ -493,7 +495,9 @@ impl Desktop {
         SPELER_ZICHTBAAR.store(zichtbaar, Ordering::SeqCst);
         if !zichtbaar {
             let speler = venster.clone();
-            let _ = venster.run_on_main_thread(move || { let _ = speler.hide(); });
+            let _ = venster.run_on_main_thread(move || {
+                if let Ok(pointer) = speler.ns_window() { unsafe { gskin_speler_verberg(pointer); } }
+            });
             return StatusCode::NO_CONTENT.into_response();
         }
         if ![pos.x, pos.y, pos.breedte, pos.hoogte].iter().all(|v| v.is_finite()) || pos.breedte < 1.0 || pos.hoogte < 1.0 {
@@ -516,7 +520,7 @@ impl Desktop {
             let _ = speler.eval(format!(
                 "window.__gskinSpelerKnipp && window.__gskinSpelerKnipp({offset_x:?}, {offset_y:?}, {volle_breedte:?}, {volle_hoogte:?})"
             ));
-            if !speler.is_visible().unwrap_or(false) { let _ = speler.show(); }
+            if let Ok(pointer) = speler.ns_window() { unsafe { gskin_speler_toon(pointer); } }
         });
         StatusCode::NO_CONTENT.into_response()
     }
@@ -1344,10 +1348,12 @@ fn main() {
         if let tauri::WindowEvent::Focused(focused) = event {
             if SPELER_INGEBED.load(Ordering::SeqCst) {
                 if let Some(speler) = window.app_handle().get_webview_window("youtube-popout") {
-                    if *focused {
-                        if SPELER_ZICHTBAAR.load(Ordering::SeqCst) { let _ = speler.show(); }
-                    } else {
-                        let _ = speler.hide();
+                    if let Ok(pointer) = speler.ns_window() {
+                        if *focused {
+                            if SPELER_ZICHTBAAR.load(Ordering::SeqCst) { unsafe { gskin_speler_toon(pointer); } }
+                        } else {
+                            unsafe { gskin_speler_verberg(pointer); }
+                        }
                     }
                 }
             }
@@ -1356,7 +1362,9 @@ fn main() {
             api.prevent_close();
             unsafe { gskin_briefing_spraak(2, std::ptr::null(), std::ptr::null()); }
             if SPELER_INGEBED.load(Ordering::SeqCst) {
-                if let Some(speler) = window.app_handle().get_webview_window("youtube-popout") { let _ = speler.hide(); }
+                if let Some(speler) = window.app_handle().get_webview_window("youtube-popout") {
+                    if let Ok(pointer) = speler.ns_window() { unsafe { gskin_speler_verberg(pointer); } }
+                }
             }
             let _ = window.hide();
         }
