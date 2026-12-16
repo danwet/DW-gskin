@@ -24,7 +24,7 @@ export function useVoorkeurenprofiel(actief = true, syncNonce = 0) {
           zetFout("");
         }
       }).catch(() => {
-        if (!controller.signal.aborted) zetFout("Voorkeuren konden niet worden geladen.");
+        if (!controller.signal.aborted) zetFout("Interesseprofiel kon niet worden geladen.");
       });
     }
     lees();
@@ -79,7 +79,7 @@ export function ProfielKeuzes() {
       </label>
       <p id={sleutel + "-uitleg"} className="text-sm text-[var(--muted)]">{uitleg}</p>
     </fieldset>)}
-    <p role="status">{status || (!profiel && !fout ? "Voorkeuren laden…" : "")}</p>
+    <p role="status">{status || (!profiel && !fout ? "Interesseprofiel laden…" : "")}</p>
     {(opslagFout || fout) && <p role="alert">{opslagFout || fout}</p>}
   </section>;
 }

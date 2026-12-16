@@ -23,11 +23,6 @@ export type VerwijderdeMail = {
   incasso?: Incassogegevens;
 };
 
-const MAANDEN = [
-  "januari", "februari", "maart", "april", "mei", "juni",
-  "juli", "augustus", "september", "oktober", "november", "december",
-];
-
 /**
  * Herkent een factuur/afrekening zelf: factuurnummer, factuurdatum, een
  * maandfactuur of een rekening die klaarstaat. Zo'n mail blijft een te betalen
@@ -54,26 +49,96 @@ export function meldtIncasso(tekst: string): boolean {
   return /(?:automatisch|automatische)?\s*ge[ïi]ncasseerd|automatische incasso|sepa[- ]?incasso|wordt .{0,40}afgeschreven|(?:ge[ïi]ncasseerd|incasso).{0,40}(?:rond|op)\s+\d/i.test(actueel);
 }
 
-/** "rond 20 december 2026" → "2026-12-20". */
-export function incassoDatum(tekst: string): string | null {
-  const m = /(\d{1,2})\s+(januari|februari|maart|april|mei|juni|juli|augustus|september|oktober|november|december)\s+(\d{2,4})/i.exec(tekst);
-  if (!m) return null;
-  const dag = Number(m[1]);
-  const maand = MAANDEN.indexOf(m[2].toLowerCase()) + 1;
-  const jaar = Number(m[3]) < 100 ? 2000 + Number(m[3]) : Number(m[3]);
-  if (dag < 1 || dag > 31 || maand < 1 || maand > 12) return null;
+const MAANDNUMMERS: Record<string, number> = {
+  januari: 1, februari: 2, maart: 3, april: 4, mei: 5, juni: 6,
+  juli: 7, augustus: 8, september: 9, oktober: 10, november: 11, december: 12,
+  january: 1, february: 2, march: 3, may: 5, june: 6, july: 7,
+  august: 8, october: 10,
+};
+
+function isoDatum(dag: number, maand: number, jaar: number): string | null {
+  if (!Number.isInteger(dag) || !Number.isInteger(maand) || !Number.isInteger(jaar) ||
+      dag < 1 || dag > 31 || maand < 1 || maand > 12 || jaar < 1900 || jaar > 2200) return null;
+  const controle = new Date(Date.UTC(jaar, maand - 1, dag));
+  if (controle.getUTCFullYear() !== jaar || controle.getUTCMonth() !== maand - 1 || controle.getUTCDate() !== dag) return null;
   return `${jaar}-${String(maand).padStart(2, "0")}-${String(dag).padStart(2, "0")}`;
 }
 
-export function incassoDatumUitMail(tekst: string): string | null {
-  // Alleen een datum uit de zin over de afschrijving. Een factuurdatum
-  // eerder in de mail zegt niets over het moment van incasso.
-  const zinnen = tekst.replace(/\s+/g, " ").split(/[.!?;]\s+/);
-  const passage = zinnen.map(zin => zin.match(/(?:rond|op|omstreeks|vanaf)\s+(\d{1,2}\s+[a-z]+\s+\d{4})(?=[^.!?]{0,80}(?:afgeschreven|afschrijven|ge[ïi]ncasseerd|incasseren))|(?:afgeschreven|afschrijven|ge[ïi]ncasseerd|incasseren|incasso)[^.!?]{0,60}?(?:rond|op|omstreeks|vanaf)\s+(\d{1,2}\s+[a-z]+\s+\d{4})/i))
-    .find(Boolean);
-  return passage ? incassoDatum(passage[1] ?? passage[2]) : null;
+const schoonTekst = (tekst: string) => tekst.replace(/[\u200b-\u200d\ufeff]/g, " ");
+
+/** "rond 20 december 2026", "17-12-2026", "17/12/2026" of "December 17, 2026" → ISO-datum. */
+export function incassoDatum(tekst: string): string | null {
+  const schoon = schoonTekst(tekst);
+  const cijfers = /(?:^|[^\d])(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{2,4})(?!\d)/.exec(schoon);
+  if (cijfers) {
+    const jaar = Number(cijfers[3]) < 100 ? 2000 + Number(cijfers[3]) : Number(cijfers[3]);
+    const datum = isoDatum(Number(cijfers[1]), Number(cijfers[2]), jaar);
+    if (datum) return datum;
+  }
+  const iso = /(?:^|[^\d])(\d{4})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{1,2})(?!\d)/.exec(schoon);
+  if (iso) {
+    const datum = isoDatum(Number(iso[3]), Number(iso[2]), Number(iso[1]));
+    if (datum) return datum;
+  }
+  const dagEerst = /(?:^|[^\d])(\d{1,2})\s+([a-z]+)\s+(\d{2,4})(?!\d)/i.exec(schoon);
+  if (dagEerst) {
+    const maand = MAANDNUMMERS[dagEerst[2].toLowerCase()];
+    const jaar = Number(dagEerst[3]) < 100 ? 2000 + Number(dagEerst[3]) : Number(dagEerst[3]);
+    if (maand) {
+      const datum = isoDatum(Number(dagEerst[1]), maand, jaar);
+      if (datum) return datum;
+    }
+  }
+  const maandEerst = /\b(january|february|march|april|may|june|july|august|september|october|november|december)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b/i.exec(schoon);
+  if (maandEerst) {
+    const maand = MAANDNUMMERS[maandEerst[1].toLowerCase()];
+    const datum = isoDatum(Number(maandEerst[2]), maand, Number(maandEerst[3]));
+    if (datum) return datum;
+  }
+  return null;
 }
 
+const DATUM_PATROON = String.raw`(?:\d{1,2}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d{2,4}|\d{2,4}\s*[-/.]\s*\d{1,2}\s*[-/.]\s*\d{1,2}|\d{1,2}\s+[a-z]+\s+\d{2,4}|(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4})`;
+
+export function incassoDatumUitMail(tekst: string): string | null {
+  const schoon = schoonTekst(tekst).replace(/\s+/g, " ").trim();
+  if (!schoon) return null;
+  const patronen = [
+    new RegExp(`\\b(?:gepland(?:\\s+op(?:\\s+datum)?)?|incassodatum|uitvoeringsdatum|datum\\s+van\\s+de\\s+incasso|wordt\\s+uitgevoerd\\s+op|zal\\s+op)\\s*[:\\-]?\\s*(${DATUM_PATROON})`, "i"),
+    new RegExp(`\\b(?:rond|op|omstreeks|vanaf|on(?:\\s+or\\s+just\\s+after)?)\\s+(${DATUM_PATROON})[^.!?]{0,100}?\\b(?:afgeschreven|afschrijven|ge[ïi]ncasseerd|incasseren|uitgevoerd|uitvoeren|ge[ïi]nd|innen|debited|collected|charged)\\b`, "i"),
+    new RegExp(`\\b(?:afgeschreven|afschrijven|ge[ïi]ncasseerd|incasseren|uitgevoerd|uitvoeren|gepland|incasso|debited|collected|charged)[^.!?]{0,80}?\\b(?:rond|op|omstreeks|vanaf|on(?:\\s+or\\s+just\\s+after)?)\\s+(${DATUM_PATROON})`, "i"),
+  ];
+  for (const patroon of patronen) {
+    const match = patroon.exec(schoon);
+    if (!match) continue;
+    const datum = incassoDatum(match[1] ?? match[2]);
+    if (datum) return datum;
+  }
+  return null;
+}
+
+function bedragUitTekst(raw: string): number | undefined {
+  let waarde = raw.replace(/\s/g, "");
+  if (/^\d{1,3}(?:\.\d{3})+(?:,\d+)?$/.test(waarde)) waarde = waarde.replace(/\./g, "").replace(",", ".");
+  else waarde = waarde.replace(",", ".");
+  const bedrag = Number(waarde);
+  return Number.isFinite(bedrag) && bedrag > 0 ? bedrag : undefined;
+}
+
+export type IncassoFeiten = { datum?: string; leverancier?: string; bedrag?: number; valuta?: string };
+
+/** Leest de geplande datum, crediteur en het bedrag uit een incassomelding. */
+export function incassoFeitenUitMail(tekst: string): IncassoFeiten {
+  const schoon = schoonTekst(tekst);
+  const datum = incassoDatumUitMail(schoon) ?? undefined;
+  const leverancier = /\b(?:Naar\s+naam|Naam\s+ontvanger|Ontvanger|Begunstigde|Leverancier|Crediteur|Creditor)\s*:\s*([\s\S]+?)(?=\r?\n|\s+(?:Omschrijving|Bedrag|Gepland|Incassant|Machtiging|Van\s+jouw|Naar\s+rekening|Details)\b\s*:|$)/i.exec(schoon)?.[1]
+    ?.replace(/\s+/g, " ").trim().replace(/[.,;:]+$/, "") || undefined;
+  const bedragMatch = /\b(?:Bedrag|Amount)\s*:\s*(?:€\s*)?([0-9]+(?:[.,][0-9]+)*)/i.exec(schoon)
+    ?? /€\s*([0-9]+(?:[.,][0-9]+)*)/.exec(schoon);
+  const bedrag = bedragMatch ? bedragUitTekst(bedragMatch[1]) : undefined;
+  const valuta = bedrag !== undefined ? (/€|\bEUR\b/i.test(schoon) ? "EUR" : undefined) : undefined;
+  return { datum, leverancier, bedrag, valuta };
+}
 
 function betaalActie(amount?: number | null, currency?: string): string {
   if (amount == null || !Number.isFinite(amount)) return "Betaal factuur";

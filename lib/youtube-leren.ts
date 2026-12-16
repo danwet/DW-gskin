@@ -97,15 +97,14 @@ type VideoKandidaat = { youtube?: string; titel: string; bron: string; datum: nu
 const onderwerpenVan = (titel: string, kanaal: string) => new Set(termenVan(titel).concat(termenVan(kanaal)));
 const kanaalSleutel = (naam: string) => naam.trim().toLowerCase();
 
-/** Zet de recente kijkreeks boven de bestaande volgorde, met ruimte voor variatie. */
+/** Zet nieuwe (onbekeken) video's vooraan; bekeken video's blijven onderaan bereikbaar. */
 export function recenteFocus<T extends VideoKandidaat>(
-  items: T[], kijkmomenten: RecentKijkmoment[], _bekeken: ReadonlySet<string>, nu = Date.now(),
+  items: T[], kijkmomenten: RecentKijkmoment[], bekeken: ReadonlySet<string>, nu = Date.now(),
 ): T[] {
-  // Bekeken video's blijven gewoon op hun plek: alles telt gelijk en er wordt
-  // niet meer gesplitst in onbekeken (bovenaan) en bekeken (onderaan).
-  const alle = [...items];
+  const nieuw = items.filter(item => !item.youtube || !bekeken.has(item.youtube));
+  const oud = items.filter(item => item.youtube && bekeken.has(item.youtube));
   const recent = bewaarKijkmomenten([], kijkmomenten, nu).filter(moment => !moment.voorlopig);
-  const kandidaten = alle.map(item => ({ item, termen: onderwerpenVan(item.titel, item.bron), kanaal: kanaalSleutel(item.bron) }));
+  const kandidaten = nieuw.map(item => ({ item, termen: onderwerpenVan(item.titel, item.bron), kanaal: kanaalSleutel(item.bron) }));
   const interesses = new Map<string, { aantal: number; score: number }>();
   for (const moment of recent) {
     const gewicht = 2 ** (-(nu - moment.tijd) / (8 * 3_600_000)) * (moment.volledig ? 1.15 : 1);
@@ -119,14 +118,14 @@ export function recenteFocus<T extends VideoKandidaat>(
   const sterkste = [...interesses].filter(([sleutel, waarde]) =>
     waarde.aantal >= 2 && waarde.score >= 1.25 && kandidaten.some(({termen,kanaal}) => termen.has(sleutel) || sleutel === "kanaal:" + kanaal)
   ).sort(([a,x],[b,y]) => y.score-x.score || Number(a.startsWith("kanaal:"))-Number(b.startsWith("kanaal:")))[0]?.[0];
-  if (!sterkste) return alle;
+  if (!sterkste) return [...nieuw, ...oud];
   const focus = kandidaten.filter(({termen,kanaal}) => termen.has(sterkste) || sterkste === "kanaal:" + kanaal)
     .map(({item}) => item);
   const focusSet = new Set(focus);
-  const variatie = alle.filter(item => !focusSet.has(item));
+  const variatie = nieuw.filter(item => !focusSet.has(item));
   const gemengd = [...focus.slice(0,4), ...variatie.slice(0,1), ...focus.slice(4,7), ...variatie.slice(1,3)];
   const getoond = new Set(gemengd);
-  return [...gemengd, ...alle.filter(item => !getoond.has(item))];
+  return [...gemengd, ...nieuw.filter(item => !getoond.has(item)), ...oud];
 }
 
 /**

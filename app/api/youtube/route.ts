@@ -11,7 +11,7 @@ import { leegProfiel, recenteFocus, verdeel, type Kijkmodus, type Kijkprofiel } 
 const scope="https://www.googleapis.com/auth/youtube.readonly";
 const cookie="gskin_youtube_state";
 const sleutel=(id:string)=>"youtube:"+id;
-const keuze=z.array(z.string().regex(/^UC[\w-]{22}$/)).max(50);
+const keuze=z.array(z.string().regex(/^UC[\w-]{22}$/)).max(200);
 const verbinding=z.object({token:z.string(),kanaal:z.string(),handmatig:z.boolean().optional(),keuze});
 const fout=(error:string)=>Response.json({error},{status:503});
 
@@ -92,7 +92,7 @@ export async function PUT(req:Request) {
     if(!data) return fout("Koppel YouTube eerst.");
     if(body?.ontkoppel!==true) {
       const ids=keuze.safeParse(body?.keuze);
-      if(!ids.success) return Response.json({error:"Kies maximaal 50 kanalen."},{status:400});
+      if(!ids.success) return Response.json({error:"Kies maximaal 200 kanalen."},{status:400});
       data.handmatig=true;
       data.keuze=[...new Set(ids.data)];
     }

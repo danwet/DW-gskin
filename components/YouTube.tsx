@@ -31,7 +31,7 @@ export function YouTubeAccount(){
       if(c.signal.aborted) return;
       zet(data.gekoppeld?data.kanalen:null);
       kies(data.keuze??[]);
-      meld(data.error??(data.automatisch?"Media toont automatisch video’s van maximaal tien door YouTube gerangschikte abonnementen totdat je een eigen selectie opslaat.":""));
+      meld(data.error??(data.automatisch?"Media toont automatisch de nieuwste video’s van al je abonnementen. Kies hieronder eventueel een eigen selectie.":""));
     }).catch(()=>{if(!c.signal.aborted) meld("Abonnementen niet beschikbaar.")});
     return ()=>c.abort();
   },[]);
@@ -58,11 +58,11 @@ export function YouTubeAccount(){
         {!kanalen.length && <p>Dit kanaal heeft geen abonnementen.</p>}
         {kanalen.filter(k=>k.naam.toLowerCase().includes(zoek.toLowerCase())).map(k=>
           <label key={k.id} className="flex items-center gap-3 border-b border-[var(--line)] py-2">
-            <input type="checkbox" checked={keuze.includes(k.id)} disabled={bezig || (keuze.length>=50 && !keuze.includes(k.id))}
+            <input type="checkbox" checked={keuze.includes(k.id)} disabled={bezig || (keuze.length>=200 && !keuze.includes(k.id))}
               onChange={e=>kies(e.target.checked?[...keuze,k.id]:keuze.filter(id=>id!==k.id))}/>{k.naam}
           </label>)}
       </div>
-      <div className="flex flex-wrap gap-2"><button disabled={bezig} className={knop} onClick={()=>bewaar(false)}>Opslaan · {keuze.length}/50</button>
+      <div className="flex flex-wrap gap-2"><button disabled={bezig} className={knop} onClick={()=>bewaar(false)}>Opslaan · {keuze.length}/200</button>
         <button disabled={bezig} className={knop} onClick={()=>bewaar(true)}>Ontkoppelen</button></div>
     </>}
     <p role="status">{status}</p>

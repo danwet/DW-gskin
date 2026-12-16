@@ -7,6 +7,7 @@ type Keuze = { huis: string; speakers: string[] };
 type Huis = { id: string; name?: string; spelers: { id: string; name: string }[] };
 type Speler = {
   naam: string; speelt: boolean; volume: number; muted: boolean; fixed?: boolean; positie?: number;
+  zender?: string; dienst?: string;
   nummer?: { name?: string; artist?: { name: string }; album?: { name: string }; durationMillis?: number };
 };
 type Status = { configured: boolean; verbonden: boolean; huizen?: Huis[]; keuze?: Keuze; speler?: Speler; groepGewijzigd?: boolean };
@@ -169,13 +170,17 @@ export function SonosSpeler() {
       : status ? "Koppel Sonos onder Instellingen → Thuis." : "Sonos wordt geladen…")}</p>
   </div>;
 
+  const titel = speler.zender || speler.nummer?.name || "Geen nummerinformatie";
+  const ondertitel = speler.zender
+    ? [speler.nummer?.artist?.name, speler.nummer?.name, !speler.nummer ? speler.dienst : null].filter(Boolean).join(" · ")
+    : [speler.nummer?.artist?.name, speler.nummer?.album?.name].filter(Boolean).join(" · ");
   return <div className="thuis-sonos">
     <small className="thuis-label">SONOS / {speler.naam.toUpperCase()}</small>
     <div className="thuis-speler">
       <span className="thuis-hoes" aria-hidden />
       <span className="thuis-nummer">
-        <strong>{speler.nummer?.name || "Geen nummerinformatie"}</strong>
-        <small>{[speler.nummer?.artist?.name, speler.nummer?.album?.name].filter(Boolean).join(" · ")}</small>
+        <strong>{titel}</strong>
+        <small>{ondertitel}</small>
       </span>
       <span className="thuis-knoppen">
         <button type="button" className="thuis-speel focus-ring" disabled={busy}

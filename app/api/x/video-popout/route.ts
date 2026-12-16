@@ -30,6 +30,7 @@ export function GET(req: Request) {
   const html =
 `<!doctype html><html lang="nl"${desktop ? ' class="desktop"' : ""}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <title>${attr(titel || "X-video")}</title>
 <style>
 *{box-sizing:border-box}
@@ -83,7 +84,7 @@ html.desktop #greep{display:block}
   return new Response(html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
-      "Referrer-Policy": "strict-origin-when-cross-origin",
+      "Referrer-Policy": "no-referrer",
       "Content-Security-Policy":
         "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; media-src https://video.twimg.com; img-src https://pbs.twimg.com https://video.twimg.com; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'",
     },

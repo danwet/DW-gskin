@@ -28,6 +28,8 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: "Gskin",
   description: "What needs your attention after each email triage.",
+  // X's video-CDN weigert vreemde Referers; video's laden zonder Referer.
+  referrer: "no-referrer",
   applicationName: "Gskin",
   appleWebApp: {
     capable: true,

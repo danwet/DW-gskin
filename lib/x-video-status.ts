@@ -61,6 +61,13 @@ export function wisXVideo(id: string | null = null) {
   if (id === null || status.id === id) zetStatus({ id: null, speelt: false, popout: false });
 }
 
+export function krijgXVideoElement(id: string): HTMLVideoElement | null {
+  const set = elementen.get(id);
+  if (!set?.size) return null;
+  for (const element of set) return element;
+  return null;
+}
+
 export function wisselXVideo(id: string) {
   const set = elementen.get(id);
   if (!set?.size) return false;

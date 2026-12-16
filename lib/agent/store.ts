@@ -1143,6 +1143,34 @@ export function herstelBetaalverzoek(
   });
 }
 
+/** Vul een incasso aan met ontbrekende crediteur-, bedrag- of datumgegevens uit de bronmail. */
+export function herstelIncasso(
+  vorige: MailAssessment,
+  patch: Pick<MailAssessment, "invoice" | "incassoDate" | "incasso" | "classification" | "nextAction" | "tier">,
+): Promise<boolean> {
+  return withLock(async () => {
+    const state = await readState();
+    const item = state.assessments[vorige.conversationId];
+    if (!item || !item.incasso || item.updatedAt !== vorige.updatedAt) return false;
+    const invoice = {
+      ...(item.invoice ?? {}),
+      ...(patch.invoice ?? {}),
+      paymentStatus: patch.invoice?.paymentStatus ?? item.invoice?.paymentStatus ?? "unknown" as const,
+    };
+    state.assessments[vorige.conversationId] = {
+      ...item, ...patch,
+      invoice: Object.keys(invoice).length ? invoice : item.invoice,
+    };
+    if (Object.keys(invoice).length) {
+      const feiten = (state.mailFacts ??= {})[vorige.conversationId] ?? {};
+      feiten.invoice = { ...(feiten.invoice ?? {}), ...zonderLeeg(invoice) };
+      state.mailFacts[vorige.conversationId] = feiten;
+    }
+    await writeState(state);
+    return true;
+  });
+}
+
 export function setInvoiceDueDate(
   conversationId: string,
   dueDate: string,

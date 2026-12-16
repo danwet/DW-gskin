@@ -7,7 +7,7 @@ import type { InboundMessage, MailAssessment, ShipmentInfo } from "./types";
 import { detectUnsubscribe } from "./unsubscribe";
 import { deadlineUitBerichten, TERMIJN_VERSION } from "./deadline-termijn";
 import { tijdslotUur, meldtMislukteBetaling } from "./mail-voorkeur";
-import { meldtIncasso, incassoDatum, incassoDatumUitMail, isFactuurmail } from "./incasso";
+import { meldtIncasso, incassoDatum, incassoDatumUitMail, incassoFeitenUitMail, isFactuurmail } from "./incasso";
 import { normaliseerStatus } from "../zendingsstatus";
 import { extractLogoUrl } from "../gmail/logo";
 import { detectShipment } from "./shipment";
@@ -480,7 +480,8 @@ export function buildAssessment(
   // een te betalen factuur, geen incasso-melding.
   const factuurInMail = isFactuurmail([latest.subject ?? "", latest.snippet ?? "", latest.body ?? "", draft.shortSubject ?? ""].join("\n"));
   const incassoVlag = meldtIncasso(incassoBron) && !factuurInMail;
-  const incassoDag = incassoVlag ? incassoDatumUitMail(latest.body ?? "") ?? incassoDatumUitMail(latest.snippet ?? "") ?? incassoDatum(incassoBron) ?? draft.invoice?.dueDate ?? undefined : undefined;
+  const incassoFeiten = incassoVlag ? incassoFeitenUitMail(incassoBron) : undefined;
+  const incassoDag = incassoVlag ? incassoFeiten?.datum ?? incassoDatumUitMail(latest.body ?? "") ?? incassoDatumUitMail(latest.snippet ?? "") ?? incassoDatum(incassoBron) ?? draft.invoice?.dueDate ?? undefined : undefined;
 
   let invoice: InvoiceAssessment | undefined = draft.invoice
     ? {
@@ -498,7 +499,29 @@ export function buildAssessment(
         unreadAttachment: draft.invoice.unreadAttachment || undefined,
       }
     : undefined;
-  if (invoice && !/\d/.test(invoice.invoiceNumber ?? "")) invoice = undefined;
+  // Een bank-incassomelding is vaak geen factuur voor het model: leid de
+  // crediteur, het bedrag en de incassodatum dan zelf uit de mail af, zodat
+  // de incasso op de tijdlijn en onder Up to date kan verschijnen.
+  if (incassoVlag) {
+    const leverancier = incassoFeiten?.leverancier || invoice?.supplier || counterparty.from || undefined;
+    const bedrag = invoice?.amount ?? incassoFeiten?.bedrag;
+    const valuta = invoice?.currency ?? incassoFeiten?.valuta ?? (bedrag != null ? "EUR" : undefined);
+    const datum = incassoDag ?? invoice?.dueDate;
+    if (invoice || leverancier || bedrag != null || datum) {
+      invoice = {
+        ...(invoice ?? {}),
+        supplier: leverancier,
+        amount: bedrag,
+        currency: valuta,
+        dueDate: datum,
+        paymentStatus: invoice?.paymentStatus ?? "unknown",
+      };
+    }
+  }
+  if (invoice && !/\d/.test(invoice.invoiceNumber ?? "")) {
+    if (incassoVlag) delete invoice.invoiceNumber;
+    else invoice = undefined;
+  }
   if (!incassoVlag && draft.invoice?.paymentStatus !== "paid_confirmed" &&
       (!owner || latest.fromEmail?.toLowerCase() !== owner) &&
       (!invoice?.invoiceNumber || !tekstVoorBedrag.includes(invoice.invoiceNumber))) {

@@ -552,7 +552,7 @@ export function XDM() {
         <p>{fout.melding}</p>
         <div className="flex flex-wrap items-center justify-center gap-2">
           {fout.code === "not_connected" || fout.code === "not_configured" ? (
-            <a href="/instellingen?socialit=x" className={koppelKnop}>Naar Instellingen → Socialit</a>
+            <a href="/instellingen?socialit=x" className={koppelKnop}>Naar Instellingen → Accounts</a>
           ) : null}
           {fout.code === "needs_reconnect" || fout.code === "missing_scopes" ? (
             <a href={reconnect} className={koppelKnop}>Opnieuw verbinden</a>

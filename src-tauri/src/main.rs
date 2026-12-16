@@ -20,7 +20,7 @@ const BACKEND: &str = match option_env!("GSKIN_BACKEND_URL") {
     Some(value) => value,
     None => "https://dw-gskin.vercel.app",
 };
-const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: blob:; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://www.openstreetmap.org blob:; worker-src 'self' blob:; connect-src 'self' https: ipc://localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: blob:; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://www.openstreetmap.org https://platform.twitter.com blob:; worker-src 'self' blob:; connect-src 'self' https: ipc://localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 extern "C" {
     fn gskin_briefing_spraak(opdracht: i32, id: *const std::ffi::c_char, tekst: *const std::ffi::c_char) -> i32;
@@ -94,6 +94,24 @@ fn x_video_poster(waarde: &str) -> Option<Url> {
 
 // Het kaartje in de agenda-popup is een OpenStreetMap-embed. Die moet in zijn
 // iframe blijven laden en niet als externe link in de systeembrowser openen.
+fn x_embed(url: &Url) -> bool {
+    url.scheme() == "https"
+        && matches!(url.host_str(), Some("platform.twitter.com" | "platform.x.com"))
+        && url.path().starts_with("/embed/Tweet.html")
+}
+
+fn x_pagina_bron(waarde: &str) -> Option<Url> {
+    let url = Url::parse(waarde).ok()?;
+    if url.scheme() != "https" || url.port().is_some() || !url.username().is_empty() || url.password().is_some() { return None; }
+    if !matches!(url.host_str(), Some("x.com" | "www.x.com" | "twitter.com" | "www.twitter.com" | "mobile.twitter.com")) { return None; }
+    let pad = url.path();
+    if !pad.contains("/status/") { return None; }
+    let mut schoon = Url::parse("https://x.com").ok()?;
+    schoon.set_path(pad);
+    schoon.set_query(url.query());
+    Some(schoon)
+}
+
 fn kaart_embed(url: &Url) -> bool {
     url.scheme() == "https"
         && url.host_str() == Some("www.openstreetmap.org")
@@ -353,6 +371,50 @@ impl Desktop {
         }
     }
 
+    fn x_pagina_popup(&self, bron: &Url) -> Result<(), String> {
+        if let Some(bestaand) = self.app.get_webview_window("x-page-popup") {
+            if bestaand.navigate(bron.clone()).is_ok() {
+                let _ = bestaand.show();
+                let _ = bestaand.set_focus();
+                return Ok(());
+            }
+            let _ = bestaand.close();
+        }
+        let main = self.app.get_webview_window("main");
+        let (mut x, mut y, mut w, mut h) = (120.0, 80.0, 540.0, 760.0);
+        if let Some(main) = &main {
+            if let (Ok(pos), Ok(size), Ok(scale)) = (main.outer_position(), main.outer_size(), main.scale_factor()) {
+                let mw = size.width as f64 / scale;
+                let mh = size.height as f64 / scale;
+                w = (mw * 0.55).clamp(420.0, 640.0);
+                h = (mh * 0.86).clamp(520.0, 820.0);
+                x = pos.x as f64 / scale + (mw - w) / 2.0;
+                y = pos.y as f64 / scale + (mh - h) / 2.0;
+            }
+        }
+        match WebviewWindowBuilder::new(&self.app, "x-page-popup", WebviewUrl::External(bron.clone()))
+            .title("X")
+            .inner_size(w, h)
+            .position(x, y)
+            .min_inner_size(360.0, 480.0)
+            .decorations(false)
+            .shadow(true)
+            .always_on_top(true)
+            .resizable(false)
+            .on_new_window(|url, _| {
+                if matches!(url.scheme(), "http" | "https") { let _ = browser(&url); }
+                tauri::webview::NewWindowResponse::Deny
+            })
+            .build()
+        {
+            Ok(venster) => {
+                let _ = venster.set_focus();
+                Ok(())
+            }
+            Err(_) => Err("Het X-venster kon niet worden geopend.".into()),
+        }
+    }
+
     async fn x_video_popout(&self, request: Request) -> Response {
         let Ok(Query(video)) = Query::<XVideoPopout>::try_from_uri(request.uri()) else { return StatusCode::BAD_REQUEST.into_response() };
         if !x_video_id(&video.id) { return StatusCode::BAD_REQUEST.into_response(); }
@@ -451,6 +513,9 @@ impl Desktop {
             r.headers().get(header::CONTENT_SECURITY_POLICY).and_then(|v| v.to_str().ok()).unwrap_or("sandbox")
         } else { "sandbox; default-src 'none'" };
         resultaat = resultaat.header(header::CONTENT_SECURITY_POLICY,csp);
+        if pad == "/api/x/video-popout" {
+            resultaat = resultaat.header(header::REFERRER_POLICY,"no-referrer");
+        }
         if pad == "/api/spraak/elevenlabs" && r.status().is_success() {
             return resultaat.body(Body::from_stream(r.bytes_stream()))
                 .unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response());
@@ -466,7 +531,7 @@ impl Desktop {
         let naam = if naam.contains('.') { naam } else { "index.html" };
         if naam.contains("..") || naam.contains('%') { return StatusCode::NOT_FOUND.into_response(); }
         match self.app.asset_resolver().get(naam.into()) {
-            Some(a) => ([(header::CONTENT_TYPE,a.mime_type),(header::CONTENT_SECURITY_POLICY,CSP.into())],a.bytes).into_response(),
+            Some(a) => ([(header::CONTENT_TYPE,a.mime_type),(header::CONTENT_SECURITY_POLICY,CSP.into()),(header::REFERRER_POLICY,"no-referrer".to_string())],a.bytes).into_response(),
             None => StatusCode::NOT_FOUND.into_response(),
         }
     }
@@ -488,6 +553,8 @@ struct XVideoPopout { id: String, src: String, poster: Option<String>, titel: Op
 struct XVideoStatus { id: String, speelt: bool, eind: Option<bool> }
 #[derive(Deserialize)]
 struct XVideoBediening { opdracht: String }
+#[derive(Deserialize)]
+struct XPagePopup { url: String }
 #[derive(Deserialize)]
 struct Voortgang { id: String, seconden: u64 }
 #[derive(Deserialize)]
@@ -757,6 +824,16 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 StatusCode::CONFLICT.into_response()
             }
         }
+        (Method::POST,"/native/x-page-popup") => {
+            let Ok(Json(pagina)) = Json::<XPagePopup>::from_request(request, &gskin).await else {
+                return StatusCode::BAD_REQUEST.into_response();
+            };
+            let Some(bron) = x_pagina_bron(&pagina.url) else { return StatusCode::BAD_REQUEST.into_response(); };
+            match gskin.x_pagina_popup(&bron) {
+                Ok(()) => StatusCode::NO_CONTENT.into_response(),
+                Err(tekst) => fout(StatusCode::INTERNAL_SERVER_ERROR, &tekst),
+            }
+        }
         (Method::POST,"/native/x-video-popout") => gskin.x_video_popout(request).await,
         (Method::POST,"/native/x-video-popout/close") => {
             if let Some(venster) = gskin.app.get_webview_window("x-video-popout") { let _ = venster.close(); }
@@ -882,9 +959,11 @@ fn main() {
             }
         });
         let begin = format!("{}/start/{}",origin,gskin.venster).parse()?;
+        let serve_gskin = gskin.clone();
+        let x_venster = gskin.clone();
         tauri::async_runtime::spawn(async move {
             let listener = tokio::net::TcpListener::from_std(listener).expect("loopback listener");
-            let _ = axum::serve(listener,Router::new().fallback(lokaal).with_state(gskin)).await;
+            let _ = axum::serve(listener,Router::new().fallback(lokaal).with_state(serve_gskin)).await;
         });
         let eigen = origin.clone();
         let venster = WebviewWindowBuilder::new(app,"main",WebviewUrl::External(begin))
@@ -894,13 +973,16 @@ fn main() {
             .on_navigation(move |url| {
                 // WKWebView asks the policy about iframe loads as well. Keep the
                 // embed in its document so WebKit sends the document's Referer.
-                if url.origin().ascii_serialization() == eigen || youtube_embed(url) || kaart_embed(url) { return true; }
+                if url.origin().ascii_serialization() == eigen || youtube_embed(url) || kaart_embed(url) || x_embed(url) { return true; }
                 if matches!(url.scheme(),"http"|"https") { let _ = browser(url); }
                 false
             })
             .on_new_window(move |url,_| {
                 if url.origin().ascii_serialization() == origin || url.as_str() == "about:blank" {
                     return tauri::webview::NewWindowResponse::Allow;
+                }
+                if let Some(bron) = x_pagina_bron(url.as_str()) {
+                    if x_venster.x_pagina_popup(&bron).is_ok() { return tauri::webview::NewWindowResponse::Deny; }
                 }
                 if matches!(url.scheme(),"http"|"https") { let _ = browser(&url); }
                 tauri::webview::NewWindowResponse::Deny
@@ -910,6 +992,18 @@ fn main() {
         venster.with_webview(|webview| unsafe { gskin_installeer_beeld_in_beeld(webview.inner()); })?;
         Ok(())
     }).on_window_event(|window,event| {
+        if window.label() == "x-page-popup" {
+            if let tauri::WindowEvent::Focused(false) = event {
+                let venster = window.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                    if !venster.is_focused().unwrap_or(false) {
+                        let _ = venster.close();
+                    }
+                });
+            }
+            return;
+        }
         if window.label() != "main" {
             if let tauri::WindowEvent::Destroyed = event {
                 if window.label() == "youtube-popout" {

@@ -40,10 +40,9 @@ import { GskinMailDocument, useGskinDocumentvel } from "./GskinDocumentvel";
 import { MailLijnIcoon } from "./gskin-lijn-iconen";
 import {
   gebruikVideoStatus, schakelLosVenster, zetLosseModus, leesLosseModus, speeltInLosVenster,
-  zetAfspelendeVideo, meldVideoStatus, wisAfspelendeVideo, zetMacPopout,
 } from "@/lib/video-status";
 import {
-  gebruikXVideoStatus, meldXPopoutStatus, wisXPopout, wisselXVideo,
+  gebruikXVideoStatus, meldXPopoutStatus, wisXPopout, wisXVideo, wisselXVideo,
 } from "@/lib/x-video-status";
 
 /** Het icoon uit het notificatiecentrum, hergebruikt en groter op de kaart. */
@@ -580,21 +579,6 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
     }
     wisselXVideo(id);
   };
-  useEffect(() => {
-    const status = (event: Event) => {
-      const data = (event as CustomEvent<{ id?: string; speelt?: boolean; eind?: boolean }>).detail;
-      if (!data?.id || typeof data.speelt !== "boolean") return;
-      if (data.eind) wisXPopout();
-      else meldXPopoutStatus(data.id, data.speelt);
-    };
-    const terug = () => wisXPopout();
-    window.addEventListener("gskin2:x-video-popout-status", status);
-    window.addEventListener("gskin2:x-video-popout-terug", terug);
-    return () => {
-      window.removeEventListener("gskin2:x-video-popout-status", status);
-      window.removeEventListener("gskin2:x-video-popout-terug", terug);
-    };
-  }, []);
   const wisselVideo = () => {
     const { id, speelt } = videoStatus;
     if (!id) return;
@@ -612,29 +596,24 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
     }
     window.dispatchEvent(new CustomEvent("gskin2:video-toggle", { detail: { id, opdracht } }));
   };
-  // Houd de Media-knop ook bij een losstaande popout actueel, ongeacht of de
-  // videokaart (en daarmee de Video-component) nog gemonteerd is.
-  useEffect(() => {
-    const status = (event: Event) => {
-      const data = (event as CustomEvent<{ id?: string; staat?: number }>).detail;
-      if (!data?.id || data.id !== videoStatus.id) return;
-      if (data.staat === 1) zetAfspelendeVideo(data.id);
-      else if (data.staat === 2) meldVideoStatus(data.id, false);
-      else if (data.staat === 0) wisAfspelendeVideo(data.id);
-    };
-    const terug = () => {
-      zetMacPopout(null);
-      if (videoStatus.id) wisAfspelendeVideo(videoStatus.id);
-    };
-    window.addEventListener("gskin2:video-popout-status", status);
-    window.addEventListener("gskin2:video-popout-terug", terug);
-    return () => {
-      window.removeEventListener("gskin2:video-popout-status", status);
-      window.removeEventListener("gskin2:video-popout-terug", terug);
-    };
-  }, [videoStatus.id]);
   const [mediaBezocht, zetMediaBezocht] = useState(false);
   const [bewaardBezocht, zetBewaardBezocht] = useState(false);
+  useEffect(() => {
+    if (!macApp) return;
+    const status = (event: Event) => {
+      const detail = (event as CustomEvent<{ id?: string; speelt?: boolean; eind?: boolean }>).detail;
+      if (!detail?.id) return;
+      if (detail.eind) wisXVideo(detail.id);
+      else meldXPopoutStatus(detail.id, !!detail.speelt);
+    };
+    const terug = () => wisXPopout();
+    window.addEventListener("gskin2:x-video-popout-status", status);
+    window.addEventListener("gskin2:x-video-popout-terug", terug);
+    return () => {
+      window.removeEventListener("gskin2:x-video-popout-status", status);
+      window.removeEventListener("gskin2:x-video-popout-terug", terug);
+    };
+  }, [macApp]);
   const [nieuwsBezocht, zetNieuwsBezocht] = useState(false);
   const [nieuwsOpen, zetNieuwsOpen] = useState<string | null>(null);
   const [nieuwsModus, zetNieuwsModus] = useState<NieuwsModus>(() => {
@@ -711,7 +690,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
       .then(r => (r.ok ? r.json() : null))
       .then(data => {
         if (c.signal.aborted || !Array.isArray(data)) return;
-        schrijfBroncache(sleutel, { versie: 3, config: "", items: data as Artikel[], bijgewerkt: Date.now() });
+        schrijfBroncache(sleutel, { versie: 4, config: "", items: data as Artikel[], bijgewerkt: Date.now() });
       })
       .catch(() => undefined);
     return () => c.abort();
@@ -754,7 +733,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
         {contextTabs.map(naam => <button key={naam} type="button" aria-pressed={tab === naam}
           onClick={() => kiesTab(naam)}>
           {naam}
-          {naam === "Nieuws" && xVideoStatus.id && (
+          {naam === "Nieuws" && xVideoStatus.id && xVideoStatus.speelt && (
             <span className="gskin2-media-toggle focus-ring" role="button" tabIndex={0}
               aria-label={xVideoStatus.speelt ? "Video pauzeren" : "Video afspelen"}
               title={xVideoStatus.speelt ? "Video pauzeren" : "Video afspelen"}
@@ -808,7 +787,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
                 aria-label={naam === "x" ? "X" : naam === "replies" ? "Replies" : undefined}
                 title={naam === "x" ? "X" : naam === "replies" ? "Replies" : undefined}
                 onClick={() => kiesNieuwsModus(naam)}>
-                {naam === "persoonlijk" ? "Persoonlijk" : naam === "x" ? <XLogo size={13} /> : naam === "replies" ? <Reply size={14} strokeWidth={1.8} aria-hidden /> : "DM"}
+                {naam === "persoonlijk" ? "Persoonlijk" : naam === "x" ? <XLogo size={11} className="gskin2-subtab-x" /> : naam === "replies" ? <Reply size={14} strokeWidth={1.8} aria-hidden /> : "DM"}
                 {stip && <span className="atelier-tab-stip" title={naam === "dm" ? "Ongelezen DM's" : "Ongelezen mail"}><span className="sr-only">{naam === "dm" ? "Ongelezen DM's" : "Ongelezen mail"}</span></span>}
               </button>;
             })}

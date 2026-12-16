@@ -194,7 +194,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
     inbox.meta?.lastRunAt && Date.now() - Date.parse(inbox.meta.lastRunAt) > 86400000);
   const vooruitblikReden = !gskin2 || !desktop ? "Dashboardweergave niet actief" :
     inbox.error ? "Inbox onbereikbaar" : vooruitblikLaden ? "Inbox wordt geladen" :
-    vooruitblikVerouderd ? "Inboxgegevens zijn verouderd" : !profiel ? "Voorkeuren nog niet geladen" :
+    vooruitblikVerouderd ? "Inboxgegevens zijn verouderd" : !profiel ? "Interesseprofiel nog niet geladen" :
     skinGewijzigd ? "Weergave gewijzigd" : undefined;
   const { plan, dashboard } = useVooruitzicht(punten, vooruitblikReden, profiel, klok, settings.lokaleEngine,
     dashboardTaken ?? geenTaken, inbox.items);

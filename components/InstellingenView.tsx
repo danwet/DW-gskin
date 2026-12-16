@@ -79,7 +79,6 @@ type Pagina =
   | { id: "weergave" }
   | { id: "weergave-keuze" }
   | { id: "lokale-engine" }
-  | { id: "socialit" }
   | { id: "skin-keuze" }
   | { id: "versie-keuze" }
   | { id: "weggewerkt-keuze" }
@@ -205,7 +204,7 @@ export function InstellingenView() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.has("sonos")) setStapel([{ id: "sonos" }]);
-    else if (params.has("socialit") || params.has("accounts")) setStapel([{ id: "socialit" }]);
+    else if (params.has("socialit") || params.has("accounts")) setStapel([{ id: "account" }]);
   }, []);
 
   useEffect(() => {
@@ -516,7 +515,6 @@ export function InstellingenView() {
     youtube: "YouTube",
     taken: "Google Tasks",
     handtekening: "Handtekening",
-    socialit: "Socialit",
     hue: "Hue",
     sonos: "Sonos",
     weergave: "Weergave",
@@ -531,7 +529,7 @@ export function InstellingenView() {
     "provider-keuze": "Provider",
     status: "Status",
     verwerkt: "Verwerkt",
-    voorkeuren: "Voorkeuren",
+    voorkeuren: "Interesseprofiel",
     "mail-geheugen": "Mailgeheugen",
     triage: "Mail Triage",
     thuis: "Thuis",
@@ -566,6 +564,10 @@ export function InstellingenView() {
                 />
                 <Rij label="YouTube" waarde="Abonnementen" onClick={()=>duw({id:"youtube"})}/>
               </Kaart>
+            </div>
+            <div className="mt-6">
+              <p className="mb-2 px-1 text-[11px] font-semibold tracking-[0.08em] text-[var(--muted)] uppercase">Socialit</p>
+              <XAccounts/>
             </div>
           </Scherm>
         );
@@ -686,8 +688,6 @@ export function InstellingenView() {
             </p>
           </Scherm>
         );
-      case "socialit":
-        return <Scherm titel="Socialit" onTerug={terug}><XAccounts/></Scherm>;
       case "thuis":
         return (
           <Scherm titel="Thuis" onTerug={terug}>
@@ -1058,9 +1058,9 @@ export function InstellingenView() {
         );
       }
       case "voorkeuren":
-        return <Scherm titel="Voorkeuren" onTerug={terug}><Kaart><ProfielKeuzes /></Kaart></Scherm>;
+        return <Scherm titel="Interesseprofiel" onTerug={terug}><Kaart><ProfielKeuzes /></Kaart></Scherm>;
       case "mail-geheugen":
-        return <Scherm titel="Mailgeheugen" onTerug={terug}><MailVoorkeuren /><Kaart><MenuRij icoon="done" label="Voorkeuren" onClick={() => duw({ id: "voorkeuren" })} /></Kaart></Scherm>;
+        return <Scherm titel="Mailgeheugen" onTerug={terug}><MailVoorkeuren /><Kaart><MenuRij icoon="done" label="Interesseprofiel" onClick={() => duw({ id: "voorkeuren" })} /></Kaart></Scherm>;
       case "verwerkt":
         return (
           <Scherm titel="Verwerkt" onTerug={terug} zonderKopMarge>
@@ -1133,12 +1133,9 @@ export function InstellingenView() {
 
         <Kaart>
           <MenuRij icoon="user" label="Accounts" onClick={() => duw({ id: "account" })} />
-          <MenuRij icoon="user" label="Socialit" onClick={() => duw({ id: "socialit" })} />
           <MenuRij icoon="display" label="Weergave" onClick={() => duw({ id: "weergave" })} />
           <MenuRij icoon="display" label="Thuis" onClick={() => duw({ id: "thuis" })} />
-          <MenuRij icoon="display" label="Hue" onClick={() => duw({ id: "hue" })} />
-          <MenuRij icoon="display" label="Sonos" onClick={() => duw({ id: "sonos" })} />
-          <MenuRij icoon="done" label="Voorkeuren" onClick={() => duw({ id: "voorkeuren" })} />
+          <MenuRij icoon="done" label="Interesseprofiel" onClick={() => duw({ id: "voorkeuren" })} />
           <MenuRij icoon="agent" label="Agents" onClick={() => duw({ id: "agents" })} />
           <MenuRij icoon="status" label="Status" onClick={() => duw({ id: "status" })} />
         </Kaart>

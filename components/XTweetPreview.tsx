@@ -1,13 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from "react";
-import { Loader2 } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Loader2, X } from "lucide-react";
 import { bouwXConversatie, type XConversatieKnoop } from "@/lib/x/conversatie";
 import { xFoutMelding } from "@/lib/x/client";
 import { X_MAX_TEKST, xDatum, xTekstLengte } from "@/lib/x/tekst";
 import type { XPost } from "@/lib/x/types";
 import { XAvatar, XQuotedTweet, XTweetActies, XTweetMedia, XTweetTekst, XPollWeergave, type XOpenHandler } from "./XTweet";
 import { XLogo } from "./XLogo";
+import { openXLink, openXOpX } from "@/lib/x/open-x";
 import { XAfbeeldingProvider } from "./XAfbeeldingPreview";
 import { useGskinDocumentvel } from "./GskinDocumentvel";
 import { useXBookmarks } from "./useXBookmarks";
@@ -143,6 +145,53 @@ function XReactieKnoop({
   </div>;
 }
 
+function XEmbeddedOverlay({ tweet, onClose }: { tweet: XPost; onClose: () => void }) {
+  const sluitKnop = useRef<HTMLButtonElement | null>(null);
+  const bron = `https://platform.twitter.com/embed/Tweet.html?id=${encodeURIComponent(tweet.id)}&lang=nl&theme=light&dnt=true`;
+  useEffect(() => {
+    function toets(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    }
+    window.addEventListener("keydown", toets, true);
+    sluitKnop.current?.focus({ preventScroll: true });
+    return () => window.removeEventListener("keydown", toets, true);
+  }, [onClose]);
+  const doel = typeof document !== "undefined" ? document.querySelector<HTMLElement>(".gskin2-documentvel") : null;
+  const overlay = <div
+    className={`gskin-x-embed-overlay${doel ? "" : " is-vast"}`}
+    data-gskin-lokaal-popup=""
+    role="dialog"
+    aria-modal="true"
+    aria-label={`X-tweet van ${tweet.author.name}`}
+    onClick={onClose}
+  >
+    <div className="gskin-x-embed-popup" onClick={event => event.stopPropagation()}>
+      <button ref={sluitKnop} type="button" className="gskin-x-embed-sluit focus-ring" aria-label="Sluiten" title="Sluiten"
+        onClick={event => { event.stopPropagation(); onClose(); }}>
+        <X size={16} aria-hidden />
+      </button>
+      <iframe
+        className="gskin-x-embed-frame"
+        src={bron}
+        title={`Tweet van ${tweet.author.name}`}
+        allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+        allowFullScreen
+        referrerPolicy="strict-origin-when-cross-origin"
+      />
+      <div className="gskin-x-embed-voet">
+        <a href={tweet.url} target="_blank" rel="noopener noreferrer" className="gskin-x-actie gskin-x-actie-open focus-ring"
+          onClick={event => openXLink(event, tweet.url)}>
+          <XLogo size={13} /> Openen op X
+        </a>
+      </div>
+    </div>
+  </div>;
+  return doel ? createPortal(overlay, doel) : overlay;
+}
+
 export function XTweetPreview({ tweet }: { tweet: XPost }) {
   const documentvel = useGskinDocumentvel();
   const { ids: bookmarks, wissel: wisselBookmark } = useXBookmarks();
@@ -158,6 +207,7 @@ export function XTweetPreview({ tweet }: { tweet: XPost }) {
   const [repliesFout, zetRepliesFout] = useState<FoutInfo | null>(null);
   const [meerFout, zetMeerFout] = useState<FoutInfo | null>(null);
   const [antwoordOpen, zetAntwoordOpen] = useState<string | null>(null);
+  const [xEmbed, zetXEmbed] = useState<XPost | null>(null);
   const [succes, zetSucces] = useState("");
   const rootComposer = useRef<HTMLDivElement | null>(null);
 
@@ -264,7 +314,16 @@ export function XTweetPreview({ tweet }: { tweet: XPost }) {
     });
   }
 
-  const xLink = <a href={post.url} target="_blank" rel="noopener noreferrer" className="gskin-x-actie gskin-x-actie-open focus-ring">
+  function openXEmbed(doel: XPost) {
+    if (typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop")) {
+      void openXOpX(doel.url).then(geopend => { if (!geopend) zetXEmbed(doel); });
+      return;
+    }
+    zetXEmbed(doel);
+  }
+
+  const xLink = <a href={post.url} target="_blank" rel="noopener noreferrer" className="gskin-x-actie gskin-x-actie-open focus-ring"
+    onClick={event => openXLink(event, post.url)}>
     <XLogo size={13} /> Openen op X
   </a>;
 
@@ -288,12 +347,13 @@ export function XTweetPreview({ tweet }: { tweet: XPost }) {
           </span>
         </header>
         <XTweetTekst tekst={post.text} auteur={post.author.name} />
-        <XTweetMedia media={post.media} tweet={post} groot />
+        <XTweetMedia media={post.media} tweet={post} groot toonPopout />
         <XPollWeergave poll={post.poll} auteur={post.author.name} />
         <XQuotedTweet tweet={post.quotedTweet} onOpen={openTweet} />
         <div className="gskin-x-preview-acties">
           <XTweetActies tweet={post} bookmarked={bookmarks.has(post.id)} onBookmark={wisselBookmark}
             openUrl={post.url}
+            onOpenExtern={() => openXEmbed(post)}
             onReply={() => rootComposer.current?.querySelector("textarea")?.focus()} />
         </div>
       </article>
@@ -340,5 +400,6 @@ export function XTweetPreview({ tweet }: { tweet: XPost }) {
         {repliesFout && !repliesLaden && <div className="mt-2">{xLink}</div>}
       </section>
     </>}
+    {xEmbed && <XEmbeddedOverlay tweet={xEmbed} onClose={() => zetXEmbed(null)} />}
   </div></XAfbeeldingProvider>;
 }

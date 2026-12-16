@@ -24,9 +24,38 @@ const groepSchema = z.object({ id, name: z.string(), playerIds: z.array(id), pla
 const groepenSchema = z.object({ groups: z.array(groepSchema), players: z.array(z.object({ id, name: z.string() })) });
 const volumeSchema = z.object({ volume: z.number().min(0).max(100), muted: z.boolean(), fixed: z.boolean().optional() });
 const metadataSchema = z.object({
-  currentItem: z.object({ track: z.object({ name: z.string().optional(), durationMillis: z.number().nonnegative().optional(),
-    artist: z.object({ name: z.string() }).optional(), album: z.object({ name: z.string() }).optional() }).optional() }).optional(),
+  container: z.object({
+    name: z.string().nullable().optional(),
+    type: z.string().nullable().optional(),
+    service: z.object({ name: z.string().nullable().optional() }).nullable().optional(),
+  }).nullable().optional(),
+  currentItem: z.object({
+    track: z.object({
+      name: z.string().nullable().optional(),
+      durationMillis: z.number().nonnegative().nullable().optional(),
+      artist: z.object({ name: z.string().nullable().optional() }).nullable().optional(),
+      album: z.object({ name: z.string().nullable().optional() }).nullable().optional(),
+    }).nullable().optional(),
+  }).nullable().optional(),
 });
+
+function leesMetadata(metadata: z.infer<typeof metadataSchema> | null) {
+  const container = metadata?.container;
+  const track = metadata?.currentItem?.track;
+  const type = container?.type ?? "";
+  const isZender = type === "station" || type.startsWith("station.");
+  const zender = isZender && container?.name?.trim() ? container.name.trim() : undefined;
+  const trackNaam = track?.name?.trim() || undefined;
+  const naam = trackNaam ?? (!zender ? container?.name?.trim() || undefined : undefined);
+  const dienst = container?.service?.name?.trim() || undefined;
+  const nummer = naam || track?.artist?.name || track?.album?.name ? {
+    name: naam,
+    durationMillis: track?.durationMillis ?? undefined,
+    artist: track?.artist?.name ? { name: track.artist.name } : undefined,
+    album: track?.album?.name ? { name: track.album.name } : undefined,
+  } : undefined;
+  return { nummer, zender, dienst };
+}
 const playbackSchema = z.object({ playbackState: z.string().optional(), positionMillis: z.number().nonnegative().optional() });
 
 export class SonosFout extends Error {
@@ -186,9 +215,10 @@ export async function sonosStatus(id: string, speakers: boolean) {
     control(token, pad + "/playback").then(data => playbackSchema.parse(data)),
     control(token, pad + "/playbackMetadata").then(data => metadataSchema.parse(data)).catch(() => null),
   ]);
+  const { nummer, zender, dienst } = leesMetadata(metadata);
   return { configured, verbonden: true, speler: { naam: groep.name, ...volume,
     speelt: (afspelen.playbackState ?? groep.playbackState) === "PLAYBACK_STATE_PLAYING",
-    positie: afspelen.positionMillis, nummer: metadata?.currentItem?.track } };
+    positie: afspelen.positionMillis, nummer, zender, dienst } };
 }
 
 export async function bedienSonos(id: string, invoer: z.infer<typeof sonosActie>) {

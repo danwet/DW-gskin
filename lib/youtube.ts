@@ -4,6 +4,8 @@ type Item={id:string;snippet:{title:string;resourceId?:{channelId:string};channe
   contentDetails?:{relatedPlaylists?:{uploads:string};videoId?:string;videoPublishedAt?:string};
   status?:{privacyStatus:string;embeddable:boolean}};
 
+const MAX_VIDEOS = 300;
+
 async function vraag(token:string,pad:string,params:Record<string,string>) {
   const url=new URL("https://www.googleapis.com/youtube/v3/"+pad);
   url.search=new URLSearchParams({maxResults:"50",...params}).toString();
@@ -28,20 +30,33 @@ export async function abonnementen(token:string) {
 
 export async function mediaVideos(token:string,keuze:string[],handmatig=false) {
   if(handmatig || keuze.length) return recenteVideos(token,keuze);
-  const pagina=await vraag(token,"subscriptions",{part:"snippet",mine:"true",order:"relevance",maxResults:"10"});
-  const ids=pagina.items.flatMap(k=>k.snippet.resourceId?.channelId??[]);
-  return recenteVideos(token,ids);
+  const kanalen=await abonnementen(token);
+  return recenteVideos(token,kanalen.map(kanaal=>kanaal.id));
 }
 
-export async function recenteVideos(token:string,ids:string[]):Promise<Artikel[]> {
-  if(!ids.length) return [];
-  const kanalen=await vraag(token,"channels",{part:"contentDetails",id:ids.join(",")});
-  const uploads=kanalen.items.flatMap(k=>k.contentDetails?.relatedPlaylists?.uploads??[]);
-  const kandidaten=new Map<string,number>();
-  let mislukt=0;
+function feedVideos(xml:string) {
+  const videos:{id:string;datum:number}[]=[];
+  for(const treffer of xml.matchAll(/<entry\b[^>]*>([\s\S]*?)<\/entry>/g)) {
+    const entry=treffer[1];
+    const id=entry.match(/<yt:videoId>\s*([\w-]{11})\s*<\/yt:videoId>/)?.[1]
+      ?? entry.match(/<id>\s*yt:video:([\w-]{11})\s*<\/id>/)?.[1];
+    const datum=entry.match(/<published>\s*([^<]+?)\s*<\/published>/)?.[1];
+    const tijd=datum?Date.parse(datum):NaN;
+    if(id && Number.isFinite(tijd)) videos.push({id,datum:tijd});
+  }
+  return videos;
+}
+
+async function recenteVideosViaApi(token:string,ids:string[],kandidaten:Map<string,number>) {
+  const uploads:string[]=[];
+  for(let i=0;i<ids.length;i+=50) {
+    const kanalen=await vraag(token,"channels",{part:"contentDetails",id:ids.slice(i,i+50).join(",")});
+    uploads.push(...kanalen.items.flatMap(k=>k.contentDetails?.relatedPlaylists?.uploads??[]));
+  }
+  let index=0,mislukt=0;
   async function volgende(){
-    while(uploads.length) {
-      const playlistId=uploads.shift()!;
+    while(index<uploads.length) {
+      const playlistId=uploads[index++];
       try {
         const pagina=await vraag(token,"playlistItems",{part:"contentDetails",playlistId,maxResults:"30"});
         for(const {contentDetails:c} of pagina.items) {
@@ -50,9 +65,33 @@ export async function recenteVideos(token:string,ids:string[]):Promise<Artikel[]
       } catch {mislukt++}
     }
   }
-  await Promise.all(Array.from({length:5},volgende));
+  await Promise.all(Array.from({length:Math.min(5,uploads.length)},volgende));
   if(!kandidaten.size && mislukt) throw Error("Uploads niet beschikbaar");
-  const recent=[...kandidaten].sort((a,b)=>b[1]-a[1]).slice(0,150);
+}
+
+export async function recenteVideos(token:string,ids:string[]):Promise<Artikel[]> {
+  const uniek=[...new Set(ids)];
+  if(!uniek.length) return [];
+  const kandidaten=new Map<string,number>();
+  let index=0,mislukt=0;
+  async function volgende(){
+    while(index<uniek.length) {
+      const kanaal=uniek[index++];
+      try {
+        const feed=await fetch("https://www.youtube.com/feeds/videos.xml?channel_id="+encodeURIComponent(kanaal),{
+          cache:"no-store",headers:{"user-agent":"Mozilla/5.0 (compatible; Gskin/2.0)"},signal:AbortSignal.timeout(8000),
+        });
+        if(!feed.ok) throw Error();
+        for(const video of feedVideos(await feed.text())) kandidaten.set(video.id,video.datum);
+      } catch {mislukt++}
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(10,uniek.length)},volgende));
+  if(!kandidaten.size) {
+    if(mislukt) await recenteVideosViaApi(token,uniek,kandidaten);
+    if(!kandidaten.size) return [];
+  }
+  const recent=[...kandidaten].sort((a,b)=>b[1]-a[1]).slice(0,MAX_VIDEOS);
   if(!recent.length) return [];
   const batches=await Promise.all(Array.from({length:Math.ceil(recent.length/50)},(_,i)=>
     vraag(token,"videos",{part:"snippet,status",id:recent.slice(i*50,i*50+50).map(([id])=>id).join(",")})));

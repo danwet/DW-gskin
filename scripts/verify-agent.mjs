@@ -31,7 +31,7 @@ const { komendeActies } = await import("../lib/agent/komende-acties.ts");
   const nu=new Date("2026-12-12T12:00:00+01:00");
   const boete={from:"CJIB",subject:"Boete",classification:"action_needed",nextAction:"Betaal factuur",
     conversationId:"boete",invoice:{supplier:"CJIB",invoiceNumber:"TEST",dueDate:"2027-01-03",amount:449,currency:"EUR",paymentStatus:"open_per_sender"}};
-  const { magIncassoArchiveren, maakIncassogegevens, recenteIncassos, isFactuurmail, meldtIncasso, normaliseerIncasso } = await import("../lib/agent/incasso.ts");
+  const { magIncassoArchiveren, maakIncassogegevens, recenteIncassos, isFactuurmail, meldtIncasso, normaliseerIncasso, incassoDatum, incassoDatumUitMail, incassoFeitenUitMail } = await import("../lib/agent/incasso.ts");
   const shaveMail = "Shave Energy: Je maandfactuur voor je kleinverbruik aansluiting(en) staat klaar! Factuurnummer 26145214 Factuurdatum 15-12-2026. Het verschuldigde bedrag wordt binnen 14 dagen automatisch afgeschreven middels een automatische incasso.";
   assert.equal(isFactuurmail(shaveMail), true, "maandfactuur blijft een factuur");
   assert.equal(meldtIncasso(shaveMail), true, "incasso-taalkennis blijft losstaan");
@@ -49,6 +49,26 @@ const { komendeActies } = await import("../lib/agent/komende-acties.ts");
   assert.equal(meldtIncasso(bankIncasso), true);
   assert.equal(normaliseerIncasso({ ...boete, conversationId: "knab-incasso", subject: bankIncasso,
     invoice: undefined, classification: "waiting", nextAction: "Geen actie" }).incasso, true, "zuivere incassomelding blijft incasso");
+  assert.equal(incassoDatum("17-12-2026"), "2026-12-17", "dd-mm-jjjj wordt gelezen");
+  assert.equal(incassoDatum("17 december 2026"), "2026-12-17", "maandnaam wordt gelezen");
+  assert.equal(incassoDatumUitMail(bankIncasso), "2026-12-16", "Knab-datum wordt uit de mail gehaald");
+  const bankOpenAI = "Beste Daniel, We hebben een periodieke incasso-opdracht ontvangen voor je rekening eindigend op 682, deze zal op 17-12-2026 worden uitgevoerd. Details van de incasso. Bedrag: € 23,00. Naar naam: OpenAI Ireland Limited. Omschrijving: OPENAI .CHATGPT SUBSCR. Gepland op datum: 17-12-2026.";
+  assert.deepEqual(incassoFeitenUitMail(bankOpenAI), { datum: "2026-12-17", leverancier: "OpenAI Ireland Limited", bedrag: 23, valuta: "EUR" });
+  const { buildAssessment } = await import("../lib/agent/build.ts");
+  const bankDraft = { classification: "waiting", category: "admin", shortSubject: "Incasso OpenAI ChatGPT €23,00", tier: "mag", viaModel: true,
+    nextAction: "Geen actie", priorityReason: "Incasso wordt morgen uitgevoerd", deadline: null, senderSays: "De incasso wordt op 17-12-2026 uitgevoerd",
+    possibleConsequence: null, impact: "OpenAI-incasso van €23,00 wordt uitgevoerd", preparedAction: "Geen actie", draftReply: null, invoice: null };
+  const bankAssessment = normaliseerIncasso(buildAssessment([{ id: "knab-openai", from: "Knab", fromEmail: "info@service.knab.nl",
+    subject: "Automatische incasso op je Knab Betaalrekening", snippet: bankOpenAI, body: bankOpenAI, receivedAt: "2026-12-16T02:42:41+00:00" }],
+    bankDraft, new Date("2026-12-16T03:00:00Z"), "gmail"));
+  assert.equal(bankAssessment.incassoDate, "2026-12-17", "incassodatum in assessment");
+  assert.equal(bankAssessment.invoice?.supplier, "OpenAI Ireland Limited");
+  assert.equal(bankAssessment.invoice?.amount, 23);
+  assert.equal(bankAssessment.invoice?.currency, "EUR");
+  assert.equal(bankAssessment.invoice?.dueDate, "2026-12-17");
+  const bankNu = new Date("2026-12-16T12:00:00+01:00");
+  assert.equal(komendeActies([bankAssessment], bankNu).length, 1, "Knab-incasso staat op de tijdlijn");
+  assert.equal(recenteIncassos([bankAssessment], [], bankNu).length, 1, "Knab-incasso staat onder Up to date");
   const incasso = { ...boete, from:"Fictieve telecom", subject:"Geplande incasso", classification:"waiting",
     nextAction:"Incasso", incasso:true, incassoDate:"2026-12-20", receivedAt:nu.toISOString(),
     invoice:{supplier:"Fictieve telecom",invoiceNumber:"100",amount:49.34,currency:"EUR"},
@@ -100,19 +120,25 @@ const { komendeActies } = await import("../lib/agent/komende-acties.ts");
 
 {
   const {abonnementen,recenteVideos}=await import("../lib/youtube.ts");
+  const {recenteFocus}=await import("../lib/youtube-leren.ts");
   const vorig=globalThis.fetch;
   try {
     globalThis.fetch=async (url,opts)=>{
+      url=new URL(url);
+      if(url.hostname==="www.youtube.com") {
+        const kanaal=url.searchParams.get("channel_id");
+        return new Response(`<feed><entry><yt:videoId>12345678901</yt:videoId><published>2026-12-10T10:00:00+00:00</published></entry><entry><yt:videoId>12345678902</yt:videoId><published>2026-12-11T10:00:00+00:00</published></entry></feed>`,{headers:{"content-type":"application/xml"}});
+      }
       assert.equal(opts.headers.Authorization,"Bearer test");
       const pad=url.pathname.split("/").pop();
       const volgende=url.searchParams.get("pageToken");
       if(pad==="subscriptions") return Response.json({items:[{snippet:{title:"Test",resourceId:{channelId:volgende||"een"}}}],nextPageToken:volgende?undefined:"twee"});
-      if(pad==="channels") {assert.equal(url.searchParams.get("id"),"een");return Response.json({items:[{contentDetails:{relatedPlaylists:{uploads:"lijst"}}}]})}
-      if(pad==="playlistItems") return Response.json({items:["12345678901","12345678902"].map(videoId=>({contentDetails:{videoId,videoPublishedAt:"2026-12-10"}}))});
       return Response.json({items:["12345678901","12345678902"].map((id,i)=>({id,snippet:{title:"Test",channelTitle:"Test"},status:{privacyStatus:"public",embeddable:!i}}))});
     };
     assert.deepEqual((await abonnementen("test")).map(k=>k.id),["een","twee"]);
     assert.deepEqual((await recenteVideos("test",["een"])).map(a=>a.youtube),["12345678901"]);
+    const items=[{youtube:"a",titel:"Oud",bron:"Kanaal",datum:3},{youtube:"b",titel:"Nieuw",bron:"Kanaal",datum:2},{youtube:"c",titel:"Nieuw 2",bron:"Kanaal",datum:1}];
+    assert.deepEqual(recenteFocus(items,[],new Set(["a"])).map(v=>v.youtube),["b","c","a"]);
   } finally {globalThis.fetch=vorig}
 }
 const { buildAssessment, groupByConversation } = await import("../lib/agent/build.ts");

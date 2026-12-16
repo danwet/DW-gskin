@@ -31,6 +31,10 @@ export function wisAfspelendeVideo(alleenAls: string | null) {
   if (status.id === alleenAls) zetStatus({ id: null, speelt: false });
 }
 
+export function wisActieveVideo() {
+  if (status.id) zetStatus({ id: null, speelt: false });
+}
+
 export function speeltInLosVenster(id: string) {
   return losseSpeler?.id === id && !losseSpeler.venster.closed;
 }
