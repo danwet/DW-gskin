@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Geist } from "next/font/google";
+import { Comforter_Brush, Geist } from "next/font/google";
 import "./globals.css";
 import { GLAS_BOOT } from "@/lib/glas-boot";
 import { GlasFilters } from "@/components/kit/glas-filters";
@@ -8,6 +8,12 @@ import { ThemeKleur } from "@/components/ThemeKleur";
 const geist = Geist({
   subsets: ["latin"],
   variable: "--font-geist",
+});
+
+const comforterBrush = Comforter_Brush({
+  subsets: ["latin"],
+  weight: "400",
+  variable: "--font-comforter-brush",
 });
 
 /**
@@ -54,7 +60,7 @@ try {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={geist.variable} suppressHydrationWarning>
+    <html lang="en" className={`${geist.variable} ${comforterBrush.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeBoot }} />
         <script dangerouslySetInnerHTML={{ __html: GLAS_BOOT }} />
