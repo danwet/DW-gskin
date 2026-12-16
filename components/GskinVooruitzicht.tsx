@@ -504,9 +504,6 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
     ) : <>
       {verouderd && <p role="status" className="gskin2-melding">De laatste mailgegevens zijn mogelijk verouderd.</p>}
       {account?.email && <BriefBubble key={account.email} account={account.email} dashboard={dashboard} punten={punten} klok={klok} />}
-      {heeftActies && <div className="gskin2-focusdashboard-kop">
-        <h2 className="gskin2-klaargezet">Klaar<span className="gskin2-klaargezet-woord">gezet.</span></h2>
-      </div>}
       {heeftActies
         ? <GskinFocusdashboard items={acties} onOpen={openWeekstroom} />
         : <p className="gskin2-focusdashboard-leeg">Niets vraagt nu je aandacht.</p>}
@@ -981,7 +978,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
             {nieuws.length > 0
               ? nieuws.map(item => <Uitklapper key={item.conversationId} item={item} nieuws
                   inline={{ open: nieuwsOpen === item.conversationId, wissel: () => zetNieuwsOpen(vorig => vorig === item.conversationId ? null : item.conversationId) }} />)
-              : <div className="gskin-x-leeg"><p>Geen nieuwsbrieven beschikbaar.</p></div>}
+              : <div className="gskin-x-leeg gskin-x-leeg-nieuws"><p>Je hebt alles gelezen</p></div>}
           </div>}
           {(nieuwsModus === "x" || bezochtNieuws.has("x")) && <div hidden={nieuwsModus !== "x"} className="gskin-x-nieuws">
             <XTimeline key={`x-timeline:${account?.email ?? ""}`} />

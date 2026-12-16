@@ -773,7 +773,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
           <div className={desktopDashboard ? "gskin2-midden space-y-6" : "w-full space-y-6"}>
             {desktopDashboard ? <>
               <div className="gskin2-midden-kop">
-                <h2>Vooruitblik</h2>
+                <h2>Even doen</h2>
                 <button ref={envelop} type="button" className="focus-ring" aria-expanded={mailOpen}
                   aria-controls="gskin2-inbox" aria-label={mailOpen ? "Inbox sluiten" : "Inbox openen"}
                   onClick={() => {

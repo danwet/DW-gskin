@@ -3520,6 +3520,7 @@ button.menubalk-tab {
 .gskin-x-status {display:flex;align-items:center;justify-content:center;gap:6px;margin:0;padding:14px 8px;font-size:13px;color:var(--atelier-muted,var(--muted))}
 .gskin-x-leeg {display:grid;gap:10px;justify-items:center;padding:20px 14px;text-align:center;border:1px dashed var(--atelier-line,var(--line));border-radius:12px;font-size:13px;line-height:1.45;color:var(--atelier-muted,var(--muted))}
 .gskin-x-leeg p {margin:0}
+.gskin-x-leeg.gskin-x-leeg-nieuws {display:block;margin-top:50px;padding:0;border:0;border-radius:0;font:normal 14px/1.45 Georgia,serif;color:var(--atelier-lavendel)}
 .gskin-x-meer {display:flex;justify-content:center;padding:6px 0 2px;min-height:1px}
 .gskin-x-dm-kaart {margin-bottom:0}
 .gskin-x-dm-open {display:flex;align-items:flex-start;gap:10px;width:100%;padding:12px 14px;border:0;background:none;color:inherit;text-align:left;font:inherit;cursor:pointer;border-radius:12px}
