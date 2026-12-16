@@ -30,7 +30,7 @@ const {
   xRecenteReacties, xRecenteMentions, xEigenPosts, xLikingUsers, xGesprekken, xStuurDm, xReacties, xPlaatsReactie, xLike, xRepost, xFoutAntwoord, SocialitError,
 } = await import("../lib/x/socialit.ts");
 const { verrijkXRetweets, verrijkXVideos } = await import("../lib/x/tweet-result.ts");
-const { netteTweet } = await import("../lib/schrijfregel.ts");
+const { netteTweet, netteTitel } = await import("../lib/schrijfregel.ts");
 
 const rawPost = {
   id: "111", text: "Hallo @iemand https://example.com/a", created_at: "2026-12-15T10:00:00.000Z",
@@ -100,6 +100,14 @@ assert.equal(netteTweet("Abraham didn’t\n&amp; took Hagar"), "Abraham didn’t
 assert.equal(netteTweet("G20 FAMILY PHOTO LINE-UP REVEALS FOREIGN POLICY POSITIONS"), "G20 family photo line-up reveals foreign policy positions");
 assert.equal(netteTweet("Trump Announces New Policy"), "Trump announces new policy");
 assert.equal(netteTweet("PostNL Bezorgt Vandaag Alle Pakketten"), "PostNL bezorgt vandaag alle pakketten");
+const titel = (tekst, van) => netteTitel(tekst, van ? { van } : undefined, { altijdTitelstijl: true });
+assert.equal(titel("immanuël (live in rotterdam)", "Sela"), "Immanuël (live in Rotterdam)");
+assert.equal(titel("GOED NIEUWS. GOD IS GOED! JEZUS LEEFT?"), "Goed nieuws. God is goed! Jezus leeft?");
+assert.equal(titel("🎉 KERST IN ROTTERDAM 🎄"), "Kerst in Rotterdam");
+assert.equal(titel("pinksteren en hemelvaart in den haag"), "Pinksteren en Hemelvaart in Den Haag");
+assert.equal(titel("hij is de heere. immanuël is gekomen!"), "Hij is de Heere. Immanuël is gekomen!");
+assert.equal(netteTitel("de bijbel zegt het. rotterdam is mooi!"), "De Bijbel zegt het. Rotterdam is mooi!");
+assert.equal(netteTweet("eerste zin. tweede zin!"), "Eerste zin. Tweede zin!");
 
 assert.equal(verwijderGeladenLinks("Beleid! https://t.co/UzcNghPNIn", { media: 1 }), "Beleid!");
 assert.equal(verwijderGeladenLinks("Beleid! https://t.co/UzcNghPNIn", { media: 0 }), "Beleid! https://t.co/UzcNghPNIn");

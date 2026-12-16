@@ -13,6 +13,70 @@ const datum=(dag:string,metDag=true)=>new Date(dag).toLocaleDateString("nl-NL",{
 
 type DatumLabel = { stip: number; breedte: number; links: number; verschuiving: number };
 
+function plaatsDatumRij(labels: DatumLabel[], breed: number, ruimte: number): number[] | null {
+  const n = labels.length;
+  if (!n) return [];
+  const minX = 0;
+  const klem = (x: number, w: number) => Math.max(minX, Math.min(breed - w, x));
+  const doelen = labels.map(label => klem(label.stip - label.breedte / 2, label.breedte));
+  const posities = [...doelen];
+  for (let iteratie = 0; iteratie < 120; iteratie++) {
+    let veranderd = false;
+    for (let i = 0; i < n - 1; i++) {
+      const overlap = posities[i] + labels[i].breedte + ruimte - posities[i + 1];
+      if (overlap <= 0.01) continue;
+      veranderd = true;
+      const linksMax = posities[i] - minX;
+      const rechtsMax = breed - labels[i + 1].breedte - posities[i + 1];
+      let links = Math.min(overlap / 2, Math.max(0, linksMax));
+      let rechts = Math.min(overlap - links, Math.max(0, rechtsMax));
+      let rest = overlap - links - rechts;
+      if (rest > 0.01) {
+        const extra = Math.min(rest, Math.max(0, linksMax - links));
+        links += extra;
+        rest -= extra;
+      }
+      if (rest > 0.01) {
+        const extra = Math.min(rest, Math.max(0, rechtsMax - rechts));
+        rechts += extra;
+      }
+      posities[i] = Math.max(minX, posities[i] - links);
+      posities[i + 1] = Math.min(breed - labels[i + 1].breedte, posities[i + 1] + rechts);
+    }
+    if (!veranderd) break;
+  }
+  const geldig = (rij: number[]) => rij.every((x, i) =>
+    x >= minX - 0.05 && x + labels[i].breedte <= breed + 0.05 &&
+    (i === 0 || x >= rij[i - 1] + labels[i - 1].breedte + ruimte - 0.25));
+  if (geldig(posities)) return posities;
+  // Als de vrije verdeling niet convergeert: van links of rechts strak tegen elkaar aan plaatsen.
+  const vanLinks = (): number[] | null => {
+    const rij: number[] = [];
+    let grens = minX;
+    for (let i = 0; i < n; i++) {
+      const doel = klem(labels[i].stip - labels[i].breedte / 2, labels[i].breedte);
+      const x = Math.max(doel, grens);
+      if (x + labels[i].breedte > breed + 0.05) return null;
+      rij.push(x);
+      grens = x + labels[i].breedte + ruimte;
+    }
+    return rij;
+  };
+  const vanRechts = (): number[] | null => {
+    const rij = new Array<number>(n).fill(0);
+    let grens = breed;
+    for (let i = n - 1; i >= 0; i--) {
+      const doel = klem(labels[i].stip - labels[i].breedte / 2, labels[i].breedte);
+      const x = Math.min(doel, grens - labels[i].breedte);
+      if (x < minX - 0.05) return null;
+      rij[i] = Math.max(minX, x);
+      grens = rij[i] - ruimte;
+    }
+    return rij;
+  };
+  return vanLinks() ?? vanRechts();
+}
+
 function posities(acties:KomendeActie[],breedte:number,datumBreedtes:Map<string,number>) {
   const groepen=new Map<number,KomendeActie[]>();
   for (const actie of acties) {
@@ -30,8 +94,6 @@ function posities(acties:KomendeActie[],breedte:number,datumBreedtes:Map<string,
   // De stippen volgen de schaal van de zichtbare baan. Alleen de titels schuiven
   // opzij wanneer ze anders tegen elkaar of buiten de rechterrand komen.
   const x=(d:number)=>breed*(.09+.78*(d-start)/(einde-start));
-  const datumRijen:DatumLabel[][]=[];
-  const datumRuimte=4;
   let begin=rand;
   const kolommen=dagen.map((d,i)=>{
     const stip=x(d);
@@ -40,32 +102,41 @@ function posities(acties:KomendeActie[],breedte:number,datumBreedtes:Map<string,
     begin=links+vak+ruimte;
     const groep=groepen.get(d)!;
     const datumBreedte=datumBreedtes.get(groep[0].dag) ?? 48;
-    const label:DatumLabel={stip,breedte:datumBreedte,links:stip-datumBreedte/2,verschuiving:-50};
-    let datumRij=0;
-    for (;datumRij<datumRijen.length;datumRij++) {
-      const rij=datumRijen[datumRij];
-      const vorige=rij[rij.length-1];
-      if (label.links>=vorige.links+vorige.breedte+datumRuimte) break;
-
-      // Bij botsing eindigt het linker label onder zijn stip en begint
-      // het rechter label onder die van zichzelf.
-      const ervoor=rij[rij.length-2];
-      const vorigeLinks=vorige.stip-vorige.breedte;
-      const minimumLinks=ervoor ? ervoor.links+ervoor.breedte+datumRuimte : 0;
-      if (vorigeLinks<minimumLinks || stip-vorige.stip<datumRuimte || stip+datumBreedte>breed) continue;
-
-      vorige.links=vorigeLinks;
-      vorige.verschuiving=-100;
-      label.links=stip;
-      label.verschuiving=0;
+    const label:DatumLabel={stip,breedte:datumBreedte,links:Math.max(0,Math.min(breed-datumBreedte,stip-datumBreedte/2)),verschuiving:-50};
+    const aansluiting=Math.max(links+12,Math.min(links+vak-12,stip));
+    return {d,links,stip,datumRij:0,label,aansluiting,groep,hoog:[32,60,44][i%3]};
+  });
+  // Datumlabels zoveel mogelijk op dezelfde regel houden. Bij een botsing
+  // schuiven alleen de buitenste labels op; de tussenliggende blijven zo veel
+  // mogelijk onder hun eigen stip. Pas als een hele regel écht niet past, komt
+  // er een tweede datumregel.
+  const datumRuimte=4;
+  const datumRijen:DatumLabel[][]=[];
+  const zetVerschuiving=(label:DatumLabel)=>{
+    label.verschuiving=label.breedte ? ((label.links-label.stip)/label.breedte)*100 : -50;
+  };
+  for (const kolom of kolommen) {
+    const label=kolom.label;
+    let gekozenRij=-1;
+    for (let r=0;r<datumRijen.length;r++) {
+      const kandidaat=[...datumRijen[r],label];
+      const positiesRij=plaatsDatumRij(kandidaat,breed,datumRuimte);
+      if (!positiesRij) continue;
+      kandidaat.forEach((item,index)=>{ item.links=positiesRij[index]; zetVerschuiving(item); });
+      datumRijen[r]=kandidaat;
+      gekozenRij=r;
       break;
     }
-    (datumRijen[datumRij] ??= []).push(label);
-    const aansluiting=Math.max(links+12,Math.min(links+vak-12,stip));
-    return {d,links,stip,datumRij,label,aansluiting,groep,hoog:[32,60,44][i%3]};
-  });
+    if (gekozenRij<0) {
+      const positiesRij=plaatsDatumRij([label],breed,datumRuimte);
+      label.links=positiesRij?.[0] ?? Math.max(0,Math.min(breed-label.breedte,label.stip-label.breedte/2));
+      zetVerschuiving(label);
+      datumRijen.push([label]);
+      gekozenRij=datumRijen.length-1;
+    }
+    kolom.datumRij=gekozenRij;
+  }
   return {breed,kolommen,vak,extraDatumRuimte:(datumRijen.length-1)*18};
-
 }
 
 export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {

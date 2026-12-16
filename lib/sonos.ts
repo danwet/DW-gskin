@@ -137,7 +137,11 @@ function leesMetadata(metadata: z.infer<typeof metadataSchema> | null) {
   }
   if (!naam && !zender) naam = containerNaam;
   const dienst = container?.service?.name?.trim() || undefined;
-  const artiest = track?.artist?.name?.trim() || streamArtiest;
+  let artiest = track?.artist?.name?.trim() || streamArtiest;
+  if (!artiest && zender && naam) {
+    const delen = splitsStreamTekst(naam);
+    if (delen.artiest) { artiest = delen.artiest; naam = delen.naam; }
+  }
   const album = track?.album?.name?.trim() || undefined;
   const trackAfbeelding = afbeeldingUit(track?.imageUrl) ?? afbeeldingUit(track?.images) ??
     afbeeldingUit(track?.album?.imageUrl) ?? afbeeldingUit(track?.artist?.imageUrl);

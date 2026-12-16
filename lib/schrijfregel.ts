@@ -10,14 +10,28 @@ const EMOJI = /[\p{Extended_Pictographic}\p{Regional_Indicator}\u{FE0F}\u{200D}\
 /** Vaste schrijfwijze voor woorden die een hoofdletter houden. */
 const VAST = new Map<string, string>([
   // Christelijk
-  ["god", "God"], ["here", "Here"], ["heer", "Heer"], ["jezus", "Jezus"], ["christus", "Christus"],
-  ["christelijke", "Christelijke"], ["bijbel", "Bijbel"], ["bijbelse", "Bijbelse"], ["schrift", "Schrift"],
-  ["heiland", "Heiland"], ["messias", "Messias"], ["pasen", "Pasen"], ["pinksteren", "Pinksteren"],
-  ["hemelvaart", "Hemelvaart"], ["kerstmis", "Kerstmis"], ["advent", "Advent"], ["schepping", "Schepping"],
+  ["god", "God"], ["here", "Here"], ["heer", "Heer"], ["heere", "Heere"], ["jezus", "Jezus"], ["christus", "Christus"],
+  ["immanuël", "Immanuël"], ["immanuel", "Immanuel"], ["emmanuel", "Emmanuel"],
+  ["christen", "Christen"], ["christenen", "Christenen"], ["christendom", "Christendom"],
+  ["christelijk", "Christelijk"], ["christelijke", "Christelijke"], ["bijbel", "Bijbel"], ["bijbels", "Bijbels"], ["bijbelse", "Bijbelse"],
+  ["schrift", "Schrift"], ["evangelie", "Evangelie"], ["psalm", "Psalm"], ["psalmen", "Psalmen"],
+  ["apostel", "Apostel"], ["apostelen", "Apostelen"], ["discipel", "Discipel"], ["discipelen", "Discipelen"],
+  ["profeet", "Profeet"], ["profeten", "Profeten"], ["heiland", "Heiland"], ["messias", "Messias"],
+  ["verlosser", "Verlosser"], ["schepper", "Schepper"], ["aartsengel", "Aartsengel"], ["satan", "Satan"],
+  // Feestdagen
+  ["pasen", "Pasen"], ["pinksteren", "Pinksteren"], ["hemelvaart", "Hemelvaart"], ["kerstmis", "Kerstmis"],
+  ["kerst", "Kerst"], ["kerstfeest", "Kerstfeest"], ["kerstnacht", "Kerstnacht"], ["kerstochtend", "Kerstochtend"],
+  ["advent", "Advent"], ["nieuwjaar", "Nieuwjaar"], ["nieuwjaarsdag", "Nieuwjaarsdag"], ["oudjaar", "Oudjaar"],
+  ["koningsdag", "Koningsdag"], ["bevrijdingsdag", "Bevrijdingsdag"], ["sinterklaas", "Sinterklaas"],
+  ["sinterklaasavond", "Sinterklaasavond"], ["carnaval", "Carnaval"], ["aswoensdag", "Aswoensdag"],
+  ["moederdag", "Moederdag"], ["vaderdag", "Vaderdag"], ["ramadan", "Ramadan"], ["suikerfeest", "Suikerfeest"],
+  ["offerfeest", "Offerfeest"], ["pesach", "Pesach"], ["jomkippoer", "Jom Kippoer"],
+  ["schepping", "Schepping"],
   // Afkortingen
   ["dv", "DV"], ["iban", "IBAN"], ["btw", "BTW"], ["ai", "AI"], ["pdf", "PDF"], ["api", "API"],
   ["url", "URL"], ["ns", "NS"], ["dhl", "DHL"], ["ups", "UPS"], ["kvk", "KVK"], ["uwv", "UWV"],
   ["cao", "CAO"], ["vog", "VOG"], ["cbr", "CBR"], ["bsn", "BSN"], ["eeg", "EEG"], ["navo", "NAVO"],
+  ["pc", "PC"], ["tv", "TV"], ["dvd", "DVD"], ["cd", "CD"], ["id", "ID"], ["bv", "BV"], ["nv", "NV"], ["dr", "Dr."], ["prof", "Prof."],
   ["eu", "EU"], ["vn", "VN"], ["vs", "VS"], ["mbo", "MBO"], ["hbo", "HBO"], ["vmbo", "VMBO"],
   ["ict", "ICT"], ["hr", "HR"], ["nl", "NL"], ["ce", "CE"], ["sepa", "SEPA"], ["pin", "PIN"],
   // Merken en diensten
@@ -35,6 +49,33 @@ const VAST = new Map<string, string>([
   ["kpn", "KPN"], ["odido", "Odido"], ["vodafone", "Vodafone"], ["fbto", "FBTO"],
 ]);
 
+// Plaatsnamen, landen en wereldsteden die altijd met een hoofdletter horen.
+for (const plaats of (
+  "rotterdam amsterdam utrecht eindhoven groningen tilburg almere breda nijmegen apeldoorn haarlem arnhem enschede " +
+  "amersfoort zwolle zoetermeer leiden leeuwarden maastricht dordrecht ede alkmaar emmen delft venlo deventer helmond " +
+  "oss amstelveen hilversum heerenveen purmerend roosendaal hoorn gouda assen vlissingen middelburg veenendaal katwijk " +
+  "zeist nieuwegein doetinchem kampen sittard geleen sneek terneuzen hardenberg meppel hoogeveen winterswijk tiel " +
+  "culemborg woerden soest baarn bussum naarden huizen blaricum laren weesp diemen schiedam vlaardingen spijkenisse " +
+  "hellevoetsluis brielle barendrecht ridderkerk papendrecht sliedrecht gorinchem zaltbommel waalwijk oosterhout " +
+  "goes zierikzee tholen steenbergen boxtel veghel uden grave cuijk venray roermond weert heerlen kerkrade landgraaf " +
+  "brunssum valkenburg wageningen barneveld nijkerk harderwijk ermelo putten epe heerde hattem ijsselmuiden genemuiden " +
+  "staphorst dalfsen ommen coevorden klazienaveen steenwijk wolvega bolsward franeker harlingen dokkum drachten winsum " +
+  "bedum loppersum appingedam delfzijl veendam stadskanaal winschoten scheemda gieten rolde beilen westerbork smilde " +
+  "dwingeloo diever vledder havelte ruinen ruinerwold koekange zuidwolde " +
+  "friesland drenthe flevoland zeeland limburg overijssel gelderland brabant " +
+  "nederland belgië belgie duitsland frankrijk engeland schotland ierland spanje portugal italië italie griekenland " +
+  "polen tsjechië slowakije hongarije oostenrijk zwitserland denemarken zweden noorwegen finland ijsland rusland " +
+  "oekraïne turkije marokko egypte israël israel palestina syrië libanon jordanië irak iran " +
+  "canada mexico brazilië argentiënië chili peru colombia amerika " +
+  "australië china japan india indonesië " +
+  "londen parijs berlijn rome madrid barcelona lissabon wenen brussel antwerpen gent luxemburg kopenhagen stockholm " +
+  "oslo helsinki warschau praag boedapest athene moskou istanbul jeruzalem caïro dubai tokio peking sjanghai " +
+  "hongkong singapore sydney melbourne toronto vancouver chicago miami washington boston " +
+  "europa azië afrika antarctica"
+).split(/\s+/)) {
+  if (plaats && !VAST.has(plaats)) VAST.set(plaats, plaats[0].toUpperCase() + plaats.slice(1));
+}
+
 /**
  * Woorden die in vrijwel elk onderwerp terugkomen. Staan die in een titel met
  * elk woord een hoofdletter, dan is dat opmaak en geen eigennaam.
@@ -44,19 +85,34 @@ const GEWOON = new Set((
   "factuur facturen bestelling bestellingen pakket pakketje bezorging update belangrijke belangrijk laatste kans actie nieuws nieuwsbrief welkom herinnering bevestiging " +
   "account login link wachtwoord betaling betaal betaald order offerte voorstel uitnodiging afspraak bijlage document controleer controle bevestig ontvangst ontvangen verzonden " +
   "onderweg vandaag morgen week maand jaar nieuw nieuwe gratis korting aanbieding sale re fwd your payment received order account update reminder invoice statement confirm " +
-  "confirmation welcome security alert verify verification tips veilige"
+  "confirmation welcome security alert verify verification tips veilige live remix edit radio single version acoustic instrumental official audio video extended mix demo feat ft tour concert session sessions bonus track"
 ).split(/\s+/));
 
 /** Vaste combinaties van twee of drie woorden; langste eerst. */
 const PHRASES: [RegExp, string][] = [
-  [/\bhet heilig avondmaal\b/g, "het Heilig Avondmaal"],
-  [/\bheilige geest\b/g, "Heilige Geest"],
-  [/\bgoede vrijdag\b/g, "Goede Vrijdag"],
-  [/\bheilig avondmaal\b/g, "Heilig Avondmaal"],
-  [/\bjezus christus\b/g, "Jezus Christus"],
-  [/\balbert heijn\b/g, "Albert Heijn"],
-  [/\babn amro\b/g, "ABN AMRO"],
-  [/\bdeo volente\b/g, "Deo Volente"],
+  [/\bheilig avondmaal\b/gi, "Heilig Avondmaal"],
+  [/\bheilige geest\b/gi, "Heilige Geest"],
+  [/\bhemelse vader\b/gi, "Hemelse Vader"],
+  [/\bgoede vrijdag\b/gi, "Goede Vrijdag"],
+  [/\bwitte donderdag\b/gi, "Witte Donderdag"],
+  [/\bjezus christus\b/gi, "Jezus Christus"],
+  [/\bnieuw-zeeland\b/gi, "Nieuw-Zeeland"],
+  [/\bnoord-holland\b/gi, "Noord-Holland"],
+  [/\bzuid-holland\b/gi, "Zuid-Holland"],
+  [/\bnoord-brabant\b/gi, "Noord-Brabant"],
+  [/\bverenigde staten\b/gi, "Verenigde Staten"],
+  [/\bverenigd koninkrijk\b/gi, "Verenigd Koninkrijk"],
+  [/\bden haag\b/gi, "Den Haag"],
+  [/\bnew york\b/gi, "New York"],
+  [/\blos angeles\b/gi, "Los Angeles"],
+  [/\bsan francisco\b/gi, "San Francisco"],
+  [/\btel aviv\b/gi, "Tel Aviv"],
+  [/\bbergen op zoom\b/gi, "Bergen op Zoom"],
+  [/\balphen aan den rijn\b/gi, "Alphen aan den Rijn"],
+  [/\bcapelle aan den ijssel\b/gi, "Capelle aan den IJssel"],
+  [/\balbert heijn\b/gi, "Albert Heijn"],
+  [/\babn amro\b/gi, "ABN AMRO"],
+  [/\bdeo volente\b/gi, "Deo Volente"],
 ];
 
 function netteNaam(tekst: string) {
@@ -77,7 +133,8 @@ function eigennamen(van?: string, fromEmail?: string): Map<string, string> {
     if (schoon.length < 2 && !/^\p{Lu}$/u.test(schoon)) return;
     const sleutel = schoon.toLowerCase();
     if (!kaart.has(sleutel) && !VAST.has(sleutel)) {
-      kaart.set(sleutel, schoon[0].toUpperCase() + schoon.slice(1).toLowerCase());
+      const eigen = /[a-z][A-Z]/.test(schoon) || /^\p{Lu}{2,}$/u.test(schoon);
+      kaart.set(sleutel, eigen ? schoon : schoon[0].toUpperCase() + schoon.slice(1).toLowerCase());
     }
   };
   const tussen = new Set(["van", "de", "der", "den", "ten", "ter", "het", "bij", "op"]);
@@ -91,42 +148,51 @@ function eigennamen(van?: string, fromEmail?: string): Map<string, string> {
   return kaart;
 }
 
-function zinVan(tekst: string, namen: Map<string, string>, bewaarAfkortingen = false) {
-  let eerste = true;
+function kapitaliseerEerste(waarde: string) {
+  const match = /^([^\p{L}]*)(\p{L})(\p{L})?/u.exec(waarde);
+  if (!match) return waarde;
+  if ((match[2] + (match[3] ?? "")).toLowerCase() === "ij") {
+    return match[1] + "IJ" + waarde.slice(match[1].length + 2);
+  }
+  return match[1] + match[2].toUpperCase() + waarde.slice(match[1].length + 1);
+}
+
+type ZinOpties = { bewaarAfkortingen?: boolean; bewaarBestaandeNamen?: boolean };
+
+function zinVan(tekst: string, namen: Map<string, string>, opties: ZinOpties = {}) {
+  let beginZin = true;
+  const bewaarAfkortingen = opties.bewaarAfkortingen === true;
+  const bewaarBestaandeNamen = opties.bewaarBestaandeNamen === true;
   const delen = tekst.split(/(\s+)/).map(deel => {
     if (!deel || /^\s+$/.test(deel)) return deel;
-    const kaal = deel.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "");
-    if (!kaal) return deel;
-    // Organisaties met een teken (V&VN) en afkortingen in kapitalen blijven staan.
-    if (/&/.test(kaal)) {
-      if (eerste && /\p{L}/u.test(kaal)) eerste = false;
-      return deel;
-    }
-    // Losse afkortingen in kapitalen (PC, USA) blijven staan bij titelstijl.
-    if (bewaarAfkortingen && /^\p{Lu}{2,5}$/u.test(kaal)) {
-      if (eerste) eerste = false;
+    const trim = deel.trim();
+    const kaal = trim.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, "");
+    if (!kaal) {
+      if (/[.!?](?:["'”’)\]]*)$/u.test(trim)) beginZin = true;
+      else if (/^[&+\-–—/]+$/.test(trim)) beginZin = false;
       return deel;
     }
     const kern = kaal.toLowerCase();
-    // Namen met eigen schrijfwijze (PostNL, iPhone) of cijfers blijven staan.
-    if (!namen.has(kern) && /[a-z][A-Z]|\d/.test(kaal)) {
-      if (eerste && /\p{L}/u.test(kaal)) eerste = false;
-      return deel;
-    }
     const bewaard = namen.get(kern) ?? VAST.get(kern);
-    const vervangen = bewaard ? deel.replace(new RegExp(kaal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu"), bewaard) : deel.toLowerCase();
-    if (eerste && /\p{L}/u.test(vervangen)) {
-      eerste = false;
-      return vervangen.replace(/^([^\p{L}]*)(\p{L})(j?)/u, (_, voor: string, letter: string, staart: string) =>
-        letter === "i" && staart.toLowerCase() === "j"
-          ? voor + "IJ"
-          : voor + letter.toUpperCase() + (staart ? staart.toLowerCase() : ""));
+    let vervangen: string;
+    if (/&/.test(kaal)) {
+      vervangen = deel;
+    } else if (bewaard) {
+      vervangen = deel.replace(new RegExp(kaal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "iu"), bewaard);
+    } else if (/[a-z][A-Z]|\d/.test(kaal)) {
+      vervangen = deel;
+    } else if (bewaarBestaandeNamen && /^\p{Lu}\p{Ll}*$/u.test(kaal) && !GEWOON.has(kern)) {
+      vervangen = deel;
+    } else {
+      vervangen = deel.toLowerCase();
     }
+    if (beginZin && /\p{L}/u.test(vervangen)) vervangen = kapitaliseerEerste(vervangen);
+    if (/\p{L}/u.test(vervangen)) beginZin = false;
+    if (/[.!?](?:["'”’)\]]*)$/u.test(trim)) beginZin = true;
     return vervangen;
   });
   return PHRASES.reduce((zin, [patroon, vervanging]) => zin.replace(patroon, vervanging), delen.join(""));
 }
-
 function titelachtig(tekst: string): boolean {
   const woorden = tekst.split(/\s+/).filter(woord => /\p{L}/u.test(woord));
   const letters = [...tekst].filter(teken => /\p{L}/u.test(teken));
@@ -197,14 +263,9 @@ export function netteTitel(
   const kapitalen = koppen > 0.75;
   const altijdTitelstijl = opties?.altijdTitelstijl === true;
   const namen = eigennamen(context?.van, context?.fromEmail);
-  // Een losse afkorting of heel kort woord laten we met rust.
-  if (woorden.length === 1 && schoon.length <= 4) return schoon;
-  // Video-/artikeltitels: altijd naar zinsstijl (geen kapitalen, titelstijl of
-  // emoji's), ook als de titel er niet "titelstijl" uitziet. Alleen namen,
-  // merken, christelijke woorden, afkortingen uit VAST en woorden met cijfers
-  // of eigen schrijfwijze (iPhone, PostNL) houden hun hoofdletters.
   if (altijdTitelstijl) {
-    return zinVan(schoon, namen, false);
+    const titelachtigeOpmaak = titelachtig(schoon);
+    return zinVan(schoon, namen, { bewaarBestaandeNamen: !kapitalen && !titelachtigeOpmaak });
   }
   // "Ieder woord een hoofdletter" alleen omzetten als elk woord bekend is
   // (gewoon woord, merk of afkorting). Een onbekend eigen woord is meestal een
@@ -215,6 +276,8 @@ export function netteTitel(
     return !(GEWOON.has(kern) || VAST.has(kern) || namen.has(kern));
   }));
   const titelstijl = woorden.length >= 3 && metHoofdletter / woorden.length >= 0.8 && onbekend.length === 0;
-  if (!kapitalen && !titelstijl) return schoon;
-  return zinVan(schoon, namen, false);
+  if (kapitalen || titelstijl) return zinVan(schoon, namen);
+  // Ook een gewone zin krijgt de vaste schrijfwijzen en een hoofdletter aan
+  // het begin van elke zin; bestaande eigennamen en afkortingen blijven staan.
+  return zinVan(schoon, namen, { bewaarBestaandeNamen: true, bewaarAfkortingen: true });
 }
