@@ -777,7 +777,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
                   wisselXVideoKnop();
                 }
               }}>
-              {xVideoStatus.speelt ? <Pause size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" /> : <Play size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" />}
+              {xVideoStatus.speelt ? <Play size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" /> : <Pause size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" />}
             </span>
           )}
           {(naam === "Nieuws" && (nieuwNieuws || ongelezenDm) || naam === "Overig" && nieuwOverig) &&
@@ -793,7 +793,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
                   wisselVideo();
                 }
               }}>
-              {videoStatus.speelt ? <Pause size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" /> : <Play size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" />}
+              {videoStatus.speelt ? <Play size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" /> : <Pause size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" />}
             </span>
           )}
         </button>)}

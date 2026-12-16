@@ -72,10 +72,11 @@ export function FeedKaart({ artikel: a, open, wissel, bewaard, opBewaren }: {
   const titel = netteTitel(a.titel, { van: a.bron }, { altijdTitelstijl: true });
   const videoStatus = gebruikVideoStatus();
   const videoActief = !!a.youtube && a.youtube === videoStatus.id;
+  const videoGepauzeerd = videoActief && !videoStatus.speelt;
   return <div className="gskin2-uitklapper" data-open={open} data-youtube={Boolean(a.youtube)}>
     <button className="gskin2-actie focus-ring" aria-expanded={open} onClick={wissel}>
       <span className="gskin2-nieuwskop"><span className="gskin2-nieuwstekst">
-        <small><ArtikelLijnIcoon youtube={a.youtube} speelt={videoActief && videoStatus.speelt} />{a.bron}{nieuwsDatum(a.datum)}</small>
+        <small><ArtikelLijnIcoon youtube={a.youtube} speelt={videoActief && videoStatus.speelt} gepauzeerd={videoGepauzeerd} />{a.bron}{nieuwsDatum(a.datum)}</small>
         <span>{titel}</span>
       </span>{beeld && <img alt="" src={beeld} data-logo={beeld === a.logo} loading="lazy" referrerPolicy="no-referrer" onError={() => zetBeeld(beeld === a.logo ? undefined : a.logo)} />}</span>
     </button>
@@ -218,6 +219,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
   }, [versie, sleutel, modus, account?.email]);
 
   const [actief, kies] = useState("");
+  const laatsteVideo = useRef<{ id: string; youtube: string } | null>(null);
   const stap = 15;
   const [aantal, toon] = useState(stap);
   const lijst = useRef<HTMLUListElement>(null);
@@ -254,6 +256,14 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
   }
 
   function wissel(id: string) {
+    if (id !== actief) {
+      const volgende = catalogus.get(id);
+      if (volgende?.youtube) {
+        const vorige = laatsteVideo.current;
+        if (vorige && vorige.id !== id) markeerBekeken(vorige.id);
+        laatsteVideo.current = { id, youtube: volgende.youtube };
+      }
+    }
     if (!actief || volglijst.current?.modus !== modus) {
       volglijst.current = { modus, ids: geordend.map(berichtId) };
     }
@@ -284,7 +294,6 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
   const mediaVolgorde = actief && volglijst.current?.modus === modus
     ? [...geordend].sort((a, b) => (posities.get(berichtId(a)) ?? Infinity) - (posities.get(berichtId(b)) ?? Infinity))
     : geordend;
-  const gedimVideos = new Set([...bekekenVideos].map(youtubeBerichtId));
   const rijen = mediaVolgorde.map(a => {
     const id = berichtId(a);
     return [id, <FeedKaart key={id} artikel={a} open={actief === id} wissel={() => wissel(id)}
@@ -296,7 +305,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
   return <>
     <ul ref={lijst}><AnimatePresence initial={false}>
       {getoond.map(([id, r], i) => <motion.li data-bericht={id} key={id}
-        className={feedIds.has(id) && (isBekeken(id) || gedimVideos.has(id)) ? "is-bekeken" : undefined}
+        className={feedIds.has(id) && isBekeken(id) ? "is-bekeken" : undefined}
         initial={i < 6 ? { opacity: 0, y: -18, height: 0 } : false}
         animate={{ opacity: 1, y: 0, height: "auto" }} transition={{ duration: .28, delay: Math.min(i, 5) * .035 }}
         style={{ overflow: "clip" }}>{r}</motion.li>)}

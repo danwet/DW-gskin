@@ -387,15 +387,6 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
     }
     stopHandmatig.current = true; stuur("stopVideo");
   };
-  const zetVol = (n: number) => {
-    zetVolume(n);
-    if (extern) {
-      bedienPopout("setVolume",n);
-      if (n > 0 && muted) { zetMuted(false); bedienPopout("unMute"); }
-      return;
-    }
-    stuur("setVolume", [n]); if (n > 0 && muted) stuur("unMute");
-  };
   const toggleMute = () => {
     const volgende=!muted;
     zetMuted(volgende);
@@ -470,16 +461,17 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
         <button type="button" className="gskin2-speler-knop" aria-label={muted?"Geluid aan":"Dempen"} title={muted?"Geluid aan":"Dempen"} onClick={toggleMute}>
           {muted ? <VolumeX size={16} aria-hidden/> : <Volume2 size={16} aria-hidden/>}
         </button>
-        <input type="range" className="gskin2-speler-volume" min={0} max={100} value={muted?0:volume} aria-label="Volume" onChange={event=>zetVol(Number(event.target.value))}/>
-        <button type="button" className="gskin2-speler-knop" aria-label="Volledig scherm" title="Volledig scherm" onClick={volledigScherm}>
-          <Maximize size={16} aria-hidden/>
-        </button>
-        <button type="button" className="gskin2-speler-knop" aria-label={extern?"Pop-out naar voren halen":"Pop-out"} title={extern?"Pop-out naar voren halen":"Pop-out"} onClick={popoutKnop}>
-          <ArrowUpRight size={16} aria-hidden/>
-        </button>
+        <div className="gskin2-speler-rechts">
+          <button type="button" className="gskin2-speler-knop" aria-label="Volledig scherm" title="Volledig scherm" onClick={volledigScherm}>
+            <Maximize size={16} aria-hidden/>
+          </button>
+          <button type="button" className="gskin2-speler-knop" aria-label={extern?"Pop-out naar voren halen":"Pop-out"} title={extern?"Pop-out naar voren halen":"Pop-out"} onClick={popoutKnop}>
+            <ArrowUpRight size={16} aria-hidden/>
+          </button>
+          {bewaaractie && <div className="gskin2-speler-acties">{bewaaractie}</div>}
+        </div>
       </div>
     </div>
-    {bewaaractie && <div className="flex items-center justify-end gap-2">{bewaaractie}</div>}
     {melding && <p role="status">{melding}</p>}
   </div>;
 }

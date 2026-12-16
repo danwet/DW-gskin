@@ -64,7 +64,6 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
 .bediening #cc[data-aan="true"]:hover{background:#fff}
 .bediening input[type=range]{accent-color:#fff;cursor:pointer;margin:0}
 .bediening .seek{flex:1;min-width:40px}
-.bediening .vol{width:62px;flex:none}
 .tijd{flex:none;font-size:11px;line-height:1;font-variant-numeric:tabular-nums;color:rgba(255,255,255,.9);white-space:nowrap}
 </style></head>
 <body${desktop ? ' class="desktop"' : ""} data-tauri-drag-region="deep">
@@ -85,7 +84,6 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path id="geluid-golven" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
     </button>
     <button id="cc" type="button" aria-label="Ondertiteling aanzetten" title="Ondertiteling aanzetten" aria-pressed="false" data-aan="false">CC</button>
-    <input id="volume" class="vol" type="range" min="0" max="100" step="1" value="100" aria-label="Volume">
   </div>
 </div>
 <script>(function(){
@@ -94,7 +92,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   var frame=document.getElementById("yt");
   var speelKnop=document.getElementById("speel"), speelIcoon=document.getElementById("speel-icoon");
   var seek=document.getElementById("seek"), tijdEl=document.getElementById("tijd");
-  var geluidKnop=document.getElementById("geluid"), volumeEl=document.getElementById("volume"), sluitKnop=document.getElementById("sluit");
+  var geluidKnop=document.getElementById("geluid"), sluitKnop=document.getElementById("sluit");
   var ccKnop=document.getElementById("cc");
   var gestart=false,volledig=false,gespeeld=0,speeltSinds=null,tijd=0;
   var gemeld={gespeeld:-1,percentage:-1};
@@ -151,7 +149,6 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     geluidKnop.title=gedempt?"Geluid aan":"Dempen";
     var golven=document.getElementById("geluid-golven");
     if(golven) golven.style.display=gedempt?"none":"";
-    if(document.activeElement!==volumeEl) volumeEl.value=String(gedempt?0:Math.round(vol));
     ccKnop.setAttribute("data-aan",ccAan?"true":"false");
     ccKnop.setAttribute("aria-pressed",ccAan?"true":"false");
     ccKnop.setAttribute("aria-label",ccAan?"Ondertiteling uitzetten":"Ondertiteling aanzetten");
@@ -275,12 +272,6 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   geluidKnop.addEventListener("click",function(e){
     e.stopPropagation();
     if(gedempt) stuur("unMute",[]); else stuur("mute",[]);
-  });
-  volumeEl.addEventListener("input",function(){
-    var v=Number(volumeEl.value);
-    vol=v;
-    stuur("setVolume",[v]);
-    if(v>0 && gedempt) stuur("unMute",[]);
   });
   document.addEventListener("keydown",function(e){
     toonBediening();

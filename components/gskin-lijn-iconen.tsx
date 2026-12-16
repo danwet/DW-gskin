@@ -1,6 +1,6 @@
 "use client";
 
-import { Play } from "lucide-react";
+import { Pause, Play } from "lucide-react";
 import { NavIcon } from "./nav-iconen";
 import { useInbox } from "./AgentInbox";
 import type { MailAssessment } from "@/lib/agent/types";
@@ -11,9 +11,16 @@ import type { MailAssessment } from "@/lib/agent/types";
  * e-mail → open/gesloten envelop (gelezen/ongelezen) of scan.
  */
 
-export function ArtikelLijnIcoon({ youtube, speelt = false }: { youtube?: string; speelt?: boolean }) {
+export function ArtikelLijnIcoon({ youtube, speelt = false, gepauzeerd = false }: { youtube?: string; speelt?: boolean; gepauzeerd?: boolean }) {
   if (youtube) {
-    // Altijd het paarse play-pijltje vóór het kanaal; rood terwijl de video speelt.
+    // Paars play-pijltje vóór het kanaal; rood play/pauze terwijl de video actief is.
+    if (gepauzeerd) {
+      return (
+        <span className="gskin2-lijn-icoon gskin2-lijn-icoon--play" data-gepauzeerd="true">
+          <Pause size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" />
+        </span>
+      );
+    }
     return (
       <span className="gskin2-lijn-icoon gskin2-lijn-icoon--play" data-speelt={speelt ? "true" : undefined}>
         <Play size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" />
