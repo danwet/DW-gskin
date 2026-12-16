@@ -127,7 +127,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
       body:JSON.stringify(moment),keepalive:true}).catch(()=>undefined);
   };
   const [melding,meld]=useState("");
-  const [gestart,startVideo]=useState(()=>typeof document!=="undefined" && document.documentElement.hasAttribute("data-gskin-desktop") && isMacPopout(id));
+  const [gestart,startVideo]=useState(()=>typeof document!=="undefined" && document.documentElement.hasAttribute("data-gskin-desktop") && isMacPopout(id) && (isMacExtern(id) || videoStatus.id===id));
   const [extern,zetExtern]=useState(()=>typeof document!=="undefined" && document.documentElement.hasAttribute("data-gskin-desktop") && isMacExtern(id));
   const [startAt,zetStartAt]=useState(0);
   const startAtRef=useRef(0);
@@ -643,7 +643,9 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
       {extern ? (
         <button type="button" className="gskin2-speler-popout" title="Video terug naar de kaart halen"
           aria-label="Video terug naar de kaart halen" onClick={terugNaarKaart}>
-          Video wordt afgespeeld in een popout.
+          Video wordt afgespeeld in de popout,
+          <br />
+          klik om terug te halen.
         </button>
       ) : (
         <div ref={beeldDoos} className="aspect-video w-full min-h-[200px] overflow-hidden rounded-lg bg-black">

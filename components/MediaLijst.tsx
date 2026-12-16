@@ -239,7 +239,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
   const [aantal, toon] = useState(stap);
   const lijst = useRef<HTMLUListElement>(null);
   const volgKop = useRef<ResizeObserver | null>(null);
-  const volglijst = useRef<{ modus: Kijkmodus; ids: string[] } | null>(null);
+  const focusOrde = useRef<{ modus: Kijkmodus; posities: Map<string, number> } | null>(null);
   useEffect(() => () => volgKop.current?.disconnect(), []);
 
   const isFocus = modus === "focus";
@@ -287,9 +287,6 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
         laatsteVideo.current = { id, youtube: volgende.youtube };
       }
     }
-    if (!actief || volglijst.current?.modus !== modus) {
-      volglijst.current = { modus, ids: geordend.map(berichtId) };
-    }
     volgKop.current?.disconnect();
     const kop = lijst.current?.querySelector<HTMLElement>('[data-bericht="' + CSS.escape(id) + '"]');
     const eerder = lijst.current?.querySelector<HTMLElement>('[aria-expanded="true"]')?.closest("li");
@@ -312,9 +309,6 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
 
   function toonKaart(id: string) {
     if (!catalogus.has(id)) return;
-    if (!actief || volglijst.current?.modus !== modus) {
-      volglijst.current = { modus, ids: geordend.map(berichtId) };
-    }
     const index = geordend.findIndex(a => berichtId(a) === id);
     if (index >= aantal) toon(huidig => Math.max(huidig, index + 1));
     kies(id);
@@ -355,6 +349,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
     const volgende = mediaVolgorde[volgendeIndex];
     if (!volgende.youtube) return;
     const volgendeId = berichtId(volgende);
+    if (volgendeId === actief) return;
     if (volgendeIndex >= aantal) toon(huidig => Math.max(huidig, volgendeIndex + 1));
     wissel(volgendeId, true);
     zetAutoplayId(volgendeId);
@@ -378,9 +373,20 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
   const geordend = isFocus
     ? recenteFocus(kandidaten, kijkmomenten, gezieneVideoIds, Date.now(), stemmenVoorFocus)
     : kandidaten;
-  const posities = new Map(volglijst.current?.ids.map((id, i) => [id, i]));
-  const mediaVolgorde = actief && volglijst.current?.modus === modus
-    ? [...geordend].sort((a, b) => (posities.get(berichtId(a)) ?? Infinity) - (posities.get(berichtId(b)) ?? Infinity))
+  if (isFocus) {
+    if (!focusOrde.current || focusOrde.current.modus !== modus) {
+      focusOrde.current = { modus, posities: new Map() };
+    }
+    for (const a of geordend) {
+      const id = berichtId(a);
+      if (!focusOrde.current.posities.has(id)) focusOrde.current.posities.set(id, focusOrde.current.posities.size);
+    }
+  } else {
+    focusOrde.current = null;
+  }
+  const orde = focusOrde.current;
+  const mediaVolgorde = isFocus && orde
+    ? [...geordend].sort((a, b) => (orde.posities.get(berichtId(a)) ?? Infinity) - (orde.posities.get(berichtId(b)) ?? Infinity))
     : geordend;
   const rijen = mediaVolgorde.map(a => {
     const id = berichtId(a);
@@ -402,7 +408,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
     {getoond.length < rijen.length && <button className="focus-ring py-2 text-sm font-medium" onClick={() => toon(aantal + stap)}>Meer berichten tonen</button>}
     {!laden && !fout && !rijen.length && <p>Geen video’s beschikbaar. Kies YouTube-kanalen via Instellingen → Account → YouTube.</p>}
     {fout && <p role="status">{fout}</p>}
-    <button type="button" className="focus-ring flex items-center gap-2 py-2 text-sm" disabled={laden} onClick={() => ververs(versie + 1)}>
+    <button type="button" className="focus-ring flex items-center gap-2 py-2 text-sm" disabled={laden} onClick={() => { focusOrde.current = null; ververs(versie + 1); }}>
       <RefreshCw size={14} />{laden ? "Video’s ophalen…" : "Vernieuwen"}
     </button>
   </>;
