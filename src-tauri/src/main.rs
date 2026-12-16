@@ -25,6 +25,7 @@ const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; sty
 static SPELER_INGEBED: AtomicBool = AtomicBool::new(false);
 static SPELER_VERVANGEN: AtomicBool = AtomicBool::new(false);
 static SPELER_POSITIE_VOLGORDE: AtomicU64 = AtomicU64::new(0);
+static SPELER_ZICHTBAAR: AtomicBool = AtomicBool::new(true);
 
 extern "C" {
     fn gskin_briefing_spraak(opdracht: i32, id: *const std::ffi::c_char, tekst: *const std::ffi::c_char) -> i32;
@@ -348,6 +349,7 @@ impl Desktop {
     fn configureer_speler(&self, venster: &tauri::WebviewWindow, ingebed: bool, rect: Option<(f64, f64, f64, f64)>) {
         let Some(main) = self.app.get_webview_window("main") else { return; };
         SPELER_INGEBED.store(ingebed, Ordering::SeqCst);
+        if ingebed { SPELER_ZICHTBAAR.store(true, Ordering::SeqCst); }
         let doel = rect.and_then(|(x, y, w, h)| self.speler_doel_rect(x, y, w, h));
         let standaard = if ingebed { None } else { self.popout_standaard_positie(&main) };
         let ouder = main.clone();
@@ -488,6 +490,7 @@ impl Desktop {
             return StatusCode::NO_CONTENT.into_response();
         };
         let zichtbaar = pos.zichtbaar != Some(false);
+        SPELER_ZICHTBAAR.store(zichtbaar, Ordering::SeqCst);
         if !zichtbaar {
             let speler = venster.clone();
             let _ = venster.run_on_main_thread(move || { let _ = speler.hide(); });
@@ -1338,9 +1341,23 @@ fn main() {
             }
             return;
         }
+        if let tauri::WindowEvent::Focused(focused) = event {
+            if SPELER_INGEBED.load(Ordering::SeqCst) {
+                if let Some(speler) = window.app_handle().get_webview_window("youtube-popout") {
+                    if *focused {
+                        if SPELER_ZICHTBAAR.load(Ordering::SeqCst) { let _ = speler.show(); }
+                    } else {
+                        let _ = speler.hide();
+                    }
+                }
+            }
+        }
         if let tauri::WindowEvent::CloseRequested {api,..} = event {
             api.prevent_close();
             unsafe { gskin_briefing_spraak(2, std::ptr::null(), std::ptr::null()); }
+            if SPELER_INGEBED.load(Ordering::SeqCst) {
+                if let Some(speler) = window.app_handle().get_webview_window("youtube-popout") { let _ = speler.hide(); }
+            }
             let _ = window.hide();
         }
     }).build(tauri::generate_context!()).expect("Gskin kon niet starten").run(|app, event| {

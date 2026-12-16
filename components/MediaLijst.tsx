@@ -81,7 +81,7 @@ export function FeedKaart({ artikel: a, open, wissel, bewaard, opBewaren, autopl
       <span className="gskin2-nieuwskop"><span className="gskin2-nieuwstekst">
         <small><ArtikelLijnIcoon youtube={a.youtube} speelt={videoActief && videoStatus.speelt} gepauzeerd={videoGepauzeerd} /><span className="gskin2-kanaaltekst">{a.bron}{nieuwsDatum(a.datum)}</span></small>
         <span>{titel}</span>
-      </span>{beeld && <img alt="" src={beeld} data-logo={beeld === a.logo} loading="lazy" referrerPolicy="no-referrer" onError={() => zetBeeld(beeld === a.logo ? undefined : a.logo)} />}</span>
+      </span>{beeld && <img alt="" src={beeld} data-logo={beeld === a.logo} loading="lazy" referrerPolicy="no-referrer" onError={() => zetBeeld(beeld === a.logo ? undefined : a.logo)} style={a.youtube && open ? { visibility: "hidden" } : undefined} />}</span>
     </button>
     {a.youtube
       ? geopend.current && <motion.div initial={false} animate={{ height: open ? "auto" : 0 }} transition={{ duration: .24 }} style={{ overflow: "hidden" }}>
