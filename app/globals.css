@@ -2206,6 +2206,7 @@ button.menubalk-tab {
 .atelier-invoice footer {max-width:300px;margin:22px 0 0 auto;font-variant-numeric:tabular-nums}
 .atelier-invoice footer p:last-child {align-items:baseline;color:var(--atelier-accent)}
 .atelier-invoice footer strong {font:26px Georgia,serif}
+.atelier-bonnetje-foto {display:block;width:100%;max-width:520px;max-height:480px;object-fit:contain;margin:0 auto 18px;border:1px solid var(--atelier-line);border-radius:10px;background:var(--bg)}
 .atelier-fine {margin-top:18px}
 /* Het concept-antwoord onder de preview. */
 .atelier-concept {margin:0 auto;max-width:840px;padding:18px 22px;background:color-mix(in srgb,var(--atelier-accent) 6%,var(--atelier-paper));border:1px solid var(--atelier-line);border-radius:12px;box-shadow:0 4px 16px #3333440b}

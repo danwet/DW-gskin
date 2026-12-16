@@ -2430,12 +2430,12 @@ export function InboxModal({
         {item.source === "scan" && item.scanFilePath ? (
           <section className="mt-5">
             <p className="md:ml-[5%] text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
-              Gescande factuur
+              {item.bonnetje ? "Bonnetje" : "Gescande factuur"}
             </p>
             <div className="relative mx-auto mt-2 h-[440px] w-full md:w-[90%]">
               {item.scanMime === "application/pdf" ? (
                 <iframe
-                  title="Gescande factuur"
+                  title={item.bonnetje ? "Bonnetje" : "Gescande factuur"}
                   src={`/api/scan/${item.conversationId}/file`}
                   style={{ pointerEvents: previewActief ? "auto" : "none" }}
                   className="h-full w-full rounded-2xl border border-[var(--line)] bg-white"
@@ -2447,7 +2447,7 @@ export function InboxModal({
                 >
                   <img
                     src={`/api/scan/${item.conversationId}/file`}
-                    alt="Gescande factuur"
+                    alt={item.bonnetje ? "Bonnetje" : "Gescande factuur"}
                     className="w-full"
                   />
                 </div>

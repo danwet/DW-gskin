@@ -53,7 +53,7 @@ export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,do
   // Oude scans hebben soms geen factuurregels opgeslagen. Die vullen we hier
   // één keer aan, zodat de line items bij het beoordelen niet ontbreken.
   useEffect(() => {
-    if (item.source !== "scan" || !item.invoice || item.invoice.lines?.length) return;
+    if (item.bonnetje || item.source !== "scan" || !item.invoice || item.invoice.lines?.length) return;
     if (reedsGeprobeerd.current) return;
     reedsGeprobeerd.current = true;
     let alive = true;
@@ -213,7 +213,7 @@ export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,do
   // Voor Declareren haalt Download de originele factuur op: de scan, of de
   // pdf-bijlage van de mail (ook als die niet in de berichtdelen zat).
   const downloadHref = item.scanFilePath
-    ? `/api/scan/${encodeURIComponent(item.conversationId)}/file`
+    ? `/api/scan/${encodeURIComponent(item.conversationId)}/file?download=1`
     : `/api/gmail/bijlage?conversationId=${encodeURIComponent(item.conversationId)}`;
   const downloadNaam = item.scanFileName ?? undefined;
   const bijlagen = parts.filter(p=>!p.inline);

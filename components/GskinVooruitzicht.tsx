@@ -84,9 +84,12 @@ function Uitklapper({ item, inline, nieuws, gebruikOnderwerp, geenIcoon, lijnIco
   const partij = inline ? item.from : factuur?.supplier || item.from;
   const nummer = factuur?.invoiceNumber;
   // Regeldetails (bijvoorbeeld een behandeling) horen alleen in het document.
-  const toelichting = gebruikOnderwerp ? "" : factuur && !factuur.paymentRequest && !inline
-    ? nummer ? "Factuur " + nummer : "Factuur"
-    : onderwerp !== titel && onderwerp !== partij ? onderwerp : "";
+  const bonnummer = item.bonnetje?.bonnummer;
+  const toelichting = gebruikOnderwerp ? "" : item.bonnetje && !inline
+    ? bonnummer ? "Bonnetje " + bonnummer : "Bonnetje"
+    : factuur && !factuur.paymentRequest && !inline
+      ? nummer ? "Factuur " + nummer : "Factuur"
+      : onderwerp !== titel && onderwerp !== partij ? onderwerp : "";
   const bedrag = factuur?.amount != null && Number.isFinite(factuur.amount)
     ? factuur.amount.toLocaleString("nl-NL", {style:"currency", currency:/^[A-Z]{3}$/.test(factuur.currency ?? "") ? factuur.currency! : "EUR"})
     : "";
@@ -543,83 +546,9 @@ function Declareren({ items }: { items: MailAssessment[] }) {
 
 /** Bonnetjes die je voor werk nog moet declareren. */
 function BonnetjeDeclaraties({ items }: { items: MailAssessment[] }) {
-  const inbox = useInbox();
-  const [open, zetOpen] = useState<string | null>(null);
-  const [bezig, zetBezig] = useState<string | null>(null);
-  const [fout, zetFout] = useState("");
   if (!items.length) return <p>Nog geen bonnetjes.</p>;
-  const gesorteerd = [...items].sort((a, b) =>
-    (b.bonnetje?.datum ?? b.receivedAt).localeCompare(a.bonnetje?.datum ?? a.receivedAt));
-  async function declareer(item: MailAssessment) {
-    if (bezig) return;
-    zetBezig(item.conversationId);
-    zetFout("");
-    try {
-      const antwoord = await fetch("/api/inbox", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ conversationId: item.conversationId, declaration: "declared" }),
-      });
-      const data = await antwoord.json().catch(() => null) as { ok?: boolean; item?: MailAssessment; error?: string } | null;
-      if (!antwoord.ok || !data?.ok) throw new Error(data?.error || "Declareren mislukt.");
-      inbox.updateItem(data.item ?? { ...item, declaration: "declared" });
-    } catch (err) {
-      zetFout(err instanceof Error ? err.message : "Declareren mislukt.");
-    } finally {
-      zetBezig(null);
-    }
-  }
-  return <div className="gskin2-bewaard gskin2-bonnetjes">
-    {gesorteerd.map(item => {
-      const bon = item.bonnetje;
-      if (!bon) return null;
-      const isOpen = open === item.conversationId;
-      const valuta = /^[A-Z]{3}$/.test(bon.valuta ?? "") ? bon.valuta! : "EUR";
-      const bedrag = (waarde: number) => waarde.toLocaleString("nl-NL", { style: "currency", currency: valuta });
-      const datum = bon.datum
-        ? new Date(bon.datum + "T12:00:00").toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" })
-        : "";
-      return <section key={item.conversationId} className="gskin2-bonnetje">
-        <button type="button" className="gskin2-actie focus-ring" aria-expanded={isOpen}
-          onClick={() => zetOpen(isOpen ? null : item.conversationId)}>
-          <span className="gskin2-koptekst">
-            <small>{datum}{bon.bonnummer ? ` · Bon ${bon.bonnummer}` : ""}</small>
-            <span>{bon.bedrijfsnaam || item.from || "Bonnetje"}</span>
-          </span>
-          {bon.totaal != null && <span className="gskin2-termijn"><b>{bedrag(bon.totaal)}</b></span>}
-        </button>
-        {isOpen && <div className="gskin2-bonnetje-detail">
-          <dl>
-            <div><dt>Bedrijf</dt><dd>{bon.bedrijfsnaam || "—"}</dd></div>
-            {bon.adres && <div><dt>Adres</dt><dd>{bon.adres}</dd></div>}
-            {bon.woonplaats && <div><dt>Woonplaats</dt><dd>{bon.woonplaats}</dd></div>}
-            {bon.telefoon && <div><dt>Telefoon</dt><dd>{bon.telefoon}</dd></div>}
-            <div><dt>Datum</dt><dd>{datum || "—"}</dd></div>
-            {bon.bonnummer && <div><dt>Bonnummer</dt><dd>{bon.bonnummer}</dd></div>}
-            {bon.pasnummer && <div><dt>Pasnummer</dt><dd>{bon.pasnummer}</dd></div>}
-            {bon.betaalmethode && <div><dt>Betaalmethode</dt><dd>{bon.betaalmethode}</dd></div>}
-          </dl>
-          {bon.lines?.length ? <table className="gskin2-bonnetje-lijnen">
-            <thead><tr><th>Omschrijving</th><th>Bedrag</th></tr></thead>
-            <tbody>
-              {bon.lines.map((regel, index) => <tr key={index}>
-                <td>{regel.description}</td>
-                <td>{regel.amount != null ? bedrag(regel.amount) : "—"}</td>
-              </tr>)}
-            </tbody>
-          </table> : null}
-          {bon.totaal != null && <p className="gskin2-bonnetje-totaal"><span>Totaal</span><strong>{bedrag(bon.totaal)}</strong></p>}
-          <div className="gskin2-bonnetje-acties">
-            {item.scanFilePath && <a download={item.scanFileName ?? undefined}
-              href={`/api/scan/${encodeURIComponent(item.conversationId)}/file?download=1`}>Download foto</a>}
-            <button type="button" className="focus-ring" disabled={bezig === item.conversationId}
-              onClick={() => void declareer(item)}>
-              {bezig === item.conversationId ? "Bezig…" : "Gedeclareerd"}
-            </button>
-          </div>
-          {fout && isOpen ? <p role="alert" className="gskin2-bonnetje-fout">{fout}</p> : null}
-        </div>}
-      </section>;
-    })}
+  return <div className="gskin2-bewaard">
+    {items.map(item => <Uitklapper key={item.conversationId} item={item} />)}
   </div>;
 }
 

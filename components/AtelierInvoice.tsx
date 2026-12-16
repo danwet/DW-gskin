@@ -66,7 +66,30 @@ export const Invoice = defineComponent({
       <dl>{[["Factuurnummer",props.number],["Factuurdatum",props.date],[props.title === "Incasso" ? "Incassodatum" : "Vervaldatum",props.due]].map(([label,value])=>value && <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></header>
       <div className="atelier-invoice-inhoud">{renderNode(props.sections)}</div></section>,
 });
-export const invoiceComponents = [Payment, Invoice, Lines, Line, Totals, Bekeuring];
+export const Bonnetje = defineComponent({
+  name:"Bonnetje", description:"Bonnetje of betaalbevestiging",
+  props:z.object({
+    naam:z.string(), adres:z.string(), woonplaats:z.string(), telefoon:z.string(),
+    bonnummer:z.string(), datum:z.string(), pasnummer:z.string(), betaalmethode:z.string(),
+    fotoUrl:z.string(), sections:z.array(z.union([Lines.ref,Totals.ref,Content.ref])),
+  }),
+  component:({props,renderNode})=><section className="atelier-invoice atelier-bonnetje">
+    <header><div><small>{props.naam}</small><h3>Bonnetje</h3></div>
+      <dl>{[
+        ["Bonnummer",props.bonnummer],
+        ["Datum",props.datum],
+        ["Pasnummer",props.pasnummer],
+        ["Betaalmethode",props.betaalmethode],
+        ["Adres",[props.adres,props.woonplaats].filter(Boolean).join(", ")],
+        ["Telefoon",props.telefoon],
+      ].map(([label,value])=>value && <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></header>
+    <div className="atelier-invoice-inhoud">
+      {props.fotoUrl && <img className="atelier-bonnetje-foto" src={props.fotoUrl} alt="Bonnetje" loading="lazy" />}
+      {renderNode(props.sections)}
+    </div>
+  </section>,
+});
+export const invoiceComponents = [Payment, Invoice, Bonnetje, Lines, Line, Totals, Bekeuring];
 
 export function invoiceDocument(item:MailAssessment, blocks:string[] = [], preview:InvoicePreview = {}) {
   const inv = item.invoice!;
@@ -81,6 +104,25 @@ export function invoiceDocument(item:MailAssessment, blocks:string[] = [], previ
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((waarde ?? "").trim());
     return m ? `${m[3]}-${m[2]}-${m[1]}` : (waarde ?? "");
   };
+  if (item.bonnetje) {
+    const bon = item.bonnetje;
+    const bonValuta = (bon.valuta || inv.currency || "EUR").trim().toUpperCase();
+    const bonMoney = (n?: number | null) => n == null ? "" : new Intl.NumberFormat("nl-NL", {
+      style: "currency", currency: /^([A-Z]{3})$/.test(bonValuta) ? bonValuta : "EUR", maximumFractionDigits: 20,
+    }).format(n);
+    const bonSecties: string[] = [];
+    if (bon.lines?.length) bonSecties.push("Specificatie([" + bon.lines.map(line =>
+      "Factuurregel(" + args(line.description, bonMoney(line.amount)) + ")").join(", ") + "])");
+    if (bon.btw != null || bon.totaal != null) {
+      bonSecties.push("Bedragen(" + args(bon.btw != null ? bonMoney(bon.btw) : "", bon.totaal != null ? bonMoney(bon.totaal) : "") + ")");
+    }
+    const fotoUrl = item.scanFilePath ? `/api/scan/${encodeURIComponent(item.conversationId)}/file` : "";
+    const bonNode = "Bonnetje(" + args(
+      bon.bedrijfsnaam || item.from || "Bonnetje", bon.adres || "", bon.woonplaats || "", bon.telefoon || "",
+      bon.bonnummer || "", datum(bon.datum), bon.pasnummer || "", bon.betaalmethode || "", fotoUrl,
+    ) + ", [" + bonSecties.join(", ") + "])";
+    return "root = Bericht([" + bonNode + ", Acties()])";
+  }
   // Een bekeuring is geen gewone factuur: laat kenteken en overtreding zien,
   // ook als er geen factuurregels zijn. Zo blijft de inhoud begrijpelijk.
   const boete = Boolean(inv.kenteken || inv.overtreding || inv.korteOvertreding);

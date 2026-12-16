@@ -2,7 +2,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createLibrary, defineComponent, Renderer } from "@openuidev/react-lang";
 import { z } from "zod/v4";
-import { Invoice, Payment, invoiceComponents, invoiceDocument } from "./AtelierInvoice";
+import { Bonnetje, Invoice, Payment, invoiceComponents, invoiceDocument } from "./AtelierInvoice";
 import { Mail, call, type InvoicePreview, contentBlocks, contentComponents } from "./AtelierContent";
 import type { MailAssessment } from "@/lib/agent/types";
 
@@ -21,7 +21,7 @@ const Gesprek = defineComponent({name:"Gesprek", description:"Voorgeschiedenis v
 type Gespreksbericht = { id: string; from: string; fromMe: boolean; receivedAt: string; subject: string; text: string };
 const Actions = defineComponent({name:"Acties", description:"Berichtacties", props:z.object({}), component:() => useContext(Slots)});
 const Concept = defineComponent({name:"Concept", description:"AI-concept antwoord", props:z.object({}), component:() => useContext(ConceptSlot)});
-const Message = defineComponent({name:"Bericht", description:"Berichtpaneel", props:z.object({parts:z.array(z.union([Actions.ref, Concept.ref, Gesprek.ref, Payment.ref, Invoice.ref, Mail.ref]))}),
+const Message = defineComponent({name:"Bericht", description:"Berichtpaneel", props:z.object({parts:z.array(z.union([Actions.ref, Concept.ref, Gesprek.ref, Payment.ref, Invoice.ref, Bonnetje.ref, Mail.ref]))}),
   component:({props, renderNode}) => <div className="atelier-detail">{renderNode(props.parts)}</div>});
 const library = createLibrary({root:"Bericht", components:[Message, Actions, Concept, Gesprek, ...contentComponents, ...invoiceComponents]});
 

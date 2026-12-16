@@ -36,7 +36,7 @@ export function schoneActie(tekst: string | null | undefined): string {
 export function declareerTekst(item: MailAssessment): string | null {
   if (item.declaration !== "pending") return null;
   const bedrag = Number(item.invoice?.amount);
-  if (!Number.isFinite(bedrag) || bedrag <= 0) return "Declareer factuur";
+  if (!Number.isFinite(bedrag) || bedrag <= 0) return item.bonnetje ? "Declareer bonnetje" : "Declareer factuur";
   const getal = bedrag % 1 === 0 ? String(bedrag) : bedrag.toFixed(2).replace(".", ",");
   return `Declareer € ${getal}`;
 }
