@@ -204,12 +204,32 @@ export function leer(profiel: Kijkprofiel, kijk: Omit<Kijkmoment, "videoId"> & {
 }
 
 type VideoKandidaat = { youtube?: string; titel: string; bron: string; datum: number };
+export type FocusStem = { stem: "like" | "dislike"; titel?: string; kanaal?: string };
 const onderwerpenVan = (titel: string, kanaal: string) => new Set(termenVan(titel).concat(termenVan(kanaal)));
 const kanaalSleutel = (naam: string) => naam.trim().toLowerCase();
+
+function stemScore(item: VideoKandidaat, stemmen: Record<string, FocusStem>): number {
+  let score = 0;
+  const itemKanaal = kanaalSleutel(item.bron);
+  const itemTermen = new Set(termenVan(item.titel));
+  for (const [videoId, stem] of Object.entries(stemmen)) {
+    if (stem.stem !== "like" && stem.stem !== "dislike") continue;
+    const richting = stem.stem === "like" ? 1 : -1;
+    if (item.youtube === videoId) score += richting * 5;
+    const kanaal = kanaalSleutel(stem.kanaal ?? "");
+    if (kanaal && itemKanaal === kanaal) score += richting * 3;
+    const stemTermen = termenVan(stem.titel ?? "");
+    let gedeeld = 0;
+    for (const term of stemTermen) if (itemTermen.has(term)) gedeeld += 1;
+    if (gedeeld) score += richting * Math.min(4.5, gedeeld * 1.5);
+  }
+  return score;
+}
 
 /** Zet nieuwe (onbekeken) video's vooraan; bekeken video's blijven onderaan bereikbaar. */
 export function recenteFocus<T extends VideoKandidaat>(
   items: T[], kijkmomenten: RecentKijkmoment[], bekeken: ReadonlySet<string>, nu = Date.now(),
+  stemmen: Record<string, FocusStem> = {},
 ): T[] {
   const nieuw = items.filter(item => !item.youtube || !bekeken.has(item.youtube));
   const oud = items.filter(item => item.youtube && bekeken.has(item.youtube));
@@ -228,14 +248,22 @@ export function recenteFocus<T extends VideoKandidaat>(
   const sterkste = [...interesses].filter(([sleutel, waarde]) =>
     waarde.aantal >= 2 && waarde.score >= 1 && kandidaten.some(({termen,kanaal}) => termen.has(sleutel) || sleutel === "kanaal:" + kanaal)
   ).sort(([a,x],[b,y]) => y.score-x.score || Number(a.startsWith("kanaal:"))-Number(b.startsWith("kanaal:")))[0]?.[0];
-  if (!sterkste) return [...nieuw, ...oud];
-  const focus = kandidaten.filter(({termen,kanaal}) => termen.has(sterkste) || sterkste === "kanaal:" + kanaal)
-    .map(({item}) => item);
-  const focusSet = new Set(focus);
-  const variatie = nieuw.filter(item => !focusSet.has(item));
-  const gemengd = [...focus.slice(0,4), ...variatie.slice(0,1), ...focus.slice(4,7), ...variatie.slice(1,3)];
-  const getoond = new Set(gemengd);
-  return [...gemengd, ...nieuw.filter(item => !getoond.has(item)), ...oud];
+  let nieuwVolgorde = nieuw;
+  if (sterkste) {
+    const focus = kandidaten.filter(({termen,kanaal}) => termen.has(sterkste) || sterkste === "kanaal:" + kanaal)
+      .map(({item}) => item);
+    const focusSet = new Set(focus);
+    const variatie = nieuw.filter(item => !focusSet.has(item));
+    const gemengd = [...focus.slice(0,4), ...variatie.slice(0,1), ...focus.slice(4,7), ...variatie.slice(1,3)];
+    const getoond = new Set(gemengd);
+    nieuwVolgorde = [...gemengd, ...nieuw.filter(item => !getoond.has(item))];
+  }
+  if (Object.keys(stemmen).length) {
+    const positie = new Map(nieuwVolgorde.map((item, index) => [item, index]));
+    nieuwVolgorde = [...nieuwVolgorde].sort((a, b) =>
+      stemScore(b, stemmen) - stemScore(a, stemmen) || (positie.get(a) ?? 0) - (positie.get(b) ?? 0));
+  }
+  return [...nieuwVolgorde, ...oud];
 }
 
 /**

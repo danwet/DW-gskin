@@ -1,13 +1,14 @@
 "use client";
 
 import {useEffect,useRef,useState,type ReactNode} from "react";
-import {Play,Pause,Square,Volume2,VolumeX,Maximize,ArrowUpRight} from "lucide-react";
+import {Play,Pause,Square,Volume2,VolumeX,Maximize,ArrowUpRight,ThumbsUp,ThumbsDown} from "lucide-react";
 import {useApp} from "./AppProvider";
 import {kijkdrempel, type Kijkmoment} from "@/lib/youtube-leren";
 import {meldLokaalKijkmoment} from "@/lib/youtube-historie";
 import {broncacheSleutel,wisBroncache} from "@/lib/broncache";
 import {sluitLosVenster,speeltInLosVenster,volgLosVenster,wisAfspelendeVideo,zetAfspelendeVideo,meldVideoStatus,isMacPopout,zetMacPopout,gebruikVideoStatus,bedienLosVenster} from "@/lib/video-status";
 import {useYoutubeLive,wisYoutubeLive,zetYoutubeLive} from "@/lib/youtube-live";
+import {leesYoutubeStem,bewaarYoutubeStem} from "@/lib/youtube-stemmen";
 
 const knop="glass-chip focus-ring inline-flex px-4 py-2 text-sm";
 type Kanaal={id:string;naam:string};
@@ -137,6 +138,13 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
   const [duur,zetDuur]=useState(0);
   const [volume,zetVolume]=useState(100);
   const [muted,zetMuted]=useState(false);
+  const [stem,zetStem]=useState<"like"|"dislike"|null>(null);
+  useEffect(()=>{ zetStem(leesYoutubeStem(email,id)); },[id,email]);
+  const kiesStem=(nieuw:"like"|"dislike")=>{
+    const volgende=stem===nieuw?null:nieuw;
+    zetStem(volgende);
+    bewaarYoutubeStem(email,id,volgende,titel,kanaal);
+  };
   const volumeRef=useRef(volume); volumeRef.current=volume;
   const mutedRef=useRef(muted); mutedRef.current=muted;
   const schuift=useRef(false);
@@ -559,6 +567,13 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
     if (extern) { bedienPopout("focus"); return; }
     void los();
   };
+  const terugNaarKaart = () => {
+    if (macApp) {
+      void fetch("/native/youtube-popout/terug", { method: "POST" }).catch(() => undefined);
+      return;
+    }
+    window.dispatchEvent(new CustomEvent("gskin2:video-terug", { detail: { id } }));
+  };
   const autoplayGedaan=useRef(false);
   useEffect(()=>{
     if(!autoplay || autoplayGedaan.current || gestart || extern) return;
@@ -613,7 +628,10 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
   return <div className="space-y-2">
     <div ref={spelerDoos} className="gskin2-speler">
       {extern ? (
-        <div className="gskin2-speler-popout" role="status">Video wordt afgespeeld in een popout.</div>
+        <button type="button" className="gskin2-speler-popout" title="Video terug naar de kaart halen"
+          aria-label="Video terug naar de kaart halen" onClick={terugNaarKaart}>
+          Video wordt afgespeeld in een popout.
+        </button>
       ) : (
         <div ref={beeldDoos} className="aspect-video w-full min-h-[200px] overflow-hidden rounded-lg bg-black">
           {macApp ? (
@@ -658,6 +676,12 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
         </button>
         <button type="button" className="gskin2-speler-knop" aria-label={muted?"Geluid aan":"Dempen"} title={muted?"Geluid aan":"Dempen"} onClick={toggleMute}>
           {muted ? <VolumeX size={16} aria-hidden/> : <Volume2 size={16} aria-hidden/>}
+        </button>
+        <button type="button" className="gskin2-speler-knop" aria-label={stem==="like"?"Like intrekken":"Like"} title={stem==="like"?"Like intrekken":"Like"} aria-pressed={stem==="like"} onClick={()=>kiesStem("like")}>
+          <ThumbsUp size={16} strokeWidth={1.8} fill={stem==="like"?"currentColor":"none"} aria-hidden/>
+        </button>
+        <button type="button" className="gskin2-speler-knop" aria-label={stem==="dislike"?"Dislike intrekken":"Dislike"} title={stem==="dislike"?"Dislike intrekken":"Dislike"} aria-pressed={stem==="dislike"} onClick={()=>kiesStem("dislike")}>
+          <ThumbsDown size={16} strokeWidth={1.8} fill={stem==="dislike"?"currentColor":"none"} aria-hidden/>
         </button>
         <div className="gskin2-speler-rechts">
           <button type="button" className="gskin2-speler-knop" aria-label="Volledig scherm" title="Volledig scherm" onClick={volledigScherm}>

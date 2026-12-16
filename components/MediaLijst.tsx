@@ -13,6 +13,7 @@ import { ArtikelLijnIcoon } from "./gskin-lijn-iconen";
 import { broncacheDuur, broncacheSleutel, leesBroncache, leesNieuwsGeschiedenis, onthoudGelezenNieuws, schrijfBroncache } from "@/lib/broncache";
 import { recenteFocus, type Kijkmodus } from "@/lib/youtube-leren";
 import { kijkgedragBijgewerkt, leesBekekenVideos, leesKijkmomenten, onthoudKijkmomenten, youtubeBerichtId } from "@/lib/youtube-historie";
+import { leesYoutubeStemmen, type VideoStemGegeven } from "@/lib/youtube-stemmen";
 
 function KopieerLink({ url }: { url: string }) {
   const [stand, zetStand] = useState<"" | "gekopieerd" | "fout">("");
@@ -118,6 +119,17 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
   const sessieBekeken = useRef(new Set(bekeken));
   const [kijkmomenten, zetKijkmomenten] = useState(() => leesKijkmomenten(email));
   const [bekekenVideos, zetBekekenVideos] = useState(() => leesBekekenVideos(email));
+  const [stemmen, zetStemmen] = useState<Record<string, VideoStemGegeven>>(() => leesYoutubeStemmen(email));
+  useEffect(() => {
+    zetStemmen(leesYoutubeStemmen(email));
+    const bijgewerkt = (event: Event) => {
+      const detail = (event as CustomEvent<{ email?: string }>).detail;
+      if (detail?.email && detail.email.toLowerCase() !== (email ?? "").toLowerCase()) return;
+      zetStemmen(leesYoutubeStemmen(email));
+    };
+    window.addEventListener("gskin2:youtube-stem", bijgewerkt);
+    return () => window.removeEventListener("gskin2:youtube-stem", bijgewerkt);
+  }, [email]);
 
   useEffect(() => {
     if (!email) return;
@@ -352,7 +364,11 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
     if (modus !== "focus") zetAutoplayId(null);
   }, [modus]);
   const gezieneVideoIds = new Set([...bekekenVideos, ...kandidaten.flatMap(a => a.youtube && isBekeken(berichtId(a)) ? [a.youtube] : [])]);
-  const geordend = recenteFocus(kandidaten, modus === "focus" ? kijkmomenten : [], gezieneVideoIds);
+  const stemmenVoorFocus = Object.fromEntries(Object.entries(stemmen).map(([videoId, stem]) => {
+    const artikel = kandidaten.find(a => a.youtube === videoId);
+    return [videoId, { ...stem, titel: stem.titel || artikel?.titel || "", kanaal: stem.kanaal || artikel?.bron || "" }];
+  }));
+  const geordend = recenteFocus(kandidaten, modus === "focus" ? kijkmomenten : [], gezieneVideoIds, Date.now(), modus === "focus" ? stemmenVoorFocus : undefined);
   const posities = new Map(volglijst.current?.ids.map((id, i) => [id, i]));
   const mediaVolgorde = actief && volglijst.current?.modus === modus
     ? [...geordend].sort((a, b) => (posities.get(berichtId(a)) ?? Infinity) - (posities.get(berichtId(b)) ?? Infinity))

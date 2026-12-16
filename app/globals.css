@@ -3320,7 +3320,7 @@ button.menubalk-tab {
 /* Eigen YouTube-spelerbediening, in de stijl van de Sonos-speler en Hue op
    Thuis: ronde lavendelknop, dunne iconen en accentkleurige schuivers. */
 .gskin2-speler {display:flex;flex-direction:column;gap:8px}
-.gskin2-speler-popout {display:grid;place-items:center;width:100%;aspect-ratio:16/9;min-height:200px;padding:16px;border:1px solid var(--atelier-line,var(--line));border-radius:8px;background:transparent;color:var(--atelier-muted,var(--muted));text-align:center;font-size:13px;line-height:1.45}
+.gskin2-speler-popout {display:grid;place-items:center;width:100%;aspect-ratio:16/9;min-height:200px;padding:16px;border:1px solid var(--atelier-line,var(--line));border-radius:8px;background:transparent;color:var(--atelier-muted,var(--muted));text-align:center;font-family:inherit;font-size:13px;line-height:1.45;cursor:pointer}
 
 .gskin2-speler-tijdlijn {display:flex;align-items:center;gap:8px;margin-top:5px}
 .gskin2-speler-balk {display:flex;align-items:center;gap:8px;flex-wrap:nowrap}
