@@ -193,17 +193,37 @@ function zinVan(tekst: string, namen: Map<string, string>, opties: ZinOpties = {
   });
   return PHRASES.reduce((zin, [patroon, vervanging]) => zin.replace(patroon, vervanging), delen.join(""));
 }
+/**
+ * Kleine lidwoorden, voorzetsels en voegwoorden die in Engelse en Nederlandse
+ * titelstijl klein blijven. Daardoor wordt "Better to Stand Alone Than to Walk
+ * with Those Who don't Value You" ook als titelstijl herkend en omgezet naar
+ * een gewone zin.
+ */
+const TITEL_KLEIN = new Set((
+  "a an and as at but by for from in into nor of on onto or over per the to up via with within without vs versus yet so if " +
+  "de het een en van voor met op te bij om naar dan als maar of tot uit aan door onder tussen zonder"
+).split(/\s+/));
+
+function kleinTitelwoord(woord: string): boolean {
+  const eerste = woord.match(/\p{L}/u)?.[0];
+  if (!eerste || !/\p{Ll}/u.test(eerste)) return false;
+  const kern = woord.toLowerCase().replace(/[^\p{L}]/gu, "");
+  return TITEL_KLEIN.has(kern);
+}
+
 function titelachtig(tekst: string): boolean {
   const woorden = tekst.split(/\s+/).filter(woord => /\p{L}/u.test(woord));
   const letters = [...tekst].filter(teken => /\p{L}/u.test(teken));
   if (!woorden.length || !letters.length) return false;
   const koppen = letters.filter(teken => /\p{Lu}/u.test(teken)).length / letters.length;
   if (koppen > 0.75) return true;
-  const metHoofdletter = woorden.filter(woord => {
+  const relevante = woorden.filter(woord => !kleinTitelwoord(woord));
+  if (woorden.length < 3 || relevante.length < 2) return false;
+  const metHoofdletter = relevante.filter(woord => {
     const eerste = woord.match(/\p{L}/u)?.[0];
     return eerste ? /\p{Lu}/u.test(eerste) : false;
   }).length;
-  return woorden.length >= 3 && metHoofdletter / woorden.length >= 0.8;
+  return metHoofdletter / relevante.length >= 0.8;
 }
 
 function zonderEntiteiten(tekst: string): string {

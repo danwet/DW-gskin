@@ -99,6 +99,7 @@ assert.equal(netteTweet("Kijk https://example.com/ABC?x=1&y=2 voor meer"), "Kijk
 assert.equal(netteTweet("Abraham didn’t\n&amp; took Hagar"), "Abraham didn’t\n& took Hagar");
 assert.equal(netteTweet("G20 FAMILY PHOTO LINE-UP REVEALS FOREIGN POLICY POSITIONS"), "G20 family photo line-up reveals foreign policy positions");
 assert.equal(netteTweet("Trump Announces New Policy"), "Trump announces new policy");
+assert.equal(netteTweet("Better to Stand Alone Than to Walk with Those Who don't Value You"), "Better to stand alone than to walk with those who don't value you");
 assert.equal(netteTweet("PostNL Bezorgt Vandaag Alle Pakketten"), "PostNL bezorgt vandaag alle pakketten");
 const titel = (tekst, van) => netteTitel(tekst, van ? { van } : undefined, { altijdTitelstijl: true });
 assert.equal(titel("immanuël (live in rotterdam)", "Sela"), "Immanuël (live in Rotterdam)");
@@ -106,6 +107,7 @@ assert.equal(titel("GOED NIEUWS. GOD IS GOED! JEZUS LEEFT?"), "Goed nieuws. God 
 assert.equal(titel("🎉 KERST IN ROTTERDAM 🎄"), "Kerst in Rotterdam");
 assert.equal(titel("pinksteren en hemelvaart in den haag"), "Pinksteren en Hemelvaart in Den Haag");
 assert.equal(titel("hij is de heere. immanuël is gekomen!"), "Hij is de Heere. Immanuël is gekomen!");
+assert.equal(titel("Better to Stand Alone Than to Walk with Those Who don't Value You", "Dark Force"), "Better to stand alone than to walk with those who don't value you");
 assert.equal(netteTitel("de bijbel zegt het. rotterdam is mooi!"), "De Bijbel zegt het. Rotterdam is mooi!");
 assert.equal(netteTweet("eerste zin. tweede zin!"), "Eerste zin. Tweede zin!");
 
