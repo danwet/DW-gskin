@@ -3003,10 +3003,6 @@ button.menubalk-tab {
   .gskin2-sticky-streep path {fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke;opacity:.86}
   .gskin2-sticky-actie {position:relative;z-index:1;margin-top:39px;margin-left:min(var(--actie-marge,0px),var(--regel2-start,var(--actie-marge,0px)));padding-left:max(0px,calc(var(--regel2-start,var(--actie-marge,0px)) - var(--actie-marge,0px)));text-indent:calc(var(--actie-marge,0px) - var(--regel2-start,var(--actie-marge,0px)));font-size:40px;font-weight:400;line-height:1.35;letter-spacing:.005em;overflow-wrap:anywhere;text-wrap:pretty;transform:rotate(var(--actie-kantel,var(--tekst-kantel,-3deg)));transform-origin:left center}
   .gskin2-sticky-afzender {position:relative;z-index:1;margin-top:auto;padding-top:16px;font-size:26px;line-height:1.15;color:rgba(45,47,59,.72);overflow-wrap:anywhere;transform:rotate(var(--tekst-kantel,-3deg));transform-origin:left center}
-  .gskin2-focus-testdetail {padding:24px;color:var(--ink);font-size:14px;line-height:1.5}
-  .gskin2-focus-testdetail small {font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--atelier-muted)}
-  .gskin2-focus-testdetail h3 {margin:7px 0 8px;font:italic 26px/1.15 Georgia,serif;color:var(--atelier-accent)}
-  .gskin2-focus-testdetail strong {display:block;margin:10px 0;font-size:18px}
   @media (max-width:520px) {
     .gskin2-sticky-wall {gap:24px 14px;padding:6px 2px 16px}
     .gskin2-sticky-noot {min-height:220px;padding:40px 14px 16px}

@@ -35,7 +35,6 @@ import {
 } from "@/lib/agent/vooruitzicht";
 import { focusTabFor } from "@/lib/agent/focus-tab";
 import { GskinFocusdashboard, type FocusActie } from "./GskinFocusdashboard";
-import { weekstroomTestitems } from "@/lib/weekstroom-testdata";
 import { modelInvoer, vraagLokaalMetStatus, engines, type Engine, type LokaalAntwoord } from "@/lib/agent/lokaal-vooruitzicht";
 import type { Voorkeurenprofiel } from "@/lib/agent/mail-voorkeur";
 import type { MailAssessment } from "@/lib/agent/types";
@@ -409,7 +408,6 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
 }) {
   const { account } = useApp();
   const documentvel = useGskinDocumentvel();
-  const testItems = useMemo(() => weekstroomTestitems(dashboard.dag), [dashboard.dag]);
   const acties = useMemo(() => {
     const maakStap = (punt: Aandachtspunt, fase: "moet" | "mag"): FocusActie => {
       const item = punt.item;
@@ -479,39 +477,12 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
       if (!dag || dag <= eindDag) voegPuntToe(punt, "moet");
     }
     for (const punt of magPunten.slice(0, 6)) voegPuntToe(punt, "mag");
-    for (const item of testItems) {
-      const dag = item.datum ?? dashboard.dag;
-      if (dag < dashboard.dag || dag > eindDag) continue;
-      alle.push({
-        sort: momentVoor(dag, item.tijd ?? "23:59"),
-        tie: (item.fase === "moet" ? 0 : 10) +
-          (item.icoon === "factuur" ? 0 : item.icoon === "mail" ? 1 : 2),
-        item,
-      });
-    }
     alle.sort((a, b) => a.sort - b.sort || a.tie - b.tie);
     return alle.map(entry => entry.item);
-  }, [punten, items, profiel, klok, dashboard.dag, testItems]);
+  }, [punten, items, profiel, klok, dashboard.dag]);
 
   function openWeekstroom(sleutel: string, event: React.MouseEvent<HTMLElement> | null) {
     if (!documentvel) return;
-    if (sleutel.startsWith("test:")) {
-      const test = testItems.find(item => item.sleutel === sleutel);
-      if (!test || !event) return;
-      documentvel.open(event, {
-        sleutel: `focus:${sleutel}`,
-        titel: test.titel,
-        inhoud: <div className="gskin2-focus-testdetail">
-          <small>Fictief testitem</small>
-          <h3>{test.titel}</h3>
-          <p>{test.detail}</p>
-          {test.bedrag && <strong>{test.bedrag}</strong>}
-          <p>{test.termijn}</p>
-          <p>Dit is een tijdelijk testitem voor het ontwerpen van het post-it-dashboard.</p>
-        </div>,
-      });
-      return;
-    }
     if (sleutel.startsWith("mail:")) {
       const id = sleutel.slice(5);
       const item = items.find(mail => mail.conversationId === id);
