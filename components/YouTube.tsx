@@ -82,7 +82,7 @@ function schrijfVoortgang(id:string,seconden:number){
   try{const d=JSON.parse(localStorage.getItem(VOORTGANG)||"{}");d[id]=Math.floor(seconden);localStorage.setItem(VOORTGANG,JSON.stringify(d));}catch{}
 }
 
-export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:string;kanaal?:string;datum?:number;bewaaractie?:ReactNode}){
+export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false}:{id:string;titel:string;kanaal?:string;datum?:number;bewaaractie?:ReactNode;autoplay?:boolean}){
   const speler=useRef<HTMLIFrameElement>(null);
   const {account}=useApp();
   const videoStatus=gebruikVideoStatus();
@@ -198,6 +198,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
           if(staat===0) stopHandmatig.current=false;
           if(staat===2 || staat===0) meldKijk(staat===0 && !handmatig,true);
           stoptSegment();
+          if(staat===0 && !handmatig) window.dispatchEvent(new CustomEvent("gskin2:video-einde",{detail:{id}}));
         }
       }catch{}
     }
@@ -401,6 +402,12 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
     if (extern) { bedienPopout("focus"); return; }
     void los();
   };
+  const autoplayGedaan=useRef(false);
+  useEffect(()=>{
+    if(!autoplay || autoplayGedaan.current || gestart || extern) return;
+    autoplayGedaan.current=true;
+    begin();
+  },[autoplay]);
   return <div className="space-y-2">
     <div ref={spelerDoos} className="gskin2-speler">
       {extern ? (

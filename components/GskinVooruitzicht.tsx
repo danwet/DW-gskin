@@ -642,7 +642,10 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
       if (!detail?.id || typeof detail.staat !== "number") return;
       if (detail.staat === 1) meldVideoStatus(detail.id, true);
       else if (detail.staat === 2) meldVideoStatus(detail.id, false);
-      else if (detail.staat === 0) wisAfspelendeVideo(detail.id);
+      else if (detail.staat === 0) {
+        wisAfspelendeVideo(detail.id);
+        window.dispatchEvent(new CustomEvent("gskin2:video-einde", { detail: { id: detail.id } }));
+      }
     };
     window.addEventListener("gskin2:video-popout-status", status);
     return () => window.removeEventListener("gskin2:video-popout-status", status);

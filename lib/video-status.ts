@@ -110,7 +110,10 @@ export function volgLosVenster(id: string, venster: Window, frame: HTMLIFrameEle
     if (event.data.type !== "gskin-youtube-speler") return;
     if (event.data.staat === 1) zetAfspelendeVideo(id);
     if (event.data.staat === 2) meldVideoStatus(id, false);
-    if (event.data.staat === 0) wisAfspelendeVideo(id);
+    if (event.data.staat === 0) {
+      wisAfspelendeVideo(id);
+      window.dispatchEvent(new CustomEvent("gskin2:video-einde", { detail: { id } }));
+    }
   };
   venster.addEventListener("message", luister);
   venster.addEventListener("pagehide", () => {
