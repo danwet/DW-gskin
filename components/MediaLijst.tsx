@@ -8,7 +8,7 @@ import { Video } from "./YouTube";
 import { berichtId, nieuwsDatum, type Artikel } from "@/lib/media";
 import { netteTitel } from "@/lib/schrijfregel";
 import { kopieerTekst } from "@/lib/klembord";
-import { gebruikAfspelendeVideo, gebruikVideoStatus, isMacPopout } from "@/lib/video-status";
+import { gebruikAfspelendeVideo, gebruikVideoStatus } from "@/lib/video-status";
 import { ArtikelLijnIcoon } from "./gskin-lijn-iconen";
 import { broncacheDuur, broncacheSleutel, leesBroncache, leesNieuwsGeschiedenis, onthoudGelezenNieuws, schrijfBroncache } from "@/lib/broncache";
 import { recenteFocus, type Kijkmodus } from "@/lib/youtube-leren";
@@ -37,11 +37,12 @@ function KopieerLink({ url }: { url: string }) {
   </>;
 }
 
-function FeedInhoud({ artikel: a, bewaard, opBewaren, autoplay }: {
+function FeedInhoud({ artikel: a, bewaard, opBewaren, autoplay, kaartOpen }: {
   artikel: Artikel;
   bewaard?: boolean;
   opBewaren?: (status: boolean) => void | Promise<boolean | void>;
   autoplay?: boolean;
+  kaartOpen?: boolean;
 }) {
   const [opgeslagen, zetOpgeslagen] = useState<boolean | undefined>();
   const isBewaard = opgeslagen ?? bewaard;
@@ -55,7 +56,7 @@ function FeedInhoud({ artikel: a, bewaard, opBewaren, autoplay }: {
     {url && <KopieerLink url={url} />}
     {bewaarknop}
   </div>;
-  if (a.youtube) return <Video id={a.youtube} titel={a.titel} kanaal={a.bron} datum={a.datum} bewaaractie={acties} autoplay={autoplay} />;
+  if (a.youtube) return <Video id={a.youtube} titel={a.titel} kanaal={a.bron} datum={a.datum} bewaaractie={acties} autoplay={autoplay} kaartOpen={kaartOpen} />;
   return <>
     {a.tekst && <div className="gskin2-artikel"><p style={{ whiteSpace: "pre-wrap" }}>{a.tekst}</p></div>}
     {a.media && (a.soort === "audio" ? <audio className="w-full" controls preload="none" src={a.media} /> : <video className="w-full" controls playsInline preload="none" src={a.media} />)}
@@ -84,12 +85,12 @@ export function FeedKaart({ artikel: a, open, wissel, bewaard, opBewaren, autopl
     {a.youtube
       ? geopend.current && <motion.div initial={false} animate={{ height: open ? "auto" : 0 }} transition={{ duration: .24 }} style={{ overflow: "hidden" }}>
           <div className="m-2 mt-0 space-y-3 rounded-lg bg-[var(--atelier-paper)] p-4 text-sm leading-relaxed">
-            <FeedInhoud artikel={a} bewaard={bewaard} opBewaren={opBewaren} autoplay={autoplay} />
+            <FeedInhoud artikel={a} bewaard={bewaard} opBewaren={opBewaren} autoplay={autoplay} kaartOpen={open} />
           </div>
         </motion.div>
       : <AnimatePresence initial={false}>{open && <motion.div initial={{ height: 0 }} animate={{ height: "auto" }} exit={{ height: 0 }} transition={{ duration: .24 }} style={{ overflow: "hidden" }}>
           <div className="m-2 mt-0 space-y-3 rounded-lg bg-[var(--atelier-paper)] p-4 text-sm leading-relaxed">
-            <FeedInhoud artikel={a} bewaard={bewaard} opBewaren={opBewaren} autoplay={autoplay} />
+            <FeedInhoud artikel={a} bewaard={bewaard} opBewaren={opBewaren} autoplay={autoplay} kaartOpen={open} />
           </div>
         </motion.div>}</AnimatePresence>}
   </div>;
@@ -304,7 +305,6 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
     const volgende = mediaVolgorde[volgendeIndex];
     if (!volgende.youtube) return;
     const volgendeId = berichtId(volgende);
-    if (isMacPopout(id)) void fetch("/native/youtube-popout/close", { method: "POST" }).catch(() => undefined);
     if (volgendeIndex >= aantal) toon(huidig => Math.max(huidig, volgendeIndex + 1));
     wissel(volgendeId, true);
     zetAutoplayId(volgendeId);

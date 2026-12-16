@@ -11,8 +11,8 @@ use security_framework::passwords::{delete_generic_password, get_generic_passwor
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{net::TcpListener, process::Command, sync::{Arc, Mutex as StdMutex}, time::{Duration, Instant}};
-use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+use std::{net::TcpListener, process::Command, sync::{Arc, Mutex as StdMutex, atomic::{AtomicBool, Ordering}}, time::{Duration, Instant}};
+use tauri::{LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindowBuilder};
 use tokio::sync::{Mutex, OnceCell};
 
 const KEYCHAIN: &str = "me.danwet.gskin";
@@ -22,6 +22,8 @@ const BACKEND: &str = match option_env!("GSKIN_BACKEND_URL") {
 };
 const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: blob:; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://www.openstreetmap.org https://platform.twitter.com blob:; worker-src 'self' blob:; connect-src 'self' https: ipc://localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
+static SPELER_INGEBED: AtomicBool = AtomicBool::new(false);
+
 extern "C" {
     fn gskin_briefing_spraak(opdracht: i32, id: *const std::ffi::c_char, tekst: *const std::ffi::c_char) -> i32;
     fn gskin_vensterknoppen(venster: *mut std::ffi::c_void);
@@ -30,6 +32,8 @@ extern "C" {
     fn gskin_bewaar_weggewerkt(toon: bool);
     fn gskin_bewaar_youtube_popout_frame(venster: *mut std::ffi::c_void);
     fn gskin_herstel_youtube_popout_frame(venster: *mut std::ffi::c_void);
+    fn gskin_herstel_youtube_popout_frame_indien(venster: *mut std::ffi::c_void) -> bool;
+    fn gskin_speler_koppel(speler: *mut std::ffi::c_void, hoofd: *mut std::ffi::c_void, ingebed: bool);
     fn gskin_installeer_beeld_in_beeld(webview: *mut std::ffi::c_void);
     fn gskin_open_beeld_in_beeld(webview: *mut std::ffi::c_void, video: *const std::ffi::c_char,
         context: *mut std::ffi::c_void, klaar: extern "C" fn(*mut std::ffi::c_void, bool));
@@ -323,6 +327,171 @@ impl Desktop {
         }
     }
 
+    fn speler_doel_rect(&self, x: f64, y: f64, breedte: f64, hoogte: f64) -> Option<(i32, i32, u32, u32)> {
+        if ![x, y, breedte, hoogte].iter().all(|v| v.is_finite()) || breedte < 1.0 || hoogte < 1.0 {
+            return None;
+        }
+        let main = self.app.get_webview_window("main")?;
+        let origin = main.inner_position().ok()?;
+        let scale = main.scale_factor().ok()?;
+        if !scale.is_finite() || scale <= 0.0 { return None; }
+        let px = origin.x as f64 + x * scale;
+        let py = origin.y as f64 + y * scale;
+        let pw = (breedte * scale).round().max(1.0);
+        let ph = (hoogte * scale).round().max(1.0);
+        if !px.is_finite() || !py.is_finite() || px.abs() > 100_000.0 || py.abs() > 100_000.0 { return None; }
+        Some((px.round() as i32, py.round() as i32, pw as u32, ph as u32))
+    }
+
+    fn configureer_speler(&self, venster: &tauri::WebviewWindow, ingebed: bool, rect: Option<(f64, f64, f64, f64)>) {
+        let Some(main) = self.app.get_webview_window("main") else { return; };
+        SPELER_INGEBED.store(ingebed, Ordering::SeqCst);
+        let doel = rect.and_then(|(x, y, w, h)| self.speler_doel_rect(x, y, w, h));
+        let standaard = if ingebed { None } else { self.popout_standaard_positie(&main) };
+        let ouder = main.clone();
+        let speler = venster.clone();
+        let _ = venster.run_on_main_thread(move || {
+            if ingebed {
+                let _ = speler.set_resizable(false);
+                let _ = speler.set_always_on_top(false);
+                if let (Ok(kind), Ok(main_pointer)) = (speler.ns_window(), ouder.ns_window()) {
+                    unsafe { gskin_speler_koppel(kind, main_pointer, true); }
+                }
+                if let Some((px, py, pw, ph)) = doel {
+                    let _ = speler.set_size(PhysicalSize::new(pw, ph));
+                    let _ = speler.set_position(PhysicalPosition::new(px, py));
+                }
+                let _ = speler.eval("window.__gskinSpelerModus && window.__gskinSpelerModus('kaart')");
+                let _ = speler.show();
+            } else {
+                if let (Ok(kind), Ok(main_pointer)) = (speler.ns_window(), ouder.ns_window()) {
+                    unsafe { gskin_speler_koppel(kind, main_pointer, false); }
+                }
+                let _ = speler.set_resizable(true);
+                let _ = speler.set_always_on_top(true);
+                let hersteld = speler.ns_window().ok().is_some_and(|pointer| unsafe { gskin_herstel_youtube_popout_frame_indien(pointer) });
+                if !hersteld {
+                    if let Some((x, y, w, h)) = standaard {
+                        let _ = speler.set_size(LogicalSize::new(w, h));
+                        let _ = speler.set_position(LogicalPosition::new(x, y));
+                    }
+                }
+                if let Ok(pointer) = speler.ns_window() {
+                    unsafe { gskin_vergrendel_verhouding(pointer, 16.0, 9.0); }
+                }
+                let _ = speler.eval("window.__gskinSpelerModus && window.__gskinSpelerModus('popout')");
+                let _ = speler.show();
+                let _ = speler.set_focus();
+            }
+        });
+    }
+
+    fn popout_standaard_positie(&self, main: &tauri::WebviewWindow) -> Option<(f64, f64, f64, f64)> {
+        let pos = main.outer_position().ok()?;
+        let size = main.outer_size().ok()?;
+        let scale = main.scale_factor().ok()?;
+        if !scale.is_finite() || scale <= 0.0 { return None; }
+        let mx = pos.x as f64 / scale;
+        let my = pos.y as f64 / scale;
+        let mw = size.width as f64 / scale;
+        let mh = size.height as f64 / scale;
+        let w = (mw * 0.42).clamp(360.0, 520.0).min(mw.max(240.0));
+        let h = (w * 9.0 / 16.0).max(160.0);
+        Some((mx + (mw - w) / 2.0, my + (mh - h) / 2.0, w, h))
+    }
+
+    fn speler_url(&self, id: &str, start: &str, titel: &str, kanaal: &str, ingebed: bool) -> Url {
+        let mut speler = Url::parse("http://gskin.local/api/youtube/player").expect("vast pad");
+        speler.query_pairs_mut().append_pair("id", id).append_pair("start", start)
+            .append_pair("titel", titel).append_pair("kanaal", kanaal).append_pair("desktop", "1")
+            .append_pair("origin", &self.popout_origin);
+        if ingebed { speler.query_pairs_mut().append_pair("modus", "kaart"); }
+        let next = format!("{}?{}", speler.path(), speler.query().unwrap_or(""));
+        let mut url = Url::parse(&format!("{}/start/{}", self.popout_origin, self.venster)).expect("lokale start");
+        url.query_pairs_mut().append_pair("next", &next);
+        url
+    }
+
+    async fn speler_starten(&self, video: SpelerStart) -> Response {
+        if !youtube_id(&video.id) { return StatusCode::BAD_REQUEST.into_response(); }
+        let start = video.start.unwrap_or_else(|| "0".into());
+        if start.is_empty() || start.len() > 8 || !start.bytes().all(|b| b.is_ascii_digit()) {
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+        let titel: String = video.titel.unwrap_or_default().chars().take(200).collect();
+        let kanaal: String = video.kanaal.unwrap_or_default().chars().take(100).collect();
+        if let Ok(mut slot) = self.voortgang.lock() { *slot = None; }
+        let url = self.speler_url(&video.id, &start, &titel, &kanaal, video.ingebed);
+        let rect = match (video.x, video.y, video.breedte, video.hoogte) {
+            (Some(x), Some(y), Some(w), Some(h)) => Some((x, y, w, h)),
+            _ => None,
+        };
+        let eigen = self.popout_origin.clone();
+        if let Some(bestaand) = self.app.get_webview_window("youtube-popout") {
+            if bestaand.navigate(url.clone()).is_ok() {
+                self.configureer_speler(&bestaand, video.ingebed, rect);
+                return StatusCode::NO_CONTENT.into_response();
+            }
+            let _ = bestaand.close();
+        }
+        match WebviewWindowBuilder::new(&self.app, "youtube-popout", WebviewUrl::External(url))
+            .title("YouTube")
+            .inner_size(480.0, 270.0)
+            .min_inner_size(160.0, 90.0)
+            .decorations(false)
+            .transparent(true)
+            .shadow(true)
+            .always_on_top(!video.ingebed)
+            .resizable(true)
+            .visible(false)
+            .on_navigation(move |url| url.origin().ascii_serialization() == eigen || youtube_embed(url))
+            .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+            .build()
+        {
+            Ok(venster) => {
+                self.configureer_speler(&venster, video.ingebed, rect);
+                StatusCode::NO_CONTENT.into_response()
+            }
+            Err(_) => fout(StatusCode::INTERNAL_SERVER_ERROR, "Het videovenster kon niet worden geopend."),
+        }
+    }
+
+    fn speler_modus(&self, modus: &str) -> Response {
+        let Some(venster) = self.app.get_webview_window("youtube-popout") else {
+            return StatusCode::CONFLICT.into_response();
+        };
+        match modus {
+            "popout" => { self.configureer_speler(&venster, false, None); StatusCode::NO_CONTENT.into_response() }
+            "kaart" => { self.configureer_speler(&venster, true, None); StatusCode::NO_CONTENT.into_response() }
+            _ => StatusCode::BAD_REQUEST.into_response(),
+        }
+    }
+
+    fn speler_positie(&self, pos: SpelerPositie) -> Response {
+        if ![pos.x, pos.y, pos.breedte, pos.hoogte].iter().all(|v| v.is_finite()) || pos.breedte < 1.0 || pos.hoogte < 1.0 {
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+        if !SPELER_INGEBED.load(Ordering::SeqCst) { return StatusCode::NO_CONTENT.into_response(); }
+        let Some(venster) = self.app.get_webview_window("youtube-popout") else {
+            return StatusCode::NO_CONTENT.into_response();
+        };
+        let zichtbaar = pos.zichtbaar != Some(false);
+        let doel = self.speler_doel_rect(pos.x, pos.y, pos.breedte, pos.hoogte);
+        let speler = venster.clone();
+        let _ = venster.run_on_main_thread(move || {
+            if zichtbaar {
+                if let Some((px, py, pw, ph)) = doel {
+                    let _ = speler.set_size(PhysicalSize::new(pw, ph));
+                    let _ = speler.set_position(PhysicalPosition::new(px, py));
+                }
+                if !speler.is_visible().unwrap_or(false) { let _ = speler.show(); }
+            } else {
+                let _ = speler.hide();
+            }
+        });
+        StatusCode::NO_CONTENT.into_response()
+    }
+
     async fn youtube_popout(&self, request: Request) -> Response {
         let Ok(Query(video)) = Query::<VideoPopout>::try_from_uri(request.uri()) else { return StatusCode::BAD_REQUEST.into_response() };
         if !youtube_id(&video.id) { return StatusCode::BAD_REQUEST.into_response(); }
@@ -562,6 +731,25 @@ struct Video { id: String }
 #[derive(Deserialize)]
 struct VideoPopout { id: String, start: Option<String>, titel: Option<String>, kanaal: Option<String> }
 #[derive(Deserialize)]
+struct SpelerStart {
+    id: String,
+    #[serde(default)] start: Option<String>,
+    #[serde(default)] titel: Option<String>,
+    #[serde(default)] kanaal: Option<String>,
+    #[serde(default)] ingebed: bool,
+    #[serde(default)] x: Option<f64>,
+    #[serde(default)] y: Option<f64>,
+    #[serde(default)] breedte: Option<f64>,
+    #[serde(default)] hoogte: Option<f64>,
+}
+#[derive(Deserialize)]
+struct SpelerModus { modus: String }
+#[derive(Deserialize)]
+struct SpelerPositie {
+    x: f64, y: f64, breedte: f64, hoogte: f64,
+    #[serde(default)] zichtbaar: Option<bool>,
+}
+#[derive(Deserialize)]
 struct XVideoPopout { id: String, src: String, poster: Option<String>, titel: Option<String>, start: Option<String>, breedte: Option<f64>, hoogte: Option<f64> }
 #[derive(Deserialize)]
 struct XVideoStatus { id: String, speelt: bool, eind: Option<bool> }
@@ -799,6 +987,24 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         }
         (Method::POST,"/native/briefing-spraak") => briefing_spraak(&gskin, request).await,
         (Method::POST,"/native/youtube-pip") => gskin.beeld_in_beeld(request).await,
+        (Method::POST,"/native/youtube-speler/start") => {
+            let Ok(Json(invoer)) = Json::<SpelerStart>::from_request(request, &gskin).await else {
+                return StatusCode::BAD_REQUEST.into_response();
+            };
+            gskin.speler_starten(invoer).await
+        }
+        (Method::POST,"/native/youtube-speler/modus") => {
+            let Ok(Json(invoer)) = Json::<SpelerModus>::from_request(request, &gskin).await else {
+                return StatusCode::BAD_REQUEST.into_response();
+            };
+            gskin.speler_modus(&invoer.modus)
+        }
+        (Method::POST,"/native/youtube-speler/positie") => {
+            let Ok(Json(invoer)) = Json::<SpelerPositie>::from_request(request, &gskin).await else {
+                return StatusCode::BAD_REQUEST.into_response();
+            };
+            gskin.speler_positie(invoer)
+        }
         (Method::POST,"/native/youtube-popout") => gskin.youtube_popout(request).await,
         (Method::POST,"/native/youtube-popout/close") => {
             if let Some(venster) = gskin.app.get_webview_window("youtube-popout") { let _ = venster.close(); }
@@ -1031,7 +1237,7 @@ fn main() {
         venster.with_webview(|webview| unsafe { gskin_installeer_beeld_in_beeld(webview.inner()); })?;
         Ok(())
     }).on_window_event(|window,event| {
-        if window.label() == "youtube-popout"
+        if window.label() == "youtube-popout" && !SPELER_INGEBED.load(Ordering::SeqCst)
             && matches!(event, tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) |
                 tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Focused(false))
         {
@@ -1054,6 +1260,7 @@ fn main() {
         if window.label() != "main" {
             if let tauri::WindowEvent::Destroyed = event {
                 if window.label() == "youtube-popout" {
+                    SPELER_INGEBED.store(false, Ordering::SeqCst);
                     if let Some(main) = window.app_handle().get_webview_window("main") {
                         let voortgang = window.app_handle()
                             .try_state::<Arc<StdMutex<Option<(String, u64)>>>>()

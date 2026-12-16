@@ -14,6 +14,8 @@ export function GET(req: Request) {
   const titel = params.get("titel") ?? "";
   const kanaal = params.get("kanaal") ?? "";
   const desktop = params.get("desktop") === "1";
+  const ingebed = params.get("modus") === "kaart";
+  const klassen = [desktop ? "desktop" : "", ingebed ? "ingebed" : ""].filter(Boolean).join(" ");
   function geldigeOorsprong(waarde: string | null): string | null {
     if (!waarde) return null;
     try {
@@ -36,13 +38,16 @@ export function GET(req: Request) {
     "&origin=" + encodeURIComponent(origin);
 
   const html =
-`<!doctype html><html lang="nl"${desktop ? ' class="desktop"' : ""}><head><meta charset="utf-8">
+`<!doctype html><html lang="nl"${klassen ? ` class="${klassen}"` : ""}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>YouTube · Gskin</title>
 <style>
 *{box-sizing:border-box}
 html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#000}
 html.desktop,html.desktop body{background:transparent}
+html.ingebed,html.ingebed body{background:transparent}
+html.ingebed #kader{border-radius:8px;box-shadow:none}
+html.ingebed .bediening,html.ingebed .sluit{display:none!important}
 body{position:relative;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif;-webkit-user-select:none;user-select:none}
 #kader{position:absolute;inset:0;overflow:hidden;background:#000}
 html.desktop #kader{border-radius:13px;box-shadow:0 0 0 1px rgba(255,255,255,.08)}
@@ -66,7 +71,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
 .bediening .seek{flex:1;min-width:40px}
 .tijd{flex:none;font-size:11px;line-height:1;font-variant-numeric:tabular-nums;color:rgba(255,255,255,.9);white-space:nowrap}
 </style></head>
-<body${desktop ? ' class="desktop"' : ""} data-tauri-drag-region="deep">
+<body${klassen ? ` class="${klassen}"` : ""} data-tauri-drag-region="deep">
 <div id="kader">
   <iframe id="yt" title="YouTube-video" referrerpolicy="strict-origin-when-cross-origin"
     allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen
@@ -87,7 +92,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   </div>
 </div>
 <script>(function(){
-  var ID=${json(id)},TITEL=${json(titel)},KANAAL=${json(kanaal)},DESKTOP=${desktop ? "true" : "false"},START=${startSeconden};
+  var ID=${json(id)},TITEL=${json(titel)},KANAAL=${json(kanaal)},DESKTOP=${desktop ? "true" : "false"},START=${startSeconden},INGEBED=${ingebed ? "true" : "false"};
   var OORSPRONG="https://www.youtube-nocookie.com";
   var frame=document.getElementById("yt");
   var speelKnop=document.getElementById("speel"), speelIcoon=document.getElementById("speel-icoon");
@@ -98,6 +103,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   var gemeld={gespeeld:-1,percentage:-1};
   var duur=0,positie=0,speelt=false,gedempt=false,vol=100,schuift=false,ccAan=false;
   var bedieningTimer=null,startGesprongen=false,wilSpelen=false,gemeldeStaat=null;
+  var ingebed=INGEBED;
   function nu(){return gespeeld+(speeltSinds!=null?Date.now()-speeltSinds:0);}
   function stopSegment(){if(speeltSinds!=null){gespeeld+=Date.now()-speeltSinds;speeltSinds=null;}}
   function stuur(func,args){
@@ -155,6 +161,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     ccKnop.title=ccAan?"Ondertiteling uitzetten":"Ondertiteling aanzetten";
   }
   function toonBediening(){
+    if(ingebed) return;
     document.body.classList.add("bediening-zichtbaar");
     if(bedieningTimer){clearTimeout(bedieningTimer);bedieningTimer=null;}
     if(speelt){
@@ -275,7 +282,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   });
   document.addEventListener("keydown",function(e){
     toonBediening();
-    if(e.key==="Escape") sluit();
+    if(e.key==="Escape" && !ingebed) sluit();
     else if(e.key===" " || e.key==="k"){e.preventDefault();wissel();}
     else if(e.key==="m"){if(gedempt) stuur("unMute",[]); else stuur("mute",[]);}
   });
@@ -341,6 +348,23 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   setTimeout(activeer,2500);
   if(START>0) setTimeout(function(){ if(speeltSinds==null) startVanafFragment(); },2200);
   setInterval(function(){ if(speeltSinds!=null){ meld(false); meldVoortgangServer(); } },3000);
+  window.__gskinSpelerModus=function(modus){
+    ingebed=modus==="kaart";
+    document.documentElement.classList.toggle("ingebed",ingebed);
+    document.body.classList.toggle("ingebed",ingebed);
+    if(ingebed){
+      if(bedieningTimer){clearTimeout(bedieningTimer);bedieningTimer=null;}
+      document.body.classList.remove("bediening-zichtbaar");
+      document.body.removeAttribute("data-tauri-drag-region");
+    }else{
+      document.body.setAttribute("data-tauri-drag-region","deep");
+      toonBediening();
+    }
+  };
+  if(ingebed){
+    document.body.classList.remove("bediening-zichtbaar");
+    document.body.removeAttribute("data-tauri-drag-region");
+  }
   toonBediening();
   teken();
 })();</script>

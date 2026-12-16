@@ -82,7 +82,7 @@ function schrijfVoortgang(id:string,seconden:number){
   try{const d=JSON.parse(localStorage.getItem(VOORTGANG)||"{}");d[id]=Math.floor(seconden);localStorage.setItem(VOORTGANG,JSON.stringify(d));}catch{}
 }
 
-export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false}:{id:string;titel:string;kanaal?:string;datum?:number;bewaaractie?:ReactNode;autoplay?:boolean}){
+export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaartOpen=true}:{id:string;titel:string;kanaal?:string;datum?:number;bewaaractie?:ReactNode;autoplay?:boolean;kaartOpen?:boolean}){
   const speler=useRef<HTMLIFrameElement>(null);
   const {account}=useApp();
   const videoStatus=gebruikVideoStatus();
@@ -136,22 +136,68 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false}:{id:
   const [duur,zetDuur]=useState(0);
   const [volume,zetVolume]=useState(100);
   const [muted,zetMuted]=useState(false);
+  const volumeRef=useRef(volume); volumeRef.current=volume;
+  const mutedRef=useRef(muted); mutedRef.current=muted;
   const schuift=useRef(false);
   const spelerDoos=useRef<HTMLDivElement|null>(null);
-  const externLive=extern&&live?.id===id?live:null;
-  const zichtSpeelt=extern?videoStatus.id===id&&videoStatus.speelt:speelt;
-  const zichtDuur=extern?(externLive?.duur??(duurRef.current||duur)):duur;
-  const zichtPositie=extern?(schuift.current?positie:(externLive?.positie??positie)):positie;
-  const zichtPositieVeilig=Math.max(0,Math.min(zichtPositie,zichtDuur||0));
+  const beeldDoos=useRef<HTMLDivElement|null>(null);
   const macApp = typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop");
+  const nativeActief = macApp && (gestart || extern);
+  const externLive=!macApp&&extern&&live?.id===id?live:null;
+  const nativeLive=nativeActief&&live?.id===id?live:null;
+  const zichtSpeelt=macApp
+    ? (nativeActief && videoStatus.id===id && videoStatus.speelt)
+    : (extern ? videoStatus.id===id&&videoStatus.speelt : speelt);
+  const zichtDuur=macApp
+    ? (nativeActief ? (nativeLive?.duur??(duurRef.current||duur)) : duur)
+    : (extern ? (externLive?.duur??(duurRef.current||duur)) : duur);
+  const zichtPositie=macApp
+    ? (nativeActief ? (schuift.current?positie:(nativeLive?.positie??positie)) : positie)
+    : (extern ? (schuift.current?positie:(externLive?.positie??positie)) : positie);
+  const zichtPositieVeilig=Math.max(0,Math.min(zichtPositie,zichtDuur||0));
   const oorsprong="https://www.youtube-nocookie.com";
   // Geen YouTube-chroom: eigen bediening, dus ook geen titel/logo/overlays.
   const bron=oorsprong+"/embed/"+id+"?playsinline=1&enablejsapi=1&controls=0&modestbranding=1&rel=0&showinfo=0&iv_load_policy=3&disablekb=1&fs=0&origin="+encodeURIComponent(window.location.origin);
+  const apiGezien=useRef(false);
+  const verbindTimer=useRef<number|null>(null);
+  const stopVerbinden=()=>{
+    if(verbindTimer.current!==null){window.clearInterval(verbindTimer.current);verbindTimer.current=null;}
+  };
+  const verbindSpeler=()=>{
+    const raam=speler.current?.contentWindow;
+    if(!raam) return;
+    raam.postMessage(JSON.stringify({event:"listening",id:1}),oorsprong);
+    raam.postMessage(JSON.stringify({event:"command",func:"addEventListener",args:["onStateChange"]}),oorsprong);
+    raam.postMessage(JSON.stringify({event:"command",func:"addEventListener",args:["onReady"]}),oorsprong);
+    raam.postMessage(JSON.stringify({event:"command",func:"setVolume",args:[volumeRef.current]}),oorsprong);
+    raam.postMessage(JSON.stringify({event:"command",func:mutedRef.current?"mute":"unMute",args:[]}),oorsprong);
+  };
+  // Koud geladen iframe (na app-herstart) kan de eerste handdruk missen;
+  // blijf verbinden en naar het bewaarde fragment springen tot de speler antwoordt.
+  const startVerbinden=()=>{
+    stopVerbinden();
+    apiGezien.current=false;
+    const begonnen=Date.now();
+    const probeer=()=>{
+      if(apiGezien.current || speeltSinds.current!==null || !speler.current){ stopVerbinden(); return; }
+      if(Date.now()-begonnen>15000){ stopVerbinden(); return; }
+      verbindSpeler();
+      if(startAtRef.current>0){
+        const raam=speler.current?.contentWindow;
+        raam?.postMessage(JSON.stringify({event:"command",func:"seekTo",args:[startAtRef.current,true]}),oorsprong);
+        raam?.postMessage(JSON.stringify({event:"command",func:"playVideo",args:[]}),oorsprong);
+      }
+    };
+    probeer();
+    verbindTimer.current=window.setInterval(probeer,700);
+  };
   useEffect(()=>{
     function info(e:MessageEvent){
       if(e.origin!==oorsprong || e.source!==speler.current?.contentWindow) return;
       try{
         const bericht=JSON.parse(e.data);
+        const eersteBericht=!apiGezien.current;
+        if(eersteBericht){ apiGezien.current=true; stopVerbinden(); }
         const info=bericht?.info;
         const t=info?.currentTime;
         if(Number.isFinite(t)){
@@ -180,7 +226,16 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false}:{id:
           raam?.postMessage(JSON.stringify({event:"command",func:"playVideo",args:[]}),oorsprong);
         }
         const staat=bericht?.event === "onStateChange" ? info : info?.playerState;
+        if(eersteBericht && bericht?.event !== "onReady" && staat !== 1 && startAtRef.current>0 && speeltSinds.current===null){
+          window.setTimeout(()=>{
+            if(startAtRef.current<=0 || speeltSinds.current!==null || !speler.current) return;
+            const raam=speler.current.contentWindow;
+            raam?.postMessage(JSON.stringify({event:"command",func:"seekTo",args:[startAtRef.current,true]}),oorsprong);
+            raam?.postMessage(JSON.stringify({event:"command",func:"playVideo",args:[]}),oorsprong);
+          },350);
+        }
         if(staat===1){
+          stopVerbinden();
           stopHandmatig.current=false;
           zetAfspelendeVideo(id);
           zetSpeelt(true);
@@ -207,29 +262,56 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false}:{id:
   },[]);
   // Controleer ook tijdens het afspelen, zonder op pauze of sluiten te wachten.
   useEffect(()=>{
-    const timer=window.setInterval(()=>{ if(speeltSinds.current!=null) meldKijk(false); schrijfVoortgang(id,tijd.current); },3000);
+    const timer=window.setInterval(()=>{ if(!macApp && speeltSinds.current!=null) meldKijk(false); schrijfVoortgang(id,tijd.current); },3000);
     return ()=>{
-      window.clearInterval(timer); meldKijk(false,true); stoptSegment(); schrijfVoortgang(id,tijd.current);
+      window.clearInterval(timer); stopVerbinden(); if(!macApp){ meldKijk(false,true); stoptSegment(); } schrijfVoortgang(id,tijd.current);
       if (!speeltInLosVenster(id) && !isMacPopout(id)) { wisAfspelendeVideo(id); wisYoutubeLive(id); }
     };
   },[]);
+  useEffect(()=>{
+    if(!macApp || !nativeActief || !nativeLive) return;
+    if(Number.isFinite(nativeLive.positie)) tijd.current=Math.floor(nativeLive.positie);
+    if(Number.isFinite(nativeLive.duur) && (nativeLive.duur??0)>0){ duurRef.current=nativeLive.duur!; zetDuur(nativeLive.duur!); }
+  },[macApp,nativeActief,nativeLive?.id,nativeLive?.positie,nativeLive?.duur]);
   async function los(automatisch = false){
     if (macApp) {
+      if (gestartRef.current || externRef.current) {
+        try {
+          const antwoord = await fetch("/native/youtube-speler/modus", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ modus: "popout" }),
+          });
+          if (!antwoord.ok) throw Error();
+          zetYoutubeLive({id,titel,kanaal,positie:tijd.current,duur:duurRef.current>0?duurRef.current:undefined});
+          zetExtern(true);
+          zetMacPopout(id);
+          zetAfspelendeVideo(id);
+        } catch {
+          if (!automatisch) meld("De pop-out kon niet worden geopend.");
+        }
+        return;
+      }
+      const beginSeconden = Math.max(leesVoortgang(id), Number.isFinite(tijd.current) ? Math.floor(tijd.current) : 0);
+      tijd.current = beginSeconden;
+      startAtRef.current = beginSeconden;
+      zetStartAt(beginSeconden);
+      zetYoutubeLive({id,titel,kanaal,positie:beginSeconden,duur:duurRef.current>0?duurRef.current:undefined});
+      startVideo(true);
+      zetExtern(true);
+      zetMacPopout(id);
+      zetAfspelendeVideo(id);
       try {
-        const antwoord = await fetch("/native/youtube-popout?"+new URLSearchParams({
-          id, start: String(tijd.current), titel, kanaal,
-        }), { method: "POST" });
+        const antwoord = await fetch("/native/youtube-speler/start", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, start: String(beginSeconden), titel, kanaal, ingebed: false }),
+        });
         if (!antwoord.ok) throw Error();
-        meldKijk(false,true);
-        zetYoutubeLive({id,titel,kanaal,positie:tijd.current,duur:duurRef.current>0?duurRef.current:undefined});
-        stoptSegment();
-        zetSpeelt(false);
-        startVideo(false);
-        zetExtern(true);
-        zetMacPopout(id);
-        zetAfspelendeVideo(id);
         meld("");
       } catch {
+        startVideo(false);
+        zetExtern(false);
+        if (isMacPopout(id)) zetMacPopout(null);
+        wisAfspelendeVideo(id);
         if (!automatisch) meld("De pop-out kon niet worden geopend.");
       }
       return;
@@ -274,7 +356,8 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false}:{id:
     const popout = () => {
       // Alleen een daadwerkelijk spelende video popt uit; gepauzeerd is geen
       // reden voor een nieuwe pop-up.
-      if (gestart && !externRef.current && speeltSinds.current !== null) void los(true);
+      const speeltNu = macApp ? (videoStatus.id === id && videoStatus.speelt) : speeltSinds.current !== null;
+      if (gestart && !externRef.current && speeltNu) void los(true);
     };
     window.addEventListener("gskin2:video-popout", popout);
     return () => window.removeEventListener("gskin2:video-popout", popout);
@@ -297,8 +380,8 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false}:{id:
   // op de positie waar de pop-out gebleven is.
   useEffect(() => {
     const terug = () => {
-      if (!externRef.current) return;
-      const seconden = leesVoortgang(id);
+      if (!externRef.current && !(macApp && gestartRef.current)) return;
+      const seconden = Math.max(leesVoortgang(id), Math.floor(tijd.current) || 0);
       tijd.current = seconden;
       zetYoutubeLive({id,titel,kanaal,positie:seconden,duur:duurRef.current>0?duurRef.current:undefined});
       zetStartAt(seconden);
@@ -317,6 +400,15 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false}:{id:
     const stop = (event: Event) => {
       const andere = (event as CustomEvent<{ id: string }>).detail?.id;
       if (andere === id || !gestartRef.current) return;
+      if (macApp) {
+        schrijfVoortgang(id, tijd.current);
+        if (isMacPopout(id)) zetMacPopout(null);
+        startVideo(false);
+        zetExtern(false);
+        zetSpeelt(false);
+        wisAfspelendeVideo(id);
+        return;
+      }
       meldKijk(false,true);
       stoptSegment();
       startVideo(false);
@@ -330,6 +422,15 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false}:{id:
     const toggle = (event: Event) => {
       const data = (event as CustomEvent<{ id: string; opdracht?: string }>).detail;
       if (data?.id !== id) return;
+      if (macApp) {
+        if (!gestartRef.current && !externRef.current) return;
+        const opdracht = data.opdracht === "pauseVideo" ? "pauseVideo" : "playVideo";
+        void fetch("/native/youtube-popout/bediening", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ opdracht }),
+        }).catch(() => undefined);
+        return;
+      }
       if (externRef.current) {
         const opdracht = data.opdracht === "pauseVideo" ? "pauseVideo" : "playVideo";
         void fetch("/native/youtube-popout/bediening", {
@@ -361,6 +462,26 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false}:{id:
     startAtRef.current = beginSeconden;
     zetStartAt(beginSeconden);
     zetYoutubeLive({id,titel,kanaal,positie:beginSeconden,duur:duurRef.current>0?duurRef.current:undefined});
+    if (macApp) {
+      const doel = beeldDoos.current?.getBoundingClientRect();
+      const rect = doel && doel.width > 1 && doel.height > 1
+        ? { x: doel.left, y: doel.top, breedte: doel.width, hoogte: doel.height }
+        : {};
+      startVideo(true);
+      zetExtern(false);
+      zetMacPopout(id);
+      zetAfspelendeVideo(id);
+      void fetch("/native/youtube-speler/start", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, start: String(beginSeconden), titel, kanaal, ingebed: true, ...rect }),
+      }).then(antwoord => { if (!antwoord.ok) throw Error(); }).catch(() => {
+        startVideo(false);
+        if (isMacPopout(id)) zetMacPopout(null);
+        wisAfspelendeVideo(id);
+        meld("De video kon niet worden gestart.");
+      });
+      return;
+    }
     startVideo(true);
   };
   const bedienPopout=(opdracht:string,waarde?:number)=>{
@@ -372,18 +493,25 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false}:{id:
     bedienLosVenster(id,opdracht,waarde);
   };
   const hoofdKnop = () => {
+    if (macApp) {
+      if (!gestartRef.current) { begin(); return; }
+      bedienPopout(zichtSpeelt?"pauseVideo":"playVideo");
+      return;
+    }
     if (extern) { bedienPopout(zichtSpeelt?"pauseVideo":"playVideo"); return; }
     if (!gestartRef.current) { begin(); return; }
     if (speeltSinds.current !== null) stuur("pauseVideo"); else stuur("playVideo");
   };
   const stop = () => {
+    if (macApp) {
+      if (!gestartRef.current && !externRef.current) return;
+      schrijfVoortgang(id, tijd.current);
+      void fetch("/native/youtube-popout/close",{method:"POST"}).catch(()=>undefined);
+      return;
+    }
     if (extern) {
-      if (macApp) {
-        void fetch("/native/youtube-popout/close",{method:"POST"}).catch(()=>undefined);
-      } else {
-        sluitLosVenster();
-        zetExtern(false);
-      }
+      sluitLosVenster();
+      zetExtern(false);
       return;
     }
     stopHandmatig.current = true; stuur("stopVideo");
@@ -391,10 +519,12 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false}:{id:
   const toggleMute = () => {
     const volgende=!muted;
     zetMuted(volgende);
+    if (macApp) { if (gestartRef.current || externRef.current) bedienPopout(volgende?"mute":"unMute"); return; }
     if (extern) { bedienPopout(volgende?"mute":"unMute"); return; }
     if (volgende) stuur("mute"); else stuur("unMute");
   };
   const volledigScherm = () => {
+    if (macApp) { if (gestartRef.current || externRef.current) bedienPopout("fullscreen"); return; }
     if (extern) { bedienPopout("fullscreen"); return; }
     spelerDoos.current?.requestFullscreen?.();
   };
@@ -408,35 +538,54 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false}:{id:
     autoplayGedaan.current=true;
     begin();
   },[autoplay]);
+  useEffect(()=>{
+    if(!macApp || !gestart || extern) return;
+    let raf=0;
+    const stuur=()=>{
+      raf=0;
+      const el=beeldDoos.current;
+      if(!el) return;
+      const r=el.getBoundingClientRect();
+      const zichtbaar=kaartOpen && r.width>1 && r.height>1 && r.bottom>0 && r.right>0 && r.top<window.innerHeight && r.left<window.innerWidth;
+      void fetch("/native/youtube-speler/positie",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({x:r.left,y:r.top,breedte:r.width,hoogte:r.height,zichtbaar})}).catch(()=>undefined);
+    };
+    const plan=()=>{ if(!raf) raf=requestAnimationFrame(stuur); };
+    stuur();
+    if(!kaartOpen) return ()=>{ if(raf) cancelAnimationFrame(raf); };
+    window.addEventListener("scroll",plan,true);
+    window.addEventListener("resize",plan);
+    const kijker=new ResizeObserver(plan);
+    if(beeldDoos.current) kijker.observe(beeldDoos.current);
+    const eerstePlan=window.setTimeout(plan,80);
+    const tweedePlan=window.setTimeout(plan,260);
+    return ()=>{
+      window.removeEventListener("scroll",plan,true);
+      window.removeEventListener("resize",plan);
+      kijker.disconnect();
+      window.clearTimeout(eerstePlan);
+      window.clearTimeout(tweedePlan);
+      if(raf) cancelAnimationFrame(raf);
+    };
+  },[macApp,gestart,extern,kaartOpen,id]);
   return <div className="space-y-2">
     <div ref={spelerDoos} className="gskin2-speler">
       {extern ? (
         <div className="gskin2-speler-popout" role="status">Video wordt afgespeeld in een popout.</div>
       ) : (
-        <div className="aspect-video w-full min-h-[200px] overflow-hidden rounded-lg bg-black">
-          {!gestart ? (
+        <div ref={beeldDoos} className="aspect-video w-full min-h-[200px] overflow-hidden rounded-lg bg-black">
+          {macApp ? (
+            gestart ? <div className="h-full w-full" aria-hidden="true"/> : (
+              <img src={"https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"} alt="" referrerPolicy="no-referrer"
+                style={{width:"100%",height:"100%",objectFit:"cover",margin:0,display:"block"}}/>
+            )
+          ) : !gestart ? (
             <img src={"https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"} alt="" referrerPolicy="no-referrer"
               style={{width:"100%",height:"100%",objectFit:"cover",margin:0,display:"block"}}/>
           ) : (
             <iframe ref={speler} title={titel} src={bron+(startAt>0?"&start="+startAt:"&autoplay=1")} className="pointer-events-none h-full w-full border-0" allowFullScreen
               allow="autoplay; encrypted-media; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin"
-              onLoad={()=>{
-                const raam=speler.current?.contentWindow;
-                raam?.postMessage(JSON.stringify({event:"listening",id:1}),oorsprong);
-                raam?.postMessage(JSON.stringify({event:"command",func:"addEventListener",args:["onStateChange"]}),oorsprong);
-                raam?.postMessage(JSON.stringify({event:"command",func:"addEventListener",args:["onReady"]}),oorsprong);
-                raam?.postMessage(JSON.stringify({event:"command",func:"setVolume",args:[volume]}),oorsprong);
-                raam?.postMessage(JSON.stringify({event:"command",func:muted?"mute":"unMute",args:[]}),oorsprong);
-                // Vangnet als onReady uitblijft: spring alsnog naar het fragment en
-                // speel af, zodat een herstart nooit op de spinner blijft hangen.
-                if(startAtRef.current>0) window.setTimeout(()=>{
-                  if(speeltSinds.current===null && speler.current){
-                    const r=speler.current.contentWindow;
-                    r?.postMessage(JSON.stringify({event:"command",func:"seekTo",args:[startAtRef.current,true]}),oorsprong);
-                    r?.postMessage(JSON.stringify({event:"command",func:"playVideo",args:[]}),oorsprong);
-                  }
-                },2200);
-              }}/>
+              onLoad={()=>startVerbinden()}/>
           )}
         </div>
       )}
@@ -447,7 +596,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false}:{id:
           onChange={event=>{
             const n=Number(event.target.value);
             zetPositie(n);
-            if (extern) {
+            if (extern || (macApp && gestartRef.current)) {
               zetYoutubeLive({id,titel,kanaal,positie:n,duur:zichtDuur>0?zichtDuur:undefined});
               bedienPopout("seekTo",n);
             } else {

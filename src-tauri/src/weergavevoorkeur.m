@@ -33,16 +33,16 @@ void gskin_bewaar_youtube_popout_frame(void *pointer) {
     }
 }
 
-void gskin_herstel_youtube_popout_frame(void *pointer) {
+bool gskin_herstel_youtube_popout_frame_indien(void *pointer) {
     @autoreleasepool {
         NSWindow *venster = (__bridge NSWindow *)pointer;
-        if (!venster) return;
+        if (!venster) return false;
         NSString *waarde = [NSUserDefaults.standardUserDefaults stringForKey:YouTubePopoutFrame];
-        if (!waarde.length) return;
+        if (!waarde.length) return false;
         NSRect frame = NSRectFromString(waarde);
         if (!isfinite(frame.origin.x) || !isfinite(frame.origin.y) ||
             !isfinite(frame.size.width) || !isfinite(frame.size.height) ||
-            frame.size.width < 240.0 || frame.size.height < 135.0) return;
+            frame.size.width < 240.0 || frame.size.height < 135.0) return false;
         BOOL zichtbaar = NO;
         for (NSScreen *scherm in NSScreen.screens) {
             NSRect overlap = NSIntersectionRect(frame, scherm.visibleFrame);
@@ -51,7 +51,34 @@ void gskin_herstel_youtube_popout_frame(void *pointer) {
                 break;
             }
         }
-        if (!zichtbaar) return;
+        if (!zichtbaar) return false;
         [venster setFrame:frame display:YES];
+        return true;
+    }
+}
+
+void gskin_herstel_youtube_popout_frame(void *pointer) {
+    gskin_herstel_youtube_popout_frame_indien(pointer);
+}
+
+// Dezelfde speler-webview speelt eerst ingebed boven de kaart en verhuist
+// daarna zonder herladen naar een zelfstandig popoutvenster.
+void gskin_speler_koppel(void *speler, void *hoofd, bool ingebed) {
+    @autoreleasepool {
+        NSWindow *kind = (__bridge NSWindow *)speler;
+        NSWindow *ouder = (__bridge NSWindow *)hoofd;
+        if (!kind || !ouder) return;
+        if (ingebed) {
+            [ouder removeChildWindow:kind];
+            [ouder addChildWindow:kind ordered:NSWindowAbove];
+            [kind setLevel:NSNormalWindowLevel];
+            [kind setMovable:NO];
+            [kind setHasShadow:NO];
+        } else {
+            [ouder removeChildWindow:kind];
+            [kind setLevel:NSFloatingWindowLevel];
+            [kind setMovable:YES];
+            [kind setHasShadow:YES];
+        }
     }
 }

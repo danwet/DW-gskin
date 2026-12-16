@@ -606,6 +606,13 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
     const voortgang = (event: Event) => {
       const detail = (event as CustomEvent<{ id?: string; seconden?: number; titel?: string; kanaal?: string; duur?: number }>).detail;
       if (!detail?.id || !Number.isFinite(detail.seconden)) return;
+      try {
+        const opgeslagen = JSON.parse(localStorage.getItem("gskin2-yt-voortgang") || "{}");
+        if (detail.seconden! >= 1) {
+          opgeslagen[detail.id] = Math.floor(detail.seconden!);
+          localStorage.setItem("gskin2-yt-voortgang", JSON.stringify(opgeslagen));
+        }
+      } catch {}
       zetYoutubeLive({
         id: detail.id,
         positie: detail.seconden!,
@@ -661,6 +668,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
   const [bezochtNieuws, zetBezochtNieuws] = useState<Set<NieuwsModus>>(() => new Set([nieuwsModus]));
   function kiesTab(naam: string) {
     if (naam === tab) return;
+    bewaarScroll();
     // Bij het verlaten van Media onthouden we in welke modus de video speelde
     // en zetten we hem in de pop-out; zo blijft hij doorspelen.
     if (tab === "Media" && videoStatus.id) zetLosseModus(modus);
@@ -679,6 +687,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
   });
   function kiesModus(nieuw: Kijkmodus) {
     if (nieuw === modus) return;
+    bewaarScroll();
     // Wisselen van lijst (YouTube↔Focus) is ook een lijstwissel voor de speler:
     // een spelende video popt uit zodat hij niet stopt door de herlading.
     if (videoStatus.id) zetLosseModus(modus);
@@ -688,6 +697,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
   }
   function kiesNieuwsModus(nieuw: NieuwsModus) {
     if (nieuw === nieuwsModus) return;
+    bewaarScroll();
     zetBezochtNieuws(vorig => vorig.has(nieuw) ? vorig : new Set([...vorig, nieuw]));
     try { localStorage.setItem("gskin2-nieuws-modus", nieuw); } catch {}
     zetNieuwsModus(nieuw);
@@ -742,6 +752,24 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
   // het actieve tabje, niet onder de kolom.
   const navRef = useRef<HTMLElement>(null);
   const modiRef = useRef<HTMLDivElement>(null);
+  const inhoudRef = useRef<HTMLDivElement>(null);
+  const scrollPosities = useRef(new Map<string, number>());
+  const scrollSleutel = () => tab === "Media" ? `Media:${modus}` : tab === "Nieuws" ? `Nieuws:${nieuwsModus}` : tab;
+  function bewaarScroll() {
+    const el = inhoudRef.current;
+    if (!el) return;
+    scrollPosities.current.set(scrollSleutel(), el.scrollTop);
+  }
+  useLayoutEffect(() => {
+    const el = inhoudRef.current;
+    if (!el) return;
+    const doel = scrollPosities.current.get(scrollSleutel()) ?? 0;
+    el.scrollTop = doel;
+    const raf = requestAnimationFrame(() => {
+      if (inhoudRef.current) inhoudRef.current.scrollTop = doel;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [tab, modus, nieuwsModus]);
   useLayoutEffect(() => {
     if (tab !== "Media" && tab !== "Nieuws") return;
     const modi = modiRef.current;
@@ -828,7 +856,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
               </button>;
             })}
       </div>}
-      <div className="gskin2-context-inhoud" inert={gedimd}>
+      <div ref={inhoudRef} className="gskin2-context-inhoud" inert={gedimd}>
         {tab === "Thuis" && <ThuisPaneel/>}
         {/* Laat de lijst (en het videoframe) gemonteerd tijdens tabwissels, zodat
             er geen herlading is en een spelende video gewoon doorspeelt. */}
