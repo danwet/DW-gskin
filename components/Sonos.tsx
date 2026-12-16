@@ -266,13 +266,14 @@ function SonosFavorieten({ favorieten, actiefId, busy, onKies }: {
   </div>;
 }
 
-function SonosHoes({ src }: { src?: string }) {
-  const [kapot, zetKapot] = useState(false);
-  useEffect(() => zetKapot(false), [src]);
+function SonosHoes({ src, reserve }: { src?: string; reserve?: string }) {
+  const [kapot, zetKapot] = useState<string | null>(null);
+  useEffect(() => zetKapot(null), [src, reserve]);
+  const bron = src && kapot !== src ? src : reserve && kapot !== reserve ? reserve : undefined;
   return <span className="thuis-hoes" aria-hidden>
-    {src && !kapot ? (
+    {bron ? (
       // eslint-disable-next-line @next/next/no-img-element
-      <img src={src} alt="" referrerPolicy="no-referrer" draggable={false} onError={() => zetKapot(true)} />
+      <img src={bron} alt="" referrerPolicy="no-referrer" draggable={false} onError={() => zetKapot(bron)} />
     ) : null}
   </span>;
 }
@@ -368,7 +369,7 @@ export function SonosSpeler() {
   return <div className="thuis-sonos">
     <small className="thuis-label">SONOS / {speler.naam.toUpperCase()}</small>
     <div className="thuis-speler">
-      <SonosHoes src={speler.afbeelding} />
+      <SonosHoes src={speler.afbeelding} reserve={speler.favorieten?.find(favoriet => favoriet.id === actiefFavoriet)?.afbeelding} />
       <span className="thuis-nummer">
         <SonosTitel titel={titel} />
         <small>{ondertitel}</small>

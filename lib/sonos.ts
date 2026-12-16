@@ -1,6 +1,7 @@
 import "server-only";
 
 import { z } from "zod/v4";
+import { verwijderEmoji } from "./x/tekst";
 import { decryptSecret, encryptSecret } from "@/lib/token-crypto";
 import { supabaseReadJson, supabaseWriteJson } from "@/lib/supabase/kv";
 
@@ -28,6 +29,11 @@ export const sonosActie = z.discriminatedUnion("actie", [
 const huisSchema = z.object({ id, name: z.string().optional() });
 const groepSchema = z.object({ id, name: z.string(), playerIds: z.array(id), playbackState: z.string().optional() });
 const groepenSchema = z.object({ groups: z.array(groepSchema), players: z.array(z.object({ id, name: z.string() })) });
+function schoneFavoriet(favoriet: SonosFavoriet): SonosFavoriet {
+  const naam = verwijderEmoji(favoriet.naam).replace(/\s+/g, " ").trim();
+  return { ...favoriet, naam: naam || favoriet.id };
+}
+
 const favorietenSchema = z.object({
   items: z.array(z.object({
     id: z.string().min(1).max(36), name: z.string().max(100),
@@ -64,8 +70,13 @@ function schoneAfbeelding(ruw: unknown): string | undefined {
   if (!s) return undefined;
   try {
     const url = new URL(s);
-    if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
-    if (url.protocol === "http:") url.protocol = "https:";
+    // Lokale Sonos-URL's (/getaa, 127.0.0.1, 192.168.x.x) zijn vanuit de
+    // cloud-API en de webview niet bereikbaar; die vallen terug op de
+    // albumcover-lookup of het favorietlogo.
+    if (url.protocol !== "https:") return undefined;
+    const host = url.hostname.toLowerCase();
+    if (host === "localhost" || host.endsWith(".local") || host.startsWith("[") ||
+        /^(?:0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host)) return undefined;
     return url.href;
   } catch {
     return undefined;
@@ -421,7 +432,7 @@ async function favorietenVoor(token: string, huis: string): Promise<{ lijst: Son
     const data = await control(token, "households/" + encodeURIComponent(huis) + "/favorites");
     const parsed = favorietenSchema.safeParse(data);
     if (!parsed.success) return { lijst: [], fout: "Sonos gaf ongeldige favorietgegevens terug." };
-    return { lijst: parsed.data.items.map(item => ({
+    return { lijst: parsed.data.items.map(item => schoneFavoriet({
       id: item.id, naam: item.name, dienst: item.service?.name?.trim() || undefined,
       afbeelding: afbeeldingUit(item.imageUrl) ?? afbeeldingUit(item.images) ?? afbeeldingUit(item.service?.imageUrl),
     })) };
@@ -467,7 +478,7 @@ export async function sonosStatus(id: string, speakers: boolean, huisQuery?: str
     const favorieten = gekozenHuis ? await favorietenVoor(token, gekozenHuis) : { lijst: [] };
     const verrijkteKeuze = keuze ? {
       ...keuze,
-      favorieten: keuze.favorieten?.map(favoriet => ({
+      favorieten: keuze.favorieten?.map(favoriet => schoneFavoriet({
         ...favoriet,
         afbeelding: favoriet.afbeelding ?? favorieten.lijst.find(item => item.id === favoriet.id)?.afbeelding,
       })),
@@ -484,34 +495,37 @@ export async function sonosStatus(id: string, speakers: boolean, huisQuery?: str
     control(token, pad + "/playbackMetadata").then(data => metadataSchema.parse(data)).catch(() => null),
   ]);
   const { nummer, zender, containerNaam, dienst, trackAfbeelding, zenderAfbeelding, dienstAfbeelding } = leesMetadata(metadata);
-  let favorieten = keuze.favorieten ?? [];
-  let favorietAfbeelding = zender ? favorieten.find(favoriet =>
-    favoriet.naam.trim().toLowerCase() === zender.trim().toLowerCase())?.afbeelding : undefined;
+  let favorieten = (keuze.favorieten ?? []).map(schoneFavoriet);
+  let actieveFavoriet = vindActieveFavoriet(favorieten, [zender, containerNaam]);
+  let favorietAfbeelding = actieveFavoriet
+    ? favorieten.find(favoriet => favoriet.id === actieveFavoriet)?.afbeelding : undefined;
   // Oudere selecties hebben nog geen afbeelding. Vul die één keer aan uit de
-  // Sonos-favorieten, zodat een radiostation zonder track-art alsnog zijn logo toont.
-  if (zender && !zenderAfbeelding && !favorietAfbeelding && favorieten.some(favoriet => !favoriet.afbeelding)) {
+  // Sonos-favorieten, zodat een playlist of radiostation zonder track-art
+  // alsnog zijn eigen afbeelding toont.
+  if ((zender || containerNaam) && !zenderAfbeelding && !favorietAfbeelding &&
+      favorieten.some(favoriet => !favoriet.afbeelding)) {
     const { lijst } = await favorietenVoor(token, keuze.huis);
     if (lijst.length) {
       const perId = new Map(lijst.map(favoriet => [favoriet.id, favoriet]));
-      const verrijkt = favorieten.map(favoriet => ({
+      const verrijkt = favorieten.map(favoriet => schoneFavoriet({
         ...favoriet, afbeelding: favoriet.afbeelding ?? perId.get(favoriet.id)?.afbeelding,
       }));
       if (verrijkt.some((favoriet, index) => favoriet.afbeelding !== favorieten[index].afbeelding)) {
         favorieten = verrijkt;
         await bewaar(groepSleutel(id), { ...keuze, favorieten }).catch(() => undefined);
-        favorietAfbeelding = favorieten.find(favoriet =>
-          favoriet.naam.trim().toLowerCase() === zender.trim().toLowerCase())?.afbeelding;
+        actieveFavoriet = vindActieveFavoriet(favorieten, [zender, containerNaam]);
+        favorietAfbeelding = actieveFavoriet
+          ? favorieten.find(favoriet => favoriet.id === actieveFavoriet)?.afbeelding : undefined;
       }
     }
   }
-  const zenderAfbeeldingTotaal = zenderAfbeelding ?? favorietAfbeelding ?? dienstAfbeelding;
-  let afbeelding = zenderAfbeeldingTotaal;
+  const contextAfbeelding = zenderAfbeelding ?? favorietAfbeelding ?? dienstAfbeelding;
+  let afbeelding = contextAfbeelding;
   if (nummer?.name) {
     afbeelding = trackAfbeelding ??
       await metTijdslimiet(zoekAlbumcover(nummer.artist?.name ?? "", nummer.name), 2500, undefined) ??
-      zenderAfbeeldingTotaal;
+      contextAfbeelding;
   }
-  const actieveFavoriet = vindActieveFavoriet(favorieten, [zender, containerNaam]);
   return { configured, verbonden: true, speler: { naam: groep.name, ...volume,
     speelt: (afspelen.playbackState ?? groep.playbackState) === "PLAYBACK_STATE_PLAYING",
     positie: afspelen.positionMillis, nummer, zender, dienst,
