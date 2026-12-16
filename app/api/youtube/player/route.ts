@@ -348,6 +348,30 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   setTimeout(activeer,2500);
   if(START>0) setTimeout(function(){ if(speeltSinds==null) startVanafFragment(); },2200);
   setInterval(function(){ if(speeltSinds!=null){ meld(false); meldVoortgangServer(); } },3000);
+  function zetKnipp(offsetX,offsetY,volleBreedte,volleHoogte){
+    var kader=document.getElementById("kader");
+    if(!kader) return;
+    var afwijkend = volleBreedte>0 && volleHoogte>0 &&
+      (Math.abs(volleBreedte-window.innerWidth)>.5 || Math.abs(volleHoogte-window.innerHeight)>.5 || offsetX>.01 || offsetY>.01);
+    if(afwijkend){
+      kader.style.left=(-offsetX)+"px";
+      kader.style.top=(-offsetY)+"px";
+      kader.style.right="auto";
+      kader.style.bottom="auto";
+      kader.style.width=volleBreedte+"px";
+      kader.style.height=volleHoogte+"px";
+    }else{
+      kader.style.left="0";
+      kader.style.top="0";
+      kader.style.right="0";
+      kader.style.bottom="0";
+      kader.style.width="auto";
+      kader.style.height="auto";
+    }
+  }
+  window.__gskinSpelerKnipp=function(offsetX,offsetY,volleBreedte,volleHoogte){
+    zetKnipp(Number(offsetX)||0,Number(offsetY)||0,Number(volleBreedte)||0,Number(volleHoogte)||0);
+  };
   window.__gskinSpelerModus=function(modus){
     ingebed=modus==="kaart";
     document.documentElement.classList.toggle("ingebed",ingebed);
@@ -357,6 +381,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
       document.body.classList.remove("bediening-zichtbaar");
       document.body.removeAttribute("data-tauri-drag-region");
     }else{
+      zetKnipp(0,0,0,0);
       document.body.setAttribute("data-tauri-drag-region","deep");
       toonBediening();
     }

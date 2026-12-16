@@ -468,26 +468,37 @@ impl Desktop {
     }
 
     fn speler_positie(&self, pos: SpelerPositie) -> Response {
-        if ![pos.x, pos.y, pos.breedte, pos.hoogte].iter().all(|v| v.is_finite()) || pos.breedte < 1.0 || pos.hoogte < 1.0 {
-            return StatusCode::BAD_REQUEST.into_response();
-        }
         if !SPELER_INGEBED.load(Ordering::SeqCst) { return StatusCode::NO_CONTENT.into_response(); }
         let Some(venster) = self.app.get_webview_window("youtube-popout") else {
             return StatusCode::NO_CONTENT.into_response();
         };
         let zichtbaar = pos.zichtbaar != Some(false);
+        if !zichtbaar {
+            let speler = venster.clone();
+            let _ = venster.run_on_main_thread(move || { let _ = speler.hide(); });
+            return StatusCode::NO_CONTENT.into_response();
+        }
+        if ![pos.x, pos.y, pos.breedte, pos.hoogte].iter().all(|v| v.is_finite()) || pos.breedte < 1.0 || pos.hoogte < 1.0 {
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+        let offset_x = pos.offset_x.unwrap_or(0.0);
+        let offset_y = pos.offset_y.unwrap_or(0.0);
+        let volle_breedte = pos.volle_breedte.unwrap_or(pos.breedte);
+        let volle_hoogte = pos.volle_hoogte.unwrap_or(pos.hoogte);
+        if ![offset_x, offset_y, volle_breedte, volle_hoogte].iter().all(|v| v.is_finite() && *v >= 0.0 && *v <= 100_000.0) {
+            return StatusCode::BAD_REQUEST.into_response();
+        }
         let doel = self.speler_doel_rect(pos.x, pos.y, pos.breedte, pos.hoogte);
         let speler = venster.clone();
         let _ = venster.run_on_main_thread(move || {
-            if zichtbaar {
-                if let Some((px, py, pw, ph)) = doel {
-                    let _ = speler.set_size(PhysicalSize::new(pw, ph));
-                    let _ = speler.set_position(PhysicalPosition::new(px, py));
-                }
-                if !speler.is_visible().unwrap_or(false) { let _ = speler.show(); }
-            } else {
-                let _ = speler.hide();
+            if let Some((px, py, pw, ph)) = doel {
+                let _ = speler.set_size(PhysicalSize::new(pw, ph));
+                let _ = speler.set_position(PhysicalPosition::new(px, py));
             }
+            let _ = speler.eval(format!(
+                "window.__gskinSpelerKnipp && window.__gskinSpelerKnipp({offset_x:?}, {offset_y:?}, {volle_breedte:?}, {volle_hoogte:?})"
+            ));
+            if !speler.is_visible().unwrap_or(false) { let _ = speler.show(); }
         });
         StatusCode::NO_CONTENT.into_response()
     }
@@ -748,6 +759,10 @@ struct SpelerModus { modus: String }
 struct SpelerPositie {
     x: f64, y: f64, breedte: f64, hoogte: f64,
     #[serde(default)] zichtbaar: Option<bool>,
+    #[serde(default)] offset_x: Option<f64>,
+    #[serde(default)] offset_y: Option<f64>,
+    #[serde(default)] volle_breedte: Option<f64>,
+    #[serde(default)] volle_hoogte: Option<f64>,
 }
 #[derive(Deserialize)]
 struct XVideoPopout { id: String, src: String, poster: Option<String>, titel: Option<String>, start: Option<String>, breedte: Option<f64>, hoogte: Option<f64> }

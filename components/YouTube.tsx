@@ -546,9 +546,23 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
       const el=beeldDoos.current;
       if(!el) return;
       const r=el.getBoundingClientRect();
-      const zichtbaar=kaartOpen && r.width>1 && r.height>1 && r.bottom>0 && r.right>0 && r.top<window.innerHeight && r.left<window.innerWidth;
+      const kader=el.closest<HTMLElement>(".gskin2-context-inhoud")?.getBoundingClientRect();
+      const links=Math.max(kader?.left ?? 0,0);
+      const boven=Math.max(kader?.top ?? 0,0);
+      const rechts=Math.min(kader?.right ?? window.innerWidth,window.innerWidth);
+      const onder=Math.min(kader?.bottom ?? window.innerHeight,window.innerHeight);
+      const x=Math.max(r.left,links);
+      const y=Math.max(r.top,boven);
+      const breedte=Math.min(r.right,rechts)-x;
+      const hoogte=Math.min(r.bottom,onder)-y;
+      const zichtbaar=kaartOpen && r.width>1 && r.height>1 && breedte>0.5 && hoogte>0.5;
       void fetch("/native/youtube-speler/positie",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({x:r.left,y:r.top,breedte:r.width,hoogte:r.height,zichtbaar})}).catch(()=>undefined);
+        body:JSON.stringify({
+          x:zichtbaar?x:r.left, y:zichtbaar?y:r.top,
+          breedte:zichtbaar?breedte:1, hoogte:zichtbaar?hoogte:1,
+          zichtbaar, offset_x:zichtbaar?x-r.left:0, offset_y:zichtbaar?y-r.top:0,
+          volle_breedte:r.width, volle_hoogte:r.height,
+        })}).catch(()=>undefined);
     };
     const plan=()=>{ if(!raf) raf=requestAnimationFrame(stuur); };
     stuur();
