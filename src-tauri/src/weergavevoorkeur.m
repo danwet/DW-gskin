@@ -104,3 +104,12 @@ void gskin_speler_verberg(void *speler) {
         [kind orderOut:nil];
     }
 }
+
+
+void gskin_speler_niveau(void *speler, bool boven) {
+    @autoreleasepool {
+        NSWindow *kind = (__bridge NSWindow *)speler;
+        if (!kind) return;
+        [kind setLevel:boven ? NSFloatingWindowLevel : NSNormalWindowLevel];
+    }
+}

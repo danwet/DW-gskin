@@ -39,6 +39,7 @@ extern "C" {
     fn gskin_speler_koppel(speler: *mut std::ffi::c_void, hoofd: *mut std::ffi::c_void, ingebed: bool);
     fn gskin_speler_toon(speler: *mut std::ffi::c_void);
     fn gskin_speler_verberg(speler: *mut std::ffi::c_void);
+    fn gskin_speler_niveau(speler: *mut std::ffi::c_void, boven: bool);
     fn gskin_installeer_beeld_in_beeld(webview: *mut std::ffi::c_void);
     fn gskin_open_beeld_in_beeld(webview: *mut std::ffi::c_void, video: *const std::ffi::c_char,
         context: *mut std::ffi::c_void, klaar: extern "C" fn(*mut std::ffi::c_void, bool));
@@ -1350,9 +1351,13 @@ fn main() {
                 if let Some(speler) = window.app_handle().get_webview_window("youtube-popout") {
                     if let Ok(pointer) = speler.ns_window() {
                         if *focused {
-                            if SPELER_ZICHTBAAR.load(Ordering::SeqCst) { unsafe { gskin_speler_toon(pointer); } }
+                            if SPELER_ZICHTBAAR.load(Ordering::SeqCst) {
+                                unsafe { gskin_speler_niveau(pointer, true); gskin_speler_toon(pointer); }
+                            }
                         } else {
-                            unsafe { gskin_speler_verberg(pointer); }
+                            // Niet verbergen: wel het floating-niveau loslaten zodat
+                            // de preview met het Gskin-venster achter andere apps zakt.
+                            unsafe { gskin_speler_niveau(pointer, false); }
                         }
                     }
                 }
