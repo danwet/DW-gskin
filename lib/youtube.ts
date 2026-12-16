@@ -1,6 +1,6 @@
 import type { Artikel } from "./media";
 
-type Item={id:string;snippet:{title:string;resourceId?:{channelId:string};channelTitle:string};
+type Item={id:string;snippet:{title:string;resourceId?:{channelId:string};channelTitle:string;channelId?:string};
   contentDetails?:{relatedPlaylists?:{uploads:string};videoId?:string;videoPublishedAt?:string};
   status?:{privacyStatus:string;embeddable:boolean}};
 
@@ -34,33 +34,39 @@ export async function mediaVideos(token:string,keuze:string[],handmatig=false) {
   return recenteVideos(token,kanalen.map(kanaal=>kanaal.id));
 }
 
-function feedVideos(xml:string) {
-  const videos:{id:string;datum:number}[]=[];
+function feedVideos(xml:string, kanaalId?: string) {
+  const videos:{id:string;datum:number;kanaalId?:string}[]=[];
   for(const treffer of xml.matchAll(/<entry\b[^>]*>([\s\S]*?)<\/entry>/g)) {
     const entry=treffer[1];
     const id=entry.match(/<yt:videoId>\s*([\w-]{11})\s*<\/yt:videoId>/)?.[1]
       ?? entry.match(/<id>\s*yt:video:([\w-]{11})\s*<\/id>/)?.[1];
     const datum=entry.match(/<published>\s*([^<]+?)\s*<\/published>/)?.[1];
+    const kanaal=entry.match(/<yt:channelId>\s*([^<]+?)\s*<\/yt:channelId>/)?.[1] ?? kanaalId;
     const tijd=datum?Date.parse(datum):NaN;
-    if(id && Number.isFinite(tijd)) videos.push({id,datum:tijd});
+    if(id && Number.isFinite(tijd)) videos.push({id,datum:tijd,kanaalId:kanaal});
   }
   return videos;
 }
 
-async function recenteVideosViaApi(token:string,ids:string[],kandidaten:Map<string,number>) {
-  const uploads:string[]=[];
+type VideoKandidaatMeta = { datum: number; kanaalId?: string };
+
+async function recenteVideosViaApi(token:string,ids:string[],kandidaten:Map<string,VideoKandidaatMeta>) {
+  const uploads:{playlistId:string;kanaalId:string}[]=[];
   for(let i=0;i<ids.length;i+=50) {
     const kanalen=await vraag(token,"channels",{part:"contentDetails",id:ids.slice(i,i+50).join(",")});
-    uploads.push(...kanalen.items.flatMap(k=>k.contentDetails?.relatedPlaylists?.uploads??[]));
+    for(const kanaal of kanalen.items) {
+      const playlistId=kanaal.contentDetails?.relatedPlaylists?.uploads;
+      if(playlistId) uploads.push({playlistId,kanaalId:kanaal.id});
+    }
   }
   let index=0,mislukt=0;
   async function volgende(){
     while(index<uploads.length) {
-      const playlistId=uploads[index++];
+      const upload=uploads[index++];
       try {
-        const pagina=await vraag(token,"playlistItems",{part:"contentDetails",playlistId,maxResults:"30"});
+        const pagina=await vraag(token,"playlistItems",{part:"contentDetails",playlistId:upload.playlistId,maxResults:"30"});
         for(const {contentDetails:c} of pagina.items) {
-          if(c?.videoId && c.videoPublishedAt) kandidaten.set(c.videoId,Date.parse(c.videoPublishedAt));
+          if(c?.videoId && c.videoPublishedAt) kandidaten.set(c.videoId,{datum:Date.parse(c.videoPublishedAt),kanaalId:upload.kanaalId});
         }
       } catch {mislukt++}
     }
@@ -72,7 +78,7 @@ async function recenteVideosViaApi(token:string,ids:string[],kandidaten:Map<stri
 export async function recenteVideos(token:string,ids:string[]):Promise<Artikel[]> {
   const uniek=[...new Set(ids)];
   if(!uniek.length) return [];
-  const kandidaten=new Map<string,number>();
+  const kandidaten=new Map<string,VideoKandidaatMeta>();
   let index=0,mislukt=0;
   async function volgende(){
     while(index<uniek.length) {
@@ -82,7 +88,9 @@ export async function recenteVideos(token:string,ids:string[]):Promise<Artikel[]
           cache:"no-store",headers:{"user-agent":"Mozilla/5.0 (compatible; Gskin/2.0)"},signal:AbortSignal.timeout(8000),
         });
         if(!feed.ok) throw Error();
-        for(const video of feedVideos(await feed.text())) kandidaten.set(video.id,video.datum);
+        for(const video of feedVideos(await feed.text(), kanaal)) {
+          kandidaten.set(video.id,{datum:video.datum,kanaalId:video.kanaalId ?? kanaal});
+        }
       } catch {mislukt++}
     }
   }
@@ -91,13 +99,14 @@ export async function recenteVideos(token:string,ids:string[]):Promise<Artikel[]
     if(mislukt) await recenteVideosViaApi(token,uniek,kandidaten);
     if(!kandidaten.size) return [];
   }
-  const recent=[...kandidaten].sort((a,b)=>b[1]-a[1]).slice(0,MAX_VIDEOS);
+  const recent=[...kandidaten].sort((a,b)=>b[1].datum-a[1].datum).slice(0,MAX_VIDEOS);
   if(!recent.length) return [];
   const batches=await Promise.all(Array.from({length:Math.ceil(recent.length/50)},(_,i)=>
     vraag(token,"videos",{part:"snippet,status",id:recent.slice(i*50,i*50+50).map(([id])=>id).join(",")})));
   return batches.flatMap(batch=>batch.items).flatMap(({id,snippet,status})=>{
     if(!status?.embeddable || status.privacyStatus!=="public" || !/^[\w-]{11}$/.test(id)) return [];
-    return [{youtube:id,titel:snippet.title,bron:snippet.channelTitle,tekst:"",datum:kandidaten.get(id)!,
+    const meta=kandidaten.get(id);
+    return [{youtube:id,kanaalId:meta?.kanaalId ?? snippet.channelId,titel:snippet.title,bron:snippet.channelTitle,tekst:"",datum:meta?.datum ?? 0,
       link:"https://www.youtube.com/watch?v="+id,foto:"https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"}];
   }).sort((a,b)=>b.datum-a.datum);
 }
@@ -107,6 +116,7 @@ type ZoekItem = {
   id?: { videoId?: string };
   snippet?: {
     title?: string;
+    channelId?: string;
     channelTitle?: string;
     publishedAt?: string;
     liveBroadcastContent?: string;
@@ -146,6 +156,7 @@ export async function aanbevolenVideos(token: string, query: string, maxResults 
     const datum = snippet.publishedAt ? Date.parse(snippet.publishedAt) : NaN;
     return [{
       youtube: id,
+      kanaalId: snippet.channelId,
       titel: snippet.title,
       bron: snippet.channelTitle,
       tekst: "",

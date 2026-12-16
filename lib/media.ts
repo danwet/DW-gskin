@@ -1,5 +1,7 @@
 export type Artikel = {
   youtube?: string;
+  /** YouTube-kanaal-id, zodat Focus aanbevelingen uit abonnementen kan weren. */
+  kanaalId?: string;
   x?: boolean;
   betaald?: boolean;
   titel: string;

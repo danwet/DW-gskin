@@ -503,7 +503,8 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
       {verouderd && <p role="status" className="gskin2-melding">De laatste mailgegevens zijn mogelijk verouderd.</p>}
       {account?.email && <BriefBubble key={account.email} account={account.email} dashboard={dashboard} punten={punten} klok={klok} />}
       {heeftActies
-        ? <GskinFocusdashboard items={acties} onOpen={openWeekstroom} />
+        ? <GskinFocusdashboard items={acties} onOpen={openWeekstroom}
+            opslagSleutel={account?.email ? `gskin2-postit-plak:${account.email}` : "gskin2-postit-plak"} />
         : <p className="gskin2-focusdashboard-leeg">Niets vraagt nu je aandacht.</p>}
     </>}
   </>;
@@ -645,9 +646,13 @@ export function GskinContext(props: GskinContextProps) {
   return <XDMProvider><GskinContextInhoud {...props} /></XDMProvider>;
 }
 
+let onthoudenContextTab = "Thuis";
+
 function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: GskinContextProps) {
   const { gesprekken: dmGesprekken, fetchedAt: dmFetchedAt, laad: laadDm } = useXDM();
-  const [tab, zetTab] = useState<string>("Thuis");
+  // Onthoud de gekozen kolom over paginawissels heen (bijv. terug van een
+  // andere pagina), zodat een lopende video in Media blijft staan.
+  const [tab, zetTab] = useState<string>(() => onthoudenContextTab);
   const videoStatus = gebruikVideoStatus();
   const xVideoStatus = gebruikXVideoStatus();
   const macApp = typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop");
@@ -768,6 +773,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
     if (naam === "Media") zetMediaBezocht(true);
     if (naam === "Nieuws") zetNieuwsBezocht(true);
     if (naam === "Bewaard") zetBewaardBezocht(true);
+    onthoudenContextTab = naam;
     zetTab(naam);
   }
   // De volgorde van Media (YouTube/Focus) hoort boven de kolom te zweven,

@@ -2980,18 +2980,20 @@ button.menubalk-tab {
   .gskin2-klaargezet-raster--enkel .gskin2-klaargezet-items {grid-template-columns:1fr 1fr;gap:12px}
   /* OpenUI-post-it-dashboard: gele sticky notes, verschillend geplakt, belangrijkste linksboven. */
   .gskin2-focusdashboard-leeg {margin:0;color:var(--atelier-muted);font-size:14px}
-  .gskin2-sticky-houder {width:100%;min-width:0}
-  .gskin2-sticky-wall {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:30px 24px;align-items:start;width:100%;padding:8px 6px 22px;isolation:isolate}
-  .gskin2-sticky-plek {position:relative;min-width:0;transform-origin:50% 45%;transition:filter .2s ease;--postit:#fff59d}
+  .gskin2-sticky-houder {width:100%;min-width:0;overflow:visible}
+  .gskin2-sticky-wall {position:relative;display:block;width:100%;min-height:0;padding:0;isolation:isolate;overflow:visible}
+  .gskin2-sticky-plek {position:absolute;left:0;top:0;width:var(--noot-breedte,46%);min-width:0;transform-origin:50% 45%;transition:filter .2s ease;--postit:#fff59d;touch-action:none;user-select:none}
   .gskin2-sticky-tint-0 {--postit:#fff59d}
   .gskin2-sticky-tint-1 {--postit:#fff38a}
   .gskin2-sticky-tint-2 {--postit:#fef6a4}
   .gskin2-sticky-tint-3 {--postit:#fff17f}
   .gskin2-sticky-tint-4 {--postit:#fdf19b}
-  .gskin2-sticky-noot {position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:8px;width:100%;height:var(--noot-hoogte,auto);min-height:260px;padding:44px 22px 22px;border:0;border-radius:1px 1px 5px 1px;background:linear-gradient(160deg,rgba(255,255,255,.24),rgba(255,255,255,0) 42%),linear-gradient(to bottom,var(--postit) 78%,color-mix(in srgb,var(--postit) 82%,#b7982f));color:#2d2f3b;text-align:left;font-family:var(--font-comforter-brush),"Comforter Brush","Marker Felt","Chalkboard SE",cursive;font-weight:400;font-style:normal;cursor:pointer;appearance:none;overflow:hidden;box-shadow:0 1px 1px rgba(50,40,10,.18),0 14px 24px -16px rgba(40,32,10,.5);transition:box-shadow .18s ease,filter .18s ease,translate .18s ease}
+  .gskin2-sticky-noot {position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:8px;width:100%;height:var(--noot-hoogte,auto);min-height:260px;padding:44px 22px 22px;cursor:grab;touch-action:none;user-select:none;border:0;border-radius:1px 1px 5px 1px;background:linear-gradient(160deg,rgba(255,255,255,.24),rgba(255,255,255,0) 42%),linear-gradient(to bottom,var(--postit) 78%,color-mix(in srgb,var(--postit) 82%,#b7982f));color:#2d2f3b;text-align:left;font-family:var(--font-comforter-brush),"Comforter Brush","Marker Felt","Chalkboard SE",cursive;font-weight:400;font-style:normal;cursor:pointer;appearance:none;overflow:hidden;box-shadow:0 1px 1px rgba(50,40,10,.18),0 14px 24px -16px rgba(40,32,10,.5);transition:box-shadow .18s ease,filter .18s ease,translate .18s ease}
   .gskin2-sticky-noot::before {content:"";position:absolute;inset:0;background:linear-gradient(to bottom,rgba(255,255,255,.10),transparent 25%,transparent 76%,rgba(120,95,20,.08));pointer-events:none}
   .gskin2-sticky-noot::after {content:"";position:absolute;right:0;bottom:0;width:22px;height:22px;background:linear-gradient(135deg,transparent 46%,rgba(120,95,20,.11) 50%,rgba(255,255,255,.42) 62%,rgba(120,95,20,.12));pointer-events:none}
   .gskin2-sticky-noot:hover {translate:0 -3px;filter:brightness(1.012);box-shadow:0 2px 2px rgba(50,40,10,.18),0 18px 26px -15px rgba(40,32,10,.56)}
+  .gskin2-sticky-plek.is-slepend {transition:none;filter:none}
+  .gskin2-sticky-plek.is-slepend .gskin2-sticky-noot {cursor:grabbing;translate:0 -4px;filter:none;box-shadow:0 4px 6px rgba(50,40,10,.2),0 24px 34px -16px rgba(40,32,10,.62)}
   .gskin2-sticky-noot:focus-visible {outline:2px solid var(--atelier-accent);outline-offset:3px}
   .gskin2-sticky-noot.is-dringend {padding-top:68px}
   .gskin2-sticky-nu {position:absolute;top:12px;left:14px;z-index:2;display:inline-flex;align-items:center;justify-content:center;min-width:56px;height:38px;padding:0 11px;color:#2d2f3b;font-size:23px;font-weight:400;line-height:1;letter-spacing:.01em}
@@ -3004,7 +3006,6 @@ button.menubalk-tab {
   .gskin2-sticky-actie {position:relative;z-index:1;margin-top:39px;margin-left:min(var(--actie-marge,0px),var(--regel2-start,var(--actie-marge,0px)));padding-left:max(0px,calc(var(--regel2-start,var(--actie-marge,0px)) - var(--actie-marge,0px)));text-indent:calc(var(--actie-marge,0px) - var(--regel2-start,var(--actie-marge,0px)));font-size:40px;font-weight:400;line-height:1.35;letter-spacing:.005em;overflow-wrap:anywhere;text-wrap:pretty;transform:rotate(var(--actie-kantel,var(--tekst-kantel,-3deg)));transform-origin:left center}
   .gskin2-sticky-afzender {position:relative;z-index:1;margin-top:auto;padding-top:16px;font-size:26px;line-height:1.15;color:rgba(45,47,59,.72);overflow-wrap:anywhere;transform:rotate(var(--tekst-kantel,-3deg));transform-origin:left center}
   @media (max-width:520px) {
-    .gskin2-sticky-wall {gap:24px 14px;padding:6px 2px 16px}
     .gskin2-sticky-noot {min-height:220px;padding:40px 14px 16px}
     .gskin2-sticky-noot.is-dringend {padding-top:62px}
     .gskin2-sticky-actie {margin-left:min(calc(var(--actie-marge,0px) * .55),calc(var(--regel2-start,var(--actie-marge,0px)) * .55));padding-left:max(0px,calc((var(--regel2-start,var(--actie-marge,0px)) - var(--actie-marge,0px)) * .55));text-indent:calc((var(--actie-marge,0px) - var(--regel2-start,var(--actie-marge,0px))) * .55);font-size:32px}
@@ -3730,3 +3731,15 @@ button.menubalk-tab {
 .atelier:not(.gskin-minimal) .gskin2-context-inhoud :is(.gskin2-overig,.gskin2-bewaard) section:not(:last-of-type) > .gskin2-uitklapper.gskin2-mailkaart:last-child::after {
   content:none;
 }
+/* Instellingen als popup in het Gskin 2.0-dashboard. */
+.gskin2-documentvel .instellingen-pagina {max-width:none;padding:0}
+.instellingen-embedded-kop {
+  position:sticky;top:calc(-1 * var(--documentvel-pad));z-index:15;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin:0 calc(-1 * var(--documentvel-pad));
+  padding:calc(var(--documentvel-pad) + 2px) var(--documentvel-pad) 10px;
+  background:var(--paper);
+}
+
+/* Post-it-muur: notities mogen over de rand van het OpenUI-vak vallen. */
+.gskin2-daginhoud:has(.gskin2-sticky-wall) {overflow:visible}

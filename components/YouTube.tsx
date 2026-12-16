@@ -274,7 +274,15 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
     const timer=window.setInterval(()=>{ if(!macApp && speeltSinds.current!=null) meldKijk(false); schrijfVoortgang(id,tijd.current); },3000);
     return ()=>{
       window.clearInterval(timer); stopVerbinden(); if(!macApp){ meldKijk(false,true); stoptSegment(); } schrijfVoortgang(id,tijd.current);
-      if (!speeltInLosVenster(id) && !isMacPopout(id)) { wisAfspelendeVideo(id); wisYoutubeLive(id); }
+      // Verdwijnt de kaart doordat je de pagina verlaat (zonder de pop-out-
+      // overgang), sluit dan het ingebedde native venster. Anders blijft de
+      // video zonder bediening boven de nieuwe pagina hangen.
+      if (macApp && isMacPopout(id) && !isMacExtern(id) && !speeltInLosVenster(id)) {
+        void fetch("/native/youtube-popout/close",{method:"POST"}).catch(()=>undefined);
+        zetMacPopout(null);
+        wisAfspelendeVideo(id);
+        wisYoutubeLive(id);
+      } else if (!speeltInLosVenster(id) && !isMacPopout(id)) { wisAfspelendeVideo(id); wisYoutubeLive(id); }
     };
   },[]);
   useEffect(()=>{

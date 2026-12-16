@@ -27,6 +27,7 @@ function leesCache(waarde: unknown): Cache | null {
         typeof a.titel !== "string" || !a.titel || typeof a.bron !== "string") return [];
     return [{
       youtube: a.youtube,
+      kanaalId: typeof a.kanaalId === "string" ? a.kanaalId : undefined,
       titel: a.titel,
       bron: a.bron,
       tekst: "",

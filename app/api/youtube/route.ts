@@ -5,9 +5,9 @@ import { sessionUser, unauthorized } from "@/lib/api-auth";
 import { decryptSecret, encryptSecret } from "@/lib/token-crypto";
 import { refreshGoogleAccessToken } from "@/lib/google-token";
 import { supabaseReadJson, supabaseWriteJson } from "@/lib/supabase/kv";
-import { abonnementen, mediaVideos } from "@/lib/youtube";
+import { abonnementen, mediaVideos, recenteVideos } from "@/lib/youtube";
 import { aanbevelingenVoorProfiel } from "@/lib/youtube-aanbevelingen";
-import { focusKandidaten, leegProfiel, recenteFocus, verdeel, type Kijkmodus, type Kijkprofiel } from "@/lib/youtube-leren";
+import { focusBronnen, leegProfiel, recenteFocus, verdeel, type Kijkmodus, type Kijkprofiel } from "@/lib/youtube-leren";
 
 const scope="https://www.googleapis.com/auth/youtube.readonly";
 const cookie="gskin_youtube_state";
@@ -76,18 +76,21 @@ export async function GET(req:Request) {
       ? (kijkdoc.value as Kijkprofiel) : leegProfiel;
     const bekeken = new Set(Object.keys(kijkprofiel.gekeken ?? {}));
     const resultaat=videos ? await (async () => {
-      const [eigen, aanbevolen] = await Promise.all([
-        mediaVideos(token.access_token,data.keuze,data.handmatig),
+      const kanaalIds = data.keuze.length ? data.keuze : (await abonnementen(token.access_token)).map(kanaal => kanaal.id);
+      const abonnementIds = new Set(kanaalIds);
+      const [eigen, aanbevolenRuw] = await Promise.all([
+        recenteVideos(token.access_token, kanaalIds),
         modus === "focus"
           ? aanbevelingenVoorProfiel(user.id,token.access_token,kijkprofiel).catch(() => [])
           : Promise.resolve([]),
       ]);
-      const uniek = new Map<string, (typeof eigen)[number]>();
-      for (const item of [...eigen, ...aanbevolen]) {
-        const id = item.youtube ?? item.link;
-        if (id && !uniek.has(id)) uniek.set(id, item);
-      }
-      const focus = modus === "focus" ? focusKandidaten([...uniek.values()], kijkprofiel) : [...uniek.values()];
+      const eigenIds = new Set(eigen.map(item => item.youtube ?? item.link));
+      const aanbevolen = aanbevolenRuw.filter(item =>
+        !eigenIds.has(item.youtube ?? item.link) &&
+        !(item.kanaalId && abonnementIds.has(item.kanaalId)));
+      const focus = modus === "focus"
+        ? focusBronnen(eigen, aanbevolen, kijkprofiel)
+        : [...eigen, ...aanbevolen];
       const items = verdeel(focus,kijkprofiel,modus);
       const bekend = new Map((kijkprofiel.recent ?? []).map(moment => [moment.videoId, moment]));
       const recent = items.flatMap(item => {

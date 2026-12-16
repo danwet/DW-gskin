@@ -3,7 +3,7 @@
 import { isGskin2, skins } from "@/lib/settings";
 import { hueLampen, type HueLamp } from "@/lib/hue";
 
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Modal } from "@/components/kit/modal";
 import { NavIcon, type NavIconNaam } from "@/components/nav-iconen";
@@ -124,7 +124,27 @@ const THEMA_OPTIES: { id: "system" | "light" | "dark"; label: string }[] = [
 /** De laatste antwoorden van /api/settings, zodat het scherm meteen staat. */
 let instellingenCache: ServerSettings | null = null;
 
-export function InstellingenView() {
+/** In het dashboard opent Instellingen als popup (documentvel); dan tonen we
+ * een compacte kop met sluitknop in plaats van de losse paginakop. */
+const InstellingenEmbedContext = createContext<{ onClose?: () => void } | null>(null);
+
+function SluitKnop({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label="Sluiten"
+      className="glass-chip focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full text-[var(--ink)]"
+    >
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M6 6l12 12" />
+        <path d="M18 6L6 18" />
+      </svg>
+    </button>
+  );
+}
+
+export function InstellingenView({ embedded = false, onClose }: { embedded?: boolean; onClose?: () => void } = {}) {
   const { settings, updateSettings, account, desktop } = useApp();
   const inbox = useInbox();
   const [server, setServer] = useState<ServerSettings | null>(instellingenCache);
@@ -1098,7 +1118,7 @@ export function InstellingenView() {
       <>
         {/* 20 px lucht boven de foto en 50 px extra tussen het e-mailadres en
             de kaart eronder. */}
-        <div className="flex flex-col items-center pt-[52px] pb-[58px]">
+        <div className={`flex flex-col items-center ${embedded ? "pt-4 pb-8" : "pt-[52px] pb-[58px]"}`}>
           <div className="h-[88px] w-[88px] overflow-hidden rounded-full bg-[var(--glass-bg-soft)]">
             {account?.image && !fotoKapot ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -1148,10 +1168,19 @@ export function InstellingenView() {
     setModal(soort);
   }
 
+  const embedContext = embedded ? { onClose } : null;
   return (
-    // Op desktop een ruime marge links en rechts (200 px) in plaats van de
-    // standaard paginamarge.
-    <div ref={schermRef} className={`${PAGINA_VAK} instellingen-pagina overflow-x-clip md:px-[200px]`}>
+    <InstellingenEmbedContext.Provider value={embedContext}>
+    {/* Op desktop een ruime marge links en rechts (200 px) in plaats van de
+        standaard paginamarge. In het documentvel bestaat die marge al uit de
+        vel-padding. */}
+    <div ref={schermRef} className={`${embedded ? "instellingen-embedded" : `${PAGINA_VAK} md:px-[200px]`} instellingen-pagina overflow-x-clip`}>
+      {embedded && !huidig && (
+        <div className="instellingen-embedded-kop">
+          <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-[var(--ink)]">Instellingen</h1>
+          {onClose && <SluitKnop onClick={onClose} />}
+        </div>
+      )}
       {/* Eén beweging, zonder kopie van de oude pagina: de nieuwe schuift van
           rechts naar binnen (openen) of van links terug (terug). */}
       <motion.div
@@ -1191,14 +1220,23 @@ export function InstellingenView() {
         </div>
       </Modal>
     </div>
+    </InstellingenEmbedContext.Provider>
   );
 }
 
 /** Kop van een ingeschoven scherm: glazen terugknop links, titel ernaast. */
 function Scherm({ titel, onTerug, children, zonderKopMarge = false }: { titel: string; onTerug: () => void; children: React.ReactNode; zonderKopMarge?: boolean }) {
+  const ingebed = useContext(InstellingenEmbedContext);
   return (
     <>
-      <SchermKop titel={titel} onTerug={onTerug} plakMarge={14} plakTop="calc(var(--bovenmarge, 0px) + var(--atelier-topbalk, 0px) + 14px)" />
+      <SchermKop
+        titel={titel}
+        onTerug={onTerug}
+        plakkerig={!ingebed}
+        plakMarge={ingebed ? 0 : 14}
+        plakTop={ingebed ? undefined : "calc(var(--bovenmarge, 0px) + var(--atelier-topbalk, 0px) + 14px)"}
+        rechts={ingebed?.onClose ? <SluitKnop onClick={ingebed.onClose} /> : undefined}
+      />
       {/* Zelfde ruimte onder de kop als de losse rechterpagina's, zodat de
           eerste regel niet in de fade hangt. Op Verwerkt staat de tabselector
           direct onder de kop. */}

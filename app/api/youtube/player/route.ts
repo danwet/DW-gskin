@@ -35,7 +35,7 @@ export function GET(req: Request) {
   const embed =
     "https://www.youtube-nocookie.com/embed/" + id +
     "?playsinline=1&enablejsapi=1&controls=0&modestbranding=1&rel=0&showinfo=0&iv_load_policy=3&disablekb=1&fs=0" +
-    "&autoplay=1" + (startSeconden > 0 ? "&start=" + tijd : "") +
+    (startSeconden > 0 ? "&start=" + tijd : "&autoplay=1") +
     "&origin=" + encodeURIComponent(origin);
 
   const html =
@@ -315,7 +315,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     } else if(Number.isFinite(info.currentTime)) {
       positie=info.currentTime;
     }
-    if(bericht.event==="onReady"){ pasCCToe(); if(START>0 && !startGesprongen) startVanafFragment(); else if(wilSpelen && !speelt) stuur("playVideo",[]); }
+    if(bericht.event==="onReady"){ pasCCToe(); if(START>0) startVanafFragment(); else if(wilSpelen && !speelt) stuur("playVideo",[]); }
     var s=bericht.event==="onStateChange"?info:info.playerState;
     if(typeof s==="number"){
       if(s!==gemeldeStaat){ gemeldeStaat=s; meldSpelerstatus(s); }
@@ -330,7 +330,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     teken();
   });
   function startVanafFragment(){
-    if(START<=0 || startGesprongen) return;
+    if(START<=0 || speelt || speeltSinds!=null) return;
     startGesprongen=true;
     wilSpelen=true;
     stuur("seekTo",[START,true]);
@@ -343,13 +343,15 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     stuur("addEventListener",["onReady"]);
     stuur("addEventListener",["onApiChange"]);
     pasCCToe();
-    if(wilSpelen && !speelt) stuur("playVideo",[]);
+    // Bij hervatten (START>0) laden we zonder autoplay en starten we pas na
+    // onReady; anders blijft YouTube op de pauzestand met play-knop hangen.
+    if(wilSpelen && !speelt && (START<=0 || startGesprongen)) stuur("playVideo",[]);
   }
-  frame.addEventListener("load",function(){ activeer(); if(wilSpelen && !speelt) stuur("playVideo",[]); });
+  frame.addEventListener("load",function(){ activeer(); });
   activeer();
   setTimeout(activeer,800);
   setTimeout(activeer,2500);
-  if(START>0) setTimeout(function(){ if(speeltSinds==null) startVanafFragment(); },2200);
+  if(START>0) setTimeout(function(){ if(!speelt && speeltSinds==null) startVanafFragment(); },2200);
   setInterval(function(){ if(speeltSinds!=null){ meld(false); meldVoortgangServer(); } },3000);
   function zetKnipp(offsetX,offsetY,volleBreedte,volleHoogte){
     var kader=document.getElementById("kader");

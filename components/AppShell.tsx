@@ -16,6 +16,7 @@ import { DraftDialog } from "./DraftDialog";
 import { LoopPreview } from "./LoopPreview";
 import { NewMailSheet } from "./NewMailSheet";
 import { openGskinDocumentvel, sluitGskinDocumentvel } from "./GskinDocumentvel";
+import { InstellingenView } from "./InstellingenView";
 import { ScanView } from "./ScanView";
 import { PaymentModal } from "./PaymentModal";
 import { TopBar } from "./TopBar";
@@ -205,6 +206,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     openScan(event);
   };
 
+  /** Instellingen opent op het dashboard als hetzelfde popupvenster als
+   * Document en Nieuwe mail; lukt dat niet (bijv. mobiel), dan blijft het de
+   * gewone pagina. */
+  const openInstellingen = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (pathname.startsWith("/instellingen")) return false;
+    if (!openGskinDocumentvel(event as unknown as React.MouseEvent<HTMLButtonElement>, {
+      sleutel: "instellingen",
+      titel: "Instellingen",
+      klikSluit: false,
+      inhoud: <InstellingenView embedded onClose={() => sluitGskinDocumentvel()} />,
+    })) return false;
+    return true;
+  };
+
   const edgeEnter = useCallback(() => {
     cancelTimers();
     pointerOnEdge.current = true;
@@ -252,6 +267,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         if (next === "floating") setFloatingOpen(true);
       }}
       onNavigate={closeOverlay}
+      onOpenInstellingen={openInstellingen}
     />
   );
 
@@ -283,7 +299,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <NavIcon name="scan" active={pathname === "/scan"} size={16} />
       </Link>}
       <TopBar atelier hideWeather={documentNaastWeer && pathname === "/"} />
-      <Link href="/instellingen" aria-label="Account" className="atelier-account">{account?.image ? <img src={account.image} alt="" /> : initial}</Link>
+      <Link href="/instellingen" aria-label="Account" className="atelier-account"
+        data-gskin-document-bron=""
+        onClick={(event) => { if (openInstellingen(event)) event.preventDefault(); }}>{account?.image ? <img src={account.image} alt="" /> : initial}</Link>
     </div>
   );
   // Compose + Document staan links in de agendarail (rechterkolom), op de
@@ -482,6 +500,7 @@ function SidebarContent({
   pinned,
   onTogglePinned,
   onNavigate,
+  onOpenInstellingen,
 }: {
   pathname: string;
   accountLabel: string;
@@ -493,6 +512,7 @@ function SidebarContent({
   pinned: boolean;
   onTogglePinned: () => void;
   onNavigate: () => void;
+  onOpenInstellingen?: (event: React.MouseEvent<HTMLAnchorElement>) => boolean;
 }) {
   // Two phases, two counters: fetching mail, then judging it. Showing the fetch
   // counter during triage made the bar look stuck.
@@ -564,7 +584,9 @@ function SidebarContent({
             if (pathname.startsWith("/instellingen")) {
               event.preventDefault();
               window.dispatchEvent(new Event("dw:instellingen-naar-boven"));
+              return;
             }
+            if (onOpenInstellingen?.(event)) event.preventDefault();
           }}
           aria-current={pathname.startsWith("/instellingen") ? "page" : undefined}
           className={`focus-ring relative flex items-center gap-3 py-2.5 pr-3 pl-5 text-[14px] max-md:text-[16px] !font-semibold whitespace-nowrap transition-colors ${

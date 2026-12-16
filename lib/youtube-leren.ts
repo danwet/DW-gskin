@@ -156,6 +156,8 @@ function ruim(op: Record<string, number>, max: number): Record<string, number> {
 /** Verwerkt één kijkmoment; volledig afkijken telt zwaarder dan gedeeltelijk kijken. */
 export function leer(profiel: Kijkprofiel, kijk: Omit<Kijkmoment, "videoId"> & { videoId?: string }, nu = Date.now()): Kijkprofiel {
   const schoon = schoonKijkmoment({ ...kijk, videoId: kijk.videoId ?? "" });
+  // Een kijkmoment telt pas vanaf vijf seconden daadwerkelijk afspelen.
+  if (schoon.gespeeld != null && schoon.gespeeld < kijkdrempel / 1000) return profiel;
   const tijd = new Date(nu).toISOString();
   const bestaand = kijk.videoId ? (profiel.recent ?? []).find(moment => moment.videoId === kijk.videoId) : undefined;
   const zelfdeDag = Boolean(bestaand && nu - bestaand.tijd < 86_400_000 && nu >= bestaand.tijd - 60_000);
@@ -221,12 +223,45 @@ export function leer(profiel: Kijkprofiel, kijk: Omit<Kijkmoment, "videoId"> & {
   };
 }
 
-type VideoKandidaat = { youtube?: string; titel: string; bron: string; datum: number };
+type VideoKandidaat = { youtube?: string; link?: string; titel: string; bron: string; datum: number };
 export type FocusStem = { stem: "like" | "dislike"; titel?: string; kanaal?: string };
 
 const FOCUS_KANAAL_DREMPEL = 0.4;
 const FOCUS_TERM_DREMPEL = 1;
 const FOCUS_FALLBACK_MAX = 60;
+const FOCUS_EIGEN_MAX = 5;
+
+function videoIdVan(item: VideoKandidaat): string {
+  return item.youtube ?? item.link ?? item.titel + "|" + item.bron;
+}
+
+function uniekeVideos<T extends VideoKandidaat>(items: T[]): T[] {
+  const gezien = new Set<string>();
+  return items.filter(item => {
+    const id = videoIdVan(item);
+    if (gezien.has(id)) return false;
+    gezien.add(id);
+    return true;
+  });
+}
+
+function focusSignaal(item: VideoKandidaat, profiel: Kijkprofiel | null): { match: boolean; score: number } {
+  const kanalen = profiel?.kanalen ?? {};
+  const termen = profiel?.termen ?? {};
+  const kanaalGewicht = kanalen[kanaalSleutel(item.bron)] ?? 0;
+  let score = kanaalGewicht > 0 ? kanaalGewicht * 1.5 : 0;
+  let match = kanaalGewicht >= FOCUS_KANAAL_DREMPEL;
+  for (const term of termenVan(item.titel)) {
+    const gewicht = termen[term] ?? 0;
+    if (gewicht > 0) score += gewicht;
+    if (gewicht >= FOCUS_TERM_DREMPEL) match = true;
+  }
+  return { match, score };
+}
+
+function heeftKijkprofiel(profiel: Kijkprofiel | null): profiel is Kijkprofiel {
+  return Boolean(profiel && (Object.keys(profiel.kanalen ?? {}).length || Object.keys(profiel.termen ?? {}).length));
+}
 
 /**
  * Houd voor Focus alleen video's over die aansluiten op kanalen of onderwerpen
@@ -235,26 +270,41 @@ const FOCUS_FALLBACK_MAX = 60;
  */
 export function focusKandidaten<T extends VideoKandidaat>(items: T[], profiel: Kijkprofiel | null): T[] {
   const nieuwste = [...items].sort((a, b) => b.datum - a.datum).slice(0, FOCUS_FALLBACK_MAX);
-  if (!profiel) return nieuwste;
-  const kanalen = profiel.kanalen ?? {};
-  const termen = profiel.termen ?? {};
-  if (!Object.keys(kanalen).length && !Object.keys(termen).length) return nieuwste;
-  const score = (item: T): number => {
-    let punten = 0;
-    const kanaalGewicht = kanalen[kanaalSleutel(item.bron)] ?? 0;
-    if (kanaalGewicht >= FOCUS_KANAAL_DREMPEL) punten += kanaalGewicht * 1.5;
-    for (const term of termenVan(item.titel)) {
-      const gewicht = termen[term] ?? 0;
-      if (gewicht >= FOCUS_TERM_DREMPEL) punten += gewicht;
-    }
-    return punten;
-  };
-  const relevant = items.filter(item => score(item) > 0);
+  if (!heeftKijkprofiel(profiel)) return nieuwste;
+  const relevant = items.filter(item => focusSignaal(item, profiel).match);
   if (relevant.length >= 6) return relevant;
   return [...items]
-    .sort((a, b) => score(b) - score(a) || b.datum - a.datum)
+    .sort((a, b) => focusSignaal(b, profiel).score - focusSignaal(a, profiel).score || b.datum - a.datum)
     .slice(0, FOCUS_FALLBACK_MAX);
 }
+
+/**
+ * Focus-databronnen: maximaal vijf video's uit abonnementen die bij het
+ * kijkprofiel passen; de rest komt uit video's buiten de abonnementen die
+ * daarbij passen. Bij minder dan zes matches of zonder profiel vullen we aan
+ * met de top 60 op score en datum (of de nieuwste 60).
+ */
+export function focusBronnen<T extends VideoKandidaat>(
+  eigen: T[],
+  buiten: T[],
+  profiel: Kijkprofiel | null,
+  maxEigen = FOCUS_EIGEN_MAX,
+): T[] {
+  const eigenUniek = uniekeVideos(eigen);
+  const eigenIds = new Set(eigenUniek.map(videoIdVan));
+  const buitenUniek = uniekeVideos(buiten).filter(item => !eigenIds.has(videoIdVan(item)));
+  const alles = [...eigenUniek, ...buitenUniek];
+  const nieuwste = [...alles].sort((a, b) => b.datum - a.datum).slice(0, FOCUS_FALLBACK_MAX);
+  if (!heeftKijkprofiel(profiel)) return nieuwste;
+  const eigenMatches = eigenUniek.filter(item => focusSignaal(item, profiel).match);
+  const buitenMatches = buitenUniek.filter(item => focusSignaal(item, profiel).match);
+  const topEigen = verdeel(eigenMatches, profiel, "focus").slice(0, Math.max(0, maxEigen));
+  if (topEigen.length + buitenMatches.length >= 6) return [...topEigen, ...buitenMatches];
+  return [...alles]
+    .sort((a, b) => focusSignaal(b, profiel).score - focusSignaal(a, profiel).score || b.datum - a.datum)
+    .slice(0, FOCUS_FALLBACK_MAX);
+}
+
 const onderwerpenVan = (titel: string, kanaal: string) => new Set(termenVan(titel).concat(termenVan(kanaal)));
 const kanaalSleutel = (naam: string) => naam.trim().toLowerCase();
 

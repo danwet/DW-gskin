@@ -60,19 +60,14 @@ function hashVan(waarde: string): number {
 function plakStijl(sleutel: string, nummer: number, eerste: boolean): { transform: string; tint: string; zIndex: number } {
   const hash = hashVan(sleutel || String(nummer));
   const hoeken = [-2.4, 1.8, -1.2, 2.5, -1.9, 1.4, 2.8, -0.8];
-  const verschuivingen = [0, 8, 3, 12, 5, 10, 2, 14];
-  const zijwaarts = [-2, 2, 0, 3, -3, 1, -1, 2];
   const index = (Math.max(1, nummer) - 1) % hoeken.length;
   const hoek = (eerste ? -1.8 : hoeken[index]) + ((hash % 7) - 3) * 0.18;
-  const y = eerste ? 0 : verschuivingen[index] + ((hash >> 5) % 3);
-  const x = eerste ? 0 : zijwaarts[index] + ((hash >> 8) % 3) - 1;
   return {
-    transform: `translate(${x}px, ${y}px) rotate(${hoek.toFixed(2)}deg)`,
+    transform: `rotate(${hoek.toFixed(2)}deg)`,
     tint: `gskin2-sticky-tint-${hash % 5}`,
-    zIndex: 2 + (hash % 3),
+    zIndex: Math.max(1, 40 - Math.max(1, nummer)),
   };
 }
-
 function tekstKantel(sleutel: string, nummer: number): string {
   const basis = [-2.2, -4.7, -1.4, -5.9, -3.3, -6.4, -2.8, -4.0];
   const index = (Math.max(1, nummer) - 1) % basis.length;
@@ -187,7 +182,9 @@ const Postit = defineComponent({
     const actieKanteling = actieKantel(props.sleutel, props.nummer);
     const marge = actieMarge(props.sleutel, props.nummer);
     const regel2 = regel2Start(props.sleutel, props.nummer);
-    return <div className={`gskin2-sticky-plek ${stijl.tint}${eerste ? " is-eerst" : ""}`} style={{ transform: stijl.transform, zIndex: stijl.zIndex }}>
+    return <div className={`gskin2-sticky-plek ${stijl.tint}${eerste ? " is-eerst" : ""}`}
+      data-sleutel={props.sleutel} data-nummer={props.nummer} data-z={stijl.zIndex}
+      style={{ transform: stijl.transform, zIndex: stijl.zIndex }}>
       <button type="button" className={`gskin2-sticky-noot${props.dringend ? " is-dringend" : ""}`} style={{ "--tekst-kantel": kantel, "--actie-kantel": actieKanteling, "--actie-marge": marge, "--regel2-start": regel2 } as CSSProperties} onClick={klik}>
         {props.dringend && <span className="gskin2-sticky-nu">
           <span className="gskin2-sticky-nu-tekst">Nu</span>
@@ -244,13 +241,33 @@ function focusProgramma(items: FocusActie[]): string {
   return "root = Focusdashboard([" + notities.join(", ") + "])";
 }
 
-export function GskinFocusdashboard({ items, onOpen }: {
+type PostitPositie = { x: number; y: number };
+function leesPostitPlekken(opslagSleutel: string): Record<string, PostitPositie> {
+  try {
+    const ruw = JSON.parse(localStorage.getItem(`${opslagSleutel}:v1`) ?? "{}") as unknown;
+    if (!ruw || typeof ruw !== "object" || Array.isArray(ruw)) return {};
+    const uit: Record<string, PostitPositie> = {};
+    for (const [sleutel, waarde] of Object.entries(ruw as Record<string, unknown>)) {
+      if (!waarde || typeof waarde !== "object") continue;
+      const { x, y } = waarde as { x?: unknown; y?: unknown };
+      if (typeof x === "number" && Number.isFinite(x) && typeof y === "number" && Number.isFinite(y)) uit[sleutel] = { x, y };
+    }
+    return uit;
+  } catch { return {}; }
+}
+function schrijfPostitPlekken(opslagSleutel: string, plekken: Record<string, PostitPositie>) {
+  try { localStorage.setItem(`${opslagSleutel}:v1`, JSON.stringify(plekken)); } catch {}
+}
+
+export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-postit-plak" }: {
   items: FocusActie[];
   onOpen: (sleutel: string, event: MouseEvent<HTMLElement> | null) => void;
+  opslagSleutel?: string;
 }) {
   const response = useMemo(() => focusProgramma(items), [items]);
   const bron = useRef<MouseEvent<HTMLElement> | null>(null);
   const houderRef = useRef<HTMLDivElement | null>(null);
+  const autoPlekkenRef = useRef<{ sleutel: string; plekken: Record<string, PostitPositie> }>({ sleutel: "", plekken: {} });
   const context = useMemo<ActieContextValue>(() => ({
     bron: event => { bron.current = event; },
     open: sleutel => {
@@ -264,32 +281,190 @@ export function GskinFocusdashboard({ items, onOpen }: {
     const houder = houderRef.current;
     if (!houder) return;
     let actief = true;
-    let laatsteBreedte = 0;
-    const meet = () => {
+    let wand: HTMLElement | null = null;
+    const kader = houder.closest<HTMLElement>(".gskin2-daginhoud");
+    const handmatig = leesPostitPlekken(opslagSleutel);
+    const autoSleutel = items.map(item => item.sleutel).join("|");
+    let laatsteMaat = "";
+    let breedte = 0;
+    let hoogte = 0;
+    let nootBreedte = 0;
+    let nootHoogte = 0;
+    let onderdrukKlik = false;
+    const opschonen: Array<() => void> = [];
+
+    const pasPositiesToe = () => {
       if (!actief) return;
-      const wand = houder.querySelector<HTMLElement>(".gskin2-sticky-wall");
+      wand = houder.querySelector<HTMLElement>(".gskin2-sticky-wall");
       if (!wand) return;
       const noten = Array.from(wand.querySelectorAll<HTMLElement>(".gskin2-sticky-noot"));
-      if (!noten.length) return;
+      const plekken = noten.map(noot => noot.closest<HTMLElement>(".gskin2-sticky-plek")).filter((plek): plek is HTMLElement => Boolean(plek));
+      const nieuweBreedte = wand.clientWidth;
+      if (!plekken.length || nieuweBreedte < 80) return;
+      const rand = 10;
+      const doelBreedte = Math.max(140, Math.min(330, Math.floor((nieuweBreedte - 2 * rand - 24) / 2)));
+      nootBreedte = Math.min(doelBreedte, Math.max(140, nieuweBreedte - 2 * rand));
+      breedte = nieuweBreedte;
+      wand.style.setProperty("--noot-breedte", `${nootBreedte}px`);
       wand.style.removeProperty("--noot-hoogte");
-      const hoogte = Math.ceil(Math.max(...noten.map(noot => noot.offsetHeight)));
-      wand.style.setProperty("--noot-hoogte", `${hoogte}px`);
+      nootHoogte = Math.ceil(Math.max(...noten.map(noot => noot.offsetHeight)));
+      wand.style.setProperty("--noot-hoogte", `${nootHoogte}px`);
+
+      let beschikbaar = 480;
+      if (kader) {
+        const kaderRect = kader.getBoundingClientRect();
+        const wandRect = wand.getBoundingClientRect();
+        const bovenInKader = wandRect.top - kaderRect.top + kader.scrollTop;
+        beschikbaar = Math.max(220, kader.clientHeight - bovenInKader - 12);
+      }
+      hoogte = Math.max(nootHoogte + 2 * rand, beschikbaar);
+      wand.style.height = `${hoogte}px`;
+
+      if (autoPlekkenRef.current.sleutel !== autoSleutel) {
+        const nieuw: Record<string, PostitPositie> = {};
+        const aantal = plekken.length;
+        const yMin = rand;
+        const yMax = Math.max(rand, hoogte - nootHoogte - rand);
+        const spanY = yMax - yMin;
+        const spanX = Math.max(0, breedte - nootBreedte - 2 * rand);
+        plekken.forEach((plek, index) => {
+          const sleutel = plek.dataset.sleutel ?? String(index);
+          const x = rand + Math.random() * spanX;
+          const y = aantal === 1
+            ? yMin + Math.random() * spanY
+            : yMin + ((index + Math.random() * 0.82) / aantal) * spanY;
+          nieuw[sleutel] = { x: x / breedte, y: y / hoogte };
+        });
+        autoPlekkenRef.current = { sleutel: autoSleutel, plekken: nieuw };
+      }
+
+      const auto = autoPlekkenRef.current.plekken;
+      plekken.forEach((plek, index) => {
+        const sleutel = plek.dataset.sleutel ?? String(index);
+        const nummer = Math.max(1, Number(plek.dataset.nummer) || index + 1);
+        const hand = handmatig[sleutel];
+        const positie = hand ?? auto[sleutel];
+        if (!positie) return;
+        let x = positie.x * breedte;
+        let y = positie.y * hoogte;
+        if (hand) {
+          const minX = -nootBreedte * 0.65;
+          const minY = -nootHoogte * 0.65;
+          x = Math.min(Math.max(x, minX), Math.max(minX, breedte - nootBreedte * 0.35));
+          y = Math.min(Math.max(y, minY), Math.max(minY, hoogte - nootHoogte * 0.35));
+        } else {
+          x = Math.min(Math.max(x, rand), Math.max(rand, breedte - nootBreedte - rand));
+          y = Math.min(Math.max(y, rand), Math.max(rand, hoogte - nootHoogte - rand));
+        }
+        plek.style.left = `${Math.round(x * 10) / 10}px`;
+        plek.style.top = `${Math.round(y * 10) / 10}px`;
+        plek.classList.toggle("is-handmatig", Boolean(hand));
+        plek.style.zIndex = plek.dataset.z ?? String(Math.max(1, 40 - nummer));
+      });
+      laatsteMaat = `${kader?.clientWidth ?? 0}:${kader?.clientHeight ?? 0}:${houder.clientWidth}`;
     };
-    meet();
-    const ro = new ResizeObserver(entries => {
-      const breedte = entries[0]?.contentRect.width ?? houder.clientWidth;
-      if (Math.abs(breedte - laatsteBreedte) < 0.5) return;
-      laatsteBreedte = breedte;
-      meet();
+
+    pasPositiesToe();
+
+    let stopDrag: (() => void) | null = null;
+    const vindNoot = (doel: EventTarget | null) =>
+      doel instanceof Element ? doel.closest<HTMLElement>(".gskin2-sticky-noot") : null;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      const noot = vindNoot(event.target);
+      const plek = noot?.closest<HTMLElement>(".gskin2-sticky-plek");
+      if (!noot || !plek || !houder.contains(noot) || !breedte || !hoogte) return;
+      const sleutel = plek.dataset.sleutel ?? "";
+      const startX = event.clientX;
+      const startY = event.clientY;
+      const startLinks = parseFloat(plek.style.left) || 0;
+      const startBoven = parseFloat(plek.style.top) || 0;
+      const basisZ = plek.dataset.z ?? plek.style.zIndex;
+      let gesleept = false;
+      onderdrukKlik = false;
+      const beweeg = (e: PointerEvent) => {
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (!gesleept && Math.hypot(dx, dy) < 4) return;
+        if (!gesleept) {
+          gesleept = true;
+          plek.classList.add("is-slepend");
+          plek.style.zIndex = "1000";
+          try { noot.setPointerCapture(e.pointerId); } catch {}
+          try { document.body.style.userSelect = "none"; } catch {}
+        }
+        e.preventDefault();
+        const minX = -nootBreedte * 0.65;
+        const minY = -nootHoogte * 0.65;
+        const x = Math.min(Math.max(startLinks + dx, minX), Math.max(minX, breedte - nootBreedte * 0.35));
+        const y = Math.min(Math.max(startBoven + dy, minY), Math.max(minY, hoogte - nootHoogte * 0.35));
+        plek.style.left = `${Math.round(x * 10) / 10}px`;
+        plek.style.top = `${Math.round(y * 10) / 10}px`;
+      };
+      const eindig = (e: PointerEvent) => {
+        window.removeEventListener("pointermove", beweeg);
+        window.removeEventListener("pointerup", eindig);
+        window.removeEventListener("pointercancel", eindig);
+        stopDrag = null;
+        try { noot.releasePointerCapture(e.pointerId); } catch {}
+        if (!gesleept) return;
+        const x = parseFloat(plek.style.left) || 0;
+        const y = parseFloat(plek.style.top) || 0;
+        handmatig[sleutel] = { x: breedte ? x / breedte : 0, y: hoogte ? y / hoogte : 0 };
+        schrijfPostitPlekken(opslagSleutel, handmatig);
+        plek.classList.remove("is-slepend");
+        plek.classList.add("is-handmatig");
+        plek.style.zIndex = basisZ;
+        try { document.body.style.userSelect = ""; } catch {}
+        onderdrukKlik = true;
+        window.setTimeout(() => { onderdrukKlik = false; }, 60);
+      };
+      stopDrag = () => {
+        window.removeEventListener("pointermove", beweeg);
+        window.removeEventListener("pointerup", eindig);
+        window.removeEventListener("pointercancel", eindig);
+        plek.classList.remove("is-slepend");
+        plek.style.zIndex = basisZ;
+        try { document.body.style.userSelect = ""; } catch {}
+      };
+      window.addEventListener("pointermove", beweeg, { passive: false });
+      window.addEventListener("pointerup", eindig);
+      window.addEventListener("pointercancel", eindig);
+    };
+    const onKlik = (event: globalThis.MouseEvent) => {
+      if (!onderdrukKlik) return;
+      if (!vindNoot(event.target)) return;
+      onderdrukKlik = false;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    houder.addEventListener("pointerdown", onPointerDown);
+    houder.addEventListener("click", onKlik, true);
+    opschonen.push(() => {
+      stopDrag?.();
+      houder.removeEventListener("pointerdown", onPointerDown);
+      houder.removeEventListener("click", onKlik, true);
+    });
+
+    const ro = new ResizeObserver(() => {
+      const maat = `${kader?.clientWidth ?? 0}:${kader?.clientHeight ?? 0}:${houder.clientWidth}`;
+      if (maat === laatsteMaat) return;
+      pasPositiesToe();
     });
     ro.observe(houder);
-    laatsteBreedte = houder.clientWidth;
-    document.fonts?.ready.then(() => meet()).catch(() => {});
+    if (kader) ro.observe(kader);
+    const bijResize = () => pasPositiesToe();
+    window.addEventListener("resize", bijResize);
+    document.fonts?.ready.then(() => pasPositiesToe()).catch(() => {});
+
     return () => {
       actief = false;
+      stopDrag?.();
       ro.disconnect();
+      window.removeEventListener("resize", bijResize);
+      opschonen.forEach(fn => fn());
     };
-  }, [response]);
+  }, [response, opslagSleutel, items]);
 
   if (!items.length) return null;
   return <ActieContext.Provider value={context}>

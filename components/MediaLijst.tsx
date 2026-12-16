@@ -193,6 +193,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
     return () => c.abort();
   }, [leesSleutel, account?.email]);
 
+  const focusOrde = useRef<{ modus: Kijkmodus; posities: Map<string, number> } | null>(null);
   const [versie, ververs] = useState(0);
   useEffect(() => {
     const c = new AbortController();
@@ -200,7 +201,11 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
     const gewisseld = zichtbareSleutel.current !== sleutel;
     if (gewisseld) {
       zichtbareSleutel.current = sleutel;
-      if (cache) { inhoud.current = cache.items; zet(cache.items); }
+      if (cache) {
+        focusOrde.current = null;
+        inhoud.current = cache.items;
+        zet(cache.items);
+      }
     }
     const resterend = cache ? cacheDuur - (Date.now() - cache.bijgewerkt) : 0;
     if ((versie === 0 || gewisseld) && cache?.versie === 7 && resterend > 0) {
@@ -212,6 +217,9 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
     let timer: number | undefined;
     function publiceer(items: Artikel[]) {
       if (c.signal.aborted) return;
+      // Een nieuwe lijst (eerste load, wissel of Vernieuwen) mag de volgorde
+      // opnieuw bepalen; daarna blijft hij vast tot de volgende Vernieuwen.
+      focusOrde.current = null;
       inhoud.current = items;
       zet(items);
       schrijfBroncache(sleutel, { versie: 7, config: "", items, bijgewerkt: Date.now() });
@@ -239,7 +247,6 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
   const [aantal, toon] = useState(stap);
   const lijst = useRef<HTMLUListElement>(null);
   const volgKop = useRef<ResizeObserver | null>(null);
-  const focusOrde = useRef<{ modus: Kijkmodus; posities: Map<string, number> } | null>(null);
   useEffect(() => () => volgKop.current?.disconnect(), []);
 
   const isFocus = modus === "focus";
