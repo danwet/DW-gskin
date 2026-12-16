@@ -536,19 +536,49 @@ function Bewaard({ items }: { items: MailAssessment[] }) {
   </div>;
 }
 
-/** Betaalde facturen die nog gedeclareerd moeten worden (kaarten met lijnenspel). */
+function maandDatum(ruw?: string): Date {
+  if (!ruw) return new Date();
+  const datum = new Date(/^\d{4}-\d{2}-\d{2}$/.test(ruw) ? ruw + "T12:00:00" : ruw);
+  return Number.isFinite(datum.getTime()) ? datum : new Date();
+}
+
+function maandGroepen<T>(items: T[], datumVan: (item: T) => string | undefined) {
+  const groepen = new Map<string, { label: string; items: { item: T; tijd: number }[] }>();
+  for (const item of items) {
+    const d = maandDatum(datumVan(item));
+    const sleutel = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const groep = groepen.get(sleutel) ?? {
+      label: d.toLocaleDateString("nl-NL", { month: "long", year: "numeric" }),
+      items: [],
+    };
+    groep.items.push({ item, tijd: d.getTime() });
+    groepen.set(sleutel, groep);
+  }
+  for (const groep of groepen.values()) groep.items.sort((a, b) => b.tijd - a.tijd);
+  return [...groepen.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+}
+
+/** Betaalde facturen die nog gedeclareerd moeten worden (kaarten met lijnenspel), per maand. */
 function Declareren({ items }: { items: MailAssessment[] }) {
   if (!items.length) return <p>Niets te declareren.</p>;
+  const gesorteerd = maandGroepen(items, item => item.invoice?.invoiceDate || item.receivedAt);
   return <div className="gskin2-bewaard">
-    {items.map(item => <Uitklapper key={item.conversationId} item={item} />)}
+    {gesorteerd.map(([sleutel, groep]) => <section key={sleutel} aria-label={groep.label}>
+      <h2 className="gskin2-bewaard-maand">{groep.label}</h2>
+      {groep.items.map(({ item }) => <Uitklapper key={item.conversationId} item={item} />)}
+    </section>)}
   </div>;
 }
 
-/** Bonnetjes die je voor werk nog moet declareren. */
+/** Bonnetjes die je voor werk nog moet declareren, per maand gegroepeerd. */
 function BonnetjeDeclaraties({ items }: { items: MailAssessment[] }) {
   if (!items.length) return <p>Nog geen bonnetjes.</p>;
+  const gesorteerd = maandGroepen(items, item => item.bonnetje?.datum || item.receivedAt);
   return <div className="gskin2-bewaard">
-    {items.map(item => <Uitklapper key={item.conversationId} item={item} />)}
+    {gesorteerd.map(([sleutel, groep]) => <section key={sleutel} aria-label={groep.label}>
+      <h2 className="gskin2-bewaard-maand">{groep.label}</h2>
+      {groep.items.map(({ item }) => <Uitklapper key={item.conversationId} item={item} />)}
+    </section>)}
   </div>;
 }
 
