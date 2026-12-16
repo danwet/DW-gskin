@@ -203,52 +203,50 @@ const Stroom = defineComponent({
             const w = breedtes[i];
             const seed = hashSleutel(sleutels[i] || String(i));
             const jitterX = i === 0 ? 0 : ((seed % 5) - 2) * 3;
-            const rotatie = i === 0 ? 0 : (((seed >> 4) % 5) - 2) * 0.35;
+            const rotatie = i === 0 ? 0 : (i % 2 === 0 ? 1 : -1) * (0.9 + ((seed % 8) * 0.18));
             posities[i] = {
               left: Math.round(Math.max(0, Math.min(breedte - w, (breedte - w) / 2 + jitterX))),
               top: Math.round(y),
               width: w,
               rotate: rotatie,
             };
-            y += hoogtes[i] + (i === 0 ? 34 : 26);
+            y += hoogtes[i] + (i === 0 ? 34 : 28);
           }
         } else {
           posities[0] = { left: Math.round((breedte - heroBreedte) / 2), top: 4, width: heroBreedte, rotate: 0 };
           const heroOnder = 4 + hoogtes[0];
-          let linksOnder = heroOnder;
-          let rechtsOnder = heroOnder;
-          let linksAantal = 0;
-          let rechtsAantal = 0;
-          for (let i = 1; i < n; i++) {
-            const w = breedtes[i];
-            const h = hoogtes[i];
-            const seed = hashSleutel(sleutels[i] || String(i));
-            const links = i % 2 === 1;
-            const jitterX = ((seed % 5) - 2) * Math.max(3, breedte * 0.007);
-            const jitterY = (((seed >> 5) % 5) - 2) * 3;
-            const rotatie = (((seed >> 9) % 7) - 3) * 0.28;
-            if (links) {
-              const doelY = linksAantal === 0 ? heroOnder + 44 : linksOnder + 34;
-              const doelX = marge + Math.round(breedte * 0.015) + jitterX;
-              posities[i] = {
-                left: Math.round(Math.max(marge, Math.min(breedte * 0.18, doelX))),
-                top: Math.max(heroOnder + 26, Math.round(doelY + jitterY)),
+          let y = heroOnder + 46;
+          let paar = 0;
+          for (let start = 1; start < n; start += 2, paar++) {
+            const eerste = start;
+            const tweede = start + 1 < n ? start + 1 : null;
+            // Wissel per rij van richting (links-naar-rechts, rechts-naar-links),
+            // zodat de verticale pijl naar de vorige rij in dezelfde kolom blijft
+            // en geen enkele pijl een andere kruist.
+            const eersteLinks = paar % 2 === 0;
+            const tweedeLinks = !eersteLinks;
+            const verschuiving = 22 + ((hashSleutel(sleutels[eerste] || String(eerste)) % 3) * 4);
+            const zet = (index: number, links: boolean, top: number) => {
+              const w = breedtes[index];
+              const seed = hashSleutel(sleutels[index] || String(index));
+              const jitterX = ((seed % 5) - 2) * Math.max(2, breedte * 0.004);
+              const x = links
+                ? marge + Math.round(breedte * 0.012) + jitterX
+                : breedte - marge - w - Math.round(breedte * 0.012) + jitterX;
+              const rotatie = (links ? -1 : 1) * (0.9 + (((seed >> 7) % 8) * 0.18));
+              posities[index] = {
+                left: Math.round(Math.max(marge, Math.min(breedte - marge - w, x))),
+                top: Math.round(top),
                 width: w,
                 rotate: rotatie,
               };
-              linksOnder = posities[i].top + h;
-              linksAantal += 1;
+            };
+            zet(eerste, eersteLinks, y);
+            if (tweede !== null) {
+              zet(tweede, tweedeLinks, y + verschuiving);
+              y = Math.max(y + hoogtes[eerste], y + verschuiving + hoogtes[tweede]) + 42 + (paar % 2) * 4;
             } else {
-              const doelY = rechtsAantal === 0 ? heroOnder + 88 : rechtsOnder + 36;
-              const doelX = breedte - marge - w - Math.round(breedte * 0.01) + Math.min(0, jitterX);
-              posities[i] = {
-                left: Math.round(Math.max(marge + w * 0.55, Math.min(breedte - marge - w, doelX))),
-                top: Math.max(heroOnder + 56, Math.round(doelY + jitterY)),
-                width: w,
-                rotate: rotatie,
-              };
-              rechtsOnder = posities[i].top + h;
-              rechtsAantal += 1;
+              y = y + hoogtes[eerste] + 42;
             }
           }
         }
