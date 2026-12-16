@@ -344,12 +344,12 @@ export function SonosSpeler() {
       <small>{volume ?? speler.volume}%</small>
     </div>
     {!!speler.favorieten?.length && (
-      <div className="thuis-scenes" role="group" aria-label="Sonos-favorieten">
+      <div className="thuis-scenes thuis-sonos-favorieten" role="group" aria-label="Sonos-favorieten">
         {speler.favorieten.map(favoriet => (
           <button key={favoriet.id} type="button" className="thuis-scene-knop focus-ring" disabled={busy}
             onClick={() => stuur({ actie: "favoriet", favoriteId: favoriet.id })}>
             <span className="thuis-dot" style={{ background: "var(--atelier-accent)" }} aria-hidden />
-            {favoriet.naam}
+            <span className="thuis-favoriet-naam">{favoriet.naam}</span>
           </button>
         ))}
       </div>
