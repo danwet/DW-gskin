@@ -394,6 +394,31 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
     window.addEventListener("gskin2:video-popout-terug", terug);
     return () => window.removeEventListener("gskin2:video-popout-terug", terug);
   }, [id]);
+  // Sluit de gebruiker het popoutvenster, dan verhuist dezelfde speler terug
+  // naar de kaart en speelt zonder onderbreking verder.
+  useEffect(() => {
+    const naarKaart = async () => {
+      if (!externRef.current) return;
+      zetExtern(false);
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      const doel = beeldDoos.current?.getBoundingClientRect();
+      const rect = doel && doel.width > 1 && doel.height > 1
+        ? { x: doel.left, y: doel.top, breedte: doel.width, hoogte: doel.height }
+        : {};
+      try {
+        const antwoord = await fetch("/native/youtube-speler/modus", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ modus: "kaart", ...rect }),
+        });
+        if (!antwoord.ok) throw Error();
+        window.dispatchEvent(new Event("resize"));
+      } catch {
+        zetExtern(true);
+      }
+    };
+    window.addEventListener("gskin2:video-popout-naar-kaart", naarKaart);
+    return () => window.removeEventListener("gskin2:video-popout-naar-kaart", naarKaart);
+  }, [id]);
   // Eén video tegelijk: start er een andere, dan stopt deze (zonder het
   // fragment of de voortgang kwijt te raken).
   useEffect(() => {

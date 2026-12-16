@@ -352,6 +352,7 @@ impl Desktop {
         let speler = venster.clone();
         let _ = venster.run_on_main_thread(move || {
             if ingebed {
+                if speler.is_fullscreen().unwrap_or(false) { let _ = speler.set_fullscreen(false); }
                 let _ = speler.set_resizable(false);
                 let _ = speler.set_always_on_top(false);
                 if let (Ok(kind), Ok(main_pointer)) = (speler.ns_window(), ouder.ns_window()) {
@@ -456,13 +457,13 @@ impl Desktop {
         }
     }
 
-    fn speler_modus(&self, modus: &str) -> Response {
+    fn speler_modus(&self, modus: &str, rect: Option<(f64, f64, f64, f64)>) -> Response {
         let Some(venster) = self.app.get_webview_window("youtube-popout") else {
             return StatusCode::CONFLICT.into_response();
         };
         match modus {
             "popout" => { self.configureer_speler(&venster, false, None); StatusCode::NO_CONTENT.into_response() }
-            "kaart" => { self.configureer_speler(&venster, true, None); StatusCode::NO_CONTENT.into_response() }
+            "kaart" => { self.configureer_speler(&venster, true, rect); StatusCode::NO_CONTENT.into_response() }
             _ => StatusCode::BAD_REQUEST.into_response(),
         }
     }
@@ -754,7 +755,13 @@ struct SpelerStart {
     #[serde(default)] hoogte: Option<f64>,
 }
 #[derive(Deserialize)]
-struct SpelerModus { modus: String }
+struct SpelerModus {
+    modus: String,
+    #[serde(default)] x: Option<f64>,
+    #[serde(default)] y: Option<f64>,
+    #[serde(default)] breedte: Option<f64>,
+    #[serde(default)] hoogte: Option<f64>,
+}
 #[derive(Deserialize)]
 struct SpelerPositie {
     x: f64, y: f64, breedte: f64, hoogte: f64,
@@ -1012,7 +1019,11 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             let Ok(Json(invoer)) = Json::<SpelerModus>::from_request(request, &gskin).await else {
                 return StatusCode::BAD_REQUEST.into_response();
             };
-            gskin.speler_modus(&invoer.modus)
+            let rect = match (invoer.x, invoer.y, invoer.breedte, invoer.hoogte) {
+                (Some(x), Some(y), Some(w), Some(h)) => Some((x, y, w, h)),
+                _ => None,
+            };
+            gskin.speler_modus(&invoer.modus, rect)
         }
         (Method::POST,"/native/youtube-speler/positie") => {
             let Ok(Json(invoer)) = Json::<SpelerPositie>::from_request(request, &gskin).await else {
@@ -1023,6 +1034,16 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         (Method::POST,"/native/youtube-popout") => gskin.youtube_popout(request).await,
         (Method::POST,"/native/youtube-popout/close") => {
             if let Some(venster) = gskin.app.get_webview_window("youtube-popout") { let _ = venster.close(); }
+            StatusCode::NO_CONTENT.into_response()
+        }
+        (Method::POST,"/native/youtube-popout/terug") => {
+            if !SPELER_INGEBED.load(Ordering::SeqCst) {
+                if let Some(main) = gskin.app.get_webview_window("main") {
+                    let _ = main.show();
+                    let _ = main.set_focus();
+                    let _ = main.eval("window.dispatchEvent(new Event('gskin2:video-popout-naar-kaart'))");
+                }
+            }
             StatusCode::NO_CONTENT.into_response()
         }
         (Method::POST,"/native/youtube-voortgang") => {

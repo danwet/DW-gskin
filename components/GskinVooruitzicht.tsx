@@ -702,6 +702,11 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
     try { localStorage.setItem("gskin2-nieuws-modus", nieuw); } catch {}
     zetNieuwsModus(nieuw);
   }
+  useEffect(() => {
+    const naarMedia = () => { if (tab !== "Media") kiesTab("Media"); };
+    window.addEventListener("gskin2:video-popout-naar-kaart", naarMedia);
+    return () => window.removeEventListener("gskin2:video-popout-naar-kaart", naarMedia);
+  }, [tab]);
   // Buiten de Mac-app (mobiel/website) wordt de DM-lijst alleen geladen als de
   // gebruiker het DM-tabblad opent; geen automatische X-calls.
   useEffect(() => {

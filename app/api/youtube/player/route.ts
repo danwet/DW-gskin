@@ -242,11 +242,12 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     else { wilSpelen=true; stuur("playVideo",[]); }
   }
   function sluit(){
-    meld(false,true);
-    meldVoortgangServer();
     if(DESKTOP){
-      fetch("/native/youtube-popout/close",{method:"POST",keepalive:true}).catch(function(){});
+      if(ingebed) return;
+      fetch("/native/youtube-popout/terug",{method:"POST",keepalive:true}).catch(function(){});
     }else{
+      meld(false,true);
+      meldVoortgangServer();
       window.close();
     }
   }
