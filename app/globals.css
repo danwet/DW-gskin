@@ -3304,7 +3304,14 @@ button.menubalk-tab {
 .thuis-knoppen {display:flex;align-items:center;gap:6px;flex:none}
 .thuis-speel {display:grid;place-items:center;width:40px;height:40px;border:0;border-radius:50%;background:var(--atelier-accent);color:var(--atelier-paper);cursor:pointer}
 .thuis-volgende {display:grid;place-items:center;width:32px;height:32px;border:0;background:transparent;color:var(--atelier-accent);cursor:pointer}
-.thuis-tijden {display:flex;justify-content:space-between;font-size:11px;color:var(--atelier-muted)}
+.thuis-tijden {display:flex;align-items:center;gap:10px;font-size:11px;color:var(--atelier-muted)}
+.thuis-tijden small {flex:none;font-variant-numeric:tabular-nums}
+.thuis-tijden small:last-child {text-align:right}
+.thuis-tijdlijn {position:relative;flex:1;min-width:36px;height:16px;margin-inline:4px}
+.thuis-tijdlijn::before,.thuis-tijdlijn-vulling {content:"";position:absolute;top:50%;left:0;height:2px;margin-top:-1px;border-radius:999px}
+.thuis-tijdlijn::before {right:0;background:color-mix(in srgb,var(--atelier-line) 82%,transparent)}
+.thuis-tijdlijn-vulling {background:color-mix(in srgb,var(--atelier-accent) 62%,var(--atelier-line));max-width:100%}
+.thuis-tijdlijn-stip {position:absolute;top:50%;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;border-radius:50%;background:var(--atelier-accent);box-shadow:0 0 0 2px var(--atelier-paper,var(--paper,#fff))}
 
 /* Eigen YouTube-spelerbediening, in de stijl van de Sonos-speler en Hue op
    Thuis: ronde lavendelknop, dunne iconen en accentkleurige schuivers. */

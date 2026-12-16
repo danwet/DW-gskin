@@ -26,6 +26,7 @@ import { dagContext, dagMededelingen, nieuwsItems, dagBriefing } from "@/lib/age
 import { overigeMailgroepen } from "@/lib/agent/overig";
 import { leesKandidaten, momentEpoch, type LeesKandidaat } from "@/lib/agent/lezen";
 import type { Kijkmodus } from "@/lib/youtube-leren";
+import { zetYoutubeLive } from "@/lib/youtube-live";
 
 type NieuwsModus = "persoonlijk" | "x" | "replies" | "dm";
 import {
@@ -598,6 +599,23 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
   };
   const [mediaBezocht, zetMediaBezocht] = useState(false);
   const [bewaardBezocht, zetBewaardBezocht] = useState(false);
+  // De native pop-out meldt zijn positie via de lokale Mac-server; daarmee
+  // loopt de Sonos-tijdlijn gelijk met de YouTube-popout, ook na hervatten.
+  useEffect(() => {
+    const voortgang = (event: Event) => {
+      const detail = (event as CustomEvent<{ id?: string; seconden?: number; titel?: string; kanaal?: string; duur?: number }>).detail;
+      if (!detail?.id || !Number.isFinite(detail.seconden)) return;
+      zetYoutubeLive({
+        id: detail.id,
+        positie: detail.seconden!,
+        titel: detail.titel || undefined,
+        kanaal: detail.kanaal || undefined,
+        duur: Number.isFinite(detail.duur) ? detail.duur : undefined,
+      });
+    };
+    window.addEventListener("gskin2:youtube-voortgang", voortgang);
+    return () => window.removeEventListener("gskin2:youtube-voortgang", voortgang);
+  }, []);
   useEffect(() => {
     if (!macApp) return;
     const status = (event: Event) => {

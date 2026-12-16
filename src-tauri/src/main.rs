@@ -570,7 +570,7 @@ struct XVideoBediening { opdracht: String }
 #[derive(Deserialize)]
 struct XPagePopup { url: String }
 #[derive(Deserialize)]
-struct Voortgang { id: String, seconden: u64 }
+struct Voortgang { id: String, seconden: u64, #[serde(default)] titel: Option<String>, #[serde(default)] kanaal: Option<String>, #[serde(default)] duur: Option<u64> }
 #[derive(Deserialize)]
 struct Spelerstatus { id: String, staat: i64 }
 #[derive(Deserialize)]
@@ -809,7 +809,14 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 return StatusCode::BAD_REQUEST.into_response();
             };
             if !youtube_id(&voortgang.id) || voortgang.seconden > 864_000 { return StatusCode::BAD_REQUEST.into_response(); }
-            if let Ok(mut slot) = gskin.voortgang.lock() { *slot = Some((voortgang.id, voortgang.seconden)); }
+            let titel: String = voortgang.titel.unwrap_or_default().chars().take(200).collect();
+            let kanaal: String = voortgang.kanaal.unwrap_or_default().chars().take(100).collect();
+            let duur = voortgang.duur.filter(|seconden| *seconden > 0 && *seconden <= 86_400);
+            if let Ok(mut slot) = gskin.voortgang.lock() { *slot = Some((voortgang.id.clone(), voortgang.seconden)); }
+            if let Some(main) = gskin.app.get_webview_window("main") {
+                let detail = json!({"id": voortgang.id, "seconden": voortgang.seconden, "titel": titel, "kanaal": kanaal, "duur": duur}).to_string();
+                let _ = main.eval(format!("window.dispatchEvent(new CustomEvent('gskin2:youtube-voortgang',{{detail:{detail}}}))"));
+            }
             StatusCode::NO_CONTENT.into_response()
         }
         (Method::POST,"/native/youtube-spelerstatus") => {

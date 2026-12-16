@@ -533,7 +533,7 @@ export async function sonosStatus(id: string, speakers: boolean, huisQuery?: str
   }
   return { configured, verbonden: true, speler: { naam: groep.name, ...volume,
     speelt: (afspelen.playbackState ?? groep.playbackState) === "PLAYBACK_STATE_PLAYING",
-    positie: afspelen.positionMillis, nummer, zender, dienst,
+    airplay, positie: afspelen.positionMillis, nummer, zender, dienst,
     afbeelding, actieveFavoriet,
     favorieten } };
 }

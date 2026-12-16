@@ -3,12 +3,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Pause, Play, SkipForward, Volume2, VolumeX } from "lucide-react";
 import { netteTitel } from "@/lib/schrijfregel";
+import { useYoutubeLive, type YoutubeLive } from "@/lib/youtube-live";
 
 type Favoriet = { id: string; naam: string; dienst?: string; afbeelding?: string };
 type Keuze = { huis: string; speakers: string[]; favorieten?: Favoriet[] };
 type Huis = { id: string; name?: string; spelers: { id: string; name: string }[] };
 type Speler = {
-  naam: string; speelt: boolean; volume: number; muted: boolean; fixed?: boolean; positie?: number;
+  naam: string; speelt: boolean; volume: number; muted: boolean; fixed?: boolean; positie?: number; airplay?: boolean;
   zender?: string; dienst?: string; afbeelding?: string; actieveFavoriet?: string; favorieten?: Favoriet[];
   nummer?: { name?: string; artist?: { name: string }; album?: { name: string }; durationMillis?: number };
 };
@@ -163,6 +164,21 @@ const tijd = (ms: number) => {
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 };
 
+const youtubeNorm = (waarde?: string) =>
+  (waarde ?? "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+
+/** Herkent of de AirPlay-track in Sonos dezelfde video is als de lopende YouTube-video. */
+function youtubeZelfdeVideo(speler: Speler, live: YoutubeLive): boolean {
+  const titel = youtubeNorm(speler.nummer?.name);
+  const liveTitel = youtubeNorm(live.titel);
+  if (titel && liveTitel && (titel === liveTitel || titel.includes(liveTitel) || liveTitel.includes(titel))) return true;
+  const artiest = youtubeNorm(speler.nummer?.artist?.name);
+  const kanaal = youtubeNorm(live.kanaal);
+  if (!artiest || !kanaal || !(artiest === kanaal || artiest.includes(kanaal) || kanaal.includes(artiest))) return false;
+  const woorden = new Set(liveTitel.split(" ").filter(woord => woord.length >= 3));
+  return titel.split(" ").some(woord => woord.length >= 3 && woorden.has(woord));
+}
+
 function SonosTitel({ titel }: { titel: string }) {
   const ref = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -280,6 +296,7 @@ function SonosHoes({ src, reserve }: { src?: string; reserve?: string }) {
 
 export function SonosSpeler() {
   const [status, zetStatus] = useState<Status | undefined>(spelerCache);
+  const live = useYoutubeLive();
   const [melding, zetMelding] = useState("");
   const [busy, zetBusy] = useState(false);
   const [volume, zetVolume] = useState<number>();
@@ -366,6 +383,14 @@ export function SonosSpeler() {
     .map(naam => naam?.trim().toLowerCase() ?? "").filter(Boolean);
   const actiefFavoriet = speler.actieveFavoriet ?? speler.favorieten?.find(favoriet =>
     actieveNamen.includes(favoriet.naam.trim().toLowerCase()))?.id;
+  const duurMillis = speler.nummer?.durationMillis ?? 0;
+  // AirPlay geeft Sonos alleen de verstreken streamtijd; de echte YouTube-positie
+  // (inclusief eerder bekeken deel of een seek in de popout) staat in live.
+  const airplayPositie = speler.airplay && live && youtubeZelfdeVideo(speler, live)
+    ? live.positie * 1000 : undefined;
+  const positieMillis = Math.max(0, Math.min(airplayPositie ?? speler.positie ?? 0, duurMillis));
+  const voortgang = duurMillis > 0 ? positieMillis / duurMillis : 0;
+  const voortgangProcent = `${Math.round(voortgang * 10000) / 100}%`;
   return <div className="thuis-sonos">
     <small className="thuis-label">SONOS / {speler.naam.toUpperCase()}</small>
     <div className="thuis-speler">
@@ -383,8 +408,16 @@ export function SonosSpeler() {
           onClick={() => stuur({ actie: "skipToNextTrack" })}><SkipForward size={20} aria-hidden /></button>
       </span>
     </div>
-    {!!speler.nummer?.durationMillis && <div className="thuis-tijden">
-      <small>{tijd(speler.positie ?? 0)}</small><small>{tijd(speler.nummer.durationMillis)}</small>
+    {duurMillis > 0 && <div className="thuis-tijden">
+      <small>{tijd(positieMillis)}</small>
+      <span className="thuis-tijdlijn" role="progressbar" aria-label="Voortgang video"
+        aria-valuemin={0} aria-valuemax={Math.round(duurMillis / 1000)}
+        aria-valuenow={Math.round(positieMillis / 1000)}
+        aria-valuetext={`${tijd(positieMillis)} / ${tijd(duurMillis)}`}>
+        <span className="thuis-tijdlijn-vulling" style={{ width: voortgangProcent }} />
+        <span className="thuis-tijdlijn-stip" style={{ left: voortgangProcent }} />
+      </span>
+      <small>{tijd(duurMillis)}</small>
     </div>}
     <div className="thuis-dim">
       <button type="button" className="thuis-volgende focus-ring" aria-label={speler.muted ? "Geluid aan" : "Dempen"}

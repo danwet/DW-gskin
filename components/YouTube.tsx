@@ -7,6 +7,7 @@ import {kijkdrempel, type Kijkmoment} from "@/lib/youtube-leren";
 import {meldLokaalKijkmoment} from "@/lib/youtube-historie";
 import {broncacheSleutel,wisBroncache} from "@/lib/broncache";
 import {sluitLosVenster,speeltInLosVenster,volgLosVenster,wisAfspelendeVideo,zetAfspelendeVideo,meldVideoStatus,isMacPopout,zetMacPopout} from "@/lib/video-status";
+import {wisYoutubeLive,zetYoutubeLive} from "@/lib/youtube-live";
 
 const knop="glass-chip focus-ring inline-flex px-4 py-2 text-sm";
 type Kanaal={id:string;naam:string};
@@ -149,9 +150,16 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
         if(Number.isFinite(t)){
           tijd.current=Math.floor(t);
           if(!schuift.current) zetPositie(t);
+          if(!(startAtRef.current>0 && speeltSinds.current===null && t<startAtRef.current-0.5)){
+            zetYoutubeLive({id,titel,kanaal,positie:t,duur:duurRef.current>0?duurRef.current:undefined});
+          }
         }
         const d=info?.duration;
-        if(Number.isFinite(d) && d>0){ duurRef.current=d; zetDuur(d); }
+        if(Number.isFinite(d) && d>0){
+          duurRef.current=d;
+          zetDuur(d);
+          zetYoutubeLive({id,titel,kanaal,positie:tijd.current,duur:d});
+        }
         const v=info?.volume;
         if(Number.isFinite(v)) zetVolume(v);
         if(typeof info?.muted==="boolean") zetMuted(info.muted);
@@ -194,7 +202,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
     const timer=window.setInterval(()=>{ if(speeltSinds.current!=null) meldKijk(false); schrijfVoortgang(id,tijd.current); },3000);
     return ()=>{
       window.clearInterval(timer); meldKijk(false,true); stoptSegment(); schrijfVoortgang(id,tijd.current);
-      if (!speeltInLosVenster(id) && !isMacPopout(id)) wisAfspelendeVideo(id);
+      if (!speeltInLosVenster(id) && !isMacPopout(id)) { wisAfspelendeVideo(id); wisYoutubeLive(id); }
     };
   },[]);
   async function los(automatisch = false){
@@ -205,6 +213,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
         }), { method: "POST" });
         if (!antwoord.ok) throw Error();
         meldKijk(false,true);
+        zetYoutubeLive({id,titel,kanaal,positie:tijd.current,duur:duurRef.current>0?duurRef.current:undefined});
         stoptSegment();
         zetSpeelt(false);
         startVideo(false);
@@ -221,6 +230,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
       // De pop-out leert zelf verder; stop de teller hier zodat de tijd in het
       // pop-outvenster niet dubbel bij deze tegel wordt opgeteld.
       meldKijk(false,true);
+      zetYoutubeLive({id,titel,kanaal,positie:tijd.current,duur:duurRef.current>0?duurRef.current:undefined});
       stoptSegment();
       const pip=(window as Window & {documentPictureInPicture?:PiP}).documentPictureInPicture;
       const venster=pip?await pip.requestWindow({width:480,height:270}):window.open("","_blank","popup,width=560,height=315");
@@ -238,6 +248,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
       }, seconden => {
         tijd.current = seconden;
         schrijfVoortgang(id,seconden);
+        zetYoutubeLive({id,titel,kanaal,positie:seconden});
       });
       doc.body.append(frame);
       startVideo(false);
@@ -281,6 +292,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
       if (!externRef.current) return;
       const seconden = leesVoortgang(id);
       tijd.current = seconden;
+      zetYoutubeLive({id,titel,kanaal,positie:seconden,duur:duurRef.current>0?duurRef.current:undefined});
       zetStartAt(seconden);
       zetSpeelt(false);
       startVideo(false);
@@ -336,7 +348,11 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
   const begin = () => {
     sluitLosVenster();
     window.dispatchEvent(new CustomEvent("gskin2:video-start",{detail:{id}}));
-    zetStartAt(leesVoortgang(id));
+    const beginSeconden = leesVoortgang(id);
+    tijd.current = beginSeconden;
+    startAtRef.current = beginSeconden;
+    zetStartAt(beginSeconden);
+    zetYoutubeLive({id,titel,kanaal,positie:beginSeconden,duur:duurRef.current>0?duurRef.current:undefined});
     startVideo(true);
   };
   const hoofdKnop = () => {

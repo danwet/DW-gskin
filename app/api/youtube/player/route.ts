@@ -172,7 +172,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     try{
       fetch("/native/youtube-voortgang",{method:"POST",headers:{"Content-Type":"application/json"},
         credentials:"same-origin",keepalive:true,
-        body:JSON.stringify({id:ID,seconden:tijd})}).catch(function(){});
+        body:JSON.stringify({id:ID,seconden:tijd,titel:TITEL,kanaal:KANAAL,duur:duur>0?Math.round(duur):undefined})}).catch(function(){});
     }catch(e){}
   }
   function meldSpelerstatus(staat){
