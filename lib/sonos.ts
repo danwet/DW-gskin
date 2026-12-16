@@ -2,6 +2,7 @@ import "server-only";
 
 import { z } from "zod/v4";
 import { verwijderEmoji } from "./x/tekst";
+import { zoekYoutubeCover } from "@/lib/youtube-cover";
 import { decryptSecret, encryptSecret } from "@/lib/token-crypto";
 import { supabaseReadJson, supabaseWriteJson } from "@/lib/supabase/kv";
 
@@ -158,13 +159,14 @@ function leesMetadata(metadata: z.infer<typeof metadataSchema> | null) {
     afbeeldingUit(track?.album?.imageUrl) ?? afbeeldingUit(track?.artist?.imageUrl);
   const zenderAfbeelding = afbeeldingUit(container?.imageUrl) ?? afbeeldingUit(container?.images);
   const dienstAfbeelding = afbeeldingUit(container?.service?.imageUrl);
+  const airplay = type.includes("airplay") || (containerNaam ?? "").toLowerCase() === "airplay";
   const nummer = naam || artiest || album ? {
     name: naam,
     durationMillis: track?.durationMillis ?? undefined,
     artist: artiest ? { name: artiest } : undefined,
     album: album ? { name: album } : undefined,
   } : undefined;
-  return { nummer, zender, containerNaam, dienst, trackAfbeelding: naam ? trackAfbeelding : undefined, zenderAfbeelding, dienstAfbeelding };
+  return { nummer, zender, containerNaam, dienst, airplay, trackAfbeelding: naam ? trackAfbeelding : undefined, zenderAfbeelding, dienstAfbeelding };
 }
 
 type AlbumcoverResultaat = { url?: string; tot: number };
@@ -494,7 +496,7 @@ export async function sonosStatus(id: string, speakers: boolean, huisQuery?: str
     control(token, pad + "/playback").then(data => playbackSchema.parse(data)),
     control(token, pad + "/playbackMetadata").then(data => metadataSchema.parse(data)).catch(() => null),
   ]);
-  const { nummer, zender, containerNaam, dienst, trackAfbeelding, zenderAfbeelding, dienstAfbeelding } = leesMetadata(metadata);
+  const { nummer, zender, containerNaam, dienst, airplay, trackAfbeelding, zenderAfbeelding, dienstAfbeelding } = leesMetadata(metadata);
   let favorieten = (keuze.favorieten ?? []).map(schoneFavoriet);
   let actieveFavoriet = vindActieveFavoriet(favorieten, [zender, containerNaam]);
   let favorietAfbeelding = actieveFavoriet
@@ -522,9 +524,12 @@ export async function sonosStatus(id: string, speakers: boolean, huisQuery?: str
   const contextAfbeelding = zenderAfbeelding ?? favorietAfbeelding ?? dienstAfbeelding;
   let afbeelding = contextAfbeelding;
   if (nummer?.name) {
-    afbeelding = trackAfbeelding ??
-      await metTijdslimiet(zoekAlbumcover(nummer.artist?.name ?? "", nummer.name), 2500, undefined) ??
-      contextAfbeelding;
+    const albumcover = trackAfbeelding ??
+      await metTijdslimiet(zoekAlbumcover(nummer.artist?.name ?? "", nummer.name), 2500, undefined);
+    const youtubeCover = !albumcover && airplay
+      ? await metTijdslimiet(zoekYoutubeCover(id, nummer.artist?.name ?? "", nummer.name), 3000, undefined)
+      : undefined;
+    afbeelding = albumcover ?? youtubeCover ?? contextAfbeelding;
   }
   return { configured, verbonden: true, speler: { naam: groep.name, ...volume,
     speelt: (afspelen.playbackState ?? groep.playbackState) === "PLAYBACK_STATE_PLAYING",

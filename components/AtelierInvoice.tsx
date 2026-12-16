@@ -63,7 +63,7 @@ const Bekeuring = defineComponent({
 export const Invoice = defineComponent({
   name:"Factuur", description:"Factuurdocument",props:z.object({supplier:z.string(),number:z.string(),date:z.string(),due:z.string(),title:z.string().optional(),sections:z.array(z.union([Lines.ref,Totals.ref,Content.ref,Bekeuring.ref]))}),
   component:({props,renderNode})=><section className="atelier-invoice"><header><div><small>{props.supplier}</small><h3>{props.title || "Factuur"}</h3></div>
-      <dl>{[["Factuurnummer",props.number],["Factuurdatum",props.date],["Vervaldatum",props.due]].map(([label,value])=>value && <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></header>
+      <dl>{[["Factuurnummer",props.number],["Factuurdatum",props.date],[props.title === "Incasso" ? "Incassodatum" : "Vervaldatum",props.due]].map(([label,value])=>value && <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl></header>
       {renderNode(props.sections)}</section>,
 });
 export const invoiceComponents = [Payment, Invoice, Lines, Line, Totals, Bekeuring];
@@ -107,7 +107,7 @@ export function invoiceDocument(item:MailAssessment, blocks:string[] = [], previ
   }
 
   const nodes:string[] = [];
-  nodes.push("Factuur(" + args(preview.supplier || supplier,preview.number || inv.invoiceNumber,datum(preview.date || inv.invoiceDate),datum(preview.due || inv.dueDate),boete ? "Bekeuring" : inv.paymentRequest ? item.subject : "Factuur") + ", [" + sections.join(", ") + "])");
+  nodes.push("Factuur(" + args(preview.supplier || supplier,preview.number || inv.invoiceNumber,datum(preview.date || inv.invoiceDate),datum(preview.due || inv.dueDate),boete ? "Bekeuring" : item.incasso ? "Incasso" : inv.paymentRequest ? item.subject : "Factuur") + ", [" + sections.join(", ") + "])");
   // De betaalgegevens horen onder de factuurpreview, niet erboven.
   const betaling = factuurBetaalgegevens(item);
   if (betaling) {
