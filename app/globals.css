@@ -3743,3 +3743,7 @@ button.menubalk-tab {
 
 /* Post-it-muur: notities mogen over de rand van het OpenUI-vak vallen. */
 .gskin2-daginhoud:has(.gskin2-sticky-wall) {overflow:visible}
+/* Met de linkerkolom gepind mogen post-its verder over die kolom vallen. */
+.gskin2-columns:not([data-links-weg="true"]) .gskin2-midden:has(.gskin2-sticky-wall) {
+  clip-path:inset(calc(-1 * var(--gskin2-midden-knip-boven)) -360px 0 -520px);
+}

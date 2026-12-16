@@ -290,6 +290,7 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
     let hoogte = 0;
     let nootBreedte = 0;
     let nootHoogte = 0;
+    let linksOpen = true;
     let onderdrukKlik = false;
     const opschonen: Array<() => void> = [];
 
@@ -305,6 +306,7 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
       const doelBreedte = Math.max(140, Math.min(330, Math.floor((nieuweBreedte - 2 * rand - 24) / 2)));
       nootBreedte = Math.min(doelBreedte, Math.max(140, nieuweBreedte - 2 * rand));
       breedte = nieuweBreedte;
+      linksOpen = !houder.closest<HTMLElement>(".gskin2-columns")?.dataset.linksWeg;
       wand.style.setProperty("--noot-breedte", `${nootBreedte}px`);
       wand.style.removeProperty("--noot-hoogte");
       nootHoogte = Math.ceil(Math.max(...noten.map(noot => noot.offsetHeight)));
@@ -339,6 +341,9 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
       }
 
       const auto = autoPlekkenRef.current.plekken;
+      // Prioriteit bepaalt altijd de stapelvolgorde: een nieuwe, belangrijkere
+      // kaart mag ook bovenop een handmatig versleepte kaart liggen.
+      const stapel = new Map(items.map((item, index) => [item.sleutel, Math.max(1, 50 - index)]));
       plekken.forEach((plek, index) => {
         const sleutel = plek.dataset.sleutel ?? String(index);
         const nummer = Math.max(1, Number(plek.dataset.nummer) || index + 1);
@@ -348,7 +353,9 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
         let x = positie.x * breedte;
         let y = positie.y * hoogte;
         if (hand) {
-          const minX = -nootBreedte * 0.65;
+          // Met de linkerkolom open (gepind) mag een notitie verder naar links
+          // over die kolom liggen.
+          const minX = -nootBreedte * (linksOpen ? 1.35 : 0.65);
           const minY = -nootHoogte * 0.65;
           x = Math.min(Math.max(x, minX), Math.max(minX, breedte - nootBreedte * 0.35));
           y = Math.min(Math.max(y, minY), Math.max(minY, hoogte - nootHoogte * 0.35));
@@ -359,7 +366,9 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
         plek.style.left = `${Math.round(x * 10) / 10}px`;
         plek.style.top = `${Math.round(y * 10) / 10}px`;
         plek.classList.toggle("is-handmatig", Boolean(hand));
-        plek.style.zIndex = plek.dataset.z ?? String(Math.max(1, 40 - nummer));
+        const z = stapel.get(sleutel) ?? Math.max(1, 40 - nummer);
+        plek.dataset.z = String(z);
+        plek.style.zIndex = String(z);
       });
       laatsteMaat = `${kader?.clientWidth ?? 0}:${kader?.clientHeight ?? 0}:${houder.clientWidth}`;
     };
@@ -394,7 +403,7 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
           try { document.body.style.userSelect = "none"; } catch {}
         }
         e.preventDefault();
-        const minX = -nootBreedte * 0.65;
+        const minX = -nootBreedte * (linksOpen ? 1.35 : 0.65);
         const minY = -nootHoogte * 0.65;
         const x = Math.min(Math.max(startLinks + dx, minX), Math.max(minX, breedte - nootBreedte * 0.35));
         const y = Math.min(Math.max(startBoven + dy, minY), Math.max(minY, hoogte - nootHoogte * 0.35));
