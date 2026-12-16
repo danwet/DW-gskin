@@ -3554,6 +3554,18 @@ button.menubalk-tab {
 @container (max-width:320px) {
   .atelier:not(.gskin-minimal) .gskin2-media-lijst .gskin2-uitklapper[data-youtube="true"] {--media-preview-breedte:52px}
 }
+/* Bekeken video's in Media: de samenvattingsregel (titel, kanaal en
+   thumbnail) wordt uitgegrijsd; de uitgeklapte speler blijft normaal. */
+.atelier .gskin2-media-lijst li.is-bekeken .gskin2-uitklapper .gskin2-actie {
+  color:var(--atelier-muted);
+  opacity:.58;
+  filter:grayscale(1);
+  transition:opacity .15s ease;
+}
+.atelier .gskin2-media-lijst li.is-bekeken .gskin2-uitklapper .gskin2-actie:is(:hover,:focus-visible) {
+  opacity:.78;
+}
+
 /* E-maillijsten in Nieuws/Persoonlijk, Overig, Bewaard en Declareren:
    dezelfde rustige lijstvorm als Bewaard in de Minimal-skin — geen kaartvlak,
    geen kader en geen lijnenspel, maar dunne haarlijnen tussen de items.
@@ -3607,5 +3619,16 @@ button.menubalk-tab {
   border-bottom:1px solid var(--atelier-line);
 }
 .atelier:not(.gskin-minimal) .gskin2-context-inhoud .gskin2-overig > section + section {margin-top:0}
-.atelier:not(.gskin-minimal) .gskin2-context-inhoud .gskin2-overig section > .gskin2-uitklapper.gskin2-mailkaart:last-of-type {border-bottom:0}
-.atelier:not(.gskin-minimal) .gskin2-context-inhoud .gskin2-overig section:last-of-type > .gskin2-uitklapper.gskin2-mailkaart:last-of-type {border-bottom:1px solid var(--atelier-line)}
+.atelier:not(.gskin-minimal) .gskin2-context-inhoud .gskin2-overig section > .gskin2-uitklapper.gskin2-mailkaart:last-child {border-bottom:0}
+.atelier:not(.gskin-minimal) .gskin2-context-inhoud .gskin2-overig section:last-of-type > .gskin2-uitklapper.gskin2-mailkaart:last-child {border-bottom:1px solid var(--atelier-line)}
+/* Bewaard: maandkoppen net als de categoriekoppen bij Overig, met een
+   haarlijn boven en onder en zonder dubbele lijn tussen de maanden. */
+.atelier:not(.gskin-minimal) .gskin2-context-inhoud .gskin2-bewaard section > h2 {
+  margin:0;
+  padding:8px 0;
+  border-top:1px solid var(--atelier-line);
+  border-bottom:1px solid var(--atelier-line);
+}
+.atelier:not(.gskin-minimal) .gskin2-context-inhoud .gskin2-bewaard > section + section {margin-top:0}
+.atelier:not(.gskin-minimal) .gskin2-context-inhoud .gskin2-bewaard section > .gskin2-uitklapper.gskin2-mailkaart:last-child {border-bottom:0}
+.atelier:not(.gskin-minimal) .gskin2-context-inhoud .gskin2-bewaard section:last-of-type > .gskin2-uitklapper.gskin2-mailkaart:last-child {border-bottom:1px solid var(--atelier-line)}
