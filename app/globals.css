@@ -3679,25 +3679,54 @@ button.menubalk-tab {
 @container (max-width:320px) {
   .atelier:not(.gskin-minimal) .gskin2-context-inhoud :is(.gskin-x-persoonlijk,.gskin2-overig,.gskin2-bewaard) .gskin2-uitklapper.gskin2-mailkaart {--mail-preview-breedte:52px}
 }
-/* Overig: categoriekoppen met een haarlijn boven en onder, net als Minimal;
-   het laatste item van een categorie krijgt geen extra lijn. */
-.atelier:not(.gskin-minimal) .gskin2-context-inhoud .gskin2-overig section > h2 {
+/* Overig, Bewaard en Declareren: categorie- en maandkoppen als redactionele
+   hoofdstukmarkering. De kop staat in cursieve serif met een korte lavendel-
+   streep ervoor en een doorlopende haarlijn erna; de items eronder blijven de
+   rustige sans-serif lijstregels. */
+.atelier:not(.gskin-minimal) .gskin2-context-inhoud :is(.gskin2-overig,.gskin2-bewaard) section > h2 {
+  display:flex;
+  align-items:center;
+  gap:10px;
   margin:0;
-  padding:8px 0;
-  border-top:1px solid var(--atelier-line);
-  border-bottom:1px solid var(--atelier-line);
+  padding:15px 0 10px;
+  border:0;
+  color:var(--atelier-accent);
+  font:italic 400 21px/1.15 Georgia,serif;
+  letter-spacing:-.035em;
 }
-.atelier:not(.gskin-minimal) .gskin2-context-inhoud .gskin2-overig > section + section {margin-top:0}
-.atelier:not(.gskin-minimal) .gskin2-context-inhoud .gskin2-overig section > .gskin2-uitklapper.gskin2-mailkaart:last-child {border-bottom:0}
-.atelier:not(.gskin-minimal) .gskin2-context-inhoud .gskin2-overig section:last-of-type > .gskin2-uitklapper.gskin2-mailkaart:last-child {border-bottom:1px solid var(--atelier-line)}
-/* Bewaard: maandkoppen net als de categoriekoppen bij Overig, met een
-   haarlijn boven en onder en zonder dubbele lijn tussen de maanden. */
-.atelier:not(.gskin-minimal) .gskin2-context-inhoud .gskin2-bewaard section > h2 {
-  margin:0;
-  padding:8px 0;
-  border-top:1px solid var(--atelier-line);
-  border-bottom:1px solid var(--atelier-line);
+.atelier:not(.gskin-minimal) .gskin2-context-inhoud :is(.gskin2-overig,.gskin2-bewaard) section > h2::before {
+  content:"";
+  flex:none;
+  width:16px;
+  height:1px;
+  border-radius:999px;
+  background:currentColor;
+  opacity:.58;
 }
-.atelier:not(.gskin-minimal) .gskin2-context-inhoud .gskin2-bewaard > section + section {margin-top:0}
-.atelier:not(.gskin-minimal) .gskin2-context-inhoud .gskin2-bewaard section > .gskin2-uitklapper.gskin2-mailkaart:last-child {border-bottom:0}
-.atelier:not(.gskin-minimal) .gskin2-context-inhoud .gskin2-bewaard section:last-of-type > .gskin2-uitklapper.gskin2-mailkaart:last-child {border-bottom:1px solid var(--atelier-line)}
+.atelier:not(.gskin-minimal) .gskin2-context-inhoud :is(.gskin2-overig,.gskin2-bewaard) section > h2::after {
+  content:"";
+  flex:1 1 auto;
+  height:1px;
+  margin-left:2px;
+  background:var(--atelier-line);
+}
+.atelier:not(.gskin-minimal) .gskin2-context-inhoud :is(.gskin2-overig,.gskin2-bewaard) > section + section {margin-top:0}
+/* De haarlijn tussen items en onder het laatste item van de lijst loopt van
+   links naar rechts uit (fade out), net als de vroegere titellijn. */
+.atelier:not(.gskin-minimal) .gskin2-context-inhoud :is(.gskin2-overig,.gskin2-bewaard) .gskin2-uitklapper.gskin2-mailkaart,
+.atelier:not(.gskin-minimal) .gskin2-context-inhoud :is(.gskin2-overig,.gskin2-bewaard) .gskin2-uitklapper.gskin2-mailkaart[data-open="true"] {
+  border-bottom:0;
+}
+.atelier:not(.gskin-minimal) .gskin2-context-inhoud :is(.gskin2-overig,.gskin2-bewaard) .gskin2-uitklapper.gskin2-mailkaart::after {
+  content:"";
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:0;
+  height:1px;
+  background:linear-gradient(90deg,var(--atelier-line),transparent 92%);
+  pointer-events:none;
+}
+.atelier:not(.gskin-minimal) .gskin2-context-inhoud :is(.gskin2-overig,.gskin2-bewaard) section:not(:last-of-type) > .gskin2-uitklapper.gskin2-mailkaart:last-child::after {
+  content:none;
+}
