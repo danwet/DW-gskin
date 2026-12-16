@@ -455,16 +455,10 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
     zetBonForm((current) => current ? { ...current, lines: current.lines.map((regel, i) => i === index ? { ...regel, [veld]: value } : regel) } : current);
 
   const kiesSoort = useCallback((nieuw: "factuur" | "bonnetje") => {
-    if (nieuw === soort || stage === "saving") return;
-    const huidigBestand = file;
-    const heeftScan = stage === "uploading" || stage === "review" || stage === "error";
-    zetSoort(nieuw);
-    if (huidigBestand && heeftScan) {
-      void upload(huidigBestand, nieuw);
-      return;
-    }
+    if (nieuw === soort || (stage !== "idle" && stage !== "error")) return;
     resetRef.current();
-  }, [soort, file, stage, upload]);
+    zetSoort(nieuw);
+  }, [soort, stage]);
   const veegStart = useRef<{ x: number; y: number } | null>(null);
   const onTouchStart = (event: React.TouchEvent) => {
     const doel = event.target as HTMLElement;
@@ -480,6 +474,11 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
     const dx = touch.clientX - start.x;
     const dy = touch.clientY - start.y;
     if (Math.abs(dx) < 48 || Math.abs(dx) <= Math.abs(dy)) return;
+    if (stage === "review" || stage === "saving") {
+      if (dx < 0 && mobileTab === "scan") setMobileTab("gegevens");
+      else if (dx > 0 && mobileTab === "gegevens") setMobileTab("scan");
+      return;
+    }
     if (dx < 0 && soort === "factuur") kiesSoort("bonnetje");
     else if (dx > 0 && soort === "bonnetje") kiesSoort("factuur");
   };
@@ -498,22 +497,24 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
         ? "scan-embedded flex min-h-0 flex-col"
         : `${PAGINA_VAK} flex min-h-0 flex-col max-md:pb-0 ${atelier ? "atelier-scan-pagina" : ""} ${stage === "review" || stage === "saving" ? "" : "max-md:h-[calc(100%-0.5rem)] max-md:overflow-hidden"}`}
     >
-      <div role="tablist" aria-label="Factuur of bonnetje"
-        className="relative mx-auto mb-3 flex w-full max-w-[320px] shrink-0 rounded-full bg-[var(--pil-rust)] p-1">
-        {(["factuur", "bonnetje"] as const).map((tab) => {
-          const actief = soort === tab;
-          return <button key={tab} type="button" role="tab" aria-selected={actief}
-            onClick={() => kiesSoort(tab)}
-            className="relative flex-1 rounded-full px-4 py-1.5 text-[13px] font-medium">
-            {actief ? <motion.span layoutId="scan-soort-pil" aria-hidden
-              className="absolute inset-0 rounded-full bg-[var(--pil-actief)]"
-              transition={{ type: "spring", stiffness: 380, damping: 34, mass: 0.6 }} /> : null}
-            <span className={`relative ${actief ? "text-[var(--pil-actief-ink)]" : "text-[var(--muted)]"}`}>
-              {tab === "factuur" ? "Factuur" : "Bonnetje"}
-            </span>
-          </button>;
-        })}
-      </div>
+      {(stage === "idle" || stage === "error") && (
+        <div role="tablist" aria-label="Factuur of bonnetje"
+          className="relative mx-auto mb-3 flex w-full max-w-[320px] shrink-0 rounded-full bg-[var(--pil-rust)] p-1">
+          {(["factuur", "bonnetje"] as const).map((tab) => {
+            const actief = soort === tab;
+            return <button key={tab} type="button" role="tab" aria-selected={actief}
+              onClick={() => kiesSoort(tab)}
+              className="relative flex-1 rounded-full px-4 py-1.5 text-[13px] font-medium">
+              {actief ? <motion.span layoutId="scan-soort-pil" aria-hidden
+                className="absolute inset-0 rounded-full bg-[var(--pil-actief)]"
+                transition={{ type: "spring", stiffness: 380, damping: 34, mass: 0.6 }} /> : null}
+              <span className={`relative ${actief ? "text-[var(--pil-actief-ink)]" : "text-[var(--muted)]"}`}>
+                {tab === "factuur" ? "Factuur" : "Bonnetje"}
+              </span>
+            </button>;
+          })}
+        </div>
+      )}
       {!atelier && !embedded && <PageTitle eyebrow="Document" title="Document verwerken" plakkend eiland={false} />}
 
       {stage === "idle" || stage === "error" ? (
@@ -547,11 +548,11 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
               </h2>
               <p>
                 <span className="hidden min-[1025px]:inline">PDF, JPG of PNG · één bestand · maximaal 15 MB</span>
-                <span className="md:hidden">PDF of een foto · maximaal 15 MB</span>
+                <span className="md:hidden">{soort === "bonnetje" ? "Foto · maximaal 15 MB" : "PDF of een foto · maximaal 15 MB"}</span>
               </p>
               <div className="atelier-actions atelier-kies-rij">
                 {/* Desktop: één knop die pdf én foto accepteert. */}
-                <button type="button" onClick={() => inputRef.current?.click()} className="primary">
+                <button type="button" onClick={() => inputRef.current?.click()} className={"primary" + (soort === "bonnetje" ? " atelier-kies-bonnetje" : "")}>
                   {soort === "bonnetje" ? "Upload bonnetje" : "Upload factuur"}
                 </button>
                 <button
@@ -660,7 +661,7 @@ export function ScanView({ embedded = false, onClose }: { embedded?: boolean; on
               className="relative flex rounded-full bg-[var(--pil-rust)] p-1 lg:hidden"
             >
               {([
-                { id: "scan", label: "Scan" },
+                { id: "scan", label: "Bron" },
                 { id: "gegevens", label: "Gegevens" },
               ] as const).map((tab) => {
                 const actief = mobileTab === tab.id;

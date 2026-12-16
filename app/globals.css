@@ -2300,6 +2300,7 @@ button.menubalk-tab {
 .atelier-actions.atelier-kies-rij {justify-content:center;gap:8px;margin:14px 0 0}
 /* Desktop: alleen "Upload factuur" in het scanvak; mobiel houdt de fotoknop. */
 @media(min-width:768px) {.atelier-actions .atelier-kies-foto {display:none !important}}
+@media(max-width:767px) {.atelier-kies-rij .atelier-kies-bonnetje {display:none !important}}
 
 /* Rechterkolom zoals de mockup: serif-kop, daglabels met stip, tijd + afspraak. */
 .atelier-rail h2 {margin:0;font:italic normal 29px/1.15 Georgia,serif;letter-spacing:-.061em;color:var(--atelier-accent)}
