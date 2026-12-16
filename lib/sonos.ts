@@ -11,8 +11,11 @@ const tokenData = z.object({ access_token: z.string().min(1), refresh_token: z.s
 const opgeslagenToken = z.object({ toegang: z.string(), vernieuwing: z.string(), tot: z.number() });
 const id = z.string().min(1).max(160);
 export const speakerIds = z.array(id).min(1).max(32).refine(ids => new Set(ids).size === ids.length);
-export type SonosFavoriet = { id: string; naam: string; dienst?: string };
-const favorietSchema = z.object({ id: z.string().min(1).max(36), naam: z.string().min(1).max(100), dienst: z.string().max(100).optional() });
+export type SonosFavoriet = { id: string; naam: string; dienst?: string; afbeelding?: string };
+const favorietSchema = z.object({
+  id: z.string().min(1).max(36), naam: z.string().min(1).max(100),
+  dienst: z.string().max(100).optional(), afbeelding: z.string().max(1200).optional(),
+});
 export const sonosKeuze = z.object({ huis: id, speakers: speakerIds, favorieten: z.array(favorietSchema).max(3).optional() });
 export const sonosActie = z.discriminatedUnion("actie", [
   z.object({ actie: z.literal("groepeer"), keuze: sonosKeuze }),
@@ -28,15 +31,17 @@ const groepenSchema = z.object({ groups: z.array(groepSchema), players: z.array(
 const favorietenSchema = z.object({
   items: z.array(z.object({
     id: z.string().min(1).max(36), name: z.string().max(100),
-    service: z.object({ name: z.string().nullable().optional() }).nullable().optional(),
+    imageUrl: z.string().nullable().optional(), images: z.unknown().optional(),
+    service: z.object({ name: z.string().nullable().optional(), imageUrl: z.string().nullable().optional() }).nullable().optional(),
   })),
 });
 const volumeSchema = z.object({ volume: z.number().min(0).max(100), muted: z.boolean(), fixed: z.boolean().optional() });
 const trackSchema = z.object({
   name: z.string().nullable().optional(),
+  imageUrl: z.string().nullable().optional(), images: z.unknown().optional(),
   durationMillis: z.number().nonnegative().nullable().optional(),
-  artist: z.object({ name: z.string().nullable().optional() }).nullable().optional(),
-  album: z.object({ name: z.string().nullable().optional() }).nullable().optional(),
+  artist: z.object({ name: z.string().nullable().optional(), imageUrl: z.string().nullable().optional() }).nullable().optional(),
+  album: z.object({ name: z.string().nullable().optional(), imageUrl: z.string().nullable().optional() }).nullable().optional(),
 });
 const metadataSchema = z.object({
   streamInfo: z.string().nullable().optional(),
@@ -45,10 +50,44 @@ const metadataSchema = z.object({
   container: z.object({
     name: z.string().nullable().optional(),
     type: z.string().nullable().optional(),
-    service: z.object({ name: z.string().nullable().optional() }).nullable().optional(),
+    imageUrl: z.string().nullable().optional(), images: z.unknown().optional(),
+    service: z.object({ name: z.string().nullable().optional(), imageUrl: z.string().nullable().optional() }).nullable().optional(),
   }).nullable().optional(),
   currentItem: z.object({ track: trackSchema.nullable().optional() }).nullable().optional(),
 });
+
+function schoneAfbeelding(ruw: unknown): string | undefined {
+  if (typeof ruw !== "string") return undefined;
+  const s = ruw.trim();
+  if (!s) return undefined;
+  try {
+    const url = new URL(s);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+    if (url.protocol === "http:") url.protocol = "https:";
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
+function afbeeldingUit(ruw: unknown): string | undefined {
+  if (typeof ruw === "string") return schoneAfbeelding(ruw);
+  if (Array.isArray(ruw)) {
+    for (const item of ruw) {
+      const gevonden = afbeeldingUit(item);
+      if (gevonden) return gevonden;
+    }
+    return undefined;
+  }
+  if (ruw && typeof ruw === "object") {
+    const object = ruw as Record<string, unknown>;
+    for (const sleutel of ["url", "value", "imageUrl", "href"]) {
+      const gevonden = afbeeldingUit(object[sleutel]);
+      if (gevonden) return gevonden;
+    }
+  }
+  return undefined;
+}
 
 function bruikbareStreamInfo(ruw?: string | null): string | undefined {
   let s = ruw?.trim();
@@ -80,13 +119,17 @@ function leesMetadata(metadata: z.infer<typeof metadataSchema> | null) {
   }
   if (!naam && !zender) naam = containerNaam;
   const dienst = container?.service?.name?.trim() || undefined;
+  const trackAfbeelding = afbeeldingUit(track?.imageUrl) ?? afbeeldingUit(track?.images) ??
+    afbeeldingUit(track?.album?.imageUrl) ?? afbeeldingUit(track?.artist?.imageUrl);
+  const containerAfbeelding = afbeeldingUit(container?.imageUrl) ?? afbeeldingUit(container?.images);
+  const dienstAfbeelding = afbeeldingUit(container?.service?.imageUrl);
   const nummer = naam || track?.artist?.name || track?.album?.name ? {
     name: naam,
     durationMillis: track?.durationMillis ?? undefined,
     artist: track?.artist?.name ? { name: track.artist.name } : undefined,
     album: track?.album?.name ? { name: track.album.name } : undefined,
   } : undefined;
-  return { nummer, zender, dienst };
+  return { nummer, zender, dienst, afbeelding: (naam ? trackAfbeelding : undefined) ?? containerAfbeelding, dienstAfbeelding };
 }
 const playbackSchema = z.object({ playbackState: z.string().optional(), positionMillis: z.number().nonnegative().optional() });
 
@@ -235,6 +278,7 @@ async function favorietenVoor(token: string, huis: string): Promise<{ lijst: Son
     if (!parsed.success) return { lijst: [], fout: "Sonos gaf ongeldige favorietgegevens terug." };
     return { lijst: parsed.data.items.map(item => ({
       id: item.id, naam: item.name, dienst: item.service?.name?.trim() || undefined,
+      afbeelding: afbeeldingUit(item.imageUrl) ?? afbeeldingUit(item.images) ?? afbeeldingUit(item.service?.imageUrl),
     })) };
   } catch (fout) {
     return { lijst: [], fout: fout instanceof SonosFout ? fout.message : "Favorieten konden niet worden geladen." };
@@ -263,10 +307,13 @@ export async function sonosStatus(id: string, speakers: boolean, huisQuery?: str
     control(token, pad + "/playback").then(data => playbackSchema.parse(data)),
     control(token, pad + "/playbackMetadata").then(data => metadataSchema.parse(data)).catch(() => null),
   ]);
-  const { nummer, zender, dienst } = leesMetadata(metadata);
+  const { nummer, zender, dienst, afbeelding, dienstAfbeelding } = leesMetadata(metadata);
+  const favorietAfbeelding = zender ? (keuze.favorieten ?? []).find(favoriet =>
+    favoriet.naam.trim().toLowerCase() === zender.trim().toLowerCase())?.afbeelding : undefined;
   return { configured, verbonden: true, speler: { naam: groep.name, ...volume,
     speelt: (afspelen.playbackState ?? groep.playbackState) === "PLAYBACK_STATE_PLAYING",
     positie: afspelen.positionMillis, nummer, zender, dienst,
+    afbeelding: afbeelding ?? favorietAfbeelding ?? dienstAfbeelding,
     favorieten: keuze.favorieten ?? [] } };
 }
 

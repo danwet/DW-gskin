@@ -3256,7 +3256,8 @@ button.menubalk-tab {
 .thuis-sonos {display:flex;flex-direction:column;gap:10px;margin-top:15px;border-top:1px solid var(--atelier-line);padding-top:29px}
 .thuis-label {font-weight:600;font-size:11px;letter-spacing:.12em;color:var(--atelier-accent)}
 .thuis-speler {display:flex;align-items:center;gap:12px}
-.thuis-hoes {width:54px;height:54px;flex:none;border-radius:50%;background:radial-gradient(circle at 50% 50%,#26262d 0 27%,#101016 29% 33%,#1b1b22 35% 100%)}
+.thuis-hoes {width:54px;height:54px;flex:none;border-radius:11px;overflow:hidden;background:radial-gradient(circle at 50% 50%,#26262d 0 27%,#101016 29% 33%,#1b1b22 35% 100%)}
+.thuis-hoes img {display:block;width:100%;height:100%;object-fit:cover}
 .thuis-nummer {display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
 .thuis-nummer strong {font:normal 20px/1.22 Georgia,serif;letter-spacing:-.02em;color:var(--ink);overflow-wrap:anywhere}
 .thuis-nummer small {font-size:12px;color:var(--atelier-muted)}

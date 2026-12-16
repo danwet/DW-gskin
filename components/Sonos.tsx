@@ -3,12 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play, SkipForward, Volume2, VolumeX } from "lucide-react";
 
-type Favoriet = { id: string; naam: string; dienst?: string };
+type Favoriet = { id: string; naam: string; dienst?: string; afbeelding?: string };
 type Keuze = { huis: string; speakers: string[]; favorieten?: Favoriet[] };
 type Huis = { id: string; name?: string; spelers: { id: string; name: string }[] };
 type Speler = {
   naam: string; speelt: boolean; volume: number; muted: boolean; fixed?: boolean; positie?: number;
-  zender?: string; dienst?: string; favorieten?: Favoriet[];
+  zender?: string; dienst?: string; afbeelding?: string; favorieten?: Favoriet[];
   nummer?: { name?: string; artist?: { name: string }; album?: { name: string }; durationMillis?: number };
 };
 type Status = {
@@ -71,7 +71,7 @@ export function SonosInstellingen() {
     if (!keuze) return;
     const huidig = geldigeFavorieten;
     const volgende = aan
-      ? (huidig.some(item => item.id === favoriet.id) || huidig.length >= 3 ? huidig : [...huidig, { id: favoriet.id, naam: favoriet.naam, dienst: favoriet.dienst }])
+      ? (huidig.some(item => item.id === favoriet.id) || huidig.length >= 3 ? huidig : [...huidig, { id: favoriet.id, naam: favoriet.naam, dienst: favoriet.dienst, afbeelding: favoriet.afbeelding }])
       : huidig.filter(item => item.id !== favoriet.id);
     zetKeuze({ ...keuze, favorieten: volgende });
   }
@@ -159,6 +159,17 @@ const tijd = (ms: number) => {
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
 };
 
+function SonosHoes({ src }: { src?: string }) {
+  const [kapot, zetKapot] = useState(false);
+  useEffect(() => zetKapot(false), [src]);
+  return <span className="thuis-hoes" aria-hidden>
+    {src && !kapot ? (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src={src} alt="" referrerPolicy="no-referrer" draggable={false} onError={() => zetKapot(true)} />
+    ) : null}
+  </span>;
+}
+
 export function SonosSpeler() {
   const [status, zetStatus] = useState<Status | undefined>(spelerCache);
   const [melding, zetMelding] = useState("");
@@ -235,7 +246,7 @@ export function SonosSpeler() {
   return <div className="thuis-sonos">
     <small className="thuis-label">SONOS / {speler.naam.toUpperCase()}</small>
     <div className="thuis-speler">
-      <span className="thuis-hoes" aria-hidden />
+      <SonosHoes src={speler.afbeelding} />
       <span className="thuis-nummer">
         <strong>{titel}</strong>
         <small>{ondertitel}</small>
