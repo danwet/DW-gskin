@@ -363,7 +363,7 @@ export function Video({id,titel,kanaal="",datum,bewaaractie}:{id:string;titel:st
   const zetVol = (n: number) => { zetVolume(n); stuur("setVolume", [n]); if (n > 0 && muted) stuur("unMute"); };
   const toggleMute = () => { if (muted) stuur("unMute"); else stuur("mute"); };
   return <div className="space-y-2">
-    {extern ? <p>Video geopend in een apart venster.</p> : <div ref={spelerDoos} className="gskin2-speler">
+    {extern ? <p>Video wordt afgespeeld in een popout.</p> : <div ref={spelerDoos} className="gskin2-speler">
       <div className="aspect-video w-full min-h-[200px] overflow-hidden rounded-lg bg-black">
         {!gestart ? (
           <img src={"https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"} alt="" referrerPolicy="no-referrer"
