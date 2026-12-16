@@ -2981,7 +2981,7 @@ button.menubalk-tab {
   /* OpenUI-post-it-dashboard: gele sticky notes, verschillend geplakt, belangrijkste linksboven. */
   .gskin2-focusdashboard-leeg {margin:0;color:var(--atelier-muted);font-size:14px}
   .gskin2-sticky-houder {width:100%;min-width:0;overflow:visible}
-  .gskin2-sticky-wall {position:relative;display:block;width:100%;min-height:0;padding:0;isolation:isolate;overflow:visible}
+  .gskin2-sticky-wall {position:relative;display:block;width:100%;min-height:0;padding:0;overflow:visible}
   .gskin2-sticky-plek {position:absolute;left:0;top:0;width:var(--noot-breedte,46%);min-width:0;transform-origin:50% 45%;transition:filter .2s ease;--postit:#fff59d;touch-action:none;user-select:none}
   .gskin2-sticky-tint-0 {--postit:#fff59d}
   .gskin2-sticky-tint-1 {--postit:#fff38a}
@@ -3743,7 +3743,11 @@ button.menubalk-tab {
 
 /* Post-it-muur: notities mogen over de rand van het OpenUI-vak vallen. */
 .gskin2-daginhoud:has(.gskin2-sticky-wall) {overflow:visible}
-/* Met de linkerkolom gepind mogen post-its verder over die kolom vallen. */
+/* Post-its mogen over de rechterkolom vallen; met de linkerkolom gepind ook
+   verder over die kolom. */
+.gskin2-columns .gskin2-midden:has(.gskin2-sticky-wall) {
+  clip-path:inset(calc(-1 * var(--gskin2-midden-knip-boven)) -900px 0 -44px);
+}
 .gskin2-columns:not([data-links-weg="true"]) .gskin2-midden:has(.gskin2-sticky-wall) {
-  clip-path:inset(calc(-1 * var(--gskin2-midden-knip-boven)) -360px 0 -520px);
+  clip-path:inset(calc(-1 * var(--gskin2-midden-knip-boven)) -900px 0 -520px);
 }

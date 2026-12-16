@@ -357,7 +357,7 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
           // over die kolom liggen.
           const minX = -nootBreedte * (linksOpen ? 1.35 : 0.65);
           const minY = -nootHoogte * 0.65;
-          x = Math.min(Math.max(x, minX), Math.max(minX, breedte - nootBreedte * 0.35));
+          x = Math.min(Math.max(x, minX), Math.max(minX, breedte + nootBreedte * 0.35));
           y = Math.min(Math.max(y, minY), Math.max(minY, hoogte - nootHoogte * 0.35));
         } else {
           x = Math.min(Math.max(x, rand), Math.max(rand, breedte - nootBreedte - rand));
@@ -405,7 +405,7 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
         e.preventDefault();
         const minX = -nootBreedte * (linksOpen ? 1.35 : 0.65);
         const minY = -nootHoogte * 0.65;
-        const x = Math.min(Math.max(startLinks + dx, minX), Math.max(minX, breedte - nootBreedte * 0.35));
+        const x = Math.min(Math.max(startLinks + dx, minX), Math.max(minX, breedte + nootBreedte * 0.35));
         const y = Math.min(Math.max(startBoven + dy, minY), Math.max(minY, hoogte - nootHoogte * 0.35));
         plek.style.left = `${Math.round(x * 10) / 10}px`;
         plek.style.top = `${Math.round(y * 10) / 10}px`;
