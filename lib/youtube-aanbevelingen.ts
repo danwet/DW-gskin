@@ -4,9 +4,8 @@ import { aanbevolenVideos } from "./youtube";
 import { aanbevelingsQueries, type Kijkprofiel } from "./youtube-leren";
 
 const CACHE_TTL = 4 * 3_600_000;
-// De zoek-API kost 100 quota-eenheden per query. Nieuwe zoekopdrachten doen we
-// daarom hooguit één keer per uur, ook als het kijkprofiel intussen verandert.
-const MIN_INTERVAL = 60 * 60_000;
+// De zoek-API kost 100 quota-eenheden per query. De cache blijft vier uur
+// geldig zolang de zoekopdrachten uit het kijkprofiel niet veranderen.
 const MAX_ITEMS = 50;
 
 const sleutel = (id: string) => "youtube-aanbevelingen:" + id;
@@ -66,7 +65,6 @@ export async function aanbevelingenVoorProfiel(userId: string, token: string, pr
   const nu = Date.now();
   if (cache) {
     const leeftijd = nu - cache.bijgewerkt;
-    if (leeftijd >= 0 && leeftijd < MIN_INTERVAL) return cache.items;
     if (leeftijd >= 0 && leeftijd < CACHE_TTL && zelfdeQueries(cache.queries, queries)) return cache.items;
   }
 

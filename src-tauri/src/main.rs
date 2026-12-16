@@ -443,6 +443,13 @@ impl Desktop {
         };
         let eigen = self.popout_origin.clone();
         if let Some(bestaand) = self.app.get_webview_window("youtube-popout") {
+            // Hergebruik het spelervenster: navigeren is sneller en voorkomt dat
+            // een oud venster blijft hangen terwijl de volgende video start.
+            if bestaand.navigate(url.clone()).is_ok() {
+                SPELER_VERVANGEN.store(false, Ordering::SeqCst);
+                self.configureer_speler(&bestaand, video.ingebed, rect);
+                return StatusCode::NO_CONTENT.into_response();
+            }
             SPELER_VERVANGEN.store(true, Ordering::SeqCst);
             let _ = bestaand.close();
             let mut weg = false;

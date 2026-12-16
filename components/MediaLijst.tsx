@@ -203,7 +203,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
       if (cache) { inhoud.current = cache.items; zet(cache.items); }
     }
     const resterend = cache ? broncacheDuur - (Date.now() - cache.bijgewerkt) : 0;
-    if ((versie === 0 || gewisseld) && cache?.versie === 5 && resterend > 0) {
+    if ((versie === 0 || gewisseld) && cache?.versie === 6 && resterend > 0) {
       schrijfBroncache(sleutel, cache);
       start(false);
       const timer = window.setTimeout(() => ververs(v => v + 1), resterend);
@@ -214,7 +214,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
       if (c.signal.aborted) return;
       inhoud.current = items;
       zet(items);
-      schrijfBroncache(sleutel, { versie: 5, config: "", items, bijgewerkt: Date.now() });
+      schrijfBroncache(sleutel, { versie: 6, config: "", items, bijgewerkt: Date.now() });
     }
     async function laad() {
       start(true);

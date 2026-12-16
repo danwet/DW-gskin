@@ -7,7 +7,7 @@ import { refreshGoogleAccessToken } from "@/lib/google-token";
 import { supabaseReadJson, supabaseWriteJson } from "@/lib/supabase/kv";
 import { abonnementen, mediaVideos } from "@/lib/youtube";
 import { aanbevelingenVoorProfiel } from "@/lib/youtube-aanbevelingen";
-import { leegProfiel, recenteFocus, verdeel, type Kijkmodus, type Kijkprofiel } from "@/lib/youtube-leren";
+import { focusKandidaten, leegProfiel, recenteFocus, verdeel, type Kijkmodus, type Kijkprofiel } from "@/lib/youtube-leren";
 
 const scope="https://www.googleapis.com/auth/youtube.readonly";
 const cookie="gskin_youtube_state";
@@ -87,7 +87,8 @@ export async function GET(req:Request) {
         const id = item.youtube ?? item.link;
         if (id && !uniek.has(id)) uniek.set(id, item);
       }
-      const items = verdeel([...uniek.values()],kijkprofiel,modus);
+      const focus = modus === "focus" ? focusKandidaten([...uniek.values()], kijkprofiel) : [...uniek.values()];
+      const items = verdeel(focus,kijkprofiel,modus);
       const bekend = new Map((kijkprofiel.recent ?? []).map(moment => [moment.videoId, moment]));
       const recent = items.flatMap(item => {
         const tijd = Date.parse(kijkprofiel.gekeken?.[item.youtube ?? ""] ?? "");

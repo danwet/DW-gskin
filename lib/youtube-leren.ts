@@ -111,9 +111,27 @@ const STOP = new Set(
   ("de het een en van voor met dat die dit deze naar bij op om te je jouw jou hij zij ze we wij ons onze " +
     "is zijn was waren wordt worden kan kunnen moet moeten nog al als dan ook maar niet wel wat wie hoe waar " +
     "heeft hebben maakt maken gaan gaat komt komen ziet zien weer meer veel tijdens zonder waarom welke " +
-    "the a an and or of for with that this these those to in on at by is are was were be been being " +
-    "how what why who when where you your my we our it its from new now").split(" "),
+    "hem haar hun jullie mij mijn zichzelf zelf iets niets iemand niemand altijd nooit soms vaak terug verder " +
+    "eigen andere ander weinig groot klein nieuw oud goed slecht " +
+    "the a an and or but if of to in on at by for with from as is are was were be been being have has had " +
+    "do does did doing done will would shall should can could may might must this that these those there " +
+    "they them their theirs then than just also very much many more most some any all each every both few " +
+    "other others such only own same too now new old get gets got getting make makes made making take takes " +
+    "took taken give gives gave given know knows knew known think thinks thought want wants wanted need needs " +
+    "needed feel feels felt look looks looked see sees saw seen come comes came coming go goes went gone going " +
+    "say says said tell tells told ask asks asked use uses used using find finds found keep keeps kept let lets " +
+    "put puts seem seems seemed become becomes became leave leaves left still even back way ways thing things " +
+    "time times day days week weeks year years people person men man women woman life world best better good " +
+    "great real really never always ever often sometimes again once here about after before over under between " +
+    "through during against among around because while without within maybe perhaps " +
+    "dangerous everything powerful question nothing anyone someone everyone something hear heard kind until wish " +
+    "side stay made seen much found then about most didn doesn isn aren wasn weren won wouldn couldn shouldn " +
+    "hasn haven hadn alone").split(" "),
 );
+
+export function isStopterm(term: string): boolean {
+  return STOP.has(term);
+}
 
 /** Woorden uit een titel die iets zeggen over het onderwerp. */
 export function termenVan(titel: string): string[] {
@@ -205,6 +223,37 @@ export function leer(profiel: Kijkprofiel, kijk: Omit<Kijkmoment, "videoId"> & {
 
 type VideoKandidaat = { youtube?: string; titel: string; bron: string; datum: number };
 export type FocusStem = { stem: "like" | "dislike"; titel?: string; kanaal?: string };
+
+const FOCUS_KANAAL_DREMPEL = 0.4;
+const FOCUS_TERM_DREMPEL = 1;
+const FOCUS_FALLBACK_MAX = 60;
+
+/**
+ * Houd voor Focus alleen video's over die aansluiten op kanalen of onderwerpen
+ * waar echt naar gekeken is. Zonder profiel (of bij te weinig matches) valt de
+ * lijst terug op de nieuwste video's, maar begrensd zodat hij hanteerbaar blijft.
+ */
+export function focusKandidaten<T extends VideoKandidaat>(items: T[], profiel: Kijkprofiel | null): T[] {
+  if (!profiel) return items.slice(0, FOCUS_FALLBACK_MAX);
+  const kanalen = profiel.kanalen ?? {};
+  const termen = profiel.termen ?? {};
+  if (!Object.keys(kanalen).length && !Object.keys(termen).length) return items.slice(0, FOCUS_FALLBACK_MAX);
+  const score = (item: T): number => {
+    let punten = 0;
+    const kanaalGewicht = kanalen[kanaalSleutel(item.bron)] ?? 0;
+    if (kanaalGewicht >= FOCUS_KANAAL_DREMPEL) punten += kanaalGewicht * 1.5;
+    for (const term of termenVan(item.titel)) {
+      const gewicht = termen[term] ?? 0;
+      if (gewicht >= FOCUS_TERM_DREMPEL) punten += gewicht;
+    }
+    return punten;
+  };
+  const relevant = items.filter(item => score(item) > 0);
+  if (relevant.length >= 6) return relevant;
+  return [...items]
+    .sort((a, b) => score(b) - score(a) || b.datum - a.datum)
+    .slice(0, FOCUS_FALLBACK_MAX);
+}
 const onderwerpenVan = (titel: string, kanaal: string) => new Set(termenVan(titel).concat(termenVan(kanaal)));
 const kanaalSleutel = (naam: string) => naam.trim().toLowerCase();
 
@@ -274,7 +323,7 @@ export function recenteFocus<T extends VideoKandidaat>(
 export function aanbevelingsQueries(profiel: Kijkprofiel | null): string[] {
   if (!profiel || Math.max(profiel.volledig, profiel.gestart) === 0) return [];
   const termen = Object.entries(profiel.termen)
-    .filter(([term, gewicht]) => term.length >= 4 && gewicht >= 0.6)
+    .filter(([term, gewicht]) => term.length >= 4 && !STOP.has(term) && gewicht >= 0.6)
     .sort((a, b) => b[1] - a[1]);
   const kanalen = Object.entries(profiel.kanalen)
     .filter(([kanaal, gewicht]) => kanaal.length >= 3 && gewicht >= 1.2)

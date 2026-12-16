@@ -35,7 +35,7 @@ export function GET(req: Request) {
   const embed =
     "https://www.youtube-nocookie.com/embed/" + id +
     "?playsinline=1&enablejsapi=1&controls=0&modestbranding=1&rel=0&showinfo=0&iv_load_policy=3&disablekb=1&fs=0" +
-    (startSeconden > 0 ? "&start=" + tijd : "&autoplay=1") +
+    "&autoplay=1" + (startSeconden > 0 ? "&start=" + tijd : "") +
     "&origin=" + encodeURIComponent(origin);
 
   const html =
@@ -104,7 +104,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   var gestart=false,volledig=false,gespeeld=0,speeltSinds=null,tijd=0;
   var gemeld={gespeeld:-1,percentage:-1};
   var duur=0,positie=0,speelt=false,gedempt=false,vol=100,schuift=false,ccAan=false;
-  var bedieningTimer=null,startGesprongen=false,wilSpelen=false,gemeldeStaat=null;
+  var bedieningTimer=null,startGesprongen=false,wilSpelen=true,gemeldeStaat=null;
   var ingebed=INGEBED;
   function nu(){return gespeeld+(speeltSinds!=null?Date.now()-speeltSinds:0);}
   function stopSegment(){if(speeltSinds!=null){gespeeld+=Date.now()-speeltSinds;speeltSinds=null;}}
@@ -315,7 +315,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     } else if(Number.isFinite(info.currentTime)) {
       positie=info.currentTime;
     }
-    if(bericht.event==="onReady"){ pasCCToe(); if(START>0 && !startGesprongen) startVanafFragment(); }
+    if(bericht.event==="onReady"){ pasCCToe(); if(START>0 && !startGesprongen) startVanafFragment(); else if(wilSpelen && !speelt) stuur("playVideo",[]); }
     var s=bericht.event==="onStateChange"?info:info.playerState;
     if(typeof s==="number"){
       if(s!==gemeldeStaat){ gemeldeStaat=s; meldSpelerstatus(s); }

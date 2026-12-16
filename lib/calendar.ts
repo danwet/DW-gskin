@@ -242,6 +242,44 @@ export async function tomorrowCalendarEvents(
   return calendarEventsFor(request, timeZone, dayWindow(timeZone, new Date(), 1));
 }
 
+export type WeekCalendarEvent = CalendarEvent & { datum: string };
+
+/** Alle afspraken van vandaag tot en met zes dagen vooruit, met hun kalenderdag. */
+export async function weekCalendarEvents(
+  request: Request,
+  timeZone: string,
+): Promise<{ events: WeekCalendarEvent[]; error: string | null }> {
+  const access = await accessTokenFor(request);
+  if ("missing" in access) {
+    const needsSignIn = access.missing === "refresh-failed" || access.missing === "no-access-token" || access.missing === "expired-no-refresh";
+    return { events: [], error: needsSignIn ? RECONSENT_ERROR : SIGN_IN_ERROR };
+  }
+  const eerste = dayWindow(timeZone, new Date(), 0);
+  const laatste = dayWindow(timeZone, new Date(), 6);
+  let listed = await listAllEvents(access.token, eerste.start, laatste.end);
+  if (!Array.isArray(listed) && listed.kind === "auth" && access.refresh) {
+    const refreshed = await refreshGoogleAccessToken(access.refresh);
+    if (!refreshed) return { events: [], error: RECONSENT_ERROR };
+    listed = await listAllEvents(refreshed.access_token, eerste.start, laatste.end);
+  }
+  if (!Array.isArray(listed) && listed.kind === "auth") {
+    const scopes = await grantedScopes(access.token);
+    const hasCalendar = scopes?.some((scope) => scope.includes("/auth/calendar")) ?? null;
+    return { events: [], error: explainFailure(listed, hasCalendar) };
+  }
+  if (!Array.isArray(listed)) return { events: [], error: UNAVAILABLE_ERROR };
+  const events: WeekCalendarEvent[] = [];
+  for (let offset = 0; offset < 7; offset++) {
+    const dag = dayWindow(timeZone, new Date(), offset);
+    for (const event of mapGoogleEvents(listed, timeZone, dag.day)) {
+      events.push({ ...event, datum: dag.day });
+    }
+  }
+  events.sort((a, b) => a.datum.localeCompare(b.datum) ||
+    (a.allDay ? -1 : a.hour * 60 + a.minute) - (b.allDay ? -1 : b.hour * 60 + b.minute));
+  return { events, error: null };
+}
+
 async function calendarEventsFor(
   request: Request,
   timeZone: string,

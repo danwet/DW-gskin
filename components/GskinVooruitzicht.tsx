@@ -24,16 +24,19 @@ import { useApp } from "./AppProvider";
 import type { Task } from "@/lib/tasks/types";
 import { dagContext, dagMededelingen, nieuwsItems, dagBriefing } from "@/lib/agent/dagbriefing";
 import { overigeMailgroepen } from "@/lib/agent/overig";
-import { leesKandidaten, momentEpoch, type LeesKandidaat } from "@/lib/agent/lezen";
 import type { Kijkmodus } from "@/lib/youtube-leren";
 import { zetYoutubeLive } from "@/lib/youtube-live";
 
 type NieuwsModus = "persoonlijk" | "x" | "replies" | "dm";
 type DeclarerenModus = "declaraties" | "zorg";
 import {
-  betaalGroepen, datumVooruitzicht, sectieNamen,
+  aandachtspunten, datumVooruitzicht,
   type Aandachtspunt,
 } from "@/lib/agent/vooruitzicht";
+import { focusTabFor } from "@/lib/agent/focus-tab";
+import type { CalendarEvent } from "@/lib/types";
+import { GskinWeekstroom, type WeekstroomItem } from "./GskinWeekstroom";
+import { weekstroomTestitems } from "@/lib/weekstroom-testdata";
 import { modelInvoer, vraagLokaalMetStatus, engines, type Engine, type LokaalAntwoord } from "@/lib/agent/lokaal-vooruitzicht";
 import type { Voorkeurenprofiel } from "@/lib/agent/mail-voorkeur";
 import type { MailAssessment } from "@/lib/agent/types";
@@ -388,7 +391,31 @@ function BriefBubble({ punten, dashboard, klok, account }: {
   </>;
 }
 
-export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, error, verouderd, items, klok }: {
+function voegDagenToe(dag: string, aantal: number): string {
+  const d = new Date(dag + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + aantal);
+  return d.toISOString().slice(0, 10);
+}
+
+function weekDagLabel(dag: string, vandaag: string): string {
+  if (dag === vandaag) return "Vandaag";
+  if (dag === voegDagenToe(vandaag, 1)) return "Morgen";
+  const d = new Date(dag + "T12:00:00Z");
+  return d.toLocaleDateString("nl-NL", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+}
+
+function weekPeriodeLabel(dag: string): string {
+  const a = new Date(dag + "T12:00:00Z");
+  const b = new Date(a.getTime() + 6 * 86_400_000);
+  const fmt = new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "long", timeZone: "UTC" });
+  return a.getUTCMonth() === b.getUTCMonth() && a.getUTCFullYear() === b.getUTCFullYear()
+    ? `${a.getUTCDate()} – ${fmt.format(b)}`
+    : `${fmt.format(a)} – ${fmt.format(b)}`;
+}
+
+const MAX_WEEKSTROOM = 8;
+
+export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, error, verouderd, items, klok, taken = [] }: {
   punten: Aandachtspunt[];
   plan: ReturnType<typeof dagBriefing>;
   dashboard: ReturnType<typeof dagContext>;
@@ -398,72 +425,196 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
   verouderd: boolean;
   items: MailAssessment[];
   klok: number;
+  taken?: Task[];
 }) {
-  const { account } = useApp();
-  // Secties op volgorde van tijd: wat nú het dichtstbij is staat bovenaan.
-  const puntTijd = (punt: Aandachtspunt) => punt.termijn
-    ? Date.parse(punt.termijn)
-    : punt.dringend ? klok : Date.parse(punt.item.receivedAt);
-  const getoond = new Set<string>();
-  const actieSecties = (plan?.secties ?? []).flatMap(sectie => {
-    const groepen = betaalGroepen(sectie.ids.filter(id => !getoond.has(id)), punten, !!profiel?.bundelFacturen)
-      .map(groep => groep.filter(lid => !getoond.has(lid.item.conversationId)))
-      .filter(groep => groep.length);
-    for (const groep of groepen) for (const lid of groep) getoond.add(lid.item.conversationId);
-    if (!groepen.length) return [];
-    const label = groepen.some(groep => groep[0].item.invoice) ? "Te betalen" : sectieNamen[sectie.soort];
-    return [{ key: sectie.soort, label, tijd: Math.min(...groepen.flat().map(puntTijd)), groepen }];
-  });
-  const lezen = leesKandidaten(items, klok);
-  const secties = [
-    ...actieSecties.map(sectie => ({ ...sectie, lezen: [] as LeesKandidaat[] })),
-    ...(lezen.length ? [{
-      key: "lezen",
-      label: "Even lezen",
-      tijd: Math.min(...lezen.map(kandidaat => momentEpoch(kandidaat.moment))),
-      groepen: [] as Aandachtspunt[][],
-      lezen,
-    }] : []),
-  ].sort((a, b) => a.tijd - b.tijd);
-  const acties = secties.length > 0;
-  // Alle kaarten even hoog als de hoogste, voor een rustige raster.
-  const rasterRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const raster = rasterRef.current;
-    if (!raster) return;
-    const pasAan = () => {
-      const kaarten = raster.querySelectorAll<HTMLElement>(".gskin2-klaargezet-items .gskin2-actie");
-      let hoogste = 0;
-      for (const kaart of kaarten) hoogste = Math.max(hoogste, kaart.getBoundingClientRect().height);
-      raster.style.setProperty("--kaart-hoogte", hoogste ? `${Math.round(hoogste)}px` : "auto");
+  const { account, brief } = useApp();
+  const documentvel = useGskinDocumentvel();
+  const [weekAfspraken, zetWeekAfspraken] = useState<{
+    events: (CalendarEvent & { datum: string })[];
+    geladen: boolean;
+    fout: boolean;
+  }>({ events: [], geladen: false, fout: false });
+  const [allesTonen, zetAllesTonen] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const tijdzone = Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Amsterdam";
+    fetch(`/api/calendar/week?timeZone=${encodeURIComponent(tijdzone)}`, { signal: controller.signal, cache: "no-store" })
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (controller.signal.aborted) return;
+        if (Array.isArray(data?.events)) {
+          zetWeekAfspraken({ events: data.events as (CalendarEvent & { datum: string })[], geladen: true, fout: Boolean(data.error) });
+        } else {
+          zetWeekAfspraken({ events: [], geladen: true, fout: true });
+        }
+      })
+      .catch(() => { if (!controller.signal.aborted) zetWeekAfspraken({ events: [], geladen: true, fout: true }); });
+    return () => controller.abort();
+  }, []);
+
+  const testItems = useMemo(() => weekstroomTestitems(dashboard.dag), [dashboard.dag]);
+  const weekItems = useMemo(() => {
+    const maakStap = (punt: Aandachtspunt, fase: "moet" | "mag"): WeekstroomItem => {
+      const item = punt.item;
+      const factuur = item.invoice;
+      const termijn = punt.termijn ?? factuur?.dueDate ?? item.deadline ?? "";
+      const valuta = /^[A-Z]{3}$/.test(factuur?.currency ?? "") ? factuur!.currency! : "EUR";
+      const bedrag = factuur?.amount != null && Number.isFinite(factuur.amount)
+        ? factuur.amount.toLocaleString("nl-NL", { style: "currency", currency: valuta })
+        : "";
+      const soort = factuur ? "Factuur" : punt.soort === "beantwoorden" ? "E-mail" : punt.soort === "betalen" ? "Betaling" : "Actie";
+      const detail = factuur
+        ? [factuur.supplier || item.from, factuur.invoiceNumber ? "Factuur " + factuur.invoiceNumber : ""].filter(Boolean).join(" · ")
+        : item.from;
+      return {
+        sleutel: `mail:${item.conversationId}`,
+        fase,
+        soort,
+        icoon: factuur ? "factuur" : punt.soort === "beantwoorden" ? "mail" : "taak",
+        titel: atelierActietitel(item),
+        detail,
+        bedrag,
+        termijn: termijn ? deadlineLabel(termijn) : fase === "moet" ? "Nu" : "Deze week",
+        dringend: fase === "moet",
+        test: false,
+        koppelbaar: true,
+      };
     };
-    pasAan();
-    const observer = new ResizeObserver(pasAan);
-    raster.querySelectorAll(".gskin2-klaargezet-items").forEach(el => observer.observe(el));
-    window.addEventListener("resize", pasAan);
-    return () => { observer.disconnect(); window.removeEventListener("resize", pasAan); };
-  }, [secties, plan]);
+    const eindDag = voegDagenToe(dashboard.dag, 6);
+    const dagVan = (waarde?: string) => {
+      if (!waarde) return "";
+      const tijd = Date.parse(waarde);
+      if (!Number.isFinite(tijd)) return "";
+      return new Date(tijd).toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
+    };
+    const datumVanPunt = (punt: Aandachtspunt) => punt.termijn ?? punt.item.invoice?.dueDate ?? punt.item.deadline ?? "";
+    const allePunten = aandachtspunten(items, klok, profiel);
+    const zichtbaar = new Set(punten.map(punt => punt.item.conversationId));
+    const magPunten = allePunten.filter(punt => {
+      if (punt.dringend || zichtbaar.has(punt.item.conversationId) || focusTabFor(punt.item, klok) !== "later") return false;
+      const dag = dagVan(datumVanPunt(punt));
+      return Boolean(dag && dag >= dashboard.dag && dag <= eindDag);
+    });
+    const moet = [
+      ...punten.filter(punt => {
+        const dag = dagVan(datumVanPunt(punt));
+        return !dag || dag <= eindDag;
+      }).map(punt => maakStap(punt, "moet")),
+      ...testItems.filter(item => item.fase === "moet"),
+    ];
+    const mag = [
+      ...magPunten.slice(0, 4).map(punt => maakStap(punt, "mag")),
+      ...testItems.filter(item => item.fase === "mag"),
+    ];
+    const week: { sort: number; item: WeekstroomItem }[] = [];
+    for (const taak of taken) {
+      if (taak.completed || !taak.dueDate || taak.dueDate < dashboard.dag || taak.dueDate > eindDag) continue;
+      const tijd = taak.dueTime ?? "23:59";
+      week.push({
+        sort: Date.parse(`${taak.dueDate}T${tijd}:00`) || 0,
+        item: {
+          sleutel: `taak:${taak.id}`,
+          fase: "week",
+          soort: "Taak",
+          icoon: "taak",
+          titel: taak.title,
+          detail: taak.listName && taak.listName !== "Mijn taken" ? taak.listName : "",
+          bedrag: "",
+          termijn: `${weekDagLabel(taak.dueDate, dashboard.dag)}${taak.dueTime ? " · " + taak.dueTime : ""}`,
+          dringend: false,
+          test: false,
+          koppelbaar: false,
+        },
+      });
+    }
+    const agenda = weekAfspraken.geladen && !weekAfspraken.fout && weekAfspraken.events.length
+      ? weekAfspraken.events
+      : [
+          ...brief.events.map(event => ({ ...event, datum: dashboard.dag })),
+          ...(brief.tomorrowEvents ?? []).map(event => ({ ...event, datum: voegDagenToe(dashboard.dag, 1) })),
+        ];
+    for (const event of agenda) {
+      if (event.datum < dashboard.dag || event.datum > eindDag) continue;
+      const tijd = event.allDay ? "" : `${String(event.hour).padStart(2, "0")}:${String(event.minute).padStart(2, "0")}`;
+      week.push({
+        sort: Date.parse(`${event.datum}T${tijd || "00:00"}:00`) || 0,
+        item: {
+          sleutel: `agenda:${event.id}:${event.datum}`,
+          fase: "week",
+          soort: "Afspraak",
+          icoon: "agenda",
+          titel: event.title,
+          detail: event.location || event.detail || "",
+          bedrag: "",
+          termijn: `${weekDagLabel(event.datum, dashboard.dag)}${tijd ? " · " + tijd : ""}`,
+          dringend: false,
+          test: false,
+          koppelbaar: false,
+        },
+      });
+    }
+    for (const item of testItems.filter(item => item.fase === "week")) {
+      const tijd = item.datum ? Date.parse(`${item.datum}T10:00:00`) : Number.MAX_SAFE_INTEGER;
+      week.push({ sort: Number.isFinite(tijd) ? tijd : Number.MAX_SAFE_INTEGER, item });
+    }
+    week.sort((a, b) => a.sort - b.sort);
+    return [...moet, ...mag, ...week.map(entry => entry.item)];
+  }, [punten, items, profiel, klok, taken, dashboard.dag, weekAfspraken, testItems, brief.events, brief.tomorrowEvents]);
+
+  function openWeekstroom(sleutel: string, event: React.MouseEvent<HTMLElement>) {
+    if (!documentvel) return;
+    if (sleutel.startsWith("test:")) {
+      const test = testItems.find(item => item.sleutel === sleutel);
+      if (!test) return;
+      documentvel.open(event, {
+        sleutel: `weekstroom:${sleutel}`,
+        titel: test.titel,
+        inhoud: <div className="gskin2-weekstroom-testdetail">
+          <small>Fictief testitem</small>
+          <h3>{test.titel}</h3>
+          <p>{test.detail}</p>
+          {test.bedrag && <strong>{test.bedrag}</strong>}
+          <p>{test.termijn}</p>
+          <p>Dit is een tijdelijk testitem voor het ontwerpen van de weekstroom.</p>
+        </div>,
+      });
+      return;
+    }
+    if (sleutel.startsWith("mail:")) {
+      const id = sleutel.slice(5);
+      const item = items.find(mail => mail.conversationId === id);
+      if (!item) return;
+      documentvel.open(event, {
+        sleutel: `klaargezet:${id}`,
+        titel: atelierActietitel(item),
+        inhoud: <GskinMailDocument item={item} />,
+      });
+    }
+  }
+
+  const heeftWeek = weekItems.length > 0;
+  const zichtbareWeek = allesTonen ? weekItems : weekItems.slice(0, MAX_WEEKSTROOM);
+  const verborgen = weekItems.length - zichtbareWeek.length;
   return <>
     {loading && !plan ? <p role="status">Vooruitblik laden…</p> : error ? (
       <p role="status">De inbox is niet beschikbaar. Daardoor kan Gskin geen actuele vooruitblik tonen.</p>
     ) : <>
       {verouderd && <p role="status" className="gskin2-melding">De laatste mailgegevens zijn mogelijk verouderd.</p>}
       {account?.email && <BriefBubble key={account.email} account={account.email} dashboard={dashboard} punten={punten} klok={klok} />}
-      {acties && (
+      {heeftWeek && <div className="gskin2-weekstroom-kop">
         <h2 className="gskin2-klaargezet">Klaar<span className="gskin2-klaargezet-woord">gezet.</span></h2>
-      )}
-      <Context.Provider value={punten}>
-        <div ref={rasterRef} className={"gskin2-klaargezet-raster" + (secties.length === 1 ? " gskin2-klaargezet-raster--enkel" : "")}>
-          {secties.map(sectie => <section key={sectie.key} className="gskin2-klaargezet-sectie">
-            <h3 className="gskin2-sectiekop">{sectie.label}</h3>
-            <div className="gskin2-klaargezet-items">
-              {sectie.lezen.length
-                ? sectie.lezen.map(({ item }) => <Uitklapper key={item.conversationId} item={item}/>)
-                : sectie.groepen.map(groep => <Actiegroep key={groep[0].item.conversationId} groep={groep}/>)}
-            </div>
-          </section>)}
-        </div>
-      </Context.Provider>
+        <span className="gskin2-weekstroom-periode">{weekPeriodeLabel(dashboard.dag)}</span>
+      </div>}
+      {heeftWeek
+        ? <>
+            <GskinWeekstroom items={zichtbareWeek} onOpen={openWeekstroom} />
+            {weekItems.length > MAX_WEEKSTROOM && <button type="button" className="gskin2-weekstroom-meer"
+              onClick={() => zetAllesTonen(vorig => !vorig)}>
+              {allesTonen ? "Minder tonen" : `Nog ${verborgen} ${verborgen === 1 ? "item" : "items"} deze week`}
+            </button>}
+          </>
+        : <p className="gskin2-weekstroom-leeg">Geen open acties voor deze week.</p>}
     </>}
   </>;
 }
@@ -797,7 +948,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
       .then(r => (r.ok ? r.json() : null))
       .then(data => {
         if (c.signal.aborted || !Array.isArray(data)) return;
-        schrijfBroncache(sleutel, { versie: 5, config: "", items: data as Artikel[], bijgewerkt: Date.now() });
+        schrijfBroncache(sleutel, { versie: 6, config: "", items: data as Artikel[], bijgewerkt: Date.now() });
       })
       .catch(() => undefined);
     return () => c.abort();
