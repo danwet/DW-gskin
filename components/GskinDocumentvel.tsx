@@ -157,7 +157,7 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
     const dialoogOpen = () => window.document.querySelector("dialog[open], [role=dialog][data-state=open]");
     function escape(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.defaultPrevented || dialoogOpen() ||
-          element?.querySelector("[data-gskin-lokaal-popup]")) return;
+          element?.querySelector("[data-gskin-lokaal-popup]") || window.document.querySelector("[data-gskin-lokaal-popup]")) return;
       event.preventDefault();
       sluit(true);
     }
@@ -165,7 +165,7 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
       const doel = event.target;
       if (document?.klikSluit === false || !(doel instanceof Element) || !element?.contains(doel) ||
           dialoogOpen() ||
-          doel.closest("button,a,input,textarea,select,label,summary,[role=button],[contenteditable=true],[data-gskin-lokaal-popup]")) return;
+          doel.closest("button,a,input,textarea,select,label,summary,video,audio,[role=button],[contenteditable=true],[data-gskin-lokaal-popup]")) return;
       sluit(false);
     }
     window.addEventListener("keydown", escape, true);

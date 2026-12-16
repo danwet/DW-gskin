@@ -16,9 +16,10 @@ export function useXAfbeeldingVergroten() {
 /** Lokale vergroting bovenop de preview (geen extra OpenUI-document). */
 export function XAfbeeldingProvider({ children }: { children: ReactNode }) {
   const [actief, zetActief] = useState<{ media: XMedia; tweet: XPost } | null>(null);
+  const [uitgezoomd, zetUitgezoomd] = useState(false);
   const sluitKnop = useRef<HTMLButtonElement | null>(null);
-  const sluit = useCallback(() => zetActief(null), []);
-  const vergroot = useCallback<VergrootAfbeelding>((media, tweet) => zetActief({ media, tweet }), []);
+  const sluit = useCallback(() => { zetActief(null); zetUitgezoomd(false); }, []);
+  const vergroot = useCallback<VergrootAfbeelding>((media, tweet) => { zetUitgezoomd(false); zetActief({ media, tweet }); }, []);
 
   useEffect(() => {
     if (!actief) return;
@@ -38,9 +39,8 @@ export function XAfbeeldingProvider({ children }: { children: ReactNode }) {
         ? actief.media.previewImageUrl ?? actief.media.url
         : actief.media.url ?? actief.media.previewImageUrl)
     : null;
-  const doel = typeof document !== "undefined" ? document.querySelector<HTMLElement>(".gskin2-documentvel") : null;
   const overlay = actief && src ? <div
-    className={`gskin-x-afbeelding-overlay${doel ? "" : " is-vast"}`}
+    className="gskin-x-afbeelding-overlay"
     data-gskin-lokaal-popup=""
     role="dialog"
     aria-modal="true"
@@ -52,12 +52,13 @@ export function XAfbeeldingProvider({ children }: { children: ReactNode }) {
       <X size={17} aria-hidden />
     </button>
     {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img className="gskin-x-afbeelding-groot" src={src} alt={actief.media.altText || "Afbeelding in tweet"}
-      referrerPolicy="no-referrer" onClick={event => event.stopPropagation()} />
+    <img className={`gskin-x-afbeelding-groot${uitgezoomd ? " is-zoom" : ""}`} src={src} alt={actief.media.altText || "Afbeelding in tweet"}
+      referrerPolicy="no-referrer" title={uitgezoomd ? "Klik om in te passen" : "Klik om te vergroten"}
+      onClick={event => { event.stopPropagation(); zetUitgezoomd(huidig => !huidig); }} />
   </div> : null;
 
   return <XAfbeeldingContext.Provider value={vergroot}>
     {children}
-    {overlay && (doel ? createPortal(overlay, doel) : overlay)}
+    {overlay && (typeof document !== "undefined" ? createPortal(overlay, document.body) : overlay)}
   </XAfbeeldingContext.Provider>;
 }

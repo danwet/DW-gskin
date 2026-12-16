@@ -3570,11 +3570,11 @@ button.menubalk-tab {
 /* Afbeelding vergroten als lokale popup bovenop de tweetpreview */
 .gskin-x-media-item.is-foto[role="button"],.gskin-x-media-item.is-poster[role="button"] {cursor:zoom-in}
 .gskin-x-media-item.is-foto[role="button"]:focus-visible,.gskin-x-media-item.is-poster[role="button"]:focus-visible {outline:2px solid var(--blue);outline-offset:2px}
-.gskin-x-afbeelding-overlay {position:absolute;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:16px;border-radius:inherit;background:rgb(12 14 25 / 60%);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
-.gskin-x-afbeelding-overlay.is-vast {position:fixed}
-.gskin-x-afbeelding-groot {display:block;max-width:100%;max-height:100%;min-width:0;min-height:0;width:auto;height:auto;object-fit:contain;border-radius:10px;background:#111;box-shadow:0 18px 48px rgb(0 0 0 / 45%),0 2px 8px rgb(0 0 0 / 35%)}
-.gskin-x-afbeelding-sluit {position:absolute;top:10px;right:10px;z-index:1;display:grid;place-items:center;width:30px;height:30px;padding:0;border:0;border-radius:50%;background:rgba(20,21,28,.72);color:#fff;cursor:pointer;box-shadow:0 4px 14px rgb(0 0 0 / 30%)}
-.gskin-x-afbeelding-sluit:hover {background:rgba(20,21,28,.9)}
+.gskin-x-afbeelding-overlay {position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;padding:clamp(14px,3vw,40px);overflow:auto;background:rgb(6 7 12 / 92%);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.gskin-x-afbeelding-groot {display:block;flex:none;margin:auto;max-width:100%;max-height:100%;min-width:0;min-height:0;width:auto;height:auto;object-fit:contain;border-radius:10px;background:#111;box-shadow:0 18px 48px rgb(0 0 0 / 45%),0 2px 8px rgb(0 0 0 / 35%);cursor:zoom-in;-webkit-user-select:none;user-select:none}
+.gskin-x-afbeelding-groot.is-zoom {max-width:none;max-height:none;width:auto;height:auto;cursor:zoom-out}
+.gskin-x-afbeelding-sluit {position:fixed;top:16px;right:16px;z-index:1;display:grid;place-items:center;width:36px;height:36px;padding:0;border:0;border-radius:50%;background:rgba(30,32,42,.84);color:#fff;cursor:pointer;box-shadow:0 4px 14px rgb(0 0 0 / 35%);transition:background .15s}
+.gskin-x-afbeelding-sluit:hover {background:rgba(30,32,42,.98)}
 
 .gskin-x-actie-open {text-decoration:none}
 .gskin-x-preview-acties .gskin-x-acties-wrap {padding:0}

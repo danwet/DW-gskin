@@ -114,25 +114,62 @@ export async function haalRetweetOrigineel(wrapperId: string): Promise<XPost | n
  * Vervangt video-thumbnails (Socialit levert bij video's alleen de jpg-URL)
  * door de echte mp4-URL uit X's publieke tweet-result. Geen API-kosten.
  */
+function videoMediaOnvolledig(media: XPost["media"]) {
+  return media.some(item =>
+    (item.type === "video" || item.type === "animated_gif") &&
+    (!isXVideoUrl(item.url) || !item.previewImageUrl));
+}
+
+function vulVideoMediaAan(media: XPost["media"], bron: XPost["media"]): XPost["media"] {
+  if (!media.length || !bron.length) return media;
+  const videos = bron.filter(item => item.type === "video" || item.type === "animated_gif");
+  let teller = 0;
+  return media.map(item => {
+    if ((item.type !== "video" && item.type !== "animated_gif") || (isXVideoUrl(item.url) && item.previewImageUrl)) return item;
+    const alternatief = videos[teller++] ?? bron.find(kandidaat => kandidaat.type === item.type);
+    if (!alternatief) return item;
+    return {
+      ...item,
+      url: isXVideoUrl(item.url) ? item.url : alternatief.url ?? item.url,
+      previewImageUrl: item.previewImageUrl ?? alternatief.previewImageUrl ?? null,
+      width: item.width ?? alternatief.width,
+      height: item.height ?? alternatief.height,
+      durationMs: item.durationMs ?? alternatief.durationMs,
+      mediaKey: item.mediaKey ?? alternatief.mediaKey,
+      altText: item.altText ?? alternatief.altText,
+    };
+  });
+}
+
 export async function verrijkXVideos(posts: XPost[]): Promise<XPost[]> {
   if (!posts.length) return posts;
-  const nodig = posts.filter(post => post.media.some(media =>
-    (media.type === "video" || media.type === "animated_gif") && !isXVideoUrl(media.url))).slice(0, 12);
+  const nodig = posts.filter(post =>
+    videoMediaOnvolledig(post.media) ||
+    Boolean(post.retweetedTweet && videoMediaOnvolledig(post.retweetedTweet.media))).slice(0, 12);
   if (!nodig.length) return posts;
   const vervangen = new Map<string, XPost["media"]>();
   let volgende = 0;
   async function werk() {
     while (volgende < nodig.length) {
       const post = nodig[volgende++];
-      const resultaat = await haalTweetResult(post.id);
-      const speelbaar = resultaat?.media.some(media =>
+      let resultaat = await haalTweetResult(post.retweetedTweet?.id ?? post.id);
+      if (!resultaat && post.retweetedTweet) resultaat = await haalTweetResult(post.id);
+      const bruikbaar = resultaat?.media.some(media =>
         (media.type === "video" || media.type === "animated_gif") && isXVideoUrl(media.url));
-      if (resultaat && speelbaar) vervangen.set(post.id, resultaat.media);
+      if (resultaat && bruikbaar) vervangen.set(post.id, resultaat.media);
     }
   }
   await Promise.all(Array.from({ length: Math.min(4, nodig.length) }, werk));
   if (!vervangen.size) return posts;
-  return posts.map(post => vervangen.has(post.id) ? { ...post, media: vervangen.get(post.id)! } : post);
+  return posts.map(post => {
+    const bron = vervangen.get(post.id);
+    if (!bron) return post;
+    const media = vulVideoMediaAan(post.media, bron);
+    const retweetedTweet = post.retweetedTweet
+      ? { ...post.retweetedTweet, media: vulVideoMediaAan(post.retweetedTweet.media, bron) }
+      : post.retweetedTweet;
+    return retweetedTweet ? { ...post, media, retweetedTweet } : { ...post, media };
+  });
 }
 
 /**
