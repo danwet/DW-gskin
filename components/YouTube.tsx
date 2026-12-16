@@ -596,6 +596,8 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
   useEffect(()=>{
     if(!macApp || !gestart || extern) return;
     let raf=0;
+    let overgangRaf=0;
+    let overgangTimer: number | null = null;
     const stuur=()=>{
       raf=0;
       const el=beeldDoos.current;
@@ -621,21 +623,45 @@ export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaart
         })}).catch(()=>undefined);
     };
     const plan=()=>{ if(!raf) raf=requestAnimationFrame(stuur); };
+    // De linkerkolom schuift met een CSS-transform weg (of terug via peek/open).
+    // Volg die overgang even per frame, zodat de native videolaag meeschuift en
+    // buiten beeld ook echt verborgen wordt.
+    const volgOvergang=()=>{
+      if(overgangTimer!==null) window.clearTimeout(overgangTimer);
+      if(overgangRaf) cancelAnimationFrame(overgangRaf);
+      const tot=performance.now()+340;
+      const stap=()=>{
+        stuur();
+        if(performance.now()<tot) overgangRaf=requestAnimationFrame(stap);
+      };
+      overgangRaf=requestAnimationFrame(stap);
+      overgangTimer=window.setTimeout(()=>{ stuur(); }, 360);
+    };
     stuur();
-    if(!kaartOpen) return ()=>{ if(raf) cancelAnimationFrame(raf); };
+    if(!kaartOpen) return ()=>{
+      if(raf) cancelAnimationFrame(raf);
+      if(overgangRaf) cancelAnimationFrame(overgangRaf);
+      if(overgangTimer!==null) window.clearTimeout(overgangTimer);
+    };
     window.addEventListener("scroll",plan,true);
     window.addEventListener("resize",plan);
     const kijker=new ResizeObserver(plan);
     if(beeldDoos.current) kijker.observe(beeldDoos.current);
+    const kolommen=beeldDoos.current?.closest<HTMLElement>(".gskin2-columns");
+    const mutaties=kolommen ? new MutationObserver(volgOvergang) : null;
+    mutaties?.observe(kolommen!, { attributes: true, attributeFilter: ["data-links-weg", "data-links-peek", "data-links-overgang"] });
     const eerstePlan=window.setTimeout(plan,80);
     const tweedePlan=window.setTimeout(plan,260);
     return ()=>{
       window.removeEventListener("scroll",plan,true);
       window.removeEventListener("resize",plan);
       kijker.disconnect();
+      mutaties?.disconnect();
       window.clearTimeout(eerstePlan);
       window.clearTimeout(tweedePlan);
+      if(overgangTimer!==null) window.clearTimeout(overgangTimer);
       if(raf) cancelAnimationFrame(raf);
+      if(overgangRaf) cancelAnimationFrame(overgangRaf);
     };
   },[macApp,gestart,extern,kaartOpen,id]);
   return <div className="space-y-2">
