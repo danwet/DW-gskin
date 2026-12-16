@@ -1,3 +1,5 @@
+import type { NotitieFont } from "./notitie-fonts";
+
 import type { InvoiceData } from "./epc";
 
 export type RawMessage = {
@@ -132,6 +134,10 @@ export type Settings = {
   hueLampIds: number[];
   /** Sonos-kamer waarmee de Thuis-bediening praat. */
   sonosKamer: string;
+  /** Gekozen lettertype voor de post-it-notities. */
+  notitieFont: NotitieFont;
+  /** Tekstgrootte op de post-it-notities in procenten (80–150). */
+  notitieTekstgrootte: number;
 };
 
 export type WeatherNow = {

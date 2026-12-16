@@ -41,6 +41,98 @@ const EMPTY_META: AgentMeta = {
   runs: [],
 };
 
+const LIGHT_STATUS_KEY = "agent:run-status";
+const LIGHT_HIDDEN_KEY = "agent:hidden-messages";
+const LIGHT_MAINTENANCE_KEY = "agent:maintenance";
+const LIGHT_NOTIFICATIONS_KEY = "agent:notifications";
+
+export type AgentRunStatus = {
+  lastRunAt: string | null;
+  lastSuccessfulRunAt: string | null;
+  lastError: string | null;
+};
+
+function statusFromMeta(meta: Pick<AgentMeta, "lastRunAt" | "lastSuccessfulRunAt" | "lastError">): AgentRunStatus {
+  return {
+    lastRunAt: typeof meta.lastRunAt === "string" ? meta.lastRunAt : null,
+    lastSuccessfulRunAt: typeof meta.lastSuccessfulRunAt === "string" ? meta.lastSuccessfulRunAt : null,
+    lastError: typeof meta.lastError === "string" ? meta.lastError : null,
+  };
+}
+
+/** Klein statusdocument, zodat de poll niet de hele 167 KB agent-state leest. */
+export async function readAgentRunStatus(): Promise<AgentRunStatus | null> {
+  if (directoryOverride !== null) {
+    const state = await readStateFromFile();
+    return statusFromMeta(state.meta);
+  }
+  const doc = await supabaseReadJson("dw_user_state", "user_id", LIGHT_STATUS_KEY).catch(() => ({ ok: false as const }));
+  if (!doc.ok || !doc.value || typeof doc.value !== "object") return null;
+  const raw = doc.value as Partial<AgentRunStatus>;
+  return {
+    lastRunAt: typeof raw.lastRunAt === "string" ? raw.lastRunAt : null,
+    lastSuccessfulRunAt: typeof raw.lastSuccessfulRunAt === "string" ? raw.lastSuccessfulRunAt : null,
+    lastError: typeof raw.lastError === "string" ? raw.lastError : null,
+  };
+}
+
+export async function writeAgentRunStatus(meta: AgentRunStatus): Promise<void> {
+  if (directoryOverride !== null) return;
+  await supabaseWriteJson("dw_user_state", "user_id", LIGHT_STATUS_KEY, statusFromMeta(meta));
+}
+
+/** Stempelt de starttijd licht, zonder de volledige 167 KB state te lezen/schrijven. */
+export async function markAgentRunStarted(at: string): Promise<void> {
+  if (directoryOverride !== null) {
+    await updateMeta({ lastRunAt: at });
+    return;
+  }
+  const current = await readAgentRunStatus().catch(() => null);
+  await writeAgentRunStatus({
+    lastRunAt: at,
+    lastSuccessfulRunAt: current?.lastSuccessfulRunAt ?? null,
+    lastError: current?.lastError ?? null,
+  });
+}
+
+/** Verborgen bericht-id's horen niet in de 167 KB state thuis; dit is één kleine rij. */
+export async function readHiddenMessageIds(): Promise<string[]> {
+  if (directoryOverride !== null) {
+    const state = await readStateFromFile();
+    return state.meta.hiddenMessageIds ?? [];
+  }
+  const doc = await supabaseReadJson("dw_user_state", "user_id", LIGHT_HIDDEN_KEY).catch(() => ({ ok: false as const }));
+  if (doc.ok && Array.isArray(doc.value)) {
+    return doc.value.filter((id): id is string => typeof id === "string");
+  }
+  // Migratiepad: bestaande verborgen ids staan nog in de volledige state.
+  const meta = await readMeta();
+  const ids = meta.hiddenMessageIds ?? [];
+  await writeHiddenMessageIds(ids).catch(() => undefined);
+  return ids;
+}
+
+export async function writeHiddenMessageIds(ids: string[]): Promise<void> {
+  if (directoryOverride !== null) return;
+  await supabaseWriteJson("dw_user_state", "user_id", LIGHT_HIDDEN_KEY, ids.slice(-500));
+}
+
+/** Zware onderhoudsrondes (reconcile, backfills, heals) hoeven niet elke 15 min. */
+export async function isMaintenanceDue(intervalMs = 60 * 60 * 1000): Promise<boolean> {
+  if (directoryOverride !== null) return true;
+  const doc = await supabaseReadJson("dw_user_state", "user_id", LIGHT_MAINTENANCE_KEY).catch(() => ({ ok: false as const }));
+  const at = doc.ok && doc.value && typeof doc.value === "object"
+    ? (doc.value as { at?: unknown }).at
+    : null;
+  if (typeof at !== "string" || !Number.isFinite(Date.parse(at))) return true;
+  return Date.now() - Date.parse(at) >= intervalMs;
+}
+
+export async function markMaintenanceDone(at = new Date().toISOString()): Promise<void> {
+  if (directoryOverride !== null) return;
+  await supabaseWriteJson("dw_user_state", "user_id", LIGHT_MAINTENANCE_KEY, { at });
+}
+
 let directoryOverride: string | null = null;
 
 export function setAgentStoreDirectoryForTests(dir: string | null) {
@@ -504,13 +596,41 @@ export function removeAssessments(
   });
 }
 
+function verzamelVerwijderd(state: AgentState): { lijst: VerwijderdeMail[]; aangevuld: boolean } {
+  const verwijderd = Object.values(state.verwijderd ?? {});
+  const nu = new Date();
+  const vandaag = incassoKalenderdag(nu);
+  const laatste = state.meta.lastAction;
+  let aangevuld = false;
+  for (const mail of verwijderd) {
+    if (mail.incasso || state.assessments[mail.conversationId]) continue;
+    const oud = laatste?.action === "trash" && laatste.conversationId === mail.conversationId ? laatste.assessment : undefined;
+    // Oudere versies verwijderden de kaart, maar bewaarden de factuurfeiten en
+    // soms het undo-snapshot. Herstel alleen een aantoonbaar geplande incasso.
+    const basis: MailAssessment = oud ?? {
+      conversationId: mail.conversationId, from: mail.from, fromEmail: "", subject: mail.subject,
+      sourceMessageId: "", receivedAt: mail.at, updatedAt: mail.at,
+      classification: "info", nextAction: "", priorityReason: "",
+    };
+    const incasso = maakIncassogegevens(normaliseerIncasso(metFeiten(basis, state.mailFacts?.[mail.conversationId])), mail.at);
+    if (incasso && (incasso.datum >= vandaag || nu.getTime() - Date.parse(incasso.verwerktOp) < 86_400_000)) {
+      mail.incasso = incasso;
+      aangevuld = true;
+    }
+  }
+  return { lijst: verwijderd.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)), aangevuld };
+}
+
 export function readStateOnce(): Promise<{
   assessments: MailAssessment[];
   meta: AgentMeta;
   mailFacts?: Record<string, MailFacts>;
+  verwijderd: VerwijderdeMail[];
 }> {
   return withLock(async () => {
     const state = await readState();
+    const { lijst: verwijderd, aangevuld } = verzamelVerwijderd(state);
+    if (aangevuld) await writeState(state);
     // Same merge as readAssessments: the route that builds the inbox uses this,
     // dus ook de bewaarde feiten erover heen.
     return {
@@ -519,6 +639,7 @@ export function readStateOnce(): Promise<{
       ),
       meta: state.meta,
       mailFacts: state.mailFacts,
+      verwijderd,
     };
   });
 }
@@ -527,29 +648,9 @@ export function readStateOnce(): Promise<{
 export function readDeletedMails(): Promise<VerwijderdeMail[]> {
   return withLock(async () => {
     const state = await readState();
-    const verwijderd = Object.values(state.verwijderd ?? {});
-    const nu = new Date();
-    const vandaag = incassoKalenderdag(nu);
-    const laatste = state.meta.lastAction;
-    let aangevuld = false;
-    for (const mail of verwijderd) {
-      if (mail.incasso || state.assessments[mail.conversationId]) continue;
-      const oud = laatste?.action === "trash" && laatste.conversationId === mail.conversationId ? laatste.assessment : undefined;
-      // Oudere versies verwijderden de kaart, maar bewaarden de factuurfeiten en
-      // soms het undo-snapshot. Herstel alleen een aantoonbaar geplande incasso.
-      const basis: MailAssessment = oud ?? {
-        conversationId: mail.conversationId, from: mail.from, fromEmail: "", subject: mail.subject,
-        sourceMessageId: "", receivedAt: mail.at, updatedAt: mail.at,
-        classification: "info", nextAction: "", priorityReason: "",
-      };
-      const incasso = maakIncassogegevens(normaliseerIncasso(metFeiten(basis, state.mailFacts?.[mail.conversationId])), mail.at);
-      if (incasso && (incasso.datum >= vandaag || nu.getTime() - Date.parse(incasso.verwerktOp) < 86_400_000)) {
-        mail.incasso = incasso;
-        aangevuld = true;
-      }
-    }
+    const { lijst, aangevuld } = verzamelVerwijderd(state);
     if (aangevuld) await writeState(state);
-    return verwijderd.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    return lijst;
   });
 }
 
@@ -853,6 +954,7 @@ export function rememberHiddenMessages(ids: string[]): Promise<void> {
     // Alleen de recente onthouden: ouder dan dit komt toch niet meer binnen.
     state.meta.hiddenMessageIds = [...huidig].slice(-500);
     await writeState(state);
+    await writeHiddenMessageIds(state.meta.hiddenMessageIds).catch(() => undefined);
   });
 }
 
@@ -864,6 +966,7 @@ export function forgetHiddenMessages(ids: string[]): Promise<void> {
     const weg = new Set(ids);
     state.meta.hiddenMessageIds = (state.meta.hiddenMessageIds ?? []).filter((id) => !weg.has(id));
     await writeState(state);
+    await writeHiddenMessageIds(state.meta.hiddenMessageIds).catch(() => undefined);
   });
 }
 
@@ -965,6 +1068,22 @@ export function updateMeta(patch: Partial<AgentMeta>): Promise<void> {
     const state = await readState();
     state.meta = { ...state.meta, ...patch };
     await writeState(state);
+    if (directoryOverride === null && ("lastRunAt" in patch || "lastSuccessfulRunAt" in patch || "lastError" in patch)) {
+      await writeAgentRunStatus(statusFromMeta(state.meta)).catch(() => undefined);
+    }
+  });
+}
+
+/** Werkt meta en het runlog in één keer bij: één state-read en één state-write. */
+export function recordRun(metaPatch: Partial<AgentMeta>, record: RunRecord): Promise<void> {
+  return withLock(async () => {
+    const state = await readState();
+    state.meta = { ...state.meta, ...metaPatch };
+    state.meta.runs = [record, ...(state.meta.runs ?? [])].slice(0, 100);
+    await writeState(state);
+    if (directoryOverride === null) {
+      await writeAgentRunStatus(statusFromMeta(state.meta)).catch(() => undefined);
+    }
   });
 }
 
@@ -1223,30 +1342,46 @@ export function setAssessmentTier(conversationId: string, tier: "moet" | "mag" |
   });
 }
 
-/** Leest de gelezen-status van de notificaties (server-side, per account). */
-export async function readNotificationState(): Promise<{ since: string | null; read: string[] }> {
-  const state = await readState();
-  const stored = state.meta.notifications;
+function parseNotificationState(stored: unknown): { since: string | null; read: string[] } {
+  const raw = (stored && typeof stored === "object" ? stored : {}) as { since?: unknown; read?: unknown };
   return {
-    since: stored?.since ?? null,
-    read: Array.isArray(stored?.read) ? stored.read.slice(-500) : [],
+    since: typeof raw.since === "string" ? raw.since : null,
+    read: Array.isArray(raw.read) ? raw.read.filter((id): id is string => typeof id === "string").slice(-500) : [],
   };
 }
 
+/** Leest de gelezen-status van de notificaties uit de kleine rij, niet uit de 167 KB state. */
+export async function readNotificationState(): Promise<{ since: string | null; read: string[] }> {
+  if (directoryOverride !== null) return parseNotificationState((await readStateFromFile()).meta.notifications);
+  const doc = await supabaseReadJson("dw_user_state", "user_id", LIGHT_NOTIFICATIONS_KEY).catch(() => ({ ok: false as const }));
+  if (doc.ok && doc.value && typeof doc.value === "object") return parseNotificationState(doc.value);
+  // Migratiepad: bestaande stand staat nog in de volledige state.
+  const legacy = parseNotificationState((await readState()).meta.notifications);
+  await supabaseWriteJson("dw_user_state", "user_id", LIGHT_NOTIFICATIONS_KEY, legacy).catch(() => undefined);
+  return legacy;
+}
+
 /** Schrijft de gelezen-status weg, zodat elk apparaat hetzelfde bolletje ziet. */
-export function writeNotificationState(next: {
+export async function writeNotificationState(next: {
   since?: string | null;
   read?: string[];
 }): Promise<void> {
-  return withLock(async () => {
-    const state = await readState();
-    const current = state.meta.notifications ?? { since: null, read: [] };
-    state.meta.notifications = {
-      since: next.since !== undefined ? next.since : current.since,
-      // Bewaar alleen de laatste 500, anders groeit dit voor altijd door.
-      read: (next.read !== undefined ? next.read : current.read).slice(-500),
-    };
-    await writeState(state);
+  if (directoryOverride !== null) {
+    return withLock(async () => {
+      const state = await readState();
+      const current = state.meta.notifications ?? { since: null, read: [] };
+      state.meta.notifications = {
+        since: next.since !== undefined ? next.since : current.since,
+        read: (next.read !== undefined ? next.read : current.read).slice(-500),
+      };
+      await writeState(state);
+    });
+  }
+  const current = await readNotificationState();
+  await supabaseWriteJson("dw_user_state", "user_id", LIGHT_NOTIFICATIONS_KEY, {
+    since: next.since !== undefined ? next.since : current.since,
+    // Bewaar alleen de laatste 500, anders groeit dit voor altijd door.
+    read: (next.read !== undefined ? next.read : current.read).slice(-500),
   });
 }
 

@@ -9,10 +9,12 @@ import { magIncassoArchiveren } from "../agent/incasso";
 import { loadAgentConfig, type ProviderId } from "../agent/config";
 import {
   corrigeerTegenstrijdigheden,
+  isMaintenanceDue,
   markArchivedByAgent,
+  markMaintenanceDone,
   markReplyNeeded,
   readAssessments,
-  readMeta,
+  readHiddenMessageIds,
   setAssessmentTier,
   setUserReplied,
   unarchiveConversation,
@@ -33,10 +35,12 @@ import {
   countUntriaged,
   listStoredMessages,
   getImportState,
+  listThreadEnvelopes,
   listThreadMessages,
   listMessagesWithoutHtml,
   listUntriagedMessages,
   markThreadTriaged,
+  GEEN_HTML,
   setMessageHtml,
   saveMessages,
   startImport,
@@ -120,7 +124,7 @@ export async function importStep(userId: string, refreshToken: string): Promise<
     // Only fetch what we do not have yet: a quiet inbox then costs one call.
     const known = new Set((await listStoredMessages(userId)).map((row) => row.message_id));
     // Wat in de app is afgehandeld mag niet via de inbox terugkomen.
-    const verborgen = new Set((await readMeta()).hiddenMessageIds ?? []);
+    const verborgen = new Set(await readHiddenMessageIds());
     const fresh = page.ids.filter((id) => !known.has(id) && !verborgen.has(id));
 
     const messages: InboundMessage[] = [];
@@ -170,9 +174,13 @@ export async function importStep(userId: string, refreshToken: string): Promise<
     return { ok: false, step: "error", processed: 0, progress: await readProgress(userId), error: page.error };
   }
 
+  const known = new Set((await listStoredMessages(userId)).map((row) => row.message_id));
+  const verborgen = new Set(await readHiddenMessageIds());
+  const fresh = page.ids.filter((id) => !known.has(id) && !verborgen.has(id));
+
   const messages: InboundMessage[] = [];
   let missed = 0;
-  for (const id of page.ids) {
+  for (const id of fresh) {
     let mapped = await fetchGmailMessage(token.access_token, id);
     if (!mapped) {
       await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -195,7 +203,7 @@ export async function importStep(userId: string, refreshToken: string): Promise<
       importedCount: state.importedCount + saved.newMessages,
       totalEstimate,
       importedThreads: state.importedThreads + saved.newThreads,
-      lastError: `page-retry ${missed}/${page.ids.length}`,
+      lastError: `page-retry ${missed}/${fresh.length}`,
     });
     return { ok: true, step: "import", processed: saved.saved, progress: await readProgress(userId) };
   }
@@ -416,7 +424,7 @@ async function importRecentMail(userId: string, refreshToken: string): Promise<n
 
   const known = new Set((await listStoredMessages(userId)).map((row) => row.message_id));
   // Wat je zelf archiveerde komt hier niet opnieuw binnen.
-  const verborgen = new Set((await readMeta()).hiddenMessageIds ?? []);
+  const verborgen = new Set(await readHiddenMessageIds());
   const fresh = page.ids.filter((id) => !known.has(id) && !verborgen.has(id)).slice(0, 8);
   if (fresh.length === 0) return 0;
 
@@ -438,7 +446,7 @@ async function importSentReplies(userId: string, refreshToken: string): Promise<
   const known = new Set((await listStoredMessages(userId)).map((row) => row.message_id));
   // Wat je zelf uit de inbox haalde of wat is opgeruimd, komt hier niet terug:
   // anders staat er elke vijf minuten "2 gelezen" zonder dat er mail is.
-  const verborgen = new Set((await readMeta()).hiddenMessageIds ?? []);
+  const verborgen = new Set(await readHiddenMessageIds());
   const fresh = page.ids.filter((id) => !known.has(id) && !verborgen.has(id)).slice(0, 10);
   if (fresh.length === 0) return 0;
 
@@ -493,24 +501,24 @@ async function applyAnsweredThreads(
   for (const item of recent) {
     let thread;
     try {
-      thread = await listThreadMessages(userId, item.conversationId);
+      thread = await listThreadEnvelopes(userId, item.conversationId);
     } catch {
       continue;
     }
     if (thread.length < 2) continue;
 
     const last = thread[thread.length - 1];
-    const hasOutbound = thread.some((message) => message.fromEmail.trim().toLowerCase() === owner);
+    const hasOutbound = thread.some((message) => (message.from_email ?? "").trim().toLowerCase() === owner);
     if (!hasOutbound) continue;
 
-    if (last.fromEmail.trim().toLowerCase() === owner) {
+    if ((last.from_email ?? "").trim().toLowerCase() === owner) {
       answered.push(item.conversationId);
       continue;
     }
     // De gebruiker archiveerde deze thread zelf ná het laatste bericht: dat is
     // een beslissing, geen "wacht op jou". Niet heropenen en niet in Gmail
     // terugzetten — anders komt de mail elke ronde opnieuw in de inbox.
-    const laatsteAt = Date.parse(last.receivedAt ?? "");
+    const laatsteAt = Date.parse(last.received_at ?? "");
     const afgehandeldAt = Date.parse(item.archivedAt ?? item.handledAt ?? "");
     if (Number.isFinite(laatsteAt) && Number.isFinite(afgehandeldAt) && afgehandeldAt >= laatsteAt) {
       continue;
@@ -561,11 +569,8 @@ async function applyAnsweredThreads(
 /** Vult ontbrekende HTML-inhoud aan, een paar berichten per ronde. */
 async function backfillHtmlBodies(userId: string, refreshToken: string, limit = 3): Promise<number> {
   const ontbreekt = await listMessagesWithoutHtml(userId, limit);
-  // Leg vast wat deze stap doet, zodat een lege kolom niet giswerk oplevert.
-  if (ontbreekt.length === 0) {
-    await updateMeta({ htmlBackfill: { at: new Date().toISOString(), gevonden: 0, gevuld: 0 } }).catch(() => null);
-    return 0;
-  }
+  // Niets te vullen: geen volledige state-read/write elke ronde.
+  if (ontbreekt.length === 0) return 0;
   const token = await refreshGoogleAccessToken(refreshToken);
   if (!token) {
     await updateMeta({ htmlBackfill: { at: new Date().toISOString(), gevonden: ontbreekt.length, gevuld: 0, fout: "geen token" } }).catch(() => null);
@@ -580,6 +585,8 @@ async function backfillHtmlBodies(userId: string, refreshToken: string, limit = 
       continue;
     }
     if (!bericht.bodyHtml) {
+      // Markeer als gecontroleerd: een plaintext-mail hoeft niet elke ronde opnieuw.
+      await setMessageHtml(userId, id, GEEN_HTML).catch(() => null);
       details.push(`${id}: geen html in dit bericht`);
       continue;
     }
@@ -615,15 +622,11 @@ export async function syncStep(
   }
   let imported = 0;
   let error: string | undefined;
+  let triaged = 0;
+  let removed = 0;
+  let autoArchived = 0;
 
-  // Eerst kijken welke threads jij al beantwoord hebt. Dat moet vóór het
-  // opruimen: anders wordt een beantwoorde thread verwijderd (Gmail archiveert
-  // hem bij de eerste stap) in plaats van als afgehandeld te blijven staan.
-  const answered = await applyAnsweredThreads(userId, refreshToken, ownerEmail).catch(() => ({ archived: 0, reopened: 0 }));
-
-  // First bring the store in line with Gmail: mail that was archived or
-  // deleted elsewhere disappears before anything new is imported.
-  const reconcile = await reconcileGmailHistory(userId, refreshToken).catch(() => null);
+  const maintenanceDue = await isMaintenanceDue().catch(() => true);
 
   const morePages = Boolean(state?.pageToken);
   // "done" still needs a look at the newest page: new mail arrives after the
@@ -639,42 +642,64 @@ export async function syncStep(
   const recentImported = await importRecentMail(userId, refreshToken).catch(() => 0);
   imported += recentImported;
   const sentImported = await importSentReplies(userId, refreshToken).catch(() => 0);
-  // Berichten van vóór de HTML-opslag misten hun inhoud; die halen we bij.
-  await backfillHtmlBodies(userId, refreshToken).catch(() => 0);
   imported += sentImported;
 
-  const triage = await triageStep(userId, ownerEmail);
-  if (!triage.ok && !error) error = triage.error;
+  const openstaand = await countUntriaged(userId).catch(() => 0);
+  const actieveImport = state?.phase === "importing" || Boolean(state?.pageToken);
+  const heeftWerk = imported > 0 || openstaand > 0 || actieveImport;
 
-  // Bewaarde mails zonder oordeel krijgen dat alsnog van het model.
-  await backfillSavedVerdicts(userId).catch(() => 0);
+  // Goedkope ronde: alleen nieuwe mail ophalen. Zware state-rondes, backfills,
+  // Gmail-reconcile en heals draaien alleen bij nieuw werk of één keer per uur.
+  if (maintenanceDue || heeftWerk) {
+    // Eerst kijken welke threads jij al beantwoord hebt. Dat moet vóór het
+    // opruimen: anders wordt een beantwoorde thread verwijderd (Gmail archiveert
+    // hem bij de eerste stap) in plaats van als afgehandeld te blijven staan.
+    const answered = await applyAnsweredThreads(userId, refreshToken, ownerEmail).catch(() => ({ archived: 0, reopened: 0 }));
 
-  // De agent controleert zijn eigen werk: te lange namen, ontbrekende korte
-  // titels en plaatsvervanger-acties worden hier gerepareerd.
-  await controleerKaarten().catch(() => 0);
-  // En lange onderwerpen krijgen een korte versie voor op de kaart.
-  await backfillShortSubjects().catch(() => 0);
-  // Kaarten met een datum die de mail nooit noemde rechttrekken.
-  await healDeadlines().catch(() => 0);
-  // Kaarten die het model in de taal van de mail schreef, alsnog Nederlands maken.
-  await healLanguage().catch(() => 0);
-  // Kaarten waar beoordeling en indeling elkaar tegenspreken rechtzetten.
-  await corrigeerTegenstrijdigheden().catch(() => 0);
-  // Kaarten met je eigen naam erop: haal het gesprek bij Gmail op en naam ze
-  // naar de andere partij, zodat de geschiedenis weer compleet is.
-  const heelToken = await refreshGoogleAccessToken(refreshToken).catch(() => null);
-  if (heelToken) {
-    await healCounterparty(userId, heelToken.access_token, ownerEmail).catch(() => 0);
+    // First bring the store in line with Gmail: mail that was archived or
+    // deleted elsewhere disappears before anything new is imported.
+    const reconcile = await reconcileGmailHistory(userId, refreshToken).catch(() => null);
+    removed = reconcile?.removed ?? 0;
+
+    // Berichten van vóór de HTML-opslag misten hun inhoud; die halen we bij.
+    await backfillHtmlBodies(userId, refreshToken).catch(() => 0);
+
+    const triage = await triageStep(userId, ownerEmail);
+    if (!triage.ok && !error) error = triage.error;
+    triaged = triage.processed;
+
+    // Bewaarde mails zonder oordeel krijgen dat alsnog van het model.
+    await backfillSavedVerdicts(userId).catch(() => 0);
+
+    // De agent controleert zijn eigen werk: te lange namen, ontbrekende korte
+    // titels en plaatsvervanger-acties worden hier gerepareerd.
+    await controleerKaarten().catch(() => 0);
+    // En lange onderwerpen krijgen een korte versie voor op de kaart.
+    await backfillShortSubjects().catch(() => 0);
+    // Kaarten met een datum die de mail nooit noemde rechttrekken.
+    await healDeadlines().catch(() => 0);
+    // Kaarten die het model in de taal van de mail schreef, alsnog Nederlands maken.
+    await healLanguage().catch(() => 0);
+    // Kaarten waar beoordeling en indeling elkaar tegenspreken rechtzetten.
+    await corrigeerTegenstrijdigheden().catch(() => 0);
+    // Kaarten met je eigen naam erop: haal het gesprek bij Gmail op en naam ze
+    // naar de andere partij, zodat de geschiedenis weer compleet is.
+    const heelToken = await refreshGoogleAccessToken(refreshToken).catch(() => null);
+    if (heelToken) {
+      await healCounterparty(userId, heelToken.access_token, ownerEmail).catch(() => 0);
+    }
+
+    const gearchiveerd = await archiveProcessedUpdates(userId, refreshToken).catch(() => 0);
+    autoArchived = gearchiveerd + answered.archived;
+    await markMaintenanceDone().catch(() => undefined);
   }
-
-  const autoArchived = await archiveProcessedUpdates(userId, refreshToken).catch(() => 0);
 
   return {
     ok: !error,
     imported,
-    triaged: triage.processed,
-    removed: reconcile?.removed ?? 0,
-    autoArchived: autoArchived + answered.archived,
+    triaged,
+    removed,
+    autoArchived,
     progress: await readProgress(userId),
     error,
   };

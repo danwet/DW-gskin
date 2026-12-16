@@ -14,6 +14,7 @@ import { YouTubeAccount } from "./YouTube";
 import { SonosInstellingen } from "./Sonos";
 import { XAccounts } from "./XAccounts";
 import { XLogo } from "./XLogo";
+import { NOTITIE_FONTS, notitieFontFamilie, notitieFontLabel } from "@/lib/notitie-fonts";
 import { PersoonlijkeInstellingen } from "./PersoonlijkeInstellingen";
 import { MailVoorkeuren } from "./MailGeheugen";
 import { VerwerkteLijst } from "./HandledView";
@@ -80,6 +81,9 @@ type Pagina =
   | { id: "handtekening" }
   | { id: "weergave" }
   | { id: "weergave-keuze" }
+  | { id: "notitie" }
+  | { id: "notitie-font" }
+  | { id: "notitie-tekstgrootte" }
   | { id: "lokale-engine" }
   | { id: "skin-keuze" }
   | { id: "versie-keuze" }
@@ -527,6 +531,9 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
     sonos: "Sonos",
     weergave: "Weergave",
     "weergave-keuze": "Kleurmodus",
+    notitie: "Notitie",
+    "notitie-font": "Font",
+    "notitie-tekstgrootte": "Tekstgrootte",
     "versie-keuze": "Gskin-versie",
     "skin-keuze": "Skin",
     "lokale-engine": "Lokale AI",
@@ -764,6 +771,8 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
               />
               <Rij label="Kleurmodus" waarde={THEMA_OPTIES.find(optie => optie.id === settings.theme)?.label ?? "Systeem"}
                 onClick={() => duw({ id: "weergave-keuze" })} />
+              <Rij label="Notitie" waarde={notitieFontLabel(settings.notitieFont)}
+                onClick={() => duw({ id: "notitie" })} />
               {isGskin2(settings.skin) && (
                 <Rij label="Vooruitblik op dit apparaat" waarde={engines[settings.lokaleEngine]}
                   onClick={() => duw({ id: "lokale-engine" })} />
@@ -781,6 +790,65 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
                 onClick={() => duw({ id: "weerlocatie-keuze" })}
               />
             </Kaart>
+          </Scherm>
+        );
+      case "notitie":
+        return (
+          <Scherm titel="Notitie" onTerug={terug}>
+            <Kaart>
+              <Rij label="Font" waarde={notitieFontLabel(settings.notitieFont)}
+                onClick={() => duw({ id: "notitie-font" })} />
+              <Rij label="Tekstgrootte" waarde={`${settings.notitieTekstgrootte}%`}
+                onClick={() => duw({ id: "notitie-tekstgrootte" })} />
+            </Kaart>
+            <p className="mt-3 px-1 text-[12px] leading-5 text-[var(--muted)]">
+              Kies het lettertype en de tekstgrootte voor de tekst op je post-it-notities.
+            </p>
+          </Scherm>
+        );
+      case "notitie-font":
+        return (
+          <Scherm titel="Font" onTerug={terug}>
+            <Kaart>
+              {NOTITIE_FONTS.map((font) => (
+                <KeuzeRij key={font.id} label={font.label} gekozen={settings.notitieFont === font.id}
+                  stijl={{ fontFamily: notitieFontFamilie(font.id), fontSize: "20px", lineHeight: 1.2 }}
+                  onClick={() => updateSettings({ notitieFont: font.id })} />
+              ))}
+            </Kaart>
+            <p className="mt-3 px-1 text-[12px] leading-5 text-[var(--muted)]">
+              Het gekozen font wordt gebruikt voor alle post-it-notities.
+            </p>
+          </Scherm>
+        );
+      case "notitie-tekstgrootte":
+        return (
+          <Scherm titel="Tekstgrootte" onTerug={terug}>
+            <Kaart>
+              <div className="px-4 py-4">
+                <input
+                  type="range"
+                  min={80}
+                  max={150}
+                  step={5}
+                  value={settings.notitieTekstgrootte}
+                  onChange={(event) => updateSettings({ notitieTekstgrootte: Number(event.target.value) })}
+                  aria-label="Tekstgrootte post-it-notities"
+                  className="w-full accent-[var(--blue)]"
+                />
+                <div className="mt-1 flex justify-between text-[11px] text-[var(--muted)] tabular-nums">
+                  {[80, 100, 120, 150].map((procent) => (
+                    <span key={procent}>{procent}%</span>
+                  ))}
+                </div>
+                <p className="mt-3 text-center text-[15px] font-semibold text-[var(--ink)] tabular-nums">
+                  {settings.notitieTekstgrootte}%
+                </p>
+              </div>
+            </Kaart>
+            <p className="mt-3 px-1 text-[12px] leading-5 text-[var(--muted)]">
+              Hiermee pas je de tekstgrootte op alle post-it-notities aan; handgeschreven fonts verschillen namelijk in grootte.
+            </p>
           </Scherm>
         );
       case "weergave-keuze":
@@ -1291,10 +1359,10 @@ function Rij({
 }
 
 /** Keuzerij: rechts een vinkje als deze optie gekozen is. */
-function KeuzeRij({ label, gekozen, onClick }: { label: string; gekozen: boolean; onClick: () => void }) {
+function KeuzeRij({ label, gekozen, onClick, stijl }: { label: string; gekozen: boolean; onClick: () => void; stijl?: React.CSSProperties }) {
   return (
     <button type="button" onClick={onClick} className="focus-ring flex w-full items-center gap-3 px-4 py-3.5 text-left">
-      <span className="min-w-0 flex-1 truncate text-[15.5px] text-[var(--ink)] max-md:text-[16px]">{label}</span>
+      <span className="min-w-0 flex-1 truncate text-[15.5px] text-[var(--ink)] max-md:text-[16px]" style={stijl}>{label}</span>
       {gekozen ? <Vinkje /> : null}
     </button>
   );

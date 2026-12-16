@@ -1,8 +1,9 @@
 "use client";
 
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, type CSSProperties, type MouseEvent } from "react";
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { action, createLibrary, defineAction, defineComponent, Renderer, useTriggerAction, type ActionPlan } from "@openuidev/react-lang";
 import { z } from "zod/v4";
+import { DEFAULT_NOTITIE_FONT, notitieFontFamilie, type NotitieFont } from "@/lib/notitie-fonts";
 
 export type FocusActie = {
   sleutel: string;
@@ -45,6 +46,8 @@ const notitieSchema = z.object({
   termijn: z.string(),
   dringend: z.boolean(),
   test: z.boolean(),
+  swashActie: z.number(),
+  swashDeadline: z.number(),
   actie: action().optional(),
 });
 
@@ -96,17 +99,27 @@ function regel2Start(sleutel: string, nummer: number): string {
   return `${Math.max(2, Math.round(basis[index] + extra))}px`;
 }
 
-function streepPad(sleutel: string): string {
-  const hash = hashVan(sleutel || "streep");
-  const links = 2 + (hash % 4);
-  const rechts = 94 - ((hash >> 3) % 5);
-  const eersteBocht = 24 + ((hash >> 6) % 16);
-  const tweedeBocht = 60 + ((hash >> 10) % 18);
-  const hoogte = 3 + ((hash >> 14) % 4);
-  const diepte = 6 + ((hash >> 18) % 3);
-  return `M ${links} ${diepte} C ${eersteBocht} ${diepte - hoogte}, ${tweedeBocht} ${diepte - hoogte + 1}, ${rechts} ${diepte - 1} S ${rechts - 10} ${diepte + 1}, ${rechts - 16} ${diepte}`;
+function actieMetBedrag(tekst: string): ReactNode {
+  const patroon = /(?:€|EUR|USD|GBP|£|\$)\s*\d[\d.,]*/g;
+  const delen: ReactNode[] = [];
+  let vorige = 0;
+  let teller = 0;
+  for (const match of tekst.matchAll(patroon)) {
+    const index = match.index ?? 0;
+    if (index > vorige) delen.push(tekst.slice(vorige, index));
+    delen.push(<span key={`bedrag-${teller++}`} className="gskin2-sticky-bedrag">{match[0].replace(/^€\s+/, "€")}</span>);
+    vorige = index + match[0].length;
+  }
+  if (!delen.length) return tekst;
+  if (vorige < tekst.length) delen.push(tekst.slice(vorige));
+  return delen;
 }
 
+function swashTeken(nummer: number): string {
+  const waarde = Number.isFinite(nummer) ? nummer : 1;
+  const index = ((Math.max(1, Math.round(waarde)) - 1) % 4 + 4) % 4;
+  return String.fromCodePoint(0xe001 + index);
+}
 function cirkelPad(sleutel: string): string {
   const hash = hashVan(sleutel || "nu");
   const cx = 32 + ((hash % 7) - 3) * 0.65;
@@ -193,12 +206,13 @@ const Postit = defineComponent({
           </svg>
         </span>}
         {props.termijn && <span className="gskin2-sticky-deadline">
-          {props.termijn}
-          <svg className="gskin2-sticky-streep" viewBox="0 0 100 12" preserveAspectRatio="none" aria-hidden="true">
-            <path d={streepPad(props.sleutel)} />
-          </svg>
+          <span className="gskin2-sticky-deadline-tekst">{props.termijn}</span>
+          <span className="gskin2-sticky-swash gskin2-sticky-swash-deadline" aria-hidden="true">{swashTeken(props.swashDeadline)}</span>
         </span>}
-        <span className="gskin2-sticky-actie">{props.titel}</span>
+        <span className="gskin2-sticky-actie">
+          <span className="gskin2-sticky-actie-tekst">{actieMetBedrag(props.titel)}</span>
+          <span className="gskin2-sticky-swash gskin2-sticky-swash-actie" aria-hidden="true">{swashTeken(props.swashActie)}</span>
+        </span>
         {props.detail && <span className="gskin2-sticky-afzender">{props.detail}</span>}
       </button>
     </div>;
@@ -218,7 +232,7 @@ const bibliotheek = createLibrary({
   actions: [OpenActie],
 });
 
-function notitieArgumenten(item: FocusActie, nummer: number): string {
+function notitieArgumenten(item: FocusActie, nummer: number, swashActie: number, swashDeadline: number): string {
   const waarden = [
     item.sleutel,
     nummer,
@@ -231,13 +245,37 @@ function notitieArgumenten(item: FocusActie, nummer: number): string {
     item.termijn,
     item.dringend,
     item.test,
+    swashActie,
+    swashDeadline,
   ].map(waarde => JSON.stringify(waarde));
   return waarden.join(", ") + ", @OpenActie(" + JSON.stringify(item.sleutel) + ")";
 }
 
 function focusProgramma(items: FocusActie[]): string {
   if (!items.length) return "";
-  const notities = items.map((item, index) => "Postit(" + notitieArgumenten(item, index + 1) + ")");
+  // Kies per note een verschillend paar swashes; elke swash is voor zover
+  // mogelijk nog niet op een andere note gebruikt.
+  const paren: [number, number][] = [];
+  for (let actie = 1; actie <= 4; actie++) {
+    for (let deadline = 1; deadline <= 4; deadline++) {
+      if (actie !== deadline) paren.push([actie, deadline]);
+    }
+  }
+  const gebruikt = new Set<string>();
+  const gebruiktActie = new Set<number>();
+  const gebruiktDeadline = new Set<number>();
+  const notities = items.map((item, index) => {
+    const start = hashVan(item.sleutel + ":swash") % paren.length;
+    const kandidaten = paren.map((_, stap) => paren[(start + stap) % paren.length]);
+    const gekozen = kandidaten.find(([a, d]) => !gebruikt.has(`${a}-${d}`) && !gebruiktActie.has(a) && !gebruiktDeadline.has(d))
+      ?? kandidaten.find(([a, d]) => !gebruiktActie.has(a))
+      ?? kandidaten.find(([a, d]) => !gebruikt.has(`${a}-${d}`))
+      ?? kandidaten[0];
+    gebruikt.add(`${gekozen[0]}-${gekozen[1]}`);
+    gebruiktActie.add(gekozen[0]);
+    gebruiktDeadline.add(gekozen[1]);
+    return "Postit(" + notitieArgumenten(item, index + 1, gekozen[0], gekozen[1]) + ")";
+  });
   return "root = Focusdashboard([" + notities.join(", ") + "])";
 }
 
@@ -259,10 +297,71 @@ function schrijfPostitPlekken(opslagSleutel: string, plekken: Record<string, Pos
   try { localStorage.setItem(`${opslagSleutel}:v1`, JSON.stringify(plekken)); } catch {}
 }
 
-export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-postit-plak" }: {
+/** Zet de actie-swash als onderstreping precies onder de laatste tekstregel. */
+function plaatsActieSwashes(houder: HTMLElement) {
+  const acties = Array.from(houder.querySelectorAll<HTMLElement>(".gskin2-sticky-actie"));
+  const deadlines = Array.from(houder.querySelectorAll<HTMLElement>(".gskin2-sticky-deadline"));
+  if (!acties.length && !deadlines.length) return;
+  const plekken = Array.from(new Set(
+    [...acties, ...deadlines]
+      .map(element => element.closest<HTMLElement>(".gskin2-sticky-plek"))
+      .filter((plek): plek is HTMLElement => Boolean(plek)),
+  ));
+  const bewaard: Array<{ element: HTMLElement; transform: string }> = [];
+  const zetTransform = (element: HTMLElement, waarde: string) => {
+    bewaard.push({ element, transform: element.style.transform });
+    element.style.transform = waarde;
+  };
+  for (const plek of plekken) zetTransform(plek, "none");
+  for (const actie of acties) zetTransform(actie, "none");
+  for (const deadline of deadlines) zetTransform(deadline, "none");
+  try {
+    for (const actie of acties) {
+      const tekst = actie.querySelector<HTMLElement>(".gskin2-sticky-actie-tekst");
+      const swash = actie.querySelector<HTMLElement>(".gskin2-sticky-swash-actie");
+      if (!tekst || !swash) continue;
+      const bereik = document.createRange();
+      bereik.selectNodeContents(tekst);
+      const rechthoeken = Array.from(bereik.getClientRects()).filter(rect => rect.width > 0.5 && rect.height > 0.5);
+      if (!rechthoeken.length) continue;
+      const laatsteMidden = Math.max(...rechthoeken.map(rect => rect.top + rect.height / 2));
+      const laatste = rechthoeken.filter(rect => Math.abs(rect.top + rect.height / 2 - laatsteMidden) < 2);
+      const links = Math.min(...laatste.map(rect => rect.left));
+      const rechts = Math.max(...laatste.map(rect => rect.right));
+      const onder = Math.max(...laatste.map(rect => rect.bottom));
+      const actieRect = actie.getBoundingClientRect();
+      const fontGrootte = parseFloat(getComputedStyle(swash).fontSize) || 100;
+      const schaalX = Math.max(0.05, (rechts - links) / (1.47 * fontGrootte));
+      swash.style.setProperty("--swash-x", `${(links - actieRect.left).toFixed(2)}px`);
+      swash.style.setProperty("--swash-y", `${(onder - actieRect.top).toFixed(2)}px`);
+      swash.style.setProperty("--swash-sx", schaalX.toFixed(4));
+    }
+    for (const deadline of deadlines) {
+      const tekst = deadline.querySelector<HTMLElement>(".gskin2-sticky-deadline-tekst");
+      const swash = deadline.querySelector<HTMLElement>(".gskin2-sticky-swash-deadline");
+      if (!tekst || !swash) continue;
+      const bereik = document.createRange();
+      bereik.selectNodeContents(tekst);
+      const rechthoeken = Array.from(bereik.getClientRects()).filter(rect => rect.width > 0.5 && rect.height > 0.5);
+      if (!rechthoeken.length) continue;
+      const links = Math.min(...rechthoeken.map(rect => rect.left));
+      const rechts = Math.max(...rechthoeken.map(rect => rect.right));
+      const breedte = Math.max(1, rechts - links);
+      const fontGrootte = parseFloat(getComputedStyle(swash).fontSize) || 34;
+      swash.style.width = `${breedte.toFixed(2)}px`;
+      swash.style.setProperty("--swash-sx", Math.max(0.05, breedte / (1.47 * fontGrootte)).toFixed(4));
+    }
+  } finally {
+    for (const { element, transform } of bewaard.reverse()) element.style.transform = transform;
+  }
+}
+
+export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-postit-plak", notitieFont = DEFAULT_NOTITIE_FONT, notitieTekstgrootte = 100 }: {
   items: FocusActie[];
   onOpen: (sleutel: string, event: MouseEvent<HTMLElement> | null) => void;
   opslagSleutel?: string;
+  notitieFont?: NotitieFont;
+  notitieTekstgrootte?: number;
 }) {
   const response = useMemo(() => focusProgramma(items), [items]);
   const bron = useRef<MouseEvent<HTMLElement> | null>(null);
@@ -311,6 +410,7 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
       wand.style.removeProperty("--noot-hoogte");
       nootHoogte = Math.ceil(Math.max(...noten.map(noot => noot.offsetHeight)));
       wand.style.setProperty("--noot-hoogte", `${nootHoogte}px`);
+      plaatsActieSwashes(houder);
 
       let beschikbaar = 480;
       if (kader) {
@@ -473,11 +573,15 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
       window.removeEventListener("resize", bijResize);
       opschonen.forEach(fn => fn());
     };
-  }, [response, opslagSleutel, items]);
+  }, [response, opslagSleutel, items, notitieFont, notitieTekstgrootte]);
 
   if (!items.length) return null;
   return <ActieContext.Provider value={context}>
-    <div ref={houderRef} className="gskin2-sticky-houder">
+    <div ref={houderRef} className="gskin2-sticky-houder"
+      style={{
+        "--notitie-font": notitieFontFamilie(notitieFont),
+        "--notitie-zoom": String(Math.min(150, Math.max(80, notitieTekstgrootte || 100)) / 100),
+      } as CSSProperties}>
       <Renderer
         library={bibliotheek}
         response={response}

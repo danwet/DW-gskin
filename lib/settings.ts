@@ -1,4 +1,5 @@
 import type { Settings } from "./types";
+import { DEFAULT_NOTITIE_FONT, isNotitieFont } from "./notitie-fonts";
 
 export const SETTINGS_KEY = "brief-settings";
 export const LAST_RUN_KEY = "brief-last-run";
@@ -27,6 +28,8 @@ export const defaultSettings: Settings = {
   hueSleutel: "",
   hueLampIds: [],
   sonosKamer: "Woonkamer",
+  notitieFont: DEFAULT_NOTITIE_FONT,
+  notitieTekstgrootte: 100,
 };
 
 export const skins = { cards: "Cards", dashboard: "Atelier", gskin2: "Exquisite", minimal: "Minimal" } as const;
@@ -61,6 +64,9 @@ export function loadSettings(standaardSkin: Settings["skin"] = "cards"): Setting
     settings.skin2 = settings.skin2 === "minimal" ? "minimal" : "gskin2";
     Object.assign(settings, metSkin(settings, isSkin(parsed.skin) ? parsed.skin : standaardSkin));
     if (!["light","dark","system"].includes(settings.theme)) settings.theme = "system";
+    if (!isNotitieFont(settings.notitieFont)) settings.notitieFont = DEFAULT_NOTITIE_FONT;
+    if (!Number.isFinite(settings.notitieTekstgrootte)) settings.notitieTekstgrootte = 100;
+    settings.notitieTekstgrootte = Math.min(150, Math.max(80, Math.round(settings.notitieTekstgrootte ?? 100)));
     // Oude standaardwaarden ("Daniel", en de korte tijd "John") vallen terug op
     // het lege veld met de grijze suggestie.
     if (settings.displayName === "Daniel" || settings.displayName === "John") {

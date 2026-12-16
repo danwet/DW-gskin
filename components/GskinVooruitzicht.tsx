@@ -421,7 +421,7 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
   items: MailAssessment[];
   klok: number;
 }) {
-  const { account } = useApp();
+  const { account, settings } = useApp();
   const documentvel = useGskinDocumentvel();
   const acties = useMemo(() => {
     const maakStap = (punt: Aandachtspunt, fase: "moet" | "mag"): FocusActie => {
@@ -519,6 +519,8 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
       {account?.email && <BriefBubble key={account.email} account={account.email} dashboard={dashboard} punten={punten} klok={klok} />}
       {heeftActies
         ? <GskinFocusdashboard items={acties} onOpen={openWeekstroom}
+            notitieFont={settings.notitieFont}
+            notitieTekstgrootte={settings.notitieTekstgrootte}
             opslagSleutel={account?.email ? `gskin2-postit-plak:${account.email}` : "gskin2-postit-plak"} />
         : <p className="gskin2-focusdashboard-leeg">Niets vraagt nu je aandacht.</p>}
     </>}

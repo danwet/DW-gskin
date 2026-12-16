@@ -2,6 +2,7 @@ import { runMailAgent } from "@/lib/agent/pipeline";
 import { createHash } from "crypto";
 
 import { noteCronRejected } from "@/lib/agent/store";
+import { meldInboxWijziging } from "@/lib/realtime";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -57,5 +58,7 @@ async function run(request: Request) {
 
   const force = new URL(request.url).searchParams.get("force") === "1";
   const result = await runMailAgent(new Date(), { force });
+  // Alleen bij echte wijzigingen de open tabbladen laten verversen.
+  if (result.changed) void meldInboxWijziging();
   return Response.json(result, { status: result.ok ? 200 : 502 });
 }

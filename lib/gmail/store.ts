@@ -17,6 +17,9 @@ export type ImportState = {
   lastError: string | null;
 };
 
+/** Platte tekst heeft geen HTML; deze markering voorkomt dat we hem elke ronde opnieuw ophalen. */
+export const GEEN_HTML = "<!-- geen html -->";
+
 type MessageRow = {
   message_id: string;
   thread_id: string;
@@ -25,10 +28,13 @@ type MessageRow = {
   subject: string;
   snippet: string;
   body: string;
-  body_html: string;
+  body_html?: string | null;
   received_at: string;
-  triaged_at: string | null;
+  triaged_at?: string | null;
 };
+
+const LICHTE_BERICHT_KOLOMMEN =
+  "message_id, thread_id, from_name, from_email, subject, snippet, body, received_at";
 
 type ImportRow = {
   user_id: string;
@@ -50,7 +56,7 @@ function rowToMessage(row: MessageRow): InboundMessage {
     subject: row.subject,
     snippet: row.snippet,
     body: row.body,
-    bodyHtml: row.body_html || undefined,
+    bodyHtml: row.body_html && row.body_html !== GEEN_HTML ? row.body_html : undefined,
     receivedAt: row.received_at,
     link: `https://mail.google.com/mail/u/0/#inbox/${row.thread_id}`,
   };
@@ -139,20 +145,23 @@ export async function saveMessages(
   const seen = new Map<string, (typeof messages)[number]>();
   for (const message of messages) seen.set(message.id, message);
 
-  const rows = [...seen.values()].map((message) => ({
-    user_id: userId,
-    message_id: message.id,
-    thread_id: message.threadId ?? message.id,
-    from_name: sanitizeText(message.from),
-    from_email: sanitizeText(message.fromEmail),
-    subject: sanitizeText(message.subject),
-    snippet: sanitizeText(message.snippet),
-    body: sanitizeText(message.body ?? "").slice(0, 20_000),
+  const rows = [...seen.values()].map((message) => {
     // The popup renders the newsletter as it was sent, so keep the whole document.
-    body_html: sanitizeText(keepHeadAndTail(message.bodyHtml ?? "", 600_000)),
-    received_at: message.receivedAt,
-    imported_at: new Date().toISOString(),
-  }));
+    const html = sanitizeText(keepHeadAndTail(message.bodyHtml ?? "", 600_000));
+    return {
+      user_id: userId,
+      message_id: message.id,
+      thread_id: message.threadId ?? message.id,
+      from_name: sanitizeText(message.from),
+      from_email: sanitizeText(message.fromEmail),
+      subject: sanitizeText(message.subject),
+      snippet: sanitizeText(message.snippet),
+      body: sanitizeText(message.body ?? "").slice(0, 20_000),
+      body_html: html.trim() ? html : GEEN_HTML,
+      received_at: message.receivedAt,
+      imported_at: new Date().toISOString(),
+    };
+  });
 
   const { error } = await supabase
     .from("dw_gmail_messages")
@@ -174,7 +183,7 @@ export async function listUntriagedMessages(
   const supabase = await dbClient();
   const { data } = await supabase
     .from("dw_gmail_messages")
-    .select("*")
+    .select(LICHTE_BERICHT_KOLOMMEN)
     .eq("user_id", userId)
     .is("triaged_at", null)
     .order("received_at", { ascending: false })
@@ -202,7 +211,7 @@ export async function listRecentMessages(userId: string, limit = 400): Promise<I
   const supabase = await dbClient();
   const { data } = await supabase
     .from("dw_gmail_messages")
-    .select("*")
+    .select(LICHTE_BERICHT_KOLOMMEN)
     .eq("user_id", userId)
     .order("received_at", { ascending: false })
     .limit(limit);
@@ -213,11 +222,30 @@ export async function listThreadMessages(userId: string, threadId: string): Prom
   const supabase = await dbClient();
   const { data } = await supabase
     .from("dw_gmail_messages")
-    .select("*")
+    .select(LICHTE_BERICHT_KOLOMMEN)
     .eq("user_id", userId)
     .eq("thread_id", threadId)
     .order("received_at", { ascending: true });
   return ((data ?? []) as MessageRow[]).map(rowToMessage);
+}
+
+export type ThreadEnvelope = {
+  message_id: string;
+  thread_id: string;
+  from_email: string | null;
+  received_at: string;
+};
+
+/** Alleen afzender en tijd: genoeg om te zien of jij het laatste bericht stuurde. */
+export async function listThreadEnvelopes(userId: string, threadId: string): Promise<ThreadEnvelope[]> {
+  const supabase = await dbClient();
+  const { data } = await supabase
+    .from("dw_gmail_messages")
+    .select("message_id, thread_id, from_email, received_at")
+    .eq("user_id", userId)
+    .eq("thread_id", threadId)
+    .order("received_at", { ascending: true });
+  return (data ?? []) as ThreadEnvelope[];
 }
 
 /** How many imported messages still await triage (exact count). */
@@ -365,12 +393,13 @@ export async function listMessagesWithoutHtml(userId: string, limit = 3): Promis
     .map((row) => row.message_id);
 }
 
-/** Vult de HTML-inhoud van een bericht aan. */
+/** Vult de HTML-inhoud van een bericht aan, of markeert dat er geen HTML is. */
 export async function setMessageHtml(userId: string, messageId: string, html: string): Promise<void> {
   const supabase = await dbClient();
+  const schoon = sanitizeText(keepHeadAndTail(html, 600_000));
   await supabase
     .from("dw_gmail_messages")
-    .update({ body_html: sanitizeText(keepHeadAndTail(html, 600_000)) })
+    .update({ body_html: schoon.trim() ? schoon : GEEN_HTML })
     .eq("user_id", userId)
     .eq("message_id", messageId);
 }

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/geist";
-import "@fontsource/comforter-brush/latin-400.css";
 import "@/app/globals.css";
 import "./venster.css";
 import { AppProvider } from "@/components/AppProvider";
@@ -20,7 +19,6 @@ import { usePathname, useSearchParams } from "./navigatie";
 
 const html = document.documentElement;
 html.style.setProperty("--font-geist", '"Geist Variable"');
-html.style.setProperty("--font-comforter-brush", '"Comforter Brush"');
 html.setAttribute("data-gskin-desktop", "");
 html.classList.add("glas-safari");
 

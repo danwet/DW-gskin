@@ -1,6 +1,6 @@
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import { runMailAgent } from "@/lib/agent/pipeline";
-import { readMeta } from "@/lib/agent/store";
+import { readAgentRunStatus } from "@/lib/agent/store";
 import { meldInboxWijziging } from "@/lib/realtime";
 
 export const dynamic = "force-dynamic";
@@ -19,14 +19,14 @@ export async function POST() {
   if (!user) return unauthorized();
 
   try {
-    const meta = await readMeta();
-    const laatste = Date.parse(meta.lastRunAt ?? "") || 0;
+    const status = await readAgentRunStatus().catch(() => null);
+    const laatste = Date.parse(status?.lastRunAt ?? "") || 0;
     if (Date.now() - laatste < MIN_INTERVAL_MS) {
       return Response.json({ ok: true, skipped: true, reason: "recent" });
     }
     const result = await runMailAgent();
     // Andere apparaten laten verversen na de triage bij het openen.
-    if ((result.processed ?? 0) > 0) void meldInboxWijziging();
+    if (result.changed || (result.processed ?? 0) > 0) void meldInboxWijziging();
     return Response.json({
       ok: result.ok,
       processed: result.processed,

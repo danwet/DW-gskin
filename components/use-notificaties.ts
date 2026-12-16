@@ -52,7 +52,7 @@ export function useNotificaties(actief: boolean) {
   useEffect(() => {
     if (!actief) return;
     void laad();
-    const timer = window.setInterval(() => void laad(), 60_000);
+    const timer = window.setInterval(() => void laad(), 180_000);
     return () => window.clearInterval(timer);
   }, [actief, laad]);
 

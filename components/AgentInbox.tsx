@@ -670,7 +670,7 @@ function useInboxState() {
     const timer = window.setInterval(() => {
       void reload();
       void refreshNotif();
-    }, 60_000);
+    }, 180_000);
     return () => window.clearInterval(timer);
   }, [realtimeVerbonden, reload, refreshNotif]);
 
@@ -791,15 +791,16 @@ function useInboxState() {
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
     .slice(0, 60);
 
-  // With desktop notifications on, keep the inbox fresh even while the window is
-  // minimised: otherwise nothing new ever arrives to announce.
+  // Met desktopnotificaties aan blijft de inbox ook vernieuwen als het venster
+  // geminimaliseerd is; met Realtime actief is die poll niet nodig.
   useEffect(() => {
+    if (realtimeVerbonden) return;
     const timer = window.setInterval(() => {
       if (notificationPermission() !== "granted" || !wantedOnThisDevice()) return;
       void reload();
-    }, 60_000);
+    }, 180_000);
     return () => window.clearInterval(timer);
-  }, [reload]);
+  }, [realtimeVerbonden, reload]);
 
   // Announce genuinely new conversations on the desktop, once each.
   const announced = useRef<Set<string> | null>(null);

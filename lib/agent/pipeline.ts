@@ -5,7 +5,7 @@ import { classifyConversation } from "./classify";
 import { loadAgentConfig, type AgentConfig, type ProviderId } from "./config";
 import { fetchInboxMessages, gmailConfigured, resolveMailSource, storedGmailConnection } from "./mail-source";
 import { hasGmailConnection, readActiveGmailConnection } from "../gmail/connection";
-import { appendRun, readAssessments, readMeta, setOrderKeys, updateMeta, upsertAssessments } from "./store";
+import { markAgentRunStarted, readAssessments, readMeta, recordRun, setOrderKeys, upsertAssessments } from "./store";
 import { linkOrders } from "./order-link";
 import type { InboundMessage, MailAssessment } from "./types";
 import { syncStep } from "../gmail/sync";
@@ -19,6 +19,7 @@ export type RunResult = {
   conversations: number;
   skipped?: number;
   archived?: number;
+  changed?: boolean;
   errors: string[];
   note?: string;
 };
@@ -41,7 +42,7 @@ export async function runMailAgent(now = new Date(), options?: { force?: boolean
   // Stamp the run the moment it starts: a long run otherwise reports the time
   // it finished, which is not when the schedule fired.
   const startedAt = now.toISOString();
-  await updateMeta({ lastRunAt: startedAt }).catch(() => null);
+  await markAgentRunStarted(startedAt).catch(() => null);
   const config = await loadAgentConfig();
   const connection = await storedGmailConnection();
   const source = resolveMailSource(config, Boolean(connection) || gmailConfigured(config));
@@ -85,21 +86,23 @@ export async function runMailAgent(now = new Date(), options?: { force?: boolean
         }
         return `De Gmail-koppeling kon niet worden gelezen (${state.detail ?? "onbekende fout"}). Probeer het zo nog eens.`;
       }
-      await updateMeta({
-        lastRunAt: now.toISOString(),
-        lastError: reason,
-        source,
-        model: useModel ? provider : "rule",
-      });
-      await appendRun({
-        at: now.toISOString(),
-        ok: false,
-        source,
-        model: useModel ? provider : "rule",
-        conversations: 0,
-        messages: 0,
-        error: reason,
-      });
+      await recordRun(
+        {
+          lastRunAt: now.toISOString(),
+          lastError: reason,
+          source,
+          model: useModel ? provider : "rule",
+        },
+        {
+          at: now.toISOString(),
+          ok: false,
+          source,
+          model: useModel ? provider : "rule",
+          conversations: 0,
+          messages: 0,
+          error: reason,
+        },
+      );
       return {
         ok: false,
         source,
@@ -115,35 +118,39 @@ export async function runMailAgent(now = new Date(), options?: { force?: boolean
     const step = await syncStep(connection.userId, connection.refreshToken, connection.email);
 
   // Tie carrier mails to the order they belong to, so one trail spans them all.
-  // The rules settle the certain cases; the model reads the unclear ones.
-  try {
-    const items = await readAssessments();
-    const keys = await linkOrders(items);
-    await setOrderKeys(keys);
-  } catch {
-    // Linking is a convenience; a failure must not fail the run.
+  // Alleen bij echte wijzigingen; een idle cron-run hoeft de state niet extra te lezen.
+  if (step.imported > 0 || step.triaged > 0 || step.removed > 0 || step.autoArchived > 0) {
+    try {
+      const items = await readAssessments();
+      const keys = await linkOrders(items);
+      await setOrderKeys(keys);
+    } catch {
+      // Linking is a convenience; a failure must not fail the run.
+    }
   }
-    await updateMeta({
-      lastRunAt: now.toISOString(),
-      lastSuccessfulRunAt: step.ok ? now.toISOString() : undefined,
-      lastError: step.ok ? null : step.error ?? "Synchronisatie mislukt.",
-      source,
-      model: useModel ? provider : "rule",
-      conversationsProcessed: step.triaged,
-      messagesSeen: step.imported,
-    });
     // Per ronde, niet de opgetelde stand: anders leest de log elke ronde
     // hetzelfde aantal en lijkt het werk zich te herhalen.
-    await appendRun({
-      at: now.toISOString(),
-      ok: step.ok,
-      source,
-      model: useModel ? provider : "rule",
-      conversations: step.triaged,
-      skipped: step.progress.pending ?? 0,
-      messages: step.imported,
-      error: step.ok ? null : step.error ?? "Synchronisatie mislukt.",
-    });
+    await recordRun(
+      {
+        lastRunAt: now.toISOString(),
+        lastSuccessfulRunAt: step.ok ? now.toISOString() : undefined,
+        lastError: step.ok ? null : step.error ?? "Synchronisatie mislukt.",
+        source,
+        model: useModel ? provider : "rule",
+        conversationsProcessed: step.triaged,
+        messagesSeen: step.imported,
+      },
+      {
+        at: now.toISOString(),
+        ok: step.ok,
+        source,
+        model: useModel ? provider : "rule",
+        conversations: step.triaged,
+        skipped: step.progress.pending ?? 0,
+        messages: step.imported,
+        error: step.ok ? null : step.error ?? "Synchronisatie mislukt.",
+      },
+    );
     return {
       ok: step.ok,
       source,
@@ -151,6 +158,8 @@ export async function runMailAgent(now = new Date(), options?: { force?: boolean
       processed: step.triaged,
       messagesSeen: step.progress.imported,
       conversations: step.progress.threadsImported,
+      archived: step.autoArchived,
+      changed: step.imported > 0 || step.triaged > 0 || step.removed > 0 || step.autoArchived > 0,
       errors: step.error ? [step.error] : [],
     };
   }
@@ -160,21 +169,23 @@ export async function runMailAgent(now = new Date(), options?: { force?: boolean
     const { provider, apiKey, model } = activeProvider(config);
     const useModel = Boolean(apiKey);
     const label = useModel ? modelLabelFor(provider, model) : "rule";
-    await updateMeta({
-      lastRunAt: now.toISOString(),
-      lastError: fetchResult.reason,
-      source,
-      model: useModel ? provider : "rule",
-    });
-    await appendRun({
-      at: now.toISOString(),
-      ok: false,
-      source,
-      model: useModel ? provider : "rule",
-      conversations: 0,
-      messages: 0,
-      error: fetchResult.reason,
-    });
+    await recordRun(
+      {
+        lastRunAt: now.toISOString(),
+        lastError: fetchResult.reason,
+        source,
+        model: useModel ? provider : "rule",
+      },
+      {
+        at: now.toISOString(),
+        ok: false,
+        source,
+        model: useModel ? provider : "rule",
+        conversations: 0,
+        messages: 0,
+        error: fetchResult.reason,
+      },
+    );
     return {
       ok: false,
       source,
@@ -203,24 +214,26 @@ export async function runMailAgentOnMessages(
   const meta = await readMeta();
 
   if (messages.length === 0) {
-    await updateMeta({
-      lastRunAt: now.toISOString(),
-      lastSuccessfulRunAt: now.toISOString(),
-      lastError: null,
-      source,
-      model: useModel ? provider : "rule",
-      conversationsProcessed: 0,
-      messagesSeen: 0,
-    });
-    await appendRun({
-      at: now.toISOString(),
-      ok: true,
-      source,
-      model: useModel ? provider : "rule",
-      conversations: 0,
-      messages: 0,
-      error: null,
-    });
+    await recordRun(
+      {
+        lastRunAt: now.toISOString(),
+        lastSuccessfulRunAt: now.toISOString(),
+        lastError: null,
+        source,
+        model: useModel ? provider : "rule",
+        conversationsProcessed: 0,
+        messagesSeen: 0,
+      },
+      {
+        at: now.toISOString(),
+        ok: true,
+        source,
+        model: useModel ? provider : "rule",
+        conversations: 0,
+        messages: 0,
+        error: null,
+      },
+    );
     return { ok: true, source, model: label, processed: 0, messagesSeen: 0, conversations: 0, errors: [] };
   }
 
@@ -257,26 +270,28 @@ export async function runMailAgentOnMessages(
   const archived = 0;
 
   const success = errors.length === 0;
-  await updateMeta({
-    lastRunAt: now.toISOString(),
-    lastSuccessfulRunAt: success ? now.toISOString() : meta.lastSuccessfulRunAt,
-    lastError: success ? null : `Model failed for ${errors.length} conversation(s)`,
-    source,
-    model: useModel ? provider : "rule",
-    conversationsProcessed: grouped.size,
-    messagesSeen: messages.length,
-  });
-  await appendRun({
-    at: now.toISOString(),
-    ok: success,
-    source,
-    model: useModel ? provider : "rule",
-    conversations: grouped.size,
-    skipped,
-    messages: messages.length,
-    archived,
-    error: success ? null : `Model mislukt voor ${errors.length} gesprek(ken)`,
-  });
+  await recordRun(
+    {
+      lastRunAt: now.toISOString(),
+      lastSuccessfulRunAt: success ? now.toISOString() : meta.lastSuccessfulRunAt,
+      lastError: success ? null : `Model failed for ${errors.length} conversation(s)`,
+      source,
+      model: useModel ? provider : "rule",
+      conversationsProcessed: grouped.size,
+      messagesSeen: messages.length,
+    },
+    {
+      at: now.toISOString(),
+      ok: success,
+      source,
+      model: useModel ? provider : "rule",
+      conversations: grouped.size,
+      skipped,
+      messages: messages.length,
+      archived,
+      error: success ? null : `Model mislukt voor ${errors.length} gesprek(ken)`,
+    },
+  );
 
   return {
     ok: success,

@@ -1,6 +1,6 @@
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import { runMailAgent } from "@/lib/agent/pipeline";
-import { readAssessments, readMeta } from "@/lib/agent/store";
+import { readStateOnce } from "@/lib/agent/store";
 import { meldInboxWijziging } from "@/lib/realtime";
 
 export const dynamic = "force-dynamic";
@@ -18,14 +18,14 @@ export async function POST() {
     const result = await runMailAgent();
     // Andere apparaten laten verversen na een handmatige sync.
     void meldInboxWijziging();
-    const [items, meta] = await Promise.all([readAssessments(), readMeta()]);
+    const state = await readStateOnce();
     return Response.json({
       ok: result.ok,
       processed: result.processed,
       skipped: result.skipped ?? 0,
       note: result.note ?? null,
-      items,
-      meta,
+      items: state.assessments,
+      meta: state.meta,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Sync mislukt.";

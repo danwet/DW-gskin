@@ -3,7 +3,7 @@ import { refreshGoogleAccessToken } from "@/lib/google-token";
 import { getGmailRefreshToken } from "@/lib/gmail/connection";
 import { fetchGmailMessage } from "@/lib/gmail/fetch";
 import { sanitizeEmailHtml } from "@/lib/gmail/html";
-import { saveMessages, storedMessageHtml, storedMessageText } from "@/lib/gmail/store";
+import { GEEN_HTML, saveMessages, storedMessageHtml, storedMessageText } from "@/lib/gmail/store";
 
 export const dynamic = "force-dynamic";
 
@@ -62,8 +62,10 @@ export async function GET(request: Request) {
   }
 
   let html = await storedMessageHtml(user.id, id);
+  // Al gecontroleerd en er is geen HTML (plaintext): niet opnieuw bij Gmail halen.
+  if (html === GEEN_HTML) return new Response("Geen inhoud", { status: 404 });
   if (!html) html = (await haalUitGmail(user.id, id))?.html ?? null;
-  if (!html) return new Response("Geen inhoud", { status: 404 });
+  if (!html || html === GEEN_HTML) return new Response("Geen inhoud", { status: 404 });
 
   const cleaned = sanitizeEmailHtml(html);
   return new Response(cleaned, {

@@ -478,10 +478,9 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
     }
   }, [applyWorkspace, flushSave, setSyncProgress]);
 
-  // Opening the dashboard syncs Gmail when the schedule skipped a tick: the
-  // cron runs every five minutes, so six minutes without a run means one was
-  // missed and the app catches up.
-  const MISSED_RUN_AFTER_MS = 6 * 60 * 1000;
+  // Opening the dashboard syncs Gmail when the schedule skipped a tick: de
+  // cron draait elke 15 minuten, dus pas na 16 minuten halen we de gemiste run in.
+  const MISSED_RUN_AFTER_MS = 16 * 60 * 1000;
   const bootSynced = useRef(false);
   useEffect(() => {
     if (!ready || bootSynced.current) return;
@@ -525,7 +524,7 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
       }
     };
     void tick();
-    const timer = setInterval(tick, 30_000);
+    const timer = setInterval(tick, 180_000);
     const onVisible = () => {
       if (document.visibilityState === "visible") void tick();
     };

@@ -37,7 +37,7 @@ export function useLiveMeta(initial: AgentMeta | null): AgentMeta | null {
       }
     };
     void tick();
-    const timer = window.setInterval(tick, 30_000);
+    const timer = window.setInterval(tick, 180_000);
     const onVisible = () => {
       if (document.visibilityState === "visible") void tick();
     };

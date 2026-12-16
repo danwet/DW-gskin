@@ -8,7 +8,6 @@ import {
   markHandled,
   markInvoicePaid,
   metFeiten,
-  readDeletedMails,
   readMeta,
   readStateOnce,
   saveConversation,
@@ -174,7 +173,7 @@ export async function GET() {
 
       return Response.json({
         items: metTegenpartij.map(item => normaliseerIncasso(pasMailGeheugenToe(item, geheugen, bevestigdeVoorbeelden))),
-        verwijderd: await readDeletedMails().catch(() => []),
+        verwijderd: stateDoc.verwijderd,
         pending: [],
         progress,
         meta,
@@ -195,7 +194,7 @@ export async function GET() {
     const items = rawItems.map(item => normaliseerIncasso(pasMailGeheugenToe(item, geheugen)));
     return Response.json({
       items,
-      verwijderd: await readDeletedMails().catch(() => []),
+      verwijderd: stateDoc.verwijderd,
       pending: [],
       progress: null,
       meta: latestMeta,
