@@ -26,6 +26,7 @@ static SPELER_INGEBED: AtomicBool = AtomicBool::new(false);
 static SPELER_VERVANGEN: AtomicBool = AtomicBool::new(false);
 static SPELER_POSITIE_VOLGORDE: AtomicU64 = AtomicU64::new(0);
 static SPELER_ZICHTBAAR: AtomicBool = AtomicBool::new(true);
+static SPELER_GEDIMD: AtomicBool = AtomicBool::new(false);
 
 extern "C" {
     fn gskin_briefing_spraak(opdracht: i32, id: *const std::ffi::c_char, tekst: *const std::ffi::c_char) -> i32;
@@ -370,6 +371,8 @@ impl Desktop {
                     let _ = speler.set_position(PhysicalPosition::new(px, py));
                 }
                 let _ = speler.eval("window.__gskinSpelerModus && window.__gskinSpelerModus('kaart')");
+                let dim = SPELER_GEDIMD.load(Ordering::SeqCst);
+                let _ = speler.eval(format!("window.__gskinSpelerGedimd && window.__gskinSpelerGedimd({dim})"));
                 if let Ok(pointer) = speler.ns_window() { unsafe { gskin_speler_toon(pointer); } }
             } else {
                 if let (Ok(kind), Ok(main_pointer)) = (speler.ns_window(), ouder.ns_window()) {
@@ -388,6 +391,7 @@ impl Desktop {
                     unsafe { gskin_vergrendel_verhouding(pointer, 16.0, 9.0); }
                 }
                 let _ = speler.eval("window.__gskinSpelerModus && window.__gskinSpelerModus('popout')");
+                let _ = speler.eval("window.__gskinSpelerGedimd && window.__gskinSpelerGedimd(false)");
                 let _ = speler.show();
                 let _ = speler.set_focus();
             }
@@ -413,7 +417,10 @@ impl Desktop {
         speler.query_pairs_mut().append_pair("id", id).append_pair("start", start)
             .append_pair("titel", titel).append_pair("kanaal", kanaal).append_pair("desktop", "1")
             .append_pair("origin", &self.popout_origin);
-        if ingebed { speler.query_pairs_mut().append_pair("modus", "kaart"); }
+        if ingebed {
+            speler.query_pairs_mut().append_pair("modus", "kaart");
+            if SPELER_GEDIMD.load(Ordering::SeqCst) { speler.query_pairs_mut().append_pair("gedimd", "1"); }
+        }
         let next = format!("{}?{}", speler.path(), speler.query().unwrap_or(""));
         let mut url = Url::parse(&format!("{}/start/{}", self.popout_origin, self.venster)).expect("lokale start");
         url.query_pairs_mut().append_pair("next", &next);
@@ -795,6 +802,8 @@ struct SpelerPositie {
     #[serde(default)] volgorde: Option<u64>,
 }
 #[derive(Deserialize)]
+struct SpelerDim { gedimd: bool }
+#[derive(Deserialize)]
 struct XVideoPopout { id: String, src: String, poster: Option<String>, titel: Option<String>, start: Option<String>, breedte: Option<f64>, hoogte: Option<f64> }
 #[derive(Deserialize)]
 struct XVideoStatus { id: String, speelt: bool, eind: Option<bool> }
@@ -1047,6 +1056,18 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 _ => None,
             };
             gskin.speler_modus(&invoer.modus, rect)
+        }
+        (Method::POST,"/native/youtube-speler/dim") => {
+            let Ok(Json(invoer)) = Json::<SpelerDim>::from_request(request, &gskin).await else {
+                return StatusCode::BAD_REQUEST.into_response();
+            };
+            SPELER_GEDIMD.store(invoer.gedimd, Ordering::SeqCst);
+            if SPELER_INGEBED.load(Ordering::SeqCst) {
+                if let Some(venster) = gskin.app.get_webview_window("youtube-popout") {
+                    let _ = venster.eval(format!("window.__gskinSpelerGedimd && window.__gskinSpelerGedimd({})", invoer.gedimd));
+                }
+            }
+            StatusCode::NO_CONTENT.into_response()
         }
         (Method::POST,"/native/youtube-speler/positie") => {
             let Ok(Json(invoer)) = Json::<SpelerPositie>::from_request(request, &gskin).await else {

@@ -610,6 +610,14 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
   const videoStatus = gebruikVideoStatus();
   const xVideoStatus = gebruikXVideoStatus();
   const macApp = typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop");
+  useEffect(() => {
+    document.documentElement.toggleAttribute("data-gskin-gedimd", gedimd);
+    if (!macApp) return;
+    void fetch("/native/youtube-speler/dim", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ gedimd }),
+    }).catch(() => undefined);
+  }, [gedimd, macApp]);
   const wisselXVideoKnop = () => {
     const { id, speelt, popout } = xVideoStatus;
     if (!id) return;

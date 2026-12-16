@@ -15,7 +15,8 @@ export function GET(req: Request) {
   const kanaal = params.get("kanaal") ?? "";
   const desktop = params.get("desktop") === "1";
   const ingebed = params.get("modus") === "kaart";
-  const klassen = [desktop ? "desktop" : "", ingebed ? "ingebed" : ""].filter(Boolean).join(" ");
+  const gedimd = ingebed && params.get("gedimd") === "1";
+  const klassen = [desktop ? "desktop" : "", ingebed ? "ingebed" : "", gedimd ? "gedimd" : ""].filter(Boolean).join(" ");
   function geldigeOorsprong(waarde: string | null): string | null {
     if (!waarde) return null;
     try {
@@ -49,7 +50,8 @@ html.ingebed,html.ingebed body{background:transparent}
 html.ingebed #kader{border-radius:8px;box-shadow:none}
 html.ingebed .bediening,html.ingebed .sluit{display:none!important}
 body{position:relative;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif;-webkit-user-select:none;user-select:none}
-#kader{position:absolute;inset:0;overflow:hidden;background:#000}
+#kader{position:absolute;inset:0;overflow:hidden;background:#000;transition:filter .28s ease,opacity .28s ease}
+html.gedimd #kader{filter:blur(5px);opacity:.72}
 html.desktop #kader{border-radius:13px;box-shadow:0 0 0 1px rgba(255,255,255,.08)}
 iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
 .sluit{position:absolute;top:8px;right:8px;z-index:6;width:26px;height:26px;padding:0;border:0;border-radius:50%;
@@ -371,10 +373,15 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   window.__gskinSpelerKnipp=function(offsetX,offsetY,volleBreedte,volleHoogte){
     zetKnipp(Number(offsetX)||0,Number(offsetY)||0,Number(volleBreedte)||0,Number(volleHoogte)||0);
   };
+  window.__gskinSpelerGedimd=function(gedimd){
+    document.documentElement.classList.toggle("gedimd",!!gedimd);
+    document.body.classList.toggle("gedimd",!!gedimd);
+  };
   window.__gskinSpelerModus=function(modus){
     ingebed=modus==="kaart";
     document.documentElement.classList.toggle("ingebed",ingebed);
     document.body.classList.toggle("ingebed",ingebed);
+    if(!ingebed) window.__gskinSpelerGedimd(false);
     if(ingebed){
       if(bedieningTimer){clearTimeout(bedieningTimer);bedieningTimer=null;}
       document.body.classList.remove("bediening-zichtbaar");
