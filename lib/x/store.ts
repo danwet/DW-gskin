@@ -40,7 +40,7 @@ export type XDMItemCache = {
 
 const timelineSleutel = (userId: string) => `x-timeline-v3:${userId}`;
 const repliesSleutel = (userId: string, tweetId: string) => `x-replies-v2:${userId}:${tweetId}`;
-const repliesFeedSleutel = (userId: string) => `x-replies-feed-v1:${userId}`;
+const repliesFeedSleutel = (userId: string) => `x-replies-feed-v2:${userId}`;
 const dmSleutel = (userId: string) => `x-dm-v1:${userId}`;
 const dmItemSleutel = (userId: string, gesprekId: string) => `x-dm-item-v1:${userId}:${gesprekId}`;
 const bookmarksSleutel = (userId: string) => `x-bookmarks:${userId}`;

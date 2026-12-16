@@ -11,42 +11,74 @@ const tokenData = z.object({ access_token: z.string().min(1), refresh_token: z.s
 const opgeslagenToken = z.object({ toegang: z.string(), vernieuwing: z.string(), tot: z.number() });
 const id = z.string().min(1).max(160);
 export const speakerIds = z.array(id).min(1).max(32).refine(ids => new Set(ids).size === ids.length);
-export const sonosKeuze = z.object({ huis: id, speakers: speakerIds });
+export type SonosFavoriet = { id: string; naam: string; dienst?: string };
+const favorietSchema = z.object({ id: z.string().min(1).max(36), naam: z.string().min(1).max(100), dienst: z.string().max(100).optional() });
+export const sonosKeuze = z.object({ huis: id, speakers: speakerIds, favorieten: z.array(favorietSchema).max(3).optional() });
 export const sonosActie = z.discriminatedUnion("actie", [
   z.object({ actie: z.literal("groepeer"), keuze: sonosKeuze }),
   z.object({ actie: z.enum(["play", "pause", "skipToNextTrack"]) }),
   z.object({ actie: z.literal("volume"), volume: z.number().int().min(0).max(100) }),
   z.object({ actie: z.literal("mute"), muted: z.boolean() }),
+  z.object({ actie: z.literal("favoriet"), favoriteId: z.string().min(1).max(36) }),
 ]);
 
 const huisSchema = z.object({ id, name: z.string().optional() });
 const groepSchema = z.object({ id, name: z.string(), playerIds: z.array(id), playbackState: z.string().optional() });
 const groepenSchema = z.object({ groups: z.array(groepSchema), players: z.array(z.object({ id, name: z.string() })) });
+const favorietenSchema = z.object({
+  items: z.array(z.object({
+    id: z.string().min(1).max(36), name: z.string().max(100),
+    service: z.object({ name: z.string().nullable().optional() }).nullable().optional(),
+  })),
+});
 const volumeSchema = z.object({ volume: z.number().min(0).max(100), muted: z.boolean(), fixed: z.boolean().optional() });
+const trackSchema = z.object({
+  name: z.string().nullable().optional(),
+  durationMillis: z.number().nonnegative().nullable().optional(),
+  artist: z.object({ name: z.string().nullable().optional() }).nullable().optional(),
+  album: z.object({ name: z.string().nullable().optional() }).nullable().optional(),
+});
 const metadataSchema = z.object({
+  streamInfo: z.string().nullable().optional(),
+  stream_info: z.string().nullable().optional(),
+  track: trackSchema.nullable().optional(),
   container: z.object({
     name: z.string().nullable().optional(),
     type: z.string().nullable().optional(),
     service: z.object({ name: z.string().nullable().optional() }).nullable().optional(),
   }).nullable().optional(),
-  currentItem: z.object({
-    track: z.object({
-      name: z.string().nullable().optional(),
-      durationMillis: z.number().nonnegative().nullable().optional(),
-      artist: z.object({ name: z.string().nullable().optional() }).nullable().optional(),
-      album: z.object({ name: z.string().nullable().optional() }).nullable().optional(),
-    }).nullable().optional(),
-  }).nullable().optional(),
+  currentItem: z.object({ track: trackSchema.nullable().optional() }).nullable().optional(),
 });
+
+function bruikbareStreamInfo(ruw?: string | null): string | undefined {
+  let s = ruw?.trim();
+  if (!s) return undefined;
+  s = s.replace(/^(?:now playing|currently playing|nu)\s*[:\-]\s*/i, "").trim();
+  if (!s || /^https?:\/\//i.test(s)) return undefined;
+  if (/^[a-z0-9._-]+\.(?:aac|mp3|m4a|ogg|opus|flac|m3u8)(?:\?.*)?$/i.test(s)) return undefined;
+  if (/^[a-z0-9_-]+-(?:hifi|high|low|lo|hi)(?:\.(?:aac|mp3))?$/i.test(s)) return undefined;
+  if (/^(?:ZPSTR_|TYPE=)/i.test(s)) return undefined;
+  return s;
+}
 
 function leesMetadata(metadata: z.infer<typeof metadataSchema> | null) {
   const container = metadata?.container;
-  const track = metadata?.currentItem?.track;
-  const type = container?.type ?? "";
+  const track = metadata?.currentItem?.track ?? metadata?.track;
+  const type = (container?.type ?? "").toLowerCase();
   const isZender = type === "station" || type.startsWith("station.");
-  const zender = isZender && container?.name?.trim() ? container.name.trim() : undefined;
+  const containerNaam = container?.name?.trim() || undefined;
+  const zender = isZender ? containerNaam : undefined;
   const trackNaam = track?.name?.trim() || undefined;
-  const naam = trackNaam ?? (!zender ? container?.name?.trim() || undefined : undefined);
+  const streamTekst = bruikbareStreamInfo(metadata?.streamInfo ?? metadata?.stream_info);
+  const streamIsStation = streamTekst && (streamTekst.toLowerCase() === (containerNaam ?? "").toLowerCase() ||
+    streamTekst.toLowerCase() === (zender ?? "").toLowerCase());
+  let naam = trackNaam;
+  if (naam && zender && naam.toLowerCase() === zender.toLowerCase() && streamTekst && !streamIsStation) {
+    naam = streamTekst;
+  } else if (!naam && streamTekst && !streamIsStation) {
+    naam = streamTekst;
+  }
+  if (!naam && !zender) naam = containerNaam;
   const dienst = container?.service?.name?.trim() || undefined;
   const nummer = naam || track?.artist?.name || track?.album?.name ? {
     name: naam,
@@ -196,7 +228,20 @@ async function gekozenGroep(id: string) {
   return sonosKeuze.safeParse(doc).data ?? null;
 }
 
-export async function sonosStatus(id: string, speakers: boolean) {
+async function favorietenVoor(token: string, huis: string): Promise<{ lijst: SonosFavoriet[]; fout?: string }> {
+  try {
+    const data = await control(token, "households/" + encodeURIComponent(huis) + "/favorites");
+    const parsed = favorietenSchema.safeParse(data);
+    if (!parsed.success) return { lijst: [], fout: "Sonos gaf ongeldige favorietgegevens terug." };
+    return { lijst: parsed.data.items.map(item => ({
+      id: item.id, naam: item.name, dienst: item.service?.name?.trim() || undefined,
+    })) };
+  } catch (fout) {
+    return { lijst: [], fout: fout instanceof SonosFout ? fout.message : "Favorieten konden niet worden geladen." };
+  }
+}
+
+export async function sonosStatus(id: string, speakers: boolean, huisQuery?: string | null) {
   const configured = !!sonosConfig();
   const token = configured ? await toegang(id) : null;
   if (!token) return { configured, verbonden: false };
@@ -204,7 +249,10 @@ export async function sonosStatus(id: string, speakers: boolean) {
   if (speakers) {
     const { households } = z.object({ households: z.array(huisSchema) }).parse(await control(token, "households"));
     const huizen = await Promise.all(households.map(async huis => ({ ...huis, spelers: (await huizengroepen(token, huis.id)).players })));
-    return { configured, verbonden: true, huizen, keuze };
+    const gekozenHuis = huisQuery && huizen.some(huis => huis.id === huisQuery) ? huisQuery
+      : keuze?.huis && huizen.some(huis => huis.id === keuze.huis) ? keuze.huis : huizen[0]?.id;
+    const favorieten = gekozenHuis ? await favorietenVoor(token, gekozenHuis) : { lijst: [] };
+    return { configured, verbonden: true, huizen, keuze, favorietenLijst: favorieten.lijst, favorietenFout: favorieten.fout };
   }
   if (!keuze) return { configured, verbonden: true };
   const groep = (await huizengroepen(token, keuze.huis)).groups.find(groep => zelfdeGroep(groep, keuze.speakers));
@@ -218,7 +266,8 @@ export async function sonosStatus(id: string, speakers: boolean) {
   const { nummer, zender, dienst } = leesMetadata(metadata);
   return { configured, verbonden: true, speler: { naam: groep.name, ...volume,
     speelt: (afspelen.playbackState ?? groep.playbackState) === "PLAYBACK_STATE_PLAYING",
-    positie: afspelen.positionMillis, nummer, zender, dienst } };
+    positie: afspelen.positionMillis, nummer, zender, dienst,
+    favorieten: keuze.favorieten ?? [] } };
 }
 
 export async function bedienSonos(id: string, invoer: z.infer<typeof sonosActie>) {
@@ -233,7 +282,10 @@ export async function bedienSonos(id: string, invoer: z.infer<typeof sonosActie>
       await control(token, "households/" + encodeURIComponent(huis) + "/groups/createGroup",
         { playerIds: speakers, ...(actieve ? { musicContextGroupId: actieve.id } : {}) });
     }
-    await bewaar(groepSleutel(id), invoer.keuze);
+    const bestaand = await gekozenGroep(id);
+    await bewaar(groepSleutel(id), {
+      ...invoer.keuze, favorieten: invoer.keuze.favorieten ?? bestaand?.favorieten ?? [],
+    });
     return;
   }
   const keuze = await gekozenGroep(id);
@@ -245,5 +297,7 @@ export async function bedienSonos(id: string, invoer: z.infer<typeof sonosActie>
     const huidig = volumeSchema.parse(await control(token, pad + "/groupVolume"));
     if (huidig.fixed) throw new SonosFout("Het volume van deze Sonos-groep staat vast.", 409);
     await control(token, pad + "/groupVolume", { volume: invoer.volume, muted: huidig.muted });
+  } else if (invoer.actie === "favoriet") {
+    await control(token, pad + "/favorites", { favoriteId: invoer.favoriteId, playOnCompletion: true });
   } else await control(token, pad + "/playback/" + invoer.actie, null);
 }

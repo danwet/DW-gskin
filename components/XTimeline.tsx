@@ -206,7 +206,7 @@ function XFeed({ bron }: { bron: XFeedBron }) {
 
     {!laden && !fout && posts.length === 0 && (
       <div className="gskin-x-leeg">
-        <p>{isReplies ? "Nog geen reacties op je tweets." : "Nog geen tweets in je Following Timeline."}</p>
+        <p>{isReplies ? "Nog geen reacties, mentions of likes." : "Nog geen tweets in je Following Timeline."}</p>
       </div>
     )}
 

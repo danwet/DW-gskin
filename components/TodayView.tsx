@@ -22,6 +22,7 @@ import { GskinContext, GskinVooruitzicht, useVooruitzicht } from "./GskinVooruit
 import { dagActies } from "@/lib/agent/dagbriefing";
 import { komendeActies } from "@/lib/agent/komende-acties";
 import { dedupeInvoices } from "@/lib/agent/factuur-samenvoegen";
+import { geplandeIncassodatum } from "@/lib/agent/incasso";
 import { setFocusTab } from "@/lib/focus-tab";
 import { LegacyLoopsCard } from "./LegacyLoopsCard";
 import { BestellingDialog, type TrailStep } from "./BestellingDialog";
@@ -249,8 +250,12 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
   }, [syncing]);
 
   // Bewaren moves a mail out of Focus, and order mail the agent archived itself
-  // leaves too (it stays available for the shipments panel).
-  const visibleItems = dedupeInvoices(inbox.items.filter((item) => !item.archivedAt && !item.savedAt));
+  // leaves too (it stays available for the shipments panel). Een geplande
+  // automatische incasso staat op de tijdlijn en onder Up to date; hij vraagt
+  // geen actie meer en hoort daarom niet meer in Focus/Mag.
+  const visibleItems = dedupeInvoices(inbox.items.filter((item) =>
+    !item.archivedAt && !item.savedAt && !geplandeIncassodatum(item),
+  ));
 
   const activeItems = visibleItems.filter(
     (item) =>

@@ -23,7 +23,8 @@ export function cardTier(item: MailAssessment, nowMs: number): "urgent" | "later
     return item.focusCorrectie === "moet" ? "urgent" : item.focusCorrectie === "mag" ? "later" : "info";
   }
   // Een automatische incasso is nooit een te betalen factuur: hij vraagt niets
-  // en hoort dus niet in "Moet". Hij blijft zichtbaar in "Mag".
+  // en hoort dus niet in "Moet". Zodra de incassodatum bekend is, wordt hij uit
+  // Focus/Mag gefilterd (TodayView) en staat hij op de tijdlijn en Up to date.
   if (item.incasso) return "later";
   // Een openstaande factuur volgt zijn uiterste betaaldatum: dichtbij is nu,
   // ver weg mag wachten. Zo werkt het ook voor kaarten van vóór deze regel.

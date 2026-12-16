@@ -20,14 +20,14 @@ registerHooks({
 });
 
 const {
-  normaliseerXPost, normaliseerXAccount, voegXPostsSamen,
+  normaliseerXPost, normaliseerXAccount, voegXPostsSamen, normaliseerXLiker,
   normaliseerXDMGesprek, voegXGesprekkenSamen,
 } = await import("../lib/x/types.ts");
 const { bouwXConversatie } = await import("../lib/x/conversatie.ts");
 const { xTekstLengte, X_MAX_TEKST, verwijderRtVoorvoegsel, eersteXStatusId, verwijderGeladenLinks, verwijderEmoji } = await import("../lib/x/tekst.ts");
 const {
   lijstXAccounts, wisXAccountsCache, resolveerXAccount, startXVerbinding, xFollowingTimeline,
-  xRecenteReacties, xGesprekken, xStuurDm, xReacties, xPlaatsReactie, xLike, xRepost, xFoutAntwoord, SocialitError,
+  xRecenteReacties, xRecenteMentions, xEigenPosts, xLikingUsers, xGesprekken, xStuurDm, xReacties, xPlaatsReactie, xLike, xRepost, xFoutAntwoord, SocialitError,
 } = await import("../lib/x/socialit.ts");
 const { verrijkXRetweets, verrijkXVideos } = await import("../lib/x/tweet-result.ts");
 const { netteTweet } = await import("../lib/schrijfregel.ts");
@@ -144,6 +144,15 @@ assert.equal(boomMetReply.length, 1);
 assert.equal(boomMetReply[0].tweet.id, "555");
 const metQuote = normaliseerXPost({ ...rawPost, id: "777", quoted_id: "222", quotedTweet: { ...rawPost, id: "222" } });
 assert.equal(metQuote.quotedTweet?.id, "222");
+const liker = normaliseerXLiker({ id: "159120321", username: "@janeisklar78", name: "Jane 😜", avatar_url: "https://pbs.twimg.com/j.jpg" });
+assert.equal(liker.username, "janeisklar78");
+assert.equal(liker.name, "Jane");
+const metLike = normaliseerXPost({ ...rawPost, id: "888", interactie: { soort: "like", likers: [liker], totaal: 3 } });
+assert.equal(metLike.interactie?.soort, "like");
+assert.equal(metLike.interactie?.totaal, 3);
+assert.equal(metLike.interactie?.likers[0].username, "janeisklar78");
+const likeBewaard = voegXPostsSamen([metLike], [{ ...rawPost, id: "888" }]);
+assert.equal(likeBewaard[0].interactie?.soort, "like", "like-interactie overleeft samenvoegen");
 
 const origineleFetch = globalThis.fetch;
 let laatste = null;
@@ -184,6 +193,38 @@ try {
   assert.equal(laatste.url.pathname, "/v1/accounts/sa_x/x/replies");
   assert.equal(laatste.url.searchParams.get("post_id"), null);
   assert.equal(laatste.url.searchParams.get("limit"), "10");
+
+  mockFetch(() => Response.json({ object: "list", data: [
+    { ...rawReply, id: "556", text: "@nieuwsgier kijk hier", author_username: "janeisklar78", author_name: "Jane", created_at: "2026-12-15T05:03:29.000Z" },
+    { ...rawReply, id: "557", text: "@nieuwsgier ouder", author_username: "janeisklar78", created_at: "2026-12-14T05:03:29.000Z" },
+  ], has_more: true, next_cursor: "m-2" }));
+  const recenteMentions = await xRecenteMentions("sa_x", null, 10);
+  assert.equal(recenteMentions.mentions[0].id, "556");
+  assert.equal(recenteMentions.mentions[0].author.username, "janeisklar78");
+  assert.equal(recenteMentions.nextCursor, "m-2");
+  assert.equal(laatste.url.pathname, "/v1/accounts/sa_x/x/mentions");
+  assert.equal(laatste.url.searchParams.get("limit"), "10");
+
+  mockFetch(() => Response.json({ object: "list", data: [{ ...rawPost, id: "900", kind: "reply", likes: 4, reply_to_id: "1" }], has_more: true, next_cursor: "p-2" }));
+  const eigenPosts = await xEigenPosts("sa_x", null, 20);
+  assert.equal(eigenPosts.posts[0].id, "900");
+  assert.equal(eigenPosts.posts[0].likes, 4);
+  assert.equal(eigenPosts.nextCursor, "p-2");
+  assert.equal(laatste.url.pathname, "/v1/accounts/sa_x/x/posts");
+  assert.equal(laatste.url.searchParams.get("limit"), "20");
+
+  mockFetch(() => Response.json({ object: "list", total: 2, data: [
+    { id: "159120321", username: "janeisklar78", name: "Jane 😜", avatar_url: "https://pbs.twimg.com/j.jpg" },
+    { id: "42", username: "example", name: "Example" },
+  ] }));
+  const likingUsers = await xLikingUsers("sa_x", "900", 20);
+  assert.equal(likingUsers.likers.length, 2);
+  assert.equal(likingUsers.likers[0].username, "janeisklar78");
+  assert.equal(likingUsers.likers[0].name, "Jane");
+  assert.equal(likingUsers.totaal, 2);
+  assert.equal(laatste.url.pathname, "/v1/accounts/sa_x/x/liking-users");
+  assert.equal(laatste.url.searchParams.get("post_id"), "900");
+  assert.equal(laatste.url.searchParams.get("limit"), "20");
 
   mockFetch(() => Response.json({ object: "list", data: [{
     id: "111-222", type: "one_to_one", participants: [{ id: "222", username: "jan" }],

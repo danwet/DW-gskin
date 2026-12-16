@@ -1,6 +1,6 @@
 import "server-only";
 
-import { normaliseerXAccount, normaliseerXDMBericht, normaliseerXDMGesprek, normaliseerXPost, type XAccount, type XDMBericht, type XDMGesprek, type XPost } from "./types";
+import { normaliseerXAccount, normaliseerXDMBericht, normaliseerXDMGesprek, normaliseerXPost, normaliseerXLiker, type XAccount, type XDMBericht, type XDMGesprek, type XLiker, type XPost } from "./types";
 import { eersteXStatusId } from "./tekst";
 
 const STANDAARD_BASIS = "https://api.socialit.com/v1";
@@ -214,6 +214,45 @@ export async function xRecenteReacties(accountId: string, cursor?: string | null
     .filter((post): post is XPost => Boolean(post))
     .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
   return { replies, nextCursor: antwoord?.next_cursor ?? null };
+}
+
+/** Posts van anderen die jou noemen, nieuwste eerst. */
+export async function xRecenteMentions(accountId: string, cursor?: string | null, limit = 10): Promise<{ mentions: XPost[]; nextCursor: string | null }> {
+  const antwoord = await socialitVerzoek<RemoteLijst>(`/accounts/${encodeURIComponent(accountId)}/x/mentions`, {
+    query: { limit, cursor: cursor || undefined },
+  });
+  const mentions = (antwoord?.data ?? [])
+    .map(normaliseerXPost)
+    .filter((post): post is XPost => Boolean(post))
+    .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+  return { mentions, nextCursor: antwoord?.next_cursor ?? null };
+}
+
+/** Je eigen recente posts, inclusief reacties; nieuwste eerst. */
+export async function xEigenPosts(accountId: string, cursor?: string | null, limit = 20): Promise<{ posts: XPost[]; nextCursor: string | null }> {
+  const antwoord = await socialitVerzoek<RemoteLijst>(`/accounts/${encodeURIComponent(accountId)}/x/posts`, {
+    query: { limit, cursor: cursor || undefined },
+  });
+  const posts = (antwoord?.data ?? [])
+    .map(normaliseerXPost)
+    .filter((post): post is XPost => Boolean(post))
+    .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+  return { posts, nextCursor: antwoord?.next_cursor ?? null };
+}
+
+/** Accounts die een bepaalde post hebben geliked. */
+export async function xLikingUsers(accountId: string, tweetId: string, limit = 20): Promise<{ likers: XLiker[]; totaal: number }> {
+  const antwoord = await socialitVerzoek<RemoteLijst & { total?: number }>(`/accounts/${encodeURIComponent(accountId)}/x/liking-users`, {
+    query: { post_id: tweetId, limit },
+  });
+  const likers = (antwoord?.data ?? [])
+    .map(normaliseerXLiker)
+    .filter((liker): liker is XLiker => Boolean(liker));
+  const totaal = Math.max(
+    typeof antwoord?.total === "number" && Number.isFinite(antwoord.total) ? Math.max(0, Math.round(antwoord.total)) : 0,
+    likers.length,
+  );
+  return { likers, totaal };
 }
 
 export async function xGesprekken(accountId: string, cursor?: string | null, limit = 5): Promise<{ gesprekken: XDMGesprek[]; nextCursor: string | null }> {

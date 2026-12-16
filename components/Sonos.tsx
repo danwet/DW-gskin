@@ -3,16 +3,20 @@
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play, SkipForward, Volume2, VolumeX } from "lucide-react";
 
-type Keuze = { huis: string; speakers: string[] };
+type Favoriet = { id: string; naam: string; dienst?: string };
+type Keuze = { huis: string; speakers: string[]; favorieten?: Favoriet[] };
 type Huis = { id: string; name?: string; spelers: { id: string; name: string }[] };
 type Speler = {
   naam: string; speelt: boolean; volume: number; muted: boolean; fixed?: boolean; positie?: number;
-  zender?: string; dienst?: string;
+  zender?: string; dienst?: string; favorieten?: Favoriet[];
   nummer?: { name?: string; artist?: { name: string }; album?: { name: string }; durationMillis?: number };
 };
-type Status = { configured: boolean; verbonden: boolean; huizen?: Huis[]; keuze?: Keuze; speler?: Speler; groepGewijzigd?: boolean };
+type Status = {
+  configured: boolean; verbonden: boolean; huizen?: Huis[]; keuze?: Keuze; speler?: Speler; groepGewijzigd?: boolean;
+  favorietenLijst?: Favoriet[]; favorietenFout?: string;
+};
 type Actie = { actie: "groepeer"; keuze: Keuze } | { actie: "play" | "pause" | "skipToNextTrack" } |
-  { actie: "mute"; muted: boolean } | { actie: "volume"; volume: number };
+  { actie: "mute"; muted: boolean } | { actie: "volume"; volume: number } | { actie: "favoriet"; favoriteId: string };
 
 async function sonos(request: Response | Promise<Response>): Promise<Status> {
   const response = await request;
@@ -35,32 +39,61 @@ export function SonosInstellingen() {
   const [keuze, zetKeuze] = useState<Keuze>();
   const [melding, zetMelding] = useState("");
   const [bezig, zetBezig] = useState(false);
+  const huisRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     const resultaat = new URLSearchParams(window.location.search).get("sonos");
     if (resultaat === "fout") zetMelding("De Sonos-aanmelding is niet afgerond.");
     if (resultaat === "ok") zetMelding("Sonos is gekoppeld. Kies de speakers voor je dashboardspeler.");
     let actief = true;
-    const laad = () => {
-      void sonos(fetch("/api/sonos?speakers=1", { cache: "no-store" })).then(data => {
+    const laad = (huis?: string) => {
+      const gekozen = huis ?? huisRef.current;
+      const query = new URLSearchParams({ speakers: "1" });
+      if (gekozen) query.set("huis", gekozen);
+      void sonos(fetch("/api/sonos?" + query.toString(), { cache: "no-store" })).then(data => {
         if (!actief) return;
         zetStatus(data);
-        zetKeuze(vorige => vorige ?? data.keuze ?? (data.huizen?.[0] ? { huis: data.huizen[0].id, speakers: [] } : undefined));
+        zetKeuze(vorige => vorige ?? data.keuze ?? (data.huizen?.[0] ? { huis: data.huizen[0].id, speakers: [], favorieten: [] } : undefined));
       }).catch(fout => { if (actief) zetMelding(uitleg(fout)); });
     };
     laad();
-    window.addEventListener("focus", laad);
-    return () => { actief = false; window.removeEventListener("focus", laad); };
+    const bijFocus = () => { laad(); };
+    window.addEventListener("focus", bijFocus);
+    return () => { actief = false; window.removeEventListener("focus", bijFocus); };
   }, []);
 
   const huis = status?.huizen?.find(huis => huis.id === keuze?.huis);
+  const gekozenFavorieten = keuze?.favorieten ?? [];
+  const geldigeFavorieten = status?.favorietenLijst && !status.favorietenFout
+    ? gekozenFavorieten.filter(item => status.favorietenLijst!.some(favoriet => favoriet.id === item.id))
+    : gekozenFavorieten;
+  function wisselFavoriet(favoriet: Favoriet, aan: boolean) {
+    if (!keuze) return;
+    const huidig = geldigeFavorieten;
+    const volgende = aan
+      ? (huidig.some(item => item.id === favoriet.id) || huidig.length >= 3 ? huidig : [...huidig, { id: favoriet.id, naam: favoriet.naam, dienst: favoriet.dienst }])
+      : huidig.filter(item => item.id !== favoriet.id);
+    zetKeuze({ ...keuze, favorieten: volgende });
+  }
+  function kiesHuis(nieuw: string) {
+    if (!keuze || nieuw === keuze.huis) return;
+    huisRef.current = nieuw;
+    zetKeuze({ huis: nieuw, speakers: [], favorieten: [] });
+    setStatusFavorieten(nieuw);
+  }
+  function setStatusFavorieten(huisId: string) {
+    const query = new URLSearchParams({ speakers: "1", huis: huisId });
+    void sonos(fetch("/api/sonos?" + query.toString(), { cache: "no-store" })).then(data => {
+      zetStatus(data);
+    }).catch(fout => zetMelding(uitleg(fout)));
+  }
   async function groepeer() {
     if (!keuze?.speakers.length || bezig) return;
     zetBezig(true);
     zetMelding("");
     try {
-      await voerUit({ actie: "groepeer", keuze });
-      zetMelding("De dashboardspeler bedient nu deze Sonos-groep.");
+      await voerUit({ actie: "groepeer", keuze: { ...keuze, favorieten: geldigeFavorieten } });
+      zetMelding("De dashboardspeler bedient nu deze Sonos-groep en favorieten.");
     } catch (fout) {
       zetMelding(uitleg(fout));
     } finally { zetBezig(false); }
@@ -76,7 +109,7 @@ export function SonosInstellingen() {
       {(status?.huizen?.length ?? 0) > 1 && <label className="block text-[13px]">
         Sonos-systeem
         <select className="ml-2" value={keuze.huis} disabled={bezig}
-          onChange={event => zetKeuze({ huis: event.target.value, speakers: [] })}>
+          onChange={event => kiesHuis(event.target.value)}>
           {status?.huizen?.map((item, index) => <option key={item.id} value={item.id}>{item.name ?? "Sonos " + (index + 1)}</option>)}
         </select>
       </label>}
@@ -90,9 +123,31 @@ export function SonosInstellingen() {
           {speler.name}
         </label>)}
       </fieldset>
+      {status?.favorietenLijst !== undefined && (
+        <fieldset disabled={bezig} className="space-y-2">
+          <legend className="text-[13px]">Kies maximaal drie favorieten voor Thuis</legend>
+          {status.favorietenFout ? (
+            <p role="status" className="text-[12px] text-[var(--muted)]">{status.favorietenFout}</p>
+          ) : status.favorietenLijst.length === 0 ? (
+            <p className="text-[12px] text-[var(--muted)]">Geen favorieten gevonden.</p>
+          ) : (
+            <div className="max-h-[30vh] space-y-2 overflow-auto pr-1">
+              {status.favorietenLijst.map(favoriet => {
+                const gekozen = geldigeFavorieten.some(item => item.id === favoriet.id);
+                return <label key={favoriet.id} className="flex items-center gap-2 text-[13px]">
+                  <input type="checkbox" checked={gekozen}
+                    disabled={!gekozen && geldigeFavorieten.length >= 3}
+                    onChange={event => wisselFavoriet(favoriet, event.target.checked)} />
+                  {favoriet.naam}{favoriet.dienst ? ` · ${favoriet.dienst}` : ""}
+                </label>;
+              })}
+            </div>
+          )}
+        </fieldset>
+      )}
       <button type="button" disabled={bezig || !keuze.speakers.length} onClick={() => void groepeer()}
         className="btn-primary focus-ring rounded-full px-4 py-2 text-[13px] disabled:opacity-50">
-        {bezig ? "Groeperen…" : "Groep toepassen"}
+        {bezig ? "Groeperen…" : "Groep en favorieten toepassen"}
       </button>
     </>}
     {melding && <p role="status" className="text-[12px] text-[var(--muted)]">{melding}</p>}
@@ -173,7 +228,7 @@ export function SonosSpeler() {
   const trackTitel = speler.nummer?.name?.trim();
   const titel = trackTitel || speler.zender || "Geen nummerinformatie";
   const ondertitel = trackTitel
-    ? [speler.nummer?.artist?.name, speler.nummer?.album?.name].filter(Boolean).join(" · ")
+    ? ([speler.nummer?.artist?.name, speler.nummer?.album?.name].filter(Boolean).join(" · ") || speler.zender || speler.dienst || "")
     : speler.zender
       ? speler.dienst || ""
       : [speler.nummer?.artist?.name, speler.nummer?.album?.name].filter(Boolean).join(" · ");
@@ -216,6 +271,17 @@ export function SonosSpeler() {
         }} />
       <small>{volume ?? speler.volume}%</small>
     </div>
+    {!!speler.favorieten?.length && (
+      <div className="thuis-scenes" role="group" aria-label="Sonos-favorieten">
+        {speler.favorieten.map(favoriet => (
+          <button key={favoriet.id} type="button" className="thuis-scene-knop focus-ring" disabled={busy}
+            onClick={() => stuur({ actie: "favoriet", favoriteId: favoriet.id })}>
+            <span className="thuis-dot" style={{ background: "var(--atelier-accent)" }} aria-hidden />
+            {favoriet.naam}
+          </button>
+        ))}
+      </div>
+    )}
     {melding && <p role="status" className="text-[12px] text-[var(--muted)]">{melding}</p>}
   </div>;
 }

@@ -38,6 +38,19 @@ export type XPoll = {
   durationMinutes?: number;
 };
 
+export type XLiker = {
+  id: string;
+  username: string;
+  name: string;
+  avatarUrl: string;
+};
+
+export type XInteractie = {
+  soort: "like";
+  likers: XLiker[];
+  totaal: number;
+};
+
 export type XPost = {
   id: string;
   text: string;
@@ -69,6 +82,8 @@ export type XPost = {
   quotedTweet?: XPost | null;
   /** Originele tweet van een RT-wrapper, opgehaald als Socialit die niet meelevert. */
   retweetedTweet?: XPost | null;
+  /** Interactie op deze post, zoals likes van andere accounts. */
+  interactie?: XInteractie;
 };
 
 export type XBookmark = {
@@ -148,6 +163,26 @@ const datumTekst = (waarde: unknown): string => {
 const object = (waarde: unknown): Record<string, unknown> | null =>
   waarde && typeof waarde === "object" && !Array.isArray(waarde) ? (waarde as Record<string, unknown>) : null;
 
+export function normaliseerXLiker(waarde: unknown): XLiker | null {
+  const raw = object(waarde);
+  if (!raw) return null;
+  const id = tekst(raw.id).trim();
+  const username = tekst(raw.username).trim().replace(/^@/, "");
+  if (!id && !username) return null;
+  const name = verwijderEmoji(tekst(raw.name ?? raw.display_name)) || (username ? `@${username}` : "Onbekend");
+  return { id, username, name, avatarUrl: httpsUrl(raw.avatar_url ?? raw.avatarUrl) ?? "" };
+}
+
+function normaliseerXInteractie(waarde: unknown): XInteractie | undefined {
+  const raw = object(waarde);
+  if (!raw || tekst(raw.soort).trim() !== "like") return undefined;
+  const likers = (Array.isArray(raw.likers) ? raw.likers : [])
+    .map(normaliseerXLiker)
+    .filter((liker): liker is XLiker => Boolean(liker));
+  if (!likers.length) return undefined;
+  return { soort: "like", likers, totaal: Math.max(getal(raw.totaal), likers.length) };
+}
+
 export function normaliseerXPost(waarde: unknown, diepte = 0): XPost | null {
   const raw = object(waarde);
   if (!raw) return null;
@@ -217,6 +252,7 @@ export function normaliseerXPost(waarde: unknown, diepte = 0): XPost | null {
   const reposts = getal(raw.reposts ?? raw.retweet_count ?? publicMetrics.retweet_count);
   const replies = getal(raw.replies ?? raw.reply_count ?? publicMetrics.reply_count);
   const quotes = getal(raw.quotes ?? raw.quote_count ?? publicMetrics.quote_count);
+  const interactie = normaliseerXInteractie(raw.interactie);
   return {
     id,
     text: tekstRaw,
@@ -241,6 +277,7 @@ export function normaliseerXPost(waarde: unknown, diepte = 0): XPost | null {
     possiblySensitive: typeof raw.possibly_sensitive === "boolean" ? raw.possibly_sensitive : undefined,
     ...(quotedTweet ? { quotedTweet } : {}),
     ...(retweetedTweet ? { retweetedTweet } : {}),
+    ...(interactie ? { interactie } : {}),
   };
 }
 
@@ -280,6 +317,7 @@ export function voegXPostsSamen(bestaand: XPost[], nieuw: XPost[]): XPost[] {
           poll: post.poll ?? eerder.poll,
           quotedTweet: post.quotedTweet ?? eerder.quotedTweet,
           retweetedTweet: post.retweetedTweet ?? eerder.retweetedTweet,
+          interactie: post.interactie ?? eerder.interactie,
         }
       : post);
   }

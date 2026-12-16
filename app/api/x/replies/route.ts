@@ -1,19 +1,95 @@
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import {
-  resolveerXAccount, socialitConfigured, xRecenteReacties, xFoutAntwoord,
+  resolveerXAccount, socialitConfigured, xEigenPosts, xFoutAntwoord, xLikingUsers, xRecenteMentions, xRecenteReacties,
 } from "@/lib/x/socialit";
 import { leesXRepliesFeedCache, schrijfXRepliesFeedCache } from "@/lib/x/store";
 import { verrijkXRetweets, verrijkXVideos } from "@/lib/x/tweet-result";
-import { voegXPostsSamen } from "@/lib/x/types";
+import { voegXPostsSamen, type XPost } from "@/lib/x/types";
 
 export const dynamic = "force-dynamic";
 
-// Reacties op je recente posts: maximaal één verversing per 15 minuten,
-// handmatig verversen kan (met een korte marge tegen dubbelklikken).
+// Reacties op je recente posts, mentions en likes: maximaal één verversing
+// per 15 minuten, handmatig verversen kan (met een korte marge tegen dubbelklikken).
 const TTL_MS = 15 * 60_000;
 const FORCE_MIN_MS = 12_000;
 const MAX_CURSOR = 2000;
 const LIMIET = 10;
+const MAX_POSTS = 200;
+const EIGEN_LIMIET = 50;
+const MAX_LIKE_POSTS = 10;
+const LIKE_VENSTER_MS = 7 * 86_400_000;
+
+type BronCursor = { replies: string | null; mentions: string | null };
+
+function decodeerCursor(cursor: string | null): BronCursor {
+  if (!cursor) return { replies: null, mentions: null };
+  if (!cursor.startsWith("v2.")) return { replies: cursor, mentions: null };
+  try {
+    const raw = JSON.parse(Buffer.from(cursor.slice(3), "base64url").toString("utf8")) as Record<string, unknown>;
+    return {
+      replies: typeof raw.replies === "string" && raw.replies ? raw.replies : null,
+      mentions: typeof raw.mentions === "string" && raw.mentions ? raw.mentions : null,
+    };
+  } catch {
+    return { replies: null, mentions: null };
+  }
+}
+
+function codeerCursor(cursor: BronCursor): string | null {
+  if (!cursor.replies && !cursor.mentions) return null;
+  return "v2." + Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url");
+}
+
+async function haalBronnen(accountId: string, cursor: BronCursor, eerste: boolean) {
+  const [replies, mentions] = await Promise.allSettled([
+    eerste || cursor.replies ? xRecenteReacties(accountId, cursor.replies, LIMIET) : Promise.resolve({ replies: [] as XPost[], nextCursor: null }),
+    eerste || cursor.mentions ? xRecenteMentions(accountId, cursor.mentions, LIMIET) : Promise.resolve({ mentions: [] as XPost[], nextCursor: null }),
+  ]);
+  if (replies.status === "rejected" && mentions.status === "rejected") throw replies.reason;
+  return {
+    posts: [
+      ...(replies.status === "fulfilled" ? replies.value.replies : []),
+      ...(mentions.status === "fulfilled" ? mentions.value.mentions : []),
+    ],
+    nextCursor: codeerCursor({
+      replies: replies.status === "fulfilled" ? replies.value.nextCursor : cursor.replies,
+      mentions: mentions.status === "fulfilled" ? mentions.value.nextCursor : cursor.mentions,
+    }),
+  };
+}
+
+async function haalLikes(accountId: string, bestaand: Map<string, XPost>): Promise<Map<string, XPost>> {
+  const posten = new Map<string, XPost>();
+  let eigen: XPost[];
+  try {
+    eigen = (await xEigenPosts(accountId, null, EIGEN_LIMIET)).posts;
+  } catch {
+    return posten;
+  }
+  const grens = Date.now() - LIKE_VENSTER_MS;
+  const kandidaten = eigen
+    .filter(post => post.likes > 0 && (Date.parse(post.createdAt) || 0) >= grens)
+    .slice(0, MAX_LIKE_POSTS);
+  let index = 0;
+  async function werk() {
+    while (index < kandidaten.length) {
+      const post = kandidaten[index++];
+      const eerder = bestaand.get(post.id);
+      if (eerder?.interactie?.soort === "like" && eerder.likes === post.likes) {
+        posten.set(post.id, { ...post, interactie: eerder.interactie });
+        continue;
+      }
+      try {
+        const { likers, totaal } = await xLikingUsers(accountId, post.id, 20);
+        if (likers.length) posten.set(post.id, { ...post, interactie: { soort: "like", likers, totaal } });
+      } catch {
+        if (eerder?.interactie?.soort === "like") posten.set(post.id, { ...post, interactie: eerder.interactie });
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, kandidaten.length) }, werk));
+  return posten;
+}
 
 export async function GET(request: Request) {
   const user = await sessionUser();
@@ -47,23 +123,22 @@ export async function GET(request: Request) {
     }
     try {
       if (!cursor) {
-        const pagina = await xRecenteReacties(account.id, null, LIMIET);
-        const verrijkt = await verrijkXRetweets(pagina.replies);
-        const samengevoegd = voegXPostsSamen(geldig?.posts ?? [], verrijkt);
-        const posts = samengevoegd.slice(0, 200);
-        const nextCursor = geldig && (geldig.nextCursor !== null || geldig.posts.length > pagina.replies.length)
-          ? geldig.nextCursor
-          : pagina.nextCursor;
-        await schrijfXRepliesFeedCache(user.id, { accountId: account.id, posts, nextCursor, fetchedAt: nu });
-        return Response.json({ posts, nextCursor, fetchedAt: nu, cached: false }, { headers: { "Cache-Control": "private, no-store" } });
+        const bron = await haalBronnen(account.id, { replies: null, mentions: null }, true);
+        const verrijkt = await verrijkXRetweets(bron.posts);
+        const bestaand = new Map((geldig?.posts ?? []).map(post => [post.id, post]));
+        const likes = await haalLikes(account.id, bestaand);
+        const posts = voegXPostsSamen(geldig?.posts ?? [], [...verrijkt, ...likes.values()]).slice(0, MAX_POSTS);
+        await schrijfXRepliesFeedCache(user.id, {
+          accountId: account.id, posts, nextCursor: bron.nextCursor, fetchedAt: nu,
+        });
+        return Response.json({ posts, nextCursor: bron.nextCursor, fetchedAt: nu, cached: false }, { headers: { "Cache-Control": "private, no-store" } });
       }
-      const pagina = await xRecenteReacties(account.id, cursor, LIMIET);
-      const verrijkt = await verrijkXRetweets(pagina.replies);
-      const samengevoegd = voegXPostsSamen(geldig?.posts ?? [], verrijkt);
-      const posts = samengevoegd.slice(0, 200);
+      const bron = await haalBronnen(account.id, decodeerCursor(cursor), false);
+      const verrijkt = await verrijkXRetweets(bron.posts);
+      const posts = voegXPostsSamen(geldig?.posts ?? [], verrijkt).slice(0, MAX_POSTS);
       const nieuwe = {
         accountId: account.id, posts,
-        nextCursor: pagina.nextCursor ?? null,
+        nextCursor: bron.nextCursor,
         fetchedAt: geldig?.fetchedAt ?? nu,
       };
       await schrijfXRepliesFeedCache(user.id, nieuwe);

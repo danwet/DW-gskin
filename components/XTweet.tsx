@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { ArrowUpRight, Bookmark, Heart, MessageCircle, Play, Repeat2, Share2 } from "lucide-react";
-import type { XMedia, XPoll, XPost } from "@/lib/x/types";
+import type { XInteractie, XMedia, XPoll, XPost } from "@/lib/x/types";
 import { isXVideoUrl, verwijderGeladenLinks, verwijderRtVoorvoegsel, xDatum } from "@/lib/x/tekst";
 import { netteTweet } from "@/lib/schrijfregel";
 import { deelXTweet, xFoutMelding } from "@/lib/x/client";
@@ -337,6 +337,15 @@ export function XQuotedTweet({ tweet, onOpen, stripRt = false }: {
   </div>;
 }
 
+function gelikedTekst(interactie: XInteractie) {
+  const zichtbaar = interactie.likers.slice(0, 2).map(liker =>
+    liker.name && liker.name !== `@${liker.username}` && liker.username
+      ? `${liker.name} (@${liker.username})`
+      : liker.username ? `@${liker.username}` : liker.name);
+  const rest = Math.max(0, interactie.totaal - zichtbaar.length);
+  return `Geliked door ${zichtbaar.join(", ")}${rest > 0 ? ` en ${rest} ${rest === 1 ? "ander" : "anderen"}` : ""}`;
+}
+
 export function XTweetKaart({ tweet, bookmarked, onBookmark, onOpen }: {
   tweet: XPost;
   bookmarked: boolean;
@@ -352,6 +361,9 @@ export function XTweetKaart({ tweet, bookmarked, onBookmark, onOpen }: {
   const popout = eersteXVideo(weergave.media, weergave.id);
   return <article className="gskin2-uitklapper gskin-x-kaart">
     {isRepost && <p className="gskin-x-repost"><Repeat2 size={13} aria-hidden /> Gerepost{tweet.author.username ? ` door @${tweet.author.username}` : ""}</p>}
+    {tweet.interactie?.soort === "like" && tweet.interactie.likers.length > 0 && (
+      <p className="gskin-x-repost"><Heart size={13} fill="currentColor" aria-hidden /> {gelikedTekst(tweet.interactie)}</p>
+    )}
     <div className="gskin-x-open" role="button" tabIndex={0}
       aria-label={`Tweet van ${weergave.author.name} openen`}
       onClick={event => {

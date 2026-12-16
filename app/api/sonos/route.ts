@@ -42,7 +42,7 @@ export async function GET(req: Request) {
     }
     return Response.redirect(new URL("/instellingen?sonos=" + status, url.origin), 303);
   }
-  try { return antwoord(await sonosStatus(user.id, params.has("speakers"))); }
+  try { return antwoord(await sonosStatus(user.id, params.has("speakers"), params.get("huis"))); }
   catch (reden) { return fout(reden); }
 }
 
