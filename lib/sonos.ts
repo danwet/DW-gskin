@@ -487,10 +487,13 @@ export async function sonosStatus(id: string, speakers: boolean, huisQuery?: str
       await zoekAlbumcover(nummer.artist?.name ?? "", nummer.name).catch(() => undefined) ??
       zenderAfbeeldingTotaal;
   }
+  const actieveFavoriet = zender
+    ? favorieten.find(favoriet => favoriet.naam.trim().toLowerCase() === zender.trim().toLowerCase())?.id
+    : undefined;
   return { configured, verbonden: true, speler: { naam: groep.name, ...volume,
     speelt: (afspelen.playbackState ?? groep.playbackState) === "PLAYBACK_STATE_PLAYING",
     positie: afspelen.positionMillis, nummer, zender, dienst,
-    afbeelding,
+    afbeelding, actieveFavoriet,
     favorieten } };
 }
 

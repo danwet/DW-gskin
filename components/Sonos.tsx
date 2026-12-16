@@ -9,7 +9,7 @@ type Keuze = { huis: string; speakers: string[]; favorieten?: Favoriet[] };
 type Huis = { id: string; name?: string; spelers: { id: string; name: string }[] };
 type Speler = {
   naam: string; speelt: boolean; volume: number; muted: boolean; fixed?: boolean; positie?: number;
-  zender?: string; dienst?: string; afbeelding?: string; favorieten?: Favoriet[];
+  zender?: string; dienst?: string; afbeelding?: string; actieveFavoriet?: string; favorieten?: Favoriet[];
   nummer?: { name?: string; artist?: { name: string }; album?: { name: string }; durationMillis?: number };
 };
 type Status = {
@@ -209,8 +209,8 @@ function SonosTitel({ titel }: { titel: string }) {
   return <strong ref={ref}>{titel}</strong>;
 }
 
-function SonosFavorieten({ favorieten, busy, onKies }: {
-  favorieten: Favoriet[]; busy: boolean; onKies: (favoriet: Favoriet) => void;
+function SonosFavorieten({ favorieten, actiefId, busy, onKies }: {
+  favorieten: Favoriet[]; actiefId?: string; busy: boolean; onKies: (favoriet: Favoriet) => void;
 }) {
   const blokkeerClick = useRef(false);
   const stop = useRef<(() => void) | null>(null);
@@ -260,7 +260,7 @@ function SonosFavorieten({ favorieten, busy, onKies }: {
     {favorieten.map(favoriet => (
       <button key={favoriet.id} type="button" className="thuis-scene-knop focus-ring" disabled={busy}
         onClick={() => onKies(favoriet)}>
-        <span className="thuis-dot" style={{ background: "var(--atelier-accent)" }} aria-hidden />
+        <span className="thuis-dot" style={{ background: favoriet.id === actiefId ? "var(--dot-green, var(--green))" : "var(--atelier-accent)" }} aria-hidden />
         <span className="thuis-favoriet-naam">{favoriet.naam}</span>
       </button>
     ))}
@@ -402,7 +402,7 @@ export function SonosSpeler() {
       <small>{volume ?? speler.volume}%</small>
     </div>
     {!!speler.favorieten?.length && (
-      <SonosFavorieten favorieten={speler.favorieten} busy={busy}
+      <SonosFavorieten favorieten={speler.favorieten} actiefId={speler.actieveFavoriet} busy={busy}
         onKies={favoriet => stuur({ actie: "favoriet", favoriteId: favoriet.id })} />
     )}
     {melding && <p role="status" className="text-[12px] text-[var(--muted)]">{melding}</p>}
