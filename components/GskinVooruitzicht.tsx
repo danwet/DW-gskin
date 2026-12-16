@@ -395,15 +395,6 @@ function voegDagenToe(dag: string, aantal: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-function weekPeriodeLabel(dag: string): string {
-  const a = new Date(dag + "T12:00:00Z");
-  const b = new Date(a.getTime() + 6 * 86_400_000);
-  const fmt = new Intl.DateTimeFormat("nl-NL", { day: "numeric", month: "long", timeZone: "UTC" });
-  return a.getUTCMonth() === b.getUTCMonth() && a.getUTCFullYear() === b.getUTCFullYear()
-    ? `${a.getUTCDate()} – ${fmt.format(b)}`
-    : `${fmt.format(a)} – ${fmt.format(b)}`;
-}
-
 export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, error, verouderd, items, klok }: {
   punten: Aandachtspunt[];
   plan: ReturnType<typeof dagBriefing>;
@@ -515,7 +506,6 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
       {account?.email && <BriefBubble key={account.email} account={account.email} dashboard={dashboard} punten={punten} klok={klok} />}
       {heeftActies && <div className="gskin2-focusdashboard-kop">
         <h2 className="gskin2-klaargezet">Klaar<span className="gskin2-klaargezet-woord">gezet.</span></h2>
-        <span className="gskin2-focusdashboard-periode">{weekPeriodeLabel(dashboard.dag)}</span>
       </div>}
       {heeftActies
         ? <GskinFocusdashboard items={acties} onOpen={openWeekstroom} />

@@ -90,14 +90,10 @@ const Focuskaart = defineComponent({
           <FaseBadge fase={props.fase} />
           {props.soort && <span className="gskin2-focus-soort">{props.soort}</span>}
           {props.test && <span className="gskin2-focus-test">Test</span>}
-          <span className="gskin2-focus-nummer" aria-hidden="true">{String(props.nummer).padStart(2, "0")}</span>
         </span>
+        {props.termijn && <span className="gskin2-focus-termijn">{props.termijn}</span>}
         <span className="gskin2-focus-titel">{props.titel}</span>
         {props.detail && <span className="gskin2-focus-detail">{props.detail}</span>}
-        <span className="gskin2-focus-voet">
-          <span className="gskin2-focus-bedrag">{props.bedrag}</span>
-          {props.termijn && <span className="gskin2-focus-termijn">{props.termijn}</span>}
-        </span>
       </button>
     </div>;
   },

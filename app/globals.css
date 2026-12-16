@@ -2982,7 +2982,6 @@ button.menubalk-tab {
      rustige tijdlijnrail zonder losse kaarten of kruisende pijlen. */
   .gskin2-focusdashboard-kop {display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin:0 0 18px}
   .gskin2-focusdashboard-kop .gskin2-klaargezet {margin:0}
-  .gskin2-focusdashboard-periode {flex:none;font-size:12px;letter-spacing:.02em;color:var(--atelier-muted);white-space:nowrap}
   .gskin2-focusdashboard-leeg {margin:0;color:var(--atelier-muted);font-size:14px}
   .gskin2-focusdashboard {position:relative;margin:0 0 22px;padding:4px 0 2px}
   .gskin2-focus-hero {position:relative;max-width:580px;margin:0 auto 24px;padding:8px 0 0;isolation:isolate}
@@ -2994,7 +2993,7 @@ button.menubalk-tab {
   .gskin2-focus-kaart:focus-visible {outline:2px solid var(--atelier-accent);outline-offset:3px}
   .gskin2-focus-glow {position:absolute;right:-70px;top:-90px;width:240px;height:240px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--atelier-accent) 20%,transparent),transparent 68%);pointer-events:none;z-index:0}
   .gskin2-focus-kaart > * {position:relative;z-index:1}
-  .gskin2-focus-kop {display:flex;align-items:center;gap:7px;flex-wrap:wrap;width:100%}
+  .gskin2-focus-kop {display:flex;align-items:center;gap:7px;flex-wrap:wrap;width:100%;padding-right:92px}
   .gskin2-focus-icoon {display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:color-mix(in srgb,var(--atelier-accent) 12%,var(--atelier-paper));color:var(--atelier-accent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--atelier-accent) 22%,transparent)}
   .gskin2-focus-nu {display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:999px;background:var(--ink);color:var(--atelier-paper);font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase}
   .gskin2-focus-puls {width:5px;height:5px;border-radius:50%;background:var(--dot-orange);box-shadow:0 0 0 3px color-mix(in srgb,var(--dot-orange) 25%,transparent)}
@@ -3004,11 +3003,9 @@ button.menubalk-tab {
   .gskin2-focus-soort {font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--atelier-muted)}
   .gskin2-focus-test {padding:1px 6px;border:1px dashed color-mix(in srgb,var(--atelier-muted) 55%,transparent);border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--atelier-muted)}
   .gskin2-focus-nummer {margin-left:auto;font:italic 16px/1 Georgia,serif;color:color-mix(in srgb,var(--atelier-muted) 62%,transparent)}
-  .gskin2-focus-titel {font:normal 28px/1.15 Georgia,serif;letter-spacing:-.035em;color:var(--ink);overflow-wrap:anywhere;text-wrap:balance}
+  .gskin2-focus-titel {font:normal 28px/1.15 Georgia,serif;letter-spacing:-.035em;color:var(--ink);overflow-wrap:anywhere;text-wrap:balance;margin-top:3px;padding-top:12px;border-top:1px solid color-mix(in srgb,var(--atelier-line) 72%,transparent)}
   .gskin2-focus-detail {font-size:13px;line-height:1.45;color:var(--atelier-muted);overflow-wrap:anywhere}
-  .gskin2-focus-voet {display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:8px;padding-top:13px;border-top:1px solid color-mix(in srgb,var(--atelier-line) 72%,transparent)}
-  .gskin2-focus-bedrag {font-size:20px;font-weight:700;letter-spacing:-.01em;color:var(--ink);font-variant-numeric:tabular-nums}
-  .gskin2-focus-termijn {margin-left:auto;padding:5px 10px;border-radius:999px;background:color-mix(in srgb,var(--atelier-muted) 9%,transparent);font-size:11px;font-weight:700;color:var(--atelier-muted);white-space:nowrap}
+  .gskin2-focus-termijn {position:absolute;top:20px;right:22px;z-index:2;padding:4px 9px;border-radius:999px;background:color-mix(in srgb,var(--atelier-muted) 9%,transparent);font-size:11px;font-weight:700;color:var(--atelier-muted);white-space:nowrap}
   .gskin2-focus-hero.is-dringend .gskin2-focus-termijn {background:var(--danger-soft);color:var(--danger)}
   .gskin2-focus-volgend {max-width:580px;margin:0 auto;animation:gskin2-focus-in .35s ease both}
   .gskin2-focus-volgend-kop {display:flex;align-items:center;gap:9px;margin:0 0 11px;padding:0 4px}
