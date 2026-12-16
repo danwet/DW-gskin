@@ -413,8 +413,6 @@ function weekPeriodeLabel(dag: string): string {
     : `${fmt.format(a)} – ${fmt.format(b)}`;
 }
 
-const MAX_WEEKSTROOM = 8;
-
 export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, error, verouderd, items, klok, taken = [] }: {
   punten: Aandachtspunt[];
   plan: ReturnType<typeof dagBriefing>;
@@ -434,7 +432,6 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
     geladen: boolean;
     fout: boolean;
   }>({ events: [], geladen: false, fout: false });
-  const [allesTonen, zetAllesTonen] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -482,37 +479,56 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
       };
     };
     const eindDag = voegDagenToe(dashboard.dag, 6);
-    const dagVan = (waarde?: string) => {
-      if (!waarde) return "";
-      const tijd = Date.parse(waarde);
-      if (!Number.isFinite(tijd)) return "";
-      return new Date(tijd).toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
+    const dagEnTijd = (ruw?: string, standaardTijd = "23:59") => {
+      if (!ruw) return { dag: "", tijd: standaardTijd };
+      const iso = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}))?/.exec(ruw);
+      if (iso) return { dag: iso[1], tijd: iso[2] ?? standaardTijd };
+      const tijd = Date.parse(ruw);
+      if (!Number.isFinite(tijd)) return { dag: "", tijd: standaardTijd };
+      const datum = new Date(tijd);
+      return {
+        dag: datum.toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" }),
+        tijd: datum.toLocaleTimeString("nl-NL", { timeZone: "Europe/Amsterdam", hour: "2-digit", minute: "2-digit", hour12: false }),
+      };
+    };
+    const momentVoor = (dag: string, tijd: string) => {
+      if (!dag) return Number.MAX_SAFE_INTEGER;
+      const moment = Date.parse(`${dag}T${tijd}:00`);
+      return Number.isFinite(moment) ? moment : Number.MAX_SAFE_INTEGER;
     };
     const datumVanPunt = (punt: Aandachtspunt) => punt.termijn ?? punt.item.invoice?.dueDate ?? punt.item.deadline ?? "";
+    const soortOrde = (item: MailAssessment, soort: string) =>
+      item.invoice || soort === "Betaling" ? 0 : soort === "E-mail" ? 1 : 2;
+    const alle: { sort: number; tie: number; item: WeekstroomItem }[] = [];
+    const voegPuntToe = (punt: Aandachtspunt, fase: "moet" | "mag") => {
+      const { dag: ruweDag, tijd } = dagEnTijd(datumVanPunt(punt));
+      const dag = ruweDag || dashboard.dag;
+      const stap = maakStap(punt, fase);
+      alle.push({
+        sort: momentVoor(dag, tijd),
+        tie: (fase === "moet" ? 0 : 10) + soortOrde(punt.item, stap.soort),
+        item: stap,
+      });
+    };
+
     const allePunten = aandachtspunten(items, klok, profiel);
     const zichtbaar = new Set(punten.map(punt => punt.item.conversationId));
     const magPunten = allePunten.filter(punt => {
       if (punt.dringend || zichtbaar.has(punt.item.conversationId) || focusTabFor(punt.item, klok) !== "later") return false;
-      const dag = dagVan(datumVanPunt(punt));
+      const dag = dagEnTijd(datumVanPunt(punt)).dag;
       return Boolean(dag && dag >= dashboard.dag && dag <= eindDag);
     });
-    const moet = [
-      ...punten.filter(punt => {
-        const dag = dagVan(datumVanPunt(punt));
-        return !dag || dag <= eindDag;
-      }).map(punt => maakStap(punt, "moet")),
-      ...testItems.filter(item => item.fase === "moet"),
-    ];
-    const mag = [
-      ...magPunten.slice(0, 4).map(punt => maakStap(punt, "mag")),
-      ...testItems.filter(item => item.fase === "mag"),
-    ];
-    const week: { sort: number; item: WeekstroomItem }[] = [];
+    for (const punt of punten) {
+      const dag = dagEnTijd(datumVanPunt(punt)).dag;
+      if (!dag || dag <= eindDag) voegPuntToe(punt, "moet");
+    }
+    for (const punt of magPunten.slice(0, 4)) voegPuntToe(punt, "mag");
+
     for (const taak of taken) {
       if (taak.completed || !taak.dueDate || taak.dueDate < dashboard.dag || taak.dueDate > eindDag) continue;
-      const tijd = taak.dueTime ?? "23:59";
-      week.push({
-        sort: Date.parse(`${taak.dueDate}T${tijd}:00`) || 0,
+      alle.push({
+        sort: momentVoor(taak.dueDate, taak.dueTime ?? "23:59"),
+        tie: 30,
         item: {
           sleutel: `taak:${taak.id}`,
           fase: "week",
@@ -537,8 +553,9 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
     for (const event of agenda) {
       if (event.datum < dashboard.dag || event.datum > eindDag) continue;
       const tijd = event.allDay ? "" : `${String(event.hour).padStart(2, "0")}:${String(event.minute).padStart(2, "0")}`;
-      week.push({
-        sort: Date.parse(`${event.datum}T${tijd || "00:00"}:00`) || 0,
+      alle.push({
+        sort: momentVoor(event.datum, tijd || "00:00"),
+        tie: 31,
         item: {
           sleutel: `agenda:${event.id}:${event.datum}`,
           fase: "week",
@@ -554,12 +571,19 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
         },
       });
     }
-    for (const item of testItems.filter(item => item.fase === "week")) {
-      const tijd = item.datum ? Date.parse(`${item.datum}T10:00:00`) : Number.MAX_SAFE_INTEGER;
-      week.push({ sort: Number.isFinite(tijd) ? tijd : Number.MAX_SAFE_INTEGER, item });
+    for (const item of testItems) {
+      const dag = item.datum ?? dashboard.dag;
+      if (dag < dashboard.dag || dag > eindDag) continue;
+      const tijd = item.tijd ?? "23:59";
+      alle.push({
+        sort: momentVoor(dag, tijd),
+        tie: (item.fase === "moet" ? 0 : item.fase === "mag" ? 10 : 20) +
+          (item.icoon === "factuur" ? 0 : item.icoon === "mail" ? 1 : 2),
+        item,
+      });
     }
-    week.sort((a, b) => a.sort - b.sort);
-    return [...moet, ...mag, ...week.map(entry => entry.item)];
+    alle.sort((a, b) => a.sort - b.sort || a.tie - b.tie);
+    return alle.map(entry => entry.item);
   }, [punten, items, profiel, klok, taken, dashboard.dag, weekAfspraken, testItems, brief.events, brief.tomorrowEvents]);
 
   function openWeekstroom(sleutel: string, event: React.MouseEvent<HTMLElement>) {
@@ -594,8 +618,6 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
   }
 
   const heeftWeek = weekItems.length > 0;
-  const zichtbareWeek = allesTonen ? weekItems : weekItems.slice(0, MAX_WEEKSTROOM);
-  const verborgen = weekItems.length - zichtbareWeek.length;
   return <>
     {loading && !plan ? <p role="status">Vooruitblik laden…</p> : error ? (
       <p role="status">De inbox is niet beschikbaar. Daardoor kan Gskin geen actuele vooruitblik tonen.</p>
@@ -607,13 +629,7 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
         <span className="gskin2-weekstroom-periode">{weekPeriodeLabel(dashboard.dag)}</span>
       </div>}
       {heeftWeek
-        ? <>
-            <GskinWeekstroom items={zichtbareWeek} onOpen={openWeekstroom} />
-            {weekItems.length > MAX_WEEKSTROOM && <button type="button" className="gskin2-weekstroom-meer"
-              onClick={() => zetAllesTonen(vorig => !vorig)}>
-              {allesTonen ? "Minder tonen" : `Nog ${verborgen} ${verborgen === 1 ? "item" : "items"} deze week`}
-            </button>}
-          </>
+        ? <GskinWeekstroom items={weekItems} onOpen={openWeekstroom} />
         : <p className="gskin2-weekstroom-leeg">Geen open acties voor deze week.</p>}
     </>}
   </>;

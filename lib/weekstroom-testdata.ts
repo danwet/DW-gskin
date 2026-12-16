@@ -25,6 +25,7 @@ export function weekstroomTestitems(dashboardDag: string): WeekstroomItem[] {
       dringend: true,
       test: true,
       koppelbaar: true,
+      datum: datum(0),
     },
     {
       sleutel: "test:mail-lotte",
@@ -38,6 +39,7 @@ export function weekstroomTestitems(dashboardDag: string): WeekstroomItem[] {
       dringend: true,
       test: true,
       koppelbaar: true,
+      datum: datum(0),
     },
     {
       sleutel: "test:factuur-kpn",
@@ -51,6 +53,7 @@ export function weekstroomTestitems(dashboardDag: string): WeekstroomItem[] {
       dringend: false,
       test: true,
       koppelbaar: true,
+      datum: datum(2),
     },
     {
       sleutel: "test:mail-mark",
@@ -64,6 +67,7 @@ export function weekstroomTestitems(dashboardDag: string): WeekstroomItem[] {
       dringend: false,
       test: true,
       koppelbaar: true,
+      datum: datum(3),
     },
     {
       sleutel: "test:agenda-overleg",
@@ -78,6 +82,7 @@ export function weekstroomTestitems(dashboardDag: string): WeekstroomItem[] {
       test: true,
       koppelbaar: true,
       datum: datum(1),
+      tijd: "10:00",
     },
   ];
 }

@@ -19,6 +19,7 @@ export type WeekstroomItem = {
   koppelbaar: boolean;
   /** Alleen voor sortering van tijdelijke testitems; gaat niet naar OpenUI. */
   datum?: string;
+  tijd?: string;
 };
 
 type StroomContextValue = {
