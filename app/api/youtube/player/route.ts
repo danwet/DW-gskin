@@ -183,11 +183,42 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
         body:JSON.stringify({id:ID,staat:staat})}).catch(function(){});
     }catch(e){}
   }
-  window.__gskinPopoutBediening=function(opdracht){
+  window.__gskinPopoutBediening=function(opdracht,waarde){
     toonBediening();
     if(opdracht==="pauseVideo"){ wilSpelen=false; stuur("pauseVideo",[]); }
     else if(opdracht==="playVideo"){ wilSpelen=true; stuur("playVideo",[]); }
+    else if(opdracht==="stopVideo"){ wilSpelen=false; stuur("stopVideo",[]); }
+    else if(opdracht==="mute"){ gedempt=true; stuur("mute",[]); }
+    else if(opdracht==="unMute"){ gedempt=false; stuur("unMute",[]); }
+    else if(opdracht==="setVolume"){
+      if(typeof waarde==="number" && Number.isFinite(waarde)){
+        vol=waarde; stuur("setVolume",[waarde]);
+        if(waarde>0 && gedempt){ gedempt=false; stuur("unMute",[]); }
+      }
+    }
+    else if(opdracht==="seekTo"){
+      if(typeof waarde==="number" && Number.isFinite(waarde)){
+        positie=waarde; stuur("seekTo",[waarde,true]);
+      }
+    }
+    else if(opdracht==="fullscreen"){
+      try{
+        if(document.fullscreenElement){ if(document.exitFullscreen) document.exitFullscreen(); }
+        else{
+          var kader=document.getElementById("kader")||document.documentElement;
+          var fn=kader.requestFullscreen||kader.webkitRequestFullscreen||document.documentElement.requestFullscreen||document.documentElement.webkitRequestFullscreen;
+          if(fn) fn.call(kader);
+        }
+      }catch(e){}
+    }
+    else if(opdracht==="focus"){ try{ window.focus(); }catch(e){} }
+    teken();
   };
+  window.addEventListener("message",function(e){
+    if(e.origin!==location.origin || !e.data || e.data.type!=="gskin-youtube-bediening" || e.data.id!==ID) return;
+    if(e.data.sleutel && e.data.sleutel!==location.hash.slice(1)) return;
+    window.__gskinPopoutBediening(e.data.opdracht,e.data.waarde);
+  });
   function pasCCToe(){
     stuur(ccAan?"loadModule":"unloadModule",["captions"]);
   }

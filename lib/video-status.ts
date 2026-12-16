@@ -58,12 +58,18 @@ export function leesLosseModus() {
   return losseModus;
 }
 
-export function schakelLosVenster(id: string) {
-  if (losseSpeler?.id !== id || losseSpeler.venster.closed || !losseSpeler.frame.contentWindow) return false;
-  losseSpeler.frame.contentWindow.postMessage({
-    type: "gskin-youtube-bediening", id, sleutel: losseSpeler.sleutel, opdracht: status.speelt ? "pauseVideo" : "playVideo",
+export function bedienLosVenster(id: string, opdracht: string, waarde?: number) {
+  const speler = losseSpeler;
+  if (!speler || speler.id !== id || speler.venster.closed || !speler.frame.contentWindow) return false;
+  speler.frame.contentWindow.postMessage({
+    type: "gskin-youtube-bediening", id, sleutel: speler.sleutel, opdracht,
+    ...(waarde !== undefined ? { waarde } : {}),
   }, window.location.origin);
   return true;
+}
+
+export function schakelLosVenster(id: string) {
+  return bedienLosVenster(id, status.speelt ? "pauseVideo" : "playVideo");
 }
 
 export function sluitLosVenster() {

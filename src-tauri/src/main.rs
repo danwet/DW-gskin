@@ -574,7 +574,7 @@ struct Voortgang { id: String, seconden: u64, #[serde(default)] titel: Option<St
 #[derive(Deserialize)]
 struct Spelerstatus { id: String, staat: i64 }
 #[derive(Deserialize)]
-struct PopoutBediening { opdracht: String }
+struct PopoutBediening { opdracht: String, #[serde(default)] waarde: Option<f64> }
 #[derive(Deserialize)]
 struct StartDoel { next: Option<String> }
 #[derive(Deserialize)]
@@ -834,16 +834,34 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             let Ok(Json(bediening)) = Json::<PopoutBediening>::from_request(request, &gskin).await else {
                 return StatusCode::BAD_REQUEST.into_response();
             };
-            let opdracht = match bediening.opdracht.as_str() {
-                "pauseVideo" | "playVideo" => bediening.opdracht.as_str(),
+            let opdracht = bediening.opdracht.as_str();
+            let Some(venster) = gskin.app.get_webview_window("youtube-popout") else {
+                return StatusCode::CONFLICT.into_response();
+            };
+            if opdracht == "focus" {
+                let _ = venster.show();
+                let _ = venster.set_focus();
+                return StatusCode::NO_CONTENT.into_response();
+            }
+            if opdracht == "fullscreen" {
+                let _ = venster.set_fullscreen(!venster.is_fullscreen().unwrap_or(false));
+                return StatusCode::NO_CONTENT.into_response();
+            }
+            let waarde = match opdracht {
+                "pauseVideo" | "playVideo" | "stopVideo" | "mute" | "unMute" => None,
+                "setVolume" => match bediening.waarde {
+                    Some(v) if v.is_finite() && (0.0..=100.0).contains(&v) => Some(v),
+                    _ => return StatusCode::BAD_REQUEST.into_response(),
+                },
+                "seekTo" => match bediening.waarde {
+                    Some(v) if v.is_finite() && (0.0..=86_400.0).contains(&v) => Some(v),
+                    _ => return StatusCode::BAD_REQUEST.into_response(),
+                },
                 _ => return StatusCode::BAD_REQUEST.into_response(),
             };
-            if let Some(venster) = gskin.app.get_webview_window("youtube-popout") {
-                let _ = venster.eval(format!("window.__gskinPopoutBediening && window.__gskinPopoutBediening('{opdracht}')"));
-                StatusCode::NO_CONTENT.into_response()
-            } else {
-                StatusCode::CONFLICT.into_response()
-            }
+            let argument = waarde.map(|v| format!(", {v:?}")).unwrap_or_default();
+            let _ = venster.eval(format!("window.__gskinPopoutBediening && window.__gskinPopoutBediening('{opdracht}'{argument})"));
+            StatusCode::NO_CONTENT.into_response()
         }
         (Method::POST,"/native/x-page-popup") => {
             let Ok(Json(pagina)) = Json::<XPagePopup>::from_request(request, &gskin).await else {

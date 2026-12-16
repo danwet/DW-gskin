@@ -41,6 +41,7 @@ import { GskinMailDocument, useGskinDocumentvel } from "./GskinDocumentvel";
 import { MailLijnIcoon } from "./gskin-lijn-iconen";
 import {
   gebruikVideoStatus, schakelLosVenster, zetLosseModus, leesLosseModus, speeltInLosVenster,
+  meldVideoStatus, wisAfspelendeVideo,
 } from "@/lib/video-status";
 import {
   gebruikXVideoStatus, meldXPopoutStatus, wisXPopout, wisXVideo, wisselXVideo,
@@ -632,6 +633,20 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
       window.removeEventListener("gskin2:x-video-popout-terug", terug);
     };
   }, [macApp]);
+  // De YouTube-popout meldt zijn echte speelstatus (spelen, pauzeren, einde);
+  // daarmee wisselt de play/pauze-knop op de Media-tab mee.
+  useEffect(() => {
+    if (!macApp) return;
+    const status = (event: Event) => {
+      const detail = (event as CustomEvent<{ id?: string; staat?: number }>).detail;
+      if (!detail?.id || typeof detail.staat !== "number") return;
+      if (detail.staat === 1) meldVideoStatus(detail.id, true);
+      else if (detail.staat === 2) meldVideoStatus(detail.id, false);
+      else if (detail.staat === 0) wisAfspelendeVideo(detail.id);
+    };
+    window.addEventListener("gskin2:video-popout-status", status);
+    return () => window.removeEventListener("gskin2:video-popout-status", status);
+  }, [macApp]);
   const [nieuwsBezocht, zetNieuwsBezocht] = useState(false);
   const [nieuwsOpen, zetNieuwsOpen] = useState<string | null>(null);
   const [nieuwsModus, zetNieuwsModus] = useState<NieuwsModus>(() => {
@@ -751,7 +766,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
         {contextTabs.map(naam => <button key={naam} type="button" aria-pressed={tab === naam}
           onClick={() => kiesTab(naam)}>
           {naam}
-          {naam === "Nieuws" && xVideoStatus.id && xVideoStatus.speelt && (
+          {naam === "Nieuws" && xVideoStatus.id && (
             <span className="gskin2-media-toggle focus-ring" role="button" tabIndex={0}
               aria-label={xVideoStatus.speelt ? "Video pauzeren" : "Video afspelen"}
               title={xVideoStatus.speelt ? "Video pauzeren" : "Video afspelen"}
@@ -762,7 +777,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
                   wisselXVideoKnop();
                 }
               }}>
-              {xVideoStatus.speelt ? <Play size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" /> : <Pause size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" />}
+              {xVideoStatus.speelt ? <Pause size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" /> : <Play size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" />}
             </span>
           )}
           {(naam === "Nieuws" && (nieuwNieuws || ongelezenDm) || naam === "Overig" && nieuwOverig) &&
@@ -778,7 +793,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
                   wisselVideo();
                 }
               }}>
-              {videoStatus.speelt ? <Play size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" /> : <Pause size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" />}
+              {videoStatus.speelt ? <Pause size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" /> : <Play size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" />}
             </span>
           )}
         </button>)}
