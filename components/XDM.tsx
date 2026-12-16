@@ -445,7 +445,11 @@ function XDMGesprekPreview({ gesprek, selfId, werkGesprekBij }: {
     </div>
     {fout && <p role="alert" className="gskin-x-melding">{fout.melding}</p>}
     {laden && !detail && <p role="status" className="gskin-x-status"><Loader2 size={15} className="animate-spin" aria-hidden /> Gesprek laden…</p>}
-    {!laden && !toon.length && !fout && <p className="gskin-x-status">Geen berichten in dit gesprek.</p>}
+    {!laden && !toon.length && !fout && <p className="gskin-x-status">
+      {volledig.isChat
+        ? "De berichten van dit X Chat-gesprek zijn end-to-end versleuteld en niet leesbaar via de API. Alleen de gespreksgegevens worden getoond."
+        : "Geen berichten in dit gesprek."}
+    </p>}
     {toon.length > 0 && <div className="gskin-x-dm-berichten">
       {toon.map(bericht => {
         const uitgaand = bericht.direction === "out" || Boolean(eigenId && bericht.senderId === eigenId);

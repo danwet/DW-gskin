@@ -41,14 +41,14 @@ export type XDMItemCache = {
 const timelineSleutel = (userId: string) => `x-timeline-v3:${userId}`;
 const repliesSleutel = (userId: string, tweetId: string) => `x-replies-v2:${userId}:${tweetId}`;
 const repliesFeedSleutel = (userId: string) => `x-replies-feed-v2:${userId}`;
-const dmSleutel = (userId: string) => `x-dm-v1:${userId}`;
-const dmItemSleutel = (userId: string, gesprekId: string) => `x-dm-item-v1:${userId}:${gesprekId}`;
+const dmSleutel = (userId: string) => `x-dm-v2:${userId}`;
+const dmItemSleutel = (userId: string, gesprekId: string) => `x-dm-item-v2:${userId}:${gesprekId}`;
 const bookmarksSleutel = (userId: string) => `x-bookmarks:${userId}`;
 
 const MAX_TIMELINE_CACHE = 400;
 const MAX_REPLY_CACHE = 600;
 const MAX_REPLIES_FEED_CACHE = 200;
-const MAX_DM_CACHE = 60;
+export const MAX_DM_CACHE = 500;
 
 function geldigePosts(waarde: unknown): XPost[] {
   if (!Array.isArray(waarde)) return [];

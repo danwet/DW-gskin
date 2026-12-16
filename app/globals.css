@@ -3510,3 +3510,44 @@ button.menubalk-tab {
 
 .gskin-x-actie-open {text-decoration:none}
 .gskin-x-preview-acties .gskin-x-acties-wrap {padding:0}
+
+
+/* Media (Exquisite): YouTube-kaarten zonder wit vlak en kader, met een dunne
+   scheidingslijn van links tot aan de video-preview. Alleen voor de Media-tab;
+   de Minimal-skin houdt zijn eigen Apple Music-stijl. */
+.atelier:not(.gskin-minimal) .gskin2-media-lijst .gskin2-uitklapper[data-youtube="true"] {
+  --media-preview-breedte:clamp(64px,23cqi,106px);
+  position:relative;
+  margin-bottom:0;
+  background:transparent;
+  border:0;
+  border-radius:0;
+  box-shadow:none;
+}
+.atelier:not(.gskin-minimal) .gskin2-media-lijst li.is-bekeken .gskin2-uitklapper[data-youtube="true"],
+.atelier:not(.gskin-minimal) .gskin2-media-lijst .gskin2-uitklapper[data-youtube="true"][data-open="true"] {
+  background:transparent;
+  border-color:transparent;
+}
+.atelier:not(.gskin-minimal) .gskin2-media-lijst .gskin2-uitklapper[data-youtube="true"] > div > div {
+  margin-inline:0;
+  padding-inline:0;
+  background:transparent;
+}
+.atelier:not(.gskin-minimal) .gskin2-media-lijst li:not(:last-child) .gskin2-uitklapper[data-youtube="true"]::after {
+  content:"";
+  position:absolute;
+  left:0;
+  right:0;
+  bottom:0;
+  height:1px;
+  background:var(--atelier-line);
+  pointer-events:none;
+}
+.atelier:not(.gskin-minimal) .gskin2-media-lijst li:not(:last-child) .gskin2-uitklapper[data-youtube="true"]:has(.gskin2-nieuwskop img)::after {
+  /* thumbnailbreedte + 16px knopmarge + 14px tussenruimte vóór de preview */
+  right:calc(var(--media-preview-breedte) + 30px);
+}
+@container (max-width:320px) {
+  .atelier:not(.gskin-minimal) .gskin2-media-lijst .gskin2-uitklapper[data-youtube="true"] {--media-preview-breedte:52px}
+}

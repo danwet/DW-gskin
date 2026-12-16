@@ -115,6 +115,8 @@ export type XDMGesprek = {
   unreadCount: number;
   messageCount: number;
   messages: XDMBericht[];
+  /** Afkomstig uit de X Chat-lijst; berichten zijn daar end-to-end versleuteld. */
+  isChat?: boolean;
 };
 
 export type XTimelinePage = {
@@ -159,6 +161,18 @@ const datumTekst = (waarde: unknown): string => {
   if (!s) return "";
   return Number.isFinite(Date.parse(s)) ? s : "";
 };
+
+/** X-snowflake (newest_event_id) → ISO-datum, voor X Chat zonder updated_at. */
+function xSnowflakeDatum(waarde: unknown): string {
+  const s = tekst(waarde).trim();
+  if (!/^\d{15,25}$/.test(s)) return "";
+  try {
+    const ms = Number((BigInt(s) >> BigInt(22)) + BigInt(1288834974657));
+    return Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : "";
+  } catch {
+    return "";
+  }
+}
 
 const object = (waarde: unknown): Record<string, unknown> | null =>
   waarde && typeof waarde === "object" && !Array.isArray(waarde) ? (waarde as Record<string, unknown>) : null;
@@ -388,16 +402,22 @@ export function normaliseerXDMGesprek(waarde: unknown): XDMGesprek | null {
     .sort((a, b) => (Date.parse(a.sentAt) || 0) - (Date.parse(b.sentAt) || 0));
   const laatsteBericht = messages.at(-1);
   const typeRaw = tekst(raw.type).trim();
+  const type = typeRaw === "group" ? "group"
+    : typeRaw === "direct" || typeRaw === "one_to_one" ? "one_to_one"
+    : participants.length > 2 ? "group" : "one_to_one";
+  const isChat = raw.is_chat === true || typeof raw.unread === "boolean" || typeof raw.newest_event_id === "string";
+  const ongelezen = getal(raw.unread_count ?? raw.unreadCount);
   return {
     id,
-    type: typeRaw === "group" || participants.length > 2 ? "group" : "one_to_one",
+    type,
     participants,
     lastMessage: tekst(raw.last_message ?? raw.lastMessage ?? laatsteBericht?.text),
     lastSenderId: tekst(raw.last_sender_id ?? raw.lastSenderId).trim() || laatsteBericht?.senderId || null,
-    updatedAt: datumTekst(raw.updated_at ?? raw.updatedAt ?? laatsteBericht?.sentAt),
-    unreadCount: getal(raw.unread_count ?? raw.unreadCount),
-    messageCount: getal(raw.message_count ?? raw.messageCount) || messages.length,
+    updatedAt: datumTekst(raw.updated_at ?? raw.updatedAt ?? laatsteBericht?.sentAt) || xSnowflakeDatum(raw.newest_event_id),
+    unreadCount: ongelezen || (raw.unread === true ? 1 : 0),
+    messageCount: Math.max(getal(raw.message_count ?? raw.messageCount), messages.length),
     messages,
+    ...(isChat ? { isChat: true as const } : {}),
   };
 }
 
@@ -410,10 +430,13 @@ export function voegXGesprekkenSamen(bestaand: XDMGesprek[], nieuw: XDMGesprek[]
       ? {
           ...eerder,
           ...gesprek,
+          isChat: gesprek.isChat ?? eerder.isChat,
           participants: gesprek.participants.length ? gesprek.participants : eerder.participants,
           messages: gesprek.messages.length ? gesprek.messages : eerder.messages,
           lastMessage: gesprek.lastMessage || eerder.lastMessage,
           updatedAt: gesprek.updatedAt || eerder.updatedAt,
+          unreadCount: Math.max(gesprek.unreadCount, eerder.unreadCount),
+          messageCount: Math.max(gesprek.messageCount, eerder.messageCount),
         }
       : gesprek);
   }

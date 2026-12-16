@@ -27,7 +27,7 @@ const { bouwXConversatie } = await import("../lib/x/conversatie.ts");
 const { xTekstLengte, X_MAX_TEKST, verwijderRtVoorvoegsel, eersteXStatusId, verwijderGeladenLinks, verwijderEmoji } = await import("../lib/x/tekst.ts");
 const {
   lijstXAccounts, wisXAccountsCache, resolveerXAccount, startXVerbinding, xFollowingTimeline,
-  xRecenteReacties, xRecenteMentions, xEigenPosts, xLikingUsers, xGesprekken, xStuurDm, xReacties, xPlaatsReactie, xLike, xRepost, xFoutAntwoord, SocialitError,
+  xRecenteReacties, xRecenteMentions, xEigenPosts, xLikingUsers, xGesprekken, xChatGesprekkenAlles, xGesprek, xStuurDm, xReacties, xPlaatsReactie, xLike, xRepost, xFoutAntwoord, SocialitError,
 } = await import("../lib/x/socialit.ts");
 const { verrijkXRetweets, verrijkXVideos } = await import("../lib/x/tweet-result.ts");
 const { netteTweet, netteTitel } = await import("../lib/schrijfregel.ts");
@@ -245,6 +245,54 @@ try {
   assert.equal(dmLijst.gesprekken[0].lastMessage, "Hoi");
   assert.equal(laatste.url.pathname, "/v1/accounts/sa_x/x/conversations");
   assert.equal(laatste.url.searchParams.get("limit"), "5");
+
+  const chatGesprek = normaliseerXDMGesprek({
+    id: "111-222", type: "direct", participants: [{ id: "222", username: "jan", name: "Jan" }],
+    unread: true, is_archived: false, newest_event_id: "2126279971639328769",
+  });
+  assert.equal(chatGesprek?.isChat, true);
+  assert.equal(chatGesprek?.type, "one_to_one");
+  assert.equal(chatGesprek?.unreadCount, 1);
+  assert.equal(chatGesprek?.updatedAt, "2026-11-27T11:40:24.267Z", "X Chat-datum uit newest_event_id");
+  const samenChat = voegXGesprekkenSamen([chatGesprek], [{
+    ...dmGesprek, id: chatGesprek.id, messages: dmGesprek.messages, lastMessage: "Hoi",
+  }])[0];
+  assert.equal(samenChat.isChat, true);
+  assert.equal(samenChat.messages.length, 2);
+  assert.equal(samenChat.lastMessage, "Hoi");
+
+  const chatCalls = [];
+  globalThis.fetch = async url => {
+    const u = new URL(String(url));
+    chatCalls.push(u);
+    if (u.pathname.endsWith("/x/chat-conversations")) {
+      return Response.json(u.searchParams.get("cursor")
+        ? { object: "list", data: [{ id: "333-444", type: "direct", participants: [{ id: "444", username: "bob" }], unread: false, newest_event_id: "2126149059643580417" }], has_more: false, next_cursor: null }
+        : { object: "list", data: [chatGesprek], has_more: true, next_cursor: "chat-2" });
+    }
+    throw Error("onverwachte URL " + u);
+  };
+  const alleChat = await xChatGesprekkenAlles("sa_x");
+  assert.equal(alleChat.length, 2);
+  assert.equal(chatCalls.length, 2);
+  assert.equal(chatCalls[0].searchParams.get("limit"), "100");
+  assert.equal(chatCalls[1].searchParams.get("cursor"), "chat-2");
+
+  globalThis.fetch = async url => {
+    const u = new URL(String(url));
+    if (u.pathname.endsWith("/x/chat-conversations/111-222")) {
+      return Response.json({ id: "111-222", type: "direct", participants: [{ id: "222", username: "jan", name: "Jan" }], unread: false, newest_event_id: "2126279971639328769" });
+    }
+    if (u.pathname.endsWith("/x/conversations/111-222")) {
+      return Response.json({ id: "111-222", type: "one_to_one", messages: [{ id: "m1", text: "Hoi", direction: "in", sent_at: "2026-12-15T12:00:00.000Z", from_id: "222", conversation_id: "111-222", attachments: [] }], next_cursor: null });
+    }
+    throw Error("onverwachte URL " + u);
+  };
+  const detail = await xGesprek("sa_x", "111-222");
+  assert.equal(detail.isChat, true);
+  assert.equal(detail.messages.length, 1);
+  assert.equal(detail.participants[0].username, "jan");
+  assert.equal(detail.lastMessage, "Hoi");
 
   mockFetch(() => Response.json({
     id: "m3", text: "Tot straks", direction: "out", sent_at: "2026-12-15T12:05:00.000Z",

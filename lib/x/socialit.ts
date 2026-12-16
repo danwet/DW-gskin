@@ -1,6 +1,6 @@
 import "server-only";
 
-import { normaliseerXAccount, normaliseerXDMBericht, normaliseerXDMGesprek, normaliseerXPost, normaliseerXLiker, type XAccount, type XDMBericht, type XDMGesprek, type XLiker, type XPost } from "./types";
+import { normaliseerXAccount, normaliseerXDMBericht, normaliseerXDMGesprek, normaliseerXPost, normaliseerXLiker, voegXGesprekkenSamen, type XAccount, type XDMBericht, type XDMGesprek, type XLiker, type XPost } from "./types";
 import { eersteXStatusId } from "./tekst";
 
 const STANDAARD_BASIS = "https://api.socialit.com/v1";
@@ -192,7 +192,7 @@ export async function xAccountGezondheid(accountId: string): Promise<Record<stri
   }
 }
 
-type RemoteLijst = { data?: unknown[]; next_cursor?: string | null };
+type RemoteLijst = { data?: unknown[]; next_cursor?: string | null; has_more?: boolean };
 
 export async function xFollowingTimeline(accountId: string, cursor?: string | null, limit = 10): Promise<{ posts: XPost[]; nextCursor: string | null }> {
   const antwoord = await socialitVerzoek<RemoteLijst>(`/accounts/${encodeURIComponent(accountId)}/x/home-timeline`, {
@@ -255,15 +255,69 @@ export async function xLikingUsers(accountId: string, tweetId: string, limit = 2
   return { likers, totaal };
 }
 
-export async function xGesprekken(accountId: string, cursor?: string | null, limit = 5): Promise<{ gesprekken: XDMGesprek[]; nextCursor: string | null }> {
+export async function xGesprekken(accountId: string, cursor?: string | null, limit = 5, timeoutMs = 20_000): Promise<{ gesprekken: XDMGesprek[]; nextCursor: string | null }> {
   const antwoord = await socialitVerzoek<RemoteLijst>(`/accounts/${encodeURIComponent(accountId)}/x/conversations`, {
     query: { limit, cursor: cursor || undefined },
+    timeoutMs,
   });
   const gesprekken = (antwoord?.data ?? [])
     .map(normaliseerXDMGesprek)
     .filter((gesprek): gesprek is XDMGesprek => Boolean(gesprek))
     .sort((a, b) => (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
   return { gesprekken, nextCursor: antwoord?.next_cursor ?? null };
+}
+
+function sorteerGesprekken(gesprekken: XDMGesprek[]) {
+  return [...gesprekken].sort((a, b) =>
+    (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0) || b.id.localeCompare(a.id));
+}
+
+/** Alle legacy-DM-gesprekken, over alle pagina's. */
+export async function xLegacyGesprekkenAlles(accountId: string): Promise<XDMGesprek[]> {
+  const uniek = new Map<string, XDMGesprek>();
+  const cursors = new Set<string>();
+  let cursor: string | null = null;
+  for (let pagina = 0; pagina < 20; pagina++) {
+    const antwoord = await xGesprekken(accountId, cursor, 100, 6_000);
+    for (const gesprek of antwoord.gesprekken) if (!uniek.has(gesprek.id)) uniek.set(gesprek.id, gesprek);
+    const volgende = antwoord.nextCursor;
+    if (!volgende || volgende === cursor || cursors.has(volgende)) break;
+    cursors.add(volgende);
+    cursor = volgende;
+  }
+  return sorteerGesprekken([...uniek.values()]);
+}
+
+/** X Chat-gesprekken (metadata; berichten zijn end-to-end versleuteld). */
+export async function xChatGesprekken(
+  accountId: string, cursor?: string | null, limit = 100, folder: "inbox" | "requests" = "inbox",
+): Promise<{ gesprekken: XDMGesprek[]; nextCursor: string | null; hasMore: boolean }> {
+  const antwoord = await socialitVerzoek<RemoteLijst>(`/accounts/${encodeURIComponent(accountId)}/x/chat-conversations`, {
+    query: { limit, cursor: cursor || undefined, folder },
+  });
+  const gesprekken = (antwoord?.data ?? [])
+    .map(normaliseerXDMGesprek)
+    .filter((gesprek): gesprek is XDMGesprek => Boolean(gesprek))
+    .map(gesprek => ({ ...gesprek, isChat: true as const }));
+  const nextCursor = typeof antwoord?.next_cursor === "string" && antwoord.next_cursor ? antwoord.next_cursor : null;
+  return { gesprekken, nextCursor, hasMore: antwoord?.has_more === true };
+}
+
+/** Alle X Chat-gesprekken over alle pagina's. */
+export async function xChatGesprekkenAlles(accountId: string): Promise<XDMGesprek[]> {
+  const uniek = new Map<string, XDMGesprek>();
+  const cursors = new Set<string>();
+  let cursor: string | null = null;
+  for (let pagina = 0; pagina < 20; pagina++) {
+    const antwoord = await xChatGesprekken(accountId, cursor, 100);
+    for (const gesprek of antwoord.gesprekken) if (!uniek.has(gesprek.id)) uniek.set(gesprek.id, gesprek);
+    const volgende = antwoord.nextCursor;
+    if (!volgende || volgende === cursor || cursors.has(volgende)) break;
+    cursors.add(volgende);
+    cursor = volgende;
+    if (!antwoord.hasMore && !volgende) break;
+  }
+  return sorteerGesprekken([...uniek.values()]);
 }
 
 export async function xStuurDm(accountId: string, gesprekId: string, tekst: string, media?: string | null, idempotencyKey?: string): Promise<XDMBericht> {
@@ -288,11 +342,65 @@ export async function xStuurDm(accountId: string, gesprekId: string, tekst: stri
   };
 }
 
-export async function xGesprek(accountId: string, gesprekId: string): Promise<XDMGesprek> {
-  const antwoord = await socialitVerzoek<unknown>(`/accounts/${encodeURIComponent(accountId)}/x/conversations/${encodeURIComponent(gesprekId)}`);
-  const gesprek = normaliseerXDMGesprek(antwoord);
-  if (!gesprek) throw new SocialitError(502, "api_error", "Socialit gaf geen geldig DM-gesprek terug.");
+const LEGACY_GESPREK_ID = /^(?:[0-9]{1,19}-[0-9]{1,19}|[0-9]{15,19})$/;
+
+async function xLegacyGesprek(accountId: string, gesprekId: string): Promise<XDMGesprek | null> {
+  const pad = `/accounts/${encodeURIComponent(accountId)}/x/conversations/${encodeURIComponent(gesprekId)}`;
+  const eerste = await socialitVerzoek<unknown>(pad, { timeoutMs: 6_000 });
+  let gesprek = normaliseerXDMGesprek(eerste);
+  if (!gesprek) return null;
+  let cursor = typeof (eerste as { next_cursor?: unknown } | null)?.next_cursor === "string"
+    ? (eerste as { next_cursor: string }).next_cursor : null;
+  const gebruikte = new Set<string>();
+  const gezieneBerichten = new Set(gesprek.messages.map(bericht => bericht.id));
+  while (cursor && !gebruikte.has(cursor) && gebruikte.size < 10) {
+    gebruikte.add(cursor);
+    let vervolg: unknown;
+    try {
+      vervolg = await socialitVerzoek<unknown>(pad, { query: { cursor }, timeoutMs: 6_000 });
+    } catch {
+      break;
+    }
+    const deel = normaliseerXDMGesprek(vervolg);
+    const nieuw = deel?.messages.filter(bericht => !gezieneBerichten.has(bericht.id)) ?? [];
+    if (!deel || !nieuw.length) break;
+    for (const bericht of nieuw) gezieneBerichten.add(bericht.id);
+    const messages: XDMBericht[] = [...gesprek.messages, ...nieuw]
+      .sort((a, b) => (Date.parse(a.sentAt) || 0) - (Date.parse(b.sentAt) || 0));
+    gesprek = {
+      ...gesprek,
+      messages,
+      messageCount: Math.max(gesprek.messageCount, deel.messageCount, messages.length),
+      lastMessage: gesprek.lastMessage || deel.lastMessage,
+      updatedAt: gesprek.updatedAt || deel.updatedAt,
+    };
+    const volgende = typeof (vervolg as { next_cursor?: unknown } | null)?.next_cursor === "string"
+      ? (vervolg as { next_cursor: string }).next_cursor : null;
+    if (!volgende || volgende === cursor) break;
+    cursor = volgende;
+  }
   return gesprek;
+}
+
+export async function xGesprek(accountId: string, gesprekId: string): Promise<XDMGesprek> {
+  const chatBelofte = socialitVerzoek<unknown>(
+    `/accounts/${encodeURIComponent(accountId)}/x/chat-conversations/${encodeURIComponent(gesprekId)}`,
+  ).then(waarde => {
+    const gesprek = normaliseerXDMGesprek(waarde);
+    return gesprek ? { ...gesprek, isChat: true as const } : null;
+  });
+  const legacyBelofte = LEGACY_GESPREK_ID.test(gesprekId)
+    ? xLegacyGesprek(accountId, gesprekId)
+    : Promise.resolve(null);
+  const [chatResultaat, legacyResultaat] = await Promise.allSettled([chatBelofte, legacyBelofte]);
+  const chat = chatResultaat.status === "fulfilled" ? chatResultaat.value : null;
+  const legacy = legacyResultaat.status === "fulfilled" ? legacyResultaat.value : null;
+  if (chat && legacy) return voegXGesprekkenSamen([chat], [legacy])[0];
+  if (chat) return chat;
+  if (legacy) return legacy;
+  if (chatResultaat.status === "rejected") throw chatResultaat.reason;
+  if (legacyResultaat.status === "rejected") throw legacyResultaat.reason;
+  throw new SocialitError(502, "api_error", "Socialit gaf geen geldig DM-gesprek terug.");
 }
 
 export async function xTweet(accountId: string, tweetId: string): Promise<XPost> {
