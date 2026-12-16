@@ -3563,11 +3563,13 @@ button.menubalk-tab {
    thumbnail) wordt uitgegrijsd; de uitgeklapte speler blijft normaal. */
 .atelier .gskin2-media-lijst li.is-bekeken .gskin2-uitklapper .gskin2-actie {
   color:var(--atelier-muted);
+}
+.atelier .gskin2-media-lijst li.is-bekeken .gskin2-uitklapper .gskin2-actie :is(.gskin2-nieuwstekst > span,.gskin2-kanaaltekst,img) {
   opacity:.58;
   filter:grayscale(1);
   transition:opacity .15s ease;
 }
-.atelier .gskin2-media-lijst li.is-bekeken .gskin2-uitklapper .gskin2-actie:is(:hover,:focus-visible) {
+.atelier .gskin2-media-lijst li.is-bekeken .gskin2-uitklapper .gskin2-actie:is(:hover,:focus-visible) :is(.gskin2-nieuwstekst > span,.gskin2-kanaaltekst,img) {
   opacity:.78;
 }
 
