@@ -3342,7 +3342,7 @@ button.menubalk-tab {
 .gskin-briefing-spraak-melding {position:absolute;right:4%;bottom:0;color:var(--atelier-ink);font-size:12px}
 .gskin2-hero-heading {position:relative}
 .gskin2-dashboard .atelier-hero > .atelier-tools {position:relative;z-index:1}
-.gskin2-datum-pil.atelier-late {color:var(--dot-red);border-color:color-mix(in srgb,var(--dot-red) 40%,var(--atelier-line))}
+.gskin2-datum-pil.atelier-late {color:var(--danger);border-color:color-mix(in srgb,var(--danger) 40%,var(--atelier-line))}
 .atelier-gesprek {margin-block:14px;color:var(--ink)}
 .atelier-gesprek > summary {cursor:pointer;font-size:13px;font-weight:600}
 .atelier-gesprek > .atelier-mail {margin-top:10px;overflow-wrap:anywhere}

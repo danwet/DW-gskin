@@ -80,10 +80,10 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     </button>
     <input id="seek" class="seek" type="range" min="0" max="1000" step="1" value="0" aria-label="Voortgang">
     <span id="tijd" class="tijd">0:00 / 0:00</span>
+    <button id="cc" type="button" aria-label="Ondertiteling aanzetten" title="Ondertiteling aanzetten" aria-pressed="false" data-aan="false">CC</button>
     <button id="geluid" type="button" aria-label="Dempen" title="Dempen">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path id="geluid-golven" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/></svg>
     </button>
-    <button id="cc" type="button" aria-label="Ondertiteling aanzetten" title="Ondertiteling aanzetten" aria-pressed="false" data-aan="false">CC</button>
   </div>
 </div>
 <script>(function(){
