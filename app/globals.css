@@ -2777,13 +2777,14 @@ button.menubalk-tab {
 .atelier-rail section.mt-6 {margin-top:17px}
 
 @media (min-width:1024px) {
-  /* De rechterkolom blijft binnen de hoogte boven de tijdlijn; alles onder
-     de agenda scrolt zonder scrollbar onder de agendarand door. */
+  /* De rechterkolom loopt tot de schermrand en mag achter de tijdlijn langs
+     lopen; alles onder de agenda scrolt zonder scrollbar onder de agendarand
+     door en kan bij scrollen boven de tijdlijn uitkomen. */
   .gskin2-dashboard .gskin2-rail-kolom {min-height:0; overflow:hidden}
   .gskin2-dashboard .gskin2-rail-kolom > .atelier-rail {display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden}
   .gskin2-dashboard .atelier-rail > .gskin2-rail-actions {flex:none}
   .gskin2-dashboard .atelier-rail-kop {position:relative; z-index:2; flex:none; background:var(--page); --kleef-vlak:var(--page)}
-  .gskin2-dashboard .atelier-rail-scroll {flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none; padding-bottom:24px}
+  .gskin2-dashboard .atelier-rail-scroll {flex:1; min-height:0; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none; padding-bottom:calc(24px + var(--gskin2-rail-tijdlijnruimte, 0px))}
   .gskin2-dashboard .atelier-rail-scroll::-webkit-scrollbar {display:none}
   .gskin2-columns .atelier-rail :is(
     .atelier-event-knop,.atelier-taak-titel,.atelier-todo-tekst>span,.bestelling-status,.atelier-betaald-titel

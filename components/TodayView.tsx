@@ -562,19 +562,24 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         }
       }
       if (gskin2) {
-        // De rechterkolom stopt boven de tijdlijn; de secties onder de agenda
-        // scrollen binnen de resterende hoogte.
+        // De rechterkolom loopt door tot de onderkant van het scherm en mag
+        // achter de tijdlijn langs lopen. Met de extra onderruimte kan de
+        // inhoud bij scrollen volledig boven de tijdlijn uitkomen.
         const kader = wrap.getBoundingClientRect();
+        const zoom = wrap.currentCSSZoom || 1;
+        const hoogte = `${Math.max(180, Math.round((window.innerHeight - kader.top) / zoom))}px`;
+        if (wrap.style.height !== hoogte) wrap.style.height = hoogte;
         const tijdlijn = dashboard?.querySelector<HTMLElement>(".gskin2-vooruitzicht .komend");
         const tijdlijnTop = tijdlijn?.getBoundingClientRect().height
           ? tijdlijn.getBoundingClientRect().top
-          : Infinity;
-        const onderkant = Math.min(window.innerHeight, tijdlijnTop) - 16;
-        const zoom = wrap.currentCSSZoom || 1;
-        const hoogte = `${Math.max(180, Math.round((onderkant - kader.top) / zoom))}px`;
-        if (wrap.style.height !== hoogte) wrap.style.height = hoogte;
+          : window.innerHeight;
+        const ruimte = `${Math.max(0, Math.round(window.innerHeight - tijdlijnTop))}px`;
+        if (wrap.style.getPropertyValue("--gskin2-rail-tijdlijnruimte") !== ruimte) {
+          wrap.style.setProperty("--gskin2-rail-tijdlijnruimte", ruimte);
+        }
       } else if (wrap.style.height) {
         wrap.style.height = "";
+        wrap.style.removeProperty("--gskin2-rail-tijdlijnruimte");
       }
       verbindLijnen();
     };
@@ -601,6 +606,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
       tijdlijnWijziging.disconnect();
       kijker.disconnect();
       wrap.style.removeProperty("height");
+      wrap.style.removeProperty("--gskin2-rail-tijdlijnruimte");
       window.removeEventListener("resize", meet);
       window.clearTimeout(t1);
       window.clearTimeout(t2);
