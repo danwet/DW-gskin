@@ -561,6 +561,21 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
           events.style.marginTop = `${(tabBasis - dagBasis) / zoom + 18}px`;
         }
       }
+      if (gskin2) {
+        // De rechterkolom stopt boven de tijdlijn; de secties onder de agenda
+        // scrollen binnen de resterende hoogte.
+        const kader = wrap.getBoundingClientRect();
+        const tijdlijn = dashboard?.querySelector<HTMLElement>(".gskin2-vooruitzicht .komend");
+        const tijdlijnTop = tijdlijn?.getBoundingClientRect().height
+          ? tijdlijn.getBoundingClientRect().top
+          : Infinity;
+        const onderkant = Math.min(window.innerHeight, tijdlijnTop) - 16;
+        const zoom = wrap.currentCSSZoom || 1;
+        const hoogte = `${Math.max(180, Math.round((onderkant - kader.top) / zoom))}px`;
+        if (wrap.style.height !== hoogte) wrap.style.height = hoogte;
+      } else if (wrap.style.height) {
+        wrap.style.height = "";
+      }
       verbindLijnen();
     };
     meet();
@@ -569,15 +584,23 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
     kijker.observe(wrap);
     const kop = dashboard?.querySelector(".atelier-hero");
     if (kop) kijker.observe(kop);
+    const vooruitzicht = dashboard?.querySelector(".gskin2-vooruitzicht");
+    const tijdlijn = vooruitzicht?.querySelector(".komend");
+    if (vooruitzicht) kijker.observe(vooruitzicht);
+    if (tijdlijn) kijker.observe(tijdlijn);
     const wijzigingen = new MutationObserver(meet);
     wijzigingen.observe(wrap, { childList: true, subtree: true });
+    const tijdlijnWijziging = new MutationObserver(meet);
+    if (vooruitzicht) tijdlijnWijziging.observe(vooruitzicht, { childList: true, subtree: true });
     window.addEventListener("resize", meet);
     const t1 = window.setTimeout(meet, 300);
     const t2 = window.setTimeout(meet, 1200);
     const t3 = window.setTimeout(meet, 2200);
     return () => {
       wijzigingen.disconnect();
+      tijdlijnWijziging.disconnect();
       kijker.disconnect();
+      wrap.style.removeProperty("height");
       window.removeEventListener("resize", meet);
       window.clearTimeout(t1);
       window.clearTimeout(t2);
@@ -818,7 +841,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         {/* Geen `self-start`: de kolom rekt mee tot de hoogte van de rij, dus
             de lijn loopt door tot de langste van de twee kolommen — ook als
             links meer kaarten staan dan rechts inhoud. */}
-        <div ref={railRef} className="relative z-10 hidden lg:flex lg:flex-col lg:pl-8">
+        <div ref={railRef} className="gskin2-rail-kolom relative z-10 hidden lg:flex lg:flex-col lg:pl-8">
           {settings.skin !== "cards" ? (
             <AtelierRail gskin2Tools={gskin2} onTaken={gskin2 && desktop ? zetDashboardTaken : undefined} items={inbox.items} verwijderd={inbox.verwijderdeMails ?? []} dailyChanges={inbox.meta?.dailyChanges} dailyAnswered={inbox.meta?.dailyAnswered} />
           ) : (

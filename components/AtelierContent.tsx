@@ -85,11 +85,12 @@ const Heading = defineComponent({name:"Tussenkop",description:"Sectiekop",props:
   component:({props})=><h4><Sterren tekst={props.text} strip/></h4>});
 const Link = defineComponent({name:"Verwijzing",description:"Link uit het bericht",props:z.object({text:z.string(),url:z.string()}),
   component:({props})=><a href={props.url} target="_blank" rel="noopener noreferrer">{stripEmoji(normaliseerLetters(props.text))}</a>});
-function NieuwsFoto({url,alt}: {url:string;alt:string}) {
-  return <img src={url} alt={alt} loading="lazy" referrerPolicy="no-referrer"/>;
+function BerichtAfbeelding({url,alt,width,height}: {url:string;alt:string;width?:string;height?:string}) {
+  const stijl=width ? {width:`${width}px`,height:"auto"} : height ? {height:`${height}px`,width:"auto",maxWidth:"100%"} : undefined;
+  return <img src={url} alt={alt} loading="lazy" referrerPolicy="no-referrer" style={stijl}/>;
 }
 const Image = defineComponent({name:"Illustratie",description:"Berichtafbeelding",props:z.object({alt:z.string(),url:z.string(),width:z.string().optional(),height:z.string().optional()}),
-  component:({props})=>props.url.startsWith("https://") ? <NieuwsFoto key={props.url} url={props.url} alt={props.alt}/> : <img alt={props.alt} src={props.url} width={props.width||undefined} height={props.height||undefined} loading="lazy" referrerPolicy="no-referrer"/>});
+  component:({props})=><BerichtAfbeelding key={props.url} url={props.url} alt={props.alt} width={props.width} height={props.height}/>});
 const Table = defineComponent({name:"Tabel",description:"Gespecificeerde gegevens",props:z.object({headers:z.array(z.string()),rows:z.array(z.array(z.string()))}),
   component:({props})=>{
     // Staat er in de laatste kolom een bedrag, dan hoort die rechts uitgelijnd
@@ -308,25 +309,40 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
       // beeld de enige inhoud zijn. Gebruik alleen Gmail-berichtdelen.
       const src = el.getAttribute("src")?.trim() ?? "";
       if (["width","height"].some(key => /^(?:0|1)(?:px)?$/.test(el.getAttribute(key) ?? ""))) return;
+      // Behoud de oorspronkelijke afmetingen uit de mail. Zonder dit worden
+      // logo's en kleine illustraties tot de volle kaartbreedte uitgerekt (en
+      // lijkt een wit logo op een groot wit vlak).
+      const maat=(waarde:string|null|undefined)=>{
+        const m=/^\s*(\d+(?:\.\d+)?)\s*(?:px)?\s*$/i.exec(waarde ?? "");
+        const n=m?Number(m[1]):0;
+        return n>1 && n<=2000 ? String(Math.round(n)) : "";
+      };
+      const breedte = maat(el.style.width) || maat(el.getAttribute("width"));
+      const hoogte = maat(el.style.height) || maat(el.getAttribute("height"));
+      // Kleine decoratieve merklogo's (zonder alt) horen niet als losse
+      // afbeelding in de leesweergave; ze zorgen alleen voor lege ruimte.
+      const decoratief = (alt:string) => !alt && (
+        (breedte && Number(breedte) <= 120) ||
+        (hoogte && Number(hoogte) <= 40 && (!breedte || Number(breedte) <= 220))
+      );
       if (toonBeelden && src.startsWith("https://")) {
+        const alt = el.getAttribute("alt")?.trim() || "";
+        if (decoratief(alt)) return;
         flush();
-        push("Illustratie", el.getAttribute("alt")?.trim() || "", src);
+        push("Illustratie", alt, src, breedte, hoogte);
         return;
       }
       if (!/^cid:/i.test(src)) return;
       const url = inlineImage(src.slice(4));
       if (!url) return;
       const alt = el.getAttribute("alt")?.trim() || "Ingesloten afbeelding uit het bericht";
-      const breedte = el.getAttribute("width");
-      const hoogte = el.getAttribute("height");
       if (toonBeelden) {
+        if (decoratief(alt === "Ingesloten afbeelding uit het bericht" ? "" : alt)) return;
         flush();
-        push("Illustratie", alt, url);
+        push("Illustratie", alt, url, breedte, hoogte);
         return;
       }
-      ingeslotenAfbeeldingen.push(call("Illustratie", alt, url,
-        breedte && /^\d{1,4}$/.test(breedte) ? breedte : "",
-        hoogte && /^\d{1,4}$/.test(hoogte) ? hoogte : ""));
+      ingeslotenAfbeeldingen.push(call("Illustratie", alt, url, breedte, hoogte));
       return;
     }
     if(tag==="A"){

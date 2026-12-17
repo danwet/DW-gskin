@@ -441,26 +441,29 @@ export function AtelierRail({
   return (
     <section ref={rootRef} className="atelier-rail" aria-label="Agenda, to-do's en weggewerkt">
       {gskin2Tools && <div data-gskin2-rail-actions className="gskin2-rail-actions" />}
-      <div className="atelier-between">
-        <h2>Op de <span className="atelier-agenda-woord">agenda.</span>{gskin2Tools && <span data-gskin2-grondlijn aria-hidden="true" />}</h2>
-        <button type="button" className="atelier-round glas-als-menubalk" onClick={(gebeurtenis) => openAfspraak(gebeurtenis, null)} aria-label="Afspraak toevoegen" title="Afspraak toevoegen">
-          +
-        </button>
-      </div>
-      {!ready ? (
-        <p className="atelier-rail-leeg">Agenda wordt geladen…</p>
-      ) : calendarError ? (
-        <p className="atelier-rail-leeg">{calendarError}</p>
-      ) : (
-        <div className="atelier-events">
-          {dagSectie("Vandaag", vandaagDag, vandaag)}
-          {dagSectie("Morgen", morgenDag, morgen)}
-          {vandaag.length === 0 && morgen.length === 0 && takenOpDag(vandaagDag).length === 0 && takenOpDag(morgenDag).length === 0 ? (
-            <p className="atelier-rail-leeg">Lekker niks</p>
-          ) : null}
+      <div className={"atelier-rail-kop" + (gskin2Tools ? " kleef-schaduw" : "")}>
+        <div className="atelier-between">
+          <h2>Op de <span className="atelier-agenda-woord">agenda.</span>{gskin2Tools && <span data-gskin2-grondlijn aria-hidden="true" />}</h2>
+          <button type="button" className="atelier-round glas-als-menubalk" onClick={(gebeurtenis) => openAfspraak(gebeurtenis, null)} aria-label="Afspraak toevoegen" title="Afspraak toevoegen">
+            +
+          </button>
         </div>
-      )}
+        {!ready ? (
+          <p className="atelier-rail-leeg">Agenda wordt geladen…</p>
+        ) : calendarError ? (
+          <p className="atelier-rail-leeg">{calendarError}</p>
+        ) : (
+          <div className="atelier-events">
+            {dagSectie("Vandaag", vandaagDag, vandaag)}
+            {dagSectie("Morgen", morgenDag, morgen)}
+            {vandaag.length === 0 && morgen.length === 0 && takenOpDag(vandaagDag).length === 0 && takenOpDag(morgenDag).length === 0 ? (
+              <p className="atelier-rail-leeg">Lekker niks</p>
+            ) : null}
+          </div>
+        )}
+      </div>
 
+      <div className="atelier-rail-scroll">
       <div className="atelier-between atelier-todo-kop">
         <h2>Nog te <span className="atelier-todo-woord">doen.</span></h2>
         <button type="button" className="atelier-round glas-als-menubalk" onClick={(gebeurtenis) => openTaak(gebeurtenis, null)} aria-label="To-do toevoegen" title="To-do toevoegen">
@@ -532,6 +535,7 @@ export function AtelierRail({
         <p>Nog niks gedaan vandaag</p>
       ) : null}
       </> : null}
+      </div>
 
       {plan ? (
         <PlanDialog

@@ -193,14 +193,20 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
       const stippen=stippenRef.current;
       if(stippen){
         while(stippen.firstChild) stippen.removeChild(stippen.firstChild);
+        const kader=venster.getBoundingClientRect();
         kolommen.querySelectorAll<HTMLButtonElement>(".komend-dag").forEach(knop=>{
           const r=knop.getBoundingClientRect();
           if(!r.width) return;
           const schaal=r.width/18;
+          const straal=4.5*schaal;
+          const cx=r.left+r.width/2;
+          // De SVG ligt over de hele pagina; verberg balletjes die buiten het
+          // horizontaal scrollbare tijdlijnvenster vallen.
+          if(cx-straal<kader.left || cx+straal>kader.right) return;
           const stip=document.createElementNS("http://www.w3.org/2000/svg","circle");
-          stip.setAttribute("cx",`${r.left+r.width/2}`);
+          stip.setAttribute("cx",`${cx}`);
           stip.setAttribute("cy",`${r.top+r.height*(12.5/24)}`);
-          stip.setAttribute("r",`${4.5*schaal}`);
+          stip.setAttribute("r",`${straal}`);
           stip.setAttribute("class","tijdlijn-stip");
           if(knop.dataset.verstreken==="true") stip.setAttribute("data-verstreken","true");
           stippen.appendChild(stip);
