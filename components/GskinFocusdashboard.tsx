@@ -107,7 +107,12 @@ function actieMetBedrag(tekst: string): ReactNode {
   for (const match of tekst.matchAll(patroon)) {
     const index = match.index ?? 0;
     if (index > vorige) delen.push(tekst.slice(vorige, index));
-    delen.push(<span key={`bedrag-${teller++}`} className="gskin2-sticky-bedrag">{match[0].replace(/^€\s+/, "€")}</span>);
+    const bedrag = match[0].replace(/^€\s+/, "€");
+    const symbool = /^(?:€|EUR|USD|GBP|£|\$)/.exec(bedrag)?.[0] ?? "";
+    const rest = bedrag.slice(symbool.length);
+    delen.push(<span key={`bedrag-${teller++}`} className="gskin2-sticky-bedrag">
+      {symbool}{rest ? <span className="gskin2-sticky-bedrag-getal">{rest}</span> : null}
+    </span>);
     vorige = index + match[0].length;
   }
   if (!delen.length) return tekst;

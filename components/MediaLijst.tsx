@@ -65,9 +65,10 @@ function FeedInhoud({ artikel: a, bewaard, opBewaren, autoplay, kaartOpen }: {
   </>;
 }
 
-export function FeedKaart({ artikel: a, open, wissel, bewaard, opBewaren, autoplay }: {
+export function FeedKaart({ artikel: a, open, wissel, bewaard, opBewaren, autoplay, onvoltooid = false }: {
   artikel: Artikel; open: boolean; wissel: () => void; bewaard?: boolean;
   opBewaren?: (status: boolean) => void | Promise<boolean | void>; autoplay?: boolean;
+  onvoltooid?: boolean;
 }) {
   const [beeld, zetBeeld] = useState(a.foto || a.logo);
   const geopend = useRef(false);
@@ -79,7 +80,7 @@ export function FeedKaart({ artikel: a, open, wissel, bewaard, opBewaren, autopl
   return <div className="gskin2-uitklapper" data-open={open} data-youtube={Boolean(a.youtube)}>
     <button className="gskin2-actie focus-ring" aria-expanded={open} onClick={wissel}>
       <span className="gskin2-nieuwskop"><span className="gskin2-nieuwstekst">
-        <small><ArtikelLijnIcoon youtube={a.youtube} speelt={videoActief && videoStatus.speelt} gepauzeerd={videoGepauzeerd} /><span className="gskin2-kanaaltekst">{a.bron}{nieuwsDatum(a.datum)}</span></small>
+        <small><ArtikelLijnIcoon youtube={a.youtube} speelt={videoActief && videoStatus.speelt} gepauzeerd={videoGepauzeerd} onvoltooid={onvoltooid} /><span className="gskin2-kanaaltekst">{a.bron}{nieuwsDatum(a.datum)}</span></small>
         <span>{titel}</span>
       </span>{beeld && <img alt="" src={beeld} data-logo={beeld === a.logo} loading="lazy" referrerPolicy="no-referrer" onError={() => zetBeeld(beeld === a.logo ? undefined : a.logo)} style={a.youtube && open ? { visibility: "hidden" } : undefined} />}</span>
     </button>
@@ -118,6 +119,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
   const [bekeken, zetBekeken] = useState<Set<string>>(() => leesNieuwsGeschiedenis(leesSleutel));
   const sessieBekeken = useRef(new Set(bekeken));
   const [kijkmomenten, zetKijkmomenten] = useState(() => leesKijkmomenten(email));
+  const [kijkGeladen, zetKijkGeladen] = useState(false);
   const [bekekenVideos, zetBekekenVideos] = useState(() => leesBekekenVideos(email));
   const [stemmen, zetStemmen] = useState<Record<string, VideoStemGegeven>>(() => leesYoutubeStemmen(email));
   useEffect(() => {
@@ -132,7 +134,11 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
   }, [email]);
 
   useEffect(() => {
-    if (!email) return;
+    if (!email) {
+      zetKijkGeladen(true);
+      return;
+    }
+    zetKijkGeladen(false);
     const c = new AbortController();
     const lees = () => {
       zetKijkmomenten(leesKijkmomenten(email));
@@ -144,12 +150,14 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
         if (!profiel || c.signal.aborted) return;
         onthoudKijkmomenten(email, profiel.recent ?? [], Object.keys(profiel.gekeken ?? {}));
         lees();
-      }).catch(() => undefined);
+      }).catch(() => undefined)
+      .finally(() => { if (!c.signal.aborted) zetKijkGeladen(true); });
     const lokaal = (event: Event) => {
       if ((event as CustomEvent<string>).detail === email) lees();
     };
     window.addEventListener(kijkgedragBijgewerkt, lokaal);
     window.addEventListener("focus", haal);
+    lees();
     haal();
     return () => {
       c.abort();
@@ -208,7 +216,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
       }
     }
     const resterend = cache ? cacheDuur - (Date.now() - cache.bijgewerkt) : 0;
-    if ((versie === 0 || gewisseld) && cache?.versie === 7 && resterend > 0) {
+    if ((versie === 0 || gewisseld) && cache?.versie === 8 && resterend > 0) {
       schrijfBroncache(sleutel, cache);
       start(false);
       const timer = window.setTimeout(() => ververs(v => v + 1), resterend);
@@ -222,7 +230,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
       focusOrde.current = null;
       inhoud.current = items;
       zet(items);
-      schrijfBroncache(sleutel, { versie: 7, config: "", items, bijgewerkt: Date.now() });
+      schrijfBroncache(sleutel, { versie: 8, config: "", items, bijgewerkt: Date.now() });
     }
     async function laad() {
       start(true);
@@ -394,11 +402,34 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
   const mediaVolgorde = isFocus && orde
     ? [...geordend].sort((a, b) => (orde.posities.get(berichtId(a)) ?? Infinity) - (orde.posities.get(berichtId(b)) ?? Infinity))
     : geordend;
+  const laatsteKijkmoment = [...kijkmomenten].sort((a, b) => b.tijd - a.tijd)[0];
+  const laatsteOnvoltooideId = laatsteKijkmoment && !laatsteKijkmoment.volledig
+    ? youtubeBerichtId(laatsteKijkmoment.videoId)
+    : "";
+  const automatischHervat = useRef(false);
+  useEffect(() => {
+    if (automatischHervat.current || laden) return;
+    if (!laatsteOnvoltooideId) {
+      if (kijkGeladen) automatischHervat.current = true;
+      return;
+    }
+    const index = mediaVolgorde.findIndex(a => berichtId(a) === laatsteOnvoltooideId);
+    if (index < 0) return;
+    automatischHervat.current = true;
+    if (index >= aantal) toon(index + 1);
+    kies(laatsteOnvoltooideId);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const kop = lijst.current?.querySelector<HTMLElement>('[data-bericht="' + CSS.escape(laatsteOnvoltooideId) + '"]');
+      const vlak = lijst.current?.parentElement;
+      if (kop && vlak) vlak.scrollTop += kop.getBoundingClientRect().top - vlak.getBoundingClientRect().top;
+    }));
+  }, [aantal, kijkGeladen, laden, laatsteOnvoltooideId, mediaVolgorde]);
   const rijen = mediaVolgorde.map(a => {
     const id = berichtId(a);
     return [id, <FeedKaart key={id} artikel={a} open={actief === id} wissel={() => wissel(id)}
       bewaard={bewaard.has(id)} opBewaren={status => wisselBewaard(a, status)}
-      autoplay={modus === "focus" && autoplayId === id} />] as const;
+      autoplay={modus === "focus" && autoplayId === id}
+      onvoltooid={id === laatsteOnvoltooideId} />] as const;
   });
   const getoond = rijen.filter(([id], i) =>
     i < aantal || (isFocus && hervat.has(id)) || catalogus.get(id)?.youtube === spelendId);

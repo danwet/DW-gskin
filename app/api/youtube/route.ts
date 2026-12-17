@@ -78,16 +78,27 @@ export async function GET(req:Request) {
     const resultaat=videos ? await (async () => {
       const kanaalIds = data.keuze.length ? data.keuze : (await abonnementen(token.access_token)).map(kanaal => kanaal.id);
       const abonnementIds = new Set(kanaalIds);
-      const [eigen, aanbevolenRuw] = await Promise.all([
+      const [eigenRuw, aanbevolenRuw] = await Promise.all([
         recenteVideos(token.access_token, kanaalIds),
         modus === "focus"
           ? aanbevelingenVoorProfiel(user.id,token.access_token,kijkprofiel).catch(() => [])
           : Promise.resolve([]),
       ]);
+      const dagMs = 86_400_000;
+      const nu = Date.now();
+      // Focus is een Ontdek-lijst: een video die je langer dan 24 uur geleden
+      // bekeek, mag niet steeds terugkomen. Recent bekeken video's blijven nog
+      // even staan (bijv. om verder te kijken).
+      const teOudBekeken = (item: { youtube?: string }) => {
+        const tijd = Date.parse(kijkprofiel.gekeken?.[item.youtube ?? ""] ?? "");
+        return Number.isFinite(tijd) && nu - tijd >= dagMs;
+      };
+      const eigen = modus === "focus" ? eigenRuw.filter(item => !teOudBekeken(item)) : eigenRuw;
       const eigenIds = new Set(eigen.map(item => item.youtube ?? item.link));
       const aanbevolen = aanbevolenRuw.filter(item =>
         !eigenIds.has(item.youtube ?? item.link) &&
-        !(item.kanaalId && abonnementIds.has(item.kanaalId)));
+        !(item.kanaalId && abonnementIds.has(item.kanaalId)) &&
+        (modus !== "focus" || !teOudBekeken(item)));
       const focus = modus === "focus"
         ? focusBronnen(eigen, aanbevolen, kijkprofiel)
         : [...eigen, ...aanbevolen];
