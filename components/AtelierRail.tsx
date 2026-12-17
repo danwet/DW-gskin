@@ -76,6 +76,7 @@ export function AtelierRail({
       documentvel.open(gebeurtenis, {
         sleutel: `plan:${tab}`,
         titel: tab === "afspraak" ? "Afspraak" : "Te doen",
+        metKader: true,
         inhoud: <PlanDialog embedded beginTab={tab} event={event} task={task}
           onClose={() => documentvel.sluit()}
           onSavedAppointment={() => { void refreshCalendar(); }}

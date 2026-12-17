@@ -101,18 +101,28 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
     sluitBezig.current = false;
     const tijdlijn = () => vak.parentElement?.querySelector(".komend-as");
     const kolommen = vak.closest<HTMLElement>(".gskin2-columns");
+    const midden = vak.closest<HTMLElement>(".gskin2-midden");
     const volgBestemming = () => {
       const r = vak.getBoundingClientRect();
       const as = tijdlijn()?.getBoundingClientRect();
       const lijnGrens = as ? as.top - 20 : Infinity;
       const onder = Math.min(r.bottom, innerHeight, lijnGrens);
-      // De bredere, naar links verschoven maat hoort bij de vaste kolomindeling;
-      // zweeft de linkerkolom (uitgeklapt/peek), dan blijft het venster exact
-      // op het bestemmingsvlak.
       const linksZweeft = kolommen?.dataset.linksWeg === "true";
+      // Bij een zwevende/ingeklapte linkerkolom groeit het bestemmingsvlak
+      // naar links uit. Haal die extra breedte eraf zodat het venster niet
+      // meerekt en op de vaste kolommaat blijft staan.
+      let expansie = 0;
+      if (linksZweeft && midden) {
+        expansie = Math.max(0, -(parseFloat(getComputedStyle(midden).marginLeft) || 0));
+        if (!expansie) {
+          const kolom = kolommen?.querySelector<HTMLElement>(".gskin2-context-vak");
+          const gap = parseFloat(kolom?.parentElement ? getComputedStyle(kolom.parentElement).columnGap : "0") || 0;
+          expansie = (kolom?.offsetWidth ?? 0) + gap;
+        }
+      }
       Object.assign(element.style, {
-        left: `${linksZweeft ? r.left : r.left - 8}px`, top: `${r.top}px`,
-        width: `${linksZweeft ? r.width : r.width * 1.1}px`,
+        left: `${r.left + expansie - (linksZweeft ? 0 : 8)}px`, top: `${r.top}px`,
+        width: `${linksZweeft ? Math.max(1, r.width - expansie) : r.width * 1.1}px`,
         height: `${Math.max(0, onder - r.top)}px`,
       });
     };
