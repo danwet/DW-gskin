@@ -465,7 +465,7 @@ export function AtelierRail({
 
       <div className="atelier-rail-scroll">
       <div className="atelier-todo-sectie">
-      <div className="atelier-between atelier-todo-kop">
+      <div className={"atelier-between atelier-todo-kop" + (gskin2Tools ? " kleef-schaduw" : "")}>
         <h2>Nog te <span className="atelier-todo-woord">doen.</span></h2>
         <button type="button" className="atelier-round glas-als-menubalk" onClick={(gebeurtenis) => openTaak(gebeurtenis, null)} aria-label="To-do toevoegen" title="To-do toevoegen">
           +
