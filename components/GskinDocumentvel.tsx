@@ -106,7 +106,7 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
       const lijnGrens = as ? as.top - 20 : Infinity;
       const onder = Math.min(r.bottom, innerHeight, lijnGrens);
       Object.assign(element.style, {
-        left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`,
+        left: `${r.left - 8}px`, top: `${r.top}px`, width: `${r.width * 1.1}px`,
         height: `${Math.max(0, onder - r.top)}px`,
       });
     };
