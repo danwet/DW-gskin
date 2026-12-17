@@ -105,12 +105,26 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   var gemeld={gespeeld:-1,percentage:-1};
   var duur=0,positie=0,speelt=false,gedempt=false,vol=100,schuift=false,ccAan=false;
   var bedieningTimer=null,startGesprongen=false,wilSpelen=true,gemeldeStaat=null;
+  var startPogingen=0;
   var ingebed=INGEBED;
   function nu(){return gespeeld+(speeltSinds!=null?Date.now()-speeltSinds:0);}
   function stopSegment(){if(speeltSinds!=null){gespeeld+=Date.now()-speeltSinds;speeltSinds=null;}}
   function stuur(func,args){
     if(!frame||!frame.contentWindow) return;
     try{frame.contentWindow.postMessage(JSON.stringify({event:"command",func:func,args:args}),OORSPRONG);}catch(e){}
+  }
+  function zetStartPoging(){
+    if(!wilSpelen || speelt || speeltSinds!=null) return;
+    if(START>0 && !startGesprongen) return;
+    stuur("playVideo",[]);
+  }
+  // Een startpoging kan vlak na het laden verloren gaan; blijf een beperkt
+  // aantal keren proberen zolang de video nog nooit heeft gespeeld.
+  function herhaalStart(){
+    if(!wilSpelen || speelt || speeltSinds!=null) return;
+    if(startPogingen>=40) return;
+    startPogingen++;
+    zetStartPoging();
   }
   function meld(isVolledig,force){
     if(nu()<${kijkdrempel}) return;
@@ -192,7 +206,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   window.__gskinPopoutBediening=function(opdracht,waarde){
     toonBediening();
     if(opdracht==="pauseVideo"){ wilSpelen=false; stuur("pauseVideo",[]); }
-    else if(opdracht==="playVideo"){ wilSpelen=true; stuur("playVideo",[]); }
+    else if(opdracht==="playVideo"){ wilSpelen=true; startPogingen=0; stuur("playVideo",[]); }
     else if(opdracht==="stopVideo"){ wilSpelen=false; stuur("stopVideo",[]); }
     else if(opdracht==="mute"){ gedempt=true; stuur("mute",[]); }
     else if(opdracht==="unMute"){ gedempt=false; stuur("unMute",[]); }
@@ -241,7 +255,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   function wissel(){
     toonBediening();
     if(speelt || speeltSinds!=null){ wilSpelen=false; stuur("pauseVideo",[]); }
-    else { wilSpelen=true; stuur("playVideo",[]); }
+    else { wilSpelen=true; startPogingen=0; stuur("playVideo",[]); }
   }
   function sluit(){
     if(DESKTOP){
@@ -300,6 +314,13 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     if(!apiGezien){
       apiGezien=true;
       stopVerbinden();
+      try{
+        var actief="onbekend";
+        try{ actief=(navigator.userActivation&&navigator.userActivation.hasBeenActive)?"heeft-activatie":"geen-activatie"; }catch(e){}
+        fetch("/native/youtube-diagnose",{method:"POST",headers:{"Content-Type":"application/json"},
+          credentials:"same-origin",keepalive:true,
+          body:JSON.stringify({id:ID,tekst:"eerste-api start="+START+" wilSpelen="+(wilSpelen?"1":"0")+" zichtbaar="+document.visibilityState+" "+actief})}).catch(function(){});
+      }catch(e){}
       // De eerste handdruk kan binnenkomen voordat onReady is afgeleverd; houd
       // een extra startpoging achter de hand voor een koud geladen speler.
       if(START>0 && !speelt && speeltSinds==null) setTimeout(startVanafFragment,80);
@@ -322,18 +343,25 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     } else if(Number.isFinite(info.currentTime)) {
       positie=info.currentTime;
     }
-    if(bericht.event==="onReady"){ pasCCToe(); if(START>0) startVanafFragment(); else if(wilSpelen && !speelt) stuur("playVideo",[]); }
+    if(bericht.event==="onReady"){ pasCCToe(); if(START>0) startVanafFragment(); else if(wilSpelen && !speelt) zetStartPoging(); }
     var s=bericht.event==="onStateChange"?info:info.playerState;
     if(typeof s==="number"){
       if(s!==gemeldeStaat){ gemeldeStaat=s; meldSpelerstatus(s); }
       if(parent!==window) parent.postMessage({type:"gskin-youtube-speler",id:ID,staat:s},location.origin);
       if(s===1){
         var nieuw = !speelt;
+        startPogingen=0;
         speelt=true; wilSpelen=false; if(speeltSinds==null) speeltSinds=Date.now();
         stopVerbinden();
         if(nieuw){ pasCCToe(); toonBediening(); }
       }
-      else if(s===2||s===0){ wilSpelen=false; speelt=false; meld(s===0,true); stopSegment(); toonBediening(); }
+      else if(s===2||s===0){
+        // Pauze nadat er nooit is gespeeld: de startpoging is verloren gegaan,
+        // niet de gebruiker die pauzeerde. Blijf proberen.
+        if(!(s===2 && speeltSinds==null)) wilSpelen=false;
+        speelt=false; meld(s===0,true); stopSegment(); toonBediening();
+      }
+      if((s===5||s===2||s===3) && wilSpelen && !speelt && speeltSinds==null) setTimeout(herhaalStart,600);
     }
     teken();
   });
@@ -357,7 +385,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     pasCCToe();
     // Bij hervatten (START>0) laden we zonder autoplay en starten we pas na
     // onReady; anders blijft YouTube op de pauzestand met play-knop hangen.
-    if(wilSpelen && !speelt && (START<=0 || startGesprongen)) stuur("playVideo",[]);
+    if(wilSpelen) zetStartPoging();
   }
   function startVerbinden(){
     stopVerbinden();

@@ -3,8 +3,31 @@
 #include <math.h>
 #include <stdbool.h>
 
+extern void gskin_scherm_gewijzigd(void);
+
 static NSString *const Weggewerkt = @"ToonWeggewerkt";
 static NSString *const YouTubePopoutFrame = @"YouTubePopoutFrame";
+static id schermwisselObserver;
+
+// Herstel het ingebedde spelervenster na een schermwissel (bijv. monitor
+// ontkoppelen). AppKit kan een kindvenster op het verdwenen scherm laten
+// staan; opnieuw koppelen en tonen zet het weer op het actieve scherm.
+void gskin_installeer_schermwissel(void) {
+    @autoreleasepool {
+        if (schermwisselObserver) return;
+        schermwisselObserver = [NSNotificationCenter.defaultCenter
+            addObserverForName:NSApplicationDidChangeScreenParametersNotification
+            object:nil queue:NSOperationQueue.mainQueue
+            usingBlock:^(NSNotification *melding __unused) {
+                // AppKit verplaatst vensters vlak na de melding; geef het
+                // even de tijd en herstel daarna nog een keer als vangnet.
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)),
+                    dispatch_get_main_queue(), ^{ gskin_scherm_gewijzigd(); });
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)),
+                    dispatch_get_main_queue(), ^{ gskin_scherm_gewijzigd(); });
+            }];
+    }
+}
 
 bool gskin_lees_weggewerkt(void) {
     @autoreleasepool {

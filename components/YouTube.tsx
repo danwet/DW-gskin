@@ -666,6 +666,10 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
     mutaties?.observe(kolommen!, { attributes: true, attributeFilter: ["data-links-weg", "data-links-peek", "data-links-overgang"] });
     const eerstePlan=window.setTimeout(plan,80);
     const tweedePlan=window.setTimeout(plan,260);
+    // Vangnet: na een schermwissel (monitor ontkoppelen) kan het ingebedde
+    // venster op het verdwenen scherm achterblijven; stuur daarom periodiek
+    // de actuele positie door.
+    const periodiek=window.setInterval(plan,2000);
     return ()=>{
       window.removeEventListener("scroll",plan,true);
       window.removeEventListener("resize",plan);
@@ -673,6 +677,7 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
       mutaties?.disconnect();
       window.clearTimeout(eerstePlan);
       window.clearTimeout(tweedePlan);
+      window.clearInterval(periodiek);
       if(overgangTimer!==null) window.clearTimeout(overgangTimer);
       if(raf) cancelAnimationFrame(raf);
       if(overgangRaf) cancelAnimationFrame(overgangRaf);

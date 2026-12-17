@@ -441,7 +441,7 @@ export function AtelierRail({
   return (
     <section ref={rootRef} className="atelier-rail" aria-label="Agenda, to-do's en weggewerkt">
       {gskin2Tools && <div data-gskin2-rail-actions className="gskin2-rail-actions" />}
-      <div className={"atelier-rail-kop" + (gskin2Tools ? " kleef-schaduw" : "")}>
+      <div className="atelier-rail-kop">
         <div className="atelier-between">
           <h2>Op de <span className="atelier-agenda-woord">agenda.</span>{gskin2Tools && <span data-gskin2-grondlijn aria-hidden="true" />}</h2>
           <button type="button" className="atelier-round glas-als-menubalk" onClick={(gebeurtenis) => openAfspraak(gebeurtenis, null)} aria-label="Afspraak toevoegen" title="Afspraak toevoegen">
@@ -537,6 +537,7 @@ export function AtelierRail({
         <p>Nog niks gedaan vandaag</p>
       ) : null}
       </> : null}
+      <div className="atelier-rail-ruimte" aria-hidden="true" />
       </div>
 
       {plan ? (
