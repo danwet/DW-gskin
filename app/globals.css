@@ -2788,15 +2788,16 @@ button.menubalk-tab {
   .gskin2-dashboard .atelier-rail-scroll::-webkit-scrollbar {display:none}
   .gskin2-dashboard .atelier-rail-ruimte {height:calc(48px + var(--gskin2-rail-tijdlijnruimte, 0px)); pointer-events:none}
   .gskin2-dashboard .atelier-todo-sectie::after {content:""; display:block; height:24.48px}
-  .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todo-kop {position:sticky; top:0; z-index:3; margin-top:0; padding-bottom:8.64px; --kleef-vlak:var(--page); background:var(--page)}
-  .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todos {margin-top:0}
+  .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todo-kop {position:sticky; top:0; z-index:3; margin-top:0; padding-bottom:0; --kleef-vlak:var(--page); background:var(--page)}
+  .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todos {margin-top:22px}
+  .gskin2-dashboard .atelier-todo-sectie > .atelier-rail-leeg {margin-top:22px}
   .gskin2-dashboard .gskin2-columns .atelier-rail-scroll > section.mt-6 {margin-top:0}
-  .gskin2-dashboard .atelier-rail-scroll > section.mt-6 > h2 {position:sticky; top:0; z-index:3; margin:0; padding-bottom:6px; --kleef-vlak:var(--page); background:var(--page)}
+  .gskin2-dashboard .atelier-rail-scroll > section.mt-6 > h2 {position:sticky; top:0; z-index:3; margin:0; padding-bottom:0; --kleef-vlak:var(--page); background:var(--page)}
   .gskin2-dashboard .atelier-rail-scroll > section.mt-6 > h2::after {content:""; position:absolute; z-index:1; top:100%; right:0; left:0; height:1.35rem; pointer-events:none;
     background:linear-gradient(to bottom,var(--page) 0%,color-mix(in srgb,var(--page) 72%,transparent) 38%,transparent 100%);
     box-shadow:0 10px 18px -14px color-mix(in srgb,rgb(13 17 14) 45%,transparent)}
   .dark .gskin2-dashboard .atelier-rail-scroll > section.mt-6 > h2::after {box-shadow:0 12px 20px -12px rgb(0 0 0 / .7)}
-  .gskin2-dashboard .atelier-rail-scroll > section.mt-6 .bestellingen-lijst {margin-top:0}
+  .gskin2-dashboard .atelier-rail-scroll > section.mt-6 .bestellingen-lijst {margin-top:22px}
   .gskin2-dashboard .atelier-rail-scroll > h2 {margin-top:32px}
   .gskin2-columns .atelier-rail :is(
     .atelier-event-knop,.atelier-taak-titel,.atelier-todo-tekst>span,.bestelling-status,.atelier-betaald-titel
@@ -3098,11 +3099,12 @@ button.menubalk-tab {
   .gskin2-sticky-swash {display:block;flex:none;box-sizing:border-box;width:1.47em;height:.24em;padding-left:.88em;line-height:0;overflow:visible;pointer-events:none;font-family:"Bustone";font-weight:400;white-space:nowrap;transform:translateY(-.30em) scaleY(.55);transform-origin:50% 50%}
   .gskin2-sticky-swash-deadline {align-self:flex-end;font-size:calc(34px * var(--notitie-zoom,1) * var(--noot-schaal,1));margin-top:-2px;color:currentColor;transform:translateY(-.30em) scale(var(--swash-sx,1),.55);transform-origin:0 50%}
   .gskin2-sticky-actie-tekst {display:inline}
+  .gskin2-sticky-actie.is-een-woord-regel2 {text-align:left; text-align-last:right; -webkit-text-align-last:right}
   .gskin2-sticky-swash-actie {position:absolute;z-index:1;left:var(--swash-x,0px);top:var(--swash-y,0px);font-size:calc(100px * var(--notitie-zoom,1) * var(--noot-schaal,1));margin:0;color:rgba(0,51,160,.78);transform:translateY(-.21em) scale(var(--swash-sx,1),.55);transform-origin:0 0}
   .gskin2-sticky-bedrag {white-space:nowrap}
   .gskin2-sticky-bedrag-getal {font-size:calc(1em - 4px)}
-  .gskin2-sticky-actie {position:relative;z-index:1;margin-top:calc(14px * var(--noot-schaal,1));margin-left:min(calc(var(--actie-marge,0px) * var(--noot-schaal,1)),calc(var(--regel2-start,var(--actie-marge,0px)) * var(--noot-schaal,1)));padding-left:max(0px,calc((var(--regel2-start,var(--actie-marge,0px)) - var(--actie-marge,0px)) * var(--noot-schaal,1)));padding-bottom:0;text-indent:calc((var(--actie-marge,0px) - var(--regel2-start,var(--actie-marge,0px))) * var(--noot-schaal,1));font-size:calc(40px * var(--notitie-zoom,1) * var(--noot-schaal,1));font-weight:400;line-height:1.35;letter-spacing:.005em;overflow-wrap:anywhere;text-wrap:pretty;transform:rotate(var(--actie-kantel,var(--tekst-kantel,-3deg)));transform-origin:left center}
-  .gskin2-sticky-afzender {position:relative;z-index:1;align-self:flex-end;max-width:100%;margin-top:auto;margin-bottom:calc(25px * var(--noot-schaal,1));padding-top:0;font-size:calc(26px * var(--notitie-zoom,1) * var(--noot-schaal,1));line-height:1.15;color:rgba(0,51,160,.72);text-align:right;overflow-wrap:anywhere;transform:rotate(var(--tekst-kantel,-3deg));transform-origin:right center}
+  .gskin2-sticky-actie {position:relative;z-index:1;margin-top:auto;margin-bottom:auto;margin-left:min(calc(var(--actie-marge,0px) * var(--noot-schaal,1)),calc(var(--regel2-start,var(--actie-marge,0px)) * var(--noot-schaal,1)));padding-left:max(0px,calc((var(--regel2-start,var(--actie-marge,0px)) - var(--actie-marge,0px)) * var(--noot-schaal,1)));padding-bottom:0;text-indent:calc((var(--actie-marge,0px) - var(--regel2-start,var(--actie-marge,0px))) * var(--noot-schaal,1));font-size:calc(40px * var(--notitie-zoom,1) * var(--noot-schaal,1));font-weight:400;line-height:1.35;letter-spacing:.005em;overflow-wrap:anywhere;text-wrap:pretty;transform:rotate(var(--actie-kantel,var(--tekst-kantel,-3deg)));transform-origin:left center}
+  .gskin2-sticky-afzender {position:relative;z-index:1;align-self:flex-end;max-width:100%;margin-top:0;margin-bottom:calc(25px * var(--noot-schaal,1));padding-top:0;font-size:calc(26px * var(--notitie-zoom,1) * var(--noot-schaal,1));line-height:1.15;color:rgba(0,51,160,.72);text-align:right;overflow-wrap:anywhere;transform:rotate(var(--tekst-kantel,-3deg));transform-origin:right center}
   @media (max-width:520px) {
     .gskin2-sticky-noot {padding:calc(38px * var(--noot-schaal,1)) calc(14px * var(--noot-schaal,1)) calc(2px * var(--noot-schaal,1))}
     .gskin2-sticky-noot.is-dringend {padding-top:calc(60px * var(--noot-schaal,1))}

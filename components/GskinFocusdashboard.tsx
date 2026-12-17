@@ -306,6 +306,58 @@ function schrijfPostitPlekken(opslagSleutel: string, plekken: Record<string, Pos
   try { localStorage.setItem(`${opslagSleutel}:v1`, JSON.stringify(plekken)); } catch {}
 }
 
+/** Alleen bij precies twee regels: heeft de tweede regel één woord? */
+function tweedeRegelEenWoord(tekst: HTMLElement, rechthoeken: DOMRect[]): boolean {
+  const lijnen: { top: number; bottom: number; midden: number }[] = [];
+  for (const rect of rechthoeken) {
+    const midden = rect.top + rect.height / 2;
+    const lijn = lijnen.find(item => Math.abs(item.midden - midden) < Math.max(2, rect.height * 0.35));
+    if (lijn) {
+      lijn.top = Math.min(lijn.top, rect.top);
+      lijn.bottom = Math.max(lijn.bottom, rect.bottom);
+      lijn.midden = (lijn.top + lijn.bottom) / 2;
+    } else {
+      lijnen.push({ top: rect.top, bottom: rect.bottom, midden });
+    }
+  }
+  if (lijnen.length !== 2) return false;
+  lijnen.sort((a, b) => a.top - b.top);
+  const nodes: { node: Text; start: number; end: number }[] = [];
+  const walker = document.createTreeWalker(tekst, NodeFilter.SHOW_TEXT);
+  let totaal = "";
+  let huidig = walker.nextNode();
+  while (huidig) {
+    const node = huidig as Text;
+    const waarde = node.nodeValue ?? "";
+    nodes.push({ node, start: totaal.length, end: totaal.length + waarde.length });
+    totaal += waarde;
+    huidig = walker.nextNode();
+  }
+  const knoopBij = (index: number) => {
+    for (const item of nodes) {
+      if (index >= item.start && index < item.end) {
+        return { node: item.node, offset: index - item.start };
+      }
+    }
+    return null;
+  };
+  let woorden = 0;
+  for (const match of totaal.matchAll(/\S+/g)) {
+    const start = match.index ?? 0;
+    const a = knoopBij(start);
+    const b = knoopBij(start + match[0].length - 1);
+    if (!a || !b) continue;
+    const bereik = document.createRange();
+    bereik.setStart(a.node, a.offset);
+    bereik.setEnd(b.node, b.offset + 1);
+    const rect = Array.from(bereik.getClientRects()).find(item => item.width > 0.5 && item.height > 0.5);
+    if (!rect) continue;
+    const midden = rect.top + rect.height / 2;
+    if (Math.abs(lijnen[1].midden - midden) < Math.max(2, rect.height * 0.4)) woorden++;
+  }
+  return woorden === 1;
+}
+
 /** Zet de actie-swash als onderstreping precies onder de laatste tekstregel. */
 function plaatsActieSwashes(houder: HTMLElement) {
   const acties = Array.from(houder.querySelectorAll<HTMLElement>(".gskin2-sticky-actie"));
@@ -331,8 +383,14 @@ function plaatsActieSwashes(houder: HTMLElement) {
       if (!tekst || !swash) continue;
       const bereik = document.createRange();
       bereik.selectNodeContents(tekst);
-      const rechthoeken = Array.from(bereik.getClientRects()).filter(rect => rect.width > 0.5 && rect.height > 0.5);
+      let rechthoeken = Array.from(bereik.getClientRects()).filter(rect => rect.width > 0.5 && rect.height > 0.5);
       if (!rechthoeken.length) continue;
+      const eenWoord = tweedeRegelEenWoord(tekst, rechthoeken);
+      if (eenWoord !== actie.classList.contains("is-een-woord-regel2")) {
+        actie.classList.toggle("is-een-woord-regel2", eenWoord);
+        bereik.selectNodeContents(tekst);
+        rechthoeken = Array.from(bereik.getClientRects()).filter(rect => rect.width > 0.5 && rect.height > 0.5);
+      }
       const laatsteMidden = Math.max(...rechthoeken.map(rect => rect.top + rect.height / 2));
       const laatste = rechthoeken.filter(rect => Math.abs(rect.top + rect.height / 2 - laatsteMidden) < 2);
       const links = Math.min(...laatste.map(rect => rect.left));

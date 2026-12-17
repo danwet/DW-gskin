@@ -91,7 +91,7 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
   const live=useYoutubeLive();
   const email=account?.email;
   const beginDuur=Number.isFinite(duurVooraf)&&(duurVooraf??0)>0?Math.round(duurVooraf!):0;
-  const tijd=useRef(0);
+  const tijd=useRef(typeof window!=="undefined"?leesVoortgang(id):0);
   const duurRef=useRef(beginDuur);
   // Begin te leren zodra de speler enkele seconden echt afspeelt.
   const kijk=useRef({begonnen:false,gestart:false,volledig:false});
@@ -135,7 +135,7 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
   startAtRef.current=startAt;
   // Eigen spelerbediening: speelt, positie, lengte, volume en dempen.
   const [speelt,zetSpeelt]=useState(false);
-  const [positie,zetPositie]=useState(0);
+  const [positie,zetPositie]=useState(tijd.current);
   const [duur,zetDuur]=useState(beginDuur);
   useEffect(()=>{
     const lengte=Number.isFinite(duurVooraf)&&(duurVooraf??0)>0?Math.round(duurVooraf!):0;
@@ -168,7 +168,9 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
   const zichtPositie=macApp
     ? (nativeActief ? (schuift.current?positie:(nativeLive?.positie??positie)) : positie)
     : (extern ? (schuift.current?positie:(externLive?.positie??positie)) : positie);
-  const zichtPositieVeilig=Math.max(0,Math.min(zichtPositie,zichtDuur||0));
+  const zichtPositieVeilig=zichtDuur>0
+    ? Math.max(0,Math.min(zichtPositie,zichtDuur))
+    : Math.max(0,zichtPositie);
   const oorsprong="https://www.youtube-nocookie.com";
   // Geen YouTube-chroom: eigen bediening, dus ook geen titel/logo/overlays.
   const bron=oorsprong+"/embed/"+id+"?playsinline=1&enablejsapi=1&controls=0&modestbranding=1&rel=0&showinfo=0&iv_load_policy=3&disablekb=1&fs=0&origin="+encodeURIComponent(window.location.origin);
@@ -710,7 +712,7 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
         </div>
       )}
       <div className="gskin2-speler-tijdlijn">
-        <input type="range" className="gskin2-speler-seek" min={0} max={zichtDuur||1} step={1}
+        <input type="range" className="gskin2-speler-seek" min={0} max={Math.max(zichtDuur||0,zichtPositieVeilig)||1} step={1}
           value={zichtPositieVeilig} disabled={!zichtDuur} aria-label="Voortgang"
           onPointerDown={()=>{schuift.current=true;}}
           onChange={event=>{
