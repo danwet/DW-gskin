@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
-import { Check, Link2, RefreshCw } from "lucide-react";
+import { Archive, Check, Link2, RefreshCw } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useApp } from "./AppProvider";
 import { Video } from "./YouTube";
@@ -47,11 +47,15 @@ function FeedInhoud({ artikel: a, bewaard, opBewaren, autoplay, kaartOpen }: {
 }) {
   const [opgeslagen, zetOpgeslagen] = useState<boolean | undefined>();
   const isBewaard = opgeslagen ?? bewaard;
-  const bewaarknop = opBewaren && <button type="button" className="focus-ring text-sm font-medium"
+  const bewaarknop = opBewaren && <button type="button" className="focus-ring grid size-8 shrink-0 place-items-center rounded-full"
+    title={isBewaard ? "Uit bewaarden verwijderen" : "Bewaren"}
+    aria-label={isBewaard ? "Uit bewaarden verwijderen" : "Bewaren"}
     onClick={async () => {
       const nieuw = await opBewaren(Boolean(isBewaard));
       if (typeof nieuw === "boolean") zetOpgeslagen(nieuw);
-    }} aria-pressed={isBewaard}>{isBewaard ? "Bewaard ✓" : "Bewaren"}</button>;
+    }} aria-pressed={isBewaard}>
+      <Archive size={15} strokeWidth={1.7} aria-hidden="true" />
+    </button>;
   const url = a.link || (a.youtube ? `https://www.youtube.com/watch?v=${encodeURIComponent(a.youtube)}` : a.media);
   const acties = (url || bewaarknop) && <div className="inline-flex items-center gap-2">
     {url && <KopieerLink url={url} />}

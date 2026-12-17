@@ -10,6 +10,7 @@ import { betaalTekst, declareerTekst, heeftGeenActie, informatieLabel, schoneAct
 import { cardTier } from "@/lib/agent/focus-tab";
 import { haalHandtekening, handtekeningUitCache } from "@/lib/handtekening";
 import { AnimatePresence, motion } from "framer-motion";
+import { Archive } from "lucide-react";
 
 type Events = {
   onDraft:(item:MailAssessment)=>void;
@@ -247,7 +248,9 @@ export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,do
       </span>}
       <span className="atelier-acties-rechts">
         <button onClick={()=>change("Snooze tot morgen",{snoozedUntil:snoozeUntil("1 day"),snoozedTier:snoozeTierVoor(item)})}>Snooze</button>
-        <button onClick={()=>void bewaarOptimistisch()}>{item.savedAt ? "Terugzetten" : "Bewaren"}</button>
+        <button type="button" aria-label={item.savedAt ? "Uit bewaarden verwijderen" : "Bewaren"}
+          title={item.savedAt ? "Uit bewaarden verwijderen" : "Bewaren"} aria-pressed={Boolean(item.savedAt)}
+          onClick={()=>void bewaarOptimistisch()}><Archive size={15} strokeWidth={1.7} aria-hidden="true" /></button>
       </span>
     </>}</fieldset>{error && <p role="alert">{error}</p>}</>;
   const concept = heeftAntwoordconcept(item)

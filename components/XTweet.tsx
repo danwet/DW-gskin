@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
-import { ArrowUpRight, Bookmark, Heart, MessageCircle, Play, Repeat2, Share2 } from "lucide-react";
+import { Archive, ArrowUpRight, Heart, MessageCircle, Play, Repeat2, Share2 } from "lucide-react";
 import type { XInteractie, XMedia, XPoll, XPost } from "@/lib/x/types";
 import { isXVideoUrl, verwijderGeladenLinks, verwijderRtVoorvoegsel, xDatum } from "@/lib/x/tekst";
 import { netteTweet } from "@/lib/schrijfregel";
@@ -278,7 +278,7 @@ export function XTweetActies({ tweet, bookmarked, onBookmark, onReply, openUrl, 
       </button>
       <button type="button" className="gskin-x-actie focus-ring" data-aan={bookmarked} aria-label={bookmarked ? "Uit bewaarden verwijderen" : "Bewaren"}
         title={bookmarked ? "Uit bewaarden verwijderen" : "Bewaren"} aria-pressed={bookmarked} disabled={bookmarkBezig} onClick={() => void bookmark()}>
-        <Bookmark size={16} fill={bookmarked ? "currentColor" : "none"} aria-hidden />
+        <Archive size={15} strokeWidth={1.7} aria-hidden="true" />
       </button>
       <button type="button" className="gskin-x-actie focus-ring" aria-label="Delen" title="Delen" disabled={deelBezig} onClick={() => void deel()}>
         <Share2 size={16} aria-hidden />

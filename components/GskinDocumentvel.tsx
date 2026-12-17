@@ -100,13 +100,19 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
     if (!actief || !document || !element || !vak) return;
     sluitBezig.current = false;
     const tijdlijn = () => vak.parentElement?.querySelector(".komend-as");
+    const kolommen = vak.closest<HTMLElement>(".gskin2-columns");
     const volgBestemming = () => {
       const r = vak.getBoundingClientRect();
       const as = tijdlijn()?.getBoundingClientRect();
       const lijnGrens = as ? as.top - 20 : Infinity;
       const onder = Math.min(r.bottom, innerHeight, lijnGrens);
+      // De bredere, naar links verschoven maat hoort bij de vaste kolomindeling;
+      // zweeft de linkerkolom (uitgeklapt/peek), dan blijft het venster exact
+      // op het bestemmingsvlak.
+      const linksZweeft = kolommen?.dataset.linksWeg === "true";
       Object.assign(element.style, {
-        left: `${r.left - 8}px`, top: `${r.top}px`, width: `${r.width * 1.1}px`,
+        left: `${linksZweeft ? r.left : r.left - 8}px`, top: `${r.top}px`,
+        width: `${linksZweeft ? r.width : r.width * 1.1}px`,
         height: `${Math.max(0, onder - r.top)}px`,
       });
     };
@@ -120,6 +126,8 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
     element.focus({ preventScroll: true });
     const observer = new ResizeObserver(volgBestemming);
     observer.observe(vak);
+    const kolommenObserver = new MutationObserver(volgBestemming);
+    if (kolommen) kolommenObserver.observe(kolommen, { attributes: true, attributeFilter: ["data-links-weg", "data-links-peek", "data-links-overgang"] });
     const tijdlijnObserver = new ResizeObserver(volgBestemming);
     function volgTijdlijn() {
       tijdlijnObserver.disconnect();
@@ -173,6 +181,7 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
     return () => {
       sluitDocument.current = null;
       observer.disconnect();
+      kolommenObserver.disconnect();
       tijdlijnObserver.disconnect();
       wijzigingen.disconnect();
       window.removeEventListener("resize", volgBestemming);
