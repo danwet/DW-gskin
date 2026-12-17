@@ -47,6 +47,19 @@ extern "C" {
 }
 
 struct Poging { verifier: String, state: String, begonnen: Instant }
+
+#[cfg(target_os = "macos")]
+fn speler_webview_config() -> objc2::rc::Retained<objc2_web_kit::WKWebViewConfiguration> {
+    // YouTube start alleen na een gebruikersgebaar in WebKit; voor het
+    // spelervenster zetten we autoplay expliciet aan, anders blijft de
+    // speler op de play-knop hangen.
+    use objc2_web_kit::{WKAudiovisualMediaTypes, WKWebViewConfiguration};
+    let mtm = objc2::MainThreadMarker::new().expect("spelerwebview op de mainthread");
+    let config = unsafe { WKWebViewConfiguration::new(mtm) };
+    unsafe { config.setMediaTypesRequiringUserActionForPlayback(WKAudiovisualMediaTypes::None) };
+    config
+}
+
 struct Desktop {
     app: tauri::AppHandle,
     origin: String,
@@ -462,7 +475,7 @@ impl Desktop {
                 return fout(StatusCode::CONFLICT, "Het videovenster kon niet worden vernieuwd.");
             }
         }
-        match WebviewWindowBuilder::new(&self.app, "youtube-popout", WebviewUrl::External(url))
+        let mut venster_bouwer = WebviewWindowBuilder::new(&self.app, "youtube-popout", WebviewUrl::External(url))
             .title("YouTube")
             .inner_size(480.0, 270.0)
             .min_inner_size(160.0, 90.0)
@@ -473,8 +486,12 @@ impl Desktop {
             .resizable(true)
             .visible(false)
             .on_navigation(move |url| url.origin().ascii_serialization() == eigen || youtube_embed(url))
-            .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
-            .build()
+            .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
+        #[cfg(target_os = "macos")]
+        {
+            venster_bouwer = venster_bouwer.with_webview_configuration(speler_webview_config());
+        }
+        match venster_bouwer.build()
         {
             Ok(venster) => {
                 self.configureer_speler(&venster, video.ingebed, rect);
@@ -566,7 +583,7 @@ impl Desktop {
             let _ = bestaand.close();
         }
         let eigen = self.popout_origin.clone();
-        match WebviewWindowBuilder::new(&self.app, "youtube-popout", WebviewUrl::External(url))
+        let mut venster_bouwer = WebviewWindowBuilder::new(&self.app, "youtube-popout", WebviewUrl::External(url))
             .title("YouTube")
             .inner_size(480.0, 270.0)
             .min_inner_size(240.0, 135.0)
@@ -577,8 +594,12 @@ impl Desktop {
             .resizable(true)
             .visible(false)
             .on_navigation(move |url| url.origin().ascii_serialization() == eigen || youtube_embed(url))
-            .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
-            .build()
+            .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
+        #[cfg(target_os = "macos")]
+        {
+            venster_bouwer = venster_bouwer.with_webview_configuration(speler_webview_config());
+        }
+        match venster_bouwer.build()
         {
             Ok(venster) => {
                 let app = self.app.clone();

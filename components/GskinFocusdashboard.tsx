@@ -416,9 +416,13 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
       breedte = nieuweBreedte;
       linksOpen = !houder.closest<HTMLElement>(".gskin2-columns")?.dataset.linksWeg;
       wand.style.setProperty("--noot-breedte", `${nootBreedte}px`);
-      wand.style.removeProperty("--noot-hoogte");
-      nootHoogte = Math.ceil(Math.max(...noten.map(noot => noot.offsetHeight)));
+      // Vaste verhouding: de hoogte volgt de breedte, en de actietekst schaalt
+      // mee als de kaart smaller wordt dan het normale desktopformaat.
+      const VERHOUDING = 1.34;
+      const BASIS_BREEDTE = 263;
+      nootHoogte = Math.round(nootBreedte * VERHOUDING);
       wand.style.setProperty("--noot-hoogte", `${nootHoogte}px`);
+      wand.style.setProperty("--noot-schaal", `${Math.min(1, nootBreedte / BASIS_BREEDTE)}`);
       plaatsActieSwashes(houder);
 
       let beschikbaar = 480;

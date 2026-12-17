@@ -464,6 +464,7 @@ export function AtelierRail({
       </div>
 
       <div className="atelier-rail-scroll">
+      <div className="atelier-todo-sectie">
       <div className="atelier-between atelier-todo-kop">
         <h2>Nog te <span className="atelier-todo-woord">doen.</span></h2>
         <button type="button" className="atelier-round glas-als-menubalk" onClick={(gebeurtenis) => openTaak(gebeurtenis, null)} aria-label="To-do toevoegen" title="To-do toevoegen">
@@ -506,6 +507,7 @@ export function AtelierRail({
         ) : null}
         </>
       )}
+      </div>
 
       <ShipmentsPanel items={items} verwijderd={verwijderd} leegVerbergen />
       {settings.toonWeggewerkt ? <>
