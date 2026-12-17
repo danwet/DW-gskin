@@ -105,7 +105,6 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   var gemeld={gespeeld:-1,percentage:-1};
   var duur=0,positie=0,speelt=false,gedempt=false,vol=100,schuift=false,ccAan=false;
   var bedieningTimer=null,startGesprongen=false,wilSpelen=true,gemeldeStaat=null;
-  var startPogingen=0;
   var ingebed=INGEBED;
   function nu(){return gespeeld+(speeltSinds!=null?Date.now()-speeltSinds:0);}
   function stopSegment(){if(speeltSinds!=null){gespeeld+=Date.now()-speeltSinds;speeltSinds=null;}}
@@ -117,14 +116,6 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     if(!wilSpelen || speelt || speeltSinds!=null) return;
     if(START>0 && !startGesprongen) return;
     stuur("playVideo",[]);
-  }
-  // Een startpoging kan vlak na het laden verloren gaan; blijf een beperkt
-  // aantal keren proberen zolang de video nog nooit heeft gespeeld.
-  function herhaalStart(){
-    if(!wilSpelen || speelt || speeltSinds!=null) return;
-    if(startPogingen>=40) return;
-    startPogingen++;
-    zetStartPoging();
   }
   function meld(isVolledig,force){
     if(nu()<${kijkdrempel}) return;
@@ -206,7 +197,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   window.__gskinPopoutBediening=function(opdracht,waarde){
     toonBediening();
     if(opdracht==="pauseVideo"){ wilSpelen=false; stuur("pauseVideo",[]); }
-    else if(opdracht==="playVideo"){ wilSpelen=true; startPogingen=0; stuur("playVideo",[]); }
+    else if(opdracht==="playVideo"){ wilSpelen=true; stuur("playVideo",[]); if(!speelt) startVerbinden(); }
     else if(opdracht==="stopVideo"){ wilSpelen=false; stuur("stopVideo",[]); }
     else if(opdracht==="mute"){ gedempt=true; stuur("mute",[]); }
     else if(opdracht==="unMute"){ gedempt=false; stuur("unMute",[]); }
@@ -255,7 +246,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   function wissel(){
     toonBediening();
     if(speelt || speeltSinds!=null){ wilSpelen=false; stuur("pauseVideo",[]); }
-    else { wilSpelen=true; startPogingen=0; stuur("playVideo",[]); }
+    else { wilSpelen=true; stuur("playVideo",[]); startVerbinden(); }
   }
   function sluit(){
     if(DESKTOP){
@@ -313,7 +304,6 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     var bericht; try{bericht=JSON.parse(e.data);}catch(err){return;}
     if(!apiGezien){
       apiGezien=true;
-      stopVerbinden();
       try{
         var actief="onbekend";
         try{ actief=(navigator.userActivation&&navigator.userActivation.hasBeenActive)?"heeft-activatie":"geen-activatie"; }catch(e){}
@@ -350,7 +340,6 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
       if(parent!==window) parent.postMessage({type:"gskin-youtube-speler",id:ID,staat:s},location.origin);
       if(s===1){
         var nieuw = !speelt;
-        startPogingen=0;
         speelt=true; wilSpelen=false; if(speeltSinds==null) speeltSinds=Date.now();
         stopVerbinden();
         if(nieuw){ pasCCToe(); toonBediening(); }
@@ -361,7 +350,6 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
         if(!(s===2 && speeltSinds==null)) wilSpelen=false;
         speelt=false; meld(s===0,true); stopSegment(); toonBediening();
       }
-      if((s===5||s===2||s===3) && wilSpelen && !speelt && speeltSinds==null) setTimeout(herhaalStart,600);
     }
     teken();
   });
@@ -392,14 +380,16 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     apiGezien=false;
     var begonnen=Date.now();
     function probeer(){
-      if(apiGezien || speelt || speeltSinds!=null || Date.now()-begonnen>30000){
+      // Blijf verbinden en afspelen tot de video echt speelt: de eerste
+      // playVideo-commando's kunnen verloren gaan terwijl de speler nog laadt.
+      if(speelt || speeltSinds!=null || !wilSpelen || Date.now()-begonnen>45000){
         stopVerbinden();
         return;
       }
       activeer();
     }
     probeer();
-    verbindTimer=setInterval(probeer,500);
+    verbindTimer=setInterval(probeer,600);
   }
   frame.addEventListener("load",function(){ startVerbinden(); });
   startVerbinden();
