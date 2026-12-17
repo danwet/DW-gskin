@@ -84,15 +84,14 @@ function schrijfVoortgang(id:string,seconden:number){
   try{const d=JSON.parse(localStorage.getItem(VOORTGANG)||"{}");d[id]=Math.floor(seconden);localStorage.setItem(VOORTGANG,JSON.stringify(d));}catch{}
 }
 
-export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,autoplay=false,kaartOpen=true}:{id:string;titel:string;kanaal?:string;datum?:number;duur?:number;bewaaractie?:ReactNode;autoplay?:boolean;kaartOpen?:boolean}){
+export function Video({id,titel,kanaal="",datum,bewaaractie,autoplay=false,kaartOpen=true}:{id:string;titel:string;kanaal?:string;datum?:number;bewaaractie?:ReactNode;autoplay?:boolean;kaartOpen?:boolean}){
   const speler=useRef<HTMLIFrameElement>(null);
   const {account}=useApp();
   const videoStatus=gebruikVideoStatus();
   const live=useYoutubeLive();
   const email=account?.email;
-  const beginDuur=Number.isFinite(duurVooraf)&&(duurVooraf??0)>0?Math.round(duurVooraf!):0;
   const tijd=useRef(0);
-  const duurRef=useRef(beginDuur);
+  const duurRef=useRef(0);
   // Begin te leren zodra de speler enkele seconden echt afspeelt.
   const kijk=useRef({begonnen:false,gestart:false,volledig:false});
   const gespeeld=useRef(0);                 // ms daadwerkelijk afgespeeld
@@ -136,11 +135,7 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
   // Eigen spelerbediening: speelt, positie, lengte, volume en dempen.
   const [speelt,zetSpeelt]=useState(false);
   const [positie,zetPositie]=useState(0);
-  const [duur,zetDuur]=useState(beginDuur);
-  useEffect(()=>{
-    const lengte=Number.isFinite(duurVooraf)&&(duurVooraf??0)>0?Math.round(duurVooraf!):0;
-    if(lengte>0 && duurRef.current<=0){duurRef.current=lengte;zetDuur(lengte);}
-  },[duurVooraf]);
+  const [duur,zetDuur]=useState(0);
   const [volume,zetVolume]=useState(100);
   const [muted,zetMuted]=useState(false);
   const [stem,zetStem]=useState<"like"|"dislike"|null>(null);

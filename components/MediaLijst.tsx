@@ -61,7 +61,7 @@ function FeedInhoud({ artikel: a, bewaard, opBewaren, autoplay, kaartOpen }: {
     {url && <KopieerLink url={url} />}
     {bewaarknop}
   </div>;
-  if (a.youtube) return <Video id={a.youtube} titel={a.titel} kanaal={a.bron} datum={a.datum} duur={a.duur} bewaaractie={acties} autoplay={autoplay} kaartOpen={kaartOpen} />;
+  if (a.youtube) return <Video id={a.youtube} titel={a.titel} kanaal={a.bron} datum={a.datum} bewaaractie={acties} autoplay={autoplay} kaartOpen={kaartOpen} />;
   return <>
     {a.tekst && <div className="gskin2-artikel"><p style={{ whiteSpace: "pre-wrap" }}>{a.tekst}</p></div>}
     {a.media && (a.soort === "audio" ? <audio className="w-full" controls preload="none" src={a.media} /> : <video className="w-full" controls playsInline preload="none" src={a.media} />)}
@@ -220,7 +220,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
       }
     }
     const resterend = cache ? cacheDuur - (Date.now() - cache.bijgewerkt) : 0;
-    if ((versie === 0 || gewisseld) && cache?.versie === 9 && resterend > 0) {
+    if ((versie === 0 || gewisseld) && cache?.versie === 8 && resterend > 0) {
       schrijfBroncache(sleutel, cache);
       start(false);
       const timer = window.setTimeout(() => ververs(v => v + 1), resterend);
@@ -234,7 +234,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
       focusOrde.current = null;
       inhoud.current = items;
       zet(items);
-      schrijfBroncache(sleutel, { versie: 9, config: "", items, bijgewerkt: Date.now() });
+      schrijfBroncache(sleutel, { versie: 8, config: "", items, bijgewerkt: Date.now() });
     }
     async function laad() {
       start(true);
@@ -276,7 +276,6 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
       if (!catalogus.has(link)) {
         catalogus.set(link, {
           youtube: kijk.videoId, titel: kijk.titel, bron: kijk.kanaal, datum: kijk.datum ?? kijk.tijd, tekst: "",
-          duur: kijk.duur,
           link, foto: `https://i.ytimg.com/vi/${kijk.videoId}/mqdefault.jpg`,
         });
       }

@@ -418,8 +418,8 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
       wand.style.setProperty("--noot-breedte", `${nootBreedte}px`);
       // Vaste verhouding: de hoogte volgt de breedte, en de actietekst schaalt
       // mee als de kaart smaller wordt dan het normale desktopformaat.
-      const VERHOUDING = 1.34;
       const BASIS_BREEDTE = 263;
+      const VERHOUDING = 1.28;
       nootHoogte = Math.round(nootBreedte * VERHOUDING);
       wand.style.setProperty("--noot-hoogte", `${nootHoogte}px`);
       wand.style.setProperty("--noot-schaal", `${Math.min(1, nootBreedte / BASIS_BREEDTE)}`);
