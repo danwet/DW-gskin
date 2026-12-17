@@ -2842,13 +2842,13 @@ button.menubalk-tab {
   flex:1 1 auto;
   min-height:0;
 }
-.gskin2-documentvel:has(.gskin2-documentvel-acties:not(:empty)) .atelier-detail {overflow:hidden}
+.gskin2-documentvel:has(.gskin2-documentvel-acties:not(:empty)) .atelier-detail {overflow:visible}
 .gskin2-documentvel:has(.gskin2-documentvel-acties:not(:empty)) .atelier-detail > :is(.atelier-invoice,.atelier-mail) {
   display:flex;
   flex:1 1 auto;
   flex-direction:column;
   min-height:0;
-  overflow:hidden;
+  overflow:visible;
 }
 .gskin2-documentvel:has(.gskin2-documentvel-acties:not(:empty)) .atelier-detail > :is(.atelier-invoice,.atelier-mail) > header {flex:none}
 .gskin2-documentvel:has(.gskin2-documentvel-acties:not(:empty)) .atelier-invoice-inhoud,
@@ -2876,6 +2876,9 @@ button.menubalk-tab {
 .gskin2-documentvel .plan-pane > .plan-form {height:100%}
 .gskin2-documentvel .atelier-detail {padding:0;border:0}
 .gskin2-documentvel :is(.atelier-invoice,.atelier-mail) {margin-top:0;padding:clamp(12px,5cqi,28px)}
+/* De preview vult het OpenUI-venster tot de normale venstermarge; geen extra
+   lege kolommen links en rechts door de oude 840px-maxbreedte. */
+.gskin2-documentvel :is(.atelier-mail,.atelier-invoice,.atelier-payment,.atelier-concept) {max-width:none;margin-inline:0}
 .gskin2-documentvel .atelier-detail > :is(.atelier-invoice,.atelier-mail) {flex:1 0 auto}
 .gskin2-documentvel .atelier-detail > :is(.atelier-invoice,.atelier-mail,.atelier-payment,.atelier-concept) {width:100%}
 .gskin2-documentvel .atelier-invoice {display:flex;flex-direction:column}
@@ -2885,9 +2888,10 @@ button.menubalk-tab {
   flex:none;
   padding:14px var(--documentvel-pad);
 }
+.gskin2-documentvel:has(.gskin2-document-formulier) .gskin2-documentvel-acties {padding-inline:35px}
 .gskin2-documentvel-acties:empty {display:none}
 .gskin2-documentvel .gskin2-document-acties {width:100%;margin:0;padding:0}
-.gskin2-documentvel .gskin2-document-acties .atelier-actions {max-width:none;margin:0}
+.gskin2-documentvel .gskin2-document-acties .atelier-actions {width:100%;max-width:none;margin:0}
 .gskin2-documentvel .atelier-content :is(th,td) {color:inherit}
 .gskin2-documentvel .gskin2-artikel small {color:var(--atelier-muted)}
 /* Uploaden en uitlezen in het documentvel. */
