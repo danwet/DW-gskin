@@ -1,6 +1,6 @@
 import type { Artikel } from "./media";
 import { supabaseReadJson, supabaseWriteJson } from "./supabase/kv";
-import { aanbevolenVideos } from "./youtube";
+import { aanbevolenVideos, vulVideoDuren } from "./youtube";
 import { aanbevelingsQueries, type Kijkprofiel } from "./youtube-leren";
 
 const CACHE_TTL = 4 * 3_600_000;
@@ -32,6 +32,7 @@ function leesCache(waarde: unknown): Cache | null {
       bron: a.bron,
       tekst: "",
       datum: typeof a.datum === "number" && Number.isFinite(a.datum) ? a.datum : 0,
+      duur: typeof a.duur === "number" && Number.isFinite(a.duur) && a.duur > 0 ? a.duur : undefined,
       link: typeof a.link === "string" ? a.link : "https://www.youtube.com/watch?v=" + a.youtube,
       foto: typeof a.foto === "string" ? a.foto : "https://i.ytimg.com/vi/" + a.youtube + "/mqdefault.jpg",
     }];
@@ -79,11 +80,11 @@ export async function aanbevelingenVoorProfiel(userId: string, token: string, pr
   if (!resultaten.some(resultaat => resultaat.gelukt)) return cache?.items ?? [];
 
   const gezien = new Set<string>();
-  const items = resultaten.flatMap(resultaat => resultaat.items).filter(item => {
+  const items = await vulVideoDuren(token, resultaten.flatMap(resultaat => resultaat.items).filter(item => {
     if (!item.youtube || gezien.has(item.youtube)) return false;
     gezien.add(item.youtube);
     return true;
-  }).slice(0, MAX_ITEMS);
+  }).slice(0, MAX_ITEMS));
 
   try {
     await supabaseWriteJson("dw_user_state", "user_id", sleutel(userId), { bijgewerkt: nu, queries, items });

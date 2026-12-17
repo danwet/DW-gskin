@@ -5,7 +5,8 @@ import { sessionUser, unauthorized } from "@/lib/api-auth";
 import { decryptSecret, encryptSecret } from "@/lib/token-crypto";
 import { refreshGoogleAccessToken } from "@/lib/google-token";
 import { supabaseReadJson, supabaseWriteJson } from "@/lib/supabase/kv";
-import { abonnementen, mediaVideos, recenteVideos } from "@/lib/youtube";
+import type { Artikel } from "@/lib/media";
+import { abonnementen, mediaVideos, recenteVideos, vulVideoDuren } from "@/lib/youtube";
 import { aanbevelingenVoorProfiel } from "@/lib/youtube-aanbevelingen";
 import { focusBronnen, leegProfiel, recenteFocus, verdeel, type Kijkmodus, type Kijkprofiel } from "@/lib/youtube-leren";
 
@@ -67,7 +68,7 @@ export async function GET(req:Request) {
     const modus: Kijkmodus = params.get("modus") === "focus" ? "focus" : "standaard";
     // YouTube toont uitsluitend de abonnementen, chronologisch op nieuwste video.
     if (videos && modus !== "focus") {
-      const items = await mediaVideos(token.access_token, data.keuze, data.handmatig);
+      const items = await vulVideoDuren(token.access_token, await mediaVideos(token.access_token, data.keuze, data.handmatig));
       return Response.json(items.sort((a, b) => b.datum - a.datum), {headers:{"Cache-Control":"private, no-store"}});
     }
     // Video's ordenen op wat Daniel vaker afkijkt (kanalen en onderwerpen).
@@ -113,7 +114,7 @@ export async function GET(req:Request) {
       return recenteFocus(items, modus === "focus" ? [...recent, ...(kijkprofiel.recent ?? [])] : [], bekeken);
     })() :
       {gekoppeld:true,automatisch:!data.handmatig && !data.keuze.length,keuze:data.keuze,kanalen:await abonnementen(token.access_token)};
-    return Response.json(resultaat,{headers:{"Cache-Control":"private, no-store"}});
+    return Response.json(videos ? await vulVideoDuren(token.access_token, resultaat as Artikel[]) : resultaat,{headers:{"Cache-Control":"private, no-store"}});
   } catch {return fout("YouTube kon niet worden geladen. Controleer de koppeling en YouTube Data API v3.")}
 }
 

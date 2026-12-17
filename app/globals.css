@@ -2886,7 +2886,7 @@ button.menubalk-tab {
 .gskin2-documentvel .atelier-payment {flex-wrap:wrap}
 .gskin2-documentvel-acties {
   flex:none;
-  padding:14px var(--documentvel-pad);
+  padding:4px var(--documentvel-pad) 24px;
 }
 .gskin2-documentvel:has(.gskin2-document-formulier) .gskin2-documentvel-acties {padding-inline:35px}
 .gskin2-documentvel-acties:empty {display:none}

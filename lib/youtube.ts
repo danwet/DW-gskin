@@ -1,10 +1,39 @@
 import type { Artikel } from "./media";
 
 type Item={id:string;snippet:{title:string;resourceId?:{channelId:string};channelTitle:string;channelId?:string};
-  contentDetails?:{relatedPlaylists?:{uploads:string};videoId?:string;videoPublishedAt?:string};
+  contentDetails?:{relatedPlaylists?:{uploads:string};videoId?:string;videoPublishedAt?:string;duration?:string};
   status?:{privacyStatus:string;embeddable:boolean}};
 
 const MAX_VIDEOS = 300;
+
+function duurSeconden(iso?:string):number|undefined {
+  const m=/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/.exec(iso??"");
+  if(!m) return undefined;
+  const seconden=Number(m[1]??0)*86_400+Number(m[2]??0)*3600+Number(m[3]??0)*60+Math.floor(Number(m[4]??0));
+  return seconden>0?seconden:undefined;
+}
+
+/** Vult ontbrekende videolengtes (seconden) aan via één videos.list-aanvraag per 50 video's. */
+export async function vulVideoDuren(token:string,items:Artikel[]):Promise<Artikel[]> {
+  const ontbreekt=[...new Set(items.filter(item=>item.youtube && !(item.duur && item.duur>0)).map(item=>item.youtube!))].slice(0,300);
+  if(!ontbreekt.length) return items;
+  const duren=new Map<string,number>();
+  await Promise.all(Array.from({length:Math.ceil(ontbreekt.length/50)},async(_,i)=>{
+    try {
+      const pagina=await vraag(token,"videos",{part:"contentDetails",id:ontbreekt.slice(i*50,i*50+50).join(",")});
+      for(const {id,contentDetails} of pagina.items) {
+        const duur=duurSeconden(contentDetails?.duration);
+        if(duur) duren.set(id,duur);
+      }
+    } catch { /* Zonder lengte blijft de kaart gewoon bruikbaar. */ }
+  }));
+  if(!duren.size) return items;
+  return items.map(item=>{
+    if(!item.youtube || (item.duur && item.duur>0)) return item;
+    const duur=duren.get(item.youtube);
+    return duur?{...item,duur}:item;
+  });
+}
 
 async function vraag(token:string,pad:string,params:Record<string,string>) {
   const url=new URL("https://www.googleapis.com/youtube/v3/"+pad);
@@ -102,11 +131,12 @@ export async function recenteVideos(token:string,ids:string[]):Promise<Artikel[]
   const recent=[...kandidaten].sort((a,b)=>b[1].datum-a[1].datum).slice(0,MAX_VIDEOS);
   if(!recent.length) return [];
   const batches=await Promise.all(Array.from({length:Math.ceil(recent.length/50)},(_,i)=>
-    vraag(token,"videos",{part:"snippet,status",id:recent.slice(i*50,i*50+50).map(([id])=>id).join(",")})));
-  return batches.flatMap(batch=>batch.items).flatMap(({id,snippet,status})=>{
+    vraag(token,"videos",{part:"snippet,status,contentDetails",id:recent.slice(i*50,i*50+50).map(([id])=>id).join(",")})));
+  return batches.flatMap(batch=>batch.items).flatMap(({id,snippet,status,contentDetails})=>{
     if(!status?.embeddable || status.privacyStatus!=="public" || !/^[\w-]{11}$/.test(id)) return [];
     const meta=kandidaten.get(id);
     return [{youtube:id,kanaalId:meta?.kanaalId ?? snippet.channelId,titel:snippet.title,bron:snippet.channelTitle,tekst:"",datum:meta?.datum ?? 0,
+      duur:duurSeconden(contentDetails?.duration),
       link:"https://www.youtube.com/watch?v="+id,foto:"https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"}];
   }).sort((a,b)=>b.datum-a.datum);
 }

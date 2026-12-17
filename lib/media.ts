@@ -2,6 +2,8 @@ export type Artikel = {
   youtube?: string;
   /** YouTube-kanaal-id, zodat Focus aanbevelingen uit abonnementen kan weren. */
   kanaalId?: string;
+  /** Videolengte in seconden, uit YouTube contentDetails.duration. */
+  duur?: number;
   x?: boolean;
   betaald?: boolean;
   titel: string;
