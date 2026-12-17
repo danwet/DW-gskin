@@ -424,6 +424,22 @@ function zelfdeGroep(groep: z.infer<typeof groepSchema>, ids: string[]) {
   return groep.playerIds.length === ids.length && ids.every(id=>groep.playerIds.includes(id));
 }
 
+export function kiesSonosGroep(groepen: z.infer<typeof groepSchema>[], ids: string[]) {
+  if (!groepen.length) return undefined;
+  const exact = groepen.find(groep => zelfdeGroep(groep, ids));
+  if (exact) return exact;
+  // Als de gekozen groep in Sonos is heringedeeld (bijv. één speaker los of
+  // een andere combinatie), blijf de speler bruikbaar: kies de actuele groep
+  // die het beste past. Een spelende groep gaat voor; daarna de groep met de
+  // meeste gekozen speakers.
+  const overlapt = (groep: z.infer<typeof groepSchema>) =>
+    groep.playerIds.filter(id => ids.includes(id)).length;
+  const speelt = (groep: z.infer<typeof groepSchema>) =>
+    groep.playbackState === "PLAYBACK_STATE_PLAYING" ? 1 : 0;
+  return [...groepen].sort((a, b) =>
+    speelt(b) - speelt(a) || overlapt(b) - overlapt(a))[0];
+}
+
 async function gekozenGroep(id: string) {
   const doc = await lees(groepSleutel(id));
   return sonosKeuze.safeParse(doc).data ?? null;
@@ -488,7 +504,7 @@ export async function sonosStatus(id: string, speakers: boolean, huisQuery?: str
     return { configured, verbonden: true, huizen, keuze: verrijkteKeuze, favorietenLijst: favorieten.lijst, favorietenFout: favorieten.fout };
   }
   if (!keuze) return { configured, verbonden: true };
-  const groep = (await huizengroepen(token, keuze.huis)).groups.find(groep => zelfdeGroep(groep, keuze.speakers));
+  const groep = kiesSonosGroep((await huizengroepen(token, keuze.huis)).groups, keuze.speakers);
   if (!groep) return { configured, verbonden: true, groepGewijzigd: true };
   const pad = groepspad(groep.id);
   const [volume, afspelen, metadata] = await Promise.all([
@@ -557,7 +573,7 @@ export async function bedienSonos(id: string, invoer: z.infer<typeof sonosActie>
     return;
   }
   const keuze = await gekozenGroep(id);
-  const groep = keuze && (await huizengroepen(token, keuze.huis)).groups.find(groep => zelfdeGroep(groep, keuze.speakers));
+  const groep = keuze && kiesSonosGroep((await huizengroepen(token, keuze.huis)).groups, keuze.speakers);
   if (!groep) throw new SonosFout("Kies de speakers opnieuw onder Instellingen → Thuis.", 409);
   const pad = groepspad(groep.id);
   if (invoer.actie === "mute") await control(token, pad + "/groupVolume/mute", { muted: invoer.muted });
