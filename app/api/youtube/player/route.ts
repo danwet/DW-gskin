@@ -192,7 +192,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   window.__gskinPopoutBediening=function(opdracht,waarde){
     toonBediening();
     if(opdracht==="pauseVideo"){ wilSpelen=false; stuur("pauseVideo",[]); }
-    else if(opdracht==="playVideo"){ wilSpelen=true; stuur("playVideo",[]); }
+    else if(opdracht==="playVideo"){ wilSpelen=true; stuur("playVideo",[]); if(!speelt) startVerbinden(); }
     else if(opdracht==="stopVideo"){ wilSpelen=false; stuur("stopVideo",[]); }
     else if(opdracht==="mute"){ gedempt=true; stuur("mute",[]); }
     else if(opdracht==="unMute"){ gedempt=false; stuur("unMute",[]); }
@@ -241,7 +241,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   function wissel(){
     toonBediening();
     if(speelt || speeltSinds!=null){ wilSpelen=false; stuur("pauseVideo",[]); }
-    else { wilSpelen=true; stuur("playVideo",[]); }
+    else { wilSpelen=true; stuur("playVideo",[]); startVerbinden(); }
   }
   function sluit(){
     if(DESKTOP){
@@ -299,9 +299,9 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     var bericht; try{bericht=JSON.parse(e.data);}catch(err){return;}
     if(!apiGezien){
       apiGezien=true;
-      stopVerbinden();
-      // De eerste handdruk kan binnenkomen voordat onReady is afgeleverd; houd
-      // een extra startpoging achter de hand voor een koud geladen speler.
+      // Nog niet stoppen: YouTube kan al een eerste bericht sturen voordat de
+      // listener is geregistreerd. De handshake loopt door tot de video echt
+      // speelt (staat 1) of de time-out verstrijkt.
       if(START>0 && !speelt && speeltSinds==null) setTimeout(startVanafFragment,80);
     }
     if(bericht.event==="onApiChange"){ pasCCToe(); return; }
@@ -357,14 +357,17 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     pasCCToe();
     // Bij hervatten (START>0) laden we zonder autoplay en starten we pas na
     // onReady; anders blijft YouTube op de pauzestand met play-knop hangen.
-    if(wilSpelen && !speelt && (START<=0 || startGesprongen)) stuur("playVideo",[]);
+    if(wilSpelen && !speelt){
+      if(START>0) startVanafFragment();
+      else stuur("playVideo",[]);
+    }
   }
   function startVerbinden(){
     stopVerbinden();
     apiGezien=false;
     var begonnen=Date.now();
     function probeer(){
-      if(apiGezien || speelt || speeltSinds!=null || Date.now()-begonnen>30000){
+      if(speelt || speeltSinds!=null || Date.now()-begonnen>30000){
         stopVerbinden();
         return;
       }
