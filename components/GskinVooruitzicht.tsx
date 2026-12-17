@@ -40,6 +40,7 @@ import type { Voorkeurenprofiel } from "@/lib/agent/mail-voorkeur";
 import type { PersoonlijkeInstructies } from "@/lib/persoonlijke-instructies";
 import type { MailAssessment } from "@/lib/agent/types";
 import { netteTitel } from "@/lib/schrijfregel";
+import { postitAfzenderNaam } from "@/lib/persoonsnaam";
 import { GskinMailDocument, useGskinDocumentvel } from "./GskinDocumentvel";
 import { MailLijnIcoon } from "./gskin-lijn-iconen";
 import {
@@ -433,7 +434,10 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
         ? factuur.amount.toLocaleString("nl-NL", { style: "currency", currency: valuta })
         : "";
       const soort = factuur ? "Factuur" : punt.soort === "beantwoorden" ? "E-mail" : punt.soort === "betalen" ? "Betaling" : "Actie";
-      const detail = factuur ? (factuur.supplier || item.from) : item.from;
+      const ruweAfzender = factuur ? (factuur.supplier || item.from) : item.from;
+      const detail = factuur && factuur.supplier && factuur.supplier !== item.from
+        ? ruweAfzender
+        : postitAfzenderNaam(ruweAfzender, item.fromEmail);
       return {
         sleutel: `mail:${item.conversationId}`,
         fase,

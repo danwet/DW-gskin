@@ -236,12 +236,15 @@ export function incassosUitVerwijderdeMails(verwijderd: VerwijderdeMail[], items
 
 export function recenteIncassos(items: MailAssessment[], verwijderd: VerwijderdeMail[], nu: Date) {
   const grens = nu.getTime() - 86_400_000;
+  const vandaag = incassoKalenderdag(nu);
   const betaald = new Set(items.filter(item => item.paidAt || item.invoice?.paymentStatus === "paid_confirmed")
     .map(factuurSleutel).filter(Boolean));
   return dedupeInvoices([...items, ...incassosUitVerwijderdeMails(verwijderd, items)]).filter(item => {
     const datum = geplandeIncassodatum(item);
     const verwerkt = Date.parse(item.archivedAt ?? item.handledAt ?? item.receivedAt);
-    return datum && !betaald.has(factuurSleutel(item)) && verwerkt > grens && verwerkt <= nu.getTime();
+    // Zodra de incassodatum verstreken is, is de post ook van de tijdlijn weg:
+    // dan hoort hij niet langer onder Up to date te blijven staan.
+    return datum && datum >= vandaag && !betaald.has(factuurSleutel(item)) && verwerkt > grens && verwerkt <= nu.getTime();
   }).sort((a, b) => Date.parse(b.archivedAt ?? b.handledAt ?? b.receivedAt) - Date.parse(a.archivedAt ?? a.handledAt ?? a.receivedAt));
 }
 

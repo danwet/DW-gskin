@@ -297,6 +297,13 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   window.addEventListener("message",function(e){
     if(e.origin!==OORSPRONG || e.source!==frame.contentWindow) return;
     var bericht; try{bericht=JSON.parse(e.data);}catch(err){return;}
+    if(!apiGezien){
+      apiGezien=true;
+      stopVerbinden();
+      // De eerste handdruk kan binnenkomen voordat onReady is afgeleverd; houd
+      // een extra startpoging achter de hand voor een koud geladen speler.
+      if(START>0 && !speelt && speeltSinds==null) setTimeout(startVanafFragment,80);
+    }
     if(bericht.event==="onApiChange"){ pasCCToe(); return; }
     var info=bericht.info;
     if(info==null) return;
@@ -323,12 +330,17 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
       if(s===1){
         var nieuw = !speelt;
         speelt=true; wilSpelen=false; if(speeltSinds==null) speeltSinds=Date.now();
+        stopVerbinden();
         if(nieuw){ pasCCToe(); toonBediening(); }
       }
       else if(s===2||s===0){ wilSpelen=false; speelt=false; meld(s===0,true); stopSegment(); toonBediening(); }
     }
     teken();
   });
+  var verbindTimer=null,apiGezien=false;
+  function stopVerbinden(){
+    if(verbindTimer!==null){ clearInterval(verbindTimer); verbindTimer=null; }
+  }
   function startVanafFragment(){
     if(START<=0 || speelt || speeltSinds!=null) return;
     startGesprongen=true;
@@ -347,11 +359,23 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     // onReady; anders blijft YouTube op de pauzestand met play-knop hangen.
     if(wilSpelen && !speelt && (START<=0 || startGesprongen)) stuur("playVideo",[]);
   }
-  frame.addEventListener("load",function(){ activeer(); });
-  activeer();
-  setTimeout(activeer,800);
-  setTimeout(activeer,2500);
-  if(START>0) setTimeout(function(){ if(!speelt && speeltSinds==null) startVanafFragment(); },2200);
+  function startVerbinden(){
+    stopVerbinden();
+    apiGezien=false;
+    var begonnen=Date.now();
+    function probeer(){
+      if(apiGezien || speelt || speeltSinds!=null || Date.now()-begonnen>30000){
+        stopVerbinden();
+        return;
+      }
+      activeer();
+    }
+    probeer();
+    verbindTimer=setInterval(probeer,500);
+  }
+  frame.addEventListener("load",function(){ startVerbinden(); });
+  startVerbinden();
+  if(START>0) setTimeout(function(){ if(apiGezien && !speelt && speeltSinds==null) startVanafFragment(); },2200);
   setInterval(function(){ if(speeltSinds!=null){ meld(false); meldVoortgangServer(); } },3000);
   function zetKnipp(offsetX,offsetY,volleBreedte,volleHoogte){
     var kader=document.getElementById("kader");
