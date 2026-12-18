@@ -44,6 +44,7 @@ function begrens(waarde: number, min = 0, max = 1): number {
 
 /** Het deel van de video dat echt is afgespeeld (0..1), ook voor oudere momenten. */
 export function kijkPercentage(kijk: Pick<Kijkmoment, "volledig" | "gespeeld" | "duur" | "percentage">): number | undefined {
+  if (kijk.volledig) return 1;
   const percentage = getal(kijk.percentage);
   if (percentage != null) return begrens(percentage);
   const gespeeld = getal(kijk.gespeeld);

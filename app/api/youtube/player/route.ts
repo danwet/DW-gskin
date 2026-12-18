@@ -101,7 +101,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   var seek=document.getElementById("seek"), tijdEl=document.getElementById("tijd");
   var geluidKnop=document.getElementById("geluid"), sluitKnop=document.getElementById("sluit");
   var ccKnop=document.getElementById("cc");
-  var gestart=false,volledig=false,gespeeld=0,speeltSinds=null,tijd=0;
+  var gestart=false,volledig=false,gespeeld=0,speeltSinds=null,tijd=0,eindeGemeld=false;
   var gemeld={gespeeld:-1,percentage:-1};
   var duur=0,positie=0,speelt=false,gedempt=false,vol=100,schuift=false,ccAan=false;
   var bedieningTimer=null,startGesprongen=false,wilSpelen=true,gemeldeStaat=null;
@@ -119,12 +119,12 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     stuur("playVideo",[]);
   }
   function meld(isVolledig,force){
-    if(nu()<${kijkdrempel}) return;
+    if(nu()<${kijkdrempel} && !(isVolledig && (START>0 || positie>0))) return;
     if(volledig && !isVolledig) return;
     if(isVolledig && volledig) return;
     var gespeeldSeconden=Math.round(nu()/1000);
     var duurSeconden=duur>0?Math.round(duur):null;
-    var percentage=duurSeconden?Math.min(1,gespeeldSeconden/duurSeconden):null;
+    var percentage=isVolledig?1:(duurSeconden?Math.min(1,gespeeldSeconden/duurSeconden):null);
     if(!isVolledig && gestart){
       var nieuweTijd=gespeeldSeconden-gemeld.gespeeld>=(force?1:20);
       var nieuwDeel=percentage!=null && (gemeld.percentage<0 || percentage-gemeld.percentage>=0.08);
@@ -143,6 +143,24 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
         credentials:"same-origin",keepalive:true,
         body:JSON.stringify(data)}).catch(function(){});
     }catch(e){}
+  }
+  function eindig(){
+    if(eindeGemeld) return;
+    eindeGemeld=true;
+    positie=duur;
+    tijd=Math.floor(duur);
+    speelt=false;
+    wilSpelen=false;
+    meld(true,true);
+    stopSegment();
+    try{
+      var v=JSON.parse(localStorage.getItem("gskin2-yt-voortgang")||"{}");
+      if(ID in v){ delete v[ID]; localStorage.setItem("gskin2-yt-voortgang",JSON.stringify(v)); }
+    }catch(e){}
+    gemeldeStaat=0;
+    meldSpelerstatus(0);
+    if(parent!==window) parent.postMessage({type:"gskin-youtube-speler",id:ID,staat:0},location.origin);
+    teken();
   }
   function klok(seconden){
     if(!Number.isFinite(seconden)||seconden<0) seconden=0;
@@ -333,10 +351,13 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     if(bericht.event==="onReady"){ pasCCToe(); if(START>0) startVanafFragment(); else if(wilSpelen && !speelt) zetStartPoging(); }
     var s=bericht.event==="onStateChange"?info:info.playerState;
     if(typeof s==="number"){
-      if(s!==gemeldeStaat){ gemeldeStaat=s; meldSpelerstatus(s); }
-      if(parent!==window) parent.postMessage({type:"gskin-youtube-speler",id:ID,staat:s},location.origin);
+      if(s!==gemeldeStaat){
+        gemeldeStaat=s; meldSpelerstatus(s);
+        if(parent!==window) parent.postMessage({type:"gskin-youtube-speler",id:ID,staat:s},location.origin);
+      }
       if(s===1){
         var nieuw = !speelt;
+        eindeGemeld=false;
         speelt=true; wilSpelen=false; if(speeltSinds==null) speeltSinds=Date.now();
         stopVerbinden();
         if(nieuw){ pasCCToe(); toonBediening(); }
@@ -346,8 +367,11 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
         // niet de gebruiker die pauzeerde. Blijf proberen.
         if(!(s===2 && speeltSinds==null)) wilSpelen=false;
         speelt=false; meld(s===0,true); stopSegment(); toonBediening();
+        if(s===0) eindeGemeld=true;
       }
     }
+    // YouTube kan net vóór de laatste seconde blijven hangen; rond dan af.
+    if(!eindeGemeld && speelt && speeltSinds!==null && duur>0 && positie>=duur-1) eindig();
     teken();
   });
   var verbindTimer=null,apiGezien=false;

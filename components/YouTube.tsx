@@ -86,12 +86,11 @@ function schrijfVoortgang(id:string,seconden:number){
 function wisVoortgang(id:string){
   try{const d=JSON.parse(localStorage.getItem(VOORTGANG)||"{}");if(id in d){delete d[id];localStorage.setItem(VOORTGANG,JSON.stringify(d));}}catch{}
 }
-// Aan het einde uitgekeken: opnieuw beginnen in plaats van op het eind te
-// hervatten (dan eindigt de video direct en telt hij als bekeken).
-function startPositie(id:string,duur:number):number{
-  const opgeslagen=leesVoortgang(id);
-  if(duur>0 && opgeslagen>=Math.max(0,duur-10)) return 0;
-  return opgeslagen;
+// Bewaar altijd de echte positie. Alleen bij een echt afgeronde video wordt
+// de voortgang gewist; zo blijft een video die vlak voor het einde stopt
+// gewoon op die plek staan na een herstart.
+function startPositie(id:string):number{
+  return leesVoortgang(id);
 }
 
 export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,autoplay=false,kaartOpen=true}:{id:string;titel:string;kanaal?:string;datum?:number;duur?:number;bewaaractie?:ReactNode;autoplay?:boolean;kaartOpen?:boolean}){
@@ -101,7 +100,8 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
   const live=useYoutubeLive();
   const email=account?.email;
   const beginDuur=Number.isFinite(duurVooraf)&&(duurVooraf??0)>0?Math.round(duurVooraf!):0;
-  const tijd=useRef(typeof window!=="undefined"?startPositie(id,beginDuur):0);
+  const tijd=useRef(typeof window!=="undefined"?startPositie(id):0);
+  const tijdFloat=useRef(tijd.current);
   const duurRef=useRef(beginDuur);
   // Begin te leren zodra de speler enkele seconden echt afspeelt.
   const kijk=useRef({begonnen:false,gestart:false,volledig:false});
@@ -109,6 +109,7 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
   const speeltSinds=useRef<number|null>(null); // start van het huidige speelsegment
   const laatstGemeld=useRef({gespeeld:-1,percentage:-1,volledig:false});
   const stopHandmatig=useRef(false);
+  const eindGemeld=useRef(false);
   const gespeeldNu=()=>gespeeld.current+(speeltSinds.current!=null?Date.now()-speeltSinds.current:0);
   const stoptSegment=()=>{
     if(speeltSinds.current!=null){gespeeld.current+=Date.now()-speeltSinds.current;speeltSinds.current=null;}
@@ -117,11 +118,11 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
     if(!email) return;
     if(kijk.current.volledig && !volledig) return;
     const nuGespeeld=gespeeldNu();
-    if(nuGespeeld<kijkdrempel) return;
+    if(nuGespeeld<kijkdrempel && !volledig) return;
     if(volledig && kijk.current.volledig) return;
     const gespeeldSeconden=Math.max(0,Math.round(nuGespeeld/1000));
     const duurSeconden=duurRef.current>0?Math.round(duurRef.current):undefined;
-    const percentage=duurSeconden?Math.min(1,gespeeldSeconden/duurSeconden):undefined;
+    const percentage=volledig?1:(duurSeconden?Math.min(1,gespeeldSeconden/duurSeconden):undefined);
     const laatste=laatstGemeld.current;
     if(!volledig && kijk.current.gestart){
       const nieuweTijd=gespeeldSeconden-laatste.gespeeld>=(force?1:20);
@@ -228,6 +229,7 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
         const t=info?.currentTime;
         if(Number.isFinite(t)){
           tijd.current=Math.floor(t);
+          tijdFloat.current=t;
           if(!schuift.current) zetPositie(t);
           if(!(startAtRef.current>0 && speeltSinds.current===null && t<startAtRef.current-0.5)){
             zetYoutubeLive({id,titel,kanaal,positie:t,duur:duurRef.current>0?duurRef.current:undefined});
@@ -263,6 +265,7 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
         if(staat===1){
           stopVerbinden();
           stopHandmatig.current=false;
+          eindGemeld.current=false;
           zetAfspelendeVideo(id);
           zetSpeelt(true);
           if(speeltSinds.current==null) speeltSinds.current=Date.now();
@@ -272,19 +275,38 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
           }
         } else if(staat===2 || staat===3 || staat===0){
           // Pauze: video blijft actief (play-knop naast Media); einde: weg.
-          if(staat===0){
-            wisAfspelendeVideo(id);
-            // Uitgekeken: de volgende keer weer vooraan beginnen.
-            tijd.current=0;
-            wisVoortgang(id);
-          }
+          if(staat===0) wisAfspelendeVideo(id);
           else if(staat===2) meldVideoStatus(id,false);
           zetSpeelt(false);
           const handmatig=stopHandmatig.current;
           if(staat===0) stopHandmatig.current=false;
           if(staat===2 || staat===0) meldKijk(staat===0 && !handmatig,true);
           stoptSegment();
-          if(staat===0 && !handmatig) window.dispatchEvent(new CustomEvent("gskin2:video-einde",{detail:{id}}));
+          if(staat===0){
+            // Uitgekeken: de volgende keer weer vooraan beginnen.
+            tijd.current=0;
+            tijdFloat.current=0;
+            zetPositie(0);
+            wisVoortgang(id);
+            if(!handmatig && !eindGemeld.current){
+              eindGemeld.current=true;
+              window.dispatchEvent(new CustomEvent("gskin2:video-einde",{detail:{id}}));
+            }
+          }
+        }
+        // YouTube kan net vóór de laatste seconde blijven hangen. Behandel
+        // dat als uitgekeken, zodat de teller niet op duration-1 blijft staan.
+        if(staat!==0 && !eindGemeld.current && speeltSinds.current!==null && duurRef.current>0 && tijdFloat.current>0 && tijdFloat.current>=duurRef.current-1.1){
+          eindGemeld.current=true;
+          tijd.current=Math.floor(duurRef.current);
+          tijdFloat.current=duurRef.current;
+          zetPositie(duurRef.current);
+          zetSpeelt(false);
+          wisAfspelendeVideo(id);
+          wisVoortgang(id);
+          meldKijk(true,true);
+          stoptSegment();
+          window.dispatchEvent(new CustomEvent("gskin2:video-einde",{detail:{id}}));
         }
       }catch{}
     }
@@ -293,9 +315,9 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
   },[]);
   // Controleer ook tijdens het afspelen, zonder op pauze of sluiten te wachten.
   useEffect(()=>{
-    const timer=window.setInterval(()=>{ if(!macApp && speeltSinds.current!=null) meldKijk(false); schrijfVoortgang(id,tijd.current); },3000);
+    const timer=window.setInterval(()=>{ if(!macApp && speeltSinds.current!=null && !eindGemeld.current) meldKijk(false); if(!macApp && !eindGemeld.current) schrijfVoortgang(id,tijd.current); },3000);
     return ()=>{
-      window.clearInterval(timer); stopVerbinden(); if(!macApp){ meldKijk(false,true); stoptSegment(); } schrijfVoortgang(id,tijd.current);
+      window.clearInterval(timer); stopVerbinden(); if(!macApp && !eindGemeld.current){ meldKijk(false,true); stoptSegment(); } if(!macApp && !eindGemeld.current) schrijfVoortgang(id,tijd.current);
       // Verdwijnt de kaart doordat je de pagina verlaat (zonder de pop-out-
       // overgang), sluit dan het ingebedde native venster. Anders blijft de
       // video zonder bediening boven de nieuwe pagina hangen.
@@ -335,7 +357,7 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
         }
         return;
       }
-      const beginSeconden = Math.max(startPositie(id,duurRef.current), Number.isFinite(tijd.current) ? Math.floor(tijd.current) : 0);
+      const beginSeconden = Math.max(startPositie(id), Number.isFinite(tijd.current) ? Math.floor(tijd.current) : 0);
       tijd.current = beginSeconden;
       startAtRef.current = beginSeconden;
       zetStartAt(beginSeconden);
@@ -427,7 +449,7 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
   useEffect(() => {
     const terug = () => {
       if (!externRef.current && !(macApp && gestartRef.current)) return;
-      const seconden = Math.max(startPositie(id,duurRef.current), Math.floor(tijd.current) || 0);
+      const seconden = Math.max(startPositie(id), Math.floor(tijd.current) || 0);
       tijd.current = seconden;
       zetYoutubeLive({id,titel,kanaal,positie:seconden,duur:duurRef.current>0?duurRef.current:undefined});
       zetStartAt(seconden);
@@ -534,9 +556,10 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
     speler.current?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args }), oorsprong);
   };
   const begin = () => {
+    eindGemeld.current=false;
     sluitLosVenster();
     window.dispatchEvent(new CustomEvent("gskin2:video-start",{detail:{id}}));
-    const beginSeconden = startPositie(id,duurRef.current);
+    const beginSeconden = startPositie(id);
     tijd.current = beginSeconden;
     startAtRef.current = beginSeconden;
     zetStartAt(beginSeconden);

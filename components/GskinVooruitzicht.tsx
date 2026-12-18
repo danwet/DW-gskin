@@ -25,7 +25,8 @@ import type { Task } from "@/lib/tasks/types";
 import { dagContext, dagMededelingen, nieuwsItems, dagBriefing } from "@/lib/agent/dagbriefing";
 import { overigeMailgroepen } from "@/lib/agent/overig";
 import type { Kijkmodus } from "@/lib/youtube-leren";
-import { zetYoutubeLive } from "@/lib/youtube-live";
+import { leesYoutubeLive, zetYoutubeLive } from "@/lib/youtube-live";
+import { meldLokaalKijkmoment } from "@/lib/youtube-historie";
 
 type NieuwsModus = "persoonlijk" | "x" | "replies" | "dm";
 type DeclarerenModus = "declaraties" | "zorg";
@@ -671,12 +672,47 @@ let onthoudenContextTab = "Thuis";
 
 function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: GskinContextProps) {
   const { gesprekken: dmGesprekken, fetchedAt: dmFetchedAt, laad: laadDm } = useXDM();
+  const { account, settings } = useApp();
   // Onthoud de gekozen kolom over paginawissels heen (bijv. terug van een
   // andere pagina), zodat een lopende video in Media blijft staan.
   const [tab, zetTab] = useState<string>(() => onthoudenContextTab);
   const videoStatus = gebruikVideoStatus();
   const xVideoStatus = gebruikXVideoStatus();
   const macApp = typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop");
+  const youtubeEindeGemeld = useRef<Set<string>>(new Set());
+  const wisYoutubeVoortgang = (id: string) => {
+    try {
+      const opgeslagen = JSON.parse(localStorage.getItem("gskin2-yt-voortgang") || "{}");
+      if (opgeslagen && id in opgeslagen) {
+        delete opgeslagen[id];
+        localStorage.setItem("gskin2-yt-voortgang", JSON.stringify(opgeslagen));
+      }
+    } catch {}
+  };
+  const markeerYoutubeVolledig = (id: string, extra?: { titel?: string; kanaal?: string; duur?: number; seconden?: number }) => {
+    wisYoutubeVoortgang(id);
+    if (!account?.email) return;
+    const live = leesYoutubeLive();
+    const vanLive = live?.id === id ? live : null;
+    const duur = extra?.duur && extra.duur > 0 ? Math.round(extra.duur) : vanLive?.duur ? Math.round(vanLive.duur) : undefined;
+    const seconden = extra?.seconden ?? vanLive?.positie ?? duur ?? 0;
+    meldLokaalKijkmoment(account.email, {
+      videoId: id,
+      titel: (extra?.titel || vanLive?.titel || "YouTube-video").slice(0, 200),
+      kanaal: (extra?.kanaal || vanLive?.kanaal || "").slice(0, 100),
+      volledig: true,
+      gespeeld: Math.max(0, Math.round(seconden || duur || 0)),
+      duur,
+      percentage: 1,
+    });
+  };
+  const meldYoutubeEinde = (id: string, extra?: { titel?: string; kanaal?: string; duur?: number; seconden?: number }) => {
+    if (youtubeEindeGemeld.current.has(id)) return;
+    youtubeEindeGemeld.current.add(id);
+    markeerYoutubeVolledig(id, extra);
+    wisAfspelendeVideo(id);
+    window.dispatchEvent(new CustomEvent("gskin2:video-einde", { detail: { id } }));
+  };
   useEffect(() => {
     document.documentElement.toggleAttribute("data-gskin-gedimd", gedimd);
     if (!macApp) return;
@@ -722,25 +758,32 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
   useEffect(() => {
     const voortgang = (event: Event) => {
       const detail = (event as CustomEvent<{ id?: string; seconden?: number; titel?: string; kanaal?: string; duur?: number }>).detail;
-      if (!detail?.id || !Number.isFinite(detail.seconden)) return;
-      try {
-        const opgeslagen = JSON.parse(localStorage.getItem("gskin2-yt-voortgang") || "{}");
-        if (detail.seconden! >= 1) {
-          opgeslagen[detail.id] = Math.floor(detail.seconden!);
-          localStorage.setItem("gskin2-yt-voortgang", JSON.stringify(opgeslagen));
-        }
-      } catch {}
+      const seconden = detail?.seconden;
+      if (!detail?.id || typeof seconden !== "number" || !Number.isFinite(seconden)) return;
+      const duur = detail.duur && detail.duur > 0 ? detail.duur : undefined;
+      if (duur && seconden >= duur - 1) {
+        meldYoutubeEinde(detail.id, { titel: detail.titel, kanaal: detail.kanaal, duur, seconden });
+      } else {
+        youtubeEindeGemeld.current.delete(detail.id);
+        try {
+          const opgeslagen = JSON.parse(localStorage.getItem("gskin2-yt-voortgang") || "{}");
+          if (seconden >= 1) {
+            opgeslagen[detail.id] = Math.floor(seconden);
+            localStorage.setItem("gskin2-yt-voortgang", JSON.stringify(opgeslagen));
+          }
+        } catch {}
+      }
       zetYoutubeLive({
         id: detail.id,
-        positie: detail.seconden!,
+        positie: seconden,
         titel: detail.titel || undefined,
         kanaal: detail.kanaal || undefined,
-        duur: Number.isFinite(detail.duur) ? detail.duur : undefined,
+        duur,
       });
     };
     window.addEventListener("gskin2:youtube-voortgang", voortgang);
     return () => window.removeEventListener("gskin2:youtube-voortgang", voortgang);
-  }, []);
+  }, [account?.email]);
   useEffect(() => {
     if (!macApp) return;
     const status = (event: Event) => {
@@ -764,16 +807,15 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
     const status = (event: Event) => {
       const detail = (event as CustomEvent<{ id?: string; staat?: number }>).detail;
       if (!detail?.id || typeof detail.staat !== "number") return;
-      if (detail.staat === 1) meldVideoStatus(detail.id, true);
-      else if (detail.staat === 2) meldVideoStatus(detail.id, false);
-      else if (detail.staat === 0) {
-        wisAfspelendeVideo(detail.id);
-        window.dispatchEvent(new CustomEvent("gskin2:video-einde", { detail: { id: detail.id } }));
-      }
+      if (detail.staat === 1) {
+        youtubeEindeGemeld.current.delete(detail.id);
+        meldVideoStatus(detail.id, true);
+      } else if (detail.staat === 2) meldVideoStatus(detail.id, false);
+      else if (detail.staat === 0) meldYoutubeEinde(detail.id);
     };
     window.addEventListener("gskin2:video-popout-status", status);
     return () => window.removeEventListener("gskin2:video-popout-status", status);
-  }, [macApp]);
+  }, [macApp, account?.email]);
   const [declarerenModus, zetDeclarerenModus] = useState<DeclarerenModus>("zorg");
   const [nieuwsBezocht, zetNieuwsBezocht] = useState(false);
   const [nieuwsOpen, zetNieuwsOpen] = useState<string | null>(null);
@@ -853,7 +895,6 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
     window.dispatchEvent(new CustomEvent("gskin2:video-terug", { detail: { id: videoStatus.id } }));
     zetLosseModus(null);
   }, [tab, modus, videoStatus.id, videoStatus.speelt]);
-  const {settings,account}=useApp();
   // Zolang Media op YouTube staat, laadt de Focus-lijst alvast op de
   // achtergrond (in de broncache), zodat wisselen naar Focus direct toont.
   useEffect(() => {

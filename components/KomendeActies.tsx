@@ -352,19 +352,14 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
           const horizontaal=aansluiting-stip;
           return <div key={d} className="komend-groep" style={{left:links,width:labelBreedte,paddingBottom:hoog}}>
             {groep.map(actie=>{
-              const afzenderEerst=!actie.afval&&!actie.bedrag;
-              const afzender=zonderBedrijfsvorm(actie.item.from||"")||actie.titel;
+              const afzender=!actie.afval&&!actie.bedrag ? (zonderBedrijfsvorm(actie.item.from||"")||actie.titel) : "";
+              const onder=afzender||actie.bedrag;
               return <button type="button" key={actie.item.conversationId} className="komend-label focus-ring"
                 onClick={event=>open(event,actie)} title={actie.titel+" · "+(actie.item.shortSubject||actie.item.subject)}
-                aria-label={[afzenderEerst?afzender:actie.titel,afzenderEerst?actie.titel:actie.bedrag,actie.item.invoice?.invoiceNumber,datum(actie.dag)].filter(Boolean).join(", ")}
+                aria-label={[actie.titel,onder,actie.item.invoice?.invoiceNumber,datum(actie.dag)].filter(Boolean).join(", ")}
                 aria-haspopup="dialog" aria-expanded={gekozen===actie} data-gskin-document-bron>
-                {afzenderEerst ? <>
-                  <strong>{afzender}</strong>
-                  <span>{actie.titel}</span>
-                </> : <>
-                  <span>{actie.titel}</span>
-                  {actie.bedrag && <strong>{actie.bedrag}</strong>}
-                </>}
+                <span>{actie.titel}</span>
+                {onder && <strong>{onder}</strong>}
               </button>;
             })}
             <span className="komend-stam" style={{left:stip-links,height:Math.hypot(hoog,horizontaal),

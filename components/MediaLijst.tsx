@@ -356,17 +356,24 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
     window.addEventListener("gskin2:video-kaart-open", open);
     return () => window.removeEventListener("gskin2:video-kaart-open", open);
   }, []);
-  const isBekeken = (id: string) => bekeken.has(id) || eerderGekeken.has(id);
+  const volledigBekeken = new Set(kijkmomenten.filter(kijk => kijk.volledig).map(kijk => youtubeBerichtId(kijk.videoId)));
+  const isBekeken = (id: string) => bekeken.has(id) || eerderGekeken.has(id) || volledigBekeken.has(id);
   const bijEinde = useRef<(id: string) => void>(() => {});
   bijEinde.current = (id: string) => {
     if (modus !== "focus") return;
-    if (laatsteVideo.current?.youtube !== id) return;
-    const huidigeId = laatsteVideo.current.id;
+    const huidigeId = laatsteVideo.current?.youtube === id ? laatsteVideo.current.id : actief;
+    const huidige = catalogus.get(huidigeId);
+    if (huidige?.youtube !== id) return;
+    if (laatsteVideo.current?.youtube !== id) laatsteVideo.current = { id: huidigeId, youtube: id };
+    markeerBekeken(huidigeId);
     const huidigeIndex = mediaVolgorde.findIndex(a => berichtId(a) === huidigeId && a.youtube === id);
     if (huidigeIndex < 0) return;
     const volgendeIndex = mediaVolgorde.findIndex((a, index) =>
       index > huidigeIndex && Boolean(a.youtube) && !isBekeken(berichtId(a)));
-    if (volgendeIndex < 0) return;
+    if (volgendeIndex < 0) {
+      zetAutoplayId(null);
+      return;
+    }
     const volgende = mediaVolgorde[volgendeIndex];
     if (!volgende.youtube) return;
     const volgendeId = berichtId(volgende);
@@ -386,6 +393,12 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
   useEffect(() => {
     if (modus !== "focus") zetAutoplayId(null);
   }, [modus]);
+  useEffect(() => {
+    if (!spelendId) return;
+    const id = youtubeBerichtId(spelendId);
+    const artikel = mediaVolgorde.find(a => a.youtube === spelendId) ?? catalogus.get(id);
+    if (artikel?.youtube === spelendId) laatsteVideo.current = { id: berichtId(artikel), youtube: spelendId };
+  }, [spelendId, artikelen]);
   const gezieneVideoIds = new Set([...bekekenVideos, ...kandidaten.flatMap(a => a.youtube && isBekeken(berichtId(a)) ? [a.youtube] : [])]);
   const stemmenVoorFocus = Object.fromEntries(Object.entries(stemmen).map(([videoId, stem]) => {
     const artikel = kandidaten.find(a => a.youtube === videoId);
@@ -421,6 +434,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
     const index = mediaVolgorde.findIndex(a => berichtId(a) === laatsteOnvoltooideId);
     if (index < 0) return;
     automatischHervat.current = true;
+    if (laatsteKijkmoment) laatsteVideo.current = { id: laatsteOnvoltooideId, youtube: laatsteKijkmoment.videoId };
     if (index >= aantal) toon(index + 1);
     kies(laatsteOnvoltooideId);
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -429,6 +443,21 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
       if (kop && vlak) vlak.scrollTop += kop.getBoundingClientRect().top - vlak.getBoundingClientRect().top;
     }));
   }, [aantal, kijkGeladen, laden, laatsteOnvoltooideId, mediaVolgorde]);
+  useEffect(() => {
+    const afgerond = kijkmomenten.filter(kijk => kijk.volledig).map(kijk => kijk.videoId);
+    if (!afgerond.length) return;
+    try {
+      const opgeslagen = JSON.parse(localStorage.getItem("gskin2-yt-voortgang") || "{}");
+      let gewijzigd = false;
+      for (const id of afgerond) {
+        if (opgeslagen && id in opgeslagen) {
+          delete opgeslagen[id];
+          gewijzigd = true;
+        }
+      }
+      if (gewijzigd) localStorage.setItem("gskin2-yt-voortgang", JSON.stringify(opgeslagen));
+    } catch {}
+  }, [kijkmomenten]);
   const rijen = mediaVolgorde.map(a => {
     const id = berichtId(a);
     return [id, <FeedKaart key={id} artikel={a} open={actief === id} wissel={() => wissel(id)}
