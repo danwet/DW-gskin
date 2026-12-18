@@ -84,7 +84,7 @@ export function AtelierDetail({item, parts, actions, concept, toonBeelden, docum
       sleutel = sleutel.replace(/^<|>$/g, "").toLowerCase();
       const file = sleutel && parts.find(p => p.cid?.toLowerCase() === sleutel && (!p.messageId || p.messageId === id));
       return file && partUrl(id,file.part);
-    },item.invoice && !item.invoice.paymentRequest ? preview : undefined, toonBeelden);
+    },item.invoice && !item.invoice.paymentRequest ? preview : undefined, toonBeelden, item.footerStart);
     if (item.invoice) return invoiceDocument(item,blocks,preview).replace("Acties()", geschiedenis.length ? "Gesprek(), Acties()" : "Acties()");
     if (!blocks.length) {
       blocks.push(call("Alinea",loading ? "Bericht laden…" : "Berichtinhoud niet beschikbaar."));

@@ -17,6 +17,7 @@ type MailFacts = {
   shortSubject?: string;
   shortSubjectVersion?: number;
   deadline?: string;
+  footerStart?: string;
 };
 
 type AgentState = {
@@ -317,6 +318,9 @@ export function metFeiten(item: MailAssessment, feiten: MailFacts | undefined): 
   }
   // Alleen werk dat nog bij jou ligt erft een eerder gevonden datum; een
   // afgeronde of informatieve kaart hoort geen deadline-pil te houden.
+  if (!samengevoegd.footerStart && feiten.footerStart) {
+    samengevoegd.footerStart = feiten.footerStart;
+  }
   if (
     !samengevoegd.deadline &&
     feiten.deadline &&
@@ -670,7 +674,7 @@ export function upsertAssessments(updates: MailAssessment[]): Promise<MailAssess
     for (const update of updates) {
       const existing = state.assessments[update.conversationId];
       // Eerst de feiten veiligstellen: wat we nu weten mag nooit meer weg.
-      if (update.invoice || update.shortSubject || update.deadline) {
+      if (update.invoice || update.shortSubject || update.deadline || update.footerStart) {
         const feiten = (state.mailFacts ??= {})[update.conversationId] ?? {};
         if (update.invoice) {
           feiten.invoice = { ...(feiten.invoice ?? {}), ...zonderLeeg(update.invoice) };
@@ -680,6 +684,7 @@ export function upsertAssessments(updates: MailAssessment[]): Promise<MailAssess
           feiten.shortSubjectVersion = update.shortSubjectVersion;
         }
         if (update.deadline) feiten.deadline = update.deadline;
+        if (update.footerStart) feiten.footerStart = update.footerStart;
         state.mailFacts[update.conversationId] = feiten;
       }
       if (existing) {
@@ -762,6 +767,9 @@ export function upsertAssessments(updates: MailAssessment[]): Promise<MailAssess
         if (!update.shortSubject && existing.shortSubject) {
           update.shortSubject = existing.shortSubject;
           update.shortSubjectVersion = existing.shortSubjectVersion;
+        }
+        if (!update.footerStart && existing.footerStart) {
+          update.footerStart = existing.footerStart;
         }
         // User decisions live in their own layer, so nothing to copy here.
         if (!isNewMessage) {

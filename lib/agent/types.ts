@@ -128,6 +128,8 @@ export type MailAssessment = {
   category?: "order" | "invoice" | "appointment" | "question" | "admin" | "newsletter" | "other";
   /** Korte versie van het onderwerp, voor als het niet op twee regels past. */
   shortSubject?: string;
+  /** Eerste woorden van de standaardfooter onderaan de mail, herkend door AI. */
+  footerStart?: string;
   /** Met welke regelversie de korte titel is gemaakt; lager betekent opnieuw. */
   shortSubjectVersion?: number;
   /** Met welke regelversie de deadline is bepaald; lager betekent opnieuw. */

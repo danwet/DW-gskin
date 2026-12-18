@@ -206,7 +206,7 @@ const DISCLAIMER_START = /(?:^|\n)\s*(?:de informatie verzonden met dit e-?mailb
 
 function isDisclaimerTekst(tekst: string): boolean {
   const t = tekst.replace(/\s+/g, " ").trim().toLowerCase();
-  if (/^(?:\*+\s*)?hulp nodig\??(?:\s*\*+)?$/i.test(t)) return true;
+  if (/^(?:\*+\s*)?(?:hulp nodig|vragen)\*?\??(?:\s*\*+)?$/i.test(t)) return true;
   if (t.length < 30) return false;
   let score = 0;
   if (/(?:uitsluitend|alleen) bestemd|intended (?:solely |only )?for/.test(t) &&
@@ -221,8 +221,18 @@ function isDisclaimerTekst(tekst: string): boolean {
   if (/afmelden|e-?mailvoorkeuren|voorkeuren aanpassen|email preferences|manage preferences/.test(t)) score += 2;
   if (/phishing|fraude.?mails?|valse-?email|adresboek|safe list|inlog- en persoonsgegevens|persoonlijke- of financiële gegevens|wachtwoorden.{0,30}codes/.test(t)) score += 2;
   if (/kamer van koophandel|kvk(?:\s*nr\.?|\s*nummer)?|statutair gevestigd|statutaire zetel|handelsregister|handelsnamen van|is een merk van|onder toezicht van|ingeschreven in het register|ecb\/dnb|\bafm\b|bawag/.test(t)) score += 2;
-  if (/hulp nodig|veelgestelde vragen|knab\.nl\/contact|persoonlijke bankomgeving|contact opnemen met onze servicedesk|klantenservice|customer service/.test(t)) score += 2;
+  if (/hulp nodig|veelgestelde vragen|knab\.nl\/contact|persoonlijke bankomgeving|contact opnemen met onze servicedesk|klantenservice|customer service|klantenportaal|klantportaal|telefonisch bereikbaar|mijn[- ]energie app/.test(t)) score += 2;
   return score >= 2;
+}
+
+/** Herkenbare start van een standaardfooter die ook vóór een groet kan staan. */
+function isSterkeVoetStart(tekst: string): boolean {
+  const t = tekst.replace(/\s+/g, " ").trim().toLowerCase();
+  return /mijn[- ]energie app|klantenportaal|klantportaal/.test(t);
+}
+
+function normMatch(tekst: string): string {
+  return tekst.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 }
 
 /** Is dit een losse voetlink of socialregel die bij een footer hoort? */
@@ -237,7 +247,7 @@ function isVoetNeutraal(tekst: string): boolean {
   return /^(?:linkedin|instagram|facebook|twitter|youtube|tiktok|volg ons|social media)(?:\s|$)/i.test(zonderUrls) && zonderUrls.length <= 140;
 }
 
-export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=>string|undefined, invoice?:InvoicePreview, toonBeelden = false) {
+export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=>string|undefined, invoice?:InvoicePreview, toonBeelden = false, footerStart?: string) {
   type Blok = { n: string; v: unknown[] };
   const blokken: Blok[] = [];
   const ingeslotenAfbeeldingen: string[] = [];
@@ -266,30 +276,65 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
         blokken.splice(i, 1);
       }
     }
-    // Juridische voetregels en algemene help-/contact-/socialfooters horen
-    // niet in de leesweergave. Alleen het voetblok achteraan valt weg; de mail
-    // en ondertekening blijven staan.
-    let disclaimerStart = -1;
-    let voetGevonden = false;
-    for (let i = blokken.length - 1; i >= 0; i--) {
-      const blok = blokken[i];
-      const tekst = blok.n === "Alinea" || blok.n === "Tussenkop" || blok.n === "__raw"
+    const blokTekst = (blok: Blok): string | null =>
+      blok.n === "Alinea" || blok.n === "Tussenkop" || blok.n === "__raw"
         ? String(blok.v[0] ?? "")
         : null;
-      if (tekst === null) continue;
-      if (isDisclaimerTekst(tekst)) {
-        voetGevonden = true;
-        disclaimerStart = i;
-        continue;
+    // De AI mag de grens tussen bericht en standaardfooter bepalen. De eerste
+    // woorden van de footer worden letterlijk in de mail gezocht.
+    let aiGesneden = false;
+    const aiGrens = footerStart?.trim();
+    if (aiGrens) {
+      const gezocht = normMatch(aiGrens);
+      const kort = gezocht.length > 80 ? gezocht.slice(0, 80) : gezocht;
+      if (gezocht.length >= 3) {
+        for (let i = 0; i < blokken.length; i++) {
+          const tekst = blokTekst(blokken[i]);
+          if (tekst === null) continue;
+          const genorm = normMatch(tekst);
+          if (genorm.includes(gezocht) || (kort !== gezocht && genorm.includes(kort))) {
+            blokken.splice(i);
+            aiGesneden = true;
+            break;
+          }
+        }
       }
-      if (voetGevonden && isVoetNeutraal(tekst)) {
-        disclaimerStart = i;
-        continue;
-      }
-      if (!voetGevonden && isVoetNeutraal(tekst)) continue;
-      break;
     }
-    if (voetGevonden && disclaimerStart >= 0) blokken.splice(disclaimerStart);
+    if (!aiGesneden) {
+      // Zonder AI-grens: herken juridische voetregels en algemene
+      // help-/contact-/socialfooters. Een expliciete footerstart (zoals een
+      // klantenportaal- of apppromotieblok) snijdt alles vanaf daar weg.
+      let sterkeStart = -1;
+      for (let i = 0; i < blokken.length; i++) {
+        const tekst = blokTekst(blokken[i]);
+        if (tekst !== null && isSterkeVoetStart(tekst)) {
+          sterkeStart = i;
+          break;
+        }
+      }
+      if (sterkeStart >= 0 && sterkeStart >= Math.floor(blokken.length * 0.35)) {
+        blokken.splice(sterkeStart);
+      } else {
+        let disclaimerStart = -1;
+        let voetGevonden = false;
+        for (let i = blokken.length - 1; i >= 0; i--) {
+          const tekst = blokTekst(blokken[i]);
+          if (tekst === null) continue;
+          if (isDisclaimerTekst(tekst)) {
+            voetGevonden = true;
+            disclaimerStart = i;
+            continue;
+          }
+          if (voetGevonden && isVoetNeutraal(tekst)) {
+            disclaimerStart = i;
+            continue;
+          }
+          if (!voetGevonden && isVoetNeutraal(tekst)) continue;
+          break;
+        }
+        if (voetGevonden && disclaimerStart >= 0) blokken.splice(disclaimerStart);
+      }
+    }
     // Losse opsommingstekens en de tekst erachter horen op één regel, ook als ze uit
     // aparte alinea's of tabelrijen komen.
     for (let i = 0; i < blokken.length - 1; i++) {

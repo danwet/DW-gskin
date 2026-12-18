@@ -48,6 +48,8 @@ export type AssessmentDraft = {
   category?: MailCategory;
   /** Korte weergave van het onderwerp voor op de kaart. */
   shortSubject?: string;
+  /** Begin van de standaardfooter onderaan de mail (door AI herkend). */
+  footerStart?: string;
   /** Het oordeel van het model over de urgentie van vandaag. */
   tier?: "moet" | "mag" | "hoeft_niet";
   /** True wanneer het model deze beoordeling heeft gemaakt (i.p.v. de regels). */
@@ -91,6 +93,11 @@ const ASSESSMENT_SCHEMA = {
       type: "string",
       description:
         "A short version of the subject for the card, at most about 50 characters or 7 words, keeping the meaning. Empty string when the subject already fits.",
+    },
+    footerStart: {
+      type: "string",
+      description:
+        "Exact first words or first line (max 120 characters) of the standard email footer at the bottom, copied literally from the mail; empty string when there is no footer. Treat help/contact/klantenservice blocks, app promotion, unsubscribe/preferences links, social media, disclaimers, company/KvK details and generic tips as footer. Leave the personal message and personal sign-off in the message.",
     },
     nextAction: { type: "string" },
     priorityReason: { type: "string" },
@@ -174,7 +181,7 @@ const ASSESSMENT_SCHEMA = {
       required: ["shop", "carrier", "orderNumber", "tracking", "status"],
     },
   },
-  required: ["classification", "nextAction", "priorityReason", "deadline", "senderSays", "possibleConsequence", "impact", "preparedAction", "draftReply", "invoice", "shipment"],
+  required: ["classification", "nextAction", "priorityReason", "deadline", "senderSays", "possibleConsequence", "impact", "preparedAction", "draftReply", "footerStart", "invoice", "shipment"],
 };
 
 const KERN_INSTRUCTIES = [
@@ -188,6 +195,7 @@ const KERN_INSTRUCTIES = [
   "deadline: only a date the mail actually states or a term computed from the received date, as YYYY-MM-DD; otherwise null. Never invent a date.",
   "Only fill invoice for an actual supplier invoice, payment reminder or payment confirmation. Only fill purchase for something actually bought or started. Only fill shipment for a mail really about a parcel or delivery.",
   "Write draftReply only when the sender asks a question or explicitly requests a response; never sign off or add a closing; leave it null for invoices, newsletters, receipts, notifications, noreply addresses and closing courtesy mails.",
+  "footerStart: find where the personal message ends and the standard footer begins. Copy the first words or line of that footer literally (max 120 characters). Help/contact/klantenservice blocks, app promotion, unsubscribe/preferences links, social media, disclaimers, company/KvK details and generic tips belong to the footer. Leave the personal message and personal sign-off in the message. Use an empty string when there is no footer.",
   "Reply with only the JSON object according to the provided schema.",
 ].join("\n");
 
@@ -325,6 +333,7 @@ export function normalizeDraft(value: unknown): AssessmentDraft {
     classification,
     category,
     shortSubject: str(row.shortSubject) || undefined,
+    footerStart: str(row.footerStart).slice(0, 240) || undefined,
     viaModel: true,
     // De tier moet bij de beoordeling passen: werk dat bij jou ligt hoort nooit
     // in "hoeft niet", ook niet als het model dat zelf zegt.

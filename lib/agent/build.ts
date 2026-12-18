@@ -612,6 +612,7 @@ export function buildAssessment(
     category: draft.category,
     shortSubject,
     shortSubjectVersion: shortSubject ? SHORT_SUBJECT_VERSION : undefined,
+    footerStart: draft.footerStart || undefined,
     viaModel: draft.viaModel ?? false,
     // Een factuur volgt de uiterste betaaldatum, niet het bedrag en niet het
     // model: ver weg is 'mag', dichtbij (of onbekend) is 'moet'.
