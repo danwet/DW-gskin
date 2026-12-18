@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
-  AFVAL_BAKKEN,
   AFVAL_STANDAARD_URL,
   afvalDagLabel,
   afvalMaandTitel,
@@ -89,83 +88,59 @@ export function AfvalkalenderDocument({ url }: { url?: string }) {
     return lijst;
   }, [afspraken]);
 
-  const gekozenBakken = AFVAL_BAKKEN.filter((bak) => bakken.includes(bak.id));
   const plaats = adres || [postcode, huisnummer].filter(Boolean).join(" ");
 
   return (
-    <div className="gskin2-afval-doc">
-      <header className="gskin2-afval-kop">
-        <div>
-          <p className="gskin2-afval-eyebrow">Afvalkalender</p>
-          <h1>Komende 12 maanden</h1>
-          {plaats && (
-            <p className="gskin2-afval-sub">
-              {plaats}
-              {afspraken.length > 0 ? ` · ${afspraken.length} ophaalmomenten` : ""}
-            </p>
-          )}
-        </div>
-        {gekozenBakken.length > 0 && (
-          <div className="gskin2-afval-legende">
-            {gekozenBakken.map((bak) => (
-              <span key={bak.id} className="gskin2-afval-chip">
-                <span
-                  className="gskin2-afval-dot"
-                  style={{ "--punt": bak.kleur } as CSSProperties}
-                  aria-hidden="true"
-                />
-                {bak.bak}
-                <small>{bak.label}</small>
-              </span>
+    <section className="atelier-mail gskin2-mailpapier gskin2-afval-preview">
+      <div className="gskin2-afval-doc">
+        <header className="gskin2-afval-kop">
+          <p className="gskin2-afval-voor">Komende 12 maanden</p>
+          <h1>Afvalkalender</h1>
+          {plaats && <p className="gskin2-afval-sub">{plaats}</p>}
+        </header>
+
+        {laden ? (
+          <div className="gskin2-afval-status" role="status">
+            <span className="gskin2-afval-spinner" aria-hidden="true" />
+            Kalender laden…
+          </div>
+        ) : fout ? (
+          <div className="gskin2-afval-status is-fout" role="alert">
+            <p>{fout}</p>
+            <button type="button" className="gskin2-afval-knop" onClick={() => zetPoging((huidig) => huidig + 1)}>
+              Opnieuw proberen
+            </button>
+          </div>
+        ) : maanden.length === 0 ? (
+          <div className="gskin2-afval-status" role="status">
+            Geen ophaalmomenten gevonden voor de gekozen bakken.
+          </div>
+        ) : (
+          <div className="gskin2-afval-maanden">
+            {maanden.map((maand) => (
+              <section key={maand.sleutel} className="gskin2-afval-maand">
+                <h2>{maand.titel}</h2>
+                <ul className="gskin2-afval-rijen">
+                  {maand.items.map((afspraak, index) => (
+                    <li key={`${afspraak.datum}-${afspraak.bakId}-${index}`} className="gskin2-afval-rij">
+                      <span className="gskin2-afval-datum">{afvalDagLabel(afspraak.datum)}</span>
+                      <span
+                        className="gskin2-afval-dot"
+                        style={{ "--punt": afspraak.kleur } as CSSProperties}
+                        aria-hidden="true"
+                      />
+                      <span className="gskin2-afval-bak">
+                        <strong>{afspraak.bak}</strong>
+                        <small>{afspraak.label}</small>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ))}
           </div>
         )}
-      </header>
-
-      {laden ? (
-        <div className="gskin2-afval-status" role="status">
-          <span className="gskin2-afval-spinner" aria-hidden="true" />
-          Kalender laden…
-        </div>
-      ) : fout ? (
-        <div className="gskin2-afval-status is-fout" role="alert">
-          <p>{fout}</p>
-          <button type="button" className="gskin2-afval-knop" onClick={() => zetPoging((huidig) => huidig + 1)}>
-            Opnieuw proberen
-          </button>
-        </div>
-      ) : maanden.length === 0 ? (
-        <div className="gskin2-afval-status" role="status">
-          Geen ophaalmomenten gevonden voor de gekozen bakken.
-        </div>
-      ) : (
-        <div className="gskin2-afval-maanden">
-          {maanden.map((maand) => (
-            <section key={maand.sleutel} className="gskin2-afval-maand">
-              <h2>
-                <span>{maand.titel}</span>
-                <small>{maand.items.length}×</small>
-              </h2>
-              <ul className="gskin2-afval-rijen">
-                {maand.items.map((afspraak, index) => (
-                  <li key={`${afspraak.datum}-${afspraak.bakId}-${index}`} className="gskin2-afval-rij">
-                    <span className="gskin2-afval-datum">{afvalDagLabel(afspraak.datum)}</span>
-                    <span
-                      className="gskin2-afval-dot"
-                      style={{ "--punt": afspraak.kleur } as CSSProperties}
-                      aria-hidden="true"
-                    />
-                    <span className="gskin2-afval-bak">
-                      <strong>{afspraak.bak}</strong>
-                      <small>{afspraak.label}</small>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </div>
-      )}
-    </div>
+      </div>
+    </section>
   );
 }
