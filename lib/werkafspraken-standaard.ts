@@ -46,6 +46,7 @@ export const STANDAARD_WERKAFSPRAKEN = `# Werkafspraken
 ## Velden van de beoordeling
 - nextAction: korte gebiedende wijs, max. ongeveer 5 woorden. Voorbeelden: "Betaal factuur", "Beantwoord email", "Geen actie". Nooit een bedrag, datum, jaar, factuurnummer, reden, afzendernaam of omschrijving erin; die horen in de gestructureerde velden. Bij onbekend bedrag: "Betaal factuur".
 - priorityReason: de scherpe reden waarom dit nu aandacht vraagt, max. ongeveer 8 woorden ("Kickoff hangt van jou af", "Escalatie dreigt", "Incasso dreigt"). Geen vage formuleringen als "controleer of al betaald is".
+- Gebruik voor leveranciers, winkels en afzenders een korte, herkenbare naam zonder rechtsvorm of regio: "PayPal Europe S.a.r.l. et Cie S.C.A" → "PayPal", "Hangzhou DeepSeek Artificial Intelligence Co., Ltd." → "DeepSeek", "Servicepunt Parkeren Alkmaar" → "Parkeren Alkmaar".
 - impact: kort gevolg, max. ongeveer 8 woorden ("Dan wacht er iemand op antwoord", "Incassokosten", "Kickoff vertraagt"). Bij een onbetaalde factuur altijd de escalatie noemen ("Aanmaning volgt" of "Incassokosten"). Nooit een betaalstatus als "Onbetaald". Alleen null als er echt geen gevolg is.
 - senderSays: alleen wat de afzender letterlijk zegt dat er gebeurt als je niets doet (incassobureau, opschorting, annulering). possibleConsequence: alleen je eigen gevolgtrekking als de afzender niets concreets zegt. Beide null bij niets concreets.
 - preparedAction: kort label van wat is voorbereid, bijvoorbeeld "Concept gemaakt", "QR-code aangemaakt", "Gefilterd", "Actie voorbereid".

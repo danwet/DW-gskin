@@ -324,7 +324,7 @@ export function ShipmentsPanel({
           </li>
         ))}
         {incassoRijen.map((item) => {
-          const supplier = item.invoice?.supplier || item.from || "Leverancier";
+          const supplier = zonderBedrijfsvorm(item.invoice?.supplier || item.from || "") || "Leverancier";
           const nummer = item.invoice?.invoiceNumber;
           const datum = geplandeIncassodatum(item);
           return (
@@ -360,7 +360,7 @@ export function ShipmentsPanel({
                 onClick={() =>
                   open(() =>
                     setOpenBestelling({
-                      titel: s.supplier,
+                      titel: zonderBedrijfsvorm(s.supplier),
                       ondertitel: s.orderNumber ? `Order ${s.orderNumber}` : undefined,
                       stappen: trails.get(entry.key) ?? [],
                     }),
@@ -388,7 +388,7 @@ export function ShipmentsPanel({
                 </p>
                 {s.location ? <p className="mt-0.5 text-[12px] text-[var(--blue)]">{s.location}</p> : null}
                 <div className="bestelling-supplier-rij mt-1 flex items-baseline justify-between gap-3">
-                  <p className="bestelling-supplier truncate text-[13px] text-[var(--ink)]">{s.supplier}</p>
+                  <p className="bestelling-supplier truncate text-[13px] text-[var(--ink)]">{zonderBedrijfsvorm(s.supplier)}</p>
                 </div>
                 {s.orderNumber ? <p className="bestelling-order truncate text-[12px] text-[var(--muted)]">Order {s.orderNumber}</p> : null}
               </div>

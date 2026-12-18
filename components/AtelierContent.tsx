@@ -121,9 +121,23 @@ const Html = defineComponent({name:"Html",description:"Oorspronkelijke opmaak ui
 const contentRefs=z.union([Text.ref,Heading.ref,Link.ref,Image.ref,Table.ref,Tegels.ref,Html.ref,Regel.ref]);
 export const Content = defineComponent({name:"Inhoud",description:"Opgemaakte berichtinhoud",props:z.object({blocks:z.array(contentRefs)}),
   component:({props,renderNode})=><div className="atelier-content">{renderNode(props.blocks)}</div>});
-export const Mail = defineComponent({name:"Mail",description:"E-mail of nieuwsbrief",props:z.object({kind:z.string(),from:z.string(),subject:z.string(),content:Content.ref}),
+function datumTijd(iso?: string): string {
+  if (!iso) return "";
+  const datum = new Date(iso);
+  if (Number.isNaN(datum.getTime())) return iso;
+  const dag = datum.toLocaleDateString("nl-NL", { day: "numeric", month: "long" });
+  const tijd = datum.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" }).replace(":", ".");
+  return `${dag}, ${tijd} uur`;
+}
+export const Mail = defineComponent({name:"Mail",description:"E-mail of nieuwsbrief",props:z.object({kind:z.string(),from:z.string(),subject:z.string(),date:z.string().optional(),content:Content.ref}),
   component:({props,renderNode})=><section className="atelier-mail gskin2-mailpapier">
-    <header><h3>{zonderEmoji(normaliseerLetters(props.subject))}</h3></header>{renderNode(props.content)}</section>});
+    <header>
+      <div>
+        <small>{zonderEmoji(normaliseerLetters(props.from))}</small>
+        <h3>{zonderEmoji(normaliseerLetters(props.subject))}</h3>
+      </div>
+      {datumTijd(props.date) && <dl className="gskin2-mail-meta"><div><dt>Datum</dt><dd>{datumTijd(props.date)}</dd></div></dl>}
+    </header>{renderNode(props.content)}</section>});
 export const contentComponents=[Text,Heading,Link,Image,Table,Tegels,Html,Stuk,Regel,Content,Mail];
 
 export function call(name:string,...values:unknown[]) {

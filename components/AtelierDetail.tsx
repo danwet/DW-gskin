@@ -94,7 +94,7 @@ export function AtelierDetail({item, parts, actions, concept, toonBeelden, docum
       }
     }
     const kind = item.category === "newsletter" || item.unsubscribe ? "Nieuwsbrief" : "E-mail";
-    return "root = Bericht([Mail(" + [kind,item.from,item.shortSubject || item.subject].map(v=>JSON.stringify(v)).join(", ")
+    return "root = Bericht([Mail(" + [kind,item.from,item.shortSubject || item.subject,item.receivedAt || ""].map(v=>JSON.stringify(v)).join(", ")
       + ", Inhoud([" + blocks.join(", ") + "])), " + (geschiedenis.length ? "Gesprek(), " : "")
       + (concept ? "Concept(), " : "") + "Acties()])";
   },[hoofdtekst,html,id,item,loading,parts,concept,toonBeelden,geschiedenis.length]);

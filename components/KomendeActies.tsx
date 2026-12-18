@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { komendeActies, type KomendeActie } from "@/lib/agent/komende-acties";
 import type { MailAssessment } from "@/lib/agent/types";
 import { AFVAL_STANDAARD_URL, type AfvalVolgende } from "@/lib/afvalkalender";
+import { zonderBedrijfsvorm } from "@/lib/adres";
 import { dashboardDate } from "@/lib/tasks/day";
 import { useApp } from "./AppProvider";
 import { useInbox } from "./AgentInbox";
@@ -84,8 +85,8 @@ function plaatsDatumRij(labels: DatumLabel[], breed: number, ruimte: number): nu
   return vanLinks() ?? vanRechts();
 }
 
-function posities(acties:KomendeActie[],breedte:number,datumBreedtes:Map<string,number>) {
-  const groepen=new Map<number,KomendeActie[]>();
+function posities(acties:TijdlijnActie[],breedte:number,datumBreedtes:Map<string,number>) {
+  const groepen=new Map<number,TijdlijnActie[]>();
   for (const actie of acties) {
     const groep=groepen.get(actie.dagen) ?? [];
     groep.push(actie);
@@ -351,15 +352,19 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
           const horizontaal=aansluiting-stip;
           return <div key={d} className="komend-groep" style={{left:links,width:labelBreedte,paddingBottom:hoog}}>
             {groep.map(actie=>{
-              const waarschuwing=actie.titel.trim().toLowerCase()==="waarschuwing";
-              const kop=waarschuwing ? actie.item.from : actie.titel;
-              const onder=waarschuwing ? "Waarschuwing" : actie.bedrag;
+              const afzenderEerst=!actie.afval&&!actie.bedrag;
+              const afzender=zonderBedrijfsvorm(actie.item.from||"")||actie.titel;
               return <button type="button" key={actie.item.conversationId} className="komend-label focus-ring"
                 onClick={event=>open(event,actie)} title={actie.titel+" · "+(actie.item.shortSubject||actie.item.subject)}
-                aria-label={[kop,onder,actie.item.invoice?.invoiceNumber,datum(actie.dag)].filter(Boolean).join(", ")}
+                aria-label={[afzenderEerst?afzender:actie.titel,afzenderEerst?actie.titel:actie.bedrag,actie.item.invoice?.invoiceNumber,datum(actie.dag)].filter(Boolean).join(", ")}
                 aria-haspopup="dialog" aria-expanded={gekozen===actie} data-gskin-document-bron>
-                <span>{kop}</span>
-                {onder && <strong>{onder}</strong>}
+                {afzenderEerst ? <>
+                  <strong>{afzender}</strong>
+                  <span>{actie.titel}</span>
+                </> : <>
+                  <span>{actie.titel}</span>
+                  {actie.bedrag && <strong>{actie.bedrag}</strong>}
+                </>}
               </button>;
             })}
             <span className="komend-stam" style={{left:stip-links,height:Math.hypot(hoog,horizontaal),

@@ -3871,17 +3871,16 @@ button.menubalk-tab {
   overflow:hidden;color:var(--ink);
 }
 .gskin2-afval-doc {display:flex;flex:1 1 auto;flex-direction:column;width:100%;min-height:0;color:var(--ink)}
-.gskin2-afval-kop {flex:none;padding-bottom:18px;border-bottom:1px solid var(--line)}
-.gskin2-afval-voor {margin:0 0 4px;font:500 13px/1.35 var(--font-geist),"Avenir Next","Segoe UI",sans-serif;letter-spacing:0;color:var(--muted)}
-.gskin2-afval-kop h1 {margin:0;font:italic normal clamp(36px,5.8cqi,46px)/1.04 Georgia,serif;letter-spacing:-.045em;color:var(--ink)}
-.gskin2-afval-sub {margin:10px 0 0;font-size:13.5px;line-height:1.45;color:var(--muted)}
+.gskin2-afval-preview .gskin2-afval-kop {display:flex;flex:none;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:20px;padding-bottom:24px;border-bottom:1px solid var(--line)}
+.gskin2-afval-voor {margin:0;font:600 14px/1.45 "Avenir Next","Segoe UI",sans-serif;letter-spacing:0;color:var(--ink)}
+.gskin2-afval-kop h1 {margin:6px 0;font:normal clamp(28px,3vw,44px)/1.1 Georgia,serif;letter-spacing:-.045em;color:var(--ink)}
+.gskin2-afval-adres {margin:0;min-width:0;max-width:min(100%,320px);font-size:13px;line-height:1.45;text-align:right;color:var(--ink)}
 .gskin2-afval-dot {display:inline-block;flex:none;width:9px;height:9px;margin-top:5.5px;border-radius:50%;background:var(--punt,var(--atelier-accent))}
 .gskin2-afval-maanden {
   display:flex;flex:1 1 auto;flex-direction:column;min-height:0;margin-top:4px;
-  overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
-  scrollbar-color:color-mix(in srgb,var(--ink) 20%,transparent) transparent;
-  padding-right:8px;margin-right:-8px;
+  overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;-ms-overflow-style:none;
 }
+.gskin2-afval-maanden::-webkit-scrollbar {display:none}
 .gskin2-afval-maand {padding:20px 0 6px}
 .gskin2-afval-maand + .gskin2-afval-maand {margin-top:8px;padding-top:22px;border-top:1px solid color-mix(in srgb,var(--line) 65%,transparent)}
 .gskin2-afval-maand:last-child {padding-bottom:4px}
@@ -3903,3 +3902,19 @@ button.menubalk-tab {
 @container (max-width:420px) {
   .gskin2-afval-datum {width:78px}
 }
+
+/* OpenUI-mailpreview: kop gelijk aan de factuurkop. */
+.atelier-mail header {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:20px;padding-bottom:24px;border-bottom:1px solid var(--atelier-line)}
+.atelier-mail header>div {min-width:0}
+.atelier-mail header small {font-size:14px;font-weight:600;line-height:1.45;color:var(--ink)}
+.atelier-mail h3 {margin:6px 0;font:normal clamp(28px,3vw,44px)/1.1 Georgia,serif;letter-spacing:-.045em;color:var(--ink)}
+.gskin2-mail-meta {margin:0;justify-self:end;display:grid;gap:4px;font-size:13px;line-height:1.45;max-width:min(100%,260px);white-space:nowrap}
+.gskin2-mail-meta>div {display:flex;justify-content:space-between;gap:20px}
+.gskin2-mail-meta dt {flex:none;color:var(--muted)}
+.gskin2-mail-meta dd {margin:0;min-width:0;text-align:right;color:var(--ink)}
+
+/* Geen scrollbalken in het OpenUI-venster; scrollen blijft werken. */
+.gskin2-documentvel,
+.gskin2-documentvel * {scrollbar-width:none;-ms-overflow-style:none}
+.gskin2-documentvel::-webkit-scrollbar,
+.gskin2-documentvel *::-webkit-scrollbar {display:none;width:0;height:0}
