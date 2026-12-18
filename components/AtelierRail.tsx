@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { motion, Reorder } from "framer-motion";
 import { useTakenRealtime } from "@/lib/use-realtime";
 import { useApp } from "./AppProvider";
@@ -97,6 +97,8 @@ export function AtelierRail({
   }, [taken, onTaken, takenGeladen]);
   const [takenFout, setTakenFout] = useState<string | null>(null);
   const [toonAlle, setToonAlle] = useState(false);
+  const [morgenOpen, zetMorgenOpen] = useState(true);
+  const morgenInhoudId = useId();
   // Handmatige volgorde (ids) tijdens het slepen; taken blijven identiek.
   const [handmatigeOrde, setHandmatigeOrde] = useState<string[] | null>(null);
   // Tijdens het slepen mogen de andere rijen met een spring uitwijken;
@@ -325,10 +327,9 @@ export function AtelierRail({
       ...takenOpDag(dag).map((task) => ({ soort: "taak" as const, minuut: task.dueTime ? minutenVanTijd(task.dueTime) : -1, task })),
     ].sort((a, b) => a.minuut - b.minuut);
     if (rijen.length === 0) return null;
-    return (
-      <section className="atelier-day" data-agenda-vandaag={dag === vandaagDag ? "" : undefined} data-agenda-morgen={dag === morgenDag ? "" : undefined} key={label}>
-        <h3>{label}</h3>
-        <div className="atelier-dag-rijen">
+    const isMorgen = dag === morgenDag;
+    const rijenLijst = (
+      <div className="atelier-dag-rijen">
         {rijen.map((rij) =>
           rij.soort === "event" ? (
             <div key={`e-${rij.event.id}`} className="atelier-event">
@@ -361,7 +362,31 @@ export function AtelierRail({
             </div>
           ),
         )}
-        </div>
+      </div>
+    );
+    return (
+      <section className="atelier-day" data-agenda-vandaag={dag === vandaagDag ? "" : undefined} data-agenda-morgen={dag === morgenDag ? "" : undefined} key={label}>
+        <h3>
+          {isMorgen ? (
+            <button
+              type="button"
+              className="atelier-dag-knop focus-ring"
+              aria-expanded={morgenOpen}
+              aria-controls={morgenInhoudId}
+              onClick={() => zetMorgenOpen((open) => !open)}
+            >
+              {label}
+              <span className={"atelier-dag-pijl" + (morgenOpen ? " is-open" : "")} aria-hidden="true">
+                <svg viewBox="0 0 10 6" width="9" height="6" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M1 5 5 1l4 4" /></svg>
+              </span>
+            </button>
+          ) : label}
+        </h3>
+        {isMorgen ? (
+          <div id={morgenInhoudId} className={"atelier-dag-inhoud" + (morgenOpen ? "" : " is-dicht")} inert={!morgenOpen}>
+            <div className="atelier-dag-inhoud-binnen">{rijenLijst}</div>
+          </div>
+        ) : rijenLijst}
       </section>
     );
   };

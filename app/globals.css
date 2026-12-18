@@ -2476,6 +2476,14 @@ button.menubalk-tab {
 /* Iets dichter op elkaar: de afstand tussen 'Vandaag' en 'Morgen' 10px kleiner. */
 .atelier-rail .atelier-day + .atelier-day {margin-top:10px}
 .atelier-rail [data-agenda-morgen] .atelier-dag-rijen>:first-child {padding-top:10.5px}
+.atelier-rail .atelier-dag-knop {display:flex;align-items:center;gap:4px;width:100%;padding:0;border:0;background:transparent;font:inherit;letter-spacing:inherit;color:inherit;text-align:left;text-transform:inherit;cursor:pointer}
+.atelier-rail .atelier-dag-pijl {display:flex;align-items:center;justify-content:center;width:9px;height:6px;flex:none;transition:transform .2s ease}
+.atelier-rail .atelier-dag-pijl svg {display:block}
+.atelier-rail .atelier-dag-pijl.is-open {transform:rotate(180deg)}
+.atelier-rail .atelier-dag-inhoud {display:grid;grid-template-rows:1fr;transition:grid-template-rows .28s cubic-bezier(.2,.8,.25,1)}
+.atelier-rail .atelier-dag-inhoud-binnen {min-height:0;overflow:hidden}
+.atelier-rail .atelier-dag-inhoud.is-dicht {grid-template-rows:0fr}
+@media (prefers-reduced-motion:reduce) {.atelier-rail .atelier-dag-inhoud,.atelier-rail .atelier-dag-pijl {transition:none}}
 .atelier-rail .atelier-day h3 {font-size:12px;letter-spacing:.07em;color:#585d87;text-transform:uppercase;font-weight:600}
 .atelier-rail .atelier-event {display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;gap:2px;padding:8px 0;border-radius:6px;cursor:default;color:inherit;background:transparent;border:0;font:inherit}
 .atelier-rail .atelier-event-knop {padding:0;border:0;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer}
@@ -2997,7 +3005,10 @@ button.menubalk-tab {
     content:"";position:absolute;left:calc(100% + 25px);top:calc(var(--gskin2-tabhoogte) - 1px);
     height:calc(var(--gskin2-context-streep,100%) - var(--gskin2-tabhoogte) + 1px);width:32px;
     background:linear-gradient(to right,rgba(24,24,26,.16),rgba(24,24,26,.07) 35%,rgba(24,24,26,.02) 70%,transparent);
-    pointer-events:none;z-index:-1
+    pointer-events:none;z-index:-1;transition:opacity .2s linear
+  }
+  .gskin2-columns[data-links-weg="true"]:not([data-links-peek="true"]):not([data-links-overgang="true"]) .gskin2-context-vak::after {
+    opacity:0
   }
   .dark .gskin2-columns[data-links-weg="true"] .gskin2-context-vak::after,
   .dark .gskin2-columns[data-links-overgang="true"] .gskin2-context-vak::after {
@@ -3113,9 +3124,9 @@ button.menubalk-tab {
   .gskin2-sticky-nu {position:absolute;top:12px;left:14px;z-index:2;display:inline-flex;align-items:center;justify-content:center;min-width:56px;height:38px;padding:0 11px;color:#0033a0;font-size:calc(23px * var(--notitie-zoom,1) * var(--noot-schaal,1));font-weight:400;line-height:1;letter-spacing:.01em}
   .gskin2-sticky-nu-tekst {position:relative;z-index:1;display:inline-block;transform:rotate(var(--tekst-kantel,-3deg))}
   .gskin2-sticky-nu svg {position:absolute;left:-9px;top:-8px;width:calc(100% + 18px);height:calc(100% + 14px);overflow:visible;pointer-events:none}
-  .gskin2-sticky-nu path {fill:none;stroke:currentColor;stroke-width:2.15;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke;opacity:.9}
+  .gskin2-sticky-nu path {fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke;opacity:.9}
   .gskin2-sticky-deadline {position:absolute;top:12px;right:14px;z-index:2;display:inline-flex;flex-direction:column;align-items:stretch;gap:1px;max-width:calc(100% - 28px);color:#9e2f2f;font-size:calc(17px * var(--notitie-zoom,1) * var(--noot-schaal,1));font-weight:400;line-height:1.1;letter-spacing:.01em;white-space:nowrap;transform:rotate(var(--tekst-kantel,-3deg));transform-origin:right center}
-  .gskin2-sticky-swash {display:block;flex:none;box-sizing:border-box;width:1.47em;height:.24em;padding-left:.88em;line-height:0;overflow:visible;pointer-events:none;font-family:"Bustone";font-weight:400;white-space:nowrap;transform:translateY(-.30em) scaleY(.55);transform-origin:50% 50%}
+  .gskin2-sticky-swash {display:block;flex:none;box-sizing:border-box;width:1.47em;height:.24em;padding-left:.88em;line-height:0;overflow:visible;pointer-events:none;font-family:"Bustone";font-weight:400;white-space:nowrap;text-indent:0;letter-spacing:normal;transform:translateY(-.30em) scaleY(.55);transform-origin:50% 50%}
   .gskin2-sticky-swash-deadline {align-self:flex-end;font-size:calc(34px * var(--notitie-zoom,1) * var(--noot-schaal,1));margin-top:-2px;color:currentColor;transform:translateY(-.30em) scale(var(--swash-sx,1),.55);transform-origin:0 50%}
   .gskin2-sticky-actie-tekst {display:inline}
   .gskin2-sticky-actie.is-een-woord {white-space:nowrap; overflow-wrap:normal; text-wrap:nowrap}
@@ -3335,7 +3346,7 @@ button.menubalk-tab {
 }
 @media (prefers-reduced-motion:reduce) {
   .gskin2-inbox,.gskin2-context-inhoud,.gskin2-media-modi,.gskin2-daginhoud,.gskin2-midden-kop h2,.gskin2-midden-kop button,
-  .gskin2-columns .gskin2-context-vak,.gskin2-columns .gskin2-midden,
+  .gskin2-columns .gskin2-context-vak,.gskin2-columns .gskin2-context-vak::after,.gskin2-columns .gskin2-midden,
   .gskin2-columns .gskin2-inbox-venster {transition:none}
 }
 

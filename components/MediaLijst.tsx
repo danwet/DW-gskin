@@ -12,7 +12,7 @@ import { gebruikAfspelendeVideo, gebruikVideoStatus } from "@/lib/video-status";
 import { ArtikelLijnIcoon } from "./gskin-lijn-iconen";
 import { broncacheDuur, broncacheSleutel, leesBroncache, schrijfBroncache } from "@/lib/broncache";
 import { kijkZichtbaarheidsduurMs, recenteFocus, type Kijkmodus } from "@/lib/youtube-leren";
-import { kijkgedragBijgewerkt, leesBekekenVideos, leesKijkmomenten, onthoudKijkmomenten, youtubeBerichtId } from "@/lib/youtube-historie";
+import { kijkgedragBijgewerkt, leesBekekenVideos, leesKijkmomenten, meldLokaalKijkmoment, onthoudKijkmomenten, youtubeBerichtId } from "@/lib/youtube-historie";
 import { leesYoutubeStemmen, leesYoutubeStemmenWaarde, schrijfYoutubeStemmenLokaal, type VideoStemGegeven } from "@/lib/youtube-stemmen";
 
 function KopieerLink({ url }: { url: string }) {
@@ -253,7 +253,15 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
     async function laad() {
       start(true);
       meld("");
-      const r = await fetch("/api/youtube?videos=1&modus=" + modus, { signal: c.signal, cache: "no-store" });
+      const fallbackKanalen = [...new Set(
+        inhoud.current
+          .map(a => a.kanaalId)
+          .filter((id): id is string => typeof id === "string" && /^UC[\w-]{22}$/.test(id)),
+      )].slice(0, 150);
+      const fallbackQuery = fallbackKanalen.length
+        ? "&kanalen=" + encodeURIComponent(fallbackKanalen.join(","))
+        : "";
+      const r = await fetch("/api/youtube?videos=1&modus=" + modus + fallbackQuery, { signal: c.signal, cache: "no-store" });
       const data = await r.json();
       if (!r.ok) { if (!c.signal.aborted) meld(data.error || "YouTube niet bereikbaar."); return; }
       publiceer(data);
@@ -429,6 +437,19 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
   const mediaVolgorde = isFocus && orde
     ? [...geordend].sort((a, b) => (orde.posities.get(berichtId(a)) ?? Infinity) - (orde.posities.get(berichtId(b)) ?? Infinity))
     : geordend;
+  useEffect(() => {
+    if (!email || !spelendId) return;
+    const artikel = mediaVolgorde.find(a => a.youtube === spelendId) ?? catalogus.get(youtubeBerichtId(spelendId));
+    if (!artikel?.youtube) return;
+    const recentste = [...kijkmomenten].sort((a, b) => b.tijd - a.tijd)[0];
+    if (recentste?.videoId === spelendId) return;
+    meldLokaalKijkmoment(email, {
+      videoId: spelendId,
+      titel: artikel.titel.slice(0, 200),
+      kanaal: artikel.bron.slice(0, 100),
+      volledig: false,
+    }, artikel.datum, true);
+  }, [email, spelendId, mediaVolgorde, catalogus, kijkmomenten]);
   const laatsteKijkmoment = [...kijkmomenten].sort((a, b) => b.tijd - a.tijd)[0];
   const laatsteBekekenId = laatsteKijkmoment ? youtubeBerichtId(laatsteKijkmoment.videoId) : "";
   const laatsteOnvoltooideId = laatsteKijkmoment && !laatsteKijkmoment.volledig

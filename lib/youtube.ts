@@ -133,8 +133,30 @@ export async function mediaVideos(token:string,keuze:string[],handmatig=false) {
   return recenteVideos(token,kanalen.map(kanaal=>kanaal.id));
 }
 
+function xmlTekst(waarde?: string): string | undefined {
+  if (!waarde) return undefined;
+  const tekst = waarde
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&#x([0-9a-f]+);/gi, (heel, hex) => {
+      const cp = parseInt(hex, 16);
+      return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : heel;
+    })
+    .replace(/&#(\d+);/g, (heel, num) => {
+      const cp = Number(num);
+      return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : heel;
+    })
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+  return tekst || undefined;
+}
+
 function feedVideos(xml:string, kanaalId?: string) {
-  const videos:{id:string;datum:number;kanaalId?:string}[]=[];
+  const videos:{id:string;datum:number;kanaalId?:string;titel?:string;bron?:string;foto?:string}[]=[];
   for(const treffer of xml.matchAll(/<entry\b[^>]*>([\s\S]*?)<\/entry>/g)) {
     const entry=treffer[1];
     const id=entry.match(/<yt:videoId>\s*([\w-]{11})\s*<\/yt:videoId>/)?.[1]
@@ -142,12 +164,20 @@ function feedVideos(xml:string, kanaalId?: string) {
     const datum=entry.match(/<published>\s*([^<]+?)\s*<\/published>/)?.[1];
     const kanaal=entry.match(/<yt:channelId>\s*([^<]+?)\s*<\/yt:channelId>/)?.[1] ?? kanaalId;
     const tijd=datum?Date.parse(datum):NaN;
-    if(id && Number.isFinite(tijd)) videos.push({id,datum:tijd,kanaalId:kanaal});
+    if(!id || !Number.isFinite(tijd)) continue;
+    const titel=xmlTekst(
+      entry.match(/<media:group>[\s\S]*?<media:title>([\s\S]*?)<\/media:title>/)?.[1]
+      ?? entry.match(/<title>([\s\S]*?)<\/title>/)?.[1],
+    );
+    const bron=xmlTekst(entry.match(/<author>[\s\S]*?<name>([\s\S]*?)<\/name>/)?.[1]);
+    const fotoRuw=entry.match(/<media:thumbnail[^>]*\burl="([^"]+)"/)?.[1];
+    const foto=fotoRuw ? xmlTekst(fotoRuw) : undefined;
+    videos.push({id,datum:tijd,kanaalId:kanaal,titel,bron,foto});
   }
   return videos;
 }
 
-type VideoKandidaatMeta = { datum: number; kanaalId?: string };
+type VideoKandidaatMeta = { datum: number; kanaalId?: string; titel?: string; bron?: string; foto?: string };
 
 async function recenteVideosViaApi(token:string,ids:string[],kandidaten:Map<string,VideoKandidaatMeta>) {
   const uploads:{playlistId:string;kanaalId:string}[]=[];
@@ -188,7 +218,7 @@ export async function recenteVideos(token:string,ids:string[]):Promise<Artikel[]
         });
         if(!feed.ok) throw Error();
         for(const video of feedVideos(await feed.text(), kanaal)) {
-          kandidaten.set(video.id,{datum:video.datum,kanaalId:video.kanaalId ?? kanaal});
+          kandidaten.set(video.id,{datum:video.datum,kanaalId:video.kanaalId ?? kanaal,titel:video.titel,bron:video.bron,foto:video.foto});
         }
       } catch {mislukt++}
     }
@@ -200,15 +230,29 @@ export async function recenteVideos(token:string,ids:string[]):Promise<Artikel[]
   }
   const recent=[...kandidaten].sort((a,b)=>b[1].datum-a[1].datum).slice(0,MAX_VIDEOS);
   if(!recent.length) return [];
-  const batches=await Promise.all(Array.from({length:Math.ceil(recent.length/50)},(_,i)=>
-    vraag(token,"videos",{part:"snippet,status,contentDetails",id:recent.slice(i*50,i*50+50).map(([id])=>id).join(",")})));
-  const videos=batches.flatMap(batch=>batch.items).flatMap(({id,snippet,status,contentDetails})=>{
-    if(!status?.embeddable || status.privacyStatus!=="public" || !/^[\w-]{11}$/.test(id)) return [];
-    const meta=kandidaten.get(id);
-    return [{youtube:id,kanaalId:meta?.kanaalId ?? snippet.channelId,titel:snippet.title,bron:snippet.channelTitle,tekst:"",datum:meta?.datum ?? 0,
-      duur:duurSeconden(contentDetails?.duration),
-      link:"https://www.youtube.com/watch?v="+id,foto:"https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"}];
-  }).sort((a,b)=>b.datum-a.datum);
+  const gevonden=new Map<string,Artikel>();
+  await Promise.all(Array.from({length:Math.ceil(recent.length/50)},async(_,i)=>{
+    const ids=recent.slice(i*50,i*50+50).map(([id])=>id);
+    try {
+      const batch=await vraag(token,"videos",{part:"snippet,status,contentDetails",id:ids.join(",")});
+      for(const {id,snippet,status,contentDetails} of batch.items) {
+        if(!status?.embeddable || status.privacyStatus!=="public" || !/^[\w-]{11}$/.test(id)) continue;
+        if(!snippet?.title || !snippet.channelTitle) continue;
+        const meta=kandidaten.get(id);
+        gevonden.set(id,{youtube:id,kanaalId:meta?.kanaalId ?? snippet.channelId,titel:snippet.title,bron:snippet.channelTitle,tekst:"",datum:meta?.datum ?? 0,
+          duur:duurSeconden(contentDetails?.duration),
+          link:"https://www.youtube.com/watch?v="+id,foto:"https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"});
+      }
+    } catch {
+      for(const id of ids) {
+        const meta=kandidaten.get(id);
+        if(!meta?.titel) continue;
+        gevonden.set(id,{youtube:id,kanaalId:meta.kanaalId,titel:meta.titel,bron:meta.bron || "YouTube",tekst:"",datum:meta.datum,
+          link:"https://www.youtube.com/watch?v="+id,foto:meta.foto || "https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"});
+      }
+    }
+  }));
+  const videos=[...gevonden.values()].sort((a,b)=>b.datum-a.datum);
   return filterShorts(videos);
 }
 

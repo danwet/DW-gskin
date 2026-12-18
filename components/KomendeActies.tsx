@@ -284,13 +284,21 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
     herMeetRef.current=pasAan;
     pasAan();
     const obs=new ResizeObserver(pasAan);
-    for (const element of [kolommen,context,rail,as,venster]) obs.observe(element);
+    const railScroll=rail.querySelector<HTMLElement>(".atelier-rail-scroll");
+    for (const element of [kolommen,context,rail,railScroll,as,venster]) if(element) obs.observe(element);
     const tabs=new MutationObserver(pasAan);
     if(context.parentElement) tabs.observe(context.parentElement,{childList:true});
     tabs.observe(document.documentElement,{attributes:true,attributeFilter:["class"]});
+    // De rechterkolom krijgt zijn rijen (bestellingen, incasso's, to-do's)
+    // vaak pas na de eerste meting binnen. Zonder deze observatie bleef de
+    // verticale lijn op de oude hoogte staan tot er in de kolom werd gescrold.
+    tabs.observe(rail,{childList:true,subtree:true,characterData:true});
+    let actief=true;
+    document.fonts?.ready.then(()=>{ if(actief) pasAan(); });
     window.addEventListener("resize",pasAan);
     window.addEventListener("scroll",pasAan,{passive:true,capture:true});
     return ()=>{
+      actief=false;
       obs.disconnect();
       tabs.disconnect();
       context.style.removeProperty("--gskin2-context-hoogte");

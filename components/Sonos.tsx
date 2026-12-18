@@ -300,6 +300,8 @@ export function SonosSpeler() {
   const [melding, zetMelding] = useState("");
   const [busy, zetBusy] = useState(false);
   const [volume, zetVolume] = useState<number>();
+  const [muteDoel, zetMuteDoel] = useState<boolean | undefined>(undefined);
+  const volumeVoorMute = useRef<number | undefined>(undefined);
   const schuif = useRef<number | undefined>(undefined);
   const actieveActies = useRef(0);
   const revisie = useRef(0);
@@ -333,23 +335,26 @@ export function SonosSpeler() {
     };
   }, []);
 
-  function stuur(actie: Actie) {
+  function stuur(actie: Actie): Promise<boolean> {
     const versie = ++revisie.current;
     actieveActies.current++;
     zetBusy(true);
     zetMelding("");
-    wachtrij.current = wachtrij.current.then(async () => {
-      if (!gemonteerd.current) return;
+    const resultaat = wachtrij.current.then(async () => {
+      if (!gemonteerd.current) return false;
       await voerUit(actie);
       const data = await sonos(fetch("/api/sonos", { cache: "no-store" }));
       spelerCache = data;
       if (gemonteerd.current && versie === revisie.current) zetStatus(data);
-    }).catch(fout => { if (gemonteerd.current) zetMelding(uitleg(fout)); }).finally(() => {
+      return true;
+    }).catch(fout => { if (gemonteerd.current) zetMelding(uitleg(fout)); return false; }).finally(() => {
       actieveActies.current--;
       if (!gemonteerd.current) return;
       if (versie === revisie.current && schuif.current === undefined) zetVolume(undefined);
       if (!actieveActies.current) zetBusy(false);
     });
+    wachtrij.current = resultaat.then(() => undefined);
+    return resultaat;
   }
 
   const speler = status?.speler;
@@ -391,6 +396,29 @@ export function SonosSpeler() {
   const positieMillis = Math.max(0, Math.min(airplayPositie ?? speler.positie ?? 0, duurMillis));
   const voortgang = duurMillis > 0 ? positieMillis / duurMillis : 0;
   const voortgangProcent = `${Math.round(voortgang * 10000) / 100}%`;
+  const effectiefGedempt = muteDoel ?? speler.muted;
+  const weergaveVolume = effectiefGedempt ? 0 : (volume ?? speler.volume);
+
+  async function wisselMute() {
+    if (!speler) return;
+    if (!effectiefGedempt) {
+      if (weergaveVolume > 0) volumeVoorMute.current = weergaveVolume;
+      else if (volumeVoorMute.current === undefined) volumeVoorMute.current = speler.volume;
+      zetMuteDoel(true);
+      await stuur({ actie: "mute", muted: true });
+      if (gemonteerd.current) zetMuteDoel(undefined);
+      return;
+    }
+    const herstel = volumeVoorMute.current ?? speler.volume;
+    zetVolume(herstel);
+    zetMuteDoel(false);
+    const mute = stuur({ actie: "mute", muted: false });
+    const vol = stuur({ actie: "volume", volume: herstel });
+    const [muteOk, volOk] = await Promise.all([mute, vol]);
+    if (!gemonteerd.current) return;
+    zetMuteDoel(undefined);
+    if (!muteOk || !volOk) zetVolume(herstel);
+  }
   return <div className="thuis-sonos">
     <small className="thuis-label">SONOS / {speler.naam.toUpperCase()}</small>
     <div className="thuis-speler">
@@ -420,12 +448,12 @@ export function SonosSpeler() {
       <small>{tijd(duurMillis)}</small>
     </div>}
     <div className="thuis-dim">
-      <button type="button" className="thuis-volgende focus-ring" aria-label={speler.muted ? "Geluid aan" : "Dempen"}
-        aria-pressed={speler.muted} disabled={busy}
-        onClick={() => stuur({ actie: "mute", muted: !speler.muted })}>
-        {speler.muted ? <VolumeX size={17} aria-hidden /> : <Volume2 size={17} aria-hidden />}
+      <button type="button" className="thuis-volgende focus-ring" aria-label={effectiefGedempt ? "Geluid aan" : "Dempen"}
+        aria-pressed={effectiefGedempt} disabled={busy}
+        onClick={() => void wisselMute()}>
+        {effectiefGedempt ? <VolumeX size={17} aria-hidden /> : <Volume2 size={17} aria-hidden />}
       </button>
-      <input type="range" min={0} max={100} value={volume ?? speler.volume} aria-label="Sonos-volume" disabled={speler.fixed}
+      <input type="range" min={0} max={100} value={weergaveVolume} aria-label="Sonos-volume" disabled={speler.fixed || effectiefGedempt}
         onChange={event => {
           const volgende = Number(event.target.value);
           zetVolume(volgende);
@@ -436,7 +464,7 @@ export function SonosSpeler() {
             stuur({ actie: "volume", volume: volgende });
           }, 220);
         }} />
-      <small>{volume ?? speler.volume}%</small>
+      <small>{weergaveVolume}%</small>
     </div>
     {!!speler.favorieten?.length && (
       <SonosFavorieten favorieten={speler.favorieten} actiefId={actiefFavoriet} busy={busy}
