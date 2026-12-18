@@ -93,7 +93,7 @@ function startPositie(id:string):number{
   return leesVoortgang(id);
 }
 
-export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,autoplay=false,kaartOpen=true}:{id:string;titel:string;kanaal?:string;datum?:number;duur?:number;bewaaractie?:ReactNode;autoplay?:boolean;kaartOpen?:boolean}){
+export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,autoplay=false,kaartOpen=true,volledigBekeken=false}:{id:string;titel:string;kanaal?:string;datum?:number;duur?:number;bewaaractie?:ReactNode;autoplay?:boolean;kaartOpen?:boolean;volledigBekeken?:boolean}){
   const speler=useRef<HTMLIFrameElement>(null);
   const {account}=useApp();
   const videoStatus=gebruikVideoStatus();
@@ -146,12 +146,18 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
   startAtRef.current=startAt;
   // Eigen spelerbediening: speelt, positie, lengte, volume en dempen.
   const [speelt,zetSpeelt]=useState(false);
-  const [positie,zetPositie]=useState(tijd.current);
+  const [positie,zetPositie]=useState(()=>volledigBekeken&&beginDuur>0?beginDuur:tijd.current);
   const [duur,zetDuur]=useState(beginDuur);
   useEffect(()=>{
     const lengte=Number.isFinite(duurVooraf)&&(duurVooraf??0)>0?Math.round(duurVooraf!):0;
     if(lengte>0 && duurRef.current<=0){duurRef.current=lengte;zetDuur(lengte);}
   },[duurVooraf]);
+  useEffect(()=>{
+    if(!volledigBekeken || gestart || extern) return;
+    const totaal=duurRef.current>0?duurRef.current:duur;
+    if(totaal>0) zetPositie(totaal);
+  },[volledigBekeken,duur,gestart,extern]);
+
   const [volume,zetVolume]=useState(100);
   const [muted,zetMuted]=useState(false);
   const [stem,zetStem]=useState<"like"|"dislike"|null>(null);
@@ -209,11 +215,11 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
       if(apiGezien.current || speeltSinds.current!==null || !speler.current){ stopVerbinden(); return; }
       if(Date.now()-begonnen>15000){ stopVerbinden(); return; }
       verbindSpeler();
+      const raam=speler.current?.contentWindow;
       if(startAtRef.current>0){
-        const raam=speler.current?.contentWindow;
         raam?.postMessage(JSON.stringify({event:"command",func:"seekTo",args:[startAtRef.current,true]}),oorsprong);
-        raam?.postMessage(JSON.stringify({event:"command",func:"playVideo",args:[]}),oorsprong);
       }
+      raam?.postMessage(JSON.stringify({event:"command",func:"playVideo",args:[]}),oorsprong);
     };
     probeer();
     verbindTimer.current=window.setInterval(probeer,700);
@@ -248,9 +254,11 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
         // autoplay+start samengaan en autoplay wordt tegengehouden. De player
         // laadt daarom zonder autoplay; zodra hij klaar is, springen we hier
         // naar het fragment en spelen we af.
-        if(bericht?.event === "onReady" && startAtRef.current>0 && speeltSinds.current===null){
+        if(bericht?.event === "onReady" && speeltSinds.current===null){
           const raam=speler.current?.contentWindow;
-          raam?.postMessage(JSON.stringify({event:"command",func:"seekTo",args:[startAtRef.current,true]}),oorsprong);
+          if(startAtRef.current>0){
+            raam?.postMessage(JSON.stringify({event:"command",func:"seekTo",args:[startAtRef.current,true]}),oorsprong);
+          }
           raam?.postMessage(JSON.stringify({event:"command",func:"playVideo",args:[]}),oorsprong);
         }
         const staat=bericht?.event === "onStateChange" ? info : info?.playerState;
@@ -612,6 +620,15 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
       });
       return;
     }
+    // Een al eerder geopende kaart heeft nog een iframe; start die opnieuw
+    // vanuit het begin in plaats van alleen de state om te zetten.
+    if (gestartRef.current && speler.current?.contentWindow) {
+      startVerbinden();
+      stuur("seekTo", [beginSeconden, true]);
+      startVideo(true);
+      stuur("playVideo");
+      return;
+    }
     startVideo(true);
   };
   const bedienPopout=(opdracht:string,waarde?:number)=>{
@@ -674,10 +691,11 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
   };
   const autoplayGedaan=useRef(false);
   useEffect(()=>{
-    if(!autoplay || autoplayGedaan.current || gestart || extern) return;
+    if(!autoplay){ autoplayGedaan.current=false; return; }
+    if(autoplayGedaan.current || extern) return;
     autoplayGedaan.current=true;
     begin();
-  },[autoplay]);
+  },[autoplay, extern]);
   useEffect(()=>{
     if(!macApp || !gestart || extern) return;
     let raf=0;

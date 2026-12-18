@@ -38,12 +38,13 @@ function KopieerLink({ url }: { url: string }) {
   </>;
 }
 
-function FeedInhoud({ artikel: a, bewaard, opBewaren, autoplay, kaartOpen }: {
+function FeedInhoud({ artikel: a, bewaard, opBewaren, autoplay, kaartOpen, volledigBekeken }: {
   artikel: Artikel;
   bewaard?: boolean;
   opBewaren?: (status: boolean) => void | Promise<boolean | void>;
   autoplay?: boolean;
   kaartOpen?: boolean;
+  volledigBekeken?: boolean;
 }) {
   const [opgeslagen, zetOpgeslagen] = useState<boolean | undefined>();
   const isBewaard = opgeslagen ?? bewaard;
@@ -61,7 +62,7 @@ function FeedInhoud({ artikel: a, bewaard, opBewaren, autoplay, kaartOpen }: {
     {url && <KopieerLink url={url} />}
     {bewaarknop}
   </div>;
-  if (a.youtube) return <Video id={a.youtube} titel={a.titel} kanaal={a.bron} datum={a.datum} duur={a.duur} bewaaractie={acties} autoplay={autoplay} kaartOpen={kaartOpen} />;
+  if (a.youtube) return <Video id={a.youtube} titel={a.titel} kanaal={a.bron} datum={a.datum} duur={a.duur} bewaaractie={acties} autoplay={autoplay} kaartOpen={kaartOpen} volledigBekeken={volledigBekeken} />;
   return <>
     {a.tekst && <div className="gskin2-artikel"><p style={{ whiteSpace: "pre-wrap" }}>{a.tekst}</p></div>}
     {a.media && (a.soort === "audio" ? <audio className="w-full" controls preload="none" src={a.media} /> : <video className="w-full" controls playsInline preload="none" src={a.media} />)}
@@ -69,10 +70,10 @@ function FeedInhoud({ artikel: a, bewaard, opBewaren, autoplay, kaartOpen }: {
   </>;
 }
 
-export function FeedKaart({ artikel: a, open, wissel, bewaard, opBewaren, autoplay, laatstBekeken = false }: {
+export function FeedKaart({ artikel: a, open, wissel, bewaard, opBewaren, autoplay, laatstBekeken = false, volledigBekeken = false }: {
   artikel: Artikel; open: boolean; wissel: () => void; bewaard?: boolean;
   opBewaren?: (status: boolean) => void | Promise<boolean | void>; autoplay?: boolean;
-  laatstBekeken?: boolean;
+  laatstBekeken?: boolean; volledigBekeken?: boolean;
 }) {
   const [beeld, zetBeeld] = useState(a.foto || a.logo);
   const geopend = useRef(false);
@@ -91,12 +92,12 @@ export function FeedKaart({ artikel: a, open, wissel, bewaard, opBewaren, autopl
     {a.youtube
       ? geopend.current && <motion.div initial={false} animate={{ height: open ? "auto" : 0 }} transition={{ duration: .24 }} style={{ overflow: "hidden" }}>
           <div className="m-2 mt-0 space-y-3 rounded-lg bg-[var(--atelier-paper)] p-4 text-sm leading-relaxed">
-            <FeedInhoud artikel={a} bewaard={bewaard} opBewaren={opBewaren} autoplay={autoplay} kaartOpen={open} />
+            <FeedInhoud artikel={a} bewaard={bewaard} opBewaren={opBewaren} autoplay={autoplay} kaartOpen={open} volledigBekeken={volledigBekeken} />
           </div>
         </motion.div>
       : <AnimatePresence initial={false}>{open && <motion.div initial={{ height: 0 }} animate={{ height: "auto" }} exit={{ height: 0 }} transition={{ duration: .24 }} style={{ overflow: "hidden" }}>
           <div className="m-2 mt-0 space-y-3 rounded-lg bg-[var(--atelier-paper)] p-4 text-sm leading-relaxed">
-            <FeedInhoud artikel={a} bewaard={bewaard} opBewaren={opBewaren} autoplay={autoplay} kaartOpen={open} />
+            <FeedInhoud artikel={a} bewaard={bewaard} opBewaren={opBewaren} autoplay={autoplay} kaartOpen={open} volledigBekeken={volledigBekeken} />
           </div>
         </motion.div>}</AnimatePresence>}
   </div>;
@@ -476,7 +477,7 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
     return [id, <FeedKaart key={id} artikel={a} open={actief === id} wissel={() => wissel(id)}
       bewaard={bewaard.has(id)} opBewaren={status => wisselBewaard(a, status)}
       autoplay={modus === "focus" && autoplayId === id}
-      laatstBekeken={id === laatsteBekekenId} />] as const;
+      laatstBekeken={id === laatsteBekekenId} volledigBekeken={isBekeken(id)} />] as const;
   });
   const getoond = rijen.filter(([id], i) =>
     i < aantal || (isFocus && hervat.has(id)) || catalogus.get(id)?.youtube === spelendId);
