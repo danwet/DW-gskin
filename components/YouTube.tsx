@@ -500,10 +500,13 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
       if (data?.id !== id) return;
       if (macApp) {
         if (!gestartRef.current && !externRef.current) return;
-        const opdracht = data.opdracht === "pauseVideo" ? "pauseVideo" : "playVideo";
+        if (data.opdracht !== "pauseVideo") {
+          void fetch("/native/youtube-speler/klik", { method: "POST" }).catch(() => undefined);
+          return;
+        }
         void fetch("/native/youtube-popout/bediening", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ opdracht }),
+          body: JSON.stringify({ opdracht: "pauseVideo" }),
         }).catch(() => undefined);
         return;
       }
@@ -573,7 +576,10 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
   const hoofdKnop = () => {
     if (macApp) {
       if (!gestartRef.current) { begin(); return; }
-      bedienPopout(zichtSpeelt?"pauseVideo":"playVideo");
+      if (zichtSpeelt) { bedienPopout("pauseVideo"); return; }
+      // Afspelen start alleen na een echte klik in het spelervenster;
+      // simuleer die klik in plaats van een playVideo-commando.
+      void fetch("/native/youtube-speler/klik", { method: "POST" }).catch(() => undefined);
       return;
     }
     if (extern) { bedienPopout(zichtSpeelt?"pauseVideo":"playVideo"); return; }

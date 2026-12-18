@@ -49,8 +49,6 @@ html.desktop,html.desktop body{background:transparent}
 html.ingebed,html.ingebed body{background:transparent}
 html.ingebed #kader{border-radius:8px;box-shadow:none}
 html.ingebed .bediening,html.ingebed .sluit{display:none!important}
-html.ingebed.vast .bediening{display:flex!important}
-html.ingebed.vast iframe{pointer-events:auto}
 body{position:relative;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif;-webkit-user-select:none;user-select:none}
 #kader{position:absolute;inset:0;overflow:hidden;background:#000;transition:filter .28s ease,opacity .28s ease}
 html.gedimd #kader{filter:blur(5px);opacity:.72}
@@ -118,13 +116,6 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     }catch(e){}
   }
   function nu(){return gespeeld+(speeltSinds!=null?Date.now()-speeltSinds:0);}
-  // Ingebed vastgelopen: toon de bediening en laat het venster klikken
-  // toestaan, zodat één klik (zoals in de popout) de video start.
-  function zetVast(aan){
-    if(!ingebed) return;
-    document.documentElement.classList.toggle("vast",aan);
-    try{ fetch("/native/youtube-speler/muis",{method:"POST",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify({aan:aan})}).catch(function(){}); }catch(e){}
-  }
   function stopSegment(){if(speeltSinds!=null){gespeeld+=Date.now()-speeltSinds;speeltSinds=null;}}
   function stuur(func,args){
     if(!frame||!frame.contentWindow) return;
@@ -279,8 +270,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   }
   speelKnop.addEventListener("click",function(e){e.stopPropagation();wissel();});
   document.getElementById("kader").addEventListener("click",function(e){
-    if(ingebed && !speelt && document.documentElement.classList.contains("vast") &&
-       e.target && e.target.closest && !e.target.closest(".bediening,.sluit")) wissel();
+    if(!speelt && e.target && e.target.closest && !e.target.closest(".bediening,.sluit")) wissel();
   });
   ccKnop.addEventListener("click",function(e){e.stopPropagation();toonBediening();zetCC(!ccAan);});
   sluitKnop.addEventListener("click",function(e){e.stopPropagation();sluit();});
@@ -369,7 +359,6 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
         var nieuw = !speelt;
         speelt=true; wilSpelen=false; if(speeltSinds==null) speeltSinds=Date.now();
         stopVerbinden();
-        if(ingebed) zetVast(false);
         if(nieuw){ pasCCToe(); toonBediening(); }
       }
       else if(s===2||s===0){
@@ -428,11 +417,14 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   // toestand loggen (pogingen, berichten, stilte, focus, zichtbaarheid).
   setInterval(function(){
     if(!apiGezien || !wilSpelen || speelt || speeltSinds!=null || gemeldeStaat===3){
-      if(vastTeller>0 && ingebed && document.documentElement.classList.contains("vast")) zetVast(false);
       vastTeller=0; return;
     }
     vastTeller++;
-    if(vastTeller===2 && ingebed) zetVast(true);
+    // WebKit start de video alleen na een echte klik in dit venster: stuur er
+    // een vanaf de native laag (de kaart-play-knop doet hetzelfde).
+    if(vastTeller===2 || vastTeller===4){
+      try{ fetch("/native/youtube-speler/klik",{method:"POST",credentials:"same-origin"}).catch(function(){}); }catch(e){}
+    }
     if(vastTeller===3){
       try{
         var proef=document.createElement("audio");

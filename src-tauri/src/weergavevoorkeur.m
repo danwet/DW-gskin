@@ -146,3 +146,25 @@ void gskin_speler_muis(void *speler, bool aan) {
         [kind setIgnoresMouseEvents:!aan];
     }
 }
+
+// Stuur een echte muisklik midden in het spelervenster. WebKit start video
+// alleen na een gebruikersgebaar in dat venster; de play-knop van de kaart
+// roept dit aan zodat de video net als in de popout start.
+void gskin_speler_klik(void *speler) {
+    @autoreleasepool {
+        NSWindow *venster = (__bridge NSWindow *)speler;
+        if (!venster || !venster.contentView) return;
+        NSView *inhoud = venster.contentView;
+        NSPoint punt = NSMakePoint(NSMidX(inhoud.bounds), NSMidY(inhoud.bounds));
+        NSView *doel = [inhoud hitTest:punt] ?: inhoud;
+        NSTimeInterval nu = NSProcessInfo.processInfo.systemUptime;
+        NSEvent *neer = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:punt
+            modifierFlags:0 timestamp:nu windowNumber:venster.windowNumber context:nil
+            eventNumber:1 clickCount:1 pressure:1.0];
+        NSEvent *op = [NSEvent mouseEventWithType:NSEventTypeLeftMouseUp location:punt
+            modifierFlags:0 timestamp:nu + 0.05 windowNumber:venster.windowNumber context:nil
+            eventNumber:1 clickCount:1 pressure:0.0];
+        [doel mouseDown:neer];
+        [doel mouseUp:op];
+    }
+}

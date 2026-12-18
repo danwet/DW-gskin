@@ -79,6 +79,7 @@ extern "C" {
     fn gskin_speler_verberg(speler: *mut std::ffi::c_void);
     fn gskin_speler_niveau(speler: *mut std::ffi::c_void, boven: bool);
     fn gskin_speler_muis(speler: *mut std::ffi::c_void, aan: bool);
+    fn gskin_speler_klik(speler: *mut std::ffi::c_void);
     fn gskin_installeer_schermwissel();
     fn gskin_installeer_beeld_in_beeld(webview: *mut std::ffi::c_void);
     fn gskin_open_beeld_in_beeld(webview: *mut std::ffi::c_void, video: *const std::ffi::c_char,
@@ -1130,6 +1131,16 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 return StatusCode::BAD_REQUEST.into_response();
             };
             gskin.speler_positie(invoer)
+        }
+        (Method::POST,"/native/youtube-speler/klik") => {
+            speler_log("speler-klik");
+            if let Some(venster) = gskin.app.get_webview_window("youtube-popout") {
+                let speler = venster.clone();
+                let _ = venster.run_on_main_thread(move || {
+                    if let Ok(pointer) = speler.ns_window() { unsafe { gskin_speler_klik(pointer); } }
+                });
+            }
+            StatusCode::NO_CONTENT.into_response()
         }
         (Method::POST,"/native/youtube-speler/muis") => {
             let Ok(Json(invoer)) = Json::<SpelerMuis>::from_request(request, &gskin).await else {
