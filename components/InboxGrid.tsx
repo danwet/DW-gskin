@@ -2096,6 +2096,7 @@ export function InboxModal({
     setTimeout(() => {
       onClose();
     }, 140);
+    if (item.source === "scan" && action === "archive") return;
 
     enqueueAction(async () => {
       try {
@@ -2131,6 +2132,7 @@ export function InboxModal({
    */
   const archiveerOpAchtergrond = () => {
     setTimeout(() => onClose(), 140);
+    if (item.source === "scan") return;
     enqueueAction(async () => {
       try {
         const response = await fetch("/api/gmail/action", {

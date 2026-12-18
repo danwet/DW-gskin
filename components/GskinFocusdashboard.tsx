@@ -449,9 +449,21 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
   notitieTekstgrootte?: number;
 }) {
   const response = useMemo(() => focusProgramma(items), [items]);
+  const heeftNoten = items.length > 0;
   const bron = useRef<MouseEvent<HTMLElement> | null>(null);
   const houderRef = useRef<HTMLDivElement | null>(null);
   const autoPlekkenRef = useRef<{ sleutel: string; plekken: Record<string, PostitPositie> }>({ sleutel: "", plekken: {} });
+  const maatRef = useRef({ breedte: 0, hoogte: 0, nootBreedte: 0, nootHoogte: 0, linksOpen: true });
+  const handmatigRef = useRef<Record<string, PostitPositie>>({});
+  const opslagSleutelRef = useRef<string | null>(null);
+  if (opslagSleutelRef.current !== opslagSleutel) {
+    opslagSleutelRef.current = opslagSleutel;
+    handmatigRef.current = leesPostitPlekken(opslagSleutel);
+    autoPlekkenRef.current = { sleutel: "", plekken: {} };
+  }
+  const sleepRef = useRef<{ sleutel: string; plek: HTMLElement; stop: () => void } | null>(null);
+  const onderdrukKlik = useRef(false);
+  const onderdrukTimer = useRef<number | null>(null);
   const context = useMemo<ActieContextValue>(() => ({
     bron: event => { bron.current = event; },
     open: sleutel => {
@@ -467,7 +479,7 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
     let actief = true;
     let wand: HTMLElement | null = null;
     const kader = houder.closest<HTMLElement>(".gskin2-daginhoud");
-    const handmatig = leesPostitPlekken(opslagSleutel);
+    const handmatig = handmatigRef.current;
     const autoSleutel = items.map(item => item.sleutel).join("|");
     let laatsteMaat = "";
     let breedte = 0;
@@ -475,8 +487,6 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
     let nootBreedte = 0;
     let nootHoogte = 0;
     let linksOpen = true;
-    let onderdrukKlik = false;
-    const opschonen: Array<() => void> = [];
 
     const pasPositiesToe = () => {
       if (!actief) return;
@@ -533,7 +543,10 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
       // Prioriteit bepaalt altijd de stapelvolgorde: een nieuwe, belangrijkere
       // kaart mag ook bovenop een handmatig versleepte kaart liggen.
       const stapel = new Map(items.map((item, index) => [item.sleutel, Math.max(1, 50 - index)]));
+      maatRef.current = { breedte, hoogte, nootBreedte, nootHoogte, linksOpen };
+      const sleep = sleepRef.current;
       plekken.forEach((plek, index) => {
+        if (sleep?.plek === plek) return;
         const sleutel = plek.dataset.sleutel ?? String(index);
         const nummer = Math.max(1, Number(plek.dataset.nummer) || index + 1);
         const hand = handmatig[sleutel];
@@ -564,13 +577,42 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
 
     pasPositiesToe();
 
+    const ro = new ResizeObserver(() => {
+      const maat = `${kader?.clientWidth ?? 0}:${kader?.clientHeight ?? 0}:${houder.clientWidth}`;
+      if (maat === laatsteMaat) return;
+      pasPositiesToe();
+    });
+    ro.observe(houder);
+    if (kader) ro.observe(kader);
+    const bijResize = () => pasPositiesToe();
+    window.addEventListener("resize", bijResize);
+    document.fonts?.ready.then(() => pasPositiesToe()).catch(() => {});
+
+    return () => {
+      actief = false;
+      ro.disconnect();
+      window.removeEventListener("resize", bijResize);
+    };
+  }, [response, opslagSleutel, items, notitieFont, notitieTekstgrootte]);
+
+  useLayoutEffect(() => {
+    const houder = houderRef.current;
+    if (!houder || !heeftNoten) return;
     let stopDrag: (() => void) | null = null;
+    const wisOnderdrukking = () => {
+      onderdrukKlik.current = false;
+      if (onderdrukTimer.current !== null) {
+        window.clearTimeout(onderdrukTimer.current);
+        onderdrukTimer.current = null;
+      }
+    };
     const vindNoot = (doel: EventTarget | null) =>
       doel instanceof Element ? doel.closest<HTMLElement>(".gskin2-sticky-noot") : null;
     const onPointerDown = (event: PointerEvent) => {
       if (event.button !== 0) return;
       const noot = vindNoot(event.target);
       const plek = noot?.closest<HTMLElement>(".gskin2-sticky-plek");
+      const { breedte, hoogte, nootBreedte, nootHoogte, linksOpen } = maatRef.current;
       if (!noot || !plek || !houder.contains(noot) || !breedte || !hoogte) return;
       const sleutel = plek.dataset.sleutel ?? "";
       const startX = event.clientX;
@@ -579,7 +621,7 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
       const startBoven = parseFloat(plek.style.top) || 0;
       const basisZ = plek.dataset.z ?? plek.style.zIndex;
       let gesleept = false;
-      onderdrukKlik = false;
+      wisOnderdrukking();
       const beweeg = (e: PointerEvent) => {
         const dx = e.clientX - startX;
         const dy = e.clientY - startY;
@@ -590,6 +632,14 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
           plek.style.zIndex = "1000";
           try { noot.setPointerCapture(e.pointerId); } catch {}
           try { document.body.style.userSelect = "none"; } catch {}
+          if (stopDrag) sleepRef.current = { sleutel, plek, stop: stopDrag };
+          // Onderdruk de click die na het slepen kan volgen meteen; de timer is
+          // alleen een vangnet als de browser geen click-event stuurt.
+          onderdrukKlik.current = true;
+          onderdrukTimer.current = window.setTimeout(() => {
+            onderdrukKlik.current = false;
+            onderdrukTimer.current = null;
+          }, 1000);
         }
         e.preventDefault();
         const minX = -nootBreedte * (linksOpen ? 1.35 : 0.65);
@@ -604,65 +654,51 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
         window.removeEventListener("pointerup", eindig);
         window.removeEventListener("pointercancel", eindig);
         stopDrag = null;
+        if (sleepRef.current?.plek === plek) sleepRef.current = null;
         try { noot.releasePointerCapture(e.pointerId); } catch {}
         if (!gesleept) return;
         const x = parseFloat(plek.style.left) || 0;
         const y = parseFloat(plek.style.top) || 0;
-        handmatig[sleutel] = { x: breedte ? x / breedte : 0, y: hoogte ? y / hoogte : 0 };
-        schrijfPostitPlekken(opslagSleutel, handmatig);
+        handmatigRef.current[sleutel] = { x: breedte ? x / breedte : 0, y: hoogte ? y / hoogte : 0 };
+        schrijfPostitPlekken(opslagSleutelRef.current ?? opslagSleutel, handmatigRef.current);
         plek.classList.remove("is-slepend");
         plek.classList.add("is-handmatig");
         plek.style.zIndex = basisZ;
         try { document.body.style.userSelect = ""; } catch {}
-        onderdrukKlik = true;
-        window.setTimeout(() => { onderdrukKlik = false; }, 60);
       };
-      stopDrag = () => {
+      const stop = () => {
         window.removeEventListener("pointermove", beweeg);
         window.removeEventListener("pointerup", eindig);
         window.removeEventListener("pointercancel", eindig);
+        if (sleepRef.current?.plek === plek) sleepRef.current = null;
         plek.classList.remove("is-slepend");
         plek.style.zIndex = basisZ;
         try { document.body.style.userSelect = ""; } catch {}
       };
+      stopDrag = stop;
       window.addEventListener("pointermove", beweeg, { passive: false });
       window.addEventListener("pointerup", eindig);
       window.addEventListener("pointercancel", eindig);
     };
     const onKlik = (event: globalThis.MouseEvent) => {
-      if (!onderdrukKlik) return;
-      if (!vindNoot(event.target)) return;
-      onderdrukKlik = false;
+      if (!onderdrukKlik.current) return;
+      if (!vindNoot(event.target)) {
+        wisOnderdrukking();
+        return;
+      }
+      wisOnderdrukking();
       event.preventDefault();
       event.stopPropagation();
     };
     houder.addEventListener("pointerdown", onPointerDown);
     houder.addEventListener("click", onKlik, true);
-    opschonen.push(() => {
+    return () => {
       stopDrag?.();
+      wisOnderdrukking();
       houder.removeEventListener("pointerdown", onPointerDown);
       houder.removeEventListener("click", onKlik, true);
-    });
-
-    const ro = new ResizeObserver(() => {
-      const maat = `${kader?.clientWidth ?? 0}:${kader?.clientHeight ?? 0}:${houder.clientWidth}`;
-      if (maat === laatsteMaat) return;
-      pasPositiesToe();
-    });
-    ro.observe(houder);
-    if (kader) ro.observe(kader);
-    const bijResize = () => pasPositiesToe();
-    window.addEventListener("resize", bijResize);
-    document.fonts?.ready.then(() => pasPositiesToe()).catch(() => {});
-
-    return () => {
-      actief = false;
-      stopDrag?.();
-      ro.disconnect();
-      window.removeEventListener("resize", bijResize);
-      opschonen.forEach(fn => fn());
     };
-  }, [response, opslagSleutel, items, notitieFont, notitieTekstgrootte]);
+  }, [heeftNoten, opslagSleutel]);
 
   if (!items.length) return null;
   return <ActieContext.Provider value={context}>

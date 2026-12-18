@@ -168,27 +168,34 @@ export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,do
     onRemove?.(item.conversationId, "archive");
     onActie?.();
     void (async () => {
+      let betaaldGelukt = false;
       try {
         const betaald = await fetch("/api/inbox",{method:"POST",headers:{"Content-Type":"application/json"},
           body:JSON.stringify({conversationId:item.conversationId,paid:true})});
         const betaaldData = await betaald.json().catch(() => null) as {ok?:boolean;error?:string} | null;
         if (!betaald.ok || !betaaldData?.ok) throw new Error(betaaldData?.error || "Wijziging mislukt.");
+        betaaldGelukt = true;
         if (ja) {
           const r = await fetch("/api/inbox",{method:"POST",headers:{"Content-Type":"application/json"},
             body:JSON.stringify({conversationId:item.conversationId,declaration:"pending"})});
           const result = await r.json().catch(() => null) as {ok?:boolean;error?:string} | null;
           if (!r.ok || !result?.ok) throw new Error(result?.error || "Declareren mislukt.");
         }
-        const arch = await fetch("/api/gmail/action",{method:"POST",headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({conversationId:item.conversationId,action:"archive"})});
-        if (!arch.ok) {
-          const result = await arch.json().catch(() => null) as {error?:string} | null;
-          throw new Error(result?.error || "Archiveren mislukt.");
+        // Een scan heeft geen Gmail-bericht: de kaart is al betaald en
+        // afgehandeld via /api/inbox en hoort niet in de Gmail-archiefactie.
+        if (item.source !== "scan") {
+          const arch = await fetch("/api/gmail/action",{method:"POST",headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({conversationId:item.conversationId,action:"archive"})});
+          if (!arch.ok) {
+            const result = await arch.json().catch(() => null) as {error?:string} | null;
+            throw new Error(result?.error || "Archiveren mislukt.");
+          }
         }
       } catch (e) {
-        // De kaart was al weg; bij een echte fout komt hij terug zodat niets
-        // stil verloren gaat.
-        onTerug?.(item);
+        // Alleen als het als-betaald markeren zelf mislukte de oude kaart
+        // terugzetten; anders blijft de factuur betaald/verdwenen en herstelt
+        // een volgende sync de rest.
+        if (!betaaldGelukt) onTerug?.(item);
         setError(e instanceof Error ? e.message : "Actie mislukt.");
       } finally {setBusy(false);}
     })();

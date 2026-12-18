@@ -2847,6 +2847,13 @@ button.menubalk-tab {
   box-shadow:0 8px 26px rgb(18 21 41 / 15%);
   font:15px/1.45 "Avenir Next","Segoe UI",sans-serif;
 }
+/* OpenUI gebruikt altijd light mode, ook als de app in dark mode staat: het
+   venster is een wit vel. Hardcoded dark-regels mogen hier niet doorlekken. */
+.dark .gskin2-documentvel .atelier-declare-tekst {color:var(--ink)}
+.dark .gskin2-documentvel .atelier-ster {color:#d99a00}
+.dark.skin-atelier .gskin2-documentvel :is(.btn-primary,.btn-secondary) {background-color:#fff;border-color:#d8d9e1;color:#242639}
+.dark.skin-atelier .gskin2-documentvel :is(.btn-primary,.btn-secondary):hover {background-color:#f2f3f7}
+.dark.skin-atelier .gskin2-documentvel :is(.btn-primary,.btn-secondary):active {background-color:#e9eaf1}
 .gskin2-documentvel-inhoud {
   display:flex;
   flex-direction:column;
@@ -3367,7 +3374,8 @@ button.menubalk-tab {
   .komend-stam {position:absolute;bottom:0;z-index:1;width:1px;background:var(--atelier-accent);opacity:.65;transform-origin:bottom center}
   .komend-label {position:relative;z-index:2;display:grid;width:100%;min-width:0;box-sizing:border-box;white-space:normal;justify-items:center;gap:3px;padding:7px 5px;color:var(--ink);
     font:normal 12px/1.26 var(--font-geist),"Avenir Next","Segoe UI",sans-serif;letter-spacing:-.016em;text-align:center;text-wrap:balance;
-    overflow-wrap:anywhere;border-radius:6px;background:color-mix(in srgb,var(--atelier-accent) 6%,var(--page));box-shadow:0 0 0 3px var(--page)}
+    overflow-wrap:anywhere;border-radius:6px;background:color-mix(in srgb,var(--atelier-accent) 6%,var(--page));box-shadow:0 0 0 3px var(--page),0 5px 14px rgb(24 24 26 / 18%),0 1px 3px rgb(24 24 26 / 10%)}
+  .dark .komend-label {box-shadow:0 0 0 3px var(--page),0 6px 16px rgb(0 0 0 / 45%),0 1px 4px rgb(0 0 0 / 25%)}
   .komend-label>span,.komend-label>strong {min-width:0;max-width:100%}
   .komend-label strong {font:normal 15px/1.1 Georgia,serif;color:var(--atelier-accent)}
   .komend-label[aria-expanded=true] {background:color-mix(in srgb,var(--atelier-accent) 12%,var(--page))}
@@ -3709,6 +3717,11 @@ button.menubalk-tab {
   background:transparent;
   border-color:transparent;
 }
+/* Open video: de titel blijft de normale tekstkleur (wit in dark mode) en de
+   haarlijn boven en onder loopt door tot de rechterrand. */
+.atelier:not(.gskin-minimal) .gskin2-media-lijst .gskin2-uitklapper[data-youtube="true"][data-open="true"] .gskin2-actie {color:var(--ink)}
+.atelier:not(.gskin-minimal) .gskin2-media-lijst li:not(:last-child) .gskin2-uitklapper[data-youtube="true"][data-open="true"]:has(.gskin2-nieuwskop)::after,
+.atelier:not(.gskin-minimal) .gskin2-media-lijst li:has(+ li .gskin2-uitklapper[data-youtube="true"][data-open="true"]) .gskin2-uitklapper[data-youtube="true"]:has(.gskin2-nieuwskop)::after {right:0}
 .atelier:not(.gskin-minimal) .gskin2-media-lijst .gskin2-uitklapper[data-youtube="true"] > div > div {
   margin-inline:0;
   padding-inline:18px;

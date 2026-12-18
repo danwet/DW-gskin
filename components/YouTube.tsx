@@ -283,12 +283,16 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
           if(staat===2 || staat===0) meldKijk(staat===0 && !handmatig,true);
           stoptSegment();
           if(staat===0){
-            // Uitgekeken: de volgende keer weer vooraan beginnen.
+            const afgerond=!handmatig;
+            const totaal=duurRef.current>0?duurRef.current:duur;
+            // Uitgekeken: de volgende keer weer vooraan beginnen, maar toon
+            // in de kaart het einde (slider en teller op de totale duur).
             tijd.current=0;
             tijdFloat.current=0;
-            zetPositie(0);
+            zetPositie(afgerond&&totaal>0?totaal:0);
+            if(afgerond&&totaal>0) zetYoutubeLive({id,titel,kanaal,positie:totaal,duur:totaal});
             wisVoortgang(id);
-            if(!handmatig && !eindGemeld.current){
+            if(afgerond&&!eindGemeld.current){
               eindGemeld.current=true;
               window.dispatchEvent(new CustomEvent("gskin2:video-einde",{detail:{id}}));
             }
@@ -301,6 +305,7 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
           tijd.current=Math.floor(duurRef.current);
           tijdFloat.current=duurRef.current;
           zetPositie(duurRef.current);
+          zetYoutubeLive({id,titel,kanaal,positie:duurRef.current,duur:duurRef.current});
           zetSpeelt(false);
           wisAfspelendeVideo(id);
           wisVoortgang(id);
@@ -406,6 +411,7 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
       }, seconden => {
         tijd.current = seconden;
         schrijfVoortgang(id,seconden);
+        zetPositie(seconden);
         zetYoutubeLive({id,titel,kanaal,positie:seconden});
       });
       doc.body.append(frame);
@@ -515,6 +521,20 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
     window.addEventListener("gskin2:video-start", stop);
     return () => window.removeEventListener("gskin2:video-start", stop);
   }, [id]);
+  // Ook een video die in de popout of de native speler eindigde, toont in de
+  // kaart de laatste seconde en de volledige duur.
+  useEffect(()=>{
+    const eind=(event:Event)=>{
+      if((event as CustomEvent<{id?:string}>).detail?.id!==id) return;
+      const totaal=duurRef.current>0?duurRef.current:duur;
+      if(totaal<=0) return;
+      zetPositie(totaal);
+      zetYoutubeLive({id,titel,kanaal,positie:totaal,duur:totaal});
+    };
+    window.addEventListener("gskin2:video-einde",eind);
+    return ()=>window.removeEventListener("gskin2:video-einde",eind);
+  },[id,titel,kanaal,duur]);
+
   // Play/pauze-knop naast het Media-label: toggle de actieve video.
   useEffect(() => {
     const toggle = (event: Event) => {
@@ -568,6 +588,7 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
     tijd.current = beginSeconden;
     startAtRef.current = beginSeconden;
     zetStartAt(beginSeconden);
+    zetPositie(beginSeconden);
     zetYoutubeLive({id,titel,kanaal,positie:beginSeconden,duur:duurRef.current>0?duurRef.current:undefined});
     if (macApp) {
       const doel = beeldDoos.current?.getBoundingClientRect();
