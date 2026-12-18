@@ -110,6 +110,7 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
   const laatstGemeld=useRef({gespeeld:-1,percentage:-1,volledig:false});
   const stopHandmatig=useRef(false);
   const eindGemeld=useRef(false);
+  const laatsteBeweging=useRef(Date.now());
   const gespeeldNu=()=>gespeeld.current+(speeltSinds.current!=null?Date.now()-speeltSinds.current:0);
   const stoptSegment=()=>{
     if(speeltSinds.current!=null){gespeeld.current+=Date.now()-speeltSinds.current;speeltSinds.current=null;}
@@ -234,6 +235,7 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
         const info=bericht?.info;
         const t=info?.currentTime;
         if(Number.isFinite(t)){
+          if(Math.abs(t-tijdFloat.current)>0.01) laatsteBeweging.current=Date.now();
           tijd.current=Math.floor(t);
           tijdFloat.current=t;
           if(!schuift.current) zetPositie(t);
@@ -306,21 +308,6 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
             }
           }
         }
-        // YouTube kan net vóór de laatste seconde blijven hangen. Behandel
-        // dat als uitgekeken, zodat de teller niet op duration-1 blijft staan.
-        if(staat!==0 && !eindGemeld.current && speeltSinds.current!==null && duurRef.current>0 && tijdFloat.current>0 && tijdFloat.current>=duurRef.current-1.1){
-          eindGemeld.current=true;
-          tijd.current=Math.floor(duurRef.current);
-          tijdFloat.current=duurRef.current;
-          zetPositie(duurRef.current);
-          zetYoutubeLive({id,titel,kanaal,positie:duurRef.current,duur:duurRef.current});
-          zetSpeelt(false);
-          wisAfspelendeVideo(id);
-          wisVoortgang(id);
-          meldKijk(true,true);
-          stoptSegment();
-          window.dispatchEvent(new CustomEvent("gskin2:video-einde",{detail:{id}}));
-        }
       }catch{}
     }
     window.addEventListener("message",info);
@@ -328,7 +315,28 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
   },[]);
   // Controleer ook tijdens het afspelen, zonder op pauze of sluiten te wachten.
   useEffect(()=>{
-    const timer=window.setInterval(()=>{ if(!macApp && speeltSinds.current!=null && !eindGemeld.current) meldKijk(false); if(!macApp && !eindGemeld.current) schrijfVoortgang(id,tijd.current); },3000);
+    const timer=window.setInterval(()=>{
+    if(!macApp && speeltSinds.current!=null && !eindGemeld.current && !kijk.current.volledig){
+      meldKijk(false);
+      const totaal=duurRef.current;
+      // Alleen afronden als de speler echt op het einde blijft hangen; niet
+      // tijdens de laatste seconde van een normaal lopende video.
+      if(totaal>0 && tijdFloat.current>=totaal-0.35 && Date.now()-laatsteBeweging.current>=2000){
+        eindGemeld.current=true;
+        tijd.current=Math.floor(totaal);
+        tijdFloat.current=totaal;
+        zetPositie(totaal);
+        zetYoutubeLive({id,titel,kanaal,positie:totaal,duur:totaal});
+        zetSpeelt(false);
+        wisAfspelendeVideo(id);
+        wisVoortgang(id);
+        meldKijk(true,true);
+        stoptSegment();
+        window.dispatchEvent(new CustomEvent("gskin2:video-einde",{detail:{id}}));
+      }
+    }
+    if(!macApp && !eindGemeld.current) schrijfVoortgang(id,tijd.current);
+  },3000);
     return ()=>{
       window.clearInterval(timer); stopVerbinden(); if(!macApp && !eindGemeld.current){ meldKijk(false,true); stoptSegment(); } if(!macApp && !eindGemeld.current) schrijfVoortgang(id,tijd.current);
       // Verdwijnt de kaart doordat je de pagina verlaat (zonder de pop-out-

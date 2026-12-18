@@ -761,7 +761,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
       const seconden = detail?.seconden;
       if (!detail?.id || typeof seconden !== "number" || !Number.isFinite(seconden)) return;
       const duur = detail.duur && detail.duur > 0 ? detail.duur : undefined;
-      if (duur && seconden >= duur - 1) {
+      if (duur && seconden >= duur) {
         meldYoutubeEinde(detail.id, { titel: detail.titel, kanaal: detail.kanaal, duur, seconden });
       } else {
         youtubeEindeGemeld.current.delete(detail.id);

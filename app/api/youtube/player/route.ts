@@ -107,6 +107,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   var bedieningTimer=null,startGesprongen=false,wilSpelen=true,gemeldeStaat=null;
   var ingebed=INGEBED;
   var vastTeller=0;
+  var laatsteBeweging=Date.now();
   function nu(){return gespeeld+(speeltSinds!=null?Date.now()-speeltSinds:0);}
   function stopSegment(){if(speeltSinds!=null){gespeeld+=Date.now()-speeltSinds;speeltSinds=null;}}
   function stuur(func,args){
@@ -336,21 +337,28 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     if(Number.isFinite(info.duration) && info.duration>0) duur=info.duration;
     if(Number.isFinite(info.volume)) vol=info.volume;
     if(typeof info.muted==="boolean") gedempt=info.muted;
-    if(Number.isFinite(info.currentTime) && Math.floor(info.currentTime)!==tijd){
-      positie=info.currentTime;
-      tijd=Math.floor(info.currentTime);
-      try{
-        var voortgang=JSON.parse(localStorage.getItem("gskin2-yt-voortgang")||"{}");
-        if(tijd>=1){ voortgang[ID]=tijd; localStorage.setItem("gskin2-yt-voortgang",JSON.stringify(voortgang)); }
-      }catch(e){}
-      meldVoortgangServer();
-      if(parent!==window) parent.postMessage({type:"gskin-youtube-voortgang",id:ID,seconden:tijd},location.origin);
-    } else if(Number.isFinite(info.currentTime)) {
-      positie=info.currentTime;
+    if(Number.isFinite(info.currentTime)){
+      if(Math.abs(info.currentTime-positie)>0.01) laatsteBeweging=Date.now();
+      if(Math.floor(info.currentTime)!==tijd){
+        positie=info.currentTime;
+        tijd=Math.floor(info.currentTime);
+        try{
+          var voortgang=JSON.parse(localStorage.getItem("gskin2-yt-voortgang")||"{}");
+          if(tijd>=1){ voortgang[ID]=tijd; localStorage.setItem("gskin2-yt-voortgang",JSON.stringify(voortgang)); }
+        }catch(e){}
+        meldVoortgangServer();
+        if(parent!==window) parent.postMessage({type:"gskin-youtube-voortgang",id:ID,seconden:tijd},location.origin);
+      } else {
+        positie=info.currentTime;
+      }
     }
     if(bericht.event==="onReady"){ pasCCToe(); if(START>0) startVanafFragment(); else if(wilSpelen && !speelt) zetStartPoging(); }
     var s=bericht.event==="onStateChange"?info:info.playerState;
     if(typeof s==="number"){
+      if(s===0){
+        if(!eindeGemeld) eindig();
+        return;
+      }
       if(s!==gemeldeStaat){
         gemeldeStaat=s; meldSpelerstatus(s);
         if(parent!==window) parent.postMessage({type:"gskin-youtube-speler",id:ID,staat:s},location.origin);
@@ -366,12 +374,11 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
         // Pauze nadat er nooit is gespeeld: de startpoging is verloren gegaan,
         // niet de gebruiker die pauzeerde. Blijf proberen.
         if(!(s===2 && speeltSinds==null)) wilSpelen=false;
-        speelt=false; meld(s===0,true); stopSegment(); toonBediening();
-        if(s===0) eindeGemeld=true;
+        speelt=false; meld(false,true); stopSegment(); toonBediening();
       }
     }
-    // YouTube kan net vóór de laatste seconde blijven hangen; rond dan af.
-    if(!eindeGemeld && speelt && speeltSinds!==null && duur>0 && positie>=duur-1) eindig();
+    // Alleen afronden als de speler echt op het einde blijft hangen.
+    if(!eindeGemeld && speelt && speeltSinds!==null && duur>0 && positie>=duur-0.35 && Date.now()-laatsteBeweging>=2000) eindig();
     teken();
   });
   var verbindTimer=null,apiGezien=false;
