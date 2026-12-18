@@ -217,9 +217,10 @@ function isDisclaimerTekst(tekst: string): boolean {
   if (/wwft\b|wet ter voorkoming van witwassen|financial intelligence unit/.test(t)) score += 2;
   if (/algemene voorwaarden|disclaimer|terms and conditions|privacy|vertrouwelijk|confidential/.test(t)) score += 1;
   if (/^disclaimer\b/.test(t)) score += 2;
-  if (/servicebericht|vanwege de aard van de inhoud|niet afmelden|unsubscribe|je ontvangt deze e-?mail|deze e-?mail is verzonden|you are receiving this|why did i get this/.test(t)) score += 2;
+  if (/servicebericht|vanwege de aard van de inhoud|niet afmelden|unsubscribe|je ontvangt deze e-?mail|u krijgt deze e-?mail|u ontvangt deze e-?mail|deze e-?mail ontvangt u|deze e-?mail is verzonden|you are receiving this|why did i get this/.test(t)) score += 2;
+  if (/afmelden|e-?mailvoorkeuren|voorkeuren aanpassen|email preferences|manage preferences/.test(t)) score += 2;
   if (/phishing|fraude.?mails?|valse-?email|adresboek|safe list|inlog- en persoonsgegevens|persoonlijke- of financiële gegevens|wachtwoorden.{0,30}codes/.test(t)) score += 2;
-  if (/kamer van koophandel|handelsnamen van|onder toezicht van|ingeschreven in het register|ecb\/dnb|\bafm\b|bawag/.test(t)) score += 2;
+  if (/kamer van koophandel|kvk(?:\s*nr\.?|\s*nummer)?|statutair gevestigd|statutaire zetel|handelsregister|handelsnamen van|is een merk van|onder toezicht van|ingeschreven in het register|ecb\/dnb|\bafm\b|bawag/.test(t)) score += 2;
   if (/hulp nodig|veelgestelde vragen|knab\.nl\/contact|persoonlijke bankomgeving|contact opnemen met onze servicedesk|klantenservice|customer service/.test(t)) score += 2;
   return score >= 2;
 }
@@ -232,6 +233,7 @@ function isVoetNeutraal(tekst: string): boolean {
     .replace(/\s+/g, " ")
     .trim();
   if (/\bwww\.[a-z0-9.-]+\b/i.test(zonderUrls) && zonderUrls.split(" ").filter(Boolean).length <= 5) return true;
+  if (/\bcheck\s+[a-z0-9.-]+\.(?:nl|com|be|net|org)\b/i.test(zonderUrls) && zonderUrls.length <= 700) return true;
   return /^(?:linkedin|instagram|facebook|twitter|youtube|tiktok|volg ons|social media)(?:\s|$)/i.test(zonderUrls) && zonderUrls.length <= 140;
 }
 
