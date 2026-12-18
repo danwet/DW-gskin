@@ -6,6 +6,7 @@ import { komendeActies, type KomendeActie } from "@/lib/agent/komende-acties";
 import type { MailAssessment } from "@/lib/agent/types";
 import { AFVAL_STANDAARD_URL, type AfvalVolgende } from "@/lib/afvalkalender";
 import { zonderBedrijfsvorm } from "@/lib/adres";
+import { postitAfzenderNaam } from "@/lib/persoonsnaam";
 import { dashboardDate } from "@/lib/tasks/day";
 import { useApp } from "./AppProvider";
 import { useInbox } from "./AgentInbox";
@@ -352,7 +353,9 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
           const horizontaal=aansluiting-stip;
           return <div key={d} className="komend-groep" style={{left:links,width:labelBreedte,paddingBottom:hoog}}>
             {groep.map(actie=>{
-              const afzender=!actie.afval&&!actie.bedrag ? (zonderBedrijfsvorm(actie.item.from||"")||actie.titel) : "";
+              const afzender=!actie.afval&&!actie.bedrag
+                ? postitAfzenderNaam(zonderBedrijfsvorm(actie.item.from||"")||actie.titel,actie.item.fromEmail)
+                : "";
               const onder=afzender||actie.bedrag;
               return <button type="button" key={actie.item.conversationId} className="komend-label focus-ring"
                 onClick={event=>open(event,actie)} title={actie.titel+" · "+(actie.item.shortSubject||actie.item.subject)}

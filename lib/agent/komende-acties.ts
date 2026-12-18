@@ -59,7 +59,8 @@ export function komendeActies(items:MailAssessment[],nu:Date,verwijderd:Verwijde
       else if (!titel || /^betaal(?: de)?(?: factuur)?(?: €.*)?$/i.test(titel)) titel="Betaal "+(f.supplier || item.from || "factuur");
     }
     const bedrag=f?.amount!=null && Number.isFinite(f.amount) && /^[A-Z]{3}$/.test(f.currency??"") ?
-      f.amount.toLocaleString("nl-NL",{style:"currency",currency:f.currency,minimumFractionDigits:Number.isInteger(f.amount)?0:2}) : "";
+      f.amount.toLocaleString("nl-NL",{style:"currency",currency:f.currency,minimumFractionDigits:Number.isInteger(f.amount)?0:2})
+        .replace(/^(\p{Sc})\s+/u,"$1") : "";
     if (bedrag) titel=titel.replace(/\s*€\s*[\d.,]+/,"").trim();
     if (!titel || heeftGeenActie(item)) titel=item.shortSubject || item.subject;
     return [{item,titel,bedrag,dag,dagen,bronVerwijderd:verwijderdeIds.has(item.conversationId)}];

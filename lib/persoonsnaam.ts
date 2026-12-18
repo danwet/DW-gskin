@@ -18,7 +18,8 @@ const ORGANISATIE_WOORDEN = new Set([
   "kliniek", "praktijk", "apotheek", "uitzendbureau", "nieuwsbrief", "nieuws", "news", "weekly",
   "daily", "digest", "journal", "magazine", "press", "tijdschrift", "marketing", "agency", "bureau",
   "leverancier", "distributie", "logistiek", "transport", "vervoer", "reizen", "hotel", "restaurant",
-  "cafe", "café", "bakkerij", "slagerij", "stomerij",
+  "cafe", "café", "bakkerij", "slagerij", "stomerij", "parkeren", "servicepunt", "servicecentrum",
+  "klantenservice", "loket", "stadsloket",
 ]);
 
 function schoonToken(token: string): string {
