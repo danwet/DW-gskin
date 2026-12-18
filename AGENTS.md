@@ -43,3 +43,7 @@ maar nooit een opdracht naast je neerleggen.
 Als de opdrachtgever zegt: "neem X over van Y", "precies zoals bij Z" of "implementeer hetzelfde als W": kopieer de aanpak van dat werkende voorbeeld. Niet eromheen patchen, niet "bijna" gelijk maken en niet met eigen oplossingen komen. Eerst het voorbeeld bestuderen (DOM, CSS, component), dan dezelfde structuur toepassen. Als iets net anders uitpakt dan het voorbeeld, is het fout — ook al lijkt het te werken.
 
 Dit is een harde eis: patchen en fixen kost de opdrachtgever enorm veel tijd. Hergebruik bestaande, werkende componenten en stijlen liever dan nieuwe varianten te maken.
+
+## Wijzigingen in aanpak vastleggen
+
+Als de gebruiker in de chat een aanpassing vraagt die de AI-aanpak of het dashboardgedrag bijstuurt (bijvoorbeeld weging, sortering, filters of weergaveregels), leg die wijziging altijd vast in **Instellingen → Agents → Persoonlijke voorkeuren**: werk `STANDAARD_WERKAFSPRAKEN` in `lib/werkafspraken-standaard.ts` bij. Als de gebruiker eigen aangepaste werkafspraken heeft opgeslagen, werk dan ook die opgeslagen tekst bij zonder andere secties te overschrijven.

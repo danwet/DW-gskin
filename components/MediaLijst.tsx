@@ -102,7 +102,7 @@ export function FeedKaart({ artikel: a, open, wissel, bewaard, opBewaren, autopl
   </div>;
 }
 
-export function MediaLijst({ modus }: { modus: Kijkmodus }) {
+export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zichtbaar?: boolean }) {
   const { account } = useApp();
   const email = account?.email;
   const sleutel = broncacheSleutel("Media", email, modus);
@@ -448,16 +448,20 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
   const laatsteOnvoltooideId = laatsteKijkmoment && !laatsteKijkmoment.volledig
     ? youtubeBerichtId(laatsteKijkmoment.videoId)
     : "";
-  const automatischHervat = useRef(false);
+  const automatischHervat = useRef("");
+  // Bij openen van een lijst (of wisselen tussen YouTube en Focus) mag de
+  // laatst bekeken, nog niet afgekeken video opnieuw openklappen.
   useEffect(() => {
-    if (automatischHervat.current || laden) return;
-    if (!laatsteOnvoltooideId) {
-      if (kijkGeladen) automatischHervat.current = true;
-      return;
-    }
+    automatischHervat.current = "";
+  }, [zichtbaar, modus]);
+  useEffect(() => {
+    if (!zichtbaar || laden) return;
+    if (!laatsteOnvoltooideId) return;
+    const sleutel = modus + ":" + laatsteOnvoltooideId;
+    if (automatischHervat.current === sleutel) return;
     const index = mediaVolgorde.findIndex(a => berichtId(a) === laatsteOnvoltooideId);
     if (index < 0) return;
-    automatischHervat.current = true;
+    automatischHervat.current = sleutel;
     if (laatsteKijkmoment) laatsteVideo.current = { id: laatsteOnvoltooideId, youtube: laatsteKijkmoment.videoId };
     if (index >= aantal) toon(index + 1);
     kies(laatsteOnvoltooideId);
@@ -466,7 +470,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
       const vlak = lijst.current?.parentElement;
       if (kop && vlak) vlak.scrollTop += kop.getBoundingClientRect().top - vlak.getBoundingClientRect().top;
     }));
-  }, [aantal, kijkGeladen, laden, laatsteOnvoltooideId, mediaVolgorde]);
+  }, [zichtbaar, aantal, kijkGeladen, laden, laatsteKijkmoment, laatsteOnvoltooideId, mediaVolgorde, modus]);
   useEffect(() => {
     const afgerond = kijkmomenten.filter(kijk => kijk.volledig).map(kijk => kijk.videoId);
     if (!afgerond.length) return;

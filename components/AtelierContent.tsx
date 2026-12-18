@@ -206,6 +206,7 @@ const DISCLAIMER_START = /(?:^|\n)\s*(?:de informatie verzonden met dit e-?mailb
 
 function isDisclaimerTekst(tekst: string): boolean {
   const t = tekst.replace(/\s+/g, " ").trim().toLowerCase();
+  if (/^(?:\*+\s*)?hulp nodig\??(?:\s*\*+)?$/i.test(t)) return true;
   if (t.length < 30) return false;
   let score = 0;
   if (/(?:uitsluitend|alleen) bestemd|intended (?:solely |only )?for/.test(t) &&
@@ -216,7 +217,22 @@ function isDisclaimerTekst(tekst: string): boolean {
   if (/wwft\b|wet ter voorkoming van witwassen|financial intelligence unit/.test(t)) score += 2;
   if (/algemene voorwaarden|disclaimer|terms and conditions|privacy|vertrouwelijk|confidential/.test(t)) score += 1;
   if (/^disclaimer\b/.test(t)) score += 2;
+  if (/servicebericht|vanwege de aard van de inhoud|niet afmelden|unsubscribe|je ontvangt deze e-?mail|deze e-?mail is verzonden|you are receiving this|why did i get this/.test(t)) score += 2;
+  if (/phishing|fraude.?mails?|valse-?email|adresboek|safe list|inlog- en persoonsgegevens|persoonlijke- of financiële gegevens|wachtwoorden.{0,30}codes/.test(t)) score += 2;
+  if (/kamer van koophandel|handelsnamen van|onder toezicht van|ingeschreven in het register|ecb\/dnb|\bafm\b|bawag/.test(t)) score += 2;
+  if (/hulp nodig|veelgestelde vragen|knab\.nl\/contact|persoonlijke bankomgeving|contact opnemen met onze servicedesk|klantenservice|customer service/.test(t)) score += 2;
   return score >= 2;
+}
+
+/** Is dit een losse voetlink of socialregel die bij een footer hoort? */
+function isVoetNeutraal(tekst: string): boolean {
+  const zonderUrls = tekst
+    .replace(/https?:\/\/[^\s"')]+/g, " ")
+    .replace(/\b(?:Regel|Verwijzing|Stuk)\b|[()[\]{}"',]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (/\bwww\.[a-z0-9.-]+\b/i.test(zonderUrls) && zonderUrls.split(" ").filter(Boolean).length <= 5) return true;
+  return /^(?:linkedin|instagram|facebook|twitter|youtube|tiktok|volg ons|social media)(?:\s|$)/i.test(zonderUrls) && zonderUrls.length <= 140;
 }
 
 export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=>string|undefined, invoice?:InvoicePreview, toonBeelden = false) {
@@ -248,9 +264,11 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
         blokken.splice(i, 1);
       }
     }
-    // Juridische voetregels horen niet in de leesweergave. Alleen de
-    // disclaimerblokken achteraan vallen weg; de mail en ondertekening blijven.
+    // Juridische voetregels en algemene help-/contact-/socialfooters horen
+    // niet in de leesweergave. Alleen het voetblok achteraan valt weg; de mail
+    // en ondertekening blijven staan.
     let disclaimerStart = -1;
+    let voetGevonden = false;
     for (let i = blokken.length - 1; i >= 0; i--) {
       const blok = blokken[i];
       const tekst = blok.n === "Alinea" || blok.n === "Tussenkop" || blok.n === "__raw"
@@ -258,12 +276,18 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
         : null;
       if (tekst === null) continue;
       if (isDisclaimerTekst(tekst)) {
+        voetGevonden = true;
         disclaimerStart = i;
         continue;
       }
+      if (voetGevonden && isVoetNeutraal(tekst)) {
+        disclaimerStart = i;
+        continue;
+      }
+      if (!voetGevonden && isVoetNeutraal(tekst)) continue;
       break;
     }
-    if (disclaimerStart >= 0) blokken.splice(disclaimerStart);
+    if (voetGevonden && disclaimerStart >= 0) blokken.splice(disclaimerStart);
     // Losse opsommingstekens en de tekst erachter horen op één regel, ook als ze uit
     // aparte alinea's of tabelrijen komen.
     for (let i = 0; i < blokken.length - 1; i++) {

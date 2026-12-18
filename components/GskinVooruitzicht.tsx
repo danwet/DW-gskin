@@ -1037,7 +1037,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
         {/* Laat de lijst (en het videoframe) gemonteerd tijdens tabwissels, zodat
             er geen herlading is en een spelende video gewoon doorspeelt. */}
         {(tab === "Media" || mediaBezocht) && <div hidden={tab !== "Media"} className="gskin2-media-lijst">
-          <MediaLijst key={account?.email} modus={modus} />
+          <MediaLijst key={account?.email} modus={modus} zichtbaar={tab === "Media"} />
         </div>}
         {(tab === "Nieuws" || nieuwsBezocht) && <div hidden={tab !== "Nieuws"}>
           {(nieuwsModus === "persoonlijk" || bezochtNieuws.has("persoonlijk")) && <div hidden={nieuwsModus !== "persoonlijk"} className="gskin-x-persoonlijk">
