@@ -136,3 +136,13 @@ void gskin_speler_niveau(void *speler, bool boven) {
         [kind setLevel:boven ? NSFloatingWindowLevel : NSNormalWindowLevel];
     }
 }
+
+// Ingebedde speler tijdelijk klikbaar maken (wanneer de video vast zit en de
+// bediening in beeld staat), daarna weer doorklikbaar naar het hoofdvenster.
+void gskin_speler_muis(void *speler, bool aan) {
+    @autoreleasepool {
+        NSWindow *kind = (__bridge NSWindow *)speler;
+        if (!kind) return;
+        [kind setIgnoresMouseEvents:!aan];
+    }
+}

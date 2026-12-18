@@ -78,6 +78,7 @@ extern "C" {
     fn gskin_speler_toon(speler: *mut std::ffi::c_void);
     fn gskin_speler_verberg(speler: *mut std::ffi::c_void);
     fn gskin_speler_niveau(speler: *mut std::ffi::c_void, boven: bool);
+    fn gskin_speler_muis(speler: *mut std::ffi::c_void, aan: bool);
     fn gskin_installeer_schermwissel();
     fn gskin_installeer_beeld_in_beeld(webview: *mut std::ffi::c_void);
     fn gskin_open_beeld_in_beeld(webview: *mut std::ffi::c_void, video: *const std::ffi::c_char,
@@ -869,6 +870,8 @@ struct Spelerstatus { id: String, staat: i64 }
 #[derive(Deserialize)]
 struct SpelerDiagnose { id: String, #[serde(default)] tekst: String }
 #[derive(Deserialize)]
+struct SpelerMuis { aan: bool }
+#[derive(Deserialize)]
 struct PopoutBediening { opdracht: String, #[serde(default)] waarde: Option<f64> }
 #[derive(Deserialize)]
 struct StartDoel { next: Option<String> }
@@ -1128,21 +1131,18 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             };
             gskin.speler_positie(invoer)
         }
-        (Method::POST,"/native/youtube-speler/focus") => {
-            speler_log("speler-focus-vraag");
-            if let Some(venster) = gskin.app.get_webview_window("youtube-popout") {
-                let _ = venster.show();
-                let _ = venster.set_focus();
-                speler_log("speler-focus-gezet");
-                let app = gskin.app.clone();
-                tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(Duration::from_secs(6)).await;
-                    if let Some(main) = app.get_webview_window("main") {
-                        let _ = main.set_focus();
-                        speler_log("speler-focus-terug");
-                    }
-                });
-            }
+        (Method::POST,"/native/youtube-speler/muis") => {
+            let Ok(Json(invoer)) = Json::<SpelerMuis>::from_request(request, &gskin).await else {
+                return StatusCode::BAD_REQUEST.into_response();
+            };
+            speler_log(&format!("speler-muis aan={}", invoer.aan));
+            let Some(venster) = gskin.app.get_webview_window("youtube-popout") else {
+                return StatusCode::NO_CONTENT.into_response();
+            };
+            let speler = venster.clone();
+            let _ = venster.run_on_main_thread(move || {
+                if let Ok(pointer) = speler.ns_window() { unsafe { gskin_speler_muis(pointer, invoer.aan); } }
+            });
             StatusCode::NO_CONTENT.into_response()
         }
         (Method::POST,"/native/youtube-popout") => gskin.youtube_popout(request).await,
