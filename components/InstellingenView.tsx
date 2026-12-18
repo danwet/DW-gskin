@@ -711,7 +711,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
             <Kaart>
               <MenuRij icoon="display" label="Hue" onClick={() => duw({ id: "hue" })} />
               <MenuRij icoon="display" label="Sonos" onClick={() => duw({ id: "sonos" })} />
-              <MenuRij icoon="today" label="Afvalkalender" onClick={() => duw({ id: "afvalkalender" })} />
+              <MenuRij icoon="trash" label="Afvalkalender" onClick={() => duw({ id: "afvalkalender" })} />
             </Kaart>
           </Scherm>
         );
@@ -1486,14 +1486,18 @@ function AfvalkalenderSectie() {
   const [postcode, zetPostcode] = useState(settings.afvalPostcode ?? "");
   const [huisnummer, zetHuisnummer] = useState(settings.afvalHuisnummer ?? "");
   const [bakken, zetBakken] = useState<AfvalBakId[]>(() => [...(settings.afvalBakken ?? [])]);
-  const [controle, zetControle] = useState<{ urlOk: boolean; adres: string | null }>({
+  const [controle, zetControle] = useState<{ urlOk: boolean; adres: string | null; sleutel: string }>({
     urlOk: false,
     adres: null,
+    sleutel: "",
   });
   const [afspraken, zetAfspraken] = useState<AfvalAfspraak[]>([]);
   const [agendaBezig, zetAgendaBezig] = useState(false);
+  const [agendaFout, zetAgendaFout] = useState(false);
+  const [agendaPoging, zetAgendaPoging] = useState(0);
   const [bezig, zetBezig] = useState(false);
   const [melding, zetMelding] = useState("");
+  const invoerSleutel = `${url.trim()}|${postcode.trim()}|${huisnummer.trim()}`;
 
   const controleer = useCallback(async (
     waarden: { url: string; postcode: string; huisnummer: string },
@@ -1512,33 +1516,39 @@ function AfvalkalenderSectie() {
   }, []);
 
   useEffect(() => {
-    zetControle({ urlOk: false, adres: null });
+    const sleutel = invoerSleutel;
+    zetControle({ urlOk: false, adres: null, sleutel });
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void controleer({ url, postcode, huisnummer }, controller.signal)
         .then((resultaat) => {
-          if (!controller.signal.aborted) zetControle(resultaat);
+          if (!controller.signal.aborted) zetControle({ ...resultaat, sleutel });
         })
         .catch(() => {
-          if (!controller.signal.aborted) zetControle({ urlOk: false, adres: null });
+          if (!controller.signal.aborted) zetControle({ urlOk: false, adres: null, sleutel });
         });
     }, 450);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [url, postcode, huisnummer, controleer]);
+  }, [url, postcode, huisnummer, controleer, invoerSleutel]);
 
   const bakkenSleutel = bakken.join(",");
   useEffect(() => {
-    if (!postcode.trim() || !huisnummer.trim() || !bakkenSleutel) {
+    const veldenCompleet = Boolean(postcode.trim() && huisnummer.trim() && bakkenSleutel);
+    if (!veldenCompleet || controle.sleutel !== invoerSleutel || !controle.urlOk || !controle.adres) {
       zetAfspraken([]);
       zetAgendaBezig(false);
+      zetAgendaFout(false);
       return;
     }
     const controller = new AbortController();
+    let timer = 0;
+    let pogingen = 0;
     zetAgendaBezig(true);
-    const timer = window.setTimeout(() => {
+    zetAgendaFout(false);
+    const laad = () => {
       const params = new URLSearchParams({
         url: url.trim() || AFVAL_STANDAARD_URL,
         postcode: postcode.trim(),
@@ -1546,23 +1556,33 @@ function AfvalkalenderSectie() {
         bakken: bakkenSleutel,
       });
       fetch("/api/afvalkalender/agenda?" + params, { signal: controller.signal, cache: "no-store" })
-        .then(async (response) => response.ok ? await response.json() : null)
+        .then(async (response) => {
+          if (!response.ok) throw new Error("Agenda mislukt.");
+          return response.json();
+        })
         .then((data) => {
           if (controller.signal.aborted) return;
           zetAfspraken(Array.isArray(data?.afspraken) ? data.afspraken : []);
+          zetAgendaFout(false);
           zetAgendaBezig(false);
         })
         .catch(() => {
           if (controller.signal.aborted) return;
+          if (pogingen++ < 1) {
+            timer = window.setTimeout(laad, 800);
+            return;
+          }
           zetAfspraken([]);
+          zetAgendaFout(true);
           zetAgendaBezig(false);
         });
-    }, 450);
+    };
+    timer = window.setTimeout(laad, 350);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [url, postcode, huisnummer, bakkenSleutel]);
+  }, [url, postcode, huisnummer, bakkenSleutel, invoerSleutel, controle.sleutel, controle.urlOk, controle.adres, agendaPoging]);
 
   async function opslaan() {
     if (bezig) return;
@@ -1577,7 +1597,7 @@ function AfvalkalenderSectie() {
     });
     try {
       const resultaat = await controleer(waarden);
-      zetControle(resultaat);
+      zetControle({ ...resultaat, sleutel: `${waarden.url}|${waarden.postcode}|${waarden.huisnummer}` });
       if (!resultaat.urlOk) zetMelding("De URL van de afvalkalender kon niet worden gelezen.");
       else if (waarden.postcode && waarden.huisnummer && !resultaat.adres) {
         zetMelding("Geen adres gevonden voor deze postcode en dit huisnummer.");
@@ -1691,11 +1711,18 @@ function AfvalkalenderSectie() {
           </p>
           {afspraken.length === 0 ? (
             <p className="mt-3 text-[13px] leading-5 text-[var(--muted)]">
-              {agendaBezig
-                ? "Ophaalmomenten ophalen…"
-                : postcode.trim() && huisnummer.trim() && bakken.length > 0
-                  ? "Geen ophaalmomenten gevonden voor de gekozen bakken."
-                  : "Vul je postcode en huisnummer in en kies minimaal één bak."}
+              {agendaFout
+                ? <>
+                    Ophaalmomenten konden niet worden opgehaald.{" "}
+                    <button type="button" className="underline" onClick={() => zetAgendaPoging((huidig) => huidig + 1)}>
+                      Opnieuw proberen
+                    </button>
+                  </>
+                : agendaBezig
+                  ? "Ophaalmomenten ophalen…"
+                  : postcode.trim() && huisnummer.trim() && bakken.length > 0
+                    ? "Geen ophaalmomenten gevonden voor de gekozen bakken."
+                    : "Vul je postcode en huisnummer in en kies minimaal één bak."}
             </p>
           ) : (
             <div className="mt-4 space-y-5">

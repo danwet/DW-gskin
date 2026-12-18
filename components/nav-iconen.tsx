@@ -19,7 +19,8 @@ export type NavIconNaam =
   | "mail-open"
   | "article"
   | "status"
-  | "display";
+  | "display"
+  | "trash";
 
 export function NavIcon({
   name,
@@ -145,6 +146,16 @@ export function NavIcon({
     return (
       <svg {...common} style={{ color }}>
         <path d="M3 12h3.4l2.3-5.6 3.9 11.2 2.4-5.6H21" />
+      </svg>
+    );
+  }
+  if (name === "trash") {
+    return (
+      <svg {...common} style={{ color }}>
+        <path d="M4 7h16" />
+        <path d="M9.5 7V4.5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1V7" />
+        <path d="m6.5 7 .8 12a1 1 0 0 0 1 .9h7.4a1 1 0 0 0 1-.9l.8-12" />
+        <path d="M10 11v5M14 11v5" />
       </svg>
     );
   }
