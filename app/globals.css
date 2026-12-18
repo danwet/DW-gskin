@@ -3374,8 +3374,7 @@ button.menubalk-tab {
   .komend-stam {position:absolute;bottom:0;z-index:1;width:1px;background:var(--atelier-accent);opacity:.65;transform-origin:bottom center}
   .komend-label {position:relative;z-index:2;display:grid;width:100%;min-width:0;box-sizing:border-box;white-space:normal;justify-items:center;gap:3px;padding:7px 5px;color:var(--ink);
     font:normal 12px/1.26 var(--font-geist),"Avenir Next","Segoe UI",sans-serif;letter-spacing:-.016em;text-align:center;text-wrap:balance;
-    overflow-wrap:anywhere;border-radius:6px;background:color-mix(in srgb,var(--atelier-accent) 6%,var(--page));box-shadow:0 0 0 3px var(--page),0 8px 26px 2px rgb(24 24 26 / 10%),0 2px 8px rgb(24 24 26 / 6%)}
-  .dark .komend-label {box-shadow:0 0 0 3px var(--page),0 10px 30px 3px rgb(0 0 0 / 26%),0 2px 8px rgb(0 0 0 / 14%)}
+    overflow-wrap:anywhere;border-radius:6px;background:color-mix(in srgb,var(--atelier-accent) 6%,var(--page));box-shadow:0 0 0 3px var(--page)}
   .komend-label>span,.komend-label>strong {min-width:0;max-width:100%}
   .komend-label strong {font:normal 15px/1.1 Georgia,serif;color:var(--atelier-accent)}
   .komend-label[aria-expanded=true] {background:color-mix(in srgb,var(--atelier-accent) 12%,var(--page))}
