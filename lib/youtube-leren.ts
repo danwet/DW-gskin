@@ -169,7 +169,10 @@ export function leer(profiel: Kijkprofiel, kijk: Omit<Kijkmoment, "videoId"> & {
   const oudMoment = bestaand && zelfdeDag ? bestaand : undefined;
 
   if (oudMoment && moment) {
-    const veranderd = moment.volledig !== oudMoment.volledig ||
+    // Ook een herstart van een al afgekeken video is een nieuw kijkmoment:
+    // de tijd moet opschuiven, anders blijft de oude video als laatste staan.
+    const veranderd = moment.tijd > oudMoment.tijd ||
+      moment.volledig !== oudMoment.volledig ||
       Math.abs((kijkPercentage(moment) ?? 0) - (kijkPercentage(oudMoment) ?? 0)) > 0.001 ||
       Math.abs((moment.gespeeld ?? 0) - (oudMoment.gespeeld ?? 0)) > 0.5;
     if (!veranderd) return profiel;

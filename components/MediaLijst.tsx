@@ -69,10 +69,10 @@ function FeedInhoud({ artikel: a, bewaard, opBewaren, autoplay, kaartOpen }: {
   </>;
 }
 
-export function FeedKaart({ artikel: a, open, wissel, bewaard, opBewaren, autoplay, onvoltooid = false }: {
+export function FeedKaart({ artikel: a, open, wissel, bewaard, opBewaren, autoplay, laatstBekeken = false }: {
   artikel: Artikel; open: boolean; wissel: () => void; bewaard?: boolean;
   opBewaren?: (status: boolean) => void | Promise<boolean | void>; autoplay?: boolean;
-  onvoltooid?: boolean;
+  laatstBekeken?: boolean;
 }) {
   const [beeld, zetBeeld] = useState(a.foto || a.logo);
   const geopend = useRef(false);
@@ -84,7 +84,7 @@ export function FeedKaart({ artikel: a, open, wissel, bewaard, opBewaren, autopl
   return <div className="gskin2-uitklapper" data-open={open} data-youtube={Boolean(a.youtube)}>
     <button className="gskin2-actie focus-ring" aria-expanded={open} onClick={wissel}>
       <span className="gskin2-nieuwskop"><span className="gskin2-nieuwstekst">
-        <small><ArtikelLijnIcoon youtube={a.youtube} speelt={videoActief && videoStatus.speelt} gepauzeerd={videoGepauzeerd} onvoltooid={onvoltooid} /><span className="gskin2-kanaaltekst">{a.bron}{nieuwsDatum(a.datum)}</span></small>
+        <small><ArtikelLijnIcoon youtube={a.youtube} speelt={videoActief && videoStatus.speelt} gepauzeerd={videoGepauzeerd} laatstBekeken={laatstBekeken} /><span className="gskin2-kanaaltekst">{a.bron}{nieuwsDatum(a.datum)}</span></small>
         <span>{titel}</span>
       </span>{beeld && <img alt="" src={beeld} data-logo={beeld === a.logo} loading="lazy" referrerPolicy="no-referrer" onError={() => zetBeeld(beeld === a.logo ? undefined : a.logo)} style={a.youtube && open ? { visibility: "hidden" } : undefined} />}</span>
     </button>
@@ -445,8 +445,9 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
     ? [...geordend].sort((a, b) => (orde.posities.get(berichtId(a)) ?? Infinity) - (orde.posities.get(berichtId(b)) ?? Infinity))
     : geordend;
   const laatsteKijkmoment = [...kijkmomenten].sort((a, b) => b.tijd - a.tijd)[0];
+  const laatsteBekekenId = laatsteKijkmoment ? youtubeBerichtId(laatsteKijkmoment.videoId) : "";
   const laatsteOnvoltooideId = laatsteKijkmoment && !laatsteKijkmoment.volledig
-    ? youtubeBerichtId(laatsteKijkmoment.videoId)
+    ? laatsteBekekenId
     : "";
   const automatischHervat = useRef("");
   // Bij openen van een lijst (of wisselen tussen YouTube en Focus) mag de
@@ -491,7 +492,7 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
     return [id, <FeedKaart key={id} artikel={a} open={actief === id} wissel={() => wissel(id)}
       bewaard={bewaard.has(id)} opBewaren={status => wisselBewaard(a, status)}
       autoplay={modus === "focus" && autoplayId === id}
-      onvoltooid={id === laatsteOnvoltooideId} />] as const;
+      laatstBekeken={id === laatsteBekekenId} />] as const;
   });
   const getoond = rijen.filter(([id], i) =>
     i < aantal || (isFocus && hervat.has(id)) || catalogus.get(id)?.youtube === spelendId);

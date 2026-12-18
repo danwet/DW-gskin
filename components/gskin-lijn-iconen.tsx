@@ -11,14 +11,14 @@ import type { MailAssessment } from "@/lib/agent/types";
  * e-mail → open/gesloten envelop (gelezen/ongelezen) of scan.
  */
 
-export function ArtikelLijnIcoon({ youtube, speelt = false, gepauzeerd = false, onvoltooid = false }: {
+export function ArtikelLijnIcoon({ youtube, speelt = false, gepauzeerd = false, laatstBekeken = false }: {
   youtube?: string; speelt?: boolean; gepauzeerd?: boolean;
-  /** Laatste gekeken video is niet afgekeken: rood pijltje na herstart. */
-  onvoltooid?: boolean;
+  /** Laatst bekeken video: rood pijltje, ook als die al eens is afgekeken. */
+  laatstBekeken?: boolean;
 }) {
   if (youtube) {
     // Paars play-pijltje vóór het kanaal; rood play/pauze terwijl de video actief is
-    // of rood na een herstart bij de laatst bekeken, niet-afgekeken video.
+    // of rood bij de laatst bekeken video, ook na herstart of herkijken.
     if (gepauzeerd) {
       return (
         <span className="gskin2-lijn-icoon gskin2-lijn-icoon--play" data-gepauzeerd="true">
@@ -29,7 +29,7 @@ export function ArtikelLijnIcoon({ youtube, speelt = false, gepauzeerd = false, 
     return (
       <span className="gskin2-lijn-icoon gskin2-lijn-icoon--play"
         data-speelt={speelt ? "true" : undefined}
-        data-onvoltooid={onvoltooid ? "true" : undefined}>
+        data-laatst-bekeken={laatstBekeken ? "true" : undefined}>
         <Play size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" />
       </span>
     );

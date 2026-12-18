@@ -3160,7 +3160,7 @@ button.menubalk-tab {
   .gskin2-lijn-icoon--play {color:var(--atelier-accent)}
   .gskin2-lijn-icoon--play[data-speelt],
   .gskin2-lijn-icoon--play[data-gepauzeerd],
-  .gskin2-lijn-icoon--play[data-onvoltooid] {color:#ff0000}
+  .gskin2-lijn-icoon--play[data-laatst-bekeken] {color:#ff0000}
   /* Play/pauze zit óp de Media-tab, direct naast het label: onderdeel van de
      tab, even groot als het play-icoontje op de kaart, in de contrastkleur. */
   .gskin2-context-tabs .gskin2-media-toggle {display:inline-flex;align-items:center;vertical-align:-1px;margin-left:7px;color:var(--atelier-accent);cursor:pointer}
@@ -3341,6 +3341,7 @@ button.menubalk-tab {
     scrollbar-width:thin;color:var(--atelier-accent);padding:14px var(--atelier-gutter,49px) 20px 0;pointer-events:none}
   .tijdlijn-lijn {position:fixed;inset:0;width:100%;height:100%;z-index:20;pointer-events:none}
   .tijdlijn-stippen {opacity:1}
+  .tijdlijn-lijn[data-mail-open=true] .tijdlijn-stippen {filter:blur(4px)}
   .tijdlijn-stip {fill:var(--atelier-accent)}
   .tijdlijn-stip[data-verstreken="true"] {fill:var(--danger)}
   .komend[data-mail-open=true] {filter:blur(4px)}

@@ -1,4 +1,4 @@
-import { bewaarKijkmomenten, kijkPercentage, type Kijkmoment, type RecentKijkmoment } from "./youtube-leren";
+import { bewaarKijkmomenten, type Kijkmoment, type RecentKijkmoment } from "./youtube-leren";
 import { leesNieuwsGeschiedenis, onthoudGelezenNieuws } from "./broncache";
 
 const sleutel = (account: string) => "gskin-youtube-kijkgedrag:" + account.toLowerCase();
@@ -26,15 +26,8 @@ export function onthoudKijkmomenten(account: string, recent: RecentKijkmoment[],
 export function meldLokaalKijkmoment(account: string, kijk: Kijkmoment, datum?: number, voorlopig = false) {
   const tijd = Date.now();
   const eerder = leesKijkmomenten(account).find(item => item.videoId === kijk.videoId);
-  if (eerder?.volledig && !kijk.volledig) return;
-  const nieuwePct = kijkPercentage(kijk) ?? -1;
-  const oudePct = eerder ? (kijkPercentage(eerder) ?? -1) : -1;
-  const nieuwGespeeld = kijk.gespeeld ?? 0;
-  const oudGespeeld = eerder?.gespeeld ?? 0;
-  const veranderd = !eerder ||
-    (!voorlopig && !!eerder.voorlopig) ||
-    (!eerder.volledig && (kijk.volledig || nieuwePct > oudePct + 0.001 || nieuwGespeeld > oudGespeeld + 0.5));
-  if (!veranderd) return;
+  // Elke afspeelmelding ververst de laatst-bekeken-tijd, ook bij herkijken van
+  // een video die eerder al volledig is afgekeken.
   onthoudKijkmomenten(account, [{
     ...kijk,
     tijd,

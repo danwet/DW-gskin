@@ -557,6 +557,11 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
   };
   const begin = () => {
     eindGemeld.current=false;
+    // Nieuwe afspeelsessie (ook bij herkijken van een afgekeken video).
+    kijk.current={begonnen:false,gestart:false,volledig:false};
+    gespeeld.current=0;
+    speeltSinds.current=null;
+    laatstGemeld.current={gespeeld:-1,percentage:-1,volledig:false};
     sluitLosVenster();
     window.dispatchEvent(new CustomEvent("gskin2:video-start",{detail:{id}}));
     const beginSeconden = startPositie(id);

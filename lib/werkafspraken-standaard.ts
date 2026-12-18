@@ -181,7 +181,7 @@ export const STANDAARD_WERKAFSPRAKEN = `# Werkafspraken
 - Video afronden: als de video eindigt of de laatste seconde haalt, geldt hij als volledig bekeken; de teller springt naar de totale duur, de video wordt als bekeken gemarkeerd en de voortgang wordt gewist. Auto-next start de eerstvolgende onbekeken video in de vastgezette volgorde. Een onafgeronde video onthoudt de positie en hervat daar na een herstart.
 - Volgorde vastzetten na openen van een video; nieuwe kijk-, lees- of like-updates herschikken niet meer. Alleen Vernieuwen herberekent de volgorde (en zet hem daarna weer vast).
 - Gedeeltelijk bekeken video's van de laatste 24 uur blijven 24 uur zichtbaar in de lijst, ook na Verversen. Browser bewaart de Focus-lijst 30 minuten; daarna opnieuw ophalen.
-- De laatst bekeken, nog niet afgekeken video heeft een rood pijltje. Bij openen van de YouTube- of Focus-lijst klapt die kaart automatisch open en scrollt in beeld; dit gebeurt opnieuw bij wisselen tussen de lijsten of terugkeren naar Media.
+- De laatst bekeken video heeft altijd een rood play-pijltje vóór het kanaal, op de kaart en in de opengeklapte kaart, ook als die video al eens helemaal is bekeken; opnieuw afspelen van een afgekeken video ververst de laatst-bekeken-markering. Bij openen van de YouTube- of Focus-lijst klapt alleen een nog niet afgekeken laatst bekeken video automatisch open en scrollt in beeld; dit gebeurt opnieuw bij wisselen tussen de lijsten of terugkeren naar Media.
 
 ## Twitter / X
 - Following Timeline toont alleen de abonnementen, chronologisch op nieuwste; reacties, mentions en likes staan in Replies; X Chat- en legacy-DM's in DM.
