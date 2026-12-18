@@ -2943,7 +2943,7 @@ button.menubalk-tab {
     gap:var(--gskin2-kolomgap,clamp(20px,2.4vw,48px));
   }
   .gskin2-context-vak {display:flex;flex-direction:column;min-width:0;min-height:0;position:relative}
-  .gskin2-context {display:flex;flex-direction:column;min-height:0;position:relative}
+  .gskin2-context {display:flex;flex-direction:column;min-height:0;position:relative;overflow:clip}
   /* Linkerkolom wegklappen: de kolom schuift als het mailpaneel naar links weg
      (.2s linear) terwijl de middenkolom links uitrekt over de vrijgekomen
      breedte (negatieve marge op de gemeten kolombreedte + kolomgap). */
@@ -3065,6 +3065,7 @@ button.menubalk-tab {
     onderdoor gaat en niet onder de tabjes. */
   .gskin2-context:has(.gskin2-media-modi) .gskin2-context-inhoud {margin-top:39px;padding-top:0}
   .gskin2-context-inhoud[inert] {filter:blur(5px);opacity:.72}
+  .gskin2-context:has(.gskin2-context-inhoud[inert]) .gskin2-media-modi {filter:blur(5px);opacity:.72}
   .gskin2-klaargezet {margin:0 0 20px;font:italic normal 29px/1.15 Georgia,serif;letter-spacing:-.061em;color:var(--atelier-accent)}
   .gskin2-klaargezet-woord {font-style:normal;color:var(--ink)}
   .gskin2-klaargezet-raster {display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
@@ -3171,7 +3172,7 @@ button.menubalk-tab {
   .gskin2-nieuwskop img[data-logo=true] {object-fit:contain;aspect-ratio:1.65;padding:5px;background:white}
   .gskin2-context .gskin2-actie {padding-block:15px}
   .gskin2-media-modi {position:absolute;top:calc(var(--gskin2-tabhoogte) + 11px);left:50%;
-    transform:translateX(-50%);display:flex;gap:18px;margin:0;z-index:2}
+    transform:translateX(-50%);display:flex;gap:18px;margin:0;z-index:2;transition:filter .28s,opacity .28s}
   .gskin2-media-modi button {
     display:inline-flex;align-items:center;justify-content:center;min-height:17px;
     padding:0;border:0;background:none;color:var(--atelier-muted);
@@ -3318,7 +3319,7 @@ button.menubalk-tab {
   }
 }
 @media (prefers-reduced-motion:reduce) {
-  .gskin2-inbox,.gskin2-context-inhoud,.gskin2-daginhoud,.gskin2-midden-kop h2,.gskin2-midden-kop button,
+  .gskin2-inbox,.gskin2-context-inhoud,.gskin2-media-modi,.gskin2-daginhoud,.gskin2-midden-kop h2,.gskin2-midden-kop button,
   .gskin2-columns .gskin2-context-vak,.gskin2-columns .gskin2-midden,
   .gskin2-columns .gskin2-inbox-venster {transition:none}
 }
@@ -3341,7 +3342,6 @@ button.menubalk-tab {
     scrollbar-width:thin;color:var(--atelier-accent);padding:14px var(--atelier-gutter,49px) 20px 0;pointer-events:none}
   .tijdlijn-lijn {position:fixed;inset:0;width:100%;height:100%;z-index:20;pointer-events:none}
   .tijdlijn-stippen {opacity:1}
-  .tijdlijn-lijn[data-mail-open=true] .tijdlijn-stippen {filter:blur(4px)}
   .tijdlijn-stip {fill:var(--atelier-accent)}
   .tijdlijn-stip[data-verstreken="true"] {fill:var(--danger)}
   .komend[data-mail-open=true] {filter:blur(4px)}

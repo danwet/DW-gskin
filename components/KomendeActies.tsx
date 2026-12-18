@@ -340,7 +340,11 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
       ? <AtelierDetail item={actie.item} parts={[]} actions={null} documentvel />
       : <GskinMailDocument item={actie.item} /> });
   }
-  return <>{laag && createPortal(<svg className="tijdlijn-lijn" data-mail-open={mailOpen} aria-hidden="true"><path ref={lijnRef} fill="none" /><g ref={stippenRef} className="tijdlijn-stippen" /></svg>,laag)}
+  return <>{laag && createPortal(<svg className="tijdlijn-lijn" data-mail-open={mailOpen} aria-hidden="true">
+    <defs><filter id="tijdlijn-stip-blur" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="2.5" /></filter></defs>
+    <path ref={lijnRef} fill="none" />
+    <g ref={stippenRef} className="tijdlijn-stippen" filter={mailOpen ? "url(#tijdlijn-stip-blur)" : undefined} />
+  </svg>,laag)}
   <section className="komend" data-mail-open={mailOpen} inert={mailOpen} aria-label="Wat in het vat zit.">
     <header>
       <h2 className="komend-titel-weg">Wat in het <span className="komend-vat">vat</span> zit<span>.</span></h2>
