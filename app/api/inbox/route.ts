@@ -1,6 +1,6 @@
 import { leesMailGeheugen } from "@/lib/agent/mail-geheugen";
 import { pasMailGeheugenToe, type MailGeheugen } from "@/lib/agent/mail-voorkeur";
-import { isVerlopenIncasso, normaliseerIncasso } from "@/lib/agent/incasso";
+import { isVerlopenIncasso, magIncassoArchiveren, normaliseerIncasso } from "@/lib/agent/incasso";
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import {
   discardDraft,
@@ -28,7 +28,7 @@ import { herstelTegenpartijen } from "@/lib/agent/counterparty-heal";
 import { gmailRefreshTokenState } from "@/lib/gmail/connection";
 import { refreshGoogleAccessToken } from "@/lib/google-token";
 import { getSyncProgress, type SyncProgress } from "@/lib/gmail/sync";
-import { archiveGmailMessage } from "@/lib/gmail/actions";
+import { archiveGmailMessage, markGmailMessageRead } from "@/lib/gmail/actions";
 import { laatsteAfzenderPerThread } from "@/lib/gmail/store";
 import { meldInboxWijziging } from "@/lib/realtime";
 import { magItemZien } from "@/lib/eigenaar";
@@ -135,10 +135,32 @@ export async function GET() {
       const metTegenpartij = await vulTegenpartij(user.id, items, connection?.email);
       await herstelDienstwaarschuwingen(metTegenpartij).catch(() => 0);
 
+      // Een geplande automatische incasso is een mededeling: hij staat op de
+      // tijdlijn en hoort daarna uit de Gmail-inbox te verdwijnen. Doe dit
+      // meteen bij het laden als de Gmail-toegang beschikbaar is, zodat het
+      // niet hoeft te wachten op de volgende syncronde.
+      const nu = new Date().toISOString();
+      const gearchiveerdeIncassos: MailAssessment[] = [];
+      if (gmailRefreshToken) {
+        for (const item of metTegenpartij) {
+          if (item.mailbox !== "gmail" || item.archivedAt) continue;
+          if (!magIncassoArchiveren(normaliseerIncasso(item))) continue;
+          const berichtId = item.sourceMessageId;
+          if (!berichtId) continue;
+          await markGmailMessageRead(gmailRefreshToken, berichtId).catch(() => null);
+          const resultaat = await archiveGmailMessage(gmailRefreshToken, berichtId).catch(() => null);
+          if (!resultaat?.ok) continue;
+          item.archivedAt = nu;
+          gearchiveerdeIncassos.push(item);
+        }
+      }
+      if (gearchiveerdeIncassos.length > 0) {
+        await markArchivedByAgent(gearchiveerdeIncassos.map(item => item.conversationId));
+      }
+
       // Een incasso is een mededeling: valt hij van de tijdlijn, dan hoort de
       // mail niet terug in Overig maar wordt hij gearchiveerd.
       const verlopenIncassos: MailAssessment[] = [];
-      const nu = new Date().toISOString();
       for (const item of metTegenpartij) {
         if (item.archivedAt) continue;
         const genormaliseerd = normaliseerIncasso(pasMailGeheugenToe(item, geheugen, bevestigdeVoorbeelden));
