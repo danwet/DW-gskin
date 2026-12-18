@@ -1128,6 +1128,23 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             };
             gskin.speler_positie(invoer)
         }
+        (Method::POST,"/native/youtube-speler/focus") => {
+            speler_log("speler-focus-vraag");
+            if let Some(venster) = gskin.app.get_webview_window("youtube-popout") {
+                let _ = venster.show();
+                let _ = venster.set_focus();
+                speler_log("speler-focus-gezet");
+                let app = gskin.app.clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(Duration::from_secs(6)).await;
+                    if let Some(main) = app.get_webview_window("main") {
+                        let _ = main.set_focus();
+                        speler_log("speler-focus-terug");
+                    }
+                });
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
         (Method::POST,"/native/youtube-popout") => gskin.youtube_popout(request).await,
         (Method::POST,"/native/youtube-popout/close") => {
             speler_log("speler-close");

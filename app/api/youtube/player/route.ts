@@ -323,7 +323,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
       try{
         var actief="onbekend";
         try{ actief=(navigator.userActivation&&navigator.userActivation.hasBeenActive)?"heeft-activatie":"geen-activatie"; }catch(e){}
-        diag("eerste-api start="+START+" wilSpelen="+(wilSpelen?"1":"0")+" zichtbaar="+document.visibilityState+" "+actief);
+        diag("eerste-api start="+START+" wilSpelen="+(wilSpelen?"1":"0")+" zichtbaar="+document.visibilityState+" focus="+(document.hasFocus()?"1":"0")+" "+actief);
       }catch(e){}
       // De eerste handdruk kan binnenkomen voordat onReady is afgeleverd; houd
       // een extra startpoging achter de hand voor een koud geladen speler.
@@ -415,6 +415,11 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   setInterval(function(){
     if(!apiGezien || !wilSpelen || speelt || speeltSinds!=null){ vastTeller=0; return; }
     vastTeller++;
+    // Experiment: maak het spelervenster eenmalig key (zoals de popout) en
+    // kijk of de doorlopende play-pogingen dan wel pakken.
+    if(vastTeller===3){
+      try{ fetch("/native/youtube-speler/focus",{method:"POST",credentials:"same-origin"}).catch(function(){}); }catch(e){}
+    }
     if(vastTeller<3 || vastTeller%3!==0 || vastTeller>18) return;
     diag("vast t="+vastTeller+" pog="+aantalPogingen+" br="+aantalBerichten+" stil="+Math.round((Date.now()-laatsteBericht)/1000)+" staat="+gemeldeStaat+" focus="+(document.hasFocus()?"1":"0")+" vis="+document.visibilityState+" fout="+(laatsteFout||"-")+" soort="+Object.keys(soorten).map(function(k){return k+":"+soorten[k]}).join(","));
   },1000);
