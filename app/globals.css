@@ -2780,15 +2780,16 @@ button.menubalk-tab {
   /* De rechterkolom loopt tot de schermrand en mag achter de tijdlijn langs
      lopen; alles onder de agenda scrolt zonder scrollbar onder de agendarand
      door en kan bij scrollen boven de tijdlijn uitkomen. */
-  .gskin2-dashboard .gskin2-rail-kolom {min-height:0; overflow:hidden}
-  .gskin2-dashboard .gskin2-rail-kolom > .atelier-rail {display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden}
+  .gskin2-dashboard .gskin2-rail-kolom {min-height:0; overflow:hidden; overscroll-behavior:none}
+  .gskin2-dashboard .gskin2-rail-kolom > .atelier-rail {display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden; overscroll-behavior:none}
   .gskin2-dashboard .atelier-rail > .gskin2-rail-actions {flex:none}
-  .gskin2-dashboard .atelier-rail-kop {position:relative; z-index:2; flex:none; --kleef-vlak:var(--page)}
-  .gskin2-dashboard .atelier-rail-scroll {flex:1; min-height:0; margin-top:25.732px; overflow-x:hidden; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:none}
+  .gskin2-dashboard .atelier-rail-kop {position:relative; z-index:2; flex:none; --kleef-vlak:var(--page); box-shadow:0 26px 0 0 var(--page)}
+  .gskin2-dashboard .atelier-rail-scroll {flex:1; min-height:0; margin-top:25.732px; overflow-x:hidden; overflow-y:auto; overscroll-behavior:none; scrollbar-width:none}
   .gskin2-dashboard .atelier-rail-scroll::-webkit-scrollbar {display:none}
   .gskin2-dashboard .atelier-rail-ruimte {height:calc(48px + var(--gskin2-rail-tijdlijnruimte, 0px)); pointer-events:none}
   .gskin2-dashboard .atelier-todo-sectie::after {content:""; display:block; height:24.48px}
   .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todo-kop {position:sticky; top:0; z-index:3; margin-top:0; padding-bottom:0; --kleef-vlak:var(--page); background:var(--page)}
+  .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todo-kop::before {content:""; position:absolute; left:0; right:0; bottom:100%; height:2px; background:var(--page); pointer-events:none}
   .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todos {margin-top:22px}
   .gskin2-dashboard .atelier-todo-sectie > .atelier-rail-leeg {margin-top:22px}
   .gskin2-dashboard .gskin2-columns .atelier-rail-scroll > section.mt-6 {margin-top:0}
@@ -3099,7 +3100,7 @@ button.menubalk-tab {
   .gskin2-sticky-swash {display:block;flex:none;box-sizing:border-box;width:1.47em;height:.24em;padding-left:.88em;line-height:0;overflow:visible;pointer-events:none;font-family:"Bustone";font-weight:400;white-space:nowrap;transform:translateY(-.30em) scaleY(.55);transform-origin:50% 50%}
   .gskin2-sticky-swash-deadline {align-self:flex-end;font-size:calc(34px * var(--notitie-zoom,1) * var(--noot-schaal,1));margin-top:-2px;color:currentColor;transform:translateY(-.30em) scale(var(--swash-sx,1),.55);transform-origin:0 50%}
   .gskin2-sticky-actie-tekst {display:inline}
-  .gskin2-sticky-actie.is-een-woord-regel2 {text-align:left; text-align-last:right; -webkit-text-align-last:right}
+  .gskin2-sticky-actie.is-een-woord-regel2 {text-align:left; text-align-last:right; -webkit-text-align-last:right; padding-right:calc(12px * var(--noot-schaal,1))}
   .gskin2-sticky-swash-actie {position:absolute;z-index:1;left:var(--swash-x,0px);top:var(--swash-y,0px);font-size:calc(100px * var(--notitie-zoom,1) * var(--noot-schaal,1));margin:0;color:rgba(0,51,160,.78);transform:translateY(-.21em) scale(var(--swash-sx,1),.55);transform-origin:0 0}
   .gskin2-sticky-bedrag {white-space:nowrap}
   .gskin2-sticky-bedrag-getal {font-size:calc(1em - 4px)}
@@ -3332,7 +3333,7 @@ button.menubalk-tab {
 /* Gskin 2.0: de tijdlijn volgt de acties in Vooruitzicht. */
 @media (min-width:1024px) {
   .komend {min-width:0;min-height:0;max-height:max(52%, 290px);overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;position:absolute;left:0;right:-339px;bottom:0;z-index:2;background:linear-gradient(to bottom,transparent 0,transparent 40%,var(--page) 50%);
-    scrollbar-width:thin;color:var(--atelier-accent);padding:14px 0 20px}
+    scrollbar-width:thin;color:var(--atelier-accent);padding:14px 0 20px;pointer-events:none}
   .tijdlijn-lijn {position:fixed;inset:0;width:100%;height:100%;z-index:20;pointer-events:none}
   .tijdlijn-stippen {opacity:1}
   .tijdlijn-stip {fill:var(--atelier-accent)}
@@ -3346,7 +3347,8 @@ button.menubalk-tab {
   .komend-vat {font-style:normal;color:var(--ink)}
   .komend>header small {font-size:10px;font-weight:600;letter-spacing:.15em;text-transform:uppercase}
   .komend-venster {display:block;width:100%;min-width:0;max-width:100%;overflow-x:auto;overflow-y:hidden;
-    overscroll-behavior-x:contain;scrollbar-width:thin;scroll-padding-inline:16px}
+    overscroll-behavior-x:contain;scrollbar-width:thin;scroll-padding-inline:16px;pointer-events:none}
+  .komend .komend-label,.komend .komend-dag {pointer-events:auto}
   .komend-baan {position:relative;isolation:isolate;display:grid;grid-template-columns:100%;align-items:end;
     box-sizing:border-box;margin:22px 0 39px;min-height:110px}
   .komend-baan::before {content:"";position:absolute;inset:auto 0 0;height:85px;
