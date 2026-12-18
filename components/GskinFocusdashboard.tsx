@@ -381,6 +381,23 @@ function plaatsActieSwashes(houder: HTMLElement) {
       const tekst = actie.querySelector<HTMLElement>(".gskin2-sticky-actie-tekst");
       const swash = actie.querySelector<HTMLElement>(".gskin2-sticky-swash-actie");
       if (!tekst || !swash) continue;
+      const enkelWoord = !/\s/.test((tekst.textContent ?? "").trim());
+      actie.classList.toggle("is-een-woord", enkelWoord);
+      actie.style.setProperty("--actie-fit", "1");
+      if (enkelWoord) {
+        const noot = actie.closest<HTMLElement>(".gskin2-sticky-noot");
+        const woordBereik = document.createRange();
+        woordBereik.selectNodeContents(tekst);
+        const woord = Array.from(woordBereik.getClientRects()).find(rect => rect.width > 0.5 && rect.height > 0.5);
+        if (noot && woord) {
+          const nootStijl = getComputedStyle(noot);
+          const nootRect = noot.getBoundingClientRect();
+          const rechts = nootRect.right - (parseFloat(nootStijl.paddingRight) || 0);
+          const beschikbaar = Math.max(1, rechts - woord.left);
+          const fit = Math.min(1, (beschikbaar - 1) / Math.max(1, woord.width));
+          actie.style.setProperty("--actie-fit", Math.max(0.3, fit).toFixed(4));
+        }
+      }
       const bereik = document.createRange();
       bereik.selectNodeContents(tekst);
       let rechthoeken = Array.from(bereik.getClientRects()).filter(rect => rect.width > 0.5 && rect.height > 0.5);
