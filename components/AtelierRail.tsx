@@ -326,7 +326,7 @@ export function AtelierRail({
     ].sort((a, b) => a.minuut - b.minuut);
     if (rijen.length === 0) return null;
     return (
-      <section className="atelier-day" data-agenda-vandaag={dag === vandaagDag ? "" : undefined} key={label}>
+      <section className="atelier-day" data-agenda-vandaag={dag === vandaagDag ? "" : undefined} data-agenda-morgen={dag === morgenDag ? "" : undefined} key={label}>
         <h3>{label}</h3>
         <div className="atelier-dag-rijen">
         {rijen.map((rij) =>

@@ -345,6 +345,7 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
     <path ref={lijnRef} fill="none" />
     <g ref={stippenRef} className="tijdlijn-stippen" filter={mailOpen ? "url(#tijdlijn-stip-blur)" : undefined} />
   </svg>,laag)}
+  <div className="komend-schil">
   <section className="komend" data-mail-open={mailOpen} inert={mailOpen} aria-label="Wat in het vat zit.">
     <header>
       <h2 className="komend-titel-weg">Wat in het <span className="komend-vat">vat</span> zit<span>.</span></h2>
@@ -380,5 +381,6 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
         })}
       </div>
     </div>
-  </section></>;
+  </section>
+  </div></>;
 }

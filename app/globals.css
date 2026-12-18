@@ -2453,8 +2453,8 @@ button.menubalk-tab {
 .atelier-rail .atelier-rail-leeg {font-size:14px;color:var(--atelier-muted);margin-top:12px}
 /* Persoonlijke to-do's en geplande taken in de rechterkolom. */
 .atelier-rail .atelier-todo-kop {margin-top:22px}
-.atelier-rail .atelier-todos {margin-top:6px;display:flex;flex-direction:column;gap:2px}
-.atelier-rail .atelier-todos > * + * {margin-top:-10px}
+.atelier-rail .atelier-todos {margin-top:6px;display:flex;flex-direction:column;gap:0}
+.atelier-rail .atelier-todos > * + * {margin-top:-12px}
 .atelier-rail .atelier-todo {display:grid;grid-template-columns:22px 1fr;align-items:center;gap:8px;padding:7px 0}
 .atelier-rail .atelier-todo-tekst {display:flex;flex-direction:column;justify-self:start;max-width:100%;gap:1px;min-width:0;padding:0;border:0;background:transparent;font:inherit;text-align:left;font-size:14px;color:inherit;cursor:pointer;overflow-wrap:anywhere}
 .atelier-rail .atelier-todo-tekst span {font-size:16px;font-weight:500;color:inherit}
@@ -2475,6 +2475,7 @@ button.menubalk-tab {
 .atelier-rail .atelier-day {margin-top:17px}
 /* Iets dichter op elkaar: de afstand tussen 'Vandaag' en 'Morgen' 10px kleiner. */
 .atelier-rail .atelier-day + .atelier-day {margin-top:10px}
+.atelier-rail [data-agenda-morgen] .atelier-dag-rijen>:first-child {padding-top:10.5px}
 .atelier-rail .atelier-day h3 {font-size:12px;letter-spacing:.07em;color:#585d87;text-transform:uppercase;font-weight:600}
 .atelier-rail .atelier-event {display:flex;flex-direction:column;align-items:flex-start;width:100%;text-align:left;gap:2px;padding:8px 0;border-radius:6px;cursor:default;color:inherit;background:transparent;border:0;font:inherit}
 .atelier-rail .atelier-event-knop {padding:0;border:0;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer}
@@ -2488,7 +2489,7 @@ button.menubalk-tab {
 .atelier-rail .atelier-agenda-vink {width:8px;height:8px;color:#394678}
 .atelier-rail .atelier-event-tijd {position:relative;z-index:1;display:flex;align-items:center;gap:13px}
 .atelier-rail .atelier-event-titel {display:flex;align-items:center;gap:13px;min-width:0}
-.atelier-rail .atelier-event-tekst {display:flex;flex-direction:column;gap:2px;min-width:0}
+.atelier-rail .atelier-event-tekst {display:flex;flex-direction:column;gap:0;min-width:0}
 .atelier-rail .atelier-event-tekst small {padding-left:26px;font-size:12px;line-height:1.35;color:#596572}
 /* Leverancier bij een betaalbevestiging: zelfde font als de locatie bij afspraken. */
 .atelier-rail .atelier-bestelling-verkoper {font-size:12px;line-height:1.35;color:#596572}
@@ -2739,9 +2740,11 @@ button.menubalk-tab {
 .atelier-rail .bestellingen-lijst button:has(.atelier-betaald-inhoud) .bestelling-dot {margin-top:5px}
 .bestelling-dot-vink {display:block;width:70%;height:70%;color:inherit}
 .atelier-rail .bestellingen-lijst {margin-top:6px}
-.atelier-rail .bestellingen-lijst > * + * {margin-top:-5px}
+.atelier-rail .bestellingen-lijst > * + * {margin-top:-7px}
 .atelier-rail .bestellingen-lijst > li {padding:8px 0;margin-bottom:0}
-.atelier-rail .bestellingen-lijst > li.bestellingen-betaald-rij + li.bestellingen-betaald-rij {margin-top:-8px}
+.atelier-rail .bestellingen-lijst > li.bestellingen-betaald-rij + li.bestellingen-betaald-rij {margin-top:-10px}
+.atelier-rail .bestellingen-lijst > li.bestellingen-betaald-rij + li.bestellingen-incasso-rij {margin-top:-10px}
+.atelier-rail .bestellingen-lijst > li.bestellingen-incasso-rij + li.bestellingen-incasso-rij {margin-top:-25px}
 .atelier-rail .bestellingen-lijst button {gap:13px}
 
 
@@ -2766,14 +2769,16 @@ button.menubalk-tab {
 .dark .atelier-rail .bestellingen-lijst .bestelling-order {color:#b8bac7 !important}
 
 /* Rechterkolom (desktop én mobiel paneel): alles onder "Hele dag" 5% strakker. */
-.atelier-rail .atelier-event {gap:1.9px;padding-block:5px}
+.atelier-rail .atelier-event {gap:0;padding-block:2.5px}
+.atelier-rail .atelier-event-tekst {margin-top:-1.1px}
 .atelier-rail .atelier-event time {line-height:1.14}
-.atelier-rail .atelier-event b {line-height:1.15}
-.atelier-rail .atelier-event-knop {line-height:1.15}
+.atelier-rail .atelier-event b {line-height:calc(1.15em + 2px)}
+.atelier-rail .atelier-event-knop {line-height:calc(1.15em + 2px)}
 .atelier-rail .atelier-event-tekst small {line-height:1.28}
-.atelier-rail .atelier-taak {gap:1.9px;padding-block:5px}
-.atelier-rail .atelier-taak time {margin-bottom:1.9px;line-height:1.14}
-.atelier-rail .atelier-taak-titel {line-height:1.15}
+.atelier-rail .atelier-taak {gap:0;padding-block:2.5px}
+.atelier-rail .atelier-taak time {margin-bottom:2px;line-height:1.14}
+.atelier-rail .atelier-taak-regel {margin-top:-1.1px}
+.atelier-rail .atelier-taak-titel {line-height:calc(1.15em + 2px)}
 .atelier-rail .atelier-todo-kop {margin-top:17.8695px}
 .atelier-rail section.mt-6 {margin-top:17px}
 
@@ -2805,12 +2810,15 @@ button.menubalk-tab {
     .atelier-event-knop,.atelier-taak-titel,.atelier-todo-tekst>span,.bestelling-status,.atelier-betaald-titel
   ) {font-family:Georgia,serif}
   .gskin2-columns .atelier-rail .atelier-day + .atelier-day {margin-top:14.4px}
-  .gskin2-columns .atelier-rail :is(.atelier-event,.atelier-taak) {gap:2.736px;padding-block:7.2px}
-  .gskin2-columns .atelier-rail .atelier-event-tekst {gap:5px}
-  .gskin2-columns .atelier-rail [data-agenda-vandaag] .atelier-dag-rijen>:first-child {padding-top:5px}
-  .gskin2-columns .atelier-rail .atelier-taak time {margin-bottom:2.736px}
+  .gskin2-columns .atelier-rail :is(.atelier-event,.atelier-taak) {gap:2.736px;padding-block:4.7px}
+  .gskin2-columns .atelier-rail .atelier-event {gap:0}
+  .gskin2-columns .atelier-rail .atelier-event-tekst {gap:3px;margin-top:-0.264px}
+  .gskin2-columns .atelier-rail .atelier-taak {gap:0}
+  .gskin2-columns .atelier-rail .atelier-taak-regel {margin-top:-0.264px}
+  .gskin2-columns .atelier-rail [data-agenda-vandaag] .atelier-dag-rijen>:first-child {padding-top:13px}
+  .gskin2-columns .atelier-rail [data-agenda-morgen] .atelier-dag-rijen>:first-child {padding-top:12.7px}
   .gskin2-columns .atelier-rail .atelier-todo-kop {margin-top:25.732px}
-  .gskin2-columns .atelier-rail .atelier-todos {margin-top:8.64px;row-gap:4.64px}
+  .gskin2-columns .atelier-rail .atelier-todos {margin-top:8.64px;row-gap:2.64px}
   .gskin2-columns .atelier-rail section.mt-6 {margin-top:24.48px}
 }
 
@@ -3345,7 +3353,9 @@ button.menubalk-tab {
 
 /* Gskin 2.0: de tijdlijn volgt de acties in Vooruitzicht. */
 @media (min-width:1024px) {
-  .komend {min-width:0;min-height:0;max-height:max(52%, 290px);overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;position:absolute;left:0;right:calc(-339px - var(--atelier-gutter,49px));bottom:0;z-index:2;background:linear-gradient(to bottom,transparent 0,transparent 40%,var(--page) 50%);
+  .komend-schil {position:absolute;left:0;right:calc(-339px - var(--atelier-gutter,49px));bottom:0;z-index:2;display:flex;flex-direction:column;justify-content:flex-end;max-height:max(52%, 290px);pointer-events:none}
+  .komend-schil::before {content:"";position:absolute;z-index:0;left:0;right:0;bottom:0;top:-70px;pointer-events:none;background:linear-gradient(to bottom,transparent 0,var(--page) 70%)}
+  .komend {position:relative;z-index:1;flex:0 1 auto;min-width:0;min-height:0;width:100%;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;
     scrollbar-width:thin;color:var(--atelier-accent);padding:14px var(--atelier-gutter,49px) 20px 0;pointer-events:none}
   .tijdlijn-lijn {position:fixed;inset:0;width:100%;height:100%;z-index:20;pointer-events:none}
   .tijdlijn-stippen {opacity:1}

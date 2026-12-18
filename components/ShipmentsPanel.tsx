@@ -328,7 +328,7 @@ export function ShipmentsPanel({
           const nummer = item.invoice?.invoiceNumber;
           const datum = geplandeIncassodatum(item);
           return (
-            <li key={`incasso-${item.conversationId}`}>
+            <li key={`incasso-${item.conversationId}`} className="bestellingen-incasso-rij">
               <button
                 type="button"
                 className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
