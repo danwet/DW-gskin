@@ -1,5 +1,6 @@
 import type { Settings } from "./types";
 import { DEFAULT_NOTITIE_FONT, isNotitieFont } from "./notitie-fonts";
+import { AFVAL_BAKKEN, AFVAL_STANDAARD_URL, isAfvalBakId } from "./afvalkalender";
 
 export const SETTINGS_KEY = "brief-settings";
 export const LAST_RUN_KEY = "brief-last-run";
@@ -30,6 +31,10 @@ export const defaultSettings: Settings = {
   sonosKamer: "Woonkamer",
   notitieFont: DEFAULT_NOTITIE_FONT,
   notitieTekstgrootte: 100,
+  afvalUrl: AFVAL_STANDAARD_URL,
+  afvalPostcode: "",
+  afvalHuisnummer: "",
+  afvalBakken: AFVAL_BAKKEN.map((bak) => bak.id),
 };
 
 export const skins = { cards: "Cards", dashboard: "Atelier", gskin2: "Exquisite", minimal: "Minimal" } as const;
@@ -67,6 +72,12 @@ export function loadSettings(standaardSkin: Settings["skin"] = "cards"): Setting
     if (!isNotitieFont(settings.notitieFont)) settings.notitieFont = DEFAULT_NOTITIE_FONT;
     if (!Number.isFinite(settings.notitieTekstgrootte)) settings.notitieTekstgrootte = 100;
     settings.notitieTekstgrootte = Math.min(150, Math.max(80, Math.round(settings.notitieTekstgrootte ?? 100)));
+    if (typeof settings.afvalUrl !== "string") settings.afvalUrl = defaultSettings.afvalUrl;
+    if (typeof settings.afvalPostcode !== "string") settings.afvalPostcode = "";
+    if (typeof settings.afvalHuisnummer !== "string") settings.afvalHuisnummer = "";
+    settings.afvalBakken = Array.isArray(settings.afvalBakken)
+      ? [...new Set(settings.afvalBakken.filter(isAfvalBakId))]
+      : [...defaultSettings.afvalBakken];
     // Oude standaardwaarden ("Daniel", en de korte tijd "John") vallen terug op
     // het lege veld met de grijze suggestie.
     if (settings.displayName === "Daniel" || settings.displayName === "John") {

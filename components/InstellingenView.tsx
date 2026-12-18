@@ -2,6 +2,7 @@
 
 import { isGskin2, skins } from "@/lib/settings";
 import { hueLampen, type HueLamp } from "@/lib/hue";
+import { AFVAL_BAKKEN, AFVAL_STANDAARD_URL } from "@/lib/afvalkalender";
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
@@ -544,7 +545,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
     "provider-keuze": "Provider",
     status: "Status",
     verwerkt: "Verwerkt",
-    persoonlijk: "Persoonlijke instellingen",
+    persoonlijk: "Persoonlijke voorkeuren",
     "mail-geheugen": "Mailgeheugen",
     triage: "Mail Triage",
     thuis: "Thuis",
@@ -578,6 +579,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
                   waardePast
                 />
                 <Rij label="YouTube" waarde="Abonnementen" onClick={()=>duw({id:"youtube"})}/>
+                <Rij label="Socialit" onClick={() => duw({ id: "socialit" })} />
               </Kaart>
             </div>
           </Scherm>
@@ -708,6 +710,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
               <MenuRij icoon="display" label="Hue" onClick={() => duw({ id: "hue" })} />
               <MenuRij icoon="display" label="Sonos" onClick={() => duw({ id: "sonos" })} />
             </Kaart>
+            <AfvalkalenderSectie />
           </Scherm>
         );
       case "hue":
@@ -980,6 +983,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
               <Rij label="Provider" waarde={providerLabel} onClick={() => duw({ id: "provider-keuze" })} />
               <Rij label="ElevenLabs" waarde={settings.elevenLabsAan ? "Aan" : "Uit"} pijl={false}
                 schakelaar={settings.elevenLabsAan} onClick={() => updateSettings({ elevenLabsAan: !settings.elevenLabsAan })} />
+              <Rij label="Persoonlijke voorkeuren" onClick={() => duw({ id: "persoonlijk" })} />
             </Kaart>
           </Scherm>
         );
@@ -1132,7 +1136,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
         );
       }
       case "persoonlijk":
-        return <Scherm titel="Persoonlijke instellingen" onTerug={terug}><PersoonlijkeInstellingen /></Scherm>;
+        return <Scherm titel="Persoonlijke voorkeuren" onTerug={terug}><PersoonlijkeInstellingen /></Scherm>;
       case "mail-geheugen":
         return <Scherm titel="Mailgeheugen" onTerug={terug}><MailVoorkeuren /></Scherm>;
       case "verwerkt":
@@ -1207,10 +1211,8 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
 
         <Kaart>
           <MenuRij icoon="user" label="Accounts" onClick={() => duw({ id: "account" })} />
-          <MenuRij icoon="socialit" label="Socialit" onClick={() => duw({ id: "socialit" })} />
           <MenuRij icoon="display" label="Weergave" onClick={() => duw({ id: "weergave" })} />
           <MenuRij icoon="display" label="Thuis" onClick={() => duw({ id: "thuis" })} />
-          <MenuRij icoon="done" label="Persoonlijke instellingen" onClick={() => duw({ id: "persoonlijk" })} />
           <MenuRij icoon="agent" label="Agents" onClick={() => duw({ id: "agents" })} />
           <MenuRij icoon="status" label="Status" onClick={() => duw({ id: "status" })} />
         </Kaart>
@@ -1435,6 +1437,143 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 
 // Zelfde veldstijl als de agenda-sheet: alleen een lijn onder het veld.
 const inputClass = "veld-underline h-9 px-0 py-0 text-[15px] text-ink";
+
+function GroenVinkje({ label }: { label: string }) {
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-[var(--dot-green)] text-white ring-1 ring-black/10"
+    >
+      <svg viewBox="0 0 12 12" width="11" height="11" fill="none" stroke="currentColor" strokeWidth="1.8"
+        strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M2.6 6.2 5 8.6l4.4-5" />
+      </svg>
+    </span>
+  );
+}
+
+function AfvalkalenderSectie() {
+  const { settings, updateSettings } = useApp();
+  const [controle, zetControle] = useState<{ urlOk: boolean; adres: string | null }>({
+    urlOk: false,
+    adres: null,
+  });
+  const afvalUrl = (settings.afvalUrl ?? "").trim() || AFVAL_STANDAARD_URL;
+  const postcode = (settings.afvalPostcode ?? "").trim();
+  const huisnummer = (settings.afvalHuisnummer ?? "").trim();
+
+  useEffect(() => {
+    zetControle({ urlOk: false, adres: null });
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams({ url: afvalUrl });
+      if (postcode) params.set("postcode", postcode);
+      if (huisnummer) params.set("huisnummer", huisnummer);
+      fetch("/api/afvalkalender/controle?" + params, { signal: controller.signal, cache: "no-store" })
+        .then(async (response) => response.ok ? await response.json() : null)
+        .then((data) => {
+          if (!controller.signal.aborted) {
+            zetControle({
+              urlOk: Boolean(data?.urlOk),
+              adres: typeof data?.adres === "string" ? data.adres : null,
+            });
+          }
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) zetControle({ urlOk: false, adres: null });
+        });
+    }, 450);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [afvalUrl, postcode, huisnummer]);
+
+  return (
+    <div className="mt-4">
+      <Kaart>
+        <div className="space-y-4 px-4 py-4">
+          <div>
+            <h2 className="text-[15.5px] font-semibold text-[var(--ink)]">Afvalkalender</h2>
+            <p className="mt-1 text-[12.5px] leading-5 text-[var(--muted)]">
+              Vul je postcode en huisnummer in. Gskin zet alleen het eerstvolgende ophaalmoment van de gekozen bakken op de tijdlijn.
+            </p>
+          </div>
+          <div>
+            <div className="flex items-end gap-2.5">
+              <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-2">
+                <Field label="Postcode">
+                  <input
+                    value={settings.afvalPostcode}
+                    onChange={(event) => updateSettings({ afvalPostcode: event.target.value.toUpperCase() })}
+                    placeholder="1234 AB"
+                    autoComplete="postal-code"
+                    className={`${inputClass} w-full`}
+                  />
+                </Field>
+                <Field label="Huisnummer">
+                  <input
+                    value={settings.afvalHuisnummer}
+                    onChange={(event) => updateSettings({ afvalHuisnummer: event.target.value })}
+                    placeholder="34"
+                    inputMode="numeric"
+                    className={`${inputClass} w-full`}
+                  />
+                </Field>
+              </div>
+              {controle.adres && (
+                <span className="mb-[9px] flex">
+                  <GroenVinkje label="Adres gevonden" />
+                </span>
+              )}
+            </div>
+            {controle.adres && (
+              <p role="status" className="mt-1.5 text-[12px] leading-5 text-[var(--muted)]">
+                {controle.adres}
+              </p>
+            )}
+          </div>
+          <Field label="URL van de afvalkalender">
+            <div className="flex items-center gap-2">
+              <input
+                type="url"
+                value={settings.afvalUrl}
+                onChange={(event) => updateSettings({ afvalUrl: event.target.value })}
+                placeholder={AFVAL_STANDAARD_URL}
+                className={`${inputClass} min-w-0 flex-1`}
+              />
+              {controle.urlOk && <GroenVinkje label="URL van de afvalkalender gelezen" />}
+            </div>
+          </Field>
+          <fieldset>
+            <legend className="text-[13px] text-[var(--ink)]">Welke bakken wil je op de tijdlijn?</legend>
+            <div className="mt-2 grid gap-2">
+              {AFVAL_BAKKEN.map((bak) => {
+                const aan = settings.afvalBakken.includes(bak.id);
+                return (
+                  <label key={bak.id} className="flex items-center gap-2 text-[13.5px] text-[var(--ink)]">
+                    <input
+                      type="checkbox"
+                      checked={aan}
+                      onChange={() => updateSettings({
+                        afvalBakken: aan
+                          ? settings.afvalBakken.filter((id) => id !== bak.id)
+                          : [...settings.afvalBakken, bak.id],
+                      })}
+                    />
+                    <span>{bak.label} ({bak.bak})</span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+        </div>
+      </Kaart>
+    </div>
+  );
+}
 /** Modelnamen lees je het beste in een vaste breedte, net als de HTML. */
 const monoClass = "font-[Courier_New,Courier,monospace]";
 /** HTML lees je het beste in een vaste breedte, twee maten kleiner dan de rest. */

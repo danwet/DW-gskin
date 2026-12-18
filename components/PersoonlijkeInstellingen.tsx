@@ -39,7 +39,7 @@ export function PersoonlijkeInstellingen() {
         });
         zetFout("");
       })
-      .catch(() => { if (!c.signal.aborted) zetFout("Persoonlijke instellingen konden niet worden geladen."); })
+      .catch(() => { if (!c.signal.aborted) zetFout("Persoonlijke voorkeuren konden niet worden geladen."); })
       .finally(() => { if (!c.signal.aborted) zetLaden(false); });
     return () => {
       c.abort();

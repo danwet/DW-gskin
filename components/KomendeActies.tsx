@@ -1,11 +1,17 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { komendeActies, type KomendeActie } from "@/lib/agent/komende-acties";
+import type { MailAssessment } from "@/lib/agent/types";
+import { AFVAL_STANDAARD_URL, type AfvalVolgende } from "@/lib/afvalkalender";
+import { dashboardDate } from "@/lib/tasks/day";
+import { useApp } from "./AppProvider";
 import { useInbox } from "./AgentInbox";
 import { GskinMailDocument, useGskinDocumentvel } from "./GskinDocumentvel";
 import { AtelierDetail } from "./AtelierDetail";
+
+type TijdlijnActie = KomendeActie & { afval?: { url: string; adres?: string } };
 
 const datum=(dag:string,metDag=true)=>new Date(dag).toLocaleDateString("nl-NL",{
   timeZone:"UTC",month:"short",day:metDag?"numeric":undefined,
@@ -141,7 +147,66 @@ function posities(acties:KomendeActie[],breedte:number,datumBreedtes:Map<string,
 
 export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
   const inbox=useInbox();
-  const acties=komendeActies(inbox.items,new Date(klok),inbox.verwijderdeMails);
+  const { settings } = useApp();
+  const [volgendeAfval, zetVolgendeAfval] = useState<AfvalVolgende | null>(null);
+  const afvalPostcode = (settings.afvalPostcode ?? "").trim();
+  const afvalHuisnummer = (settings.afvalHuisnummer ?? "").trim();
+  const afvalUrl = (settings.afvalUrl ?? "").trim() || AFVAL_STANDAARD_URL;
+  const afvalBakken = (settings.afvalBakken ?? []).join(",");
+  const vandaag = dashboardDate(new Date(klok));
+  useEffect(() => {
+    if (!afvalPostcode || !afvalHuisnummer || !afvalBakken) {
+      zetVolgendeAfval(null);
+      return;
+    }
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      postcode: afvalPostcode,
+      huisnummer: afvalHuisnummer,
+      url: afvalUrl,
+      bakken: afvalBakken,
+    });
+    fetch("/api/afvalkalender?" + params, { signal: controller.signal, cache: "no-store" })
+      .then(async (response) => response.ok ? await response.json() : null)
+      .then((data) => {
+        if (!controller.signal.aborted) zetVolgendeAfval(data?.volgende ?? null);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) zetVolgendeAfval(null);
+      });
+    return () => controller.abort();
+  }, [afvalPostcode, afvalHuisnummer, afvalUrl, afvalBakken, vandaag]);
+  const afvalActie: TijdlijnActie | null = volgendeAfval && volgendeAfval.datum >= vandaag
+    ? (() => {
+        const item: MailAssessment = {
+          conversationId: `afval:${volgendeAfval.datum}:${volgendeAfval.bakId}`,
+          subject: volgendeAfval.bak,
+          shortSubject: volgendeAfval.label,
+          from: "Afvalkalender",
+          fromEmail: "",
+          classification: "info",
+          nextAction: "Geen actie",
+          priorityReason: "",
+          tier: "hoeft_niet",
+          sourceMessageId: "",
+          receivedAt: `${volgendeAfval.datum}T00:00:00.000Z`,
+          updatedAt: new Date(klok).toISOString(),
+        };
+        return {
+          item,
+          titel: volgendeAfval.bak,
+          bedrag: "",
+          dag: volgendeAfval.datum,
+          dagen: Math.round((Date.parse(`${volgendeAfval.datum}T00:00:00Z`) - Date.parse(`${vandaag}T00:00:00Z`)) / 86_400_000),
+          bronVerwijderd: false,
+          afval: { url: volgendeAfval.url || afvalUrl, adres: volgendeAfval.adres },
+        };
+      })()
+    : null;
+  const acties: TijdlijnActie[] = [
+    ...komendeActies(inbox.items, new Date(klok), inbox.verwijderdeMails),
+    ...(afvalActie ? [afvalActie] : []),
+  ].sort((a, b) => a.dagen - b.dagen);
   const documentvel = useGskinDocumentvel();
   const sleutel = (actie: KomendeActie) => `tijdlijn:${actie.item.conversationId}`;
   const gekozen = acties.find(actie => sleutel(actie) === documentvel?.sleutel);
@@ -259,7 +324,11 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
   },[datums]);
   if (!zichtbaar) return null;
   const {breed,kolommen,vak:labelBreedte,extraDatumRuimte}=posities(acties,breedte,datumBreedtes);
-  function open(event: MouseEvent<HTMLButtonElement>, actie: KomendeActie) {
+  function open(event: MouseEvent<HTMLButtonElement>, actie: TijdlijnActie) {
+    if (actie.afval) {
+      window.open(actie.afval.url, "_blank", "noopener,noreferrer");
+      return;
+    }
     documentvel?.open(event, { sleutel: sleutel(actie), titel: actie.titel, inhoud: actie.bronVerwijderd
       ? <AtelierDetail item={actie.item} parts={[]} actions={null} documentvel />
       : <GskinMailDocument item={actie.item} /> });

@@ -1,4 +1,5 @@
 import type { NotitieFont } from "./notitie-fonts";
+import type { AfvalBakId } from "./afvalkalender";
 
 import type { InvoiceData } from "./epc";
 
@@ -138,6 +139,11 @@ export type Settings = {
   notitieFont: NotitieFont;
   /** Tekstgrootte op de post-it-notities in procenten (80–150). */
   notitieTekstgrootte: number;
+  /** Afvalkalender: URL, adres en gekozen bakken voor de tijdlijn. */
+  afvalUrl: string;
+  afvalPostcode: string;
+  afvalHuisnummer: string;
+  afvalBakken: AfvalBakId[];
 };
 
 export type WeatherNow = {

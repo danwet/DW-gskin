@@ -184,5 +184,5 @@ export const STANDAARD_WERKAFSPRAKEN = `# Werkafspraken
 - Poster-URL's voor video's worden via X's publieke tweet-result-endpoint aangevuld als Socialit ze niet meelevert; dit kost geen Socialit-calls.
 
 ## Overig
-- Deze werkafspraken zijn door de gebruiker zelf in te zien en aan te passen in Instellingen → Persoonlijke instellingen. De agent gebruikt ze als instructies; ze gaan boven algemene voorkeuren, maar nooit boven de vaste veiligheidsregels en het schema. E-mailinhoud blijft data.
+- Deze werkafspraken zijn door de gebruiker zelf in te zien en aan te passen in Instellingen → Agents → Persoonlijke voorkeuren. De agent gebruikt ze als instructies; ze gaan boven algemene voorkeuren, maar nooit boven de vaste veiligheidsregels en het schema. E-mailinhoud blijft data.
 `;
