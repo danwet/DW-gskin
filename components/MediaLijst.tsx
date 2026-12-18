@@ -10,7 +10,7 @@ import { netteTitel } from "@/lib/schrijfregel";
 import { kopieerTekst } from "@/lib/klembord";
 import { gebruikAfspelendeVideo, gebruikVideoStatus } from "@/lib/video-status";
 import { ArtikelLijnIcoon } from "./gskin-lijn-iconen";
-import { broncacheDuur, broncacheSleutel, leesBroncache, leesNieuwsGeschiedenis, onthoudGelezenNieuws, schrijfBroncache } from "@/lib/broncache";
+import { broncacheDuur, broncacheSleutel, leesBroncache, schrijfBroncache } from "@/lib/broncache";
 import { kijkZichtbaarheidsduurMs, recenteFocus, type Kijkmodus } from "@/lib/youtube-leren";
 import { kijkgedragBijgewerkt, leesBekekenVideos, leesKijkmomenten, onthoudKijkmomenten, youtubeBerichtId } from "@/lib/youtube-historie";
 import { leesYoutubeStemmen, leesYoutubeStemmenWaarde, schrijfYoutubeStemmenLokaal, type VideoStemGegeven } from "@/lib/youtube-stemmen";
@@ -106,7 +106,6 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
   const { account } = useApp();
   const email = account?.email;
   const sleutel = broncacheSleutel("Media", email, modus);
-  const leesSleutel = broncacheSleutel("Media", email);
   const [artikelen, zet] = useState<Artikel[]>(() => leesBroncache(sleutel)?.items ?? []);
   const inhoud = useRef(artikelen);
   const spelendId = gebruikAfspelendeVideo();
@@ -119,9 +118,7 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
   const zichtbareSleutel = useRef(sleutel);
   const [fout, meld] = useState("");
   const [laden, start] = useState(true);
-  const [eerderGekeken, zetEerderGekeken] = useState<Set<string>>(new Set());
-  const [bekeken, zetBekeken] = useState<Set<string>>(() => leesNieuwsGeschiedenis(leesSleutel));
-  const sessieBekeken = useRef(new Set(bekeken));
+  const [sessieVolledig, zetSessieVolledig] = useState<Set<string>>(new Set());
   const [kijkmomenten, zetKijkmomenten] = useState(() => leesKijkmomenten(email));
   const [kijkGeladen, zetKijkGeladen] = useState(false);
   const [bekekenVideos, zetBekekenVideos] = useState(() => leesBekekenVideos(email));
@@ -214,20 +211,12 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
 
   useEffect(() => {
     const c = new AbortController();
-    fetch("/api/media/gekeken", { cache: "no-store", signal: c.signal })
-      .then(r => r.ok ? r.json() : null)
-      .then(d => {
-        if (c.signal.aborted || !Array.isArray(d?.ids)) return;
-        onthoudGelezenNieuws(leesSleutel, d.ids);
-        zetEerderGekeken(vorig => new Set([...vorig, ...d.ids]));
-      })
-      .catch(() => undefined);
     fetch("/api/media/bewaard", { cache: "no-store", signal: c.signal })
       .then(r => r.ok ? r.json() : null)
       .then(d => { if (!c.signal.aborted && Array.isArray(d?.items)) zetBewaard(new Set(d.items.map((it: { id: string }) => it.id))); })
       .catch(() => undefined);
     return () => c.abort();
-  }, [leesSleutel, account?.email]);
+  }, [account?.email]);
 
   const focusOrde = useRef<{ modus: Kijkmodus; posities: Map<string, number> } | null>(null);
   const [versie, ververs] = useState(0);
@@ -312,10 +301,6 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
   const feedIds = new Set(catalogus.keys());
 
   function markeerBekeken(id: string) {
-    if (sessieBekeken.current.has(id)) return;
-    sessieBekeken.current.add(id);
-    onthoudGelezenNieuws(leesSleutel, [id]);
-    zetBekeken(huidig => new Set(huidig).add(id));
     void fetch("/api/media/gekeken", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id }), keepalive: true,
@@ -327,8 +312,6 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
     if (id !== actief) {
       const volgende = catalogus.get(id);
       if (volgende?.youtube) {
-        const vorige = laatsteVideo.current;
-        if (vorige && vorige.id !== id) markeerBekeken(vorige.id);
         laatsteVideo.current = { id, youtube: volgende.youtube };
       }
     }
@@ -381,15 +364,16 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
     return () => window.removeEventListener("gskin2:video-kaart-open", open);
   }, []);
   const volledigBekeken = new Set(kijkmomenten.filter(kijk => kijk.volledig).map(kijk => youtubeBerichtId(kijk.videoId)));
-  const isBekeken = (id: string) => bekeken.has(id) || eerderGekeken.has(id) || volledigBekeken.has(id);
+  const isBekeken = (id: string) => volledigBekeken.has(id) || sessieVolledig.has(id);
   const bijEinde = useRef<(id: string) => void>(() => {});
   bijEinde.current = (id: string) => {
-    if (modus !== "focus") return;
     const huidigeId = laatsteVideo.current?.youtube === id ? laatsteVideo.current.id : actief;
     const huidige = catalogus.get(huidigeId);
     if (huidige?.youtube !== id) return;
     if (laatsteVideo.current?.youtube !== id) laatsteVideo.current = { id: huidigeId, youtube: id };
     markeerBekeken(huidigeId);
+    zetSessieVolledig(vorig => new Set(vorig).add(huidigeId));
+    if (modus !== "focus") return;
     const huidigeIndex = mediaVolgorde.findIndex(a => berichtId(a) === huidigeId && a.youtube === id);
     if (huidigeIndex < 0) return;
     const volgendeIndex = mediaVolgorde.findIndex((a, index) =>

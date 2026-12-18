@@ -149,36 +149,49 @@ export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,do
     setDeclareVraag(true);
   }
 
-  async function kiesDeclareren(ja: boolean) {
+  function kiesDeclareren(ja: boolean) {
     if (busy) return;
     setBusy(true);setError("");
-    try {
-      // Eerst als betaald markeren (dat is wat de knop deed), daarna de keuze.
-      const betaald = await fetch("/api/inbox",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({conversationId:item.conversationId,paid:true})});
-      const betaaldData = await betaald.json();
-      if (!betaald.ok || !betaaldData.ok) throw new Error(betaaldData.error || "Wijziging mislukt.");
-      if (betaaldData.item) onUpdate?.(betaaldData.item);
-      if (ja) {
-        const r = await fetch("/api/inbox",{method:"POST",headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({conversationId:item.conversationId,declaration:"pending"})});
-        const result = await r.json();
-        if (!r.ok || !result.ok) throw new Error(result.error || "Declareren mislukt.");
-        if (result.item) onUpdate?.(result.item);
-      }
-      // De mail is afgehandeld: archiveer hem (achtergrond). Lukt dat niet, dan
-      // blijft hij staan met een melding; de betaling/declaratie is al gezet.
-      const arch = await fetch("/api/gmail/action",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({conversationId:item.conversationId,action:"archive"})});
-      if (arch.ok) onRemove?.(item.conversationId,"archive");
-      else {
-        const result = await arch.json().catch(() => null) as {error?:string} | null;
-        setError(result?.error || "Archiveren mislukt.");
-      }
-      setDeclareVraag(false);
-      onActie?.();
-    } catch (e) {setError(e instanceof Error ? e.message : "Actie mislukt.");}
-    finally {setBusy(false);}
+    setDeclareVraag(false);
+    const nu = new Date().toISOString();
+    // Meteen visueel: de factuur is betaald en verdwijnt uit de actieve lijst;
+    // bij "Ja" staat hij direct onder Declareren. De server volgt op de
+    // achtergrond, zodat de klik nooit hoeft te wachten op Gmail of opslag.
+    onUpdate?.({
+      ...item,
+      paidAt: item.paidAt ?? nu,
+      handledByUser: true,
+      handledAt: item.handledAt ?? nu,
+      declaration: ja ? "pending" : item.declaration,
+      invoice: item.invoice ? { ...item.invoice, paymentStatus: "paid_confirmed" } : item.invoice,
+    });
+    onRemove?.(item.conversationId, "archive");
+    onActie?.();
+    void (async () => {
+      try {
+        const betaald = await fetch("/api/inbox",{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({conversationId:item.conversationId,paid:true})});
+        const betaaldData = await betaald.json().catch(() => null) as {ok?:boolean;error?:string} | null;
+        if (!betaald.ok || !betaaldData?.ok) throw new Error(betaaldData?.error || "Wijziging mislukt.");
+        if (ja) {
+          const r = await fetch("/api/inbox",{method:"POST",headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({conversationId:item.conversationId,declaration:"pending"})});
+          const result = await r.json().catch(() => null) as {ok?:boolean;error?:string} | null;
+          if (!r.ok || !result?.ok) throw new Error(result?.error || "Declareren mislukt.");
+        }
+        const arch = await fetch("/api/gmail/action",{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({conversationId:item.conversationId,action:"archive"})});
+        if (!arch.ok) {
+          const result = await arch.json().catch(() => null) as {error?:string} | null;
+          throw new Error(result?.error || "Archiveren mislukt.");
+        }
+      } catch (e) {
+        // De kaart was al weg; bij een echte fout komt hij terug zodat niets
+        // stil verloren gaat.
+        onTerug?.(item);
+        setError(e instanceof Error ? e.message : "Actie mislukt.");
+      } finally {setBusy(false);}
+    })();
   }
 
   async function declareerKlaar() {

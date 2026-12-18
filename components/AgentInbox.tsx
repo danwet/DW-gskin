@@ -209,6 +209,21 @@ function useInboxState() {
   );
   const [loading, setLoading] = useState(!inboxCache);
   const [error, setError] = useState<string | null>(null);
+  // Elke optimistische wijziging krijgt een volgnummer. Een traag serverantwoord
+  // van een oudere actie mag een nieuwere keuze (bijv. declareren na betalen)
+  // niet meer overschrijven.
+  const mutatieVersie = useRef(new Map<string, number>());
+  const volgendeVersie = useCallback((conversationId: string) => {
+    const volgende = (mutatieVersie.current.get(conversationId) ?? 0) + 1;
+    mutatieVersie.current.set(conversationId, volgende);
+    return volgende;
+  }, []);
+  const pasServerItemToe = useCallback((serverItem: MailAssessment, versie: number) => {
+    if (mutatieVersie.current.get(serverItem.conversationId) !== versie) return;
+    setItems((current) =>
+      current.map((entry) => (entry.conversationId === serverItem.conversationId ? serverItem : entry)),
+    );
+  }, []);
 
   /**
    * Bouwt de zichtbare lijst: de serverbasis, zonder wat je net weghaalde, plus
@@ -367,6 +382,7 @@ function useInboxState() {
 
   const declareInvoice = useCallback(
     async (item: MailAssessment, declaration: "none" | "pending" | "declared") => {
+      const versie = volgendeVersie(item.conversationId);
       setItems((current) =>
         current.map((entry) => (entry.conversationId === item.conversationId ? { ...entry, declaration } : entry)),
       );
@@ -378,21 +394,18 @@ function useInboxState() {
         });
         if (response.ok) {
           const data = (await response.json()) as { item?: MailAssessment };
-          if (data.item) {
-            setItems((current) =>
-              current.map((entry) => (entry.conversationId === item.conversationId ? data.item! : entry)),
-            );
-          }
+          if (data.item) pasServerItemToe(data.item, versie);
         }
       } catch {
         // Keep the optimistic state; a reload re-syncs with the server.
       }
     },
-    [],
+    [volgendeVersie, pasServerItemToe],
   );
 
   /** Factuur echt als betaald markeren (dit telt voor de dagteller). */
   const markPaid = useCallback(async (item: MailAssessment, paid: boolean) => {
+    const versie = volgendeVersie(item.conversationId);
     setItems((current) =>
       current.map((entry) =>
         entry.conversationId === item.conversationId
@@ -415,16 +428,12 @@ function useInboxState() {
       });
       if (response.ok) {
         const data = (await response.json()) as { item?: MailAssessment };
-        if (data.item) {
-          setItems((current) =>
-            current.map((entry) => (entry.conversationId === item.conversationId ? data.item! : entry)),
-          );
-        }
+        if (data.item) pasServerItemToe(data.item, versie);
       }
     } catch {
       // Optimistische stand blijft; een herlaad zet het recht.
     }
-  }, []);
+  }, [volgendeVersie, pasServerItemToe]);
 
   const saveItem = useCallback(async (item: MailAssessment, saved: boolean) => {
     setItems((current) =>
@@ -533,12 +542,14 @@ function useInboxState() {
   }, [pasToe, reload, laatsteWeg]);
 
   const updateItem = useCallback((next: MailAssessment) => {
+    volgendeVersie(next.conversationId);
     setItems((current) => current.map((entry) => (entry.conversationId === next.conversationId ? next : entry)));
-  }, []);
+  }, [volgendeVersie]);
 
   const [verwijderd, setVerwijderd] = useState<Verwijderd[]>(() => leesVerwijderd());
 
   const removeItem = useCallback((conversationId: string, actie: "archive" | "trash" = "archive") => {
+    volgendeVersie(conversationId);
     const index = itemsRef.current.findIndex((entry) => entry.conversationId === conversationId);
     // Onthoud wat er weg ging: terugzetten kan de kaart dan direct tonen.
     if (index >= 0) setLaatsteWeg({ item: itemsRef.current[index], index });
@@ -574,7 +585,7 @@ function useInboxState() {
     onderdrukt.current.set(conversationId, { at: Date.now(), actie });
     // De terugzetknop meteen aanzetten; de server bevestigt het even later.
     setUndoable(true);
-  }, []);
+  }, [volgendeVersie]);
 
   /** Terugzetten als een actie op de server mislukt: kaart weer in de lijst. */
   const herstelItem = useCallback((item: MailAssessment) => {
