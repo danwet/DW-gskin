@@ -3865,26 +3865,35 @@ button.menubalk-tab {
 }
 
 /* Afvalkalender in het OpenUI-documentvenster. */
-.gskin2-afval-preview {color:var(--ink)}
-.gskin2-afval-doc {display:flex;flex-direction:column;width:100%;color:var(--ink)}
-.gskin2-afval-kop {padding-bottom:18px;border-bottom:1px solid var(--line)}
+.gskin2-documentvel-inhoud:has(> .gskin2-afval-preview) {overflow:hidden}
+.gskin2-documentvel .gskin2-afval-preview {
+  display:flex;flex:1 1 auto;flex-direction:column;min-height:0;max-height:100%;
+  overflow:hidden;color:var(--ink);
+}
+.gskin2-afval-doc {display:flex;flex:1 1 auto;flex-direction:column;width:100%;min-height:0;color:var(--ink)}
+.gskin2-afval-kop {flex:none;padding-bottom:18px;border-bottom:1px solid var(--line)}
 .gskin2-afval-voor {margin:0 0 4px;font:500 13px/1.35 var(--font-geist),"Avenir Next","Segoe UI",sans-serif;letter-spacing:0;color:var(--muted)}
 .gskin2-afval-kop h1 {margin:0;font:italic normal clamp(36px,5.8cqi,46px)/1.04 Georgia,serif;letter-spacing:-.045em;color:var(--ink)}
 .gskin2-afval-sub {margin:10px 0 0;font-size:13.5px;line-height:1.45;color:var(--muted)}
-.gskin2-afval-dot {display:inline-block;flex:none;width:9px;height:9px;border-radius:50%;background:var(--punt,var(--atelier-accent));box-shadow:0 0 0 3px color-mix(in srgb,var(--punt,var(--atelier-accent)) 18%,transparent)}
-.gskin2-afval-maanden {display:flex;flex-direction:column;margin-top:4px}
+.gskin2-afval-dot {display:inline-block;flex:none;width:9px;height:9px;margin-top:5.5px;border-radius:50%;background:var(--punt,var(--atelier-accent))}
+.gskin2-afval-maanden {
+  display:flex;flex:1 1 auto;flex-direction:column;min-height:0;margin-top:4px;
+  overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  scrollbar-color:color-mix(in srgb,var(--ink) 20%,transparent) transparent;
+  padding-right:8px;margin-right:-8px;
+}
 .gskin2-afval-maand {padding:20px 0 6px}
 .gskin2-afval-maand + .gskin2-afval-maand {margin-top:8px;padding-top:22px;border-top:1px solid color-mix(in srgb,var(--line) 65%,transparent)}
-.gskin2-afval-maand:last-child {padding-bottom:0}
+.gskin2-afval-maand:last-child {padding-bottom:4px}
 .gskin2-afval-maand h2 {margin:0 0 8px;font:italic normal 26px/1.12 Georgia,serif;letter-spacing:-.025em;color:var(--atelier-accent)}
 .gskin2-afval-rijen {list-style:none;margin:0;padding:0}
-.gskin2-afval-rij {display:flex;align-items:center;gap:12px;padding:8px 0}
+.gskin2-afval-rij {display:flex;align-items:flex-start;gap:12px;padding:8px 0}
 .gskin2-afval-rij + .gskin2-afval-rij {border-top:1px solid color-mix(in srgb,var(--line) 42%,transparent)}
-.gskin2-afval-datum {flex:none;width:92px;font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.gskin2-afval-datum {flex:none;width:92px;font-size:12.5px;line-height:20px;font-variant-numeric:tabular-nums;color:var(--muted)}
 .gskin2-afval-bak {display:flex;flex-direction:column;gap:1px;min-width:0}
-.gskin2-afval-bak strong {font:600 17px/1.2 Georgia,serif;letter-spacing:-.015em;color:var(--ink)}
-.gskin2-afval-bak small {font-size:12.5px;line-height:1.35;color:var(--muted)}
-.gskin2-afval-status {display:flex;align-items:center;gap:10px;padding:24px 0 6px;color:var(--muted);font-size:13.5px;line-height:1.5}
+.gskin2-afval-bak strong {display:block;font:400 17px/20px Georgia,serif;letter-spacing:-.01em;color:var(--ink)}
+.gskin2-afval-bak small {display:block;font-size:12.5px;line-height:1.35;color:var(--muted)}
+.gskin2-afval-status {display:flex;flex:none;align-items:center;gap:10px;padding:24px 0 6px;color:var(--muted);font-size:13.5px;line-height:1.5}
 .gskin2-afval-status p {margin:0}
 .gskin2-afval-status.is-fout {flex-direction:column;align-items:flex-start;gap:10px;color:var(--ink)}
 .gskin2-afval-spinner {width:18px;height:18px;border:2px solid color-mix(in srgb,var(--atelier-accent) 22%,transparent);border-top-color:var(--atelier-accent);border-radius:50%;animation:gskin-afval-draai .8s linear infinite}

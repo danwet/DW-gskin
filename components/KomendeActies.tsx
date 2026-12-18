@@ -350,14 +350,18 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
           const volgende=groep[(groep.findIndex(actie => actie === gekozen)+1)%groep.length];
           const horizontaal=aansluiting-stip;
           return <div key={d} className="komend-groep" style={{left:links,width:labelBreedte,paddingBottom:hoog}}>
-            {groep.map(actie=>
-              <button type="button" key={actie.item.conversationId} className="komend-label focus-ring"
+            {groep.map(actie=>{
+              const waarschuwing=actie.titel.trim().toLowerCase()==="waarschuwing";
+              const kop=waarschuwing ? actie.item.from : actie.titel;
+              const onder=waarschuwing ? "Waarschuwing" : actie.bedrag;
+              return <button type="button" key={actie.item.conversationId} className="komend-label focus-ring"
                 onClick={event=>open(event,actie)} title={actie.titel+" · "+(actie.item.shortSubject||actie.item.subject)}
-                aria-label={[actie.titel,actie.bedrag,actie.item.invoice?.invoiceNumber,datum(actie.dag)].filter(Boolean).join(", ")}
+                aria-label={[kop,onder,actie.item.invoice?.invoiceNumber,datum(actie.dag)].filter(Boolean).join(", ")}
                 aria-haspopup="dialog" aria-expanded={gekozen===actie} data-gskin-document-bron>
-                <span>{actie.titel}</span>
-                {actie.bedrag && <strong>{actie.bedrag}</strong>}
-              </button>)}
+                <span>{kop}</span>
+                {onder && <strong>{onder}</strong>}
+              </button>;
+            })}
             <span className="komend-stam" style={{left:stip-links,height:Math.hypot(hoog,horizontaal),
               transform:`rotate(${Math.atan2(horizontaal,hoog)}rad)`}} aria-hidden="true"/>
             <button type="button" className="komend-dag focus-ring" style={{left:stip-links}}
