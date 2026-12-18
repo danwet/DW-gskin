@@ -522,11 +522,8 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         const stijl = getComputedStyle(doel, "::before");
         rechts = (tijdlijn.left - vlak.left) / zoom + parseFloat(stijl.left) + parseFloat(stijl.width);
         const aansluiting = boven - (tijdlijn.top - vlak.top) / zoom;
-        const lijnTop = parseFloat(stijl.top) || 0;
-        if (aansluiting < lijnTop) {
-          doel.style.setProperty("--lijn-aansluiting", `${aansluiting}px`);
-          doel.setAttribute("data-agenda-aansluiting", "");
-        }
+        doel.style.setProperty("--lijn-aansluiting", `${aansluiting}px`);
+        doel.setAttribute("data-agenda-aansluiting", "");
       }
       lijn.style.left = `${links}px`;
       lijn.style.top = gskin2 ? "" : `${boven}px`;

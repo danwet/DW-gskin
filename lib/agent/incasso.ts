@@ -208,6 +208,18 @@ export function geplandeIncassodatum(item: MailAssessment) {
 
 export const incassoKalenderdag = (nu: Date) => nu.toLocaleDateString("sv-SE", { timeZone: "Europe/Amsterdam" });
 
+/** Een zuivere incasso-mededeling vraagt geen actie van de gebruiker. */
+export function isIncassoMededeling(item: MailAssessment): boolean {
+  return Boolean(item.incasso) && !item.paymentFailed && !meldtMislukteBetaling(item.subject, item.body);
+}
+
+/** Een incasso waarvan de geplande datum voorbij is en die dus van de tijdlijn valt. */
+export function isVerlopenIncasso(item: MailAssessment, nu = new Date()): boolean {
+  if (!isIncassoMededeling(item)) return false;
+  const datum = geplandeIncassodatum(item);
+  return Boolean(datum && datum < incassoKalenderdag(nu));
+}
+
 export function maakIncassogegevens(item: MailAssessment, verwerktOp: string): Incassogegevens | undefined {
   const datum = geplandeIncassodatum(item);
   if (!datum || !item.invoice) return;

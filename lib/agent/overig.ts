@@ -1,5 +1,6 @@
 import { heeftGeenActie } from "../actie-tekst";
 import { dedupeInvoices, factuurSleutel } from "./factuur-samenvoegen";
+import { isIncassoMededeling } from "./incasso";
 import { cardTier } from "./focus-tab";
 import type { MailAssessment } from "./types";
 
@@ -20,7 +21,7 @@ export function overigeMailgroepen(items: MailAssessment[], elders: readonly Mai
     !(item.snoozedUntil && Date.parse(item.snoozedUntil) > klok));
 
   for (const item of dedupeInvoices(open).sort((a,b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt))) {
-    if (item.category === "newsletter" || ids.has(item.conversationId) || facturen.has(factuurSleutel(item))) continue;
+    if (isIncassoMededeling(item) || item.category === "newsletter" || ids.has(item.conversationId) || facturen.has(factuurSleutel(item))) continue;
     if (!item.classification || item.classification === "unclassified") {
       groepen[2].items.push(item);
     } else if (item.nextAction?.trim() && !heeftGeenActie(item)) {

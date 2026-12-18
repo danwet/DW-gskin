@@ -3,6 +3,7 @@ import { cardTier } from "./focus-tab";
 import { dedupeInvoices, factuurSleutel, leverancierSleutel } from "./factuur-samenvoegen";
 import { isTijdslot, mailSoort, tijdslotUur, type Voorkeurenprofiel } from "./mail-voorkeur";
 import { sorteerOpUrgentie } from "./sorteer";
+import { isDringendeDienstwaarschuwing } from "../actie-tekst";
 import type { MailAssessment } from "./types";
 
 export const sectieNamen = {
@@ -48,10 +49,14 @@ export function aandachtspunten(items: MailAssessment[], nu = Date.now(), profie
     const type = mailSoort(item);
     const tegenstrijdig = item.payment && item.invoice?.paymentStatus === "open_per_sender";
     if (type !== "mislukte betaling" && !tegenstrijdig && (item.payment || item.shipment && item.classification !== "action_needed")) continue;
-    const dringend = cardTier(item, nu) === "urgent";
+    const dienstwaarschuwing = isDringendeDienstwaarschuwing(
+      [item.subject, item.shortSubject, item.nextAction, item.priorityReason, item.impact].join("\n"),
+    );
+    const dringend = dienstwaarschuwing || cardTier(item, nu) === "urgent";
     const termijn = item.invoice?.dueDate || (item.deadlineIsEstimate ? undefined : item.deadline) || undefined;
     let soort: Sectie | undefined;
-    if (tegenstrijdig || type === "mislukte betaling" || item.invoice?.paymentStatus === "unknown") soort = "beslissen";
+    if (dienstwaarschuwing) soort = "beslissen";
+    else if (tegenstrijdig || type === "mislukte betaling" || item.invoice?.paymentStatus === "unknown") soort = "beslissen";
     else if (item.classification === "waiting") soort = termijn ? "voorbereiden" : dringend ? "wachten" : undefined;
     else if (item.invoice?.paymentStatus === "open_per_sender") soort = "betalen";
     else if (item.classification === "reply_needed" || item.draftReply && !item.invoice) soort = "beantwoorden";
@@ -152,7 +157,12 @@ export function laterInBriefing(punt: Aandachtspunt) {
 }
 
 export function tekstAandachtspunt({ item, soort, termijn }: Aandachtspunt) {
-  const actie = mailSoort(item) === "mislukte betaling" ? "Controleer de mislukte betaling" :
+  const dienstwaarschuwing = isDringendeDienstwaarschuwing(
+    [item.subject, item.shortSubject, item.nextAction, item.priorityReason, item.impact].join("\n"),
+  );
+  const actie = dienstwaarschuwing
+    ? item.priorityReason?.trim() ? `Waarschuwing: ${item.priorityReason.trim()}` : "Waarschuwing"
+    : mailSoort(item) === "mislukte betaling" ? "Controleer de mislukte betaling" :
     soort === "beslissen" && item.payment ? "Controleer of de betaalbevestiging bij deze factuur hoort" :
     soort === "beslissen" && item.invoice?.paymentStatus === "unknown" ? "Controleer of de factuur al betaald is" :
     item.nextAction?.trim().replace(/[.?!]+$/, "").slice(0, 170) || sectieNamen[soort];

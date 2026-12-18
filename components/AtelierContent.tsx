@@ -86,7 +86,10 @@ const Heading = defineComponent({name:"Tussenkop",description:"Sectiekop",props:
 const Link = defineComponent({name:"Verwijzing",description:"Link uit het bericht",props:z.object({text:z.string(),url:z.string()}),
   component:({props})=><a href={props.url} target="_blank" rel="noopener noreferrer">{stripEmoji(normaliseerLetters(props.text))}</a>});
 function BerichtAfbeelding({url,alt,width,height}: {url:string;alt:string;width?:string;height?:string}) {
-  const stijl=width ? {width:`${width}px`,height:"auto"} : height ? {height:`${height}px`,width:"auto",maxWidth:"100%"} : undefined;
+  const klein=(width && Number(width)<=120) || (height && Number(height)<=40);
+  const stijl=klein
+    ? width ? {width:`${width}px`,height:"auto"} : height ? {height:`${height}px`,width:"auto",maxWidth:"100%"} : undefined
+    : {width:"100%",height:"auto"};
   return <img src={url} alt={alt} loading="lazy" referrerPolicy="no-referrer" style={stijl}/>;
 }
 const Image = defineComponent({name:"Illustratie",description:"Berichtafbeelding",props:z.object({alt:z.string(),url:z.string(),width:z.string().optional(),height:z.string().optional()}),
@@ -188,9 +191,23 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
   const ingeslotenAfbeeldingen: string[] = [];
   const push = (n: string, ...v: unknown[]) => { blokken.push({ n, v }); };
   const afronden = () => {
+    const schoneTekst = (tekst: string) => tekst
+      .replace(/\r\n?/g, "\n")
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n[ \t]*\n+/g, "\n")
+      .trim();
     for (const blok of blokken) {
       if (blok.n === "Alinea" && typeof blok.v[0] === "string") {
-        blok.v[0] = blok.v[0].replace(/^([\t ]*(?:[•–—*·-]|\d{1,2}[.)]))[\t ]*\n[\t ]*(?=\S)/gm,"$1 ");
+        blok.v[0] = schoneTekst(blok.v[0])
+          .replace(/^([\t ]*(?:[•–—*·-]|\d{1,2}[.)]))[\t ]*\n[\t ]*(?=\S)/gm,"$1 ");
+      } else if (blok.n === "Tussenkop" && typeof blok.v[0] === "string") {
+        blok.v[0] = schoneTekst(blok.v[0]);
+      }
+    }
+    for (let i = blokken.length - 1; i >= 0; i--) {
+      const blok = blokken[i];
+      if ((blok.n === "Alinea" || blok.n === "Tussenkop") && !String(blok.v[0] ?? "").trim()) {
+        blokken.splice(i, 1);
       }
     }
     // Losse opsommingstekens en de tekst erachter horen op één regel, ook als ze uit

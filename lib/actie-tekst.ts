@@ -7,8 +7,32 @@ import type { MailAssessment } from "./agent/types";
  */
 
 const GEEN_ACTIE = /^\s*(geen actie|no action|niets te doen|niets|none)\s*[.!]?\s*$/i;
-const WAARSCHUWING =
-  /approaching your limits|usage at \d+%|free tier|service disruption|will be paused|worden .* gepauzeerd|limiet bijna|quota|bijna aan je limiet/i;
+const DIENSTWAARSCHUWING_BRON = [
+  String.raw`(?:account|credit|api|prepaid|wallet|usage)?\s*balance\b[^.!?\n]{0,140}\b(?:low|below|empty|zero|insufficient|depleted|negative|0(?:[.,]\d{2})?)\b`,
+  String.raw`\bbelow\s+(?:the\s+)?(?:alert|warning|minimum|low[- ]balance)\s+threshold\b`,
+  String.raw`\b(?:saldo|tegoed|krediet)\b[^.!?\n]{0,120}\b(?:laag|leeg|onvoldoende|negatief|bijna op|op)\b`,
+  String.raw`\b(?:service|services|api|access|account|toegang|dienst|werk)\b[^.!?\n]{0,120}\b(?:stop(?:s|ped|ping)?|paused|suspended|interrupted|unavailable|onderbroken|stopt|gepauzeerd|opgeschort)\b`,
+  String.raw`\b(?:exceeded|overschreden)\b[^.!?\n]{0,50}\b(?:limit|limiet|quota)\b`,
+  String.raw`\b(?:will|wordt)\b[^.!?\n]{0,50}\b(?:paused|gepauzeerd|suspended|opgeschort)\b`,
+].join("|");
+const WAARSCHUWING = new RegExp(
+  `approaching your limits|usage at \\d+%|free tier|service disruption|will be paused|worden .* gepauzeerd|limiet bijna|quota|bijna aan je limiet|${DIENSTWAARSCHUWING_BRON}`,
+  "i",
+);
+const DIENSTWAARSCHUWING = new RegExp(DIENSTWAARSCHUWING_BRON, "i");
+
+/** Een concrete waarschuwing dat een account/dienst stopt of beperkt raakt. */
+export function isDringendeDienstwaarschuwing(tekst: string): boolean {
+  return DIENSTWAARSCHUWING.test(tekst || "");
+}
+
+export function dienstwaarschuwingTekst(tekst: string): { priorityReason: string; impact: string } | null {
+  if (!isDringendeDienstwaarschuwing(tekst)) return null;
+  const saldo = /balance|saldo|tegoed|krediet|top[- ]?up|alert\s*threshold|alertdrempel/i.test(tekst);
+  return saldo
+    ? { priorityReason: "Saldo laag, top-up nodig", impact: "Dienst stopt zonder top-up" }
+    : { priorityReason: "Dienst stopt of wordt beperkt", impact: "Dienst stopt of wordt beperkt" };
+}
 
 const BEVEILIGING =
   /security alert|beveiligings|beveiliging|wachtwoord|verificatie|inlog|login|sign-?in|aanmelding|oauth|nieuwe apparaat|onbekend apparaat|verdachte|twee-staps|2fa|toegang tot je account|inbraak/i;

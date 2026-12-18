@@ -1,6 +1,6 @@
 import { leesMailGeheugen } from "@/lib/agent/mail-geheugen";
 import { pasMailGeheugenToe, type MailGeheugen } from "@/lib/agent/mail-voorkeur";
-import { normaliseerIncasso } from "@/lib/agent/incasso";
+import { isVerlopenIncasso, normaliseerIncasso } from "@/lib/agent/incasso";
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import {
   discardDraft,
@@ -17,6 +17,7 @@ import {
 import { loadAgentConfig } from "@/lib/agent/config";
 import { gmailConfigured, resolveMailSource } from "@/lib/agent/mail-source";
 import { healInvoiceDueDates } from "@/lib/agent/invoice-heal";
+import { herstelDienstwaarschuwingen } from "@/lib/agent/kwaliteit";
 import { herstelTermijnDeadlines } from "@/lib/agent/deadline-heal";
 import { judgeSavedConversation } from "@/lib/agent/saved-verdict";
 import { runMailAgent } from "@/lib/agent/pipeline";
@@ -27,6 +28,7 @@ import { herstelTegenpartijen } from "@/lib/agent/counterparty-heal";
 import { gmailRefreshTokenState } from "@/lib/gmail/connection";
 import { refreshGoogleAccessToken } from "@/lib/google-token";
 import { getSyncProgress, type SyncProgress } from "@/lib/gmail/sync";
+import { archiveGmailMessage } from "@/lib/gmail/actions";
 import { laatsteAfzenderPerThread } from "@/lib/gmail/store";
 import { meldInboxWijziging } from "@/lib/realtime";
 
@@ -117,10 +119,12 @@ export async function GET() {
       // De afzenderkolom toont altijd de andere partij. Voor kaarten waar je
       // eigen naam op staat halen we het gesprek bij Gmail op en zetten we het
       // meteen goed, zodat de lijst niet op een sync hoeft te wachten.
+      let gmailRefreshToken: string | null = null;
       const tokenState = await gmailRefreshTokenState(user.id).catch(() => null);
       if (connection && tokenState?.ok) {
         const token = await refreshGoogleAccessToken(tokenState.token).catch(() => null);
         if (token) {
+          gmailRefreshToken = tokenState.token;
           await herstelTegenpartijen(user.id, token.access_token, connection.email, items, 3).catch(
             () => 0,
           );
@@ -128,6 +132,28 @@ export async function GET() {
       }
 
       const metTegenpartij = await vulTegenpartij(user.id, items, connection?.email);
+      await herstelDienstwaarschuwingen(metTegenpartij).catch(() => 0);
+
+      // Een incasso is een mededeling: valt hij van de tijdlijn, dan hoort de
+      // mail niet terug in Overig maar wordt hij gearchiveerd.
+      const verlopenIncassos: MailAssessment[] = [];
+      const nu = new Date().toISOString();
+      for (const item of metTegenpartij) {
+        if (item.archivedAt) continue;
+        const genormaliseerd = normaliseerIncasso(pasMailGeheugenToe(item, geheugen, bevestigdeVoorbeelden));
+        if (!isVerlopenIncasso(genormaliseerd)) continue;
+        if (item.mailbox === "gmail") {
+          const berichtId = genormaliseerd.sourceMessageId || item.sourceMessageId;
+          if (!gmailRefreshToken || !berichtId) continue;
+          const resultaat = await archiveGmailMessage(gmailRefreshToken, berichtId).catch(() => null);
+          if (!resultaat?.ok) continue;
+        }
+        item.archivedAt = nu;
+        verlopenIncassos.push(item);
+      }
+      if (verlopenIncassos.length > 0) {
+        await markArchivedByAgent(verlopenIncassos.map(item => item.conversationId));
+      }
 
       // Eén betaling dekt alle mails over dezelfde factuur: is de factuur (of
       // een herinnering erover) betaald, dan horen de originele factuur en
@@ -192,6 +218,7 @@ export async function GET() {
     // Test data only: anything assessed from a linked Gmail account stays out.
     const rawItems = stateDoc.assessments.filter((item) => item.mailbox !== "gmail");
     const items = rawItems.map(item => normaliseerIncasso(pasMailGeheugenToe(item, geheugen)));
+    await herstelDienstwaarschuwingen(items).catch(() => 0);
     return Response.json({
       items,
       verwijderd: stateDoc.verwijderd,

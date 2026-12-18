@@ -1,4 +1,5 @@
 import { shiftToLogicalDay } from "../day-boundary";
+import { isDringendeDienstwaarschuwing } from "../actie-tekst";
 import type { MailAssessment } from "./types";
 
 export type UrgencyTone = "red" | "orange" | "yellow" | "blue" | "green" | "grey";
@@ -99,6 +100,11 @@ export function urgencyFor(
   }
   if (invoice?.paymentStatus === "paid_confirmed" && !needsAttention) {
     return { tone: "green", label: "Betaald bevestigd", deadlineValue: deadline?.getTime() ?? null, deadlineText: deadlineText(deadline) };
+  }
+  if (isDringendeDienstwaarschuwing(
+    [assessment.subject, assessment.shortSubject, assessment.nextAction, assessment.priorityReason, assessment.impact].join("\n"),
+  )) {
+    return { tone: "red", label: "Vandaag", deadlineValue: deadline?.getTime() ?? null, deadlineText: deadlineText(deadline) };
   }
   if (assessment.classification === "unclassified") {
     return { tone: "yellow", label: "Gemist", deadlineValue: deadline?.getTime() ?? null, deadlineText: deadlineText(deadline) };

@@ -1,4 +1,5 @@
 import type { MailAssessment } from "./types";
+import { isDringendeDienstwaarschuwing } from "../actie-tekst";
 import { invoiceTier } from "./invoice-tier";
 import { deadlineIsNow, deadlineTier } from "./deadline-tier";
 
@@ -26,6 +27,11 @@ export function cardTier(item: MailAssessment, nowMs: number): "urgent" | "later
   // en hoort dus niet in "Moet". Zodra de incassodatum bekend is, wordt hij uit
   // Focus/Mag gefilterd (TodayView) en staat hij op de tijdlijn en Up to date.
   if (item.incasso) return "later";
+  // Een concrete waarschuwing dat een dienst stopt of een accounttegoed leeg
+  // raakt, vraagt nu aandacht, ook als het model die als info had ingedeeld.
+  if (isDringendeDienstwaarschuwing(
+    [item.subject, item.shortSubject, item.nextAction, item.priorityReason, item.impact].join("\n"),
+  )) return "urgent";
   // Een openstaande factuur volgt zijn uiterste betaaldatum: dichtbij is nu,
   // ver weg mag wachten. Zo werkt het ook voor kaarten van vóór deze regel.
   if (invoiceTier(item.invoice, nowMs)) return invoiceTier(item.invoice, nowMs) === "moet" ? "urgent" : "later";

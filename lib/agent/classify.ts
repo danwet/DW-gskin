@@ -8,6 +8,7 @@ import { parseInvoiceLines } from "../scan/lines";
 import { isTijdslot, meldtMislukteBetaling, type MailGeheugen, type MailVoorkeur } from "./mail-voorkeur";
 import type { AgentClassification, InboundMessage, PaymentStatus, PurchaseInfo } from "./types";
 import type { ProviderId } from "./config";
+import { dienstwaarschuwingTekst } from "../actie-tekst";
 import { agentInstructiesBlok, STANDAARD_WERKAFSPRAKEN, type PersoonlijkeInstructies } from "../persoonlijke-instructies";
 
 export type MailCategory = "order" | "invoice" | "appointment" | "question" | "admin" | "newsletter" | "other";
@@ -477,9 +478,47 @@ function reminderCount(messages: InboundMessage[]): number {
   ).length;
 }
 
+function dienstwaarschuwingDraft(messages: InboundMessage[]): AssessmentDraft | null {
+  const laatste = messages[messages.length - 1];
+  if (!laatste) return null;
+  const tekst = [laatste.subject ?? "", laatste.snippet ?? "", berichtTekst(laatste)].join("\n");
+  const waarschuwing = dienstwaarschuwingTekst(tekst);
+  if (!waarschuwing) return null;
+  return {
+    classification: "action_needed",
+    category: "admin",
+    tier: "moet",
+    nextAction: "Waarschuwing",
+    priorityReason: waarschuwing.priorityReason,
+    deadline: null,
+    senderSays: null,
+    possibleConsequence: waarschuwing.impact,
+    impact: waarschuwing.impact,
+    preparedAction: "Actie voorbereid",
+    draftReply: null,
+    invoice: null,
+    purchase: undefined,
+    shipment: null,
+  };
+}
+
+function metDienstwaarschuwing(draft: AssessmentDraft, messages: InboundMessage[]): AssessmentDraft {
+  const waarschuwing = dienstwaarschuwingDraft(messages);
+  if (!waarschuwing) return draft;
+  return {
+    ...draft,
+    ...waarschuwing,
+    shortSubject: draft.shortSubject || waarschuwing.shortSubject,
+    preparedAction: draft.preparedAction || waarschuwing.preparedAction,
+  };
+}
+
 function ruleAssess(messages: InboundMessage[]): AssessmentDraft {
   const text = conversationText(messages);
   const latest = messages[messages.length - 1];
+
+  const waarschuwing = dienstwaarschuwingDraft(messages);
+  if (waarschuwing) return waarschuwing;
 
   if (isShipmentRelated(latest)) {
     return {
@@ -1022,19 +1061,19 @@ export async function classifyConversation(
 ): Promise<AssessmentDraft> {
   const provider = opts?.provider ?? "openai";
   const apiKey = opts?.apiKey ?? providerEnvKey(provider);
-  if (!apiKey) return metCategorie(metFactuurregels(ruleAssess(messages), messages), messages);
+  const afronden = (draft: AssessmentDraft) => metDienstwaarschuwing(
+    metCategorie(metFactuurregels(draft, messages), messages),
+    messages,
+  );
+  if (!apiKey) return afronden(ruleAssess(messages));
   try {
-    return metCategorie(
-      metFactuurregels(
-        await assessWithProvider(messages, provider, { apiKey, model: opts?.model, geheugen: opts?.geheugen, instructies: opts?.instructies }),
-        messages,
-      ),
-      messages,
+    return afronden(
+      await assessWithProvider(messages, provider, { apiKey, model: opts?.model, geheugen: opts?.geheugen, instructies: opts?.instructies }),
     );
   } catch {
     // A malformed or rate-limited model response must not stall the import:
     // fall back to the deterministic classifier for this conversation.
-    return metCategorie(metFactuurregels(ruleAssess(messages), messages), messages);
+    return afronden(ruleAssess(messages));
   }
 }
 

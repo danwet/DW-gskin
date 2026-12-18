@@ -1,7 +1,52 @@
 import "server-only";
 
+import { dienstwaarschuwingTekst } from "../actie-tekst";
 import { readAssessments, updateMeta, upsertAssessments } from "./store";
 import type { MailAssessment } from "./types";
+
+/** Een concrete dienst-/tegoedwaarschuwing hoort altijd urgent in beeld. */
+export function dienstwaarschuwingPatch(item: MailAssessment, extraTekst = ""): Partial<MailAssessment> | null {
+  if (item.archivedAt || item.handledByUser || item.handledAt || item.savedAt || item.focusCorrectie) return null;
+  const tekst = [
+    item.subject,
+    item.shortSubject,
+    item.nextAction,
+    item.priorityReason,
+    item.impact,
+    extraTekst,
+  ].join("\n");
+  const waarschuwing = dienstwaarschuwingTekst(tekst);
+  if (!waarschuwing) return null;
+  if (
+    item.classification === "action_needed" &&
+    item.tier === "moet" &&
+    item.nextAction === "Waarschuwing" &&
+    item.priorityReason === waarschuwing.priorityReason &&
+    item.impact === waarschuwing.impact
+  ) return null;
+  return {
+    classification: "action_needed",
+    tier: "moet",
+    nextAction: "Waarschuwing",
+    priorityReason: waarschuwing.priorityReason,
+    impact: waarschuwing.impact,
+    category: !item.category || item.category === "other" ? "admin" : item.category,
+    preparedAction: item.preparedAction || "Actie voorbereid",
+  };
+}
+
+export async function herstelDienstwaarschuwingen(items: MailAssessment[]): Promise<number> {
+  const nu = new Date().toISOString();
+  const aanpassingen: MailAssessment[] = [];
+  for (const item of items) {
+    const patch = dienstwaarschuwingPatch(item);
+    if (!patch) continue;
+    Object.assign(item, patch, { updatedAt: nu });
+    aanpassingen.push({ ...item });
+  }
+  if (aanpassingen.length > 0) await upsertAssessments(aanpassingen);
+  return aanpassingen.length;
+}
 
 /**
  * Een controle ronde over de kaarten: de agent kijkt zelf of de regels zijn
@@ -95,6 +140,15 @@ export async function controleerKaarten(limit = 300): Promise<Kwaliteitsverslag>
       update.invoice = { ...item.invoice, amount: undefined };
       gewijzigd = true;
       voorbeelden.push(`bedrag onwaarschijnlijk: ${item.invoice?.amount} bij ${item.from?.slice(0, 20)}`);
+    }
+
+    // 5. Een waarschuwing dat een dienst stopt of een accounttegoed leeg raakt,
+    // hoort nooit als informatieve "Geen actie"-mail te blijven staan.
+    const waarschuwing = dienstwaarschuwingPatch(item);
+    if (waarschuwing) {
+      Object.assign(update, waarschuwing);
+      gewijzigd = true;
+      voorbeelden.push(`waarschuwing hersteld: ${item.subject?.slice(0, 40)}`);
     }
 
     if (gewijzigd) {
