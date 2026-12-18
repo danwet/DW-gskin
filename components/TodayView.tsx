@@ -577,9 +577,16 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         if (wrap.style.getPropertyValue("--gskin2-rail-tijdlijnruimte") !== ruimte) {
           wrap.style.setProperty("--gskin2-rail-tijdlijnruimte", ruimte);
         }
+        const lijn = dashboard?.querySelector<HTMLElement>(".gskin2-vooruitzicht .komend-as");
+        const lijnTop = lijn ? lijn.getBoundingClientRect().top : window.innerHeight;
+        const onderlijn = `${Math.max(0, Math.round(window.innerHeight - lijnTop))}px`;
+        if (wrap.style.getPropertyValue("--gskin2-rail-onderlijn") !== onderlijn) {
+          wrap.style.setProperty("--gskin2-rail-onderlijn", onderlijn);
+        }
       } else if (wrap.style.height) {
         wrap.style.height = "";
         wrap.style.removeProperty("--gskin2-rail-tijdlijnruimte");
+        wrap.style.removeProperty("--gskin2-rail-onderlijn");
       }
       verbindLijnen();
     };
@@ -607,6 +614,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
       kijker.disconnect();
       wrap.style.removeProperty("height");
       wrap.style.removeProperty("--gskin2-rail-tijdlijnruimte");
+      wrap.style.removeProperty("--gskin2-rail-onderlijn");
       window.removeEventListener("resize", meet);
       window.clearTimeout(t1);
       window.clearTimeout(t2);
