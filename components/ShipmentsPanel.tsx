@@ -282,52 +282,47 @@ export function ShipmentsPanel({
         <p className="mt-4 text-[14px] text-[var(--muted)]">Bestel maar</p>
       ) : (
       <ul className="bestellingen-lijst mt-4 space-y-4">
-        {betaaldRijen.length > 0 ? (
-          <li className="bestellingen-betaald-groep">
-            <div className="space-y-2">
-              {betaaldRijen.map((rij) => (
-                <button
-                  key={rij.key}
-                  type="button"
-                  onClick={() => open(rij.naar)}
-                  className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
-                >
-                  <span className="bestelling-dot shrink-0 rounded-full">
-                    <svg className="bestelling-dot-vink" viewBox="0 0 12 12" aria-hidden="true">
-                      <path
-                        d="M2.6 6.2 5 8.6l4.4-5"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.7"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      />
-                    </svg>
-                  </span>
-                  <div className="atelier-betaald-inhoud min-w-0 flex-1">
-                    {/* Zelfde opbouw als een bestelling: status naast het
-                        bolletje, de leverancier eronder. */}
-                    <p className="bestelling-status text-[13px] font-semibold text-[var(--ink)]">Betaald</p>
-                    <div className="bestelling-supplier-rij mt-1 flex items-baseline justify-between gap-3">
-                      <p className="bestelling-supplier truncate text-[13px] text-[var(--ink)]">{rij.naam}</p>
-                    </div>
-                    {/* Bedrag hoort op de subjectregel. */}
-                    <div className="mt-0 flex items-baseline justify-between gap-3">
-                      <p className="atelier-bestelling-omschrijving truncate">
-                        {rij.product ? kortProduct(rij.product) : rij.ref ?? ""}
-                      </p>
-                      {rij.bedrag > 0 ? (
-                        <p className="atelier-bestelling-bedrag shrink-0 text-[12px] text-[var(--muted)]">
-                          € {rij.bedrag.toFixed(2).replace(".", ",")}
-                        </p>
-                      ) : null}
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </div>
+        {betaaldRijen.map((rij) => (
+          <li key={rij.key} className="bestellingen-betaald-rij">
+            <button
+              type="button"
+              onClick={() => open(rij.naar)}
+              className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
+            >
+              <span className="bestelling-dot shrink-0 rounded-full">
+                <svg className="bestelling-dot-vink" viewBox="0 0 12 12" aria-hidden="true">
+                  <path
+                    d="M2.6 6.2 5 8.6l4.4-5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+              <div className="atelier-betaald-inhoud min-w-0 flex-1">
+                {/* Zelfde opbouw als een bestelling: status naast het
+                    bolletje, de leverancier eronder. */}
+                <p className="bestelling-status text-[13px] font-semibold text-[var(--ink)]">Betaald</p>
+                <div className="bestelling-supplier-rij mt-1 flex items-baseline justify-between gap-3">
+                  <p className="bestelling-supplier truncate text-[13px] text-[var(--ink)]">{rij.naam}</p>
+                </div>
+                {/* Bedrag hoort op de subjectregel. */}
+                <div className="mt-0 flex items-baseline justify-between gap-3">
+                  <p className="atelier-bestelling-omschrijving truncate">
+                    {rij.product ? kortProduct(rij.product) : rij.ref ?? ""}
+                  </p>
+                  {rij.bedrag > 0 ? (
+                    <p className="atelier-bestelling-bedrag shrink-0 text-[12px] text-[var(--muted)]">
+                      € {rij.bedrag.toFixed(2).replace(".", ",")}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            </button>
           </li>
-        ) : null}
+        ))}
         {incassoRijen.map((item) => {
           const supplier = item.invoice?.supplier || item.from || "Leverancier";
           const nummer = item.invoice?.invoiceNumber;

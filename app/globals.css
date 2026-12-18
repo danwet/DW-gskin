@@ -2662,7 +2662,7 @@ button.menubalk-tab {
   .atelier-columns:has(.atelier-focus-agendalijn:not([hidden])) .atelier-desktop-vlak>.atelier-focustabs {
     border-bottom-color:transparent;
   }
-  .atelier-columns:has(.atelier-focus-agendalijn:not([hidden])) [data-agenda-vandaag] .atelier-dag-rijen::before {
+  .atelier-columns:has(.atelier-focus-agendalijn:not([hidden])) .atelier-rail .atelier-dag-rijen[data-agenda-aansluiting]::before {
     top:var(--lijn-aansluiting);
     height:max(0px, calc(var(--lijn-hoogte, 0px) + var(--lijn-top) - var(--lijn-aansluiting)));
   }
@@ -2741,6 +2741,7 @@ button.menubalk-tab {
 .atelier-rail .bestellingen-lijst {margin-top:6px}
 .atelier-rail .bestellingen-lijst > * + * {margin-top:-5px}
 .atelier-rail .bestellingen-lijst > li {padding:8px 0;margin-bottom:0}
+.atelier-rail .bestellingen-lijst > li.bestellingen-betaald-rij + li.bestellingen-betaald-rij {margin-top:-8px}
 .atelier-rail .bestellingen-lijst button {gap:13px}
 
 
@@ -2780,25 +2781,26 @@ button.menubalk-tab {
   /* De rechterkolom loopt tot de schermrand en mag achter de tijdlijn langs
      lopen; alles onder de agenda scrolt zonder scrollbar onder de agendarand
      door en kan bij scrollen boven de tijdlijn uitkomen. */
-  .gskin2-dashboard .gskin2-rail-kolom {min-height:0; overflow:hidden; overscroll-behavior:none}
+  .gskin2-dashboard .gskin2-rail-kolom {min-height:0; overflow:visible; overscroll-behavior:none}
   .gskin2-dashboard .gskin2-rail-kolom::after {content:""; position:absolute; left:0; right:0; bottom:0; height:var(--gskin2-rail-onderlijn, 0px); background:var(--page); pointer-events:none; z-index:5}
-  .gskin2-dashboard .gskin2-rail-kolom > .atelier-rail {display:flex; flex-direction:column; height:100%; min-height:0; overflow:hidden; overscroll-behavior:none}
+  .gskin2-dashboard .gskin2-rail-kolom > .atelier-rail {display:flex; flex-direction:column; height:100%; min-height:0; overflow:visible; overscroll-behavior:none}
   .gskin2-dashboard .atelier-rail > .gskin2-rail-actions {flex:none}
   .gskin2-dashboard .atelier-rail-kop {position:relative; z-index:2; flex:none; --kleef-vlak:var(--page); box-shadow:0 26px 0 0 var(--page)}
   .gskin2-dashboard .atelier-rail-scroll {flex:1; min-height:0; margin-top:25.732px; overflow-x:hidden; overflow-y:auto; overscroll-behavior:none; scrollbar-width:none}
   .gskin2-dashboard .atelier-rail-scroll::-webkit-scrollbar {display:none}
   .gskin2-dashboard .atelier-rail-ruimte {height:calc(48px + var(--gskin2-rail-tijdlijnruimte, 0px)); pointer-events:none}
   .gskin2-dashboard .atelier-todo-sectie::after {content:""; display:block; height:24.48px}
-  .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todo-kop {position:sticky; top:0; z-index:3; margin-top:0; padding-bottom:22px; --kleef-vlak:var(--page); background:var(--page); background-clip:content-box}
+  .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todo-kop {position:sticky; top:0; z-index:3; margin-top:0; padding-bottom:22px; --kleef-vlak:var(--page); background:var(--page)}
   .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todo-kop::before {content:""; position:absolute; left:0; right:0; bottom:100%; height:2px; background:var(--page); pointer-events:none}
   .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todo-kop::after {top:calc(100% - 22px); height:22px; box-shadow:none}
   .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todos {margin-top:0}
   .gskin2-dashboard .atelier-todo-sectie > .atelier-rail-leeg {margin-top:0}
   .gskin2-dashboard .gskin2-columns .atelier-rail-scroll > section.mt-6 {margin-top:0}
-  .gskin2-dashboard .atelier-rail-scroll > section.mt-6 > h2 {position:sticky; top:0; z-index:3; margin:0; padding-bottom:22px; --kleef-vlak:var(--page); background:var(--page); background-clip:content-box}
+  .gskin2-dashboard .atelier-rail-scroll > section.mt-6 > h2 {position:sticky; top:0; z-index:3; margin:0; padding-bottom:22px; --kleef-vlak:var(--page); background:var(--page)}
   .gskin2-dashboard .atelier-rail-scroll > section.mt-6 > h2::after {content:""; position:absolute; z-index:1; top:calc(100% - 22px); right:0; left:0; height:22px; pointer-events:none;
     background:linear-gradient(to bottom,var(--page) 0%,color-mix(in srgb,var(--page) 72%,transparent) 38%,transparent 100%); box-shadow:none}
   .gskin2-dashboard .atelier-rail-scroll > section.mt-6 .bestellingen-lijst {margin-top:0}
+  .gskin2-dashboard .atelier-rail-scroll > section.mt-6 .bestellingen-lijst > li:first-child {position:sticky; top:55.35px; z-index:2; background:var(--page)}
   .gskin2-dashboard .atelier-rail-scroll > h2 {margin-top:32px}
   .gskin2-columns .atelier-rail :is(
     .atelier-event-knop,.atelier-taak-titel,.atelier-todo-tekst>span,.bestelling-status,.atelier-betaald-titel

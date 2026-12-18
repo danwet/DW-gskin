@@ -490,7 +490,8 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
       const kolommen = lijn?.closest<HTMLElement>(".atelier-columns");
       const tabs = gskin2 ? contextTabs.current?.querySelector(".gskin2-context-tabs")
         : paginaRef.current?.querySelector(".atelier-desktop-vlak .atelier-focustabs");
-      const vandaag = wrap.querySelector<HTMLElement>("[data-agenda-vandaag] .atelier-dag-rijen");
+      const doel = wrap.querySelector<HTMLElement>("[data-agenda-vandaag] .atelier-dag-rijen")
+        ?? wrap.querySelector<HTMLElement>(".atelier-rail .atelier-dag-rijen");
       if (!lijn || !kolommen) return;
       if (!tabs || !wrap.getBoundingClientRect().width) {
         lijn.hidden = true;
@@ -511,12 +512,21 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         const ondergrens = (tabRand.bottom - randDikte * zoom - watermerkKader.top) / watermerkZoom;
         dashboard.style.setProperty("--gskin2-watermerk-ondergrens", `${ondergrens}px`);
       }
+      wrap.querySelectorAll<HTMLElement>(".atelier-dag-rijen[data-agenda-aansluiting]").forEach((rijen) => {
+        rijen.removeAttribute("data-agenda-aansluiting");
+        rijen.style.removeProperty("--lijn-aansluiting");
+      });
       let rechts = ((gskin2 ? mailPaneel.current?.parentElement?.getBoundingClientRect().right ?? tabRand.right : tabRand.right) - vlak.left) / zoom;
-      if (vandaag) {
-        const tijdlijn = vandaag.getBoundingClientRect();
-        const stijl = getComputedStyle(vandaag, "::before");
+      if (doel) {
+        const tijdlijn = doel.getBoundingClientRect();
+        const stijl = getComputedStyle(doel, "::before");
         rechts = (tijdlijn.left - vlak.left) / zoom + parseFloat(stijl.left) + parseFloat(stijl.width);
-        vandaag.style.setProperty("--lijn-aansluiting", `${boven - (tijdlijn.top - vlak.top) / zoom}px`);
+        const aansluiting = boven - (tijdlijn.top - vlak.top) / zoom;
+        const lijnTop = parseFloat(stijl.top) || 0;
+        if (aansluiting < lijnTop) {
+          doel.style.setProperty("--lijn-aansluiting", `${aansluiting}px`);
+          doel.setAttribute("data-agenda-aansluiting", "");
+        }
       }
       lijn.style.left = `${links}px`;
       lijn.style.top = gskin2 ? "" : `${boven}px`;
