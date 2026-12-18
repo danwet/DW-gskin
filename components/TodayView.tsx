@@ -555,7 +555,8 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         const verschil = meldingen.top + meldingen.height / 2 - (rij.top + rij.height / 2);
         acties.style.setProperty("--gskin2-rail-acties-verschuiving", `${verschil / zoom}px`);
       }
-      // "Vandaag" op dezelfde basislijn als de focus-labels.
+      // "Vandaag" volgt de focus-labels; dezelfde 10px extra ruimte als de
+      // tabrij onder "Focus dashboard", zodat de tussenruimte gelijk blijft.
       const events = wrap.querySelector(".atelier-events") as HTMLElement | null;
       const dag = wrap.querySelector(".atelier-day h3");
       const tabKnop = gskin2 ? contextTabs.current?.querySelector("button") : document.querySelector(".atelier-desktop-vlak .atelier-focustabs button");
@@ -565,7 +566,9 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         const dagBasis = basislijn(dag);
         if (tabBasis != null && dagBasis != null) {
           const zoom = dashboard ? events.currentCSSZoom || 1 : 1;
-          events.style.marginTop = `${(tabBasis - dagBasis) / zoom + 18}px`;
+          // Compenseer de 17px margin-top van de eerste .atelier-day: die
+          // klapt anders samen met deze margin-top en dan valt de extra ruimte weg.
+          events.style.marginTop = `${(tabBasis - dagBasis) / zoom + (gskin2 ? 17 : 0)}px`;
         }
       }
       if (gskin2) {

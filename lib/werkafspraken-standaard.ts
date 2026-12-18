@@ -194,6 +194,7 @@ export const STANDAARD_WERKAFSPRAKEN = `# Werkafspraken
 - E-mailkop: datum en tijd staan rechtsboven op dezelfde regel als de afzender, zonder label "Datum" en zonder aparte kolom; de onderwerpregel gebruikt de volle breedte. De OpenUI-mailpreview gebruikt dezelfde kopstijl als de factuur (afzender klein schreefloos, onderwerp in Georgia/serif). HTML-entiteiten in titels en onderwerpen worden gedecodeerd.
 - Tijdlijn: bij e-mails staat de actie boven en de afzender (in serif) eronder; bij afval staat klein "Afval" boven serif "Grijze bak". Bedragen tonen zonder spatie na het euroteken (€46,31). Persoonsnamen van afzenders worden tot de voornaam ingekort als voor- en achternaam herkend zijn; organisatienamen blijven heel.
 - Afvalkalender: de kop boven het overzicht heet "12 maanden"; het adres staat rechtsboven zonder het label "Adres". Op de tijdlijn staat alleen het eerstvolgende ophaalmoment van de gekozen bakken.
+- Dashboardkop: "Op de agenda" staat op dezelfde basislijn als "Focus dashboard"; "Vandaag" staat op dezelfde basislijn als de linker kolomtabs, zodat de tussenruimte links en rechts gelijk is. De tabrij (Thuis, Media, Nieuws, Overig) heeft 10px extra ruimte onder "Focus dashboard"; "Vandaag" schuift eveneens 10px extra naar beneden. De ruimte tussen "Nog te doen" en het eerste item en tussen "Up to date" en het eerste item is 5px kleiner.
 
 ## Overig
 - Wijzigingen in aanpak, weging, sortering, filters of weergaveregels die de gebruiker in de chat bijstuurt, worden hier vastgelegd zodat ze altijd terug te lezen en aan te passen zijn.

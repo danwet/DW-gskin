@@ -2790,14 +2790,14 @@ button.menubalk-tab {
   .gskin2-dashboard .atelier-rail-scroll::-webkit-scrollbar {display:none}
   .gskin2-dashboard .atelier-rail-ruimte {height:calc(48px + var(--gskin2-rail-tijdlijnruimte, 0px)); pointer-events:none}
   .gskin2-dashboard .atelier-todo-sectie::after {content:""; display:block; height:24.48px}
-  .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todo-kop {position:sticky; top:0; z-index:3; margin-top:0; padding-bottom:22px; --kleef-vlak:var(--page); background:var(--page)}
+  .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todo-kop {position:sticky; top:0; z-index:3; margin-top:0; padding-bottom:17px; --kleef-vlak:var(--page); background:var(--page)}
   .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todo-kop::before {content:""; position:absolute; left:0; right:0; bottom:100%; height:2px; background:var(--page); pointer-events:none}
-  .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todo-kop::after {top:calc(100% - 22px); height:22px}
+  .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todo-kop::after {top:calc(100% - 17px); height:17px}
   .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todos {margin-top:0}
   .gskin2-dashboard .atelier-todo-sectie > .atelier-rail-leeg {margin-top:0}
   .gskin2-dashboard .gskin2-columns .atelier-rail-scroll > section.mt-6 {position:sticky; top:0; z-index:3; margin-top:0; background:var(--page)}
-  .gskin2-dashboard .atelier-rail-scroll > section.mt-6 > h2 {position:relative; z-index:3; margin:0; padding-bottom:22px; --kleef-vlak:var(--page); background:var(--page)}
-  .gskin2-dashboard .atelier-rail-scroll > section.mt-6 > h2::after {content:""; position:absolute; z-index:1; top:calc(100% - 22px); right:0; left:0; height:22px; pointer-events:none;
+  .gskin2-dashboard .atelier-rail-scroll > section.mt-6 > h2 {position:relative; z-index:3; margin:0; padding-bottom:17px; --kleef-vlak:var(--page); background:var(--page)}
+  .gskin2-dashboard .atelier-rail-scroll > section.mt-6 > h2::after {content:""; position:absolute; z-index:1; top:calc(100% - 17px); right:0; left:0; height:17px; pointer-events:none;
     background:linear-gradient(to bottom,var(--page) 0%,color-mix(in srgb,var(--page) 72%,transparent) 38%,transparent 100%); box-shadow:none}
   .gskin2-dashboard .atelier-rail-scroll > section.mt-6 .bestellingen-lijst {margin-top:0}
   .gskin2-dashboard .atelier-rail-scroll > h2 {margin-top:32px}
@@ -3030,6 +3030,7 @@ button.menubalk-tab {
     transition:color .15s ease,background-color .15s ease,opacity .12s ease .22s,visibility 0s .22s
   }
   .gskin2-columns {--gskin2-tabhoogte:44px;--gskin2-kolomgap:clamp(20px,2.4vw,48px)}
+  .gskin2-dashboard .gskin2-columns {margin-top:10px}
   /* Gskin 2.0: 20px meer lucht tussen de selectortabs en de eerste kaart.
      Dezelfde variabele voedt de spacers en plakkende koppen, dus de
      overscroll-ruimte bovenin blijft bestaan (wordt juist 20px ruimer). */
@@ -3362,8 +3363,8 @@ button.menubalk-tab {
   .komend-as {position:absolute;bottom:0;left:5px;right:0;border-bottom:1px solid var(--atelier-tijdlijn)}
   .gskin2-dashboard:has(>.tijdlijn-lijn) .komend-as {border-bottom-color:transparent}
   .komend-groep {grid-area:1/1;position:relative;left:0;justify-self:start;display:grid;gap:3px;box-sizing:border-box}
-  .komend-stam {position:absolute;bottom:0;width:1px;background:var(--atelier-accent);opacity:.65;transform-origin:bottom center}
-  .komend-label {display:grid;width:100%;min-width:0;box-sizing:border-box;white-space:normal;justify-items:center;gap:3px;padding:7px 5px;color:var(--ink);
+  .komend-stam {position:absolute;bottom:0;z-index:1;width:1px;background:var(--atelier-accent);opacity:.65;transform-origin:bottom center}
+  .komend-label {position:relative;z-index:2;display:grid;width:100%;min-width:0;box-sizing:border-box;white-space:normal;justify-items:center;gap:3px;padding:7px 5px;color:var(--ink);
     font:normal 12px/1.26 var(--font-geist),"Avenir Next","Segoe UI",sans-serif;letter-spacing:-.016em;text-align:center;text-wrap:balance;
     overflow-wrap:anywhere;border-radius:6px;background:color-mix(in srgb,var(--atelier-accent) 6%,var(--page));box-shadow:0 0 0 3px var(--page)}
   .komend-label>span,.komend-label>strong {min-width:0;max-width:100%}
