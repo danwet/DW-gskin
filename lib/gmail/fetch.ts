@@ -269,9 +269,13 @@ export function mapGmailMessage(data: unknown): InboundMessage | null {
     fromEmail = rawFrom.replace(/^["']|["']$/g, "").trim();
   }
 
-  const plain = findPlainText(message.payload);
+  const plainRaw = findPlainText(message.payload);
   const html = findHtml(message.payload);
-  const body = plain || (html ? htmlToText(html) : "");
+  const plainZietErUitAlsHtml =
+    /^\s*<(?:!doctype|html|head|body)\b/i.test(plainRaw) ||
+    /<(?:html|body|table|div|p)\b/i.test(plainRaw.slice(0, 400));
+  const plain = plainZietErUitAlsHtml ? "" : plainRaw;
+  const body = plain.trim() ? plain : html ? htmlToText(html) : plainRaw;
   const from = afzenderNaam(senderDisplayName(rawName, fromEmail), fromEmail, subject, body);
   return {
     id: message.id,
@@ -307,7 +311,10 @@ function findLeesbareBijlagen(payload: unknown): { filename: string; mime: strin
     };
     const mime = (deel.mimeType ?? "").toLowerCase().split(";")[0].trim();
     const naam = deel.filename ?? "";
-    const leesbaar = mime.startsWith("text/") ? mime !== "text/html" : isLeesbaarDocument(mime, naam);
+    const isPdf = mime === "application/pdf" || /\.pdf$/i.test(naam);
+    const leesbaar = !isPdf && (
+      mime.startsWith("text/") ? mime !== "text/html" : isLeesbaarDocument(mime, naam)
+    );
     if (naam && leesbaar && (deel.body?.attachmentId || deel.body?.data)) {
       gevonden.push({ filename: naam, mime, attachmentId: deel.body?.attachmentId, data: deel.body?.data });
     }
@@ -406,7 +413,7 @@ export async function fetchGmailMessage(accessToken: string, id: string): Promis
     for (const part of mapped.pdfAttachments ?? []) {
       const text = await pdfTextFromPayload(part, accessToken, id);
       if (text) {
-        mapped.body = `${mapped.body ?? ""}\n\n--- Bijlage: ${part.filename} ---\n${text.slice(0, 6000)}`.trim();
+        mapped.body = `${mapped.body ?? ""}\n\n--- Factuurbijlage: ${part.filename} ---\n${text.slice(0, 6000)}`.trim();
       }
     }
   } catch {

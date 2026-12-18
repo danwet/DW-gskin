@@ -1,7 +1,10 @@
 import "server-only";
 
 import { listThreadMessages } from "@/lib/gmail/store";
-import { betaalverzoekActie, betaalverzoekUitMail, dueDateFromInvoiceText } from "./build";
+import {
+  betaalverzoekActie, betaalverzoekUitMail, dueDateFromInvoiceText,
+  extractAttachmentText, invoiceFromAttachmentText, withInvoiceAmount,
+} from "./build";
 import { herstelBetaalverzoek, herstelIncasso, setInvoiceDueDate } from "./store";
 import { incassoFeitenUitMail } from "./incasso";
 import { invoiceTier } from "./invoice-tier";
@@ -35,12 +38,18 @@ export async function healInvoiceDueDates(userId: string, items: MailAssessment[
       const messages = await listThreadMessages(userId, item.conversationId);
       const bron = messages.find(message => message.id === item.sourceMessageId) ?? messages.at(-1);
       if (!bron || bron.fromEmail.toLowerCase() !== item.fromEmail?.toLowerCase()) continue;
-      const invoice = betaalverzoekUitMail(bron);
+      const bijlage = extractAttachmentText(bron.body);
+      const uitBijlage = bijlage
+        ? invoiceFromAttachmentText(bijlage, { supplier: item.from || bron.from, open: true })
+        : undefined;
+      const invoice = betaalverzoekUitMail(bron) ?? uitBijlage;
       if (invoice?.amount == null) continue;
       const patch = {
         invoice,
-        nextAction: betaalverzoekActie(invoice.amount),
-        shortSubject: item.subject,
+        nextAction: invoice.paymentRequest
+          ? betaalverzoekActie(invoice.amount)
+          : withInvoiceAmount("Betaal factuur", invoice.amount, invoice.currency),
+        shortSubject: item.shortSubject || item.subject,
         tier: invoiceTier(invoice) ?? item.tier,
         deadline: invoice.dueDate ?? item.deadline,
         deadlineIsEstimate: invoice.dueDate ? undefined : item.deadlineIsEstimate,

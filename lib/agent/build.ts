@@ -14,12 +14,15 @@ import { detectShipment } from "./shipment";
 import { detectPayment } from "./payment";
 import { isValidIban } from "../epc";
 import { htmlToText } from "../gmail/html";
+import { parseInvoiceText } from "../scan/extract";
+
+const BIJLAGE_MARKERS = ["--- Factuurbijlage:", "--- Bijlage:"];
 
 /** The text that came out of a PDF attachment, if the mail carried one. */
 export function extractAttachmentText(body?: string): string {
   if (!body) return "";
-  const marker = body.indexOf("--- Factuurbijlage:");
-  return marker === -1 ? "" : body.slice(marker);
+  const plekken = BIJLAGE_MARKERS.map((marker) => body.indexOf(marker)).filter((plek) => plek >= 0);
+  return plekken.length ? body.slice(Math.min(...plekken)) : "";
 }
 
 /**
@@ -28,8 +31,9 @@ export function extractAttachmentText(body?: string): string {
  */
 /** The message body without the extracted attachment block. */
 export function stripAttachmentText(body: string): string {
-  const marker = body.indexOf("--- Factuurbijlage:");
-  return marker === -1 ? body : body.slice(0, marker);
+  if (!body) return body;
+  const plekken = BIJLAGE_MARKERS.map((marker) => body.indexOf(marker)).filter((plek) => plek >= 0);
+  return plekken.length ? body.slice(0, Math.min(...plekken)) : body;
 }
 
 /**
@@ -201,6 +205,14 @@ export function dueDateFromInvoiceText(text: string): string | null {
     if (datum) return datum;
   }
 
+  const voorBetaling = text.match(
+    /\bvoor\s+(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|\d{1,2}\s+[a-z]+\s+20\d{2})\b[^.!?\n]{0,100}?\b(?:over\s+te\s+maken|overmaken|te\s+betalen|betalen|voldoen)\b/i,
+  );
+  if (voorBetaling) {
+    const datum = incassoDatum(voorBetaling[1]);
+    if (datum) return datum;
+  }
+
   // Betaaltermijn: "binnen 14 dagen" gerekend vanaf de factuurdatum.
   const term = text.match(/binnen\s+(\d{1,2})\s+(?:werk)?dagen/i);
   const invoiceDate = text.match(/factuurdatum[^0-9]{0,20}(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/i);
@@ -212,16 +224,16 @@ export function dueDateFromInvoiceText(text: string): string | null {
 }
 
 export function ibanFromInvoiceText(text: string): string | null {
-  const pattern = /\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b/g;
+  const pattern = /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]){10,30}\b/g;
   const scored: { iban: string; score: number; at: number }[] = [];
 
   for (const match of text.matchAll(pattern)) {
-    const iban = match[0].toUpperCase();
+    const iban = match[0].replace(/\s+/g, "").toUpperCase();
     if (!isValidIban(iban)) continue;
 
     const at = match.index ?? 0;
     const before = text.slice(Math.max(0, at - 90), at).toLowerCase();
-    const after = text.slice(at + iban.length, at + iban.length + 40).toLowerCase();
+    const after = text.slice(at + match[0].length, at + match[0].length + 40).toLowerCase();
 
     let score = 0;
     if (/(te betalen|overmaken|betalen op|betaal|maak.{0,10}over|iban|rekeningnummer)/.test(before)) score += 3;
@@ -238,6 +250,38 @@ export function ibanFromInvoiceText(text: string): string | null {
   // Highest score wins; on a tie the later one (footer) is more likely the supplier.
   scored.sort((a, b) => b.score - a.score || b.at - a.at);
   return scored[0].iban;
+}
+
+/** Bouwt betaalgegevens uit de tekst van een PDF-factuurbijlage. */
+export function invoiceFromAttachmentText(
+  text: string,
+  opts: { supplier?: string; open?: boolean } = {},
+): InvoiceAssessment | undefined {
+  if (!text?.trim()) return undefined;
+  const schoon = text.replace(/[\u200b-\u200d\ufeff]/g, "");
+  const parsed = parseInvoiceText(schoon);
+  const nummer = parsed.invoiceNumber.trim();
+  const bedrag =
+    closingBalanceFromText(schoon) ??
+    outstandingAmountFromText(schoon) ??
+    amountFromInvoiceText(schoon) ??
+    singleTotalFromText(schoon) ??
+    parsed.amount;
+  const iban = ibanFromInvoiceText(schoon) ?? (parsed.iban ? parsed.iban.replace(/\s+/g, "").toUpperCase() : "");
+  const due = dueDateFromInvoiceText(schoon) ?? (parsed.dueDate || null);
+  if (!nummer && bedrag == null && !iban && !due) return undefined;
+  return {
+    supplier: opts.supplier?.trim() || parsed.supplier || undefined,
+    invoiceNumber: nummer || undefined,
+    invoiceDate: parsed.invoiceDate || undefined,
+    amount: bedrag ?? undefined,
+    currency: parsed.currency || (bedrag != null ? "EUR" : undefined),
+    iban: iban || undefined,
+    dueDate: due || undefined,
+    reference: parsed.reference.trim() || undefined,
+    paymentStatus: opts.open ? "open_per_sender" : "unknown",
+    paymentAdvice: opts.open ? "Afzender meldt dat de factuur nog openstaat." : undefined,
+  };
 }
 
 /**
@@ -441,17 +485,33 @@ export function buildAssessment(
   // it when the PDF splits the currency symbol from the number.
   const attachmentText = extractAttachmentText(latest.body);
   const attachmentAmount = attachmentText ? amountFromInvoiceText(attachmentText) : null;
+  const mailZonderBijlage = stripAttachmentText(latest.body ?? "");
   // The mail text itself is decisive too: a model that reads a reminder often
   // quotes the original invoice total instead of what is still owed.
   // The invoice itself lives in the attachment when there is one, so read the
   // amounts there first; a reminder's prose rarely holds the table.
-  const invoiceText = attachmentText || stripAttachmentText(latest.body ?? "");
-  const bodyAmount = amountFromInvoiceText(stripAttachmentText(latest.body ?? ""));
+  const invoiceText = attachmentText || mailZonderBijlage;
+  const bodyAmount = amountFromInvoiceText(mailZonderBijlage);
   // "Restant afrekening" and "nog te betalen" win over everything, the model included.
   const closing = closingBalanceFromText(invoiceText);
   const outstanding = outstandingAmountFromText(invoiceText);
   const singleTotal = singleTotalFromText(invoiceText);
   const attachmentIban = attachmentText ? ibanFromInvoiceText(attachmentText) : null;
+  const herinneringOpen = /openstaand|herinnering|aanmaning|incasso|nog geen betaling|niet betaald|verzoeken/i.test(
+    `${latest.subject ?? ""}\n${mailZonderBijlage}`,
+  );
+
+  // Een factuur/afrekening (ook een maandfactuur met automatische incasso) is
+  // een te betalen factuur, geen incasso-melding.
+  const factuurInMail = isFactuurmail([latest.subject ?? "", latest.snippet ?? "", latest.body ?? "", draft.shortSubject ?? ""].join("\n"));
+  const attachmentInvoice = attachmentText && (
+    draft.category === "invoice" ||
+    draft.invoice ||
+    factuurInMail ||
+    /factuur|invoice|nota|rekening|aanmaning|herinnering|incasso|betaalverzoek/i.test(
+      `${latest.subject ?? ""}\n${mailZonderBijlage}\n${draft.shortSubject ?? ""}`,
+    )
+  ) ? invoiceFromAttachmentText(attachmentText, { supplier: counterparty.from, open: herinneringOpen }) : undefined;
 
   // Het model mag een bedrag alleen doorgeven als het echt in de mail staat:
   // anders komt er een factuurnummer of iets anders als "te betalen" op de kaart.
@@ -476,29 +536,27 @@ export function buildAssessment(
   // Een automatische incasso is geen te betalen factuur. Herstel dat hier ook
   // wanneer het model hem als factuur zag, zodat de opgeslagen rij klopt.
   const incassoBron = [draft.invoice?.paymentAdvice ?? "", latest.subject ?? "", latest.body ?? "", latest.snippet ?? ""].join("\n");
-  // Een factuur/afrekening (ook een maandfactuur met automatische incasso) is
-  // een te betalen factuur, geen incasso-melding.
-  const factuurInMail = isFactuurmail([latest.subject ?? "", latest.snippet ?? "", latest.body ?? "", draft.shortSubject ?? ""].join("\n"));
   const incassoVlag = meldtIncasso(incassoBron) && !factuurInMail;
   const incassoFeiten = incassoVlag ? incassoFeitenUitMail(incassoBron) : undefined;
   const incassoDag = incassoVlag ? incassoFeiten?.datum ?? incassoDatumUitMail(latest.body ?? "") ?? incassoDatumUitMail(latest.snippet ?? "") ?? incassoDatum(incassoBron) ?? draft.invoice?.dueDate ?? undefined : undefined;
 
   let invoice: InvoiceAssessment | undefined = draft.invoice
     ? {
-        supplier: draft.invoice.supplier || counterparty.from || undefined,
-        invoiceDate: draft.invoice.invoiceDate,
+        supplier: draft.invoice.supplier || attachmentInvoice?.supplier || counterparty.from || undefined,
+        invoiceDate: draft.invoice.invoiceDate || attachmentInvoice?.invoiceDate,
         vat: draft.invoice.vat,
         lines: draft.invoice.lines,
-        invoiceNumber: draft.invoice.invoiceNumber || undefined,
-        amount: closing ?? outstanding ?? attachmentAmount ?? singleTotal ?? modelAmount ?? bodyAmount ?? undefined,
-        currency: draft.invoice.currency || undefined,
-        iban: draft.invoice.iban || attachmentIban || undefined,
-        dueDate: incassoDag ?? dueDateFromInvoiceText(latest.body ?? "") ?? draft.invoice.dueDate ?? (attachmentText ? dueDateFromInvoiceText(attachmentText) : null) ?? undefined,
+        invoiceNumber: draft.invoice.invoiceNumber || attachmentInvoice?.invoiceNumber || undefined,
+        amount: closing ?? outstanding ?? attachmentAmount ?? singleTotal ?? modelAmount ?? bodyAmount ?? attachmentInvoice?.amount ?? undefined,
+        currency: draft.invoice.currency || attachmentInvoice?.currency || undefined,
+        iban: draft.invoice.iban || attachmentIban || attachmentInvoice?.iban || undefined,
+        dueDate: incassoDag ?? dueDateFromInvoiceText(latest.body ?? "") ?? draft.invoice.dueDate ?? attachmentInvoice?.dueDate ?? undefined,
+        reference: attachmentInvoice?.reference,
         paymentStatus: draft.invoice.paymentStatus,
         paymentAdvice: draft.invoice.paymentAdvice || undefined,
         unreadAttachment: draft.invoice.unreadAttachment || undefined,
       }
-    : undefined;
+    : attachmentInvoice;
   // Een bank-incassomelding is vaak geen factuur voor het model: leid de
   // crediteur, het bedrag en de incassodatum dan zelf uit de mail af, zodat
   // de incasso op de tijdlijn en onder Up to date kan verschijnen.
