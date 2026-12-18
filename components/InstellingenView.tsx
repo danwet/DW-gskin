@@ -2,9 +2,9 @@
 
 import { isGskin2, skins } from "@/lib/settings";
 import { hueLampen, type HueLamp } from "@/lib/hue";
-import { AFVAL_BAKKEN, AFVAL_STANDAARD_URL } from "@/lib/afvalkalender";
+import { AFVAL_BAKKEN, AFVAL_STANDAARD_URL, type AfvalAfspraak, type AfvalBakId } from "@/lib/afvalkalender";
 
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Modal } from "@/components/kit/modal";
 import { NavIcon, type NavIconNaam } from "@/components/nav-iconen";
@@ -102,6 +102,7 @@ type Pagina =
   | { id: "thuis" }
   | { id: "hue" }
   | { id: "sonos" }
+  | { id: "afvalkalender" }
   | { id: "zoom" };
 
 const PROVIDER_OPTIONS: { id: string; label: string }[] = [
@@ -549,6 +550,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
     "mail-geheugen": "Mailgeheugen",
     triage: "Mail Triage",
     thuis: "Thuis",
+    afvalkalender: "Afvalkalender",
     zoom: "Tekst zoom",
   };
 
@@ -709,7 +711,13 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
             <Kaart>
               <MenuRij icoon="display" label="Hue" onClick={() => duw({ id: "hue" })} />
               <MenuRij icoon="display" label="Sonos" onClick={() => duw({ id: "sonos" })} />
+              <MenuRij icoon="today" label="Afvalkalender" onClick={() => duw({ id: "afvalkalender" })} />
             </Kaart>
+          </Scherm>
+        );
+      case "afvalkalender":
+        return (
+          <Scherm titel="Afvalkalender" onTerug={terug}>
             <AfvalkalenderSectie />
           </Scherm>
         );
@@ -1454,32 +1462,62 @@ function GroenVinkje({ label }: { label: string }) {
   );
 }
 
+function afvalMaandTitel(iso: string): string {
+  const tekst = new Date(`${iso}T12:00:00Z`).toLocaleDateString("nl-NL", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  return tekst.charAt(0).toUpperCase() + tekst.slice(1);
+}
+
+function afvalDagLabel(iso: string): string {
+  return new Date(`${iso}T12:00:00Z`).toLocaleDateString("nl-NL", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+}
+
 function AfvalkalenderSectie() {
   const { settings, updateSettings } = useApp();
+  const [url, zetUrl] = useState(settings.afvalUrl ?? "");
+  const [postcode, zetPostcode] = useState(settings.afvalPostcode ?? "");
+  const [huisnummer, zetHuisnummer] = useState(settings.afvalHuisnummer ?? "");
+  const [bakken, zetBakken] = useState<AfvalBakId[]>(() => [...(settings.afvalBakken ?? [])]);
   const [controle, zetControle] = useState<{ urlOk: boolean; adres: string | null }>({
     urlOk: false,
     adres: null,
   });
-  const afvalUrl = (settings.afvalUrl ?? "").trim() || AFVAL_STANDAARD_URL;
-  const postcode = (settings.afvalPostcode ?? "").trim();
-  const huisnummer = (settings.afvalHuisnummer ?? "").trim();
+  const [afspraken, zetAfspraken] = useState<AfvalAfspraak[]>([]);
+  const [agendaBezig, zetAgendaBezig] = useState(false);
+  const [bezig, zetBezig] = useState(false);
+  const [melding, zetMelding] = useState("");
+
+  const controleer = useCallback(async (
+    waarden: { url: string; postcode: string; huisnummer: string },
+    signaal?: AbortSignal,
+  ) => {
+    const params = new URLSearchParams({ url: waarden.url.trim() || AFVAL_STANDAARD_URL });
+    if (waarden.postcode.trim()) params.set("postcode", waarden.postcode.trim());
+    if (waarden.huisnummer.trim()) params.set("huisnummer", waarden.huisnummer.trim());
+    const response = await fetch("/api/afvalkalender/controle?" + params, { signal: signaal, cache: "no-store" });
+    if (!response.ok) throw new Error("Controle mislukt.");
+    const data = await response.json().catch(() => null) as { urlOk?: boolean; adres?: string | null } | null;
+    return {
+      urlOk: Boolean(data?.urlOk),
+      adres: typeof data?.adres === "string" ? data.adres : null,
+    };
+  }, []);
 
   useEffect(() => {
     zetControle({ urlOk: false, adres: null });
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      const params = new URLSearchParams({ url: afvalUrl });
-      if (postcode) params.set("postcode", postcode);
-      if (huisnummer) params.set("huisnummer", huisnummer);
-      fetch("/api/afvalkalender/controle?" + params, { signal: controller.signal, cache: "no-store" })
-        .then(async (response) => response.ok ? await response.json() : null)
-        .then((data) => {
-          if (!controller.signal.aborted) {
-            zetControle({
-              urlOk: Boolean(data?.urlOk),
-              adres: typeof data?.adres === "string" ? data.adres : null,
-            });
-          }
+      void controleer({ url, postcode, huisnummer }, controller.signal)
+        .then((resultaat) => {
+          if (!controller.signal.aborted) zetControle(resultaat);
         })
         .catch(() => {
           if (!controller.signal.aborted) zetControle({ urlOk: false, adres: null });
@@ -1489,89 +1527,199 @@ function AfvalkalenderSectie() {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [afvalUrl, postcode, huisnummer]);
+  }, [url, postcode, huisnummer, controleer]);
+
+  const bakkenSleutel = bakken.join(",");
+  useEffect(() => {
+    if (!postcode.trim() || !huisnummer.trim() || !bakkenSleutel) {
+      zetAfspraken([]);
+      zetAgendaBezig(false);
+      return;
+    }
+    const controller = new AbortController();
+    zetAgendaBezig(true);
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams({
+        url: url.trim() || AFVAL_STANDAARD_URL,
+        postcode: postcode.trim(),
+        huisnummer: huisnummer.trim(),
+        bakken: bakkenSleutel,
+      });
+      fetch("/api/afvalkalender/agenda?" + params, { signal: controller.signal, cache: "no-store" })
+        .then(async (response) => response.ok ? await response.json() : null)
+        .then((data) => {
+          if (controller.signal.aborted) return;
+          zetAfspraken(Array.isArray(data?.afspraken) ? data.afspraken : []);
+          zetAgendaBezig(false);
+        })
+        .catch(() => {
+          if (controller.signal.aborted) return;
+          zetAfspraken([]);
+          zetAgendaBezig(false);
+        });
+    }, 450);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [url, postcode, huisnummer, bakkenSleutel]);
+
+  async function opslaan() {
+    if (bezig) return;
+    zetBezig(true);
+    zetMelding("");
+    const waarden = { url: url.trim(), postcode: postcode.trim(), huisnummer: huisnummer.trim() };
+    updateSettings({
+      afvalUrl: waarden.url,
+      afvalPostcode: waarden.postcode,
+      afvalHuisnummer: waarden.huisnummer,
+      afvalBakken: bakken,
+    });
+    try {
+      const resultaat = await controleer(waarden);
+      zetControle(resultaat);
+      if (!resultaat.urlOk) zetMelding("De URL van de afvalkalender kon niet worden gelezen.");
+      else if (waarden.postcode && waarden.huisnummer && !resultaat.adres) {
+        zetMelding("Geen adres gevonden voor deze postcode en dit huisnummer.");
+      } else zetMelding("Opgeslagen.");
+    } catch {
+      zetMelding("De afvalkalender kon niet worden gecontroleerd.");
+    } finally {
+      zetBezig(false);
+    }
+  }
+
+  const maanden: { sleutel: string; titel: string; items: AfvalAfspraak[] }[] = [];
+  for (const afspraak of afspraken) {
+    const sleutel = afspraak.datum.slice(0, 7);
+    const laatste = maanden[maanden.length - 1];
+    if (laatste?.sleutel === sleutel) laatste.items.push(afspraak);
+    else maanden.push({ sleutel, titel: afvalMaandTitel(afspraak.datum), items: [afspraak] });
+  }
 
   return (
-    <div className="mt-4">
-      <Kaart>
-        <div className="space-y-4 px-4 py-4">
-          <div>
-            <h2 className="text-[15.5px] font-semibold text-[var(--ink)]">Afvalkalender</h2>
-            <p className="mt-1 text-[12.5px] leading-5 text-[var(--muted)]">
-              Vul je postcode en huisnummer in. Gskin zet alleen het eerstvolgende ophaalmoment van de gekozen bakken op de tijdlijn.
-            </p>
-          </div>
-          <div>
-            <div className="flex items-end gap-2.5">
-              <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-2">
-                <Field label="Postcode">
-                  <input
-                    value={settings.afvalPostcode}
-                    onChange={(event) => updateSettings({ afvalPostcode: event.target.value.toUpperCase() })}
-                    placeholder="1234 AB"
-                    autoComplete="postal-code"
-                    className={`${inputClass} w-full`}
-                  />
-                </Field>
-                <Field label="Huisnummer">
-                  <input
-                    value={settings.afvalHuisnummer}
-                    onChange={(event) => updateSettings({ afvalHuisnummer: event.target.value })}
-                    placeholder="34"
-                    inputMode="numeric"
-                    className={`${inputClass} w-full`}
-                  />
-                </Field>
-              </div>
-              {controle.adres && (
-                <span className="mb-[9px] flex">
-                  <GroenVinkje label="Adres gevonden" />
-                </span>
-              )}
+    <>
+    <Kaart>
+      <div className="space-y-4 px-4 py-4">
+        <div>
+          <h2 className="text-[15.5px] font-semibold text-[var(--ink)]">Afvalkalender</h2>
+          <p className="mt-1 text-[12.5px] leading-5 text-[var(--muted)]">
+            Vul je postcode en huisnummer in. Gskin zet alleen het eerstvolgende ophaalmoment van de gekozen bakken op de tijdlijn.
+          </p>
+        </div>
+        <div>
+          <div className="flex items-end gap-2.5">
+            <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-2">
+              <Field label="Postcode">
+                <input
+                  value={postcode}
+                  onChange={(event) => { zetPostcode(event.target.value.toUpperCase()); zetMelding(""); }}
+                  placeholder="1234 AB"
+                  autoComplete="postal-code"
+                  className={`${inputClass} w-full`}
+                />
+              </Field>
+              <Field label="Huisnummer">
+                <input
+                  value={huisnummer}
+                  onChange={(event) => { zetHuisnummer(event.target.value); zetMelding(""); }}
+                  placeholder="34"
+                  inputMode="numeric"
+                  className={`${inputClass} w-full`}
+                />
+              </Field>
             </div>
             {controle.adres && (
-              <p role="status" className="mt-1.5 text-[12px] leading-5 text-[var(--muted)]">
-                {controle.adres}
-              </p>
+              <span className="mb-[9px] flex">
+                <GroenVinkje label="Adres gevonden" />
+              </span>
             )}
           </div>
-          <Field label="URL van de afvalkalender">
-            <div className="flex items-center gap-2">
-              <input
-                type="url"
-                value={settings.afvalUrl}
-                onChange={(event) => updateSettings({ afvalUrl: event.target.value })}
-                placeholder={AFVAL_STANDAARD_URL}
-                className={`${inputClass} min-w-0 flex-1`}
-              />
-              {controle.urlOk && <GroenVinkje label="URL van de afvalkalender gelezen" />}
+          {controle.adres && (
+            <p role="status" className="mt-1.5 text-[12px] leading-5 text-[var(--muted)]">
+              {controle.adres}
+            </p>
+          )}
+        </div>
+        <Field label="URL van de afvalkalender">
+          <div className="flex items-center gap-2">
+            <input
+              type="url"
+              value={url}
+              onChange={(event) => { zetUrl(event.target.value); zetMelding(""); }}
+              placeholder={AFVAL_STANDAARD_URL}
+              className={`${inputClass} min-w-0 flex-1`}
+            />
+            {controle.urlOk && <GroenVinkje label="URL van de afvalkalender gelezen" />}
+          </div>
+        </Field>
+        <fieldset>
+          <legend className="text-[13px] text-[var(--ink)]">Welke bakken wil je op de tijdlijn?</legend>
+          <div className="mt-2 grid gap-2">
+            {AFVAL_BAKKEN.map((bak) => {
+              const aan = bakken.includes(bak.id);
+              return (
+                <label key={bak.id} className="flex items-center gap-2 text-[13.5px] text-[var(--ink)]">
+                  <input
+                    type="checkbox"
+                    checked={aan}
+                    onChange={() => {
+                      zetBakken(huidig => aan ? huidig.filter((id) => id !== bak.id) : [...huidig, bak.id]);
+                      zetMelding("");
+                    }}
+                  />
+                  <span>{bak.label} ({bak.bak})</span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+        <div className="flex items-center justify-between gap-3 pt-1">
+          <span role="status" className="text-[12.5px] text-[var(--muted)]">{melding}</span>
+          <button type="button" className={primaryClass} onClick={() => void opslaan()} disabled={bezig}>
+            {bezig ? "Opslaan…" : "Opslaan"}
+          </button>
+        </div>
+      </div>
+    </Kaart>
+    <div className="mt-4">
+      <Kaart>
+        <div className="px-4 py-4">
+          <h2 className="text-[15.5px] font-semibold text-[var(--ink)]">Komende 12 maanden</h2>
+          <p className="mt-1 text-[12.5px] leading-5 text-[var(--muted)]">
+            De ophaalmomenten van de gekozen bakken, per maand.
+          </p>
+          {afspraken.length === 0 ? (
+            <p className="mt-3 text-[13px] leading-5 text-[var(--muted)]">
+              {agendaBezig
+                ? "Ophaalmomenten ophalen…"
+                : postcode.trim() && huisnummer.trim() && bakken.length > 0
+                  ? "Geen ophaalmomenten gevonden voor de gekozen bakken."
+                  : "Vul je postcode en huisnummer in en kies minimaal één bak."}
+            </p>
+          ) : (
+            <div className="mt-4 space-y-5">
+              {maanden.map((maand) => (
+                <section key={maand.sleutel}>
+                  <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--muted)]">{maand.titel}</h3>
+                  <ul className="mt-1.5 divide-y divide-[var(--line)]">
+                    {maand.items.map((afspraak, index) => (
+                      <li key={`${afspraak.datum}-${afspraak.bakId}-${index}`} className="flex items-center gap-2.5 py-2 text-[13.5px]">
+                        <span className="w-[92px] shrink-0 text-[12px] tabular-nums text-[var(--muted)]">{afvalDagLabel(afspraak.datum)}</span>
+                        <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: afspraak.kleur }} />
+                        <span className="min-w-0 truncate text-[var(--ink)]">{afspraak.bak}</span>
+                        <span className="ml-auto shrink-0 text-[12px] text-[var(--muted)]">{afspraak.label}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
             </div>
-          </Field>
-          <fieldset>
-            <legend className="text-[13px] text-[var(--ink)]">Welke bakken wil je op de tijdlijn?</legend>
-            <div className="mt-2 grid gap-2">
-              {AFVAL_BAKKEN.map((bak) => {
-                const aan = settings.afvalBakken.includes(bak.id);
-                return (
-                  <label key={bak.id} className="flex items-center gap-2 text-[13.5px] text-[var(--ink)]">
-                    <input
-                      type="checkbox"
-                      checked={aan}
-                      onChange={() => updateSettings({
-                        afvalBakken: aan
-                          ? settings.afvalBakken.filter((id) => id !== bak.id)
-                          : [...settings.afvalBakken, bak.id],
-                      })}
-                    />
-                    <span>{bak.label} ({bak.bak})</span>
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
+          )}
         </div>
       </Kaart>
     </div>
+    </>
   );
 }
 /** Modelnamen lees je het beste in een vaste breedte, net als de HTML. */

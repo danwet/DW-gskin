@@ -198,6 +198,7 @@ const Postit = defineComponent({
   props: notitieSchema,
   component: ({ props }) => {
     const klik = gebruikActie(props);
+    const actieTekst = props.titel.trim().replace(/^waarschuwing$/i, "Waarschuwing!");
     const eerste = props.nummer === 1;
     const stijl = plakStijl(props.sleutel, props.nummer, eerste);
     const kantel = tekstKantel(props.sleutel, props.nummer);
@@ -219,7 +220,7 @@ const Postit = defineComponent({
           <span className="gskin2-sticky-swash gskin2-sticky-swash-deadline" aria-hidden="true">{swashTeken(props.swashDeadline)}</span>
         </span>}
         <span className="gskin2-sticky-actie">
-          <span className="gskin2-sticky-actie-tekst">{actieMetBedrag(props.titel)}</span>
+          <span className="gskin2-sticky-actie-tekst">{actieMetBedrag(actieTekst)}</span>
           <span className="gskin2-sticky-swash gskin2-sticky-swash-actie" aria-hidden="true">{swashTeken(props.swashActie)}</span>
         </span>
         {props.detail && <span className="gskin2-sticky-afzender">{props.detail}</span>}

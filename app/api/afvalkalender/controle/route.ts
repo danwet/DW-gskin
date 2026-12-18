@@ -2,6 +2,7 @@ import { sessionUser, unauthorized } from "@/lib/api-auth";
 import { AFVAL_STANDAARD_URL, controleerAfvalUrl, zoekAfvalAdres } from "@/lib/afvalkalender";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export async function GET(request: Request) {
   const user = await sessionUser();
