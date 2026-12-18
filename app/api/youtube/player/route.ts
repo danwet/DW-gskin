@@ -50,6 +50,7 @@ html.ingebed,html.ingebed body{background:transparent}
 html.ingebed #kader{border-radius:8px;box-shadow:none}
 html.ingebed .bediening,html.ingebed .sluit{display:none!important}
 html.ingebed.vast .bediening{display:flex!important}
+html.ingebed.vast iframe{pointer-events:auto}
 body{position:relative;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif;-webkit-user-select:none;user-select:none}
 #kader{position:absolute;inset:0;overflow:hidden;background:#000;transition:filter .28s ease,opacity .28s ease}
 html.gedimd #kader{filter:blur(5px);opacity:.72}
