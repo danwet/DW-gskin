@@ -31,6 +31,7 @@ import { getSyncProgress, type SyncProgress } from "@/lib/gmail/sync";
 import { archiveGmailMessage } from "@/lib/gmail/actions";
 import { laatsteAfzenderPerThread } from "@/lib/gmail/store";
 import { meldInboxWijziging } from "@/lib/realtime";
+import { magItemZien } from "@/lib/eigenaar";
 
 export const dynamic = "force-dynamic";
 
@@ -102,7 +103,7 @@ export async function GET() {
       // Live Gmail-assessments, plus de papieren facturen die je zelf scant: die
       // hebben geen mailbox en vielen daardoor eerder buiten de lijst.
       const raw = stateDoc.assessments.filter(
-        (item) => item.mailbox === "gmail" || item.source === "scan",
+        (item) => (item.mailbox === "gmail" || item.source === "scan") && magItemZien(item, user),
       );
       // Een factuur zonder uiterste betaaldatum haalt zijn datum hier uit de
       // opgeslagen mail, zodat de kaart op eigen gegevens wordt ingedeeld.
@@ -216,7 +217,7 @@ export async function GET() {
 
     const latestMeta = meta;
     // Test data only: anything assessed from a linked Gmail account stays out.
-    const rawItems = stateDoc.assessments.filter((item) => item.mailbox !== "gmail");
+    const rawItems = stateDoc.assessments.filter((item) => item.mailbox !== "gmail" && magItemZien(item, user));
     const items = rawItems.map(item => normaliseerIncasso(pasMailGeheugenToe(item, geheugen)));
     await herstelDienstwaarschuwingen(items).catch(() => 0);
     return Response.json({

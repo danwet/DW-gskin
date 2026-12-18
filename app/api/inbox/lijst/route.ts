@@ -1,5 +1,6 @@
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import { readAssessments } from "@/lib/agent/store";
+import { magItemZien } from "@/lib/eigenaar";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,7 @@ export async function GET() {
   if (!user) return unauthorized();
 
   const items = (await readAssessments())
-    .filter((item) => item.mailbox === "gmail")
+    .filter((item) => item.mailbox === "gmail" && magItemZien(item, user))
     .map((item) => ({
       conversationId: item.conversationId,
       subject: item.subject,

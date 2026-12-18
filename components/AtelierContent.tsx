@@ -201,17 +201,39 @@ function tegelRij(table: HTMLTableElement): { kop: string; titel: string; regels
   return geldig ? cellen : null;
 }
 
+/** Juridische voetregels onder een e-mail (disclaimer, aansprakelijkheid, WWFT). */
+const DISCLAIMER_START = /(?:^|\n)\s*(?:de informatie verzonden met dit e-?mailbericht|de inhoud van dit (?:e-?mail)?bericht|dit (?:e-?mail)?bericht is (?:uitsluitend |alleen )?(?:bestemd|vertrouwelijk)|deze e-?mail is (?:uitsluitend |alleen )?(?:bestemd|vertrouwelijk)|this (?:e-?mail|message)(?: and any attachments)? (?:is|are|contains) (?:confidential|privileged|intended)|the information (?:contained )?in this (?:e-?mail|message)|if you are not the intended recipient|indien u (?:als lezer van deze mededeling )?niet de geadresseerde)/i;
+
+function isDisclaimerTekst(tekst: string): boolean {
+  const t = tekst.replace(/\s+/g, " ").trim().toLowerCase();
+  if (t.length < 30) return false;
+  let score = 0;
+  if (/(?:uitsluitend|alleen) bestemd|intended (?:solely |only )?for/.test(t) &&
+      /(?:geadresseerde|recipient|e-?mail|bericht|message|mededeling)/.test(t)) score += 2;
+  if (/niet de geadresseerde|geen recht hebt kennis te nemen|abusievelijk hebt ontvangen|if you are not the intended recipient|unauthorized (?:review|use|disclosure|distribution|copying)|kennis te nemen van dit bericht/.test(t)) score += 2;
+  if (/aansprakelijkheid|aansprakelijkheidsverzekering|vrijwaring|\bliability\b|niet aansprakelijk|no liability|not liable/.test(t)) score += 1;
+  if (/staat niet in voor|zijn niet verantwoordelijk|accepteert geen aansprakelijkheid|gezamenlijke aansprakelijkheid|beroeps-?aansprakelijkheidsverzekering|disclaims? (?:any )?liability|van toepassing zijn (?:hier )?de algemene voorwaarden/.test(t)) score += 2;
+  if (/wwft\b|wet ter voorkoming van witwassen|financial intelligence unit/.test(t)) score += 2;
+  if (/algemene voorwaarden|disclaimer|terms and conditions|privacy|vertrouwelijk|confidential/.test(t)) score += 1;
+  if (/^disclaimer\b/.test(t)) score += 2;
+  return score >= 2;
+}
+
 export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=>string|undefined, invoice?:InvoicePreview, toonBeelden = false) {
   type Blok = { n: string; v: unknown[] };
   const blokken: Blok[] = [];
   const ingeslotenAfbeeldingen: string[] = [];
   const push = (n: string, ...v: unknown[]) => { blokken.push({ n, v }); };
   const afronden = () => {
-    const schoneTekst = (tekst: string) => tekst
-      .replace(/\r\n?/g, "\n")
-      .replace(/[ \t]+\n/g, "\n")
-      .replace(/\n[ \t]*\n+/g, "\n")
-      .trim();
+    const schoneTekst = (tekst: string) => {
+      const schoon = tekst
+        .replace(/\r\n?/g, "\n")
+        .replace(/[ \t]+\n/g, "\n")
+        .replace(/\n[ \t]*\n+/g, "\n")
+        .trim();
+      const scheiding = DISCLAIMER_START.exec(schoon);
+      return scheiding && scheiding.index > 0 ? schoon.slice(0, scheiding.index).trim() : schoon;
+    };
     for (const blok of blokken) {
       if (blok.n === "Alinea" && typeof blok.v[0] === "string") {
         blok.v[0] = schoneTekst(blok.v[0])
@@ -226,6 +248,22 @@ export function contentBlocks(html:string,plain:string,inlineImage:(cid:string)=
         blokken.splice(i, 1);
       }
     }
+    // Juridische voetregels horen niet in de leesweergave. Alleen de
+    // disclaimerblokken achteraan vallen weg; de mail en ondertekening blijven.
+    let disclaimerStart = -1;
+    for (let i = blokken.length - 1; i >= 0; i--) {
+      const blok = blokken[i];
+      const tekst = blok.n === "Alinea" || blok.n === "Tussenkop" || blok.n === "__raw"
+        ? String(blok.v[0] ?? "")
+        : null;
+      if (tekst === null) continue;
+      if (isDisclaimerTekst(tekst)) {
+        disclaimerStart = i;
+        continue;
+      }
+      break;
+    }
+    if (disclaimerStart >= 0) blokken.splice(disclaimerStart);
     // Losse opsommingstekens en de tekst erachter horen op één regel, ook als ze uit
     // aparte alinea's of tabelrijen komen.
     for (let i = 0; i < blokken.length - 1; i++) {

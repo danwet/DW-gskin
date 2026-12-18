@@ -1,7 +1,7 @@
 import type { Artikel } from "./media";
 import { supabaseReadJson, supabaseWriteJson } from "./supabase/kv";
-import { aanbevolenVideos, vulVideoDuren } from "./youtube";
-import { aanbevelingsQueries, type Kijkprofiel } from "./youtube-leren";
+import { aanbevolenVideos, filterShorts, vulVideoDuren } from "./youtube";
+import { aanbevelingsQueries, type FocusStem, type Kijkprofiel } from "./youtube-leren";
 
 const CACHE_TTL = 4 * 3_600_000;
 // De zoek-API kost 100 quota-eenheden per query. De cache blijft vier uur
@@ -54,8 +54,13 @@ function zelfdeQueries(a: string[], b: string[]): boolean {
  * Supabase vanwege de zoekquota; bij een API-fout blijven oude resultaten
  * bruikbaar en werkt de Focus-lijst gewoon door.
  */
-export async function aanbevelingenVoorProfiel(userId: string, token: string, profiel: Kijkprofiel): Promise<Artikel[]> {
-  const queries = aanbevelingsQueries(profiel);
+export async function aanbevelingenVoorProfiel(
+  userId: string,
+  token: string,
+  profiel: Kijkprofiel,
+  stemmen: Record<string, FocusStem> = {},
+): Promise<Artikel[]> {
+  const queries = aanbevelingsQueries(profiel, stemmen);
   if (!queries.length) return [];
 
   let cache: Cache | null = null;
@@ -67,7 +72,7 @@ export async function aanbevelingenVoorProfiel(userId: string, token: string, pr
   const nu = Date.now();
   if (cache) {
     const leeftijd = nu - cache.bijgewerkt;
-    if (leeftijd >= 0 && leeftijd < CACHE_TTL && zelfdeQueries(cache.queries, queries)) return cache.items;
+    if (leeftijd >= 0 && leeftijd < CACHE_TTL && zelfdeQueries(cache.queries, queries)) return filterShorts(cache.items);
   }
 
   const resultaten = await Promise.all(queries.map(async query => {
@@ -77,14 +82,14 @@ export async function aanbevelingenVoorProfiel(userId: string, token: string, pr
       return { gelukt: false, items: [] as Artikel[] };
     }
   }));
-  if (!resultaten.some(resultaat => resultaat.gelukt)) return cache?.items ?? [];
+  if (!resultaten.some(resultaat => resultaat.gelukt)) return cache ? filterShorts(cache.items) : [];
 
   const gezien = new Set<string>();
-  const items = await vulVideoDuren(token, resultaten.flatMap(resultaat => resultaat.items).filter(item => {
+  const items = await filterShorts(await vulVideoDuren(token, resultaten.flatMap(resultaat => resultaat.items).filter(item => {
     if (!item.youtube || gezien.has(item.youtube)) return false;
     gezien.add(item.youtube);
     return true;
-  }).slice(0, MAX_ITEMS));
+  }).slice(0, MAX_ITEMS)));
 
   try {
     await supabaseWriteJson("dw_user_state", "user_id", sleutel(userId), { bijgewerkt: nu, queries, items });

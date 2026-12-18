@@ -95,7 +95,7 @@ export function AfvalkalenderDocument({ url }: { url?: string }) {
       <div className="gskin2-afval-doc">
         <header className="gskin2-afval-kop">
           <div>
-            <p className="gskin2-afval-voor">Komende 12 maanden</p>
+            <p className="gskin2-afval-voor">12 maanden</p>
             <h1>Afvalkalender</h1>
           </div>
           {plaats && <p className="gskin2-afval-adres">{plaats}</p>}

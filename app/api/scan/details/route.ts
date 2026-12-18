@@ -5,6 +5,7 @@ import { leesFactuurFotoMetModel, leesFactuurMetModel } from "@/lib/scan/ai-fact
 import { invoiceDetails } from "@/lib/scan/invoice-details";
 import { readScanFile } from "@/lib/scan/files";
 import { leesPersoonlijkeInstructies } from "@/lib/agent/persoonlijke-instructies";
+import { magItemZien } from "@/lib/eigenaar";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -24,7 +25,7 @@ export async function POST(request: Request) {
 
   const item = (await readAssessments()).find((entry) => entry.conversationId === conversationId);
   if (!item) return Response.json({ error: "Niet gevonden" }, { status: 404 });
-  if (item.ownerId && item.ownerId !== user.id) {
+  if (!magItemZien(item, user)) {
     return Response.json({ error: "Geen toegang" }, { status: 403 });
   }
   if (item.source !== "scan" || !item.scanFilePath || !item.invoice) {

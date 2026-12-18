@@ -13,7 +13,7 @@ import { ArtikelLijnIcoon } from "./gskin-lijn-iconen";
 import { broncacheDuur, broncacheSleutel, leesBroncache, leesNieuwsGeschiedenis, onthoudGelezenNieuws, schrijfBroncache } from "@/lib/broncache";
 import { recenteFocus, type Kijkmodus } from "@/lib/youtube-leren";
 import { kijkgedragBijgewerkt, leesBekekenVideos, leesKijkmomenten, onthoudKijkmomenten, youtubeBerichtId } from "@/lib/youtube-historie";
-import { leesYoutubeStemmen, type VideoStemGegeven } from "@/lib/youtube-stemmen";
+import { leesYoutubeStemmen, leesYoutubeStemmenWaarde, schrijfYoutubeStemmenLokaal, type VideoStemGegeven } from "@/lib/youtube-stemmen";
 
 function KopieerLink({ url }: { url: string }) {
   const [stand, zetStand] = useState<"" | "gekopieerd" | "fout">("");
@@ -127,14 +127,38 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
   const [bekekenVideos, zetBekekenVideos] = useState(() => leesBekekenVideos(email));
   const [stemmen, zetStemmen] = useState<Record<string, VideoStemGegeven>>(() => leesYoutubeStemmen(email));
   useEffect(() => {
-    zetStemmen(leesYoutubeStemmen(email));
+    const lokaal = leesYoutubeStemmen(email);
+    zetStemmen(lokaal);
     const bijgewerkt = (event: Event) => {
       const detail = (event as CustomEvent<{ email?: string }>).detail;
       if (detail?.email && detail.email.toLowerCase() !== (email ?? "").toLowerCase()) return;
       zetStemmen(leesYoutubeStemmen(email));
     };
     window.addEventListener("gskin2:youtube-stem", bijgewerkt);
-    return () => window.removeEventListener("gskin2:youtube-stem", bijgewerkt);
+    let actief = true;
+    if (email) {
+      void fetch("/api/youtube/stemmen", { cache: "no-store" })
+        .then(r => r.ok ? r.json() : null)
+        .then(data => {
+          if (!actief || !data || typeof data !== "object") return;
+          const vanServer = leesYoutubeStemmenWaarde((data as { stemmen?: unknown }).stemmen);
+          const samengevoegd = { ...vanServer, ...lokaal };
+          if (JSON.stringify(samengevoegd) !== JSON.stringify(lokaal)) {
+            schrijfYoutubeStemmenLokaal(email, samengevoegd);
+            if (actief) zetStemmen(samengevoegd);
+          }
+          if (JSON.stringify(samengevoegd) !== JSON.stringify(vanServer)) {
+            void fetch("/api/youtube/stemmen", {
+              method: "PUT", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ stemmen: samengevoegd }),
+            }).catch(() => undefined);
+          }
+        }).catch(() => undefined);
+    }
+    return () => {
+      actief = false;
+      window.removeEventListener("gskin2:youtube-stem", bijgewerkt);
+    };
   }, [email]);
 
   useEffect(() => {
@@ -220,7 +244,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
       }
     }
     const resterend = cache ? cacheDuur - (Date.now() - cache.bijgewerkt) : 0;
-    if ((versie === 0 || gewisseld) && cache?.versie === 9 && resterend > 0) {
+    if ((versie === 0 || gewisseld) && cache?.versie === 10 && resterend > 0) {
       schrijfBroncache(sleutel, cache);
       start(false);
       const timer = window.setTimeout(() => ververs(v => v + 1), resterend);
@@ -234,7 +258,7 @@ export function MediaLijst({ modus }: { modus: Kijkmodus }) {
       focusOrde.current = null;
       inhoud.current = items;
       zet(items);
-      schrijfBroncache(sleutel, { versie: 9, config: "", items, bijgewerkt: Date.now() });
+      schrijfBroncache(sleutel, { versie: 10, config: "", items, bijgewerkt: Date.now() });
     }
     async function laad() {
       start(true);

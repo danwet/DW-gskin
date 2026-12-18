@@ -6,9 +6,9 @@ import { decryptSecret, encryptSecret } from "@/lib/token-crypto";
 import { refreshGoogleAccessToken } from "@/lib/google-token";
 import { supabaseReadJson, supabaseWriteJson } from "@/lib/supabase/kv";
 import type { Artikel } from "@/lib/media";
-import { abonnementen, mediaVideos, recenteVideos, vulVideoDuren } from "@/lib/youtube";
+import { abonnementen, filterShorts, mediaVideos, recenteVideos, vulVideoDuren } from "@/lib/youtube";
 import { aanbevelingenVoorProfiel } from "@/lib/youtube-aanbevelingen";
-import { focusBronnen, leegProfiel, recenteFocus, verdeel, type Kijkmodus, type Kijkprofiel } from "@/lib/youtube-leren";
+import { focusBronnen, leegProfiel, recenteFocus, verdeel, type FocusStem, type Kijkmodus, type Kijkprofiel } from "@/lib/youtube-leren";
 
 const scope="https://www.googleapis.com/auth/youtube.readonly";
 const cookie="gskin_youtube_state";
@@ -16,6 +16,22 @@ const sleutel=(id:string)=>"youtube:"+id;
 const keuze=z.array(z.string().regex(/^UC[\w-]{22}$/)).max(200);
 const verbinding=z.object({token:z.string(),kanaal:z.string(),handmatig:z.boolean().optional(),keuze});
 const fout=(error:string)=>Response.json({error},{status:503});
+
+function leesStemmen(waarde: unknown): Record<string, FocusStem> {
+  if (!waarde || typeof waarde !== "object" || Array.isArray(waarde)) return {};
+  const uit: Record<string, FocusStem> = {};
+  for (const [videoId, ruw] of Object.entries(waarde as Record<string, unknown>)) {
+    if (!/^[\w-]{11}$/.test(videoId) || !ruw || typeof ruw !== "object") continue;
+    const stem = ruw as { stem?: unknown; titel?: unknown; kanaal?: unknown };
+    if (stem.stem !== "like" && stem.stem !== "dislike") continue;
+    uit[videoId] = {
+      stem: stem.stem,
+      titel: typeof stem.titel === "string" ? stem.titel : "",
+      kanaal: typeof stem.kanaal === "string" ? stem.kanaal : "",
+    };
+  }
+  return uit;
+}
 
 async function lees(id:string) {
   const doc=await supabaseReadJson("dw_user_state","user_id",sleutel(id));
@@ -68,13 +84,17 @@ export async function GET(req:Request) {
     const modus: Kijkmodus = params.get("modus") === "focus" ? "focus" : "standaard";
     // YouTube toont uitsluitend de abonnementen, chronologisch op nieuwste video.
     if (videos && modus !== "focus") {
-      const items = await vulVideoDuren(token.access_token, await mediaVideos(token.access_token, data.keuze, data.handmatig));
+      const items = await filterShorts(await vulVideoDuren(token.access_token, await mediaVideos(token.access_token, data.keuze, data.handmatig)));
       return Response.json(items.sort((a, b) => b.datum - a.datum), {headers:{"Cache-Control":"private, no-store"}});
     }
     // Video's ordenen op wat Daniel vaker afkijkt (kanalen en onderwerpen).
     const kijkdoc=videos ? await supabaseReadJson("dw_user_state","user_id","youtube-kijkgedrag:"+user.id) : {ok:false as const};
     const kijkprofiel=videos && kijkdoc.ok && kijkdoc.value && typeof kijkdoc.value==="object"
       ? (kijkdoc.value as Kijkprofiel) : leegProfiel;
+    const stemdoc=videos && modus==="focus"
+      ? await supabaseReadJson("dw_user_state","user_id","youtube-stemmen:"+user.id)
+      : {ok:false as const};
+    const stemmen=stemdoc.ok ? leesStemmen(stemdoc.value) : {};
     const bekeken = new Set(Object.keys(kijkprofiel.gekeken ?? {}));
     const resultaat=videos ? await (async () => {
       const kanaalIds = data.keuze.length ? data.keuze : (await abonnementen(token.access_token)).map(kanaal => kanaal.id);
@@ -82,7 +102,7 @@ export async function GET(req:Request) {
       const [eigenRuw, aanbevolenRuw] = await Promise.all([
         recenteVideos(token.access_token, kanaalIds),
         modus === "focus"
-          ? aanbevelingenVoorProfiel(user.id,token.access_token,kijkprofiel).catch(() => [])
+          ? aanbevelingenVoorProfiel(user.id,token.access_token,kijkprofiel,stemmen).catch(() => [])
           : Promise.resolve([]),
       ]);
       const dagMs = 86_400_000;
@@ -101,9 +121,9 @@ export async function GET(req:Request) {
         !(item.kanaalId && abonnementIds.has(item.kanaalId)) &&
         (modus !== "focus" || !teOudBekeken(item)));
       const focus = modus === "focus"
-        ? focusBronnen(eigen, aanbevolen, kijkprofiel)
+        ? focusBronnen(eigen, aanbevolen, kijkprofiel, undefined, stemmen)
         : [...eigen, ...aanbevolen];
-      const items = verdeel(focus,kijkprofiel,modus);
+      const items = verdeel(focus,kijkprofiel,modus,stemmen);
       const bekend = new Map((kijkprofiel.recent ?? []).map(moment => [moment.videoId, moment]));
       const recent = items.flatMap(item => {
         const tijd = Date.parse(kijkprofiel.gekeken?.[item.youtube ?? ""] ?? "");
@@ -111,10 +131,10 @@ export async function GET(req:Request) {
         const moment = bekend.get(item.youtube);
         return [{ ...(moment ?? {}), videoId:item.youtube, titel:item.titel, kanaal:item.bron, volledig:moment?.volledig ?? true, tijd }];
       });
-      return recenteFocus(items, modus === "focus" ? [...recent, ...(kijkprofiel.recent ?? [])] : [], bekeken);
+      return recenteFocus(items, modus === "focus" ? [...recent, ...(kijkprofiel.recent ?? [])] : [], bekeken, Date.now(), modus === "focus" ? stemmen : {});
     })() :
       {gekoppeld:true,automatisch:!data.handmatig && !data.keuze.length,keuze:data.keuze,kanalen:await abonnementen(token.access_token)};
-    return Response.json(videos ? await vulVideoDuren(token.access_token, resultaat as Artikel[]) : resultaat,{headers:{"Cache-Control":"private, no-store"}});
+    return Response.json(videos ? await filterShorts(await vulVideoDuren(token.access_token, resultaat as Artikel[])) : resultaat,{headers:{"Cache-Control":"private, no-store"}});
   } catch {return fout("YouTube kon niet worden geladen. Controleer de koppeling en YouTube Data API v3.")}
 }
 

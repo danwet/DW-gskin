@@ -356,12 +356,13 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
               const afzender=!actie.afval&&!actie.bedrag
                 ? postitAfzenderNaam(zonderBedrijfsvorm(actie.item.from||"")||actie.titel,actie.item.fromEmail)
                 : "";
-              const onder=afzender||actie.bedrag;
+              const boven=actie.afval ? "Afval" : actie.titel;
+              const onder=actie.afval ? actie.titel : (afzender||actie.bedrag);
               return <button type="button" key={actie.item.conversationId} className="komend-label focus-ring"
                 onClick={event=>open(event,actie)} title={actie.titel+" · "+(actie.item.shortSubject||actie.item.subject)}
-                aria-label={[actie.titel,onder,actie.item.invoice?.invoiceNumber,datum(actie.dag)].filter(Boolean).join(", ")}
+                aria-label={[boven,onder,actie.item.invoice?.invoiceNumber,datum(actie.dag)].filter(Boolean).join(", ")}
                 aria-haspopup="dialog" aria-expanded={gekozen===actie} data-gskin-document-bron>
-                <span>{actie.titel}</span>
+                <span>{boven}</span>
                 {onder && <strong>{onder}</strong>}
               </button>;
             })}

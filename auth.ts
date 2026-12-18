@@ -1,6 +1,7 @@
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
 import { refreshGoogleAccessToken } from "@/lib/google-token";
+import { isToegestaneEmail } from "@/lib/eigenaar";
 
 const CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
 /** Needed to create, change and delete appointments. */
@@ -33,6 +34,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ],
   callbacks: {
+    async signIn({ user, profile }) {
+      return isToegestaneEmail(user.email ?? (profile as { email?: string } | undefined)?.email);
+    },
     async jwt({ token, account }) {
       if (account) {
         // Stable per Google account across environments and sessions. Without

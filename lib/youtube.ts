@@ -13,6 +13,76 @@ function duurSeconden(iso?:string):number|undefined {
   return seconden>0?seconden:undefined;
 }
 
+const SHORTS_MAX_SECONDEN = 180;
+const shortStatus = new Map<string, boolean>();
+
+function jpegAfmetingen(bytes: Uint8Array): { breedte: number; hoogte: number } | null {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  const sof = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);
+  let i = 2;
+  while (i + 4 < bytes.length) {
+    if (bytes[i] !== 0xff) { i++; continue; }
+    const marker = bytes[i + 1];
+    if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7)) { i += 2; continue; }
+    const lengte = (bytes[i + 2] << 8) | bytes[i + 3];
+    if (lengte < 2) break;
+    if (sof.has(marker)) {
+      if (i + 8 >= bytes.length) break;
+      return {
+        hoogte: (bytes[i + 5] << 8) | bytes[i + 6],
+        breedte: (bytes[i + 7] << 8) | bytes[i + 8],
+      };
+    }
+    i += 2 + lengte;
+  }
+  return null;
+}
+
+async function isShortVideo(item: Pick<Artikel, "youtube" | "duur" | "titel">): Promise<boolean> {
+  const id = item.youtube;
+  if (!id) return false;
+  if (item.duur && item.duur > SHORTS_MAX_SECONDEN) return false;
+  const bekend = shortStatus.get(id);
+  if (bekend !== undefined) return bekend;
+  if (item.duur === undefined) return false;
+  if (/(?:^|\s)#shorts?\b/i.test(item.titel)) {
+    shortStatus.set(id, true);
+    return true;
+  }
+  try {
+    const antwoord = await fetch(`https://i.ytimg.com/vi/${id}/oar2.jpg`, {
+      headers: { Range: "bytes=0-16383", "User-Agent": "Mozilla/5.0 (compatible; Gskin/2.0)" },
+      signal: AbortSignal.timeout(2500),
+      cache: "no-store",
+    });
+    if (antwoord.ok) {
+      const afmetingen = jpegAfmetingen(new Uint8Array(await antwoord.arrayBuffer()));
+      if (afmetingen) {
+        const kort = afmetingen.hoogte >= afmetingen.breedte * 0.9;
+        shortStatus.set(id, kort);
+        return kort;
+      }
+    }
+  } catch { /* Bij twijfel blijft de video staan. */ }
+  shortStatus.set(id, false);
+  return false;
+}
+
+/** Houdt Shorts (korte, verticale video's) uit de videolijsten. */
+export async function filterShorts<T extends Pick<Artikel, "youtube" | "duur" | "titel">>(items: T[]): Promise<T[]> {
+  const kandidaten = items.filter(item => item.youtube && item.duur && item.duur <= SHORTS_MAX_SECONDEN);
+  const resultaat = new Map<string, boolean>();
+  let index = 0;
+  await Promise.all(Array.from({ length: Math.min(6, kandidaten.length) }, async () => {
+    while (index < kandidaten.length) {
+      const item = kandidaten[index++];
+      if (!item.youtube || resultaat.has(item.youtube)) continue;
+      resultaat.set(item.youtube, await isShortVideo(item));
+    }
+  }));
+  return items.filter(item => !item.youtube || !resultaat.get(item.youtube));
+}
+
 /** Vult ontbrekende videolengtes (seconden) aan via één videos.list-aanvraag per 50 video's. */
 export async function vulVideoDuren(token:string,items:Artikel[]):Promise<Artikel[]> {
   const ontbreekt=[...new Set(items.filter(item=>item.youtube && !(item.duur && item.duur>0)).map(item=>item.youtube!))].slice(0,300);
@@ -132,13 +202,14 @@ export async function recenteVideos(token:string,ids:string[]):Promise<Artikel[]
   if(!recent.length) return [];
   const batches=await Promise.all(Array.from({length:Math.ceil(recent.length/50)},(_,i)=>
     vraag(token,"videos",{part:"snippet,status,contentDetails",id:recent.slice(i*50,i*50+50).map(([id])=>id).join(",")})));
-  return batches.flatMap(batch=>batch.items).flatMap(({id,snippet,status,contentDetails})=>{
+  const videos=batches.flatMap(batch=>batch.items).flatMap(({id,snippet,status,contentDetails})=>{
     if(!status?.embeddable || status.privacyStatus!=="public" || !/^[\w-]{11}$/.test(id)) return [];
     const meta=kandidaten.get(id);
     return [{youtube:id,kanaalId:meta?.kanaalId ?? snippet.channelId,titel:snippet.title,bron:snippet.channelTitle,tekst:"",datum:meta?.datum ?? 0,
       duur:duurSeconden(contentDetails?.duration),
       link:"https://www.youtube.com/watch?v="+id,foto:"https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"}];
   }).sort((a,b)=>b.datum-a.datum);
+  return filterShorts(videos);
 }
 
 

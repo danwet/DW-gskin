@@ -1,5 +1,7 @@
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import { readScanFile } from "@/lib/scan/files";
+import { readAssessments } from "@/lib/agent/store";
+import { magItemZien } from "@/lib/eigenaar";
 
 export const dynamic = "force-dynamic";
 
@@ -9,6 +11,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ name
 
   const { name } = await params;
   const download = new URL(request.url).searchParams.get("download") === "1";
+  const eigenaren = (await readAssessments()).filter((entry) => entry.scanFilePath === name);
+  if (eigenaren.some((entry) => !magItemZien(entry, user))) {
+    return Response.json({ error: "Scan niet gevonden." }, { status: 404 });
+  }
   try {
     const { buffer, mime } = await readScanFile(name);
     return new Response(new Uint8Array(buffer), {

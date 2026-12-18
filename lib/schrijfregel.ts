@@ -226,13 +226,31 @@ function titelachtig(tekst: string): boolean {
   return metHoofdletter / relevante.length >= 0.8;
 }
 
+const ENTITEITEN: Record<string, string> = {
+  amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ",
+  ndash: "–", mdash: "—", hellip: "…", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”",
+  laquo: "«", raquo: "»", copy: "©", reg: "®", trade: "™", euro: "€", pound: "£",
+  eacute: "é", egrave: "è", ecirc: "ê", euml: "ë", agrave: "à", acirc: "â", auml: "ä",
+  iuml: "ï", icirc: "î", ouml: "ö", ocirc: "ô", uuml: "ü", ucirc: "û", ugrave: "ù", ograve: "ò",
+  ccedil: "ç", ntilde: "ñ", szlig: "ß",
+};
+
 function zonderEntiteiten(tekst: string): string {
-  return tekst
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&apos;|&#39;|&#x27;/gi, "'");
+  const eenKeer = (bron: string) => bron.replace(/&(#x[0-9a-f]+|#\d+|[a-z][a-z0-9]+);/gi, (geheel, code: string) => {
+    if (code[0] === "#") {
+      const waarde = code[1]?.toLowerCase() === "x" ? parseInt(code.slice(2), 16) : parseInt(code.slice(1), 10);
+      if (!Number.isFinite(waarde) || waarde < 0 || waarde > 0x10ffff) return geheel;
+      try { return String.fromCodePoint(waarde); } catch { return geheel; }
+    }
+    return ENTITEITEN[code.toLowerCase()] ?? geheel;
+  });
+  let uit = tekst;
+  for (let i = 0; i < 2; i++) {
+    const volgende = eenKeer(uit);
+    if (volgende === uit) break;
+    uit = volgende;
+  }
+  return uit;
 }
 
 /**
@@ -273,7 +291,7 @@ export function netteTitel(
   context?: { van?: string; fromEmail?: string },
   opties?: { altijdTitelstijl?: boolean },
 ) {
-  const schoon = netteNaam(tekst ?? "");
+  const schoon = netteNaam(zonderEntiteiten(tekst ?? ""));
   if (!schoon) return schoon;
   const woorden = schoon.split(/\s+/).filter(woord => /\p{L}/u.test(woord));
   const letters = [...schoon].filter(teken => /\p{L}/u.test(teken));

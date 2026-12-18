@@ -1,8 +1,9 @@
 import { sessionUser, unauthorized } from "@/lib/api-auth";
-import { upsertAssessments } from "@/lib/agent/store";
+import { readAssessments, upsertAssessments } from "@/lib/agent/store";
 import type { MailAssessment } from "@/lib/agent/types";
 import { invoiceDetails } from "@/lib/scan/invoice-details";
 import { isValidCalendarDate } from "@/lib/scan/validate";
+import { magItemZien } from "@/lib/eigenaar";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,10 @@ export async function POST(request: Request) {
   const scanId = str(body.scanId);
   const storedName = str(body.storedName);
   if (!scanId || !storedName) return Response.json({ error: "Scan ontbreekt." }, { status: 400 });
+  const bestaand = (await readAssessments()).filter((entry) => entry.scanFilePath === storedName);
+  if (bestaand.some((entry) => !magItemZien(entry, user))) {
+    return Response.json({ error: "Scan niet gevonden." }, { status: 404 });
+  }
   const datum = str(body.datum);
   if (!isValidCalendarDate(datum)) return Response.json({ error: "Vul een geldige datum in." }, { status: 400 });
   const totaal = bedrag(body.totaal);

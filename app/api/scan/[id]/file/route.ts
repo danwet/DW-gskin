@@ -1,6 +1,7 @@
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import { readAssessment } from "@/lib/agent/store";
 import { readScanFile } from "@/lib/scan/files";
+import { magItemZien } from "@/lib/eigenaar";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (!item || !item.scanFilePath) {
     return Response.json({ error: "Scan niet gevonden." }, { status: 404 });
   }
-  if (item.ownerId && item.ownerId !== user.id) {
+  if (!magItemZien(item, user)) {
     return Response.json({ error: "Geen toegang tot deze scan." }, { status: 403 });
   }
 

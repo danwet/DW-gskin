@@ -1687,7 +1687,7 @@ function AfvalkalenderSectie() {
     <div className="mt-4">
       <Kaart>
         <div className="px-4 py-4">
-          <h2 className="text-[15.5px] font-semibold text-[var(--ink)]">Komende 12 maanden</h2>
+          <h2 className="text-[15.5px] font-semibold text-[var(--ink)]">12 maanden</h2>
           <p className="mt-1 text-[12.5px] leading-5 text-[var(--muted)]">
             De ophaalmomenten van de gekozen bakken, per maand.
           </p>

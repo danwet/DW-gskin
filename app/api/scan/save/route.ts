@@ -1,8 +1,9 @@
 import { invoiceDetails } from "@/lib/scan/invoice-details";
 import { sessionUser, unauthorized } from "@/lib/api-auth";
-import { attachScanToAssessment, findInvoiceDuplicate, readAssessment, upsertAssessments } from "@/lib/agent/store";
+import { attachScanToAssessment, findInvoiceDuplicate, readAssessment, readAssessments, upsertAssessments } from "@/lib/agent/store";
 import type { MailAssessment } from "@/lib/agent/types";
 import { isValidCalendarDate } from "@/lib/scan/validate";
+import { magItemZien } from "@/lib/eigenaar";
 
 export const dynamic = "force-dynamic";
 
@@ -48,10 +49,12 @@ export async function POST(request: Request) {
     return Response.json({ error: "Een geldige uiterste betaaldatum is verplicht." }, { status: 400 });
   }
 
-  // Attach the scan to an existing invoice.
+  // Attach the scan to an existing invoice van dezelfde gebruiker.
   if (attachTo) {
     const existing = await readAssessment(attachTo);
-    if (!existing) return Response.json({ error: "Bestaande factuur niet gevonden." }, { status: 404 });
+    if (!existing || !magItemZien(existing, user)) {
+      return Response.json({ error: "Bestaande factuur niet gevonden." }, { status: 404 });
+    }
     const updated = await attachScanToAssessment(attachTo, { scanFileName: fileName, scanFilePath: storedName, scanMime: mime, ownerId: user.id });
     return Response.json({ ok: true, item: updated, attached: true });
   }
@@ -59,8 +62,15 @@ export async function POST(request: Request) {
   // Prevent duplicates unless the user explicitly confirms a second copy.
   if (!confirmDuplicate) {
     const duplicate = await findInvoiceDuplicate(supplier, invoiceNumber);
-    if (duplicate) {
+    if (duplicate && magItemZien(duplicate, user)) {
       return Response.json({ ok: false, duplicate: true, existing: duplicate }, { status: 409 });
+    }
+  }
+
+  if (storedName) {
+    const bestaand = (await readAssessments()).filter((entry) => entry.scanFilePath === storedName);
+    if (bestaand.some((entry) => !magItemZien(entry, user))) {
+      return Response.json({ error: "Scan niet gevonden." }, { status: 404 });
     }
   }
 
