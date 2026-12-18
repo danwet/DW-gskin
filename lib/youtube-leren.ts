@@ -5,6 +5,8 @@
  */
 
 export const kijkdrempel = 5_000;
+/** Een bekeken video blijft tot 12 uur na het kijken zichtbaar in de YouTube- en Focus-lijsten. */
+export const kijkZichtbaarheidsduurMs = 12 * 60 * 60 * 1000;
 export type Kijkmoment = {
   videoId: string;
   titel: string;
@@ -101,7 +103,7 @@ function combineerKijkmoment(a: RecentKijkmoment, b: RecentKijkmoment): RecentKi
 export function bewaarKijkmomenten(oud: RecentKijkmoment[], nieuw: RecentKijkmoment[], nu = Date.now()) {
   const uniek = new Map<string, RecentKijkmoment>();
   for (const moment of [...oud, ...nieuw]) {
-    if (nu - moment.tijd >= 86_400_000 || moment.tijd > nu + 60_000) continue;
+    if (nu - moment.tijd >= kijkZichtbaarheidsduurMs || moment.tijd > nu + 60_000) continue;
     const bestaand = uniek.get(moment.videoId);
     uniek.set(moment.videoId, bestaand ? combineerKijkmoment(bestaand, moment) : { ...moment });
   }

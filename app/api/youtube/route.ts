@@ -8,7 +8,7 @@ import { supabaseReadJson, supabaseWriteJson } from "@/lib/supabase/kv";
 import type { Artikel } from "@/lib/media";
 import { abonnementen, filterShorts, mediaVideos, recenteVideos, vulVideoDuren } from "@/lib/youtube";
 import { aanbevelingenVoorProfiel } from "@/lib/youtube-aanbevelingen";
-import { focusBronnen, leegProfiel, recenteFocus, verdeel, type FocusStem, type Kijkmodus, type Kijkprofiel } from "@/lib/youtube-leren";
+import { focusBronnen, kijkZichtbaarheidsduurMs, leegProfiel, recenteFocus, verdeel, type FocusStem, type Kijkmodus, type Kijkprofiel } from "@/lib/youtube-leren";
 
 const scope="https://www.googleapis.com/auth/youtube.readonly";
 const cookie="gskin_youtube_state";
@@ -82,15 +82,22 @@ export async function GET(req:Request) {
     const token=await refreshGoogleAccessToken(decryptSecret(data.token));
     if(!token) return fout("Koppel YouTube opnieuw via Account.");
     const modus: Kijkmodus = params.get("modus") === "focus" ? "focus" : "standaard";
-    // YouTube toont uitsluitend de abonnementen, chronologisch op nieuwste video.
-    if (videos && modus !== "focus") {
-      const items = await filterShorts(await vulVideoDuren(token.access_token, await mediaVideos(token.access_token, data.keuze, data.handmatig)));
-      return Response.json(items.sort((a, b) => b.datum - a.datum), {headers:{"Cache-Control":"private, no-store"}});
-    }
     // Video's ordenen op wat Daniel vaker afkijkt (kanalen en onderwerpen).
     const kijkdoc=videos ? await supabaseReadJson("dw_user_state","user_id","youtube-kijkgedrag:"+user.id) : {ok:false as const};
     const kijkprofiel=videos && kijkdoc.ok && kijkdoc.value && typeof kijkdoc.value==="object"
       ? (kijkdoc.value as Kijkprofiel) : leegProfiel;
+    const nu = Date.now();
+    // Bekeken video's blijven 12 uur zichtbaar in zowel de YouTube- als de
+    // Focus-lijst; daarna verdwijnen ze uit beide lijsten.
+    const teOudBekeken = (item: { youtube?: string }) => {
+      const tijd = Date.parse(kijkprofiel.gekeken?.[item.youtube ?? ""] ?? "");
+      return Number.isFinite(tijd) && nu - tijd >= kijkZichtbaarheidsduurMs;
+    };
+    // YouTube toont uitsluitend de abonnementen, chronologisch op nieuwste video.
+    if (videos && modus !== "focus") {
+      const items = await filterShorts(await vulVideoDuren(token.access_token, await mediaVideos(token.access_token, data.keuze, data.handmatig)));
+      return Response.json(items.filter(item => !teOudBekeken(item)).sort((a, b) => b.datum - a.datum), {headers:{"Cache-Control":"private, no-store"}});
+    }
     const stemdoc=videos && modus==="focus"
       ? await supabaseReadJson("dw_user_state","user_id","youtube-stemmen:"+user.id)
       : {ok:false as const};
@@ -105,15 +112,6 @@ export async function GET(req:Request) {
           ? aanbevelingenVoorProfiel(user.id,token.access_token,kijkprofiel,stemmen).catch(() => [])
           : Promise.resolve([]),
       ]);
-      const dagMs = 86_400_000;
-      const nu = Date.now();
-      // Focus is een Ontdek-lijst: een video die je langer dan 24 uur geleden
-      // bekeek, mag niet steeds terugkomen. Recent bekeken video's blijven nog
-      // even staan (bijv. om verder te kijken).
-      const teOudBekeken = (item: { youtube?: string }) => {
-        const tijd = Date.parse(kijkprofiel.gekeken?.[item.youtube ?? ""] ?? "");
-        return Number.isFinite(tijd) && nu - tijd >= dagMs;
-      };
       const eigen = modus === "focus" ? eigenRuw.filter(item => !teOudBekeken(item)) : eigenRuw;
       const eigenIds = new Set(eigen.map(item => item.youtube ?? item.link));
       const aanbevolen = aanbevolenRuw.filter(item =>

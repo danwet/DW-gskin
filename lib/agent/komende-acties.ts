@@ -7,6 +7,8 @@ import { zonderBedrijfsvorm } from "../adres";
 import { geplandeIncassodatum, incassoKalenderdag, incassosUitVerwijderdeMails, type VerwijderdeMail } from "./incasso";
 
 const dagMs=86400000;
+/** De tijdlijn kijkt maximaal drie weken vooruit. */
+export const tijdlijnHorizonDagen = 21;
 function kalenderdag(waarde?:string|null) {
   if (!waarde || !/^\d{4}-\d\d-\d\d(?:T|$)/.test(waarde)) return;
   const tijd=Date.parse(waarde);
@@ -15,7 +17,7 @@ function kalenderdag(waarde?:string|null) {
   if (new Date(tijd).toISOString().slice(0,10)===waarde) return waarde;
 }
 
-export function komendeActies(items:MailAssessment[],nu:Date,verwijderd:VerwijderdeMail[] = []) {
+export function komendeActies(items:MailAssessment[],nu:Date,verwijderd:VerwijderdeMail[] = [], horizonDagen = Infinity) {
   const vandaag=dashboardDate(nu);
   const kalenderVandaag=incassoKalenderdag(nu);
   const zonderMail=incassosUitVerwijderdeMails(verwijderd, items);
@@ -45,6 +47,7 @@ export function komendeActies(items:MailAssessment[],nu:Date,verwijderd:Verwijde
     const openInMoet = f && !f.paymentRequest && focusTabFor(item, nu.getTime()) === "urgent";
     if (!dag || (incasso ? dag<kalenderVandaag : dag<=vandaag && !openInMoet)) return [];
     const dagen=(Date.parse(dag)-Date.parse(incasso ? kalenderVandaag : vandaag))/dagMs;
+    if (dagen > horizonDagen) return [];
     let titel=schoneActie(item.nextAction);
     if (item.incasso && f) {
       // "Incasso" vervangt "Betaal", maar noem wél van wie het geld komt.

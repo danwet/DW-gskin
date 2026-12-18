@@ -20,7 +20,7 @@ import { KomendeActies } from "./KomendeActies";
 import { GskinDocumentvel } from "./GskinDocumentvel";
 import { GskinContext, GskinVooruitzicht, useVooruitzicht } from "./GskinVooruitzicht";
 import { dagActies } from "@/lib/agent/dagbriefing";
-import { komendeActies } from "@/lib/agent/komende-acties";
+import { komendeActies, tijdlijnHorizonDagen } from "@/lib/agent/komende-acties";
 import { dedupeInvoices } from "@/lib/agent/factuur-samenvoegen";
 import { geplandeIncassodatum } from "@/lib/agent/incasso";
 import { setFocusTab } from "@/lib/focus-tab";
@@ -203,7 +203,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
     if (!gskin2 || !desktop) return [];
     const klaargezet = new Set(plan?.secties.flatMap(sectie => sectie.ids));
     return [...punten.filter(({item}) => klaargezet.has(item.conversationId)).map(({item}) => item),
-      ...komendeActies(inbox.items,new Date(klok)).map(({item}) => item)];
+      ...komendeActies(inbox.items,new Date(klok), [], tijdlijnHorizonDagen).map(({item}) => item)];
   }, [gskin2, desktop, plan, punten, inbox.items, klok]);
 
   // Client-driven runner: repeats the resumable step until the import and the

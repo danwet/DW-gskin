@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import { komendeActies, type KomendeActie } from "@/lib/agent/komende-acties";
+import { komendeActies, tijdlijnHorizonDagen, type KomendeActie } from "@/lib/agent/komende-acties";
 import type { MailAssessment } from "@/lib/agent/types";
 import { AFVAL_STANDAARD_URL, type AfvalVolgende } from "@/lib/afvalkalender";
 import { zonderBedrijfsvorm } from "@/lib/adres";
@@ -207,9 +207,9 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
       })()
     : null;
   const acties: TijdlijnActie[] = [
-    ...komendeActies(inbox.items, new Date(klok), inbox.verwijderdeMails),
+    ...komendeActies(inbox.items, new Date(klok), inbox.verwijderdeMails, tijdlijnHorizonDagen),
     ...(afvalActie ? [afvalActie] : []),
-  ].sort((a, b) => a.dagen - b.dagen);
+  ].filter(actie => actie.dagen <= tijdlijnHorizonDagen).sort((a, b) => a.dagen - b.dagen);
   const documentvel = useGskinDocumentvel();
   const sleutel = (actie: KomendeActie) => `tijdlijn:${actie.item.conversationId}`;
   const gekozen = acties.find(actie => sleutel(actie) === documentvel?.sleutel);

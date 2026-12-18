@@ -11,7 +11,7 @@ import { kopieerTekst } from "@/lib/klembord";
 import { gebruikAfspelendeVideo, gebruikVideoStatus } from "@/lib/video-status";
 import { ArtikelLijnIcoon } from "./gskin-lijn-iconen";
 import { broncacheDuur, broncacheSleutel, leesBroncache, leesNieuwsGeschiedenis, onthoudGelezenNieuws, schrijfBroncache } from "@/lib/broncache";
-import { recenteFocus, type Kijkmodus } from "@/lib/youtube-leren";
+import { kijkZichtbaarheidsduurMs, recenteFocus, type Kijkmodus } from "@/lib/youtube-leren";
 import { kijkgedragBijgewerkt, leesBekekenVideos, leesKijkmomenten, onthoudKijkmomenten, youtubeBerichtId } from "@/lib/youtube-historie";
 import { leesYoutubeStemmen, leesYoutubeStemmenWaarde, schrijfYoutubeStemmenLokaal, type VideoStemGegeven } from "@/lib/youtube-stemmen";
 
@@ -288,7 +288,7 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
   const isFocus = modus === "focus";
   const cacheDuur = isFocus ? 30 * 60_000 : broncacheDuur;
   const deelsBekeken = isFocus
-    ? kijkmomenten.filter(kijk => !kijk.volledig && Date.now() - kijk.tijd < 86_400_000)
+    ? kijkmomenten.filter(kijk => !kijk.volledig && Date.now() - kijk.tijd < kijkZichtbaarheidsduurMs)
     : [];
   const hervat = new Set(deelsBekeken.map(kijk => youtubeBerichtId(kijk.videoId)));
   const catalogus = new Map(artikelen.map(a => [berichtId(a), a]));
