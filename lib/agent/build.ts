@@ -7,7 +7,7 @@ import type { InboundMessage, MailAssessment, ShipmentInfo } from "./types";
 import { detectUnsubscribe } from "./unsubscribe";
 import { deadlineUitBerichten, TERMIJN_VERSION } from "./deadline-termijn";
 import { tijdslotUur, meldtMislukteBetaling } from "./mail-voorkeur";
-import { meldtIncasso, incassoDatum, incassoDatumUitMail, incassoFeitenUitMail, isFactuurmail } from "./incasso";
+import { meldtIncasso, incassoDatum, incassoDatumUitMail, incassoFeitenUitMail, isFactuurmail, isOnvoorwaardelijkeIncasso } from "./incasso";
 import { normaliseerStatus } from "../zendingsstatus";
 import { extractLogoUrl } from "../gmail/logo";
 import { detectShipment } from "./shipment";
@@ -501,9 +501,15 @@ export function buildAssessment(
     `${latest.subject ?? ""}\n${mailZonderBijlage}`,
   );
 
-  // Een factuur/afrekening (ook een maandfactuur met automatische incasso) is
-  // een te betalen factuur, geen incasso-melding.
-  const factuurInMail = isFactuurmail([latest.subject ?? "", latest.snippet ?? "", latest.body ?? "", draft.shortSubject ?? ""].join("\n"));
+  // Een expliciete incassomededeling ("Je hoeft niets te doen" + automatische
+  // afschrijving) blijft een incasso, ook als de mail het bedrag een factuur of
+  // rekening noemt. Een echte factuur met factuurnummer en betaaltermijn blijft
+  // wel een te betalen factuur.
+  const incassoReferentie = latest.receivedAt && Number.isFinite(Date.parse(latest.receivedAt))
+    ? new Date(latest.receivedAt) : now;
+  const incassoBron = [draft.invoice?.paymentAdvice ?? "", latest.subject ?? "", latest.body ?? "", latest.snippet ?? ""].join("\n");
+  const pureIncasso = isOnvoorwaardelijkeIncasso(incassoBron);
+  const factuurInMail = !pureIncasso && isFactuurmail([latest.subject ?? "", latest.snippet ?? "", latest.body ?? "", draft.shortSubject ?? ""].join("\n"));
   const attachmentInvoice = attachmentText && (
     draft.category === "invoice" ||
     draft.invoice ||
@@ -535,10 +541,13 @@ export function buildAssessment(
 
   // Een automatische incasso is geen te betalen factuur. Herstel dat hier ook
   // wanneer het model hem als factuur zag, zodat de opgeslagen rij klopt.
-  const incassoBron = [draft.invoice?.paymentAdvice ?? "", latest.subject ?? "", latest.body ?? "", latest.snippet ?? ""].join("\n");
-  const incassoVlag = meldtIncasso(incassoBron) && !factuurInMail;
-  const incassoFeiten = incassoVlag ? incassoFeitenUitMail(incassoBron) : undefined;
-  const incassoDag = incassoVlag ? incassoFeiten?.datum ?? incassoDatumUitMail(latest.body ?? "") ?? incassoDatumUitMail(latest.snippet ?? "") ?? incassoDatum(incassoBron) ?? draft.invoice?.dueDate ?? undefined : undefined;
+  const incassoVlag = meldtIncasso(incassoBron) && (!factuurInMail || pureIncasso);
+  const incassoFeiten = incassoVlag ? incassoFeitenUitMail(incassoBron, incassoReferentie) : undefined;
+  const incassoDag = incassoVlag ? incassoFeiten?.datum
+    ?? incassoDatumUitMail(latest.body ?? "", incassoReferentie)
+    ?? incassoDatumUitMail(latest.snippet ?? "", incassoReferentie)
+    ?? incassoDatum(incassoBron, incassoReferentie)
+    ?? draft.invoice?.dueDate ?? undefined : undefined;
 
   let invoice: InvoiceAssessment | undefined = draft.invoice
     ? {
@@ -573,6 +582,7 @@ export function buildAssessment(
         currency: valuta,
         dueDate: datum,
         paymentStatus: invoice?.paymentStatus ?? "unknown",
+        paymentAdvice: pureIncasso ? "Je hoeft niets te doen; automatisch afgeschreven" : invoice?.paymentAdvice,
       };
     }
   }
@@ -653,7 +663,7 @@ export function buildAssessment(
     impact: draft.impact ?? undefined,
     invoice,
     preparedAction: draft.preparedAction || undefined,
-    draftReply: invoice?.paymentRequest ? undefined : draft.draftReply || undefined,
+    draftReply: incassoVlag ? undefined : invoice?.paymentRequest ? undefined : draft.draftReply || undefined,
     sourceMessageId: latest.id,
     // Voor weergave: het laatste bericht van de andere partij, zodat je niet je
     // eigen antwoord te zien krijgt als je de mail opent.

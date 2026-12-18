@@ -1270,6 +1270,26 @@ export function herstelBetaalverzoek(
   });
 }
 
+/** Herstel één assessment zonder wijzigingen van de gebruiker te overschrijven. */
+export function herstelAssessment(
+  vorige: MailAssessment,
+  patch: Partial<MailAssessment>,
+): Promise<boolean> {
+  return withLock(async () => {
+    const state = await readState();
+    const item = state.assessments[vorige.conversationId];
+    if (!item || item.updatedAt !== vorige.updatedAt) return false;
+    state.assessments[vorige.conversationId] = { ...item, ...patch, updatedAt: new Date().toISOString() };
+    if (patch.invoice) {
+      const feiten = (state.mailFacts ??= {})[vorige.conversationId] ?? {};
+      feiten.invoice = { ...(feiten.invoice ?? {}), ...zonderLeeg(patch.invoice) };
+      state.mailFacts[vorige.conversationId] = feiten;
+    }
+    await writeState(state);
+    return true;
+  });
+}
+
 /** Vul een incasso aan met ontbrekende crediteur-, bedrag- of datumgegevens uit de bronmail. */
 export function herstelIncasso(
   vorige: MailAssessment,

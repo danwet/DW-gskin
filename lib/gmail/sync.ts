@@ -30,6 +30,7 @@ import { healDeadlines } from "../agent/deadline-heal";
 import { archiveGmailMessage, markGmailMessageRead, restoreGmailMessage } from "./actions";
 import { healLanguage } from "../agent/taal-heal";
 import { healCounterparty } from "../agent/counterparty-heal";
+import { herstelZuivereIncassos } from "../agent/invoice-heal";
 import { reconcileGmailHistory } from "./history";
 import {
   countUntriaged,
@@ -682,6 +683,8 @@ export async function syncStep(
     await healLanguage().catch(() => 0);
     // Kaarten waar beoordeling en indeling elkaar tegenspreken rechtzetten.
     await corrigeerTegenstrijdigheden().catch(() => 0);
+    // Expliciete incassomededelingen die als factuur zijn opgeslagen herstellen.
+    await herstelZuivereIncassos(userId).catch(() => 0);
     // Kaarten met je eigen naam erop: haal het gesprek bij Gmail op en naam ze
     // naar de andere partij, zodat de geschiedenis weer compleet is.
     const heelToken = await refreshGoogleAccessToken(refreshToken).catch(() => null);

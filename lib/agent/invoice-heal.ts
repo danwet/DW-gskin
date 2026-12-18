@@ -1,14 +1,86 @@
 import "server-only";
 
-import { listThreadMessages } from "@/lib/gmail/store";
+import { listThreadMessages } from "../gmail/store";
 import {
   betaalverzoekActie, betaalverzoekUitMail, dueDateFromInvoiceText,
   extractAttachmentText, invoiceFromAttachmentText, withInvoiceAmount,
 } from "./build";
-import { herstelBetaalverzoek, herstelIncasso, setInvoiceDueDate } from "./store";
-import { incassoFeitenUitMail } from "./incasso";
+import { herstelAssessment, herstelBetaalverzoek, herstelIncasso, readAssessments, setInvoiceDueDate } from "./store";
+import { incassoFeitenUitMail, isOnvoorwaardelijkeIncasso } from "./incasso";
 import { invoiceTier } from "./invoice-tier";
 import type { MailAssessment } from "./types";
+
+
+/**
+ * Herstelt bestaande kaarten die een expliciete incassomededeling ("Je hoeft
+ * niets te doen" + automatische afschrijving) ten onrechte als factuur zagen.
+ * De kaart wordt daarna waiting/"Incasso" en kan door de sync op de tijdlijn
+ * worden gezet en gearchiveerd.
+ */
+export async function herstelZuivereIncassos(
+  userId: string,
+  items?: MailAssessment[],
+): Promise<MailAssessment[]> {
+  const huidig = items ?? await readAssessments();
+  const kandidaten = huidig
+    .filter(item =>
+      item.mailbox === "gmail" &&
+      !item.incasso && !item.archivedAt && !item.handledAt && !item.handledByUser &&
+      !item.paidAt && !item.savedAt && !item.focusCorrectie &&
+      item.invoice?.paymentStatus !== "paid_confirmed" &&
+      Date.now() - Date.parse(item.receivedAt ?? "") < 30 * 86_400_000 &&
+      /factuur|rekening|incasso|afschr|betaal|bedrag|niets te doen/i.test(
+        [item.subject, item.shortSubject, item.nextAction, item.priorityReason, item.impact].join("\n"),
+      ),
+    )
+    .sort((a, b) => Date.parse(b.receivedAt ?? "") - Date.parse(a.receivedAt ?? ""))
+    .slice(0, 8);
+  if (kandidaten.length === 0) return huidig;
+
+  const patches = new Map<string, MailAssessment>();
+  for (const item of kandidaten) {
+    try {
+      const berichten = await listThreadMessages(userId, item.conversationId);
+      const bron = berichten.find(bericht => bericht.id === item.sourceMessageId) ?? berichten.at(-1);
+      const tekst = [item.subject, bron?.subject, bron?.snippet, bron?.body].filter(Boolean).join("\n");
+      if (!bron || !isOnvoorwaardelijkeIncasso(tekst)) continue;
+      const referentie = bron.receivedAt && Number.isFinite(Date.parse(bron.receivedAt))
+        ? new Date(bron.receivedAt)
+        : item.receivedAt && Number.isFinite(Date.parse(item.receivedAt)) ? new Date(item.receivedAt) : new Date();
+      const feiten = incassoFeitenUitMail(tekst, referentie);
+      const datum = feiten.datum ?? item.incassoDate;
+      const supplier = feiten.leverancier ?? item.invoice?.supplier ?? item.from ?? bron.from ?? undefined;
+      const amount = item.invoice?.amount ?? feiten.bedrag;
+      const currency = item.invoice?.currency ?? feiten.valuta ?? (amount != null ? "EUR" : undefined);
+      if (!datum && amount == null) continue;
+      const invoice = {
+        ...(item.invoice ?? {}),
+        supplier,
+        amount,
+        currency,
+        dueDate: datum ?? item.invoice?.dueDate,
+        paymentStatus: item.invoice?.paymentStatus ?? "unknown" as const,
+        paymentAdvice: "Je hoeft niets te doen; automatisch afgeschreven",
+      } satisfies NonNullable<MailAssessment["invoice"]>;
+      if (!/\d/.test(invoice.invoiceNumber ?? "")) delete invoice.invoiceNumber;
+      const patch: Partial<MailAssessment> = {
+        classification: "waiting",
+        tier: "mag",
+        nextAction: "Incasso",
+        incasso: true,
+        incassoDate: datum,
+        deadline: undefined,
+        deadlineIsEstimate: undefined,
+        draftReply: undefined,
+        invoice,
+      };
+      if (await herstelAssessment(item, patch)) patches.set(item.conversationId, { ...item, ...patch });
+    } catch {
+      // Volgende keer opnieuw.
+    }
+  }
+  return patches.size ? huidig.map(item => patches.get(item.conversationId) ?? item) : huidig;
+}
 
 /**
  * Een factuur zonder uiterste betaaldatum kan niet beoordeeld worden: dan is er

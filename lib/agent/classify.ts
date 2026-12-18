@@ -9,6 +9,7 @@ import { isTijdslot, meldtMislukteBetaling, type MailGeheugen, type MailVoorkeur
 import type { AgentClassification, InboundMessage, PaymentStatus, PurchaseInfo } from "./types";
 import type { ProviderId } from "./config";
 import { dienstwaarschuwingTekst } from "../actie-tekst";
+import { isOnvoorwaardelijkeIncasso } from "./incasso";
 import { agentInstructiesBlok, STANDAARD_WERKAFSPRAKEN, type PersoonlijkeInstructies } from "../persoonlijke-instructies";
 
 export type MailCategory = "order" | "invoice" | "appointment" | "question" | "admin" | "newsletter" | "other";
@@ -538,6 +539,24 @@ function ruleAssess(messages: InboundMessage[]): AssessmentDraft {
       senderSays: null,
       possibleConsequence: null,
       impact: null,
+      preparedAction: "Gefilterd",
+      draftReply: null,
+      invoice: null,
+    };
+  }
+
+  // "Je hoeft niets te doen" + automatische afschrijving is een incasso, ook
+  // als de afzender het bedrag een factuur of rekening noemt.
+  if (isOnvoorwaardelijkeIncasso(text)) {
+    return {
+      classification: "waiting",
+      category: "invoice",
+      nextAction: "Incasso",
+      priorityReason: "Automatische incasso",
+      deadline: null,
+      senderSays: null,
+      possibleConsequence: null,
+      impact: "Incasso gepland",
       preparedAction: "Gefilterd",
       draftReply: null,
       invoice: null,
