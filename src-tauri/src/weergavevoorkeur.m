@@ -137,16 +137,6 @@ void gskin_speler_niveau(void *speler, bool boven) {
     }
 }
 
-// Ingebedde speler tijdelijk klikbaar maken (wanneer de video vast zit en de
-// bediening in beeld staat), daarna weer doorklikbaar naar het hoofdvenster.
-void gskin_speler_muis(void *speler, bool aan) {
-    @autoreleasepool {
-        NSWindow *kind = (__bridge NSWindow *)speler;
-        if (!kind) return;
-        [kind setIgnoresMouseEvents:!aan];
-    }
-}
-
 // Stuur een echte muisklik midden in het spelervenster. WebKit start video
 // alleen na een gebruikersgebaar in dat venster; de play-knop van de kaart
 // roept dit aan zodat de video net als in de popout start.

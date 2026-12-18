@@ -106,15 +106,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   var duur=0,positie=0,speelt=false,gedempt=false,vol=100,schuift=false,ccAan=false;
   var bedieningTimer=null,startGesprongen=false,wilSpelen=true,gemeldeStaat=null;
   var ingebed=INGEBED;
-  var aantalPogingen=0,aantalBerichten=0,laatsteBericht=0,laatsteFout="",soorten={},vastTeller=0;
-  function diag(tekst){
-    if(!DESKTOP) return;
-    try{
-      fetch("/native/youtube-diagnose",{method:"POST",headers:{"Content-Type":"application/json"},
-        credentials:"same-origin",keepalive:true,
-        body:JSON.stringify({id:ID,tekst:String(tekst).slice(0,290)})}).catch(function(){});
-    }catch(e){}
-  }
+  var vastTeller=0;
   function nu(){return gespeeld+(speeltSinds!=null?Date.now()-speeltSinds:0);}
   function stopSegment(){if(speeltSinds!=null){gespeeld+=Date.now()-speeltSinds;speeltSinds=null;}}
   function stuur(func,args){
@@ -124,7 +116,6 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   function zetStartPoging(){
     if(!wilSpelen || speelt || speeltSinds!=null) return;
     if(START>0 && !startGesprongen) return;
-    aantalPogingen++;
     stuur("playVideo",[]);
   }
   function meld(isVolledig,force){
@@ -315,19 +306,8 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   window.addEventListener("message",function(e){
     if(e.origin!==OORSPRONG || e.source!==frame.contentWindow) return;
     var bericht; try{bericht=JSON.parse(e.data);}catch(err){return;}
-    aantalBerichten++; laatsteBericht=Date.now();
-    if(bericht.event) soorten[bericht.event]=(soorten[bericht.event]||0)+1;
-    if(bericht.event==="onError"){
-      laatsteFout=JSON.stringify(bericht.info).slice(0,60);
-      diag("fout pog="+aantalPogingen+" info="+laatsteFout);
-    }
     if(!apiGezien){
       apiGezien=true;
-      try{
-        var actief="onbekend";
-        try{ actief=(navigator.userActivation&&navigator.userActivation.hasBeenActive)?"heeft-activatie":"geen-activatie"; }catch(e){}
-        diag("eerste-api start="+START+" wilSpelen="+(wilSpelen?"1":"0")+" zichtbaar="+document.visibilityState+" focus="+(document.hasFocus()?"1":"0")+" "+actief);
-      }catch(e){}
       // De eerste handdruk kan binnenkomen voordat onReady is afgeleverd; houd
       // een extra startpoging achter de hand voor een koud geladen speler.
       if(START>0 && !speelt && speeltSinds==null) setTimeout(startVanafFragment,80);
@@ -387,7 +367,6 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     stuur("addEventListener",["onStateChange"]);
     stuur("addEventListener",["onReady"]);
     stuur("addEventListener",["onApiChange"]);
-    stuur("addEventListener",["onError"]);
     pasCCToe();
     // Bij hervatten (START>0) laden we zonder autoplay en starten we pas na
     // onReady; anders blijft YouTube op de pauzestand met play-knop hangen.
@@ -413,29 +392,17 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   startVerbinden();
   if(START>0) setTimeout(function(){ if(apiGezien && !speelt && speeltSinds==null) startVanafFragment(); },2200);
   setInterval(function(){ if(speeltSinds!=null){ meld(false); meldVoortgangServer(); } },3000);
-  // Diagnose: zolang de video na een play-opdracht niet speelt, periodiek de
-  // toestand loggen (pogingen, berichten, stilte, focus, zichtbaarheid).
+  // WebKit start de video alleen na een echte klik in dit venster: blijft de
+  // start hangen, stuur er dan vanaf de native laag een (de kaart-play-knop
+  // doet hetzelfde).
   setInterval(function(){
     if(!apiGezien || !wilSpelen || speelt || speeltSinds!=null || gemeldeStaat===3){
       vastTeller=0; return;
     }
     vastTeller++;
-    // WebKit start de video alleen na een echte klik in dit venster: stuur er
-    // een vanaf de native laag (de kaart-play-knop doet hetzelfde).
     if(vastTeller===2 || vastTeller===4){
       try{ fetch("/native/youtube-speler/klik",{method:"POST",credentials:"same-origin"}).catch(function(){}); }catch(e){}
     }
-    if(vastTeller===3){
-      try{
-        var proef=document.createElement("audio");
-        proef.src="data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA==";
-        proef.volume=0.001;
-        var belofte=proef.play();
-        if(belofte&&belofte.then){ belofte.then(function(){diag("audio-ok");}).catch(function(err){diag("audio-fout "+(err&&err.name));}); }
-      }catch(e){ diag("audio-exc "+e); }
-    }
-    if(vastTeller<3 || vastTeller%3!==0 || vastTeller>18) return;
-    diag("vast t="+vastTeller+" pog="+aantalPogingen+" br="+aantalBerichten+" stil="+Math.round((Date.now()-laatsteBericht)/1000)+" staat="+gemeldeStaat+" focus="+(document.hasFocus()?"1":"0")+" vis="+document.visibilityState+" fout="+(laatsteFout||"-")+" soort="+Object.keys(soorten).map(function(k){return k+":"+soorten[k]}).join(","));
   },1000);
   function zetKnipp(offsetX,offsetY,volleBreedte,volleHoogte){
     var kader=document.getElementById("kader");

@@ -28,16 +28,6 @@ static SPELER_POSITIE_VOLGORDE: AtomicU64 = AtomicU64::new(0);
 static SPELER_ZICHTBAAR: AtomicBool = AtomicBool::new(true);
 static SPELER_GEDIMD: AtomicBool = AtomicBool::new(false);
 static HOOFD_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
-static SPELER_LOG_POSITIE: AtomicBool = AtomicBool::new(false);
-
-// Tijdelijke diagnose: spelgebeurtenissen naar /tmp/gskin-speler.log.
-fn speler_log(regel: &str) {
-    use std::io::Write;
-    let tijd = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    if let Ok(mut bestand) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/gskin-speler.log") {
-        let _ = writeln!(bestand, "{tijd} {regel}");
-    }
-}
 
 // Wordt vanuit AppKit aangeroepen zodra de schermconfiguratie wijzigt
 // (externe monitor aansluiten/ontkoppelen). Het ingebedde spelervenster is
@@ -46,11 +36,8 @@ fn speler_log(regel: &str) {
 // positie opnieuw doorgeven.
 #[no_mangle]
 pub extern "C" fn gskin_scherm_gewijzigd() {
-    let ingebed = SPELER_INGEBED.load(Ordering::SeqCst);
+    if !SPELER_INGEBED.load(Ordering::SeqCst) { return; }
     let Some(app) = HOOFD_APP.get() else { return; };
-    let venster_bestaat = app.get_webview_window("youtube-popout").is_some();
-    speler_log(&format!("scherm-gewijzigd ingebed={ingebed} venster={venster_bestaat}"));
-    if !ingebed { return; }
     let Some(speler) = app.get_webview_window("youtube-popout") else { return; };
     let Some(main) = app.get_webview_window("main") else { return; };
     if let (Ok(kind), Ok(hoofd)) = (speler.ns_window(), main.ns_window()) {
@@ -59,7 +46,6 @@ pub extern "C" fn gskin_scherm_gewijzigd() {
             unsafe { gskin_speler_toon(kind); }
         }
     }
-    SPELER_LOG_POSITIE.store(true, Ordering::SeqCst);
     // "resize" laat de React-lus in de kaart direct een nieuwe, kloppende
     // positie doorgeven (de schaalfactor kan na de wissel anders zijn).
     let _ = main.eval("window.dispatchEvent(new Event('resize'))");
@@ -78,7 +64,6 @@ extern "C" {
     fn gskin_speler_toon(speler: *mut std::ffi::c_void);
     fn gskin_speler_verberg(speler: *mut std::ffi::c_void);
     fn gskin_speler_niveau(speler: *mut std::ffi::c_void, boven: bool);
-    fn gskin_speler_muis(speler: *mut std::ffi::c_void, aan: bool);
     fn gskin_speler_klik(speler: *mut std::ffi::c_void);
     fn gskin_installeer_schermwissel();
     fn gskin_installeer_beeld_in_beeld(webview: *mut std::ffi::c_void);
@@ -481,8 +466,6 @@ impl Desktop {
             (Some(x), Some(y), Some(w), Some(h)) => Some((x, y, w, h)),
             _ => None,
         };
-        speler_log(&format!("speler-start id={} start={} ingebed={} rect={}", video.id, start, video.ingebed, rect.is_some()));
-        SPELER_LOG_POSITIE.store(true, Ordering::SeqCst);
         let eigen = self.popout_origin.clone();
         if let Some(bestaand) = self.app.get_webview_window("youtube-popout") {
             // Hergebruik het spelervenster: navigeren is sneller en voorkomt dat
@@ -527,7 +510,6 @@ impl Desktop {
     }
 
     fn speler_modus(&self, modus: &str, rect: Option<(f64, f64, f64, f64)>) -> Response {
-        speler_log(&format!("speler-modus {modus} rect={}", rect.is_some()));
         let Some(venster) = self.app.get_webview_window("youtube-popout") else {
             return StatusCode::CONFLICT.into_response();
         };
@@ -569,9 +551,6 @@ impl Desktop {
             return StatusCode::BAD_REQUEST.into_response();
         }
         let doel = self.speler_doel_rect(pos.x, pos.y, pos.breedte, pos.hoogte);
-        if SPELER_LOG_POSITIE.swap(false, Ordering::SeqCst) {
-            speler_log(&format!("speler-positie x={} y={} b={} h={} zichtbaar={} doel={:?}", pos.x, pos.y, pos.breedte, pos.hoogte, zichtbaar, doel));
-        }
         let speler = venster.clone();
         let _ = venster.run_on_main_thread(move || {
             if let Some((px, py, pw, ph)) = doel {
@@ -869,10 +848,6 @@ struct Voortgang { id: String, seconden: u64, #[serde(default)] titel: Option<St
 #[derive(Deserialize)]
 struct Spelerstatus { id: String, staat: i64 }
 #[derive(Deserialize)]
-struct SpelerDiagnose { id: String, #[serde(default)] tekst: String }
-#[derive(Deserialize)]
-struct SpelerMuis { aan: bool }
-#[derive(Deserialize)]
 struct PopoutBediening { opdracht: String, #[serde(default)] waarde: Option<f64> }
 #[derive(Deserialize)]
 struct StartDoel { next: Option<String> }
@@ -1133,7 +1108,6 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             gskin.speler_positie(invoer)
         }
         (Method::POST,"/native/youtube-speler/klik") => {
-            speler_log("speler-klik");
             if let Some(venster) = gskin.app.get_webview_window("youtube-popout") {
                 let speler = venster.clone();
                 let _ = venster.run_on_main_thread(move || {
@@ -1142,23 +1116,8 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             }
             StatusCode::NO_CONTENT.into_response()
         }
-        (Method::POST,"/native/youtube-speler/muis") => {
-            let Ok(Json(invoer)) = Json::<SpelerMuis>::from_request(request, &gskin).await else {
-                return StatusCode::BAD_REQUEST.into_response();
-            };
-            speler_log(&format!("speler-muis aan={}", invoer.aan));
-            let Some(venster) = gskin.app.get_webview_window("youtube-popout") else {
-                return StatusCode::NO_CONTENT.into_response();
-            };
-            let speler = venster.clone();
-            let _ = venster.run_on_main_thread(move || {
-                if let Ok(pointer) = speler.ns_window() { unsafe { gskin_speler_muis(pointer, invoer.aan); } }
-            });
-            StatusCode::NO_CONTENT.into_response()
-        }
         (Method::POST,"/native/youtube-popout") => gskin.youtube_popout(request).await,
         (Method::POST,"/native/youtube-popout/close") => {
-            speler_log("speler-close");
             if let Some(venster) = gskin.app.get_webview_window("youtube-popout") { let _ = venster.close(); }
             StatusCode::NO_CONTENT.into_response()
         }
@@ -1192,19 +1151,10 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 return StatusCode::BAD_REQUEST.into_response();
             };
             if !youtube_id(&status.id) || !(-1..=5).contains(&status.staat) { return StatusCode::BAD_REQUEST.into_response(); }
-            speler_log(&format!("spelerstatus id={} staat={}", status.id, status.staat));
             if let Some(main) = gskin.app.get_webview_window("main") {
                 let detail = json!({"id": status.id, "staat": status.staat}).to_string();
                 let _ = main.eval(format!("window.dispatchEvent(new CustomEvent('gskin2:video-popout-status',{{detail:{detail}}}))"));
             }
-            StatusCode::NO_CONTENT.into_response()
-        }
-        (Method::POST,"/native/youtube-diagnose") => {
-            let Ok(Json(diag)) = Json::<SpelerDiagnose>::from_request(request, &gskin).await else {
-                return StatusCode::BAD_REQUEST.into_response();
-            };
-            if !youtube_id(&diag.id) || diag.tekst.len() > 300 { return StatusCode::BAD_REQUEST.into_response(); }
-            speler_log(&format!("diagnose id={} {}", diag.id, diag.tekst));
             StatusCode::NO_CONTENT.into_response()
         }
         (Method::POST,"/native/youtube-popout/bediening") => {
@@ -1435,12 +1385,10 @@ fn main() {
                 && SPELER_VERVANGEN.swap(false, Ordering::SeqCst)
             {
                 SPELER_INGEBED.store(false, Ordering::SeqCst);
-                speler_log("speler-venster-vervangen");
                 return;
             }
             if let tauri::WindowEvent::Destroyed = event {
                 if window.label() == "youtube-popout" {
-                    speler_log("speler-venster-destroyed");
                     SPELER_INGEBED.store(false, Ordering::SeqCst);
                     if let Some(main) = window.app_handle().get_webview_window("main") {
                         let voortgang = window.app_handle()
