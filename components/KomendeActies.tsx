@@ -10,6 +10,7 @@ import { useApp } from "./AppProvider";
 import { useInbox } from "./AgentInbox";
 import { GskinMailDocument, useGskinDocumentvel } from "./GskinDocumentvel";
 import { AtelierDetail } from "./AtelierDetail";
+import { AfvalkalenderDocument } from "./AfvalkalenderDocument";
 
 type TijdlijnActie = KomendeActie & { afval?: { url: string; adres?: string } };
 
@@ -326,7 +327,11 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
   const {breed,kolommen,vak:labelBreedte,extraDatumRuimte}=posities(acties,breedte,datumBreedtes);
   function open(event: MouseEvent<HTMLButtonElement>, actie: TijdlijnActie) {
     if (actie.afval) {
-      window.open(actie.afval.url, "_blank", "noopener,noreferrer");
+      documentvel?.open(event, {
+        sleutel: "afvalkalender",
+        titel: "Afvalkalender",
+        inhoud: <AfvalkalenderDocument url={actie.afval.url} />,
+      });
       return;
     }
     documentvel?.open(event, { sleutel: sleutel(actie), titel: actie.titel, inhoud: actie.bronVerwijderd

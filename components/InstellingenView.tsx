@@ -2,7 +2,7 @@
 
 import { isGskin2, skins } from "@/lib/settings";
 import { hueLampen, type HueLamp } from "@/lib/hue";
-import { AFVAL_BAKKEN, AFVAL_STANDAARD_URL, type AfvalAfspraak, type AfvalBakId } from "@/lib/afvalkalender";
+import { AFVAL_BAKKEN, AFVAL_STANDAARD_URL, afvalDagLabel, afvalMaandTitel, type AfvalAfspraak, type AfvalBakId } from "@/lib/afvalkalender";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
@@ -1460,24 +1460,6 @@ function GroenVinkje({ label }: { label: string }) {
       </svg>
     </span>
   );
-}
-
-function afvalMaandTitel(iso: string): string {
-  const tekst = new Date(`${iso}T12:00:00Z`).toLocaleDateString("nl-NL", {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  });
-  return tekst.charAt(0).toUpperCase() + tekst.slice(1);
-}
-
-function afvalDagLabel(iso: string): string {
-  return new Date(`${iso}T12:00:00Z`).toLocaleDateString("nl-NL", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    timeZone: "UTC",
-  });
 }
 
 function AfvalkalenderSectie() {

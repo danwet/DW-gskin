@@ -40,6 +40,24 @@ export function isAfvalBakId(value: unknown): value is AfvalBakId {
   return value === "papier" || value === "plastic" || value === "gft";
 }
 
+export function afvalMaandTitel(iso: string): string {
+  const tekst = new Date(`${iso}T12:00:00Z`).toLocaleDateString("nl-NL", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  return tekst.charAt(0).toUpperCase() + tekst.slice(1);
+}
+
+export function afvalDagLabel(iso: string): string {
+  return new Date(`${iso}T12:00:00Z`).toLocaleDateString("nl-NL", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+}
+
 type HvcAdres = {
   bagid?: string;
   postal_code?: string;
