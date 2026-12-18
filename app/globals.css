@@ -3904,14 +3904,12 @@ button.menubalk-tab {
 }
 
 /* OpenUI-mailpreview: kop gelijk aan de factuurkop. */
-.atelier-mail header {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:20px;padding-bottom:24px;border-bottom:1px solid var(--atelier-line)}
-.atelier-mail header>div {min-width:0}
-.atelier-mail header small {font-size:14px;font-weight:600;line-height:1.45;color:var(--ink)}
+.atelier-mail header {padding-bottom:24px;border-bottom:1px solid var(--atelier-line)}
+.gskin2-mail-kop {min-width:0}
+.gskin2-mail-kopregel {display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 20px;min-width:0}
+.atelier-mail header small {min-width:0;font-size:14px;font-weight:600;line-height:1.45;color:var(--ink);overflow-wrap:anywhere}
 .atelier-mail h3 {margin:6px 0;font:normal clamp(28px,3vw,44px)/1.1 Georgia,serif;letter-spacing:-.045em;color:var(--ink)}
-.gskin2-mail-meta {margin:0;justify-self:end;display:grid;gap:4px;font-size:13px;line-height:1.45;max-width:min(100%,260px);white-space:nowrap}
-.gskin2-mail-meta>div {display:flex;justify-content:space-between;gap:20px}
-.gskin2-mail-meta dt {flex:none;color:var(--muted)}
-.gskin2-mail-meta dd {margin:0;min-width:0;text-align:right;color:var(--ink)}
+.gskin2-mail-meta {margin:0 0 0 auto;font-size:13px;line-height:1.45;white-space:nowrap}
 
 /* Geen scrollbalken in het OpenUI-venster; scrollen blijft werken. */
 .gskin2-documentvel,

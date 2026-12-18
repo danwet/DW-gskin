@@ -132,11 +132,13 @@ function datumTijd(iso?: string): string {
 export const Mail = defineComponent({name:"Mail",description:"E-mail of nieuwsbrief",props:z.object({kind:z.string(),from:z.string(),subject:z.string(),date:z.string().optional(),content:Content.ref}),
   component:({props,renderNode})=><section className="atelier-mail gskin2-mailpapier">
     <header>
-      <div>
-        <small>{zonderEmoji(normaliseerLetters(props.from))}</small>
+      <div className="gskin2-mail-kop">
+        <div className="gskin2-mail-kopregel">
+          <small>{zonderEmoji(normaliseerLetters(props.from))}</small>
+          {datumTijd(props.date) && <p className="gskin2-mail-meta">{datumTijd(props.date)}</p>}
+        </div>
         <h3>{zonderEmoji(normaliseerLetters(props.subject))}</h3>
       </div>
-      {datumTijd(props.date) && <dl className="gskin2-mail-meta"><div><dt>Datum</dt><dd>{datumTijd(props.date)}</dd></div></dl>}
     </header>{renderNode(props.content)}</section>});
 export const contentComponents=[Text,Heading,Link,Image,Table,Tegels,Html,Stuk,Regel,Content,Mail];
 
