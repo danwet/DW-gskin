@@ -127,12 +127,13 @@ export async function GET(req:Request) {
     const data=await lees(user.id);
     const videos=params.has("videos");
     if(!data || (videos && data.handmatig && !data.keuze.length)) return Response.json(videos?[]:{gekoppeld:false});
-    let refreshToken:string;
-    try { refreshToken=decryptSecret(data.token); }
-    catch { return fout("Koppel YouTube opnieuw via Account."); }
-    const token=await refreshGoogleAccessToken(refreshToken);
-    if(!token) return fout("Koppel YouTube opnieuw via Account.");
     const modus: Kijkmodus = params.get("modus") === "focus" ? "focus" : "standaard";
+    let accessToken="";
+    try {
+      const token=await refreshGoogleAccessToken(decryptSecret(data.token));
+      accessToken=token?.access_token ?? "";
+    } catch { /* Zonder token kan de standaardlijst via RSS nog steeds laden. */ }
+    if(!accessToken && !(videos && modus !== "focus")) return fout("Koppel YouTube opnieuw via Account.");
     // Video's ordenen op wat Daniel vaker afkijkt (kanalen en onderwerpen).
     const kijkdoc=videos ? await supabaseReadJson("dw_user_state","user_id","youtube-kijkgedrag:"+user.id) : {ok:false as const};
     const kijkprofiel=videos && kijkdoc.ok && kijkdoc.value && typeof kijkdoc.value==="object"
@@ -150,8 +151,8 @@ export async function GET(req:Request) {
       try {
         const kanaalIds=data.keuze.length || data.handmatig
           ? data.keuze
-          : (await haalAbonnementen(user.id,token.access_token,fallbackKanalen)).map(kanaal=>kanaal.id);
-        const items = await filterShorts(await vulVideoDuren(token.access_token, await recenteVideos(token.access_token, kanaalIds)));
+          : (await haalAbonnementen(user.id,accessToken,fallbackKanalen)).map(kanaal=>kanaal.id);
+        const items = await filterShorts(await vulVideoDuren(accessToken, await recenteVideos(accessToken, kanaalIds)));
         const uit = items.filter(item => !teOudBekeken(item)).sort((a, b) => b.datum - a.datum);
         if(uit.length) await supabaseWriteJson("dw_user_state","user_id",cacheSleutel,{bijgewerkt:Date.now(),items:uit}).catch(()=>undefined);
         return Response.json(uit, {headers:{"Cache-Control":"private, no-store"}});
@@ -170,12 +171,12 @@ export async function GET(req:Request) {
     const stemmen=stemdoc.ok ? leesStemmen(stemdoc.value) : {};
     const bekeken = new Set(Object.keys(kijkprofiel.gekeken ?? {}));
     const resultaat=videos ? await (async () => {
-      const kanaalIds = data.keuze.length ? data.keuze : (await haalAbonnementen(user.id,token.access_token,fallbackKanalen)).map(kanaal => kanaal.id);
+      const kanaalIds = data.keuze.length ? data.keuze : (await haalAbonnementen(user.id,accessToken,fallbackKanalen)).map(kanaal => kanaal.id);
       const abonnementIds = new Set(kanaalIds);
       const [eigenRuw, aanbevolenRuw] = await Promise.all([
-        recenteVideos(token.access_token, kanaalIds),
+        recenteVideos(accessToken, kanaalIds),
         modus === "focus"
-          ? aanbevelingenVoorProfiel(user.id,token.access_token,kijkprofiel,stemmen).catch(() => [])
+          ? aanbevelingenVoorProfiel(user.id,accessToken,kijkprofiel,stemmen).catch(() => [])
           : Promise.resolve([]),
       ]);
       const eigen = modus === "focus" ? eigenRuw.filter(item => !teOudBekeken(item)) : eigenRuw;
@@ -197,8 +198,8 @@ export async function GET(req:Request) {
       });
       return recenteFocus(items, modus === "focus" ? [...recent, ...(kijkprofiel.recent ?? [])] : [], bekeken, Date.now(), modus === "focus" ? stemmen : {});
     })() :
-      {gekoppeld:true,automatisch:!data.handmatig && !data.keuze.length,keuze:data.keuze,kanalen:await haalAbonnementen(user.id,token.access_token,fallbackKanalen)};
-    return Response.json(videos ? await filterShorts(await vulVideoDuren(token.access_token, resultaat as Artikel[])) : resultaat,{headers:{"Cache-Control":"private, no-store"}});
+      {gekoppeld:true,automatisch:!data.handmatig && !data.keuze.length,keuze:data.keuze,kanalen:await haalAbonnementen(user.id,accessToken,fallbackKanalen)};
+    return Response.json(videos ? await filterShorts(await vulVideoDuren(accessToken, resultaat as Artikel[])) : resultaat,{headers:{"Cache-Control":"private, no-store"}});
   } catch {return fout("YouTube kon niet worden geladen. Controleer de koppeling en YouTube Data API v3.")}
 }
 
