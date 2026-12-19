@@ -139,9 +139,16 @@ export function AtelierRail({
 
   useEffect(() => {
     void laadTaken();
-    const timer = window.setInterval(() => void laadTaken(), 60_000);
+    const interval = 30 * 60 * 1000;
+    let laatstPeriodiek = Date.now();
+    const verversPeriodiek = () => {
+      if (Date.now() - laatstPeriodiek < interval) return;
+      laatstPeriodiek = Date.now();
+      void laadTaken();
+    };
+    const timer = window.setInterval(verversPeriodiek, interval);
     const bijZicht = () => {
-      if (document.visibilityState === "visible") void laadTaken();
+      if (document.visibilityState === "visible") verversPeriodiek();
     };
     document.addEventListener("visibilitychange", bijZicht);
     return () => {

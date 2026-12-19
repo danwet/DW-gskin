@@ -26,7 +26,7 @@ export function ThuisSceneDag({ scene, dim }: { scene: ThuisSceneNaam; dim: numb
   return <div ref={vak} className="thuis-scene thuis-scene-dag" aria-hidden dangerouslySetInnerHTML={{ __html: SCENE }} />;
 }
 
-const SCENE = `<svg viewBox="94 426 695 300" role="img" aria-label="Alkmaarse gracht bij daglicht met dimbare ramen" xmlns="http://www.w3.org/2000/svg">
+const SCENE = `<svg preserveAspectRatio="xMidYMid slice" viewBox="94 426 695 300" role="img" aria-label="Alkmaarse gracht bij daglicht met dimbare ramen" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <linearGradient id="thuis-dag-sky" x2="0" y2="1">
           <stop stop-color="#a9c2de"></stop><stop offset=".63" stop-color="#dce4ec"></stop><stop offset="1" stop-color="#f0dcc4"></stop>

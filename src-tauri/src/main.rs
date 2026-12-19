@@ -83,6 +83,8 @@ struct Desktop {
     sessie: OnceCell<Mutex<String>>,
     poging: Mutex<Option<Poging>>,
     melding: Mutex<Option<String>>,
+    sonos_slot: Mutex<()>,
+    sonos_koppeling: Mutex<Option<(String,Instant)>>,
 }
 
 fn nonce() -> std::io::Result<String> {
@@ -727,6 +729,27 @@ impl Desktop {
         }
     }
 
+    fn sonos_account(&self) -> String { format!("sonos:{}", self.account()) }
+
+    async fn sonos_terug(&self, data: Terug) -> Response {
+        let mut koppeling = self.sonos_koppeling.lock().await;
+        if !koppeling.as_ref().is_some_and(|(state, tijd)| state == &data.state && tijd.elapsed() < Duration::from_secs(600))
+            || data.code.len() > 60_000 || !data.code.starts_with("v1.") {
+            return StatusCode::BAD_REQUEST.into_response();
+        }
+        *koppeling = None;
+        let _slot = self.sonos_slot.lock().await;
+        if set_generic_password(KEYCHAIN, &self.sonos_account(), data.code.as_bytes()).is_err() {
+            return fout(StatusCode::INTERNAL_SERVER_ERROR,"Sonos kon niet worden opgeslagen in de Sleutelhanger.");
+        }
+        if let Some(window) = self.app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+        ([(header::REFERRER_POLICY,"no-referrer"),(header::CACHE_CONTROL,"no-store")],
+            Html("<!doctype html><meta charset=utf-8><title>Gskin</title><p>Sonos is gekoppeld. Ga terug naar Gskin.</p>")).into_response()
+    }
+
     async fn api(&self, request: Request) -> Response {
         let (parts, body) = request.into_parts();
         let pad = parts.uri.path();
@@ -736,19 +759,40 @@ impl Desktop {
         let mut url = self.backend.clone();
         url.set_path(pad);
         url.set_query(parts.uri.query());
+        if pad == "/api/sonos" && url.query() == Some("connect=1") {
+            let Ok(state) = nonce() else { return StatusCode::INTERNAL_SERVER_ERROR.into_response(); };
+            let port = self.origin.rsplit(':').next().unwrap_or_default();
+            url.query_pairs_mut().append_pair("port",port).append_pair("koppeling",&state);
+            *self.sonos_koppeling.lock().await = Some((state,Instant::now()));
+            if browser(&url).is_err() { return fout(StatusCode::SERVICE_UNAVAILABLE,"De browser kon niet worden geopend."); }
+            return Redirect::to("/instellingen").into_response();
+        }
         if matches!(pad,"/api/gmail/connect"|"/api/tasks/google/connect") ||
-           (matches!(pad, "/api/youtube" | "/api/sonos") && url.query() == Some("connect=1")) {
+           (matches!(pad, "/api/youtube") && url.query() == Some("connect=1")) {
             let _ = browser(&url);
             return Redirect::to("/instellingen").into_response();
         }
         let Ok(bytes) = to_bytes(body,32 * 1024 * 1024).await else { return StatusCode::PAYLOAD_TOO_LARGE.into_response() };
         let cookie = self.sessie().await.lock().await.clone();
+        let _sonos_slot = if pad == "/api/sonos" { Some(self.sonos_slot.lock().await) } else { None };
         let mut builder = self.client.request(parts.method,url).header(header::COOKIE,&cookie).body(bytes);
+        if pad == "/api/sonos" {
+            let pakket = get_generic_password(KEYCHAIN,&self.sonos_account()).ok()
+                .and_then(|b| String::from_utf8(b).ok()).unwrap_or_else(|| "nieuw".into());
+            builder = builder.header("x-gskin-sonos",pakket);
+        }
         for naam in ["content-type","accept","range","x-gskin-actie"] {
             if let Some(waarde) = parts.headers.get(naam) { builder = builder.header(naam,waarde); }
         }
         let Ok(r) = builder.send().await else { return fout(StatusCode::SERVICE_UNAVAILABLE,"De Gskin-server is tijdelijk onbereikbaar.") };
         self.vernieuw(&cookie,r.headers()).await;
+        if pad == "/api/sonos" {
+            if let Some(pakket) = r.headers().get("x-gskin-sonos").and_then(|v| v.to_str().ok()) {
+                if set_generic_password(KEYCHAIN,&self.sonos_account(),pakket.as_bytes()).is_err() {
+                    return fout(StatusCode::INTERNAL_SERVER_ERROR,"Sonos kon niet worden opgeslagen in de Sleutelhanger.");
+                }
+            }
+        }
         if r.status().is_redirection() {
             if let Some(doel) = r.headers().get(header::LOCATION).and_then(|v| v.to_str().ok()) {
                 if let Ok(url) = self.backend.join(doel) {
@@ -1038,6 +1082,10 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         let Ok(Query(data)) = Query::<Terug>::try_from_uri(request.uri()) else { return StatusCode::BAD_REQUEST.into_response() };
         return gskin.terug(data).await;
     }
+    if methode == Method::GET && pad == "/native/sonos-terug" {
+        let Ok(Query(data)) = Query::<Terug>::try_from_uri(request.uri()) else { return StatusCode::BAD_REQUEST.into_response() };
+        return gskin.sonos_terug(data).await;
+    }
     if !gskin.beschermd(request.headers()) { return StatusCode::FORBIDDEN.into_response(); }
     match (methode,pad.as_str()) {
         (Method::GET,"/native/status") => gskin.status().await,
@@ -1290,6 +1338,7 @@ fn main() {
             voortgang:voortgang.clone(),backend,sessie:OnceCell::new(),
             client:Client::builder().redirect(reqwest::redirect::Policy::none()).no_proxy().timeout(Duration::from_secs(60)).build()?,
             venster:nonce()?,poging:Mutex::new(None),melding:Mutex::new(None),
+            sonos_slot:Mutex::new(()),sonos_koppeling:Mutex::new(None),
         });
         let _ = app.manage(voortgang);
         // Alleen de Mac-app ververst de X-lijsten op de achtergrond (elke 15

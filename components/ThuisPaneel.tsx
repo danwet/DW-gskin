@@ -120,6 +120,6 @@ export function ThuisPaneel() {
 
     {gekoppeld && hueFout && <p role="status" className="text-[12px] text-[var(--muted)]">{hueFout}</p>}
 
-    <SonosSpeler />
+    {desktop && <SonosSpeler />}
   </div>;
 }

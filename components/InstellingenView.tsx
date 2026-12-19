@@ -215,7 +215,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
   const huidig = stapel.length > 0 ? stapel[stapel.length - 1] : null;
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.has("sonos")) setStapel([{ id: "sonos" }]);
+    if (desktop && params.has("sonos")) setStapel([{ id: "sonos" }]);
     else if (params.has("socialit")) setStapel([{ id: "socialit" }]);
     else if (params.has("accounts")) setStapel([{ id: "account" }]);
   }, []);
@@ -710,7 +710,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
           <Scherm titel="Thuis" onTerug={terug}>
             <Kaart>
               <MenuRij icoon="display" label="Hue" onClick={() => duw({ id: "hue" })} />
-              <MenuRij icoon="display" label="Sonos" onClick={() => duw({ id: "sonos" })} />
+              {desktop && <MenuRij icoon="display" label="Sonos" onClick={() => duw({ id: "sonos" })} />}
               <MenuRij icoon="trash" label="Afvalkalender" onClick={() => duw({ id: "afvalkalender" })} />
             </Kaart>
           </Scherm>

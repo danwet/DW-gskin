@@ -2,9 +2,9 @@ import "server-only";
 
 import { z } from "zod/v4";
 import { verwijderEmoji } from "./x/tekst";
-import { zoekYoutubeCover } from "@/lib/youtube-cover";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { decryptSecret, encryptSecret } from "@/lib/token-crypto";
-import { supabaseReadJson, supabaseWriteJson } from "@/lib/supabase/kv";
+import { supabaseReadJson } from "@/lib/supabase/kv";
 
 const database = "dw_user_state";
 const tokenSleutel = (id: string) => "sonos-token:" + id;
@@ -352,14 +352,45 @@ async function sonosToken(params: URLSearchParams) {
   return tokenData.parse(await reactie.json());
 }
 
+type LokaleSonos = { eigenaar: string; waarden: Record<string, unknown> };
+const lokaleSonos = new AsyncLocalStorage<LokaleSonos>();
+
+export async function metLokaleSonos<T>(id: string, pakket: string, werk: () => Promise<T>) {
+  let gegevens: LokaleSonos = { eigenaar: id, waarden: {} };
+  if (pakket === "nieuw") {
+    // Eenmalig de bestaande koppeling overnemen. Daarna is de Mac leidend.
+    for (const sleutel of [tokenSleutel(id), groepSleutel(id)]) {
+      const doc = await supabaseReadJson(database, "user_id", sleutel);
+      if (!doc.ok) throw new SonosFout("Bestaande Sonos-instellingen konden niet worden overgenomen.");
+      if (doc.value) gegevens.waarden[sleutel] = doc.value;
+    }
+  } else if (pakket !== "leeg") {
+    try {
+      gegevens = JSON.parse(decryptSecret(pakket));
+      if (gegevens.eigenaar !== id || !gegevens.waarden || typeof gegevens.waarden !== "object") throw new Error();
+    } catch { throw new SonosFout("Ongeldige lokale Sonos-koppeling.", 401); }
+  }
+  const begin = JSON.stringify(gegevens);
+  return lokaleSonos.run(gegevens, async () => {
+    let resultaat: T | undefined;
+    let fout: unknown;
+    try { resultaat = await werk(); } catch (reden) { fout = reden; }
+    const einde = JSON.stringify(gegevens);
+    const gewijzigd = pakket === "nieuw" || pakket === "leeg" || begin !== einde;
+    return { resultaat, fout, pakket: gewijzigd ? encryptSecret(einde) : undefined };
+  });
+}
+
 async function lees(sleutel: string) {
-  const doc = await supabaseReadJson(database, "user_id", sleutel);
-  if (!doc.ok) throw new SonosFout("Sonos-instellingen konden niet worden gelezen.");
-  return doc.value;
+  const gegevens = lokaleSonos.getStore();
+  if (!gegevens) throw new SonosFout("Sonos is alleen beschikbaar in de Mac-app.");
+  return gegevens.waarden[sleutel] ?? null;
 }
 
 async function bewaar(sleutel: string, data: Record<string, unknown>) {
-  if (!await supabaseWriteJson(database, "user_id", sleutel, data)) throw new SonosFout("Sonos-instellingen konden niet worden opgeslagen.");
+  const gegevens = lokaleSonos.getStore();
+  if (!gegevens) throw new SonosFout("Sonos is alleen beschikbaar in de Mac-app.");
+  gegevens.waarden[sleutel] = data;
 }
 
 async function bewaarToken(id: string, token: z.infer<typeof tokenData>) {
@@ -542,10 +573,7 @@ export async function sonosStatus(id: string, speakers: boolean, huisQuery?: str
   if (nummer?.name) {
     const albumcover = trackAfbeelding ??
       await metTijdslimiet(zoekAlbumcover(nummer.artist?.name ?? "", nummer.name), 2500, undefined);
-    const youtubeCover = !albumcover && airplay
-      ? await metTijdslimiet(zoekYoutubeCover(id, nummer.artist?.name ?? "", nummer.name), 3000, undefined)
-      : undefined;
-    afbeelding = albumcover ?? youtubeCover ?? contextAfbeelding;
+    afbeelding = albumcover ?? contextAfbeelding;
   }
   return { configured, verbonden: true, speler: { naam: groep.name, ...volume,
     speelt: (afspelen.playbackState ?? groep.playbackState) === "PLAYBACK_STATE_PLAYING",

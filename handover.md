@@ -4,9 +4,18 @@
 
 ## Status nu
 
-- Laatste push: `46a2524` (Postvak-selectierand/binnenmarges). Daarna is gewerkt aan antwoord/concept, compose/doorsturen, YouTube, Sonos en bestellingen; die wijzigingen staan nog **uncommitted** in de working tree (12 bestanden) en zijn nog niet gebouwd/gepusht.
+- Laatste push: `703f328` (OpenUI-mailpreview en deadline). Zie de actuele lokale wijzigingen hieronder.
 - Dev-server draait op `http://localhost:3000`. Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
+
+## 19 december — logingest en lokale Sonos
+
+- Supabase toonde 1,49 GB logingest bij 1 GB Free-plan. Export `~/Desktop/supabase_logs.json` bevatte 1000 succesvolle regels (13m21s): 216 GET dw_tasks, 215 GET dw_task_settings, 197 GET dw_gmail_messages, 136 GET en 40 POST dw_user_state, 67 GET dw_gmail_connections. 985 waren edge-verzoeken. Exacte ingest-bytes per categorie zijn uit deze export niet af te leiden.
+- `AtelierRail.tsx`: periodieke taakverversing van 1 naar 30 min, ook bij focus/visibility geen nieuwe periodieke aanvraag binnen het interval. Lokale mutaties en Realtime blijven direct. Supabase-instelling Errors Only is besproken maar niet gewijzigd.
+- Sonos uitsluitend zichtbaar op desktop (Thuis en Instellingen). Native proxy bewaart een aan de account gebonden versleuteld Sonos-pakket in de macOS-sleutelhanger, onder `sonos:<backend-origin>`. Eerste keer worden bestaande token en groep eenmalig uit Supabase gelezen; vervolgaanvragen lezen/schrijven die database niet. Server blijft OAuth en Sonos Control API afhandelen met bestaande Vercel-credentials. OAuth opnieuw koppelen via de systeembrowser en lokale callback. De YouTube-coverzoekopdracht vanuit Sonos is verwijderd omdat deze de database benaderde; album- en zenderhoezen blijven beschikbaar.
+- Mocktest van de opslag toont 2 migratielezingen, 0 vervolglezingen en accountbinding. Er is nog geen echte Sonos-koppeling met de nieuwe native code getest. Voor gebruik zijn zowel de backenddeploy als een nieuwe Mac-build nodig.
+- Hue SVG vult het bestaande kader via preserveAspectRatio slice in beide scènes om dunne zijranden te voorkomen.
+- Laatste push was `703f328`; deze wijzigingen en de extra witregel tussen mail en antwoord staan lokaal en zijn nog niet gebouwd of gepusht. Handover bijgewerkt op verzoek van Daniel.
 
 ## Postvak op desktop
 
