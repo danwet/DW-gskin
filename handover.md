@@ -4,8 +4,9 @@
 
 ## Status nu
 
-- Laatste push: `703f328` (OpenUI-mailpreview en deadline). Zie de actuele lokale wijzigingen hieronder.
-- Dev-server draait op `http://localhost:3000`. Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
+- Laatste push: `02be56c` (taakverversing/Sonos-opslag). Daarnaast staan er nog uncommitted wijzigingen in de working tree, o.a. voor antwoord/concept, compose/doorsturen, paperclip-knoppen, incasso-preview en actievolgorde onder facturen.
+- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (18,54 MiB, 19 dec 19:02); bevat de juiste actievolgorde `Antwoord, Doorsturen, Archiveren, Verwijderen, <marge>, Betaald, paperclip(s), Gmail, Bewaren` en de uitsluiting van de Betaald-knop bij incasso's, plus de overige uncommitted wijzigingen. Nog niet gepusht.
+- Dev-server draait momenteel niet (laatste controle: geen `next dev`-proces, poort 3000 vrij). Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
 
 ## 19 december — logingest en lokale Sonos
@@ -38,6 +39,9 @@
 - Doorsturen gebruikt eerst de opgeslagen berichttekst/headers (`storedMessageForward` in `lib/gmail/store.ts`) en valt alleen terug op de Gmail-API (`doorstuurBron` in `lib/gmail/fetch.ts`). Onderwerp wordt `Fwd: ...`; handtekening staat boven het doorgestuurde blok (`Van/Datum/Onderwerp` + tekst).
 - AI-correctie in compose/doorsturen: `[data-handtekening]` en `[data-doorgestuurd]` worden uit de tekst voor de AI gefilterd en daarna onaangeroerd teruggezet; de AI-knop is uitgeschakeld zolang er geen eigen antwoordtekst is getypt.
 - Alle sleepvakken zeggen nu “Sleep bestanden hierheen, maximaal 25MB” (`NewMailSheet.tsx`, `AtelierList.tsx`, `InboxGrid.tsx`).
+- Paperclip-knoppen: “Bekijk bijlage” én de downloadknoppen in de actierij (bekeuring/scan, declaratie en bijlagen) zijn paperclip-iconen met de bestandsnaam in `title`/`aria-label`. De Gmail-knop is een losse ExternalLink-icoonknop links van Bewaren.
+- Actievolgorde onder een factuur: Antwoord, Doorsturen, Archiveren, Verwijderen, <marge>, Betaald, attachment(s)/paperclip, Gmail, Bewaren. De marge zit op `.atelier-acties-rechts`; daarbinnen staan Betaald, de paperclip-knop(en), Gmail en Bewaren in die volgorde. Antwoord is primary/actief zolang het antwoordvak open is en Archiveren is dan neutraal. De Betaald-knop verschijnt alleen bij een openstaande factuur en nooit bij een incasso (`!item.incasso`).
+- Een geplande incasso onder “Up to date” is klikbaar en opent de OpenUI-preview met de onderliggende e-mail (`ShipmentsPanel.tsx`, `GskinMailDocument`).
 
 ## Bestaande infrastructuur
 
@@ -53,7 +57,7 @@
 - De dev-server niet onnodig herstarten.
 - **Nooit audio afspelen in headless-Chrome-tests.** Gebruik `--mute-audio` of test zonder geluid; eerdere tests lieten per ongeluk "Never Gonna Give You Up" op Daniels speakers horen.
 - Socialit/X-API is betaald (per gelezen post/DM). Geen onnodige live calls, geen echte DM's sturen als test, lage limits en caches respecteren.
-- Daniel werd eerder geïrriteerd door standaard Vercel-deploy-opmerkingen en automatische handover-updates. Alleen handover bijwerken als hij erom vraagt.
+- Daniel werd eerder geïrriteerd door standaard Vercel-deploy-opmerkingen. Werk `handover.md` na iedere wijziging bij en meld kort dat dit is gebeurd. Daniel heeft liever die status dan een standaardmelding als “Typecheck groen”; noem typecheck alleen als hij erom vraagt of als die faalt.
 
 ## Belangrijkste keuzes
 
@@ -86,7 +90,7 @@
 
 ## Nog niet bevestigd / open punten
 
-- **Uncommitted werk**: antwoord/concept-layout, compose/doorsturen, YouTube-fallback, Sonos-mute en bestellingen zijn nog niet gebouwd/gepusht. Vercel en de Mac-app draaien dus nog oudere code.
+- **Uncommitted werk**: antwoord/concept-layout, compose/doorsturen, paperclip-knoppen, incasso-preview, juiste actievolgorde onder facturen, YouTube-fallback, Sonos-mute en bestellingen zijn nog niet gepusht. De Mac-build van 19:02 bevat deze wijzigingen inclusief de juiste actievolgorde; Vercel draait nog oudere code.
 - **DM-verzenden is niet live getest** (geen echte DM verstuurd). De request/response-vorm is tegen de OpenAPI-schema's en met mocks getest; `x/dm-events` POST is de verzendroute.
 - **DM-bijlagen** (image/GIF/video) zijn niet live getest en vereisen eerst `media.write` op de X-koppeling; de `media`-waarde wordt als data-URL naar `/x/dm-events` gestuurd; het exacte verwachte formaat van Socialit is niet bevestigd.
 - **X-video pop-out** in de Mac-app is gebouwd (`115a5c3`), maar niet in de draaiende Mac-app bevestigd; de popout-pagina, CSP en Rust-compilatie zijn gecontroleerd. Browser-PiP-pad is niet in Safari getest.
@@ -94,7 +98,7 @@
 - **Antwoord/concept en compose/doorsturen**: layout en AI-gedrag zijn in de dev-server getest; nog niet in de Mac-app/productie na build bevestigd. `NewMailSheet` heeft twee paden: ingebed in OpenUI (`gskin2-openui-compose`, vaste layout, portal-footer) en de Modal-fallback (`inhoudVast` in `components/kit/modal.tsx`).
 - `npm run agent:verify` faalt op een bestaande, ongerelateerde fixture (`verify-agent.mjs` verwacht `premie` in de dagbriefing); niet veroorzaakt door de X-wijzigingen.
 - `npx tsc --noEmit` is groen op de huidige working tree. `npm run x:verify` en `cargo check --manifest-path src-tauri/Cargo.toml --target aarch64-apple-darwin` zijn niet opnieuw na de laatste uncommitted wijzigingen gedraaid.
-- Laatste push (`46a2524`) is niet gecontroleerd op Vercel-deploy; backendroutes werken pas na deploy. De Mac-app gebruikt de backend via proxy.
+- Laatste push (`02be56c`) is niet gecontroleerd op Vercel-deploy; backendroutes werken pas na deploy. De Mac-app gebruikt de backend via proxy.
 
 ## Belangrijkste bestanden
 

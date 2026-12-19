@@ -1,14 +1,15 @@
 "use client";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { MailAssessment } from "@/lib/agent/types";
+import { MailAntwoordOnder } from "./AtelierContent";
 import { AtelierDetail, partUrl, type MailPart } from "./AtelierDetail";
 import { DocxPreview } from "./DocxPreview";
 import { startOfLogicalDay } from "@/lib/day-boundary";
 import { betaalTekst, declareerTekst, heeftGeenActie, informatieLabel, schoneActie, veiligheidsActie } from "@/lib/actie-tekst";
 import { haalHandtekening, handtekeningUitCache } from "@/lib/handtekening";
 import { AnimatePresence, motion } from "framer-motion";
-import { Archive, ExternalLink } from "lucide-react";
+import { Archive, ExternalLink, Paperclip } from "lucide-react";
 import { SparklesIcon, escapeHtml } from "./NewMailSheet";
 
 type Events = {
@@ -229,7 +230,7 @@ export function Panel({item,onDoorsturen,onUpdate,onRemove,onTerug,inline,bijlag
     finally {setBusy(false);}
   }
 
-  const payable = item.invoice && !item.paidAt && item.invoice.paymentStatus !== "paid_confirmed";
+  const payable = item.invoice && !item.incasso && !item.paidAt && item.invoice.paymentStatus !== "paid_confirmed";
   const inDeclareren = item.declaration === "pending";
   // Voor Declareren haalt Download de originele factuur op: de scan, of de
   // pdf-bijlage van de mail (ook als die niet in de berichtdelen zat).
@@ -252,9 +253,8 @@ export function Panel({item,onDoorsturen,onUpdate,onRemove,onTerug,inline,bijlag
   ) : <><fieldset disabled={busy} className="atelier-actions">
     {inDeclareren ? <>
       <button className="primary" onClick={()=>void declareerKlaar()}>Gedeclareerd</button>
-      {downloadHref && <a download={downloadNaam} href={downloadHref}>Download</a>}
+      {downloadHref && <a download={downloadNaam} href={downloadHref} aria-label={`Download ${downloadNaam ?? "bestand"}`} title={`Download ${downloadNaam ?? "bestand"}`}><Paperclip size={15} strokeWidth={1.7} aria-hidden="true" /></a>}
     </> : <>
-      {payable && <button className="primary" onClick={()=>void markeerBetaald()}>Betaald</button>}
         {item.source !== "scan" && <>
         {mailActies && <>
           <button type="button" className={antwoord ? "primary" : ""} aria-pressed={antwoord} onClick={()=>{
@@ -266,13 +266,14 @@ export function Panel({item,onDoorsturen,onUpdate,onRemove,onTerug,inline,bijlag
         <button className={payable || draft || antwoord ? "" : "primary"} onClick={()=>change("Archiveren",{},"archive")}>Archiveren</button>
         <button onClick={()=>change("Verwijderen",{},"trash")}>Verwijderen</button>
       </>}
-      {bijlagenBekijken && bijlagen.map(p=>
-        <button key={`${p.messageId ?? id}:${p.part}`} type="button" title={p.name} aria-label={`Bekijk bijlage: ${p.name}`}
-          aria-haspopup="dialog" onClick={()=>zetBijlage(p)}>{bijlagen.length === 1 ? "Bekijk bijlage" : `Bekijk ${p.name}`}</button>)}
       {bijlagenBekijken && bijlagenFout && <p role="status" className="atelier-bijlagen-fout">Bijlagen konden niet worden opgehaald.</p>}
-      {!bijlagenBekijken && bijlagen.map(p=><a key={p.part} download={p.name} href={partUrl(id,p.part)}>Download {p.name}</a>)}
-      {item.scanFilePath && <a download={item.scanFileName} href={`/api/scan/${encodeURIComponent(item.conversationId)}/file`}>Download</a>}
       <span className="atelier-acties-rechts">
+        {!inDeclareren && payable && <button className="primary" onClick={()=>void markeerBetaald()}>Betaald</button>}
+        {bijlagenBekijken && bijlagen.map(p=>
+          <button key={`${p.messageId ?? id}:${p.part}`} type="button" title={p.name} aria-label={`Bekijk bijlage: ${p.name}`}
+            aria-haspopup="dialog" onClick={()=>zetBijlage(p)}><Paperclip size={15} strokeWidth={1.7} aria-hidden="true" /></button>)}
+        {!bijlagenBekijken && bijlagen.map(p=><a key={p.part} download={p.name} href={partUrl(id,p.part)} aria-label={`Download ${p.name}`} title={`Download ${p.name}`}><Paperclip size={15} strokeWidth={1.7} aria-hidden="true" /></a>)}
+        {item.scanFilePath && <a download={item.scanFileName} href={`/api/scan/${encodeURIComponent(item.conversationId)}/file`} aria-label={`Download ${item.scanFileName ?? "bestand"}`} title={`Download ${item.scanFileName ?? "bestand"}`}><Paperclip size={15} strokeWidth={1.7} aria-hidden="true" /></a>}
         {inline && item.mailbox === "gmail" &&
           <button type="button" className="focus-ring" aria-label="Openen in Gmail" title="Openen in Gmail"
             onClick={() => window.open("https://mail.google.com/mail/#all/" + encodeURIComponent(item.conversationId), "_blank", "noopener,noreferrer")}>
@@ -333,6 +334,8 @@ function ConceptVak({item, onUpdate, editor, sluitAntwoord}:{item:MailAssessment
   const openTimer = useRef<number | null>(null);
   const openRaf = useRef<number | null>(null);
   const openAnimatie = useRef(false);
+  const antwoordOnder = useContext(MailAntwoordOnder);
+  const vastOnder = sluitAntwoord ? antwoordOnder : null;
   const veld = editor;
   const bestandInvoer = useRef<HTMLInputElement>(null);
   useEffect(() => () => {
@@ -523,45 +526,8 @@ function ConceptVak({item, onUpdate, editor, sluitAntwoord}:{item:MailAssessment
     finally { setBezig(false); }
   }
 
-  return <section ref={sectie} className={"atelier-concept gskin2-mailpapier" + (sluitend ? " is-sluitend" : "") + (openend ? " is-openend" : "")} data-antwoord={!!sluitAntwoord && handtekening !== null}>
-    <small className="atelier-concept-kop" style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>{sluitAntwoord ? "Antwoord" : "Concept"}
-      <button type="button" aria-label={sluitAntwoord?"Antwoord sluiten":"Concept verwijderen"} title={sluitAntwoord?"Antwoord sluiten":"Concept verwijderen"} disabled={bezig || sluitend}
-        style={{fontSize:20,lineHeight:1,width:24,height:24,cursor:"pointer",color:"inherit"}}
-        onClick={() => {
-          if (sluitAntwoord) { sluitVak(); return; }
-          // Direct wegklikken: de administratieve afhandeling draait op de
-          // achtergrond, de kaart verdwijnt meteen uit beeld.
-          onUpdate?.({ ...item, draftReply: undefined, preparedAction: undefined });
-          void fetch("/api/inbox", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "discardDraft", conversationId: item.conversationId, sourceMessageId: item.sourceMessageId }),
-          }).catch(() => undefined);
-        }}>×</button>
-    </small>
-    {handtekening === null
-      ? <p className="atelier-concept-notitie">Concept laden…</p>
-      : <div className="atelier-concept-body">
-          <div className="atelier-concept-scroll">
-            <div className="atelier-concept-editor">
-              <div className="atelier-concept-acties">
-                <button type="button" onClick={() => void corrigeer()} disabled={spellBezig || antwoordLeeg}
-                  aria-label="Spelfouten verbeteren" title="Spelfouten verbeteren"
-                  className="atelier-concept-ai glass-chip focus-ring grid h-8 w-8 place-items-center rounded-full text-[var(--ink)] disabled:opacity-50">
-                  {spellBezig ? (
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-                      <path d="M12 3a9 9 0 1 0 9 9" strokeLinecap="round" />
-                    </svg>
-                  ) : (
-                    <SparklesIcon />
-                  )}
-                </button>
-              </div>
-              <div ref={veld} className="atelier-concept-veld min-w-0 flex-1" contentEditable role="textbox" aria-multiline="true"
-                aria-label="Concept antwoord" suppressContentEditableWarning
-                onInput={(event) => { setKlaar(false); zetAntwoordLeeg(!antwoordTekst(event.currentTarget).trim()); }}/>
-            </div>
-          </div>
-          <div className="atelier-concept-onder">
+  const knoppen = (
+    <div className="atelier-concept-onder">
           <div className="atelier-concept-bijlagen">
           <div
             onDragOver={(event) => {
@@ -610,6 +576,47 @@ function ConceptVak({item, onUpdate, editor, sluitAntwoord}:{item:MailAssessment
             <button className="primary" onClick={()=>void verstuur()} disabled={bezig}>{bezig ? "Versturen…" : klaar ? "Verstuurd" : "Verstuur"}</button>
           </fieldset>
           </div>
+  );
+
+  return <section ref={sectie} className={"atelier-concept gskin2-mailpapier" + (sluitend ? " is-sluitend" : "") + (openend ? " is-openend" : "")} data-antwoord={!!sluitAntwoord && handtekening !== null}>
+    <small className="atelier-concept-kop" style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>{sluitAntwoord ? "Antwoord" : "Concept"}
+      <button type="button" aria-label={sluitAntwoord?"Antwoord sluiten":"Concept verwijderen"} title={sluitAntwoord?"Antwoord sluiten":"Concept verwijderen"} disabled={bezig || sluitend}
+        style={{fontSize:20,lineHeight:1,width:24,height:24,cursor:"pointer",color:"inherit"}}
+        onClick={() => {
+          if (sluitAntwoord) { sluitVak(); return; }
+          // Direct wegklikken: de administratieve afhandeling draait op de
+          // achtergrond, de kaart verdwijnt meteen uit beeld.
+          onUpdate?.({ ...item, draftReply: undefined, preparedAction: undefined });
+          void fetch("/api/inbox", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "discardDraft", conversationId: item.conversationId, sourceMessageId: item.sourceMessageId }),
+          }).catch(() => undefined);
+        }}>×</button>
+    </small>
+    {handtekening === null
+      ? <p className="atelier-concept-notitie">Concept laden…</p>
+      : <div className="atelier-concept-body">
+          <div className="atelier-concept-scroll">
+            <div className="atelier-concept-editor">
+              <div className="atelier-concept-acties">
+                <button type="button" onClick={() => void corrigeer()} disabled={spellBezig || antwoordLeeg}
+                  aria-label="Spelfouten verbeteren" title="Spelfouten verbeteren"
+                  className="atelier-concept-ai glass-chip focus-ring grid h-8 w-8 place-items-center rounded-full text-[var(--ink)] disabled:opacity-50">
+                  {spellBezig ? (
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                      <path d="M12 3a9 9 0 1 0 9 9" strokeLinecap="round" />
+                    </svg>
+                  ) : (
+                    <SparklesIcon />
+                  )}
+                </button>
+              </div>
+              <div ref={veld} className="atelier-concept-veld min-w-0 flex-1" contentEditable role="textbox" aria-multiline="true"
+                aria-label="Concept antwoord" suppressContentEditableWarning
+                onInput={(event) => { setKlaar(false); zetAntwoordLeeg(!antwoordTekst(event.currentTarget).trim()); }}/>
+            </div>
+          </div>
+          {vastOnder ? createPortal(knoppen, vastOnder) : knoppen}
         </div>}
     {klaar && <p className="atelier-concept-notitie">Verstuurd. De mail gaat naar je verzonden items.</p>}
     {fout && <p role="alert" className="atelier-concept-notitie">{fout}</p>}

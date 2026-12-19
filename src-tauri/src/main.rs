@@ -8,7 +8,7 @@ use axum::{
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use reqwest::{Client, Url};
 use security_framework::passwords::{delete_generic_password, get_generic_password, set_generic_password};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{net::TcpListener, process::Command, sync::{Arc, Mutex as StdMutex, OnceLock, atomic::{AtomicBool, AtomicU64, Ordering}}, time::{Duration, Instant}};
@@ -16,6 +16,14 @@ use tauri::{LogicalPosition, LogicalSize, Manager, PhysicalPosition, PhysicalSiz
 use tokio::sync::{Mutex, OnceCell};
 
 const KEYCHAIN: &str = "me.danwet.gskin";
+// De instelling voor stille Keychain-interactie geldt voor het hele proces.
+static KEYCHAIN_SLOT: StdMutex<()> = StdMutex::new(());
+
+fn stil_sleutelhanger<T>(werk: impl FnOnce() -> T) -> Option<T> {
+    let _slot = KEYCHAIN_SLOT.lock().ok()?;
+    let _stil = security_framework::os::macos::keychain::SecKeychain::disable_user_interaction().ok()?;
+    Some(werk())
+}
 const BACKEND: &str = match option_env!("GSKIN_BACKEND_URL") {
     Some(value) => value,
     None => "https://dw-gskin.vercel.app",
@@ -85,6 +93,12 @@ struct Desktop {
     melding: Mutex<Option<String>>,
     sonos_slot: Mutex<()>,
     sonos_koppeling: Mutex<Option<(String,Instant)>>,
+    thuis_cache: Mutex<Option<(Instant, ThuisStatus)>>,
+    thuis_hue: StdMutex<Option<ThuisHue>>,
+    sonos_pakket_cache: Mutex<Option<String>>,
+    sonos_speakers: StdMutex<Vec<String>>,
+    sonos_selectie_poging: Mutex<Option<Instant>>,
+    sonos_selectie_bezig: AtomicBool,
 }
 
 fn nonce() -> std::io::Result<String> {
@@ -186,6 +200,7 @@ impl Desktop {
             // Een nieuwe lokale bundel kan wachten op Sleutelhanger-toestemming.
             // Laat in die tijd het AppKit-venster en de bediening beschikbaar.
             let sessie = tokio::task::spawn_blocking(move || {
+                let _slot = KEYCHAIN_SLOT.lock().ok();
                 get_generic_password(KEYCHAIN, &account).ok().and_then(|b| String::from_utf8(b).ok())
                     .filter(|s| s.split(';').all(|c| cookie_deel(c).is_some())).unwrap_or_default()
             }).await.unwrap_or_default();
@@ -194,6 +209,7 @@ impl Desktop {
     }
 
     fn bewaar(&self, waarde: &str) -> bool {
+        let _slot = KEYCHAIN_SLOT.lock().ok();
         if waarde.is_empty() {
             let _ = delete_generic_password(KEYCHAIN, &self.account());
             return true;
@@ -731,6 +747,35 @@ impl Desktop {
 
     fn sonos_account(&self) -> String { format!("sonos:{}", self.account()) }
 
+    async fn sonos_pakket(&self) -> String {
+        let mut cache = self.sonos_pakket_cache.lock().await;
+        if let Some(pakket) = cache.as_ref() { return pakket.clone(); }
+        let account = self.sonos_account();
+        let pakket = tokio::task::spawn_blocking(move || {
+            stil_sleutelhanger(|| get_generic_password(KEYCHAIN,&account).ok())
+                .flatten().and_then(|data| String::from_utf8(data).ok())
+        }).await.ok().flatten().unwrap_or_else(|| "nieuw".into());
+        *cache = Some(pakket.clone());
+        pakket
+    }
+
+    async fn bewaar_sonos_pakket(&self, pakket: &str, expliciet: bool) -> bool {
+        let account = self.sonos_account();
+        let data = pakket.as_bytes().to_vec();
+        let gelukt = tokio::task::spawn_blocking(move || {
+            if expliciet {
+                let _slot = KEYCHAIN_SLOT.lock().ok();
+                set_generic_password(KEYCHAIN,&account,&data).is_ok()
+            } else {
+                stil_sleutelhanger(|| set_generic_password(KEYCHAIN,&account,&data).is_ok()).unwrap_or(false)
+            }
+        }).await.unwrap_or(false);
+        // Ook na een stille weigering is de versleutelde envelop deze sessie
+        // beschikbaar; de eerstvolgende achtergrondcheck vraagt nooit opnieuw.
+        *self.sonos_pakket_cache.lock().await = Some(pakket.into());
+        gelukt
+    }
+
     async fn sonos_terug(&self, data: Terug) -> Response {
         let mut koppeling = self.sonos_koppeling.lock().await;
         if !koppeling.as_ref().is_some_and(|(state, tijd)| state == &data.state && tijd.elapsed() < Duration::from_secs(600))
@@ -739,9 +784,11 @@ impl Desktop {
         }
         *koppeling = None;
         let _slot = self.sonos_slot.lock().await;
-        if set_generic_password(KEYCHAIN, &self.sonos_account(), data.code.as_bytes()).is_err() {
+        if !self.bewaar_sonos_pakket(&data.code,true).await {
             return fout(StatusCode::INTERNAL_SERVER_ERROR,"Sonos kon niet worden opgeslagen in de Sleutelhanger.");
         }
+        *self.sonos_selectie_poging.lock().await = None;
+        *self.thuis_cache.lock().await = None;
         if let Some(window) = self.app.get_webview_window("main") {
             let _ = window.show();
             let _ = window.set_focus();
@@ -777,8 +824,7 @@ impl Desktop {
         let _sonos_slot = if pad == "/api/sonos" { Some(self.sonos_slot.lock().await) } else { None };
         let mut builder = self.client.request(parts.method,url).header(header::COOKIE,&cookie).body(bytes);
         if pad == "/api/sonos" {
-            let pakket = get_generic_password(KEYCHAIN,&self.sonos_account()).ok()
-                .and_then(|b| String::from_utf8(b).ok()).unwrap_or_else(|| "nieuw".into());
+            let pakket = self.sonos_pakket().await;
             builder = builder.header("x-gskin-sonos",pakket);
         }
         for naam in ["content-type","accept","range","x-gskin-actie"] {
@@ -788,8 +834,8 @@ impl Desktop {
         self.vernieuw(&cookie,r.headers()).await;
         if pad == "/api/sonos" {
             if let Some(pakket) = r.headers().get("x-gskin-sonos").and_then(|v| v.to_str().ok()) {
-                if set_generic_password(KEYCHAIN,&self.sonos_account(),pakket.as_bytes()).is_err() {
-                    return fout(StatusCode::INTERNAL_SERVER_ERROR,"Sonos kon niet worden opgeslagen in de Sleutelhanger.");
+                if !self.bewaar_sonos_pakket(pakket,false).await {
+                    eprintln!("Sonos: lokale Sleutelhanger-opslag tijdelijk niet beschikbaar.");
                 }
             }
         }
@@ -821,7 +867,20 @@ impl Desktop {
                 .unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response());
         }
         match r.bytes().await {
-            Ok(bytes) => resultaat.body(Body::from(bytes)).unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response()),
+            Ok(bytes) => {
+                if pad == "/api/sonos" {
+                    if let Ok(data) = serde_json::from_slice::<Value>(&bytes) {
+                        if let Some(ids) = data.pointer("/keuze/speakers").and_then(Value::as_array) {
+                            let ids: Vec<String> = ids.iter().filter_map(Value::as_str).map(str::to_owned).collect();
+                            let gewijzigd = if let Ok(mut bekend) = self.sonos_speakers.lock() {
+                                if *bekend != ids { *bekend = ids; true } else { false }
+                            } else { false };
+                            if gewijzigd { *self.thuis_cache.lock().await = None; }
+                        }
+                    }
+                }
+                resultaat.body(Body::from(bytes)).unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response())
+            },
             Err(_) => StatusCode::BAD_GATEWAY.into_response(),
         }
     }
@@ -1067,6 +1126,244 @@ async fn hue_lampen(invoer: HueLampen) -> Result<Value, &'static str> {
     Ok(json!({"lampen":lampen}))
 }
 
+#[derive(Clone, Deserialize, PartialEq, Eq)]
+struct ThuisHue {
+    ip: std::net::Ipv4Addr,
+    sleutel: String,
+    ids: [u32; 2],
+}
+
+#[derive(Clone, Serialize, Default)]
+struct ThuisStatus {
+    hue: bool,
+    sonos: bool,
+    lampen: Vec<Value>,
+}
+
+#[derive(Deserialize)]
+struct ThuisInstelling { hue: Option<ThuisHue> }
+
+#[derive(Deserialize)]
+struct ThuisDim { niveau: u8, scene: Option<HueScene> }
+
+fn sonos_mac(id: &str) -> Option<String> {
+    let groot = id.trim().to_ascii_uppercase();
+    let rest = groot.strip_prefix("RINCON_").or_else(|| groot.strip_prefix("SONOS-"))?;
+    let mac = rest.get(..12)?;
+    mac.bytes().all(|c| c.is_ascii_hexdigit()).then(|| mac.to_owned())
+}
+
+// Bonjour gebruikt op macOS de systeemresolver en werkt ook wanneer SSDP-
+// multicast door het netwerk wordt gefilterd. Stop de helpers na een vaste
+// zoektijd, zodat er geen dns-sd-processen op de achtergrond blijven draaien.
+fn sonos_dns_sd(argumenten: &[&str], duur: Duration) -> String {
+    use std::{io::Read,process::Stdio};
+    let Ok(mut kind) = Command::new("/usr/bin/dns-sd").args(argumenten)
+        .stdout(Stdio::piped()).stderr(Stdio::null()).spawn() else { return String::new() };
+    let uitvoer = kind.stdout.take();
+    let lezer = std::thread::spawn(move || {
+        let mut tekst = String::new();
+        if let Some(mut stdout) = uitvoer { let _ = stdout.read_to_string(&mut tekst); }
+        tekst
+    });
+    std::thread::sleep(duur);
+    let _ = kind.kill();
+    let _ = kind.wait();
+    lezer.join().unwrap_or_default()
+}
+
+fn vind_sonos_bonjour() -> Vec<String> {
+    let tekst = sonos_dns_sd(&["-B","_sonos._tcp","local."],Duration::from_secs(3));
+    let mut ids = Vec::new();
+    for regel in tekst.lines() {
+        let velden: Vec<_> = regel.split_whitespace().collect();
+        if let Some(id) = velden.last().and_then(|waarde| sonos_mac(waarde)) {
+            if velden.get(1) == Some(&"Add") && !ids.contains(&id) { ids.push(id); }
+            else if velden.get(1) == Some(&"Rmv") { ids.retain(|eerder| eerder != &id); }
+        }
+    }
+    ids
+}
+
+fn sonos_bonjour_bereikbaar(mac: &str) -> bool {
+    use std::net::{IpAddr,TcpStream,ToSocketAddrs};
+    let service = format!("Sonos-{mac}");
+    let tekst = sonos_dns_sd(&["-L",&service,"_sonos._tcp","local."],Duration::from_millis(1500));
+    let adres = tekst.lines().find_map(|regel| {
+        let (_,rest) = regel.split_once("can be reached at ")?;
+        let adres = rest.split_whitespace().next()?;
+        let (host,port) = adres.rsplit_once(':')?;
+        let port = port.parse::<u16>().ok()?;
+        (host.to_ascii_lowercase().ends_with(".local.") && matches!(port,1400|1443)).then_some((host,port))
+    });
+    let Some((host,port)) = adres else { return false; };
+    let Ok(adressen) = (host,port).to_socket_addrs() else { return false; };
+    adressen.filter(|addr| matches!(addr.ip(),IpAddr::V4(ip) if ip.is_private()))
+        .any(|addr| TcpStream::connect_timeout(&addr,Duration::from_millis(800)).is_ok())
+}
+
+fn vind_sonos_lokaal() -> Vec<String> {
+    let Ok(socket) = std::net::UdpSocket::bind("0.0.0.0:0") else { return vec![] };
+    let _ = socket.set_read_timeout(Some(Duration::from_millis(250)));
+    let _ = socket.set_multicast_ttl_v4(1);
+    let vraag = "M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: urn:schemas-upnp-org:device:ZonePlayer:1\r\n\r\n";
+    if socket.send_to(vraag.as_bytes(),"239.255.255.250:1900").is_err() { return vec![]; }
+    let start = Instant::now();
+    let mut buffer = [0; 4096];
+    let mut ids = Vec::new();
+    while start.elapsed() < Duration::from_millis(1500) {
+        let Ok((lengte, bron)) = socket.recv_from(&mut buffer) else { continue };
+        if !matches!(bron.ip(),std::net::IpAddr::V4(ip) if ip.is_private()) { continue; }
+        let tekst = String::from_utf8_lossy(&buffer[..lengte]);
+        for regel in tekst.lines() {
+            if let Some((naam, waarde)) = regel.split_once(':') {
+                if !naam.eq_ignore_ascii_case("usn") { continue; }
+                let id = waarde.trim().split("::").next().unwrap_or("").trim_start_matches("uuid:").to_uppercase();
+                if id.starts_with("RINCON_") && id.len() <= 80 && !ids.contains(&id) { ids.push(id); }
+            }
+        }
+    }
+    ids
+}
+
+impl Desktop {
+    fn lees_thuis_hue(&self) -> Option<ThuisHue> {
+        self.thuis_hue.lock().ok().and_then(|hue| hue.clone())
+    }
+
+    async fn bewaar_thuis_hue(&self, invoer: Option<ThuisHue>) {
+        // De Mac-interface levert de al lokaal opgeslagen configuratie aan.
+        // De loopback-verbinding hoeft die tijdens deze sessie alleen in het
+        // geheugen te houden.
+        let geldig = invoer.filter(|hue| hue.ip.is_private() && !hue.sleutel.is_empty()
+            && hue.ids[0] != hue.ids[1] && hue.ids.iter().all(|id| *id != 0));
+        let gewijzigd = if let Ok(mut hue) = self.thuis_hue.lock() {
+            if *hue != geldig { *hue = geldig; true } else { false }
+        } else { false };
+        if gewijzigd { *self.thuis_cache.lock().await = None; }
+    }
+
+    fn bekende_sonos_speakers(&self) -> Vec<String> {
+        self.sonos_speakers.lock().map(|ids| ids.clone()).unwrap_or_default()
+    }
+
+    async fn haal_sonos_selectie(self: &Arc<Self>) {
+        let mut laatst = self.sonos_selectie_poging.lock().await;
+        if laatst.is_some_and(|tijd| tijd.elapsed() < Duration::from_secs(300)) ||
+            self.sonos_selectie_bezig.swap(true,Ordering::Relaxed) { return; }
+        *laatst = Some(Instant::now());
+        let app = self.clone();
+        tauri::async_runtime::spawn(async move {
+            if !app.sessie().await.lock().await.is_empty() {
+                // speakers=1 ondersteunt ook de reeds gedeployde backend.
+                // keuze=1 beperkt het verzoek op de nieuwe server tot de selectie.
+                if let Ok(req) = Request::builder().uri("/api/sonos?keuze=1&speakers=1").body(Body::empty()) {
+                    let _ = app.api(req).await;
+                }
+            }
+            app.sonos_selectie_bezig.store(false,Ordering::Relaxed);
+            *app.thuis_cache.lock().await = None;
+            if !app.bekende_sonos_speakers().is_empty() {
+                if let Some(venster) = app.app.get_webview_window("main") {
+                    let _ = venster.eval("window.dispatchEvent(new Event('gskin2:thuis-verbinding'))");
+                }
+            }
+        });
+    }
+
+    async fn thuis_status(self: &Arc<Self>) -> ThuisStatus {
+        let mut cache = self.thuis_cache.lock().await;
+        if let Some((tijd,status)) = cache.as_ref() {
+            if tijd.elapsed() < Duration::from_secs(25) { return status.clone(); }
+        }
+        let hue = self.lees_thuis_hue();
+        let hue_check = async {
+            let Some(h) = hue else { return Vec::new() };
+            let Ok(data) = hue_lampen(HueLampen {ip:h.ip,sleutel:h.sleutel,dim:None}).await else { return Vec::new() };
+            let lampen = data["lampen"].as_array().cloned().unwrap_or_default();
+            if h.ids.iter().all(|id| lampen.iter().any(|lamp| lamp["id"].as_u64() == Some(u64::from(*id)))) {
+                lampen.into_iter().filter(|lamp| h.ids.iter().any(|id| lamp["id"].as_u64() == Some(u64::from(*id)))).collect()
+            } else { Vec::new() }
+        };
+        let (lampen, ssdp, bonjour) = tokio::join!(
+            hue_check,
+            tokio::task::spawn_blocking(vind_sonos_lokaal),
+            tokio::task::spawn_blocking(vind_sonos_bonjour)
+        );
+        let bonjour = bonjour.unwrap_or_default();
+        let ssdp: Vec<_> = ssdp.unwrap_or_default().iter().filter_map(|id| sonos_mac(id)).collect();
+        let bekende: Vec<_> = self.bekende_sonos_speakers().iter().filter_map(|id| sonos_mac(id)).collect();
+        if (!bonjour.is_empty() || !ssdp.is_empty()) && bekende.is_empty() {
+            // De Hue-check wacht niet op een cloudverzoek of Sleutelhanger.
+            self.haal_sonos_selectie().await;
+        }
+        let sonos = if bekende.iter().any(|mac| ssdp.contains(mac)) {
+            true
+        } else {
+            // Een lokaal Browse-resultaat kan nog gecachet zijn. Verifieer
+            // maximaal drie gekozen speakers daadwerkelijk via TCP.
+            let kandidaten: Vec<_> = bekende.into_iter().filter(|mac| bonjour.contains(mac)).take(3).collect();
+            let controle = tokio::task::spawn_blocking(move || {
+                let taken: Vec<_> = kandidaten.into_iter().map(|mac|
+                    std::thread::spawn(move || sonos_bonjour_bereikbaar(&mac))).collect();
+                taken.into_iter().fold(false,|bereikbaar,taak| taak.join().unwrap_or(false) || bereikbaar)
+            });
+            tokio::time::timeout(Duration::from_secs(4),controle).await.ok()
+                .and_then(Result::ok).unwrap_or(false)
+        };
+        let status = ThuisStatus {hue:!lampen.is_empty(),sonos,lampen};
+        *cache = Some((Instant::now(),status.clone()));
+        status
+    }
+
+    async fn thuis_web(self: &Arc<Self>, request: Request) -> Response {
+        // Alleen de eigen HTTPS-dashboardorigin krijgt toegang tot deze zeer
+        // beperkte loopback-interface. Er worden geen sleutels teruggestuurd.
+        let origin = self.backend.origin().ascii_serialization();
+        let koppen = request.headers();
+        if koppen.get(header::ORIGIN).and_then(|v| v.to_str().ok()) != Some(origin.as_str())
+            || koppen.get(header::HOST).and_then(|v| v.to_str().ok()) != self.origin.strip_prefix("http://") {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+        let methode = request.method().clone();
+        let pad = request.uri().path().to_owned();
+        let mut reactie = if methode == Method::OPTIONS {
+            StatusCode::NO_CONTENT.into_response()
+        } else if koppen.get("x-gskin-thuis").and_then(|v| v.to_str().ok()) != Some("1")
+            || self.sessie().await.lock().await.is_empty() {
+            StatusCode::FORBIDDEN.into_response()
+        } else if methode == Method::GET && pad == "/native/thuis-web" {
+            Json(self.thuis_status().await).into_response()
+        } else if methode == Method::POST && pad == "/native/thuis-web/hue" {
+            if !self.thuis_status().await.hue { fout(StatusCode::CONFLICT,"Hue is niet lokaal bereikbaar.") }
+            else if let Some(hue) = self.lees_thuis_hue() {
+                let bytes = to_bytes(request.into_body(),4096).await.ok();
+                match bytes.and_then(|b| serde_json::from_slice::<ThuisDim>(&b).ok()) {
+                    Some(dim) => match hue_lampen(HueLampen {ip:hue.ip,sleutel:hue.sleutel,dim:Some(HueDim {ids:hue.ids,niveau:dim.niveau,scene:dim.scene})}).await {
+                        Ok(data) => { *self.thuis_cache.lock().await = None; Json(data).into_response() }
+                        Err(reden) => fout(StatusCode::BAD_REQUEST,reden),
+                    },
+                    None => StatusCode::BAD_REQUEST.into_response(),
+                }
+            } else { StatusCode::CONFLICT.into_response() }
+        } else if pad == "/native/thuis-web/sonos" && matches!(methode,Method::GET|Method::POST) {
+            if !self.thuis_status().await.sonos { fout(StatusCode::CONFLICT,"Sonos is niet lokaal bereikbaar.") }
+            else {
+                let (mut delen,body) = request.into_parts();
+                delen.uri = "/api/sonos".parse().expect("vast pad");
+                self.api(Request::from_parts(delen,body)).await
+            }
+        } else { StatusCode::NOT_FOUND.into_response() };
+        let headers = reactie.headers_mut();
+        headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN,origin.parse().expect("geldige origin"));
+        headers.insert(header::ACCESS_CONTROL_ALLOW_METHODS,"GET, POST, OPTIONS".parse().unwrap());
+        headers.insert(header::ACCESS_CONTROL_ALLOW_HEADERS,"content-type, x-gskin-thuis".parse().unwrap());
+        headers.insert("access-control-allow-private-network","true".parse().unwrap());
+        headers.insert(header::CACHE_CONTROL,"no-store".parse().unwrap());
+        reactie
+    }
+}
+
 async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response {
     let pad = request.uri().path().to_owned();
     let methode = request.method().clone();
@@ -1086,8 +1383,16 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         let Ok(Query(data)) = Query::<Terug>::try_from_uri(request.uri()) else { return StatusCode::BAD_REQUEST.into_response() };
         return gskin.sonos_terug(data).await;
     }
+    if pad == "/native/thuis-web" || pad == "/native/thuis-web/hue" || pad == "/native/thuis-web/sonos" {
+        return gskin.thuis_web(request).await;
+    }
     if !gskin.beschermd(request.headers()) { return StatusCode::FORBIDDEN.into_response(); }
     match (methode,pad.as_str()) {
+        (Method::POST,"/native/thuis") => {
+            let Ok(Json(invoer)) = Json::<ThuisInstelling>::from_request(request,&gskin).await else { return StatusCode::BAD_REQUEST.into_response() };
+            gskin.bewaar_thuis_hue(invoer.hue).await;
+            Json(gskin.thuis_status().await).into_response()
+        }
         (Method::GET,"/native/status") => gskin.status().await,
         (Method::POST,"/native/aanmelden") => gskin.meld_aan().await,
         (Method::POST,"/native/afmelden") => {
@@ -1338,7 +1643,9 @@ fn main() {
             voortgang:voortgang.clone(),backend,sessie:OnceCell::new(),
             client:Client::builder().redirect(reqwest::redirect::Policy::none()).no_proxy().timeout(Duration::from_secs(60)).build()?,
             venster:nonce()?,poging:Mutex::new(None),melding:Mutex::new(None),
-            sonos_slot:Mutex::new(()),sonos_koppeling:Mutex::new(None),
+            sonos_slot:Mutex::new(()),sonos_koppeling:Mutex::new(None),thuis_cache:Mutex::new(None),
+            thuis_hue:StdMutex::new(None),sonos_pakket_cache:Mutex::new(None),
+            sonos_speakers:StdMutex::new(Vec::new()),sonos_selectie_poging:Mutex::new(None),sonos_selectie_bezig:AtomicBool::new(false),
         });
         let _ = app.manage(voortgang);
         // Alleen de Mac-app ververst de X-lijsten op de achtergrond (elke 15

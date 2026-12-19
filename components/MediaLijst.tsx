@@ -121,7 +121,6 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
   const [laden, start] = useState(true);
   const [sessieVolledig, zetSessieVolledig] = useState<Set<string>>(new Set());
   const [kijkmomenten, zetKijkmomenten] = useState(() => leesKijkmomenten(email));
-  const [kijkGeladen, zetKijkGeladen] = useState(false);
   const [bekekenVideos, zetBekekenVideos] = useState(() => leesBekekenVideos(email));
   const [stemmen, zetStemmen] = useState<Record<string, VideoStemGegeven>>(() => leesYoutubeStemmen(email));
   useEffect(() => {
@@ -160,11 +159,7 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
   }, [email]);
 
   useEffect(() => {
-    if (!email) {
-      zetKijkGeladen(true);
-      return;
-    }
-    zetKijkGeladen(false);
+    if (!email) return;
     const c = new AbortController();
     const lees = () => {
       zetKijkmomenten(leesKijkmomenten(email));
@@ -176,8 +171,7 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
         if (!profiel || c.signal.aborted) return;
         onthoudKijkmomenten(email, profiel.recent ?? [], Object.keys(profiel.gekeken ?? {}));
         lees();
-      }).catch(() => undefined)
-      .finally(() => { if (!c.signal.aborted) zetKijkGeladen(true); });
+      }).catch(() => undefined);
     const lokaal = (event: Event) => {
       if ((event as CustomEvent<string>).detail === email) lees();
     };
@@ -285,6 +279,9 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
 
   const isFocus = modus === "focus";
   const cacheDuur = isFocus ? 30 * 60_000 : broncacheDuur;
+  const laatsteKijkmoment = [...kijkmomenten].sort((a, b) => b.tijd - a.tijd)[0];
+  const laatsteBekekenId = laatsteKijkmoment ? youtubeBerichtId(laatsteKijkmoment.videoId) : "";
+  const automatischHervat = useRef(new Set<Kijkmodus>());
   const deelsBekeken = isFocus
     ? kijkmomenten.filter(kijk => !kijk.volledig && Date.now() - kijk.tijd < kijkZichtbaarheidsduurMs)
     : [];
@@ -317,7 +314,10 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
   }
 
   function wissel(id: string, automatisch = false) {
-    if (!automatisch) zetAutoplayId(null);
+    if (!automatisch) {
+      automatischHervat.current.add(modus);
+      zetAutoplayId(null);
+    }
     if (id !== actief) {
       const volgende = catalogus.get(id);
       if (volgende?.youtube) {
@@ -346,7 +346,7 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
 
   function toonKaart(id: string) {
     if (!catalogus.has(id)) return;
-    const index = geordend.findIndex(a => berichtId(a) === id);
+    const index = mediaVolgorde.findIndex(a => berichtId(a) === id);
     if (index >= aantal) toon(huidig => Math.max(huidig, index + 1));
     kies(id);
     volgKop.current?.disconnect();
@@ -450,34 +450,21 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
       volledig: false,
     }, artikel.datum, true);
   }, [email, spelendId, mediaVolgorde, catalogus, kijkmomenten]);
-  const laatsteKijkmoment = [...kijkmomenten].sort((a, b) => b.tijd - a.tijd)[0];
-  const laatsteBekekenId = laatsteKijkmoment ? youtubeBerichtId(laatsteKijkmoment.videoId) : "";
-  const laatsteOnvoltooideId = laatsteKijkmoment && !laatsteKijkmoment.volledig
-    ? laatsteBekekenId
-    : "";
-  const automatischHervat = useRef("");
-  // Bij openen van een lijst (of wisselen tussen YouTube en Focus) mag de
-  // laatst bekeken, nog niet afgekeken video opnieuw openklappen.
+  // Alleen bij de eerste weergave van de lijst de laatst gespeelde kaart
+  // openen. Een handmatig gesloten kaart blijft tijdens deze sessie dicht.
   useEffect(() => {
-    automatischHervat.current = "";
-  }, [zichtbaar, modus]);
-  useEffect(() => {
-    if (!zichtbaar || laden) return;
-    if (!laatsteOnvoltooideId) return;
-    const sleutel = modus + ":" + laatsteOnvoltooideId;
-    if (automatischHervat.current === sleutel) return;
-    const index = mediaVolgorde.findIndex(a => berichtId(a) === laatsteOnvoltooideId);
+    if (!zichtbaar || !laatsteKijkmoment || automatischHervat.current.has(modus)) return;
+    if (actief && mediaVolgorde.some(a => berichtId(a) === actief)) {
+      automatischHervat.current.add(modus);
+      return;
+    }
+    const index = mediaVolgorde.findIndex(a => berichtId(a) === laatsteBekekenId);
     if (index < 0) return;
-    automatischHervat.current = sleutel;
-    if (laatsteKijkmoment) laatsteVideo.current = { id: laatsteOnvoltooideId, youtube: laatsteKijkmoment.videoId };
-    if (index >= aantal) toon(index + 1);
-    kies(laatsteOnvoltooideId);
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-      const kop = lijst.current?.querySelector<HTMLElement>('[data-bericht="' + CSS.escape(laatsteOnvoltooideId) + '"]');
-      const vlak = lijst.current?.parentElement;
-      if (kop && vlak) vlak.scrollTop += kop.getBoundingClientRect().top - vlak.getBoundingClientRect().top;
-    }));
-  }, [zichtbaar, aantal, kijkGeladen, laden, laatsteKijkmoment, laatsteOnvoltooideId, mediaVolgorde, modus]);
+    automatischHervat.current.add(modus);
+    laatsteVideo.current = { id: laatsteBekekenId, youtube: laatsteKijkmoment.videoId };
+    zetAutoplayId(null);
+    toonKaart(laatsteBekekenId);
+  }, [zichtbaar, actief, laatsteBekekenId, laatsteKijkmoment, mediaVolgorde, modus]);
   useEffect(() => {
     const afgerond = kijkmomenten.filter(kijk => kijk.volledig).map(kijk => kijk.videoId);
     if (!afgerond.length) return;
@@ -503,6 +490,21 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
   const getoond = rijen.filter(([id], i) =>
     i < aantal || (isFocus && hervat.has(id)) || catalogus.get(id)?.youtube === spelendId);
 
+  const meerBeschikbaar = getoond.length < rijen.length;
+  const lijstEinde = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const einde = lijstEinde.current;
+    if (!zichtbaar || !meerBeschikbaar || !einde) return;
+    const scroller = einde.closest<HTMLElement>(".gskin2-context-inhoud");
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return;
+      observer.disconnect();
+      toon(huidig => huidig + stap);
+    }, { root: scroller, threshold: 0 });
+    observer.observe(einde);
+    return () => observer.disconnect();
+  }, [zichtbaar, meerBeschikbaar, aantal, stap]);
+
   return <>
     <ul ref={lijst}><AnimatePresence initial={false}>
       {getoond.map(([id, r], i) => <motion.li data-bericht={id} key={id}
@@ -511,7 +513,7 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
         animate={{ opacity: 1, y: 0, height: "auto" }} transition={{ duration: .28, delay: Math.min(i, 5) * .035 }}
         style={{ overflow: "clip" }}>{r}</motion.li>)}
     </AnimatePresence></ul>
-    {getoond.length < rijen.length && <button className="focus-ring py-2 text-sm font-medium" onClick={() => toon(aantal + stap)}>Meer berichten tonen</button>}
+    {meerBeschikbaar && <div ref={lijstEinde} className="h-px" aria-hidden="true"/>}
     {!laden && !fout && !rijen.length && <p>Geen video’s beschikbaar. Kies YouTube-kanalen via Instellingen → Account → YouTube.</p>}
     {fout && <p role="status">{fout}</p>}
     <button type="button" className="focus-ring flex items-center gap-2 py-2 text-sm" disabled={laden} onClick={() => { focusOrde.current = null; ververs(versie + 1); }}>

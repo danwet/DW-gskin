@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { encryptSecret, decryptSecret } from "@/lib/token-crypto";
 import { cookies } from "next/headers";
 import { sessionUser, unauthorized } from "@/lib/api-auth";
-import { bedienSonos, sonosActie, sonosConfig, SonosFout, sonosStatus, verbindSonos, metLokaleSonos } from "@/lib/sonos";
+import { bedienSonos, sonosActie, sonosConfig, SonosFout, sonosStatus, sonosLokaleSelectie, verbindSonos, metLokaleSonos } from "@/lib/sonos";
 
 const cookie = "gskin_sonos_state";
 const pad = "/api/sonos";
@@ -56,7 +56,10 @@ export async function GET(req: Request) {
   const lokaal = req.headers.get("x-gskin-sonos");
   if (!lokaal) return antwoord({configured:false,verbonden:false});
   try {
-    const {resultaat,pakket,fout: reden} = await metLokaleSonos(user.id,lokaal,()=>sonosStatus(user.id,params.has("speakers"),params.get("huis")));
+    const {resultaat,pakket,fout: reden} = await metLokaleSonos(user.id,lokaal,async()=>{
+      if (params.has("keuze")) return sonosLokaleSelectie(user.id);
+      return sonosStatus(user.id,params.has("speakers"),params.get("huis"));
+    });
     const reactie = reden ? fout(reden) : antwoord(resultaat);
     if (pakket) reactie.headers.set("x-gskin-sonos",pakket);
     return reactie;

@@ -2753,7 +2753,7 @@ button.menubalk-tab {
 .atelier-rail .bestellingen-lijst > li {padding:8px 0;margin-bottom:0}
 .atelier-rail .bestellingen-lijst > li.bestellingen-betaald-rij + li.bestellingen-betaald-rij {margin-top:-10px}
 .atelier-rail .bestellingen-lijst > li.bestellingen-betaald-rij + li.bestellingen-incasso-rij {margin-top:-10px}
-.atelier-rail .bestellingen-lijst > li.bestellingen-incasso-rij + li.bestellingen-incasso-rij {margin-top:-25px}
+.atelier-rail .bestellingen-lijst > li.bestellingen-incasso-rij + li.bestellingen-incasso-rij {margin-top:-14px}
 .atelier-rail .bestellingen-lijst button {gap:13px}
 
 
@@ -2764,6 +2764,7 @@ button.menubalk-tab {
 /* Bestellingen-rij: status 5px hoger, tussenruimtes 8px strakker. */
 .atelier-rail .bestellingen-lijst .bestelling-status {margin:0}
 .atelier-rail .bestellingen-lijst .bestelling-supplier-rij {margin-top:4px}
+.atelier-rail .bestellingen-lijst .bestellingen-incasso-rij .bestelling-supplier-rij {margin-top:0}
 .atelier-rail .bestellingen-lijst .bestelling-supplier {margin:0}
 .atelier-rail .bestellingen-lijst .bestelling-order {margin-top:0}
 
@@ -2986,6 +2987,10 @@ button.menubalk-tab {
 .gskin2-mail-scroll > .atelier-concept[data-antwoord=true] .atelier-concept-onder {
   padding-block:var(--antwoord-ruimte) 18px;
 }
+.gskin2-mail-antwoord-onder {flex:none;min-width:0;overscroll-behavior:none}
+.gskin2-mail-antwoord-onder:empty {display:none}
+.gskin2-mail-antwoord-onder:not(:empty) .atelier-concept-onder {padding-block:16px 18px}
+.gskin2-mail-antwoord-onder .atelier-concept-bijlagen ul {overscroll-behavior:none}
 @media (prefers-reduced-motion:no-preference) {
   .atelier-concept.is-openend {box-sizing:border-box;overflow:hidden;animation:antwoord-omhoog 220ms cubic-bezier(.4,0,.2,1)}
   .atelier-concept.is-sluitend {box-sizing:border-box;overflow:hidden;animation:antwoord-omlaag 220ms cubic-bezier(.4,0,.2,1) forwards}
@@ -3788,6 +3793,9 @@ button.menubalk-tab {
 /* Media (Exquisite): YouTube-kaarten zonder wit vlak en kader, met een dunne
    scheidingslijn van links tot aan de video-preview. Alleen voor de Media-tab;
    de Minimal-skin houdt zijn eigen Apple Music-stijl. */
+.atelier .gskin2-media-lijst > ul:has(> li) {
+  border-block:1px solid var(--atelier-line);
+}
 .atelier:not(.gskin-minimal) .gskin2-media-lijst .gskin2-uitklapper[data-youtube="true"] {
   --media-preview-breedte:clamp(64px,23cqi,106px);
   position:relative;
@@ -3802,6 +3810,7 @@ button.menubalk-tab {
   background:transparent;
   border-color:transparent;
 }
+.atelier:not(.gskin-minimal) .gskin2-media-lijst .gskin2-uitklapper[data-youtube="true"] > .gskin2-actie {padding-inline:0}
 /* Open video: de titel blijft de normale tekstkleur (wit in dark mode) en de
    haarlijn boven en onder loopt door tot de rechterrand. */
 .atelier:not(.gskin-minimal) .gskin2-media-lijst .gskin2-uitklapper[data-youtube="true"][data-open="true"] .gskin2-actie {color:var(--ink)}
@@ -3809,7 +3818,7 @@ button.menubalk-tab {
 .atelier:not(.gskin-minimal) .gskin2-media-lijst li:has(+ li .gskin2-uitklapper[data-youtube="true"][data-open="true"]) .gskin2-uitklapper[data-youtube="true"]:has(.gskin2-nieuwskop)::after {right:0}
 .atelier:not(.gskin-minimal) .gskin2-media-lijst .gskin2-uitklapper[data-youtube="true"] > div > div {
   margin-inline:0;
-  padding-inline:18px;
+  padding-inline:0;
   background:transparent;
 }
 .atelier:not(.gskin-minimal) .gskin2-media-lijst li:not(:last-child) .gskin2-uitklapper[data-youtube="true"]::after {
@@ -3823,11 +3832,8 @@ button.menubalk-tab {
   pointer-events:none;
 }
 .atelier:not(.gskin-minimal) .gskin2-media-lijst li:not(:last-child) .gskin2-uitklapper[data-youtube="true"]:has(.gskin2-nieuwskop img)::after {
-  /* thumbnailbreedte + knopmarge + 14px tussenruimte vóór de preview */
-  right:calc(var(--media-preview-breedte) + 30px);
-}
-@container (max-width:480px) {
-  .atelier:not(.gskin-minimal) .gskin2-media-lijst .gskin2-uitklapper[data-youtube="true"] > div > div {padding-inline:16px}
+  /* De haarlijn eindigt vóór de thumbnailkolom. */
+  right:calc(var(--media-preview-breedte) + 14px);
 }
 @container (max-width:320px) {
   .atelier:not(.gskin-minimal) .gskin2-media-lijst .gskin2-uitklapper[data-youtube="true"] {--media-preview-breedte:52px}
@@ -4070,3 +4076,5 @@ button.menubalk-tab {
   .post-bedrag {margin-left:auto;max-width:100%;white-space:normal}
 }
 .gskin-minimal .postvak .post-rij {font:15px/1.35 var(--font-geist,system-ui),sans-serif;letter-spacing:normal}
+
+.gskin-minimal .gskin2-media-lijst > ul > li:last-child .gskin2-uitklapper[data-youtube=true]::after {display:none}

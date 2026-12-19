@@ -130,10 +130,15 @@ function datumTijd(iso?: string): string {
   return `${dag}, ${tijd} uur`;
 }
 export const MailVoet = createContext<ReactNode>(undefined);
+export const MailAntwoordOnder = createContext<HTMLElement | null>(null);
 function MailInhoud({children}:{children:ReactNode}) {
   const voet = useContext(MailVoet);
+  const [onder, zetOnder] = useState<HTMLDivElement | null>(null);
   if (voet === undefined) return <>{children}</>;
-  return <div className="gskin2-mail-scroll">{children}{voet}</div>;
+  return <MailAntwoordOnder.Provider value={onder}>
+    <div className="gskin2-mail-scroll">{children}{voet}</div>
+    <div ref={zetOnder} className="gskin2-mail-antwoord-onder"/>
+  </MailAntwoordOnder.Provider>;
 }
 
 export const Mail = defineComponent({name:"Mail",description:"E-mail of nieuwsbrief",props:z.object({kind:z.string(),from:z.string(),subject:z.string(),date:z.string().optional(),content:Content.ref}),

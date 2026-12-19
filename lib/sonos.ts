@@ -514,6 +514,11 @@ function metTijdslimiet<T>(belofte: Promise<T>, ms: number, terug: T): Promise<T
   ]).finally(() => { if (timer) clearTimeout(timer); });
 }
 
+/** De lokale bereikbaarheid heeft alleen de gekozen speaker-ID's nodig. */
+export async function sonosLokaleSelectie(id: string) {
+  return { keuze: await gekozenGroep(id) };
+}
+
 export async function sonosStatus(id: string, speakers: boolean, huisQuery?: string | null) {
   const configured = !!sonosConfig();
   const token = configured ? await toegang(id) : null;
@@ -536,7 +541,7 @@ export async function sonosStatus(id: string, speakers: boolean, huisQuery?: str
   }
   if (!keuze) return { configured, verbonden: true };
   const groep = kiesSonosGroep((await huizengroepen(token, keuze.huis)).groups, keuze.speakers);
-  if (!groep) return { configured, verbonden: true, groepGewijzigd: true };
+  if (!groep) return { configured, verbonden: true, keuze, groepGewijzigd: true };
   const pad = groepspad(groep.id);
   const [volume, afspelen, metadata] = await Promise.all([
     control(token, pad + "/groupVolume").then(data => volumeSchema.parse(data)),
@@ -575,7 +580,7 @@ export async function sonosStatus(id: string, speakers: boolean, huisQuery?: str
       await metTijdslimiet(zoekAlbumcover(nummer.artist?.name ?? "", nummer.name), 2500, undefined);
     afbeelding = albumcover ?? contextAfbeelding;
   }
-  return { configured, verbonden: true, speler: { naam: groep.name, ...volume,
+  return { configured, verbonden: true, keuze, speler: { naam: groep.name, ...volume,
     speelt: (afspelen.playbackState ?? groep.playbackState) === "PLAYBACK_STATE_PLAYING",
     airplay, positie: afspelen.positionMillis, nummer, zender, dienst,
     afbeelding, actieveFavoriet,

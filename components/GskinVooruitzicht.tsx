@@ -17,6 +17,7 @@ import { useXBookmarks } from "./useXBookmarks";
 import { nieuwsDatum, type Artikel } from "@/lib/media";
 import { broncacheSleutel, schrijfBroncache } from "@/lib/broncache";
 import { ThuisPaneel } from "./ThuisPaneel";
+import { useThuisVerbinding } from "@/lib/thuis-verbinding";
 import { NieuwsKop } from "./NieuwsKop";
 import { atelierActietitel, deadlineLabel, Panel } from "./AtelierList";
 import { useInbox } from "./AgentInbox";
@@ -707,10 +708,18 @@ let onthoudenContextTab = "Thuis";
 
 function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: GskinContextProps) {
   const { gesprekken: dmGesprekken, fetchedAt: dmFetchedAt, laad: laadDm } = useXDM();
-  const { account, settings } = useApp();
+  const { account, settings, desktop, settingsReady } = useApp();
+  const thuis = useThuisVerbinding(desktop,settingsReady && !!account,settings.hueBrug,settings.hueSleutel,settings.hueLampIds);
+  const thuisBeschikbaar = !!(thuis?.hue || thuis?.sonos);
   // Onthoud de gekozen kolom over paginawissels heen (bijv. terug van een
   // andere pagina), zodat een lopende video in Media blijft staan.
   const [tab, zetTab] = useState<string>(() => onthoudenContextTab);
+  useEffect(() => {
+    if (thuis && !thuisBeschikbaar && tab === "Thuis") {
+      onthoudenContextTab = "Nieuws";
+      zetTab("Nieuws");
+    }
+  },[thuis,thuisBeschikbaar,tab]);
   const videoStatus = gebruikVideoStatus();
   const xVideoStatus = gebruikXVideoStatus();
   const macApp = typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop");
@@ -1012,7 +1021,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
   return (
     <section className="gskin2-context" aria-label="Thuis, Media, Nieuws, Overig, Bewaard en Declareren">
       <nav ref={navRef} className="atelier-tabs gskin2-context-tabs" aria-label="Context">
-        {contextTabs.map(naam => <button key={naam} type="button" aria-pressed={tab === naam}
+        {contextTabs.filter(naam=>naam!=="Thuis" || thuisBeschikbaar).map(naam => <button key={naam} type="button" aria-pressed={tab === naam}
           onClick={() => kiesTab(naam)}>
           {naam}
           {naam === "Nieuws" && xVideoStatus.id && (
@@ -1080,7 +1089,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
             </button>)}
       </div>}
       <div ref={inhoudRef} className="gskin2-context-inhoud" inert={gedimd}>
-        {tab === "Thuis" && <ThuisPaneel/>}
+        {tab === "Thuis" && thuisBeschikbaar && thuis && <ThuisPaneel verbinding={thuis}/>}
         {/* Laat de lijst (en het videoframe) gemonteerd tijdens tabwissels, zodat
             er geen herlading is en een spelende video gewoon doorspeelt. */}
         {(tab === "Media" || mediaBezocht) && <div hidden={tab !== "Media"} className="gskin2-media-lijst">

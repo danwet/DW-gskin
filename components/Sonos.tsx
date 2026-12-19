@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Pause, Play, SkipForward, Volume2, VolumeX } from "lucide-react";
 import { netteTitel } from "@/lib/schrijfregel";
+import { thuisWebVerzoek } from "@/lib/thuis-verbinding";
 import { useYoutubeLive, type YoutubeLive } from "@/lib/youtube-live";
 
 type Favoriet = { id: string; naam: string; dienst?: string; afbeelding?: string };
@@ -294,7 +295,7 @@ function SonosHoes({ src, reserve }: { src?: string; reserve?: string }) {
   </span>;
 }
 
-export function SonosSpeler() {
+export function SonosSpeler({lokaalWeb=false}:{lokaalWeb?:boolean}) {
   const [status, zetStatus] = useState<Status | undefined>(spelerCache);
   const live = useYoutubeLive();
   const [melding, zetMelding] = useState("");
@@ -314,7 +315,7 @@ export function SonosSpeler() {
     const laad = () => {
       if (actieveActies.current || schuif.current !== undefined) return;
       const start = revisie.current;
-      void sonos(fetch("/api/sonos", { cache: "no-store", signal: controller.signal })).then(data => {
+      void sonos(lokaalWeb ? thuisWebVerzoek("/sonos",{signal:controller.signal}) : fetch("/api/sonos", { cache: "no-store", signal: controller.signal })).then(data => {
         if (!controller.signal.aborted && start === revisie.current) {
           spelerCache = data;
           zetStatus(data);
@@ -333,7 +334,7 @@ export function SonosSpeler() {
       window.clearTimeout(schuif.current);
       schuif.current = undefined;
     };
-  }, []);
+  }, [lokaalWeb]);
 
   function stuur(actie: Actie): Promise<boolean> {
     const versie = ++revisie.current;
@@ -342,8 +343,9 @@ export function SonosSpeler() {
     zetMelding("");
     const resultaat = wachtrij.current.then(async () => {
       if (!gemonteerd.current) return false;
-      await voerUit(actie);
-      const data = await sonos(fetch("/api/sonos", { cache: "no-store" }));
+      if (lokaalWeb) await sonos(thuisWebVerzoek("/sonos",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(actie)}));
+      else await voerUit(actie);
+      const data = await sonos(lokaalWeb ? thuisWebVerzoek("/sonos") : fetch("/api/sonos", { cache: "no-store" }));
       spelerCache = data;
       if (gemonteerd.current && versie === revisie.current) zetStatus(data);
       return true;

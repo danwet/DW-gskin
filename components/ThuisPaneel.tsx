@@ -6,6 +6,7 @@ import { ThuisScene, type ThuisSceneNaam } from "./ThuisScene";
 import { ThuisSceneDag } from "./ThuisSceneDag";
 import { useApp } from "./AppProvider";
 import { hueLampen, type HueScene } from "@/lib/hue";
+import { thuisWebVerzoek, type ThuisVerbinding } from "@/lib/thuis-verbinding";
 
 const SCENES: { id: ThuisSceneNaam; naam: string; dim: number; stip: string }[] = [
   { id: "avond", naam: "Avond", dim: 40, stip: "#ec8b4d" },
@@ -33,38 +34,28 @@ function useDonker() {
  * (nachtraam + lavendel accent); kleuren komen uit het thema zodat light en
  * dark allebei kloppen.
  */
-export function ThuisPaneel() {
+export function ThuisPaneel({verbinding}:{verbinding:ThuisVerbinding}) {
   const [scene, zetScene] = useState<ThuisSceneNaam>("avond");
   const [dim, zetDim] = useState(SCENES[0].dim);
   const donker = useDonker();
   const { desktop, settings: { hueBrug, hueSleutel, hueLampIds } } = useApp();
-  const gekoppeld = desktop && !!hueBrug.trim() && !!hueSleutel.trim() && hueLampIds.length === 2;
+  const gekoppeld = verbinding.hue;
   const [hueFout, zetHueFout] = useState("");
   const revisie = useRef(0);
   const timer = useRef<number | undefined>(undefined);
   const reeks = useRef(Promise.resolve());
 
   useEffect(() => {
-    if (!gekoppeld) return;
-    const controller = new AbortController();
-    const start = revisie.current;
-    void hueLampen(hueBrug.trim(), hueSleutel.trim(), undefined, controller.signal).then(lampen => {
-      if (controller.signal.aborted || start !== revisie.current) return;
-      const groep = lampen.filter(lamp=>hueLampIds.includes(lamp.id));
-      if (groep.length !== 2) throw new Error("Haal de lampen opnieuw op in Instellingen.");
-      const gemiddeld = Math.round((groep[0].niveau + groep[1].niveau) / 2);
-      zetDim(gemiddeld);
-      zetScene(huidig => gemiddeld === 0 ? "uit" : huidig === "uit" ? "avond" : huidig);
-      zetHueFout("");
-    }).catch(fout => {
-      if (!controller.signal.aborted && start === revisie.current) zetHueFout(fout.message);
-    });
-    return () => {
-      controller.abort();
-      revisie.current++;
-      window.clearTimeout(timer.current);
-    };
-  }, [gekoppeld, hueBrug, hueSleutel, hueLampIds]);
+    if (!gekoppeld || verbinding.lampen.length !== 2 || timer.current !== undefined) return;
+    const gemiddeld = Math.round((verbinding.lampen[0].niveau + verbinding.lampen[1].niveau) / 2);
+    zetDim(gemiddeld);
+    zetScene(huidig => gemiddeld === 0 ? "uit" : huidig === "uit" ? "avond" : huidig);
+  },[gekoppeld,verbinding.lampen]);
+
+  useEffect(() => () => {
+    revisie.current++;
+    window.clearTimeout(timer.current);
+  },[]);
 
   function stelDimIn(niveau: number, kleur?: HueScene) {
     zetDim(niveau);
@@ -72,10 +63,17 @@ export function ThuisPaneel() {
     const versie = ++revisie.current;
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
+      timer.current = undefined;
       reeks.current = reeks.current.then(async () => {
         if (versie !== revisie.current) return;
         try {
-          await hueLampen(hueBrug.trim(), hueSleutel.trim(), { ids: hueLampIds, niveau, scene: kleur });
+          if (desktop) {
+            await hueLampen(hueBrug.trim(), hueSleutel.trim(), { ids: hueLampIds, niveau, scene: kleur });
+          } else {
+            const response = await thuisWebVerzoek("/hue", {method:"POST",headers:{"Content-Type":"application/json"},
+              body:JSON.stringify({niveau,scene:kleur})});
+            if (!response.ok) throw new Error("Hue kon niet worden ingesteld.");
+          }
           if (versie === revisie.current) zetHueFout("");
         } catch (fout) {
           if (versie === revisie.current) zetHueFout(fout instanceof Error ? fout.message : "Dimmen is mislukt.");
@@ -96,6 +94,7 @@ export function ThuisPaneel() {
       <span className="thuis-aanwezig">Ik ben thuis</span>
     </div>
 
+    {gekoppeld && <>
     <div className="thuis-scenes" role="group" aria-label="Lichtscène">
       {SCENES.map((optie) => (
         <button key={optie.id} type="button" aria-pressed={scene === optie.id}
@@ -118,8 +117,9 @@ export function ThuisPaneel() {
       <small>{dim}%</small>
     </div>
 
+    </>}
     {gekoppeld && hueFout && <p role="status" className="text-[12px] text-[var(--muted)]">{hueFout}</p>}
 
-    {desktop && <SonosSpeler />}
+    {verbinding.sonos && <SonosSpeler lokaalWeb={!desktop}/>}
   </div>;
 }

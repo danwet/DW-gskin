@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import { startOfLogicalDay } from "@/lib/day-boundary";
 import type { MailAssessment, ShipmentInfo } from "@/lib/agent/types";
 import { BestellingDialog, type TrailStep } from "./BestellingDialog";
 import { zonderBedrijfsvorm } from "@/lib/adres";
 import { normaliseerStatus } from "@/lib/zendingsstatus";
 import { geplandeIncassodatum, recenteIncassos, type VerwijderdeMail } from "@/lib/agent/incasso";
+import { GskinMailDocument, useGskinDocumentvel } from "./GskinDocumentvel";
 
 /**
  * "Bestellingen": pakketten, aankopen en betaalbevestigingen. Stond in het
@@ -48,6 +49,16 @@ export function ShipmentsPanel({
   openVanuitZijbalk?: (actie: () => void) => void;
 }) {
   const open = openVanuitZijbalk ?? ((actie: () => void) => actie());
+  const documentvel = useGskinDocumentvel();
+  const openIncasso = (event: MouseEvent<HTMLButtonElement>, rij: MailAssessment) => {
+    if (!documentvel) return;
+    const mail = items.find(item => item.conversationId === rij.conversationId) ?? rij;
+    documentvel.open(event, {
+      sleutel: `incasso:${rij.conversationId}`,
+      titel: mail.invoice?.supplier || mail.from || "Incasso",
+      inhoud: <GskinMailDocument item={mail} />,
+    });
+  };
   const byKey = new Map<string, { shipment: ShipmentInfo; receivedAt: string; key: string }>();
   // Every order update carries one status; together they form the trail.
   const trails = new Map<string, TrailStep[]>();
@@ -337,6 +348,7 @@ export function ShipmentsPanel({
             <li key={`incasso-${item.conversationId}`} className="bestellingen-incasso-rij">
               <button
                 type="button"
+                onClick={(event) => openIncasso(event, item)}
                 className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
               >
                 <span className="bestelling-dot shrink-0 rounded-full" />
@@ -344,13 +356,9 @@ export function ShipmentsPanel({
                   <p className="bestelling-status text-[13px] font-semibold text-[var(--ink)]">Incasso gepland</p>
                   <div className="bestelling-supplier-rij mt-1 flex items-baseline justify-between gap-3">
                     <p className="bestelling-supplier truncate text-[13px] text-[var(--ink)]">{supplier}</p>
+                    {datum && <p className="atelier-bestelling-bedrag shrink-0 text-[12px] text-[var(--muted)]">{formatDate(datum)}</p>}
                   </div>
-                  <div className="mt-0 flex items-baseline justify-between gap-3">
-                    <p className="bestelling-order min-w-0 truncate text-[12px] text-[var(--muted)]">{nummer ? `Factuur ${nummer}` : ""}</p>
-                    {datum ? (
-                      <p className="atelier-bestelling-bedrag shrink-0 text-[12px] text-[var(--muted)]">{formatDate(datum)}</p>
-                    ) : null}
-                  </div>
+                  {nummer && <p className="bestelling-order min-w-0 truncate text-[12px] text-[var(--muted)]">Factuur {nummer}</p>}
                 </div>
               </button>
             </li>
