@@ -1,8 +1,8 @@
 "use client";
 
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Archive, Euro, Pause, Play, Reply } from "lucide-react";
+import { Archive, Eye, Info, Euro, Pause, Play, Reply } from "lucide-react";
 import { leesSpreektekst, spreektekstInvoer } from "@/lib/agent/spreektekst";
 import { GskinBriefingSpraak } from "./GskinBriefingSpraak";
 import { NavIcon } from "./nav-iconen";
@@ -10,10 +10,10 @@ import { MediaLijst, FeedKaart } from "./MediaLijst";
 import { XReplies, XTimeline } from "./XTimeline";
 import { XLogo } from "./XLogo";
 import { XDM, XDMProvider, useXDM } from "./XDM";
-import { XTweetKaart } from "./XTweet";
+
 import { XTweetPreview } from "./XTweetPreview";
 import { useXBookmarks } from "./useXBookmarks";
-import type { XPost } from "@/lib/x/types";
+
 import { nieuwsDatum, type Artikel } from "@/lib/media";
 import { broncacheSleutel, schrijfBroncache } from "@/lib/broncache";
 import { ThuisPaneel } from "./ThuisPaneel";
@@ -65,12 +65,12 @@ function titelDeadline(item: MailAssessment, termijn?: string) {
   return atelierActietitel(item) === "Waarschuwing" ? "Vandaag" : termijn ? deadlineLabel(termijn) : "";
 }
 
-function Uitklapper({ item, inline, nieuws, gebruikOnderwerp, geenIcoon, lijnIcoon }: {
-  item: MailAssessment; inline?: {open:boolean; wissel:()=>void}; nieuws?: boolean; gebruikOnderwerp?: boolean; geenIcoon?: boolean; lijnIcoon?: boolean;
+function Uitklapper({ opDatum, overzicht, item, inline, nieuws, gebruikOnderwerp, geenIcoon, lijnIcoon }: {
+  opDatum?:(id:string,tijd:number)=>void; overzicht?:string; item: MailAssessment; inline?: {open:boolean; wissel:()=>void}; nieuws?: boolean; gebruikOnderwerp?: boolean; geenIcoon?: boolean; lijnIcoon?: boolean;
 }) {
   const documentvel = useGskinDocumentvel();
   const inDocumentvel = !!documentvel;
-  const sleutel = `${nieuws ? "nieuws" : inline ? "overig" : "klaargezet"}:${item.conversationId}`;
+  const sleutel = (nieuws || lijnIcoon || overzicht ? "postvak:" : "klaargezet:")+item.conversationId;
   const open = inDocumentvel ? documentvel.sleutel === sleutel : inline?.open ?? false;
   const actieDialoog = useRef<HTMLDialogElement>(null);
   const inbox = useInbox();
@@ -100,6 +100,25 @@ function Uitklapper({ item, inline, nieuws, gebruikOnderwerp, geenIcoon, lijnIco
   // In de contextlijst (lijnIcoon) staat het type-icoon klein op de eerste
   // regel; dan geen groot kaart-icoon meer.
   const metIcoon = !inline && !nieuws && !geenIcoon && !lijnIcoon;
+  if (inDocumentvel && (nieuws || lijnIcoon || overzicht)) {
+    const kop = overzicht ? (nummer || bonnummer ? toelichting : factuur?.reference || item.subject)
+      : nieuws || gebruikOnderwerp ? onderwerp : titel;
+    const bron = overzicht ? item.bonnetje?.bedrijfsnaam || partij : item.from;
+    return <button type="button" className="post-rij" aria-expanded={open} aria-haspopup="dialog"
+      data-gskin-document-bron="" onClick={event=>{
+        if (!open && nieuweMail) inbox.openNewItem(item);
+        documentvel.open(event,{sleutel,titel:kop,inhoud:<GskinMailDocument item={item}/>});
+      }}>
+      {nieuws ? <NieuwsKop item={item} nieuweMail={nieuweMail} opDatum={opDatum}/> : <>
+        <span className="post-tekst"><small>{lijnIcoon && <MailLijnIcoon item={item} nieuweMail={nieuweMail}/>}{bron}
+          {inline && Number.isFinite(Date.parse(item.receivedAt)) && nieuwsDatum(Date.parse(item.receivedAt))}</small>
+          {kop}
+          {!overzicht && toelichting && toelichting!==kop && <span className="post-extra">{toelichting}</span>}
+        </span>
+        {overzicht && <span className="post-bedrag">{overzicht}</span>}
+      </>}
+    </button>;
+  }
   return <div className="gskin2-uitklapper gskin2-mailkaart" data-open={open}>
     <button className={"gskin2-actie focus-ring" + (metIcoon ? " gskin2-actie-met-icoon" : "")} type="button"
       aria-expanded={open} aria-haspopup={inDocumentvel ? "dialog" : undefined}
@@ -537,112 +556,127 @@ const contextTabs = ["Thuis", "Media", "Nieuws", "Overig"] as const;
 type BewaardMedia = { id: string; artikel: Artikel; savedAt: string };
 
 /** Centrale opslag: bewaarde e-mails, video's, nieuwsartikelen en X-bookmarks per maand. */
-function Bewaard({ items }: { items: MailAssessment[] }) {
-  const [media, zetMedia] = useState<BewaardMedia[]>([]);
-  const [openMedia, zetOpenMedia] = useState<string | null>(null);
-  const documentvel = useGskinDocumentvel();
-  const { bookmarks: xBookmarks, wissel: wisselXBookmark } = useXBookmarks();
-  useEffect(() => {
+function datumVan(d?:string) {
+  return d ? Date.parse(d.length===10 ? d+"T12:00:00":d) : NaN;
+}
+
+type Post = {tijd:number; id:string; inhoud:React.ReactNode; zoek?:string};
+function groepeer(posts:Post[],per:"jaar"|"dag"|"maand") {
+  const groepen = new Map<string,Post[]>();
+  for (const p of [...posts].sort((a,b)=>(b.tijd||0)-(a.tijd||0))) {
+    const d = new Date(p.tijd);
+    const label = !Number.isFinite(p.tijd)?"Onbekend":d.toLocaleDateString("nl-NL",{
+      year:"numeric",month:per==="jaar"?undefined:"short",day:per==="dag"?"numeric":undefined});
+    if (!groepen.has(label)) groepen.set(label,[]);
+    groepen.get(label)!.push(p);
+  }
+  return [...groepen];
+}
+
+function PostGroepen({posts,dag=false}:{posts:Post[];dag?:boolean}) {
+  return groepeer(posts,dag?"dag":"maand").map(([label,groep])=>{
+    const d = new Date(groep[0].tijd);
+    return <section className="post-groep" key={label} aria-label={label}>
+      <h3 aria-label={label} className="post-marge">{label==="Onbekend"?"—":<>
+        {dag && <b>{d.getDate()}</b>}{d.toLocaleDateString("nl-NL",{month:"short"})}
+      </>}</h3>
+      <div>{dag && d.toDateString()===new Date().toDateString() && <h3>Vandaag</h3>}
+        {groep.map(p=><div key={p.id}>{p.inhoud}</div>)}
+      </div>
+    </section>;
+  });
+}
+
+function Bewaard({items}:{items:MailAssessment[]}) {
+  const [media,zetMedia] = useState<BewaardMedia[]>([]);
+  const [zoek,zetZoek] = useState("");
+  const [stand,zetStand] = useState<Record<string,boolean>>({});
+  const {bookmarks} = useXBookmarks();
+  const vel = useGskinDocumentvel();
+  useEffect(()=>{
     const c = new AbortController();
-    fetch("/api/media/bewaard", { cache: "no-store", signal: c.signal })
-      .then(r => r.ok ? r.json() : null)
-      .then(d => { if (!c.signal.aborted && Array.isArray(d?.items)) zetMedia(d.items as BewaardMedia[]); })
-      .catch(() => undefined);
-    return () => c.abort();
-  }, []);
-  async function verwijderMedia(id: string) {
-    const antwoord = await fetch("/api/media/bewaard", {
-      method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }),
-    }).catch(() => null);
-    if (antwoord?.ok) zetMedia(huidig => huidig.filter(m => m.id !== id));
+    fetch("/api/media/bewaard",{cache:"no-store",signal:c.signal})
+      .then(r=>r.ok?r.json():null).then(d=>{if(!c.signal.aborted && Array.isArray(d?.items)) zetMedia(d.items);})
+      .catch(()=>undefined);
+    return ()=>c.abort();
+  },[]);
+  async function verwijderMedia(id:string) {
+    const r = await fetch("/api/media/bewaard",{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({id})}).catch(()=>null);
+    if (!r?.ok) return false;
+    zetMedia(lijst=>lijst.filter(m=>m.id!==id));
+    vel?.sluit();
+    return true;
   }
-  const emails = items.filter(i => Boolean(i.savedAt) && !i.archivedAt)
-    .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
-  const groepen = new Map<string, { label: string; emails: MailAssessment[]; media: BewaardMedia[]; tweets: typeof xBookmarks }>();
-  const voeg = (sleutel: string, label: string) => {
-    let groep = groepen.get(sleutel);
-    if (!groep) { groep = { label, emails: [], media: [], tweets: [] }; groepen.set(sleutel, groep); }
-    return groep;
-  };
-  for (const item of emails) {
-    const d = new Date(item.receivedAt);
-    voeg(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, d.toLocaleDateString("nl-NL", { month: "long", year: "numeric" })).emails.push(item);
+  const term = zoek.trim().toLowerCase();
+  const posts:Post[] = items.filter(i=>i.savedAt && !i.archivedAt).map(i=>({
+    id:i.conversationId,tijd:datumVan(i.receivedAt),zoek:[i.subject,i.from,i.fromEmail,i.shortSubject].join(" "),
+    inhoud:<Uitklapper item={i} gebruikOnderwerp lijnIcoon/>}));
+  function voeg(id:string,tijd:number,titel:string,bron:string,inhoud:React.ReactNode,foto?:string) {
+    posts.push({id,tijd,zoek:bron+" "+titel,inhoud:<button type="button" className="post-rij" aria-haspopup="dialog"
+      aria-expanded={vel?.sleutel===id} data-gskin-document-bron="" onClick={e=>vel?.open(e,{sleutel:id,titel,inhoud})}>
+      <span className="post-tekst"><small>{bron}</small>{titel}</span>
+      {foto && <img src={foto} alt="" loading="lazy" referrerPolicy="no-referrer"/>}
+    </button>});
   }
-  for (const m of media) {
-    const d = new Date(m.artikel.datum);
-    voeg(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, d.toLocaleDateString("nl-NL", { month: "long", year: "numeric" })).media.push(m);
-  }
-  for (const bookmark of xBookmarks) {
-    const d = new Date(Date.parse(bookmark.tweet.createdAt) || Date.parse(bookmark.savedAt));
-    if (!Number.isFinite(d.getTime())) continue;
-    voeg(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`, d.toLocaleDateString("nl-NL", { month: "long", year: "numeric" })).tweets.push(bookmark);
-  }
-  const gesorteerd = [...groepen.entries()].sort((a, b) => b[0].localeCompare(a[0]));
-  function openTweet(tweet: XPost, event: React.MouseEvent<HTMLElement> | React.KeyboardEvent<HTMLElement>) {
-    if (!documentvel) return;
-    documentvel.open(event as React.MouseEvent<HTMLElement>, {
-      sleutel: `x:${tweet.id}`,
-      titel: `${tweet.author.name} op X`,
-      inhoud: <XTweetPreview tweet={tweet} />,
-    });
-  }
-  if (!emails.length && !media.length && !xBookmarks.length) return <p>Nog niets bewaard.</p>;
-  return <div className="gskin2-bewaard">
-    {gesorteerd.map(([sleutel, groep]) => <section key={sleutel} aria-label={groep.label}>
-      <h2 className="gskin2-bewaard-maand">{groep.label}</h2>
-      {groep.emails.map(item => <Uitklapper key={item.conversationId} item={item} geenIcoon lijnIcoon />)}
-      {groep.media.map(m => <FeedKaart key={m.id} artikel={m.artikel}
-        open={openMedia === m.id} wissel={() => zetOpenMedia(vorige => vorige === m.id ? null : m.id)}
-        bewaard opBewaren={() => verwijderMedia(m.id)} />)}
-      {groep.tweets.map(bookmark => <XTweetKaart key={`x-${bookmark.tweet.id}`} tweet={bookmark.tweet}
-        bookmarked onBookmark={(tweet, bewaren) => wisselXBookmark(bewaren ? tweet : bookmark.tweet, bewaren)} onOpen={openTweet} />)}
-    </section>)}
+  for(const {id,artikel} of media) voeg("media:"+id,artikel.datum||NaN,artikel.titel,artikel.bron,
+    <FeedKaart artikel={artikel} open wissel={()=>vel?.sluit()} bewaard opBewaren={()=>verwijderMedia(id)}/>,artikel.foto);
+  for(const {tweet,savedAt} of bookmarks) voeg("x:"+tweet.id,datumVan(tweet.createdAt)||datumVan(savedAt),
+    tweet.text||"Bericht op X",tweet.author.name+" · @"+tweet.author.username,<XTweetPreview tweet={tweet}/>);
+  const jaren = groepeer(posts.filter(p=>p.zoek?.toLowerCase().includes(term)),"jaar");
+  return <div className="postvak">
+    <input type="search" className="post-zoek" aria-label="Zoeken in Bewaard" placeholder="Zoeken in Bewaard" value={zoek} onChange={e=>zetZoek(e.target.value)}/>
+    {!jaren.length && <p>{term?"Geen zoekresultaten.":"Nog niets bewaard."}</p>}
+    {jaren.map(([jaar,groep],index)=>{
+      const open = !!term || (stand[jaar] ?? index===0);
+      return <section className="post-jaar" key={jaar} aria-label={jaar}>
+        <h2><button type="button" aria-expanded={open} disabled={!!term} onClick={()=>zetStand({...stand,[jaar]:!open})}>
+          {jaar}<small>{groep.length} {groep.length===1?"bericht":"berichten"}</small>
+          {!term && <span aria-hidden>{open?"−":"+"}</span>}
+        </button></h2>
+        {open && <PostGroepen posts={groep}/>}
+      </section>;
+    })}
   </div>;
 }
 
-function maandDatum(ruw?: string): Date {
-  if (!ruw) return new Date();
-  const datum = new Date(/^\d{4}-\d{2}-\d{2}$/.test(ruw) ? ruw + "T12:00:00" : ruw);
-  return Number.isFinite(datum.getTime()) ? datum : new Date();
+function geld(cent:number,valuta:string) {
+  return (cent/100).toLocaleString("nl-NL",{style:"currency",currency:valuta});
 }
 
-function maandGroepen<T>(items: T[], datumVan: (item: T) => string | undefined) {
-  const groepen = new Map<string, { label: string; items: { item: T; tijd: number }[] }>();
-  for (const item of items) {
-    const d = maandDatum(datumVan(item));
-    const sleutel = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    const groep = groepen.get(sleutel) ?? {
-      label: d.toLocaleDateString("nl-NL", { month: "long", year: "numeric" }),
-      items: [],
-    };
-    groep.items.push({ item, tijd: d.getTime() });
-    groepen.set(sleutel, groep);
+function Declareren({items,modus}:{items:MailAssessment[];modus:DeclarerenModus}) {
+  const {loading,error} = useInbox();
+  const lijst:Post[] = [];
+  const som = new Map<string,number>();
+  let onbekend = false;
+  for (const mail of items) {
+    const b = mail.bonnetje, f = mail.invoice;
+    if (Boolean(b) !== (modus === "declaraties")) continue;
+    const code = (b?.valuta||f?.currency||"EUR").trim().toUpperCase();
+    const valuta = /^[A-Z]{3}$/.test(code)?code:"EUR";
+    const waarde = b?b.totaal:f?.amount;
+    const cent = waarde!=null && Number.isFinite(waarde)?Math.round(waarde*100):null;
+    if (cent!=null) som.set(valuta,(som.get(valuta)??0)+cent);
+    else onbekend = true;
+    lijst.push({id:mail.conversationId,tijd:datumVan(mail.handledAt || mail.payment?.paidAt || mail.paidAt || b?.datum),
+      inhoud:<Uitklapper item={mail} overzicht={cent==null?"—":geld(cent,valuta)}/>});
   }
-  for (const groep of groepen.values()) groep.items.sort((a, b) => b.tijd - a.tijd);
-  return [...groepen.entries()].sort((a, b) => b[0].localeCompare(a[0]));
-}
-
-/** Betaalde facturen die nog gedeclareerd moeten worden (kaarten met lijnenspel), per maand. */
-function Declareren({ items }: { items: MailAssessment[] }) {
-  if (!items.length) return <p>Niets te declareren.</p>;
-  const gesorteerd = maandGroepen(items, item => item.invoice?.invoiceDate || item.receivedAt);
-  return <div className="gskin2-bewaard">
-    {gesorteerd.map(([sleutel, groep]) => <section key={sleutel} aria-label={groep.label}>
-      <h2 className="gskin2-bewaard-maand">{groep.label}</h2>
-      {groep.items.map(({ item }) => <Uitklapper key={item.conversationId} item={item} />)}
-    </section>)}
-  </div>;
-}
-
-/** Bonnetjes die je voor werk nog moet declareren, per maand gegroepeerd. */
-function BonnetjeDeclaraties({ items }: { items: MailAssessment[] }) {
-  if (!items.length) return <p>Nog geen bonnetjes.</p>;
-  const gesorteerd = maandGroepen(items, item => item.bonnetje?.datum || item.receivedAt);
-  return <div className="gskin2-bewaard">
-    {gesorteerd.map(([sleutel, groep]) => <section key={sleutel} aria-label={groep.label}>
-      <h2 className="gskin2-bewaard-maand">{groep.label}</h2>
-      {groep.items.map(({ item }) => <Uitklapper key={item.conversationId} item={item} />)}
-    </section>)}
+  const aantal = lijst.length;
+  const soortnaam = modus === "zorg"
+    ? (aantal === 1 ? "factuur" : "facturen")
+    : (aantal === 1 ? "uitgave" : "uitgaven");
+  return <div className="postvak">
+    {!loading && !error && <small className="post-aantal">{aantal} te declareren {soortnaam}</small>}
+    <div className="post-sommen" aria-live="polite">
+      <span className="post-totaal">Totaal</span>
+      <div>
+      {error?<span>Niet beschikbaar</span>:loading?<span>Laden…</span>:!lijst.length?<strong>{geld(0,"EUR")}</strong>:<>
+        {[...som].map(([code,cent])=><strong key={code}>{geld(cent,code)}</strong>)}
+        {onbekend && <span>Bedrag onbekend</span>}
+      </>}
+      </div>
+    </div>
+    {!loading && !error && !lijst.length && <p>Niets te declareren.</p>}
+    <PostGroepen posts={lijst}/>
   </div>;
 }
 
@@ -650,13 +684,14 @@ function Overig({ items, elders, klok }: {items:MailAssessment[]; elders:MailAss
   const [open, zetOpen] = useState<string | null>(null);
   const groepen = overigeMailgroepen(items, elders, klok);
   if (!groepen.length) return <p>Geen overige berichten.</p>;
-  return <div className="gskin2-overig">
-    {groepen.map(groep => <section key={groep.titel} aria-label={groep.titel}>
-      <h2>{groep.titel}</h2>
+  return <div className="postvak">
+    {groepen.map(groep => <section className="post-groep" key={groep.titel} aria-label={groep.titel}>
+      <div className="post-marge" aria-hidden>{groep.titel==="Even bekijken"?<Eye size={20}/>:<Info size={20}/>}</div>
+      <div><h3>{groep.titel}</h3>
       {groep.items.map(item => <Uitklapper key={item.conversationId} item={item} lijnIcoon
         gebruikOnderwerp={groep.titel !== "Even bekijken"}
         inline={{open:open === item.conversationId, wissel:() => zetOpen(vorige => vorige === item.conversationId ? null : item.conversationId)}} />)}
-    </section>)}
+    </div></section>)}
   </div>;
 }
 
@@ -818,6 +853,10 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
   }, [macApp, account?.email]);
   const [declarerenModus, zetDeclarerenModus] = useState<DeclarerenModus>("zorg");
   const [nieuwsBezocht, zetNieuwsBezocht] = useState(false);
+  const [verzonden,zetVerzonden] = useState<Record<string,number>>({});
+  const opDatum = useCallback((id:string,tijd:number)=>{
+    zetVerzonden(oud=>oud[id]===tijd ? oud : {...oud,[id]:tijd});
+  },[]);
   const [nieuwsOpen, zetNieuwsOpen] = useState<string | null>(null);
   const [nieuwsModus, zetNieuwsModus] = useState<NieuwsModus>(() => {
     try {
@@ -953,12 +992,20 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
       const actiefRect = actief.getBoundingClientRect();
       const ouderRect = ouder.getBoundingClientRect();
       const midden = actiefRect.left - ouderRect.left + actiefRect.width / 2;
-      modi.style.left = `${Math.round(midden - modi.offsetWidth / 2)}px`;
+      let links = Math.round(midden - modi.offsetWidth / 2);
+      if (tab === "Declareren" && ouderRect.width > 0) {
+        const schaal = ouder.offsetWidth / ouderRect.width;
+        const breedte = Math.ceil(modi.getBoundingClientRect().width * schaal);
+        const grens = Math.min(ouder.clientWidth, (nav.getBoundingClientRect().right - ouderRect.left) * schaal);
+        links = Math.max(0, Math.min(Math.round(midden * schaal - breedte / 2), Math.floor(grens - breedte)));
+      }
+      modi.style.left = `${links}px`;
       modi.style.transform = "none";
     };
     pasAan();
     const observer = new ResizeObserver(pasAan);
     observer.observe(nav);
+    if (tab === "Declareren") observer.observe(modi);
     window.addEventListener("resize", pasAan);
     return () => { observer.disconnect(); window.removeEventListener("resize", pasAan); };
   }, [tab]);
@@ -1040,10 +1087,11 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
           <MediaLijst key={account?.email} modus={modus} zichtbaar={tab === "Media"} />
         </div>}
         {(tab === "Nieuws" || nieuwsBezocht) && <div hidden={tab !== "Nieuws"}>
-          {(nieuwsModus === "persoonlijk" || bezochtNieuws.has("persoonlijk")) && <div hidden={nieuwsModus !== "persoonlijk"} className="gskin-x-persoonlijk">
+          {(nieuwsModus === "persoonlijk" || bezochtNieuws.has("persoonlijk")) && <div hidden={nieuwsModus !== "persoonlijk"} className="postvak">
             {nieuws.length > 0
-              ? nieuws.map(item => <Uitklapper key={item.conversationId} item={item} nieuws
-                  inline={{ open: nieuwsOpen === item.conversationId, wissel: () => zetNieuwsOpen(vorig => vorig === item.conversationId ? null : item.conversationId) }} />)
+              ? <PostGroepen dag posts={nieuws.map(item => ({id:item.conversationId,tijd:verzonden[item.counterpartyMessageId || item.sourceMessageId] ?? datumVan(item.receivedAt),
+                  inhoud:<Uitklapper key={item.counterpartyMessageId || item.sourceMessageId} item={item} nieuws opDatum={opDatum}
+                  inline={{ open: nieuwsOpen === item.conversationId, wissel: () => zetNieuwsOpen(vorig => vorig === item.conversationId ? null : item.conversationId) }} />}))}/>
               : <div className="gskin-x-leeg gskin-x-leeg-nieuws"><p>Je hebt alles gelezen</p></div>}
           </div>}
           {(nieuwsModus === "x" || bezochtNieuws.has("x")) && <div hidden={nieuwsModus !== "x"} className="gskin-x-nieuws">
@@ -1060,9 +1108,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
         {(tab === "Bewaard" || bewaardBezocht) && <div hidden={tab !== "Bewaard"}>
           <Bewaard items={items} />
         </div>}
-        {tab === "Declareren" && (declarerenModus === "zorg"
-          ? <Declareren items={declareItems.filter(item => !item.bonnetje)} />
-          : <BonnetjeDeclaraties items={declareItems.filter(item => Boolean(item.bonnetje))} />)}
+        {tab === "Declareren" && <Declareren items={declareItems} modus={declarerenModus}/>}
       </div>
     </section>
   );

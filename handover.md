@@ -1,14 +1,19 @@
 # Overdracht Gskin
 
-15 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
+19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
-Deze overdracht beschrijft de actuele stand. Eerdere versies van dit bestand zijn verouderd (RSS bestaat bijvoorbeeld niet meer).
+## Postvak op desktop
 
-## Stand van de code
+- De wijzigingen op basis van `Gskin-Postvak-v2.html` staan in `components/GskinVooruitzicht.tsx`, `NieuwsKop.tsx`, `GskinDocumentvel.tsx` en `app/globals.css`. De laatste instructies hieronder gaan voor op de HTML.
+- Persoonlijk groepeert op verzenddag met ontvangstdatum als terugval. Overig behoudt de bestaande classificatie. Bewaard zoekt door alle ingeladen jaren van mail, media en X en herstelt de uitklapstand bij wissen.
+- Vlakke rijen zonder hovereffect of chevron. Selectie heeft links 12 px binnenmarge. Het bestaande documentvel ligt boven de post-its, zonder sluitkruisje. Escape en opnieuw klikken op de rij sluiten het vel.
+- Onder € blijft Zorg binnen de kolom bij verkleinen. Alleen het actieve totaal staat rechts naast Totaal, met erboven de telling in afzenderstijl. Alleen openstaande declaraties tellen mee, apart per valuta. Bonnetjes zijn uitgaven, de overige items zorgfacturen.
+- Groepeer op handledAt, daarna payment.paidAt, paidAt of bondatum. Dit is een weergaveregel en verandert geen betaalstatus.
+- Geïsoleerde Chrome-test met fictieve data voor archiefzoeken, focusherstel, openen en sluiten, gesimuleerde hover en de oorspronkelijke subtotalen. Na de laatste wijzigingen nog met echte gegevens controleren, vooral € bij smalle vensters en de telling per subtab. De definitieve versie heeft geen sluitkruisje meer.
+- Mac bouwen en installeren met `npm run desktop:build`. Na installatie eventueel de draaiende app herstarten via `/Applications/Gskin.app`.
 
-- `main` staat op commit **`115a5c3`** en is gepusht naar `origin/main`. Werkmap schoon (behalve deze handover).
-- Laatste Mac-build (`npm run desktop:build`) is gemaakt na deze commit en geïnstalleerd in `/Applications/Gskin.app` (17,90 MiB).
-- Dev-server is gestopt; poort 3000 is vrij.
+## Bestaande infrastructuur
+
 - Backend: Next.js 15 App Router, gedeployed op Vercel (`https://dw-gskin.vercel.app`). De Mac-app (Tauri 2 + WKWebView) gebruikt die backend via een eigen lokale proxy op `http://127.0.0.1:47183`.
 - Opslag: Supabase-tabel `dw_user_state` (JSON in kolom `data`, id in `user_id`) via `lib/supabase/kv.ts`. Geen schemamigraties gedaan voor de X-functies.
 - Geheimen staan in `.env.local` en in Vercel (o.a. `SOCIALIT_API_KEY`, Supabase-sleutels, YouTube/Google, Sonos, ElevenLabs). Nooit printen of committen. `.env.local` bevat geen `SONOS_*`-secrets; die staan op de server.

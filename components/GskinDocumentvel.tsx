@@ -174,7 +174,7 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
       if (!(doel instanceof Element) || !element?.contains(doel) ||
           dialoogOpen() ||
           doel.closest("button,a,input,textarea,select,label,summary,video,audio,[role=button],[contenteditable=true],[data-gskin-lokaal-popup]")) return;
-      sluit(false);
+      sluit(!!document?.sleutel.startsWith("postvak:"));
     }
     window.addEventListener("keydown", escape, true);
     window.addEventListener("click", klikInPreview, true);

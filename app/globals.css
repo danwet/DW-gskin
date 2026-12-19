@@ -3951,3 +3951,43 @@ button.menubalk-tab {
 .gskin2-documentvel * {scrollbar-width:none;-ms-overflow-style:none}
 .gskin2-documentvel::-webkit-scrollbar,
 .gskin2-documentvel *::-webkit-scrollbar {display:none;width:0;height:0}
+
+/* Postvak — vlakke regels met een gedeelde datumkantlijn. */
+.postvak {color:var(--ink);font:14px/1.4 var(--font-geist,system-ui),sans-serif;container-type:inline-size}
+.post-groep {display:grid;grid-template-columns:45px minmax(0,1fr);gap:13px;margin:17px 0 23px}
+.post-jaar .post-groep {margin:0 0 10px}
+.post-groep .post-marge {padding:14px 0;border-right:1px solid var(--atelier-line);font:650 12px system-ui;color:var(--atelier-accent)}
+.post-marge b {display:block;font:22px Georgia,serif}
+.post-groep div>h3 {margin:8px 0 4px;font:650 15px system-ui;letter-spacing:-.02em}
+.postvak .post-rij {position:relative;width:100%;display:flex;gap:12px;align-items:center;text-align:left;
+  padding:12px 3px;border:0;background:transparent;color:var(--ink);cursor:pointer;overflow-wrap:anywhere;
+  font:normal 19px/1.2 Georgia,serif;letter-spacing:-.025em}
+.post-rij::after {content:"";position:absolute;bottom:0;left:0;right:0;border-bottom:1px solid var(--atelier-line)}
+.post-rij:has(img)::after {right:calc(var(--post-beeld,70px) + 16px)}
+.postvak .post-rij img {width:var(--post-beeld,70px);height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:6px;flex:none}
+.postvak .post-rij[aria-expanded=true] {padding-left:12px;background:color-mix(in srgb,var(--atelier-accent) 7%,transparent);box-shadow:inset 2px 0 var(--atelier-accent)}
+.post-tekst {flex:1;min-width:0;display:grid;gap:5px}
+.post-aantal,.post-rij :is(.post-tekst,.gskin2-nieuwstekst) small {color:var(--atelier-accent);font:650 11px/1.4 system-ui;letter-spacing:normal}
+.post-extra {color:var(--atelier-muted);font:12px/1.5 system-ui;letter-spacing:normal;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.post-bedrag {text-align:right;color:var(--atelier-accent);font-variant-numeric:tabular-nums;white-space:nowrap}
+.post-zoek {width:100%;padding:8px 10px;border:1px solid var(--atelier-line);border-radius:5px;background:transparent;color:inherit}
+.post-jaar {margin-top:13px;border-top:1px solid var(--atelier-line)}
+.post-jaar h2 button {width:100%;display:grid;grid-template-columns:minmax(56px,auto) 1fr auto;align-items:baseline;text-align:left;padding:12px 0;color:var(--atelier-accent);font:22px Georgia,serif;cursor:pointer}
+.post-jaar h2 button:disabled {opacity:1;cursor:default}
+.post-jaar small {padding-left:4px;color:var(--atelier-muted);font:12px system-ui}
+.post-aantal {display:block;margin-top:14px}
+.post-aantal + .post-sommen {margin-top:0;padding-top:0}
+.post-sommen {display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:14px 0;padding:10px 0 13px;border-bottom:1px solid var(--atelier-line);color:var(--atelier-muted)}
+.post-sommen strong,.post-sommen span {display:block;overflow-wrap:anywhere;margin-top:3px}
+.post-sommen > div {min-width:0;text-align:right}
+.post-sommen .post-totaal {color:#000}
+.dark .post-sommen .post-totaal {color:var(--ink)}
+.post-sommen .post-totaal,.post-sommen strong {font:clamp(18px,6.6cqw,25px) Georgia,serif}
+.post-sommen strong {color:var(--atelier-accent)}
+.postvak :is(button,input):focus-visible {outline:2px solid var(--atelier-accent);outline-offset:-2px}
+@container (max-width:340px) {
+  .post-groep {grid-template-columns:36px minmax(0,1fr);gap:8px;--post-beeld:52px}
+  .postvak .post-rij {font-size:17px;gap:6px;flex-wrap:wrap}
+  .post-bedrag {margin-left:auto;max-width:100%;white-space:normal}
+}
+.gskin-minimal .postvak .post-rij {font:15px/1.35 var(--font-geist,system-ui),sans-serif;letter-spacing:normal}
