@@ -647,7 +647,11 @@ export async function syncStep(
 
   const openstaand = await countUntriaged(userId).catch(() => 0);
   const actieveImport = state?.phase === "importing" || Boolean(state?.pageToken);
-  const heeftWerk = imported > 0 || openstaand > 0 || actieveImport;
+  // Ook een achtergebleven triage-fase zonder openstaande berichten moet een
+  // ronde krijgen, anders blijft de fase voor altijd op "triaging" staan en
+  // pollen de client en de faseweergave eindeloos.
+  const wachtOpTriage = state?.phase === "triaging";
+  const heeftWerk = imported > 0 || openstaand > 0 || actieveImport || wachtOpTriage;
 
   // Goedkope ronde: alleen nieuwe mail ophalen. Zware state-rondes, backfills,
   // Gmail-reconcile en heals draaien alleen bij nieuw werk of één keer per uur.

@@ -14,6 +14,7 @@ import { opschonenHandtekening } from "@/lib/handtekening";
 import type { MailAssessment } from "@/lib/agent/types";
 import { InvoiceBlock, timeZoneOf, UrgencyPill } from "./AgentInbox";
 import { BetaalVelden } from "./BetaalVelden";
+import { Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { declareLabel } from "@/lib/declare-label";
 import { actieTekst } from "@/lib/actie-tekst";
@@ -2618,9 +2619,11 @@ export function InboxModal({
                 type="button"
                 onClick={() => void runAction("trash")}
                 disabled={Boolean(busyAction)}
+                aria-label="Verwijderen"
+                title="Verwijderen"
                 className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] order-7"
               >
-                Verwijderen
+                <Trash2 size={15} strokeWidth={1.7} aria-hidden="true" />
               </button>
             </>
           ) : tier === "later" || (tier === "urgent" && !hasPayableInvoice(item)) ? (
@@ -2668,9 +2671,11 @@ export function InboxModal({
                 type="button"
                 onClick={() => void runAction("trash")}
                 disabled={Boolean(busyAction)}
+                aria-label="Verwijderen"
+                title="Verwijderen"
                 className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] order-7"
               >
-                Verwijderen
+                <Trash2 size={15} strokeWidth={1.7} aria-hidden="true" />
               </button>
             </>
           ) : tier === "urgent" ? (
@@ -2707,10 +2712,12 @@ export function InboxModal({
                     type="button"
                     onClick={() => void runAction("trash")}
                     disabled={Boolean(busyAction)}
+                aria-label="Verwijderen"
+                title="Verwijderen"
                     className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] order-7"
                   >
-                    Verwijderen
-                  </button>
+                <Trash2 size={15} strokeWidth={1.7} aria-hidden="true" />
+              </button>
                 </>
               )}
             </>
@@ -2729,9 +2736,11 @@ export function InboxModal({
                 type="button"
                 onClick={() => void runAction("trash")}
                 disabled={Boolean(busyAction)}
+                aria-label="Verwijderen"
+                title="Verwijderen"
                 className="btn-secondary focus-ring rounded-full px-3 py-1.5 text-[13px] order-7"
               >
-                Verwijderen
+                <Trash2 size={15} strokeWidth={1.7} aria-hidden="true" />
               </button>
             </>
           ) : null}

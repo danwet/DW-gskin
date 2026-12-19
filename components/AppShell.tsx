@@ -515,7 +515,7 @@ function SidebarContent({
 }) {
   // Two phases, two counters: fetching mail, then judging it. Showing the fetch
   // counter during triage made the bar look stuck.
-  const triaging = syncProgress?.phase === "triaging";
+  const triaging = syncProgress?.phase === "triaging" && (syncProgress.pending ?? 0) > 0;
   const syncingNow = syncProgress?.phase === "importing" || triaging;
   // During triage the useful total is what still needs judging plus what is
   // already done; threadsImported is 0 when nothing new arrived.

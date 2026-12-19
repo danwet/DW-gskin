@@ -131,56 +131,6 @@ function swashTeken(nummer: number): string {
 function termijnWeergave(termijn: string): string {
   return /^(vandaag|\d+ dag(?:en)? te laat)$/i.test(termijn.trim()) ? `${termijn}!` : termijn;
 }
-function cirkelPad(sleutel: string): string {
-  const hash = hashVan(sleutel || "nu");
-  const cx = 32 + ((hash % 7) - 3) * 0.65;
-  const cy = 22 + (((hash >> 3) % 7) - 3) * 0.55;
-  const rx = 20.8 + ((hash >> 6) % 7) * 0.65;
-  const ry = 11.8 + ((hash >> 10) % 6) * 0.48;
-  const draai = (((hash >> 14) % 13) - 6) * 0.032;
-  const scheef = (((hash >> 17) % 11) - 5) * 0.026;
-  const wiebelFase = (((hash >> 20) % 11) - 5) * 0.38;
-  const startHoek = -2.68 + (((hash >> 24) % 7) - 3) * 0.055;
-  const overschot = 0.992 + ((hash >> 27) % 4) * 0.006;
-  const tailLengte = 0.19 + ((hash >> 29) % 6) * 0.05;
-  const tailHoogte = 0.64 + ((hash >> 31) % 5) * 0.045;
-  const cos = Math.cos(draai);
-  const sin = Math.sin(draai);
-  const naar = (x: number, y: number): [number, number] => {
-    const schuin = x + y * scheef;
-    return [cx + schuin * cos - y * sin, cy + schuin * sin + y * cos];
-  };
-  const punten: [number, number][] = [];
-  const stappen = 22;
-  for (let i = 0; i < stappen; i++) {
-    const t = i / (stappen - 1);
-    const hoek = startHoek + t * Math.PI * 2 * overschot;
-    const wiebel = 1
-      + Math.sin(hoek * 2 + wiebelFase) * 0.028
-      + Math.sin(hoek * 5 - wiebelFase) * 0.014
-      + (((hash >> ((i * 3) % 20)) % 5) - 2) * 0.003;
-    punten.push(naar(Math.cos(hoek) * rx * wiebel, Math.sin(hoek) * ry * wiebel));
-  }
-  const binnendraai = startHoek + 0.1 + ((hash >> 3) % 5) * 0.035;
-  const binnen = 0.77 + ((hash >> 8) % 5) * 0.04;
-  const tailBocht = ((hash >> 13) % 5) * 0.025;
-  punten.push(
-    naar(Math.cos(binnendraai) * rx * binnen, Math.sin(binnendraai) * ry * binnen),
-    naar(-rx * 0.38, -ry * (tailHoogte + 0.03)),
-    naar(0, -ry * (tailHoogte + 0.06 + tailBocht)),
-    naar(rx * tailLengte, -ry * (tailHoogte - tailBocht)),
-  );
-  const rond = (n: number) => Math.round(n * 100) / 100;
-  let d = `M ${rond(punten[0][0])} ${rond(punten[0][1])}`;
-  for (let i = 1; i < punten.length - 1; i++) {
-    const punt = punten[i];
-    const volgende = punten[i + 1];
-    const mid: [number, number] = [(punt[0] + volgende[0]) / 2, (punt[1] + volgende[1]) / 2];
-    d += ` Q ${rond(punt[0])} ${rond(punt[1])} ${rond(mid[0])} ${rond(mid[1])}`;
-  }
-  const laatste = punten[punten.length - 1];
-  return d + ` Q ${rond(laatste[0])} ${rond(laatste[1])} ${rond(laatste[0])} ${rond(laatste[1])}`;
-}
 function gebruikActie(props: { sleutel: string; titel: string; actie?: unknown }) {
   const context = useContext(ActieContext);
   const trigger = useTriggerAction();
@@ -216,9 +166,6 @@ const Postit = defineComponent({
       <button type="button" className={`gskin2-sticky-noot${props.dringend ? " is-dringend" : ""}`} style={{ "--tekst-kantel": kantel, "--actie-kantel": actieKanteling, "--actie-marge": marge, "--regel2-start": regel2 } as CSSProperties} onClick={klik} onPointerDown={sleepStart}>
         {props.dringend && <span className="gskin2-sticky-nu">
           <span className="gskin2-sticky-nu-tekst">Nu</span>
-          <svg viewBox="0 0 64 44" preserveAspectRatio="none" aria-hidden="true">
-            <path d={cirkelPad(props.sleutel)} />
-          </svg>
         </span>}
         {props.termijn && <span className="gskin2-sticky-deadline">
           <span className="gskin2-sticky-deadline-tekst">{termijnWeergave(props.termijn)}</span>

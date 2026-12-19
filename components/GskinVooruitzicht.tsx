@@ -2,7 +2,7 @@
 
 import { useCallback, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Archive, Eye, Info, Euro, Pause, Play, Reply } from "lucide-react";
+import { Archive, CircleAlert, Info, Euro, Pause, Play, Reply } from "lucide-react";
 import { leesSpreektekst, spreektekstInvoer } from "@/lib/agent/spreektekst";
 import { GskinBriefingSpraak } from "./GskinBriefingSpraak";
 import { NavIcon } from "./nav-iconen";
@@ -150,7 +150,7 @@ function Uitklapper({ opDatum, overzicht, item, inline, nieuws, gebruikOnderwerp
       <AnimatePresence initial={false}>
         {open && <motion.div key="detail" initial={{height:0}} animate={{height:"auto"}} exit={{height:0}}
           transition={{duration:0.24,ease:"easeInOut"}} style={{overflow:"hidden"}}>
-          <Panel inline bijlagenBekijken item={item} onUpdate={inbox.updateItem} onRemove={inbox.removeItem} onTerug={inbox.herstelItem}/>
+          <Panel inline bijlagenBekijken item={item} onUpdate={inbox.updateItem} onRemove={inbox.removeItem} onTerug={inbox.herstelItem} onFout={inbox.setNotice}/>
         </motion.div>}
       </AnimatePresence>
     ) : null}
@@ -158,7 +158,7 @@ function Uitklapper({ opDatum, overzicht, item, inline, nieuws, gebruikOnderwerp
       <dialog ref={actieDialoog} className="komend-detail" aria-label={item.from}
         onClick={(event) => { if (event.target === event.currentTarget) event.currentTarget.close(); }}>
         <div>
-          <Panel inline item={item} onUpdate={inbox.updateItem} onRemove={inbox.removeItem} onTerug={inbox.herstelItem}/>
+          <Panel inline item={item} onUpdate={inbox.updateItem} onRemove={inbox.removeItem} onTerug={inbox.herstelItem} onFout={inbox.setNotice}/>
         </div>
       </dialog>
     ) : null}
@@ -552,7 +552,7 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
   </>;
 }
 
-const contextTabs = ["Thuis", "Media", "Nieuws", "Overig"] as const;
+const contextTabs = ["Thuis", "Media", "Nieuws", "Backlog"] as const;
 
 type BewaardMedia = { id: string; artikel: Artikel; savedAt: string };
 
@@ -644,6 +644,21 @@ function geld(cent:number,valuta:string) {
   return (cent/100).toLocaleString("nl-NL",{style:"currency",currency:valuta});
 }
 
+function openDeclaratieTotaal(items: MailAssessment[]) {
+  const som = new Map<string, number>();
+  for (const mail of items) {
+    const code = (mail.bonnetje?.valuta || mail.invoice?.currency || "EUR").trim().toUpperCase();
+    const valuta = /^[A-Z]{3}$/.test(code) ? code : "EUR";
+    const waarde = mail.bonnetje ? mail.bonnetje.totaal : mail.invoice?.amount;
+    if (waarde == null || !Number.isFinite(waarde)) continue;
+    som.set(valuta, (som.get(valuta) ?? 0) + Math.round(waarde * 100));
+  }
+  if (!som.size) return "";
+  return [...som].map(([code, cent]) => code === "EUR"
+    ? (cent / 100).toLocaleString("nl-NL", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+    : geld(cent, code)).join(" + ");
+}
+
 function Declareren({items,modus}:{items:MailAssessment[];modus:DeclarerenModus}) {
   const {loading,error} = useInbox();
   const lijst:Post[] = [];
@@ -687,10 +702,10 @@ function Overig({ items, elders, klok }: {items:MailAssessment[]; elders:MailAss
   if (!groepen.length) return <p>Geen overige berichten.</p>;
   return <div className="postvak">
     {groepen.map(groep => <section className="post-groep" key={groep.titel} aria-label={groep.titel}>
-      <div className="post-marge" aria-hidden>{groep.titel==="Even bekijken"?<Eye size={20}/>:<Info size={20}/>}</div>
+      <div className="post-marge" aria-hidden>{groep.titel==="Mijn actie nodig"?<CircleAlert size={20}/>:<Info size={20}/>}</div>
       <div><h3>{groep.titel}</h3>
       {groep.items.map(item => <Uitklapper key={item.conversationId} item={item} lijnIcoon
-        gebruikOnderwerp={groep.titel !== "Even bekijken"}
+        gebruikOnderwerp={groep.titel !== "Mijn actie nodig"}
         inline={{open:open === item.conversationId, wissel:() => zetOpen(vorige => vorige === item.conversationId ? null : item.conversationId)}} />)}
     </div></section>)}
   </div>;
@@ -704,7 +719,7 @@ export function GskinContext(props: GskinContextProps) {
   return <XDMProvider><GskinContextInhoud {...props} /></XDMProvider>;
 }
 
-let onthoudenContextTab = "Thuis";
+let onthoudenContextTab = "Nieuws";
 
 function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: GskinContextProps) {
   const { gesprekken: dmGesprekken, fetchedAt: dmFetchedAt, laad: laadDm } = useXDM();
@@ -966,6 +981,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
   const ongelezenDm = dmGesprekken.some(gesprek => gesprek.unreadCount > 0);
   const nieuwOverig = overigeMailgroepen(items, elders, klok).some(groep =>
     groep.items.some(item => ongelezen.has(item.conversationId)));
+  const declaratieTotaal = openDeclaratieTotaal(declareItems);
   // Subtabjes (Media: YouTube/Focus, Nieuws: Persoonlijk/X) gecentreerd onder
   // het actieve tabje, niet onder de kolom.
   const navRef = useRef<HTMLElement>(null);
@@ -995,18 +1011,15 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
     if (!modi || !nav) return;
     const pasAan = () => {
       const actief = [...nav.querySelectorAll("button")].find(button =>
-        button.textContent?.trim().startsWith(tab) || button.getAttribute("aria-label") === tab);
+        button.getAttribute("aria-pressed") === "true" &&
+        (button.textContent?.trim().startsWith(tab) || button.getAttribute("aria-label")?.startsWith(tab)));
       const ouder = modi.offsetParent as HTMLElement | null;
       if (!actief || !ouder) return;
-      const actiefRect = actief.getBoundingClientRect();
-      const ouderRect = ouder.getBoundingClientRect();
-      const midden = actiefRect.left - ouderRect.left + actiefRect.width / 2;
+      const midden = actief.offsetLeft + actief.offsetWidth / 2;
       let links = Math.round(midden - modi.offsetWidth / 2);
-      if (tab === "Declareren" && ouderRect.width > 0) {
-        const schaal = ouder.offsetWidth / ouderRect.width;
-        const breedte = Math.ceil(modi.getBoundingClientRect().width * schaal);
-        const grens = Math.min(ouder.clientWidth, (nav.getBoundingClientRect().right - ouderRect.left) * schaal);
-        links = Math.max(0, Math.min(Math.round(midden * schaal - breedte / 2), Math.floor(grens - breedte)));
+      if (tab === "Declareren") {
+        const grens = Math.min(ouder.clientWidth, nav.offsetLeft + nav.offsetWidth);
+        links = Math.max(0, Math.floor(grens - modi.offsetWidth));
       }
       modi.style.left = `${links}px`;
       modi.style.transform = "none";
@@ -1017,12 +1030,22 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
     if (tab === "Declareren") observer.observe(modi);
     window.addEventListener("resize", pasAan);
     return () => { observer.disconnect(); window.removeEventListener("resize", pasAan); };
-  }, [tab]);
+  }, [tab, declaratieTotaal, thuisBeschikbaar]);
   return (
-    <section className="gskin2-context" aria-label="Thuis, Media, Nieuws, Overig, Bewaard en Declareren">
+    <section className="gskin2-context" aria-label="Thuis, Media, Nieuws, Backlog, Bewaard en Declareren">
       <nav ref={navRef} className="atelier-tabs gskin2-context-tabs" aria-label="Context">
-        {contextTabs.filter(naam=>naam!=="Thuis" || thuisBeschikbaar).map(naam => <button key={naam} type="button" aria-pressed={tab === naam}
-          onClick={() => kiesTab(naam)}>
+        <AnimatePresence initial={false}>
+          {thuisBeschikbaar && (
+            <motion.button key="Thuis" layout="position" type="button" aria-pressed={tab === "Thuis"}
+              initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -14 }}
+              transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
+              onClick={() => kiesTab("Thuis")}>Thuis</motion.button>
+          )}
+        </AnimatePresence>
+        {contextTabs.filter(naam => naam !== "Thuis").map(naam => (
+          <motion.button key={naam} layout="position" type="button" aria-pressed={tab === naam}
+            transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
+            onClick={() => kiesTab(naam)}>
           {naam}
           {naam === "Nieuws" && xVideoStatus.id && (
             <span className="gskin2-media-toggle focus-ring" role="button" tabIndex={0}
@@ -1038,7 +1061,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
               {xVideoStatus.speelt ? <Play size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" /> : <Pause size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" />}
             </span>
           )}
-          {(naam === "Nieuws" && (nieuwNieuws || ongelezenDm) || naam === "Overig" && nieuwOverig) &&
+          {(naam === "Nieuws" && (nieuwNieuws || ongelezenDm) || naam === "Backlog" && nieuwOverig) &&
             <span className="atelier-tab-stip" title="Nieuwe meldingen"><span className="sr-only">Nieuwe meldingen</span></span>}
           {naam === "Media" && videoStatus.id && (
             <span className="gskin2-media-toggle focus-ring" role="button" tabIndex={0}
@@ -1054,15 +1077,21 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
               {videoStatus.speelt ? <Play size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" /> : <Pause size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" />}
             </span>
           )}
-        </button>)}
-        <button type="button" aria-pressed={tab === "Bewaard"} aria-label="Bewaard" title="Bewaard"
+          </motion.button>
+        ))}
+        <motion.button layout="position" type="button" aria-pressed={tab === "Bewaard"} aria-label="Bewaard" title="Bewaard"
+          transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
           className="gskin2-context-tab-icoon focus-ring" onClick={() => kiesTab("Bewaard")}>
           <Archive size={15} strokeWidth={1.7} aria-hidden />
-        </button>
-        <button type="button" aria-pressed={tab === "Declareren"} aria-label="Declareren" title="Declareren"
-          className="gskin2-context-tab-icoon focus-ring" onClick={() => kiesTab("Declareren")}>
+        </motion.button>
+        <motion.button layout="position" type="button" aria-pressed={tab === "Declareren"}
+          aria-label={declaratieTotaal ? `Declareren, ${declaratieTotaal}` : "Declareren"}
+          title={declaratieTotaal ? `Declareren: ${declaratieTotaal}` : "Declareren"}
+          transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
+          className="gskin2-context-tab-icoon gskin2-context-euro focus-ring" onClick={() => kiesTab("Declareren")}>
           <Euro size={15} strokeWidth={1.7} aria-hidden />
-        </button>
+          {declaratieTotaal && <span className="gskin2-context-teller">{declaratieTotaal}</span>}
+        </motion.button>
       </nav>
       {(tab === "Media" || tab === "Nieuws" || tab === "Declareren") && <div ref={modiRef} className="gskin2-media-modi" role="tablist"
         aria-label={tab === "Media" ? "Volgorde van de video's" : tab === "Nieuws" ? "Nieuws" : "Declaraties en Zorg"}>
@@ -1113,7 +1142,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
             <XDM key={`x-dm:${account?.email ?? ""}`} />
           </div>}
         </div>}
-        {tab === "Overig" && <Overig items={items} elders={elders} klok={klok} />}
+        {tab === "Backlog" && <Overig items={items} elders={elders} klok={klok} />}
         {(tab === "Bewaard" || bewaardBezocht) && <div hidden={tab !== "Bewaard"}>
           <Bewaard items={items} />
         </div>}

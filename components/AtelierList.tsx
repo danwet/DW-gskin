@@ -9,7 +9,7 @@ import { startOfLogicalDay } from "@/lib/day-boundary";
 import { betaalTekst, declareerTekst, heeftGeenActie, informatieLabel, schoneActie, veiligheidsActie } from "@/lib/actie-tekst";
 import { haalHandtekening, handtekeningUitCache } from "@/lib/handtekening";
 import { AnimatePresence, motion } from "framer-motion";
-import { Archive, ExternalLink, Paperclip } from "lucide-react";
+import { Archive, ExternalLink, Paperclip, Trash2 } from "lucide-react";
 import { SparklesIcon, escapeHtml } from "./NewMailSheet";
 
 type Events = {
@@ -30,9 +30,9 @@ function heeftAntwoordconcept(item: MailAssessment) {
   return Boolean(item.draftReply?.trim() && !item.sentAt && !fbto);
 }
 
-export function Panel({item,onDoorsturen,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,documentvel,actiesDoel,onActie}:Omit<Events,"onDraft"> & {
+export function Panel({item,onDoorsturen,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,documentvel,actiesDoel,onActie,onFout}:Omit<Events,"onDraft"> & {
   onDoorsturen?:(event:React.MouseEvent<HTMLButtonElement>)=>void;
-  item:MailAssessment;inline?:boolean;bijlagenBekijken?:boolean;documentvel?:boolean;actiesDoel?:HTMLElement|null;onActie?:()=>void;
+  item:MailAssessment;inline?:boolean;bijlagenBekijken?:boolean;documentvel?:boolean;actiesDoel?:HTMLElement|null;onActie?:()=>void;onFout?:(bericht:string)=>void;
 }) {
   // Voorkom dat elke keer dat je de kaart openklapt opnieuw het model wordt
   // aangeroepen voor een scan zonder regels.
@@ -264,7 +264,7 @@ export function Panel({item,onDoorsturen,onUpdate,onRemove,onTerug,inline,bijlag
           <button type="button" onClick={onDoorsturen}>Doorsturen</button>
         </>}
         <button className={payable || draft || antwoord ? "" : "primary"} onClick={()=>change("Archiveren",{},"archive")}>Archiveren</button>
-        <button onClick={()=>change("Verwijderen",{},"trash")}>Verwijderen</button>
+        <button type="button" onClick={()=>change("Verwijderen",{},"trash")} aria-label="Verwijderen" title="Verwijderen"><Trash2 size={15} strokeWidth={1.7} aria-hidden="true" /></button>
       </>}
       {bijlagenBekijken && bijlagenFout && <p role="status" className="atelier-bijlagen-fout">Bijlagen konden niet worden opgehaald.</p>}
       <span className="atelier-acties-rechts">
@@ -286,7 +286,13 @@ export function Panel({item,onDoorsturen,onUpdate,onRemove,onTerug,inline,bijlag
     </>}</fieldset>{error && <p role="alert">{error}</p>}</>;
   const concept = draft || antwoord
     ? <ConceptVak item={item} editor={editor} onUpdate={onUpdate}
-        sluitAntwoord={antwoord && !draft ? ()=>zetAntwoord(false) : undefined}/>
+        sluitAntwoord={antwoord && !draft ? ()=>zetAntwoord(false) : undefined}
+        onVerstuurd={(verstuurd) => {
+          onUpdate?.(verstuurd);
+          onRemove?.(item.conversationId, "archive");
+          onActie?.();
+        }}
+        onTerug={onTerug} onFout={onFout}/>
     : undefined;
   const bediening = <>{actions}</>;
   const acties = documentvel
@@ -313,14 +319,14 @@ export function Panel({item,onDoorsturen,onUpdate,onRemove,onTerug,inline,bijlag
 }
 
 /** Het concept-antwoord, direct onder de preview van de mail. */
-function ConceptVak({item, onUpdate, editor, sluitAntwoord}:{item:MailAssessment;
-  editor:React.RefObject<HTMLDivElement|null>; sluitAntwoord?:()=>void; onUpdate?:(item:MailAssessment)=>void}) {
+function ConceptVak({item, onUpdate, editor, sluitAntwoord, onVerstuurd, onTerug, onFout}:{item:MailAssessment;
+  editor:React.RefObject<HTMLDivElement|null>; sluitAntwoord?:()=>void; onUpdate?:(item:MailAssessment)=>void;
+  onVerstuurd?:(item:MailAssessment)=>void; onTerug?:(item:MailAssessment)=>void; onFout?:(bericht:string)=>void}) {
   // Eén doorlopend bewerkbaar veld: het concept bovenaan, daaronder (met een
   // witregel) de handtekening. Je kunt met de cursor van de tekst naar de
   // handtekening en die ook aanpassen.
   const [handtekening, setHandtekening] = useState<string | null>(() => handtekeningUitCache());
   const [bezig, setBezig] = useState(false);
-  const [klaar, setKlaar] = useState(false);
   const [fout, setFout] = useState("");
   const [bijlagen, setBijlagen] = useState<File[]>([]);
   const [sleep, setSleep] = useState(false);
@@ -489,7 +495,6 @@ function ConceptVak({item, onUpdate, editor, sluitAntwoord}:{item:MailAssessment
       const eersteVast = anker?.parentNode === element ? anker : null;
       for (const knoop of Array.from(nieuw.childNodes)) element.insertBefore(knoop, eersteVast);
       zetAntwoordLeeg(!data.text.trim());
-      setKlaar(false);
     } catch {
       setFout("De AI kon de tekst niet nakijken.");
     } finally {
@@ -497,7 +502,7 @@ function ConceptVak({item, onUpdate, editor, sluitAntwoord}:{item:MailAssessment
     }
   }
 
-  async function verstuur() {
+  function verstuur() {
     const el = veld.current;
     if (bezig || !el) return;
     if (sluitAntwoord) {
@@ -507,23 +512,40 @@ function ConceptVak({item, onUpdate, editor, sluitAntwoord}:{item:MailAssessment
     }
     const tekst = el.innerText.trim();
     if (!tekst) return;
+    const vorm = new FormData();
+    vorm.set("conversationId", item.conversationId);
+    vorm.set("body", tekst);
+    // De HTML van het veld bevat al concept én handtekening.
+    vorm.set("html", `<div>${el.innerHTML}</div>`);
+    vorm.set("signature", "included");
+    for (const bestand of bijlagen) vorm.append("files", bestand);
+    const nu = new Date().toISOString();
+    const verstuurd: MailAssessment = {
+      ...item,
+      sentAt: nu,
+      handledByUser: true,
+      handledAt: nu,
+      needsAttention: false,
+      attentionReason: undefined,
+      draftReply: undefined,
+      preparedAction: undefined,
+    };
     setBezig(true); setFout("");
-    try {
-      const vorm = new FormData();
-      vorm.set("conversationId", item.conversationId);
-      vorm.set("body", tekst);
-      // De HTML van het veld bevat al concept én handtekening.
-      vorm.set("html", `<div>${el.innerHTML}</div>`);
-      vorm.set("signature", "included");
-      for (const bestand of bijlagen) vorm.append("files", bestand);
-      const response = await fetch("/api/agent/send", { method: "POST", body: vorm });
-      const data = (await response.json().catch(() => null)) as { ok?:boolean; error?:string; item?:MailAssessment } | null;
-      if (!response.ok || !data?.ok) throw new Error(data?.error || "Versturen mislukte.");
-      setKlaar(true);
-      sluitAntwoord?.();
-      if (data.item) onUpdate?.(data.item);
-    } catch (e) { setFout(e instanceof Error ? e.message : "Versturen mislukte."); }
-    finally { setBezig(false); }
+    void (async () => {
+      try {
+        const response = await fetch("/api/agent/send", { method: "POST", body: vorm });
+        const data = (await response.json().catch(() => null)) as { ok?:boolean; error?:string } | null;
+        if (!response.ok || !data?.ok) throw new Error(data?.error || "Versturen mislukte.");
+      } catch (e) {
+        onTerug?.(item);
+        const bericht = e instanceof Error ? e.message : "Versturen mislukte.";
+        setFout(bericht);
+        onFout?.(bericht);
+        setBezig(false);
+      }
+    })();
+    sluitAntwoord?.();
+    onVerstuurd?.(verstuurd);
   }
 
   const knoppen = (
@@ -573,7 +595,7 @@ function ConceptVak({item, onUpdate, editor, sluitAntwoord}:{item:MailAssessment
           </div>
           </div>
           <fieldset className="atelier-actions" style={{justifyContent:"center"}}>
-            <button className="primary" onClick={()=>void verstuur()} disabled={bezig}>{bezig ? "Versturen…" : klaar ? "Verstuurd" : "Verstuur"}</button>
+            <button className="primary" onClick={()=>void verstuur()} disabled={bezig}>{bezig ? "Versturen…" : "Verstuur"}</button>
           </fieldset>
           </div>
   );
@@ -613,12 +635,11 @@ function ConceptVak({item, onUpdate, editor, sluitAntwoord}:{item:MailAssessment
               </div>
               <div ref={veld} className="atelier-concept-veld min-w-0 flex-1" contentEditable role="textbox" aria-multiline="true"
                 aria-label="Concept antwoord" suppressContentEditableWarning
-                onInput={(event) => { setKlaar(false); zetAntwoordLeeg(!antwoordTekst(event.currentTarget).trim()); }}/>
+                onInput={(event) => { zetAntwoordLeeg(!antwoordTekst(event.currentTarget).trim()); }}/>
             </div>
           </div>
           {vastOnder ? createPortal(knoppen, vastOnder) : knoppen}
         </div>}
-    {klaar && <p className="atelier-concept-notitie">Verstuurd. De mail gaat naar je verzonden items.</p>}
     {fout && <p role="alert" className="atelier-concept-notitie">{fout}</p>}
   </section>;
 }

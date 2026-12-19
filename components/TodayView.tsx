@@ -189,7 +189,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
     setProgress(inbox.progress);
   }, [inbox.progress]);
 
-  const syncing = progress?.phase === "importing" || progress?.phase === "triaging";
+  const syncing = progress?.phase === "importing" || (progress?.phase === "triaging" && (progress.pending ?? 0) > 0);
   const vooruitblikLaden = inbox.loading || dashboardTaken === null;
   const vooruitblikVerouderd = Boolean(progress?.lastError || syncing ||
     inbox.meta?.lastRunAt && Date.now() - Date.parse(inbox.meta.lastRunAt) > 86400000);
@@ -234,6 +234,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
           }
           const phase = data?.progress?.phase;
           if (phase !== "importing" && phase !== "triaging") break;
+          if (phase === "triaging" && (data?.progress?.pending ?? 0) === 0) break;
           await new Promise((resolve) => setTimeout(resolve, 250));
         } catch {
           if (cancelled) return;

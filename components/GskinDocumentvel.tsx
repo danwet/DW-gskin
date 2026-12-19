@@ -42,7 +42,7 @@ export function GskinMailDocument({ item }: { item: MailAssessment }) {
       inhoud:<DoorstuurMail id={id} onClose={sluitGskinDocumentvel}/>,
     });
   }} actiesDoel={documentvel?.actiesDoel} item={actueel} onUpdate={inbox.updateItem}
-    onRemove={inbox.removeItem} onTerug={inbox.herstelItem} onActie={() => documentvel?.sluit()} />;
+    onRemove={inbox.removeItem} onTerug={inbox.herstelItem} onActie={() => documentvel?.sluit()} onFout={inbox.setNotice} />;
 }
 
 function bronZichtbaar(bron: HTMLElement) {

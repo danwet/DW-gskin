@@ -10,7 +10,7 @@ export function overigeMailgroepen(items: MailAssessment[], elders: readonly Mai
   const betaald = new Set(items.filter(item => item.paidAt || item.invoice?.paymentStatus === "paid_confirmed")
     .map(factuurSleutel).filter(Boolean));
   const groepen = [
-    { titel: "Even bekijken", items: [] as MailAssessment[] },
+    { titel: "Mijn actie nodig", items: [] as MailAssessment[] },
     { titel: "Ter informatie", items: [] as MailAssessment[] },
     { titel: "Nog te beoordelen", items: [] as MailAssessment[] },
   ];

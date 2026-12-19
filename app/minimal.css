@@ -104,7 +104,7 @@ body:has(.gskin-minimal) .gskin2-document-acties :is(button,a,summary) {
 }
 
 
-/* Overig-categorieën (Even bekijken, Ter informatie, …): haarlijn boven én
+/* Overig-categorieën (Mijn actie nodig, Ter informatie, …): haarlijn boven én
    onder de categorieregel. Het laatste item van een categorie krijgt geen
    haarlijn — de volgende categorieregel heeft er zelf een. Alleen het
    allerlaatste item van de lijst houdt er één. */
