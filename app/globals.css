@@ -3963,9 +3963,22 @@ button.menubalk-tab {
   padding:12px 3px;border:0;background:transparent;color:var(--ink);cursor:pointer;overflow-wrap:anywhere;
   font:normal 19px/1.2 Georgia,serif;letter-spacing:-.025em}
 .post-rij::after {content:"";position:absolute;bottom:0;left:0;right:0;border-bottom:1px solid var(--atelier-line)}
+/* Vervang de gedeelde scheidingslijnen door één doorlopende contour. */
+.post-rij[aria-expanded=true]::after,
+.post-rij:has(+ .post-rij[aria-expanded=true])::after,
+.post-groep div:has(+ div > .post-rij[aria-expanded=true]) > .post-rij::after {display:none}
+.post-rij[aria-expanded=true]::before {
+  content:"";position:absolute;inset:0;pointer-events:none;
+  border:1px solid var(--atelier-line);border-left:0;border-radius:inherit
+}
 .post-rij:has(img)::after {right:calc(var(--post-beeld,70px) + 16px)}
 .postvak .post-rij img {width:var(--post-beeld,70px);height:auto;aspect-ratio:4/3;object-fit:cover;border-radius:6px;flex:none}
-.postvak .post-rij[aria-expanded=true] {padding-left:12px;background:color-mix(in srgb,var(--atelier-accent) 7%,transparent);box-shadow:inset 2px 0 var(--atelier-accent)}
+@media (prefers-reduced-motion: no-preference) {
+  .postvak .post-rij {transition:padding-left 180ms ease-out,padding-right 180ms ease-out}
+}
+.postvak .post-rij[aria-expanded=true] {padding-left:12px}
+.postvak .post-rij[aria-expanded=true] {border-radius:0 5px 5px 0;background:color-mix(in srgb,var(--atelier-accent) 7%,transparent);box-shadow:inset 2px 0 var(--atelier-accent)}
+.postvak .post-rij[aria-expanded=true]:has(> .post-bedrag) {padding-right:12px}
 .post-tekst {flex:1;min-width:0;display:grid;gap:5px}
 .post-aantal,.post-rij :is(.post-tekst,.gskin2-nieuwstekst) small {color:var(--atelier-accent);font:650 11px/1.4 system-ui;letter-spacing:normal}
 .post-extra {color:var(--atelier-muted);font:12px/1.5 system-ui;letter-spacing:normal;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
