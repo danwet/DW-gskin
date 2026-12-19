@@ -20,6 +20,10 @@ const CONFIRMATION_LOOSE = /betaling[^\n]{0,40}?(voltooid|ontvangen|verwerkt|ges
 const PAID_TO =
   /(?:betaling aan|betaald aan|payment to|paid to|ontvangen van|verzonden naar|applied to)\s+([A-Z0-9][^\n]{1,70})/i;
 
+/** Een openstaande factuur, herinnering of ontkenning is geen betaalbevestiging. */
+const GEEN_BETALING =
+  /(?:nog\s+)?geen\s+betaling\b|betaling\s+(?:is\s+)?(?:nog\s+)?niet\s+(?:ontvangen|verwerkt|geslaagd|voldaan)|(?:nog\s+)?niet\s+(?:is\s+)?(?:betaald|voldaan)|openstaande\s+factuur|betalingsherinnering|\b(?:aanmaning|herinnering)\b[^\n]{0,40}\b(?:factuur|nota|betaling)\b|incassobureau/i;
+
 /** Strips the noise a receipt puts around the merchant name. */
 function cleanSupplier(value: string): string {
   return value
@@ -38,11 +42,16 @@ function cleanSupplier(value: string): string {
  */
 export function detectPayment(message: InboundMessage): PaymentInfo | null {
   const text = `${message.subject ?? ""}\n${message.snippet ?? ""}\n${message.body ?? ""}`;
+  if (GEEN_BETALING.test(text)) return null;
   if (!CONFIRMATION.test(text) && !CONFIRMATION_LOOSE.test(text)) return null;
 
   const to = PAID_TO.exec(text);
   const supplier = to ? cleanSupplier(to[1]) : "";
   if (!supplier) return null;
+  // "ontvangen van factuurnummer 533630" is een factuurnummer, geen leverancier.
+  if (/^(?:factuur(?:nummer)?|factuurreferentie|invoice(?:\s+(?:number|id|reference))?|referentie|nota(?:nummer)?|rekening(?:nummer)?)\b/i.test(supplier)) {
+    return null;
+  }
 
   // Receipts quote the amount with a symbol or a code, in any order.
   const SYMBOL = /(?:€|eur|\$|usd|£|gbp)\s*(\d{1,3}(?:[.,]\d{3})*[.,]\d{2})|(\d{1,3}(?:[.,]\d{3})*[.,]\d{2})\s*(?:€|eur|\$|usd|£|gbp)/i;

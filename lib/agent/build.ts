@@ -690,7 +690,7 @@ export function buildAssessment(
     shipment: mergeShipment(draft.shipment, detectShipment(latest)),
     // Iets dat gekocht is hoort bij Bestellingen, niet bij de losse berichten.
     purchase: purchaseFromDraft(draft.purchase, counterparty.from || latest.from, invoiceText),
-    payment: paymentFailed || invoice?.paymentRequest ? undefined : detectPayment(latest) ?? undefined,
+    payment: (paymentFailed || invoice?.paymentRequest || (invoice && invoice.paymentStatus !== "paid_confirmed")) ? undefined : detectPayment(latest) ?? undefined,
     // Geen gesprekskopie in de kaart: die werd nergens gelezen en kostte 230 KB
     // in het statusdocument. De berichten staan in dw_gmail_messages.
   };

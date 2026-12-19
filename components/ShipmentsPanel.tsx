@@ -22,6 +22,10 @@ function kortProduct(tekst: string): string {
   return tekst;
 }
 
+function handmatigeFactuurBetaling(item: MailAssessment): boolean {
+  return Boolean(item.invoice && (item.paidAt || item.handledByUser));
+}
+
 function item_archivedToday(supplier: string, items: MailAssessment[], startOfToday: Date): boolean {
   return items.some(
     (item) =>
@@ -92,6 +96,7 @@ export function ShipmentsPanel({
   const startOfPaymentWindow = startOfToday.getTime() - 24 * 60 * 60 * 1000;
   for (const item of items) {
     if (!item.payment) continue;
+    if (handmatigeFactuurBetaling(item)) continue;
     if (Date.parse(item.receivedAt) < startOfPaymentWindow) continue;
     const key = item.payment.supplier.toLowerCase();
     const existing = payments.get(key);
@@ -130,6 +135,7 @@ export function ShipmentsPanel({
   for (const item of items) {
     // Een betaalbevestiging staat al bij "Betaald"; hier zou hij dubbel tellen.
     if (item.payment) continue;
+    if (handmatigeFactuurBetaling(item)) continue;
     // Bestellingen horen bij de dag: ze verdwijnen pas bij de wissel om 05:00,
     // niet zodra de mail gearchiveerd wordt.
     if (Date.parse(item.receivedAt) < startOfToday.getTime()) continue;

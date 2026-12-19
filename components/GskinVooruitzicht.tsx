@@ -556,7 +556,7 @@ function Bewaard({ items }: { items: MailAssessment[] }) {
     }).catch(() => null);
     if (antwoord?.ok) zetMedia(huidig => huidig.filter(m => m.id !== id));
   }
-  const emails = items.filter(i => Boolean(i.savedAt))
+  const emails = items.filter(i => Boolean(i.savedAt) && !i.archivedAt)
     .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
   const groepen = new Map<string, { label: string; emails: MailAssessment[]; media: BewaardMedia[]; tweets: typeof xBookmarks }>();
   const voeg = (sleutel: string, label: string) => {
