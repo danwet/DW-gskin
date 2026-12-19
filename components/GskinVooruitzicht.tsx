@@ -624,7 +624,7 @@ function Bewaard({items}:{items:MailAssessment[]}) {
     tweet.text||"Bericht op X",tweet.author.name+" · @"+tweet.author.username,<XTweetPreview tweet={tweet}/>);
   const jaren = groepeer(posts.filter(p=>p.zoek?.toLowerCase().includes(term)),"jaar");
   return <div className="postvak">
-    <input type="search" className="post-zoek" aria-label="Zoeken in Bewaard" placeholder="Zoeken in Bewaard" value={zoek} onChange={e=>zetZoek(e.target.value)}/>
+    <input type="search" className="post-zoek" aria-label="Zoeken in Bewaard" placeholder="Zoeken" value={zoek} onChange={e=>zetZoek(e.target.value)}/>
     {!jaren.length && <p>{term?"Geen zoekresultaten.":"Nog niets bewaard."}</p>}
     {jaren.map(([jaar,groep],index)=>{
       const open = !!term || (stand[jaar] ?? index===0);

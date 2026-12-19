@@ -45,8 +45,8 @@ export function komendeActies(items:MailAssessment[],nu:Date,verwijderd:Verwijde
     const dag=incasso ?? kalenderdag(f?.dueDate) ??
       (!item.deadlineIsEstimate || f?.paymentRequest ? kalenderdag(item.deadline) : undefined);
     const openInMoet = f && !f.paymentRequest && focusTabFor(item, nu.getTime()) === "urgent";
-    if (!dag || (incasso ? dag<kalenderVandaag : dag<=vandaag && !openInMoet)) return [];
-    const dagen=(Date.parse(dag)-Date.parse(incasso ? kalenderVandaag : vandaag))/dagMs;
+    if (!dag || (dag < kalenderVandaag && (incasso || !openInMoet))) return [];
+    const dagen=(Date.parse(dag)-Date.parse(openInMoet && !incasso ? vandaag : kalenderVandaag))/dagMs;
     if (dagen > horizonDagen) return [];
     let titel=schoneActie(item.nextAction);
     if (item.incasso && f) {

@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { createLibrary, defineComponent, Renderer } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { Bonnetje, Invoice, Payment, invoiceComponents, invoiceDocument } from "./AtelierInvoice";
-import { Mail, call, type InvoicePreview, contentBlocks, contentComponents } from "./AtelierContent";
+import { Mail, MailVoet, call, type InvoicePreview, contentBlocks, contentComponents } from "./AtelierContent";
 import type { MailAssessment } from "@/lib/agent/types";
 
 export type MailPart = { name: string; part: string; messageId?: string; cid?: string; inline: boolean; preview?: "image" | "pdf" | "text" | "docx" | null };
@@ -76,6 +76,7 @@ export function AtelierDetail({item, parts, actions, concept, toonBeelden, docum
     void read().catch(() => {}).finally(() => {if (!controller.signal.aborted) setLoading(false)});
     return () => controller.abort();
   },[id,item.sourceMessageId,item.source,item.bodyHtml,item.body]);
+  const samen = documentvel && !item.invoice;
   const response = useMemo(() => {
     const preview:InvoicePreview = {};
     const blocks = contentBlocks(typeof document === "undefined" ? "" : html, hoofdtekst, cid => {
@@ -85,7 +86,8 @@ export function AtelierDetail({item, parts, actions, concept, toonBeelden, docum
       const file = sleutel && parts.find(p => p.cid?.toLowerCase() === sleutel && (!p.messageId || p.messageId === id));
       return file && partUrl(id,file.part);
     },item.invoice && !item.invoice.paymentRequest ? preview : undefined, toonBeelden, item.footerStart);
-    if (item.invoice) return invoiceDocument(item,blocks,preview).replace("Acties()", geschiedenis.length ? "Gesprek(), Acties()" : "Acties()");
+    if (item.invoice) return invoiceDocument(item,blocks,preview).replace("Acties()",
+      (geschiedenis.length ? "Gesprek(), " : "") + (concept && documentvel ? "Concept(), " : "") + "Acties()");
     if (!blocks.length) {
       blocks.push(call("Alinea",loading ? "Bericht laden…" : "Berichtinhoud niet beschikbaar."));
       if (!loading && item.mailbox === "gmail") {
@@ -96,11 +98,13 @@ export function AtelierDetail({item, parts, actions, concept, toonBeelden, docum
     const kind = item.category === "newsletter" || item.unsubscribe ? "Nieuwsbrief" : "E-mail";
     return "root = Bericht([Mail(" + [kind,item.from,item.shortSubject || item.subject,item.receivedAt || ""].map(v=>JSON.stringify(v)).join(", ")
       + ", Inhoud([" + blocks.join(", ") + "])), " + (geschiedenis.length ? "Gesprek(), " : "")
-      + (concept ? "Concept(), " : "") + "Acties()])";
-  },[hoofdtekst,html,id,item,loading,parts,concept,toonBeelden,geschiedenis.length]);
+      + (concept && !samen ? "Concept(), " : "") + "Acties()])";
+  },[hoofdtekst,html,id,item,loading,parts,concept,samen,documentvel,toonBeelden,geschiedenis.length]);
   return <Slots.Provider value={actions}><ConceptSlot.Provider value={concept}><GesprekSlot.Provider value={voorgeschiedenis}>
+    <MailVoet.Provider value={samen ? concept ?? null : undefined}>
     <Renderer library={library} response={response} isStreaming={false}>
       {documentvel ? <Renderer.Content className="gskin2-document-opmaak" /> : undefined}
     </Renderer>
+    </MailVoet.Provider>
   </GesprekSlot.Provider></ConceptSlot.Provider></Slots.Provider>;
 }

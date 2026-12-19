@@ -385,7 +385,7 @@ async function fetchAttachmentData(accessToken: string, messageId: string, attac
   return data?.data ? decodeBody(data.data) : "";
 }
 
-export async function fetchGmailMessage(accessToken: string, id: string): Promise<InboundMessage | null> {
+async function leesGmailBron(accessToken: string, id: string) {
   const response = await fetch(`${GMAIL_API}/messages/${id}?format=full`, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
@@ -406,6 +406,33 @@ export async function fetchGmailMessage(accessToken: string, id: string): Promis
   }
   if (!mapped) return null;
 
+  return { mapped, raw };
+}
+
+// Gebruik de originele berichttekst, zonder de voor triage uitgelezen bijlagen.
+export async function doorstuurBron(accessToken: string, id: string) {
+  const bron = await leesGmailBron(accessToken, id);
+  if (!bron?.mapped.body?.trim()) return null;
+  const payload = (bron.raw as {payload:unknown}).payload;
+  const kop = (naam:string) => headerValue(payload,naam);
+  return {
+    onderwerp: bron.mapped.subject,
+    regels: [
+      "---------- Doorgestuurd bericht ----------",
+      "Van: " + kop("From"),
+      "Datum: " + (kop("Date") || bron.mapped.receivedAt),
+      "Onderwerp: " + bron.mapped.subject,
+      kop("To") && "Aan: " + kop("To"),
+      kop("Cc") && "Cc: " + kop("Cc"),
+    ].filter(Boolean),
+    tekst: bron.mapped.body,
+  };
+}
+
+export async function fetchGmailMessage(accessToken: string, id: string): Promise<InboundMessage | null> {
+  const bron = await leesGmailBron(accessToken, id);
+  if (!bron) return null;
+  const { mapped, raw } = bron;
   // Bijlagen horen bij de beoordeling: de agent moet ook de inhoud van een
   // pdf of tekstbestand kunnen lezen, niet alleen de mailtekst. Elke bijlage
   // wordt apart gemarkeerd; een mislukte download kost nooit het bericht.

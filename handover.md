@@ -2,15 +2,33 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## Status nu
+
+- Laatste push: `46a2524` (Postvak-selectierand/binnenmarges). Daarna is gewerkt aan antwoord/concept, compose/doorsturen, YouTube, Sonos en bestellingen; die wijzigingen staan nog **uncommitted** in de working tree (12 bestanden) en zijn nog niet gebouwd/gepusht.
+- Dev-server draait op `http://localhost:3000`. Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
+- `npx tsc --noEmit` was groen na de laatste codewijzigingen.
+
 ## Postvak op desktop
 
 - De wijzigingen op basis van `Gskin-Postvak-v2.html` staan in `components/GskinVooruitzicht.tsx`, `NieuwsKop.tsx`, `GskinDocumentvel.tsx` en `app/globals.css`. De laatste instructies hieronder gaan voor op de HTML.
 - Persoonlijk groepeert op verzenddag met ontvangstdatum als terugval. Overig behoudt de bestaande classificatie. Bewaard zoekt door alle ingeladen jaren van mail, media en X en herstelt de uitklapstand bij wissen.
 - Vlakke rijen zonder hovereffect of chevron. Selectie heeft links 12 px binnenmarge. Het bestaande documentvel ligt boven de post-its, zonder sluitkruisje. Escape en opnieuw klikken op de rij sluiten het vel.
+- Klikken **buiten** de OpenUI-preview sluit hem en wordt verder tegengehouden (`preventDefault`/`stopPropagation`), zodat de onderliggende kaart/knop niets doet. Klikken binnen de preview sluiten hem niet meer.
+- Bewaard filtert gearchiveerde items eruit (`savedAt && !archivedAt`).
 - Onder € blijft Zorg binnen de kolom bij verkleinen. Alleen het actieve totaal staat rechts naast Totaal, met erboven de telling in afzenderstijl. Alleen openstaande declaraties tellen mee, apart per valuta. Bonnetjes zijn uitgaven, de overige items zorgfacturen.
 - Groepeer op handledAt, daarna payment.paidAt, paidAt of bondatum. Dit is een weergaveregel en verandert geen betaalstatus.
 - Geïsoleerde Chrome-test met fictieve data voor archiefzoeken, focusherstel, openen en sluiten, gesimuleerde hover en de oorspronkelijke subtotalen. Na de laatste wijzigingen nog met echte gegevens controleren, vooral € bij smalle vensters en de telling per subtab. De definitieve versie heeft geen sluitkruisje meer.
-- Mac bouwen en installeren met `npm run desktop:build`. Na installatie eventueel de draaiende app herstarten via `/Applications/Gskin.app`.
+
+## Antwoord, concept, doorsturen en nieuwe e-mail (uncommitted)
+
+- Antwoord/concept in OpenUI zit via `MailVoet` in `.gskin2-mail-scroll` onder de e-mail. Het antwoordvak heeft geen eigen vaste hoogte; e-mail + antwoord scrollen samen in het venster.
+- Antwoordvak: witte achtergrond, geen blauw focuskader of grijze rand om `.atelier-concept-veld`, en een horizontale lijn tussen e-mail en antwoordvak. Openen/sluiten animeert 220ms (`antwoord-omhoog`/`antwoord-omlaag`); tijdens de animatie geen `pointer-events:none` meer (anders sloot een klik op × het hele OpenUI).
+- De AI-knop in het antwoordvak is sticky op de hoogte van de eerste regel van het typeveld. Hij corrigeert alleen de zelfgetypte antwoordtekst; handtekening en doorgestuurd blok worden niet naar `/api/agent/spell` gestuurd en blijven als bestaande DOM-nodes staan.
+- Sleepvak + Verstuur zitten samen in het sticky onderblok onderin het antwoordvak. Het sleepvak heeft een lijn erboven en 12px marge boven/onder; Verstuur heeft 16px marge boven en 24px eronder, gelijk aan de standaard OpenUI-actieknoppen.
+- Compose new email en Doorsturen gebruiken dezelfde OpenUI-layout (`.gskin2-openui-compose`): vaste kop (Aan/CC/BCC/Onderwerp), scrollend bericht met vaste AI-knop, vast attachmentvlak onderin en `Versturen` via portal in `.gskin2-documentvel-acties` buiten de omlijnde `.atelier-mail`-kaart. De onderbalk gebruikt de standaard OpenUI-marges (16px boven, 24px onder, 35px zijmarge).
+- Doorsturen gebruikt eerst de opgeslagen berichttekst/headers (`storedMessageForward` in `lib/gmail/store.ts`) en valt alleen terug op de Gmail-API (`doorstuurBron` in `lib/gmail/fetch.ts`). Onderwerp wordt `Fwd: ...`; handtekening staat boven het doorgestuurde blok (`Van/Datum/Onderwerp` + tekst).
+- AI-correctie in compose/doorsturen: `[data-handtekening]` en `[data-doorgestuurd]` worden uit de tekst voor de AI gefilterd en daarna onaangeroerd teruggezet; de AI-knop is uitgeschakeld zolang er geen eigen antwoordtekst is getypt.
+- Alle sleepvakken zeggen nu “Sleep bestanden hierheen, maximaal 25MB” (`NewMailSheet.tsx`, `AtelierList.tsx`, `InboxGrid.tsx`).
 
 ## Bestaande infrastructuur
 
@@ -42,9 +60,13 @@
 - **X-video pop-out**: knop onder elke speelbare X-video, zowel op kaarten als in de OpenUI-preview. Mac-app: eigen Tauri-venster `x-video-popout` via `POST /native/x-video-popout` (randloos, always-on-top, beeldverhouding vergrendeld op breedte/hoogte van de video, sleepgreep bovenin, sluitknop, native videobediening). Popout-pagina is `app/api/x/video-popout/route.ts`, geladen via `/start/{nonce}?next=/api/x/video-popout?...` op `localhost`. Status/toggle via `/native/x-video-status` en `/native/x-video-bediening`. Browser: Picture-in-Picture waar beschikbaar, anders popupvenster.
 - **Media-icoon naast Nieuws** verschijnt zolang een X-video actief is (ook in popout) en togglet play/pause met dezelfde iconen/werking als de Media-knop naast Media. Status in `lib/x-video-status.ts`.
 - **YouTube-popout** draait bewust op `http://localhost:<port>`, niet op `127.0.0.1`: YouTube's JS API/embed weigert een IP-origin. De hoofdapp blijft op `127.0.0.1` (localStorage blijft behouden). Popout: randloos/transparant/16:9, eigen controls, CC-knop links naast volume (standaard uit, via `loadModule/unloadModule('captions')`), controls verbergen na ~2,8 s en direct bij muis verlaten, terug bij muisbeweging; pauzeren houdt ze zichtbaar. Voortgang en speelstatus gaan via `/native/youtube-voortgang` en `/native/youtube-spelerstatus` naar de hoofdapp; de Media-knop naast Media bedient de popout via `/native/youtube-popout/bediening`.
-- **DM**: lijst toont gebruikers/gesprekspartners (avatar, naam, @username, tijd) met rode stip bij ongelezen; klik opent het gesprek in de OpenUI-preview. Onderaan de preview staat een composer: Enter verstuurt, Shift+Enter nieuwe regel, max. 10.000 tekens, één bijlage (afbeelding/GIF/video; afbeeldingen worden client-side verkleind; limiet ±2,5 MB). Verzenden gaat via `POST /api/x/dm/[id]/messages` → Socialit `/x/dm-events` met idempotency key; daarna worden de DM-caches bijgewerkt. Openen markeert het gesprek lokaal als gelezen (`gelezenOp` in de provider).
+- **YouTube-lijst**: de standaardlijst gebruikt eerst opgeslagen abonnementen (24u cache in `dw_user_state`, key `youtube-abonnementen:<user>`), daarna RSS-feeds en fallback-kopieën; bij API-fout vallen video's terug op RSS-metadata (`lib/youtube.ts`) en de laatst geladen lijst (`youtube-standaard:<user>`). De client stuurt kanaal-ID's uit de bestaande lijst mee als `kanalen`-fallback. Werkt daardoor ook zonder leesbaar/werkend token; bij een onleesbaar token volgt “Koppel YouTube opnieuw via Account.”.
+- **YouTube-markering**: de laatst bekeken video heeft altijd een rood play-pijltje (ook na volledig bekijken). `MediaLijst` zet direct een lokaal voorlopig kijkmoment zodra een nieuwe video actief wordt (`spelendId`), zodat na auto-next de rode markering meteen naar de nieuwe video springt.
+- **Sonos mute**: klikken op mute zet de slider op 0% en onthoudt het gekozen volume; unmute zet de slider terug en stuurt ook het Sonos-volume terug. De slider is uitgeschakeld zolang gedempt.
+- **Up to date/betalingen**: `detectPayment` weigert openstaande facturen, herinneringen, “geen betaling ontvangen” en factuurnummers als leverancier; `build.ts` zet geen `payment` bij niet-bevestigde facturen. `ShipmentsPanel` verbergt handmatig betaalde facturen (`invoice && (paidAt || handledByUser)`) altijd uit Up to date. Vastgelegd in `lib/werkafspraken-standaard.ts`.
+- **Agenda/tijdlijn**: “MORGEN” in de rechterrail klapt de agenda- en todo-items eronder in/uit (standaard open, pijltje ^/v); “Nog te doen”/“Up to date” schuiven mee. Tijdlijnlijn in `KomendeActies` hermeet bij wijzigingen in de rechterkolom en fontladen. De rode tijdlijnlijn volgt de onderkant van het laatste Up to date-item.
 - **Sonos**: robuustere client (User-Agent, retries op 429/5xx, lege POST-body, foutlogging). Sonos-tokens/group in Supabase; lokale env heeft geen Sonos-secrets.
-- **Incasso/facturen**: classifier houdt facturen/maandfacturen als factuur (`action_needed`), ook bij "wordt automatisch geïncasseerd"; alleen zuivere incasso-opdrachten/meldingen zijn incasso. Bestaande Shave-factuurkaart wordt bij laden hersteld.
+- **Incasso/facturen**: classifier houdt facturen/maandfacturen als factuur (`action_needed`), ook bij “wordt automatisch geïncasseerd”; alleen zuivere incasso-opdrachten/meldingen zijn incasso. Bestaande Shave-factuurkaart wordt bij laden hersteld.
 - **Mail/Nieuws**: RSS is volledig verwijderd; Nieuws gebruikt persoonlijke nieuwsbrieven/info-mails en X. `netteTitel` wordt gebruikt voor mail-/artikeltitels en video's.
 
 ## X/Socialit-koppeling en kosten
@@ -55,13 +77,15 @@
 
 ## Nog niet bevestigd / open punten
 
+- **Uncommitted werk**: antwoord/concept-layout, compose/doorsturen, YouTube-fallback, Sonos-mute en bestellingen zijn nog niet gebouwd/gepusht. Vercel en de Mac-app draaien dus nog oudere code.
 - **DM-verzenden is niet live getest** (geen echte DM verstuurd). De request/response-vorm is tegen de OpenAPI-schema's en met mocks getest; `x/dm-events` POST is de verzendroute.
 - **DM-bijlagen** (image/GIF/video) zijn niet live getest en vereisen eerst `media.write` op de X-koppeling; de `media`-waarde wordt als data-URL naar `/x/dm-events` gestuurd; het exacte verwachte formaat van Socialit is niet bevestigd.
 - **X-video pop-out** in de Mac-app is gebouwd (`115a5c3`), maar niet in de draaiende Mac-app bevestigd; de popout-pagina, CSP en Rust-compilatie zijn gecontroleerd. Browser-PiP-pad is niet in Safari getest.
 - **YouTube-popout** is in eerdere rondes in headless Chrome en de Mac-app getest; de laatste media-knop/CC-wijzigingen zijn niet integraal opnieuw in de Mac-app bevestigd. YouTube `eval`-bridge werkt via dezelfde routes als de eerdere progressiestatus; als iets niet reageert, controleer `/native/youtube-spelerstatus`, `/native/youtube-voortgang` en de popout-origin (`localhost`).
+- **Antwoord/concept en compose/doorsturen**: layout en AI-gedrag zijn in de dev-server getest; nog niet in de Mac-app/productie na build bevestigd. `NewMailSheet` heeft twee paden: ingebed in OpenUI (`gskin2-openui-compose`, vaste layout, portal-footer) en de Modal-fallback (`inhoudVast` in `components/kit/modal.tsx`).
 - `npm run agent:verify` faalt op een bestaande, ongerelateerde fixture (`verify-agent.mjs` verwacht `premie` in de dagbriefing); niet veroorzaakt door de X-wijzigingen.
-- `npx tsc --noEmit`, `npm run x:verify` en `cargo check --manifest-path src-tauri/Cargo.toml --target aarch64-apple-darwin` slagen op `115a5c3`.
-- Laatste push (`115a5c3`) is niet gecontroleerd op Vercel-deploy; backendroutes werken pas na deploy. De Mac-app gebruikt de backend via proxy.
+- `npx tsc --noEmit` is groen op de huidige working tree. `npm run x:verify` en `cargo check --manifest-path src-tauri/Cargo.toml --target aarch64-apple-darwin` zijn niet opnieuw na de laatste uncommitted wijzigingen gedraaid.
+- Laatste push (`46a2524`) is niet gecontroleerd op Vercel-deploy; backendroutes werken pas na deploy. De Mac-app gebruikt de backend via proxy.
 
 ## Belangrijkste bestanden
 
@@ -74,11 +98,11 @@
 | Schrijfregel | `lib/schrijfregel.ts` (`netteTitel`, `netteTweet`) |
 | YouTube | `components/YouTube.tsx`, `app/api/youtube/player/route.ts`, `components/MediaLijst.tsx`, `lib/youtube.ts`, `lib/youtube-leren.ts`, `app/api/youtube/route.ts`, `app/api/youtube/kijkgedrag/route.ts`, `lib/video-status.ts` |
 | Mac/Tauri | `src-tauri/src/main.rs` (lokale proxy, popouts, 15-min taak, native routes), `src-tauri/src/vensterknoppen.m` (vensterknoppen + `gskin_vergrendel_verhouding`), `src-tauri/src/beeld_in_beeld.m`, `src-tauri/build.rs`, `desktop/main.tsx` (zet `data-gskin-desktop`) |
-| Gskin-context | `components/GskinVooruitzicht.tsx` (contexttabs, subtabs, dots, popout-status/toggle, DM-provider), `components/AppProvider.tsx`, `components/TodayView.tsx`, `components/MediaLijst.tsx` |
-| OpenUI/documentvel | `components/GskinDocumentvel.tsx` (escape/klik-in-preview uitzonderingen voor `[data-gskin-lokaal-popup]`) |
+| Gskin-context/Postvak | `components/GskinVooruitzicht.tsx` (contexttabs, subtabs, dots, popout-status/toggle, DM-provider, Bewaard), `components/NieuwsKop.tsx`, `components/AppProvider.tsx`, `components/TodayView.tsx`, `components/MediaLijst.tsx`, `components/InboxGrid.tsx` |
+| OpenUI/documentvel | `components/GskinDocumentvel.tsx` (buitenklik sluit preview), `components/AtelierList.tsx` (ConceptVak, postvak, acties), `components/AtelierContent.tsx` (`MailVoet`), `components/AtelierDetail.tsx`, `components/NewMailSheet.tsx` (compose/doorsturen), `components/kit/modal.tsx` (`inhoudVast`), `app/api/inbox/preview/route.ts`, `lib/gmail/store.ts` (`storedMessageForward`), `lib/gmail/fetch.ts` (`doorstuurBron`) |
 | Sonos | `lib/sonos.ts`, `components/Sonos.tsx`, `app/api/sonos/route.ts` |
-| Incasso | `lib/agent/incasso.ts`, `lib/agent/classify.ts`, `lib/agent/build.ts`, `lib/agent/types.ts` |
-| Overig | `app/globals.css` (o.a. `.gskin-x-*`, `.gskin2-speler-*`, popouts), `scripts/verify-x.mjs` |
+| Incasso/bestellingen | `lib/agent/incasso.ts`, `lib/agent/payment.ts`, `lib/agent/classify.ts`, `lib/agent/build.ts`, `lib/agent/types.ts`, `components/ShipmentsPanel.tsx` |
+| Overig | `app/globals.css` (o.a. `.gskin-x-*`, `.gskin2-speler-*`, `.gskin2-compose-*`, `.gskin2-openui-compose`, `.atelier-concept-*`, popouts), `scripts/verify-x.mjs`, `lib/werkafspraken-standaard.ts` |
 
 ## Verificatie
 
@@ -94,3 +118,4 @@ npm run desktop:build   # alleen op expliciet verzoek van Daniel
 - `npm run agent:verify` heeft een bekende, ongerelateerde `premie`-assertie.
 - Geen audio in headless tests.
 - Voor live X-tests: gebruik de bestaande Socialit-credits spaarzaam en test geen echte DM-verzending zonder opdracht.
+- Headless Chrome-tests voor antwoord/concept, compose/doorsturen en Postvak gebruikten een eigen `--user-data-dir` en `--mute-audio`; controleer visuele details altijd in de dev-server of na expliciete build in de Mac-app.

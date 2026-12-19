@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { defineComponent } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { sanitizeEmailHtml } from "@/lib/gmail/html";
@@ -129,6 +129,13 @@ function datumTijd(iso?: string): string {
   const tijd = datum.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" }).replace(":", ".");
   return `${dag}, ${tijd} uur`;
 }
+export const MailVoet = createContext<ReactNode>(undefined);
+function MailInhoud({children}:{children:ReactNode}) {
+  const voet = useContext(MailVoet);
+  if (voet === undefined) return <>{children}</>;
+  return <div className="gskin2-mail-scroll">{children}{voet}</div>;
+}
+
 export const Mail = defineComponent({name:"Mail",description:"E-mail of nieuwsbrief",props:z.object({kind:z.string(),from:z.string(),subject:z.string(),date:z.string().optional(),content:Content.ref}),
   component:({props,renderNode})=><section className="atelier-mail gskin2-mailpapier">
     <header>
@@ -139,7 +146,7 @@ export const Mail = defineComponent({name:"Mail",description:"E-mail of nieuwsbr
         </div>
         <h3>{zonderEmoji(normaliseerLetters(props.subject))}</h3>
       </div>
-    </header>{renderNode(props.content)}</section>});
+    </header><MailInhoud>{renderNode(props.content)}</MailInhoud></section>});
 export const contentComponents=[Text,Heading,Link,Image,Table,Tegels,Html,Stuk,Regel,Content,Mail];
 
 export function call(name:string,...values:unknown[]) {

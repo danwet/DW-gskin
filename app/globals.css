@@ -2205,9 +2205,6 @@ button.menubalk-tab {
 .atelier-actions>* {align-self:center}
 .atelier-actions .atelier-bijlagen-fout {flex:1 0 100%;order:10;width:100%;margin:2px 0 0;text-align:center;font-size:12px;line-height:1.35;color:var(--atelier-muted)}
 .atelier-actions .atelier-acties-rechts {display:inline-flex;align-items:center;gap:6px;margin-left:auto;flex:none}
-.atelier-actions .atelier-acties-midden {display:inline-flex;align-items:center;justify-content:center;margin-left:auto;margin-right:auto;flex:none}
-.atelier-actions .atelier-acties-midden + .atelier-acties-rechts {margin-left:0}
-.atelier-actions .atelier-acties-midden .gskin2-bron {margin:0;padding:0;min-height:0;border:0;border-radius:0;background:transparent;color:var(--atelier-accent);text-decoration:underline}
 .atelier-bijlage-dialoog {
   width:min(940px,92vw);max-height:88dvh;margin:auto;padding:0;overflow:auto;
   overscroll-behavior:contain;color:var(--ink);background:var(--atelier-paper);
@@ -2283,8 +2280,12 @@ button.menubalk-tab {
 .atelier-detail .atelier-mail:has(+ .atelier-concept) {border-bottom-left-radius:0;border-bottom-right-radius:0;box-shadow:none}
 .atelier-detail .atelier-mail + .atelier-concept {border-top:0;border-top-left-radius:0;border-top-right-radius:0}
 .atelier-concept small {display:block;margin-bottom:8px;color:var(--atelier-muted);font-size:11px;font-weight:650;letter-spacing:.14em;text-transform:uppercase}
-.atelier-concept-veld {min-height:90px;padding:10px 12px;border:1px solid var(--atelier-line);border-radius:8px;background:#fff;color:#292b40;white-space:normal;overflow-wrap:normal;overflow-x:auto;outline:none;font-family:Helvetica,Arial,sans-serif!important;font-size:14px!important;line-height:1.55!important}
-.atelier-concept-veld:focus {outline:2px solid var(--atelier-accent);outline-offset:1px}
+.atelier-concept-veld {min-height:90px;padding:6px 44px 6px 0;border:0;border-radius:0;background:#fff;color:#292b40;white-space:normal;overflow-wrap:normal;overflow-x:auto;outline:none;font-family:Helvetica,Arial,sans-serif!important;font-size:14px!important;line-height:1.55!important}
+.atelier-concept-veld:focus {outline:none}
+.atelier-concept > .atelier-concept-kop {position:static;padding:0;margin:0 0 8px;background:transparent}
+.atelier-concept-editor {position:relative}
+.atelier-concept-acties {position:sticky;top:0;z-index:5;height:0;display:flex;justify-content:flex-end;pointer-events:none}
+.atelier-concept-ai {pointer-events:auto;margin-top:6px}
 /* E-mail is altijd een wit vel papier: preview, concept en opstellen blijven
    in light mode, ook als de app dark is. */
 .gskin2-mailpapier {
@@ -2921,6 +2922,21 @@ button.menubalk-tab {
 .gskin2-documentvel-inhoud > .plan-form > .plan-slide {flex:1 1 auto;min-height:0}
 .gskin2-documentvel .plan-slide .plan-track {height:100%}
 .gskin2-documentvel .plan-pane > .plan-form {height:100%}
+/* Nieuwe mail en doorsturen: vaste kop, scrollend bericht en sleepvak onderin. */
+.gskin2-compose-formulier {flex:1 1 auto;min-height:0;overflow:hidden}
+.gskin2-compose-kop {flex:none;position:relative;z-index:2;background:#fff}
+.gskin2-compose-body {position:relative;flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:0;overflow:hidden}
+.gskin2-compose-scroll {flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:10px}
+.gskin2-compose-bijlagen {flex:none;padding:12px 0;border-top:1px solid var(--line);background:#fff}
+.gskin2-compose-formulier .gskin2-compose-scroll > .veld-underline {border-bottom:0}
+.gskin2-compose-ai {position:absolute;top:8px;right:0;z-index:3}
+/* Doorsturen en nieuwe mail in het OpenUI-kader: de kaart vult het vaste kader. */
+.gskin2-documentvel-inhoud:has(.gskin2-openui-compose) {overflow:hidden;padding-bottom:0}
+.gskin2-documentvel .gskin2-document-formulier:has(.gskin2-openui-compose) {flex:1 1 auto;min-height:0;overflow:hidden;padding-bottom:0}
+.gskin2-document-formulier > .gskin2-openui-compose {flex:1 1 auto;min-height:0;overflow:hidden;padding-bottom:0}
+.gskin2-openui-compose > .plan-form-velden {display:flex;flex-direction:column;overflow:hidden}
+.gskin2-openui-compose .gskin2-mailpapier {flex:1 1 auto;min-height:0;overflow:hidden;padding-bottom:0}
+.gskin2-documentvel .gskin2-documentvel-acties:has(> .gskin2-compose-voet) {min-height:0;padding:16px 35px 24px}
 .gskin2-documentvel .atelier-detail {padding:0;border:0}
 .gskin2-documentvel :is(.atelier-invoice,.atelier-mail) {margin-top:0;padding:clamp(12px,5cqi,28px)}
 /* De preview vult het OpenUI-venster tot de normale venstermarge; geen extra
@@ -2937,6 +2953,50 @@ button.menubalk-tab {
 }
 .gskin2-documentvel:has(.gskin2-document-formulier) .gskin2-documentvel-acties {padding-inline:35px}
 .gskin2-documentvel-acties:empty {display:none}
+.gskin2-documentvel-acties:has(.atelier-actions) {padding-top:16px}
+.gskin2-documentvel .atelier-detail > .atelier-mail:has(> .gskin2-mail-scroll) {
+  --mail-inzet:clamp(12px,5cqi,28px);
+  padding-bottom:0;
+}
+.gskin2-mail-scroll {
+  position:relative;flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;
+  margin-inline:calc(-1 * var(--mail-inzet));border-radius:0 0 11px 11px;
+}
+.gskin2-mail-scroll > .atelier-content {padding-inline:var(--mail-inzet)}
+.gskin2-documentvel .atelier-concept.gskin2-mailpapier {background:var(--paper);border-top-left-radius:0;border-top-right-radius:0}
+.gskin2-mail-scroll > .atelier-concept {
+  display:block;height:auto;max-height:none;overflow:visible;
+  border:0;border-top:1px solid var(--atelier-line);box-shadow:none;padding-inline:var(--mail-inzet);border-radius:0;
+}
+.atelier-concept-body {display:flex;flex-direction:column;gap:10px;min-height:0}
+.atelier-concept-onder {display:flex;flex-direction:column;gap:0;flex:none;background:#fff}
+.atelier-concept-onder > .atelier-actions {margin-top:4px;margin-bottom:6px}
+.atelier-concept-scroll {display:block}
+.atelier-concept-bijlagen {flex:none;padding:12px 0;border-top:1px solid var(--atelier-line);background:#fff}
+.gskin2-mail-scroll > .atelier-concept .atelier-concept-onder {position:sticky;bottom:0;z-index:5}
+.gskin2-mail-scroll {
+  --antwoord-ruimte:1rem;
+  margin-block:var(--antwoord-ruimte);
+}
+.gskin2-mail-scroll:has(> .atelier-concept) {margin-bottom:0}
+.gskin2-mail-scroll > .atelier-content {padding-block:2px}
+.gskin2-mail-scroll > .atelier-concept[data-antwoord=true] {padding-bottom:0}
+.gskin2-mail-scroll > .atelier-concept[data-antwoord=true] .atelier-concept-body {gap:0}
+.gskin2-mail-scroll > .atelier-concept[data-antwoord=true] .atelier-concept-onder {
+  padding-block:var(--antwoord-ruimte) 18px;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .atelier-concept.is-openend {box-sizing:border-box;overflow:hidden;animation:antwoord-omhoog 220ms cubic-bezier(.4,0,.2,1)}
+  .atelier-concept.is-sluitend {box-sizing:border-box;overflow:hidden;animation:antwoord-omlaag 220ms cubic-bezier(.4,0,.2,1) forwards}
+}
+@keyframes antwoord-omhoog {
+  from {height:0;padding-top:0;padding-bottom:0;opacity:0;transform:translateY(18px)}
+  to {height:var(--concept-hoogte);padding-top:var(--concept-pad-top,18px);padding-bottom:var(--concept-pad-bottom,18px);opacity:1;transform:translateY(0)}
+}
+@keyframes antwoord-omlaag {
+  from {height:var(--concept-hoogte);padding-top:var(--concept-pad-top,18px);padding-bottom:var(--concept-pad-bottom,18px);opacity:1;transform:translateY(0)}
+  to {height:0;padding-top:0;padding-bottom:0;opacity:0;transform:translateY(18px)}
+}
 .gskin2-documentvel .gskin2-document-acties {width:100%;margin:0;padding:0}
 .gskin2-documentvel .gskin2-document-acties .atelier-actions {width:100%;max-width:none;margin:0}
 .gskin2-documentvel .atelier-content :is(th,td) {color:inherit}
@@ -3983,8 +4043,9 @@ button.menubalk-tab {
 .post-aantal,.post-rij :is(.post-tekst,.gskin2-nieuwstekst) small {color:var(--atelier-accent);font:650 11px/1.4 system-ui;letter-spacing:normal}
 .post-extra {color:var(--atelier-muted);font:12px/1.5 system-ui;letter-spacing:normal;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
 .post-bedrag {text-align:right;color:var(--atelier-accent);font-variant-numeric:tabular-nums;white-space:nowrap}
-.post-zoek {width:100%;padding:8px 10px;border:1px solid var(--atelier-line);border-radius:5px;background:transparent;color:inherit}
+.post-zoek {width:100%;padding:8px 10px;border:1px solid var(--atelier-line);border-radius:8px;background:transparent;color:inherit}
 .post-jaar {margin-top:13px;border-top:1px solid var(--atelier-line)}
+.post-zoek + .post-jaar {border-top:0}
 .post-jaar h2 button {width:100%;display:grid;grid-template-columns:minmax(56px,auto) 1fr auto;align-items:baseline;text-align:left;padding:12px 0;color:var(--atelier-accent);font:22px Georgia,serif;cursor:pointer}
 .post-jaar h2 button:disabled {opacity:1;cursor:default}
 .post-jaar small {padding-left:4px;color:var(--atelier-muted);font:12px system-ui}

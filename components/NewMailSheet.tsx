@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Modal } from "@/components/kit/modal";
 import { haalHandtekening, handtekeningUitCache } from "@/lib/handtekening";
 import { useApp } from "./AppProvider";
@@ -13,13 +14,32 @@ const VELD =
  * bestaand gesprek. Met de handtekening uit Instellingen, die je hier ook kunt
  * aanpassen voordat je verstuurt.
  */
-export function NewMailSheet({ open, onClose, embedded = false }: { open: boolean; onClose: () => void; embedded?: boolean }) {
+type Doorgestuurd = { onderwerp:string; regels:string[]; tekst:string };
+
+export function DoorstuurMail({id,onClose}:{id:string;onClose:()=>void}) {
+  const [bron,zetBron] = useState<Doorgestuurd>();
+  const [fout,zetFout] = useState(false);
+  useEffect(()=>{
+    const c = new AbortController();
+    fetch("/api/inbox/preview?doorsturen=1&id="+encodeURIComponent(id),{signal:c.signal})
+      .then(async r=>{
+        if (!r.ok) throw new Error();
+        const data = await r.json();
+        if (!c.signal.aborted) zetBron(data);
+      }).catch(()=>{if (!c.signal.aborted) zetFout(true);});
+    return ()=>c.abort();
+  },[id]);
+  if (!bron) return <p className="p-5" role="status">{fout?"De oorspronkelijke e-mail kon niet worden opgehaald.":"E-mail ophalen…"}</p>;
+  return <NewMailSheet embedded open onClose={onClose} doorsturen={bron}/>;
+}
+
+export function NewMailSheet({ open, onClose, embedded = false, doorsturen }: { doorsturen?:Doorgestuurd; open: boolean; onClose: () => void; embedded?: boolean }) {
   // Via de modal zelf, zodat ook "Verzenden" de sluitanimatie laat zien.
   const sluitRef = useRef<(() => void) | null>(null);
   const [aan, setAan] = useState("");
   const [cc, setCc] = useState("");
   const [bcc, setBcc] = useState("");
-  const [onderwerp, setOnderwerp] = useState("");
+  const [onderwerp, setOnderwerp] = useState(doorsturen ? "Fwd: " + doorsturen.onderwerp : "");
   const [toonCc, setToonCc] = useState(false);
   const [tekst, setTekst] = useState("");
   const [bijlagen, setBijlagen] = useState<File[]>([]);
@@ -31,7 +51,15 @@ export function NewMailSheet({ open, onClose, embedded = false }: { open: boolea
   const veld = useRef<HTMLDivElement>(null);
   const [handtekeningKlaar, setHandtekeningKlaar] = useState(false);
   const [spellBezig, setSpellBezig] = useState(false);
+  const [actiesDoel, zetActiesDoel] = useState<HTMLElement | null>(null);
   const { settings, account } = useApp();
+  useLayoutEffect(() => {
+    if (!embedded) {
+      zetActiesDoel(null);
+      return;
+    }
+    zetActiesDoel(document.querySelector<HTMLElement>(".gskin2-documentvel-acties"));
+  }, [embedded]);
 
   // Bij openen de handtekening voor het nieuwe bericht ophalen.
   useEffect(() => {
@@ -68,6 +96,16 @@ export function NewMailSheet({ open, onClose, embedded = false }: { open: boolea
       element.insertAdjacentHTML("beforeend",
         `<div class="handtekening" data-handtekening="1" style="margin-top:16px">${beginHandtekening}</div>`);
     }
+    if (doorsturen) {
+      const blok = document.createElement("div");
+      blok.dataset.doorgestuurd = "1";
+      blok.style.marginTop = "24px";
+      const kop = document.createElement("strong");
+      for (const regel of doorsturen.regels) kop.append(regel,document.createElement("br"));
+      blok.append(kop,document.createElement("br"));
+      for (const regel of doorsturen.tekst.split(/\r?\n/)) blok.append(regel,document.createElement("br"));
+      element.append(blok);
+    }
     if (!leeg || !eerste) return;
 
     element.focus();
@@ -77,22 +115,23 @@ export function NewMailSheet({ open, onClose, embedded = false }: { open: boolea
     const selectie = window.getSelection();
     selectie?.removeAllRanges();
     selectie?.addRange(bereik);
-  }, [open, handtekeningKlaar, beginHandtekening]);
+  }, [open, handtekeningKlaar, beginHandtekening, doorsturen]);
+
+  /** Alleen de getypte antwoordtekst: zonder handtekening en zonder doorgestuurd bericht. */
+  const antwoordTekst = (element: HTMLElement) => {
+    const kloon = element.cloneNode(true) as HTMLElement;
+    kloon.querySelectorAll("[data-handtekening],[data-doorgestuurd]").forEach(blok => blok.remove());
+    return kloon.innerText;
+  };
 
   /**
-   * De AI haalt de spelfouten eruit. De handtekening onderaan het vel blijft
-   * staan: alleen de getypte tekst wordt vervangen.
+   * De AI haalt de spelfouten eruit. De handtekening en het doorgestuurde
+   * bericht blijven onaangeroerd: alleen de getypte antwoordtekst wordt vervangen.
    */
   const corrigeer = async () => {
     const element = veld.current;
     if (!element || spellBezig) return;
-    // Alleen de getypte tekst nakijken: de handtekening halen we uit een kloon
-    // van het vel, zodat we zeker weten dat er niets van de signatuur meegaat.
-    const kloon = element.cloneNode(true) as HTMLElement;
-    const handtekeningBlok = kloon.querySelector("[data-handtekening]");
-    const ondertekst = handtekeningBlok ? handtekeningBlok.outerHTML : "";
-    handtekeningBlok?.remove();
-    const platte = kloon.innerText;
+    const platte = antwoordTekst(element);
     if (!platte.trim()) return;
 
     setSpellBezig(true);
@@ -108,8 +147,16 @@ export function NewMailSheet({ open, onClose, embedded = false }: { open: boolea
         setMelding(data?.error ?? "De AI kon de tekst niet nakijken.");
         return;
       }
-      const gecorrigeerd = escapeHtml(data.text);
-      element.innerHTML = `${gecorrigeerd}${ondertekst}`;
+      const vast = Array.from(element.children).filter(kind =>
+        kind.matches("[data-handtekening],[data-doorgestuurd]"));
+      const anker = vast[0] ?? null;
+      for (const kind of Array.from(element.childNodes)) {
+        if (!vast.includes(kind as Element)) element.removeChild(kind);
+      }
+      const nieuw = document.createElement("div");
+      nieuw.innerHTML = escapeHtml(data.text);
+      const eersteVast = anker?.parentNode === element ? anker : null;
+      for (const knoop of Array.from(nieuw.childNodes)) element.insertBefore(knoop, eersteVast);
       setTekst(data.text);
       setMelding(null);
     } catch {
@@ -164,13 +211,13 @@ export function NewMailSheet({ open, onClose, embedded = false }: { open: boolea
   };
 
   const voet = (
-    <div className="flex w-full flex-col items-center gap-2">
+    <div className="gskin2-compose-voet flex w-full flex-col items-center gap-2">
       {melding ? <p className="text-center text-[13px] text-[var(--muted)]">{melding}</p> : null}
       <div className="flex items-center gap-2">
         <button
           type="button"
           onClick={() => void verstuur()}
-          disabled={stand === "bezig" || !aan.trim() || !onderwerp.trim()}
+          disabled={stand === "bezig" || !handtekeningKlaar || !aan.trim() || !onderwerp.trim()}
           className="btn-primary focus-ring rounded-full px-5 py-2 text-[14px] disabled:opacity-60"
         >
           {stand === "bezig" ? "Versturen…" : "Versturen"}
@@ -178,92 +225,101 @@ export function NewMailSheet({ open, onClose, embedded = false }: { open: boolea
       </div>
     </div>
   );
-  const velden = (
-    <div className={"gskin2-mailpapier" + (embedded ? "" : " gskin2-mailpapier-vel") + " mx-[5%] flex flex-col gap-4 pb-3"}>
-      <div>
-        <label htmlFor="nieuw-aan" className="text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
-          Aan
-        </label>
-        <input
-          id="nieuw-aan"
-          value={aan}
-          onChange={(event) => setAan(event.target.value)}
-          placeholder="naam@voorbeeld.nl"
-          autoComplete="off"
-          className={VELD}
-        />
-      </div>
-
-      {toonCc ? (
-        <>
-          <div>
-            <label htmlFor="nieuw-cc" className="text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
-              CC
-            </label>
-            <input id="nieuw-cc" value={cc} onChange={(event) => setCc(event.target.value)} className={VELD} />
-          </div>
-          <div>
-            <label htmlFor="nieuw-bcc" className="text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
-              BCC
-            </label>
-            <input id="nieuw-bcc" value={bcc} onChange={(event) => setBcc(event.target.value)} className={VELD} />
-          </div>
-        </>
+  const aiKnop = (
+    <button
+      type="button"
+      onClick={() => void corrigeer()}
+      disabled={spellBezig || !tekst.trim()}
+      aria-label="Spelfouten verbeteren"
+      title="Spelfouten verbeteren"
+      className="gskin2-compose-ai glass-chip focus-ring !absolute top-0 right-0 z-10 grid h-8 w-8 place-items-center rounded-full text-[var(--ink)] disabled:opacity-50"
+    >
+      {spellBezig ? (
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+          <path d="M12 3a9 9 0 1 0 9 9" strokeLinecap="round" />
+        </svg>
       ) : (
-        <button
-          type="button"
-          onClick={() => setToonCc(true)}
-          className="self-start text-[12px] font-medium text-[var(--blue)]"
-        >
-          + CC / BCC
-        </button>
+        <SparklesIcon />
       )}
-
-      <div>
-        <label
-          htmlFor="nieuw-onderwerp"
-          className="text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase"
-        >
-          Onderwerp
-        </label>
-        <input
-          id="nieuw-onderwerp"
-          value={onderwerp}
-          onChange={(event) => setOnderwerp(event.target.value)}
-          className={VELD}
-        />
-      </div>
-
-      <div className="flex flex-col gap-[10px]">
-        <div className="veld-underline relative min-w-0 flex-1 px-0 py-2">
-          <button
-            type="button"
-            onClick={() => void corrigeer()}
-            disabled={spellBezig || !tekst.trim()}
-            aria-label="Spelfouten verbeteren"
-            title="Spelfouten verbeteren"
-            className="glass-chip focus-ring !absolute top-0 right-0 z-10 grid h-8 w-8 place-items-center rounded-full text-[var(--ink)] disabled:opacity-50"
-          >
-            {spellBezig ? (
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-                <path d="M12 3a9 9 0 1 0 9 9" strokeLinecap="round" />
-              </svg>
-            ) : (
-              <SparklesIcon />
-            )}
-          </button>
-          <div
-            ref={koppelVeld}
-            contentEditable
-            role="textbox"
-            aria-multiline="true"
-            aria-label="Bericht"
-            suppressContentEditableWarning
-            onInput={(event) => setTekst(event.currentTarget.innerText)}
-            className="min-h-[120px] w-full overflow-x-hidden break-words bg-transparent pr-10 text-[14px] leading-6 text-[var(--ink)] touch-pan-y outline-none [font-family:Helvetica,Arial,sans-serif] [&_a]:text-[var(--blue)] [&_a]:underline"
+    </button>
+  );
+  const velden = (
+    <div className={"gskin2-compose-formulier gskin2-mailpapier" + (embedded ? "" : " gskin2-mailpapier-vel") + " mx-[5%] flex flex-col gap-4 pb-3"}>
+      <div className="gskin2-compose-kop flex flex-col gap-4">
+        <div>
+          <label htmlFor="nieuw-aan" className="text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
+            Aan
+          </label>
+          <input
+            id="nieuw-aan"
+            value={aan}
+            onChange={(event) => setAan(event.target.value)}
+            placeholder="naam@voorbeeld.nl"
+            autoComplete="off"
+            className={VELD}
           />
         </div>
 
+        {toonCc ? (
+          <>
+            <div>
+              <label htmlFor="nieuw-cc" className="text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
+                CC
+              </label>
+              <input id="nieuw-cc" value={cc} onChange={(event) => setCc(event.target.value)} className={VELD} />
+            </div>
+            <div>
+              <label htmlFor="nieuw-bcc" className="text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase">
+                BCC
+              </label>
+              <input id="nieuw-bcc" value={bcc} onChange={(event) => setBcc(event.target.value)} className={VELD} />
+            </div>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setToonCc(true)}
+            className="self-start text-[12px] font-medium text-[var(--blue)]"
+          >
+            + CC / BCC
+          </button>
+        )}
+
+        <div>
+          <label
+            htmlFor="nieuw-onderwerp"
+            className="text-[11px] font-medium tracking-[0.14em] text-[var(--muted)] uppercase"
+          >
+            Onderwerp
+          </label>
+          <input
+            id="nieuw-onderwerp"
+            value={onderwerp}
+            onChange={(event) => setOnderwerp(event.target.value)}
+            className={VELD}
+          />
+        </div>
+      </div>
+
+      <div className="gskin2-compose-body flex flex-col gap-[10px]">
+        {aiKnop}
+        <div className="gskin2-compose-scroll flex flex-col gap-[10px]">
+          <div className="veld-underline relative min-w-0 flex-1 px-0 py-2">
+            <div
+              ref={koppelVeld}
+              contentEditable
+              role="textbox"
+              aria-multiline="true"
+              aria-label="Bericht"
+              suppressContentEditableWarning
+              onInput={(event) => setTekst(antwoordTekst(event.currentTarget))}
+              className="min-h-[120px] w-full overflow-x-hidden break-words bg-transparent pr-10 text-[14px] leading-6 text-[var(--ink)] touch-pan-y outline-none [font-family:Helvetica,Arial,sans-serif] [&_a]:text-[var(--blue)] [&_a]:underline"
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="gskin2-compose-bijlagen">
         <div
           onDragOver={(event) => {
             event.preventDefault();
@@ -279,7 +335,7 @@ export function NewMailSheet({ open, onClose, embedded = false }: { open: boolea
             sleep ? "border-[var(--blue)] bg-[var(--blue-soft)]" : "border-[var(--line)]"
           }`}
         >
-          <p className="text-[12px] text-[var(--muted)]">Sleep bestanden hierheen</p>
+          <p className="text-[12px] text-[var(--muted)]">Sleep bestanden hierheen, maximaal 25MB</p>
           <button
             type="button"
             onClick={() => invoer.current?.click()}
@@ -318,9 +374,9 @@ export function NewMailSheet({ open, onClose, embedded = false }: { open: boolea
 
   if (embedded) {
     return (
-      <div className="plan-form">
+      <div className="plan-form gskin2-openui-compose">
         <div className="plan-form-velden">{velden}</div>
-        {voet}
+        {actiesDoel ? createPortal(voet, actiesDoel) : voet}
       </div>
     );
   }
@@ -333,6 +389,7 @@ export function NewMailSheet({ open, onClose, embedded = false }: { open: boolea
       beschrijving=""
       className="max-w-4xl"
       opInhoud
+      inhoudVast
       voet={voet}
     >
       {velden}
@@ -341,7 +398,7 @@ export function NewMailSheet({ open, onClose, embedded = false }: { open: boolea
 }
 
 /** Platte tekst naar HTML-alinea's. */
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   const schoon = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const blokken = /\n\s*\n/.test(schoon) ? schoon.split(/\n\s*\n+/) : schoon.split(/\n/);
   return blokken
@@ -352,7 +409,7 @@ function escapeHtml(text: string): string {
 }
 
 /** Twee sterretjes, het bekende teken voor AI. */
-function SparklesIcon() {
+export function SparklesIcon() {
   return (
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d="M11 3l1.9 4.6L17.5 9.5 12.9 11.4 11 16l-1.9-4.6L4.5 9.5l4.6-1.9L11 3z" />

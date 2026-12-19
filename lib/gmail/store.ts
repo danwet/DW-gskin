@@ -292,6 +292,30 @@ export async function storedMessageHtml(userId: string, messageId: string): Prom
   return row?.body_html ?? null;
 }
 
+/** Doorgestuurde berichtkop en -tekst uit de eigen opslag, zonder Gmail-API. */
+export async function storedMessageForward(userId: string, messageId: string) {
+  const supabase = await dbClient();
+  const { data } = await supabase
+    .from("dw_gmail_messages")
+    .select("from_name, from_email, subject, body, received_at")
+    .eq("user_id", userId)
+    .eq("message_id", messageId)
+    .maybeSingle();
+  const row = data as { from_name?: string | null; from_email?: string | null; subject?: string | null; body?: string | null; received_at?: string | null } | null;
+  if (!row?.body?.trim()) return null;
+  const van = row.from_name && row.from_email ? `${row.from_name} <${row.from_email}>` : (row.from_email || row.from_name || "");
+  return {
+    onderwerp: row.subject ?? "",
+    regels: [
+      "---------- Doorgestuurd bericht ----------",
+      van && "Van: " + van,
+      row.received_at && "Datum: " + row.received_at,
+      row.subject && "Onderwerp: " + row.subject,
+    ].filter((regel): regel is string => Boolean(regel)),
+    tekst: row.body.trim(),
+  };
+}
+
 /** De tekstversie van een opgeslagen bericht. */
 export async function storedMessageText(userId: string, messageId: string): Promise<string | null> {
   const supabase = await dbClient();

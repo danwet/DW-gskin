@@ -46,6 +46,7 @@ export function Modal({
   vastHoogte = false,
   vasteHoogte = false,
   opInhoud = false,
+  inhoudVast = false,
   inhoudKlasse = "px-5",
   sluitRef,
 }: {
@@ -90,6 +91,8 @@ export function Modal({
   opInhoud?: boolean;
   /** Horizontale marge en onderruimte van de scrollende inhoud. */
   inhoudKlasse?: string;
+  /** De inhoud beheert zelf het scrollen binnen een vaste hoogte. */
+  inhoudVast?: boolean;
   /** Krijgt de close-met-animatie, voor knoppen buiten de modal-children. */
   sluitRef?: { current: (() => void) | null };
 }) {
@@ -445,7 +448,8 @@ export function Modal({
                   lijstRef.current = element;
                 }}
                 className={cn(
-                  "flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain",
+                  "flex min-h-0 flex-1 flex-col overscroll-contain",
+                  inhoudVast ? "overflow-hidden" : "overflow-y-auto",
                   opInhoud ? "pb-0" : "pb-[calc(1rem+env(safe-area-inset-bottom))]",
                   gecentreerd ? "gap-6 px-6 pt-16 text-center" : cn("gap-4 pt-16", inhoudKlasse),
                 )}

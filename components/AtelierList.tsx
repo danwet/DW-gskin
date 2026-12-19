@@ -4,13 +4,12 @@ import { createPortal } from "react-dom";
 import type { MailAssessment } from "@/lib/agent/types";
 import { AtelierDetail, partUrl, type MailPart } from "./AtelierDetail";
 import { DocxPreview } from "./DocxPreview";
-import { snoozeUntil } from "@/lib/settings";
 import { startOfLogicalDay } from "@/lib/day-boundary";
 import { betaalTekst, declareerTekst, heeftGeenActie, informatieLabel, schoneActie, veiligheidsActie } from "@/lib/actie-tekst";
-import { cardTier } from "@/lib/agent/focus-tab";
 import { haalHandtekening, handtekeningUitCache } from "@/lib/handtekening";
 import { AnimatePresence, motion } from "framer-motion";
-import { Archive } from "lucide-react";
+import { Archive, ExternalLink } from "lucide-react";
+import { SparklesIcon, escapeHtml } from "./NewMailSheet";
 
 type Events = {
   onDraft:(item:MailAssessment)=>void;
@@ -30,7 +29,8 @@ function heeftAntwoordconcept(item: MailAssessment) {
   return Boolean(item.draftReply?.trim() && !item.sentAt && !fbto);
 }
 
-export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,documentvel,actiesDoel,onActie}:Omit<Events,"onDraft"> & {
+export function Panel({item,onDoorsturen,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,documentvel,actiesDoel,onActie}:Omit<Events,"onDraft"> & {
+  onDoorsturen?:(event:React.MouseEvent<HTMLButtonElement>)=>void;
   item:MailAssessment;inline?:boolean;bijlagenBekijken?:boolean;documentvel?:boolean;actiesDoel?:HTMLElement|null;onActie?:()=>void;
 }) {
   // Voorkom dat elke keer dat je de kaart openklapt opnieuw het model wordt
@@ -239,6 +239,9 @@ export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,do
   const downloadNaam = item.scanFileName ?? undefined;
   const bijlagen = parts.filter(p=>!p.inline);
   const draft = heeftAntwoordconcept(item);
+  const [antwoord,zetAntwoord] = useState(false);
+  const editor = useRef<HTMLDivElement>(null);
+  const mailActies = documentvel && item.mailbox === "gmail" && item.source !== "scan";
   const actions = declareVraag ? (
     <fieldset disabled={busy} className="atelier-actions atelier-declare-vraag">
       <span className="atelier-declare-tekst">Declareren?</span>
@@ -253,7 +256,14 @@ export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,do
     </> : <>
       {payable && <button className="primary" onClick={()=>void markeerBetaald()}>Betaald</button>}
         {item.source !== "scan" && <>
-        <button className={payable || draft ? "" : "primary"} onClick={()=>change("Archiveren",{},"archive")}>Archiveren</button>
+        {mailActies && <>
+          <button type="button" className={antwoord ? "primary" : ""} aria-pressed={antwoord} onClick={()=>{
+            if (editor.current) editor.current.focus();
+            else zetAntwoord(true);
+          }}>Antwoord</button>
+          <button type="button" onClick={onDoorsturen}>Doorsturen</button>
+        </>}
+        <button className={payable || draft || antwoord ? "" : "primary"} onClick={()=>change("Archiveren",{},"archive")}>Archiveren</button>
         <button onClick={()=>change("Verwijderen",{},"trash")}>Verwijderen</button>
       </>}
       {bijlagenBekijken && bijlagen.map(p=>
@@ -262,19 +272,20 @@ export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,do
       {bijlagenBekijken && bijlagenFout && <p role="status" className="atelier-bijlagen-fout">Bijlagen konden niet worden opgehaald.</p>}
       {!bijlagenBekijken && bijlagen.map(p=><a key={p.part} download={p.name} href={partUrl(id,p.part)}>Download {p.name}</a>)}
       {item.scanFilePath && <a download={item.scanFileName} href={`/api/scan/${encodeURIComponent(item.conversationId)}/file`}>Download</a>}
-      {inline && item.mailbox === "gmail" && <span className="atelier-acties-midden">
-        <a className="gskin2-bron" target="_blank" rel="noopener noreferrer"
-          href={"https://mail.google.com/mail/#all/" + encodeURIComponent(item.conversationId)}>Originele e-mail ↗</a>
-      </span>}
       <span className="atelier-acties-rechts">
-        <button onClick={()=>change("Snooze tot morgen",{snoozedUntil:snoozeUntil("1 day"),snoozedTier:snoozeTierVoor(item)})}>Snooze</button>
+        {inline && item.mailbox === "gmail" &&
+          <button type="button" className="focus-ring" aria-label="Openen in Gmail" title="Openen in Gmail"
+            onClick={() => window.open("https://mail.google.com/mail/#all/" + encodeURIComponent(item.conversationId), "_blank", "noopener,noreferrer")}>
+            <ExternalLink size={15} strokeWidth={1.7} aria-hidden="true" />
+          </button>}
         <button type="button" aria-label={item.savedAt ? "Uit bewaarden verwijderen" : "Bewaren"}
           title={item.savedAt ? "Uit bewaarden verwijderen" : "Bewaren"} aria-pressed={Boolean(item.savedAt)}
           onClick={()=>void bewaarOptimistisch()}><Archive size={15} strokeWidth={1.7} aria-hidden="true" /></button>
       </span>
     </>}</fieldset>{error && <p role="alert">{error}</p>}</>;
-  const concept = heeftAntwoordconcept(item)
-    ? <ConceptVak item={item} onUpdate={onUpdate}/>
+  const concept = draft || antwoord
+    ? <ConceptVak item={item} editor={editor} onUpdate={onUpdate}
+        sluitAntwoord={antwoord && !draft ? ()=>zetAntwoord(false) : undefined}/>
     : undefined;
   const bediening = <>{actions}</>;
   const acties = documentvel
@@ -301,7 +312,8 @@ export function Panel({item,onUpdate,onRemove,onTerug,inline,bijlagenBekijken,do
 }
 
 /** Het concept-antwoord, direct onder de preview van de mail. */
-function ConceptVak({item, onUpdate}:{item:MailAssessment; onUpdate?:(item:MailAssessment)=>void}) {
+function ConceptVak({item, onUpdate, editor, sluitAntwoord}:{item:MailAssessment;
+  editor:React.RefObject<HTMLDivElement|null>; sluitAntwoord?:()=>void; onUpdate?:(item:MailAssessment)=>void}) {
   // Eén doorlopend bewerkbaar veld: het concept bovenaan, daaronder (met een
   // witregel) de handtekening. Je kunt met de cursor van de tekst naar de
   // handtekening en die ook aanpassen.
@@ -311,8 +323,63 @@ function ConceptVak({item, onUpdate}:{item:MailAssessment; onUpdate?:(item:MailA
   const [fout, setFout] = useState("");
   const [bijlagen, setBijlagen] = useState<File[]>([]);
   const [sleep, setSleep] = useState(false);
-  const veld = useRef<HTMLDivElement>(null);
+  const [spellBezig, zetSpellBezig] = useState(false);
+  const [antwoordLeeg, zetAntwoordLeeg] = useState(true);
+  const [sluitend, zetSluitend] = useState(false);
+  const [openend, zetOpenend] = useState(false);
+  const sectie = useRef<HTMLElement | null>(null);
+  const sluitTimer = useRef<number | null>(null);
+  const sluitRaf = useRef<number | null>(null);
+  const openTimer = useRef<number | null>(null);
+  const openRaf = useRef<number | null>(null);
+  const openAnimatie = useRef(false);
+  const veld = editor;
   const bestandInvoer = useRef<HTMLInputElement>(null);
+  useEffect(() => () => {
+    if (sluitTimer.current) window.clearTimeout(sluitTimer.current);
+    if (sluitRaf.current) cancelAnimationFrame(sluitRaf.current);
+  }, []);
+  useEffect(() => {
+    if (!openend) return;
+    const el = sectie.current;
+    const vak = el?.closest<HTMLElement>(".gskin2-mail-scroll");
+    if (!el || !vak) {
+      zetOpenend(false);
+      return;
+    }
+    const start = performance.now();
+    const duur = 220;
+    const naarBodem = () => {
+      if (el.isConnected) vak.scrollTop = Math.max(0, vak.scrollHeight - vak.clientHeight);
+    };
+    const volg = () => {
+      naarBodem();
+      if (performance.now() - start < duur) openRaf.current = requestAnimationFrame(volg);
+      else openRaf.current = null;
+    };
+    openRaf.current = requestAnimationFrame(volg);
+    openTimer.current = window.setTimeout(() => {
+      openTimer.current = null;
+      if (openRaf.current) cancelAnimationFrame(openRaf.current);
+      openRaf.current = null;
+      zetOpenend(false);
+      requestAnimationFrame(() => {
+        naarBodem();
+        requestAnimationFrame(naarBodem);
+      });
+    }, duur + 15);
+    return () => {
+      if (openTimer.current) { window.clearTimeout(openTimer.current); openTimer.current = null; }
+      if (openRaf.current) { cancelAnimationFrame(openRaf.current); openRaf.current = null; }
+    };
+  }, [openend]);
+  /** Alleen de getypte antwoordtekst, zonder handtekening. */
+  const antwoordTekst = (element: HTMLElement) => {
+    const kloon = element.cloneNode(true) as HTMLElement;
+    kloon.querySelectorAll("[data-handtekening],[data-doorgestuurd]").forEach(blok => blok.remove());
+    return kloon.innerText;
+  };
+
   // Bestanden toevoegen, zoals in de "Nieuwe mail"-sheet: kiezen of slepen.
   const voegToe = (files: FileList | null) => {
     setBijlagen((huidig) => [...huidig, ...Array.from(files ?? [])].slice(0, 10));
@@ -325,22 +392,116 @@ function ConceptVak({item, onUpdate}:{item:MailAssessment; onUpdate?:(item:MailA
   }, [handtekening]);
 
   // Eenmalig vullen: concept + witregel + handtekening, in hetzelfde veld.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = veld.current;
     if (!el || handtekening === null || el.dataset.gevuld) return;
     const esc = (regel: string) => regel.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    const concept = (item.draftReply ?? "").split("\n").map(esc).join("<br>");
+    const concept = (sluitAntwoord ? "" : item.draftReply ?? "").split("\n").map(esc).join("<br>");
     el.innerHTML = concept + "<br><br>" + (handtekening ? `<div data-handtekening="1">${handtekening}</div>` : "");
     el.dataset.gevuld = "1";
+    zetAntwoordLeeg(!antwoordTekst(el).trim());
+    if (sluitAntwoord) {
+      el.focus({preventScroll:true});
+      window.getSelection()?.collapse(el,0);
+      const vak = el.closest<HTMLElement>(".gskin2-mail-scroll");
+      const antwoord = el.closest<HTMLElement>(".atelier-concept");
+      if (vak && antwoord) {
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches || openAnimatie.current) {
+          if (!openAnimatie.current) vak.scrollTo({top: antwoord.offsetTop, behavior:"instant"});
+        } else {
+          openAnimatie.current = true;
+          const stijl = getComputedStyle(antwoord);
+          antwoord.style.setProperty("--concept-hoogte", `${antwoord.getBoundingClientRect().height}px`);
+          antwoord.style.setProperty("--concept-pad-top", stijl.paddingTop);
+          antwoord.style.setProperty("--concept-pad-bottom", stijl.paddingBottom);
+          zetOpenend(true);
+        }
+      }
+    }
     // Het concept in het font (en de grootte) van de eerste regel van de
     // handtekening; de handtekening zelf houdt zijn eigen opmaak en grootte.
     // Het concept houdt zijn eigen font en grootte (uit de CSS van het veld);
     // de handtekening eronder houdt de opmaak die erin zit.
-  }, [handtekening, item.draftReply]);
+  }, [handtekening, item.draftReply, sluitAntwoord, veld]);
+
+  function sluitVak() {
+    if (!sluitAntwoord || sluitend) return;
+    if (openTimer.current) { window.clearTimeout(openTimer.current); openTimer.current = null; }
+    if (openRaf.current) { cancelAnimationFrame(openRaf.current); openRaf.current = null; }
+    if (openend) zetOpenend(false);
+    const el = sectie.current;
+    const vak = el?.closest<HTMLElement>(".gskin2-mail-scroll");
+    if (!el || !vak || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      sluitAntwoord();
+      return;
+    }
+    const stijl = getComputedStyle(el);
+    el.style.setProperty("--concept-hoogte", `${el.getBoundingClientRect().height}px`);
+    el.style.setProperty("--concept-pad-top", stijl.paddingTop);
+    el.style.setProperty("--concept-pad-bottom", stijl.paddingBottom);
+    const aanBodem = vak.scrollHeight - vak.clientHeight - vak.scrollTop <= 4;
+    zetSluitend(true);
+    const start = performance.now();
+    const duur = 220;
+    const volg = () => {
+      if (aanBodem) vak.scrollTop = Math.max(0, vak.scrollHeight - vak.clientHeight);
+      if (performance.now() - start < duur) sluitRaf.current = requestAnimationFrame(volg);
+      else sluitRaf.current = null;
+    };
+    sluitRaf.current = requestAnimationFrame(volg);
+    sluitTimer.current = window.setTimeout(() => {
+      sluitTimer.current = null;
+      if (sluitRaf.current) cancelAnimationFrame(sluitRaf.current);
+      sluitRaf.current = null;
+      sluitAntwoord();
+    }, duur + 15);
+  }
+
+  async function corrigeer() {
+    const element = veld.current;
+    if (!element || spellBezig) return;
+    const platte = antwoordTekst(element);
+    if (!platte.trim()) return;
+    zetSpellBezig(true);
+    setFout("");
+    try {
+      const response = await fetch("/api/agent/spell", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: platte }),
+      });
+      const data = (await response.json().catch(() => null)) as { ok?: boolean; text?: string; error?: string } | null;
+      if (!response.ok || !data?.ok || !data.text) {
+        setFout(data?.error ?? "De AI kon de tekst niet nakijken.");
+        return;
+      }
+      const vast = Array.from(element.children).filter(kind =>
+        kind.matches("[data-handtekening],[data-doorgestuurd]"));
+      const anker = vast[0] ?? null;
+      for (const kind of Array.from(element.childNodes)) {
+        if (!vast.includes(kind as Element)) element.removeChild(kind);
+      }
+      const nieuw = document.createElement("div");
+      nieuw.innerHTML = escapeHtml(data.text);
+      const eersteVast = anker?.parentNode === element ? anker : null;
+      for (const knoop of Array.from(nieuw.childNodes)) element.insertBefore(knoop, eersteVast);
+      zetAntwoordLeeg(!data.text.trim());
+      setKlaar(false);
+    } catch {
+      setFout("De AI kon de tekst niet nakijken.");
+    } finally {
+      zetSpellBezig(false);
+    }
+  }
 
   async function verstuur() {
     const el = veld.current;
     if (bezig || !el) return;
+    if (sluitAntwoord) {
+      const kopie = el.cloneNode(true) as HTMLElement;
+      kopie.querySelector("[data-handtekening]")?.remove();
+      if (!kopie.textContent?.trim()) { setFout("Schrijf eerst een antwoord."); return; }
+    }
     const tekst = el.innerText.trim();
     if (!tekst) return;
     setBezig(true); setFout("");
@@ -356,16 +517,18 @@ function ConceptVak({item, onUpdate}:{item:MailAssessment; onUpdate?:(item:MailA
       const data = (await response.json().catch(() => null)) as { ok?:boolean; error?:string; item?:MailAssessment } | null;
       if (!response.ok || !data?.ok) throw new Error(data?.error || "Versturen mislukte.");
       setKlaar(true);
+      sluitAntwoord?.();
       if (data.item) onUpdate?.(data.item);
     } catch (e) { setFout(e instanceof Error ? e.message : "Versturen mislukte."); }
     finally { setBezig(false); }
   }
 
-  return <section className="atelier-concept gskin2-mailpapier">
-    <small style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>Concept
-      <button type="button" aria-label="Concept verwijderen" title="Concept verwijderen" disabled={bezig}
+  return <section ref={sectie} className={"atelier-concept gskin2-mailpapier" + (sluitend ? " is-sluitend" : "") + (openend ? " is-openend" : "")} data-antwoord={!!sluitAntwoord && handtekening !== null}>
+    <small className="atelier-concept-kop" style={{display:"flex",alignItems:"center",justifyContent:"space-between"}}>{sluitAntwoord ? "Antwoord" : "Concept"}
+      <button type="button" aria-label={sluitAntwoord?"Antwoord sluiten":"Concept verwijderen"} title={sluitAntwoord?"Antwoord sluiten":"Concept verwijderen"} disabled={bezig || sluitend}
         style={{fontSize:20,lineHeight:1,width:24,height:24,cursor:"pointer",color:"inherit"}}
         onClick={() => {
+          if (sluitAntwoord) { sluitVak(); return; }
           // Direct wegklikken: de administratieve afhandeling draait op de
           // achtergrond, de kaart verdwijnt meteen uit beeld.
           onUpdate?.({ ...item, draftReply: undefined, preparedAction: undefined });
@@ -377,9 +540,29 @@ function ConceptVak({item, onUpdate}:{item:MailAssessment; onUpdate?:(item:MailA
     </small>
     {handtekening === null
       ? <p className="atelier-concept-notitie">Concept laden…</p>
-      : <div className="flex flex-col gap-[10px]">
-          <div ref={veld} className="atelier-concept-veld min-w-0 flex-1" contentEditable role="textbox" aria-multiline="true"
-            aria-label="Concept antwoord" suppressContentEditableWarning onInput={() => setKlaar(false)}/>
+      : <div className="atelier-concept-body">
+          <div className="atelier-concept-scroll">
+            <div className="atelier-concept-editor">
+              <div className="atelier-concept-acties">
+                <button type="button" onClick={() => void corrigeer()} disabled={spellBezig || antwoordLeeg}
+                  aria-label="Spelfouten verbeteren" title="Spelfouten verbeteren"
+                  className="atelier-concept-ai glass-chip focus-ring grid h-8 w-8 place-items-center rounded-full text-[var(--ink)] disabled:opacity-50">
+                  {spellBezig ? (
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                      <path d="M12 3a9 9 0 1 0 9 9" strokeLinecap="round" />
+                    </svg>
+                  ) : (
+                    <SparklesIcon />
+                  )}
+                </button>
+              </div>
+              <div ref={veld} className="atelier-concept-veld min-w-0 flex-1" contentEditable role="textbox" aria-multiline="true"
+                aria-label="Concept antwoord" suppressContentEditableWarning
+                onInput={(event) => { setKlaar(false); zetAntwoordLeeg(!antwoordTekst(event.currentTarget).trim()); }}/>
+            </div>
+          </div>
+          <div className="atelier-concept-onder">
+          <div className="atelier-concept-bijlagen">
           <div
             onDragOver={(event) => {
               event.preventDefault();
@@ -392,10 +575,10 @@ function ConceptVak({item, onUpdate}:{item:MailAssessment; onUpdate?:(item:MailA
               voegToe(event.dataTransfer.files);
             }}
             className={`flex w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed p-4 text-center transition-colors ${
-              sleep ? "border-[var(--blue)] bg-[var(--blue-soft)]" : "border-[var(--line)]"
+              sleep ? "border-[var(--blue)] bg-[var(--blue-soft)]" : "border-[var(--line)] bg-white"
             }`}
           >
-            <p className="text-[12px] text-[var(--muted)]">Sleep bestanden hierheen</p>
+            <p className="text-[12px] text-[var(--muted)]">Sleep bestanden hierheen, maximaal 25MB</p>
             <button
               type="button"
               onClick={() => bestandInvoer.current?.click()}
@@ -422,11 +605,12 @@ function ConceptVak({item, onUpdate}:{item:MailAssessment; onUpdate?:(item:MailA
               </ul>
             ) : null}
           </div>
+          </div>
+          <fieldset className="atelier-actions" style={{justifyContent:"center"}}>
+            <button className="primary" onClick={()=>void verstuur()} disabled={bezig}>{bezig ? "Versturen…" : klaar ? "Verstuurd" : "Verstuur"}</button>
+          </fieldset>
+          </div>
         </div>}
-    <fieldset className="atelier-actions">
-      <button className="primary" onClick={()=>void verstuur()} disabled={bezig}>{bezig ? "Versturen…" : klaar ? "Verstuurd" : "Verstuur"}</button>
-      <button onClick={()=>void navigator.clipboard?.writeText(veld.current?.innerText ?? "")}>Kopiëren</button>
-    </fieldset>
     {klaar && <p className="atelier-concept-notitie">Verstuurd. De mail gaat naar je verzonden items.</p>}
     {fout && <p role="alert" className="atelier-concept-notitie">{fout}</p>}
   </section>;
@@ -437,13 +621,6 @@ function ontvangenLabel(iso: string): string {
   const d = new Date(iso);
   if (!Number.isFinite(d.getTime())) return "";
   return d.toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" });
-}
-
-/** Snoozen zet een kaart één focus-tab lager, net als in de oude kaartenweergave.
-    In "Hoeft niet" blijft hij in die tab, maar verdwijnt hij een dag uit beeld. */
-function snoozeTierVoor(item: MailAssessment): "later" | "info" {
-  const tier = cardTier(item, Date.now());
-  return tier === "urgent" ? "later" : "info";
 }
 
 export function deadlineLabel(value:string) {

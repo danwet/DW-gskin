@@ -3,6 +3,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useInbox } from "./AgentInbox";
+import { DoorstuurMail } from "./NewMailSheet";
 import { Panel } from "./AtelierList";
 import type { MailAssessment } from "@/lib/agent/types";
 
@@ -34,7 +35,13 @@ export function GskinMailDocument({ item }: { item: MailAssessment }) {
   const documentvel = useGskinDocumentvel();
   const inbox = useInbox();
   const actueel = inbox.items.find(mail => mail.conversationId === item.conversationId) ?? item;
-  return <Panel inline bijlagenBekijken documentvel actiesDoel={documentvel?.actiesDoel} item={actueel} onUpdate={inbox.updateItem}
+  return <Panel inline bijlagenBekijken documentvel onDoorsturen={event=>{
+    const id = actueel.counterpartyMessageId || actueel.sourceMessageId;
+    documentvel?.open(event, {
+      sleutel:"doorsturen:"+id, titel:"Doorsturen", metKader:true,
+      inhoud:<DoorstuurMail id={id} onClose={sluitGskinDocumentvel}/>,
+    });
+  }} actiesDoel={documentvel?.actiesDoel} item={actueel} onUpdate={inbox.updateItem}
     onRemove={inbox.removeItem} onTerug={inbox.herstelItem} onActie={() => documentvel?.sluit()} />;
 }
 
@@ -169,15 +176,18 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
       event.preventDefault();
       sluit(true);
     }
-    function klikInPreview(event: globalThis.MouseEvent) {
+    function klikBuiten(event: globalThis.MouseEvent) {
       const doel = event.target;
-      if (!(doel instanceof Element) || !element?.contains(doel) ||
+      if (!(doel instanceof Node) || !element || element.contains(doel) ||
           dialoogOpen() ||
-          doel.closest("button,a,input,textarea,select,label,summary,video,audio,[role=button],[contenteditable=true],[data-gskin-lokaal-popup]")) return;
+          window.document.querySelector("[data-gskin-lokaal-popup]")) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
       sluit(!!document?.sleutel.startsWith("postvak:"));
     }
     window.addEventListener("keydown", escape, true);
-    window.addEventListener("click", klikInPreview, true);
+    window.addEventListener("click", klikBuiten, true);
     return () => {
       sluitDocument.current = null;
       observer.disconnect();
@@ -187,7 +197,7 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
       window.removeEventListener("resize", volgBestemming);
       window.removeEventListener("scroll", volgBestemming, true);
       window.removeEventListener("keydown", escape, true);
-      window.removeEventListener("click", klikInPreview, true);
+      window.removeEventListener("click", klikBuiten, true);
       animatie.current?.cancel();
     };
   }, [actief, bestemming, document]);

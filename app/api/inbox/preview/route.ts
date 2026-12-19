@@ -1,9 +1,9 @@
 import { sessionUser } from "@/lib/api-auth";
 import { refreshGoogleAccessToken } from "@/lib/google-token";
 import { getGmailRefreshToken } from "@/lib/gmail/connection";
-import { fetchGmailMessage } from "@/lib/gmail/fetch";
+import { doorstuurBron, fetchGmailMessage } from "@/lib/gmail/fetch";
 import { sanitizeEmailHtml } from "@/lib/gmail/html";
-import { GEEN_HTML, saveMessages, storedMessageHtml, storedMessageText } from "@/lib/gmail/store";
+import { GEEN_HTML, saveMessages, storedMessageForward, storedMessageHtml, storedMessageText } from "@/lib/gmail/store";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +47,24 @@ export async function GET(request: Request) {
 
   const id = new URL(request.url).searchParams.get("id") ?? "";
   if (!id) return new Response("Onbekend bericht", { status: 400 });
+
+  if (new URL(request.url).searchParams.get("doorsturen") === "1") {
+    if (!/^[a-z0-9_-]{1,128}$/i.test(id)) return new Response(null,{status:400});
+    // De tekst staat meestal al in de eigen berichtopslag; dat werkt sneller
+    // en ook als Gmail tijdelijk niet bereikbaar is.
+    const opgeslagen = await storedMessageForward(user.id, id).catch(() => null);
+    if (opgeslagen) return Response.json(opgeslagen,{headers:{"Cache-Control":"private, no-store"}});
+    try {
+      const refresh = await getGmailRefreshToken(user.id);
+      const token = refresh && await refreshGoogleAccessToken(refresh);
+      if (!token) return new Response(null,{status:409});
+      const bron = await doorstuurBron(token.access_token,id);
+      if (!bron) return new Response(null,{status:404});
+      return Response.json(bron,{headers:{"Cache-Control":"private, no-store"}});
+    } catch {
+      return new Response(null,{status:502});
+    }
+  }
 
   // De kaart bewaart zelf geen tekst meer, dus de tekstversie komt van hier.
   if (new URL(request.url).searchParams.get("tekst") === "1") {

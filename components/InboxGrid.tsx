@@ -2525,7 +2525,7 @@ export function InboxModal({
                   dragOver ? "border-[var(--blue)] bg-[var(--blue-soft)]" : "border-[var(--line)]"
                 }`}
               >
-                <p className="text-[12px] text-[var(--muted)]">Sleep bestanden hierheen</p>
+                <p className="text-[12px] text-[var(--muted)]">Sleep bestanden hierheen, maximaal 25MB</p>
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
