@@ -5,6 +5,9 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { GskinEmptyCanvas } from "./GskinEmptyCanvas";
 import { Archive, CircleAlert, Info, Euro, Pause, Play, Reply } from "lucide-react";
 import { leesSpreektekst, spreektekstInvoer } from "@/lib/agent/spreektekst";
+import { SAM_KARAKTER_GEWIJZIGD, SAM_LEEG_STANDAARD, genereerSamLeegVarianten, kiesSamLegeZin, leesSamKarakter, leesSamLeegVarianten } from "@/lib/sam-karakter";
+import { annuleerSamPrefetch, prefetchSam } from "@/lib/sam-prefetch";
+import { speelAllesAfgehandeldMelding } from "@/lib/sam-melding";
 import { GskinBriefingSpraak } from "./GskinBriefingSpraak";
 import { NavIcon } from "./nav-iconen";
 import { MediaLijst, FeedKaart } from "./MediaLijst";
@@ -18,7 +21,10 @@ import { useXBookmarks } from "./useXBookmarks";
 import { nieuwsDatum, type Artikel } from "@/lib/media";
 import { broncacheSleutel, schrijfBroncache } from "@/lib/broncache";
 import { ThuisPaneel } from "./ThuisPaneel";
-import { useThuisVerbinding } from "@/lib/thuis-verbinding";
+import { useThuisVerbinding, type ThuisVerbinding } from "@/lib/thuis-verbinding";
+import { useHueDebugAan } from "@/lib/hue/debug";
+
+const LEGE_THUIS_VERBINDING: ThuisVerbinding = { hue: false, sonos: false, lampen: [] };
 import { NieuwsKop } from "./NieuwsKop";
 import { atelierActietitel, deadlineLabel, Panel } from "./AtelierList";
 import { useInbox } from "./AgentInbox";
@@ -347,12 +353,22 @@ function BriefBubble({ punten, dashboard, klok, account }: {
     window.addEventListener("storage", lees);
     return () => window.removeEventListener("storage", lees);
   }, [sleutel, oudeMelding]);
+  const [karakter, zetKarakter] = useState(leesSamKarakter);
+  useEffect(() => {
+    const lees = () => zetKarakter(leesSamKarakter());
+    window.addEventListener(SAM_KARAKTER_GEWIJZIGD, lees);
+    window.addEventListener("storage", lees);
+    return () => {
+      window.removeEventListener(SAM_KARAKTER_GEWIJZIGD, lees);
+      window.removeEventListener("storage", lees);
+    };
+  }, []);
   const bekendeSleutels = new Set([...geheugen.gezien, ...(geheugen.dag === dashboard.dag ? geheugen.overgeslagen : [])]);
   const aanbod = dagMededelingen(punten, dashboard, new Date(klok), bekendeSleutels);
   const oudeZinnen = oudeMelding?.dag === dashboard.dag ? oudeMelding.tekst.split(/(?<=[.!?])\s+/) : [];
   const getoond = aanbod.filter(m => !oudeZinnen.includes(m.tekst.split(/(?<=[.!?])\s+/)[0])).slice(0, 2);
   const terugval = getoond.map(m => m.tekst).join(" ");
-  const invoer = spreektekstInvoer(getoond);
+  const invoer = spreektekstInvoer(getoond, karakter);
   const engine = desktop ? "ollama" : settings.lokaleEngine;
   const inhoudSleutel = JSON.stringify([dashboard.dag, getoond.map(m => m.sleutels), invoer]);
   const schrijfSleutel = JSON.stringify([engine, inhoudSleutel]);
@@ -361,6 +377,16 @@ function BriefBubble({ punten, dashboard, klok, account }: {
   const [voorleestekst, zetVoorleestekst] = useState<{ sleutel: string; tekst: string } | null>(null);
   const nieuw = settings.skin === "gskin2" && voorleestekst?.sleutel === inhoudSleutel ? voorleestekst.tekst
     : geschreven?.sleutel === schrijfSleutel ? geschreven.tekst : terugval;
+  useEffect(() => {
+    if (!desktop || settings.skin !== "gskin2") return;
+    if (nieuw.trim()) prefetchSam(nieuw, "briefing");
+    else annuleerSamPrefetch("briefing");
+  }, [desktop, settings.skin, nieuw]);
+  useEffect(() => {
+    if (!desktop || settings.skin !== "gskin2" || getoond.length > 0) return;
+    prefetchSam(SAM_LEEG_STANDAARD, "lege-briefing", false);
+    for (const variant of leesSamLeegVarianten(karakter)) prefetchSam(variant, "lege-briefing", false);
+  }, [desktop, settings.skin, getoond.length, karakter]);
   useEffect(() => {
     if (!invoer) return;
     const bekend = cache.current.get(schrijfSleutel);
@@ -380,6 +406,18 @@ function BriefBubble({ punten, dashboard, klok, account }: {
     }, 350);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [engine, invoer, schrijfSleutel]);
+  useEffect(() => {
+    if (!desktop || settings.skin !== "gskin2" || getoond.length > 0) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void genereerSamLeegVarianten(engine, karakter, fetch, controller.signal)
+        .then(varianten => {
+          for (const variant of varianten) prefetchSam(variant, "lege-briefing", false);
+        })
+        .catch(() => undefined);
+    }, 350);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [desktop, settings.skin, engine, karakter, getoond.length]);
   useEffect(() => {
     if (settings.skin !== "gskin2") zetVoorleestekst(null);
   }, [settings.skin]);
@@ -405,7 +443,8 @@ function BriefBubble({ punten, dashboard, klok, account }: {
   const stemming = getoond.some(m => m.stemming === "alertheid") ? "alertheid"
     : getoond.some(m => m.stemming === "aandacht") ? "aandacht" : "rust";
   return <>
-    {settings.skin === "gskin2" && <GskinBriefingSpraak tekst={nieuw} stemming={stemming} desktop={desktop} elevenLabsAan={settings.elevenLabsAan}
+    {settings.skin === "gskin2" && <GskinBriefingSpraak tekst={nieuw} stemming={stemming} desktop={desktop}
+      legeTekst={() => kiesSamLegeZin(karakter)}
       onLezen={tekst => zetVoorleestekst(tekst ? { sleutel: inhoudSleutel, tekst } : null)} />}
     {nieuw && <div ref={ballonRef} className="gskin2-briefing">
     <button type="button" className="gskin2-briefing-weg focus-ring"
@@ -544,6 +583,17 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
     if (heeftActies || error) zetLeegBekend(false);
     else if (bevestigdLeeg) zetLeegBekend(true);
   }, [heeftActies, bevestigdLeeg, error]);
+  const hadActies = useRef(false);
+  useEffect(() => {
+    if (heeftActies) {
+      hadActies.current = true;
+      return;
+    }
+    if (bevestigdLeeg && hadActies.current) {
+      hadActies.current = false;
+      speelAllesAfgehandeldMelding();
+    }
+  }, [heeftActies, bevestigdLeeg]);
   return <>
     {loading && !plan && !leegBekend ? <p role="status">Vooruitblik laden…</p> : error ? (
       <p role="status">De inbox is niet beschikbaar. Daardoor kan Gskin geen actuele vooruitblik tonen.</p>
@@ -563,7 +613,7 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
   </>;
 }
 
-const contextTabs = ["Thuis", "Media", "Nieuws", "Backlog"] as const;
+const contextTabs = ["Thuis", "Backlog", "Media", "Nieuws"] as const;
 
 type BewaardMedia = { id: string; artikel: Artikel; savedAt: string };
 
@@ -730,7 +780,7 @@ export function GskinContext(props: GskinContextProps) {
   return <XDMProvider><GskinContextInhoud {...props} /></XDMProvider>;
 }
 
-let onthoudenContextTab = "Nieuws";
+let onthoudenContextTab = "Backlog";
 
 function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: GskinContextProps) {
   const { gesprekken: dmGesprekken, fetchedAt: dmFetchedAt, laad: laadDm } = useXDM();
@@ -748,15 +798,16 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
       .catch(() => undefined);
     return () => c.abort();
   }, []);
-  const thuis = useThuisVerbinding(desktop,settingsReady && !!account,settings.hueBrug,settings.hueSleutel,settings.hueLampIds);
-  const thuisBeschikbaar = !!(thuis?.hue || thuis?.sonos);
   // Onthoud de gekozen kolom over paginawissels heen (bijv. terug van een
   // andere pagina), zodat een lopende video in Media blijft staan.
   const [tab, zetTab] = useState<string>(() => onthoudenContextTab);
+  const thuis = useThuisVerbinding(desktop,settingsReady && !!account,settings.hueBrug,settings.hueSleutel,settings.hueLampIds, tab === "Thuis");
+  const hueDebug = useHueDebugAan();
+  const thuisBeschikbaar = !!(thuis?.hue || thuis?.sonos) || hueDebug;
   useEffect(() => {
     if (thuis && !thuisBeschikbaar && tab === "Thuis") {
-      onthoudenContextTab = "Nieuws";
-      zetTab("Nieuws");
+      onthoudenContextTab = "Backlog";
+      zetTab("Backlog");
     }
   },[thuis,thuisBeschikbaar,tab]);
   const videoStatus = gebruikVideoStatus();
@@ -1080,7 +1131,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
     return () => { observer.disconnect(); window.removeEventListener("resize", pasAan); };
   }, [tab, declaratieTotaal, thuisBeschikbaar]);
   return (
-    <section className="gskin2-context" aria-label="Thuis, Media, Nieuws, Backlog, Bewaard en Declareren">
+    <section className="gskin2-context" aria-label="Thuis, Backlog, Media, Nieuws, Bewaard en Declareren">
       <nav ref={navRef} className="atelier-tabs gskin2-context-tabs" aria-label="Context">
         <AnimatePresence initial={false}>
           {thuisBeschikbaar && (
@@ -1166,7 +1217,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
             </button>)}
       </div>}
       <div ref={inhoudRef} className="gskin2-context-inhoud" inert={gedimd}>
-        {tab === "Thuis" && thuisBeschikbaar && thuis && <ThuisPaneel verbinding={thuis}/>}
+        {tab === "Thuis" && thuisBeschikbaar && (thuis || hueDebug) && <ThuisPaneel verbinding={thuis ?? LEGE_THUIS_VERBINDING}/>}
         {/* Laat de lijst (en het videoframe) gemonteerd tijdens tabwissels, zodat
             er geen herlading is en een spelende video gewoon doorspeelt. */}
         {(tab === "Media" || mediaBezocht) && <div hidden={tab !== "Media"} className="gskin2-media-lijst">

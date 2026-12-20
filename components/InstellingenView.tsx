@@ -2,6 +2,7 @@
 
 import { isGskin2, skins } from "@/lib/settings";
 import { hueLampen, type HueLamp } from "@/lib/hue";
+import { HUIS_NAMEN } from "@/lib/hue/street";
 import { AFVAL_BAKKEN, AFVAL_STANDAARD_URL, afvalDagLabel, afvalMaandTitel, type AfvalAfspraak, type AfvalBakId } from "@/lib/afvalkalender";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -17,6 +18,7 @@ import { XAccounts } from "./XAccounts";
 import { XLogo } from "./XLogo";
 import { NOTITIE_FONTS, notitieFontFamilie, notitieFontLabel } from "@/lib/notitie-fonts";
 import { PersoonlijkeInstellingen } from "./PersoonlijkeInstellingen";
+import { SamInstellingen } from "./SamInstellingen";
 import { MailVoorkeuren } from "./MailGeheugen";
 import { VerwerkteLijst } from "./HandledView";
 import { AgentView } from "./AgentView";
@@ -92,6 +94,7 @@ type Pagina =
   | { id: "temperatuur-keuze" }
   | { id: "weerlocatie-keuze" }
   | { id: "agents" }
+  | { id: "assistent" }
   | { id: "provider-keuze" }
   | { id: "status" }
   | { id: "status-metric"; metric: string }
@@ -543,6 +546,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
     "temperatuur-keuze": "Temperatuur",
     "weerlocatie-keuze": "Weerlocatie",
     agents: "Agents",
+    assistent: "Assistent",
     "provider-keuze": "Provider",
     status: "Status",
     verwerkt: "Verwerkt",
@@ -753,6 +757,19 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
                       </label>;
                     })}
                   </fieldset>}
+                  <Field label="Eigen woning op de Hue-straat">
+                    <select value={settings.hueEigenHuis ?? 0}
+                      onChange={(event) => updateSettings({ hueEigenHuis: Number(event.target.value) })}
+                      className="veld-underline h-9 w-full px-0 py-0 text-[15px] text-ink">
+                      <option value={0}>Nog niet gekozen — alle woningen volgen Hue</option>
+                      {HUIS_NAMEN.map((naam, index) => (
+                        <option key={naam} value={index + 1}>Woning {index + 1} — {naam}</option>
+                      ))}
+                    </select>
+                    <span className="mt-1.5 block text-[12px] leading-5 text-[var(--muted)]">
+                      Alleen deze woning volgt je Hue-lampen (kleur en helderheid). De andere woningen krijgen subtiel eigen omgevingslicht.
+                    </span>
+                  </Field>
                   {hueMelding && <p role="status" className="text-[12px] text-[var(--muted)]">{hueMelding}</p>}
                 </> : <p className="text-[12px] text-[var(--muted)]">Gebruik de Mac-app om je Hue Bridge op het lokale netwerk te koppelen.</p>}
               </div>
@@ -984,13 +1001,13 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
             ) : null}
           </Scherm>
         );
+      case "assistent":
+        return <Scherm titel="Assistent" onTerug={terug}><SamInstellingen /></Scherm>;
       case "agents":
         return (
           <Scherm titel="Agents" onTerug={terug}>
             <Kaart>
               <Rij label="Provider" waarde={providerLabel} onClick={() => duw({ id: "provider-keuze" })} />
-              <Rij label="ElevenLabs" waarde={settings.elevenLabsAan ? "Aan" : "Uit"} pijl={false}
-                schakelaar={settings.elevenLabsAan} onClick={() => updateSettings({ elevenLabsAan: !settings.elevenLabsAan })} />
               <Rij label="Persoonlijke voorkeuren" onClick={() => duw({ id: "persoonlijk" })} />
             </Kaart>
           </Scherm>
@@ -1222,6 +1239,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
           <MenuRij icoon="display" label="Weergave" onClick={() => duw({ id: "weergave" })} />
           <MenuRij icoon="display" label="Thuis" onClick={() => duw({ id: "thuis" })} />
           <MenuRij icoon="agent" label="Agents" onClick={() => duw({ id: "agents" })} />
+          {desktop && <MenuRij icoon="agent" label="Assistent" onClick={() => duw({ id: "assistent" })} />}
           <MenuRij icoon="status" label="Status" onClick={() => duw({ id: "status" })} />
         </Kaart>
       </>

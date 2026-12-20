@@ -61,7 +61,7 @@ export function showMailNotification(input: {
       tag: "dw-new-mail",
       // Re-use one entry in Notification Center instead of stacking.
       renotify: true,
-      silent: false,
+      silent: typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop"),
     } as NotificationOptions);
     notification.onclick = () => {
       window.focus();

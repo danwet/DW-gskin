@@ -1291,6 +1291,8 @@ html.glas-safari .glas-balk {
   border-bottom-color: var(--blue);
   outline: none;
 }
+.sam-bewerkbaar {-webkit-user-select:text;user-select:text}
+.sam-bewerkbaar::selection {background-color:var(--atelier-lavendel,#c3c6e8);color:#292b40}
 #taak-notities::selection,
 #appointment-note::selection {
   background-color: var(--accent);
@@ -2801,11 +2803,12 @@ button.menubalk-tab {
   .gskin2-dashboard .gskin2-rail-kolom > .atelier-rail {display:flex; flex-direction:column; height:100%; min-height:0; overflow:visible; overscroll-behavior:none}
   .gskin2-dashboard .atelier-rail > .gskin2-rail-actions {flex:none}
   .gskin2-dashboard .atelier-rail-kop {position:relative; z-index:2; flex:none; --kleef-vlak:var(--page); box-shadow:0 26px 0 0 var(--page)}
-  .gskin2-dashboard .atelier-rail-scroll {flex:1; min-height:0; margin-top:25.732px; overflow-x:hidden; overflow-y:auto; overscroll-behavior:none; scrollbar-width:none}
+  .gskin2-dashboard .atelier-rail-scroll {flex:1; min-height:0; margin-top:25.732px; margin-right:-24px; padding-right:24px; overflow-x:hidden; overflow-y:auto; overscroll-behavior:none; scrollbar-width:none}
   .gskin2-dashboard .atelier-rail-scroll::-webkit-scrollbar {display:none}
   .gskin2-dashboard .atelier-rail-ruimte {height:calc(48px + var(--gskin2-rail-tijdlijnruimte, 0px)); pointer-events:none}
   .gskin2-dashboard .atelier-todo-sectie::after {content:""; display:block; height:24.48px}
   .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todo-kop {position:sticky; top:0; z-index:3; margin-top:0; padding-bottom:17px; --kleef-vlak:var(--page); background:var(--page)}
+  .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todo-kop > .atelier-round {position:relative; z-index:2}
   .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todo-kop::before {content:""; position:absolute; left:0; right:0; bottom:100%; height:2px; background:var(--page); pointer-events:none}
   .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todo-kop::after {top:calc(100% - 17px); height:17px}
   .gskin2-dashboard .gskin2-columns .atelier-rail .atelier-todos {margin-top:0}
@@ -3184,8 +3187,8 @@ button.menubalk-tab {
   .gskin2-leeg-canvas {container-type:size}
   .gskin2-leeg-canvas {mix-blend-mode:multiply}
   .gskin2-leeg-illustratie img {display:block;width:100%;height:auto;mask-image:radial-gradient(ellipse at center,#000 38%,transparent 72%)}
-  .dark .gskin2-leeg-canvas {mix-blend-mode:screen}
-  .dark .gskin2-leeg-illustratie img {filter:invert(1) hue-rotate(180deg)}
+  .dark .gskin2-leeg-canvas {mix-blend-mode:normal}
+  .dark .gskin2-leeg-illustratie img {filter:invert(1) hue-rotate(180deg) contrast(.84)}
   .gskin2-sticky-houder {width:100%;min-width:0;overflow:visible}
   .gskin2-sticky-wall {position:relative;display:block;width:100%;min-height:0;padding:0;overflow:visible}
   .gskin2-sticky-plek {position:absolute;left:0;top:0;width:var(--noot-breedte,46%);min-width:0;transform-origin:50% 45%;transition:filter .2s ease;--postit:#fff59d;touch-action:none;user-select:none}
@@ -3553,6 +3556,47 @@ button.menubalk-tab {
   position:absolute;inset:-1px;width:auto;height:auto;
 }
 .thuis-aanwezig {position:absolute;left:12px;top:12px;padding:6px 12px;border-radius:999px;background:rgb(32 33 51 / .66);color:#fff;font-size:12px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+/* Hue Living Street: lagen in een exact 1774:887-vlak, gecentreerd in het bestaande venster. */
+.thuis-straat {isolation:isolate;background:#0d0f18}
+.thuis-straat .thuis-aanwezig {z-index:2}
+.thuis-wereld {position:absolute;left:0;top:50%;width:100%;aspect-ratio:1774/887;transform:translateY(-50%);overflow:hidden;pointer-events:none;user-select:none}
+.thuis-laag {position:absolute;inset:0;width:100%;height:100%;object-fit:fill;display:block;transition:opacity .8s linear}
+.thuis-hemellichaam {position:absolute;transform:translate(-50%,-50%);pointer-events:none;transition:left .8s linear,top .8s linear,opacity .8s linear}
+.thuis-zon {width:8.2%;aspect-ratio:1}
+.thuis-maan {width:7.4%;aspect-ratio:1}
+.thuis-zon img,.thuis-maan img {display:block;width:100%;height:100%}
+.thuis-zon img {filter:saturate(1.25) drop-shadow(0 0 4px rgb(255 214 130/.55))}
+.thuis-maan img {filter:drop-shadow(0 0 3px rgb(190 215 255/.4))}
+.thuis-maan-schijf {position:absolute;left:16.4%;top:16.4%;width:67.2%;aspect-ratio:1;border-radius:50%;overflow:hidden;pointer-events:none}
+.thuis-maan-schaduw {position:absolute;inset:0;width:100%;height:100%;border-radius:50%;background:radial-gradient(circle at 40% 35%,#1a2440 0%,#070c1b 72%);pointer-events:none;transition:transform .8s linear,opacity .8s linear}
+.thuis-gloed {position:absolute;inset:0;display:block;pointer-events:none;mix-blend-mode:plus-lighter;-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center;transition:opacity .8s linear,background-color .8s linear}
+.thuis-sterren {position:absolute;left:0;top:0;width:100%;height:29%;pointer-events:none;transition:opacity .8s linear;
+  background-image:radial-gradient(circle,rgb(255 255 255/.9) 0 .8px,transparent 1.3px),radial-gradient(circle,rgb(255 255 255/.65) 0 .7px,transparent 1.2px),radial-gradient(circle,rgb(255 255 255/.5) 0 .9px,transparent 1.4px),radial-gradient(circle,rgb(255 255 255/.55) 0 .6px,transparent 1.1px);
+  background-size:73px 37px,47px 29px,31px 41px,61px 23px;background-position:12px 4px,27px 15px,5px 21px,41px 8px;
+  -webkit-mask-image:linear-gradient(180deg,#000 0 56%,transparent 100%);mask-image:linear-gradient(180deg,#000 0 56%,transparent 100%)}
+.thuis-weer {position:absolute;inset:0;pointer-events:none;transition:opacity .8s linear}
+.thuis-weer-half {background:linear-gradient(180deg,rgb(196 202 224/.16),transparent 55%);opacity:.8}
+.thuis-weer-bewolkt {background:linear-gradient(180deg,rgb(34 44 70/.62),rgb(70 76 98/.22) 46%,transparent 68%);opacity:.78}
+.thuis-weer-mist {background:linear-gradient(180deg,transparent 18%,rgb(220 224 236/.34) 50%,rgb(208 213 229/.2) 66%,transparent 88%);opacity:.85}
+.thuis-weer-regen {background:linear-gradient(180deg,rgb(22 30 50/.66),rgb(46 54 76/.25) 55%,transparent 75%),repeating-linear-gradient(104deg,transparent 0 5px,rgb(205 222 255/.3) 5px 6px,transparent 6px 11px);opacity:.62;
+  -webkit-mask-image:linear-gradient(180deg,#000 0 55%,rgb(0 0 0/.35) 78%,transparent 96%);mask-image:linear-gradient(180deg,#000 0 55%,rgb(0 0 0/.35) 78%,transparent 96%)}
+.thuis-weer-sneeuw {background-image:radial-gradient(circle,rgb(255 255 255/.85) 0 1.2px,transparent 1.8px),radial-gradient(circle,rgb(255 255 255/.6) 0 .9px,transparent 1.5px),radial-gradient(circle,rgb(255 255 255/.5) 0 1.4px,transparent 2px),linear-gradient(180deg,rgb(200 210 232/.22),transparent 62%);background-size:37px 41px,29px 33px,47px 53px,100% 100%;background-position:8px 6px,19px 22px,4px 31px,0 0;opacity:.6}
+.thuis-weer-onweer {background:linear-gradient(180deg,rgb(12 16 30/.74),rgb(34 38 58/.34) 55%,transparent 78%),radial-gradient(ellipse at 62% 24%,rgb(200 214 255/.16),transparent 42%);opacity:.82}
+.thuis-debug {border:1px solid var(--atelier-line);border-radius:10px;background:color-mix(in srgb,var(--atelier-paper) 80%,var(--atelier-line));color:var(--ink);font-size:11px;line-height:1.35;overflow:hidden}
+.thuis-debug summary {cursor:pointer;padding:8px 10px;font-weight:600;font-size:12px;color:var(--atelier-accent)}
+.thuis-debug-vak {display:flex;flex-direction:column;gap:6px;padding:0 10px 10px}
+.thuis-debug-rij {display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding-top:6px;border-top:1px solid color-mix(in srgb,var(--atelier-line) 70%,transparent)}
+.thuis-debug-rij strong {font-size:11px;min-width:86px}
+.thuis-debug-rij label {display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.thuis-debug-rij input[type=range] {width:72px;accent-color:var(--atelier-accent)}
+.thuis-debug-rij select,.thuis-debug-rij input[type=datetime-local],.thuis-debug-rij button {font:inherit;color:inherit;border:1px solid var(--atelier-line);border-radius:6px;background:var(--atelier-paper);padding:2px 5px;height:24px}
+.thuis-debug-rij button {cursor:pointer}
+.thuis-debug-rij output {font-variant-numeric:tabular-nums;min-width:30px}
+.thuis-debug-knoppen {display:inline-flex;gap:4px}
+.thuis-debug-uitkomst {margin:0;padding-top:6px;border-top:1px solid color-mix(in srgb,var(--atelier-line) 70%,transparent);color:var(--atelier-muted);font-size:10.5px;line-height:1.4}
+@media (prefers-reduced-motion: reduce) {
+  .thuis-laag,.thuis-hemellichaam,.thuis-gloed,.thuis-maan-schaduw,.thuis-weer,.thuis-sterren {transition:none}
+}
 .thuis-scenes {display:flex;flex-wrap:wrap;gap:8px}
 .thuis-scene-knop {display:inline-flex;align-items:center;gap:8px;height:40px;padding:0 14px;border:1px solid var(--atelier-line);border-radius:20px;background:color-mix(in srgb,var(--atelier-paper) 72%,var(--atelier-line));color:var(--ink);font-size:14px;cursor:pointer}
 .thuis-scene-knop.is-aan {background:var(--atelier-accent);border-color:var(--atelier-accent);color:var(--atelier-paper);font-weight:600}

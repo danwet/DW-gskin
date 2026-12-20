@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { speelNotificatieGeluid } from "@/lib/geluid";
+import { speelNieuweMailMelding } from "@/lib/sam-melding";
 import type { MailAssessment } from "@/lib/agent/types";
 
 const SLEUTEL = "dw-notifications-v1";
@@ -71,7 +71,7 @@ export function useNotificaties(actief: boolean) {
     const fris = nieuw.filter((id) => !gezien.current?.has(id));
     if (fris.length === 0) return;
     for (const id of fris) gezien.current.add(id);
-    speelNotificatieGeluid();
+    speelNieuweMailMelding();
   }, [items, stand.since]);
   const nieuw = stand.since
     ? items

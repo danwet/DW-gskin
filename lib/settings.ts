@@ -28,6 +28,7 @@ export const defaultSettings: Settings = {
   hueBrug: "",
   hueSleutel: "",
   hueLampIds: [],
+  hueEigenHuis: 0,
   sonosKamer: "Woonkamer",
   notitieFont: DEFAULT_NOTITIE_FONT,
   notitieTekstgrootte: 100,
@@ -64,6 +65,8 @@ export function loadSettings(standaardSkin: Settings["skin"] = "cards"): Setting
     }
     settings.hueLampIds = Array.isArray(settings.hueLampIds)
       ? [...new Set(settings.hueLampIds.filter(id=>Number.isSafeInteger(id) && id>0 && id<=0xffff_ffff))].slice(0,2) : [];
+    settings.hueEigenHuis = Number.isInteger(settings.hueEigenHuis) && (settings.hueEigenHuis as number) >= 0 && (settings.hueEigenHuis as number) <= 5
+      ? settings.hueEigenHuis as number : 0;
     settings.elevenLabsAan = settings.elevenLabsAan !== false;
     settings.skin1 = settings.skin1 === "dashboard" ? "dashboard" : "cards";
     settings.skin2 = settings.skin2 === "minimal" ? "minimal" : "gskin2";

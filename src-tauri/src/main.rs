@@ -1,3 +1,4 @@
+mod sam;
 use axum::{
     body::{to_bytes, Body},
     extract::{FromRequest, Query, Request, State},
@@ -355,7 +356,7 @@ impl Desktop {
             return fout(StatusCode::BAD_REQUEST, "Dit Ollama-verzoek is niet beschikbaar.");
         }
         let url = format!("http://127.0.0.1:11434/api/{pad}");
-        let tijd = if pad == "show" { 3 } else { 45 };
+        let tijd = if pad == "show" { 3 } else { 90 };
         if let Ok(r) = self.client.post(url).timeout(Duration::from_secs(tijd)).json(&body).send().await {
             let code = r.status();
             if let Ok(bytes) = r.bytes().await {
@@ -1130,8 +1131,14 @@ async fn hue_lampen(invoer: HueLampen) -> Result<Value, &'static str> {
             let id = id.parse::<u32>().ok()?;
             let naam = lamp.get("name")?.as_str()?;
             let bri = lamp.pointer("/state/bri")?.as_u64()?.min(254);
-            let niveau = if lamp.pointer("/state/on")?.as_bool()? { (bri * 100 + 127) / 254 } else { 0 };
-            Some(json!({"id":id,"naam":naam,"niveau":niveau}))
+            let aan = lamp.pointer("/state/on")?.as_bool()?;
+            let niveau = if aan { (bri * 100 + 127) / 254 } else { 0 };
+            let mut item = json!({"id":id,"naam":naam,"niveau":niveau,"aan":aan,"bri":bri});
+            if let Some(ct) = lamp.pointer("/state/ct").and_then(Value::as_u64) { item["ct"] = json!(ct); }
+            if let Some(hue) = lamp.pointer("/state/hue").and_then(Value::as_u64) { item["hue"] = json!(hue); }
+            if let Some(sat) = lamp.pointer("/state/sat").and_then(Value::as_u64) { item["sat"] = json!(sat); }
+            if let Some(modus) = lamp.pointer("/state/colormode").and_then(Value::as_str) { item["kleurmodus"] = json!(modus); }
+            Some(item)
         }).collect::<Vec<_>>();
     Ok(json!({"lampen":lampen}))
 }
@@ -1435,6 +1442,19 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             (status, [(header::CACHE_CONTROL, "no-store")], Json(data)).into_response()
         }
         (Method::POST,"/native/briefing-spraak") => briefing_spraak(&gskin, request).await,
+        (Method::GET,"/native/sam/status") => sam::status(),
+        (Method::POST,"/native/sam/warmup") => {
+            let Ok(Json(invoer)) = Json::<sam::Warmup>::from_request(request, &gskin).await else { return StatusCode::BAD_REQUEST.into_response(); };
+            sam::warmup(invoer)
+        }
+        (Method::POST,"/native/sam/spraak") => {
+            let Ok(Json(invoer)) = Json::<sam::Spraak>::from_request(request, &gskin).await else { return StatusCode::BAD_REQUEST.into_response(); };
+            sam::spraak(invoer).await
+        }
+        (Method::POST,"/native/sam/stop") => {
+            let Ok(Json(invoer)) = Json::<sam::Stop>::from_request(request, &gskin).await else { return StatusCode::BAD_REQUEST.into_response(); };
+            sam::stop(invoer)
+        }
         (Method::POST,"/native/youtube-pip") => gskin.beeld_in_beeld(request).await,
         (Method::POST,"/native/youtube-speler/start") => {
             let Ok(Json(invoer)) = Json::<SpelerStart>::from_request(request, &gskin).await else {
@@ -1795,6 +1815,7 @@ fn main() {
         }
         if let tauri::WindowEvent::CloseRequested {api,..} = event {
             api.prevent_close();
+            sam::stop_alles();
             unsafe { gskin_briefing_spraak(2, std::ptr::null(), std::ptr::null()); }
             if SPELER_INGEBED.load(Ordering::SeqCst) {
                 if let Some(speler) = window.app_handle().get_webview_window("youtube-popout") {

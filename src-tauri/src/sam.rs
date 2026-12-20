@@ -1,0 +1,389 @@
+use axum::{http::{header, StatusCode}, response::{IntoResponse, Response}, Json};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, OpenOptions},
+    io::{BufRead, BufReader, Read, Write},
+    path::{Path, PathBuf},
+    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}},
+    time::SystemTime,
+};
+
+const SPRAAK_CACHE_MAX: usize = 100;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Engine { V3, V2 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Prioriteit { Live, Prefetch }
+
+struct Actief {
+    id: String,
+    vlag: Arc<AtomicBool>,
+    prioriteit: Prioriteit,
+}
+
+static ACTIEF: Mutex<Option<Actief>> = Mutex::new(None);
+static WORKER: Mutex<Option<Arc<VoiceWorker>>> = Mutex::new(None);
+
+#[derive(Deserialize, Serialize, Clone)]
+pub struct Stem {
+    expressie: f64, cfg: f64, temperatuur: f64, pauze: f64, seed: u32,
+    #[serde(rename = "herhalingsstraf", default = "standaard_herhalingsstraf")] herhalingsstraf: f64,
+    #[serde(rename = "minP", default = "standaard_min_p")] min_p: f64,
+    #[serde(rename = "topP", default = "standaard_top_p")] top_p: f64,
+}
+
+fn standaard_herhalingsstraf() -> f64 { 1.2 }
+fn standaard_min_p() -> f64 { 0.05 }
+fn standaard_top_p() -> f64 { 1.0 }
+
+impl Stem {
+    fn geldig(&self) -> bool {
+        (0.0..=1.0).contains(&self.expressie) && (0.0..=1.0).contains(&self.cfg) &&
+            (0.1..=1.0).contains(&self.temperatuur) && (0.0..=2.0).contains(&self.pauze) && self.seed <= 999999 &&
+            (1.0..=2.0).contains(&self.herhalingsstraf) && (0.0..=0.25).contains(&self.min_p) && (0.1..=1.0).contains(&self.top_p)
+    }
+    fn basis() -> Self {
+        Self { expressie: 0.4, cfg: 0.3, temperatuur: 0.45, pauze: 0.45, seed: 54, herhalingsstraf: 1.2, min_p: 0.05, top_p: 1.0 }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct Spraak {
+    id: String,
+    tekst: String,
+    stem: Stem,
+    #[serde(default)] engine: Option<String>,
+    #[serde(default)] prioriteit: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct Stop { id: String }
+
+#[derive(Deserialize)]
+pub struct Warmup {
+    #[serde(default)] engine: Option<String>,
+    #[serde(default)] stem: Option<Stem>,
+}
+
+fn map() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("HOME")?).join("Library/Application Support/Gskin/Sam"))
+}
+
+impl Engine {
+    fn van(waarde: Option<&str>) -> Option<Self> {
+        match waarde.unwrap_or("v3") {
+            "v3" => Some(Self::V3),
+            "v2" => Some(Self::V2),
+            _ => None,
+        }
+    }
+    fn id(self) -> &'static str { if self == Self::V2 { "v2" } else { "v3" } }
+    fn dir(self) -> PathBuf {
+        let root = map().expect("HOME ontbreekt");
+        if self == Self::V2 { root.join("V2") } else { root }
+    }
+    fn python(self) -> PathBuf { self.dir().join("venv/bin/python") }
+    fn hf_home(self) -> PathBuf { self.dir().join("hf") }
+    fn hub_model(self) -> &'static str {
+        if self == Self::V2 { "models--ResembleAI--chatterbox" } else { "models--mlx-community--chatterbox-multilingual-v3" }
+    }
+    fn revisie(self) -> String {
+        let basis = self.dir().join("hf/hub").join(self.hub_model()).join("refs/main");
+        let hoofd = fs::read_to_string(basis).unwrap_or_default().trim().to_string();
+        if self == Self::V2 {
+            let turbo = self.dir().join("hf/hub/models--ResembleAI--chatterbox-turbo/refs/main");
+            let extra = fs::read_to_string(turbo).unwrap_or_default().trim().to_string();
+            return hoofd + "+" + &extra;
+        }
+        hoofd
+    }
+    fn model_id(self) -> &'static str {
+        if self == Self::V2 { "chatterbox-multilingual-v2-meanflow" } else { "chatterbox-multilingual-v3" }
+    }
+    fn gereed(self) -> bool {
+        if self == Self::V2 {
+            return self.python().is_file() && map().is_some_and(|p| p.join("reference.wav").is_file()) &&
+                snapshot_bestand(self.dir(), "models--ResembleAI--chatterbox", "t3_mtl23ls_v2.safetensors") &&
+                snapshot_bestand(self.dir(), "models--ResembleAI--chatterbox", "s3gen.pt") &&
+                snapshot_bestand(self.dir(), "models--ResembleAI--chatterbox", "ve.pt") &&
+                snapshot_bestand(self.dir(), "models--ResembleAI--chatterbox", "grapheme_mtl_merged_expanded_v1.json") &&
+                snapshot_bestand(self.dir(), "models--ResembleAI--chatterbox-turbo", "s3gen_meanflow.safetensors");
+        }
+        self.python().is_file() && map().is_some_and(|p| p.join("reference.wav").is_file()) &&
+            snapshot_bestand(self.dir(), "models--mlx-community--chatterbox-multilingual-v3", "config.json") &&
+            snapshot_bestand(self.dir(), "models--mlx-community--chatterbox-multilingual-v3", "model.safetensors") &&
+            snapshot_bestand(self.dir(), "models--mlx-community--S3TokenizerV2", "model.safetensors")
+    }
+}
+
+fn snapshot_bestand(dir: PathBuf, hub: &str, bestand: &str) -> bool {
+    let Ok(revisie) = fs::read_to_string(dir.join("hf/hub").join(hub).join("refs/main")) else { return false; };
+    let revisie = revisie.trim();
+    !revisie.is_empty() && dir.join("hf/hub").join(hub).join("snapshots").join(revisie).join(bestand).is_file()
+}
+
+struct VoiceWorker {
+    engine: Engine,
+    child: Arc<Mutex<Child>>,
+    stdin: Arc<Mutex<ChildStdin>>,
+    reader: Arc<Mutex<BufReader<ChildStdout>>>,
+}
+
+impl VoiceWorker {
+    fn actief(&self) -> bool {
+        self.child.lock().ok().and_then(|mut kind| kind.try_wait().ok().flatten()).is_none()
+    }
+    fn stop(&self) {
+        if let Ok(mut kind) = self.child.lock() {
+            let _ = kind.kill();
+            let _ = kind.wait();
+        }
+    }
+    fn cancel(&self, id: &str) {
+        if let Ok(mut stdin) = self.stdin.lock() {
+            let _ = serde_json::to_writer(&mut *stdin, &json!({"type":"cancel","id":id}));
+            let _ = stdin.write_all(b"\n");
+            let _ = stdin.flush();
+        }
+    }
+    fn synthesize(&self, invoer: &Spraak, stop: &AtomicBool) -> Result<Vec<u8>, String> {
+        if stop.load(Ordering::SeqCst) { return Err("Spraakgeneratie geannuleerd.".into()); }
+        {
+            let mut stdin = self.stdin.lock().map_err(|_| "Sam is niet beschikbaar.".to_string())?;
+            serde_json::to_writer(&mut *stdin, &json!({"type":"synthesize","id":invoer.id,"tekst":invoer.tekst,"stem":&invoer.stem}))
+                .map_err(|_| "Sam kon de aanvraag niet ontvangen.".to_string())?;
+            stdin.write_all(b"\n").map_err(|_| "Sam kon de aanvraag niet versturen.".to_string())?;
+            stdin.flush().map_err(|_| "Sam kon de aanvraag niet versturen.".to_string())?;
+        }
+        let mut reader = self.reader.lock().map_err(|_| "Sam gaf geen antwoord.".to_string())?;
+        let mut regel = String::new();
+        let gelezen = reader.read_line(&mut regel).map_err(|_| "Sam gaf geen antwoord.".to_string())?;
+        if gelezen == 0 { return Err("De Sam-worker is gestopt.".into()); }
+        let antwoord: Value = serde_json::from_str(&regel).map_err(|_| "Sam gaf een ongeldig antwoord.".to_string())?;
+        match antwoord["type"].as_str().unwrap_or("") {
+            "audio" => {
+                let lengte = antwoord["length"].as_u64().ok_or("Sam gaf geen audiolengte.".to_string())? as usize;
+                let mut audio = vec![0u8; lengte];
+                reader.read_exact(&mut audio).map_err(|_| "Sam gaf geen volledige audio terug.".to_string())?;
+                Ok(audio)
+            }
+            "cancelled" => Err("Spraakgeneratie geannuleerd.".into()),
+            "error" => Err(antwoord["error"].as_str().unwrap_or("Sam kon geen spraak genereren.").to_string()),
+            _ => Err("Sam gaf een onverwacht antwoord.".into()),
+        }
+    }
+}
+
+fn worker_start(engine: Engine, stem: &Stem) -> Result<Arc<VoiceWorker>, String> {
+    if !engine.gereed() {
+        return Err(if engine == Engine::V2 {
+            "De experimentele V2-engine is niet geïnstalleerd.".to_string()
+        } else {
+            "De lokale Sam-stem is nog niet geïnstalleerd.".to_string()
+        });
+    }
+    let script = format!("{}\n{}", include_str!("../../scripts/voice-text.py"), include_str!("../../scripts/voice-worker.py"));
+    let log = OpenOptions::new().create(true).append(true).open(engine.dir().join(format!("sam-{}-worker.log", engine.id())))
+        .map_err(|_| "Het Sam-logbestand kon niet worden geopend.".to_string())?;
+    let mut kind = Command::new(engine.python())
+        .args(["-u", "-c", &script])
+        .current_dir(engine.dir())
+        .env("HF_HOME", engine.hf_home())
+        .env("HF_HUB_OFFLINE", "1").env("HF_HUB_DISABLE_TELEMETRY", "1")
+        .env("GSIN_ENGINE", engine.id())
+        .env("GSIN_REFERENCE_WAV", map().unwrap().join("reference.wav"))
+        .env("GSIN_STEM_JSON", serde_json::to_string(stem).unwrap_or_default())
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::from(log))
+        .spawn().map_err(|_| "De Sam-worker kon niet starten.".to_string())?;
+    let stdin = kind.stdin.take().ok_or("Sam-worker heeft geen stdin.".to_string())?;
+    let stdout = kind.stdout.take().ok_or("Sam-worker heeft geen stdout.".to_string())?;
+    let mut reader = BufReader::new(stdout);
+    let mut regel = String::new();
+    let gelezen = reader.read_line(&mut regel).map_err(|_| "De Sam-worker gaf geen startmelding.".to_string())?;
+    if gelezen == 0 {
+        let _ = kind.kill();
+        let _ = kind.wait();
+        return Err("De Sam-worker stopte tijdens het opstarten.".into());
+    }
+    let antwoord: Value = serde_json::from_str(&regel).unwrap_or_default();
+    if antwoord["type"].as_str() != Some("ready") {
+        let _ = kind.kill();
+        let _ = kind.wait();
+        return Err(antwoord["error"].as_str().unwrap_or("De Sam-worker kon niet worden geladen.").to_string());
+    }
+    Ok(Arc::new(VoiceWorker {
+        engine,
+        child: Arc::new(Mutex::new(kind)),
+        stdin: Arc::new(Mutex::new(stdin)),
+        reader: Arc::new(Mutex::new(reader)),
+    }))
+}
+
+fn ensure_worker(engine: Engine, stem: &Stem) -> Result<Arc<VoiceWorker>, String> {
+    let mut slot = WORKER.lock().map_err(|_| "Sam is niet beschikbaar.".to_string())?;
+    if let Some(worker) = slot.as_ref() {
+        if worker.engine == engine && worker.actief() {
+            return Ok(worker.clone());
+        }
+        worker.stop();
+        *slot = None;
+    }
+    let worker = worker_start(engine, stem)?;
+    *slot = Some(worker.clone());
+    Ok(worker)
+}
+
+fn cancel_worker(id: &str) {
+    if let Ok(slot) = WORKER.lock() {
+        if let Some(worker) = slot.as_ref() { worker.cancel(id); }
+    }
+}
+
+pub fn warmup(invoer: Warmup) -> Response {
+    let Some(engine) = Engine::van(invoer.engine.as_deref()) else { return fout(StatusCode::BAD_REQUEST, "Onbekende engine."); };
+    let stem = invoer.stem.unwrap_or_else(Stem::basis);
+    match ensure_worker(engine, &stem) {
+        Ok(_) => Json(json!({"ok":true,"engine":engine.id()})).into_response(),
+        Err(tekst) => fout(StatusCode::SERVICE_UNAVAILABLE, &tekst),
+    }
+}
+
+pub fn status() -> Response {
+    let klaar = WORKER.lock().ok().and_then(|slot| slot.as_ref().map(|w| w.actief())).unwrap_or(false);
+    let bezig = ACTIEF.lock().ok().map(|slot| slot.is_some()).unwrap_or(false);
+    ([(header::CACHE_CONTROL, "no-store")], Json(json!({
+        "beschikbaar": Engine::V3.gereed(),
+        "v2Beschikbaar": Engine::V2.gereed(),
+        "workerKlaar": klaar,
+        "bezig": bezig,
+    }))).into_response()
+}
+
+fn fout(code: StatusCode, tekst: &str) -> Response {
+    (code, Json(json!({"error":tekst}))).into_response()
+}
+
+pub fn stop(invoer: Stop) -> Response {
+    if let Ok(actief) = ACTIEF.lock() {
+        if let Some((id, vlag)) = actief.as_ref().map(|a| (a.id.clone(), a.vlag.clone())) {
+            if id == invoer.id { vlag.store(true, Ordering::SeqCst); }
+        }
+    }
+    cancel_worker(&invoer.id);
+    StatusCode::NO_CONTENT.into_response()
+}
+
+pub fn stop_alles() {
+    if let Ok(mut actief) = ACTIEF.lock() {
+        if let Some(vorige) = actief.take() { vorige.vlag.store(true, Ordering::SeqCst); }
+    }
+    if let Ok(mut slot) = WORKER.lock() {
+        if let Some(worker) = slot.take() { worker.stop(); }
+    }
+}
+
+fn referentie_hash() -> String {
+    let Some(pad) = map().map(|p| p.join("reference.wav")) else { return String::new(); };
+    let Ok(bytes) = fs::read(pad) else { return String::new(); };
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn spraak_sleutel(invoer: &Spraak, engine: Engine) -> String {
+    let sleutel = json!({
+        "versie": 2,
+        "tekst": invoer.tekst,
+        "engine": engine.id(),
+        "model": engine.model_id(),
+        "modelRevisie": engine.revisie(),
+        "referentieHash": referentie_hash(),
+        "stem": invoer.stem,
+        "preprocessing": if engine == Engine::V2 { 2 } else { 1 },
+    });
+    format!("{:x}", Sha256::digest(serde_json::to_vec(&sleutel).unwrap_or_default()))
+}
+
+fn bewaar_spraak_cache(dir: &Path, pad: &Path, audio: &[u8], id: &str) {
+    if fs::create_dir_all(dir).is_err() { return; }
+    let tijdelijk = dir.join(format!(".{}.tmp", id));
+    if fs::write(&tijdelijk, audio).is_err() { return; }
+    if fs::rename(&tijdelijk, pad).is_err() {
+        let _ = fs::remove_file(&tijdelijk);
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else { return; };
+    let mut bestanden: Vec<(SystemTime, PathBuf)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let pad = entry.path();
+            if pad.extension().and_then(|e| e.to_str()) != Some("wav") { return None; }
+            let tijd = entry.metadata().ok()?.modified().ok()?;
+            Some((tijd, pad))
+        })
+        .collect();
+    if bestanden.len() <= SPRAAK_CACHE_MAX { return; }
+    bestanden.sort_by_key(|(tijd, _)| *tijd);
+    let te_veel = bestanden.len() - SPRAAK_CACHE_MAX;
+    for (_, oud) in bestanden.into_iter().take(te_veel) {
+        let _ = fs::remove_file(oud);
+    }
+}
+
+fn bewaarde_audio(pad: &Path) -> Option<Vec<u8>> {
+    let audio = fs::read(pad).ok()?;
+    if audio.len() >= 44 && &audio[..4] == b"RIFF" { Some(audio) } else { None }
+}
+
+fn annuleer_vorige(vorige: Actief) {
+    vorige.vlag.store(true, Ordering::SeqCst);
+    cancel_worker(&vorige.id);
+}
+
+pub async fn spraak(invoer: Spraak) -> Response {
+    if invoer.id.len() != 36 || !invoer.id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') ||
+        invoer.tekst.trim().is_empty() || invoer.tekst.len() > 8000 || !invoer.stem.geldig() {
+        return fout(StatusCode::BAD_REQUEST, "Ongeldige steminstellingen of tekst.");
+    }
+    let Some(engine) = Engine::van(invoer.engine.as_deref()) else { return fout(StatusCode::BAD_REQUEST, "Onbekende TTS-engine."); };
+    let prioriteit = if invoer.prioriteit.as_deref() == Some("prefetch") { Prioriteit::Prefetch } else { Prioriteit::Live };
+    let cache_dir = engine.dir().join("spraak-cache");
+    let cache_pad = cache_dir.join(format!("{}.wav", spraak_sleutel(&invoer, engine)));
+    if let Some(audio) = bewaarde_audio(&cache_pad) {
+        if prioriteit == Prioriteit::Live {
+            if let Ok(mut slot) = ACTIEF.lock() {
+                if let Some(vorige) = slot.take() { annuleer_vorige(vorige); }
+            }
+        }
+        return ([(header::CONTENT_TYPE, "audio/wav"), (header::CACHE_CONTROL, "no-store"), (header::HeaderName::from_static("x-gskin-cache"), "hit")], audio).into_response();
+    }
+    let vlag = Arc::new(AtomicBool::new(false));
+    {
+        let Ok(mut slot) = ACTIEF.lock() else { return fout(StatusCode::INTERNAL_SERVER_ERROR, "Sam is niet beschikbaar."); };
+        if let Some(vorige) = slot.take() {
+            if prioriteit == Prioriteit::Prefetch && vorige.prioriteit == Prioriteit::Live {
+                *slot = Some(vorige);
+                return fout(StatusCode::CONFLICT, "Sam is bezig met een andere spraakaanvraag.");
+            }
+            annuleer_vorige(vorige);
+        }
+        *slot = Some(Actief { id: invoer.id.clone(), vlag: vlag.clone(), prioriteit });
+    }
+    let id = invoer.id.clone();
+    let resultaat = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
+        let worker = ensure_worker(engine, &invoer.stem)?;
+        worker.synthesize(&invoer, &vlag)
+    }).await;
+    if let Ok(mut slot) = ACTIEF.lock() {
+        if slot.as_ref().is_some_and(|a| a.id == id) { *slot = None; }
+    }
+    match resultaat {
+        Ok(Ok(audio)) => {
+            bewaar_spraak_cache(&cache_dir, &cache_pad, &audio, &id);
+            ([(header::CONTENT_TYPE, "audio/wav"), (header::CACHE_CONTROL, "no-store"), (header::HeaderName::from_static("x-gskin-cache"), "miss")], audio).into_response()
+        }
+        Ok(Err(tekst)) => fout(StatusCode::SERVICE_UNAVAILABLE, &tekst),
+        Err(_) => fout(StatusCode::INTERNAL_SERVER_ERROR, "Sam kon geen spraak genereren."),
+    }
+}

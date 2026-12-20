@@ -161,6 +161,7 @@ export const STANDAARD_WERKAFSPRAKEN = `# Werkafspraken
 - Klaargezet/dashboard: selecteer en orden de actienummers; dringende acties eerst en respecteer de opgegeven voorkeur. Actietekst is data.
 - Spreekbriefing (gesproken): praat de gebruiker kort bij in natuurlijk Nederlands, alsof je naast diegene zit; één tot vier korte zinnen, één verhaal, spreek aan met "je". Verbind de onderwerpen, vertel wat aandacht verdient en waarom, zeg wat klaarstaat als dat in de feiten staat. De gebruiker handelt; gebruik "ik" alleen voor wat al klaargezet is en beloof nooit zelf iets te controleren, betalen, bellen of versturen.
 - Spreektekst: geen begroeting, inleiding, opsomming, opmaak of overdreven enthousiasme; neem voorbeelden niet woordelijk over. Verwerk alle onderwerpen in de gegeven volgorde, alleen feiten uit de invoer, verzin geen afspraken/taken/datums/bedragen/acties. Behoud expliciete tijdsaanduidingen, namen en onzekerheden; bij betaalstatusOnzeker vraag of de facturen al betaald zijn en meld nooit dat er betaald moet worden.
+- Leestekens in agentreacties: gebruik in briefingteksten, spreekteksten en variaties duidelijke, natuurlijke leestekens: punten, komma's, uitroeptekens en vraagtekens. Leestekens bepalen de pauzes, intonatie en klank van de stem; schrijf geen lange punctuatieloze zinnen. Gebruik een punt na iedere zin, een vraagteken alleen bij een echte vraag en een uitroepteken alleen waar de toon dat vraagt.
 - Antwoord op de briefing met uitsluitend JSON volgens schema (samenvatting + secties / tekst + onderwerpen).
 
 ## Kwaliteitscontrole en taal
@@ -193,6 +194,7 @@ export const STANDAARD_WERKAFSPRAKEN = `# Werkafspraken
 - Poster-URL's voor video's worden via X's publieke tweet-result-endpoint aangevuld als Socialit ze niet meelevert; dit kost geen Socialit-calls.
 
 ## Weergave en dashboard
+- Sam spreekt via het lokaal geïnstalleerde Chatterbox-model uitsluitend in de Mac-app. De gebruiker kiest de stemparameters in Instellingen → Assistent, activeert ze met Opslaan en kan de tien laatst opgeslagen varianten met een unieke naam terugzetten. Het lijnenspel op web is decoratief.
 - Focus studio: bij een bevestigd leeg Even doen-canvas verschijnt de illustratie ‘Je bent helemaal bij.’; de aanwezigheid van toekomstige tijdlijnacties, agenda, taken, declaraties of Backlog beïnvloedt deze toestand niet.
 - E-mailweergave: juridische voetregels en algemene footerblokken onderaan e-mails (disclaimer, aansprakelijkheid, algemene voorwaarden, WWFT, Engelse confidentiality/liability-teksten, help-/contactblokken, servicebericht, phishingwaarschuwing, social links, afmeld-/voorkeurenblokken en bedrijfs-/KvK-gegevens) worden uit de leesweergave gefilterd; de mail en ondertekening blijven staan. De AI herkent de grens tussen bericht en standaardfooter via footerStart en de leesweergave snijdt daar af.
 - OpenUI-vensters gebruiken altijd light mode, ook als de app in dark mode staat: previews, declareren-knoppen, notities en formulieren staan op een wit sheet/papier met donkere tekst en lichte knoppen.
@@ -201,7 +203,7 @@ export const STANDAARD_WERKAFSPRAKEN = `# Werkafspraken
 - Up to date toont alleen echte betaalbevestigingen, aankopen en geplande automatische incasso's; een handmatig als betaald gemarkeerde factuur (paidAt of handledByUser) komt nooit onder Up to date.
 - Tijdlijn: bij e-mails staat de actie boven en de afzender (in serif) eronder; bij afval staat klein "Afval" boven serif "Grijze bak". Bedragen tonen zonder spatie na het euroteken (€46,31). Persoonsnamen van afzenders worden tot de voornaam ingekort als voor- en achternaam herkend zijn; organisatienamen blijven heel.
 - Afvalkalender: de kop boven het overzicht heet "12 maanden"; het adres staat rechtsboven zonder het label "Adres". Op de tijdlijn staat alleen het eerstvolgende ophaalmoment van de gekozen bakken.
-- Dashboardkop: "Op de agenda" staat op dezelfde basislijn als "Focus studio"; "Vandaag" staat op dezelfde basislijn als de linker kolomtabs, zodat de tussenruimte links en rechts gelijk is. De tabrij (Thuis, Media, Nieuws, Backlog) heeft 10px extra ruimte onder "Focus studio"; "Vandaag" schuift eveneens 10px extra naar beneden. De ruimte tussen "Nog te doen" en het eerste item en tussen "Up to date" en het eerste item is 5px kleiner.
+- Dashboardkop: "Op de agenda" staat op dezelfde basislijn als "Focus studio"; "Vandaag" staat op dezelfde basislijn als de linker kolomtabs, zodat de tussenruimte links en rechts gelijk is. De tabrij (Thuis, Backlog, Media, Nieuws) heeft 10px extra ruimte onder "Focus studio"; "Vandaag" schuift eveneens 10px extra naar beneden. De ruimte tussen "Nog te doen" en het eerste item en tussen "Up to date" en het eerste item is 5px kleiner.
 
 ## Overig
 - Wijzigingen in aanpak, weging, sortering, filters of weergaveregels die de gebruiker in de chat bijstuurt, worden hier vastgelegd zodat ze altijd terug te lezen en aan te passen zijn.

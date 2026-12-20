@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { SonosSpeler } from "./Sonos";
-import { ThuisScene, type ThuisSceneNaam } from "./ThuisScene";
-import { ThuisSceneDag } from "./ThuisSceneDag";
+import type { ThuisSceneNaam } from "./ThuisScene";
+import { ThuisStraat } from "./ThuisStraat";
 import { useApp } from "./AppProvider";
 import { hueLampen, type HueScene } from "@/lib/hue";
 import { thuisWebVerzoek, type ThuisVerbinding } from "@/lib/thuis-verbinding";
@@ -15,38 +15,25 @@ const SCENES: { id: ThuisSceneNaam; naam: string; dim: number; stip: string }[] 
   { id: "uit", naam: "Uit", dim: 0, stip: "#737483" },
 ];
 
-/** Volgt het dark-thema (de app zet daarvoor de `dark`-klasse op <html>). */
-function useDonker() {
-  const [donker, zetDonker] = useState(false);
-  useEffect(() => {
-    const html = document.documentElement;
-    const meet = () => zetDonker(html.classList.contains("dark"));
-    meet();
-    const kijker = new MutationObserver(meet);
-    kijker.observe(html, { attributes: true, attributeFilter: ["class"] });
-    return () => kijker.disconnect();
-  }, []);
-  return donker;
-}
-
 /**
- * Thuis: Hue-scènes met dimmer en het Sonos-blok. Vormgeving volgt de mockup
- * (nachtraam + lavendel accent); kleuren komen uit het thema zodat light en
- * dark allebei kloppen.
+ * Thuis: de Hue Living Street met scènes, dimmer en het Sonos-blok.
+ * De straat volgt de astronomie en de echte Hue-status; bij een gekozen eigen
+ * woning krijgen de overige woningen zacht autonoom omgevingslicht.
  */
 export function ThuisPaneel({verbinding}:{verbinding:ThuisVerbinding}) {
   const [scene, zetScene] = useState<ThuisSceneNaam>("avond");
   const [dim, zetDim] = useState(SCENES[0].dim);
-  const donker = useDonker();
-  const { desktop, settings: { hueBrug, hueSleutel, hueLampIds } } = useApp();
+  const [gewenst, zetGewenst] = useState<{ niveau: number; kleur?: ThuisSceneNaam } | null>(null);
+  const { desktop, weather, settings: { hueBrug, hueSleutel, hueLampIds, hueEigenHuis } } = useApp();
   const gekoppeld = verbinding.hue;
   const [hueFout, zetHueFout] = useState("");
   const revisie = useRef(0);
   const timer = useRef<number | undefined>(undefined);
+  const optimistischTimer = useRef<number | undefined>(undefined);
   const reeks = useRef(Promise.resolve());
 
   useEffect(() => {
-    if (!gekoppeld || verbinding.lampen.length !== 2 || timer.current !== undefined) return;
+    if (!gekoppeld || verbinding.lampen.length !== 2 || timer.current !== undefined || gewenst) return;
     const gemiddeld = Math.round((verbinding.lampen[0].niveau + verbinding.lampen[1].niveau) / 2);
     zetDim(gemiddeld);
     zetScene(huidig => gemiddeld === 0 ? "uit" : huidig === "uit" ? "avond" : huidig);
@@ -55,6 +42,7 @@ export function ThuisPaneel({verbinding}:{verbinding:ThuisVerbinding}) {
   useEffect(() => () => {
     revisie.current++;
     window.clearTimeout(timer.current);
+    window.clearTimeout(optimistischTimer.current);
   },[]);
 
   function stelDimIn(niveau: number, kleur?: HueScene) {
@@ -62,6 +50,8 @@ export function ThuisPaneel({verbinding}:{verbinding:ThuisVerbinding}) {
     if (!gekoppeld) return;
     const versie = ++revisie.current;
     window.clearTimeout(timer.current);
+    window.clearTimeout(optimistischTimer.current);
+    zetGewenst({ niveau, kleur });
     timer.current = window.setTimeout(() => {
       timer.current = undefined;
       reeks.current = reeks.current.then(async () => {
@@ -74,14 +64,22 @@ export function ThuisPaneel({verbinding}:{verbinding:ThuisVerbinding}) {
               body:JSON.stringify({niveau,scene:kleur})});
             if (!response.ok) throw new Error("Hue kon niet worden ingesteld.");
           }
-          if (versie === revisie.current) zetHueFout("");
+          if (versie === revisie.current) {
+            zetHueFout("");
+            window.dispatchEvent(new Event("gskin2:thuis-verbinding"));
+            optimistischTimer.current = window.setTimeout(() => {
+              if (versie === revisie.current) zetGewenst(null);
+            }, 900);
+          }
         } catch (fout) {
-          if (versie === revisie.current) zetHueFout(fout instanceof Error ? fout.message : "Dimmen is mislukt.");
+          if (versie === revisie.current) {
+            zetGewenst(null);
+            zetHueFout(fout instanceof Error ? fout.message : "Dimmen is mislukt.");
+          }
         }
       });
     }, 140);
   }
-
 
   const kiesScene = (id: ThuisSceneNaam, niveau: number) => {
     zetScene(id);
@@ -89,10 +87,8 @@ export function ThuisPaneel({verbinding}:{verbinding:ThuisVerbinding}) {
   };
 
   return <div className="thuis">
-    <div className="thuis-venster">
-      {donker ? <ThuisScene scene={scene} dim={dim} /> : <ThuisSceneDag scene={scene} dim={dim} />}
-      <span className="thuis-aanwezig">Ik ben thuis</span>
-    </div>
+    <ThuisStraat lampen={verbinding.lampen} gekoppeld={gekoppeld} eigenHuis={hueEigenHuis ?? 0}
+      gewenst={gekoppeld ? gewenst : null} weerConditie={weather?.condition ?? null} />
 
     {gekoppeld && <>
     <div className="thuis-scenes" role="group" aria-label="Lichtscène">

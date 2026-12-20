@@ -25,7 +25,7 @@ import { Avatar, Card, CardHeading } from "./ui";
 import { useApp } from "./AppProvider";
 import { useInboxRealtime } from "@/lib/use-realtime";
 import { enqueueMailAction } from "@/lib/actie-wachtrij";
-import { speelNotificatieGeluid } from "@/lib/geluid";
+import { speelNieuweMailMelding } from "@/lib/sam-melding";
 
 export type PendingMessage = {
   conversationId: string;
@@ -825,8 +825,8 @@ function useInboxState() {
     const fresh = newItems.filter((item) => !announced.current?.has(item.conversationId));
     if (fresh.length === 0) return;
     for (const item of fresh) announced.current.add(item.conversationId);
-    // Eén keer per nieuwe melding: het belletje.
-    speelNotificatieGeluid();
+    // Eén keer per nieuwe melding: op de Mac spreekt Sam, anders het belletje.
+    speelNieuweMailMelding();
     showMailNotification({
       from: fresh[0].from,
       subject: fresh[0].subject,
