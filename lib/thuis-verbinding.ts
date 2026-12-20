@@ -21,6 +21,10 @@ export function useThuisVerbinding(desktop: boolean, actief: boolean, ip: string
   const a = ids[0], b = ids[1];
   useEffect(() => {
     if (!actief) return;
+    if (!desktop && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname)) {
+      zetStatus({hue:false,sonos:false,lampen:[]});
+      return;
+    }
     let gestopt = false;
     let timer: number | undefined;
     let controller: AbortController | undefined;

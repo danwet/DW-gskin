@@ -9,6 +9,7 @@ const stem = z.object({
   stem: z.enum(["like", "dislike"]),
   titel: z.string().max(200).optional().default(""),
   kanaal: z.string().max(100).optional().default(""),
+  kanaalId: z.string().regex(/^UC[\w-]{22}$/).optional(),
 });
 const stemmenSchema = z.record(z.string().regex(/^[\w-]{11}$/), stem)
   .refine((waarde) => Object.keys(waarde).length <= 500);

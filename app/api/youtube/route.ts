@@ -8,7 +8,7 @@ import { supabaseReadJson, supabaseWriteJson } from "@/lib/supabase/kv";
 import type { Artikel } from "@/lib/media";
 import { abonnementen, filterShorts, mediaVideos, recenteVideos, vulVideoDuren } from "@/lib/youtube";
 import { aanbevelingenVoorProfiel } from "@/lib/youtube-aanbevelingen";
-import { focusBronnen, kijkZichtbaarheidsduurMs, leegProfiel, recenteFocus, verdeel, type FocusStem, type Kijkmodus, type Kijkprofiel } from "@/lib/youtube-leren";
+import { focusBronnen, focusKanaalIds, kijkZichtbaarheidsduurMs, leegProfiel, recenteFocus, verdeel, type FocusStem, type Kijkmodus, type Kijkprofiel } from "@/lib/youtube-leren";
 
 const scope="https://www.googleapis.com/auth/youtube.readonly";
 const cookie="gskin_youtube_state";
@@ -22,12 +22,13 @@ function leesStemmen(waarde: unknown): Record<string, FocusStem> {
   const uit: Record<string, FocusStem> = {};
   for (const [videoId, ruw] of Object.entries(waarde as Record<string, unknown>)) {
     if (!/^[\w-]{11}$/.test(videoId) || !ruw || typeof ruw !== "object") continue;
-    const stem = ruw as { stem?: unknown; titel?: unknown; kanaal?: unknown };
+    const stem = ruw as { stem?: unknown; titel?: unknown; kanaal?: unknown; kanaalId?: unknown };
     if (stem.stem !== "like" && stem.stem !== "dislike") continue;
     uit[videoId] = {
       stem: stem.stem,
       titel: typeof stem.titel === "string" ? stem.titel : "",
       kanaal: typeof stem.kanaal === "string" ? stem.kanaal : "",
+      kanaalId: typeof stem.kanaalId === "string" && /^UC[\w-]{22}$/.test(stem.kanaalId) ? stem.kanaalId : undefined,
     };
   }
   return uit;
@@ -173,15 +174,22 @@ export async function GET(req:Request) {
     const resultaat=videos ? await (async () => {
       const kanaalIds = data.keuze.length ? data.keuze : (await haalAbonnementen(user.id,accessToken,fallbackKanalen)).map(kanaal => kanaal.id);
       const abonnementIds = new Set(kanaalIds);
-      const [eigenRuw, aanbevolenRuw] = await Promise.all([
+      const extraKanaalIds = modus === "focus"
+        ? focusKanaalIds(kijkprofiel, stemmen, abonnementIds, 4)
+        : [];
+      const [eigenRuw, aanbevolenRuw, extraKanaalRuw] = await Promise.all([
         recenteVideos(accessToken, kanaalIds),
         modus === "focus"
           ? aanbevelingenVoorProfiel(user.id,accessToken,kijkprofiel,stemmen).catch(() => [])
           : Promise.resolve([]),
+        modus === "focus" && extraKanaalIds.length
+          ? recenteVideos(accessToken, extraKanaalIds).catch(() => [])
+          : Promise.resolve([]),
       ]);
       const eigen = modus === "focus" ? eigenRuw.filter(item => !teOudBekeken(item)) : eigenRuw;
       const eigenIds = new Set(eigen.map(item => item.youtube ?? item.link));
-      const aanbevolen = aanbevolenRuw.filter(item =>
+      const buitenRuw = [...aanbevolenRuw, ...extraKanaalRuw];
+      const aanbevolen = buitenRuw.filter(item =>
         !eigenIds.has(item.youtube ?? item.link) &&
         !(item.kanaalId && abonnementIds.has(item.kanaalId)) &&
         (modus !== "focus" || !teOudBekeken(item)));

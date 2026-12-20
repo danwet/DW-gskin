@@ -10,6 +10,7 @@ const kijk = z.object({
   videoId: z.string().regex(/^[\w-]{11}$/),
   titel: z.string().trim().min(1).max(200),
   kanaal: z.string().trim().max(100),
+  kanaalId: z.string().regex(/^UC[\w-]{22}$/).optional(),
   volledig: z.boolean(),
   gespeeld: z.number().min(0).max(86_400).optional(),
   duur: z.number().min(0).max(86_400).optional(),
@@ -17,9 +18,10 @@ const kijk = z.object({
 });
 const profielSchema = z.object({
   kanalen: z.record(z.string(), z.number()),
+  kanaalIds: z.record(z.string(), z.string().regex(/^UC[\w-]{22}$/)).optional(),
   termen: z.record(z.string(), z.number()),
   gekeken: z.record(z.string(), z.string()).optional(),
-  recent: z.array(kijk.extend({tijd:z.number()})).max(100).optional(),
+  recent: z.array(kijk.extend({tijd:z.number()})).max(200).optional(),
   volledig: z.number(),
   gestart: z.number(),
   bijgewerkt: z.string().nullable(),
@@ -43,7 +45,7 @@ export async function POST(req: Request) {
   const bestaand = profielSchema.safeParse(doc.value);
   if (doc.value && !bestaand.success) return Response.json({ ok: false }, { status: 503 });
   const profiel: Kijkprofiel = bestaand.success
-    ? { ...leegProfiel, ...bestaand.data, gekeken: bestaand.data.gekeken ?? {} }
+    ? { ...leegProfiel, ...bestaand.data, kanaalIds: bestaand.data.kanaalIds ?? {}, gekeken: bestaand.data.gekeken ?? {} }
     : leegProfiel;
   const volgende = leer(profiel, parsed.data);
   const ok = await supabaseWriteJson("dw_user_state", "user_id", sleutel(user.id), volgende);

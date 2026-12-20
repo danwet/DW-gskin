@@ -24,6 +24,7 @@ export function XAccounts() {
   const [fout, zetFout] = useState("");
   const [melding, zetMelding] = useState("");
   const [bezig, zetBezig] = useState<string | null>(null);
+  const [bevestig, zetBevestig] = useState<string | null>(null);
 
   const laad = useCallback(async (force = false) => {
     zetFout("");
@@ -63,8 +64,8 @@ export function XAccounts() {
 
   async function verbreek(account: XAccount) {
     if (bezig) return;
-    if (!window.confirm(`Verbinding met X (@${account.username || account.id}) verbreken?`)) return;
     zetBezig(account.id);
+    zetBevestig(null);
     zetFout("");
     zetMelding("");
     try {
@@ -137,9 +138,21 @@ export function XAccounts() {
               <RefreshCw size={14} aria-hidden /> Opnieuw verbinden
             </a>
           )}
-          <button type="button" className={knop} disabled={bezig === account.id} onClick={() => void verbreek(account)}>
-            {bezig === account.id ? "Bezig…" : "Verbinding verbreken"}
-          </button>
+          {bevestig === account.id ? (
+            <>
+              <span className="self-center text-[12px] text-[var(--muted)]">Verbinding verbreken?</span>
+              <button type="button" className={knop} disabled={bezig === account.id} onClick={() => void verbreek(account)}>
+                {bezig === account.id ? "Bezig…" : "Ja, verbreken"}
+              </button>
+              <button type="button" className={knop} disabled={bezig === account.id} onClick={() => zetBevestig(null)}>
+                Annuleren
+              </button>
+            </>
+          ) : (
+            <button type="button" className={knop} disabled={bezig === account.id} onClick={() => zetBevestig(account.id)}>
+              Verbinding verbreken
+            </button>
+          )}
         </div>
       </section>;
     })}

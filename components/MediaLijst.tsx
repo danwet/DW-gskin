@@ -62,7 +62,7 @@ function FeedInhoud({ artikel: a, bewaard, opBewaren, autoplay, kaartOpen, volle
     {url && <KopieerLink url={url} />}
     {bewaarknop}
   </div>;
-  if (a.youtube) return <Video id={a.youtube} titel={a.titel} kanaal={a.bron} datum={a.datum} duur={a.duur} bewaaractie={acties} autoplay={autoplay} kaartOpen={kaartOpen} volledigBekeken={volledigBekeken} />;
+  if (a.youtube) return <Video id={a.youtube} titel={a.titel} kanaal={a.bron} kanaalId={a.kanaalId} datum={a.datum} duur={a.duur} bewaaractie={acties} autoplay={autoplay} kaartOpen={kaartOpen} volledigBekeken={volledigBekeken} />;
   return <>
     {a.tekst && <div className="gskin2-artikel"><p style={{ whiteSpace: "pre-wrap" }}>{a.tekst}</p></div>}
     {a.media && (a.soort === "audio" ? <audio className="w-full" controls preload="none" src={a.media} /> : <video className="w-full" controls playsInline preload="none" src={a.media} />)}
@@ -215,6 +215,23 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
 
   const focusOrde = useRef<{ modus: Kijkmodus; posities: Map<string, number> } | null>(null);
   const [versie, ververs] = useState(0);
+  useEffect(() => {
+    if (modus !== "focus") return;
+    let timer: number | undefined;
+    const bij = () => {
+      focusOrde.current = null;
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        ververs(v => v + 1);
+      }, 700);
+    };
+    window.addEventListener("gskin2:youtube-stem-server", bij);
+    return () => {
+      window.removeEventListener("gskin2:youtube-stem-server", bij);
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [modus]);
   useEffect(() => {
     const c = new AbortController();
     const cache = leesBroncache(sleutel);
@@ -419,7 +436,12 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
   const gezieneVideoIds = new Set([...bekekenVideos, ...kandidaten.flatMap(a => a.youtube && isBekeken(berichtId(a)) ? [a.youtube] : [])]);
   const stemmenVoorFocus = Object.fromEntries(Object.entries(stemmen).map(([videoId, stem]) => {
     const artikel = kandidaten.find(a => a.youtube === videoId);
-    return [videoId, { ...stem, titel: stem.titel || artikel?.titel || "", kanaal: stem.kanaal || artikel?.bron || "" }];
+    return [videoId, {
+      ...stem,
+      titel: stem.titel || artikel?.titel || "",
+      kanaal: stem.kanaal || artikel?.bron || "",
+      kanaalId: stem.kanaalId || artikel?.kanaalId,
+    }];
   }));
   const geordend = isFocus
     ? recenteFocus(kandidaten, kijkmomenten, gezieneVideoIds, Date.now(), stemmenVoorFocus)

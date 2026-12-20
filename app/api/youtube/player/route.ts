@@ -13,6 +13,8 @@ export function GET(req: Request) {
   const tijd = /^[0-9]{1,8}$/.test(start) ? start : "0";
   const titel = params.get("titel") ?? "";
   const kanaal = params.get("kanaal") ?? "";
+  const kanaalIdRuw = params.get("kanaalId") ?? "";
+  const kanaalId = /^UC[\w-]{22}$/.test(kanaalIdRuw) ? kanaalIdRuw : "";
   const desktop = params.get("desktop") === "1";
   const ingebed = params.get("modus") === "kaart";
   const gedimd = ingebed && params.get("gedimd") === "1";
@@ -94,7 +96,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
   </div>
 </div>
 <script>(function(){
-  var ID=${json(id)},TITEL=${json(titel)},KANAAL=${json(kanaal)},DESKTOP=${desktop ? "true" : "false"},START=${startSeconden},INGEBED=${ingebed ? "true" : "false"};
+  var ID=${json(id)},TITEL=${json(titel)},KANAAL=${json(kanaal)},KANAALID=${json(kanaalId)},DESKTOP=${desktop ? "true" : "false"},START=${startSeconden},INGEBED=${ingebed ? "true" : "false"};
   var OORSPRONG="https://www.youtube-nocookie.com";
   var frame=document.getElementById("yt");
   var speelKnop=document.getElementById("speel"), speelIcoon=document.getElementById("speel-icoon");
@@ -136,6 +138,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
     gemeld={gespeeld:gespeeldSeconden,percentage:percentage!=null?percentage:-1};
     var bericht={type:"gskin-youtube-kijkmoment",id:ID,volledig:isVolledig,gespeeld:gespeeldSeconden};
     var data={videoId:ID,titel:TITEL,kanaal:KANAAL,volledig:isVolledig,gespeeld:gespeeldSeconden};
+    if(KANAALID) data.kanaalId=KANAALID;
     if(duurSeconden){ bericht.duur=duurSeconden; data.duur=duurSeconden; }
     if(percentage!=null){ bericht.percentage=percentage; data.percentage=percentage; }
     if(parent!==window) parent.postMessage(bericht,location.origin);

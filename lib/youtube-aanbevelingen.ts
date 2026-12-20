@@ -3,56 +3,78 @@ import { supabaseReadJson, supabaseWriteJson } from "./supabase/kv";
 import { aanbevolenVideos, filterShorts, vulVideoDuren } from "./youtube";
 import { aanbevelingsQueries, type FocusStem, type Kijkprofiel } from "./youtube-leren";
 
-const CACHE_TTL = 4 * 3_600_000;
-// De zoek-API kost 100 quota-eenheden per query. De cache blijft vier uur
-// geldig zolang de zoekopdrachten uit het kijkprofiel niet veranderen.
-const MAX_ITEMS = 50;
+const QUERY_TTL = 6 * 3_600_000;
+// De zoek-API kost 100 quota-eenheden per query. Daarom cachen we per query:
+// nieuwe opdrachten kosten alleen quota, bestaande resultaten blijven tot 6 uur
+// bruikbaar, ook als het kijkprofiel alweer iets is veranderd.
+const MAX_QUERIES = 5;
+const MAX_QUERY_RESULTS = 30;
+const MAX_ITEMS = 90;
+const MAX_CACHE_QUERIES = 30;
 
 const sleutel = (id: string) => "youtube-aanbevelingen:" + id;
 
-type Cache = {
+type QueryCache = {
   bijgewerkt: number;
-  queries: string[];
   items: Artikel[];
 };
 
-function leesCache(waarde: unknown): Cache | null {
+type Cache = {
+  queryCache: Record<string, QueryCache>;
+};
+
+function leesArtikel(waarde: unknown): Artikel | null {
   if (!waarde || typeof waarde !== "object") return null;
-  const c = waarde as Partial<Cache>;
-  if (!Array.isArray(c.items) || typeof c.bijgewerkt !== "number" || !Number.isFinite(c.bijgewerkt)) return null;
-  const items = c.items.flatMap(item => {
-    if (!item || typeof item !== "object") return [];
-    const a = item as unknown as Record<string, unknown>;
-    if (typeof a.youtube !== "string" || !/^[\w-]{11}$/.test(a.youtube) ||
-        typeof a.titel !== "string" || !a.titel || typeof a.bron !== "string") return [];
-    return [{
-      youtube: a.youtube,
-      kanaalId: typeof a.kanaalId === "string" ? a.kanaalId : undefined,
-      titel: a.titel,
-      bron: a.bron,
-      tekst: "",
-      datum: typeof a.datum === "number" && Number.isFinite(a.datum) ? a.datum : 0,
-      duur: typeof a.duur === "number" && Number.isFinite(a.duur) && a.duur > 0 ? a.duur : undefined,
-      link: typeof a.link === "string" ? a.link : "https://www.youtube.com/watch?v=" + a.youtube,
-      foto: typeof a.foto === "string" ? a.foto : "https://i.ytimg.com/vi/" + a.youtube + "/mqdefault.jpg",
-    }];
-  });
+  const a = waarde as unknown as Record<string, unknown>;
+  if (typeof a.youtube !== "string" || !/^[\w-]{11}$/.test(a.youtube) ||
+      typeof a.titel !== "string" || !a.titel || typeof a.bron !== "string") return null;
   return {
-    bijgewerkt: c.bijgewerkt,
-    queries: Array.isArray(c.queries) ? c.queries.filter((q): q is string => typeof q === "string") : [],
-    items,
+    youtube: a.youtube,
+    kanaalId: typeof a.kanaalId === "string" ? a.kanaalId : undefined,
+    titel: a.titel,
+    bron: a.bron,
+    tekst: "",
+    datum: typeof a.datum === "number" && Number.isFinite(a.datum) ? a.datum : 0,
+    duur: typeof a.duur === "number" && Number.isFinite(a.duur) && a.duur > 0 ? a.duur : undefined,
+    link: typeof a.link === "string" ? a.link : "https://www.youtube.com/watch?v=" + a.youtube,
+    foto: typeof a.foto === "string" ? a.foto : "https://i.ytimg.com/vi/" + a.youtube + "/mqdefault.jpg",
   };
 }
 
-function zelfdeQueries(a: string[], b: string[]): boolean {
-  return a.length === b.length && a.every((query, index) => query === b[index]);
+function leesCache(waarde: unknown): Cache | null {
+  if (!waarde || typeof waarde !== "object") return null;
+  const ruw = waarde as { queryCache?: unknown };
+  if (!ruw.queryCache || typeof ruw.queryCache !== "object" || Array.isArray(ruw.queryCache)) return null;
+  const queryCache: Record<string, QueryCache> = {};
+  for (const [query, entry] of Object.entries(ruw.queryCache as Record<string, unknown>)) {
+    if (typeof query !== "string" || !query || !entry || typeof entry !== "object") continue;
+    const e = entry as { bijgewerkt?: unknown; items?: unknown };
+    if (typeof e.bijgewerkt !== "number" || !Number.isFinite(e.bijgewerkt) || !Array.isArray(e.items)) continue;
+    queryCache[query] = {
+      bijgewerkt: e.bijgewerkt,
+      items: e.items.map(leesArtikel).filter((item): item is Artikel => Boolean(item)),
+    };
+  }
+  return { queryCache };
+}
+
+/** Wisselt resultaten van de verschillende zoekopdrachten af, zodat één query niet alles domineert. */
+function wisselAf(lijsten: Artikel[][]): Artikel[] {
+  const uit: Artikel[] = [];
+  const langste = Math.max(0, ...lijsten.map(lijst => lijst.length));
+  for (let i = 0; i < langste; i++) {
+    for (const lijst of lijsten) {
+      if (i < lijst.length) uit.push(lijst[i]);
+    }
+  }
+  return uit;
 }
 
 /**
  * Haalt video's buiten de abonnementen op die passen bij de onderwerpen en
- * kanalen waar de gebruiker echt naar kijkt. Resultaten worden gecachet in
- * Supabase vanwege de zoekquota; bij een API-fout blijven oude resultaten
- * bruikbaar en werkt de Focus-lijst gewoon door.
+ * kanalen waar de gebruiker echt naar kijkt. Elke zoekopdracht wordt apart
+ * gecachet in Supabase vanwege de zoekquota; bij een API-fout blijven oude
+ * resultaten van die query bruikbaar en werkt de Focus-lijst gewoon door.
  */
 export async function aanbevelingenVoorProfiel(
   userId: string,
@@ -60,39 +82,50 @@ export async function aanbevelingenVoorProfiel(
   profiel: Kijkprofiel,
   stemmen: Record<string, FocusStem> = {},
 ): Promise<Artikel[]> {
-  const queries = aanbevelingsQueries(profiel, stemmen);
+  const queries = aanbevelingsQueries(profiel, stemmen).slice(0, MAX_QUERIES);
   if (!queries.length) return [];
 
-  let cache: Cache | null = null;
+  let queryCache: Record<string, QueryCache> = {};
   try {
     const doc = await supabaseReadJson("dw_user_state", "user_id", sleutel(userId));
-    if (doc.ok) cache = leesCache(doc.value);
+    if (doc.ok) queryCache = leesCache(doc.value)?.queryCache ?? {};
   } catch { /* Zonder cache gewoon verder. */ }
 
   const nu = Date.now();
-  if (cache) {
-    const leeftijd = nu - cache.bijgewerkt;
-    if (leeftijd >= 0 && leeftijd < CACHE_TTL && zelfdeQueries(cache.queries, queries)) return filterShorts(cache.items);
-  }
-
-  const resultaten = await Promise.all(queries.map(async query => {
+  let cacheGewijzigd = false;
+  const perQuery = await Promise.all(queries.map(async query => {
+    const bestaand = queryCache[query];
+    if (bestaand && nu - bestaand.bijgewerkt >= 0 && nu - bestaand.bijgewerkt < QUERY_TTL) {
+      return bestaand.items;
+    }
     try {
-      return { gelukt: true, items: await aanbevolenVideos(token, query) };
+      const items = await aanbevolenVideos(token, query, MAX_QUERY_RESULTS);
+      const metDuur = await vulVideoDuren(token, items).catch(() => items);
+      queryCache[query] = { bijgewerkt: nu, items: metDuur };
+      cacheGewijzigd = true;
+      return metDuur;
     } catch {
-      return { gelukt: false, items: [] as Artikel[] };
+      return bestaand?.items ?? [];
     }
   }));
-  if (!resultaten.some(resultaat => resultaat.gelukt)) return cache ? filterShorts(cache.items) : [];
+
+  if (cacheGewijzigd) {
+    const nieuwste = Object.entries(queryCache)
+      .sort((a, b) => b[1].bijgewerkt - a[1].bijgewerkt)
+      .slice(0, MAX_CACHE_QUERIES);
+    try {
+      await supabaseWriteJson("dw_user_state", "user_id", sleutel(userId), {
+        queryCache: Object.fromEntries(nieuwste),
+      });
+    } catch { /* Cache schrijven is optioneel. */ }
+  }
 
   const gezien = new Set<string>();
-  const items = await filterShorts(await vulVideoDuren(token, resultaten.flatMap(resultaat => resultaat.items).filter(item => {
+  const items = wisselAf(perQuery).filter(item => {
     if (!item.youtube || gezien.has(item.youtube)) return false;
     gezien.add(item.youtube);
     return true;
-  }).slice(0, MAX_ITEMS)));
-
-  try {
-    await supabaseWriteJson("dw_user_state", "user_id", sleutel(userId), { bijgewerkt: nu, queries, items });
-  } catch { /* Cache schrijven is optioneel. */ }
-  return items;
+  }).slice(0, MAX_ITEMS);
+  if (!items.length) return [];
+  return filterShorts(await vulVideoDuren(token, items));
 }

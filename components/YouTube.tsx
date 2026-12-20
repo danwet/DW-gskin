@@ -93,12 +93,13 @@ function startPositie(id:string):number{
   return leesVoortgang(id);
 }
 
-export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,autoplay=false,kaartOpen=true,volledigBekeken=false}:{id:string;titel:string;kanaal?:string;datum?:number;duur?:number;bewaaractie?:ReactNode;autoplay?:boolean;kaartOpen?:boolean;volledigBekeken?:boolean}){
+export function Video({id,titel,kanaal="",kanaalId="",datum,duur:duurVooraf,bewaaractie,autoplay=false,kaartOpen=true,volledigBekeken=false}:{id:string;titel:string;kanaal?:string;kanaalId?:string;datum?:number;duur?:number;bewaaractie?:ReactNode;autoplay?:boolean;kaartOpen?:boolean;volledigBekeken?:boolean}){
   const speler=useRef<HTMLIFrameElement>(null);
   const {account}=useApp();
   const videoStatus=gebruikVideoStatus();
   const live=useYoutubeLive();
   const email=account?.email;
+  const kanaalIdSchoon=/^UC[\w-]{22}$/.test(kanaalId)?kanaalId:undefined;
   const beginDuur=Number.isFinite(duurVooraf)&&(duurVooraf??0)>0?Math.round(duurVooraf!):0;
   const tijd=useRef(typeof window!=="undefined"?startPositie(id):0);
   const tijdFloat=useRef(tijd.current);
@@ -132,7 +133,7 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
     }
     if(volledig) kijk.current.volledig=true;
     kijk.current.gestart=true;
-    const moment:Kijkmoment={videoId:id,titel:titel.slice(0,200),kanaal:kanaal.slice(0,100),volledig,
+    const moment:Kijkmoment={videoId:id,titel:titel.slice(0,200),kanaal:kanaal.slice(0,100),kanaalId:kanaalIdSchoon,volledig,
       gespeeld:gespeeldSeconden,duur:duurSeconden,percentage};
     laatstGemeld.current={gespeeld:gespeeldSeconden,percentage:percentage??-1,volledig:volledig||laatste.volledig};
     meldLokaalKijkmoment(email,moment,datum);
@@ -166,7 +167,7 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
   const kiesStem=(nieuw:"like"|"dislike")=>{
     const volgende=stem===nieuw?null:nieuw;
     zetStem(volgende);
-    bewaarYoutubeStem(email,id,volgende,titel,kanaal);
+    bewaarYoutubeStem(email,id,volgende,titel,kanaal,kanaalIdSchoon??"");
   };
   const volumeRef=useRef(volume); volumeRef.current=volume;
   const mutedRef=useRef(muted); mutedRef.current=muted;
@@ -281,7 +282,7 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
           if(speeltSinds.current==null) speeltSinds.current=Date.now();
           if(email && !kijk.current.begonnen){
             kijk.current.begonnen=true;
-            meldLokaalKijkmoment(email,{videoId:id,titel:titel.slice(0,200),kanaal:kanaal.slice(0,100),volledig:false},datum,true);
+            meldLokaalKijkmoment(email,{videoId:id,titel:titel.slice(0,200),kanaal:kanaal.slice(0,100),kanaalId:kanaalIdSchoon,volledig:false},datum,true);
           }
         } else if(staat===2 || staat===3 || staat===0){
           // Pauze: video blijft actief (play-knop naast Media); einde: weg.
@@ -421,9 +422,9 @@ export function Video({id,titel,kanaal="",datum,duur:duurVooraf,bewaaractie,auto
       frame.title=titel;
       frame.allow="autoplay; encrypted-media; picture-in-picture; fullscreen";
       frame.style.cssText="display:block;width:100vw;height:100vh;border:0";
-      frame.src=new URL("/api/youtube/player?"+new URLSearchParams({id,start:String(tijd.current),titel,kanaal,origin:window.location.origin}),window.location.origin).href;
+      frame.src=new URL("/api/youtube/player?"+new URLSearchParams({id,start:String(tijd.current),titel,kanaal,...(kanaalIdSchoon?{kanaalId:kanaalIdSchoon}:{}),origin:window.location.origin}),window.location.origin).href;
       volgLosVenster(id, venster, frame, moment => {
-        if(email) meldLokaalKijkmoment(email,{videoId:id,titel:titel.slice(0,200),kanaal:kanaal.slice(0,100),...moment},datum);
+        if(email) meldLokaalKijkmoment(email,{videoId:id,titel:titel.slice(0,200),kanaal:kanaal.slice(0,100),...moment,kanaalId:kanaalIdSchoon},datum);
       }, seconden => {
         tijd.current = seconden;
         schrijfVoortgang(id,seconden);
