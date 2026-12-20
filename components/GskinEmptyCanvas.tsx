@@ -37,7 +37,6 @@ export function GskinEmptyCanvas() {
     exit={{ opacity: 0, transition: { duration: reduced ? 0 : .25, ease: "easeOut" } }}>
     <div className="gskin2-leeg-illustratie">
       <img src="/focus-helemaal-bij.png" alt="Je bent helemaal bij." width={1536} height={1024} />
-      <img src="/focus-helemaal-bij.png" alt="" aria-hidden="true" className="gskin2-leeg-contrast" width={1536} height={1024} />
     </div>
   </motion.div>;
 }

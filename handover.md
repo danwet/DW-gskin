@@ -4,6 +4,8 @@
 
 ## 20 december — leeg Even doen-canvas
 
+- Illustratie vervangen door `Wavy Screen Workspace with Plant and Coffee.png`, 1536 × 1024, zonder zichtbare tekst. De ondoorzichtige achtergrond wordt zacht gemaskeerd en mengt met beide thema’s.
+
 - `GskinVooruitzicht.tsx` gebruikt de bestaande post-itselectie als bron voor `GskinEmptyCanvas.tsx`. De illustratie verschijnt uitsluitend bij een bevestigd leeg canvas; een eerder bevestigde lege toestand blijft staan tijdens een reguliere synchronisatie totdat er daadwerkelijk een nieuwe post-it is. De eerdere tekst “Niets vraagt nu je aandacht.” is verwijderd.
 - `public/focus-helemaal-bij.png` is de originele transparante illustratie (1536 × 1024). Het element centreert op 65% van de middelste kolom, boven de gemeten tijdlijnruimte. Dark mode licht uitsluitend het tekstgebied iets op. De overgang gebruikt AnimatePresence (laatste post-it 180 ms uit, illustratie 900 ms fade/97→100%, bij nieuwe post-it 250 ms uit), met reduced motion. Beide Gskin 2.0-skins delen de implementatie; de OpenUI-preview wijzigt de canvasstate niet.
 - TypeScript en de Tauri-frontendbundel zijn geslaagd; PNG in de bundel is byte-identiek met het origineel. Light/dark visueel gecontroleerd in een geïsoleerde Chrome-fixture. De volledige live dashboardflow en geïnstalleerde Mac-app zijn nog niet getest. Geen push of nieuwe geïnstalleerde Mac-build.

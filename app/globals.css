@@ -3182,9 +3182,10 @@ button.menubalk-tab {
   .gskin2-leeg-canvas {position:absolute;inset:0 2px var(--tijdlijn-ruimte,0px);display:grid;place-items:center;pointer-events:none}
   .gskin2-leeg-illustratie {position:relative;width:min(65%,max(0px,calc((100cqh - 24px) * 1.5)));max-width:65%}
   .gskin2-leeg-canvas {container-type:size}
-  .gskin2-leeg-illustratie img {display:block;width:100%;height:auto}
-  .gskin2-leeg-illustratie .gskin2-leeg-contrast {display:none}
-  .dark .gskin2-leeg-illustratie .gskin2-leeg-contrast {display:block;position:absolute;inset:0;clip-path:inset(73% 0 0);filter:brightness(2.7) saturate(.8)}
+  .gskin2-leeg-canvas {mix-blend-mode:multiply}
+  .gskin2-leeg-illustratie img {display:block;width:100%;height:auto;mask-image:radial-gradient(ellipse at center,#000 38%,transparent 72%)}
+  .dark .gskin2-leeg-canvas {mix-blend-mode:screen}
+  .dark .gskin2-leeg-illustratie img {filter:invert(1) hue-rotate(180deg)}
   .gskin2-sticky-houder {width:100%;min-width:0;overflow:visible}
   .gskin2-sticky-wall {position:relative;display:block;width:100%;min-height:0;padding:0;overflow:visible}
   .gskin2-sticky-plek {position:absolute;left:0;top:0;width:var(--noot-breedte,46%);min-width:0;transform-origin:50% 45%;transition:filter .2s ease;--postit:#fff59d;touch-action:none;user-select:none}
