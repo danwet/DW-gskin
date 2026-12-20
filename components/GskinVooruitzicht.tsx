@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { GskinEmptyCanvas } from "./GskinEmptyCanvas";
 import { Archive, CircleAlert, Info, Euro, Pause, Play, Reply } from "lucide-react";
 import { leesSpreektekst, spreektekstInvoer } from "@/lib/agent/spreektekst";
 import { GskinBriefingSpraak } from "./GskinBriefingSpraak";
@@ -536,18 +537,28 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
   }
 
   const heeftActies = acties.length > 0;
+  const reduced = useReducedMotion();
+  const bevestigdLeeg = !heeftActies && !loading && !error && !verouderd;
+  const [leegBekend, zetLeegBekend] = useState(false);
+  useEffect(() => {
+    if (heeftActies || error) zetLeegBekend(false);
+    else if (bevestigdLeeg) zetLeegBekend(true);
+  }, [heeftActies, bevestigdLeeg, error]);
   return <>
-    {loading && !plan ? <p role="status">Vooruitblik laden…</p> : error ? (
+    {loading && !plan && !leegBekend ? <p role="status">Vooruitblik laden…</p> : error ? (
       <p role="status">De inbox is niet beschikbaar. Daardoor kan Gskin geen actuele vooruitblik tonen.</p>
     ) : <>
       {verouderd && <p role="status" className="gskin2-melding">De laatste mailgegevens zijn mogelijk verouderd.</p>}
       {account?.email && <BriefBubble key={account.email} account={account.email} dashboard={dashboard} punten={punten} klok={klok} />}
-      {heeftActies
-        ? <GskinFocusdashboard items={acties} onOpen={openWeekstroom}
+      <AnimatePresence mode="wait">
+        {heeftActies ? <motion.div key="postits" initial={false} animate={{ opacity: 1 }}
+          exit={{ opacity: 0, transition: { duration: reduced ? 0 : .18 } }}>
+          <GskinFocusdashboard items={acties} onOpen={openWeekstroom}
             notitieFont={settings.notitieFont}
             notitieTekstgrootte={settings.notitieTekstgrootte}
             opslagSleutel={account?.email ? `gskin2-postit-plak:${account.email}` : "gskin2-postit-plak"} />
-        : <p className="gskin2-focusdashboard-leeg">Niets vraagt nu je aandacht.</p>}
+        </motion.div> : (bevestigdLeeg || leegBekend) ? <GskinEmptyCanvas key="helemaal-bij" /> : null}
+      </AnimatePresence>
     </>}
   </>;
 }
@@ -655,8 +666,8 @@ function openDeclaratieTotaal(items: MailAssessment[]) {
   }
   if (!som.size) return "";
   return [...som].map(([code, cent]) => code === "EUR"
-    ? (cent / 100).toLocaleString("nl-NL", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-    : geld(cent, code)).join(" + ");
+    ? (cent / 100).toLocaleString("nl-NL", { maximumFractionDigits: 0 })
+    : (cent / 100).toLocaleString("nl-NL", { style: "currency", currency: code, minimumFractionDigits: 0, maximumFractionDigits: 0 })).join(" + ");
 }
 
 function Declareren({items,modus}:{items:MailAssessment[];modus:DeclarerenModus}) {
@@ -1003,6 +1014,26 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
   const modiRef = useRef<HTMLDivElement>(null);
   const inhoudRef = useRef<HTMLDivElement>(null);
   const scrollPosities = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    if (!nav) return;
+    const knoppen = Array.from(nav.querySelectorAll<HTMLButtonElement>("button"));
+    const teken = () => {
+      const actief = knoppen.find(knop => knop.getAttribute("aria-pressed") === "true");
+      if (!actief) {
+        nav.style.setProperty("--context-streep-breedte", "0px");
+        return;
+      }
+      nav.style.setProperty("--context-streep-links", `${actief.offsetLeft}px`);
+      nav.style.setProperty("--context-streep-breedte", `${actief.offsetWidth}px`);
+    };
+    teken();
+    const observer = new ResizeObserver(teken);
+    observer.observe(nav);
+    knoppen.forEach(knop => observer.observe(knop));
+    window.addEventListener("resize", teken);
+    return () => { observer.disconnect(); window.removeEventListener("resize", teken); };
+  }, [tab, thuisBeschikbaar, declaratieTotaal, videoStatus.id, xVideoStatus.id]);
   const scrollSleutel = () => tab === "Media" ? `Media:${modus}` : tab === "Nieuws" ? `Nieuws:${actieveNieuwsModus}` : tab === "Declareren" ? `Declareren:${declarerenModus}` : tab;
   function bewaarScroll() {
     const el = inhoudRef.current;
@@ -1032,7 +1063,9 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
       if (!actief || !ouder) return;
       const midden = actief.offsetLeft + actief.offsetWidth / 2;
       let links = Math.round(midden - modi.offsetWidth / 2);
-      if (tab === "Declareren") {
+      if (tab === "Media" && !thuisBeschikbaar) {
+        links = 0;
+      } else if (tab === "Declareren") {
         const grens = Math.min(ouder.clientWidth, nav.offsetLeft + nav.offsetWidth);
         links = Math.max(0, Math.floor(grens - modi.offsetWidth));
       }
@@ -1096,7 +1129,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
         ))}
         <motion.button layout="position" type="button" aria-pressed={tab === "Bewaard"} aria-label="Bewaard" title="Bewaard"
           transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
-          className="gskin2-context-tab-icoon focus-ring" onClick={() => kiesTab("Bewaard")}>
+          className="gskin2-context-tab-icoon gskin2-context-archive focus-ring" onClick={() => kiesTab("Bewaard")}>
           <Archive size={15} strokeWidth={1.7} aria-hidden />
         </motion.button>
         <motion.button layout="position" type="button" aria-pressed={tab === "Declareren"}
@@ -1104,8 +1137,8 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
           title={declaratieTotaal ? `Declareren: ${declaratieTotaal}` : "Declareren"}
           transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
           className="gskin2-context-tab-icoon gskin2-context-euro focus-ring" onClick={() => kiesTab("Declareren")}>
-          <Euro size={15} strokeWidth={1.7} aria-hidden />
-          {declaratieTotaal && <span className="gskin2-context-teller">{declaratieTotaal}</span>}
+          <Euro size={16} strokeWidth={1.7} aria-hidden />
+          {declaratieTotaal && <small className="gskin2-context-teller">{declaratieTotaal}</small>}
         </motion.button>
       </nav>
       {(tab === "Media" || tab === "Nieuws" || tab === "Declareren") && <div ref={modiRef} className="gskin2-media-modi" role="tablist"

@@ -49,12 +49,13 @@ export function GET(req: Request) {
 html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#000}
 html.desktop,html.desktop body{background:transparent}
 html.ingebed,html.ingebed body{background:transparent}
-html.ingebed #kader{border-radius:8px;box-shadow:none}
+html.ingebed #kader{border-radius:13px;box-shadow:none}
 html.ingebed .bediening,html.ingebed .sluit{display:none!important}
 body{position:relative;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",sans-serif;-webkit-user-select:none;user-select:none}
 #kader{position:absolute;inset:0;overflow:hidden;background:#000;transition:filter .28s ease,opacity .28s ease}
 html.gedimd #kader{filter:blur(5px);opacity:.72}
 html.desktop #kader{border-radius:13px;box-shadow:0 0 0 1px rgba(255,255,255,.08)}
+html.desktop.ingebed #kader{border-radius:13px;box-shadow:none}
 iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none}
 .sluit{position:absolute;top:8px;right:8px;z-index:6;width:26px;height:26px;padding:0;border:0;border-radius:50%;
   background:rgba(24,24,28,.55);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);color:#fff;

@@ -8,7 +8,7 @@ import { supabaseReadJson, supabaseWriteJson } from "@/lib/supabase/kv";
 import type { Artikel } from "@/lib/media";
 import { abonnementen, filterShorts, mediaVideos, recenteVideos, vulVideoDuren } from "@/lib/youtube";
 import { aanbevelingenVoorProfiel } from "@/lib/youtube-aanbevelingen";
-import { focusBronnen, focusKanaalIds, kijkZichtbaarheidsduurMs, leegProfiel, recenteFocus, verdeel, type FocusStem, type Kijkmodus, type Kijkprofiel } from "@/lib/youtube-leren";
+import { focusBronnen, focusKanaalIds, focusKanaalNamen, kijkZichtbaarheidsduurMs, leegProfiel, recenteFocus, schoonKijkprofiel, verdeel, type FocusStem, type Kijkmodus, type Kijkprofiel } from "@/lib/youtube-leren";
 
 const scope="https://www.googleapis.com/auth/youtube.readonly";
 const cookie="gskin_youtube_state";
@@ -138,7 +138,7 @@ export async function GET(req:Request) {
     // Video's ordenen op wat Daniel vaker afkijkt (kanalen en onderwerpen).
     const kijkdoc=videos ? await supabaseReadJson("dw_user_state","user_id","youtube-kijkgedrag:"+user.id) : {ok:false as const};
     const kijkprofiel=videos && kijkdoc.ok && kijkdoc.value && typeof kijkdoc.value==="object"
-      ? (kijkdoc.value as Kijkprofiel) : leegProfiel;
+      ? schoonKijkprofiel(kijkdoc.value as Kijkprofiel) : leegProfiel;
     const nu = Date.now();
     // Bekeken video's blijven 12 uur zichtbaar in zowel de YouTube- als de
     // Focus-lijst; daarna verdwijnen ze uit beide lijsten.
@@ -174,18 +174,31 @@ export async function GET(req:Request) {
     const resultaat=videos ? await (async () => {
       const kanaalIds = data.keuze.length ? data.keuze : (await haalAbonnementen(user.id,accessToken,fallbackKanalen)).map(kanaal => kanaal.id);
       const abonnementIds = new Set(kanaalIds);
-      const extraKanaalIds = modus === "focus"
-        ? focusKanaalIds(kijkprofiel, stemmen, abonnementIds, 4)
-        : [];
-      const [eigenRuw, aanbevolenRuw, extraKanaalRuw] = await Promise.all([
+      const [eigenRuw, aanbevolenRuw] = await Promise.all([
         recenteVideos(accessToken, kanaalIds),
         modus === "focus"
           ? aanbevelingenVoorProfiel(user.id,accessToken,kijkprofiel,stemmen).catch(() => [])
           : Promise.resolve([]),
-        modus === "focus" && extraKanaalIds.length
-          ? recenteVideos(accessToken, extraKanaalIds).catch(() => [])
-          : Promise.resolve([]),
       ]);
+      let extraKanaalRuw: Artikel[] = [];
+      if (modus === "focus") {
+        const extraKanaalIds = new Set(focusKanaalIds(kijkprofiel, stemmen, abonnementIds, 4));
+        // Bestaande profielen hebben nog geen kanaalId bij likes/recents; haal
+        // die uit de zoekresultaten van de sterkste gekeken kanalen.
+        const kanaalIdUitZoek = new Map<string, string>();
+        for (const item of aanbevolenRuw) {
+          if (!item.kanaalId || !kanaalIdPatroon.test(item.kanaalId)) continue;
+          const naam = item.bron.trim().toLowerCase();
+          if (naam && !kanaalIdUitZoek.has(naam)) kanaalIdUitZoek.set(naam, item.kanaalId);
+        }
+        for (const naam of focusKanaalNamen(kijkprofiel, stemmen, 6)) {
+          const id = kanaalIdUitZoek.get(naam);
+          if (id && !abonnementIds.has(id)) extraKanaalIds.add(id);
+        }
+        if (extraKanaalIds.size) {
+          extraKanaalRuw = await recenteVideos(accessToken, [...extraKanaalIds].slice(0, 4)).catch(() => []);
+        }
+      }
       const eigen = modus === "focus" ? eigenRuw.filter(item => !teOudBekeken(item)) : eigenRuw;
       const eigenIds = new Set(eigen.map(item => item.youtube ?? item.link));
       const buitenRuw = [...aanbevolenRuw, ...extraKanaalRuw];

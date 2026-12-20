@@ -55,7 +55,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
       if (typeof token.refreshToken !== "string") return token;
 
-      const refreshed = await refreshGoogleAccessToken(token.refreshToken);
+      let refreshed = null;
+      try {
+        refreshed = await refreshGoogleAccessToken(token.refreshToken);
+      } catch {
+        return token;
+      }
       if (!refreshed) return token;
       token.accessToken = refreshed.access_token;
       token.expiresAt = Math.floor(Date.now() / 1000) + refreshed.expires_in;

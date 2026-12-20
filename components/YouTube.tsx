@@ -392,7 +392,7 @@ export function Video({id,titel,kanaal="",kanaalId="",datum,duur:duurVooraf,bewa
       try {
         const antwoord = await fetch("/native/youtube-speler/start", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id, start: String(beginSeconden), titel, kanaal, ingebed: false }),
+          body: JSON.stringify({ id, start: String(beginSeconden), titel, kanaal, kanaalId: kanaalIdSchoon ?? "", ingebed: false }),
         });
         if (!antwoord.ok) throw Error();
         meld("");
@@ -619,7 +619,7 @@ export function Video({id,titel,kanaal="",kanaalId="",datum,duur:duurVooraf,bewa
       zetAfspelendeVideo(id);
       void fetch("/native/youtube-speler/start", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, start: String(beginSeconden), titel, kanaal, ingebed: true, ...rect }),
+        body: JSON.stringify({ id, start: String(beginSeconden), titel, kanaal, kanaalId: kanaalIdSchoon ?? "", ingebed: true, ...rect }),
       }).then(antwoord => { if (!antwoord.ok) throw Error(); }).catch(() => {
         startVideo(false);
         if (isMacPopout(id)) zetMacPopout(null);
@@ -792,7 +792,7 @@ export function Video({id,titel,kanaal="",kanaalId="",datum,duur:duurVooraf,bewa
           klik om terug te halen.
         </button>
       ) : (
-        <div ref={beeldDoos} className="aspect-video w-full min-h-[200px] overflow-hidden rounded-lg bg-black">
+        <div ref={beeldDoos} className="aspect-video w-full min-h-[200px] overflow-hidden rounded-[13px] bg-black">
           {macApp ? (
             gestart ? <div className="h-full w-full" aria-hidden="true"/> : (
               <img src={"https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"} alt="" referrerPolicy="no-referrer"

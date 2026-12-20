@@ -16,7 +16,7 @@ export function TodayHeader() {
   return (
     <PageTitle
       eyebrow={dateText}
-      title="Focus dashboard."
+      title="Focus studio."
       plakkendMobiel
     />
   );

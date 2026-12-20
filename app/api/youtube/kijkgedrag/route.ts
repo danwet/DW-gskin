@@ -1,7 +1,7 @@
 import { z } from "zod/v4";
 import { sessionUser, unauthorized } from "@/lib/api-auth";
 import { supabaseReadJson, supabaseWriteJson } from "@/lib/supabase/kv";
-import { leer, leegProfiel, type Kijkprofiel } from "@/lib/youtube-leren";
+import { leer, leegProfiel, schoonKijkprofiel, type Kijkprofiel } from "@/lib/youtube-leren";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +32,7 @@ export async function GET() {
   if (!user) return unauthorized();
   const doc = await supabaseReadJson("dw_user_state", "user_id", sleutel(user.id));
   const parsed = profielSchema.safeParse(doc.ok ? doc.value ?? null : null);
-  return Response.json(parsed.success ? parsed.data : leegProfiel);
+  return Response.json(parsed.success ? schoonKijkprofiel(parsed.data as Kijkprofiel) : leegProfiel);
 }
 
 export async function POST(req: Request) {

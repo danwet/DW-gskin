@@ -3142,15 +3142,21 @@ button.menubalk-tab {
   }
   .gskin2-columns .atelier-focus-agendalijn {z-index:2}
   .gskin2-columns .atelier-focus-agendalijn:not([hidden]) {
-    top:calc(var(--gskin2-tabhoogte) - 1px);
+    top:var(--gskin2-tabhoogte);
   }
-  .gskin2-context-tabs {margin:0;border-bottom:1px solid transparent;gap:clamp(12px,2vw,32px);flex:none;
+  .gskin2-context-tabs {position:relative;margin:0;border-bottom:0;gap:clamp(12px,2vw,32px);flex:none;
     height:var(--gskin2-tabhoogte);align-items:stretch}
+  .gskin2-context-tabs::after {content:"";position:absolute;left:0;bottom:0;height:2px;pointer-events:none;
+    width:var(--context-streep-breedte,0px);transform:translateX(var(--context-streep-links,0px));
+    background:var(--atelier-accent);transition:transform .28s cubic-bezier(.2,.8,.2,1),width .28s cubic-bezier(.2,.8,.2,1)}
   .gskin2-context-tabs button {position:relative;z-index:1}
+  .gskin2-context-tabs button[aria-pressed="true"] {border-bottom-color:transparent}
   .gskin2-context-tabs .gskin2-context-tab-icoon {display:inline-flex;align-items:center;justify-content:center;gap:3px;color:var(--atelier-muted);transform:translateY(0)}
   .gskin2-context-tabs .gskin2-context-tab-icoon[aria-pressed=true] {color:var(--atelier-accent)}
-  .gskin2-context-tabs .gskin2-context-euro {margin-left:-2px}
-  .gskin2-context-tabs .gskin2-context-teller {color:inherit;font-size:12px;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:0;line-height:1;white-space:nowrap}
+  .gskin2-context-tabs button[aria-pressed="false"] {color:color-mix(in srgb,var(--atelier-muted) 85%,white)}
+  .gskin2-context-tabs .gskin2-context-euro {margin-left:-2px;gap:0}
+  .gskin2-context-tabs :is(.gskin2-context-archive,.gskin2-context-euro) svg {stroke-width:2.4}
+  .gskin2-context-tabs .gskin2-context-teller {position:relative;top:1px;color:inherit;font-size:12px;font-weight:400;font-variant-numeric:tabular-nums;letter-spacing:inherit;line-height:inherit;white-space:nowrap}
   .gskin2-context-inhoud,.gskin2-vooruitzicht {min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain}
   .gskin2-vooruitzicht {padding-top:39px}
   .gskin2-context-inhoud {max-height:var(--gskin2-context-hoogte,none);padding:39px 4px 24px;color:var(--atelier-muted);transition:filter .28s,opacity .28s}
@@ -3172,7 +3178,13 @@ button.menubalk-tab {
   .gskin2-klaargezet-raster--enkel .gskin2-klaargezet-sectie {grid-column:1 / -1}
   .gskin2-klaargezet-raster--enkel .gskin2-klaargezet-items {grid-template-columns:1fr 1fr;gap:12px}
   /* OpenUI-post-it-dashboard: gele sticky notes, verschillend geplakt, belangrijkste linksboven. */
-  .gskin2-focusdashboard-leeg {margin:0;color:var(--atelier-muted);font-size:14px}
+  .gskin2-daginhoud:has(.gskin2-leeg-canvas)::after {display:none}
+  .gskin2-leeg-canvas {position:absolute;inset:0 2px var(--tijdlijn-ruimte,0px);display:grid;place-items:center;pointer-events:none}
+  .gskin2-leeg-illustratie {position:relative;width:min(65%,max(0px,calc((100cqh - 24px) * 1.5)));max-width:65%}
+  .gskin2-leeg-canvas {container-type:size}
+  .gskin2-leeg-illustratie img {display:block;width:100%;height:auto}
+  .gskin2-leeg-illustratie .gskin2-leeg-contrast {display:none}
+  .dark .gskin2-leeg-illustratie .gskin2-leeg-contrast {display:block;position:absolute;inset:0;clip-path:inset(73% 0 0);filter:brightness(2.7) saturate(.8)}
   .gskin2-sticky-houder {width:100%;min-width:0;overflow:visible}
   .gskin2-sticky-wall {position:relative;display:block;width:100%;min-height:0;padding:0;overflow:visible}
   .gskin2-sticky-plek {position:absolute;left:0;top:0;width:var(--noot-breedte,46%);min-width:0;transform-origin:50% 45%;transition:filter .2s ease;--postit:#fff59d;touch-action:none;user-select:none}
@@ -3262,8 +3274,8 @@ button.menubalk-tab {
   .gskin2-lijn-icoon--play[data-gepauzeerd],
   .gskin2-lijn-icoon--play[data-laatst-bekeken] {color:#ff0000}
   /* Play/pauze zit óp de Media-tab, direct naast het label: onderdeel van de
-     tab, even groot als het play-icoontje op de kaart, in de contrastkleur. */
-  .gskin2-context-tabs .gskin2-media-toggle {display:inline-flex;align-items:center;vertical-align:-1px;margin-left:7px;color:var(--atelier-accent);cursor:pointer}
+     tab, even groot als het play-icoontje op de kaart, en volgt de tabkleur. */
+  .gskin2-context-tabs .gskin2-media-toggle {display:inline-flex;align-items:center;vertical-align:-1px;margin-left:7px;color:inherit;cursor:pointer}
   .gskin2-nieuwskop img {
     margin-left:auto;flex:none;width:clamp(64px,23cqi,106px);aspect-ratio:1.24;
     object-fit:cover;border-radius:7px
@@ -3274,7 +3286,7 @@ button.menubalk-tab {
     transform:translateX(-50%);display:flex;gap:18px;margin:0;z-index:2;transition:filter .28s,opacity .28s}
   .gskin2-media-modi button {
     display:inline-flex;align-items:center;justify-content:center;min-height:17px;
-    padding:0;border:0;background:none;color:var(--atelier-muted);
+    padding:0;border:0;background:none;color:color-mix(in srgb,var(--atelier-muted) 85%,white);
     font:600 12px/1.4 var(--font-geist),"Avenir Next","Segoe UI",sans-serif;cursor:pointer
   }
   .gskin2-media-modi button svg {display:block}
@@ -3420,7 +3432,7 @@ button.menubalk-tab {
 @media (prefers-reduced-motion:reduce) {
   .gskin2-inbox,.gskin2-context-inhoud,.gskin2-media-modi,.gskin2-daginhoud,.gskin2-midden-kop h2,.gskin2-midden-kop button,
   .gskin2-columns .gskin2-context-vak,.gskin2-columns .gskin2-context-vak::after,.gskin2-columns .gskin2-midden,
-  .gskin2-columns .gskin2-inbox-venster {transition:none}
+  .gskin2-columns .gskin2-inbox-venster,.gskin2-context-tabs::after {transition:none}
 }
 
 @media (min-width:768px) and (max-width:1023px) {
@@ -3579,7 +3591,7 @@ button.menubalk-tab {
 /* Eigen YouTube-spelerbediening, in de stijl van de Sonos-speler en Hue op
    Thuis: ronde lavendelknop, dunne iconen en accentkleurige schuivers. */
 .gskin2-speler {display:flex;flex-direction:column;gap:8px}
-.gskin2-speler-popout {display:grid;place-items:center;width:100%;aspect-ratio:16/9;min-height:200px;padding:16px;border:1px solid var(--atelier-line,var(--line));border-radius:8px;background:transparent;color:var(--atelier-muted,var(--muted));text-align:center;font-family:inherit;font-size:13px;line-height:1.45;cursor:pointer}
+.gskin2-speler-popout {display:grid;place-items:center;width:100%;aspect-ratio:16/9;min-height:200px;padding:16px;border:1px solid var(--atelier-line,var(--line));border-radius:13px;background:transparent;color:var(--atelier-muted,var(--muted));text-align:center;font-family:inherit;font-size:13px;line-height:1.45;cursor:pointer}
 
 .gskin2-speler-tijdlijn {display:flex;align-items:center;gap:8px;margin-top:5px}
 .gskin2-speler-balk {display:flex;align-items:center;gap:8px;flex-wrap:nowrap}

@@ -144,11 +144,19 @@ const STOP = new Set(
     "side stay made seen much found then about most didn doesn isn aren wasn weren won wouldn couldn shouldn " +
     "hasn haven hadn alone " +
     "video videos youtube official officieel update updates review reviews reactie reacties breaking nieuwste " +
-    "laatste vandaag aflevering episode deel part full live livestream shorts short clip clips trailer teaser").split(" "),
+    "laatste vandaag aflevering episode deel part full live livestream shorts short clip clips trailer teaser " +
+    "your yours yourself youre youve youll youd when whenever wherever where what whatever who whom whose why how " +
+    "reaction reactions react reacts reacting giving anything stop stops stopped stopping long longer longest " +
+    "listen listening watch watching watched word words single cking fcking fucking fcked damn podcast podcasts " +
+    "episode episodes daily").split(" "),
 );
 
 export function isStopterm(term: string): boolean {
   return STOP.has(term);
+}
+
+function bruikbareTerm(term: string): boolean {
+  return term.length >= 4 && !STOP.has(term) && !/^\d+$/.test(term) && !/^ep\d+$/i.test(term);
 }
 
 /** Woorden uit een titel die iets zeggen over het onderwerp. */
@@ -159,8 +167,23 @@ export function termenVan(titel: string): string[] {
       .normalize("NFKD")
       .replace(/[\u0300-\u036f]/g, "")
       .split(/[^a-z0-9]+/)
-      .filter((term) => term.length >= 4 && !STOP.has(term) && !/^\d+$/.test(term)),
+      .filter(bruikbareTerm),
   )].slice(0, 12);
+}
+
+/** Schoont een opgeslagen profiel van termen die inmiddels als stopwoord gelden. */
+export function schoonKijkprofiel(profiel: Kijkprofiel): Kijkprofiel {
+  const termen = Object.fromEntries(
+    Object.entries(profiel.termen ?? {}).filter(([term, gewicht]) => bruikbareTerm(term) && gewicht >= 0.05),
+  );
+  return {
+    ...profiel,
+    kanalen: profiel.kanalen ?? {},
+    kanaalIds: profiel.kanaalIds ?? {},
+    termen,
+    gekeken: profiel.gekeken ?? {},
+    recent: profiel.recent ?? [],
+  };
 }
 
 function ruim(op: Record<string, number>, max: number): Record<string, number> {
@@ -173,11 +196,12 @@ function ruim(op: Record<string, number>, max: number): Record<string, number> {
 
 /** Verwerkt één kijkmoment; volledig afkijken telt zwaarder dan gedeeltelijk kijken. */
 export function leer(profiel: Kijkprofiel, kijk: Omit<Kijkmoment, "videoId"> & { videoId?: string }, nu = Date.now()): Kijkprofiel {
+  const basis = schoonKijkprofiel(profiel);
   const schoon = schoonKijkmoment({ ...kijk, videoId: kijk.videoId ?? "" });
   // Een kijkmoment telt pas vanaf vijf seconden daadwerkelijk afspelen.
-  if (schoon.gespeeld != null && schoon.gespeeld < kijkdrempel / 1000) return profiel;
+  if (schoon.gespeeld != null && schoon.gespeeld < kijkdrempel / 1000) return basis;
   const tijd = new Date(nu).toISOString();
-  const bestaand = kijk.videoId ? (profiel.recent ?? []).find(moment => moment.videoId === kijk.videoId) : undefined;
+  const bestaand = kijk.videoId ? (basis.recent ?? []).find(moment => moment.videoId === kijk.videoId) : undefined;
   const zelfdeDag = Boolean(bestaand && nu - bestaand.tijd < 86_400_000 && nu >= bestaand.tijd - 60_000);
   const nieuwMoment: RecentKijkmoment | undefined = kijk.videoId
     ? { ...(schoon as Kijkmoment), videoId: kijk.videoId, tijd: nu }
@@ -192,7 +216,7 @@ export function leer(profiel: Kijkprofiel, kijk: Omit<Kijkmoment, "videoId"> & {
       moment.volledig !== oudMoment.volledig ||
       Math.abs((kijkPercentage(moment) ?? 0) - (kijkPercentage(oudMoment) ?? 0)) > 0.001 ||
       Math.abs((moment.gespeeld ?? 0) - (oudMoment.gespeeld ?? 0)) > 0.5;
-    if (!veranderd) return profiel;
+    if (!veranderd) return basis;
   }
 
   const oudGewicht = oudMoment ? kijkGewicht(oudMoment) : 0;
@@ -202,8 +226,8 @@ export function leer(profiel: Kijkprofiel, kijk: Omit<Kijkmoment, "videoId"> & {
   const decay = nieuweVideo ? 0.985 : 1;
   const kanalen: Record<string, number> = {};
   const termen: Record<string, number> = {};
-  for (const [naam, waarde] of Object.entries(profiel.kanalen)) kanalen[naam] = waarde * decay;
-  for (const [term, waarde] of Object.entries(profiel.termen)) termen[term] = waarde * decay;
+  for (const [naam, waarde] of Object.entries(basis.kanalen)) kanalen[naam] = waarde * decay;
+  for (const [term, waarde] of Object.entries(basis.termen)) termen[term] = waarde * decay;
 
   const bron = moment ?? schoon;
   if (delta > 0) {
@@ -212,10 +236,10 @@ export function leer(profiel: Kijkprofiel, kijk: Omit<Kijkmoment, "videoId"> & {
     for (const term of termenVan(bron.titel)) termen[term] = (termen[term] ?? 0) + delta;
   }
 
-  const gekeken = { ...(profiel.gekeken ?? {}) };
+  const gekeken = { ...(basis.gekeken ?? {}) };
   if (kijk.videoId) gekeken[kijk.videoId] = tijd;
-  let volledig = profiel.volledig;
-  let gestart = profiel.gestart;
+  let volledig = basis.volledig;
+  let gestart = basis.gestart;
   if (oudMoment && moment) {
     if (moment.volledig && !oudMoment.volledig) {
       volledig += 1;
@@ -233,7 +257,7 @@ export function leer(profiel: Kijkprofiel, kijk: Omit<Kijkmoment, "videoId"> & {
   const recentGekeken = Object.entries(gekeken)
     .sort((a, b) => Date.parse(b[1]) - Date.parse(a[1]))
     .slice(0, 400);
-  const kanaalIds: Record<string, string> = { ...(profiel.kanaalIds ?? {}) };
+  const kanaalIds: Record<string, string> = { ...(basis.kanaalIds ?? {}) };
   const kanaalNaam = bron.kanaal.trim().toLowerCase();
   if (kanaalNaam && typeof bron.kanaalId === "string" && KANAAL_ID_PATROON.test(bron.kanaalId)) {
     kanaalIds[kanaalNaam] = bron.kanaalId;
@@ -250,15 +274,15 @@ export function leer(profiel: Kijkprofiel, kijk: Omit<Kijkmoment, "videoId"> & {
     volledig,
     gestart,
     bijgewerkt: tijd,
-    recent: moment ? bewaarKijkmomenten(profiel.recent ?? [], [moment], nu, kijkInteresseDuurMs) : profiel.recent,
+    recent: moment ? bewaarKijkmomenten(basis.recent ?? [], [moment], nu, kijkInteresseDuurMs) : basis.recent,
   };
 }
 
 type VideoKandidaat = { youtube?: string; link?: string; titel: string; bron: string; datum: number; kanaalId?: string };
 export type FocusStem = { stem: "like" | "dislike"; titel?: string; kanaal?: string; kanaalId?: string };
 
-const FOCUS_KANAAL_DREMPEL = 0.4;
-const FOCUS_TERM_DREMPEL = 1;
+const FOCUS_KANAAL_DREMPEL = 3;
+const FOCUS_TERM_DREMPEL = 1.4;
 const FOCUS_FALLBACK_MAX = 60;
 const FOCUS_BUITEN_MAX = 90;
 const FOCUS_EIGEN_MAX = 8;
@@ -356,7 +380,20 @@ export function focusBronnen<T extends VideoKandidaat>(
   const nieuwste = [...alles].sort((a, b) => b.datum - a.datum).slice(0, FOCUS_FALLBACK_MAX);
   const heeftStemmen = Object.values(stemmen).some(stem => stem.stem === "like" || stem.stem === "dislike");
   if (!heeftKijkprofiel(profiel) && !heeftStemmen) return nieuwste;
-  const past = (item: T) => focusSignaal(item, profiel).match || stemScore(item, stemmen) > 0;
+  const isGeliked = (item: T) => {
+    const kanaal = kanaalSleutel(item.bron);
+    const itemTermen = new Set(termenVan(item.titel));
+    for (const [videoId, stem] of Object.entries(stemmen)) {
+      if (stem.stem !== "like") continue;
+      if (item.youtube === videoId) return true;
+      if (kanaal && kanaal === kanaalSleutel(stem.kanaal ?? "")) return true;
+      const gedeeld = termenVan(stem.titel ?? "").filter(term => itemTermen.has(term));
+      if (gedeeld.length >= 2) return true;
+      if (gedeeld.length === 1 && (profiel?.termen?.[gedeeld[0]] ?? 0) >= FOCUS_TERM_DREMPEL) return true;
+    }
+    return false;
+  };
+  const past = (item: T) => focusSignaal(item, profiel).match || isGeliked(item);
   const totaalScore = (item: T) => focusSignaal(item, profiel).score + stemScore(item, stemmen);
   const eigenMatches = eigenUniek.filter(past);
   const buitenMatches = buitenUniek.filter(past)
@@ -443,8 +480,13 @@ export function aanbevelingsQueries(
   profiel: Kijkprofiel | null,
   stemmen: Record<string, FocusStem> = {},
 ): string[] {
+  const schoonProfiel = schoonKijkprofiel(profiel ?? leegProfiel);
   const likes = Object.values(stemmen).filter(stem => stem.stem === "like");
   const dislikes = Object.values(stemmen).filter(stem => stem.stem === "dislike");
+  const likeTermen = new Set<string>();
+  for (const stem of likes) {
+    for (const term of termenVan(stem.titel ?? "")) likeTermen.add(term);
+  }
   const vermijdKanalen = new Set<string>();
   const vermijdTermen = new Set<string>();
   const vermijdIds = new Set<string>();
@@ -452,42 +494,52 @@ export function aanbevelingsQueries(
     const kanaal = kanaalSleutel(stem.kanaal ?? "");
     if (kanaal) vermijdKanalen.add(kanaal);
     if (stem.kanaalId) vermijdIds.add(stem.kanaalId);
-    for (const term of termenVan(stem.titel ?? "")) vermijdTermen.add(term);
+  }
+  for (const stem of dislikes) {
+    for (const term of termenVan(stem.titel ?? "")) {
+      // Een enkel gedisliket onderwerp-video mag een sterk bekeken/geliket
+      // onderwerp (bv. "joker") niet volledig uit de zoekopdrachten weren.
+      if ((schoonProfiel.termen[term] ?? 0) >= 0.5 || likeTermen.has(term)) continue;
+      vermijdTermen.add(term);
+    }
   }
   const queries: string[] = [];
   const gezien = new Set<string>();
-  const voeg = (waarde: string) => {
+  const voeg = (waarde: string, kanaalQuery = false) => {
     const q = waarde.replace(/\s+/g, " ").trim().slice(0, 100);
     const sleutel = q.toLowerCase();
     if (q.length < 3 || gezien.has(sleutel)) return;
     if (vermijdKanalen.has(kanaalSleutel(q))) return;
-    const termen = termenVan(q);
-    if (termen.length && termen.every(term => vermijdTermen.has(term))) return;
+    if (!kanaalQuery) {
+      const termen = termenVan(q);
+      if (q.includes(" ") ? termen.some(term => vermijdTermen.has(term)) : termen.length > 0 && termen.every(term => vermijdTermen.has(term))) return;
+    }
     if (queries.length >= MAX_AANBEVELINGSQUERIES) return;
     gezien.add(sleutel);
     queries.push(q);
   };
   const voegKanaal = (naam?: string | null) => {
     const kanaal = (naam ?? "").trim();
-    if (kanaal.length >= 3 && !vermijdKanalen.has(kanaalSleutel(kanaal))) voeg(kanaal);
-  };
-  const voegTitel = (titel?: string | null) => {
-    const termen = termenVan(titel ?? "").filter(term => !vermijdTermen.has(term));
-    if (termen.length >= 2) voeg(termen.slice(0, 2).join(" "));
-    else if (termen[0] && termen[0].length >= 5) voeg(termen[0]);
+    if (kanaal.length >= 3 && !vermijdKanalen.has(kanaalSleutel(kanaal))) voeg(kanaal, true);
   };
 
-  // Likes zijn het sterkste expliciete signaal: kanaal en onderwerp.
+  // Likes zijn het sterkste expliciete signaal: kanalen waarvan je meerdere
+  // video's likete krijgen voorrang.
+  const likeKanalen = new Map<string, { naam: string; aantal: number }>();
   for (const stem of likes) {
-    if (queries.length >= 2) break;
-    voegKanaal(stem.kanaal);
-    voegTitel(stem.titel);
+    const k = kanaalSleutel(stem.kanaal ?? "");
+    if (!k || vermijdKanalen.has(k) || vermijdIds.has(stem.kanaalId ?? "")) continue;
+    const bestaand = likeKanalen.get(k);
+    if (bestaand) bestaand.aantal += 1;
+    else likeKanalen.set(k, { naam: (stem.kanaal ?? "").trim(), aantal: 1 });
+  }
+  for (const like of [...likeKanalen.values()].sort((a, b) => b.aantal - a.aantal).slice(0, 2)) {
+    voegKanaal(like.naam);
   }
 
   const nu = Date.now();
   const recenteKanaalScores = new Map<string, number>();
   const recenteTermScores = new Map<string, number>();
-  const recenteTitels: string[] = [];
   const recent = (profiel?.recent ?? [])
     .filter(moment => !moment.voorlopig && nu - moment.tijd < kijkInteresseDuurMs)
     .sort((a, b) => b.tijd - a.tijd)
@@ -495,9 +547,9 @@ export function aanbevelingsQueries(
   for (const moment of recent) {
     const leeftijd = Math.max(0, nu - moment.tijd);
     const gewicht = 2 ** (-leeftijd / (24 * 3_600_000)) * kijkGewicht(moment);
+    if (gewicht < 0.3) continue;
     const kanaal = kanaalSleutel(moment.kanaal ?? "");
     if (kanaal) recenteKanaalScores.set(kanaal, (recenteKanaalScores.get(kanaal) ?? 0) + gewicht);
-    if (moment.titel) recenteTitels.push(moment.titel);
     for (const term of termenVan(moment.titel ?? "")) {
       if (vermijdTermen.has(term)) continue;
       recenteTermScores.set(term, (recenteTermScores.get(term) ?? 0) + gewicht);
@@ -505,12 +557,12 @@ export function aanbevelingsQueries(
   }
 
   const termScores = new Map<string, number>();
-  for (const [term, gewicht] of Object.entries(profiel?.termen ?? {})) {
-    if (gewicht < 0.5 || term.length < 4 || STOP.has(term) || vermijdTermen.has(term)) continue;
+  for (const [term, gewicht] of Object.entries(schoonProfiel.termen)) {
+    if (gewicht < 0.5 || !bruikbareTerm(term) || vermijdTermen.has(term)) continue;
     termScores.set(term, gewicht + (recenteTermScores.get(term) ?? 0) * 0.8);
   }
   for (const [term, gewicht] of recenteTermScores) {
-    if (gewicht >= 0.8 && term.length >= 4 && !STOP.has(term) && !vermijdTermen.has(term) && !termScores.has(term)) {
+    if (gewicht >= 0.8 && bruikbareTerm(term) && !vermijdTermen.has(term) && !termScores.has(term)) {
       termScores.set(term, gewicht);
     }
   }
@@ -531,37 +583,42 @@ export function aanbevelingsQueries(
     if (stem.kanaalId) kanaalIds.set(k, stem.kanaalId);
   }
 
-  // Gerelateerd aan een recent bekeken video: de titeltermen als zoekopdracht.
-  if (recenteTitels.length) voegTitel(recenteTitels[0]);
-
   const topKanalen = [...kanaalScores].filter(([k, score]) => {
     const id = kanaalIds.get(k);
     return score > 0 && !vermijdKanalen.has(k) && (!id || !vermijdIds.has(id));
   }).sort((a, b) => b[1] - a[1]).map(([k]) => k);
-  const topTermen = [...termScores].filter(([, score]) => score > 0)
-    .sort((a, b) => b[1] - a[1]).map(([term]) => term);
+  const topTermen = [...termScores].sort((a, b) => b[1] - a[1]).map(([term]) => term);
 
-  // Wissel onderwerpen en kanalen af voor een bredere maar gerichte pool.
-  let ti = 0;
-  let ki = 0;
-  while (queries.length < MAX_AANBEVELINGSQUERIES && (ti < topTermen.length || ki < topKanalen.length)) {
-    if (ti < topTermen.length) voeg(topTermen[ti++]);
+  // Sterkste kanaal, dan het sterkste onderwerp als anker met 1-2 verwante
+  // termen ernaast (zoals "joker speech"), zodat één los stopwoord geen ruis geeft.
+  if (topKanalen[0]) voegKanaal(topKanalen[0]);
+  const anker = topTermen[0];
+  if (anker) {
+    voeg(anker);
+    let paren = 0;
+    for (let i = 1; i < topTermen.length && paren < 2 && queries.length < MAX_AANBEVELINGSQUERIES; i++) {
+      const voor = queries.length;
+      voeg(`${anker} ${topTermen[i]}`);
+      if (queries.length > voor) paren += 1;
+    }
+  }
+  for (const kanaal of topKanalen) {
     if (queries.length >= MAX_AANBEVELINGSQUERIES) break;
-    if (ki < topKanalen.length) voeg(topKanalen[ki++]);
+    voegKanaal(kanaal);
+  }
+  for (const term of topTermen) {
+    if (queries.length >= MAX_AANBEVELINGSQUERIES) break;
+    voeg(term);
   }
   return queries;
 }
 
-/**
- * Kanaal-ID's van sterk gewaardeerde of recent bekeken kanalen, om via RSS hun
- * recente uploads op te halen zonder extra zoekquota.
- */
-export function focusKanaalIds(
+type FocusKanaalKandidaat = { naam: string; id?: string; score: number };
+
+function focusKanaalKandidaten(
   profiel: Kijkprofiel | null,
   stemmen: Record<string, FocusStem> = {},
-  uitsluiten: ReadonlySet<string> = new Set(),
-  max = 4,
-): string[] {
+): FocusKanaalKandidaat[] {
   const namen = new Map<string, string>();
   const scores = new Map<string, number>();
   for (const [naam, id] of Object.entries(profiel?.kanaalIds ?? {})) {
@@ -594,15 +651,38 @@ export function focusKanaalIds(
     if (stem.kanaalId && KANAAL_ID_PATROON.test(stem.kanaalId)) namen.set(k, stem.kanaalId);
     scores.set(k, (scores.get(k) ?? 0) + 4);
   }
+  return [...scores]
+    .filter(([k, score]) => score > 0 && !vermijdNamen.has(k) && !vermijdIds.has(namen.get(k) ?? ""))
+    .sort((a, b) => b[1] - a[1])
+    .map(([naam, score]) => ({ naam, id: namen.get(naam), score }));
+}
+
+/**
+ * Kanaal-ID's van sterk gewaardeerde of recent bekeken kanalen, om via RSS hun
+ * recente uploads op te halen zonder extra zoekquota.
+ */
+export function focusKanaalIds(
+  profiel: Kijkprofiel | null,
+  stemmen: Record<string, FocusStem> = {},
+  uitsluiten: ReadonlySet<string> = new Set(),
+  max = 4,
+): string[] {
   const ids: string[] = [];
-  for (const [k, score] of [...scores].sort((a, b) => b[1] - a[1])) {
-    if (score <= 0 || vermijdNamen.has(k) || vermijdIds.has(namen.get(k) ?? "")) continue;
-    const id = namen.get(k);
-    if (!id || uitsluiten.has(id) || ids.includes(id)) continue;
-    ids.push(id);
+  for (const kanaal of focusKanaalKandidaten(profiel, stemmen)) {
+    if (!kanaal.id || uitsluiten.has(kanaal.id) || ids.includes(kanaal.id)) continue;
+    ids.push(kanaal.id);
     if (ids.length >= max) break;
   }
   return ids;
+}
+
+/** Kanaalnamen van sterk gewaardeerde of recent bekeken kanalen, voor het matchen van zoekresultaten. */
+export function focusKanaalNamen(
+  profiel: Kijkprofiel | null,
+  stemmen: Record<string, FocusStem> = {},
+  max = 6,
+): string[] {
+  return focusKanaalKandidaten(profiel, stemmen).slice(0, max).map(kanaal => kanaal.naam);
 }
 
 /**

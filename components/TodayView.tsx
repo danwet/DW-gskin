@@ -557,7 +557,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         acties.style.setProperty("--gskin2-rail-acties-verschuiving", `${verschil / zoom}px`);
       }
       // "Vandaag" volgt de focus-labels; dezelfde 10px extra ruimte als de
-      // tabrij onder "Focus dashboard", zodat de tussenruimte gelijk blijft.
+      // tabrij onder "Focus studio", zodat de tussenruimte gelijk blijft.
       const events = wrap.querySelector(".atelier-events") as HTMLElement | null;
       const dag = wrap.querySelector(".atelier-day h3");
       const tabKnop = gskin2 ? contextTabs.current?.querySelector("button") : document.querySelector(".atelier-desktop-vlak .atelier-focustabs button");

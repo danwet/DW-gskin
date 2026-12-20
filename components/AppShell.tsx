@@ -351,7 +351,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       />
       <main>{(() => {
         const titels: Record<string, React.ReactNode> = {
-          "/": <><em>Focus</em> dashboard.</>,
+          "/": <><em>Focus</em> studio.</>,
           "/scan": <><em>Document</em> verwerken.</>,
           "/bewaren": <><em>Apart</em> gezet</>,
           "/afgehandeld": <>Verwerkte <em>berichten.</em></>,

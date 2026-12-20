@@ -126,6 +126,10 @@ fn youtube_id(id: &str) -> bool {
     id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+fn youtube_kanaal_id(id: &str) -> bool {
+    id.len() == 24 && id.starts_with("UC") && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 fn x_video_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 160 &&
         id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'_' | b'-'))
@@ -455,11 +459,12 @@ impl Desktop {
         Some((mx + (mw - w) / 2.0, my + (mh - h) / 2.0, w, h))
     }
 
-    fn speler_url(&self, id: &str, start: &str, titel: &str, kanaal: &str, ingebed: bool) -> Url {
+    fn speler_url(&self, id: &str, start: &str, titel: &str, kanaal: &str, kanaal_id: &str, ingebed: bool) -> Url {
         let mut speler = Url::parse("http://gskin.local/api/youtube/player").expect("vast pad");
         speler.query_pairs_mut().append_pair("id", id).append_pair("start", start)
             .append_pair("titel", titel).append_pair("kanaal", kanaal).append_pair("desktop", "1")
             .append_pair("origin", &self.popout_origin);
+        if youtube_kanaal_id(kanaal_id) { speler.query_pairs_mut().append_pair("kanaalId", kanaal_id); }
         if ingebed {
             speler.query_pairs_mut().append_pair("modus", "kaart");
             if SPELER_GEDIMD.load(Ordering::SeqCst) { speler.query_pairs_mut().append_pair("gedimd", "1"); }
@@ -478,8 +483,10 @@ impl Desktop {
         }
         let titel: String = video.titel.unwrap_or_default().chars().take(200).collect();
         let kanaal: String = video.kanaal.unwrap_or_default().chars().take(100).collect();
+        let kanaal_id: String = video.kanaal_id.unwrap_or_default().chars().take(24).collect();
+        let kanaal_id = if youtube_kanaal_id(&kanaal_id) { kanaal_id } else { String::new() };
         if let Ok(mut slot) = self.voortgang.lock() { *slot = None; }
-        let url = self.speler_url(&video.id, &start, &titel, &kanaal, video.ingebed);
+        let url = self.speler_url(&video.id, &start, &titel, &kanaal, &kanaal_id, video.ingebed);
         let rect = match (video.x, video.y, video.breedte, video.hoogte) {
             (Some(x), Some(y), Some(w), Some(h)) => Some((x, y, w, h)),
             _ => None,
@@ -592,11 +599,13 @@ impl Desktop {
         }
         let titel: String = video.titel.unwrap_or_default().chars().take(200).collect();
         let kanaal: String = video.kanaal.unwrap_or_default().chars().take(100).collect();
+        let kanaal_id: String = video.kanaal_id.unwrap_or_default().chars().take(24).collect();
         if let Ok(mut slot) = self.voortgang.lock() { *slot = None; }
         let mut speler = Url::parse("http://gskin.local/api/youtube/player").expect("vast pad");
         speler.query_pairs_mut().append_pair("id", &video.id).append_pair("start", &start)
             .append_pair("titel", &titel).append_pair("kanaal", &kanaal).append_pair("desktop", "1")
             .append_pair("origin", &self.popout_origin);
+        if youtube_kanaal_id(&kanaal_id) { speler.query_pairs_mut().append_pair("kanaalId", &kanaal_id); }
         let next = format!("{}?{}", speler.path(), speler.query().unwrap_or(""));
         let mut url = Url::parse(&format!("{}/start/{}", self.popout_origin, self.venster)).expect("lokale start");
         url.query_pairs_mut().append_pair("next", &next);
@@ -905,13 +914,14 @@ struct Koekje { name: String, value: String }
 #[derive(Deserialize)]
 struct Video { id: String }
 #[derive(Deserialize)]
-struct VideoPopout { id: String, start: Option<String>, titel: Option<String>, kanaal: Option<String> }
+struct VideoPopout { id: String, start: Option<String>, titel: Option<String>, kanaal: Option<String>, #[serde(default, rename = "kanaalId")] kanaal_id: Option<String> }
 #[derive(Deserialize)]
 struct SpelerStart {
     id: String,
     #[serde(default)] start: Option<String>,
     #[serde(default)] titel: Option<String>,
     #[serde(default)] kanaal: Option<String>,
+    #[serde(default, rename = "kanaalId")] kanaal_id: Option<String>,
     #[serde(default)] ingebed: bool,
     #[serde(default)] x: Option<f64>,
     #[serde(default)] y: Option<f64>,
