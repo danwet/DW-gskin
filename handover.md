@@ -2,6 +2,11 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 21 december — push `d9c84cf`
+
+- Op verzoek van Daniel na de build gecommit en gepusht: `d9c84cf` "Versterk post-it-inspringing en lijn incasso-rijen uit" naar `origin/main`; `git pull --rebase` was up to date.
+- Bevat de sterkere post-it-inspringing en de incasso→incasso-tussenruimte; de Mac-build van 19:31 bevat deze wijzigingen.
+
 ## 21 december — Mac-build 19:31 (post-it-inspringing en incasso-spacing)
 
 - `npm run desktop:build` geslaagd en de installatiestap slaagde nu zonder blokkade: `/Applications/Gskin.app` is van 21 december 19:31, 24 MiB, `codesign --verify --strict` OK.
@@ -163,7 +168,7 @@
 
 ## Status nu
 
-- Laatste push: `d9e5ae1` (21 dec 19:17, "Afvalkalender bij account, incasso uit bijlage en dashboardwijzigingen"). De Vercel-deploy is live (route geeft 401 in plaats van 404).
+- Laatste push: `d9c84cf` (21 dec, "Versterk post-it-inspringing en lijn incasso-rijen uit"). De vorige code-push `d9e5ae1` is live op Vercel (route geeft 401 in plaats van 404).
 - Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24 MiB, 21 dec 19:31; geldig getekend); bevat alle wijzigingen van 21 december inclusief de sterkere post-it-inspringing en incasso-spacing.
 - Dev-server: op 21 december op verzoek van Daniel gestart op http://localhost:3000 (Next.js 15.5.31). Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
