@@ -125,7 +125,15 @@ function actieZin(punten: Aandachtspunt[]) {
   if (p.soort === "beantwoorden" && !p.item.invoice) return beantwoordZin(p);
   if (!factuur || p.item.payment || (!onzekereBetaling(p) && p.soort !== "betalen")) {
     const actie = compact(tekstAandachtspunt(p).split(" · ")[0]);
-    return actie ? actie+"." : "";
+    const afzender = compact(nieuwsbron(p.item));
+    const onderwerp = compact(p.item.subject || p.item.shortSubject || "");
+    const termijn = p.termijn ? ` Uiterlijk ${datumVooruitzicht(p.termijn)}.` : "";
+    if (/^waarschuwing\b/i.test(actie)) {
+      const reden = actie.replace(/^waarschuwing\s*:?\s*/i, "");
+      const details = onderwerp && (!reden || !genormaliseerd(reden).includes(genormaliseerd(onderwerp))) ? ` Het gaat om ‘${onderwerp}’.` : "";
+      return `Je hebt een waarschuwing${afzender ? ` van ${afzender}` : ""}.${details}${reden ? ` De reden is: ${reden}.` : ""} Het bericht staat voor je klaar.${termijn}`;
+    }
+    return actie ? `${actie}${afzender ? ` bij het bericht van ${afzender}` : ""}.${termijn} Het bericht staat voor je klaar.` : "";
   }
   const groep = gelijkeFactuuracties(punten).find(g => g.includes(p));
   const rol = factuurRol(p.item);
@@ -163,7 +171,7 @@ function beantwoordZin(p: Aandachtspunt) {
   return aanhef+slot;
 }
 
-export type Dagmededeling = { sleutels: string[]; tekst: string; stemming?: "aandacht" | "alertheid"; betaalstatusOnzeker?: boolean };
+export type Dagmededeling = { sleutels: string[]; tekst: string; afzender?: string; stemming?: "aandacht" | "alertheid"; betaalstatusOnzeker?: boolean };
 
 export function dagMededelingen(punten: Aandachtspunt[], dag: Dag, nu: Date, overgeslagen: ReadonlySet<string>): Dagmededeling[] {
   const regel = prioriteit(punten, nu);
@@ -196,7 +204,7 @@ export function dagMededelingen(punten: Aandachtspunt[], dag: Dag, nu: Date, ove
       tekst = actieZin(groep) + (p.item.invoice && !p.item.payment && (onzekereBetaling(p) || p.soort === "betalen")
         ? " "+(groep.length > 1 ? "Ze staan" : "Die staat")+" hieronder klaar." : "");
     }
-    return { sleutels: groep.map(mailSleutel), tekst, betaalstatusOnzeker: groep.some(onzekereBetaling), stemming: tijdslot || (p.termijn && p.termijn.slice(0, 10) <= dag.dag) ? "alertheid" : "aandacht" };
+    return { sleutels: groep.map(mailSleutel), tekst, afzender: !p.item.invoice && p.soort !== "beantwoorden" ? compact(nieuwsbron(p.item)) : undefined, betaalstatusOnzeker: groep.some(onzekereBetaling), stemming: tijdslot || (p.termijn && p.termijn.slice(0, 10) <= dag.dag) ? "alertheid" : "aandacht" };
   };
 
   const mededelingen: Dagmededeling[] = [];
@@ -214,7 +222,7 @@ export function dagMededelingen(punten: Aandachtspunt[], dag: Dag, nu: Date, ove
     mededelingen.push(melding);
   }
   for (const lezen of dag.lezen.filter(k => k.waarschuwing && !overgeslagen.has(k.sleutel))) {
-    mededelingen.push({ sleutels: [lezen.sleutel], stemming: "aandacht", tekst: "Let op: "+compact(lezen.titel)+". Het bericht staat klaar." });
+    mededelingen.push({ sleutels: [lezen.sleutel], stemming: "aandacht", afzender: lezen.van, tekst: "Let op: "+(lezen.van ? "je hebt een waarschuwing van "+lezen.van+" over " : "")+compact(lezen.titel)+". Het bericht staat klaar." });
   }
   for (const zending of dag.bezorging.filter(z => !overgeslagen.has(z.sleutel))) {
     if (zending.leverancier) mededelingen.push({

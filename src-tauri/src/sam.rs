@@ -1,10 +1,10 @@
-use axum::{http::{header, StatusCode}, response::{IntoResponse, Response}, Json};
+use axum::{body::to_bytes, extract::Request, http::{header, StatusCode}, response::{IntoResponse, Response}, Json};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, OpenOptions},
-    io::{BufRead, BufReader, Read, Write},
+    io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}},
@@ -150,6 +150,8 @@ impl VoiceWorker {
         }
     }
     fn synthesize(&self, invoer: &Spraak, stop: &AtomicBool) -> Result<Vec<u8>, String> {
+        // Houd de hele aanvraag/antwoordcyclus in dezelfde volgorde.
+        let mut reader = self.reader.lock().map_err(|_| "Sam gaf geen antwoord.".to_string())?;
         if stop.load(Ordering::SeqCst) { return Err("Spraakgeneratie geannuleerd.".into()); }
         {
             let mut stdin = self.stdin.lock().map_err(|_| "Sam is niet beschikbaar.".to_string())?;
@@ -158,22 +160,30 @@ impl VoiceWorker {
             stdin.write_all(b"\n").map_err(|_| "Sam kon de aanvraag niet versturen.".to_string())?;
             stdin.flush().map_err(|_| "Sam kon de aanvraag niet versturen.".to_string())?;
         }
-        let mut reader = self.reader.lock().map_err(|_| "Sam gaf geen antwoord.".to_string())?;
-        let mut regel = String::new();
-        let gelezen = reader.read_line(&mut regel).map_err(|_| "Sam gaf geen antwoord.".to_string())?;
-        if gelezen == 0 { return Err("De Sam-worker is gestopt.".into()); }
-        let antwoord: Value = serde_json::from_str(&regel).map_err(|_| "Sam gaf een ongeldig antwoord.".to_string())?;
-        match antwoord["type"].as_str().unwrap_or("") {
-            "audio" => {
-                let lengte = antwoord["length"].as_u64().ok_or("Sam gaf geen audiolengte.".to_string())? as usize;
-                let mut audio = vec![0u8; lengte];
-                reader.read_exact(&mut audio).map_err(|_| "Sam gaf geen volledige audio terug.".to_string())?;
-                Ok(audio)
-            }
-            "cancelled" => Err("Spraakgeneratie geannuleerd.".into()),
-            "error" => Err(antwoord["error"].as_str().unwrap_or("Sam kon geen spraak genereren.").to_string()),
-            _ => Err("Sam gaf een onverwacht antwoord.".into()),
+        lees_worker_antwoord(&mut *reader, &invoer.id, stop)
+    }
+}
+
+fn lees_worker_antwoord(reader: &mut impl BufRead, id: &str, stop: &AtomicBool) -> Result<Vec<u8>, String> {
+    let mut regel = String::new();
+    let gelezen = reader.read_line(&mut regel).map_err(|_| "Sam gaf geen antwoord.".to_string())?;
+    if gelezen == 0 { return Err("De Sam-worker is gestopt.".into()); }
+    let antwoord: Value = serde_json::from_str(&regel).map_err(|_| "Sam gaf een ongeldig antwoord.".to_string())?;
+    let correct_id = antwoord["id"].as_str() == Some(id);
+    match antwoord["type"].as_str().unwrap_or("") {
+        "audio" => {
+            let lengte = antwoord["length"].as_u64().ok_or("Sam gaf geen audiolengte.".to_string())? as usize;
+            let mut audio = vec![0u8; lengte];
+            reader.read_exact(&mut audio).map_err(|_| "Sam gaf geen volledige audio terug.".to_string())?;
+            let mut afsluiting = [0u8; 1];
+            reader.read_exact(&mut afsluiting).map_err(|_| "Sam miste de audioafsluiting.".to_string())?;
+            if afsluiting != [b'\n'] || !correct_id { return Err("Sam gaf audio voor een andere aanvraag terug.".into()); }
+            if stop.load(Ordering::SeqCst) { return Err("Spraakgeneratie geannuleerd.".into()); }
+            Ok(audio)
         }
+        "cancelled" if correct_id => Err("Spraakgeneratie geannuleerd.".into()),
+        "error" if correct_id => Err(antwoord["error"].as_str().unwrap_or("Sam kon geen spraak genereren.").to_string()),
+        _ => Err("Sam gaf een onverwacht antwoord.".into()),
     }
 }
 
@@ -273,10 +283,12 @@ pub fn stop(invoer: Stop) -> Response {
         }
     }
     cancel_worker(&invoer.id);
+    speler(2, Some(&invoer.id), &[], 1.0);
     StatusCode::NO_CONTENT.into_response()
 }
 
 pub fn stop_alles() {
+    speler(2, None, &[], 1.0);
     if let Ok(mut actief) = ACTIEF.lock() {
         if let Some(vorige) = actief.take() { vorige.vlag.store(true, Ordering::SeqCst); }
     }
@@ -292,15 +304,19 @@ fn referentie_hash() -> String {
 }
 
 fn spraak_sleutel(invoer: &Spraak, engine: Engine) -> String {
+    let tekst_lc = invoer.tekst.to_ascii_lowercase();
+    let deepseek = ["deepseek", "deep seek", "deep-seek"].iter().any(|naam| tekst_lc.contains(naam));
+    let reminder = tekst_lc.contains("reminder");
+    let sorry = tekst_lc.contains("sorry") || tekst_lc.contains("sorrie");
     let sleutel = json!({
-        "versie": 2,
+        "versie": 3,
         "tekst": invoer.tekst,
         "engine": engine.id(),
         "model": engine.model_id(),
         "modelRevisie": engine.revisie(),
         "referentieHash": referentie_hash(),
         "stem": invoer.stem,
-        "preprocessing": if engine == Engine::V2 { 2 } else { 1 },
+        "preprocessing": (if engine == Engine::V2 { 3 } else { 2 }) + if deepseek { 1 } else { 0 } + if reminder { 2 } else { 0 } + if sorry { 4 } else { 0 },
     });
     format!("{:x}", Sha256::digest(serde_json::to_vec(&sleutel).unwrap_or_default()))
 }
@@ -385,5 +401,49 @@ pub async fn spraak(invoer: Spraak) -> Response {
         }
         Ok(Err(tekst)) => fout(StatusCode::SERVICE_UNAVAILABLE, &tekst),
         Err(_) => fout(StatusCode::INTERNAL_SERVER_ERROR, "Sam kon geen spraak genereren."),
+    }
+}
+
+// AVAudioPlayer runs on the macOS main queue; no WebKit autoplay permission is needed.
+extern "C" {
+    fn gskin_sam_audio(opdracht: i32, id: *const std::ffi::c_char, audio: *const u8, lengte: usize, snelheid: f64) -> i32;
+}
+fn speler(opdracht: i32, id: Option<&str>, audio: &[u8], snelheid: f64) -> i32 {
+    let id = id.and_then(|id| std::ffi::CString::new(id).ok());
+    unsafe { gskin_sam_audio(opdracht, id.as_ref().map_or(std::ptr::null(), |id| id.as_ptr()), audio.as_ptr(), audio.len(), snelheid) }
+}
+#[derive(Deserialize)]
+pub struct Afspelen { id: String, snelheid: f64 }
+
+pub async fn afspelen(invoer: Afspelen, request: Request) -> Response {
+    if invoer.id.len() != 36 || !invoer.id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') || !(0.75..=1.25).contains(&invoer.snelheid) {
+        return fout(StatusCode::BAD_REQUEST, "Ongeldige afspeelaanvraag.");
+    }
+    let Ok(audio) = to_bytes(request.into_body(), 32 * 1024 * 1024).await else { return fout(StatusCode::BAD_REQUEST, "Ongeldige audio."); };
+    if audio.len() < 44 || &audio[..4] != b"RIFF" { return fout(StatusCode::BAD_REQUEST, "Ongeldige audio."); }
+    if speler(1, Some(&invoer.id), &audio, invoer.snelheid) == 1 { Json(json!({"status":"spreekt"})).into_response() }
+    else { fout(StatusCode::SERVICE_UNAVAILABLE, "Sam kon de audio niet afspelen.") }
+}
+
+pub fn afspeelstatus(invoer: Stop) -> Response {
+    let status = match speler(0, Some(&invoer.id), &[], 1.0) { 1 => "spreekt", 4 => "fout", _ => "klaar" };
+    ([(header::CACHE_CONTROL, "no-store")], Json(json!({"status":status}))).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+    #[test]
+    fn twee_audioframes_en_geannuleerde_aanvraag_blijven_gescheiden() {
+        let data = b"{\"type\":\"audio\",\"id\":\"prefetch\",\"length\":4}\nCOFF\n{\"type\":\"audio\",\"id\":\"briefing\",\"length\":4}\nBRIE\n";
+        let mut reader = Cursor::new(data);
+        assert!(lees_worker_antwoord(&mut reader, "prefetch", &AtomicBool::new(true)).is_err());
+        assert_eq!(lees_worker_antwoord(&mut reader, "briefing", &AtomicBool::new(false)).unwrap(), b"BRIE");
+    }
+    #[test]
+    fn audio_van_andere_aanvraag_wordt_geweigerd() {
+        let mut reader = Cursor::new(b"{\"type\":\"audio\",\"id\":\"prefetch\",\"length\":4}\nCOFF\n");
+        assert!(lees_worker_antwoord(&mut reader, "briefing", &AtomicBool::new(false)).is_err());
     }
 }

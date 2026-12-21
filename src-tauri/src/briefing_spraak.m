@@ -66,3 +66,28 @@ int gskin_briefing_spraak(int opdracht, const char *identiteit, const char *teks
     else dispatch_sync(dispatch_get_main_queue(), werk);
     return toestand;
 }
+
+// Speel lokaal gegenereerde Sam-audio af, onafhankelijk van browserautoplay.
+int gskin_sam_audio(int opdracht, const char *identiteit, const unsigned char *audio, size_t lengte, double snelheid) {
+    static AVAudioPlayer *speler;
+    static NSString *actieveSleutel;
+    __block int toestand = 2;
+    void (^werk)(void) = ^{
+        NSString *sleutel = identiteit ? @(identiteit) : nil;
+        if (opdracht == 1 && audio && lengte) {
+            [speler stop];
+            NSError *fout = nil;
+            speler = [[AVAudioPlayer alloc] initWithData:[NSData dataWithBytes:audio length:lengte] error:&fout];
+            actieveSleutel = sleutel;
+            speler.enableRate = YES;
+            speler.rate = snelheid;
+            toestand = speler && [speler prepareToPlay] && [speler play] ? 1 : 4;
+        } else if (!sleutel || [actieveSleutel isEqualToString:sleutel]) {
+            if (opdracht == 2) { [speler stop]; speler = nil; actieveSleutel = nil; }
+            else toestand = speler.isPlaying ? 1 : 2;
+        }
+    };
+    if ([NSThread isMainThread]) werk();
+    else dispatch_sync(dispatch_get_main_queue(), werk);
+    return toestand;
+}

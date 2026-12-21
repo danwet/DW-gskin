@@ -900,7 +900,12 @@ impl Desktop {
         let naam = if naam.contains('.') { naam } else { "index.html" };
         if naam.contains("..") || naam.contains('%') { return StatusCode::NOT_FOUND.into_response(); }
         match self.app.asset_resolver().get(naam.into()) {
-            Some(a) => ([(header::CONTENT_TYPE,a.mime_type),(header::CONTENT_SECURITY_POLICY,CSP.into()),(header::REFERRER_POLICY,"no-referrer".to_string())],a.bytes).into_response(),
+            Some(a) => ([
+                (header::CONTENT_TYPE,a.mime_type),
+                (header::CONTENT_SECURITY_POLICY,CSP.to_string()),
+                (header::REFERRER_POLICY,"no-referrer".to_string()),
+                (header::CACHE_CONTROL,"no-store".to_string()),
+            ],a.bytes).into_response(),
             None => StatusCode::NOT_FOUND.into_response(),
         }
     }
@@ -1388,7 +1393,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         let doel = Query::<StartDoel>::try_from_uri(request.uri()).ok()
             .and_then(|Query(q)| q.next)
             .filter(|next| next.starts_with("/api/youtube/player?") || next.starts_with("/api/x/video-popout?"))
-            .unwrap_or_else(|| "/".into());
+            .unwrap_or_else(|| format!("/?_gs={}",gskin.venster));
         return ([(header::SET_COOKIE,format!("gskin_venster={}; HttpOnly; SameSite=Strict; Path=/",gskin.venster))],
             Redirect::to(&doel)).into_response();
     }
@@ -1450,6 +1455,14 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         (Method::POST,"/native/sam/spraak") => {
             let Ok(Json(invoer)) = Json::<sam::Spraak>::from_request(request, &gskin).await else { return StatusCode::BAD_REQUEST.into_response(); };
             sam::spraak(invoer).await
+        }
+        (Method::POST,"/native/sam/afspelen") => {
+            let Ok(Query(invoer)) = Query::<sam::Afspelen>::try_from_uri(request.uri()) else { return StatusCode::BAD_REQUEST.into_response(); };
+            sam::afspelen(invoer, request).await
+        }
+        (Method::POST,"/native/sam/afspeelstatus") => {
+            let Ok(Json(invoer)) = Json::<sam::Stop>::from_request(request, &gskin).await else { return StatusCode::BAD_REQUEST.into_response(); };
+            sam::afspeelstatus(invoer)
         }
         (Method::POST,"/native/sam/stop") => {
             let Ok(Json(invoer)) = Json::<sam::Stop>::from_request(request, &gskin).await else { return StatusCode::BAD_REQUEST.into_response(); };

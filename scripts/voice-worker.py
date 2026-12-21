@@ -92,6 +92,8 @@ class Worker:
         self.aanvragen.put(None)
 
     def genereer_segment(self, zin, stem):
+        zin = re.sub(r"\bdeep[ -]?seek\b", "diep-siek", zin, flags=re.IGNORECASE)
+        zin = re.sub(r"\breminder(s?)\b", lambda m: "rie-maindur" + m.group(1).lower(), zin, flags=re.IGNORECASE)
         if ENGINE == "v2":
             with contextlib.redirect_stdout(sys.stderr):
                 wav = self.model.generate(

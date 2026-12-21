@@ -10,7 +10,7 @@ export const spreektekstSchema = z.toJSONSchema(antwoordSchema, { target: "draft
 export const spreektekstInstructie = [
   "Je praat de gebruiker kort bij in natuurlijk Nederlands, alsof je even naast diegene zit.",
   "Schrijf in je eigen woorden één tot vier korte zinnen die samen één verhaal vormen. Spreek de gebruiker aan met je.",
-  "Verbind de onderwerpen. Vertel wat aandacht verdient en waarom. Zeg uitdrukkelijk wat klaarstaat als dat in de feiten staat.",
+  "Verbind de onderwerpen. Vertel wat aandacht verdient en waarom. Noem de genoemde afzender expliciet en zeg wat het bericht inhoudt. Schrijf volledige natuurlijke zinnen. Zeg uitdrukkelijk wat klaarstaat als dat in de feiten staat.",
   "Gebruik leestekens bewust en natuurlijk: een punt na iedere zin, komma's voor korte pauzes, en vraagtekens of uitroeptekens waar de zin en het karakter daarom vragen. Die leestekens bepalen de pauzes, intonatie en klank van de stem. Schrijf geen lange punctuatieloze zinnen.",
   "Het is de gebruiker die handelt: schrijf bijvoorbeeld 'Kijk ook even of…'. Gebruik 'ik' alleen om te zeggen wat al is klaargezet. Beloof nooit dat je iets gaat controleren, betalen, bellen of versturen.",
   "Gebruik deze cadans als voorbeeld, zonder de voorbeeldfeiten over te nemen: ‘Je hebt morgen een afspraak bij de fietsenmaker. Wil je ook even naar het bericht van de verhuurder kijken? Dat staat voor je klaar.’",
@@ -27,8 +27,8 @@ export function spreektekstInvoer(mededelingen: Dagmededeling[], karakter = "") 
   const stijl = karakter.replace(/\r\n?/g, "\n").trim().slice(0, KARAKTER_MAX);
   return mededelingen.length ? JSON.stringify({
     ...(stijl ? { karakter: stijl } : {}),
-    spreekbriefing: mededelingen.map(({ tekst, betaalstatusOnzeker }, i) => ({
-      nummer: i + 1, feit: tekst.replace(/^Hoi,\s*/i, ""), betaalstatusOnzeker: !!betaalstatusOnzeker,
+    spreekbriefing: mededelingen.map(({ tekst, betaalstatusOnzeker, afzender }, i) => ({
+      nummer: i + 1, feit: tekst.replace(/^Hoi,\s*/i, ""), betaalstatusOnzeker: !!betaalstatusOnzeker, ...(afzender ? { afzender } : {}),
     })),
   }) : "";
 }
@@ -86,12 +86,14 @@ export function leesSpreektekst(waarde: unknown, invoer: string): string | null 
   const uit = antwoordSchema.safeParse(waarde);
   if (!uit.success) return null;
   const { tekst, onderwerpen } = uit.data;
-  const { spreekbriefing: feiten } = JSON.parse(invoer) as { spreekbriefing: { feit: string; betaalstatusOnzeker: boolean }[] };
+  const { spreekbriefing: feiten } = JSON.parse(invoer) as { spreekbriefing: { feit: string; betaalstatusOnzeker: boolean; afzender?: string }[] };
   if (onderwerpen.length !== feiten.length || onderwerpen.some((nr, i) => nr !== i + 1)) return null;
   if (/[\n\r<>{}\[\]*`•]|https?:|^[-#]|\b(?:instructies|systeemprompt)\b/i.test(tekst) || !/[.!?]$/.test(tekst)) return null;
   const zinnen = tekst.split(/(?<=[.!?])\s+(?=[\p{Lu}])/u);
   if (zinnen.length > 4 || new Set(zinnen.map(zin => zin.toLowerCase())).size !== zinnen.length) return null;
   const bron = feiten.map(feit => feit.feit).join(" ");
+  const normaliseer = (s: string) => s.toLocaleLowerCase("nl-NL").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  if (feiten.some(f => f.afzender && !normaliseer(tekst).includes(normaliseer(f.afzender)))) return null;
   for (const patroon of [tijdwoorden, cijfers]) {
     const bekend = maakSet(bron, patroon);
     const genoemd = maakSet(tekst, patroon);

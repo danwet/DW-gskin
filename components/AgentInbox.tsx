@@ -816,7 +816,7 @@ function useInboxState() {
   // Announce genuinely new conversations on the desktop, once each.
   const announced = useRef<Set<string> | null>(null);
   useEffect(() => {
-    if (newItems.length === 0) return;
+    if (loading) return;
     if (announced.current === null) {
       // First pass: what is already there when the app opens is not news.
       announced.current = new Set(newItems.map((item) => item.conversationId));
@@ -832,7 +832,7 @@ function useInboxState() {
       subject: fresh[0].subject,
       count: fresh.length,
     });
-  }, [newItems]);
+  }, [newItems, loading]);
 
   const markNewRead = useCallback(
     (conversationId: string) => {

@@ -26,7 +26,7 @@ export const ALLES_AFGEHANDELD_VARIATIES = [
 const SLEUTEL_NIEUWE_MAIL = "gskin-sam-mail-melding-v1";
 const SLEUTEL_AFGEHANDELD = "gskin-sam-alles-afgehandeld-v1";
 
-type VariatieOpdracht = { varianten: string[]; sleutel: string; bijFout?: () => void };
+type VariatieOpdracht = { varianten: string[]; sleutel: string };
 
 function isMac(): boolean {
   return typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop");
@@ -54,6 +54,9 @@ export function kiesAllesAfgehandeldMelding(): string {
 const wachtrij: VariatieOpdracht[] = [];
 let verwerkingBezig = false;
 let actieveSleutel: string | null = null;
+let actieveStop: (() => void) | null = null;
+let actieveAfronden: (() => void) | null = null;
+let allesAfgehandeldGeldig = false;
 
 function verwerkWachtrij(): void {
   if (verwerkingBezig) return;
@@ -64,11 +67,16 @@ function verwerkWachtrij(): void {
   const afronden = () => {
     verwerkingBezig = false;
     actieveSleutel = null;
+    actieveStop = null; actieveAfronden = null;
     verwerkWachtrij();
   };
+  actieveAfronden = afronden;
+  let herhaald = false;
+  const tekst = kiesVariatie(volgende.varianten, volgende.sleutel);
   const start = () => {
+    if (actieveAfronden !== afronden) return;
+    if (volgende.sleutel === SLEUTEL_AFGEHANDELD && !allesAfgehandeldGeldig) { afronden(); return; }
     if (!isMac()) {
-      volgende.bijFout?.();
       afronden();
       return;
     }
@@ -76,9 +84,10 @@ function verwerkWachtrij(): void {
       window.setTimeout(start, 250);
       return;
     }
-    speelSam(kiesVariatie(volgende.varianten, volgende.sleutel), leesSamStem().actief, (gebeurtenis) => {
+    actieveStop = speelSam(tekst, leesSamStem().actief, (gebeurtenis, uitleg) => {
       if (gebeurtenis === "fout") {
-        volgende.bijFout?.();
+        if (!herhaald) { herhaald = true; window.setTimeout(start, 1000); return; }
+        console.warn("Sam-melding mislukt:", uitleg);
         afronden();
       } else if (gebeurtenis === "klaar") {
         afronden();
@@ -99,10 +108,20 @@ export function speelNieuweMailMelding(): void {
     speelNotificatieGeluid();
     return;
   }
-  spreek({ varianten: NIEUWE_MAIL_VARIATIES, sleutel: SLEUTEL_NIEUWE_MAIL, bijFout: speelNotificatieGeluid });
+  spreek({ varianten: NIEUWE_MAIL_VARIATIES, sleutel: SLEUTEL_NIEUWE_MAIL });
 }
 
 export function speelAllesAfgehandeldMelding(): void {
   if (!isMac()) return;
+  allesAfgehandeldGeldig = true;
   spreek({ varianten: ALLES_AFGEHANDELD_VARIATIES, sleutel: SLEUTEL_AFGEHANDELD });
+}
+
+export function annuleerAllesAfgehandeldMelding(): void {
+  allesAfgehandeldGeldig = false;
+  for (let i = wachtrij.length - 1; i >= 0; i--) if (wachtrij[i].sleutel === SLEUTEL_AFGEHANDELD) wachtrij.splice(i, 1);
+  if (actieveSleutel === SLEUTEL_AFGEHANDELD) {
+    actieveStop?.();
+    actieveAfronden?.();
+  }
 }

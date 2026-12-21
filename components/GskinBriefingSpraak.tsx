@@ -3,13 +3,14 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { maakLijnbeweging, type Stemming } from "@/lib/briefing-lijnen";
-import { leesSamStem, speelSam } from "@/lib/sam-stem";
+import { isSamSpraakBezig, leesSamStem, speelSam } from "@/lib/sam-stem";
 import { SAM_LEEG_STANDAARD } from "@/lib/sam-karakter";
 
 export const BriefingLijnenPlek = createContext<HTMLElement | null>(null);
+const automatischGeprobeerd = new Set<string>();
 
-export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, legeTekst }: {
-  tekst: string; stemming: Stemming; desktop: boolean; onLezen: (tekst: string | null) => void; legeTekst?: () => string;
+export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, legeTekst, autoSleutel }: {
+  tekst: string; stemming: Stemming; desktop: boolean; onLezen: (tekst: string | null) => void; legeTekst?: () => string; autoSleutel?: string;
 }) {
   const plek = useContext(BriefingLijnenPlek);
   const [status, zetStatus] = useState<"rust" | "wacht" | "spreekt">("rust");
@@ -64,6 +65,7 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, legeTek
       zetStatus("rust");
       return;
     }
+    if (autoSleutel) automatischGeprobeerd.add(autoSleutel);
     profiel.current = beschikbaar ? stemming : "rust";
     if (beschikbaar) onLezen(tekst);
     zetMelding("Sam bereidt de spraak voor.");
@@ -88,6 +90,21 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, legeTek
     });
   };
 
+  const bedieningRef = useRef(bediening);
+  bedieningRef.current = bediening;
+  useEffect(() => {
+    if (!desktop || !autoSleutel || !tekst.trim() || automatischGeprobeerd.has(autoSleutel)) return;
+    let timer: number;
+    const start = () => {
+      if (automatischGeprobeerd.has(autoSleutel)) return;
+      if (sessie.current || isSamSpraakBezig()) { timer = window.setTimeout(start, 250); return; }
+      automatischGeprobeerd.add(autoSleutel);
+      bedieningRef.current();
+    };
+    timer = window.setTimeout(start, 2500);
+    return () => clearTimeout(timer);
+  }, [desktop, autoSleutel, tekst]);
+
   if (!plek) return null;
   if (!desktop) return createPortal(<div className="gskin-briefing-spraak" style={{ pointerEvents: "none", cursor: "default" }} aria-hidden="true">
     {!geladen && <img src="/atelier-lijnen-rust.svg" alt="" />}
@@ -100,7 +117,7 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, legeTek
       {!geladen && <img src="/atelier-lijnen-rust.svg" alt="" aria-hidden="true" />}
       <svg ref={svg} aria-hidden="true" viewBox="0 0 900 180" preserveAspectRatio="none" fill="none" />
     </button>
-    <span role="status" className={spraakFout ? "gskin-briefing-spraak-melding" : "sr-only"}>
+    <span role="status" className={spraakFout || status === "wacht" ? "gskin-briefing-spraak-melding" : "sr-only"}>
       {melding || (!beschikbaar ? label : "")}
     </span>
   </>, plek);

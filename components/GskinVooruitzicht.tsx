@@ -7,7 +7,7 @@ import { Archive, CircleAlert, Info, Euro, Pause, Play, Reply } from "lucide-rea
 import { leesSpreektekst, spreektekstInvoer } from "@/lib/agent/spreektekst";
 import { SAM_KARAKTER_GEWIJZIGD, SAM_LEEG_STANDAARD, genereerSamLeegVarianten, kiesSamLegeZin, leesSamKarakter, leesSamLeegVarianten } from "@/lib/sam-karakter";
 import { annuleerSamPrefetch, prefetchSam } from "@/lib/sam-prefetch";
-import { speelAllesAfgehandeldMelding } from "@/lib/sam-melding";
+import { annuleerAllesAfgehandeldMelding, speelAllesAfgehandeldMelding } from "@/lib/sam-melding";
 import { GskinBriefingSpraak } from "./GskinBriefingSpraak";
 import { NavIcon } from "./nav-iconen";
 import { MediaLijst, FeedKaart } from "./MediaLijst";
@@ -30,7 +30,7 @@ import { atelierActietitel, deadlineLabel, Panel } from "./AtelierList";
 import { useInbox } from "./AgentInbox";
 import { useApp } from "./AppProvider";
 import type { Task } from "@/lib/tasks/types";
-import { dagContext, dagMededelingen, nieuwsItems, dagBriefing } from "@/lib/agent/dagbriefing";
+import { dagContext, dagMededelingen, nieuwsItems, nieuwsbron, dagBriefing } from "@/lib/agent/dagbriefing";
 import { overigeMailgroepen } from "@/lib/agent/overig";
 import type { Kijkmodus } from "@/lib/youtube-leren";
 import { leesYoutubeLive, zetYoutubeLive } from "@/lib/youtube-live";
@@ -325,8 +325,8 @@ function leesBriefingGeheugen(sleutel: string): BriefingGeheugen {
   return { gezien: [], overgeslagen: [] };
 }
 
-function BriefBubble({ punten, dashboard, klok, account }: {
-  punten: Aandachtspunt[]; dashboard: ReturnType<typeof dagContext>; klok: number; account: string;
+function BriefBubble({ punten, dashboard, klok, account, acties, bevestigd }: {
+  punten: Aandachtspunt[]; dashboard: ReturnType<typeof dagContext>; klok: number; account: string; acties: FocusActie[]; bevestigd: boolean;
 }) {
   const sleutel = "gskin2-briefing-gezien:" + account.trim().toLowerCase();
   const { desktop, settings } = useApp();
@@ -364,10 +364,33 @@ function BriefBubble({ punten, dashboard, klok, account }: {
     };
   }, []);
   const bekendeSleutels = new Set([...geheugen.gezien, ...(geheugen.dag === dashboard.dag ? geheugen.overgeslagen : [])]);
+  const inbox = useInbox();
+  const herinneringen = new Set(acties.map(actie => actie.sleutel));
+  const ongelezenIds = new Set(inbox.ongelezenIds);
+  const ongelezen = inbox.items.filter(item => ongelezenIds.has(item.conversationId) &&
+    !herinneringen.has("mail:" + item.conversationId) && !item.archivedAt && !item.savedAt &&
+    !item.handledAt && !item.handledByUser && !item.shipment && !item.purchase && !item.payment)
+    .sort((a,b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
+  const leesSleutel = (item: MailAssessment) => JSON.stringify(["ongelezen", item.sourceMessageId || item.conversationId]);
+  const leesTekst = (berichten: MailAssessment[]) => {
+    if (!berichten.length) return "";
+    const alleNamen = [...new Set(berichten.map(nieuwsbron))];
+    const bronnen = new Intl.ListFormat("nl-NL", { type: "conjunction" }).format(alleNamen.slice(0, 3));
+    const aantal = berichten.length === 1 ? "een ongelezen bericht" : berichten.length + " ongelezen berichten";
+    return (acties.length ? "Je hebt ook nog" : "Ik heb even niks urgents voor je, maar je hebt wel") +
+      " " + aantal + (bronnen ? " van " + (alleNamen.length > 3 ? "onder andere " : "") + bronnen : "") +
+      ". Misschien wil je " + (berichten.length === 1 ? "dat" : "die") + " even lezen?";
+  };
+
   const aanbod = dagMededelingen(punten, dashboard, new Date(klok), bekendeSleutels);
+  const nieuwTeLezen = ongelezen.filter(item => !bekendeSleutels.has(leesSleutel(item)) &&
+    !aanbod.some(m => m.sleutels.includes(JSON.stringify(["waarschuwing", item.sourceMessageId || item.conversationId]))));
+  if (nieuwTeLezen.length) aanbod.push({ sleutels: nieuwTeLezen.map(leesSleutel), tekst: leesTekst(nieuwTeLezen) });
   const oudeZinnen = oudeMelding?.dag === dashboard.dag ? oudeMelding.tekst.split(/(?<=[.!?])\s+/) : [];
   const getoond = aanbod.filter(m => !oudeZinnen.includes(m.tekst.split(/(?<=[.!?])\s+/)[0])).slice(0, 2);
   const terugval = getoond.map(m => m.tekst).join(" ");
+  const openRemindersTekst = acties.length ? `Ik heb ${acties.length === 1 ? "een reminder" : `${acties.length} reminders`} voor je gemaakt. ${acties[0].detail ? `Van ${acties[0].detail}: ` : ""}${acties[0].titel}.` : "";
+  const autoSleutel = bevestigd && getoond.length ? JSON.stringify([account, dashboard.dag, getoond.flatMap(m => m.sleutels)]) : undefined;
   const invoer = spreektekstInvoer(getoond, karakter);
   const engine = desktop ? "ollama" : settings.lokaleEngine;
   const inhoudSleutel = JSON.stringify([dashboard.dag, getoond.map(m => m.sleutels), invoer]);
@@ -383,10 +406,10 @@ function BriefBubble({ punten, dashboard, klok, account }: {
     else annuleerSamPrefetch("briefing");
   }, [desktop, settings.skin, nieuw]);
   useEffect(() => {
-    if (!desktop || settings.skin !== "gskin2" || getoond.length > 0) return;
+    if (!desktop || settings.skin !== "gskin2" || getoond.length > 0 || acties.length > 0) return;
     prefetchSam(SAM_LEEG_STANDAARD, "lege-briefing", false);
     for (const variant of leesSamLeegVarianten(karakter)) prefetchSam(variant, "lege-briefing", false);
-  }, [desktop, settings.skin, getoond.length, karakter]);
+  }, [desktop, settings.skin, getoond.length, karakter, acties.length]);
   useEffect(() => {
     if (!invoer) return;
     const bekend = cache.current.get(schrijfSleutel);
@@ -407,7 +430,7 @@ function BriefBubble({ punten, dashboard, klok, account }: {
     return () => { clearTimeout(timer); controller.abort(); };
   }, [engine, invoer, schrijfSleutel]);
   useEffect(() => {
-    if (!desktop || settings.skin !== "gskin2" || getoond.length > 0) return;
+    if (!desktop || settings.skin !== "gskin2" || getoond.length > 0 || acties.length > 0) return;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       void genereerSamLeegVarianten(engine, karakter, fetch, controller.signal)
@@ -417,7 +440,7 @@ function BriefBubble({ punten, dashboard, klok, account }: {
         .catch(() => undefined);
     }, 350);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [desktop, settings.skin, engine, karakter, getoond.length]);
+  }, [desktop, settings.skin, engine, karakter, getoond.length, acties.length]);
   useEffect(() => {
     if (settings.skin !== "gskin2") zetVoorleestekst(null);
   }, [settings.skin]);
@@ -444,7 +467,8 @@ function BriefBubble({ punten, dashboard, klok, account }: {
     : getoond.some(m => m.stemming === "aandacht") ? "aandacht" : "rust";
   return <>
     {settings.skin === "gskin2" && <GskinBriefingSpraak tekst={nieuw} stemming={stemming} desktop={desktop}
-      legeTekst={() => kiesSamLegeZin(karakter)}
+      autoSleutel={autoSleutel}
+      legeTekst={() => [openRemindersTekst, bevestigd ? leesTekst(ongelezen) : ""].filter(Boolean).join(" ") || (!bevestigd ? "Ik heb de actuele berichten nog niet helemaal kunnen ophalen." : kiesSamLegeZin(karakter))}
       onLezen={tekst => zetVoorleestekst(tekst ? { sleutel: inhoudSleutel, tekst } : null)} />}
     {nieuw && <div ref={ballonRef} className="gskin2-briefing">
     <button type="button" className="gskin2-briefing-weg focus-ring"
@@ -586,6 +610,7 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
   const hadActies = useRef(false);
   useEffect(() => {
     if (heeftActies) {
+      annuleerAllesAfgehandeldMelding();
       hadActies.current = true;
       return;
     }
@@ -599,7 +624,7 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
       <p role="status">De inbox is niet beschikbaar. Daardoor kan Gskin geen actuele vooruitblik tonen.</p>
     ) : <>
       {verouderd && <p role="status" className="gskin2-melding">De laatste mailgegevens zijn mogelijk verouderd.</p>}
-      {account?.email && <BriefBubble key={account.email} account={account.email} dashboard={dashboard} punten={punten} klok={klok} />}
+      {account?.email && <BriefBubble key={account.email} account={account.email} dashboard={dashboard} punten={punten} klok={klok} acties={acties} bevestigd={!loading && !error && !verouderd} />}
       <AnimatePresence mode="wait">
         {heeftActies ? <motion.div key="postits" initial={false} animate={{ opacity: 1 }}
           exit={{ opacity: 0, transition: { duration: reduced ? 0 : .18 } }}>

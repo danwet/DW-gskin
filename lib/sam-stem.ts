@@ -1,6 +1,5 @@
 "use client";
 
-import { openAudioContext } from "./geluid";
 import { leesVoiceEngine } from "./voice-engine";
 
 export type SamStem = { expressie: number; cfg: number; temperatuur: number; pauze: number; seed: number; snelheid: number; herhalingsstraf: number; minP: number; topP: number };
@@ -74,9 +73,9 @@ export function bewaarSamStem(stem: SamStem, naam: string, herstelNaam?: string)
   return data;
 }
 
-// Bewaar gedecodeerde spraak in het geheugen, ook wanneer de instellingenpagina
+// Bewaar WAV-spraak in het geheugen, ook wanneer de instellingenpagina
 // sluit. De Mac bewaart daarnaast de WAV-bestanden permanent in de Sam-map.
-const gesproken = new Map<string, AudioBuffer>();
+const gesproken = new Map<string, ArrayBuffer>();
 function spraakSleutel(tekst: string, stem: SamStem) {
   return JSON.stringify([leesVoiceEngine(), tekst, ...Object.keys(BASIS_STEM).map(k => stem[k as keyof SamStem])]);
 }
@@ -91,32 +90,43 @@ export function isSamSpraakBezig(): boolean {
 export function speelSam(tekst: string, stem: SamStem, meld: (status: SamStatus, uitleg?: string) => void, _isVoorbeeld = false, verversVoorbeeld = false): () => void {
   const id = crypto.randomUUID();
   const controller = new AbortController();
-  let bron: AudioBufferSourceNode | null = null;
+  let timer: number | undefined;
   let afgesloten = false;
   actieveSpraak += 1;
   const sluit = () => {
     if (afgesloten) return;
     afgesloten = true;
+    clearTimeout(timer);
     actieveSpraak = Math.max(0, actieveSpraak - 1);
   };
   const stop = () => {
     sluit();
     controller.abort();
     void fetch("/native/sam/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }), keepalive: true }).catch(() => {});
-    if (bron) { bron.onended = null; try { bron.stop(); } catch {} bron.disconnect(); bron = null; }
+  };
+  const fout = (error: unknown) => {
+    if (controller.signal.aborted) return;
+    stop(); meld("fout", error instanceof Error ? error.message : "Sam kon geen spraak afspelen.");
+  };
+  const volg = async () => {
+    try {
+      const antwoord = await fetch("/native/sam/afspeelstatus", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({id}), signal: controller.signal });
+      if (!antwoord.ok) throw new Error("De lokale afspeelstatus is niet beschikbaar.");
+      const { status } = await antwoord.json();
+      if (controller.signal.aborted) return;
+      if (status === "spreekt") timer = window.setTimeout(() => void volg(), 150);
+      else if (status === "klaar") { sluit(); meld("klaar"); }
+      else throw new Error("Sam kon de audio niet afspelen.");
+    } catch (error) { fout(error); }
   };
   async function speel() {
-    const audio = openAudioContext();
-    if (!audio) throw new Error("Audio is niet beschikbaar.");
-    if (audio.state !== "running") await audio.resume();
-    controller.signal.throwIfAborted();
     const sleutel = spraakSleutel(tekst, stem);
     let buffer = !verversVoorbeeld ? gesproken.get(sleutel) : undefined;
     if (!buffer) {
       const antwoord = await fetch("/native/sam/spraak", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, tekst, stem, engine: leesVoiceEngine(), prioriteit: "live" }), signal: controller.signal });
       if (!antwoord.ok) throw new Error((await antwoord.json().catch(() => null))?.error ?? "Sam kon geen spraak genereren.");
-      buffer = await audio.decodeAudioData(await antwoord.arrayBuffer());
+      buffer = await antwoord.arrayBuffer();
       controller.signal.throwIfAborted();
       gesproken.set(sleutel, buffer);
       if (gesproken.size > 24) gesproken.delete(gesproken.keys().next().value!);
@@ -125,14 +135,12 @@ export function speelSam(tekst: string, stem: SamStem, meld: (status: SamStatus,
       gesproken.set(sleutel, buffer);
     }
     controller.signal.throwIfAborted();
-    bron = audio.createBufferSource();
-    bron.buffer = buffer;
-    bron.playbackRate.value = stem.snelheid;
-    bron.connect(audio.destination);
-    bron.onended = () => { bron?.disconnect(); bron = null; if (!controller.signal.aborted) { sluit(); meld("klaar"); } };
-    bron.start();
+    const antwoord = await fetch(`/native/sam/afspelen?id=${id}&snelheid=${stem.snelheid}`, { method: "POST", headers: { "Content-Type": "audio/wav" }, body: buffer, signal: controller.signal });
+    if (!antwoord.ok) throw new Error((await antwoord.json().catch(() => null))?.error ?? "Sam kon de audio niet afspelen.");
+    controller.signal.throwIfAborted();
     meld("spreekt");
+    timer = window.setTimeout(() => void volg(), 150);
   }
-  void speel().catch(error => { if (!controller.signal.aborted) { stop(); meld("fout", error instanceof Error ? error.message : "Sam kon geen spraak genereren."); } });
+  void speel().catch(fout);
   return stop;
 }

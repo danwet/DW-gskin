@@ -1,6 +1,6 @@
 "use client";
 
-import { leesSamStem } from "./sam-stem";
+import { isSamSpraakBezig, leesSamStem } from "./sam-stem";
 import { leesVoiceEngine } from "./voice-engine";
 import { ALLES_AFGEHANDELD_VARIATIES, NIEUWE_MAIL_VARIATIES } from "./sam-melding";
 
@@ -18,6 +18,7 @@ const wachtrij: PrefetchTaak[] = [];
 const huidigeTekst = new Map<string, string>();
 let actief: PrefetchTaak | null = null;
 let warmGestart = false;
+let hervatTimer: number | undefined;
 
 function isMac(): boolean {
   return typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop");
@@ -33,7 +34,12 @@ function stopTaak(taak: PrefetchTaak): void {
 
 function verwerk(): void {
   if (actief || !wachtrij.length) return;
+  if (isSamSpraakBezig()) {
+    if (hervatTimer === undefined) hervatTimer = window.setTimeout(() => { hervatTimer = undefined; verwerk(); }, 250);
+    return;
+  }
   const taak = wachtrij.shift()!;
+  if (taak.controller.signal.aborted || taak.engine !== leesVoiceEngine()) { verwerk(); return; }
   actief = taak;
   void (async () => {
     let opnieuw = false;
@@ -86,10 +92,9 @@ export function prefetchSam(tekst: string, bron = "algemeen", vervang = true): v
     huidigeTekst.set(bron, sleutel);
   }
   if (actief?.sleutel === sleutel || wachtrij.some(taak => taak.sleutel === sleutel)) return;
-  wachtrij.push({
-    id: crypto.randomUUID(), bron, tekst, sleutel, stem, engine,
-    controller: new AbortController(),
-  });
+  const taak = { id: crypto.randomUUID(), bron, tekst, sleutel, stem, engine, controller: new AbortController() };
+  if (bron === "briefing") wachtrij.unshift(taak);
+  else wachtrij.push(taak);
   verwerk();
 }
 
