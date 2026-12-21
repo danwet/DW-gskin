@@ -210,6 +210,8 @@ export const STANDAARD_WERKAFSPRAKEN = `# Werkafspraken
 - In Up to date opent klikken op een Betaald-regel de onderliggende e-mail in het documentvel; de bestel-sheet blijft voor zendingen en overige aankopen.
 - Het kopje "Even doen" is alleen zichtbaar als er post-its liggen; zonder post-its blijft de envelopknop voor de inbox staan.
 - In Up to date is de afstand van de statusregel tot de leveranciersnaam overal gelijk: "Betaald" heeft dezelfde tussenruimte als "Incasso gepland".
+- In Up to date is de verticale ruimte tussen twee opeenvolgende incasso-rijen gelijk aan die tussen een Betaald-rij en de volgende incasso-rij.
+- Op een post-it springt de tweede regel van de actietekst duidelijk in ten opzichte van de eerste regel.
 
 ## Overig
 - Wijzigingen in aanpak, weging, sortering, filters of weergaveregels die de gebruiker in de chat bijstuurt, worden hier vastgelegd zodat ze altijd terug te lezen en aan te passen zijn.

@@ -2,6 +2,26 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 21 december — Mac-build 19:31 (post-it-inspringing en incasso-spacing)
+
+- `npm run desktop:build` geslaagd en de installatiestap slaagde nu zonder blokkade: `/Applications/Gskin.app` is van 21 december 19:31, 24 MiB, `codesign --verify --strict` OK.
+- Bevat de sterkere post-it-inspringing (tweede regel ~27–41px rechts van de eerste) en de incasso→incasso-tussenruimte gelijk aan Betaald→incasso. De dev-server draait nog op http://localhost:3000.
+
+## 21 december — Post-it-inspringing versterkt
+
+- `regel2Start` in `components/GskinFocusdashboard.tsx` telt nu de `actieMarge` van de eerste regel op bij een vaste, licht variërende inspringing (basis 28–40px, ±1,4px). De tweede regel springt daardoor altijd ~27–41px naar rechts in; voorheen wisselde de start per notitie (soms naar links) en was de zichtbare sprong voor het screenshot-briefje maar klein.
+- De CSS-formule (padding-left + negatieve text-indent) is ongewijzigd; alleen de berekende `--regel2-start` is groter. De eerdere terugdraai van de links-uitgelijnde variant blijft gelden; dit is de sterkere inspringing die Daniel daarna vroeg. Vastgelegd in `STANDAARD_WERKAFSPRAKEN`.
+- Getest: `npx tsc --noEmit`; de nieuwe inspringingsmarge is 26,6–41,4px over de acht notitiestanden. In headless Chrome met de echte stylesheet: representatief oud 14px → nieuw 30px (marge 4, start 34); eenwoord-tweede-regel 36px. Nog niet gepusht. Dev-server draait nog op localhost:3000.
+
+## 21 december — Post-it-uitlijning teruggedraaid
+
+- De wijziging van 19:26 waarbij de tweede regel van de post-it-actietekst op dezelfde voormarge begon (en een eenwoord-tweede-regel niet meer rechts uitlijnde) is op verzoek van Daniel teruggedraaid: hij wil juist dat de tweede regel inspringt. De CSS in `app/globals.css` en de logica in `components/GskinFocusdashboard.tsx` zijn teruggezet naar de toestand vóór die wijziging; de werkafspraakregel is verwijderd. De incasso→incasso-tussenruimtewijziging van eerder die avond blijft staan. Nog niet gepusht; dev-server draait nog.
+
+## 21 december — Verticale ruimte tussen incasso-rijen gelijk aan Betaald→incasso
+
+- In `app/globals.css` is de regel voor twee opeenvolgende incasso-rijen in Up to date van `margin-top:-14px` naar `-10px` gezet, gelijk aan de bestaande regel voor een Betaald-rij gevolgd door een incasso-rij.
+- Gemeten in headless Chrome met de echte stylesheet: `gapBetaaldIncasso` en `gapIncassoIncasso` zijn allebei -10px (met dezelfde synthetische rijen-opbouw). Vastgelegd in `STANDAARD_WERKAFSPRAKEN` (Weergave en dashboard). Nog niet gepusht.
+
 ## 21 december — push `d9e5ae1` en Vercel live
 
 - Op verzoek van Daniel gecommit en gepusht: `d9e5ae1` "Afvalkalender bij account, incasso uit bijlage en dashboardwijzigingen" (24 bestanden) naar `origin/main`; `git pull --rebase` meldde up to date.
@@ -144,7 +164,7 @@
 ## Status nu
 
 - Laatste push: `d9e5ae1` (21 dec 19:17, "Afvalkalender bij account, incasso uit bijlage en dashboardwijzigingen"). De Vercel-deploy is live (route geeft 401 in plaats van 404).
-- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24 MiB, 21 dec 19:10; geldig getekend); bevat alle wijzigingen uit de working tree van 21 december (zie de secties hierboven). Gepusht in `d9e5ae1`.
+- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24 MiB, 21 dec 19:31; geldig getekend); bevat alle wijzigingen van 21 december inclusief de sterkere post-it-inspringing en incasso-spacing.
 - Dev-server: op 21 december op verzoek van Daniel gestart op http://localhost:3000 (Next.js 15.5.31). Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
 - `lib/thuis-verbinding.ts`: de lokale Thuis-detectie via `http://127.0.0.1:47183` draait niet meer vanaf localhost/127.0.0.1 in de browser (dev-preview), omdat de Mac-proxy alleen zijn eigen deployed origin toestaat; dit gaf een CORS-fout in de console. Op de deployed website en in de Mac-app werkt de detectie ongewijzigd.

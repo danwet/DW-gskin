@@ -95,10 +95,13 @@ function actieMarge(sleutel: string, nummer: number): string {
 }
 
 function regel2Start(sleutel: string, nummer: number): string {
-  const basis = [18, 6, 27, 13, 31, 9, 23, 15];
+  // De tweede regel springt duidelijk in ten opzichte van de eerste: de
+  // marge van de eerste regel plus een per notitie iets variërende inspringing.
+  const basis = [32, 36, 28, 38, 34, 40, 30, 35];
   const index = (Math.max(1, nummer) - 1) % basis.length;
   const extra = ((hashVan(sleutel + ":regel2") % 5) - 2) * 1.4;
-  return `${Math.max(2, Math.round(basis[index] + extra))}px`;
+  const marge = parseFloat(actieMarge(sleutel, nummer)) || 0;
+  return `${Math.round(marge + basis[index] + extra)}px`;
 }
 
 function actieMetBedrag(tekst: string): ReactNode {

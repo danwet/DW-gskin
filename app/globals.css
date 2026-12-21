@@ -2755,7 +2755,7 @@ button.menubalk-tab {
 .atelier-rail .bestellingen-lijst > li {padding:8px 0;margin-bottom:0}
 .atelier-rail .bestellingen-lijst > li.bestellingen-betaald-rij + li.bestellingen-betaald-rij {margin-top:-10px}
 .atelier-rail .bestellingen-lijst > li.bestellingen-betaald-rij + li.bestellingen-incasso-rij {margin-top:-10px}
-.atelier-rail .bestellingen-lijst > li.bestellingen-incasso-rij + li.bestellingen-incasso-rij {margin-top:-14px}
+.atelier-rail .bestellingen-lijst > li.bestellingen-incasso-rij + li.bestellingen-incasso-rij {margin-top:-10px}
 .atelier-rail .bestellingen-lijst button {gap:13px}
 
 
