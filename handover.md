@@ -2,6 +2,72 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 21 december — Oorzaak afvalkalender-opslagfout: backend niet gedeployed
+
+- De Mac-build van 19:10 bevat de nieuwe frontend die `PUT /api/afvalkalender/instellingen` gebruikt. De Tauri-proxy stuurt alle `/api/` door naar `https://dw-gskin.vercel.app`; daar draait nog commit `6ffcfd1` zonder deze route. `curl` op die URL geeft **404** (HTML), dus de client krijgt geen JSON en toont de fallbackmelding "Opslaan van de afvalkalender-instellingen is mislukt.".
+- Lokaal op `localhost:3000` bestaat de route wel: GET met dev-sessie geeft 200 (en de eerdere UI/API-tests met testaccount gaven 200). De tolerantie-wijzigingen (read-fallback, retry, logging) lossen deze 404 niet op.
+- Oplossing: deze working tree committen/pushen en door Vercel laten deployen (daarna de Mac-app opnieuw gebruiken), of de Mac-app tegen een lokale backend bouwen met `GSKIN_BACKEND_URL`. Niet gepusht. Dev-server op verzoek van Daniel gestart op http://localhost:3000.
+
+## 21 december — Mac-build 19:10 (briefje-wijziging)
+
+- `npm run desktop:build` opnieuw geslaagd; daarna `/bin/sh scripts/install-mac-app.sh` met extra toestemming (de sandbox blokkeerde `mktemp` in `/Applications` opnieuw). `/Applications/Gskin.app` is nu van 21 december 19:10, 24 MiB, `codesign --verify --strict` OK.
+- Deze build bevat de "briefje ... klaargelegd"-wijziging van Sam en de eerder genoemde 21-decemberwijzigingen. Nog niet gepusht.
+
+## 21 december — Sam zegt "briefje" in plaats van "reminder"
+
+- Vaste gesproken tekst bij openstaande acties in `GskinVooruitzicht.tsx`: "Ik heb een briefje voor je klaargelegd." (meervoud: "N briefjes ... klaargelegd"), gevolgd door de bestaande afzender/actietitel. Variabele `openRemindersTekst` heet nu `openBriefjesTekst`.
+- `spreektekstInstructie` en `STANDAARD_WERKAFSPRAKEN` zeggen nu dat Sam een voorbereide actie een "briefje" noemt en het werkwoord "klaarleggen" gebruikt, nooit "reminder". De validator `leesSpreektekst` accepteert "klaargelegd" nu ook als klaarzet-formulering (en blijft "klaargezet" accepteren).
+- De fonetische reminder-rewrite ("rie-maindur") in `scripts/voice-worker.py` is verwijderd. De opgeslagen persoonlijke werkafspraken zijn nog de oude scaffold en normaliseren naar de bijgewerkte standaardtekst; geen eigen secties overschreven.
+- Getest: `npx tsc --noEmit` en een geïsoleerde check dat `leesSpreektekst` "Ik heb een briefje voor je klaargelegd." accepteert. Geen audio/browser-test gedaan. Nog niet opnieuw gebouwd of gepusht.
+
+## 21 december — Mac-build 18:54
+
+- `npm run desktop:build` geslaagd: Vite-frontend (3362 modules, 2,58 s) en Tauri release (16,42 s), bundel 24,26 MiB, ad-hoc getekend.
+- De installatiestap werd eerst door de sandbox geblokkeerd (`mktemp` in `/Applications`: Operation not permitted); daarna met extra toestemming `/bin/sh scripts/install-mac-app.sh` gedraaid. `/Applications/Gskin.app` is nu van 21 december 18:54, 24 MiB, `codesign --verify --strict` OK, bundle-id `me.danwet.gskin`.
+- Bevat de 21-decemberwijzigingen uit de working tree: afval-instellingen bij het account + opslagfix, incasso Howden uit de PDF-bijlage/`inboxLaten`, €-tab standaard op Declaraties, Betaald opent de onderliggende e-mail, "Even doen" alleen bij post-its, Betaald-spacing gelijk aan Incasso gepland, plus de Hue-customlights-wijzigingen die in de working tree stonden.
+
+## 21 december — Afvalkalender opslaan hield een 503
+
+- Melding "Opslaan van afvalkalender-instellingen is mislukt" kwam uit de PUT-route. De fout was niet te reproduceren: een PUT met Daniels sessie gaf 200 (proefwaarden daarna verwijderd) en via de UI met een testaccount lukte opslaan ook (GET/PUT 200). De dev-server was na eerdere tests gestopt en is opnieuw gestart.
+- De opslag is toleranter gemaakt: `bewaarAfvalInstellingen` valt bij een mislukte lezing van de vorige rij terug op de volledige formulierinvoer in plaats van te falen; `supabaseWriteJson` krijgt één extra poging en de UI herhaalt de PUT één keer bij een 503. De route logt de echte fout nu met `console.error`.
+- Getest: `npx tsc --noEmit` en PUT/GET met testaccount → 200. Testrijen en de door de test gewijzigde `agent:run-status` zijn hersteld; geen afval-instellingenrij in Supabase na de test. Nog niet gepusht/gedeployed.
+
+## 21 december — Tussenruimte Betaald gelijk aan Incasso gepland
+
+- In `app/globals.css` kregen de Betaald-rijen in Up to date dezelfde `margin-top:0` voor `.bestelling-supplier-rij` als de incasso-rijen (voorheen 4px). Daardoor is de afstand van "Betaald" tot de leveranciersnaam (bijv. DeepSeek) gelijk aan die van "Incasso gepland" tot PayPal.
+- Vastgelegd in `STANDAARD_WERKAFSPRAKEN` (Weergave en dashboard). Getest met `npx tsc --noEmit`; de CSS-wijziging is niet in een browser gemeten. Nog niet gepusht/gedeployed.
+
+## 21 december — "Even doen" alleen bij post-its
+
+- Het kopje "Even doen" in de middenkolom wordt nu alleen gerenderd als `GskinVooruitzicht` post-its heeft (`acties.length > 0`). `GskinVooruitzicht` meldt dit via de nieuwe optionele prop `onHeeftActies`; `TodayView` zet daarmee de zichtbaarheid van de `<h2>`. De envelopknop blijft altijd staan.
+- Vastgelegd in `STANDAARD_WERKAFSPRAKEN` (Weergave en dashboard). Getest: `npx tsc --noEmit`; headless Chrome met Gskin 2-skin en lege testaccount: geen "Even doen"-kop meer en de knop "Inbox openen" staat er nog. De positieve tak (post-its aanwezig → kop zichtbaar) is niet apart in de browser getest. Testaccount/status daarna opgeruimd; nog niet gepusht/gedeployed.
+
+## 21 december — Betaling opent de onderliggende e-mail
+
+- In `ShipmentsPanel.tsx` openen de rijen in het **Betaald**-blok nu de bronmail via `GskinMailDocument` in het documentvel (sleutel `betaling:<conversationId>`), net als incasso's. Voorheen openden zij `BestellingDialog`, de sheet die van onderaf omhoogkomt.
+- De betaalgroepering onthoudt daarvoor het nieuwste onderliggende `MailAssessment`; de Betaald-rij draagt het item zelf. Bestellingen (zendingen, trials en niet-betaalde aankopen) gebruiken nog steeds `BestellingDialog`.
+- Vastgelegd in `STANDAARD_WERKAFSPRAKEN`. Getest met `npx tsc --noEmit`; niet in de browser getest (een live inbox-load zou de herstelstappen op de echte state triggeren). Nog niet gepusht/gedeployed.
+
+## 21 december — €-tab opent op Declaraties
+
+- De contexttab € (intern `Declareren`) start nu standaard op de subtab **Declaraties** en zet die ook weer aan wanneer je de €-tab opnieuw kiest. Zorg blijft de tweede subtab en is nog gewoon te kiezen.
+- Vastgelegd in `STANDAARD_WERKAFSPRAKEN` (Weergave en dashboard). De opgeslagen persoonlijke werkafspraken van Daniel zijn de oude lege scaffold en normaliseren nog steeds naar de standaardtekst; er zijn geen eigen secties overschreven.
+- Getest: `npx tsc --noEmit`; headless Chrome met Gskin 2-skin: eerste klik op € → `aria-selected` op Declaraties, Zorg kiezen werkt, na Backlog en opnieuw € staat Declaraties weer geselecteerd. Daarna testaccount en de gewijzigde `agent:run-status` teruggezet (live state ongemoeid). Nog niet gepusht/gedeployed.
+
+## 21 december — Incasso Howden uit PDF-bijlage
+
+- Oorzaak: `meldtIncasso`/`isOnvoorwaardelijkeIncasso` keken alleen naar de eerste 3000 tekens. De incassomededeling van Howden staat in de PDF-bijlage (`Machtigingsnota`, rond teken 5100–5700): “doorlopende automatische incasso … wordt omstreeks 04-01-2027 geïncasseerd … Totaal te voldoen € 128,65”. Daarnaast blokkeerde `factuurInMail` (o.a. “Factuur 19679742” en “factuur in de bijlage”) de incassovlag, omdat de mail niet letterlijk “u hoeft niets te doen” zegt. Het model had de kaart al waiting/“Incasso”/“Automatische incasso rond 4 januari” gegeven, maar `incasso`, `incassoDate` en `invoice` bleven leeg → geen datum op de tijdlijn.
+- Nieuw: `meldtIncassoRuim` scant de hele tekst inclusief bijlagen, maar wordt alleen gebruikt als het model waiting/“Incasso” koos (anders wordt een offerte met optionele incassomachtiging ten onrechte incasso). `buildAssessment` laat die modelkeuze zwaarder wegen dan de losse factuurvermelding en zet bij elke herkende incasso `paymentAdvice` op “Je hoeft niets te doen; automatisch afgeschreven” zodat `normaliseerIncasso` hem niet terugdraait. `herstelZuivereIncassos` herstelt bestaande kaarten zonder factuurgegevens die waiting/“Incasso” zijn en waarvan de brontekst (ruim) een incasso meldt.
+- `bevatLeesdocumentenBijIncasso` + `inboxLaten`: een incasso met meerdere bijlagen (of “goed door te nemen”) blijft in de inbox; `magIncassoArchiveren` slaat hem dan over. Howden blijft dus staan voor de premie 2027, terwijl de incasso op de tijdlijn komt.
+- Getest: `npx tsc --noEmit`; oude detectie blijft false voor Howden, `meldtIncassoRuim` true; geïsoleerde herstelrun op een tijdelijke kopie van `dw_agent_state` (live Supabase niet aangetast): Howden → `incasso` true, `incassoDate` 2027-01-04, `invoice` €128,65 / HowdenNL Particulieren, `inboxLaten` true, `magIncassoArchiveren` false. Een gesimuleerde `buildAssessment` met de bewaarde modelkeuze geeft hetzelfde resultaat en overleeft `normaliseerIncasso`. Nog niet gepusht/gedeployed en niet in de Mac-build; de bestaande Howden-kaart wordt bij de volgende inbox-laad met de nieuwe code hersteld.
+
+## 21 december — Afvalkalender-instellingen bij het account
+
+- Oorzaak van de ontbrekende afvalkalenderpost op een ander apparaat: `afvalUrl`, `afvalPostcode`, `afvalHuisnummer` en `afvalBakken` stonden alleen in `localStorage` (`brief-settings`), dat per browser verschilt. Ze staan nu per account in Supabase (`dw_user_state`, sleutel `afval-instellingen:<userId>`) via `GET`/`PUT /api/afvalkalender/instellingen` (`lib/afval-instellingen.ts`, `app/api/afvalkalender/instellingen/route.ts`).
+- Bij openen laadt `AppProvider` de accountinstellingen. Een bestaande, afwijkende lokale keuze wordt eenmalig naar het account gemigreerd; daarna worden de vier afvalvelden uit `localStorage` verwijderd. `loadSettings`/`saveSettings` lezen en schrijven die velden niet meer. Instellingen → Thuis → Afvalkalender slaat server-side op; het scherm vult later binnenkomende accountwaarden in zolang er niets is getypt. Een lege standaardwaarde in localStorage migreert niet (voorkomt dat een lege browser een ingesteld adres overschrijft).
+- Getest: `npx tsc --noEmit`; API met tijdelijke sessie/testdocument: leeg → PUT → GET, 400 bij ongeldige bakken, 401 zonder sessie; testdocument daarna verwijderd. Headless Chrome met tijdelijke sessie: lokale adreskeuze → accountmigratie en verwijdering uit localStorage; lege browseropslag + herladen toont adres en bakken uit het account; opslaan via de knop schrijft naar de server en laat geen afvalvelden in localStorage achter. Na de migratieguard-wijziging de migratie opnieuw bevestigd.
+- Niet gepusht/gedeployed; op de gedeployed website (Vercel) is dit nog niet actief. Geen build.
+
 ## Briefing en Sam — herstel
 
 - Sam vermeldt ook werkelijk ongelezen nieuwe mail buiten de reminders via de bestaande inbox-leesstatus, met het aantal en maximaal drie afzenders. Afgehandelde, gearchiveerde en bewaarde mail en reeds opgestelde reminders tellen niet dubbel. Bij een leeg canvas kan Sam deze berichten automatisch en handmatig noemen.
@@ -71,9 +137,9 @@
 
 ## Status nu
 
-- Laatste push: `02be56c` (taakverversing/Sonos-opslag). Daarnaast staan er nog uncommitted wijzigingen in de working tree, o.a. voor antwoord/concept, compose/doorsturen, paperclip-knoppen, incasso-preview en actievolgorde onder facturen.
-- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (19,24 MiB bundel, 20 dec 22:29; geldig getekend); bevat de Karakter-assistent met 60.000-tekengrens, 16k-context, 90s-timeout en leestekenregels, het intypbare seedveld, de nieuwe terugval-/basiszin “Heyy ik heb nu even niks voor je. Sorrie...” met variantencache v2, het nieuwe persistente voice-fundament (V3-worker, conditionals-cache, prefetch, diagnose, annulering, cache-sleutel), de gesproken nieuwe-mailmelding, de gesproken afronding na de laatste post-it, de standaardtab Backlog en de overige uncommitted wijzigingen. V2 is aanwezig maar de schakelaar is nog verborgen. Nog niet gepusht.
-- Dev-server draait momenteel niet (laatste controle: geen `next dev`-proces, poort 3000 vrij). Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
+- Laatste push: `6ffcfd1` (21 dec 07:43, "Complete local Sam briefing and voice engine selection"). Daarnaast staan de wijzigingen sindsdien (afval-instellingen, incasso, dashboardtweaks, Hue-customlights) uncommitted in de working tree.
+- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24 MiB, 21 dec 19:10; geldig getekend); bevat alle wijzigingen uit de working tree van 21 december (zie de secties hierboven). Nog niet gepusht.
+- Dev-server: op 21 december op verzoek van Daniel gestart op http://localhost:3000 (Next.js 15.5.31). Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
 - `lib/thuis-verbinding.ts`: de lokale Thuis-detectie via `http://127.0.0.1:47183` draait niet meer vanaf localhost/127.0.0.1 in de browser (dev-preview), omdat de Mac-proxy alleen zijn eigen deployed origin toestaat; dit gaf een CORS-fout in de console. Op de deployed website en in de Mac-app werkt de detectie ongewijzigd.
 
@@ -214,6 +280,10 @@ npm run desktop:build   # alleen op expliciet verzoek van Daniel
 - Headless Chrome-tests voor antwoord/concept, compose/doorsturen en Postvak gebruikten een eigen `--user-data-dir` en `--mute-audio`; controleer visuele details altijd in de dev-server of na expliciete build in de Mac-app.
 
 ## Hue Living Street (20 december 2026)
+
+- Instellingen → Hue → Custom lights: standaardmodus toont de volledige originele lichtmaskers; custommodus heeft een klikbare nachtillustratie met ramen, deuren en buitenlampen. Elke klik wijzigt de lokale instellingen meteen. Het eerder opgegeven patroon is de initiële customselectie; de twee rechter technische maskers vormen woning 4. De daadwerkelijke Hue-lampen worden door dit scherm niet geschakeld.
+
+- Permanente uitschakeling van afzonderlijke lichtpunten: huis 1 eerste etage; huis 2 boven; huis 3 boven en beide deurglazen plus lamp bij de voordeur; rechterwoning (technische maskers 4 en 5) boven alleen het meest rechtse raam. CSS-clip op de bestaande maskers in ThuisStraat, onafhankelijk van Hue-stand. TypeScript gecontroleerd, nog niet gebouwd.
 
 - **Thuis** toont nu de nieuwe Hue Living Street (`components/ThuisStraat.tsx`) in het bestaande `.thuis-venster` (zelfde 485:209-container, radius, badge "Ik ben thuis", scènes, dimmer en Sonos-afstand). De oude SVG-scènes (`ThuisScene`/`ThuisSceneDag`) worden niet meer gerenderd op Thuis.
 - **Assets** in `public/hue/`: uit `Gskin-Hue-assets.zip` (1774×887) opgeschoonde `street-day/base/night.png` (vaste zonnehalo rechtsboven verwijderd, ingebakken raamverlichting en buitenlichten verwijderd), plus `windows-house-1..5.png` (zachte glasmaskers per woning), `exterior-house-1..5.png` (zachte lichtkringen per woning voor tuin-/deurverlichting), `sun.png`, `moon.png`. De originele bronbestanden en het zip-bestand zijn niet aangepast. De straatlagen worden gecentreerd in een exact 1774:887-vlak; de container snijdt boven/onder bij.

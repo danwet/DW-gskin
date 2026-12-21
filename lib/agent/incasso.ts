@@ -46,7 +46,21 @@ export function meldtIncasso(tekst: string): boolean {
   if (!tekst) return false;
   const actueel = tekst.slice(0, 3000);
   if (/(?:mislukt|geweigerd|gestorneerd|afgewezen|niet gelukt)/i.test(actueel)) return false;
-  return /(?:automatisch|automatische)?\s*ge[ïi]ncasseerd|automatische incasso|sepa[- ]?incasso|\bautomatisch\s+afgeschreven\b|(?:wordt|worden|is|zijn|schrijven|schrijft|schrijf|halen|haalt|nemen|neemt)[^.!?]{0,100}?\bautomatisch\s+af(?:geschreven)?\b|\bautomatische\s+afschrijving\b|(?:ge[ïi]ncasseerd|incasso).{0,40}(?:rond|op)\s+\d/i.test(actueel);
+  return INCASSO_SIGNALEN.test(actueel);
+}
+
+const INCASSO_SIGNALEN = /(?:automatisch|automatische)?\s*ge[ïi]ncasseerd|automatische incasso|sepa[- ]?incasso|\bautomatisch\s+afgeschreven\b|(?:wordt|worden|is|zijn|schrijven|schrijft|schrijf|halen|haalt|nemen|neemt)[^.!?]{0,100}?\bautomatisch\s+af(?:geschreven)?\b|\bautomatische\s+afschrijving\b|(?:ge[ïi]ncasseerd|incasso).{0,40}(?:rond|op)\s+\d/i;
+
+/**
+ * Zoekt een incasso door de hele tekst, inclusief de tekst van PDF-bijlagen
+ * (die achter de mailtekst wordt geplakt). Gebruik dit alleen als het model de
+ * mail al waiting/"Incasso" noemde: anders wordt een offerte met een optionele
+ * incassomachtiging ten onrechte als incasso gezien.
+ */
+export function meldtIncassoRuim(tekst: string): boolean {
+  if (!tekst) return false;
+  if (/(?:mislukt|geweigerd|gestorneerd|afgewezen|niet gelukt)/i.test(tekst.slice(0, 3000))) return false;
+  return INCASSO_SIGNALEN.test(tekst) || /(?:periodieke\s+)?incasso[- ]?opdracht/i.test(tekst);
 }
 
 /**
@@ -60,6 +74,17 @@ export function isOnvoorwaardelijkeIncasso(tekst: string): boolean {
   const actueel = tekst.slice(0, 3000);
   if (/(?:mislukt|geweigerd|gestorneerd|afgewezen|niet gelukt)/i.test(actueel)) return false;
   return /\b(?:je|u)\s+hoeft\s+niets\s+te\s+doen\b|\bniets\s+te\s+doen\b/i.test(actueel) && meldtIncasso(actueel);
+}
+
+/**
+ * Een incassomail met daarnaast nog leesbare documenten (bijv. een polis)
+ * blijft in de inbox staan: de incasso gaat de tijdlijn op, maar de app haalt
+ * de mail niet weg voordat de gebruiker de rest heeft kunnen lezen.
+ */
+export function bevatLeesdocumentenBijIncasso(tekst: string): boolean {
+  if (!tekst) return false;
+  const bijlagen = (tekst.match(/^--- (?:Factuur)?bijlage:/gim) ?? []).length;
+  return bijlagen > 1 || /\b(?:goed\s+)?door\s+te\s+(?:nemen|lezen)\b/i.test(tekst);
 }
 
 const MAANDNUMMERS: Record<string, number> = {
@@ -292,5 +317,5 @@ export function recenteIncassos(items: MailAssessment[], verwijderd: Verwijderde
 
 export function magIncassoArchiveren(item: MailAssessment) {
   return Boolean(geplandeIncassodatum(item) && item.classification === "waiting" && item.focusCorrectie !== "moet" &&
-    !item.savedAt && !item.handledAt && !item.handledByUser && !item.draftReply);
+    !item.savedAt && !item.handledAt && !item.handledByUser && !item.draftReply && !item.inboxLaten);
 }

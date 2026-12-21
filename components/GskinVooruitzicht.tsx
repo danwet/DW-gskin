@@ -389,7 +389,7 @@ function BriefBubble({ punten, dashboard, klok, account, acties, bevestigd }: {
   const oudeZinnen = oudeMelding?.dag === dashboard.dag ? oudeMelding.tekst.split(/(?<=[.!?])\s+/) : [];
   const getoond = aanbod.filter(m => !oudeZinnen.includes(m.tekst.split(/(?<=[.!?])\s+/)[0])).slice(0, 2);
   const terugval = getoond.map(m => m.tekst).join(" ");
-  const openRemindersTekst = acties.length ? `Ik heb ${acties.length === 1 ? "een reminder" : `${acties.length} reminders`} voor je gemaakt. ${acties[0].detail ? `Van ${acties[0].detail}: ` : ""}${acties[0].titel}.` : "";
+  const openBriefjesTekst = acties.length ? `Ik heb ${acties.length === 1 ? "een briefje" : `${acties.length} briefjes`} voor je klaargelegd. ${acties[0].detail ? `Van ${acties[0].detail}: ` : ""}${acties[0].titel}.` : "";
   const autoSleutel = bevestigd && getoond.length ? JSON.stringify([account, dashboard.dag, getoond.flatMap(m => m.sleutels)]) : undefined;
   const invoer = spreektekstInvoer(getoond, karakter);
   const engine = desktop ? "ollama" : settings.lokaleEngine;
@@ -468,7 +468,7 @@ function BriefBubble({ punten, dashboard, klok, account, acties, bevestigd }: {
   return <>
     {settings.skin === "gskin2" && <GskinBriefingSpraak tekst={nieuw} stemming={stemming} desktop={desktop}
       autoSleutel={autoSleutel}
-      legeTekst={() => [openRemindersTekst, bevestigd ? leesTekst(ongelezen) : ""].filter(Boolean).join(" ") || (!bevestigd ? "Ik heb de actuele berichten nog niet helemaal kunnen ophalen." : kiesSamLegeZin(karakter))}
+      legeTekst={() => [openBriefjesTekst, bevestigd ? leesTekst(ongelezen) : ""].filter(Boolean).join(" ") || (!bevestigd ? "Ik heb de actuele berichten nog niet helemaal kunnen ophalen." : kiesSamLegeZin(karakter))}
       onLezen={tekst => zetVoorleestekst(tekst ? { sleutel: inhoudSleutel, tekst } : null)} />}
     {nieuw && <div ref={ballonRef} className="gskin2-briefing">
     <button type="button" className="gskin2-briefing-weg focus-ring"
@@ -496,7 +496,7 @@ function voegDagenToe(dag: string, aantal: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, error, verouderd, items, klok }: {
+export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, error, verouderd, items, klok, onHeeftActies }: {
   punten: Aandachtspunt[];
   plan: ReturnType<typeof dagBriefing>;
   dashboard: ReturnType<typeof dagContext>;
@@ -506,6 +506,7 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
   verouderd: boolean;
   items: MailAssessment[];
   klok: number;
+  onHeeftActies?: (heeft: boolean) => void;
 }) {
   const { account, settings } = useApp();
   const documentvel = useGskinDocumentvel();
@@ -600,6 +601,9 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
   }
 
   const heeftActies = acties.length > 0;
+  useEffect(() => {
+    onHeeftActies?.(heeftActies);
+  }, [heeftActies, onHeeftActies]);
   const reduced = useReducedMotion();
   const bevestigdLeeg = !heeftActies && !loading && !error && !verouderd;
   const [leegBekend, zetLeegBekend] = useState(false);
@@ -975,7 +979,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
     window.addEventListener("gskin2:video-popout-status", status);
     return () => window.removeEventListener("gskin2:video-popout-status", status);
   }, [macApp, account?.email]);
-  const [declarerenModus, zetDeclarerenModus] = useState<DeclarerenModus>("zorg");
+  const [declarerenModus, zetDeclarerenModus] = useState<DeclarerenModus>("declaraties");
   const [nieuwsBezocht, zetNieuwsBezocht] = useState(false);
   const [verzonden,zetVerzonden] = useState<Record<string,number>>({});
   const opDatum = useCallback((id:string,tijd:number)=>{
@@ -1001,6 +1005,8 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
     if (naam === "Media") zetMediaBezocht(true);
     if (naam === "Nieuws") zetNieuwsBezocht(true);
     if (naam === "Bewaard") zetBewaardBezocht(true);
+    // De €-tab opent standaard op Declaraties; Zorg is de tweede subtab.
+    if (naam === "Declareren") zetDeclarerenModus("declaraties");
     onthoudenContextTab = naam;
     zetTab(naam);
   }

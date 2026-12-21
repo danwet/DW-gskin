@@ -6,7 +6,7 @@ import {
   extractAttachmentText, invoiceFromAttachmentText, withInvoiceAmount,
 } from "./build";
 import { herstelAssessment, herstelBetaalverzoek, herstelIncasso, readAssessments, setInvoiceDueDate } from "./store";
-import { incassoFeitenUitMail, isOnvoorwaardelijkeIncasso } from "./incasso";
+import { bevatLeesdocumentenBijIncasso, incassoFeitenUitMail, isOnvoorwaardelijkeIncasso, meldtIncassoRuim } from "./incasso";
 import { invoiceTier } from "./invoice-tier";
 import type { MailAssessment } from "./types";
 
@@ -43,7 +43,12 @@ export async function herstelZuivereIncassos(
       const berichten = await listThreadMessages(userId, item.conversationId);
       const bron = berichten.find(bericht => bericht.id === item.sourceMessageId) ?? berichten.at(-1);
       const tekst = [item.subject, bron?.subject, bron?.snippet, bron?.body].filter(Boolean).join("\n");
-      if (!bron || !isOnvoorwaardelijkeIncasso(tekst)) continue;
+      // Het model koos al waiting/"Incasso", maar de regelmatige incassovlag
+      // bleef uit (bijv. omdat de incasso pas in een PDF-bijlage staat).
+      // Alleen kaarten zonder factuurgegevens: met een factuur regelt
+      // normaliseerIncasso de incassovlag via invoice.dueDate al.
+      const modelIncasso = item.classification === "waiting" && /^\s*incasso\b/i.test(item.nextAction ?? "") && !item.invoice;
+      if (!bron || !(isOnvoorwaardelijkeIncasso(tekst) || (modelIncasso && meldtIncassoRuim(tekst)))) continue;
       const referentie = bron.receivedAt && Number.isFinite(Date.parse(bron.receivedAt))
         ? new Date(bron.receivedAt)
         : item.receivedAt && Number.isFinite(Date.parse(item.receivedAt)) ? new Date(item.receivedAt) : new Date();
@@ -72,6 +77,7 @@ export async function herstelZuivereIncassos(
         deadline: undefined,
         deadlineIsEstimate: undefined,
         draftReply: undefined,
+        inboxLaten: bevatLeesdocumentenBijIncasso(tekst) || undefined,
         invoice,
       };
       if (await herstelAssessment(item, patch)) patches.set(item.conversationId, { ...item, ...patch });

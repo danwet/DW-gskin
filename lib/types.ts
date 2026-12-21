@@ -135,6 +135,8 @@ export type Settings = {
   hueLampIds: number[];
   /** Welke woning op de Hue-straat je eigen woning is (0 = nog niet gekozen). */
   hueEigenHuis: number;
+  hueCustomLightsAan: boolean;
+  hueCustomLights: string[];
   /** Sonos-kamer waarmee de Thuis-bediening praat. */
   sonosKamer: string;
   /** Gekozen lettertype voor de post-it-notities. */

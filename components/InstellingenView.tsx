@@ -2,8 +2,9 @@
 
 import { isGskin2, skins } from "@/lib/settings";
 import { hueLampen, type HueLamp } from "@/lib/hue";
+import { HueCustomLights } from "./HueCustomLights";
 import { HUIS_NAMEN } from "@/lib/hue/street";
-import { AFVAL_BAKKEN, AFVAL_STANDAARD_URL, afvalDagLabel, afvalMaandTitel, type AfvalAfspraak, type AfvalBakId } from "@/lib/afvalkalender";
+import { AFVAL_BAKKEN, AFVAL_STANDAARD_URL, afvalDagLabel, afvalMaandTitel, type AfvalAfspraak, type AfvalBakId, type AfvalInstellingen } from "@/lib/afvalkalender";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
@@ -770,6 +771,8 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
                       Alleen deze woning volgt je Hue-lampen (kleur en helderheid). De andere woningen krijgen subtiel eigen omgevingslicht.
                     </span>
                   </Field>
+                  <HueCustomLights aan={settings.hueCustomLightsAan} lichten={settings.hueCustomLights} kies={aan => updateSettings({ hueCustomLightsAan: aan })}
+                    wissel={id => updateSettings({ hueCustomLights: settings.hueCustomLights.includes(id) ? settings.hueCustomLights.filter(licht => licht !== id) : [...settings.hueCustomLights, id] })} />
                   {hueMelding && <p role="status" className="text-[12px] text-[var(--muted)]">{hueMelding}</p>}
                 </> : <p className="text-[12px] text-[var(--muted)]">Gebruik de Mac-app om je Hue Bridge op het lokale netwerk te koppelen.</p>}
               </div>
@@ -1497,7 +1500,18 @@ function AfvalkalenderSectie() {
   const [agendaPoging, zetAgendaPoging] = useState(0);
   const [bezig, zetBezig] = useState(false);
   const [melding, zetMelding] = useState("");
+  const gewijzigd = useRef(false);
   const invoerSleutel = `${url.trim()}|${postcode.trim()}|${huisnummer.trim()}`;
+
+  // De accountinstellingen kunnen na het openen van dit scherm binnenkomen.
+  // Zolang de gebruiker hier nog niets heeft getypt, nemen we ze over.
+  useEffect(() => {
+    if (gewijzigd.current) return;
+    zetUrl(settings.afvalUrl ?? "");
+    zetPostcode(settings.afvalPostcode ?? "");
+    zetHuisnummer(settings.afvalHuisnummer ?? "");
+    zetBakken([...(settings.afvalBakken ?? [])]);
+  }, [settings.afvalUrl, settings.afvalPostcode, settings.afvalHuisnummer, settings.afvalBakken]);
 
   const controleer = useCallback(async (
     waarden: { url: string; postcode: string; huisnummer: string },
@@ -1588,22 +1602,40 @@ function AfvalkalenderSectie() {
     if (bezig) return;
     zetBezig(true);
     zetMelding("");
-    const waarden = { url: url.trim(), postcode: postcode.trim(), huisnummer: huisnummer.trim() };
-    updateSettings({
-      afvalUrl: waarden.url,
-      afvalPostcode: waarden.postcode,
-      afvalHuisnummer: waarden.huisnummer,
-      afvalBakken: bakken,
-    });
+    const waarden = { url: url.trim(), postcode: postcode.trim(), huisnummer: huisnummer.trim(), bakken: [...bakken] };
     try {
-      const resultaat = await controleer(waarden);
-      zetControle({ ...resultaat, sleutel: `${waarden.url}|${waarden.postcode}|${waarden.huisnummer}` });
+      const zend = () => fetch("/api/afvalkalender/instellingen", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(waarden),
+      });
+      let response = await zend();
+      // Eén herkansing bij een tijdelijke opslagfout op de server.
+      if (response.status === 503) response = await zend();
+      const data = (await response.json().catch(() => null)) as (AfvalInstellingen & { error?: string }) | null;
+      if (!response.ok || !data) {
+        zetMelding(typeof data?.error === "string" ? data.error : "Opslaan van de afvalkalender-instellingen is mislukt.");
+        return;
+      }
+      updateSettings({
+        afvalUrl: data.url,
+        afvalPostcode: data.postcode,
+        afvalHuisnummer: data.huisnummer,
+        afvalBakken: data.bakken,
+      });
+      zetUrl(data.url);
+      zetPostcode(data.postcode);
+      zetHuisnummer(data.huisnummer);
+      zetBakken([...data.bakken]);
+      gewijzigd.current = false;
+      const resultaat = await controleer({ url: data.url, postcode: data.postcode, huisnummer: data.huisnummer });
+      zetControle({ ...resultaat, sleutel: `${data.url}|${data.postcode}|${data.huisnummer}` });
       if (!resultaat.urlOk) zetMelding("De URL van de afvalkalender kon niet worden gelezen.");
-      else if (waarden.postcode && waarden.huisnummer && !resultaat.adres) {
+      else if (data.postcode && data.huisnummer && !resultaat.adres) {
         zetMelding("Geen adres gevonden voor deze postcode en dit huisnummer.");
       } else zetMelding("Opgeslagen.");
-    } catch {
-      zetMelding("De afvalkalender kon niet worden gecontroleerd.");
+    } catch (error) {
+      zetMelding(error instanceof Error ? error.message : "De afvalkalender kon niet worden gecontroleerd.");
     } finally {
       zetBezig(false);
     }
@@ -1633,7 +1665,7 @@ function AfvalkalenderSectie() {
               <Field label="Postcode">
                 <input
                   value={postcode}
-                  onChange={(event) => { zetPostcode(event.target.value.toUpperCase()); zetMelding(""); }}
+                  onChange={(event) => { gewijzigd.current = true; zetPostcode(event.target.value.toUpperCase()); zetMelding(""); }}
                   placeholder="1234 AB"
                   autoComplete="postal-code"
                   className={`${inputClass} w-full`}
@@ -1642,7 +1674,7 @@ function AfvalkalenderSectie() {
               <Field label="Huisnummer">
                 <input
                   value={huisnummer}
-                  onChange={(event) => { zetHuisnummer(event.target.value); zetMelding(""); }}
+                  onChange={(event) => { gewijzigd.current = true; zetHuisnummer(event.target.value); zetMelding(""); }}
                   placeholder="34"
                   inputMode="numeric"
                   className={`${inputClass} w-full`}
@@ -1666,7 +1698,7 @@ function AfvalkalenderSectie() {
             <input
               type="url"
               value={url}
-              onChange={(event) => { zetUrl(event.target.value); zetMelding(""); }}
+              onChange={(event) => { gewijzigd.current = true; zetUrl(event.target.value); zetMelding(""); }}
               placeholder={AFVAL_STANDAARD_URL}
               className={`${inputClass} min-w-0 flex-1`}
             />
@@ -1684,6 +1716,7 @@ function AfvalkalenderSectie() {
                     type="checkbox"
                     checked={aan}
                     onChange={() => {
+                      gewijzigd.current = true;
                       zetBakken(huidig => aan ? huidig.filter((id) => id !== bak.id) : [...huidig, bak.id]);
                       zetMelding("");
                     }}

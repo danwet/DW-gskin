@@ -2766,7 +2766,8 @@ button.menubalk-tab {
 /* Bestellingen-rij: status 5px hoger, tussenruimtes 8px strakker. */
 .atelier-rail .bestellingen-lijst .bestelling-status {margin:0}
 .atelier-rail .bestellingen-lijst .bestelling-supplier-rij {margin-top:4px}
-.atelier-rail .bestellingen-lijst .bestellingen-incasso-rij .bestelling-supplier-rij {margin-top:0}
+.atelier-rail .bestellingen-lijst .bestellingen-incasso-rij .bestelling-supplier-rij,
+.atelier-rail .bestellingen-lijst .bestellingen-betaald-rij .bestelling-supplier-rij {margin-top:0}
 .atelier-rail .bestellingen-lijst .bestelling-supplier {margin:0}
 .atelier-rail .bestellingen-lijst .bestelling-order {margin-top:0}
 
@@ -3555,7 +3556,7 @@ button.menubalk-tab {
 .thuis-venster > .thuis-scene-dag {
   position:absolute;inset:-1px;width:auto;height:auto;
 }
-.thuis-aanwezig {position:absolute;left:12px;top:12px;padding:6px 12px;border-radius:999px;background:rgb(32 33 51 / .66);color:#fff;font-size:12px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.thuis-aanwezig {position:absolute;right:12px;top:12px;padding:6px 12px;border-radius:999px;background:rgb(32 33 51 / .66);color:#fff;font-size:12px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 /* Hue Living Street: lagen in een exact 1774:887-vlak, gecentreerd in het bestaande venster. */
 .thuis-straat {isolation:isolate;background:#0d0f18}
 .thuis-straat .thuis-aanwezig {z-index:2}
@@ -3569,7 +3570,13 @@ button.menubalk-tab {
 .thuis-maan img {filter:drop-shadow(0 0 3px rgb(190 215 255/.4))}
 .thuis-maan-schijf {position:absolute;left:16.4%;top:16.4%;width:67.2%;aspect-ratio:1;border-radius:50%;overflow:hidden;pointer-events:none}
 .thuis-maan-schaduw {position:absolute;inset:0;width:100%;height:100%;border-radius:50%;background:radial-gradient(circle at 40% 35%,#1a2440 0%,#070c1b 72%);pointer-events:none;transition:transform .8s linear,opacity .8s linear}
+.thuis-gevel {position:absolute;inset:0;pointer-events:none;mask-image:url(/hue/street-facade-mask.png);mask-size:100% 100%;mask-repeat:no-repeat}
 .thuis-gloed {position:absolute;inset:0;display:block;pointer-events:none;mix-blend-mode:plus-lighter;-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center;transition:opacity .8s linear,background-color .8s linear}
+/* Reduce the pavement glow without dimming the fixtures on the facade. */
+.thuis-buitenlicht {mask-mode:alpha;mask-composite:intersect;-webkit-mask-composite:source-in}
+.thuis-straatlantaarn {position:absolute;left:1.55%;top:35.05%;width:2.6%;height:4.7%;transform:translate(-50%,-50%);pointer-events:none;background:radial-gradient(ellipse at center,rgb(255 221 160/.75) 0%,rgb(255 200 112/.24) 23%,transparent 65%);mix-blend-mode:plus-lighter;transition:opacity .8s linear}
+.thuis-straatlantaarn::after {content:"";position:absolute;left:39%;top:43%;width:30%;height:9%;border-radius:50%;transform:rotate(12deg);background:#ffe5a8;box-shadow:0 0 4px #ffcd80}
+.thuis-lantaarn-grond {position:absolute;left:2.7%;top:85.5%;width:15%;height:13%;transform:translate(-50%,-50%);pointer-events:none;background:radial-gradient(ellipse at center,rgb(255 215 145/.30) 0%,rgb(255 204 130/.16) 28%,transparent 69%);mix-blend-mode:plus-lighter;transition:opacity .8s linear}
 .thuis-sterren {position:absolute;left:0;top:0;width:100%;height:29%;pointer-events:none;transition:opacity .8s linear;
   background-image:radial-gradient(circle,rgb(255 255 255/.9) 0 .8px,transparent 1.3px),radial-gradient(circle,rgb(255 255 255/.65) 0 .7px,transparent 1.2px),radial-gradient(circle,rgb(255 255 255/.5) 0 .9px,transparent 1.4px),radial-gradient(circle,rgb(255 255 255/.55) 0 .6px,transparent 1.1px);
   background-size:73px 37px,47px 29px,31px 41px,61px 23px;background-position:12px 4px,27px 15px,5px 21px,41px 8px;

@@ -7,12 +7,14 @@ import { STANDAARD_DEBUG, useHueDebugAan, type HueDebugState } from "@/lib/hue/d
 import { bepaalHueStand, rgbCss } from "@/lib/hue/kleur";
 import { WEER_OPTIES, weerSoort, weerZonZichtbaarheid, type WeerSoort } from "@/lib/hue/weer";
 import type { ThuisSceneNaam } from "./ThuisScene";
+import { LICHTPUNTEN, lichtClip } from "@/lib/hue/street";
 import { ThuisStraatDebug } from "./ThuisStraatDebug";
 
 type Props = {
   lampen: HueLamp[];
   gekoppeld: boolean;
   eigenHuis: number;
+  customLichten?: string[];
   gewenst?: { niveau: number; kleur?: ThuisSceneNaam } | null;
   weerConditie?: string | null;
 };
@@ -55,16 +57,18 @@ function maanFaseNaamVoor(verlichting: number, wassend: boolean) {
   return wassend ? "Wassende maan" : "Afnemende maan";
 }
 
-function gedeeldeStijl(kleur: string, opacity: number, mask: string): CSSProperties {
+function gedeeldeStijl(kleur: string, opacity: number, mask: string, clipPath?: string): CSSProperties {
+  const maskImage = `url(${mask})` + (mask.includes("exterior-") ? ", linear-gradient(to bottom, #000 74%, rgba(0,0,0,.32) 84%)" : "");
   return {
     backgroundColor: kleur,
     opacity,
-    WebkitMaskImage: `url(${mask})`,
-    maskImage: `url(${mask})`,
+    WebkitMaskImage: maskImage,
+    maskImage,
+    clipPath,
   };
 }
 
-export function ThuisStraat({ lampen, gekoppeld, eigenHuis, gewenst, weerConditie }: Props) {
+export function ThuisStraat({ lampen, gekoppeld, eigenHuis, customLichten, gewenst, weerConditie }: Props) {
   const debugAan = useHueDebugAan();
   const [debug, zetDebug] = useState<HueDebugState>(STANDAARD_DEBUG);
   const [nu, zetNu] = useState(() => new Date());
@@ -125,7 +129,7 @@ export function ThuisStraat({ lampen, gekoppeld, eigenHuis, gewenst, weerConditi
   const huizen = useMemo<HuisLaag[]>(() => HUIS_NUMMERS.map((nr) => {
     let modus: "hue" | "ambient" | "uit";
     if (eigenHuisNr === 0) modus = hueGekoppeld ? (hueStand.aan ? "hue" : "uit") : "ambient";
-    else if (nr === eigenHuisNr) modus = hueGekoppeld ? (hueStand.aan ? "hue" : "uit") : "ambient";
+    else if (Math.min(nr, 4) === Math.min(eigenHuisNr, 4)) modus = hueGekoppeld ? (hueStand.aan ? "hue" : "uit") : "ambient";
     else modus = "ambient";
     if (modus === "hue") {
       return {
@@ -160,12 +164,38 @@ export function ThuisStraat({ lampen, gekoppeld, eigenHuis, gewenst, weerConditi
       ? `Woning ${eigenHuisNr} staat ${hueStand.aan ? `aan op ${hueStand.niveau}%` : "uit"}; de overige woningen hebben zacht omgevingslicht.`
       : `Alle woningen ${hueStand.aan ? `volgen Hue op ${hueStand.niveau}%` : "staan uit"}.`;
 
-  return <>
-    <div className="thuis-venster thuis-straat" role="img" aria-label={`Hue-straat in Alkmaar: ${fase}${kleurNaam}. ${hueTekst}`}>
-      <div className="thuis-wereld" aria-hidden="true">
+  const straatLagen = <>
         <img className="thuis-laag" src="/hue/street-base.png" alt="" draggable={false} />
         <img className="thuis-laag" src="/hue/street-night.png" alt="" draggable={false} style={{ opacity: nacht }} />
         <img className="thuis-laag" src="/hue/street-day.png" alt="" draggable={false} style={{ opacity: dag }} />
+  </>;
+
+  function lichtLagen(soort: "windows" | "exterior") {
+    if (customLichten === undefined) {
+      return huizen.map(laag => {
+        const buiten = soort === "exterior";
+        const opacity = buiten ? laag.buitenOpacity : laag.vensterOpacity;
+        return opacity > .01 && <span key={`${soort}-${laag.nr}`} className={buiten ? "thuis-gloed thuis-buitenlicht" : "thuis-gloed"} style={gedeeldeStijl(buiten ? laag.buitenKleur : laag.kleur, opacity, `/hue/${soort}-house-${laag.nr}.png`)} />;
+      });
+    }
+    return LICHTPUNTEN.filter(punt => punt.soort === soort && customLichten.includes(punt.id)).map(punt => {
+      const laag = huizen[punt.masker - 1];
+      const buiten = soort === "exterior";
+      const opacity = buiten ? laag.buitenOpacity : laag.vensterOpacity;
+      return opacity > .01 && <span key={punt.id + punt.masker} className={buiten ? "thuis-gloed thuis-buitenlicht" : "thuis-gloed"} style={gedeeldeStijl(buiten ? laag.buitenKleur : laag.kleur, opacity, `/hue/${soort}-house-${punt.masker}.png`, lichtClip(punt))} />;
+    });
+  }
+
+  return <>
+    <div className="thuis-venster thuis-straat" role="img" aria-label={`Hue-straat in Alkmaar: ${fase}${kleurNaam}. ${hueTekst}`}>
+      <div className="thuis-wereld" aria-hidden="true">
+        {straatLagen}
+
+        {lichtLagen("windows")}
+        <div className="thuis-gevel">{straatLagen}</div>
+        {lichtLagen("exterior")}
+        <span className="thuis-lantaarn-grond" style={{ opacity: smooth(1 - dag, .35, .9) }} />
+        <span className="thuis-straatlantaarn" style={{ opacity: smooth(1 - dag, .35, .9) }} />
 
         {sterrenOpacity > 0.02 && <div className="thuis-sterren" style={{ opacity: sterrenOpacity }} />}
 
@@ -182,17 +212,6 @@ export function ThuisStraat({ lampen, gekoppeld, eigenHuis, gewenst, weerConditi
             }} />
           </span>
         </div>}
-
-        {huizen.map((laag) => laag.vensterOpacity > 0.01 && (
-          <span key={`w-${laag.nr}`} className="thuis-gloed" style={gedeeldeStijl(laag.kleur, laag.vensterOpacity, `/hue/windows-house-${laag.nr}.png`)} />
-        ))}
-        {huizen.map((laag) => laag.buitenOpacity > 0.01 && (
-          <span key={`b-${laag.nr}`} className="thuis-gloed" style={gedeeldeStijl(
-            laag.buitenKleur || rgbCss(AMBIENT_BUITEN),
-            laag.buitenOpacity,
-            `/hue/exterior-house-${laag.nr}.png`,
-          )} />
-        ))}
 
         {soortWeer !== "helder" && soortWeer !== "onbekend" && <div className={`thuis-weer thuis-weer-${soortWeer}`} />}
       </div>

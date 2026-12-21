@@ -18,6 +18,13 @@ export const AFVAL_BAKKEN: readonly AfvalBak[] = [
 
 export const AFVAL_STANDAARD_URL = "https://www.hvcgroep.nl/afval/afvalkalender";
 
+export type AfvalInstellingen = {
+  url: string;
+  postcode: string;
+  huisnummer: string;
+  bakken: AfvalBakId[];
+};
+
 export type AfvalVolgende = {
   datum: string;
   bakId: AfvalBakId;
@@ -38,6 +45,41 @@ export type AfvalAfspraak = {
 
 export function isAfvalBakId(value: unknown): value is AfvalBakId {
   return value === "papier" || value === "plastic" || value === "gft";
+}
+
+export function standaardAfvalInstellingen(): AfvalInstellingen {
+  return {
+    url: AFVAL_STANDAARD_URL,
+    postcode: "",
+    huisnummer: "",
+    bakken: AFVAL_BAKKEN.map((bak) => bak.id),
+  };
+}
+
+export function normaliseerAfvalInstellingen(waarde: unknown): AfvalInstellingen {
+  const standaard = standaardAfvalInstellingen();
+  const bron = waarde && typeof waarde === "object" && !Array.isArray(waarde)
+    ? waarde as Record<string, unknown>
+    : {};
+  return {
+    url: typeof bron.url === "string" && bron.url.trim() ? bron.url.trim() : standaard.url,
+    postcode: typeof bron.postcode === "string" ? bron.postcode.trim().toUpperCase() : standaard.postcode,
+    huisnummer: typeof bron.huisnummer === "string" ? bron.huisnummer.trim() : standaard.huisnummer,
+    bakken: Array.isArray(bron.bakken)
+      ? [...new Set(bron.bakken.filter(isAfvalBakId))]
+      : standaard.bakken,
+  };
+}
+
+/** True als de gebruiker iets aan de afvalkalender heeft ingesteld (niet alleen de standaardwaarden). */
+export function afvalInstellingenAangepast(waarden: AfvalInstellingen): boolean {
+  const standaard = standaardAfvalInstellingen();
+  return (
+    waarden.postcode.trim() !== "" ||
+    waarden.huisnummer.trim() !== "" ||
+    waarden.url !== standaard.url ||
+    waarden.bakken.join(",") !== standaard.bakken.join(",")
+  );
 }
 
 export function afvalMaandTitel(iso: string): string {

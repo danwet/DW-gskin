@@ -59,6 +59,14 @@ export function ShipmentsPanel({
       inhoud: <GskinMailDocument item={mail} />,
     });
   };
+  const openBetaling = (event: MouseEvent<HTMLButtonElement>, item: MailAssessment, titel: string) => {
+    if (!documentvel) return;
+    documentvel.open(event, {
+      sleutel: `betaling:${item.conversationId}`,
+      titel: titel || item.from || "Betaling",
+      inhoud: <GskinMailDocument item={item} />,
+    });
+  };
   const byKey = new Map<string, { shipment: ShipmentInfo; receivedAt: string; key: string }>();
   // Every order update carries one status; together they form the trail.
   const trails = new Map<string, TrailStep[]>();
@@ -99,6 +107,7 @@ export function ShipmentsPanel({
       reference?: string;
       product?: string;
       orderNumber?: string;
+      item: MailAssessment;
     }
   >();
   // Betaalbevestigingen blijven een dag extra staan: een betaling die 's nachts
@@ -120,6 +129,7 @@ export function ShipmentsPanel({
         existing.reference = item.payment.reference ?? existing.reference;
         existing.product = item.purchase?.product ?? existing.product;
         existing.orderNumber = item.purchase?.orderNumber ?? existing.orderNumber;
+        existing.item = item;
       }
     } else {
       payments.set(key, {
@@ -130,6 +140,7 @@ export function ShipmentsPanel({
         reference: item.payment.reference,
         product: item.purchase?.product,
         orderNumber: item.purchase?.orderNumber,
+        item,
       });
     }
   }
@@ -230,7 +241,7 @@ export function ShipmentsPanel({
     bedrag: number;
     product?: string;
     ref?: string;
-    naar: () => void;
+    item: MailAssessment;
   };
   const aankoopLabel = (p: NonNullable<(typeof purchaseEntries)[number]["item"]["purchase"]>) =>
     p.status === "trial"
@@ -255,18 +266,7 @@ export function ShipmentsPanel({
       naam: zonderBedrijfsvorm(p.shop || item.from || ""),
       bedrag: entry.amount,
       product: p.product,
-      naar: () =>
-        setOpenBestelling({
-          titel: p.shop ?? item.from,
-          ondertitel: p.product && p.product !== p.shop ? p.product : undefined,
-          stappen: [
-            {
-              at: item.receivedAt,
-              status: label,
-              detail: entry.amount > 0 ? `€ ${entry.amount.toFixed(2).replace(".", ",")}` : undefined,
-            },
-          ],
-        }),
+      item,
     });
   }
   for (const entry of paymentEntries) {
@@ -280,12 +280,7 @@ export function ShipmentsPanel({
         : entry.orderNumber
           ? `Transactieref. ${entry.orderNumber}`
           : undefined,
-      naar: () =>
-        setOpenBestelling({
-          titel: entry.supplier,
-          ondertitel: entry.amount != null ? `€ ${entry.amount.toFixed(2).replace(".", ",")}` : undefined,
-          stappen: [{ at: entry.receivedAt, status: "Betaald" }],
-        }),
+      item: entry.item,
     });
   }
 
@@ -303,7 +298,7 @@ export function ShipmentsPanel({
           <li key={rij.key} className="bestellingen-betaald-rij">
             <button
               type="button"
-              onClick={() => open(rij.naar)}
+              onClick={(event) => openBetaling(event, rij.item, rij.naam)}
               className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
             >
               <span className="bestelling-dot shrink-0 rounded-full">

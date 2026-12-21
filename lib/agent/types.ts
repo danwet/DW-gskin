@@ -163,6 +163,8 @@ export type MailAssessment = {
    */
   incasso?: boolean;
   incassoDate?: string;
+  /** Incasso uit een mail die daarnaast nog leesdocumenten bevat: hij blijft in de inbox. */
+  inboxLaten?: boolean;
   consequence?: Consequence;
   impact?: string;
   purchase?: PurchaseInfo;

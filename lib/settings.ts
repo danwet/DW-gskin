@@ -1,6 +1,13 @@
+import { CUSTOM_LICHTEN, LICHTPUNTEN } from "./hue/street";
 import type { Settings } from "./types";
 import { DEFAULT_NOTITIE_FONT, isNotitieFont } from "./notitie-fonts";
-import { AFVAL_BAKKEN, AFVAL_STANDAARD_URL, isAfvalBakId } from "./afvalkalender";
+import {
+  AFVAL_BAKKEN,
+  AFVAL_STANDAARD_URL,
+  isAfvalBakId,
+  normaliseerAfvalInstellingen,
+  type AfvalInstellingen,
+} from "./afvalkalender";
 
 export const SETTINGS_KEY = "brief-settings";
 export const LAST_RUN_KEY = "brief-last-run";
@@ -9,6 +16,7 @@ export const CHECKED_AT_KEY = "brief-checked-at";
 export const SNOOZE_KEY = "brief-snoozed-invoices";
 export const APPROVED_KEY = "brief-approved-drafts";
 export const DRAFT_EDITS_KEY = "brief-draft-edits";
+const AFVAL_SETTINGS_KEYS = ["afvalUrl", "afvalPostcode", "afvalHuisnummer", "afvalBakken"] as const;
 
 export const defaultSettings: Settings = {
   displayName: "",
@@ -29,6 +37,8 @@ export const defaultSettings: Settings = {
   hueSleutel: "",
   hueLampIds: [],
   hueEigenHuis: 0,
+  hueCustomLightsAan: true,
+  hueCustomLights: CUSTOM_LICHTEN,
   sonosKamer: "Woonkamer",
   notitieFont: DEFAULT_NOTITIE_FONT,
   notitieTekstgrootte: 100,
@@ -60,13 +70,17 @@ export function loadSettings(standaardSkin: Settings["skin"] = "cards"): Setting
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const settings: Settings = { ...defaultSettings };
     for (const key of Object.keys(defaultSettings) as (keyof Settings)[]) {
+      // De afvalkalender-instellingen staan bij het account, niet in de lokale opslag.
+      if ((AFVAL_SETTINGS_KEYS as readonly string[]).includes(key)) continue;
       if (!(key in parsed)) continue;
       (settings as Record<string, unknown>)[key] = parsed[key];
     }
     settings.hueLampIds = Array.isArray(settings.hueLampIds)
       ? [...new Set(settings.hueLampIds.filter(id=>Number.isSafeInteger(id) && id>0 && id<=0xffff_ffff))].slice(0,2) : [];
     settings.hueEigenHuis = Number.isInteger(settings.hueEigenHuis) && (settings.hueEigenHuis as number) >= 0 && (settings.hueEigenHuis as number) <= 5
-      ? settings.hueEigenHuis as number : 0;
+      ? Math.min(4, settings.hueEigenHuis as number) : 0;
+    settings.hueCustomLightsAan = settings.hueCustomLightsAan !== false;
+    settings.hueCustomLights = Array.isArray(settings.hueCustomLights) ? settings.hueCustomLights.filter(id => LICHTPUNTEN.some(punt => punt.id === id)) : CUSTOM_LICHTEN;
     settings.elevenLabsAan = settings.elevenLabsAan !== false;
     settings.skin1 = settings.skin1 === "dashboard" ? "dashboard" : "cards";
     settings.skin2 = settings.skin2 === "minimal" ? "minimal" : "gskin2";
@@ -95,7 +109,55 @@ export function loadSettings(standaardSkin: Settings["skin"] = "cards"): Setting
 }
 
 export function saveSettings(settings: Settings) {
-  window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  // De afvalkalender-instellingen horen bij het account (zie /api/afvalkalender/instellingen)
+  // en worden niet lokaal bewaard.
+  const {
+    afvalUrl: _afvalUrl,
+    afvalPostcode: _afvalPostcode,
+    afvalHuisnummer: _afvalHuisnummer,
+    afvalBakken: _afvalBakken,
+    ...rest
+  } = settings;
+  window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(rest));
+}
+
+/** Leest de afvalkalender-instellingen uit de localStorage van vóór de accountopslag (eenmalige migratie). */
+export function leesLokaleAfvalInstellingen(): AfvalInstellingen | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!AFVAL_SETTINGS_KEYS.some((key) => key in parsed)) return null;
+    return normaliseerAfvalInstellingen({
+      url: parsed.afvalUrl,
+      postcode: parsed.afvalPostcode,
+      huisnummer: parsed.afvalHuisnummer,
+      bakken: parsed.afvalBakken,
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** Haalt de afvalkalender-instellingen uit de lokale opslag; ze staan voortaan in het account. */
+export function verwijderLokaleAfvalInstellingen() {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    let changed = false;
+    for (const key of AFVAL_SETTINGS_KEYS) {
+      if (key in parsed) {
+        delete parsed[key];
+        changed = true;
+      }
+    }
+    if (changed) window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(parsed));
+  } catch {
+    // Ongeldige lokale opslag: niets op te ruimen.
+  }
 }
 
 export function seedLastRun(now = new Date()): string {

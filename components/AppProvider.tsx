@@ -20,9 +20,12 @@ import {
   isSnoozeActive,
   loadLegacyUserState,
   loadSettings,
+  leesLokaleAfvalInstellingen,
   resolveDark,
   saveSettings,
+  verwijderLokaleAfvalInstellingen,
 } from "@/lib/settings";
+import { afvalInstellingenAangepast, type AfvalInstellingen } from "@/lib/afvalkalender";
 import { toFahrenheit } from "@/lib/weather";
 import { haalHandtekening } from "@/lib/handtekening";
 import { metSkin } from "@/lib/settings";
@@ -163,6 +166,7 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
   const saveTimer = useRef<number | null>(null);
   const weggewerktGewijzigd = useRef(false);
   const bewaarMacWeergave = useRef(Promise.resolve());
+  const lokaleAfvalInstellingen = useRef<AfvalInstellingen | null>(null);
 
   const flushSave = useCallback(async () => {
     if (saveTimer.current) {
@@ -201,10 +205,55 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
   }, [queueSave]);
 
   useLayoutEffect(() => {
+    lokaleAfvalInstellingen.current = leesLokaleAfvalInstellingen();
     const opgeslagen = loadSettings(desktop ? "gskin2" : "cards");
     setSettings(desktop ? { ...opgeslagen, lokaleEngine: "ollama", toonWeggewerkt: false } : opgeslagen);
     setSettingsReady(true);
   }, [desktop]);
+
+  // De afvalkalender-instellingen horen bij het account en staan niet lokaal.
+  useEffect(() => {
+    let ignore = false;
+    void (async () => {
+      try {
+        let response = await fetch("/api/afvalkalender/instellingen", { cache: "no-store" });
+        if (!response.ok) return;
+        let data = (await response.json()) as AfvalInstellingen & { bijgewerkt: string | null };
+        if (ignore) return;
+        if (
+          !data.bijgewerkt &&
+          lokaleAfvalInstellingen.current &&
+          afvalInstellingenAangepast(lokaleAfvalInstellingen.current)
+        ) {
+          // Eenmalig: de lokaal bewaarde keuze van vóór de accountopslag naar het account tillen.
+          response = await fetch("/api/afvalkalender/instellingen", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(lokaleAfvalInstellingen.current),
+          });
+          if (!response.ok) return;
+          data = (await response.json()) as AfvalInstellingen & { bijgewerkt: string | null };
+          if (ignore) return;
+        }
+        setSettings((current) => ({
+          ...current,
+          afvalUrl: data.url,
+          afvalPostcode: data.postcode,
+          afvalHuisnummer: data.huisnummer,
+          afvalBakken: data.bakken,
+        }));
+        if (lokaleAfvalInstellingen.current) {
+          verwijderLokaleAfvalInstellingen();
+          lokaleAfvalInstellingen.current = null;
+        }
+      } catch {
+        // Het dashboard blijft werken; bij een volgende start wordt het opnieuw geprobeerd.
+      }
+    })();
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!desktop) return;

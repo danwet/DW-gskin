@@ -7,7 +7,7 @@ import type { InboundMessage, MailAssessment, ShipmentInfo } from "./types";
 import { detectUnsubscribe } from "./unsubscribe";
 import { deadlineUitBerichten, TERMIJN_VERSION } from "./deadline-termijn";
 import { tijdslotUur, meldtMislukteBetaling } from "./mail-voorkeur";
-import { meldtIncasso, incassoDatum, incassoDatumUitMail, incassoFeitenUitMail, isFactuurmail, isOnvoorwaardelijkeIncasso } from "./incasso";
+import { meldtIncasso, meldtIncassoRuim, incassoDatum, incassoDatumUitMail, incassoFeitenUitMail, isFactuurmail, isOnvoorwaardelijkeIncasso, bevatLeesdocumentenBijIncasso } from "./incasso";
 import { normaliseerStatus } from "../zendingsstatus";
 import { extractLogoUrl } from "../gmail/logo";
 import { detectShipment } from "./shipment";
@@ -510,6 +510,12 @@ export function buildAssessment(
   const incassoBron = [draft.invoice?.paymentAdvice ?? "", latest.subject ?? "", latest.body ?? "", latest.snippet ?? ""].join("\n");
   const pureIncasso = isOnvoorwaardelijkeIncasso(incassoBron);
   const factuurInMail = !pureIncasso && isFactuurmail([latest.subject ?? "", latest.snippet ?? "", latest.body ?? "", draft.shortSubject ?? ""].join("\n"));
+  // Het model las de mail en koos expliciet waiting/"Incasso". Als de tekst
+  // (inclusief bijlagen) een automatische incasso noemt, laat dat zwaardere
+  // wegen dan een losse vermelding van het woord "factuur": anders verdwijnt
+  // een machtigingsnota met "factuur in de bijlage" ten onrechte uit de agenda.
+  const modelZietIncasso = draft.classification === "waiting" && /^\s*incasso\b/i.test(draft.nextAction ?? "");
+  const incassoGemeld = meldtIncasso(incassoBron) || (modelZietIncasso && meldtIncassoRuim(incassoBron));
   const attachmentInvoice = attachmentText && (
     draft.category === "invoice" ||
     draft.invoice ||
@@ -541,7 +547,7 @@ export function buildAssessment(
 
   // Een automatische incasso is geen te betalen factuur. Herstel dat hier ook
   // wanneer het model hem als factuur zag, zodat de opgeslagen rij klopt.
-  const incassoVlag = meldtIncasso(incassoBron) && (!factuurInMail || pureIncasso);
+  const incassoVlag = incassoGemeld && (!factuurInMail || pureIncasso || modelZietIncasso);
   const incassoFeiten = incassoVlag ? incassoFeitenUitMail(incassoBron, incassoReferentie) : undefined;
   const incassoDag = incassoVlag ? incassoFeiten?.datum
     ?? incassoDatumUitMail(latest.body ?? "", incassoReferentie)
@@ -582,7 +588,9 @@ export function buildAssessment(
         currency: valuta,
         dueDate: datum,
         paymentStatus: invoice?.paymentStatus ?? "unknown",
-        paymentAdvice: pureIncasso ? "Je hoeft niets te doen; automatisch afgeschreven" : invoice?.paymentAdvice,
+        // Een herkende incasso vraagt geen betaling van de gebruiker; zo blijft
+        // normaliseerIncasso hem ook herkennen als de mail "factuur" noemt.
+        paymentAdvice: "Je hoeft niets te doen; automatisch afgeschreven",
       };
     }
   }
@@ -656,6 +664,7 @@ export function buildAssessment(
     deadlineIsEstimate: !incassoVlag && !explicieteDeadline && actieVerwacht || undefined,
     incasso: incassoVlag || undefined,
     incassoDate: incassoDag,
+    inboxLaten: incassoVlag && bevatLeesdocumentenBijIncasso(incassoBron) || undefined,
     relevantUntil: /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?$/.test(draft.relevantUntil ?? "")
       ? draft.relevantUntil : undefined,
     paymentFailed: paymentFailed || undefined,

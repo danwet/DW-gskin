@@ -24,7 +24,7 @@ export function ThuisPaneel({verbinding}:{verbinding:ThuisVerbinding}) {
   const [scene, zetScene] = useState<ThuisSceneNaam>("avond");
   const [dim, zetDim] = useState(SCENES[0].dim);
   const [gewenst, zetGewenst] = useState<{ niveau: number; kleur?: ThuisSceneNaam } | null>(null);
-  const { desktop, weather, settings: { hueBrug, hueSleutel, hueLampIds, hueEigenHuis } } = useApp();
+  const { desktop, weather, settings: { hueBrug, hueSleutel, hueLampIds, hueEigenHuis, hueCustomLightsAan, hueCustomLights } } = useApp();
   const gekoppeld = verbinding.hue;
   const [hueFout, zetHueFout] = useState("");
   const revisie = useRef(0);
@@ -87,7 +87,7 @@ export function ThuisPaneel({verbinding}:{verbinding:ThuisVerbinding}) {
   };
 
   return <div className="thuis">
-    <ThuisStraat lampen={verbinding.lampen} gekoppeld={gekoppeld} eigenHuis={hueEigenHuis ?? 0}
+    <ThuisStraat lampen={verbinding.lampen} gekoppeld={gekoppeld} eigenHuis={hueEigenHuis ?? 0} customLichten={hueCustomLightsAan ? hueCustomLights : undefined}
       gewenst={gekoppeld ? gewenst : null} weerConditie={weather?.condition ?? null} />
 
     {gekoppeld && <>

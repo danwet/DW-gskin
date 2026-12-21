@@ -117,6 +117,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
   const documentBestemming = useRef<HTMLDivElement>(null);
   const kolommenRef = useRef<HTMLDivElement>(null);
   const [linksIngeklapt, zetLinksIngeklapt] = useState(false);
+  const [heeftPostits, zetHeeftPostits] = useState(false);
   const [contextPeek, zetContextPeek] = useState(false);
   const [linksOvergang, zetLinksOvergang] = useState(false);
   const overgangTimer = useRef<number | null>(null);
@@ -821,7 +822,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
           <div className={desktopDashboard ? "gskin2-midden space-y-6" : "w-full space-y-6"}>
             {desktopDashboard ? <>
               <div className="gskin2-midden-kop">
-                <h2>Even doen</h2>
+                {heeftPostits && <h2>Even doen</h2>}
                 <button ref={envelop} type="button" className="focus-ring" aria-expanded={mailOpen}
                   aria-controls="gskin2-inbox" aria-label={mailOpen ? "Inbox sluiten" : "Inbox openen"}
                   onClick={() => {
@@ -845,6 +846,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
                   verouderd={vooruitblikVerouderd}
                   items={inbox.items}
                   klok={klok}
+                  onHeeftActies={zetHeeftPostits}
                 />
                 </div>
                 <KomendeActies klok={klok} mailOpen={mailOpen}/>
