@@ -2,6 +2,12 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 21 december — push `d9e5ae1` en Vercel live
+
+- Op verzoek van Daniel gecommit en gepusht: `d9e5ae1` "Afvalkalender bij account, incasso uit bijlage en dashboardwijzigingen" (24 bestanden) naar `origin/main`; `git pull --rebase` meldde up to date.
+- Vercel heeft de deploy opgepakt: `GET https://dw-gskin.vercel.app/api/afvalkalender/instellingen` ging van 404 naar 401 zonder sessie. De nieuwe route bestaat dus nu op de backend; de 404-oorzaak van de mislukte afvalkalenderopslag in de Mac-app is daarmee weg. Niet met een ingelogde productiesessie getest.
+- Daarmee zijn ook de 21-decemberwijzigingen (afval-instellingen bij account, incasso Howden, €-tab, Betaald→mail, Even doen, Betaald-spacing, briefje-wording, Hue-customlights) op de hoofdbranch en in de deploy.
+
 ## 21 december — Oorzaak afvalkalender-opslagfout: backend niet gedeployed
 
 - De Mac-build van 19:10 bevat de nieuwe frontend die `PUT /api/afvalkalender/instellingen` gebruikt. De Tauri-proxy stuurt alle `/api/` door naar `https://dw-gskin.vercel.app`; daar draait nog commit `6ffcfd1` zonder deze route. `curl` op die URL geeft **404** (HTML), dus de client krijgt geen JSON en toont de fallbackmelding "Opslaan van de afvalkalender-instellingen is mislukt.".
@@ -137,8 +143,8 @@
 
 ## Status nu
 
-- Laatste push: `6ffcfd1` (21 dec 07:43, "Complete local Sam briefing and voice engine selection"). Daarnaast staan de wijzigingen sindsdien (afval-instellingen, incasso, dashboardtweaks, Hue-customlights) uncommitted in de working tree.
-- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24 MiB, 21 dec 19:10; geldig getekend); bevat alle wijzigingen uit de working tree van 21 december (zie de secties hierboven). Nog niet gepusht.
+- Laatste push: `d9e5ae1` (21 dec 19:17, "Afvalkalender bij account, incasso uit bijlage en dashboardwijzigingen"). De Vercel-deploy is live (route geeft 401 in plaats van 404).
+- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24 MiB, 21 dec 19:10; geldig getekend); bevat alle wijzigingen uit de working tree van 21 december (zie de secties hierboven). Gepusht in `d9e5ae1`.
 - Dev-server: op 21 december op verzoek van Daniel gestart op http://localhost:3000 (Next.js 15.5.31). Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
 - `lib/thuis-verbinding.ts`: de lokale Thuis-detectie via `http://127.0.0.1:47183` draait niet meer vanaf localhost/127.0.0.1 in de browser (dev-preview), omdat de Mac-proxy alleen zijn eigen deployed origin toestaat; dit gaf een CORS-fout in de console. Op de deployed website en in de Mac-app werkt de detectie ongewijzigd.
