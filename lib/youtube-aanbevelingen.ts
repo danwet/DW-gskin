@@ -8,11 +8,11 @@ const QUERY_TTL = 6 * 3_600_000;
 // nieuwe opdrachten kosten alleen quota, bestaande resultaten blijven tot 6 uur
 // bruikbaar, ook als het kijkprofiel alweer iets is veranderd.
 const MAX_QUERIES = 5;
-const MAX_QUERY_RESULTS = 30;
-const MAX_ITEMS = 90;
+const MAX_QUERY_RESULTS = 50;
+const MAX_ITEMS = 150;
 const MAX_CACHE_QUERIES = 30;
 
-const sleutel = (id: string) => "youtube-aanbevelingen:" + id;
+const sleutel = (id: string) => "youtube-aanbevelingen-v2:" + id;
 
 type QueryCache = {
   bijgewerkt: number;
@@ -34,6 +34,8 @@ function leesArtikel(waarde: unknown): Artikel | null {
     titel: a.titel,
     bron: a.bron,
     tekst: "",
+    youtubeTags: Array.isArray(a.youtubeTags) ? a.youtubeTags.filter((tag):tag is string => typeof tag === "string").slice(0,25) : undefined,
+    youtubeBeschrijving: typeof a.youtubeBeschrijving === "string" ? a.youtubeBeschrijving.slice(0,450) : undefined,
     datum: typeof a.datum === "number" && Number.isFinite(a.datum) ? a.datum : 0,
     duur: typeof a.duur === "number" && Number.isFinite(a.duur) && a.duur > 0 ? a.duur : undefined,
     link: typeof a.link === "string" ? a.link : "https://www.youtube.com/watch?v=" + a.youtube,

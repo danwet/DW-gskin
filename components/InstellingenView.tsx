@@ -841,7 +841,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
         return (
           <Scherm titel="Font" onTerug={terug}>
             <Kaart>
-              {NOTITIE_FONTS.map((font) => (
+              {NOTITIE_FONTS.filter(font => font.id !== "californication" || desktop).map((font) => (
                 <KeuzeRij key={font.id} label={font.label} gekozen={settings.notitieFont === font.id}
                   stijl={{ fontFamily: notitieFontFamilie(font.id), fontSize: "20px", lineHeight: 1.2 }}
                   onClick={() => updateSettings({ notitieFont: font.id })} />

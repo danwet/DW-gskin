@@ -1,6 +1,6 @@
 import type { Artikel } from "./media";
 
-type Item={id:string;snippet:{title:string;resourceId?:{channelId:string};channelTitle:string;channelId?:string};
+type Item={id:string;snippet:{title:string;resourceId?:{channelId:string};channelTitle:string;channelId?:string;description?:string;tags?:string[]};
   contentDetails?:{relatedPlaylists?:{uploads:string};videoId?:string;videoPublishedAt?:string;duration?:string};
   status?:{privacyStatus:string;embeddable:boolean}};
 
@@ -83,25 +83,45 @@ export async function filterShorts<T extends Pick<Artikel, "youtube" | "duur" | 
   return items.filter(item => !item.youtube || !resultaat.get(item.youtube));
 }
 
+function videoContext(snippet?: { description?: string; tags?: string[] }) {
+  return {
+    youtubeTags: Array.isArray(snippet?.tags) ? snippet.tags.filter(tag => typeof tag === "string").slice(0,25).map(tag=>tag.slice(0,100)) : [],
+    youtubeBeschrijving: typeof snippet?.description === "string" ? snippet.description.slice(0,450) : "",
+  };
+}
+
+/** Context van gelikete/bekeken voorbeelden ophalen met één goedkope batch. */
+export async function videoContextVoorIds(token: string, ids: string[]) {
+  const uniek = [...new Set(ids.filter(id => /^[\w-]{11}$/.test(id)))].slice(0,50);
+  if (!uniek.length) return new Map<string, ReturnType<typeof videoContext>>();
+  const pagina = await vraag(token,"videos",{part:"snippet",id:uniek.join(",")});
+  return new Map(pagina.items.map(item => [item.id,{
+    ...videoContext(item.snippet),
+    ...(item.snippet?.title ? { titel: item.snippet.title } : {}),
+    ...(item.snippet?.channelTitle ? { kanaal: item.snippet.channelTitle } : {}),
+    ...(item.snippet?.channelId ? { kanaalId: item.snippet.channelId } : {}),
+  }]));
+}
+
 /** Vult ontbrekende videolengtes (seconden) aan via één videos.list-aanvraag per 50 video's. */
 export async function vulVideoDuren(token:string,items:Artikel[]):Promise<Artikel[]> {
   const ontbreekt=[...new Set(items.filter(item=>item.youtube && !(item.duur && item.duur>0)).map(item=>item.youtube!))].slice(0,300);
   if(!ontbreekt.length) return items;
-  const duren=new Map<string,number>();
+  const details=new Map<string,{duur?:number} & ReturnType<typeof videoContext>>();
   await Promise.all(Array.from({length:Math.ceil(ontbreekt.length/50)},async(_,i)=>{
     try {
-      const pagina=await vraag(token,"videos",{part:"contentDetails",id:ontbreekt.slice(i*50,i*50+50).join(",")});
-      for(const {id,contentDetails} of pagina.items) {
+      const pagina=await vraag(token,"videos",{part:"snippet,contentDetails",id:ontbreekt.slice(i*50,i*50+50).join(",")});
+      for(const {id,snippet,contentDetails} of pagina.items) {
         const duur=duurSeconden(contentDetails?.duration);
-        if(duur) duren.set(id,duur);
+        details.set(id,{duur,...videoContext(snippet)});
       }
     } catch { /* Zonder lengte blijft de kaart gewoon bruikbaar. */ }
   }));
-  if(!duren.size) return items;
+  if(!details.size) return items;
   return items.map(item=>{
     if(!item.youtube || (item.duur && item.duur>0)) return item;
-    const duur=duren.get(item.youtube);
-    return duur?{...item,duur}:item;
+    const detail=details.get(item.youtube);
+    return detail?{...item,...detail}:item;
   });
 }
 
@@ -239,7 +259,7 @@ export async function recenteVideos(token:string,ids:string[]):Promise<Artikel[]
         if(!status?.embeddable || status.privacyStatus!=="public" || !/^[\w-]{11}$/.test(id)) continue;
         if(!snippet?.title || !snippet.channelTitle) continue;
         const meta=kandidaten.get(id);
-        gevonden.set(id,{youtube:id,kanaalId:meta?.kanaalId ?? snippet.channelId,titel:snippet.title,bron:snippet.channelTitle,tekst:"",datum:meta?.datum ?? 0,
+        gevonden.set(id,{youtube:id,kanaalId:meta?.kanaalId ?? snippet.channelId,titel:snippet.title,bron:snippet.channelTitle,tekst:"",...videoContext(snippet),datum:meta?.datum ?? 0,
           duur:duurSeconden(contentDetails?.duration),
           link:"https://www.youtube.com/watch?v="+id,foto:"https://i.ytimg.com/vi/"+id+"/mqdefault.jpg"});
       }
@@ -265,6 +285,7 @@ type ZoekItem = {
     channelTitle?: string;
     publishedAt?: string;
     liveBroadcastContent?: string;
+    description?: string;
   };
 };
 
@@ -305,6 +326,7 @@ export async function aanbevolenVideos(token: string, query: string, maxResults 
       titel: snippet.title,
       bron: snippet.channelTitle,
       tekst: "",
+      ...videoContext(snippet),
       datum: Number.isFinite(datum) ? datum : 0,
       link: "https://www.youtube.com/watch?v=" + id,
       foto: "https://i.ytimg.com/vi/" + id + "/mqdefault.jpg",

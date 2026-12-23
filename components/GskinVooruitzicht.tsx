@@ -5,8 +5,10 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { GskinEmptyCanvas } from "./GskinEmptyCanvas";
 import { Archive, CircleAlert, Info, Euro, Pause, Play, Reply } from "lucide-react";
 import { leesSpreektekst, spreektekstInvoer } from "@/lib/agent/spreektekst";
-import { SAM_KARAKTER_GEWIJZIGD, SAM_LEEG_STANDAARD, genereerSamLeegVarianten, kiesSamLegeZin, leesSamKarakter, leesSamLeegVarianten } from "@/lib/sam-karakter";
+import { SAM_KARAKTER_GEWIJZIGD, leesSamKarakter } from "@/lib/sam-karakter";
 import { annuleerSamPrefetch, prefetchSam } from "@/lib/sam-prefetch";
+import { useVoiceEngine } from "@/lib/voice-engine";
+import { formuleerSamReactie, samMailFeiten, type SamContext } from "@/lib/sam-reactie";
 import { annuleerAllesAfgehandeldMelding, speelAllesAfgehandeldMelding } from "@/lib/sam-melding";
 import { GskinBriefingSpraak } from "./GskinBriefingSpraak";
 import { NavIcon } from "./nav-iconen";
@@ -392,6 +394,10 @@ function BriefBubble({ punten, dashboard, klok, account, acties, bevestigd }: {
   const openBriefjesTekst = acties.length ? `Ik heb ${acties.length === 1 ? "een briefje" : `${acties.length} briefjes`} voor je klaargelegd. ${acties[0].detail ? `Van ${acties[0].detail}: ` : ""}${acties[0].titel}.` : "";
   const autoSleutel = bevestigd && getoond.length ? JSON.stringify([account, dashboard.dag, getoond.flatMap(m => m.sleutels)]) : undefined;
   const invoer = spreektekstInvoer(getoond, karakter);
+  // Alleen de spraakvoorbereiding hangt van de stemkeuze af. De hieronder
+  // gegenereerde briefingtekst gebruikt `engine` (de tekstengine) en blijft
+  // bij een stemwissel dus hetzelfde; die wordt niet opnieuw beoordeeld.
+  const voiceEngine = useVoiceEngine();
   const engine = desktop ? "ollama" : settings.lokaleEngine;
   const inhoudSleutel = JSON.stringify([dashboard.dag, getoond.map(m => m.sleutels), invoer]);
   const schrijfSleutel = JSON.stringify([engine, inhoudSleutel]);
@@ -402,14 +408,9 @@ function BriefBubble({ punten, dashboard, klok, account, acties, bevestigd }: {
     : geschreven?.sleutel === schrijfSleutel ? geschreven.tekst : terugval;
   useEffect(() => {
     if (!desktop || settings.skin !== "gskin2") return;
-    if (nieuw.trim()) prefetchSam(nieuw, "briefing");
+    if (nieuw.trim() && geschreven?.sleutel === schrijfSleutel) prefetchSam(nieuw, "briefing");
     else annuleerSamPrefetch("briefing");
-  }, [desktop, settings.skin, nieuw]);
-  useEffect(() => {
-    if (!desktop || settings.skin !== "gskin2" || getoond.length > 0 || acties.length > 0) return;
-    prefetchSam(SAM_LEEG_STANDAARD, "lege-briefing", false);
-    for (const variant of leesSamLeegVarianten(karakter)) prefetchSam(variant, "lege-briefing", false);
-  }, [desktop, settings.skin, getoond.length, karakter, acties.length]);
+  }, [desktop, settings.skin, nieuw, voiceEngine, geschreven?.sleutel, schrijfSleutel]);
   useEffect(() => {
     if (!invoer) return;
     const bekend = cache.current.get(schrijfSleutel);
@@ -422,25 +423,13 @@ function BriefBubble({ punten, dashboard, klok, account, acties, bevestigd }: {
       const antwoord = await vraagLokaalMetStatus(engine, invoer, fetch, controller.signal);
       if (controller.signal.aborted) return;
       const tekst = leesSpreektekst(antwoord.waarde, invoer);
-      if (!tekst) return;
+      if (!tekst) { zetGeschreven({ sleutel: schrijfSleutel, tekst: terugval }); return; }
       if (cache.current.size >= 16) cache.current.clear();
       cache.current.set(schrijfSleutel, tekst);
       zetGeschreven({ sleutel: schrijfSleutel, tekst });
     }, 350);
     return () => { clearTimeout(timer); controller.abort(); };
   }, [engine, invoer, schrijfSleutel]);
-  useEffect(() => {
-    if (!desktop || settings.skin !== "gskin2" || getoond.length > 0 || acties.length > 0) return;
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => {
-      void genereerSamLeegVarianten(engine, karakter, fetch, controller.signal)
-        .then(varianten => {
-          for (const variant of varianten) prefetchSam(variant, "lege-briefing", false);
-        })
-        .catch(() => undefined);
-    }, 350);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [desktop, settings.skin, engine, karakter, getoond.length, acties.length]);
   useEffect(() => {
     if (settings.skin !== "gskin2") zetVoorleestekst(null);
   }, [settings.skin]);
@@ -467,8 +456,12 @@ function BriefBubble({ punten, dashboard, klok, account, acties, bevestigd }: {
     : getoond.some(m => m.stemming === "aandacht") ? "aandacht" : "rust";
   return <>
     {settings.skin === "gskin2" && <GskinBriefingSpraak tekst={nieuw} stemming={stemming} desktop={desktop}
-      autoSleutel={autoSleutel}
-      legeTekst={() => [openBriefjesTekst, bevestigd ? leesTekst(ongelezen) : ""].filter(Boolean).join(" ") || (!bevestigd ? "Ik heb de actuele berichten nog niet helemaal kunnen ophalen." : kiesSamLegeZin(karakter))}
+      autoSleutel={geschreven?.sleutel === schrijfSleutel ? autoSleutel : undefined}
+      legeTekst={async signaal => {
+        const context: SamContext = { gebeurtenis: "vraag naar actuele aandacht", gevraagd: true, feiten: bevestigd ? { briefjes: acties.length, klaargelegd: acties.slice(0, 3).map(actie => ({ afzender: actie.detail, actie: actie.titel })), ongelezen: samMailFeiten(ongelezen) } : { actueelOverzichtBeschikbaar: false } };
+        const tekst = await formuleerSamReactie(context, signaal) ?? ([openBriefjesTekst, bevestigd ? leesTekst(ongelezen) : ""].filter(Boolean).join(" ") || (bevestigd ? "Er staat nu niets voor je klaar." : "Ik heb de actuele berichten nog niet helemaal kunnen ophalen."));
+        return { tekst, context };
+      }}
       onLezen={tekst => zetVoorleestekst(tekst ? { sleutel: inhoudSleutel, tekst } : null)} />}
     {nieuw && <div ref={ballonRef} className="gskin2-briefing">
     <button type="button" className="gskin2-briefing-weg focus-ring"
@@ -509,6 +502,7 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
   onHeeftActies?: (heeft: boolean) => void;
 }) {
   const { account, settings } = useApp();
+  const { ongelezenIds } = useInbox();
   const documentvel = useGskinDocumentvel();
   const acties = useMemo(() => {
     const maakStap = (punt: Aandachtspunt, fase: "moet" | "mag"): FocusActie => {
@@ -620,9 +614,9 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
     }
     if (bevestigdLeeg && hadActies.current) {
       hadActies.current = false;
-      speelAllesAfgehandeldMelding();
+      speelAllesAfgehandeldMelding(items.filter(item => !item.archivedAt && !item.savedAt && !item.handledAt && !item.handledByUser && ongelezenIds.includes(item.conversationId)));
     }
-  }, [heeftActies, bevestigdLeeg]);
+  }, [heeftActies, bevestigdLeeg, items, ongelezenIds]);
   return <>
     {loading && !plan && !leegBekend ? <p role="status">Vooruitblik laden…</p> : error ? (
       <p role="status">De inbox is niet beschikbaar. Daardoor kan Gskin geen actuele vooruitblik tonen.</p>

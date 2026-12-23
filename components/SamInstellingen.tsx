@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Play, Square, LoaderCircle } from "lucide-react";
+import { Play, Square, LoaderCircle, Check } from "lucide-react";
 import { BASIS_STEM, SAM_TESTZIN, bewaarSamStem, bestaandeSamNaam, leesSamStem, speelSam, zelfdeStem, type SamStem } from "@/lib/sam-stem";
-import { SAM_KARAKTER_MAX, bewaarSamKarakter, genereerSamLeegVarianten, leesSamKarakter, leesSamLeegVarianten } from "@/lib/sam-karakter";
-import { annuleerSamPrefetch, prefetchSam } from "@/lib/sam-prefetch";
+import { SAM_KARAKTER_MAX, bewaarSamKarakter, leesSamKarakter } from "@/lib/sam-karakter";
+import { annuleerSamPrefetch } from "@/lib/sam-prefetch";
 
-import { bewaarVoiceEngine, leesVoiceEngine, type VoiceEngine } from "@/lib/voice-engine";
+import { bewaarVoiceEngine, useVoiceEngine, type VoiceEngine } from "@/lib/voice-engine";
 
 const PARAMETERS: { sleutel: keyof SamStem; label: string; min: number; max: number; stap: number; uitleg: string }[] = [
   { sleutel: "expressie", label: "Expressiviteit", min: 0, max: 1, stap: .05, uitleg: "Van ingetogen tot levendig." },
@@ -31,17 +31,14 @@ export function SamInstellingen() {
   const [herstelNaam, zetHerstelNaam] = useState<string>();
   const [speelBron, zetSpeelBron] = useState<string | null>(null);
   const [status, zetStatus] = useState<"rust" | "wacht" | "spreekt">("rust");
-  const [engine, zetEngine] = useState(leesVoiceEngine);
+  const engine = useVoiceEngine();
   const [modellen, zetModellen] = useState<Record<VoiceEngine, boolean> | null>(null);
   const beschikbaar = modellen?.[engine] ?? null;
   const [melding, zetMelding] = useState("");
   const [karakter, zetKarakter] = useState(leesSamKarakter);
   const [opgeslagenKarakter, zetOpgeslagenKarakter] = useState(leesSamKarakter);
   const [karakterMelding, zetKarakterMelding] = useState("");
-  const [karakterVariaties, zetKarakterVariaties] = useState<string[]>(() => leesSamLeegVarianten());
-  const [karakterVariatiesBezig, zetKarakterVariatiesBezig] = useState(false);
   const stopRef = useRef<(() => void) | null>(null);
-  const karakterStop = useRef<AbortController | null>(null);
   const proefVersie = useRef(0);
   const proefAfgespeeld = useRef(0);
   useEffect(() => {
@@ -49,7 +46,7 @@ export function SamInstellingen() {
     void fetch("/native/sam/status", {cache: "no-store", signal: controller.signal}).then(r => r.ok ? r.json() : null)
       .then(data => { if (!controller.signal.aborted) zetModellen({v3:data?.beschikbaar === true,v2:data?.v2Beschikbaar === true}); })
       .catch(() => { if (!controller.signal.aborted) zetModellen({v3:false,v2:false}); });
-    return () => { controller.abort(); stopRef.current?.(); karakterStop.current?.abort(); };
+    return () => { controller.abort(); stopRef.current?.(); };
   }, []);
   useEffect(() => {
     zetSeedTekst(String(concept.seed));
@@ -59,7 +56,7 @@ export function SamInstellingen() {
     stopRef.current?.(); stopRef.current = null;
     zetSpeelBron(null); zetStatus("rust");
     annuleerSamPrefetch();
-    bewaarVoiceEngine(volgende); zetEngine(volgende);
+    bewaarVoiceEngine(volgende);
     zetMelding("Chatterbox " + volgende.toUpperCase() + " actief.");
   };
   const wijzig = (sleutel: keyof SamStem, getal: number) => {
@@ -96,42 +93,13 @@ export function SamInstellingen() {
     catch (error) { zetMelding(error instanceof Error ? error.message : "Opslaan mislukt."); }
   };
   const karakterGewijzigd = karakter.trim() !== opgeslagenKarakter;
-  const kanKarakterOpslaan = karakterGewijzigd || !karakterVariaties.length;
+  const kanKarakterOpslaan = karakterGewijzigd;
   const karakterOpslaan = () => {
     if (!kanKarakterOpslaan) return;
     const bewaard = bewaarSamKarakter(karakter);
     zetKarakter(bewaard);
     zetOpgeslagenKarakter(bewaard);
     zetKarakterMelding("Karakter opgeslagen.");
-    karakterStop.current?.abort();
-    const controller = new AbortController();
-    karakterStop.current = controller;
-    const bestaand = leesSamLeegVarianten(bewaard);
-    if (bestaand.length) {
-      zetKarakterVariaties(bestaand);
-      for (const variant of bestaand) prefetchSam(variant, "lege-briefing", false);
-      zetKarakterVariatiesBezig(false);
-      return;
-    }
-    zetKarakterVariaties([]);
-    zetKarakterVariatiesBezig(true);
-    void genereerSamLeegVarianten("ollama", bewaard, fetch, controller.signal)
-      .then(varianten => {
-        if (controller.signal.aborted) return;
-        if (varianten.length) {
-          zetKarakterVariaties(varianten);
-          for (const variant of varianten) prefetchSam(variant, "lege-briefing", false);
-          zetKarakterMelding("Karakter opgeslagen. Lege-briefingzinnen zijn bijgewerkt.");
-        } else {
-          zetKarakterMelding("Karakter opgeslagen. De lokale AI kon nu geen lege-briefingzinnen bedenken.");
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) zetKarakterMelding("Karakter opgeslagen. De lokale AI kon nu geen lege-briefingzinnen bedenken.");
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) zetKarakterVariatiesBezig(false);
-      });
   };
   const speelknop = (bron: string, stem: SamStem, label: string) => {
     const speelt = speelBron === bron && status !== "rust";
@@ -146,10 +114,10 @@ export function SamInstellingen() {
       <div className="flex items-center justify-between gap-3"><h3 className="text-[18px] font-semibold">Sam</h3>{speelknop("actief", opslag.actief, "huidige stem van Sam")}</div>
       <p className="mt-1 text-[13px] text-[var(--muted)]">Chatterbox Multilingual {engine.toUpperCase()} · Nederlands · {beschikbaar === null ? "Controleren…" : beschikbaar ? "Lokaal beschikbaar" : "Model niet beschikbaar"}</p>
       <div className="mt-3 flex gap-2" role="group" aria-label="Spraakengine">
-        {(["v2", "v3"] as const).map(model => <button key={model} type="button" className={knop}
+        {(["v2", "v3"] as const).map(model => <button key={model} type="button" className={`${knop} inline-flex items-center gap-2`}
           aria-pressed={engine === model} disabled={!modellen?.[model]} onClick={() => kiesEngine(model)}
-          style={{ background: engine === model ? "var(--atelier-accent,var(--blue))" : undefined, color: engine === model ? "#fff" : undefined }}>
-          Chatterbox {model.toUpperCase()}
+          style={{ background: engine === model ? "var(--atelier-accent,var(--blue))" : undefined, color: engine === model ? "var(--paper-on-accent, #fff)" : undefined }}>
+          {engine === model && <Check size={15} aria-hidden="true"/>} Chatterbox {model.toUpperCase()}{engine === model ? " · Actief" : modellen?.[model] === false ? " · Niet beschikbaar" : ""}
         </button>)}
       </div>
       <p className="mt-2 text-[13px] font-medium">{`Huidige stem · ${opslag.varianten[0]?.naam ?? "Originele stem"}`}</p>
@@ -167,15 +135,9 @@ export function SamInstellingen() {
         className="sam-bewerkbaar mt-2 min-h-[240px] w-full resize-y rounded-lg border border-[var(--line)] bg-transparent p-3 text-[14px]" />
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button type="button" disabled={!kanKarakterOpslaan} className={`${knop} shrink-0 bg-[var(--atelier-accent,var(--blue))] text-white disabled:opacity-40`} onClick={karakterOpslaan}>Karakter opslaan</button>
-        {karakterVariatiesBezig && <span role="status" className="text-[13px] text-[var(--muted)]">Lege-briefingzinnen worden bedacht…</span>}
       </div>
       {karakterMelding && <p role="status" className="mt-2 text-[13px] text-[var(--muted)]">{karakterMelding}</p>}
-      {!karakterGewijzigd && karakterVariaties.length > 0 && <div className="mt-3 rounded-xl border border-[var(--line)] bg-[var(--bg)] px-3 py-3">
-        <p className="text-[12px] font-medium text-[var(--muted)]">Als er niets klaarstaat, zegt Sam bijvoorbeeld:</p>
-        <ul className="mt-1.5 space-y-1 text-[13px] text-[var(--ink)]">
-          {karakterVariaties.map(variant => <li key={variant}>“{variant}”</li>)}
-        </ul>
-      </div>}
+
     </div>
     <div className="divide-y divide-[var(--line)] rounded-2xl border border-[var(--line)] bg-[var(--card)]">
       {PARAMETERS.map(p => <label key={p.sleutel} className="block px-4 py-3.5">

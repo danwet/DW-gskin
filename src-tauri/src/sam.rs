@@ -83,7 +83,7 @@ impl Engine {
     fn id(self) -> &'static str { if self == Self::V2 { "v2" } else { "v3" } }
     fn dir(self) -> PathBuf {
         let root = map().expect("HOME ontbreekt");
-        if self == Self::V2 { root.join("V2") } else { root }
+        if self == Self::V2 { root.with_file_name("V2") } else { root }
     }
     fn python(self) -> PathBuf { self.dir().join("venv/bin/python") }
     fn hf_home(self) -> PathBuf { self.dir().join("hf") }
@@ -219,7 +219,7 @@ fn worker_start(engine: Engine, stem: &Stem) -> Result<Arc<VoiceWorker>, String>
         return Err("De Sam-worker stopte tijdens het opstarten.".into());
     }
     let antwoord: Value = serde_json::from_str(&regel).unwrap_or_default();
-    if antwoord["type"].as_str() != Some("ready") {
+    if antwoord["type"].as_str() != Some("ready") || antwoord["engine"].as_str() != Some(engine.id()) {
         let _ = kind.kill();
         let _ = kind.wait();
         return Err(antwoord["error"].as_str().unwrap_or("De Sam-worker kon niet worden geladen.").to_string());
@@ -247,7 +247,9 @@ fn ensure_worker(engine: Engine, stem: &Stem) -> Result<Arc<VoiceWorker>, String
 }
 
 fn cancel_worker(id: &str) {
-    if let Ok(slot) = WORKER.lock() {
+    // Tijdens een modelstart is er nog geen aanvraag naar de worker gestuurd.
+    // De stopvlag wordt vóór synthese gecontroleerd; wacht hier niet op laden.
+    if let Ok(slot) = WORKER.try_lock() {
         if let Some(worker) = slot.as_ref() { worker.cancel(id); }
     }
 }
@@ -262,12 +264,13 @@ pub fn warmup(invoer: Warmup) -> Response {
 }
 
 pub fn status() -> Response {
-    let klaar = WORKER.lock().ok().and_then(|slot| slot.as_ref().map(|w| w.actief())).unwrap_or(false);
+    let worker_engine = WORKER.try_lock().ok().and_then(|slot| slot.as_ref().filter(|w| w.actief()).map(|w| w.engine.id()));
     let bezig = ACTIEF.lock().ok().map(|slot| slot.is_some()).unwrap_or(false);
     ([(header::CACHE_CONTROL, "no-store")], Json(json!({
         "beschikbaar": Engine::V3.gereed(),
         "v2Beschikbaar": Engine::V2.gereed(),
-        "workerKlaar": klaar,
+        "workerKlaar": worker_engine.is_some(),
+        "workerEngine": worker_engine,
         "bezig": bezig,
     }))).into_response()
 }
@@ -363,6 +366,7 @@ pub async fn spraak(invoer: Spraak) -> Response {
         return fout(StatusCode::BAD_REQUEST, "Ongeldige steminstellingen of tekst.");
     }
     let Some(engine) = Engine::van(invoer.engine.as_deref()) else { return fout(StatusCode::BAD_REQUEST, "Onbekende TTS-engine."); };
+    if !engine.gereed() { return fout(StatusCode::SERVICE_UNAVAILABLE, "De gekozen spraakengine is niet geïnstalleerd."); }
     let prioriteit = if invoer.prioriteit.as_deref() == Some("prefetch") { Prioriteit::Prefetch } else { Prioriteit::Live };
     let cache_dir = engine.dir().join("spraak-cache");
     let cache_pad = cache_dir.join(format!("{}.wav", spraak_sleutel(&invoer, engine)));
@@ -372,7 +376,8 @@ pub async fn spraak(invoer: Spraak) -> Response {
                 if let Some(vorige) = slot.take() { annuleer_vorige(vorige); }
             }
         }
-        return ([(header::CONTENT_TYPE, "audio/wav"), (header::CACHE_CONTROL, "no-store"), (header::HeaderName::from_static("x-gskin-cache"), "hit")], audio).into_response();
+        if prioriteit == Prioriteit::Prefetch { return StatusCode::NO_CONTENT.into_response(); }
+        return ([(header::HeaderName::from_static("x-gskin-engine"), engine.id()), (header::CONTENT_TYPE, "audio/wav"), (header::CACHE_CONTROL, "no-store"), (header::HeaderName::from_static("x-gskin-cache"), "hit")], audio).into_response();
     }
     let vlag = Arc::new(AtomicBool::new(false));
     {
@@ -388,6 +393,7 @@ pub async fn spraak(invoer: Spraak) -> Response {
     }
     let id = invoer.id.clone();
     let resultaat = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
+        if vlag.load(Ordering::SeqCst) { return Err("Spraakgeneratie geannuleerd.".into()); }
         let worker = ensure_worker(engine, &invoer.stem)?;
         worker.synthesize(&invoer, &vlag)
     }).await;
@@ -397,7 +403,8 @@ pub async fn spraak(invoer: Spraak) -> Response {
     match resultaat {
         Ok(Ok(audio)) => {
             bewaar_spraak_cache(&cache_dir, &cache_pad, &audio, &id);
-            ([(header::CONTENT_TYPE, "audio/wav"), (header::CACHE_CONTROL, "no-store"), (header::HeaderName::from_static("x-gskin-cache"), "miss")], audio).into_response()
+            if prioriteit == Prioriteit::Prefetch { return StatusCode::NO_CONTENT.into_response(); }
+            ([(header::HeaderName::from_static("x-gskin-engine"), engine.id()), (header::CONTENT_TYPE, "audio/wav"), (header::CACHE_CONTROL, "no-store"), (header::HeaderName::from_static("x-gskin-cache"), "miss")], audio).into_response()
         }
         Ok(Err(tekst)) => fout(StatusCode::SERVICE_UNAVAILABLE, &tekst),
         Err(_) => fout(StatusCode::INTERNAL_SERVER_ERROR, "Sam kon geen spraak genereren."),

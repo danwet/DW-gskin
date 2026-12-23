@@ -35,7 +35,7 @@ export function GET(req: Request) {
   // Veilig in de <script> zetten: JSON-escape + `<` → \u003c tegen </script>.
   const json = (waarde: string) => JSON.stringify(waarde).replace(/</g, "\\u003c");
   const embed =
-    "https://www.youtube-nocookie.com/embed/" + id +
+    "https://www.youtube.com/embed/" + id +
     "?playsinline=1&enablejsapi=1&controls=0&modestbranding=1&rel=0&showinfo=0&iv_load_policy=3&disablekb=1&fs=0" +
     (startSeconden > 0 ? "&start=" + tijd : "&autoplay=1") +
     "&origin=" + encodeURIComponent(origin);
@@ -98,7 +98,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
 </div>
 <script>(function(){
   var ID=${json(id)},TITEL=${json(titel)},KANAAL=${json(kanaal)},KANAALID=${json(kanaalId)},DESKTOP=${desktop ? "true" : "false"},START=${startSeconden},INGEBED=${ingebed ? "true" : "false"};
-  var OORSPRONG="https://www.youtube-nocookie.com";
+  var OORSPRONG="https://www.youtube.com";
   var frame=document.getElementById("yt");
   var speelKnop=document.getElementById("speel"), speelIcoon=document.getElementById("speel-icoon");
   var seek=document.getElementById("seek"), tijdEl=document.getElementById("tijd");
@@ -494,7 +494,7 @@ body:not(.is-speelt) .bediening,body.bediening-zichtbaar .bediening{opacity:1;po
       "Content-Type": "text/html; charset=utf-8",
       "Referrer-Policy": "strict-origin-when-cross-origin",
       "Content-Security-Policy":
-        "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-src https://www.youtube-nocookie.com; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'",
+        "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; frame-src https://www.youtube.com; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'",
     },
   });
 }

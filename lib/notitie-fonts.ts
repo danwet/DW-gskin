@@ -7,6 +7,7 @@ export const NOTITIE_FONTS = [
   { id: "quetine", label: "Quetine", family: "Quetine" },
   { id: "jaceline", label: "Jaceline", family: "Jaceline" },
   { id: "mallcity", label: "Mallcity", family: "Mallcity" },
+  { id: "californication", label: "The Californication", family: "The Californication" },
 ] as const;
 
 export type NotitieFont = (typeof NOTITIE_FONTS)[number]["id"];

@@ -15,7 +15,7 @@ type PiPVideo = HTMLVideoElement & {
 };
 
 type DocumentPiP = {
-  requestWindow?: (opties: { width: number; height: number }) => Promise<Window>;
+  requestWindow?: (opties: { width: number; height: number; disallowReturnToOpener?: boolean }) => Promise<Window>;
 };
 
 export type XVideoPopoutDoel = {
@@ -82,9 +82,10 @@ export async function openXVideopopout(doel: XVideoPopoutDoel): Promise<boolean>
   const documentPip = (window as Window & { documentPictureInPicture?: DocumentPiP }).documentPictureInPicture;
   if (documentPip?.requestWindow) {
     try {
-      const venster = await documentPip.requestWindow({ width: 480, height: 270 });
+      const windows = /Windows/i.test(navigator.userAgent);
+      const venster = await documentPip.requestWindow({ width: 480, height: 270, ...(windows ? { disallowReturnToOpener: true } : {}) });
       const doc = venster.document;
-      doc.title = `${tweet?.author.name ?? "X"} op X`;
+      doc.title = windows ? "" : `${tweet?.author.name ?? "X"} op X`;
       doc.body.style.cssText = "margin:0;background:#000;display:grid;place-items:center;height:100vh";
       const video = doc.createElement("video");
       video.src = bron;

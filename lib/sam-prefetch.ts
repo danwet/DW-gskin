@@ -1,8 +1,7 @@
 "use client";
 
 import { isSamSpraakBezig, leesSamStem } from "./sam-stem";
-import { leesVoiceEngine } from "./voice-engine";
-import { ALLES_AFGEHANDELD_VARIATIES, NIEUWE_MAIL_VARIATIES } from "./sam-melding";
+import { leesVoiceEngine, VOICE_ENGINE_GEWIJZIGD } from "./voice-engine";
 
 type PrefetchTaak = {
   id: string;
@@ -17,7 +16,6 @@ type PrefetchTaak = {
 const wachtrij: PrefetchTaak[] = [];
 const huidigeTekst = new Map<string, string>();
 let actief: PrefetchTaak | null = null;
-let warmGestart = false;
 let hervatTimer: number | undefined;
 
 function isMac(): boolean {
@@ -98,12 +96,18 @@ export function prefetchSam(tekst: string, bron = "algemeen", vervang = true): v
   verwerk();
 }
 
-export function warmSamMeldingen(): void {
-  if (!isMac() || warmGestart) return;
-  warmGestart = true;
-  window.setTimeout(() => {
-    for (const tekst of [...NIEUWE_MAIL_VARIATIES, ...ALLES_AFGEHANDELD_VARIATIES]) {
-      prefetchSam(tekst, "statusmelding", false);
-    }
-  }, 1500);
+
+// Laad het gekozen spraakmodel alvast in het geheugen, zonder fictieve audio te maken.
+export function warmSamEngine(): () => void {
+  if (!isMac()) return () => {};
+  let controller: AbortController | undefined;
+  const warm = () => {
+    controller?.abort();
+    controller = new AbortController();
+    void fetch("/native/sam/warmup", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ engine: leesVoiceEngine(), stem: leesSamStem().actief }), signal: controller.signal }).catch(() => undefined);
+  };
+  warm();
+  window.addEventListener(VOICE_ENGINE_GEWIJZIGD, warm);
+  return () => { controller?.abort(); window.removeEventListener(VOICE_ENGINE_GEWIJZIGD, warm); };
 }

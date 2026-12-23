@@ -106,7 +106,8 @@
 
 void gskin_vergrendel_verhouding(void *pointer, double breedte, double hoogte) {
     NSWindow *venster = (__bridge NSWindow *)pointer;
-    if (!venster || breedte <= 0 || hoogte <= 0) return;
+    if (!venster) return;
+    if (breedte <= 0 || hoogte <= 0) { venster.contentResizeIncrements = NSMakeSize(1, 1); return; }
     venster.contentAspectRatio = NSMakeSize(breedte, hoogte);
 }
 

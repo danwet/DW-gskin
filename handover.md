@@ -2,6 +2,109 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 23 december — Definitieve Mac-build (09:24)
+
+- Mac-build geslaagd en geïnstalleerd in `/Applications/Gskin.app`; de persoonlijke fontasset zit in de bundel en blijft lokaal. De publieke repository krijgt de overige wijzigingen en de desktopfontconfiguratie.
+
+## 23 december — Mac-build (09:22)
+
+- Build geslaagd en geïnstalleerd in `/Applications/Gskin.app` (24,64 MiB); `codesign --verify --strict` geslaagd. Bevat The Californication, Hue Soft v2, contextuele YouTube Focus, fullscreen, Windows PiP en eerdere lokale wijzigingen. Het gebundelde font is byte-identiek met Daniels bestand.
+
+## 23 december — The Californication post-itfont
+
+- `The Californication.ttf` uit Daniels zip toegevoegd aan `public/fonts/`, inclusief de meegeleverde licentieverklaring voor persoonlijk gebruik. Geregistreerd via `@font-face` in de desktopstijl en `NOTITIE_FONTS` (`californication`), verschijnt in de Mac-app onder Instellingen → Weergave → Notitie → Font. De openbare repository publiceert het fontbestand voor persoonlijk gebruik niet; het lokale bestand blijft voor toekomstige Mac-builds beschikbaar via `.gitignore`. De bestaande selectie blijft behouden. Nog niet gebouwd of gepusht.
+
+## 23 december — Contextuele YouTube Focus en kijkgeschiedenis
+
+- Oorzaak van ongerelateerde Focus-items: één sterk titelwoord kon een video doorlaten in `focusSignaal`, in likematches en in de lokale `recenteFocus`-herordening. `aanbevelingsQueries` zocht bovendien op losse ankerwoorden. Deze paden gebruiken nu `focusThemas` en `contextScore` op samenhangende voorbeelden, waarbij recent kijken zwaarder weegt en likes meetellen. Inhoudelijk verwante voorbeelden van verschillende kanalen versterken dezelfde belangstelling. Gegevens: titel, kanaal, tags en korte beschrijving uit de officiële YouTube API. Een extern kanaal moet minimaal een onderscheidend onderwerp plus tweede contextsignaal delen; voor motivatiecontent moet ook het genre aansluiten. Losse woorden zoals silence zijn geen anker. Geen opvulling met irrelevante items bij een bestaand profiel. De eerste 15 worden waar mogelijk gespreid over verwante kanalen.
+- Zoekopdrachten blijven maximaal vijf, nu samengestelde thema's en maximaal 50 resultaten per zoekopdracht (zelfde search-quota). De kandidatenpool is maximaal 150; maximaal twee nieuwe kanalen met meerdere relevante zoekresultaten worden aangevuld met recente uploads, binnen de bestaande limiet van vier extra kanalen. Eén batch videos.list brengt context van recente kijkvoorbeelden en likes in; de metadata van zoekresultaten wordt bewaard in de querycache. Cacheversie voor Focus 12, querycache v2; de standaard abonnementenlijst behoudt zijn volgorde en cacheversie.
+- De player gebruikte `youtube-nocookie.com`, waardoor embedded weergaven niet bijdragen aan YouTube-personalisatie. Zowel browser-embed als native popout-playerroute gebruikt nu `www.youtube.com`; CSP, origin en native framecontrole volgen dat (oude embed ook toegestaan voor overgang). De officiële YouTube API ondersteunt geen lezen/schrijven van de echte kijkgeschiedenis; registratie blijft afhankelijk van ingelogde YouTube-sessie, geschiedenisinstellingen en browsercookiebeleid. Het Gskin-kijkgedrag blijft werken. Zie https://developers.google.com/youtube/data/revision_history en https://support.google.com/youtube/answer/171780.
+- Geïsoleerde test met Joker-motivatie, gewone stiltevideo's, autoreparatie, filmrecensie en vijf relevante video's op verschillende kanalen: vijf samengestelde Joker-queries, de vijf verwante video's toegelaten, vier irrelevante afgewezen, twee nieuwe kanalen gevonden. Aanvullende test zonder tags (Joker alleen in terugkerende videobeschrijvingen) gaf eveneens samengestelde Joker-queries en wees de ongerelateerde resultaten af. Mock van videos.list bevestigt de metadata en duur. Geen live YouTube-zoekquota gebruikt. Echte kijkhistorie nog niet bevestigd, noch de live Focus-resultaten. Nog niet gebouwd of gepusht. Werkafspraken bijgewerkt.
+
+## 23 december — Hue Soft v2
+
+- Vervang de dag-, basis- en nachtillustratie plus zon/maan en bronlichtmaskers door de assets uit `Gskin-Hue-soft-v2.zip` (1774×887). De gezamenlijke bronmaskers zijn per woning gesplitst; ontbrekende raamvlakken (o.a. de erker van woning 2, zolder en dormer) zijn aan de nieuwe gevelgeometrie toegevoegd. De buitenlichtmaskers sluiten aan op de nieuwe lampen/grondposities en zijn buiten de ruiten gehouden; de gevelmaskerlaag is opnieuw afgeleid van de vensters.
+- `LICHTPUNTEN` opnieuw ingemeten in procenten op de nieuwe illustratie. Bestaande ID's, standaardkeuzen en opgeslagen Custom lights blijven geldig; de tweede lamp bij de voordeur van huis 3 is afzonderlijk klikbaar en standaard uit. De straatlantaarn en het grondschijnsel zijn naar de nieuwe positie geschoven. De regen, Hue-dimming en dag/nachtlogica volgen de bestaande implementatie.
+- Visuele Chrome-fixture met nieuwe assets en lichtmaskers gecontroleerd voor custom en alle lichten aan. Het echte Custom lights-component is geïsoleerd getest: alle 34 knoppen raakten hun eigen klikzone, wisselden aria-pressed en precies één lichtlaag, en herstelden de originele selectie bij een tweede klik. De meegeleverde rasterlagen bevatten enig restlicht; de per-lichtmaskers regelen alleen de toegevoegde gloed. Nog niet in de Mac-app gebouwd of gepusht.
+
+## 22 december — Windows video-popout
+
+- YouTube gebruikt op Windows uitsluitend Document Picture-in-Picture (Chrome/Edge), met lege documenttitel en `disallowReturnToOpener: true` om de terugkeerknop van de browser te verbergen waar ondersteund. Als PiP ontbreekt of wordt geweigerd, blijft de speler ingebed en verschijnt bij een handmatige klik een melding. De gewone browser-popup met titelbalk wordt op Windows niet meer geopend. De native Mac-route blijft ongewijzigd. X gebruikt al video-PiP en krijgt dezelfde hint bij Document PiP. De browser behoudt beheer over zijn eigen vensterdecoratie. Nog niet op Windows of Vercel getest of gepusht.
+
+## 22 december — YouTube fullscreen
+
+- De Mac-knop stuurde een fullscreenopdracht naar het ingebedde, niet-resizable kindvenster terwijl de kaart periodiek positie en grootte bleef sturen. De native route maakt hetzelfde spelervenster tijdelijk zelfstandig, schakelt naar macOS simple fullscreen en blokkeert positie-, dim- en focusupdates vanuit de kaart. Escape of de sluitknop in de volle speler verlaat fullscreen en herstelt kaart of popout zonder videoreload. Bij sluiten of wisselen wordt de native modus opgeruimd. De browserknop heeft tevens WebKit-fallback; native fouten worden gemeld in plaats van stil genegeerd. Nog niet in de draaiende Mac-app getest of gebouwd.
+
+## 22 december — Tijdlijn zonder horizontale scrollbar
+
+- `KomendeActies` gebruikt uitsluitend de gemeten beschikbare baanbreedte; de oude minimale breedte van 88px per datum forceerde horizontale uitloop. De kaartbreedtes en tussenruimte krimpen nu mee, de datumlabels behouden hun bestaande rijverdeling en de stippen volgen de schaal. `.komend-venster` gebruikt `overflow:clip`, zodat er geen horizontale scrollbar ontstaat. Werkafspraak bijgewerkt. Geen Mac-build op dit verzoek.
+
+## 22 december — Mac-build (19:22)
+
+- Build geslaagd en geïnstalleerd in `/Applications/Gskin.app`; `codesign --verify --strict` geslaagd. Bevat de Hue-sliderfix. Visuele controle tijdens slepen in de draaiende Mac-app staat nog open.
+
+## 22 december — Hue-slider beeldstabiliteit
+
+- Tijdens slepen was in de opname te zien dat de straat tijdelijk minder scherp rendert. De straat wordt nu centraal in het kader geplaatst met grid-layout in plaats van een getransformeerde beeldlaag. Lichtmaskers blijven gemonteerd bij elke helderheidswaarde, ook nul; tijdens actieve sliderbediening worden de lichtovergangen rechtstreeks bijgewerkt zonder op elke stap nieuwe CSS-transities te starten. De dimmer blijft live reageren. Geen nieuwe Mac-build op dit verzoek; het specifieke WKWebView-gedrag moet nog in de geïnstalleerde app worden bevestigd.
+
+## 22 december — Mac-build (07:55)
+
+- Build geslaagd en geïnstalleerd in `/Applications/Gskin.app`; `codesign --verify --strict` geslaagd. Bevat het subtiele regenpatroon en de correctie van de buitenlichtgloed over het rechterraam. Het maskerverschil is gemeten en beperkt tot 85×152 pixels rond het rechterraam; de draaiende Mac-app is nog niet visueel gecontroleerd.
+
+## 22 december — Rechterraam Hue-straat
+
+- Het rechteronderraam van de rechterwoning kreeg een tweede, felle lichtgloed door overlapping van het buitenlichtmasker (`exterior-house-5.png`). De gloed van dat specifieke buitenlicht is lokaal afgezwakt en uit de glazen ruit gemaskeerd met het bestaande venstermasker. Het binnenlicht volgt dezelfde helderheid als de andere ramen. De overige buitenlichtpunten zijn behouden.
+
+## 21 december — Hue-regen
+
+- Het doorlopende, gelijkmatige CSS-strepenpatroon is vervangen door een statische regenlaag (`public/hue/rain.svg`) met korte, verspreide, schuin vallende druppels in wisselende lengte, dikte en dekking. Bestaande donkere weerlaag en raamverlichting zijn behouden. Geen animatie of extra API. Nog niet in de Mac-app gebouwd.
+
+## 21 december — Mac-build (23:15)
+
+- `npm run desktop:build` geslaagd; geïnstalleerd in `/Applications/Gskin.app` (24,27 MiB); `codesign --verify --strict` geslaagd. Bevat spontane Sam-reacties, lokaal uitspraakgeheugen en warmup van de gekozen engine. Nog niet in de draaiende app getest of gepusht.
+
+## 21 december — spontane Sam-reacties op actuele gebeurtenissen
+
+- Vaste arrays met nieuwe-mail- en afrondingszinnen en de gegenereerde lege-briefingroulatie zijn verwijderd. `lib/sam-reactie.ts` formuleert bij nieuwe mail, het laatste afgehandelde briefje en een klik zonder zichtbare briefing een eigen korte reactie via lokale Ollama (`qwen2.5:3b`) met opgeslagen karakter. De inbox geeft werkelijk nieuwe berichten en bestaande beoordeling, afzender, actie en reden door. De afronding gebruikt actuele ongelezen berichten. Automatische meldingen mogen stil zijn. Bij onbereikbare of onbruikbare AI geeft een nieuwe-mailmelding de bestaande bel; een expliciete klik krijgt een feitelijke terugvaltekst.
+- De laatste twaalf uitgesproken teksten blijven lokaal beschikbaar; exacte en sterk gelijkende herhaling worden afgewezen. Alleen eerdere formuleringen uit dezelfde actuele situatie gaan naar de modelprompt, om vermenging van oude en nieuwe afzenders tegen te gaan. Uitvoer wordt gecontroleerd op verzonnen acties in informatietoestanden, onbevestigde briefjes, labels, links en herhaling; een ongeschikte uitvoer kan opnieuw worden aangevraagd. De bestaande zichtbare briefing blijft feitelijk gevalideerd en wordt automatisch pas na de modelreactie of diens terugval voorgelezen. Annulering en de Chatterbox-keuze blijven behouden.
+- `warmSamEngine` laadt de gekozen engine zonder fictieve audio te genereren; native warmup loopt op een blocking worker. Prefetch blijft voor de definitieve briefing. De oude voorbeeldenlijst in Assistent is verwijderd omdat de zinnen per gebeurtenis worden bedacht. Werkafspraak bijgewerkt.
+- Stille echte Ollama-proeven met fictieve berichten gaven verschillende teksten voor dezelfde lege toestand en een afzendergerichte nieuwe-mailreactie; de kleine 3B-engine gaf ook onnatuurlijke of onjuiste zinnen, waarop de validatie en geheugenafbakening zijn aangescherpt. Het aanwezige 9B-model had in de proef ongeveer 55s koude start en 10–14s per volgende reactie, en gaf eveneens onhandige teksten; daarom 3B behouden. TypeScript en Cargo-check geslaagd. De live Mac-flow en de daadwerkelijke stemweergave zijn nog niet getest; nog niet gebouwd of gepusht.
+
+## 21 december — Mac-build (22:39)
+
+- `npm run desktop:build` geslaagd, geïnstalleerd in `/Applications/Gskin.app`; `codesign --verify --strict` geslaagd. Bevat het gecorrigeerde V2-pad, de zichtbare enginekeuze en de audio-optimalisaties. Nog niet in de draaiende app getest of gepusht.
+
+## 21 december — V2-installatiepad en audioroute
+
+- Oorzaak van de niet-werkende V2-knop: Rust zocht `Gskin/Sam/V2`, maar de werkelijke installatie staat in `Gskin/V2` naast `Sam`. Alle vereiste V2-modelbestanden en de gedeelde stemreferentie zijn op schijf gecontroleerd. De statusroute rapporteerde daardoor V2 als onbeschikbaar en de knop accepteerde geen klik. Het pad is gecorrigeerd.
+- Instellingen → Assistent gebruikt de gedeelde reactieve enginekeuze en toont een vinkje plus Actief bij de selectie. Ontbrekende modellen worden expliciet gemeld. Een enginewissel stopt oude audio; briefingtekst blijft behouden, prefetch wordt opnieuw opgebouwd. Cache en aanvraag gebruiken dezelfde vastgelegde engine, de worker meldt zijn engine bij start en de native WAV-response bevestigt deze met `x-gskin-engine`. Prefetch stuurt alleen 204 terug naar de frontend, geen overbodige WAV-kopie. Status/annulering wachten niet op het laden van een model.
+- Echte stille workerproeven met dezelfde Nederlandse tekst en stemwaarden: V2 start 45,81 s, generaties 10,94/3,65 s (2,81 s audio); V3 start 4,46 s, generaties 9,92/9,72 s (2,65 s audio), verschillende WAV-hashes. Beide engine-identiteiten bevestigd. De eerste V2-modelstart is dus aanzienlijk duurder; prefetch en hergebruik van de worker blijven belangrijk. TypeScript en Cargo gecontroleerd. De geïnstalleerde Mac-app en de knopwissel daarin zijn nog niet getest; geen nieuwe build of push op dit verzoek.
+
+## 21 december — Mac-build 22:20 (Chatterbox-wissel)
+
+- `npm run desktop:build` geslaagd en geïnstalleerd: `/Applications/Gskin.app` is van 21 december 22:20, 24 MiB, `codesign --verify --strict` OK.
+- Bevat de voice-engine fallback, prefetch-heropbouw en de bijbehorende werkafspraak. De oude app (PID 23124, gestart 19:10) draait nog; die moet volledig worden afgesloten en opnieuw geopend om deze build te laden. Nog niet gepusht.
+
+## 21 december — Chatterbox V2/V3-wissel en prefetch
+
+- Klacht: de V2/V3-schakelaar in Instellingen → Assistent leek niets uit te maken; na een andere engine kiezen en op het lijnenspel klikken moest de briefingtekst niet opnieuw worden geanalyseerd.
+- Codecontrole: de briefingtekst wordt gegenereerd met `schrijfSleutel`/`inhoudSleutel` (tekstengine; op desktop `ollama`) en hangt niet van de stem-engine af. Alleen de prefetch en de engine in de spraakaanvraag volgen `leesVoiceEngine()`.
+- Wel gevonden: `kiesEngine` riep `annuleerSamPrefetch()` en `bewaarVoiceEngine()`, maar niets luisterde naar `VOICE_ENGINE_GEWIJZIGD`. De prefetch werd dus gewist en nooit voor de nieuwe engine heropgebouwd; klikken op het lijnenspel moest de nieuwe engine daardoor koud synthesen. Daarnaast keek `leesVoiceEngine()` alleen naar localStorage en sloeg `bewaarVoiceEngine()` opslagfouten stil over. In de draaiende 19:10-app stond `gskin-voice-engine-v1` niet in localStorage, er was geen V2-spraakcache en alleen de V3-worker liep; de keuze kwam dus niet in de spraakaanvraag.
+- Opgelost: `lib/voice-engine.ts` heeft nu een sessiekeur in het geheugen plus een sessionStorage-fallback en `useVoiceEngine()` voor React. `GskinVoorzicht` gebruikt die alleen in de dependencies van de briefing-/lege-briefing-prefetch; de tekstgeneratie-effect blijft ongewijzigd (dezelfde tekst wordt niet opnieuw beoordeeld). `warmSamMeldingen` bouwt de statusmeldingen na een wissel opnieuw op voor de nieuwe engine.
+- Werkafspraak toegevoegd in `STANDAARD_WERKAFSPRAKEN`. Getest: `npx tsc --noEmit`; losse test van `voice-engine` met geforceerde localStorage-fout (sessiekeur blijft v2); prefetch-simulatie: na `annuleerSamPrefetch()` + wissel naar v2 worden de 14 statusmeldingen opnieuw met engine v2 ingepland. Niet handmatig in de Mac-app getest (CUA-toegang werd niet verleend). Nog niet gebouwd of gepusht.
+
+## 21 december — Mac-build 22:06 (Google Analytics-zendingsfix)
+
+- `npm run desktop:build` geslaagd en geïnstalleerd zonder blokkade: `/Applications/Gskin.app` is van 21 december 22:06, 24 MiB, `codesign --verify --strict` OK.
+- Bevat de aangescherpte zendingsdetectie en `herstelValseZendingen`. Nog niet gepusht.
+
+## 21 december — Google Analytics-email ten onrechte als zending
+
+- De kaart van Google Analytics (`1a298c7bd752f2dd`) stond al goed op `classification: info`, `category: newsletter`, `nextAction: Geen actie`, maar had tóch een `shipment` (`status: Update`, `carrier: Ups`). De oorzaak zat in `lib/agent/shipment.ts`: `TRACKING_WORD` matchte het losse woord "Track" in "Track customer behavior with key events", en `CARRIERS` (zonder woordgrenzen) matchte "ups" in "sign ups". Er staan geen pakket-, bezorg- of vervoerderswoorden in de mail; `mergeShipment` hield de `Update`-zending toch omdat de valse carrier "Ups" als bewijs gold.
+- Aangescherpt: `CARRIERS` heeft woordgrenzen en UPS matcht alleen als hoofdletters (`\bUPS\b`). Losse trackingwoorden tellen alleen met pakket-/vervoerdercontext; expliciete termen als track & trace, trackingnummer en barcode blijven sterk bewijs. De nieuwsbriefgrens houdt ook rekening met een echte bezorgzin. Een statistiek-/prestatierapport is in `STANDAARD_WERKAFSPRAKEN` expliciet informatie, geen zending.
+- Nieuw `lib/agent/shipment-heal.ts` (`herstelValseZendingen`) hercontroleert bestaande zwakke `Update`-zendingen aan de bronmail en haalt de zending weg als `detectShipment` niets meer ziet. Aangeroepen bij de inbox-load (`app/api/inbox/route.ts`) en na de sync (`lib/gmail/sync.ts`).
+- Live herstel uitgevoerd: bij Google Analytics is `shipment` verdwenen; `classification info` / `category newsletter` blijven staan. De enige overgebleven shipment is de echte bezorgde Police Lifestyle-order. Getest: `npx tsc --noEmit`; detectietests op de echte Google-tekst (false/null) en twaalf synthetische bezorg-/marketinggevallen (goed); live state na herstel gecontroleerd. Nog niet gepusht.
+
 ## 21 december — push `d9c84cf`
 
 - Op verzoek van Daniel na de build gecommit en gepusht: `d9c84cf` "Versterk post-it-inspringing en lijn incasso-rijen uit" naar `origin/main`; `git pull --rebase` was up to date.
@@ -169,8 +272,8 @@
 ## Status nu
 
 - Laatste push: `d9c84cf` (21 dec, "Versterk post-it-inspringing en lijn incasso-rijen uit"). De vorige code-push `d9e5ae1` is live op Vercel (route geeft 401 in plaats van 404).
-- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24 MiB, 21 dec 19:31; geldig getekend); bevat alle wijzigingen van 21 december inclusief de sterkere post-it-inspringing en incasso-spacing.
-- Dev-server: op 21 december op verzoek van Daniel gestart op http://localhost:3000 (Next.js 15.5.31). Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
+- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24 MiB, 21 dec 22:20; geldig getekend); bevat alle wijzigingen van 21 december inclusief de Google Analytics-zendingsfix en de Chatterbox V2/V3-wissel.
+- Dev-server: momenteel niet actief (poort 3000 reageert niet, 21 dec 22:00). Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
 - `lib/thuis-verbinding.ts`: de lokale Thuis-detectie via `http://127.0.0.1:47183` draait niet meer vanaf localhost/127.0.0.1 in de browser (dev-preview), omdat de Mac-proxy alleen zijn eigen deployed origin toestaat; dit gaf een CORS-fout in de console. Op de deployed website en in de Mac-app werkt de detectie ongewijzigd.
 

@@ -14,3 +14,7 @@ tsconfig.tsbuildinfo
 desktop-dist/
 src-tauri/target/
 src-tauri/gen/
+
+# Persoonlijk gelicenseerd font; lokaal gebundeld voor de Mac-app.
+/public/fonts/The_Californication.ttf
+/public/fonts/The_Californication.LICENSE.txt

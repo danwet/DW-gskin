@@ -96,10 +96,11 @@ function posities(acties:TijdlijnActie[],breedte:number,datumBreedtes:Map<string
   const dagen=[...groepen.keys()];
   const start=Math.min(0,dagen[0]);
   const einde=Math.max(1,dagen[dagen.length-1]);
-  const ruimte=10, rand=8;
+  const breed=Math.max(1,breedte);
+  const rand=Math.min(8,breed/4);
+  const ruimte=Math.min(10,(breed-2*rand)/(dagen.length*5));
   const vasteRuimte=2*rand+(dagen.length-1)*ruimte;
-  const breed=Math.max(breedte,vasteRuimte+dagen.length*88);
-  const vak=Math.min(154,Math.floor((breed-vasteRuimte)/dagen.length));
+  const vak=Math.min(154,(breed-vasteRuimte)/dagen.length);
   // De stippen volgen de schaal van de zichtbare baan. Alleen de titels schuiven
   // opzij wanneer ze anders tegen elkaar of buiten de rechterrand komen.
   const x=(d:number)=>breed*(.09+.78*(d-start)/(einde-start));
@@ -112,7 +113,8 @@ function posities(acties:TijdlijnActie[],breedte:number,datumBreedtes:Map<string
     const groep=groepen.get(d)!;
     const datumBreedte=datumBreedtes.get(groep[0].dag) ?? 48;
     const label:DatumLabel={stip,breedte:datumBreedte,links:Math.max(0,Math.min(breed-datumBreedte,stip-datumBreedte/2)),verschuiving:-50};
-    const aansluiting=Math.max(links+12,Math.min(links+vak-12,stip));
+    const inset=Math.min(12,vak/2);
+    const aansluiting=Math.max(links+inset,Math.min(links+vak-inset,stip));
     return {d,links,stip,datumRij:0,label,aansluiting,groep,hoog:[32,60,44][i%3]};
   });
   // Datumlabels zoveel mogelijk op dezelfde regel houden. Bij een botsing
@@ -269,7 +271,7 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
           const straal=4.5*schaal;
           const cx=r.left+r.width/2;
           // De SVG ligt over de hele pagina; verberg balletjes die buiten het
-          // horizontaal scrollbare tijdlijnvenster vallen.
+          // zichtbare tijdlijnvenster vallen.
           if(cx-straal<kader.left || cx+straal>kader.right) return;
           const stip=document.createElementNS("http://www.w3.org/2000/svg","circle");
           stip.setAttribute("cx",`${cx}`);

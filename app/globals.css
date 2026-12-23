@@ -3470,8 +3470,7 @@ button.menubalk-tab {
   .komend h2 {margin:0;font:italic normal 29px/1.15 Georgia,serif;letter-spacing:-.061em}
   .komend-vat {font-style:normal;color:var(--ink)}
   .komend>header small {font-size:10px;font-weight:600;letter-spacing:.15em;text-transform:uppercase}
-  .komend-venster {display:block;width:100%;min-width:0;max-width:100%;overflow-x:auto;overflow-y:hidden;
-    overscroll-behavior-x:contain;scrollbar-width:thin;scroll-padding-inline:16px;pointer-events:none}
+  .komend-venster {display:block;width:100%;min-width:0;max-width:100%;overflow:clip;pointer-events:none}
   .komend .komend-label,.komend .komend-dag {pointer-events:auto}
   .komend-baan {position:relative;isolation:isolate;display:grid;grid-template-columns:100%;align-items:end;
     box-sizing:border-box;margin:22px 0 39px;min-height:110px}
@@ -3483,7 +3482,7 @@ button.menubalk-tab {
   .gskin2-dashboard:has(>.tijdlijn-lijn) .komend-as {border-bottom-color:transparent}
   .komend-groep {grid-area:1/1;position:relative;left:0;justify-self:start;display:grid;gap:3px;box-sizing:border-box}
   .komend-stam {position:absolute;bottom:0;z-index:1;width:1px;background:var(--atelier-accent);opacity:.65;transform-origin:bottom center}
-  .komend-label {position:relative;z-index:2;display:grid;width:100%;min-width:0;box-sizing:border-box;white-space:normal;justify-items:center;gap:3px;padding:7px 5px;color:var(--ink);
+  .komend-label {position:relative;z-index:2;display:grid;width:100%;min-width:0;box-sizing:border-box;white-space:normal;justify-items:center;gap:3px;padding:7px min(5px,8%);color:var(--ink);
     font:normal 12px/1.26 var(--font-geist),"Avenir Next","Segoe UI",sans-serif;letter-spacing:-.016em;text-align:center;text-wrap:balance;
     overflow-wrap:anywhere;border-radius:6px;background:color-mix(in srgb,var(--atelier-accent) 6%,var(--page));box-shadow:0 0 0 3px var(--page)}
   .komend-label>span,.komend-label>strong {min-width:0;max-width:100%}
@@ -3558,9 +3557,9 @@ button.menubalk-tab {
 }
 .thuis-aanwezig {position:absolute;right:12px;top:12px;padding:6px 12px;border-radius:999px;background:rgb(32 33 51 / .66);color:#fff;font-size:12px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 /* Hue Living Street: lagen in een exact 1774:887-vlak, gecentreerd in het bestaande venster. */
-.thuis-straat {isolation:isolate;background:#0d0f18}
+.thuis-straat {isolation:isolate;background:#0d0f18;display:grid;grid-template-rows:minmax(0,1fr);align-items:center}
 .thuis-straat .thuis-aanwezig {z-index:2}
-.thuis-wereld {position:absolute;left:0;top:50%;width:100%;aspect-ratio:1774/887;transform:translateY(-50%);overflow:hidden;pointer-events:none;user-select:none}
+.thuis-wereld {position:relative;width:100%;aspect-ratio:1774/887;overflow:hidden;pointer-events:none;user-select:none}
 .thuis-laag {position:absolute;inset:0;width:100%;height:100%;object-fit:fill;display:block;transition:opacity .8s linear}
 .thuis-hemellichaam {position:absolute;transform:translate(-50%,-50%);pointer-events:none;transition:left .8s linear,top .8s linear,opacity .8s linear}
 .thuis-zon {width:8.2%;aspect-ratio:1}
@@ -3572,11 +3571,14 @@ button.menubalk-tab {
 .thuis-maan-schaduw {position:absolute;inset:0;width:100%;height:100%;border-radius:50%;background:radial-gradient(circle at 40% 35%,#1a2440 0%,#070c1b 72%);pointer-events:none;transition:transform .8s linear,opacity .8s linear}
 .thuis-gevel {position:absolute;inset:0;pointer-events:none;mask-image:url(/hue/street-facade-mask.png);mask-size:100% 100%;mask-repeat:no-repeat}
 .thuis-gloed {position:absolute;inset:0;display:block;pointer-events:none;mix-blend-mode:plus-lighter;-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-position:center;mask-position:center;transition:opacity .8s linear,background-color .8s linear}
+/* Keep the street at its layout resolution while WebKit tracks the native range.
+   Update the light opacity directly instead of restarting transitions on every step. */
+.thuis:has(.thuis-dim input:active) .thuis-gloed {transition:none}
 /* Reduce the pavement glow without dimming the fixtures on the facade. */
 .thuis-buitenlicht {mask-mode:alpha;mask-composite:intersect;-webkit-mask-composite:source-in}
-.thuis-straatlantaarn {position:absolute;left:1.55%;top:35.05%;width:2.6%;height:4.7%;transform:translate(-50%,-50%);pointer-events:none;background:radial-gradient(ellipse at center,rgb(255 221 160/.75) 0%,rgb(255 200 112/.24) 23%,transparent 65%);mix-blend-mode:plus-lighter;transition:opacity .8s linear}
+.thuis-straatlantaarn {position:absolute;left:1.6%;top:36%;width:2.6%;height:4.7%;transform:translate(-50%,-50%);pointer-events:none;background:radial-gradient(ellipse at center,rgb(255 221 160/.75) 0%,rgb(255 200 112/.24) 23%,transparent 65%);mix-blend-mode:plus-lighter;transition:opacity .8s linear}
 .thuis-straatlantaarn::after {content:"";position:absolute;left:39%;top:43%;width:30%;height:9%;border-radius:50%;transform:rotate(12deg);background:#ffe5a8;box-shadow:0 0 4px #ffcd80}
-.thuis-lantaarn-grond {position:absolute;left:2.7%;top:85.5%;width:15%;height:13%;transform:translate(-50%,-50%);pointer-events:none;background:radial-gradient(ellipse at center,rgb(255 215 145/.30) 0%,rgb(255 204 130/.16) 28%,transparent 69%);mix-blend-mode:plus-lighter;transition:opacity .8s linear}
+.thuis-lantaarn-grond {position:absolute;left:2.3%;top:86%;width:15%;height:13%;transform:translate(-50%,-50%);pointer-events:none;background:radial-gradient(ellipse at center,rgb(255 215 145/.30) 0%,rgb(255 204 130/.16) 28%,transparent 69%);mix-blend-mode:plus-lighter;transition:opacity .8s linear}
 .thuis-sterren {position:absolute;left:0;top:0;width:100%;height:29%;pointer-events:none;transition:opacity .8s linear;
   background-image:radial-gradient(circle,rgb(255 255 255/.9) 0 .8px,transparent 1.3px),radial-gradient(circle,rgb(255 255 255/.65) 0 .7px,transparent 1.2px),radial-gradient(circle,rgb(255 255 255/.5) 0 .9px,transparent 1.4px),radial-gradient(circle,rgb(255 255 255/.55) 0 .6px,transparent 1.1px);
   background-size:73px 37px,47px 29px,31px 41px,61px 23px;background-position:12px 4px,27px 15px,5px 21px,41px 8px;
@@ -3585,7 +3587,7 @@ button.menubalk-tab {
 .thuis-weer-half {background:linear-gradient(180deg,rgb(196 202 224/.16),transparent 55%);opacity:.8}
 .thuis-weer-bewolkt {background:linear-gradient(180deg,rgb(34 44 70/.62),rgb(70 76 98/.22) 46%,transparent 68%);opacity:.78}
 .thuis-weer-mist {background:linear-gradient(180deg,transparent 18%,rgb(220 224 236/.34) 50%,rgb(208 213 229/.2) 66%,transparent 88%);opacity:.85}
-.thuis-weer-regen {background:linear-gradient(180deg,rgb(22 30 50/.66),rgb(46 54 76/.25) 55%,transparent 75%),repeating-linear-gradient(104deg,transparent 0 5px,rgb(205 222 255/.3) 5px 6px,transparent 6px 11px);opacity:.62;
+.thuis-weer-regen {background:linear-gradient(180deg,rgb(22 30 50/.66),rgb(46 54 76/.25) 55%,transparent 75%),url(/hue/rain.svg) center/100% 100% no-repeat;opacity:.62;
   -webkit-mask-image:linear-gradient(180deg,#000 0 55%,rgb(0 0 0/.35) 78%,transparent 96%);mask-image:linear-gradient(180deg,#000 0 55%,rgb(0 0 0/.35) 78%,transparent 96%)}
 .thuis-weer-sneeuw {background-image:radial-gradient(circle,rgb(255 255 255/.85) 0 1.2px,transparent 1.8px),radial-gradient(circle,rgb(255 255 255/.6) 0 .9px,transparent 1.5px),radial-gradient(circle,rgb(255 255 255/.5) 0 1.4px,transparent 2px),linear-gradient(180deg,rgb(200 210 232/.22),transparent 62%);background-size:37px 41px,29px 33px,47px 53px,100% 100%;background-position:8px 6px,19px 22px,4px 31px,0 0;opacity:.6}
 .thuis-weer-onweer {background:linear-gradient(180deg,rgb(12 16 30/.74),rgb(34 38 58/.34) 55%,transparent 78%),radial-gradient(ellipse at 62% 24%,rgb(200 214 255/.16),transparent 42%);opacity:.82}

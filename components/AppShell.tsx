@@ -25,8 +25,8 @@ import { BrandMark } from "./BrandMark";
 import { MobieleMenuBar } from "./MobieleMenuBar";
 import { GearIcon, NavIcon, PanelIcon } from "./nav-iconen";
 import { BriefingLijnenPlek } from "./GskinBriefingSpraak";
+import { warmSamEngine } from "@/lib/sam-prefetch";
 import { VerifiedBadge } from "./VerifiedBadge";
-import { warmSamMeldingen } from "@/lib/sam-prefetch";
 
 // De agent heeft een eigen scherm en staat in het instellingenmenu, niet meer
 // in de navigatie zelf.
@@ -47,9 +47,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       window.removeEventListener("keydown", ontgrendel);
     };
   }, []);
-  useEffect(() => {
-    warmSamMeldingen();
-  }, []);
+  useEffect(() => warmSamEngine(), []);
   const pathname = usePathname();
   const { account, settings, updateSettings, syncProgress, settingsReady } = useApp();
   const documentNaastWeer = isGskin2(settings.skin);

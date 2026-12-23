@@ -826,7 +826,7 @@ function useInboxState() {
     if (fresh.length === 0) return;
     for (const item of fresh) announced.current.add(item.conversationId);
     // Eén keer per nieuwe melding: op de Mac spreekt Sam, anders het belletje.
-    speelNieuweMailMelding();
+    speelNieuweMailMelding(fresh);
     showMailNotification({
       from: fresh[0].from,
       subject: fresh[0].subject,

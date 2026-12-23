@@ -175,14 +175,14 @@ export function ThuisStraat({ lampen, gekoppeld, eigenHuis, customLichten, gewen
       return huizen.map(laag => {
         const buiten = soort === "exterior";
         const opacity = buiten ? laag.buitenOpacity : laag.vensterOpacity;
-        return opacity > .01 && <span key={`${soort}-${laag.nr}`} className={buiten ? "thuis-gloed thuis-buitenlicht" : "thuis-gloed"} style={gedeeldeStijl(buiten ? laag.buitenKleur : laag.kleur, opacity, `/hue/${soort}-house-${laag.nr}.png`)} />;
+        return <span key={`${soort}-${laag.nr}`} className={buiten ? "thuis-gloed thuis-buitenlicht" : "thuis-gloed"} style={gedeeldeStijl(buiten ? laag.buitenKleur : laag.kleur, opacity, `/hue/${soort}-house-${laag.nr}.png`)} />;
       });
     }
     return LICHTPUNTEN.filter(punt => punt.soort === soort && customLichten.includes(punt.id)).map(punt => {
       const laag = huizen[punt.masker - 1];
       const buiten = soort === "exterior";
       const opacity = buiten ? laag.buitenOpacity : laag.vensterOpacity;
-      return opacity > .01 && <span key={punt.id + punt.masker} className={buiten ? "thuis-gloed thuis-buitenlicht" : "thuis-gloed"} style={gedeeldeStijl(buiten ? laag.buitenKleur : laag.kleur, opacity, `/hue/${soort}-house-${punt.masker}.png`, lichtClip(punt))} />;
+      return <span key={punt.id + punt.masker} className={buiten ? "thuis-gloed thuis-buitenlicht" : "thuis-gloed"} style={gedeeldeStijl(buiten ? laag.buitenKleur : laag.kleur, opacity, `/hue/${soort}-house-${punt.masker}.png`, lichtClip(punt))} />;
     });
   }
 

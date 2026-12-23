@@ -32,6 +32,7 @@ const BACKEND: &str = match option_env!("GSKIN_BACKEND_URL") {
 const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: blob:; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://www.openstreetmap.org https://platform.twitter.com blob:; worker-src 'self' blob:; connect-src 'self' https: ipc://localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 static SPELER_INGEBED: AtomicBool = AtomicBool::new(false);
+static SPELER_VOLLEDIG: AtomicBool = AtomicBool::new(false);
 static SPELER_VERVANGEN: AtomicBool = AtomicBool::new(false);
 static SPELER_POSITIE_VOLGORDE: AtomicU64 = AtomicU64::new(0);
 static SPELER_ZICHTBAAR: AtomicBool = AtomicBool::new(true);
@@ -45,7 +46,7 @@ static HOOFD_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 // positie opnieuw doorgeven.
 #[no_mangle]
 pub extern "C" fn gskin_scherm_gewijzigd() {
-    if !SPELER_INGEBED.load(Ordering::SeqCst) { return; }
+    if !SPELER_INGEBED.load(Ordering::SeqCst) || SPELER_VOLLEDIG.load(Ordering::SeqCst) { return; }
     let Some(app) = HOOFD_APP.get() else { return; };
     let Some(speler) = app.get_webview_window("youtube-popout") else { return; };
     let Some(main) = app.get_webview_window("main") else { return; };
@@ -118,7 +119,7 @@ fn browser(url: &Url) -> std::io::Result<()> {
 
 fn youtube_embed(url: &Url) -> bool {
     url.scheme() == "https"
-        && url.host_str() == Some("www.youtube-nocookie.com")
+        && matches!(url.host_str(), Some("www.youtube.com" | "www.youtube-nocookie.com"))
         && url.port().is_none()
         && url.path().strip_prefix("/embed/").is_some_and(youtube_id)
 }
@@ -407,6 +408,11 @@ impl Desktop {
         let ouder = main.clone();
         let speler = venster.clone();
         let _ = venster.run_on_main_thread(move || {
+            if SPELER_VOLLEDIG.load(Ordering::SeqCst) {
+                let _ = speler.set_simple_fullscreen(false);
+                SPELER_VOLLEDIG.store(false, Ordering::SeqCst);
+                let _ = speler.eval("window.__gskinVolledig && window.__gskinVolledig(false)");
+            }
             if ingebed {
                 if speler.is_fullscreen().unwrap_or(false) { let _ = speler.set_fullscreen(false); }
                 let _ = speler.set_resizable(false);
@@ -553,7 +559,7 @@ impl Desktop {
             }
             SPELER_POSITIE_VOLGORDE.store(volgorde, Ordering::SeqCst);
         }
-        if !SPELER_INGEBED.load(Ordering::SeqCst) { return StatusCode::NO_CONTENT.into_response(); }
+        if !SPELER_INGEBED.load(Ordering::SeqCst) || SPELER_VOLLEDIG.load(Ordering::SeqCst) { return StatusCode::NO_CONTENT.into_response(); }
         let Some(venster) = self.app.get_webview_window("youtube-popout") else {
             return StatusCode::NO_CONTENT.into_response();
         };
@@ -562,6 +568,7 @@ impl Desktop {
         if !zichtbaar {
             let speler = venster.clone();
             let _ = venster.run_on_main_thread(move || {
+                if SPELER_VOLLEDIG.load(Ordering::SeqCst) { return; }
                 if let Ok(pointer) = speler.ns_window() { unsafe { gskin_speler_verberg(pointer); } }
             });
             return StatusCode::NO_CONTENT.into_response();
@@ -579,6 +586,7 @@ impl Desktop {
         let doel = self.speler_doel_rect(pos.x, pos.y, pos.breedte, pos.hoogte);
         let speler = venster.clone();
         let _ = venster.run_on_main_thread(move || {
+            if SPELER_VOLLEDIG.load(Ordering::SeqCst) { return; }
             if let Some((px, py, pw, ph)) = doel {
                 let _ = speler.set_size(PhysicalSize::new(pw, ph));
                 let _ = speler.set_position(PhysicalPosition::new(px, py));
@@ -589,6 +597,82 @@ impl Desktop {
             if let Ok(pointer) = speler.ns_window() { unsafe { gskin_speler_toon(pointer); } }
         });
         StatusCode::NO_CONTENT.into_response()
+    }
+
+    async fn speler_volledig(&self, venster: tauri::WebviewWindow) -> Response {
+        let Some(main) = self.app.get_webview_window("main") else { return StatusCode::CONFLICT.into_response(); };
+        let speler = venster.clone();
+        let (zender, antwoord) = tokio::sync::oneshot::channel();
+        if venster.run_on_main_thread(move || {
+            let resultaat = (|| -> tauri::Result<()> {
+                let ingebed = SPELER_INGEBED.load(Ordering::SeqCst);
+                let volledig = SPELER_VOLLEDIG.load(Ordering::SeqCst);
+                let pointer = speler.ns_window()?;
+                let hoofd = main.ns_window()?;
+                if volledig {
+                    speler.set_simple_fullscreen(false)?;
+                    if ingebed {
+                        speler.set_resizable(false)?;
+                        speler.set_always_on_top(false)?;
+                        unsafe { gskin_speler_koppel(pointer, hoofd, true); }
+                        let dim = SPELER_GEDIMD.load(Ordering::SeqCst);
+                        let _ = speler.eval(format!("window.__gskinSpelerModus && window.__gskinSpelerModus('kaart');window.__gskinSpelerGedimd && window.__gskinSpelerGedimd({dim})"));
+                    } else {
+                        speler.set_always_on_top(true)?;
+                        unsafe { gskin_vergrendel_verhouding(pointer, 16.0, 9.0); }
+                    }
+                    let _ = speler.eval("window.__gskinVolledig && window.__gskinVolledig(false)");
+                    SPELER_VOLLEDIG.store(false, Ordering::SeqCst);
+                    if ingebed { let _ = main.set_focus(); let _ = main.eval("window.dispatchEvent(new Event('resize'))"); }
+                } else {
+                    if !ingebed { unsafe { gskin_bewaar_youtube_popout_frame(pointer); } }
+                    SPELER_VOLLEDIG.store(true, Ordering::SeqCst);
+                    unsafe { gskin_speler_koppel(pointer, hoofd, false); gskin_vergrendel_verhouding(pointer, 0.0, 0.0); }
+                    let openen = (|| -> tauri::Result<()> {
+                        speler.set_resizable(true)?;
+                        speler.set_always_on_top(false)?;
+                        speler.set_simple_fullscreen(true)?;
+                        speler.show()?;
+                        speler.set_focus()?;
+                        Ok(())
+                    })();
+                    if let Err(fout) = openen {
+                        let _ = speler.set_simple_fullscreen(false);
+                        SPELER_VOLLEDIG.store(false, Ordering::SeqCst);
+                        if ingebed {
+                            unsafe { gskin_speler_koppel(pointer, hoofd, true); }
+                            let _ = speler.set_resizable(false);
+                            let _ = main.eval("window.dispatchEvent(new Event('resize'))");
+                        } else {
+                            unsafe { gskin_vergrendel_verhouding(pointer, 16.0, 9.0); }
+                            let _ = speler.set_always_on_top(true);
+                        }
+                        return Err(fout);
+                    }
+                    let _ = speler.eval(r#"(()=>{
+                        if(!window.__gskinVolledig){
+                            let actief=false;
+                            const stop=()=>fetch('/native/youtube-popout/bediening',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({opdracht:'fullscreen'})}).catch(()=>{});
+                            window.addEventListener('keydown',e=>{if(actief&&e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();stop();}},true);
+                            document.addEventListener('click',e=>{if(actief&&e.target.closest?.('#sluit')){e.preventDefault();e.stopImmediatePropagation();stop();}},true);
+                            window.__gskinVolledig=(aan)=>{
+                                actief=aan;const kader=document.getElementById('kader');const sluit=document.getElementById('sluit');
+                                if(kader)kader.style.borderRadius=aan?'0':'';
+                                if(sluit){sluit.title=aan?'Volledig scherm verlaten':'Sluiten';sluit.setAttribute('aria-label',sluit.title);}
+                                if(aan)window.__gskinSpelerModus&&window.__gskinSpelerModus('popout');
+                            };
+                        }
+                        window.__gskinVolledig(true);
+                    })()"#);
+                }
+                Ok(())
+            })();
+            let _ = zender.send(resultaat);
+        }).is_err() { return StatusCode::SERVICE_UNAVAILABLE.into_response(); }
+        match antwoord.await {
+            Ok(Ok(())) => StatusCode::NO_CONTENT.into_response(),
+            _ => fout(StatusCode::CONFLICT, "Volledig scherm kon niet worden ingesteld."),
+        }
     }
 
     async fn youtube_popout(&self, request: Request) -> Response {
@@ -1450,7 +1534,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         (Method::GET,"/native/sam/status") => sam::status(),
         (Method::POST,"/native/sam/warmup") => {
             let Ok(Json(invoer)) = Json::<sam::Warmup>::from_request(request, &gskin).await else { return StatusCode::BAD_REQUEST.into_response(); };
-            sam::warmup(invoer)
+            tokio::task::spawn_blocking(move || sam::warmup(invoer)).await.unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
         }
         (Method::POST,"/native/sam/spraak") => {
             let Ok(Json(invoer)) = Json::<sam::Spraak>::from_request(request, &gskin).await else { return StatusCode::BAD_REQUEST.into_response(); };
@@ -1490,7 +1574,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 return StatusCode::BAD_REQUEST.into_response();
             };
             SPELER_GEDIMD.store(invoer.gedimd, Ordering::SeqCst);
-            if SPELER_INGEBED.load(Ordering::SeqCst) {
+            if SPELER_INGEBED.load(Ordering::SeqCst) && !SPELER_VOLLEDIG.load(Ordering::SeqCst) {
                 if let Some(venster) = gskin.app.get_webview_window("youtube-popout") {
                     let _ = venster.eval(format!("window.__gskinSpelerGedimd && window.__gskinSpelerGedimd({})", invoer.gedimd));
                 }
@@ -1567,8 +1651,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 return StatusCode::NO_CONTENT.into_response();
             }
             if opdracht == "fullscreen" {
-                let _ = venster.set_fullscreen(!venster.is_fullscreen().unwrap_or(false));
-                return StatusCode::NO_CONTENT.into_response();
+                return gskin.speler_volledig(venster).await;
             }
             let waarde = match opdracht {
                 "pauseVideo" | "playVideo" | "stopVideo" | "mute" | "unMute" => None,
@@ -1759,7 +1842,11 @@ fn main() {
         venster.with_webview(|webview| unsafe { gskin_installeer_beeld_in_beeld(webview.inner()); })?;
         Ok(())
     }).on_window_event(|window,event| {
-        if window.label() == "youtube-popout" && !SPELER_INGEBED.load(Ordering::SeqCst)
+        if window.label() == "youtube-popout" && SPELER_VOLLEDIG.load(Ordering::SeqCst) && matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+            let _ = window.set_simple_fullscreen(false);
+            SPELER_VOLLEDIG.store(false, Ordering::SeqCst);
+        }
+        if window.label() == "youtube-popout" && !SPELER_INGEBED.load(Ordering::SeqCst) && !SPELER_VOLLEDIG.load(Ordering::SeqCst)
             && matches!(event, tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) |
                 tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Focused(false))
         {
@@ -1783,11 +1870,13 @@ fn main() {
             if window.label() == "youtube-popout" && matches!(event, tauri::WindowEvent::Destroyed)
                 && SPELER_VERVANGEN.swap(false, Ordering::SeqCst)
             {
+                SPELER_VOLLEDIG.store(false, Ordering::SeqCst);
                 SPELER_INGEBED.store(false, Ordering::SeqCst);
                 return;
             }
             if let tauri::WindowEvent::Destroyed = event {
                 if window.label() == "youtube-popout" {
+                    SPELER_VOLLEDIG.store(false, Ordering::SeqCst);
                     SPELER_INGEBED.store(false, Ordering::SeqCst);
                     if let Some(main) = window.app_handle().get_webview_window("main") {
                         let voortgang = window.app_handle()
@@ -1810,7 +1899,7 @@ fn main() {
             return;
         }
         if let tauri::WindowEvent::Focused(focused) = event {
-            if SPELER_INGEBED.load(Ordering::SeqCst) {
+            if SPELER_INGEBED.load(Ordering::SeqCst) && !SPELER_VOLLEDIG.load(Ordering::SeqCst) {
                 if let Some(speler) = window.app_handle().get_webview_window("youtube-popout") {
                     if let Ok(pointer) = speler.ns_window() {
                         if *focused {
@@ -1830,7 +1919,7 @@ fn main() {
             api.prevent_close();
             sam::stop_alles();
             unsafe { gskin_briefing_spraak(2, std::ptr::null(), std::ptr::null()); }
-            if SPELER_INGEBED.load(Ordering::SeqCst) {
+            if SPELER_INGEBED.load(Ordering::SeqCst) && !SPELER_VOLLEDIG.load(Ordering::SeqCst) {
                 if let Some(speler) = window.app_handle().get_webview_window("youtube-popout") {
                     if let Ok(pointer) = speler.ns_window() { unsafe { gskin_speler_verberg(pointer); } }
                 }

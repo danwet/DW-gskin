@@ -4,13 +4,13 @@ import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { maakLijnbeweging, type Stemming } from "@/lib/briefing-lijnen";
 import { isSamSpraakBezig, leesSamStem, speelSam } from "@/lib/sam-stem";
-import { SAM_LEEG_STANDAARD } from "@/lib/sam-karakter";
+import { onthoudSamReactie, type SamContext } from "@/lib/sam-reactie";
 
 export const BriefingLijnenPlek = createContext<HTMLElement | null>(null);
 const automatischGeprobeerd = new Set<string>();
 
 export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, legeTekst, autoSleutel }: {
-  tekst: string; stemming: Stemming; desktop: boolean; onLezen: (tekst: string | null) => void; legeTekst?: () => string; autoSleutel?: string;
+  tekst: string; stemming: Stemming; desktop: boolean; onLezen: (tekst: string | null) => void; legeTekst?: (signaal: AbortSignal) => Promise<{ tekst: string; context: SamContext }>; autoSleutel?: string;
 }) {
   const plek = useContext(BriefingLijnenPlek);
   const [status, zetStatus] = useState<"rust" | "wacht" | "spreekt">("rust");
@@ -54,7 +54,7 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, legeTek
 
   const beschikbaar = !!tekst.trim();
   const actief = status !== "rust";
-  const bediening = () => {
+  const bediening = async () => {
     if (!desktop) return;
     if (sessie.current) {
       const vorige = sessie.current;
@@ -71,13 +71,18 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, legeTek
     zetMelding("Sam bereidt de spraak voor.");
     zetStatus("wacht");
     zetSpraakFout(false);
-    let stop = () => {};
+    const controller = new AbortController();
+    let stop = () => controller.abort();
     const poging = { stop: () => stop() };
     sessie.current = poging;
-    const gesprokenTekst = beschikbaar ? tekst : legeTekst?.().trim() || SAM_LEEG_STANDAARD;
+    const reactie = beschikbaar ? undefined : await legeTekst?.(controller.signal);
+    const gesprokenTekst = beschikbaar ? tekst : reactie?.tekst;
+    if (sessie.current !== poging || controller.signal.aborted) return;
+    if (!gesprokenTekst?.trim()) { sessie.current = null; zetStatus("rust"); zetMelding(""); return; }
     stop = speelSam(gesprokenTekst, leesSamStem().actief, (gebeurtenis, uitleg) => {
       if (sessie.current !== poging) return;
       if (gebeurtenis === "spreekt") {
+        onthoudSamReactie(gesprokenTekst, reactie?.context);
         zetStatus("spreekt");
         zetMelding("Sam spreekt.");
         return;

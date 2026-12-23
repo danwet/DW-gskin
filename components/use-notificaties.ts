@@ -71,7 +71,7 @@ export function useNotificaties(actief: boolean) {
     const fris = nieuw.filter((id) => !gezien.current?.has(id));
     if (fris.length === 0) return;
     for (const id of fris) gezien.current.add(id);
-    speelNieuweMailMelding();
+    speelNieuweMailMelding(items.filter(item => fris.includes(item.conversationId)));
   }, [items, stand.since]);
   const nieuw = stand.since
     ? items

@@ -8,7 +8,7 @@
 static NSString *videoID(WKFrameInfo *vak) {
     NSURL *url = vak.request.URL;
     if (vak.isMainFrame || ![url.scheme isEqualToString:@"https"] ||
-        ![url.host isEqualToString:@"www.youtube-nocookie.com"] || ![url.path hasPrefix:@"/embed/"]) return nil;
+        !([url.host isEqualToString:@"www.youtube.com"] || [url.host isEqualToString:@"www.youtube-nocookie.com"]) || ![url.path hasPrefix:@"/embed/"]) return nil;
     return [url.path substringFromIndex:7];
 }
 
@@ -27,7 +27,7 @@ void gskin_installeer_beeld_in_beeld(void *pointer) {
     WKContentWorld *wereld = WKContentWorld.defaultClientWorld;
     WKUserContentController *inhoud = webview.configuration.userContentController;
     [inhoud addScriptMessageHandler:bediening contentWorld:wereld name:@"gskinVideoSpeelt"];
-    NSString *script = @"if (location.origin === 'https://www.youtube-nocookie.com' && /^\\/embed\\/[\\w-]{11}$/.test(location.pathname)) {"
+    NSString *script = @"if ((location.origin === 'https://www.youtube.com' || location.origin === 'https://www.youtube-nocookie.com') && /^\\/embed\\/[\\w-]{11}$/.test(location.pathname)) {"
         "document.addEventListener('playing', event => { if (event.target instanceof HTMLVideoElement) "
         "window.webkit.messageHandlers.gskinVideoSpeelt.postMessage('playing'); }, true); }";
     [inhoud addUserScript:[[WKUserScript alloc] initWithSource:script injectionTime:WKUserScriptInjectionTimeAtDocumentStart

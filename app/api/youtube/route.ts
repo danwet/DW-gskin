@@ -6,9 +6,9 @@ import { decryptSecret, encryptSecret } from "@/lib/token-crypto";
 import { refreshGoogleAccessToken } from "@/lib/google-token";
 import { supabaseReadJson, supabaseWriteJson } from "@/lib/supabase/kv";
 import type { Artikel } from "@/lib/media";
-import { abonnementen, filterShorts, mediaVideos, recenteVideos, vulVideoDuren } from "@/lib/youtube";
+import { videoContextVoorIds, abonnementen, filterShorts, mediaVideos, recenteVideos, vulVideoDuren } from "@/lib/youtube";
 import { aanbevelingenVoorProfiel } from "@/lib/youtube-aanbevelingen";
-import { focusBronnen, focusKanaalIds, focusKanaalNamen, kijkZichtbaarheidsduurMs, leegProfiel, recenteFocus, schoonKijkprofiel, verdeel, type FocusStem, type Kijkmodus, type Kijkprofiel } from "@/lib/youtube-leren";
+import { ontdekteFocusKanalen, focusBronnen, focusKanaalIds, focusKanaalNamen, kijkZichtbaarheidsduurMs, leegProfiel, recenteFocus, schoonKijkprofiel, verdeel, type FocusStem, type Kijkmodus, type Kijkprofiel } from "@/lib/youtube-leren";
 
 const scope="https://www.googleapis.com/auth/youtube.readonly";
 const cookie="gskin_youtube_state";
@@ -137,7 +137,7 @@ export async function GET(req:Request) {
     if(!accessToken && !(videos && modus !== "focus")) return fout("Koppel YouTube opnieuw via Account.");
     // Video's ordenen op wat Daniel vaker afkijkt (kanalen en onderwerpen).
     const kijkdoc=videos ? await supabaseReadJson("dw_user_state","user_id","youtube-kijkgedrag:"+user.id) : {ok:false as const};
-    const kijkprofiel=videos && kijkdoc.ok && kijkdoc.value && typeof kijkdoc.value==="object"
+    let kijkprofiel=videos && kijkdoc.ok && kijkdoc.value && typeof kijkdoc.value==="object"
       ? schoonKijkprofiel(kijkdoc.value as Kijkprofiel) : leegProfiel;
     const nu = Date.now();
     // Bekeken video's blijven 12 uur zichtbaar in zowel de YouTube- als de
@@ -169,7 +169,16 @@ export async function GET(req:Request) {
     const stemdoc=videos && modus==="focus"
       ? await supabaseReadJson("dw_user_state","user_id","youtube-stemmen:"+user.id)
       : {ok:false as const};
-    const stemmen=stemdoc.ok ? leesStemmen(stemdoc.value) : {};
+    let stemmen=stemdoc.ok ? leesStemmen(stemdoc.value) : {};
+    if (videos && modus === "focus") {
+      // Zoek op de daadwerkelijke inhoud van recente kijkvoorbeelden en likes,
+      // ook als de titel zelf alleen een algemene uitspraak bevat.
+      const recent = (kijkprofiel.recent ?? []).filter(moment => !moment.voorlopig).slice(0,30);
+      const likes = Object.entries(stemmen).filter(([,stem]) => stem.stem === "like").reverse().slice(0,20);
+      const context = await videoContextVoorIds(accessToken,[...recent.map(m=>m.videoId),...likes.map(([id])=>id)]).catch(()=>new Map());
+      kijkprofiel = { ...kijkprofiel, recent: (kijkprofiel.recent ?? []).map(moment=>({ ...moment,...context.get(moment.videoId) })) };
+      stemmen = Object.fromEntries(Object.entries(stemmen).map(([id,stem])=>[id,{...stem,...context.get(id)}]));
+    }
     const bekeken = new Set(Object.keys(kijkprofiel.gekeken ?? {}));
     const resultaat=videos ? await (async () => {
       const kanaalIds = data.keuze.length ? data.keuze : (await haalAbonnementen(user.id,accessToken,fallbackKanalen)).map(kanaal => kanaal.id);
@@ -182,7 +191,9 @@ export async function GET(req:Request) {
       ]);
       let extraKanaalRuw: Artikel[] = [];
       if (modus === "focus") {
-        const extraKanaalIds = new Set(focusKanaalIds(kijkprofiel, stemmen, abonnementIds, 4));
+        const extraKanaalIds = new Set(focusKanaalIds(kijkprofiel, stemmen, abonnementIds, 2));
+        const alBekend = new Set([...abonnementIds,...extraKanaalIds]);
+        for (const id of ontdekteFocusKanalen(aanbevolenRuw,kijkprofiel,stemmen,alBekend,2)) extraKanaalIds.add(id);
         // Bestaande profielen hebben nog geen kanaalId bij likes/recents; haal
         // die uit de zoekresultaten van de sterkste gekeken kanalen.
         const kanaalIdUitZoek = new Map<string, string>();

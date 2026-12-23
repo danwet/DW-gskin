@@ -1,6 +1,6 @@
 "use client";
 
-import { leesVoiceEngine } from "./voice-engine";
+import { leesVoiceEngine, VOICE_ENGINE_GEWIJZIGD, type VoiceEngine } from "./voice-engine";
 
 export type SamStem = { expressie: number; cfg: number; temperatuur: number; pauze: number; seed: number; snelheid: number; herhalingsstraf: number; minP: number; topP: number };
 export const BASIS_STEM: SamStem = { expressie: .4, cfg: .3, temperatuur: .45, pauze: .45, seed: 54, snelheid: 1, herhalingsstraf: 1.2, minP: .05, topP: 1 };
@@ -76,8 +76,8 @@ export function bewaarSamStem(stem: SamStem, naam: string, herstelNaam?: string)
 // Bewaar WAV-spraak in het geheugen, ook wanneer de instellingenpagina
 // sluit. De Mac bewaart daarnaast de WAV-bestanden permanent in de Sam-map.
 const gesproken = new Map<string, ArrayBuffer>();
-function spraakSleutel(tekst: string, stem: SamStem) {
-  return JSON.stringify([leesVoiceEngine(), tekst, ...Object.keys(BASIS_STEM).map(k => stem[k as keyof SamStem])]);
+function spraakSleutel(tekst: string, stem: SamStem, engine: VoiceEngine) {
+  return JSON.stringify([engine, tekst, ...Object.keys(BASIS_STEM).map(k => stem[k as keyof SamStem])]);
 }
 
 export type SamStatus = "spreekt" | "klaar" | "fout";
@@ -88,6 +88,7 @@ export function isSamSpraakBezig(): boolean {
 }
 
 export function speelSam(tekst: string, stem: SamStem, meld: (status: SamStatus, uitleg?: string) => void, _isVoorbeeld = false, verversVoorbeeld = false): () => void {
+  const engine = leesVoiceEngine();
   const id = crypto.randomUUID();
   const controller = new AbortController();
   let timer: number | undefined;
@@ -97,6 +98,7 @@ export function speelSam(tekst: string, stem: SamStem, meld: (status: SamStatus,
     if (afgesloten) return;
     afgesloten = true;
     clearTimeout(timer);
+    window.removeEventListener(VOICE_ENGINE_GEWIJZIGD, engineGewijzigd);
     actieveSpraak = Math.max(0, actieveSpraak - 1);
   };
   const stop = () => {
@@ -104,6 +106,10 @@ export function speelSam(tekst: string, stem: SamStem, meld: (status: SamStatus,
     controller.abort();
     void fetch("/native/sam/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }), keepalive: true }).catch(() => {});
   };
+  const engineGewijzigd = () => {
+    if (leesVoiceEngine() !== engine) { stop(); meld("klaar"); }
+  };
+  window.addEventListener(VOICE_ENGINE_GEWIJZIGD, engineGewijzigd);
   const fout = (error: unknown) => {
     if (controller.signal.aborted) return;
     stop(); meld("fout", error instanceof Error ? error.message : "Sam kon geen spraak afspelen.");
@@ -120,12 +126,13 @@ export function speelSam(tekst: string, stem: SamStem, meld: (status: SamStatus,
     } catch (error) { fout(error); }
   };
   async function speel() {
-    const sleutel = spraakSleutel(tekst, stem);
+    const sleutel = spraakSleutel(tekst, stem, engine);
     let buffer = !verversVoorbeeld ? gesproken.get(sleutel) : undefined;
     if (!buffer) {
       const antwoord = await fetch("/native/sam/spraak", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, tekst, stem, engine: leesVoiceEngine(), prioriteit: "live" }), signal: controller.signal });
+        body: JSON.stringify({ id, tekst, stem, engine, prioriteit: "live" }), signal: controller.signal });
       if (!antwoord.ok) throw new Error((await antwoord.json().catch(() => null))?.error ?? "Sam kon geen spraak genereren.");
+      if (antwoord.headers.get("x-gskin-engine") !== engine) throw new Error("De audio komt niet overeen met de gekozen spraakengine.");
       buffer = await antwoord.arrayBuffer();
       controller.signal.throwIfAborted();
       gesproken.set(sleutel, buffer);

@@ -2,13 +2,16 @@ import "server-only";
 
 import type { InboundMessage, ShipmentInfo } from "./types";
 
-const CARRIERS = /(?:postnl|dhl|dpd|ups|fedex|gls|bpost|postnord|royal mail|usps|evri|hermes|chronopost|colis)/i;
+const CARRIERS = /\b(?:postnl|dhl|dpd|fedex|gls|bpost|postnord|royal mail|usps|evri|hermes|chronopost|colis)\b/i;
+/** "ups" in gewone tekst ("sign ups") is geen vervoerder; UPS schrijft zichzelf in capitals. */
+const CARRIER_UPS = /\bUPS\b/;
 /** Een nieuwsbrief is geen zending, ook niet als er "onderweg" in staat. */
 const NEWSLETTER = /unsubscribe|uitschrijven|afmelden|nieuwsbrief|newsletter|mailpoet|voorkeuren|preferences|list-unsubscribe/i;
 /** Een pakketwoord alleen zegt weinig; het moet met een bezorgstatus samengaan. */
 const PARCEL_WORD = /\b(?:pakket|parcel|zending|shipment|track & trace|tracktrace)\b/i;
 const TRACKING_NUMBER = /\b(?:3S[A-Z0-9]{10,}|JJD[0-9]{10,}|1Z[A-Z0-9]{10,}|[A-Z]{2}\d{9}[A-Z]{2})\b/;
 const TRACKING_WORD = /\btrack(?:ing)?(?:nummer|code)?\b|\btrack & trace\b|\bbarcode\b/i;
+const TRACKING_SPECIFIC = /\btrack(?:ing)?(?:nummer|code)\b|\btrack & trace\b|\bbarcode\b/i;
 const DELIVERY_PHRASE =
   /(?:(?:je|jouw|uw|de)\s+(?:pakket|bestelling|zending|order)\s+(?:is|wordt|was)?[^\n]{0,40}?(?:onderweg|verzonden|verstuurd|bezorgd|geleverd|afgeleverd|aangekomen))|(?:(?:order|bestelling)\s+(?:is\s+|wordt\s+)?(?:verzonden|verstuurd|shipped|dispatched))|(?:out for delivery|in transit|afgeleverd op|bezorgd op|geleverd op|delivered on|shipped on)/i;
 const ORDER_CONFIRMED =
@@ -21,17 +24,19 @@ export function zonderUrls(text: string): string {
 
 export function isShipmentRelated(message: InboundMessage): boolean {
   const text = zonderUrls(`${message.subject ?? ""}\n${message.snippet ?? ""}\n${message.body ?? ""}`);
-  const carrier = CARRIERS.test(text);
-  const tracking = TRACKING_NUMBER.test(text) || TRACKING_WORD.test(text);
+  const carrier = CARRIERS.test(text) || CARRIER_UPS.test(text);
+  const trackingNumber = TRACKING_NUMBER.test(text);
+  const trackingWord = TRACKING_WORD.test(text);
+  const trackingSpecific = TRACKING_SPECIFIC.test(text);
   const parcel = PARCEL_WORD.test(text);
   const delivery = DELIVERY_PHRASE.test(text);
   // Een nieuwsbrief is nooit een zending, tenzij er echt een vervoerder of
-  // trackingnummer in staat.
-  if (NEWSLETTER.test(text) && !carrier && !tracking) return false;
+  // trackingnummer/bezorging in staat.
+  const sterk = trackingNumber || trackingSpecific || delivery || (carrier && parcel);
+  if (NEWSLETTER.test(text) && !sterk) return false;
   // Losse woorden ("onderweg", "bestelling", een bedrag) zijn geen bewijs: er
   // moet een vervoerder, een trackingnummer of een echte bezorgstatus staan.
-  if (tracking || delivery) return true;
-  if (carrier && parcel) return true;
+  if (sterk || (trackingWord && (parcel || carrier))) return true;
   return ORDER_CONFIRMED.test(text) && !NEWSLETTER.test(text);
 }
 
@@ -76,7 +81,7 @@ function statusOf(text: string): string {
 }
 
 function carrier(text: string): string {
-  const match = text.match(CARRIERS);
+  const match = text.match(CARRIERS) ?? text.match(CARRIER_UPS);
   return match ? match[0].replace(/^./, (c) => c.toUpperCase()) : "";
 }
 

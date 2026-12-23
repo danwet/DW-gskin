@@ -17,6 +17,7 @@ import {
 import { loadAgentConfig } from "@/lib/agent/config";
 import { gmailConfigured, resolveMailSource } from "@/lib/agent/mail-source";
 import { healInvoiceDueDates, herstelZuivereIncassos } from "@/lib/agent/invoice-heal";
+import { herstelValseZendingen } from "@/lib/agent/shipment-heal";
 import { herstelDienstwaarschuwingen } from "@/lib/agent/kwaliteit";
 import { herstelTermijnDeadlines } from "@/lib/agent/deadline-heal";
 import { judgeSavedConversation } from "@/lib/agent/saved-verdict";
@@ -110,7 +111,8 @@ export async function GET() {
       // Eerst de bewaarde feiten erover heen: een eerdere beoordeling mag nooit
       // een bedrag of korte titel uit beeld laten verdwijnen.
       const metBewaard = raw.map((item) => metFeiten(item, stateDoc.mailFacts?.[item.conversationId]));
-      const items = await herstelZuivereIncassos(user.id, await healInvoiceDueDates(user.id, metBewaard));
+      let items = await herstelZuivereIncassos(user.id, await healInvoiceDueDates(user.id, metBewaard));
+      items = await herstelValseZendingen(user.id, items).catch(() => items);
       // Een postbus als afzender ("Solliciteren") wordt het bedrijf uit de
       // onderwerpregel of handtekening, zonder op een sync te wachten.
       await herstelGeneriekeAfzenders(user.id, items).catch(() => undefined);

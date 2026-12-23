@@ -71,7 +71,7 @@ export function YouTubeAccount(){
   </section>;
 }
 
-type PiP={requestWindow:(opt:{width:number;height:number})=>Promise<Window>};
+type PiP={requestWindow:(opt:{width:number;height:number;disallowReturnToOpener?:boolean})=>Promise<Window>};
 
 // Onthoud hoe ver je in een video zat, zodat je bij terugkomen verdergaat.
 const VOORTGANG="gskin2-yt-voortgang";
@@ -190,7 +190,7 @@ export function Video({id,titel,kanaal="",kanaalId="",datum,duur:duurVooraf,bewa
   const zichtPositieVeilig=zichtDuur>0
     ? Math.max(0,Math.min(zichtPositie,zichtDuur))
     : Math.max(0,zichtPositie);
-  const oorsprong="https://www.youtube-nocookie.com";
+  const oorsprong="https://www.youtube.com";
   // Geen YouTube-chroom: eigen bediening, dus ook geen titel/logo/overlays.
   const bron=oorsprong+"/embed/"+id+"?playsinline=1&enablejsapi=1&controls=0&modestbranding=1&rel=0&showinfo=0&iv_load_policy=3&disablekb=1&fs=0&origin="+encodeURIComponent(window.location.origin);
   const apiGezien=useRef(false);
@@ -407,16 +407,23 @@ export function Video({id,titel,kanaal="",kanaalId="",datum,duur:duurVooraf,bewa
       return;
     }
     try {
-      // De pop-out leert zelf verder; stop de teller hier zodat de tijd in het
-      // pop-outvenster niet dubbel bij deze tegel wordt opgeteld.
+      const windows = /Windows/i.test(navigator.userAgent);
+      const pip=(window as Window & {documentPictureInPicture?:PiP}).documentPictureInPicture;
+      // Op Windows uitsluitend het browser-eigen PiP-venster. Een gewone
+      // popup heeft altijd een door de browser beheerde titelbalk.
+      if (windows && !pip?.requestWindow) {
+        if (!automatisch) meld("Beeld-in-beeld is niet beschikbaar in deze browser. Gebruik Chrome of Edge.");
+        return;
+      }
+      const venster=pip?await pip.requestWindow({width:480,height:270,...(windows?{disallowReturnToOpener:true}:{})}):window.open("","_blank","popup,width=560,height=315");
+      if(!venster) throw Error();
+      // Pas na het openen de kijkteller overdragen. Bij een geweigerde
+      // PiP-aanvraag blijft de bestaande speler gewoon in de kaart spelen.
       meldKijk(false,true);
       zetYoutubeLive({id,titel,kanaal,positie:tijd.current,duur:duurRef.current>0?duurRef.current:undefined});
       stoptSegment();
-      const pip=(window as Window & {documentPictureInPicture?:PiP}).documentPictureInPicture;
-      const venster=pip?await pip.requestWindow({width:480,height:270}):window.open("","_blank","popup,width=560,height=315");
-      if(!venster) throw Error();
       const doc=venster.document;
-      doc.title=titel;
+      doc.title=windows?"":titel;
       doc.body.style.cssText="margin:0;background:#000";
       const frame=doc.createElement("iframe");
       frame.title=titel;
@@ -435,7 +442,7 @@ export function Video({id,titel,kanaal="",kanaalId="",datum,duur:duurVooraf,bewa
       startVideo(false);
       zetExtern(true);
       venster.addEventListener("pagehide",()=>zetExtern(false),{once:true});
-    } catch {meld("Sta pop-ups toe of gebruik beeld-in-beeld in de videospeler.")}
+    } catch {if (!automatisch) meld(/Windows/i.test(navigator.userAgent) ? "Beeld-in-beeld kon niet worden geopend. Controleer of je browser dit toestaat." : "Sta pop-ups toe of gebruik beeld-in-beeld in de videospeler.")}
   }
   // Bij het wisselen van tabblad (bijv. naar Nieuws) blijft de video spelen
   // in de pop-out, in plaats van te stoppen doordat de tegel unmount.
@@ -625,6 +632,7 @@ export function Video({id,titel,kanaal="",kanaalId="",datum,duur:duurVooraf,bewa
         if (isMacPopout(id)) zetMacPopout(null);
         wisMacExtern(id);
         wisAfspelendeVideo(id);
+        volledigNaStart.current = false;
         meld("De video kon niet worden gestart.");
       });
       return;
@@ -643,7 +651,7 @@ export function Video({id,titel,kanaal="",kanaalId="",datum,duur:duurVooraf,bewa
   const bedienPopout=(opdracht:string,waarde?:number)=>{
     if(macApp){
       void fetch("/native/youtube-popout/bediening",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({opdracht,...(waarde!==undefined?{waarde}:{})})}).catch(()=>undefined);
+        body:JSON.stringify({opdracht,...(waarde!==undefined?{waarde}:{})})}).then(antwoord=>{if(!antwoord.ok && opdracht==="fullscreen") meld("Volledig scherm kon niet worden ingesteld.");}).catch(()=>{if(opdracht==="fullscreen") meld("Volledig scherm kon niet worden ingesteld.");});
       return;
     }
     bedienLosVenster(id,opdracht,waarde);
@@ -682,10 +690,22 @@ export function Video({id,titel,kanaal="",kanaalId="",datum,duur:duurVooraf,bewa
     if (extern) { bedienPopout(volgende?"mute":"unMute"); return; }
     if (volgende) stuur("mute"); else stuur("unMute");
   };
+  const volledigNaStart = useRef(false);
+  useEffect(() => {
+    if (!macApp || !gestart || !volledigNaStart.current || videoStatus.id !== id || !videoStatus.speelt) return;
+    volledigNaStart.current = false;
+    bedienPopout("fullscreen");
+  }, [macApp, gestart, videoStatus.id, videoStatus.speelt, id]);
   const volledigScherm = () => {
-    if (macApp) { if (gestartRef.current || externRef.current) bedienPopout("fullscreen"); return; }
+    if (macApp) {
+      if (gestartRef.current || externRef.current) bedienPopout("fullscreen");
+      else { volledigNaStart.current = true; begin(); }
+      return;
+    }
     if (extern) { bedienPopout("fullscreen"); return; }
-    spelerDoos.current?.requestFullscreen?.();
+    const doel = spelerDoos.current as (HTMLDivElement & { webkitRequestFullscreen?: () => void }) | null;
+    if (doel?.requestFullscreen) void doel.requestFullscreen().catch(() => meld("Volledig scherm kon niet worden ingesteld."));
+    else doel?.webkitRequestFullscreen?.();
   };
   const popoutKnop = () => {
     if (extern) { bedienPopout("focus"); return; }
