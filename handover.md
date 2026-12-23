@@ -2,6 +2,10 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 23 december — push `fb8ca6e`
+
+- Op verzoek van Daniel na de build gecommit en gepusht: `fb8ca6e` "Fix datumlabels onder tijdlijnstippen" naar `origin/main`; `git pull --rebase` was up to date. Bevat de datumlabel-fix, de werkafspraak en de Mac-build van 12:24.
+
 ## 23 december — Mac-build 12:24 (datumlabels op de tijdlijn weer zichtbaar)
 
 - `npm run desktop:build` geslaagd: `/Applications/Gskin.app` is van 23 december 12:24, 24,61 MiB; `codesign --verify --strict` OK. Bevat de vaste 30px-onderruimte (plus 18px per extra datumregel) in het tijdlijnvenster.
@@ -407,7 +411,7 @@
 
 ## Status nu
 
-- Laatste push: `4e6ffe8` (23 dec, "Verkort acties en afzendernamen; plaats nieuwe post-its hoger").
+- Laatste push: `fb8ca6e` (23 dec, "Fix datumlabels onder tijdlijnstippen").
 - Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,61 MiB, 23 dec 12:24; geldig getekend); bevat de tijdlijndatum-fix.
 - Dev-server: momenteel niet actief (poort 3000 reageert niet). Op 23 dec alleen tijdelijk gestart om de Gmail-previewroute lokaal te controleren en daarna weer gestopt. Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
