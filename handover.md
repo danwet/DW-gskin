@@ -2,6 +2,11 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 23 december — push `997a043`
+
+- Op verzoek van Daniel na de build gecommit en gepusht: `997a043` "Herstel ICS-rekeningoverzicht, incasso- en waarschuwingsregels en Hue-glas" naar `origin/main`; `git pull --rebase` was up to date.
+- Bevat het ICS-herstel, de aangescherpte incasso-/waarschuwingsregels, de openstaande Hue-glaswijzigingen en de Mac-build van 11:01.
+
 ## 23 december — Mac-build 11:01 (ICS-herstel, regel-fixes en Hue)
 
 - `npm run desktop:build` geslaagd: `/Applications/Gskin.app` is van 23 december 11:01, 24,61 MiB; `codesign --verify --strict` OK. Bevat het herstel van de ICS-kaart, de aangescherpte incasso-/waarschuwingsregels en de openstaande Hue-glaswijzigingen.
@@ -331,7 +336,7 @@
 
 ## Status nu
 
-- Laatste push: `4c6eddd` (23 dec, "Corrigeer Mercedes-factuur, PDF-bijlagepreview en Hue-raamhelderheid").
+- Laatste push: `997a043` (23 dec, "Herstel ICS-rekeningoverzicht, incasso- en waarschuwingsregels en Hue-glas").
 - Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,61 MiB, 23 dec 11:01; geldig getekend); bevat het ICS-herstel, de incasso-/waarschuwingsfixes en de Hue-glaswijzigingen.
 - Dev-server: momenteel niet actief (poort 3000 reageert niet). Op 23 dec alleen tijdelijk gestart om de Gmail-previewroute lokaal te controleren en daarna weer gestopt. Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
