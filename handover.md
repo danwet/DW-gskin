@@ -2,6 +2,14 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 23 december — Mac-build en publieke fontkeuze (09:26)
+
+- Mac-build geslaagd en geïnstalleerd in `/Applications/Gskin.app`; signature gecontroleerd. Dezelfde fontselectie is nu ook beschikbaar in de webversie.
+
+## 23 december — The Californication ook op web
+
+- Daniel bevestigde expliciet dat het aangeleverde font openbaar verspreid mag worden via GitHub/Vercel. Daarom staat de `@font-face` weer in de gedeelde stylesheet en is de keuze ook beschikbaar op web. Het originele TTF-bestand en de meegeleverde licentieverklaring worden meegecommit. De overige wijzigingen waren inmiddels gepusht in `8959b22`.
+
 ## 23 december — Definitieve Mac-build (09:24)
 
 - Mac-build geslaagd en geïnstalleerd in `/Applications/Gskin.app`; de persoonlijke fontasset zit in de bundel en blijft lokaal. De publieke repository krijgt de overige wijzigingen en de desktopfontconfiguratie.

@@ -10,12 +10,3 @@
 :fullscreen .mac-sleepzone {
   display: none;
 }
-
-
-@font-face {
-  font-family: "The Californication";
-  src: url("/fonts/The_Californication.ttf") format("truetype");
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
