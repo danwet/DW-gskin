@@ -2,6 +2,10 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 23 december — push `3f9f0f6`
+
+- Op verzoek van Daniel na de build gecommit en gepusht: `3f9f0f6` "Zet tijdlijn-CSS van gisteren terug" naar `origin/main`; `git pull --rebase` was up to date. Bevat de teruggedraaide 30px-oplossing, de tijdlijn-CSS van gisteren (`overflow-x:auto; overflow-y:hidden`), de gecorrigeerde werkafspraak en de Mac-build van 12:38.
+
 ## 23 december — Mac-build 12:38 (terugdraaiing 30px-oplossing)
 
 - `npm run desktop:build` geslaagd: `/Applications/Gskin.app` is van 23 december 12:38, 24,61 MiB; `codesign --verify --strict` OK. Vervangt de 12:24-build: de eigen 30px-onderruimte is eruit, de tijdlijn-CSS staat weer als gisteren (`overflow-x:auto; overflow-y:hidden`).
@@ -423,7 +427,7 @@
 
 ## Status nu
 
-- Laatste push: `fb8ca6e` (23 dec, "Fix datumlabels onder tijdlijnstippen").
+- Laatste push: `3f9f0f6` (23 dec, "Zet tijdlijn-CSS van gisteren terug").
 - Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,61 MiB, 23 dec 12:38; geldig getekend); bevat de teruggedraaide 30px-oplossing met de tijdlijn-CSS van gisteren.
 - Dev-server: momenteel niet actief (poort 3000 reageert niet). Op 23 dec alleen tijdelijk gestart om de Gmail-previewroute lokaal te controleren en daarna weer gestopt. Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
