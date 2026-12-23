@@ -76,6 +76,8 @@ export const STANDAARD_WERKAFSPRAKEN = `# Werkafspraken
 - Een betaalbevestiging bij een openstaande factuur vraagt om controle of de bevestiging bij die factuur hoort. Een mislukte betaling/incasso is altijd een aandachtspunt: "Controleer de mislukte betaling".
 - Een openstaande factuur, aanmaning of betalingsherinnering (zoals "nog geen betaling ontvangen") is nooit een betaalbevestiging: payment blijft leeg.
 - Automatische incasso: een aankondiging of machtiging is waiting/"Incasso"/Mag, geen deadline. Een factuur met factuurgegevens die via automatische incasso wordt betaald blijft een factuur; een expliciete "je hoeft niets te doen"-afschrijvingsmelding is altijd een incasso (zie Facturen).
+- Een voorwaardelijke zin over je betaalwijze ("Betaalt u uw rekening per automatische incasso, dan hoeft u niets te doen") kondigt geen incasso aan. Alleen een onvoorwaardelijke mededeling dat het bedrag automatisch wordt afgeschreven telt als incasso.
+- Een maandelijkse creditcardrekening die je in het portaal kunt bekijken en betalen ("Uw rekeningoverzicht staat klaar") is action_needed: nextAction "Bekijk creditcardrekening", category invoice, invoice.paymentStatus unknown. Noem dit geen "saldo laag"-waarschuwing. "Openstaande saldo … vindt u op [site]" is geen bewijs dat je saldo leeg is.
 
 ## Aankopen, bestellingen en bezorging
 - purchase is alleen voor een transactie die al gebeurd is: receipt, orderbevestiging, betaalbevestiging, of een trial/abonnement dat echt gestart is. Noem het product en wanneer een trial/abonnement eindigt.
@@ -203,7 +205,7 @@ export const STANDAARD_WERKAFSPRAKEN = `# Werkafspraken
 - Poster-URL's voor video's worden via X's publieke tweet-result-endpoint aangevuld als Socialit ze niet meelevert; dit kost geen Socialit-calls.
 
 ## Weergave en dashboard
-- Hue-straat: buitenlampen en omgevingslichten zijn overdag uit; ongelichte ramen zijn donkerder. De visuele Hue-helderheid reageert sterk bij lage dimmerstanden (25% geeft circa 79% van de maximale lichtsterkte met versterkte raammaskers, ook overdag); de echte Hue-dimmerwaarde blijft gelijk.
+- Hue-straat: buitenlampen en omgevingslichten zijn overdag uit; ongelichte ramen zijn donker zoals bij de tweede woning, scherp binnen de glasvlakken; kozijnen en balkons behouden hun kleur en overdag is er geen kunstlichtschijnsel op het trottoir. De visuele Hue-helderheid reageert sterk bij lage dimmerstanden (30% geeft circa 60% van de maximale lichtsterkte met versterkte raammaskers, ook overdag); de echte Hue-dimmerwaarde blijft gelijk.
 - Sam spreekt via het lokaal geïnstalleerde Chatterbox-model uitsluitend in de Mac-app. De gebruiker kiest de stemparameters in Instellingen → Assistent, activeert ze met Opslaan en kan de tien laatst opgeslagen varianten met een unieke naam terugzetten. Het lijnenspel op web is decoratief.
 - Focus studio: bij een bevestigd leeg Even doen-canvas verschijnt de illustratie ‘Je bent helemaal bij.’; de aanwezigheid van toekomstige tijdlijnacties, agenda, taken, declaraties of Backlog beïnvloedt deze toestand niet.
 - E-mailweergave: juridische voetregels en algemene footerblokken onderaan e-mails (disclaimer, aansprakelijkheid, algemene voorwaarden, WWFT, Engelse confidentiality/liability-teksten, help-/contactblokken, servicebericht, phishingwaarschuwing, social links, afmeld-/voorkeurenblokken en bedrijfs-/KvK-gegevens) worden uit de leesweergave gefilterd; de mail en ondertekening blijven staan. De AI herkent de grens tussen bericht en standaardfooter via footerStart en de leesweergave snijdt daar af.

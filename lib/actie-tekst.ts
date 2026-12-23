@@ -10,7 +10,8 @@ const GEEN_ACTIE = /^\s*(geen actie|no action|niets te doen|niets|none)\s*[.!]?\
 const DIENSTWAARSCHUWING_BRON = [
   String.raw`(?:account|credit|api|prepaid|wallet|usage)?\s*balance\b[^.!?\n]{0,140}\b(?:low|below|empty|zero|insufficient|depleted|negative|0(?:[.,]\d{2})?)\b`,
   String.raw`\bbelow\s+(?:the\s+)?(?:alert|warning|minimum|low[- ]balance)\s+threshold\b`,
-  String.raw`\b(?:saldo|tegoed|krediet)\b[^.!?\n]{0,120}\b(?:laag|leeg|onvoldoende|negatief|bijna op|op)\b`,
+  String.raw`\b(?:saldo|tegoed|krediet)\b[^.!?\n]{0,120}\b(?:laag|leeg|onvoldoende|negatief|bijna\s+op)\b`,
+  String.raw`\b(?:saldo|tegoed|krediet)\s+(?:is\s+|was\s+|raakt\s+|wordt\s+)?(?:bijna\s+)?op\b`,
   String.raw`\b(?:service|services|api|access|account|toegang|dienst|werk)\b[^.!?\n]{0,120}\b(?:stop(?:s|ped|ping)?|paused|suspended|interrupted|unavailable|onderbroken|stopt|gepauzeerd|opgeschort)\b`,
   String.raw`\b(?:exceeded|overschreden)\b[^.!?\n]{0,50}\b(?:limit|limiet|quota)\b`,
   String.raw`\b(?:will|wordt)\b[^.!?\n]{0,50}\b(?:paused|gepauzeerd|suspended|opgeschort)\b`,

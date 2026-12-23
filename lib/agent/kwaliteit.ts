@@ -6,6 +6,10 @@ import type { MailAssessment } from "./types";
 
 /** Een concrete dienst-/tegoedwaarschuwing hoort altijd urgent in beeld. */
 export function dienstwaarschuwingPatch(item: MailAssessment, extraTekst = ""): Partial<MailAssessment> | null {
+  // Een incasso-kaart hoort in de incassoflow. Dit patchen naar
+  // action_needed/Waarschuwing liet incasso staan en maakte hem daardoor
+  // onvindbaar in zowel de acties als de incassolijst.
+  if (item.incasso) return null;
   if (item.archivedAt || item.handledByUser || item.handledAt || item.savedAt || item.focusCorrectie) return null;
   const tekst = [
     item.subject,

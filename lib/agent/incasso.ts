@@ -44,12 +44,27 @@ export function isFactuurmail(tekst: string): boolean {
  */
 export function meldtIncasso(tekst: string): boolean {
   if (!tekst) return false;
-  const actueel = tekst.slice(0, 3000);
+  const actueel = zonderVoorwaardelijkeIncassoZinnen(tekst.slice(0, 3000));
   if (/(?:mislukt|geweigerd|gestorneerd|afgewezen|niet gelukt)/i.test(actueel)) return false;
   return INCASSO_SIGNALEN.test(actueel);
 }
 
 const INCASSO_SIGNALEN = /(?:automatisch|automatische)?\s*ge[ïi]ncasseerd|automatische incasso|sepa[- ]?incasso|\bautomatisch\s+afgeschreven\b|(?:wordt|worden|is|zijn|schrijven|schrijft|schrijf|halen|haalt|nemen|neemt)[^.!?]{0,100}?\bautomatisch\s+af(?:geschreven)?\b|\bautomatische\s+afschrijving\b|(?:ge[ïi]ncasseerd|incasso).{0,40}(?:rond|op)\s+\d/i;
+
+/**
+ * "Betaalt u uw rekening per automatische incasso, dan hoeft u niets te doen"
+ * beschrijft een betaalwijze, niet dat déze mail een incasso aankondigt. Haal
+ * zulke voorwaardelijke zinnen weg voordat we op incassosignalen toetsen.
+ */
+function zonderVoorwaardelijkeIncassoZinnen(tekst: string): string {
+  return tekst
+    .split(/(?<=[.!?])\s+|\n+/)
+    .filter((zin) => !(
+      INCASSO_SIGNALEN.test(zin) &&
+      /\b(?:als|indien|wanneer|mocht|if|when)\b|\bbetaalt\s+(?:u|je|jij)\b|\bbetaal\s+(?:je|jij)\b|\?\s*$/i.test(zin)
+    ))
+    .join(" ");
+}
 
 /**
  * Zoekt een incasso door de hele tekst, inclusief de tekst van PDF-bijlagen
@@ -59,8 +74,9 @@ const INCASSO_SIGNALEN = /(?:automatisch|automatische)?\s*ge[ïi]ncasseerd|autom
  */
 export function meldtIncassoRuim(tekst: string): boolean {
   if (!tekst) return false;
-  if (/(?:mislukt|geweigerd|gestorneerd|afgewezen|niet gelukt)/i.test(tekst.slice(0, 3000))) return false;
-  return INCASSO_SIGNALEN.test(tekst) || /(?:periodieke\s+)?incasso[- ]?opdracht/i.test(tekst);
+  const schoon = zonderVoorwaardelijkeIncassoZinnen(tekst);
+  if (/(?:mislukt|geweigerd|gestorneerd|afgewezen|niet gelukt)/i.test(schoon.slice(0, 3000))) return false;
+  return INCASSO_SIGNALEN.test(schoon) || /(?:periodieke\s+)?incasso[- ]?opdracht/i.test(schoon);
 }
 
 /**
@@ -71,7 +87,7 @@ export function meldtIncassoRuim(tekst: string): boolean {
  */
 export function isOnvoorwaardelijkeIncasso(tekst: string): boolean {
   if (!tekst) return false;
-  const actueel = tekst.slice(0, 3000);
+  const actueel = zonderVoorwaardelijkeIncassoZinnen(tekst.slice(0, 3000));
   if (/(?:mislukt|geweigerd|gestorneerd|afgewezen|niet gelukt)/i.test(actueel)) return false;
   return /\b(?:je|u)\s+hoeft\s+niets\s+te\s+doen\b|\bniets\s+te\s+doen\b/i.test(actueel) && meldtIncasso(actueel);
 }

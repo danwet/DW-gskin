@@ -2,6 +2,27 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 23 december — Mac-build 11:01 (ICS-herstel, regel-fixes en Hue)
+
+- `npm run desktop:build` geslaagd: `/Applications/Gskin.app` is van 23 december 11:01, 24,61 MiB; `codesign --verify --strict` OK. Bevat het herstel van de ICS-kaart, de aangescherpte incasso-/waarschuwingsregels en de openstaande Hue-glaswijzigingen.
+- Het draaiende proces (PID 70236, gestart 10:36) is nog de vorige build; Gskin volledig afsluiten en heropenen om deze build te laden. Nog niet gepusht.
+
+## 23 december — ICS-rekeningoverzicht hersteld (verdwaald tussen incasso en waarschuwing)
+
+- De mail `1a2a232c996e0b6c` van International Card Services ("Uw rekeningoverzicht bekijken en betalen") was niet verwijderd of gearchiveerd, maar kwam in geen enkele lijst: aandachtspunten sloegen `incasso: true` over, `overigeMailgroepen` sloeg incassomeldingen over, `recenteIncassos` vereiste een incassodatum (die er niet was) en Nieuws toont alleen nieuwsbrieven terwijl de categorie `admin` was.
+- Twee regels maakten de tegenstrijdige staat: de voorwaardelijke zin "Betaalt u uw rekening per automatische incasso, dan hoeft u uiteraard niets te doen" zette `meldtIncasso`/`isOnvoorwaardelijkeIncasso` aan, en "het openstaande saldo … vindt u op icscards.nl" matchte de waarschuwingsregel (`saldo … op`) → "Saldo laag, top-up nodig" / "Dienst stopt zonder top-up". `herstelZuivereIncassos` zette de kaart op waiting/Incasso; `herstelDienstwaarschuwingen` zette daar bovenop action_needed/Waarschuwing/Impact en liet `incasso: true` staan.
+- Aangepast: `zonderVoorwaardelijkeIncassoZinnen` in `lib/agent/incasso.ts` verwijdert voorwaardelijke/zinsvragen over automatische incasso vóór `meldtIncasso`, `meldtIncassoRuim` en `isOnvoorwaardelijkeIncasso`; de losse `saldo … op`-optie in `lib/actie-tekst.ts` is vervangen door een echte "saldo is (bijna) op"-formule; `dienstwaarschuwingPatch` in `lib/agent/kwaliteit.ts` slaat incassokaarten over. Werkafspraken bijgewerkt.
+- De kaart is via `herstelAssessment` hersteld: `classification action_needed`, `tier mag`, `category invoice`, `nextAction "Bekijk creditcardrekening"`, `priorityReason "Rekeningoverzicht staat klaar"`, `invoice.paymentStatus unknown`, `paymentAdvice "Bekijk het overzicht in Mijn ICS en betaal op tijd."`; `incasso`, `incassoDate`, eerdere waarschuwing/impact en `preparedAction` zijn weg. Geen deadline: de mail noemt alleen 21 dagen vanaf de datum op het rekeningoverzicht en die datum staat niet in de mail. `updatedAt` 2026-12-23T09:59:37.933Z.
+- Gecontroleerd: de echte ICS-tekst geeft na de fixes `false` voor `isDringendeDienstwaarschuwing`, `meldtIncasso` en `isOnvoorwaardelijkeIncasso`, terwijl echte incassozinnen en "saldo is bijna op" positief blijven; `readAssessments` houdt de herstelde waarden vast en `aandachtspunten` neemt de kaart nu op als niet-dringende `beslissen`-post (post-it "Bekijk creditcardrekening"). Nog niet gebouwd of gepusht.
+
+## 23 december — Hue-glas en dagschijnsel
+
+- Dag-, basis- en nachtillustratie: glasvlakken per raam nauwkeurig begrensd, kozijnen en balkon in dag/basis hersteld naar oorspronkelijke kleur; tweede woning als referentie voor donker glas. Bloemen en overige objecten voor het glas uitgespaard waar het bestaande masker dit aangeeft. Restgloed op trottoir lokaal verminderd in dag- en basisbeeld. Visuele controle van de dag- en basisassets op 1000px breedte; dimcurve en lichtlagen ongewijzigd. Nog geen nieuwe Mac-build.
+
+## 23 december — Hue-dimcurve verzacht
+
+- Exponent van 0,2 naar 0,5: 30% geeft circa 60% in plaats van 81% visuele lichtsterkte. De versterkte raammaskers en de echte dimmerwaarde blijven gelijk.
+
 ## 23 december — push `4c6eddd`
 
 - Op verzoek van Daniel na de build gecommit en gepusht: `4c6eddd` "Corrigeer Mercedes-factuur, PDF-bijlagepreview en Hue-raamhelderheid" naar `origin/main`; `git pull --rebase` was up to date.
@@ -311,7 +332,7 @@
 ## Status nu
 
 - Laatste push: `4c6eddd` (23 dec, "Corrigeer Mercedes-factuur, PDF-bijlagepreview en Hue-raamhelderheid").
-- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,65 MiB, 23 dec 10:16; geldig getekend); bevat de Mercedes-factuurcorrectie, de pdf.js-PDF-preview en de Hue-raamhelderheid/dimcurve-wijzigingen.
+- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,61 MiB, 23 dec 11:01; geldig getekend); bevat het ICS-herstel, de incasso-/waarschuwingsfixes en de Hue-glaswijzigingen.
 - Dev-server: momenteel niet actief (poort 3000 reageert niet). Op 23 dec alleen tijdelijk gestart om de Gmail-previewroute lokaal te controleren en daarna weer gestopt. Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
 - `lib/thuis-verbinding.ts`: de lokale Thuis-detectie via `http://127.0.0.1:47183` draait niet meer vanaf localhost/127.0.0.1 in de browser (dev-preview), omdat de Mac-proxy alleen zijn eigen deployed origin toestaat; dit gaf een CORS-fout in de console. Op de deployed website en in de Mac-app werkt de detectie ongewijzigd.
