@@ -2,6 +2,10 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 23 december — push `22833db`
+
+- Op verzoek van Daniel na de build gecommit en gepusht: `22833db` "Herstel mailafhandeling, aankoopgroepering en Knab-incasso's" naar `origin/main`; `git pull --rebase` was up to date. Bevat de Po-on/Joel/NVIDIA/Knab-fixes, de notificatie-lezenwijziging, de Knab message-id-splitsing, de Hue-wijzigingen en de Mac-build van 19:44.
+
 ## 23 december — Mac-build 19:44 (mailherstel en Knab-splitsing)
 
 - `npm run desktop:build` geslaagd: `/Applications/Gskin.app` is van 23 december 19:44, 24,73 MiB; `codesign --verify --strict` OK. Bevat de opgeslagen fixes voor Po-on (één aankoop plus bezorgstatus), Joel (bewaarde thread heropent, afzender en ongelezen), NVIDIA (triage-orphan hersteld en volgorde aangepast), Knab (ieder bericht = eigen incasso via message-id; vier aparte kaarten), notificatie-lezen en de openstaande Hue-wijzigingen.
@@ -471,7 +475,7 @@
 
 ## Status nu
 
-- Laatste push: `3f9f0f6` (23 dec, "Zet tijdlijn-CSS van gisteren terug").
+- Laatste push: `22833db` (23 dec, "Herstel mailafhandeling, aankoopgroepering en Knab-incasso's").
 - Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,73 MiB, 23 dec 19:44; geldig getekend); bevat de mailherstel-fixes, de Knab-splitsing en de Hue-wijzigingen.
 - Dev-server: momenteel niet actief (poort 3000 reageert niet). Op 23 dec alleen tijdelijk gestart om de Gmail-previewroute lokaal te controleren en daarna weer gestopt. Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
