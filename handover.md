@@ -2,6 +2,14 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 23 december — Horizontale tijdlijnscrollbar op Windows
+
+- Screenshot van Edge op Windows bevestigt zichtbare horizontale scrollbar. De teruggezette venster-CSS bevatte `overflow-x:auto` en `scrollbar-width:thin`, waarmee de algemene scrollbar-verberging werd overschreven. Alleen deze twee waarden in `.komend-venster` gewijzigd naar `hidden` en `none`; `overflow-y:hidden` en bestaande `extraDatumRuimte` behouden. Werkafspraak bijgewerkt. Nog niet gepusht.
+
+## 23 december — Hue dagschijnsel per raam
+
+- Dag- en basisillustraties plaatselijk gecorrigeerd rond gloeilampen, kozijnen, deuren en trottoir. De nachtillustratie en dimcurve blijven gelijk. Vijf transparante halo-maskers zijn afgeleid van de bestaande Hue-raammaskers (vervaagde alpha minus originele alpha); alleen het ingeschakelde Hue-huis en de gekozen Custom lights krijgen deze subtiele randgloed. Bij Hue uit is de dynamische gloed nul. De dagasset is visueel bekeken op 1000px breedte. Nog niet in de Mac-app gebouwd.
+
 ## 23 december — push `3f9f0f6`
 
 - Op verzoek van Daniel na de build gecommit en gepusht: `3f9f0f6` "Zet tijdlijn-CSS van gisteren terug" naar `origin/main`; `git pull --rebase` was up to date. Bevat de teruggedraaide 30px-oplossing, de tijdlijn-CSS van gisteren (`overflow-x:auto; overflow-y:hidden`), de gecorrigeerde werkafspraak en de Mac-build van 12:38.

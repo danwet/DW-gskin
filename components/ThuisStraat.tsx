@@ -172,19 +172,21 @@ export function ThuisStraat({ lampen, gekoppeld, eigenHuis, customLichten, gewen
         <img className="thuis-laag" src="/hue/street-day.png" alt="" draggable={false} style={{ opacity: dag }} />
   </>;
 
-  function lichtLagen(soort: "windows" | "exterior") {
+  function lichtLagen(soort: "windows" | "exterior", halo = false) {
     if (customLichten === undefined) {
       return huizen.map(laag => {
+        if (halo && !laag.hue) return null;
         const buiten = soort === "exterior";
-        const opacity = buiten ? laag.buitenOpacity : laag.vensterOpacity;
-        return <span key={`${soort}-${laag.nr}`} className={buiten ? "thuis-gloed thuis-buitenlicht" : "thuis-gloed"} style={gedeeldeStijl(buiten ? laag.buitenKleur : laag.kleur, opacity, `/hue/${!buiten && laag.hue ? "windows-hue" : soort}-house-${laag.nr}.png`)} />;
+        const opacity = halo ? laag.vensterOpacity * 0.22 : buiten ? laag.buitenOpacity : laag.vensterOpacity;
+        return <span key={`${halo ? "halo" : soort}-${laag.nr}`} className={buiten ? "thuis-gloed thuis-buitenlicht" : "thuis-gloed"} style={gedeeldeStijl(buiten ? laag.buitenKleur : laag.kleur, opacity, `/hue/${halo ? "window-halo" : `${!buiten && laag.hue ? "windows-hue" : soort}-house`}-${laag.nr}.png`)} />;
       });
     }
     return LICHTPUNTEN.filter(punt => punt.soort === soort && customLichten.includes(punt.id)).map(punt => {
       const laag = huizen[punt.masker - 1];
+      if (halo && !laag.hue) return null;
       const buiten = soort === "exterior";
-      const opacity = buiten ? laag.buitenOpacity : laag.vensterOpacity;
-      return <span key={punt.id + punt.masker} className={buiten ? "thuis-gloed thuis-buitenlicht" : "thuis-gloed"} style={gedeeldeStijl(buiten ? laag.buitenKleur : laag.kleur, opacity, `/hue/${!buiten && laag.hue ? "windows-hue" : soort}-house-${punt.masker}.png`, lichtClip(punt))} />;
+      const opacity = halo ? laag.vensterOpacity * 0.22 : buiten ? laag.buitenOpacity : laag.vensterOpacity;
+      return <span key={(halo ? "halo-" : "") + punt.id + punt.masker} className={buiten ? "thuis-gloed thuis-buitenlicht" : "thuis-gloed"} style={gedeeldeStijl(buiten ? laag.buitenKleur : laag.kleur, opacity, `/hue/${halo ? "window-halo" : `${!buiten && laag.hue ? "windows-hue" : soort}-house`}-${punt.masker}.png`, lichtClip(punt))} />;
     });
   }
 
@@ -195,6 +197,7 @@ export function ThuisStraat({ lampen, gekoppeld, eigenHuis, customLichten, gewen
 
         {lichtLagen("windows")}
         <div className="thuis-gevel">{straatLagen}</div>
+        {lichtLagen("windows", true)}
         {lichtLagen("exterior")}
         <span className="thuis-lantaarn-grond" style={{ opacity: Math.min(donkerte, smooth(1 - dag, .35, .9)) }} />
         <span className="thuis-straatlantaarn" style={{ opacity: Math.min(donkerte, smooth(1 - dag, .35, .9)) }} />
