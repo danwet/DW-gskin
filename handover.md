@@ -2,6 +2,11 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 23 december — push `4c6eddd`
+
+- Op verzoek van Daniel na de build gecommit en gepusht: `4c6eddd` "Corrigeer Mercedes-factuur, PDF-bijlagepreview en Hue-raamhelderheid" naar `origin/main`; `git pull --rebase` was up to date.
+- Bevat de Mercedes-factuurcorrectie, de PDF-bijlagepreview via pdf.js en de openstaande Hue-raamhelderheid/dimcurve-wijzigingen. De Mac-build van 10:16 bevat deze wijzigingen.
+
 ## 23 december — Mac-build 10:16 (Mercedes-factuur, PDF-preview en Hue)
 
 - `npm run desktop:build` geslaagd: `/Applications/Gskin.app` is van 23 december 10:16, 24,65 MiB; `codesign --verify --strict` OK.
@@ -305,7 +310,7 @@
 
 ## Status nu
 
-- Laatste push: `d9c84cf` (21 dec, "Versterk post-it-inspringing en lijn incasso-rijen uit"). De vorige code-push `d9e5ae1` is live op Vercel (route geeft 401 in plaats van 404).
+- Laatste push: `4c6eddd` (23 dec, "Corrigeer Mercedes-factuur, PDF-bijlagepreview en Hue-raamhelderheid").
 - Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,65 MiB, 23 dec 10:16; geldig getekend); bevat de Mercedes-factuurcorrectie, de pdf.js-PDF-preview en de Hue-raamhelderheid/dimcurve-wijzigingen.
 - Dev-server: momenteel niet actief (poort 3000 reageert niet). Op 23 dec alleen tijdelijk gestart om de Gmail-previewroute lokaal te controleren en daarna weer gestopt. Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
