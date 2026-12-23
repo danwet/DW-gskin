@@ -26,6 +26,7 @@ import { useApp } from "./AppProvider";
 import { useInboxRealtime } from "@/lib/use-realtime";
 import { enqueueMailAction } from "@/lib/actie-wachtrij";
 import { speelNieuweMailMelding } from "@/lib/sam-melding";
+import { schoneActie } from "@/lib/actie-tekst";
 
 export type PendingMessage = {
   conversationId: string;
@@ -1076,7 +1077,7 @@ function InboxItem({
             </p>
           ) : null}
 
-          <p className="mt-2 text-[14px] font-medium">{item.nextAction}</p>
+          <p className="mt-2 text-[14px] font-medium">{schoneActie(item.nextAction)}</p>
           <p className="mt-0.5 text-[13px] leading-5 text-[var(--muted)]">{item.priorityReason}</p>
 
           <dl className="mt-3 space-y-1 text-[13px] leading-5">

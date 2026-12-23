@@ -107,6 +107,7 @@ export function locatieLabel(locatie: string | null | undefined): string {
 
 /** Herkenbare namen waarvan de officiële schrijfwijze afwijkt van de mailtekst. */
 const BEKENDE_MERKEN: readonly [RegExp, string][] = [
+  [/\binternational\s+card\s+services\b/i, "ICS"], [/\bhowden(?:nl)?\b/i, "Howden"],
   [/\bpaypal\b/i, "PayPal"], [/\bdeepseek\b/i, "DeepSeek"], [/\bgoogle\b/i, "Google"],
   [/\bapple\b/i, "Apple"], [/\bamazon\b/i, "Amazon"], [/\bmicrosoft\b/i, "Microsoft"],
   [/\bopenai\b/i, "OpenAI"], [/\banthropic\b/i, "Anthropic"], [/\bnetflix\b/i, "Netflix"],
@@ -138,7 +139,7 @@ const GENERIEKE_ACHTER = new Set([
   "ai", "artificial", "intelligence", "technology", "technologies", "tech", "software",
   "solutions", "services", "systems", "digital", "online", "labs", "group", "holdings",
   "holding", "enterprises", "operations", "industries", "platform", "networks",
-  "communications", "media", "studio", "studios",
+  "communications", "media", "studio", "studios", "particulieren",
 ]);
 const GENERIEKE_VOOR = new Set([
   "servicepunt", "servicecentrum", "klantenservice", "klantcontact", "gemeente", "stichting",

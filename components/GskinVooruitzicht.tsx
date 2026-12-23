@@ -44,7 +44,6 @@ import {
   aandachtspunten, datumVooruitzicht,
   type Aandachtspunt,
 } from "@/lib/agent/vooruitzicht";
-import { focusTabFor } from "@/lib/agent/focus-tab";
 import { GskinFocusdashboard, type FocusActie } from "./GskinFocusdashboard";
 import { modelInvoer, vraagLokaalMetStatus, engines, type Engine, type LokaalAntwoord } from "@/lib/agent/lokaal-vooruitzicht";
 import type { Voorkeurenprofiel } from "@/lib/agent/mail-voorkeur";
@@ -52,6 +51,7 @@ import type { PersoonlijkeInstructies } from "@/lib/persoonlijke-instructies";
 import type { MailAssessment } from "@/lib/agent/types";
 import { netteTitel } from "@/lib/schrijfregel";
 import { postitAfzenderNaam } from "@/lib/persoonsnaam";
+import { zonderBedrijfsvorm } from "@/lib/adres";
 import { GskinMailDocument, useGskinDocumentvel } from "./GskinDocumentvel";
 import { MailLijnIcoon } from "./gskin-lijn-iconen";
 import {
@@ -95,7 +95,7 @@ function Uitklapper({ opDatum, overzicht, item, inline, nieuws, gebruikOnderwerp
     ? item.subject
     : netteTitel(gebruikOnderwerp ? item.subject : item.shortSubject || item.subject, context);
   const titel = gebruikOnderwerp ? onderwerp : atelierActietitel(item);
-  const partij = inline ? item.from : factuur?.supplier || item.from;
+  const partij = zonderBedrijfsvorm(inline ? item.from : factuur?.supplier || item.from);
   const nummer = factuur?.invoiceNumber;
   // Regeldetails (bijvoorbeeld een behandeling) horen alleen in het document.
   const bonnummer = item.bonnetje?.bonnummer;
@@ -113,7 +113,7 @@ function Uitklapper({ opDatum, overzicht, item, inline, nieuws, gebruikOnderwerp
   if (inDocumentvel && (nieuws || lijnIcoon || overzicht)) {
     const kop = overzicht ? (nummer || bonnummer ? toelichting : factuur?.reference || item.subject)
       : nieuws || gebruikOnderwerp ? onderwerp : titel;
-    const bron = overzicht ? item.bonnetje?.bedrijfsnaam || partij : item.from;
+    const bron = overzicht ? zonderBedrijfsvorm(item.bonnetje?.bedrijfsnaam || partij) : zonderBedrijfsvorm(item.from);
     return <button type="button" className="post-rij" aria-expanded={open} aria-haspopup="dialog"
       data-gskin-document-bron="" onClick={event=>{
         if (!open && nieuweMail) inbox.openNewItem(item);
@@ -515,9 +515,10 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
         : "";
       const soort = factuur ? "Factuur" : punt.soort === "beantwoorden" ? "E-mail" : punt.soort === "betalen" ? "Betaling" : "Actie";
       const ruweAfzender = factuur ? (factuur.supplier || item.from) : item.from;
+      const korteAfzender = zonderBedrijfsvorm(ruweAfzender);
       const detail = factuur && factuur.supplier && factuur.supplier !== item.from
-        ? ruweAfzender
-        : postitAfzenderNaam(ruweAfzender, item.fromEmail);
+        ? korteAfzender
+        : postitAfzenderNaam(korteAfzender, item.fromEmail);
       return {
         sleutel: `mail:${item.conversationId}`,
         fase,
@@ -564,21 +565,13 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
       });
     };
 
-    const allePunten = aandachtspunten(items, klok, profiel);
-    const zichtbaar = new Set(punten.map(punt => punt.item.conversationId));
-    const magPunten = allePunten.filter(punt => {
-      if (punt.dringend || zichtbaar.has(punt.item.conversationId) || focusTabFor(punt.item, klok) !== "later") return false;
-      const dag = dagEnTijd(datumVanPunt(punt)).dag;
-      return Boolean(dag && dag >= dashboard.dag && dag <= eindDag);
-    });
     for (const punt of punten) {
       const dag = dagEnTijd(datumVanPunt(punt)).dag;
       if (!dag || dag <= eindDag) voegPuntToe(punt, "moet");
     }
-    for (const punt of magPunten.slice(0, 6)) voegPuntToe(punt, "mag");
     alle.sort((a, b) => a.sort - b.sort || a.tie - b.tie);
     return alle.map(entry => entry.item);
-  }, [punten, items, profiel, klok, dashboard.dag]);
+  }, [punten, profiel, klok, dashboard.dag]);
 
   function openWeekstroom(sleutel: string, event: React.MouseEvent<HTMLElement> | null) {
     if (!documentvel) return;

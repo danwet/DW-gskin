@@ -546,18 +546,25 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
       wand.style.height = `${hoogte}px`;
 
       if (autoPlekkenRef.current.sleutel !== autoSleutel) {
+        const vorige = autoPlekkenRef.current.plekken;
         const nieuw: Record<string, PostitPositie> = {};
-        const aantal = plekken.length;
         const yMin = rand;
         const yMax = Math.max(rand, hoogte - nootHoogte - rand);
         const spanY = yMax - yMin;
         const spanX = Math.max(0, breedte - nootBreedte - 2 * rand);
+        // Nieuwe notities landen in de bovenste helft van de vrije verticale
+        // ruimte. Ze mogen over bestaande notities heen vallen: een leeg
+        // plekje zoeken duwt ze onnodig naar beneden. Bestaande automatische
+        // plekken blijven staan.
+        const bovensteBand = Math.max(0, spanY * 0.5);
         plekken.forEach((plek, index) => {
           const sleutel = plek.dataset.sleutel ?? String(index);
+          if (vorige[sleutel]) {
+            nieuw[sleutel] = vorige[sleutel];
+            return;
+          }
           const x = rand + Math.random() * spanX;
-          const y = aantal === 1
-            ? yMin + Math.random() * spanY
-            : yMin + ((index + Math.random() * 0.82) / aantal) * spanY;
+          const y = yMin + Math.random() * bovensteBand;
           nieuw[sleutel] = { x: x / breedte, y: y / hoogte };
         });
         autoPlekkenRef.current = { sleutel: autoSleutel, plekken: nieuw };

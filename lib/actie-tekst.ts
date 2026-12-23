@@ -48,6 +48,18 @@ const BEVEILIGING =
  * Actielabels zijn korte opdrachten en eindigen niet op een punt (behalve als
  * het hele label uit leestekens bestaat).
  */
+const ACTIE_VERKORTINGEN: readonly [RegExp, string][] = [
+  [/\bcreditcard[\s-]*rekening\b/gi, "rekening"],
+];
+
+/** Kies de kortste vorm die dezelfde handeling beschrijft. */
+export function kortsteActieVorm(actie: string): string {
+  return ACTIE_VERKORTINGEN
+    .reduce((tekst, [patroon, vervanging]) => tekst.replace(patroon, vervanging), actie)
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 export function schoneActie(tekst: string | null | undefined): string {
   const schoon = (tekst ?? "").trim().replace(/\.$/, "");
   // "Beantwoord e-mail"/"Beantwoord vacaturemail" zegt niet wát je moet doen;
@@ -55,7 +67,7 @@ export function schoneActie(tekst: string | null | undefined): string {
   if (/^(?:beantwoord|antwoord|reageer\s+op)\s+(?:(?:de|het|je|jouw|haar|zijn)\s+)?(?:[\w-]+\s+)*[\w-]*(?:e-?mail|mail|bericht|vraag)$/i.test(schoon)) {
     return "Beantwoord vraag";
   }
-  return schoon;
+  return kortsteActieVorm(schoon);
 }
 
 export function declareerTekst(item: MailAssessment): string | null {

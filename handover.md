@@ -2,6 +2,31 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 23 december — Mac-build 12:20 (korte acties/namen en hogere post-its)
+
+- `npm run desktop:build` geslaagd: `/Applications/Gskin.app` is van 23 december 12:20, 24,61 MiB; `codesign --verify --strict` OK. Bevat de kortere actie- en afzendernamen ("Betaal rekening", ICS, Howden) en de nieuwe post-itplaatsing in de bovenste helft van de vrije verticale ruimte, met overlap toegestaan.
+- Het draaiende proces (PID 36864, gestart 12:10) is nog de vorige build; Gskin volledig afsluiten en heropenen om deze build te laden. Nog niet gepusht.
+
+## 23 december — Nieuwe post-its hoger op het canvas en mogen overlappen
+
+- De automatische post-itplaatsing verdeelde de notities over de volle verticale hoogte met een positie per index (`yMin + (index + random)/aantal * spanY`), waardoor nieuwe/lagere notities onderaan het canvas belandden. Ook werden bij elke wijziging in de notitielijst alle automatische plekken opnieuw geloot.
+- In `GskinFocusdashboard.tsx` landen nieuwe automatische notities nu in de **bovenste helft van de vrije verticale ruimte** (willekeurige x en y binnen die band) en mogen ze over bestaande notities heen vallen. Bestaande automatische plekken blijven behouden als er een notitie bijkomt; handmatig versleepte notities en hun grenzen blijven ongewijzigd.
+- Werkafspraak toegevoegd: nieuwe post-its hoger op het canvas; overlap met bestaande post-its mag; alleen nieuwe notities krijgen een verse plek. `npx tsc --noEmit` groen. Nog niet in de browser bekeken, gebouwd of gepusht.
+
+## 23 december — Kortste actie-en afzendernaam (ICS, Howden)
+
+- ICS-actie ingekort van "Betaal creditcardrekening" naar **"Betaal rekening"**; de live kaart (`1a2a232c996e0b6c`) heeft `nextAction "Betaal rekening"` en de tijdlijn toont daar nu ook "Betaal rekening" (deadline 2027-01-13 ongewijzigd).
+- `kortsteActieVorm` in `lib/actie-tekst.ts` verkort `creditcardrekening` automatisch naar `rekening` (ook met spatie: "creditcard rekening") en wordt toegepast in `schoneActie`; de AgentInbox toont `nextAction` voortaan ook via `schoneActie`. Werkafspraak: always de kortste duidelijke actievorm, korte merk-/bedrijfsvormen toegestaan.
+- Bedrijfsnaamverkorter (`zonderBedrijfsvorm`) kent nu International Card Services → **ICS** en HowdenNL/Howden (incl. "Particulieren") → **Howden**; `particulieren` is ook een algemeen verwijderbaar achtervoegsel. `GskinVoorzicht` gebruikt de verkorter voor de afzenderregel in de contextlijst (`bron`/`partij`) en voor de afzender op de post-it.
+- Bestaande opslag gelijkgetrokken met dezelfde afzenderverkorter: 19 assessments kregen een kortere `from` en/of `invoice.supplier` (o.a. International Card Services → ICS, HowdenNL Particulieren → Howden, Google Cloud Platform/Google Payments → Google, PayPal Europe… → PayPal, Servicepunt Parkeren Alkmaar → Parkeren Alkmaar, The Browser Company → The Browser, Sonos Developer Portal → Sonos). De ICS-actie en de Howden-kaarten zijn daarna via `readAssessments` gecontroleerd.
+- Getest: `zonderBedrijfsvorm("International Card Services")` → ICS en `("HowdenNL Particulieren")` → Howden; `schoneActie("Betaal creditcardrekening")` → "Betaal rekening"; de live ICS-kaart houdt deadline 2027-01-13, blijft op de tijdlijn en wordt pas vanaf 10 januari dringend. `npx tsc --noEmit` groen. Nog niet gebouwd of gepusht.
+
+## 23 december — Post-it pas binnen drie dagen, niet al in de Mag-week
+
+- Shave (`Factuur 26145214`, uiterste betaaldatum 29 december, vandaag 23 december) stond als post-it "Betaal Shave Energy € 844,24" op het canvas terwijl `focusTabFor` hem op `later` (Mag) zette en hij dus niet in Moet stond.
+- Oorzaak: `GskinVooruitzicht` voegde naast de dringende `punten` ook `magPunten` toe — niet-dringende aandachtspunten met een datum t/m `dashboard.dag + 6`. Die stonden daardoor 6/7 dagen voor de deadline al als post-it, terwijl de kaart in Mag hoorde. De `magPunten`-lus en de daarmee ongebruikte `focusTabFor`-import zijn verwijderd; het canvas gebruikt nu alleen de dringende `punten` uit `dagActies`.
+- Gecontroleerd op de echte `/api/inbox`-items: `dagActies` is op 23 en 25 december 0 (geen post-it), wordt op **26 december** 1 met Shave als post-it (`termijn 2026-12-29`, 3 dagen vooruit) en blijft op 29 december post-it. In de Gskin2 dev-preview na reload: 0 post-its en geen "Even doen"-kop; de Shave-kaart blijft op de tijdlijn. Werkafspraak toegevoegd. Nog niet gebouwd of gepusht.
+
 ## 23 december — push `d724332`
 
 - Op verzoek van Daniel na de build gecommit en gepusht: `d724332` "Zet ICS-rekening met 21-dagentermijn op tijdlijn en maak actie Betaal creditcardrekening" naar `origin/main`; `git pull --rebase` was up to date. Bevat de deadline-/termijnherkenning, de actiewijziging, de werkafspraak, de handover en de Mac-build van 12:08.
@@ -368,7 +393,7 @@
 ## Status nu
 
 - Laatste push: `d724332` (23 dec, "Zet ICS-rekening met 21-dagentermijn op tijdlijn en maak actie Betaal creditcardrekening").
-- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,61 MiB, 23 dec 12:08; geldig getekend); bevat de ICS-deadline (13 jan 2027), de actie "Betaal creditcardrekening" en de postit-timing.
+- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,61 MiB, 23 dec 12:20; geldig getekend); bevat de korte actie-/afzendernamen en de hogere post-itplaatsing met overlap.
 - Dev-server: momenteel niet actief (poort 3000 reageert niet). Op 23 dec alleen tijdelijk gestart om de Gmail-previewroute lokaal te controleren en daarna weer gestopt. Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
 - `lib/thuis-verbinding.ts`: de lokale Thuis-detectie via `http://127.0.0.1:47183` draait niet meer vanaf localhost/127.0.0.1 in de browser (dev-preview), omdat de Mac-proxy alleen zijn eigen deployed origin toestaat; dit gaf een CORS-fout in de console. Op de deployed website en in de Mac-app werkt de detectie ongewijzigd.
