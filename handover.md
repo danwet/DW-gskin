@@ -2,6 +2,42 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 23 december — Mac-build 19:44 (mailherstel en Knab-splitsing)
+
+- `npm run desktop:build` geslaagd: `/Applications/Gskin.app` is van 23 december 19:44, 24,73 MiB; `codesign --verify --strict` OK. Bevat de opgeslagen fixes voor Po-on (één aankoop plus bezorgstatus), Joel (bewaarde thread heropent, afzender en ongelezen), NVIDIA (triage-orphan hersteld en volgorde aangepast), Knab (ieder bericht = eigen incasso via message-id; vier aparte kaarten), notificatie-lezen en de openstaande Hue-wijzigingen.
+- Nog niet gepusht.
+
+## 23 december — Knab-incasso's zijn aparte berichten, geen gedeelde thread
+
+- Correctie van Daniel: ieder bericht van Knab is een **eigen incasso**, ook als Gmail ze op hetzelfde onderwerp in één thread zet. Het gaat om twee paren: 17 dec `1a281e16fd62dc11` (02:42 UTC, €10,30 PayPal) en `1a282f01d1c8d686` (07:38 UTC, €10,99 PayPal), beide incasso op 18 dec; en 21 dec `1a297f63ce14369b` (09:37 UTC, €5,18 PayPal) en `1a298298ca27f218` (10:33 UTC, €49,34 Vodafone), beide incasso op 22 dec.
+- Oorzaak: `conversationId` was de Gmail-thread-id. Daardoor werd per paar één assessment bewaard (het laatst binnengekomen bedrag); de eerste incasso had geen eigen kaart. `archivedAt` stond op de samengevoegde kaart (18:03 UTC voor 17 dec, 21 dec voor 21 dec), terwijl de auto-archivering in `GET /api/inbox` alleen `sourceMessageId` archiveerde; de andere mail bleef in Gmail-inbox staan. Mijn eerste aanname dat het om twee berichten over dezelfde incasso ging, was fout.
+- Fix in `lib/gmail/store.ts`: `opslagThreadId` gebruikt voor Knab-berichten (afzenderdomein `knab.nl`) de **message-id** als opgeslagen `thread_id`. Zo krijgt elk Knab-bericht een eigen `conversationId`, kaart en tijdlijnpost. Ook `GET /api/inbox` archiveert nu alle berichten van de (echte) thread via `archiveerIncassomail`; voor de gesplitste Knab-berichten is dat elk hun eigen bericht.
+- Bestaande data hersteld: bij de vier Knab-berichten is `thread_id` gelijk aan `message_id` gezet, `triaged_at` gewist en zijn ze opnieuw getriageerd (3+1). Er zijn nu vier assessments: €10,30 + €10,99 op 18 dec en €5,18 + €49,34 op 22 dec, alle `waiting`/Incasso/Mag en alle met `archivedAt` 18:40:53 UTC. `komendeActies` toont op 17/18 dec beide PayPal-incasso's en op 21/22 dec PayPal + Vodafone; daarna vallen ze van de tijdlijn. De preview-route voor de berichttekst geeft 200; op de tijdlijnpost kan de bijbehorende mail geopend worden.
+- `npx tsc --noEmit` groen. Nog niet gebouwd of gepusht.
+
+## 23 december — NVIDIA-mail van 20 dec: triage-markering zonder beoordeling
+
+- De mail "Welcome to the NVIDIA Developer Program" (thread/message `1a2932b3c7924deb`, 20 dec 11:16:53 UTC) stond niet in de assessments. Hij had wel `triaged_at` 11:31:01 UTC: van alle Gmail-berichten was dit de enige met triage-markering maar zonder kaart. Er was dus geen afhandeling, geen Gmail-actie en geen `savedAt` vastgelegd. De vier NVIDIA Accounts-mails van die dag staan wel in `verwijderd`; deze welkomstmail is nooit als kaart verschenen.
+- Oorzaak: `triageStep` riep `markThreadTriaged` direct na `buildAssessment` aan, maar schreef `upsertAssessments(updates)` pas na de loop. Een mislukte of onderbroken state-write na het markeren liet de mail als triaged achter zonder beoordeling; de triage pakt alleen `triaged_at is null` op, dus hij kwam nooit terug. De exacte fout van 20 dec staat niet meer in de logs (de runlijst bewaart alleen de laatste 100 runs).
+- Fix in `lib/gmail/sync.ts`: thread-ids worden verzameld en pas gemarkeerd nadat `upsertAssessments` geslaagd is. Mislukt opslaan, dan blijft de mail untriaged en wordt hij opnieuw geprobeerd. De bestaande orphan is hersteld: `clearTriagedFlag` en daarna `triageStep` (processed 1). De kaart is nu `info` / `hoeft_niet` / category newsletter / "Geen actie", shortSubject "Welcome to the NVIDIA Developer Program", receivedAt 2026-12-20. Daarna waren er 0 echte triaged-zonder-assessment-berichten (de andere zes zijn in `verwijderd`/hidden opgeslagen).
+- `npx tsc --noEmit` groen. De Gmail-mail zelf is niet gearchiveerd: daarvoor is in deze ronde geen Gmail-token gebruikt. Nog niet gebouwd of gepusht.
+
+## 23 december — Po-on dubbel Betaald en Joel-reply onzichtbaar: oorzaak en herstel
+
+- **Po-on, oorzaak:** de bevestiging (`1a2a40834ea8e30a`, 17:52:10 UTC) had `purchase: paid, €29, order 41731WUC`, maar de 40 seconden latere statusmail (`1a2a408d0324f382`) kreeg van het model `purchase: {shop: Po-On, status: unknown}` zonder bedrag, product of ordernummer. `ShipmentsPanel` groepeert op ordernummer, anders op bedrag: daardoor werden het twee losse "Betaald"-rijen. Beide mails hebben `from: Po-On` en zijn in dezelfde minuut ontvangen.
+- **Po-on, fix:** `betrouwbareAankoop` in `build.ts` verwerpt een `purchase` met status unknown zonder bedrag/product/orderNumber. `shipment.ts` herkent "verwachte bezorgtijd" als bezorging (status "Onderweg") en "bevestiging van je bestelling" als "Order bevestigd". `order-link.ts` kent een orderbevestiging en bezorgstatus van dezelfde afzender binnen 15 minuten aan elkaar toe, ook zonder ordernummer. Live herstel: statusmail heeft nu `shipment: {status: Onderweg, supplier: Po-On}` en geen purchase; bevestiging kreeg `shipment: Order bevestigd`; beide `orderKey: po on::41731wuc`. In de echte Gskin2-pagina staat nu één **Betaald Po-On €29** plus **Onderweg Po-On** (geen tweede Betaald-regel).
+- **Joel, oorzaak:** de thread (`1a28057aee7aa384`) stond sinds de mail van Ineke van 16 december in Bewaard (`savedAt` 19:50 UTC). De reply van Joel (`1a29a3e68c427977`, 21 december 20:14:59 UTC) werkte `sourceMessageId` en `counterpartyMessageId` bij, maar niet de opgeslagen `savedAt`; `withUserState` beschouwde alleen handledAt/archivedAt als verouderd. Daardoor bleef de kaart uit `visibleItems` (Moet/Mag/Hoeft niet) en stond hij alleen in Bewaard. Bovendien koos build `counterparty` de eerste niet-eigen afzender (Ineke); de kaart heette daarom nog Ineke/i.vandewetering@gmail.com. Ten slotte bleef de thread in `notif.read` staan, zodat de reply ook geen nieuwe-mail/rode-stip-signaal gaf.
+- **Joel, fix:** `savedAt` telt nu mee als oude afhandeling; `upsertAssessments` verwijdert bij een nieuw bericht savedAt (naast handled/archived) en zet needsAttention. `buildAssessment` gebruikt de meest recente afzender van de andere partij. `upsertAssessments` haalt de conversationId na de lock uit de notificatie-leeslijst; `AgentInbox` vertrouwt voortaan de server-leesstand (met bescherming tegen een oudere response) en neemt needsAttention ook buiten het dagvenster mee. Live herstel: Joel van de Wetering/jvandewetering@gmail.com, savedAt en savedVerdict weg, needsAttention true; thread uit `agent:notifications` verwijderd (185→184). In de echte Gskin2-pagina: **Nieuwe mail · Joel van de Wetering · 21 dec**, rode stip op Backlog, kaart in Ter informatie (classificatie blijft info/Hoeft niet/Geen actie); ook de Sam-melding noemt het ongelezen bericht van Joel.
+- Getest: `npx tsc --noEmit` groen; detector `Onderweg`/`Order bevestigd`, `linkOrders` geeft beide dezelfde orderKey, `/api/inbox` en de echte pagina gecontroleerd. Werkafspraken bijgewerkt. Nog niet gebouwd of gepusht.
+
+## 23 december — Hue 15% voor de buren op dezelfde schaal
+
+- Daniel bevestigt dat de buren onafhankelijk zijn van zijn dimmer, maar veel te zwak branden. Automatisch raamlicht gebruikt nu minimaal niveau 15 op `sterkteVoorNiveau` (46% laagdekking), met dezelfde volle raammaskers als de eigen woning. Voorheen was minimaal 15% laagdekking vermenigvuldigd met een masker van max 69%; dat kwam visueel overeen met een zeer lage dimmerstand. De eigen woning en buitenlampen zijn ongewijzigd. Nog niet gebouwd.
+
+## 23 december — Hue avondverlichting buren
+
+- Automatische raamverlichting van de andere woningen begint bij schemering op minimaal 15% dekking. Overdag blijft deze uit; de eigen Hue-dimmer en buitenlampen behouden hun bestaande gedrag. Nog niet gebouwd of gepusht.
+
 ## 23 december — Horizontale tijdlijnscrollbar op Windows
 
 - Screenshot van Edge op Windows bevestigt zichtbare horizontale scrollbar. De teruggezette venster-CSS bevatte `overflow-x:auto` en `scrollbar-width:thin`, waarmee de algemene scrollbar-verberging werd overschreven. Alleen deze twee waarden in `.komend-venster` gewijzigd naar `hidden` en `none`; `overflow-y:hidden` en bestaande `extraDatumRuimte` behouden. Werkafspraak bijgewerkt. Nog niet gepusht.
@@ -436,7 +472,7 @@
 ## Status nu
 
 - Laatste push: `3f9f0f6` (23 dec, "Zet tijdlijn-CSS van gisteren terug").
-- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,61 MiB, 23 dec 12:38; geldig getekend); bevat de teruggedraaide 30px-oplossing met de tijdlijn-CSS van gisteren.
+- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,73 MiB, 23 dec 19:44; geldig getekend); bevat de mailherstel-fixes, de Knab-splitsing en de Hue-wijzigingen.
 - Dev-server: momenteel niet actief (poort 3000 reageert niet). Op 23 dec alleen tijdelijk gestart om de Gmail-previewroute lokaal te controleren en daarna weer gestopt. Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
 - `lib/thuis-verbinding.ts`: de lokale Thuis-detectie via `http://127.0.0.1:47183` draait niet meer vanaf localhost/127.0.0.1 in de browser (dev-preview), omdat de Mac-proxy alleen zijn eigen deployed origin toestaat; dit gaf een CORS-fout in de console. Op de deployed website en in de Mac-app werkt de detectie ongewijzigd.

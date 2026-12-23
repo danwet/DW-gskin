@@ -13,9 +13,9 @@ const TRACKING_NUMBER = /\b(?:3S[A-Z0-9]{10,}|JJD[0-9]{10,}|1Z[A-Z0-9]{10,}|[A-Z
 const TRACKING_WORD = /\btrack(?:ing)?(?:nummer|code)?\b|\btrack & trace\b|\bbarcode\b/i;
 const TRACKING_SPECIFIC = /\btrack(?:ing)?(?:nummer|code)\b|\btrack & trace\b|\bbarcode\b/i;
 const DELIVERY_PHRASE =
-  /(?:(?:je|jouw|uw|de)\s+(?:pakket|bestelling|zending|order)\s+(?:is|wordt|was)?[^\n]{0,40}?(?:onderweg|verzonden|verstuurd|bezorgd|geleverd|afgeleverd|aangekomen))|(?:(?:order|bestelling)\s+(?:is\s+|wordt\s+)?(?:verzonden|verstuurd|shipped|dispatched))|(?:out for delivery|in transit|afgeleverd op|bezorgd op|geleverd op|delivered on|shipped on)/i;
+  /(?:(?:je|jouw|uw|de)\s+(?:pakket|bestelling|zending|order)\s+(?:is|wordt|was)?[^\n]{0,40}?(?:onderweg|verzonden|verstuurd|bezorgd|geleverd|afgeleverd|aangekomen))|(?:(?:order|bestelling)\s+(?:is\s+|wordt\s+)?(?:verzonden|verstuurd|shipped|dispatched))|(?:out for delivery|in transit|afgeleverd op|bezorgd op|geleverd op|delivered on|shipped on)|(?:(?:verwachte|geplande)\s+bezorgtijd)/i;
 const ORDER_CONFIRMED =
-  /(?:(?:order|bestelling|aankoop)\s+(?:is\s+|wordt\s+)?bevestigd)|(?:orderbevestiging|order confirmation)|(?:bedankt voor (?:je|uw) (?:bestelling|aankoop))|(?:we hebben (?:je|uw) bestelling (?:ontvangen|in behandeling))/i;
+  /(?:(?:order|bestelling|aankoop)\s+(?:is\s+|wordt\s+)?bevestigd)|(?:orderbevestiging|order confirmation)|(?:bevestiging\s+van\s+(?:je|uw)\s+(?:bestelling|order|aankoop))|(?:bedankt voor (?:je|uw) (?:bestelling|aankoop))|(?:we hebben (?:je|uw) bestelling (?:ontvangen|in behandeling))/i;
 
 /** URL's weg: mailkoppelingen en afbeeldingsnamen bevatten "track" en datums. */
 export function zonderUrls(text: string): string {
@@ -72,8 +72,8 @@ function statusOf(text: string): string {
   ) {
     return "Geleverd";
   }
-  if (/(?:wordt|worden)\s+(?:vandaag|morgen|vanmiddag|nu)?\s*(?:bezorgd|geleverd)|out for delivery|onderweg|in transit|aangekomen op|arrived at|customs|douane|airport|luchthaven/i.test(text)) return "Onderweg";
-  if (/order bevestigd|orderbevestiging|order confirmed|bedankt voor je bestelling|we hebben je bestelling|je bestelling is geplaatst/i.test(text)) {
+  if (/(?:wordt|worden)\s+(?:vandaag|morgen|vanmiddag|nu)?\s*(?:bezorgd|geleverd)|out for delivery|onderweg|in transit|aangekomen op|arrived at|customs|douane|airport|luchthaven|(?:verwachte|geplande)\s+bezorgtijd/i.test(text)) return "Onderweg";
+  if (/order bevestigd|orderbevestiging|order confirmed|bevestiging\s+van\s+(?:je|uw)\s+(?:bestelling|order)|bedankt voor je bestelling|we hebben je bestelling|je bestelling is geplaatst/i.test(text)) {
     return "Order bevestigd";
   }
   if (/verzonden|shipped|verstuurd|dispatched/i.test(text)) return "Verzonden";

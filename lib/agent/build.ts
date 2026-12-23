@@ -183,6 +183,17 @@ function purchaseFromDraft(
   };
 }
 
+/**
+ * Een orderstatus zonder bedrag, product of ordernummer bewijst geen aankoop.
+ * Een tweede mail over dezelfde bestelling mag daardoor niet als losse
+ * "Betaald"-regel onder Up to date verschijnen.
+ */
+function betrouwbareAankoop(purchase: PurchaseInfo | undefined): PurchaseInfo | undefined {
+  if (!purchase) return undefined;
+  if (purchase.status === "unknown" && purchase.amount == null && !purchase.orderNumber && !purchase.product) return undefined;
+  return purchase;
+}
+
 export function dueDateFromInvoiceText(text: string): string | null {
   const nl = text.match(
     /(?:uiterste\s+betaaldatum|betaal(?:datum|termijn)|vervaldatum|due\s+date|payment\s+due)[^0-9]{0,30}(\d{1,2})[-/.](\d{1,2})[-/.](\d{2,4})/i,
@@ -479,17 +490,15 @@ export function buildAssessment(
   const latest = conversation[conversation.length - 1];
   const unsubscribeInfo = detectUnsubscribe(latest);
 
-  // A card names the other party, never your own last reply. Prefer the first
-  // message that did not come from the mailbox owner.
+  // A card names the other party, never your own last reply. Use the most
+  // recent message from the other party: in a group thread someone else can
+  // take over the conversation, and the card should name that sender.
   const owner = (ownerEmail ?? "").trim().toLowerCase();
-  const counterparty =
-    (owner ? conversation.find((message) => message.fromEmail && message.fromEmail.toLowerCase() !== owner) : undefined) ??
-    conversation[0] ??
-    latest;
   const laatsteVanAnder =
     (owner
       ? [...conversation].reverse().find((message) => message.fromEmail && message.fromEmail.toLowerCase() !== owner)
-      : undefined) ?? counterparty;
+      : undefined) ?? conversation[0] ?? latest;
+  const counterparty = laatsteVanAnder;
 
   // The attachment text is authoritative for the amount: models routinely miss
   // it when the PDF splits the currency symbol from the number.
@@ -642,6 +651,8 @@ export function buildAssessment(
   const paymentFailed = meldtMislukteBetaling(latest.subject, latest.body || latest.snippet);
   const subject = capitalizeSubject(latest.subject);
   const shortSubject = invoice?.paymentRequest ? subject : draft.shortSubject;
+  const shipment = mergeShipment(draft.shipment, detectShipment(latest));
+  const purchase = betrouwbareAankoop(purchaseFromDraft(draft.purchase, counterparty.from || latest.from, invoiceText));
   return {
     mailbox,
     conversationId: conversationKey(latest),
@@ -723,9 +734,9 @@ export function buildAssessment(
     hasHtml: Boolean(latest.bodyHtml),
     // The model read the mail and named shop, carrier and numbers; fall back to
     // the rules when it did not.
-    shipment: mergeShipment(draft.shipment, detectShipment(latest)),
+    shipment,
     // Iets dat gekocht is hoort bij Bestellingen, niet bij de losse berichten.
-    purchase: purchaseFromDraft(draft.purchase, counterparty.from || latest.from, invoiceText),
+    purchase,
     payment: betaaldInBijlage
       ? {
           supplier: invoice?.supplier ?? counterparty.from,

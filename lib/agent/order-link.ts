@@ -88,7 +88,13 @@ export async function linkOrders(items: MailAssessment[]): Promise<Record<string
         score:
           (strongMatch(item, order) ? 200 : 0) +
           (item.shipment!.shop && contains(order.shipment!.supplier, item.shipment!.shop) ? 40 : 0) +
-          (item.shipment!.shop && contains(item.shipment!.shop, order.shipment!.supplier) ? 40 : 0) -
+          (item.shipment!.shop && contains(item.shipment!.shop, order.shipment!.supplier) ? 40 : 0) +
+          // Zelfde afzender binnen een kwartier: een orderbevestiging en de
+          // bezorgstatus daarvan horen bij dezelfde bestelling, ook als de
+          // statusmail geen ordernummer noemt.
+          (at - Date.parse(order.receivedAt) <= 15 * 60 * 1000 &&
+            normalize(item.shipment!.supplier) &&
+            normalize(item.shipment!.supplier) === normalize(order.shipment!.supplier) ? 30 : 0) -
           Math.min(30, (at - Date.parse(order.receivedAt)) / DAY),
       }))
       .filter((entry) => entry.score > 0)

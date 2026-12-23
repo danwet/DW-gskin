@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import type { HueLamp } from "@/lib/hue";
 import { berekenZonMaan, gewichtenVoorZonhoogte, maanSchaduwOffset, type ZonMaan } from "@/lib/hue/astronomie";
 import { STANDAARD_DEBUG, useHueDebugAan, type HueDebugState } from "@/lib/hue/debug";
-import { bepaalHueStand, rgbCss } from "@/lib/hue/kleur";
+import { bepaalHueStand, rgbCss, sterkteVoorNiveau } from "@/lib/hue/kleur";
 import { WEER_OPTIES, weerSoort, weerZonZichtbaarheid, type WeerSoort } from "@/lib/hue/weer";
 import type { ThuisSceneNaam } from "./ThuisScene";
 import { LICHTPUNTEN, lichtClip } from "@/lib/hue/street";
@@ -148,7 +148,7 @@ export function ThuisStraat({ lampen, gekoppeld, eigenHuis, customLichten, gewen
       nr,
       kleur: rgbCss(AMBIENT_VENSTER[nr]),
       buitenKleur: rgbCss(AMBIENT_BUITEN),
-      vensterOpacity: clamp01((0.2 * schemer + 0.34 * nacht) * factor * donkerte),
+      vensterOpacity: donkerte > 0 ? sterkteVoorNiveau(Math.max(15, (20 * schemer + 34 * nacht) * factor * donkerte)) : 0,
       buitenOpacity: clamp01((0.07 * schemer + 0.19 * nacht) * factor * donkerte),
     };
   }), [eigenHuisNr, hueGekoppeld, hueStand.aan, hueStand.sterkte, hueStand.rgb, dag, schemer, nacht, donkerte, nu]);
@@ -178,7 +178,7 @@ export function ThuisStraat({ lampen, gekoppeld, eigenHuis, customLichten, gewen
         if (halo && !laag.hue) return null;
         const buiten = soort === "exterior";
         const opacity = halo ? laag.vensterOpacity * 0.22 : buiten ? laag.buitenOpacity : laag.vensterOpacity;
-        return <span key={`${halo ? "halo" : soort}-${laag.nr}`} className={buiten ? "thuis-gloed thuis-buitenlicht" : "thuis-gloed"} style={gedeeldeStijl(buiten ? laag.buitenKleur : laag.kleur, opacity, `/hue/${halo ? "window-halo" : `${!buiten && laag.hue ? "windows-hue" : soort}-house`}-${laag.nr}.png`)} />;
+        return <span key={`${halo ? "halo" : soort}-${laag.nr}`} className={buiten ? "thuis-gloed thuis-buitenlicht" : "thuis-gloed"} style={gedeeldeStijl(buiten ? laag.buitenKleur : laag.kleur, opacity, `/hue/${halo ? "window-halo" : `${!buiten ? "windows-hue" : soort}-house`}-${laag.nr}.png`)} />;
       });
     }
     return LICHTPUNTEN.filter(punt => punt.soort === soort && customLichten.includes(punt.id)).map(punt => {
@@ -186,7 +186,7 @@ export function ThuisStraat({ lampen, gekoppeld, eigenHuis, customLichten, gewen
       if (halo && !laag.hue) return null;
       const buiten = soort === "exterior";
       const opacity = halo ? laag.vensterOpacity * 0.22 : buiten ? laag.buitenOpacity : laag.vensterOpacity;
-      return <span key={(halo ? "halo-" : "") + punt.id + punt.masker} className={buiten ? "thuis-gloed thuis-buitenlicht" : "thuis-gloed"} style={gedeeldeStijl(buiten ? laag.buitenKleur : laag.kleur, opacity, `/hue/${halo ? "window-halo" : `${!buiten && laag.hue ? "windows-hue" : soort}-house`}-${punt.masker}.png`, lichtClip(punt))} />;
+      return <span key={(halo ? "halo-" : "") + punt.id + punt.masker} className={buiten ? "thuis-gloed thuis-buitenlicht" : "thuis-gloed"} style={gedeeldeStijl(buiten ? laag.buitenKleur : laag.kleur, opacity, `/hue/${halo ? "window-halo" : `${!buiten ? "windows-hue" : soort}-house`}-${punt.masker}.png`, lichtClip(punt))} />;
     });
   }
 

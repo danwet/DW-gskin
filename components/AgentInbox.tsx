@@ -606,10 +606,12 @@ function useInboxState() {
     read: [],
   }));
   const [notifLoaded, setNotifLoaded] = useState(false);
+  const notifMutatie = useRef(0);
 
   // De stand staat op de server, maar de browser houdt een spiegel bij. Zo blijft
   // het bolletje kloppen ook als het ophalen een keer misgaat.
   const saveNotif = useCallback((next: { since?: string | null; read?: string[]; markAllRead?: boolean }) => {
+    notifMutatie.current += 1;
     if (!next.markAllRead) {
       const current = leesLokaleNotif();
       schrijfLokaleNotif({
@@ -625,12 +627,14 @@ function useInboxState() {
   }, []);
 
   /**
-   * Haalt de gedeelde gelezen-stand op. Een bericht dat je op één apparaat
-   * gelezen hebt, mag nooit weer ongelezen worden door een trage of oudere
-   * reactie: daarom voegen we samen met wat dit apparaat al weet.
+   * Haalt de gedeelde gelezen-stand op. De server is leidend, zodat een nieuw
+   * antwoord een gesprek weer ongelezen kan maken. Een lopende response die
+   * van vóór een eigen lees-actie stamt, negeren we zodat die het niet direct
+   * terugdraait.
    */
   const refreshNotif = useCallback(async () => {
     const lokaal = leesLokaleNotif();
+    const startMutatie = notifMutatie.current;
     let server: NotifStand | null = null;
     try {
       const response = await fetch("/api/notifications", { cache: "no-store" });
@@ -641,8 +645,21 @@ function useInboxState() {
     } catch {
       // Server onbereikbaar: de spiegel hieronder vult het gat.
     }
+    if (notifMutatie.current !== startMutatie) {
+      // Intussen is er lokaal iets gelezen; deze oude response mag dat niet
+      // terugdraaien. Bij de volgende verversing is de server weer leidend.
+      setNotifLoaded(true);
+      return;
+    }
+    const serverIsLeeg = Boolean(
+      server && !server.since && server.read.length === 0 && (lokaal.since || lokaal.read.length > 0),
+    );
     setNotif((current) => {
-      const read = Array.from(new Set([...current.read, ...lokaal.read, ...(server?.read ?? [])]));
+      // De server is leidend: als daar een gelezen-gesprek uit verdwijnt
+      // omdat er een nieuw antwoord in kwam, moet dat hier ook gebeuren.
+      const read = server && !serverIsLeeg
+        ? server.read
+        : Array.from(new Set([...current.read, ...lokaal.read]));
       const since =
         [current.since, lokaal.since, server?.since ?? null]
           .filter((waarde): waarde is string => Boolean(waarde))
@@ -653,7 +670,7 @@ function useInboxState() {
     });
     setNotifLoaded(true);
     // Eerste keer: stond er nog niets op de server, neem dan deze stand over.
-    if (server && !server.since && server.read.length === 0 && (lokaal.since || lokaal.read.length > 0)) {
+    if (serverIsLeeg) {
       saveNotif(lokaal);
     }
   }, [saveNotif]);
@@ -708,7 +725,9 @@ function useInboxState() {
       // achtergrond verwerkt en hebben hun eigen status.
       .filter((item) => !item.shipment && !item.purchase && !item.payment)
       .filter((item) => !item.archivedAt && !item.savedAt)
-      .filter((item) => Date.parse(item.receivedAt) >= startVanVandaag())
+      // Een nieuw antwoord in een oud gesprek is ook nieuw, ook als het na
+      // één dag niet meer in het gewone dagvenster valt.
+      .filter((item) => item.needsAttention === true || Date.parse(item.receivedAt) >= startVanVandaag())
       .filter((item) => item.receivedAt > notif.since!)
       .filter((item) => !notif.read.includes(item.conversationId))
       .sort((a, b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));

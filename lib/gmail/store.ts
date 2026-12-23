@@ -121,6 +121,17 @@ export async function clearMessages(userId: string): Promise<void> {
   await supabase.from("dw_gmail_messages").delete().eq("user_id", userId);
 }
 
+/**
+ * Knab zet meerdere losse incasso-opdrachten in één Gmail-thread (zelfde
+ * onderwerp). Elk bericht is een eigen incasso en moet dus een eigen kaart en
+ * tijdlijnpost krijgen: gebruik voor Knab de message-id als gesprekssleutel.
+ */
+function opslagThreadId(message: InboundMessage): string {
+  const afzender = (message.fromEmail ?? "").trim().toLowerCase();
+  const vanKnab = /@(?:[a-z0-9-]+\.)*knab\.nl$/.test(afzender);
+  return vanKnab ? message.id : message.threadId ?? message.id;
+}
+
 /** Upserts a batch of messages and reports how many new threads it introduced. */
 export async function saveMessages(
   userId: string,
@@ -129,7 +140,7 @@ export async function saveMessages(
   if (messages.length === 0) return { saved: 0, newMessages: 0, newThreads: 0 };
   const supabase = await dbClient();
 
-  const threadIds = Array.from(new Set(messages.map((message) => message.threadId ?? message.id)));
+  const threadIds = Array.from(new Set(messages.map(opslagThreadId)));
   const { data: existing } = await supabase
     .from("dw_gmail_messages")
     .select("message_id, thread_id")
@@ -151,7 +162,7 @@ export async function saveMessages(
     return {
       user_id: userId,
       message_id: message.id,
-      thread_id: message.threadId ?? message.id,
+      thread_id: opslagThreadId(message),
       from_name: sanitizeText(message.from),
       from_email: sanitizeText(message.fromEmail),
       subject: sanitizeText(message.subject),

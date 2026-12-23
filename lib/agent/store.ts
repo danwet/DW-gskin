@@ -192,7 +192,10 @@ function withUserState(item: MailAssessment, user?: UserMailState): MailAssessme
   // afhandeling niet meer. Zonder deze controle blijft zo'n kaart voor altijd
   // onzichtbaar, want de sync ziet hem als "al beoordeeld" en doet niets.
   const laatsteBericht = Date.parse(item.receivedAt ?? "");
-  const afgehandeldOp = Date.parse(user.handledAt ?? user.archivedAt ?? "");
+  const markeringen = [user.handledAt, user.archivedAt, user.savedAt]
+    .map((waarde) => Date.parse(waarde ?? ""))
+    .filter(Number.isFinite);
+  const afgehandeldOp = markeringen.length ? Math.max(...markeringen) : NaN;
   const verouderd =
     Number.isFinite(laatsteBericht) &&
     Number.isFinite(afgehandeldOp) &&
@@ -667,8 +670,9 @@ export function readMeta(): Promise<AgentMeta> {
  * create duplicate cards; a failed run simply never reaches this function, so
  * prior assessments stay untouched.
  */
-export function upsertAssessments(updates: MailAssessment[]): Promise<MailAssessment[]> {
-  return withLock(async () => {
+export async function upsertAssessments(updates: MailAssessment[]): Promise<MailAssessment[]> {
+  const nieuweBerichten: string[] = [];
+  const next = await withLock(async () => {
     const state = await readState();
     const next: MailAssessment[] = [];
     for (const update of updates) {
@@ -689,6 +693,7 @@ export function upsertAssessments(updates: MailAssessment[]): Promise<MailAssess
       }
       if (existing) {
         const isNewMessage = update.sourceMessageId !== existing.sourceMessageId;
+        if (isNewMessage) nieuweBerichten.push(update.conversationId);
 
         // Only a genuine change counts: the previous status must differ.
         const today = new Date().toLocaleDateString("sv-SE");
@@ -784,15 +789,17 @@ export function upsertAssessments(updates: MailAssessment[]): Promise<MailAssess
           update.attentionReason = update.attentionReason ?? "Nieuw bericht in dit gesprek.";
         }
 
-        // Komt er een nieuw bericht in een gesprek dat jij al had afgehandeld of
-        // gearchiveerd, dan is die afhandeling niet meer geldig: de kaart moet
-        // terug in de lijst staan, anders verdwijnt een nieuwe reactie stil.
+        // Komt er een nieuw bericht in een gesprek dat jij al had afgehandeld,
+        // gearchiveerd of bewaard, dan is die oude afhandeling niet meer geldig:
+        // de kaart moet terug in de lijst staan, anders verdwijnt een nieuwe
+        // reactie stil in Bewaard.
         if (isNewMessage) {
           const user = (state.userState[update.conversationId] ??= {});
-          if (user.handledByUser || user.archivedAt) {
+          if (user.handledByUser || user.archivedAt || user.savedAt) {
             delete user.handledByUser;
             delete user.handledAt;
             delete user.archivedAt;
+            delete user.savedAt;
             update.needsAttention = true;
             update.attentionReason = update.attentionReason ?? "Nieuw bericht in dit gesprek.";
           }
@@ -804,6 +811,20 @@ export function upsertAssessments(updates: MailAssessment[]): Promise<MailAssess
     await writeState(state);
     return next;
   });
+  // Een nieuw antwoord in een gesprek dat je al gelezen had, moet weer
+  // ongelezen kunnen worden. Dat staat in de lichte notificatierij, dus doen
+  // we het pas na de lock van de grote state.
+  if (nieuweBerichten.length > 0) {
+    try {
+      const notif = await readNotificationState();
+      if (notif.read.some((id) => nieuweBerichten.includes(id))) {
+        await writeNotificationState({ read: notif.read.filter((id) => !nieuweBerichten.includes(id)) });
+      }
+    } catch {
+      // Een mislukte lees-stand mag de beoordeling niet tegenhouden.
+    }
+  }
+  return next;
 }
 
 export function markHandled(conversationId: string, handled: boolean): Promise<MailAssessment | null> {

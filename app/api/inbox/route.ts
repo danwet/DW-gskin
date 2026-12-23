@@ -30,7 +30,7 @@ import { gmailRefreshTokenState } from "@/lib/gmail/connection";
 import { refreshGoogleAccessToken } from "@/lib/google-token";
 import { getSyncProgress, type SyncProgress } from "@/lib/gmail/sync";
 import { archiveGmailMessage, markGmailMessageRead } from "@/lib/gmail/actions";
-import { laatsteAfzenderPerThread } from "@/lib/gmail/store";
+import { laatsteAfzenderPerThread, listStoredMessages } from "@/lib/gmail/store";
 import { meldInboxWijziging } from "@/lib/realtime";
 import { magItemZien } from "@/lib/eigenaar";
 
@@ -142,16 +142,27 @@ export async function GET() {
       // meteen bij het laden als de Gmail-toegang beschikbaar is, zodat het
       // niet hoeft te wachten op de volgende syncronde.
       const nu = new Date().toISOString();
+      const gmailBerichten = gmailRefreshToken ? await listStoredMessages(user.id).catch(() => []) : [];
+      const archiveerIncassomail = async (conversationId: string, bronId?: string): Promise<boolean> => {
+        if (!gmailRefreshToken) return false;
+        const ids = new Set(
+          gmailBerichten.filter((row) => row.thread_id === conversationId).map((row) => row.message_id),
+        );
+        if (bronId) ids.add(bronId);
+        if (ids.size === 0) return false;
+        for (const id of ids) {
+          await markGmailMessageRead(gmailRefreshToken, id).catch(() => null);
+          const resultaat = await archiveGmailMessage(gmailRefreshToken, id).catch(() => null);
+          if (!resultaat?.ok) return false;
+        }
+        return true;
+      };
       const gearchiveerdeIncassos: MailAssessment[] = [];
       if (gmailRefreshToken) {
         for (const item of metTegenpartij) {
           if (item.mailbox !== "gmail" || item.archivedAt) continue;
           if (!magIncassoArchiveren(normaliseerIncasso(item))) continue;
-          const berichtId = item.sourceMessageId;
-          if (!berichtId) continue;
-          await markGmailMessageRead(gmailRefreshToken, berichtId).catch(() => null);
-          const resultaat = await archiveGmailMessage(gmailRefreshToken, berichtId).catch(() => null);
-          if (!resultaat?.ok) continue;
+          if (!(await archiveerIncassomail(item.conversationId, item.sourceMessageId))) continue;
           item.archivedAt = nu;
           gearchiveerdeIncassos.push(item);
         }
@@ -168,10 +179,7 @@ export async function GET() {
         const genormaliseerd = normaliseerIncasso(pasMailGeheugenToe(item, geheugen, bevestigdeVoorbeelden));
         if (!isVerlopenIncasso(genormaliseerd)) continue;
         if (item.mailbox === "gmail") {
-          const berichtId = genormaliseerd.sourceMessageId || item.sourceMessageId;
-          if (!gmailRefreshToken || !berichtId) continue;
-          const resultaat = await archiveGmailMessage(gmailRefreshToken, berichtId).catch(() => null);
-          if (!resultaat?.ok) continue;
+          if (!(await archiveerIncassomail(item.conversationId, genormaliseerd.sourceMessageId || item.sourceMessageId))) continue;
         }
         item.archivedAt = nu;
         verlopenIncassos.push(item);

@@ -301,6 +301,7 @@ export async function triageStep(userId: string, ownerEmail?: string | null): Pr
     .slice(0, TRIAGE_BATCH);
 
   const updates = [];
+  const teMarkeren: string[] = [];
   const errors: string[] = [];
   const geheugen = await leesMailGeheugen(userId).catch(() => undefined);
   const instructies = await leesPersoonlijkeInstructies(userId).catch(() => undefined);
@@ -311,13 +312,19 @@ export async function triageStep(userId: string, ownerEmail?: string | null): Pr
     try {
       const draft = await classifyConversation(target, { provider, apiKey, model, geheugen, instructies });
       updates.push(buildAssessment(target, draft, new Date(), "gmail", ownerEmail));
-      await markThreadTriaged(userId, threadId);
+      teMarkeren.push(threadId);
     } catch (error) {
       errors.push(error instanceof Error ? error.message : "Classificatie mislukt.");
     }
   }
 
-  if (updates.length > 0) await upsertAssessments(updates);
+  if (updates.length > 0) {
+    // Pas markeren nadat de beoordeling echt is opgeslagen. Anders kan een
+    // mislukte state-write een mail als triaged achterlaten zonder kaart; de
+    // triage ziet hem dan nooit meer terug (zo verdween de NVIDIA-mail).
+    await upsertAssessments(updates);
+    for (const threadId of teMarkeren) await markThreadTriaged(userId, threadId).catch(() => null);
+  }
 
   // Oudere kaarten krijgen alsnog het urgentie-oordeel van het model.
   if (updates.length === 0) await backfillTiers(userId, { provider, apiKey, model });
