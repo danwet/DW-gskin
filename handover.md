@@ -2,6 +2,10 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 23 december — push `4e6ffe8`
+
+- Op verzoek van Daniel na de build gecommit en gepusht: `4e6ffe8` "Verkort acties en afzendernamen; plaats nieuwe post-its hoger" naar `origin/main`; `git pull --rebase` was up to date. Bevat de korte actie-/afzendernamen (Betaal rekening, ICS, Howden), de hogere post-itplaatsing met overlap, de werkafspraken en de Mac-build van 12:20.
+
 ## 23 december — Mac-build 12:20 (korte acties/namen en hogere post-its)
 
 - `npm run desktop:build` geslaagd: `/Applications/Gskin.app` is van 23 december 12:20, 24,61 MiB; `codesign --verify --strict` OK. Bevat de kortere actie- en afzendernamen ("Betaal rekening", ICS, Howden) en de nieuwe post-itplaatsing in de bovenste helft van de vrije verticale ruimte, met overlap toegestaan.
@@ -392,7 +396,7 @@
 
 ## Status nu
 
-- Laatste push: `d724332` (23 dec, "Zet ICS-rekening met 21-dagentermijn op tijdlijn en maak actie Betaal creditcardrekening").
+- Laatste push: `4e6ffe8` (23 dec, "Verkort acties en afzendernamen; plaats nieuwe post-its hoger").
 - Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,61 MiB, 23 dec 12:20; geldig getekend); bevat de korte actie-/afzendernamen en de hogere post-itplaatsing met overlap.
 - Dev-server: momenteel niet actief (poort 3000 reageert niet). Op 23 dec alleen tijdelijk gestart om de Gmail-previewroute lokaal te controleren en daarna weer gestopt. Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
