@@ -2,6 +2,17 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 23 december — Mac-build 11:53 (rood enveloppje ongelezen mail)
+
+- `npm run desktop:build` geslaagd: `/Applications/Gskin.app` is van 23 december 11:53, 24,61 MiB; `codesign --verify --strict` OK. Bevat de CSS-fix waardoor het enveloppje van een ongelezen mail ook in de Backlog/contextlijst rood wordt.
+- Het draaiende proces (PID 89144, gestart 11:02) is nog de vorige build; Gskin volledig afsluiten en heropenen om deze build te laden. Nog niet gepusht.
+
+## 23 december — Rood envelopje voor ongelezen mail in de contextlijst
+
+- In de Backlog/mijn actie nodig-lijst kreeg het ICS-item wel de gesloten enveloppe en de klasse `gskin2-nieuwe-envelop` (title "Nieuwe mail"), maar bleef het icoon gedempt blauw. De rode CSS-regel was alleen geschreven voor `.gskin2-context .gskin2-actie .gskin2-nieuwe-envelop`; de contextlijst gebruikt in dit pad een knop met de klasse `post-rij`.
+- De bestaande regel in `app/globals.css` geldt nu ook voor `.gskin2-context .post-rij .gskin2-nieuwe-envelop svg`. Werkafspraak toegevoegd: ongelezen e-mail krijgt een rood gesloten envelopje, gelezen mail het gedempte open icoon.
+- In de draaiende dev-preview met Gskin2-skin en dev-login gecontroleerd: het ICS-item in "Mijn actie nodig" is ongelezen, heeft de klasse en title, en de computed `svg`-kleur ging van `rgb(80, 88, 135)` naar `rgb(229, 52, 47)` (`var(--dot-red)`). Geen build of push.
+
 ## 23 december — push `997a043`
 
 - Op verzoek van Daniel na de build gecommit en gepusht: `997a043` "Herstel ICS-rekeningoverzicht, incasso- en waarschuwingsregels en Hue-glas" naar `origin/main`; `git pull --rebase` was up to date.
@@ -337,7 +348,7 @@
 ## Status nu
 
 - Laatste push: `997a043` (23 dec, "Herstel ICS-rekeningoverzicht, incasso- en waarschuwingsregels en Hue-glas").
-- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,61 MiB, 23 dec 11:01; geldig getekend); bevat het ICS-herstel, de incasso-/waarschuwingsfixes en de Hue-glaswijzigingen.
+- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,61 MiB, 23 dec 11:53; geldig getekend); bevat de rode ongelezen-envelop in de contextlijst.
 - Dev-server: momenteel niet actief (poort 3000 reageert niet). Op 23 dec alleen tijdelijk gestart om de Gmail-previewroute lokaal te controleren en daarna weer gestopt. Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
 - `lib/thuis-verbinding.ts`: de lokale Thuis-detectie via `http://127.0.0.1:47183` draait niet meer vanaf localhost/127.0.0.1 in de browser (dev-preview), omdat de Mac-proxy alleen zijn eigen deployed origin toestaat; dit gaf een CORS-fout in de console. Op de deployed website en in de Mac-app werkt de detectie ongewijzigd.

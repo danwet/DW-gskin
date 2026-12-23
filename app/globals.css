@@ -2389,7 +2389,8 @@ button.menubalk-tab {
 .gskin2-rail-actions-buttons {display:flex;align-items:center;gap:14px;translate:0 var(--gskin2-rail-acties-verschuiving,0px)}
 .atelier-round[aria-label="Document"] svg {color:inherit!important}
 .dark .gskin2-context .gskin2-actie svg {color:#ebebf4!important}
-.gskin2-context .gskin2-actie .gskin2-nieuwe-envelop svg {color:var(--dot-red)!important}
+.gskin2-context .gskin2-actie .gskin2-nieuwe-envelop svg,
+.gskin2-context .post-rij .gskin2-nieuwe-envelop svg {color:var(--dot-red)!important}
 .dark .gskin2-context .gskin2-actie .gskin2-lijn-icoon--play svg {color:inherit!important}
 .atelier-rail h2::after {content:"."}
 /* "Weg" blijft zoals het is (cursief, accent); "gewerkt" rechtop en zwart,
