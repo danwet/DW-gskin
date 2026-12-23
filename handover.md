@@ -2,6 +2,32 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 23 december — Mac-build 10:16 (Mercedes-factuur, PDF-preview en Hue)
+
+- `npm run desktop:build` geslaagd: `/Applications/Gskin.app` is van 23 december 10:16, 24,65 MiB; `codesign --verify --strict` OK.
+- Bevat de gecorrigeerde Mercedes-Benz-factuur (al betaald → info), de pdf.js-preview voor originele PDF-bijlagen en de openstaande Hue-raamhelderheid/dimcurve-wijzigingen. Het draaiende proces (PID 40229, gestart 09:56) is nog de vorige build; Gskin volledig afsluiten en heropenen om deze build te laden. Nog niet gepusht.
+
+## 23 december — Mercedes-Benz-factuur al betaald + originele PDF-preview
+
+- De mail `1a2a2145605efa48` "Uw factuur bij abonnement 011000444307" stond fout als open factuur: `action_needed`, `moet`, "Betaal € 14,50", deadline 2026-12-26 (schatting), impact "Aanmaning of incassokosten mogelijk" en `paymentStatus: open_per_sender`.
+- De bijlage `SUBSCRIPTION_RECURRING_INVOICE-011000444307.pdf` (twee pagina's) is gelezen: **Betalingswijze KREDIETKAART**, abonnement voor 19.12.2026–18.01.2027, netto € 11,98 + btw € 2,52, **Totaal betaald bedrag € 14,50**. Er staat geen openstaand bedrag, IBAN, betaalverzoek of betaaldatum/vervaldatum in; de mail zelf zegt alleen dat de factuur voor de huidige factureringsperiode bijgevoegd is. Conclusie: dit is een doorlopend creditcardabonnement dat al is betaald, geen actie voor Daniel.
+- `attachmentShowsPaidTotal` in `lib/agent/build.ts` herkent zo'n betaald totaal in de bijlagetekst. `buildAssessment` zet dan `classification info`, `tier hoeft_niet`, `nextAction "Geen actie"`, `priorityReason "Al betaald volgens de bijlage"`, `invoice.paymentStatus paid_confirmed`, een korte `paymentAdvice`, `deadline`/`deadlineIsEstimate`/`impact` weg en legt een `payment`-record vast (EUR 14,50, factuurnummer). Regel toegevoegd aan `STANDAARD_WERKAFSPRAKEN`.
+- De bestaande kaart is via `herstelAssessment` live bijgewerkt (updatedAt 2026-12-23T09:11:01.768Z): `info`/`hoeft_niet`/"Geen actie", betaald, geen deadline, `paymentStatus paid_confirmed`; `mailFacts.invoice` is gelijkgetrokken. Opnieuw gelezen via `readAssessments`.
+- Previewfix: de paperclip opende voor PDF's een iframe, dat in de Mac-WKWebView leeg bleef. `AtelierList` gebruikt voor `preview === "pdf"` nu de bestaande `InvoicePreview` (pdf.js-canvas) met `allePaginas`; `InvoicePreview` rendert daarvoor alle pagina's (scan-gebruik blijft pagina 1). `app/api/gmail/berichtdelen` herkent een PDF nu ook aan de `.pdf`-extensie als Gmail `application/octet-stream` als mime geeft.
+- Getest: `npx tsc --noEmit`; `buildAssessment` op de echte Mercedes-mail/bijlagetekst gaf info/hoeft_niet/Geen actie/paid_confirmed en een payment-record; de live state is na herstel opnieuw gelezen. De aangepaste `InvoicePreview` met een tweetraps-PDF-fixture in headless Chrome: 2 canvassen met inhoud, aria-labels "pagina 1 van 2"/"pagina 2 van 2". De echte Gmail-previewroute kon lokaal niet worden opgeroepen omdat `GMAIL_TOKEN_SECRET` hier ontbreekt (409). Niet in de Mac-app handmatig bekeken; nog niet gebouwd of gepusht.
+
+## 23 december — Hue-raamhelderheid
+
+- De daglichtfactor dempte ingeschakeld Hue-binnenlicht tot 22%; de raammaskers hadden bovendien maximaal 69% dekking. Eigen Hue-ramen gebruiken nu de volledige dimcurve onafhankelijk van daglicht en aparte raammaskers met volle dekking. Ambientramen en buitenlampen behouden hun eigen dag/nachtweergave, beeldassets en echte Hue-dimmerwaarden blijven gelijk.
+
+## 23 december — Hue-dimcurve
+
+- Visuele dimcurve in `lib/hue/kleur.ts` aangepast van exponent 0,8 naar 0,2. Bij 25% stijgt de basislichtsterkte van circa 41% naar 79%; nul en 100% behouden hun eindwaarden. Geen beeldasset of echte Hue-dimmerwaarde aangepast.
+
+## 23 december — Hue-daglicht
+
+- Buitenlampen en ambientramen doven bij zonsopkomst; dag- en basisassets lokaal gecorrigeerd voor ingebakken gloed en donkerder glas. De visuele Hue-intensiteit is 15% hoger, de dimmeruitvoer blijft gelijk.
+
 ## 23 december — Mac-build en publieke fontkeuze (09:26)
 
 - Mac-build geslaagd en geïnstalleerd in `/Applications/Gskin.app`; signature gecontroleerd. Dezelfde fontselectie is nu ook beschikbaar in de webversie.
@@ -280,8 +306,8 @@
 ## Status nu
 
 - Laatste push: `d9c84cf` (21 dec, "Versterk post-it-inspringing en lijn incasso-rijen uit"). De vorige code-push `d9e5ae1` is live op Vercel (route geeft 401 in plaats van 404).
-- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24 MiB, 21 dec 22:20; geldig getekend); bevat alle wijzigingen van 21 december inclusief de Google Analytics-zendingsfix en de Chatterbox V2/V3-wissel.
-- Dev-server: momenteel niet actief (poort 3000 reageert niet, 21 dec 22:00). Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
+- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,65 MiB, 23 dec 10:16; geldig getekend); bevat de Mercedes-factuurcorrectie, de pdf.js-PDF-preview en de Hue-raamhelderheid/dimcurve-wijzigingen.
+- Dev-server: momenteel niet actief (poort 3000 reageert niet). Op 23 dec alleen tijdelijk gestart om de Gmail-previewroute lokaal te controleren en daarna weer gestopt. Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
 - `lib/thuis-verbinding.ts`: de lokale Thuis-detectie via `http://127.0.0.1:47183` draait niet meer vanaf localhost/127.0.0.1 in de browser (dev-preview), omdat de Mac-proxy alleen zijn eigen deployed origin toestaat; dit gaf een CORS-fout in de console. Op de deployed website en in de Mac-app werkt de detectie ongewijzigd.
 

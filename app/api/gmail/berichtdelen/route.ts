@@ -17,7 +17,9 @@ function files(part: Part): Part[] {
 
 function previewSoort(mime: string, naam = "") {
   if (/^image\/(png|jpeg|gif|webp)$/i.test(mime)) return "image";
-  if (mime === "application/pdf") return "pdf";
+  // Gmail levert sommige PDF-bijlagen als application/octet-stream; het
+  // bestand heeft dan nog steeds een .pdf-naam en moet gewoon te bekijken zijn.
+  if (mime === "application/pdf" || /\.pdf$/i.test(naam)) return "pdf";
   if (mime === "text/plain") return "text";
   if (mime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" || /\.docx$/i.test(naam)) return "docx";
   return null;

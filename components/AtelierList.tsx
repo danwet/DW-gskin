@@ -5,6 +5,7 @@ import type { MailAssessment } from "@/lib/agent/types";
 import { MailAntwoordOnder } from "./AtelierContent";
 import { AtelierDetail, partUrl, type MailPart } from "./AtelierDetail";
 import { DocxPreview } from "./DocxPreview";
+import { InvoicePreview } from "./InvoicePreview";
 import { startOfLogicalDay } from "@/lib/day-boundary";
 import { betaalTekst, declareerTekst, heeftGeenActie, informatieLabel, schoneActie, veiligheidsActie } from "@/lib/actie-tekst";
 import { haalHandtekening, handtekeningUitCache } from "@/lib/handtekening";
@@ -311,6 +312,7 @@ export function Panel({item,onDoorsturen,onUpdate,onRemove,onTerug,inline,bijlag
         </header>
         {bijlage.preview === "docx" ? <DocxPreview url={partUrl(bijlage.messageId ?? id,bijlage.part,true)} /> :
           bijlage.preview === "image" ? <img src={partUrl(bijlage.messageId ?? id,bijlage.part,true)} alt={bijlage.name} /> :
+          bijlage.preview === "pdf" ? <InvoicePreview url={partUrl(bijlage.messageId ?? id,bijlage.part,true)} title={bijlage.name} allePaginas /> :
           bijlage.preview ? <iframe title={bijlage.name} src={partUrl(bijlage.messageId ?? id,bijlage.part,true)} /> :
           <p>Voor dit bestandstype is geen voorbeeld beschikbaar. Je kunt de bijlage downloaden.</p>}
       </div>

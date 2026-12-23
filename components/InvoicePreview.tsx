@@ -2,13 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 
-export function InvoicePreview({ url, title }: { url: string; title: string }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+export function InvoicePreview({ url, title, allePaginas = false }: { url: string; title: string; allePaginas?: boolean }) {
+  const houderRef = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     let destroy: (() => void) | null = null;
+    setFailed(false);
+    houderRef.current?.replaceChildren();
 
     (async () => {
       try {
@@ -20,19 +22,30 @@ export function InvoicePreview({ url, title }: { url: string; title: string }) {
         };
         const pdf = await task.promise;
         if (cancelled) return;
-        const page = await pdf.getPage(1);
-        const canvas = canvasRef.current;
-        if (!canvas) return;
-        const parentWidth = canvas.parentElement?.clientWidth || 520;
-        const base = page.getViewport({ scale: 1 });
-        const viewport = page.getViewport({ scale: Math.max(parentWidth, 320) / base.width });
-        const context = canvas.getContext("2d");
-        if (!context) return;
-        const ratio = Math.min(window.devicePixelRatio || 1, 2);
-        canvas.width = Math.floor(viewport.width * ratio);
-        canvas.height = Math.floor(viewport.height * ratio);
-        context.setTransform(ratio, 0, 0, ratio, 0, 0);
-        await page.render({ canvasContext: context, viewport }).promise;
+        const houder = houderRef.current;
+        if (!houder) return;
+        const aantal = allePaginas ? pdf.numPages : 1;
+        const breedte = Math.max(houder.clientWidth || 520, 320);
+        const eerstePagina = await pdf.getPage(1);
+        const basisBreedte = eerstePagina.getViewport({ scale: 1 }).width;
+        for (let nummer = 1; nummer <= aantal; nummer += 1) {
+          if (cancelled) return;
+          const page = nummer === 1 ? eerstePagina : await pdf.getPage(nummer);
+          const viewport = page.getViewport({ scale: breedte / basisBreedte });
+          const canvas = document.createElement("canvas");
+          canvas.className = "block h-auto w-full bg-white";
+          canvas.setAttribute("role", "img");
+          canvas.setAttribute("aria-label", `${title} — pagina ${nummer} van ${aantal}`);
+          if (nummer > 1) canvas.style.marginTop = "12px";
+          houder.appendChild(canvas);
+          const context = canvas.getContext("2d");
+          if (!context) return;
+          const ratio = Math.min(window.devicePixelRatio || 1, 2);
+          canvas.width = Math.floor(viewport.width * ratio);
+          canvas.height = Math.floor(viewport.height * ratio);
+          context.setTransform(ratio, 0, 0, ratio, 0, 0);
+          await page.render({ canvasContext: context, viewport }).promise;
+        }
       } catch {
         if (!cancelled) setFailed(true);
       }
@@ -41,8 +54,9 @@ export function InvoicePreview({ url, title }: { url: string; title: string }) {
     return () => {
       cancelled = true;
       destroy?.();
+      houderRef.current?.replaceChildren();
     };
-  }, [url]);
+  }, [url, title, allePaginas]);
 
   if (failed) {
     return (
@@ -55,8 +69,7 @@ export function InvoicePreview({ url, title }: { url: string; title: string }) {
   }
 
   return (
-    <div className="min-h-[420px] w-full overflow-auto rounded-xl border border-[var(--line)] bg-white">
-      <canvas ref={canvasRef} aria-label={title} className="block h-auto w-full bg-white" />
+    <div ref={houderRef} aria-label={title} className="min-h-[420px] w-full overflow-auto rounded-xl border border-[var(--line)] bg-white">
     </div>
   );
 }

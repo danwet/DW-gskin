@@ -285,6 +285,16 @@ export function invoiceFromAttachmentText(
 }
 
 /**
+ * Een factuur kan in de bijlage zelf bevestigen dat het totaal al is betaald,
+ * bijvoorbeeld met het label "Totaal betaald bedrag" bij een creditcard-
+ * abonnement. Dan is er niets te betalen, ook al heet het document "Factuur".
+ */
+export function attachmentShowsPaidTotal(text: string): boolean {
+  return /\b(?:totaal\s+betaald(?:\s+bedrag)?|total\s+(?:amount\s+)?paid|amount\s+paid|paid\s+in\s+full)\b/i.test(text) &&
+    !/\b(?:nog\s+niet\s+betaald|niet\s+betaald|unpaid|openstaand|achterstallig)\b/i.test(text);
+}
+
+/**
  * A payment action names the amount, so the card reads "Betaal € 42,84"
  * instead of a bare command.
  */
@@ -598,13 +608,21 @@ export function buildAssessment(
     if (incassoVlag) delete invoice.invoiceNumber;
     else invoice = undefined;
   }
+  const betaaldInBijlage = Boolean(invoice && !incassoVlag && attachmentShowsPaidTotal(attachmentText));
+  if (invoice && betaaldInBijlage) {
+    invoice = {
+      ...invoice,
+      paymentStatus: "paid_confirmed",
+      paymentAdvice: "Al betaald volgens de bijlage; geen actie nodig.",
+    };
+  }
   if (!incassoVlag && draft.invoice?.paymentStatus !== "paid_confirmed" &&
       (!owner || latest.fromEmail?.toLowerCase() !== owner) &&
       (!invoice?.invoiceNumber || !tekstVoorBedrag.includes(invoice.invoiceNumber))) {
     invoice = betaalverzoekUitMail(latest) ?? invoice;
   }
   const factuurZonderIncasso = Boolean(factuurInMail && !incassoVlag && invoice && invoice.paymentStatus !== "paid_confirmed");
-  const classification = incassoVlag ? "waiting" : invoice?.paymentRequest || factuurZonderIncasso ? "action_needed" : draft.classification;
+  const classification = incassoVlag ? "waiting" : betaaldInBijlage ? "info" : invoice?.paymentRequest || factuurZonderIncasso ? "action_needed" : draft.classification;
   const consequence = draft.senderSays || draft.possibleConsequence
     ? {
         senderSays: draft.senderSays ?? undefined,
@@ -612,7 +630,7 @@ export function buildAssessment(
       }
     : undefined;
   const actieVerwacht = classification === "action_needed" || classification === "reply_needed";
-  const explicieteDeadline = invoice?.paymentRequest ? invoice.dueDate :
+  const explicieteDeadline = betaaldInBijlage ? undefined : invoice?.paymentRequest ? invoice.dueDate :
     (!invoice && actieVerwacht ? deadlineUitBerichten(conversation) : undefined) ?? draft.deadline;
   const paymentFailed = meldtMislukteBetaling(latest.subject, latest.body || latest.snippet);
   const subject = capitalizeSubject(latest.subject);
@@ -636,10 +654,12 @@ export function buildAssessment(
     // model: ver weg is 'mag', dichtbij (of onbekend) is 'moet'.
     tier: incassoVlag
       ? "mag"
+      : betaaldInBijlage
+        ? "hoeft_niet"
       : invoice && invoice.paymentStatus
         ? (invoiceTier(invoice, now.getTime()) ?? draft.tier)
         : draft.tier,
-    nextAction: incassoVlag ? "Incasso" : invoice?.paymentRequest
+    nextAction: incassoVlag ? "Incasso" : betaaldInBijlage ? "Geen actie" : invoice?.paymentRequest
       ? betaalverzoekActie(invoice.amount!)
       : withInvoiceAmount(
       factuurZonderIncasso
@@ -655,7 +675,7 @@ export function buildAssessment(
       invoice?.currency,
       factuurZonderIncasso || draft.classification === "action_needed",
     ),
-    priorityReason: draft.priorityReason || "",
+    priorityReason: betaaldInBijlage ? "Al betaald volgens de bijlage" : draft.priorityReason || "",
     // Geen datum in de mail? Dan hanteren we een normale reactietermijn van
     // drie dagen in plaats van een verzonnen datum. Zo blijft de pil eerlijk:
     // "over 3 dagen" en de datum eronder wijzen dezelfde kant op.
@@ -669,7 +689,7 @@ export function buildAssessment(
       ? draft.relevantUntil : undefined,
     paymentFailed: paymentFailed || undefined,
     consequence,
-    impact: draft.impact ?? undefined,
+    impact: betaaldInBijlage ? undefined : draft.impact ?? undefined,
     invoice,
     preparedAction: draft.preparedAction || undefined,
     draftReply: incassoVlag ? undefined : invoice?.paymentRequest ? undefined : draft.draftReply || undefined,
@@ -699,7 +719,15 @@ export function buildAssessment(
     shipment: mergeShipment(draft.shipment, detectShipment(latest)),
     // Iets dat gekocht is hoort bij Bestellingen, niet bij de losse berichten.
     purchase: purchaseFromDraft(draft.purchase, counterparty.from || latest.from, invoiceText),
-    payment: (paymentFailed || invoice?.paymentRequest || (invoice && invoice.paymentStatus !== "paid_confirmed")) ? undefined : detectPayment(latest) ?? undefined,
+    payment: betaaldInBijlage
+      ? {
+          supplier: invoice?.supplier ?? counterparty.from,
+          amount: invoice?.amount,
+          currency: invoice?.currency,
+          paidAt: latest.receivedAt,
+          reference: invoice?.invoiceNumber,
+        }
+      : (paymentFailed || invoice?.paymentRequest || (invoice && invoice.paymentStatus !== "paid_confirmed")) ? undefined : detectPayment(latest) ?? undefined,
     // Geen gesprekskopie in de kaart: die werd nergens gelezen en kostte 230 KB
     // in het statusdocument. De berichten staan in dw_gmail_messages.
   };

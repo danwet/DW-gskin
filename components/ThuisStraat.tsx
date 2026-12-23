@@ -19,7 +19,7 @@ type Props = {
   weerConditie?: string | null;
 };
 
-type HuisLaag = { nr: number; kleur: string; buitenKleur: string; vensterOpacity: number; buitenOpacity: number };
+type HuisLaag = { nr: number; hue?: boolean; kleur: string; buitenKleur: string; vensterOpacity: number; buitenOpacity: number };
 
 const HUIS_NUMMERS = [1, 2, 3, 4, 5] as const;
 const AMBIENT_VENSTER: Record<number, [number, number, number]> = {
@@ -126,6 +126,7 @@ export function ThuisStraat({ lampen, gekoppeld, eigenHuis, customLichten, gewen
   const hueStand = bepaalHueStand(actueleLampen, gewenst ?? undefined);
   const hueGekoppeld = gesimuleerd || gekoppeld;
 
+  const donkerte = 1 - smooth(zonHoogte, -6, -0.833);
   const huizen = useMemo<HuisLaag[]>(() => HUIS_NUMMERS.map((nr) => {
     let modus: "hue" | "ambient" | "uit";
     if (eigenHuisNr === 0) modus = hueGekoppeld ? (hueStand.aan ? "hue" : "uit") : "ambient";
@@ -134,10 +135,11 @@ export function ThuisStraat({ lampen, gekoppeld, eigenHuis, customLichten, gewen
     if (modus === "hue") {
       return {
         nr,
+        hue: true,
         kleur: rgbCss(hueStand.rgb),
         buitenKleur: rgbCss(hueStand.rgb),
-        vensterOpacity: clamp01(hueStand.sterkte * (0.22 + 0.78 * (1 - dag)) * 0.95),
-        buitenOpacity: clamp01(hueStand.sterkte * (0.26 + 0.74 * (1 - dag)) * 0.9),
+        vensterOpacity: hueStand.sterkte,
+        buitenOpacity: clamp01(hueStand.sterkte * 1.15 * donkerte * (0.26 + 0.74 * (1 - dag)) * 0.9),
       };
     }
     if (modus === "uit") return { nr, kleur: "", buitenKleur: "", vensterOpacity: 0, buitenOpacity: 0 };
@@ -146,10 +148,10 @@ export function ThuisStraat({ lampen, gekoppeld, eigenHuis, customLichten, gewen
       nr,
       kleur: rgbCss(AMBIENT_VENSTER[nr]),
       buitenKleur: rgbCss(AMBIENT_BUITEN),
-      vensterOpacity: clamp01((0.05 * dag + 0.2 * schemer + 0.34 * nacht) * factor),
-      buitenOpacity: clamp01((0.02 * dag + 0.07 * schemer + 0.19 * nacht) * factor),
+      vensterOpacity: clamp01((0.2 * schemer + 0.34 * nacht) * factor * donkerte),
+      buitenOpacity: clamp01((0.07 * schemer + 0.19 * nacht) * factor * donkerte),
     };
-  }), [eigenHuisNr, hueGekoppeld, hueStand.aan, hueStand.sterkte, hueStand.rgb, dag, schemer, nacht, nu]);
+  }), [eigenHuisNr, hueGekoppeld, hueStand.aan, hueStand.sterkte, hueStand.rgb, dag, schemer, nacht, donkerte, nu]);
 
   const zonOpacity = smooth(zonHoogte, -3, 1.2) * weerZicht * clamp01(0.2 + 0.8 * Math.max(dag, schemer));
   const maanOpacity = (maanVerlichting > 0.02 ? smooth(maanHoogte, -1, 5) : 0) * weerZicht
@@ -175,14 +177,14 @@ export function ThuisStraat({ lampen, gekoppeld, eigenHuis, customLichten, gewen
       return huizen.map(laag => {
         const buiten = soort === "exterior";
         const opacity = buiten ? laag.buitenOpacity : laag.vensterOpacity;
-        return <span key={`${soort}-${laag.nr}`} className={buiten ? "thuis-gloed thuis-buitenlicht" : "thuis-gloed"} style={gedeeldeStijl(buiten ? laag.buitenKleur : laag.kleur, opacity, `/hue/${soort}-house-${laag.nr}.png`)} />;
+        return <span key={`${soort}-${laag.nr}`} className={buiten ? "thuis-gloed thuis-buitenlicht" : "thuis-gloed"} style={gedeeldeStijl(buiten ? laag.buitenKleur : laag.kleur, opacity, `/hue/${!buiten && laag.hue ? "windows-hue" : soort}-house-${laag.nr}.png`)} />;
       });
     }
     return LICHTPUNTEN.filter(punt => punt.soort === soort && customLichten.includes(punt.id)).map(punt => {
       const laag = huizen[punt.masker - 1];
       const buiten = soort === "exterior";
       const opacity = buiten ? laag.buitenOpacity : laag.vensterOpacity;
-      return <span key={punt.id + punt.masker} className={buiten ? "thuis-gloed thuis-buitenlicht" : "thuis-gloed"} style={gedeeldeStijl(buiten ? laag.buitenKleur : laag.kleur, opacity, `/hue/${soort}-house-${punt.masker}.png`, lichtClip(punt))} />;
+      return <span key={punt.id + punt.masker} className={buiten ? "thuis-gloed thuis-buitenlicht" : "thuis-gloed"} style={gedeeldeStijl(buiten ? laag.buitenKleur : laag.kleur, opacity, `/hue/${!buiten && laag.hue ? "windows-hue" : soort}-house-${punt.masker}.png`, lichtClip(punt))} />;
     });
   }
 
@@ -194,8 +196,8 @@ export function ThuisStraat({ lampen, gekoppeld, eigenHuis, customLichten, gewen
         {lichtLagen("windows")}
         <div className="thuis-gevel">{straatLagen}</div>
         {lichtLagen("exterior")}
-        <span className="thuis-lantaarn-grond" style={{ opacity: smooth(1 - dag, .35, .9) }} />
-        <span className="thuis-straatlantaarn" style={{ opacity: smooth(1 - dag, .35, .9) }} />
+        <span className="thuis-lantaarn-grond" style={{ opacity: Math.min(donkerte, smooth(1 - dag, .35, .9)) }} />
+        <span className="thuis-straatlantaarn" style={{ opacity: Math.min(donkerte, smooth(1 - dag, .35, .9)) }} />
 
         {sterrenOpacity > 0.02 && <div className="thuis-sterren" style={{ opacity: sterrenOpacity }} />}
 

@@ -70,7 +70,7 @@ export function lampKleur(lamp: HueLamp): { rgb: [number, number, number]; modus
 
 export function sterkteVoorNiveau(niveau: number): number {
   if (niveau <= 0) return 0;
-  return clamp(0.12 + 0.88 * Math.pow(clamp(niveau, 0, 100) / 100, 0.8), 0, 1);
+  return clamp(0.12 + 0.88 * Math.pow(clamp(niveau, 0, 100) / 100, 0.2), 0, 1);
 }
 
 export type HueStand = { aan: boolean; niveau: number; sterkte: number; rgb: [number, number, number]; modus: Kleurmodus };
