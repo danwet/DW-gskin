@@ -2,6 +2,10 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 23 december — push `d724332`
+
+- Op verzoek van Daniel na de build gecommit en gepusht: `d724332` "Zet ICS-rekening met 21-dagentermijn op tijdlijn en maak actie Betaal creditcardrekening" naar `origin/main`; `git pull --rebase` was up to date. Bevat de deadline-/termijnherkenning, de actiewijziging, de werkafspraak, de handover en de Mac-build van 12:08.
+
 ## 23 december — Mac-build 12:08 (ICS-deadline en Betaal-actie)
 
 - `npm run desktop:build` geslaagd: `/Applications/Gskin.app` is van 23 december 12:08, 24,61 MiB; `codesign --verify --strict` OK. Bevat de ICS-deadline van 13 januari 2027, de actie "Betaal creditcardrekening", de tijdlijn- en postit-timing en de termijnherkenning.
@@ -363,7 +367,7 @@
 
 ## Status nu
 
-- Laatste push: `c4860cd` (23 dec, "Maak envelopje van ongelezen mail rood in contextlijst").
+- Laatste push: `d724332` (23 dec, "Zet ICS-rekening met 21-dagentermijn op tijdlijn en maak actie Betaal creditcardrekening").
 - Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,61 MiB, 23 dec 12:08; geldig getekend); bevat de ICS-deadline (13 jan 2027), de actie "Betaal creditcardrekening" en de postit-timing.
 - Dev-server: momenteel niet actief (poort 3000 reageert niet). Op 23 dec alleen tijdelijk gestart om de Gmail-previewroute lokaal te controleren en daarna weer gestopt. Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
