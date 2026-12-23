@@ -5,7 +5,7 @@ import type { AssessmentDraft, ShipmentDraft } from "./classify";
 import type { PurchaseInfo } from "./types";
 import type { InboundMessage, MailAssessment, ShipmentInfo } from "./types";
 import { detectUnsubscribe } from "./unsubscribe";
-import { deadlineUitBerichten, TERMIJN_VERSION } from "./deadline-termijn";
+import { deadlineUitBerichten, deadlineUitTermijn, TERMIJN_VERSION } from "./deadline-termijn";
 import { tijdslotUur, meldtMislukteBetaling } from "./mail-voorkeur";
 import { meldtIncasso, meldtIncassoRuim, incassoDatum, incassoDatumUitMail, incassoFeitenUitMail, isFactuurmail, isOnvoorwaardelijkeIncasso, bevatLeesdocumentenBijIncasso } from "./incasso";
 import { normaliseerStatus } from "../zendingsstatus";
@@ -501,6 +501,9 @@ export function buildAssessment(
   // The invoice itself lives in the attachment when there is one, so read the
   // amounts there first; a reminder's prose rarely holds the table.
   const invoiceText = attachmentText || mailZonderBijlage;
+  // Een betaaltermijn zonder absolute datum ("u heeft 21 dagen de tijd om te
+  // betalen") begint op de dag dat de mail binnenkomt.
+  const termijnDeadline = deadlineUitTermijn(`${latest.subject ?? ""}\n${latest.body ?? ""}`, latest.receivedAt);
   const bodyAmount = amountFromInvoiceText(mailZonderBijlage);
   // "Restant afrekening" and "nog te betalen" win over everything, the model included.
   const closing = closingBalanceFromText(invoiceText);
@@ -621,6 +624,10 @@ export function buildAssessment(
       (!invoice?.invoiceNumber || !tekstVoorBedrag.includes(invoice.invoiceNumber))) {
     invoice = betaalverzoekUitMail(latest) ?? invoice;
   }
+  const termijnIsDeadline = Boolean(invoice && termijnDeadline && !betaaldInBijlage && !invoice.dueDate);
+  if (invoice && termijnIsDeadline && termijnDeadline) {
+    invoice = { ...invoice, dueDate: termijnDeadline };
+  }
   const factuurZonderIncasso = Boolean(factuurInMail && !incassoVlag && invoice && invoice.paymentStatus !== "paid_confirmed");
   const classification = incassoVlag ? "waiting" : betaaldInBijlage ? "info" : invoice?.paymentRequest || factuurZonderIncasso ? "action_needed" : draft.classification;
   const consequence = draft.senderSays || draft.possibleConsequence
@@ -631,7 +638,7 @@ export function buildAssessment(
     : undefined;
   const actieVerwacht = classification === "action_needed" || classification === "reply_needed";
   const explicieteDeadline = betaaldInBijlage ? undefined : invoice?.paymentRequest ? invoice.dueDate :
-    (!invoice && actieVerwacht ? deadlineUitBerichten(conversation) : undefined) ?? draft.deadline;
+    (termijnIsDeadline ? termijnDeadline : undefined) ?? (!invoice && actieVerwacht ? deadlineUitBerichten(conversation) : undefined) ?? draft.deadline;
   const paymentFailed = meldtMislukteBetaling(latest.subject, latest.body || latest.snippet);
   const subject = capitalizeSubject(latest.subject);
   const shortSubject = invoice?.paymentRequest ? subject : draft.shortSubject;

@@ -2,6 +2,18 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 23 december — Mac-build 12:08 (ICS-deadline en Betaal-actie)
+
+- `npm run desktop:build` geslaagd: `/Applications/Gskin.app` is van 23 december 12:08, 24,61 MiB; `codesign --verify --strict` OK. Bevat de ICS-deadline van 13 januari 2027, de actie "Betaal creditcardrekening", de tijdlijn- en postit-timing en de termijnherkenning.
+- Het draaiende proces (PID 26069, gestart 11:55) is nog de vorige build; Gskin volledig afsluiten en heropenen om deze build te laden. Nog niet gepusht.
+
+## 23 december — ICS op tijdlijn: Betaal creditcardrekening, deadline 13 januari 2027
+
+- De ICS-mail zegt: "U heeft 21 dagen de tijd om uw rekening te betalen (gerekend vanaf de datum op het rekeningoverzicht)." De datum op het overzicht staat niet in de mail; op aanwijzing van Daniel is de ontvangstdatum (23-12-2026) + 21 dagen gebruikt → **deadline 2027-01-13**. De actie heet nu **"Betaal creditcardrekening"** (niet "Bekijk creditcardrekening").
+- `deadlineUitTermijn` herkent nu ook "u heeft N dagen de tijd om ... te betalen" (betalen/voldoen/overmaken). In `buildAssessment` vult die termijn bij een ontbrekende `invoice.dueDate` zowel `invoice.dueDate` als `deadline` (niet bij een betaald/incasso-kaart).
+- De live ICS-kaart is via `herstelAssessment` bijgewerkt: `nextAction "Betaal creditcardrekening"`, `deadline "2027-01-13"`, `invoice.dueDate "2027-01-13"`; `deadlineIsEstimate` undefined, `updatedAt` 2026-12-23T11:04:21.284Z. Verder ongewijzigd: action_needed, Mag, invoice.paymentStatus unknown, geen incasso.
+- Gecontroleerd op de echte mail: termijn → 2027-01-13; `komendeActies` toont hem op 23 dec met titel "Betaal creditcardrekening", dag 2027-01-13 (21 dagen). Op 9 jan is het aandachtspunt nog niet dringend (geen post-it); vanaf **10 jan** (3 dagen vóór deadline) is `dringend` true en geeft `dagActies` de post-it. Werkafspraak bijgewerkt. Nog niet gebouwd of gepusht.
+
 ## 23 december — push `c4860cd`
 
 - Op verzoek van Daniel na de build gecommit en gepusht: `c4860cd` "Maak envelopje van ongelezen mail rood in contextlijst" naar `origin/main`; `git pull --rebase` was up to date. Bevat de CSS-fix, de werkafspraak en de Mac-build van 11:53.
@@ -352,7 +364,7 @@
 ## Status nu
 
 - Laatste push: `c4860cd` (23 dec, "Maak envelopje van ongelezen mail rood in contextlijst").
-- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,61 MiB, 23 dec 11:53; geldig getekend); bevat de rode ongelezen-envelop in de contextlijst.
+- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,61 MiB, 23 dec 12:08; geldig getekend); bevat de ICS-deadline (13 jan 2027), de actie "Betaal creditcardrekening" en de postit-timing.
 - Dev-server: momenteel niet actief (poort 3000 reageert niet). Op 23 dec alleen tijdelijk gestart om de Gmail-previewroute lokaal te controleren en daarna weer gestopt. Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
 - `lib/thuis-verbinding.ts`: de lokale Thuis-detectie via `http://127.0.0.1:47183` draait niet meer vanaf localhost/127.0.0.1 in de browser (dev-preview), omdat de Mac-proxy alleen zijn eigen deployed origin toestaat; dit gaf een CORS-fout in de console. Op de deployed website en in de Mac-app werkt de detectie ongewijzigd.

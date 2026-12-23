@@ -2,10 +2,12 @@ export const TERMIJN_VERSION = 3;
 
 /** Een termijn als "in 6 dagen", "over 2 weken", "binnen 14 dagen", "within 6 days". */
 const TERMIJN = /(?:starting\s+in|over|binnen|within|in)\s+(\d{1,2})\s*(dag(?:en)?|day(?:s)?|week(?:en)?|weeks?)\b/i;
+/** "U heeft 21 dagen de tijd om uw rekening te betalen": de termijn telt vanaf de mail. */
+const TIJD_TERMIJN = /(?:u\s+|je\s+)?(?:heeft|hebt|hebben)\s+(\d{1,2})\s*(dag(?:en)?|day(?:s)?)\s+(?:de\s+)?tijd\b[^.!?\n]{0,100}\b(?:betalen|voldoen|overmaken)\b/i;
 
 /** Rekent een genoemde termijn om naar een datum vanaf de ontvangstdatum. */
 export function deadlineUitTermijn(tekst: string, receivedAt: string | undefined): string | null {
-  const match = TERMIJN.exec(tekst ?? "");
+  const match = TERMIJN.exec(tekst ?? "") ?? TIJD_TERMIJN.exec(tekst ?? "");
   if (!match) return null;
   const aantal = Number(match[1]);
   if (!Number.isFinite(aantal) || aantal < 1 || aantal > 365) return null;
