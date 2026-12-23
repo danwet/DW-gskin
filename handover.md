@@ -2,6 +2,10 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 23 december — push `c4860cd`
+
+- Op verzoek van Daniel na de build gecommit en gepusht: `c4860cd` "Maak envelopje van ongelezen mail rood in contextlijst" naar `origin/main`; `git pull --rebase` was up to date. Bevat de CSS-fix, de werkafspraak en de Mac-build van 11:53.
+
 ## 23 december — Mac-build 11:53 (rood enveloppje ongelezen mail)
 
 - `npm run desktop:build` geslaagd: `/Applications/Gskin.app` is van 23 december 11:53, 24,61 MiB; `codesign --verify --strict` OK. Bevat de CSS-fix waardoor het enveloppje van een ongelezen mail ook in de Backlog/contextlijst rood wordt.
@@ -347,7 +351,7 @@
 
 ## Status nu
 
-- Laatste push: `997a043` (23 dec, "Herstel ICS-rekeningoverzicht, incasso- en waarschuwingsregels en Hue-glas").
+- Laatste push: `c4860cd` (23 dec, "Maak envelopje van ongelezen mail rood in contextlijst").
 - Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,61 MiB, 23 dec 11:53; geldig getekend); bevat de rode ongelezen-envelop in de contextlijst.
 - Dev-server: momenteel niet actief (poort 3000 reageert niet). Op 23 dec alleen tijdelijk gestart om de Gmail-previewroute lokaal te controleren en daarna weer gestopt. Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
