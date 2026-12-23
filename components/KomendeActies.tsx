@@ -21,6 +21,8 @@ const datum=(dag:string,metDag=true)=>new Date(dag).toLocaleDateString("nl-NL",{
 });
 
 type DatumLabel = { stip: number; breedte: number; links: number; verschuiving: number };
+/** De datumregel staat op top:25px in een regel van 18px onder de stip. */
+const DATUM_ONDERRUIMTE = 30;
 
 function plaatsDatumRij(labels: DatumLabel[], breed: number, ruimte: number): number[] | null {
   const n = labels.length;
@@ -360,7 +362,7 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
     <header>
       <h2 className="komend-titel-weg">Wat in het <span className="komend-vat">vat</span> zit<span>.</span></h2>
     </header>
-    <div className="komend-venster" ref={vak} style={{paddingBottom:extraDatumRuimte}}>
+    <div className="komend-venster" ref={vak} style={{paddingBottom:DATUM_ONDERRUIMTE+extraDatumRuimte}}>
       <div className="komend-baan" style={{width:breed}}>
         <div ref={asRef} className="komend-as" aria-hidden="true"/>
         {kolommen.map(({d,links,stip,datumRij,label,aansluiting,groep,hoog})=>{

@@ -2,6 +2,17 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 23 december — Mac-build 12:24 (datumlabels op de tijdlijn weer zichtbaar)
+
+- `npm run desktop:build` geslaagd: `/Applications/Gskin.app` is van 23 december 12:24, 24,61 MiB; `codesign --verify --strict` OK. Bevat de vaste 30px-onderruimte (plus 18px per extra datumregel) in het tijdlijnvenster.
+- Het draaiende proces (PID 45699, gestart 12:21) is nog de vorige build; Gskin volledig afsluiten en heropenen om deze build te laden. Nog niet gepusht.
+
+## 23 december — Datumlabels vallen weer onder de tijdlijnstippen vandaan
+
+- Oorzaak: `.komend-venster` kreeg in commit `8959b22` (09:24) `overflow:clip`. De datumregel staat absoluut op `top:25px` in de 18px hoge datumknop onder de groep (dus tot 30px onder de groep) en de vensterpadding was alleen `extraDatumRuimte`, dat bij één datumrij 0 is. Gemeten op 1440×1013: venster eindigde op 954px, alle 8 datumlabels stonden op 966–984px en werden dus weggesneden.
+- In `KomendeActies.tsx` reserveert het venster nu altijd `DATUM_ONDERRUIMTE = 30` plus `extraDatumRuimte` (18px per extra datumregel). Na de fix: venster 695–993px, labels 936–954px; 8/8 zichtbaar. Gecontroleerd op 1440×1013 en 1440×900, 1280×800 en 1280×720, 1024×768 en 1024×650, 1920×1080: overal 8/8 datumlabels binnen het venster.
+- Werkafspraak toegevoegd: datumlabels onder de stippen blijven binnen het tijdlijnvenster. `npx tsc --noEmit` groen. Nog niet gebouwd of gepusht.
+
 ## 23 december — push `4e6ffe8`
 
 - Op verzoek van Daniel na de build gecommit en gepusht: `4e6ffe8` "Verkort acties en afzendernamen; plaats nieuwe post-its hoger" naar `origin/main`; `git pull --rebase` was up to date. Bevat de korte actie-/afzendernamen (Betaal rekening, ICS, Howden), de hogere post-itplaatsing met overlap, de werkafspraken en de Mac-build van 12:20.
@@ -397,7 +408,7 @@
 ## Status nu
 
 - Laatste push: `4e6ffe8` (23 dec, "Verkort acties en afzendernamen; plaats nieuwe post-its hoger").
-- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,61 MiB, 23 dec 12:20; geldig getekend); bevat de korte actie-/afzendernamen en de hogere post-itplaatsing met overlap.
+- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,61 MiB, 23 dec 12:24; geldig getekend); bevat de tijdlijndatum-fix.
 - Dev-server: momenteel niet actief (poort 3000 reageert niet). Op 23 dec alleen tijdelijk gestart om de Gmail-previewroute lokaal te controleren en daarna weer gestopt. Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
 - `lib/thuis-verbinding.ts`: de lokale Thuis-detectie via `http://127.0.0.1:47183` draait niet meer vanaf localhost/127.0.0.1 in de browser (dev-preview), omdat de Mac-proxy alleen zijn eigen deployed origin toestaat; dit gaf een CORS-fout in de console. Op de deployed website en in de Mac-app werkt de detectie ongewijzigd.
