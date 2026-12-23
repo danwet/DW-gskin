@@ -2,6 +2,18 @@
 
 19 december 2026 · werkmap `/Users/Daniel/Created Apps/DW Gskin`
 
+## 23 december — Mac-build 12:38 (terugdraaiing 30px-oplossing)
+
+- `npm run desktop:build` geslaagd: `/Applications/Gskin.app` is van 23 december 12:38, 24,61 MiB; `codesign --verify --strict` OK. Vervangt de 12:24-build: de eigen 30px-onderruimte is eruit, de tijdlijn-CSS staat weer als gisteren (`overflow-x:auto; overflow-y:hidden`).
+- Het draaiende proces (PID 50142, gestart 12:26) is nog de vorige build; Gskin volledig afsluiten en heropenen om deze build te laden. Nog niet gepusht.
+
+## 23 december — Correctie: datumonderruimte terug naar de CSS van gisteren
+
+- Na Daniels correctie mijn eigen 30px-oplossing (`DATUM_ONDERRUIMTE`, commit `fb8ca6e`) volledig teruggedraaid: `KomendeActies.tsx` gebruikt weer exact `style={{paddingBottom:extraDatumRuimte}}`.
+- De echte oorzaak zat in commit `8959b22` (vandaag 09:24): die verving de venster-CSS door `overflow:clip`. Gisteren (commit `52683a4`) stond: `.komend-venster {... overflow-x:auto; overflow-y:hidden; overscroll-behavior-x:contain; scrollbar-width:thin; scroll-padding-inline:16px; pointer-events:none}`. Die exacte CSS is nu terug; de datumonderruimte wordt daardoor weer meegerekend zoals gisteren.
+- Gemeten na herstel (1440×1013, 8 labels): venster 616–906px (hoog 290px), labels 879–897px, 8/8 zichtbaar, `scrollWidth` = `clientWidth` (geen horizontale scrollbar). Ook op 1440×900, 1280×800/720, 1024×768/650 en 1920×1080: overal 8/8 zichtbaar.
+- De 30px-regel in de werkafspraken is vervangen door de bestaande venster-CSS (overflow-x:auto; overflow-y:hidden + extraDatumRuimte). `npx tsc --noEmit` groen. Nog niet gebouwd of gepusht; de 12:24-build bevat nog de teruggedraaide 30px-versie.
+
 ## 23 december — push `fb8ca6e`
 
 - Op verzoek van Daniel na de build gecommit en gepusht: `fb8ca6e` "Fix datumlabels onder tijdlijnstippen" naar `origin/main`; `git pull --rebase` was up to date. Bevat de datumlabel-fix, de werkafspraak en de Mac-build van 12:24.
@@ -412,7 +424,7 @@
 ## Status nu
 
 - Laatste push: `fb8ca6e` (23 dec, "Fix datumlabels onder tijdlijnstippen").
-- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,61 MiB, 23 dec 12:24; geldig getekend); bevat de tijdlijndatum-fix.
+- Nieuwste Mac-build: geïnstalleerd in `/Applications/Gskin.app` (24,61 MiB, 23 dec 12:38; geldig getekend); bevat de teruggedraaide 30px-oplossing met de tijdlijn-CSS van gisteren.
 - Dev-server: momenteel niet actief (poort 3000 reageert niet). Op 23 dec alleen tijdelijk gestart om de Gmail-previewroute lokaal te controleren en daarna weer gestopt. Niet onnodig herstarten; stoppen/starten alleen op verzoek van Daniel.
 - `npx tsc --noEmit` was groen na de laatste codewijzigingen.
 - `lib/thuis-verbinding.ts`: de lokale Thuis-detectie via `http://127.0.0.1:47183` draait niet meer vanaf localhost/127.0.0.1 in de browser (dev-preview), omdat de Mac-proxy alleen zijn eigen deployed origin toestaat; dit gaf een CORS-fout in de console. Op de deployed website en in de Mac-app werkt de detectie ongewijzigd.

@@ -3479,7 +3479,8 @@ button.menubalk-tab {
   .komend h2 {margin:0;font:italic normal 29px/1.15 Georgia,serif;letter-spacing:-.061em}
   .komend-vat {font-style:normal;color:var(--ink)}
   .komend>header small {font-size:10px;font-weight:600;letter-spacing:.15em;text-transform:uppercase}
-  .komend-venster {display:block;width:100%;min-width:0;max-width:100%;overflow:clip;pointer-events:none}
+  .komend-venster {display:block;width:100%;min-width:0;max-width:100%;overflow-x:auto;overflow-y:hidden;
+    overscroll-behavior-x:contain;scrollbar-width:thin;scroll-padding-inline:16px;pointer-events:none}
   .komend .komend-label,.komend .komend-dag {pointer-events:auto}
   .komend-baan {position:relative;isolation:isolate;display:grid;grid-template-columns:100%;align-items:end;
     box-sizing:border-box;margin:22px 0 39px;min-height:110px}
