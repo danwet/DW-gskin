@@ -12,6 +12,7 @@ import {
 } from "react";
 import { briefInFlight, holdBrief } from "@/lib/brief-flight";
 import { emptyBrief } from "@/lib/empty-brief";
+import { leesSessieAccount, type Account } from "@/lib/sessie-account";
 import type { TopBarState } from "@/lib/top-bar";
 import { applyThursdayHold, HOLD_LOOP_ID, resolveHoldChecks, saveHoldChoice } from "@/lib/thursday-hold";
 import {
@@ -98,7 +99,6 @@ type AppContextValue = {
 
 const AppContext = createContext<AppContextValue | null>(null);
 
-type Account = { name: string | null; email: string; image: string | null };
 
 type BriefPayload = {
   brief: Brief;
@@ -276,6 +276,13 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
   useEffect(() => {
     let ignore = false;
 
+    // Alleen bij een mislukte brief: de al geauthenticeerde sessie is
+    // onafhankelijk van Supabase. Geen extra verzoek op de normale route.
+    async function herstelAccount() {
+      const identiteit = await leesSessieAccount();
+      if (!ignore) setAccount(identiteit);
+    }
+
     async function boot() {
       const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       const held = holdBrief({ timeZone, refresh: false });
@@ -295,6 +302,7 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
           setCalendarError(message);
           setMailError(message);
           setReady(true);
+          await herstelAccount();
           return;
         }
         const data = result.data as BriefPayload;
@@ -327,6 +335,7 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
         setCalendarError("Dashboard could not be loaded.");
         setMailError("Dashboard could not be loaded.");
         setReady(true);
+        await herstelAccount();
       } finally {
         if (!ignore) setRefreshing(false);
       }
