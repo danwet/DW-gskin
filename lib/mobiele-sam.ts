@@ -48,7 +48,15 @@ export function startMobieleSam(k:SamKoppeling,signal:AbortSignal,onFase:(fase:M
   try{socket=new WebSocket(socketUrl);socket.binaryType="arraybuffer"}catch{fail("Controleer het privé-adres van de Mac.");return {stop,mute(){}}}
   const authIfReady=()=>{if(!stopped&&!authenticated&&socket?.readyState===WebSocket.OPEN&&worklet){authenticated=true;socket.send(JSON.stringify({type:"auth",token:k.code}))}};
   socket.onopen=authIfReady;
-  socket.onerror=()=>fail("Mac niet bereikbaar. Controleer Tailscale en of Focus op de Mac draait.");
+  socket.onerror=()=>{
+    fail("WebSocket naar de Mac mislukt. Bereikbaarheid controleren…");
+    // One bounded, credential-free HTTPS check over the same private tailnet.
+    // No requests to Vercel/Supabase and no additional microphone activity.
+    void fetch(k.adres+"/sam/health",{cache:"no-store",credentials:"omit",signal:AbortSignal.timeout(5000)}).then(r=>{
+      if(signal.aborted)return;
+      onFase("error",r.ok?"Mac bereikbaar via Tailscale, maar de WebSocket wordt geweigerd. Bekijk de iPhone-diagnose op de Mac.":"De privéverbinding werd geweigerd. Controleer de iPhone-diagnose op de Mac.");
+    }).catch(()=>{if(!signal.aborted)onFase("error","Mac niet bereikbaar vanuit deze browser. Controleer Tailscale en open het privé-adres rechtstreeks in Safari.");});
+  };
   socket.onclose=()=>{if(!stopped&&!ended)fail("Verbinding met de Mac verbroken.")};
   connectTimer=window.setTimeout(()=>fail("De privéverbinding reageert niet. Controleer Tailscale en Focus."),30000);
   const buffer=new Float32Array(meter.fftSize);

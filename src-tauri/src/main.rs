@@ -1566,6 +1566,9 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         (Method::POST,"/native/brein/dictation") => {
             let Ok(Json(a))=Json::<phonic::Dictation>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::dictation(a)
         }
+        (Method::GET,"/native/phonic-remote/diagnostics") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}remote_sam::diagnostics()
+        }
         (Method::POST,"/native/phonic-remote/config") => {
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
             let Ok(Json(a))=Json::<remote_sam::Config>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};remote_sam::configure(a)
@@ -1579,14 +1582,25 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             phonic::status(a)
         }
         (Method::GET,"/native/phonic/meter") => phonic::meter(),
+        (Method::POST,"/native/phonic/unlock") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Json(a))=Json::<phonic::Account>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            tokio::task::spawn_blocking(move||phonic::unlock(a)).await.unwrap_or_else(|_|StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        }
         (Method::POST,"/native/phonic/credentials") => {
-            let Ok(Json(a))=Json::<phonic::Credentials>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::credentials(a)
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Json(a))=Json::<phonic::Credentials>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            tokio::task::spawn_blocking(move||phonic::credentials(a)).await.unwrap_or_else(|_|StatusCode::INTERNAL_SERVER_ERROR.into_response())
         }
         (Method::POST,"/native/phonic/voices") => {
             let Ok(Json(a))=Json::<phonic::Account>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::voices(a,&gskin.client).await
         }
         (Method::POST,"/native/phonic/wake") => {
             let Ok(Json(a))=Json::<phonic::Wake>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::wake(a)
+        }
+        (Method::POST,"/native/phonic/test-connection") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Json(a))=Json::<phonic::Start>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::test_connection(a).await
         }
         (Method::POST,"/native/phonic/start") => {
             let Ok(Json(a))=Json::<phonic::Start>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::start(a)

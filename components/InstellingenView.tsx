@@ -20,7 +20,8 @@ import { XLogo } from "./XLogo";
 import { NOTITIE_FONTS, notitieFontFamilie, notitieFontLabel } from "@/lib/notitie-fonts";
 import { PersoonlijkeInstellingen } from "./PersoonlijkeInstellingen";
 import { ChatterboxInstellingen } from "./SamInstellingen";
-import { AgentInstellingen, SamInstellingen } from "./HermesInstellingen";
+import { AgentInstellingen, HermesAgentInstellingen, PhonicMenu, SamInstellingen } from "./HermesInstellingen";
+import { PhonicInstellingen } from "./PhonicInstellingen";
 import { BreinInstellingen } from "./BreinInstellingen";
 import { MailVoorkeuren } from "./MailGeheugen";
 import { VerwerkteLijst } from "./HandledView";
@@ -97,6 +98,10 @@ type Pagina =
   | { id: "temperatuur-keuze" }
   | { id: "weerlocatie-keuze" }
   | { id: "agents" }
+  | { id: "hermes" }
+  | { id: "phonic" }
+  | { id: "phonic-dashboard" }
+  | { id: "phonic-instellingen" }
   | { id: "brein" }
   | { id: "assistent" }
   | { id: "chatterbox" }
@@ -551,6 +556,10 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
     "temperatuur-keuze": "Temperatuur",
     "weerlocatie-keuze": "Weerlocatie",
     agents: "Agents",
+    hermes: "Hermes",
+    phonic: "Phonic",
+    "phonic-dashboard": "Dashboard",
+    "phonic-instellingen": "Instellingen",
     brein: "Het Brein",
     assistent: "Assistent",
     chatterbox: "Chatterbox",
@@ -1017,7 +1026,15 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
       case "brein":
         return <Scherm titel="Het Brein" onTerug={terug}><BreinInstellingen/></Scherm>;
       case "agents":
-        return <Scherm titel="Agents" onTerug={terug}><AgentInstellingen provider={providerLabel} onProvider={()=>duw({id:"provider-keuze"})} onVoorkeuren={()=>duw({id:"persoonlijk"})} onAssistent={()=>duw({id:"assistent"})} onBrein={()=>duw({id:"brein"})}/></Scherm>;
+        return <Scherm titel="Agents" onTerug={terug}><AgentInstellingen provider={providerLabel} onProvider={()=>duw({id:"provider-keuze"})} onVoorkeuren={()=>duw({id:"persoonlijk"})} onAssistent={()=>duw({id:"assistent"})} onHermes={()=>duw({id:"hermes"})} onPhonic={()=>duw({id:"phonic"})}/></Scherm>;
+      case "hermes":
+        return <Scherm titel="Hermes" onTerug={terug}><HermesAgentInstellingen onBrein={()=>duw({id:"brein"})}/></Scherm>;
+      case "phonic":
+        return <Scherm titel="Phonic" onTerug={terug}><PhonicMenu onDashboard={()=>duw({id:"phonic-dashboard"})} onInstellingen={()=>duw({id:"phonic-instellingen"})}/></Scherm>;
+      case "phonic-dashboard":
+        return <Scherm titel="Dashboard" onTerug={terug}><PhonicInstellingen view="dashboard"/></Scherm>;
+      case "phonic-instellingen":
+        return <Scherm titel="Instellingen" onTerug={terug}><PhonicInstellingen view="settings"/></Scherm>;
       case "provider-keuze": {
         const provider = server?.providers?.[selectedProvider];
         const defaults = PROVIDER_DEFAULTS[selectedProvider];

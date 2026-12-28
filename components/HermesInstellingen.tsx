@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Brain, AudioLines, ArrowUpRight, Sparkles, ShieldCheck, Database, LoaderCircle, ChevronRight, ChevronDown } from "lucide-react";
 import { useApp } from "./AppProvider";
-import { PhonicInstellingen } from "./PhonicInstellingen";
 import { useInbox } from "./AgentInbox";
 import { annuleerHermesVragen, leesHermesStatus, leesHermesReactie, vraagHermes, maakHermesSnapshot, type HermesStatus } from "@/lib/sam-hermes";
 import { leesSamKarakter, bewaarSamKarakter, SAM_KARAKTER_MAX } from "@/lib/sam-karakter";
@@ -37,7 +36,28 @@ function RijLink({titel,sub,waarde,onClick}:{titel:string;sub:string;waarde?:str
     {waarde&&<span className="max-w-[35%] truncate text-[12px] text-[var(--muted)]">{waarde}</span>}<ChevronRight size={17} className="shrink-0 text-[var(--muted)]"/>
   </button>;
 }
-export function AgentInstellingen({provider,onProvider,onVoorkeuren,onAssistent,onBrein}:{provider:string;onProvider:()=>void;onVoorkeuren:()=>void;onAssistent:()=>void;onBrein:()=>void}) {
+export function AgentInstellingen({provider,onProvider,onVoorkeuren,onAssistent,onHermes,onPhonic}:{provider:string;onProvider:()=>void;onVoorkeuren:()=>void;onAssistent:()=>void;onHermes:()=>void;onPhonic:()=>void}) {
+  const {desktop,settings}=useApp();
+  const aan=desktop&&settings.hermesAan;
+  return <div className="space-y-5 text-[var(--ink)]">
+    <div><p className={`${label} mb-2 px-1`}>Agents</p><div className={`${kaart} divide-y divide-[var(--line)]`}>
+      <RijLink titel="Hermes" sub="Lokale intelligentie, briefings en geheugen" waarde={aan?"Actief":desktop?"Uit":"Mac"} onClick={onHermes}/>
+      <RijLink titel="Phonic" sub="Live gesprekken en maandbudget" onClick={onPhonic}/>
+    </div></div>
+    <div><p className={`${label} mb-2 px-1`}>Werkafspraken & triage</p><div className={`${kaart} divide-y divide-[var(--line)]`}>
+      <RijLink titel="Mailtriage-provider" sub={aan?"Blijft verantwoordelijk voor classificatie en betrouwbare brondata.":"Provider voor analyse van inkomende mail."} waarde={provider} onClick={onProvider}/>
+      <RijLink titel="Persoonlijke voorkeuren" sub="Werkafspraken en gedragsregels behouden." onClick={onVoorkeuren}/>
+      {desktop&&<RijLink titel="Assistent" sub="Karakter, testgesprek en stem" onClick={onAssistent}/>}
+    </div></div>
+  </div>;
+}
+export function PhonicMenu({onDashboard,onInstellingen}:{onDashboard:()=>void;onInstellingen:()=>void}) {
+  return <div className="space-y-5 text-[var(--ink)]"><div className={`${kaart} divide-y divide-[var(--line)]`}>
+    <RijLink titel="Dashboard" sub="Verbruik, resterend tegoed en resetdatum" onClick={onDashboard}/>
+    <RijLink titel="Instellingen" sub="Account, stem, Hey Sam, mobiel bellen en budgetlimiet" onClick={onInstellingen}/>
+  </div></div>;
+}
+export function HermesAgentInstellingen({onBrein}:{onBrein:()=>void}) {
   const {desktop,settings,updateSettings}=useApp();
   const aan=desktop&&settings.hermesAan;
   const {status,fout}=useStatus(desktop);
@@ -57,12 +77,6 @@ export function AgentInstellingen({provider,onProvider,onVoorkeuren,onAssistent,
       <div className="mt-3 space-y-2 text-[13px] text-[var(--muted)]"><div className="flex items-center gap-2"><Database size={16}/> Accountgebonden lokaal geheugen</div><div className="flex items-center gap-2"><ShieldCheck size={16}/> Alleen-lezen Focus-tools · geen externe acties</div><div className="flex items-center gap-2"><Sparkles size={16}/> Kan zelf besluiten stil te blijven</div></div>
       {!status?.beschikbaar&&<p className="mt-3 text-[12px] text-[var(--muted)]">{fout?"Start de nieuwste Mac-build en controleer Hermes.":status?.melding??"Lokale beschikbaarheid wordt gecontroleerd."} Zet Hermes uit om direct naar de oorspronkelijke route terug te keren.</p>}</div></div> : <div className={`${kaart} p-4`}><p className={label}>Bestaande route</p><h4 className="mt-2 text-[16px] font-semibold">{desktop?"Ollama · Qwen2.5 3B":"Lokale of gedeelde briefing"}</h4><p className="mt-1 text-[13px] leading-relaxed text-[var(--muted)]">De vertrouwde briefing, reacties en Focus-regels blijven beschikbaar. Alle instellingen worden bewaard bij een wissel.</p></div>}
     {desktop&&<div className={kaart}><RijLink titel="Het Brein" sub="Persoonlijke herinneringen, geordend in categorieën en subcategorieën." onClick={onBrein}/></div>}
-    <PhonicInstellingen/>
-    <div><p className={`${label} mb-2 px-1`}>Werkafspraken & triage</p><div className={`${kaart} divide-y divide-[var(--line)]`}>
-      <RijLink titel="Mailtriage-provider" sub={aan?"Blijft verantwoordelijk voor classificatie en betrouwbare brondata.":"Provider voor analyse van inkomende mail."} waarde={provider} onClick={onProvider}/>
-      <RijLink titel="Persoonlijke voorkeuren" sub="Werkafspraken en gedragsregels behouden." onClick={onVoorkeuren}/>
-      {desktop&&<RijLink titel="Assistent" sub="Karakter, testgesprek en stem" onClick={onAssistent}/>}
-    </div></div>
   </div>;
 }
 export function SamInstellingen({onAgent,onStem}:{onAgent:()=>void;onStem:()=>void}) {

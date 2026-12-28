@@ -1,6 +1,6 @@
 //! Private mobile speech gateway. Only the dedicated loopback listener may be
 //! shared using Tailscale Serve; never expose the existing native API or Ollama.
-use axum::{extract::ws::{Message,WebSocket,WebSocketUpgrade},http::{header,HeaderMap,StatusCode},response::{IntoResponse,Response},routing::get,Json,Router};
+use axum::{extract::{ws::{Message,WebSocket,WebSocketUpgrade},Request},middleware::{self,Next},http::{header,HeaderMap,StatusCode},response::{IntoResponse,Response},routing::get,Json,Router};
 use base64::{engine::general_purpose::{URL_SAFE_NO_PAD,STANDARD},Engine};
 use security_framework::passwords::{get_generic_password,set_generic_password,delete_generic_password};
 use serde::Deserialize;
@@ -15,6 +15,9 @@ static CONFIG:Mutex<Option<crate::phonic::Start>>=Mutex::new(None);
 static NEXT:AtomicU64=AtomicU64::new(1);
 static BUSY:Mutex<Option<u64>>=Mutex::new(None);
 static PAIR_LOCK:Mutex<()>=Mutex::new(());
+static PAIR_CACHE:Mutex<Option<(String,Value)>>=Mutex::new(None);
+static LAST_REQUEST:Mutex<Option<Value>>=Mutex::new(None);
+static LAST_HEALTH:Mutex<Option<Value>>=Mutex::new(None);
 #[derive(Deserialize)] pub struct Config{enabled:bool,#[serde(flatten)] start:crate::phonic::Start}
 #[derive(Deserialize)] pub struct Pair{account:String,#[serde(default)] revoke:bool}
 fn error(code:StatusCode,text:&str)->Response{(code,[(header::CACHE_CONTROL,"no-store")],Json(json!({"error":text}))).into_response()}
@@ -25,11 +28,23 @@ fn identity(account:&str)->Option<String>{
 }
 fn hash(token:&str)->[u8;32]{Sha256::digest(token.as_bytes()).into()}
 fn equal(a:&[u8],b:&[u8])->bool{a.len()==b.len()&&a.iter().zip(b).fold(0u8,|d,(&x,&y)|d|(x^y))==0}
+fn cache_pair(id:&str,v:Value){if let Ok(mut c)=PAIR_CACHE.lock(){*c=Some((id.into(),v));}}
+pub fn clear_pair_cache(){if let Ok(mut c)=PAIR_CACHE.lock(){*c=None;}}
 fn parse_pair(account:&str)->Option<Value>{
-    let id=identity(account)?;crate::stil_sleutelhanger(||get_generic_password(SERVICE,&id).ok()).flatten().and_then(|b|serde_json::from_slice(&b).ok())
+    let id=identity(account)?;
+    if let Some(v)=PAIR_CACHE.lock().ok().and_then(|c|c.as_ref().filter(|(k,_)|k==&id).map(|(_,v)|v.clone())){return Some(v)}
+    crate::stil_sleutelhanger(||get_generic_password(SERVICE,&id).ok()).flatten().and_then(|b|serde_json::from_slice(&b).ok())
+}
+/// Trigger only from the user's explicit unlock action in the local app.
+/// The pair hash stays inside the process; no code or login is returned.
+pub fn unlock_pair(account:&str)->&'static str{
+    let Some(id)=identity(account)else{return "locked"};
+    let Ok(_pair)=PAIR_LOCK.lock()else{return "locked"};
+    let read={let Ok(_slot)=crate::KEYCHAIN_SLOT.lock()else{return "locked"};get_generic_password(SERVICE,&id)};
+    match read{Ok(b)=>match serde_json::from_slice::<Value>(&b){Ok(v)=>{cache_pair(&id,v);"ready"},Err(_)=>"locked"},Err(e) if e.code()==-25300=>"missing",Err(_)=>"locked"}
 }
 fn pairing_set(account:&str,v:&Value)->bool{
-    let Some(id)=identity(account)else{return false};set_generic_password(SERVICE,&id,v.to_string().as_bytes()).is_ok()
+    let Some(id)=identity(account)else{return false};if set_generic_password(SERVICE,&id,v.to_string().as_bytes()).is_ok(){cache_pair(&id,v.clone());true}else{false}
 }
 pub fn disable(){if let Ok(mut c)=CONFIG.lock(){*c=None;}crate::phonic::stop_remote_if_active();}
 pub fn configure(a:Config)->Response{
@@ -48,13 +63,15 @@ pub fn pair(a:Pair)->Response{
     if crate::phonic::actief(){return error(StatusCode::CONFLICT,"Beëindig het gesprek voordat je de koppeling wijzigt.")}
     let Some(id)=identity(&a.account)else{return error(StatusCode::BAD_REQUEST,"Geen geldig account.")};
     if a.revoke{
-        if parse_pair(&a.account).is_some()&&crate::stil_sleutelhanger(||delete_generic_password(SERVICE,&id).is_ok())!=Some(true){return error(StatusCode::INTERNAL_SERVER_ERROR,"Koppeling kon niet worden gewist.")}
-        return ok(json!({"paired":false}))
+        let removed={let Ok(_slot)=crate::KEYCHAIN_SLOT.lock()else{return error(StatusCode::SERVICE_UNAVAILABLE,"Sleutelhanger is niet beschikbaar.")};delete_generic_password(SERVICE,&id)};
+        if removed.is_err_and(|e|e.code()!=-25300){return error(StatusCode::INTERNAL_SERVER_ERROR,"Koppeling kon niet worden gewist.")}
+        clear_pair_cache();return ok(json!({"paired":false}))
     }
     let mut random=[0u8;32];if getrandom::fill(&mut random).is_err(){return error(StatusCode::INTERNAL_SERVER_ERROR,"Koppelcode kon niet worden gemaakt.")}
     let token=URL_SAFE_NO_PAD.encode(random);
     let data=json!({"hash":URL_SAFE_NO_PAD.encode(hash(&token)),"login":null});
-    if !pairing_set(&a.account,&data){return error(StatusCode::INTERNAL_SERVER_ERROR,"Koppeling kon niet in Sleutelhanger worden opgeslagen.")}
+    let saved={let Ok(_slot)=crate::KEYCHAIN_SLOT.lock()else{return error(StatusCode::SERVICE_UNAVAILABLE,"Sleutelhanger is niet beschikbaar.")};pairing_set(&a.account,&data)};
+    if !saved{return error(StatusCode::INTERNAL_SERVER_ERROR,"Koppeling kon niet in Sleutelhanger worden opgeslagen.")}
     ok(json!({"paired":true,"token":token,"port":PORT}))
 }
 fn verify(account:&str,token:&str,login:&str)->bool{
@@ -72,6 +89,25 @@ fn allowed(headers:&HeaderMap)->Option<String>{
     if headers.get(header::ORIGIN)?.to_str().ok()?!=WEB_ORIGIN{return None}
     let login=headers.get("tailscale-user-login")?.to_str().ok()?.trim();
     if login.is_empty()||login.len()>320||!login.contains('@'){None}else{Some(login.to_owned())}
+}
+/// Record only protocol booleans and status, never a URL, header value,
+/// identity, pairing token or audio. A failed upgrade is recorded as well.
+async fn observe_request(req:Request,next:Next)->Response{
+    let h=req.headers();let websocket=req.uri().path()=="/sam/ws";let relevant=websocket||req.uri().path()=="/sam/health";
+    let origin_ok=h.get(header::ORIGIN).and_then(|v|v.to_str().ok())==Some(WEB_ORIGIN);
+    let identity_present=h.get("tailscale-user-login").is_some();
+    let upgrade=h.get(header::UPGRADE).and_then(|v|v.to_str().ok()).is_some_and(|s|s.eq_ignore_ascii_case("websocket"));
+    let response=next.run(req).await;
+    if relevant{ // Both routes contain no personal metadata.
+        let at=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
+        if let Ok(mut last)=(if websocket{&LAST_REQUEST}else{&LAST_HEALTH}).lock(){*last=Some(json!({"at":at,"websocket":websocket,"origin_ok":origin_ok,"identity_present":identity_present,"upgrade":upgrade,"status":response.status().as_u16()}));}
+    }
+    response
+}
+pub fn diagnostics()->Response{ok(json!({"last":LAST_REQUEST.lock().ok().and_then(|v|v.clone()),"health":LAST_HEALTH.lock().ok().and_then(|v|v.clone())}))}
+async fn health(h:HeaderMap)->Response{
+    if allowed(&h).is_none(){return error(StatusCode::FORBIDDEN,"Privé Focus-verbinding vereist.")}
+    ([(header::ACCESS_CONTROL_ALLOW_ORIGIN,WEB_ORIGIN),(header::CACHE_CONTROL,"no-store")],Json(json!({"ok":true}))).into_response()
 }
 async fn upgrade(h:HeaderMap,ws:WebSocketUpgrade)->Response{
     let Some(login)=allowed(&h)else{return error(StatusCode::FORBIDDEN,"Alleen Focus via je private Tailscale-netwerk.");};
@@ -127,11 +163,12 @@ async fn serve(mut socket:WebSocket,login:String){
 pub async fn listen(){
     // Bind only to loopback; a configured tailnet Serve is the sole supported entry.
     if let Ok(listener)=tokio::net::TcpListener::bind(("127.0.0.1",PORT)).await{
-        let _=axum::serve(listener,Router::new().route("/sam/ws",get(upgrade))).await;
+        let _=axum::serve(listener,Router::new().route("/sam/ws",get(upgrade)).route("/sam/health",get(health)).layer(middleware::from_fn(observe_request))).await;
     }
 }
 #[cfg(test)] mod tests{
  use super::*;
+ #[tokio::test] async fn health_checks_same_origin_and_private_identity(){let mut h=HeaderMap::new();h.insert(header::ORIGIN,WEB_ORIGIN.parse().unwrap());assert_eq!(health(h.clone()).await.status(),StatusCode::FORBIDDEN);h.insert("tailscale-user-login","fixture@example.invalid".parse().unwrap());let r=health(h.clone()).await;assert_eq!(r.status(),StatusCode::OK);assert_eq!(r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],WEB_ORIGIN);h.insert(header::ORIGIN,"https://wrong.example".parse().unwrap());assert_eq!(health(h).await.status(),StatusCode::FORBIDDEN);}
  #[test] fn checks_origin_and_tailnet(){let mut h=HeaderMap::new();h.insert(header::ORIGIN,WEB_ORIGIN.parse().unwrap());assert!(allowed(&h).is_none());h.insert("tailscale-user-login","fixture@example.invalid".parse().unwrap());assert_eq!(allowed(&h).as_deref(),Some("fixture@example.invalid"));h.insert(header::ORIGIN,"https://wrong.example".parse().unwrap());assert!(allowed(&h).is_none());}
  #[test] fn actual_loopback_handshake_fails_closed(){
    let rt=tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();

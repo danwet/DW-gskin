@@ -4266,13 +4266,13 @@ button.menubalk-tab {
 .mobiele-sam-bellen {width:78px;height:78px;border:1px solid rgb(255 255 255 /.45);background:linear-gradient(160deg,#8190c9,#55639b);color:white;box-shadow:inset 0 1px 5px rgb(255 255 255 /.32),0 8px 24px rgb(75 88 140 /.25)}
 .mobiele-sam-bellen:active {transform:scale(.95)}
 .mobiele-sam-action-labels {color:var(--muted);font-size:11px;line-height:1;margin-top:-3px}
-.mobiele-sam-privacy {display:flex;align-items:center;justify-content:center;gap:5px;font-size:10px;color:var(--muted);margin-top:7px}
 @media(min-width:768px) {.mobiele-sam-knop{display:none!important}}
 @media(prefers-reduced-motion:reduce) {.mobiele-sam-gesprek[open],.mobiele-sam-gesprek[open][data-closing="true"]{animation:none}.mobiele-sam-knop{transition:none}}
 /* Direct dial on mobile, clear red hang-up and no duplicate third button. */
 .mobiele-sam-knop>svg {width:29px;height:29px;color:var(--ink);opacity:.94;margin-bottom:3px}
 .mobiele-sam-ophangen {width:78px;height:78px;border:1px solid rgb(255 255 255 /.45);background:linear-gradient(160deg,#fa676a,#d73943);color:#fff;box-shadow:inset 0 1px 5px rgb(255 255 255 /.32),0 8px 24px rgb(155 35 47 /.24)}
 .mobiele-sam-ophangen:active {transform:scale(.94)}
+.mobiele-sam-sluiten {width:78px;height:78px;border:1px solid var(--line);color:var(--ink)}
 .mobiele-sam-signatuur {position:relative}
 .mobiele-sam-signatuur>img,.mobiele-sam-signatuur>svg {position:absolute;inset:0;width:100%;height:100%;transition:opacity 180ms ease}
 .mobiele-sam-signatuur>svg {overflow:visible;-webkit-mask-image:linear-gradient(90deg,transparent,#000 17%,#000 83%,transparent);mask-image:linear-gradient(90deg,transparent,#000 17%,#000 83%,transparent)}

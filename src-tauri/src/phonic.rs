@@ -10,6 +10,8 @@ use tauri::Manager;
 
 const SERVICE:&str="me.danwet.gskin.phonic";
 static ACTIVE:AtomicBool=AtomicBool::new(false);
+// An explicit, successful OS approval is valid for this running app only.
+static KEY_CACHE:Mutex<Option<(String,String)>>=Mutex::new(None);
 static REMOTE:Mutex<Option<(u64,mpsc::Sender<Value>)>>=Mutex::new(None);
 static STATE:Mutex<Option<Value>>=Mutex::new(None);
 // Only one active Focus account can open/handle a conversation.
@@ -41,15 +43,41 @@ fn identity(account:&str)->Option<String> {
     if a.is_empty()||a.len()>254||!a.contains('@')||a.chars().any(|c|c.is_control()||c.is_whitespace()){return None;}
     Some(format!("{:x}",Sha256::digest(a.as_bytes())))
 }
-fn key(account:&str)->Option<String> {
-    crate::stil_sleutelhanger(||get_generic_password(SERVICE,account).ok()).flatten().and_then(|b|String::from_utf8(b).ok()).filter(|k|!k.is_empty())
+fn cached_key(account:&str)->Option<String>{KEY_CACHE.lock().ok().and_then(|c|c.as_ref().filter(|(id,_)|id==account).map(|(_,k)|k.clone()))}
+fn remember_key(account:&str,k:String){if let Ok(mut c)=KEY_CACHE.lock(){*c=Some((account.into(),k));}}
+fn classify_key_read(result:Option<Result<Vec<u8>,i32>>)->(Option<String>,&'static str){
+    match result{
+        Some(Ok(b))=>match String::from_utf8(b).ok().filter(|k|valid_key(k)){Some(k)=>(Some(k),"ready"),None=>(None,"locked")},
+        Some(Err(-25300))=>(None,"missing"),
+        _=>(None,"locked"),
+    }
+}
+fn key_read(account:&str)->(Option<String>,&'static str){
+    if let Some(k)=cached_key(account){return(Some(k),"ready")}
+    classify_key_read(crate::stil_sleutelhanger(||get_generic_password(SERVICE,account).map_err(|e|e.code())))
+}
+fn key(account:&str)->Option<String>{key_read(account).0}
+/// Only an explicit click in the authenticated local Focus window may prompt
+/// macOS. No key is ever returned to the frontend; a denied approval leaves
+/// the existing credential intact, even across a new ad-hoc app signature.
+pub fn unlock(a:Account)->Response{
+    let Some(id)=identity(&a.account)else{return error(StatusCode::BAD_REQUEST,"Geen geldig Focus-account.")};
+    if actief(){return error(StatusCode::CONFLICT,"Beëindig eerst het gesprek.")}
+    let read={let Ok(_slot)=crate::KEYCHAIN_SLOT.lock()else{return error(StatusCode::SERVICE_UNAVAILABLE,"Sleutelhanger is niet beschikbaar.")};get_generic_password(SERVICE,&id)};
+    match read{
+        Ok(b)=>{let Some(k)=String::from_utf8(b).ok().filter(|k|valid_key(k))else{return error(StatusCode::BAD_REQUEST,"De opgeslagen Phonic-sleutel is ongeldig.")};remember_key(&id,k);}
+        Err(e) if e.code()==-25300=>return error(StatusCode::NOT_FOUND,"Er is nog geen Phonic-sleutel opgeslagen."),
+        Err(_)=>return error(StatusCode::FORBIDDEN,"Sleutelhanger heeft geen toegang verleend. Je bestaande sleutel is niet gewist."),
+    }
+    let pairing=crate::remote_sam::unlock_pair(&a.account);
+    ok(json!({"configured":true,"pairing_access":pairing}))
 }
 pub fn account_key(account:&str)->Option<String>{identity(account).and_then(|id|key(&id))}
 fn valid_key(k:&str)->bool {k.starts_with("ph_")&&k.len()>8&&k.len()<=512&&k.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-')}
 fn c(s:&str)->CString{CString::new(s.replace('\0',"")).expect("no nul")}
 pub fn actief()->bool {ACTIVE.load(Ordering::Acquire)}
 pub fn stop_gesprek(){unsafe{gskin_phonic_stop(1)}}
-pub fn stop_alles(){crate::remote_sam::disable();unsafe{gskin_phonic_stop(0);gskin_brein_dictation(0)};if let Ok(mut a)=ACCOUNT.lock(){*a=None;}}
+pub fn stop_alles(){if let Ok(mut c)=KEY_CACHE.lock(){*c=None;}crate::remote_sam::clear_pair_cache();crate::remote_sam::disable();unsafe{gskin_phonic_stop(0);gskin_brein_dictation(0)};if let Ok(mut a)=ACCOUNT.lock(){*a=None;}}
 pub fn meter()->Response {let(mut gemiddeld,mut piek)=(-160.0,-160.0); if actief(){unsafe{gskin_phonic_meter(&mut gemiddeld,&mut piek)}}ok(json!({"gemiddeld":gemiddeld,"piek":piek}))}
 #[derive(Deserialize)] pub struct Account{account:String,#[serde(default="reset_default")]reset_day:i32}
 fn reset_default()->i32{1}
@@ -67,25 +95,25 @@ pub fn dictation(a:Dictation)->Response{
 }
 pub fn status(a:Account)->Response {
     let Some(id)=identity(&a.account) else{return error(StatusCode::BAD_REQUEST,"Geen geldig Focus-account.");};
-    let configured=key(&id).is_some();
+    let (k,credential_state)=key_read(&id);let configured=k.is_some();drop(k);
     let used=unsafe{gskin_phonic_used_seconds(c(&id).as_ptr(),a.reset_day.clamp(1,31))};
     let active_account=ACCOUNT.lock().ok().and_then(|a|a.clone()).as_deref()==Some(&id);
     let state=if active_account{STATE.lock().ok().and_then(|s|s.clone()).unwrap_or(json!({"state":"idle","active":false,"armed":false}))}else{json!({"state":"idle","active":false,"armed":false})};
-    ok(json!({"configured":configured,"used_seconds":used.max(0),"state":state,"model":"phonic-1.1","price_per_minute_usd":0.07,"starter_credits_usd":30}))
+    ok(json!({"configured":configured,"credential_state":credential_state,"used_seconds":used.max(0),"state":state,"model":"phonic-1.1","price_per_minute_usd":0.07,"starter_credits_usd":30}))
 }
 pub fn credentials(a:Credentials)->Response{
     let Some(id)=identity(&a.account) else{return error(StatusCode::BAD_REQUEST,"Geen geldig Focus-account.");};
     if actief(){return error(StatusCode::CONFLICT,"Beëindig eerst het gesprek.");}
     if a.remove{
-        if key(&id).is_some()&&crate::stil_sleutelhanger(||delete_generic_password(SERVICE,&id).is_ok())!=Some(true){
-            return error(StatusCode::INTERNAL_SERVER_ERROR,"Sleutel kon niet verwijderd worden.");
-        }
+        let removed={let Ok(_slot)=crate::KEYCHAIN_SLOT.lock()else{return error(StatusCode::SERVICE_UNAVAILABLE,"Sleutelhanger is niet beschikbaar.")};delete_generic_password(SERVICE,&id)};
+        if removed.is_err_and(|e|e.code()!=-25300){return error(StatusCode::INTERNAL_SERVER_ERROR,"Sleutel kon niet verwijderd worden. De bestaande sleutel is behouden.");}
         stop_alles();return ok(json!({"configured":false}));
     }
     let Some(k)=a.key.as_deref().map(str::trim).filter(|k|valid_key(k)) else{return error(StatusCode::BAD_REQUEST,"Vul een geldige Phonic API-sleutel (ph_…) in.");};
     // Native Keychain only, never persisted to browser, proxy, Supabase or logs.
-    if !set_generic_password(SERVICE,&id,k.as_bytes()).is_ok(){return error(StatusCode::INTERNAL_SERVER_ERROR,"Opslaan in Sleutelhanger is mislukt.");}
-    ok(json!({"configured":true}))
+    let saved={let Ok(_slot)=crate::KEYCHAIN_SLOT.lock()else{return error(StatusCode::SERVICE_UNAVAILABLE,"Sleutelhanger is niet beschikbaar.")};set_generic_password(SERVICE,&id,k.as_bytes())};
+    if saved.is_err(){return error(StatusCode::FORBIDDEN,"Sleutelhanger heeft opslaan geweigerd. Gebruik eerst ‘Sleutelhanger ontgrendelen’; de bestaande sleutel blijft behouden.");}
+    remember_key(&id,k.to_owned());ok(json!({"configured":true}))
 }
 pub async fn voices(a:Account,client:&reqwest::Client)->Response {
     let Some(id)=identity(&a.account) else{return error(StatusCode::BAD_REQUEST,"Geen geldig account.");};
@@ -150,6 +178,27 @@ fn start_kind(a:Start,remote:Option<(u64,mpsc::Sender<Value>)>)->Result<(), (Sta
     let cfg=configuration(&a);let data=c(&cfg.to_string());let key=c(&k);let id=c(&id);
     unsafe{if is_remote{gskin_phonic_remote_start(key.as_ptr(),data.as_ptr(),id.as_ptr(),a.limit_minutes,a.reset_day)}else{gskin_phonic_start(key.as_ptr(),data.as_ptr(),id.as_ptr(),a.limit_minutes,a.reset_day)}};
     Ok(())
+}
+/// A short provider-only smoke test through the actual native WebSocket and
+/// audio receive path. No microphone, personal prompt, memory or Focus tools.
+/// The normal shared session guard and budget reservation remain in force.
+pub async fn test_connection(mut a:Start)->Response{
+    const TEST_ID:u64=u64::MAX;
+    a.karakter="Verbindingstest: zeg uitsluitend de korte standaardbegroeting.".into();a.tijd=String::new();a.delen=false;a.memory=false;
+    let (tx,mut rx)=mpsc::channel::<Value>(100);
+    if let Err(message)=start_remote(a,TEST_ID,tx){return error(StatusCode::CONFLICT,message)}
+    struct Guard;impl Drop for Guard{fn drop(&mut self){stop_remote(TEST_ID);}}
+    let _guard=Guard;
+    let result=tokio::time::timeout(std::time::Duration::from_secs(14),async{
+        let mut ready=false;
+        while let Some(v)=rx.recv().await{
+            if v["type"]=="state"&&matches!(v["state"].as_str(),Some("listening"|"speaking")){ready=true;}
+            if v["type"]=="remote_audio"&&v["audio"].as_str().and_then(|s|STANDARD.decode(s).ok()).is_some_and(|b|!b.is_empty()&&b.len()%2==0){return Ok((true,true));}
+            if v["type"]=="ended"||v["type"]=="state"&&v["active"]==false{return Err(v["message"].as_str().unwrap_or("Phonic sloot de verbinding.").to_owned())}
+        }
+        if ready{Ok((true,false))}else{Err("Geen antwoord van Phonic.".into())}
+    }).await;
+    match result{Ok(Ok((connected,audio)))=>ok(json!({"connected":connected,"audio":audio})),Ok(Err(e))=>error(StatusCode::BAD_GATEWAY,&e),Err(_)=>error(StatusCode::GATEWAY_TIMEOUT,"Phonic gaf niet binnen 14 seconden audio terug.")}
 }
 pub fn start(a:Start)->Response{match start_kind(a,None){Ok(())=>ok(json!({"ok":true})),Err((code,message))=>error(code,message)}}
 pub fn start_remote(a:Start,id:u64,tx:mpsc::Sender<Value>)->Result<(),&'static str>{start_kind(a,Some((id,tx))).map_err(|(_,m)|m)}
@@ -240,5 +289,12 @@ pub fn stop(a:Stop)->Response {
     #[test] fn read_only_tool(){let c=configuration(&sample(true));let tools=c["tools"].as_array().unwrap();assert_eq!(tools.len(),2);assert_eq!(tools[1]["tool_schema"]["function"]["name"],"focus_overzicht");assert_eq!(c["input_format"],"pcm_16000");assert_eq!(c["no_input_end_conversation_sec"],30);}
     #[test] fn brain_tool_opt_in(){let mut a=sample(false);a.memory=true;let c=configuration(&a);assert!(c.to_string().contains("brein_raadpleeg"));assert!(!c.to_string().contains("focus_overzicht"));assert!(!c.to_string().contains("test@example.invalid"));}
     #[test] fn native_wake_and_cycle(){assert_eq!(unsafe{gskin_phonic_verify()},0);}
+    #[test] fn keychain_denied_is_not_missing(){
+        assert_eq!(classify_key_read(Some(Err(-25300))).1,"missing");
+        for code in [-25308,-25293,-128]{assert_eq!(classify_key_read(Some(Err(code))).1,"locked");}
+        assert_eq!(classify_key_read(None).1,"locked");
+        assert_eq!(classify_key_read(Some(Ok(b"ph_fixture123456".to_vec()))).1,"ready");
+        assert_eq!(classify_key_read(Some(Ok(b"invalid".to_vec()))).1,"locked");
+    }
     #[test] fn key_format(){assert!(!valid_key("ph_x\nAuthorization:"));assert!(valid_key("ph_abcdef123456"));assert!(identity("test@example.invalid").is_some());assert!(identity(" ").is_none());}
 }

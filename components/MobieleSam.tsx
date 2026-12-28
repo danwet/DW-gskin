@@ -1,7 +1,7 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
-import {Phone,PhoneOff,Mic,MicOff,LockKeyhole,ChevronDown} from "lucide-react";
+import {Phone,PhoneOff,Mic,MicOff,ChevronDown} from "lucide-react";
 import {leesSamKoppeling,bewaarSamKoppeling,valideerSamKoppeling,startMobieleSam,type SamGesprek,type SamKoppeling,type MobieleSamFase} from "@/lib/mobiele-sam";
 import {maakLijnbeweging,type LijnStatus} from "@/lib/briefing-lijnen";
 
@@ -102,11 +102,10 @@ export function MobieleSam({cards=false,owner=""}:{cards?:boolean;owner?:string}
         <footer className="mobiele-sam-gesprek-bediening">
           <div className="mobiele-sam-actions mobiele-sam-actions-direct">
             <button type="button" className="mobiele-sam-action glas-als-menubalk focus-ring" aria-label={muted?"Microfoon inschakelen":"Microfoon dempen"} aria-pressed={muted} disabled={!active||fase==="connecting"} onClick={()=>{const m=!muted;setMuted(m);gesprek.current?.mute(m)}}>{muted?<MicOff size={23} strokeWidth={1.65}/>:<Mic size={24} strokeWidth={1.65}/>}</button>
-            <button type="button" className="mobiele-sam-action mobiele-sam-ophangen focus-ring" aria-label="Ophangen" onClick={dismiss}><PhoneOff size={29} strokeWidth={1.75}/></button>
+            <button type="button" className={"mobiele-sam-action focus-ring "+(active?"mobiele-sam-ophangen":"glas-als-menubalk mobiele-sam-sluiten")} aria-label={active?"Ophangen":"Sluiten"} onClick={dismiss}>{active?<PhoneOff size={29} strokeWidth={1.75}/>:<ChevronDown size={29} strokeWidth={1.75}/>}</button>
             <span aria-hidden="true"/>
           </div>
-          <div className="mobiele-sam-action-labels"><span>Microfoon</span><span>Ophangen</span><span/></div>
-          <div className="mobiele-sam-privacy"><LockKeyhole size={12} strokeWidth={1.7}/> Privéverbinding · Het Brein blijft op je Mac</div>
+          <div className="mobiele-sam-action-labels"><span>Microfoon</span><span>{active?"Ophangen":"Sluiten"}</span><span/></div>
         </footer>
       </div>
     </dialog>
