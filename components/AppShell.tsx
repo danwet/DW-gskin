@@ -23,6 +23,7 @@ import { TopBar } from "./TopBar";
 import { WeatherChip } from "./WeatherChip";
 import { BrandMark } from "./BrandMark";
 import { MobieleMenuBar } from "./MobieleMenuBar";
+import { MobieleSam } from "./MobieleSam";
 import { GearIcon, NavIcon, PanelIcon } from "./nav-iconen";
 import { BriefingLijnenPlek } from "./GskinBriefingSpraak";
 import { warmSamEngine } from "@/lib/sam-prefetch";
@@ -49,7 +50,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
   useEffect(() => warmSamEngine(), []);
   const pathname = usePathname();
-  const { account, settings, updateSettings, syncProgress, settingsReady } = useApp();
+  const { account, settings, updateSettings, syncProgress, settingsReady, desktop } = useApp();
   const documentNaastWeer = isGskin2(settings.skin);
   const [briefingPlek, zetBriefingPlek] = useState<HTMLDivElement | null>(null);
   const [agendaKolom, zetAgendaKolom] = useState(false);
@@ -376,7 +377,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           type="button"
           onClick={() => setNieuweMail(true)}
           aria-label="Nieuwe mail"
-          className="glas-als-menubalk focus-ring !fixed z-30 grid h-[60px] w-[60px] place-items-center rounded-full lg:h-[69px] lg:w-[69px]"
+          className="glas-als-menubalk focus-ring !fixed z-30 grid h-[60px] w-[60px] place-items-center rounded-full lg:h-[69px] lg:w-[69px] mobiele-sam-compose"
           style={{
             right: "max(1.5rem, env(safe-area-inset-right))",
             bottom: "var(--focus-knop-onder, max(1.5rem, env(safe-area-inset-bottom)))",
@@ -391,6 +392,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ) : null}
       <NewMailSheet open={nieuweMail} onClose={() => setNieuweMail(false)} />
       {gskin2RailActions}
+      {!desktop&&pathname==="/"&&<MobieleSam/>}
       <DraftDialog /><LoopPreview /><PaymentModal />
     </div>
   );
@@ -466,7 +468,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         // uitgeklapt is, valt dat over deze knop heen.
         // Zelfde glas als de menubalk: tekst die eronderdoor scrolt blijft
         // heel licht zichtbaar.
-        className="glas-als-menubalk focus-ring !fixed z-30 grid h-[60px] w-[60px] place-items-center rounded-full max-md:h-[52px] max-md:w-[52px]"
+        className="glas-als-menubalk focus-ring !fixed z-30 grid h-[60px] w-[60px] place-items-center rounded-full max-md:h-[52px] max-md:w-[52px] mobiele-sam-compose"
         // Op iOS valt de knop anders achter de home-indicator; de veilige marge
         // komt er dus bij, met een minimum van de gewone 24 px.
         style={{
@@ -482,6 +484,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </button>
       ) : null}
       <MobieleMenuBar />
+      {!desktop&&pathname==="/"&&<MobieleSam cards/>}
       <NewMailSheet open={nieuweMail} onClose={() => setNieuweMail(false)} />
       <DraftDialog />
       <LoopPreview />

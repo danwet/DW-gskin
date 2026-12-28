@@ -4167,3 +4167,97 @@ button.menubalk-tab {
 .gskin-minimal .postvak .post-rij {font:15px/1.35 var(--font-geist,system-ui),sans-serif;letter-spacing:normal}
 
 .gskin-minimal .gskin2-media-lijst > ul > li:last-child .gskin2-uitklapper[data-youtube=true]::after {display:none}
+
+/* Focus 3.0 · Mobile Sam. Keep the existing glass treatment, dashboard and
+   compose affordance; the assistant is a real fixed portal, not in the list. */
+@media(max-width:767px) {
+  .mobiele-sam-knop {
+    --sam-formaat:82px;
+    position:fixed!important;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+    width:var(--sam-formaat);height:var(--sam-formaat);
+    right:max(18px,calc(env(safe-area-inset-right,0px) + 10px));
+    bottom:max(18px,calc(env(safe-area-inset-bottom,0px) + 12px));
+    border-radius:50%;
+    z-index:31;
+    padding:0;
+    color:var(--ink);
+    box-shadow:inset 0 1px 5px rgb(255 255 255 / .72),inset 0 -1px 2px rgb(255 255 255 / .35),0 10px 24px rgb(42 46 69 / .18);
+    -webkit-backdrop-filter:blur(18px) saturate(1.7);
+    backdrop-filter:blur(18px) saturate(1.7);
+    -webkit-tap-highlight-color:transparent;
+    transition:transform 180ms ease,opacity 160ms ease;
+  }
+  .dark .mobiele-sam-knop {box-shadow:inset 0 1px 4px rgb(255 255 255 / .25),0 10px 26px rgb(0 0 0 / .32)}
+  .mobiele-sam-knop:active {transform:scale(.94)}
+  .mobiele-sam-knop img {
+    width:65px;height:30px;object-fit:fill;opacity:1;
+    -webkit-mask-image:linear-gradient(90deg,transparent 0%,#000 15%,#000 85%,transparent 100%);
+    mask-image:linear-gradient(90deg,transparent 0%,#000 15%,#000 85%,transparent 100%);
+  }
+  .dark .mobiele-sam-knop img {filter:brightness(1.55)}
+  .mobiele-sam-knop-naam {font-size:10px;font-weight:600;letter-spacing:.085em;line-height:1;text-transform:uppercase;opacity:.8}
+  .mobiele-sam-knop-kaarten {bottom:var(--fab-onder)}
+  html[data-sluier] body>.mobiele-sam-knop {opacity:.5;pointer-events:none}
+  /* Keep the pre-existing compose button available without overlap. */
+  body:has(>.mobiele-sam-knop) .mobiele-sam-compose {bottom:calc(max(18px,env(safe-area-inset-bottom,0px) + 12px) + 94px)!important}
+  body:has(>.mobiele-sam-knop-kaarten) .mobiele-sam-compose {bottom:calc(var(--fab-onder) + 94px)!important}
+  /* Enough trailing scroll area to reveal the final item fully above the
+     fixed controls (no change to the sticky focus selector or sidebar). */
+  body:has(>.mobiele-sam-knop) .atelier-veegvenster {--lijst-onderruimte:calc(env(safe-area-inset-bottom,0px) + 106px)}
+  body:has(>.mobiele-sam-knop-kaarten) #app-inhoud>main {padding-bottom:calc(var(--nav-ruimte) + env(safe-area-inset-bottom,0px) + 100px)!important}
+}
+.mobiele-sam-gesprek {
+  --sam-accent:#626d9c;
+  --sam-knop-onder:max(18px,calc(env(safe-area-inset-bottom,0px) + 12px));
+  position:fixed;inset:0;max-width:none;max-height:none;width:100%;height:100dvh;
+  margin:0;padding:0;border:none;border-radius:0;color:var(--ink);
+  overflow:auto;overscroll-behavior:contain;
+  background:radial-gradient(ellipse at 50% 42%,rgb(143 156 206 / .15),transparent 58%),var(--page,var(--bg));
+  color-scheme:light dark;
+}
+.dark .mobiele-sam-gesprek {--sam-accent:#c2c7ee;background:radial-gradient(ellipse at 50% 42%,rgb(114 127 180 / .18),transparent 62%),var(--page,var(--bg))}
+.mobiele-sam-gesprek-kaarten {--sam-knop-onder:var(--fab-onder)}
+.mobiele-sam-gesprek[open] {animation:mobiele-sam-open 380ms cubic-bezier(.18,.8,.2,1) both}
+.mobiele-sam-gesprek[open][data-closing="true"] {animation:mobiele-sam-dicht 270ms cubic-bezier(.4,0,.7,.2) both}
+.mobiele-sam-gesprek::backdrop {background:transparent}
+@keyframes mobiele-sam-open {
+  from {clip-path:circle(42px at calc(100% - max(18px,env(safe-area-inset-right,0px) + 10px) - 41px) calc(100% - var(--sam-knop-onder) - 41px));opacity:.6}
+  to {clip-path:circle(150vmax at calc(100% - 60px) calc(100% - 60px));opacity:1}
+}
+@keyframes mobiele-sam-dicht {
+  from {clip-path:circle(150vmax at calc(100% - 60px) calc(100% - 60px));opacity:1}
+  to {clip-path:circle(42px at calc(100% - max(18px,env(safe-area-inset-right,0px) + 10px) - 41px) calc(100% - var(--sam-knop-onder) - 41px));opacity:.25}
+}
+.mobiele-sam-gesprek-inhoud {
+  min-height:100%;max-width:560px;margin:0 auto;
+  display:flex;flex-direction:column;justify-content:space-between;
+  padding:max(24px,calc(env(safe-area-inset-top,0px) + 12px)) max(24px,calc(env(safe-area-inset-right,0px) + 14px)) max(26px,calc(env(safe-area-inset-bottom,0px) + 22px)) max(24px,calc(env(safe-area-inset-left,0px) + 14px));
+}
+.mobiele-sam-top {display:flex;align-items:center;justify-content:space-between}
+.mobiele-sam-universum {display:flex;align-items:center;gap:8px;font-size:10px;letter-spacing:.18em;color:var(--muted)}
+.mobiele-sam-merk {font-weight:750;color:var(--ink)}
+.mobiele-sam-top-streep {height:13px;width:1px;background:var(--line)}
+.mobiele-sam-terug {display:grid;place-items:center;width:47px;height:47px;color:var(--ink)}
+.mobiele-sam-midden {min-height:0;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:30px 0}
+.mobiele-sam-eyebrow {color:var(--muted);font-size:10px;font-weight:600;letter-spacing:.18em}
+.mobiele-sam-midden h1 {font-family:Georgia,"Times New Roman",serif;font-weight:400;font-size:clamp(64px,18vw,95px);letter-spacing:-.085em;line-height:1.04;margin:10px 0 0}
+.mobiele-sam-midden h1 span {color:var(--sam-accent)}
+.mobiele-sam-signatuur {width:100%;height:clamp(95px,22vw,150px);display:grid;place-items:center;margin:14px 0 6px}
+.mobiele-sam-signatuur img {width:100%;height:100%;object-fit:fill;opacity:.75;-webkit-mask-image:linear-gradient(90deg,transparent,#000 17%,#000 83%,transparent);mask-image:linear-gradient(90deg,transparent,#000 17%,#000 83%,transparent)}
+.dark .mobiele-sam-signatuur img {filter:brightness(1.5)}
+.mobiele-sam-status {display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:999px;padding:8px 13px;font-size:12px;font-weight:500;color:var(--muted);background:var(--card)}
+.mobiele-sam-statuspunt {width:7px;height:7px;border-radius:50%;background:#a1a1aa}
+.mobiele-sam-uitleg {max-width:265px;margin-top:14px;font-size:14px;line-height:1.5;color:var(--muted)}
+.mobiele-sam-koppeling {max-width:315px;margin-top:18px;border:1px solid var(--line);border-radius:20px;padding:14px 15px;display:flex;align-items:flex-start;gap:9px;text-align:left;background:var(--card);color:var(--muted);font-size:12px;line-height:1.5}
+.mobiele-sam-koppeling svg {flex:none;margin-top:1px}
+.mobiele-sam-gesprek-bediening {flex:none;display:flex;flex-direction:column;align-items:center;gap:12px}
+.mobiele-sam-actions,.mobiele-sam-action-labels {display:grid;grid-template-columns:68px 90px 68px;gap:clamp(13px,5.1vw,25px);align-items:center;justify-items:center}
+.mobiele-sam-action {display:grid;place-items:center;width:59px;height:59px;border-radius:50%;color:var(--ink)}
+.mobiele-sam-action:disabled {opacity:.45}
+.mobiele-sam-bellen {width:78px;height:78px;border:1px solid rgb(255 255 255 /.45);background:linear-gradient(160deg,#8190c9,#55639b);color:white;box-shadow:inset 0 1px 5px rgb(255 255 255 /.32),0 8px 24px rgb(75 88 140 /.25)}
+.mobiele-sam-bellen:active {transform:scale(.95)}
+.mobiele-sam-action-labels {color:var(--muted);font-size:11px;line-height:1;margin-top:-3px}
+.mobiele-sam-privacy {display:flex;align-items:center;justify-content:center;gap:5px;font-size:10px;color:var(--muted);margin-top:7px}
+@media(min-width:768px) {.mobiele-sam-knop{display:none!important}}
+@media(prefers-reduced-motion:reduce) {.mobiele-sam-gesprek[open],.mobiele-sam-gesprek[open][data-closing="true"]{animation:none}.mobiele-sam-knop{transition:none}}
