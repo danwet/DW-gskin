@@ -1,5 +1,7 @@
 import { STANDAARD_WERKAFSPRAKEN } from "./werkafspraken-standaard";
 
+export const PERSOONLIJKE_INSTRUCTIES_GEWIJZIGD = "gskin:persoonlijke-instructies-gewijzigd";
+
 export type PersoonlijkeInstructies = {
   werkafspraken: string;
   persoonlijkeDetails: string;

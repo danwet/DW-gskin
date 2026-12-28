@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   STANDAARD_PERSOONLIJKE_DETAILS,
+  PERSOONLIJKE_INSTRUCTIES_GEWIJZIGD,
   STANDAARD_WERKAFSPRAKEN,
   type PersoonlijkeInstructies,
 } from "@/lib/persoonlijke-instructies";
@@ -65,6 +66,7 @@ export function PersoonlijkeInstellingen() {
         werkafspraken: typeof data.werkafspraken === "string" ? data.werkafspraken : huidig.werkafspraken,
         persoonlijkeDetails: typeof data.persoonlijkeDetails === "string" ? data.persoonlijkeDetails : huidig.persoonlijkeDetails,
       }));
+      window.dispatchEvent(new Event(PERSOONLIJKE_INSTRUCTIES_GEWIJZIGD));
       zetMelding(data.verwerkt ? "Door AI verwerkt en opgeslagen." : "Opgeslagen.");
       if (meldingTimer.current) window.clearTimeout(meldingTimer.current);
       meldingTimer.current = window.setTimeout(() => zetMelding(""), 2500);
@@ -96,7 +98,7 @@ export function PersoonlijkeInstellingen() {
 
   return <div className="space-y-5">
     <p className="px-1 text-[12px] leading-5 text-[var(--muted)]">
-      De agent gebruikt deze afspraken en context als instructies bij het beoordelen van je e-mail en documenten.
+      De agent gebruikt deze afspraken en context bij het beoordelen van je e-mail en documenten. Hermes leest bovendien bij iedere opdracht al je actuele werkafspraken opnieuw.
     </p>
     {fout && <p role="alert" className="rounded-xl bg-[var(--danger-soft)] px-3 py-2 text-[13px] text-[var(--danger)]">{fout}</p>}
     {velden.map(({ veld, titel, uitleg }) => <section key={veld} className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4">

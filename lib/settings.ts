@@ -25,6 +25,7 @@ export const defaultSettings: Settings = {
   skin: "cards",
   skin1: "cards",
   skin2: "gskin2",
+  hermesAan: false,
   lokaleEngine: "ollama",
   elevenLabsAan: true,
   toonWeggewerkt: false,
@@ -82,6 +83,7 @@ export function loadSettings(standaardSkin: Settings["skin"] = "cards"): Setting
     settings.hueCustomLightsAan = settings.hueCustomLightsAan !== false;
     settings.hueCustomLights = Array.isArray(settings.hueCustomLights) ? settings.hueCustomLights.filter(id => LICHTPUNTEN.some(punt => punt.id === id)) : CUSTOM_LICHTEN;
     settings.elevenLabsAan = settings.elevenLabsAan !== false;
+    settings.hermesAan = settings.hermesAan === true;
     settings.skin1 = settings.skin1 === "dashboard" ? "dashboard" : "cards";
     settings.skin2 = settings.skin2 === "minimal" ? "minimal" : "gskin2";
     Object.assign(settings, metSkin(settings, isSkin(parsed.skin) ? parsed.skin : standaardSkin));

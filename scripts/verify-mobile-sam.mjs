@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
+import {valideerSamKoppeling,startMobieleSam} from "../lib/mobiele-sam.ts";
+const code="a".repeat(43),k=valideerSamKoppeling("https://mac.fixture.ts.net",code);
+assert.equal(k.adres,"https://mac.fixture.ts.net");
+for(const invalid of ["http://mac.fixture.ts.net","https://mac.fixture.ts.net.evil.example","https://mac.fixture.ts.net:33","https://someone@mac.fixture.ts.net","https://mac.fixture.ts.net/sam","https://mac.fixture.ts.net/?secret=1"])assert.equal(valideerSamKoppeling(invalid,code),null);
+assert.equal(valideerSamKoppeling("https://mac.fixture.ts.net","short"),null);
+// Real worklet code, isolated VM with synthetic sine input. Assert exactly
+// 20ms frames and correct rate at 48 and 44.1kHz; no saved audio.
+for(const rate of [48000,44100]){
+ const frames=[];let Processor;
+ class Base{constructor(){this.port={postMessage:b=>frames.push(new Int16Array(b.slice(0))),onmessage:null}}}
+ const context=vm.createContext({sampleRate:rate,AudioWorkletProcessor:Base,registerProcessor:(_n,p)=>Processor=p,Int16Array,Math});
+ vm.runInContext(fs.readFileSync(new URL("../public/phonic-mobile-pcm.js",import.meta.url),"utf8"),context);
+ const p=new Processor();p.port.onmessage({data:{type:"active",value:true}});
+ for(let i=0;i<rate;i+=128){let a=Float32Array.from({length:Math.min(128,rate-i)},(_,n)=>Math.sin((i+n)*.08)*.2);p.process([[a]],[[new Float32Array(a.length)]]);}
+ assert.equal(frames.length,50);assert(frames.every(f=>f.length===320));assert(frames.some(f=>f.some(x=>x!==0)));
+ frames.length=0;p.port.onmessage({data:{type:"mute",value:true}});
+ for(let i=0;i<rate;i+=128)p.process([[new Float32Array(Math.min(128,rate-i)).fill(.8)]],[[new Float32Array(Math.min(128,rate-i))]]);
+ assert(frames.slice(1).every(f=>f.every(x=>x===0)));
+}
+const phases=[],sent=[];let ws,micResolved;
+const mic=new Promise(resolve=>micResolved=resolve);
+Object.defineProperty(globalThis,"navigator",{configurable:true,value:{mediaDevices:{getUserMedia:()=>mic}}});
+class Node{connect(x){return x}disconnect(){}}
+class Work extends Node{port={postMessage(){},onmessage:null};}
+class Context{currentTime=0;destination={};audioWorklet={addModule:async()=>{}};
+ createGain(){return Object.assign(new Node(),{gain:{value:1}})}
+ createAnalyser(){return Object.assign(new Node(),{fftSize:256,getFloatTimeDomainData(){}})}
+ createMediaStreamSource(){return new Node()}resume(){return Promise.resolve()}close(){return Promise.resolve()}
+}
+class Socket{static OPEN=1;readyState=0;bufferedAmount=0;constructor(url){assert.equal(url,"wss://mac.fixture.ts.net/sam/ws");ws=this}send(s){sent.push(s)}close(){this.readyState=3}}
+globalThis.window={AudioContext:Context,setTimeout};globalThis.AudioContext=Context;globalThis.AudioWorkletNode=Work;globalThis.WebSocket=Socket;globalThis.requestAnimationFrame=()=>1;globalThis.cancelAnimationFrame=()=>{};
+const ctl=new AbortController();let trackStopped=false;
+const call=startMobieleSam(k,ctl.signal,(p)=>phases.push(p),()=>{});
+assert.equal(phases[0],"connecting");assert(ws);ws.readyState=Socket.OPEN;ws.onopen();assert.equal(sent.length,0);
+micResolved({getTracks:()=>[{stop(){trackStopped=true}}]});await new Promise(r=>setTimeout(r,0));
+assert.equal(JSON.parse(sent[0]).type,"auth");assert.equal(JSON.parse(sent[0]).token,code);
+ws.onmessage({data:JSON.stringify({type:"state",state:"listening",active:true})});assert.equal(phases.at(-1),"listening");
+call.stop();assert(trackStopped);assert.equal(JSON.parse(sent.at(-1)).type,"stop");assert.equal(ws.readyState,3);
+console.log("Mobile Sam: veilige .ts.net-adressen, 16kHz 20ms PCM, direct verbinden, authenticatie pas met microfoon, ophangen/cleanup: OK");

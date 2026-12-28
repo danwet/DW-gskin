@@ -1,30 +1,66 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { maakLijnbeweging, type Stemming } from "@/lib/briefing-lijnen";
-import { isSamSpraakBezig, leesSamStem, speelSam } from "@/lib/sam-stem";
+import { herhaalBinnenVenster, lijnStatus, maakLijnbeweging, type Stemming } from "@/lib/briefing-lijnen";
+import { abonneerSamAudio, isSamAudioSpelend, isSamSpraakBezig, leesSamAudioMeter, leesSamStem, speelSam, type VoorbereideSamAudio } from "@/lib/sam-stem";
+import { usePhonicState, isPhonicActief, leesPhonicMeter, stopPhonic } from "@/lib/phonic-live";
 import { onthoudSamReactie, type SamContext } from "@/lib/sam-reactie";
 
 export const BriefingLijnenPlek = createContext<HTMLElement | null>(null);
-const automatischGeprobeerd = new Set<string>();
+const GEHOORD_SLEUTEL = "focus-sam-gehoorde-briefings-v1";
+const gehoordeBerichten = new Set<string>();
+const gehoordeSleutels = new Set<string>();
+let gehoordeBerichtenGeladen = false;
+function leesGehoordeBerichten() {
+  if (!gehoordeBerichtenGeladen && typeof window !== "undefined") {
+    gehoordeBerichtenGeladen = true;
+    try {
+      const bewaard = JSON.parse(localStorage.getItem(GEHOORD_SLEUTEL) ?? "[]");
+      if (Array.isArray(bewaard)) for (const id of bewaard.slice(-200)) if (typeof id === "string") { gehoordeBerichten.add(id); gehoordeSleutels.add(id); }
+    } catch { /* Sessiegeheugen blijft beschikbaar. */ }
+  }
+  return gehoordeBerichten;
+}
+/** Eerder gehoorde bundels tellen ook als afzonderlijk gelezen mededelingen. */
+export function leesGehoordeMededelingen(account:string):string[] {
+  const uit=new Set<string>();
+  for(const sleutel of leesGehoordeBerichten()) {
+    try {
+      const [eigenaar,,mededelingen]=JSON.parse(sleutel);
+      if(typeof eigenaar==="string"&&eigenaar.trim().toLowerCase()===account.trim().toLowerCase()&&Array.isArray(mededelingen)) {
+        for(const m of mededelingen)if(typeof m==="string")uit.add(m);
+      }
+    } catch { /* Alleen stabiele berichtsleutels, niet eerdere tekst. */ }
+  }
+  return [...uit].slice(-250);
+}
+const serverStil = () => false;
 
-export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, legeTekst, autoSleutel }: {
-  tekst: string; stemming: Stemming; desktop: boolean; onLezen: (tekst: string | null) => void; legeTekst?: (signaal: AbortSignal) => Promise<{ tekst: string; context: SamContext }>; autoSleutel?: string;
+export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, onGehoord, legeTekst, berichtSleutel, replayScope, voorbereideAudio, wachtOpBoodschap, actieVoorrang }: {
+  tekst: string; stemming: Stemming; desktop: boolean; onLezen: (tekst: string | null) => void; onGehoord?: () => void; legeTekst?: (signaal: AbortSignal) => Promise<{ tekst: string; context: SamContext; herhaalbaar?: boolean }>; berichtSleutel?: string; replayScope?: string; voorbereideAudio?:VoorbereideSamAudio; wachtOpBoodschap?:()=>Promise<VoorbereideSamAudio|null>; actieVoorrang?:boolean;
 }) {
   const plek = useContext(BriefingLijnenPlek);
   const [status, zetStatus] = useState<"rust" | "wacht" | "spreekt">("rust");
   const [melding, zetMelding] = useState("");
   const [spraakFout, zetSpraakFout] = useState(false);
   const [geladen, zetGeladen] = useState(false);
+  const [, vernieuwGehoord] = useState(0);
+  const speeltAudio = useSyncExternalStore(abonneerSamAudio, isSamAudioSpelend, serverStil);
+  const bericht = berichtSleutel ?? (tekst.trim() ? tekst : "");
+  const beschikbaar = !!tekst.trim() && (!desktop||!!voorbereideAudio) && !leesGehoordeBerichten().has(bericht);
+  const live = usePhonicState();
+  const visueel = live.active ? (live.state === "speaking" ? "spreekt" : live.state === "listening" ? "gereed" : "denkt") : lijnStatus(desktop && beschikbaar, desktop && speeltAudio, desktop && status === "wacht");
   const svg = useRef<SVGSVGElement>(null);
   const beweging = useRef<Awaited<ReturnType<typeof maakLijnbeweging>> | null>(null);
-  const sessie = useRef<{ stop: () => void } | null>(null);
+  const sessie = useRef<{ stop: () => void; gestart?: boolean } | null>(null);
+  const laatsteSpraak=useRef<{tekst:string;moment:number;bericht:string|null;gehoord:boolean;onGehoord?:()=>void;context?:SamContext;audio?:VoorbereideSamAudio}|null>(null);
+  useEffect(()=>{laatsteSpraak.current=null;},[replayScope]);
 
   useEffect(() => {
     if (!plek || !svg.current) return;
     let weg = false;
-    void maakLijnbeweging(svg.current).then(lijnen => {
+    void maakLijnbeweging(svg.current, () => isPhonicActief() ? leesPhonicMeter() : leesSamAudioMeter()).then(lijnen => {
       if (weg) { lijnen.ruimOp(); return; }
       beweging.current = lijnen;
       zetGeladen(true);
@@ -36,10 +72,9 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, legeTek
     };
   }, [plek]);
 
-  const profiel = useRef(stemming);
   useEffect(() => {
-    beweging.current?.beweeg(status, profiel.current);
-  }, [status, geladen]);
+    beweging.current?.beweeg(visueel, stemming);
+  }, [visueel, stemming, geladen]);
 
   useEffect(() => {
     const stop = () => {
@@ -52,77 +87,89 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, legeTek
     return () => { window.removeEventListener("pagehide", vertrek); stop(); };
   }, []);
 
-  const beschikbaar = !!tekst.trim();
   const actief = status !== "rust";
   const bediening = async () => {
     if (!desktop) return;
+    if (isPhonicActief()) { stopPhonic(); return; }
     if (sessie.current) {
       const vorige = sessie.current;
       sessie.current = null;
       vorige.stop();
+      if(vorige.gestart&&laatsteSpraak.current)laatsteSpraak.current.moment=Date.now();
       onLezen(null);
       zetMelding("Voorlezen gestopt.");
       zetStatus("rust");
       return;
     }
-    if (autoSleutel) automatischGeprobeerd.add(autoSleutel);
-    profiel.current = beschikbaar ? stemming : "rust";
-    if (beschikbaar) onLezen(tekst);
-    zetMelding("Sam bereidt de spraak voor.");
+    if (isSamSpraakBezig()) return;
+    const vorig=laatsteSpraak.current;
+    const herhaal=vorig&&herhaalBinnenVenster(vorig.moment)&&(!actieVoorrang||vorig.bericht===bericht)?vorig:null;
+    const teHoren=herhaal ? (herhaal.gehoord?null:herhaal.bericht) : beschikbaar||wachtOpBoodschap ? bericht : null;
+    if (beschikbaar && (!herhaal||herhaal.bericht===bericht)) onLezen(herhaal?.tekst??tekst);
+    zetMelding("Sam denkt.");
     zetStatus("wacht");
     zetSpraakFout(false);
     const controller = new AbortController();
     let stop = () => controller.abort();
-    const poging = { stop: () => stop() };
+    const poging:{stop:()=>void;gestart?:boolean} = { stop: () => stop() };
     sessie.current = poging;
-    const reactie = beschikbaar ? undefined : await legeTekst?.(controller.signal);
-    const gesprokenTekst = beschikbaar ? tekst : reactie?.tekst;
+    const wachtendeAudio=!beschikbaar&&!herhaal&&wachtOpBoodschap?await wachtOpBoodschap().catch(()=>null):undefined;
+    const reactie = beschikbaar||herhaal||wachtOpBoodschap ? undefined : await legeTekst?.(controller.signal).catch(() => undefined);
+    const audio=herhaal?.audio??(beschikbaar?voorbereideAudio:wachtendeAudio??undefined);
+    const gesprokenTekst = herhaal?.tekst ?? audio?.tekst ?? (beschikbaar ? tekst : reactie?.tekst);
     if (sessie.current !== poging || controller.signal.aborted) return;
-    if (!gesprokenTekst?.trim()) { sessie.current = null; zetStatus("rust"); zetMelding(""); return; }
-    stop = speelSam(gesprokenTekst, leesSamStem().actief, (gebeurtenis, uitleg) => {
+    if (!gesprokenTekst?.trim()) { sessie.current = null; zetStatus("rust"); onLezen(null); zetMelding(""); return; }
+    while (isSamSpraakBezig() && !controller.signal.aborted && sessie.current === poging) await new Promise(resolve => window.setTimeout(resolve, 120));
+    if (sessie.current !== poging || controller.signal.aborted) return;
+    const herhaalbaar=reactie?.herhaalbaar!==false;
+    if(!herhaalbaar)laatsteSpraak.current=null;
+    const teOnthouden=herhaal??{tekst:gesprokenTekst,moment:Date.now(),bericht:teHoren,gehoord:false,onGehoord,context:reactie?.context,audio};
+    stop = speelSam(gesprokenTekst, audio?.stem??leesSamStem().actief, (gebeurtenis, uitleg) => {
       if (sessie.current !== poging) return;
       if (gebeurtenis === "spreekt") {
-        onthoudSamReactie(gesprokenTekst, reactie?.context);
+        poging.gestart=true;
+        teOnthouden.moment=Date.now();
+        if(herhaalbaar)laatsteSpraak.current=teOnthouden;
+        if(herhaalbaar&&!herhaal)onthoudSamReactie(gesprokenTekst, reactie?.context);
         zetStatus("spreekt");
         zetMelding("Sam spreekt.");
         return;
       }
       sessie.current = null;
+      if(gebeurtenis==="klaar"&&laatsteSpraak.current===teOnthouden)teOnthouden.moment=Date.now();
+      if (gebeurtenis === "klaar" && teHoren) {
+        gehoordeBerichten.add(teHoren);
+        if (gehoordeBerichten.size > 200) gehoordeBerichten.delete(gehoordeBerichten.values().next().value!);
+        // Bewaar alleen stabiele mededelingssleutels, niet de gesproken tekst.
+        if (berichtSleutel) {
+          gehoordeSleutels.add(teHoren);
+          if (gehoordeSleutels.size > 200) gehoordeSleutels.delete(gehoordeSleutels.values().next().value!);
+          try { localStorage.setItem(GEHOORD_SLEUTEL, JSON.stringify([...gehoordeSleutels])); } catch {}
+        }
+        vernieuwGehoord(n => n + 1);
+        teOnthouden.gehoord=true;
+        teOnthouden.onGehoord?.();
+      }
       zetStatus("rust");
       onLezen(null);
       zetSpraakFout(gebeurtenis === "fout");
       zetMelding(gebeurtenis === "fout" ? uitleg ?? "Sam kon geen spraak genereren." : "");
-    });
+    },false,false,audio);
   };
-
-  const bedieningRef = useRef(bediening);
-  bedieningRef.current = bediening;
-  useEffect(() => {
-    if (!desktop || !autoSleutel || !tekst.trim() || automatischGeprobeerd.has(autoSleutel)) return;
-    let timer: number;
-    const start = () => {
-      if (automatischGeprobeerd.has(autoSleutel)) return;
-      if (sessie.current || isSamSpraakBezig()) { timer = window.setTimeout(start, 250); return; }
-      automatischGeprobeerd.add(autoSleutel);
-      bedieningRef.current();
-    };
-    timer = window.setTimeout(start, 2500);
-    return () => clearTimeout(timer);
-  }, [desktop, autoSleutel, tekst]);
 
   if (!plek) return null;
   if (!desktop) return createPortal(<div className="gskin-briefing-spraak" style={{ pointerEvents: "none", cursor: "default" }} aria-hidden="true">
     {!geladen && <img src="/atelier-lijnen-rust.svg" alt="" />}
     <svg ref={svg} viewBox="0 0 900 180" preserveAspectRatio="none" fill="none" />
   </div>, plek);
-  const label = actief ? "Stop met voorlezen" : beschikbaar ? "Lees de briefing voor" : "Hoor of er een briefing klaarstaat";
+  const label = live.active ? "Stop live gesprek met Sam" : actief ? "Stop met voorlezen" : speeltAudio ? "Sam spreekt" : beschikbaar ? "Sam heeft een boodschap voor je. Klik om te luisteren." : wachtOpBoodschap?"Sam bereidt een boodschap voor":"Vraag Sam wat je aandacht verdient";
   return createPortal(<>
-    <button type="button" className="gskin-briefing-spraak" aria-label={label} title={beschikbaar || actief ? label : undefined}
-      aria-pressed={actief} onClick={bediening}>
+    <button type="button" className="gskin-briefing-spraak" data-lijnstatus={visueel} aria-label={label} title={label}
+      aria-pressed={actief || live.active} onClick={bediening}>
       {!geladen && <img src="/atelier-lijnen-rust.svg" alt="" aria-hidden="true" />}
       <svg ref={svg} aria-hidden="true" viewBox="0 0 900 180" preserveAspectRatio="none" fill="none" />
     </button>
-    <span role="status" className={spraakFout || status === "wacht" ? "gskin-briefing-spraak-melding" : "sr-only"}>
+    <span role="status" className={spraakFout ? "gskin-briefing-spraak-melding" : "sr-only"}>
       {melding || (!beschikbaar ? label : "")}
     </span>
   </>, plek);

@@ -5,12 +5,16 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { GskinEmptyCanvas } from "./GskinEmptyCanvas";
 import { Archive, CircleAlert, Info, Euro, Pause, Play, Reply } from "lucide-react";
 import { leesSpreektekst, spreektekstInvoer } from "@/lib/agent/spreektekst";
+import { hermesActief, leesHermesReactie, maakHermesSnapshot, vraagHermes, zetHermesSnapshot } from "@/lib/sam-hermes";
 import { SAM_KARAKTER_GEWIJZIGD, leesSamKarakter } from "@/lib/sam-karakter";
 import { annuleerSamPrefetch, prefetchSam } from "@/lib/sam-prefetch";
+import { actieBriefjeBasis, actieMededeling, geldigeActieSpraak, herstelSamBriefjeRol, leesActieBriefje, volgendeActieBriefje } from "@/lib/sam-actiebriefing";
+import type { VoorbereideSamAudio } from "@/lib/sam-stem";
+import { leesSamReactie } from "@/lib/agent/spreektekst";
 import { useVoiceEngine } from "@/lib/voice-engine";
 import { formuleerSamReactie, samMailFeiten, type SamContext } from "@/lib/sam-reactie";
 import { annuleerAllesAfgehandeldMelding, speelAllesAfgehandeldMelding } from "@/lib/sam-melding";
-import { GskinBriefingSpraak } from "./GskinBriefingSpraak";
+import { GskinBriefingSpraak, leesGehoordeMededelingen } from "./GskinBriefingSpraak";
 import { NavIcon } from "./nav-iconen";
 import { MediaLijst, FeedKaart } from "./MediaLijst";
 import { XReplies, XTimeline } from "./XTimeline";
@@ -33,6 +37,7 @@ import { useInbox } from "./AgentInbox";
 import { useApp } from "./AppProvider";
 import type { Task } from "@/lib/tasks/types";
 import { dagContext, dagMededelingen, nieuwsItems, nieuwsbron, dagBriefing } from "@/lib/agent/dagbriefing";
+import { briefingDatum, factuurVoorVandaag, puntenVoorDagbriefing } from "@/lib/agent/briefing-vandaag";
 import { overigeMailgroepen } from "@/lib/agent/overig";
 import type { Kijkmodus } from "@/lib/youtube-leren";
 import { leesYoutubeLive, zetYoutubeLive } from "@/lib/youtube-live";
@@ -47,7 +52,7 @@ import {
 import { GskinFocusdashboard, type FocusActie } from "./GskinFocusdashboard";
 import { modelInvoer, vraagLokaalMetStatus, engines, type Engine, type LokaalAntwoord } from "@/lib/agent/lokaal-vooruitzicht";
 import type { Voorkeurenprofiel } from "@/lib/agent/mail-voorkeur";
-import type { PersoonlijkeInstructies } from "@/lib/persoonlijke-instructies";
+import { PERSOONLIJKE_INSTRUCTIES_GEWIJZIGD, type PersoonlijkeInstructies } from "@/lib/persoonlijke-instructies";
 import type { MailAssessment } from "@/lib/agent/types";
 import { netteTitel } from "@/lib/schrijfregel";
 import { postitAfzenderNaam } from "@/lib/persoonsnaam";
@@ -202,7 +207,7 @@ function laadGedeeldeBriefing() {
   return gedeeldeBriefing;
 }
 
-async function leesOfGenereer(sleutel: string, invoer: string, engine: Engine, geldig: (waarde: unknown) => boolean): Promise<Antwoord> {
+async function leesOfGenereer(sleutel: string, invoer: string, engine: Engine, hermes: boolean, geldig: (waarde: unknown) => boolean): Promise<Antwoord> {
   let hash: string | undefined;
   try {
     sessionStorage.removeItem("gskin2-lokaal-v4");
@@ -217,8 +222,10 @@ async function leesOfGenereer(sleutel: string, invoer: string, engine: Engine, g
   } catch {
     // De browser kan opslag uitschakelen.
   }
-  const gedeeld = await laadGedeeldeBriefing();
+  const gedeeld = hermes ? null : await laadGedeeldeBriefing();
+  if (hermesActief() !== hermes) return {waarde:null,reden:"AI-route gewijzigd",uitCache:false,herkomst:"lokaal"};
   const antwoord = await vraagLokaalMetStatus(engine, invoer);
+  if (hermesActief() !== hermes) return {waarde:null,reden:"AI-route gewijzigd",uitCache:false,herkomst:"lokaal"};
   if (antwoord.waarde != null && geldig(antwoord.waarde)) {
     try {
       sessionStorage.setItem(cacheNaam, JSON.stringify({ hash, waarde: antwoord.waarde }));
@@ -229,12 +236,15 @@ async function leesOfGenereer(sleutel: string, invoer: string, engine: Engine, g
     void fetch("/api/dagbriefing", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ dag: vandaagDag(), engine, bijgewerkt: new Date().toISOString(), waarde: antwoord.waarde }),
+      body: JSON.stringify({ dag: vandaagDag(), engine: hermes ? "hermes" : engine, bijgewerkt: new Date().toISOString(), waarde: antwoord.waarde }),
     }).catch(() => undefined);
     return { ...antwoord, uitCache: false, herkomst: "lokaal" };
   }
+  // Bij Hermes aan nooit onzichtbaar terugschakelen naar de oude AI- of cloudroute.
+  if (hermes) return { ...antwoord, uitCache: false, herkomst: "lokaal" };
   // Geen lokale engine bereikbaar (bijv. telefoon): gebruik de briefing van de Mac.
-  if (gedeeld && gedeeld.dag === vandaagDag() && geldig(gedeeld.waarde)) {
+  const mac = typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop");
+  if (gedeeld && !(mac && gedeeld.engine === "hermes") && gedeeld.dag === vandaagDag() && geldig(gedeeld.waarde)) {
     return { waarde: gedeeld.waarde, uitCache: true, herkomst: "gedeeld" };
   }
   // Ook zonder Mac moet Klaargezet blijven werken: dezelfde opdracht via de
@@ -265,22 +275,32 @@ async function leesOfGenereer(sleutel: string, invoer: string, engine: Engine, g
   return { ...antwoord, uitCache: false, herkomst: "lokaal" };
 }
 
-export function useVooruitzicht(punten: Aandachtspunt[], reden: string | undefined, profiel: Voorkeurenprofiel | null, klok: number, engine: Engine, taken: Task[], items: MailAssessment[]) {
-  const { brief } = useApp();
+export function useVooruitzicht(punten: Aandachtspunt[], reden: string | undefined, profiel: Voorkeurenprofiel | null, klok: number, engine: Engine, taken: Task[], items: MailAssessment[], takenBeschikbaar = true) {
+  const { brief, account, settings, desktop, calendarError, ready } = useApp();
+  const hermes = desktop && settings.hermesAan;
   const dashboard = useMemo(() => dagContext(brief.events, brief.tomorrowEvents ?? [], taken, items, klok), [brief, taken, items, klok]);
+  useEffect(() => {
+    if (!desktop || !account?.email) { zetHermesSnapshot(undefined, undefined); return; }
+    // Alleen compacte, al beschikbare Focus-feiten; geen mailbody, tokens, IBAN of bijlagen.
+    zetHermesSnapshot(account.email, maakHermesSnapshot(dashboard.dag,items,brief.events,taken,{agenda:ready&&!calendarError,taken:takenBeschikbaar,morgen:brief.tomorrowEvents}));
+    return () => zetHermesSnapshot(undefined, undefined);
+  }, [desktop, account?.email, items, taken, brief, dashboard.dag, klok, takenBeschikbaar, ready, calendarError]);
   const [instructies, zetInstructies] = useState<PersoonlijkeInstructies | null>(null);
   useEffect(() => {
-    let actief = true;
-    fetch("/api/persoonlijke-instructies", { cache: "no-store" })
-      .then(r => r.ok ? r.json() : null)
-      .then(data => {
-        if (actief && data && typeof data.werkafspraken === "string") {
-          zetInstructies({ werkafspraken: data.werkafspraken, persoonlijkeDetails: typeof data.persoonlijkeDetails === "string" ? data.persoonlijkeDetails : "" });
-        }
-      })
-      .catch(() => undefined);
-    return () => { actief = false; };
-  }, []);
+    let controller:AbortController|undefined;
+    const laad=()=>{
+      controller?.abort();const c=new AbortController();controller=c;
+      fetch("/api/persoonlijke-instructies", {cache:"no-store",signal:c.signal})
+        .then(r => r.ok ? r.json() : null)
+        .then(data => {
+          if (!c.signal.aborted && data && typeof data.werkafspraken === "string") {
+            zetInstructies({ werkafspraken: data.werkafspraken, persoonlijkeDetails: typeof data.persoonlijkeDetails === "string" ? data.persoonlijkeDetails : "" });
+          }
+        }).catch(() => undefined);
+    };
+    laad();window.addEventListener(PERSOONLIJKE_INSTRUCTIES_GEWIJZIGD,laad);
+    return () => {controller?.abort();window.removeEventListener(PERSOONLIJKE_INSTRUCTIES_GEWIJZIGD,laad);};
+  }, [account?.email]);
   // Het model sorteert Klaargezet. De ballon gebruikt de agenda en bezorgingen lokaal.
   const invoer = useMemo(() => JSON.stringify({
     ...JSON.parse(modelInvoer(punten, new Date(klok), profiel)),
@@ -288,7 +308,7 @@ export function useVooruitzicht(punten: Aandachtspunt[], reden: string | undefin
     dashboard: { vandaag: [], morgen: [], nieuws: [], bezorging: [] },
   }), [punten, klok, profiel, instructies]);
   const sleutel = !reden && punten.length ? JSON.stringify([
-    engine, profiel, invoer, punten.map(({ item }) => [item.conversationId, item.sourceMessageId, item.invoice?.paymentStatus]),
+    engine, hermes, account?.email, profiel, invoer, punten.map(({ item }) => [item.conversationId, item.sourceMessageId, item.invoice?.paymentStatus]),
   ]) : "";
   const [antwoord, zetAntwoord] = useState<{ sleutel: string; resultaat: Antwoord } | null>(null);
   useEffect(() => {
@@ -296,7 +316,7 @@ export function useVooruitzicht(punten: Aandachtspunt[], reden: string | undefin
     let actief = true;
     let aanvraag = lopend.get(sleutel);
     if (!aanvraag) {
-      aanvraag = leesOfGenereer(sleutel, invoer, engine, waarde =>
+      aanvraag = leesOfGenereer(sleutel, invoer, engine, hermes, waarde =>
         Boolean(waarde && dagBriefing(punten, dashboard, new Date(klok), waarde))).finally(() => lopend.delete(sleutel));
       lopend.set(sleutel, aanvraag);
     }
@@ -304,7 +324,7 @@ export function useVooruitzicht(punten: Aandachtspunt[], reden: string | undefin
       if (actief) zetAntwoord({ sleutel, resultaat });
     });
     return () => { actief = false; };
-  }, [sleutel, invoer, engine, punten, klok, dashboard]);
+  }, [sleutel, invoer, engine, hermes, punten, klok, dashboard]);
 
   const resultaat = antwoord?.sleutel === sleutel ? antwoord.resultaat : undefined;
   const lokaal = resultaat?.waarde != null && dagBriefing(punten, dashboard, new Date(klok), resultaat.waarde);
@@ -356,6 +376,12 @@ function BriefBubble({ punten, dashboard, klok, account, acties, bevestigd }: {
     return () => window.removeEventListener("storage", lees);
   }, [sleutel, oudeMelding]);
   const [karakter, zetKarakter] = useState(leesSamKarakter);
+  const [afsprakenVersie,zetAfsprakenVersie]=useState(0);
+  useEffect(()=>{
+    const gewijzigd=()=>zetAfsprakenVersie(v=>v+1);
+    window.addEventListener(PERSOONLIJKE_INSTRUCTIES_GEWIJZIGD,gewijzigd);
+    return()=>window.removeEventListener(PERSOONLIJKE_INSTRUCTIES_GEWIJZIGD,gewijzigd);
+  },[]);
   useEffect(() => {
     const lees = () => zetKarakter(leesSamKarakter());
     window.addEventListener(SAM_KARAKTER_GEWIJZIGD, lees);
@@ -365,13 +391,18 @@ function BriefBubble({ punten, dashboard, klok, account, acties, bevestigd }: {
       window.removeEventListener("storage", lees);
     };
   }, []);
-  const bekendeSleutels = new Set([...geheugen.gezien, ...(geheugen.dag === dashboard.dag ? geheugen.overgeslagen : [])]);
+  const bekendeSleutels = new Set([...geheugen.gezien, ...(geheugen.dag === dashboard.dag ? geheugen.overgeslagen : []), ...(desktop ? leesGehoordeMededelingen(account) : [])]);
   const inbox = useInbox();
+  const briefingPunten = puntenVoorDagbriefing(punten,dashboard.dag);
+  // Een nieuw actiebericht krijgt nog steeds een eigen melding, maar een factuur
+  // met een latere betaaltermijn hoort niet in de dagbriefing of haar cue.
+  const actiePunten = punten.filter(p=>factuurVoorVandaag(p.item,dashboard.dag,p.termijn));
+  const briefingActies = acties.filter(a=>briefingPunten.some(p=>a.sleutel==="mail:"+p.item.conversationId));
   const herinneringen = new Set(acties.map(actie => actie.sleutel));
   const ongelezenIds = new Set(inbox.ongelezenIds);
   const ongelezen = inbox.items.filter(item => ongelezenIds.has(item.conversationId) &&
     !herinneringen.has("mail:" + item.conversationId) && !item.archivedAt && !item.savedAt &&
-    !item.handledAt && !item.handledByUser && !item.shipment && !item.purchase && !item.payment)
+    !item.handledAt && !item.handledByUser && !item.shipment && !item.purchase && !item.payment && factuurVoorVandaag(item,dashboard.dag) && (briefingDatum(item.deadline)??dashboard.dag)<=dashboard.dag)
     .sort((a,b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt));
   const leesSleutel = (item: MailAssessment) => JSON.stringify(["ongelezen", item.sourceMessageId || item.conversationId]);
   const leesTekst = (berichten: MailAssessment[]) => {
@@ -379,7 +410,7 @@ function BriefBubble({ punten, dashboard, klok, account, acties, bevestigd }: {
     const alleNamen = [...new Set(berichten.map(nieuwsbron))];
     const bronnen = new Intl.ListFormat("nl-NL", { type: "conjunction" }).format(alleNamen.slice(0, 3));
     const aantal = berichten.length === 1 ? "een ongelezen bericht" : berichten.length + " ongelezen berichten";
-    return (acties.length ? "Je hebt ook nog" : "Ik heb even niks urgents voor je, maar je hebt wel") +
+    return (briefingActies.length ? "Je hebt ook nog" : "Ik heb even niks urgents voor je, maar je hebt wel") +
       " " + aantal + (bronnen ? " van " + (alleNamen.length > 3 ? "onder andere " : "") + bronnen : "") +
       ". Misschien wil je " + (berichten.length === 1 ? "dat" : "die") + " even lezen?";
   };
@@ -389,51 +420,105 @@ function BriefBubble({ punten, dashboard, klok, account, acties, bevestigd }: {
     !aanbod.some(m => m.sleutels.includes(JSON.stringify(["waarschuwing", item.sourceMessageId || item.conversationId]))));
   if (nieuwTeLezen.length) aanbod.push({ sleutels: nieuwTeLezen.map(leesSleutel), tekst: leesTekst(nieuwTeLezen) });
   const oudeZinnen = oudeMelding?.dag === dashboard.dag ? oudeMelding.tekst.split(/(?<=[.!?])\s+/) : [];
-  const getoond = aanbod.filter(m => !oudeZinnen.includes(m.tekst.split(/(?<=[.!?])\s+/)[0])).slice(0, 2);
+  // De kaart is de bron van waarheid, niet de generieke dagmededelingen (die alleen urgente punten bevatten).
+  const nieuwBriefje=desktop&&bevestigd?volgendeActieBriefje(acties,actiePunten,bekendeSleutels):undefined;
+  const zichtbarePostits=new Set(acties.map(a=>a.sleutel));
+  const isPostitMelding=(m:typeof aanbod[number])=>m.sleutels.some(s=>{try{const [soort,id]=JSON.parse(s);return soort==="mail"&&zichtbarePostits.has("mail:"+id);}catch{return false;}});
+  const getoond = nieuwBriefje ? [actieMededeling(nieuwBriefje)] : aanbod.filter(m => (!desktop||!isPostitMelding(m))&&!oudeZinnen.includes(m.tekst.split(/(?<=[.!?])\s+/)[0])).slice(0, 2);
   const terugval = getoond.map(m => m.tekst).join(" ");
-  const openBriefjesTekst = acties.length ? `Ik heb ${acties.length === 1 ? "een briefje" : `${acties.length} briefjes`} voor je klaargelegd. ${acties[0].detail ? `Van ${acties[0].detail}: ` : ""}${acties[0].titel}.` : "";
-  const autoSleutel = bevestigd && getoond.length ? JSON.stringify([account, dashboard.dag, getoond.flatMap(m => m.sleutels)]) : undefined;
+  const openBriefjesTekst = briefingActies.length ? `Ik heb ${briefingActies.length === 1 ? "een briefje" : `${briefingActies.length} briefjes`} voor je klaargelegd. ${briefingActies[0].detail ? `Van ${briefingActies[0].detail}: ` : ""}${briefingActies[0].titel}.` : "";
+  const dagscope=JSON.stringify([dashboard.dag,dashboard.vandaag.map(e=>e.sleutel),briefingActies.map(a=>[a.sleutel,a.titel])]);
+  const berichtSleutel = bevestigd && getoond.length ? JSON.stringify([account, dashboard.dag, getoond.flatMap(m => m.sleutels)]) : undefined;
   const invoer = spreektekstInvoer(getoond, karakter);
   // Alleen de spraakvoorbereiding hangt van de stemkeuze af. De hieronder
   // gegenereerde briefingtekst gebruikt `engine` (de tekstengine) en blijft
   // bij een stemwissel dus hetzelfde; die wordt niet opnieuw beoordeeld.
   const voiceEngine = useVoiceEngine();
   const engine = desktop ? "ollama" : settings.lokaleEngine;
+  const hermes = desktop && settings.hermesAan;
   const inhoudSleutel = JSON.stringify([dashboard.dag, getoond.map(m => m.sleutels), invoer]);
-  const schrijfSleutel = JSON.stringify([engine, inhoudSleutel]);
+  const schrijfSleutel = JSON.stringify([account,engine,hermes,afsprakenVersie,inhoudSleutel,dagscope,nieuwBriefje?actieBriefjeBasis(nieuwBriefje):null]);
   const cache = useRef(new Map<string, string>());
   const [geschreven, zetGeschreven] = useState<{ sleutel: string; tekst: string }>();
   const [voorleestekst, zetVoorleestekst] = useState<{ sleutel: string; tekst: string } | null>(null);
-  const nieuw = settings.skin === "gskin2" && voorleestekst?.sleutel === inhoudSleutel ? voorleestekst.tekst
+  const voorbereidingsSleutel=JSON.stringify([schrijfSleutel,voiceEngine]);
+  const [voorbereid,zetVoorbereid]=useState<{sleutel:string;audio:VoorbereideSamAudio} | null>(null);
+  const voorbereiding=useRef<{sleutel:string;belofte:Promise<VoorbereideSamAudio|null>;afgerond:boolean;opnieuw:()=>Promise<VoorbereideSamAudio|null>}|null>(null);
+  const [stilVoorbereid,zetStilVoorbereid]=useState("");
+  const klaarAudio=desktop&&bevestigd&&voorbereid?.sleutel===voorbereidingsSleutel?voorbereid.audio:undefined;
+  const nieuw = desktop ? klaarAudio?.tekst??"" : settings.skin === "gskin2" && voorleestekst?.sleutel === inhoudSleutel ? voorleestekst.tekst
     : geschreven?.sleutel === schrijfSleutel ? geschreven.tekst : terugval;
+  useEffect(()=>{
+    if(!desktop||settings.skin!=="gskin2"||!bevestigd||!invoer){voorbereiding.current=null;annuleerSamPrefetch("briefing");return;}
+    const controller=new AbortController();let timer:number|undefined;
+    const wacht=(ms:number)=>new Promise<void>(resolve=>{timer=window.setTimeout(resolve,ms);controller.signal.addEventListener("abort",()=>{clearTimeout(timer);resolve();},{once:true});});
+    const maak=async():Promise<VoorbereideSamAudio|null>=>{
+      // Bij een tijdelijke model-/spraakfout niet door een agenda of onvoorbereide terugval vervangen.
+      for(let poging=0;poging<3&&!controller.signal.aborted;poging++) {
+        if(poging)await wacht(15000);
+        if(controller.signal.aborted)return null;
+        let tekst=cache.current.get(schrijfSleutel);
+        if(tekst===undefined){
+          if(nieuwBriefje){
+            const feiten=await leesActieBriefje(nieuwBriefje,controller.signal);
+            const gebeurtenis={gebeurtenis:"nieuw actiebriefje",gevraagd:true,feiten};
+            const antwoord=hermes?await vraagHermes("reactie",gebeurtenis,controller.signal):await vraagLokaalMetStatus(engine,JSON.stringify({samReactie:gebeurtenis,karakter}),fetch,controller.signal);
+            const uit=herstelSamBriefjeRol(hermes?leesHermesReactie(antwoord.waarde):leesSamReactie(antwoord.waarde),feiten);
+            if(geldigeActieSpraak(uit,feiten))tekst=uit;
+          }else{
+            const antwoord=hermes?await vraagHermes("reactie",{gebeurtenis:"actueel dashboard",gevraagd:false,feiten:{mededelingen:JSON.parse(invoer).spreekbriefing}},controller.signal):await vraagLokaalMetStatus(engine,invoer,fetch,controller.signal);
+            const uit=hermes?leesHermesReactie(antwoord.waarde):leesSpreektekst(antwoord.waarde,invoer);
+            if(uit!==null)tekst=uit;
+          }
+          if(controller.signal.aborted)return null;
+          if(tekst!==undefined){if(cache.current.size>=16)cache.current.clear();cache.current.set(schrijfSleutel,tekst);}
+        }
+        if(tekst===undefined)continue;
+        if(!tekst.trim())return null;
+        const audio=await prefetchSam(tekst,"briefing");
+        if(controller.signal.aborted)return null;
+        if(audio){zetVoorbereid({sleutel:voorbereidingsSleutel,audio});return audio;}
+      }
+      return null;
+    };
+    const taak={sleutel:voorbereidingsSleutel,belofte:Promise.resolve(null) as Promise<VoorbereideSamAudio|null>,afgerond:false,opnieuw:()=>{
+      taak.afgerond=false;
+      taak.belofte=maak().catch(()=>null).then(audio=>{
+        taak.afgerond=true;
+        if(!controller.signal.aborted&&!audio&&!nieuwBriefje&&cache.current.get(schrijfSleutel)==="")zetStilVoorbereid(voorbereidingsSleutel);
+        return audio;
+      });
+      return taak.belofte;
+    }};
+    voorbereiding.current=taak;void taak.opnieuw();
+    return()=>{controller.abort();clearTimeout(timer);annuleerSamPrefetch("briefing");};
+  },[desktop,settings.skin,bevestigd,voorbereidingsSleutel]);
   useEffect(() => {
-    if (!desktop || settings.skin !== "gskin2") return;
-    if (nieuw.trim() && geschreven?.sleutel === schrijfSleutel) prefetchSam(nieuw, "briefing");
-    else annuleerSamPrefetch("briefing");
-  }, [desktop, settings.skin, nieuw, voiceEngine, geschreven?.sleutel, schrijfSleutel]);
-  useEffect(() => {
-    if (!invoer) return;
+    if (desktop || !invoer) return;
     const bekend = cache.current.get(schrijfSleutel);
-    if (bekend) {
+    if (bekend !== undefined) {
       zetGeschreven({ sleutel: schrijfSleutel, tekst: bekend });
       return;
     }
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
-      const antwoord = await vraagLokaalMetStatus(engine, invoer, fetch, controller.signal);
+      const antwoord = hermes
+        ? await vraagHermes("reactie", {gebeurtenis:"actueel dashboard", gevraagd:false, feiten:{mededelingen:JSON.parse(invoer).spreekbriefing}}, controller.signal)
+        : await vraagLokaalMetStatus(engine, invoer, fetch, controller.signal);
       if (controller.signal.aborted) return;
-      const tekst = leesSpreektekst(antwoord.waarde, invoer);
-      if (!tekst) { zetGeschreven({ sleutel: schrijfSleutel, tekst: terugval }); return; }
+      const tekst = hermes ? leesHermesReactie(antwoord.waarde) : leesSpreektekst(antwoord.waarde, invoer);
+      if (tekst === null || (!tekst && !hermes)) { zetGeschreven({ sleutel: schrijfSleutel, tekst: terugval }); return; }
       if (cache.current.size >= 16) cache.current.clear();
       cache.current.set(schrijfSleutel, tekst);
       zetGeschreven({ sleutel: schrijfSleutel, tekst });
     }, 350);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [engine, invoer, schrijfSleutel]);
+  }, [desktop, engine, hermes, invoer, schrijfSleutel]);
   useEffect(() => {
     if (settings.skin !== "gskin2") zetVoorleestekst(null);
   }, [settings.skin]);
   useLayoutEffect(() => {
+    if (desktop) return;
     const ballon = ballonRef.current;
     const midden = ballon?.closest<HTMLElement>(".gskin2-midden");
     if (!ballon || !midden) return;
@@ -451,19 +536,34 @@ function BriefBubble({ punten, dashboard, klok, account, acties, bevestigd }: {
     kijker.observe(midden);
     window.addEventListener("resize", begrens);
     return () => { kijker.disconnect(); window.removeEventListener("resize", begrens); };
-  }, [nieuw]);
+  }, [nieuw, desktop]);
   const stemming = getoond.some(m => m.stemming === "alertheid") ? "alertheid"
     : getoond.some(m => m.stemming === "aandacht") ? "aandacht" : "rust";
   return <>
-    {settings.skin === "gskin2" && <GskinBriefingSpraak tekst={nieuw} stemming={stemming} desktop={desktop}
-      autoSleutel={geschreven?.sleutel === schrijfSleutel ? autoSleutel : undefined}
+    {settings.skin === "gskin2" && <GskinBriefingSpraak tekst={nieuw} stemming={stemming} desktop={desktop} replayScope={JSON.stringify([account,engine,hermes,voiceEngine,afsprakenVersie,dagscope])}
+      berichtSleutel={berichtSleutel ?? JSON.stringify([account, dashboard.dag, getoond.flatMap(m => m.sleutels)])}
+      voorbereideAudio={klaarAudio} actieVoorrang={!!nieuwBriefje}
+      wachtOpBoodschap={desktop&&bevestigd&&!!invoer&&!klaarAudio&&stilVoorbereid!==voorbereidingsSleutel?()=>{
+        const taak=voorbereiding.current;
+        return taak?.sleutel===voorbereidingsSleutel?(taak.afgerond?taak.opnieuw():taak.belofte):Promise.resolve(null);
+      }:undefined}
       legeTekst={async signaal => {
-        const context: SamContext = { gebeurtenis: "vraag naar actuele aandacht", gevraagd: true, feiten: bevestigd ? { briefjes: acties.length, klaargelegd: acties.slice(0, 3).map(actie => ({ afzender: actie.detail, actie: actie.titel })), ongelezen: samMailFeiten(ongelezen) } : { actueelOverzichtBeschikbaar: false } };
-        const tekst = await formuleerSamReactie(context, signaal) ?? ([openBriefjesTekst, bevestigd ? leesTekst(ongelezen) : ""].filter(Boolean).join(" ") || (bevestigd ? "Er staat nu niets voor je klaar." : "Ik heb de actuele berichten nog niet helemaal kunnen ophalen."));
-        return { tekst, context };
+        const context: SamContext = { gebeurtenis: "vraag naar actuele aandacht", gevraagd: true, feiten: bevestigd ? { briefjes: briefingActies.length, klaargelegd: briefingActies.slice(0, 3).map(actie => ({ afzender: actie.detail, actie: actie.titel })), ongelezen: samMailFeiten(ongelezen) } : { actueelOverzichtBeschikbaar: false } };
+        const reactie = await formuleerSamReactie(context, signaal);
+        const tekst = reactie ?? (hermes ? "Hermes reageert op dit moment niet. Probeer het zo nog eens." : ([openBriefjesTekst, bevestigd ? leesTekst(ongelezen) : ""].filter(Boolean).join(" ") || (bevestigd ? "Er staat nu niets voor je klaar." : "Ik heb de actuele berichten nog niet helemaal kunnen ophalen.")));
+        return { tekst, context, herhaalbaar: !hermes || reactie !== null };
       }}
-      onLezen={tekst => zetVoorleestekst(tekst ? { sleutel: inhoudSleutel, tekst } : null)} />}
-    {nieuw && <div ref={ballonRef} className="gskin2-briefing">
+      onLezen={tekst => zetVoorleestekst(tekst ? { sleutel: inhoudSleutel, tekst } : null)}
+      onGehoord={()=>{
+        // De Mac heeft geen wegklikbare ballon meer. Markeer pas bij volledig
+        // beluisteren de daadwerkelijk uitgesproken mededelingen als gezien.
+        const bewaard=leesBriefingGeheugen(sleutel);
+        const gezien=[...new Set([...bewaard.gezien,...geheugen.gezien,...getoond.flatMap(m=>m.sleutels)])].slice(-250);
+        const volgend={...bewaard,gezien};
+        zetGeheugen(volgend);
+        try{localStorage.setItem(sleutel,JSON.stringify(volgend));}catch{}
+      }} />}
+    {!desktop && nieuw && <div ref={ballonRef} className="gskin2-briefing">
     <button type="button" className="gskin2-briefing-weg focus-ring"
       onClick={() => {
         const bewaard = leesBriefingGeheugen(sleutel);

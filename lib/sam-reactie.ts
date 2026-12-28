@@ -1,5 +1,6 @@
 "use client";
 
+import { hermesActief, leesHermesReactie, vraagHermes } from "./sam-hermes";
 import { vraagLokaalMetStatus } from "./agent/lokaal-vooruitzicht";
 import { leesSamReactie } from "./agent/spreektekst";
 import { leesSamKarakter } from "./sam-karakter";
@@ -25,7 +26,7 @@ export function onthoudSamReactie(tekst: string, context?: SamContext) {
   try { localStorage.setItem(SLEUTEL, JSON.stringify(geheugen)); } catch { /* sessiegeheugen blijft beschikbaar */ }
 }
 
-export type SamContext = { gebeurtenis: "nieuwe mail" | "laatste briefje afgehandeld" | "vraag naar actuele aandacht"; feiten: Partial<ReturnType<typeof samMailFeiten>> & { briefjes?: number; klaargelegd?: object[]; ongelezen?: ReturnType<typeof samMailFeiten>; actueelOverzichtBeschikbaar?: boolean }; gevraagd?: boolean };
+export type SamContext = { gebeurtenis: "nieuwe mail" | "laatste briefje afgehandeld" | "vraag naar actuele aandacht" | "tijdige herinnering"; feiten: Partial<ReturnType<typeof samMailFeiten>> & { briefjes?: number; klaargelegd?: object[]; ongelezen?: ReturnType<typeof samMailFeiten>; actueelOverzichtBeschikbaar?: boolean; herinneringen?: {soort:string;naam:string;datum:string;fase:string;status?:string;tekst:string}[] }; gevraagd?: boolean };
 export function samMailFeiten(items: MailAssessment[]) {
   return { aantal: items.length, berichten: items.slice(0, 5).map(item => ({
     afzender: item.from.replace(/<[^>]*>|\S+@\S+/g, "").trim().slice(0, 100),
@@ -66,6 +67,14 @@ function kloptBijContext(tekst: string, context: SamContext): boolean {
   return true;
 }
 export async function formuleerSamReactie(context: SamContext, signaal?: AbortSignal): Promise<string | null> {
+  if (hermesActief()) {
+    // Geen oude gebeurtenisscripts of verplicht afzenderpatroon: Hermes kiest zelf of het nieuws aandacht verdient.
+    const antwoord = await vraagHermes("reactie", { gebeurtenis: context.gebeurtenis, feiten: context.feiten, gevraagd: !!context.gevraagd,
+      recenteFormuleringen: recent().slice(-3).map(v=>v.tekst.slice(0,280)) }, signaal);
+    if (signaal?.aborted) return null;
+    const tekst = leesHermesReactie(antwoord.waarde);
+    return tekst === "" && context.gevraagd ? null : tekst;
+  }
   const eerdere = recent();
   const recenteUitspraken = eerdere.filter(v => v.situatie === situatie(context)).map(v => v.tekst);
   for (let poging = 0; poging < 3; poging++) {
@@ -78,7 +87,7 @@ export async function formuleerSamReactie(context: SamContext, signaal?: AbortSi
     const invoer = JSON.stringify({ samReactie: context, doel, karakter: leesSamKarakter(), recenteUitspraken: poging ? recenteUitspraken.slice(-3) : recenteUitspraken, ...(poging ? { opnieuw: "De vorige poging was onbruikbaar. Schrijf één korte natuurlijke zin over alleen deze gebeurtenis. Gebruik andere woorden." } : {}) });
     const antwoord = await vraagLokaalMetStatus("ollama", invoer, fetch, signaal);
     const tekst = leesSamReactie(antwoord.waarde);
-    if (signaal?.aborted) return null;
+    if (signaal?.aborted || hermesActief()) return null;
     if (tekst === "" && !context.gevraagd) return "";
     if (tekst && kloptBijContext(tekst, context) && !eerdere.some(v => lijktOpEerdereReactie(tekst, v.tekst))) return tekst;
     if (!antwoord.waarde) break;

@@ -600,6 +600,7 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
         error?: string | null;
       };
       if (!Array.isArray(data.events)) return;
+      setCalendarError(data.error ?? null);
       setSourceBrief((current) => ({
         ...current,
         events: data.events ?? current.events,

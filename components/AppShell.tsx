@@ -25,8 +25,13 @@ import { BrandMark } from "./BrandMark";
 import { MobieleMenuBar } from "./MobieleMenuBar";
 import { MobieleSam } from "./MobieleSam";
 import { GearIcon, NavIcon, PanelIcon } from "./nav-iconen";
+import { plaatsLijnenspel } from "@/lib/briefing-lijnen";
 import { BriefingLijnenPlek } from "./GskinBriefingSpraak";
 import { warmSamEngine } from "@/lib/sam-prefetch";
+import { usePhonicLive } from "./PhonicLive";
+import { usePhonicBillingBewaking } from "./PhonicBillingBewaking";
+import { PhonicBediening } from "./PhonicInstellingen";
+import { useHermesBewaking } from "./HermesBewaking";
 import { VerifiedBadge } from "./VerifiedBadge";
 
 // De agent heeft een eigen scherm en staat in het instellingenmenu, niet meer
@@ -37,6 +42,9 @@ const NAV = [
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  useHermesBewaking();
+  usePhonicLive();
+  usePhonicBillingBewaking();
   // Eerste gebruikersactie ontgrendelt audio, zodat een later meldingsgeluid
   // niet stil blijft.
   useEffect(() => {
@@ -53,6 +61,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { account, settings, updateSettings, syncProgress, settingsReady, desktop } = useApp();
   const documentNaastWeer = isGskin2(settings.skin);
   const [briefingPlek, zetBriefingPlek] = useState<HTMLDivElement | null>(null);
+  useEffect(()=>briefingPlek ? plaatsLijnenspel(briefingPlek) : undefined,[briefingPlek]);
   const [agendaKolom, zetAgendaKolom] = useState(false);
   const [gskin2RailActionsTarget, zetGskin2RailActionsTarget] = useState<HTMLElement | null>(null);
   useEffect(() => {
@@ -365,7 +374,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div
             ref={pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/scan" ? heroRef : undefined}
             className={`atelier-hero${pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/scan" ? " atelier-hero-plak" : ""}`}
-          >{settings.skin === "gskin2" && agendaKolom && pathname === "/" ? <div ref={zetBriefingPlek} id="gskin-briefing-lijnen" className="atelier-hero-lijnen" /> : <img className="atelier-hero-lijnen" src="/atelier-lijnen.svg" alt="" aria-hidden="true" />}<div className={documentNaastWeer && pathname === "/" ? "gskin2-hero-heading" : undefined}>{documentNaastWeer && pathname === "/" ? <div className="gskin2-hero-meta"><time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time><span className="gskin2-hero-weather"><WeatherChip atelier /></span></div> : <time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time>}<h1>{titel}{documentNaastWeer && pathname === "/" && <span data-gskin2-grondlijn aria-hidden="true" />}</h1></div>
+          >{settings.skin === "gskin2" && agendaKolom && pathname === "/" ? <div ref={zetBriefingPlek} id="gskin-briefing-lijnen" className="atelier-hero-lijnen" /> : <img className="atelier-hero-lijnen" src="/atelier-lijnen.svg" alt="" aria-hidden="true" />}<div className={documentNaastWeer && pathname === "/" ? "gskin2-hero-heading" : undefined}>{documentNaastWeer && pathname === "/" ? <div className="gskin2-hero-meta"><time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time><span className="gskin2-hero-weather"><WeatherChip atelier /></span><PhonicBediening/></div> : <time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time>}<h1>{titel}{documentNaastWeer && pathname === "/" && <span data-gskin2-grondlijn aria-hidden="true" />}</h1></div>
           {zonderBovenbalk && atelierTools}</div>
         ) : zonderBovenbalk ? <div className="gskin2-pagina-tools">{atelierTools}</div> : null;
       })()}<BriefingLijnenPlek.Provider value={briefingPlek}>{children}</BriefingLijnenPlek.Provider></main>
@@ -392,7 +401,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       ) : null}
       <NewMailSheet open={nieuweMail} onClose={() => setNieuweMail(false)} />
       {gskin2RailActions}
-      {!desktop&&pathname==="/"&&<MobieleSam/>}
+      {!desktop&&pathname==="/"&&<MobieleSam owner={account?.email??""}/>}
       <DraftDialog /><LoopPreview /><PaymentModal />
     </div>
   );
@@ -484,7 +493,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </button>
       ) : null}
       <MobieleMenuBar />
-      {!desktop&&pathname==="/"&&<MobieleSam cards/>}
+      {!desktop&&pathname==="/"&&<MobieleSam cards owner={account?.email??""}/>}
       <NewMailSheet open={nieuweMail} onClose={() => setNieuweMail(false)} />
       <DraftDialog />
       <LoopPreview />

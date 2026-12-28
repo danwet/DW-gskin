@@ -1,7 +1,7 @@
 "use client";
 
-import { isSamSpraakBezig, leesSamStem } from "./sam-stem";
-import { leesVoiceEngine, VOICE_ENGINE_GEWIJZIGD } from "./voice-engine";
+import { bewaarVoorbereideSamAudio, isSamSpraakBezig, leesSamStem, type VoorbereideSamAudio } from "./sam-stem";
+import { leesVoiceEngine, VOICE_ENGINE_GEWIJZIGD, type VoiceEngine } from "./voice-engine";
 
 type PrefetchTaak = {
   id: string;
@@ -9,7 +9,9 @@ type PrefetchTaak = {
   tekst: string;
   sleutel: string;
   stem: ReturnType<typeof leesSamStem>["actief"];
-  engine: string;
+  engine: VoiceEngine;
+  klaar:(audio:VoorbereideSamAudio|null)=>void;
+  resultaat:Promise<VoorbereideSamAudio|null>;
   controller: AbortController;
 };
 
@@ -24,6 +26,7 @@ function isMac(): boolean {
 
 function stopTaak(taak: PrefetchTaak): void {
   taak.controller.abort();
+  taak.klaar(null);
   void fetch("/native/sam/stop", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ id: taak.id }), keepalive: true,
@@ -37,7 +40,7 @@ function verwerk(): void {
     return;
   }
   const taak = wachtrij.shift()!;
-  if (taak.controller.signal.aborted || taak.engine !== leesVoiceEngine()) { verwerk(); return; }
+  if (taak.controller.signal.aborted || taak.engine !== leesVoiceEngine()) { taak.klaar(null); verwerk(); return; }
   actief = taak;
   void (async () => {
     let opnieuw = false;
@@ -48,30 +51,34 @@ function verwerk(): void {
         signal: taak.controller.signal,
       });
       if (antwoord.status === 409) opnieuw = true;
-      else if (antwoord.ok) await antwoord.arrayBuffer();
+      else if (antwoord.ok && antwoord.headers.get("x-gskin-engine")===taak.engine) {
+        const buffer=await antwoord.arrayBuffer();
+        if(!taak.controller.signal.aborted)taak.klaar(bewaarVoorbereideSamAudio(taak.tekst,taak.stem,taak.engine,buffer));
+      }
     } catch { /* Een annulering of tijdelijke blokkade stopt alleen deze taak. */ }
     if (actief === taak) actief = null;
     if (opnieuw && !taak.controller.signal.aborted) {
       window.setTimeout(() => {
+        if(taak.controller.signal.aborted||huidigeTekst.get(taak.bron)!==taak.sleutel){taak.klaar(null);return;}
         wachtrij.unshift(taak);
         verwerk();
       }, 500);
       return;
     }
-    verwerk();
+    taak.klaar(null);verwerk();
   })();
 }
 
 function annuleerVoorBron(bron: string, behalve?: string): void {
   for (let i = wachtrij.length - 1; i >= 0; i -= 1) {
-    if (wachtrij[i].bron === bron && wachtrij[i].sleutel !== behalve) wachtrij.splice(i, 1);
+    if (wachtrij[i].bron === bron && wachtrij[i].sleutel !== behalve) wachtrij.splice(i, 1)[0].klaar(null);
   }
   if (actief?.bron === bron && actief.sleutel !== behalve) stopTaak(actief);
 }
 
 export function annuleerSamPrefetch(bron?: string): void {
   if (!bron) {
-    while (wachtrij.length) wachtrij.pop();
+    while (wachtrij.length) wachtrij.pop()!.klaar(null);
     if (actief) stopTaak(actief);
     huidigeTekst.clear();
     return;
@@ -80,8 +87,8 @@ export function annuleerSamPrefetch(bron?: string): void {
   huidigeTekst.delete(bron);
 }
 
-export function prefetchSam(tekst: string, bron = "algemeen", vervang = true): void {
-  if (!isMac() || !tekst.trim()) return;
+export function prefetchSam(tekst: string, bron = "algemeen", vervang = true): Promise<VoorbereideSamAudio|null> {
+  if (!isMac() || !tekst.trim()) return Promise.resolve(null);
   const stem = leesSamStem().actief;
   const engine = leesVoiceEngine();
   const sleutel = JSON.stringify([engine, tekst, stem]);
@@ -89,11 +96,15 @@ export function prefetchSam(tekst: string, bron = "algemeen", vervang = true): v
     if (huidigeTekst.get(bron) !== sleutel) annuleerVoorBron(bron, sleutel);
     huidigeTekst.set(bron, sleutel);
   }
-  if (actief?.sleutel === sleutel || wachtrij.some(taak => taak.sleutel === sleutel)) return;
-  const taak = { id: crypto.randomUUID(), bron, tekst, sleutel, stem, engine, controller: new AbortController() };
+  if(actief?.sleutel===sleutel&&!actief.controller.signal.aborted)return actief.resultaat;
+  const bestaand=wachtrij.find(t=>t.sleutel===sleutel);if(bestaand)return bestaand.resultaat;
+  let klaar!:(audio:VoorbereideSamAudio|null)=>void;
+  const resultaat=new Promise<VoorbereideSamAudio|null>(resolve=>{klaar=resolve;});
+  const taak = { id: crypto.randomUUID(), bron, tekst, sleutel, stem, engine, controller: new AbortController(),klaar,resultaat };
   if (bron === "briefing") wachtrij.unshift(taak);
   else wachtrij.push(taak);
   verwerk();
+  return resultaat;
 }
 
 

@@ -1,4 +1,8 @@
 mod sam;
+mod hermes;
+mod phonic;
+mod brain;
+mod remote_sam;
 use axum::{
     body::{to_bytes, Body},
     extract::{FromRequest, Query, Request, State},
@@ -38,6 +42,16 @@ static SPELER_POSITIE_VOLGORDE: AtomicU64 = AtomicU64::new(0);
 static SPELER_ZICHTBAAR: AtomicBool = AtomicBool::new(true);
 static SPELER_GEDIMD: AtomicBool = AtomicBool::new(false);
 static HOOFD_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
+
+// Alleen het native YouTube-spelervenster: pre-roll of werkelijke Sam-playback.
+pub(crate) fn meld_sam_video_demping(spreekt: bool, id: Option<&str>) -> bool {
+    if let Some(venster) = HOOFD_APP.get().and_then(|app| app.get_webview_window("youtube-popout")) {
+        let id = json!(id);
+        return venster.eval(format!("window.__gskinSamDemping && window.__gskinSamDemping({spreekt},{id})")).is_ok();
+    }
+    false
+}
+
 
 // Wordt vanuit AppKit aangeroepen zodra de schermconfiguratie wijzigt
 // (externe monitor aansluiten/ontkoppelen). Het ingebedde spelervenster is
@@ -520,6 +534,7 @@ impl Desktop {
             }
         }
         match WebviewWindowBuilder::new(&self.app, "youtube-popout", WebviewUrl::External(url))
+            .initialization_script(include_str!("../../scripts/youtube-duck.js"))
             .title("YouTube")
             .inner_size(480.0, 270.0)
             .min_inner_size(160.0, 90.0)
@@ -704,6 +719,7 @@ impl Desktop {
         }
         let eigen = self.popout_origin.clone();
         match WebviewWindowBuilder::new(&self.app, "youtube-popout", WebviewUrl::External(url))
+            .initialization_script(include_str!("../../scripts/youtube-duck.js"))
             .title("YouTube")
             .inner_size(480.0, 270.0)
             .min_inner_size(240.0, 135.0)
@@ -1502,6 +1518,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         (Method::GET,"/native/status") => gskin.status().await,
         (Method::POST,"/native/aanmelden") => gskin.meld_aan().await,
         (Method::POST,"/native/afmelden") => {
+            phonic::stop_alles();
             let mut sessie = gskin.sessie().await.lock().await;
             gskin.bewaar("");
             sessie.clear();
@@ -1531,7 +1548,61 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             (status, [(header::CACHE_CONTROL, "no-store")], Json(data)).into_response()
         }
         (Method::POST,"/native/briefing-spraak") => briefing_spraak(&gskin, request).await,
+        (Method::GET,"/native/hermes/status") => hermes::status(&gskin.client).await,
+        (Method::POST,"/native/hermes/vraag") => {
+            let Ok(body) = to_bytes(request.into_body(), 1024 * 1024).await else { return StatusCode::PAYLOAD_TOO_LARGE.into_response(); };
+            let Ok(invoer) = serde_json::from_slice::<hermes::Invoer>(&body) else { return StatusCode::BAD_REQUEST.into_response(); };
+            hermes::vraag(invoer).await
+        }
+        (Method::POST,"/native/brein/list") => {
+            let Ok(Json(a))=Json::<brain::Account>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};brain::list(a)
+        }
+        (Method::POST,"/native/brein/change") => {
+            let Ok(Json(a))=Json::<brain::Change>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};brain::change(a)
+        }
+        (Method::POST,"/native/brein/retry") => {
+            let Ok(Json(a))=Json::<brain::Account>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};brain::retry(a)
+        }
+        (Method::POST,"/native/brein/dictation") => {
+            let Ok(Json(a))=Json::<phonic::Dictation>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::dictation(a)
+        }
+        (Method::POST,"/native/phonic-remote/config") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Json(a))=Json::<remote_sam::Config>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};remote_sam::configure(a)
+        }
+        (Method::POST,"/native/phonic-remote/pair") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Json(a))=Json::<remote_sam::Pair>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};remote_sam::pair(a)
+        }
+        (Method::GET,"/native/phonic/status") => {
+            let Ok(Query(a))=Query::<phonic::Account>::try_from_uri(request.uri()) else{return StatusCode::BAD_REQUEST.into_response()};
+            phonic::status(a)
+        }
+        (Method::GET,"/native/phonic/meter") => phonic::meter(),
+        (Method::POST,"/native/phonic/credentials") => {
+            let Ok(Json(a))=Json::<phonic::Credentials>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::credentials(a)
+        }
+        (Method::POST,"/native/phonic/voices") => {
+            let Ok(Json(a))=Json::<phonic::Account>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::voices(a,&gskin.client).await
+        }
+        (Method::POST,"/native/phonic/wake") => {
+            let Ok(Json(a))=Json::<phonic::Wake>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::wake(a)
+        }
+        (Method::POST,"/native/phonic/start") => {
+            let Ok(Json(a))=Json::<phonic::Start>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::start(a)
+        }
+        (Method::POST,"/native/phonic/tool") => {
+            let Ok(Json(a))=Json::<phonic::Tool>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::tool(a)
+        }
+        (Method::POST,"/native/phonic/stop") => {
+            let Ok(Json(a))=Json::<phonic::Stop>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::stop(a)
+        }
         (Method::GET,"/native/sam/status") => sam::status(),
+        (Method::GET,"/native/sam/spreekt") => Json(json!({"spreekt":sam::actuele_spraak()||phonic::actief()})).into_response(),
+        (Method::POST,"/native/sam/demping-gereed") => {
+            let Ok(Json(invoer)) = Json::<sam::Stop>::from_request(request, &gskin).await else { return StatusCode::BAD_REQUEST.into_response(); };
+            sam::demping_gereed(invoer)
+        }
         (Method::POST,"/native/sam/warmup") => {
             let Ok(Json(invoer)) = Json::<sam::Warmup>::from_request(request, &gskin).await else { return StatusCode::BAD_REQUEST.into_response(); };
             tokio::task::spawn_blocking(move || sam::warmup(invoer)).await.unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
@@ -1541,6 +1612,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             sam::spraak(invoer).await
         }
         (Method::POST,"/native/sam/afspelen") => {
+            if phonic::actief(){return (StatusCode::CONFLICT,Json(json!({"error":"Sam voert een live gesprek."}))).into_response();}
             let Ok(Query(invoer)) = Query::<sam::Afspelen>::try_from_uri(request.uri()) else { return StatusCode::BAD_REQUEST.into_response(); };
             sam::afspelen(invoer, request).await
         }
@@ -1550,7 +1622,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         }
         (Method::POST,"/native/sam/stop") => {
             let Ok(Json(invoer)) = Json::<sam::Stop>::from_request(request, &gskin).await else { return StatusCode::BAD_REQUEST.into_response(); };
-            sam::stop(invoer)
+            sam::stop(invoer).await
         }
         (Method::POST,"/native/youtube-pip") => gskin.beeld_in_beeld(request).await,
         (Method::POST,"/native/youtube-speler/start") => {
@@ -1774,6 +1846,7 @@ fn main() {
             sonos_speakers:StdMutex::new(Vec::new()),sonos_selectie_poging:Mutex::new(None),sonos_selectie_bezig:AtomicBool::new(false),
         });
         let _ = app.manage(voortgang);
+        tauri::async_runtime::spawn(remote_sam::listen());
         // Alleen de Mac-app ververst de X-lijsten op de achtergrond (elke 15
         // minuten), ook zonder dat de Nieuws-tab open is. Dit stopt zodra de
         // app wordt afgesloten; mobiel/website doen deze automatische calls niet.
@@ -1917,6 +1990,7 @@ fn main() {
         }
         if let tauri::WindowEvent::CloseRequested {api,..} = event {
             api.prevent_close();
+            phonic::stop_gesprek();
             sam::stop_alles();
             unsafe { gskin_briefing_spraak(2, std::ptr::null(), std::ptr::null()); }
             if SPELER_INGEBED.load(Ordering::SeqCst) && !SPELER_VOLLEDIG.load(Ordering::SeqCst) {
@@ -1927,10 +2001,12 @@ fn main() {
             let _ = window.hide();
         }
     }).build(tauri::generate_context!()).expect("Gskin kon niet starten").run(|app, event| {
+        if matches!(event,tauri::RunEvent::ExitRequested {..}|tauri::RunEvent::Exit){phonic::stop_alles();}
         if let tauri::RunEvent::Reopen { has_visible_windows:false,.. } = event {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();
                 let _ = window.set_focus();
+                let _=window.eval("window.dispatchEvent(new Event('gskin:phonic-reopen'))");
             }
         }
     });

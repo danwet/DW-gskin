@@ -199,7 +199,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
     vooruitblikVerouderd ? "Inboxgegevens zijn verouderd" : !profiel ? "Interesseprofiel nog niet geladen" :
     skinGewijzigd ? "Weergave gewijzigd" : undefined;
   const { plan, dashboard } = useVooruitzicht(punten, vooruitblikReden, profiel, klok, settings.lokaleEngine,
-    dashboardTaken ?? geenTaken, inbox.items);
+    dashboardTaken ?? geenTaken, inbox.items, dashboardTaken !== null);
   const elders = useMemo(() => {
     if (!gskin2 || !desktop) return [];
     const klaargezet = new Set(plan?.secties.flatMap(sectie => sectie.ids));

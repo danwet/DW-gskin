@@ -115,7 +115,13 @@ const { komendeActies } = await import("../lib/agent/komende-acties.ts");
   assert.match(reeks.at(-1).bedrag,/449/);
   assert.deepEqual(komendeActies([boete,{...boete,invoice:{...boete.invoice,paymentStatus:"paid_confirmed"}},
     {...premie,deadlineIsEstimate:true},{...premie,handledByUser:true},{...premie,deadline:null},
-    {...premie,deadline:"2026-12-12"},{...premie,deadline:"2026-11-30"}],nu),[]);
+    {...premie,deadline:"2026-11-30"}],nu),[]);
+  // Sinds 19 december blijft een actie op haar uiterste dag zichtbaar, ook in Mag.
+  const premieVandaag=komendeActies([{...premie,conversationId:"premie-vandaag",deadline:"2026-12-12"}],nu);
+  assert.equal(premieVandaag.length,1);
+  assert.equal(premieVandaag[0].dagen,0);
+  assert.equal(premieVandaag[0].titel,"Bekijk premie");
+  assert.equal(komendeActies([{...premie,conversationId:"premie-vandaag",deadline:"2026-12-12"}],new Date("2026-12-13T00:00:00+01:00")).length,0);
 }
 
 {
@@ -393,9 +399,12 @@ try {
   const zaterdag = new Date("2026-12-12T12:00:00+01:00");
   const vandaagActief = dagActies([
     ...facturen.slice(0,2), tweedeFactuur("boete", { dueDate:"2027-01-03", amount:449 }),
-    { ...antwoord, conversationId:"premie", deadline:"2026-12-31", nextAction:"Beoordeel premie" },
+    // Een premiebeslissing is geen antwoordverzoek; dat blijft wel Moet, ongeacht een verre deadline.
+    { ...antwoord, conversationId:"premie", classification:"action_needed", tier:"mag", draftReply:null,
+      subject:"Premieoverzicht", shortSubject:"Premieoverzicht", deadline:"2026-12-31", nextAction:"Beoordeel premie" },
   ], zaterdag.getTime(), profiel);
   assert.deepEqual(vandaagActief.map(p => p.item.conversationId).sort(), ["a","b"]);
+  assert.equal(cardTier({...antwoord,deadline:"2026-12-31"},zaterdag.getTime()),"urgent", "een echt antwoordverzoek blijft Moet");
   const muziekteam = { id:"muziekteam-13",title:"Spelen muziekteam",hour:8,minute:45 };
   const hans = { id:"herdenking",title:"Hans overleden (2003)",hour:18,minute:5,recurring:true };
   const dag = dagContext([], [hans,muziekteam],
@@ -414,32 +423,46 @@ try {
   }}}));
   const geenGezien = new Set();
   const mededelingen = dagMededelingen(praktijk,dag,zaterdag,geenGezien);
-  assert.equal(mededelingen.length,2);
-  assert.match(mededelingen[0].tekst,/Morgen speel je met het muziekteam/);
-  assert.match(mededelingen[1].tekst,/de twee facturen van de tandarts al hebt betaald.*Ze staan hieronder klaar/);
-  assert.doesNotMatch(mededelingen.map(m=>m.tekst).join(" "),/Hans|bezorg|Auto wassen|De Rank|Testpraktijk|moet betalen/i);
-
+  assert.deepEqual(mededelingen.map(m=>m.tekst),["Vandaag wil je de auto wassen."],"Geen agenda van morgen of facturen van volgende week; wel geplande taak vandaag.");
   const gezien = new Set(mededelingen.flatMap(m => m.sleutels));
   assert.deepEqual(dagMededelingen([...praktijk].reverse(),dag,zaterdag,gezien),[]);
+  const praktijkVandaag=praktijk.map(p=>({...p,termijn:"2026-12-12",item:{...p.item,invoice:{...p.item.invoice,dueDate:"2026-12-12"}}}));
+  assert.match(dagMededelingen(praktijkVandaag,dag,zaterdag,geenGezien)[0].tekst,/de twee facturen van de tandarts al hebt betaald.*Ze staan hieronder klaar/);
   const zondag = new Date("2026-12-13T07:00:00+01:00");
   const nieuweDag = dagContext([muziekteam], [hans], [], [], zondag.getTime());
-  assert.deepEqual(dagMededelingen(praktijk,nieuweDag,zondag,gezien),[]);
+  const ochtend = dagMededelingen(praktijk,nieuweDag,zondag,gezien);
+  assert.deepEqual(ochtend.map(m=>m.tekst),["Vandaag speel je met het muziekteam."]);
+  const allesOchtendGezien=new Set([...gezien,...ochtend.flatMap(m=>m.sleutels)]);
   assert.deepEqual(dagMededelingen([],dagContext([], [hans], [], [], zondag.getTime()),zondag,geenGezien),[]);
 
   const zending = { conversationId:"pakket", receivedAt:zondag.toISOString(),
     shipment:{supplier:"Testwinkel",orderNumber:"123",status:"Onderweg"} };
   const metZending = dagContext([muziekteam], [hans], [], [zending], zondag.getTime());
-  const nieuweMededelingen = dagMededelingen(praktijk,metZending,zondag,gezien);
+  const nieuweMededelingen = dagMededelingen(praktijk,metZending,zondag,allesOchtendGezien);
   assert.deepEqual(nieuweMededelingen.map(m => m.tekst),["Bezorgupdate van Testwinkel: Onderweg."]);
-  const allesGezien = new Set([...gezien,...nieuweMededelingen[0].sleutels]);
+  const allesGezien = new Set([...allesOchtendGezien,...nieuweMededelingen[0].sleutels]);
   assert.deepEqual(dagMededelingen(praktijk,metZending,zondag,allesGezien),[]);
   const gewijzigd = dagContext([muziekteam], [hans], [], [{...zending,shipment:{...zending.shipment,status:"Klaar om af te halen"}}], zondag.getTime());
   assert.match(dagMededelingen(praktijk,gewijzigd,zondag,allesGezien)[0].tekst,/Klaar om op te halen/);
-  const open = praktijk.map(p => ({...p,soort:"betalen",item:{...p.item,invoice:{
+  const open = praktijkVandaag.map(p => ({...p,soort:"betalen",item:{...p.item,invoice:{
     ...p.item.invoice,paymentStatus:"open_per_sender",
   }}}));
-  assert.match(dagMededelingen(open,dag,zaterdag,geenGezien)[1].tekst,/Je moet nog twee facturen van de tandarts betalen/);
+  assert.match(dagMededelingen(open,dag,zaterdag,geenGezien)[0].tekst,/Je moet nog twee facturen van de tandarts betalen/);
   assert.equal(JSON.parse(modelInvoer(open,zaterdag)).acties[0].factuurVan,"de tandarts");
+  const alleenVandaag=dagContext([
+    {id:"voorbij",title:"Fictief voorbij",hour:9,minute:0,end:"2026-12-12T10:00:00+01:00"},
+    {id:"geen-einde",title:"Fictief voorbij zonder einde",hour:10,minute:0},
+    {id:"lopend",title:"Fictief lopend",hour:11,minute:30,end:"2026-12-12T12:30:00+01:00"},
+    {id:"later",title:"Fictief later",hour:14,minute:0},
+  ],[{id:"morgen",title:"Fictief morgen",hour:8,minute:0}],[
+    {id:"klaar",title:"Fictief voltooid",dueDate:"2026-12-12",completed:true},
+    {id:"los",title:"Fictief losse taak",dueDate:null,completed:false},
+    {id:"open",title:"Fictief open taak",dueDate:"2026-12-12",completed:false},
+    {id:"toekomst",title:"Fictief toekomstige taak",dueDate:"2026-12-13",completed:false},
+  ],[],zaterdag.getTime());
+  const spreek=dagMededelingen(praktijk,alleenVandaag,zaterdag,geenGezien).map(m=>m.tekst).join(" ");
+  assert.match(spreek,/Fictief lopend/);assert.match(spreek,/Fictief later/);assert.match(spreek,/Fictief open taak/);
+  assert.doesNotMatch(spreek,/voorbij|morgen|voltooid|losse|toekomstige|tandarts/i);
 
   const betaalPunten = aandachtspunten(facturen, klok.getTime(), profiel);
   const betaalIds = betaalPunten.map(p => p.item.conversationId);

@@ -125,7 +125,7 @@ class Worker:
             conds = self.conds(float(stem["expressie"]))
             chunks = []
             rate = 24000
-            for zin, korte_pauze in tekstsegmenten(req["tekst"]):
+            for zin, korte_pauze in tekstsegmenten(normaliseer_spraakwaarden(req["tekst"])):
                 if ident in self.cancelled:
                     self.cancelled.discard(ident)
                     emit({"type": "cancelled", "id": ident})

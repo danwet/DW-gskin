@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Play, Square, LoaderCircle, Check } from "lucide-react";
 import { BASIS_STEM, SAM_TESTZIN, bewaarSamStem, bestaandeSamNaam, leesSamStem, speelSam, zelfdeStem, type SamStem } from "@/lib/sam-stem";
-import { SAM_KARAKTER_MAX, bewaarSamKarakter, leesSamKarakter } from "@/lib/sam-karakter";
 import { annuleerSamPrefetch } from "@/lib/sam-prefetch";
 
 import { bewaarVoiceEngine, useVoiceEngine, type VoiceEngine } from "@/lib/voice-engine";
@@ -22,7 +21,7 @@ const PARAMETERS: { sleutel: keyof SamStem; label: string; min: number; max: num
 const knop = "glass-chip focus-ring rounded-full px-4 py-2 text-[13px] font-medium";
 const waarde = (getal: number) => getal.toLocaleString("nl-NL", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-export function SamInstellingen() {
+export function ChatterboxInstellingen() {
   const [opslag, zetOpslag] = useState(leesSamStem);
   const [concept, zetConcept] = useState(opslag.actief);
   const [seedTekst, zetSeedTekst] = useState(() => String(opslag.actief.seed));
@@ -35,9 +34,6 @@ export function SamInstellingen() {
   const [modellen, zetModellen] = useState<Record<VoiceEngine, boolean> | null>(null);
   const beschikbaar = modellen?.[engine] ?? null;
   const [melding, zetMelding] = useState("");
-  const [karakter, zetKarakter] = useState(leesSamKarakter);
-  const [opgeslagenKarakter, zetOpgeslagenKarakter] = useState(leesSamKarakter);
-  const [karakterMelding, zetKarakterMelding] = useState("");
   const stopRef = useRef<(() => void) | null>(null);
   const proefVersie = useRef(0);
   const proefAfgespeeld = useRef(0);
@@ -92,15 +88,6 @@ export function SamInstellingen() {
     try { zetOpslag(bewaarSamStem(concept, naam, herstelNaam)); zetNaam(""); zetHerstelNaam(undefined); zetMelding("Stem opgeslagen."); }
     catch (error) { zetMelding(error instanceof Error ? error.message : "Opslaan mislukt."); }
   };
-  const karakterGewijzigd = karakter.trim() !== opgeslagenKarakter;
-  const kanKarakterOpslaan = karakterGewijzigd;
-  const karakterOpslaan = () => {
-    if (!kanKarakterOpslaan) return;
-    const bewaard = bewaarSamKarakter(karakter);
-    zetKarakter(bewaard);
-    zetOpgeslagenKarakter(bewaard);
-    zetKarakterMelding("Karakter opgeslagen.");
-  };
   const speelknop = (bron: string, stem: SamStem, label: string) => {
     const speelt = speelBron === bron && status !== "rust";
     return <button type="button" className="glass-chip focus-ring grid size-9 shrink-0 place-items-center rounded-full text-[var(--atelier-accent,var(--blue))] disabled:opacity-40"
@@ -111,7 +98,7 @@ export function SamInstellingen() {
   };
   return <div className="space-y-5 text-[var(--ink)]">
     <div className="rounded-2xl border border-[var(--line)] bg-[var(--card)] px-4 py-4">
-      <div className="flex items-center justify-between gap-3"><h3 className="text-[18px] font-semibold">Sam</h3>{speelknop("actief", opslag.actief, "huidige stem van Sam")}</div>
+      <div className="flex items-center justify-between gap-3"><div><p className="text-[11px] uppercase tracking-[.16em] text-[var(--muted)]">Spraak · lokaal</p><h3 className="text-[22px] font-semibold">Chatterbox</h3></div>{speelknop("actief", opslag.actief, "huidige stem van Sam")}</div>
       <p className="mt-1 text-[13px] text-[var(--muted)]">Chatterbox Multilingual {engine.toUpperCase()} · Nederlands · {beschikbaar === null ? "Controleren…" : beschikbaar ? "Lokaal beschikbaar" : "Model niet beschikbaar"}</p>
       <div className="mt-3 flex gap-2" role="group" aria-label="Spraakengine">
         {(["v2", "v3"] as const).map(model => <button key={model} type="button" className={`${knop} inline-flex items-center gap-2`}
@@ -126,19 +113,24 @@ export function SamInstellingen() {
         <div className="flex justify-between gap-2"><dt>Stemvariatie</dt><dd className="tabular-nums">{opslag.actief.seed}</dd></div>
       </dl>
     </div>
-    <div className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4">
-      <label className="block text-[15px] font-medium" htmlFor="sam-karakter">Karakter</label>
-      <span className="text-[12px] text-[var(--muted)]">Bepaalt de toon en woordkeuze van de assistent in elke briefing en gesproken reactie.</span>
-      <textarea id="sam-karakter" value={karakter} maxLength={SAM_KARAKTER_MAX} rows={10}
-        placeholder="Bijvoorbeeld: warm, direct en rustig, met een vleugje droge humor."
-        onChange={e => { zetKarakter(e.target.value); zetKarakterMelding(""); }}
-        className="sam-bewerkbaar mt-2 min-h-[240px] w-full resize-y rounded-lg border border-[var(--line)] bg-transparent p-3 text-[14px]" />
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button type="button" disabled={!kanKarakterOpslaan} className={`${knop} shrink-0 bg-[var(--atelier-accent,var(--blue))] text-white disabled:opacity-40`} onClick={karakterOpslaan}>Karakter opslaan</button>
-      </div>
-      {karakterMelding && <p role="status" className="mt-2 text-[13px] text-[var(--muted)]">{karakterMelding}</p>}
-
+    <div className="divide-y divide-[var(--line)] rounded-2xl border border-[var(--line)] bg-[var(--card)]">
+      <div className="px-4 py-3 text-[15px] font-semibold">Stemmenbibliotheek</div>
+      {!opslag.varianten.length && <p className="px-4 py-3 text-[13px] text-[var(--muted)]">Je opgeslagen varianten verschijnen hier.</p>}
+      {opslag.varianten.map((v, index) => <div key={v.naam} className="flex items-center gap-2 px-4 py-3">
+        <button type="button" className="focus-ring min-w-0 flex-1 text-left" onClick={() => { zetConcept({...v.stem}); zetSeedTekst(String(v.stem.seed)); zetNaam(v.naam); zetHerstelNaam(v.naam); zetMelding("Variant geladen. Kies Opslaan om hem actief te maken."); }}>
+          {index === 0 && <span className="mb-1 block text-[12px] font-medium text-[var(--atelier-accent,var(--blue))]">Huidige stem</span>}
+          <span className="flex flex-wrap justify-between gap-1 text-[14px] font-medium"><span>{v.naam}</span><span className="text-[var(--muted)]">{new Date(v.opgeslagen).toLocaleString("nl-NL", { dateStyle: "short", timeStyle: "short" })}</span></span>
+          <span className="mt-1 block text-[12px] text-[var(--muted)]">Expressie {waarde(v.stem.expressie)} · Tekststuring {waarde(v.stem.cfg)} · Snelheid {waarde(v.stem.snelheid)}× · Variatie {waarde(v.stem.temperatuur)} · Pauze {waarde(v.stem.pauze)} s · Seed {v.stem.seed} · Herhaling {waarde(v.stem.herhalingsstraf)} · Min-p {waarde(v.stem.minP)} · Top-p {waarde(v.stem.topP)}</span>
+        </button>
+        {index !== 0 && <button type="button" className={`${knop} shrink-0 text-[var(--atelier-accent,var(--blue))]`} onClick={() => {
+          try { const bewaard=bewaarSamStem(v.stem,v.naam,v.naam); annuleerSamPrefetch(); zetOpslag(bewaard); zetConcept({...v.stem}); zetSeedTekst(String(v.stem.seed)); zetNaam(""); zetHerstelNaam(undefined); zetMelding("Stem actief: "+v.naam); }
+          catch (fout) { zetMelding(fout instanceof Error ? fout.message : "Stem kiezen mislukt."); }
+        }}>Kies</button>}
+        {speelknop(`variant:${v.naam}`, v.stem, v.naam)}
+      </div>)}
+      <button type="button" className="focus-ring w-full px-4 py-3 text-left text-[14px] font-medium" onClick={() => { zetConcept({...BASIS_STEM}); zetSeedTekst(String(BASIS_STEM.seed)); zetNaam(""); zetHerstelNaam(undefined); zetMelding("Originele stem geladen. Geef hem een naam en kies Opslaan om hem actief te maken."); }}>Herstel originele stem</button>
     </div>
+    <p className="px-1 text-[11px] font-medium uppercase tracking-[.16em] text-[var(--muted)]">Stem afstellen</p>
     <div className="divide-y divide-[var(--line)] rounded-2xl border border-[var(--line)] bg-[var(--card)]">
       {PARAMETERS.map(p => <label key={p.sleutel} className="block px-4 py-3.5">
         <span className="flex justify-between gap-3 text-[15px] font-medium"><span>{p.label}</span><span className="tabular-nums text-[var(--muted)]">{waarde(concept[p.sleutel])}{p.sleutel === "pauze" ? " s" : p.sleutel === "snelheid" ? "×" : ""}</span></span>
@@ -167,18 +159,6 @@ export function SamInstellingen() {
       {bestaande && !herstel && <p className="mt-2 text-[12px] text-[var(--muted)]">Deze naam is al in gebruik.</p>}
       {melding && <p role="status" className="mt-2 text-[13px] text-[var(--muted)]">{melding}</p>}
     </div>
-    <div className="divide-y divide-[var(--line)] rounded-2xl border border-[var(--line)] bg-[var(--card)]">
-      <div className="px-4 py-3 text-[15px] font-semibold">Laatste tien opgeslagen varianten</div>
-      {!opslag.varianten.length && <p className="px-4 py-3 text-[13px] text-[var(--muted)]">Je opgeslagen varianten verschijnen hier.</p>}
-      {opslag.varianten.map((v, index) => <div key={v.naam} className="flex items-center gap-2 px-4 py-3">
-        <button type="button" className="focus-ring min-w-0 flex-1 text-left" onClick={() => { zetConcept({...v.stem}); zetSeedTekst(String(v.stem.seed)); zetNaam(v.naam); zetHerstelNaam(v.naam); zetMelding("Variant geladen. Kies Opslaan om hem actief te maken."); }}>
-          {index === 0 && <span className="mb-1 block text-[12px] font-medium text-[var(--atelier-accent,var(--blue))]">Huidige stem</span>}
-          <span className="flex flex-wrap justify-between gap-1 text-[14px] font-medium"><span>{v.naam}</span><span className="text-[var(--muted)]">{new Date(v.opgeslagen).toLocaleString("nl-NL", { dateStyle: "short", timeStyle: "short" })}</span></span>
-          <span className="mt-1 block text-[12px] text-[var(--muted)]">Expressie {waarde(v.stem.expressie)} · Tekststuring {waarde(v.stem.cfg)} · Snelheid {waarde(v.stem.snelheid)}× · Variatie {waarde(v.stem.temperatuur)} · Pauze {waarde(v.stem.pauze)} s · Seed {v.stem.seed} · Herhaling {waarde(v.stem.herhalingsstraf)} · Min-p {waarde(v.stem.minP)} · Top-p {waarde(v.stem.topP)}</span>
-        </button>
-        {speelknop(`variant:${v.naam}`, v.stem, v.naam)}
-      </div>)}
-      <button type="button" className="focus-ring w-full px-4 py-3 text-left text-[14px] font-medium" onClick={() => { zetConcept({...BASIS_STEM}); zetSeedTekst(String(BASIS_STEM.seed)); zetNaam(""); zetHerstelNaam(undefined); zetMelding("Originele stem geladen. Geef hem een naam en kies Opslaan om hem actief te maken."); }}>Herstel originele stem</button>
-    </div>
+
   </div>;
 }

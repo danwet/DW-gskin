@@ -26,6 +26,80 @@ struct Actief {
 
 static ACTIEF: Mutex<Option<Actief>> = Mutex::new(None);
 static WORKER: Mutex<Option<Arc<VoiceWorker>>> = Mutex::new(None);
+// Afzonderlijk van synthese/prefetch: de korte fade vóór audio en de audio zelf.
+struct Afspeelbeurt { id: String, wacht: bool, gereed: Arc<tokio::sync::Notify> }
+static AFSPELEND: Mutex<Option<Afspeelbeurt>> = Mutex::new(None);
+const VIDEO_WACHT_MAX_MS: u64 = 1250;
+const VIDEO_SETTLE_MS: u64 = 120;
+// Alle start/stop/prepare-bewerkingen lopen op de AppKit-hoofdthread.
+// Houd de state-lock nooit vast terwijl een achtergrondthread naar AppKit wacht.
+async fn op_hoofdthread<T: Send + 'static>(werk: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    let (zender, ontvanger) = tokio::sync::oneshot::channel();
+    crate::HOOFD_APP.get()?.run_on_main_thread(move || {
+        if !zender.is_closed() { let _ = zender.send(werk()); }
+    }).ok()?;
+    ontvanger.await.ok()
+}
+fn reserveer_spraak(id: &str) -> Option<(Arc<tokio::sync::Notify>, bool, PreRoll)> {
+    let mut slot = AFSPELEND.lock().ok()?;
+    if let Some(vorige) = slot.as_ref() { speler(2, Some(&vorige.id), &[], 1.0); }
+    let gereed = Arc::new(tokio::sync::Notify::new());
+    *slot = Some(Afspeelbeurt { id: id.into(), wacht: true, gereed: gereed.clone() });
+    let video = crate::meld_sam_video_demping(true, Some(id));
+    Some((gereed, video, PreRoll(id.into(), true)))
+}
+fn meld_spraak_einde(id: Option<&str>) {
+    if let Some(app) = crate::HOOFD_APP.get() {
+        let id = id.map(str::to_owned);
+        let _ = app.run_on_main_thread(move || beëindig_spraak(id.as_deref()));
+    } else { beëindig_spraak(id); }
+}
+fn beëindig_spraak(id: Option<&str>) {
+    if let Ok(mut slot) = AFSPELEND.lock() {
+        if slot.as_ref().is_some_and(|s| id.is_none() || Some(s.id.as_str()) == id) {
+            let vorige = slot.take().unwrap();
+            vorige.gereed.notify_one();
+            crate::meld_sam_video_demping(false, None);
+        }
+    }
+}
+fn stop_afspeelbeurt(id: Option<&str>) {
+    // Dezelfde lock als de uiteindelijke start: geen spraak na annuleren van pre-roll.
+    if let Ok(mut slot) = AFSPELEND.lock() {
+        speler(2, id, &[], 1.0);
+        if slot.as_ref().is_some_and(|s| id.is_none() || Some(s.id.as_str()) == id) {
+            let vorige = slot.take().unwrap();
+            vorige.gereed.notify_one();
+            crate::meld_sam_video_demping(false, None);
+        }
+    }
+}
+pub fn demping_gereed(invoer: Stop) -> Response {
+    if let Ok(slot) = AFSPELEND.lock() {
+        if let Some(s) = slot.as_ref().filter(|s| s.wacht && s.id == invoer.id) { s.gereed.notify_one(); }
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
+pub fn actuele_spraak() -> bool {
+    let beurt = AFSPELEND.lock().ok().and_then(|slot| slot.as_ref().map(|s| (s.id.clone(), s.wacht)));
+    if let Some((id, wacht)) = beurt {
+        if wacht || speler(0, Some(&id), &[], 1.0) == 1 { return true; }
+        meld_spraak_einde(Some(&id));
+    }
+    AFSPELEND.lock().map(|slot| slot.is_some()).unwrap_or(false)
+}
+// Bij afgebroken HTTP-aanvraag tijdens fade de speler nooit gedempt achterlaten.
+struct PreRoll(String, bool);
+impl Drop for PreRoll {
+    fn drop(&mut self) {
+        if !self.1 { return; }
+        if let Some(app) = crate::HOOFD_APP.get() {
+            let id = self.0.clone();
+            let _ = app.run_on_main_thread(move || stop_afspeelbeurt(Some(&id)));
+        } else { meld_spraak_einde(Some(&self.0)); }
+    }
+}
+
 
 #[derive(Deserialize, Serialize, Clone)]
 pub struct Stem {
@@ -279,19 +353,19 @@ fn fout(code: StatusCode, tekst: &str) -> Response {
     (code, Json(json!({"error":tekst}))).into_response()
 }
 
-pub fn stop(invoer: Stop) -> Response {
+pub async fn stop(invoer: Stop) -> Response {
     if let Ok(actief) = ACTIEF.lock() {
         if let Some((id, vlag)) = actief.as_ref().map(|a| (a.id.clone(), a.vlag.clone())) {
             if id == invoer.id { vlag.store(true, Ordering::SeqCst); }
         }
     }
     cancel_worker(&invoer.id);
-    speler(2, Some(&invoer.id), &[], 1.0);
+    let _ = op_hoofdthread(move || stop_afspeelbeurt(Some(&invoer.id))).await;
     StatusCode::NO_CONTENT.into_response()
 }
 
 pub fn stop_alles() {
-    speler(2, None, &[], 1.0);
+    stop_afspeelbeurt(None);
     if let Ok(mut actief) = ACTIEF.lock() {
         if let Some(vorige) = actief.take() { vorige.vlag.store(true, Ordering::SeqCst); }
     }
@@ -319,7 +393,7 @@ fn spraak_sleutel(invoer: &Spraak, engine: Engine) -> String {
         "modelRevisie": engine.revisie(),
         "referentieHash": referentie_hash(),
         "stem": invoer.stem,
-        "preprocessing": (if engine == Engine::V2 { 3 } else { 2 }) + if deepseek { 1 } else { 0 } + if reminder { 2 } else { 0 } + if sorry { 4 } else { 0 },
+        "preprocessing": (if engine == Engine::V2 { 3 } else { 2 }) + if deepseek { 1 } else { 0 } + if reminder { 2 } else { 0 } + if sorry { 4 } else { 0 } + if invoer.tekst.bytes().any(|b| b.is_ascii_digit()) { 16 } else { 0 },
     });
     format!("{:x}", Sha256::digest(serde_json::to_vec(&sleutel).unwrap_or_default()))
 }
@@ -376,7 +450,6 @@ pub async fn spraak(invoer: Spraak) -> Response {
                 if let Some(vorige) = slot.take() { annuleer_vorige(vorige); }
             }
         }
-        if prioriteit == Prioriteit::Prefetch { return StatusCode::NO_CONTENT.into_response(); }
         return ([(header::HeaderName::from_static("x-gskin-engine"), engine.id()), (header::CONTENT_TYPE, "audio/wav"), (header::CACHE_CONTROL, "no-store"), (header::HeaderName::from_static("x-gskin-cache"), "hit")], audio).into_response();
     }
     let vlag = Arc::new(AtomicBool::new(false));
@@ -403,8 +476,7 @@ pub async fn spraak(invoer: Spraak) -> Response {
     match resultaat {
         Ok(Ok(audio)) => {
             bewaar_spraak_cache(&cache_dir, &cache_pad, &audio, &id);
-            if prioriteit == Prioriteit::Prefetch { return StatusCode::NO_CONTENT.into_response(); }
-            ([(header::HeaderName::from_static("x-gskin-engine"), engine.id()), (header::CONTENT_TYPE, "audio/wav"), (header::CACHE_CONTROL, "no-store"), (header::HeaderName::from_static("x-gskin-cache"), "miss")], audio).into_response()
+                ([(header::HeaderName::from_static("x-gskin-engine"), engine.id()), (header::CONTENT_TYPE, "audio/wav"), (header::CACHE_CONTROL, "no-store"), (header::HeaderName::from_static("x-gskin-cache"), "miss")], audio).into_response()
         }
         Ok(Err(tekst)) => fout(StatusCode::SERVICE_UNAVAILABLE, &tekst),
         Err(_) => fout(StatusCode::INTERNAL_SERVER_ERROR, "Sam kon geen spraak genereren."),
@@ -413,11 +485,11 @@ pub async fn spraak(invoer: Spraak) -> Response {
 
 // AVAudioPlayer runs on the macOS main queue; no WebKit autoplay permission is needed.
 extern "C" {
-    fn gskin_sam_audio(opdracht: i32, id: *const std::ffi::c_char, audio: *const u8, lengte: usize, snelheid: f64) -> i32;
+    fn gskin_sam_audio(opdracht: i32, id: *const std::ffi::c_char, audio: *const u8, lengte: usize, snelheid: f64, gemiddeld: *mut f64, piek: *mut f64) -> i32;
 }
 fn speler(opdracht: i32, id: Option<&str>, audio: &[u8], snelheid: f64) -> i32 {
     let id = id.and_then(|id| std::ffi::CString::new(id).ok());
-    unsafe { gskin_sam_audio(opdracht, id.as_ref().map_or(std::ptr::null(), |id| id.as_ptr()), audio.as_ptr(), audio.len(), snelheid) }
+    unsafe { gskin_sam_audio(opdracht, id.as_ref().map_or(std::ptr::null(), |id| id.as_ptr()), audio.as_ptr(), audio.len(), snelheid, std::ptr::null_mut(), std::ptr::null_mut()) }
 }
 #[derive(Deserialize)]
 pub struct Afspelen { id: String, snelheid: f64 }
@@ -428,19 +500,67 @@ pub async fn afspelen(invoer: Afspelen, request: Request) -> Response {
     }
     let Ok(audio) = to_bytes(request.into_body(), 32 * 1024 * 1024).await else { return fout(StatusCode::BAD_REQUEST, "Ongeldige audio."); };
     if audio.len() < 44 || &audio[..4] != b"RIFF" { return fout(StatusCode::BAD_REQUEST, "Ongeldige audio."); }
-    if speler(1, Some(&invoer.id), &audio, invoer.snelheid) == 1 { Json(json!({"status":"spreekt"})).into_response() }
-    else { fout(StatusCode::SERVICE_UNAVAILABLE, "Sam kon de audio niet afspelen.") }
+    let id = invoer.id.clone();
+    let Some(Some((gereed, video, pre_roll))) = op_hoofdthread(move || reserveer_spraak(&id)).await else { return fout(StatusCode::SERVICE_UNAVAILABLE, "Sam kon de audio niet voorbereiden."); };
+    if video {
+        // De speler bevestigt de laatste volume-instelling. Bij een verdwenen
+        // of trage webview mag de briefing niet voor onbepaalde tijd wachten.
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(VIDEO_WACHT_MAX_MS), gereed.notified()).await;
+        tokio::time::sleep(std::time::Duration::from_millis(VIDEO_SETTLE_MS)).await;
+    }
+    let resultaat = op_hoofdthread(move || {
+        let gestart = AFSPELEND.lock().ok().and_then(|mut slot| {
+            let s = slot.as_mut().filter(|s| s.id == invoer.id && s.wacht)?;
+            let gestart = speler(1, Some(&invoer.id), &audio, invoer.snelheid) == 1;
+            if gestart { s.wacht = false; }
+            Some(gestart)
+        });
+        (gestart, pre_roll)
+    }).await;
+    match resultaat {
+        Some((Some(true), mut pre_roll)) => { pre_roll.1 = false; Json(json!({"status":"spreekt"})).into_response() }
+        Some((None, _)) => fout(StatusCode::CONFLICT, "Spraak geannuleerd."),
+        _ => fout(StatusCode::SERVICE_UNAVAILABLE, "Sam kon de audio niet afspelen."),
+    }
 }
 
 pub fn afspeelstatus(invoer: Stop) -> Response {
-    let status = match speler(0, Some(&invoer.id), &[], 1.0) { 1 => "spreekt", 4 => "fout", _ => "klaar" };
-    ([(header::CACHE_CONTROL, "no-store")], Json(json!({"status":status}))).into_response()
+    let mut gemiddeld = -160.0;
+    let mut piek = -160.0;
+    let toestand = std::ffi::CString::new(invoer.id.as_str()).ok().map_or(2, |id| unsafe {
+        gskin_sam_audio(0, id.as_ptr(), std::ptr::null(), 0, 1.0, &mut gemiddeld, &mut piek)
+    });
+    if toestand != 1 { meld_spraak_einde(Some(&invoer.id)); }
+    let status = match toestand { 1 => "spreekt", 4 => "fout", _ => "klaar" };
+    ([(header::CACHE_CONTROL, "no-store")], Json(json!({"status":status,"gemiddeld":gemiddeld,"piek":piek}))).into_response()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Cursor;
+    #[test]
+    fn sam_demping_volgt_alleen_de_actuele_afspeelbeurt() {
+        meld_spraak_einde(None);
+        // Geen native audio-oproep in deze test: zet fictieve pre-rolls in het slot.
+        let gereed = Arc::new(tokio::sync::Notify::new());
+        *AFSPELEND.lock().unwrap() = Some(Afspeelbeurt { id:"tweede".into(), wacht:true, gereed:gereed.clone() });
+        assert!(actuele_spraak(), "Een statuspoll beëindigt de pre-roll niet");
+        meld_spraak_einde(Some("eerste"));
+        assert_eq!(AFSPELEND.lock().unwrap().as_ref().map(|s|s.id.as_str()),Some("tweede"));
+        let runtime=tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        runtime.block_on(async {
+            demping_gereed(Stop { id:"eerste".into() });
+            assert!(tokio::time::timeout(std::time::Duration::from_millis(5),gereed.notified()).await.is_err(),"Oude fadebevestiging wordt genegeerd");
+            demping_gereed(Stop { id:"tweede".into() });
+            assert!(tokio::time::timeout(std::time::Duration::from_millis(50),gereed.notified()).await.is_ok(),"Actuele fadebevestiging laat playback doorgaan");
+        });
+        { let slot = AFSPELEND.lock().unwrap(); assert!(slot.as_ref().unwrap().wacht); }
+        drop(PreRoll("eerste".into(), true));
+        assert!(actuele_spraak());
+        drop(PreRoll("tweede".into(), true));
+        assert!(AFSPELEND.lock().unwrap().is_none());
+    }
     #[test]
     fn twee_audioframes_en_geannuleerde_aanvraag_blijven_gescheiden() {
         let data = b"{\"type\":\"audio\",\"id\":\"prefetch\",\"length\":4}\nCOFF\n{\"type\":\"audio\",\"id\":\"briefing\",\"length\":4}\nBRIE\n";

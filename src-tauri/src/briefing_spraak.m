@@ -1,4 +1,5 @@
 #import <AVFoundation/AVFoundation.h>
+#include <math.h>
 
 @interface GskinBriefingSpraak : NSObject <AVSpeechSynthesizerDelegate>
 @property(nonatomic, strong) AVSpeechSynthesizer *speler;
@@ -68,10 +69,12 @@ int gskin_briefing_spraak(int opdracht, const char *identiteit, const char *teks
 }
 
 // Speel lokaal gegenereerde Sam-audio af, onafhankelijk van browserautoplay.
-int gskin_sam_audio(int opdracht, const char *identiteit, const unsigned char *audio, size_t lengte, double snelheid) {
+int gskin_sam_audio(int opdracht, const char *identiteit, const unsigned char *audio, size_t lengte, double snelheid, double *gemiddeld, double *piek) {
     static AVAudioPlayer *speler;
     static NSString *actieveSleutel;
     __block int toestand = 2;
+    if (gemiddeld) *gemiddeld = -160.0;
+    if (piek) *piek = -160.0;
     void (^werk)(void) = ^{
         NSString *sleutel = identiteit ? @(identiteit) : nil;
         if (opdracht == 1 && audio && lengte) {
@@ -80,11 +83,21 @@ int gskin_sam_audio(int opdracht, const char *identiteit, const unsigned char *a
             speler = [[AVAudioPlayer alloc] initWithData:[NSData dataWithBytes:audio length:lengte] error:&fout];
             actieveSleutel = sleutel;
             speler.enableRate = YES;
+            speler.meteringEnabled = YES;
             speler.rate = snelheid;
             toestand = speler && [speler prepareToPlay] && [speler play] ? 1 : 4;
         } else if (!sleutel || [actieveSleutel isEqualToString:sleutel]) {
             if (opdracht == 2) { [speler stop]; speler = nil; actieveSleutel = nil; }
-            else toestand = speler.isPlaying ? 1 : 2;
+            else {
+                toestand = speler.isPlaying ? 1 : 2;
+                if (toestand == 1 && (gemiddeld || piek)) {
+                    [speler updateMeters];
+                    for (NSUInteger kanaal = 0; kanaal < speler.numberOfChannels; kanaal++) {
+                        if (gemiddeld) *gemiddeld = fmax(*gemiddeld, [speler averagePowerForChannel:kanaal]);
+                        if (piek) *piek = fmax(*piek, [speler peakPowerForChannel:kanaal]);
+                    }
+                }
+            }
         }
     };
     if ([NSThread isMainThread]) werk();

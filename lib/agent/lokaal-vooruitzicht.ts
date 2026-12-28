@@ -1,3 +1,4 @@
+import { hermesActief, vraagHermes } from "../sam-hermes";
 import { KARAKTER_MAX, samReactieInstructie, samReactieSchema, spreektekstInstructie, spreektekstSchema } from "./spreektekst";
 import { dagSchema, factuurRol } from "./dagbriefing";
 import type { Voorkeurenprofiel } from "./mail-voorkeur";
@@ -155,6 +156,16 @@ export function leesModelAntwoord(engine: Engine, antwoord: unknown) {
 export type LokaalAntwoord = { waarde: unknown; reden?: string };
 
 export async function vraagLokaalMetStatus(engine: Engine, invoer: string, verstuur = fetch, signaal?: AbortSignal): Promise<LokaalAntwoord> {
+  if (hermesActief()) {
+    // Hermes is een eigen route; lokaal Ollama rechtstreeks aanroepen gebeurt alleen bij uitgeschakelde Hermes.
+    try {
+      const gegevens = JSON.parse(invoer);
+      if (gegevens.samReactie) return await vraagHermes("reactie", gegevens.samReactie, signaal, verstuur);
+      if (gegevens.spreekbriefing) return await vraagHermes("reactie", {gebeurtenis:"actueel dashboard", gevraagd:false, feiten:{mededelingen:gegevens.spreekbriefing}}, signaal, verstuur);
+      return await vraagHermes("structuur", modelVerzoek("ollama", JSON.stringify({...gegevens, karakter:"",werkafspraken:""})), signaal, verstuur);
+    }
+    catch { return { waarde: null, reden: "Hermes-invoer ongeldig" }; }
+  }
   const post = async (url: string, body: object, timeout: number) => {
     const nativeOllama = engine === "ollama" && typeof document !== "undefined" &&
       document.documentElement.hasAttribute("data-gskin-desktop");

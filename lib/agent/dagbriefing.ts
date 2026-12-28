@@ -2,6 +2,7 @@ import { z } from "zod/v4";
 import type { CalendarEvent } from "../types";
 import type { Task } from "../tasks/types";
 import { dashboardDate, shiftDag } from "../tasks/day";
+import { afspraakNogActueel, factuurVoorVandaag, puntenVoorDagbriefing } from "./briefing-vandaag";
 import type { MailAssessment } from "./types";
 import { leesKandidaten } from "./lezen";
 import { normaliseerStatus } from "../zendingsstatus";
@@ -30,19 +31,18 @@ const kort = (s: string) => s.replace(/https?:\/\/\S+|\S+@\S+|<[^>]*>|(?:€|EUR
 
 const compact = (s: string) => kort(s).replace(/[.!?]+$/, "");
 const genormaliseerd = (s: string) => s.trim().toLocaleLowerCase("nl-NL").replace(/\s+/g, " ");
-const herinneringsdatum = /\b(?:overleden|overlijden|sterfdag|sterfdatum|gedenkdag|herdenkingsdag|in memoriam|death anniversary|passed away)\b/i;
 const bezorgstatussen = new Set(["Klaar om op te halen", "Afgeleverd", "Opgehaald", "Ingeklaard",
   "Onderweg", "Verzonden", "Vertraagd", "Retour", "Aangekomen"]);
 
 export function dagContext(events: CalendarEvent[], morgen: CalendarEvent[], taken: Task[], items: MailAssessment[], klok: number) {
   const dag = dashboardDate(new Date(klok));
   const planning = (lijst: CalendarEvent[], datum: string) => [
-    ...lijst.filter(e => !herinneringsdatum.test(e.title) && (!e.end || e.allDay || Date.parse(e.end) > klok)).map(e => ({
+    ...lijst.filter(e => afspraakNogActueel({titel:e.title,datum,start:e.start,einde:e.end,heleDag:e.allDay,uur:e.hour,minuut:e.minute},datum,klok)).map(e => ({
       titel: kort(e.title), afspraak: true, minuut: e.hour*60+e.minute,
       sleutel: JSON.stringify(["agenda", e.id ?? genormaliseerd(e.title), datum, e.hour, e.minute]),
     })),
     ...taken.filter(t => !t.completed && t.dueDate === datum).map(t => ({
-      titel: kort(t.title), afspraak: false, sleutel: "", minuut: t.dueTime ? Number(t.dueTime.slice(0,2))*60+Number(t.dueTime.slice(3)) : 1440,
+      titel: kort(t.title), afspraak: false, sleutel: JSON.stringify(["taak", t.id ?? genormaliseerd(t.title), datum, t.dueTime]), minuut: t.dueTime ? Number(t.dueTime.slice(0,2))*60+Number(t.dueTime.slice(3)) : 1440,
     })),
   ].filter(x => x.titel).sort((a,b) => Number(b.afspraak)-Number(a.afspraak) || a.minuut-b.minuut)
     .filter((x,i,a) => a.findIndex(y => y.titel === x.titel) === i).slice(0,10);
@@ -51,7 +51,7 @@ export function dagContext(events: CalendarEvent[], morgen: CalendarEvent[], tak
   const nieuws = nieuwsItems(items).filter(i => recent(i,3)).slice(0,5).map(i => ({
     van: kort(nieuwsbron(i)), titel: kort(i.subject),
   })).filter(n => n.titel);
-  const bezorging = items.filter(i => i.shipment?.supplier && i.shipment.status && recent(i,1) && !i.handledByUser)
+  const bezorging = items.filter(i => i.shipment?.supplier && i.shipment.status && recent(i,1) && !i.handledByUser && factuurVoorVandaag(i,dag))
     .sort((a,b) => Date.parse(b.receivedAt) - Date.parse(a.receivedAt))
     .map(i => {
       const zending = i.shipment!;
@@ -63,7 +63,7 @@ export function dagContext(events: CalendarEvent[], morgen: CalendarEvent[], tak
         zendingId: JSON.stringify([genormaliseerd(zending.supplier), zendingId]),
       };
     }).filter((z,i,a) => bezorgstatussen.has(z.status) && a.findIndex(andere => andere.zendingId === z.zendingId) === i).slice(0,3);
-  const lezen = leesKandidaten(items, klok).map(k => ({
+  const lezen = leesKandidaten(items, klok).filter(k=>factuurVoorVandaag(k.item,dag)).map(k => ({
     van: kort(nieuwsbron(k.item)), titel: kort(k.item.subject), wanneer: k.wanneer,
     sleutel: JSON.stringify(["waarschuwing", k.item.sourceMessageId || k.item.conversationId]),
     waarschuwing: /waarschuw/i.test(k.item.nextAction || ""),
@@ -174,8 +174,9 @@ function beantwoordZin(p: Aandachtspunt) {
 export type Dagmededeling = { sleutels: string[]; tekst: string; afzender?: string; stemming?: "aandacht" | "alertheid"; betaalstatusOnzeker?: boolean };
 
 export function dagMededelingen(punten: Aandachtspunt[], dag: Dag, nu: Date, overgeslagen: ReadonlySet<string>): Dagmededeling[] {
-  const regel = prioriteit(punten, nu);
-  const geordend = [...new Set([...(regel ? [regel.tijdslot, ...regel.later] : []), ...punten])]
+  const vandaagPunten = puntenVoorDagbriefing(punten, dag.dag);
+  const regel = prioriteit(vandaagPunten, nu);
+  const geordend = [...new Set([...(regel ? [regel.tijdslot, ...regel.later] : []), ...vandaagPunten])]
     .filter(punt => punt.dringend);
   const mailSleutel = (p: Aandachtspunt) => JSON.stringify([
     "mail", p.item.conversationId, p.soort, p.termijn, p.item.invoice?.amount ?? p.item.sourceMessageId,
@@ -183,8 +184,7 @@ export function dagMededelingen(punten: Aandachtspunt[], dag: Dag, nu: Date, ove
   const open = geordend.filter(p => !overgeslagen.has(mailSleutel(p)));
   const afspraken = [
     ...dag.vandaag.filter(gezamenlijk).map(e => ({ e, wanneer: "Vandaag" as const })),
-    ...dag.morgen.filter(gezamenlijk).map(e => ({ e, wanneer: "Morgen" as const })),
-    ...dag.vandaag.filter(e => e.afspraak && !gezamenlijk(e)).map(e => ({ e, wanneer: "Vandaag" as const })),
+    ...dag.vandaag.filter(e => !gezamenlijk(e)).map(e => ({ e, wanneer: "Vandaag" as const })),
   ].filter(({ e }) => !overgeslagen.has(e.sleutel));
 
   let begroet = false;

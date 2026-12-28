@@ -19,7 +19,9 @@ import { XAccounts } from "./XAccounts";
 import { XLogo } from "./XLogo";
 import { NOTITIE_FONTS, notitieFontFamilie, notitieFontLabel } from "@/lib/notitie-fonts";
 import { PersoonlijkeInstellingen } from "./PersoonlijkeInstellingen";
-import { SamInstellingen } from "./SamInstellingen";
+import { ChatterboxInstellingen } from "./SamInstellingen";
+import { AgentInstellingen, SamInstellingen } from "./HermesInstellingen";
+import { BreinInstellingen } from "./BreinInstellingen";
 import { MailVoorkeuren } from "./MailGeheugen";
 import { VerwerkteLijst } from "./HandledView";
 import { AgentView } from "./AgentView";
@@ -95,7 +97,9 @@ type Pagina =
   | { id: "temperatuur-keuze" }
   | { id: "weerlocatie-keuze" }
   | { id: "agents" }
+  | { id: "brein" }
   | { id: "assistent" }
+  | { id: "chatterbox" }
   | { id: "provider-keuze" }
   | { id: "status" }
   | { id: "status-metric"; metric: string }
@@ -547,7 +551,9 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
     "temperatuur-keuze": "Temperatuur",
     "weerlocatie-keuze": "Weerlocatie",
     agents: "Agents",
+    brein: "Het Brein",
     assistent: "Assistent",
+    chatterbox: "Chatterbox",
     "provider-keuze": "Provider",
     status: "Status",
     verwerkt: "Verwerkt",
@@ -805,8 +811,8 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
               <Rij label="Notitie" waarde={notitieFontLabel(settings.notitieFont)}
                 onClick={() => duw({ id: "notitie" })} />
               {isGskin2(settings.skin) && (
-                <Rij label="Vooruitblik op dit apparaat" waarde={engines[settings.lokaleEngine]}
-                  onClick={() => duw({ id: "lokale-engine" })} />
+                <Rij label="Vooruitblik op dit apparaat" waarde={desktop && settings.hermesAan ? "Hermes" : engines[settings.lokaleEngine]}
+                  onClick={() => duw({ id: desktop && settings.hermesAan ? "agents" : "lokale-engine" })} />
               )}
               <Rij
                 label="Weggewerkt"
@@ -1005,16 +1011,13 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
           </Scherm>
         );
       case "assistent":
-        return <Scherm titel="Assistent" onTerug={terug}><SamInstellingen /></Scherm>;
+        return <Scherm titel="Assistent" onTerug={terug}><SamInstellingen onAgent={()=>duw({id:"agents"})} onStem={()=>duw({id:"chatterbox"})}/></Scherm>;
+      case "chatterbox":
+        return <Scherm titel="Chatterbox" onTerug={terug}><ChatterboxInstellingen/></Scherm>;
+      case "brein":
+        return <Scherm titel="Het Brein" onTerug={terug}><BreinInstellingen/></Scherm>;
       case "agents":
-        return (
-          <Scherm titel="Agents" onTerug={terug}>
-            <Kaart>
-              <Rij label="Provider" waarde={providerLabel} onClick={() => duw({ id: "provider-keuze" })} />
-              <Rij label="Persoonlijke voorkeuren" onClick={() => duw({ id: "persoonlijk" })} />
-            </Kaart>
-          </Scherm>
-        );
+        return <Scherm titel="Agents" onTerug={terug}><AgentInstellingen provider={providerLabel} onProvider={()=>duw({id:"provider-keuze"})} onVoorkeuren={()=>duw({id:"persoonlijk"})} onAssistent={()=>duw({id:"assistent"})} onBrein={()=>duw({id:"brein"})}/></Scherm>;
       case "provider-keuze": {
         const provider = server?.providers?.[selectedProvider];
         const defaults = PROVIDER_DEFAULTS[selectedProvider];
@@ -1242,7 +1245,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
           <MenuRij icoon="display" label="Weergave" onClick={() => duw({ id: "weergave" })} />
           <MenuRij icoon="display" label="Thuis" onClick={() => duw({ id: "thuis" })} />
           <MenuRij icoon="agent" label="Agents" onClick={() => duw({ id: "agents" })} />
-          {desktop && <MenuRij icoon="agent" label="Assistent" onClick={() => duw({ id: "assistent" })} />}
+          {desktop && <><MenuRij icoon="agent" label="Assistent" onClick={() => duw({ id: "assistent" })} /><MenuRij icoon="agent" label="Het Brein" onClick={() => duw({ id: "brein" })} /><MenuRij icoon="agent" label="Chatterbox" onClick={() => duw({ id: "chatterbox" })} /></>}
           <MenuRij icoon="status" label="Status" onClick={() => duw({ id: "status" })} />
         </Kaart>
       </>

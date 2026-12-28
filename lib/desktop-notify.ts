@@ -72,3 +72,13 @@ export function showMailNotification(input: {
     // Some browsers require a service worker; then nothing shows.
   }
 }
+
+/** Zelfde toestemming als mailmeldingen; geen nieuwe permissie aanvragen. */
+export function showSamHerinneringNotification(body:string): boolean {
+  if (!notificationsSupported() || Notification.permission !== "granted" || !wantedOnThisDevice()) return false;
+  try {
+    const n=new Notification("Sam · herinnering",{body,icon:"/icon-192.png",tag:"focus-sam-herinnering",silent:true});
+    n.onclick=()=>{window.focus();window.location.assign("/");n.close();};
+    return true;
+  } catch { return false; }
+}

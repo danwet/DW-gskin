@@ -2483,7 +2483,6 @@ button.menubalk-tab {
 .dark .atelier-rail .atelier-taak time,.zijvlak .atelier-rail .atelier-taak time {color:#b8bac7}
 .atelier-rail .atelier-taak-titel {min-width:0;padding:0;border:0;background:transparent;font:inherit;font-size:16px;font-weight:500;text-align:left;color:inherit;cursor:pointer;overflow-wrap:anywhere}
 .atelier-rail .atelier-taak.is-klaar .atelier-vink-bol {background:#d3d6de;border-color:#c2c5cf}
-.atelier-rail .atelier-toon-alles {align-self:flex-start;margin-top:8px;padding:0;border:0;background:transparent;font:inherit;font-size:13px;color:var(--atelier-accent);cursor:pointer}
 .atelier-rail .atelier-day {margin-top:17px}
 /* Iets dichter op elkaar: de afstand tussen 'Vandaag' en 'Morgen' 10px kleiner. */
 .atelier-rail .atelier-day + .atelier-day {margin-top:10px}
@@ -3667,10 +3666,19 @@ button.menubalk-tab {
 .gskin2-speler-seek {flex:1;min-width:0;accent-color:var(--atelier-accent)}
 .gskin2-speler-tijd {flex:none;font:600 11px/1.3 var(--font-geist),"Avenir Next","Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:var(--atelier-muted)}
 
-/* Het lijnenspel behoudt de positie en het masker van de bestaande illustratie. */
-#gskin-briefing-lijnen {display:block;z-index:0;right:24%;width:auto;pointer-events:none;mask-image:none;-webkit-mask-image:none;opacity:1}
+/* Het lijnenspel sluit aan op de titel, met zachte transparante uiteinden. */
+#gskin-briefing-lijnen {display:block;z-index:0;left:min(var(--gskin-briefing-start,26%),54%);right:24%;width:auto;top:calc(13% + 30px);pointer-events:none;mask-image:none;-webkit-mask-image:none;opacity:1}
 .gskin-briefing-spraak {position:absolute;inset:0;pointer-events:auto;cursor:pointer;background:none;border:0;padding:0}
-.gskin-briefing-spraak :is(svg,img) {pointer-events:none;position:absolute;inset:0;width:100%;height:100%;opacity:.42;mask-image:linear-gradient(90deg,transparent,#0002 8%,#0009 27%,#000 55%,#000c 82%,transparent)}
+/* Sam: zichtbare rustige lijnen, beweeglijke wachtrij, audio-gestuurde stem.
+   De positie, acht lijnen en kleurtoon van de oorspronkelijke weave blijven behouden. */
+.gskin-briefing-spraak :is(svg,img) {pointer-events:none;position:absolute;inset:0;width:100%;height:100%;opacity:.30;mask-image:linear-gradient(90deg,transparent 0%,#0001 6%,#0005 14%,#000c 25%,#000 33%,#000 67%,#000c 76%,#0005 88%,#0001 96%,transparent 100%);-webkit-mask-image:linear-gradient(90deg,transparent 0%,#0001 6%,#0005 14%,#000c 25%,#000 33%,#000 67%,#000c 76%,#0005 88%,#0001 96%,transparent 100%);transition:opacity 460ms ease}
+.gskin-briefing-spraak svg path {stroke:var(--lijnkleur,#6a76a4);stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.dark .gskin-briefing-spraak svg path {stroke:color-mix(in srgb,var(--lijnkleur,#6a76a4) 57%,var(--atelier-lavendel))}
+.gskin-briefing-spraak[data-lijnstatus="gereed"] :is(svg,img) {opacity:.94}
+.gskin-briefing-spraak[data-lijnstatus="denkt"] :is(svg,img) {opacity:.86}
+.gskin-briefing-spraak[data-lijnstatus="spreekt"] :is(svg,img) {opacity:1}
+.gskin-briefing-spraak[data-lijnstatus="rust"]:hover :is(svg,img) {opacity:.42}
+@media (prefers-reduced-motion:reduce) {.gskin-briefing-spraak :is(svg,img) {transition:none}}
 .gskin-briefing-spraak:focus-visible {outline:1px solid var(--atelier-accent);outline-offset:-2px;border-radius:4px}
 /* De lege ruimte van de overhangende agendarail laat het klikvak door. */
 .gskin2-dashboard .gskin2-columns > :last-child,
@@ -4261,3 +4269,21 @@ button.menubalk-tab {
 .mobiele-sam-privacy {display:flex;align-items:center;justify-content:center;gap:5px;font-size:10px;color:var(--muted);margin-top:7px}
 @media(min-width:768px) {.mobiele-sam-knop{display:none!important}}
 @media(prefers-reduced-motion:reduce) {.mobiele-sam-gesprek[open],.mobiele-sam-gesprek[open][data-closing="true"]{animation:none}.mobiele-sam-knop{transition:none}}
+/* Direct dial on mobile, clear red hang-up and no duplicate third button. */
+.mobiele-sam-knop>svg {width:29px;height:29px;color:var(--ink);opacity:.94;margin-bottom:3px}
+.mobiele-sam-ophangen {width:78px;height:78px;border:1px solid rgb(255 255 255 /.45);background:linear-gradient(160deg,#fa676a,#d73943);color:#fff;box-shadow:inset 0 1px 5px rgb(255 255 255 /.32),0 8px 24px rgb(155 35 47 /.24)}
+.mobiele-sam-ophangen:active {transform:scale(.94)}
+.mobiele-sam-signatuur {position:relative}
+.mobiele-sam-signatuur>img,.mobiele-sam-signatuur>svg {position:absolute;inset:0;width:100%;height:100%;transition:opacity 180ms ease}
+.mobiele-sam-signatuur>svg {overflow:visible;-webkit-mask-image:linear-gradient(90deg,transparent,#000 17%,#000 83%,transparent);mask-image:linear-gradient(90deg,transparent,#000 17%,#000 83%,transparent)}
+.dark .mobiele-sam-signatuur>svg {filter:brightness(1.5)}
+.mobiele-sam-statuspunt-actief {background:#7fae94;box-shadow:0 0 0 3px rgb(127 174 148/.15)}
+.mobiele-sam-duur {font-variant-numeric:tabular-nums;margin-left:5px}
+.mobiele-sam-pair {width:min(100%,310px);display:flex;flex-direction:column;align-items:stretch;gap:8px;text-align:left}
+.mobiele-sam-pair>.mobiele-sam-uitleg {max-width:none;text-align:center;margin:10px 0 4px;font-size:12px}
+.mobiele-sam-pair label {display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--muted)}
+.mobiele-sam-pair input {width:100%;min-height:44px;background:var(--card);border:1px solid var(--line);border-radius:13px;padding:8px 11px;color:var(--ink)}
+.mobiele-sam-pair-error {color:#eb737d;font-size:12px}
+.mobiele-sam-koppelknop {color:var(--ink);font-size:13px;font-weight:600;min-height:44px;padding:8px 16px;margin-top:3px}
+.mobiele-sam-koppelknop:disabled {opacity:.45}
+@media(max-height:700px){.mobiele-sam-midden{padding:10px 0}.mobiele-sam-midden h1{font-size:58px}.mobiele-sam-signatuur{height:65px;margin:6px 0}.mobiele-sam-gesprek-inhoud{padding-top:max(12px,env(safe-area-inset-top));padding-bottom:max(12px,env(safe-area-inset-bottom))}}

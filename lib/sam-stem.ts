@@ -1,5 +1,6 @@
 "use client";
 
+import { isPhonicActief } from "./phonic-live";
 import { leesVoiceEngine, VOICE_ENGINE_GEWIJZIGD, type VoiceEngine } from "./voice-engine";
 
 export type SamStem = { expressie: number; cfg: number; temperatuur: number; pauze: number; seed: number; snelheid: number; herhalingsstraf: number; minP: number; topP: number };
@@ -80,14 +81,37 @@ function spraakSleutel(tekst: string, stem: SamStem, engine: VoiceEngine) {
   return JSON.stringify([engine, tekst, ...Object.keys(BASIS_STEM).map(k => stem[k as keyof SamStem])]);
 }
 
-export type SamStatus = "spreekt" | "klaar" | "fout";
-let actieveSpraak = 0;
-
-export function isSamSpraakBezig(): boolean {
-  return actieveSpraak > 0;
+export type SamAudioMeter = { gemiddeld: number; piek: number };
+const stil: SamAudioMeter = { gemiddeld: -160, piek: -160 };
+let samAudio: { id: string; meter: SamAudioMeter; moment: number } | null = null;
+const audioLuisteraars = new Set<() => void>();
+export function abonneerSamAudio(luisteraar: () => void) {
+  audioLuisteraars.add(luisteraar);
+  return () => { audioLuisteraars.delete(luisteraar); };
+}
+export function isSamAudioSpelend() { return samAudio !== null; }
+export function leesSamAudioMeter(): SamAudioMeter { return samAudio && performance.now() - samAudio.moment < 200 ? samAudio.meter : stil; }
+function zetSamAudio(id: string, meter: SamAudioMeter | null, start = false) {
+  if (!start && samAudio?.id !== id) return;
+  const speelde = isSamAudioSpelend();
+  samAudio = meter ? { id, meter, moment: performance.now() } : null;
+  if (speelde !== isSamAudioSpelend()) audioLuisteraars.forEach(fn => fn());
 }
 
-export function speelSam(tekst: string, stem: SamStem, meld: (status: SamStatus, uitleg?: string) => void, _isVoorbeeld = false, verversVoorbeeld = false): () => void {
+export type SamStatus = "spreekt" | "klaar" | "fout" | "gestopt";
+let actieveSpraak = 0;
+
+export function isSamLokaleSpraakBezig(): boolean { return actieveSpraak > 0; }
+export function isSamSpraakBezig(): boolean { return isSamLokaleSpraakBezig() || isPhonicActief(); }
+
+export type VoorbereideSamAudio = {tekst:string;stem:SamStem;engine:VoiceEngine;buffer:ArrayBuffer};
+export function bewaarVoorbereideSamAudio(tekst:string,stem:SamStem,engine:VoiceEngine,buffer:ArrayBuffer):VoorbereideSamAudio {
+  if(buffer.byteLength<44||new TextDecoder().decode(buffer.slice(0,4))!=="RIFF")throw Error("Ongeldige voorbereide audio");
+  const sleutel=spraakSleutel(tekst,stem,engine);gesproken.set(sleutel,buffer);
+  if(gesproken.size>24)gesproken.delete(gesproken.keys().next().value!);
+  return {tekst,stem,engine,buffer};
+}
+export function speelSam(tekst: string, stem: SamStem, meld: (status: SamStatus, uitleg?: string) => void, _isVoorbeeld = false, verversVoorbeeld = false, voorbereid?:VoorbereideSamAudio): () => void {
   const engine = leesVoiceEngine();
   const id = crypto.randomUUID();
   const controller = new AbortController();
@@ -97,6 +121,7 @@ export function speelSam(tekst: string, stem: SamStem, meld: (status: SamStatus,
   const sluit = () => {
     if (afgesloten) return;
     afgesloten = true;
+    zetSamAudio(id, null);
     clearTimeout(timer);
     window.removeEventListener(VOICE_ENGINE_GEWIJZIGD, engineGewijzigd);
     actieveSpraak = Math.max(0, actieveSpraak - 1);
@@ -107,7 +132,7 @@ export function speelSam(tekst: string, stem: SamStem, meld: (status: SamStatus,
     void fetch("/native/sam/stop", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }), keepalive: true }).catch(() => {});
   };
   const engineGewijzigd = () => {
-    if (leesVoiceEngine() !== engine) { stop(); meld("klaar"); }
+    if (leesVoiceEngine() !== engine) { stop(); meld("gestopt"); }
   };
   window.addEventListener(VOICE_ENGINE_GEWIJZIGD, engineGewijzigd);
   const fout = (error: unknown) => {
@@ -118,16 +143,19 @@ export function speelSam(tekst: string, stem: SamStem, meld: (status: SamStatus,
     try {
       const antwoord = await fetch("/native/sam/afspeelstatus", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({id}), signal: controller.signal });
       if (!antwoord.ok) throw new Error("De lokale afspeelstatus is niet beschikbaar.");
-      const { status } = await antwoord.json();
+      const { status, gemiddeld, piek } = await antwoord.json();
       if (controller.signal.aborted) return;
-      if (status === "spreekt") timer = window.setTimeout(() => void volg(), 150);
+      if (status === "spreekt") {
+        zetSamAudio(id, { gemiddeld: Number.isFinite(gemiddeld) ? gemiddeld : -160, piek: Number.isFinite(piek) ? piek : -160 });
+        timer = window.setTimeout(() => void volg(), 40);
+      }
       else if (status === "klaar") { sluit(); meld("klaar"); }
       else throw new Error("Sam kon de audio niet afspelen.");
     } catch (error) { fout(error); }
   };
   async function speel() {
     const sleutel = spraakSleutel(tekst, stem, engine);
-    let buffer = !verversVoorbeeld ? gesproken.get(sleutel) : undefined;
+    let buffer = !verversVoorbeeld ? (voorbereid?.tekst===tekst&&voorbereid.engine===engine&&zelfdeStem(voorbereid.stem,stem)?voorbereid.buffer:gesproken.get(sleutel)) : undefined;
     if (!buffer) {
       const antwoord = await fetch("/native/sam/spraak", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, tekst, stem, engine, prioriteit: "live" }), signal: controller.signal });
@@ -145,8 +173,9 @@ export function speelSam(tekst: string, stem: SamStem, meld: (status: SamStatus,
     const antwoord = await fetch(`/native/sam/afspelen?id=${id}&snelheid=${stem.snelheid}`, { method: "POST", headers: { "Content-Type": "audio/wav" }, body: buffer, signal: controller.signal });
     if (!antwoord.ok) throw new Error((await antwoord.json().catch(() => null))?.error ?? "Sam kon de audio niet afspelen.");
     controller.signal.throwIfAborted();
+    zetSamAudio(id, stil, true);
     meld("spreekt");
-    timer = window.setTimeout(() => void volg(), 150);
+    void volg();
   }
   void speel().catch(fout);
   return stop;

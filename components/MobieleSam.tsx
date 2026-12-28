@@ -1,72 +1,111 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
-import {Phone,PhoneOff,Mic,LockKeyhole,ChevronDown} from "lucide-react";
+import {Phone,PhoneOff,Mic,MicOff,LockKeyhole,ChevronDown} from "lucide-react";
+import {leesSamKoppeling,bewaarSamKoppeling,valideerSamKoppeling,startMobieleSam,type SamGesprek,type SamKoppeling,type MobieleSamFase} from "@/lib/mobiele-sam";
+import {maakLijnbeweging,type LijnStatus} from "@/lib/briefing-lijnen";
 
-// Mobile Focus: present the genuine conversation UI without pretending that
-// the private Mac gateway has already been paired. Opening this view never
-// opens the microphone, starts a paid Phonic session, or contacts Supabase.
-export function MobieleSam({cards=false}:{cards?:boolean}){
-  const [mobile,setMobile]=useState(false);
-  const fab=useRef<HTMLButtonElement>(null);
-  const dialog=useRef<HTMLDialogElement>(null);
-  const closeTimer=useRef<number|undefined>(undefined);
-  const [closing,setClosing]=useState(false);
-  const [open,setOpen]=useState(false);
-  const [info,setInfo]=useState(false);
+const TEXT:Record<MobieleSamFase,string>={unlinked:"Mac nog niet gekoppeld",connecting:"Verbinding maken…",listening:"Sam luistert",thinking:"Sam denkt",speaking:"Sam spreekt",ended:"Gesprek beëindigd",error:"Verbinding niet beschikbaar"};
+export function MobieleSam({cards=false,owner=""}:{cards?:boolean;owner?:string}){
+  const [mobile,setMobile]=useState(false),[closing,setClosing]=useState(false),[open,setOpen]=useState(false);
+  const [fase,setFase]=useState<MobieleSamFase>("unlinked"),[melding,setMelding]=useState(""),[muted,setMuted]=useState(false);
+  const [adres,setAdres]=useState(""),[code,setCode]=useState(""),[pairError,setPairError]=useState("");
+  const [seconds,setSeconds]=useState(0);
+  const fab=useRef<HTMLButtonElement>(null),dialog=useRef<HTMLDialogElement>(null),closeTimer=useRef<number|undefined>(undefined);
+  const gesprek=useRef<SamGesprek|null>(null),controller=useRef<AbortController|null>(null),startTime=useRef<number|null>(null);
+  const svg=useRef<SVGSVGElement>(null),meter=useRef({gemiddeld:-160,piek:-160}),animation=useRef<Awaited<ReturnType<typeof maakLijnbeweging>>|null>(null);
+  const faseRef=useRef(fase);faseRef.current=fase;
+  const stop=()=>{controller.current?.abort();controller.current=null;gesprek.current?.stop();gesprek.current=null;startTime.current=null;meter.current={gemiddeld:-160,piek:-160};};
   useEffect(()=>{
-    const m=window.matchMedia("(max-width: 767px)");
-    const update=()=>setMobile(m.matches);
+    const m=window.matchMedia("(max-width: 767px)");const update=()=>setMobile(m.matches);
     update();m.addEventListener("change",update);
-    return()=>{m.removeEventListener("change",update);clearTimeout(closeTimer.current);};
+    const hide=()=>{stop();if(dialog.current?.open)dialog.current.close()};
+    window.addEventListener("pagehide",hide);
+    return()=>{m.removeEventListener("change",update);window.removeEventListener("pagehide",hide);clearTimeout(closeTimer.current);stop()};
   },[]);
+  const begin=(k:SamKoppeling)=>{
+    stop();setFase("connecting");setMelding("");setMuted(false);setSeconds(0);setPairError("");
+    const c=new AbortController();controller.current=c;
+    gesprek.current=startMobieleSam(k,c.signal,(state,details)=>{
+      if(c.signal.aborted)return;setFase(state);setMelding(details??"");
+      if(["listening","thinking","speaking"].includes(state)&&startTime.current===null)startTime.current=Date.now();
+      if(state==="error"||state==="ended")startTime.current=null;
+    },(gemiddeld,piek)=>{meter.current={gemiddeld,piek}});
+  };
   const show=()=>{
     const d=dialog.current;if(!d||d.open)return;
-    clearTimeout(closeTimer.current);setInfo(false);setClosing(false);
+    clearTimeout(closeTimer.current);setClosing(false);setPairError("");setMelding("");setSeconds(0);setMuted(false);
     d.showModal();setOpen(true);
+    const k=leesSamKoppeling(owner);if(k){setAdres(k.adres);begin(k);}else{setFase("unlinked");setAdres("");setCode("");}
   };
   const dismiss=()=>{
     const d=dialog.current;if(!d?.open||closing)return;
-    setClosing(true);const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if(reduced){d.close();return;}
+    stop();setClosing(true);
+    if(matchMedia("(prefers-reduced-motion: reduce)").matches){d.close();return;}
     closeTimer.current=window.setTimeout(()=>{if(d.open)d.close()},285);
   };
-  const finished=()=>{clearTimeout(closeTimer.current);setOpen(false);setClosing(false);fab.current?.focus({preventScroll:true});};
+  const finished=()=>{stop();clearTimeout(closeTimer.current);setOpen(false);setClosing(false);setCode("");fab.current?.focus({preventScroll:true});};
+  useEffect(()=>{if(dialog.current?.open){stop();dialog.current.close()}},[owner]);
+  useEffect(()=>{if(!mobile){stop();clearTimeout(closeTimer.current);if(dialog.current?.open)dialog.current.close();setOpen(false);setClosing(false)}},[mobile]);
   useEffect(()=>{
-    if(!mobile){clearTimeout(closeTimer.current);if(dialog.current?.open)dialog.current.close();setOpen(false);setClosing(false)}
-  },[mobile]);
+    if(!open)return;
+    const t=window.setInterval(()=>{if(startTime.current!==null)setSeconds(Math.floor((Date.now()-startTime.current)/1000))},500);
+    return()=>clearInterval(t);
+  },[open]);
+  let active=["connecting","listening","thinking","speaking"].includes(fase);
+  useEffect(()=>{
+    if(!open||!svg.current)return;
+    let done=false;const el=svg.current;
+    void maakLijnbeweging(el,()=>meter.current).then(a=>{if(done){a.ruimOp();return;}animation.current=a;
+      const s=faseRef.current;a.beweeg(s==="speaking"?"spreekt":s==="connecting"||s==="thinking"?"denkt":s==="listening"?"gereed":"rust","nieuwsgierigheid");
+    }).catch(()=>{});
+    return()=>{done=true;animation.current?.ruimOp();animation.current=null};
+  },[open]);
+  useEffect(()=>{const status:LijnStatus=fase==="speaking"?"spreekt":fase==="connecting"||fase==="thinking"?"denkt":fase==="listening"?"gereed":"rust";animation.current?.beweeg(status,"nieuwsgierigheid")},[fase]);
+  const pair=()=>{
+    if(!owner){setPairError("Meld je eerst aan bij Focus.");return}
+    const k=valideerSamKoppeling(adres,code);
+    if(!k){setPairError("Vul het HTTPS-adres van de Mac (.ts.net) en de koppelcode in.");return}
+    try{bewaarSamKoppeling(owner,k)}catch{setPairError("Koppeling kan niet lokaal worden bewaard.");return}
+    setCode("");begin(k);
+  };
+  const repair=()=>{stop();try{bewaarSamKoppeling(owner,null)}catch{}setFase("unlinked");setMelding("");setCode("");setPairError("");};
   if(!mobile)return null;
   return createPortal(<>
     <button ref={fab} type="button" className={"mobiele-sam-knop glas-als-menubalk focus-ring"+(cards?" mobiele-sam-knop-kaarten":"")}
-      aria-label="Open gesprek met Sam" aria-haspopup="dialog" aria-expanded={open} title="Sam" onClick={show}>
-      <img src="/atelier-lijnen-rust.svg" alt="" aria-hidden="true" draggable={false}/>
+      aria-label="Bel Sam" aria-haspopup="dialog" aria-expanded={open} title="Bel Sam" onClick={show}>
+      <Phone size={29} strokeWidth={1.7} aria-hidden="true"/>
       <span className="mobiele-sam-knop-naam" aria-hidden="true">Sam</span>
     </button>
     <dialog ref={dialog} className={"mobiele-sam-gesprek"+(cards?" mobiele-sam-gesprek-kaarten":"")} data-closing={closing?"true":undefined}
-      aria-labelledby="mobiele-sam-titel" aria-describedby="mobiele-sam-status"
-      onCancel={e=>{e.preventDefault();dismiss()}} onClose={finished}>
+      aria-labelledby="mobiele-sam-titel" aria-describedby="mobiele-sam-status" onCancel={e=>{e.preventDefault();dismiss()}} onClose={finished}>
       <div className="mobiele-sam-gesprek-inhoud">
         <header className="mobiele-sam-top">
           <div className="mobiele-sam-universum"><span className="mobiele-sam-merk">FOCUS</span><span className="mobiele-sam-top-streep"/><span>STUDIO</span></div>
-          <button type="button" className="mobiele-sam-terug glas-als-menubalk focus-ring" aria-label="Terug naar dashboard" onClick={dismiss}><ChevronDown size={25} strokeWidth={1.6}/></button>
+          <button type="button" className="mobiele-sam-terug glas-als-menubalk focus-ring" aria-label="Terug naar dashboard en ophangen" onClick={dismiss}><ChevronDown size={25} strokeWidth={1.6}/></button>
         </header>
         <div className="mobiele-sam-midden">
-          <p className="mobiele-sam-eyebrow">JOUW PERSOONLIJKE ASSISTENT</p>
-          <h1 id="mobiele-sam-titel">Sam<span>.</span></h1>
+          <p className="mobiele-sam-eyebrow">JOUW PERSOONLIJKE ASSISTENT</p><h1 id="mobiele-sam-titel">Sam<span>.</span></h1>
           <div className="mobiele-sam-signatuur">
-            <img src="/atelier-lijnen-rust.svg" alt="" aria-hidden="true" draggable={false}/>
+            <img src="/atelier-lijnen-rust.svg" alt="" aria-hidden="true" draggable={false} style={{opacity:active?0:.75}}/>
+            <svg ref={svg} viewBox="0 0 900 180" preserveAspectRatio="none" fill="none" aria-hidden="true" style={{opacity:active?1:0}}/>
           </div>
-          <p className="mobiele-sam-status" id="mobiele-sam-status" role="status"><span className="mobiele-sam-statuspunt"/>Mac nog niet gekoppeld</p>
-          <p className="mobiele-sam-uitleg">Je kunt hier straks gewoon met Sam praten. Ze gebruikt hetzelfde Brein als op je Mac.</p>
-          {info&&<div className="mobiele-sam-koppeling" role="status"><LockKeyhole size={17} strokeWidth={1.7}/><span>De beveiligde verbinding met je Mac moet nog worden ingesteld. Tot die tijd start Focus geen gesprek en worden geen microfoon of Phonic-tegoed gebruikt.</span></div>}
+          <p className="mobiele-sam-status" id="mobiele-sam-status" role="status"><span className={"mobiele-sam-statuspunt"+(active?" mobiele-sam-statuspunt-actief":"")}/>{TEXT[fase]}{active&&seconds>0&&<span className="mobiele-sam-duur">{String(Math.floor(seconds/60)).padStart(2,"0")}:{String(seconds%60).padStart(2,"0")}</span>}</p>
+          {fase==="unlinked"?<div className="mobiele-sam-pair">
+            <p className="mobiele-sam-uitleg">Koppel één keer je privé-Mac. Daarna begint het gesprek zodra je op Sam tikt.</p>
+            <label>Privé Mac-adres<input type="url" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="https://mac….ts.net" value={adres} onChange={e=>setAdres(e.target.value)}/></label>
+            <label>Koppelcode<input type="password" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="Vanuit Instellingen op je Mac" value={code} onChange={e=>setCode(e.target.value)}/></label>
+            {pairError&&<p role="alert" className="mobiele-sam-pair-error">{pairError}</p>}
+            <button type="button" className="mobiele-sam-koppelknop glas-als-menubalk focus-ring" disabled={!adres.trim()||!code.trim()} onClick={pair}>Koppelen &amp; bellen</button>
+          </div>:<><p className="mobiele-sam-uitleg">{melding||(fase==="ended"?"Tot de volgende keer.":fase==="connecting"?"Een beveiligd gesprek met je eigen Mac opzetten…": "Privé verbonden met je eigen Sam.")}</p>{fase==="error"&&<div className="flex flex-col gap-2 mt-2"><button type="button" className="mobiele-sam-koppelknop glas-als-menubalk focus-ring" onClick={()=>{const k=leesSamKoppeling(owner);if(k)begin(k);else repair()}}>Opnieuw verbinden</button><button type="button" className="text-[12px] text-[var(--muted)] focus-ring rounded-lg px-2 py-1" onClick={repair}>Koppeling wijzigen</button></div>}</>}
         </div>
         <footer className="mobiele-sam-gesprek-bediening">
-          <div className="mobiele-sam-actions">
-            <button type="button" className="mobiele-sam-action glas-als-menubalk focus-ring" aria-label="Microfoon (pas tijdens een gesprek)" disabled><Mic size={24} strokeWidth={1.65}/></button>
-            <button type="button" className="mobiele-sam-action mobiele-sam-bellen focus-ring" aria-label="Bel Sam – verbinding nog niet gekoppeld" onClick={()=>setInfo(true)}><Phone size={29} strokeWidth={1.75}/></button>
-            <button type="button" className="mobiele-sam-action glas-als-menubalk focus-ring" aria-label="Sluit gespreksscherm" onClick={dismiss}><PhoneOff size={25} strokeWidth={1.65}/></button>
+          <div className="mobiele-sam-actions mobiele-sam-actions-direct">
+            <button type="button" className="mobiele-sam-action glas-als-menubalk focus-ring" aria-label={muted?"Microfoon inschakelen":"Microfoon dempen"} aria-pressed={muted} disabled={!active||fase==="connecting"} onClick={()=>{const m=!muted;setMuted(m);gesprek.current?.mute(m)}}>{muted?<MicOff size={23} strokeWidth={1.65}/>:<Mic size={24} strokeWidth={1.65}/>}</button>
+            <button type="button" className="mobiele-sam-action mobiele-sam-ophangen focus-ring" aria-label="Ophangen" onClick={dismiss}><PhoneOff size={29} strokeWidth={1.75}/></button>
+            <span aria-hidden="true"/>
           </div>
-          <div className="mobiele-sam-action-labels"><span>Microfoon</span><span>Bel Sam</span><span>Sluiten</span></div>
+          <div className="mobiele-sam-action-labels"><span>Microfoon</span><span>Ophangen</span><span/></div>
           <div className="mobiele-sam-privacy"><LockKeyhole size={12} strokeWidth={1.7}/> Privéverbinding · Het Brein blijft op je Mac</div>
         </footer>
       </div>

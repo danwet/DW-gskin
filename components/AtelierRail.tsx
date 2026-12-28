@@ -96,7 +96,6 @@ export function AtelierRail({
     if (takenGeladen) onTaken?.(taken);
   }, [taken, onTaken, takenGeladen]);
   const [takenFout, setTakenFout] = useState<string | null>(null);
-  const [toonAlle, setToonAlle] = useState(false);
   const [morgenOpen, zetMorgenOpen] = useState(true);
   const morgenInhoudId = useId();
   // Handmatige volgorde (ids) tijdens het slepen; taken blijven identiek.
@@ -398,12 +397,6 @@ export function AtelierRail({
     );
   };
 
-  // Houd een zojuist afgevinkte rij gemonteerd als die door het sorteren
-  // voorbij de eerste zes komt. Daardoor heeft de animatie een eindpositie.
-  const zichtbareLijst = toonAlle ? lijstTaken : lijstTaken.filter((taak, index) =>
-    index < 6 || (taak.completed && zichtbaarKlaar.has(taak.id)),
-  );
-
   // Sleep-reorder zonder animatie: de volgorde schuift direct mee, het item
   // blijft netjes onder de aanwijzer. Geen framer-layoutprojectie, dus geen
   // Tijdens het slepen de volgorde live bijwerken via een id-lijst; de taken
@@ -507,9 +500,8 @@ export function AtelierRail({
       {lijstTaken.length === 0 ? (
         <p className="atelier-rail-leeg">Niks te doen</p>
       ) : (
-        <>
-        <Reorder.Group axis="y" as="div" values={zichtbareLijst} onReorder={herorden} className="atelier-todos">
-          {zichtbareLijst.map((task) => (
+        <Reorder.Group axis="y" as="div" values={lijstTaken} onReorder={herorden} className="atelier-todos">
+          {lijstTaken.map((task) => (
             <Reorder.Item
               key={task.id}
               as="div"
@@ -532,12 +524,6 @@ export function AtelierRail({
             </Reorder.Item>
           ))}
         </Reorder.Group>
-        {lijstTaken.length > zichtbareLijst.length && !toonAlle ? (
-          <button type="button" className="atelier-toon-alles" onClick={() => setToonAlle(true)}>
-            Toon alle ({lijstTaken.length})
-          </button>
-        ) : null}
-        </>
       )}
       </div>
 
