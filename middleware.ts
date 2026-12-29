@@ -15,7 +15,7 @@ export async function middleware(request: NextRequest) {
     salt: secureCookie ? '__Secure-authjs.session-token' : 'authjs.session-token',
   });
 
-  const protectedPaths = ['/', '/scan', '/bewaren', '/agent', '/gemist'];
+  const protectedPaths = ['/', '/scan', '/bewaren', '/agent', '/gemist', '/sam-peer-test'];
   const isProtected = protectedPaths.some((path) =>
     request.nextUrl.pathname === path || request.nextUrl.pathname.startsWith(path + '/'),
   );
