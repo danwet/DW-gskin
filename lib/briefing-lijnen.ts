@@ -51,9 +51,17 @@ export function denkPulse(x:number, fase:number, vorigeCyclus=true) {
 }
 export const HERHAAL_VENSTER_MS=30_000;
 export function herhaalBinnenVenster(moment:number,nu=Date.now()){return nu>=moment&&nu-moment<=HERHAAL_VENSTER_MS;}
-export type LijnStatus = "rust" | "gereed" | "denkt" | "spreekt";
+/** Een voorbereide briefing/replay houdt voorrang; de stille lijn opent Phonic. */
+export function lijnKlikActie(phonicAan:boolean, boodschapGereed:boolean, herhaalbaar:boolean): "live" | "briefing" {
+  return phonicAan && !boodschapGereed && !herhaalbaar ? "live" : "briefing";
+}
+export type LijnStatus = "rust" | "gereed" | "denkt" | "luistert" | "spreekt";
 export function lijnStatus(heeftBoodschap: boolean, speeltAudio: boolean, denkt = false): LijnStatus {
   return speeltAudio ? "spreekt" : denkt ? "denkt" : heeftBoodschap ? "gereed" : "rust";
+}
+/** Een actieve verbinding mag nooit als rust of als wachtende briefing ogen. */
+export function liveLijnStatus(live: {active:boolean;state:string}, heeftBoodschap:boolean, speeltAudio:boolean, denkt:boolean):LijnStatus {
+  return live.active ? (live.state === "speaking" ? "spreekt" : live.state === "listening" ? "luistert" : "denkt") : lijnStatus(heeftBoodschap,speeltAudio,denkt);
 }
 const begrens = (x: number) => Math.max(0, Math.min(1, x));
 /** Werkelijke AVAudioPlayer-luidheid in dB; stilte levert exact nul op. */
@@ -133,6 +141,7 @@ export async function maakLijnbeweging(svg: SVGSVGElement, leesMeter: () => SamA
   const beperkt = matchMedia("(prefers-reduced-motion: reduce)");
   let stemming: Stemming = "rust";
   let status: LijnStatus = "rust";
+  let verbindingOpen = false;
   let fase = 0, pulsFase = 0, spraakFase = 0, spraakNevenFase = 0, amplitude = 0;
   let niveau = 0, vanaf = 0, doel = 0, morf = 0, morfVanaf = 0, morfDoel = 0;
   let puls = 0, pulsVanaf = 0, pulsDoel = 0, pulsHeeftVorige = false;
@@ -154,7 +163,9 @@ export async function maakLijnbeweging(svg: SVGSVGElement, leesMeter: () => SamA
     }
     periode += (Math.min(4.5, profielen[stemming][1]) - periode) * (1 - Math.exp(-dt / 170));
     fase = (fase + dt / (periode * 1000)) % 1;
-    const gemeten = status === "spreekt" ? spraakAmplitude(leesMeter()) : 0;
+    const werkelijk = status === "spreekt" ? spraakAmplitude(leesMeter()) : 0;
+    // Een zachte bewegende basis tijdens luisteren en stille gaten in live spraak.
+    const gemeten = status === "luistert" || (verbindingOpen && status === "spreekt") ? Math.max(.15,werkelijk) : werkelijk;
     amplitude += (gemeten - amplitude) * (1 - Math.exp(-dt / (gemeten > amplitude ? 45 : 165)));
     if (amplitude < .002) amplitude = 0;
     // Beide golven hebben een eigen fase. Omdat de tweede .61 maal zo
@@ -189,8 +200,9 @@ export async function maakLijnbeweging(svg: SVGSVGElement, leesMeter: () => SamA
   const wijzig = () => { if (!raf) teken(performance.now()); };
   beperkt.addEventListener("change", wijzig);
   return {
-    beweeg(volgend: LijnStatus, profiel: Stemming) {
-      if (status === volgend && stemming === profiel && duur) return;
+    beweeg(volgend: LijnStatus, profiel: Stemming, live = false) {
+      if (status === volgend && stemming === profiel && verbindingOpen === live && duur) return;
+      verbindingOpen = live;
       // Start de gekozen impuls links. Tijdens een overgang niet resetten:
       // de lopende fase blijft ook bij snel wisselen van status behouden.
       if (volgend === "denkt" && puls === 0 && pulsDoel === 0) { pulsFase = 0; pulsHeeftVorige = false; }
@@ -201,7 +213,7 @@ export async function maakLijnbeweging(svg: SVGSVGElement, leesMeter: () => SamA
       pulsVanaf = puls;
       pulsDoel = status === "denkt" ? 1 : 0;
       doel = status === "gereed" ? .34 + .14 * profielen[profiel][0] : 0;
-      morfDoel = status === "spreekt" ? 1 : 0;
+      morfDoel = status === "spreekt" || status === "luistert" ? 1 : 0;
       begin = performance.now();
       duur = status === "rust" ? 760 : status === "spreekt" ? 430 : status === "denkt" ? 650 : 460;
       wijzig();

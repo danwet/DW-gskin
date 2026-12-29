@@ -3676,6 +3676,7 @@ button.menubalk-tab {
 .dark .gskin-briefing-spraak svg path {stroke:color-mix(in srgb,var(--lijnkleur,#6a76a4) 57%,var(--atelier-lavendel))}
 .gskin-briefing-spraak[data-lijnstatus="gereed"] :is(svg,img) {opacity:.94}
 .gskin-briefing-spraak[data-lijnstatus="denkt"] :is(svg,img) {opacity:.86}
+.gskin-briefing-spraak[data-lijnstatus="luistert"] :is(svg,img) {opacity:.78}
 .gskin-briefing-spraak[data-lijnstatus="spreekt"] :is(svg,img) {opacity:1}
 .gskin-briefing-spraak[data-lijnstatus="rust"]:hover :is(svg,img) {opacity:.42}
 @media (prefers-reduced-motion:reduce) {.gskin-briefing-spraak :is(svg,img) {transition:none}}

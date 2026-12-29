@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {phonicAfval,bewaarHvcLokaal,leesHvcLokaal} from '../lib/phonic-afval.ts';
+const config={url:'https://www.hvcgroep.nl/afval/afvalkalender',postcode:'1234AB',huisnummer:'12',bakken:['papier','plastic','gft']};
+const data=new Map();globalThis.localStorage={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+bewaarHvcLokaal('test@example.invalid',config);assert.deepEqual(leesHvcLokaal('test@example.invalid'),config);assert.equal(leesHvcLokaal('other@example.invalid'),null);
+let calls=0;const api=async(url,opts)=>{calls++;assert.equal(url,'/native/afval/agenda');assert.equal(opts.method,'POST');assert.equal(JSON.parse(opts.body).postcode,config.postcode);return Response.json({afspraken:[{datum:'2027-01-03',bakId:'plastic',adres:'privé'},{datum:'2027-01-02',bakId:'papier'},{datum:'2026-12-27',bakId:'plastic'},{datum:'2027-01-05',bakId:'plastic'}]})};
+const now=new Date('2026-12-28T13:00:00Z');
+assert.equal((await phonicAfval(config,'open',false,now,api)).beschikbaar,false);assert.equal((await phonicAfval({...config,url:'https://example.invalid'},'open',true,now,api)).beschikbaar,false);assert.equal(calls,0);
+const r=await phonicAfval(config,'open',true,now,api);assert.deepEqual(r.items,[{bak:'Blauwe bak',datum:'2027-01-02'},{bak:'Grijze bak',datum:'2027-01-03'},{bak:'Groene bak',datum:null}]);assert(!JSON.stringify(r).includes('privé'));assert(!JSON.stringify(r).includes('1234AB'));
+assert.deepEqual((await phonicAfval(config,'vandaag',true,now,api)).items,[]);assert.equal((await phonicAfval(config,'open',true,now,async()=>Response.json({error:'1234AB'},{status:400}))).beschikbaar,false);
+console.log('HVC: eigenaar-isolatie, vaste bron, privacy, grijze bak over jaargrens, geen datum verzinnen: OK');

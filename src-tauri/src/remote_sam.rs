@@ -41,6 +41,7 @@ fn parse_pair(account:&str)->Option<Value>{
 pub fn unlock_pair(account:&str)->&'static str{
     let Some(id)=identity(account)else{return "locked"};
     let Ok(_pair)=PAIR_LOCK.lock()else{return "locked"};
+    if let Some(v)=parse_pair(account){cache_pair(&id,v);return "ready";}
     let read={let Ok(_slot)=crate::KEYCHAIN_SLOT.lock()else{return "locked"};get_generic_password(SERVICE,&id)};
     match read{Ok(b)=>match serde_json::from_slice::<Value>(&b){Ok(v)=>{cache_pair(&id,v);"ready"},Err(_)=>"locked"},Err(e) if e.code()==-25300=>"missing",Err(_)=>"locked"}
 }

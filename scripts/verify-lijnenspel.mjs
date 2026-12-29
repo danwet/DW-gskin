@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {DENK_PROFIEL, denkPulse, maakLijnbeweging, herhaalBinnenVenster, lijnStatus, spraakAmplitude, spraakSinus} from "../lib/briefing-lijnen.ts";
+import {DENK_PROFIEL, denkPulse, maakLijnbeweging, herhaalBinnenVenster, lijnKlikActie, liveLijnStatus, lijnStatus, spraakAmplitude, spraakSinus} from "../lib/briefing-lijnen.ts";
+assert.equal(lijnKlikActie(true,false,false),"live","Stille lijn opent direct dezelfde Phonic-route");
+assert.equal(lijnKlikActie(true,true,false),"briefing","Klaargelegde spraak blijft beschikbaar");
+assert.equal(lijnKlikActie(true,false,true),"briefing","Herhalen binnen 30 seconden blijft behouden");
+assert.equal(lijnKlikActie(false,false,false),"briefing","Zonder Phonic blijft lokale spraakbediening intact");
+for(const state of ["connecting","listening","thinking","speaking"]) assert.notEqual(liveLijnStatus({active:true,state},false,false,false),"rust");
+assert.equal(liveLijnStatus({active:true,state:"listening"},true,false,false),"luistert");
+assert.equal(liveLijnStatus({active:false,state:"armed"},false,false,false),"rust");
+assert.equal(liveLijnStatus({active:false,state:"idle"},true,false,false),"gereed");
 assert.equal(lijnStatus(false,false),"rust");
 assert(herhaalBinnenVenster(1000,31000));
 assert(!herhaalBinnenVenster(1000,31001));
@@ -79,7 +87,8 @@ globalThis.performance={now:()=>nu};
 globalThis.requestAnimationFrame=cb=>{volgend=cb;return 1};
 globalThis.cancelAnimationFrame=()=>{volgend=null};
 const svg={children:[],replaceChildren(...e){this.children=e}};
-const motor=await maakLijnbeweging(svg,()=>({gemiddeld:-9,piek:-9}));
+let meter={gemiddeld:-9,piek:-9};
+const motor=await maakLijnbeweging(svg,()=>meter);
 const snap=()=>svg.children.map(e=>e.getAttribute('d'));
 const rust=snap();assert.deepEqual(rust,rustpaden.map(p=>p[1]),"De SVG-renderer begint exact met het nieuwe rustbeeld");
 const stap=()=>{nu+=1000/60;const cb=volgend;volgend=null;cb?.(nu);};
@@ -107,5 +116,10 @@ assert.deepEqual(snap(),rust,"Vloeit exact terug naar oorspronkelijke stilstaand
 assert(opaciteiten().every(o=>o===1));
 motor.beweeg('gereed','aandacht');for(let i=0;i<40;i++)stap();assert(opaciteiten().every(o=>o===1));
 motor.beweeg('denkt','aandacht');for(let i=0;i<10;i++)stap();motor.beweeg('rust','rust');for(let i=0;i<50;i++)stap();assert.deepEqual(snap(),rust);assert(opaciteiten().every(o=>o===1));
+// Ook nul audio-energie mag in een open gesprek niet stilstaan.
+meter={gemiddeld:-160,piek:-160};
+motor.beweeg('luistert','rust',true);for(let i=0;i<80;i++)stap();const luisterA=snap();for(let i=0;i<36;i++)stap();assert.notDeepEqual(snap(),luisterA);assert.notDeepEqual(snap(),rust);
+motor.beweeg('spreekt','rust',true);for(let i=0;i<80;i++)stap();const stilA=snap();for(let i=0;i<36;i++)stap();assert.notDeepEqual(snap(),stilA);assert.notDeepEqual(snap(),rust);
+motor.beweeg('rust','rust',false);for(let i=0;i<55;i++)stap();assert.deepEqual(snap(),rust);assert.equal(volgend,null);
 motor.ruimOp();
 console.log(`Doorlopende spraaksinus: grootste 60fps-stap ${grootsteSprong.toFixed(2)} SVG-eenheden, exact rustbeeld na afloop.`);

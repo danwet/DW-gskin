@@ -1,7 +1,7 @@
 "use client";
 
 import { speelNotificatieGeluid } from "./geluid";
-import { isSamSpraakBezig, leesSamStem, speelSam } from "./sam-stem";
+import { isSamSpraakBezig, leesSamAccount, speelSam } from "./sam-stem";
 import { formuleerSamReactie, onthoudSamReactie, samMailFeiten, type SamContext } from "./sam-reactie";
 import type { MailAssessment } from "./agent/types";
 import type { SamHerinnering } from "./sam-bewaking";
@@ -32,7 +32,10 @@ function verwerk() {
     (r.soort!=="afval"||/aan de weg|buiten zetten|buiten te zetten/i.test(tekst)) &&
     (r.status!=="unknown"||/controleer|al betaald|check|nakijken/i.test(tekst)));
   if(verplicht && terugval) gemeld=showSamHerinneringNotification(terugval);
-  void formuleerSamReactie(taak.context, taak.controller.signal).then(antwoord => {
+  // Reistijd/vertrektijd zijn meetwaarden: speel het exacte advies af en laat
+  // een model niet opnieuw rekenen, vertraging verzinnen of privédata opslaan.
+  const reis=verplicht?.regels.every(r=>r.soort==="reis")===true;
+  void (reis?Promise.resolve(terugval??null):formuleerSamReactie(taak.context, taak.controller.signal)).then(antwoord => {
     if (actief !== taak || taak.controller.signal.aborted) return;
     const tekst=verplicht && (!antwoord || !valideer(antwoord) || verplicht.regels.some(r=>r.soort==="factuur"&&r.status==="unknown")) ? terugval : antwoord;
     if (!tekst) { if (tekst === null && taak.context.gebeurtenis === "nieuwe mail") speelNotificatieGeluid(); klaar(); return; }
@@ -40,10 +43,13 @@ function verwerk() {
       if (actief !== taak || taak.controller.signal.aborted) return;
       if(verplicht && (!hermesActief() || !verplicht.geldig())) { klaar(); return; }
       if (isSamSpraakBezig()) { window.setTimeout(start, 250); return; }
-      taak.stop = speelSam(tekst, leesSamStem().actief, status => {
-        if (status === "spreekt") onthoudSamReactie(tekst, taak.context);
+      // Do not transmit appointment names, addresses or current location to
+      // Phonic. The local visual travel notification retains the full detail.
+      const spraakFeiten=reis?verplicht!.regels.map(r=>r.tekst.replace(r.naam,"je volgende afspraak")).join(" "):tekst;
+      taak.stop = speelSam(spraakFeiten, leesSamAccount(), (status,_,audio) => {
+        if (status === "spreekt") {if(!reis&&audio?.uitgesproken)onthoudSamReactie(audio.uitgesproken, taak.context);}
         else klaar(status==="klaar");
-      });
+      },{exact:reis});
     };
     start();
   }).catch(()=>klaar());

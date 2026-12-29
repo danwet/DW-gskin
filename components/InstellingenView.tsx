@@ -4,6 +4,7 @@ import { isGskin2, skins } from "@/lib/settings";
 import { hueLampen, type HueLamp } from "@/lib/hue";
 import { HueCustomLights } from "./HueCustomLights";
 import { HUIS_NAMEN } from "@/lib/hue/street";
+import {bewaarHvcLokaal,hvcConfig} from "@/lib/phonic-afval";
 import { AFVAL_BAKKEN, AFVAL_STANDAARD_URL, afvalDagLabel, afvalMaandTitel, type AfvalAfspraak, type AfvalBakId, type AfvalInstellingen } from "@/lib/afvalkalender";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -19,7 +20,6 @@ import { XAccounts } from "./XAccounts";
 import { XLogo } from "./XLogo";
 import { NOTITIE_FONTS, notitieFontFamilie, notitieFontLabel } from "@/lib/notitie-fonts";
 import { PersoonlijkeInstellingen } from "./PersoonlijkeInstellingen";
-import { ChatterboxInstellingen } from "./SamInstellingen";
 import { AgentInstellingen, HermesAgentInstellingen, PhonicMenu, SamInstellingen } from "./HermesInstellingen";
 import { PhonicInstellingen } from "./PhonicInstellingen";
 import { BreinInstellingen } from "./BreinInstellingen";
@@ -104,7 +104,6 @@ type Pagina =
   | { id: "phonic-instellingen" }
   | { id: "brein" }
   | { id: "assistent" }
-  | { id: "chatterbox" }
   | { id: "provider-keuze" }
   | { id: "status" }
   | { id: "status-metric"; metric: string }
@@ -562,7 +561,6 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
     "phonic-instellingen": "Instellingen",
     brein: "Het Brein",
     assistent: "Assistent",
-    chatterbox: "Chatterbox",
     "provider-keuze": "Provider",
     status: "Status",
     verwerkt: "Verwerkt",
@@ -1020,9 +1018,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
           </Scherm>
         );
       case "assistent":
-        return <Scherm titel="Assistent" onTerug={terug}><SamInstellingen onAgent={()=>duw({id:"agents"})} onStem={()=>duw({id:"chatterbox"})}/></Scherm>;
-      case "chatterbox":
-        return <Scherm titel="Chatterbox" onTerug={terug}><ChatterboxInstellingen/></Scherm>;
+        return <Scherm titel="Assistent" onTerug={terug}><SamInstellingen onAgent={()=>duw({id:"agents"})} onStem={()=>duw({id:"phonic"})}/></Scherm>;
       case "brein":
         return <Scherm titel="Het Brein" onTerug={terug}><BreinInstellingen/></Scherm>;
       case "agents":
@@ -1262,7 +1258,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
           <MenuRij icoon="display" label="Weergave" onClick={() => duw({ id: "weergave" })} />
           <MenuRij icoon="display" label="Thuis" onClick={() => duw({ id: "thuis" })} />
           <MenuRij icoon="agent" label="Agents" onClick={() => duw({ id: "agents" })} />
-          {desktop && <><MenuRij icoon="agent" label="Assistent" onClick={() => duw({ id: "assistent" })} /><MenuRij icoon="agent" label="Het Brein" onClick={() => duw({ id: "brein" })} /><MenuRij icoon="agent" label="Chatterbox" onClick={() => duw({ id: "chatterbox" })} /></>}
+          {desktop && <><MenuRij icoon="agent" label="Assistent" onClick={() => duw({ id: "assistent" })} /><MenuRij icoon="agent" label="Het Brein" onClick={() => duw({ id: "brein" })} /></>}
           <MenuRij icoon="status" label="Status" onClick={() => duw({ id: "status" })} />
         </Kaart>
       </>
@@ -1504,7 +1500,7 @@ function GroenVinkje({ label }: { label: string }) {
 }
 
 function AfvalkalenderSectie() {
-  const { settings, updateSettings } = useApp();
+  const { settings, updateSettings,account,desktop } = useApp();
   const [url, zetUrl] = useState(settings.afvalUrl ?? "");
   const [postcode, zetPostcode] = useState(settings.afvalPostcode ?? "");
   const [huisnummer, zetHuisnummer] = useState(settings.afvalHuisnummer ?? "");
@@ -1623,6 +1619,12 @@ function AfvalkalenderSectie() {
     zetBezig(true);
     zetMelding("");
     const waarden = { url: url.trim(), postcode: postcode.trim(), huisnummer: huisnummer.trim(), bakken: [...bakken] };
+    const lokaleKeuze=()=>{
+      if(!desktop||!account?.email||!hvcConfig(waarden))return false;
+      if(!bewaarHvcLokaal(account.email,waarden))return false;
+      updateSettings({afvalUrl:waarden.url,afvalPostcode:waarden.postcode,afvalHuisnummer:waarden.huisnummer,afvalBakken:waarden.bakken});
+      gewijzigd.current=false;zetMelding("Op deze Mac bewaard voor HVC; accountopslag tijdelijk niet bereikbaar.");return true;
+    };
     try {
       const zend = () => fetch("/api/afvalkalender/instellingen", {
         method: "PUT",
@@ -1634,9 +1636,11 @@ function AfvalkalenderSectie() {
       if (response.status === 503) response = await zend();
       const data = (await response.json().catch(() => null)) as (AfvalInstellingen & { error?: string }) | null;
       if (!response.ok || !data) {
+        if(response.status>=500&&lokaleKeuze())return;
         zetMelding(typeof data?.error === "string" ? data.error : "Opslaan van de afvalkalender-instellingen is mislukt.");
         return;
       }
+      if(desktop&&account?.email)bewaarHvcLokaal(account.email,data);
       updateSettings({
         afvalUrl: data.url,
         afvalPostcode: data.postcode,
@@ -1655,7 +1659,7 @@ function AfvalkalenderSectie() {
         zetMelding("Geen adres gevonden voor deze postcode en dit huisnummer.");
       } else zetMelding("Opgeslagen.");
     } catch (error) {
-      zetMelding(error instanceof Error ? error.message : "De afvalkalender kon niet worden gecontroleerd.");
+      if(!lokaleKeuze())zetMelding(error instanceof Error ? error.message : "De afvalkalender kon niet worden gecontroleerd.");
     } finally {
       zetBezig(false);
     }

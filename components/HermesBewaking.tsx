@@ -3,7 +3,8 @@ import {useEffect,useRef,useState} from "react";
 import {useApp} from "./AppProvider";
 import {useInbox} from "./AgentInbox";
 import {annuleerHermesVragen,maakHermesSnapshot,zetHermesBasisSnapshot} from "@/lib/sam-hermes";
-import {AFVAL_STANDAARD_URL,type AfvalAfspraak} from "@/lib/afvalkalender";
+import {haalHvcLokaalAgenda,leesHvcLokaal} from "@/lib/phonic-afval";
+import {AFVAL_BAKKEN,AFVAL_STANDAARD_URL,type AfvalAfspraak} from "@/lib/afvalkalender";
 import {betaaltermijnen,samHerinneringen} from "@/lib/sam-bewaking";
 import {speelSamHerinneringen} from "@/lib/sam-melding";
 import {dashboardDate} from "@/lib/tasks/day";
@@ -19,7 +20,7 @@ function bewaarGemeld(account:string,sleutels:string[]) {
 
 /** Blijft actief op alle Mac-schermen zolang Focus en Hermes aanstaan. */
 export function useHermesBewaking() {
-  const {desktop,settings,account,ready,brief,calendarError}=useApp();
+  const {desktop,settings,account,ready,brief,calendarError,weather}=useApp();
   const inbox=useInbox();
   const aan=desktop&&settings.hermesAan&&ready&&!!account?.email;
   const eigenaar=account?.email;
@@ -37,9 +38,16 @@ export function useHermesBewaking() {
       if(bezig||Date.now()-laatst<6*3600000)return;
       bezig=true;
       try{
-        const params=new URLSearchParams({postcode,huisnummer,url:url||AFVAL_STANDAARD_URL,bakken:bakken.join(",")});
-        const r=await fetch("/api/afvalkalender/agenda?"+params,{cache:"no-store",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(60000)])});
-        const data=r.ok?await r.json():null;
+        const hvc=leesHvcLokaal(eigenaar);
+        let data:{afspraken:AfvalAfspraak[];error?:string}|null=null;
+        if(hvc){
+          const rows=await haalHvcLokaalAgenda(hvc,dashboardDate(new Date()),fetch,controller.signal);
+          data={afspraken:rows.flatMap(r=>{const b=AFVAL_BAKKEN.find(b=>b.id===r.bakId);return b?[{...r,bak:b.bak,label:b.label,kleur:b.kleur}]:[];})};
+        }else{
+          const params=new URLSearchParams({postcode,huisnummer,url:url||AFVAL_STANDAARD_URL,bakken:bakken.join(",")});
+          const r=await fetch("/api/afvalkalender/agenda?"+params,{cache:"no-store",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(60000)])});
+          data=r.ok?await r.json():null;
+        }
         if(!controller.signal.aborted&&Array.isArray(data?.afspraken)&&!data.error){
           laatst=Date.now();zetAfval({account:eigenaar,config,opgehaald:laatst,afspraken:data.afspraken});
         }
@@ -61,10 +69,10 @@ export function useHermesBewaking() {
   useEffect(()=>{
     if(!aan||!eigenaar){zetHermesBasisSnapshot(undefined,undefined);return;}
     const snapshot=maakHermesSnapshot(dashboardDate(new Date(klok)),inbox.items,brief.events,[],{morgen:brief.tomorrowEvents,
-      mail:!inbox.loading&&!inbox.error,agenda:!calendarError,taken:false,afval:afvalActueel});
+      mail:!inbox.loading&&!inbox.error,agenda:!calendarError,taken:false,afval:afvalActueel,weather});
     zetHermesBasisSnapshot(eigenaar,snapshot);
     return()=>zetHermesBasisSnapshot(undefined,undefined);
-  },[aan,eigenaar,klok,inbox.items,inbox.loading,inbox.error,brief,calendarError,afvalActueel]);
+  },[aan,eigenaar,klok,inbox.items,inbox.loading,inbox.error,brief,calendarError,afvalActueel,weather]);
 
   const openstaand=useRef(new Set<string>());
   const laatstGeprobeerd=useRef(new Map<string,number>());

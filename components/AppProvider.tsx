@@ -26,6 +26,7 @@ import {
   saveSettings,
   verwijderLokaleAfvalInstellingen,
 } from "@/lib/settings";
+import { leesHvcLokaal,bewaarHvcLokaal } from "@/lib/phonic-afval";
 import { afvalInstellingenAangepast, type AfvalInstellingen } from "@/lib/afvalkalender";
 import { toFahrenheit } from "@/lib/weather";
 import { haalHandtekening } from "@/lib/handtekening";
@@ -211,10 +212,14 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
     setSettingsReady(true);
   }, [desktop]);
 
-  // De afvalkalender-instellingen horen bij het account en staan niet lokaal.
+  // Accountgebonden HVC-cache op de Mac als de accountopslag tijdelijk onbereikbaar is.
   useEffect(() => {
     let ignore = false;
     void (async () => {
+      const email=account?.email??"";
+      if(!email)return;
+      const cache=desktop?leesHvcLokaal(email):null;
+      setSettings(current=>({...current,afvalUrl:cache?.url??defaultSettings.afvalUrl,afvalPostcode:cache?.postcode??"",afvalHuisnummer:cache?.huisnummer??"",afvalBakken:cache?.bakken??defaultSettings.afvalBakken}));
       try {
         let response = await fetch("/api/afvalkalender/instellingen", { cache: "no-store" });
         if (!response.ok) return;
@@ -235,6 +240,8 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
           data = (await response.json()) as AfvalInstellingen & { bijgewerkt: string | null };
           if (ignore) return;
         }
+        if(!data.bijgewerkt&&cache?.postcode&&cache?.huisnummer)return;
+        if(desktop)bewaarHvcLokaal(email,data);
         setSettings((current) => ({
           ...current,
           afvalUrl: data.url,
@@ -253,7 +260,7 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
     return () => {
       ignore = true;
     };
-  }, []);
+  }, [account?.email,desktop]);
 
   useEffect(() => {
     if (!desktop) return;
@@ -421,13 +428,14 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
       }
 
       try {
-        const response = await fetch(`/api/weather?${params.toString()}`);
+        const response = await fetch(`${desktop ? "/native/weer" : "/api/weather"}?${params.toString()}`, {cache:"no-store"});
         if (!response.ok) throw new Error("unavailable");
         const data = (await response.json()) as {
           celsius: number;
           condition: string;
           city: string | null;
           source: WeatherNow["source"];
+          forecast?: WeatherNow["forecast"];
         };
         if (ignore) return;
         const unit = settings.units === "f" ? "F" : "C";
@@ -438,6 +446,8 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
           condition: data.condition,
           city: data.city,
           source: data.source,
+          forecast: data.forecast,
+          opgehaald: Date.now(),
         });
       } catch {
         if (!ignore) {
@@ -447,7 +457,8 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
       }
     }
 
-    if (ready) void loadWeather();
+    if (!ready) return;
+    void loadWeather();
     // Elk kwartier verversen; de geolocatie-cache staat ook op 15 minuten.
     const timer = window.setInterval(() => {
       void loadWeather();
@@ -456,7 +467,7 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
       ignore = true;
       window.clearInterval(timer);
     };
-  }, [ready, settings.locationMode, settings.city, settings.units]);
+  }, [ready, desktop, settings.locationMode, settings.city, settings.units]);
 
   useEffect(() => {
     if (!ready) return;

@@ -5,7 +5,7 @@ registerHooks({resolve(s,c,next){if((c.parentURL??"").startsWith(root)&&!(c.pare
 const store=new Map();globalThis.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v))};
 globalThis.window={addEventListener(){},removeEventListener(){},setTimeout,clearTimeout};globalThis.document={documentElement:{hasAttribute:k=>k==="data-gskin-desktop"}};
 const {volgendeActieBriefje,actieBriefjeSleutel,leesActieBriefje,geldigeActieSpraak,herstelSamBriefjeRol}=await import("../lib/sam-actiebriefing.ts");
-const {prefetchSam,annuleerSamPrefetch}=await import("../lib/sam-prefetch.ts");const {speelSam}=await import("../lib/sam-stem.ts");
+const {speelSam,veiligeMeldingsFeiten,zetSamAccount}=await import("../lib/sam-stem.ts");
 const {zetHermesSnapshot,vraagHermes}=await import("../lib/sam-hermes.ts");
 const item={conversationId:"mail-1",sourceMessageId:"oud",counterpartyMessageId:"nieuw",receivedAt:"2026-12-24T11:00:00Z",from:"Noor",subject:"Vraagje",classification:"reply_needed",nextAction:"Beantwoord een vraag",priorityReason:"Noor wacht op antwoord",draftReply:"Fictief concept"};
 const oud={...item,conversationId:"mail-2",counterpartyMessageId:"oud-2",receivedAt:"2026-12-23T11:00:00Z"};
@@ -25,11 +25,18 @@ for(const proef of ["Hoi Daniel, ik heb een vraag van Noor voor je klaargelegd. 
 
 store.set("brief-settings",JSON.stringify({hermesAan:true}));zetHermesSnapshot("test@example.invalid",{dag:"2026-12-24",mail:[],agenda:[{titel:"Agenda niet van toepassing"}],taken:[]});
 const routes=[];const antwoord=await vraagHermes("reactie",{gebeurtenis:"nieuw actiebriefje",gevraagd:true,feiten},undefined,async (u,o)=>{routes.push(u);if(u==="/api/persoonlijke-instructies")return Response.json({werkafspraken:"Volledig fictief document"});const b=JSON.parse(o.body);assert.equal(b.werkafspraken,"Volledig fictief document");assert.equal(b.snapshot,null);assert(b.invoer.feiten.mailtekst.includes("blauwe map"));return Response.json({waarde:{tekst}});});assert.deepEqual(routes,["/api/persoonlijke-instructies","/native/hermes/vraag"]);assert.equal(antwoord.waarde.tekst,tekst);
-// Fake WAV-container header only, no audio samples or real audio playback.
-const buffer=new Uint8Array(44);buffer.set(new TextEncoder().encode("RIFF"));
-let resolveSpraak;let spraakCalls=0,afspeelCalls=0;
-globalThis.fetch=async (u,o)=>{if(u==="/native/sam/spraak"){spraakCalls++;const b=JSON.parse(o.body);assert.equal(b.prioriteit,"prefetch");return await new Promise(resolve=>{resolveSpraak=()=>resolve(new Response(buffer,{headers:{"x-gskin-engine":"v3"}}));});}if(u.startsWith("/native/sam/afspelen")){afspeelCalls++;assert.equal(o.body.byteLength,44);return Response.json({status:"spreekt"});}if(u==="/native/sam/afspeelstatus")return Response.json({status:"klaar"});if(u==="/native/sam/stop")return new Response(null,{status:204});throw Error(u);};
-let klaar=false;const p=prefetchSam(tekst,"briefing").then(a=>{klaar=!!a;return a;});await Promise.resolve();assert.equal(klaar,false);assert.equal(afspeelCalls,0);resolveSpraak();const audio=await p;assert(klaar&&audio);assert.equal(spraakCalls,1);
-await new Promise((resolve,reject)=>{speelSam(tekst,audio.stem,(s,err)=>{if(s==="klaar")resolve();if(s==="fout")reject(Error(err));},false,false,audio)});assert.equal(spraakCalls,1,"Afspelen gebruikt de voorbereide bytes en genereert niets opnieuw");assert.equal(afspeelCalls,1);
-const p2=prefetchSam("Een nog niet klaarstaande boodschap.","briefing");await Promise.resolve();annuleerSamPrefetch("briefing");assert.equal(await p2,null);resolveSpraak();
-console.log("Actiebriefje voorrang, exacte mailbron, geïsoleerde Hermes-vraag, audio-klaar-gate, één generatie en annulering: OK");
+// Fictional WAV-container only; no actual paid request or local audio.
+const account="test@example.invalid",buffer=new Uint8Array(44);buffer.set(new TextEncoder().encode("RIFF"));
+store.set("gskin-phonic-config-v1:"+account,JSON.stringify({enabled:true,delen:true,voice:"sabrina",limitMinutes:400,resetDay:1}));
+zetSamAccount(account);
+assert.equal(veiligeMeldingsFeiten("Test noor@example.invalid https://example.invalid"),"Test [afgeschermd] [afgeschermd]");
+let spraakCalls=0,afspeelCalls=0,laatste;
+globalThis.fetch=async (u,o)=>{if(u==="/native/phonic/melding"){spraakCalls++;const b=JSON.parse(o.body);assert.equal(b.voice,"sabrina");assert.equal(b.feiten,tekst);assert.equal(b.memory,false);assert.equal(b.exact,false);return Response.json({audio:Buffer.from(buffer).toString("base64"),tekst:"Fictieve spontane reactie.",voice:"sabrina"});}if(u.startsWith("/native/sam/afspelen")){afspeelCalls++;assert.equal(o.body.byteLength,44);return Response.json({status:"spreekt"});}if(u==="/native/sam/afspeelstatus")return Response.json({status:"klaar"});if(u==="/native/sam/stop"||u==="/native/phonic/cancel-melding")return new Response(null,{status:204});throw Error(u);};
+assert.equal(spraakCalls,0,"Voorbereide feiten gebruiken geen betaalde API");
+await new Promise((resolve,reject)=>{speelSam(tekst,account,(s,err,audio)=>{if(s==="spreekt")laatste=audio;if(s==="klaar")resolve();if(s==="fout")reject(Error(err));});});
+assert.equal(spraakCalls,1);assert.equal(afspeelCalls,1);assert(laatste);
+await new Promise((resolve,reject)=>{speelSam(tekst,account,(s,err)=>{if(s==="klaar")resolve();if(s==="fout")reject(Error(err));},{herhaal:laatste});});
+assert.equal(spraakCalls,1,"Herhaling gebruikt exact dezelfde audio zonder nieuwe generatie");assert.equal(afspeelCalls,2);
+await new Promise((resolve,reject)=>{speelSam(tekst,account,(s,err)=>{if(s==="klaar")resolve();if(s==="fout")reject(Error(err));});});
+assert.equal(spraakCalls,2,"Een nieuwe echte melding wordt opnieuw geïmproviseerd");
+console.log("Actiebriefje voorrang, bronfeiten, één Phonic-generatie bij afspelen, herhaling zonder extra verbruik: OK");

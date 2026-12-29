@@ -21,7 +21,7 @@ export function betaaltermijnen(items: MailAssessment[], nu: Date): Betaaltermij
       status:(f.paymentStatus==="open_per_sender"&&!item.payment ? "open_per_sender" : "unknown") as Betaaltermijn["status"]}];
   });
 }
-export type SamHerinnering = { sleutel:string; soort:"afval"|"factuur"; naam:string; datum:string; status?:Betaaltermijn["status"]; fase:string; tekst:string };
+export type SamHerinnering = { sleutel:string; soort:"afval"|"factuur"|"reis"; naam:string; datum:string; status?:Betaaltermijn["status"]; fase:string; tekst:string };
 export function samHerinneringen(afval: AfvalAfspraak[], facturen: Betaaltermijn[], nu:Date): SamHerinnering[] {
   const vandaag=dagNL(nu), morgen=shiftDag(vandaag,1), uur=uurNL(nu);
   const uit:SamHerinnering[]=[];

@@ -32,13 +32,13 @@ export async function phonicPost<T=any>(pad:string,body:unknown,signaal?:AbortSi
 export async function phonicStatus(account:string,resetDay:number,signal?:AbortSignal){
   const r=await fetch("/native/phonic/status?"+new URLSearchParams({account,reset_day:String(resetDay)}),{cache:"no-store",signal:signal??AbortSignal.timeout(8000)});
   if(!r.ok)throw Error("Phonic-status niet beschikbaar.");
-  return r.json() as Promise<{configured:boolean;credential_state?:"ready"|"locked"|"missing";used_seconds:number;state:PhonicState;model:string;price_per_minute_usd:number;starter_credits_usd:number}>;
+  return r.json() as Promise<{configured:boolean;credential_state?:"ready"|"locked"|"missing";used_seconds:number;connected_seconds?:number;estimated_seconds?:number;state:PhonicState;model:string;price_per_minute_usd:number;starter_credits_usd:number}>;
 }
 export async function phonicRemotePost<T=any>(pad:"config"|"pair",body:unknown,signaal?:AbortSignal):Promise<T>{
   const r=await fetch("/native/phonic-remote/"+pad,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),credentials:"same-origin",cache:"no-store",redirect:"error",signal:signaal??AbortSignal.timeout(10000)});
   const d=await r.json().catch(()=>null);if(!r.ok)throw Error(d?.error??"Mobiele koppeling niet bereikbaar.");return d as T;
 }
-export type PhonicState={remote?:boolean;state:"idle"|"armed"|"wake"|"connecting"|"listening"|"thinking"|"speaking"|"error";active:boolean;armed:boolean;message?:string};
+export type PhonicState={screenWaiting?:boolean;remote?:boolean;state:"idle"|"armed"|"wake"|"connecting"|"listening"|"thinking"|"speaking"|"error";active:boolean;armed:boolean;message?:string};
 const initial:PhonicState={state:"idle",active:false,armed:false};
 let state:PhonicState=initial;
 const listeners=new Set<()=>void>();
@@ -53,8 +53,8 @@ export function leesPhonicMeter(){return performance.now()-meter.moment<200?mete
 export function startPhonic(){window.dispatchEvent(new Event(PHONIC_START_EVENT));}
 export function stopPhonic(){window.dispatchEvent(new Event(PHONIC_STOP_EVENT));}
 
-// The documented $0.07/min Starter price. Local upper estimate includes
-// silence, excludes other clients and is not the provider's actual bill.
+// The documented $0.07/min Starter price. Input is estimated billable time,
+// excluding measured discounts; not the provider's actual bill.
 export function budgetPhonic(seconds:number,limitMinutes=400){
   const spent=Math.max(0,Number.isFinite(seconds)?seconds:0)/60*.07;
   return {spent,remaining:Math.max(0,30-spent),limit:limitMinutes*.07,ratio:Math.min(1,spent/30),minutes:Math.max(0,seconds)/60};
@@ -67,8 +67,8 @@ export function phonicResetDatum(resetDay:number,now=new Date()){
   return new Date(Date.UTC(y,m,Math.min(resetDay,days(y,m))));
 }
 
-type Kategorie="agenda"|"taken"|"mail"|"facturen"|"afval";
-const categorieen:Kategorie[]=["agenda","taken","mail","facturen","afval"];
+type Kategorie="agenda"|"taken"|"mail"|"facturen"|"afval"|"weer";
+const categorieen:Kategorie[]=["agenda","taken","mail","facturen","afval","weer"];
 const schoon=(v:unknown)=>typeof v==="string"?v.replace(/https?:\/\/\S+|\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b|\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b/gi,"").trim().slice(0,120):undefined;
 const dagPlus=(dag:string)=>{const d=new Date(dag+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10)};
 const uur=(v:unknown)=>typeof v==="string"&&/^\d{2}:\d{2}/.test(v)?v.slice(0,5):undefined;
@@ -88,6 +88,11 @@ export function phonicBron(snapshot:HermesSnapshot|undefined,parameters:unknown,
   if(snapshot[`${cat}Beschikbaar` as keyof HermesSnapshot]!==true)return {beschikbaar:false,reden:"Deze bron is niet bevestigd beschikbaar."};
   const doel=periode==="morgen"?dagPlus(dag):dag;
   const rows=(snapshot[cat]??[]) as Record<string,unknown>[];
+  if(cat==="weer"){
+    if(periode!=="vandaag")return {beschikbaar:false,reden:"Alleen de verwachting voor vandaag is beschikbaar."};
+    const r=rows[0];if(!r||r.datum!==dag)return {beschikbaar:false,reden:"Geen actuele weersverwachting."};
+    return {beschikbaar:true,bron:"Open-Meteo; lokale actuele weersverwachting",dag,periode:"vandaag",items:[r],overige:0};
+  }
   const items=rows.flatMap<Record<string,unknown>>(r=>{
     if(cat==="agenda"){
       if(r.datum!==doel&&periode!=="open")return [];

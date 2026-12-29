@@ -3,4 +3,7 @@
 <plist version="1.0"><dict>
 <key>NSMicrophoneUsageDescription</key><string>Focus gebruikt de microfoon alleen voor de optionele lokale Hey Sam-herkenning en een gestart Phonic-gesprek.</string>
 <key>NSSpeechRecognitionUsageDescription</key><string>Focus herkent Hey Sam uitsluitend lokaal op je Mac. Zonder lokale herkenning wordt geen online spraakherkenning gebruikt.</string>
+<key>NSScreenCaptureUsageDescription</key><string>Focus leest alleen tijdelijk het venster of scherm dat je zelf kiest, wanneer je Sam vraagt om mee te kijken. Beelden blijven op je Mac.</string>
+<key>NSLocationUsageDescription</key><string>Focus gebruikt je actuele Mac-locatie alleen als je Sam naar je verblijfplaats of reistijd vraagt, of voor vertrekadvies bij komende fysieke afspraken. Afgeronde coördinaten en zo nodig het bestemmingsadres en de aankomsttijd gaan alleen naar Apple Maps. Sam ontvangt alleen de plaatsnaam of reistijd.</string>
+<key>NSLocationWhenInUseUsageDescription</key><string>Focus gebruikt je actuele Mac-locatie alleen als je Sam naar je verblijfplaats of reistijd vraagt, of voor vertrekadvies bij komende fysieke afspraken. Afgeronde coördinaten en zo nodig het bestemmingsadres en de aankomsttijd gaan alleen naar Apple Maps. Sam ontvangt alleen de plaatsnaam of reistijd.</string>
 </dict></plist>

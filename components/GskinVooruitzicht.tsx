@@ -7,11 +7,9 @@ import { Archive, CircleAlert, Info, Euro, Pause, Play, Reply } from "lucide-rea
 import { leesSpreektekst, spreektekstInvoer } from "@/lib/agent/spreektekst";
 import { hermesActief, leesHermesReactie, maakHermesSnapshot, vraagHermes, zetHermesSnapshot } from "@/lib/sam-hermes";
 import { SAM_KARAKTER_GEWIJZIGD, leesSamKarakter } from "@/lib/sam-karakter";
-import { annuleerSamPrefetch, prefetchSam } from "@/lib/sam-prefetch";
 import { actieBriefjeBasis, actieMededeling, geldigeActieSpraak, herstelSamBriefjeRol, leesActieBriefje, volgendeActieBriefje } from "@/lib/sam-actiebriefing";
-import type { VoorbereideSamAudio } from "@/lib/sam-stem";
+import type { VoorbereideSamBoodschap } from "@/lib/sam-stem";
 import { leesSamReactie } from "@/lib/agent/spreektekst";
-import { useVoiceEngine } from "@/lib/voice-engine";
 import { formuleerSamReactie, samMailFeiten, type SamContext } from "@/lib/sam-reactie";
 import { annuleerAllesAfgehandeldMelding, speelAllesAfgehandeldMelding } from "@/lib/sam-melding";
 import { GskinBriefingSpraak, leesGehoordeMededelingen } from "./GskinBriefingSpraak";
@@ -430,10 +428,7 @@ function BriefBubble({ punten, dashboard, klok, account, acties, bevestigd }: {
   const dagscope=JSON.stringify([dashboard.dag,dashboard.vandaag.map(e=>e.sleutel),briefingActies.map(a=>[a.sleutel,a.titel])]);
   const berichtSleutel = bevestigd && getoond.length ? JSON.stringify([account, dashboard.dag, getoond.flatMap(m => m.sleutels)]) : undefined;
   const invoer = spreektekstInvoer(getoond, karakter);
-  // Alleen de spraakvoorbereiding hangt van de stemkeuze af. De hieronder
-  // gegenereerde briefingtekst gebruikt `engine` (de tekstengine) en blijft
-  // bij een stemwissel dus hetzelfde; die wordt niet opnieuw beoordeeld.
-  const voiceEngine = useVoiceEngine();
+  // Bereid uitsluitend de feiten voor; spraak wordt pas bij de klik gemaakt.
   const engine = desktop ? "ollama" : settings.lokaleEngine;
   const hermes = desktop && settings.hermesAan;
   const inhoudSleutel = JSON.stringify([dashboard.dag, getoond.map(m => m.sleutels), invoer]);
@@ -441,18 +436,18 @@ function BriefBubble({ punten, dashboard, klok, account, acties, bevestigd }: {
   const cache = useRef(new Map<string, string>());
   const [geschreven, zetGeschreven] = useState<{ sleutel: string; tekst: string }>();
   const [voorleestekst, zetVoorleestekst] = useState<{ sleutel: string; tekst: string } | null>(null);
-  const voorbereidingsSleutel=JSON.stringify([schrijfSleutel,voiceEngine]);
-  const [voorbereid,zetVoorbereid]=useState<{sleutel:string;audio:VoorbereideSamAudio} | null>(null);
-  const voorbereiding=useRef<{sleutel:string;belofte:Promise<VoorbereideSamAudio|null>;afgerond:boolean;opnieuw:()=>Promise<VoorbereideSamAudio|null>}|null>(null);
+  const voorbereidingsSleutel=schrijfSleutel;
+  const [voorbereid,zetVoorbereid]=useState<{sleutel:string;audio:VoorbereideSamBoodschap} | null>(null);
+  const voorbereiding=useRef<{sleutel:string;belofte:Promise<VoorbereideSamBoodschap|null>;afgerond:boolean;opnieuw:()=>Promise<VoorbereideSamBoodschap|null>}|null>(null);
   const [stilVoorbereid,zetStilVoorbereid]=useState("");
   const klaarAudio=desktop&&bevestigd&&voorbereid?.sleutel===voorbereidingsSleutel?voorbereid.audio:undefined;
   const nieuw = desktop ? klaarAudio?.tekst??"" : settings.skin === "gskin2" && voorleestekst?.sleutel === inhoudSleutel ? voorleestekst.tekst
     : geschreven?.sleutel === schrijfSleutel ? geschreven.tekst : terugval;
   useEffect(()=>{
-    if(!desktop||settings.skin!=="gskin2"||!bevestigd||!invoer){voorbereiding.current=null;annuleerSamPrefetch("briefing");return;}
+    if(!desktop||settings.skin!=="gskin2"||!bevestigd||!invoer){voorbereiding.current=null;return;}
     const controller=new AbortController();let timer:number|undefined;
     const wacht=(ms:number)=>new Promise<void>(resolve=>{timer=window.setTimeout(resolve,ms);controller.signal.addEventListener("abort",()=>{clearTimeout(timer);resolve();},{once:true});});
-    const maak=async():Promise<VoorbereideSamAudio|null>=>{
+    const maak=async():Promise<VoorbereideSamBoodschap|null>=>{
       // Bij een tijdelijke model-/spraakfout niet door een agenda of onvoorbereide terugval vervangen.
       for(let poging=0;poging<3&&!controller.signal.aborted;poging++) {
         if(poging)await wacht(15000);
@@ -461,12 +456,12 @@ function BriefBubble({ punten, dashboard, klok, account, acties, bevestigd }: {
         if(tekst===undefined){
           if(nieuwBriefje){
             const feiten=await leesActieBriefje(nieuwBriefje,controller.signal);
-            const gebeurtenis={gebeurtenis:"nieuw actiebriefje",gevraagd:true,feiten};
+            const gebeurtenis={gebeurtenis:"nieuw actiebriefje",gevraagd:true,vorm:"spraakfeiten",feiten};
             const antwoord=hermes?await vraagHermes("reactie",gebeurtenis,controller.signal):await vraagLokaalMetStatus(engine,JSON.stringify({samReactie:gebeurtenis,karakter}),fetch,controller.signal);
             const uit=herstelSamBriefjeRol(hermes?leesHermesReactie(antwoord.waarde):leesSamReactie(antwoord.waarde),feiten);
             if(geldigeActieSpraak(uit,feiten))tekst=uit;
           }else{
-            const antwoord=hermes?await vraagHermes("reactie",{gebeurtenis:"actueel dashboard",gevraagd:false,feiten:{mededelingen:JSON.parse(invoer).spreekbriefing}},controller.signal):await vraagLokaalMetStatus(engine,invoer,fetch,controller.signal);
+            const antwoord=hermes?await vraagHermes("reactie",{gebeurtenis:"actueel dashboard",gevraagd:false,vorm:"spraakfeiten",feiten:{mededelingen:JSON.parse(invoer).spreekbriefing}},controller.signal):await vraagLokaalMetStatus(engine,invoer,fetch,controller.signal);
             const uit=hermes?leesHermesReactie(antwoord.waarde):leesSpreektekst(antwoord.waarde,invoer);
             if(uit!==null)tekst=uit;
           }
@@ -475,13 +470,13 @@ function BriefBubble({ punten, dashboard, klok, account, acties, bevestigd }: {
         }
         if(tekst===undefined)continue;
         if(!tekst.trim())return null;
-        const audio=await prefetchSam(tekst,"briefing");
-        if(controller.signal.aborted)return null;
-        if(audio){zetVoorbereid({sleutel:voorbereidingsSleutel,audio});return audio;}
+        // Hermes has decided what matters. No paid Phonic request until the
+        // user clicks the line; Phonic improvises then using these facts.
+        const boodschap={tekst};zetVoorbereid({sleutel:voorbereidingsSleutel,audio:boodschap});return boodschap;
       }
       return null;
     };
-    const taak={sleutel:voorbereidingsSleutel,belofte:Promise.resolve(null) as Promise<VoorbereideSamAudio|null>,afgerond:false,opnieuw:()=>{
+    const taak={sleutel:voorbereidingsSleutel,belofte:Promise.resolve(null) as Promise<VoorbereideSamBoodschap|null>,afgerond:false,opnieuw:()=>{
       taak.afgerond=false;
       taak.belofte=maak().catch(()=>null).then(audio=>{
         taak.afgerond=true;
@@ -491,7 +486,7 @@ function BriefBubble({ punten, dashboard, klok, account, acties, bevestigd }: {
       return taak.belofte;
     }};
     voorbereiding.current=taak;void taak.opnieuw();
-    return()=>{controller.abort();clearTimeout(timer);annuleerSamPrefetch("briefing");};
+    return()=>{controller.abort();clearTimeout(timer);};
   },[desktop,settings.skin,bevestigd,voorbereidingsSleutel]);
   useEffect(() => {
     if (desktop || !invoer) return;
@@ -540,7 +535,7 @@ function BriefBubble({ punten, dashboard, klok, account, acties, bevestigd }: {
   const stemming = getoond.some(m => m.stemming === "alertheid") ? "alertheid"
     : getoond.some(m => m.stemming === "aandacht") ? "aandacht" : "rust";
   return <>
-    {settings.skin === "gskin2" && <GskinBriefingSpraak tekst={nieuw} stemming={stemming} desktop={desktop} replayScope={JSON.stringify([account,engine,hermes,voiceEngine,afsprakenVersie,dagscope])}
+    {settings.skin === "gskin2" && <GskinBriefingSpraak account={account} tekst={nieuw} stemming={stemming} desktop={desktop} replayScope={JSON.stringify([account,engine,hermes,afsprakenVersie,dagscope])}
       berichtSleutel={berichtSleutel ?? JSON.stringify([account, dashboard.dag, getoond.flatMap(m => m.sleutels)])}
       voorbereideAudio={klaarAudio} actieVoorrang={!!nieuwBriefje}
       wachtOpBoodschap={desktop&&bevestigd&&!!invoer&&!klaarAudio&&stilVoorbereid!==voorbereidingsSleutel?()=>{
@@ -601,7 +596,7 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
   klok: number;
   onHeeftActies?: (heeft: boolean) => void;
 }) {
-  const { account, settings } = useApp();
+  const { account, settings, desktop } = useApp();
   const { ongelezenIds } = useInbox();
   const documentvel = useGskinDocumentvel();
   const acties = useMemo(() => {
@@ -711,11 +706,13 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
     }
   }, [heeftActies, bevestigdLeeg, items, ongelezenIds]);
   return <>
+    {/* The desktop header animation must remain mounted even if Supabase or
+        inbox data is unavailable. The briefing still rejects unconfirmed data. */}
+    {account?.email && (desktop || !(loading && !plan && !leegBekend) && !error) && <BriefBubble key={account.email} account={account.email} dashboard={dashboard} punten={punten} klok={klok} acties={acties} bevestigd={!loading && !error && !verouderd} />}
     {loading && !plan && !leegBekend ? <p role="status">Vooruitblik laden…</p> : error ? (
       <p role="status">De inbox is niet beschikbaar. Daardoor kan Gskin geen actuele vooruitblik tonen.</p>
     ) : <>
       {verouderd && <p role="status" className="gskin2-melding">De laatste mailgegevens zijn mogelijk verouderd.</p>}
-      {account?.email && <BriefBubble key={account.email} account={account.email} dashboard={dashboard} punten={punten} klok={klok} acties={acties} bevestigd={!loading && !error && !verouderd} />}
       <AnimatePresence mode="wait">
         {heeftActies ? <motion.div key="postits" initial={false} animate={{ opacity: 1 }}
           exit={{ opacity: 0, transition: { duration: reduced ? 0 : .18 } }}>

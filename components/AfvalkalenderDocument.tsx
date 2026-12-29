@@ -2,15 +2,17 @@
 
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import {
-  AFVAL_STANDAARD_URL,
+  AFVAL_BAKKEN,AFVAL_STANDAARD_URL,
   afvalDagLabel,
   afvalMaandTitel,
   type AfvalAfspraak,
 } from "@/lib/afvalkalender";
+import {haalHvcLokaalAgenda,leesHvcLokaal} from "@/lib/phonic-afval";
+import {dashboardDate} from "@/lib/tasks/day";
 import { useApp } from "./AppProvider";
 
 export function AfvalkalenderDocument({ url }: { url?: string }) {
-  const { settings } = useApp();
+  const { settings,desktop,account } = useApp();
   const afvalUrl = url?.trim() || (settings.afvalUrl ?? "").trim() || AFVAL_STANDAARD_URL;
   const postcode = (settings.afvalPostcode ?? "").trim();
   const huisnummer = (settings.afvalHuisnummer ?? "").trim();
@@ -49,11 +51,10 @@ export function AfvalkalenderDocument({ url }: { url?: string }) {
         huisnummer,
         bakken: bakkenSleutel,
       });
-      fetch("/api/afvalkalender/agenda?" + params, { signal: controller.signal, cache: "no-store" })
-        .then(async (response) => {
-          if (!response.ok) throw new Error("Agenda mislukt.");
-          return response.json();
-        })
+      const hvc=desktop?leesHvcLokaal(account?.email??""):null;
+      const dag=dashboardDate(new Date()); const eind=new Date(dag+"T12:00:00Z");eind.setUTCFullYear(eind.getUTCFullYear()+1);
+      const aanvraag=hvc?haalHvcLokaalAgenda(hvc,dag,fetch,controller.signal).then(rows=>({adres:"",afspraken:rows.filter(r=>r.datum<=eind.toISOString().slice(0,10)).flatMap(r=>{const b=AFVAL_BAKKEN.find(b=>b.id===r.bakId);return b?[{...r,bak:b.bak,label:b.label,kleur:b.kleur}]:[];})})):fetch("/api/afvalkalender/agenda?" + params, { signal: controller.signal, cache: "no-store" }).then(async response=>{if(!response.ok)throw Error("Agenda mislukt.");return response.json();});
+      aanvraag
         .then((data) => {
           if (controller.signal.aborted) return;
           zetAfspraken(Array.isArray(data?.afspraken) ? data.afspraken : []);
@@ -75,7 +76,7 @@ export function AfvalkalenderDocument({ url }: { url?: string }) {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [afvalUrl, postcode, huisnummer, bakkenSleutel, poging]);
+  }, [afvalUrl, postcode, huisnummer, bakkenSleutel, poging,desktop,account?.email]);
 
   const maanden = useMemo(() => {
     const lijst: { sleutel: string; titel: string; items: AfvalAfspraak[] }[] = [];

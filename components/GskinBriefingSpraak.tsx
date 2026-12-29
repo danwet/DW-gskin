@@ -2,9 +2,9 @@
 
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { herhaalBinnenVenster, lijnStatus, maakLijnbeweging, type Stemming } from "@/lib/briefing-lijnen";
-import { abonneerSamAudio, isSamAudioSpelend, isSamSpraakBezig, leesSamAudioMeter, leesSamStem, speelSam, type VoorbereideSamAudio } from "@/lib/sam-stem";
-import { usePhonicState, isPhonicActief, leesPhonicMeter, stopPhonic } from "@/lib/phonic-live";
+import { herhaalBinnenVenster, lijnKlikActie, liveLijnStatus, maakLijnbeweging, type Stemming } from "@/lib/briefing-lijnen";
+import { abonneerSamAudio, isSamAudioSpelend, isSamSpraakBezig, leesSamAudioMeter, speelSam, type VoorbereideSamAudio, type VoorbereideSamBoodschap } from "@/lib/sam-stem";
+import { usePhonicState, isPhonicActief, leesPhonicMeter, leesPhonicConfig, PHONIC_CONFIG_EVENT, startPhonic, stopPhonic } from "@/lib/phonic-live";
 import { onthoudSamReactie, type SamContext } from "@/lib/sam-reactie";
 
 export const BriefingLijnenPlek = createContext<HTMLElement | null>(null);
@@ -36,9 +36,13 @@ export function leesGehoordeMededelingen(account:string):string[] {
   return [...uit].slice(-250);
 }
 const serverStil = () => false;
+const abonneerPhonicConfig = (update:()=>void) => {
+  window.addEventListener(PHONIC_CONFIG_EVENT,update);
+  return ()=>window.removeEventListener(PHONIC_CONFIG_EVENT,update);
+};
 
-export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, onGehoord, legeTekst, berichtSleutel, replayScope, voorbereideAudio, wachtOpBoodschap, actieVoorrang }: {
-  tekst: string; stemming: Stemming; desktop: boolean; onLezen: (tekst: string | null) => void; onGehoord?: () => void; legeTekst?: (signaal: AbortSignal) => Promise<{ tekst: string; context: SamContext; herhaalbaar?: boolean }>; berichtSleutel?: string; replayScope?: string; voorbereideAudio?:VoorbereideSamAudio; wachtOpBoodschap?:()=>Promise<VoorbereideSamAudio|null>; actieVoorrang?:boolean;
+export function GskinBriefingSpraak({ account, tekst, stemming, desktop, onLezen, onGehoord, legeTekst, berichtSleutel, replayScope, voorbereideAudio, wachtOpBoodschap, actieVoorrang }: {
+  account: string; tekst: string; stemming: Stemming; desktop: boolean; onLezen: (tekst: string | null) => void; onGehoord?: () => void; legeTekst?: (signaal: AbortSignal) => Promise<{ tekst: string; context: SamContext; herhaalbaar?: boolean }>; berichtSleutel?: string; replayScope?: string; voorbereideAudio?:VoorbereideSamBoodschap; wachtOpBoodschap?:()=>Promise<VoorbereideSamBoodschap|null>; actieVoorrang?:boolean;
 }) {
   const plek = useContext(BriefingLijnenPlek);
   const [status, zetStatus] = useState<"rust" | "wacht" | "spreekt">("rust");
@@ -50,7 +54,8 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, onGehoo
   const bericht = berichtSleutel ?? (tekst.trim() ? tekst : "");
   const beschikbaar = !!tekst.trim() && (!desktop||!!voorbereideAudio) && !leesGehoordeBerichten().has(bericht);
   const live = usePhonicState();
-  const visueel = live.active ? (live.state === "speaking" ? "spreekt" : live.state === "listening" ? "gereed" : "denkt") : lijnStatus(desktop && beschikbaar, desktop && speeltAudio, desktop && status === "wacht");
+  const phonicAan = useSyncExternalStore(abonneerPhonicConfig,()=>desktop && !!account && leesPhonicConfig(account).enabled,serverStil);
+  const visueel = !live.active&&live.screenWaiting ? "denkt" : liveLijnStatus(live, desktop && beschikbaar, desktop && speeltAudio, desktop && status === "wacht");
   const svg = useRef<SVGSVGElement>(null);
   const beweging = useRef<Awaited<ReturnType<typeof maakLijnbeweging>> | null>(null);
   const sessie = useRef<{ stop: () => void; gestart?: boolean } | null>(null);
@@ -73,8 +78,8 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, onGehoo
   }, [plek]);
 
   useEffect(() => {
-    beweging.current?.beweeg(visueel, stemming);
-  }, [visueel, stemming, geladen]);
+    beweging.current?.beweeg(visueel, stemming, live.active);
+  }, [visueel, stemming, geladen, live.active]);
 
   useEffect(() => {
     const stop = () => {
@@ -90,7 +95,6 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, onGehoo
   const actief = status !== "rust";
   const bediening = async () => {
     if (!desktop) return;
-    if (isPhonicActief()) { stopPhonic(); return; }
     if (sessie.current) {
       const vorige = sessie.current;
       sessie.current = null;
@@ -101,9 +105,18 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, onGehoo
       zetStatus("rust");
       return;
     }
+    if (isPhonicActief() || live.screenWaiting) { stopPhonic(); return; }
     if (isSamSpraakBezig()) return;
     const vorig=laatsteSpraak.current;
     const herhaal=vorig&&herhaalBinnenVenster(vorig.moment)&&(!actieVoorrang||vorig.bericht===bericht)?vorig:null;
+    // Hergebruik exact het start-event van de voormalige Hey Sam-knop.
+    // Nog niet klaargemaakte briefings starten géén lokale wachtroutine als Phonic aanstaat.
+    if (lijnKlikActie(!!account && leesPhonicConfig(account).enabled,beschikbaar,!!herhaal)==="live") {
+      zetSpraakFout(false);
+      zetMelding("");
+      startPhonic();
+      return;
+    }
     const teHoren=herhaal ? (herhaal.gehoord?null:herhaal.bericht) : beschikbaar||wachtOpBoodschap ? bericht : null;
     if (beschikbaar && (!herhaal||herhaal.bericht===bericht)) onLezen(herhaal?.tekst??tekst);
     zetMelding("Sam denkt.");
@@ -115,8 +128,9 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, onGehoo
     sessie.current = poging;
     const wachtendeAudio=!beschikbaar&&!herhaal&&wachtOpBoodschap?await wachtOpBoodschap().catch(()=>null):undefined;
     const reactie = beschikbaar||herhaal||wachtOpBoodschap ? undefined : await legeTekst?.(controller.signal).catch(() => undefined);
-    const audio=herhaal?.audio??(beschikbaar?voorbereideAudio:wachtendeAudio??undefined);
-    const gesprokenTekst = herhaal?.tekst ?? audio?.tekst ?? (beschikbaar ? tekst : reactie?.tekst);
+    const audio=herhaal?.audio;
+    const boodschap=beschikbaar?voorbereideAudio:wachtendeAudio??undefined;
+    const gesprokenTekst = herhaal?.tekst ?? boodschap?.tekst ?? (beschikbaar ? tekst : reactie?.tekst);
     if (sessie.current !== poging || controller.signal.aborted) return;
     if (!gesprokenTekst?.trim()) { sessie.current = null; zetStatus("rust"); onLezen(null); zetMelding(""); return; }
     while (isSamSpraakBezig() && !controller.signal.aborted && sessie.current === poging) await new Promise(resolve => window.setTimeout(resolve, 120));
@@ -124,13 +138,14 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, onGehoo
     const herhaalbaar=reactie?.herhaalbaar!==false;
     if(!herhaalbaar)laatsteSpraak.current=null;
     const teOnthouden=herhaal??{tekst:gesprokenTekst,moment:Date.now(),bericht:teHoren,gehoord:false,onGehoord,context:reactie?.context,audio};
-    stop = speelSam(gesprokenTekst, audio?.stem??leesSamStem().actief, (gebeurtenis, uitleg) => {
+    stop = speelSam(gesprokenTekst, account, (gebeurtenis, uitleg, ontvangenAudio) => {
       if (sessie.current !== poging) return;
       if (gebeurtenis === "spreekt") {
         poging.gestart=true;
         teOnthouden.moment=Date.now();
+        if(ontvangenAudio)teOnthouden.audio=ontvangenAudio;
         if(herhaalbaar)laatsteSpraak.current=teOnthouden;
-        if(herhaalbaar&&!herhaal)onthoudSamReactie(gesprokenTekst, reactie?.context);
+        if(herhaalbaar&&!herhaal&&ontvangenAudio?.uitgesproken)onthoudSamReactie(ontvangenAudio.uitgesproken, reactie?.context);
         zetStatus("spreekt");
         zetMelding("Sam spreekt.");
         return;
@@ -154,7 +169,7 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, onGehoo
       onLezen(null);
       zetSpraakFout(gebeurtenis === "fout");
       zetMelding(gebeurtenis === "fout" ? uitleg ?? "Sam kon geen spraak genereren." : "");
-    },false,false,audio);
+    },{herhaal:audio});
   };
 
   if (!plek) return null;
@@ -162,10 +177,10 @@ export function GskinBriefingSpraak({ tekst, stemming, desktop, onLezen, onGehoo
     {!geladen && <img src="/atelier-lijnen-rust.svg" alt="" />}
     <svg ref={svg} viewBox="0 0 900 180" preserveAspectRatio="none" fill="none" />
   </div>, plek);
-  const label = live.active ? "Stop live gesprek met Sam" : actief ? "Stop met voorlezen" : speeltAudio ? "Sam spreekt" : beschikbaar ? "Sam heeft een boodschap voor je. Klik om te luisteren." : wachtOpBoodschap?"Sam bereidt een boodschap voor":"Vraag Sam wat je aandacht verdient";
+  const label = live.screenWaiting&&!live.active ? "Stop Sams lokale analyse" : live.active ? "Stop live gesprek met Sam" : actief ? "Stop met voorlezen" : speeltAudio ? "Sam spreekt" : beschikbaar ? "Sam heeft een boodschap voor je. Klik om te luisteren." : phonicAan ? "Start live gesprek met Sam" : wachtOpBoodschap?"Sam bereidt een boodschap voor":"Vraag Sam wat je aandacht verdient";
   return createPortal(<>
     <button type="button" className="gskin-briefing-spraak" data-lijnstatus={visueel} aria-label={label} title={label}
-      aria-pressed={actief || live.active} onClick={bediening}>
+      aria-pressed={actief || live.active || !!live.screenWaiting} onClick={bediening}>
       {!geladen && <img src="/atelier-lijnen-rust.svg" alt="" aria-hidden="true" />}
       <svg ref={svg} aria-hidden="true" viewBox="0 0 900 180" preserveAspectRatio="none" fill="none" />
     </button>

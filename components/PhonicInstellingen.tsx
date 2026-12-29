@@ -1,10 +1,11 @@
 "use client";
-import {useEffect,useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {AudioLines, ExternalLink, Mic, MicOff, ShieldCheck, Wallet, Radio} from "lucide-react";
 import {useApp} from "./AppProvider";
+import {openAudioContext} from "@/lib/geluid";
 import {leesSamKarakter} from "@/lib/sam-karakter";
 import {leesPhonicBilling,phonicBillingDisplay,PHONIC_BILLING_EVENT} from "@/lib/phonic-billing";
-import {leesPhonicConfig,bewaarPhonicConfig,PHONIC_CONFIG_EVENT,PHONIC_DEFAULT,phonicPost,phonicRemotePost,phonicStatus,budgetPhonic,phonicResetDatum,startPhonic,stopPhonic,usePhonicState,type PhonicConfig} from "@/lib/phonic-live";
+import {leesPhonicConfig,bewaarPhonicConfig,PHONIC_CONFIG_EVENT,PHONIC_DEFAULT,phonicPost,phonicRemotePost,phonicStatus,budgetPhonic,phonicResetDatum,startPhonic,stopPhonic,usePhonicState,isPhonicActief,type PhonicConfig} from "@/lib/phonic-live";
 
 const card="rounded-2xl border border-[var(--line)] bg-[var(--card)]";
 const label="text-[11px] font-medium uppercase tracking-[.15em] text-[var(--muted)]";
@@ -28,16 +29,6 @@ function useConfig(account:string) {
   return [config,(patch:Partial<PhonicConfig>)=>{if(account)setConfig(bewaarPhonicConfig(account,patch));}] as const;
 }
 const stateText={idle:"In rust",armed:"Wacht lokaal op ‘Hey Sam’",wake:"Hey Sam herkend",connecting:"Verbinding maken",listening:"Sam luistert",thinking:"Sam denkt",speaking:"Sam spreekt",error:"Niet beschikbaar"} as const;
-export function PhonicBediening(){
-  const {desktop,account}=useApp();
-  const [cfg]=useConfig(account?.email??"");
-  const live=usePhonicState();
-  if(!desktop||!cfg.enabled)return null;
-  const title=live.active?"Stop live gesprek":live.state==="armed"?"Start een gesprek met Sam, of zeg Hey Sam":"Start live gesprek met Sam";
-  return <button type="button" className="glass-chip focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium" title={title} aria-label={title} aria-pressed={live.active} onClick={live.active?stopPhonic:startPhonic} style={{color:live.active?accent:"var(--muted)"}}>
-    {live.active?<MicOff size={13}/>:<Mic size={13}/>}<span>{live.active?stateText[live.state]:"Hey Sam"}</span>
-  </button>;
-}
 export function PhonicInstellingen({view}:{view:"dashboard"|"settings"}){
   const {desktop,account}=useApp();
   return <PhonicInstellingenPaneel desktop={desktop} owner={account?.email??""} view={view}/>;
@@ -49,7 +40,44 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
   const [status,setStatus]=useState<Awaited<ReturnType<typeof phonicStatus>>|null>(null);
   const [error,setError]=useState("");
   const [pending,setPending]=useState(false);
+  const [calibrating,setCalibrating]=useState(false);const [calibrationMessage,setCalibrationMessage]=useState("");
+  async function calibrateEcho(){
+    if(calibrating||state.active)return;
+    setCalibrating(true);setCalibrationMessage("Blijf even stil. Focus kalibreert de echo.");
+    try{await phonicPost("calibrate",{});for(let i=0;i<48;i++){await new Promise(r=>setTimeout(r,350));const d=await readCalibration();if(d?.calibration_state==="ready"||d?.calibration_state==="failed"){setCalibrationMessage(d.calibration_state==="ready"?"Kalibratie klaar.":"Kalibratie niet gelukt. Probeer het later opnieuw.");return;}}setCalibrationMessage("Kalibratie niet bevestigd. Probeer het later opnieuw.");}catch{setCalibrationMessage("Kalibratie niet gelukt.");}finally{setCalibrating(false);}
+  }
+  async function readCalibration():Promise<{calibration_state?:string}|null>{try{const r=await fetch("/native/phonic/audio-diagnostics",{cache:"no-store",signal:AbortSignal.timeout(6000)});if(!r.ok)return null;return await r.json();}catch{return null;}}
+
   const [voices,setVoices]=useState<{id:string;name:string}[]>([]);
+  const [previewBusy,setPreviewBusy]=useState(false);
+  const preview=useRef<{generation:number;timer:ReturnType<typeof setTimeout>|null;controller:AbortController|null;source:AudioBufferSourceNode|null;cache:Map<string,AudioBuffer>}>({generation:0,timer:null,controller:null,source:null,cache:new Map()});
+  function stopPreview(){const q=preview.current;q.generation++;if(q.timer)clearTimeout(q.timer);q.timer=null;q.controller?.abort();q.controller=null;if(q.source){try{q.source.stop();q.source.disconnect();}catch{}q.source=null;}}
+  useEffect(()=>()=>{stopPreview();preview.current.cache.clear();},[owner,view]);
+  useEffect(()=>{if(state.active){stopPreview();setPreviewBusy(false);}},[state.active]);
+  function chooseVoice(voice:string){
+    if(!owner||voice===cfg.voice)return;save({voice});setError("");
+    if(!desktop||!status?.configured)return;
+    stopPreview();const q=preview.current,generation=q.generation;setPreviewBusy(true);
+    // Unlock the pre-existing app audio path in the selection gesture, not a native input/output engine.
+    const context=openAudioContext();if(!context){setPreviewBusy(false);setError("De audio-uitvoer is niet beschikbaar.");return;}
+    void context.resume().catch(()=>{});
+    q.timer=setTimeout(async()=>{
+      q.timer=null;const controller=new AbortController();q.controller=controller;
+      try{
+        let buffer=q.cache.get(voice);if(!buffer){
+          const response=await fetch("/native/phonic/voice-preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({account:owner,voice,limit_minutes:cfg.limitMinutes,reset_day:cfg.resetDay}),cache:"no-store",signal:controller.signal});
+          if(!response.ok)throw Error((await response.json().catch(()=>null))?.error??"Stemvoorbeeld niet beschikbaar.");
+          buffer=await context.decodeAudioData(await response.arrayBuffer());q.cache.set(voice,buffer);if(q.cache.size>8)q.cache.delete(q.cache.keys().next().value!);
+        }
+        if(controller.signal.aborted||q.generation!==generation||isPhonicActief())return;
+        await context.resume();if(controller.signal.aborted||q.generation!==generation)return;
+        const source=context.createBufferSource();source.buffer=buffer;source.connect(context.destination);q.source=source;
+        source.onended=()=>{source.disconnect();if(q.generation===generation){q.source=null;setPreviewBusy(false);}};source.start();
+        void refresh().catch(()=>{});
+      }catch(e){if(!controller.signal.aborted&&q.generation===generation){setError(e instanceof Error?e.message:"Stemvoorbeeld niet beschikbaar.");setPreviewBusy(false);}}
+      finally{if(q.controller===controller)q.controller=null;}
+    },400);
+  }
   const [pairCode,setPairCode]=useState("");const [pairMessage,setPairMessage]=useState("");
   const [privateDashboardEnabled,setPrivateDashboardEnabled]=useState(false);
   async function dashboardPermission(enabled?:boolean){try{const r=await fetch("/native/phonic-remote/dashboard",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({account:owner,...(enabled===undefined?{}:{enabled})}),cache:"no-store"});const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(data.error||"Privé dashboardtoegang niet beschikbaar.");setPrivateDashboardEnabled(data.enabled===true);if(enabled!==undefined)setPairMessage(enabled?"Privé Focus-dashboard toegestaan voor de huidige koppeling.":"Privé dashboardtoegang ingetrokken.");}catch(e){if(enabled!==undefined)setPairMessage(e instanceof Error?e.message:"Privé dashboardtoegang niet beschikbaar.");}}
@@ -100,7 +128,7 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
     try{const r=await phonicPost<{voices:{id:string;name:string}[]}>("voices",{account:owner});setVoices(r.voices);await refresh();}
     catch(e){setError(e instanceof Error?e.message:"Stemmen niet beschikbaar.");}finally{setPending(false);}
   }
-  const b=status?budgetPhonic(status.used_seconds,cfg.limitMinutes):null;
+  const b=status?budgetPhonic(status.estimated_seconds??status.used_seconds,cfg.limitMinutes):null;
   const reset=phonicResetDatum(cfg.resetDay,now);
   const resetLabel=reset.toLocaleString("nl-NL",{day:"numeric",month:"long",year:"numeric",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Amsterdam"});
   const blocked=!desktop||!owner;
@@ -126,8 +154,8 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
           </div>
           <p className="text-[11px] text-[var(--muted)]">De sleutel wordt uitsluitend in je macOS-sleutelhanger opgeslagen; nooit in Supabase of de browseropslag.</p>
         </div>
-        <Toggle title="Live gesprekken gebruiken" sub="Verbinding alleen tijdens een gesprek; standaard uit." on={cfg.enabled} disabled={!status?.configured||pending} onChange={()=>save({enabled:!cfg.enabled,wake:cfg.enabled?false:cfg.wake})}/>
-        <Toggle title="‘Hey Sam’ herkennen" sub="Met expliciete macOS-toestemming; uitsluitend lokale spraakherkenning." on={cfg.wake&&cfg.enabled} disabled={!cfg.enabled||state.active} onChange={()=>save({wake:!cfg.wake})}/>
+        <Toggle title="Phonic gebruiken" sub="De enige stem voor gesprekken, briefings en meldingen." on={cfg.enabled} disabled={!status?.configured||pending} onChange={()=>save({enabled:!cfg.enabled,wake:cfg.enabled?false:cfg.wake})}/>
+        <Toggle title="‘Hey Sam’ herkennen" sub="Met expliciete macOS-toestemming; uitsluitend een lokaal model voor het wake-woord." on={cfg.wake&&cfg.enabled} disabled={!cfg.enabled||state.active} onChange={()=>save({wake:!cfg.wake})}/>
         <Toggle title="Het Brein gebruiken tijdens gesprekken" sub="Belangrijke feiten na afloop lokaal verwerken; alleen passende herinneringen op een concrete vraag teruggeven aan Phonic." on={cfg.memory} disabled={!cfg.enabled||state.active} onChange={()=>save({memory:!cfg.memory})}/>
         <Toggle title="Mobiel bellen via Tailscale" sub="Privétoegang voor je eigen iPhone. De Phonic-sleutel, het budget en Het Brein blijven op deze Mac." on={cfg.mobile} disabled={!cfg.enabled||!status?.configured||state.active} onChange={()=>{save({mobile:!cfg.mobile});setPairCode("");setPairMessage("");}}/>
         {cfg.enabled&&cfg.mobile&&<div className="rounded-xl border border-[var(--line)] p-3 space-y-2">
@@ -140,24 +168,28 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
           <Toggle title="Privé Focus-dashboard op iPhone" sub="Alleen de huidige gekoppelde iPhone mag het bestaande Focus-dashboard via deze Mac openen. Ingetrokken bij nieuwe koppeling." on={privateDashboardEnabled} disabled={pending||state.active} onChange={()=>void dashboardPermission(!privateDashboardEnabled)}/>
           {pairMessage&&<p role="status" className="text-[12px] text-[var(--muted)]">{pairMessage}</p>}
         </div>}
-        <Toggle title="Focus-gegevens delen tijdens gesprekken" sub="Alleen op aanvraag een beperkt overzicht; geen mailteksten, bijlagen, IBAN of tokens." on={cfg.delen} disabled={!cfg.enabled||state.active} onChange={()=>save({delen:!cfg.delen})}/>
+        <Toggle title="Focus-gegevens delen" sub="Beperkte gespreksfeiten en bevestigde meldingsfeiten; geen volledige mailteksten, bijlagen, IBAN of tokens." on={cfg.delen} disabled={!cfg.enabled||state.active} onChange={()=>save({delen:!cfg.delen})}/>
         <div className="rounded-xl border border-[var(--line)] p-3"><label htmlFor="phonic-voice" className="text-[14px] font-medium">Stem van Sam</label>
-          <div className="mt-2 flex gap-2"><select id="phonic-voice" className={input+" min-w-0 flex-1"} value={cfg.voice} disabled={state.active} onChange={e=>save({voice:e.target.value})}>
+          <div className="mt-2 flex gap-2"><select id="phonic-voice" className={input+" min-w-0 flex-1"} value={cfg.voice} disabled={state.active} onChange={e=>chooseVoice(e.target.value)}>
             {(voices.length?([...(voices.some(v=>v.id===cfg.voice)?[]:[{id:cfg.voice,name:cfg.voice}]),...voices]):Array.from(new Set([cfg.voice,"sabrina","hana","alice","michelle","stella","gina","mei"])).map(id=>({id,name:id.charAt(0).toUpperCase()+id.slice(1)}))).map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
           </select><button type="button" className={button+" shrink-0"} disabled={!status?.configured||pending||state.active} onClick={()=>void loadVoices()}>Laad stemmen</button></div>
-          <p className="mt-2 text-[11px] text-[var(--muted)]">Nederlandse taal; de bestaande Chatterbox-stemmen worden niet veranderd.</p>
+          <p className="mt-2 text-[11px] text-[var(--muted)]">{previewBusy?"Stemvoorbeeld wordt afgespeeld…":"Bij een nieuwe keuze hoor je één korte Nederlandse voorbeeldzin."}</p>
         </div>
-        <div className="flex flex-wrap gap-2"><button type="button" className={button+" inline-flex items-center gap-2"} disabled={!cfg.enabled||!status?.configured} onClick={state.active?stopPhonic:startPhonic}>{state.active?<><MicOff size={15}/> Stop gesprek</>:<><Mic size={15}/> Start gesprek</>}</button>
+        <div className="flex flex-wrap gap-2"><button type="button" className={button+" inline-flex items-center gap-2"} disabled={!cfg.enabled||!status?.configured||previewBusy} onClick={state.active?stopPhonic:startPhonic}>{state.active?<><MicOff size={15}/> Stop gesprek</>:<><Mic size={15}/> Start gesprek</>}</button>
         {cfg.enabled&&cfg.wake&&!state.armed&&!state.active&&<button type="button" className={button} onClick={()=>void phonicPost("wake",{account:owner,enabled:true}).catch(e=>setError(e.message))}><Radio size={14} className="inline"/> Heractiveer ‘Hey Sam’</button>}</div>
         {(error||state.message)&&<p role="status" className="text-[12px] text-[var(--muted)]">{error||state.message}</p>}
       </>:<p className="text-[13px] text-[var(--muted)]">{status?.configured?"Phonic-account gekoppeld":status?.credential_state==="locked"?"Sleutelhanger vergrendeld · open Instellingen":status?"Nog niet gekoppeld":"Account controleren…"}{state.message?` · ${state.message}`:""}</p>}
       {view==="settings"&&<p className="flex gap-2 text-[12px] text-[var(--muted)] leading-relaxed"><ShieldCheck size={16} className="shrink-0"/> Phonic Starter bewaart gesprekken standaard. De live route stuurt audio en het karakter naar Phonic; alleen relevante persoonlijke herinneringen met Het Brein ingeschakeld en geselecteerde Focus-feiten met de aparte toestemming hierboven worden gedeeld. Lokale briefings en meldingen gebruiken deze route niet. <a className="underline" href="https://docs.phonic.ai/docs/platform/retention" target="_blank" rel="noreferrer">Privacy</a></p>}
     </div>
-
+    {!blocked&&view==="dashboard"&&<div className={card+" p-4 space-y-3"}>
+      <h4 className="text-[17px] font-semibold">Geluid</h4>
+      <button type="button" className={button} disabled={state.active||calibrating} onClick={()=>void calibrateEcho()}>{calibrating?"Kalibreert…":"Kalibreer echo"}</button>
+      {calibrationMessage&&<p role="status" className="text-[12px] text-[var(--muted)]">{calibrationMessage}</p>}
+    </div>}
     {!blocked&&view==="dashboard"&&<div className={card+" p-4 space-y-3"}>
       <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2"><Wallet size={19} style={{color:accent}}/><h4 className="text-[17px] font-semibold">Maandbudget</h4></div><span className="text-[11px] text-[var(--muted)]">Starter · USD</span></div>
       <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-xl border border-[var(--line)] p-3"><p className="text-[11px] text-[var(--muted)]">Geschat verbruikt</p><div className="mt-1 text-[24px] font-semibold tracking-tight">{b?formatDollar(b.spent):"—"}</div><p className="text-[11px] text-[var(--muted)]">{b?b.minutes.toFixed(1).replace(".",",")+" minuten":"Nog niet geladen"}</p></div>
+        <div className="rounded-xl border border-[var(--line)] p-3"><p className="text-[11px] text-[var(--muted)]">Geschat verbruikt</p><div className="mt-1 text-[24px] font-semibold tracking-tight">{b?formatDollar(b.spent):"—"}</div><p className="text-[11px] text-[var(--muted)]">{b?b.minutes.toFixed(1).replace(".",",")+" geschat factureerbare min.":"Nog niet geladen"}</p></div>
         <div className="rounded-xl border border-[var(--line)] p-3"><p className="text-[11px] text-[var(--muted)]">Geschat resterend van $30</p><div className="mt-1 text-[24px] font-semibold tracking-tight">{b?formatDollar(b.remaining):"—"}</div><p className="text-[11px] text-[var(--muted)]">$0,07 per minuut</p></div>
       </div>
       {displayResetDay!==cfg.resetDay&&<p className="text-[11px] text-[var(--muted)]">De meter volgt de aangekondigde resetdag uit e-mail; de veiligheidslimiet blijft op je handmatig ingestelde resetdag staan.</p>}
@@ -173,7 +205,7 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
       <div className="rounded-xl border border-[var(--line)] p-3 space-y-2">
         <div className="flex justify-between gap-2"><span className="text-[13px] font-medium">Volgende lokale reset</span><span className="text-[13px]">{resetLabel}</span></div>
       </div>
-      <p className="text-[12px] text-[var(--muted)]">Veiligheidslimiet: {cfg.limitMinutes} minuten ({formatDollar(cfg.limitMinutes*.07)}). De meter telt verbindingstijd conservatief. {state.active&&"Tijdens een actief gesprek wordt de gereserveerde duur meegeteld."}</p>
+      <p className="text-[12px] text-[var(--muted)]">Veiligheidslimiet: {cfg.limitMinutes} minuten ({formatDollar(cfg.limitMinutes*.07)}). De veiligheidslimiet blijft conservatief. De schatting rekent 95% korting op stilte na tien seconden; eerdere gesprekken zonder meting tellen volledig. {status&&"Verbindingstijd: "+((status.connected_seconds??status.used_seconds)/60).toFixed(1).replace(".",",")+" min."}</p>
       {error&&<p role="status" className="text-[12px] text-[var(--muted)]">{error}</p>}
       <div className="flex flex-wrap gap-2"><button type="button" className={button} onClick={()=>void refresh().catch(e=>setError(e.message))}>Ververs lokale meter</button><a href="https://phonic.co/" target="_blank" rel="noreferrer" className={button+" inline-flex items-center gap-1.5"}>Officiële billing <ExternalLink size={12}/></a></div>
     </div>}
@@ -185,7 +217,7 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
       </div>
       <label className="block text-[13px] font-medium" htmlFor="phonic-limit">Veiligheidslimiet: {cfg.limitMinutes} minuten ({formatDollar(cfg.limitMinutes*.07)})</label>
       <input id="phonic-limit" aria-label="Phonic maandlimiet in minuten" type="range" min={1} max={428} step={1} value={cfg.limitMinutes} disabled={state.active} onChange={e=>save({limitMinutes:Number(e.target.value)})} className="w-full"/>
-      <p className="text-[12px] text-[var(--muted)]">De app telt verbindingstijd conservatief, inclusief stiltes. Een sessie stopt na maximaal vijf minuten of eerder bij de maandlimiet. Gebruik buiten Focus en werkelijk accounttegoed staan alleen in het Phonic-dashboard. {state.active&&"Tijdens een actief gesprek wordt de gereserveerde duur meegeteld."}</p>
+      <p className="text-[12px] text-[var(--muted)]">De budgetmeter schat de factureerbare tijd apart van de conservatieve veiligheidslimiet. Op de Mac sluit Sam een gesprek na acht seconden zonder nieuwe spraak, behalve als jij of Sam spreekt of Sam nadenkt. Een sessie stopt na maximaal vijf minuten of eerder bij de maandlimiet. Gebruik buiten Focus en werkelijk accounttegoed staan alleen in het Phonic-dashboard. {state.active&&"Tijdens een actief gesprek wordt de gereserveerde duur meegeteld."}</p>
     </div>}
   </section>;
 }

@@ -69,7 +69,7 @@ function kloptBijContext(tekst: string, context: SamContext): boolean {
 export async function formuleerSamReactie(context: SamContext, signaal?: AbortSignal): Promise<string | null> {
   if (hermesActief()) {
     // Geen oude gebeurtenisscripts of verplicht afzenderpatroon: Hermes kiest zelf of het nieuws aandacht verdient.
-    const antwoord = await vraagHermes("reactie", { gebeurtenis: context.gebeurtenis, feiten: context.feiten, gevraagd: !!context.gevraagd,
+    const antwoord = await vraagHermes("reactie", { gebeurtenis: context.gebeurtenis, feiten: context.feiten, gevraagd: !!context.gevraagd, vorm:"spraakfeiten",
       recenteFormuleringen: recent().slice(-3).map(v=>v.tekst.slice(0,280)) }, signaal);
     if (signaal?.aborted) return null;
     const tekst = leesHermesReactie(antwoord.waarde);

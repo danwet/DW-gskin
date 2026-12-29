@@ -1,6 +1,13 @@
 mod sam;
 mod hermes;
 mod phonic;
+mod hvc;
+mod public_info;
+mod weer;
+mod route_monitor;
+mod scherm_meekijken;
+mod gesprekscontext;
+mod phonic_webrtc;
 mod brain;
 mod remote_sam;
 use axum::{
@@ -1519,6 +1526,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         (Method::POST,"/native/aanmelden") => gskin.meld_aan().await,
         (Method::POST,"/native/afmelden") => {
             phonic::stop_alles();
+            route_monitor::clear();
             let mut sessie = gskin.sessie().await.lock().await;
             gskin.bewaar("");
             sessie.clear();
@@ -1581,11 +1589,41 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
             let Ok(Json(a))=Json::<remote_sam::Pair>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};remote_sam::pair(a)
         }
+        (Method::GET,"/native/weer") => {
+            let Ok(Query(a))=Query::<weer::WeerQuery>::try_from_uri(request.uri()) else{return StatusCode::BAD_REQUEST.into_response()};weer::haal(&gskin.client,a).await
+        }
+        (Method::GET,"/native/route-location") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            route_monitor::location().await
+        }
+        (Method::POST,"/native/route-eta") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Json(a))=Json::<route_monitor::EtaVraag>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};route_monitor::eta(a).await
+        }
         (Method::GET,"/native/phonic/status") => {
             let Ok(Query(a))=Query::<phonic::Account>::try_from_uri(request.uri()) else{return StatusCode::BAD_REQUEST.into_response()};
             phonic::status(a)
         }
+        (Method::POST,"/native/afval/agenda") => {
+            let cookie=gskin.sessie().await.lock().await.clone();
+            if cookie.is_empty(){return StatusCode::UNAUTHORIZED.into_response();}
+            match gskin.auth(&cookie).await {Ok((true,headers))=>gskin.vernieuw(&cookie,&headers).await,_=>return StatusCode::UNAUTHORIZED.into_response()}
+            let Ok(Json(invoer))=Json::<hvc::Invoer>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            hvc::agenda(invoer).await
+        }
         (Method::GET,"/native/phonic/meter") => phonic::meter(),
+        (Method::POST,"/native/phonic/calibrate") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            tokio::task::spawn_blocking(phonic::calibrate).await.unwrap_or_else(|_|StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        }
+        (Method::POST,"/native/phonic/test-output") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            tokio::task::spawn_blocking(phonic::test_output).await.unwrap_or_else(|_|StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        }
+        (Method::GET,"/native/phonic/audio-diagnostics") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            tokio::task::spawn_blocking(phonic::audio_diagnostics).await.unwrap_or_else(|_|StatusCode::INTERNAL_SERVER_ERROR.into_response())
+        }
         (Method::POST,"/native/phonic/unlock") => {
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
             let Ok(Json(a))=Json::<phonic::Account>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
@@ -1606,6 +1644,29 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
             let Ok(Json(a))=Json::<phonic::Start>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::test_connection(a).await
         }
+        (Method::POST,"/native/phonic/melding") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Json(a))=Json::<phonic::Melding>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::melding(a).await
+        }
+        (Method::POST,"/native/phonic/cancel-melding") => {
+            let Ok(Json(a))=Json::<phonic::MeldingStop>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::cancel_melding(a)
+        }
+        (Method::POST,"/native/phonic/voice-preview") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Json(a))=Json::<phonic::VoicePreview>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::direct_voice_preview(a).await
+        }
+        (Method::POST,"/native/phonic/cancel-voice-preview") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Json(a))=Json::<phonic::Account>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::cancel_voice_preview(a)
+        }
+        (Method::POST,"/native/phonic/test-voice") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Json(a))=Json::<phonic::Start>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::test_voice(a,false).await
+        }
+        (Method::POST,"/native/phonic/test-voice-generated") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Json(a))=Json::<phonic::Start>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::test_voice(a,true).await
+        }
         (Method::POST,"/native/phonic/start") => {
             let Ok(Json(a))=Json::<phonic::Start>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::start(a)
         }
@@ -1615,19 +1676,10 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         (Method::POST,"/native/phonic/stop") => {
             let Ok(Json(a))=Json::<phonic::Stop>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::stop(a)
         }
-        (Method::GET,"/native/sam/status") => sam::status(),
         (Method::GET,"/native/sam/spreekt") => Json(json!({"spreekt":sam::actuele_spraak()||phonic::actief()})).into_response(),
         (Method::POST,"/native/sam/demping-gereed") => {
             let Ok(Json(invoer)) = Json::<sam::Stop>::from_request(request, &gskin).await else { return StatusCode::BAD_REQUEST.into_response(); };
             sam::demping_gereed(invoer)
-        }
-        (Method::POST,"/native/sam/warmup") => {
-            let Ok(Json(invoer)) = Json::<sam::Warmup>::from_request(request, &gskin).await else { return StatusCode::BAD_REQUEST.into_response(); };
-            tokio::task::spawn_blocking(move || sam::warmup(invoer)).await.unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
-        }
-        (Method::POST,"/native/sam/spraak") => {
-            let Ok(Json(invoer)) = Json::<sam::Spraak>::from_request(request, &gskin).await else { return StatusCode::BAD_REQUEST.into_response(); };
-            sam::spraak(invoer).await
         }
         (Method::POST,"/native/sam/afspelen") => {
             if phonic::actief(){return (StatusCode::CONFLICT,Json(json!({"error":"Sam voert een live gesprek."}))).into_response();}
@@ -2019,7 +2071,7 @@ fn main() {
             let _ = window.hide();
         }
     }).build(tauri::generate_context!()).expect("Gskin kon niet starten").run(|app, event| {
-        if matches!(event,tauri::RunEvent::ExitRequested {..}|tauri::RunEvent::Exit){phonic::stop_alles();}
+        if matches!(event,tauri::RunEvent::ExitRequested {..}|tauri::RunEvent::Exit){phonic::stop_alles();route_monitor::clear();}
         if let tauri::RunEvent::Reopen { has_visible_windows:false,.. } = event {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window.show();

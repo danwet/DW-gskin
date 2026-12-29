@@ -152,12 +152,30 @@ export type Settings = {
   afvalBakken: AfvalBakId[];
 };
 
+export type WeatherForecast = {
+  datum: string;
+  tijd: string;
+  actueelCelsius: number;
+  gevoelCelsius: number | null;
+  conditieNu: string;
+  conditieVandaag: string;
+  minimumCelsius: number;
+  maximumCelsius: number;
+  gevoelMinCelsius: number;
+  gevoelMaxCelsius: number;
+  maxNeerslagkansProcentVandaag: number;
+  maxWindKmU: number;
+  restVanDag: { minimumCelsius: number; maximumCelsius: number; maxNeerslagkansProcent: number } | null;
+};
+
 export type WeatherNow = {
   temperature: number;
   unit: "C" | "F";
   condition: string;
   city: string | null;
   source: "gps" | "ip" | "city" | "vercel";
+  forecast?: WeatherForecast;
+  opgehaald?: number;
 };
 
 export type BriefRun = {

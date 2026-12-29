@@ -6,8 +6,6 @@ import { useApp } from "./AppProvider";
 import { useInbox } from "./AgentInbox";
 import { annuleerHermesVragen, leesHermesStatus, leesHermesReactie, vraagHermes, maakHermesSnapshot, type HermesStatus } from "@/lib/sam-hermes";
 import { leesSamKarakter, bewaarSamKarakter, SAM_KARAKTER_MAX } from "@/lib/sam-karakter";
-import { leesSamStem } from "@/lib/sam-stem";
-import { useVoiceEngine } from "@/lib/voice-engine";
 
 const kaart = "rounded-2xl border border-[var(--line)] bg-[var(--card)]";
 const label = "text-[11px] font-medium uppercase tracking-[.15em] text-[var(--muted)]";
@@ -42,7 +40,7 @@ export function AgentInstellingen({provider,onProvider,onVoorkeuren,onAssistent,
   return <div className="space-y-5 text-[var(--ink)]">
     <div><p className={`${label} mb-2 px-1`}>Agents</p><div className={`${kaart} divide-y divide-[var(--line)]`}>
       <RijLink titel="Hermes" sub="Lokale intelligentie, briefings en geheugen" waarde={aan?"Actief":desktop?"Uit":"Mac"} onClick={onHermes}/>
-      <RijLink titel="Phonic" sub="Live gesprekken en maandbudget" onClick={onPhonic}/>
+      <RijLink titel="Phonic" sub="Alle spraak, live gesprekken en maandbudget" onClick={onPhonic}/>
     </div></div>
     <div><p className={`${label} mb-2 px-1`}>Werkafspraken & triage</p><div className={`${kaart} divide-y divide-[var(--line)]`}>
       <RijLink titel="Mailtriage-provider" sub={aan?"Blijft verantwoordelijk voor classificatie en betrouwbare brondata.":"Provider voor analyse van inkomende mail."} waarde={provider} onClick={onProvider}/>
@@ -80,8 +78,8 @@ export function HermesAgentInstellingen({onBrein}:{onBrein:()=>void}) {
   </div>;
 }
 export function SamInstellingen({onAgent,onStem}:{onAgent:()=>void;onStem:()=>void}) {
-  const {desktop,settings,account,brief,ready,calendarError}=useApp(); const inbox=useInbox(); const aan=desktop&&settings.hermesAan;
-  const {status,fout}=useStatus(desktop); const voice=useVoiceEngine();
+  const {desktop,settings,account,brief,ready,calendarError,weather}=useApp(); const inbox=useInbox(); const aan=desktop&&settings.hermesAan;
+  const {status,fout}=useStatus(desktop);
   const [karakter, zetKarakter] = useState(leesSamKarakter);
   const [karakterOpen,zetKarakterOpen]=useState(false);
   const [bewaard, zetBewaard] = useState(leesSamKarakter); const [melding, zetMelding] = useState("");
@@ -92,7 +90,7 @@ export function SamInstellingen({onAgent,onStem}:{onAgent:()=>void;onStem:()=>vo
   async function test() {
     if(!vraag.trim()||bezig||!aan)return;
     const c=new AbortController();controller.current=c;zetBezig(true);zetAntwoord("");
-    const result=await vraagHermes("reactie",{gebeurtenis:"directe gebruikersvraag",vraag:vraag.trim(),gevraagd:true,feiten:{}},c.signal,fetch,{account:account?.email,snapshot:{...maakHermesSnapshot(new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Amsterdam"}),inbox.items,brief.events,[],{morgen:brief.tomorrowEvents,mail:!inbox.loading&&!inbox.error,agenda:ready&&!calendarError,taken:false}),takenBeschikbaar:false}});
+    const result=await vraagHermes("reactie",{gebeurtenis:"directe gebruikersvraag",vraag:vraag.trim(),gevraagd:true,feiten:{}},c.signal,fetch,{account:account?.email,snapshot:{...maakHermesSnapshot(new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Amsterdam"}),inbox.items,brief.events,[],{morgen:brief.tomorrowEvents,mail:!inbox.loading&&!inbox.error,agenda:ready&&!calendarError,taken:false,weather}),takenBeschikbaar:false}});
     if(c.signal.aborted)return;
     zetAntwoord(leesHermesReactie(result.waarde) || result.reden || "Sam gaf geen bruikbaar antwoord.");zetBezig(false);controller.current=null;
   }
@@ -110,13 +108,13 @@ export function SamInstellingen({onAgent,onStem}:{onAgent:()=>void;onStem:()=>vo
       {karakterOpen&&<div id="sam-karakter-veld" className="border-t border-[var(--line)] p-4">
         <p className="text-[13px] leading-relaxed text-[var(--muted)]">{aan?"Hetzelfde opgeslagen karakter wordt bij iedere Hermes-opdracht meegegeven. Het bepaalt hoe Sam reageert, spreekt en redeneert.":"Bepaalt de toon en woordkeuze van de assistent in elke briefing en gesproken reactie."}</p>
         <textarea id="sam-karakter" aria-label="Karakter van Sam" value={karakter} maxLength={SAM_KARAKTER_MAX} rows={10} placeholder="Beschrijf wie Sam is en hoe je haar graag hoort…" onChange={e=>{zetKarakter(e.target.value);zetMelding("");}} className="sam-bewerkbaar mt-3 min-h-[220px] w-full resize-y rounded-xl border border-[var(--line)] bg-transparent p-3 text-[14px]"/>
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><span className="text-[12px] text-[var(--muted)]">{karakter.length.toLocaleString("nl-NL")} tekens</span><button type="button" disabled={karakter.trim()===bewaard} className={knop} style={{color:accent}} onClick={()=>{const s=bewaarSamKarakter(karakter);zetKarakter(s);zetBewaard(s);zetMelding("Karakter opgeslagen voor beide engines.");}}>Karakter opslaan</button></div>{melding&&<p role="status" className="mt-2 text-[13px] text-[var(--muted)]">{melding}</p>}
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><span className="text-[12px] text-[var(--muted)]">{karakter.length.toLocaleString("nl-NL")} tekens</span><button type="button" disabled={karakter.trim()===bewaard} className={knop} style={{color:accent}} onClick={()=>{const s=bewaarSamKarakter(karakter);zetKarakter(s);zetBewaard(s);zetMelding("Karakter opgeslagen voor Sam.");}}>Karakter opslaan</button></div>{melding&&<p role="status" className="mt-2 text-[13px] text-[var(--muted)]">{melding}</p>}
       </div>}
     </div>
     {aan&&<div className={`${kaart} p-4`}><p className={label}>Hermes · proefgesprek</p><h4 className="mt-2 text-[16px] font-semibold">Probeer Sam</h4><p className="mt-1 text-[12px] leading-relaxed text-[var(--muted)]">Stel een vraag over je huidige Focus-overzicht. Sam blijft alleen-lezen.</p>
       <textarea aria-label="Vraag aan Sam" value={vraag} onChange={e=>zetVraag(e.target.value)} maxLength={500} rows={3} placeholder="Bijvoorbeeld: wat verdient vandaag echt aandacht?" className="sam-bewerkbaar mt-3 w-full resize-y rounded-xl border border-[var(--line)] bg-transparent p-3 text-[14px]"/>
       <button type="button" className={`${knop} mt-2 inline-flex items-center gap-2`} disabled={bezig||!vraag.trim()||!status?.beschikbaar} onClick={()=>void test()}>{bezig?<><LoaderCircle size={15} className="animate-spin"/> Sam denkt…</>:<>Vraag Sam <Sparkles size={14}/></>}</button>
       {antwoord&&<div role="status" className="mt-3 whitespace-pre-wrap rounded-xl border border-[var(--line)] p-3 text-[14px] leading-relaxed">{antwoord}</div>}</div>}
-    <div className={`${kaart} overflow-hidden`}><button type="button" onClick={onStem} className="focus-ring flex w-full items-center gap-4 p-4 text-left"><div className="grid size-11 shrink-0 place-items-center rounded-xl border border-[var(--line)]" style={{color:accent}}><AudioLines size={22}/></div><div className="min-w-0 flex-1"><p className={label}>Stem · onafhankelijk van AI</p><div className="mt-1 text-[16px] font-semibold">Chatterbox {voice.toUpperCase()}</div><div className="text-[12px] text-[var(--muted)]">{leesSamStem().varianten[0]?.naam??"Originele stem"} · stemmenbibliotheek en afstelling</div></div><ChevronRight size={18}/></button></div>
+    <div className={`${kaart} overflow-hidden`}><button type="button" onClick={onStem} className="focus-ring flex w-full items-center gap-4 p-4 text-left"><div className="grid size-11 shrink-0 place-items-center rounded-xl border border-[var(--line)]" style={{color:accent}}><AudioLines size={22}/></div><div className="min-w-0 flex-1"><p className={label}>Stem van Sam</p><div className="mt-1 text-[16px] font-semibold">Phonic</div><div className="text-[12px] text-[var(--muted)]">Eén stem voor gesprekken, briefings en meldingen</div></div><ChevronRight size={18}/></button></div>
   </div>;
 }
