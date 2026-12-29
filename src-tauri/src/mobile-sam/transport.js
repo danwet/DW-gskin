@@ -69,7 +69,7 @@ export function bewaarSamKoppeling(owner, k) {
 }
 // Direct, user-initiated iOS call. Transport is an authenticated private TLS
 // socket to the Mac. No Phonic key, audio, transcript or memory via Vercel.
-export function startMobieleSam(k, signal, onFase, onMeter) {
+export function startMobieleSam(k, signal, onFase, onMeter, privateSession = false) {
     if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) {
         onFase("error", "Microfoon of Web Audio is niet beschikbaar in deze browser.");
         return { stop() { }, mute() { } };
@@ -141,7 +141,7 @@ export function startMobieleSam(k, signal, onFase, onMeter) {
     }
     const authIfReady = () => { if (!stopped && !authenticated && socket?.readyState === WebSocket.OPEN && worklet) {
         authenticated = true;
-        socket.send(JSON.stringify({ type: "auth", token: k.code }));
+        socket.send(JSON.stringify(privateSession && k.adres === location.origin ? { type: "auth_private" } : { type: "auth", token: k.code }));
     } };
     let opened = false;
     socket.onopen = () => { opened = true; authIfReady(); };

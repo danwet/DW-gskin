@@ -53,6 +53,9 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
   const [voices,setVoices]=useState<{id:string;name:string}[]>([]);
   const [mobileDiagnostic,setMobileDiagnostic]=useState("");
   const [pairCode,setPairCode]=useState("");const [pairMessage,setPairMessage]=useState("");
+  const [privateDashboardEnabled,setPrivateDashboardEnabled]=useState(false);
+  async function dashboardPermission(enabled?:boolean){try{const r=await fetch("/native/phonic-remote/dashboard",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({account:owner,...(enabled===undefined?{}:{enabled})}),cache:"no-store"});const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(data.error||"Privé dashboardtoegang niet beschikbaar.");setPrivateDashboardEnabled(data.enabled===true);if(enabled!==undefined)setPairMessage(enabled?"Privé Focus-dashboard toegestaan voor de huidige koppeling.":"Privé dashboardtoegang ingetrokken.");}catch(e){if(enabled!==undefined)setPairMessage(e instanceof Error?e.message:"Privé dashboardtoegang niet beschikbaar.");}}
+  useEffect(()=>{if(desktop&&cfg.enabled&&cfg.mobile&&owner)void dashboardPermission();else setPrivateDashboardEnabled(false);},[desktop,cfg.enabled,cfg.mobile,owner]);
   async function checkMobileDiagnostic(){
     try{const r=await fetch("/native/phonic-remote/diagnostics",{cache:"no-store",signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error();const {last,health}=await r.json();
       const entries=[last,health].filter(Boolean);if(!entries.length){setMobileDiagnostic("Sinds het starten van Focus is er nog geen iPhone-aanvraag ontvangen.");return;}
@@ -61,7 +64,7 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
   }
   async function pairMobile(revoke=false){
     setError("");setPending(true);setPairMessage("");
-    try{await phonicRemotePost("config",{account:owner,enabled:cfg.enabled&&cfg.mobile,voice:cfg.voice,karakter:leesSamKarakter(),delen:cfg.delen,memory:cfg.memory,limit_minutes:cfg.limitMinutes,reset_day:cfg.resetDay,tijd:new Date().toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam"})});const r=await phonicRemotePost<{token?:string;paired:boolean}>("pair",{account:owner,revoke});setPairCode(r.token??"");setPairMessage(revoke?"Koppelcode ingetrokken.":"Kopieer deze code naar je iPhone. Deel hem niet met anderen.");}
+    try{await phonicRemotePost("config",{account:owner,enabled:cfg.enabled&&cfg.mobile,voice:cfg.voice,karakter:leesSamKarakter(),delen:cfg.delen,memory:cfg.memory,limit_minutes:cfg.limitMinutes,reset_day:cfg.resetDay,tijd:new Date().toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam"})});const r=await phonicRemotePost<{token?:string;paired:boolean}>("pair",{account:owner,revoke});setPairCode(r.token??"");setPrivateDashboardEnabled(false);setPairMessage(revoke?"Koppelcode ingetrokken.":"Kopieer deze code naar je iPhone. Deel hem niet met anderen.");}
     catch(e){setError(e instanceof Error?e.message:"Koppeling mislukt.");}finally{setPending(false)}
   }
   const [mailNotices,setMailNotices]=useState(()=>owner?leesPhonicBilling(owner):[]);
@@ -147,6 +150,7 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
           <p className="text-[12px] text-[var(--muted)]">Voer het HTTPS-adres dat Tailscale toont en onderstaande koppelcode één keer in bij de Sam-knop op je iPhone.</p>
           <div className="flex flex-wrap gap-2"><button className={button} disabled={pending||state.active} onClick={()=>void pairMobile()}>Nieuwe koppelcode</button><button className={button} disabled={pending||state.active} onClick={()=>void pairMobile(true)}>Intrekken</button></div>
           {pairCode&&<div className="flex items-center gap-2"><input className={input+" min-w-0 flex-1"} type="password" readOnly value={pairCode} aria-label="Koppelcode voor iPhone"/><button className={button} onClick={()=>void navigator.clipboard.writeText(pairCode).then(()=>setPairMessage("Koppelcode gekopieerd.")).catch(()=>setPairMessage("Selecteer en kopieer de code handmatig."))}>Kopieer</button></div>}
+          <Toggle title="Privé Focus-dashboard op iPhone" sub="Alleen de huidige gekoppelde iPhone mag het bestaande Focus-dashboard via deze Mac openen. Ingetrokken bij nieuwe koppeling." on={privateDashboardEnabled} disabled={pending||state.active} onChange={()=>void dashboardPermission(!privateDashboardEnabled)}/>
           {pairMessage&&<p role="status" className="text-[12px] text-[var(--muted)]">{pairMessage}</p>}<button type="button" className={button} onClick={()=>void checkMobileDiagnostic()}>Controleer laatste iPhone-poging</button>{mobileDiagnostic&&<p role="status" className="whitespace-pre-line text-[12px] text-[var(--muted)]">{mobileDiagnostic}</p>}
         </div>}
         <Toggle title="Focus-gegevens delen tijdens gesprekken" sub="Alleen op aanvraag een beperkt overzicht; geen mailteksten, bijlagen, IBAN of tokens." on={cfg.delen} disabled={!cfg.enabled||state.active} onChange={()=>save({delen:!cfg.delen})}/>

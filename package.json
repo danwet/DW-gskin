@@ -5,7 +5,7 @@
     "dev": "NODE_OPTIONS=--max-old-space-size=6144 next dev",
     "build": "next build",
     "start": "next start",
-    "desktop:frontend": "vite build --config desktop/vite.config.ts",
+    "desktop:frontend": "vite build --config desktop/vite.config.ts && vite build --config private-mobile/vite.config.ts",
     "desktop:build": "tauri build --target aarch64-apple-darwin --bundles app && /bin/sh scripts/install-mac-app.sh",
     "agent:run": "node scripts/run-agent.mjs",
     "agent:verify": "node --conditions=react-server scripts/verify-agent.mjs",

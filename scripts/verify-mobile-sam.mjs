@@ -47,3 +47,8 @@ globalThis.fetch=async (url,options)=>{assert.equal(url,"https://mac.fixture.ts.
 const previousSocket=ws;const probe=testSamPriveverbinding("mac.fixture.ts.net");assert.equal(ws,previousSocket);await new Promise(r=>setTimeout(r,0));assert.notEqual(ws,previousSocket);ws.readyState=Socket.OPEN;ws.onopen();
 const probeResult=await probe;assert(probeResult.includes("HTTP 403"));assert(probeResult.includes("101"));assert.equal(sent.length,before);assert.equal(ws.readyState,3);
 console.log("Separate mobile probe: reachable refusal distinguished from transport failure, no authentication or audio transmitted.");
+
+// The private dashboard uses an HttpOnly gateway session, never a JS pairing token.
+globalThis.location={origin:"https://mac.fixture.ts.net"};
+const beforePrivate=sent.length;const privateCall=startMobieleSam({adres:location.origin,code:""},new AbortController().signal,()=>{},()=>{},true);ws.readyState=Socket.OPEN;ws.onopen();await new Promise(r=>setTimeout(r,0));assert.deepEqual(JSON.parse(sent[beforePrivate]),{type:"auth_private"});privateCall.stop();
+console.log("Private dashboard uses same-origin authenticated session, no JS pairing token.");

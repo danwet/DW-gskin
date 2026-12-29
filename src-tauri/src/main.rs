@@ -1566,6 +1566,10 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         (Method::POST,"/native/brein/dictation") => {
             let Ok(Json(a))=Json::<phonic::Dictation>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::dictation(a)
         }
+        (Method::POST,"/native/phonic-remote/dashboard") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Json(a))=Json::<remote_sam::dashboard::Permission>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};remote_sam::dashboard::permission(a,&gskin).await
+        }
         (Method::GET,"/native/phonic-remote/diagnostics") => {
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}remote_sam::diagnostics()
         }
@@ -1860,7 +1864,7 @@ fn main() {
             sonos_speakers:StdMutex::new(Vec::new()),sonos_selectie_poging:Mutex::new(None),sonos_selectie_bezig:AtomicBool::new(false),
         });
         let _ = app.manage(voortgang);
-        tauri::async_runtime::spawn(remote_sam::listen());
+        tauri::async_runtime::spawn(remote_sam::listen(gskin.clone()));
         // Alleen de Mac-app ververst de X-lijsten op de achtergrond (elke 15
         // minuten), ook zonder dat de Nieuws-tab open is. Dit stopt zodra de
         // app wordt afgesloten; mobiel/website doen deze automatische calls niet.

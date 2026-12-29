@@ -8,6 +8,7 @@ use serde_json::{json,Value};
 use sha2::{Sha256,Digest};
 use std::{sync::{Mutex,atomic::{AtomicU64,Ordering}},time::{Duration,Instant}};
 use tokio::sync::mpsc;
+#[path="remote_sam_dashboard.rs"] pub(crate) mod dashboard;
 const WEB_ORIGIN:&str="https://dw-gskin.vercel.app";
 const SERVICE:&str="me.danwet.gskin.mobile-sam";
 pub const PORT:u16=47191;
@@ -46,14 +47,15 @@ pub fn unlock_pair(account:&str)->&'static str{
 fn pairing_set(account:&str,v:&Value)->bool{
     let Some(id)=identity(account)else{return false};if set_generic_password(SERVICE,&id,v.to_string().as_bytes()).is_ok(){cache_pair(&id,v.clone());true}else{false}
 }
-pub fn disable(){if let Ok(mut c)=CONFIG.lock(){*c=None;}crate::phonic::stop_remote_if_active();}
+pub fn disable(){let old=CONFIG.lock().ok().and_then(|mut c|c.take()).map(|c|c.account);if let Some(a)=old{dashboard::invalidate(&a);}crate::phonic::stop_remote_if_active();}
 pub fn configure(a:Config)->Response{
     if identity(&a.start.account).is_none(){return error(StatusCode::BAD_REQUEST,"Geen geldig Focus-account.")}
     if !a.enabled{disable();return ok(json!({"enabled":false}))}
     if !(1..=428).contains(&a.start.limit_minutes)||!(1..=31).contains(&a.start.reset_day){return error(StatusCode::BAD_REQUEST,"Ongeldige budgetinstellingen.")}
     let Some(key)=crate::phonic::account_key(&a.start.account)else{disable();return error(StatusCode::BAD_REQUEST,"Sla eerst de Phonic-sleutel op.")};drop(key);
     let account=a.start.account.clone();
-    if let Ok(mut c)=CONFIG.lock(){if c.as_ref().is_some_and(|c|c.account!=account){crate::phonic::stop_remote_if_active()}*c=Some(a.start);}
+    let old=CONFIG.lock().ok().and_then(|c|c.as_ref().filter(|v|v.account!=account).map(|v|v.account.clone()));if let Some(old)=old{dashboard::invalidate(&old);crate::phonic::stop_remote_if_active();}
+    if let Ok(mut c)=CONFIG.lock(){*c=Some(a.start);}
     ok(json!({"enabled":true,"paired":parse_pair(&account).is_some(),"port":PORT}))
 }
 pub fn pair(a:Pair)->Response{
@@ -171,18 +173,20 @@ async fn health(h:HeaderMap)->Response{
 }
 async fn upgrade(h:HeaderMap,ws:WebSocketUpgrade)->Response{
     let Some(login)=allowed(&h)else{return error(StatusCode::FORBIDDEN,"Alleen Focus via je private Tailscale-netwerk.");};
-    ws.max_message_size(4096).max_frame_size(4096).on_upgrade(move|socket|serve(socket,login)).into_response()
+    let private=dashboard::session(&h,true);
+    ws.max_message_size(4096).max_frame_size(4096).on_upgrade(move|socket|serve(socket,login,private)).into_response()
 }
 async fn send(socket:&mut WebSocket,v:Value)->bool{
     tokio::time::timeout(Duration::from_secs(3),socket.send(Message::Text(v.to_string().into()))).await.is_ok_and(|r|r.is_ok())
 }
-async fn serve(mut socket:WebSocket,login:String){
+async fn serve(mut socket:WebSocket,login:String,private:Option<dashboard::Session>){
     let Ok(Some(Ok(Message::Text(text))))=tokio::time::timeout(Duration::from_secs(30),socket.recv()).await else{return};
     let Ok(auth)=serde_json::from_str::<Value>(&text)else{return};
-    if auth["type"]!="auth"{return}
+    if auth["type"]!="auth"&&auth["type"]!="auth_private"{return}
     let Some(config)=CONFIG.lock().ok().and_then(|c|c.clone())else{send(&mut socket,json!({"type":"error","message":"Mobiel bellen staat op de Mac uit."})).await;return};
     let token=auth["token"].as_str().unwrap_or("");
-    if !verify(&config.account,token,&login){send(&mut socket,json!({"type":"error","message":"Koppeling geweigerd. Controleer de koppelcode en Tailscale-account."})).await;return}
+    let authenticated=if auth["type"]=="auth_private"{private.as_ref().is_some_and(|s|s.account==config.account&&s.valid())}else{verify(&config.account,token,&login)};
+    if !authenticated{send(&mut socket,json!({"type":"error","message":"Koppeling geweigerd. Controleer de koppelcode en Tailscale-account."})).await;return}
     let id=NEXT.fetch_add(1,Ordering::Relaxed);
     let claimed=BUSY.lock().ok().is_some_and(|mut busy|{if busy.is_some(){false}else{*busy=Some(id);true}});
     if !claimed{send(&mut socket,json!({"type":"error","message":"Sam voert al een mobiel gesprek."})).await;return}
@@ -220,11 +224,11 @@ async fn serve(mut socket:WebSocket,login:String){
         }
     }
 }
-pub async fn listen(){
+pub async fn listen(gskin:std::sync::Arc<crate::Desktop>){
     // Bind only to loopback; a configured tailnet Serve is the sole supported entry.
     if let Ok(listener)=tokio::net::TcpListener::bind(("127.0.0.1",PORT)).await{
         refresh_private_host().await;
-        let _=axum::serve(listener,Router::new().route("/sam/ws",get(upgrade)).route("/sam/health",get(health)).route("/sam/call",get(call_page)).route("/sam/call.css",get(call_css)).route("/sam/call.js",get(call_js)).route("/sam/transport.js",get(call_transport)).route("/phonic-mobile-pcm.js",get(call_worklet)).layer(middleware::from_fn(observe_request))).await;
+        let _=axum::serve(listener,Router::new().route("/sam/ws",get(upgrade)).route("/sam/health",get(health)).route("/sam/call",get(call_page)).route("/sam/call.css",get(call_css)).route("/sam/call.js",get(call_js)).route("/sam/transport.js",get(call_transport)).route("/phonic-mobile-pcm.js",get(call_worklet)).merge(dashboard::routes()).with_state(gskin).layer(middleware::from_fn(observe_request))).await;
     }
 }
 #[cfg(test)] mod tests{
