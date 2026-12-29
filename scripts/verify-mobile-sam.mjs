@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import {valideerSamKoppeling,startMobieleSam} from "../lib/mobiele-sam.ts";
+import {valideerSamKoppeling,startMobieleSam,testSamPriveverbinding} from "../lib/mobiele-sam.ts";
 const code="a".repeat(43),k=valideerSamKoppeling("https://mac.fixture.ts.net",code);
 assert.equal(k.adres,"https://mac.fixture.ts.net");
 for(const invalid of ["http://mac.fixture.ts.net","https://mac.fixture.ts.net.evil.example","https://mac.fixture.ts.net:33","https://someone@mac.fixture.ts.net","https://mac.fixture.ts.net/sam","https://mac.fixture.ts.net/?secret=1"])assert.equal(valideerSamKoppeling(invalid,code),null);
@@ -40,3 +40,10 @@ assert.equal(JSON.parse(sent[0]).type,"auth");assert.equal(JSON.parse(sent[0]).t
 ws.onmessage({data:JSON.stringify({type:"state",state:"listening",active:true})});assert.equal(phases.at(-1),"listening");
 call.stop();assert(trackStopped);assert.equal(JSON.parse(sent.at(-1)).type,"stop");assert.equal(ws.readyState,3);
 console.log("Mobile Sam: veilige .ts.net-adressen, 16kHz 20ms PCM, direct verbinden, authenticatie pas met microfoon, ophangen/cleanup: OK");
+
+// The separate private-route probe neither starts the mic nor sends auth/stop.
+const before=sent.length;
+globalThis.fetch=async (url,options)=>{assert.equal(url,"https://mac.fixture.ts.net/sam/health");assert.equal(options.credentials,"omit");return new Response(null,{status:403})};
+const previousSocket=ws;const probe=testSamPriveverbinding("mac.fixture.ts.net");assert.equal(ws,previousSocket);await new Promise(r=>setTimeout(r,0));assert.notEqual(ws,previousSocket);ws.readyState=Socket.OPEN;ws.onopen();
+const probeResult=await probe;assert(probeResult.includes("HTTP 403"));assert(probeResult.includes("101"));assert.equal(sent.length,before);assert.equal(ws.readyState,3);
+console.log("Separate mobile probe: reachable refusal distinguished from transport failure, no authentication or audio transmitted.");

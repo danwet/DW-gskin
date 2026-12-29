@@ -3,12 +3,30 @@ export type MobieleSamFase="unlinked"|"connecting"|"listening"|"thinking"|"speak
 export type SamKoppeling={adres:string;code:string};
 export type SamGesprek={stop:()=>void;mute:(value:boolean)=>void};
 const key=(owner:string)=>"focus-mobiele-sam-v1:"+owner.trim().toLowerCase();
-export function valideerSamKoppeling(adres:string,code:string):SamKoppeling|null{
+export function valideerSamAdres(adres:string):string|null{
   try{
     const url=new URL(adres.trim().includes("://")?adres.trim():"https://"+adres.trim());
-    if(url.protocol!=="https:"||!url.hostname.endsWith(".ts.net")||url.hostname.length>253||url.username||url.password||url.port||url.search||url.hash||url.pathname!=="/"||!/^[-\w]{43}$/.test(code.trim()))return null;
-    return {adres:url.origin,code:code.trim()};
+    if(url.protocol!=="https:"||!url.hostname.endsWith(".ts.net")||url.hostname.length>253||url.username||url.password||url.port||url.search||url.hash||url.pathname!=="/")return null;
+    return url.origin;
   }catch{return null;}
+}
+export function valideerSamKoppeling(adres:string,code:string):SamKoppeling|null{
+  const origin=valideerSamAdres(adres);return origin&&/^[-\w]{43}$/.test(code.trim())?{adres:origin,code:code.trim()}:null;
+}
+/** An explicit private transport test. No mic, token or authenticated WebSocket
+ * message: the Mac never opens a Phonic session on this path. */
+export async function testSamPriveverbinding(adres:string):Promise<string>{
+  const origin=valideerSamAdres(adres);if(!origin)return "Vul eerst het privé-HTTPS-adres (.ts.net) in.";
+  // Sequential requests: Safari can fail a WS upgrade while an HTTP request
+  // to the same host is in progress. A GET also lets the browser ask for any
+  // per-site local-network permission before attempting the socket.
+  const health=await fetch(origin+"/sam/health",{credentials:"omit",cache:"no-store",signal:AbortSignal.timeout(5000)}).then(r=>`HTTPS: HTTP ${r.status}${r.ok?" (Mac bereikbaar)":" (Mac bereikbaar, toegang geweigerd)"}`).catch(()=>"HTTPS: geen antwoord vanuit deze browser");
+  const ws=await new Promise<string>(resolve=>{
+    let ws:WebSocket|null=null;let done=false;let timer=0;
+    const finish=(s:string)=>{if(done)return;done=true;clearTimeout(timer);try{ws?.close()}catch{}resolve(s)};
+    try{ws=new WebSocket(origin.replace(/^https:/,"wss:")+"/sam/ws");ws.onopen=()=>finish("WebSocket: verbonden (101)");ws.onerror=()=>finish("WebSocket: geweigerd of geblokkeerd");ws.onclose=()=>finish("WebSocket: gesloten vóór verbinding");timer=window.setTimeout(()=>finish("WebSocket: geen antwoord"),5000)}catch{finish("WebSocket: kon niet starten")}
+  });
+  return `${health} · ${ws}. Geen gesprek gestart.`;
 }
 export function leesSamKoppeling(owner:string):SamKoppeling|null{
   if(!owner)return null;
@@ -47,15 +65,17 @@ export function startMobieleSam(k:SamKoppeling,signal:AbortSignal,onFase:(fase:M
   onFase("connecting","Verbinding maken…");
   try{socket=new WebSocket(socketUrl);socket.binaryType="arraybuffer"}catch{fail("Controleer het privé-adres van de Mac.");return {stop,mute(){}}}
   const authIfReady=()=>{if(!stopped&&!authenticated&&socket?.readyState===WebSocket.OPEN&&worklet){authenticated=true;socket.send(JSON.stringify({type:"auth",token:k.code}))}};
-  socket.onopen=authIfReady;
+  let opened=false;
+  socket.onopen=()=>{opened=true;authIfReady()};
   socket.onerror=()=>{
+    if(stopped)return;if(opened){fail("De privéverbinding was geopend, maar werd onderbroken.");return}
     fail("WebSocket naar de Mac mislukt. Bereikbaarheid controleren…");
     // One bounded, credential-free HTTPS check over the same private tailnet.
     // No requests to Vercel/Supabase and no additional microphone activity.
     void fetch(k.adres+"/sam/health",{cache:"no-store",credentials:"omit",signal:AbortSignal.timeout(5000)}).then(r=>{
       if(signal.aborted)return;
       onFase("error",r.ok?"Mac bereikbaar via Tailscale, maar de WebSocket wordt geweigerd. Bekijk de iPhone-diagnose op de Mac.":"De privéverbinding werd geweigerd. Controleer de iPhone-diagnose op de Mac.");
-    }).catch(()=>{if(!signal.aborted)onFase("error","Mac niet bereikbaar vanuit deze browser. Controleer Tailscale en open het privé-adres rechtstreeks in Safari.");});
+    }).catch(()=>{if(!signal.aborted)onFase("error","De browser kan de privéverbinding niet openen. Test de privéverbinding hieronder en controleer de lokale-netwerktoestemming in Safari.");});
   };
   socket.onclose=()=>{if(!stopped&&!ended)fail("Verbinding met de Mac verbroken.")};
   connectTimer=window.setTimeout(()=>fail("De privéverbinding reageert niet. Controleer Tailscale en Focus."),30000);

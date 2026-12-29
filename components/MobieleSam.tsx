@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
 import {Phone,PhoneOff,Mic,MicOff,ChevronDown} from "lucide-react";
-import {leesSamKoppeling,bewaarSamKoppeling,valideerSamKoppeling,startMobieleSam,type SamGesprek,type SamKoppeling,type MobieleSamFase} from "@/lib/mobiele-sam";
+import {leesSamKoppeling,bewaarSamKoppeling,valideerSamKoppeling,valideerSamAdres,testSamPriveverbinding,startMobieleSam,type SamGesprek,type SamKoppeling,type MobieleSamFase} from "@/lib/mobiele-sam";
 import {maakLijnbeweging,type LijnStatus} from "@/lib/briefing-lijnen";
 
 const TEXT:Record<MobieleSamFase,string>={unlinked:"Mac nog niet gekoppeld",connecting:"Verbinding maken…",listening:"Sam luistert",thinking:"Sam denkt",speaking:"Sam spreekt",ended:"Gesprek beëindigd",error:"Verbinding niet beschikbaar"};
@@ -11,6 +11,9 @@ export function MobieleSam({cards=false,owner=""}:{cards?:boolean;owner?:string}
   const [fase,setFase]=useState<MobieleSamFase>("unlinked"),[melding,setMelding]=useState(""),[muted,setMuted]=useState(false);
   const [adres,setAdres]=useState(""),[code,setCode]=useState(""),[pairError,setPairError]=useState("");
   const [seconds,setSeconds]=useState(0);
+  const [diagnosing,setDiagnosing]=useState(false),[diagnostic,setDiagnostic]=useState("");
+  const diagnose=async()=>{if(diagnosing)return;setDiagnosing(true);setDiagnostic("");try{setDiagnostic(await testSamPriveverbinding(adres));}catch{setDiagnostic("De browser kon de test niet uitvoeren.");}finally{setDiagnosing(false)}};
+  const privateUrl=valideerSamAdres(adres);
   const fab=useRef<HTMLButtonElement>(null),dialog=useRef<HTMLDialogElement>(null),closeTimer=useRef<number|undefined>(undefined);
   const gesprek=useRef<SamGesprek|null>(null),controller=useRef<AbortController|null>(null),startTime=useRef<number|null>(null);
   const svg=useRef<SVGSVGElement>(null),meter=useRef({gemiddeld:-160,piek:-160}),animation=useRef<Awaited<ReturnType<typeof maakLijnbeweging>>|null>(null);
@@ -34,7 +37,7 @@ export function MobieleSam({cards=false,owner=""}:{cards?:boolean;owner?:string}
   };
   const show=()=>{
     const d=dialog.current;if(!d||d.open)return;
-    clearTimeout(closeTimer.current);setClosing(false);setPairError("");setMelding("");setSeconds(0);setMuted(false);
+    clearTimeout(closeTimer.current);setClosing(false);setPairError("");setDiagnostic("");setMelding("");setSeconds(0);setMuted(false);
     d.showModal();setOpen(true);
     const k=leesSamKoppeling(owner);if(k){setAdres(k.adres);begin(k);}else{setFase("unlinked");setAdres("");setCode("");}
   };
@@ -97,7 +100,8 @@ export function MobieleSam({cards=false,owner=""}:{cards?:boolean;owner?:string}
             <label>Koppelcode<input type="password" autoComplete="off" autoCapitalize="none" spellCheck={false} placeholder="Vanuit Instellingen op je Mac" value={code} onChange={e=>setCode(e.target.value)}/></label>
             {pairError&&<p role="alert" className="mobiele-sam-pair-error">{pairError}</p>}
             <button type="button" className="mobiele-sam-koppelknop glas-als-menubalk focus-ring" disabled={!adres.trim()||!code.trim()} onClick={pair}>Koppelen &amp; bellen</button>
-          </div>:<><p className="mobiele-sam-uitleg">{melding||(fase==="ended"?"Tot de volgende keer.":fase==="connecting"?"Een beveiligd gesprek met je eigen Mac opzetten…": "Privé verbonden met je eigen Sam.")}</p>{fase==="error"&&<div className="flex flex-col gap-2 mt-2"><button type="button" className="mobiele-sam-koppelknop glas-als-menubalk focus-ring" onClick={()=>{const k=leesSamKoppeling(owner);if(k)begin(k);else repair()}}>Opnieuw verbinden</button><button type="button" className="text-[12px] text-[var(--muted)] focus-ring rounded-lg px-2 py-1" onClick={repair}>Koppeling wijzigen</button></div>}</>}
+            <button type="button" className="text-[12px] text-[var(--muted)] focus-ring rounded-lg px-2 py-1" disabled={diagnosing||!adres.trim()} onClick={()=>void diagnose()}>{diagnosing?"Verbinding testen…":"Test privéverbinding"}</button>{diagnostic&&<p role="status" className="text-[12px] text-[var(--muted)]">{diagnostic}</p>}{privateUrl&&diagnostic&&<a href={privateUrl+"/sam/health"} target="_blank" rel="noopener noreferrer" className="text-[12px] text-[var(--muted)] focus-ring rounded-lg px-2 py-1 underline">Open privé-adres in Safari (een 403-melding is ook bereikbaar)</a>}
+          </div>:<><p className="mobiele-sam-uitleg">{melding||(fase==="ended"?"Tot de volgende keer.":fase==="connecting"?"Een beveiligd gesprek met je eigen Mac opzetten…": "Privé verbonden met je eigen Sam.")}</p>{fase==="error"&&<div className="flex flex-col gap-2 mt-2"><button type="button" className="mobiele-sam-koppelknop glas-als-menubalk focus-ring" onClick={()=>{const k=leesSamKoppeling(owner);if(k)begin(k);else repair()}}>Opnieuw verbinden</button><button type="button" className="text-[12px] text-[var(--muted)] focus-ring rounded-lg px-2 py-1" onClick={repair}>Koppeling wijzigen</button><button type="button" className="text-[12px] text-[var(--muted)] focus-ring rounded-lg px-2 py-1" disabled={diagnosing||!adres.trim()} onClick={()=>void diagnose()}>{diagnosing?"Verbinding testen…":"Test privéverbinding"}</button>{diagnostic&&<p role="status" className="text-[12px] text-[var(--muted)]">{diagnostic}</p>}{privateUrl&&diagnostic&&<a href={privateUrl+"/sam/health"} target="_blank" rel="noopener noreferrer" className="text-[12px] text-[var(--muted)] focus-ring rounded-lg px-2 py-1 underline">Open privé-adres in Safari (een 403-melding is ook bereikbaar)</a>}</div>}</>}
         </div>
         <footer className="mobiele-sam-gesprek-bediening">
           <div className="mobiele-sam-actions mobiele-sam-actions-direct">

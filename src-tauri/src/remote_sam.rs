@@ -106,8 +106,12 @@ async fn observe_request(req:Request,next:Next)->Response{
 }
 pub fn diagnostics()->Response{ok(json!({"last":LAST_REQUEST.lock().ok().and_then(|v|v.clone()),"health":LAST_HEALTH.lock().ok().and_then(|v|v.clone())}))}
 async fn health(h:HeaderMap)->Response{
-    if allowed(&h).is_none(){return error(StatusCode::FORBIDDEN,"Privé Focus-verbinding vereist.")}
-    ([(header::ACCESS_CONTROL_ALLOW_ORIGIN,WEB_ORIGIN),(header::CACHE_CONTROL,"no-store")],Json(json!({"ok":true}))).into_response()
+    let correct_origin=h.get(header::ORIGIN).and_then(|v|v.to_str().ok())==Some(WEB_ORIGIN);
+    if !correct_origin{return error(StatusCode::FORBIDDEN,"Privé Focus-verbinding vereist.")}
+    // The already-allowlisted Focus origin may distinguish an HTTP refusal
+    // from a transport failure. Identity is still mandatory for a 200.
+    let (status,value)=if allowed(&h).is_some(){(StatusCode::OK,json!({"ok":true}))}else{(StatusCode::FORBIDDEN,json!({"ok":false}))};
+    (status,[(header::ACCESS_CONTROL_ALLOW_ORIGIN,WEB_ORIGIN),(header::CACHE_CONTROL,"no-store")],Json(value)).into_response()
 }
 async fn upgrade(h:HeaderMap,ws:WebSocketUpgrade)->Response{
     let Some(login)=allowed(&h)else{return error(StatusCode::FORBIDDEN,"Alleen Focus via je private Tailscale-netwerk.");};
@@ -168,7 +172,7 @@ pub async fn listen(){
 }
 #[cfg(test)] mod tests{
  use super::*;
- #[tokio::test] async fn health_checks_same_origin_and_private_identity(){let mut h=HeaderMap::new();h.insert(header::ORIGIN,WEB_ORIGIN.parse().unwrap());assert_eq!(health(h.clone()).await.status(),StatusCode::FORBIDDEN);h.insert("tailscale-user-login","fixture@example.invalid".parse().unwrap());let r=health(h.clone()).await;assert_eq!(r.status(),StatusCode::OK);assert_eq!(r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],WEB_ORIGIN);h.insert(header::ORIGIN,"https://wrong.example".parse().unwrap());assert_eq!(health(h).await.status(),StatusCode::FORBIDDEN);}
+ #[tokio::test] async fn health_checks_same_origin_and_private_identity(){let mut h=HeaderMap::new();h.insert(header::ORIGIN,WEB_ORIGIN.parse().unwrap());let denied=health(h.clone()).await;assert_eq!(denied.status(),StatusCode::FORBIDDEN);assert_eq!(denied.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],WEB_ORIGIN);h.insert("tailscale-user-login","fixture@example.invalid".parse().unwrap());let r=health(h.clone()).await;assert_eq!(r.status(),StatusCode::OK);assert_eq!(r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],WEB_ORIGIN);h.insert(header::ORIGIN,"https://wrong.example".parse().unwrap());let wrong=health(h).await;assert_eq!(wrong.status(),StatusCode::FORBIDDEN);assert!(wrong.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());}
  #[test] fn checks_origin_and_tailnet(){let mut h=HeaderMap::new();h.insert(header::ORIGIN,WEB_ORIGIN.parse().unwrap());assert!(allowed(&h).is_none());h.insert("tailscale-user-login","fixture@example.invalid".parse().unwrap());assert_eq!(allowed(&h).as_deref(),Some("fixture@example.invalid"));h.insert(header::ORIGIN,"https://wrong.example".parse().unwrap());assert!(allowed(&h).is_none());}
  #[test] fn actual_loopback_handshake_fails_closed(){
    let rt=tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
