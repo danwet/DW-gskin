@@ -49,19 +49,11 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
   const [status,setStatus]=useState<Awaited<ReturnType<typeof phonicStatus>>|null>(null);
   const [error,setError]=useState("");
   const [pending,setPending]=useState(false);
-  const [testing,setTesting]=useState(false);const [testResult,setTestResult]=useState("");
   const [voices,setVoices]=useState<{id:string;name:string}[]>([]);
-  const [mobileDiagnostic,setMobileDiagnostic]=useState("");
   const [pairCode,setPairCode]=useState("");const [pairMessage,setPairMessage]=useState("");
   const [privateDashboardEnabled,setPrivateDashboardEnabled]=useState(false);
   async function dashboardPermission(enabled?:boolean){try{const r=await fetch("/native/phonic-remote/dashboard",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({account:owner,...(enabled===undefined?{}:{enabled})}),cache:"no-store"});const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(data.error||"Privé dashboardtoegang niet beschikbaar.");setPrivateDashboardEnabled(data.enabled===true);if(enabled!==undefined)setPairMessage(enabled?"Privé Focus-dashboard toegestaan voor de huidige koppeling.":"Privé dashboardtoegang ingetrokken.");}catch(e){if(enabled!==undefined)setPairMessage(e instanceof Error?e.message:"Privé dashboardtoegang niet beschikbaar.");}}
   useEffect(()=>{if(desktop&&cfg.enabled&&cfg.mobile&&owner)void dashboardPermission();else setPrivateDashboardEnabled(false);},[desktop,cfg.enabled,cfg.mobile,owner]);
-  async function checkMobileDiagnostic(){
-    try{const r=await fetch("/native/phonic-remote/diagnostics",{cache:"no-store",signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error();const {last,health}=await r.json();
-      const entries=[last,health].filter(Boolean);if(!entries.length){setMobileDiagnostic("Sinds het starten van Focus is er nog geen iPhone-aanvraag ontvangen.");return;}
-      setMobileDiagnostic(entries.map(v=>`${new Date(v.at*1000).toLocaleTimeString("nl-NL")} · ${v.websocket?"WebSocket":"HTTPS"} · HTTP ${v.status} · ${v.origin_ok?"Focus-oorsprong klopt":"Oorsprong niet toegestaan"} · ${v.identity_present?"Tailscale-identiteit ontvangen":"Tailscale-identiteit ontbreekt"}${v.websocket&&!v.upgrade?" · Upgrade ontbreekt":""}`).join("\n"));
-    }catch{setMobileDiagnostic("Diagnose niet beschikbaar.");}
-  }
   async function pairMobile(revoke=false){
     setError("");setPending(true);setPairMessage("");
     try{await phonicRemotePost("config",{account:owner,enabled:cfg.enabled&&cfg.mobile,voice:cfg.voice,karakter:leesSamKarakter(),delen:cfg.delen,memory:cfg.memory,limit_minutes:cfg.limitMinutes,reset_day:cfg.resetDay,tijd:new Date().toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam"})});const r=await phonicRemotePost<{token?:string;paired:boolean}>("pair",{account:owner,revoke});setPairCode(r.token??"");setPrivateDashboardEnabled(false);setPairMessage(revoke?"Koppelcode ingetrokken.":"Kopieer deze code naar je iPhone. Deel hem niet met anderen.");}
@@ -108,11 +100,6 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
     try{const r=await phonicPost<{voices:{id:string;name:string}[]}>("voices",{account:owner});setVoices(r.voices);await refresh();}
     catch(e){setError(e instanceof Error?e.message:"Stemmen niet beschikbaar.");}finally{setPending(false);}
   }
-  async function testConnection(){
-    if(!owner||testing||state.active)return;setTesting(true);setTestResult("");
-    try{const r=await phonicPost<{connected:boolean;audio:boolean}>("test-connection",{account:owner,voice:cfg.voice,karakter:"",delen:false,memory:false,limit_minutes:cfg.limitMinutes,reset_day:cfg.resetDay,tijd:""},AbortSignal.timeout(22000));setTestResult(r.connected&&r.audio?"Verbonden: Phonic heeft daadwerkelijk audio teruggestuurd.":"Verbonden, maar nog geen audio ontvangen.");await refresh();}
-    catch(e){setTestResult(e instanceof Error?e.message:"Verbindingstest mislukt.");}finally{setTesting(false)}
-  }
   const b=status?budgetPhonic(status.used_seconds,cfg.limitMinutes):null;
   const reset=phonicResetDatum(cfg.resetDay,now);
   const resetLabel=reset.toLocaleString("nl-NL",{day:"numeric",month:"long",year:"numeric",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Amsterdam"});
@@ -151,7 +138,7 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
           <div className="flex flex-wrap gap-2"><button className={button} disabled={pending||state.active} onClick={()=>void pairMobile()}>Nieuwe koppelcode</button><button className={button} disabled={pending||state.active} onClick={()=>void pairMobile(true)}>Intrekken</button></div>
           {pairCode&&<div className="flex items-center gap-2"><input className={input+" min-w-0 flex-1"} type="password" readOnly value={pairCode} aria-label="Koppelcode voor iPhone"/><button className={button} onClick={()=>void navigator.clipboard.writeText(pairCode).then(()=>setPairMessage("Koppelcode gekopieerd.")).catch(()=>setPairMessage("Selecteer en kopieer de code handmatig."))}>Kopieer</button></div>}
           <Toggle title="Privé Focus-dashboard op iPhone" sub="Alleen de huidige gekoppelde iPhone mag het bestaande Focus-dashboard via deze Mac openen. Ingetrokken bij nieuwe koppeling." on={privateDashboardEnabled} disabled={pending||state.active} onChange={()=>void dashboardPermission(!privateDashboardEnabled)}/>
-          {pairMessage&&<p role="status" className="text-[12px] text-[var(--muted)]">{pairMessage}</p>}<button type="button" className={button} onClick={()=>void checkMobileDiagnostic()}>Controleer laatste iPhone-poging</button>{mobileDiagnostic&&<p role="status" className="whitespace-pre-line text-[12px] text-[var(--muted)]">{mobileDiagnostic}</p>}
+          {pairMessage&&<p role="status" className="text-[12px] text-[var(--muted)]">{pairMessage}</p>}
         </div>}
         <Toggle title="Focus-gegevens delen tijdens gesprekken" sub="Alleen op aanvraag een beperkt overzicht; geen mailteksten, bijlagen, IBAN of tokens." on={cfg.delen} disabled={!cfg.enabled||state.active} onChange={()=>save({delen:!cfg.delen})}/>
         <div className="rounded-xl border border-[var(--line)] p-3"><label htmlFor="phonic-voice" className="text-[14px] font-medium">Stem van Sam</label>
@@ -160,18 +147,13 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
           </select><button type="button" className={button+" shrink-0"} disabled={!status?.configured||pending||state.active} onClick={()=>void loadVoices()}>Laad stemmen</button></div>
           <p className="mt-2 text-[11px] text-[var(--muted)]">Nederlandse taal; de bestaande Chatterbox-stemmen worden niet veranderd.</p>
         </div>
-        <div className="flex flex-wrap gap-2"><button type="button" className={button+" inline-flex items-center gap-2"} disabled={!cfg.enabled||!status?.configured} onClick={state.active?stopPhonic:startPhonic}>{state.active?<><MicOff size={15}/> Stop gesprek</>:<><Mic size={15}/> Probeer live gesprek</>}</button>
+        <div className="flex flex-wrap gap-2"><button type="button" className={button+" inline-flex items-center gap-2"} disabled={!cfg.enabled||!status?.configured} onClick={state.active?stopPhonic:startPhonic}>{state.active?<><MicOff size={15}/> Stop gesprek</>:<><Mic size={15}/> Start gesprek</>}</button>
         {cfg.enabled&&cfg.wake&&!state.armed&&!state.active&&<button type="button" className={button} onClick={()=>void phonicPost("wake",{account:owner,enabled:true}).catch(e=>setError(e.message))}><Radio size={14} className="inline"/> Heractiveer ‘Hey Sam’</button>}</div>
         {(error||state.message)&&<p role="status" className="text-[12px] text-[var(--muted)]">{error||state.message}</p>}
       </>:<p className="text-[13px] text-[var(--muted)]">{status?.configured?"Phonic-account gekoppeld":status?.credential_state==="locked"?"Sleutelhanger vergrendeld · open Instellingen":status?"Nog niet gekoppeld":"Account controleren…"}{state.message?` · ${state.message}`:""}</p>}
       {view==="settings"&&<p className="flex gap-2 text-[12px] text-[var(--muted)] leading-relaxed"><ShieldCheck size={16} className="shrink-0"/> Phonic Starter bewaart gesprekken standaard. De live route stuurt audio en het karakter naar Phonic; alleen relevante persoonlijke herinneringen met Het Brein ingeschakeld en geselecteerde Focus-feiten met de aparte toestemming hierboven worden gedeeld. Lokale briefings en meldingen gebruiken deze route niet. <a className="underline" href="https://docs.phonic.ai/docs/platform/retention" target="_blank" rel="noreferrer">Privacy</a></p>}
     </div>
-    {!blocked&&view==="dashboard"&&<div className={card+" p-4 space-y-3"}>
-      <h4 className="text-[17px] font-semibold">Phonic-verbinding</h4>
-      <button type="button" className={button} onClick={()=>void testConnection()} disabled={!status?.configured||testing||state.active}>{testing?"Verbinding testen…":"Test Phonic-verbinding"}</button>
-      <p className="text-[12px] text-[var(--muted)]">Korte echte audiotest zonder microfoon of persoonlijke gegevens; maximaal circa twee dollarcent van je tegoed.</p>
-      {testResult&&<p role="status" className="text-[13px] text-[var(--muted)]">{testResult}</p>}
-    </div>}
+
     {!blocked&&view==="dashboard"&&<div className={card+" p-4 space-y-3"}>
       <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2"><Wallet size={19} style={{color:accent}}/><h4 className="text-[17px] font-semibold">Maandbudget</h4></div><span className="text-[11px] text-[var(--muted)]">Starter · USD</span></div>
       <div className="grid grid-cols-2 gap-3">
