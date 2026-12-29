@@ -13,6 +13,23 @@ export function valideerSamAdres(adres:string):string|null{
 export function valideerSamKoppeling(adres:string,code:string):SamKoppeling|null{
   const origin=valideerSamAdres(adres);return origin&&/^[-\w]{43}$/.test(code.trim())?{adres:origin,code:code.trim()}:null;
 }
+type LocalRequestInit=RequestInit&{targetAddressSpace?:"local"};
+function isCrossOrigin(origin:string){return typeof location!=="undefined"&&location.origin!==origin;}
+export function privateHealthInit(origin:string,timeout=5000):LocalRequestInit{
+  const init:LocalRequestInit={credentials:"omit",cache:"no-store",signal:AbortSignal.timeout(timeout)};
+  if(isCrossOrigin(origin)){try{
+    // Standards-based LNA opt-in: unsupported browsers may ignore the new
+    // dictionary member. Detect Request.targetAddressSpace without guessing
+    // from UA, and never retry a denied permission with a different address.
+    const request=new Request(origin+"/sam/health",{...init,targetAddressSpace:"local"} as LocalRequestInit) as Request&{targetAddressSpace?:string};
+    if(request.targetAddressSpace==="local")init.targetAddressSpace="local";
+  }catch{ /* Older WebKit: keep the ordinary secure HTTPS request. */ }}
+  return init;
+}
+async function localPermission():Promise<string>{try{
+  const p=await navigator.permissions?.query({name:"local-network" as PermissionName});return p?.state??"niet beschikbaar";
+}catch{return "niet beschikbaar";}}
+function permissionLabel(state:string){return ({granted:"toegestaan",denied:"geweigerd",prompt:"vragen"} as Record<string,string>)[state]??state;}
 /** An explicit private transport test. No mic, token or authenticated WebSocket
  * message: the Mac never opens a Phonic session on this path. */
 export async function testSamPriveverbinding(adres:string):Promise<string>{
@@ -20,13 +37,17 @@ export async function testSamPriveverbinding(adres:string):Promise<string>{
   // Sequential requests: Safari can fail a WS upgrade while an HTTP request
   // to the same host is in progress. A GET also lets the browser ask for any
   // per-site local-network permission before attempting the socket.
-  const health=await fetch(origin+"/sam/health",{credentials:"omit",cache:"no-store",signal:AbortSignal.timeout(5000)}).then(r=>`HTTPS: HTTP ${r.status}${r.ok?" (Mac bereikbaar)":" (Mac bereikbaar, toegang geweigerd)"}`).catch(()=>"HTTPS: geen antwoord vanuit deze browser");
+  const before=localPermission();
+  const opts=privateHealthInit(origin,20000);
+  const health=await fetch(origin+"/sam/health",opts).then(r=>`HTTPS: HTTP ${r.status}${r.ok?" (Mac bereikbaar)":" (Mac bereikbaar, toegang geweigerd)"}`).catch(()=>"HTTPS: geen antwoord vanuit deze browser");
+  const after=await localPermission();
+  if(after==="denied")return `Lokale netwerktoegang: geweigerd · ${health}. Geen gesprek gestart.`;
   const ws=await new Promise<string>(resolve=>{
     let ws:WebSocket|null=null;let done=false;let timer=0;
     const finish=(s:string)=>{if(done)return;done=true;clearTimeout(timer);try{ws?.close()}catch{}resolve(s)};
     try{ws=new WebSocket(origin.replace(/^https:/,"wss:")+"/sam/ws");ws.onopen=()=>finish("WebSocket: verbonden (101)");ws.onerror=()=>finish("WebSocket: geweigerd of geblokkeerd");ws.onclose=()=>finish("WebSocket: gesloten vóór verbinding");timer=window.setTimeout(()=>finish("WebSocket: geen antwoord"),5000)}catch{finish("WebSocket: kon niet starten")}
   });
-  return `${health} · ${ws}. Geen gesprek gestart.`;
+  return `${health} · ${ws}. Lokale netwerktoegang: ${permissionLabel(await before)} → ${permissionLabel(after)} (${opts.targetAddressSpace==="local"?"expliciet verzoek":"standaard HTTPS"}). Geen gesprek gestart.`;
 }
 export function leesSamKoppeling(owner:string):SamKoppeling|null{
   if(!owner)return null;
@@ -63,21 +84,12 @@ export function startMobieleSam(k:SamKoppeling,signal:AbortSignal,onFase:(fase:M
   signal.addEventListener("abort",stop,{once:true});
   if(signal.aborted){cleanup();return {stop,mute(){}}}
   onFase("connecting","Verbinding maken…");
-  try{socket=new WebSocket(socketUrl);socket.binaryType="arraybuffer"}catch{fail("Controleer het privé-adres van de Mac.");return {stop,mute(){}}}
   const authIfReady=()=>{if(!stopped&&!authenticated&&socket?.readyState===WebSocket.OPEN&&worklet){authenticated=true;socket.send(JSON.stringify(privateSession&&k.adres===location.origin?{type:"auth_private"}:{type:"auth",token:k.code}))}};
-  let opened=false;
-  socket.onopen=()=>{opened=true;authIfReady()};
-  socket.onerror=()=>{
-    if(stopped)return;if(opened){fail("De privéverbinding was geopend, maar werd onderbroken.");return}
-    fail("WebSocket naar de Mac mislukt. Bereikbaarheid controleren…");
-    // One bounded, credential-free HTTPS check over the same private tailnet.
-    // No requests to Vercel/Supabase and no additional microphone activity.
-    void fetch(k.adres+"/sam/health",{cache:"no-store",credentials:"omit",signal:AbortSignal.timeout(5000)}).then(r=>{
-      if(signal.aborted)return;
-      onFase("error",r.ok?"Mac bereikbaar via Tailscale, maar de WebSocket wordt geweigerd. Bekijk de iPhone-diagnose op de Mac.":"De privéverbinding werd geweigerd. Controleer de iPhone-diagnose op de Mac.");
-    }).catch(()=>{if(!signal.aborted)onFase("error","De browser kan de privéverbinding niet openen. Test de privéverbinding hieronder en controleer de lokale-netwerktoestemming in Safari.");});
+  let opened=false,verifiedHealth=false;
+  const transportError=()=>{
+    if(stopped)return;if(opened){fail("De privéverbinding was geopend, maar werd onderbroken.");return;}
+    fail(verifiedHealth?"Mac bereikbaar, maar WebSocket wordt geweigerd.":"De browser kan de privéverbinding niet openen. Test de privéverbinding hieronder en controleer de lokale-netwerktoestemming in Safari.");
   };
-  socket.onclose=()=>{if(!stopped&&!ended)fail("Verbinding met de Mac verbroken.")};
   connectTimer=window.setTimeout(()=>fail("De privéverbinding reageert niet. Controleer Tailscale en Focus."),30000);
   const buffer=new Float32Array(meter.fftSize);
   const measure=()=>{if(stopped)return;meter.getFloatTimeDomainData(buffer);let sum=0,peak=0;for(const x of buffer){sum+=x*x;peak=Math.max(peak,Math.abs(x))}onMeter(20*Math.log10(Math.max(1e-8,Math.sqrt(sum/buffer.length))),20*Math.log10(Math.max(1e-8,peak)));raf=requestAnimationFrame(measure)};
@@ -96,7 +108,7 @@ export function startMobieleSam(k:SamKoppeling,signal:AbortSignal,onFase:(fase:M
     const delay=Math.max(0,Math.min(4500,(next-audio.currentTime)*1000+60));
     finishTimer=window.setTimeout(()=>{if(!stopped){onFase(message?"error":"ended",message);cleanup()}},delay);
   };
-  socket.onmessage=e=>{
+  const onMessage=(e:MessageEvent)=>{
     if(stopped||ended)return;
     if(e.data instanceof ArrayBuffer){play(e.data);return}
     if(typeof e.data!=="string")return;
@@ -114,8 +126,27 @@ export function startMobieleSam(k:SamKoppeling,signal:AbortSignal,onFase:(fase:M
       }
     }catch{fail("Onbekend antwoord van de Mac.")}
   };
+  const openTransport=()=>{if(stopped)return;try{
+    socket=new WebSocket(socketUrl);socket.binaryType="arraybuffer";
+    socket.onopen=()=>{opened=true;authIfReady()};socket.onerror=transportError;
+    socket.onclose=()=>{if(!stopped&&!ended)fail("Verbinding met de Mac verbroken.")};socket.onmessage=onMessage;
+  }catch{fail("Controleer het privé-adres van de Mac.")}};
+  if(isCrossOrigin(k.adres)){
+    // Begin under the original user gesture. The browser may show its own
+    // per-site local network permission prompt; no mic/audio/auth leaves here.
+    const opts=privateHealthInit(k.adres,20000);
+    void fetch(k.adres+"/sam/health",opts).then(r=>{
+      if(stopped)return;if(!r.ok){fail("Mac bereikbaar, maar privétoegang geweigerd. Controleer de Tailscale-identiteit.");return;}
+      verifiedHealth=true;openTransport();
+    }).catch(async()=>{if(stopped)return;
+      if(await localPermission()==="denied"){fail("Safari weigert Focus toegang tot het lokale netwerk. Geef alleen Focus toestemming als Safari daarom vraagt.");return;}
+      // Older browsers can support WSS while rejecting an ordinary CORS GET.
+      // Try the same secure socket once, never a public relay or address change.
+      openTransport();
+    });
+  }else openTransport();
   // Only authenticate/start the paid session after mic permission and the
-  // worklet are ready; the transport handshake starts immediately on tap.
+  // worklet are ready; permission/transport starts from the original tap.
   if(!audio.audioWorklet){fail("AudioWorklet is niet beschikbaar in deze browser.");return {stop,mute(){}}}
   void Promise.all([resume,navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false}).then(s=>{
     if(stopped){s.getTracks().forEach(t=>t.stop());throw Error("Geannuleerd")}stream=s;return s;

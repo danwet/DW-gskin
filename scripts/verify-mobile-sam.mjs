@@ -52,3 +52,13 @@ console.log("Separate mobile probe: reachable refusal distinguished from transpo
 globalThis.location={origin:"https://mac.fixture.ts.net"};
 const beforePrivate=sent.length;const privateCall=startMobieleSam({adres:location.origin,code:""},new AbortController().signal,()=>{},()=>{},true);ws.readyState=Socket.OPEN;ws.onopen();await new Promise(r=>setTimeout(r,0));assert.deepEqual(JSON.parse(sent[beforePrivate]),{type:"auth_private"});privateCall.stop();
 console.log("Private dashboard uses same-origin authenticated session, no JS pairing token.");
+
+// Public standby must request browser-supported LNA on the existing user-click
+// route, and must not open a socket or send auth before the HTTPS response.
+globalThis.location={origin:"https://public.fixture.invalid"};
+const NativeRequest=globalThis.Request;globalThis.Request=class extends NativeRequest{constructor(url,init){super(url,init);this.targetAddressSpace=init.targetAddressSpace;}};
+navigator.permissions={query:async()=>({state:"granted"})};
+let resolveHealth;globalThis.fetch=(url,options)=>{assert.equal(url,"https://mac.fixture.ts.net/sam/health");assert.equal(options.targetAddressSpace,"local");assert.equal(options.credentials,"omit");return new Promise(r=>resolveHealth=r)};
+const beforeLnaSocket=ws,beforeLna=sent.length;const lna=startMobieleSam(k,new AbortController().signal,()=>{},()=>{});assert.equal(ws,beforeLnaSocket);assert.equal(sent.length,beforeLna);resolveHealth(new Response(null,{status:200}));await new Promise(r=>setTimeout(r,0));assert.notEqual(ws,beforeLnaSocket);ws.readyState=Socket.OPEN;ws.onopen();await new Promise(r=>setTimeout(r,0));assert.equal(JSON.parse(sent[beforeLna]).token,code);lna.stop();
+navigator.permissions={query:async()=>({state:"denied"})};globalThis.fetch=async()=>{throw Error("Denied")};const deniedSocket=ws,deniedSent=sent.length,deniedPhases=[];startMobieleSam(k,new AbortController().signal,(p)=>deniedPhases.push(p),()=>{});await new Promise(r=>setTimeout(r,0));assert.equal(ws,deniedSocket);assert.equal(sent.length,deniedSent);assert.equal(deniedPhases.at(-1),"error");globalThis.Request=NativeRequest;
+console.log("Public PWA: supported explicit local-network probe before websocket; denied permission fails closed.");
