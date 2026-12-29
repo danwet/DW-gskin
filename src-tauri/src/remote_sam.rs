@@ -85,16 +85,67 @@ fn verify(account:&str,token:&str,login:&str)->bool{
     // The local loopback port must only ever be exposed by private Serve.
     p["login"]=json!(login);crate::stil_sleutelhanger(||pairing_set(account,&p))==Some(true)
 }
-fn allowed(headers:&HeaderMap)->Option<String>{
-    if headers.get(header::ORIGIN)?.to_str().ok()?!=WEB_ORIGIN{return None}
+// Do not accept arbitrary .ts.net origins or anything derived from a request
+// header. Only this Mac's authenticated Tailscale DNS name and exact private
+// Serve mapping can enable the dedicated same-origin call page.
+static PRIVATE_HOST:Mutex<Option<String>>=Mutex::new(None);
+fn safe_private_host(status:&Value,serve:&Value)->Option<String>{
+    if status["BackendState"]!="Running"{return None}
+    let host=status["Self"]["DNSName"].as_str()?.trim_end_matches('.').to_ascii_lowercase();
+    if !host.ends_with(".ts.net")||host.len()>253||!host.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'.'||b==b'-'){return None}
+    let key=format!("{host}:443");
+    if serve["AllowFunnel"][&key].as_bool()==Some(true)||serve["Web"][&key]["Handlers"]["/"]["Proxy"]!=format!("http://127.0.0.1:{PORT}"){return None}
+    Some(host)
+}
+async fn refresh_private_host(){
+    for executable in ["/usr/local/bin/tailscale","/opt/homebrew/bin/tailscale","/Applications/Tailscale.app/Contents/MacOS/Tailscale"]{
+        if !std::path::Path::new(executable).exists(){continue}
+        async fn read(executable:&str,args:&[&str])->Option<Value>{
+            let out=tokio::time::timeout(Duration::from_secs(3),tokio::process::Command::new(executable).args(args).kill_on_drop(true).output()).await.ok()?.ok()?;
+            if !out.status.success()||out.stdout.len()>2_000_000{return None}serde_json::from_slice(&out.stdout).ok()
+        }
+        if let (Some(status),Some(serve))=(read(executable,&["status","--json"]).await,read(executable,&["serve","status","--json"]).await){
+            if let Some(host)=safe_private_host(&status,&serve){if let Ok(mut slot)=PRIVATE_HOST.lock(){*slot=Some(host);}return}
+        }
+    }
+}
+fn private_host()->Option<String>{PRIVATE_HOST.lock().ok().and_then(|h|h.clone())}
+fn tls_identity(headers:&HeaderMap)->Option<String>{
     let login=headers.get("tailscale-user-login")?.to_str().ok()?.trim();
     if login.is_empty()||login.len()>320||!login.contains('@'){None}else{Some(login.to_owned())}
 }
+fn private_request(headers:&HeaderMap,host:Option<&str>)->bool{
+    let Some(host)=host else{return false};
+    headers.get(header::HOST).and_then(|v|v.to_str().ok()).is_some_and(|got|got==host||got==format!("{host}:443"))
+}
+fn origin_ok(headers:&HeaderMap,host:Option<&str>)->bool{
+    let Some(origin)=headers.get(header::ORIGIN).and_then(|v|v.to_str().ok())else{return false};
+    origin==WEB_ORIGIN||private_request(headers,host)&&host.is_some_and(|h|origin==format!("https://{h}"))
+}
+fn allowed(headers:&HeaderMap)->Option<String>{
+    if !origin_ok(headers,private_host().as_deref()){return None}tls_identity(headers)
+}
+fn private_asset(headers:HeaderMap,mime:&'static str,content:&'static str)->Response{
+    private_asset_for(headers,mime,content,private_host())
+}
+fn private_asset_for(headers:HeaderMap,mime:&'static str,content:&'static str,host:Option<String>)->Response{
+    if !private_request(&headers,host.as_deref())||tls_identity(&headers).is_none(){return error(StatusCode::FORBIDDEN,"Privé Focus-verbinding vereist.")}
+    // Dedicated whitelisted static assets only. No account data, no credentials,
+    // no native dashboard API. Frame/embed and external scripts are not permitted.
+    let csp=format!("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' wss://{}; media-src 'self' blob:; worker-src 'self'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",host.unwrap_or_default());
+    let mut r=([(header::CONTENT_TYPE,mime),(header::CACHE_CONTROL,"no-store")],content).into_response();
+    let h=r.headers_mut();if let Ok(v)=csp.parse(){h.insert("content-security-policy",v);}h.insert("referrer-policy","no-referrer".parse().unwrap());h.insert("x-content-type-options","nosniff".parse().unwrap());h.insert("permissions-policy","microphone=(self), camera=(), geolocation=()".parse().unwrap());h.insert("x-frame-options","DENY".parse().unwrap());r
+}
+async fn call_page(h:HeaderMap)->Response{private_asset(h,"text/html; charset=utf-8",include_str!("mobile-sam/call.html"))}
+async fn call_css(h:HeaderMap)->Response{private_asset(h,"text/css; charset=utf-8",include_str!("mobile-sam/call.css"))}
+async fn call_js(h:HeaderMap)->Response{private_asset(h,"text/javascript; charset=utf-8",include_str!("mobile-sam/call.js"))}
+async fn call_transport(h:HeaderMap)->Response{private_asset(h,"text/javascript; charset=utf-8",include_str!("mobile-sam/transport.js"))}
+async fn call_worklet(h:HeaderMap)->Response{private_asset(h,"text/javascript; charset=utf-8",include_str!("../../public/phonic-mobile-pcm.js"))}
 /// Record only protocol booleans and status, never a URL, header value,
 /// identity, pairing token or audio. A failed upgrade is recorded as well.
 async fn observe_request(req:Request,next:Next)->Response{
     let h=req.headers();let websocket=req.uri().path()=="/sam/ws";let relevant=websocket||req.uri().path()=="/sam/health";
-    let origin_ok=h.get(header::ORIGIN).and_then(|v|v.to_str().ok())==Some(WEB_ORIGIN);
+    let origin_ok=origin_ok(h,private_host().as_deref())||(!websocket&&h.get(header::ORIGIN).is_none()&&private_request(h,private_host().as_deref()));
     let identity_present=h.get("tailscale-user-login").is_some();
     let upgrade=h.get(header::UPGRADE).and_then(|v|v.to_str().ok()).is_some_and(|s|s.eq_ignore_ascii_case("websocket"));
     let response=next.run(req).await;
@@ -106,12 +157,17 @@ async fn observe_request(req:Request,next:Next)->Response{
 }
 pub fn diagnostics()->Response{ok(json!({"last":LAST_REQUEST.lock().ok().and_then(|v|v.clone()),"health":LAST_HEALTH.lock().ok().and_then(|v|v.clone())}))}
 async fn health(h:HeaderMap)->Response{
-    let correct_origin=h.get(header::ORIGIN).and_then(|v|v.to_str().ok())==Some(WEB_ORIGIN);
+    let host=private_host();
+    // A same-origin GET normally has no Origin header. Accept that only on the
+    // exact dedicated Tailnet host and still require an authenticated identity.
+    if private_request(&h,host.as_deref())&&h.get(header::ORIGIN).is_none(){return if tls_identity(&h).is_some(){ok(json!({"ok":true}))}else{error(StatusCode::FORBIDDEN,"Privé Focus-verbinding vereist.")}}
+    let correct_origin=origin_ok(&h,host.as_deref());
     if !correct_origin{return error(StatusCode::FORBIDDEN,"Privé Focus-verbinding vereist.")}
     // The already-allowlisted Focus origin may distinguish an HTTP refusal
     // from a transport failure. Identity is still mandatory for a 200.
     let (status,value)=if allowed(&h).is_some(){(StatusCode::OK,json!({"ok":true}))}else{(StatusCode::FORBIDDEN,json!({"ok":false}))};
-    (status,[(header::ACCESS_CONTROL_ALLOW_ORIGIN,WEB_ORIGIN),(header::CACHE_CONTROL,"no-store")],Json(value)).into_response()
+    let origin=h.get(header::ORIGIN).cloned().unwrap_or_else(||WEB_ORIGIN.parse().unwrap());
+    let mut response=(status,[(header::CACHE_CONTROL,"no-store")],Json(value)).into_response();response.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN,origin);response
 }
 async fn upgrade(h:HeaderMap,ws:WebSocketUpgrade)->Response{
     let Some(login)=allowed(&h)else{return error(StatusCode::FORBIDDEN,"Alleen Focus via je private Tailscale-netwerk.");};
@@ -167,12 +223,32 @@ async fn serve(mut socket:WebSocket,login:String){
 pub async fn listen(){
     // Bind only to loopback; a configured tailnet Serve is the sole supported entry.
     if let Ok(listener)=tokio::net::TcpListener::bind(("127.0.0.1",PORT)).await{
-        let _=axum::serve(listener,Router::new().route("/sam/ws",get(upgrade)).route("/sam/health",get(health)).layer(middleware::from_fn(observe_request))).await;
+        refresh_private_host().await;
+        let _=axum::serve(listener,Router::new().route("/sam/ws",get(upgrade)).route("/sam/health",get(health)).route("/sam/call",get(call_page)).route("/sam/call.css",get(call_css)).route("/sam/call.js",get(call_js)).route("/sam/transport.js",get(call_transport)).route("/phonic-mobile-pcm.js",get(call_worklet)).layer(middleware::from_fn(observe_request))).await;
     }
 }
 #[cfg(test)] mod tests{
  use super::*;
  #[tokio::test] async fn health_checks_same_origin_and_private_identity(){let mut h=HeaderMap::new();h.insert(header::ORIGIN,WEB_ORIGIN.parse().unwrap());let denied=health(h.clone()).await;assert_eq!(denied.status(),StatusCode::FORBIDDEN);assert_eq!(denied.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],WEB_ORIGIN);h.insert("tailscale-user-login","fixture@example.invalid".parse().unwrap());let r=health(h.clone()).await;assert_eq!(r.status(),StatusCode::OK);assert_eq!(r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],WEB_ORIGIN);h.insert(header::ORIGIN,"https://wrong.example".parse().unwrap());let wrong=health(h).await;assert_eq!(wrong.status(),StatusCode::FORBIDDEN);assert!(wrong.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());}
+ #[test] fn exact_private_host_and_serve_only(){
+   let host="mac.fixture.ts.net";let status=json!({"BackendState":"Running","Self":{"DNSName":"mac.fixture.ts.net."}});
+   let mut serve=json!({"Web":{"mac.fixture.ts.net:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:47191"}}}}});
+   assert_eq!(safe_private_host(&status,&serve).as_deref(),Some(host));
+   serve["AllowFunnel"]=json!({"mac.fixture.ts.net:443":true});assert!(safe_private_host(&status,&serve).is_none());
+   let mut h=HeaderMap::new();h.insert(header::HOST,host.parse().unwrap());h.insert(header::ORIGIN,"https://mac.fixture.ts.net".parse().unwrap());
+   assert!(origin_ok(&h,Some(host)));assert!(tls_identity(&h).is_none());
+   h.insert(header::ORIGIN,"https://other.fixture.ts.net".parse().unwrap());assert!(!origin_ok(&h,Some(host)));
+   h.insert(header::ORIGIN,"https://mac.fixture.ts.net".parse().unwrap());h.insert(header::HOST,"other.fixture.ts.net".parse().unwrap());assert!(!origin_ok(&h,Some(host)));
+ }
+ #[test] fn private_page_fails_closed_and_has_exact_csp(){
+   let host="mac.fixture.ts.net";let mut h=HeaderMap::new();h.insert(header::HOST,host.parse().unwrap());
+   assert_eq!(private_asset_for(h.clone(),"text/html","fixture",Some(host.into())).status(),StatusCode::FORBIDDEN);
+   h.insert("tailscale-user-login","fixture@example.invalid".parse().unwrap());
+   assert_eq!(private_asset_for(h.clone(),"text/html","fixture",None).status(),StatusCode::FORBIDDEN);
+   let ok=private_asset_for(h.clone(),"text/html","fixture",Some(host.into()));assert_eq!(ok.status(),StatusCode::OK);
+   assert!(ok.headers()["content-security-policy"].to_str().unwrap().contains("wss://mac.fixture.ts.net"));assert_eq!(ok.headers()["cache-control"],"no-store");assert_eq!(ok.headers()["referrer-policy"],"no-referrer");
+   h.insert(header::HOST,"other.fixture.ts.net".parse().unwrap());assert_eq!(private_asset_for(h,"text/html","fixture",Some(host.into())).status(),StatusCode::FORBIDDEN);
+ }
  #[test] fn checks_origin_and_tailnet(){let mut h=HeaderMap::new();h.insert(header::ORIGIN,WEB_ORIGIN.parse().unwrap());assert!(allowed(&h).is_none());h.insert("tailscale-user-login","fixture@example.invalid".parse().unwrap());assert_eq!(allowed(&h).as_deref(),Some("fixture@example.invalid"));h.insert(header::ORIGIN,"https://wrong.example".parse().unwrap());assert!(allowed(&h).is_none());}
  #[test] fn actual_loopback_handshake_fails_closed(){
    let rt=tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
