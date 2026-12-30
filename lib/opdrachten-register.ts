@@ -5,7 +5,7 @@ export const opdrachtSoort={research:"Onderzoek",agenda:"Agenda",task:"Taak",mem
 export const opdrachtGate={plan:"Plan en afbakening",midpoint:"Tussentijdse controle",final:"Eindcontrole"} as const;
 export const opdrachtGateBewijs={scope_agreed:"Afbakening bevestigd",handoff_verified:"Overdracht geverifieerd",packages_verified:"Werkpakketten geverifieerd"} as const;
 export type OpdrachtGate={stage:keyof typeof opdrachtGate;tijd:number;evidence:keyof typeof opdrachtGateBewijs;packages:string[];members:(keyof typeof opdrachtRol)[]};
-export type Opdracht={id:string;reference:string;parent:string|null;role:keyof typeof opdrachtRol;origin:"native"|"remote";kind:keyof typeof opdrachtSoort;instruction:string;status:keyof typeof opdrachtStatus;evidence:keyof typeof opdrachtBewijs;created:number;updated:number;required_gates?:(keyof typeof opdrachtGate)[];gates?:OpdrachtGate[]};
+export type Opdracht={id:string;reference:string;parent:string|null;role:keyof typeof opdrachtRol;origin:"native"|"remote";kind:keyof typeof opdrachtSoort;instruction:string;status:keyof typeof opdrachtStatus;evidence:keyof typeof opdrachtBewijs;created:number;updated:number;can_cancel?:boolean;required_gates?:(keyof typeof opdrachtGate)[];gates?:OpdrachtGate[]};
 export const geldigeOpdrachtReferentie=(v:unknown):v is string=>typeof v==="string"&&/^[0-9]{4}-[0-9]{4,12}(?:\.[0-9]{2})?$/.test(v);
 const id=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{32}$/.test(v);
 const key=<T extends object>(o:T,v:unknown):v is keyof T=>typeof v==="string"&&Object.hasOwn(o,v);
@@ -19,7 +19,7 @@ function geldigeGates(r:Opdracht){
 function geldigeOpdracht(v:unknown):v is Opdracht{
  if(!v||typeof v!=="object")return false;
  const r=v as Opdracht;
- return id(r.id)&&geldigeOpdrachtReferentie(r.reference)&&(r.parent===null?!r.reference.includes("."):id(r.parent)&&r.parent!==r.id&&r.reference.includes("."))&&key(opdrachtRol,r.role)&&(r.origin==="native"||r.origin==="remote")&&key(opdrachtSoort,r.kind)&&typeof r.instruction==="string"&&r.instruction.trim().length>0&&Array.from(r.instruction).length<=500&&key(opdrachtStatus,r.status)&&key(opdrachtBewijs,r.evidence)&&tijd(r.created)&&tijd(r.updated)&&r.updated>=r.created&&geldigeGates(r);
+ return id(r.id)&&geldigeOpdrachtReferentie(r.reference)&&(r.parent===null?!r.reference.includes("."):id(r.parent)&&r.parent!==r.id&&r.reference.includes("."))&&key(opdrachtRol,r.role)&&(r.origin==="native"||r.origin==="remote")&&key(opdrachtSoort,r.kind)&&typeof r.instruction==="string"&&r.instruction.trim().length>0&&Array.from(r.instruction).length<=500&&key(opdrachtStatus,r.status)&&key(opdrachtBewijs,r.evidence)&&tijd(r.created)&&tijd(r.updated)&&r.updated>=r.created&&(r.can_cancel===undefined||typeof r.can_cancel==="boolean")&&geldigeGates(r);
 }
 export function leesOpdrachten(v:unknown):Opdracht[]|null{
  if(!v||typeof v!=="object")return null;
@@ -38,3 +38,7 @@ export function groepeerOpdrachten(rows:readonly Opdracht[]){
 }
 
 export function opdrachtControleMomenten(r:Opdracht){return (r.required_gates??[]).map(stage=>({stage,label:opdrachtGate[stage],bevestigd:r.gates?.find(g=>g.stage===stage)??null}));}
+
+/** Only backend-confirmed safe waiting roots are offered this action. */
+export function opdrachtKanAfsluiten(r:Opdracht){return r.parent===null&&r.can_cancel===true&&r.status==="awaiting_daan"&&geldigeOpdrachtReferentie(r.reference);}
+export function opdrachtAfsluitenBevestigd(data:unknown,reference:string){if(!data||typeof data!=="object")return false;const d=data as {ok?:unknown;status?:unknown;references?:unknown};return d.ok===true&&d.status==="cancelled"&&Array.isArray(d.references)&&d.references.length===1&&d.references[0]===reference;}

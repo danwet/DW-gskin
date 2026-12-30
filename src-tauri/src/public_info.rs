@@ -161,7 +161,7 @@ async fn scout_connectivity_answer(account:&str,capture:&mut Option<Value>,reg:&
     // Tavily is not configured. A configured provider failure is reported,
     // never silently retried or presented as a verified empty search.
     let (provider,data)=if crate::tavily::configured(account).await{
-        match crate::tavily::search(account,SCOUT_PROBE_QUERY,&permit).await{
+        match crate::tavily::readiness_probe(account,&permit).await{
             Ok(v)=>("Tavily".to_owned(),v),Err(reason)=>{crate::office::log_event(account,"onderzoek","source_failed","Scout internettest",reason,true);return format!("Ik heb één openbare broncontrole geprobeerd. Tavily kon die test niet bevestigen: {reason} Er is geen tweede aanvraag gedaan.")}
         }
     }else{
@@ -170,6 +170,12 @@ async fn scout_connectivity_answer(account:&str,capture:&mut Option<Value>,reg:&
         (name,d)
     };
     if !permit(){return "De internettest is afgebroken omdat de lokale toegang is gewijzigd.".into()}
+    // Counts only, never raw provider URLs or titles in readiness diagnostics.
+    let rows=data["results"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let returned=data["probe_result_count"].as_u64().unwrap_or(rows.len() as u64).min(10);
+    let known_host=rows.iter().take(10).filter(|r|r["url"].as_str().and_then(|u|reqwest::Url::parse(u).ok()).is_some_and(|u|matches!(u.host_str(),Some("knmi.nl"|"www.knmi.nl")))).count();
+    let valid=rows.iter().take(10).filter(|r|official_probe_row(&json!({"results":[r]})).is_some()).count();
+    crate::office::log_event(account,"onderzoek","source_probe_counts","Scout internettest",&format!("Resultaten={returned} bruikbaar={} KNMI-host={known_host} geldig={valid} gelezen=0.",rows.len().min(10)),false);
     if let Some((title,url))=official_probe_row(&data){
         *capture=Some(json!({"beschikbaar":true,"bron_type":"scout_probe","review_status":"beoordeeld","items":[{"titel":title,"url":url,"bron":provider,"bronstatus":"zoekfragment"}]}));
         crate::office::log_event(account,"onderzoek","source_ok","Scout internettest","Eén openbare zoekaanvraag bevestigde een officiële KNMI-webverwijzing.",false);
@@ -177,7 +183,7 @@ async fn scout_connectivity_answer(account:&str,capture:&mut Option<Value>,reg:&
     }else{
         *capture=Some(json!({"beschikbaar":true,"bron_type":"scout_probe","review_status":"gedeeltelijk"}));
         crate::office::log_event(account,"onderzoek","source_ok","Scout internettest gedeeltelijk","De zoekprovider reageerde, maar geen exacte officiële KNMI-webverwijzing bevestigd.",false);
-        format!("De zoekprovider {provider} reageerde op één echte test, maar ik kon geen officiële KNMI-bron in dat resultaat bevestigen. De internetzoekroute is dus nog niet volledig bewezen.")
+        if rows.is_empty(){format!("De zoekprovider {provider} reageerde op één echte test, maar leverde geen bruikbare zoekresultaten op. De verbinding werkt; een bron is nog niet bevestigd.")}else{format!("Ja, Scout kan internet op. Eén echte zoektest via {provider} leverde {} bruikbare openbare zoekresultaten op, maar ik kon nog geen exacte officiële KNMI-webverwijzing bevestigen. Ik heb geen artikeltekst opgehaald.",rows.len().min(10))}
     }
 }
 pub(crate) fn deep_research_requested(mode:&str,query:&str,question:&str,turn:Option<&str>)->bool{

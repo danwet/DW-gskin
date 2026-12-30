@@ -3,12 +3,16 @@ import {useEffect,useMemo,useRef,useState} from "react";
 import {ChevronDown,ChevronRight,ClipboardList,RefreshCw,ShieldCheck} from "lucide-react";
 import {useApp} from "./AppProvider";
 import {abonneerSchermLock} from "@/lib/achtergrond-poll";
-import {groepeerOpdrachten,leesOpdrachten,opdrachtBewijs,opdrachtRol,opdrachtSoort,opdrachtStatus,opdrachtControleMomenten,opdrachtGateBewijs,geldigeOpdrachtReferentie,type Opdracht} from "@/lib/opdrachten-register";
+import {groepeerOpdrachten,leesOpdrachten,opdrachtBewijs,opdrachtRol,opdrachtSoort,opdrachtStatus,opdrachtControleMomenten,opdrachtGateBewijs,geldigeOpdrachtReferentie,opdrachtKanAfsluiten,opdrachtAfsluitenBevestigd,type Opdracht} from "@/lib/opdrachten-register";
 const datum=(n:number)=>new Date(n*1000).toLocaleString("nl-NL",{day:"numeric",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Amsterdam"});
 export function HermesAssignments({reference}:{reference?:string}){
  const {desktop,account}=useApp();const owner=account?.email;
  const [state,setState]=useState<{owner:string;rows:Opdracht[];status:"loading"|"ready"|"unavailable"}>({owner:"",rows:[],status:"loading"});
  const [selected,setSelected]=useState<string|null>(geldigeOpdrachtReferentie(reference)?reference:null),[refresh,setRefresh]=useState(0);
+ const [afsluitMelding,zetAfsluitMelding]=useState<{reference:string;ok:boolean;text:string}|null>(null),[afsluitBezig,zetAfsluitBezig]=useState<string|null>(null);
+ const afsluitVerzoek=useRef<AbortController|null>(null);
+ useEffect(()=>{zetAfsluitMelding(null);zetAfsluitBezig(null);return()=>{afsluitVerzoek.current?.abort();afsluitVerzoek.current=null;};},[owner]);
+
  useEffect(()=>{setSelected(geldigeOpdrachtReferentie(reference)?reference:null);},[owner,reference]);
  useEffect(()=>{
   if(!owner||!desktop)return;
@@ -25,6 +29,18 @@ export function HermesAssignments({reference}:{reference?:string}){
  const current=state.owner===owner?state:{owner:"",rows:[],status:"loading" as const};
  const groups=useMemo(()=>groepeerOpdrachten(current.rows),[current.rows]);const match=!!selected&&current.rows.some(r=>r.reference===selected);
  const selectedRef=useRef<HTMLDivElement>(null);useEffect(()=>{if(match&&reference)selectedRef.current?.scrollIntoView({block:"nearest",behavior:"auto"});},[match,reference]);
+ const afsluiten=async(r:Opdracht)=>{
+  if(!owner||!desktop||afsluitVerzoek.current||!opdrachtKanAfsluiten(r)||state.owner!==owner||state.status!=="ready"||!state.rows.some(x=>x.id===r.id&&opdrachtKanAfsluiten(x)))return;
+  if(!window.confirm(`Opdracht ${r.reference} afsluiten? Er worden geen documenten verwijderd.`))return;
+  const c=new AbortController();afsluitVerzoek.current=c;zetAfsluitBezig(r.reference);zetAfsluitMelding(null);
+  try{
+   const response=await fetch("/native/office",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({account:owner,action:"cancel_assignment",status:"confirmed",reference:r.reference}),signal:AbortSignal.any([c.signal,AbortSignal.timeout(10000)])});
+   const data=await response.json().catch(()=>null);if(c.signal.aborted)return;
+   if(!response.ok||!opdrachtAfsluitenBevestigd(data,r.reference)){zetAfsluitMelding({reference:r.reference,ok:false,text:response.status===409?"De opdracht kan niet veilig worden afgesloten of is intussen gewijzigd. De actuele status wordt opgehaald.":"Afsluiten niet bevestigd. Controleer de actuele status."});}
+   else zetAfsluitMelding({reference:r.reference,ok:true,text:`Opdracht ${r.reference} is afgesloten.`});
+  }catch{if(!c.signal.aborted)zetAfsluitMelding({reference:r.reference,ok:false,text:"Afsluiten niet bevestigd. Controleer de actuele status."});}
+  finally{if(afsluitVerzoek.current===c){afsluitVerzoek.current=null;zetAfsluitBezig(null);setRefresh(n=>n+1);}}
+ };
  const row=(r:Opdracht)=>{
   const open=selected===r.reference;
   return <div key={r.id} ref={open?selectedRef:undefined} className={r.parent?"focus-opdracht-child":""}>
@@ -33,7 +49,7 @@ export function HermesAssignments({reference}:{reference?:string}){
     <span className="min-w-0"><strong className="block truncate">{r.instruction}</strong><small className="block text-[var(--muted)]">{opdrachtRol[r.role]} · {opdrachtSoort[r.kind]}</small></span>
     <span data-opdracht-status={r.status} className="focus-opdracht-status">{opdrachtStatus[r.status]}</span><time className="text-[var(--muted)]" dateTime={new Date(r.updated*1000).toISOString()}>{datum(r.updated)}</time>
    </button>
-   {open&&<div className="focus-opdracht-detail"><p>{r.instruction}</p><dl><div><dt>Referentie</dt><dd>{r.reference}</dd></div><div><dt>Rol</dt><dd>{opdrachtRol[r.role]}</dd></div><div><dt>Herkomst</dt><dd>{r.origin==="native"?"Focus voor Mac":"Op afstand"}</dd></div><div><dt>Opdrachtsoort</dt><dd>{opdrachtSoort[r.kind]}</dd></div><div><dt>Status</dt><dd>{opdrachtStatus[r.status]}</dd></div><div><dt>Bevestiging</dt><dd>{opdrachtBewijs[r.evidence]}</dd></div><div><dt>Aangemaakt</dt><dd>{datum(r.created)}</dd></div><div><dt>Bijgewerkt</dt><dd>{datum(r.updated)}</dd></div></dl>{opdrachtControleMomenten(r).length>0&&<div className="mt-4 border-t border-[var(--line)] pt-3"><h3 className="mb-2 font-semibold">Controlemomenten</h3>{opdrachtControleMomenten(r).map(g=><div key={g.stage} className="mb-2"><strong className="font-medium">{g.label}</strong><div className="text-[var(--muted)]">{g.bevestigd?`${opdrachtGateBewijs[g.bevestigd.evidence]} · ${datum(g.bevestigd.tijd)}`:"Nog niet bevestigd"}</div>{g.bevestigd&&<div className="text-[12px] text-[var(--muted)]">{g.bevestigd.members.length>0&&<span>Rollen: {g.bevestigd.members.map(m=>opdrachtRol[m]).join(", ")}. </span>}{g.bevestigd.packages.length>0&&<span>Werkpakketten: {g.bevestigd.packages.join(", ")}</span>}</div>}</div>)}</div>}</div>}
+   {open&&<div className="focus-opdracht-detail"><p>{r.instruction}</p><dl><div><dt>Referentie</dt><dd>{r.reference}</dd></div><div><dt>Rol</dt><dd>{opdrachtRol[r.role]}</dd></div><div><dt>Herkomst</dt><dd>{r.origin==="native"?"Focus voor Mac":"Op afstand"}</dd></div><div><dt>Opdrachtsoort</dt><dd>{opdrachtSoort[r.kind]}</dd></div><div><dt>Status</dt><dd>{opdrachtStatus[r.status]}</dd></div><div><dt>Bevestiging</dt><dd>{opdrachtBewijs[r.evidence]}</dd></div><div><dt>Aangemaakt</dt><dd>{datum(r.created)}</dd></div><div><dt>Bijgewerkt</dt><dd>{datum(r.updated)}</dd></div></dl>{(opdrachtKanAfsluiten(r)||afsluitMelding?.reference===r.reference)&&<div className="mt-4 flex flex-wrap items-center gap-3 border-t border-[var(--line)] pt-3">{opdrachtKanAfsluiten(r)&&<button type="button" className="glass-chip focus-ring rounded-full px-3.5 py-2 text-[13px] font-medium" disabled={!!afsluitBezig||afsluitMelding?.reference===r.reference&&afsluitMelding.ok} onClick={()=>void afsluiten(r)}>{afsluitBezig===r.reference?"Afsluiten…":"Opdracht afsluiten"}</button>}{afsluitMelding?.reference===r.reference&&<span role="status" className="text-[13px] text-[var(--muted)]">{afsluitMelding.text}</span>}</div>}{opdrachtControleMomenten(r).length>0&&<div className="mt-4 border-t border-[var(--line)] pt-3"><h3 className="mb-2 font-semibold">Controlemomenten</h3>{opdrachtControleMomenten(r).map(g=><div key={g.stage} className="mb-2"><strong className="font-medium">{g.label}</strong><div className="text-[var(--muted)]">{g.bevestigd?`${opdrachtGateBewijs[g.bevestigd.evidence]} · ${datum(g.bevestigd.tijd)}`:"Nog niet bevestigd"}</div>{g.bevestigd&&<div className="text-[12px] text-[var(--muted)]">{g.bevestigd.members.length>0&&<span>Rollen: {g.bevestigd.members.map(m=>opdrachtRol[m]).join(", ")}. </span>}{g.bevestigd.packages.length>0&&<span>Werkpakketten: {g.bevestigd.packages.join(", ")}</span>}</div>}</div>)}</div>}</div>}
   </div>;
  };
  return <section className="focus-settings-stack"><div className="focus-settings-card focus-settings-cardpad"><header className="mb-4 flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-3"><ClipboardList size={25} strokeWidth={1.6}/><div><h2 className="text-[19px] font-semibold">Opdrachtenregister</h2><p className="text-[12px] text-[var(--muted)]">Hoofdopdrachten en werkpakketten van Sam en haar team.</p></div></div><span className="flex items-center gap-2 text-[12px] text-[var(--muted)]"><ShieldCheck size={15}/> Lokaal bewaard <button type="button" title="Vernieuwen" aria-label="Opdrachten vernieuwen" className="focus-ring rounded-full p-2" onClick={()=>setRefresh(n=>n+1)}><RefreshCw size={15}/></button></span></header>

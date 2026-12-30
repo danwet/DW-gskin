@@ -91,9 +91,10 @@ impl Ledger{
   let i=self.scout_child(root,child)?;let r=&mut self.rows[i];if let Some(old)=&r.result{return (old.answer==answer&&old.partial==partial).then_some(())}
   r.result=Some(StoredResearchResult{answer:answer.into(),partial,updated:t});r.updated=t;Some(())
  }
+ fn cancel_safe(&self,r:&Row)->bool{r.parent.is_none()&&r.kind=="research"&&r.operation.is_none()&&r.state=="awaiting_daan"&&self.effective_children(&r.id).iter().all(|c|terminal(&c.state)||transition_allowed(&c.state,"cancelled","user_cancelled",false))}
  fn cancel_refs(&mut self,t:u64,refs:&[String])->Option<Vec<Row>>{
   if refs.is_empty()||refs.len()>2||refs.iter().enumerate().any(|(i,r)|refs[..i].contains(r)){return None}
-  let roots=refs.iter().map(|reference|self.rows.iter().find(|r|r.reference==*reference&&r.parent.is_none()&&r.kind=="research"&&r.operation.is_none()&&r.state=="awaiting_daan").map(|r|r.id.clone())).collect::<Option<Vec<_>>>()?;
+  let roots=refs.iter().map(|reference|self.rows.iter().find(|r|r.reference==*reference&&self.cancel_safe(r)).map(|r|r.id.clone())).collect::<Option<Vec<_>>>()?;
   // Preflight every exact root and active work package before mutating any.
   if roots.iter().any(|id|self.effective_children(id).iter().any(|r|!terminal(&r.state)&&!transition_allowed(&r.state,"cancelled","user_cancelled",false))){return None}
   let mut changed=Vec::new();for root in roots{let ids=self.effective_children(&root).into_iter().filter(|r|!terminal(&r.state)).map(|r|r.id.clone()).collect::<Vec<_>>();for id in ids{changed.push(self.change(t,&id,"cancelled","user_cancelled")?)}changed.push(self.change(t,&root,"cancelled","user_cancelled")?)}Some(changed)
@@ -146,7 +147,7 @@ pub(crate) fn bind_operation(owner:&str,root:&str,operation:&str)->bool{if !opaq
 pub(crate) fn state(owner:&str,id:&str)->Option<String>{let mut v=read(owner)?;v.recover(now());v.rows.into_iter().find(|r|r.id==id).map(|r|r.state)}
 pub(crate) fn lookup_operation(owner:&str,operation:&str)->Option<String>{if !opaque(operation){return None}read(owner)?.rows.into_iter().find(|r|r.operation.as_deref()==Some(operation)).map(|r|r.id)}
 fn research_meta(v:&Ledger,r:&Row)->Value{let child=if r.parent.is_none(){v.effective_children(&r.id).into_iter().rev().find(|c|c.role=="onderzoek"&&c.kind=="research")}else if r.role=="onderzoek"&&r.kind=="research"{Some(r)}else{None};let Some(c)=child else{return Value::Null};json!({"progress":c.progress,"result_available":c.result.is_some(),"result_partial":c.result.as_ref().map(|r|r.partial),"result_updated":c.result.as_ref().map(|r|r.updated)})}
-fn row_value(v:&Ledger,r:&Row)->Value{json!({"id":r.id,"reference":r.reference,"parent":r.parent,"role":r.role,"origin":r.origin,"kind":r.kind,"instruction":r.instruction,"status":r.state,"evidence":r.evidence,"created":r.created,"updated":r.updated,"research_status":research_meta(v,r),"gates":r.gates,"retry_of":r.retry_of,"historical_attempt":v.rows.iter().any(|c|c.retry_of.as_deref()==Some(r.id.as_str())),"required_gates":if r.parent.is_none(){v.required_gates(&r.id)}else{Vec::new()}})}
+fn row_value(v:&Ledger,r:&Row)->Value{json!({"id":r.id,"reference":r.reference,"parent":r.parent,"role":r.role,"origin":r.origin,"kind":r.kind,"instruction":r.instruction,"status":r.state,"evidence":r.evidence,"created":r.created,"updated":r.updated,"research_status":research_meta(v,r),"can_cancel":v.cancel_safe(r),"gates":r.gates,"retry_of":r.retry_of,"historical_attempt":v.rows.iter().any(|c|c.retry_of.as_deref()==Some(r.id.as_str())),"required_gates":if r.parent.is_none(){v.required_gates(&r.id)}else{Vec::new()}})}
 pub(crate) fn save_research(owner:&str,root:&str,mode:&str,query:&str,question:&str,memo:bool)->bool{
  if !crate::public_info::public_parameters(mode,query,question){return false}
  let Some(question)=instruction(question)else{return false};let intent=ResearchIntent{mode:mode.into(),query:query.into(),question,memo};

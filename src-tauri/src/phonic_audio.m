@@ -1233,6 +1233,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                         BOOL plan=[name isEqual:@"focus_plannen"]&&(!p.remote||p.workLive);
                         BOOL notes=[name isEqual:@"focus_notitie"]&&!p.remote;
                         BOOL assignmentDecision=[name isEqual:@"opdracht_beslis"]&&(!p.remote||p.workLive);
+                        if(assignmentDecision)[p emitWorkEvent:@{@"type":@"assignment_decision_stage",@"stage":@"received",@"account":p.activeAccount?:@""}];
                         BOOL publicForm=[name isEqual:@"openbaar_formulier"]&&!p.remote;
                         BOOL location=([name isEqual:@"locatie_raadpleeg"]||[name isEqual:@"reistijd_werk"])&&!p.remote;
                         BOOL workRoute=[name isEqual:@"route_werk_kaart"]&&!p.remote;
@@ -1241,6 +1242,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                         // an involuntary hangup.
                         BOOL detach=publicInfo||workRoute||([name isEqual:@"scherm_vraag"]&&!p.remote);
                         if((detach&&(p.userSpeaking||[p localSpeechRecently]))||((hue||plan||notes||assignmentDecision)&&p.userSpeaking)){
+                            if(assignmentDecision)[p emitWorkEvent:@{@"type":@"assignment_decision_stage",@"stage":@"speech_in_progress",@"account":p.activeAccount?:@""}];
                             [p send:@{@"type":@"tool_call_output",@"tool_call_id":tid,@"output":@{@"beschikbaar":@NO,@"reden":@"De gebruiker praat nog. Wacht tot hij is uitgesproken en probeer het daarna opnieuw."}}];
                             [p receive];return;
                         }
@@ -1250,8 +1252,10 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                         BOOL workPublic=[name isEqual:@"internet_zoek"]&&p.remote&&p.workLive;
                         BOOL workFocus=[name isEqual:@"focus_overzicht"]&&p.remote&&p.workLive;
                         if([p.pendingTools containsObject:tid]){[p receive];return;}
-                        if(p.screenHandoff||(p.workLive&&!workHermes&&!workFocus&&!plan&&!workPublic&&!assignmentDecision)||(![name isEqual:@"focus_overzicht"]&&![name isEqual:@"brein_raadpleeg"]&&!screen&&!publicInfo&&!cachedNews&&!publicForm&&!location&&!workRoute&&!kaart&&!hue&&!consent&&!workHermes&&!plan&&!workPublic&&!notes&&!assignmentDecision)||++p.toolCount>8)
+                        if(p.screenHandoff||(p.workLive&&!workHermes&&!workFocus&&!plan&&!workPublic&&!assignmentDecision)||(![name isEqual:@"focus_overzicht"]&&![name isEqual:@"brein_raadpleeg"]&&!screen&&!publicInfo&&!cachedNews&&!publicForm&&!location&&!workRoute&&!kaart&&!hue&&!consent&&!workHermes&&!plan&&!workPublic&&!notes&&!assignmentDecision)||++p.toolCount>8){
+                            if(assignmentDecision)[p emitWorkEvent:@{@"type":@"assignment_decision_stage",@"stage":@"tool_limit",@"account":p.activeAccount?:@""}];
                             [p send:@{@"type":@"tool_call_output",@"tool_call_id":tid,@"output":@{@"beschikbaar":@NO,@"reden":@"Niet beschikbaar."}}];
+                        }
                         else {
                             [p.pendingTools addObject:tid];
                             NSDictionary *params=[j[@"parameters"] isKindOfClass:NSDictionary.class]?j[@"parameters"]:@{};
@@ -1261,8 +1265,9 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                                 if(params.count==2&&[@[@"opnieuw",@"afsluiten",@"resultaat"] containsObject:action]&&ref.length<=24&&ref.length>0){
                                     if(p.workLive){p.workSayInFlight=NO;p.workAudioSeen=NO;p.workAnswerAllowed=NO;p.workSayName=name;[p beginToolWait:tid kind:@"work_hermes" timeout:52];}
                                     else [p beginToolWait:tid kind:@"local_tool" timeout:4];
+                                    [p emitWorkEvent:@{@"type":@"assignment_decision_stage",@"stage":@"dispatch",@"account":p.activeAccount?:@""}];
                                     [p emitWorkEvent:@{@"type":@"assignment_decision",@"id":tid,@"account":p.activeAccount?:@"",@"parameters":params,@"generation":@(p.generation)}];
-                                }else [p toolOutput:@{@"id":tid,@"output":@{@"beschikbaar":@NO,@"reden":@"Ongeldige opdrachtreferentie."}}];
+                                }else {[p emitWorkEvent:@{@"type":@"assignment_decision_stage",@"stage":@"invalid_shape",@"account":p.activeAccount?:@""}];[p toolOutput:@{@"id":tid,@"output":@{@"beschikbaar":@NO,@"reden":@"Ongeldige opdrachtreferentie."}}];}
                             }else if(notes){
                                 [p beginToolWait:tid kind:@"local_tool" timeout:52];emit(@{@"type":@"notes_voice",@"id":tid,@"account":p.activeAccount?:@"",@"parameters":params,@"generation":@(p.generation)});
                             }else if(plan){
