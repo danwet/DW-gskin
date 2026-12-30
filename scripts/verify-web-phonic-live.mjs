@@ -7,7 +7,11 @@ const root=new URL('../',import.meta.url).href;
 registerHooks({resolve(s,c,next){if((c.parentURL??'').startsWith(root)&&!(c.parentURL??'').includes('/node_modules/')&&(s.startsWith('./')||s.startsWith('../'))&&!['.ts','.js','.mjs'].some(ext=>s.endsWith(ext)))return next(s+'.ts',c);return next(s,c);}});
 Object.defineProperty(globalThis,'crypto',{configurable:true,value:webcrypto});
 const {phonicLiveCipher,phonicLiveKey,leesPhonicLiveTicket}=await import('../lib/work-web-phonic-crypto.ts');
-const {startSamWebGesprek}=await import('../lib/work-web-sam-session.ts');
+const {startSamWebGesprek,phonicLiveErrorMessage}=await import('../lib/work-web-sam-session.ts');
+assert.match(phonicLiveErrorMessage('provider_rejected'),/geweigerd/);
+assert.match(phonicLiveErrorMessage('budget_limit'),/maandlimiet/);
+assert.match(phonicLiveErrorMessage('local_busy'),/al in gesprek/);
+assert.equal(phonicLiveErrorMessage('untrusted provider text'),phonicLiveErrorMessage(undefined));
 const keyBytes=Buffer.alloc(32,7),session='ab'.repeat(16),ticket='a'.repeat(43),key=keyBytes.toString('base64url');
 const url='wss://fixture.workers.dev/voice/web';
 const fresh=()=>({sessie:session,key,ticket,expires:Date.now()+30000,url});
@@ -74,4 +78,10 @@ assert(optIn.includes('next===undefined?{}:{enabled:next}')&&optIn.includes('voi
 assert(optIn.includes('onChange={()=>void vraag(!enabled)}')&&!optIn.includes('localStorage')&&!optIn.includes('vraag(true)'));
 assert(optIn.includes('(!enabled&&(!phonicAan||!configured||actief))'),'revoke remains possible during a live session');
 
+const modal=readFileSync(new URL('../components/MobieleSam.tsx',import.meta.url),'utf8'),css=readFileSync(new URL('../app/globals.css',import.meta.url),'utf8');
+assert(modal.includes('d.showModal();titel.current?.focus({preventScroll:true})')&&modal.includes('tabIndex={-1}'));
+assert(modal.includes('onClick={bedienGesprek}')&&modal.includes('active?<PhoneOff size={29}')&&modal.includes(':<Phone size={29}'));
+assert(modal.includes('faseRef.current="ended";setFase("ended")')&&modal.includes('onClick={dismiss}><ChevronDown'));
+assert(modal.includes('<span className="sr-only" role="status">{speakerHint}</span>')&&!modal.includes('Opnieuw verbinden'));
+assert(/mobiele-sam-bellen[^\n]*#47ce76/.test(css)&&css.includes('.mobiele-sam-terug:focus-visible {outline:2px solid currentColor'));
 console.log('Realtime web/PWA: explicit mic+ticket, exact AEAD wire and sequence, unpaid ACK then one start, 20ms input/24k playback, mute/hangup + no hidden retry: OK');

@@ -1,6 +1,22 @@
 "use client";
 import type {SamGesprek,MobieleSamFase} from './mobiele-sam';
 import {leesPhonicLiveTicket,phonicLiveCipher,phonicLiveKey,type PhonicLivePacket} from './work-web-phonic-crypto';
+// Only fixed authenticated native codes are surfaced; never display raw provider text.
+export function phonicLiveErrorMessage(cause:unknown):string {
+ switch(cause){
+  case 'provider_rejected': return 'Phonic heeft de verbinding geweigerd. Controleer je stem en Phonic-instellingen op de Mac.';
+  case 'provider_timeout': return 'Phonic reageert niet op tijd.';
+  case 'transport': return 'De verbinding met Phonic is onderbroken.';
+  case 'audio_overflow': return 'De audioverbinding loopt achter.';
+  case 'budget_limit': return 'Je ingestelde Phonic-maandlimiet is bereikt.';
+  case 'local_busy': return 'Sam is op je Mac al in gesprek.';
+  case 'revoked': return 'Toegang tot Phonic via web en mobiel is ingetrokken.';
+  case 'lock_changed': return 'De vergrendelstatus van de Mac is gewijzigd.';
+  case 'config_disabled': return 'Phonic staat uit of is niet beschikbaar op je Mac.';
+  case 'local_error': return 'De spraakverbinding op je Mac is onderbroken.';
+  default: return 'Sam kon de spraakverbinding niet openen of behouden.';
+ }
+}
 type AudioSessionLike={type:string};
 const audioSession=()=> (navigator as Navigator&{audioSession?:AudioSessionLike}).audioSession;
 export const ondersteuntSamLuidspreker=()=>typeof navigator!=='undefined'&&typeof audioSession()?.type==='string';
@@ -82,7 +98,7 @@ export function startSamWebGesprek(owner:string,signal:AbortSignal,onFase:(fase:
    if(v.type!=='ready'||Object.keys(v).length!==1){fail('De beveiligde verbinding is geweigerd.');return;}
    authorized=true;started=true;enqueue({type:2,control:{type:'start'}});return;
   }
-  if(v.type==='error'){fail('Sam kon de spraakverbinding niet openen of behouden.');return;}
+  if(v.type==='error'){fail(phonicLiveErrorMessage(v.cause));return;}
   if(v.type==='remote_interrupt'){nextPhase='listening';clearPlayback();onFase('listening');return;}
   if(v.type==='ended'){finish();return;}
   if(v.type==='state'){

@@ -32,7 +32,8 @@ impl LiveState{
 }
 struct Lease{broker:Arc<Broker>,sessie:String,epoch:u64,permit:Arc<AtomicBool>,started:Option<u64>}
 impl Lease{
-    fn allowed(&self)->bool{self.permit.load(Ordering::Acquire)&&self.broker.live_allowed()&&crate::screen_lock::epoch()==self.epoch&&crate::remote_sam::live_config_available(self.broker.live_owner())}
+    fn allowed(&self)->bool{self.permit.load(Ordering::Acquire)&&self.denied_cause().is_none()}
+    fn denied_cause(&self)->Option<&'static str>{if !self.broker.live_allowed(){Some("revoked")}else if crate::screen_lock::epoch()!=self.epoch{Some("lock_changed")}else if !crate::remote_sam::live_config_available(self.broker.live_owner()){Some("config_disabled")}else{None}}
 }
 impl Drop for Lease{fn drop(&mut self){
     self.permit.store(false,Ordering::Release);
@@ -63,6 +64,21 @@ async fn send(socket:&mut WebSocket,codec:&mut Codec,kind:u8,data:&[u8])->bool{
     let Some(frame)=codec.seal(kind,data)else{return false};tokio::time::timeout(Duration::from_secs(3),socket.send(Message::Binary(frame.into()))).await.is_ok_and(|r|r.is_ok())
 }
 async fn control(socket:&mut WebSocket,codec:&mut Codec,event:Value)->bool{send(socket,codec,2,event.to_string().as_bytes()).await}
+fn terminal(v:&Value)->bool{v["type"]=="ended"||v["type"]=="state"&&v["active"]==false}
+fn terminal_packet(v:&Value)->Value{
+    // Native stop emits ended before state:error. Keep only a fixed safe
+    // failure code; the raw provider/local message is never transmitted.
+    let cause=match v["cause"].as_str(){
+        Some("provider_rejected")=>Some("provider_rejected"),Some("provider_timeout")=>Some("provider_timeout"),
+        Some("transport")=>Some("transport"),Some("audio_overflow")=>Some("audio_overflow"),
+        Some("budget_limit")=>Some("budget_limit"),Some("local_busy")=>Some("local_busy"),
+        Some("local_error"|"offer_audio_route")=>Some("local_error"),
+        _ if v["state"]=="error"=>Some("local_error"),_=>None,
+    };
+    if let Some(cause)=cause{json!({"type":"error","cause":cause})}else{json!({"type":"ended"})}
+}
+fn queued_terminal(rx:&mut mpsc::Receiver<Value>)->Option<Value>{while let Ok(v)=rx.try_recv(){if terminal(&v){return Some(terminal_packet(&v))}}None}
+fn denied_packet(lease:&Lease)->Value{if let Some(cause)=lease.denied_cause(){json!({"type":"error","cause":cause})}else{json!({"type":"ended"})}}
 async fn upgrade(State(b):State<Arc<Broker>>,ws:WebSocketUpgrade)->Response{ws.max_message_size(8192).max_frame_size(8192).on_upgrade(move|s|serve(s,b)).into_response()}
 pub(crate) fn router(b:Arc<Broker>)->Router{Router::new().route("/phonic-live/v1",get(upgrade)).with_state(b)}
 async fn serve(mut socket:WebSocket,broker:Arc<Broker>){
@@ -83,15 +99,18 @@ async fn serve(mut socket:WebSocket,broker:Arc<Broker>){
     let auth_at=Instant::now();let mut started_at=None::<Instant>;let mut window=Instant::now();let mut frames=0u32;
     let mut poll=tokio::time::interval(Duration::from_millis(200));
     loop{tokio::select!{
-        _=poll.tick()=>{if !lease.allowed()||started_at.map_or(auth_at.elapsed()>Duration::from_secs(30),|t|t.elapsed()>Duration::from_secs(300)){let _=control(&mut socket,&mut codec,json!({"type":"ended"})).await;break}}
+        _=poll.tick()=>{
+            if !lease.allowed(){let packet=queued_terminal(&mut rx).unwrap_or_else(||denied_packet(&lease));let _=control(&mut socket,&mut codec,packet).await;break}
+            if started_at.map_or(auth_at.elapsed()>Duration::from_secs(30),|t|t.elapsed()>Duration::from_secs(300)){let packet=if started_at.is_none(){json!({"type":"error","cause":"start_failed"})}else{json!({"type":"ended"})};let _=control(&mut socket,&mut codec,packet).await;break}
+        }
         incoming=socket.recv()=>{match incoming{
             Some(Ok(Message::Binary(data)))=>{
-                if !lease.allowed(){break}let Some((kind,plain))=codec.open(&data)else{break};
+                if !lease.allowed(){let packet=queued_terminal(&mut rx).unwrap_or_else(||denied_packet(&lease));let _=control(&mut socket,&mut codec,packet).await;break}let Some((kind,plain))=codec.open(&data)else{break};
                 if kind==2{if plain.len()>2048{break}match serde_json::from_slice::<Control>(&plain){
                     Ok(Control::Stop)=>break,
                     Ok(Control::Start) if lease.started.is_none()&&auth_at.elapsed()<=Duration::from_secs(30)=>{
                         let id=NEXT.fetch_add(1,Ordering::Relaxed);let Some(tx)=tx.take()else{break};
-                        if crate::remote_sam::start_work_live(lease.broker.live_owner(),id,tx,lease.permit.clone(),lease.epoch).is_err(){let _=control(&mut socket,&mut codec,json!({"type":"error","message":"Phonic is niet beschikbaar. Controleer Focus op je Mac."})).await;break}
+                        if crate::remote_sam::start_work_live(lease.broker.live_owner(),id,tx,lease.permit.clone(),lease.epoch).is_err(){let _=control(&mut socket,&mut codec,json!({"type":"error","cause":"start_failed"})).await;break}
                         lease.started=Some(id);started_at=Some(Instant::now());
                     },_=>break,
                 }}else{
@@ -101,13 +120,14 @@ async fn serve(mut socket:WebSocket,broker:Arc<Broker>){
             },Some(Ok(Message::Ping(_)|Message::Pong(_)))=>{},_=>break,
         }}
         event=rx.recv()=>{
-            let Some(v)=event else{break};let terminal=v["type"]=="ended"||v["type"]=="state"&&v["active"]==false;if !lease.allowed()&&!terminal{break}
+            let Some(v)=event else{break};
+            if terminal(&v){let _=control(&mut socket,&mut codec,terminal_packet(&v)).await;break}
+            if !lease.allowed(){let packet=queued_terminal(&mut rx).unwrap_or_else(||denied_packet(&lease));let _=control(&mut socket,&mut codec,packet).await;break}
             match v["type"].as_str(){
                 Some("remote_audio")=>{let Some(bytes)=v["audio"].as_str().and_then(|s|STANDARD.decode(s).ok()).filter(|b|!b.is_empty()&&b.len()<=MAX_AUDIO&&b.len()%2==0)else{break};if !send(&mut socket,&mut codec,1,&bytes).await{break}},
                 Some("state")=>{let state=v["state"].as_str().unwrap_or("error");let state=if matches!(state,"connecting"|"listening"|"thinking"|"speaking"|"idle"|"error"){state}else{"connecting"};let active=v["active"].as_bool().unwrap_or(false);if !control(&mut socket,&mut codec,json!({"type":"state","state":state,"active":active})).await||!active{break}},
                 Some("remote_interrupt")=>{if !control(&mut socket,&mut codec,json!({"type":"remote_interrupt"})).await{break}},
                 Some("remote_speech_ended")=>{if !control(&mut socket,&mut codec,json!({"type":"remote_speech_ended"})).await{break}},
-                Some("ended")=>{let _=control(&mut socket,&mut codec,json!({"type":"ended"})).await;break},
                 _=>{}, // never return provider transcript, credential/IDs or diagnostics
             }
         }
@@ -121,5 +141,8 @@ use super::*;
     let mut state=LiveState::default();let at=Instant::now();assert!(state.claim(&ticket.id,&ticket.op.sessie,at));state.active=None;assert!(!state.claim(&ticket.id,&ticket.op.sessie,at));
     let mut codec=Codec::new(&[7;32],ticket.op.sessie).unwrap();let mut header=vec![2];header.extend_from_slice(&0u64.to_be_bytes());let mut c=b"{\"type\":\"start\"}".to_vec();codec.key.seal_in_place_append_tag(Codec::nonce(0,false),aead::Aad::from(codec.aad(false,&header)),&mut c).unwrap();header.extend_from_slice(&c);
     assert!(matches!(serde_json::from_slice::<Control>(&codec.open(&header).unwrap().1),Ok(Control::Start)));assert!(codec.open(&header).is_none());let server_frame=codec.seal(2,b"{}").unwrap();assert!(codec.open(&server_frame).is_none());
+    assert_eq!(terminal_packet(&json!({"type":"ended","cause":"provider_rejected","message":"PRIVATE"})),json!({"type":"error","cause":"provider_rejected"}));
+    assert_eq!(terminal_packet(&json!({"type":"state","state":"error","active":false,"cause":"budget_limit"})),json!({"type":"error","cause":"budget_limit"}));
+    assert_eq!(terminal_packet(&json!({"type":"ended","cause":"idle_timeout"})),json!({"type":"ended"}));
 }
 }
