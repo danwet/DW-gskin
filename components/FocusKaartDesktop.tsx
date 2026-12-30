@@ -243,10 +243,10 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     return()=>{c.abort();clearInterval(timer);v?.wisWerkrouteFiles();};
   },[native,werkrouteVersie,actief,verborgen,privacyOccluded,beschikbaar,klaar,account,brugLees]);
 
-  const wisWerkroute=()=>{
+  const wisWerkroute=(herstelCamera=true)=>{
     const had=werkrouteInBeeld.current;werkrouteInBeeld.current=false;setWerkrouteVersie(null);
     const removed=viewer.current?.verwijderWerkroute();
-    if((had||removed)&&module.current&&viewer.current){
+    if(herstelCamera&&(had||removed)&&module.current&&viewer.current){
       cancelFlight();const doel=locatieDoel();if(doel){setLabel(doel.label??'Kaart');viewer.current.vlieg(doel,0);}
     }
   };
@@ -280,10 +280,10 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   },[native,brugRouteOnline,actief,verborgen,privacyOccluded,beschikbaar,klaar]);
   useEffect(()=>()=>{webRouteAbort.current?.abort();webRouteAbort.current=null;},[account]);
 
-  const open=()=>{if(!klaar)return;onActief(true);const doel=locatieDoel();if(doel&&locatie.current)vlieg({...doel,hoogte:36000},420);};
+  const open=()=>{if(!klaar)return;onActief(true);const doel=locatieDoel();if(doel&&locatie.current)vlieg({...doel,hoogte:36000});};
   useEffect(()=>{viewer.current?.interactie(actief&&!verborgen&&!privacyOccluded);},[actief,verborgen,privacyOccluded,klaar]);
   useEffect(()=>{if(!klaar)return;viewer.current?.palet(leesKaartPalet(account));const wijzig=(e:Event)=>{const d=(e as CustomEvent<KaartPaletEvent>).detail;if(d?.account===account)viewer.current?.palet(d.id);};window.addEventListener(KAART_PALET_EVENT,wijzig);return()=>window.removeEventListener(KAART_PALET_EVENT,wijzig);},[klaar,account]);
-  useEffect(()=>{actiefRef.current=actief;if(!actief){setMenu(false);wisWerkroute();terug();}},[actief]);
+  useEffect(()=>{actiefRef.current=actief;if(!actief){setMenu(false);wisWerkroute(false);terug();}},[actief]);
   useEffect(()=>{zichtbaar.current=!verborgen;setBeschikbaar(!verborgen&&!vergrendeld.current&&document.visibilityState==='visible');if(verborgen){wisWerkroute();if(actiefRef.current)onActief(false);}viewer.current?.zicht(!verborgen&&!vergrendeld.current&&document.visibilityState==='visible');},[verborgen]);
   useEffect(()=>{
     onGereed(false);setKlaar(false);setFout(false);setBeschikbaar(false);setPunt(null);locatie.current=null;setGps(false);setLabel('Wereld');werkrouteInBeeld.current=false;setWerkrouteVersie(null);

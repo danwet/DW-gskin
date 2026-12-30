@@ -4467,7 +4467,7 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
      lopen geleidelijk in hetzelfde kaartbeeld over. Geen afzonderlijk glas,
      clippingrand, backdrop blur of tweede kaart. De vier randvakken behouden
      alleen hun oorspronkelijke hitgebieden; rust- en privacymodus blijven gelijk. */
-  .focus-kaart-achtergrond[data-gereed=true][data-actief=true]:not([data-afgedekt=true]):not([hidden]) .focus-kaart-sluier{
+  .focus-kaart-achtergrond[data-gereed=true]:not([data-afgedekt=true]):not([hidden]) .focus-kaart-sluier{
     background:
       linear-gradient(to right,
         color-mix(in srgb,var(--page) 97%,transparent) 0%,color-mix(in srgb,var(--page) 70%,transparent) 3%,color-mix(in srgb,var(--page) 24%,transparent) 10%,transparent 17%,
@@ -4475,26 +4475,20 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
       linear-gradient(to bottom,
         color-mix(in srgb,var(--page) 98%,transparent) 0%,color-mix(in srgb,var(--page) 73%,transparent) 7%,color-mix(in srgb,var(--page) 28%,transparent) 14%,transparent 25%,
         transparent 70%,color-mix(in srgb,var(--page) 32%,transparent) 81%,color-mix(in srgb,var(--page) 76%,transparent) 92%,color-mix(in srgb,var(--page) 98%,transparent) 100%);
-    opacity:1
+    opacity:0
   }
+  .focus-kaart-achtergrond[data-gereed=true][data-actief=true]:not([data-afgedekt=true]):not([hidden]) .focus-kaart-sluier{opacity:1}
   .focus-kaart-achtergrond[data-gereed=true][data-actief=true]:not([data-afgedekt=true]):not([hidden]) .focus-kaart-rand{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;mask-image:none;-webkit-mask-image:none}
-  /* A single already-rendered, bounded idle map frame covers only the return
-     flight/loading of the real canvas. No second globe and no tile prefetch. */
-  .focus-kaart-rustbeeld{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;opacity:0;transition:opacity .18s ease}
-  .focus-kaart-achtergrond[data-rustbeeld-gereed=true][data-rustbeeld-wacht=true]:not([data-actief=true]):not([data-afgedekt=true]) .focus-kaart-rustbeeld{opacity:1;transition:none}
-  .focus-kaart-achtergrond[data-rustbeeld-gereed=true][data-rustbeeld-wacht=true]:not([data-actief=true]):not([data-afgedekt=true]) .focus-kaart-canvas{transition:none}
-  .focus-kaart-achtergrond[data-afgedekt=true] .focus-kaart-rustbeeld{opacity:0;transition:none}
-  /* A selected palette may arrive a frame after the dashboard enters map
-     mode. Keep a calm, monochrome map until actual recoloured tiles render. */
-  :root:not(.dark) .focus-kaart-achtergrond[data-actief=true][data-laag=kaart][data-palet-keuze]:not([data-palet-gereed=light]):not([data-palet-fout=true]):not([data-afgedekt=true]) .focus-kaart-canvas{filter:grayscale(1) brightness(1.28) var(--kaart-mail-blur,blur(0px));opacity:.13;mix-blend-mode:multiply;transition:none}
-  .dark .focus-kaart-achtergrond[data-actief=true][data-laag=kaart][data-palet-keuze]:not([data-palet-gereed=dark]):not([data-palet-fout=true]):not([data-afgedekt=true]) .focus-kaart-canvas{filter:grayscale(1) invert(1) contrast(1.1) brightness(.72) var(--kaart-mail-blur,blur(0px));opacity:.26;mix-blend-mode:screen;transition:none}
-  :root:not(.dark) .focus-kaart-achtergrond[data-actief=true][data-laag=kaart][data-palet-keuze]:not([data-palet-gereed=light]):not([data-palet-fout=true]):not([data-afgedekt=true]) .focus-kaart-sluier,
-  .dark .focus-kaart-achtergrond[data-actief=true][data-laag=kaart][data-palet-keuze]:not([data-palet-gereed=dark]):not([data-palet-fout=true]):not([data-afgedekt=true]) .focus-kaart-sluier{background:none;opacity:0;transition:none}
-  :root:not(.dark) .focus-kaart-achtergrond[data-actief=true][data-laag=kaart][data-palet-keuze][data-palet-openen=true][data-rustbeeld-gereed=true]:not([data-palet-gereed=light]):not([data-palet-fout=true]):not([data-afgedekt=true]) .focus-kaart-rustbeeld,
-  .dark .focus-kaart-achtergrond[data-actief=true][data-laag=kaart][data-palet-keuze][data-palet-openen=true][data-rustbeeld-gereed=true]:not([data-palet-gereed=dark]):not([data-palet-fout=true]):not([data-afgedekt=true]) .focus-kaart-rustbeeld{opacity:1;transition:none}
-  .focus-kaart-achtergrond[data-actief=true][data-laag=kaart][data-palet-keuze][data-palet-fout=true]:not([data-afgedekt=true]) .focus-kaart-canvas{filter:grayscale(1) var(--kaart-mail-blur,blur(0px))}
+  /* A selected palette remains mounted in both modes. Keep the actual camera
+     visible throughout the eased transition, even if a new style is loading. */
+  :root:not(.dark) .focus-kaart-achtergrond[data-laag=kaart][data-palet-keuze]:not([data-actief=true]) .focus-kaart-canvas{mix-blend-mode:normal}
+  .dark .focus-kaart-achtergrond[data-laag=kaart][data-palet-keuze]:not([data-actief=true]) .focus-kaart-canvas{mix-blend-mode:normal}
+  .dark .focus-kaart-achtergrond[data-laag=kaart][data-palet-gereed=dark]:not([data-actief=true]) .focus-kaart-canvas{filter:grayscale(1) brightness(.92) var(--kaart-mail-blur,blur(0px))}
+  /* A previously unseen palette or theme may still be loading. Neutralize
+     its actual moving image, but never pause the camera or hide its flight. */
+  :root:not(.dark) .focus-kaart-achtergrond[data-actief=true][data-laag=kaart][data-palet-keuze]:not([data-palet-gereed=light]) .focus-kaart-canvas,
+  .dark .focus-kaart-achtergrond[data-actief=true][data-laag=kaart][data-palet-keuze]:not([data-palet-gereed=dark]) .focus-kaart-canvas{filter:grayscale(1) var(--kaart-mail-blur,blur(0px))}
   .focus-kaart-achtergrond[data-actief=true][data-laag=kaart][data-palet-keuze][data-palet-fout=true]:not([data-afgedekt=true])::after{content:"Kaartpalet tijdelijk niet beschikbaar";position:absolute;left:var(--kaart-kader-links);bottom:calc(var(--kaart-kader-onder) + 18px);font-size:11px;color:var(--muted);pointer-events:none}
-  @media(prefers-reduced-motion:reduce){.focus-kaart-rustbeeld{transition:none}}
 
   .focus-kaart-credits.focus-kaart-credits-vast{position:fixed;z-index:33;left:var(--kaart-credit-links,8px);right:12px;bottom:5px;transition:filter .68s cubic-bezier(.2,.8,.2,1),left .2s linear}
   /* In rust blijft de bron op zijn vaste linkeronderhoek. Dezelfde bewegende
@@ -4543,3 +4537,20 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
 .focus-kaart-bronnen-viewport:not([inert]) .cesium-credit-lightbox-overlay{pointer-events:auto;overflow:auto}
 .focus-kaart-bronnen-viewport[inert] .cesium-credit-lightbox-overlay{pointer-events:none}
 .focus-kaart-bronnen-viewport .cesium-credit-lightbox-close{padding:4px 8px;line-height:1}
+
+/* Phone-only decorative map: the dashboard itself stays mounted, unchanged.
+   No edge vignettes or interaction; the tile plane merely follows coarse GPS. */
+.mobiele-kaartrust{display:none}
+@media (pointer:coarse){
+  #app-inhoud:has(>.mobiele-kaartrust[data-geladen=true]){isolation:isolate}
+  .mobiele-kaartrust{display:block;position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:-1;opacity:0;transition:opacity .55s ease}
+  .mobiele-kaartrust[data-geladen=true]{opacity:.24;filter:grayscale(1) brightness(1.05);mix-blend-mode:multiply}
+  .dark .mobiele-kaartrust[data-geladen=true]{opacity:.29;filter:grayscale(1) invert(1) contrast(.82) brightness(.78);mix-blend-mode:screen}
+  .mobiele-kaartrust-tegels{position:absolute;inset:0 auto auto 0;width:0;height:0}
+  .mobiele-kaartrust-tegels[data-schuif=true]{transition:transform 1s ease-in-out}
+  .mobiele-kaartrust-tegels img{position:absolute;width:256px;height:256px;max-width:none;display:block;pointer-events:none}
+  .mobiele-kaartrust-bron{position:fixed;z-index:3;left:var(--atelier-gutter,18px);bottom:max(4px,env(safe-area-inset-bottom));font:10px/1.3 var(--font-geist),sans-serif;color:#777b84;background:color-mix(in srgb,var(--page) 75%,transparent);padding:2px 3px;border-radius:4px;text-decoration:none}
+  .dark .mobiele-kaartrust-bron{color:#a1a4ad}
+  .mobiele-kaartrust-bron--cards{bottom:calc(var(--nav-ruimte,64px) + env(safe-area-inset-bottom));}
+  @media(prefers-reduced-motion:reduce){.mobiele-kaartrust,.mobiele-kaartrust-tegels[data-schuif=true]{transition:none}}
+}

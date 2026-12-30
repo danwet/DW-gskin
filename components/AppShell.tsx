@@ -25,6 +25,7 @@ import { WeatherChip } from "./WeatherChip";
 import { BrandMark } from "./BrandMark";
 import { MobieleMenuBar } from "./MobieleMenuBar";
 import { MobieleSam } from "./MobieleSam";
+import { MobieleKaartRust } from "./MobieleKaartRust";
 import { GearIcon, NavIcon, PanelIcon } from "./nav-iconen";
 import { plaatsLijnenspel } from "@/lib/briefing-lijnen";
 import { BriefingLijnenPlek } from "./GskinBriefingSpraak";
@@ -351,6 +352,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   ) : null;
   if (settings.skin !== "cards") return (
     <div id="app-inhoud" className={`atelier${settings.skin === "minimal" ? " gskin-minimal" : ""}${documentNaastWeer && pathname === "/" ? " gskin2-dashboard" : ""}${zonderBovenbalk ? " gskin2-zonder-bovenbalk" : ""}`}>
+      {!desktop&&pathname==="/"&&account?.email&&<MobieleKaartRust key={account.email}/>}
       {documentNaastWeer && pathname === "/" && <div className="gskin2-watermerk" aria-hidden="true" />}
       {!zonderBovenbalk && <header className={pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/instellingen" || pathname === "/scan" ? "atelier-kop-plak" : undefined}><nav aria-label="Hoofdnavigatie">
         <Link className="atelier-brand" href="/" aria-label="DW Focus">
@@ -425,6 +427,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     // alleen als de inhoud hoger is dan het scherm. Zo kan de kop niet
     // wegvegen op een scherm waar alles al past.
     <div id="app-inhoud" className="h-[100dvh] overflow-hidden md:flex md:h-screen">
+      {!desktop&&pathname==="/"&&account?.email&&<MobieleKaartRust cards key={account.email}/>}
       {/* Pinned sidebar (desktop) */}
       {pinned ? (
         <aside
