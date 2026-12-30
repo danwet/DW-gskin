@@ -45,3 +45,12 @@ export function hangHerinnering<T extends Herinnering>(staat:HerinneringStaat<T>
  if(staat.items.some(n=>n.id===note.id))return staat;
  return {...staat,items:[note,...staat.items].slice(0,MAX_ITEMS),dismissed:staat.dismissed.filter(id=>id!==note.id)};
 }
+
+/** Only IDs explicitly confirmed as trashed by the verified owner/folder
+ * response. Missing IDs and failed/partial list membership are never proof. */
+export function verwijderBevestigdPrullenbak<T extends Herinnering>(staat:HerinneringStaat<T>,ids:readonly string[]):HerinneringStaat<T>{
+ const bevestigd=new Set(ids.filter(geldigId));
+ let volgend=staat;
+ for(const n of staat.items)if(bevestigd.has(n.id))volgend=verwijderHerinnering(volgend,n.id);
+ return volgend;
+}

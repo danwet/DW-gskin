@@ -51,7 +51,7 @@ export async function maakVectorViewer(container:HTMLElement,credit:HTMLElement,
   const einde=()=>{const p=map.getCenter(),c=target.center as [number,number]|undefined;const goed=(!c||Math.abs(p.lat-c[1])<.001&&Math.abs(((p.lng-c[0]+540)%360)-180)<.001)&&(target.zoom===undefined||Math.abs(map.getZoom()-target.zoom)<.01);finish(goed);};
   const cancel=()=>{finish(false);map.stop();};klaarVlucht=finish;signal?.addEventListener('abort',cancel,{once:true});map.on('moveend',einde);map.easeTo({...target,duration:duration*1000,easing:sinus});
  };
- const vlieg=(d:KaartDoel,duration=2.1,bevestig?:(ok:boolean)=>void)=>{if(!geldig(d)){bevestig?.(false);return;}const lat=Math.max(-85,Math.min(85,d.lat));beweeg({center:[d.lon,lat],zoom:vectorZoomVoorHoogte(Math.max(3500,Math.min(75000000,d.hoogte)),lat,maat()),bearing:0,pitch:0},duration,bevestig);};
+ const vlieg=(d:KaartDoel,duration=2.1,bevestig?:(ok:boolean)=>void)=>{if(!geldig(d)){bevestig?.(false);return;}const lat=Math.max(-85,Math.min(85,d.lat));beweeg({center:[d.lon,lat],zoom:vectorZoomVoorHoogte(Math.max(d.webcamCluster?1:3500,Math.min(75000000,d.hoogte)),lat,maat()),bearing:0,pitch:0},duration,bevestig);};
  const zoom=(richting:'in'|'uit')=>{const s=cameraStand();vlieg({...s,hoogte:richting==='in'?Math.max(3500,s.hoogte*.58):Math.min(75000000,s.hoogte*1.72)},.25);};
  const laag=async(keuze:KaartLaag)=>keuze==='kaart'&&!stuk?'kaart' as const:null;
  const webcamViewport=()=>{if(stuk)return null;const b=map.getBounds();return {northLat:b.getNorth(),eastLon:b.getEast(),southLat:b.getSouth(),westLon:b.getWest(),zoom:map.getZoom()};};

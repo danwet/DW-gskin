@@ -148,10 +148,45 @@ def recipe_variant_matches(requested,title,ingredients):
 def recipe_page(host,pageid,deadline):
     # TextExtracts multi-page results can omit or truncate non-lead sections.
     # An individual bounded full extraction returns the real complete recipe.
-    data=wiki(host,{"action":"query","prop":"extracts","pageids":str(pageid),"explaintext":"1"},deadline)
+    data=wiki(host,{"action":"query","prop":"extracts|pageimages","pageids":str(pageid),"explaintext":"1","piprop":"name","pilicense":"free"},deadline)
     page=data.get("query",{}).get("pages",{}).get(str(pageid),{})
     raw=page.get("extract","")
     return page if 0<len(raw)<=18000 and not raw.rstrip().endswith(("…","...")) else {}
+# Source-bound recipe photo: no model-supplied URL.
+RECIPE_IMAGE_LICENSES={**{f"CC BY {v}":f"https://creativecommons.org/licenses/by/{v}/" for v in ("2.0","3.0","4.0")},**{f"CC BY-SA {v}":f"https://creativecommons.org/licenses/by-sa/{v}/" for v in ("2.0","3.0","4.0")},"CC0 1.0":"https://creativecommons.org/publicdomain/zero/1.0/","Public domain":"https://creativecommons.org/publicdomain/mark/1.0/"}
+def recipe_photo(page,subject,variant,deadline):
+    try:
+        name=page.get("pageimage","")
+        if not isinstance(name,str) or not re.fullmatch(r"[^/\\?#|<>]{1,180}\.(?:jpg|jpeg|png)",name,re.I) or deadline-time.monotonic()<.8:return None
+        fn="File:"+name.replace(" ","_")
+        endpoint="https://commons.wikimedia.org/w/api.php?"+urllib.parse.urlencode({"action":"query","format":"json","titles":fn,"prop":"imageinfo","iiprop":"url|size|mime|extmetadata","iiextmetadatafilter":"Artist|LicenseShortName|LicenseUrl|ImageDescription","iiextmetadatalanguage":"en"})
+        data=json.loads(get(endpoint,100_000,min(3.,deadline-time.monotonic()),WIKI_UA));pages=list(data.get("query",{}).get("pages",{}).values())
+        if len(pages)!=1 or pages[0].get("title","").replace(" ","_")!=fn:return None
+        info=pages[0].get("imageinfo",[])
+        if len(info)!=1:return None
+        i=info[0];meta=i.get("extmetadata",{});clean=lambda v:html.unescape(re.sub(r"<[^>]*>"," ",str(meta.get(v,{}).get("value","")))).strip()
+        license=clean("LicenseShortName");license_url=RECIPE_IMAGE_LICENSES.get(license)
+        if not license_url:return None
+        if license!="Public domain" and clean("LicenseUrl").replace("http://","https://").rstrip("/")!=license_url.rstrip("/"):return None
+        creator=" ".join(clean("Artist").split());alt=" ".join(page["title"].split("/",1)[-1].split(":",1)[-1].split())
+        if not creator or len(creator)>120 or not alt or len(alt)>120 or any(c in "|\r\n" or ord(c)<32 for c in creator+alt):return None
+        evidence=set(words(name+" "+clean("ImageDescription")))
+        required=[w for w in words(subject) if len(w)>=3 and w not in SEARCH_FILLERS]
+        if not required or not all(any(close_word(w,v) for v in evidence) for w in required):return None
+        if variant=="vlees" and not evidence&MEAT_TERMS:return None
+        if variant=="vegetarisch" and (not evidence&VEG_TERMS or evidence&MEAT_TERMS):return None
+        if variant=="vegan" and (not evidence&VEGAN_TERMS or evidence&MEAT_TERMS):return None
+        if not variant and evidence&(VEG_TERMS|VEGAN_TERMS|MEAT_TERMS):return None
+        url=i.get("url","");src=i.get("descriptionurl","");u=urllib.parse.urlsplit(url);d=urllib.parse.urlsplit(src)
+        if u.scheme!="https" or u.netloc!="upload.wikimedia.org" or u.query or u.fragment or not re.fullmatch(r"/wikipedia/commons/[a-f0-9]/[a-f0-9]{2}/[^/]+\.(?:jpg|jpeg|png)",u.path,re.I):return None
+        if d.scheme!="https" or d.netloc!="commons.wikimedia.org" or d.query or d.fragment or urllib.parse.unquote(d.path)!="/wiki/"+fn or urllib.parse.unquote(u.path.rsplit("/",1)[-1])!=fn[5:]:return None
+        if i.get("mime") not in ("image/jpeg","image/png") or not 1<=i.get("size",0)<=3_000_000:return None
+        width,height=i.get("width",0),i.get("height",0)
+        if not isinstance(width,int) or not isinstance(height,int) or min(width,height)<100 or width*height>12_000_000:return None
+        scale=min(470/width,210/height,0.75);w,h=round(width*scale),round(height*scale)
+        if min(w,h)<50:return None
+        return {"fileUrl":url,"sourcePage":src,"creator":creator,"license":license,"licenseUrl":license_url,"width":w,"height":h,"alt":alt}
+    except Exception:return None
 def recipe_source(query,deadline):
     subject=recipe_subject(query)
     if not subject:return None
@@ -194,7 +229,8 @@ def recipe_source(query,deadline):
                     spoken="Ik vond een volledig recept voor "+title+" bij Wikibooks Kookboek."+(" Bij de ingrediënten staat "+meat_line+"." if meat_line else "")+(" De bron geeft als bereidingsstap: "+oven_line+"." if oven_line else "")+" Alle ingrediënten en bereidingsstappen komen uit het kookboek."
                     spoken=spoken[:1180]
             else:spoken=None
-            return {"beschikbaar":True,"bron":"Wikibooks Kookboek (openbare receptbron, CC BY-SA)","bron_type":"recept","recept_onderwerp":base,"recept_variant":variant,"opgehaald":now().isoformat(),"recept_spraak":spoken,"items":[{"titel":title,"bron":host,"url":link,"licentie":"CC BY-SA","broninhoud":combined[:4300],"ingrediënten":ingredients,"bereiding":steps}],"beperking":"De ingrediënten en stappen komen uit het genoemde recept. Voeg geen ontbrekende hoeveelheden, oventijden of temperaturen toe."}
+            media=recipe_photo(page,base,variant,deadline)
+            return {"beschikbaar":True,"bron":"Wikibooks Kookboek (openbare receptbron, CC BY-SA)","bron_type":"recept","recept_onderwerp":base,"recept_variant":variant,"opgehaald":now().isoformat(),"recept_spraak":spoken,"items":[{"titel":title,"bron":host,"url":link,"licentie":"CC BY-SA","broninhoud":combined[:4300],"ingrediënten":ingredients,"bereiding":steps,**({"media":media} if media else {})}],"beperking":"De ingrediënten en stappen komen uit het genoemde recept. Voeg geen ontbrekende hoeveelheden, oventijden of temperaturen toe."}
         except Exception:continue
     return None
 def stable_fact_query(q):return not any(w in words(q) for w in ("nieuws","laatste","actueel","vandaag","morgen","nu","live","openingstijden","prijs","prijzen","kosten","beschikbaar","weer","vertrektijd","dienstregeling","vacature","vacatures","uitslag","koers","recept","recipe","tickets"))

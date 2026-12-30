@@ -22,7 +22,7 @@ import type {KaartCameraStand,KaartPixel} from './kaart-viewer-contract';
 export type KaartPunt={lat:number;lon:number};
 export type KaartSelectie={label:string;detail?:string;callsign?:string;lat?:number;lon?:number;laag:string;sleutel:string;wachtOpKaart?:boolean;registratie?:string;clusterSize?:number};
 export type KaartLaag='satelliet'|'kaart';
-export type KaartDoel=KaartPunt&{hoogte:number;label?:string};
+export type KaartDoel=KaartPunt&{hoogte:number;label?:string;webcamCluster?:boolean};
 import {geldigPunt,STARTWERELD} from './kaart-doelen';
 export {geldigPunt,rustDoel,kaartWereld} from './kaart-doelen';
 export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,platform:KaartPlatform='native') {

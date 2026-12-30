@@ -108,16 +108,19 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   },[actief,verborgen,privacyOccluded,beschikbaar,klaar,webcamStatusNodig,native,webcamBrug,account]);
   useEffect(()=>{
     if(!actief||verborgen||privacyOccluded||!beschikbaar||!klaar||!webcamAan||webcamGeconfigureerd!==true||(!native&&!webcamBrug))return;
-    const v=viewer.current;if(!v)return;let disposed=false,timer:ReturnType<typeof setTimeout>|undefined,request:AbortController|null=null,lastStart=0,lastKey='',pendingKey='';
-    const refresh=async()=>{if(disposed)return;const bbox=begrensWebcamViewport(v.webcamViewport?.());if(!bbox){lastKey='';v.verwijderLaag('webcams');setLiveStatus(prev=>({...prev,webcams:WINDY_ZOOM_MELDING}));return;}
-      const key=JSON.stringify(bbox);if(key===lastKey||key===pendingKey)return;const wacht=WINDY_MIN_INTERVAL_MS-(Date.now()-lastStart);if(wacht>0){timer=setTimeout(()=>void refresh(),wacht);return;}
-      request?.abort();const c=new AbortController();request=c;pendingKey=key;lastStart=Date.now();setLiveStatus(prev=>({...prev,webcams:'Ophalen…'}));
+    const v=viewer.current;if(!v)return;let disposed=false,timer:ReturnType<typeof setTimeout>|undefined,request:AbortController|null=null,lastStart=0,lastKey='',wantedKey='';
+    const refresh=async()=>{if(disposed||request)return;const bbox=begrensWebcamViewport(v.webcamViewport?.());if(!bbox){lastKey='';v.verwijderLaag('webcams');setLiveStatus(prev=>({...prev,webcams:WINDY_ZOOM_MELDING}));return;}
+      const key=JSON.stringify(bbox);wantedKey=key;if(key===lastKey)return;const wacht=WINDY_MIN_INTERVAL_MS-(Date.now()-lastStart);if(wacht>0){timer=setTimeout(()=>void refresh(),wacht);return;}
+      const c=new AbortController();request=c;lastStart=Date.now();setLiveStatus(prev=>({...prev,webcams:'Ophalen…'}));
       try{const raw=native?await fetch('/native/windy/clusters',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({account,...bbox}),cache:'no-store',signal:AbortSignal.any([c.signal,AbortSignal.timeout(15000)])}).then(r=>{if(!r.ok)throw Error('Webcams niet beschikbaar');return r.json();}):await workBridgeRequest({capability:'webcam-clusters',...bbox},AbortSignal.any([c.signal,AbortSignal.timeout(20000)]));
-        if(c.signal.aborted||disposed)return;const data=parseWebcamClusters(raw);lastKey=key;v.toonLaag('webcams',data,'#b49cd9');setLiveStatus(prev=>({...prev,webcams:data.status??'Windy webcams'}));
-      }catch{if(!c.signal.aborted&&!disposed){lastKey=key;v.verwijderLaag('webcams');setLiveStatus(prev=>({...prev,webcams:'Webcams niet beschikbaar'}));}}
-      finally{if(request===c){request=null;pendingKey='';}}
+        if(c.signal.aborted||disposed)return;const data=parseWebcamClusters(raw);if(wantedKey!==key){lastKey='';return;}lastKey=key;v.toonLaag('webcams',data,'#b49cd9');setLiveStatus(prev=>({...prev,webcams:data.status??'Windy webcams'}));
+      }catch{if(!c.signal.aborted&&!disposed&&wantedKey===key){setLiveStatus(prev=>({...prev,webcams:'Windy tijdelijk niet beschikbaar · laatste bevestigde locaties'}));}}
+      finally{if(request===c){request=null;if(!disposed&&wantedKey!==key){clearTimeout(timer);timer=setTimeout(()=>void refresh(),WINDY_DEBOUNCE_MS);}}}
     };
-    const plan=()=>{const bbox=begrensWebcamViewport(v.webcamViewport?.()),key=bbox?JSON.stringify(bbox):'';if(key&&key===pendingKey)return;clearTimeout(timer);if(request&&key!==pendingKey){request.abort();request=null;pendingKey='';}timer=setTimeout(()=>void refresh(),WINDY_DEBOUNCE_MS);};
+    // Let the Mac finish its single provider request. Aborting it from the
+    // browser did not necessarily cancel the provider and could trigger busy
+    // or quota errors on the immediately following viewport request.
+    const plan=()=>{const bbox=begrensWebcamViewport(v.webcamViewport?.()),key=bbox?JSON.stringify(bbox):'';wantedKey=key;clearTimeout(timer);if(request)return;timer=setTimeout(()=>void refresh(),WINDY_DEBOUNCE_MS);};
     const stop=v.volgWebcamViewport?.(plan);plan();return()=>{disposed=true;clearTimeout(timer);request?.abort();stop?.();v.verwijderLaag('webcams');};
   },[actief,verborgen,privacyOccluded,beschikbaar,klaar,webcamAan,webcamGeconfigureerd,native,webcamBrug,account,laag]);
   const pane=useRef<HTMLDivElement>(null),surface=useRef<HTMLDivElement>(null);
@@ -219,7 +222,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
       if(duur>0&&actueel())rustProbe.current=setTimeout(()=>{rustProbe.current=null;if(actueel()&&rustVluchtMagPostitsTonen(van,v.cameraStand(),doel))geefRustVrij();},Math.max(0,duur*1000-RUST_OVERLAP_MS));
     },reduced()?0:delay);
   };
-  const vliegWebcamCluster=(p:KaartSelectie)=>{if(!actiefRef.current||typeof p.lat!=='number'||typeof p.lon!=='number'||!Number.isFinite(p.lat)||!Number.isFinite(p.lon))return;const stand=viewer.current?.cameraStand();if(stand)vlieg({lat:p.lat,lon:p.lon,hoogte:Math.max(3500,stand.hoogte*.35),label:'Webcams'});};
+  const vliegWebcamCluster=(p:KaartSelectie)=>{if(!actiefRef.current||typeof p.lat!=='number'||typeof p.lon!=='number'||!Number.isFinite(p.lat)||!Number.isFinite(p.lon))return;const v=viewer.current,stand=v?.cameraStand();if(!v||!stand)return;const z=v.webcamViewport?.()?.zoom??0;if(z>=17.99||(laag!=='kaart'&&stand.hoogte<=3501)){setPunt(p);return;}setPunt(null);vlieg({lat:p.lat,lon:p.lon,hoogte:Math.max(1,stand.hoogte*.25),label:'Webcams',webcamCluster:true});};
   // Automatic news/traffic speech waits for actual camera arrival, not a
   // hard-coded sleep or the instant a flight merely starts.
   const vliegBevestigd=(doel:KaartDoel,signal:AbortSignal):Promise<boolean>=>new Promise(resolve=>{
@@ -462,7 +465,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     window.addEventListener(WERKROUTE_EVENT,listener);
     return()=>window.removeEventListener(WERKROUTE_EVENT,listener);
   });
-  const beeld=<><div className="focus-kaart-canvas" ref={canvas} onPointerDownCapture={e=>{klikBegin.current={x:e.clientX,y:e.clientY};}} onClick={e=>{if(!actief||privacyOccluded)return;const begin=klikBegin.current;klikBegin.current=null;if(begin&&Math.hypot(begin.x-e.clientX,begin.y-e.clientY)>6)return;setMenu(false);const rect=e.currentTarget.getBoundingClientRect();const v=viewer.current;const position={x:(e.clientX-rect.left)/(e.currentTarget.currentCSSZoom||1),y:(e.clientY-rect.top)/(e.currentTarget.currentCSSZoom||1)};const gekozen=v?.kiesPunt(position as Parameters<Viewer['kiesPunt']>[0])??null;if(gekozen?.laag==='webcams'&&(gekozen.clusterSize??1)>1){vliegWebcamCluster(gekozen);setPunt(null);return;}setPunt(gekozen);}}/><div className="focus-kaart-sluier" aria-hidden="true"/></>;
+  const beeld=<><div className="focus-kaart-canvas" ref={canvas} onPointerDownCapture={e=>{klikBegin.current={x:e.clientX,y:e.clientY};}} onClick={e=>{if(!actief||privacyOccluded)return;const begin=klikBegin.current;klikBegin.current=null;if(begin&&Math.hypot(begin.x-e.clientX,begin.y-e.clientY)>6)return;setMenu(false);const rect=e.currentTarget.getBoundingClientRect();const v=viewer.current;const position={x:(e.clientX-rect.left)/(e.currentTarget.currentCSSZoom||1),y:(e.clientY-rect.top)/(e.currentTarget.currentCSSZoom||1)};const gekozen=v?.kiesPunt(position as Parameters<Viewer['kiesPunt']>[0])??null;if(gekozen?.laag==='webcams'&&(gekozen.clusterSize??1)>1){vliegWebcamCluster(gekozen);return;}setPunt(gekozen);}}/><div className="focus-kaart-sluier" aria-hidden="true"/></>;
   const credits=<div className={`focus-kaart-credits${host?' focus-kaart-credits-vast':''}`} ref={credit} data-actief={actief&&klaar} data-afgedekt={!!privacyOccluded} hidden={!klaar||verborgen||fout} inert={!actief||!klaar||verborgen||!!privacyOccluded}/>;
   return <div ref={pane} className="focus-kaart" data-laag={laag} data-actief={actief&&klaar} data-gereed={klaar} hidden={verborgen||fout} aria-hidden={verborgen||fout||undefined}>
     {hostChecked&&(host?createPortal(<><div ref={surface} className="focus-kaart focus-kaart-achtergrond" data-laag={laag} data-actief={actief&&klaar} data-gereed={klaar} data-afgedekt={!!privacyOccluded} hidden={verborgen||fout}>{beeld}<div className="focus-kaart-rand boven"/><div className="focus-kaart-rand onder"/><div className="focus-kaart-rand links"/><div className="focus-kaart-rand rechts"/></div>{credits}</>,host):<>{beeld}{credits}</>)}
@@ -482,11 +485,12 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     {actief&&webLocatieMelding&&<div className="focus-kaart-punt glass-float" role="status">{webLocatieMelding}</div>}
     {actief&&punt&&<div ref={popup} className="focus-kaart-punt glass-float focus-kaart-punt-context" role="group" aria-label="Kaartobjectinformatie">
       <KaartObjectAfbeelding punt={punt} account={account} beschikbaar={beschikbaar&&!verborgen&&!privacyOccluded}/>
-      {punt.laag==='webcams'&&<KaartWebcamAfbeelding punt={punt} account={account} native={native} beschikbaar={beschikbaar&&!verborgen&&!privacyOccluded&&webcamAan&&webcamGeconfigureerd===true}/>}
+      {punt.laag==='webcams'&&(punt.clusterSize??1)>1&&<button className="focus-kaart-object-info" aria-label="Sluit webcamgroep" onClick={()=>setPunt(null)}>{punt.clusterSize} webcams<small>Windy levert deze camera’s hier als één groep.</small></button>}
+      {punt.laag==='webcams'&&(punt.clusterSize??1)===1&&<KaartWebcamAfbeelding punt={punt} account={account} native={native} beschikbaar={beschikbaar&&!verborgen&&!privacyOccluded&&webcamAan&&webcamGeconfigureerd===true} onClose={()=>setPunt(null)}/>}
       {punt.laag==='iss'&&punt.sleutel==='25544'&&<small><a className="focus-kaart-live-link" href="https://www.nasa.gov/live/" target="_blank" rel="noopener noreferrer">Bekijk live ISS · NASA</a></small>}
       {punt.laag==='vulkanen'&&/^kilauea(?: volcano)?$/i.test(punt.label.normalize('NFD').replace(/[\u0300-\u036f]/g,''))&&<small><a className="focus-kaart-live-link" href="https://www.usgs.gov/volcanoes/kilauea/webcams" target="_blank" rel="noopener noreferrer">Bekijk live webcams · USGS</a></small>}
       {punt.laag==='vulkanen'&&/^mauna loa(?: volcano)?$/i.test(punt.label)&&<small><a className="focus-kaart-live-link" href="https://www.usgs.gov/volcanoes/mauna-loa/webcams" target="_blank" rel="noopener noreferrer">Bekijk live webcams · USGS</a></small>}
-      <button className="focus-kaart-object-info" aria-label="Sluit kaartobjectinformatie" title={punt.callsign?"Positie geschat tussen ADS-B-metingen":undefined} onClick={()=>setPunt(null)}>{punt.label}{vluchtroute&&vluchtroute.callsign===punt.callsign&&<small title="Gebruikelijke callsign-route, niet bevestigd voor deze vlucht. Bron: ADSBDB">{vluchtroute.vertrek} → {vluchtroute.bestemming}</small>}{punt.registratie&&<small>Toestelregistratie: {punt.registratie}</small>}{punt.detail&&<small>{punt.detail}</small>}</button>
+      {punt.laag!=='webcams'&&<button className="focus-kaart-object-info" aria-label="Sluit kaartobjectinformatie" title={punt.callsign?"Positie geschat tussen ADS-B-metingen":undefined} onClick={()=>setPunt(null)}>{punt.label}{vluchtroute&&vluchtroute.callsign===punt.callsign&&<small title="Gebruikelijke callsign-route, niet bevestigd voor deze vlucht. Bron: ADSBDB">{vluchtroute.vertrek} → {vluchtroute.bestemming}</small>}{punt.registratie&&<small>Toestelregistratie: {punt.registratie}</small>}{punt.detail&&<small>{punt.detail}</small>}</button>}
     </div>}
   </div>;
 }
