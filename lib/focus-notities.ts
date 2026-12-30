@@ -93,3 +93,29 @@ export function formatNote(blocks:NotesBlock[],tabId:string){const text=blocks.m
 async function findNote(s:NotesSession,where:string,fetcher:typeof fetch){const q=`'${s.folder.id}' in parents and trashed=false and mimeType='${NOTE}' and ${tagged(s.owner)} and ${where}`;const params=new URLSearchParams({q,fields:`nextPageToken,files(${FILE_FIELDS})`,pageSize:"2",spaces:"drive"});const d=await google(`${DRIVE}/files?${params}`,s.token,{},fetcher);if(!Array.isArray(d.files)||d.nextPageToken||d.files.length>1)fail(409,"Meer dan één Focus-notitie past bij deze keuze.");return d.files[0]??null;}
 export async function resolveNote(s:NotesSession,title:string,fetcher:typeof fetch=fetch){if(!titleOK(title))fail(400,"Noem de exacte notitietitel.");const f=await findNote(s,`name='${escaped(title.trim())}'`,fetcher);if(!f||!idOK(f.id))fail(404,"Geen exacte eigen Focus-notitie in de gekozen map gevonden.");return getNote(s,f.id,fetcher);}
 export async function createNote(s:NotesSession,title:string,subtitle:string,body:NotesBlock[],requestId:string,researchAt?:number,fetcher:typeof fetch=fetch){if(!requestOK(requestId))fail(400,"Uniek verzoek ontbreekt.");const blocks=composeBlocks(title,subtitle,body,researchAt);const existing=await findNote(s,`appProperties has { key='focusNoteRequest' and value='${requestId}' }`,fetcher);if(existing){const doc=await getNote(s,existing.id,fetcher);if(JSON.stringify(doc.blocks)===JSON.stringify(blocks)&&doc.title===title.trim())return doc;fail(409,"Een eerder verzoek heeft al een notitie met dit kenmerk gemaakt; open die eerst.");}const f=await google(`${DRIVE}/files?fields=id`,s.token,{method:"POST",body:JSON.stringify({name:title.trim(),mimeType:NOTE,parents:[s.folder.id],appProperties:{focusNoteKind:"note-v1",focusNoteOwner:ownerKey(s.owner),focusNoteRequest:requestId}})},fetcher);if(!idOK(f.id))fail(502,"Google gaf geen bevestigde document-ID.");const current=await readDoc(s,f.id,fetcher);if(current.doc.body)fail(409,"De nieuwe notitie bevat onverwacht al tekst; open haar eerst.");await google(`${DOCS}/${f.id}:batchUpdate`,s.token,{method:"POST",body:JSON.stringify({requests:formatNote(blocks,current.tabId),writeControl:{requiredRevisionId:current.doc.revisionId}})},fetcher);const verified=await getNote(s,f.id,fetcher);if(JSON.stringify(verified.blocks)!==JSON.stringify(blocks))fail(409,"De gestructureerde notitie kon niet volledig worden bevestigd. Open haar in Google Docs.");return verified;}
+
+// Explicit replacement of one existing, app-owned recipe note. The regular
+// same-structure PATCH path stays unchanged. No file creation or deletion.
+export async function replaceNote(s:NotesSession,id:string,revisionId:string,expectedTitle:string,title:string,subtitle:string,body:NotesBlock[],researchAt?:number,fetcher:typeof fetch=fetch){
+  if(typeof revisionId!=="string"||!revisionId||revisionId.length>300||!titleOK(expectedTitle))fail(400,"Benoem de bestaande notitie en bevestigde revisie.");
+  const blocks=composeBlocks(title,subtitle,body,researchAt),current=await readDoc(s,id,fetcher);
+  if(current.doc.revisionId!==revisionId||current.doc.title!==expectedTitle)fail(409,"De bestaande notitie is intussen gewijzigd. Open haar opnieuw.");
+  const tabId=current.tabId,oldLength=current.doc.body.length,formatted=formatNote(blocks,tabId);
+  const requests:any[]=[];
+  if(oldLength)requests.push({deleteContentRange:{range:{startIndex:1,endIndex:oldLength+1,tabId}}});
+  // Reset the remaining mandatory paragraph before inserting. Reset links
+  // and explicit inline styles of the new text, then apply our actual blocks.
+  requests.push({updateParagraphStyle:{range:{startIndex:1,endIndex:2,tabId},paragraphStyle:{namedStyleType:"NORMAL_TEXT"},fields:"namedStyleType,borderBottom,spaceAbove,spaceBelow,lineSpacing,alignment"}});
+  requests.push(formatted[0]);const bodyLength=blocks.map(b=>b.text).join("\n").length;
+  if(bodyLength)requests.push({updateTextStyle:{range:{startIndex:1,endIndex:bodyLength+1,tabId},textStyle:{},fields:"link,bold,italic,underline,strikethrough,foregroundColor,fontSize"}});
+  requests.push(...formatted.slice(1));
+  await google(`${DOCS}/${id}:batchUpdate`,s.token,{method:"POST",body:JSON.stringify({requests,writeControl:{requiredRevisionId:revisionId}})},fetcher);
+  const replaced=await readDoc(s,id,fetcher);if(replaced.doc.title!==expectedTitle||JSON.stringify(replaced.doc.blocks)!==JSON.stringify(blocks))fail(409,"De inhoud is gewijzigd, maar kon niet volledig worden bevestigd. Open de bestaande notitie opnieuw.");
+  if(title.trim()!==expectedTitle){
+    // Rename only the same file, after revalidating its owner and content.
+    await google(`${DRIVE}/files/${id}?fields=id,name`,s.token,{method:"PATCH",body:JSON.stringify({name:title.trim()})},fetcher);
+  }
+  const verified=await getNote(s,id,fetcher);
+  if(verified.id!==id||verified.title!==title.trim()||JSON.stringify(verified.blocks)!==JSON.stringify(blocks))fail(409,"De bestaande notitie is bewerkt, maar titel of inhoud kon niet volledig worden bevestigd. Controleer haar in Google Docs.");
+  return verified;
+}
