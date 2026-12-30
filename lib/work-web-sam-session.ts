@@ -40,8 +40,8 @@ export function startSamWebGesprek(owner:string,signal:AbortSignal,onFase:(fase:
  const c=new AbortController();let closed=false,ended=false,muted=false,authorized=false,started=false,ready=false;
  let socket:WebSocket|null=null,cipher:ReturnType<typeof phonicLiveCipher>|null=null,stream:MediaStream|null=null,worklet:AudioWorkletNode|null=null;
  let sendChain=Promise.resolve(),receiveChain=Promise.resolve(),sendPending=0,receivePending=0;
- let next=0,raf=0,finishTimer=0,connectTimer=0;let nextPhase:MobieleSamFase='listening';const sources=new Set<AudioBufferSourceNode>();
- const clearPlayback=()=>{for(const s of sources)try{s.stop();s.disconnect()}catch{}sources.clear();next=0;onMeter(-160,-160);};
+ let next=0,raf=0,finishTimer=0,connectTimer=0;let nextPhase:MobieleSamFase='listening';const sources=new Set<AudioBufferSourceNode>();let researchReceipt:string|undefined;let heardAudio=false;
+ const clearPlayback=()=>{researchReceipt=undefined;heardAudio=false;for(const s of sources)try{s.stop();s.disconnect()}catch{}sources.clear();next=0;onMeter(-160,-160);};
  const stopMic=()=>{ready=false;worklet?.port.postMessage({type:'active',value:false});worklet?.disconnect();worklet=null;stream?.getTracks().forEach(t=>t.stop());stream=null;};
  const closeSocket=()=>{try{socket?.close()}catch{}socket=null;cipher=null;};
  const stop=()=>{
@@ -76,6 +76,7 @@ export function startSamWebGesprek(owner:string,signal:AbortSignal,onFase:(fase:
    const bytes=await cipher.seal(packet);if(!closed&&socket?.readyState===WebSocket.OPEN)socket.send(bytes);
   }).catch(()=>fail('De beveiligde spraakverbinding is onderbroken.')).finally(()=>{sendPending--;});
  };
+ const confirmResearchPlayback=()=>{if(!closed&&researchReceipt&&heardAudio&&!sources.size&&audio.state==='running'&&document.visibilityState==='visible'){const token=researchReceipt;researchReceipt=undefined;heardAudio=false;enqueue({type:2,control:{type:'feedback',token}});}};
  const play=(data:ArrayBuffer)=>{
   if(closed||ended||!started||!data.byteLength||data.byteLength%2||data.byteLength>500000)return;
   const pcm=new DataView(data),b=audio.createBuffer(1,data.byteLength/2,24000),out=b.getChannelData(0);
@@ -83,8 +84,8 @@ export function startSamWebGesprek(owner:string,signal:AbortSignal,onFase:(fase:
   // Match the native initial 140ms jitter buffer only on a fresh/drained timeline.
   const at=next>audio.currentTime?next:audio.currentTime+.14;if(at-audio.currentTime>4){fail('De audioverbinding is te traag.');return;}
   const s=audio.createBufferSource();s.buffer=b;s.connect(speakerGain);sources.add(s);
-  s.onended=()=>{sources.delete(s);s.disconnect();if(!sources.size&&!closed&&!ended)onFase(nextPhase);};
-  s.start(at);next=at+b.duration;onFase('speaking');
+  s.onended=()=>{sources.delete(s);s.disconnect();if(!sources.size&&!closed){confirmResearchPlayback();if(!ended)onFase(nextPhase);}};
+  s.start(at);heardAudio=true;next=at+b.duration;onFase('speaking');
  };
  const finish=(message?:string)=>{
   if(closed||ended)return;ended=true;stopMic();
@@ -100,6 +101,7 @@ export function startSamWebGesprek(owner:string,signal:AbortSignal,onFase:(fase:
    authorized=true;started=true;enqueue({type:2,control:{type:'start'}});return;
   }
   if(v.type==='error'){fail(phonicLiveErrorMessage(v.cause));return;}
+  if(v.type==='research_feedback'){if(typeof v.token==='string'&&/^[a-f0-9]{32}$/.test(v.token)){researchReceipt=v.token;confirmResearchPlayback();}return;}
   if(v.type==='remote_interrupt'){nextPhase='listening';clearPlayback();onFase('listening');return;}
   if(v.type==='ended'){finish();return;}
   if(v.type==='state'){

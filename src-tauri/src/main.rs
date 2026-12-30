@@ -1,6 +1,8 @@
 mod screen_lock;
 mod office;
 mod agent_log;
+mod assignment_register;
+mod assignment_action;
 mod sam;
 mod hermes;
 mod phonic;
@@ -8,6 +10,7 @@ mod hue_voice;
 mod agenda_voice;
 mod notes_voice;
 mod memo_design;
+mod memo_writer;
 mod memo_receipt;
 mod memo_retry;
 mod memo_pdf;
@@ -89,7 +92,7 @@ fn set_web_pending(cookie:&str,account:&str,pending:bool)->bool{
 fn bind_work_owner(cookie:&str,email:Option<&str>){
     let mut changed=false;let mut next=None;let mut previous_owner=None;
     if let Ok(mut owner)=VERIFIED_WORK_OWNER.lock(){let previous=owner.as_ref().map(|(_,a)|a.clone());if let Some(email)=email.filter(|s|!s.trim().is_empty()&&!cookie.is_empty()){*owner=Some((cookie_fingerprint(cookie),email.trim().to_ascii_lowercase()));}else if owner.as_ref().is_some_and(|(h,_)|h==&cookie_fingerprint(cookie)){*owner=None;}next=owner.as_ref().map(|(_,a)|a.clone());changed=previous!=next;if changed{previous_owner=previous;WORK_OWNER_GENERATION.fetch_add(1,Ordering::AcqRel);}}
-    if changed{if let Some(old)=previous_owner.as_deref(){memo_retry::clear(old);}notes_voice::invalidate();clear_web_pending();work_web_bridge::revoke_active();hermes::clear_web_context();#[cfg(not(test))]if let Some(account)=next{office::ensure_scout_profile(&account);office::ensure_designer_profile(&account);tauri::async_runtime::spawn(work_web_bridge::activate_from_keychain(account));}}
+    if changed{if let Some(old)=previous_owner.as_deref(){memo_retry::clear(old);}notes_voice::invalidate();clear_web_pending();work_web_bridge::revoke_active();hermes::clear_web_context();#[cfg(not(test))]if let Some(account)=next{office::ensure_scout_profile(&account);office::ensure_designer_profile(&account);office::ensure_writer_profile(&account);tauri::async_runtime::spawn(work_web_bridge::activate_from_keychain(account));}}
 }
 fn work_owner_matches(cookie:&str,email:&str)->bool{!cookie.is_empty()&&VERIFIED_WORK_OWNER.lock().ok().is_some_and(|o|o.as_ref().is_some_and(|(h,a)|h==&cookie_fingerprint(cookie)&&a==&email.trim().to_ascii_lowercase()))}
 fn work_owner_generation(cookie:&str,owner:&str)->Option<u64>{let o=VERIFIED_WORK_OWNER.lock().ok()?;let (fingerprint,account)=o.as_ref()?;if cookie.is_empty()||fingerprint!=&cookie_fingerprint(cookie)||account!=&owner.trim().to_ascii_lowercase(){return None}Some(WORK_OWNER_GENERATION.load(Ordering::Acquire))}
@@ -2019,13 +2022,30 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             let refresh=|current:String,previous:&mut String|{if *previous!=current{crate::office::log_event(&a.account,"sam","notes_session_refreshed","Bevestigde Focus-sessie vernieuwd","Dezelfde geverifieerde eigenaar en mapmachtiging bleven geldig.",false);}*previous=current;};
             match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
             let retry_attempt=match memo_retry::begin(&a.account,&request_id,&job,background,retrying){Ok(attempt)=>attempt,Err(_)=>return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"Ik kon de eerdere opdracht niet veilig bewaren of herhalen. Er is niets opgeslagen."})).into_response()};
+            let memo_instruction=match &job{notes_voice::Job::Create{title,..}=>Some(format!("Maak memo: {title}")),notes_voice::Job::Replace{title,..}=>Some(format!("Vervang bestaande memo: {title}")),notes_voice::Job::Edit{..}=>Some("Bewerk de bevestigde bestaande memo".into()),_=>None};
+            let mut assignment=if let Some(instruction)=memo_instruction{match assignment_action::Trace::begin(&a.account,"native","memo",&instruction,&request_id,retrying,background){Some(trace)=>Some(trace),None=>return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"De opdracht kon niet veilig worden geregistreerd. Er is niets opgeslagen."})).into_response()}}else{None};
             crate::office::log_event(&a.account,"sam","notes_prepare_started","Bevestigde notitieopdracht","Lokale notitieopdracht wordt voorbereid vóór een providermutatie.",false);
             let Ok(url)=gskin.backend.join("/api/focus-notities")else{return failure("Google Notities is niet bereikbaar.")};
             // Designer receives only already-authorized local memo blocks and
             // chooses a flexible visual spec. Keep within the existing request
             // deadline: detached creates can use more local analysis time.
             let media_context=match &job{notes_voice::Job::Create{media_context,..}|notes_voice::Job::Replace{media_context,..}=>media_context.clone(),_=>None};let public_subject=media_context.as_ref().map(|m|m.subject.as_str());
-            let design=match &job{notes_voice::Job::Create{title,subtitle,blocks,research_at,..}=>memo_design::prepare(&a.account,title,subtitle,blocks,research_at.is_some(),public_subject,if background{18}else{3}).await,notes_voice::Job::Replace{title,subtitle,blocks,research_at,..}=>memo_design::prepare(&a.account,title,subtitle,blocks,research_at.is_some(),public_subject,if background{8}else{3}).await,_=>None};
+            // A substantive memo goes to Schrijver before Designer. Typed
+            // deterministic data, recipe steps, partial findings and sources
+            // are excluded; the original evidence is retained on QA failure.
+            if let notes_voice::Job::Create{title,subtitle,blocks,research_at,..}|notes_voice::Job::Replace{title,subtitle,blocks,research_at,..}=&mut job{
+                if memo_writer::eligible(subtitle,blocks){
+                    if let Some(writer)=assignment.as_mut().and_then(|a|a.writing_plan()){
+                        let writing=memo_writer::prepare(&a.account,title,subtitle,blocks,research_at.is_some(),if background{10}else{3}).await;
+                        if let Some(trace)=assignment.as_ref(){trace.writing_result(&writer,writing.is_some());}
+                        if let Some(verified)=writing{*blocks=verified;}
+                        match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
+                    }
+                }
+            }
+            let designer_assignment=if matches!(&job,notes_voice::Job::Create{..}|notes_voice::Job::Replace{..}){assignment.as_mut().and_then(|a|a.designer())}else{None};
+            let design=match (designer_assignment.as_ref(),&job){(Some(_),notes_voice::Job::Create{title,subtitle,blocks,research_at,..})=>memo_design::prepare(&a.account,title,subtitle,blocks,research_at.is_some(),public_subject,if background{18}else{3}).await,(Some(_),notes_voice::Job::Replace{title,subtitle,blocks,research_at,..})=>memo_design::prepare(&a.account,title,subtitle,blocks,research_at.is_some(),public_subject,if background{8}else{3}).await,_=>None};
+            if let (Some(a),Some(id))=(&assignment,&designer_assignment){a.design_result(id,design.is_some());}
             match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
             // Designer decides IF a visual adds value. Scout may retrieve only
             // the already-confirmed public topic, never private note content.
@@ -2056,6 +2076,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             if let Some(style)=design.as_ref(){body["designSpec"]=style.style.clone();}
             match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
             if retry_attempt.as_ref().is_some_and(|attempt|!attempt.dispatch()){return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"Ik kon de opdracht niet veilig voor verzending vastleggen. Er is niets opgeslagen."})).into_response()}
+            if assignment.as_mut().is_some_and(|a|!a.dispatch()){if let Some(attempt)=retry_attempt.as_ref(){attempt.abort_before_send();}return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"De opdrachtregistratie kon verzending niet bevestigen. Er is niets opgeslagen."})).into_response()}
             crate::office::log_event(&a.account,"sam","notes_write_started","Bevestigde memo-opdracht","De gecontroleerde opdracht wordt nu naar de gekoppelde provider gestuurd.",false);
             let response=gskin.client.request(method,url.clone()).header(header::COOKIE,&cookie).header("x-focus-notes-grant",&package).timeout(Duration::from_secs(46)).json(&body).send().await;
             let decoded=match response{Ok(r)=>{let status=r.status();r.json::<Value>().await.ok().map(|d|(status,d))},Err(_)=>None};
@@ -2067,7 +2088,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             if reading{if let Err(code)=gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{return memo_guard_failure(&a.account,code)}return Json(notes_voice::resolved(&a.account,turn,doc)).into_response()}
             let (Some(id),Some(title),Some(url))=(doc["id"].as_str().filter(|t|!t.is_empty()),doc["title"].as_str(),doc["url"].as_str())else{crate::office::log_event(&a.account,"sam","notes_receipt_shape_invalid","Google Docs-ontvangst niet geldig","Provider bevestigde HTTP maar niet de verwachte documentstructuur.",true);return failure("Geen bevestigde Google Docs-ID ontvangen.")};
             if url!=format!("https://docs.google.com/document/d/{id}/edit")||replacing_id.as_deref().is_some_and(|expected|expected!=id)||!doc["revisionId"].as_str().is_some_and(|s|!s.is_empty()){crate::office::log_event(&a.account,"sam","notes_receipt_id_invalid","Google Docs-ontvangst niet geldig","Document-ID, revisie of link kwam niet overeen.",true);return failure("Google Docs-link of bestaande notitie kon niet worden bevestigd.")}
-            if let Some(attempt)=retry_attempt.as_ref(){attempt.confirmed();}
+            let pending_resolved=retry_attempt.as_ref().is_some_and(|attempt|attempt.confirmed());if let Some(a)=assignment.as_mut(){a.confirmed(design.as_ref().is_some_and(|d|data.get("designSpecApplied")==Some(&d.style)));}if !pending_resolved{let _=crate::office::record_assignment_outcome(&a.account,"sam","geslaagd",true);}
             crate::office::log_event(&a.account,"sam","notes_provider_confirmed","Google Docs-memo bevestigd","Een geldig document-ID en revisie zijn door de provider bevestigd.",false);memo_design::application(&a.account,design.as_ref().map(|d|&d.style),data.get("designSpecApplied"));
             let reminder=label.as_ref().and_then(|label|memo_receipt::queue(&a.account,&request_id,id,title,url,label));
             // Before mutation the exact original cookie/epoch was required.
@@ -2116,15 +2137,27 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 let t=&a.id;let uuid=format!("{}-{}-{}-{}-{}",&t[..8],&t[8..12],&t[12..16],&t[16..20],&t[20..]);
                 ("/api/tasks",json!({"id":uuid,"title":plan.titel,"dueDate":if plan.datum.is_empty(){Value::Null}else{json!(plan.datum)},"dueTime":if plan.begin.is_empty(){Value::Null}else{json!(plan.begin)},"timeZone":"Europe/Amsterdam"}))};
             agenda_voice::audit(&a.account,"confirmed");let Ok(url)=gskin.backend.join(path)else{return failure("Opslaan niet beschikbaar.")};
+            let origin=if phonic::work_live_active(){"remote"}else{"native"};
+            let action=if editing{"Wijzig"}else{"Maak"};let instruction=format!("{action} {}: {}",if appointment{"afspraak"}else{"taak"},if editing&&plan.titel.is_empty(){&plan.zoek_titel}else{&plan.titel});
+            let Some(mut assignment)=assignment_action::Trace::begin(&a.account,origin,if appointment{"agenda"}else{"task"},&instruction,&a.id,false,false)else{return failure("De opdracht kon niet veilig worden geregistreerd; niets opgeslagen.")};
+            if !assignment.dispatch(){return failure("De opdrachtregistratie kon verzending niet bevestigen; niets opgeslagen.")}
             let Ok(r)=gskin.client.request(if editing{reqwest::Method::PATCH}else{reqwest::Method::POST},url).header(header::COOKIE,&cookie).timeout(Duration::from_secs(18)).json(&body).send().await else{return failure("Opslaan kon niet worden bevestigd. Controleer Focus voordat je opnieuw probeert.")};
             let success=r.status().is_success();if matches!(r.status().as_u16(),401|403){agenda_voice::audit(&a.account,"forbidden");return failure("De gekoppelde service weigert schrijftoegang. Controleer de koppeling.")}let Ok(data)=r.json::<Value>().await else{return failure("Opslaan kon niet worden bevestigd. Controleer Focus voordat je opnieuw probeert.")};
             if !success{return failure(if appointment{"De agenda heeft het opslaan niet bevestigd. Controleer of de afspraak intussen gewijzigd is."}else{"Focus kon de taak niet opslaan; de accountopslag is mogelijk niet beschikbaar."})}
-            if appointment&&data["ok"]==true&&data["id"].as_str().is_some_and(|id|!id.is_empty()){agenda_voice::audit(&a.account,"saved");Json(json!({"beschikbaar":true,"status":"opgeslagen","soort":"afspraak"})).into_response()}
-            else if !appointment&&data["task"]["id"].as_str().is_some_and(|id|!id.is_empty()){agenda_voice::audit(&a.account,"saved");Json(json!({"beschikbaar":true,"status":"opgeslagen","soort":"taak","google_sync_bevestigd":false})).into_response()}
+            if appointment&&data["ok"]==true&&data["id"].as_str().is_some_and(|id|!id.is_empty()){assignment.confirmed(true);let _=crate::office::record_assignment_outcome(&a.account,"sam","geslaagd",true);agenda_voice::audit(&a.account,"saved");Json(json!({"beschikbaar":true,"status":"opgeslagen","soort":"afspraak"})).into_response()}
+            else if !appointment&&data["task"]["id"].as_str().is_some_and(|id|!id.is_empty()){assignment.confirmed(true);let _=crate::office::record_assignment_outcome(&a.account,"sam","geslaagd",true);agenda_voice::audit(&a.account,"saved");Json(json!({"beschikbaar":true,"status":"opgeslagen","soort":"taak","google_sync_bevestigd":false})).into_response()}
             else{failure("Opslaan kon niet worden bevestigd. Controleer Focus voordat je opnieuw probeert.")}
         }
         (Method::POST,"/native/phonic/tool") => {
             let Ok(Json(a))=Json::<phonic::Tool>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::tool(a)
+        }
+        (Method::POST,"/native/phonic/assignment-feedback") => {
+            let Ok(Json(a))=Json::<phonic::AssignmentFeedback>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}phonic::assignment_feedback(a)
+        }
+        (Method::POST,"/native/phonic/assignment-status") => {
+            let Ok(Json(a))=Json::<phonic::AssignmentStatus>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}Json(phonic::assignment_status(&a.account)).into_response()
         }
         (Method::POST,"/native/phonic/research-map-outcome") => {
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}

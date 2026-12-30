@@ -112,7 +112,7 @@ export function usePhonicLive(){
         }:undefined;
         const moment=e.kaart?.moment;
         if(["nieuws","verkeer"].includes(e.modus)&&!voer)void kaartUitkomst("geen");
-        const meld=(tekst:string)=>speelSamOnderzoeksresultaat(eigenaar,{id:e.id,bron:e.modus,tekst:tekst.slice(0,1200),
+        const meld=(tekst:string,confirmedMemo=false)=>speelSamOnderzoeksresultaat(eigenaar,{id:e.id,bron:e.modus,tekst:tekst.slice(0,1200),assignmentId:typeof e.assignmentId==="string"&&/^[a-f0-9]{32}$/.test(e.assignmentId)&&(!e.noteRequested||confirmedMemo)?e.assignmentId:undefined,
           voorbereid:moment==="voor"&&voer?async signal=>{const getoond=await voer(signal);if(!getoond&&!signal.aborted)return ("Ik kon de locatie niet op de kaart tonen. "+e.antwoord).slice(0,1200);}:undefined,
           na:moment==="na"&&voer?async signal=>{await voer(signal);}:undefined});
         if(e.noteRequested===true){
@@ -120,7 +120,7 @@ export function usePhonicLive(){
           if(typeof e.noteToken!=="string"){meld(e.notePartial===true?"Ik kon te weinig gegevens controleren om de memo betrouwbaar te maken; er is niets opgeslagen. Wil je dat ik verder zoek?":("Ik kon de bedoelde notitie niet veilig bevestigen; er is niets opgeslagen. "+e.antwoord.slice(0,600)+" Wil je dat ik verder zoek?"));return;}
           void (async()=>{let out:any;try{out=await phonicPost("notes",{account:eigenaar,id:e.noteToken},AbortSignal.any([hueLifecycle.signal,AbortSignal.timeout(75000)]));}catch{}
             if(!hueLifecycle.signal.aborted&&actueel.current.eigenaar===eigenaar&&out?.status==="opgeslagen"&&out?.reminder?.account===eigenaar&&typeof out.reminder.receiptId==="string")window.dispatchEvent(new CustomEvent("gskin:focus-note-saved",{detail:out.reminder}));
-            if(!hueLifecycle.signal.aborted&&actueel.current.eigenaar===eigenaar)meld(out?.status==="opgeslagen"?(e.notePartial===true?"Ik heb het voorlopige onderzoek, zonder onbevestigde ranglijst, in de memo "+out.titel:"Ik heb de notitie "+out.titel)+(out.replaced===true?" bijgewerkt":" opgeslagen")+(out.reminderDispatched===true?" en het briefje klaargezet.":out.reminderPending===true?". Het briefje staat klaar zodra Focus het kan tonen.":". Het briefje kon ik niet bevestigen."):out?.status==="niet_opgeslagen"&&typeof out.reden==="string"&&out.reden.length<=200?out.reden:out?.status==="gedeeltelijk"?(out.applied==="rename"?"Google heeft de memo bijgewerkt en hernoemd, maar de eindcontrole en het briefje zijn nog niet bevestigd. Open de memo; sla hem niet opnieuw op.":out.applied==="body"?"De inhoud van de memo is bijgewerkt, maar de eindcontrole is nog niet rond. Open de memo; sla hem niet opnieuw op.":"Ik kon de Google-bewerking niet bevestigen. Controleer dezelfde memo; sla hem niet opnieuw op."):"Ik kon de Google-memo niet bevestigen. Controleer het bestaande document voordat je iets opnieuw opslaat.");
+            if(!hueLifecycle.signal.aborted&&actueel.current.eigenaar===eigenaar)meld(out?.status==="opgeslagen"?(e.notePartial===true?"Ik heb het voorlopige onderzoek, zonder onbevestigde ranglijst, in de memo "+out.titel:"Ik heb de notitie "+out.titel)+(out.replaced===true?" bijgewerkt":" opgeslagen")+(out.reminderDispatched===true?" en het briefje klaargezet.":out.reminderPending===true?". Het briefje staat klaar zodra Focus het kan tonen.":". Het briefje kon ik niet bevestigen."):out?.status==="niet_opgeslagen"&&typeof out.reden==="string"&&out.reden.length<=200?out.reden:out?.status==="gedeeltelijk"?(out.applied==="rename"?"Google heeft de memo bijgewerkt en hernoemd, maar de eindcontrole en het briefje zijn nog niet bevestigd. Open de memo; sla hem niet opnieuw op.":out.applied==="body"?"De inhoud van de memo is bijgewerkt, maar de eindcontrole is nog niet rond. Open de memo; sla hem niet opnieuw op.":"Ik kon de Google-bewerking niet bevestigen. Controleer dezelfde memo; sla hem niet opnieuw op."):"Ik kon de Google-memo niet bevestigen. Controleer het bestaande document voordat je iets opnieuw opslaat.",out?.status==="opgeslagen"&&out.reminderDispatched===true);
           })();
         }else meld(e.antwoord);
       }
@@ -179,6 +179,12 @@ export function usePhonicLive(){
       else if(e.type==="tool"){
         const cfg=leesPhonicConfig(eigenaar),a=actueel.current;
         if(!leesPhonicState().active||a.eigenaar!==eigenaar||typeof e.id!=="string")return;
+        if(e.parameters?.categorie==="opdrachten"){
+          if(!cfg.delen)return;
+          void phonicPost("assignment-status",{account:eigenaar},AbortSignal.timeout(2500)).catch(()=>({beschikbaar:false,reden:"Opdrachtenregister niet beschikbaar."})).then(output=>{
+            if(leesPhonicState().active&&actueel.current.eigenaar===eigenaar&&leesPhonicConfig(eigenaar).delen)void phonicPost("tool",{account:eigenaar,id:e.id,output}).catch(()=>{});
+          });return;
+        }
         if(e.parameters?.categorie==="team"){
           // Single explicit native metadata read. Never load mail, run an
           // agent, or start a new source round for the team-status question.

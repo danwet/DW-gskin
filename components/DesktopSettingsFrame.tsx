@@ -12,7 +12,7 @@ export function DesktopSettingsFrame({root,titel,subpagina,naam,initialen,foto,g
   useEffect(()=>{inhoud.current?.scrollTo({top:0});},[root,titel]);
   const meta=desktopSettingsMeta(root),groep=desktopSettingsGroups.find(g=>g.items.some(i=>i.id===root));
   const selecteer=(id:DesktopSettingsRoot)=>{zetZoek("");onRoot(id);};
-  const zichtbareGroepen=desktopSettingsGroups.map(g=>({...g,items:g.items.filter(i=>(native||i.id!=="logboek")&&zoekDesktopInstelling(zoek,`${i.label} ${i.zoek}`))})).filter(g=>g.items.length);
+  const zichtbareGroepen=desktopSettingsGroups.map(g=>({...g,items:g.items.filter(i=>(native||(i.id!=="logboek"&&i.id!=="opdrachten"))&&zoekDesktopInstelling(zoek,`${i.label} ${i.zoek}`))})).filter(g=>g.items.length);
   return <div className="focus-settings" data-focus-desktop-settings="" data-settings-root={root}>
     <aside className="focus-settings-sidebar">
       <Link href="/" aria-label="Terug naar Focus Studio" className="focus-settings-brand focus-ring">

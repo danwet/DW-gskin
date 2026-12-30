@@ -59,7 +59,7 @@ impl Codec{
         self.recv=seq.checked_add(1)?;Some((frame[0],plain))
     }
 }
-#[derive(Deserialize)]#[serde(tag="type",rename_all="lowercase",deny_unknown_fields)]enum Control{Start,Stop}
+#[derive(Deserialize)]#[serde(tag="type",rename_all="lowercase",deny_unknown_fields)]enum Control{Start,Stop,Feedback{token:String}}
 async fn send(socket:&mut WebSocket,codec:&mut Codec,kind:u8,data:&[u8])->bool{
     let Some(frame)=codec.seal(kind,data)else{return false};tokio::time::timeout(Duration::from_secs(3),socket.send(Message::Binary(frame.into()))).await.is_ok_and(|r|r.is_ok())
 }
@@ -108,6 +108,7 @@ async fn serve(mut socket:WebSocket,broker:Arc<Broker>){
                 if !lease.allowed(){let packet=queued_terminal(&mut rx).unwrap_or_else(||denied_packet(&lease));let _=control(&mut socket,&mut codec,packet).await;break}let Some((kind,plain))=codec.open(&data)else{break};
                 if kind==2{if plain.len()>2048{break}match serde_json::from_slice::<Control>(&plain){
                     Ok(Control::Stop)=>break,
+                    Ok(Control::Feedback{token}) if token.len()==32&&token.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))=>{if let Some(id)=lease.started{let _=crate::phonic::remote_research_feedback(id,&token);}},
                     Ok(Control::Start) if lease.started.is_none()&&auth_at.elapsed()<=Duration::from_secs(30)=>{
                         let id=NEXT.fetch_add(1,Ordering::Relaxed);let Some(tx)=tx.take()else{break};
                         if crate::remote_sam::start_work_live(lease.broker.live_owner(),id,tx,lease.permit.clone(),lease.epoch).is_err(){let _=control(&mut socket,&mut codec,json!({"type":"error","cause":"start_failed"})).await;break}
@@ -128,6 +129,7 @@ async fn serve(mut socket:WebSocket,broker:Arc<Broker>){
                 Some("state")=>{let state=v["state"].as_str().unwrap_or("error");let state=if matches!(state,"connecting"|"listening"|"thinking"|"speaking"|"idle"|"error"){state}else{"connecting"};let active=v["active"].as_bool().unwrap_or(false);if !control(&mut socket,&mut codec,json!({"type":"state","state":state,"active":active})).await||!active{break}},
                 Some("remote_interrupt")=>{if !control(&mut socket,&mut codec,json!({"type":"remote_interrupt"})).await{break}},
                 Some("remote_speech_ended")=>{if !control(&mut socket,&mut codec,json!({"type":"remote_speech_ended"})).await{break}},
+                Some("research_feedback")=>{if let Some(token)=v["token"].as_str().filter(|s|s.len()==32&&s.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))){if !control(&mut socket,&mut codec,json!({"type":"research_feedback","token":token})).await{break}}},
                 _=>{}, // never return provider transcript, credential/IDs or diagnostics
             }
         }

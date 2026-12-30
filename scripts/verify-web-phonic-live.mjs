@@ -27,7 +27,7 @@ synth();assert.equal(frames.length,0);
 processor.port.onmessage({data:{type:'active',value:true}});synth();assert.equal(frames.length,1);assert.equal(frames[0].byteLength,640);
 const example=frames[0].slice(0);
 processor.port.onmessage({data:{type:'mute',value:true}});synth();assert(new Int16Array(frames.at(-1)).every(x=>x===0));
-let resolveMic,ws,work,authRequests=0,stopped=false,played=[],phases=[],sent=[];
+let resolveMic,ws,work,authRequests=0,stopped=false,played=[],phases=[],sent=[],audioSources=[];
 const track={enabled:true,stop(){stopped=true}};
 const mic=new Promise(r=>resolveMic=r);
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:{mediaDevices:{getUserMedia:()=>mic}}});
@@ -35,12 +35,12 @@ const win=new EventTarget(),doc=new EventTarget();globalThis.window=Object.assig
 class Node{connect(x){return x}disconnect(){}}
 class Work extends Node{constructor(){super();work=this;this.port={onmessage:null,postMessage(){}}}}
 class Context{
- currentTime=0;destination={};audioWorklet={addModule:async path=>assert.equal(path,'/phonic-mobile-pcm.js')};
+ currentTime=0;state="running";destination={};audioWorklet={addModule:async path=>assert.equal(path,'/phonic-mobile-pcm.js')};
  createGain(){return Object.assign(new Node(),{gain:{value:1}})}
  createAnalyser(){return Object.assign(new Node(),{fftSize:256,getFloatTimeDomainData(){}})}
  createMediaStreamSource(){return new Node()}
  createBuffer(ch,len,rate){assert.equal(ch,1);assert.equal(rate,24000);return {duration:len/rate,getChannelData:()=>new Float32Array(len)}}
- createBufferSource(){return Object.assign(new Node(),{start(){played.push('start')},stop(){played.push('stop')}})}
+ createBufferSource(){const n=Object.assign(new Node(),{start(){played.push('start')},stop(){played.push('stop')}});audioSources.push(n);return n}
  resume(){return Promise.resolve()}close(){return Promise.resolve()}
 }
 class Socket{static OPEN=1;readyState=0;bufferedAmount=0;constructor(value){assert.equal(value,url);ws=this}send(s){sent.push(s)}close(){this.readyState=3}}
@@ -66,8 +66,15 @@ work.port.onmessage({data:example});await tick();assert.equal(sent.length,3);ass
 ws.onmessage({data:await server.seal({type:1,audio:new Int16Array(480).buffer})});await tick();assert.equal(phases.at(-1),'speaking');assert.deepEqual(played,['start']);
 call.mute(true);assert.equal(track.enabled,false);work.port.onmessage({data:example});await tick();assert.equal(sent.length,3,'no live mic PCM while muted');
 call.mute(false);assert.equal(track.enabled,true);work.port.onmessage({data:example});await tick();assert.equal(sent.length,4);await server.open(sent[3]);
+const receipt='a'.repeat(32);
+await receive({type:'research_feedback',token:receipt});assert.equal(sent.length,4,'no feedback before actual audio drains');
+audioSources.at(-1).onended();await tick();assert.equal(sent.length,5);assert.deepEqual((await server.open(sent[4])).control,{type:'feedback',token:receipt});
+ws.onmessage({data:await server.seal({type:1,audio:new Int16Array(480).buffer})});await tick();
+await receive({type:'research_feedback',token:'b'.repeat(32)});assert.equal(sent.length,5);
+await receive({type:'remote_interrupt'});audioSources.at(-1).onended();await tick();assert.equal(sent.length,5,'interrupted response is never acknowledged');
+ws.onmessage({data:await server.seal({type:1,audio:new Int16Array(480).buffer})});await tick();
 call.stop();assert(stopped);assert(played.includes('stop'));work.port.onmessage({data:example});await tick();
-assert.equal(ws.readyState,3);assert.deepEqual((await server.open(sent[4])).control,{type:'stop'});assert.equal(sent.length,5,'one explicit start; one stop; no hidden retry');
+assert.equal(ws.readyState,3);assert.deepEqual((await server.open(sent[5])).control,{type:'stop'});assert.equal(sent.length,6,'one explicit start; one verified playback receipt; one stop; no hidden retry');
 await assert.rejects(server.open(sent[3]),'replayed client PCM rejected');
 const clientSrc=readFileSync(new URL('../components/WebSamLijnen.tsx',import.meta.url),'utf8');
 assert(!clientSrc.includes('hermes-audio')&&!clientSrc.includes('openSamWebMic')&&!clientSrc.includes('workBridgeRequest'));

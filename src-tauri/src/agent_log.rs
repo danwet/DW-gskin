@@ -17,7 +17,7 @@ const DAY: u64 = 86_400;
 const RETENTION: u64 = 60 * DAY;
 const PAGE: usize = 100;
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
-const ROLES: &[&str] = &["sam", "mail", "betalingen", "route", "nieuws", "onderzoek", "ontwerp"];
+const ROLES: &[&str] = &["sam", "mail", "betalingen", "route", "nieuws", "onderzoek", "ontwerp", "schrijven"];
 static LOCK: Mutex<()> = Mutex::new(());
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -30,6 +30,8 @@ struct Entry {
     detail: String,
     attention: bool,
     tijd: u64,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    assignment_ref: Option<String>,
 }
 
 fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() }
@@ -53,7 +55,7 @@ fn make_entry(role: &str, kind: &str, label: &str, detail: &str, attention: bool
     let detail = safe_metadata(detail, 240)?;
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
     let seq = SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    Some(Entry { id: format!("{nanos}-{seq}"), role: role.into(), kind: kind.into(), label, detail, attention, tijd: timestamp })
+    Some(Entry { id: format!("{nanos}-{seq}"), role: role.into(), kind: kind.into(), label, detail, attention, tijd: timestamp, assignment_ref:None })
 }
 fn private_dir(path: &Path) -> io::Result<()> {
     match fs::symlink_metadata(path) {
@@ -139,6 +141,13 @@ pub(crate) fn append(account: &str, role: &str, kind: &str, label: &str, detail:
     let result = account_dir(account).and_then(|dir| append_at(&dir, &entry));
     if result.is_err() { eprintln!("Focus-logboek: lokaal logevent niet opgeslagen"); }
 }
+
+pub(crate) fn append_with_reference(account:&str,role:&str,reference:&str,kind:&str,label:&str,detail:&str,attention:bool){
+    if !crate::verified_work_owner(account)||reference.len()>24||!reference.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'-'|b'.')){return}
+    let Some(mut entry)=make_entry(role,kind,label,detail,attention,now())else{return};entry.assignment_ref=Some(reference.into());
+    let Ok(_lock)=LOCK.lock()else{return};if account_dir(account).and_then(|d|append_at(&d,&entry)).is_err(){eprintln!("Focus-logboek: opdrachtstatus niet opgeslagen");}
+}
+pub(crate) fn append_assignment(account:&str,role:&str,reference:&str,state:&str,evidence:&str){append_with_reference(account,role,reference,"assignment_transition","Opdrachtstatus",&format!("{state}: {evidence}"),matches!(state,"failed"|"unknown"|"awaiting_daan"))}
 
 fn leap(y: i64) -> bool { y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) }
 fn month_length(y: i64, m: i64) -> i64 {

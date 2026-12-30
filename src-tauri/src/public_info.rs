@@ -228,14 +228,34 @@ fn local_review_scope(text:&str)->Option<Value>{
     Some(json!({"plaats":place,"categorie":category}))
 }
 pub(crate) async fn answer_capture(account:&str,mode:&str,query:&str,question:&str,capture:&mut Option<Value>,turn:Option<&str>,background:bool)->(String,Value){
+    answer_capture_registered(account,mode,query,question,capture,turn,background,None).await
+}
+struct ScoutRegistration<'a>{owner:&'a str,root:Option<&'a str>,child:Option<String>}
+impl ScoutRegistration<'_>{
+    fn begin(&mut self,query:&str)->bool{
+        let Some(root)=self.root else{return true};
+        let Some(child)=crate::assignment_register::package(self.owner,root,"onderzoek","research",query)else{return false};
+        if !crate::assignment_register::transition(self.owner,&child,"running","work_started"){return false}
+        self.child=Some(child);true
+    }
+}
+impl Drop for ScoutRegistration<'_>{fn drop(&mut self){if let Some(id)=self.child.take(){crate::assignment_register::transition(self.owner,&id,"unknown","interrupted");}}}
+pub(crate) fn research_complete(capture:Option<&Value>)->bool{capture.is_some_and(|d|d["beschikbaar"]==true&&d["review_status"]!="gedeeltelijk")}
+pub(crate) async fn answer_capture_registered(account:&str,mode:&str,query:&str,question:&str,capture:&mut Option<Value>,turn:Option<&str>,background:bool,root:Option<&str>)->(String,Value){
+    let mut reg=ScoutRegistration{owner:account,root,child:None};
+    let answer=answer_capture_impl(account,mode,query,question,capture,turn,background,&mut reg).await;
+    if let Some(id)=reg.child.take(){let (state,evidence)=if research_complete(capture.as_ref()){("confirmed","result_ready")}else if capture.as_ref().is_some_and(|d|d["beschikbaar"]==true){("awaiting_daan","partial_result")}else{("failed","work_failed")};crate::assignment_register::transition(account,&id,state,evidence);}
+    answer
+}
+async fn answer_capture_impl(account:&str,mode:&str,query:&str,question:&str,capture:&mut Option<Value>,turn:Option<&str>,background:bool,reg:&mut ScoutRegistration<'_>)->(String,Value){
     if !public_parameters(mode,query,question){return (if mode=="weer"{"Noem een openbare stad en nu, vandaag, morgen of de komende zeven dagen.".into()}else{"Gebruik een openbare zoekterm zonder privégegevens; noem zo nodig de openbare plaats of het onderwerp.".into()},json!([]))}
     if mode=="weer"{
         // Scout owns the real public lookup, including this deterministic
         // weather source; no extra general search or model when it succeeds.
-        let Some(_scout_job)=crate::office::begin(account,"onderzoek")else{return ("Scout is niet beschikbaar voor deze openbare weersvraag.".into(),json!([]))};let role="onderzoek";
+        let Some(_scout_job)=crate::office::begin(account,"onderzoek")else{return ("Scout is niet beschikbaar voor deze openbare weersvraag.".into(),json!([]))};let role="onderzoek";if !reg.begin(query){return ("Ik kon de Scout-opdracht niet veilig registreren; er is geen bron opgevraagd.".into(),json!([]))}
         match crate::weer::public_answer(query,question).await{
             Ok(result)=>{crate::office::log_event(account,role,"source_ok","Openbare weerbron","Open-Meteo bevestigde de gevraagde actuele openbare weersgegevens.",false);
-                if result.capture.is_object(){*capture=Some(result.capture);}return (result.antwoord,json!([]))}
+                if result.capture.is_object(){*capture=Some(result.capture);}else{*capture=Some(json!({"beschikbaar":true,"bron_type":"weer","review_status":"beoordeeld"}));}return (result.antwoord,json!([]))}
             Err(reason)=>{
                 crate::office::log_event(account,role,"source_failed","Openbare weerbron",reason,true);
                 let fallback=matches!(reason,"De openbare plaatsbron is tijdelijk niet beschikbaar."|"De weerbron is niet beschikbaar."|"Open-Meteo kon het weerbericht niet ophalen."|"Open-Meteo gaf geen bruikbaar weerbericht."|"De gevraagde dagverwachting is niet volledig beschikbaar."|"De gevraagde temperatuur of dagverwachting is niet beschikbaar.");
@@ -274,7 +294,7 @@ pub(crate) async fn answer_capture(account:&str,mode:&str,query:&str,question:&s
     // Every fresh explicit public lookup is actually assigned to Scout.
     // Newsy/Filemon periodic collection remains a separate cache producer.
     let deadline=tokio::time::Instant::now()+Duration::from_secs(if background{85}else{41});
-    let Some(_scout_job)=crate::office::begin(account,"onderzoek")else{return ("Scout is niet beschikbaar voor deze nieuwe openbare zoekopdracht.".into(),json!([]))};
+    let Some(_scout_job)=crate::office::begin(account,"onderzoek")else{return ("Scout is niet beschikbaar voor deze nieuwe openbare zoekopdracht.".into(),json!([]))};if !reg.begin(if query.trim().is_empty(){question}else{query}){return ("Ik kon de Scout-opdracht niet veilig registreren; er is geen bron opgevraagd.".into(),json!([]))}
     let last=RECIPE_CONTEXT.lock().ok().and_then(|r|r.as_ref().filter(|r|r.owner==account&&r.at.elapsed()<Duration::from_secs(3600)).cloned());
     let (effective,recipe)=if mode=="web"{effective_recipe_query(query,question,turn,last.as_ref())}else{(query.into(),false)};
     let local_scope=if mode=="web"&&!recipe{turn.and_then(local_review_scope).or_else(||local_review_scope(question)).or_else(||local_review_scope(query))}else{None};

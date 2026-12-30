@@ -4406,6 +4406,24 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
 @media(max-width:700px){.focus-settings{grid-template-columns:minmax(140px,34%) minmax(0,1fr)}.focus-settings-sidebar{padding:15px 9px 12px}.focus-settings-brand{gap:7px;padding:3px 4px 13px}.focus-settings-brand strong{font-size:16px}.focus-settings-logomark{width:31px;height:31px}.focus-settings-brand small{font-size:9px}.focus-settings-search{margin-bottom:9px;padding:7px;gap:5px}.focus-settings-navgroup{margin-top:10px}.focus-settings-navbtn{font-size:12px;padding:8px 6px;gap:7px;min-height:36px;white-space:normal}.focus-settings-sidetitle{padding-inline:6px;font-size:9px}.focus-settings-profile{padding-inline:4px;gap:7px}.focus-settings-profile-copy small{display:none}.focus-settings-profile>svg{display:none}.focus-settings-workspace{padding:16px 14px 28px}.focus-settings-topbar{margin-bottom:20px}.focus-settings-crumb{gap:5px}.focus-settings-head h1{font-size:30px;letter-spacing:-1px}.focus-settings-head{margin-bottom:17px}.focus-settings-subback{position:static;margin-bottom:8px}.focus-settings-cardpad{padding:16px}.focus-settings-row{padding:12px;gap:9px}.focus-settings-iconbox{width:30px;height:30px}}
 .focus-settings[data-settings-root="agents"] .focus-settings-content{max-width:none}
 .focus-settings[data-settings-root="logboek"] .focus-settings-content{max-width:none}
+.focus-settings[data-settings-root="opdrachten"] .focus-settings-content{max-width:none}
+.focus-opdracht-head,.focus-opdracht-row{display:grid;grid-template-columns: minmax(100px,.8fr) minmax(0,2fr) minmax(100px,1fr) minmax(108px,.9fr);gap:12px;align-items:center;text-align:left;width:100%}
+.focus-opdracht-head{font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);padding:9px 10px}
+.focus-opdracht-row{border:0;border-top:1px solid var(--line);background:transparent;padding:12px 10px;font-size:13px;color:var(--ink);cursor:pointer}
+.focus-opdracht-row:hover{background:color-mix(in srgb,var(--accent) 5%,transparent)}
+.focus-opdracht-ref{display:flex;align-items:center;gap:4px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.focus-opdracht-child{margin-left:18px;border-left:1px solid var(--line)}
+.focus-opdracht-status{color:var(--muted);font-size:12px}
+.focus-opdracht-status[data-opdracht-status=confirmed]{color:var(--accent);font-weight:600}
+.focus-opdracht-status:is([data-opdracht-status=failed],[data-opdracht-status=unknown]){color:var(--danger)}
+.focus-opdracht-status:is([data-opdracht-status=awaiting_confirmation],[data-opdracht-status=awaiting_daan]){font-weight:600;color:var(--accent)}
+.focus-opdracht-detail{margin:0 10px 12px 22px;padding:14px 18px;border:1px solid var(--line);border-radius:11px;color:var(--ink);font-size:13px;background:color-mix(in srgb,var(--card) 90%,var(--page))}
+.focus-opdracht-detail p{margin-bottom:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.focus-opdracht-detail dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px 16px}
+.focus-opdracht-detail dt{font-size:11px;color:var(--muted)}
+.focus-opdracht-detail dd{margin:0;overflow-wrap:anywhere}
+.focus-log-opdracht{display:inline-flex;align-items:center;gap:4px;margin-top:5px;font-size:12px;color:var(--accent);text-decoration:underline;background:transparent;border:0;padding:0;cursor:pointer}
+
 #app-inhoud.focus-settings-app{padding:0!important;height:100dvh;overflow:hidden}
 
 /* Focus kaart: same board, no replacement of the task or briefing state.

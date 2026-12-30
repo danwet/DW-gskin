@@ -1,16 +1,17 @@
 "use client";
 import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
 import type {KeyboardEvent} from 'react';
-import {Activity,AlertCircle,BookOpen,CalendarDays,Check,ChevronDown,Clock,History,Inbox,Layers,RefreshCw,ShieldCheck,Users,WifiOff} from 'lucide-react';
+import {Activity,AlertCircle,BookOpen,CalendarDays,Check,ChevronDown,ChevronRight,Clock,History,Inbox,Layers,RefreshCw,ShieldCheck,Users,WifiOff} from 'lucide-react';
 import type {OfficePerson} from './HermesOffice';
+import {geldigeOpdrachtReferentie} from "@/lib/opdrachten-register";
 import './HermesAgentLog.css';
 
 type AgentRole = OfficePerson['role'];
 type Filter = AgentRole|'alle'|'aandacht';
-type LogEntry = {id:string;role:AgentRole;kind:string;label:string;detail:string;attention:boolean;tijd:number};
+type LogEntry = {id:string;role:AgentRole;kind:string;label:string;detail:string;attention:boolean;tijd:number;assignment_ref?:string|null};
 type LogPage = {entries:LogEntry[];has_more:boolean;available?:boolean;error?:string};
 type LogTab = {id:Filter;title:string;name?:string};
-const roleNames:Record<AgentRole,string>={sam:'Sam',mail:'Mail',betalingen:'Betalingen',route:'Verkeer',nieuws:'Nieuws',onderzoek:'Onderzoek',ontwerp:'Ontwerp'};
+const roleNames:Record<AgentRole,string>={sam:'Sam',mail:'Mail',betalingen:'Betalingen',route:'Verkeer',nieuws:'Nieuws',onderzoek:'Onderzoek',ontwerp:'Ontwerp',schrijven:'Schrijver'};
 const roleIds=Object.keys(roleNames);
 const zone='Europe/Amsterdam';
 const dayFormat=new Intl.DateTimeFormat('nl-NL',{timeZone:zone,weekday:'long',day:'numeric',month:'long',year:'numeric'});
@@ -23,7 +24,7 @@ const initials=(name:string)=>name.trim().split(/\s+/).slice(0,2).map(s=>Array.f
 function isEntry(value:unknown):value is LogEntry{
  if(!value||typeof value!=='object')return false;
  const e=value as Record<string,unknown>;
- return typeof e.id==='string'&&typeof e.role==='string'&&roleIds.includes(e.role)&&typeof e.kind==='string'&&typeof e.label==='string'&&typeof e.detail==='string'&&typeof e.attention==='boolean'&&typeof e.tijd==='number'&&Number.isFinite(e.tijd)&&e.tijd>0&&e.tijd<1e11;
+ return typeof e.id==='string'&&typeof e.role==='string'&&roleIds.includes(e.role)&&typeof e.kind==='string'&&typeof e.label==='string'&&typeof e.detail==='string'&&typeof e.attention==='boolean'&&typeof e.tijd==='number'&&Number.isFinite(e.tijd)&&e.tijd>0&&e.tijd<1e11&&(e.assignment_ref==null||geldigeOpdrachtReferentie(e.assignment_ref));
 }
 function eventPresentation(e:LogEntry){
  const k=e.kind.toLowerCase();
@@ -42,7 +43,7 @@ function eventPresentation(e:LogEntry){
  return {icon:Layers,tone:'neutral',status:'Activiteit'} as const;
 }
 
-export default function HermesAgentLog({owner,people,ready}:{owner?:string;people:OfficePerson[];ready:boolean}){
+export default function HermesAgentLog({owner,people,ready,onOpenAssignment}:{owner?:string;people:OfficePerson[];ready:boolean;onOpenAssignment?:(reference:string)=>void}){
  const [filter,setFilter]=useState<Filter>('alle');
  const [day,setDay]=useState('');
  const [rows,setRows]=useState<LogEntry[]>([]);
@@ -127,7 +128,7 @@ export default function HermesAgentLog({owner,people,ready}:{owner?:string;peopl
       <div className="focus-log-day"><span>{g.label}</span><div aria-hidden="true"/></div>
       <ol className="focus-log-timeline">{g.entries.map(e=>{const p=eventPresentation(e),Icon=p.icon,agent=names[e.role]||roleNames[e.role];return <li className="focus-log-event" data-tone={p.tone} key={e.id}>
        <span className="focus-log-event-icon"><Icon size={16} strokeWidth={1.9}/></span>
-       <div className="focus-log-event-copy"><div className="focus-log-event-top"><span className={`focus-log-event-agent role-${e.role}`}><span aria-hidden="true"/>{agent}</span><span className="focus-log-event-state">{p.status}</span></div><strong>{e.label}</strong>{e.detail&&<p>{e.detail}</p>}</div>
+       <div className="focus-log-event-copy"><div className="focus-log-event-top"><span className={`focus-log-event-agent role-${e.role}`}><span aria-hidden="true"/>{agent}</span><span className="focus-log-event-state">{p.status}</span></div><strong>{e.label}</strong>{e.detail&&<p>{e.detail}</p>}{geldigeOpdrachtReferentie(e.assignment_ref)&&onOpenAssignment&&<button type="button" className="focus-ring focus-log-opdracht" onClick={()=>onOpenAssignment(e.assignment_ref!)}>Opdracht {e.assignment_ref} <ChevronRight size={13} aria-hidden="true"/></button>}</div>
        <time dateTime={new Date(e.tijd*1000).toISOString()}>{timeFormat.format(new Date(e.tijd*1000))}</time>
       </li>;})}</ol>
      </div>)}

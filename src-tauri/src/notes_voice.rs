@@ -196,7 +196,7 @@ fn research_job(query:&str,data:&Value,answer:&str)->Option<Job>{
     blocks.push(json!({"kind":"divider","text":""}));blocks.push(json!({"kind":"heading","text":"Bronnen"}));blocks.extend(links);
     Some(Job::Create{title:title.clone(),label:label(&title,&title),subtitle:if recipe{"Recept • ingrediënten en bereiding".into()}else{"Onderzoeksnotitie".into()},blocks,media_context:public_media_context(query,data,items),research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)})
 }
-pub(crate) fn finish_background(owner:&str,id:u64,data:Option<&Value>,answer:&str)->Option<(String,bool)>{
+pub(crate) fn finish_background(owner:&str,id:u64,data:Option<&Value>,answer:&str,root_id:Option<&str>)->Option<(String,bool)>{
     if !crate::phonic::notes_background_ok(owner){note_background_problem(owner,"notes_owner_gate");return None}
     let mut slot=BACKGROUND.lock().ok()?;
     if !slot.as_ref().is_some_and(|b|b.id==id&&b.owner==owner){drop(slot);note_background_problem(owner,"notes_job_missing");return None}
@@ -208,11 +208,11 @@ pub(crate) fn finish_background(owner:&str,id:u64,data:Option<&Value>,answer:&st
         job=match job{Job::Create{title,label,subtitle,blocks,research_at,media_context}=>Job::Replace{target_title:target.title,known:target.known,title,label,subtitle,blocks,research_at,media_context},_=>{*slot=None;drop(slot);note_background_problem(owner,"notes_source_unconfirmed");return None}};
     }
     if data.is_some_and(|d|d["review_status"]=="gedeeltelijk")&&!b.allow_partial{
-        let held=crate::memo_retry::hold(owner,&job);*slot=None;drop(slot);
+        let held=crate::memo_retry::hold(owner,&job,root_id);*slot=None;drop(slot);
         if held{crate::office::log_event(owner,"sam","notes_waiting_decision","Voorlopig onderzoek wacht op besluit","Geen document opgeslagen; gebruiker moet kiezen voor voorlopig opslaan of afsluiten.",false);return Some((String::new(),true))}
         note_background_problem(owner,"notes_job_missing");return None
     }
-    let mut bytes=[0u8;16];getrandom::fill(&mut bytes).ok()?;let token=bytes.iter().map(|v|format!("{v:02x}")).collect::<String>();b.claim=Some((token.clone(),job));Some((token,false))
+    let mut bytes=[0u8;16];getrandom::fill(&mut bytes).ok()?;let token=bytes.iter().map(|v|format!("{v:02x}")).collect::<String>();if let Some(root)=root_id{if !crate::assignment_register::bind_operation(owner,root,&token){return None}if data.is_some_and(|d|d["review_status"]=="gedeeltelijk")&&b.allow_partial&&!crate::assignment_register::settle_partial_research(owner,root,true){return None}}b.claim=Some((token.clone(),job));Some((token,false))
 }
 pub(crate) fn take_background(owner:&str,token:&str)->Option<(Job,u64)>{
     if !crate::phonic::notes_background_ok(owner){note_background_problem(owner,"notes_owner_gate");return None}

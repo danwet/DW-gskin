@@ -11,6 +11,7 @@ export const desktopSettingsGroups = [
   {label:"Intelligentie",items:[
     {id:"assistent",label:"Assistent · Sam",icon:"spark",omschrijving:"Je persoonlijke assistent voor gesprekken, meldingen en briefings.",zoek:"sam karakter persoonlijkheid stem audio spraak kalibratie echo microfoon hey werkafspraken voorkeuren instructies persoonlijke details gedrag geheugen delen mobiele iphone tailscale bellen briefing scherm"},
     {id:"agents",label:"Agents",icon:"users",omschrijving:"De specialisten die Sam ondersteunen.",zoek:"agents kantoor team specialist status activiteit"},
+    {id:"opdrachten",label:"Opdrachten",icon:"document",omschrijving:"Het lokale register van opdrachten en werkpakketten.",zoek:"opdrachten werkpakket referentie voortgang uitkomst register"},
     {id:"logboek",label:"Logboek",icon:"document",omschrijving:"Activiteit en toezicht van Sam en haar team.",zoek:"logboek agents controles werkzaamheden historie activiteit toezicht"},
     {id:"brein",label:"Het Brein",icon:"brain",omschrijving:"Eén gedeeld, lokaal geheugen. Jij bepaalt wat bewaard blijft.",zoek:"brein geheugen herinneringen categorie feiten"},
   ]},
@@ -25,7 +26,7 @@ export type DesktopSettingsIcon = typeof desktopSettingsGroups[number]["items"][
 const doorverwijzing:Record<string,DesktopSettingsRoot>={
   account:"account",koppelingen:"koppelingen",socialit:"koppelingen",gmail:"koppelingen","gmail-koppeling":"koppelingen",youtube:"koppelingen",taken:"koppelingen","focus-notities":"koppelingen","windy-webcams":"koppelingen",
   "ai-accounts":"ai-accounts",hermes:"ai-accounts",phonic:"ai-accounts","phonic-dashboard":"ai-accounts","phonic-instellingen":"assistent","phonic-account":"ai-accounts","lokale-engine":"ai-accounts","provider-keuze":"ai-accounts",
-  assistent:"assistent","phonic-gesprek":"assistent",persoonlijk:"assistent",agents:"agents",logboek:"logboek",brein:"brein",
+  assistent:"assistent","phonic-gesprek":"assistent",persoonlijk:"assistent",agents:"agents",opdrachten:"opdrachten",logboek:"logboek",brein:"brein",
   weergave:"weergave","weergave-keuze":"weergave",notitie:"weergave","notitie-font":"weergave","notitie-tekstgrootte":"weergave","skin-keuze":"weergave","versie-keuze":"weergave","weggewerkt-keuze":"weergave","temperatuur-keuze":"weergave","weerlocatie-keuze":"weergave",zoom:"weergave",handtekening:"weergave","mail-geheugen":"weergave",
   thuis:"thuis",hue:"thuis",sonos:"thuis",afvalkalender:"thuis",status:"status","status-metric":"status",verwerkt:"status",triage:"status",
 };

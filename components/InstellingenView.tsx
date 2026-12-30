@@ -14,7 +14,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { DesktopSettingsFrame, DesktopSettingsIconView } from "./DesktopSettingsFrame";
 import { desktopSettingsPath, desktopSettingsRoot, type DesktopSettingsRoot } from "@/lib/desktop-settings";
 import { useBredeInstellingen } from "@/lib/use-brede-instellingen";
-import { HermesOffice,HermesOfficeLog } from "@/components/HermesOffice";
+import { HermesOffice,HermesOfficeLog,HermesAssignments } from "@/components/HermesOffice";
 import { ChevronRight } from "lucide-react";
 import { motion } from "framer-motion";
 import { Modal } from "@/components/kit/modal";
@@ -114,6 +114,7 @@ type Pagina =
   | { id: "temperatuur-keuze" }
   | { id: "weerlocatie-keuze" }
   | { id: "agents" }
+  | { id: "opdrachten"; reference?:string }
   | { id: "logboek" }
   | { id: "hermes" }
   | { id: "phonic" }
@@ -598,6 +599,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
     "temperatuur-keuze": "Temperatuur",
     "weerlocatie-keuze": "Weerlocatie",
     agents: "Agents",
+    opdrachten: "Opdrachten",
     logboek: "Logboek",
     hermes: "Hermes",
     phonic: "Phonic",
@@ -1116,8 +1118,10 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
         if(breed&&!desktop)return <div className="focus-settings-stack"><DesktopGroep titel="Agentkantoor"><div className="focus-settings-cardpad"><p className="text-[14px] leading-6 text-[var(--muted)]">Het live agentkantoor en de specialist-instructies worden beheerd in de Mac-app.</p></div></DesktopGroep><DesktopGroep titel="Mailtriage"><DesktopRij icon="cpu" label="Provider" value={providerLabel} onClick={()=>duw({id:"provider-keuze"})}/><DesktopRij icon="mail" label="Mailgeheugen" onClick={()=>duw({id:"mail-geheugen"})}/></DesktopGroep></div>;
         if(breed)return <HermesOffice onSam={()=>duw({id:"assistent"})}/>;
         return <Scherm titel="Agents" onTerug={terug}><AgentInstellingen provider={providerLabel} onProvider={()=>duw({id:"provider-keuze"})} onVoorkeuren={()=>duw({id:"persoonlijk"})} onAssistent={()=>duw({id:"assistent"})} onHermes={()=>duw({id:"hermes"})} onPhonic={()=>duw({id:"phonic"})}/></Scherm>;
+      case "opdrachten":
+        return breed&&desktop?<HermesAssignments reference={pagina.reference}/>:<Scherm titel="Opdrachten" onTerug={terug}><p>Het lokale opdrachtenregister is beschikbaar in Focus voor Mac.</p></Scherm>;
       case "logboek":
-        return breed&&desktop?<HermesOfficeLog/>:<Scherm titel="Logboek" onTerug={terug}><p>Het lokale logboek is beschikbaar in Focus voor Mac.</p></Scherm>;
+        return breed&&desktop?<HermesOfficeLog onOpenAssignment={reference=>duw({id:"opdrachten",reference})}/>:<Scherm titel="Logboek" onTerug={terug}><p>Het lokale logboek is beschikbaar in Focus voor Mac.</p></Scherm>;
       case "hermes":
         return <Scherm titel="Hermes" onTerug={terug}><HermesAgentInstellingen onBrein={()=>duw({id:"brein"})}/></Scherm>;
       case "phonic":
