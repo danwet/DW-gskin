@@ -3711,7 +3711,7 @@ button.menubalk-tab {
 .gskin2-dashboard .gskin2-columns .gskin2-rail-actions {pointer-events:none}
 .gskin2-dashboard .atelier-rail > :not(.gskin2-rail-actions),
 .gskin2-dashboard .gskin2-rail-actions :is(button,a) {pointer-events:auto}
-.gskin-briefing-spraak-melding {position:absolute;right:4%;bottom:0;color:var(--atelier-ink);font-size:12px}
+.gskin-briefing-spraak-melding {position:absolute;right:4%;bottom:5px;color:var(--atelier-ink);font-size:12px}
 /* Inline desktop web controls share the existing line area, never a new window. */
 .atelier-hero:has(.focus-web-sam-inline) {overflow:visible;z-index:2}
 .focus-web-sam-inline {position:absolute;z-index:2;pointer-events:auto;left:8%;right:8%;top:63%;padding:8px 10px;border:1px solid var(--atelier-line);border-radius:12px;background:var(--atelier-paper);color:var(--atelier-ink);font-size:12px;box-shadow:0 6px 20px #0001}

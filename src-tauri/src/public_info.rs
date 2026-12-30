@@ -497,7 +497,16 @@ async fn answer_capture_impl(account:&str,mode:&str,query:&str,question:&str,cap
             Ok(v)=>v,Err(_)=>{crate::office::record_monitor_problem(account,"onderzoek",false);public_review_fallback(mode,&data)}
         }
     }else{analyse_sources_for_owner(mode,question,&data,Some(account),turn.is_some()).await};
-    if data["bron_type"]=="scout"{if let Some(memo)=capture.as_mut(){let fallback=public_review_fallback(mode,&data);memo["review_status"]=json!(if answer==fallback||answer.starts_with("De inhoudelijke beoordeling bleef gedeeltelijk."){"gedeeltelijk"}else{"beoordeeld"});memo["partial_evidence"]=partial_evidence(&data);}}
+    if data["bron_type"]=="scout"{
+        let fallback=public_review_fallback(mode,&data);let partial=answer==fallback||answer.starts_with("De inhoudelijke beoordeling bleef gedeeltelijk.");
+        // One alternative, using the existing actually read source and
+        // remaining deadline only. Never copy a failed multi-source answer
+        // or bulk article text into the document.
+        let summary=if partial&&reg.root.is_some_and(|root|crate::assignment_register::fresh_memo_output(account,root))&&deadline>tokio::time::Instant::now()+Duration::from_secs(8){
+            tokio::time::timeout_at(deadline,verified_single_source_partial(account,query,&data)).await.ok().flatten()
+        }else{None};
+        if let Some(memo)=capture.as_mut(){memo["review_status"]=json!(if partial{"gedeeltelijk"}else{"beoordeeld"});memo["partial_evidence"]=partial_evidence(&data);if let Some(summary)=summary{memo["partial_source_summary"]=summary;}}
+    }
     let items=if matches!(mode,"nieuws"|"verkeer"){data["items"].as_array().map(|a|Value::Array(a.iter().take(8).cloned().collect())).unwrap_or(json!([]))}else{json!([])};
     (answer,items)
 }
@@ -689,10 +698,36 @@ fn deep_evaluation_data(data:&Value)->Value{
     for row in &mut rows{if let Some(obj)=row.as_object_mut(){obj.remove("url");}for (k,max) in [("broninhoud",850),("samenvatting_zoekresultaat",180)]{if let Some(v)=row[k].as_str(){row[k]=json!(v.chars().take(max).collect::<String>());}}}
     result["items"]=json!(rows);result
 }
+fn single_read_source(data:&Value)->Option<Value>{
+    let rows=data["items"].as_array()?;
+    let eligible=|r:&&Value|r["bronstatus"]=="gelezen"&&r["broninhoud"].as_str().is_some_and(|t|t.chars().count()>=100)&&
+        r["titel"].as_str().is_some_and(|t|!t.trim().is_empty())&&r["url"].as_str().and_then(|u|reqwest::Url::parse(u).ok()).is_some_and(|u|u.scheme()=="https"&&u.host_str()==r["bron"].as_str()&&u.port().is_none()&&u.username().is_empty()&&u.password().is_none()&&u.query().is_none()&&u.fragment().is_none());
+    rows.iter().take(10).filter(eligible).find(|r|r["brontype"]=="primaire_bron").or_else(||rows.iter().take(10).find(eligible)).cloned()
+}
+fn partial_paraphrase_valid(summary:&str,excerpt:&str)->bool{
+    let summary=summary.trim();if !(30..=600).contains(&summary.chars().count())||summary.contains("http")||summary.to_lowercase().contains("geen bruikbare bevestigde samenvatting"){return false}
+    let words=|s:&str|s.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|v|!v.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+    let a=words(summary);let b=words(excerpt);
+    if a.len()<8||a.len()>100{return false}
+    !a.windows(8).any(|p|b.windows(8).any(|q|q==p))
+}
+async fn verified_single_source_partial(owner:&str,query:&str,data:&Value)->Option<Value>{
+    let row=single_read_source(data)?;let excerpt=row["broninhoud"].as_str()?;
+    let title=row["titel"].as_str()?;let url=row["url"].as_str()?;
+    let input=json!({"beschikbaar":true,"bron_type":"scout","deep_research":true,"bronnen_gevonden":1,"bronnen_gelezen":1,"items":[row.clone()]});
+    let question=format!("Onderwerp: {query}. Geef een zakelijke samenvatting van maximaal 80 woorden in eigen woorden van uitsluitend het daadwerkelijk geraadpleegde gedeelte van deze ene openbare bron. Geen citaten of letterlijk overgenomen zinnen, geen rangschikking of definitieve vergelijking, geen onbevestigde beweringen. Vermeld geen wapen- of uitrustingsdetails, aanvaltijden, tactieken of slachtofferlijsten bij geweldsincidenten. Als het gelezen gedeelte onvoldoende is voor een feitelijke samenvatting, antwoord uitsluitend: Geen bruikbare bevestigde samenvatting.");
+    let (answer,approved)=analyse_sources_for_owner_reviewed("web",&question,&input,Some(owner),true).await;
+    if !approved||!partial_paraphrase_valid(&answer,excerpt)||row["samenvatting_zoekresultaat"].as_str().is_some_and(|s|!partial_paraphrase_valid(&answer,s)){return None}
+    crate::office::log_event(owner,"onderzoek","partial_source_summary_verified","Voorlopige bronbevinding","Eén daadwerkelijk gelezen openbare bron is apart inhoudelijk gecontroleerd; geen definitieve vergelijking.",false);
+    Some(json!({"titel":crate::office::safe_review_fact(title,140),"url":url,"samenvatting":answer,"beoordeeld":true}))
+}
 async fn analyse_sources_for_owner(mode:&str,question:&str,data:&Value,account:Option<&str>,background:bool)->String{
+    analyse_sources_for_owner_reviewed(mode,question,data,account,background).await.0
+}
+async fn analyse_sources_for_owner_reviewed(mode:&str,question:&str,data:&Value,account:Option<&str>,background:bool)->(String,bool){
     let role=match mode{"nieuws"=>"nieuws","verkeer"=>"route","web"|"formulier"=>"onderzoek",_=>""};
     let instruction=account.and_then(|a|crate::office::specialist_instruction(a,role)).filter(|s|role=="onderzoek"||!s.trim().is_empty());
-    let failed=|message:&str|{if role=="onderzoek"&&instruction.is_some(){if let Some(a)=account{crate::office::record_monitor_problem(a,role,false);}public_review_fallback(mode,data)}else{message.to_owned()}};
+    let failed=|message:&str|{(if role=="onderzoek"&&instruction.is_some(){if let Some(a)=account{crate::office::record_monitor_problem(a,role,false);}public_review_fallback(mode,data)}else{message.to_owned()},false)};
     let deep=data["deep_research"]==true;let Ok(_slot)=tokio::time::timeout(Duration::from_secs(if deep{20}else if role=="onderzoek"{8}else{20}),crate::hermes::slot().lock()).await else{return failed("Ik heb de bron opgehaald, maar de lokale analyse is nog bezig met een andere taak.")};
     let Ok(client)=reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(if deep{85}else if background&&role=="onderzoek"{32}else if background{60}else{22})).build()else{return failed("De lokale analyse is niet beschikbaar.")};
     let review_data=deep_evaluation_data(data);let mut body=request(question,&review_data,mode);
@@ -712,13 +747,22 @@ async fn analyse_sources_for_owner(mode:&str,question:&str,data:&Value,account:O
         // manager checks and can send back one correction while the same
         // bounded local model slot is held; preserve only actual source facts.
         let reviewed=crate::office::coordinate_specialist_locked(a,role,instruction,&json!({"vraag":question,"brondata":review_data}),&spoken,true).await;
-        if matches!(reviewed.status,"goedgekeurd"|"gecorrigeerd")&&!reviewed.text.trim().is_empty(){return traffic_speech_output(mode,reviewed.text.chars().take(1200).collect(),data);}
-        return scout_review_failure(mode,data,reviewed.feedback);
+        if matches!(reviewed.status,"goedgekeurd"|"gecorrigeerd")&&!reviewed.text.trim().is_empty(){return (traffic_speech_output(mode,reviewed.text.chars().take(1200).collect(),data),true);}
+        return (scout_review_failure(mode,data,reviewed.feedback),false);
     }
-    traffic_speech_output(mode,spoken,data)
+    (traffic_speech_output(mode,spoken,data),false)
 }
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]fn partial_product_uses_read_source_and_rejects_verbatim(){
+        let body="This is a fictional example of a long public article passage with factual observations. More fixture words follow to ensure a bounded read result.";
+        let data=json!({"items":[{"titel":"Ongelezen","url":"https://first.example/a","bron":"first.example","bronstatus":"zoekfragment","broninhoud":body},{"titel":"Gelezen","url":"https://second.example/a","bron":"second.example","bronstatus":"gelezen","broninhoud":body},{"titel":"Primaire bron","url":"https://third.example/a","bron":"third.example","bronstatus":"gelezen","brontype":"primaire_bron","broninhoud":body}]});
+        assert_eq!(single_read_source(&data).unwrap()["titel"],"Primaire bron");
+        assert!(!partial_paraphrase_valid("This is a fictional example of a long public article passage",body));
+        assert!(partial_paraphrase_valid("De fictieve bron beschrijft enkele waarnemingen, maar geeft geen mogelijkheid om alle conclusies onafhankelijk te controleren.",body));
+        assert!(!partial_paraphrase_valid("Geen bruikbare bevestigde samenvatting.",body));
+        assert!(single_read_source(&json!({"items":[{"bronstatus":"zoekfragment"}]})).is_none());
+    }
     #[test]fn local_review_scope_and_partial_results(){
         let scope=local_review_scope("Zoek de vijf beste kappers in Alkmaar op basis van reviews en geef per salon een korte samenvatting").unwrap();
         assert_eq!(scope["plaats"],"Alkmaar");assert_eq!(scope["categorie"],"HairSalon");

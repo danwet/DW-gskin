@@ -15,25 +15,25 @@ import {haalKaartlaag} from "./gev/focus-layer-data";
 import {geldigeFileKaartId,fileBronPlaatsen,geldigeNieuwsKaartKop} from "./specialist-monitor";
 import {showSamHerinneringNotification} from "./desktop-notify";
 
-type Onderzoeksresultaat={id:string;assignmentId?:string;tekst:string;bron?:string;kaart_id?:string;kaart_plaatsen?:string[];kaart_nieuws_kop?:string;maxLeeftijdMs?:number;verlopenTekst?:string;voorbereid?:(signal:AbortSignal)=>Promise<void|string>;na?:(signal:AbortSignal)=>Promise<void>};
+type Onderzoeksresultaat={id:string;assignmentId?:string;assignmentProductChoice?:string;tekst:string;bron?:string;kaart_id?:string;kaart_plaatsen?:string[];kaart_nieuws_kop?:string;maxLeeftijdMs?:number;verlopenTekst?:string;voorbereid?:(signal:AbortSignal)=>Promise<void|string>;na?:(signal:AbortSignal)=>Promise<void>};
 const onderzoekIds=new Set<string>();
 type Melding = {owedId?:string;onderzoek?:Onderzoeksresultaat;account:string; moment:number; mailIds?:string[]; context:SamContext; verplicht?: {regels:SamHerinnering[]; refresh?:()=>SamHerinnering[]; geldig:()=>boolean; afgerond:(geslaagd:boolean,onderbroken?:boolean)=>void}};
 const wachtrij: Melding[] = [];
 const bewaard:Melding[]=[];
 // Keep explicit research owed until successful playback. Only confirmed
 // public text is persisted; screen/work-route details stay in memory.
-type OwedRecord={id:string;assignmentId?:string;moment:number;bron:string;tekst:string;verlopenTekst?:string;maxLeeftijdMs?:number};
+type OwedRecord={id:string;assignmentId?:string;assignmentProductChoice?:string;moment:number;bron:string;tekst:string;verlopenTekst?:string;maxLeeftijdMs?:number};
 const failedResearch:Melding[]=[];
 const owedKey=(account:string)=>"gskin-sam-owed-research:"+account.trim().toLowerCase();
 function readOwed(account:string):OwedRecord[]{try{const rows=JSON.parse(localStorage.getItem(owedKey(account))??"[]");return Array.isArray(rows)?rows.filter(r=>typeof r?.id==="string"&&typeof r?.moment==="number"&&typeof r?.bron==="string"&&typeof r?.tekst==="string"&&r.tekst.length<=1200).slice(-100):[];}catch{return [];}}
 function writeOwed(account:string,rows:OwedRecord[]){try{localStorage.setItem(owedKey(account),JSON.stringify(rows));}catch{/* In-memory obligation remains. */}}
 function rememberOwed(account:string,r:Onderzoeksresultaat,moment:number){const id=globalThis.crypto?.randomUUID?.()??moment+":"+r.id;const bron=r.bron??"onderzoek";const publicText=["web","nieuws","verkeer","weer"].includes(bron);const rows=readOwed(account);
-  rows.push({id,assignmentId:r.assignmentId&&/^[a-f0-9]{32}$/.test(r.assignmentId)?r.assignmentId:undefined,moment,bron,tekst:publicText?r.tekst.slice(0,1200):"Ik had een onderzoeksresultaat voor je dat nog niet hoorbaar is afgeleverd. Vraag mij zo nodig om het opnieuw op te halen.",verlopenTekst:publicText?r.verlopenTekst:undefined,maxLeeftijdMs:r.maxLeeftijdMs});
+  rows.push({id,assignmentId:r.assignmentId&&/^[a-f0-9]{32}$/.test(r.assignmentId)?r.assignmentId:undefined,assignmentProductChoice:typeof r.assignmentProductChoice==="string"&&/^\d+$/.test(r.assignmentProductChoice)?r.assignmentProductChoice:undefined,moment,bron,tekst:publicText?r.tekst.slice(0,1200):"Ik had een onderzoeksresultaat voor je dat nog niet hoorbaar is afgeleverd. Vraag mij zo nodig om het opnieuw op te halen.",verlopenTekst:publicText?r.verlopenTekst:undefined,maxLeeftijdMs:r.maxLeeftijdMs});
   if(rows.length>100){const dropped=rows.splice(0,rows.length-99);rows.unshift({id:"older:"+dropped[0].moment,moment:dropped[0].moment,bron:"onderzoek",tekst:"Er zijn oudere onderzoeksresultaten waarvan ik de terugkoppeling nog niet kon afleveren."});}
   writeOwed(account,rows);return id;
 }
 function forgetOwed(t:Melding){if(t.owedId)writeOwed(t.account,readOwed(t.account).filter(r=>r.id!==t.owedId));}
-function restoredOwed(account:string):Melding[]{return readOwed(account).map(r=>({account,owedId:r.id,moment:r.moment,onderzoek:{id:"owed:"+r.id,assignmentId:typeof r.assignmentId==="string"&&/^[a-f0-9]{32}$/.test(r.assignmentId)?r.assignmentId:undefined,bron:r.bron,tekst:r.tekst,maxLeeftijdMs:r.maxLeeftijdMs,verlopenTekst:r.verlopenTekst},context:{gebeurtenis:"vraag naar actuele aandacht",feiten:{}}}));}
+function restoredOwed(account:string):Melding[]{return readOwed(account).map(r=>({account,owedId:r.id,moment:r.moment,onderzoek:{id:"owed:"+r.id,assignmentId:typeof r.assignmentId==="string"&&/^[a-f0-9]{32}$/.test(r.assignmentId)?r.assignmentId:undefined,assignmentProductChoice:typeof r.assignmentProductChoice==="string"&&/^\d+$/.test(r.assignmentProductChoice)?r.assignmentProductChoice:undefined,bron:r.bron,tekst:r.tekst,maxLeeftijdMs:r.maxLeeftijdMs,verlopenTekst:r.verlopenTekst},context:{gebeurtenis:"vraag naar actuele aandacht",feiten:{}}}));}
 function retryResearch(){if(failedResearch.length)wachtrij.unshift(...failedResearch.splice(0));}
 
 let aanbodGedaan=false,goedkeuring=false,aanbodPogingen=0,aanbodVroegst=0;
@@ -431,7 +431,7 @@ function verwerk() {
         if(actief!==taak)return;
         if(status==="spreekt"){hoorbaar=true;if(verkeersMelding(taak))taak.stopFile=()=>logUitspraak(taak,"not_delivered");return;}
         taak.stopFile=undefined;
-        if(status==="klaar"){afgemaakt=true;forgetOwed(taak);logUitspraak(taak,"delivered");if(!verlopen&&resultaat.assignmentId)void fetch("/native/phonic/assignment-feedback",{method:"POST",cache:"no-store",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({account:taak.account,id:resultaat.assignmentId,delivered:true}),signal:AbortSignal.timeout(5000)}).catch(()=>{});void Promise.resolve().then(()=>!verlopen?resultaat.na?.(taak.controller.signal):undefined).catch(()=>{}).then(klaar);return;}
+        if(status==="klaar"){afgemaakt=true;forgetOwed(taak);logUitspraak(taak,"delivered");if(!verlopen&&resultaat.assignmentId)void fetch("/native/phonic/assignment-feedback",{method:"POST",cache:"no-store",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({account:taak.account,id:resultaat.assignmentId,delivered:true,productOffer:resultaat.assignmentProductChoice}),signal:AbortSignal.timeout(5000)}).catch(()=>{});void Promise.resolve().then(()=>!verlopen?resultaat.na?.(taak.controller.signal):undefined).catch(()=>{}).then(klaar);return;}
         // A lock race may cancel audio while it is being prepared. Keep an
         // unheard result until unlock; never replay something already spoken.
         void fetch("/native/screen-lock",{cache:"no-store",signal:AbortSignal.timeout(2000)}).then(r=>r.ok?r.json():null).then(v=>{

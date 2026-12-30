@@ -214,7 +214,7 @@ pub(crate) async fn unlock_request(a:Request)->Response{
  let result=crate::assignment_register::unlock_existing(&a.account).await;
  ([(axum::http::header::CACHE_CONTROL,"no-store")],Json(result)).into_response()
 }
-pub fn request(a:Request)->Response{if a.action=="cancel_assignment"{
+pub fn request(a:Request)->Response{if a.action=="assignment_attention"{return ([(axum::http::header::CACHE_CONTROL,"no-store")],Json(crate::assignment_register::assignment_attention(&a.account))).into_response()}if a.action=="cancel_assignment"{
  if !crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus om deze opdracht af te sluiten.")}
  let Some(refs)=cancel_input(a.reference.as_deref(),&a.references,&a.status)else{return error(StatusCode::BAD_REQUEST,"Bevestig de exacte opdrachtreferentie.")};;
  if !crate::assignment_register::cancel_references(&a.account,&refs){return error(StatusCode::CONFLICT,"De geselecteerde opdracht is gewijzigd of kan niet veilig worden afgesloten. Er zijn geen documenten gewijzigd.")}

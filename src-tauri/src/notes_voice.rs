@@ -29,6 +29,9 @@ pub(crate) fn cancel_background(){CANCEL_GENERATION.fetch_add(1,Ordering::AcqRel
 fn explicit_partial_authorization(text:&str)->bool{
  let n=norm(text);["sla ook op wat je vindt","bewaar ook wat je vindt","ook als je niet alles vindt","ook als het onvolledig is","ook als de uitkomst onvolledig is","ook als er maar een deel is"].iter().any(|p|n.contains(p))&&!n.contains("niet opslaan")&&!n.contains("niet bewaren")&&!n.contains("geen memo")
 }
+fn fresh_partial_product_policy(text:&str)->bool{
+    let n=norm(text);combined_intent(text)&&(n.split_whitespace().any(|w|w=="briefje")||n.contains("post it"))
+}
 fn partial_decision(text:&str)->Option<bool>{
  let n=norm(text);
  if ["laat maar zitten","laat deze opdracht maar zitten","annuleer de opdracht","annuleer deze opdracht","sluit deze opdracht af","sluit de kwaliteitscontrole af","sluit de controle af","stop dit onderzoek"].iter().any(|p|n==*p){return Some(false)}
@@ -40,7 +43,8 @@ pub(crate) fn begin_background(owner:&str,id:u64,query:&str)->bool{
     if query.trim().is_empty()||query.chars().count()>180||query.chars().any(|c|c.is_control()){return false}
     let Ok(mut slot)=SLOT.lock()else{return false};let Some(s)=slot.as_mut().filter(|s|valid(s,owner)&&s.done&&!s.used&&combined_intent(&s.text))else{return false};
     let Ok(mut b)=BACKGROUND.lock()else{return false};if b.as_ref().is_some_and(|b|b.at.elapsed()<b.max_age){return false}
-    s.used=true;*b=Some(Background{owner:owner.into(),id,epoch:s.epoch,at:Instant::now(),max_age:Duration::from_secs(180),query:clean_text(query,120),allow_partial:explicit_partial_authorization(&s.text),replace:None,claim:None});true
+    let allow_partial=explicit_partial_authorization(&s.text)||fresh_partial_product_policy(&s.text);
+    s.used=true;*b=Some(Background{owner:owner.into(),id,epoch:s.epoch,at:Instant::now(),max_age:Duration::from_secs(180),query:clean_text(query,120),allow_partial,replace:None,claim:None});true
 }
 /// A new-memo authorization was durably captured on the original research
 /// root before any provider dispatch. Retry is already explicitly authorized
@@ -50,7 +54,7 @@ pub(crate) fn begin_background_retry(owner:&str,id:u64,retry:&crate::assignment_
         retry.query.trim().is_empty()||retry.query.chars().count()>180||retry.query.chars().any(|c|c.is_control()){return false}
     let Ok(mut slot)=SLOT.lock()else{return false};let Some(s)=slot.as_mut().filter(|s|valid(s,owner)&&s.done&&!s.used)else{return false};
     let Ok(mut b)=BACKGROUND.lock()else{return false};if b.as_ref().is_some_and(|b|b.at.elapsed()<b.max_age){return false}
-    s.used=true;*b=Some(Background{owner:owner.into(),id,epoch:s.epoch,at:Instant::now(),max_age:Duration::from_secs(180),query:clean_text(&retry.query,120),allow_partial:false,replace:None,claim:None});true
+    s.used=true;*b=Some(Background{owner:owner.into(),id,epoch:s.epoch,at:Instant::now(),max_age:Duration::from_secs(180),query:clean_text(&retry.query,120),allow_partial:true,replace:None,claim:None});true
 }
 fn recipe_replace_intent(turn:&str)->bool{
     let n=norm(turn);let w=n.split_whitespace().collect::<Vec<_>>();
@@ -164,7 +168,9 @@ fn recipe_media(v:&Value)->Option<Value>{
 fn partial_scout_memo(query:&str,data:&Value,_answer:&str)->Option<Job>{
     let rows=data["partial_evidence"].as_array().or_else(||data["items"].as_array())?;
     let subject=clean_text(query,106);if !title_ok(&subject){return None}
-    let mut blocks=vec![json!({"kind":"heading","text":"Voorlopige bevindingen"}),json!({"kind":"paragraph","text":"Het onderzoek is niet volledig afgerond. Dit is geen bevestigde ranglijst; gevonden bronnen en controleerbare deelgegevens staan hieronder."})];
+    let ranking=data["review_candidates"].as_array().is_some_and(|r|!r.is_empty());
+    let limitation=if ranking{"Het onderzoek is niet volledig afgerond. Dit is geen bevestigde ranglijst; alleen controleerbare deelbevindingen en werkelijk geraadpleegde bronnen staan hieronder."}else{"Het onderzoek is niet volledig afgerond. De volledige conclusie kon niet worden bevestigd. Alleen beoordeelde deelbevindingen en werkelijk geraadpleegde bronnen staan hieronder."};
+    let mut blocks=vec![json!({"kind":"heading","text":"Voorlopige bevindingen"}),json!({"kind":"paragraph","text":limitation})];
     let mut seen=std::collections::HashSet::new();let mut verified=0;
     for row in rows.iter().take(10){
         let Some(url)=row["url"].as_str()else{continue};let Ok(u)=reqwest::Url::parse(url)else{continue};
@@ -172,6 +178,14 @@ fn partial_scout_memo(query:&str,data:&Value,_answer:&str)->Option<Job>{
         let title=clean_text(row["titel"].as_str().unwrap_or(""),180);if title.is_empty(){continue}
         let read=row["bronstatus"]=="gelezen";if read{verified+=1}
         blocks.push(json!({"kind":"subheading","text":title}));
+        if read{
+            let summary=&data["partial_source_summary"];
+            if summary["beoordeeld"]==true&&summary["url"].as_str()==Some(url){
+                if let Some(text)=summary["samenvatting"].as_str().filter(|t|t.trim()==*t&&(30..=600).contains(&t.chars().count())&&!t.contains("http")&&!t.chars().any(|c|c.is_control())){
+                    blocks.push(json!({"kind":"paragraph","text":format!("Voorlopige samenvatting van het daadwerkelijk gelezen gedeelte: {text}")}));
+                }
+            }
+        }
         if read{for c in data["review_candidates"].as_array().into_iter().flatten().filter(|c|c["url"].as_str()==Some(url)).take(10){
             let name=clean_text(c["naam"].as_str().unwrap_or(""),100);let place=clean_text(c["plaats"].as_str().unwrap_or(""),80);let score=c["score"].as_f64();let count=c["aantal"].as_u64();let scale=c["schaal"].as_f64();
             if let (Some(score),Some(count),Some(scale))=(score,count,scale){if !name.is_empty()&&!place.is_empty()&&score.is_finite()&&scale==5.&&score>=0.&&score<=scale&&count>0{blocks.push(json!({"kind":"paragraph","text":format!("Bronvermelding: {name}, {place} — {score}/{scale} op basis van {count} beoordelingen. Niet onafhankelijk gecontroleerd.")}));}}
@@ -180,7 +194,7 @@ fn partial_scout_memo(query:&str,data:&Value,_answer:&str)->Option<Job>{
         blocks.push(json!({"kind":"source","text":title,"url":url}));
     }
     if verified==0{return None}
-    let title=format!("Voorlopig: {subject}");Some(Job::Create{title,label:label(&subject,&subject),subtitle:"Gedeeltelijk bevestigd onderzoek • geen definitieve rangschikking".into(),blocks,media_context:None,research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)})
+    let title=format!("Voorlopig: {subject}");Some(Job::Create{title,label:label(&subject,&subject),subtitle:if ranking{"Gedeeltelijk bevestigd onderzoek • geen definitieve rangschikking".into()}else{"Gedeeltelijk bevestigd onderzoek • geen definitieve conclusie".into()},blocks,media_context:None,research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)})
 }
 fn research_job(query:&str,data:&Value,answer:&str)->Option<Job>{
     if data["beschikbaar"]!=true{return None}
@@ -228,7 +242,12 @@ pub(crate) fn finish_background(owner:&str,id:u64,data:Option<&Value>,answer:&st
         if held{crate::office::log_event(owner,"sam","notes_waiting_decision","Voorlopig onderzoek wacht op besluit","Geen document opgeslagen; gebruiker moet kiezen voor voorlopig opslaan of afsluiten.",false);return Some((String::new(),true))}
         note_background_problem(owner,"notes_job_missing");return None
     }
-    let mut bytes=[0u8;16];getrandom::fill(&mut bytes).ok()?;let token=bytes.iter().map(|v|format!("{v:02x}")).collect::<String>();if let Some(root)=root_id{if !crate::assignment_register::bind_operation(owner,root,&token){return None}if data.is_some_and(|d|d["review_status"]=="gedeeltelijk")&&b.allow_partial&&!crate::assignment_register::settle_partial_research(owner,root,true){return None}}b.claim=Some((token.clone(),job));Some((token,false))
+    let mut bytes=[0u8;16];getrandom::fill(&mut bytes).ok()?;let token=bytes.iter().map(|v|format!("{v:02x}")).collect::<String>();if let Some(root)=root_id{
+        if data.is_some_and(|d|d["review_status"]=="gedeeltelijk")&&b.allow_partial{
+            if !crate::assignment_register::bind_partial_operation(owner,root,&token){return None}
+            crate::office::log_event(owner,"sam","notes_verified_partial_authorized","Voorlopige memo voorbereid","De uitdrukkelijk gewenste memo bevat alleen controleerbare deelbevindingen; de definitieve conclusie is niet bevestigd.",false);
+        }else if !crate::assignment_register::bind_operation(owner,root,&token){return None}
+    }b.claim=Some((token.clone(),job));Some((token,false))
 }
 pub(crate) fn take_background(owner:&str,token:&str)->Option<(Job,u64)>{
     if !crate::phonic::notes_background_ok(owner){note_background_problem(owner,"notes_owner_gate");return None}
@@ -356,7 +375,7 @@ pub(crate) fn configure(cfg:&mut Value){let p=cfg["system_prompt"].as_str().unwr
 #[test]fn explicit_last_memo_retry_intent(){assert!(retry_intent("Wil je de laatste opdracht nog een keer opnieuw proberen"));assert!(retry_intent("Herhaal de vorige memo"));assert!(!retry_intent("Vertel over mijn vorige memo"));assert!(!retry_intent("De laatste opdracht niet opnieuw proberen"));assert!(!retry_intent("Maak een nieuwe memo"));}
 
 #[cfg(test)]#[test]fn partial_review_memo_fixture(){
- assert_eq!(partial_decision("Sla op wat je gevonden hebt"),Some(true));assert_eq!(partial_decision("Laat maar zitten"),Some(false));assert_eq!(partial_decision("ja"),None);assert_eq!(partial_decision("niet opslaan"),None);assert!(explicit_partial_authorization("Bewaar ook wat je vindt"));assert!(combined_intent("Stel een top vijf kappers in Alkmaar samen en maak een memo"));
+ assert_eq!(partial_decision("Sla op wat je gevonden hebt"),Some(true));assert_eq!(partial_decision("Laat maar zitten"),Some(false));assert_eq!(partial_decision("ja"),None);assert_eq!(partial_decision("niet opslaan"),None);assert!(explicit_partial_authorization("Bewaar ook wat je vindt"));assert!(combined_intent("Stel een top vijf kappers in Alkmaar samen en maak een memo"));assert!(fresh_partial_product_policy("Zoek naar openbare bronnen en maak een memo met briefje"));assert!(!fresh_partial_product_policy("Zoek naar openbare bronnen en maak een memo"));
  assert!(combined_intent("Vergelijk kappers in Alkmaar op basis van reviews en zet het in een memo"));
  assert!(!combined_intent("Maak een top 5 kappers in Alkmaar en hang een briefje op bij de memo"));
  assert!(!combined_intent("Stel dat we een top vijf kappers maken en een memo opslaan"));
@@ -369,6 +388,10 @@ pub(crate) fn configure(cfg:&mut Value){let p=cfg["system_prompt"].as_str().unwr
  assert!(title.contains("Voorlopig:"));assert!(title.contains("Alkmaar"));let out=json!(blocks).to_string();
  assert!(out.contains("4.3/5"));assert!(out.contains("10 beoordelingen"));assert!(out.contains("geen bevestigde ranglijst"));assert!(out.contains("Alleen zoekfragment"));assert!(!out.contains("RAW_FIXTURE"));assert!(!out.contains("123 beoordelingen"));assert!(!out.contains("VERZONNEN TOP"));
  let mut only=data.clone();only["partial_evidence"]=json!([b]);assert!(research_job("Top vijf kappers Alkmaar",&only,"Geen gelezen bron").is_none());
+ let mut summary=data.clone();summary["partial_source_summary"]=json!({"url":"https://example.invalid/a","beoordeeld":true,"samenvatting":"De fictieve bron vermeldt dat de beoordeling gebaseerd is op tien gepubliceerde recensies."});
+ let job=research_job("Fictief onderwerp",&summary,"ONBEVESTIGDE TEKST").unwrap();let rendered=serde_json::to_string(&job).unwrap();assert!(rendered.contains("Voorlopige samenvatting")&&!rendered.contains("ONBEVESTIGDE TEKST"));
+ summary["partial_source_summary"]["url"]=json!("https://example.invalid/b");let job=research_job("Fictief onderwerp",&summary,"ONBEVESTIGDE TEKST").unwrap();assert!(!serde_json::to_string(&job).unwrap().contains("Voorlopige samenvatting"));
+
 }
 
 #[cfg(test)]#[test]fn generated_memo_title_sentence_case(){assert_eq!(generated_title("branden in de nacht",false),"Branden in de nacht");assert_eq!(generated_title("ijsvorming",false),"IJsvorming");assert_eq!(generated_title("iPhone als werktelefoon",false),"iPhone als werktelefoon");assert_eq!(generated_title("mijn eigen titel",true),"mijn eigen titel");assert!(explicitly_named_title("Maak een memo met de titel mijn eigen titel","mijn eigen titel"));}

@@ -1,6 +1,7 @@
 //! Durable owner-local assignment ledger, never a dispatch queue. The state
 //! records real accepted typed work and verified receipts, not conversations.
 use ring::aead;
+use tauri::Manager;
 use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use sha2::{Digest,Sha256};
@@ -104,6 +105,25 @@ impl Ledger{
   if roots.iter().any(|id|self.effective_children(id).iter().any(|r|!terminal(&r.state)&&!transition_allowed(&r.state,"cancelled","user_cancelled",false))){return None}
   let mut changed=Vec::new();for root in roots{let ids=self.effective_children(&root).into_iter().filter(|r|!terminal(&r.state)).map(|r|r.id.clone()).collect::<Vec<_>>();for id in ids{changed.push(self.change(t,&id,"cancelled","user_cancelled")?)}changed.push(self.change(t,&root,"cancelled","user_cancelled")?)}Some(changed)
  }
+ // The caller has consumed a specific owner-bound product-choice offer.
+ // Revalidate the exact legacy pending root and original public query here;
+ // this records authorization for a future new memo, never a document write.
+ fn authorize_output_later(&mut self,t:u64,reference:&str,root_id:&str,memo:bool)->Option<Row>{
+  let retry=self.retry(reference)?;if retry.root_id!=root_id{return None}
+  let row=self.rows.iter_mut().find(|r|r.id==root_id&&r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&r.operation.is_none()&&r.state=="awaiting_daan")?;
+  // Only legacy/missing output proof. Existing verified fresh-create intent
+  // is never silently replaced or downgraded by a second offer.
+  if row.research.as_ref().is_some_and(|r|r.memo_create){return None}
+  row.research=Some(ResearchIntent{mode:retry.mode,query:retry.query,question:retry.question,memo,memo_create:memo});row.updated=t;Some(row.clone())
+ }
+ fn bind_partial_fresh(&mut self,t:u64,root:&str,operation:&str)->Option<Row>{
+  if !opaque(operation)||self.rows.iter().any(|r|r.operation.as_deref()==Some(operation)){return None}
+  let idx=self.rows.iter().position(|r|r.id==root&&r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&r.operation.is_none()&&matches!(r.state.as_str(),"running"|"awaiting_daan")&&r.research.as_ref().is_some_and(|intent|intent.memo&&intent.memo_create))?;
+  let effective=self.effective_children(root);if effective.len()!=1{return None}
+  let r=effective[0];if r.role!="onderzoek"||r.kind!="research"||r.state!="awaiting_daan"||!r.result.as_ref().is_some_and(|res|res.partial){return None}
+  let child=r.id.clone();let result=self.change(t,&child,"confirmed","user_accepted")?;
+  self.rows[idx].operation=Some(operation.into());self.rows[idx].updated=t;Some(result)
+ }
  fn required_gates(&self,root:&str)->Vec<&'static str>{
   let children:Vec<_>=self.effective_children(root).into_iter().filter(|r|r.role!="sam").collect();let members:std::collections::BTreeSet<_>=children.iter().map(|r|r.role.as_str()).collect();
   if children.len()>=3{vec!["plan","midpoint","final"]}else if members.len()>=2{vec!["final"]}else{vec![]}
@@ -139,11 +159,22 @@ fn existing_key(hash:&str,interactive:bool)->Result<[u8;32],&'static str>{
  match result{Some(Ok(mut b))=>{let key=b.as_slice().try_into().map_err(|_|"authentication_failed");b.fill(0);key},Some(Err(e))if e.code()==-25300=>Err("key_missing"),_=>Err("key_locked_or_denied")}
 }
 
+fn awaiting_decision(v:&Ledger)->bool{v.rows.iter().any(|r|r.parent.is_none()&&r.state=="awaiting_daan")}
+fn emit_attention(owner:&str,available:bool,awaiting:bool){
+ if account(owner).is_none(){return}
+ if let Some(window)=crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")){
+  let event=json!({"account":owner.trim().to_ascii_lowercase(),"available":available,"awaiting":available&&awaiting});
+  let _=window.eval(format!("window.dispatchEvent(new CustomEvent('gskin:assignment-attention',{{detail:{}}}))",event));
+ }
+}
+pub(crate) fn assignment_attention(owner:&str)->Value{
+ match read_with_status(owner,false){Ok(v)=>json!({"available":true,"awaiting":awaiting_decision(&v)}),Err(_)=>json!({"available":false,"awaiting":false})}
+}
 fn mutate<T>(owner:&str,f:impl FnOnce(&mut Ledger)->Option<T>)->Option<T>{
  let hash=account(owner)?;let epoch=crate::screen_lock::epoch();let _g=LOCK.lock().ok()?;let p=target(&hash)?;
  let exists=match fs::symlink_metadata(&p){Ok(m)if m.file_type().is_file()&&m.len()<=MAX as u64=>true,Err(e)if e.kind()==std::io::ErrorKind::NotFound=>false,_=>return None};
- let mut k=key(&hash,!exists)?;let result=(||{let mut v=if exists{open(&k,&hash,fs::read(&p).ok()?)?}else{Ledger::default()};v.recover(now());v.prune(now());let x=f(&mut v)?;let blob=seal(&k,&hash,&v)?;if account(owner).as_deref()!=Some(&hash)||crate::screen_lock::epoch()!=epoch{return None}
- let tmp=p.with_extension(format!("{}.tmp",random_id()?));let write=(||{let mut f=fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&tmp).ok()?;f.write_all(&blob).ok()?;f.sync_all().ok()?;if account(owner).as_deref()!=Some(&hash)||crate::screen_lock::epoch()!=epoch{return None}fs::rename(&tmp,&p).ok()?;Some(())})();if write.is_none(){let _=fs::remove_file(&tmp);return None}if let Some(d)=p.parent(){let _=fs::File::open(d).and_then(|f|f.sync_all());}Some(x)})();k.fill(0);result
+ let mut k=key(&hash,!exists)?;let result=(||{let mut v=if exists{open(&k,&hash,fs::read(&p).ok()?)?}else{Ledger::default()};v.recover(now());v.prune(now());let before=awaiting_decision(&v);let x=f(&mut v)?;let after=awaiting_decision(&v);let blob=seal(&k,&hash,&v)?;if account(owner).as_deref()!=Some(&hash)||crate::screen_lock::epoch()!=epoch{return None}
+ let tmp=p.with_extension(format!("{}.tmp",random_id()?));let write=(||{let mut f=fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&tmp).ok()?;f.write_all(&blob).ok()?;f.sync_all().ok()?;if account(owner).as_deref()!=Some(&hash)||crate::screen_lock::epoch()!=epoch{return None}fs::rename(&tmp,&p).ok()?;Some(())})();if write.is_none(){let _=fs::remove_file(&tmp);return None}if let Some(d)=p.parent(){let _=fs::File::open(d).and_then(|f|f.sync_all());}Some((x,before,after))})();k.fill(0);drop(_g);let (value,before,after)=result?;if (before!=after||after)&&account(owner).as_deref()==Some(&hash)&&crate::screen_lock::epoch()==epoch{emit_attention(owner,true,after)}Some(value)
 }
 fn read_with_status(owner:&str,interactive:bool)->Result<Ledger,&'static str>{
  let hash=account(owner).ok_or("owner_or_lock")?;let epoch=crate::screen_lock::epoch();let _g=if interactive{LOCK.lock().map_err(|_|"register_busy")?}else{LOCK.try_lock().map_err(|_|"register_busy")?};let p=target(&hash).ok_or("file_unavailable")?;
@@ -154,12 +185,13 @@ fn read_with_status(owner:&str,interactive:bool)->Result<Ledger,&'static str>{
 }
 fn read(owner:&str)->Option<Ledger>{read_with_status(owner,false).ok()}
 pub(crate) async fn unlock_existing(owner:&str)->Value{
- if account(owner).is_none(){return json!({"available":false,"reason":"owner_or_lock"})}let owner=owner.to_owned();
- tokio::task::spawn_blocking(move||{
-   match read_with_status(&owner,false){Ok(_)=>return json!({"available":true}),Err("key_locked_or_denied")=>{},Err(reason)=>return json!({"available":false,"reason":reason})}
-   if let Err(reason)=read_with_status(&owner,true){return json!({"available":false,"reason":reason})}
-   match read_with_status(&owner,false){Ok(_)=>json!({"available":true}),Err(reason)=>json!({"available":false,"reason":reason})}
- }).await.unwrap_or_else(|_|json!({"available":false,"reason":"file_unavailable"}))
+ if account(owner).is_none(){return json!({"available":false,"reason":"owner_or_lock"})}let account_id=owner.to_owned();
+ let result=tokio::task::spawn_blocking(move||{
+   match read_with_status(&account_id,false){Ok(v)=>return json!({"available":true,"awaiting":awaiting_decision(&v)}),Err("key_locked_or_denied")=>{},Err(reason)=>return json!({"available":false,"reason":reason})}
+   if let Err(reason)=read_with_status(&account_id,true){return json!({"available":false,"reason":reason})}
+   match read_with_status(&account_id,false){Ok(v)=>json!({"available":true,"awaiting":awaiting_decision(&v)}),Err(reason)=>json!({"available":false,"reason":reason})}
+ }).await.unwrap_or_else(|_|json!({"available":false,"reason":"file_unavailable"}));
+ emit_attention(owner,result["available"]==true,result["awaiting"]==true);result
 }
 
 fn audit(owner:&str,r:&Row){crate::agent_log::append_assignment(owner,&r.role,&r.reference,&r.state,&r.evidence);}
@@ -169,15 +201,21 @@ pub(crate) fn package_once(owner:&str,root:&str,r:&str,k:&str,instr:&str)->Optio
 pub(crate) fn log_event(owner:&str,id:&str,kind:&str,label:&str,detail:&str,attention:bool){if let Some(row)=read(owner).and_then(|v|v.rows.into_iter().find(|r|r.id==id)){crate::agent_log::append_with_reference(owner,&row.role,&row.reference,kind,label,detail,attention)}}
 pub(crate) fn instruction_of(owner:&str,id:&str)->Option<String>{read(owner)?.rows.into_iter().find(|r|r.id==id).map(|r|r.instruction)}
 pub(crate) fn requires_gate(owner:&str,root:&str,stage:&str)->bool{read(owner).is_some_and(|v|v.required_gates(root).contains(&stage))}
-pub(crate) fn has_user_acceptance(owner:&str,root:&str)->bool{read(owner).is_some_and(|v|v.rows.iter().any(|r|r.parent.as_deref()==Some(root)&&r.evidence=="user_accepted"))}
+pub(crate) fn has_user_acceptance(owner:&str,root:&str)->bool{read(owner).is_some_and(|v|v.effective_children(root).iter().any(|r|r.evidence=="user_accepted"))}
 pub(crate) fn settle_quality(owner:&str,root:&str,accepted:bool)->bool{let Some(rows)=mutate(owner,|v|{let ids=v.rows.iter().filter(|r|r.parent.as_deref()==Some(root)&&r.role=="kwaliteit"&&r.kind=="quality"&&r.state=="awaiting_daan").map(|r|r.id.clone()).collect::<Vec<_>>();if ids.is_empty(){return None}let mut rows=Vec::new();for id in ids{rows.push(v.change(now(),&id,if accepted{"confirmed"}else{"cancelled"},if accepted{"user_accepted"}else{"user_cancelled"})?)}Some(rows)})else{return false};for r in rows{audit(owner,&r)}true}
 pub(crate) fn kind_of(owner:&str,id:&str)->Option<String>{read(owner)?.rows.into_iter().find(|r|r.id==id).map(|r|r.kind)}
 pub(crate) fn transition(owner:&str,id:&str,s:&str,e:&str)->bool{if s!="running"{clear_live(owner,id)}if let Some(row)=mutate(owner,|v|v.change(now(),id,s,e)){if row.role=="onderzoek"&&row.kind=="research"&&row.parent.is_some()&&s=="running"{mark_live(owner,id)}audit(owner,&row);true}else{false}}
-pub(crate) fn settle_partial_research(owner:&str,root:&str,accepted:bool)->bool{let Some(rows)=mutate(owner,|v|{let ids=v.rows.iter().filter(|r|r.parent.as_deref()==Some(root)&&r.role=="onderzoek"&&r.kind=="research"&&r.state=="awaiting_daan").map(|r|r.id.clone()).collect::<Vec<_>>();if ids.is_empty(){return None}let mut rows=Vec::new();for id in ids{rows.push(v.change(now(),&id,if accepted{"confirmed"}else{"cancelled"},if accepted{"user_accepted"}else{"user_cancelled"})?)}Some(rows)})else{return false};for r in rows{audit(owner,&r)}true}
+pub(crate) fn settle_partial_research(owner:&str,root:&str,accepted:bool)->bool{let Some(rows)=mutate(owner,|v|{let ids=v.effective_children(root).into_iter().filter(|r|r.role=="onderzoek"&&r.kind=="research"&&r.state=="awaiting_daan").map(|r|r.id.clone()).collect::<Vec<_>>();if ids.is_empty(){return None}let mut rows=Vec::new();for id in ids{rows.push(v.change(now(),&id,if accepted{"confirmed"}else{"cancelled"},if accepted{"user_accepted"}else{"user_cancelled"})?)}Some(rows)})else{return false};for r in rows{audit(owner,&r)}true}
 pub(crate) fn cancel_unstarted(owner:&str,root:&str)->bool{let Some(rows)=mutate(owner,|v|{let ids=v.rows.iter().filter(|r|r.parent.as_deref()==Some(root)&&!terminal(&r.state)).map(|r|r.id.clone()).collect::<Vec<_>>();let mut rows=Vec::new();for id in ids{rows.push(v.change(now(),&id,"cancelled","user_cancelled")?)}rows.push(v.change(now(),root,"cancelled","user_cancelled")?);Some(rows)})else{return false};for r in rows{audit(owner,&r)}true}
 pub(crate) fn review_gate(owner:&str,root:&str,stage:&str,evidence:&str)->bool{if let Some(row)=mutate(owner,|v|v.gate(now(),root,stage,evidence)){crate::agent_log::append_assignment(owner,"sam",&row.reference,"review_gate",stage);true}else{false}}
 pub(crate) fn bind_operation(owner:&str,root:&str,operation:&str)->bool{if !opaque(operation){return false}mutate(owner,|v|{if v.rows.iter().any(|r|r.id!=root&&r.operation.as_deref()==Some(operation)){return None}let r=v.rows.iter_mut().find(|r|r.id==root&&r.parent.is_none()&&!terminal(&r.state))?;if r.operation.as_ref().is_some_and(|o|o!=operation){return None}r.operation=Some(operation.into());Some(())}).is_some()}
 pub(crate) fn state(owner:&str,id:&str)->Option<String>{let mut v=read(owner)?;v.recover(now());v.rows.into_iter().find(|r|r.id==id).map(|r|r.state)}
+/// Atomically accept the effective partial Scout package under an actual
+/// fresh-create proof and bind its one future document operation. Never mark
+/// the root completed or claim a provider write here.
+pub(crate) fn bind_partial_operation(owner:&str,root:&str,operation:&str)->bool{
+ let Some(row)=mutate(owner,|v|v.bind_partial_fresh(now(),root,operation))else{return false};audit(owner,&row);true
+}
 pub(crate) fn lookup_operation(owner:&str,operation:&str)->Option<String>{if !opaque(operation){return None}read(owner)?.rows.into_iter().find(|r|r.operation.as_deref()==Some(operation)).map(|r|r.id)}
 fn research_meta(v:&Ledger,r:&Row)->Value{let child=if r.parent.is_none(){v.effective_children(&r.id).into_iter().rev().find(|c|c.role=="onderzoek"&&c.kind=="research")}else if r.role=="onderzoek"&&r.kind=="research"{Some(r)}else{None};let Some(c)=child else{return Value::Null};json!({"progress":c.progress,"result_available":c.result.is_some(),"result_partial":c.result.as_ref().map(|r|r.partial),"result_updated":c.result.as_ref().map(|r|r.updated)})}
 fn row_value(v:&Ledger,r:&Row)->Value{json!({"id":r.id,"reference":r.reference,"parent":r.parent,"role":r.role,"origin":r.origin,"kind":r.kind,"instruction":r.instruction,"status":r.state,"evidence":r.evidence,"created":r.created,"updated":r.updated,"research_status":research_meta(v,r),"can_cancel":v.cancel_safe(r),"gates":r.gates,"retry_of":r.retry_of,"historical_attempt":v.rows.iter().any(|c|c.retry_of.as_deref()==Some(r.id.as_str())),"required_gates":if r.parent.is_none(){v.required_gates(&r.id)}else{Vec::new()}})}
@@ -189,8 +227,15 @@ pub(crate) fn save_research(owner:&str,root:&str,mode:&str,query:&str,question:&
 /// Record only the explicit native fresh-create authorization before any
 /// specialist or provider operation exists. Old research memo booleans are
 /// intentionally insufficient for a new document mutation on retry.
+pub(crate) fn fresh_memo_output(owner:&str,root:&str)->bool{
+ read(owner).is_some_and(|v|v.rows.iter().any(|r|r.id==root&&r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&r.operation.is_none()&&matches!(r.state.as_str(),"running"|"awaiting_daan")&&r.research.as_ref().is_some_and(|i|i.memo&&i.memo_create)))
+}
 pub(crate) fn record_research_create(owner:&str,root:&str)->bool{
  mutate(owner,|v|{if v.rows.iter().any(|r|r.parent.as_deref()==Some(root)){return None}let row=v.rows.iter_mut().find(|r|r.id==root&&r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&r.operation.is_none()&&matches!(r.state.as_str(),"accepted"|"running"))?;let intent=row.research.as_mut()?;if !intent.memo{return None}intent.memo_create=true;Some(())}).is_some()
+}
+pub(crate) fn authorize_research_output_later(owner:&str,reference:&str,root_id:&str,memo:bool)->bool{
+ let Some(row)=mutate(owner,|v|v.authorize_output_later(now(),reference,root_id,memo))else{return false};
+ crate::agent_log::append_with_reference(owner,"sam",&row.reference,"assignment_output_authorized","Opdrachtuitvoer bevestigd",if memo{"Daan koos expliciet voor een nieuwe memo met briefje; nog niets opgeslagen."}else{"Daan koos expliciet voor mondelinge terugkoppeling; geen documentmutatie."},false);true
 }
 pub(crate) fn research_retry(owner:&str,reference:&str)->Option<ResearchRetry>{let mut v=read(owner)?;v.recover(now());v.retry(reference)}
 pub(crate) fn begin_research_retry(owner:&str,reference:&str)->Option<ResearchRetry>{let (retry,row)=mutate(owner,|v|{let retry=v.retry(reference)?;let mut row=v.change(now(),&retry.root_id,"running","work_started")?;let r=v.rows.iter_mut().find(|r|r.id==retry.root_id)?;r.evidence="research_retry".into();row.evidence=r.evidence.clone();Some((retry,row))})?;audit(owner,&row);Some(retry)}
@@ -229,8 +274,20 @@ pub(crate) fn snapshot_reference(owner:&str,reference:Option<&str>)->Value{let m
 
 #[test]fn deep_research_progress_result_never_claims_delivery(){let t=1798675200;let mut v=Ledger::default();let a=v.add(t,"remote","research","Openbare feiten over de maan",None).unwrap();v.change(t,&a,"running","work_started").unwrap();let c=v.child(t,&a,"onderzoek","research","Maan").unwrap();v.change(t,&c,"running","work_started").unwrap();assert!(v.progress(t,&a,&c,"searching",1,5,0).is_some());assert!(v.progress(t,&a,&c,"reading",1,5,6).is_none());assert!(v.progress(t,&a,&c,"reading",1,5,3).is_some());assert!(v.progress(t,&a,&c,"searching",0,4,0).is_none());assert!(v.result(t,&a,&c,"Fictief geverifieerd resultaat",false).is_some());assert!(v.result(t,&a,&c,"Andere tekst",false).is_none());let rendered=row_value(&v,&v.rows[0]);assert_eq!(rendered["research_status"]["result_available"],true);assert!(!rendered.to_string().contains("Fictief geverifieerd resultaat"));assert!(v.change(t,&a,"confirmed","feedback_delivered").is_none());assert!(v.change(t,&c,"confirmed","result_ready").is_some());assert_eq!(v.rows[0].state,"running");assert!(v.change(t,&a,"confirmed","feedback_delivered").is_some());}
 
+#[test]fn authorized_partial_product_binds_only_effective_child_atomically(){
+ let t=1798675200;let mut v=Ledger::default();let root=v.add(t,"native","research","Openbare feiten over de maan",None).unwrap();v.change(t,&root,"running","work_started").unwrap();
+ let old=v.child(t,&root,"onderzoek","research","Bron A").unwrap();v.change(t,&old,"running","work_started").unwrap();v.result(t,&root,&old,"Fictieve deelbevinding",true).unwrap();v.change(t,&old,"awaiting_daan","partial_result").unwrap();v.change(t,&root,"awaiting_daan","partial_result").unwrap();
+ v.authorize_output_later(t,&v.rows[0].reference.clone(),&root,true).unwrap();v.change(t,&root,"running","work_started").unwrap();v.rows[0].evidence="research_retry".into();
+ let latest=v.child(t,&root,"onderzoek","research","Bron B").unwrap();v.change(t,&latest,"running","work_started").unwrap();v.result(t,&root,&latest,"Nieuw fictief deelresultaat",true).unwrap();v.change(t,&latest,"awaiting_daan","partial_result").unwrap();
+ let op="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";assert!(v.bind_partial_fresh(t,&root,"bad").is_none());assert!(v.rows[0].operation.is_none());assert_eq!(v.bind_partial_fresh(t,&root,op).unwrap().id,latest);
+ assert_eq!(v.rows[0].state,"running");assert_eq!(v.rows[0].operation.as_deref(),Some(op));assert_eq!(v.rows[1].state,"awaiting_daan");assert_eq!(v.rows.last().unwrap().state,"confirmed");assert_eq!(v.rows.last().unwrap().evidence,"user_accepted");assert!(v.bind_partial_fresh(t,&root,op).is_none());
+}
 #[test]fn close_two_exact_waiting_research_roots_atomically(){let t=1798675200;let mut v=Ledger::default();for _ in 0..2{let root=v.add(t,"native","research","Openbaar onderzoek",None).unwrap();v.change(t,&root,"running","work_started").unwrap();let child=v.child(t,&root,"onderzoek","research","Bron").unwrap();v.change(t,&child,"running","work_started").unwrap();v.change(t,&child,"failed","work_failed").unwrap();v.change(t,&root,"awaiting_daan","partial_result").unwrap();}let refs=v.rows.iter().filter(|r|r.parent.is_none()).map(|r|r.reference.clone()).collect::<Vec<_>>();assert!(v.cancel_refs(t,&[refs[0].clone(),"ONGELDIG".into()]).is_none());assert_eq!(v.rows[0].state,"awaiting_daan");assert_eq!(v.cancel_refs(t,&refs).unwrap().len(),2);assert_eq!(v.rows[0].state,"cancelled");assert_eq!(v.rows[2].state,"cancelled");assert_eq!(v.rows[1].state,"failed");}
 
 #[test]fn encrypted_register_diagnostic_distinguishes_authentication(){let v=Ledger::default();let blob=seal(&[7;32],"owner-a",&v).unwrap();assert_eq!(open_status(&[8;32],"owner-a",blob.clone()).err(),Some("authentication_failed"));assert_eq!(open_status(&[7;32],"owner-b",blob.clone()).err(),Some("authentication_failed"));assert_eq!(open_status(&[7;32],"owner-a",vec![0;4]).err(),Some("file_unavailable"));assert!(open_status(&[7;32],"owner-a",blob).is_ok());}
+
+#[test]fn legacy_research_output_choice_requires_exact_pending_root(){let t=1798675200;let mut v=Ledger::default();let a=v.add(t,"native","research","Openbare feiten over de maan",None).unwrap();v.change(t,&a,"running","work_started").unwrap();let c=v.child(t,&a,"onderzoek","research","Maan").unwrap();v.change(t,&c,"running","work_started").unwrap();v.change(t,&c,"failed","work_failed").unwrap();v.change(t,&a,"awaiting_daan","partial_result").unwrap();let reference=v.rows[0].reference.clone();assert!(v.retry(&reference).unwrap().memo.is_none());assert!(v.authorize_output_later(t,&reference,"wrong",true).is_none());assert!(v.authorize_output_later(t,&reference,&a,true).is_some());let retry=v.retry(&reference).unwrap();assert_eq!(retry.memo,Some(true));assert!(retry.memo_create);assert_eq!(v.rows[0].state,"awaiting_daan");assert!(v.authorize_output_later(t,&reference,&a,false).is_none());v.rows[0].operation=Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into());assert!(v.authorize_output_later(t,&reference,&a,true).is_none());}
+
+#[test]fn visual_attention_only_waiting_root(){let t=1798675200;let mut v=Ledger::default();let a=v.add(t,"native","research","Fictieve vraag",None).unwrap();v.change(t,&a,"running","work_started").unwrap();let c=v.child(t,&a,"onderzoek","research","Bron").unwrap();v.change(t,&c,"running","work_started").unwrap();v.change(t,&c,"awaiting_daan","partial_result").unwrap();assert!(!awaiting_decision(&v));v.change(t,&a,"awaiting_daan","partial_result").unwrap();assert!(awaiting_decision(&v));v.change(t,&c,"cancelled","user_cancelled").unwrap();v.change(t,&a,"cancelled","user_cancelled").unwrap();assert!(!awaiting_decision(&v));}
 
 }

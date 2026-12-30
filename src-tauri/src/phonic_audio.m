@@ -23,7 +23,7 @@ extern int focus_phonic_offer_allowed(void);
 extern int focus_phonic_callback_allowed(void);
 static _Atomic double meterRMS = -160, meterPeak = -160;
 static _Atomic uint64_t nativeConnectionEpoch=0,lastSendPackets=0,lastSendBatchPackets=0,lastSendQueueOverflows=0;
-static _Atomic double lastSendQueuePeak=0,lastSendCompletionMs=0;
+static _Atomic double lastSendQueuePeak=0,lastSendCompletionMs=0,lastSendOverflowAgeMs=0;
 static _Atomic int bufferedInput = 0;
 // Persist only aggregate diagnostics from the last local call. Never record
 // the user's microphone/voice or save PCM; remote calls do not affect this.
@@ -39,10 +39,11 @@ static _Atomic uint64_t callInputCount0=0,callInputCount1=0,callInputChannels=0,
 static _Atomic uint64_t callRawSamples=0,callQueuedSamples=0,callCleanVoiceFrames=0,callRawVoiceFrames=0,callProviderTurns=0,callRouteRestarts=0,callCaptureBacklog=0;
 static int callDbBucket(double peak){return (int)fmax(-160.,fmin(0.,5.*round(20.*log10(fmax(peak,1e-8))/5.)));}
 static void resetCallAudioMetrics(void){atomic_store(&callInputPeak0,0);atomic_store(&callInputPeak1,0);atomic_store(&callInputCount0,0);atomic_store(&callInputCount1,0);atomic_store(&callInputChannels,0);atomic_store(&callInputFormat,0);atomic_store(&callConvertErrors,0);atomic_store(&callChannelFallback,0);atomic_store(&callRawPeak,0);atomic_store(&callCleanPeak,0);atomic_store(&callSentPeak,0);atomic_store(&callRawSamples,0);atomic_store(&callQueuedSamples,0);atomic_store(&callCleanVoiceFrames,0);atomic_store(&callRawVoiceFrames,0);atomic_store(&callProviderTurns,0);atomic_store(&callRouteRestarts,0);atomic_store(&callCaptureBacklog,0);}
-static NSDictionary *callAudioMetrics(BOOL running){return @{@"input0_db":@(callDbBucket(atomic_load(&callInputPeak0))),@"input1_db":@(callDbBucket(atomic_load(&callInputPeak1))),@"input0_count":@(atomic_load(&callInputCount0)),@"input1_count":@(atomic_load(&callInputCount1)),@"input_channels":@(atomic_load(&callInputChannels)),@"input_format":@(atomic_load(&callInputFormat)),@"convert_errors":@(atomic_load(&callConvertErrors)),@"channel_fallback":@(atomic_load(&callChannelFallback)),@"engine_running":@(running?1:0),@"raw_db":@(callDbBucket(atomic_load(&callRawPeak))),@"clean_db":@(callDbBucket(atomic_load(&callCleanPeak))),@"sent_db":@(callDbBucket(atomic_load(&callSentPeak))),@"raw_samples":@(atomic_load(&callRawSamples)),@"queued_samples":@(atomic_load(&callQueuedSamples)),@"clean_voice_frames":@(atomic_load(&callCleanVoiceFrames)),@"raw_voice_frames":@(atomic_load(&callRawVoiceFrames)),@"provider_turns":@(atomic_load(&callProviderTurns)),@"route_restarts":@(atomic_load(&callRouteRestarts)),@"capture_backlog":@(atomic_load(&callCaptureBacklog)),@"send_packets":@(atomic_load(&lastSendPackets)),@"send_batch_packets":@(atomic_load(&lastSendBatchPackets))};}
 static _Atomic int lastStreamLocked=0,lastDenoiseActive=0,lastOutputDenoiseActive=0;
 static _Atomic uint64_t lastOutputDenoiseFrames=0;
 static _Atomic uint64_t lastReferenceFrames=0,lastAECFrames=0,localCaptureFrames=0,lastEchoDelayMs=0,lastEchoOnlyFrames=0,lastConfirmedInterrupts=0,lastCancelledInputs=0;
+static uint64_t callMsBucket(double ms){return (uint64_t)fmin(300000.,fmax(0.,10.*round(ms/10.)));}
+static NSDictionary *callAudioMetrics(BOOL running){return @{@"input0_db":@(callDbBucket(atomic_load(&callInputPeak0))),@"input1_db":@(callDbBucket(atomic_load(&callInputPeak1))),@"input0_count":@(atomic_load(&callInputCount0)),@"input1_count":@(atomic_load(&callInputCount1)),@"input_channels":@(atomic_load(&callInputChannels)),@"input_format":@(atomic_load(&callInputFormat)),@"convert_errors":@(atomic_load(&callConvertErrors)),@"channel_fallback":@(atomic_load(&callChannelFallback)),@"engine_running":@(running?1:0),@"raw_db":@(callDbBucket(atomic_load(&callRawPeak))),@"clean_db":@(callDbBucket(atomic_load(&callCleanPeak))),@"sent_db":@(callDbBucket(atomic_load(&callSentPeak))),@"raw_samples":@(atomic_load(&callRawSamples)),@"queued_samples":@(atomic_load(&callQueuedSamples)),@"clean_voice_frames":@(atomic_load(&callCleanVoiceFrames)),@"raw_voice_frames":@(atomic_load(&callRawVoiceFrames)),@"provider_turns":@(atomic_load(&callProviderTurns)),@"route_restarts":@(atomic_load(&callRouteRestarts)),@"capture_backlog":@(atomic_load(&callCaptureBacklog)),@"send_packets":@(atomic_load(&lastSendPackets)),@"send_batch_packets":@(atomic_load(&lastSendBatchPackets)),@"send_queue_peak":@((uint64_t)atomic_load(&lastSendQueuePeak)),@"send_completion_ms":@(callMsBucket(atomic_load(&lastSendCompletionMs))),@"send_overflow_age_ms":@(callMsBucket(atomic_load(&lastSendOverflowAgeMs))),@"send_overflows":@(atomic_load(&lastSendQueueOverflows)),@"confirmed_interrupts":@(atomic_load(&lastConfirmedInterrupts)),@"playback_gaps":@(atomic_load(&lastPlaybackGaps)),@"max_playback_gap_ms":@(callMsBucket(atomic_load(&lastPlaybackGapMs))),@"echo_only_frames":@(atomic_load(&lastEchoOnlyFrames)),@"reference_frames":@(atomic_load(&lastReferenceFrames))};}
 static NSString *lastEchoMode;
 static BOOL localVoiceTest=NO;
 static NSString *calibrationState=@"idle", *calibrationMessage=@"";
@@ -201,7 +202,7 @@ static BOOL offerActuallyPlayed(BOOL offered,BOOL sent,BOOL interrupted,BOOL pro
 }
 static NSString *safeCloseCause(NSString*reason,NSString*explicitCause){
     if(explicitCause.length)return explicitCause;
-    if([reason isEqual:@"De verbinding is te traag."])return @"send_queue_full";
+    if([reason isEqual:@"De spraakbuffer raakte vol. Probeer opnieuw."])return @"send_queue_full";
     if([reason isEqual:@"Phonic-verbinding gesloten."]||[reason isEqual:@"Verbinding met Phonic onderbroken."])return @"transport";
     if([reason isEqual:@"Phonic heeft de sessie geweigerd. Controleer de sleutel en stem."])return @"provider_rejected";
     if([reason isEqual:@"Phonic reageert niet."])return @"provider_timeout";
@@ -302,7 +303,10 @@ static void releaseWakeGraph(FocusWakeCapture *capture){
 // Official STS audio_chunk limit: at most 40 ms, with 20 ms frames
 // recommended. Keep original input cadence, coalesce only two already queued
 // adjacent audio frames under backlog, never across a control boundary.
-static const NSUInteger phonicSendMaxUnits=25,phonicInputFrameBytes=640;
+// Pending 48×20ms plus at most one in-flight 40ms packet = one
+// second of bounded audio. Short transport stalls may catch up; a
+// sustained stall still closes explicitly, never drops or reorders speech.
+static const NSUInteger phonicSendMaxUnits=48,phonicInputFrameBytes=640;
 static BOOL addPhonicSendUnit(NSMutableArray *queue,id unit){
     if(queue.count>=phonicSendMaxUnits)return NO;
     if([unit isKindOfClass:NSData.class]&&[(NSData*)unit length]!=phonicInputFrameBytes)return NO;
@@ -332,6 +336,7 @@ static id takePhonicSendUnit(NSMutableArray *queue){
     NSLock *_lock;
     NSMutableArray *_pending;
     BOOL _closed,_scheduled,_inFlight;
+    double _inFlightAt;
 }
 - (instancetype)initWithSocket:(NSURLSessionWebSocketTask*)socket failure:(void(^)(void))failure{
     if((self=[super init])){_socket=socket;_failure=[failure copy];_worker=dispatch_queue_create("focus.phonic.send",DISPATCH_QUEUE_SERIAL);_lock=[NSLock new];_pending=[NSMutableArray new];}return self;
@@ -339,7 +344,7 @@ static id takePhonicSendUnit(NSMutableArray *queue){
 - (NSInteger)enqueue:(id)unit {
     [_lock lock];
     if(_closed){[_lock unlock];return 0;}
-    if(!addPhonicSendUnit(_pending,unit)){[_lock unlock];atomic_fetch_add(&lastSendQueueOverflows,1);return -1;}
+    if(!addPhonicSendUnit(_pending,unit)){double age=_inFlightAt?fmax(0.,(NSProcessInfo.processInfo.systemUptime-_inFlightAt)*1000.):0.;[_lock unlock];peakMax(&lastSendOverflowAgeMs,age);atomic_fetch_add(&lastSendQueueOverflows,1);return -1;}
     peakMax(&lastSendQueuePeak,(double)_pending.count);
     BOOL kick=!_scheduled&&!_inFlight;if(kick)_scheduled=YES;[_lock unlock];
     if(kick)dispatch_async(_worker,^{[self drain];});
@@ -355,7 +360,7 @@ static id takePhonicSendUnit(NSMutableArray *queue){
 - (void)drain {
     [_lock lock];_scheduled=NO;
     if(_closed||_inFlight||!_pending.count){[_lock unlock];return;}
-    id unit=takePhonicSendUnit(_pending);_inFlight=YES;[_lock unlock];
+    id unit=takePhonicSendUnit(_pending);_inFlight=YES;_inFlightAt=NSProcessInfo.processInfo.systemUptime;[_lock unlock];
     NSDictionary *message=[unit isKindOfClass:NSData.class]?@{@"type":@"audio_chunk",@"audio":[(NSData*)unit base64EncodedStringWithOptions:0]}:unit;
     NSData *encoded=[NSJSONSerialization dataWithJSONObject:message options:0 error:nil];
     if(!encoded){[self fail];return;}
@@ -366,7 +371,7 @@ static id takePhonicSendUnit(NSMutableArray *queue){
     // No lock around the network API: hangup never waits for the driver.
     [_socket sendMessage:[[NSURLSessionWebSocketMessage alloc]initWithString:text] completionHandler:^(NSError *err){
         dispatch_async(self->_worker,^{
-            [self->_lock lock];BOOL closed=self->_closed;self->_inFlight=NO;
+            [self->_lock lock];BOOL closed=self->_closed;self->_inFlight=NO;self->_inFlightAt=0;
             if(!closed)self->_scheduled=YES;[self->_lock unlock];
             if(closed)return;if(err){[self fail];return;}
             atomic_fetch_add(&lastSendPackets,1);if(batched)atomic_fetch_add(&lastSendBatchPackets,1);
@@ -863,7 +868,7 @@ static AVAudioPCMBuffer *unplayedSuffix(AVAudioPCMBuffer *b,AVAudioFrameCount co
 - (void)sendUnit:(id)unit {
     if(!self.sender||!self.socket)return;
     NSInteger result=[self.sender enqueue:unit];
-    if(result<0){self.closeCause=@"send_queue_full";[self stop:YES reason:@"De verbinding is te traag."];}
+    if(result<0){self.closeCause=@"send_queue_full";[self stop:YES reason:@"De spraakbuffer raakte vol. Probeer opnieuw."];}
 }
 - (void)send:(NSDictionary*)object {[self sendUnit:object];}
 - (void)sendPCM:(NSData*)pcm {[self sendUnit:pcm];}
@@ -1262,7 +1267,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                             if(assignmentDecision){
                                 NSString *action=[params[@"actie"] isKindOfClass:NSString.class]?params[@"actie"]:@"";
                                 NSString *ref=[params[@"referentie"] isKindOfClass:NSString.class]?params[@"referentie"]:@"";
-                                if(params.count==2&&[@[@"opnieuw",@"afsluiten",@"resultaat"] containsObject:action]&&ref.length<=24&&ref.length>0){
+                                if(params.count==2&&([@[@"opnieuw",@"afsluiten",@"resultaat"] containsObject:action]||(!p.remote&&[@[@"memo",@"mondeling"] containsObject:action]))&&ref.length<=24&&ref.length>0){
                                     if(p.workLive){p.workSayInFlight=NO;p.workAudioSeen=NO;p.workAnswerAllowed=NO;p.workSayName=name;[p beginToolWait:tid kind:@"work_hermes" timeout:52];}
                                     else [p beginToolWait:tid kind:@"local_tool" timeout:4];
                                     [p emitWorkEvent:@{@"type":@"assignment_decision_stage",@"stage":@"dispatch",@"account":p.activeAccount?:@""}];
@@ -1480,7 +1485,7 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
     [NSUserDefaults.standardUserDefaults setInteger:self.usedBefore+maxSeconds forKey:self.budgetKey];
     self.started=NSDate.date;self.billingOpened=0;self.billingDiscount=0;self.billingSilenceSince=0;self.live=YES;self.ready=NO;self.ending=NO;self.speechEnded=NO;self.userSpeaking=NO;self.awaitingReply=NO;self.lastLocalVoiceAt=0;self.lastCaptureAt=0;self.workCaptureFrames=0;self.workVoiceFrames=0;self.workProviderTurns=0;self.workMicPeak=0;self.workEndVetoLogged=NO;self.localVoiceRun=0;self.rawVoiceRun=0;self.rawVoiceFloor=.0007;
     self.pendingTools=[NSMutableSet new];[self.sender close];self.sender=nil;self.toolCount=0;if(!remote)resetCallAudioMetrics();
-    atomic_store(&lastSendQueuePeak,0);atomic_store(&lastSendCompletionMs,0);atomic_store(&lastSendPackets,0);atomic_store(&lastSendBatchPackets,0);atomic_store(&lastSendQueueOverflows,0);
+    atomic_store(&lastSendQueuePeak,0);atomic_store(&lastSendCompletionMs,0);atomic_store(&lastSendOverflowAgeMs,0);atomic_store(&lastSendPackets,0);atomic_store(&lastSendBatchPackets,0);atomic_store(&lastSendQueueOverflows,0);
     [self setPhase:@"connecting" message:nil];
     NSUInteger g=self.generation;
     void (^connect)(BOOL)=^(BOOL ok){
@@ -1776,6 +1781,7 @@ static BOOL verifyOfflinePCM(void){
     }[p stop];[e stop];[e disableManualRenderingMode];return renderedPeak>.05;
 }
 int gskin_phonic_verify_send_queue(void){
+    if(20*phonicSendMaxUnits+40!=1000||callMsBucket(498.0)!=500||callMsBucket(400000)!=300000)return 9;
     NSMutableArray *q=[NSMutableArray new];NSMutableData *a=[NSMutableData dataWithLength:640],*b=[NSMutableData dataWithLength:640],*c=[NSMutableData dataWithLength:640];
     memset(a.mutableBytes,1,640);memset(b.mutableBytes,2,640);memset(c.mutableBytes,3,640);
     NSDictionary *control=@{@"type":@"tool_call_output"};

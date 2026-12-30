@@ -7,6 +7,7 @@ import { leesSamMute,leesSamMuteAandacht,abonneerSamMute,zetSamMute } from "@/li
 import { useApp } from "./AppProvider";
 import { NotificationsBell } from "./NotificationsBell";
 import {AgentTeamPopup} from "@/components/AgentTeamPopup";
+import {useAssignmentAttention} from "@/lib/assignment-attention";
 import { useNotificaties } from "./use-notificaties";
 import { WeatherChip } from "./WeatherChip";
 
@@ -19,6 +20,7 @@ export function TopBar({ atelier = false, hideWeather = false }: { atelier?: boo
   const breed=useBredeInstellingen(desktop);
   const muted=useSyncExternalStore(abonneerSamMute,leesSamMute,()=>false);
   const muteAandacht=useSyncExternalStore(abonneerSamMute,leesSamMuteAandacht,()=>false);
+  const besluitWacht=useAssignmentAttention(account?.email,desktop);
   // Op schermen zonder inbox (zoals Uploaden) haalt de bel zelf de berichten op,
   // zodat de knop overal hetzelfde werkt.
   const eigen = useNotificaties(!topBar);
@@ -30,7 +32,7 @@ export function TopBar({ atelier = false, hideWeather = false }: { atelier?: boo
           Geen padding hier: de belknop zelf vult het eiland, zodat het hele
           zichtbare vlak klikbaar is. */}
       <div className={atelier ? "flex items-center" : "glas-balk mx-auto flex items-center rounded-full"}>
-        {account?.email&&(desktop?<SamMuteKnop muted={muted} wacht={muteAandacht} onToggle={()=>void zetSamMute(!muted)}/>:breed?<WebSamMuteKnop account={account.email}/>:null)}
+        {account?.email&&(desktop?<SamMuteKnop muted={muted} wacht={muteAandacht} besluitWacht={besluitWacht} onToggle={()=>void zetSamMute(!muted)}/>:breed?<WebSamMuteKnop account={account.email}/>:null)}
         {atelier&&desktop&&hideWeather&&account?.email&&<AgentTeamPopup/>}
         <NotificationsBell
           items={topBar ? topBar.missedItems : eigen.gemist}
