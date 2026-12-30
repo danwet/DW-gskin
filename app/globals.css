@@ -3211,9 +3211,6 @@ button.menubalk-tab {
   .focus-postit-portal:not([inert]) .gskin2-sticky-noot{pointer-events:auto}
   .gskin2-dashboard:has(>.focus-postit-portal[data-geplaatst=true]:not([data-kaart-afgedekt=true]):not([data-postit-privacy=true]))>.tijdlijn-lijn{z-index:22}
   .gskin2-dashboard:has(>.focus-postit-portal[data-geplaatst=true]:not([data-kaart-afgedekt=true]):not([data-postit-privacy=true])) .atelier-focus-agendalijn{z-index:22}
-  /* The board stays above the main rule. Continue that rule on the sidebar
-     glass itself at the identical tab edge, below the sidebar contents. */
-  .gskin2-dashboard:has(>.focus-postit-portal[data-geplaatst=true]:not([data-kaart-afgedekt=true]):not([data-postit-privacy=true])) .gskin2-columns:has(.atelier-focus-agendalijn:not([hidden])) .gskin2-context-vak::after{content:"";position:absolute;top:var(--gskin2-tabhoogte);left:0;right:-25px;border-top:1px solid var(--atelier-tijdlijn);pointer-events:none;z-index:0}
 
   .gskin2-dashboard:has(>.focus-postit-portal[data-geplaatst=true]:not([data-kaart-afgedekt=true]):not([data-postit-privacy=true]))>.focus-kaart-credits.focus-kaart-credits-vast{z-index:23}
   .gskin2-sticky-houder {width:100%;min-width:0;overflow:visible}
@@ -4492,11 +4489,13 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
 .focus-kaart-live-link{display:block;color:var(--ink);font-weight:500;margin:0 0 7px;text-decoration:none}.focus-kaart-live-link:hover{text-decoration:underline}
 /* Only public webcam popups use the full content width. The small free
    preview is centered at intrinsic size rather than stretched. */
-.focus-kaart-punt-context:has(.focus-kaart-webcam-media){width:min(320px,100%)}
+.focus-kaart-punt-context:has(.focus-kaart-webcam-media){width:min(640px,100%);overflow:auto}
+.focus-kaart-punt-context:has(.focus-kaart-webcam-media[data-vergroot="true"]){width:100%}
 .focus-kaart-object-media.focus-kaart-webcam-media{width:100%;min-width:0}
 .focus-kaart-webcam-preview{display:flex;width:100%;justify-content:center;align-items:center}
 .focus-kaart-webcam-media img{max-height:none;object-fit:contain}
 .focus-kaart-webcam-speler{display:block;border:0;border-radius:7px;width:100%;aspect-ratio:16/9;background:#1f1f22}
+.focus-kaart-webcam-speler:fullscreen{width:100%;height:100%;border-radius:0}
 .focus-kaart-webcam-status{font-size:11px;font-weight:400;color:var(--muted);margin:0 0 6px}
 .focus-kaart-webcam-acties{display:flex;flex-wrap:wrap;gap:4px;margin:5px 0}
 .focus-kaart-webcam-status button,.focus-kaart-webcam-speel{border:0;border-radius:5px;background:var(--glass-bg);color:var(--ink);font-size:10px;padding:4px 6px;cursor:pointer;margin:3px 4px 3px 0}
@@ -4606,16 +4605,15 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
   .focus-kaart-credits-vast[hidden]{display:none}
   .focus-kaart-credits-vast[data-actief=true]:not([data-afgedekt=true]){filter:none;transition-property:left}
   .focus-kaart-credits-vast[data-afgedekt=true]{--kaart-mail-blur:blur(4px)}
-  /* One translucent left glass surface. In idle it travels with the actual
-     z30 sidebar above the post-it wall, rather than behind the papers on the
-     map portal. Retain the measured panel, gutter and 25px edge; the old
-     map edge remains geometrically intact, but has no second tint/blur. */
+  /* One translucent left glass surface in both idle and street view.
+     It travels with the z30 sidebar above the post-it wall, beginning below
+     the original top rule; the tab strip and bottom line stay uncovered.
+     Retain the panel, gutter and 25px edge without a second tint/blur. */
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak{box-shadow:none}
-  .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak::before{content:none}
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([data-actief=true]):not([hidden])) .focus-kaart-achtergrond .focus-kaart-rand.links{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
-  .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([data-actief=true]):not([hidden])) .gskin2-context-vak::before{content:"";top:var(--gskin2-tabhoogte);height:max(0px,calc(var(--gskin2-context-streep,100%) - var(--gskin2-tabhoogte) - 1px));background:color-mix(in srgb,var(--page) 86%,transparent)}
-  .dark .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([data-actief=true]):not([hidden])) .gskin2-context-vak::before{background:color-mix(in srgb,var(--page) 96%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
-  :root:not(.dark) .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([data-actief=true]):not([hidden])) .gskin2-columns:has(.gskin2-sticky-wall,.focus-postit-anker) .gskin2-context-vak::before{backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+  .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak::before{content:"";top:calc(var(--gskin2-tabhoogte) + 1px);height:max(0px,calc(var(--gskin2-context-streep,100%) - var(--gskin2-tabhoogte) - 2px));background:color-mix(in srgb,var(--page) 86%,transparent)}
+  .dark .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak::before{background:color-mix(in srgb,var(--page) 96%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+  :root:not(.dark) .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-columns:has(.gskin2-sticky-wall,.focus-postit-anker) .gskin2-context-vak::before{backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
   /* Doorzicht is alleen op het Mac-dashboard en wanneer de kaart echt klaar is. */
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-rail-kolom::after{background:transparent}
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .atelier-rail-kop{box-shadow:none;background:transparent}

@@ -148,13 +148,13 @@ def recipe_variant_matches(requested,title,ingredients):
 def recipe_page(host,pageid,deadline):
     # TextExtracts multi-page results can omit or truncate non-lead sections.
     # An individual bounded full extraction returns the real complete recipe.
-    data=wiki(host,{"action":"query","prop":"extracts|pageimages","pageids":str(pageid),"explaintext":"1","piprop":"name","pilicense":"free"},deadline)
+    data=wiki(host,{"action":"query","prop":"extracts","pageids":str(pageid),"explaintext":"1"},deadline)
     page=data.get("query",{}).get("pages",{}).get(str(pageid),{})
     raw=page.get("extract","")
     return page if 0<len(raw)<=18000 and not raw.rstrip().endswith(("…","...")) else {}
 # Source-bound recipe photo: no model-supplied URL.
 RECIPE_IMAGE_LICENSES={**{f"CC BY {v}":f"https://creativecommons.org/licenses/by/{v}/" for v in ("2.0","3.0","4.0")},**{f"CC BY-SA {v}":f"https://creativecommons.org/licenses/by-sa/{v}/" for v in ("2.0","3.0","4.0")},"CC0 1.0":"https://creativecommons.org/publicdomain/zero/1.0/","Public domain":"https://creativecommons.org/publicdomain/mark/1.0/"}
-def recipe_photo(page,subject,variant,deadline):
+def verified_commons_photo(page,subject,variant,deadline):
     try:
         name=page.get("pageimage","")
         if not isinstance(name,str) or not re.fullmatch(r"[^/\\?#|<>]{1,180}\.(?:jpg|jpeg|png)",name,re.I) or deadline-time.monotonic()<.8:return None
@@ -176,7 +176,7 @@ def recipe_photo(page,subject,variant,deadline):
         if variant=="vlees" and not evidence&MEAT_TERMS:return None
         if variant=="vegetarisch" and (not evidence&VEG_TERMS or evidence&MEAT_TERMS):return None
         if variant=="vegan" and (not evidence&VEGAN_TERMS or evidence&MEAT_TERMS):return None
-        if not variant and evidence&(VEG_TERMS|VEGAN_TERMS|MEAT_TERMS):return None
+        if variant=="" and evidence&(VEG_TERMS|VEGAN_TERMS|MEAT_TERMS):return None
         url=i.get("url","");src=i.get("descriptionurl","");u=urllib.parse.urlsplit(url);d=urllib.parse.urlsplit(src)
         if u.scheme!="https" or u.netloc!="upload.wikimedia.org" or u.query or u.fragment or not re.fullmatch(r"/wikipedia/commons/[a-f0-9]/[a-f0-9]{2}/[^/]+\.(?:jpg|jpeg|png)",u.path,re.I):return None
         if d.scheme!="https" or d.netloc!="commons.wikimedia.org" or d.query or d.fragment or urllib.parse.unquote(d.path)!="/wiki/"+fn or urllib.parse.unquote(u.path.rsplit("/",1)[-1])!=fn[5:]:return None
@@ -187,6 +187,38 @@ def recipe_photo(page,subject,variant,deadline):
         if min(w,h)<50:return None
         return {"fileUrl":url,"sourcePage":src,"creator":creator,"license":license,"licenseUrl":license_url,"width":w,"height":h,"alt":alt}
     except Exception:return None
+def public_memo_photo(subject,source_url,variant,deadline):
+    # The caller binds the short public subject to an actual research capture.
+    # We never request the passed arbitrary source URL or send private memo text.
+    if not safe_query(subject) or not re.fullmatch(r"[\wÀ-ÿ -]{2,100}",subject,re.UNICODE) or len(words(subject))>8:return None
+    if variant not in (None,"","vlees","vegetarisch","vegan"):return None
+    src=urllib.parse.urlsplit(str(source_url))
+    if src.scheme!="https" or not src.hostname or src.username or src.password or src.query or src.fragment:return None
+    direct=src.hostname in WIKI_HOSTS and src.path.startswith("/wiki/")
+    if variant is not None and (not direct or src.hostname not in ("nl.wikibooks.org","en.wikibooks.org")):return None
+    attempts=[(src.hostname,urllib.parse.unquote(src.path[6:]).replace("_"," "))] if direct else [("nl.wikipedia.org",subject),("en.wikipedia.org",subject)]
+    for host,title in attempts:
+        if deadline-time.monotonic()<.8:break
+        try:
+            if len(title)>180 or any(ord(c)<32 for c in title):continue
+            data=wiki(host,{"action":"query","prop":"pageimages","titles":title,"piprop":"name","pilicense":"free"},deadline)
+            pages=list(data.get("query",{}).get("pages",{}).values())
+            if len(pages)!=1:continue
+            page=pages[0];actual=page.get("title","")
+            if page.get("missing") is not None or not page.get("pageimage"):continue
+            # Only exact normalized public topic/title or the already-selected
+            # recipe source. No loose search-result ranking, unknown subjects,
+            # or redirects to another entity.
+            if direct:
+                if words(actual)!=words(title) or not relevant(actual,subject):continue
+            elif words(actual)!=words(subject):continue
+            media=verified_commons_photo(page,subject,variant,deadline)
+            if media:
+                if variant is None:media["alt"]="Illustratie: "+subject
+                return media
+        except Exception:continue
+    return None
+
 def recipe_source(query,deadline):
     subject=recipe_subject(query)
     if not subject:return None
@@ -229,8 +261,7 @@ def recipe_source(query,deadline):
                     spoken="Ik vond een volledig recept voor "+title+" bij Wikibooks Kookboek."+(" Bij de ingrediënten staat "+meat_line+"." if meat_line else "")+(" De bron geeft als bereidingsstap: "+oven_line+"." if oven_line else "")+" Alle ingrediënten en bereidingsstappen komen uit het kookboek."
                     spoken=spoken[:1180]
             else:spoken=None
-            media=recipe_photo(page,base,variant,deadline)
-            return {"beschikbaar":True,"bron":"Wikibooks Kookboek (openbare receptbron, CC BY-SA)","bron_type":"recept","recept_onderwerp":base,"recept_variant":variant,"opgehaald":now().isoformat(),"recept_spraak":spoken,"items":[{"titel":title,"bron":host,"url":link,"licentie":"CC BY-SA","broninhoud":combined[:4300],"ingrediënten":ingredients,"bereiding":steps,**({"media":media} if media else {})}],"beperking":"De ingrediënten en stappen komen uit het genoemde recept. Voeg geen ontbrekende hoeveelheden, oventijden of temperaturen toe."}
+            return {"beschikbaar":True,"bron":"Wikibooks Kookboek (openbare receptbron, CC BY-SA)","bron_type":"recept","recept_onderwerp":base,"recept_variant":variant,"opgehaald":now().isoformat(),"recept_spraak":spoken,"items":[{"titel":title,"bron":host,"url":link,"licentie":"CC BY-SA","broninhoud":combined[:4300],"ingrediënten":ingredients,"bereiding":steps}],"beperking":"De ingrediënten en stappen komen uit het genoemde recept. Voeg geen ontbrekende hoeveelheden, oventijden of temperaturen toe."}
         except Exception:continue
     return None
 def stable_fact_query(q):return not any(w in words(q) for w in ("nieuws","laatste","actueel","vandaag","morgen","nu","live","openingstijden","prijs","prijzen","kosten","beschikbaar","weer","vertrektijd","dienstregeling","vacature","vacatures","uitslag","koers","recept","recipe","tickets"))
@@ -499,6 +530,7 @@ def traffic(query):
 
 def main(d):
     mode=d.get("modus");q=d.get("zoekterm","")
+    if mode=="memo_media":return public_memo_photo(q,d.get("source_url",""),d.get("variant"),time.monotonic()+7.0) or {}
     if mode=="verkeer":return traffic(q)
     if mode in ("nieuws","web"):return search(mode,q,d.get("recept") is True,d.get("scout") is True,d.get("budget_sec",25))
     return failed("Onbekende openbare bron.")

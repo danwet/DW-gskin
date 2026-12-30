@@ -1,9 +1,9 @@
 //! Mac-only live Notes tool. Registered only after an owner-bound, real Drive folder status succeeds.
 use serde::Deserialize;
 use serde_json::{json,Value};
-use std::{sync::Mutex,time::{Duration,Instant,SystemTime,UNIX_EPOCH}};
+use std::{sync::{Mutex,atomic::{AtomicU64,Ordering}},time::{Duration,Instant,SystemTime,UNIX_EPOCH}};
 static READY:Mutex<Option<String>>=Mutex::new(None);
-pub(crate) fn set_ready(owner:&str,enabled:bool){let active=enabled&&crate::verified_work_owner(owner);if let Ok(mut r)=READY.lock(){if active{*r=Some(owner.to_owned())}else if r.as_deref()==Some(owner){*r=None}}if !active{if let Ok(mut b)=BACKGROUND.lock(){if b.as_ref().is_some_and(|b|b.owner==owner){*b=None}}}}
+pub(crate) fn set_ready(owner:&str,enabled:bool){let active=enabled&&crate::verified_work_owner(owner);if let Ok(mut r)=READY.lock(){if active{*r=Some(owner.to_owned())}else if r.as_deref()==Some(owner){*r=None;CANCEL_GENERATION.fetch_add(1,Ordering::AcqRel);}}if !active{if let Ok(mut b)=BACKGROUND.lock(){if b.as_ref().is_some_and(|b|b.owner==owner){*b=None}}}}
 // An explicit combined task survives the routine research handoff, but not a
 // lock epoch change, account/capability loss, cancellation or expired job.
 struct Background{owner:String,id:u64,epoch:u64,at:Instant,query:String,replace:Option<ReplaceTarget>,claim:Option<(String,Job)>}
@@ -11,11 +11,13 @@ struct Background{owner:String,id:u64,epoch:u64,at:Instant,query:String,replace:
 #[derive(Clone)]struct LastRecipe{owner:String,title:String,id:String,revision:String,at:Instant}
 static LAST_RECIPE:Mutex<Option<LastRecipe>>=Mutex::new(None);
 static BACKGROUND:Mutex<Option<Background>>=Mutex::new(None);
+static CANCEL_GENERATION:AtomicU64=AtomicU64::new(0);
+pub(crate) fn cancel_generation()->u64{CANCEL_GENERATION.load(Ordering::Acquire)}
 pub(crate) fn combined_intent(t:&str)->bool{
     let n=norm(t);let words=n.split_whitespace().collect::<Vec<_>>();
     intended(t,false)&&!recipe_replace_intent(t)&&words.iter().any(|w|matches!(*w,"zoek"|"zoeken"|"onderzoek"|"onderzoeken"|"vind"|"vinden"|"opzoeken"|"uitzoeken"|"bekijk"|"bekijken"|"haal"|"ophalen"|"weer"|"weerbericht"|"weersvoorspelling"|"weersverwachting"))
 }
-pub(crate) fn cancel_background(){if let Ok(mut b)=BACKGROUND.lock(){*b=None}}
+pub(crate) fn cancel_background(){CANCEL_GENERATION.fetch_add(1,Ordering::AcqRel);if let Ok(mut b)=BACKGROUND.lock(){*b=None}}
 pub(crate) fn begin_background(owner:&str,id:u64,query:&str)->bool{
     if query.trim().is_empty()||query.chars().count()>180||query.chars().any(|c|c.is_control()){return false}
     let Ok(mut slot)=SLOT.lock()else{return false};let Some(s)=slot.as_mut().filter(|s|valid(s,owner)&&s.done&&!s.used&&combined_intent(&s.text))else{return false};
@@ -84,6 +86,18 @@ pub(crate) fn record_saved(owner:&str,doc:&Value){
 }
 fn background_valid(b:&Background,owner:&str)->bool{b.owner==owner&&b.at.elapsed()<Duration::from_secs(180)&&ready(owner)&&crate::screen_lock::permitted(true,b.epoch)}
 fn clean_text(v:&str,max:usize)->String{v.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max).collect()}
+/// The only subject a designer may request a public photo for. This context
+/// originates from an already-authorized real public capture, never memo text
+/// supplied by the voice model or a private manually-authored note.
+#[derive(Clone,Debug)]pub(crate) struct MediaContext{pub subject:String,pub source_url:String,pub recipe_variant:Option<String>}
+fn media_context(subject:&str,source_url:&str,variant:Option<&str>)->Option<MediaContext>{let s=subject.trim();if s.is_empty()||s.chars().count()>90||!crate::public_info::public_parameters("web",s,"Openbare bron")||norm(s).split_whitespace().any(|w|matches!(w,"memo"|"notitie"|"briefje"|"maak"|"bewaar"|"opslaan"|"mijn"|"privé"|"prive"|"wachtwoord"|"huisadres")){return None}let u=reqwest::Url::parse(source_url).ok()?;if source_url.len()>700||u.scheme()!="https"||u.host_str().is_none()||!u.username().is_empty()||u.password().is_some()||u.fragment().is_some(){return None}if variant.is_some_and(|v|!matches!(v,"vlees"|"vegetarisch"|"vegan"|"")){return None}Some(MediaContext{subject:s.into(),source_url:source_url.into(),recipe_variant:variant.map(str::to_owned)})}
+fn public_media_context(query:&str,data:&Value,items:&[Value])->Option<MediaContext>{
+ if data["bron_type"]=="recept"{let first=items.first()?;let title=first["titel"].as_str()?;let url=first["url"].as_str()?;let u=reqwest::Url::parse(url).ok()?;if !matches!(u.host_str(),Some("nl.wikibooks.org"|"en.wikibooks.org")){return None}return media_context(title,url,Some(data["recept_variant"].as_str().unwrap_or("")))}
+ if !matches!(data["bron_type"].as_str(),Some("scout"|"encyclopedie")){return None}
+ let subject=clean_text(query,90);if subject!=query.trim(){return None}let normalized=norm(&subject);let terms=normalized.split_whitespace().filter(|w|w.len()>=3&&!matches!(*w,"wat"|"wie"|"waar"|"hoe"|"een"|"het"|"voor"|"zoek"|"zoeken"|"over"|"waarom"|"zijn"|"deze"|"welke"));let terms=terms.collect::<Vec<_>>();if terms.is_empty(){return None}
+ for source in items{if source["bronstatus"]!="gelezen"&&!(data["bron_type"]=="encyclopedie"&&source["broninhoud"].as_str().is_some_and(|s|!s.is_empty())){continue}let title=norm(source["titel"].as_str().unwrap_or(""));let words=title.split_whitespace().collect::<Vec<_>>();if terms.iter().filter(|w|words.contains(w)).count()<terms.len().min(2){continue}if let Some(ctx)=source["url"].as_str().and_then(|u|media_context(&subject,u,None)){return Some(ctx)}}None
+}
+pub(crate) fn apply_designer_photo(blocks:&mut Vec<Value>,candidate:&Value)->bool{if blocks.iter().any(|b|b["kind"]=="image"){return false}let Some(media)=recipe_media(candidate)else{return false};let credit=format!("Foto: {} | {} | {}",media["creator"].as_str().unwrap_or(""),media["license"].as_str().unwrap_or(""),media["alt"].as_str().unwrap_or(""));let source=media["sourcePage"].as_str().unwrap_or("").to_owned();blocks.insert(0,json!({"kind":"source","text":credit,"url":source}));blocks.insert(0,json!({"kind":"image","text":"","media":media}));true}
 fn weather_memo(data:&Value)->Option<Job>{
     if data["beschikbaar"]!=true||data["bron_type"]!="weer"||data["soort"]!="weer"||data["bron"]!="Open-Meteo"||data["url"]!="https://open-meteo.com/"||data["periode"]!="zeven_dagen"{return None}
     let place=clean_text(data["plaats"].as_str()?,75);let country=clean_text(data["land"].as_str()?,40);if place.is_empty()||country.is_empty(){return None}
@@ -96,7 +110,7 @@ fn weather_memo(data:&Value)->Option<Job>{
         blocks.push(json!({"kind":"subheading","text":date}));blocks.push(json!({"kind":"paragraph","text":format!("{condition}. Minimum {}, maximum {}; neerslagkans {}; wind {}.",val(min," °C"),val(max," °C"),val(rain,"%"),val(wind," km/u"))}));
     }
     blocks.push(json!({"kind":"paragraph","text":"Dit is een weersverwachting; de uitkomsten kunnen nog wijzigen."}));blocks.push(json!({"kind":"source","text":"Open-Meteo, openbare weergegevens","url":"https://open-meteo.com/"}));
-    Some(Job::Create{title,label:label(&format!("Weer {place}"),&place),subtitle:"Zevendaagse verwachting • Open-Meteo".into(),blocks,research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)})
+    Some(Job::Create{title,label:label(&format!("Weer {place}"),&place),subtitle:"Zevendaagse verwachting • Open-Meteo".into(),blocks,media_context:media_context(&place,"https://open-meteo.com/",None),research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)})
 }
 // A real licensed recipe photo can enter a memo only from Scout's verified
 // recipe capture. Recheck the narrow Wikimedia Commons metadata boundary;
@@ -120,7 +134,6 @@ fn research_job(query:&str,data:&Value,answer:&str)->Option<Job>{
     let title=clean_text(if recipe{first["titel"].as_str()?}else{query},120);if !title_ok(&title){return None}
     let mut blocks=Vec::new();
     if recipe{
-        if let Some(media)=recipe_media(&first["media"]){let credit=format!("Foto: {} | {} | {}",media["creator"].as_str()?,media["license"].as_str()?,media["alt"].as_str()?);let source=media["sourcePage"].as_str()?.to_owned();blocks.push(json!({"kind":"image","text":"","media":media}));blocks.push(json!({"kind":"source","text":credit,"url":source}));}
         for (key,heading) in [("ingrediënten","Ingrediënten"),("bereiding","Bereiding")]{
             let parts=first[key].as_array()?;if parts.is_empty()||parts.len()>60{return None}
             blocks.push(json!({"kind":"heading","text":heading}));
@@ -139,7 +152,7 @@ fn research_job(query:&str,data:&Value,answer:&str)->Option<Job>{
     let links:Vec<_>=items.iter().take(if scout{10}else{5}).filter_map(|v|{let url=v["url"].as_str()?;let u=reqwest::Url::parse(url).ok()?;if u.scheme()!="https"||u.host_str().is_none()||!u.username().is_empty()||u.password().is_some()||u.fragment().is_some()||url.len()>700{return None}let t=clean_text(v["titel"].as_str().unwrap_or("Openbare bron"),180);Some(json!({"kind":"source","text":t,"url":url}))}).collect();
     if links.is_empty(){return None}
     blocks.push(json!({"kind":"divider","text":""}));blocks.push(json!({"kind":"heading","text":"Bronnen"}));blocks.extend(links);
-    Some(Job::Create{title:title.clone(),label:label(&title,&title),subtitle:if recipe{"Recept • ingrediënten en bereiding".into()}else{"Onderzoeksnotitie".into()},blocks,research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)})
+    Some(Job::Create{title:title.clone(),label:label(&title,&title),subtitle:if recipe{"Recept • ingrediënten en bereiding".into()}else{"Onderzoeksnotitie".into()},blocks,media_context:public_media_context(query,data,items),research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)})
 }
 pub(crate) fn finish_background(owner:&str,id:u64,data:Option<&Value>,answer:&str)->Option<String>{
     if !crate::phonic::notes_background_ok(owner){note_background_problem(owner,"notes_owner_gate");return None}
@@ -150,7 +163,7 @@ pub(crate) fn finish_background(owner:&str,id:u64,data:Option<&Value>,answer:&st
     let Some(mut job)=data.and_then(|d|research_job(&b.query,d,answer))else{*slot=None;drop(slot);note_background_problem(owner,"notes_source_unconfirmed");return None};
     if let Some(target)=b.replace.clone(){
         if !data.is_some_and(|d|d["bron_type"]=="recept"&&d["recept_variant"].as_str()==Some(target.variant.as_str())){*slot=None;drop(slot);note_background_problem(owner,"notes_variant_mismatch");return None}
-        job=match job{Job::Create{title,label,subtitle,blocks,research_at}=>Job::Replace{target_title:target.title,known:target.known,title,label,subtitle,blocks,research_at},_=>{*slot=None;drop(slot);note_background_problem(owner,"notes_source_unconfirmed");return None}};
+        job=match job{Job::Create{title,label,subtitle,blocks,research_at,media_context}=>Job::Replace{target_title:target.title,known:target.known,title,label,subtitle,blocks,research_at,media_context},_=>{*slot=None;drop(slot);note_background_problem(owner,"notes_source_unconfirmed");return None}};
     }
     let mut bytes=[0u8;16];getrandom::fill(&mut bytes).ok()?;let token=bytes.iter().map(|v|format!("{v:02x}")).collect::<String>();b.claim=Some((token.clone(),job));Some(token)
 }
@@ -181,7 +194,7 @@ fn news_job(data:&Value,proposed_title:&str,turn:&str)->Option<Job>{
     let candidates=items.iter().filter(|i|{let title=norm(i["titel"].as_str().unwrap_or(""));let title_words=title.split_whitespace().collect::<Vec<_>>();!terms.is_empty()&&terms.iter().all(|w|title_words.contains(w))}).collect::<Vec<_>>();
     let singular=norm(turn).contains("dit bericht")||norm(turn).contains("dit nieuwsbericht")||norm(turn).contains("dat bericht")||norm(turn).contains("dat nieuwsbericht");
     let selected=if candidates.len()==1{vec![candidates[0].clone()]}else if singular&&items.len()!=1{return None}else{items.iter().take(7).cloned().collect()};
-    let title=if selected.len()==1{clean_text(selected[0]["titel"].as_str()?,120)}else{"Nieuws van de afgelopen uren".into()};
+    let title=if selected.len()==1{clean_text(selected[0]["titel"].as_str()?,120)}else{"Nieuws van de afgelopen uren".into()};let media_context=if selected.len()==1{let item=&selected[0];item["titel"].as_str().zip(item["url"].as_str()).and_then(|(t,u)|media_context(t,u,None))}else{None};
     let mut blocks=Vec::new();let mut links=Vec::new();
     for row in selected{
         let heading=clean_text(row["titel"].as_str()?,180);if heading.is_empty(){continue}
@@ -196,12 +209,12 @@ fn news_job(data:&Value,proposed_title:&str,turn:&str)->Option<Job>{
     blocks.push(json!({"kind":"paragraph","text":"Broninformatie: de door Newsy gelezen NOS-koppen en beschikbare feedbeschrijvingen. Dit is geen volledige artikeltekst."}));
     if !links.is_empty(){blocks.push(json!({"kind":"divider","text":""}));blocks.push(json!({"kind":"heading","text":"Bronnen"}));blocks.extend(links);}
     let research_at=data["opgehaald_epoch"].as_u64().map(|t|t*1000).or_else(||Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64));
-    Some(Job::Create{title:title.clone(),label:label(if items.len()==1{&title}else{"Laatste nieuws"},&title),subtitle:"Newsy • bevestigd nieuws".into(),blocks,research_at})
+    Some(Job::Create{title:title.clone(),label:label(if items.len()==1{&title}else{"Laatste nieuws"},&title),subtitle:"Newsy • bevestigd nieuws".into(),blocks,research_at,media_context})
 }
 
 pub(crate) fn record_research(owner:&str,items:&Value){if !ready(owner){return}if let Ok(mut n)=NEWS_READ.lock(){*n=None;}let sources=items.as_array().into_iter().flatten().filter_map(|v|{let url=v["url"].as_str()?;let u=reqwest::Url::parse(url).ok()?;if u.scheme()!="https"||u.host_str().is_none()||!u.username().is_empty()||u.password().is_some()||u.fragment().is_some()||url.len()>700{return None}let title=v["titel"].as_str().unwrap_or("Openbare bron").split_whitespace().collect::<Vec<_>>().join(" ").chars().take(180).collect::<String>();Some(json!({"kind":"source","text":title,"url":url}))}).take(5).collect();if let Ok(mut r)=RESEARCH.lock(){*r=Some(Research{owner:owner.into(),at:SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64,age:Instant::now(),sources})}}
 #[derive(Clone,Deserialize)]#[serde(deny_unknown_fields)]struct Input{actie:String,titel:String,subtitel:String,#[serde(rename="reminderLabel")]label:String,onderzoek:bool,blocks:Vec<Value>}
-#[derive(Clone)]pub(crate) enum Job{Resolve{title:String},Create{title:String,label:String,subtitle:String,blocks:Vec<Value>,research_at:Option<u64>},Edit{id:String,revision:String,blocks:Vec<Value>},Replace{target_title:String,known:Option<(String,String)>,title:String,label:String,subtitle:String,blocks:Vec<Value>,research_at:Option<u64>}}
+#[derive(Clone)]pub(crate) enum Job{Resolve{title:String},Create{title:String,label:String,subtitle:String,blocks:Vec<Value>,research_at:Option<u64>,media_context:Option<MediaContext>},Edit{id:String,revision:String,blocks:Vec<Value>},Replace{target_title:String,known:Option<(String,String)>,title:String,label:String,subtitle:String,blocks:Vec<Value>,research_at:Option<u64>,media_context:Option<MediaContext>}}
 #[derive(Default)]struct State{owner:String,epoch:u64,turn:u64,text:String,done:bool,used:bool,target:Option<(String,String,String,Vec<Value>,u64)>,proposal:Option<(Job,u64,Instant)>,claim:Option<(String,Job,Instant)>}
 static SLOT:Mutex<Option<State>>=Mutex::new(None);
 pub(crate) fn reset(owner:Option<&str>){if let Ok(mut slot)=SLOT.lock(){*slot=owner.map(|owner|State{owner:owner.into(),epoch:crate::screen_lock::epoch(),..Default::default()})}}
@@ -226,7 +239,7 @@ pub(crate) fn decide(owner:&str,args:&Value)->Decision{let Ok(mut slot)=SLOT.loc
             return Decision::Reply(json!({"beschikbaar":false,"reden":"Newsy heeft nog geen bevestigde recente nieuwsstand voor die notitie. Vraag welke bron of welk bericht de gebruiker wil bewaren."}))
         }
         let Some(mut blocks)=clean_blocks(&input.blocks,true)else{return Decision::Reply(reject())};let research_at=if input.onderzoek{RESEARCH.lock().ok().and_then(|r|r.as_ref().filter(|r|r.owner==owner&&r.age.elapsed()<Duration::from_secs(3600)).map(|r|{if !r.sources.is_empty(){blocks.push(json!({"kind":"heading","text":"Bronnen"}));blocks.extend(r.sources.clone())}r.at}))}else{None};
-        let title=input.titel.trim().to_owned();proposal(s,Job::Create{title:title.clone(),label:label(&input.label,&title),subtitle:input.subtitel.trim().into(),blocks,research_at},&title)
+        let title=input.titel.trim().to_owned();proposal(s,Job::Create{title:title.clone(),label:label(&input.label,&title),subtitle:input.subtitel.trim().into(),blocks,research_at,media_context:None},&title)
     },
     "lees_wijzig" if intended(&s.text,true)&&title_ok(&input.titel)&&norm(&s.text).contains(&norm(&input.titel))=>claim(s,Job::Resolve{title:input.titel.trim().into()}),
     "bewerk" if intended(&s.text,true)=>{let Some((id,rev,title,old,turn))=s.target.take()else{return Decision::Reply(reject())};if turn!=s.turn||title!=input.titel{return Decision::Reply(reject())}let Some(blocks)=clean_blocks(&input.blocks,false)else{return Decision::Reply(reject())};if blocks.len()!=old.len()||blocks.iter().zip(&old).any(|(b,a)|b["kind"]!=a["kind"]||b["url"]!=a["url"]||matches!(b["kind"].as_str(),Some("title"|"date"|"divider"))&&b["text"]!=a["text"]){return Decision::Reply(json!({"beschikbaar":false,"reden":"Behoud de bestaande blokken, titel, datum en bronlinks; verander alleen tekst in de wijzigbare blokken."}))}proposal(s,Job::Edit{id,revision:rev,blocks},&title)},
@@ -255,4 +268,6 @@ pub(crate) fn configure(cfg:&mut Value){let p=cfg["system_prompt"].as_str().unwr
 
 #[test]fn weather_combined_memo_fixture(){let turn="Wil je het weerbericht voor de komende zeven dagen in Havana Cuba opzoeken, maak daar een memo van en hang een briefje op";assert!(combined_intent(turn));assert!(!recipe_replace_intent(turn));assert!(combined_intent("Geef me het weerbericht voor de komende zeven dagen in Havana en maak een memo"));assert!(!combined_intent("Zoek het weer op en maak geen memo"));let mut weather=json!({"beschikbaar":true,"bron_type":"weer","soort":"weer","plaats":"Fixturestad","land":"Fixtureland","periode":"zeven_dagen","bron":"Open-Meteo","url":"https://open-meteo.com/","dagen":(1..=7).map(|i|json!({"datum":format!("2027-01-0{i}"),"condition":"Zonnig","min":18,"max":24,"neerslagkans":10,"wind":13})).collect::<Vec<_>>()});let Some(Job::Create{title,blocks,..})=research_job("Fixturestad",&weather,"unused")else{panic!("weather memo should use typed capture")};assert_eq!(title,"Weersverwachting Fixturestad, Fixtureland");assert_eq!(blocks.iter().filter(|b|b["kind"]=="subheading").count(),7);assert!(blocks.iter().any(|b|b["text"].as_str().is_some_and(|v|v.contains("24 °C"))));weather["dagen"][1]["neerslagkans"]=json!(101);assert!(research_job("Fixturestad",&weather,"unused").is_none());}
 
-#[test]fn recipe_media_capture_fixture(){let media=json!({"fileUrl":"https://upload.wikimedia.org/wikipedia/commons/a/ab/Lasagna.jpg","sourcePage":"https://commons.wikimedia.org/wiki/File:Lasagna.jpg","creator":"Fixture photographer","license":"CC BY-SA 4.0","licenseUrl":"https://creativecommons.org/licenses/by-sa/4.0/","width":350,"height":200,"alt":"Lasagna"});assert!(recipe_media(&media).is_some());let data=json!({"beschikbaar":true,"bron_type":"recept","items":[{"titel":"Lasagna","url":"https://nl.wikibooks.org/wiki/Kookboek/Lasagna","ingrediënten":["test"],"bereiding":["test stap"],"media":media}]});let Some(Job::Create{blocks,..})=research_job("lasagna",&data,"fixture")else{panic!("fixture")};assert_eq!(blocks[0]["kind"],"image");assert_eq!(blocks[1]["kind"],"source");assert_eq!(blocks[1]["text"],"Foto: Fixture photographer | CC BY-SA 4.0 | Lasagna");assert!(block_ok(&blocks[0],false));assert!(!block_ok(&blocks[0],true));let mut wrong=data.clone();wrong["items"][0]["media"]["sourcePage"]=json!("https://commons.wikimedia.org/wiki/File:Other.jpg");assert!(recipe_media(&wrong["items"][0]["media"]).is_none());let Some(Job::Create{blocks,..})=research_job("lasagna",&wrong,"fixture")else{panic!("text-only fallback")};assert!(!blocks.iter().any(|b|b["kind"]=="image"));}
+#[test]fn recipe_media_capture_fixture(){let media=json!({"fileUrl":"https://upload.wikimedia.org/wikipedia/commons/a/ab/Lasagna.jpg","sourcePage":"https://commons.wikimedia.org/wiki/File:Lasagna.jpg","creator":"Fixture photographer","license":"CC BY-SA 4.0","licenseUrl":"https://creativecommons.org/licenses/by-sa/4.0/","width":350,"height":200,"alt":"Lasagna"});assert!(recipe_media(&media).is_some());let data=json!({"beschikbaar":true,"bron_type":"recept","items":[{"titel":"Lasagna","url":"https://nl.wikibooks.org/wiki/Kookboek/Lasagna","ingrediënten":["test"],"bereiding":["test stap"],"media":media}]});let Some(Job::Create{mut blocks,media_context,..})=research_job("lasagna",&data,"fixture")else{panic!("fixture")};assert!(!blocks.iter().any(|b|b["kind"]=="image"));assert_eq!(media_context.unwrap().subject,"Lasagna");assert!(apply_designer_photo(&mut blocks,&data["items"][0]["media"]));assert_eq!(blocks[0]["kind"],"image");assert_eq!(blocks[1]["kind"],"source");assert_eq!(blocks[1]["text"],"Foto: Fixture photographer | CC BY-SA 4.0 | Lasagna");assert!(block_ok(&blocks[0],false));assert!(!block_ok(&blocks[0],true));let mut wrong=data.clone();wrong["items"][0]["media"]["sourcePage"]=json!("https://commons.wikimedia.org/wiki/File:Other.jpg");assert!(recipe_media(&wrong["items"][0]["media"]).is_none());let Some(Job::Create{blocks,..})=research_job("lasagna",&wrong,"fixture")else{panic!("text-only fallback")};assert!(!blocks.iter().any(|b|b["kind"]=="image"));}
+
+#[test]fn designer_photo_provenance_fixture(){let d=json!({"beschikbaar":true,"bron_type":"scout","items":[{"titel":"James Webb Space Telescope","bronstatus":"gelezen","url":"https://science.nasa.gov/webb/"}]});let Some(Job::Create{media_context:Some(ctx),blocks,..})=research_job("James Webb Telescope",&d,"fixture")else{panic!("public captured subject")};assert_eq!(ctx.subject,"James Webb Telescope");assert_eq!(ctx.source_url,"https://science.nasa.gov/webb/");assert_eq!(ctx.recipe_variant,None);assert!(!blocks.iter().any(|b|b["kind"]=="image"));assert!(public_media_context("mijn huisadres",&d,d["items"].as_array().unwrap()).is_none());let mut snippet=d.clone();snippet["items"][0]["bronstatus"]=json!("zoekfragment");assert!(public_media_context("James Webb Telescope",&snippet,snippet["items"].as_array().unwrap()).is_none());assert!(public_media_context("onverwant onderwerp",&d,d["items"].as_array().unwrap()).is_none());}

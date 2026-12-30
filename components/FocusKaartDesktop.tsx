@@ -143,8 +143,15 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
           const side=kader.closest('.gskin2-columns')?.querySelector<HTMLElement>('.gskin2-context-vak');
           if(side){const r=side.getBoundingClientRect();const style=getComputedStyle(side);if(style.visibility!=='hidden'&&style.display!=='none'&&r.right>links&&r.left<rechts&&r.top<onder&&r.bottom>boven)links=Math.min(rechts,Math.max(links,r.right));}
           const grens={left:(links-rect.left)/sx,top:(boven-rect.top)/sy,right:(rechts-rect.left)/sx,bottom:(onder-rect.top)/sy};
-          box.style.maxWidth=Math.max(0,Math.min(320,grens.right-grens.left-16))+'px';
-          positie=kaartPopupPositie({x:(anchor.x-rect.left)/sx,y:(anchor.y-rect.top)/sy},grens,{width:box.offsetWidth,height:box.offsetHeight});
+          const webcam=punt.laag==='webcams'&&(punt.clusterSize??1)===1,vergroot=webcam&&!!box.querySelector('[data-vergroot="true"]');
+          const breed=grens.right-grens.left-16,hoog=grens.bottom-grens.top-16;
+          box.style.maxWidth=Math.max(0,Math.min(vergroot?breed:webcam?640:320,breed))+'px';
+          box.style.maxHeight=webcam?Math.max(0,hoog)+'px':'';
+          const anker={x:(anchor.x-rect.left)/sx,y:(anchor.y-rect.top)/sy};
+          positie=kaartPopupPositie(anker,grens,{width:box.offsetWidth,height:box.offsetHeight});
+          // A large video may not fit in any one quadrant. Keep it within
+          // the visible map frame rather than silently dismissing the camera.
+          if(webcam&&(vergroot||!positie)&&breed>0&&hoog>0&&anker.x>=grens.left&&anker.x<=grens.right&&anker.y>=grens.top&&anker.y<=grens.bottom&&box.offsetWidth<=breed&&box.offsetHeight<=hoog){positie={x:grens.left+(grens.right-grens.left-box.offsetWidth)/2,y:grens.top+(grens.bottom-grens.top-box.offsetHeight)/2};}
         }
         if(positie){box.style.left=positie.x+'px';box.style.top=positie.y+'px';box.style.visibility='visible';eerste=false;}
         else{

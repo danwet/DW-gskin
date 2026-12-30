@@ -111,6 +111,21 @@ async fn sources_with_scout(mode:&str,query:&str,recipe:bool,scout:bool)->Value{
     if result["beschikbaar"]==true||result["monitor_beschikbaar"]==true {if let Ok(mut cache)=CACHE.lock(){cache.retain(|(k,t,_)|k!=&key&&t.elapsed()<Duration::from_secs(300));cache.push((key,Instant::now(),result.clone()));while cache.len()>12{cache.remove(0);}}}
     result
 }
+/// Designer supplies only a short public subject that is independently
+/// bound to the active memo's verified Scout capture. The URL is provenance,
+/// never a request target; Python only accesses fixed public Wikimedia APIs.
+pub(crate) async fn design_media(account:&str,subject:&str,source_url:&str,recipe_variant:Option<&str>)->Option<Value>{
+    let subject=subject.trim();if subject.chars().count()<2||subject.chars().count()>100||subject.split_whitespace().count()>8||!subject.chars().all(|c|c.is_alphabetic()||c.is_ascii_digit()||c==' '||c=='-')||!public_parameters("web",subject,subject)||recipe_variant.is_some_and(|v|!matches!(v,""|"vlees"|"vegetarisch"|"vegan")){return None}
+    let u=reqwest::Url::parse(source_url).ok()?;if source_url.len()>700||u.scheme()!="https"||u.host_str().is_none()||!u.username().is_empty()||u.password().is_some()||u.fragment().is_some()||u.query().is_some(){return None}
+    let epoch=crate::screen_lock::epoch();if !crate::verified_work_owner(account)||!crate::screen_lock::permitted(true,epoch){return None}let _job=crate::office::begin(account,"onderzoek")?;
+    let home=std::env::var_os("HOME").map(std::path::PathBuf::from)?;let mut command=Command::new("/opt/homebrew/bin/python3");
+    command.env_clear().env("HOME",&home).env("PATH","/usr/bin:/bin:/opt/homebrew/bin").env("LANG","en_US.UTF-8").arg("-I").arg("-c").arg(include_str!("public_info.py")).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+    let mut child=command.spawn().ok()?;if let Some(mut stdin)=child.stdin.take(){stdin.write_all(json!({"modus":"memo_media","zoekterm":subject,"source_url":source_url,"variant":recipe_variant}).to_string().as_bytes()).await.ok()?;}
+    let out=tokio::time::timeout(Duration::from_secs(9),child.wait_with_output()).await.ok()?.ok()?;if !out.status.success()||out.stdout.len()>8192||!crate::verified_work_owner(account)||!crate::screen_lock::permitted(true,epoch){return None}
+    let data:Value=serde_json::from_slice(&out.stdout).ok()?;let confirmed=data.as_object().is_some_and(|m|m.len()==8)&&data["fileUrl"].as_str().is_some_and(|u|u.starts_with("https://upload.wikimedia.org/wikipedia/commons/"));
+    crate::office::log_event(account,"onderzoek",if confirmed{"media_source_ok"}else{"media_source_unavailable"},"Openbare memofoto",if confirmed{"Scout vond passende openbare beeldbron met hergebruiklicentie; bron en credit worden gecontroleerd."}else{"Geen exact passende, vrij gelicentieerde foto bevestigd; de memo blijft tekstueel."},false);
+    confirmed.then_some(data)
+}
 // Already collected Filemon data may be reused without a new internet
 // request. Filter the complete recent national snapshot by explicit public
 // road numbers; never infer a commute or claim a partial feed is complete.
