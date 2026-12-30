@@ -372,8 +372,10 @@ static id takePhonicSendUnit(NSMutableArray *queue){
 @property FocusAEC *trainedAEC;
 @property AudioDeviceID trainedInputDevice,trainedOutputDevice;
 @property(nonatomic,strong) NSTimer *idleListenTimer;
-@property NSTimeInterval lastLocalVoiceAt;
-@property unsigned localVoiceRun;
+@property NSTimeInterval lastLocalVoiceAt,lastCaptureAt;
+@property unsigned localVoiceRun,rawVoiceRun;
+@property double rawVoiceFloor;
+@property(nonatomic,strong) NSMapTable<AVAudioPCMBuffer*,NSNumber*> *pendingStarts;
 @property(nonatomic,copy) AudioObjectPropertyListenerBlock routeListener;
 @property(nonatomic,strong) AVAudioEngine *playbackEngine;
 @property(nonatomic,strong) NSMutableArray<AVAudioPCMBuffer*> *pendingBuffers;
@@ -454,6 +456,19 @@ static BOOL localSpeechEvidence(const int16_t *samples,double noiseFloor,unsigne
     *run=voice?MIN(*run+1,8):0;
     return (voice&&*run>=2)||(peak>=.018&&rms>=.0012);
 }
+// Raw capture is only a local idle-safety fallback outside playback, never
+// a provider VAD or interrupt signal. Adapt to stable room noise and require
+// sustained energy above its floor to avoid keeping silence open.
+static BOOL localRawVoice(const int16_t *samples,double *floor,unsigned *run){
+    double sum=0;for(int i=0;i<320;i++){double v=(double)samples[i]/32768.;sum+=v*v;}
+    double rms=sqrt(sum/320.),baseline=fmax(.0007,*floor);
+    BOOL voice=rms>fmax(.0028,baseline*3.0);
+    *run=voice?MIN(*run+1,8):0;
+    // Slowly converge even on persistent energy (e.g. fan or stationary
+    // music), so the raw fallback cannot hold a silent room indefinitely.
+    *floor=voice?baseline*.995+rms*.005:baseline*.965+rms*.035;
+    return voice&&*run>=3;
+}
 static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voiceAt){
     return voiceAt>0?fmax(0,idleListenSeconds-(now-voiceAt)):0;
 }
@@ -465,7 +480,14 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
     self.idleListenTimer=[NSTimer scheduledTimerWithTimeInterval:fmax(.05,delay) repeats:NO block:^(NSTimer*t){
         GskinPhonic*p=weak;if(!p||p.generation!=g||p.idleListenTimer!=t)return;p.idleListenTimer=nil;
         if(!canIdleListen(p.live,p.ready,p.remote&&!p.workLive,p.ending,p.userSpeaking,p.state)||focus_screen_active()||p.screenHandoff)return;
-        NSTimeInterval remaining=localIdleRemaining(NSProcessInfo.processInfo.systemUptime,p.lastLocalVoiceAt);
+        NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
+        // Missing capture is not silence. Give the existing route recovery a
+        // bounded chance; report an audio error rather than a false idle close.
+        if(!p.remote&&(!p.lastCaptureAt||now-p.lastCaptureAt>.45)){
+            if(p.lastCaptureAt&&now-p.lastCaptureAt>2.0){[p stop:YES reason:@"De standaardmicrofoon levert geen audio meer. Controleer het audiopad."];return;}
+            [p armIdleListenTimer:.25];return;
+        }
+        NSTimeInterval remaining=localIdleRemaining(now,p.lastLocalVoiceAt);
         if(remaining>0){[p armIdleListenTimer:remaining];return;}
         p.closeCause=@"idle_timeout";[p stop:YES reason:nil];
     }];
@@ -521,7 +543,7 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
     if(self.engine){@try{[self.engine.inputNode removeTapOnBus:0];}@catch(NSException *e){}}
     if(self.playbackEngine&&self.player){@try{[self.playbackEngine.mainMixerNode removeTapOnBus:0];}@catch(NSException *e){}}
     [self.player stop];[self.engine stop];if(self.playbackEngine!=self.engine)[self.playbackEngine stop];
-    self.engine=nil;self.playbackEngine=nil;self.player=nil;self.micFrames=nil;self.pendingBuffers=nil;self.pendingFrames=0;
+    self.engine=nil;self.playbackEngine=nil;self.player=nil;self.micFrames=nil;self.pendingBuffers=nil;self.pendingStarts=nil;self.pendingFrames=0;
     [self.playbackWatchdog invalidate];self.playbackWatchdog=nil;self.playbackDeadline=0;self.audibleDeadline=0;self.lastAudioChunkAt=0;
     if(self.softwareAEC&&self.keepTrainedAEC){
         focus_aec_free(self.trainedAEC);self.trainedAEC=self.softwareAEC;self.trainedInputDevice=self.inputDevice;self.trainedOutputDevice=self.outputDevice;focus_aec_clear_reference(self.trainedAEC);
@@ -545,6 +567,20 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
     AudioObjectAddPropertyListenerBlock(kAudioObjectSystemObject,&input,dispatch_get_main_queue(),self.routeListener);
     AudioObjectAddPropertyListenerBlock(kAudioObjectSystemObject,&output,dispatch_get_main_queue(),self.routeListener);
 }
+// Rendered time, not the pending completion callback, determines the
+// consumed prefix on a route restart. Never requeue already rendered samples.
+static AVAudioFrameCount playedPrefix(double now,double start,AVAudioFrameCount count){
+    if(!isfinite(now)||!isfinite(start)||start<=0||now<=start)return 0;
+    return (AVAudioFrameCount)fmin((double)count,floor((now-start)*24000.));
+}
+static AVAudioPCMBuffer *unplayedSuffix(AVAudioPCMBuffer *b,AVAudioFrameCount consumed){
+    if(!b||consumed>=b.frameLength)return nil;
+    if(!consumed)return b;
+    AVAudioFrameCount n=b.frameLength-consumed;
+    AVAudioPCMBuffer *suffix=[[AVAudioPCMBuffer alloc]initWithPCMFormat:b.format frameCapacity:n];
+    if(!suffix||!suffix.floatChannelData||!b.floatChannelData)return nil;
+    suffix.frameLength=n;memcpy(suffix.floatChannelData[0],b.floatChannelData[0]+consumed,n*sizeof(float));return suffix;
+}
 - (void)refreshAudioRoute {
     if(self.remote)return;
     AudioDeviceID currentInput=defaultAudioDevice(kAudioHardwarePropertyDefaultInputDevice),currentOutput=defaultAudioDevice(kAudioHardwarePropertyDefaultOutputDevice);
@@ -559,12 +595,19 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
         if(self.offerQuestion&&!self.offerSent){[self stop:YES reason:@"Audioapparaat tijdens toestemmingsvraag gewijzigd."];return;}
         // Keep only bounded, unplayed audio buffers. Old playback callbacks
         // are invalidated; the conversation socket and budget stay intact.
-        NSArray<AVAudioPCMBuffer*> *remaining=[self.pendingBuffers copy]?:@[];BOOL ended=self.speechEnded;
+        NSMutableArray<AVAudioPCMBuffer*> *remaining=[NSMutableArray new];BOOL ended=self.speechEnded;
+        double now=NSProcessInfo.processInfo.systemUptime;
+        for(AVAudioPCMBuffer *b in self.pendingBuffers){NSNumber *start=[self.pendingStarts objectForKey:b];
+            // Every scheduled PCM has a start; if unexpectedly absent, do not
+            // replay a potentially already rendered buffer from scratch.
+            if(!start)continue;
+            AVAudioPCMBuffer *suffix=unplayedSuffix(b,playedPrefix(now,start.doubleValue,b.frameLength));if(suffix)[remaining addObject:suffix];
+        }
         [self stopAudio];
         if(![self startAudio]){[self stop:YES reason:@"De nieuwe standaardmicrofoon of luidspreker kon niet starten."];return;}
         self.speechEnded=ended;
         for(AVAudioPCMBuffer *b in remaining){double peak=0;for(AVAudioFrameCount i=0;i<b.frameLength;i++)peak=fmax(peak,fabs(b.floatChannelData[0][i]));[self schedulePCM:b audible:audiblePCM(peak)];}
-        if(!remaining.count&&ended&&!self.ending)[self setPhase:@"listening" message:nil];
+        if(!remaining.count&&!self.ending&&(ended||[self.state isEqual:@"speaking"]))[self setPhase:self.awaitingReply?@"thinking":@"listening" message:nil];
         if(!remaining.count&&self.ending)[self stop:YES reason:nil];
     }else if(self.dictating&&inputChanged){[self finishDictation:@"Je standaardmicrofoon is gewijzigd. Spreek verder wanneer je opnieuw begint."];}
     else if(self.armed&&!self.connecting&&inputChanged){[self beginWake];}
@@ -792,7 +835,7 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
     lastDefaultOutput=audioDeviceName(defaultAudioDevice(kAudioHardwarePropertyDefaultOutputDevice));lastLocalOutput=nil;
     self.inputDevice=defaultAudioDevice(kAudioHardwarePropertyDefaultInputDevice);self.outputDevice=defaultAudioDevice(kAudioHardwarePropertyDefaultOutputDevice);
     lastLocalInput=nil;
-    self.engine=[AVAudioEngine new]; self.player=[AVAudioPlayerNode new];self.pendingBuffers=[NSMutableArray new];
+    self.engine=[AVAudioEngine new]; self.player=[AVAudioPlayerNode new];self.pendingBuffers=[NSMutableArray new];self.pendingStarts=[NSMapTable strongToStrongObjectsMapTable];
     AVAudioInputNode *input=self.engine.inputNode;
     // VPIO uses a coupled capture/playback unit. For independent USB, HDMI,
     // Bluetooth or AirPlay endpoints use separate HAL engines so the output
@@ -843,7 +886,7 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
             double time=audioHostSeconds(t);
             onMain(^{atomic_fetch_sub(&bufferedInput,1);GskinPhonic *p=weak;
                 if(data&&p&&gen==p.generation&&ag==p.audioGeneration&&(p.live||p.calibrating)&&!p.ending&&!p.screenHandoff) {
-                    atomic_fetch_add(&localCaptureFrames,data.length/2);
+                    atomic_fetch_add(&localCaptureFrames,data.length/2);p.lastCaptureAt=NSProcessInfo.processInfo.systemUptime;
                     if(!p.ready&&!p.calibrating)return;
                     // The official STS contract rejects >40ms frames. Send
                     // exactly 20ms (320 x Int16 samples) even if Core Audio's
@@ -856,7 +899,7 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
                     else if(fabs(time-(p.micFrameTime+(double)p.micFrames.length/32000.0))>.12){[p.micFrames setLength:0];p.micFrameTime=time;}
                     [p.micFrames appendData:data];
                     while(p.micFrames.length>=640 && (p.live||p.calibrating)){
-                        NSData *frame=[p.micFrames subdataWithRange:NSMakeRange(0,640)];
+                        NSData *frame=[p.micFrames subdataWithRange:NSMakeRange(0,640)];NSData *rawFrame=frame;
                         [p.micFrames replaceBytesInRange:NSMakeRange(0,640) withBytes:NULL length:0];
                         if(p.softwareAEC){int16_t cleaned[320];focus_aec_process(p.softwareAEC,frame.bytes,p.micFrameTime,cleaned);atomic_store(&lastEchoDelayMs,focus_aec_delay_ms(p.softwareAEC));atomic_store(&lastEchoOnlyFrames,focus_aec_echo_only_frames(p.softwareAEC));double gain=focus_aec_live_gain(p.softwareAEC);atomic_store(&lastLiveGain,gain);peakMax(&lastMaxGain,gain);atomic_store(&lastStreamLocked,focus_aec_stream_locked(p.softwareAEC));double pk=0;for(int i=0;i<320;i++)pk=fmax(pk,fabs((double)cleaned[i])/32768.0);peakMax(&lastCleanPeak,pk);atomic_fetch_add(&lastAECFrames,320);
                             // Process continuously, including the acoustic tail.
@@ -865,14 +908,17 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
                         p.micFrameTime+=.02;
                         if(!p.calibrating){
                             int16_t gated[320];memcpy(gated,frame.bytes,sizeof gated);
+                            // The idle safety veto precedes denoise and the noise
+                            // gate: they can erase low-volume real speech. Keep
+                            // the duplex AEC and outgoing samples unchanged.
+                            BOOL playing=[p.state isEqual:@"speaking"]||p.audibleDeadline>0;
+                            if(!playing||p.userSpeaking){
+                                unsigned run=p.localVoiceRun;BOOL cleanVoice=localSpeechEvidence(gated,p.captureGate.floor,&run);p.localVoiceRun=run;
+                                BOOL rawVoice=NO;
+                                if(!playing){unsigned rawRun=p.rawVoiceRun;double floor=p.rawVoiceFloor;rawVoice=localRawVoice(rawFrame.bytes,&floor,&rawRun);p.rawVoiceFloor=floor;p.rawVoiceRun=rawRun;}else p.rawVoiceRun=0;
+                                if(cleanVoice||rawVoice)p.lastLocalVoiceAt=NSProcessInfo.processInfo.systemUptime;
+                            }else{p.localVoiceRun=0;p.rawVoiceRun=0;}
                             if(p.captureNoiseProcessor&&!focus_webrtc_denoise(p.captureNoiseProcessor,gated))atomic_store(&lastDenoiseActive,0);
-                            // Use the cleaned local capture before the existing
-                            // noise gate; never count Sam's own output as speech.
-                            if(![p.state isEqual:@"speaking"]||p.userSpeaking){
-                                unsigned run=p.localVoiceRun;
-                                if(localSpeechEvidence(gated,p.captureGate.floor,&run))p.lastLocalVoiceAt=NSProcessInfo.processInfo.systemUptime;
-                                p.localVoiceRun=run;
-                            }else p.localVoiceRun=0;
 
                             FocusNoiseGate gate=p.captureGate;double gain=focus_noise_gate_process(&gate,gated,p.userSpeaking);p.captureGate=gate;
                             atomic_store(&lastNoiseGateGain,gain);atomic_store(&lastNoiseFloorDb,20*log10(fmax(gate.floor,1e-8)));
@@ -1005,6 +1051,7 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
             for(AVAudioFrameCount i=0;i<fade;i++)buffer.floatChannelData[0][i]*=(float)i/MAX(1,fade);
         }
     }
+    [self.pendingStarts setObject:@(MAX(now,self.playbackDeadline)) forKey:buffer];
     self.playbackDeadline=extendPlayback(now,self.playbackDeadline,(double)n/24000.0);
     self.audibleDeadline=updateAudibleDeadline(self.audibleDeadline,self.playbackDeadline,audible);
     if(audible)self.lastAudioChunkAt=now;
@@ -1015,7 +1062,7 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
     NSUInteger g=self.generation,pg=self.playGeneration;__weak GskinPhonic *weak=self;
     [self.player scheduleBuffer:buffer completionCallbackType:AVAudioPlayerNodeCompletionDataPlayedBack completionHandler:^(AVAudioPlayerNodeCompletionCallbackType type){
         onMain(^{GskinPhonic *p=weak;if(!p||p.generation!=g||p.playGeneration!=pg||![p.pendingBuffers containsObject:buffer])return;
-            [p.pendingBuffers removeObjectIdenticalTo:buffer];p.pendingFrames=MAX(0,p.pendingFrames-n);
+            [p.pendingBuffers removeObjectIdenticalTo:buffer];[p.pendingStarts removeObjectForKey:buffer];p.pendingFrames=MAX(0,p.pendingFrames-n);
             if(trackOffer&&p.offerPending){p.offerPending--;p.offerRendered=YES;[p confirmOfferPlayback];}
             if(!p.pendingFrames){if(p.ending){[p stop:YES reason:nil];}else [p checkPlaybackDrain];}
         });
@@ -1039,7 +1086,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
         if(!self.ending&&[self.state isEqual:@"speaking"])[self setPhase:self.awaitingReply?@"thinking":@"listening" message:nil];
     }
     if(self.playbackDeadline>0&&now>=self.playbackDeadline+latency+.25){
-        [self.pendingBuffers removeAllObjects];self.pendingFrames=0;
+        [self.pendingBuffers removeAllObjects];[self.pendingStarts removeAllObjects];self.pendingFrames=0;
         self.playbackDeadline=0;
         if(self.ending){[self stop:YES reason:nil];return;}
     }
@@ -1048,7 +1095,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
 - (void)interrupt {
     if(self.offerQuestion&&!self.offerSent)self.offerInterrupted=YES;
     if(self.remote){[self emitWorkEvent:@{@"type":@"remote_interrupt"}];return;}
-    self.playGeneration++;self.idlePrefix=nil;self.idlePrefixTime=0;if(self.outputNoiseProcessor)focus_webrtc_output_discard(self.outputNoiseProcessor);[self.player stop];[self.pendingBuffers removeAllObjects];self.pendingFrames=0;self.playbackDeadline=0;self.audibleDeadline=0;self.lastAudioChunkAt=0;[self.playbackWatchdog invalidate];self.playbackWatchdog=nil;[self.player play];
+    self.playGeneration++;self.idlePrefix=nil;self.idlePrefixTime=0;if(self.outputNoiseProcessor)focus_webrtc_output_discard(self.outputNoiseProcessor);[self.player stop];[self.pendingBuffers removeAllObjects];[self.pendingStarts removeAllObjects];self.pendingFrames=0;self.playbackDeadline=0;self.audibleDeadline=0;self.lastAudioChunkAt=0;[self.playbackWatchdog invalidate];self.playbackWatchdog=nil;[self.player play];
     atomic_store(&meterRMS,-160);atomic_store(&meterPeak,-160);
 }
 - (void)receive {
@@ -1326,7 +1373,7 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
     // seconds on normal exit. Crash cannot exceed the configured budget.
     self.budgetKey=dayKey(account,NSDate.date);self.usedBefore=MAX(0,[NSUserDefaults.standardUserDefaults integerForKey:self.budgetKey]);self.reserved=maxSeconds;
     [NSUserDefaults.standardUserDefaults setInteger:self.usedBefore+maxSeconds forKey:self.budgetKey];
-    self.started=NSDate.date;self.billingOpened=0;self.billingDiscount=0;self.billingSilenceSince=0;self.live=YES;self.ready=NO;self.ending=NO;self.speechEnded=NO;self.userSpeaking=NO;self.awaitingReply=NO;self.lastLocalVoiceAt=0;self.localVoiceRun=0;
+    self.started=NSDate.date;self.billingOpened=0;self.billingDiscount=0;self.billingSilenceSince=0;self.live=YES;self.ready=NO;self.ending=NO;self.speechEnded=NO;self.userSpeaking=NO;self.awaitingReply=NO;self.lastLocalVoiceAt=0;self.lastCaptureAt=0;self.localVoiceRun=0;self.rawVoiceRun=0;self.rawVoiceFloor=.0007;
     self.pendingTools=[NSMutableSet new];[self.sender close];self.sender=nil;self.toolCount=0;
     atomic_store(&lastSendQueuePeak,0);atomic_store(&lastSendCompletionMs,0);atomic_store(&lastSendPackets,0);atomic_store(&lastSendBatchPackets,0);atomic_store(&lastSendQueueOverflows,0);
     [self setPhase:@"connecting" message:nil];
@@ -1664,6 +1711,14 @@ int gskin_phonic_verify(void){
     if(fabs(localIdleRemaining(20,19)-7)>.001||localIdleRemaining(28,20)!=0||localIdleRemaining(10,0)!=0)return 15;
     for(int i=0;i<320;i++)voiceFrame[i]=12;
     if(localSpeechEvidence(voiceFrame,.0007,&voiceRun)||voiceRun!=0)return 16;
+    double rawFloor=.0007;unsigned rawRun=0;for(int i=0;i<320;i++)voiceFrame[i]=0;
+    if(localRawVoice(voiceFrame,&rawFloor,&rawRun))return 58;
+    for(int i=0;i<320;i++)voiceFrame[i]=(int16_t)(160*sin(i*.045));
+    if(localRawVoice(voiceFrame,&rawFloor,&rawRun)||localRawVoice(voiceFrame,&rawFloor,&rawRun)||!localRawVoice(voiceFrame,&rawFloor,&rawRun))return 59;
+    if(playedPrefix(1.,1.,480)!=0||playedPrefix(1.0125,1.,480)<299||playedPrefix(1.03,1.,480)!=480)return 60;
+    AVAudioFormat *fmt=[[AVAudioFormat alloc]initStandardFormatWithSampleRate:24000 channels:1];AVAudioPCMBuffer *test=[[AVAudioPCMBuffer alloc]initWithPCMFormat:fmt frameCapacity:480];test.frameLength=480;
+    for(int i=0;i<480;i++)test.floatChannelData[0][i]=(float)i/480.;AVAudioPCMBuffer *suffix=unplayedSuffix(test,300);
+    if(!suffix||suffix.frameLength!=180||fabs(suffix.floatChannelData[0][0]-test.floatChannelData[0][300])>.0001||unplayedSuffix(test,480)!=nil)return 61;
     if(idleListenSeconds!=8||!canIdleListen(YES,YES,NO,NO,NO,@"listening")||canIdleListen(YES,YES,NO,NO,YES,@"listening")||canIdleListen(YES,YES,NO,NO,NO,@"thinking")||canIdleListen(YES,YES,NO,NO,NO,@"speaking")||canIdleListen(NO,YES,NO,NO,NO,@"listening"))return 7;
     if(!focus_aec_verify())return 8;
     if(!focus_noise_gate_verify())return 11;
