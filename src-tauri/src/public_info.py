@@ -773,8 +773,37 @@ def traffic(query):
     selected.sort(key=lambda r:((r["vertraging_min"] or 0),(r["lengte_km"] or 0)),reverse=True)
     return {"beschikbaar":True,"bron":"NDW Actueel beeld (situatieberichten, ongevalideerd); met officiële VILD-locatietabel","url":NDW,"publicatie_lokaal":local(stamp),"meldingen_nederland":len(rows),"matchende_meldingen":len(selected),"wegfilter":sorted(wanted),"onbekende_weglocaties":unmapped, "items":selected[:8],"monitor_items":selected[:160],"monitor_volledig":len(selected)<=160,"opgehaald":now().isoformat(),"publicatie_utc":stamp.isoformat(),"publicatie_epoch":int(stamp.timestamp()),"opgehaald_epoch":int(now().timestamp()),"beperking":"Dit zijn gemelde files, niet gegarandeerd alle vertragingen; geen berekende reistijd of volledige route. Plaatsnamen zonder wegfilter zijn niet route-gefilterd."}
 
+def scout_connectivity_probe(client_class=None,registry=None,cooldown=provider_backoff):
+    """One benign conventional provider call, only if authorized keyed search
+    is unavailable. Never run a recurring test or retry an actual failure."""
+    try:
+        if client_class is None or registry is None:
+            from ddgs import DDGS
+            from ddgs.engines import ENGINES
+            client_class=DDGS;registry=ENGINES
+    except ImportError:return scout_failure(["zoekbibliotheek_ontbreekt"])
+    engines=enabled_search_engines(registry,"text")
+    if not engines:return scout_failure(["zoekdienst_geen_ingeschakelde"])
+    for name,provider in engines:
+        if cooldown(provider):continue
+        try:
+            with client_class(timeout=5) as client:raw=client.text("KNMI Koninklijk Nederlands Meteorologisch Instituut",region="nl-nl",max_results=5,backend=name)
+            if not isinstance(raw,list):return scout_failure(["zoekdienst_onbereikbaar"])
+            rows=[]
+            for row in raw[:5]:
+                if not isinstance(row,dict):continue
+                url=row.get("url") or row.get("href");title=text(row.get("title"),140)
+                if not isinstance(url,str) or not title:continue
+                u=urllib.parse.urlsplit(url)
+                if u.scheme=="https" and u.hostname in ("www.knmi.nl","knmi.nl") and not u.username and not u.password and not u.port and not u.query and not u.fragment:rows.append({"title":title,"url":url})
+            return {"beschikbaar":True,"provider":name,"results":rows}
+        except Exception as exc:
+            code,wait=search_error(exc);cooldown(provider,wait);return scout_failure([code])
+    return scout_failure(["zoekdienst_wachttijd"])
+
 def main(d):
     mode=d.get("modus");q=d.get("zoekterm","")
+    if mode=="scout_probe":return scout_connectivity_probe()
     if mode=="memo_media":return public_memo_photo(q,d.get("source_url",""),d.get("variant"),time.monotonic()+7.0) or {}
     if mode=="deep_web":
         def progress(phase,batches,candidates,inspected):print(json.dumps({"progress":{"phase":phase,"batches":batches,"candidates":candidates,"inspected":inspected}},separators=(",",":")),flush=True)
