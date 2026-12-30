@@ -26,14 +26,22 @@ static NSString *landCode(NSString *s) {
     if([@[@"belgië",@"belgie",@"belgium",@"be"] containsObject:n])return @"BE";
     return nil;
 }
+// Dutch natural address notation, e.g. "Examplelaan 100 in Voorbeeldstad".
+// Normalize only an explicit house-number/locality separator, so the exact
+// street/number/postcode/city checks below apply equally to both forms.
+static NSString *routeAdresVorm(NSString *adres) {
+    NSString *s=schoonAdres(adres);
+    NSRegularExpression *re=[NSRegularExpression regularExpressionWithPattern:@"^(.+?\\s+[0-9][\\p{L}0-9/-]*(?:\\s+[\\p{L}])?)\\s*,?\\s+in\\s+(.+)$" options:NSRegularExpressionCaseInsensitive error:NULL];
+    return [re stringByReplacingMatchesInString:s options:0 range:NSMakeRange(0,s.length) withTemplate:@"$1, $2"];
+}
 // Match the entered components, not substrings of the entire address. If an
 // explicit postcode is present it must match, even if the locality matches.
 // A different municipal locality is acceptable only on an exact postcode.
 static BOOL controleerAdresDelen(NSString *adres,NSString *straat,NSString *nummer,NSString *plaats,NSString *postcode,NSString *land) {
     if(!adres.length||!straat.length||!nummer.length)return NO;
-    NSArray<NSString*> *delen=[adres componentsSeparatedByString:@","];if(delen.count<2)return NO;
+    NSArray<NSString*> *delen=[routeAdresVorm(adres) componentsSeparatedByString:@","];if(delen.count<2)return NO;
     NSString *eerste=schoonAdres(delen.firstObject);
-    NSRange n=[eerste rangeOfString:@"\\s+[0-9][\\p{L}0-9/-]*$" options:NSRegularExpressionSearch];
+    NSRange n=[eerste rangeOfString:@"\\s+[0-9][\\p{L}0-9/-]*(?:\\s+[\\p{L}])?$" options:NSRegularExpressionSearch];
     if(n.location==NSNotFound||n.location==0)return NO;
     NSString *gevraagdeStraat=schoonAdres([eerste substringToIndex:n.location]);
     NSString *gevraagdNummer=schoonAdres([eerste substringFromIndex:n.location]);
@@ -121,7 +129,7 @@ static int focus_route_request(double lat,double lon,const char *adres,double ar
             NSDictionary *cached=bestemmingen[location];
             if(cached) { calculate(CLLocationCoordinate2DMake([cached[@"lat"] doubleValue],[cached[@"lon"] doubleValue]));return; }
             geocoder=[CLGeocoder new];
-            [geocoder geocodeAddressString:location completionHandler:^(NSArray<CLPlacemark *> *placemarks,NSError *error) {
+            [geocoder geocodeAddressString:routeAdresVorm(location) completionHandler:^(NSArray<CLPlacemark *> *placemarks,NSError *error) {
                 if(afgelopen)return;
                 if(generatie!=routeGeneration){finish(-6,(FocusRouteEta){0,0});return;}
                 // Multiple geocoder candidates are harmless if, and only if,

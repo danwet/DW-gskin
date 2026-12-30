@@ -323,6 +323,12 @@ async fn werkroute_begrensd(account:&str,start:Option<(f64,f64)>,ingesteld:Optio
         assert!(!m("Voorbeeldlaan 12/2, Voorbeeldstad","Voorbeeldlaan","122","Voorbeeldstad","1234AB","NL"));
         assert!(!m("Voorbeeldlaan 100, Voorbeeldstad, Nederland","Voorbeeldlaan","100","Voorbeeldstad","1234AB","BE"));
         assert!(m("Voorbeeldlaan 100, Voorbeeldstad","Voorbeeldlaan","100","Voorbeeldstad","","NL"));
+        assert!(m("Voorbeeldlaan 1000 in Voorbeeldstad","Voorbeeldlaan","1000","Voorbeeldstad","1234AB","NL"));
+        assert!(m("Voorbeeldlaan 1000, in Voorbeeldstad","Voorbeeldlaan","1000","Voorbeeldstad","1234AB","NL"));
+        assert!(m("Voorbeeldlaan 1000 A in Voorbeeldstad","Voorbeeldlaan","1000A","Voorbeeldstad","1234AB","NL"));
+        assert!(m("Voorbeeldlaan 1000 in 1234 AB Voorbeeldstad","Voorbeeldlaan","1000","Voorbeeldstad","1234AB","NL"));
+        assert!(!m("Voorbeeldlaan 1000 in Voorbeeldstad","Voorbeeldlaan","1000","Andereplaats","1234AB","NL"));
+        assert!(!m("Voorbeeldlaan 1000 in Voorbeeldstad","Voorbeeldlaan","100","Voorbeeldstad","1234AB","NL"));
         assert!(!m("Voorbeeldlaan 100, Voorbeeldstadje","Voorbeeldlaan","100","Voorbeeldstad","","NL"));
         for c in -7..=0{assert!(!route_fout(c).is_empty());}
     }

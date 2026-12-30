@@ -317,7 +317,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
         // The Vite Mac build copies Cesium's runtime assets to this fixed local path.
         (globalThis as typeof globalThis&{CESIUM_BASE_URL?:string}).CESIUM_BASE_URL='/cesium/';
         const mod=await import('@/lib/gev/focus-viewer');if(disposed||!canvas.current||!credit.current)return;
-        module.current=mod;const v=await mod.maakFocusViewer(canvas.current,credit.current);if(disposed){v.destroy();return;}
+        module.current=mod;const v=await mod.maakFocusViewer(canvas.current,credit.current,platform);if(disposed){v.destroy();return;}
         viewer.current=v;if(kaderRef.current)v.kader(kaderRef.current);v.viewer.scene.renderError.addEventListener((_scene,err)=>{console.error("Focus-kaart renderfout",err instanceof Error?err.message:String(err));if(!disposed){setFout(true);setKlaar(false);onGereed(false);onActief(false);v.zicht(false);}});
         const actual=await v.laag(opgeslagen.basis);if(disposed)return;
         if(actual)setLaag(actual);setKlaar(true);onGereed(true);v.zicht(zichtbaar.current&&!vergrendeld.current&&document.visibilityState==='visible');

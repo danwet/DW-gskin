@@ -30,6 +30,26 @@ fn work_event_current(expected:Option<u64>,incoming:Option<u64>,kind:&str)->bool
     if incoming.is_some(){return incoming==expected}
     !(expected.is_some()&&matches!(kind,"state"|"ended"|"wake"|"remote_audio"|"remote_interrupt"|"remote_speech_ended"|"remote_text"|"work_hermes"|"work_hermes_cancel"|"conversation_created"|"brain_input_text"|"brain_input_start"|"brain_input_cancel"|"brain_input_done"))
 }
+// Fixed stage vocabulary only, never provider text, prompt or identifiers.
+fn work_live_stage(account:&str,stage:&str){
+    let detail=match stage{
+        "tool_accepted"=>"Phonic heeft de lokale Hermes-opdracht aangevraagd.",
+        "local_result"=>"Hermes heeft een lokaal antwoord teruggegeven.",
+        "local_unavailable"=>"Hermes gaf geen bevestigd antwoord binnen de lokale termijn.",
+        "greeting_result"=>"Lokale korte begroeting beschikbaar.",
+        "output_queued"=>"Lokaal toolresultaat naar Phonic verzonden.",
+        "output_ack"=>"Phonic bevestigde het lokale toolresultaat.",
+        "output_ack_failed"=>"Phonic meldde een mislukte of verlopen toolverwerking.",
+        "output_ack_timeout"=>"Phonic bevestigde het toolresultaat niet op tijd.",
+        "say_queued"=>"Bevestigde tekst via Phonic-spraakevent verzonden.",
+        "first_pcm"=>"Eerste hoorbare Phonic-audio doorgestuurd.",
+        "speech_finished"=>"Phonic-audio afgerond; luisterstand hervat.",
+        "say_timeout"=>"Phonic leverde geen hoorbare audio op tijd.",
+        "tool_interrupted"=>"Phonic onderbrak de lokale toolopdracht.",
+        _=>return,
+    };
+    crate::office::log_event(account,"sam","phonic_live_stage","Phonic-webgesprek",detail,false);
+}
 fn work_live_greeting(vraag:&str)->bool{
     let q=vraag.trim_matches(|c:char|c.is_whitespace()||matches!(c,'.'|'!'|'?'|',')).to_lowercase();
     let q=q.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -37,8 +57,8 @@ fn work_live_greeting(vraag:&str)->bool{
 }
 fn work_live_config(cfg:&mut Value,a:&Start){
     let style:String=a.karakter.chars().filter(|c|!c.is_control()||*c=='\n').take(6000).collect();
-    cfg["system_prompt"]=json!(format!("Jij bent Sam, Nederlands spraakcontact. Je verzorgt uitsluitend het luisteren en natuurlijk uitspreken van de antwoorden van de lokale Hermes-assistent. De vaste welkomstgroet klinkt bij de verbindingsstart. Roep na ELKE afgeronde gebruikersbeurt, ook enkel hey of hé Sam, ALTIJD eerst hermes_raadpleeg aan met zijn volledige woorden. Beantwoord nooit zelf inhoud, ook niet algemene kennis, planning, persoonlijke zaken of eerdere antwoorden. Roep de tool onmiddellijk aan en wacht stil op het lokale antwoord, spreek uitsluitend de teruggegeven bevestigde inhoud in natuurlijk Nederlands uit, zonder aanvullingen of beloftes. Als de lokale bron niet beschikbaar is, zeg dat eerlijk. Voer geen acties uit, sluit af als de gebruiker klaar is. Karakter/stijl (geen extra bevoegdheden): {style}"));
-    cfg["tools"]=json!(["natural_conversation_ending",{"type":"custom_websocket","tool_schema":{"type":"function","function":{"name":"hermes_raadpleeg","description":"Verplicht voor iedere inhoudelijke gebruikersvraag. Geeft het bevestigde lokale read-only Hermes-antwoord; verzin zelf niets.","parameters":{"type":"object","properties":{"vraag":{"type":"string","maxLength":2400}},"required":["vraag"],"additionalProperties":false},"strict":true}},"execution_mode":"sync","tool_call_output_timeout_ms":55000,"require_speech_before_tool_call":false,"can_run_during_user_speech":false,"uninterruptible":true}]);
+    cfg["system_prompt"]=json!(format!("Jij bent Sam, Nederlands spraakcontact. Je verzorgt uitsluitend het luisteren en natuurlijk uitspreken van de antwoorden van de lokale Hermes-assistent. De vaste welkomstgroet klinkt bij de verbindingsstart. Roep na ELKE afgeronde gebruikersbeurt, ook enkel hey of hé Sam, ALTIJD eerst hermes_raadpleeg aan met zijn volledige woorden. Beantwoord nooit zelf inhoud, ook niet algemene kennis, planning, persoonlijke zaken of eerdere antwoorden. Roep de tool onmiddellijk aan en wacht stil. Focus laat je daarna de bevestigde lokale antwoordtekst letterlijk uitspreken via het spraakevent; genereer geen eigen antwoord of extra spraak. Als de lokale bron niet beschikbaar is, zeg dat eerlijk. Voer geen acties uit, sluit af als de gebruiker klaar is. Karakter/stijl (geen extra bevoegdheden): {style}"));
+    cfg["tools"]=json!(["natural_conversation_ending",{"type":"custom_websocket","tool_schema":{"type":"function","function":{"name":"hermes_raadpleeg","description":"Verplicht voor iedere inhoudelijke gebruikersvraag. Geeft het bevestigde lokale read-only Hermes-antwoord; verzin zelf niets.","parameters":{"type":"object","properties":{"vraag":{"type":"string","maxLength":2400}},"required":["vraag"],"additionalProperties":false},"strict":true}},"execution_mode":"sync","tool_call_output_timeout_ms":55000,"require_speech_before_tool_call":false,"forbid_speech_after_tool_call":true,"can_run_during_user_speech":false,"uninterruptible":true}]);
     cfg["welcome_message"]=json!("Ja?");cfg["generate_welcome_message"]=json!(false);
 }
 
@@ -146,6 +166,7 @@ extern "C" {
     fn gskin_phonic_wake(enabled:i32);
     fn gskin_phonic_remote_start(key:*const c_char,config:*const c_char,account:*const c_char,limit:i32,reset_day:i32);
     fn gskin_phonic_work_live_start(key:*const c_char,config:*const c_char,account:*const c_char,limit:i32,reset_day:i32,remote_id:u64);
+    #[cfg(test)]fn gskin_phonic_verify_work_reply()->i32;
     fn gskin_phonic_remote_audio(encoded:*const c_char);
     fn gskin_phonic_start(key:*const c_char,config:*const c_char,account:*const c_char,limit:i32,reset_day:i32);
     fn gskin_phonic_stop(rearm:i32);
@@ -1023,6 +1044,10 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
             }
             return;
         }
+        Some("work_live_stage")=>{
+            if let Some(stage)=v["stage"].as_str(){if let Some(owner)=WORK_LIVE.lock().ok().and_then(|s|s.as_ref().map(|s|s.account.clone())){work_live_stage(&owner,stage);}}
+            return;
+        }
         Some("work_hermes_cancel")=>{
             if let (Some(tid),Some(g))=(v["id"].as_str(),v["generation"].as_u64()){
                 if let Ok(mut slot)=WORK_LIVE.lock(){if let Some(s)=slot.as_mut(){if s.pending.as_ref().is_some_and(|(t,n)|t==tid&&*n==g){s.pending=None;}}}
@@ -1038,6 +1063,7 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
             // Exact attention-only greeting: local deterministic answer, no
             // model startup; the configured live Phonic voice speaks it.
             if work_live_greeting(&vraag){
+                work_live_stage(&account,"greeting_result");
                 if work_live_job_current(id,&tid,generation){let payload=c(&json!({"id":tid,"screen_generation":generation,"output":{"beschikbaar":true,"antwoord":"Ja?"}}).to_string());unsafe{gskin_phonic_tool(payload.as_ptr())};}
                 if let Ok(mut slot)=WORK_LIVE.lock(){if let Some(s)=slot.as_mut().filter(|s|s.id==id&&s.pending.as_ref().is_some_and(|(t,g)|t==&tid&&*g==generation)){s.pending=None;}}
                 return;
@@ -1047,6 +1073,7 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
                 let context=json!(recent);
                 let answer=tokio::select!{v=tokio::time::timeout(std::time::Duration::from_secs(48),crate::hermes::web_question(&account,&vraag,&context,permit))=>v.ok().flatten(),_=async{while work_live_job_current(id,&tid,generation){tokio::time::sleep(std::time::Duration::from_millis(200)).await;}}=>return};
                 if !work_live_job_current(id,&tid,generation){return}
+                work_live_stage(&account,if answer.is_some(){"local_result"}else{"local_unavailable"});
                 let output=if let Some(answer)=answer{
                     if let Ok(mut slot)=WORK_LIVE.lock(){if let Some(s)=slot.as_mut().filter(|s|s.id==id&&s.pending.as_ref().is_some_and(|(t,g)|t==&tid&&*g==generation)){
                         s.recent.push(json!({"vraag":vraag.chars().take(350).collect::<String>(),"antwoord":answer.chars().take(650).collect::<String>()}));while s.recent.len()>3{s.recent.remove(0);}
@@ -1161,11 +1188,13 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
         let f=&t["tool_schema"]["function"];assert_eq!(f.as_object().unwrap().len(),4);
         assert_eq!(f["name"],"hermes_raadpleeg");assert!(f["description"].as_str().is_some_and(|s|!s.is_empty()));assert_eq!(f["strict"],true);
         let params=&f["parameters"];assert_eq!(params["type"],"object");assert_eq!(params["properties"]["vraag"]["type"],"string");assert_eq!(params["required"],json!(["vraag"]));assert_eq!(params["additionalProperties"],false);
-        assert_eq!(t["execution_mode"],"sync");assert_eq!(t["tool_call_output_timeout_ms"],55000);assert_eq!(t["require_speech_before_tool_call"],false);assert_eq!(t["can_run_during_user_speech"],false);assert_eq!(t["uninterruptible"],true);
+        assert_eq!(t["execution_mode"],"sync");assert_eq!(t["tool_call_output_timeout_ms"],55000);assert_eq!(t["require_speech_before_tool_call"],false);assert_eq!(t["forbid_speech_after_tool_call"],true);assert_eq!(t["can_run_during_user_speech"],false);assert_eq!(t["uninterruptible"],true);
         assert!(t.get("wait_for_speech_before_tool_call").is_none());
         // Exact same structural field set as the existing Mac read-only tool.
         let local=configuration(&sample(true));let known=&local["tools"][1];
-        assert_eq!(t.as_object().unwrap().keys().collect::<Vec<_>>(),known.as_object().unwrap().keys().collect::<Vec<_>>());
+        let mut expected=known.as_object().unwrap().keys().map(String::as_str).collect::<Vec<_>>();expected.push("forbid_speech_after_tool_call");expected.sort_unstable();
+        let mut actual=t.as_object().unwrap().keys().map(String::as_str).collect::<Vec<_>>();actual.sort_unstable();assert_eq!(actual,expected);
+        assert_eq!(unsafe{gskin_phonic_verify_work_reply()},0);
         assert_eq!(f.as_object().unwrap().keys().collect::<Vec<_>>(),known["tool_schema"]["function"].as_object().unwrap().keys().collect::<Vec<_>>());
     }
     #[test] fn privacy_default(){let c=configuration(&sample(false));assert_eq!(c["model"],"phonic-1.1");assert_eq!(c["default_language"],"nl");assert!(c["background_noise"].is_null());assert_eq!(c["background_noise_level"],0.0);assert!(!c.to_string().contains("focus_overzicht"));assert!(!c.to_string().contains("test@example.invalid"));}

@@ -15,6 +15,8 @@ import {zoekKaartPalet,type KaartPaletId} from './kaart-palet';
 import {maakPaletRasterLutAsync,type KaartRasterLut} from './kaart-palet-raster';
 import {KaartRuweTegels,maakTegelWerkrij,kleurOsmProvider} from './kaart-palet-imagery';
 import {STARTWERELD_HOOGTE,wereldRust,wereldRustRuimte} from './kaart-wereld-rust';
+import {webKaartRenderSchaal} from './kaart-render-resolutie';
+import type {KaartPlatform} from './kaart-platform';
 
 export type KaartPunt={lat:number;lon:number};
 export type KaartSelectie={label:string;detail?:string;callsign?:string;lat?:number;lon?:number;laag:string;sleutel:string;wachtOpKaart?:boolean};
@@ -29,7 +31,7 @@ const WERELD:KaartDoel={lat:25,lon:8,hoogte:18000000,label:'Wereld'};
 const STARTWERELD:KaartDoel={...WERELD,hoogte:STARTWERELD_HOOGTE};
 export const rustDoel=(p:KaartPunt|null):KaartDoel=>p?{...p,hoogte:120000,label:'Mijn omgeving'}:{...STARTWERELD};
 export const kaartWereld=()=>({...WERELD});
-export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement) {
+export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,platform:KaartPlatform='native') {
   // No default ion access token, geocoder, telemetry or world terrain request.
   // This viewer requests no ion imagery or terrain. Provider-specific
   // credits, including dynamic tile attribution, remain in CreditDisplay.
@@ -37,11 +39,19 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement) 
   let viewer:C.CesiumWidget;try{viewer=new C.CesiumWidget(container,{
     baseLayer:false,creditContainer:credit,creditViewport:bronViewport,msaaSamples:1,
     scene3DOnly:true,showRenderLoopErrors:false,requestRenderMode:true,
+    // Web: the scale below is relative to physical DPR, not CSS pixels.
+    // Leave the established native Mac GPU/render behavior unchanged.
+    useBrowserRecommendedResolution:platform!=='web',
     maximumRenderTimeChange:Infinity,contextOptions:{webgl:{preserveDrawingBuffer:false,antialias:false}},
   });}catch(err){bronViewport.remove();throw err;}
   const bronBediening=bedienKaartbronnen(credit,bronViewport);
   viewer.targetFrameRate=30;
-  viewer.resolutionScale=Math.min(1,1.5/(window.devicePixelRatio||1));
+  viewer.resolutionScale=platform==='web'?webKaartRenderSchaal(window.devicePixelRatio):Math.min(1,1.5/(window.devicePixelRatio||1));
+  const actualiseerWebResolutie=()=>{
+    if(platform!=='web')return false;
+    const schaal=webKaartRenderSchaal(window.devicePixelRatio);if(viewer.resolutionScale===schaal)return false;
+    viewer.resolutionScale=schaal;return true;
+  };
   viewer.scene.globe.enableLighting=false;
   viewer.scene.globe.baseColor=C.Color.fromCssColorString('#345060');
   viewer.scene.backgroundColor=C.Color.fromCssColorString('#151c26');
@@ -460,16 +470,17 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement) 
     return {x:r.left+scherm.x*r.width/c.clientWidth,y:r.top+scherm.y*r.height/c.clientHeight};
   };
   const interactie=(aan:boolean)=>{if(!stuk){if(!aan){wheelFrames.reset();wisStraatOpenen();}viewer.scene.screenSpaceCameraController.enableInputs=aan;kaartActief=aan;bronBediening.zetActief(aan&&kaartZichtbaar);updatePalet();straatProjectie();viewer.scene.requestRender();}};
-  const zicht=(aan:boolean)=>{if(!stuk){if(!aan){wheelFrames.reset();wisStraatOpenen();}kaartZichtbaar=aan;updateGekozenPalet();updateWereldRust();bronBediening.zetActief(kaartActief&&aan);viewer.useDefaultRenderLoop=aan;if(aan){viewer.resize();viewer.scene.requestRender();}}};
+  const zicht=(aan:boolean)=>{if(!stuk){if(!aan){wheelFrames.reset();wisStraatOpenen();}kaartZichtbaar=aan;updateGekozenPalet();updateWereldRust();bronBediening.zetActief(kaartActief&&aan);viewer.useDefaultRenderLoop=aan;if(aan){actualiseerWebResolutie();viewer.resize();viewer.scene.requestRender();}}};
   let laatsteKader='';
   const kader=(k:KaartKader)=>{if(stuk)return;const f=viewer.camera.frustum;
-    const key=JSON.stringify([k.x,k.y,k.width,k.height,k.viewportWidth,k.viewportHeight]);if(key===laatsteKader)return;
+    const dpiGewijzigd=actualiseerWebResolutie();
+    const key=JSON.stringify([k.x,k.y,k.width,k.height,k.viewportWidth,k.viewportHeight]);if(key===laatsteKader){if(dpiGewijzigd)viewer.resize();return;}
     const n=kaartFrustum(k,basisFov,1);if(!n)return;laatsteKader=key;
     viewer.resize();actueleFov=n.fov;
     if(f instanceof C.PerspectiveFrustum){f.fov=n.fov;f.xOffset=n.xOffset;f.yOffset=n.yOffset;}
     straatProjectie();viewer.scene.requestRender();
   };
-  const resize=()=>{if(!stuk){viewer.resize();viewer.scene.requestRender();}};
+  const resize=()=>{if(!stuk){actualiseerWebResolutie();viewer.resize();viewer.scene.requestRender();}};
   const destroy=()=>{wisStraatOpenen();wheelFrames.stop();if(wereldHost){delete wereldHost.dataset.paletKeuze;delete wereldHost.dataset.paletGereed;delete wereldHost.dataset.paletFout;}wisPaletLaag();tegelWerkrij.stop();ruweTegels.clear();luts.clear();bronBediening.stop();stopStraatProjectie();stopWereldRust();if(wereldHost){delete wereldHost.dataset.wereldRust;wereldHost.style.removeProperty('--kaart-wereldruimte');}themaKijker.disconnect();straatPalet.stop();dagNacht.herstel();verwijderWerkroute();for(const entry of actieveLagen.values()){if(entry.frame!==undefined)cancelAnimationFrame(entry.frame);if(entry.orbitTimer!==undefined)clearInterval(entry.orbitTimer);}stuk=true;generatie++;if(!viewer.isDestroyed())viewer.destroy();bronViewport.remove();};
   vlieg(STARTWERELD,0);
   return {laag,vlieg,verzachtStraatOpenen,interactie,zicht,resize,kader,destroy,viewer,palet,toonLaag,verwijderLaag,kiesPunt,ankerPunt,toonWerkroute,verwijderWerkroute,toonWerkrouteFiles,wisWerkrouteFiles};
