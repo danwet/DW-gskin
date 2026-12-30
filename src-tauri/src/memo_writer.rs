@@ -9,10 +9,63 @@ const MAX_INPUT:usize=2300;
 const MAX_PARAGRAPH:usize=1800;
 fn clean(v:&str,n:usize)->String{v.chars().filter(|c|!c.is_control()).take(n).collect()}
 fn tokens(v:&str)->Vec<String>{v.split(|c:char|!(c.is_alphanumeric()||matches!(c,'-'|'’')||c as u32==39)).filter(|x|!x.is_empty()).map(str::to_owned).collect()}
+fn title_words(s:&str)->Vec<String>{s.split_whitespace().map(|w|w.trim_matches(|c:char|!c.is_alphanumeric()&&c!='-'&&c!='’')).filter(|w|!w.is_empty()).map(str::to_lowercase).collect()}
+fn command_word(w:&str)->bool{matches!(w,"zoek"|"zoeken"|"uitzoeken"|"opzoeken"|"maak"|"maken"|"schrijf"|"schrijven"|"sla"|"bewaar"|"noteer"|"vind"|"haal"|"vergelijk"|"geef"|"bekijk"|"controleer")}
+fn status_prefix(s:&str)->bool{
+ let v=s.to_lowercase();["voorlopig:","voorlopige memo:","gedeeltelijk bevestigd onderzoek","geen definitieve conclusie","opdracht:","onderzoek mislukt:","kwaliteit niet bevestigd"].iter().any(|prefix|v.starts_with(prefix))
+}
+fn sentence_title(s:&str)->String{
+ let Some((idx,first))=s.char_indices().find(|(_,c)|c.is_alphabetic())else{return s.into()};
+ let word=s[idx..].split(|c:char|!c.is_alphanumeric()).next().unwrap_or("");
+ if !first.is_lowercase()||word.chars().skip(1).any(char::is_uppercase){return s.into()}
+ let rest=&s[idx+first.len_utf8()..];let mut out=s[..idx].to_owned();
+ if first=='i'&&rest.starts_with('j'){out.push_str("IJ");out.push_str(&rest[1..]);}else{out.extend(first.to_uppercase());out.push_str(rest);}out
+}
+/// Generated research title from the public subject, never the command.
+/// This deterministic editorial fallback adds no facts, ranking or source
+/// claims. The owner's explicit title bypasses it at the caller.
+pub(crate) fn editorial_title(query:&str)->String{
+ let clean=query.split_whitespace().collect::<Vec<_>>().join(" ");
+ if clean.contains("://")||clean.contains('@')||clean.chars().any(|c|c.is_control()){return "Openbare bronnen".into()}
+ let mut parts:Vec<&str>=clean.trim_matches(|c:char|matches!(c,'?'|'!'|'.'|':'|' ')).split_whitespace().collect();
+ if parts.is_empty(){return "Openbare bronnen".into()}
+ let lower=|w:&str|w.trim_matches(|c:char|!c.is_alphanumeric()&&c!='-').to_lowercase();
+ if status_prefix(&clean){if let Some((_,tail))=clean.split_once(':'){parts=tail.split_whitespace().collect()}else{return "Openbare bronnen".into()}}
+ let mut skipped=false;
+ while parts.first().is_some_and(|w|matches!(lower(w).as_str(),"kan"|"kun"|"kunnen"|"wil"|"willen"|"jij"|"je"|"mij"|"me"|"even"|"graag"|"alsjeblieft"|"alstublieft"|"sam")||command_word(&lower(w))){parts.remove(0);skipped=true;}
+ if parts.first().is_some_and(|w|matches!(lower(w).as_str(),"onderzoek"|"onderzoeken"))&&parts.get(1).is_some_and(|w|matches!(lower(w).as_str(),"naar"|"over")){parts.remove(0);skipped=true;}
+ // An explicit subject introduced by 'over'/'naar' in a request is safer
+ // than a copied imperative, document label or delegated superlative.
+ if skipped{if let Some(i)=parts.iter().take(12).position(|w|matches!(lower(w).as_str(),"over"|"naar")){if i+1<parts.len(){parts.drain(..=i);}}}
+ if skipped{while parts.first().is_some_and(|w|matches!(lower(w).as_str(),"een"|"de"|"het"|"informatie"|"artikelen"|"artikel"|"verhaal"|"verhalen"|"memo"|"notitie"|"document"|"overzicht"|"lijst"|"over"|"naar"|"beste"|"sterkste"|"ergste"|"belangrijkste"|"relevantste"|"meest"|"top")){
+    let top=lower(parts[0])=="top";parts.remove(0);
+    if top&&parts.first().is_some_and(|w|w.chars().all(|c|c.is_ascii_digit())||matches!(lower(w).as_str(),"een"|"twee"|"drie"|"vier"|"vijf"|"zes"|"zeven"|"acht"|"negen"|"tien")){parts.remove(0);}
+ }}
+ // An unsupported superlative or top-N is not an editorial conclusion.
+ let offset=if parts.first().is_some_and(|w|matches!(lower(w).as_str(),"de"|"het"|"een")){1}else{0};
+ if parts.get(offset).is_some_and(|w|matches!(lower(w).as_str(),"ergste"|"beste"|"sterkste"|"belangrijkste"|"relevantste"|"meest"|"top")){
+    let top=lower(parts[offset])=="top";parts.remove(offset);
+    if top&&parts.get(offset).is_some_and(|w|w.chars().all(|c|c.is_ascii_digit())||matches!(lower(w).as_str(),"een"|"twee"|"drie"|"vier"|"vijf"|"zes"|"zeven"|"acht"|"negen"|"tien")){parts.remove(offset);}
+ }
+ // General Dutch noun-complement grammar: a bare "viering <naam>"
+ // reads naturally with the preposition "van"; add no factual word.
+ if parts.len()>1&&lower(parts[0])=="viering"&&!matches!(lower(parts[1]).as_str(),"van"|"in"|"op"|"rond"|"met"|"bij"|"voor"|"tijdens"|"en"|"door"){parts.insert(1,"van");}
+ let raw=parts.join(" ");let title=sentence_title(raw.trim_end_matches(['?','!','.',' ']));
+ if !editorial_generated_title_ok(&title){return "Openbare bronnen".into()}title
+}
+pub(crate) fn editorial_generated_title_ok(title:&str)->bool{
+ if title.trim()!=title||title.chars().count()>120||title.contains("://")||title.contains('@')||title.chars().any(|c|c.is_control())||status_prefix(title){return false}
+ let words=title_words(title);if words.is_empty()||words.len()==1&&matches!(words[0].as_str(),"memo"|"notitie"|"document"|"opdracht")||words.first().is_some_and(|w|command_word(w)||matches!(w.as_str(),"kan"|"kun"|"wil"|"graag"|"alsjeblieft"|"opdracht")){return false}
+ let offset=if words.first().is_some_and(|w|matches!(w.as_str(),"de"|"het"|"een")){1}else{0};
+ if words.get(offset).is_some_and(|w|matches!(w.as_str(),"ergste"|"beste"|"sterkste"|"belangrijkste"|"relevantste"|"meest"|"top")){return false}
+ // Correct Dutch sentence case, but preserve intentional iPhone-style case.
+ sentence_title(title)==title
+}
 fn no_rewrite_document(subtitle:&str,blocks:&[Value])->bool{
     let sub=subtitle.to_lowercase();
     if ["recept","weersverwachting","zevendaagse verwachting","gedeeltelijk bevestigd","voorlopig","verkeersinformatie","werkroute","file-informatie"].iter().any(|w|sub.contains(w)){return true}
-    blocks.iter().any(|b|b["kind"]=="heading"&&matches!(b["text"].as_str(),Some("Ingrediënten"|"Bereiding"|"Verwachting voor zeven dagen"|"Voorlopige bevindingen"|"Actuele verkeersinformatie")))
+    blocks.iter().any(|b|b["kind"]=="heading"&&matches!(b["text"].as_str(),Some("Ingrediënten"|"Bereiding"|"Verwachting voor zeven dagen"|"Voorlopige bevindingen"|"Actuele verkeersinformatie"|"Bronnen en beperkingen")))
+        ||blocks.iter().any(|b|b["kind"]=="paragraph"&&b["text"].as_str().is_some_and(|t|{let v=t.to_lowercase();v.contains("geen bevestigde ranglijst")||v.contains("onvolledig onderzoek")||v.contains("volledige conclusie kon niet worden bevestigd")||v.contains("geen definitieve conclusie")||v.contains("niet alle relevante bronnen konden volledig worden beoordeeld")}))
 }
 fn editable_text(s:&str)->bool{
     let lower=s.to_lowercase();let n=s.chars().count();
@@ -98,6 +151,17 @@ pub(crate) async fn prepare(owner:&str,title:&str,subtitle:&str,blocks:&[Value],
 }
 
 #[cfg(test)]mod tests{use super::*;
+#[test]fn editorial_heading_is_subject_not_instruction(){
+ assert_eq!(editorial_title("Maak een overzicht over stadsparken"),"Stadsparken");
+ assert_eq!(editorial_title("Zoek naar fietsroutes in Alkmaar"),"Fietsroutes in Alkmaar");
+ assert_eq!(editorial_title("Zoek het beste artikel over openbare tuinen"),"Openbare tuinen");
+ assert_eq!(editorial_title("Voorlopig: zoek het beste artikel over openbare tuinen"),"Openbare tuinen");
+ assert_eq!(editorial_title("Zoek top 5 openbare tuinen"),"Openbare tuinen");assert_eq!(editorial_title("Top vijf openbare tuinen"),"Openbare tuinen");assert_eq!(editorial_title("Zoek top vijf openbare tuinen"),"Openbare tuinen");assert_eq!(editorial_title("Zoek het beste artikel over de viering van een feest"),"Viering van een feest");assert_eq!(editorial_title("ijsvorming"),"IJsvorming");
+ assert_eq!(editorial_title("iPhone als werktelefoon"),"iPhone als werktelefoon");
+ for title in ["Zoek de openbare bronnen","Voorlopig: Openbare tuinen","Gedeeltelijk bevestigd onderzoek","De ergste incidenten","top 5 artikelen","openbare tuinen"]{assert!(!editorial_generated_title_ok(title),"{title}");}
+ assert!(editorial_generated_title_ok("Openbare tuinen"));assert!(editorial_generated_title_ok("iPhone als werktelefoon"));
+ assert!(!eligible("Openbare bronnen",&[json!({"kind":"heading","text":"Bronnen en beperkingen"}),json!({"kind":"paragraph","text":"De fictieve gegevens zijn niet geheel bevestigd."})]));
+}
 #[test]fn writer_preserves_facts_and_structure(){
  let old="De fictieve organisatie werkt met betrekking tot het openbare plan aan een heldere aanpak. Indien de omstandigheden gunstig zijn, kan de organisatie de voorgestelde richting kiezen.";
  let new="De fictieve organisatie werkt over het openbare plan aan een heldere aanpak. Als de omstandigheden gunstig zijn, kan de organisatie de voorgestelde richting kiezen.";
