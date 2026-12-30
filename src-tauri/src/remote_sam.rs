@@ -54,6 +54,7 @@ pub fn disable(){disable_private();if let Ok(mut c)=LIVE_CONFIG.lock(){*c=None;}
 pub(crate) fn live_config_available(owner:&str)->bool{
     crate::verified_work_owner(owner)&&LIVE_CONFIG.lock().ok().is_some_and(|c|c.as_ref().is_some_and(|v|v.account==owner))
 }
+pub(crate) fn live_focus_allowed(owner:&str)->bool{crate::verified_work_owner(owner)&&LIVE_CONFIG.lock().ok().is_some_and(|c|c.as_ref().is_some_and(|v|v.account==owner&&v.delen))}
 pub(crate) fn start_work_live(owner:&str,id:u64,tx:mpsc::Sender<Value>,permit:std::sync::Arc<std::sync::atomic::AtomicBool>,epoch:u64)->Result<(),&'static str>{
     if !live_config_available(owner){return Err("Phonic-webspraak staat op de Mac uit.")}
     let config=LIVE_CONFIG.lock().ok().and_then(|c|c.as_ref().filter(|v|v.account==owner).cloned()).ok_or("Geen lokale steminstellingen.")?;
