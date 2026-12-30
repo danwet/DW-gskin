@@ -6,7 +6,7 @@ static READY:Mutex<Option<String>>=Mutex::new(None);
 pub(crate) fn set_ready(owner:&str,enabled:bool){let active=enabled&&crate::verified_work_owner(owner);if let Ok(mut r)=READY.lock(){if active{*r=Some(owner.to_owned())}else if r.as_deref()==Some(owner){*r=None;CANCEL_GENERATION.fetch_add(1,Ordering::AcqRel);}}if !active{if let Ok(mut b)=BACKGROUND.lock(){if b.as_ref().is_some_and(|b|b.owner==owner){*b=None}}}}
 // An explicit combined task survives the routine research handoff, but not a
 // lock epoch change, account/capability loss, cancellation or expired job.
-struct Background{owner:String,id:u64,epoch:u64,at:Instant,query:String,allow_partial:bool,replace:Option<ReplaceTarget>,claim:Option<(String,Job)>}
+struct Background{owner:String,id:u64,epoch:u64,at:Instant,max_age:Duration,query:String,allow_partial:bool,replace:Option<ReplaceTarget>,claim:Option<(String,Job)>}
 #[derive(Clone)]struct ReplaceTarget{title:String,known:Option<(String,String)>,variant:String,source:Option<Value>}
 #[derive(Clone)]struct LastRecipe{owner:String,title:String,id:String,revision:String,at:Instant}
 static LAST_RECIPE:Mutex<Option<LastRecipe>>=Mutex::new(None);
@@ -39,8 +39,8 @@ fn partial_decision(text:&str)->Option<bool>{
 pub(crate) fn begin_background(owner:&str,id:u64,query:&str)->bool{
     if query.trim().is_empty()||query.chars().count()>180||query.chars().any(|c|c.is_control()){return false}
     let Ok(mut slot)=SLOT.lock()else{return false};let Some(s)=slot.as_mut().filter(|s|valid(s,owner)&&s.done&&!s.used&&combined_intent(&s.text))else{return false};
-    let Ok(mut b)=BACKGROUND.lock()else{return false};if b.as_ref().is_some_and(|b|b.at.elapsed()<Duration::from_secs(180)){return false}
-    s.used=true;*b=Some(Background{owner:owner.into(),id,epoch:s.epoch,at:Instant::now(),query:clean_text(query,120),allow_partial:explicit_partial_authorization(&s.text),replace:None,claim:None});true
+    let Ok(mut b)=BACKGROUND.lock()else{return false};if b.as_ref().is_some_and(|b|b.at.elapsed()<b.max_age){return false}
+    s.used=true;*b=Some(Background{owner:owner.into(),id,epoch:s.epoch,at:Instant::now(),max_age:Duration::from_secs(180),query:clean_text(query,120),allow_partial:explicit_partial_authorization(&s.text),replace:None,claim:None});true
 }
 fn recipe_replace_intent(turn:&str)->bool{
     let n=norm(turn);let w=n.split_whitespace().collect::<Vec<_>>();
@@ -77,8 +77,8 @@ pub(crate) fn begin_background_replace(owner:&str,id:u64,query:&str,title:&str)-
     let Ok(mut slot)=SLOT.lock()else{return false};let Some(s)=slot.as_mut().filter(|s|valid(s,owner)&&s.done&&!s.used)else{return false};
     let last=LAST_RECIPE.lock().ok().and_then(|l|l.as_ref().filter(|l|l.owner==owner).cloned());
     let prior=crate::public_info::prior_recipe_source(owner,title);let Some(target)=replacement_target(&s.text,title,last.as_ref(),prior.as_ref())else{note_background_problem(owner,"notes_target_unconfirmed");return false};
-    let Ok(mut b)=BACKGROUND.lock()else{return false};if b.as_ref().is_some_and(|b|b.at.elapsed()<Duration::from_secs(180)){return false}
-    s.used=true;*b=Some(Background{owner:owner.into(),id,epoch:s.epoch,at:Instant::now(),query:clean_text(query,120),allow_partial:false,replace:Some(target),claim:None});true
+    let Ok(mut b)=BACKGROUND.lock()else{return false};if b.as_ref().is_some_and(|b|b.at.elapsed()<b.max_age){return false}
+    s.used=true;*b=Some(Background{owner:owner.into(),id,epoch:s.epoch,at:Instant::now(),max_age:Duration::from_secs(180),query:clean_text(query,120),allow_partial:false,replace:Some(target),claim:None});true
 }
 pub(crate) fn explicit_prior_target(owner:&str,turn:&str)->Option<String>{
     if !recipe_replace_intent(turn)||!norm(turn).split_whitespace().any(|w|matches!(w,"memo"|"memos"|"notitie"|"document"|"docs"|"briefje")){return None}
@@ -102,7 +102,13 @@ pub(crate) fn record_saved(owner:&str,doc:&Value){
     let recipe=doc["blocks"].as_array().is_some_and(|b|b.iter().any(|v|v["kind"]=="heading"&&v["text"]=="Ingrediënten")&&b.iter().any(|v|v["kind"]=="heading"&&v["text"]=="Bereiding")&&b.iter().any(|v|v["kind"]=="source"&&v["url"].as_str().is_some_and(|u|u.starts_with("https://nl.wikibooks.org/")||u.starts_with("https://en.wikibooks.org/"))));
     if let Ok(mut l)=LAST_RECIPE.lock(){if recipe{if let (Some(id),Some(revision),Some(title))=(doc["id"].as_str(),doc["revisionId"].as_str(),doc["title"].as_str()){if !title_ok(title)||id.len()>200||id.is_empty()||revision.is_empty()||revision.len()>300||doc["url"]!=format!("https://docs.google.com/document/d/{id}/edit"){*l=None;return}*l=Some(LastRecipe{owner:owner.into(),title:title.into(),id:id.into(),revision:revision.into(),at:Instant::now()});return}}*l=None}
 }
-fn background_valid(b:&Background,owner:&str)->bool{b.owner==owner&&b.at.elapsed()<Duration::from_secs(180)&&ready(owner)&&crate::screen_lock::permitted(true,b.epoch)}
+/// Only the actual accepted combined deep-research job gets an extended
+/// pre-write window. Owner, lock epoch and cancellation remain unchanged.
+pub(crate) fn extend_background_deep(owner:&str,id:u64)->bool{
+    let Ok(mut slot)=BACKGROUND.lock()else{return false};let Some(b)=slot.as_mut().filter(|b|b.id==id&&b.claim.is_none()&&background_valid(b,owner))else{return false};
+    b.max_age=Duration::from_secs(crate::public_info::DEEP_RESEARCH_MAX_SECS+120);true
+}
+fn background_valid(b:&Background,owner:&str)->bool{b.owner==owner&&b.at.elapsed()<b.max_age&&ready(owner)&&crate::screen_lock::permitted(true,b.epoch)}
 fn clean_text(v:&str,max:usize)->String{v.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max).collect()}
 /// The only subject a designer may request a public photo for. This context
 /// originates from an already-authorized real public capture, never memo text

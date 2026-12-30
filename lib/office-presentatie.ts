@@ -23,7 +23,7 @@ export function officeOpdracht(p:OfficePerson,pendingAvailable:boolean|undefined
   return {label:opdrachtStatus[actual.status],detail:[actual.reference,officeTijd(actual.tijd)].filter(Boolean).join(" · ")};
  }
 
- if(pendingAvailable===true&&typeof p.pending?.count==="number"&&p.pending.count>0)return {label:"Wacht op Daan",detail:[officeTijd(p.pending.since),p.pending.context_expired?"Context verlopen":null].filter(Boolean).join(" · ")};
+ if(pendingAvailable===true&&typeof p.pending?.count==="number"&&p.pending.count>0)return {label:"Wacht op mij",detail:[officeTijd(p.pending.since),p.pending.context_expired?"Context verlopen":null].filter(Boolean).join(" · ")};
  if(p.working)return {label:"Bezig",detail:pendingAvailable===true?"":"Wachtstatus niet bevestigd"};
  const terminal=p.last_assignment;
  const labels={geslaagd:"Geslaagd",mislukt:"Mislukt",geannuleerd:"Geannuleerd"} as const;

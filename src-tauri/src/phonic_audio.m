@@ -1258,7 +1258,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                             if(assignmentDecision){
                                 NSString *action=[params[@"actie"] isKindOfClass:NSString.class]?params[@"actie"]:@"";
                                 NSString *ref=[params[@"referentie"] isKindOfClass:NSString.class]?params[@"referentie"]:@"";
-                                if(params.count==2&&[@[@"opnieuw",@"afsluiten"] containsObject:action]&&ref.length<=24&&ref.length>0){
+                                if(params.count==2&&[@[@"opnieuw",@"afsluiten",@"resultaat"] containsObject:action]&&ref.length<=24&&ref.length>0){
                                     if(p.workLive){p.workSayInFlight=NO;p.workAudioSeen=NO;p.workAnswerAllowed=NO;p.workSayName=name;[p beginToolWait:tid kind:@"work_hermes" timeout:52];}
                                     else [p beginToolWait:tid kind:@"local_tool" timeout:4];
                                     [p emitWorkEvent:@{@"type":@"assignment_decision",@"id":tid,@"account":p.activeAccount?:@"",@"parameters":params,@"generation":@(p.generation)}];

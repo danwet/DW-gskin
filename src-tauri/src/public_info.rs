@@ -1,7 +1,7 @@
 //! Bounded, read-only internet queries. No private Focus snapshot, Phonic key or account leaves the Mac.
 use serde_json::{json,Value};
 use std::{process::Stdio,time::{Duration,Instant},sync::Mutex};
-use tokio::{process::Command,io::AsyncWriteExt};
+use tokio::{process::Command,io::{AsyncWriteExt,AsyncBufReadExt,BufReader}};
 
 static CACHE:Mutex<Vec<(String,Instant,Value)>>=Mutex::new(Vec::new());
 fn unavailable(why:&str)->Value{json!({"beschikbaar":false,"reden":why})}
@@ -111,6 +111,73 @@ async fn sources_with_scout_scope(mode:&str,query:&str,recipe:bool,scout:bool,lo
     let Ok(result)=serde_json::from_slice::<Value>(&out.stdout)else{return unavailable("De openbare bron gaf geen leesbare gegevens.")};
     if result["beschikbaar"]==true||result["monitor_beschikbaar"]==true {if let Ok(mut cache)=CACHE.lock(){cache.retain(|(k,t,_)|k!=&key&&t.elapsed()<Duration::from_secs(300));cache.push((key,Instant::now(),result.clone()));while cache.len()>12{cache.remove(0);}}}
     result
+}
+pub(crate) const DEEP_RESEARCH_MAX_SECS:u64=480;
+const DEEP_NETWORK_SECS:u64=360;
+static DEEP_SLOT:tokio::sync::Mutex<()>=tokio::sync::Mutex::const_new(());
+fn desired_review_count(text:&str)->u64{
+    let words:Vec<String>=text.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|s|!s.is_empty()).map(str::to_owned).collect();
+    for pair in words.windows(2){if matches!(pair[0].as_str(),"top"|"beste"|"hoogste"){if let Ok(n)=pair[1].parse::<u64>(){if (1..=10).contains(&n){return n}}}}
+    for w in &words{if let Ok(n)=w.parse::<u64>(){if (1..=10).contains(&n){return n}}}
+    for (n,w) in [(1,"één"),(2,"twee"),(3,"drie"),(4,"vier"),(5,"vijf"),(6,"zes"),(7,"zeven"),(8,"acht"),(9,"negen"),(10,"tien")]{if words.iter().any(|v|v==w){return n}}
+    5
+}
+pub(crate) fn deep_research_requested(mode:&str,query:&str,question:&str,turn:Option<&str>)->bool{
+    if mode!="web"||!public_parameters(mode,query,question){return false}
+    let recipe=recipe_intent(mode,query,question)||turn.is_some_and(|t|recipe_intent(mode,"",t));
+    !recipe
+}
+fn tavily_query_variants(query:&str,scope:Option<&Value>)->Vec<String>{
+    let mut list=vec![query.trim().to_owned()];
+    if let Some(scope)=scope{
+        if let (Some(place),Some(category))=(scope["plaats"].as_str(),scope["categorie"].as_str()){
+            let names=match category{"HairSalon"=>Some(("kapsalons","kappers")),"Restaurant"=>Some(("restaurants","eetcafés")),"Dentist"=>Some(("tandartsen","tandartspraktijken")),"AutoRepair"=>Some(("autogarages","autobedrijven")),_=>None};
+            if let Some((a,b))=names{list.push(format!("{a} in {place} klantbeoordelingen reviews"));list.push(format!("{b} in {place} recensies beoordelingen"));}
+        }
+    }else{
+        for tail in ["officiële openbare bronnen","onafhankelijke bronnen"]{list.push(format!("{} {tail}",query.trim()));}
+    }
+    let mut out:Vec<String>=Vec::new();for q in list{if public_parameters("web",&q,&q)&&!out.iter().any(|old|norm_words(old)==norm_words(&q)){out.push(q);}}
+    out.truncate(3);out
+}
+async fn sources_deep_scope(account:&str,query:&str,local_review:Option<&Value>,desired:u64,reg:&ScoutRegistration<'_>)->Value{
+    if !valid("web",query)||!crate::verified_work_owner(account)||crate::screen_lock::locked(){return unavailable("Geen geautoriseerde actieve openbare onderzoeksvraag.")}
+    let Ok(_slot)=DEEP_SLOT.try_lock()else{return unavailable("Ik ben nog met een andere uitgebreide openbare onderzoeksopdracht bezig.")};
+    let epoch=crate::screen_lock::epoch();let Some(home)=std::env::var_os("HOME").map(std::path::PathBuf::from)else{return unavailable("Lokale zoekfunctie niet beschikbaar.")};
+    let python=home.join(".cache/focus/web-search/bin/python");let exe=if python.is_file(){python}else{"/opt/homebrew/bin/python3".into()};
+    let mut command=Command::new(exe);command.env_clear().env("HOME",&home).env("PATH","/usr/bin:/bin:/opt/homebrew/bin").env("LANG","en_US.UTF-8").arg("-I").arg("-u").arg("-c").arg("import sys,types; m=types.ModuleType('public_form'); exec(sys.argv[1],m.__dict__); sys.modules['public_form']=m; exec(sys.argv[2])").arg(include_str!("public_form.py")).arg(include_str!("public_info.py")).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+    let Ok(mut child)=command.spawn()else{return unavailable("De lokale openbare onderzoeker kon niet starten.")};
+    let variants=if crate::tavily::configured(account).await{tavily_query_variants(query,local_review)}else{Vec::new()};let mut tavily_next=0usize;let mut tavily_blocked=false;
+    let Some(mut stdin)=child.stdin.take()else{return unavailable("Geen lokale broninvoer.")};
+    if stdin.write_all(format!("{}\n",json!({"modus":"deep_web","zoekterm":query,"local_review":local_review,"desired":desired,"budget_sec":DEEP_NETWORK_SECS,"tavily_count":variants.len()})).as_bytes()).await.is_err(){return unavailable("De openbare opdracht kon niet worden verwerkt.")}
+    let Some(stdout)=child.stdout.take()else{return unavailable("Geen lokale bronuitvoer.")};let mut lines=BufReader::new(stdout);let mut prior=(0u64,0u64,0u64);
+    let collect=async{loop{
+        let mut line=String::new();let n=lines.read_line(&mut line).await.ok()?;if n==0||line.len()>128_000{return None}let v=serde_json::from_str::<Value>(&line).ok()?;
+        if let Some(index)=v["tavily_request"].as_u64(){
+            // The subprocess requests only an ordinal. It cannot supply any
+            // provider URL or search string; the native owner-scoped worker
+            // chooses the already validated public query from a fixed list.
+            if v.as_object().is_none_or(|o|o.len()!=1)||index as usize!=tavily_next||tavily_blocked{return None}
+            let q=variants.get(tavily_next)?;tavily_next+=1;
+            let permit=||crate::verified_work_owner(account)&&crate::screen_lock::permitted(true,epoch);
+            if !permit(){return None}
+            let response=match crate::tavily::search(account,q,&permit).await{
+                Ok(v)=>{let rows=v["results"].as_array().cloned().unwrap_or_default();json!({"ok":true,"results":rows.into_iter().take(10).collect::<Vec<_>>()})},
+                Err(_)=>{tavily_blocked=true;json!({"ok":false})}
+            };
+            if !permit()||stdin.write_all(format!("{response}\n").as_bytes()).await.is_err(){return None}
+            continue
+        }
+        if let Some(p)=v.get("progress"){let (Some(phase),Some(batches),Some(candidates),Some(inspected))=(p["phase"].as_str(),p["batches"].as_u64(),p["candidates"].as_u64(),p["inspected"].as_u64())else{return None};
+            if !matches!(phase,"batch"|"sources")||batches>4||candidates>40||inspected>24||inspected>candidates||batches<prior.0||candidates<prior.1||inspected<prior.2{return None}
+            prior=(batches,candidates,inspected);if !crate::verified_work_owner(account)||!crate::screen_lock::permitted(true,epoch){return None}
+            reg.progress(phase,batches,candidates,inspected);
+            continue
+        }
+        let status=child.wait().await.ok()?;return status.success().then_some(v)
+    }};
+    let result=tokio::select!{v=tokio::time::timeout(Duration::from_secs(DEEP_NETWORK_SECS+8),collect)=>v.ok().flatten(),_=async{loop{tokio::time::sleep(Duration::from_millis(300)).await;if !crate::verified_work_owner(account)||!crate::screen_lock::permitted(true,epoch){break}}}=>None};
+    result.unwrap_or_else(||unavailable("Het uitgebreide openbare onderzoek is onderbroken of heeft zijn tijdsbudget bereikt."))
 }
 /// Designer supplies only a short public subject that is independently
 /// bound to the active memo's verified Scout capture. The URL is provenance,
@@ -230,8 +297,24 @@ fn local_review_scope(text:&str)->Option<Value>{
 pub(crate) async fn answer_capture(account:&str,mode:&str,query:&str,question:&str,capture:&mut Option<Value>,turn:Option<&str>,background:bool)->(String,Value){
     answer_capture_registered(account,mode,query,question,capture,turn,background,None).await
 }
-struct ScoutRegistration<'a>{owner:&'a str,root:Option<&'a str>,child:Option<String>}
+/// Keep a user-spoken public city in the stored normalized operation as well
+/// as the actual provider query, so an explicit retry cannot lose the scope.
+pub(crate) fn preserve_research_scope(mode:&str,query:&str,question:&str,turn:Option<&str>)->String{
+    if mode!="web"{return query.into()}
+    let scope=turn.and_then(local_review_scope).or_else(||local_review_scope(question)).or_else(||local_review_scope(query));
+    let Some(scope)=scope else{return query.into()};let place=scope["plaats"].as_str().unwrap_or("");let wanted=norm_words(place);let words=norm_words(query);
+    let mut result=if !wanted.is_empty()&&!words.windows(wanted.len()).any(|x|x==wanted.as_slice()){format!("{query} in {place}")}else{query.into()};
+    if !norm_words(&result).iter().any(|w|matches!(w.as_str(),"reviews"|"review"|"beoordelingen"|"ervaringen"|"beste"|"top")){result.push_str(" reviews");}
+    if result.chars().count()>180||!public_parameters(mode,&result,question){query.into()}else{result}
+}
+struct ScoutRegistration<'a>{owner:&'a str,root:Option<&'a str>,child:Option<String>,counts:Mutex<(u32,u32,u32)>}
 impl ScoutRegistration<'_>{
+    fn progress(&self,phase:&str,batches:u64,candidates:u64,inspected:u64){
+        let phase=match phase{"batch"=>"searching","sources"=>"reading",p=>p};let values=(batches as u32,candidates as u32,inspected as u32);
+        if let Ok(mut counts)=self.counts.lock(){*counts=values;}
+        if let (Some(root),Some(child))=(self.root,self.child.as_deref()){let _=crate::assignment_register::research_progress(self.owner,root,child,phase,values.0,values.1,values.2);}
+    }
+    fn stage(&self,phase:&str){let counts=self.counts.lock().ok().map(|c|*c).unwrap_or_default();self.progress(phase,counts.0 as u64,counts.1 as u64,counts.2 as u64);}
     fn begin(&mut self,query:&str)->bool{
         let Some(root)=self.root else{return true};
         let Some(child)=crate::assignment_register::package(self.owner,root,"onderzoek","research",query)else{return false};
@@ -242,9 +325,14 @@ impl ScoutRegistration<'_>{
 impl Drop for ScoutRegistration<'_>{fn drop(&mut self){if let Some(id)=self.child.take(){crate::assignment_register::transition(self.owner,&id,"unknown","interrupted");}}}
 pub(crate) fn research_complete(capture:Option<&Value>)->bool{capture.is_some_and(|d|d["beschikbaar"]==true&&d["review_status"]!="gedeeltelijk")}
 pub(crate) async fn answer_capture_registered(account:&str,mode:&str,query:&str,question:&str,capture:&mut Option<Value>,turn:Option<&str>,background:bool,root:Option<&str>)->(String,Value){
-    let mut reg=ScoutRegistration{owner:account,root,child:None};
+    let mut reg=ScoutRegistration{owner:account,root,child:None,counts:Mutex::new((0,0,0))};
     let answer=answer_capture_impl(account,mode,query,question,capture,turn,background,&mut reg).await;
-    if let Some(id)=reg.child.take(){let (state,evidence)=if research_complete(capture.as_ref()){("confirmed","result_ready")}else if capture.as_ref().is_some_and(|d|d["beschikbaar"]==true){("awaiting_daan","partial_result")}else{("failed","work_failed")};crate::assignment_register::transition(account,&id,state,evidence);}
+    if let Some(id)=reg.child.clone(){let complete=research_complete(capture.as_ref());reg.stage(if complete{"completed"}else{"partial"});
+        let saved=reg.root.is_none_or(|root|crate::assignment_register::research_result(account,root,&id,&answer.0.chars().take(1800).collect::<String>(),!complete));
+        let (state,evidence)=if complete&&saved{("confirmed","result_ready")}else if capture.as_ref().is_some_and(|d|d["beschikbaar"]==true){("awaiting_daan","partial_result")}else{("failed","work_failed")};
+        if !saved{if let Some(data)=capture.as_mut(){data["review_status"]=json!("gedeeltelijk");}}
+        crate::assignment_register::transition(account,&id,state,evidence);reg.child=None;
+    }
     answer
 }
 async fn answer_capture_impl(account:&str,mode:&str,query:&str,question:&str,capture:&mut Option<Value>,turn:Option<&str>,background:bool,reg:&mut ScoutRegistration<'_>)->(String,Value){
@@ -293,13 +381,15 @@ async fn answer_capture_impl(account:&str,mode:&str,query:&str,question:&str,cap
     }}
     // Every fresh explicit public lookup is actually assigned to Scout.
     // Newsy/Filemon periodic collection remains a separate cache producer.
-    let deadline=tokio::time::Instant::now()+Duration::from_secs(if background{85}else{41});
+    let base_deadline=tokio::time::Instant::now();
     let Some(_scout_job)=crate::office::begin(account,"onderzoek")else{return ("Scout is niet beschikbaar voor deze nieuwe openbare zoekopdracht.".into(),json!([]))};if !reg.begin(if query.trim().is_empty(){question}else{query}){return ("Ik kon de Scout-opdracht niet veilig registreren; er is geen bron opgevraagd.".into(),json!([]))}
     let last=RECIPE_CONTEXT.lock().ok().and_then(|r|r.as_ref().filter(|r|r.owner==account&&r.at.elapsed()<Duration::from_secs(3600)).cloned());
     let (effective,recipe)=if mode=="web"{effective_recipe_query(query,question,turn,last.as_ref())}else{(query.into(),false)};
     let local_scope=if mode=="web"&&!recipe{turn.and_then(local_review_scope).or_else(||local_review_scope(question)).or_else(||local_review_scope(query))}else{None};
     let effective=if let Some(scope)=local_scope.as_ref(){let place=scope["plaats"].as_str().unwrap_or("");let wanted=norm_words(place);let words=norm_words(&effective);if !wanted.is_empty()&&!words.windows(wanted.len()).any(|x|x==wanted.as_slice()){format!("{} in {}",effective,place)}else{effective}}else{effective};
-    let mut data=sources_with_scout_scope(mode,&effective,recipe,background||local_scope.is_some(),local_scope.as_ref()).await;
+    let deep=background&&mode=="web"&&!recipe&&reg.root.is_some();let deadline=base_deadline+Duration::from_secs(if deep{DEEP_RESEARCH_MAX_SECS-15}else if background{85}else{41});let desired=desired_review_count(turn.unwrap_or(question));
+    let mut data=if deep{sources_deep_scope(account,&effective,local_scope.as_ref(),desired,reg).await}else{sources_with_scout_scope(mode,&effective,recipe,background||local_scope.is_some(),local_scope.as_ref()).await};
+    if deep{data["deep_research"]=json!(true);data["desired_count"]=json!(desired);reg.stage("evaluating");}
     if let Some(scope)=local_scope{data["local_review"]=scope;}
     remember_recipe(account,&data);
     // The wider monitor snapshot is not injected into conversational models.
@@ -316,10 +406,11 @@ async fn answer_capture_impl(account:&str,mode:&str,query:&str,question:&str,cap
     if let Some(spoken)=data["recept_spraak"].as_str().filter(|v|!v.is_empty()&&v.chars().count()<=1180){return (spoken.to_owned(),json!([]))}
     if let Some((answer,complete))=local_review_answer(&data){
         if let Some(memo)=capture.as_mut(){memo["review_status"]=json!(if complete{"beoordeeld"}else{"gedeeltelijk"});memo["partial_evidence"]=partial_evidence(&data);memo["review_candidates"]=json!(local_review_candidates(&data));}
-        crate::office::log_event(account,role,if complete{"review_evidence_confirmed"}else{"review_evidence_partial"},"Openbare beoordeling beschikbaar",if complete{"Bevestigde openbare scores voor vijf gevonden zaken; geen stadsbrede rangclaim."}else{"Bruikbare gedeeltelijke openbare bronresultaten; volledige vergelijking niet bevestigd."},false);
+        crate::office::log_event(account,role,if complete{"review_evidence_confirmed"}else{"review_evidence_partial"},"Openbare beoordeling beschikbaar",if complete{"Bevestigde openbare scores voor het gevraagde aantal gevonden zaken; geen stadsbrede rangclaim."}else{"Bruikbare gedeeltelijke openbare bronresultaten; volledige vergelijking niet bevestigd."},false);
         return (answer,json!([]))
     }
-    let answer=if role=="onderzoek"{
+    let deep_insufficient=deep&&data["bron_type"]=="scout"&&data["items"].as_array().is_none_or(|rows|{let domains:std::collections::BTreeSet<_>=rows.iter().filter(|r|r["bronstatus"]=="gelezen").filter_map(|r|r["bron"].as_str()).collect();domains.len()<2&&!rows.iter().any(|r|r["bronstatus"]=="gelezen"&&r["brontype"]=="primaire_bron")});
+    let answer=if deep_insufficient{public_review_fallback(mode,&data)}else if role=="onderzoek"{
         match tokio::time::timeout_at(deadline,analyse_sources_for_owner(mode,question,&data,Some(account),background)).await{
             Ok(v)=>v,Err(_)=>{crate::office::record_monitor_problem(account,"onderzoek",false);public_review_fallback(mode,&data)}
         }
@@ -373,7 +464,7 @@ pub(crate) async fn research_map_intent(account:&str,mode:&str,query:&str,questi
 }
 fn scout_source_summary(data:&Value)->String{
     let rows=data["items"].as_array().map(|a|a.as_slice()).unwrap_or_default();
-    let total=rows.len().min(10);let gelezen=rows.iter().take(10).filter(|r|r["bronstatus"]=="gelezen").count();
+    let total=rows.len().min(40);let gelezen=rows.iter().take(40).filter(|r|r["bronstatus"]=="gelezen").count();
     if total==0{return "Ik kon geen bruikbare openbare bron vinden.".into()}
     if gelezen==0{return format!("Ik vond {total} openbare zoekresultaten, maar kon geen bronpagina zelf raadplegen.")}
     format!("Ik vond {total} openbare zoekresultaten en kon van {gelezen} bronpagina's een begrensd gedeelte lezen.")
@@ -391,7 +482,7 @@ fn local_review_candidates(data:&Value)->Vec<Value>{
             candidates.push(json!({"naam":crate::office::safe_review_fact(naam,90),"plaats":place,"score":score,"schaal":5,"aantal":aantal,"bron":bron,"url":row["url"]}));
         }
     }
-    candidates.sort_by(|a,b|b["score"].as_f64().unwrap_or(0.).total_cmp(&a["score"].as_f64().unwrap_or(0.)).then_with(||b["aantal"].as_u64().cmp(&a["aantal"].as_u64())));candidates.truncate(5);candidates
+    candidates.sort_by(|a,b|b["score"].as_f64().unwrap_or(0.).total_cmp(&a["score"].as_f64().unwrap_or(0.)).then_with(||b["aantal"].as_u64().cmp(&a["aantal"].as_u64())));candidates.truncate(data["desired_count"].as_u64().unwrap_or(5).clamp(1,10) as usize);candidates
 }
 fn partial_evidence(data:&Value)->Value{
     let candidates=local_review_candidates(data);
@@ -413,8 +504,8 @@ fn local_review_answer(data:&Value)->Option<(String,bool)>{
     }
     result.push_str("Deze zaken hebben een concrete openbare beoordeling: ");
     let review:Vec<String>=candidates.iter().map(|r|format!("{}, {} uit vijf bij {} beoordelingen volgens {}",r["naam"].as_str().unwrap_or(""),r["score"].as_f64().unwrap_or(0.).to_string().replace('.',","),r["aantal"].as_u64().unwrap_or(0),r["bron"].as_str().unwrap_or("de bron"))).collect();
-    result.push_str(&review.join("; "));result.push_str(". Dit is een vergelijking binnen de gevonden bronnen, geen bewezen stadsbrede top vijf.");
-    let complete=candidates.len()>=5;
+    result.push_str(&review.join("; "));let desired=data["desired_count"].as_u64().unwrap_or(5).clamp(1,10);result.push_str(&format!(". Dit is een vergelijking binnen de gevonden bronnen, geen bewezen stadsbrede top {}.",if desired==5{"vijf".into()}else{desired.to_string()}));
+    let complete=candidates.len()>=desired as usize;
     if !complete{result.push_str(" Wil je deze voorlopige selectie, of zal ik meer bronnen proberen?")}
     Some((result,complete))
 }
@@ -483,13 +574,21 @@ pub(crate) async fn web_traffic_read(account:&str)->(String,bool){
 fn traffic_speech_output(mode:&str,text:String,data:&Value)->String{
     if mode=="verkeer"&&traffic_speech_has_metadata(&text){current_traffic_summary(data)}else{text}
 }
+fn deep_evaluation_data(data:&Value)->Value{
+    if data["deep_research"]!=true{return data.clone()}
+    let mut result=data.clone();let mut rows=data["items"].as_array().cloned().unwrap_or_default();
+    rows.sort_by_key(|r|(r["bronstatus"]!="gelezen",r["brontype"]!="primaire_bron"));
+    rows.truncate(12);
+    for row in &mut rows{for (k,max) in [("broninhoud",850),("samenvatting_zoekresultaat",180)]{if let Some(v)=row[k].as_str(){row[k]=json!(v.chars().take(max).collect::<String>());}}}
+    result["items"]=json!(rows);result
+}
 async fn analyse_sources_for_owner(mode:&str,question:&str,data:&Value,account:Option<&str>,background:bool)->String{
     let role=match mode{"nieuws"=>"nieuws","verkeer"=>"route","web"|"formulier"=>"onderzoek",_=>""};
     let instruction=account.and_then(|a|crate::office::specialist_instruction(a,role)).filter(|s|role=="onderzoek"||!s.trim().is_empty());
     let failed=|message:&str|{if role=="onderzoek"&&instruction.is_some(){if let Some(a)=account{crate::office::record_monitor_problem(a,role,false);}public_review_fallback(mode,data)}else{message.to_owned()}};
-    let Ok(_slot)=tokio::time::timeout(Duration::from_secs(if role=="onderzoek"{8}else{20}),crate::hermes::slot().lock()).await else{return failed("Ik heb de bron opgehaald, maar de lokale analyse is nog bezig met een andere taak.")};
-    let Ok(client)=reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(if background&&role=="onderzoek"{32}else if background{60}else{22})).build()else{return failed("De lokale analyse is niet beschikbaar.")};
-    let mut body=request(question,data,mode);
+    let deep=data["deep_research"]==true;let Ok(_slot)=tokio::time::timeout(Duration::from_secs(if deep{20}else if role=="onderzoek"{8}else{20}),crate::hermes::slot().lock()).await else{return failed("Ik heb de bron opgehaald, maar de lokale analyse is nog bezig met een andere taak.")};
+    let Ok(client)=reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(if deep{85}else if background&&role=="onderzoek"{32}else if background{60}else{22})).build()else{return failed("De lokale analyse is niet beschikbaar.")};
+    let review_data=deep_evaluation_data(data);let mut body=request(question,&review_data,mode);
     if let Some(instructie)=instruction.as_ref(){
         let prompt=body["messages"][0]["content"].as_str().unwrap_or("");
         let prompt=if role=="onderzoek"{prompt.replacen("Je bent Sam, lokale informatieanalyse van Focus.","Je bent de onderzoeksspecialist voor Sam. Lever uitsluitend het onderbouwde resultaat dat Sam in haar eigen stem kan doorgeven.",1)}else{prompt.to_owned()};
@@ -504,7 +603,7 @@ async fn analyse_sources_for_owner(mode:&str,question:&str,data:&Value,account:O
         // This is an explicitly requested answer, not a proactive alert. The
         // manager checks and can send back one correction while the same
         // bounded local model slot is held; preserve only actual source facts.
-        let reviewed=crate::office::coordinate_specialist_locked(a,role,instruction,&json!({"vraag":question,"brondata":data}),&spoken,true).await;
+        let reviewed=crate::office::coordinate_specialist_locked(a,role,instruction,&json!({"vraag":question,"brondata":review_data}),&spoken,true).await;
         if matches!(reviewed.status,"goedgekeurd"|"gecorrigeerd")&&!reviewed.text.trim().is_empty(){return traffic_speech_output(mode,reviewed.text.chars().take(1200).collect(),data);}
         return public_review_fallback(mode,data);
     }

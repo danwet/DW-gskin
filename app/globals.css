@@ -4614,16 +4614,16 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
   .dark .focus-kaart-achtergrond[data-actief=true][data-laag=kaart][data-palet-keuze]:not([data-palet-gereed=dark]) .focus-kaart-canvas{filter:grayscale(1) var(--kaart-mail-blur,blur(0px))}
   .focus-kaart-achtergrond[data-actief=true][data-laag=kaart][data-palet-keuze][data-palet-fout=true]:not([data-afgedekt=true])::after{content:"Kaartpalet tijdelijk niet beschikbaar";position:absolute;left:var(--kaart-kader-links);bottom:calc(var(--kaart-kader-onder) + 18px);font-size:11px;color:var(--muted);pointer-events:none}
 
-  .focus-kaart-credits.focus-kaart-credits-vast{position:fixed;z-index:33;left:var(--kaart-credit-links,8px);right:12px;bottom:5px;transition:filter .68s cubic-bezier(.2,.8,.2,1),left .2s linear}
-  /* In rust blijft de bron op zijn vaste linkeronderhoek. Dezelfde bewegende
-     paneelrand bedekt hem (zonder een transparante zijbalk met tekst te laten
-     overlappen). In actieve kaartmodus blijft de link bereikbaar naast de kolom. */
-  .focus-kaart-credits-vast[data-actief=false]{z-index:29;clip-path:inset(0 0 0 0px);transition:filter .68s cubic-bezier(.2,.8,.2,1),clip-path .2s linear}
-  .gskin2-dashboard:has(.gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .gskin2-context-vak) .focus-kaart-credits-vast[data-actief=false]{clip-path:inset(0 0 0 calc(var(--focus-sidebar-width,426px) + 17px))}
-  .gskin2-dashboard:has(.gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .gskin2-context-vak) .focus-kaart-credits-vast[data-actief=true]{left:calc(var(--kaart-credit-links,8px) + var(--focus-sidebar-width,426px) + 25px);text-align:left}
-  @media(prefers-reduced-motion:reduce){.focus-kaart-credits-vast[data-actief=false]{transition:none}}
+  .focus-kaart-credits.focus-kaart-credits-vast{position:fixed;z-index:29;left:var(--kaart-credit-links,8px);right:12px;bottom:5px;clip-path:inset(0 0 0 0px);transition:filter .68s cubic-bezier(.2,.8,.2,1),clip-path .2s linear}
+  /* Fixed lower-left attribution in both modes. The floating panel slides
+     across it; the text does not travel. A permanently pinned panel leaves
+     active attribution in front at that exact position, accessible and legible. */
+  .gskin2-dashboard:has(.gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .gskin2-context-vak) .focus-kaart-credits-vast[data-actief=false],
+  .gskin2-dashboard:has(.gskin2-columns[data-links-weg="true"][data-links-peek="true"] .gskin2-context-vak) .focus-kaart-credits-vast[data-actief=true]{clip-path:inset(0 0 0 calc(var(--focus-sidebar-width,426px) + 17px))}
+  .gskin2-dashboard:has(.gskin2-columns:not([data-links-weg="true"]) .gskin2-context-vak) .focus-kaart-credits-vast[data-actief=true]{z-index:33}
+  @media(prefers-reduced-motion:reduce){.focus-kaart-credits.focus-kaart-credits-vast{transition:none}}
   .focus-kaart-credits-vast[hidden]{display:none}
-  .focus-kaart-credits-vast[data-actief=true]:not([data-afgedekt=true]){filter:none;transition-property:left}
+  .focus-kaart-credits-vast[data-actief=true]:not([data-afgedekt=true]){filter:none;transition-property:clip-path}
   .focus-kaart-credits-vast[data-afgedekt=true]{--kaart-mail-blur:blur(4px)}
   /* One translucent left glass surface in both idle and street view.
      It travels with the z30 sidebar above the post-it wall, beginning below

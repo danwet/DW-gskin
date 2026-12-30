@@ -23,6 +23,7 @@ import { PAGINA_VAK } from "@/lib/page-layout";
 import { useApp } from "./AppProvider";
 import {FocusNotitiesKoppeling} from "./FocusNotities";
 import {WindyWebcamsInstellingen} from "./WindyWebcamsInstellingen";
+import {TavilyInstellingen} from "./TavilyInstellingen";
 import { engines, type Engine } from "@/lib/agent/lokaal-vooruitzicht";
 import { YouTubeAccount } from "./YouTube";
 import { SonosInstellingen } from "./Sonos";
@@ -101,6 +102,7 @@ type Pagina =
   | { id: "taken" }
   | { id: "focus-notities" }
   | { id: "windy-webcams" }
+  | { id: "tavily" }
   | { id: "handtekening" }
   | { id: "weergave" }
   | { id: "weergave-keuze" }
@@ -584,6 +586,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
     taken: "Google Tasks",
     "focus-notities":"Google Docs",
     "windy-webcams":"Windy Webcams",
+    tavily:"Tavily · Scout",
     handtekening: "Handtekening",
     hue: "Hue",
     sonos: "Sonos",
@@ -668,8 +671,11 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
         return <div className="focus-settings-tilegrid">
           <DesktopGroep titel="Google"><DesktopRij icon="mail" label="Gmail" sub="Mail ophalen en afhandelen" value={verbinding?verbinding.status==="connected"?"Gekoppeld":"Opnieuw koppelen":server?"Niet gekoppeld":"Niet bevestigd"} onClick={()=>duw({id:"gmail-koppeling"})}/><DesktopRij icon="calendar" label="Agenda" sub="Afspraken via je Google-account" value={account?.name??"Niet bevestigd"}/><DesktopRij icon="calendar" label="Google Tasks" sub="Taken synchroniseren" value={taakStatus.status==="connected"?"Gekoppeld":"Beheren"} onClick={()=>duw({id:"taken"})}/>{desktop&&<DesktopRij icon="link" label="Google Docs" sub="Memo’s en opslagmap" value="Beheren" onClick={()=>duw({id:"focus-notities"})}/>}</DesktopGroep>
           {desktop&&<DesktopGroep titel="Kaartbronnen"><DesktopRij icon="link" label="Windy Webcams" sub="Lokale API-sleutel" value="Beheren" onClick={()=>duw({id:"windy-webcams"})}/></DesktopGroep>}
+          {desktop&&<DesktopGroep titel="Zoekbronnen"><DesktopRij icon="link" label="Tavily · Scout" sub="Lokale API-sleutel en zoekquotum" value="Beheren" onClick={()=>duw({id:"tavily"})}/></DesktopGroep>}
           <DesktopGroep titel="Media en thuis"><DesktopRij icon="display" label="YouTube" sub="Abonnementen" onClick={()=>duw({id:"youtube"})}/><DesktopRij icon="link" label="Socialit / X" sub="Sociale accounts" onClick={()=>duw({id:"socialit"})}/><DesktopRij icon="home" label="Hue en Sonos" sub="Apparaten verbinden via Thuis" onClick={()=>duw({id:"thuis"})}/></DesktopGroep>
         </div>;
+      case "tavily":
+        return desktop?<Scherm titel="Tavily · Scout" onTerug={terug}><TavilyInstellingen/></Scherm>:null;
       case "windy-webcams":
         return desktop?<Scherm titel="Windy Webcams" onTerug={terug}><WindyWebcamsInstellingen/></Scherm>:null;
       case "focus-notities":

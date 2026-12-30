@@ -538,6 +538,127 @@ def scout_search(query,deadline,local_review=None):
         if value and count<(6 if local_review else 3):rows[i].update(value);count+=1
     return {"beschikbaar":True,"bron":"Scout: openbare webzoekresultaten via "+", ".join(providers),"bronpogingen":list(dict.fromkeys(issues))[:8],"bron_type":"scout","opgehaald":now().isoformat(),"bronnen_gevonden":len(rows),"bronnen_gelezen":count,"items":rows,"beperking":f"{count} van {len(rows)} unieke bronnen hadden leesbare gecontroleerde openbare pagina-inhoud. Overige zijn alleen zoekfragmenten; institutionele herkomst is geen garantie van juistheid. Vergelijk onafhankelijke feiten en datums, benoem tegenspraak, onzekerheid en ervaringsberichten; citeer geen lange passages."}
 
+DEEP_MAX_BATCHES=4
+DEEP_MAX_CANDIDATES=40
+DEEP_MAX_READS=24
+def deep_rephrase(query,scope):
+    # Rephrase only from explicit public terms; retain every geographic or
+    # dietary qualifier. No conversational utterance or model-generated URL.
+    if scope:
+        category={"HairSalon":"kapsalons","Restaurant":"restaurants","Dentist":"tandartsen","AutoRepair":"autogarages"}.get(scope.get("categorie"))
+        place=scope.get("plaats","")
+        if category and safe_query(place):return f"{category} in {place} klantbeoordelingen reviews"
+    value=research_query(query)
+    return value if value and safe_query(value) else query
+
+def deep_scope(scope):
+    if not isinstance(scope,dict) or not safe_query(scope.get("plaats")) or scope.get("categorie") not in ("HairSalon","Restaurant","Dentist","AutoRepair"):return None
+    return {"plaats":scope["plaats"],"categorie":scope["categorie"]}
+
+def deep_sufficient(rows,scope,desired=5):
+    # A local comparison stops early only when exact confirmed businesses
+    # already meet the requested count; result titles alone never qualify.
+    if not scope:return False
+    names=set()
+    for row in rows:
+        if row.get("bronstatus")!="gelezen":continue
+        for r in row.get("review_candidates",[]):
+            if r.get("plaats")==scope["plaats"] and r.get("aantal",0)>0:names.add(" ".join(words(r.get("naam",""))))
+    return len(names)>=desired
+
+def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda *_:None,client_class=None,registry=None,cooldown=provider_backoff,read_page=None,pause=time.sleep,checker=None,tavily_count=0,ask_tavily=None):
+    """Four actual 10-hit batches, independent enabled providers, genuine
+    page two or one bounded rephrased second batch. Never retry a blocked or
+    throttled provider. Keep the partial evidence if the next batch fails."""
+    import queue,threading
+    try:
+        if checker is None:
+            import public_form as f
+            checker=f.check_url
+        if client_class is None or registry is None:
+            from ddgs import DDGS
+            from ddgs.engines import ENGINES
+            client_class=DDGS;registry=ENGINES
+    except ImportError:
+        if not ask_tavily:return scout_failure(["zoekbibliotheek_ontbreekt"])
+        if checker is None:return scout_failure(["zoekbibliotheek_ontbreekt"])
+        registry={};client_class=None
+    local_review=deep_scope(local_review)
+    desired=max(1,min(10,int(desired))) if isinstance(desired,int) else 5
+    reader=read_page or scout_page
+    engines=enabled_search_engines(registry,"text")
+    tavily_count=max(0,min(3,tavily_count)) if type(tavily_count) is int and ask_tavily else 0
+    if not engines and not tavily_count:return scout_failure(["zoekdienst_geen_ingeschakelde"])
+    # One official keyed Tavily batch first when configured, then supported
+    # independent providers, with additional distinct Tavily query variants
+    # if evidence is still insufficient. No secret crosses into this process.
+    first=[(name,provider,1,query) for name,provider in engines]
+    alternate=deep_rephrase(query,local_review)
+    second=[(name,provider,1,alternate) if alternate!=query and i==0 else (name,provider,2,query) for i,(name,provider) in enumerate(engines)]
+    tavily=[("tavily","tavily",i,query) for i in range(tavily_count)]
+    plans=tavily[:1]+first[:1]+tavily[1:2]+first[1:]+tavily[2:]+second if tavily else first+second
+    rows=[];seen=set();issues=[];used=[];blocked=set();batches=0;attempted=0;inspected=0;domain_counts={}
+    for name,provider,page,q in plans:
+        if batches>=DEEP_MAX_BATCHES:break
+        if deadline-time.monotonic()<2 or len(rows)>=DEEP_MAX_CANDIDATES or deep_sufficient(rows,local_review,desired):break
+        if provider in blocked or (provider!="tavily" and cooldown(provider)):issues.append("zoekdienst_wachttijd");continue
+        if batches:pause(min(2,max(0,deadline-time.monotonic()-1)))
+        if deadline-time.monotonic()<1:break
+        batches+=1
+        try:
+            if provider=="tavily":
+                response=ask_tavily(page)
+                if not isinstance(response,dict) or response.get("ok") is not True:
+                    issues.append("zoekdienst_onbereikbaar");blocked.add(provider);progress("batch",batches,len(rows),inspected);continue
+                got=response.get("results",[])
+                raw=[{"title":r.get("title"),"url":r.get("url"),"body":r.get("content")} for r in got[:10] if isinstance(r,dict)] if isinstance(got,list) else []
+            else:
+                with client_class(timeout=min(8,max(1,int(deadline-time.monotonic())))) as client:
+                    raw=client.text(q,region="nl-nl",max_results=10,backend=name,page=page)
+            if not isinstance(raw,list):raise ValueError("unusable provider response")
+            if raw:used.append(name)
+            else:issues.append("geen_zoekresultaat")
+            candidates=scout_candidates(raw[:10],query,checker,local_review)
+        except Exception as exc:
+            code,wait=search_error(exc);issues.append(code);blocked.add(provider);
+            if provider!="tavily":cooldown(provider,wait)
+            progress("batch",batches,len(rows),inspected);continue
+        fresh=[]
+        for r in candidates:
+            domain=scout_domain(r["url"])
+            if r["url"] in seen or domain_counts.get(domain,0)>=(4 if local_review else 2):continue
+            if len(rows)>=DEEP_MAX_CANDIDATES:break
+            seen.add(r["url"]);domain_counts[domain]=domain_counts.get(domain,0)+1;rows.append(r);fresh.append(r)
+        progress("batch",batches,len(rows),inspected)
+        # 6 actual source reads per 10-hit batch, never exceed 24 attempts total.
+        targets=[r for r in fresh if r["brontype"]!="ervaringsbericht"][:min(6,DEEP_MAX_READS-attempted)]
+        attempted+=len(targets);out=queue.Queue();slots=threading.Semaphore(3)
+        def work(r):
+            with slots:
+                try:
+                    left=min(deadline,time.monotonic()+12);value=reader(r["url"],left,local_review=local_review) if left>time.monotonic()+.2 else None
+                    out.put((r,value))
+                except Exception:out.put((r,None))
+        for r in targets:threading.Thread(target=work,args=(r,),daemon=True).start()
+        for _ in targets:
+            try:r,value=out.get(timeout=max(.01,deadline-time.monotonic()))
+            except queue.Empty:break
+            if value and value.get("bronstatus")=="gelezen":r.update(value);inspected+=1
+        progress("sources",batches,len(rows),inspected)
+    if not rows:return scout_failure(issues or ["geen_zoekresultaat"])
+    return {"beschikbaar":True,"bron":"Scout: openbare webzoekresultaten via "+", ".join(dict.fromkeys(used)),"bron_type":"scout","opgehaald":now().isoformat(),"bronnen_gevonden":len(rows),"bronnen_gelezen":inspected,"batches":batches,"bronpogingen":list(dict.fromkeys(issues))[:8],"items":rows,"beperking":f"{inspected} van {len(rows)} unieke bronkandidaten hadden leesbare gecontroleerde openbare pagina-inhoud. Overige zijn alleen zoekfragmenten. Een bronkandidaat is geen bevestiging van een feit; noem onzekerheid, datum en bron, geen lange passages."}
+
+def deep_search(query,local_review=None,desired=5,progress=lambda *_:None,budget=360,tavily_count=0,ask_tavily=None):
+    if not safe_query(query):return failed("Zoek alleen met korte, openbare trefwoorden zonder privégegevens.")
+    query=research_query(query)
+    if not query:return failed("Geen bruikbaar openbaar zoekonderwerp meegegeven.")
+    deadline=time.monotonic()+max(8,min(360,int(budget)))
+    result=deep_scout_search(query,deadline-(0 if local_review else 4),local_review,desired,progress,tavily_count=tavily_count,ask_tavily=ask_tavily)
+    if not result.get("beschikbaar") and not local_review:
+        alternate=encyclopedia(query,min(time.monotonic()+4,deadline))
+        if alternate:return alternate
+    return result
+
 def search(mode,query,recipe=False,scout=False,budget_sec=25,local_review=None):
     if not safe_query(query):return failed("Zoek alleen met korte, openbare trefwoorden zonder privégegevens.")
     if mode in ("web","nieuws") and query.strip():
@@ -655,10 +776,19 @@ def traffic(query):
 def main(d):
     mode=d.get("modus");q=d.get("zoekterm","")
     if mode=="memo_media":return public_memo_photo(q,d.get("source_url",""),d.get("variant"),time.monotonic()+7.0) or {}
+    if mode=="deep_web":
+        def progress(phase,batches,candidates,inspected):print(json.dumps({"progress":{"phase":phase,"batches":batches,"candidates":candidates,"inspected":inspected}},separators=(",",":")),flush=True)
+        def ask_tavily(index):
+            print(json.dumps({"tavily_request":index},separators=(",",":")),flush=True)
+            line=sys.stdin.readline(128_001)
+            if len(line)>128_000:return {}
+            try:return json.loads(line)
+            except Exception:return {}
+        return deep_search(q,d.get("local_review"),d.get("desired",5),progress,d.get("budget_sec",360),d.get("tavily_count",0),ask_tavily)
     if mode=="verkeer":return traffic(q)
     if mode in ("nieuws","web"):return search(mode,q,d.get("recept") is True,d.get("scout") is True,d.get("budget_sec",25),d.get("local_review"))
     return failed("Onbekende openbare bron.")
 if __name__=="__main__":
-    try: result=main(json.load(sys.stdin))
+    try: result=main(json.loads(sys.stdin.readline(128_001)))
     except Exception: result=failed("De openbare bron is tijdelijk niet bereikbaar of niet leesbaar.")
     print(json.dumps(result,ensure_ascii=False,allow_nan=False))

@@ -17,6 +17,7 @@ mod memo_retry;
 mod memo_pdf;
 mod hvc;
 mod public_info;
+mod tavily;
 mod specialist_monitor;
 mod weer;
 mod kaart_data;
@@ -1788,6 +1789,14 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
             // Read only the specialist's already confirmed, bounded local cache.
             ([(header::CACHE_CONTROL,"no-store")],Json(specialist_monitor::cached_news(&a.account))).into_response()
+        }
+        (Method::POST,"/native/tavily/status") => {
+            let Ok(Json(a))=Json::<tavily::Account>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
+            let status=tavily::status(&a.account).await;if !verified_work_owner(&a.account){return StatusCode::FORBIDDEN.into_response()} ([(header::CACHE_CONTROL,"no-store")],Json(status)).into_response()
+        }
+        (Method::POST,"/native/tavily/key") => {
+            let Ok(Json(a))=Json::<tavily::KeyInput>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
+            match tavily::save_key(a).await{Ok(v)=>([(header::CACHE_CONTROL,"no-store")],Json(v)).into_response(),Err(e)=>fout(StatusCode::BAD_REQUEST,e)}
         }
         (Method::POST,"/native/windy/status") => {
             let Ok(Json(a))=Json::<windy_webcams::Account>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}

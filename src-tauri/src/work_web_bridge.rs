@@ -218,6 +218,11 @@ pub(crate) async fn activate_from_keychain(owner:String){
 }
 /// Immediately deny all future/in-flight replies and zero the key; closing
 /// the listener cannot interrupt other local applications or mobile gateway.
+/// A previously accepted remote public read may finish without its paid
+/// call, but not after the broker/owner grant is revoked or the Mac locks.
+pub(crate) fn detached_research_allowed(owner:&str)->bool{
+    !crate::screen_lock::locked()&&ACTIVE.lock().ok().is_some_and(|v|v.as_ref().is_some_and(|(b,task)|b.owner==owner&&!task.is_finished()&&b.live_allowed()))
+}
 pub(crate) fn revoke_active(){if let Ok(mut active)=ACTIVE.lock(){if let Some((b,task))=active.take(){b.revoke();task.abort();}}}
 
 // A local signed-app settings click may amend only the pre-existing owner

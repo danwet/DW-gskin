@@ -5,7 +5,7 @@ export function bredeInstellingenToegestaan({native,breed,iosStandalone,touchSta
 export const desktopSettingsGroups = [
   {label:"Account",items:[
     {id:"account",label:"Mijn account",icon:"person",omschrijving:"Je persoonlijke profiel en veilige toegang tot Focus.",zoek:"profiel naam roepnaam google inloggen uitloggen sessie account"},
-    {id:"koppelingen",label:"Koppelingen",icon:"link",omschrijving:"Alle diensten en gekoppelde accounts op één plek.",zoek:"gmail mail google agenda taken tasks youtube socialit x twitter hue sonos koppelen ontkoppelen"},
+    {id:"koppelingen",label:"Koppelingen",icon:"link",omschrijving:"Alle diensten en gekoppelde accounts op één plek.",zoek:"gmail mail google agenda taken tasks youtube tavily scout zoekbronnen socialit x twitter hue sonos koppelen ontkoppelen"},
     {id:"ai-accounts",label:"AI & accounts",icon:"cpu",omschrijving:"Technische diensten, modelkeuze, sleutels en verbruik.",zoek:"hermes ollama phonic api sleutel key budget maandtegoed provider openai anthropic gemini openrouter lokaal modellen mailtriage"},
   ]},
   {label:"Intelligentie",items:[
@@ -24,7 +24,7 @@ export const desktopSettingsGroups = [
 export type DesktopSettingsRoot = typeof desktopSettingsGroups[number]["items"][number]["id"];
 export type DesktopSettingsIcon = typeof desktopSettingsGroups[number]["items"][number]["icon"];
 const doorverwijzing:Record<string,DesktopSettingsRoot>={
-  account:"account",koppelingen:"koppelingen",socialit:"koppelingen",gmail:"koppelingen","gmail-koppeling":"koppelingen",youtube:"koppelingen",taken:"koppelingen","focus-notities":"koppelingen","windy-webcams":"koppelingen",
+  account:"account",koppelingen:"koppelingen",socialit:"koppelingen",gmail:"koppelingen","gmail-koppeling":"koppelingen",youtube:"koppelingen",taken:"koppelingen","focus-notities":"koppelingen","windy-webcams":"koppelingen",tavily:"koppelingen",
   "ai-accounts":"ai-accounts",hermes:"ai-accounts",phonic:"ai-accounts","phonic-dashboard":"ai-accounts","phonic-instellingen":"assistent","phonic-account":"ai-accounts","lokale-engine":"ai-accounts","provider-keuze":"ai-accounts",
   assistent:"assistent","phonic-gesprek":"assistent",persoonlijk:"assistent",agents:"agents",opdrachten:"opdrachten",logboek:"logboek",brein:"brein",
   weergave:"weergave","weergave-keuze":"weergave",notitie:"weergave","notitie-font":"weergave","notitie-tekstgrootte":"weergave","skin-keuze":"weergave","versie-keuze":"weergave","weggewerkt-keuze":"weergave","temperatuur-keuze":"weergave","weerlocatie-keuze":"weergave",zoom:"weergave",handtekening:"weergave","mail-geheugen":"weergave",
