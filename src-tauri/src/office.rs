@@ -208,6 +208,12 @@ fn cancel_input(reference:Option<&str>,references:&[String],status:&str)->Option
  let refs=match(reference,references.is_empty()){(Some(r),true)=>vec![r.to_owned()],(None,false)=>references.to_vec(),_=>return None};
  if refs.is_empty()||refs.len()>2||refs.iter().enumerate().any(|(i,r)|refs[..i].contains(r)||r.split_once('-').is_none_or(|(year,n)|year.len()!=4||!(4..=12).contains(&n.len())||!year.bytes().all(|b|b.is_ascii_digit())||!n.bytes().all(|b|b.is_ascii_digit()))){return None}Some(refs)
 }
+impl Request{pub(crate) fn is_unlock(&self)->bool{self.action=="unlock_assignments"}}
+pub(crate) async fn unlock_request(a:Request)->Response{
+ if !a.is_unlock()||a.status!="confirmed"||a.reference.is_some()||!a.references.is_empty()||!crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus en bevestig toegang tot het opdrachtenregister.")}
+ let result=crate::assignment_register::unlock_existing(&a.account).await;
+ ([(axum::http::header::CACHE_CONTROL,"no-store")],Json(result)).into_response()
+}
 pub fn request(a:Request)->Response{if a.action=="cancel_assignment"{
  if !crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus om deze opdracht af te sluiten.")}
  let Some(refs)=cancel_input(a.reference.as_deref(),&a.references,&a.status)else{return error(StatusCode::BAD_REQUEST,"Bevestig de exacte opdrachtreferentie.")};;

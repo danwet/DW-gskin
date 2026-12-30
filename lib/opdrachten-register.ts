@@ -1,11 +1,14 @@
 export const opdrachtStatus={accepted:"Ontvangen",running:"Bezig",awaiting_confirmation:"Wacht op bevestiging",awaiting_daan:"Wacht op mij",dispatched:"Verzonden · wacht op bevestiging",confirmed:"Geslaagd",cancelled:"Geannuleerd",failed:"Mislukt",unknown:"Uitkomst niet bevestigd"} as const;
-export const opdrachtBewijs={accepted:"Opdracht aangenomen",work_started:"Werk gestart",confirmation_required:"Bevestiging nodig",partial_result:"Gedeeltelijk resultaat",provider_dispatched:"Verzonden aan de uitvoerende dienst",provider_verified:"Uitvoering bevestigd door de dienst",feedback_delivered:"Terugkoppeling afgeleverd",user_accepted:"Door jou bevestigd",result_ready:"Werkpakket gereed",user_cancelled:"Door jou geannuleerd",work_failed:"Werkfase mislukt",interrupted:"Onderbroken",receipt_unknown:"Ontvangst niet bevestigd"} as const;
+export const opdrachtBewijs={accepted:"Opdracht aangenomen",work_started:"Werk gestart",confirmation_required:"Bevestiging nodig",partial_result:"Gedeeltelijk resultaat",provider_dispatched:"Verzonden aan de uitvoerende dienst",provider_verified:"Uitvoering bevestigd door de dienst",feedback_delivered:"Terugkoppeling afgeleverd",user_accepted:"Door jou bevestigd",result_ready:"Werkpakket gereed",user_cancelled:"Door jou geannuleerd",work_failed:"Werkfase mislukt",interrupted:"Onderbroken",receipt_unknown:"Ontvangst niet bevestigd",research_retry:"Onderzoek opnieuw gestart",prewrite_retry:"Hervatting vóór verzending"} as const;
 export const opdrachtRol={sam:"Sam",mail:"Mail",betalingen:"Betalingen",route:"Verkeer",nieuws:"Nieuws",onderzoek:"Onderzoek",ontwerp:"Ontwerp",schrijven:"Schrijver",kwaliteit:"Kwaliteitscontrole"} as const;
 export const opdrachtSoort={research:"Onderzoek",agenda:"Agenda",task:"Taak",memo:"Memo",map:"Kaart",route:"Route",other:"Opdracht",design:"Ontwerp",write:"Schrijven",quality:"Kwaliteitscontrole",save:"Opslaan",return:"Terugkoppeling"} as const;
 export const opdrachtGate={plan:"Plan en afbakening",midpoint:"Tussentijdse controle",final:"Eindcontrole"} as const;
-export const opdrachtGateBewijs={scope_agreed:"Afbakening bevestigd",handoff_verified:"Overdracht geverifieerd",packages_verified:"Werkpakketten geverifieerd"} as const;
+export const opdrachtGateBewijs={scope_agreed:"Afbakening bevestigd",handoff_verified:"Overdracht geverifieerd",packages_verified:"Werkpakketten geverifieerd",user_accepted:"Door jou aanvaard"} as const;
 export type OpdrachtGate={stage:keyof typeof opdrachtGate;tijd:number;evidence:keyof typeof opdrachtGateBewijs;packages:string[];members:(keyof typeof opdrachtRol)[]};
-export type Opdracht={id:string;reference:string;parent:string|null;role:keyof typeof opdrachtRol;origin:"native"|"remote";kind:keyof typeof opdrachtSoort;instruction:string;status:keyof typeof opdrachtStatus;evidence:keyof typeof opdrachtBewijs;created:number;updated:number;can_cancel?:boolean;required_gates?:(keyof typeof opdrachtGate)[];gates?:OpdrachtGate[]};
+export const onderzoekFase={searching:"Bronnen zoeken",reading:"Bronnen lezen",evaluating:"Bronnen beoordelen",completed:"Onderzoeksresultaat gereed",partial:"Gedeeltelijk resultaat"} as const;
+export type OnderzoekVoortgang={phase:keyof typeof onderzoekFase;batches:number;candidates:number;inspected:number;updated:number};
+export type OnderzoekStatus={progress:OnderzoekVoortgang|null;result_available:boolean;result_partial:boolean|null;result_updated:number|null};
+export type Opdracht={id:string;reference:string;parent:string|null;role:keyof typeof opdrachtRol;origin:"native"|"remote";kind:keyof typeof opdrachtSoort;instruction:string;status:keyof typeof opdrachtStatus;evidence:keyof typeof opdrachtBewijs;created:number;updated:number;can_cancel?:boolean;research_status?:OnderzoekStatus|null;retry_of?:string|null;historical_attempt?:boolean;required_gates?:(keyof typeof opdrachtGate)[];gates?:OpdrachtGate[]};
 export const geldigeOpdrachtReferentie=(v:unknown):v is string=>typeof v==="string"&&/^[0-9]{4}-[0-9]{4,12}(?:\.[0-9]{2})?$/.test(v);
 const id=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{32}$/.test(v);
 const key=<T extends object>(o:T,v:unknown):v is keyof T=>typeof v==="string"&&Object.hasOwn(o,v);
@@ -14,22 +17,44 @@ function geldigeGates(r:Opdracht){
  if(r.required_gates===undefined&&r.gates===undefined)return true;
  const required=r.required_gates,gates=r.gates;
  if(!Array.isArray(required)||required.length>3||!required.every(x=>key(opdrachtGate,x))||new Set(required).size!==required.length||!Array.isArray(gates)||gates.length>3)return false;
- return new Set(gates.map(g=>g?.stage)).size===gates.length&&gates.every(g=>g&&key(opdrachtGate,g.stage)&&required.includes(g.stage)&&tijd(g.tijd)&&key(opdrachtGateBewijs,g.evidence)&&Array.isArray(g.packages)&&g.packages.length<=99&&g.packages.every(geldigeOpdrachtReferentie)&&Array.isArray(g.members)&&g.members.length<=9&&g.members.every(m=>key(opdrachtRol,m)));
+ return new Set(gates.map(g=>g?.stage)).size===gates.length&&gates.every(g=>g&&key(opdrachtGate,g.stage)&&tijd(g.tijd)&&key(opdrachtGateBewijs,g.evidence)&&Array.isArray(g.packages)&&g.packages.length<=99&&g.packages.every(geldigeOpdrachtReferentie)&&Array.isArray(g.members)&&g.members.length<=9&&g.members.every(m=>key(opdrachtRol,m)));
+}
+// Optional progress is display-only, never proof of delivery or permission
+// to cancel. A malformed extension cannot hide an otherwise valid root.
+export function leesOnderzoekStatus(v:unknown):OnderzoekStatus|null{
+ if(!v||typeof v!=="object")return null;
+ const s=v as OnderzoekStatus;
+ if(typeof s.result_available!=="boolean"||(s.result_available?(typeof s.result_partial!=="boolean"||!tijd(s.result_updated)):(s.result_partial!==null||s.result_updated!==null)))return null;
+ const p=s.progress;
+ if(p!==null&&(!p||!key(onderzoekFase,p.phase)||!Number.isInteger(p.batches)||p.batches<0||p.batches>24||!Number.isInteger(p.candidates)||p.candidates<0||p.candidates>240||!Number.isInteger(p.inspected)||p.inspected<0||p.inspected>p.candidates||!tijd(p.updated)))return null;
+ return {progress:p?{phase:p.phase,batches:p.batches,candidates:p.candidates,inspected:p.inspected,updated:p.updated}:null,result_available:s.result_available,result_partial:s.result_partial,result_updated:s.result_updated};
 }
 function geldigeOpdracht(v:unknown):v is Opdracht{
  if(!v||typeof v!=="object")return false;
  const r=v as Opdracht;
  return id(r.id)&&geldigeOpdrachtReferentie(r.reference)&&(r.parent===null?!r.reference.includes("."):id(r.parent)&&r.parent!==r.id&&r.reference.includes("."))&&key(opdrachtRol,r.role)&&(r.origin==="native"||r.origin==="remote")&&key(opdrachtSoort,r.kind)&&typeof r.instruction==="string"&&r.instruction.trim().length>0&&Array.from(r.instruction).length<=500&&key(opdrachtStatus,r.status)&&key(opdrachtBewijs,r.evidence)&&tijd(r.created)&&tijd(r.updated)&&r.updated>=r.created&&(r.can_cancel===undefined||typeof r.can_cancel==="boolean")&&geldigeGates(r);
 }
-export function leesOpdrachten(v:unknown):Opdracht[]|null{
+function projecteer(r:Opdracht):Opdracht {
+ return {id:r.id,reference:r.reference,parent:r.parent,role:r.role,origin:r.origin,kind:r.kind,instruction:r.instruction,status:r.status,evidence:r.evidence,created:r.created,updated:r.updated,
+  can_cancel:r.can_cancel===true,research_status:leesOnderzoekStatus(r.research_status),retry_of:id(r.retry_of)?r.retry_of:null,historical_attempt:r.historical_attempt===true,
+  required_gates:r.required_gates??[],gates:(r.gates??[]).map(g=>({stage:g.stage,tijd:g.tijd,evidence:g.evidence,packages:[...g.packages],members:[...g.members]}))};
+}
+/** A malformed historical row must not conceal unrelated exact valid roots.
+ * Never choose between duplicate IDs/references or invent a missing parent. */
+export function leesOpdrachtenWeergave(v:unknown):{rows:Opdracht[];invalidCount:number}|null{
  if(!v||typeof v!=="object")return null;
  const x=v as {available?:unknown;assignments?:unknown};
- if(x.available!==true||!Array.isArray(x.assignments)||x.assignments.length>200||!x.assignments.every(geldigeOpdracht))return null;
- const rows=x.assignments as Opdracht[],byId=new Map(rows.map(r=>[r.id,r]));
- if(byId.size!==rows.length||new Set(rows.map(r=>r.reference)).size!==rows.length)return null;
- if(rows.some(r=>{const p=r.parent?byId.get(r.parent):undefined;return !!p&&(p.parent!==null||p.origin!==r.origin||!r.reference.startsWith(p.reference+"."));}))return null;
- return rows;
+ if(x.available!==true||!Array.isArray(x.assignments)||x.assignments.length>200)return null;
+ const ids=new Map<string,number>(),refs=new Map<string,number>();
+ for(const xrow of x.assignments){if(xrow&&typeof xrow==="object"){const r=xrow as Partial<Opdracht>;if(id(r.id))ids.set(r.id,(ids.get(r.id)??0)+1);if(geldigeOpdrachtReferentie(r.reference))refs.set(r.reference,(refs.get(r.reference)??0)+1);}}
+ const candidates=x.assignments.filter(geldigeOpdracht).filter(r=>ids.get(r.id)===1&&refs.get(r.reference)===1).map(projecteer),byId=new Map(candidates.map(r=>[r.id,r]));
+ const rows=candidates.filter(r=>{const p=r.parent?byId.get(r.parent):undefined;return !p||(p.parent===null&&p.origin===r.origin&&r.reference.startsWith(p.reference+"."));});
+ return {rows,invalidCount:x.assignments.length-rows.length};
 }
+export function leesOpdrachten(v:unknown):Opdracht[]|null{const data=leesOpdrachtenWeergave(v);return data&&data.invalidCount===0?data.rows:null;}
+export const opdrachtRegisterProbleem={owner_or_lock:"Focus is niet aangemeld of de Mac is vergrendeld.",file_unavailable:"Het lokale registerbestand is niet beschikbaar.",key_missing:"De bestaande sleutel van het opdrachtenregister is niet gevonden. Er wordt geen nieuwe sleutel aangemaakt.",key_locked_or_denied:"De Mac-sleutelhanger geeft geen toegang tot de bestaande registersleutel.",authentication_failed:"Het bestaande register kon niet veilig worden ontsleuteld. Er wordt niets overschreven.",parse_failed:"Het bestaande register is onleesbaar. Er wordt niets gewijzigd.",changed_context:"De aangemelde Focus-sessie is gewijzigd. Vernieuw de lijst.",register_busy:"Het register is tijdelijk bezet. Probeer opnieuw."} as const;
+export type OpdrachtRegisterProbleem=keyof typeof opdrachtRegisterProbleem;
+export function leesRegisterProbleem(v:unknown):OpdrachtRegisterProbleem|null{if(!v||typeof v!=="object")return null;const p=v as {available?:unknown;reason?:unknown};return p.available===false&&key(opdrachtRegisterProbleem,p.reason)?p.reason:null;}
 /** Snapshot is bounded; do not invent a missing root for an orphaned child. */
 export function groepeerOpdrachten(rows:readonly Opdracht[]){
  const roots=rows.filter(r=>r.parent===null).sort((a,b)=>b.created-a.created||b.reference.localeCompare(a.reference));

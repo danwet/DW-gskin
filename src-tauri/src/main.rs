@@ -1775,7 +1775,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             (status, [(header::CACHE_CONTROL, "no-store")], Json(data)).into_response()
         }
         (Method::POST,"/native/briefing-spraak") => briefing_spraak(&gskin, request).await,
-        (Method::POST,"/native/office") => {let Ok(Json(a))=Json::<office::Request>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}office::request(a)}
+        (Method::POST,"/native/office") => {let Ok(Json(a))=Json::<office::Request>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}if a.is_unlock(){office::unlock_request(a).await}else{office::request(a)}}
         (Method::POST,"/native/specialisten/poll") => {
             let Ok(Json(a))=Json::<specialist_monitor::Poll>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
             // Use existing verified local session proof only; background source
