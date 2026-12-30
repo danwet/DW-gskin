@@ -4,6 +4,7 @@ import {useApp} from "./AppProvider";
 import {bruikbareLocatie,markeerReisAdvies,MINUUT,oorsprongVeranderd,reisAdvies,relevanteReizen,routeControleNodig,verwerkRouteMeting,onderbreekReisAdvies,vertrekTijd,AANKOMST_BUFFER,type ReisLocatie,type ReisStand} from "@/lib/reis-bewaking";
 import {speelSamHerinneringen} from "@/lib/sam-melding";
 import {leesWerkrit,reizenMetWerkrit,WERKRIT_EVENT} from "@/lib/werkrit-schema";
+import {leesCanoniekWerkrit,pasCanoniekWerkritToe,WERKRIT_CANONICAL_EVENT} from "@/lib/werkrit-sync";
 import {haalKaartlaag} from "@/lib/gev/focus-layer-data";
 import {valideerWerkroute} from "@/lib/gev/werkroute-kaart";
 import {werkrouteVertraging} from "@/lib/gev/werkroute-vertraging";
@@ -37,12 +38,12 @@ export function useReisBewaking(){
     const Adviezen=new Map<string,Adviesstatus>();
     const adviesStatus=(s:ReisStand):Adviesstatus=>({gemeldVertrek:s.gemeldVertrek,gemeldMinuten:s.gemeldMinuten,vertrekGemeld:s.vertrekGemeld,fileOnderbrokenVertrek:s.fileOnderbrokenVertrek,vertrekOnderbroken:s.vertrekOnderbroken});
     let bezig=false,positie:ReisLocatie|null=null,positieGepoogd=0,positieGeldigTot=0;
-    let locked=true,lockVersie=0,statusVersie=0,tickController:AbortController|null=null;
+    let locked=true,lockVersie=0,statusVersie=0,werkritKlaar=false,werkritVersie=0,tickController:AbortController|null=null;
     const leeft=()=>!controller.signal.aborted&&bron.current.account===eigenaar&&!locked;
     const afspraken=(nu:number)=>{
       if(!leeft())return [];
       const agenda=bron.current.ok&&nu-bron.current.geladen<5*MINUUT?relevanteReizen([...bron.current.agenda,...bron.current.morgen],nu):[];
-      return reizenMetWerkrit(agenda,leesWerkrit(eigenaar),nu);
+      return reizenMetWerkrit(agenda,werkritKlaar?leesWerkrit(eigenaar):null,nu);
     };
     const tik=async()=>{
       if(bezig||!leeft())return;
@@ -123,9 +124,13 @@ export function useReisBewaking(){
     window.addEventListener("gskin:screen-lock",lockEvent);
     const rev=statusVersie;void fetch("/native/screen-lock",{cache:"no-store",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(3000)])}).then(r=>r.ok?r.json():null).then(v=>{if(!controller.signal.aborted&&rev===statusVersie&&typeof v?.locked==="boolean")lock(v.locked);}).catch(()=>{});
     const schema=(e:Event)=>{if((e as CustomEvent).detail?.account===eigenaar)void tik();};window.addEventListener(WERKRIT_EVENT,schema);
+    // One local read on activation and on an explicit canonical save event,
+    // never a periodic sync or an automatic upload of the older local mirror.
+    const syncWerkrit=()=>{const rev=++werkritVersie;werkritKlaar=false;void leesCanoniekWerkrit(eigenaar,true,controller.signal).then(stand=>{if(controller.signal.aborted||rev!==werkritVersie)return;pasCanoniekWerkritToe(eigenaar,stand,true);werkritKlaar=true;void tik();}).catch(()=>{});};
+    const wijzigWerkrit=()=>{tickController?.abort();syncWerkrit();};window.addEventListener(WERKRIT_CANONICAL_EVENT,wijzigWerkrit);syncWerkrit();
     const timer=window.setInterval(()=>void tik(),MINUUT);
     const zichtbaar=()=>{if(document.visibilityState==="visible")void tik();};
     document.addEventListener("visibilitychange",zichtbaar);
-    return()=>{controller.abort();clearInterval(timer);window.removeEventListener("gskin:screen-lock",lockEvent);window.removeEventListener(WERKRIT_EVENT,schema);document.removeEventListener("visibilitychange",zichtbaar);resetPrivé();Adviezen.clear();};
+    return()=>{controller.abort();clearInterval(timer);window.removeEventListener("gskin:screen-lock",lockEvent);window.removeEventListener(WERKRIT_EVENT,schema);window.removeEventListener(WERKRIT_CANONICAL_EVENT,wijzigWerkrit);document.removeEventListener("visibilitychange",zichtbaar);resetPrivé();Adviezen.clear();};
   },[aan,eigenaar]);
 }

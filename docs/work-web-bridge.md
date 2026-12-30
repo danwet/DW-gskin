@@ -1,6 +1,6 @@
 # Focus work-web Mac capability broker
 
-The Mac side is a dedicated authenticated read-only service. It is not the native API or Ollama proxy. No Mac listener is started merely by installing Focus. After native Auth.js owner verification, the app reads the explicitly provisioned owner Keychain record silently. Missing/disabled/invalid records or inability to unlock fail closed. Native screen-lock controls remain unchanged; enabled authenticated remote-owner grants are separate, narrow read-only paths. No automatic home audio, home microphone, provider credential or cloud fallback.
+The Mac side is a dedicated authenticated service, read-only except the explicitly authorized owner work-route schedule setting. It is not the native API or Ollama proxy. No Mac listener is started merely by installing Focus. After native Auth.js owner verification, the app reads the explicitly provisioned owner Keychain record silently. Missing/disabled/invalid records or inability to unlock fail closed. Native screen-lock controls remain unchanged; enabled authenticated remote-owner grants are separate, narrow read-only paths. No automatic home audio, home microphone, provider credential or cloud fallback.
 
 ## Keychain provisioning
 
@@ -43,3 +43,37 @@ The local Hermes request uses the installed committed dependency environment (re
 - Actual local Dutch speech recognition: the installed Apple nl-NL/nl-BE recognizers lacked on-device assets (English wake model remains untouched). Existing cached MLX Whisper large-v3-turbo and the existing V2 `mlx_whisper` package transcribed a fully synthetic Chatterbox sentence verbatim in 23 seconds cold. All PCM stayed in RAM; no real user recording, microphone or network. A subsequent exact end-to-end synthetic WAV (87,040 PCM bytes) also transcribed correctly through the pinned offline Whisper subprocess in 20.02s. Choosing the verified local Whisper path first avoids uncertain Apple recognition availability.
 - Native synthetic fixtures: AES-GCM Node interoperability, owner and shape, replay, rate, actual local Router status/deny/revoke, PCM/WAV format. `cargo test --offline --manifest-path src-tauri/Cargo.toml work_web_ -- --test-threads=1`.
 - Must still test the installed signed app, actual Windows microphone permission and browser-to-Mac spoken turn, real provider responses, explicit owner GPS/route permission, real lock-state behavior, actual relay, browser audio and revocation. No actual user location or real account data has been used for these tests. No production inference/provider response claim follows from the synthetic transport tests.
+
+
+### Optional warm voice session
+When status advertises `voice-session`, an explicitly initiated authenticated call can send
+`{capability:"voice-session",action:"start",sessie:"<32 lowercase random hex>"}` and receives
+`{actief:true}` without waiting for model loading. Attach the same optional `sessie` to subsequent
+`hermes-audio` or `hermes` calls. Explicit `action:"end"` with that ID returns `{actief:false}`
+and kills the private children; a stale ID cannot end a different call. End-before-start and replaced
+IDs are tombstoned (bounded fail-closed set for the broker owner lifecycle). Account revocation also
+cancels the call. A session expires after 60 seconds of inactivity; later explicit speech in the
+same still-open call may cold-resume. Active turn budget remains bounded. A status poll never
+starts a worker. Old requests without a session retain their isolated one-shot behavior.
+
+Only the already-installed pinned offline MLX Whisper model is loaded on microphone call start.
+The same fixed offline Chatterbox V3 model/voice uses the established JSON/WAV-frame worker,
+loaded lazily on the first answer. Only one of each worker per active owner session; serial speech
+stages and MLX-cache clearing after generation avoid concurrent warmup/inference. No recording
+or transcript file, cloud calls, home audio playback, cache of generated answers, or new provider
+access. Hermes core still creates its isolated, read-only per-turn profile with fresh prompt
+and empty prior agent history. Historical V3 warm benchmark: 4.32s first request and 3.55s
+second, versus 10.7–20s one-shot (not a fresh live bridge benchmark). Warm Whisper and whole-call
+latency require actual-device verification; this is not realtime speech.
+
+### Canonical work-route schedule
+The optional `werkrit` capability uses the existing verified owner and route grant.
+`{capability:"werkrit-lezen"}` reads the canonical owner-local Mac schedule.
+`{capability:"werkrit-opslaan",schema:{adres,dagen,aankomst}}` is the explicit owner UI save;
+`schema:null` explicitly clears it. Missing `schema`, extra fields, duplicate or out-of-range
+weekdays (Monday=1 to Friday=5), malformed `HH:MM`, or invalid address are rejected. Both return
+`{schema:<validated schema or null>,ingesteld:boolean}`; `ingesteld` distinguishes an untouched
+setting from deliberate clearing. The encrypted broker retains normal replay/owner/time bounds
+and a shared six-per-minute schedule read/save bucket. This is not a generic filesystem, profile,
+location or Hermes write path. The current schedule is stored only on the owner's Mac, not in
+relay logs, Vercel data stores or Supabase.

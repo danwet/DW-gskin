@@ -11,6 +11,7 @@ mod specialist_monitor;
 mod weer;
 mod kaart_data;
 mod route_monitor;
+mod werkrit_schema;
 mod scherm_meekijken;
 mod gesprekscontext;
 mod phonic_webrtc;
@@ -20,6 +21,7 @@ mod remote_sam;
 mod work_web_bridge;
 mod work_web_voice;
 mod work_web_stt;
+mod work_web_session;
 use axum::{
     body::{to_bytes, Body},
     extract::{FromRequest, Query, Request, State},
@@ -1682,6 +1684,17 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             // Read only the specialist's already confirmed, bounded local cache.
             ([(header::CACHE_CONTROL,"no-store")],Json(specialist_monitor::cached_news(&a.account))).into_response()
         }
+        (Method::POST,"/native/werkroute-kaart") => {
+            let Ok(Json(a))=Json::<route_monitor::WerkrouteKnopVraag>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
+            // Explicit local toolbar action; no Phonic session, no browser
+            // start coordinate, and only the single permitted MapKit route.
+            let epoch=screen_lock::epoch();if !screen_lock::permitted(true,epoch){return StatusCode::LOCKED.into_response()}
+            let route=tokio::time::timeout(std::time::Duration::from_secs(45),route_monitor::werkroute_kaart_lokaal(&a.account,a.adres)).await;
+            if !screen_lock::permitted(true,epoch)||!verified_work_owner(&a.account){return StatusCode::LOCKED.into_response()}
+            let output=match route{Ok(Ok(r))=>json!({"beschikbaar":true,"lijn":r.lijn,"minuten":r.minuten}),Ok(Err(e))=>json!({"beschikbaar":false,"reden":e}),Err(_)=>json!({"beschikbaar":false,"reden":"Apple Maps kon de werkroute niet op tijd berekenen."})};
+            ([(header::CACHE_CONTROL,"no-store")],Json(output)).into_response()
+        }
         (Method::POST,"/native/ochtendbriefing/werkroute") => {
             let Ok(Json(a))=Json::<werkafspraken::Account>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
             let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
@@ -1761,6 +1774,14 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         (Method::POST,"/native/route-eta") => {
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
             let Ok(Json(a))=Json::<route_monitor::EtaVraag>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let cookie=gskin.sessie().await.lock().await.clone();let owner=VERIFIED_WORK_OWNER.lock().ok().and_then(|o|o.as_ref().filter(|(hash,_)|hash==&cookie_fingerprint(&cookie)).map(|(_,a)|a.clone()));let Some(owner)=owner else{return StatusCode::FORBIDDEN.into_response()};let _job=office::begin(&owner,"route");route_monitor::eta(a,&owner).await
+        }
+        (Method::GET,"/native/werkrit-schema") => {
+            let Ok(Query(a))=Query::<brain::Account>::try_from_uri(request.uri()) else{return StatusCode::BAD_REQUEST.into_response()};let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
+            match werkrit_schema::lees(&a.account){Ok(stand)=>([(header::CACHE_CONTROL,"no-store")],Json(stand)).into_response(),Err(_)=>StatusCode::SERVICE_UNAVAILABLE.into_response()}
+        }
+        (Method::POST,"/native/werkrit-schema") => {
+            let Ok(Json(a))=Json::<werkrit_schema::WerkritVraag>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
+            match werkrit_schema::bewaar(&a.account,a.schema){Ok(stand)=>([(header::CACHE_CONTROL,"no-store")],Json(stand)).into_response(),Err(_)=>StatusCode::SERVICE_UNAVAILABLE.into_response()}
         }
         (Method::GET,"/native/werkrit/adres") => {
             let cookie=gskin.sessie().await.lock().await.clone();let owner=VERIFIED_WORK_OWNER.lock().ok().and_then(|o|o.as_ref().filter(|(hash,_)|hash==&cookie_fingerprint(&cookie)).map(|(_,a)|a.clone()));

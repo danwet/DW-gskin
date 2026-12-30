@@ -5,9 +5,10 @@ import {maakLijnbeweging,type LijnStatus,type Stemming} from '@/lib/briefing-lij
 import {useWorkBridgeStatus,workBridgeRequest,WorkBridgeRequestError} from '@/lib/work-web-bridge-client';
 import {korteSamWebContext,leesSamWebAntwoord,openSamWebAudio,openSamWebMic,STILLE_METER,toonSamWebVerkeer,type SamWebBeurt,type SamWebAudio} from '@/lib/work-web-sam';
 import {useWebSamMute,leesWebSamMute,abonneerWebSamMute,zetWebSamMute} from '@/lib/work-web-sam-mute';
+import {beginWebVoiceSessie,type WebVoiceSessie} from '@/lib/work-web-voice-session';
 import './WebSamLijnen.css';
 
-type Sessie={audio:ReturnType<typeof openSamWebAudio>};
+type Sessie={audio:ReturnType<typeof openSamWebAudio>;warm:WebVoiceSessie|null};
 type Mic={c:AbortController;rec:ReturnType<typeof openSamWebMic>|null};
 function foutTekst(e:unknown){
  if(e instanceof WorkBridgeRequestError)switch(e.reden){
@@ -29,7 +30,8 @@ export function WebSamLijnen({account,stemming}:{account:string;stemming:Stemmin
  const online=status.online&&status.capabilities.includes('hermes');
  const micOnline=online&&status.capabilities.includes('hermes-audio');
  const audioOnline=online&&status.capabilities.includes('audio');
- const beschikbaar=useRef({online,micOnline,audioOnline});beschikbaar.current={online,micOnline,audioOnline};
+ const warmOnline=online&&status.capabilities.includes('voice-session');
+ const beschikbaar=useRef({online,micOnline,audioOnline,warmOnline});beschikbaar.current={online,micOnline,audioOnline,warmOnline};
  const [open,setOpen]=useState(false),[tekstmodus,setTekstmodus]=useState(false);
  const mute=useWebSamMute(account);
  const gedempt=useRef(true);
@@ -43,17 +45,17 @@ export function WebSamLijnen({account,stemming}:{account:string;stemming:Stemmin
  const stopMic=()=>{const m=mic.current;mic.current=null;m?.c.abort();m?.rec?.cancel();setMicFase('uit');};
  const stopPoging=()=>{const p=poging.current;poging.current=null;p?.c.abort();};
  const sluit=(resetMute=false,reden='')=>{
-  const s=sessie.current;sessie.current=null;if(tijd.current){clearTimeout(tijd.current);tijd.current=null;}stopMic();stopPoging();s?.audio?.stop();
+  const s=sessie.current;sessie.current=null;if(tijd.current){clearTimeout(tijd.current);tijd.current=null;}stopMic();stopPoging();s?.warm?.end();s?.audio?.stop();
   recent.current=[];setOpen(false);setTekstmodus(false);setVraag('');setAntwoord('');setToonAntwoord(false);setFase('rust');setMelding(reden);
   if(resetMute){gedempt.current=true;zetWebSamMute(account,true);}
  };
  useEffect(()=>{
   gedempt.current=leesWebSamMute(account);
-  const unsub=abonneerWebSamMute(()=>{const next=leesWebSamMute(account);if(next===gedempt.current)return;gedempt.current=next;if(next){const s=sessie.current;if(s){stopMic();stopPoging();if(tijd.current){clearTimeout(tijd.current);tijd.current=null;}s.audio?.stop();s.audio=null;setFase('rust');setMelding('Sam is gedempt.');}}});
+  const unsub=abonneerWebSamMute(()=>{const next=leesWebSamMute(account);if(next===gedempt.current)return;gedempt.current=next;if(next){const s=sessie.current;if(s){stopMic();stopPoging();if(tijd.current){clearTimeout(tijd.current);tijd.current=null;}s.warm?.end();s.warm=null;s.audio?.stop();s.audio=null;setFase('rust');setMelding('Sam is gedempt.');}}});
   const vertrek=()=>sluit(true),hidden=()=>{if(document.visibilityState!=='visible')vertrek();};
   document.addEventListener('visibilitychange',hidden);window.addEventListener('pagehide',vertrek);
   return()=>{unsub();document.removeEventListener('visibilitychange',hidden);window.removeEventListener('pagehide',vertrek);
-   const s=sessie.current;sessie.current=null;s?.audio?.stop();const m=mic.current;mic.current=null;m?.c.abort();m?.rec?.cancel();const p=poging.current;poging.current=null;p?.c.abort();recent.current=[];if(tijd.current)clearTimeout(tijd.current);
+   const s=sessie.current;sessie.current=null;s?.warm?.end();s?.audio?.stop();const m=mic.current;mic.current=null;m?.c.abort();m?.rec?.cancel();const p=poging.current;poging.current=null;p?.c.abort();recent.current=[];if(tijd.current)clearTimeout(tijd.current);
   };
  },[account]);
  useEffect(()=>{
@@ -80,6 +82,7 @@ export function WebSamLijnen({account,stemming}:{account:string;stemming:Stemmin
  };
  const startLuisteren=(s:Sessie)=>{
   if(sessie.current!==s||gedempt.current||!beschikbaar.current.online||!beschikbaar.current.micOnline||poging.current||mic.current||document.visibilityState!=='visible')return;
+  if(beschikbaar.current.warmOnline&&!s.warm)s.warm=beginWebVoiceSessie();
   const c=new AbortController(),m:Mic={c,rec:null};mic.current=m;
   setTekstmodus(false);setToonAntwoord(false);setMelding('Microfoontoegang vragen…');setMicFase('wacht');setFase('luistert');
   m.rec=openSamWebMic(c.signal,ready=>{if(mic.current===m){setMicFase(ready?'opname':'wacht');setMelding(ready?'Sam luistert. Een korte stilte verstuurt je vraag naar je Mac.':'Microfoontoegang vragen…');}},audio=>{
@@ -97,7 +100,8 @@ export function WebSamLijnen({account,stemming}:{account:string;stemming:Stemmin
   try{
    const recenteGesprek=korteSamWebContext(recent.current);
    const wilAudio=!gedempt.current&&!!s.audio&&beschikbaar.current.audioOnline;
-   const raw=await workBridgeRequest(spraak?{capability:'hermes-audio',audio:spraak,recenteGesprek,spraak:wilAudio}:{capability:'hermes',vraag:tekst,recenteGesprek,spraak:wilAudio},c.signal);
+   const sessieId=wilAudio?await s.warm?.ready:undefined;if(c.signal.aborted||poging.current!==p||sessie.current!==s)return;
+   const raw=await workBridgeRequest(spraak?{capability:'hermes-audio',audio:spraak,recenteGesprek,spraak:wilAudio,...(sessieId?{sessie:sessieId}:{})}:{capability:'hermes',vraag:tekst,recenteGesprek,spraak:wilAudio,...(sessieId?{sessie:sessieId}:{})},c.signal);
    if(c.signal.aborted||poging.current!==p||sessie.current!==s)return;
    const r=leesSamWebAntwoord(raw);if(!r)throw new Error('Ongeldig antwoord');
    const gesteldeVraag=spraak?r.vraag:tekst;if(!gesteldeVraag)throw Error('Geen herkende vraag');
@@ -121,7 +125,7 @@ export function WebSamLijnen({account,stemming}:{account:string;stemming:Stemmin
  };
  const openGesprek=()=>{
   if(sessie.current){sluit();return;}
-  const s:Sessie={audio:null};sessie.current=s;setOpen(true);setTekstmodus(false);setToonAntwoord(false);setMelding('');
+  const s:Sessie={audio:null,warm:null};sessie.current=s;setOpen(true);setTekstmodus(false);setToonAntwoord(false);setMelding('');
   if(!online){void status.refresh();return;}
   if(gedempt.current){setMelding('Sam is gedempt. Zet geluid aan om te luisteren.');return;}
   maakAudio(s);
@@ -130,7 +134,7 @@ export function WebSamLijnen({account,stemming}:{account:string;stemming:Stemmin
  const zetGeluid=()=>{
   const volgende=!gedempt.current;zetWebSamMute(account,volgende);
   const s=sessie.current;if(!s)return;
-  if(volgende){stopMic();stopPoging();s.audio?.stop();s.audio=null;setFase('rust');setMelding('Sam is gedempt.');}
+  if(volgende){stopMic();stopPoging();s.warm?.end();s.warm=null;s.audio?.stop();s.audio=null;setFase('rust');setMelding('Sam is gedempt.');}
   else if(beschikbaar.current.online){maakAudio(s);if(beschikbaar.current.micOnline)startLuisteren(s);else setMelding('Microfoon via je Mac niet beschikbaar. Je kunt een vraag typen.');}
  };
  const typ=()=>{stopMic();setFase('rust');setTekstmodus(true);setMelding('');requestAnimationFrame(()=>input.current?.focus());};

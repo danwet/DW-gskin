@@ -9,6 +9,8 @@ import {WERKROUTE_EVENT,type WerkrouteEvent} from "@/lib/gev/werkroute-kaart";
 import {kaartLaagBeschikbaar,kaartActieBeschikbaar,type KaartPlatform} from '@/lib/gev/kaart-platform';
 import {maakKaartBrugLees,leesMacKaartLocatie} from '@/lib/gev/kaart-web-bridge';
 import {vraagWebWerkrouteStart,leesWebWerkroute} from '@/lib/gev/kaart-web-werkroute';
+import {vraagNativeWerkroute} from '@/lib/gev/kaart-native-werkroute';
+import {werkritWachtOpMac} from '@/lib/werkrit-schema';
 import {useWorkBridgeStatus,workBridgeRequest} from '@/lib/work-web-bridge-client';
 import {Globe2,Layers3,LocateFixed,MapPin,Map as MapIcon,Satellite,Route,X} from 'lucide-react';
 import type {KaartLaag,KaartPunt,KaartDoel,KaartSelectie,maakFocusViewer} from '@/lib/gev/focus-viewer';
@@ -251,34 +253,43 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     }
   };
   useEffect(()=>{if(privacyOccluded)wisWerkroute();},[privacyOccluded]);
-  // Only an explicit desktop-web click may request the fixed work route.
-  // The fresh browser coordinate is rounded and remains in this invocation;
-  // the existing private map overlay owns the returned geometry in memory.
-  const vraagWebWerkroute=async()=>{
-    if(native||!brugRouteOnline||!actief||verborgen||privacyOccluded||!beschikbaar||!klaar||document.visibilityState!=='visible'||webRouteAbort.current)return;
+  // Only an explicit toolbar click may request the fixed work route. Native
+  // uses Core Location; web keeps its approved, freshly rounded browser GPS.
+  // Both share the private local map overlay and actual Apple Maps duration.
+  const vraagWerkroute=async()=>{
+    if(!actief||verborgen||privacyOccluded||!beschikbaar||!klaar||vergrendeld.current||document.visibilityState!=='visible'||webRouteAbort.current)return;
+    if(!native&&!brugRouteOnline){setWebLocatieMelding('Mac tijdelijk niet beschikbaar. Verbinding controleren…');void brugStatus.refresh();return;}
+    if(!native&&werkritWachtOpMac(account)){setWebLocatieMelding('Je werkrit is nog niet op je Mac opgeslagen. Open Thuis → Werkrit en sla opnieuw op.');return;}
     const c=new AbortController();webRouteAbort.current=c;setWebRouteBezig(true);
     webLocatieVersie.current++;cancelFlight();wisWerkroute();setPunt(null);setMenu(false);setWebLocatieMelding('Werkroute ophalen…');
     try{
-      const start=await vraagWebWerkrouteStart(c.signal);c.signal.throwIfAborted();
-      if(webPrivacy.current||!zichtbaar.current||!actiefRef.current||document.visibilityState!=='visible')return;
-      const data=await workBridgeRequest({capability:'route',start},AbortSignal.any([c.signal,AbortSignal.timeout(60000)]));c.signal.throwIfAborted();
-      const route=leesWebWerkroute(data,start);if(!route)throw Error('Geen actuele betrouwbare werkroute ontvangen.');
-      const v=viewer.current;if(!v||webPrivacy.current||!zichtbaar.current||!actiefRef.current||document.visibilityState!=='visible')return;
+      let route;
+      if(native){route=await vraagNativeWerkroute(account,c.signal);c.signal.throwIfAborted();}
+      else{
+        const start=await vraagWebWerkrouteStart(c.signal);c.signal.throwIfAborted();
+        if(webPrivacy.current||!zichtbaar.current||!actiefRef.current||document.visibilityState!=='visible')return;
+        const data=await workBridgeRequest({capability:'route',start},AbortSignal.any([c.signal,AbortSignal.timeout(60000)]));c.signal.throwIfAborted();
+        route=leesWebWerkroute(data,start);if(!route)throw Error('Geen actuele betrouwbare werkroute ontvangen.');
+      }
+      const v=viewer.current;if(webRouteAbort.current!==c||!v||webPrivacy.current||!zichtbaar.current||!actiefRef.current||vergrendeld.current||document.visibilityState!=='visible')return;
       werkrouteInBeeld.current=true;
       const ok=await v.toonWerkroute(route.lijn,reduced()?0:2.1,c.signal);
-      if(!ok||c.signal.aborted){wisWerkroute();return;}
+      if(webRouteAbort.current!==c)return;
+      if(!ok||c.signal.aborted||webPrivacy.current||!zichtbaar.current||!actiefRef.current||vergrendeld.current){wisWerkroute();return;}
       setLabel(`Route naar je werk · ${route.minuten} min`);setWerkrouteVersie(++routeTeller.current);setWebLocatieMelding('');
-    }catch(error){if(!c.signal.aborted){wisWerkroute();setWebLocatieMelding(error instanceof Error?error.message:'Werkroute niet beschikbaar.');}}
+    }catch(error){if(webRouteAbort.current===c&&!c.signal.aborted){wisWerkroute();setWebLocatieMelding(error instanceof Error?error.message:'Werkroute niet beschikbaar.');}}
     finally{if(webRouteAbort.current===c){webRouteAbort.current=null;setWebRouteBezig(false);}}
   };
   useEffect(()=>{
-    if(native)return;
-    if(!brugRouteOnline||!actief||verborgen||privacyOccluded||!beschikbaar||!klaar){
-      const c=webRouteAbort.current;webRouteAbort.current=null;c?.abort();if(c)setWebLocatieMelding('');setWebRouteBezig(false);
-      if(werkrouteInBeeld.current)wisWerkroute();
+    if((!native&&!brugRouteOnline)||!actief||verborgen||privacyOccluded||!beschikbaar||!klaar){
+      const c=webRouteAbort.current;webRouteAbort.current=null;c?.abort();if(c||native)setWebLocatieMelding('');setWebRouteBezig(false);
+      // Native voice-route events retain their existing independent lifecycle.
+      // This cancellation owns just the explicit toolbar request.
+      if((c||!native)&&werkrouteInBeeld.current)wisWerkroute();
     }
   },[native,brugRouteOnline,actief,verborgen,privacyOccluded,beschikbaar,klaar]);
-  useEffect(()=>()=>{webRouteAbort.current?.abort();webRouteAbort.current=null;},[account]);
+  useEffect(()=>{setWebRouteBezig(false);setWebLocatieMelding('');return()=>{webRouteAbort.current?.abort();webRouteAbort.current=null;};},[account]);
+  useEffect(()=>{if(brugRouteOnline)setWebLocatieMelding(v=>v==='Mac tijdelijk niet beschikbaar. Verbinding controleren…'?'':v);},[brugRouteOnline]);
 
   const open=()=>{if(!klaar)return;onActief(true);const doel=locatieDoel();if(doel&&locatie.current)vlieg({...doel,hoogte:36000});};
   useEffect(()=>{viewer.current?.interactie(actief&&!verborgen&&!privacyOccluded);},[actief,verborgen,privacyOccluded,klaar]);
@@ -367,6 +378,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
       if(!native){d.antwoord(false);return;}
       const v=viewer.current;
       if(!v||!klaar||verborgen||privacyOccluded||vergrendeld.current||document.visibilityState!=='visible'){d.antwoord(false);return;}
+      const handmatig=webRouteAbort.current;if(handmatig){webRouteAbort.current=null;handmatig.abort();setWebRouteBezig(false);setWebLocatieMelding('');}
       cancelFlight();setPunt(null);setMenu(false);werkrouteInBeeld.current=true;onActief(true);setLabel('Route naar je werk');setWerkrouteVersie(++routeTeller.current);
       void v.toonWerkroute(d.lijn,reduced()?0:2.1,d.signal).then(ok=>{
         if(!ok||d.signal.aborted||vergrendeld.current||!zichtbaar.current){wisWerkroute();d.antwoord(false);return;}
@@ -385,7 +397,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
         <div className="focus-kaart-label"><MapPin size={14}/><span>{label}{!gps&&label==='Wereld'?' · locatie onbekend':''}</span></div>
         {inboxStatus}
         <button className="glass-float focus-ring focus-kaart-knop" title="Mijn omgeving" aria-label="Mijn omgeving" disabled={native&&!gps} onClick={mijnOmgeving}><LocateFixed size={17}/></button>
-        {brugRouteOnline&&<button className="glass-float focus-ring focus-kaart-knop" title="Route naar je werk vanaf deze browserlocatie" aria-label="Route naar je werk" disabled={webRouteBezig} onClick={()=>void vraagWebWerkroute()}><Route size={17}/></button>}
+        <button className="glass-float focus-ring focus-kaart-knop" title="Route naar je werk" aria-label="Route naar je werk" disabled={webRouteBezig||!beschikbaar} onClick={()=>void vraagWerkroute()}><Route size={17}/></button>
         <button className="glass-float focus-ring focus-kaart-knop" title="Wereld" aria-label="Wereld" onClick={()=>module.current&&vlieg(module.current.kaartWereld())}><Globe2 size={17}/></button>
         <button className="glass-float focus-ring focus-kaart-knop" title={laag==='satelliet'?'Wissel naar stratenkaart':'Wissel naar satellietkaart'} aria-label={laag==='satelliet'?'Wissel naar stratenkaart':'Wissel naar satellietkaart'} disabled={laagBezig} onClick={()=>void kies(laag==='satelliet'?'kaart':'satelliet')}>{laag==='satelliet'?<MapIcon size={17}/>:<Satellite size={17}/>}</button>
         <button className="glass-float focus-ring focus-kaart-knop" title="Kaartlagen" aria-label="Kaartlagen" aria-expanded={menu} onClick={()=>setMenu(!menu)}><Layers3 size={17}/></button>
@@ -393,7 +405,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
       </>}
       {actief&&menu&&<div className="focus-kaart-menu glass-float" aria-label="Kaartlagen"><p>Live kaartlagen</p>{LAGEN.filter(item=>kaartLaagBeschikbaar(platform,item.id,brugOnline)).map(item=><label key={item.id} className="focus-live-laag"><input type="checkbox" checked={live.includes(item.id)} onChange={()=>wisselLive(item.id)}/><span>{item.label}<small>{live.includes(item.id)?liveStatus[item.id]||'Ophalen…':item.scope} · {item.bron}</small></span></label>)}{native?<details><summary>Meer lagen · bron nog nodig</summary>{MEER_LAGEN.map(([naam,reden])=><p key={naam}>{naam}<small>{reden}</small></p>)}</details>:<div role="status"><small>{brugOnline?brugRouteOnline?'Live kaartlagen en werkroute via Focus voor Mac.':'Live kaartlagen via Focus voor Mac.':brugStatus.checking?'Verbinding met Focus Mac controleren…':'Live kaartlagen wachten op je beveiligde verbinding met Focus Mac.'}</small>{!brugOnline&&!brugStatus.checking&&<button type="button" className="focus-ring" onClick={()=>void brugStatus.refresh()}>Verbinding controleren</button>}</div>}</div>}
     </div>}
-    {!native&&actief&&webLocatieMelding&&<div className="focus-kaart-punt glass-float" role="status">{webLocatieMelding}</div>}
+    {actief&&webLocatieMelding&&<div className="focus-kaart-punt glass-float" role="status">{webLocatieMelding}</div>}
     {actief&&punt&&<button ref={popup} className="focus-kaart-punt glass-float focus-kaart-punt-context" aria-label="Sluit kaartobjectinformatie" title={punt.callsign?"Positie geschat tussen ADS-B-metingen":undefined} onClick={()=>setPunt(null)}>{punt.label}{vluchtroute&&vluchtroute.callsign===punt.callsign&&<small title="Gebruikelijke callsign-route, niet bevestigd voor deze vlucht. Bron: ADSBDB">{vluchtroute.vertrek} → {vluchtroute.bestemming}</small>}{punt.detail&&<small>{punt.detail}</small>}</button>}
   </div>;
 }

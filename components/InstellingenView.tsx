@@ -791,7 +791,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
           </Scherm>
         );
       case "thuis":
-        if(breed)return <DesktopGroep titel="Thuis">{desktop&&<DesktopRij icon="home" label="Werkrit" sub="Werkdagen, adres en aankomsttijd" onClick={()=>duw({id:"werkrit"})}/>}<DesktopRij icon="home" label="Hue" sub="Verlichting en lampen" value={desktop?undefined:"Mac-app"} onClick={()=>duw({id:"hue"})}/><DesktopRij icon="audio" label="Sonos" sub="Zones en geluid" onClick={()=>duw({id:"sonos"})}/><DesktopRij icon="trash" label="Afvalkalender" sub="HVC, adres en bakken" onClick={()=>duw({id:"afvalkalender"})}/></DesktopGroep>;
+        if(breed)return <DesktopGroep titel="Thuis"><DesktopRij icon="home" label="Werkrit" sub="Werkdagen, adres en aankomsttijd" onClick={()=>duw({id:"werkrit"})}/><DesktopRij icon="home" label="Hue" sub="Verlichting en lampen" value={desktop?undefined:"Mac-app"} onClick={()=>duw({id:"hue"})}/><DesktopRij icon="audio" label="Sonos" sub="Zones en geluid" onClick={()=>duw({id:"sonos"})}/><DesktopRij icon="trash" label="Afvalkalender" sub="HVC, adres en bakken" onClick={()=>duw({id:"afvalkalender"})}/></DesktopGroep>;
         return (
           <Scherm titel="Thuis" onTerug={terug}>
             <Kaart>
@@ -803,7 +803,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
           </Scherm>
         );
       case "werkrit":
-        return <Scherm titel="Werkrit" onTerug={terug}><Kaart>{desktop&&account?.email&&<WerkritInstellingen key={account.email} account={account.email}/>}</Kaart></Scherm>;
+        return <Scherm titel="Werkrit" onTerug={terug}><Kaart>{(desktop||breed)&&account?.email&&<WerkritInstellingen key={account.email} account={account.email} native={desktop}/>}</Kaart></Scherm>;
       case "afvalkalender":
         return (
           <Scherm titel="Afvalkalender" onTerug={terug}>

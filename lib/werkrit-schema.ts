@@ -2,6 +2,7 @@ import {fysiekAdres,MAX_VOORAF,type ReisAfspraak} from './reis-bewaking';
 export const WERKRIT_EVENT='gskin:werkrit-schema';
 export const WERKDAGEN=[{dag:1,label:'Ma'},{dag:2,label:'Di'},{dag:3,label:'Wo'},{dag:4,label:'Do'},{dag:5,label:'Vr'}] as const;
 export type WerkritSchema={adres:string;dagen:number[];aankomst:string};
+const syncKey=(account:string)=>"gskin-werkrit-sync-v1:"+account.trim().toLowerCase();
 const key=(account:string)=>'gskin-werkrit-v1:'+account.trim().toLowerCase();
 const zone='Europe/Amsterdam';
 export const leegWerkrit=():WerkritSchema=>({adres:'',dagen:[],aankomst:''});
@@ -12,6 +13,8 @@ export function valideerWerkrit(v:unknown):WerkritSchema|null{
  return {adres,dagen:[...new Set(p.dagen)].sort((a,b)=>a-b),aankomst:p.aankomst};
 }
 export function leesWerkrit(account:string):WerkritSchema|null{if(!account)return null;try{return valideerWerkrit(JSON.parse(localStorage.getItem(key(account))??'null'));}catch{return null;}}
+export function werkritWachtOpMac(account:string):boolean{if(!account)return false;try{const v=localStorage.getItem(syncKey(account));return v==="pending"||(v!=="synced"&&!!leesWerkrit(account));}catch{return false;}}
+export function bewaarWerkritMirror(account:string,schema:WerkritSchema|null,bevestigd:boolean){bewaarWerkrit(account,schema);localStorage.setItem(syncKey(account),bevestigd?"synced":"pending");}
 export function bewaarWerkrit(account:string,schema:WerkritSchema|null){if(!account)throw Error('Geen Focus-account');if(schema){const v=valideerWerkrit(schema);if(!v)throw Error('Kies een geldig werkadres, werkdag(en) en aankomsttijd.');localStorage.setItem(key(account),JSON.stringify(v));}else localStorage.removeItem(key(account));window.dispatchEvent(new CustomEvent(WERKRIT_EVENT,{detail:{account}}));}
 const format=new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 function delen(t:number){const p=format.formatToParts(t);const n=(type:string)=>Number(p.find(x=>x.type===type)?.value);return {y:n('year'),m:n('month'),d:n('day'),h:n('hour'),i:n('minute')};}

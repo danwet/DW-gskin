@@ -72,10 +72,11 @@ class Worker:
     def conds(self, expressie):
         sleutel = round(float(expressie), 4)
         if sleutel not in self.conditionals:
-            if ENGINE == "v2":
-                self.conditionals[sleutel] = self.model.prepare_conditionals(REFERENCE, exaggeration=sleutel)
-            else:
-                self.conditionals[sleutel] = self.model.prepare_conditionals(REFERENCE, 24000, sleutel)
+            with contextlib.redirect_stdout(sys.stderr):
+                if ENGINE == "v2":
+                    self.conditionals[sleutel] = self.model.prepare_conditionals(REFERENCE, exaggeration=sleutel)
+                else:
+                    self.conditionals[sleutel] = self.model.prepare_conditionals(REFERENCE, 24000, sleutel)
         return self.conditionals[sleutel]
 
     def lees(self):
@@ -171,6 +172,10 @@ class Worker:
                     emit({"type": "cancelled", "id": req["id"]})
                     continue
                 self.synthesize(req)
+                if ENGINE == "v3":
+                    import mlx.core as mx
+                    mx.clear_cache()
+                req = None
 
 
 def main():

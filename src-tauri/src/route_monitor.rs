@@ -203,11 +203,20 @@ fn eenduidig_werkadres(facts:&[String])->Option<String>{
     adressen.sort_by_key(|s|s.to_lowercase());adressen.dedup_by(|a,b|a.eq_ignore_ascii_case(b));
     if adressen.len()==1{adressen.pop()}else{None}
 }
+// One authoritative local work address for web, Mac toolbar and voice. A
+// previously saved local-only Mac schema is a fallback only before the
+// canonical owner file exists; an explicit null disables that stale override.
+fn werkadres_voor_route(account:&str,legacy:Option<String>)->Result<String,&'static str>{
+    let stand=crate::werkrit_schema::lees(account)?;
+    if let Some(s)=stand.schema{return Ok(s.adres)}
+    if !stand.ingesteld{if let Some(a)=legacy{return ingesteld_werkadres(&a).ok_or("Het opgeslagen werkadres onder Thuis is niet geldig.");}}
+    eenduidig_werkadres(&crate::brain::werk_locaties(account)).ok_or("Ik vind geen eenduidig bevestigd werkadres. Stel het in onder Thuis of Het Brein.")
+}
 /// Explicit "how long to work from where I am now", not a scheduled ETA.
 pub async fn reistijd_werk(account:&str)->Value{
     let _job=crate::office::begin(account,"route");
     let epoch=LOCATION_EPOCH.load(Ordering::Acquire);
-    let Some(adres)=eenduidig_werkadres(&crate::brain::werk_locaties(account)) else{return unavailable("Ik vind geen eenduidig bevestigd werkadres in Het Brein. Welk adres is je werklocatie?")};
+    let adres=match werkadres_voor_route(account,None){Ok(a)=>a,Err(e)=>return unavailable(e)};
     let fix=match current_location().await{Ok(f)=>f,Err(e)=>return unavailable(e.reden())};
     if LOCATION_EPOCH.load(Ordering::Acquire)!=epoch{return unavailable("De reistijdvraag is geannuleerd.");}
     let vraag=EtaVraag{lat:fix.lat,lon:fix.lon,adres,aankomst:now_seconds()};
@@ -236,9 +245,22 @@ fn werkroute_resultaat(eta:&Eta,punten:&[RoutePunt])->Option<WerkrouteResultaat>
     if !(1..=360).contains(&minuten){return None;}
     Some(WerkrouteResultaat{lijn:geldige_route(punten)?,minuten})
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WerkrouteKnopVraag{pub account:String,pub adres:Option<String>}
+pub(crate) fn ingesteld_werkadres(adres:&str)->Option<String>{
+    let adres=adres.trim();let (straat,plaats)=adres.split_once(',')?;let (naam,nummer)=straat.trim().rsplit_once(' ')?;
+    if !(7..=180).contains(&adres.len())||naam.trim().is_empty()||!naam.chars().any(char::is_alphabetic)||!plaats.chars().any(char::is_alphabetic)||!nummer.as_bytes().first().is_some_and(u8::is_ascii_digit)||!nummer.chars().all(|c|c.is_alphanumeric()||c=='-'||c=='/') {return None;}
+    let vraag=EtaVraag{lat:0.0,lon:0.0,adres:adres.into(),aankomst:now_seconds()};safe(&vraag,now_seconds()).then_some(vraag.adres)
+}
 pub(crate) async fn werkroute_kaart(account:&str)->Result<WerkrouteResultaat,&'static str>{
+    werkroute_kaart_lokaal(account,None).await
+}
+/// Explicit local toolbar invocation may use the owner's saved Thuis address;
+/// the remote/web and voice routes still accept no request-supplied address.
+pub(crate) async fn werkroute_kaart_lokaal(account:&str,adres:Option<String>)->Result<WerkrouteResultaat,&'static str>{
     let lock_epoch=crate::screen_lock::epoch();
-    werkroute_begrensd(account,None,&||crate::screen_lock::permitted(true,lock_epoch)).await
+    werkroute_begrensd(account,None,adres,&||crate::screen_lock::permitted(true,lock_epoch)).await
 }
 // Explicit remote-owner grant, not used by local/spontaneous map actions.
 // Explicit browser-selected geolocation: approximate Dutch position only,
@@ -246,14 +268,14 @@ pub(crate) async fn werkroute_kaart(account:&str)->Result<WerkrouteResultaat,&'s
 pub(crate) fn remote_start(lat:f64,lon:f64)->bool{lat.is_finite()&&lon.is_finite()&&(50.6..=53.7).contains(&lat)&&(3.2..=7.3).contains(&lon)&&((lat*1000.0).round()-lat*1000.0).abs()<0.000001&&((lon*1000.0).round()-lon*1000.0).abs()<0.000001}
 pub(crate) async fn werkroute_remote(account:&str,lat:f64,lon:f64,permit:&(impl Fn()->bool+Sync))->Result<WerkrouteResultaat,&'static str>{
     if !remote_start(lat,lon){return Err("Geen geldige actuele browserlocatie.")}
-    werkroute_begrensd(account,Some((lat,lon)),permit).await
+    werkroute_begrensd(account,Some((lat,lon)),None,permit).await
 }
-async fn werkroute_begrensd(account:&str,start:Option<(f64,f64)>,permit:&(impl Fn()->bool+Sync))->Result<WerkrouteResultaat,&'static str>{
+async fn werkroute_begrensd(account:&str,start:Option<(f64,f64)>,ingesteld:Option<String>,permit:&(impl Fn()->bool+Sync))->Result<WerkrouteResultaat,&'static str>{
     let _job=crate::office::begin(account,"route");
     let epoch=LOCATION_EPOCH.load(Ordering::Acquire);
     let toegestaan=||LOCATION_EPOCH.load(Ordering::Acquire)==epoch&&permit()&&crate::verified_work_owner(account);
     if !toegestaan(){return Err("Open het Focus-dashboard om je werkroute te tonen.");}
-    let Some(adres)=eenduidig_werkadres(&crate::brain::werk_locaties(account)) else{return Err("Ik vind geen eenduidig bevestigd werkadres in Het Brein.");};
+    let adres=werkadres_voor_route(account,ingesteld)?;
     let (lat,lon)=match start{Some(p)=>p,None=>{let fix=current_location().await.map_err(LocatieFout::reden)?;(fix.lat,fix.lon)}};
     if !toegestaan(){return Err("De werkroute is geannuleerd.");}
     let vraag=EtaVraag{lat,lon,adres,aankomst:now_seconds()};
@@ -276,6 +298,10 @@ async fn werkroute_begrensd(account:&str,start:Option<(f64,f64)>,permit:&(impl F
     use super::*;
     fn vraag(adres:&str)->EtaVraag{EtaVraag{lat:52.0,lon:4.0,adres:adres.into(),aankomst:11000.0}}
     #[test]fn accepteert_alleen_routegegevens(){assert!(safe(&vraag("Teststraat 1, 1234 AB Teststad"),10000.0));assert!(!safe(&vraag("Zoom https://zoom.us/meeting"),10000.0));assert!(!safe(&vraag("Teststraat"),10000.0));assert!(!safe(&vraag("Teststraat 1, Teststad"),20000.0));}
+    #[test]fn lokale_knop_adres_geldig_zonder_gok(){
+        assert_eq!(ingesteld_werkadres("Voorbeeldlaan 100, 1234 AB Voorbeeldstad").as_deref(),Some("Voorbeeldlaan 100, 1234 AB Voorbeeldstad"));
+        for a in ["Kantoor","https://voorbeeld.nl","Voorbeeldlaan, Voorbeeldstad","Voorbeeldlaan 1, @Voorbeeldstad"]{assert!(ingesteld_werkadres(a).is_none());}
+    }
     #[test]fn exact_bewaard_werkadres_en_geen_gok(){
         assert_eq!(werkadres_uit_feit("Iemand werkt op de Voorbeeldlaan 1000 in Voorbeeldstad.").as_deref(),Some("Voorbeeldlaan 1000, Voorbeeldstad"));
         assert_eq!(werkadres_uit_feit("Werkadres: Voorbeeldlaan 1a, 1234 AB Voorbeeldstad, Nederland.").as_deref(),Some("Voorbeeldlaan 1a, 1234 AB Voorbeeldstad, Nederland"));

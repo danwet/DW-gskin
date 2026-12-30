@@ -44,3 +44,62 @@ pub(crate) async fn recognize(bytes:Vec<u8>)->Option<String>{let samples=wav_pcm
 #[test]fn verified_whisper_is_preferred_without_apple_lookup(){assert_eq!(WHISPER_TIMEOUT,Duration::from_secs(50));assert_eq!(select_engine(true,||panic!("must not query transient Apple availability")),Some(Engine::Whisper));assert_eq!(select_engine(false,||true),Some(Engine::Apple));assert_eq!(select_engine(false,||false),None);}
 #[tokio::test]#[ignore = "Requires the coordinator's explicitly synthetic local WAV and already installed Whisper model; no real microphone"]async fn live_synthetic_whisper(){let raw=std::fs::read("/private/tmp/focus-work-bridge-synthetic.wav").expect("Only use the generated fictional test fixture");assert!(whisper_install().is_some());let text=recognize(raw).await.expect("offline Whisper should return the synthetic transcript");let lower=text.to_lowercase();assert!(lower.contains("blauwe fiets")&&lower.contains("stil"));println!("Verified synthetic Dutch transcript from Rust subprocess: {text}");}
 #[test]fn exact_audio_format_only(){let mut b=Vec::new();b.extend(b"RIFF");b.extend(3236u32.to_le_bytes());b.extend(b"WAVEfmt ");b.extend(16u32.to_le_bytes());b.extend(1u16.to_le_bytes());b.extend(1u16.to_le_bytes());b.extend(16000u32.to_le_bytes());b.extend(32000u32.to_le_bytes());b.extend(2u16.to_le_bytes());b.extend(16u16.to_le_bytes());b.extend(b"data");b.extend(3200u32.to_le_bytes());b.resize(3244,0);assert_eq!(wav_pcm(&b).unwrap().len(),1600);b[22]=2;assert!(wav_pcm(&b).is_none());b[22]=1;b.pop();assert!(wav_pcm(&b).is_none());}}
+
+// Framed private child; no file/recording. Only the exact installed snapshot
+// remains warm for an explicitly authenticated call.
+pub(crate) struct Worker {
+    _child: tokio::process::Child,
+    input: tokio::process::ChildStdin,
+    output: tokio::process::ChildStdout,
+}
+impl Worker {
+    async fn start() -> Option<Self> {
+        let (python,snapshot,hub)=whisper_install()?;
+        let mut child=Command::new(python).env_clear().env("HOME",std::env::var_os("HOME")?)
+            .env("PATH","/opt/homebrew/bin:/usr/bin:/bin").env("HF_HOME",hub)
+            .env("HF_HUB_OFFLINE","1").env("TRANSFORMERS_OFFLINE","1").env("HF_HUB_DISABLE_TELEMETRY","1")
+            .env("PYTHONUNBUFFERED","1").args(["-I","-B","-c",include_str!("../../scripts/work-web-whisper.py")])
+            .arg(snapshot).arg("--worker").stdin(Stdio::piped()).stdout(Stdio::piped())
+            .stderr(Stdio::null()).kill_on_drop(true).spawn().ok()?;
+        let input=child.stdin.take()?;let output=child.stdout.take()?;
+        let mut worker=Self{_child:child,input,output};
+        let ready=worker.read_frame().await?;
+        (ready["ready"]==true).then_some(worker)
+    }
+    async fn read_frame(&mut self)->Option<serde_json::Value>{
+        let len=self.output.read_u32_le().await.ok()? as usize;
+        if !(1..=16_384).contains(&len){return None}
+        let mut data=vec![0;len];self.output.read_exact(&mut data).await.ok()?;
+        serde_json::from_slice(&data).ok()
+    }
+    async fn recognize(&mut self,samples:Vec<i16>)->Option<String>{
+        let mut raw=Vec::with_capacity(samples.len()*2);
+        for sample in samples{raw.extend(sample.to_le_bytes());}
+        self.input.write_u32_le(raw.len() as u32).await.ok()?;
+        self.input.write_all(&raw).await.ok()?;raw.fill(0);
+        self.input.flush().await.ok()?;
+        let value=self.read_frame().await?;
+        let text=value["tekst"].as_str()?.trim();
+        (!text.is_empty()&&text.encode_utf16().count()<=2400).then(||text.to_owned())
+    }
+}
+pub(crate) async fn prewarm(slot:&tokio::sync::Mutex<Option<Worker>>){
+    let mut slot=slot.lock().await;
+    if slot.is_none(){
+        if let Ok(Some(worker))=tokio::time::timeout(Duration::from_secs(40),Worker::start()).await{
+            *slot=Some(worker);
+        }
+    }
+}
+pub(crate) async fn warm_recognize(slot:&tokio::sync::Mutex<Option<Worker>>,bytes:Vec<u8>)->Option<String>{
+    if whisper_install().is_none(){return recognize(bytes).await}
+    let samples=wav_pcm(&bytes)?;drop(bytes);
+    tokio::time::timeout(WHISPER_TIMEOUT,async{
+        let mut slot=slot.lock().await;
+        // Hold the worker locally while processing; cancellation or malformed
+        // framing drops the child, never leaves an out-of-sync reusable pipe.
+        let mut worker=match slot.take(){Some(w)=>w,None=>Worker::start().await?};
+        let text=worker.recognize(samples).await?;
+        *slot=Some(worker);Some(text)
+    }).await.ok().flatten()
+}

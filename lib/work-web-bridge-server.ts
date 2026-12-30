@@ -1,6 +1,6 @@
 import 'server-only';
 import {createCipheriv,createDecipheriv,hkdfSync,randomBytes} from 'node:crypto';
-import {bridgeExact,bridgeText,readWorkBridgeOp,readWorkBridgeStatus,leesWorkBridgeKaartHint,type WorkBridgeOp} from './work-web-bridge-contract';
+import {bridgeExact,bridgeText,readWorkBridgeOp,readWorkBridgeStatus,leesWorkBridgeKaartHint,leesBridgeWerkrit,type WorkBridgeOp} from './work-web-bridge-contract';
 const MAX_WIRE=4_200_000, MAX_BODY=665_000, MAX_RAW=2_000_000;
 const aad=(dir:string)=>Buffer.from('focus-web-hermes-v1:'+dir);
 const key=(secret:Buffer,dir:string)=>Buffer.from(hkdfSync('sha256',secret,Buffer.from('focus-web-hermes-v1'),Buffer.from(dir),32));
@@ -30,6 +30,8 @@ export function workBridgeConfig(env=process.env):BridgeConfig|null{
 function base64(v:unknown,max:number){return typeof v==='string'&&v.length<=Math.ceil(max/3)*4&&/^[A-Za-z0-9+/]+={0,2}$/.test(v)&&Buffer.from(v,'base64').length<=max;}
 function validatedResult(op:WorkBridgeOp,v:unknown){
  if(op.capability==='status')return readWorkBridgeStatus(v);
+ if(op.capability==='werkrit-lezen'||op.capability==='werkrit-opslaan'){if(!bridgeExact(v,['schema','ingesteld'])||typeof v.ingesteld!=='boolean')return null;const schema=v.schema===null?null:leesBridgeWerkrit(v.schema);if(v.schema!==null&&!schema||!v.ingesteld&&schema)return null;if(op.capability==='werkrit-opslaan'&&(!v.ingesteld||JSON.stringify(op.schema)!==JSON.stringify(schema)))return null;return {schema,ingesteld:v.ingesteld};}
+ if(op.capability==='voice-session')return bridgeExact(v,['actief'])&&typeof v.actief==='boolean'?v:null;
  if(op.capability==='mac-locatie')return bridgeExact(v,['lat','lon','tijd'])&&typeof v.lat==='number'&&Number.isFinite(v.lat)&&Math.abs(v.lat)<=90&&Math.abs(v.lat-Math.round(v.lat*100)/100)<1e-10&&typeof v.lon==='number'&&Number.isFinite(v.lon)&&Math.abs(v.lon)<=180&&Math.abs(v.lon-Math.round(v.lon*100)/100)<1e-10&&typeof v.tijd==='number'&&Number.isFinite(v.tijd)&&Math.abs(v.tijd-Date.now())<900000?v:null;
  if(op.capability==='kaart-laag')return bridgeExact(v,['tijd','layer','bytes'])&&v.layer===op.layer&&typeof v.tijd==='number'&&Number.isFinite(v.tijd)&&Math.abs(v.tijd-Date.now())<600000&&base64(v.bytes,MAX_RAW)?v:null;
  if(op.capability==='hermes'||op.capability==='hermes-audio'){
@@ -54,7 +56,7 @@ export async function handleWorkBridge(request:Request,config:BridgeConfig|null,
  if(op.capability==='hermes-audio'){const b=Buffer.from(op.audio.base64,'base64');if(b.length<46||b.length>480044||b.toString('base64')!==op.audio.base64||b.toString('ascii',0,4)!=='RIFF'||b.toString('ascii',8,16)!=='WAVEfmt '||b.readUInt32LE(4)!==b.length-8||b.readUInt32LE(16)!==16||b.readUInt16LE(20)!==1||b.readUInt16LE(22)!==1||b.readUInt32LE(24)!==16000||b.readUInt32LE(28)!==32000||b.readUInt16LE(32)!==2||b.readUInt16LE(34)!==16||b.toString('ascii',36,40)!=='data'||b.readUInt32LE(40)!==b.length-44||(b.length-44)%2!==0)return reply({error:'Ongeldige audio.'},400);}
  const id=randomBytes(16).toString('hex'),body=sealWorkBridge(config.secret,'request',{id,ts:Date.now(),owner:user.email,op});
  try{
-  const timeout=op.capability==='status'?7000:(op.capability==='hermes'||op.capability==='hermes-audio')?155000:25000;
+  const timeout=op.capability==='status'||op.capability==='voice-session'?7000:(op.capability==='hermes'||op.capability==='hermes-audio')?155000:25000;
   const result=await send(config.url,{method:'POST',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json','Authorization':'Bearer '+config.token,'User-Agent':'Focus-WorkBridge/1.0'},body:JSON.stringify(body),signal:AbortSignal.any([request.signal,AbortSignal.timeout(timeout)])});
   if(result.headers.get('X-Work-Bridge-Relay')==='offline')return offline();
   if(result.headers.get('X-Work-Bridge-Relay')==='timeout')return reply({error:'Mac-actie duurde te lang.',code:'timeout'},504);
