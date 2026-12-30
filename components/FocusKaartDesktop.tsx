@@ -7,7 +7,8 @@ import {beslisRustGps,nativeRustGps,RUST_GPS_MAX_AGE} from '@/lib/gev/kaart-rust
 import {geldigPunt} from '@/lib/gev/kaart-doelen';
 import {RUST_VLUCHT_SEC,RUST_OVERLAP_MS,rustVluchtMagPostitsTonen} from '@/lib/gev/kaart-rust-overgang';
 import {begrensWebcamViewport,parseWebcamClusters,WINDY_DEBOUNCE_MS,WINDY_MIN_INTERVAL_MS,WINDY_ZOOM_MELDING} from '@/lib/gev/windy-webcams';
-import {LAGEN,MEER_LAGEN,haalKaartlaag,type LaagId} from '@/lib/gev/focus-layer-data';
+import {LAGEN,MEER_LAGEN,haalKaartlaag,type LaagId,type KaartSnapshot} from '@/lib/gev/focus-layer-data';
+import {filterVliegtuigZicht,leesVliegtuigZicht,wisselVliegtuigZicht,type VliegtuigZicht} from '@/lib/gev/kaart-vliegtuig-zicht';
 import {KAART_EVENT,kaartPlaatsFout,type KaartBedienEvent,type KaartResultaat} from "@/lib/gev/kaart-bediening";
 import {WERKROUTE_EVENT,type WerkrouteEvent} from "@/lib/gev/werkroute-kaart";
 import {kaartLaagBeschikbaar,kaartActieBeschikbaar,type KaartPlatform} from '@/lib/gev/kaart-platform';
@@ -26,12 +27,12 @@ import {KAART_PALET_EVENT,leesKaartPalet,type KaartPaletEvent} from '@/lib/gev/k
 type Viewer=import('@/lib/gev/kaart-viewer-contract').KaartRenderer;
 import type {FocusKaartProps as Props} from "./FocusKaart";
 
-type KaartVoorkeur={basis:KaartLaag;lagen:LaagId[]};
+type KaartVoorkeur={basis:KaartLaag;lagen:LaagId[];vliegtuigZicht?:VliegtuigZicht};
 const kaartSleutel=(account:string)=>'focus:kaart-voorkeuren:v1:'+account.trim().toLowerCase();
 const leesKaartVoorkeur=(account:string):KaartVoorkeur=>{
   const fallback:KaartVoorkeur={basis:'satelliet',lagen:[]};if(!account)return fallback;
   try{const raw=localStorage.getItem(kaartSleutel(account));if(!raw)return fallback;const d=JSON.parse(raw);
-    return {basis:d.basis==='kaart'?'kaart':'satelliet',lagen:LAGEN.filter(l=>Array.isArray(d.lagen)&&d.lagen.includes(l.id)).map(l=>l.id)};
+    return {basis:d.basis==='kaart'?'kaart':'satelliet',lagen:LAGEN.filter(l=>Array.isArray(d.lagen)&&d.lagen.includes(l.id)).map(l=>l.id),vliegtuigZicht:leesVliegtuigZicht(d.vliegtuigZicht)};
   }catch{return fallback;}
 };
 const bewaarKaartVoorkeur=(account:string,v:KaartVoorkeur)=>{if(account)try{localStorage.setItem(kaartSleutel(account),JSON.stringify(v))}catch{/* Kaart blijft bruikbaar. */}};
@@ -65,6 +66,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   const [laag,setLaag]=useState<KaartLaag>('satelliet'),[menu,setMenu]=useState(false),[label,setLabel]=useState('Wereld');
   const [laagBezig,setLaagBezig]=useState(false);
   const [live,setLive]=useState<LaagId[]>([]),[liveStatus,setLiveStatus]=useState<Partial<Record<LaagId,string>>>({});
+  const [vliegtuigZicht,setVliegtuigZicht]=useState<VliegtuigZicht>(()=>leesVliegtuigZicht(undefined)),vliegtuigSnapshot=useRef<KaartSnapshot|null>(null);
   const [beschikbaar,setBeschikbaar]=useState(false);
   const [punt,setPunt]=useState<KaartSelectie|null>(null);
   const popup=useRef<HTMLDivElement>(null),klikBegin=useRef<{x:number;y:number}|null>(null);
@@ -74,17 +76,27 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   const webcamStatusNodig=webcamAan||menu;
   const laagBeschikbaar=(id:LaagId)=>id==='webcams'?(native||webcamBrug):kaartLaagBeschikbaar(platform,id,brugOnline);
   const wisselLive=(id:LaagId)=>{if(!laagBeschikbaar(id))return;const prev=live;const lagen=prev.includes(id)?prev.filter(x=>x!==id):[...prev,id];voorkeur.current={...voorkeur.current,lagen};setLive(lagen);bewaarKaartVoorkeur(account,voorkeur.current);};
+  const kiesVliegtuigCategorie=(categorie:keyof VliegtuigZicht)=>{
+    if(!laagBeschikbaar('vliegtuigen'))return;const was=live.includes('vliegtuigen'),next=wisselVliegtuigZicht(was,leesVliegtuigZicht(voorkeur.current.vliegtuigZicht),categorie),aan=next.civiel||next.militair;
+    const lagen=aan?[...new Set([...live,'vliegtuigen' as const])]:live.filter(x=>x!=='vliegtuigen');
+    voorkeur.current={...voorkeur.current,lagen,vliegtuigZicht:next};setVliegtuigZicht(next);bewaarKaartVoorkeur(account,voorkeur.current);
+    if(was!==aan){setLive(lagen);return;}
+    // A display-only toggle must reuse the snapshot already fetched by the
+    // normal layer. No new query, no isolated provider or military lookup.
+    const data=vliegtuigSnapshot.current,v=viewer.current;
+    if(aan&&data&&v){v.verwijderLaag('vliegtuigen');v.toonLaag('vliegtuigen',filterVliegtuigZicht(data,next),'#7dc4f3');}
+  };
   useEffect(()=>{
     if(!actief||verborgen||!klaar||!beschikbaar)return;
     const c=new AbortController();const v=viewer.current;const timers:ReturnType<typeof setInterval>[]=[];
     for(const id of live){if(id==='webcams')continue;const cfg=LAGEN.find(x=>x.id===id);if(!cfg||!kaartLaagBeschikbaar(platform,id,brugOnline))continue;let busy=false;
       const refresh=async()=>{if(busy||c.signal.aborted)return;busy=true;setLiveStatus(prev=>({...prev,[id]:'Ophalen…'}));try{
         const data=await haalKaartlaag(id,c.signal,platform,brugLees);if(c.signal.aborted)return;
-        v?.toonLaag(id,data,cfg.kleur);setLiveStatus(prev=>({...prev,[id]:data.status??(data.radar?'Actueel':`${data.punten.length} · ${new Date(data.tijd).toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'})}`)}));
+        if(id==='vliegtuigen'){vliegtuigSnapshot.current=data;v?.toonLaag(id,filterVliegtuigZicht(data,leesVliegtuigZicht(voorkeur.current.vliegtuigZicht)),cfg.kleur);}else v?.toonLaag(id,data,cfg.kleur);setLiveStatus(prev=>({...prev,[id]:data.status??(data.radar?'Actueel':`${data.punten.length} · ${new Date(data.tijd).toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'})}`)}));
       }catch(err){if(!c.signal.aborted){v?.verwijderLaag(id);setLiveStatus(prev=>({...prev,[id]:err instanceof Error&&['Bronlimiet bereikt','CelesTrak gepauzeerd · bron niet beschikbaar'].includes(err.message)?err.message:'Bron niet beschikbaar'}));}}finally{busy=false}};
       void refresh();timers.push(setInterval(()=>void refresh(),cfg.interval*1000));
     }
-    return()=>{c.abort();for(const t of timers)clearInterval(t);for(const id of live)if(id!=='webcams')v?.verwijderLaag(id);};
+    return()=>{c.abort();vliegtuigSnapshot.current=null;for(const t of timers)clearInterval(t);for(const id of live)if(id!=='webcams')v?.verwijderLaag(id);};
   },[actief,verborgen,klaar,beschikbaar,live,platform,brugLees]);
   // Configuration is only queried after the visible map is opened; a missing
   // key never triggers a Windy provider request. The key stays in native storage.
@@ -355,7 +367,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   useEffect(()=>{zichtbaar.current=!verborgen;setBeschikbaar(!verborgen&&!vergrendeld.current&&document.visibilityState==='visible');if(verborgen){wisWerkroute();if(actiefRef.current)onActief(false);}viewer.current?.zicht(!verborgen&&!vergrendeld.current&&document.visibilityState==='visible');},[verborgen]);
   useEffect(()=>{
     rendererGereed.current=false;rustGpsWacht.current=false;onGereed(false);setKlaar(false);setFout(false);setBeschikbaar(false);setPunt(null);locatie.current=null;setGps(false);setLabel('Wereld');werkrouteInBeeld.current=false;setWerkrouteVersie(null);
-    const opgeslagen=leesKaartVoorkeur(account);if(native)opgeslagen.lagen=opgeslagen.lagen.filter(id=>kaartLaagBeschikbaar(platform,id));voorkeur.current=opgeslagen;setLaag(opgeslagen.basis);setLive(opgeslagen.lagen);setLiveStatus({});
+    const opgeslagen=leesKaartVoorkeur(account);if(native)opgeslagen.lagen=opgeslagen.lagen.filter(id=>kaartLaagBeschikbaar(platform,id));voorkeur.current=opgeslagen;vliegtuigSnapshot.current=null;setVliegtuigZicht(leesVliegtuigZicht(opgeslagen.vliegtuigZicht));setLaag(opgeslagen.basis);setLive(opgeslagen.lagen);setLiveStatus({});
     if(!hostChecked||!account||!canvas.current||!credit.current)return;
     const controller=new AbortController();let disposed=false;let resize:ResizeObserver|null=null;
     let leesBezig=false,herhaalGedaan=false,herhaal:ReturnType<typeof setTimeout>|undefined;
@@ -413,7 +425,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
         if(opdracht.actie==='sluit'){onActief(false);setMenu(false);return {beschikbaar:true,resultaat:'Kaart gesloten'};}
         if(opdracht.actie==='open'){if(!actief)open();return {beschikbaar:true,resultaat:'Kaart geopend'};}
         if(opdracht.actie==='basis'){const actual=await kies(opdracht.waarde as KaartLaag);return {beschikbaar:actual!==null,resultaat:actual==='kaart'?'Stratenkaart':'Satellietkaart'};}
-        if(opdracht.actie==='laag'){const id=opdracht.waarde as LaagId;if(!laagBeschikbaar(id))return {beschikbaar:false,reden:'Deze live laag is niet beschikbaar zonder Focus voor Mac.'};const next=opdracht.aan?[...new Set([...live,id])]:live.filter(x=>x!==id);voorkeur.current={...voorkeur.current,lagen:next};setLive(next);bewaarKaartVoorkeur(account,voorkeur.current);if(opdracht.aan&&!actief)open();return {beschikbaar:true,resultaat:`Kaartlaag ${opdracht.aan?'ingeschakeld':'uitgeschakeld'}`};}
+        if(opdracht.actie==='laag'){const id=opdracht.waarde as LaagId;if(!laagBeschikbaar(id))return {beschikbaar:false,reden:'Deze live laag is niet beschikbaar zonder Focus voor Mac.'};const next=opdracht.aan?[...new Set([...live,id])]:live.filter(x=>x!==id);if(id==='vliegtuigen'&&opdracht.aan&&!live.includes(id)){const z=leesVliegtuigZicht(voorkeur.current.vliegtuigZicht);if(!z.civiel&&!z.militair){voorkeur.current.vliegtuigZicht={civiel:true,militair:true};setVliegtuigZicht(voorkeur.current.vliegtuigZicht);}}voorkeur.current={...voorkeur.current,lagen:next};setLive(next);bewaarKaartVoorkeur(account,voorkeur.current);if(opdracht.aan&&!actief)open();return {beschikbaar:true,resultaat:`Kaartlaag ${opdracht.aan?'ingeschakeld':'uitgeschakeld'}`};}
         if(opdracht.actie==='wereld'){onActief(true);vlieg(mod.kaartWereld());return {beschikbaar:true,resultaat:'Wereldkaart'};}
         if(opdracht.actie==='omgeving'){if(!locatie.current)return {beschikbaar:false,reden:'Geen actuele Mac-locatie.'};onActief(true);vlieg({...mod.rustDoel(locatie.current),hoogte:36000});return {beschikbaar:true,resultaat:'Omgeving getoond'};}
         if(opdracht.actie==='zoom_in'||opdracht.actie==='zoom_uit'){onActief(true);cancelFlight();v.annuleerVlucht();v.zoom(opdracht.actie==='zoom_in'?'in':'uit');return {beschikbaar:true,resultaat:'Zoom aangepast'};}
@@ -465,7 +477,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
         <button className="glass-float focus-ring focus-kaart-knop" title="Kaartlagen" aria-label="Kaartlagen" aria-expanded={menu} onClick={()=>setMenu(!menu)}><Layers3 size={17}/></button>
         <button className="glass-float focus-ring focus-kaart-knop" title="Terug naar briefjes" aria-label="Terug naar briefjes" onClick={()=>onActief(false)}><X size={17}/></button>
       </>}
-      {actief&&menu&&<div className="focus-kaart-menu glass-float" aria-label="Kaartlagen"><p>Live kaartlagen</p>{LAGEN.filter(item=>item.id==='webcams'||laagBeschikbaar(item.id)).map(item=><label key={item.id} className="focus-live-laag"><input type="checkbox" checked={live.includes(item.id)} disabled={item.id==='webcams'&&!laagBeschikbaar(item.id)} onChange={()=>wisselLive(item.id)}/><span>{item.label}<small>{item.id==='webcams'&&!laagBeschikbaar(item.id)?(brugStatus.online?'Windy op Mac nog niet gekoppeld of beschikbaar':'Focus Mac-verbinding vereist'):item.id==='webcams'&&webcamGeconfigureerd===false?liveStatus.webcams||'Koppel Windy in Instellingen':live.includes(item.id)?liveStatus[item.id]||'Ophalen…':item.scope} · {item.bron}</small></span></label>)}{native?<details><summary>Meer lagen · bron nog nodig</summary>{MEER_LAGEN.map(([naam,reden])=><p key={naam}>{naam}<small>{reden}</small></p>)}</details>:<div role="status"><small>{brugOnline?brugRouteOnline?'Live kaartlagen en werkroute via Focus voor Mac.':'Live kaartlagen via Focus voor Mac.':brugStatus.checking?'Verbinding met Focus Mac controleren…':'Live kaartlagen wachten op je beveiligde verbinding met Focus Mac.'}</small>{!brugOnline&&!brugStatus.checking&&<button type="button" className="focus-ring" onClick={()=>void brugStatus.refresh()}>Verbinding controleren</button>}</div>}</div>}
+      {actief&&menu&&<div className="focus-kaart-menu glass-float" aria-label="Kaartlagen"><p>Live kaartlagen</p>{LAGEN.filter(item=>item.id==='webcams'||laagBeschikbaar(item.id)).map(item=>item.id==='vliegtuigen'?<div key={item.id} style={{display:'contents'}}><label className="focus-live-laag"><input type="checkbox" checked={live.includes('vliegtuigen')&&vliegtuigZicht.civiel} onChange={()=>kiesVliegtuigCategorie('civiel')}/><span>Vliegtuigen<small>{live.includes('vliegtuigen')?liveStatus.vliegtuigen||'Ophalen…':item.scope} · {item.bron}</small></span></label><label className="focus-live-laag"><input type="checkbox" checked={live.includes('vliegtuigen')&&vliegtuigZicht.militair} onChange={()=>kiesVliegtuigCategorie('militair')}/><span>Militaire vliegtuigen<small>Openbaar gemelde categorie · dezelfde bron</small></span></label></div>:<label key={item.id} className="focus-live-laag"><input type="checkbox" checked={live.includes(item.id)} disabled={item.id==='webcams'&&!laagBeschikbaar(item.id)} onChange={()=>wisselLive(item.id)}/><span>{item.label}<small>{item.id==='webcams'&&!laagBeschikbaar(item.id)?(brugStatus.online?'Windy op Mac nog niet gekoppeld of beschikbaar':'Focus Mac-verbinding vereist'):item.id==='webcams'&&webcamGeconfigureerd===false?liveStatus.webcams||'Koppel Windy in Instellingen':live.includes(item.id)?liveStatus[item.id]||'Ophalen…':item.scope} · {item.bron}</small></span></label>)}{native?<details><summary>Meer lagen · bron nog nodig</summary>{MEER_LAGEN.map(([naam,reden])=><p key={naam}>{naam}<small>{reden}</small></p>)}</details>:<div role="status"><small>{brugOnline?brugRouteOnline?'Live kaartlagen en werkroute via Focus voor Mac.':'Live kaartlagen via Focus voor Mac.':brugStatus.checking?'Verbinding met Focus Mac controleren…':'Live kaartlagen wachten op je beveiligde verbinding met Focus Mac.'}</small>{!brugOnline&&!brugStatus.checking&&<button type="button" className="focus-ring" onClick={()=>void brugStatus.refresh()}>Verbinding controleren</button>}</div>}</div>}
     </div>}
     {actief&&webLocatieMelding&&<div className="focus-kaart-punt glass-float" role="status">{webLocatieMelding}</div>}
     {actief&&punt&&<div ref={popup} className="focus-kaart-punt glass-float focus-kaart-punt-context" role="group" aria-label="Kaartobjectinformatie">

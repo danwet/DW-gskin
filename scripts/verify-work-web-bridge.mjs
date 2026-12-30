@@ -90,5 +90,9 @@ assert.equal((await handleWorkBridge(request({capability:'webcam-status'}),confi
 assert.equal((await handleWorkBridge(request(webcamBbox),config,auth,webcamReturn({punten:[{id:'123',lat:52,lon:4,label:'Public fixture',clusterSize:1}],tijd:Date.now()}))).status,200);
 assert.equal((await handleWorkBridge(request(webcamBbox),config,auth,webcamReturn({punten:[{id:'123',lat:10,lon:4,label:'Outside',clusterSize:1}],tijd:Date.now()}))).status,502);
 assert.equal((await handleWorkBridge(request({capability:'webcam-detail',id:'123'}),config,auth,webcamReturn(webcamResult))).status,200);
+const webcamTimelapse={...webcamResult,previewUrl:null,width:null,height:null,liveUrl:null,dayUrl:'https://webcams.windy.com/webcams/public//player?webcamId=123&playerType=day'};
+assert.equal((await handleWorkBridge(request({capability:'webcam-detail',id:'123'}),config,auth,webcamReturn(webcamTimelapse))).status,200);
+for(const corrupt of [{...webcamTimelapse,dayUrl:webcamTimelapse.dayUrl.replace('123','456')},{...webcamTimelapse,dayUrl:webcamTimelapse.dayUrl+'&extra=bad'},{...webcamTimelapse,dayUrl:webcamTimelapse.dayUrl.replace('playerType=day','playerType=live')}])assert.equal((await handleWorkBridge(request({capability:'webcam-detail',id:'123'}),config,auth,webcamReturn(corrupt))).status,502);
+
 for(const corrupt of [{...webcamResult,previewUrl:'https://images-webcams.windy.com.evil.invalid/123/preview/123.jpg'},{...webcamResult,detailUrl:'https://www.windy.com/webcams/456'},{...webcamResult,expiresAt:Date.now()-1},{...webcamResult,key:'do not expose'}])assert.equal((await handleWorkBridge(request({capability:'webcam-detail',id:'123'}),config,auth,webcamReturn(corrupt))).status,502);
 console.log('Windy strict owner relay public bbox/detail URL and expiry fixtures pass (no network).');

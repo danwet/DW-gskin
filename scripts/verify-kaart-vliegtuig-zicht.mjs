@@ -1,0 +1,11 @@
+import {build} from 'esbuild';
+import assert from 'node:assert/strict';
+const out=await build({entryPoints:['lib/gev/kaart-vliegtuig-zicht.ts'],bundle:true,format:'esm',platform:'node',write:false,logLevel:'silent'});
+const m=await import('data:text/javascript;base64,'+Buffer.from(out.outputFiles[0].text).toString('base64'));
+const data={tijd:123,punten:[{id:'civil-fixture',lat:0,lon:1,label:'Vliegtuig'},{id:'neutral-fixture',lat:0,lon:2,label:'Militair vliegtuig',militair:true}]};
+const all=m.leesVliegtuigZicht(undefined);assert.deepEqual(all,{civiel:true,militair:true});
+const military=m.wisselVliegtuigZicht(true,all,'civiel');assert.deepEqual(military,{civiel:false,militair:true});assert.deepEqual(m.filterVliegtuigZicht(data,military).punten.map(p=>p.id),['neutral-fixture']);
+const none=m.wisselVliegtuigZicht(true,military,'militair');assert.deepEqual(none,{civiel:false,militair:false});assert.equal(m.filterVliegtuigZicht(data,none).punten.length,0);
+const ordinary=m.wisselVliegtuigZicht(false,all,'civiel');assert.deepEqual(ordinary,{civiel:true,militair:false});assert.deepEqual(m.filterVliegtuigZicht(data,ordinary).punten.map(p=>p.id),['civil-fixture']);
+assert.equal(data.punten.length,2);assert.equal(m.filterVliegtuigZicht(data,all).tijd,123);
+console.log('Same general public-aircraft snapshot: independent local visibility toggles, no mutation or new requests.');

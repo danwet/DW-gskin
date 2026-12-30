@@ -56,7 +56,7 @@ const BACKEND: &str = match option_env!("GSKIN_BACKEND_URL") {
     Some(value) => value,
     None => "https://dw-gskin.vercel.app",
 };
-const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: blob:; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://www.openstreetmap.org https://platform.twitter.com blob:; worker-src 'self' blob:; connect-src 'self' https: ipc://localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+const CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: blob:; frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com https://www.openstreetmap.org https://platform.twitter.com https://webcams.windy.com/webcams/public/ blob:; worker-src 'self' blob:; connect-src 'self' https: ipc://localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 static SPELER_INGEBED: AtomicBool = AtomicBool::new(false);
 static SPELER_VOLLEDIG: AtomicBool = AtomicBool::new(false);

@@ -1,3 +1,4 @@
+import {parseWebcamPreview} from './gev/kaart-webcam-preview';
 import 'server-only';
 import {createCipheriv,createDecipheriv,hkdfSync,randomBytes} from 'node:crypto';
 import {bridgeExact,bridgeText,readWorkBridgeOp,readWorkBridgeStatus,leesWorkBridgeKaartHint,leesBridgeWerkrit,geldigeWebcamId,type WorkBridgeOp} from './work-web-bridge-contract';
@@ -28,15 +29,11 @@ export function workBridgeConfig(env=process.env):BridgeConfig|null{
  return {origin,owner,url,token,secret:Buffer.from(secret,'hex')};
 }
 function base64(v:unknown,max:number){return typeof v==='string'&&v.length<=Math.ceil(max/3)*4&&/^[A-Za-z0-9+/]+={0,2}$/.test(v)&&Buffer.from(v,'base64').length<=max;}
+
 // The owner-authenticated Mac returns only public Windy catalog metadata.
 // A forged relay result must not turn a popup into an arbitrary URL loader.
 const windyError=new Set(['Focus-account niet bevestigd.','Windy-toegang geweigerd.','Ongeldig kaartgebied.','Ongeldige webcam.','Windy wordt al opgehaald. Probeer zo opnieuw.','Windy-opvraging begrensd. Wacht even.','Windy is niet beschikbaar.','Windy-opvraging geweigerd.','Voeg je Windy-sleutel toe op de Mac.','Windy reageert niet.','Windy weigert de sleutel of de toegang.','Windy-antwoord te groot.','Windy gaf een ongeldig antwoord.','Windy gaf een ongeldig kaartantwoord.','Deze openbare webcam is niet beschikbaar.','Webcamtitel niet beschikbaar.','Windy-weblink niet beschikbaar.','Windy geeft geen gratis preview voor deze webcam.','Kies eerst een individuele webcam op de kaart.']);
 const finite=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
-function windyUrl(v:unknown,id:string,image:boolean){
- if(typeof v!=='string'||v.length>2500)return false;try{const u=new URL(v),parts=u.pathname.split('/').filter(Boolean);if(u.protocol!=='https:'||u.port||u.username||u.password||u.hash)return false;
- return image?u.hostname==='images-webcams.windy.com'&&parts.includes(id)&&['preview','thumbnail','icon'].some(k=>parts.includes(k)):['www.windy.com','windy.com','webcams.windy.com'].includes(u.hostname)&&parts.some((p,i)=>p==='webcams'&&parts[i+1]===id);
- }catch{return false;}
-}
 function validatedResult(op:WorkBridgeOp,v:unknown){
  if(op.capability==='webcam-status')return bridgeExact(v,['configured'])&&typeof v.configured==='boolean'?v:null;
  if(op.capability==='webcam-clusters'||op.capability==='webcam-detail'){
@@ -45,7 +42,10 @@ function validatedResult(op:WorkBridgeOp,v:unknown){
    if(!(bridgeExact(v,['punten','tijd'])||(bridgeExact(v,['punten','tijd','status'])&&v.status==='Zoom verder in om webcams te tonen.'))||!finite(v.tijd,Date.now()-120000,Date.now()+10000)||!Array.isArray(v.punten)||v.punten.length>256||('status' in v&&v.punten.length!==0))return null;
    const ids=new Set<string>();return v.punten.every(p=>bridgeExact(p,['id','lat','lon','label','clusterSize'])&&geldigeWebcamId(p.id)&&!ids.has(p.id)&&!!ids.add(p.id)&&finite(p.lat,op.southLat-.0001,op.northLat+.0001)&&finite(p.lon,op.westLon-.0001,op.eastLon+.0001)&&bridgeText(p.label,140)&&finite(p.clusterSize,1,200000)&&Number.isInteger(p.clusterSize))?v:null;
   }
-  return bridgeExact(v,['id','label','previewUrl','detailUrl','width','height','lastUpdatedOn','expiresAt'])&&v.id===op.id&&bridgeText(v.label,140)&&windyUrl(v.previewUrl,op.id,true)&&windyUrl(v.detailUrl,op.id,false)&&finite(v.width,1,1024)&&Number.isInteger(v.width)&&finite(v.height,1,1024)&&Number.isInteger(v.height)&&typeof v.lastUpdatedOn==='string'&&v.lastUpdatedOn.length<=40&&/^[0-9T:Z+.-]*$/.test(v.lastUpdatedOn)&&finite(v.expiresAt,Date.now(),Date.now()+490000)?v:null;
+  // Both the previous Mac response and the new optional preview/player shape
+  // are strictly allowlisted. Never expose a forged relay URL.
+  if(!(bridgeExact(v,['id','label','previewUrl','detailUrl','width','height','lastUpdatedOn','expiresAt'])||bridgeExact(v,['id','label','previewUrl','detailUrl','liveUrl','dayUrl','width','height','lastUpdatedOn','expiresAt'])))return null;
+  return parseWebcamPreview(v,op.id);
  }
 
  if(op.capability==='status')return readWorkBridgeStatus(v);
