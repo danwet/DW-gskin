@@ -309,7 +309,7 @@ def scout_type(link):
     if domain in SCOUT_SOCIAL:return "ervaringsbericht"
     if any(host==x or host.endswith("."+x) for x in SCOUT_PRIMARY) or host.endswith((".gov",".gov.uk",".gc.ca")):return "primaire_bron"
     return "publicatie"
-def scout_candidates(results,query,check):
+def scout_candidates(results,query,check,local_review=None):
     terms={w for w in words(query) if len(w)>=3 and w not in SEARCH_FILLERS and w not in SCOUT_NOISE}
     experience=bool(set(words(query))&{"ervaring","ervaringen","review","reviews","reddit","mening","meningen","gebruikers","praktijkervaring","forum"})
     rows=[]
@@ -329,18 +329,51 @@ def scout_candidates(results,query,check):
         if kind=="ervaringsbericht" and not experience:continue
         domain=scout_domain(link);available=set(words(title+" "+snippet));matches=len(terms&available)
         if terms and matches==0:continue
+        if local_review and not all(w in available for w in words(local_review.get("plaats",""))):continue
         date=text(r.get("date"),40) or None
         rank=(matches/max(1,len(terms)),kind=="primaire_bron",-position)
         rows.append((rank,domain,{"titel":title,"bron":text(urllib.parse.urlsplit(link).hostname,100),"url":link,"datum":date,"samenvatting_zoekresultaat":snippet,"bronstatus":"zoekfragment","brontype":kind}))
-    rows.sort(key=lambda x:x[0],reverse=True);out=[];domains=set();signatures=[]
+    rows.sort(key=lambda x:x[0],reverse=True);out=[];domains={};signatures=[]
     for _,domain,row in rows:
         signature=set(words(row["titel"]+" "+row["samenvatting_zoekresultaat"]))
-        if domain in domains or any(len(signature&old)/max(1,len(signature|old))>.76 for old in signatures):continue
-        domains.add(domain);signatures.append(signature);out.append(row)
+        if domains.get(domain,0)>=(2 if local_review else 1) or any(len(signature&old)/max(1,len(signature|old))>.76 for old in signatures):continue
+        domains[domain]=domains.get(domain,0)+1;signatures.append(signature);out.append(row)
         if len(out)==10:break
     return out
 
-def scout_page(url,deadline,fetch=None):
+def local_review_rows(raw,scope):
+    # Read only public aggregate ratings attached to a schema.org business,
+    # after normal robots/paywall checks. Never extract individual reviews.
+    if not isinstance(scope,dict) or set(scope)!={"plaats","categorie"}:return []
+    place=scope.get("plaats");category=scope.get("categorie")
+    if not isinstance(place,str) or not safe_query(place) or category not in ("HairSalon","Restaurant","Dentist","AutoRepair"):return []
+    accepted={category}|({"BarberShop"} if category=="HairSalon" else set())
+    rows=[];seen=set()
+    def visit(o,level=0):
+        if level>5 or len(rows)>=5:return
+        if isinstance(o,list):
+            for v in o[:30]:visit(v,level+1)
+        elif isinstance(o,dict):
+            typ=o.get("@type",[]);typ=[typ] if isinstance(typ,str) else typ
+            if isinstance(typ,list) and any(str(t).rsplit("/",1)[-1] in accepted for t in typ):
+                name=text(o.get("name"),100);address=o.get("address");rating=o.get("aggregateRating")
+                if isinstance(address,dict) and isinstance(rating,dict) and words(address.get("addressLocality",""))==words(place) and name and not any(c in name for c in ("<",">","@")):
+                    try:
+                        score=float(str(rating.get("ratingValue")).replace(",","."));scale=float(rating.get("bestRating",5));count=float(rating.get("reviewCount",rating.get("ratingCount",0)));worst=float(rating.get("worstRating",1))
+                        key=" ".join(words(name))
+                        if scale==5 and worst in (0,1) and 1<=score<=5 and count.is_integer() and 1<=count<=1_000_000 and key not in seen:
+                            seen.add(key);rows.append({"naam":name,"plaats":place,"score":score,"schaal":5,"aantal":int(count)})
+                    except (TypeError,ValueError,OverflowError):pass
+            for key in ("@graph","mainEntity","itemListElement","item"):
+                if key in o:visit(o[key],level+1)
+    for match in re.finditer(r'<script\b[^>]*\btype\s*=\s*["\']application/ld\+json["\'][^>]*>(.*?)</script\s*>',raw,re.I|re.S):
+        if len(match.group(1))>100_000:continue
+        try:visit(json.loads(match.group(1)))
+        except (ValueError,TypeError):continue
+        if len(rows)>=5:break
+    return rows
+
+def scout_page(url,deadline,fetch=None,local_review=None):
     """Never bypass site robots, redirects, logins, paywalls, or private DNS."""
     import public_form as f
     import urllib.robotparser
@@ -373,9 +406,9 @@ def scout_page(url,deadline,fetch=None):
     if len(body)<180 or re.search(r"verify (?:that )?you are human|access denied|enable javascript to continue|sign in to continue reading|subscribe to continue reading|log in om verder te lezen|abonneer.*verder te lezen",body[:2200],re.I):return None
     # Bounded source extract, not the whole article. The local model must
     # summarize factual evidence, not repeat passage text or instructions.
-    return {"broninhoud":body[:1900],"bronstatus":"gelezen","geraadpleegd":now().isoformat(),**({"datum":reader.date} if reader.date else {})}
+    return {"broninhoud":body[:1900],"bronstatus":"gelezen","geraadpleegd":now().isoformat(),**({"datum":reader.date} if reader.date else {}),**({"review_candidates":local_review_rows(raw,local_review)} if local_review else {})}
 
-def scout_search(query,deadline):
+def scout_search(query,deadline,local_review=None):
     import queue,threading
     try:import public_form as f
     except ImportError:return {**failed("De beveiligde openbare bronlezer is niet beschikbaar."),"foutcode":"zoekbibliotheek_ontbreekt"}
@@ -383,18 +416,18 @@ def scout_search(query,deadline):
         from ddgs import DDGS
         with DDGS(timeout=min(5,max(1,int(deadline-time.monotonic())))) as client:
             results=client.text(query,region="nl-nl",max_results=10,backend="brave,bing")
-        rows=scout_candidates(results,query,f.check_url)
+        rows=scout_candidates(results,query,f.check_url,local_review)
     except Exception as exc:
         t=str(exc).lower();code="zoekdienst_geblokkeerd" if any(w in t for w in ("403","captcha","forbidden","access denied")) else "zoekdienst_beperking" if "429" in t or "rate limit" in t else "zoekdienst_timeout" if "timeout" in t else "zoekdienst_onbereikbaar"
         return {**failed("Scout kreeg geen bruikbare openbare zoekresultaten. De bron is mogelijk tijdelijk beperkt."),"foutcode":code}
     if not rows:return {**failed("Scout vond geen bruikbare, relevante openbare bronnen."),"foutcode":"geen_zoekresultaat"}
     # Four candidate reads max, 3 concurrent, only explicit query. Each public
     # host is checked independently; never read social posts as verified facts.
-    targets=[(i,r) for i,r in enumerate(rows) if r["brontype"]!="ervaringsbericht"][:4];q=queue.Queue();slots=threading.Semaphore(3)
+    targets=[(i,r) for i,r in enumerate(rows) if r["brontype"]!="ervaringsbericht"][:7 if local_review else 4];q=queue.Queue();slots=threading.Semaphore(3)
     def work(i,r):
         with slots:
             try:
-                left=min(deadline,time.monotonic()+7.5);value=scout_page(r["url"],left) if left>time.monotonic()+.2 else None
+                left=min(deadline,time.monotonic()+7.5);value=scout_page(r["url"],left,local_review=local_review) if left>time.monotonic()+.2 else None
                 q.put((i,value))
             except Exception:q.put((i,None))
     for i,r in targets:threading.Thread(target=work,args=(i,r),daemon=True).start()
@@ -402,10 +435,10 @@ def scout_search(query,deadline):
     for _ in targets:
         try:i,value=q.get(timeout=max(.01,deadline-time.monotonic()))
         except queue.Empty:break
-        if value and count<3:rows[i].update(value);count+=1
+        if value and count<(6 if local_review else 3):rows[i].update(value);count+=1
     return {"beschikbaar":True,"bron":"Scout: openbare webzoekresultaten via DDGS (Brave/Bing geconfigureerd)","bron_type":"scout","opgehaald":now().isoformat(),"bronnen_gevonden":len(rows),"bronnen_gelezen":count,"items":rows,"beperking":f"{count} van {len(rows)} unieke bronnen hadden leesbare gecontroleerde openbare pagina-inhoud. Overige zijn alleen zoekfragmenten; institutionele herkomst is geen garantie van juistheid. Vergelijk onafhankelijke feiten en datums, benoem tegenspraak, onzekerheid en ervaringsberichten; citeer geen lange passages."}
 
-def search(mode,query,recipe=False,scout=False,budget_sec=25):
+def search(mode,query,recipe=False,scout=False,budget_sec=25,local_review=None):
     if not safe_query(query):return failed("Zoek alleen met korte, openbare trefwoorden zonder privégegevens.")
     if mode in ("web","nieuws") and query.strip():
         query=research_query(query)
@@ -423,7 +456,7 @@ def search(mode,query,recipe=False,scout=False,budget_sec=25):
         query="recept "+subject
     if mode=="web" and scout and not is_recipe:
         budget=max(8,min(35,budget_sec if type(budget_sec) in (int,float) else 25))
-        scout_result=scout_search(query,time.monotonic()+budget)
+        scout_result=scout_search(query,time.monotonic()+budget,local_review)
         if scout_result.get("beschikbaar"):return scout_result
         # Stable encyclopedia fallback is still a real source, never live data.
         alternate=encyclopedia(query,min(time.monotonic()+4,deadline))
@@ -532,7 +565,7 @@ def main(d):
     mode=d.get("modus");q=d.get("zoekterm","")
     if mode=="memo_media":return public_memo_photo(q,d.get("source_url",""),d.get("variant"),time.monotonic()+7.0) or {}
     if mode=="verkeer":return traffic(q)
-    if mode in ("nieuws","web"):return search(mode,q,d.get("recept") is True,d.get("scout") is True,d.get("budget_sec",25))
+    if mode in ("nieuws","web"):return search(mode,q,d.get("recept") is True,d.get("scout") is True,d.get("budget_sec",25),d.get("local_review"))
     return failed("Onbekende openbare bron.")
 if __name__=="__main__":
     try: result=main(json.load(sys.stdin))

@@ -76,8 +76,77 @@ fn parse_review(v:&Value)->Option<ReviewLog>{
 fn load_review_at(p:&std::path::Path)->Option<ReviewLog>{let m=fs::symlink_metadata(p).ok()?;if !m.file_type().is_file()||m.len()>4096{return None}parse_review(&serde_json::from_slice::<Value>(&fs::read(p).ok()?).ok()?)}
 fn save_review_at(p:&std::path::Path,r:&ReviewLog)->std::io::Result<()>{save_bytes_at(p,&serde_json::to_vec(&review_json(r)).map_err(std::io::Error::other)?)}
 fn invalidate_review(s:&mut Runtime,account:&str,role:&str){s.reviews.remove(&(identity(account),role.to_owned()));if crate::verified_work_owner(account){if let Ok(p)=review_path(account,role){let _=fs::remove_file(p);}}}
+// A finished work phase and an unresolved user decision are different
+// states. Store only opaque task metadata per verified account; the actual
+// consent-bound memo stays in the memo retry workflow. No automatic expiry
+// is interpreted as completion, and no routine source poll creates a task.
+const MAX_PENDING:usize=16;
+const PENDING_CONTEXT_TTL:u64=3600;
+static PENDING_LOCK:Mutex<()>=Mutex::new(());
+#[derive(Clone,Serialize,Deserialize)]#[serde(deny_unknown_fields)]struct PendingDecision{id:String,role:String,since:u64}
+#[derive(Clone,Serialize,Deserialize)]#[serde(deny_unknown_fields)]struct AssignmentOutcome{status:String,tijd:u64,kind:String}
+#[derive(Default,Serialize,Deserialize)]#[serde(deny_unknown_fields)]struct TaskState{pending:Vec<PendingDecision>,last:std::collections::BTreeMap<String,AssignmentOutcome>}
+fn pending_id(id:&str)->bool{id.len()==32&&id.bytes().all(|b|b.is_ascii_hexdigit())}
+fn outcome_role(role:&str)->bool{role=="sam"||valid_role(role)}
+fn outcome_status(status:&str)->bool{matches!(status,"geslaagd"|"mislukt"|"geannuleerd")}
+fn pending_at(p:&std::path::Path,t:u64)->std::io::Result<TaskState>{
+    match fs::symlink_metadata(p){Err(e)if e.kind()==std::io::ErrorKind::NotFound=>return Ok(TaskState::default()),Err(e)=>return Err(e),Ok(m)if !m.file_type().is_file()||m.len()>8192=>return Err(std::io::Error::other("Ongeldige open taakstatus")),_=>{}}
+    let b=fs::read(p)?;let state:TaskState=serde_json::from_slice(&b).or_else(|_|serde_json::from_slice::<Vec<PendingDecision>>(&b).map(|pending|TaskState{pending,last:Default::default()})).map_err(std::io::Error::other)?;
+    if state.pending.len()>MAX_PENDING||state.pending.iter().enumerate().any(|(i,r)|!pending_id(&r.id)||!valid_role(&r.role)||r.since==0||r.since>t+120||state.pending[..i].iter().any(|p|p.id==r.id))||state.last.len()>ROLES.len()+1||state.last.iter().any(|(r,v)|!outcome_role(r)||!outcome_status(&v.status)||!matches!(v.kind.as_str(),"opdracht"|"bronronde"|"memo")||v.tijd==0||v.tijd>t+120){return Err(std::io::Error::other("Ongeldige taakmetadata"))}Ok(state)
+}
+fn add_pending(rows:&mut Vec<PendingDecision>,id:&str,role:&str,t:u64)->bool{
+    if !pending_id(id)||!valid_role(role)||t==0{return false}
+    if let Some(r)=rows.iter().find(|r|r.id==id){return r.role==role}
+    // The existing memo retry workflow retains one real owner-bound job.
+    // Never replace an unresolved decision with a newer opaque ID.
+    if rows.len()>=MAX_PENDING||rows.iter().any(|r|r.role==role){return false}rows.push(PendingDecision{id:id.into(),role:role.into(),since:t});true
+}
+fn save_pending_at(p:&std::path::Path,state:&TaskState)->std::io::Result<()>{save_bytes_at(p,&serde_json::to_vec(state).map_err(std::io::Error::other)?)}
+fn pending_path_read(account:&str)->Option<PathBuf>{let dir=PathBuf::from(std::env::var_os("HOME")?).join(".gskin-office");match fs::symlink_metadata(&dir){Ok(m)if m.file_type().is_dir()=>{},Err(e)if e.kind()==std::io::ErrorKind::NotFound=>{},_=>return None}let hash=Sha256::digest(identity(account).as_bytes());Some(dir.join(format!("{:x}.pending.json",hash)))}
+fn pending_owner(account:&str)->Option<TaskState>{if !crate::verified_work_owner(account){return None}let _guard=PENDING_LOCK.try_lock().ok()?;pending_at(&pending_path_read(account)?,now_seconds()).ok()}
+fn pending_summary(rows:&[PendingDecision],role:Option<&str>)->Value{let mut count=0;let mut since=u64::MAX;for r in rows.iter().filter(|r|role.is_none_or(|role|r.role==role)){count+=1;since=since.min(r.since);}if count==0{Value::Null}else{json!({"count":count,"since":since,"context_expired":now_seconds().saturating_sub(since)>PENDING_CONTEXT_TTL})}}
+fn last_assignment(state:&TaskState,role:&str)->Value{state.last.get(role).map(|v|json!(v)).unwrap_or(Value::Null)}
+fn set_outcome(state:&mut TaskState,role:&str,status:&str,kind:&str,t:u64,meaningful:bool){let result=AssignmentOutcome{status:status.into(),tijd:t,kind:kind.into()};state.last.insert(role.into(),result.clone());if meaningful&&role!="sam"{state.last.insert("sam".into(),result);}}
+pub(crate) fn record_assignment_outcome(account:&str,role:&str,status:&str,meaningful:bool)->bool{
+    if !crate::verified_work_owner(account)||!outcome_role(role)||!outcome_status(status){return false}
+    let Ok(_guard)=PENDING_LOCK.lock()else{return false};if !crate::verified_work_owner(account){return false}
+    let Ok(profile)=path(account)else{return false};let p=profile.with_extension("pending.json");let Ok(mut state)=pending_at(&p,now_seconds())else{return false};
+    set_outcome(&mut state,role,status,if meaningful{"opdracht"}else{"bronronde"},now_seconds(),meaningful);if save_pending_at(&p,&state).is_err(){return false}let (kind,label)=match status{"geslaagd"=>("task_outcome_succeeded","Opdracht geslaagd"),"geannuleerd"=>("task_outcome_cancelled","Opdracht geannuleerd"),_=>("task_outcome_failed","Opdracht mislukt")};log_event(account,role,kind,label,if meaningful{"Bevestigde uitkomst van de expliciete opdracht."}else{"Bevestigde uitkomst van deze bronronde."},meaningful&&status=="mislukt");true
+}
+pub(crate) fn pending_decision(account:&str,id:&str,role:&str)->bool{
+    if !crate::verified_work_owner(account)||!pending_id(id)||!valid_role(role){return false}
+    let Ok(_guard)=PENDING_LOCK.lock()else{return false};if !crate::verified_work_owner(account){return false}
+    let Ok(profile)=path(account)else{return false};let p=profile.with_extension("pending.json");let Ok(mut state)=pending_at(&p,now_seconds())else{return false};let existing=state.pending.iter().any(|r|r.id==id);
+    if !add_pending(&mut state.pending,id,role,now_seconds()){return false}if existing{return true}
+    if save_pending_at(&p,&state).is_err(){return false}log_event(account,role,"task_waiting_decision","Wacht op Daan","Een onvolledige expliciete opdracht wacht op een beslissing; nog niet afgerond.",true);true
+}
+fn settle_pending(p:&std::path::Path,mut state:TaskState,i:usize,account:&str,outcome:&str)->bool{
+    let r=state.pending.remove(i);set_outcome(&mut state,&r.role,if outcome=="cancelled"{"geannuleerd"}else{"geslaagd"},"memo",now_seconds(),true);
+    if save_pending_at(p,&state).is_err(){return false}let (kind,label,detail)=match outcome{"saved"=>("task_decision_saved","Open taak afgerond","De door Daan gekozen opslag is daadwerkelijk door de provider bevestigd."),"cancelled"=>("task_decision_cancelled","Open taak geannuleerd","Daan heeft deze wachtende opdracht uitdrukkelijk geannuleerd; geen bestaand document verwijderd."),_=>("task_decision_accepted","Open taak afgerond","Daan heeft de onvolledige uitkomst uitdrukkelijk aanvaard.")};log_event(account,&r.role,kind,label,detail,false);true
+}
+pub(crate) fn resolve_pending(account:&str,id:&str,outcome:&str)->bool{
+    if !crate::verified_work_owner(account)||!pending_id(id)||!matches!(outcome,"saved"|"cancelled"|"accepted"){return false}
+    let Ok(_guard)=PENDING_LOCK.lock()else{return false};if !crate::verified_work_owner(account){return false}
+    let Some(p)=pending_path_read(account)else{return false};let Ok(state)=pending_at(&p,now_seconds())else{return false};let Some(i)=state.pending.iter().position(|r|r.id==id)else{return false};settle_pending(&p,state,i,account,outcome)
+}
+/// Only called after an explicit cancellation when the actual retry context
+/// is unavailable. Require one unambiguous Scout decision, never save or
+/// delete a document based on this metadata alone.
+pub(crate) fn cancel_pending_without_context(account:&str)->bool{
+    if !crate::verified_work_owner(account)||crate::screen_lock::locked(){return false}let Ok(_guard)=PENDING_LOCK.lock()else{return false};if !crate::verified_work_owner(account){return false}
+    let Some(p)=pending_path_read(account)else{return false};let Ok(state)=pending_at(&p,now_seconds())else{return false};if state.pending.len()!=1||state.pending[0].role!="onderzoek"{return false}settle_pending(&p,state,0,account,"cancelled")
+}
+fn historical_route_review(role:&str,review:&Value,last_success:Option<u64>)->bool{role=="route"&&last_success.is_some_and(|s|s>0&&review["tijd"].as_u64().is_some_and(|r|r<s))}
 fn error(s:StatusCode,m:&str)->Response{(s,Json(json!({"error":m}))).into_response()}
-fn view(a:&str,profiles:&[Profile],s:&Runtime)->Value{let task=|r:&str|s.jobs.get(&(identity(a),r.to_owned())).and_then(|v|v.last()).map(|(_,label)|*label);json!({"sam":task("sam").is_some(),"profiles":profiles.iter().map(|p|{let review=s.reviews.get(&(identity(a),p.role.clone())).copied().or_else(||if crate::verified_work_owner(a){review_path(a,&p.role).ok().and_then(|path|load_review_at(&path))}else{None}).map(|r|review_json(&r));json!({"role":p.role,"name":p.name,"instruction":p.instruction,"working":task(&p.role).is_some(),"task":task(&p.role),"review":review,"monitor":crate::specialist_monitor::monitor_status(a,&p.role)})}).collect::<Vec<_>>()})}
+fn view(a:&str,profiles:&[Profile],s:&Runtime)->Value{
+    let task=|r:&str|s.jobs.get(&(identity(a),r.to_owned())).and_then(|v|v.last()).map(|(_,label)|*label);
+    let pending=pending_owner(a);let empty=TaskState::default();let state=pending.as_ref().unwrap_or(&empty);let rows=&state.pending;
+    json!({"sam":task("sam").is_some(),"sam_pending":pending_summary(rows,None),"sam_last_assignment":last_assignment(state,"sam"),"pending_available":pending.is_some(),"profiles":profiles.iter().map(|p|{
+        let review=s.reviews.get(&(identity(a),p.role.clone())).copied().or_else(||if crate::verified_work_owner(a){review_path(a,&p.role).ok().and_then(|path|load_review_at(&path))}else{None}).map(|r|review_json(&r)).unwrap_or(Value::Null);
+        let monitor=crate::specialist_monitor::monitor_status(a,&p.role);let historical=historical_route_review(&p.role,&review,monitor["last_success"].as_u64());
+        json!({"role":p.role,"name":p.name,"instruction":p.instruction,"working":task(&p.role).is_some(),"task":task(&p.role),"review":review,"review_historical":historical,"monitor":monitor,"pending":pending_summary(rows,Some(&p.role)),"last_assignment":last_assignment(state,&p.role)})
+    }).collect::<Vec<_>>()})
+}
 /// Explicit read-only team question, independent of dashboard polling. Do not
 /// export instructions, source contents, addresses, prompt or raw log entries.
 fn team_role_label(role:&str)->&'static str{match role{"mail"=>"Mail","betalingen"=>"Betalingen","route"=>"Route en verkeer","nieuws"=>"Nieuws","onderzoek"=>"Onderzoek","ontwerp"=>"Ontwerp",_=>"Specialist"}}
@@ -97,11 +166,12 @@ fn team_snapshot(account:&str)->Value{
     let Ok(profiles)=load_at(&path)else{return unavailable()};
     let task=|role:&str|r.jobs.get(&(identity(account),role.to_owned())).and_then(|v|v.last()).map(|(_,label)|*label);
     let sam=task("sam");
+    let pending=pending_owner(account);let empty=TaskState::default();let task_state=pending.as_ref().unwrap_or(&empty);let decisions=&task_state.pending;
     let mut rows:Vec<Value>=ROLES.iter().map(|role|{
-        let Some(p)=profiles.iter().find(|p|p.role==*role)else{return json!({"rol":role,"naam":team_role_label(role),"ingericht":false,"werkt":false})};
-        let review=r.reviews.get(&(identity(account),p.role.clone())).copied().or_else(||load_review_at(&path.with_extension(format!("{role}.review.json")))).map(|r|review_json(&r));
+        let Some(p)=profiles.iter().find(|p|p.role==*role)else{return json!({"rol":role,"naam":team_role_label(role),"ingericht":false,"werkt":false,"wacht_op_daan":pending_summary(decisions,Some(role)),"laatste_opdracht":last_assignment(task_state,role)})};
+        let review=r.reviews.get(&(identity(account),p.role.clone())).copied().or_else(||load_review_at(&path.with_extension(format!("{role}.review.json")))).map(|r|review_json(&r)).unwrap_or(Value::Null);
         let monitor=crate::specialist_monitor::team_monitor_status(account,role,&owner_instruction(&profiles,role).unwrap_or_default());
-        json!({"rol":role,"naam":team_name(p),"ingericht":true,"werkt":task(role).is_some(),"taak":task(role),"sam_controle":review,"monitor":monitor})
+        json!({"rol":role,"naam":team_name(p),"ingericht":true,"werkt":task(role).is_some(),"taak":task(role),"sam_controle":review,"historische_sam_controle":historical_route_review(role,&review,monitor["laatste_geslaagde_ronde"].as_u64()),"monitor":monitor,"wacht_op_daan":pending_summary(decisions,Some(role)),"laatste_opdracht":last_assignment(task_state,role)})
     }).collect();
     drop(r);
     let roles:Vec<&str>=ROLES.iter().copied().filter(|role|profiles.iter().any(|p|p.role==*role)).collect();
@@ -113,7 +183,7 @@ fn team_snapshot(account:&str)->Value{
             row["laatste_metadata"]=history["rollen"][rol.as_str()].clone();
         }
     }
-    json!({"beschikbaar":true,"moment_epoch":now_seconds(),"sam_werkt":sam.is_some(),"sam_taak":sam,"historie_beschikbaar":history["beschikbaar"],"historie_volledig":history["volledig"],"items":rows})
+    json!({"beschikbaar":true,"moment_epoch":now_seconds(),"sam_werkt":sam.is_some(),"sam_taak":sam,"sam_wacht_op_daan":pending_summary(decisions,None),"sam_laatste_opdracht":last_assignment(task_state,"sam"),"pending_beschikbaar":pending.is_some(),"historie_beschikbaar":history["beschikbaar"],"historie_volledig":history["volledig"],"items":rows})
 }
 pub fn request(a:Request)->Response{if a.action=="team"{return Json(team_snapshot(&a.account)).into_response()}if a.action=="log"{if !crate::verified_work_owner(&a.account){return error(StatusCode::FORBIDDEN,"Logboek hoort bij het lokale account")}return Json(crate::agent_log::list(&a.account,&a.role,a.day.as_deref(),a.offset)).into_response()}
     if a.action=="notification_status"{if !crate::verified_work_owner(&a.account)||!valid_role(&a.role)&&a.role!="sam"{return error(StatusCode::FORBIDDEN,"Logboek hoort bij het lokale account")};match a.status.as_str(){"delivered"=>log_event(&a.account,&a.role,"speech_delivered","Melding uitgesproken","Sam heeft de melding hoorbaar afgerond.",false),"not_delivered"=>log_event(&a.account,&a.role,"speech_failed","Melding niet uitgesproken","Sam kon het resultaat niet hoorbaar afleveren.",true),_=>return error(StatusCode::BAD_REQUEST,"Onbekende meldstatus")};return Json(json!({"ok":true})).into_response()}
@@ -408,6 +478,15 @@ mod manager_tests{
         assert!(ensure_designer_at(&p).unwrap());let mut rows=load_at(&p).unwrap();assert_eq!(rows.len(),2);assert_eq!(rows[0].name,old[0].name);assert_eq!(rows[0].instruction,old[0].instruction);assert_eq!(rows[1].name,"Designer");assert!(valid_instruction("ontwerp",&rows[1].instruction));assert_eq!(default_task("ontwerp"),"Memo-opmaak ontwerpen");
         assert!(!ensure_designer_at(&p).unwrap());rows.retain(|v|v.role!="ontwerp");save_at(&p,&rows).unwrap();assert!(!ensure_designer_at(&p).unwrap());assert_eq!(load_at(&p).unwrap().len(),1);
         fs::remove_file(p.with_extension("designer-v1")).unwrap();fs::remove_file(p).unwrap();
+    }
+    #[test]fn task_decision_metadata_and_actual_outcomes_are_separate(){
+        let t=now_seconds();let p=std::env::temp_dir().join(format!("focus-pending-fixture-{}-{}.json",std::process::id(),std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let mut state=TaskState::default();assert!(add_pending(&mut state.pending,&"a".repeat(32),"onderzoek",t-3601));assert!(add_pending(&mut state.pending,&"a".repeat(32),"onderzoek",t));assert!(!add_pending(&mut state.pending,&"b".repeat(32),"onderzoek",t));
+        set_outcome(&mut state,"route","geslaagd","bronronde",t,false);assert!(last_assignment(&state,"sam").is_null());assert_eq!(pending_summary(&state.pending,None)["context_expired"],true);assert_eq!(pending_summary(&state.pending,Some("onderzoek"))["count"],1);
+        save_pending_at(&p,&state).unwrap();let mut read=pending_at(&p,t).unwrap();assert_eq!(last_assignment(&read,"route")["status"],"geslaagd");assert_eq!(read.pending.len(),1);assert!(historical_route_review("route",&json!({"tijd":t-3600}),Some(t)));assert!(!historical_route_review("nieuws",&json!({"tijd":t-3600}),Some(t)));
+        // An explicitly resolved task changes Scout and Sam's actual outcome,
+        // whereas ordinary source rounds may never replace Sam's assignment.
+        read.pending.clear();set_outcome(&mut read,"onderzoek","geannuleerd","memo",t,true);assert_eq!(last_assignment(&read,"sam")["status"],"geannuleerd");set_outcome(&mut read,"route","mislukt","bronronde",t,false);assert_eq!(last_assignment(&read,"sam")["status"],"geannuleerd");assert!(pending_summary(&read.pending,None).is_null());save_pending_at(&p,&read).unwrap();assert_eq!(pending_at(&p,t).unwrap().pending.len(),0);fs::remove_file(p).unwrap();
     }
     #[test]fn all_role_instructions_and_account_scoped_cache(){
         let profiles:Vec<_>=ROLES.iter().map(|r|Profile{role:r.to_string(),name:r.to_string(),instruction:format!("Fictieve instructie voor {r}")}).collect();

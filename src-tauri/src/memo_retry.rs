@@ -4,7 +4,7 @@
 use crate::notes_voice::Job;use serde::{Deserialize,Serialize};use sha2::{Digest,Sha256};
 use std::{fs,io::{Read,Write},os::unix::fs::{OpenOptionsExt,PermissionsExt},path::PathBuf,sync::Mutex,time::{SystemTime,UNIX_EPOCH}};
 const TTL:u64=3600;const MAX:usize=160_000;static LAST:Mutex<Option<Record>>=Mutex::new(None);
-#[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq)]enum Phase{Preparing,PrewriteFailed,Dispatched,Confirmed}
+#[derive(Clone,Copy,Debug,Serialize,Deserialize,PartialEq,Eq)]enum Phase{AwaitingDecision,Preparing,PrewriteFailed,Dispatched,Confirmed}
 #[derive(Clone,Serialize,Deserialize)]#[serde(deny_unknown_fields)]struct Record{owner:String,id:String,title:String,job:Option<Job>,at:u64,pid:u32,phase:Phase,durable:bool}
 fn now()->u64{SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()}
 fn owner_key(owner:&str)->String{owner.trim().to_ascii_lowercase()}
@@ -16,12 +16,31 @@ fn write(record:&Record)->bool{let Some(p)=path(&record.owner)else{return false}
 fn current(slot:&mut Option<Record>,owner:&str)->Option<Record>{if let Some(r)=slot.as_ref().filter(|r|valid(r,owner,now())){return Some(r.clone())}let r=read(owner);*slot=r.clone();r}
 pub(crate) fn clear(owner:&str){if let Ok(mut slot)=LAST.lock(){if slot.as_ref().is_some_and(|r|r.owner==owner_key(owner)){*slot=None}if let Some(p)=path(owner){let _=fs::remove_file(p);}}}
 fn task_title(job:&Job)->Option<String>{match job{Job::Create{title,..}|Job::Replace{title,..}=>Some(title.clone()),_=>None}}
-pub(crate) enum Retry{Ready(Job,String,String),Waiting(String),Dispatched(String),Confirmed(String),Missing}
-pub(crate) fn lookup(owner:&str)->Retry{if !crate::verified_work_owner(owner)||crate::screen_lock::locked(){return Retry::Missing}let Ok(mut slot)=LAST.lock()else{return Retry::Missing};let Some(r)=current(&mut slot,owner)else{return Retry::Missing};match r.phase{Phase::Confirmed=>Retry::Confirmed(r.title),Phase::Dispatched=>Retry::Dispatched(r.title),_ if safe_retry(&r)=>r.job.map_or(Retry::Missing,|j|Retry::Ready(j,r.id,r.title)),_=>Retry::Waiting(r.title)}}
+pub(crate) enum Retry{Ready(Job,String,String),Waiting(String),DecisionPending(String),Dispatched(String),Confirmed(String),Missing}
+pub(crate) fn lookup(owner:&str)->Retry{if !crate::verified_work_owner(owner)||crate::screen_lock::locked(){return Retry::Missing}let Ok(mut slot)=LAST.lock()else{return Retry::Missing};let Some(r)=current(&mut slot,owner)else{return Retry::Missing};match r.phase{Phase::AwaitingDecision=>Retry::DecisionPending(r.title),Phase::Confirmed=>Retry::Confirmed(r.title),Phase::Dispatched=>Retry::Dispatched(r.title),_ if safe_retry(&r)=>r.job.map_or(Retry::Missing,|j|Retry::Ready(j,r.id,r.title)),_=>Retry::Waiting(r.title)}}
+// A partial research job is held before the user authorizes the changed
+// outcome. It is not safe_retry and cannot dispatch as an ordinary retry.
+pub(crate) fn hold(owner:&str,job:&Job)->bool{
+ if !crate::verified_work_owner(owner){return false}
+ let Some(title)=task_title(job)else{return false};let mut bytes=[0u8;16];if getrandom::fill(&mut bytes).is_err(){return false}
+ let id=bytes.iter().map(|b|format!("{b:02x}")).collect();let Ok(mut slot)=LAST.lock()else{return false};
+ if current(&mut slot,owner).is_some_and(|r|matches!(r.phase,Phase::AwaitingDecision|Phase::Preparing)){return false}
+ let r=Record{owner:owner_key(owner),id,title,job:Some(job.clone()),at:now(),pid:std::process::id(),phase:Phase::AwaitingDecision,durable:true};
+ if !valid(&r,owner,now())||!write(&r){return false}let id=r.id.clone();*slot=Some(r);drop(slot);let _=crate::office::pending_decision(owner,&id,"onderzoek");true
+}
+pub(crate) fn decide_partial(owner:&str,save:bool)->Option<(Option<Job>,String,String)>{
+ if !crate::verified_work_owner(owner)||crate::screen_lock::locked(){return None}
+ let mut slot=LAST.lock().ok()?;let mut r=current(&mut slot,owner).filter(|r|r.phase==Phase::AwaitingDecision)?;
+ let title=r.title.clone();let id=r.id.clone();if !save{
+  if let Some(p)=path(owner){match fs::remove_file(p){Ok(())=>{},Err(e) if e.kind()==std::io::ErrorKind::NotFound=>{},Err(_)=>return None}}
+  *slot=None;drop(slot);let _=crate::office::resolve_pending(owner,&id,"cancelled");return Some((None,id,title))
+ }
+ let job=r.job.clone()?;r.phase=Phase::PrewriteFailed;if !write(&r){return None}*slot=Some(r);Some((Some(job),id,title))
+}
 pub(crate) struct Attempt{owner:String,id:String}
-pub(crate) fn begin(owner:&str,id:&str,job:&Job,background:bool,retry:bool)->Result<Option<Attempt>,&'static str>{let Some(title)=task_title(job)else{return Ok(None)};let mut slot=LAST.lock().map_err(|_|"retry record locked")?;let mut r=if retry{let prev=current(&mut slot,owner).filter(|r|r.id==id&&safe_retry(r)).ok_or("retry record no longer safe")?;if prev.job.as_ref().and_then(|j|serde_json::to_value(j).ok())!=serde_json::to_value(job).ok(){return Err("retry job changed")}prev}else{Record{owner:owner_key(owner),id:id.into(),title,job:Some(job.clone()),at:now(),pid:std::process::id(),phase:Phase::Preparing,durable:background}};r.pid=std::process::id();r.phase=Phase::Preparing;if !valid(&r,owner,now())||!write(&r){return Err("retry record unavailable")}*slot=Some(r);Ok(Some(Attempt{owner:owner_key(owner),id:id.into()}))}
+pub(crate) fn begin(owner:&str,id:&str,job:&Job,background:bool,retry:bool)->Result<Option<Attempt>,&'static str>{let Some(title)=task_title(job)else{return Ok(None)};let mut slot=LAST.lock().map_err(|_|"retry record locked")?;let mut r=if retry{let prev=current(&mut slot,owner).filter(|r|r.id==id&&safe_retry(r)).ok_or("retry record no longer safe")?;if prev.job.as_ref().and_then(|j|serde_json::to_value(j).ok())!=serde_json::to_value(job).ok(){return Err("retry job changed")}prev}else{if current(&mut slot,owner).is_some_and(|r|r.phase==Phase::AwaitingDecision){return Err("earlier partial decision pending")}Record{owner:owner_key(owner),id:id.into(),title,job:Some(job.clone()),at:now(),pid:std::process::id(),phase:Phase::Preparing,durable:background}};r.pid=std::process::id();r.phase=Phase::Preparing;if !valid(&r,owner,now())||!write(&r){return Err("retry record unavailable")}*slot=Some(r);Ok(Some(Attempt{owner:owner_key(owner),id:id.into()}))}
 impl Attempt{fn transition(&self,from:Phase,to:Phase)->bool{let Ok(mut slot)=LAST.lock()else{return false};let Some(mut r)=current(&mut slot,&self.owner).filter(|r|r.id==self.id&&r.phase==from)else{return false};r.phase=to;if to==Phase::Confirmed{r.job=None;}if !write(&r){return false}*slot=Some(r);true}
  pub(crate) fn dispatch(&self)->bool{self.transition(Phase::Preparing,Phase::Dispatched)}
- pub(crate) fn confirmed(&self){let _=self.transition(Phase::Dispatched,Phase::Confirmed);}}
+ pub(crate) fn confirmed(&self){if self.transition(Phase::Dispatched,Phase::Confirmed){let _=crate::office::resolve_pending(&self.owner,&self.id,"saved");}}}
 impl Drop for Attempt{fn drop(&mut self){let _=self.transition(Phase::Preparing,Phase::PrewriteFailed);}}
-#[cfg(test)]mod tests{use super::*;#[test]fn last_task_retry_safety(){let mut r=Record{owner:"fixture@example.invalid".into(),id:"a".repeat(32),title:"Fixture memo".into(),job:None,at:now(),pid:std::process::id(),phase:Phase::Preparing,durable:true};assert!(valid(&r,&r.owner,now()));assert!(!valid(&r,"other@example.invalid",now()));assert!(!valid(&r,&r.owner,now()+3601));assert!(!safe_retry(&r));r.pid=r.pid.wrapping_add(1);assert!(safe_retry(&r));r.phase=Phase::PrewriteFailed;assert!(safe_retry(&r));r.phase=Phase::Dispatched;assert!(!safe_retry(&r));r.phase=Phase::Confirmed;assert!(!safe_retry(&r));}}
+#[cfg(test)]mod tests{use super::*;#[test]fn last_task_retry_safety(){let mut r=Record{owner:"fixture@example.invalid".into(),id:"a".repeat(32),title:"Fixture memo".into(),job:None,at:now(),pid:std::process::id(),phase:Phase::Preparing,durable:true};assert!(valid(&r,&r.owner,now()));assert!(!valid(&r,"other@example.invalid",now()));assert!(!valid(&r,&r.owner,now()+3601));assert!(!safe_retry(&r));r.phase=Phase::AwaitingDecision;assert!(!safe_retry(&r));r.phase=Phase::Preparing;r.pid=r.pid.wrapping_add(1);assert!(safe_retry(&r));r.phase=Phase::PrewriteFailed;assert!(safe_retry(&r));r.phase=Phase::Dispatched;assert!(!safe_retry(&r));r.phase=Phase::Confirmed;assert!(!safe_retry(&r));}}

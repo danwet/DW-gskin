@@ -6,7 +6,7 @@ import { herhaalBinnenVenster, lijnKlikActie, liveLijnStatus, maakLijnbeweging, 
 import { abonneerSamAudio, isSamAudioSpelend, isSamSpraakBezig, leesSamAudioMeter, speelSam, type VoorbereideSamAudio, type VoorbereideSamBoodschap } from "@/lib/sam-stem";
 import { usePhonicState, isPhonicActief, leesPhonicMeter, leesPhonicConfig, PHONIC_CONFIG_EVENT, startPhonic, stopPhonic } from "@/lib/phonic-live";
 import { onthoudSamReactie, type SamContext } from "@/lib/sam-reactie";
-import { kanStopActieveFileMelding, stopActieveFileMelding } from "@/lib/sam-melding";
+import { kanStopActieveFileMelding, stopActieveFileMelding, abonneerSamMute, leesOnderbrokenGesprek, sluitOnderbrokenGesprek } from "@/lib/sam-melding";
 
 export const BriefingLijnenPlek = createContext<HTMLElement | null>(null);
 const GEHOORD_SLEUTEL = "focus-sam-gehoorde-briefings-v1";
@@ -54,6 +54,7 @@ export function GskinBriefingSpraak({ account, tekst, stemming, desktop, onLezen
   const [geladen, zetGeladen] = useState(false);
   const [, vernieuwGehoord] = useState(0);
   const speeltAudio = useSyncExternalStore(abonneerSamAudio, isSamAudioSpelend, serverStil);
+  const onderbroken=useSyncExternalStore(abonneerSamMute,leesOnderbrokenGesprek,serverStil);
   const bericht = berichtSleutel ?? (tekst.trim() ? tekst : "");
   const beschikbaar = !!tekst.trim() && (!desktop||!!voorbereideAudio) && !leesGehoordeBerichten().has(bericht);
   const live = usePhonicState();
@@ -199,8 +200,8 @@ export function GskinBriefingSpraak({ account, tekst, stemming, desktop, onLezen
       {!geladen && <img src="/atelier-lijnen-rust.svg" alt="" aria-hidden="true" />}
       <svg ref={svg} aria-hidden="true" viewBox="0 0 900 180" preserveAspectRatio="none" fill="none" />
     </button>
-    <span role="status" className={spraakFout||liveFout ? "gskin-briefing-spraak-melding" : "sr-only"}>
+    {onderbroken&&!live.active&&!speeltAudio&&phonicAan?<span className="gskin-briefing-spraak-melding"><button type="button" className="focus-ring" onClick={()=>{if(isSamSpraakBezig())return;sluitOnderbrokenGesprek(account);startPhonic();}}>Verder praten</button><button type="button" className="focus-ring" style={{marginLeft:8}} onClick={()=>sluitOnderbrokenGesprek(account)}>Annuleer</button></span>:<span role="status" className={spraakFout||liveFout ? "gskin-briefing-spraak-melding" : "sr-only"}>
       {liveFout || melding || (!beschikbaar ? label : "")}
-    </span>
+    </span>}
   </>, plek);
 }

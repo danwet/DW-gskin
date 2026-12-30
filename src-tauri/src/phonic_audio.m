@@ -20,6 +20,7 @@ extern size_t focus_webrtc_output_process(void *,const float *,size_t,float *,si
 extern size_t focus_webrtc_output_flush(void *,float *,size_t);
 extern void focus_webrtc_output_discard(void *);
 extern int focus_phonic_offer_allowed(void);
+extern int focus_phonic_callback_allowed(void);
 static _Atomic double meterRMS = -160, meterPeak = -160;
 static _Atomic uint64_t nativeConnectionEpoch=0,lastSendPackets=0,lastSendBatchPackets=0,lastSendQueueOverflows=0;
 static _Atomic double lastSendQueuePeak=0,lastSendCompletionMs=0;
@@ -33,11 +34,12 @@ static _Atomic uint64_t lastPlaybackGaps=0,lastNoiseGateFrames=0,lastIdleOutputF
 static _Atomic double lastNoiseGateGain=1,lastNoiseFloorDb=-65;
 // Call lifetime numeric metadata only; independent of audio-graph restarts.
 // No PCM, text, device identifier, or account details enter diagnostics.
-static _Atomic double callRawPeak=0,callCleanPeak=0,callSentPeak=0;
+static _Atomic double callRawPeak=0,callCleanPeak=0,callSentPeak=0,callInputPeak0=0,callInputPeak1=0;
+static _Atomic uint64_t callInputCount0=0,callInputCount1=0,callInputChannels=0,callInputFormat=0,callConvertErrors=0,callChannelFallback=0;
 static _Atomic uint64_t callRawSamples=0,callQueuedSamples=0,callCleanVoiceFrames=0,callRawVoiceFrames=0,callProviderTurns=0,callRouteRestarts=0,callCaptureBacklog=0;
 static int callDbBucket(double peak){return (int)fmax(-160.,fmin(0.,5.*round(20.*log10(fmax(peak,1e-8))/5.)));}
-static void resetCallAudioMetrics(void){atomic_store(&callRawPeak,0);atomic_store(&callCleanPeak,0);atomic_store(&callSentPeak,0);atomic_store(&callRawSamples,0);atomic_store(&callQueuedSamples,0);atomic_store(&callCleanVoiceFrames,0);atomic_store(&callRawVoiceFrames,0);atomic_store(&callProviderTurns,0);atomic_store(&callRouteRestarts,0);atomic_store(&callCaptureBacklog,0);}
-static NSDictionary *callAudioMetrics(void){return @{@"raw_db":@(callDbBucket(atomic_load(&callRawPeak))),@"clean_db":@(callDbBucket(atomic_load(&callCleanPeak))),@"sent_db":@(callDbBucket(atomic_load(&callSentPeak))),@"raw_samples":@(atomic_load(&callRawSamples)),@"queued_samples":@(atomic_load(&callQueuedSamples)),@"clean_voice_frames":@(atomic_load(&callCleanVoiceFrames)),@"raw_voice_frames":@(atomic_load(&callRawVoiceFrames)),@"provider_turns":@(atomic_load(&callProviderTurns)),@"route_restarts":@(atomic_load(&callRouteRestarts)),@"capture_backlog":@(atomic_load(&callCaptureBacklog)),@"send_packets":@(atomic_load(&lastSendPackets)),@"send_batch_packets":@(atomic_load(&lastSendBatchPackets))};}
+static void resetCallAudioMetrics(void){atomic_store(&callInputPeak0,0);atomic_store(&callInputPeak1,0);atomic_store(&callInputCount0,0);atomic_store(&callInputCount1,0);atomic_store(&callInputChannels,0);atomic_store(&callInputFormat,0);atomic_store(&callConvertErrors,0);atomic_store(&callChannelFallback,0);atomic_store(&callRawPeak,0);atomic_store(&callCleanPeak,0);atomic_store(&callSentPeak,0);atomic_store(&callRawSamples,0);atomic_store(&callQueuedSamples,0);atomic_store(&callCleanVoiceFrames,0);atomic_store(&callRawVoiceFrames,0);atomic_store(&callProviderTurns,0);atomic_store(&callRouteRestarts,0);atomic_store(&callCaptureBacklog,0);}
+static NSDictionary *callAudioMetrics(BOOL running){return @{@"input0_db":@(callDbBucket(atomic_load(&callInputPeak0))),@"input1_db":@(callDbBucket(atomic_load(&callInputPeak1))),@"input0_count":@(atomic_load(&callInputCount0)),@"input1_count":@(atomic_load(&callInputCount1)),@"input_channels":@(atomic_load(&callInputChannels)),@"input_format":@(atomic_load(&callInputFormat)),@"convert_errors":@(atomic_load(&callConvertErrors)),@"channel_fallback":@(atomic_load(&callChannelFallback)),@"engine_running":@(running?1:0),@"raw_db":@(callDbBucket(atomic_load(&callRawPeak))),@"clean_db":@(callDbBucket(atomic_load(&callCleanPeak))),@"sent_db":@(callDbBucket(atomic_load(&callSentPeak))),@"raw_samples":@(atomic_load(&callRawSamples)),@"queued_samples":@(atomic_load(&callQueuedSamples)),@"clean_voice_frames":@(atomic_load(&callCleanVoiceFrames)),@"raw_voice_frames":@(atomic_load(&callRawVoiceFrames)),@"provider_turns":@(atomic_load(&callProviderTurns)),@"route_restarts":@(atomic_load(&callRouteRestarts)),@"capture_backlog":@(atomic_load(&callCaptureBacklog)),@"send_packets":@(atomic_load(&lastSendPackets)),@"send_batch_packets":@(atomic_load(&lastSendBatchPackets))};}
 static _Atomic int lastStreamLocked=0,lastDenoiseActive=0,lastOutputDenoiseActive=0;
 static _Atomic uint64_t lastOutputDenoiseFrames=0;
 static _Atomic uint64_t lastReferenceFrames=0,lastAECFrames=0,localCaptureFrames=0,lastEchoDelayMs=0,lastEchoOnlyFrames=0,lastConfirmedInterrupts=0,lastCancelledInputs=0;
@@ -48,6 +50,20 @@ static double calibrationDelay=0, calibrationAttenuation=0;
 static unsigned calibrationFrames=0;
 static NSString *lastLocalOutput, *lastDefaultOutput;
 static void peakMax(_Atomic double *target,double value){double previous=atomic_load(target);while(value>previous&&!atomic_compare_exchange_weak(target,&previous,value)){} }
+// Numeric peaks only; no source buffer is copied or retained for diagnostics.
+typedef struct {double peak;uint64_t count;} FocusInputPeak;
+static FocusInputPeak inputChannelPeak(AVAudioPCMBuffer*b,NSUInteger ch){
+    FocusInputPeak r={0,0};if(ch>=b.format.channelCount||!b.frameLength)return r;
+    NSUInteger stride=b.stride;if(!stride)return r;
+    const float *f=b.floatChannelData?b.floatChannelData[ch]:NULL;
+    const int16_t *i16=b.int16ChannelData?b.int16ChannelData[ch]:NULL;
+    const int32_t *i32=b.int32ChannelData?b.int32ChannelData[ch]:NULL;
+    if(!f&&!i16&&!i32)return r;
+    for(AVAudioFrameCount i=0;i<b.frameLength;i++){NSUInteger j=(NSUInteger)i*stride;double x=f?fabs((double)f[j]):i16?fabs((double)i16[j])/32768.0:fabs((double)i32[j])/2147483648.0;if(isfinite(x)){r.count++;r.peak=fmax(r.peak,x);}}
+    return r;
+}
+static BOOL pcmHasSignal(AVAudioPCMBuffer*b){const int16_t*s=b.int16ChannelData?b.int16ChannelData[0]:NULL;if(!s)return NO;for(AVAudioFrameCount i=0;i<b.frameLength;i++)if(s[i])return YES;return NO;}
+static AVAudioConverterOutputStatus convertInput(AVAudioConverter*c,AVAudioPCMBuffer*b,AVAudioPCMBuffer*out){__block BOOL given=NO;NSError *e=nil;return [c convertToBuffer:out error:&e withInputFromBlock:^AVAudioBuffer*(AVAudioPacketCount wanted,AVAudioConverterInputStatus *status){if(given){*status=AVAudioConverterInputStatus_NoDataNow;return nil;}given=YES;*status=AVAudioConverterInputStatus_HaveData;return b;}];}
 static AudioDeviceID defaultAudioDevice(AudioObjectPropertySelector selector){
     AudioDeviceID device=kAudioObjectUnknown;UInt32 size=sizeof(device);AudioObjectPropertyAddress addr={selector,kAudioObjectPropertyScopeGlobal,kAudioObjectPropertyElementMain};
     return AudioObjectGetPropertyData(kAudioObjectSystemObject,&addr,0,NULL,&size,&device)==noErr?device:kAudioObjectUnknown;
@@ -422,7 +438,7 @@ static id takePhonicSendUnit(NSMutableArray *queue){
 @property(nonatomic,strong) AVAudioPCMBuffer *idlePrefix;
 @property NSTimeInterval idlePrefixTime;
 @property double micFrameTime;
-@property BOOL sayWelcomePending,sayWelcomeAwaiting;
+@property BOOL sayWelcomePending,sayWelcomeAwaiting,callbackCall,callbackResumed;
 @property NSInteger toolCount, wakeFailures;
 @property(nonatomic,copy) NSString *state;
 - (void)arm:(BOOL)enabled;
@@ -543,6 +559,7 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
     [self billingSync];[self updateIdleListenTimer];
     if(same&&!message.length)return;
     NSMutableDictionary *event=[@{@"type":@"state",@"state":phase,@"message":message?:@"",@"active":@(self.live),@"armed":@(self.armed),@"remote":@(self.remote)} mutableCopy];
+    if(!self.remote)event[@"callback"]=@(self.callbackCall&&self.live);
     if(self.workLive&&!self.live&&[phase isEqual:@"error"])event[@"cause"]=[message isEqual:@"Lokale Phonic-maandlimiet bereikt."]?@"budget_limit":safeCloseCause(message,nil);
     [self emitWorkEvent:event];
 }
@@ -883,7 +900,9 @@ static AVAudioPCMBuffer *unplayedSuffix(AVAudioPCMBuffer *b,AVAudioFrameCount co
     AVAudioFormat *inputPCM=[[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatInt16 sampleRate:16000 channels:1 interleaved:YES];
     AVAudioFormat *outputPCM=[[AVAudioFormat alloc] initStandardFormatWithSampleRate:24000 channels:1];
     if(hardware.sampleRate<8000||!hardware.channelCount)return NO;
-    AVAudioConverter *converter=[[AVAudioConverter alloc]initFromFormat:hardware toFormat:inputPCM];
+    __block AVAudioConverter *converter=[[AVAudioConverter alloc]initFromFormat:hardware toFormat:inputPCM];
+    const BOOL channelRecovery=self.interactiveCaptureGuard&&!self.ready&&!self.calibrating&&hardware.channelCount==2;
+    __block BOOL convertedSignal=NO,channelTried=NO;__block unsigned channelMismatch=0;
     if(!converter)return NO;
     [self.playbackEngine attachNode:self.player];[self.playbackEngine connect:self.player to:self.playbackEngine.mainMixerNode format:outputPCM];
     NSUInteger gen=self.generation,ag=self.audioGeneration;__weak GskinPhonic *weak=self;
@@ -898,15 +917,29 @@ static AVAudioPCMBuffer *unplayedSuffix(AVAudioPCMBuffer *b,AVAudioFrameCount co
             if(atomic_fetch_add(&bufferedInput,1)>=3){atomic_fetch_sub(&bufferedInput,1);atomic_fetch_add(&callCaptureBacklog,1);return;}
             AVAudioFrameCount cap=(AVAudioFrameCount)ceil(b.frameLength*16000.0/hardware.sampleRate)+32;
             AVAudioPCMBuffer *converted=[[AVAudioPCMBuffer alloc]initWithPCMFormat:inputPCM frameCapacity:cap];
-            __block BOOL given=NO;NSError *e=nil;
-            AVAudioConverterOutputStatus s=[converter convertToBuffer:converted error:&e withInputFromBlock:^AVAudioBuffer*(AVAudioPacketCount wanted,AVAudioConverterInputStatus *status){
-                if(given){*status=AVAudioConverterInputStatus_NoDataNow;return nil;}
-                given=YES;*status=AVAudioConverterInputStatus_HaveData;return b;
-            }];
+            FocusInputPeak ch0=inputChannelPeak(b,0),ch1=inputChannelPeak(b,1);
+            AVAudioConverterOutputStatus s=convertInput(converter,b,converted);
+            BOOL usable=s!=AVAudioConverterOutputStatus_Error&&converted.frameLength&&converted.int16ChannelData;
+            BOOL signal=usable&&pcmHasSignal(converted),fallback=NO;
+            // Only recover a proven conversion mismatch before an intentional
+            // local call opens any socket. Never substitute for physical silence.
+            if(channelRecovery&&!convertedSignal&&!channelTried&&usable&&!signal&&fmax(ch0.peak,ch1.peak)>.001){
+                if(++channelMismatch>=3){channelTried=YES;NSUInteger channel=ch1.peak>ch0.peak?1:0;
+                    AVAudioConverter *mapped=[[AVAudioConverter alloc]initFromFormat:hardware toFormat:inputPCM];
+                    if(mapped){mapped.downmix=NO;mapped.channelMap=@[@(channel)];AVAudioPCMBuffer *candidate=[[AVAudioPCMBuffer alloc]initWithPCMFormat:inputPCM frameCapacity:cap];
+                        AVAudioConverterOutputStatus result=convertInput(mapped,b,candidate);
+                        if(result!=AVAudioConverterOutputStatus_Error&&candidate.frameLength&&pcmHasSignal(candidate)){converter=mapped;converted=candidate;s=result;signal=YES;fallback=YES;}}
+                }
+            }else channelMismatch=0;
+            convertedSignal|=signal;
+            BOOL conversionError=s==AVAudioConverterOutputStatus_Error;uint64_t channels=b.format.channelCount,format=b.format.commonFormat;
             NSData *data=(s!=AVAudioConverterOutputStatus_Error && converted.frameLength && converted.int16ChannelData)?
                 [NSData dataWithBytes:converted.int16ChannelData[0] length:converted.frameLength*2]:nil;
             double time=audioHostSeconds(t);
             onMain(^{atomic_fetch_sub(&bufferedInput,1);GskinPhonic *p=weak;
+                if(p&&gen==p.generation&&ag==p.audioGeneration&&p.live&&!p.calibrating&&!p.ending&&!p.screenHandoff){
+                    atomic_store(&callInputChannels,channels);atomic_store(&callInputFormat,format);atomic_fetch_add(&callInputCount0,ch0.count);atomic_fetch_add(&callInputCount1,ch1.count);peakMax(&callInputPeak0,ch0.peak);peakMax(&callInputPeak1,ch1.peak);if(conversionError)atomic_fetch_add(&callConvertErrors,1);if(fallback)atomic_fetch_add(&callChannelFallback,1);
+                }
                 if(data&&p&&gen==p.generation&&ag==p.audioGeneration&&(p.live||p.calibrating)&&!p.ending&&!p.screenHandoff) {
                     atomic_fetch_add(&localCaptureFrames,data.length/2);p.lastCaptureAt=NSProcessInfo.processInfo.systemUptime;
                     const int16_t *samples=data.bytes;double micPeak=0;
@@ -1146,7 +1179,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                     BOOL firstReady=!p.ready;p.ready=YES;
                     if(firstReady&&p.sayWelcomePending){
                         p.sayWelcomePending=NO;p.sayWelcomeAwaiting=YES;p.awaitingReply=YES;
-                        [p send:@{@"type":@"say",@"text":@"Ja?",@"interruptible":@YES}];
+                        [p send:@{@"type":@"say",@"text":p.callbackCall?@"De verbinding viel weg. Waar waren we gebleven?":@"Ja?",@"interruptible":@YES}];
                         if(p.live)[p setPhase:@"thinking" message:nil];
                         NSUInteger g=p.generation;__weak GskinPhonic*weak=p;
                         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,10*NSEC_PER_SEC),dispatch_get_main_queue(),^{GskinPhonic*q=weak;if(q&&q.live&&q.generation==g&&q.sayWelcomeAwaiting){q.closeCause=@"provider_timeout";[q stop:YES reason:@"Phonic leverde geen begroeting op tijd."];}});
@@ -1172,7 +1205,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                     if(!p.remote)emit(@{@"type":@"dialogue_interrupted",@"account":p.activeAccount?:@"",@"text":[j[@"text"] isKindOfClass:NSString.class]?j[@"text"]:@""});
                     if(p.workLive){p.workSayInFlight=NO;p.workAudioSeen=NO;p.workAnswerAllowed=YES;}[p interrupt];[p setPhase:p.userSpeaking?@"listening":@"thinking" message:nil];
                 }
-                else if([type isEqual:@"user_finished_speaking"]){if(p.screenHandoff||(p.workLive&&p.workSayInFlight&&!p.userSpeaking)){[p receive];return;}p.userSpeaking=NO;p.awaitingReply=YES;[p emitWorkEvent:@{@"type":@"brain_input_done",@"account":p.activeAccount?:@""}];[p billingSync];if(![p.state isEqual:@"speaking"])[p setPhase:@"thinking" message:nil];}
+                else if([type isEqual:@"user_finished_speaking"]){if(p.screenHandoff||(p.workLive&&p.workSayInFlight&&!p.userSpeaking)){[p receive];return;}p.userSpeaking=NO;p.awaitingReply=YES;[p emitWorkEvent:@{@"type":@"brain_input_done",@"account":p.activeAccount?:@""}];if(p.callbackCall&&!p.callbackResumed&&atomic_load(&callProviderTurns)>0){p.callbackResumed=YES;emit(@{@"type":@"call_callback_resumed",@"account":p.activeAccount?:@""});}[p billingSync];if(![p.state isEqual:@"speaking"])[p setPhase:@"thinking" message:nil];}
                 else if([type isEqual:@"input_cancelled"]||[type isEqual:@"assistant_chose_not_to_respond"]){
                     if(p.screenHandoff||(p.workLive&&p.workSayInFlight&&[type isEqual:@"assistant_chose_not_to_respond"])){[p receive];return;}if([type isEqual:@"input_cancelled"]){if(!p.remote)atomic_fetch_add(&lastCancelledInputs,1);[p emitWorkEvent:@{@"type":@"brain_input_cancel",@"account":p.activeAccount?:@""}];}
                     p.userSpeaking=NO;p.awaitingReply=NO;[p billingSync];
@@ -1444,6 +1477,7 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
         if(!self.remote&&![self startAudio]){[self stop:YES reason:@"Audioapparaat kon niet starten."];return;}
         void (^open)(void)=^{
         if(g!=self.generation||!self.live)return;
+        if(self.callbackCall&&!focus_phonic_callback_allowed()){[self stop:YES reason:@"Terugbelpoging verlopen."];return;}
         NSMutableURLRequest *r=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"wss://api.phonic.ai/v1/sts/ws"]];
         [r setValue:[@"Bearer " stringByAppendingString:key] forHTTPHeaderField:@"Authorization"];
         // Receive callbacks still enter main explicitly; send completions
@@ -1474,7 +1508,10 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
 }
 - (void)stop:(BOOL)rearm reason:(NSString *)reason {
     if(self.calibrating){self.armed=rearm&&self.armed;[self finishCalibration:@"Kalibratie gestopt."];return;}
-    BOOL wasLive=self.live;NSString*cause=safeCloseCause(reason,self.closeCause);
+    BOOL wasLive=self.live,engineRunning=self.engine.isRunning;NSString*cause=safeCloseCause(reason,self.closeCause);
+    BOOL partialTurn=!self.remote&&self.ready&&(self.userSpeaking||([self localSpeechRecently]&&!self.awaitingReply));
+    BOOL unfinished=(!self.remote||self.workLive)&&!self.offerQuestion&&self.ready&&!self.screenHandoff&&(self.userSpeaking||[self localSpeechRecently]||(self.awaitingReply&&!self.sayWelcomeAwaiting&&(self.workLive?self.workProviderTurns:atomic_load(&callProviderTurns))>0)||self.pendingTools.count>0);
+    BOOL unfinishedTask=self.pendingTools.count>0;
     if(self.screenHandoff&&self.ending&&!reason.length)cause=@"tool_handoff";
     double now=NSProcessInfo.processInfo.systemUptime;
     double connected=self.billingOpened?fmax(0,now-self.billingOpened):0;
@@ -1499,10 +1536,10 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
     }
     self.reserved=0;self.budgetKey=nil;self.started=nil;self.billingOpened=0;self.billingDiscount=0;self.billingSilenceSince=0;
     if(!rearm)self.armed=NO;
-    if(wasLive){NSMutableDictionary *event=[@{@"type":@"ended",@"account":finishedAccount,@"remote":@(self.remote),@"message":reason?:@"",@"cause":cause} mutableCopy];if(!self.remote)event[@"audio_metrics"]=callAudioMetrics();else if(self.workLive)event[@"work_audio_metrics"]=@{@"frames":@(self.workCaptureFrames),@"voice":@(self.workVoiceFrames),@"turns":@(self.workProviderTurns),@"peak_db":@(callDbBucket(self.workMicPeak)),@"capture_age_ms":@(self.lastCaptureAt?(int)fmin(300000.,fmax(0.,100.*round((now-self.lastCaptureAt)*10.))):300000)};[self emitWorkEvent:event];}
+    if(wasLive){NSMutableDictionary *event=[@{@"type":@"ended",@"account":finishedAccount,@"remote":@(self.remote),@"message":reason?:@"",@"cause":cause} mutableCopy];if(!self.remote){event[@"audio_metrics"]=callAudioMetrics(engineRunning);event[@"partial_turn"]=@(partialTurn);event[@"unfinished_turn"]=@(unfinished);event[@"callback_call"]=@(self.callbackCall);event[@"callback_resumed"]=@(self.callbackResumed);event[@"unfinished_task"]=@(unfinishedTask);}else if(self.workLive){event[@"unfinished_turn"]=@(unfinished);event[@"unfinished_task"]=@(unfinishedTask);event[@"work_audio_metrics"]=@{@"frames":@(self.workCaptureFrames),@"voice":@(self.workVoiceFrames),@"turns":@(self.workProviderTurns),@"peak_db":@(callDbBucket(self.workMicPeak)),@"capture_age_ms":@(self.lastCaptureAt?(int)fmin(300000.,fmax(0.,100.*round((now-self.lastCaptureAt)*10.))):300000)};}[self emitWorkEvent:event];}
     self.offerQuestion=NO;self.offerSent=NO;self.offerPending=0;self.closeCause=nil;
     [self setPhase:reason.length?@"error":@"idle" message:reason];
-    self.remote=NO;self.workLive=NO;self.workLiveId=0;self.workAnswerAllowed=NO;self.remoteVoiceRun=0;self.workSayId=nil;self.workSayText=nil;self.workSayName=nil;self.workSayInFlight=NO;self.workAudioSeen=NO;
+    self.remote=NO;self.callbackCall=NO;self.workLive=NO;self.workLiveId=0;self.workAnswerAllowed=NO;self.remoteVoiceRun=0;self.workSayId=nil;self.workSayText=nil;self.workSayName=nil;self.workSayInFlight=NO;self.workAudioSeen=NO;
     if(rearm&&self.armed) {
         // Never retry the paid call itself. Keep the error visible but resume
         // only local, permission-checked wake listening, like after hangup.
@@ -1630,8 +1667,8 @@ static void start_phonic(const char *key,const char *config,const char *account,
     NSString*k=key?@(key):@"";NSData*d=config?[@(config) dataUsingEncoding:NSUTF8StringEncoding]:nil;NSString*a=account?@(account):@"";
     NSDictionary*c=d?[NSJSONSerialization JSONObjectWithData:d options:0 error:nil]:nil;
     if(!k.length||!a.length||![c isKindOfClass:NSDictionary.class])return;
-    BOOL offer=[c[@"focus_notification_offer"] boolValue],wakeWanted=[c[@"focus_rearm_wake"] boolValue],sayWelcome=[c[@"focus_live_say_welcome"] boolValue];NSMutableDictionary*provider=[c mutableCopy];[provider removeObjectForKey:@"focus_notification_offer"];[provider removeObjectForKey:@"focus_rearm_wake"];[provider removeObjectForKey:@"focus_live_say_welcome"];
-    onMain(^{if(offer&&!focus_phonic_offer_allowed()){emit(@{@"type":@"state",@"state":@"idle",@"active":@NO,@"armed":@(instance().armed)});return;}GskinPhonic*p=instance();if(work&&(p.live||p.dictating||p.calibrating)){emit(@{@"type":@"state",@"state":@"error",@"active":@NO,@"remote":@YES,@"remote_id":@(workId),@"cause":@"local_busy"});return;}[p setWorkLive:work];[p setWorkLiveId:workId];[p setWorkAnswerAllowed:work];[p setRemoteVoiceRun:0];[p setWorkSayId:nil];[p setWorkSayText:nil];[p setWorkSayInFlight:NO];[p setWorkAudioSeen:NO];[p start:k config:provider account:a limit:limit resetDay:resetDay remote:remote offer:offer wakeWanted:wakeWanted sayWelcome:sayWelcome];});
+    BOOL offer=[c[@"focus_notification_offer"] boolValue],wakeWanted=[c[@"focus_rearm_wake"] boolValue],sayWelcome=[c[@"focus_live_say_welcome"] boolValue],callback=!remote&&[c[@"focus_live_callback"] boolValue];NSMutableDictionary*provider=[c mutableCopy];[provider removeObjectForKey:@"focus_notification_offer"];[provider removeObjectForKey:@"focus_rearm_wake"];[provider removeObjectForKey:@"focus_live_say_welcome"];[provider removeObjectForKey:@"focus_live_callback"];
+    onMain(^{if((offer&&!focus_phonic_offer_allowed())||(callback&&!focus_phonic_callback_allowed())){emit(@{@"type":@"state",@"state":@"idle",@"active":@NO,@"armed":@(instance().armed)});return;}GskinPhonic*p=instance();if(work&&(p.live||p.dictating||p.calibrating)){emit(@{@"type":@"state",@"state":@"error",@"active":@NO,@"remote":@YES,@"remote_id":@(workId),@"cause":@"local_busy"});return;}p.callbackCall=callback;p.callbackResumed=NO;[p setWorkLive:work];[p setWorkLiveId:workId];[p setWorkAnswerAllowed:work];[p setRemoteVoiceRun:0];[p setWorkSayId:nil];[p setWorkSayText:nil];[p setWorkSayInFlight:NO];[p setWorkAudioSeen:NO];[p start:k config:provider account:a limit:limit resetDay:resetDay remote:remote offer:offer wakeWanted:wakeWanted sayWelcome:sayWelcome];});
 }
 void gskin_phonic_start(const char *key,const char *config,const char *account,int limit,int resetDay){start_phonic(key,config,account,limit,resetDay,NO,NO,0);}
 void gskin_phonic_remote_start(const char *key,const char *config,const char *account,int limit,int resetDay){start_phonic(key,config,account,limit,resetDay,YES,NO,0);}

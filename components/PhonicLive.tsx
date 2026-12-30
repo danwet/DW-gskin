@@ -10,7 +10,7 @@ import {phonicAfval,leesHvcLokaal} from "@/lib/phonic-afval";
 import {phonicTeam} from "@/lib/phonic-team";
 import {weerVoorSam,weerMorgenVoorSam} from "@/lib/weather";
 import {bedienKaartMetHermes,kaartKandidatenVoorOnderzoek,type KaartBron,type KaartContext} from "@/lib/gev/kaart-bediening";
-import {zetMeldingAccount,verwijderLandelijkeFilemeldingen,speelSamOnderzoeksresultaat,annuleerSamSchermresultaten} from "@/lib/sam-melding";
+import {zetMeldingAccount,verwijderLandelijkeFilemeldingen,speelSamOnderzoeksresultaat,annuleerSamSchermresultaten,lokaalGesprekAandacht,sluitOnderbrokenGesprek} from "@/lib/sam-melding";
 import {toonLokaleWerkroute,valideerWerkroute,werkrouteMeldtekst} from "@/lib/gev/werkroute-kaart";
 import {isSamLokaleSpraakBezig,zetSamAccount} from "@/lib/sam-stem";
 
@@ -87,10 +87,10 @@ export function usePhonicLive(){
       if(!e||!e.type)return;
       if(e.type==="state"){
         if(!["idle","armed","wake","connecting","listening","thinking","speaking","error"].includes(e.state))return;
-        zetPhonicState({screenWaiting:leesPhonicState().screenWaiting,state:e.state,active:e.active===true,armed:e.armed===true,message:typeof e.message==="string"?e.message.slice(0,200):"",remote:e.remote===true} as PhonicState);
+        zetPhonicState({screenWaiting:leesPhonicState().screenWaiting,state:e.state,active:e.active===true,armed:e.armed===true,message:typeof e.message==="string"?e.message.slice(0,200):"",remote:e.remote===true,callback:e.callback===true} as PhonicState);
         if(e.state==="speaking"&&e.remote!==true)pollMeter();else stopMeter();
       }else if(e.type==="screen_wait"){zetPhonicState({...leesPhonicState(),screenWaiting:e.waiting===true});}
-      else if(e.type==="wake"){if(e.account===eigenaar&&Number.isSafeInteger(e.wake_id)&&e.wake_id>0)void start(e.wake_id);}
+      else if(e.type==="wake"){if(e.account===eigenaar&&Number.isSafeInteger(e.wake_id)&&e.wake_id>0){lokaalGesprekAandacht(eigenaar);void start(e.wake_id);}}
       else if(e.type==="ended"){stopMeter();seen.clear();kaartBron=undefined;kaartBezig?.abort();}
       else if(e.type==="research_result"){
         if(e.account!==eigenaar||typeof e.id!=="string"||typeof e.antwoord!=="string"||!e.antwoord.trim()||e.modus==="scherm"&&Number(e.id)<=vergetenSchermId)return;
@@ -116,10 +116,11 @@ export function usePhonicLive(){
           voorbereid:moment==="voor"&&voer?async signal=>{const getoond=await voer(signal);if(!getoond&&!signal.aborted)return ("Ik kon de locatie niet op de kaart tonen. "+e.antwoord).slice(0,1200);}:undefined,
           na:moment==="na"&&voer?async signal=>{await voer(signal);}:undefined});
         if(e.noteRequested===true){
-          if(typeof e.noteToken!=="string"){meld("Ik kon de bedoelde notitie niet veilig bevestigen; er is niets opgeslagen."+(e.antwoord.length<=200?" "+e.antwoord:""));return;}
+          if(e.notePending===true){meld(e.antwoord.slice(0,600)+" Wil je dat ik het voorlopige resultaat opsla, of zal ik deze opdracht afsluiten?");return;}
+          if(typeof e.noteToken!=="string"){meld(e.notePartial===true?"Ik kon te weinig gegevens controleren om de memo betrouwbaar te maken; er is niets opgeslagen. Wil je dat ik verder zoek?":("Ik kon de bedoelde notitie niet veilig bevestigen; er is niets opgeslagen. "+e.antwoord.slice(0,600)+" Wil je dat ik verder zoek?"));return;}
           void (async()=>{let out:any;try{out=await phonicPost("notes",{account:eigenaar,id:e.noteToken},AbortSignal.any([hueLifecycle.signal,AbortSignal.timeout(75000)]));}catch{}
             if(!hueLifecycle.signal.aborted&&actueel.current.eigenaar===eigenaar&&out?.status==="opgeslagen"&&out?.reminder?.account===eigenaar&&typeof out.reminder.receiptId==="string")window.dispatchEvent(new CustomEvent("gskin:focus-note-saved",{detail:out.reminder}));
-            if(!hueLifecycle.signal.aborted&&actueel.current.eigenaar===eigenaar)meld(out?.status==="opgeslagen"?"Ik heb de notitie "+out.titel+(out.replaced===true?" bijgewerkt":" opgeslagen")+(out.reminderDispatched===true?" en het briefje klaargezet.":out.reminderPending===true?". Het briefje staat klaar zodra Focus het kan tonen.":". Het briefje kon ik niet bevestigen."):out?.status==="niet_opgeslagen"&&typeof out.reden==="string"&&out.reden.length<=200?out.reden:out?.status==="gedeeltelijk"?(out.applied==="rename"?"Google heeft de memo bijgewerkt en hernoemd, maar de eindcontrole en het briefje zijn nog niet bevestigd. Open de memo; sla hem niet opnieuw op.":out.applied==="body"?"De inhoud van de memo is bijgewerkt, maar de eindcontrole is nog niet rond. Open de memo; sla hem niet opnieuw op.":"Ik kon de Google-bewerking niet bevestigen. Controleer dezelfde memo; sla hem niet opnieuw op."):"Ik kon de Google-memo niet bevestigen. Controleer het bestaande document voordat je iets opnieuw opslaat.");
+            if(!hueLifecycle.signal.aborted&&actueel.current.eigenaar===eigenaar)meld(out?.status==="opgeslagen"?(e.notePartial===true?"Ik heb het voorlopige onderzoek, zonder onbevestigde ranglijst, in de memo "+out.titel:"Ik heb de notitie "+out.titel)+(out.replaced===true?" bijgewerkt":" opgeslagen")+(out.reminderDispatched===true?" en het briefje klaargezet.":out.reminderPending===true?". Het briefje staat klaar zodra Focus het kan tonen.":". Het briefje kon ik niet bevestigen."):out?.status==="niet_opgeslagen"&&typeof out.reden==="string"&&out.reden.length<=200?out.reden:out?.status==="gedeeltelijk"?(out.applied==="rename"?"Google heeft de memo bijgewerkt en hernoemd, maar de eindcontrole en het briefje zijn nog niet bevestigd. Open de memo; sla hem niet opnieuw op.":out.applied==="body"?"De inhoud van de memo is bijgewerkt, maar de eindcontrole is nog niet rond. Open de memo; sla hem niet opnieuw op.":"Ik kon de Google-bewerking niet bevestigen. Controleer dezelfde memo; sla hem niet opnieuw op."):"Ik kon de Google-memo niet bevestigen. Controleer het bestaande document voordat je iets opnieuw opslaat.");
           })();
         }else meld(e.antwoord);
       }
@@ -210,7 +211,8 @@ export function usePhonicLive(){
     };
     const pagehide=()=>{void phonicPost("stop",{account:eigenaar,rearm:false}).catch(()=>{});};
     const handmatig=()=>{void start();};
-    window.addEventListener("gskin:phonic",native);window.addEventListener(PHONIC_START_EVENT,handmatig);window.addEventListener(PHONIC_STOP_EVENT,stop);window.addEventListener("pagehide",pagehide);
-    return()=>{hueLifecycle.abort();stopMeter();kaartBezig?.abort();kaartBron=undefined;window.removeEventListener("gskin:phonic",native);window.removeEventListener(PHONIC_START_EVENT,handmatig);window.removeEventListener(PHONIC_STOP_EVENT,stop);window.removeEventListener("pagehide",pagehide);};
+    const handmatigStop=()=>{if(leesPhonicState().callback)sluitOnderbrokenGesprek(eigenaar);stop();};
+    window.addEventListener("gskin:phonic",native);window.addEventListener(PHONIC_START_EVENT,handmatig);window.addEventListener(PHONIC_STOP_EVENT,handmatigStop);window.addEventListener("pagehide",pagehide);
+    return()=>{hueLifecycle.abort();stopMeter();kaartBezig?.abort();kaartBron=undefined;window.removeEventListener("gskin:phonic",native);window.removeEventListener(PHONIC_START_EVENT,handmatig);window.removeEventListener(PHONIC_STOP_EVENT,handmatigStop);window.removeEventListener("pagehide",pagehide);};
   },[desktop,eigenaar]);
 }

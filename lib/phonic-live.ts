@@ -38,7 +38,7 @@ export async function phonicRemotePost<T=any>(pad:"config"|"pair",body:unknown,s
   const r=await fetch("/native/phonic-remote/"+pad,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),credentials:"same-origin",cache:"no-store",redirect:"error",signal:signaal??AbortSignal.timeout(10000)});
   const d=await r.json().catch(()=>null);if(!r.ok)throw Error(d?.error??"Mobiele koppeling niet bereikbaar.");return d as T;
 }
-export type PhonicState={screenWaiting?:boolean;remote?:boolean;state:"idle"|"armed"|"wake"|"connecting"|"listening"|"thinking"|"speaking"|"error";active:boolean;armed:boolean;message?:string};
+export type PhonicState={screenWaiting?:boolean;remote?:boolean;callback?:boolean;state:"idle"|"armed"|"wake"|"connecting"|"listening"|"thinking"|"speaking"|"error";active:boolean;armed:boolean;message?:string};
 const initial:PhonicState={state:"idle",active:false,armed:false};
 let state:PhonicState=initial;
 const listeners=new Set<()=>void>();

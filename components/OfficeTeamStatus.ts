@@ -1,8 +1,8 @@
 "use client";
 import {useEffect,useState} from "react";
 import {abonneerSchermLock} from "@/lib/achtergrond-poll";
-import type {OfficePerson} from "./HermesOffice";
-export type OfficeStatus={sam:boolean;profiles:OfficePerson[]};
+import type {OfficePerson,OfficePending,OfficeAssignment} from "./HermesOffice";
+export type OfficeStatus={sam:boolean;profiles:OfficePerson[];sam_pending?:OfficePending|null;sam_last_assignment?:OfficeAssignment|null;pending_available?:boolean};
 export function useOfficeTeamStatus(owner:string|undefined,open:boolean,interval=5000){
  const [state,setState]=useState<{owner:string;data:OfficeStatus|null;error:string}>({owner:"",data:null,error:""});
  useEffect(()=>{

@@ -256,15 +256,15 @@ pub(crate) async fn poll(a:Poll)->Response{
     let Some(_job)=crate::office::begin_task(&a.account,&a.role,a.role=="route")else{return reply("specialist niet ingericht",vec![])};
     if !allowed(&a.account,epoch){return StatusCode::LOCKED.into_response()}
     if !current_instruction(){return reply("instructie gewijzigd",vec![])}
-    state.attempt=t;prune(&mut state,&a.role,t);if save_at(&p,&state).is_err(){return reply("cache niet beschikbaar",vec![])}
+    state.attempt=t;prune(&mut state,&a.role,t);if save_at(&p,&state).is_err(){crate::office::record_assignment_outcome(&a.account,&a.role,"mislukt",false);return reply("cache niet beschikbaar",vec![])}
     let mode=if a.role=="nieuws"{"nieuws"}else{"verkeer"};
     let data=crate::public_info::monitor_sources(mode).await;
     if !allowed(&a.account,epoch){return StatusCode::LOCKED.into_response()}
     if !current_instruction(){return reply("instructie gewijzigd",vec![])}
-    if data["beschikbaar"]!=true&&data["monitor_beschikbaar"]!=true{crate::office::record_monitor_problem(&a.account,&a.role,true);return reply("bron niet beschikbaar",vec![])}
-    if !data["monitor_items"].is_array(){crate::office::record_monitor_problem(&a.account,&a.role,true);return reply("bron niet beschikbaar",vec![])}
+    if data["beschikbaar"]!=true&&data["monitor_beschikbaar"]!=true{crate::office::record_monitor_problem(&a.account,&a.role,true);crate::office::record_assignment_outcome(&a.account,&a.role,"mislukt",false);return reply("bron niet beschikbaar",vec![])}
+    if !data["monitor_items"].is_array(){crate::office::record_monitor_problem(&a.account,&a.role,true);crate::office::record_assignment_outcome(&a.account,&a.role,"mislukt",false);return reply("bron niet beschikbaar",vec![])}
     let source_at=if a.role=="nieuws"{data["opgehaald_epoch"].as_u64()}else{data["publicatie_epoch"].as_u64()};
-    let Some(source_at)=source_at.filter(|v|*v<=t+120&&t.saturating_sub(*v)<=if a.role=="nieuws"{900}else{300})else{crate::office::record_monitor_problem(&a.account,&a.role,true);return reply("bron niet actueel",vec![])};
+    let Some(source_at)=source_at.filter(|v|*v<=t+120&&t.saturating_sub(*v)<=if a.role=="nieuws"{900}else{300})else{crate::office::record_monitor_problem(&a.account,&a.role,true);crate::office::record_assignment_outcome(&a.account,&a.role,"mislukt",false);return reply("bron niet actueel",vec![])};
     let rows=items(&data,&a.role,t);let new=candidates(&state,&rows,&a.role,t);
     if a.role=="nieuws"{archive_news(&mut state,&rows,source_at,t);}
     crate::office::log_event(&a.account,&a.role,"source_ok",if a.role=="nieuws"{"Nieuwsbron opgehaald"}else{"Verkeersbron opgehaald"},&format!("{} bevestigde bronitems; {} nieuwe kandidaten.",rows.len(),new.len()),false);
@@ -274,7 +274,8 @@ pub(crate) async fn poll(a:Poll)->Response{
         silent_traffic_update(&mut state,&rows,source_at,t);
         if !allowed(&a.account,epoch){return StatusCode::LOCKED.into_response()}
         let Some(saved)=crate::office::with_current_instruction(&a.account,&a.role,&instruction,||save_at(&p,&state))else{return reply("instructie gewijzigd",vec![])};
-        if saved.is_err(){crate::office::log_event(&a.account,&a.role,"source_failed","Lokale stand niet opgeslagen","Cache was niet beschikbaar; geen melding verstuurd.",true);return reply("cache niet beschikbaar",vec![])}
+        if saved.is_err(){crate::office::log_event(&a.account,&a.role,"source_failed","Lokale stand niet opgeslagen","Cache was niet beschikbaar; geen melding verstuurd.",true);crate::office::record_assignment_outcome(&a.account,&a.role,"mislukt",false);return reply("cache niet beschikbaar",vec![])}
+        crate::office::record_assignment_outcome(&a.account,&a.role,"geslaagd",false);
         return reply("actueel",vec![]);
     }
     let mut alerts=vec![];let mut selected=vec![];let mut commit_seen=true;
@@ -343,7 +344,8 @@ pub(crate) async fn poll(a:Poll)->Response{
     // Atomic at-most-once dispatch: a restart cannot replay an already emitted
     // alert. An unavailable audio device may lose a turn, never repeat it.
     let Some(saved)=crate::office::with_current_instruction(&a.account,&a.role,&instruction,||save_at(&p,&state))else{return reply("instructie gewijzigd",vec![])};
-    if saved.is_err(){crate::office::log_event(&a.account,&a.role,"source_failed","Lokale stand niet opgeslagen","Cache was niet beschikbaar; geen melding verstuurd.",true);return reply("cache niet beschikbaar",vec![])}
+    if saved.is_err(){crate::office::log_event(&a.account,&a.role,"source_failed","Lokale stand niet opgeslagen","Cache was niet beschikbaar; geen melding verstuurd.",true);crate::office::record_assignment_outcome(&a.account,&a.role,"mislukt",false);return reply("cache niet beschikbaar",vec![])}
+    crate::office::record_assignment_outcome(&a.account,&a.role,if state.prepared.assessed&&!state.prepared.manager_pending&&commit_seen{"geslaagd"}else{"mislukt"},false);
     reply("actueel",alerts)
 }
 /// Read-only monitor progress for the office. No article, address or ID is
@@ -351,7 +353,7 @@ pub(crate) async fn poll(a:Poll)->Response{
 pub(crate) fn monitor_status(account:&str,role:&str)->Value{
     if !role_ok(role)||!crate::verified_work_owner(account){return Value::Null}
     let Some(s)=state_path(account,role).ok().and_then(|p|load_at(&p).ok())else{return Value::Null};
-    json!({"last_attempt":s.attempt,"last_source":s.prepared.source_at,"interval_minutes":if crate::screen_lock::locked(){locked_interval(role)/60}else{interval(role)/60},"specialist_finished":if role=="nieuws"{Some(s.prepared.assessed)}else{None},"manager_pending":if role=="nieuws"{Some(s.prepared.manager_pending)}else{None}})
+    json!({"last_attempt":s.attempt,"last_source":s.prepared.source_at,"last_success":s.checked,"source_fresh":s.prepared.source_at>0&&s.prepared.source_at<=now()+120&&now().saturating_sub(s.prepared.source_at)<=if role=="nieuws"{NEWS_CACHE_MAX}else{TRAFFIC_INTERVAL},"interval_minutes":if crate::screen_lock::locked(){locked_interval(role)/60}else{interval(role)/60},"specialist_finished":if role=="nieuws"{Some(s.prepared.assessed)}else{None},"manager_pending":if role=="nieuws"{Some(s.prepared.manager_pending)}else{None}})
 }
 /// Same role clock/validity as poll(), without creating files, touching
 /// timestamps, starting source requests or model analysis.
@@ -363,7 +365,7 @@ pub(crate) fn team_monitor_status(account:&str,role:&str,instruction:&str)->Valu
     let Ok(s)=load_at(&dir.join(filename))else{return Value::Null};
     let t=now();let locked=crate::screen_lock::locked();let secs=if locked{locked_interval(role)}else{interval(role)};
     let source=s.prepared.source_at;let fresh=source>0&&source<=t+120&&t.saturating_sub(source)<=if role=="nieuws"{NEWS_CACHE_MAX}else{TRAFFIC_INTERVAL};
-    json!({"laatste_poging":(s.attempt>0).then_some(s.attempt),"bronstand_op":(source>0).then_some(source),"bronstand_actueel":fresh,"interval_minuten":secs/60,"controle_verschuldigd":due_mode(t,&s,role,locked,&hash(instruction)),"beoordeling_afgerond":if role=="nieuws"{Some(s.prepared.assessed)}else{None},"managercontrole_open":if role=="nieuws"{Some(s.prepared.manager_pending)}else{None}})
+    json!({"laatste_poging":(s.attempt>0).then_some(s.attempt),"bronstand_op":(source>0).then_some(source),"laatste_geslaagde_ronde":(s.checked>0).then_some(s.checked),"bronstand_actueel":fresh,"interval_minuten":secs/60,"controle_verschuldigd":due_mode(t,&s,role,locked,&hash(instruction)),"beoordeling_afgerond":if role=="nieuws"{Some(s.prepared.assessed)}else{None},"managercontrole_open":if role=="nieuws"{Some(s.prepared.manager_pending)}else{None}})
 }
 pub(crate) fn cached_news(account:&str)->Value{
     let t=now();

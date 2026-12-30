@@ -18,6 +18,8 @@ const stamp=(v:unknown,nu:Date):string|null=>{
   const today=nu.toLocaleDateString('sv-SE',{timeZone:zone})===when.toLocaleDateString('sv-SE',{timeZone:zone});
   return (today?'vandaag':date)+' om '+hhmm;
 };
+const pendingInfo=(v:unknown,nu:Date)=>{const p=record(v);return typeof p.count==='number'&&Number.isSafeInteger(p.count)&&p.count>0&&p.count<=16?{aantal:p.count,sinds:stamp(p.since,nu),context_verlopen:p.context_expired===true}:null;};
+const lastAssignment=(v:unknown,nu:Date)=>{const p=record(v),status=known(p.status,{geslaagd:'geslaagd',mislukt:'mislukt',geannuleerd:'geannuleerd'}),kind=known(p.kind,{opdracht:'opdracht',bronronde:'bronronde',memo:'memo'}),tijd=stamp(p.tijd,nu);return status&&kind&&tijd?{status,kind,tijd}:null;};
 function safeName(v:unknown,role:string){
   return typeof v==='string'&&v.length>0&&v.length<=40&&/^[\p{L}\p{M}\p{N} '\u2019-]+$/u.test(v)&&!/\b(?:password|wachtwoord|api.?key|bearer|sk-|ph_)/i.test(v)?v:role;
 }
@@ -28,10 +30,13 @@ export function leesTeamStatus(raw:unknown,opt:TeamOptions){
   if(d.beschikbaar!==true||!Array.isArray(d.items))return unavailable('De lokale teamstatus kan niet worden bevestigd.');
   const peil=stamp(d.moment_epoch,nu);
   if(!peil||typeof d.moment_epoch!=='number'||Math.abs(nu.getTime()-d.moment_epoch*1000)>120_000)return unavailable('De lokale teamstatus is niet actueel.');
+  const pendingBeschikbaar=d.pending_beschikbaar===true;
+  const samPending=pendingBeschikbaar?pendingInfo(d.sam_wacht_op_daan,nu):null;
   const items=Object.entries(roles).map(([role,label])=>{
     const candidates=(d.items as unknown[]).map(record).filter(x=>x.rol===role);
     const p=candidates.length===1?candidates[0]:{};
-    if(p.ingericht!==true)return {rol:label,naam:label,status:p.ingericht===false?'niet ingericht':'onbevestigd'};
+    const wacht=pendingBeschikbaar?pendingInfo(p.wacht_op_daan,nu):null;
+    if(p.ingericht!==true)return {rol:label,naam:label,status:wacht?'wacht op Daan':p.ingericht===false?'niet ingericht':'onbevestigd',...(wacht?{wacht_op_daan:wacht}:{})};
     const actief=p.werkt===true,mon=record(p.monitor),meta=record(p.laatste_metadata),rev=record(p.sam_controle);
     const geplande=role==='nieuws'||role==='route',sourceAt=stamp(mon.bronstand_op,nu);
     const bronstatus=geplande
@@ -43,22 +48,24 @@ export function leesTeamStatus(raw:unknown,opt:TeamOptions){
       ?!opt.hermesAan?'automatische bewaking uit':typeof mon.controle_verschuldigd!=='boolean'?'schema niet bevestigd':mon.controle_verschuldigd?'volgens schema controle verschuldigd':'volgens schema nog niet verschuldigd'
       :role==='onderzoek'||role==='ontwerp'?'uitsluitend op verzoek, geen vaste bronronde':'gebeurtenisgestuurd, geen vaste bronronde';
     const interval=typeof mon.interval_minuten==='number'&&[5,10,15,30].includes(mon.interval_minuten)?mon.interval_minuten:undefined;
+    const opdracht=pendingBeschikbaar?lastAssignment(p.laatste_opdracht,nu):null,historisch=p.historische_sam_controle===true,review=known(rev.status,reviews);
     return {
-      rol:label,naam:safeName(p.naam,label),status:actief?'actief':p.werkt===false?'in rust':'onbevestigd',
+      rol:label,naam:safeName(p.naam,label),status:actief?'actief':wacht?'wacht op Daan':p.werkt===false?(pendingBeschikbaar?'in rust':'in rust; wachtstatus niet bevestigd'):'onbevestigd',
+      laatste_opdracht:wacht?{status:'wacht op Daan',...wacht}:actief?{status:'bezig'}:opdracht,
       ...(actief&&typeof p.taak==='string'&&taken.has(p.taak)?{taak:p.taak}:{}),
       controle,...(geplande&&interval!==undefined?{interval_minuten:interval}:{}),bronstatus,
-      ...(geplande?{laatste_poging:stamp(mon.laatste_poging,nu),bronstand_op:sourceAt,managercontrole_open:typeof mon.managercontrole_open==='boolean'?mon.managercontrole_open:null,beoordeling_afgerond:typeof mon.beoordeling_afgerond==='boolean'?mon.beoordeling_afgerond:null}:{}),
+      ...(geplande?{laatste_poging:stamp(mon.laatste_poging,nu),bronstand_op:sourceAt,laatste_geslaagde_ronde:stamp(mon.laatste_geslaagde_ronde,nu),managercontrole_open:typeof mon.managercontrole_open==='boolean'?mon.managercontrole_open:null,beoordeling_afgerond:typeof mon.beoordeling_afgerond==='boolean'?mon.beoordeling_afgerond:null}:{}),
       ...(role==='ontwerp'?{laatste_ontwerpstatus:known(meta.ontwerpstatus,{toegepast:'toegepast',voorbereid:'voorbereid',niet_bevestigd:'niet bevestigd'}),laatste_ontwerp_op:stamp(meta.ontwerpstatus_op,nu)}:{}),
       laatste_geslaagde_broncontrole:stamp(meta.laatste_bron_succes,nu),
       laatste_geregistreerde_bronstatus_op:stamp(meta.bronstatus_op,nu),
       laatste_werkfase_afgerond:stamp(meta.laatste_werkfase_afgerond,nu),
-      laatste_sam_controle:known(rev.status,reviews),sam_controle_op:stamp(rev.tijd,nu),controle_reden:known(rev.feedback,feedbacks),
+      laatste_sam_controle:historisch&&review?'historische Sam-controle: '+review:review,sam_controle_op:stamp(rev.tijd,nu),controle_reden:known(rev.feedback,feedbacks),
       ...(rev.hergebruikt===true?{controle_hergebruikt:true}:{}),
       laatste_melding:known(meta.meldingstatus,melding),laatste_melding_op:stamp(meta.meldingstatus_op,nu),
     };
   });
   return {beschikbaar:true,bron:'Lokaal agentkantoor',peilmoment:peil,automatische_bewaking:opt.hermesAan,
-    sam: d.sam_werkt===true?'lokale opdracht actief':'geen andere lokale opdracht gemeld',...(d.sam_werkt===true&&typeof d.sam_taak==='string'&&taken.has(d.sam_taak)?{sam_taak:d.sam_taak}:{}),historie:d.historie_beschikbaar!==true?'logboek niet beschikbaar':d.historie_volledig===true?'bevestigde lokale logmomenten':'begrensde historie, ontbrekende momenten niet bevestigd',items};
+    sam: d.sam_werkt===true?'lokale opdracht actief':samPending?'wacht op Daan':pendingBeschikbaar?'geen andere lokale opdracht gemeld':'wachtstatus van Sam niet bevestigd',sam_laatste_opdracht:samPending?{status:'wacht op Daan',...samPending}:d.sam_werkt===true?{status:'bezig'}:pendingBeschikbaar?lastAssignment(d.sam_laatste_opdracht,nu):null,pending_beschikbaar:pendingBeschikbaar,...(d.sam_werkt===true&&typeof d.sam_taak==='string'&&taken.has(d.sam_taak)?{sam_taak:d.sam_taak}:{}),historie:d.historie_beschikbaar!==true?'logboek niet beschikbaar':d.historie_volledig===true?'bevestigde lokale logmomenten':'begrensde historie, ontbrekende momenten niet bevestigd',items};
 }
 export async function phonicTeam(account:string,parameters:unknown,opt:TeamOptions){
   const p=record(parameters);
