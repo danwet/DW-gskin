@@ -8,14 +8,14 @@ import {leesSamKarakter,SAM_KARAKTER_GEWIJZIGD} from "@/lib/sam-karakter";
 import {leesPhonicConfig,phonicPost,phonicRemotePost,phonicBron,zetPhonicState,leesPhonicState,zetPhonicMeter,PHONIC_CONFIG_EVENT,PHONIC_START_EVENT,PHONIC_STOP_EVENT,type PhonicState} from "@/lib/phonic-live";
 import {phonicAfval,leesHvcLokaal} from "@/lib/phonic-afval";
 import {phonicTeam} from "@/lib/phonic-team";
-import {weerVoorSam} from "@/lib/weather";
+import {weerVoorSam,weerMorgenVoorSam} from "@/lib/weather";
 import {bedienKaartMetHermes,kaartKandidatenVoorOnderzoek,type KaartBron,type KaartContext} from "@/lib/gev/kaart-bediening";
 import {zetMeldingAccount,verwijderLandelijkeFilemeldingen,speelSamOnderzoeksresultaat,annuleerSamSchermresultaten} from "@/lib/sam-melding";
 import {toonLokaleWerkroute,valideerWerkroute,werkrouteMeldtekst} from "@/lib/gev/werkroute-kaart";
 import {isSamLokaleSpraakBezig,zetSamAccount} from "@/lib/sam-stem";
 
 export function usePhonicLive(){
-  const {desktop,account,ready,brief,calendarError,weather,refreshCalendar}=useApp();
+  const {desktop,account,ready,brief,calendarError,weather,refreshWeather,refreshCalendar}=useApp();
   const inbox=useInbox();
   const eigenaar=account?.email??"";
   useEffect(()=>{zetSamAccount(desktop?eigenaar:"");zetMeldingAccount(desktop?eigenaar:"");return()=>{zetSamAccount("");zetMeldingAccount("");};},[desktop,eigenaar]);
@@ -178,6 +178,11 @@ export function usePhonicLive(){
         // Already loaded data only. No calls to /api, no Hermes inference.
         const existing=leesHermesMomentopname(eigenaar);
         const fallback=maakHermesSnapshot(dag,a.inbox.items,a.brief.events,[],{morgen:a.brief.tomorrowEvents,mail:!a.inbox.loading&&!a.inbox.error,agenda:a.ready&&!a.calendarError,taken:false});
+        if(e.parameters?.categorie==="weer"){
+          const period=e.parameters.periode==="morgen"?"morgen":"vandaag";const current=(w:typeof a.weather)=>period==="morgen"?weerMorgenVoorSam(w):weerVoorSam(w);
+          const result=(w:typeof a.weather)=>{const r=current(w);const remote=typeof e.id==="string"&&e.id.startsWith("focus-work:");const rows=r?[{...r,plaats:remote?(r.plaats==="bij je huidige locatie"?"bij de Mac-locatie":`${r.plaats} (Mac-instelling)`):r.plaats}]:[];return phonicBron({...fallback,weer:rows as NonNullable<typeof fallback.weer>,weerBeschikbaar:!!r},e.parameters,cfg.delen)};
+          void (async()=>{if(!cfg.delen)return;let output=result(a.weather);if(!output.beschikbaar){const fresh=await refreshWeather();output=result(fresh);}if(leesPhonicState().active&&actueel.current.eigenaar===eigenaar&&leesPhonicConfig(eigenaar).delen)void phonicPost("tool",{account:eigenaar,id:e.id,output}).catch(()=>{});})();return;
+        }
         const weer=weerVoorSam(a.weather);
         const data={...fallback,...existing,weer:weer?[weer]:[],weerBeschikbaar:!!weer,agendaBeschikbaar:a.ready&&!a.calendarError,mailBeschikbaar:!a.inbox.loading&&!a.inbox.error,facturenBeschikbaar:!a.inbox.loading&&!a.inbox.error};
         const k=JSON.stringify([e.parameters?.categorie,e.parameters?.periode]);

@@ -89,9 +89,8 @@ export function phonicBron(snapshot:HermesSnapshot|undefined,parameters:unknown,
   const doel=periode==="morgen"?dagPlus(dag):dag;
   const rows=(snapshot[cat]??[]) as Record<string,unknown>[];
   if(cat==="weer"){
-    if(periode!=="vandaag")return {beschikbaar:false,reden:"Alleen de verwachting voor vandaag is beschikbaar."};
-    const r=rows[0];if(!r||r.datum!==dag)return {beschikbaar:false,reden:"Geen actuele weersverwachting."};
-    return {beschikbaar:true,bron:"Open-Meteo; lokale actuele weersverwachting",dag,periode:"vandaag",items:[r],overige:0};
+    const r=rows.find(r=>r?.datum===doel);if(!r)return {beschikbaar:false,reden:`Geen actuele weersverwachting voor ${periode==="morgen"?"morgen":"vandaag"}.`};
+    return {beschikbaar:true,bron:"Open-Meteo; lokale actuele weersverwachting",dag,periode:periode==="morgen"?"morgen":"vandaag",items:[r],overige:0};
   }
   const items=rows.flatMap<Record<string,unknown>>(r=>{
     if(cat==="agenda"){

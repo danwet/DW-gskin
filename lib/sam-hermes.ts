@@ -3,7 +3,7 @@ import { leesWerkafsprakenVoorHermes } from "./werkafspraken-lokaal";
 import { leesSamKarakter } from "./sam-karakter";
 import type { MailAssessment } from "./agent/types";
 import type { CalendarEvent, WeatherNow } from "./types";
-import { weerVoorSam } from "./weather";
+import { weerVoorSam, weerMorgenVoorSam } from "./weather";
 import type { Task } from "./tasks/types";
 import { nieuwsbron } from "./agent/dagbriefing";
 import { afspraakNogActueel, briefingDag, briefingDatum } from "./agent/briefing-vandaag";
@@ -15,13 +15,13 @@ import type { LokaalAntwoord } from "./agent/lokaal-vooruitzicht";
 
 export type HermesStatus = { beschikbaar: boolean; geïnstalleerd: boolean; modelBeschikbaar: boolean; model: string; context: number; melding: string };
 export type HermesSnapshot = {
-  dag: string; mail: object[]; agenda: object[]; taken: object[]; facturen?: object[]; afval?: object[]; weer?: ReturnType<typeof weerVoorSam>[];
+  dag: string; mail: object[]; agenda: object[]; taken: object[]; facturen?: object[]; afval?: object[]; weer?: (NonNullable<ReturnType<typeof weerVoorSam>>|NonNullable<ReturnType<typeof weerMorgenVoorSam>>)[];
   mailBeschikbaar?: boolean; agendaBeschikbaar?: boolean; takenBeschikbaar?: boolean; facturenBeschikbaar?: boolean; afvalBeschikbaar?: boolean; weerBeschikbaar?: boolean;
 };
 const compacteAgenda = (events:CalendarEvent[], dag:string) => events.slice(0,40).map(e => ({titel:e.title.slice(0,160),datum:dag,start:e.start,einde:e.end,uur:e.hour,minuut:e.minute,heleDag:e.allDay}));
 const compacteTaken = (taken:Task[]) => taken.slice().sort((a,b)=>Number(a.completed)-Number(b.completed)).slice(0,60).map(t => ({id:t.id,titel:t.title.slice(0,160),datum:t.dueDate,tijd:t.dueTime,afgehandeld:t.completed}));
 export function maakHermesSnapshot(dag:string, items:MailAssessment[], events:CalendarEvent[], taken:Task[], beschikbaar?: {mail?:boolean;agenda?:boolean;taken?:boolean;afval?:AfvalAfspraak[]|null;morgen?:CalendarEvent[];weather?:WeatherNow|null}):HermesSnapshot {
-  const weer=weerVoorSam(beschikbaar?.weather);
+  const weer=[weerVoorSam(beschikbaar?.weather),weerMorgenVoorSam(beschikbaar?.weather)].filter((r):r is NonNullable<typeof r>=>r!==null);
   return {dag,mail:items.filter(i => !i.archivedAt && !i.savedAt && !i.handledAt && !i.handledByUser).slice(0,40).map(i => ({
     id:i.conversationId, afzender:nieuwsbron(i), onderwerp:i.subject.slice(0,160), beoordeling:i.classification,
     prioriteit:i.tier, actie:i.nextAction?.slice(0,180), reden:i.priorityReason?.slice(0,180), deadline:i.invoice?.dueDate ?? (i.deadlineIsEstimate?undefined:i.deadline),
@@ -30,7 +30,7 @@ export function maakHermesSnapshot(dag:string, items:MailAssessment[], events:Ca
     facturen:betaaltermijnen(items,new Date()).slice(0,60).map(({sleutel,...factuur})=>factuur),
     afval:beschikbaar?.afval?.slice(0,20).map(({datum,bak,label})=>({datum,bak,label}))??[],
     mailBeschikbaar:beschikbaar?.mail??true,agendaBeschikbaar:beschikbaar?.agenda??true,takenBeschikbaar:beschikbaar?.taken??true,
-    facturenBeschikbaar:beschikbaar?.mail??true,afvalBeschikbaar:Array.isArray(beschikbaar?.afval),...(beschikbaar?.weather!==undefined?{weer:weer?[weer]:[],weerBeschikbaar:!!weer}:{})};
+    facturenBeschikbaar:beschikbaar?.mail??true,afvalBeschikbaar:Array.isArray(beschikbaar?.afval),...(beschikbaar?.weather!==undefined?{weer,weerBeschikbaar:weer.length>0}:{})};
 }
 // Alleen enkele expliciet gevoerde proefgesprekbeurten in RAM, geen oude snapshots.
 const proefGesprekken = new Map<string,{vraag:string;antwoord:string}[]>();

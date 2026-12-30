@@ -209,9 +209,9 @@ static NSString *safeWorkProviderCause(NSDictionary *event){
 // Exact documented tool ACK and literal say text. Only a matching tool
 // completion can release the already local-approved speech response.
 static BOOL workAudioPermitted(BOOL work,BOOL gate,BOOL handoff){return !handoff&&(!work||gate);}
-static BOOL workAckMatches(NSString *pending,NSDictionary *event){
+static BOOL workAckMatches(NSString *pending,NSString *expectedName,NSDictionary *event){
     NSDictionary *tool=[event[@"tool"] isKindOfClass:NSDictionary.class]?event[@"tool"]:nil;
-    return pending.length&&[event[@"tool_call_id"] isEqual:pending]&&[tool[@"name"] isEqual:@"hermes_raadpleeg"];
+    return pending.length&&[event[@"tool_call_id"] isEqual:pending]&&[tool[@"name"] isEqual:expectedName];
 }
 static NSString *workLiteralText(NSDictionary *answer){
     if(![answer[@"beschikbaar"] respondsToSelector:@selector(boolValue)]||![answer[@"beschikbaar"] boolValue]||![answer[@"antwoord"] isKindOfClass:NSString.class])return @"Mijn lokale assistent kon deze vraag nu niet beantwoorden.";
@@ -231,7 +231,8 @@ int gskin_phonic_verify_work_reply(void){
     // closes the remote-specific gate, until a confirmed say starts.
     if(!workAudioPermitted(YES,YES,NO)||workAudioPermitted(YES,NO,YES)||workAudioPermitted(YES,NO,NO)||!workAudioPermitted(YES,YES,NO)||!workAudioPermitted(NO,NO,NO))return 4;
     NSDictionary *ack=@{@"tool_call_id":@"fixture",@"tool":@{@"name":@"hermes_raadpleeg"}};
-    if(!workAckMatches(@"fixture",ack)||workAckMatches(@"other",ack)||workAckMatches(@"fixture",@{@"tool_call_id":@"fixture",@"tool":@{@"name":@"other"}}))return 1;
+    if(!workAckMatches(@"fixture",@"hermes_raadpleeg",ack)||workAckMatches(@"other",@"hermes_raadpleeg",ack)||workAckMatches(@"fixture",@"hermes_raadpleeg",@{@"tool_call_id":@"fixture",@"tool":@{@"name":@"other"}}))return 1;
+    if(!workAckMatches(@"fixture",@"internet_zoek",@{@"tool_call_id":@"fixture",@"tool":@{@"name":@"internet_zoek"}})||workAckMatches(@"fixture",@"internet_zoek",ack))return 5;
     if(![workLiteralText(@{@"beschikbaar":@YES,@"antwoord":@"Ja?"}) isEqual:@"Ja?"]||workLiteralText(@{@"beschikbaar":@NO}).length<1)return 2;
     NSString *longText=[@"x" stringByPaddingToLength:2000 withString:@"x" startingAtIndex:0];if(workLiteralText(@{@"beschikbaar":@YES,@"antwoord":longText}).length>1000)return 3;
     return 0;
@@ -357,7 +358,7 @@ static id takePhonicSendUnit(NSMutableArray *queue){
 @property BOOL armed,live,ready,ending,speechEnded,wakeStopped,connecting,dictating,remote,workLive,workAnswerAllowed;
 @property unsigned remoteVoiceRun;
 @property uint64_t workLiveId;
-@property(nonatomic,copy) NSString *workSayId,*workSayText;
+@property(nonatomic,copy) NSString *workSayId,*workSayText,*workSayName;
 @property BOOL workSayInFlight,workAudioSeen;
 @property NSUInteger workSaySerial;
 @property(nonatomic,copy) NSString *activeAccount;
@@ -1132,9 +1133,10 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
 
                         BOOL kaart=[name isEqual:@"kaart_bedien"]&&!p.remote;
                         BOOL workHermes=[name isEqual:@"hermes_raadpleeg"]&&p.remote&&p.workLive;
+                        BOOL workPublic=[name isEqual:@"internet_zoek"]&&p.remote&&p.workLive;
                         BOOL workFocus=[name isEqual:@"focus_overzicht"]&&p.remote&&p.workLive;
                         if([p.pendingTools containsObject:tid]){[p receive];return;}
-                        if(p.screenHandoff||(p.workLive&&!workHermes&&!workFocus&&!plan)||(![name isEqual:@"focus_overzicht"]&&![name isEqual:@"brein_raadpleeg"]&&!screen&&!publicInfo&&!cachedNews&&!publicForm&&!location&&!workRoute&&!kaart&&!hue&&!consent&&!workHermes&&!plan)||++p.toolCount>8)
+                        if(p.screenHandoff||(p.workLive&&!workHermes&&!workFocus&&!plan&&!workPublic)||(![name isEqual:@"focus_overzicht"]&&![name isEqual:@"brein_raadpleeg"]&&!screen&&!publicInfo&&!cachedNews&&!publicForm&&!location&&!workRoute&&!kaart&&!hue&&!consent&&!workHermes&&!plan&&!workPublic)||++p.toolCount>8)
                             [p send:@{@"type":@"tool_call_output",@"tool_call_id":tid,@"output":@{@"beschikbaar":@NO,@"reden":@"Niet beschikbaar."}}];
                         else {
                             [p.pendingTools addObject:tid];
@@ -1148,13 +1150,21 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                                 NSString *period=[params[@"periode"] isKindOfClass:NSString.class]?params[@"periode"]:@"";
                                 if(params.count==2&&[@[@"agenda",@"taken",@"mail",@"facturen",@"weer",@"team"] containsObject:category]&&[@[@"vandaag",@"morgen",@"open"] containsObject:period]){
                                     p.workSayInFlight=NO;p.workAudioSeen=NO;p.workAnswerAllowed=NO;
-                                    [p beginToolWait:tid kind:@"work_focus" timeout:4];
+                                    [p beginToolWait:tid kind:@"work_focus" timeout:[category isEqual:@"weer"]?28:4];
                                     [p emitWorkEvent:@{@"type":@"work_focus",@"id":tid,@"account":p.activeAccount?:@"",@"parameters":params,@"generation":@(p.generation)}];
                                 }else [p toolOutput:@{@"id":tid,@"output":@{@"beschikbaar":@NO,@"reden":@"Ongeldige bronvraag."}}];
+                            }else if(workPublic){
+                                NSString *mode=[params[@"modus"] isKindOfClass:NSString.class]?params[@"modus"]:@"";
+                                NSString *query=[params[@"zoekterm"] isKindOfClass:NSString.class]?params[@"zoekterm"]:@"";
+                                NSString *question=[params[@"vraag"] isKindOfClass:NSString.class]?params[@"vraag"]:@"";
+                                if(params.count==3&&[@[@"nieuws",@"web",@"verkeer",@"weer"] containsObject:mode]&&query.length<=360&&question.length<=800&&!p.userSpeaking){
+                                    p.workSayInFlight=NO;p.workAudioSeen=NO;p.workAnswerAllowed=NO;p.workSayName=name;[p beginToolWait:tid kind:@"work_hermes" timeout:52];[p workStage:@"tool_accepted"];
+                                    [p emitWorkEvent:@{@"type":@"work_hermes",@"id":tid,@"account":p.activeAccount?:@"",@"modus":mode,@"zoekterm":query,@"vraag":question,@"generation":@(p.generation)}];
+                                }else [p toolOutput:@{@"id":tid,@"output":@{@"beschikbaar":@NO,@"reden":@"Ongeldige openbare zoekvraag."}}];
                             }else if(workHermes){
                                 NSString *vraag=[params[@"vraag"] isKindOfClass:NSString.class]?params[@"vraag"]:@"";
                                 if(params.count==1&&vraag.length&&vraag.length<=2400){
-                                    p.workSayInFlight=NO;p.workAudioSeen=NO;p.workAnswerAllowed=NO;[p beginToolWait:tid kind:@"work_hermes" timeout:52];[p workStage:@"tool_accepted"];
+                                    p.workSayInFlight=NO;p.workAudioSeen=NO;p.workAnswerAllowed=NO;p.workSayName=name;[p beginToolWait:tid kind:@"work_hermes" timeout:52];[p workStage:@"tool_accepted"];
                                     [p emitWorkEvent:@{@"type":@"work_hermes",@"id":tid,@"account":p.activeAccount?:@"",@"vraag":vraag,@"generation":@(p.generation)}];
                                 }else [p toolOutput:@{@"id":tid,@"output":@{@"beschikbaar":@NO,@"reden":@"Ongeldige vraag."}}];
                             }else if(screen){
@@ -1188,7 +1198,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                                 // live conversation: the specialist already fetched it.
                                 if([mode isEqual:@"nieuws"]&&![query stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length){
                                     [p beginToolWait:tid kind:@"local_tool" timeout:4];emit(@{@"type":@"news_cache_tool",@"account":p.activeAccount?:@"",@"id":tid});
-                                }else if(!p.screenHandoff&&([mode isEqual:@"nieuws"]||[mode isEqual:@"web"]||[mode isEqual:@"verkeer"])&&query.length<=360&&question.length<=800){
+                                }else if(!p.screenHandoff&&([mode isEqual:@"nieuws"]||[mode isEqual:@"web"]||[mode isEqual:@"verkeer"]||[mode isEqual:@"weer"])&&query.length<=360&&question.length<=800){
                                     [p beginToolWait:tid kind:@"internet_question" timeout:46];
                                     emit(@{@"type":@"internet_question",@"account":p.activeAccount?:@"",@"id":tid,@"modus":mode,@"zoekterm":query,@"vraag":question,@"generation":@(p.generation)});
                                     // The acknowledgement audio must finish locally before
@@ -1225,12 +1235,12 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                                 if(!p.remote)[p beginToolWait:tid kind:@"local_tool" timeout:4];
                                 NSString *vraag=[params[@"vraag"] isKindOfClass:NSString.class]?params[@"vraag"]:@"";
                                 emit(@{@"type":@"brain_tool",@"account":p.activeAccount?:@"",@"id":tid,@"vraag":vraag});
-                            } else {if(!p.remote)[p beginToolWait:tid kind:@"local_tool" timeout:[params[@"categorie"] isEqual:@"afval"]?27:4];emit(@{@"type":@"tool",@"id":tid,@"parameters":params});}
+                            } else {if(!p.remote)[p beginToolWait:tid kind:@"local_tool" timeout:([params[@"categorie"] isEqual:@"afval"]||[params[@"categorie"] isEqual:@"weer"])?28:4];emit(@{@"type":@"tool",@"id":tid,@"parameters":params});}
                         }
                     }
                 }
                 else if([type isEqual:@"tool_call_output_processed"]&&p.workLive){
-                    if(workAckMatches(p.workSayId,j)){
+                    if(workAckMatches(p.workSayId,p.workSayName,j)){
                         BOOL failed=([j[@"timed_out"] respondsToSelector:@selector(boolValue)]&&[j[@"timed_out"] boolValue])||([j[@"error_message"] isKindOfClass:NSString.class]&&[j[@"error_message"] length]);
                         NSString *literal=failed?@"Mijn lokale antwoord is niet op tijd verwerkt. Probeer het nog eens.":p.workSayText;
                         p.workSayId=nil;p.workSayText=nil;p.screenHandoff=nil;[p workStage:failed?@"output_ack_failed":@"output_ack"];
@@ -1387,7 +1397,7 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
     if(wasLive)[self emitWorkEvent:@{@"type":@"ended",@"account":finishedAccount,@"remote":@(self.remote),@"message":reason?:@"",@"cause":cause}];
     self.offerQuestion=NO;self.offerSent=NO;self.offerPending=0;self.closeCause=nil;
     [self setPhase:reason.length?@"error":@"idle" message:reason];
-    self.remote=NO;self.workLive=NO;self.workLiveId=0;self.workAnswerAllowed=NO;self.remoteVoiceRun=0;self.workSayId=nil;self.workSayText=nil;self.workSayInFlight=NO;self.workAudioSeen=NO;
+    self.remote=NO;self.workLive=NO;self.workLiveId=0;self.workAnswerAllowed=NO;self.remoteVoiceRun=0;self.workSayId=nil;self.workSayText=nil;self.workSayName=nil;self.workSayInFlight=NO;self.workAudioSeen=NO;
     if(rearm&&self.armed) {
         // Never retry the paid call itself. Keep the error visible but resume
         // only local, permission-checked wake listening, like after hangup.

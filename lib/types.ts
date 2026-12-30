@@ -168,6 +168,7 @@ export type WeatherForecast = {
   restVanDag: { minimumCelsius: number; maximumCelsius: number; maxNeerslagkansProcent: number } | null;
 };
 
+export type WeatherDay = {datum:string;conditieVerwachting:string;minimumCelsius:number;maximumCelsius:number;gevoelMinCelsius:number;gevoelMaxCelsius:number;maxNeerslagkansProcent:number;maxWindKmU:number};
 export type WeatherNow = {
   temperature: number;
   unit: "C" | "F";
@@ -175,6 +176,7 @@ export type WeatherNow = {
   city: string | null;
   source: "gps" | "ip" | "city" | "vercel";
   forecast?: WeatherForecast;
+  morgen?: WeatherDay|null;
   opgehaald?: number;
 };
 

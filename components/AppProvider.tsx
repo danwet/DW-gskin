@@ -75,6 +75,7 @@ type AppContextValue = {
   /** Re-reads only the agenda, after an appointment was changed. */
   refreshCalendar: () => Promise<void>;
   weather: WeatherNow | null;
+  refreshWeather:()=>Promise<WeatherNow|null>;
   weatherError: string | null;
   connections: ConnectionStatus | null;
   draft: DraftReply | null;
@@ -156,6 +157,8 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
   const [weather, setWeather] = useState<WeatherNow | null>(null);
   const [weatherError, setWeatherError] = useState<string | null>(null);
   const weerLocatieSleutel=useRef<string>("");
+  const weatherRef=useRef<()=>Promise<WeatherNow|null>>(async()=>null);
+  const refreshWeather=useCallback(()=>weatherRef.current(),[]);
   const [connections, setConnections] = useState<ConnectionStatus | null>(null);
   const [draft, setDraft] = useState<DraftReply | null>(null);
   const [preview, setPreview] = useState<OpenLoop | null>(null);
@@ -478,10 +481,11 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
           city: string | null;
           source: WeatherNow["source"];
           forecast?: WeatherNow["forecast"];
+          morgen?: WeatherNow["morgen"];
         };
-        if (ignore) return;
+        if (ignore) return null;
         const unit = settings.units === "f" ? "F" : "C";
-        setWeather({
+        const result:WeatherNow={
           temperature:
             unit === "F" ? toFahrenheit(data.celsius) : Math.round(data.celsius),
           unit,
@@ -489,20 +493,23 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
           city: data.city,
           source: data.source,
           forecast: data.forecast,
+          morgen: data.morgen,
           opgehaald: Date.now(),
-        });
+        };setWeather(result);return result;
       } catch {
         if (!ignore) {
           // A transient weather/geolocation failure does not erase the last confirmed location.
           // The original timestamp remains; stale data cannot become fresh for Sam.
           setWeatherError("Weer tijdelijk niet beschikbaar");
-        }
+        }return null;
       }
     }
 
     if (!ready) return;
-    const stop=startAchtergrondPoll({desktop,normaal:15*60_000,vergrendeld:BESPAAR_INTERVAL.weer,run:loadWeather});
-    return () => {ignore=true;stop();};
+    let pending:Promise<WeatherNow|null>|null=null;
+    const run=()=>pending??(pending=loadWeather().finally(()=>{pending=null;}));weatherRef.current=run;
+    const stop=startAchtergrondPoll({desktop,normaal:15*60_000,vergrendeld:BESPAAR_INTERVAL.weer,run});
+    return () => {ignore=true;stop();if(weatherRef.current===run)weatherRef.current=async()=>null;};
   }, [ready, desktop, settings.locationMode, settings.city, settings.units]);
 
   useEffect(() => {
@@ -890,6 +897,7 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
     refresh,
     refreshCalendar,
     weather,
+    refreshWeather,
     weatherError,
     connections,
     draft,

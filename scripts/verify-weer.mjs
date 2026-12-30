@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
-import {weerVoorSam} from "../lib/weather.ts";
+import {weerVoorSam,weerMorgenVoorSam} from "../lib/weather.ts";
 import {phonicBron} from "../lib/phonic-live.ts";
 const nu=new Date("2026-12-29T14:45:00Z"), op=nu.getTime();
 const weather={temperature:44,unit:"F",condition:"Bewolkt",city:null,source:"gps",opgehaald:op-1000,forecast:{datum:"2026-12-29",tijd:"2026-12-29T15:45",actueelCelsius:7,gevoelCelsius:2,conditieNu:"Bewolkt",conditieVandaag:"Regen",minimumCelsius:5,maximumCelsius:10,gevoelMinCelsius:0,gevoelMaxCelsius:4,maxNeerslagkansProcentVandaag:80,maxWindKmU:34,restVanDag:{minimumCelsius:6,maximumCelsius:7,maxNeerslagkansProcent:10},lat:52.12345,lon:4.12345}};
 const gegevens=weerVoorSam(weather,nu);assert(gegevens);assert.equal(gegevens.actueelCelsius,7);assert.equal(gegevens.restVanDag.maxNeerslagkansProcent,10);assert.equal(gegevens.plaats,"bij je huidige locatie");assert(!JSON.stringify(gegevens).includes("52.12345"));assert(!JSON.stringify(gegevens).includes("4.12345"));
 assert.equal(weerVoorSam({...weather,opgehaald:op-31*60*1000},nu),null);assert.equal(weerVoorSam({...weather,forecast:{...weather.forecast,datum:"2026-12-28"}},nu),null);
-let snapshot={dag:"2026-12-29",mail:[],agenda:[],taken:[],weer:[gegevens],weerBeschikbaar:true};
+const morgen=weerMorgenVoorSam({...weather,morgen:{datum:"2026-12-30",conditieVerwachting:"Bewolkt",minimumCelsius:3,maximumCelsius:8,gevoelMinCelsius:1,gevoelMaxCelsius:5,maxNeerslagkansProcent:10,maxWindKmU:21,lat:52.12345}},nu);assert(morgen);assert.equal(morgen.datum,"2026-12-30");assert.equal(morgen.maximumCelsius,8);assert.equal(morgen.actueelCelsius,undefined);assert(!JSON.stringify(morgen).includes("52.12345"));assert.equal(weerMorgenVoorSam({...weather,morgen:{...morgen,datum:"2026-12-31"}},nu),null);assert.equal(weerMorgenVoorSam({...weather,morgen,opgehaald:op-31*60*1000},nu),null);
+let snapshot={dag:"2026-12-29",mail:[],agenda:[],taken:[],weer:[gegevens,morgen],weerBeschikbaar:true};
 assert.deepEqual(phonicBron(snapshot,{categorie:"weer",periode:"vandaag"},true,nu).items,[gegevens]);
-assert.equal(phonicBron(snapshot,{categorie:"weer",periode:"morgen"},true,nu).beschikbaar,false);
+assert.deepEqual(phonicBron(snapshot,{categorie:"weer",periode:"morgen"},true,nu).items,[morgen]);assert.equal(phonicBron({...snapshot,weer:[gegevens]},{categorie:"weer",periode:"morgen"},true,nu).beschikbaar,false);
 assert.equal(phonicBron(snapshot,{categorie:"weer",periode:"vandaag"},false,nu).beschikbaar,false);
 assert.equal(phonicBron({...snapshot,weer:[],weerBeschikbaar:false},{categorie:"weer",periode:"vandaag"},true,nu).beschikbaar,false);
 console.log("Weer: actuele dag, Celsius onafhankelijk van dashboard-eenheid, restdag versus dagkans, geen coördinaten, oude/uitgeschakelde bron geweigerd: OK");
