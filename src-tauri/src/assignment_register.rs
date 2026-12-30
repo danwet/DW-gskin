@@ -26,8 +26,12 @@ struct ResearchProgress{phase:String,batches:u32,candidates:u32,inspected:u32,up
 #[derive(Clone,Debug,Serialize,Deserialize)]#[serde(deny_unknown_fields)]
 struct StoredResearchResult{answer:String,partial:bool,updated:u64}
 #[derive(Clone,Debug)]pub(crate) struct ResearchResult{pub root_id:String,pub child_id:String,pub reference:String,pub status:String,pub answer:String,pub partial:bool,pub updated:u64}
+const PREPARED_TTL:u64=3600;
+const PREPARED_MAX:usize=64*1024;
 #[derive(Clone,Debug,Serialize,Deserialize)]#[serde(deny_unknown_fields)]
-struct Row{id:String,reference:String,parent:Option<String>,role:String,origin:String,kind:String,instruction:String,operation:Option<String>,state:String,evidence:String,created:u64,updated:u64,boot:String,#[serde(default)]gates:Vec<Gate>,#[serde(default)]research:Option<ResearchIntent>,#[serde(default)]retry_of:Option<String>,#[serde(default)]progress:Option<ResearchProgress>,#[serde(default)]result:Option<StoredResearchResult>}
+struct PreparedMemo{child:String,job:Value,stored:u64,partial:bool}
+#[derive(Clone,Debug,Serialize,Deserialize)]#[serde(deny_unknown_fields)]
+struct Row{id:String,reference:String,parent:Option<String>,role:String,origin:String,kind:String,instruction:String,operation:Option<String>,state:String,evidence:String,created:u64,updated:u64,boot:String,#[serde(default)]gates:Vec<Gate>,#[serde(default)]research:Option<ResearchIntent>,#[serde(default)]retry_of:Option<String>,#[serde(default)]progress:Option<ResearchProgress>,#[serde(default)]result:Option<StoredResearchResult>,#[serde(default)]prepared:Option<PreparedMemo>}
 #[derive(Default,Serialize,Deserialize)]#[serde(deny_unknown_fields)]
 struct Ledger{year:u64,sequence:u64,rows:Vec<Row>}
 fn now()->u64{SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()}
@@ -58,7 +62,7 @@ impl Ledger{
  // Keep bounded recent terminal result texts; unresolved results are never
  // discarded solely for retention pressure. All assignment metadata remains.
  let terminal_roots=self.rows.iter().filter(|r|r.parent.is_none()&&terminal(&r.state)).map(|r|r.id.clone()).collect::<std::collections::BTreeSet<_>>();
- let mut finished=self.rows.iter().filter(|r|r.result.is_some()&&r.parent.as_ref().is_some_and(|p|terminal_roots.contains(p))).map(|r|(r.result.as_ref().unwrap().updated,r.id.clone())).collect::<Vec<_>>();finished.sort_unstable_by(|a,b|b.cmp(a));let remove=finished.into_iter().skip(128).map(|(_,id)|id).collect::<std::collections::BTreeSet<_>>();for r in &mut self.rows{if remove.contains(&r.id){r.result=None}}
+ let mut finished=self.rows.iter().filter(|r|r.result.is_some()&&r.parent.as_ref().is_some_and(|p|terminal_roots.contains(p))).map(|r|(r.result.as_ref().unwrap().updated,r.id.clone())).collect::<Vec<_>>();finished.sort_unstable_by(|a,b|b.cmp(a));let remove=finished.into_iter().skip(128).map(|(_,id)|id).collect::<std::collections::BTreeSet<_>>();for r in &mut self.rows{if remove.contains(&r.id){r.result=None}if r.prepared.as_ref().is_some_and(|p|p.stored>t||t.saturating_sub(p.stored)>PREPARED_TTL){r.prepared=None}}
  }
  fn add(&mut self,t:u64,origin:&str,k:&str,instr:&str,op:Option<&str>)->Option<String>{
   let instr=instruction(instr)?;if !matches!(origin,"native"|"remote")||!kind(k)||op.is_some_and(|o|!opaque(o)){return None}
@@ -66,23 +70,26 @@ impl Ledger{
   if self.rows.len()>=1024||self.rows.iter().filter(|r|r.parent.is_none()&&!terminal(&r.state)).count()>=64{return None}
   let y=year(t);if y>self.year{self.year=y;self.sequence=0}self.sequence=self.sequence.checked_add(1)?;
   let id=random_id()?;let reference=format!("{}-{:04}",self.year,self.sequence);
-  self.rows.push(Row{id:id.clone(),reference,parent:None,role:"sam".into(),origin:origin.into(),kind:k.into(),instruction:instr,operation:op.map(str::to_owned),state:"accepted".into(),evidence:"accepted".into(),created:t,updated:t,boot:boot()?.into(),gates:Vec::new(),research:None,retry_of:None,progress:None,result:None});Some(id)
+  self.rows.push(Row{id:id.clone(),reference,parent:None,role:"sam".into(),origin:origin.into(),kind:k.into(),instruction:instr,operation:op.map(str::to_owned),state:"accepted".into(),evidence:"accepted".into(),created:t,updated:t,boot:boot()?.into(),gates:Vec::new(),research:None,retry_of:None,progress:None,result:None,prepared:None});Some(id)
  }
  fn child(&mut self,t:u64,root:&str,r:&str,k:&str,instr:&str)->Option<String>{
   let instr=instruction(instr)?;if !role(r)||!kind(k)||self.rows.len()>=1024{return None}
   let p=self.rows.iter().find(|p|p.id==root&&p.parent.is_none()&&!terminal(&p.state))?;
   let n=self.rows.iter().filter(|c|c.parent.as_deref()==Some(root)).count()+1;if n>99{return None}
   let id=random_id()?;let reference=format!("{}.{n:02}",p.reference);let origin=p.origin.clone();let retry_of=if p.evidence=="research_retry"&&r=="onderzoek"&&k=="research"{self.rows.iter().rev().find(|c|c.parent.as_deref()==Some(root)&&c.role=="onderzoek"&&c.kind=="research").filter(|c|c.state=="failed"||(c.state=="awaiting_daan"&&c.evidence=="partial_result")).map(|c|c.id.clone())}else{None};
-  self.rows.push(Row{id:id.clone(),reference,parent:Some(root.into()),role:r.into(),origin,kind:k.into(),instruction:instr,operation:None,state:"accepted".into(),evidence:"accepted".into(),created:t,updated:t,boot:boot()?.into(),gates:Vec::new(),research:None,retry_of,progress:None,result:None});Some(id)
+  self.rows.push(Row{id:id.clone(),reference,parent:Some(root.into()),role:r.into(),origin,kind:k.into(),instruction:instr,operation:None,state:"accepted".into(),evidence:"accepted".into(),created:t,updated:t,boot:boot()?.into(),gates:Vec::new(),research:None,retry_of,progress:None,result:None,prepared:None});Some(id)
  }
  fn effective_children<'a>(&'a self,root:&str)->Vec<&'a Row>{self.rows.iter().filter(|r|r.parent.as_deref()==Some(root)&&!self.rows.iter().any(|next|next.parent.as_deref()==Some(root)&&next.retry_of.as_deref()==Some(r.id.as_str()))).collect()}
  fn retry_checked(&self,reference:&str)->Result<ResearchRetry,&'static str>{
   let root=self.rows.iter().find(|r|r.parent.is_none()&&r.reference==reference).ok_or("retry_root_missing")?;
   if root.kind!="research"{return Err("retry_not_research")}if root.state!="awaiting_daan"{return Err("retry_not_waiting")}if root.operation.is_some(){return Err("retry_operation_bound")}
-  let children=self.effective_children(&root.id);if children.len()!=1{return Err("retry_workpackage_count")}let child=children[0];if child.role!="onderzoek"||child.kind!="research"{return Err("retry_not_scout")}
-  // A read-only fresh search is safe even if the earlier partial answer was
-  // not durably captured. This never approves or saves that missing answer.
-  if !(child.state=="failed"||(child.state=="awaiting_daan"&&child.evidence=="partial_result")){return Err("retry_child_not_waiting")}
+  let children=self.effective_children(&root.id);
+  if children.is_empty(){if root.research.is_none(){return Err("retry_unstarted_intent_missing")}}else{
+   if children.len()!=1{return Err("retry_workpackage_count")}let child=children[0];if child.role!="onderzoek"||child.kind!="research"{return Err("retry_not_scout")}
+   // A read-only fresh search is safe even if the earlier partial answer was
+   // not durably captured. This never approves or saves that missing answer.
+   if !(child.state=="failed"||(child.state=="awaiting_daan"&&child.evidence=="partial_result")){return Err("retry_child_not_waiting")}
+  }
   let (mode,query,question,memo,memo_create)=if let Some(intent)=&root.research{(intent.mode.clone(),intent.query.clone(),intent.question.clone(),Some(intent.memo),intent.memo_create)}else{("web".into(),root.instruction.clone(),root.instruction.clone(),None,false)};
   if !crate::public_info::public_parameters(&mode,&query,&question){return Err("retry_public_intent_invalid")}Ok(ResearchRetry{root_id:root.id.clone(),mode,query,question,memo,memo_create})
  }
@@ -115,11 +122,11 @@ impl Ledger{
  // Revalidate the exact legacy pending root and original public query here;
  // this records authorization for a future new memo, never a document write.
  fn authorize_output_later(&mut self,t:u64,reference:&str,root_id:&str,memo:bool)->Option<Row>{
-  let retry=self.retry(reference)?;if retry.root_id!=root_id{return None}
+  let retry=if let Some(retry)=self.retry(reference){retry}else{let row=self.rows.iter().find(|r|r.id==root_id&&r.reference==reference&&r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&r.operation.is_none()&&r.state=="awaiting_daan")?;self.prepared_valid(t,row)?;let (mode,query,question,memo,memo_create)=if let Some(i)=&row.research{(i.mode.clone(),i.query.clone(),i.question.clone(),Some(i.memo),i.memo_create)}else{("web".into(),row.instruction.clone(),row.instruction.clone(),None,false)};if !crate::public_info::public_parameters(&mode,&query,&question){return None}ResearchRetry{root_id:root_id.into(),mode,query,question,memo,memo_create}};if retry.root_id!=root_id{return None}
   let row=self.rows.iter_mut().find(|r|r.id==root_id&&r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&r.operation.is_none()&&r.state=="awaiting_daan")?;
   // Only legacy/missing output proof. Existing verified fresh-create intent
   // is never silently replaced or downgraded by a second offer.
-  if row.research.as_ref().is_some_and(|r|r.memo_create){return None}
+  if row.research.as_ref().is_some_and(|r|r.memo_create){return memo.then(||row.clone())}
   row.research=Some(ResearchIntent{mode:retry.mode,query:retry.query,question:retry.question,memo,memo_create:memo});row.updated=t;Some(row.clone())
  }
  fn bind_partial_fresh(&mut self,t:u64,root:&str,operation:&str)->Option<Row>{
@@ -129,6 +136,30 @@ impl Ledger{
   let r=effective[0];if r.role!="onderzoek"||r.kind!="research"||r.state!="awaiting_daan"||!r.result.as_ref().is_some_and(|res|res.partial){return None}
   let child=r.id.clone();let result=self.change(t,&child,"confirmed","user_accepted")?;
   self.rows[idx].operation=Some(operation.into());self.rows[idx].updated=t;Some(result)
+ }
+ fn prepared_valid<'a>(&self,t:u64,root:&'a Row)->Option<&'a PreparedMemo>{
+  let prepared=root.prepared.as_ref()?;if prepared.stored>t||t-prepared.stored>PREPARED_TTL{return None}
+  let effective=self.effective_children(&root.id);if effective.len()!=1{return None}let child=effective[0];
+  if child.id!=prepared.child||child.role!="onderzoek"||child.kind!="research"||!child.result.as_ref().is_some_and(|r|r.partial==prepared.partial){return None}
+  if prepared.partial{if child.state!="awaiting_daan"||child.evidence!="partial_result"{return None}}else if child.state!="confirmed"{return None}
+  Some(prepared)
+ }
+ fn store_prepared(&mut self,t:u64,root:&str,child:&str,job:&crate::notes_voice::Job)->Option<()>{
+  let crate::notes_voice::Job::Create{title,subtitle,blocks,research_at,..}=job else{return None};if title.trim().is_empty()||title.chars().count()>120||subtitle.chars().count()>160||blocks.is_empty()||blocks.len()>60||research_at.is_none(){return None}
+  let json=serde_json::to_value(job).ok()?;if serde_json::to_vec(&json).ok()?.len()>PREPARED_MAX{return None}
+  let i=self.rows.iter().position(|r|r.id==root&&r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&r.operation.is_none()&&matches!(r.state.as_str(),"running"|"awaiting_daan"))?;
+  let effective=self.effective_children(root);if effective.len()!=1{return None}let c=effective[0];if c.id!=child||c.role!="onderzoek"||c.kind!="research"{return None}let res=c.result.as_ref()?;let partial=res.partial;
+  if partial{if c.state!="awaiting_daan"{return None}}else if c.state!="confirmed"{return None}
+  if let Some(old)=self.rows[i].prepared.as_ref(){if old.child==child&&old.job!=json{return None}}
+  self.rows[i].prepared=Some(PreparedMemo{child:child.into(),job:json,stored:t,partial});Some(())
+ }
+ fn take_prepared(&mut self,t:u64,reference:&str,root:&str,op:&str)->Option<(crate::notes_voice::Job,bool,Row,Option<Row>)>{
+  if !opaque(op)||self.rows.iter().any(|r|r.operation.as_deref()==Some(op)){return None}
+  let i=self.rows.iter().position(|r|r.id==root&&r.reference==reference&&r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&r.operation.is_none()&&r.state=="awaiting_daan"&&r.research.as_ref().is_some_and(|q|q.memo&&q.memo_create))?;
+  let prepared=self.prepared_valid(t,&self.rows[i])?.clone();let job:crate::notes_voice::Job=serde_json::from_value(prepared.job).ok()?;if !matches!(&job,crate::notes_voice::Job::Create{..}){return None}
+  let child=if prepared.partial{Some(self.change(t,&prepared.child,"confirmed","user_accepted")?)}else{None};
+  let row=self.change(t,root,"running","work_started")?;self.rows[i].operation=Some(op.into());self.rows[i].prepared=None;self.rows[i].updated=t;
+  Some((job,prepared.partial,row,child))
  }
  fn required_gates(&self,root:&str)->Vec<&'static str>{
   let children:Vec<_>=self.effective_children(root).into_iter().filter(|r|r.role!="sam").collect();let members:std::collections::BTreeSet<_>=children.iter().map(|r|r.role.as_str()).collect();
@@ -226,7 +257,7 @@ pub(crate) fn bind_partial_operation(owner:&str,root:&str,operation:&str)->bool{
 }
 pub(crate) fn lookup_operation(owner:&str,operation:&str)->Option<String>{if !opaque(operation){return None}read(owner)?.rows.into_iter().find(|r|r.operation.as_deref()==Some(operation)).map(|r|r.id)}
 fn research_meta(v:&Ledger,r:&Row)->Value{let child=if r.parent.is_none(){v.effective_children(&r.id).into_iter().rev().find(|c|c.role=="onderzoek"&&c.kind=="research")}else if r.role=="onderzoek"&&r.kind=="research"{Some(r)}else{None};let Some(c)=child else{return Value::Null};json!({"progress":c.progress,"result_available":c.result.is_some(),"result_partial":c.result.as_ref().map(|r|r.partial),"result_updated":c.result.as_ref().map(|r|r.updated)})}
-fn row_value(v:&Ledger,r:&Row)->Value{json!({"id":r.id,"reference":r.reference,"parent":r.parent,"role":r.role,"origin":r.origin,"kind":r.kind,"instruction":r.instruction,"status":r.state,"evidence":r.evidence,"created":r.created,"updated":r.updated,"research_status":research_meta(v,r),"can_cancel":v.cancel_safe(r),"gates":r.gates,"retry_of":r.retry_of,"historical_attempt":v.rows.iter().any(|c|c.retry_of.as_deref()==Some(r.id.as_str())),"required_gates":if r.parent.is_none(){v.required_gates(&r.id)}else{Vec::new()}})}
+fn row_value(v:&Ledger,r:&Row)->Value{json!({"id":r.id,"reference":r.reference,"parent":r.parent,"role":r.role,"origin":r.origin,"kind":r.kind,"instruction":r.instruction,"status":r.state,"evidence":r.evidence,"created":r.created,"updated":r.updated,"research_status":research_meta(v,r),"can_cancel":v.cancel_safe(r),"can_prepare_memo":r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&r.state=="awaiting_daan"&&r.operation.is_none()&&v.prepared_valid(now(),r).is_some(),"gates":r.gates,"retry_of":r.retry_of,"historical_attempt":v.rows.iter().any(|c|c.retry_of.as_deref()==Some(r.id.as_str())),"required_gates":if r.parent.is_none(){v.required_gates(&r.id)}else{Vec::new()}})}
 pub(crate) fn save_research(owner:&str,root:&str,mode:&str,query:&str,question:&str,memo:bool)->bool{
  if !crate::public_info::public_parameters(mode,query,question){return false}
  let Some(question)=instruction(question)else{return false};let intent=ResearchIntent{mode:mode.into(),query:query.into(),question,memo,memo_create:false};
@@ -267,6 +298,9 @@ pub(crate) fn research_progress(owner:&str,root:&str,child:&str,phase:&str,batch
 pub(crate) fn research_result(owner:&str,root:&str,child:&str,answer:&str,partial:bool)->bool{mutate(owner,|v|v.result(now(),root,child,answer,partial)).is_some()}
 pub(crate) fn read_research_result(owner:&str,reference:&str)->Option<ResearchResult>{let mut v=read(owner)?;v.recover(now());v.prune(now());let root=v.rows.iter().find(|r|r.reference==reference&&r.parent.is_none()&&r.kind=="research")?;let child=v.effective_children(&root.id).into_iter().rev().find(|r|r.role=="onderzoek"&&r.kind=="research")?;let result=child.result.as_ref()?;Some(ResearchResult{root_id:root.id.clone(),child_id:child.id.clone(),reference:root.reference.clone(),status:root.state.clone(),answer:result.answer.clone(),partial:result.partial,updated:result.updated})}
 fn live_row_value(owner:&str,v:&Ledger,r:&Row)->Value{let mut result=row_value(v,r);result["runtime_active"]=json!(runtime_active(owner,v,r));result}
+pub(crate) fn store_prepared(owner:&str,root:&str,child:&str,job:&crate::notes_voice::Job)->bool{mutate(owner,|v|v.store_prepared(now(),root,child,job)).is_some()}
+pub(crate) fn prepared_available(owner:&str,reference:&str,root:&str)->bool{read(owner).is_some_and(|v|v.rows.iter().find(|r|r.id==root&&r.reference==reference&&r.parent.is_none()&&r.origin=="native"&&r.operation.is_none()&&r.state=="awaiting_daan").is_some_and(|r|v.prepared_valid(now(),r).is_some()))}
+pub(crate) fn take_prepared_for_explicit_output(owner:&str,reference:&str,root:&str,operation:&str)->Option<(crate::notes_voice::Job,bool)>{let (job,partial,row,child)=mutate(owner,|v|v.take_prepared(now(),reference,root,operation))?;if let Some(c)=child{audit(owner,&c)}audit(owner,&row);Some((job,partial))}
 pub(crate) fn snapshot(owner:&str)->Value{snapshot_reference(owner,None)}
 pub(crate) fn snapshot_reference(owner:&str,reference:Option<&str>)->Value{let mut v=match read_with_status(owner,false){Ok(v)=>v,Err(reason)=>return json!({"available":false,"reason":reason})};v.recover(now());v.prune(now());if let Some(reference)=reference{if reference.len()>24||!reference.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'-'|b'.')){return json!({"available":true,"assignments":[],"found":false})}let Some(r)=v.rows.iter().find(|r|r.reference==reference)else{return json!({"available":true,"assignments":[],"found":false})};let root=r.parent.as_ref().unwrap_or(&r.id);return json!({"available":true,"found":true,"assignments":v.rows.iter().filter(|r|&r.id==root||r.parent.as_ref()==Some(root)).map(|r|live_row_value(owner,&v,r)).collect::<Vec<_>>()})}json!({"available":true,"assignments":v.rows.iter().rev().take(200).map(|r|live_row_value(owner,&v,r)).collect::<Vec<_>>()})}
 
@@ -302,5 +336,9 @@ pub(crate) fn snapshot_reference(owner:&str,reference:Option<&str>)->Value{let m
 #[test]fn safe_retry_missing_partial_receipt_does_not_accept_missing_result(){let t=1798675200;let mut v=Ledger::default();let a=v.add(t,"native","research","Openbare feiten over de maan",None).unwrap();v.change(t,&a,"running","work_started").unwrap();let c=v.child(t,&a,"onderzoek","research","Maan").unwrap();v.change(t,&c,"running","work_started").unwrap();v.change(t,&c,"awaiting_daan","partial_result").unwrap();v.change(t,&a,"awaiting_daan","partial_result").unwrap();let reference=v.rows[0].reference.clone();assert!(v.rows[1].result.is_none());assert!(v.retry_checked(&reference).is_ok());assert!(v.authorize_output_later(t,&reference,&a,true).is_some());assert!(v.bind_partial_fresh(t,&a,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").is_none());v.change(t,&a,"running","work_started").unwrap();v.rows[0].evidence="research_retry".into();let c2=v.child(t,&a,"onderzoek","research","Maan").unwrap();assert_eq!(v.rows.last().unwrap().retry_of.as_deref(),Some(c.as_str()));assert_eq!(v.rows[1].state,"awaiting_daan");assert!(v.change(t,&a,"confirmed","feedback_delivered").is_none());assert_ne!(c,c2);}
 
 #[test]fn visual_attention_refs_distinguish_new_pending_root(){let t=1798675200;let mut v=Ledger::default();let a=v.add(t,"native","research","Fictieve vraag",None).unwrap();v.change(t,&a,"awaiting_daan","partial_result").unwrap();let first=awaiting_refs(&v);assert_eq!(first.len(),1);let b=v.add(t,"native","research","Andere fictieve vraag",None).unwrap();v.change(t,&b,"awaiting_daan","partial_result").unwrap();let both=awaiting_refs(&v);assert_eq!(both.len(),2);assert!(both.starts_with(&first));v.change(t,&a,"cancelled","user_cancelled").unwrap();assert_eq!(awaiting_refs(&v),vec![both[1].clone()]);}
+
+#[test]fn zero_child_retry_requires_stored_typed_public_intent(){let t=1798675200;let mut v=Ledger::default();let a=v.add(t,"native","research","Openbare feiten over de maan",None).unwrap();v.change(t,&a,"running","work_started").unwrap();v.change(t,&a,"awaiting_daan","partial_result").unwrap();let reference=v.rows[0].reference.clone();assert_eq!(v.retry_checked(&reference).err(),Some("retry_unstarted_intent_missing"));v.rows[0].research=Some(ResearchIntent{mode:"web".into(),query:"Openbare feiten over de maan".into(),question:"Openbare feiten over de maan".into(),memo:false,memo_create:false});assert!(v.retry_checked(&reference).is_ok());v.rows[0].operation=Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into());assert_eq!(v.retry_checked(&reference).err(),Some("retry_operation_bound"));}
+
+#[test]fn prepared_memo_consumed_only_after_explicit_output_proof(){let t=1798675200;let mut v=Ledger::default();let a=v.add(t,"native","research","Openbare feiten over de maan",None).unwrap();v.change(t,&a,"running","work_started").unwrap();let c=v.child(t,&a,"onderzoek","research","Maan").unwrap();v.change(t,&c,"running","work_started").unwrap();v.result(t,&a,&c,"Fictieve bevestigde deelbevinding",true).unwrap();v.change(t,&c,"awaiting_daan","partial_result").unwrap();let job=crate::notes_voice::Job::Create{title:"Fictieve memo".into(),label:"Fictief".into(),subtitle:"Voorlopige bevindingen".into(),blocks:vec![json!({"kind":"paragraph","text":"Fictief eigen woord"})],research_at:Some(t*1000),media_context:None};assert!(v.store_prepared(t,&a,&c,&job).is_some());v.change(t,&a,"awaiting_daan","partial_result").unwrap();let reference=v.rows[0].reference.clone();let operation="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";assert!(v.take_prepared(t,&reference,&a,operation).is_none());assert!(v.authorize_output_later(t,&reference,&a,true).is_some());assert!(v.take_prepared(t+PREPARED_TTL+1,&reference,&a,operation).is_none());let (_,partial,_,_)=v.take_prepared(t,&reference,&a,operation).unwrap();assert!(partial);assert_eq!(v.rows[0].state,"running");assert_eq!(v.rows[0].operation.as_deref(),Some(operation));assert!(v.rows[0].prepared.is_none());assert!(v.take_prepared(t,&reference,&a,operation).is_none());}
 
 }

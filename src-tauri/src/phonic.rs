@@ -1196,6 +1196,17 @@ pub(crate) fn assignment_feedback(a:AssignmentFeedback)->Response{
     Json(json!({"ok":true,"confirmed":confirmed})).into_response()
 }
 fn assignment_status_projection(owner:&str)->Value{assignment_status_from_snapshot(crate::assignment_register::snapshot(owner))}
+fn retry_blocker_message(reason:&str,short:&str)->String{
+    match reason{
+        "retry_unstarted_intent_missing"=>format!("Opdracht {short} heeft nog geen gestart onderzoek en de oorspronkelijke openbare zoekterm is niet betrouwbaar bewaard. Noem alleen het onderwerp opnieuw."),
+        "retry_workpackage_count"=>format!("Opdracht {short} heeft geen eenduidige onderzoeksdeelopdracht. Ik wil geen eerdere actie dubbel uitvoeren; zij blijft open."),
+        "retry_public_intent_invalid"=>format!("De oorspronkelijke openbare zoekterm van opdracht {short} kan ik niet betrouwbaar bepalen. Noem het onderwerp opnieuw."),
+        "retry_operation_bound"=>format!("Voor opdracht {short} bestaat al een bewerking. Ik voer niets dubbel uit; controleer het bestaande product."),
+        "retry_not_waiting"=>format!("Opdracht {short} wacht niet meer op een herstart. Ik voer niets dubbel uit."),
+        "retry_child_not_waiting"=>format!("Het laatste deelresultaat van opdracht {short} staat niet open voor herstart. Ik verander niets."),
+        _=>format!("Ik kan opdracht {short} nu niet hervatten. Zij blijft open; er is niets gewijzigd.")
+    }
+}
 fn assignment_status_from_snapshot(raw:Value)->Value{
     if raw["available"]!=true{return json!({"beschikbaar":false,"reden":"Het lokale opdrachtenregister is niet beschikbaar. Ik kan geen actieve opdracht bevestigen."})}
     let Some(rows)=raw["assignments"].as_array()else{return json!({"beschikbaar":false})};
@@ -1205,6 +1216,7 @@ fn assignment_status_from_snapshot(raw:Value)->Value{
         let children:Vec<Value>=rows.iter().filter(|c|&c["parent"]==id&&c["historical_attempt"]!=true).take(8).map(|c|json!({"rol":c["role"],"taak":c["kind"],"status":c["status"],"actief":c["runtime_active"]==true&&c["status"]=="running","bewijs":c["evidence"]})).collect();
         let active=status=="running"&&r["runtime_active"]==true&&children.iter().any(|c|c["actief"]==true);
         let next=match status{
+          "awaiting_daan" if children.is_empty()=>"De opdracht is aangenomen, maar er is nog geen onderzoeksdeelopdracht gestart. Ik wacht op jouw keuze.",
           "awaiting_daan"=>"Het onderzoek staat stil; ik wacht op jouw keuze over deze opdracht.",
           "awaiting_confirmation"=>"Wacht op jouw expliciete bevestiging; nog geen actieve uitvoering.",
           "running" if active=>"Een specialist werkt daadwerkelijk aan deze opdracht.",
@@ -1222,6 +1234,18 @@ fn assignment_status_from_snapshot(raw:Value)->Value{
     json!({"beschikbaar":true,"actieve_opdrachten":active,"status_antwoord":antwoord,"opdrachten":items})
 }
 
+pub(crate) fn prepare_product_ui(owner:&str,reference:&str)->Value{
+    let fail=||json!({"beschikbaar":false,"status":"niet_voorbereid","reden":"Er is geen actuele voorbereide memo beschikbaar of de lokale notitiekoppeling is niet gereed. Er is niets opgeslagen."});
+    if !crate::verified_work_owner(owner)||crate::screen_lock::locked()||!notes_background_ok(owner)||!crate::notes_voice::ready(owner){return fail()}
+    let raw=crate::assignment_register::snapshot_reference(owner,Some(reference));let Some(row)=raw["assignments"].as_array().and_then(|rows|rows.iter().find(|r|r["reference"]==reference&&r["parent"].is_null()&&r["kind"]=="research"&&r["origin"]=="native"&&r["status"]=="awaiting_daan"))else{return fail()};
+    let Some(root)=row["id"].as_str()else{return fail()};
+    if !crate::assignment_register::prepared_available(owner,reference,root)||!crate::assignment_register::authorize_research_output_later(owner,reference,root,true){return fail()}
+    let id=RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1;
+    match crate::notes_voice::claim_retained_memo(owner,id,reference,root,false){
+        crate::notes_voice::RetainedMemoClaim::Ready{token,partial}=>{clear_product_offer(owner,root);assignment_audit(owner,"prepared_product_ui_claimed");json!({"beschikbaar":true,"status":"voorbereid","noteToken":token,"assignmentId":root,"partial":partial})},
+        _=>fail()
+    }
+}
 pub(crate) fn assignment_status(owner:&str)->Value{
     if !crate::verified_work_owner(owner)||crate::screen_lock::locked(){return json!({"beschikbaar":false,"reden":"Geen geautoriseerde toegang tot het opdrachtenregister."})}
     let result=assignment_status_projection(owner);crate::office::log_event(owner,"sam","assignment_status_read","Opdrachtstatus gelezen",if result["beschikbaar"]==true{"Actuele registerstatus gecontroleerd."}else{"Actuele registerstatus niet beschikbaar."},false);let same_call=actief()&&MEMORY_SESSION.lock().ok().is_some_and(|s|s.as_ref().is_some_and(|s|s.account==owner&&s.rule_done&&!s.input_discarded));
@@ -1491,7 +1515,27 @@ fn work_live_close_detail(cause:&str,metrics:&Value)->(String,String){
                 if !crate::assignment_register::authorize_research_output_later(&owner,&canonical,&root,choice==ProductChoice::Memo){
                     assignment_audit(&owner,"product_choice_not_retriable");reply("Ik kan voor deze opdracht geen nieuwe bewerking veilig bevestigen. Er is niets opnieuw opgeslagen.");return
                 }
-                clear_product_offer(&owner,&root);remember_assignment_action(&owner,&[canonical.clone()]);selected_product=Some(choice);action="opnieuw";assignment_audit(&owner,"product_choice_accepted");AssignmentDecision::Refs(vec![canonical])
+                clear_product_offer(&owner,&root);remember_assignment_action(&owner,&[canonical.clone()]);selected_product=Some(choice);action="opnieuw";assignment_audit(&owner,"product_choice_accepted");
+                if choice==ProductChoice::Spoken&&crate::assignment_register::prepared_available(&owner,&canonical,&root){
+                    if let Some(result)=crate::assignment_register::read_research_result(&owner,&canonical){
+                        let confirm=!result.partial&&crate::assignment_register::transition(&owner,&root,"running","work_started");
+                        let mut answer=result.answer.chars().take(900).collect::<String>();if result.partial{answer.push_str(" Dit is een gedeeltelijk resultaat; de opdracht blijft open.");}
+                        assignment_audit(&owner,"prepared_spoken_result_used");reply("Ik lees de bestaande bevindingen kort voor. Ik hoef niet opnieuw te zoeken.");
+                        emit_research_with_map(&owner,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,"web","Openbaar opdrachtresultaat",&answer,json!([]),Value::Null,false,None,result.partial,false,confirm.then_some(root.as_str()));return
+                    }
+                }
+                if choice==ProductChoice::Memo{
+                    let id=RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1;
+                    match crate::notes_voice::claim_retained_memo(&owner,id,&canonical,&root,true){
+                        crate::notes_voice::RetainedMemoClaim::Ready{token,partial}=>{
+                            assignment_audit(&owner,"prepared_product_claimed");reply("Ik maak je memo met briefje van de al bevestigde bevindingen. Ik hoef niet opnieuw te zoeken.");
+                            emit_research_with_map(&owner,id,"web","Bevestigd onderzoeksproduct","Onderzoek voor je memo verwerkt.",json!([]),Value::Null,true,Some(token),partial,false,Some(&root));return
+                        },
+                        crate::notes_voice::RetainedMemoClaim::Blocked=>{assignment_audit(&owner,"prepared_product_blocked");reply("De bestaande bevindingen zijn beschikbaar, maar ik kan de memo nu niet veilig voorbereiden. Ik zoek niet opnieuw; controleer de notitiekoppeling.");return},
+                        crate::notes_voice::RetainedMemoClaim::Missing=>{assignment_audit(&owner,"prepared_product_missing");}
+                    }
+                }
+                AssignmentDecision::Refs(vec![canonical])
             }else if matches!(action,"memo"|"mondeling"){
                 assignment_audit(&owner,"product_choice_utterance_missing");reply("Zeg expliciet of je een memo met briefje of een mondeling antwoord wilt.");return
             }else{decision_references(&owner,spoken,action,reference)};
@@ -1519,7 +1563,7 @@ fn work_live_close_detail(cause:&str,metrics:&Value)->(String,String){
                         let snapshot=crate::assignment_register::snapshot(&owner);
                         let can_close=snapshot["assignments"].as_array().is_some_and(|rows|rows.iter().any(|r|r["reference"]==refs[0]&&r["parent"].is_null()&&r["status"]=="awaiting_daan"&&r["can_cancel"]==true));
                         if !can_close{assignment_audit(&owner,"choice_not_cancellable");reply("Ik kan deze opdracht niet veilig afsluiten. Er is niets gewijzigd.");return}
-                        if crate::assignment_register::research_retry(&owner,&refs[0]).is_none(){let reason=crate::assignment_register::research_retry_reason(&owner,&refs[0]);assignment_audit(&owner,reason);reply(&format!("Ik kan opdracht {} op dit moment niet veilig hervatten. Ik laat haar open; er is niets gewijzigd.",spoken_reference(&owner,&refs[0])));return}
+                        if crate::assignment_register::research_retry(&owner,&refs[0]).is_none(){let reason=crate::assignment_register::research_retry_reason(&owner,&refs[0]);assignment_audit(&owner,reason);reply(&retry_blocker_message(reason,&spoken_reference(&owner,&refs[0])));return}
                     }
                     if choose&&refs.len()!=1{reply("Noem welke afzonderlijke opdracht je wilt hervatten.");return}
                     let refs=refs;
@@ -1540,7 +1584,7 @@ fn work_live_close_detail(cause:&str,metrics:&Value)->(String,String){
             if action=="resultaat"{
                 let Some(result)=crate::assignment_register::read_research_result(&owner,reference)else{reply("Het resultaat is nog niet beschikbaar. Vraag de status van deze opdracht als je wilt weten hoe ver Scout is.");return};
                 if result.status=="awaiting_daan"&&!explicitly_read_research(spoken){
-                    assignment_audit(&owner,"result_decision_only");if !is_remote&&crate::assignment_register::research_retry(&owner,reference).is_some(){prepare_product_offer(&owner,&result.root_id,reference,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,true);}reply(&format!("Opdracht {}: {}",spoken_reference(&owner,reference),if result.partial{"Het onderzoek is nog niet voldoende bevestigd. Wil je dat ik verder zoek voor een memo met briefje, of de opdracht afsluit?"}else{"Het onderzoeksresultaat staat klaar. Wil je een memo met briefje, of wil je het resultaat horen?"}));return
+                    assignment_audit(&owner,"result_decision_only");if !is_remote&&(crate::assignment_register::research_retry(&owner,reference).is_some()||crate::assignment_register::prepared_available(&owner,reference,&result.root_id)){prepare_product_offer(&owner,&result.root_id,reference,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,true);}reply(&format!("Opdracht {}: {}",spoken_reference(&owner,reference),if result.partial{"Het onderzoek is nog niet voldoende bevestigd. Wil je dat ik verder zoek voor een memo met briefje, of de opdracht afsluit?"}else{"Het onderzoeksresultaat staat klaar. Wil je een memo met briefje, of wil je het resultaat horen?"}));return
                 }
                 let confirm=!result.partial&&result.status=="running";
                 let mut answer=result.answer;if result.partial{answer.push_str(" Dit is een gedeeltelijk resultaat. De opdracht staat open.");}else if result.status=="awaiting_daan"{answer.push_str(" Voor de resterende opdracht wacht ik nog op jouw keuze.");}
@@ -1552,7 +1596,26 @@ fn work_live_close_detail(cause:&str,metrics:&Value)->(String,String){
                     emit_research_with_map(&owner,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,"web","Openbaar opdrachtresultaat",&answer,json!([]),Value::Null,false,None,result.partial,false,if confirm{Some(result.root_id.as_str())}else{None});
                 }return
             }
-            let Some(retry)=crate::assignment_register::research_retry(&owner,reference)else{assignment_audit(&owner,crate::assignment_register::research_retry_reason(&owner,reference));reply("Ik kan deze opdracht momenteel niet veilig hervatten. Ik laat haar open; er is niets gewijzigd.");return};
+            // A generic "try again" does not throw away already prepared
+            // verified findings. If the owner explicitly requests a fresh
+            // source search, honor that; otherwise continue the actual product.
+            let words=assignment_tokens(spoken);let fresh_search=words.iter().any(|w|matches!(w.as_str(),"zoek"|"zoeken"|"bronnen"|"uitbreiden"|"breder"))&&words.iter().any(|w|matches!(w.as_str(),"verder"|"andere"|"nieuwe"|"meer"|"opnieuw"|"breder"));
+            if !is_remote&&selected_product.is_none()&&!fresh_search{
+                let raw=crate::assignment_register::snapshot_reference(&owner,Some(reference));
+                if let Some(root)=raw["assignments"].as_array().and_then(|rows|rows.iter().find(|r|r["reference"]==reference&&r["parent"].is_null())).and_then(|r|r["id"].as_str()).filter(|r|crate::assignment_register::prepared_available(&owner,reference,r)){
+                    let id=RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1;
+                    if crate::assignment_register::fresh_memo_output(&owner,root){
+                        match crate::notes_voice::claim_retained_memo(&owner,id,reference,root,true){
+                            crate::notes_voice::RetainedMemoClaim::Ready{token,partial}=>{remember_assignment_action(&owner,&references);assignment_audit(&owner,"prepared_product_claimed");reply("Ik maak je memo met briefje van de al bevestigde bevindingen. Ik zoek niet opnieuw.");emit_research_with_map(&owner,id,"web","Bevestigd onderzoeksproduct","Onderzoek voor je memo verwerkt.",json!([]),Value::Null,true,Some(token),partial,false,Some(root));return},
+                            _=>{assignment_audit(&owner,"prepared_product_blocked");reply("De gecontroleerde bevindingen zijn beschikbaar, maar de notitiekoppeling is niet gereed. Ik zoek niet opnieuw.");return}
+                        }
+                    }else{
+                        prepare_product_offer(&owner,root,reference,id,true);
+                        reply(&format!("Voor opdracht {} staan gecontroleerde deelbevindingen klaar. Wil je daarvan een memo met briefje, of wil je het resultaat horen?",spoken_reference(&owner,reference)));return
+                    }
+                }
+            }
+            let Some(retry)=crate::assignment_register::research_retry(&owner,reference)else{let reason=crate::assignment_register::research_retry_reason(&owner,reference);assignment_audit(&owner,reason);reply(&retry_blocker_message(reason,&spoken_reference(&owner,reference)));return};
             if !crate::public_info::public_parameters(&retry.mode,&retry.query,&retry.question){assignment_audit(&owner,"retry_context_invalid");reply("De oorspronkelijke openbare zoekterm kon ik niet meer betrouwbaar vaststellen.");return}
             let read_aloud=explicitly_read_research(spoken)||selected_product==Some(ProductChoice::Spoken);let retry_reference=reference.to_owned();let retry_spoken=spoken_reference(&owner,reference);
             if is_remote{
@@ -2036,6 +2099,11 @@ fn work_live_close_detail(cause:&str,metrics:&Value)->(String,String){
         let mut cfg=configuration(&m.start);configure_melding(&mut cfg,&m);
         assert_eq!(cfg["welcome_message"],expected);assert_eq!(m.feiten,input);
         assert!(cfg["system_prompt"].as_str().unwrap().contains("fie-le"));
+    }
+    #[test] fn retry_blocker_zero_workpackage_is_actionable(){
+        let msg=retry_blocker_message("retry_unstarted_intent_missing","4");assert!(msg.contains("Opdracht 4")&&msg.contains("onderwerp")&&msg.contains("nog geen gestart"));
+        let status=assignment_status_from_snapshot(json!({"available":true,"assignments":[{"id":"r","reference":"2026-0004","parent":null,"kind":"research","status":"awaiting_daan"}]}));
+        assert!(status["opdrachten"][0]["volgende_stap"].as_str().unwrap().contains("nog geen onderzoeksdeelopdracht gestart"));
     }
     #[test] fn exact_product_choice_continuation(){
         assert_eq!(product_choice_intent("Memo met briefje"),Some(ProductChoice::Memo));

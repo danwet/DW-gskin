@@ -403,7 +403,13 @@ pub(crate) async fn answer_capture_registered(account:&str,mode:&str,query:&str,
         let saved=reg.root.is_none_or(|root|crate::assignment_register::research_result(account,root,&id,&answer.0.chars().take(1800).collect::<String>(),!complete));
         let (state,evidence)=if complete&&saved{("confirmed","result_ready")}else if capture.as_ref().is_some_and(|d|d["beschikbaar"]==true){("awaiting_daan","partial_result")}else{("failed","work_failed")};
         if !saved{if let Some(data)=capture.as_mut(){data["review_status"]=json!("gedeeltelijk");}}
-        crate::assignment_register::transition(account,&id,state,evidence);reg.child=None;
+        let transitioned=crate::assignment_register::transition(account,&id,state,evidence);
+        if saved&&transitioned&&matches!(state,"confirmed"|"awaiting_daan"){if let (Some(root),Some(data))=(reg.root,capture.as_ref()){
+            if crate::notes_voice::retain_prepared_research(account,root,&id,query,data,&answer.0){
+                crate::assignment_register::log_event(account,&id,"prepared_product_retained","Gecontroleerde memo-inhoud bewaard","Alleen de bevestigde, al voorbereide openbare documentstructuur is tijdelijk lokaal beschikbaar.",false);
+            }
+        }}
+        reg.child=None;
     }
     answer
 }

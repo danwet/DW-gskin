@@ -226,6 +226,33 @@ fn research_job(query:&str,data:&Value,answer:&str)->Option<Job>{
     blocks.push(json!({"kind":"divider","text":""}));blocks.push(json!({"kind":"heading","text":"Bronnen"}));blocks.extend(links);
     Some(Job::Create{title:title.clone(),label:label(&title,&title),subtitle:if recipe{"Recept • ingrediënten en bereiding".into()}else{"Onderzoeksnotitie".into()},blocks,media_context:public_media_context(query,data,items),research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)})
 }
+/// Retain only an already composed and verified Scout document structure,
+/// never page extracts or the user's transient speech. The ledger verifies the
+/// actual owner/root/effective child, result receipt and bounded lifetime.
+pub(crate) fn retain_prepared_research(owner:&str,root:&str,child:&str,query:&str,data:&Value,answer:&str)->bool{
+    if !crate::verified_work_owner(owner)||crate::screen_lock::locked()||data["bron_type"]!="scout"||data["beschikbaar"]!=true||!matches!(data["review_status"].as_str(),Some("beoordeeld"|"gedeeltelijk")){return false}
+    let Some(job)=research_job(query,data,answer)else{return false};
+    let Job::Create{blocks,..}=&job else{return false};
+    if blocks.is_empty()||blocks.len()>80||!blocks.iter().all(|b|block_ok(b,false)){return false}
+    crate::assignment_register::store_prepared(owner,root,child,&job)
+}
+pub(crate) enum RetainedMemoClaim{Ready{token:String,partial:bool},Missing,Blocked}
+/// The exact product choice is already durably authorized by the owner.
+/// Reserve the existing local note-claim slot BEFORE consuming encrypted
+/// prepared blocks and binding the one future operation. No dispatch here.
+pub(crate) fn claim_retained_memo(owner:&str,id:u64,reference:&str,root:&str,voice:bool)->RetainedMemoClaim{
+    if !crate::assignment_register::prepared_available(owner,reference,root){return RetainedMemoClaim::Missing}
+    if !ready(owner)||!crate::phonic::notes_background_ok(owner)||crate::screen_lock::locked()||voice&&!crate::phonic::notes_session_ok(owner){return RetainedMemoClaim::Blocked}
+    let epoch=crate::screen_lock::epoch();let Ok(mut slot)=BACKGROUND.lock()else{return RetainedMemoClaim::Blocked};
+    if slot.as_ref().is_some_and(|b|b.at.elapsed()<b.max_age){return RetainedMemoClaim::Blocked}
+    let mut bytes=[0u8;16];if getrandom::fill(&mut bytes).is_err(){return RetainedMemoClaim::Blocked}
+    let token=bytes.iter().map(|b|format!("{b:02x}")).collect::<String>();
+    if !crate::screen_lock::permitted(true,epoch){return RetainedMemoClaim::Blocked}
+    let Some((job,partial))=crate::assignment_register::take_prepared_for_explicit_output(owner,reference,root,&token)else{return RetainedMemoClaim::Blocked};
+    if !matches!(&job,Job::Create{..}){return RetainedMemoClaim::Blocked}
+    *slot=Some(Background{owner:owner.into(),id,epoch,at:Instant::now(),max_age:Duration::from_secs(180),query:String::new(),allow_partial:partial,replace:None,claim:Some((token.clone(),job))});
+    RetainedMemoClaim::Ready{token,partial}
+}
 pub(crate) fn finish_background(owner:&str,id:u64,data:Option<&Value>,answer:&str,root_id:Option<&str>)->Option<(String,bool)>{
     if !crate::phonic::notes_background_ok(owner){note_background_problem(owner,"notes_owner_gate");return None}
     let mut slot=BACKGROUND.lock().ok()?;
