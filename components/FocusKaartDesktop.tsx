@@ -167,11 +167,17 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     const geldig=()=>versie===webLocatieVersie.current&&zichtbaar.current&&!webPrivacy.current&&document.visibilityState==='visible'&&!!module.current;
     const geenLocatie=(melding:string)=>{if(!geldig())return;locatie.current=null;setGps(false);setWebLocatieMelding(melding);terug();};
     if(!('geolocation' in navigator)){geenLocatie('Locatie is niet beschikbaar in deze browser.');return;}
-    let toestemming:PermissionState|undefined;
-    try{toestemming=(await navigator.permissions?.query({name:'geolocation'}))?.state;}catch{/* Older browsers use their native prompt. */}
-    if(!geldig())return;
-    if(toestemming==='denied'){webLocatieToegestaan.current=false;geenLocatie('Geen locatietoegang. De wereldkaart blijft beschikbaar.');return;}
-    if(!handmatig&&toestemming!=='granted'&&webLocatieGevraagd.current&&!webLocatieToegestaan.current){geenLocatie('Geen locatietoegang. De wereldkaart blijft beschikbaar.');return;}
+    // First visit and explicit location click go straight to the standard API.
+    // Do not await Permissions.query before a user gesture: some WebKit hosts
+    // report a preliminary denial or lose the gesture. The browser remains the
+    // authority: if already blocked, getCurrentPosition returns an error.
+    if(!handmatig&&webLocatieGevraagd.current){
+      let toestemming:PermissionState|undefined;
+      try{toestemming=(await navigator.permissions?.query({name:'geolocation'}))?.state;}catch{/* No reliable Permissions API. */}
+      if(!geldig())return;
+      if(toestemming==='denied'){webLocatieToegestaan.current=false;geenLocatie('Geen locatietoegang. Sta locatie toe in de site-instellingen van je browser.');return;}
+      if(toestemming!=='granted'&&!webLocatieToegestaan.current){geenLocatie('Geen locatietoegang. Gebruik Mijn omgeving om opnieuw te proberen.');return;}
+    }
     webLocatieGevraagd.current=true;setWebLocatieMelding('Locatie ophalen…');
     navigator.geolocation.getCurrentPosition(position=>{
       if(!geldig()||!module.current)return;
@@ -179,7 +185,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
       if(!module.current.geldigPunt(p)){geenLocatie('Locatie is niet beschikbaar.');return;}
       webLocatieToegestaan.current=true;locatie.current=p;setGps(true);setWebLocatieMelding('');
       const doel=module.current.rustDoel(p);vlieg(actiefRef.current?{...doel,hoogte:36000}:doel);
-    },error=>{if(geldig()){if(error.code===1)webLocatieToegestaan.current=false;geenLocatie(error.code===1?'Geen locatietoegang. De wereldkaart blijft beschikbaar.':'Locatie niet beschikbaar. De wereldkaart blijft beschikbaar.');}},
+    },error=>{if(geldig()){if(error.code===1)webLocatieToegestaan.current=false;geenLocatie(error.code===1?'Geen locatietoegang. Sta locatie toe in de site-instellingen van je browser.':'Locatie niet beschikbaar. De wereldkaart blijft beschikbaar.');}},
     {enableHighAccuracy:false,timeout:6000,maximumAge:0});
   };
   useEffect(()=>{
