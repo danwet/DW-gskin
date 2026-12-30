@@ -124,28 +124,76 @@ def recipe_subject(query):
     # search engine, and do not strip a real ingredient before the clause.
     end=next((i for i,w in enumerate(tokens) if w in {"notitie","notities","document","docs","briefje","briefjes","opslaan","bewaren","ophangen"} or w=="post" and i+1<len(tokens) and tokens[i+1]=="it"),len(tokens))
     return " ".join(w for w in tokens[:end] if w not in RECIPE_CHAT_FILLERS)[:110].strip()
+# Resolve the dish separately from variant qualifiers. A vegetarian result
+# must never satisfy an explicit meat request, and vice versa.
+MEAT_TERMS={"vlees","gehakt","rundergehakt","rundvlees","varkensvlees","pancetta","spek","bacon","beef","pork","meat","kip","chicken","bolognese"}
+VEG_TERMS={"vegetarisch","vegetarische","vegetarian","vleesvrij","vleesvrije"}
+VEGAN_TERMS={"vegan","veganistisch","veganistische","plantaardig","plantaardige"}
+VARIANT_FILLERS=MEAT_TERMS|VEG_TERMS|VEGAN_TERMS|{"gewone","normale","klassieke","traditionele","met","zonder","niet"}
+def recipe_variant(query):
+    q=words(query)
+    if any(w in VEGAN_TERMS for w in q):return "vegan"
+    if "zonder" in q and any(w in MEAT_TERMS for w in q):return "vegetarisch"
+    if "niet" in q and any(w in VEG_TERMS for w in q):return "vlees"
+    if any(w in MEAT_TERMS for w in q):return "vlees"
+    if any(w in VEG_TERMS for w in q):return "vegetarisch"
+    return ""
+def recipe_variant_matches(requested,title,ingredients):
+    tokens=set(words(" ".join(ingredients)));n=set(words(title))
+    meat=any(w in MEAT_TERMS-{"bolognese"} or w.endswith("gehakt") for w in tokens)
+    if n & (VEG_TERMS|VEGAN_TERMS):meat=False
+    actual="vlees" if meat else "vegan" if n&VEGAN_TERMS else "vegetarisch" if n&VEG_TERMS else ""
+    return actual if not requested or actual==requested or requested=="vegetarisch" and actual=="vegan" else None
+def recipe_page(host,pageid,deadline):
+    # TextExtracts multi-page results can omit or truncate non-lead sections.
+    # An individual bounded full extraction returns the real complete recipe.
+    data=wiki(host,{"action":"query","prop":"extracts","pageids":str(pageid),"explaintext":"1"},deadline)
+    page=data.get("query",{}).get("pages",{}).get(str(pageid),{})
+    raw=page.get("extract","")
+    return page if 0<len(raw)<=18000 and not raw.rstrip().endswith(("…","...")) else {}
 def recipe_source(query,deadline):
     subject=recipe_subject(query)
     if not subject:return None
+    requested=recipe_variant(subject)
+    base=" ".join(w for w in words(subject) if w not in VARIANT_FILLERS).strip() if requested else subject
+    if not base:return None
     for host in ("nl.wikibooks.org","en.wikibooks.org"):
         if deadline-time.monotonic()<1:break
         try:
-            candidates=wiki_candidates(host,subject,deadline,True);pages=wiki_extracts(host,candidates,deadline)
+            candidates=wiki_candidates(host,base,deadline,True)
             complete=[]
-            for p in pages:
+            # Explicitly named variant titles come first. Do not fetch a batch
+            # of truncated multi-page extracts or accept an incompatible dish.
+            candidates.sort(key=lambda c:(0 if requested=="vlees" and set(words(c["title"]))&MEAT_TERMS or requested in ("vegetarisch","vegan") and set(words(c["title"]))&(VEG_TERMS|VEGAN_TERMS) else 1))
+            for c in candidates:
+                if deadline-time.monotonic()<.5:break
+                p=recipe_page(host,c["pageid"],deadline)
                 raw=p.get("extract","");parts=recipe_parts(raw)
-                if parts:complete.append((parts[2],p,parts))
+                if not parts:continue
+                variant=recipe_variant_matches(requested,p["title"],parts[0])
+                if variant is None:continue
+                complete.append((parts[2],p,parts,variant))
+                if requested:break
             if not complete:continue
-            # Prefer a complete explicit preparation section over an unfinished
-            # generic recipe page. Equal scores retain the search ranking.
-            _,page,(ingredients,steps,_)=max(complete,key=lambda x:x[0]);title=page["title"].split("/",1)[-1].split(":",1)[-1]
+            # Prefer a complete explicit preparation section for generic
+            # recipes; for a requested variant preserve the source match.
+            _,page,(ingredients,steps,_),variant=max(complete,key=lambda x:x[0]);title=page["title"].split("/",1)[-1].split(":",1)[-1]
             link="https://"+host+"/wiki/"+urllib.parse.quote(page["title"].replace(" ","_"),safe="/:")
             combined="Ingrediënten: "+"; ".join(ingredients)+". Bereiding: "+" ".join(steps)
             answer="Ik vond "+title+" bij Wikibooks Kookboek. "+combined
             # Direct Dutch readback only when the complete bounded source fits;
             # longer/English recipes go to the existing local source analysis.
-            spoken=answer if host.startswith("nl.") and len(answer)<=1180 else None
-            return {"beschikbaar":True,"bron":"Wikibooks Kookboek (openbare receptbron, CC BY-SA)","bron_type":"recept","opgehaald":now().isoformat(),"recept_spraak":spoken,"items":[{"titel":title,"bron":host,"url":link,"licentie":"CC BY-SA","broninhoud":combined[:4300],"ingrediënten":ingredients,"bereiding":steps}],"beperking":"De ingrediënten en stappen komen uit het genoemde recept. Voeg geen ontbrekende hoeveelheden, oventijden of temperaturen toe."}
+            if host.startswith("nl."):
+                if len(answer)<=1180:spoken=answer
+                else:
+                    # No model timeout for a complete long Dutch recipe. Keep
+                    # the complete source data; only spoken feedback is short.
+                    meat_line=next((x for x in ingredients if not x.endswith(":") and any(w in MEAT_TERMS-{"bolognese"} or w.endswith("gehakt") for w in words(x))),"")
+                    oven_line=next((x for x in reversed(steps) if "°C" in x or "graden" in x.lower() or "oven" in x.lower()),"")
+                    spoken="Ik vond een volledig recept voor "+title+" bij Wikibooks Kookboek."+(" Bij de ingrediënten staat "+meat_line+"." if meat_line else "")+(" De bron geeft als bereidingsstap: "+oven_line+"." if oven_line else "")+" Alle ingrediënten en bereidingsstappen komen uit het kookboek."
+                    spoken=spoken[:1180]
+            else:spoken=None
+            return {"beschikbaar":True,"bron":"Wikibooks Kookboek (openbare receptbron, CC BY-SA)","bron_type":"recept","recept_onderwerp":base,"recept_variant":variant,"opgehaald":now().isoformat(),"recept_spraak":spoken,"items":[{"titel":title,"bron":host,"url":link,"licentie":"CC BY-SA","broninhoud":combined[:4300],"ingrediënten":ingredients,"bereiding":steps}],"beperking":"De ingrediënten en stappen komen uit het genoemde recept. Voeg geen ontbrekende hoeveelheden, oventijden of temperaturen toe."}
         except Exception:continue
     return None
 def stable_fact_query(q):return not any(w in words(q) for w in ("nieuws","laatste","actueel","vandaag","morgen","nu","live","openingstijden","prijs","prijzen","kosten","beschikbaar","weer","vertrektijd","dienstregeling","vacature","vacatures","uitslag","koers","recept","recipe","tickets"))
@@ -191,8 +239,9 @@ def search(mode,query,recipe=False):
     if is_recipe:
         subject=recipe_subject(query)
         if not subject:return failed("Noem welk gerecht je wilt bereiden.")
-        r=recipe_source(subject,min(deadline,time.monotonic()+8))
+        r=recipe_source(subject,min(deadline,time.monotonic()+10))
         if r:return r
+        if recipe_variant(subject):return {**failed("Ik vond geen volledig recept met de uitdrukkelijk gevraagde variant in de betrouwbare receptbron."),"foutcode":"geen_zoekresultaat"}
         query="recept "+subject
     status="geen_zoekresultaat"
     try:
