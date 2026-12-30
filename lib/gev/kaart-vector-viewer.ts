@@ -36,9 +36,9 @@ export async function maakVectorViewer(container:HTMLElement,credit:HTMLElement,
  const renderFout=(cb:(e:unknown)=>void)=>{fouten.add(cb);if(latereFout)queueMicrotask(()=>cb(latereFout));return()=>{fouten.delete(cb);};};
  const contextFout=()=>fout(new Error('Vector WebGL-context verloren'));map.getCanvas().addEventListener('webglcontextlost',contextFout);
  let grond:ReturnType<typeof maakVectorGrondlagen>|undefined,ruimtelagen:ReturnType<typeof maakVectorRuimtelagen>;
- try{grond=maakVectorGrondlagen(map);ruimtelagen=maakVectorRuimtelagen(map,fout);}catch(err){grond?.destroy();map.getCanvas().removeEventListener('webglcontextlost',contextFout);map.remove();credit.replaceChildren();if(host)delete host.dataset.vector;throw err;}
+ try{grond=maakVectorGrondlagen(map,donker());ruimtelagen=maakVectorRuimtelagen(map,fout);}catch(err){grond?.destroy();map.getCanvas().removeEventListener('webglcontextlost',contextFout);map.remove();credit.replaceChildren();if(host)delete host.dataset.vector;throw err;}
  const ruimte=ruimtelagen,grondlagen=grond;
- const thema=()=>{if(!stuk)pasVectorPaletToe(map,paletId,donker());};const themaKijker=new MutationObserver(thema);themaKijker.observe(document.documentElement,{attributes:true,attributeFilter:['class']});
+ const thema=()=>{if(!stuk){const dark=donker();pasVectorPaletToe(map,paletId,dark);grondlagen.thema(dark);}};const themaKijker=new MutationObserver(thema);themaKijker.observe(document.documentElement,{attributes:true,attributeFilter:['class']});
  const palet=(nieuw:KaartPaletId|null)=>{if(stuk||paletId===nieuw)return;paletId=nieuw;thema();};
  let klaarVlucht:((ok:boolean)=>void)|undefined;
  const annuleerVlucht=()=>{klaarVlucht?.(false);if(!stuk)map.stop();};

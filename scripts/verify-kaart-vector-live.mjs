@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 const b=await build({entryPoints:['lib/gev/kaart-vector-live.ts'],bundle:true,format:'esm',platform:'node',write:false,logLevel:'silent'});
-const {maakVectorLiveLagen,geschatteVliegtuigPositie,interpoleerVectorPunt}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
+const {maakVectorLiveLagen,geschatteVliegtuigPositie,interpoleerVectorPunt,vliegtuigKleuren}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
 // Pure synthetic data and fake MapLibre. No browser/GPU/real locations or providers.
 const T=1770000000000;
 const point=(id,lon=4.5,lat=52.1)=>({id,lon,lat,label:'Fictieve positie '+id,detail:'Testbron'});
@@ -13,6 +13,7 @@ assert.deepEqual(geschatteVliegtuigPositie({...plane,richting:undefined},T+60000
 assert.equal(Math.abs(interpoleerVectorPunt([179,20],[-179,20],.5)[0]),180);
 const layers=new Map([['focus-werkroute-lijn',{id:'focus-werkroute-lijn'}]]),sources=new Map(),images=new Set(),pending=new Map();
 let projection="mercator",center={lng:4.5,lat:52.1};
+let imageUpdates=0,beeldDonker=[];
 let time=T,frameId=0,frameTime=0,queryLayer='focus-live-vliegtuigen',addedRadar=0,radarBefore;
 const map={
  addSource(id,config){assert(!sources.has(id));if(config.type==='raster')addedRadar++;sources.set(id,{...config,setData(data){this.data=structuredClone(data)}});},
@@ -20,19 +21,25 @@ const map={
  addLayer(layer,before){assert(!layers.has(layer.id));layers.set(layer.id,structuredClone(layer));if(layer.type==='raster')radarBefore=before;},
  getLayer:id=>layers.get(id),removeLayer:id=>layers.delete(id),
  getStyle:()=>({layers:[...layers.values()]}),getProjection:()=>({type:projection}),getZoom:()=>3,getCenter:()=>center,
- addImage(id){images.add(id)},hasImage:id=>images.has(id),removeImage:id=>images.delete(id),
+ addImage(id){images.add(id)},updateImage(id,img){assert(images.has(id));assert.equal(img.width,64);assert.equal(img.height,64);imageUpdates++;},hasImage:id=>images.has(id),removeImage:id=>images.delete(id),
  setLayoutProperty(id,k,v){layers.get(id).layout[k]=v;},
  queryRenderedFeatures(_pos,{layers:allowed}){if(!allowed.includes(queryLayer))return [];const l=layers.get(queryLayer);return (sources.get(l.source)?.data?.features??[]).slice(0,1).map(f=>({...f,layer:l}));},
  project([lon,lat]){return {x:lon*10,y:lat*2}},
  getCanvas:()=>({clientWidth:1000,clientHeight:1000,getBoundingClientRect:()=>({left:10,top:20,width:2000,height:2000})})
 };
-const live=maakVectorLiveLagen(map,{nu:()=>time,frame(f){const id=++frameId;pending.set(id,f);return id;},cancel:id=>pending.delete(id),reduce:()=>false,beeld:()=>({width:64,height:64,data:new Uint8Array(64*64*4)})});
+const live=maakVectorLiveLagen(map,{nu:()=>time,frame(f){const id=++frameId;pending.set(id,f);return id;},cancel:id=>pending.delete(id),reduce:()=>false,beeld:donker=>{beeldDonker.push(donker);return {width:64,height:64,data:new Uint8Array(64*64*4)};}});
 const advance=ms=>{time+=ms;frameTime+=ms;for(const [id,f] of [...pending]){pending.delete(id);f(frameTime);}};
 const coords=id=>sources.get('focus-live-'+id+'-bron').data.features[0].geometry.coordinates;
 live.toonLaag('vliegtuigen',{tijd:T,punten:[plane]},'#7dc4f3');
 assert.equal(layers.get('focus-live-vliegtuigen').layout['icon-size'],25/64);
 const flight=live.kiesPunt({x:45,y:104});assert.equal(flight.callsign,plane.label);assert.equal(flight.lon,4.5);
 const before=live.ankerPunt(flight);assert.deepEqual(before,{x:100,y:228.4});
+assert.equal(vliegtuigKleuren(false).vulling,'#505887');assert.equal(vliegtuigKleuren(true).vulling,'#c2c7ee');
+assert.notEqual(vliegtuigKleuren(false).contour,vliegtuigKleuren(false).vulling);assert.notEqual(vliegtuigKleuren(true).contour,vliegtuigKleuren(true).vulling);
+const aircraftSource=sources.get('focus-live-vliegtuigen-bron');
+live.thema(true);live.thema(true);live.thema(false);
+assert.deepEqual(beeldDonker,[false,true,false]);assert.equal(imageUpdates,2);assert.equal(sources.get('focus-live-vliegtuigen-bron'),aircraftSource);assert.deepEqual(live.ankerPunt(flight),before);
+
 advance(1000);assert(coords('vliegtuigen')[0]>4.5);assert(live.ankerPunt(flight).x>before.x);assert.equal(flight.lon,4.5,'selection retains measured longitude');
 projection='globe';center={lng:-175.5,lat:-52.1};assert.equal(live.ankerPunt(flight),null,'back hemisphere cannot hold a moving popup');center={lng:4.5,lat:52.1};assert(live.ankerPunt(flight));projection='mercator';
 live.toonLaag('ov',{tijd:T,punten:[point('bus')]},'#66dac1');
@@ -95,4 +102,28 @@ let finish=complete;complete=undefined;asyncWrite=false;finish();await Promise.r
 assert.equal(writes,beforeWrites+1,'only latest frame follows in-flight source write');
 advance(200000);const stale=coords('vliegtuigen');advance(10000);assert.deepEqual(coords('vliegtuigen'),stale,'stale measurement holds, including pending residual');assert.equal(pending.size,0);
 motion.destroy();
+// Production flight path: lightweight fake 2D canvas, never add a moving GeoJSON source.
+let drawn=[],rotated=[],clears=0,appended=0,removed=0,iconTheme=[],cameraOffset=0;
+const listeners=new Map(),origProject=map.project;
+const canvasCtx={putImageData(){},setTransform(){},clearRect(){drawn=[];rotated=[];clears++;},save(){},translate(x,y){drawn.push({x,y});},rotate(a){rotated.push(a);},drawImage(_icon,x,y,w,h){assert.deepEqual([x,y,w,h],[-12.5,-12.5,25,25]);},restore(){}};
+globalThis.document={createElement(type){assert.equal(type,'canvas');return {width:0,height:0,style:{},setAttribute(){},getContext:()=>canvasCtx,remove(){removed++;}};}};
+globalThis.window={devicePixelRatio:2};
+map.getCanvasContainer=()=>({appendChild(c){assert.match(c.style.cssText,/pointer-events:none/);appended++;}});
+map.getBearing=()=>0;map.getPitch=()=>0;map.on=(event,callback)=>listeners.set(event,callback);map.off=(event,callback)=>{assert.equal(listeners.get(event),callback);listeners.delete(event);};
+map.project=([lon,lat])=>({x:lon*10+cameraOffset,y:lat*2});
+time=T;frameTime=0;projection='mercator';center={lng:4.5,lat:52.1};
+const direct=maakVectorLiveLagen(map,{nu:()=>time,frame(f){const id=++frameId;pending.set(id,f);return id;},cancel:id=>pending.delete(id),reduce:()=>false,beeld:dark=>{iconTheme.push(dark);return {width:64,height:64,data:new Uint8Array(64*64*4)};}},true);
+direct.toonLaag('vliegtuigen',{tijd:T,punten:[plane]},'#unused');assert.equal(appended,1);assert.equal(sources.size,0);assert(!layers.has('focus-live-vliegtuigen'));
+assert.equal(drawn.length,1);assert(Math.abs(rotated[0]-Math.PI/2)<1e-9);assert.deepEqual(iconTheme,[true]);
+const directFlight=direct.kiesPunt({x:45,y:104});assert.equal(directFlight.callsign,plane.label);const a0=direct.ankerPunt(directFlight);assert.deepEqual(a0,{x:100,y:228.4});
+let x=drawn[0].x;
+for(let i=0;i<30;i++){advance(17);assert(drawn[0].x>x,'direct frame advances, without source changes');x=drawn[0].x;}
+assert.equal(sources.size,0);assert(direct.ankerPunt(directFlight).x>a0.x);
+cameraOffset=100;listeners.get('move')();assert(Math.abs(drawn[0].x-x-100)<1e-8);assert(direct.ankerPunt(directFlight).x>a0.x+200);
+projection='globe';center={lng:-175.5,lat:-52.1};listeners.get('move')();assert.equal(drawn.length,0);assert.equal(direct.ankerPunt(directFlight),null);
+center={lng:4.5,lat:52.1};projection='mercator';listeners.get('move')();assert(drawn.length);
+direct.thema(false);assert.deepEqual(iconTheme,[true,false]);assert.equal(sources.size,0);
+direct.zicht(false);const stopped=clears;advance(5000);listeners.get('move')();assert.equal(clears,stopped);assert.equal(direct.kiesPunt({x:145,y:104}),null);assert.equal(pending.size,0);
+direct.zicht(true);assert(drawn.length);advance(200000);const staleDraws=clears;advance(1000);assert.equal(clears,staleDraws);assert.equal(pending.size,0);
+direct.destroy();assert.equal(removed,1);assert.equal(listeners.size,0);assert.equal(sources.size,0);delete globalThis.document;delete globalThis.window;map.project=origProject;
 console.log('Vector live: bestaande vliegtuigiconen, bounded voorspelling, gemeten OV, statische AIS/wind, radar URL/ordering, selectie/anker, hide/destroy zonder provider of GPU: OK');

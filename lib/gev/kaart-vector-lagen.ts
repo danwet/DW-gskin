@@ -56,9 +56,9 @@ export function vectorGrondData(id:string,snapshot:KaartSnapshot,kleur:string):{
  return {features,punten};
 }
 type Entry={lagen:string[];punten:Map<string,KaartPuntData>;selectie:string};
-export function maakVectorGrondlagen(map:MapLibreMap){
+export function maakVectorGrondlagen(map:MapLibreMap,donker=false){
  const actueel=new Map<string,Entry>();
- const live=maakVectorLiveLagen(map);
+ const live=maakVectorLiveLagen(map,{},donker);
  let zichtbaar=true,stuk=false,route:WerkrouteLijn|undefined;
  const routeLagen=[routeId+'-contour',routeId+'-lijn',routeId+'-start',routeId+'-einde'];
  const fileLagen=[fileId+'-contour',fileId+'-lijn'];
@@ -150,5 +150,5 @@ export function maakVectorGrondlagen(map:MapLibreMap){
  };
  const zicht=(aan:boolean)=>{zichtbaar=aan;live.zicht(aan);};
  const destroy=()=>{if(stuk)return;verwijderWerkroute();for(const id of Array.from(actueel.keys()))verwijderLaag(id);live.destroy();for(const e of [undefined,'oranje','rood'] as const){const key=markerId(e);if(map.hasImage(key))map.removeImage(key);}stuk=true;};
- return {toonLaag,verwijderLaag,toonWerkroute,toonWerkrouteFiles,wisWerkrouteFiles,verwijderWerkroute,kiesPunt,ankerPunt,zicht,destroy};
+ return {toonLaag,verwijderLaag,toonWerkroute,toonWerkrouteFiles,wisWerkrouteFiles,verwijderWerkroute,kiesPunt,ankerPunt,zicht,thema:live.thema,destroy};
 }

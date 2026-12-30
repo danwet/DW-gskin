@@ -4387,16 +4387,17 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
   .focus-kaart-menu label{display:flex;align-items:center;gap:8px;cursor:pointer}
   .focus-kaart-menu input{accent-color:var(--atelier-accent);width:15px;height:15px;margin:0}
   .focus-kaart-credits{filter:var(--kaart-mail-blur,blur(0px));transition:filter .68s cubic-bezier(.2,.8,.2,1);position:absolute;bottom:5px;left:8px;right:12px;z-index:3;pointer-events:none;min-height:12px;text-align:left;font-size:10px;color:var(--kaart-credit-kleur,var(--muted));text-shadow:none;opacity:.92}
-  .focus-kaart[data-actief=true] .focus-kaart-credits{--kaart-credit-kleur:#a6a8ad;text-shadow:0 1px 3px #000;opacity:1}
   .focus-kaart-canvas .cesium-viewer,.focus-kaart-canvas .cesium-viewer-cesiumWidgetContainer,.focus-kaart-canvas .cesium-widget,.focus-kaart-canvas .cesium-widget canvas{width:100%;height:100%;display:block}
   .gskin2-columns:not([data-links-weg="true"]) .focus-kaart-punt,
   .gskin2-columns[data-links-peek="true"] .focus-kaart-punt {left:calc(var(--links-breedte,0px) + 35px);max-width:calc(100% - var(--links-breedte,0px) - 55px)}
   .focus-kaart-credits .cesium-credit-textContainer{font-size:10px!important;white-space:normal;line-height:1.2}
-  /* Rustmodus: kleiner en stiller, maar de kaartbron blijft leesbaar. */
-  .focus-kaart-credits[data-actief=false]{font-size:9px;--kaart-credit-kleur:#8c8e96;opacity:1}
-  .dark .focus-kaart-credits[data-actief=false]{--kaart-credit-kleur:#92949d}
-  .focus-kaart-credits[data-actief=false] :is(.cesium-credit-textContainer,.cesium-credit-expand-link){font-size:9px!important;font-weight:400}
-  .focus-kaart-credits[data-actief=true]:not([inert]) :is(a,.cesium-credit-expand-link){pointer-events:auto}
+  /* De bron behoudt exact dezelfde scherpe typografie in rust en kaartmodus.
+     Alleen de inhoudsafdekking mag de bron bewust vervagen. */
+  .focus-kaart-credits:is([data-actief=false],[data-actief=true]){font-size:9px;--kaart-credit-kleur:#8c8e96;opacity:1;text-shadow:none}
+  .dark .focus-kaart-credits:is([data-actief=false],[data-actief=true]){--kaart-credit-kleur:#92949d}
+  .focus-kaart-credits:is([data-actief=false],[data-actief=true]) :is(.cesium-credit-textContainer,.cesium-credit-expand-link){font-size:9px!important;font-weight:400}
+  .focus-kaart-credits[data-actief=true]:not([data-afgedekt=true]){filter:none;transition-property:left}
+  .focus-kaart-credits[data-actief=true]:not([inert]) :is(a,.cesium-credit-expand-link){pointer-events:auto;text-decoration:none}
   .focus-kaart-credits[inert] :is(a,.cesium-credit-expand-link),.focus-kaart-credits[data-actief=false] :is(a,.cesium-credit-expand-link){pointer-events:none;cursor:default;text-decoration:none}
   .focus-kaart-credits :is(.cesium-credit-textContainer,.cesium-credit-textContainer *,.cesium-credit-expand-link){color:var(--kaart-credit-kleur,var(--muted))!important;text-shadow:inherit!important}
   /* No ion services are enabled; retain the real imagery credits and source dialog. */
@@ -4518,7 +4519,7 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
   .gskin2-dashboard:has(.gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .gskin2-context-vak) .focus-kaart-credits-vast[data-actief=true]{left:calc(var(--kaart-credit-links,8px) + 451px);text-align:left}
   @media(prefers-reduced-motion:reduce){.focus-kaart-credits-vast[data-actief=false]{transition:none}}
   .focus-kaart-credits-vast[hidden]{display:none}
-  .focus-kaart-credits-vast[data-actief=true]{--kaart-credit-kleur:#a6a8ad;text-shadow:0 1px 3px #000;opacity:1}
+  .focus-kaart-credits-vast[data-actief=true]:not([data-afgedekt=true]){filter:none;transition-property:left}
   .focus-kaart-credits-vast[data-afgedekt=true]{--kaart-mail-blur:blur(4px)}
   /* De tint (426px kolom + 25px uitloop) zit nu uitsluitend op de
      kaartportal; de echte kolom, pin en inhoud blijven gewoon bewegen.
