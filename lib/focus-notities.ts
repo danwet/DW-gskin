@@ -70,6 +70,28 @@ export async function redeemNotes(o:NotesOwner,encrypted:string,state:string){co
 export async function notesSession(o:NotesOwner,encrypted:string){const grant=openGrant(encrypted,o);const token=await access(grant);const selected=await folder(token,grant.folderId);return {owner:o,grant,token,folder:selected};}
 export type NotesSession={owner:NotesOwner;grant:{folderId:string};token:string;folder:NotesFolder};
 function assertNote(f:any,id:string,s:NotesSession){if(f.id!==id||f.mimeType!==NOTE||f.trashed===true||f.shared===true||f.ownedByMe!==true||f.isAppAuthorized!==true||f.capabilities?.canEdit!==true||f.parents?.length!==1||f.parents[0]!==s.folder.id||f.appProperties?.focusNoteOwner!==ownerKey(s.owner)||f.appProperties?.focusNoteKind!=="note-v1")fail(403,"Dit bestand is geen eigen Focus-notitie in de gekozen map.");}
+// Metadata-only archive. Drive's per-file grant remains the authorization boundary.
+// A dismissed local dashboard reminder has no bearing on the Drive listing.
+export type NotesArchiveItem={id:string;title:string;url:string;createdAt:string;modifiedAt:string};
+export async function listNotes(s:NotesSession,pageToken?:string,fetcher:typeof fetch=fetch):Promise<{notes:NotesArchiveItem[];nextPageToken:string|null}>{
+  if(pageToken!==undefined&&(!pageToken||pageToken.length>4096||/[\x00-\x1f\x7f]/.test(pageToken)))fail(400,"Ongeldige vervolgpagina van Google Notities.");
+  if(!idOK(s.folder.id)||s.grant.folderId!==s.folder.id)fail(403,"De gekozen map kon niet worden bevestigd.");
+  const q=`'${s.folder.id}' in parents and trashed=false and mimeType='${NOTE}' and 'me' in owners and ${tagged(s.owner)}`;
+  const params=new URLSearchParams({q,fields:`nextPageToken,incompleteSearch,files(${FILE_FIELDS},createdTime,modifiedTime)`,pageSize:"100",orderBy:"createdTime desc",spaces:"drive",corpora:"user"});
+  if(pageToken!==undefined)params.set("pageToken",pageToken);
+  const d=await google(`${DRIVE}/files?${params}`,s.token,{},fetcher);
+  if(!Array.isArray(d.files)||d.files.length>100||d.incompleteSearch===true||d.nextPageToken!==undefined&&(typeof d.nextPageToken!=="string"||!d.nextPageToken||d.nextPageToken.length>4096||d.nextPageToken===pageToken))fail(502,"Google kon de notitielijst niet volledig bevestigen.");
+  const notes:NotesArchiveItem[]=[];const seen=new Set<string>();
+  for(const f of d.files){
+    if(!f||!idOK(f.id)||seen.has(f.id))continue;
+    try{assertNote(f,f.id,s)}catch{continue}
+    if(typeof f.name!=="string"||!f.name.trim()||f.name.length>1000||/[\x00-\x1f\x7f]/.test(f.name)||typeof f.createdTime!=="string"||typeof f.modifiedTime!=="string")continue;
+    const created=Date.parse(f.createdTime),modified=Date.parse(f.modifiedTime);if(!Number.isFinite(created)||!Number.isFinite(modified))continue;
+    seen.add(f.id);notes.push({id:f.id,title:f.name,url:docURL(f.id),createdAt:new Date(created).toISOString(),modifiedAt:new Date(modified).toISOString()});
+  }
+  notes.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||a.id.localeCompare(b.id));
+  return {notes,nextPageToken:d.nextPageToken??null};
+}
 function publicSource(v:unknown):v is string{if(typeof v!=="string"||v.length>700)return false;try{const u=new URL(v);return u.protocol==="https:"&&!u.username&&!u.password&&!u.hash&&!/(localhost|\.local$|^127\.|^10\.|^192\.168\.|^172\.(1[6-9]|2[0-9]|3[01])\.|^\[)/i.test(u.hostname)&&!/[?&](?:token|key|password|secret|auth)=/i.test(u.search)}catch{return false}}
 function validBlock(v:any,created=false):v is NotesBlock{if(!v||typeof v.text!=="string"||v.text.length>6000||!bodyOK(v.text)||/[\r\n]/.test(v.text)||!(created?["heading","subheading","paragraph","divider","source"]:["title","subtitle","date","heading","subheading","paragraph","divider","source"]).includes(v.kind))return false;if(v.kind==="divider")return !v.text.trim()&&v.url===undefined;if(!v.text.trim())return false;return v.kind==="source"?publicSource(v.url):v.url===undefined;}
 function blockKind(p:any,text:string,url:string|undefined):NotesBlock["kind"]{const style=p.paragraphStyle??{};if(!text.trim()&&style.borderBottom?.width?.magnitude>0)return "divider";if(style.namedStyleType==="TITLE")return "title";if(style.namedStyleType==="SUBTITLE")return "subtitle";if(style.namedStyleType==="HEADING_1")return "heading";if(style.namedStyleType==="HEADING_2")return "subheading";if(/^(Onderzocht|Opgesteld) op /.test(text))return "date";if(url)return "source";return "paragraph";}

@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { sessionUser, unauthorized } from "@/lib/api-auth";
-import { NOTES_PATH, NOTES_STATE_COOKIE, NOTES_GRANT_HEADER, NOTES_HANDOFF_HEADER, NotesError, notesConfigured, pickerState, pickerCallback, redeemNotes, notesSession, getNote, createNote, updateNote, resolveNote, replaceNote } from "@/lib/focus-notities";
+import { NOTES_PATH, NOTES_STATE_COOKIE, NOTES_GRANT_HEADER, NOTES_HANDOFF_HEADER, NotesError, notesConfigured, pickerState, pickerCallback, redeemNotes, notesSession, getNote, createNote, updateNote, resolveNote, replaceNote, listNotes } from "@/lib/focus-notities";
 export const dynamic="force-dynamic";
 export const maxDuration=60;
 const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{"Cache-Control":"no-store","Referrer-Policy":"no-referrer"}});
@@ -13,6 +13,7 @@ export async function GET(req:Request){
     if(p.has("connect")){const v=pickerState(user,Number(p.get("port")),p.get("koppeling")??"",url.origin);(await cookies()).set(NOTES_STATE_COOKIE,v.cookie,{httpOnly:true,secure:true,sameSite:"lax",maxAge:600,path:NOTES_PATH});return redirect(v.url)}
     if(p.has("code")||p.has("error")){const jar=await cookies(),stored=jar.get(NOTES_STATE_COOKIE)?.value??"";jar.set(NOTES_STATE_COOKIE,"",{path:NOTES_PATH,maxAge:0,secure:true});if(p.has("error"))return json({error:"Google mapselectie geannuleerd. Ga terug naar Focus."},400);const back=await pickerCallback(user,url.origin,stored,p.get("state")??"",p.get("code")??"",p.get("picked_file_ids")??"");return redirect(back)}
     const grant=req.headers.get(NOTES_GRANT_HEADER)??"";
+    if(p.has("list")){if(p.get("list")!=="1"||p.has("id")||p.getAll("pageToken").length>1)return json({error:"Ongeldige notitielijst-opdracht."},400);const s=await notesSession(user,grant);return json(await listNotes(s,p.get("pageToken")??undefined))}
     if(!p.has("id")){if(!grant)return json({configured:notesConfigured(),connected:false});try{const s=await notesSession(user,grant);return json({configured:true,connected:true,folder:s.folder})}catch(e){return json({configured:notesConfigured(),connected:false,error:e instanceof NotesError?e.message:"Google Notities is niet bereikbaar."})}}
     const s=await notesSession(user,grant);return json({document:await getNote(s,p.get("id")??"")});
   }catch(e){return error(e)}
