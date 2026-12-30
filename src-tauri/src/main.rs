@@ -22,6 +22,7 @@ mod work_web_bridge;
 mod work_web_voice;
 mod work_web_stt;
 mod work_web_session;
+mod work_web_phonic;
 use axum::{
     body::{to_bytes, Body},
     extract::{FromRequest, Query, Request, State},
@@ -1747,6 +1748,14 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         (Method::POST,"/native/phonic-remote/config") => {
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
             let Ok(Json(a))=Json::<remote_sam::Config>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};remote_sam::configure(a)
+        }
+        (Method::POST,"/native/phonic-remote/live-grant-status") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Json(a))=Json::<work_web_bridge::LiveGrantAccount>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};work_web_bridge::live_grant_status(a).await
+        }
+        (Method::POST,"/native/phonic-remote/live-grant") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Json(a))=Json::<work_web_bridge::LiveGrantChange>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};work_web_bridge::live_grant_change(a).await
         }
         (Method::POST,"/native/phonic-remote/pair") => {
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}

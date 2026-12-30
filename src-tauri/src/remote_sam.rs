@@ -13,13 +13,14 @@ const WEB_ORIGIN:&str="https://dw-gskin.vercel.app";
 const SERVICE:&str="me.danwet.gskin.mobile-sam";
 pub const PORT:u16=47191;
 static CONFIG:Mutex<Option<crate::phonic::Start>>=Mutex::new(None);
+static LIVE_CONFIG:Mutex<Option<crate::phonic::Start>>=Mutex::new(None);
 static NEXT:AtomicU64=AtomicU64::new(1);
 static BUSY:Mutex<Option<u64>>=Mutex::new(None);
 static PAIR_LOCK:Mutex<()>=Mutex::new(());
 static PAIR_CACHE:Mutex<Option<(String,Value)>>=Mutex::new(None);
 static LAST_REQUEST:Mutex<Option<Value>>=Mutex::new(None);
 static LAST_HEALTH:Mutex<Option<Value>>=Mutex::new(None);
-#[derive(Deserialize)] pub struct Config{enabled:bool,#[serde(flatten)] start:crate::phonic::Start}
+#[derive(Deserialize)] pub struct Config{enabled:bool,#[serde(default)]live_enabled:bool,#[serde(flatten)] start:crate::phonic::Start}
 #[derive(Deserialize)] pub struct Pair{account:String,#[serde(default)] revoke:bool}
 fn error(code:StatusCode,text:&str)->Response{(code,[(header::CACHE_CONTROL,"no-store")],Json(json!({"error":text}))).into_response()}
 fn ok(v:Value)->Response{([(header::CACHE_CONTROL,"no-store")],Json(v)).into_response()}
@@ -48,16 +49,29 @@ pub fn unlock_pair(account:&str)->&'static str{
 fn pairing_set(account:&str,v:&Value)->bool{
     let Some(id)=identity(account)else{return false};if set_generic_password(SERVICE,&id,v.to_string().as_bytes()).is_ok(){cache_pair(&id,v.clone());true}else{false}
 }
-pub fn disable(){let old=CONFIG.lock().ok().and_then(|mut c|c.take()).map(|c|c.account);if let Some(a)=old{dashboard::invalidate(&a);}crate::phonic::stop_remote_if_active();}
+fn disable_private(){let old=CONFIG.lock().ok().and_then(|mut c|c.take()).map(|c|c.account);if let Some(a)=old{dashboard::invalidate(&a);}if !crate::phonic::work_live_active(){crate::phonic::stop_remote_if_active();}}
+pub fn disable(){disable_private();if let Ok(mut c)=LIVE_CONFIG.lock(){*c=None;}crate::phonic::stop_remote_if_active();}
+pub(crate) fn live_config_available(owner:&str)->bool{
+    crate::verified_work_owner(owner)&&LIVE_CONFIG.lock().ok().is_some_and(|c|c.as_ref().is_some_and(|v|v.account==owner))
+}
+pub(crate) fn start_work_live(owner:&str,id:u64,tx:mpsc::Sender<Value>,permit:std::sync::Arc<std::sync::atomic::AtomicBool>,epoch:u64)->Result<(),&'static str>{
+    if !live_config_available(owner){return Err("Phonic-webspraak staat op de Mac uit.")}
+    let config=LIVE_CONFIG.lock().ok().and_then(|c|c.as_ref().filter(|v|v.account==owner).cloned()).ok_or("Geen lokale steminstellingen.")?;
+    crate::phonic::start_work_live(config,id,tx,permit,epoch)
+}
 pub fn configure(a:Config)->Response{
     if identity(&a.start.account).is_none(){return error(StatusCode::BAD_REQUEST,"Geen geldig Focus-account.")}
-    if !a.enabled{disable();return ok(json!({"enabled":false}))}
+    if a.live_enabled&&!crate::verified_work_owner(&a.start.account){return error(StatusCode::FORBIDDEN,"Geen geverifieerde eigenaar.")}
+    if !a.enabled&&!a.live_enabled{disable();return ok(json!({"enabled":false,"live_enabled":false}))}
     if !(1..=428).contains(&a.start.limit_minutes)||!(1..=31).contains(&a.start.reset_day){return error(StatusCode::BAD_REQUEST,"Ongeldige budgetinstellingen.")}
     let Some(key)=crate::phonic::account_key(&a.start.account)else{disable();return error(StatusCode::BAD_REQUEST,"Sla eerst de Phonic-sleutel op.")};drop(key);
     let account=a.start.account.clone();
-    let old=CONFIG.lock().ok().and_then(|c|c.as_ref().filter(|v|v.account!=account).map(|v|v.account.clone()));if let Some(old)=old{dashboard::invalidate(&old);crate::phonic::stop_remote_if_active();}
+    if let Ok(mut c)=LIVE_CONFIG.lock(){*c=if a.live_enabled{Some(a.start.clone())}else{None};}
+    if !a.live_enabled&&crate::phonic::work_live_active(){crate::phonic::stop_remote_if_active();}
+    if !a.enabled{disable_private();return ok(json!({"enabled":false,"live_enabled":a.live_enabled}))}
+    let old=CONFIG.lock().ok().and_then(|c|c.as_ref().filter(|v|v.account!=account).map(|v|v.account.clone()));if let Some(old)=old{dashboard::invalidate(&old);if !crate::phonic::work_live_active(){crate::phonic::stop_remote_if_active();}}
     if let Ok(mut c)=CONFIG.lock(){*c=Some(a.start);}
-    ok(json!({"enabled":true,"paired":parse_pair(&account).is_some(),"port":PORT}))
+    ok(json!({"enabled":true,"live_enabled":a.live_enabled,"paired":parse_pair(&account).is_some(),"port":PORT}))
 }
 pub fn pair(a:Pair)->Response{
     let Ok(_lock)=PAIR_LOCK.lock()else{return error(StatusCode::CONFLICT,"Koppeling bezet.");};

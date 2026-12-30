@@ -39,7 +39,7 @@ export function usePhonicLive(){
     if(!desktop||!eigenaar)return;
     const cfg=leesPhonicConfig(eigenaar);
     const c=new AbortController();
-    void phonicRemotePost("config",{account:eigenaar,enabled:cfg.enabled&&cfg.mobile,voice:cfg.voice,karakter:leesSamKarakter(),delen:cfg.delen,memory:cfg.memory,limit_minutes:cfg.limitMinutes,reset_day:cfg.resetDay,tijd:new Date().toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam"})},c.signal).catch(()=>{});
+    void phonicRemotePost("config",{account:eigenaar,enabled:cfg.enabled&&cfg.mobile,live_enabled:cfg.enabled,voice:cfg.voice,karakter:leesSamKarakter(),delen:cfg.delen,memory:cfg.memory,limit_minutes:cfg.limitMinutes,reset_day:cfg.resetDay,tijd:new Date().toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam"})},c.signal).catch(()=>{});
     return()=>{c.abort();};
   },[desktop,eigenaar,revision]);
   useEffect(()=>{
@@ -52,7 +52,7 @@ export function usePhonicLive(){
   },[desktop,eigenaar,wakeEnabled,wakeMemory,wakeReopen]);
   useEffect(()=>{
     if(!desktop||!eigenaar)return;
-    return()=>{void phonicPost("stop",{account:eigenaar,rearm:false}).catch(()=>{});void phonicRemotePost("config",{account:eigenaar,enabled:false,voice:"sabrina",karakter:"",limit_minutes:400,reset_day:1}).catch(()=>{});};
+    return()=>{void phonicPost("stop",{account:eigenaar,rearm:false}).catch(()=>{});void phonicRemotePost("config",{account:eigenaar,enabled:false,live_enabled:false,voice:"sabrina",karakter:"",limit_minutes:400,reset_day:1}).catch(()=>{});};
   },[desktop,eigenaar]);
   useEffect(()=>{
     if(!desktop||!eigenaar)return;

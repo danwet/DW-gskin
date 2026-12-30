@@ -45,7 +45,7 @@ try{
   if(url==='/api/work-bridge'){
    const body=JSON.parse(opts.body);window.fixtureCalls.push({body,method:opts.method,credentials:opts.credentials});
    if(q.has('offline'))return new Response(JSON.stringify({code:'offline'}),{status:503,headers:{'Content-Type':'application/json'}});
-   const resultaat=body.capability==='status'?{online:true,capabilities:['status','hermes','hermes-audio','audio','kaart-laag'],meldingenWachten:q.has('pending')}:{antwoord:'Fictief antwoord'};
+   const resultaat=body.capability==='status'?{online:true,capabilities:['status','phonic-live','kaart-laag'],meldingenWachten:q.has('pending')}:{antwoord:'Fictief antwoord'};
    return new Response(JSON.stringify({resultaat}),{headers:{'Content-Type':'application/json'}});
   }
   if(typeof url==='string'&&url.startsWith('/'))return real(url,opts);
@@ -91,13 +91,8 @@ try{
  assert.equal(await js('document.querySelector("[data-sam-mute=web]").getAttribute("aria-pressed")'),'true');
  assert.equal(await js('!!document.querySelector(".focus-web-sam-inline input")'),false,'no mandatory text input');
  assert.equal(await js('window.fixtureMic'),0);
- await js('[...document.querySelectorAll(".focus-web-sam-inline button")].find(b=>b.textContent.includes("Typ een vraag")).click()');
- await wait('!!document.querySelector(".focus-web-sam-inline input")');
- await js(`(()=>{const input=document.querySelector(".focus-web-sam-inline input");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"Fictieve vraag");input.dispatchEvent(new Event("input",{bubbles:true}));})()`);
- await wait('!document.querySelector(".focus-web-sam-inline button[type=submit]").disabled');
- await js('document.querySelector(".focus-web-sam-inline button[type=submit]").click()');
- await wait('document.querySelector(".focus-web-sam-antwoord")?.textContent==="Fictief antwoord"');
- assert.equal(await js('window.fixtureCalls.some(r=>r.body.capability==="hermes"&&r.body.vraag==="Fictieve vraag"&&r.body.spraak===false&&r.credentials==="same-origin")'),true);
+ assert.equal(await js('!![...document.querySelectorAll(".focus-web-sam-inline button")].find(b=>b.textContent.includes("Geluid aan"))'),true);
+ assert.equal(await js('window.fixtureCalls.every(r=>r.body.capability==="status")'),true,'muted line does not issue a voice ticket or old turn request');
  await js(line+'.click()');
  await wait('!document.querySelector(".focus-web-sam-inline")');
  await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await wait('!'+line+'&&!!document.querySelector(".atelier-hero > img.atelier-hero-lijnen")');
@@ -113,6 +108,6 @@ try{
  await cdp('Page.navigate',{url:url+'?noaccount=1'});await wait('!!document.querySelector("#fixture-dashboard")');assert.equal(await js('!!'+line),false);
  await js('window.fixtureAccount={email:"new-fixture@example.invalid",name:"Fictief"};window.fixtureRender()');await wait('!!'+line);
  await cdp('Page.navigate',{url:url+'?minimal=1'});await wait('!!'+line);
- await cdp('Page.navigate',{url:url+'?offline=1'});await wait('!!'+line);await js(line+'.click()');await wait('document.querySelector(".focus-web-sam-inline")?.textContent.includes("niet bereikbaar")');
+ await cdp('Page.navigate',{url:url+'?offline=1'});await wait('!!'+line);await js(line+'.click()');await wait('document.querySelector(".focus-web-sam-inline")?.textContent.includes("gedempt")');assert.equal(await js("window.fixtureMic"),0);
  console.log('Real public AppShell dashboard: one visible clickable line without native Vooruitzicht, auth-owner gating, same-origin authenticated request, muted default, offline/retry, responsive and private/PWA unchanged, native portal remains separate.');
 }finally{socket?.close();chrome?.kill();server?.close();await new Promise(r=>setTimeout(r,300));try{rmSync(dir,{recursive:true,force:true,maxRetries:3,retryDelay:200});}catch{}}

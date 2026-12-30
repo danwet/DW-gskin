@@ -19,6 +19,41 @@ function Toggle({title,sub,on,disabled,onChange}:{title:string;sub:string;on:boo
     <button type="button" aria-label={title} aria-checked={on} role="switch" disabled={disabled} onClick={onChange} className="focus-ring relative h-7 w-12 shrink-0 rounded-full border border-[var(--line)] disabled:opacity-40" style={{background:on?accent:"var(--line)"}}><span aria-hidden className="absolute top-[3px] h-5 w-5 rounded-full bg-white shadow-sm transition-[left]" style={{left:on?24:3}}/></button>
   </div>;
 }
+// This grant is separate from the selected local Phonic configuration and
+// the older Tailscale pairing. Native Keychain is the only persistence.
+function PhonicLiveGrant({owner,configured,phonicAan,actief}:{owner:string;configured:boolean;phonicAan:boolean;actief:boolean}){
+  const [enabled,setEnabled]=useState<boolean|null>(null),[busy,setBusy]=useState(false),[melding,setMelding]=useState("");
+  const request=useRef<AbortController|null>(null),alive=useRef(true);
+  async function vraag(next?:boolean){
+    if(request.current)return;
+    const c=new AbortController();request.current=c;setBusy(true);setMelding("");
+    try{
+      const r=await fetch(next===undefined?"/native/phonic-remote/live-grant-status":"/native/phonic-remote/live-grant",{
+        method:"POST",headers:{"Content-Type":"application/json"},credentials:"same-origin",cache:"no-store",
+        body:JSON.stringify({account:owner,...(next===undefined?{}:{enabled:next})}),
+        signal:AbortSignal.any([c.signal,AbortSignal.timeout(15000)])
+      });
+      const data=await r.json().catch(()=>null);
+      if(!r.ok||typeof data?.enabled!=="boolean")throw Error(typeof data?.error==="string"?data.error:"Web- en mobiele toegang is niet beschikbaar.");
+      if(next!==undefined&&data.enabled!==next)throw Error("De wijziging is niet bevestigd. Controleer de toegang opnieuw.");
+      if(c.signal.aborted||!alive.current)return;
+      setEnabled(data.enabled);
+      if(next!==undefined)setMelding(next?"Toegang toegestaan. Alleen een bewuste belactie start een gesprek.":"Toegang ingetrokken.");
+    }catch(e){if(!c.signal.aborted&&alive.current)setMelding((next===false?"Intrekken niet bevestigd. ":"")+(e instanceof Error?e.message:"Controleer de lokale verbinding en Sleutelhanger."));}
+    finally{if(request.current===c){request.current=null;if(alive.current)setBusy(false);}}
+  }
+  useEffect(()=>{
+    alive.current=true;setEnabled(null);void vraag();
+    return()=>{alive.current=false;request.current?.abort();request.current=null;};
+  },[owner,configured]);
+  return <div className="space-y-2">
+    <Toggle title="Phonic via web en mobiel" sub="Uitsluitend je eigen aangemelde Focus-account, realtime via deze Mac en met hetzelfde Phonic-budget. Uit schakelt deze toegang onmiddellijk uit." on={enabled===true}
+      disabled={busy||enabled===null||(!enabled&&(!phonicAan||!configured||actief))} onChange={()=>void vraag(!enabled)}/>
+    {enabled===true&&!phonicAan&&<p className="px-1 text-[12px] text-[var(--muted)]">Toegang toegestaan; Phonic staat momenteel uit.</p>}
+    {melding&&<p role="status" className="px-1 text-[12px] text-[var(--muted)]">{melding}</p>}
+    {enabled===null&&!busy&&<button type="button" className={button} onClick={()=>void vraag()}>Toegang opnieuw controleren</button>}
+  </div>;
+}
 function useConfig(account:string) {
   const [config,setConfig]=useState<PhonicConfig>(()=>account?leesPhonicConfig(account):PHONIC_DEFAULT);
   useEffect(()=>{
@@ -88,7 +123,7 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
   useEffect(()=>{if(view!=="account"&&desktop&&cfg.enabled&&cfg.mobile&&owner)void dashboardPermission();else setPrivateDashboardEnabled(false);},[desktop,cfg.enabled,cfg.mobile,owner,view]);
   async function pairMobile(revoke=false){
     setError("");setPending(true);setPairMessage("");
-    try{await phonicRemotePost("config",{account:owner,enabled:cfg.enabled&&cfg.mobile,voice:cfg.voice,karakter:leesSamKarakter(),delen:cfg.delen,memory:cfg.memory,limit_minutes:cfg.limitMinutes,reset_day:cfg.resetDay,tijd:new Date().toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam"})});const r=await phonicRemotePost<{token?:string;paired:boolean}>("pair",{account:owner,revoke});setPairCode(r.token??"");setPrivateDashboardEnabled(false);setPairMessage(revoke?"Koppelcode ingetrokken.":"Kopieer deze code naar je iPhone. Deel hem niet met anderen.");}
+    try{await phonicRemotePost("config",{account:owner,enabled:cfg.enabled&&cfg.mobile,live_enabled:cfg.enabled,voice:cfg.voice,karakter:leesSamKarakter(),delen:cfg.delen,memory:cfg.memory,limit_minutes:cfg.limitMinutes,reset_day:cfg.resetDay,tijd:new Date().toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam"})});const r=await phonicRemotePost<{token?:string;paired:boolean}>("pair",{account:owner,revoke});setPairCode(r.token??"");setPrivateDashboardEnabled(false);setPairMessage(revoke?"Koppelcode ingetrokken.":"Kopieer deze code naar je iPhone. Deel hem niet met anderen.");}
     catch(e){setError(e instanceof Error?e.message:"Koppeling mislukt.");}finally{setPending(false)}
   }
   const [mailNotices,setMailNotices]=useState(()=>owner?leesPhonicBilling(owner):[]);
@@ -123,7 +158,7 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
   async function unlockKeychain(){
     if(!owner||pending)return;setPending(true);setError("");
     try{const r=await phonicPost<{configured:boolean;pairing_access:string}>("unlock",{account:owner},AbortSignal.timeout(120000));await refresh();
-      if(cfg.enabled){await phonicPost("wake",{account:owner,enabled:cfg.wake,memory:cfg.memory});if(cfg.mobile)await phonicRemotePost("config",{account:owner,enabled:true,voice:cfg.voice,karakter:leesSamKarakter(),delen:cfg.delen,memory:cfg.memory,limit_minutes:cfg.limitMinutes,reset_day:cfg.resetDay,tijd:new Date().toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam"})});}
+      if(cfg.enabled){await phonicPost("wake",{account:owner,enabled:cfg.wake,memory:cfg.memory});await phonicRemotePost("config",{account:owner,enabled:cfg.mobile,live_enabled:true,voice:cfg.voice,karakter:leesSamKarakter(),delen:cfg.delen,memory:cfg.memory,limit_minutes:cfg.limitMinutes,reset_day:cfg.resetDay,tijd:new Date().toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam"})});}
       setError(r.pairing_access==="locked"?"Phonic-sleutel toegankelijk. De iPhone-koppeling wacht nog op Sleutelhanger-toestemming.":"Sleutelhanger toegankelijk. Je bestaande gegevens zijn behouden.");
     }catch(e){setError(e instanceof Error?e.message:"Sleutelhanger niet beschikbaar.");}finally{setPending(false);}
   }
@@ -162,6 +197,7 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
         <Toggle title="Phonic gebruiken" sub="De enige stem voor gesprekken, briefings en meldingen." on={cfg.enabled} disabled={!status?.configured||pending} onChange={()=>save({enabled:!cfg.enabled,wake:cfg.enabled?false:cfg.wake})}/>
         <Toggle title="‘Hey Sam’ herkennen" sub="Met expliciete macOS-toestemming; uitsluitend een lokaal model voor het wake-woord." on={cfg.wake&&cfg.enabled} disabled={!cfg.enabled||state.active} onChange={()=>save({wake:!cfg.wake})}/>
         <Toggle title="Het Brein gebruiken tijdens gesprekken" sub="Belangrijke feiten na afloop lokaal verwerken; alleen passende herinneringen op een concrete vraag teruggeven aan Phonic." on={cfg.memory} disabled={!cfg.enabled||state.active} onChange={()=>save({memory:!cfg.memory})}/>
+        <PhonicLiveGrant key={owner} owner={owner} configured={status?.configured===true} phonicAan={cfg.enabled} actief={state.active}/>
         <Toggle title="Mobiel bellen via Tailscale" sub="Privétoegang voor je eigen iPhone. De Phonic-sleutel, het budget en Het Brein blijven op deze Mac." on={cfg.mobile} disabled={!cfg.enabled||!status?.configured||state.active} onChange={()=>{save({mobile:!cfg.mobile});setPairCode("");setPairMessage("");}}/>
         {cfg.enabled&&cfg.mobile&&<div className="rounded-xl border border-[var(--line)] p-3 space-y-2">
           <p className="text-[14px] font-medium">Koppel je iPhone</p>

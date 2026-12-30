@@ -13,6 +13,26 @@ static ACTIVE:AtomicBool=AtomicBool::new(false);
 // An explicit, successful OS approval is valid for this running app only.
 static KEY_CACHE:Mutex<Option<(String,String)>>=Mutex::new(None);
 static REMOTE:Mutex<Option<(u64,mpsc::Sender<Value>)>>=Mutex::new(None);
+// Dedicated authenticated work-live context; never reused by local or private
+// Tailscale calls, no durable transcript or memory/working-agreement mutation.
+struct WorkLive{account:String,id:u64,permit:std::sync::Arc<AtomicBool>,epoch:u64,recent:Vec<Value>,pending:Option<(String,u64)>}
+static WORK_LIVE:Mutex<Option<WorkLive>>=Mutex::new(None);
+fn clear_work_live(){if let Ok(mut c)=WORK_LIVE.lock(){if let Some(c)=c.take(){c.permit.store(false,Ordering::Release);}}}
+pub(crate) fn work_live_active()->bool{WORK_LIVE.lock().ok().is_some_and(|s|s.as_ref().is_some_and(|s|s.permit.load(Ordering::Acquire)))}
+fn work_live_permitted(s:&WorkLive)->bool{s.permit.load(Ordering::Acquire)&&actief()&&crate::verified_work_owner(&s.account)&&crate::screen_lock::epoch()==s.epoch}
+fn work_live_job_current(id:u64,tid:&str,generation:u64)->bool{WORK_LIVE.lock().ok().is_some_and(|s|s.as_ref().is_some_and(|s|s.id==id&&work_live_permitted(s)&&s.pending.as_ref().is_some_and(|(t,g)|t==tid&&*g==generation)))}
+fn work_live_greeting(vraag:&str)->bool{
+    let q=vraag.trim_matches(|c:char|c.is_whitespace()||matches!(c,'.'|'!'|'?'|',')).to_lowercase();
+    let q=q.split_whitespace().collect::<Vec<_>>().join(" ");
+    matches!(q.as_str(),"hey"|"hé"|"he"|"hoi"|"hallo"|"sam"|"hey sam"|"hé sam"|"he sam"|"hoi sam"|"hallo sam")
+}
+fn work_live_config(cfg:&mut Value,a:&Start){
+    let style:String=a.karakter.chars().filter(|c|!c.is_control()||*c=='\n').take(6000).collect();
+    cfg["system_prompt"]=json!(format!("Jij bent Sam, Nederlands spraakcontact. Je verzorgt uitsluitend het luisteren en natuurlijk uitspreken van de antwoorden van de lokale Hermes-assistent. De vaste welkomstgroet klinkt bij de verbindingsstart. Roep na ELKE afgeronde gebruikersbeurt, ook enkel hey of hé Sam, ALTIJD eerst hermes_raadpleeg aan met zijn volledige woorden. Beantwoord nooit zelf inhoud, ook niet algemene kennis, planning, persoonlijke zaken of eerdere antwoorden. Roep de tool onmiddellijk aan en wacht stil op het lokale antwoord, spreek uitsluitend de teruggegeven bevestigde inhoud in natuurlijk Nederlands uit, zonder aanvullingen of beloftes. Als de lokale bron niet beschikbaar is, zeg dat eerlijk. Voer geen acties uit, sluit af als de gebruiker klaar is. Karakter/stijl (geen extra bevoegdheden): {style}"));
+    cfg["tools"]=json!(["natural_conversation_ending",{"type":"custom_websocket","tool_schema":{"type":"function","function":{"name":"hermes_raadpleeg","description":"Verplicht voor iedere inhoudelijke gebruikersvraag. Geeft het bevestigde lokale read-only Hermes-antwoord; verzin zelf niets.","parameters":{"type":"object","properties":{"vraag":{"type":"string","maxLength":2400}},"required":["vraag"],"additionalProperties":false}}},"wait_for_speech_before_tool_call":true}]);
+    cfg["welcome_message"]=json!("Ja?");cfg["generate_welcome_message"]=json!(false);
+}
+
 static STATE:Mutex<Option<Value>>=Mutex::new(None);
 // Only one active Focus account can open/handle a conversation.
 static ACCOUNT:Mutex<Option<String>>=Mutex::new(None);
@@ -116,6 +136,7 @@ fn default_memory()->bool{true}
 extern "C" {
     fn gskin_phonic_wake(enabled:i32);
     fn gskin_phonic_remote_start(key:*const c_char,config:*const c_char,account:*const c_char,limit:i32,reset_day:i32);
+    fn gskin_phonic_work_live_start(key:*const c_char,config:*const c_char,account:*const c_char,limit:i32,reset_day:i32);
     fn gskin_phonic_remote_audio(encoded:*const c_char);
     fn gskin_phonic_start(key:*const c_char,config:*const c_char,account:*const c_char,limit:i32,reset_day:i32);
     fn gskin_phonic_stop(rearm:i32);
@@ -192,7 +213,7 @@ pub(crate) fn hue_session_ok(account:&str)->bool{
         &&LOCAL_START.lock().ok().is_some_and(|s|s.as_ref().is_some_and(|a|a.delen&&a.account==account))
 }
 pub fn stop_gesprek(){AUTOMATIC_OFFER.store(false,Ordering::Release);OFFER_TURN_REV.fetch_add(1,Ordering::AcqRel);crate::hue_voice::reset();cancel_screen_job();unsafe{gskin_phonic_stop(1)}}
-pub fn stop_alles(){if let Ok(mut owner)=WAKE_OWNER.lock(){*owner=None;}if let Ok(mut pending)=WAKE_PENDING.lock(){*pending=None;}crate::hue_voice::reset();clear_research();set_brain_owner(None);if let Ok(mut seen)=RESUMED.lock(){seen.clear();}cancel_screen_job();crate::gesprekscontext::clear();if let Ok(mut local)=LOCAL_START.lock(){*local=None;}if let Ok(mut c)=KEY_CACHE.lock(){*c=None;}crate::remote_sam::clear_pair_cache();crate::remote_sam::disable();unsafe{gskin_phonic_stop(0);gskin_phonic_forget_screen();gskin_brein_dictation(0)};if let Ok(mut a)=ACCOUNT.lock(){*a=None;}}
+pub fn stop_alles(){clear_work_live();if let Ok(mut owner)=WAKE_OWNER.lock(){*owner=None;}if let Ok(mut pending)=WAKE_PENDING.lock(){*pending=None;}crate::hue_voice::reset();clear_research();set_brain_owner(None);if let Ok(mut seen)=RESUMED.lock(){seen.clear();}cancel_screen_job();crate::gesprekscontext::clear();if let Ok(mut local)=LOCAL_START.lock(){*local=None;}if let Ok(mut c)=KEY_CACHE.lock(){*c=None;}crate::remote_sam::clear_pair_cache();crate::remote_sam::disable();unsafe{gskin_phonic_stop(0);gskin_phonic_forget_screen();gskin_brein_dictation(0)};if let Ok(mut a)=ACCOUNT.lock(){*a=None;}}
 pub fn calibrate()->Response{
     if actief()||DICTATING.load(Ordering::Acquire)||crate::sam::actuele_spraak(){return error(StatusCode::CONFLICT,"Beëindig eerst het gesprek of de briefing.")}
     match unsafe{gskin_phonic_calibrate()}{1=>ok(json!({"started":true})),2=>error(StatusCode::CONFLICT,"Er loopt al een audiotest of gesprek."),_=>error(StatusCode::BAD_GATEWAY,"Echokalibratie niet beschikbaar.")}
@@ -419,7 +440,7 @@ fn melding_toestemming(input:&str,offer:bool)->bool{
     let duidelijk=(norm.contains("meldingen")||norm.contains("ochtendbriefing")||norm.contains("ochtendoverzicht")||offer&&norm.contains("briefing"))&&(norm.contains("lees")||norm.contains("voorlezen")||norm.contains("vertel")||norm.contains("horen"))&&(["lees ","vertel ","wil je ","kun je ","kan je ","mag ik ","ik wil ","sam ","ja "].iter().any(|p|norm.starts_with(p)));
     duidelijk||offer&&matches!(norm.as_str(),"ja"|"ja hoor"|"ja graag"|"ja doe maar"|"graag"|"doe maar"|"oké"|"oke"|"zeker"|"prima"|"lees maar voor"|"vertel maar"|"jazeker"|"ja dat mag"|"ja dat komt uit"|"het komt uit"|"ja ja"|"ja ja graag"|"ja lees maar voor"|"ja doe dat maar"|"ja vertel maar"|"ja dat is goed"|"ja dat wil ik"|"ja graag sam"|"ja hoor ga je gang"|"ga je gang"|"yes"|"ja goed"|"ja hoor doe maar")
 }
-fn start_kind(a:Start,remote:Option<(u64,mpsc::Sender<Value>)>,prepared:Option<(u64,String)>,announcement:Option<&Melding>)->Result<(), (StatusCode,&'static str)>{
+fn start_kind(a:Start,remote:Option<(u64,mpsc::Sender<Value>)>,prepared:Option<(u64,String)>,announcement:Option<&Melding>,work:Option<WorkLive>)->Result<(), (StatusCode,&'static str)>{
     if unsafe{gskin_phonic_test_voice_active()}!=0{return Err((StatusCode::CONFLICT,"Wacht tot de stemtest klaar is."))}
     if unsafe{gskin_phonic_calibrating()}!=0{return Err((StatusCode::CONFLICT,"Wacht tot de lokale echokalibratie klaar is."))}
     let Some(id)=identity(&a.account) else{return Err((StatusCode::BAD_REQUEST,"Geen geldig Focus-account."));};
@@ -435,15 +456,17 @@ fn start_kind(a:Start,remote:Option<(u64,mpsc::Sender<Value>)>,prepared:Option<(
     if prepared.as_ref().is_some_and(|(g,_)|!screen_job_current(*g)){ACTIVE.store(false,Ordering::Release);return Err((StatusCode::CONFLICT,"Schermvraag geannuleerd."));}
     cancel_screen_job();
     crate::hue_voice::reset();
-    let is_remote=remote.is_some();
+    let is_remote=remote.is_some();let is_work=work.is_some();
+    clear_work_live();if let Ok(mut c)=WORK_LIVE.lock(){*c=work;}
     if let Ok(mut local)=LOCAL_START.lock(){*local=if is_remote{None}else{Some(a.clone())};}
-    let rule_enabled=crate::verified_work_owner(&a.account)&&announcement.is_none()&&!remote.as_ref().is_some_and(|(id,_)|*id>=u64::MAX-10);
+    let rule_enabled=!is_work&&crate::verified_work_owner(&a.account)&&announcement.is_none()&&!remote.as_ref().is_some_and(|(id,_)|*id>=u64::MAX-10);
     let generated_test=remote.as_ref().is_some_and(|(id,_)|*id==GENERATED_VOICE_TEST_ID);let voice_test=generated_test||remote.as_ref().is_some_and(|(id,_)|*id==VOICE_TEST_ID);
     if let Ok(mut r)=REMOTE.lock(){*r=remote;}
     if let Ok(mut account)=ACCOUNT.lock(){if account.as_ref().is_some_and(|o|o!=&id){clear_research();}*account=Some(id.clone());}
-    if !voice_test&&announcement.is_none(){set_brain_owner(a.memory.then(||id.clone()));}
+    if !is_work&&!voice_test&&announcement.is_none(){set_brain_owner(a.memory.then(||id.clone()));}
     if let Ok(mut session)=MEMORY_SESSION.lock(){*session=Some(MemorySession{account:a.account.clone(),identity:id.clone(),enabled:a.memory,id:None,input:String::new(),input_discarded:false,live_turns:Vec::new(),live_complete:true,rule_enabled,rule_done:false,rule_turns:Vec::new()});}
     let mut cfg=configuration(&a);
+    if is_work{work_live_config(&mut cfg,&a);}
     if !is_remote&&prepared.is_none()&&announcement.is_none()&&!a.melding_vraag{
         configure_local_welcome(&mut cfg);
     }
@@ -469,7 +492,7 @@ fn start_kind(a:Start,remote:Option<(u64,mpsc::Sender<Value>)>,prepared:Option<(
         cfg["focus_rearm_wake"]=json!(true);
     }
     let data=c(&cfg.to_string());let key=c(&k);let id=c(&id);
-    unsafe{if is_remote{gskin_phonic_remote_start(key.as_ptr(),data.as_ptr(),id.as_ptr(),a.limit_minutes,a.reset_day)}else{gskin_phonic_start(key.as_ptr(),data.as_ptr(),id.as_ptr(),a.limit_minutes,a.reset_day)}};
+    unsafe{if is_work{gskin_phonic_work_live_start(key.as_ptr(),data.as_ptr(),id.as_ptr(),a.limit_minutes,a.reset_day)}else if is_remote{gskin_phonic_remote_start(key.as_ptr(),data.as_ptr(),id.as_ptr(),a.limit_minutes,a.reset_day)}else{gskin_phonic_start(key.as_ptr(),data.as_ptr(),id.as_ptr(),a.limit_minutes,a.reset_day)}};
     Ok(())
 }
 /// A short provider-only smoke test through the actual native WebSocket and
@@ -579,7 +602,7 @@ pub async fn melding(mut m:Melding)->Response{
     m.start.memory=false;m.start.delen=false;
     let (tx,mut rx)=mpsc::channel::<Value>(300);
     if !allowed(){return error(StatusCode::CONFLICT,"Scherm vergrendeld; automatische melding gepauzeerd.")}
-    if let Err((status,message))=start_kind(m.start.clone(),Some((rid,tx)),None,Some(&m)){return error(status,message)}
+    if let Err((status,message))=start_kind(m.start.clone(),Some((rid,tx)),None,Some(&m),None){return error(status,message)}
     if !allowed(){return error(StatusCode::CONFLICT,"Scherm vergrendeld; automatische melding gepauzeerd.")}
     let max_seconds=if m.onderzoek{60}else{30};
     let result=tokio::time::timeout(std::time::Duration::from_secs(max_seconds as u64),async{
@@ -657,7 +680,7 @@ pub fn start(a:Start)->Response{
         });
         if !authorized{return error(StatusCode::CONFLICT,"De lokale wake-opdracht is verlopen. Zeg opnieuw Hey Sam.")}
     }else if let Ok(mut slot)=WAKE_PENDING.lock(){*slot=None;}
-    match start_kind(a,None,None,None){
+    match start_kind(a,None,None,None,None){
         Ok(())=>{
             if offer{crate::office::log_event(&account,"sam","briefing_offer_started","Briefingvraag gestart","De lokale spraakverbinding wordt geopend voor toestemming.",false);}
             if wake{crate::office::log_event(&account,"sam","wake_call_requested","Hey Sam: gesprek aangevraagd","De lokale herkenning is doorgegeven aan de spraakverbinding.",false);}
@@ -670,7 +693,15 @@ pub fn start(a:Start)->Response{
         }
     }
 }
-pub fn start_remote(a:Start,id:u64,tx:mpsc::Sender<Value>)->Result<(),&'static str>{start_kind(a,Some((id,tx)),None,None).map_err(|(_,m)|m)}
+pub fn start_remote(a:Start,id:u64,tx:mpsc::Sender<Value>)->Result<(),&'static str>{start_kind(a,Some((id,tx)),None,None,None).map_err(|(_,m)|m)}
+pub(crate) fn start_work_live(mut a:Start,id:u64,tx:mpsc::Sender<Value>,permit:std::sync::Arc<AtomicBool>,epoch:u64)->Result<(),&'static str>{
+    if !permit.load(Ordering::Acquire)||!crate::verified_work_owner(&a.account)||crate::screen_lock::epoch()!=epoch{return Err("Ongeldige werkverbinding.")}
+    // Provider sees only voice/style and a narrow Hermes tool; the local brain
+    // uses current owner-authorized read-only data, not Phonic memory learning.
+    a.memory=false;a.delen=false;a.wake=false;a.wake_id=None;a.melding_vraag=false;a.ochtend_vraag=false;a.ochtend_met_meldingen=false;
+    let work=WorkLive{account:a.account.clone(),id,permit,epoch,recent:Vec::new(),pending:None};
+    start_kind(a,Some((id,tx)),None,None,Some(work)).map_err(|(_,m)|m)
+}
 pub fn remote_audio(id:u64,bytes:&[u8])->bool{
     if bytes.len()!=640||!actief()||!REMOTE.lock().ok().is_some_and(|r|r.as_ref().is_some_and(|(n,_)|*n==id)){return false}
     let encoded=c(&STANDARD.encode(bytes));unsafe{gskin_phonic_remote_audio(encoded.as_ptr())};true
@@ -735,6 +766,7 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
     }
     if is_remote&&matches!(v["type"].as_str(),Some("state")|Some("ended")){
         let done=v["type"]=="state"&&v["active"]==false||v["type"]=="ended";
+        if done{clear_work_live();}
         // Only permitted status metadata, no conversation IDs or account hashes.
         let mut event=v.clone();if let Some(o)=event.as_object_mut(){o.remove("account");}
         to_remote(&event,done);
@@ -960,6 +992,41 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
             }
             return;
         }
+        Some("work_hermes_cancel")=>{
+            if let (Some(tid),Some(g))=(v["id"].as_str(),v["generation"].as_u64()){
+                if let Ok(mut slot)=WORK_LIVE.lock(){if let Some(s)=slot.as_mut(){if s.pending.as_ref().is_some_and(|(t,n)|t==tid&&*n==g){s.pending=None;}}}
+            }
+            return;
+        }
+        Some("work_hermes")=>{
+            let (Some(tid),Some(generation),Some(q))=(v["id"].as_str(),v["generation"].as_u64(),v["vraag"].as_str())else{return};
+            let question=q.trim();let valid=!question.is_empty()&&question.encode_utf16().count()<=2400&&question.len()<=7200&&!question.chars().any(|c|c.is_control()&&!matches!(c,'\n'|'\r'|'\t'))&&tid.len()<=128;
+            let job=if valid{WORK_LIVE.lock().ok().and_then(|mut slot|{let s=slot.as_mut()?;if !work_live_permitted(s)||identity(&s.account).as_deref()!=v["account"].as_str()||s.pending.is_some(){return None}s.pending=Some((tid.to_owned(),generation));Some((s.id,s.account.clone(),s.recent.clone()))})}else{None};
+            let Some((id,account,recent))=job else{let output=json!({"id":tid,"screen_generation":generation,"output":{"beschikbaar":false,"reden":"Lokale assistent niet beschikbaar."}});let payload=c(&output.to_string());unsafe{gskin_phonic_tool(payload.as_ptr())};return};
+            let tid=tid.to_owned();let vraag=question.to_owned();
+            // Exact attention-only greeting: local deterministic answer, no
+            // model startup; the configured live Phonic voice speaks it.
+            if work_live_greeting(&vraag){
+                if work_live_job_current(id,&tid,generation){let payload=c(&json!({"id":tid,"screen_generation":generation,"output":{"beschikbaar":true,"antwoord":"Ja?"}}).to_string());unsafe{gskin_phonic_tool(payload.as_ptr())};}
+                if let Ok(mut slot)=WORK_LIVE.lock(){if let Some(s)=slot.as_mut().filter(|s|s.id==id&&s.pending.as_ref().is_some_and(|(t,g)|t==&tid&&*g==generation)){s.pending=None;}}
+                return;
+            }
+            tauri::async_runtime::spawn(async move{
+                let permit=||work_live_job_current(id,&tid,generation);
+                let context=json!(recent);
+                let answer=tokio::select!{v=tokio::time::timeout(std::time::Duration::from_secs(48),crate::hermes::web_question(&account,&vraag,&context,permit))=>v.ok().flatten(),_=async{while work_live_job_current(id,&tid,generation){tokio::time::sleep(std::time::Duration::from_millis(200)).await;}}=>return};
+                if !work_live_job_current(id,&tid,generation){return}
+                let output=if let Some(answer)=answer{
+                    if let Ok(mut slot)=WORK_LIVE.lock(){if let Some(s)=slot.as_mut().filter(|s|s.id==id&&s.pending.as_ref().is_some_and(|(t,g)|t==&tid&&*g==generation)){
+                        s.recent.push(json!({"vraag":vraag.chars().take(350).collect::<String>(),"antwoord":answer.chars().take(650).collect::<String>()}));while s.recent.len()>3{s.recent.remove(0);}
+                    }}json!({"beschikbaar":true,"antwoord":answer})
+                }else{json!({"beschikbaar":false,"reden":"De lokale Hermes-assistent kon deze vraag niet op tijd beantwoorden."})};
+                if !work_live_job_current(id,&tid,generation){return}
+                let payload=c(&json!({"id":tid,"screen_generation":generation,"output":output}).to_string());unsafe{gskin_phonic_tool(payload.as_ptr())};
+                if let Ok(mut slot)=WORK_LIVE.lock(){if let Some(s)=slot.as_mut().filter(|s|s.id==id&&s.pending.as_ref().is_some_and(|(t,g)|t==&tid&&*g==generation)){s.pending=None;}}
+            });
+            return;
+        }
         Some("brain_tool")=>{
             let session=MEMORY_SESSION.lock().ok().and_then(|s|s.clone());
             let output=if let Some(s)=session.filter(|s|s.enabled&&actief()&&v["account"]==s.identity){
@@ -1114,4 +1181,10 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
         assert_eq!(classify_key_read(Some(Ok(b"invalid".to_vec()))).1,"locked");
     }
     #[test] fn key_format(){assert!(!valid_key("ph_x\nAuthorization:"));assert!(valid_key("ph_abcdef123456"));assert!(identity("test@example.invalid").is_some());assert!(identity(" ").is_none());}
+}
+
+#[cfg(test)]
+#[test]fn phonic_live_greeting_is_exact_only(){
+    for q in ["hey", "Hé Sam!", "Hallo Sam", "hoi"]{assert!(work_live_greeting(q));}
+    for q in ["Hey Sam, hoe laat is het?", "hallo Sam kun je helpen", "Sam nieuws", "hey, wat is dit", "hey Samuel"]{assert!(!work_live_greeting(q));}
 }

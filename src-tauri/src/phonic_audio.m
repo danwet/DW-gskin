@@ -224,7 +224,8 @@ static void releaseWakeGraph(FocusWakeCapture *capture){
 }
 
 @interface GskinPhonic : NSObject <NSURLSessionTaskDelegate>
-@property BOOL armed,live,ready,ending,speechEnded,wakeStopped,connecting,dictating,remote;
+@property BOOL armed,live,ready,ending,speechEnded,wakeStopped,connecting,dictating,remote,workLive,workAnswerAllowed;
+@property unsigned remoteVoiceRun;
 @property(nonatomic,copy) NSString *activeAccount;
 @property(nonatomic,copy) NSString *dictationText;
 @property NSUInteger generation, playGeneration, audioGeneration;
@@ -328,14 +329,14 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
     NSUInteger g=self.generation;__weak GskinPhonic* weak=self;
     self.idleListenTimer=[NSTimer scheduledTimerWithTimeInterval:fmax(.05,delay) repeats:NO block:^(NSTimer*t){
         GskinPhonic*p=weak;if(!p||p.generation!=g||p.idleListenTimer!=t)return;p.idleListenTimer=nil;
-        if(!canIdleListen(p.live,p.ready,p.remote,p.ending,p.userSpeaking,p.state)||focus_screen_active()||p.screenHandoff)return;
+        if(!canIdleListen(p.live,p.ready,p.remote&&!p.workLive,p.ending,p.userSpeaking,p.state)||focus_screen_active()||p.screenHandoff)return;
         NSTimeInterval remaining=localIdleRemaining(NSProcessInfo.processInfo.systemUptime,p.lastLocalVoiceAt);
         if(remaining>0){[p armIdleListenTimer:remaining];return;}
         p.closeCause=@"idle_timeout";[p stop:YES reason:nil];
     }];
 }
 - (void)updateIdleListenTimer {
-    BOOL waiting=canIdleListen(self.live,self.ready,self.remote,self.ending,self.userSpeaking,self.state)&&!focus_screen_active()&&!self.screenHandoff;
+    BOOL waiting=canIdleListen(self.live,self.ready,self.remote&&!self.workLive,self.ending,self.userSpeaking,self.state)&&!focus_screen_active()&&!self.screenHandoff;
     if(!waiting){[self.idleListenTimer invalidate];self.idleListenTimer=nil;return;}
     if(!self.idleListenTimer)[self armIdleListenTimer:idleListenSeconds];
 }
@@ -925,7 +926,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                 }
                 else if([type isEqual:@"ready_to_start_conversation"]){p.ready=YES;[p setPhase:@"listening" message:(p.remote||p.echoEnabled||p.softwareAEC)?nil:@"Echo-onderdrukking niet beschikbaar."]; }
                 else if([type isEqual:@"assistant_started_speaking"]){if(!p.remote&&!p.screenHandoff)emit(@{@"type":@"dialogue_assistant_start",@"account":p.activeAccount?:@""});}
-                else if([type isEqual:@"audio_chunk"]||[type isEqual:@"audio_chunk_response"]){if(!p.screenHandoff&&[j[@"audio"] isKindOfClass:NSString.class]){if([j[@"text"] isKindOfClass:NSString.class]&&[j[@"text"] length]<=2000&&[j[@"text"] length]){if(p.remote)emit(@{@"type":@"remote_text",@"text":j[@"text"]});else emit(@{@"type":@"dialogue_assistant_text",@"account":p.activeAccount?:@"",@"text":j[@"text"]});}[p play:j[@"audio"]];}}
+                else if([type isEqual:@"audio_chunk"]||[type isEqual:@"audio_chunk_response"]){if(!p.screenHandoff&&(!p.workLive||p.workAnswerAllowed)&&[j[@"audio"] isKindOfClass:NSString.class]){if([j[@"text"] isKindOfClass:NSString.class]&&[j[@"text"] length]<=2000&&[j[@"text"] length]){if(p.remote)emit(@{@"type":@"remote_text",@"text":j[@"text"]});else emit(@{@"type":@"dialogue_assistant_text",@"account":p.activeAccount?:@"",@"text":j[@"text"]});}[p play:j[@"audio"]];}}
                 else if([type isEqual:@"user_started_speaking"]){
                     if(p.screenHandoff){[p receive];return;}p.userSpeaking=YES;[p billingSync];[p updateIdleListenTimer];if(!p.remote)atomic_fetch_add(&lastUserTurns,1);
                     // Voice activity can be echo, noise or a backchannel.
@@ -944,7 +945,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                     if(!p.remote)emit(@{@"type":@"dialogue_interrupted",@"account":p.activeAccount?:@"",@"text":[j[@"text"] isKindOfClass:NSString.class]?j[@"text"]:@""});
                     [p interrupt];[p setPhase:p.userSpeaking?@"listening":@"thinking" message:nil];
                 }
-                else if([type isEqual:@"user_finished_speaking"]){if(p.screenHandoff){[p receive];return;}p.userSpeaking=NO;p.awaitingReply=YES;emit(@{@"type":@"brain_input_done",@"account":p.activeAccount?:@""});[p billingSync];if(![p.state isEqual:@"speaking"])[p setPhase:@"thinking" message:nil];}
+                else if([type isEqual:@"user_finished_speaking"]){if(p.screenHandoff){[p receive];return;}if(p.workLive)p.workAnswerAllowed=NO;p.userSpeaking=NO;p.awaitingReply=YES;emit(@{@"type":@"brain_input_done",@"account":p.activeAccount?:@""});[p billingSync];if(![p.state isEqual:@"speaking"])[p setPhase:@"thinking" message:nil];}
                 else if([type isEqual:@"input_cancelled"]||[type isEqual:@"assistant_chose_not_to_respond"]){
                     if(p.screenHandoff){[p receive];return;}if([type isEqual:@"input_cancelled"]){if(!p.remote)atomic_fetch_add(&lastCancelledInputs,1);emit(@{@"type":@"brain_input_cancel",@"account":p.activeAccount?:@""});}
                     p.userSpeaking=NO;p.awaitingReply=NO;[p billingSync];
@@ -976,13 +977,20 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                         }
 
                         BOOL kaart=[name isEqual:@"kaart_bedien"]&&!p.remote;
+                        BOOL workHermes=[name isEqual:@"hermes_raadpleeg"]&&p.remote&&p.workLive;
                         if([p.pendingTools containsObject:tid]){[p receive];return;}
-                        if(p.screenHandoff||(![name isEqual:@"focus_overzicht"]&&![name isEqual:@"brein_raadpleeg"]&&!screen&&!publicInfo&&!cachedNews&&!publicForm&&!location&&!workRoute&&!kaart&&!hue&&!consent)||++p.toolCount>8)
+                        if(p.screenHandoff||(p.workLive&&!workHermes)||(![name isEqual:@"focus_overzicht"]&&![name isEqual:@"brein_raadpleeg"]&&!screen&&!publicInfo&&!cachedNews&&!publicForm&&!location&&!workRoute&&!kaart&&!hue&&!consent&&!workHermes)||++p.toolCount>8)
                             [p send:@{@"type":@"tool_call_output",@"tool_call_id":tid,@"output":@{@"beschikbaar":@NO,@"reden":@"Niet beschikbaar."}}];
                         else {
                             [p.pendingTools addObject:tid];
                             NSDictionary *params=[j[@"parameters"] isKindOfClass:NSDictionary.class]?j[@"parameters"]:@{};
-                            if(screen){
+                            if(workHermes){
+                                NSString *vraag=[params[@"vraag"] isKindOfClass:NSString.class]?params[@"vraag"]:@"";
+                                if(params.count==1&&vraag.length&&vraag.length<=2400){
+                                    [p beginToolWait:tid kind:@"work_hermes" timeout:52];
+                                    emit(@{@"type":@"work_hermes",@"id":tid,@"account":p.activeAccount?:@"",@"vraag":vraag,@"generation":@(p.generation)});
+                                }else [p toolOutput:@{@"id":tid,@"output":@{@"beschikbaar":@NO,@"reden":@"Ongeldige vraag."}}];
+                            }else if(screen){
                                 NSUInteger g=p.generation;__weak GskinPhonic *weak=p;
                                 NSMutableDictionary *screenParams=[params mutableCopy];if([name isEqual:@"scherm_vraag"])screenParams[@"actie"]=@"vraag";
                                 if([screenParams[@"actie"] isEqual:@"start"])p.screenOpeningTool=tid;
@@ -1054,7 +1062,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                         }
                     }
                 }
-                else if([type isEqual:@"tool_call_interrupted"]){if([j[@"tool_call_id"] isKindOfClass:NSString.class]){NSString *tid=j[@"tool_call_id"];[p.pendingTools removeObject:tid];if([p.screenHandoff[@"id"] isEqual:tid]){p.screenHandoff=nil;[p.micFrames setLength:0];p.awaitingReply=NO;emit(@{@"type":@"screen_cancelled",@"account":p.activeAccount?:@"",@"generation":@(p.generation)});[p setPhase:@"listening" message:nil];[p updateIdleListenTimer];}if([p.screenOpeningTool isEqual:tid]){p.screenOpeningTool=nil;focus_screen_stop();[p updateIdleListenTimer];}}}
+                else if([type isEqual:@"tool_call_interrupted"]){if([j[@"tool_call_id"] isKindOfClass:NSString.class]){NSString *tid=j[@"tool_call_id"];[p.pendingTools removeObject:tid];if([p.screenHandoff[@"id"] isEqual:tid]){BOOL work=[p.screenHandoff[@"type"] isEqual:@"work_hermes"];p.screenHandoff=nil;[p.micFrames setLength:0];p.awaitingReply=NO;if(work)emit(@{@"type":@"work_hermes_cancel",@"id":tid,@"generation":@(p.generation)});else emit(@{@"type":@"screen_cancelled",@"account":p.activeAccount?:@"",@"generation":@(p.generation)});[p setPhase:@"listening" message:nil];[p updateIdleListenTimer];}if([p.screenOpeningTool isEqual:tid]){p.screenOpeningTool=nil;focus_screen_stop();[p updateIdleListenTimer];}}}
                 else if([type isEqual:@"error"]){[p stop:YES reason:@"Phonic heeft de sessie geweigerd. Controleer de sleutel en stem."];return;}
             }
             [p receive];
@@ -1072,7 +1080,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(timeout*NSEC_PER_SEC)),dispatch_get_main_queue(),^{
         GskinPhonic *p=weak;if(!p||!p.live||p.generation!=g||![p.screenHandoff[@"id"] isEqual:tid])return;
         BOOL analysis=![kind isEqual:@"local_tool"];
-        if(analysis)emit(@{@"type":@"screen_cancelled",@"account":p.activeAccount?:@"",@"generation":@(g)});
+        if([kind isEqual:@"work_hermes"])emit(@{@"type":@"work_hermes_cancel",@"id":tid,@"generation":@(g)});else if(analysis)emit(@{@"type":@"screen_cancelled",@"account":p.activeAccount?:@"",@"generation":@(g)});
         NSMutableDictionary *failure=[@{@"id":tid,@"output":@{@"beschikbaar":@NO,@"reden":@"De informatiebron reageerde niet op tijd."}} mutableCopy];
         if(analysis)failure[@"screen_generation"]=@(g);
         [p toolOutput:failure];
@@ -1089,7 +1097,7 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
     if(!self.live||![tid isKindOfClass:NSString.class]||![self.pendingTools containsObject:tid])return;
     BOOL waiting=[self.screenHandoff[@"id"] isEqual:tid];
     if(!toolResultMatches(self.screenHandoff,tid,output[@"screen_generation"],self.generation))return;
-    if(waiting){self.screenHandoff=nil;[self.micFrames setLength:0];self.awaitingReply=YES;[self setPhase:@"thinking" message:nil];[self updateIdleListenTimer];}
+    if(waiting){if(self.workLive&&[self.screenHandoff[@"type"] isEqual:@"work_hermes"]){self.workAnswerAllowed=YES;}self.screenHandoff=nil;[self.micFrames setLength:0];self.awaitingReply=YES;[self setPhase:@"thinking" message:nil];[self updateIdleListenTimer];}
     [self.pendingTools removeObject:tid];
     NSDictionary *answer=output[@"output"]?:@{@"beschikbaar":@NO};
     if([output[@"screen_answer"] boolValue]&&!focus_screen_answer_allowed(output[@"screen_token"]))answer=@{@"beschikbaar":@NO,@"reden":@"Schermdelen is gestopt."};
@@ -1183,7 +1191,7 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
     if(wasLive)emit(@{@"type":@"ended",@"account":finishedAccount,@"remote":@(self.remote),@"message":reason?:@"",@"cause":cause});
     self.offerQuestion=NO;self.offerSent=NO;self.offerPending=0;self.closeCause=nil;
     [self setPhase:reason.length?@"error":@"idle" message:reason];
-    self.remote=NO;
+    self.remote=NO;self.workLive=NO;self.workAnswerAllowed=NO;self.remoteVoiceRun=0;
     if(rearm&&self.armed) {
         // Never retry the paid call itself. Keep the error visible but resume
         // only local, permission-checked wake listening, like after hangup.
@@ -1307,21 +1315,32 @@ int gskin_phonic_calibrating(void){__block int result=0;void(^read)(void)=^{resu
 int gskin_phonic_calibrate(void){__block int result=0;void(^start)(void)=^{GskinPhonic*p=instance();if(p.live||p.connecting||p.dictating||p.calibrating||localVoiceTest){result=2;return;}[p calibrate];result=1;};if(NSThread.isMainThread)start();else dispatch_sync(dispatch_get_main_queue(),start);return result;}
 void gskin_brein_dictation(int start){onMain(^{[instance() dictate:start!=0];});}
 void gskin_phonic_wake(int enabled){onMain(^{if(!enabled)rearmAfterSleep=NO;[instance() arm:enabled!=0];});}
-static void start_phonic(const char *key,const char *config,const char *account,int limit,int resetDay,BOOL remote){
+static void start_phonic(const char *key,const char *config,const char *account,int limit,int resetDay,BOOL remote,BOOL work){
     NSString*k=key?@(key):@"";NSData*d=config?[@(config) dataUsingEncoding:NSUTF8StringEncoding]:nil;NSString*a=account?@(account):@"";
     NSDictionary*c=d?[NSJSONSerialization JSONObjectWithData:d options:0 error:nil]:nil;
     if(!k.length||!a.length||![c isKindOfClass:NSDictionary.class])return;
     BOOL offer=[c[@"focus_notification_offer"] boolValue],wakeWanted=[c[@"focus_rearm_wake"] boolValue];NSMutableDictionary*provider=[c mutableCopy];[provider removeObjectForKey:@"focus_notification_offer"];[provider removeObjectForKey:@"focus_rearm_wake"];
-    onMain(^{if(offer&&!focus_phonic_offer_allowed()){emit(@{@"type":@"state",@"state":@"idle",@"active":@NO,@"armed":@(instance().armed)});return;}[instance() start:k config:provider account:a limit:limit resetDay:resetDay remote:remote offer:offer wakeWanted:wakeWanted];});
+    onMain(^{if(offer&&!focus_phonic_offer_allowed()){emit(@{@"type":@"state",@"state":@"idle",@"active":@NO,@"armed":@(instance().armed)});return;}[instance() setWorkLive:work];[instance() setWorkAnswerAllowed:work];[instance() setRemoteVoiceRun:0];[instance() start:k config:provider account:a limit:limit resetDay:resetDay remote:remote offer:offer wakeWanted:wakeWanted];});
 }
-void gskin_phonic_start(const char *key,const char *config,const char *account,int limit,int resetDay){start_phonic(key,config,account,limit,resetDay,NO);}
-void gskin_phonic_remote_start(const char *key,const char *config,const char *account,int limit,int resetDay){start_phonic(key,config,account,limit,resetDay,YES);}
+void gskin_phonic_start(const char *key,const char *config,const char *account,int limit,int resetDay){start_phonic(key,config,account,limit,resetDay,NO,NO);}
+void gskin_phonic_remote_start(const char *key,const char *config,const char *account,int limit,int resetDay){start_phonic(key,config,account,limit,resetDay,YES,NO);}
+void gskin_phonic_work_live_start(const char *key,const char *config,const char *account,int limit,int resetDay){start_phonic(key,config,account,limit,resetDay,YES,YES);}
 void gskin_phonic_remote_audio(const char *encoded){
     if(!encoded)return;NSString *audio=@(encoded);
     if(audio.length!=856)return; // 640 bytes mono PCM16, 20 ms at 16 kHz.
     static _Atomic int pending=0;
     if(atomic_fetch_add(&pending,1)>=8){atomic_fetch_sub(&pending,1);return;}
-    onMain(^{atomic_fetch_sub(&pending,1);GskinPhonic*p=instance();if(p.remote&&p.live&&p.ready&&!p.ending)[p send:@{@"type":@"audio_chunk",@"audio":audio}];});
+    onMain(^{atomic_fetch_sub(&pending,1);GskinPhonic*p=instance();if(p.remote&&p.live&&p.ready&&!p.ending){
+        if(p.workLive){
+            // Same silence safety veto as the local mic: real speech must not
+            // be cut off. Never access or play the Mac microphone/speaker.
+            NSData *pcm=[[NSData alloc]initWithBase64EncodedString:audio options:0];
+            if(pcm.length!=640)return;int16_t samples[320];memcpy(samples,pcm.bytes,640);
+            unsigned run=p.remoteVoiceRun;if(localSpeechEvidence(samples,.001,&run))p.lastLocalVoiceAt=NSProcessInfo.processInfo.systemUptime;p.remoteVoiceRun=run;
+            if(p.screenHandoff)return;
+        }
+        [p send:@{@"type":@"audio_chunk",@"audio":audio}];
+    }});
 }
 void gskin_phonic_forget_screen(void){onMain(^{focus_screen_forget();});}
 void gskin_phonic_stop(int rearm){onMain(^{if(!rearm)rearmAfterSleep=NO;[instance() stop:rearm!=0 reason:nil];});}

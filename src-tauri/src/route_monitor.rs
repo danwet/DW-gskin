@@ -237,6 +237,18 @@ fn geldige_route(punten:&[RoutePunt])->Option<Vec<[f64;2]>>{
     Some(punten.iter().map(|p|[p.lon,p.lat]).collect())
 }
 pub(crate) struct WerkrouteResultaat{pub(crate) lijn:Vec<[f64;2]>,pub(crate) minuten:u64}
+// Fixed stage texts only; never MapKit raw errors, addresses or coordinates.
+fn route_fout(code:i32)->&'static str{match code{
+    -1=>"Apple Kaarten kon het opgeslagen werkadres niet opzoeken.",
+    -2=>"Apple Kaarten vond geen exact overeenkomend werkadres. Controleer straat, huisnummer en postcode onder Thuis.",
+    -3=>"Apple Kaarten vond meerdere exact overeenkomende werkadressen. Voeg de juiste postcode toe onder Thuis.",
+    -4=>"Apple Kaarten vond geen autoroute vanaf je huidige locatie naar het bevestigde werkadres.",
+    -5=>"Apple Kaarten gaf geen geldige routegeometrie of reistijd terug.",
+    -6=>"De werkroute is geannuleerd.",
+    -7=>"Apple Kaarten reageerde niet op tijd.",
+    _=>"Apple Kaarten kon de routeberekening niet starten.",
+}}
+
 fn werkroute_resultaat(eta:&Eta,punten:&[RoutePunt])->Option<WerkrouteResultaat>{
     // Same exact MKDirections response as the visible route. Do not query
     // Apple Maps again or substitute NDW file length for expected travel time.
@@ -284,20 +296,36 @@ async fn werkroute_begrensd(account:&str,start:Option<(f64,f64)>,ingesteld:Optio
     let Ok(_slot)=tokio::time::timeout(Duration::from_secs(8),ROUTE_SLOT.lock()).await else{return Err("Apple Maps is nog bezig met een andere route.");};
     if !toegestaan(){return Err("De werkroute is geannuleerd.");}
     let lijn=tokio::task::spawn_blocking(move||{
-        let adres=CString::new(vraag.adres).ok()?;
+        let adres=CString::new(vraag.adres).map_err(|_|route_fout(0))?;
         let mut eta=Eta{seconden:0.0,meters:0.0};
         let mut punten=vec![RoutePunt{lat:0.0,lon:0.0};MAX_ROUTE_PUNTEN];let mut count=0usize;
         let lat=(vraag.lat*1000.0).round()/1000.0;let lon=(vraag.lon*1000.0).round()/1000.0;
-        if unsafe{focus_route_work_polyline(lat,lon,adres.as_ptr(),&mut eta,punten.as_mut_ptr(),punten.len(),&mut count)}!=1||count>punten.len(){return None;}
-        werkroute_resultaat(&eta,&punten[..count])
-    }).await.ok().flatten();
+        let code=unsafe{focus_route_work_polyline(lat,lon,adres.as_ptr(),&mut eta,punten.as_mut_ptr(),punten.len(),&mut count)};
+        if code!=1{return Err(route_fout(code))}if count>punten.len(){return Err(route_fout(-5))}
+        werkroute_resultaat(&eta,&punten[..count]).ok_or(route_fout(-5))
+    }).await.unwrap_or(Err(route_fout(0)));
     if !toegestaan(){return Err("De werkroute is geannuleerd.");}
-    lijn.ok_or("Apple Maps kon geen betrouwbare route naar je opgeslagen werkadres berekenen.")
+    if let Err(reden)=&lijn{crate::office::log_event(account,"route","route_failed","Werkroute niet beschikbaar",reden,false);}
+    lijn
 }
 #[cfg(test)]mod tests {
     use super::*;
     fn vraag(adres:&str)->EtaVraag{EtaVraag{lat:52.0,lon:4.0,adres:adres.into(),aankomst:11000.0}}
     #[test]fn accepteert_alleen_routegegevens(){assert!(safe(&vraag("Teststraat 1, 1234 AB Teststad"),10000.0));assert!(!safe(&vraag("Zoom https://zoom.us/meeting"),10000.0));assert!(!safe(&vraag("Teststraat"),10000.0));assert!(!safe(&vraag("Teststraat 1, Teststad"),20000.0));}
+    #[test]fn exacte_geocoder_componenten_geen_substring_of_verkeerde_postcode(){
+        extern "C"{fn focus_route_address_matches(a:*const c_char,s:*const c_char,n:*const c_char,p:*const c_char,z:*const c_char,l:*const c_char)->i32;}
+        let m=|a:&str,s:&str,n:&str,p:&str,z:&str,l:&str|{let v=[a,s,n,p,z,l].map(|x|CString::new(x).unwrap());unsafe{focus_route_address_matches(v[0].as_ptr(),v[1].as_ptr(),v[2].as_ptr(),v[3].as_ptr(),v[4].as_ptr(),v[5].as_ptr())==1}};
+        assert!(m("Voorbeeldlaan 100, 1234 AB Voorbeeldstad","Voorbeeldlaan","100","Voorbeeldstad","1234AB","NL"));
+        assert!(m("Voorbeeldlaan 100, 1234 AB, Voorbeeldstad, Nederland","Voorbeeldlaan","100","Gemeente","1234 AB","NL"));
+        assert!(!m("Voorbeeldlaan 100, 1234 AB Voorbeeldstad","Voorbeeldlaan","10","Voorbeeldstad","1234AB","NL"));
+        assert!(!m("Voorbeeldlaan 100, 1234 AB Voorbeeldstad","beeldlaan","100","Voorbeeldstad","1234AB","NL"));
+        assert!(!m("Voorbeeldlaan 100, 1234 AB Voorbeeldstad","Voorbeeldlaan","100","Voorbeeldstad","1234AC","NL"));
+        assert!(!m("Voorbeeldlaan 12/2, Voorbeeldstad","Voorbeeldlaan","122","Voorbeeldstad","1234AB","NL"));
+        assert!(!m("Voorbeeldlaan 100, Voorbeeldstad, Nederland","Voorbeeldlaan","100","Voorbeeldstad","1234AB","BE"));
+        assert!(m("Voorbeeldlaan 100, Voorbeeldstad","Voorbeeldlaan","100","Voorbeeldstad","","NL"));
+        assert!(!m("Voorbeeldlaan 100, Voorbeeldstadje","Voorbeeldlaan","100","Voorbeeldstad","","NL"));
+        for c in -7..=0{assert!(!route_fout(c).is_empty());}
+    }
     #[test]fn lokale_knop_adres_geldig_zonder_gok(){
         assert_eq!(ingesteld_werkadres("Voorbeeldlaan 100, 1234 AB Voorbeeldstad").as_deref(),Some("Voorbeeldlaan 100, 1234 AB Voorbeeldstad"));
         for a in ["Kantoor","https://voorbeeld.nl","Voorbeeldlaan, Voorbeeldstad","Voorbeeldlaan 1, @Voorbeeldstad"]{assert!(ingesteld_werkadres(a).is_none());}

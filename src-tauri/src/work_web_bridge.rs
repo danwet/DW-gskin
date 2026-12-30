@@ -44,7 +44,7 @@ impl Request{fn valid(&self,owner:&str,t:u64)->bool{self.owner==owner&&self.id.l
 impl Op{fn bucket(&self)->Bucket{match self{Self::Status=>Bucket::Status,Self::MacLocatie=>Bucket::MacLocation,Self::Hermes{..}|Self::HermesAudio{..}=>Bucket::Hermes,Self::VoiceSession{..}=>Bucket::VoiceSession,Self::WerkritLezen|Self::WerkritOpslaan{..}=>Bucket::Werkrit,Self::Route{..}=>Bucket::Route,Self::KaartLaag{layer}=>Bucket::Layer(*layer)}}}
 #[derive(Default)]struct Rate{seen:HashMap<String,Instant>,starts:HashMap<Bucket,VecDeque<Instant>>,total:VecDeque<Instant>,busy:Vec<Bucket>}
 impl Rate{fn reserve(&mut self,id:&str,b:Bucket,at:Instant)->bool{self.seen.retain(|_,t|at.duration_since(*t)<Duration::from_secs(65));if self.seen.contains_key(id)||self.seen.len()>=64{return false}self.total.retain(|t|at.duration_since(*t)<Duration::from_secs(60));let starts=self.starts.entry(b).or_default();starts.retain(|t|at.duration_since(*t)<Duration::from_secs(60));let max=match b{Bucket::Status=>12,Bucket::MacLocation=>3,Bucket::Hermes=>4,Bucket::VoiceSession=>8,Bucket::Werkrit=>6,Bucket::Route=>1,Bucket::Layer(_)=>3};if self.busy.contains(&b)||self.busy.len()>=4||self.total.len()>=30||starts.len()>=max{return false}self.seen.insert(id.into(),at);starts.push_back(at);self.total.push_back(at);self.busy.push(b);true}}
-#[derive(Clone,Copy,Deserialize)]#[serde(deny_unknown_fields)]pub(crate) struct Grants{pub hermes:bool,pub audio:bool,pub route:bool,pub layers:bool,pub stt:bool,#[serde(default)]pub mac_locatie:bool}
+#[derive(Clone,Copy,Deserialize)]#[serde(deny_unknown_fields)]pub(crate) struct Grants{pub hermes:bool,pub audio:bool,pub route:bool,pub layers:bool,pub stt:bool,#[serde(default)]pub mac_locatie:bool,#[serde(default)]pub phonic_live:bool}
 // Fail closed after a generous bounded number of closed session IDs. There
 // is no eviction/reuse within this broker's authenticated owner lifetime.
 const MAX_CLOSED_SESSIONS:usize=4096;
@@ -53,9 +53,16 @@ impl VoiceState{
     fn can_start(&self,id:&str)->bool{self.closed.len()<MAX_CLOSED_SESSIONS&&!self.closed.contains(id)}
     fn remember_closed(&mut self,id:String){if self.closed.len()<MAX_CLOSED_SESSIONS{self.closed.insert(id);}}
 }
-pub(crate) struct Broker{owner:String,secret:Mutex<[u8;32]>,grants:Grants,enabled:AtomicBool,rate:Mutex<Rate>,client:reqwest::Client,voice_session:Mutex<VoiceState>}
-impl Broker{pub(crate) fn new(owner:String,secret:[u8;32],grants:Grants,client:reqwest::Client)->Option<Arc<Self>>{if !valid_owner(&owner)||!crate::verified_work_owner(&owner){return None}Some(Arc::new(Self{owner,secret:Mutex::new(secret),grants,enabled:AtomicBool::new(true),rate:Mutex::new(Rate::default()),client,voice_session:Mutex::new(VoiceState::default())}))}pub(crate) fn revoke(&self){self.enabled.store(false,Ordering::Release);if let Ok(mut k)=self.secret.lock(){k.fill(0);}if let Ok(mut state)=self.voice_session.lock(){if let Some(s)=state.active.take(){s.cancel();}}}fn allowed(&self)->bool{self.enabled.load(Ordering::Acquire)&&crate::verified_work_owner(&self.owner)}fn capability(&self,b:Bucket)->bool{match b{Bucket::Status=>true,Bucket::MacLocation=>self.grants.mac_locatie,Bucket::Hermes=>self.grants.hermes,Bucket::VoiceSession=>self.grants.hermes&&self.grants.stt&&self.grants.audio,Bucket::Route|Bucket::Werkrit=>self.grants.route,Bucket::Layer(_)=>self.grants.layers}}}
+pub(crate) struct Broker{owner:String,secret:Mutex<[u8;32]>,grants:Grants,enabled:AtomicBool,rate:Mutex<Rate>,client:reqwest::Client,voice_session:Mutex<VoiceState>,pub(crate) live_state:Mutex<crate::work_web_phonic::LiveState>,live_bound:AtomicBool}
+impl Broker{pub(crate) fn new(owner:String,secret:[u8;32],grants:Grants,client:reqwest::Client)->Option<Arc<Self>>{if !valid_owner(&owner)||!crate::verified_work_owner(&owner){return None}Some(Arc::new(Self{owner,secret:Mutex::new(secret),grants,enabled:AtomicBool::new(true),rate:Mutex::new(Rate::default()),client,voice_session:Mutex::new(VoiceState::default()),live_state:Mutex::new(Default::default()),live_bound:AtomicBool::new(false)}))}pub(crate) fn revoke(&self){self.enabled.store(false,Ordering::Release);if let Ok(mut k)=self.secret.lock(){k.fill(0);}if let Ok(mut state)=self.voice_session.lock(){if let Some(s)=state.active.take(){s.cancel();}}}fn allowed(&self)->bool{self.enabled.load(Ordering::Acquire)&&crate::verified_work_owner(&self.owner)}fn capability(&self,b:Bucket)->bool{match b{Bucket::Status=>true,Bucket::MacLocation=>self.grants.mac_locatie,Bucket::Hermes=>self.grants.hermes,Bucket::VoiceSession=>false,Bucket::Route|Bucket::Werkrit=>self.grants.route,Bucket::Layer(_)=>self.grants.layers}}}
 impl Broker{
+    pub(crate) fn live_owner(&self)->&str{&self.owner}
+    pub(crate) fn live_allowed(&self)->bool{self.allowed()&&self.grants.phonic_live&&self.grants.hermes&&self.live_bound.load(Ordering::Acquire)}
+    pub(crate) fn open_live_ticket(&self,packet:Value)->Option<Vec<u8>>{
+        if !self.live_allowed(){return None}
+        let env:Envelope=serde_json::from_value(packet).ok()?;
+        self.secret.lock().ok().and_then(|k|decrypt(&k,env))
+    }
     fn start_session(&self,id:String)->Option<Value>{
         if !self.allowed()||!self.capability(Bucket::VoiceSession)||!crate::work_web_stt::available()||!crate::work_web_voice::available(){return None}
         let mut state=self.voice_session.lock().ok()?;
@@ -98,7 +105,7 @@ fn packet(v:Envelope)->Response{([(header::CACHE_CONTROL,"no-store"),(header::X_
 async fn entry(State(b):State<Arc<Broker>>,Json(env):Json<Envelope>)->Response{
     if !b.allowed(){return response(StatusCode::FORBIDDEN)}let Some(bytes)=b.secret.lock().ok().and_then(|k|decrypt(&k,env))else{return response(StatusCode::FORBIDDEN)};
     let Ok(req)=serde_json::from_slice::<Request>(&bytes)else{return response(StatusCode::BAD_REQUEST)};
-    if !req.valid(&b.owner,now())||!b.capability(req.op.bucket())||matches!(&req.op,Op::HermesAudio{..})&&!b.grants.stt{return response(StatusCode::FORBIDDEN)}let bucket=req.op.bucket();
+    if !req.valid(&b.owner,now())||!b.capability(req.op.bucket())||matches!(&req.op,Op::HermesAudio{..}){return response(StatusCode::FORBIDDEN)}let bucket=req.op.bucket();
     if !b.rate.lock().ok().is_some_and(|mut r|r.reserve(&req.id,bucket,Instant::now())){return response(StatusCode::TOO_MANY_REQUESTS)}
     let work=b.clone();let id=req.id;let slot=Slot(b.clone(),bucket);
     // Spawn independent, bounded work. A disconnected request does not drop
@@ -109,7 +116,7 @@ async fn entry(State(b):State<Arc<Broker>>,Json(env):Json<Envelope>)->Response{
     let Some(env)=b.secret.lock().ok().and_then(|k|encrypt(&k,&json!({"id":id,"resultaat":value})))else{return response(StatusCode::PAYLOAD_TOO_LARGE)};packet(env)
 }
 async fn execute(b:&Broker,op:Op)->Option<Value>{let deadline=Instant::now()+Duration::from_secs(135);match op{
-    Op::Status=>{let mut caps=vec!["status"];if b.grants.hermes&&hermes_available(&b.client).await{caps.push("hermes");if b.grants.stt&&crate::work_web_stt::available(){caps.push("hermes-audio");}if b.grants.audio&&crate::work_web_voice::available(){caps.push("audio");if caps.contains(&"hermes-audio"){caps.push("voice-session");}}}if b.grants.layers{caps.push("kaart-laag");}if b.grants.mac_locatie{caps.push("mac-locatie");}if b.grants.route{caps.push("route");caps.push("werkrit");}Some(json!({"online":true,"capabilities":caps,"meldingenWachten":crate::web_pending(&b.owner)}))},
+    Op::Status=>{let mut caps=vec!["status"];if b.grants.hermes&&hermes_available(&b.client).await{caps.push("hermes");}if b.live_allowed()&&crate::remote_sam::live_config_available(&b.owner){caps.push("phonic-live");}if b.grants.layers{caps.push("kaart-laag");}if b.grants.mac_locatie{caps.push("mac-locatie");}if b.grants.route{caps.push("route");caps.push("werkrit");}Some(json!({"online":true,"capabilities":caps,"meldingenWachten":crate::web_pending(&b.owner)}))},
     Op::MacLocatie=>crate::route_monitor::remote_mac_location(&||b.allowed()&&b.grants.mac_locatie).await,
     Op::KaartLaag{layer}=>{let permit=||b.allowed()&&b.grants.layers;let r=crate::kaart_data::haal_remote(&b.client,crate::kaart_data::Vraag{laag:layer.source()},&permit).await;if !r.status().is_success()||!permit(){return None}let bytes=to_bytes(r.into_body(),MAX_PUBLIC_BYTES).await.ok()?;if bytes.is_empty(){return None}Some(json!({"tijd":now(),"layer":layer.id(),"bytes":STANDARD.encode(bytes)}))},
     Op::Route{start}=>{let permit=||b.allowed()&&b.grants.route;let r=crate::route_monitor::werkroute_remote(&b.owner,start.lat,start.lon,&permit).await.ok()?;if !permit(){return None}Some(json!({"tijd":now(),"minuten":r.minuten,"lijn":r.lijn}))},
@@ -166,7 +173,7 @@ fn web_traffic_intent(vraag:&str)->bool{
     let q=q.trim_end_matches(" op dit moment").trim_end_matches(" vandaag").trim_end_matches(" nu");
     matches!(q,"wat zijn de files"|"waar staan de files"|"welke files staan er"|"zijn er files"|"staan er files"|"is er file"|"zijn er filemeldingen"|"wat zijn de filemeldingen"|"hoe staat het met de files"|"hoe is het verkeer"|"wat is de verkeerssituatie"|"is er veel file"|"laat de files zien"|"toon de files")
 }
-async fn answer(b:&Broker,vraag:String,recent:Vec<Turn>,spraak:bool,deadline:Instant,session:Option<&crate::work_web_session::Session>)->Option<Value>{
+async fn answer(b:&Broker,vraag:String,recent:Vec<Turn>,_spraak:bool,_deadline:Instant,_session:Option<&crate::work_web_session::Session>)->Option<Value>{
     // Remote questions never invoke local notification/voice/map dispatch. A
     // validated hint is returned to the initiating browser; it owns the map.
     let mut kaart=false;
@@ -177,10 +184,7 @@ async fn answer(b:&Broker,vraag:String,recent:Vec<Turn>,spraak:bool,deadline:Ins
     if !b.allowed(){return None;}
     let mut value=json!({"antwoord":answer});
     if kaart{value["kaart"]=json!({"laag":"verkeer"});}
-    // Keep the verified text even if a cold local voice takes too long. The
-    // outbound relay has a finite request deadline; do not generate audio
-    // beyond its remaining budget. Voice child is kill_on_drop on timeout.
-    if spraak&&b.grants.audio&&b.allowed(){if let Some(budget)=voice_budget(deadline,Instant::now()){if let Ok(Some(audio))=tokio::time::timeout(budget,async{if let Some(s)=session{s.synthesize(&answer).await}else{crate::work_web_voice::synthesize(&answer).await}}).await{value["audio"]=json!({"mime":"audio/wav","base64":STANDARD.encode(audio)});}}}
+    // Work-web text is text-only. All live speech now uses Phonic.
     Some(value)
 }
 pub(crate) fn router(b:Arc<Broker>)->Router{Router::new().route("/work-bridge/v1",post(entry)).layer(DefaultBodyLimit::max(MAX_PACKET)).with_state(b)}
@@ -202,12 +206,89 @@ pub(crate) async fn activate_from_keychain(owner:String){
     let Ok(client)=reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build()else{key.fill(0);return};
     let maybe=Broker::new(owner.clone(),key,config.grants,client);key.fill(0);let Some(b)=maybe else{return};
     let Ok(listener)=tokio::net::TcpListener::bind(("127.0.0.1",PORT)).await else{return};
+    let live=if b.grants.phonic_live&&b.grants.hermes{tokio::net::TcpListener::bind(("127.0.0.1",crate::work_web_phonic::PORT)).await.ok()}else{None};
+    b.live_bound.store(live.is_some(),Ordering::Release);
     let Ok(mut active)=ACTIVE.lock()else{return};if !b.allowed(){return}
-    let serve=b.clone();let task=tokio::spawn(async move{let _=axum::serve(listener,router(serve)).await;});*active=Some((b,task));
+    let serve=b.clone();let task=tokio::spawn(async move{if let Some(live)=live{let data=serve.clone();let _=tokio::join!(async{axum::serve(listener,router(data)).await},async{axum::serve(live,crate::work_web_phonic::router(serve)).await});}else{let _=axum::serve(listener,router(serve)).await;}});*active=Some((b,task));
 }
 /// Immediately deny all future/in-flight replies and zero the key; closing
 /// the listener cannot interrupt other local applications or mobile gateway.
 pub(crate) fn revoke_active(){if let Ok(mut active)=ACTIVE.lock(){if let Some((b,task))=active.take(){b.revoke();task.abort();}}}
+
+// A local signed-app settings click may amend only the pre-existing owner
+// grant, never create a new Keychain item or expose its key. The macOS item
+// handle modification changes data only (not item attributes/access ACL).
+#[derive(Deserialize)]#[serde(deny_unknown_fields)]pub(crate) struct LiveGrantAccount{account:String}
+#[derive(Deserialize)]#[serde(deny_unknown_fields)]pub(crate) struct LiveGrantChange{account:String,enabled:bool}
+fn local_grant_owner(account:&str,epoch:u64)->bool{!crate::screen_lock::locked()&&crate::screen_lock::epoch()==epoch&&crate::verified_work_owner(account)}
+fn grant_read(bytes:&[u8])->Result<(bool,bool),&'static str>{
+    let config:KeychainConfig=serde_json::from_slice(bytes).map_err(|_|"De bestaande werkverbinding heeft een ongeldige configuratie.")?;
+    let mut encoded=config.key.into_bytes();let decoded=URL_SAFE_NO_PAD.decode(&encoded);encoded.fill(0);
+    let Ok(mut decoded)=decoded else{return Err("De bestaande werkverbinding heeft een ongeldige configuratie.")};let valid=decoded.len()==32;decoded.fill(0);
+    if !valid{return Err("De bestaande werkverbinding heeft een ongeldige configuratie.")}
+    Ok((config.grants.phonic_live,config.enabled&&config.grants.hermes))
+}
+fn grant_patch(bytes:&[u8],enabled:bool)->Result<Option<Vec<u8>>,&'static str>{
+    let (current,eligible)=grant_read(bytes)?;
+    if enabled&&!eligible{return Err("Activeer eerst de bestaande beveiligde werkverbinding met Hermes.")}
+    if current==enabled{return Ok(None)}
+    let mut doc:Value=serde_json::from_slice(bytes).map_err(|_|"Werkverbinding ongeldig.")?;
+    doc["grants"]["phonic_live"]=json!(enabled);
+    let output=serde_json::to_vec(&doc).map_err(|_|"Werkverbinding ongeldig.");
+    if let Value::String(key)=doc["key"].take(){let mut key=key.into_bytes();key.fill(0);}
+    output.map(Some)
+}
+fn stop_live_grant_now(owner:&str){
+    if let Ok(active)=ACTIVE.lock(){if let Some((b,_))=active.as_ref().filter(|(b,_)|b.owner==owner){b.live_bound.store(false,Ordering::Release);}}
+    if crate::phonic::work_live_active(){crate::phonic::stop_remote_if_active();}
+}
+fn grant_result(v:Result<bool,&'static str>)->Response{
+    match v{Ok(enabled)=>([(header::CACHE_CONTROL,"no-store")],Json(json!({"enabled":enabled}))).into_response(),Err(message)=>(StatusCode::SERVICE_UNAVAILABLE,[(header::CACHE_CONTROL,"no-store")],Json(json!({"error":message}))).into_response()}
+}
+pub(crate) async fn live_grant_status(a:LiveGrantAccount)->Response{
+    let owner=a.account.trim().to_ascii_lowercase();let epoch=crate::screen_lock::epoch();
+    if !local_grant_owner(&owner,epoch){return response(StatusCode::FORBIDDEN)}
+    let result=tokio::task::spawn_blocking(move||{
+        let Some(Ok(mut bytes))=crate::stil_sleutelhanger(||security_framework::passwords::get_generic_password(SERVICE,&owner))else{return Err("Bestaande werkverbinding niet beschikbaar. Ontgrendel de sleutelhanger of configureer deze eerst.")};
+        let result=grant_read(&bytes).map(|(enabled,_)|enabled);bytes.fill(0);
+        if !local_grant_owner(&owner,epoch){return Err("Ontgrendel Focus en meld je opnieuw aan.")}
+        result
+    }).await.unwrap_or(Err("Werkverbinding niet beschikbaar."));grant_result(result)
+}
+pub(crate) async fn live_grant_change(a:LiveGrantChange)->Response{
+    let owner=a.account.trim().to_ascii_lowercase();let epoch=crate::screen_lock::epoch();let enabled=a.enabled;
+    if !local_grant_owner(&owner,epoch){return response(StatusCode::FORBIDDEN)}
+    if !enabled{stop_live_grant_now(&owner);}
+    let keychain_owner=owner.clone();
+    let result=tokio::task::spawn_blocking(move||->Result<(),&'static str>{
+        let _slot=crate::KEYCHAIN_SLOT.lock().map_err(|_|"Sleutelhanger niet beschikbaar.")?;
+        if !local_grant_owner(&keychain_owner,epoch){return Err("Ontgrendel Focus en meld je opnieuw aan.")}
+        // Explicit click permits the ordinary macOS Keychain authorization UI.
+        // Never set_generic_password/Add: this existing item handle preserves ACL.
+        let (secret,mut item)=security_framework::os::macos::passwords::find_generic_password(None,SERVICE,&keychain_owner).map_err(|_|"Bestaande werkverbinding niet beschikbaar. Ontgrendel de sleutelhanger of configureer deze eerst.")?;
+        let patch=grant_patch(secret.as_ref(),enabled);drop(secret);
+        if let Some(mut data)=patch?{
+            if !local_grant_owner(&keychain_owner,epoch){data.fill(0);return Err("Ontgrendel Focus en meld je opnieuw aan.")}
+            let result=item.set_password(&data).map_err(|_|"Sleutelhanger kon de bestaande werkverbinding niet bijwerken.");data.fill(0);result?;
+        }
+        Ok(())
+    }).await.unwrap_or(Err("Werkverbinding niet beschikbaar."));
+    if let Err(message)=result{return grant_result(Err(message))}
+    if !local_grant_owner(&owner,epoch){return response(StatusCode::FORBIDDEN)}
+    // Await listener teardown before rebinding. All non-voice grants reload
+    // unchanged from the same existing record; never start a Phonic call here.
+    let old=ACTIVE.lock().ok().and_then(|mut s|s.take());
+    if let Some((b,task))=old{b.revoke();task.abort();let _=task.await;}
+    activate_from_keychain(owner).await;
+    grant_result(Ok(enabled))
+}
+#[cfg(test)]
+#[test]fn phonic_live_grant_patch_preserves_other_fields(){
+    let fixture=json!({"enabled":true,"key":URL_SAFE_NO_PAD.encode([7;32]),"grants":{"hermes":true,"audio":false,"route":true,"layers":true,"stt":false,"mac_locatie":true}});
+    let changed=grant_patch(&serde_json::to_vec(&fixture).unwrap(),true).unwrap().unwrap();let value:Value=serde_json::from_slice(&changed).unwrap();
+    let mut expected=fixture;expected["grants"]["phonic_live"]=json!(true);assert_eq!(value,expected);
+    let cleared=grant_patch(&changed,false).unwrap().unwrap();let value:Value=serde_json::from_slice(&cleared).unwrap();expected["grants"]["phonic_live"]=json!(false);assert_eq!(value,expected);
+}
 
 #[cfg(test)]mod tests{
 use super::*;
@@ -216,7 +297,7 @@ fn read(secret:&[u8;32],v:Envelope)->Value{let iv:[u8;12]=URL_SAFE_NO_PAD.decode
 #[test]fn remaining_voice_budget_keeps_text_before_relay_deadline(){let now=Instant::now();assert_eq!(voice_budget(now+Duration::from_secs(100),now),Some(Duration::from_secs(55)));assert_eq!(voice_budget(now+Duration::from_secs(27),now),Some(Duration::from_secs(27)));assert_eq!(voice_budget(now+Duration::from_secs(1),now),None);assert_eq!(voice_budget(now,now+Duration::from_secs(1)),None);}
 #[test]fn schema_owner_replay_limits(){let owner="fixture@example.invalid";let t=now();let id="a".repeat(32);let valid=json!({"id":id,"owner":owner,"ts":t,"op":{"capability":"route","start":{"lat":52.123,"lon":4.456}}});let req:Request=serde_json::from_value(valid.clone()).unwrap();assert!(req.valid(owner,t));assert!(!req.valid("another@example.invalid",t));assert!(!req.valid(owner,t+31_000));let mut bad=valid.clone();bad["op"]["start"]["lat"]=json!(48.0);assert!(!serde_json::from_value::<Request>(bad).unwrap().valid(owner,t));let mut bad=valid.clone();bad["op"]["start"]["lat"]=json!(52.1234);assert!(!serde_json::from_value::<Request>(bad).unwrap().valid(owner,t));let mut wrong=valid.clone();wrong["op"]["lat"]=json!(52);assert!(serde_json::from_value::<Request>(wrong).is_err());let mut wrong=valid.clone();wrong["op"]=json!({"capability":"kaart-laag","layer":"https://fixture.invalid"});assert!(serde_json::from_value::<Request>(wrong).is_err());let mut r=Rate::default();let at=Instant::now();assert!(r.reserve(&req.id,Bucket::Route,at));r.busy.clear();assert!(!r.reserve(&req.id,Bucket::Route,at));assert!(!r.reserve(&"b".repeat(32),Bucket::Route,at));assert!(r.reserve(&"b".repeat(32),Bucket::Route,at+Duration::from_secs(66)));}
 #[test]fn interoperable_node_fixture(){let secret=[7u8;32];let env:Envelope=serde_json::from_str(r#"{"v":1,"iv":"BAQEBAQEBAQEBAQE","ct":"zIk0KsfkAcArMUeN1aHO5dwymJhgW0dggfADZNtfYTERcBTCJPwFnDnZ-w"}"#).unwrap();let v:Value=serde_json::from_slice(&decrypt(&secret,env).unwrap()).unwrap();assert_eq!(v["fixture"],"Node → Rust");let e=encrypt(&secret,&json!({"fixture":"Rust"})).unwrap();assert_eq!(read(&secret,e)["fixture"],"Rust");}
-#[tokio::test]async fn real_router_status_replay_revoke_no_sources(){let owner="fixture-work-bridge@example.invalid";crate::bind_work_owner("fixture-key-cookie",Some(owner));assert!(!crate::set_web_pending("wrong-cookie",owner,true));assert!(!crate::set_web_pending("fixture-key-cookie","other@example.invalid",true));assert!(crate::set_web_pending("fixture-key-cookie",owner,true));let secret=[8u8;32];let grants=Grants{hermes:false,audio:false,route:false,layers:false,stt:false,mac_locatie:false};let b=Broker::new(owner.into(),secret,grants,reqwest::Client::new()).unwrap();let listener=tokio::net::TcpListener::bind(("127.0.0.1",0)).await.unwrap();let addr=listener.local_addr().unwrap();let router_b=b.clone();let server=tokio::spawn(async move{axum::serve(listener,router(router_b)).await.unwrap();});let url=format!("http://{addr}/work-bridge/v1");let client=reqwest::Client::new();let packet=request(&secret,json!({"id":"a".repeat(32),"ts":now(),"owner":owner,"op":{"capability":"status"}}));let encoded=serde_json::to_vec(&packet).unwrap();let send=||client.post(&url).header("content-type","application/json").body(encoded.clone());let r=send().send().await.unwrap();assert_eq!(r.status(),200);let v=read(&secret,r.json().await.unwrap());assert_eq!(v["resultaat"]["online"],true);assert_eq!(v["resultaat"]["capabilities"],json!(["status"]));assert_eq!(v["resultaat"]["meldingenWachten"],true);assert!(!crate::web_pending("other@example.invalid"));assert_eq!(send().send().await.unwrap().status(),429);let wrong=request(&[9;32],json!({"id":"b".repeat(32),"ts":now(),"owner":owner,"op":{"capability":"status"}}));assert_eq!(client.post(&url).json(&wrong).send().await.unwrap().status(),403);let denied=request(&secret,json!({"id":"c".repeat(32),"ts":now(),"owner":owner,"op":{"capability":"route","start":{"lat":52.123,"lon":4.456}}}));assert_eq!(client.post(&url).json(&denied).send().await.unwrap().status(),403);b.revoke();assert!(b.secret.lock().unwrap().iter().all(|v|*v==0));assert_eq!(send().send().await.unwrap().status(),403);server.abort();crate::clear_work_owner();}
+#[tokio::test]async fn real_router_status_replay_revoke_no_sources(){let owner="fixture-work-bridge@example.invalid";crate::bind_work_owner("fixture-key-cookie",Some(owner));assert!(!crate::set_web_pending("wrong-cookie",owner,true));assert!(!crate::set_web_pending("fixture-key-cookie","other@example.invalid",true));assert!(crate::set_web_pending("fixture-key-cookie",owner,true));let secret=[8u8;32];let grants=Grants{hermes:false,audio:false,route:false,layers:false,stt:false,mac_locatie:false,phonic_live:false};let b=Broker::new(owner.into(),secret,grants,reqwest::Client::new()).unwrap();let listener=tokio::net::TcpListener::bind(("127.0.0.1",0)).await.unwrap();let addr=listener.local_addr().unwrap();let router_b=b.clone();let server=tokio::spawn(async move{axum::serve(listener,router(router_b)).await.unwrap();});let url=format!("http://{addr}/work-bridge/v1");let client=reqwest::Client::new();let packet=request(&secret,json!({"id":"a".repeat(32),"ts":now(),"owner":owner,"op":{"capability":"status"}}));let encoded=serde_json::to_vec(&packet).unwrap();let send=||client.post(&url).header("content-type","application/json").body(encoded.clone());let r=send().send().await.unwrap();assert_eq!(r.status(),200);let v=read(&secret,r.json().await.unwrap());assert_eq!(v["resultaat"]["online"],true);assert_eq!(v["resultaat"]["capabilities"],json!(["status"]));assert_eq!(v["resultaat"]["meldingenWachten"],true);assert!(!crate::web_pending("other@example.invalid"));assert_eq!(send().send().await.unwrap().status(),429);let wrong=request(&[9;32],json!({"id":"b".repeat(32),"ts":now(),"owner":owner,"op":{"capability":"status"}}));assert_eq!(client.post(&url).json(&wrong).send().await.unwrap().status(),403);let denied=request(&secret,json!({"id":"c".repeat(32),"ts":now(),"owner":owner,"op":{"capability":"route","start":{"lat":52.123,"lon":4.456}}}));assert_eq!(client.post(&url).json(&denied).send().await.unwrap().status(),403);b.revoke();assert!(b.secret.lock().unwrap().iter().all(|v|*v==0));assert_eq!(send().send().await.unwrap().status(),403);server.abort();crate::clear_work_owner();}
 }
 
 

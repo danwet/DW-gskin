@@ -18,12 +18,12 @@ assert.match(shell,/const webSamAccount = !desktop && bredeInstellingen && docum
 assert.match(shell,/<WebSamLijnen key=\{webSamAccount\} account=\{webSamAccount\} stemming="rust"/);
 assert.match(shell,/BriefingLijnenPlek.Provider value=\{desktop \? briefingPlek : null\}/);
 assert(!portal.includes('<WebSamLijnen'),'Web line must not depend on the native briefing mount');
-assert.match(ui,/workBridgeRequest\(spraak\?\{capability:'hermes-audio'/);assert.match(ui,/capability:'hermes',vraag:tekst/);
-assert.match(ui,/c\.signal/);assert.match(ui,/openSamWebAudio\(\)/);assert.match(ui,/visibilitychange/);assert.match(ui,/audio\?\.stop/);assert.match(ui,/autoTurn:true/);assert.match(ui,/spraak:wilAudio/);
-assert(!/SpeechRecognition|speechSynthesis|\/native\/|WebSocket\(/.test(ui));
-console.log('Sam web: bounded local WAV, text fallback, bounded history, explicit desktop bridge, cancel and no external speech route');
+assert(ui.includes('startSamWebGesprek(account,controller.signal'));
+assert(ui.includes('visibilitychange')&&ui.includes('s?.gesprek?.stop()'));
+assert(!/hermes-audio|openSamWebMic|workBridgeRequest|SpeechRecognition|speechSynthesis/.test(ui));
+console.log('Sam web: legacy bounded WAV/context helpers retain their tests; active desktop route is realtime voice-only.');
 
-
+// Legacy isolated turn primitive remains covered; not used by current callers.
 // Synthetic PCM frames only. Silence never uploads; short voiced turn is
 // bounded, includes pre-roll, and ends without a manual send button.
 const frame=(amp)=>{const a=new Uint8Array(640),d=new DataView(a.buffer);for(let n=0;n<320;n++)d.setInt16(n*2,Math.round(amp*Math.sin(n*.13)),true);return a;};

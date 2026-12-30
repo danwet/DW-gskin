@@ -96,3 +96,36 @@ is still required before activation.
 Rollback: stop connector and revoke the bearer tokens; disable or delete the
 isolated Worker if no other service uses it. No DNS changes or home inbound
 listener need reverting.
+
+## Explicit live Phonic calls (separate lane)
+
+The existing encrypted `/work-bridge/v1` request/response data path and Mac
+connector authentication remain unchanged. Voice uses the existing Worker host,
+not the Vercel data endpoint per audio frame. The authenticated same-origin
+Vercel `/api/work-bridge/phonic-ticket` route seals a 30-second native ticket
+and registers its encrypted envelope plus a SHA-256 hash of a random one-use
+browser ticket on `/voice/register` using the server-only relay token. Only the
+browser receives the per-call encryption key and one-use ticket over HTTPS.
+The Worker cannot decrypt audio or native ticket; the browser never gets the
+Phonic API key, Mac connector token or permanent relay token.
+
+The browser opens `/voice/web` with the exact production Origin. The first
+text frame proves the ticket, without any query string. A valid browser auth
+consumes the ticket and sends a `voice_offer` over the existing authenticated
+Mac connector. The connector opens a separate authenticated WSS `/voice/mac`
+with the session ID in a header; its only local destination is
+`ws://127.0.0.1:47193/phonic-live/v1`. It sends the opaque auth envelope and
+relays strictly framed binary only. Native sends encrypted `ready`, and only
+an explicit encrypted client `start` opens Phonic. Closing either socket or
+exceeding the fixed call cap closes both. No automatic reconnect of a call,
+no cloud/model fallback, no speech or audio written to relay storage or logs.
+The ticket registration is entirely ephemeral; eviction fails closed.
+
+For deployment use the same Worker/SQLite Durable Object and existing secret
+bindings. `VOICE_WEB_ORIGIN` is the exact production application Origin. Upgrade
+the Worker first (old data path backward-compatible), then replace only the
+connector source files and restart its existing LaunchAgent; the public call
+client is published only after those are ready and the Mac's explicit Phonic
+capability is available. The Mac-authenticated native voice listener and client
+must enforce the same sequence/AEAD/frame contract. No provider traffic is
+needed for `node --test verify-voice.mjs` or the Vercel ticket fixture.

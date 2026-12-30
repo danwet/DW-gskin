@@ -1,4 +1,5 @@
 import {pathToFileURL} from 'node:url';
+import {VOICE_MAC,VOICE_MAX,voiceFrame,voiceOffer} from './voice-relay.mjs';
 import {MAX_BODY,MAX_FRAME,MAX_INFLIGHT,BROKER_TIMEOUT,BROKER_URL,MAC_PATH,validToken,requestFrame,parseEnvelope,boundedText,isJson} from './protocol.mjs';
 
 export function configFromEnv(env=process.env){
@@ -30,8 +31,8 @@ export async function forwardPacket(frame,{fetcher=fetch,signal,timeout=BROKER_T
 }
 
 export class SocketSession {
-  constructor(socket,{forward=forwardPacket,heartbeatMs=55_000,pongMs=18_000,onEnd=()=>{}}={}){
-    this.socket=socket;this.forward=forward;this.heartbeatMs=heartbeatMs;this.pongMs=pongMs;this.onEnd=onEnd;
+  constructor(socket,{forward=forwardPacket,heartbeatMs=55_000,pongMs=18_000,onEnd=()=>{},onVoiceOffer=()=>{}}={}){
+    this.socket=socket;this.forward=forward;this.heartbeatMs=heartbeatMs;this.pongMs=pongMs;this.onEnd=onEnd;this.onVoiceOffer=onVoiceOffer;
     this.active=new Map();this.seen=new Set();this.ended=false;this.pongTimer=undefined;this.heartbeat=undefined;
     socket.on('open',()=>this.startHeartbeat());
     socket.on('message',(data,isBinary)=>this.message(data,isBinary));
@@ -65,6 +66,7 @@ export class SocketSession {
     if(isBinary||typeof data!=='string'&&!Buffer.isBuffer(data)||Buffer.byteLength(data)>MAX_FRAME){this.invalid();return;}
     const text=typeof data==='string'?data:data.toString('utf8');
     if(text==='pong'){clearTimeout(this.pongTimer);this.pongTimer=undefined;return;}
+    const offer=voiceOffer(text);if(offer){this.onVoiceOffer(offer);return;}
     const v=requestFrame(text);
     if(!v||this.seen.has(v.id)||this.active.size>=MAX_INFLIGHT){this.invalid();return;}
     this.seen.add(v.id);
@@ -78,8 +80,31 @@ export class SocketSession {
   }
 }
 
+// A second bounded socket only on an authenticated relay offer. The connector
+// cannot decrypt audio, native auth envelope or control. Never proxy an input
+// URL to the Mac, and do not open Phonic or a microphone here.
+export const LOCAL_VOICE_URL='ws://127.0.0.1:47193/phonic-live/v1';
+export function startVoicePipe({url,token,WebSocket,offer,onEnd=()=>{}}){
+ let remote,local,ended=false,connectTimer,endTimer;const seq={client:0n,server:0n};
+ const terminate=s=>{try{s?.terminate();}catch{}};
+ const stop=()=>{if(ended)return;ended=true;clearTimeout(connectTimer);clearTimeout(endTimer);terminate(local);terminate(remote);onEnd();};
+ const forward=(raw,isBinary,dir,peer)=>{if(ended)return;if(!isBinary||!peer||peer.readyState!==1||peer.bufferedAmount>2_000_000){stop();return;}const frame=voiceFrame(raw,dir,seq[dir]);if(!frame){stop();return;}seq[dir]++;try{peer.send(frame,{binary:true});}catch{stop();}};
+ try{
+  const target=new URL(url);if(target.protocol!=='wss:'||target.pathname!==MAC_PATH||target.search||target.hash){stop();return stop;}target.pathname=VOICE_MAC;
+  remote=new WebSocket(target.href,{headers:{Authorization:'Bearer '+token,'X-Focus-Voice-Session':offer.sessie},maxPayload:VOICE_MAX,perMessageDeflate:false,handshakeTimeout:8000,followRedirects:false,rejectUnauthorized:true});
+  remote.on('error',stop);remote.on('close',stop);remote.on('message',(data,binary)=>forward(data,binary,'client',local));
+  connectTimer=setTimeout(stop,12_000);endTimer=setTimeout(stop,330_000);
+  remote.on('open',()=>{if(ended)return;try{
+   local=new WebSocket(LOCAL_VOICE_URL,{maxPayload:VOICE_MAX,perMessageDeflate:false,handshakeTimeout:5000,followRedirects:false});
+   local.on('error',stop);local.on('close',stop);local.on('message',(data,binary)=>forward(data,binary,'server',remote));
+   local.on('open',()=>{if(ended)return;clearTimeout(connectTimer);try{local.send(JSON.stringify({type:'auth',envelope:offer.envelope}));}catch{stop();}});
+  }catch{stop();}});
+ }catch{stop();}
+ return stop;
+}
+
 export function startConnector({url,token,WebSocket}){
-  let stopped=false,attempt=0,timer,socket,session;
+  let stopped=false,attempt=0,timer,socket,session,voice;
   const reconnect=()=>{
     if(stopped)return;
     const wait=Math.min(60_000,1_000*2**Math.min(attempt++,6))+Math.floor(Math.random()*1_000);
@@ -89,13 +114,13 @@ export function startConnector({url,token,WebSocket}){
     if(stopped)return;
     try{
       socket=new WebSocket(url,{headers:{Authorization:'Bearer '+token},maxPayload:MAX_FRAME,perMessageDeflate:false,handshakeTimeout:12_000,followRedirects:false,rejectUnauthorized:true});
-      session=new SocketSession(socket,{onEnd:reconnect});
+      session=new SocketSession(socket,{onEnd:()=>{voice?.();voice=null;reconnect();},onVoiceOffer:offer=>{if(voice)return;let ended=false;const finish=()=>{ended=true;voice=null;};const stop=startVoicePipe({url,token,WebSocket,offer,onEnd:finish});if(!ended)voice=stop;}});
       socket.on('open',()=>{attempt=0;});
     }catch{reconnect();}
   };
   connect();
   return ()=>{
-    stopped=true;clearTimeout(timer);session?.end();
+    stopped=true;clearTimeout(timer);voice?.();voice=null;session?.end();
     try{socket?.terminate();}catch{}
   };
 }

@@ -5,12 +5,15 @@ class FocusSamPCM extends AudioWorkletProcessor {
   constructor() {
     super();this.ratio=sampleRate/16000;this.phase=0;this.previous=0;
     this.frame=new Int16Array(320);this.offset=0;this.muted=false;this.active=false;
-    this.port.onmessage=e=>{if(e.data?.type==="mute")this.muted=e.data.value===true;if(e.data?.type==="active")this.active=e.data.value===true;};
+    this.port.onmessage=e=>{
+      if(e.data?.type==="mute"){this.muted=e.data.value===true;this.previous=0;this.phase=0;this.offset=0;}
+      if(e.data?.type==="active"){this.active=e.data.value===true;this.previous=0;this.phase=0;this.offset=0;}
+    };
   }
   process(inputs,outputs) {
     for(const channel of outputs[0]??[])channel.fill(0);
     const input=inputs[0]?.[0];if(!input||!input.length)return true;
-    if(!this.active){this.previous=input[input.length-1];this.phase=0;this.offset=0;return true;}
+    if(!this.active){this.previous=0;this.phase=0;this.offset=0;return true;}
     // Work in the interval between consecutive samples, carrying phase over
     // callbacks. This preserves output duration at 44.1/48kHz.
     for(let i=0;i<input.length;i++){

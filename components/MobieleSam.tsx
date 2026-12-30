@@ -60,11 +60,11 @@ export function MobieleSam({cards=false,owner=""}:{cards?:boolean;owner?:string}
     if(!open||!svg.current)return;
     let done=false;const el=svg.current;
     void maakLijnbeweging(el,()=>meter.current).then(a=>{if(done){a.ruimOp();return;}animation.current=a;
-      const s=faseRef.current;a.beweeg(s==="speaking"?"spreekt":s==="connecting"||s==="thinking"?"denkt":s==="listening"?"gereed":"rust","nieuwsgierigheid");
+      const s=faseRef.current;a.beweeg(s==="speaking"?"spreekt":s==="connecting"||s==="thinking"?"denkt":s==="listening"?"luistert":"rust","nieuwsgierigheid");
     }).catch(()=>{});
     return()=>{done=true;animation.current?.ruimOp();animation.current=null};
   },[open]);
-  useEffect(()=>{const status:LijnStatus=fase==="speaking"?"spreekt":fase==="connecting"||fase==="thinking"?"denkt":fase==="listening"?"gereed":"rust";animation.current?.beweeg(status,"nieuwsgierigheid")},[fase]);
+  useEffect(()=>{const status:LijnStatus=fase==="speaking"?"spreekt":fase==="connecting"||fase==="thinking"?"denkt":fase==="listening"?"luistert":"rust";animation.current?.beweeg(status,"nieuwsgierigheid")},[fase]);
   if(!mobile)return null;
   return createPortal(<>
     <button ref={fab} type="button" className={"mobiele-sam-knop glas-als-menubalk focus-ring"+(cards?" mobiele-sam-knop-kaarten":"")}

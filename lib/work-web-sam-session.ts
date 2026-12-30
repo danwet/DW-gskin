@@ -1,42 +1,128 @@
 "use client";
-import {readWorkBridgeStatus} from './work-web-bridge-contract';
-import {workBridgeRequest,WorkBridgeRequestError} from './work-web-bridge-client';
-import {beginWebVoiceSessie,type WebVoiceSessie} from './work-web-voice-session';
-import {openSamWebAudio,openSamWebMic,leesSamWebAntwoord,korteSamWebContext,STILLE_METER,type SamWebBeurt,type SamWebAudio} from './work-web-sam';
 import type {SamGesprek,MobieleSamFase} from './mobiele-sam';
+import {leesPhonicLiveTicket,phonicLiveCipher,phonicLiveKey,type PhonicLivePacket} from './work-web-phonic-crypto';
 type AudioSessionLike={type:string};
 const audioSession=()=> (navigator as Navigator&{audioSession?:AudioSessionLike}).audioSession;
 export const ondersteuntSamLuidspreker=()=>typeof navigator!=='undefined'&&typeof audioSession()?.type==='string';
 export type SamWebGesprek=SamGesprek&{speaker:(value:boolean)=>boolean};
-// Public and PWA only. The existing private native call route is untouched.
-// Same credentialed, fixed capability request and turn primitives as desktop web.
+const NOOP:SamWebGesprek={stop(){},mute(){},speaker(){return false;}};
+const STIL={gemiddeld:-160,piek:-160};
+// User-initiated realtime connection to the same Mac Phonic route. The
+// private Tailscale variant remains in mobiele-sam.ts. No Whisper/Chatterbox,
+// turn recordings, public Phonic key, persistence or automatic retries.
 export function startSamWebGesprek(owner:string,signal:AbortSignal,onFase:(fase:MobieleSamFase,message?:string)=>void,onMeter:(rms:number,peak:number)=>void):SamWebGesprek{
- const c=new AbortController();let warm:WebVoiceSessie|null=null,speaker=false,muted=false,closed=false,ready=false,busy=false,recent:SamWebBeurt[]=[],mic:ReturnType<typeof openSamWebMic>|null=null,raf=0,timer:ReturnType<typeof setTimeout>|undefined;
- // The web Audio Session API requests a mode; it is not a hardware route switch.
- // iOS may choose an earpiece, built-in speaker or connected audio device.
- const session=audioSession(),original=session?.type;let applied:string|undefined,playing=false;
- const mode=(type:string)=>{if(!session)return false;try{session.type=type;if(session.type!==type)return false;applied=type;return true;}catch{return false;}};
- const restore=()=>{if(session&&original&&session.type===applied){try{session.type=original;}catch{}}};
- // Unlock on the explicit call-button gesture, not a background status event.
- const audio=owner.trim()&&!signal.aborted?openSamWebAudio():null;
- const stopMic=()=>{mic?.cancel();mic=null;};
- const stop=()=>{if(closed)return;closed=true;c.abort();warm?.end();warm=null;stopMic();audio?.stop();restore();clearTimeout(timer);cancelAnimationFrame(raf);signal.removeEventListener('abort',stop);onMeter(STILLE_METER.gemiddeld,STILLE_METER.piek);recent=[];};
+ if(!owner.trim()||signal.aborted){onFase('error','Meld je eerst aan bij Focus.');return NOOP;}
+ if(!navigator.mediaDevices?.getUserMedia||!window.AudioContext||!crypto.subtle){onFase('error','Microfoon of veilige spraakverbinding is niet beschikbaar.');return NOOP;}
+ let audio:AudioContext;try{audio=new AudioContext()}catch{onFase('error','Audio kon niet starten.');return NOOP;}
+ const speakerGain=audio.createGain(),meter=audio.createAnalyser();speakerGain.connect(meter);meter.connect(audio.destination);meter.fftSize=256;
+ const session=audioSession(),original=session?.type;let applied:string|undefined;
+ // Keep full-duplex audio. Do not select playback-only mode just to simulate
+ // a hardware speaker switch; iOS/browser chooses the physical output.
+ if(session)try{session.type='play-and-record';if(session.type==='play-and-record')applied=session.type;}catch{}
+ const resume=audio.resume(); // must happen directly on the user tap
+ const c=new AbortController();let closed=false,ended=false,muted=false,authorized=false,started=false,ready=false;
+ let socket:WebSocket|null=null,cipher:ReturnType<typeof phonicLiveCipher>|null=null,stream:MediaStream|null=null,worklet:AudioWorkletNode|null=null;
+ let sendChain=Promise.resolve(),receiveChain=Promise.resolve(),sendPending=0,receivePending=0;
+ let next=0,raf=0,finishTimer=0,connectTimer=0;let nextPhase:MobieleSamFase='listening';const sources=new Set<AudioBufferSourceNode>();
+ const clearPlayback=()=>{for(const s of sources)try{s.stop();s.disconnect()}catch{}sources.clear();next=0;onMeter(-160,-160);};
+ const stopMic=()=>{ready=false;worklet?.port.postMessage({type:'active',value:false});worklet?.disconnect();worklet=null;stream?.getTracks().forEach(t=>t.stop());stream=null;};
+ const closeSocket=()=>{try{socket?.close()}catch{}socket=null;cipher=null;};
+ const stop=()=>{
+  if(closed)return;closed=true;c.abort();stopMic();clearPlayback();clearTimeout(connectTimer);clearTimeout(finishTimer);cancelAnimationFrame(raf);
+  signal.removeEventListener('abort',stop);window.removeEventListener('pagehide',stop);document.removeEventListener('visibilitychange',hidden);
+  if(session&&original&&session.type===applied)try{session.type=original}catch{}
+  void audio.close().catch(()=>{});
+  // Closing the lane is itself an immediate cancellation at the Mac; send
+  // an encrypted stop if already authorized, with an absolute short bound.
+  const ws=socket,codec=cipher;
+  if(ws?.readyState===WebSocket.OPEN&&codec&&authorized&&sendPending===0){
+   const cutoff=window.setTimeout(closeSocket,150);
+   void sendChain.then(()=>codec.seal({type:2,control:{type:'stop'}})).then(frame=>{if(socket===ws&&ws.readyState===WebSocket.OPEN)ws.send(frame);}).catch(()=>{}).finally(()=>{clearTimeout(cutoff);closeSocket();});
+  }else closeSocket();
+ };
  const fail=(message:string)=>{if(closed)return;stop();onFase('error',message);};
- const end=()=>{if(closed)return;stop();onFase('ended');};
- const watch=()=>{if(closed)return;const m=audio?.meter()??STILLE_METER;onMeter(m.gemiddeld,m.piek);raf=requestAnimationFrame(watch);};
- const listen=()=>{if(closed||muted||!ready||busy||mic||document.visibilityState!=='visible')return;
-  mode('play-and-record');
-  mic=openSamWebMic(c.signal,r=>{if(!closed)onFase(r?'listening':'connecting',r?'':'Microfoontoegang vragen…');},recorded=>{mic=null;if(closed||muted)return;if(!recorded){end();return;}void send(recorded);},()=>{mic=null;if(!closed&&!muted)fail('Microfoon niet beschikbaar. Controleer je toestemming en probeer opnieuw.');},{autoTurn:true});
+ const hidden=()=>{if(document.visibilityState!=='visible')stop();};
+ signal.addEventListener('abort',stop,{once:true});window.addEventListener('pagehide',stop);document.addEventListener('visibilitychange',hidden);
+ if(signal.aborted||document.visibilityState!=='visible'){void resume.catch(()=>{});stop();return NOOP;}
+ onFase('connecting');
+ connectTimer=window.setTimeout(()=>fail('Sam reageert niet. Probeer opnieuw.'),30000);
+ const buffer=new Float32Array(meter.fftSize);
+ const measure=()=>{if(closed)return;meter.getFloatTimeDomainData(buffer);let sum=0,peak=0;for(const x of buffer){sum+=x*x;peak=Math.max(peak,Math.abs(x));}onMeter(20*Math.log10(Math.max(1e-8,Math.sqrt(sum/buffer.length))),20*Math.log10(Math.max(1e-8,peak)));raf=requestAnimationFrame(measure);};raf=requestAnimationFrame(measure);
+ const enqueue=(packet:PhonicLivePacket)=>{
+  if(closed||!socket||!cipher)return;
+  if(sendPending>=25||socket.bufferedAmount>640*50){fail('De spraakverbinding is te traag.');return;}
+  sendPending++;
+  // Encode strictly in capture order. No new PCM leaves after hangup. A
+  // frame already captured before the microphone mute may finish encryption.
+  sendChain=sendChain.then(async()=>{
+   if(closed||!cipher||!socket||socket.readyState!==WebSocket.OPEN||packet.type===1&&(!ready||muted))return;
+   const bytes=await cipher.seal(packet);if(!closed&&socket?.readyState===WebSocket.OPEN)socket.send(bytes);
+  }).catch(()=>fail('De beveiligde spraakverbinding is onderbroken.')).finally(()=>{sendPending--;});
  };
- const send=async(recorded:SamWebAudio)=>{if(closed||busy)return;busy=true;onFase('thinking');
-  try{const sessie=await warm?.ready;if(closed)return;const r=leesSamWebAntwoord(await workBridgeRequest({capability:'hermes-audio',audio:recorded,recenteGesprek:korteSamWebContext(recent),spraak:true,...(sessie?{sessie}:{})},c.signal));if(closed)return;if(!r?.vraag)throw Error('Ongeldig antwoord');recent=korteSamWebContext([...recent,{vraag:r.vraag,antwoord:r.antwoord}]);
-   if(!audio||!r.audio){fail(r.antwoord+' — Spraak niet beschikbaar.');return;}playing=true;mode(speaker?'playback':'play-and-record');onFase('speaking');const played=await audio.play(r.audio,c.signal);playing=false;if(closed)return;if(!played){fail(r.antwoord+' — Afspelen lukte niet.');return;}
-   busy=false;if(muted){onFase('listening','Microfoon gedempt.');return;}timer=setTimeout(listen,250);
-  }catch(e){if(closed)return;fail(e instanceof WorkBridgeRequestError&&e.reden==='forbidden'?'Meld je opnieuw aan bij Focus.':e instanceof WorkBridgeRequestError&&e.reden==='timeout'?'Lokale verwerking duurde te lang. Probeer opnieuw.':e instanceof WorkBridgeRequestError&&e.reden==='unavailable'?'Spraakherkenning of verwerking op je Mac lukte niet. Probeer opnieuw.':'Je Mac kon deze vraag niet beantwoorden. Probeer opnieuw.');}
+ const play=(data:ArrayBuffer)=>{
+  if(closed||ended||!started||!data.byteLength||data.byteLength%2||data.byteLength>500000)return;
+  const pcm=new DataView(data),b=audio.createBuffer(1,data.byteLength/2,24000),out=b.getChannelData(0);
+  for(let i=0;i<out.length;i++)out[i]=pcm.getInt16(i*2,true)/32768;
+  // Match the native initial 140ms jitter buffer only on a fresh/drained timeline.
+  const at=next>audio.currentTime?next:audio.currentTime+.14;if(at-audio.currentTime>4){fail('De audioverbinding is te traag.');return;}
+  const s=audio.createBufferSource();s.buffer=b;s.connect(speakerGain);sources.add(s);
+  s.onended=()=>{sources.delete(s);s.disconnect();if(!sources.size&&!closed&&!ended)onFase(nextPhase);};
+  s.start(at);next=at+b.duration;onFase('speaking');
  };
- signal.addEventListener('abort',stop,{once:true});
- if(!owner.trim()||signal.aborted){stop();onFase('error','Meld je eerst aan bij Focus.');return {stop,mute:()=>{},speaker:()=>false};}
- watch();onFase('connecting');
- void workBridgeRequest({capability:'status'},AbortSignal.any([c.signal,AbortSignal.timeout(8000)])).then(raw=>{if(closed)return;const s=readWorkBridgeStatus(raw);if(!s?.online||!s.capabilities.includes('hermes-audio')||!s.capabilities.includes('audio')||!audio){fail('Spraak via je Mac is niet beschikbaar.');return;}ready=true;if(s.capabilities.includes('voice-session'))warm=beginWebVoiceSessie();listen();}).catch(e=>{if(!closed)fail(e instanceof WorkBridgeRequestError&&e.reden==='forbidden'?'Meld je opnieuw aan bij Focus.':'Je Mac is niet bereikbaar via de privéverbinding.');});
- return {stop,speaker(next){if(closed||!session)return false;speaker=next;return playing?mode(next?'playback':'play-and-record'):true;},mute(next){if(closed||muted===next)return;muted=next;if(next){stopMic();clearTimeout(timer);if(!busy)onFase('listening','Microfoon gedempt.');}else if(!busy)listen();}};
+ const finish=(message?:string)=>{
+  if(closed||ended)return;ended=true;stopMic();
+  const delay=Math.max(0,Math.min(4500,(next-audio.currentTime)*1000+60));
+  clearTimeout(connectTimer);finishTimer=window.setTimeout(()=>{if(!closed){if(message)fail(message);else{stop();onFase('ended');}}},delay);
+ };
+ const onPacket=(packet:PhonicLivePacket)=>{
+  if(closed||ended)return;
+  if(packet.type===1){if(!authorized||!started){fail('Ongeldig antwoord van Sam.');return;}play(packet.audio);return;}
+  const v=packet.control;
+  if(!authorized){
+   if(v.type!=='ready'||Object.keys(v).length!==1){fail('De beveiligde verbinding is geweigerd.');return;}
+   authorized=true;started=true;enqueue({type:2,control:{type:'start'}});return;
+  }
+  if(v.type==='error'){fail('Sam kon de spraakverbinding niet openen of behouden.');return;}
+  if(v.type==='remote_interrupt'){nextPhase='listening';clearPlayback();onFase('listening');return;}
+  if(v.type==='ended'){finish();return;}
+  if(v.type==='state'){
+   if(v.active===false){finish(v.state==='error'?'De verbinding met Sam is onderbroken.':undefined);return;}
+   if(v.active===true&&(v.state==='listening'||v.state==='thinking'||v.state==='speaking')){
+    if(!ready){ready=true;clearTimeout(connectTimer);worklet?.port.postMessage({type:'active',value:true});}
+    nextPhase=v.state;onFase(sources.size&&v.state==='listening'?'speaking':v.state);
+   }else if(v.active===true&&v.state==='connecting')onFase('connecting');
+  }
+ };
+ const openTransport=async()=>{
+  // The ticket is issued only after mic permission and worklet are ready.
+  const r=await fetch('/api/work-bridge/phonic-ticket',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:'{}',signal:AbortSignal.any([c.signal,AbortSignal.timeout(10000)])});
+  if(!r.ok)throw Error(r.status===401||r.status===403?'auth':'offline');
+  const ticket=leesPhonicLiveTicket(await r.json());if(!ticket)throw Error('offline');
+  const key=await phonicLiveKey(ticket.key);ticket.key="";if(closed)return;
+  cipher=phonicLiveCipher(key,ticket.sessie);
+  const ws=new WebSocket(ticket.url);socket=ws;ws.binaryType='arraybuffer';
+  ws.onopen=()=>{if(closed||Date.now()>=ticket.expires){closeSocket();if(!closed)fail('De verbinding is verlopen. Probeer opnieuw.');return;}ws.send(JSON.stringify({type:'auth',sessie:ticket.sessie,ticket:ticket.ticket}));ticket.ticket="";};
+  ws.onerror=()=>{if(!closed&&!ended)fail('Sam op je Mac is niet bereikbaar.');};
+  ws.onclose=()=>{if(!closed&&!ended)fail('Verbinding met Sam verbroken.');};
+  ws.onmessage=e=>{
+   if(closed||ended)return;
+   if(!(e.data instanceof ArrayBuffer)||receivePending>=100){fail('Ongeldig antwoord van de beveiligde verbinding.');return;}
+   const data=e.data;receivePending++;
+   receiveChain=receiveChain.then(async()=>{if(!closed&&cipher)onPacket(await cipher.open(data));}).catch(()=>fail('De beveiligde verbinding is ongeldig.')).finally(()=>{receivePending--;});
+  };
+ };
+ if(!audio.audioWorklet){void resume.catch(()=>{});fail('AudioWorklet is niet beschikbaar in deze browser.');return NOOP;}
+ void Promise.all([resume,navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false}).then(s=>{
+  if(closed){s.getTracks().forEach(t=>t.stop());throw Error('cancelled');}stream=s;return s;
+ }),audio.audioWorklet.addModule('/phonic-mobile-pcm.js')]).then(()=>{
+  if(closed||!stream)return;
+  const source=audio.createMediaStreamSource(stream);worklet=new AudioWorkletNode(audio,'focus-sam-pcm',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]});
+  const silence=audio.createGain();silence.gain.value=0;source.connect(worklet);worklet.connect(silence);silence.connect(audio.destination);
+  worklet.port.onmessage=e=>{if(!closed&&ready&&!muted&&e.data instanceof ArrayBuffer&&e.data.byteLength===640)enqueue({type:1,audio:e.data});};
+  return openTransport();
+ }).catch(e=>{if(!closed)fail(e?.name==='NotAllowedError'?'Geef Focus microfoontoegang om te bellen.':e?.message==='auth'?'Meld je opnieuw aan bij Focus.':'Sam op je Mac is niet bereikbaar of audio kon niet starten.');});
+ return {stop,speaker(next){return !closed&&!next&&!!applied;},mute(value){
+  if(closed||muted===value)return;muted=value;
+  stream?.getAudioTracks().forEach(t=>{t.enabled=!value;});worklet?.port.postMessage({type:'mute',value});
+ }};
 }

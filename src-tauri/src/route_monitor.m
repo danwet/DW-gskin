@@ -13,15 +13,46 @@ static NSUInteger routeGeneration=0;
 static NSString *normaliseer(NSString *s) {
     return [[s lowercaseString] stringByReplacingOccurrencesOfString:@"[^\\p{L}\\p{N}]" withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,s.length)];
 }
+static NSString *schoonAdres(NSString *s) {
+    return [s stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+static NSString *huisnummerSleutel(NSString *s) {
+    // Preserve slash and hyphen separators: 12/2 must never equal 122.
+    return [[s lowercaseString] stringByReplacingOccurrencesOfString:@"\\s+" withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0,s.length)];
+}
+static NSString *landCode(NSString *s) {
+    NSString *n=normaliseer(s);
+    if([@[@"nederland",@"netherlands",@"nl"] containsObject:n])return @"NL";
+    if([@[@"belgië",@"belgie",@"belgium",@"be"] containsObject:n])return @"BE";
+    return nil;
+}
+// Match the entered components, not substrings of the entire address. If an
+// explicit postcode is present it must match, even if the locality matches.
+// A different municipal locality is acceptable only on an exact postcode.
+static BOOL controleerAdresDelen(NSString *adres,NSString *straat,NSString *nummer,NSString *plaats,NSString *postcode,NSString *land) {
+    if(!adres.length||!straat.length||!nummer.length)return NO;
+    NSArray<NSString*> *delen=[adres componentsSeparatedByString:@","];if(delen.count<2)return NO;
+    NSString *eerste=schoonAdres(delen.firstObject);
+    NSRange n=[eerste rangeOfString:@"\\s+[0-9][\\p{L}0-9/-]*$" options:NSRegularExpressionSearch];
+    if(n.location==NSNotFound||n.location==0)return NO;
+    NSString *gevraagdeStraat=schoonAdres([eerste substringToIndex:n.location]);
+    NSString *gevraagdNummer=schoonAdres([eerste substringFromIndex:n.location]);
+    if(![normaliseer(gevraagdeStraat) isEqualToString:normaliseer(straat)]||![huisnummerSleutel(gevraagdNummer) isEqualToString:huisnummerSleutel(nummer)])return NO;
+    NSMutableArray<NSString*> *rest=[[delen subarrayWithRange:NSMakeRange(1,delen.count-1)] mutableCopy];
+    NSString *verwachtLand=landCode(rest.lastObject);if(verwachtLand){[rest removeLastObject];if(![verwachtLand isEqualToString:[land uppercaseString]])return NO;}
+    NSString *stad=schoonAdres([rest componentsJoinedByString:@" "]);
+    NSString *zipPat=[verwachtLand isEqualToString:@"BE"]?@"\\b[1-9][0-9]{3}\\b":@"\\b[1-9][0-9]{3}\\s*[A-Za-z]{2}\\b";
+    NSRange zip=[stad rangeOfString:zipPat options:NSRegularExpressionSearch];
+    if(zip.location!=NSNotFound){NSString *gevraagd=[stad substringWithRange:zip];if(!postcode.length||![normaliseer(gevraagd) isEqualToString:normaliseer(postcode)])return NO;return YES;}
+    return plaats.length>0&&normaliseer(stad).length>0&&[normaliseer(stad) isEqualToString:normaliseer(plaats)];
+}
+// Fixture entry point: only pure address comparison, never a geocoder call.
+int focus_route_address_matches(const char *adres,const char *straat,const char *nummer,const char *plaats,const char *postcode,const char *land){
+    if(!adres||!straat||!nummer||!plaats||!postcode||!land)return 0;
+    return controleerAdresDelen([NSString stringWithUTF8String:adres],[NSString stringWithUTF8String:straat],[NSString stringWithUTF8String:nummer],[NSString stringWithUTF8String:plaats],[NSString stringWithUTF8String:postcode],[NSString stringWithUTF8String:land])?1:0;
+}
 static BOOL controleerAdres(CLPlacemark *p, NSString *adres) {
-    if (!p.location || !CLLocationCoordinate2DIsValid(p.location.coordinate) || !p.thoroughfare.length || !p.subThoroughfare.length || !p.locality.length) return NO;
-    NSString *clean=normaliseer(adres);
-    // Reject approximate/ambiguous geocodes: the entered street, house number
-    // and either locality or postcode must be present in the returned address.
-    NSString *straatNummer=normaliseer([p.thoroughfare stringByAppendingString:p.subThoroughfare]);
-    NSString *plaats=normaliseer(p.locality);
-    NSString *postcode=normaliseer(p.postalCode ?: @"");
-    return [clean containsString:straatNummer] && ((plaats.length>1 && [clean containsString:plaats]) || (postcode.length>3 && [clean containsString:postcode]));
+    return p.location&&CLLocationCoordinate2DIsValid(p.location.coordinate)&&controleerAdresDelen(adres,p.thoroughfare,p.subThoroughfare,p.locality,p.postalCode,p.ISOcountryCode);
 }
 static int focus_route_request(double lat,double lon,const char *adres,double arrival,FocusRouteEta *out,FocusRoutePoint *punten,size_t capacity,size_t *count) {
     if (!out || !adres || [NSThread isMainThread]) return 0;
@@ -32,20 +63,21 @@ static int focus_route_request(double lat,double lon,const char *adres,double ar
     dispatch_semaphore_t sem=dispatch_semaphore_create(0);
     __block FocusRouteEta result={0,0};
     __block NSData *resultPoints=nil;
-    __block BOOL ok=NO,afgelopen=NO;
+    __block int status=0;
+    __block BOOL afgelopen=NO;
     __block CLGeocoder *geocoder=nil;
     __block MKDirections *route=nil;
     dispatch_async(dispatch_get_main_queue(), ^{
         @autoreleasepool {
             NSUInteger generatie=routeGeneration;
-            void (^finish)(BOOL,FocusRouteEta)=^(BOOL success,FocusRouteEta eta) {
+            void (^finish)(int,FocusRouteEta)=^(int code,FocusRouteEta eta) {
                 if (afgelopen) return;
-                afgelopen=YES;ok=success;result=eta;
+                afgelopen=YES;status=code;result=eta;
                 dispatch_semaphore_signal(sem);
             };
             void (^calculate)(CLLocationCoordinate2D)=^(CLLocationCoordinate2D target) {
                 if(afgelopen) return;
-                if(generatie!=routeGeneration){finish(NO,(FocusRouteEta){0,0});return;}
+                if(generatie!=routeGeneration){finish(-6,(FocusRouteEta){0,0});return;}
                 MKDirectionsRequest *req=[MKDirectionsRequest new];
                 req.source=[[MKMapItem alloc] initWithPlacemark:[[MKPlacemark alloc] initWithCoordinate:CLLocationCoordinate2DMake(lat,lon)]];
                 req.destination=[[MKMapItem alloc] initWithPlacemark:[[MKPlacemark alloc] initWithCoordinate:target]];
@@ -59,23 +91,27 @@ static int focus_route_request(double lat,double lon,const char *adres,double ar
                         if(afgelopen)return;
                         MKRoute *best=response.routes.firstObject;
                         NSUInteger n=best.polyline.pointCount;
-                        if(generatie!=routeGeneration || error || !best || n<2 || n>capacity || !isfinite(best.expectedTravelTime) || best.expectedTravelTime<=0 || !isfinite(best.distance) || best.distance<=0) {finish(NO,(FocusRouteEta){0,0});return;}
+                        if(generatie!=routeGeneration){finish(-6,(FocusRouteEta){0,0});return;}
+                        if(error||!best){finish(-4,(FocusRouteEta){0,0});return;}
+                        if(n<2||n>capacity||!isfinite(best.expectedTravelTime)||best.expectedTravelTime<=0||!isfinite(best.distance)||best.distance<=0){finish(-5,(FocusRouteEta){0,0});return;}
                         NSMutableData *coords=[NSMutableData dataWithLength:n*sizeof(CLLocationCoordinate2D)];
                         [best.polyline getCoordinates:coords.mutableBytes range:NSMakeRange(0,n)];
                         const CLLocationCoordinate2D *c=coords.bytes;
                         NSMutableData *data=[NSMutableData dataWithLength:n*sizeof(FocusRoutePoint)];
                         FocusRoutePoint *dst=data.mutableBytes;
                         for(NSUInteger i=0;i<n;i++){
-                            if(!CLLocationCoordinate2DIsValid(c[i]) || !isfinite(c[i].latitude) || !isfinite(c[i].longitude)){finish(NO,(FocusRouteEta){0,0});return;}
+                            if(!CLLocationCoordinate2DIsValid(c[i]) || !isfinite(c[i].latitude) || !isfinite(c[i].longitude)){finish(-5,(FocusRouteEta){0,0});return;}
                             dst[i]=(FocusRoutePoint){c[i].latitude,c[i].longitude};
                         }
                         resultPoints=data;
-                        finish(YES,(FocusRouteEta){best.expectedTravelTime,best.distance});
+                        finish(1,(FocusRouteEta){best.expectedTravelTime,best.distance});
                     }];
                 } else {
                     [route calculateETAWithCompletionHandler:^(MKETAResponse *response,NSError *error) {
-                        if (generatie!=routeGeneration || error || !response || !isfinite(response.expectedTravelTime) || response.expectedTravelTime<=0 || !isfinite(response.distance) || response.distance<0) {finish(NO,(FocusRouteEta){0,0});return;}
-                        finish(YES,(FocusRouteEta){response.expectedTravelTime,response.distance});
+                        if(generatie!=routeGeneration){finish(-6,(FocusRouteEta){0,0});return;}
+                        if(error||!response){finish(-4,(FocusRouteEta){0,0});return;}
+                        if(!isfinite(response.expectedTravelTime)||response.expectedTravelTime<=0||!isfinite(response.distance)||response.distance<0){finish(-5,(FocusRouteEta){0,0});return;}
+                        finish(1,(FocusRouteEta){response.expectedTravelTime,response.distance});
                     }];
                 }
             };
@@ -87,10 +123,15 @@ static int focus_route_request(double lat,double lon,const char *adres,double ar
             geocoder=[CLGeocoder new];
             [geocoder geocodeAddressString:location completionHandler:^(NSArray<CLPlacemark *> *placemarks,NSError *error) {
                 if(afgelopen)return;
-                if(generatie!=routeGeneration){finish(NO,(FocusRouteEta){0,0});return;}
-                // No guess at a first result when several addresses are found.
-                if (error || placemarks.count!=1 || !controleerAdres(placemarks.firstObject,location)) {finish(NO,(FocusRouteEta){0,0});return;}
-                CLLocationCoordinate2D c=placemarks.firstObject.location.coordinate;
+                if(generatie!=routeGeneration){finish(-6,(FocusRouteEta){0,0});return;}
+                // Multiple geocoder candidates are harmless if, and only if,
+                // exactly one matches the complete entered address. Never pick
+                // the first approximate result or silently change destination.
+                if(error){finish(-1,(FocusRouteEta){0,0});return;}
+                CLPlacemark *exact=nil;NSUInteger aantal=0;
+                for(CLPlacemark *p in placemarks)if(controleerAdres(p,location)){exact=p;aantal++;}
+                if(aantal!=1){finish(aantal==0?-2:-3,(FocusRouteEta){0,0});return;}
+                CLLocationCoordinate2D c=exact.location.coordinate;
                 if (bestemmingen.count>=24) [bestemmingen removeAllObjects];
                 bestemmingen[location]=@{@"time":now,@"lat":@(c.latitude),@"lon":@(c.longitude)};
                 calculate(c);
@@ -99,17 +140,17 @@ static int focus_route_request(double lat,double lon,const char *adres,double ar
     });
     if (dispatch_semaphore_wait(sem,dispatch_time(DISPATCH_TIME_NOW,15*NSEC_PER_SEC))!=0) {
         dispatch_async(dispatch_get_main_queue(), ^{ if(!afgelopen){afgelopen=YES;[geocoder cancelGeocode];[route cancel];} });
-        return 0;
+        return -7;
     }
-    if (ok) {
+    if (status==1) {
         if(geometry){
             size_t n=resultPoints.length/sizeof(FocusRoutePoint);
-            if(n<2||n>capacity)return 0;
+            if(n<2||n>capacity)return -5;
             memcpy(punten,resultPoints.bytes,n*sizeof(FocusRoutePoint));*count=n;
         }
         *out=result;
     }
-    return ok?1:0;
+    return status;
 }
 int focus_route_eta(double lat,double lon,const char *adres,double arrival,FocusRouteEta *out){
     return focus_route_request(lat,lon,adres,arrival,out,NULL,0,NULL);

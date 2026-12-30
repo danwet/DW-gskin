@@ -4480,6 +4480,12 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
   }
   .focus-kaart-achtergrond[data-gereed=true][data-actief=true]:not([data-afgedekt=true]):not([hidden]) .focus-kaart-sluier{opacity:1}
   .focus-kaart-achtergrond[data-gereed=true][data-actief=true]:not([data-afgedekt=true]):not([hidden]) .focus-kaart-rand{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;mask-image:none;-webkit-mask-image:none}
+  /* Soften newly arriving street detail during the live opening flight only.
+     A separate inner-canvas filter leaves the approved return, palette and
+     vignette untouched; it never replaces the live camera with a still. */
+  .focus-kaart-achtergrond[data-laag=kaart][data-actief=true]:not([data-afgedekt=true]) .cesium-widget canvas{filter:none;transition:filter .45s ease-out}
+  .focus-kaart-achtergrond[data-laag=kaart][data-actief=true][data-straat-openen=true]:not([data-afgedekt=true]) .cesium-widget canvas{filter:blur(2.2px);transition:none}
+  @media(prefers-reduced-motion:reduce){.focus-kaart-achtergrond[data-laag=kaart][data-actief=true][data-straat-openen=true]:not([data-afgedekt=true]) .cesium-widget canvas{filter:none;transition:none}}
   /* A selected palette remains mounted in both modes. Keep the actual camera
      visible throughout the eased transition, even if a new style is loading. */
   :root:not(.dark) .focus-kaart-achtergrond[data-laag=kaart][data-palet-keuze]:not([data-actief=true]) .focus-kaart-canvas{mix-blend-mode:normal}

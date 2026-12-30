@@ -4,6 +4,9 @@ compatibility_date = "2026-04-07"
 workers_dev = true
 preview_urls = false
 
+[vars]
+VOICE_WEB_ORIGIN = "https://dw-gskin.vercel.app"
+
 [observability]
 enabled = false
 

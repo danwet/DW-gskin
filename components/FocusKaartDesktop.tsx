@@ -291,7 +291,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   useEffect(()=>{setWebRouteBezig(false);setWebLocatieMelding('');return()=>{webRouteAbort.current?.abort();webRouteAbort.current=null;};},[account]);
   useEffect(()=>{if(brugRouteOnline)setWebLocatieMelding(v=>v==='Mac tijdelijk niet beschikbaar. Verbinding controleren…'?'':v);},[brugRouteOnline]);
 
-  const open=()=>{if(!klaar)return;onActief(true);const doel=locatieDoel();if(doel&&locatie.current)vlieg({...doel,hoogte:36000});};
+  const open=()=>{if(!klaar)return;const doel=locatieDoel();if(doel&&locatie.current&&!reduced()&&live.length===0)viewer.current?.verzachtStraatOpenen(2.1);onActief(true);if(doel&&locatie.current)vlieg({...doel,hoogte:36000});};
   useEffect(()=>{viewer.current?.interactie(actief&&!verborgen&&!privacyOccluded);},[actief,verborgen,privacyOccluded,klaar]);
   useEffect(()=>{if(!klaar)return;viewer.current?.palet(leesKaartPalet(account));const wijzig=(e:Event)=>{const d=(e as CustomEvent<KaartPaletEvent>).detail;if(d?.account===account)viewer.current?.palet(d.id);};window.addEventListener(KAART_PALET_EVENT,wijzig);return()=>window.removeEventListener(KAART_PALET_EVENT,wijzig);},[klaar,account]);
   useEffect(()=>{actiefRef.current=actief;if(!actief){setMenu(false);wisWerkroute(false);terug();}},[actief]);

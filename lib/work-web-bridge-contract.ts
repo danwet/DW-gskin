@@ -2,7 +2,7 @@
 import {fysiekAdres} from "./reis-bewaking";
 export const WORK_BRIDGE_LAYERS=['scheepvaart','vliegtuigen','ov','verkeer','aardbevingen','natuurgebeurtenissen','radar','weer','luchtkwaliteit','iss','satellieten'] as const;
 export type WorkBridgeLayer=typeof WORK_BRIDGE_LAYERS[number];
-export type WorkBridgeCapability='status'|'hermes'|'hermes-audio'|'audio'|'kaart-laag'|'route'|'mac-locatie'|'voice-session'|'werkrit';
+export type WorkBridgeCapability='status'|'hermes'|'hermes-audio'|'audio'|'kaart-laag'|'route'|'mac-locatie'|'voice-session'|'werkrit'|'phonic-live';
 export type BridgeAudio={mime:'audio/wav';base64:string};
 export type BridgeContext={vraag:string;antwoord:string}[];
 export type BridgeWerkrit={adres:string;dagen:number[];aankomst:string};
@@ -30,6 +30,6 @@ export function readWorkBridgeOp(o:unknown):WorkBridgeOp|null{
  return null;
 }
 export function readWorkBridgeStatus(v:unknown):WorkBridgeStatus|null{
- if(!(bridgeExact(v,['online','capabilities'])||(bridgeExact(v,['online','capabilities','meldingenWachten'])&&typeof v.meldingenWachten==='boolean'))||typeof v.online!=='boolean'||!Array.isArray(v.capabilities)||v.capabilities.length>9||!v.capabilities.every(c=>['status','hermes','hermes-audio','audio','kaart-laag','route','mac-locatie','voice-session','werkrit'].includes(c)))return null;
+ if(!(bridgeExact(v,['online','capabilities'])||(bridgeExact(v,['online','capabilities','meldingenWachten'])&&typeof v.meldingenWachten==='boolean'))||typeof v.online!=='boolean'||!Array.isArray(v.capabilities)||v.capabilities.length>10||!v.capabilities.every(c=>['status','hermes','hermes-audio','audio','kaart-laag','route','mac-locatie','voice-session','werkrit','phonic-live'].includes(c)))return null;
  return {online:v.online,capabilities:v.online?[...new Set(v.capabilities as WorkBridgeCapability[])]:[],...(typeof v.meldingenWachten==='boolean'?{meldingenWachten:v.online&&v.meldingenWachten}:{})};
 }
