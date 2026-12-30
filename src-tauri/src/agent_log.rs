@@ -211,6 +211,61 @@ pub(crate) fn list(account: &str, role: &str, day: Option<&str>, offset: usize) 
     result.unwrap_or_else(|_|json!({"entries":[],"has_more":false,"available":false,"error":"Lokaal logboek niet beschikbaar"}))
 }
 
+// Read-only bounded projection for the explicit team-status question. It reads
+// timestamps and fixed event kinds only; no journal entry text is returned.
+#[derive(Default,Serialize)]struct TeamMeta{
+    bronstatus:Option<&'static str>,bronstatus_op:Option<u64>,laatste_bron_succes:Option<u64>,
+    laatste_werkfase_afgerond:Option<u64>,meldingstatus:Option<&'static str>,meldingstatus_op:Option<u64>,
+}
+#[derive(Deserialize)]struct TeamEvent{role:String,kind:String,tijd:u64}
+fn team_at(dir:&Path,roles:&[&str],timestamp:u64)->io::Result<Value>{
+    use std::collections::BTreeMap;
+    let mut result:BTreeMap<&str,TeamMeta>=roles.iter().copied().filter(|r|valid_role(r)).map(|r|(r,TeamMeta::default())).collect();
+    if result.is_empty(){return Ok(json!({"beschikbaar":true,"volledig":true,"rollen":result}))}
+    let mut remaining=1024*1024usize;let mut volledig=true;
+    let cutoff=timestamp.saturating_sub(RETENTION);
+    for (day,path) in days_in(dir)?{
+        if day.saturating_mul(DAY).saturating_add(DAY)<=cutoff||day.saturating_mul(DAY)>timestamp{continue}
+        if remaining==0{volledig=false;break}
+        let meta=fs::symlink_metadata(&path)?;
+        if !meta.file_type().is_file()||meta.len()>MAX_FILE_BYTES{return Err(io::Error::other("Ongeldig logboekbestand"))}
+        let n=meta.len().min(remaining as u64) as usize;let start=meta.len()-n as u64;
+        let mut file=File::open(path)?;file.seek(SeekFrom::Start(start))?;let mut bytes=Vec::with_capacity(n);file.take(n as u64).read_to_end(&mut bytes)?;remaining=remaining.saturating_sub(bytes.len());
+        let slice=if start>0{volledig=false;bytes.iter().position(|b|*b==b'\n').map(|i|&bytes[i+1..]).unwrap_or(&[])}else{&bytes};
+        for line in slice.rsplit(|b|*b==b'\n'){
+            if line.is_empty(){continue}
+            if line.len()>4096{volledig=false;continue}
+            let Ok(e)=serde_json::from_slice::<TeamEvent>(line)else{volledig=false;continue};
+            if e.tijd<cutoff||e.tijd>timestamp||e.tijd/DAY!=day{continue}
+            let Some(r)=result.get_mut(e.role.as_str())else{continue};
+            match e.kind.as_str(){
+                "source_ok"=>{if r.laatste_bron_succes.is_none(){r.laatste_bron_succes=Some(e.tijd);}if r.bronstatus.is_none(){r.bronstatus=Some("beschikbaar");r.bronstatus_op=Some(e.tijd);}},
+                "source_failed"=>{if r.bronstatus.is_none(){r.bronstatus=Some("niet_beschikbaar");r.bronstatus_op=Some(e.tijd);}},
+                "task_finished"=>{if r.laatste_werkfase_afgerond.is_none(){r.laatste_werkfase_afgerond=Some(e.tijd);}},
+                "speech_delivered"|"speech_failed"|"alert_prepared"=>if r.meldingstatus.is_none(){r.meldingstatus=Some(match e.kind.as_str(){"speech_delivered"=>"uitgesproken","speech_failed"=>"niet_uitgesproken",_=>"klaargelegd"});r.meldingstatus_op=Some(e.tijd);},
+                _=>{}
+            }
+        }
+        if start>0{break}
+    }
+    Ok(json!({"beschikbaar":true,"volledig":volledig,"rollen":result}))
+}
+pub(crate) fn team_metadata(account:&str,roles:&[&str])->Value{
+    let unavailable=||json!({"beschikbaar":false,"volledig":false,"rollen":{}});
+    let Some(key)=account_key(account)else{return unavailable()};
+    let Some(home)=std::env::var_os("HOME")else{return unavailable()};
+    let base=PathBuf::from(home).join(".gskin-agent-log");let dir=base.join(key);
+    let Ok(_lock)=LOCK.try_lock()else{return unavailable()};
+    for p in [&base,&dir]{
+        match fs::symlink_metadata(p){
+            Ok(m)if m.file_type().is_dir()=>{},
+            Err(e)if e.kind()==io::ErrorKind::NotFound=>return json!({"beschikbaar":true,"volledig":true,"rollen":{}}),
+            _=>return unavailable(),
+        }
+    }
+    team_at(&dir,roles,now()).unwrap_or_else(|_|unavailable())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

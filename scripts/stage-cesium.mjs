@@ -11,3 +11,9 @@ for(const dir of ['Assets','ThirdParty','Widgets','Workers']){
  cpSync(from,resolve(dest,dir),{recursive:true});
 }
 console.log('Cesium browserruntime lokaal voorbereid.');
+
+// Pinned MapLibre runtime worker must be same-origin under the app CSP.
+const vectorSrc=resolve(root,'node_modules/maplibre-gl/dist'),vectorDest=resolve(root,'public/maplibre');
+mkdirSync(vectorDest,{recursive:true});
+for(const naam of ['maplibre-gl-worker.mjs','maplibre-gl-shared.mjs'])cpSync(resolve(vectorSrc,naam),resolve(vectorDest,naam));
+cpSync(resolve(root,'node_modules/maplibre-gl/LICENSE.txt'),resolve(vectorDest,'LICENSE.txt'));

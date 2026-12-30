@@ -13,11 +13,11 @@ import {vraagNativeWerkroute} from '@/lib/gev/kaart-native-werkroute';
 import {werkritWachtOpMac} from '@/lib/werkrit-schema';
 import {useWorkBridgeStatus,workBridgeRequest} from '@/lib/work-web-bridge-client';
 import {Globe2,Layers3,LocateFixed,MapPin,Map as MapIcon,Satellite,Route,X} from 'lucide-react';
-import type {KaartLaag,KaartPunt,KaartDoel,KaartSelectie,maakFocusViewer} from '@/lib/gev/focus-viewer';
+import type {KaartLaag,KaartPunt,KaartDoel,KaartSelectie} from '@/lib/gev/focus-viewer';
 import {kaartPopupPositie} from '@/lib/gev/kaart-popup';
 import {KAART_PALET_EVENT,leesKaartPalet,type KaartPaletEvent} from '@/lib/gev/kaart-palet';
 
-type Viewer=Awaited<ReturnType<typeof maakFocusViewer>>;
+type Viewer=import('@/lib/gev/kaart-viewer-contract').KaartRenderer;
 import type {FocusKaartProps as Props} from "./FocusKaart";
 
 type KaartVoorkeur={basis:KaartLaag;lagen:LaagId[]};
@@ -41,7 +41,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   const brugLees=useMemo(()=>brugOnline?maakKaartBrugLees((laag,signal)=>workBridgeRequest({capability:'kaart-laag',layer:laag},signal)):undefined,[account,brugOnline]);
 
   const canvas=useRef<HTMLDivElement>(null),credit=useRef<HTMLDivElement>(null),viewer=useRef<Viewer|null>(null);
-  const module=useRef<typeof import('@/lib/gev/focus-viewer')|null>(null);
+  const module=useRef<typeof import('@/lib/gev/kaart-renderer')|null>(null);
   const locatie=useRef<KaartPunt|null>(null),actiefRef=useRef(actief),zichtbaar=useRef(!verborgen),vergrendeld=useRef(native);
   const [klaar,setKlaar]=useState(false),[fout,setFout]=useState(false),[gps,setGps]=useState(false);
   const webLocatieVersie=useRef(0),webPrivacy=useRef(!!privacyOccluded);
@@ -166,7 +166,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     const v=viewer.current;if(!v||signal.aborted){resolve(false);return;}
     let klaar=false;let timer:ReturnType<typeof setTimeout>;
     const finish=(ok:boolean)=>{if(klaar)return;klaar=true;clearTimeout(timer);signal.removeEventListener('abort',cancel);resolve(ok&&!signal.aborted&&!vergrendeld.current&&zichtbaar.current);};
-    const cancel=()=>{v.viewer.camera.cancelFlight();finish(false);};
+    const cancel=()=>{v.annuleerVlucht();finish(false);};
     signal.addEventListener('abort',cancel,{once:true});
     timer=setTimeout(()=>{if(signal.aborted||vergrendeld.current||!zichtbaar.current){finish(false);return;}v.vlieg(doel,reduced()?0:2.1,finish);},0);
   });
@@ -316,9 +316,9 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
       try{
         // The Vite Mac build copies Cesium's runtime assets to this fixed local path.
         (globalThis as typeof globalThis&{CESIUM_BASE_URL?:string}).CESIUM_BASE_URL='/cesium/';
-        const mod=await import('@/lib/gev/focus-viewer');if(disposed||!canvas.current||!credit.current)return;
-        module.current=mod;const v=await mod.maakFocusViewer(canvas.current,credit.current,platform);if(disposed){v.destroy();return;}
-        viewer.current=v;if(kaderRef.current)v.kader(kaderRef.current);v.viewer.scene.renderError.addEventListener((_scene,err)=>{console.error("Focus-kaart renderfout",err instanceof Error?err.message:String(err));if(!disposed){setFout(true);setKlaar(false);onGereed(false);onActief(false);v.zicht(false);}});
+        const mod=await import('@/lib/gev/kaart-renderer');if(disposed||!canvas.current||!credit.current)return;
+        module.current=mod;const v=await mod.maakKaartRenderer(canvas.current,credit.current,platform);if(disposed){v.destroy();return;}
+        viewer.current=v;if(kaderRef.current)v.kader(kaderRef.current);v.renderFout(err=>{console.error("Focus-kaart renderfout",err instanceof Error?err.message:String(err));if(!disposed){setFout(true);setKlaar(false);onGereed(false);onActief(false);v.zicht(false);}});
         const actual=await v.laag(opgeslagen.basis);if(disposed)return;
         if(actual)setLaag(actual);setKlaar(true);onGereed(true);v.zicht(zichtbaar.current&&!vergrendeld.current&&document.visibilityState==='visible');
         resize=new ResizeObserver(()=>{v.resize();meetDoorkijk();});resize.observe(canvas.current);void lees();
@@ -354,7 +354,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
         if(opdracht.actie==='laag'){const id=opdracht.waarde as LaagId;if(!kaartLaagBeschikbaar(platform,id,brugOnline))return {beschikbaar:false,reden:'Deze live laag is alleen op Focus voor Mac beschikbaar.'};const next=opdracht.aan?[...new Set([...live,id])]:live.filter(x=>x!==id);voorkeur.current={...voorkeur.current,lagen:next};setLive(next);bewaarKaartVoorkeur(account,voorkeur.current);if(opdracht.aan&&!actief)open();return {beschikbaar:true,resultaat:`Kaartlaag ${opdracht.aan?'ingeschakeld':'uitgeschakeld'}`};}
         if(opdracht.actie==='wereld'){onActief(true);vlieg(mod.kaartWereld());return {beschikbaar:true,resultaat:'Wereldkaart'};}
         if(opdracht.actie==='omgeving'){if(!locatie.current)return {beschikbaar:false,reden:'Geen actuele Mac-locatie.'};onActief(true);vlieg({...mod.rustDoel(locatie.current),hoogte:36000});return {beschikbaar:true,resultaat:'Omgeving getoond'};}
-        if(opdracht.actie==='zoom_in'||opdracht.actie==='zoom_uit'){onActief(true);cancelFlight();v.viewer.camera.cancelFlight();const hoogte=v.viewer.camera.positionCartographic.height;if(opdracht.actie==='zoom_in')v.viewer.camera.zoomIn(Math.max(0,Math.min(hoogte*.42,hoogte-3500)));else v.viewer.camera.zoomOut(Math.max(0,Math.min(hoogte*.72,23000000-hoogte)));v.viewer.scene.requestRender();return {beschikbaar:true,resultaat:'Zoom aangepast'};}
+        if(opdracht.actie==='zoom_in'||opdracht.actie==='zoom_uit'){onActief(true);cancelFlight();v.annuleerVlucht();v.zoom(opdracht.actie==='zoom_in'?'in':'uit');return {beschikbaar:true,resultaat:'Zoom aangepast'};}
         if(opdracht.actie==='file'){
           const data=await haalKaartlaag('verkeer',d.signal,platform);d.signal.throwIfAborted();const p=data.punten.find(x=>x.id===opdracht.waarde&&x.fileGemeld===true);if(!p)return {beschikbaar:false,reden:'Geen bevestigde exacte locatie voor deze file in de actuele kaartbron.'};
           setLive(prev=>prev.includes('verkeer')?prev:[...prev,'verkeer']);onActief(true);setPunt({label:p.label,detail:p.detail,laag:'verkeer',sleutel:p.id,wachtOpKaart:true});

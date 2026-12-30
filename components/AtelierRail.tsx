@@ -138,6 +138,8 @@ export function AtelierRail({
     void laadTaken();
   });
 
+  useEffect(()=>{const refresh=()=>{void laadTaken();};window.addEventListener("gskin:voice-task-saved",refresh);return()=>window.removeEventListener("gskin:voice-task-saved",refresh);},[laadTaken]);
+
   useEffect(()=>startAchtergrondPoll({desktop,normaal:30*60_000,vergrendeld:BESPAAR_INTERVAL.taken,run:laadTaken}),[desktop,laadTaken]);
 
   const verwijderTaakLokaal = (id: string) => {

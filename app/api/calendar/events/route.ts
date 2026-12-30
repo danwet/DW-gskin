@@ -13,6 +13,8 @@ export const maxDuration = 60;
 
 type Body = Partial<EventInput> & {
   eventId?: string;
+  voiceVersion?: string;
+  voiceFields?: string[];
   /** "one" deletes this occurrence, "following" ends the series here. */
   scope?: "one" | "following";
   occurrenceStart?: string;
@@ -72,6 +74,7 @@ export async function PATCH(request: Request) {
   const access = await calendarAccess(request);
   if ("error" in access) return Response.json({ error: access.error }, { status: access.status });
 
+  if(body?.voiceVersion!==undefined&&(typeof body.voiceVersion!=="string"||!body.voiceVersion||body.voiceVersion.length>180||!Array.isArray(body.voiceFields)||body.scope==="following"))return invalid("Ongeldige stemwijziging.");
   // "Deze en volgende" edits the series too, so the occurrence keeps its place.
   if (body?.scope === "following" && body.occurrenceStart) {
     const truncated = await truncateSeries(
@@ -85,7 +88,8 @@ export async function PATCH(request: Request) {
     return Response.json(created, { status: created.ok ? 200 : created.status });
   }
 
-  const result = await updateCalendarEvent(access.token, eventId, input);
+  const voiceVersion = typeof body?.voiceVersion === "string" && body.voiceVersion.length <= 180 ? body.voiceVersion : undefined;
+  const result = await updateCalendarEvent(access.token, eventId, input, voiceVersion, body?.voiceFields);
   return Response.json(result, { status: result.ok ? 200 : result.status });
 }
 

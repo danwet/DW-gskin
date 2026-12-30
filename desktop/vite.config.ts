@@ -24,6 +24,10 @@ export default defineConfig({
     const source=pad("../node_modules/cesium/Build/Cesium"), dest=pad("../desktop-dist/cesium");
     mkdirSync(dest,{recursive:true});
     for (const dir of ["Assets","ThirdParty","Widgets","Workers"]) cpSync(resolve(source,dir),resolve(dest,dir),{recursive:true});
+    const vectorSrc=pad("../node_modules/maplibre-gl/dist"), vectorDest=pad("../desktop-dist/maplibre");
+    mkdirSync(vectorDest,{recursive:true});
+    for (const naam of ["maplibre-gl-worker.mjs","maplibre-gl-shared.mjs"]) cpSync(resolve(vectorSrc,naam),resolve(vectorDest,naam));
+    cpSync(pad("../node_modules/maplibre-gl/LICENSE.txt"),resolve(vectorDest,"LICENSE.txt"));
   }}],
   esbuild: { jsx: "automatic" },
   define: {

@@ -98,6 +98,7 @@ export async function updateTask(
   userId: string,
   id: string,
   patch: Partial<Pick<Task, "title" | "notes" | "listId" | "listName" | "dueDate" | "dueTime" | "timeZone" | "completed" | "sortOrder">>,
+  expectedVersion?: string,
 ): Promise<Task> {
   const supabase = await dbClient();
   const rij: Record<string, unknown> = { updated_at: new Date().toISOString() };
@@ -113,13 +114,9 @@ export async function updateTask(
     rij.completed_at = patch.completed ? new Date().toISOString() : null;
   }
   if (patch.sortOrder !== undefined) rij.sort_order = patch.sortOrder;
-  const { data, error } = await supabase
-    .from("dw_tasks")
-    .update(rij)
-    .eq("user_id", userId)
-    .eq("id", id)
-    .select("*")
-    .single();
+  let query = supabase.from("dw_tasks").update(rij).eq("user_id", userId).eq("id", id);
+  if(expectedVersion)query=query.eq("updated_at",expectedVersion);
+  const { data, error } = await query.select("*").single();
   if (error) throw new Error(missing(error) ? SCHEMA_HINT : `Taak wijzigen mislukt: ${error.message}`);
   return toTask(data as Row);
 }

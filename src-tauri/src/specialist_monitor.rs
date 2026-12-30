@@ -321,6 +321,18 @@ pub(crate) fn monitor_status(account:&str,role:&str)->Value{
     let Some(s)=state_path(account,role).ok().and_then(|p|load_at(&p).ok())else{return Value::Null};
     json!({"last_attempt":s.attempt,"last_source":s.prepared.source_at,"interval_minutes":if crate::screen_lock::locked(){locked_interval(role)/60}else{interval(role)/60},"specialist_finished":if role=="nieuws"{Some(s.prepared.assessed)}else{None},"manager_pending":if role=="nieuws"{Some(s.prepared.manager_pending)}else{None}})
 }
+/// Same role clock/validity as poll(), without creating files, touching
+/// timestamps, starting source requests or model analysis.
+pub(crate) fn team_monitor_status(account:&str,role:&str,instruction:&str)->Value{
+    if !role_ok(role)||!crate::verified_work_owner(account){return Value::Null}
+    let Some(dir)=std::env::var_os("HOME").map(PathBuf::from).map(|p|p.join(".gskin-specialisten"))else{return Value::Null};
+    let Ok(filename)=file_name(account,role)else{return Value::Null};
+    match fs::symlink_metadata(&dir){Ok(m)if m.file_type().is_dir()=>{},Err(e)if e.kind()==std::io::ErrorKind::NotFound=>{},_=>return Value::Null}
+    let Ok(s)=load_at(&dir.join(filename))else{return Value::Null};
+    let t=now();let locked=crate::screen_lock::locked();let secs=if locked{locked_interval(role)}else{interval(role)};
+    let source=s.prepared.source_at;let fresh=source>0&&source<=t+120&&t.saturating_sub(source)<=if role=="nieuws"{NEWS_CACHE_MAX}else{TRAFFIC_INTERVAL};
+    json!({"laatste_poging":(s.attempt>0).then_some(s.attempt),"bronstand_op":(source>0).then_some(source),"bronstand_actueel":fresh,"interval_minuten":secs/60,"controle_verschuldigd":due_mode(t,&s,role,locked,&hash(instruction)),"beoordeling_afgerond":if role=="nieuws"{Some(s.prepared.assessed)}else{None},"managercontrole_open":if role=="nieuws"{Some(s.prepared.manager_pending)}else{None}})
+}
 pub(crate) fn cached_news(account:&str)->Value{
     let t=now();
     if !crate::verified_work_owner(account)||crate::office::specialist_instruction(account,"nieuws").is_none(){return json!({"beschikbaar":false,"reden":"De lokale nieuwsagent is niet aan dit account gekoppeld."})}

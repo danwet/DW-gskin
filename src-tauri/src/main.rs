@@ -5,6 +5,7 @@ mod sam;
 mod hermes;
 mod phonic;
 mod hue_voice;
+mod agenda_voice;
 mod hvc;
 mod public_info;
 mod specialist_monitor;
@@ -1875,6 +1876,40 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             let result=hue_bedien_voice(&hue,&permit,||gskin.lees_thuis_hue().as_ref()==Some(&hue)).await;
             *gskin.thuis_cache.lock().await=None;
             Json(result).into_response()
+        }
+        (Method::POST,"/native/phonic/agenda-voice") => {
+            let Ok(Json(a))=Json::<HueStemVraag>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            let cookie=gskin.sessie().await.lock().await.clone();
+            if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
+            let Some((plan,epoch,turn))=agenda_voice::take(&a.account,&a.id) else{return Json(json!({"beschikbaar":false,"reden":"Geen geldige actuele bevestigde opdracht."})).into_response()};
+            let failure=|reason:&str|Json(json!({"beschikbaar":false,"reden":reason})).into_response();
+            let appointment=matches!(plan.soort.as_str(),"afspraak"|"afspraak_wijzig");let editing=plan.soort.ends_with("_wijzig");
+            if editing&&plan.resolved.is_none(){
+                let Ok(url)=gskin.backend.join("/api/voice-planner/resolve")else{return failure("De bron is niet beschikbaar.")};
+                let Ok(r)=gskin.client.post(url).header(header::COOKIE,&cookie).timeout(Duration::from_secs(22)).json(&json!({"kind":if appointment{"afspraak"}else{"taak"},"title":plan.zoek_titel,"date":plan.zoek_datum})).send().await else{return failure("De bestaande afspraak of taak kon niet worden gecontroleerd.")};
+                let success=r.status().is_success();let Ok(data)=r.json::<Value>().await else{return failure("De bestaande afspraak of taak kon niet worden gecontroleerd.")};
+                if !success{return failure(data["error"].as_str().filter(|v|v.len()<=250).unwrap_or("Geen unieke bestaande afspraak of taak bevestigd."))}
+                return Json(agenda_voice::resolve(&a.account,turn,plan,&data)).into_response()
+            }
+            let calendar=if appointment&&!editing{
+                let Ok(url)=gskin.backend.join("/api/calendar/calendars")else{return failure("Agenda onbereikbaar.")};
+                let Ok(r)=gskin.client.get(url).header(header::COOKIE,&cookie).timeout(Duration::from_secs(8)).send().await else{return failure("Agenda onbereikbaar.")};
+                if !r.status().is_success(){return failure("Geen gekoppelde schrijfbare agenda beschikbaar.")}
+                let Ok(data)=r.json::<Value>().await else{return failure("Agenda onbereikbaar.")};
+                let Some(id)=data["calendars"].as_array().and_then(|list|list.iter().find(|c|c["primary"]==true)).and_then(|c|c["id"].as_str())else{return failure("Geen primaire schrijfbare agenda beschikbaar.")};Some(id.to_owned())
+            }else{None};
+            let latest=gskin.sessie().await.lock().await.clone();
+            if latest!=cookie||!work_owner_matches(&latest,&a.account)||!screen_lock::permitted(true,epoch)||!phonic::planning_session_ok(&a.account){return failure("De bevestigde sessie is niet meer actief.")}
+            let (path,body)=if editing{let Some(patch)=plan.resolved.as_ref().and_then(|v|v.get("patch")).cloned()else{return failure("Geen bevestigde wijziging beschikbaar.")};(if appointment{"/api/calendar/events"}else{"/api/tasks"},patch)}else if let Some(calendar)=calendar{("/api/calendar/events",json!({"calendarId":calendar,"title":plan.titel,"date":plan.datum,"startTime":plan.begin,"endTime":plan.einde,"allDay":plan.begin.is_empty()}))}else{
+                let t=&a.id;let uuid=format!("{}-{}-{}-{}-{}",&t[..8],&t[8..12],&t[12..16],&t[16..20],&t[20..]);
+                ("/api/tasks",json!({"id":uuid,"title":plan.titel,"dueDate":if plan.datum.is_empty(){Value::Null}else{json!(plan.datum)},"dueTime":if plan.begin.is_empty(){Value::Null}else{json!(plan.begin)},"timeZone":"Europe/Amsterdam"}))};
+            let Ok(url)=gskin.backend.join(path)else{return failure("Opslaan niet beschikbaar.")};
+            let Ok(r)=gskin.client.request(if editing{reqwest::Method::PATCH}else{reqwest::Method::POST},url).header(header::COOKIE,&cookie).timeout(Duration::from_secs(18)).json(&body).send().await else{return failure("Opslaan kon niet worden bevestigd. Controleer Focus voordat je opnieuw probeert.")};
+            let success=r.status().is_success();let Ok(data)=r.json::<Value>().await else{return failure("Opslaan kon niet worden bevestigd. Controleer Focus voordat je opnieuw probeert.")};
+            if !success{return failure(if appointment{"De agenda heeft het opslaan niet bevestigd. Controleer of de afspraak intussen gewijzigd is."}else{"Focus kon de taak niet opslaan; de accountopslag is mogelijk niet beschikbaar."})}
+            if appointment&&data["ok"]==true&&data["id"].as_str().is_some_and(|id|!id.is_empty()){Json(json!({"beschikbaar":true,"status":"opgeslagen","soort":"afspraak"})).into_response()}
+            else if !appointment&&data["task"]["id"].as_str().is_some_and(|id|!id.is_empty()){Json(json!({"beschikbaar":true,"status":"opgeslagen","soort":"taak","google_sync_bevestigd":false})).into_response()}
+            else{failure("Opslaan kon niet worden bevestigd. Controleer Focus voordat je opnieuw probeert.")}
         }
         (Method::POST,"/native/phonic/tool") => {
             let Ok(Json(a))=Json::<phonic::Tool>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::tool(a)

@@ -4491,6 +4491,13 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
   .focus-kaart-achtergrond[data-laag=kaart][data-actief=true]:not([data-afgedekt=true]) .cesium-widget canvas{filter:none;transition:filter .45s ease-out}
   .focus-kaart-achtergrond[data-laag=kaart][data-actief=true][data-straat-openen=true]:not([data-afgedekt=true]) .cesium-widget canvas{filter:blur(2.2px);transition:none}
   @media(prefers-reduced-motion:reduce){.focus-kaart-achtergrond[data-laag=kaart][data-actief=true][data-straat-openen=true]:not([data-afgedekt=true]) .cesium-widget canvas{filter:none;transition:none}}
+  /* Vector streets already have exact light/dark palette colors. Keep the
+     same subtle idle watermark and active vignette; no raster invert/blur. */
+  .focus-kaart-achtergrond .focus-kaart-canvas.maplibregl-map{position:absolute}
+  .focus-kaart-achtergrond[data-vector=true] .focus-kaart-canvas{background:var(--page)}
+  :root:not(.dark) .focus-kaart-achtergrond[data-vector=true]:not([data-actief=true]) .focus-kaart-canvas{filter:grayscale(1) brightness(1.28) var(--kaart-mail-blur,blur(0px));opacity:.13;mix-blend-mode:normal}
+  .dark .focus-kaart-achtergrond[data-vector=true]:not([data-actief=true]) .focus-kaart-canvas{filter:grayscale(1) brightness(.92) var(--kaart-mail-blur,blur(0px));opacity:.26;mix-blend-mode:normal}
+  .focus-kaart-achtergrond[data-vector-fout=true][data-actief=true]::after{content:"Vectorkaart tijdelijk niet beschikbaar · rasterkaart";position:absolute;left:var(--kaart-kader-links);bottom:calc(var(--kaart-kader-onder) + 18px);font-size:11px;color:var(--muted);pointer-events:none}
   /* A selected palette remains mounted in both modes. Keep the actual camera
      visible throughout the eased transition, even if a new style is loading. */
   :root:not(.dark) .focus-kaart-achtergrond[data-laag=kaart][data-palet-keuze]:not([data-actief=true]) .focus-kaart-canvas{mix-blend-mode:normal}
@@ -4550,19 +4557,19 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
 .focus-kaart-bronnen-viewport[inert] .cesium-credit-lightbox-overlay{pointer-events:none}
 .focus-kaart-bronnen-viewport .cesium-credit-lightbox-close{padding:4px 8px;line-height:1}
 
-/* Phone-only decorative map: the dashboard itself stays mounted, unchanged.
-   No edge vignettes or interaction; the tile plane merely follows coarse GPS. */
+/* Phone-only decorative vector map: the dashboard stays mounted and untouched.
+   No edge vignettes or interaction; the one viewer follows coarse GPS only. */
 .mobiele-kaartrust{display:none}
 @media (pointer:coarse){
   #app-inhoud:has(>.mobiele-kaartrust[data-geladen=true]){isolation:isolate}
   .mobiele-kaartrust{display:block;position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:-1;opacity:0;transition:opacity .55s ease}
-  .mobiele-kaartrust[data-geladen=true]{opacity:.24;filter:grayscale(1) brightness(1.05);mix-blend-mode:multiply}
-  .dark .mobiele-kaartrust[data-geladen=true]{opacity:.29;filter:grayscale(1) invert(1) contrast(.82) brightness(.78);mix-blend-mode:screen}
-  .mobiele-kaartrust-tegels{position:absolute;inset:0 auto auto 0;width:0;height:0}
-  .mobiele-kaartrust-tegels[data-schuif=true]{transition:transform 1s ease-in-out}
-  .mobiele-kaartrust-tegels img{position:absolute;width:256px;height:256px;max-width:none;display:block;pointer-events:none}
+  .mobiele-kaartrust.maplibregl-map{position:fixed;inset:0;pointer-events:none;z-index:-1}
+  .mobiele-kaartrust[data-geladen=true]{opacity:.24;mix-blend-mode:multiply}
+  .dark .mobiele-kaartrust[data-geladen=true]{opacity:.29;mix-blend-mode:screen}
+  .mobiele-kaartrust .maplibregl-canvas{pointer-events:none}
   .mobiele-kaartrust-bron{position:fixed;z-index:3;left:var(--atelier-gutter,18px);bottom:max(4px,env(safe-area-inset-bottom));font:10px/1.3 var(--font-geist),sans-serif;color:#777b84;background:color-mix(in srgb,var(--page) 75%,transparent);padding:2px 3px;border-radius:4px;text-decoration:none}
+  .mobiele-kaartrust-bron a{color:inherit;text-decoration:none}
   .dark .mobiele-kaartrust-bron{color:#a1a4ad}
   .mobiele-kaartrust-bron--cards{bottom:calc(var(--nav-ruimte,64px) + env(safe-area-inset-bottom));}
-  @media(prefers-reduced-motion:reduce){.mobiele-kaartrust,.mobiele-kaartrust-tegels[data-schuif=true]{transition:none}}
+  @media(prefers-reduced-motion:reduce){.mobiele-kaartrust{transition:none}}
 }

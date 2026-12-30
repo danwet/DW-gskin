@@ -20,7 +20,7 @@ const css=readFileSync('app/globals.css','utf8'),tsx=readFileSync('components/Fo
 assert.match(css,/\.focus-kaart-rand\.rechts\{[^}]+25px[^}]+45px/);
 assert.match(css,/\.focus-kaart-credits\.focus-kaart-credits-vast\{position:fixed;z-index:33/);
 assert(!css.includes('.gskin2-columns[data-links-peek="true"] .focus-kaart-credits'));
-assert.equal((tsx.match(/maakFocusViewer\(canvas\.current,credit\.current\)/g)||[]).length,1);
+assert.equal((tsx.match(/maakKaartRenderer\(canvas\.current,credit\.current,platform\)/g)||[]).length,1);
 const oldFrustum=new PerspectiveFrustum({fov:Math.PI/3,near:1,far:1e7,aspectRatio:1.2,xOffset:.15,yOffset:.1});
 assert.notEqual(oldFrustum.clone().xOffset,oldFrustum.xOffset,'De oude verschoven frustum verliest de x-offset bij Cesium-clone');
 console.log('Symmetrisch cameravlak, volledige viewport zonder culling-uitsnede. Doorlopende kaart: één viewer, gelijke projectieschaal en kaartcentrum, vaste credits, exacte rechterfade.');

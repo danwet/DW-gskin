@@ -78,7 +78,19 @@ export async function updateCalendarEvent(
   token: string,
   eventId: string,
   input: EventInput,
+  voiceVersion?: string,
+  voiceFields?: string[],
 ): Promise<WriteResult> {
+  if(voiceVersion){
+    const path=`/calendars/${encodeURIComponent(input.calendarId)}/events/${encodeURIComponent(eventId)}`;
+    const current=await call(token,path,{method:"GET"});const e=current.data as any;
+    if(!current.ok||e?.etag!==voiceVersion||e?.attendees?.length||e?.attendeesOmitted||e?.recurringEventId||e?.recurrence?.length||e?.organizer?.self!==true||e?.eventType!=="default"||e?.locked)return {ok:false,status:409,error:"De afspraak is gewijzigd of niet veilig via spraak te bewerken."};
+    if(!voiceFields?.length||voiceFields.some(f=>f!=="summary"&&f!=="time"))return {ok:false,status:400,error:"Geen eenduidige wijziging."};
+    const proposed=body(input);const changes:Record<string,unknown>={};if(voiceFields.includes("summary"))changes.summary=proposed.summary;if(voiceFields.includes("time")){changes.start=proposed.start;changes.end=proposed.end;}
+    const result=await call(token,path+"?sendUpdates=none",{method:"PATCH",headers:{"If-Match":voiceVersion},body:JSON.stringify(changes)});
+    if(!result.ok||!result.data?.id)return {ok:false,status:result.ok?502:result.status,error:"De wijziging kon niet worden bevestigd."};
+    return {ok:true,id:String(result.data.id)};
+  }
   const result = await call(
     token,
     `/calendars/${encodeURIComponent(input.calendarId)}/events/${encodeURIComponent(eventId)}`,

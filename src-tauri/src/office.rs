@@ -41,7 +41,44 @@ fn save_review_at(p:&std::path::Path,r:&ReviewLog)->std::io::Result<()>{save_byt
 fn invalidate_review(s:&mut Runtime,account:&str,role:&str){s.reviews.remove(&(identity(account),role.to_owned()));if crate::verified_work_owner(account){if let Ok(p)=review_path(account,role){let _=fs::remove_file(p);}}}
 fn error(s:StatusCode,m:&str)->Response{(s,Json(json!({"error":m}))).into_response()}
 fn view(a:&str,profiles:&[Profile],s:&Runtime)->Value{let task=|r:&str|s.jobs.get(&(identity(a),r.to_owned())).and_then(|v|v.last()).map(|(_,label)|*label);json!({"sam":task("sam").is_some(),"profiles":profiles.iter().map(|p|{let review=s.reviews.get(&(identity(a),p.role.clone())).copied().or_else(||if crate::verified_work_owner(a){review_path(a,&p.role).ok().and_then(|path|load_review_at(&path))}else{None}).map(|r|review_json(&r));json!({"role":p.role,"name":p.name,"instruction":p.instruction,"working":task(&p.role).is_some(),"task":task(&p.role),"review":review,"monitor":crate::specialist_monitor::monitor_status(a,&p.role)})}).collect::<Vec<_>>()})}
-pub fn request(a:Request)->Response{if a.action=="log"{if !crate::verified_work_owner(&a.account){return error(StatusCode::FORBIDDEN,"Logboek hoort bij het lokale account")}return Json(crate::agent_log::list(&a.account,&a.role,a.day.as_deref(),a.offset)).into_response()}
+/// Explicit read-only team question, independent of dashboard polling. Do not
+/// export instructions, source contents, addresses, prompt or raw log entries.
+fn team_role_label(role:&str)->&'static str{match role{"mail"=>"Mail","betalingen"=>"Betalingen","route"=>"Route en verkeer","nieuws"=>"Nieuws",_=>"Specialist"}}
+fn team_name(p:&Profile)->String{
+    let name=p.name.trim();
+    if name.chars().count()<=40&&!name.is_empty()&&!credential_text(name)&&name.chars().all(|c|c.is_alphabetic()||c.is_ascii_digit()||matches!(c,' '|'-'|'\''|'’')){name.to_owned()}else{team_role_label(&p.role).into()}
+}
+fn team_snapshot(account:&str)->Value{
+    let unavailable=||json!({"beschikbaar":false,"reden":"De lokale teamstatus kan niet worden bevestigd."});
+    if !crate::verified_work_owner(account){return unavailable()}
+    let Some(dir)=std::env::var_os("HOME").map(PathBuf::from).map(|p|p.join(".gskin-office"))else{return unavailable()};
+    match fs::symlink_metadata(&dir){Ok(m)if m.file_type().is_dir()=>{},Err(e)if e.kind()==std::io::ErrorKind::NotFound=>{},_=>return unavailable()}
+    let hash=Sha256::digest(identity(account).as_bytes());let filename=hash.iter().map(|b|format!("{b:02x}")).collect::<String>();
+    let path=dir.join(format!("{filename}.json"));
+    let Ok(r)=state().try_lock()else{return unavailable()};
+    if fs::symlink_metadata(&path).is_ok_and(|m|!m.file_type().is_file()||m.len()>64*1024){return unavailable()}
+    let Ok(profiles)=load_at(&path)else{return unavailable()};
+    let task=|role:&str|r.jobs.get(&(identity(account),role.to_owned())).and_then(|v|v.last()).map(|(_,label)|*label);
+    let sam=task("sam");
+    let mut rows:Vec<Value>=ROLES.iter().map(|role|{
+        let Some(p)=profiles.iter().find(|p|p.role==*role)else{return json!({"rol":role,"naam":team_role_label(role),"ingericht":false,"werkt":false})};
+        let review=r.reviews.get(&(identity(account),p.role.clone())).copied().or_else(||load_review_at(&path.with_extension(format!("{role}.review.json")))).map(|r|review_json(&r));
+        let monitor=crate::specialist_monitor::team_monitor_status(account,role,&owner_instruction(&profiles,role).unwrap_or_default());
+        json!({"rol":role,"naam":team_name(p),"ingericht":true,"werkt":task(role).is_some(),"taak":task(role),"sam_controle":review,"monitor":monitor})
+    }).collect();
+    drop(r);
+    let roles:Vec<&str>=ROLES.iter().copied().filter(|role|profiles.iter().any(|p|p.role==*role)).collect();
+    let history=crate::agent_log::team_metadata(account,&roles);
+    if !crate::verified_work_owner(account){return unavailable()}
+    for row in &mut rows{
+        if row["ingericht"]==true{
+            let rol=row["rol"].as_str().unwrap_or("").to_owned();
+            row["laatste_metadata"]=history["rollen"][rol.as_str()].clone();
+        }
+    }
+    json!({"beschikbaar":true,"moment_epoch":now_seconds(),"sam_werkt":sam.is_some(),"sam_taak":sam,"historie_beschikbaar":history["beschikbaar"],"historie_volledig":history["volledig"],"items":rows})
+}
+pub fn request(a:Request)->Response{if a.action=="team"{return Json(team_snapshot(&a.account)).into_response()}if a.action=="log"{if !crate::verified_work_owner(&a.account){return error(StatusCode::FORBIDDEN,"Logboek hoort bij het lokale account")}return Json(crate::agent_log::list(&a.account,&a.role,a.day.as_deref(),a.offset)).into_response()}
     if a.action=="notification_status"{if !crate::verified_work_owner(&a.account)||!valid_role(&a.role)&&a.role!="sam"{return error(StatusCode::FORBIDDEN,"Logboek hoort bij het lokale account")};match a.status.as_str(){"delivered"=>log_event(&a.account,&a.role,"speech_delivered","Melding uitgesproken","Sam heeft de melding hoorbaar afgerond.",false),"not_delivered"=>log_event(&a.account,&a.role,"speech_failed","Melding niet uitgesproken","Sam kon het resultaat niet hoorbaar afleveren.",true),_=>return error(StatusCode::BAD_REQUEST,"Onbekende meldstatus")};return Json(json!({"ok":true})).into_response()}
     if a.action=="source_status"{let epoch=crate::screen_lock::epoch();if !crate::verified_work_owner(&a.account)||!matches!(a.role.as_str(),"mail"|"betalingen")||!crate::screen_lock::permitted(true,epoch){return error(StatusCode::FORBIDDEN,"Broncontrole niet beschikbaar")};if specialist_instruction(&a.account,&a.role).is_none(){return Json(json!({"ok":true})).into_response()};match a.status.as_str(){"available"=>log_event(&a.account,&a.role,"source_ok","Informatiebron beschikbaar","Bestaande Focus-inbox geladen; beoordeling volgt bij relevant werk.",false),"unavailable"=>{log_event(&a.account,&a.role,"source_failed","Informatiebron niet beschikbaar","Focus kon de bestaande inbox niet laden; beoordeling uitgesteld.",false);record_monitor_problem(&a.account,&a.role,true);},_=>return error(StatusCode::BAD_REQUEST,"Onbekende bronstatus")};return Json(json!({"ok":true})).into_response()}
     let Ok(mut r)=state().lock()else{return error(StatusCode::INTERNAL_SERVER_ERROR,"Kantoor niet beschikbaar")};let Ok(mut profiles)=load(&a.account)else{return error(StatusCode::INTERNAL_SERVER_ERROR,"Lokale profielen niet beschikbaar")};match a.action.as_str(){"list"=>{},"save"=>{let name=a.name.trim();if !valid_instruction(&a.role,&a.instruction){return error(StatusCode::BAD_REQUEST,"Werkinstructie is niet geldig (maximaal 1000 tekens; geen sleutels of wachtwoorden)")};if !valid_role(&a.role)||name.is_empty()||name.chars().count()>40||name.chars().any(|c|c.is_control())||name.eq_ignore_ascii_case("sam"){return error(StatusCode::BAD_REQUEST,"Kies een geldige naam en rol")};if !can_save_profile(&a.role,r.jobs.get(&(identity(&a.account),a.role.clone())).is_some_and(|v|!v.is_empty())){return error(StatusCode::CONFLICT,"Agent is nog bezig")};if profiles.iter().any(|p|p.role!=a.role&&p.name.eq_ignore_ascii_case(name)){return error(StatusCode::CONFLICT,"Deze naam bestaat al")};if let Some(p)=profiles.iter_mut().find(|p|p.role==a.role){p.name=name.to_owned();p.instruction=a.instruction.trim().to_owned()}else{profiles.push(Profile{role:a.role.clone(),name:name.to_owned(),instruction:a.instruction.trim().to_owned()})};if save(&a.account,&profiles).is_err(){return error(StatusCode::INTERNAL_SERVER_ERROR,"Profiel niet opgeslagen")}invalidate_review(&mut r,&a.account,&a.role);log_event(&a.account,&a.role,"profile_saved","Agentprofiel opgeslagen","Werkinstructie is bijgewerkt; oude controle vervalt.",false);},"delete"=>{if !valid_role(&a.role){return error(StatusCode::BAD_REQUEST,"Onbekende rol")};if r.jobs.get(&(identity(&a.account),a.role.clone())).is_some_and(|v|!v.is_empty()){return error(StatusCode::CONFLICT,"Agent is nog bezig")};profiles.retain(|p|p.role!=a.role);if save(&a.account,&profiles).is_err(){return error(StatusCode::INTERNAL_SERVER_ERROR,"Profiel niet verwijderd")}invalidate_review(&mut r,&a.account,&a.role);log_event(&a.account,&a.role,"profile_removed","Agent verwijderd","De historische logregels blijven tot de bewaartermijn.",false);},_=>return error(StatusCode::BAD_REQUEST,"Onbekende kantooractie")};Json(view(&a.account,&profiles,&r)).into_response()}

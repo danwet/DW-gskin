@@ -95,13 +95,16 @@ export async function PATCH(request: Request) {
         listId?: string;
         listName?: string;
         completed?: boolean;
+        voiceVersion?: string;
       }
     | null;
   if (!body?.id) return Response.json({ error: "Onbekende taak." }, { status: 400 });
   const patch = { ...body } as Record<string, unknown>;
   delete patch.id;
+  delete patch.voiceVersion;
   try {
     const bestaand = await getTask(user.id, body.id);
+    if(body.voiceVersion!==undefined&&(!bestaand||bestaand.updatedAt!==body.voiceVersion))return Response.json({error:"De taak is intussen gewijzigd."},{status:409});
     if (bestaand?.provider === "google" && bestaand.externalId) {
       const settings = await readGoogleTaskSettings(user.id);
       const listId = bestaand.externalListId ?? settings.defaultListId;
@@ -117,7 +120,7 @@ export async function PATCH(request: Request) {
         }
       }
     }
-    const task = await updateTask(user.id, body.id, patch as never);
+    const task = await updateTask(user.id, body.id, patch as never, body.voiceVersion);
     void meldTakenWijziging();
     return Response.json({ task });
   } catch (error) {

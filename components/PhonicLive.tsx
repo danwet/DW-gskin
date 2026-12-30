@@ -7,6 +7,7 @@ import {startSpecialisten} from "@/lib/specialist-monitor";
 import {leesSamKarakter,SAM_KARAKTER_GEWIJZIGD} from "@/lib/sam-karakter";
 import {leesPhonicConfig,phonicPost,phonicRemotePost,phonicBron,zetPhonicState,leesPhonicState,zetPhonicMeter,PHONIC_CONFIG_EVENT,PHONIC_START_EVENT,PHONIC_STOP_EVENT,type PhonicState} from "@/lib/phonic-live";
 import {phonicAfval,leesHvcLokaal} from "@/lib/phonic-afval";
+import {phonicTeam} from "@/lib/phonic-team";
 import {weerVoorSam} from "@/lib/weather";
 import {bedienKaartMetHermes,kaartKandidatenVoorOnderzoek,type KaartBron,type KaartContext} from "@/lib/gev/kaart-bediening";
 import {zetMeldingAccount,verwijderLandelijkeFilemeldingen,speelSamOnderzoeksresultaat,annuleerSamSchermresultaten} from "@/lib/sam-melding";
@@ -14,7 +15,7 @@ import {toonLokaleWerkroute,valideerWerkroute,werkrouteMeldtekst} from "@/lib/ge
 import {isSamLokaleSpraakBezig,zetSamAccount} from "@/lib/sam-stem";
 
 export function usePhonicLive(){
-  const {desktop,account,ready,brief,calendarError,weather}=useApp();
+  const {desktop,account,ready,brief,calendarError,weather,refreshCalendar}=useApp();
   const inbox=useInbox();
   const eigenaar=account?.email??"";
   useEffect(()=>{zetSamAccount(desktop?eigenaar:"");zetMeldingAccount(desktop?eigenaar:"");return()=>{zetSamAccount("");zetMeldingAccount("");};},[desktop,eigenaar]);
@@ -136,6 +137,17 @@ export function usePhonicLive(){
           return werkrouteMeldtekst(getoond,minuten);
         }});
       }
+      else if(e.type==="agenda_voice"){
+        const cfg=leesPhonicConfig(eigenaar);
+        if(!cfg.enabled||!cfg.delen||!leesPhonicState().active||actueel.current.eigenaar!==eigenaar||e.account!==eigenaar||typeof e.id!=="string"||typeof e.token!=="string")return;
+        void (async()=>{
+          let output:any;
+          try{output=await phonicPost("agenda-voice",{account:eigenaar,id:e.token},AbortSignal.any([hueLifecycle.signal,AbortSignal.timeout(29000)]));}
+          catch{output={beschikbaar:false,reden:"Opslaan kon niet worden bevestigd. Controleer Focus voordat je opnieuw probeert."};}
+          if(output?.status==="opgeslagen"&&actueel.current.eigenaar===eigenaar){if(output.soort==="afspraak")void refreshCalendar();else window.dispatchEvent(new Event("gskin:voice-task-saved"));}
+          if(!hueLifecycle.signal.aborted&&leesPhonicState().active&&actueel.current.eigenaar===eigenaar)void phonicPost("tool",{account:eigenaar,id:e.id,output}).catch(()=>{});
+        })();
+      }
       else if(e.type==="hue_tool"){
         const cfg=leesPhonicConfig(eigenaar),state=leesPhonicState();
         if(!cfg.enabled||!cfg.delen||!state.active||state.remote||actueel.current.eigenaar!==eigenaar||e.account!==eigenaar||typeof e.id!=="string")return;
@@ -155,6 +167,13 @@ export function usePhonicLive(){
       else if(e.type==="tool"){
         const cfg=leesPhonicConfig(eigenaar),a=actueel.current;
         if(!leesPhonicState().active||a.eigenaar!==eigenaar||typeof e.id!=="string")return;
+        if(e.parameters?.categorie==="team"){
+          // Single explicit native metadata read. Never load mail, run an
+          // agent, or start a new source round for the team-status question.
+          void phonicTeam(eigenaar,e.parameters,{delen:cfg.delen,hermesAan:hermesActief(),inbox:a.inbox.loading?"onbevestigd":a.inbox.error?"niet_beschikbaar":"beschikbaar"}).then(output=>{
+            if(leesPhonicState().active&&actueel.current.eigenaar===eigenaar&&leesPhonicConfig(eigenaar).delen===cfg.delen)void phonicPost("tool",{account:eigenaar,id:e.id,output}).catch(()=>{});
+          });return;
+        }
         const dag=new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Amsterdam"});
         // Already loaded data only. No calls to /api, no Hermes inference.
         const existing=leesHermesMomentopname(eigenaar);

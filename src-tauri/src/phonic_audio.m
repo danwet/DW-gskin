@@ -1083,11 +1083,11 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                     // A tentative event is not the documented interrupted_response.
                     // Keep the queued audio and real speaking animation until
                     // Phonic confirms the turn interruption.
-                    emit(@{@"type":@"brain_input_start",@"account":p.activeAccount?:@""});
+                    [p emitWorkEvent:@{@"type":@"brain_input_start",@"account":p.activeAccount?:@""}];
                     if(![p.state isEqual:@"speaking"])[p setPhase:@"listening" message:nil];
                 }
                 else if([type isEqual:@"input_text"]){
-                    NSString *fragment=j[@"text"];if([fragment isKindOfClass:NSString.class]&&fragment.length&&fragment.length<=1600)emit(@{@"type":@"brain_input_text",@"account":p.activeAccount?:@"",@"text":fragment});
+                    NSString *fragment=j[@"text"];if([fragment isKindOfClass:NSString.class]&&fragment.length&&fragment.length<=1600)[p emitWorkEvent:@{@"type":@"brain_input_text",@"account":p.activeAccount?:@"",@"text":fragment}];
                 }
                 else if([type isEqual:@"interrupted_response"]){
                     if(p.screenHandoff){[p receive];return;}
@@ -1095,9 +1095,9 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                     if(!p.remote)emit(@{@"type":@"dialogue_interrupted",@"account":p.activeAccount?:@"",@"text":[j[@"text"] isKindOfClass:NSString.class]?j[@"text"]:@""});
                     if(p.workLive){p.workSayInFlight=NO;p.workAudioSeen=NO;p.workAnswerAllowed=YES;}[p interrupt];[p setPhase:p.userSpeaking?@"listening":@"thinking" message:nil];
                 }
-                else if([type isEqual:@"user_finished_speaking"]){if(p.screenHandoff||(p.workLive&&p.workSayInFlight&&!p.userSpeaking)){[p receive];return;}p.userSpeaking=NO;p.awaitingReply=YES;emit(@{@"type":@"brain_input_done",@"account":p.activeAccount?:@""});[p billingSync];if(![p.state isEqual:@"speaking"])[p setPhase:@"thinking" message:nil];}
+                else if([type isEqual:@"user_finished_speaking"]){if(p.screenHandoff||(p.workLive&&p.workSayInFlight&&!p.userSpeaking)){[p receive];return;}p.userSpeaking=NO;p.awaitingReply=YES;[p emitWorkEvent:@{@"type":@"brain_input_done",@"account":p.activeAccount?:@""}];[p billingSync];if(![p.state isEqual:@"speaking"])[p setPhase:@"thinking" message:nil];}
                 else if([type isEqual:@"input_cancelled"]||[type isEqual:@"assistant_chose_not_to_respond"]){
-                    if(p.screenHandoff||(p.workLive&&p.workSayInFlight&&[type isEqual:@"assistant_chose_not_to_respond"])){[p receive];return;}if([type isEqual:@"input_cancelled"]){if(!p.remote)atomic_fetch_add(&lastCancelledInputs,1);emit(@{@"type":@"brain_input_cancel",@"account":p.activeAccount?:@""});}
+                    if(p.screenHandoff||(p.workLive&&p.workSayInFlight&&[type isEqual:@"assistant_chose_not_to_respond"])){[p receive];return;}if([type isEqual:@"input_cancelled"]){if(!p.remote)atomic_fetch_add(&lastCancelledInputs,1);[p emitWorkEvent:@{@"type":@"brain_input_cancel",@"account":p.activeAccount?:@""}];}
                     p.userSpeaking=NO;p.awaitingReply=NO;[p billingSync];
                     if([p.state isEqual:@"speaking"]){[p updateIdleListenTimer];}else [p setPhase:@"listening" message:nil];
                 }
@@ -1117,6 +1117,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                         BOOL cachedNews=[name isEqual:@"nieuws_klaargelegd"]&&!p.remote;
                         BOOL consent=[name isEqual:@"bewaarde_meldingen_lezen"]&&!p.remote;
                         BOOL hue=[name isEqual:@"hue_bedien"]&&!p.remote;
+                        BOOL plan=[name isEqual:@"focus_plannen"]&&(!p.remote||p.workLive);
                         BOOL publicForm=[name isEqual:@"openbaar_formulier"]&&!p.remote;
                         BOOL location=([name isEqual:@"locatie_raadpleeg"]||[name isEqual:@"reistijd_werk"])&&!p.remote;
                         BOOL workRoute=[name isEqual:@"route_werk_kaart"]&&!p.remote;
@@ -1124,7 +1125,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                         // detached job must not turn an ongoing question into
                         // an involuntary hangup.
                         BOOL detach=publicInfo||workRoute||([name isEqual:@"scherm_vraag"]&&!p.remote);
-                        if((detach&&(p.userSpeaking||[p localSpeechRecently]))||(hue&&p.userSpeaking)){
+                        if((detach&&(p.userSpeaking||[p localSpeechRecently]))||((hue||plan)&&p.userSpeaking)){
                             [p send:@{@"type":@"tool_call_output",@"tool_call_id":tid,@"output":@{@"beschikbaar":@NO,@"reden":@"De gebruiker praat nog. Wacht tot hij is uitgesproken en probeer het daarna opnieuw."}}];
                             [p receive];return;
                         }
@@ -1133,15 +1134,19 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                         BOOL workHermes=[name isEqual:@"hermes_raadpleeg"]&&p.remote&&p.workLive;
                         BOOL workFocus=[name isEqual:@"focus_overzicht"]&&p.remote&&p.workLive;
                         if([p.pendingTools containsObject:tid]){[p receive];return;}
-                        if(p.screenHandoff||(p.workLive&&!workHermes&&!workFocus)||(![name isEqual:@"focus_overzicht"]&&![name isEqual:@"brein_raadpleeg"]&&!screen&&!publicInfo&&!cachedNews&&!publicForm&&!location&&!workRoute&&!kaart&&!hue&&!consent&&!workHermes)||++p.toolCount>8)
+                        if(p.screenHandoff||(p.workLive&&!workHermes&&!workFocus&&!plan)||(![name isEqual:@"focus_overzicht"]&&![name isEqual:@"brein_raadpleeg"]&&!screen&&!publicInfo&&!cachedNews&&!publicForm&&!location&&!workRoute&&!kaart&&!hue&&!consent&&!workHermes&&!plan)||++p.toolCount>8)
                             [p send:@{@"type":@"tool_call_output",@"tool_call_id":tid,@"output":@{@"beschikbaar":@NO,@"reden":@"Niet beschikbaar."}}];
                         else {
                             [p.pendingTools addObject:tid];
                             NSDictionary *params=[j[@"parameters"] isKindOfClass:NSDictionary.class]?j[@"parameters"]:@{};
-                            if(workFocus){
+                            if(plan){
+                                if(p.workLive){p.workSayInFlight=NO;p.workAudioSeen=NO;p.workAnswerAllowed=NO;[p beginToolWait:tid kind:@"work_focus" timeout:33];}
+                                else [p beginToolWait:tid kind:@"local_tool" timeout:33];
+                                [p emitWorkEvent:@{@"type":@"agenda_voice",@"id":tid,@"account":p.activeAccount?:@"",@"parameters":params,@"generation":@(p.generation)}];
+                            }else if(workFocus){
                                 NSString *category=[params[@"categorie"] isKindOfClass:NSString.class]?params[@"categorie"]:@"";
                                 NSString *period=[params[@"periode"] isKindOfClass:NSString.class]?params[@"periode"]:@"";
-                                if(params.count==2&&[@[@"agenda",@"taken",@"mail",@"facturen",@"weer"] containsObject:category]&&[@[@"vandaag",@"morgen",@"open"] containsObject:period]){
+                                if(params.count==2&&[@[@"agenda",@"taken",@"mail",@"facturen",@"weer",@"team"] containsObject:category]&&[@[@"vandaag",@"morgen",@"open"] containsObject:period]){
                                     p.workSayInFlight=NO;p.workAudioSeen=NO;p.workAnswerAllowed=NO;
                                     [p beginToolWait:tid kind:@"work_focus" timeout:4];
                                     [p emitWorkEvent:@{@"type":@"work_focus",@"id":tid,@"account":p.activeAccount?:@"",@"parameters":params,@"generation":@(p.generation)}];

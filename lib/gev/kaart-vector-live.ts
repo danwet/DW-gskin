@@ -1,0 +1,194 @@
+// The street-vector view consumes the same vetted snapshots as the globe.
+// No additional source reads, identity tracking, or provider selection.
+import type {GeoJSONSource,Map as MapLibreMap} from 'maplibre-gl';
+import type {KaartPuntData,KaartSnapshot} from './focus-layer-data';
+import type {KaartSelectie} from './focus-viewer';
+
+export const VECTOR_LIVE_LAGEN=['vliegtuigen','ov','scheepvaart','wind','radar'] as const;
+type LiveId=typeof VECTOR_LIVE_LAGEN[number];
+type P=[number,number];
+const VLUCHT_CAP_MS=175_000,FRAME_MS=100;
+const prefix='focus-live-';
+const vliegtuigImage=prefix+'vliegtuig-beeld';
+const geldig=(p:KaartPuntData)=>typeof p.id==='string'&&!!p.id&&Number.isFinite(p.lon)&&Number.isFinite(p.lat)&&Math.abs(p.lon)<=180&&Math.abs(p.lat)<=90;
+const wrap=(lon:number)=>((lon+180)%360+360)%360-180;
+const deg=Math.PI/180;
+function vluchtBeweegt(p:KaartPuntData,nu:number){
+ return Number.isFinite(p.gemetenOp)&&nu-p.gemetenOp!<VLUCHT_CAP_MS&&Number.isFinite(p.richting)&&Number.isFinite(p.snelheidKmh)&&p.snelheidKmh!>0&&p.snelheidKmh!<=1482;
+}
+/** Only ADS-B's measured bearing and speed, capped at the existing refresh
+ * interval. OV and anonymous ship positions are never extrapolated. */
+export function geschatteVliegtuigPositie(p:KaartPuntData,nu:number):P{
+ if(!geldig(p)||!Number.isFinite(nu)||!Number.isFinite(p.gemetenOp)||!Number.isFinite(p.richting)||!Number.isFinite(p.snelheidKmh)||p.snelheidKmh!<=0||p.snelheidKmh!>1482)return [p.lon,p.lat];
+ const seconden=Math.max(0,Math.min(VLUCHT_CAP_MS,nu-p.gemetenOp!))/1000;
+ if(seconden===0)return [p.lon,p.lat];
+ const afstand=p.snelheidKmh!*seconden/3600/6371,lat=p.lat*deg,lon=p.lon*deg,richting=p.richting!*deg;
+ const phi=Math.asin(Math.sin(lat)*Math.cos(afstand)+Math.cos(lat)*Math.sin(afstand)*Math.cos(richting));
+ const lambda=lon+Math.atan2(Math.sin(richting)*Math.sin(afstand)*Math.cos(lat),Math.cos(afstand)-Math.sin(lat)*Math.sin(phi));
+ return [wrap(lambda/deg),phi/deg];
+}
+export function interpoleerVectorPunt(van:P,naar:P,progress:number):P{
+ const t=Math.max(0,Math.min(1,progress));if(t===0)return van;if(t===1)return naar;
+ return [wrap(van[0]+wrap(naar[0]-van[0])*t),van[1]+(naar[1]-van[1])*t];
+}
+// A globe projection may still project a point on the far hemisphere
+// into the viewport. Keep a moving popup on the front hemisphere without
+// a queryRenderedFeatures round trip for every new estimated position.
+export function vectorPuntVoorzijde(p:P,centrum:P):boolean{
+ const lat=p[1]*deg,lat0=centrum[1]*deg;
+ return Math.sin(lat)*Math.sin(lat0)+Math.cos(lat)*Math.cos(lat0)*Math.cos((p[0]-centrum[0])*deg)>0;
+}
+function vliegtuigBeeld():ImageData{
+ const canvas=document.createElement('canvas');canvas.width=64;canvas.height=64;
+ const ctx=canvas.getContext('2d');if(!ctx)throw Error('Kaarticoon niet beschikbaar');
+ const shape=new Path2D('M32 5 C29 5 27 9 27 14 L27 23 L7 39 L7 45 L27 37 L27 49 L20 55 L20 59 L32 55 L44 59 L44 55 L37 49 L37 37 L57 45 L57 39 L37 23 L37 14 C37 9 35 5 32 5 Z');
+ ctx.lineJoin='round';ctx.lineWidth=5;ctx.strokeStyle='#142332';ctx.stroke(shape);ctx.fillStyle='#b8e4ff';ctx.fill(shape);
+ return ctx.getImageData(0,0,64,64);
+}
+type Marker={punt:KaartPuntData;van:P;positie:P;start:number};
+type Entry={id:LiveId;source:string;layer:string;tijd:number;kleur:string;markers:Map<string,Marker>;radarUrl?:string};
+type Deps={nu:()=>number;frame:(f:(t:number)=>void)=>number;cancel:(id:number)=>void;reduce:()=>boolean;beeld:()=>ImageData};
+type LiveFeature={type:'Feature';geometry:{type:'Point';coordinates:P};properties:{sleutel:string;kleur:string;richting:number}};
+type Collection={type:'FeatureCollection';features:LiveFeature[]};
+const leeg:Collection={type:'FeatureCollection',features:[]};
+function selectie(e:Entry,m:Marker):KaartSelectie{
+ const p=m.punt,isFlight=e.id==='vliegtuigen';
+ const detail=e.id==='ov'?[p.detail,'Laatst gemeten OV-positie'].filter(Boolean).join(' · '):p.detail;
+ return {laag:e.id,sleutel:p.id,label:p.label,detail,...(isFlight?{callsign:p.label,lat:p.lat,lon:p.lon}:{})};
+}
+// Radar stays beneath all overlays, including existing private route lines.
+function eersteOverlay(map:MapLibreMap):string|undefined{
+ return map.getStyle()?.layers?.find(l=>l.id.startsWith('focus-grond-')||l.id.startsWith('focus-werkroute')||l.id.startsWith(prefix))?.id;
+}
+function radarUrl(snapshot:KaartSnapshot):string|null{
+ const r=snapshot.radar;
+ if(!r||r.host!=='https://tilecache.rainviewer.com'||!/^\/v2\/radar\/[a-zA-Z0-9_-]+$/.test(r.pad))return null;
+ return r.host+r.pad+'/256/{z}/{x}/{y}/2/1_1.png';
+}
+export function maakVectorLiveLagen(map:MapLibreMap,dep:Partial<Deps>={}){
+ const nu=dep.nu??Date.now,frame=dep.frame??(f=>window.requestAnimationFrame(f)),cancel=dep.cancel??(id=>window.cancelAnimationFrame(id));
+ const reduce=dep.reduce??(()=>typeof window!=='undefined'&&window.matchMedia?.('(prefers-reduced-motion: reduce)').matches===true),beeld=dep.beeld??vliegtuigBeeld;
+ const entries=new Map<LiveId,Entry>();
+ const anoniemeSelecties=new WeakMap<KaartSelectie,Marker>();
+ let zichtbaar=true,stuk=false,animatie:number|undefined,laatsteFrame=-Infinity;
+ const ids=(id:LiveId)=>({source:prefix+id+'-bron',layer:prefix+id});
+ const liveId=(id:string):id is LiveId=>(VECTOR_LIVE_LAGEN as readonly string[]).includes(id);
+ const stopFrame=()=>{if(animatie!==undefined){cancel(animatie);animatie=undefined;}laatsteFrame=-Infinity;};
+ function verwijderLaag(id:string){
+  if(!liveId(id))return;const e=entries.get(id),n=e??ids(id);
+  entries.delete(id);
+  if(map.getLayer(n.layer))map.removeLayer(n.layer);
+  if(map.getSource(n.source))map.removeSource(n.source);
+  if(!entries.has('vliegtuigen')&&!entries.has('ov'))stopFrame();
+ }
+ function collectie(e:Entry):Collection{
+  return {type:'FeatureCollection',features:[...e.markers.values()].map(m=>({type:'Feature',geometry:{type:'Point',coordinates:m.positie},properties:{sleutel:m.punt.id,kleur:m.punt.kleur||e.kleur,richting:Number.isFinite(m.punt.richting)?((m.punt.richting!%360)+360)%360:0}}))};
+ }
+ function schrijf(e:Entry){(map.getSource(e.source) as GeoJSONSource|undefined)?.setData(collectie(e));}
+ function maakPuntLaag(e:Entry){
+  map.addSource(e.source,{type:'geojson',data:leeg});
+  if(e.id==='vliegtuigen'){
+   if(!map.hasImage(vliegtuigImage))map.addImage(vliegtuigImage,beeld());
+   map.addLayer({id:e.layer,type:'symbol',source:e.source,layout:{visibility:zichtbaar?'visible':'none','icon-image':vliegtuigImage,'icon-size':25/64,'icon-rotate':['get','richting'],'icon-rotation-alignment':'map','icon-pitch-alignment':'viewport','icon-allow-overlap':true,'icon-ignore-placement':true}});
+  }else{
+   map.addLayer({id:e.layer,type:'circle',source:e.source,layout:{visibility:zichtbaar?'visible':'none'},paint:{'circle-radius':4,'circle-color':['get','kleur'],'circle-stroke-color':'rgba(0,0,0,0.6)','circle-stroke-width':1,'circle-pitch-alignment':'viewport','circle-pitch-scale':'viewport'}});
+  }
+ }
+ // The anonymous AIS IDs are indices, not stable vessel identities. Replace
+ // their measured positions without animating or maintaining any trails.
+ function beweeg(tijd:number){
+  if(!entries.has('vliegtuigen')&&!entries.has('ov'))return false;
+  let nog=false;const minder=reduce();
+  for(const id of ['vliegtuigen','ov'] as const){
+   const e=entries.get(id);if(!e)continue;
+   let gewijzigd=false;
+   for(const m of e.markers.values()){
+    const vlucht=id==='vliegtuigen',doel=vlucht?geschatteVliegtuigPositie(m.punt,tijd):[m.punt.lon,m.punt.lat] as P;
+    const voortgang=minder?1:Math.max(0,Math.min(1,(tijd-m.start)/(vlucht?2500:650)));
+    const p=interpoleerVectorPunt(m.van,doel,voortgang);
+    if(p[0]!==m.positie[0]||p[1]!==m.positie[1]){m.positie=p;gewijzigd=true;}
+    if(voortgang<1||vlucht&&vluchtBeweegt(m.punt,tijd))nog=true;
+   }
+   if(gewijzigd)schrijf(e);
+  }
+  return nog;
+ }
+ function planFrame(){
+  if(stuk||!zichtbaar||animatie!==undefined||!entries.has('vliegtuigen')&&!entries.has('ov'))return;
+  const loop=(t:number)=>{
+   animatie=undefined;if(stuk||!zichtbaar)return;
+   if(t-laatsteFrame>=FRAME_MS){
+    laatsteFrame=t;
+    if(!beweeg(nu()))return;
+   }
+   animatie=frame(loop);
+  };
+  animatie=frame(loop);
+ }
+ function toonRadar(snapshot:KaartSnapshot,kleur:string){
+  const url=radarUrl(snapshot);if(!url)return;
+  const id='radar',old=entries.get(id);
+  if(old?.radarUrl===url&&map.getSource(old.source)&&map.getLayer(old.layer))return;
+  verwijderLaag(id);const e:Entry={id,...ids(id),tijd:snapshot.tijd,kleur,markers:new Map(),radarUrl:url};
+  try{
+   map.addSource(e.source,{type:'raster',tiles:[url],tileSize:256,maxzoom:7,attribution:'Weather data by <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>'});
+   map.addLayer({id:e.layer,type:'raster',source:e.source,layout:{visibility:zichtbaar?'visible':'none'},paint:{'raster-opacity':.32}},eersteOverlay(map));
+   entries.set(id,e);
+  }catch{verwijderLaag(id);}
+ }
+ function toonLaag(id:string,snapshot:KaartSnapshot,kleur:string){
+  if(stuk||!liveId(id))return;if(id==='radar'){toonRadar(snapshot,kleur);return;}
+  let e=entries.get(id);
+  if(e&&(!map.getSource(e.source)||!map.getLayer(e.layer))){verwijderLaag(id);e=undefined;}
+  const bewegend=id==='vliegtuigen'||id==='ov';
+  if(bewegend&&e?.tijd===snapshot.tijd&&e.kleur===kleur)return;
+  if(!e){
+   e={id,...ids(id),tijd:snapshot.tijd,kleur,markers:new Map()};
+   try{maakPuntLaag(e);}catch{verwijderLaag(id);return;}entries.set(id,e);
+  }
+  const tijd=nu(),volgend=new Map<string,Marker>();
+  for(const punt of snapshot.punten){
+   if(!geldig(punt)||volgend.has(punt.id))continue;
+   const vorige=bewegend?e.markers.get(punt.id):undefined;
+   const positie=vorige?.positie??(id==='vliegtuigen'?geschatteVliegtuigPositie(punt,tijd):[punt.lon,punt.lat] as P);
+   volgend.set(punt.id,{punt,van:positie,positie,start:vorige?tijd:tijd-(id==='vliegtuigen'?2500:650)});
+  }
+  e.tijd=snapshot.tijd;e.kleur=kleur;e.markers=volgend;schrijf(e);
+  if(bewegend){laatsteFrame=-Infinity;planFrame();}
+ }
+ function kiesPunt(pos:{x:number;y:number}):KaartSelectie|null{
+  if(stuk||!zichtbaar||!Number.isFinite(pos.x)||!Number.isFinite(pos.y))return null;
+  const lagen=[...entries.values()].filter(e=>e.id!=='radar'&&map.getLayer(e.layer)).map(e=>e.layer);
+  if(!lagen.length)return null;
+  for(const f of map.queryRenderedFeatures([pos.x,pos.y],{layers:lagen})){
+   const e=[...entries.values()].find(e=>e.layer===f.layer.id),sleutel=f.properties?.sleutel;
+   const m=typeof sleutel==='string'?e?.markers.get(sleutel):undefined;
+   if(e&&m){const gekozen=selectie(e,m);if(e.id==="scheepvaart")anoniemeSelecties.set(gekozen,m);return gekozen;}
+  }
+  return null;
+ }
+ function ankerPunt(punt:KaartSelectie):{x:number;y:number}|null{
+  if(stuk||!zichtbaar||!liveId(punt.laag))return null;
+  const e=entries.get(punt.laag),m=e?.markers.get(punt.sleutel);
+  if(!e||!m||!map.getLayer(e.layer))return null;
+  // The next AIS sample may reassign its anonymous index to a different
+  // ship. Do not silently attach an old popup to that new vessel.
+  if(punt.laag==="scheepvaart"&&anoniemeSelecties.get(punt)!==m)return null;
+  if(map.getProjection?.().type==='globe'&&map.getZoom()<6){
+   const centrum=map.getCenter();if(!vectorPuntVoorzijde(m.positie,[centrum.lng,centrum.lat]))return null;
+  }
+  const pos=map.project(m.positie),c=map.getCanvas(),r=c.getBoundingClientRect();
+  if(!Number.isFinite(pos.x)||!Number.isFinite(pos.y)||!(c.clientWidth>0&&c.clientHeight>0&&r.width>0&&r.height>0)||pos.x<0||pos.y<0||pos.x>c.clientWidth||pos.y>c.clientHeight)return null;
+  return {x:r.left+pos.x*r.width/c.clientWidth,y:r.top+pos.y*r.height/c.clientHeight};
+ }
+ function zicht(aan:boolean){
+  if(stuk||zichtbaar===aan)return;zichtbaar=aan;
+  for(const e of entries.values())if(map.getLayer(e.layer))map.setLayoutProperty(e.layer,'visibility',aan?'visible':'none');
+  if(!aan)stopFrame();else{beweeg(nu());planFrame();}
+ }
+ function destroy(){
+  if(stuk)return;stuk=true;stopFrame();for(const id of [...entries.keys()])verwijderLaag(id);
+  if(map.hasImage(vliegtuigImage))map.removeImage(vliegtuigImage);
+ }
+ return {toonLaag,verwijderLaag,kiesPunt,ankerPunt,zicht,destroy};
+}
