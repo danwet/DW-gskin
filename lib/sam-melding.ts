@@ -64,6 +64,7 @@ let locked=true, owner="", lockEpoch=0, catchup=false, lockKnown=false;
 let schermLocked=true,schermKnown=false,muted=false,muteKnown=false,muteVersion=0;
 let muteSerial:Promise<void>=Promise.resolve();
 let muteAandacht=false,muteAandachtTimer:number|undefined;
+let muteAandachtSleutels:readonly string[]=[];
 const muteListeners=new Set<()=>void>();
 const muteKey=(account:string)=>"gskin-sam-mute:"+account.trim().toLowerCase();
 // A pending interruption is deliberately not a saved task or transcript.
@@ -82,6 +83,7 @@ export function lokaalGesprekAandacht(account:string){if(account.trim().toLowerC
 
 export const leesSamMute=()=>muted;
 export const leesSamMuteAandacht=()=>muteAandacht;
+export const leesSamMuteAandachtSleutels=()=>muteAandachtSleutels;
 export function abonneerSamMute(fn:()=>void){muteListeners.add(fn);return()=>muteListeners.delete(fn);}
 function meldMute(){muteListeners.forEach(fn=>fn());}
 function leesOpgeslagenMute(account:string){try{return localStorage.getItem(muteKey(account))==="true";}catch{return false;}}
@@ -257,7 +259,8 @@ export function samGemisteFeiten(taken:Melding[],items:MailAssessment[]|null,acc
   const feiten=samMailFeiten(mail).berichten.map(m=>`${m.afzender||"Een afzender"} heeft een bericht${m.onderwerp?` over ${m.onderwerp}`:""}${m.actie?`: ${m.actie}`:""}.`);
   const herinneringen=regels.map(r=>r.soort==="reis"?reisSpraak(r):r.tekst);
   // Eén compacte beurt, geen verzonnen briefjes of routeberekeningen. De overige bronpunten blijven in het dashboard.
-  const specialistFeiten=geldig.filter(t=>autonomeMelding(t)&&actueelOnderzoek(t,nu)).map(t=>t.onderzoek!.tekst);
+  const specialistTaken=geldig.filter(t=>autonomeMelding(t)&&actueelOnderzoek(t,nu));
+  const specialistFeiten=specialistTaken.map(t=>t.onderzoek!.tekst);
   const delen=[...herinneringen,...feiten,...specialistFeiten];
   if(agendaToevoegen&&delen.length&&!regels.some(r=>r.soort==="reis")){
     const agenda=leesHermesMomentopname(account);if(agenda?.dag===lokaalDag(nu)&&agenda.agendaBeschikbaar===true){
@@ -266,7 +269,7 @@ export function samGemisteFeiten(taken:Melding[],items:MailAssessment[]|null,acc
     }
   }
   const gekozen:string[]=[];for(const deel of delen){if(gekozen.join(" ").length+deel.length>950||gekozen.length>=8)break;gekozen.push(deel);}const over=delen.length-gekozen.length;const tekst=delen.length?`Terwijl ik je niet mocht onderbreken, ${feiten.length?"heb ik je nieuwe e-mail uitgesorteerd. Dit vraagt nog aandacht.":"zijn er dingen bijgekomen die nu nog aandacht verdienen."} ${gekozen.join(" ")}${over?` Er staan nog ${over} andere aandachtspunten in Focus.`:""}`:"";
-  return {geldig,tekst:tekst.slice(0,1180)};
+  return {geldig,tekst:tekst.slice(0,1180),aandachtSleutels:[...mail.map(m=>"mail:"+idMail(m)),...regels.map(r=>"herinnering:"+r.sleutel),...specialistTaken.map(t=>"onderzoek:"+(t.owedId??t.onderzoek!.id))]};
 }
 // Alleen een lokaal, werkelijk wachtend relevant bericht laat het mute-icoon
 // knipperen. Geen bronverzoeken, spraak, achtergrondtaak of wijziging aan de queue.
@@ -284,15 +287,27 @@ function publiceerWebPending(account:string,pending:boolean){
 function verversMuteAandacht(){
   clearTimeout(muteAandachtTimer);muteAandachtTimer=undefined;
   let volgende=false;
+  let sleutels:string[]=[];
   if(owner){
     const nu=Date.now(),taken=[...wachtrij,...bewaard,...failedResearch];
     if(onderbroken&&!geldigOnderbroken(onderbroken))bewaarOnderbroken(null);
-    try{volgende=leesOnderbrokenGesprek()||ochtendActueel()||!!samGemisteFeiten(taken,mailActueel,owner,nu).tekst||taken.some(t=>t.account===owner&&!!t.onderzoek&&!autonomeMelding(t)&&(!!t.owedId||(actueelOnderzoek(t,nu)||!!t.onderzoek.verlopenTekst)&&nu-t.moment<86400000));}catch{/* Geen onbevestigde aandachtstatus. */}
+    try{
+      const onderbrokenWacht=leesOnderbrokenGesprek(),ochtend=ochtendActueel();
+      volgende=onderbrokenWacht||ochtend;
+      sleutels=[...(onderbrokenWacht&&onderbroken?["onderbroken:"+onderbroken.moment]:[]),...(ochtend?["ochtend:"+lokaalDag(nu)]:[])];
+      const gemist=samGemisteFeiten(taken,mailActueel,owner,nu);
+      const onderzoek=taken.filter(t=>t.account===owner&&!!t.onderzoek&&!autonomeMelding(t)&&(!!t.owedId||(actueelOnderzoek(t,nu)||!!t.onderzoek.verlopenTekst)&&nu-t.moment<86400000));
+      volgende=volgende||!!gemist.tekst||onderzoek.length>0;
+      // Stable, owner-local notification identities; no text or new queue action.
+      sleutels.push(...(gemist.tekst?gemist.aandachtSleutels:[]),...onderzoek.map(t=>"onderzoek:"+(t.owedId??t.onderzoek!.id)));
+    }catch{/* Geen onbevestigde aandachtstatus. */}
     if(volgende&&typeof window!=="undefined")muteAandachtTimer=window.setTimeout(verversMuteAandacht,15000);
   }
   publiceerWebPending(owner,volgende);
   const nativeAandacht=volgende&&(muted||failedResearch.length>0||leesOnderbrokenGesprek())&&schermKnown&&!schermLocked;
-  if(nativeAandacht!==muteAandacht){muteAandacht=nativeAandacht;meldMute();}
+  const uniek=[...new Set(sleutels)].sort(),gewijzigd=uniek.length!==muteAandachtSleutels.length||uniek.some((v,i)=>v!==muteAandachtSleutels[i]);
+  if(gewijzigd)muteAandachtSleutels=uniek;
+  if(nativeAandacht!==muteAandacht||gewijzigd){muteAandacht=nativeAandacht;meldMute();}
 }
 // A question is not delivery. Keep all original facts locally until the owner
 // explicitly agrees; a decline, silence, failed call or re-lock never consumes them.

@@ -324,6 +324,73 @@ void focus_aec_process(FocusAEC*a,const int16_t input[FRAME],double seconds,int1
     if(match>.15&&farEnergy>1e6&&rawEnergy>1e5&&cleanEnergy<.25*rawEnergy)a->echo_only_frames++;
 
 }
+// Conservative additional cancellation: project only the component that
+// measurably matches the *actual* far-end waveform. Never remove an entire
+// frame or assume provider speech detection is a near-end speaker.
+typedef struct { double corr,scale,ref_mean,independent_rms,rms,ref_rms; } ResidualProjection;
+static ResidualProjection residual_projection(const int16_t *x,const int16_t *ref){
+    double mx=0,mr=0,xx=0,rr=0,xr=0;
+    for(int i=0;i<FRAME;i++){mx+=x[i];mr+=ref[i];}
+    mx/=FRAME;mr/=FRAME;
+    for(int i=0;i<FRAME;i++){double a=x[i]-mx,b=ref[i]-mr;xx+=a*a;rr+=b*b;xr+=a*b;}
+    ResidualProjection p={0};
+    p.rms=sqrt(xx/FRAME);p.ref_mean=mr;p.independent_rms=p.rms;p.ref_rms=sqrt(rr/FRAME);
+    // A real dynamic far-end frame, not digital silence or constant offset.
+    if(rr<FRAME*100.0*100.0||xx<FRAME*16.0*16.0)return p;
+    p.corr=fmin(1.0,fabs(xr)/sqrt(xx*rr));p.scale=xr/rr;
+    p.independent_rms=sqrt(fmax(0.,xx-xr*xr/rr)/FRAME);
+    return p;
+}
+static int residual_echo_guard(const int16_t *raw,const int16_t *ref,const int16_t *previous,int16_t *clean){
+    // Use the existing clean local voice RMS floor, not a new global VAD.
+    const double independent_floor=.0018*32768.;
+    ResidualProjection r=residual_projection(raw,ref),c=residual_projection(clean,ref),p=residual_projection(clean,previous);
+    const int16_t *matched=ref;
+    // AEC3 can output one previous frame; only the immediately adjacent
+    // reference is eligible, never a search across earlier spoken phrases.
+    if(p.corr>c.corr){c=p;matched=previous;}
+    if(r.ref_rms<100.0||c.ref_rms<100.0)return 0;
+    if(r.corr<.90||r.independent_rms>=independent_floor||c.corr<.92||c.independent_rms>=independent_floor){
+        // This is local independent energy evidence, not proof of words.
+        return c.independent_rms>=independent_floor&&r.independent_rms>=independent_floor?2:0;
+    }
+    if(fabs(c.scale)>2.0)return 0;
+    for(int i=0;i<FRAME;i++)clean[i]=pcm_clip(clean[i]-c.scale*(matched[i]-c.ref_mean));
+    return 1;
+}
+int focus_aec_residual_echo(FocusAEC*a,const int16_t input[FRAME],double seconds,int16_t output[FRAME]){
+    if(!a||a->calibrating||!isfinite(seconds)||seconds<=0||(!a->seq_locked&&a->confidence<.68))return 0;
+    int16_t ref[FRAME],previous[FRAME];int64_t at=llround(seconds*RATE);
+    int64_t seq=a->mic_count-FRAME-a->seq_lag;
+    for(int i=0;i<FRAME;i++){
+        int64_t n=seq+i,b=n-FRAME;
+        if(a->seq_locked&&seq>=FRAME&&seq>=a->seq_count-HISTORY+FRAME&&seq+FRAME<=a->seq_count){
+            ref[i]=a->seq_far[n%HISTORY];previous[i]=a->seq_far[b%HISTORY];
+        }else{ref[i]=sample_at(a,at-a->lag+i);previous[i]=sample_at(a,at-a->lag-FRAME+i);}
+    }
+    return residual_echo_guard(input,ref,previous,output);
+}
+int focus_aec_residual_verify(void){
+    int16_t ref[FRAME],previous[FRAME],raw[FRAME],clean[FRAME],original[FRAME],near[FRAME];uint32_t rand=4231;
+    for(int i=0;i<FRAME;i++){rand=rand*1664525u+1013904223u;ref[i]=(int16_t)(((int)(rand>>16)-32768)/4);rand=rand*1664525u+1013904223u;previous[i]=(int16_t)(((int)(rand>>16)-32768)/4);near[i]=(int16_t)(1800*sin(i*.112));raw[i]=pcm_clip(ref[i]*.5);clean[i]=pcm_clip(ref[i]*.12);}
+    double before=0,after=0;for(int i=0;i<FRAME;i++)before+=(double)clean[i]*clean[i];
+    if(residual_echo_guard(raw,ref,previous,clean)!=1)return 0;
+    for(int i=0;i<FRAME;i++)after+=(double)clean[i]*clean[i];
+    if(after>before*.01)return 0;
+    // Real simultaneous near-end voice is not modified at all.
+    for(int i=0;i<FRAME;i++){raw[i]=pcm_clip(ref[i]*.5+near[i]);clean[i]=pcm_clip(ref[i]*.12+near[i]);}
+    memcpy(original,clean,sizeof clean);
+    if(residual_echo_guard(raw,ref,previous,clean)!=2||memcmp(clean,original,sizeof clean))return 0;
+    // Quiet independent component survives exact correlated subtraction.
+    for(int i=0;i<FRAME;i++){near[i]=(int16_t)(30*sin(i*.112));raw[i]=pcm_clip(ref[i]*.5+near[i]);clean[i]=pcm_clip(previous[i]*.12+near[i]);}
+    if(residual_echo_guard(raw,ref,previous,clean)!=1)return 0;
+    double near_energy=0,cross=0;for(int i=0;i<FRAME;i++){near_energy+=(double)near[i]*near[i];cross+=(double)clean[i]*near[i];}
+    if(near_energy<=0||cross/near_energy<.90||cross/near_energy>1.10)return 0;
+    // No matched physical echo: independent PCM remains byte-identical.
+    memset(ref,0,sizeof ref);memset(previous,0,sizeof previous);memcpy(clean,near,sizeof clean);memcpy(original,clean,sizeof clean);
+    if(residual_echo_guard(raw,ref,previous,clean)==1||memcmp(clean,original,sizeof clean))return 0;
+    return 1;
+}
 // Synthetic far-end, delayed echo, and independent near-end simultaneous
 // speech-shaped signal. No hardware/device, recording or paid API required.
 int focus_aec_verify(void){

@@ -37,13 +37,14 @@ static _Atomic double lastNoiseGateGain=1,lastNoiseFloorDb=-65;
 static _Atomic double callRawPeak=0,callCleanPeak=0,callSentPeak=0,callInputPeak0=0,callInputPeak1=0;
 static _Atomic uint64_t callInputCount0=0,callInputCount1=0,callInputChannels=0,callInputFormat=0,callConvertErrors=0,callChannelFallback=0;
 static _Atomic uint64_t callRawSamples=0,callQueuedSamples=0,callCleanVoiceFrames=0,callRawVoiceFrames=0,callProviderTurns=0,callRouteRestarts=0,callCaptureBacklog=0;
+static _Atomic uint64_t callResidualProjected=0,callIndependentFrames=0,callInterruptEcho=0,callInterruptNear=0,callInterruptUnknown=0;
 static int callDbBucket(double peak){return (int)fmax(-160.,fmin(0.,5.*round(20.*log10(fmax(peak,1e-8))/5.)));}
-static void resetCallAudioMetrics(void){atomic_store(&callInputPeak0,0);atomic_store(&callInputPeak1,0);atomic_store(&callInputCount0,0);atomic_store(&callInputCount1,0);atomic_store(&callInputChannels,0);atomic_store(&callInputFormat,0);atomic_store(&callConvertErrors,0);atomic_store(&callChannelFallback,0);atomic_store(&callRawPeak,0);atomic_store(&callCleanPeak,0);atomic_store(&callSentPeak,0);atomic_store(&callRawSamples,0);atomic_store(&callQueuedSamples,0);atomic_store(&callCleanVoiceFrames,0);atomic_store(&callRawVoiceFrames,0);atomic_store(&callProviderTurns,0);atomic_store(&callRouteRestarts,0);atomic_store(&callCaptureBacklog,0);}
+static void resetCallAudioMetrics(void){atomic_store(&callInputPeak0,0);atomic_store(&callInputPeak1,0);atomic_store(&callInputCount0,0);atomic_store(&callInputCount1,0);atomic_store(&callInputChannels,0);atomic_store(&callInputFormat,0);atomic_store(&callConvertErrors,0);atomic_store(&callChannelFallback,0);atomic_store(&callRawPeak,0);atomic_store(&callCleanPeak,0);atomic_store(&callSentPeak,0);atomic_store(&callRawSamples,0);atomic_store(&callQueuedSamples,0);atomic_store(&callCleanVoiceFrames,0);atomic_store(&callRawVoiceFrames,0);atomic_store(&callProviderTurns,0);atomic_store(&callRouteRestarts,0);atomic_store(&callCaptureBacklog,0);atomic_store(&callResidualProjected,0);atomic_store(&callIndependentFrames,0);atomic_store(&callInterruptEcho,0);atomic_store(&callInterruptNear,0);atomic_store(&callInterruptUnknown,0);}
 static _Atomic int lastStreamLocked=0,lastDenoiseActive=0,lastOutputDenoiseActive=0;
 static _Atomic uint64_t lastOutputDenoiseFrames=0;
 static _Atomic uint64_t lastReferenceFrames=0,lastAECFrames=0,localCaptureFrames=0,lastEchoDelayMs=0,lastEchoOnlyFrames=0,lastConfirmedInterrupts=0,lastCancelledInputs=0;
 static uint64_t callMsBucket(double ms){return (uint64_t)fmin(300000.,fmax(0.,10.*round(ms/10.)));}
-static NSDictionary *callAudioMetrics(BOOL running){return @{@"input0_db":@(callDbBucket(atomic_load(&callInputPeak0))),@"input1_db":@(callDbBucket(atomic_load(&callInputPeak1))),@"input0_count":@(atomic_load(&callInputCount0)),@"input1_count":@(atomic_load(&callInputCount1)),@"input_channels":@(atomic_load(&callInputChannels)),@"input_format":@(atomic_load(&callInputFormat)),@"convert_errors":@(atomic_load(&callConvertErrors)),@"channel_fallback":@(atomic_load(&callChannelFallback)),@"engine_running":@(running?1:0),@"raw_db":@(callDbBucket(atomic_load(&callRawPeak))),@"clean_db":@(callDbBucket(atomic_load(&callCleanPeak))),@"sent_db":@(callDbBucket(atomic_load(&callSentPeak))),@"raw_samples":@(atomic_load(&callRawSamples)),@"queued_samples":@(atomic_load(&callQueuedSamples)),@"clean_voice_frames":@(atomic_load(&callCleanVoiceFrames)),@"raw_voice_frames":@(atomic_load(&callRawVoiceFrames)),@"provider_turns":@(atomic_load(&callProviderTurns)),@"route_restarts":@(atomic_load(&callRouteRestarts)),@"capture_backlog":@(atomic_load(&callCaptureBacklog)),@"send_packets":@(atomic_load(&lastSendPackets)),@"send_batch_packets":@(atomic_load(&lastSendBatchPackets)),@"send_queue_peak":@((uint64_t)atomic_load(&lastSendQueuePeak)),@"send_completion_ms":@(callMsBucket(atomic_load(&lastSendCompletionMs))),@"send_overflow_age_ms":@(callMsBucket(atomic_load(&lastSendOverflowAgeMs))),@"send_overflows":@(atomic_load(&lastSendQueueOverflows)),@"confirmed_interrupts":@(atomic_load(&lastConfirmedInterrupts)),@"playback_gaps":@(atomic_load(&lastPlaybackGaps)),@"max_playback_gap_ms":@(callMsBucket(atomic_load(&lastPlaybackGapMs))),@"echo_only_frames":@(atomic_load(&lastEchoOnlyFrames)),@"reference_frames":@(atomic_load(&lastReferenceFrames))};}
+static NSDictionary *callAudioMetrics(BOOL running){return @{@"input0_db":@(callDbBucket(atomic_load(&callInputPeak0))),@"input1_db":@(callDbBucket(atomic_load(&callInputPeak1))),@"input0_count":@(atomic_load(&callInputCount0)),@"input1_count":@(atomic_load(&callInputCount1)),@"input_channels":@(atomic_load(&callInputChannels)),@"input_format":@(atomic_load(&callInputFormat)),@"convert_errors":@(atomic_load(&callConvertErrors)),@"channel_fallback":@(atomic_load(&callChannelFallback)),@"engine_running":@(running?1:0),@"raw_db":@(callDbBucket(atomic_load(&callRawPeak))),@"clean_db":@(callDbBucket(atomic_load(&callCleanPeak))),@"sent_db":@(callDbBucket(atomic_load(&callSentPeak))),@"raw_samples":@(atomic_load(&callRawSamples)),@"queued_samples":@(atomic_load(&callQueuedSamples)),@"clean_voice_frames":@(atomic_load(&callCleanVoiceFrames)),@"raw_voice_frames":@(atomic_load(&callRawVoiceFrames)),@"provider_turns":@(atomic_load(&callProviderTurns)),@"route_restarts":@(atomic_load(&callRouteRestarts)),@"capture_backlog":@(atomic_load(&callCaptureBacklog)),@"send_packets":@(atomic_load(&lastSendPackets)),@"send_batch_packets":@(atomic_load(&lastSendBatchPackets)),@"send_queue_peak":@((uint64_t)atomic_load(&lastSendQueuePeak)),@"send_completion_ms":@(callMsBucket(atomic_load(&lastSendCompletionMs))),@"send_overflow_age_ms":@(callMsBucket(atomic_load(&lastSendOverflowAgeMs))),@"send_overflows":@(atomic_load(&lastSendQueueOverflows)),@"confirmed_interrupts":@(atomic_load(&lastConfirmedInterrupts)),@"playback_gaps":@(atomic_load(&lastPlaybackGaps)),@"max_playback_gap_ms":@(callMsBucket(atomic_load(&lastPlaybackGapMs))),@"echo_only_frames":@(atomic_load(&lastEchoOnlyFrames)),@"reference_frames":@(atomic_load(&lastReferenceFrames)),@"projected_frames":@(atomic_load(&callResidualProjected)),@"independent_frames":@(atomic_load(&callIndependentFrames)),@"interrupt_echo":@(atomic_load(&callInterruptEcho)),@"interrupt_near":@(atomic_load(&callInterruptNear)),@"interrupt_unknown":@(atomic_load(&callInterruptUnknown))};}
 static NSString *lastEchoMode;
 static BOOL localVoiceTest=NO;
 static NSString *calibrationState=@"idle", *calibrationMessage=@"";
@@ -404,6 +405,7 @@ static id takePhonicSendUnit(NSMutableArray *queue){
 @property AudioDeviceID trainedInputDevice,trainedOutputDevice;
 @property(nonatomic,strong) NSTimer *idleListenTimer;
 @property NSTimeInterval lastLocalVoiceAt,lastCaptureAt,zeroCaptureSince;
+@property NSTimeInterval lastResidualEchoAt,lastIndependentAt;
 @property BOOL interactiveCaptureGuard,captureHasNonzero,readyCaptureNonzero,zeroRecoveryAttempted,zeroRecoveryRequested;
 @property unsigned localVoiceRun,rawVoiceRun;
 @property double rawVoiceFloor;
@@ -875,7 +877,7 @@ static AVAudioPCMBuffer *unplayedSuffix(AVAudioPCMBuffer *b,AVAudioFrameCount co
 - (BOOL)startAudio {
     atomic_store(&lastReceivedPeak,0);atomic_store(&lastMixerPeak,0);atomic_store(&lastReceivedFrames,0);atomic_store(&lastMixerFrames,0);
     atomic_store(&lastMicFrames,0);atomic_store(&lastSentFrames,0);atomic_store(&lastMutedFrames,0);atomic_store(&lastMicPeak,0);atomic_store(&lastUserTurns,0);atomic_store(&lastAudibleFrames,0);atomic_store(&lastQuietFrames,0);atomic_store(&lastReferenceFrames,0);atomic_store(&lastAECFrames,0);atomic_store(&lastCleanPeak,0);atomic_store(&localCaptureFrames,0);atomic_store(&lastEchoDelayMs,0);atomic_store(&lastEchoOnlyFrames,0);atomic_store(&lastPlaybackGaps,0);atomic_store(&lastPlaybackGapMs,0);atomic_store(&lastNoiseGateFrames,0);atomic_store(&lastIdleOutputFrames,0);atomic_store(&lastNoiseGateGain,1);atomic_store(&lastNoiseFloorDb,-65);FocusNoiseGate gate;focus_noise_gate_reset(&gate);self.captureGate=gate;self.captureNoiseProcessor=self.calibrating?NULL:focus_webrtc_noise_new();atomic_store(&lastDenoiseActive,self.captureNoiseProcessor?1:0);self.outputNoiseProcessor=self.calibrating?NULL:focus_webrtc_output_new();atomic_store(&lastOutputDenoiseActive,self.outputNoiseProcessor?1:0);atomic_store(&lastOutputDenoiseFrames,0);atomic_store(&lastLiveGain,1);atomic_store(&lastMaxGain,1);atomic_store(&lastStreamLocked,0);atomic_store(&lastConfirmedInterrupts,0);atomic_store(&lastCancelledInputs,0);
-    self.captureHasNonzero=NO;self.zeroCaptureSince=0;
+    self.captureHasNonzero=NO;self.zeroCaptureSince=0;self.lastResidualEchoAt=0;self.lastIndependentAt=0;
     lastDefaultOutput=audioDeviceName(defaultAudioDevice(kAudioHardwarePropertyDefaultOutputDevice));lastLocalOutput=nil;
     self.inputDevice=defaultAudioDevice(kAudioHardwarePropertyDefaultInputDevice);self.outputDevice=defaultAudioDevice(kAudioHardwarePropertyDefaultOutputDevice);
     lastLocalInput=nil;
@@ -966,7 +968,14 @@ static AVAudioPCMBuffer *unplayedSuffix(AVAudioPCMBuffer *b,AVAudioFrameCount co
                     while(p.micFrames.length>=640 && (p.live||p.calibrating)){
                         NSData *frame=[p.micFrames subdataWithRange:NSMakeRange(0,640)];NSData *rawFrame=frame;
                         [p.micFrames replaceBytesInRange:NSMakeRange(0,640) withBytes:NULL length:0];
-                        if(p.softwareAEC){int16_t cleaned[320];focus_aec_process(p.softwareAEC,frame.bytes,p.micFrameTime,cleaned);atomic_store(&lastEchoDelayMs,focus_aec_delay_ms(p.softwareAEC));atomic_store(&lastEchoOnlyFrames,focus_aec_echo_only_frames(p.softwareAEC));double gain=focus_aec_live_gain(p.softwareAEC);atomic_store(&lastLiveGain,gain);peakMax(&lastMaxGain,gain);atomic_store(&lastStreamLocked,focus_aec_stream_locked(p.softwareAEC));double pk=0;for(int i=0;i<320;i++)pk=fmax(pk,fabs((double)cleaned[i])/32768.0);peakMax(&lastCleanPeak,pk);atomic_fetch_add(&lastAECFrames,320);
+                        if(p.softwareAEC){int16_t cleaned[320];focus_aec_process(p.softwareAEC,frame.bytes,p.micFrameTime,cleaned);
+                            if(!p.calibrating&&!p.remote&&p.audibleDeadline>0){
+                                int residual=focus_aec_residual_echo(p.softwareAEC,frame.bytes,p.micFrameTime,cleaned);
+                                double observed=NSProcessInfo.processInfo.systemUptime;
+                                if(residual==1){atomic_fetch_add(&callResidualProjected,1);p.lastResidualEchoAt=observed;}
+                                else if(residual==2){atomic_fetch_add(&callIndependentFrames,1);p.lastIndependentAt=observed;}
+                            }
+                            atomic_store(&lastEchoDelayMs,focus_aec_delay_ms(p.softwareAEC));atomic_store(&lastEchoOnlyFrames,focus_aec_echo_only_frames(p.softwareAEC));double gain=focus_aec_live_gain(p.softwareAEC);atomic_store(&lastLiveGain,gain);peakMax(&lastMaxGain,gain);atomic_store(&lastStreamLocked,focus_aec_stream_locked(p.softwareAEC));double pk=0;for(int i=0;i<320;i++)pk=fmax(pk,fabs((double)cleaned[i])/32768.0);peakMax(&lastCleanPeak,pk);atomic_fetch_add(&lastAECFrames,320);
                             // Process continuously, including the acoustic tail.
                             // The full-duplex mic is never held closed.
                             frame=[NSData dataWithBytes:cleaned length:sizeof cleaned];}
@@ -1206,7 +1215,15 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                 }
                 else if([type isEqual:@"interrupted_response"]){
                     if(p.screenHandoff){[p receive];return;}
-                    if(!p.remote)atomic_fetch_add(&lastConfirmedInterrupts,1);
+                    if(!p.remote){
+                        atomic_fetch_add(&lastConfirmedInterrupts,1);
+                        double now=NSProcessInfo.processInfo.systemUptime;
+                        // Numeric correlation only: neither category proves
+                        // words or changes the documented provider interrupt.
+                        if(p.lastIndependentAt>0&&now-p.lastIndependentAt<=.65)atomic_fetch_add(&callInterruptNear,1);
+                        else if(p.lastResidualEchoAt>0&&now-p.lastResidualEchoAt<=.65)atomic_fetch_add(&callInterruptEcho,1);
+                        else atomic_fetch_add(&callInterruptUnknown,1);
+                    }
                     if(!p.remote)emit(@{@"type":@"dialogue_interrupted",@"account":p.activeAccount?:@"",@"text":[j[@"text"] isKindOfClass:NSString.class]?j[@"text"]:@""});
                     if(p.workLive){p.workSayInFlight=NO;p.workAudioSeen=NO;p.workAnswerAllowed=YES;}[p interrupt];[p setPhase:p.userSpeaking?@"listening":@"thinking" message:nil];
                 }

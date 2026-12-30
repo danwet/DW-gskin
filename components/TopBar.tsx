@@ -1,13 +1,15 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useEffect,useState,useSyncExternalStore } from "react";
 import {SamMuteKnop,WebSamMuteKnop} from "./SamMuteKnop";
 import {useBredeInstellingen} from "@/lib/use-brede-instellingen";
-import { leesSamMute,leesSamMuteAandacht,abonneerSamMute,zetSamMute } from "@/lib/sam-melding";
+import { leesSamMute,leesSamMuteAandacht,leesSamMuteAandachtSleutels,abonneerSamMute,zetSamMute } from "@/lib/sam-melding";
 import { useApp } from "./AppProvider";
 import { NotificationsBell } from "./NotificationsBell";
 import {AgentTeamPopup} from "@/components/AgentTeamPopup";
 import {useAssignmentAttention} from "@/lib/assignment-attention";
+import {filterErkendeSignalen,erkendNaKlik,speakerActie,type ErkendeSignalen} from "@/lib/speaker-aandacht";
+const GEEN_MELDINGSSLEUTELS:readonly string[]=[];
 import { useNotificaties } from "./use-notificaties";
 import { WeatherChip } from "./WeatherChip";
 
@@ -20,7 +22,22 @@ export function TopBar({ atelier = false, hideWeather = false }: { atelier?: boo
   const breed=useBredeInstellingen(desktop);
   const muted=useSyncExternalStore(abonneerSamMute,leesSamMute,()=>false);
   const muteAandacht=useSyncExternalStore(abonneerSamMute,leesSamMuteAandacht,()=>false);
-  const besluitWacht=useAssignmentAttention(account?.email,desktop);
+  const meldingsSleutels=useSyncExternalStore(abonneerSamMute,leesSamMuteAandachtSleutels,()=>GEEN_MELDINGSSLEUTELS);
+  const besluitAandacht=useAssignmentAttention(account?.email,desktop);
+  const eigenaar=account?.email?.trim().toLowerCase()??"";
+  const [erkend,zetErkend]=useState<ErkendeSignalen>({owner:"",keys:[]});
+  const meldingKeys=meldingsSleutels.length?meldingsSleutels.map(k=>"melding:"+k):muteAandacht?["melding:pending"]:[];
+  const besluitKeys=besluitAandacht.refs.map(k=>"besluit:"+k);
+  const erkendActueel=filterErkendeSignalen(erkend,eigenaar,meldingKeys,besluitKeys,besluitAandacht.available);
+  useEffect(()=>{zetErkend(s=>filterErkendeSignalen(s,eigenaar, meldingKeys,besluitKeys,besluitAandacht.available));},[eigenaar,meldingsSleutels,muteAandacht,besluitAandacht.refs,besluitAandacht.available]);
+  const wachtMeldingen=muteAandacht&&meldingKeys.some(k=>!erkendActueel.keys.includes(k));
+  const wachtBesluit=besluitAandacht.available&&besluitKeys.some(k=>!erkendActueel.keys.includes(k));
+  const klikSpeaker=()=>{
+    if(speakerActie(muted,wachtMeldingen||wachtBesluit)==="erken"){
+      zetErkend(s=>erkendNaKlik(s,eigenaar,[...(muteAandacht?meldingKeys:[]),...(besluitAandacht.available?besluitKeys:[])]));return;
+    }
+    void zetSamMute(!muted);
+  };
   // Op schermen zonder inbox (zoals Uploaden) haalt de bel zelf de berichten op,
   // zodat de knop overal hetzelfde werkt.
   const eigen = useNotificaties(!topBar);
@@ -32,7 +49,7 @@ export function TopBar({ atelier = false, hideWeather = false }: { atelier?: boo
           Geen padding hier: de belknop zelf vult het eiland, zodat het hele
           zichtbare vlak klikbaar is. */}
       <div className={atelier ? "flex items-center" : "glas-balk mx-auto flex items-center rounded-full"}>
-        {account?.email&&(desktop?<SamMuteKnop muted={muted} wacht={muteAandacht} besluitWacht={besluitWacht} onToggle={()=>void zetSamMute(!muted)}/>:breed?<WebSamMuteKnop account={account.email}/>:null)}
+        {account?.email&&(desktop?<SamMuteKnop muted={muted} wacht={wachtMeldingen} besluitWacht={wachtBesluit} onToggle={klikSpeaker}/>:breed?<WebSamMuteKnop account={account.email}/>:null)}
         {atelier&&desktop&&hideWeather&&account?.email&&<AgentTeamPopup/>}
         <NotificationsBell
           items={topBar ? topBar.missedItems : eigen.gemist}
