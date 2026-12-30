@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {maakKaartWheelFrames,KAART_WHEEL_FRAME_TAIL_MS} from '../lib/gev/kaart-wheel-frames.ts';
+const canvas=new EventTarget(),calls=[];let active=true,renders=0;
+const h=maakKaartWheelFrames(canvas,()=>active,x=>calls.push(x),()=>renders++);
+const wheel=(fields={})=>{const e=new Event('wheel',{cancelable:true});Object.assign(e,{deltaY:-3,deltaMode:0,...fields});canvas.dispatchEvent(e);assert.equal(e.defaultPrevented,false);};
+for(const f of [{ctrlKey:true},{metaKey:true},{altKey:true},{shiftKey:true},{deltaY:0},{deltaY:NaN}])wheel(f);
+assert.equal(renders,0);assert.deepEqual(calls,[]);
+wheel();wheel({deltaY:3,deltaMode:1});assert.equal(renders,2);assert.deepEqual(calls,[true]);
+await new Promise(r=>setTimeout(r,KAART_WHEEL_FRAME_TAIL_MS+20));assert.deepEqual(calls,[true,false]);
+wheel();h.reset();assert.deepEqual(calls,[true,false,true,false]);active=false;wheel();assert.equal(renders,3);
+active=true;wheel();h.stop();assert.deepEqual(calls,[true,false,true,false,true,false]);wheel();await new Promise(r=>setTimeout(r,KAART_WHEEL_FRAME_TAIL_MS+20));assert.equal(renders,4);assert.deepEqual(calls,[true,false,true,false,true,false]);
+const source=readFileSync('lib/gev/focus-viewer.ts','utf8');assert.match(source,/zoomFactor=7\*1\.4/);assert.match(source,/if\(!aan\)wheelFrames\.reset\(\);viewer\.scene\.screenSpaceCameraController\.enableInputs/);assert.match(source,/if\(!aan\)wheelFrames\.reset\(\);kaartZichtbaar/);assert.match(source,/destroy=\(\)=>\{wheelFrames\.stop/);assert.match(source,/wheelFrames\.reset\(\);viewer\.camera\.cancelFlight/);
+console.log('Wheel frames: plain manual pixel/line in/out, no double movement, modifiers, 350ms rest, lock/visibility/flight/destroy, existing 1.4× gain');

@@ -68,14 +68,17 @@ try{
       await js("cols.dataset.linksWeg='true';delete cols.dataset.linksPeek");
     }
     await js("document.body.classList.remove('measure')");assert.equal(await js("JSON.stringify(credit.getBoundingClientRect())"),originalCredit,'Credit positie hersteld');
-    await js("host.dataset.actief='false';credit.dataset.actief='false'");const idle=await screenshot();
-    await js('style.textContent='+JSON.stringify(before));const idleBefore=await screenshot();assert(idle.equals(idleBefore),'Rustweergave pixel-identiek aan bestaande CSS');
+    await js("host.dataset.actief='false';credit.dataset.actief='false'");await new Promise(r=>setTimeout(r,760));const idle=await screenshot('production-rust-'+label+'.png');
+    const idleStyle=await js(`(()=>{const s=getComputedStyle(sluier),c=getComputedStyle(canvas),edges=['boven','onder','rechts'].map(k=>{const es=getComputedStyle(host.querySelector('.focus-kaart-rand.'+k));return [es.backgroundColor,es.backdropFilter,es.maskImage]});return {opacity:s.opacity,background:s.backgroundImage,canvasOpacity:c.opacity,canvasFilter:c.filter,edge:edges,left:host.querySelector('.focus-kaart-rand.links').getBoundingClientRect().width};})()`);
+    assert.equal(idleStyle.opacity,'0');assert.equal(idleStyle.background,'none');assert.equal(idleStyle.canvasOpacity,dark?'0.26':'0.13');assert.match(idleStyle.canvasFilter,/grayscale\(1\)/);assert.equal(idleStyle.left,0);assert(idleStyle.edge.every(e=>JSON.stringify(e)===JSON.stringify(['rgba(0, 0, 0, 0)','none','none'])));
+    await js("document.body.classList.add('measure')");const idleFlat=await pixel();for(const p of [[5,460],[720,5],[1430,460],[720,930]])assert.deepEqual(idleFlat(...p),idleFlat(720,460),'Idle has one uniform background without edge shade');await js("document.body.classList.remove('measure')");
+    await js('style.textContent='+JSON.stringify(before));const idleBefore=await screenshot();assert(idle.equals(idleBefore),'Active-only vignet CSS does not change idle pixels');
     await js('style.textContent='+JSON.stringify(css));
     await js("host.dataset.actief='true';host.dataset.afgedekt='true';credit.dataset.actief='true';credit.dataset.afgedekt='true';credit.inert=true");
     assert.equal(await js('getComputedStyle(canvas).pointerEvents'),'none');assert.match(await js('getComputedStyle(canvas).filter'),/blur\(4px\)/);assert.equal(await js('credit.inert'),true);
     assert.equal(await js('getComputedStyle(sluier).opacity'),'0.68','Afgedekte kaart blijft op de oude privacysluier');
     await js("host.dataset.afgedekt='false';credit.dataset.afgedekt='false';credit.inert=false");
-    console.log(`OK ${label}: actieve kleurkaart, asymmetrisch vignet, geen dubbele tint, pin/hover, hitgebieden, bronpositie, rust pixel-identiek, privacy.`);
+    console.log(`OK ${label}: actieve kleurkaart, asymmetrisch vignet, geen dubbele tint, pin/hover, hitgebieden, bronpositie, rust zonder vignet en met bestaande zachte kaartfilter, privacy.`);
   }
   console.log('Visuele CSS-proef: '+dir);
 } finally {socket?.close();proc.kill();await new Promise(r=>setTimeout(r,300));rmSync(join(dir,'profile'),{recursive:true,force:true})}

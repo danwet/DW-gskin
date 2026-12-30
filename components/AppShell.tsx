@@ -28,6 +28,7 @@ import { MobieleSam } from "./MobieleSam";
 import { GearIcon, NavIcon, PanelIcon } from "./nav-iconen";
 import { plaatsLijnenspel } from "@/lib/briefing-lijnen";
 import { BriefingLijnenPlek } from "./GskinBriefingSpraak";
+import { WebSamLijnen } from "./WebSamLijnen";
 import { usePhonicLive } from "./PhonicLive";
 import { usePhonicBillingBewaking } from "./PhonicBillingBewaking";
 import { useHermesBewaking } from "./HermesBewaking";
@@ -73,6 +74,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => breedte.removeEventListener("change", meet);
   }, []);
   const zonderBovenbalk = documentNaastWeer && agendaKolom;
+  // The wide browser has its own dashboard map, but not the native
+  // GskinVooruitzicht tree. Mount the web assistant at the header itself.
+  const webSamAccount = !desktop && bredeInstellingen && documentNaastWeer && agendaKolom && pathname === "/" ? account?.email : undefined;
+  const nativeLijnenInKop = desktop && settings.skin === "gskin2" && agendaKolom && pathname === "/";
   useEffect(() => {
     if (!documentNaastWeer || pathname !== "/" || !agendaKolom) {
       zetGskin2RailActionsTarget(null);
@@ -384,10 +389,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div
             ref={pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/scan" ? heroRef : undefined}
             className={`atelier-hero${pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/scan" ? " atelier-hero-plak" : ""}`}
-          >{settings.skin === "gskin2" && agendaKolom && pathname === "/" ? <div ref={zetBriefingPlek} id="gskin-briefing-lijnen" className="atelier-hero-lijnen" /> : <img className="atelier-hero-lijnen" src="/atelier-lijnen.svg" alt="" aria-hidden="true" />}<div className={documentNaastWeer && pathname === "/" ? "gskin2-hero-heading" : undefined}>{documentNaastWeer && pathname === "/" ? <div className="gskin2-hero-meta"><time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time><span className="gskin2-hero-weather"><WeatherChip atelier /></span></div> : <time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time>}<h1>{titel}{documentNaastWeer && pathname === "/" && <span data-gskin2-grondlijn aria-hidden="true" />}</h1></div>
+          >{webSamAccount || nativeLijnenInKop ? <div ref={zetBriefingPlek} id="gskin-briefing-lijnen" className="atelier-hero-lijnen">{webSamAccount && <WebSamLijnen key={webSamAccount} account={webSamAccount} stemming="rust" />}</div> : <img className="atelier-hero-lijnen" src="/atelier-lijnen.svg" alt="" aria-hidden="true" />}<div className={documentNaastWeer && pathname === "/" ? "gskin2-hero-heading" : undefined}>{documentNaastWeer && pathname === "/" ? <div className="gskin2-hero-meta"><time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time><span className="gskin2-hero-weather"><WeatherChip atelier /></span></div> : <time suppressHydrationWarning>{new Date().toLocaleDateString("nl-NL",{weekday:"long",day:"numeric",month:"long",timeZone:"Europe/Amsterdam"})}</time>}<h1>{titel}{documentNaastWeer && pathname === "/" && <span data-gskin2-grondlijn aria-hidden="true" />}</h1></div>
           {zonderBovenbalk && atelierTools}</div>
         ) : zonderBovenbalk ? <div className="gskin2-pagina-tools">{atelierTools}</div> : null;
-      })()}<BriefingLijnenPlek.Provider value={briefingPlek}>{children}</BriefingLijnenPlek.Provider></main>
+      })()}<BriefingLijnenPlek.Provider value={desktop ? briefingPlek : null}>{children}</BriefingLijnenPlek.Provider></main>
       {pathname === "/" && <div id="atelier-apart-knop" />}
       {/* Nieuwe mail: dezelfde zwevende glazen knop rechtsonder als in het
           oude ontwerp; alleen op het dashboard. */}

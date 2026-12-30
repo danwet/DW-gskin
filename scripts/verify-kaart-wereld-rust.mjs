@@ -7,11 +7,11 @@ assert(wereldRust(world));assert(wereldRust({...world,hoogte:23e6}));assert(were
 for(const state of [{hoogte:120000},{hoogte:10e6},{hoogte:NaN},{actief:true},{zichtbaar:false},{afgedekt:true}])assert(!wereldRust({...world,...state}));
 assert.equal(wereldRustRuimte('kaart',true),'#ffffff');assert.equal(wereldRustRuimte('kaart',false),'#ffffff');assert.equal(wereldRustRuimte('satelliet',false),'#000000');assert.equal(wereldRustRuimte('satelliet',true),'#202020');
 const css=readFileSync('app/globals.css','utf8'),viewer=readFileSync('lib/gev/focus-viewer.ts','utf8');
-const worldRules=[...css.matchAll(/^  ([^{}\n]*\[data-wereld-rust=true\][^{}\n]*)\{([^}]*)\}/gm)];assert.equal(worldRules.length,5);
-assert(worldRules.every(([,s])=>s.includes(':not([data-actief=true])')&&s.includes(':not([data-afgedekt=true])')));
-assert(worldRules.some(([,s,b])=>s.includes('.focus-kaart-sluier')&&b.includes('background:none;opacity:0')));
-assert(worldRules.some(([,s,b])=>s.includes('.focus-kaart-rand:is(.boven,.onder,.rechts)')&&b.includes('background:transparent')&&b.includes('backdrop-filter:none')));
-assert(worldRules.some(([,s,b])=>s.includes('gskin2-columns')&&b.includes('451px')));
+const worldRules=[...css.matchAll(/^  ([^{}\n]*\[data-wereld-rust=true\][^{}\n]*)\{([^}]*)\}/gm)];assert.equal(worldRules.length,1);
+assert(worldRules.every(([,s,b])=>s.includes(':not([data-actief=true])')&&s.includes(':not([data-afgedekt=true])')&&b.includes('--kaart-wereldruimte')));
+assert.match(css,/\.focus-kaart:not\(\[data-actief=true\]\) \.focus-kaart-sluier\{background:none;opacity:0\}/);
+assert.match(css,/\.focus-kaart-achtergrond:not\(\[data-actief=true\]\) \.focus-kaart-rand:is\(\.boven,\.onder,\.rechts\)\{background:transparent;backdrop-filter:none/);
+assert.match(css,/\.gskin2-dashboard:has[^{}\n]+\.focus-kaart-achtergrond:not\(\[data-actief=true\]\) \.focus-kaart-rand\.links\{width:calc\(var\(--kaart-kader-links\) \+ 451px\)\}/);
 assert.match(viewer,/vlieg\(STARTWERELD,0\)/);assert.match(viewer,/const WERELD:KaartDoel=\{lat:25,lon:8,hoogte:18000000/);assert.match(viewer,/kaartWereld=\(\)=>\(\{\.\.\.WERELD\}\)/);assert.match(viewer,/rustDoel=\(p:KaartPunt\|null\):KaartDoel=>p\?\{\.\.\.p,hoogte:120000/);
 assert.match(viewer,/viewer\.scene\.skyBox\.show=false/);assert.match(viewer,/viewer\.scene\.skyBox\.show=gewoneSkyBox/);assert.match(viewer,/viewer\.scene\.backgroundColor=C\.Color\.clone\(gewoneRuimte\)/);
 const section=viewer.slice(viewer.indexOf('const updateWereldRust='),viewer.indexOf('const stopWereldRust='));assert(!/globe\.|enableLighting|scene\.light|sun\.show|moon\.show/.test(section),'Do not alter actual globe, day/night, sun or moon on idle transition');

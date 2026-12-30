@@ -68,36 +68,70 @@ int gskin_briefing_spraak(int opdracht, const char *identiteit, const char *teks
     return toestand;
 }
 
-// Speel lokaal gegenereerde Sam-audio af, onafhankelijk van browserautoplay.
+// Keep playback ownership and completion on AppKit's main queue. A lost
+// player, interrupted decode or explicit stop is not a successful briefing.
+static int samCompletion(int state,BOOL matches,BOOL success){return matches&&state==1?(success?2:4):state;}
+@interface GskinSamAudio : NSObject <AVAudioPlayerDelegate>
+@property(nonatomic,strong) AVAudioPlayer *speler;
+@property(nonatomic,copy) NSString *sleutel;
+@property int toestand;
+@property NSTimeInterval stilSinds;
+@end
+@implementation GskinSamAudio
+- (void)audioPlayerDidFinishPlaying:(AVAudioPlayer*)player successfully:(BOOL)flag {
+    self.toestand=samCompletion(self.toestand,player==self.speler,flag);
+}
+- (void)audioPlayerDecodeErrorDidOccur:(AVAudioPlayer*)player error:(NSError*)error {
+    self.toestand=samCompletion(self.toestand,player==self.speler,NO);
+}
+@end
+int gskin_sam_audio_verify_completion(void){
+    if(samCompletion(1,YES,YES)!=2||samCompletion(1,YES,NO)!=4)return 1;
+    if(samCompletion(1,NO,YES)!=1||samCompletion(3,YES,YES)!=3||samCompletion(4,YES,YES)!=4||samCompletion(2,YES,YES)!=2)return 2;
+    return 0;
+}
 int gskin_sam_audio(int opdracht, const char *identiteit, const unsigned char *audio, size_t lengte, double snelheid, double *gemiddeld, double *piek) {
-    static AVAudioPlayer *speler;
-    static NSString *actieveSleutel;
-    __block int toestand = 2;
+    static GskinSamAudio *sam;
+    __block int toestand = 4;
     if (gemiddeld) *gemiddeld = -160.0;
     if (piek) *piek = -160.0;
     void (^werk)(void) = ^{
         NSString *sleutel = identiteit ? @(identiteit) : nil;
-        if (opdracht == 1 && audio && lengte) {
-            [speler stop];
-            NSError *fout = nil;
-            speler = [[AVAudioPlayer alloc] initWithData:[NSData dataWithBytes:audio length:lengte] error:&fout];
-            actieveSleutel = sleutel;
-            speler.enableRate = YES;
-            speler.meteringEnabled = YES;
-            speler.rate = snelheid;
-            toestand = speler && [speler prepareToPlay] && [speler play] ? 1 : 4;
-        } else if (!sleutel || [actieveSleutel isEqualToString:sleutel]) {
-            if (opdracht == 2) { [speler stop]; speler = nil; actieveSleutel = nil; }
-            else {
-                toestand = speler.isPlaying ? 1 : 2;
-                if (toestand == 1 && (gemiddeld || piek)) {
-                    [speler updateMeters];
-                    for (NSUInteger kanaal = 0; kanaal < speler.numberOfChannels; kanaal++) {
-                        if (gemiddeld) *gemiddeld = fmax(*gemiddeld, [speler averagePowerForChannel:kanaal]);
-                        if (piek) *piek = fmax(*piek, [speler peakPowerForChannel:kanaal]);
+        if(!sam){sam=[GskinSamAudio new];sam.toestand=4;}
+        if (opdracht == 1 && audio && lengte && sleutel.length) {
+            sam.speler.delegate=nil;[sam.speler stop];sam.speler=nil;
+            sam.sleutel=sleutel;sam.toestand=4;sam.stilSinds=0;
+            NSError *fout=nil;
+            AVAudioPlayer *speler=[[AVAudioPlayer alloc] initWithData:[NSData dataWithBytes:audio length:lengte] error:&fout];
+            if(!speler)return;
+            sam.speler=speler;speler.delegate=sam;
+            speler.enableRate=YES;speler.meteringEnabled=YES;speler.rate=snelheid;
+            sam.toestand=1;
+            if(![speler prepareToPlay]||![speler play])sam.toestand=4;
+            toestand=sam.toestand;
+        } else if (sam.sleutel&&(!sleutel||[sam.sleutel isEqualToString:sleutel])) {
+            if (opdracht == 2) {
+                if(sam.toestand==1)sam.toestand=3;
+                sam.speler.delegate=nil;[sam.speler stop];sam.speler=nil;
+            }else if(sam.toestand==1){
+                // Delegate is the only success signal. If the device stops
+                // without a callback, allow brief callback delivery, then fail.
+                if(sam.speler.isPlaying){
+                    sam.stilSinds=0;
+                    if(gemiddeld||piek){
+                        [sam.speler updateMeters];
+                        for(NSUInteger kanaal=0;kanaal<sam.speler.numberOfChannels;kanaal++){
+                            if(gemiddeld)*gemiddeld=fmax(*gemiddeld,[sam.speler averagePowerForChannel:kanaal]);
+                            if(piek)*piek=fmax(*piek,[sam.speler peakPowerForChannel:kanaal]);
+                        }
                     }
+                }else{
+                    NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
+                    if(!sam.stilSinds)sam.stilSinds=now;
+                    if(now-sam.stilSinds>1.0)sam.toestand=4;
                 }
             }
+            toestand=sam.toestand;
         }
     };
     if ([NSThread isMainThread]) werk();

@@ -4354,7 +4354,9 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
   .focus-kaart-canvas,.focus-kaart-sluier{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 45px),rgba(0,0,0,.75) calc(100% - 40.625px),rgba(0,0,0,.5) calc(100% - 36.25px),rgba(0,0,0,.25) calc(100% - 28.125px),transparent calc(100% - 20px),transparent 100%);mask-image:linear-gradient(to right,#000 calc(100% - 45px),rgba(0,0,0,.75) calc(100% - 40.625px),rgba(0,0,0,.5) calc(100% - 36.25px),rgba(0,0,0,.25) calc(100% - 28.125px),transparent calc(100% - 20px),transparent 100%)}
   .focus-kaart-canvas{z-index:0;background:#233443;filter:grayscale(1) invert(0) contrast(1.05) saturate(1) var(--kaart-mail-blur,blur(0px));opacity:.19;transition:filter .68s cubic-bezier(.2,.8,.2,1),opacity .68s cubic-bezier(.2,.8,.2,1);pointer-events:none}
   .focus-kaart-sluier{z-index:0;background:linear-gradient(90deg,#0b141f99 0%,#0b141f40 19%,transparent 42%),linear-gradient(180deg,#0d162025,#13202a33);opacity:.79;transition:opacity .68s cubic-bezier(.2,.8,.2,1);pointer-events:none}
-  .focus-kaart:not([data-actief=true]) .focus-kaart-sluier{background:linear-gradient(90deg,var(--page),transparent 40%);opacity:.55}
+  /* Rust blijft een zachte kaartwatermark, maar beslist zonder buitenrandvignet. */
+  .focus-kaart:not([data-actief=true]) .focus-kaart-sluier{background:none;opacity:0}
+  .focus-kaart:not([data-actief=true]) :is(.focus-kaart-canvas,.focus-kaart-sluier){mask-image:none;-webkit-mask-image:none}
   /* Light mode: satellite water is dark in the source. Reverse its luminance
      in the idle watermark so water blends into the nearly white paper. */
   :root:not(.dark) .focus-kaart[data-laag=satelliet]:not([data-actief=true]) .focus-kaart-canvas{filter:grayscale(1) invert(1) contrast(1.12) saturate(1) var(--kaart-mail-blur,blur(0px));opacity:.19}
@@ -4362,7 +4364,6 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
   .dark .focus-kaart:not([data-actief=true]) .focus-kaart-canvas{opacity:.22}
   /* Dark-mode stratenkaart: zet de lichte tegelachtergrond om in een subtiel licht lijnenspel op de bestaande Focus-papierkleur. */
   .dark .focus-kaart[data-laag=kaart]:not([data-actief=true]) .focus-kaart-canvas{filter:grayscale(1) invert(1) contrast(1.1) brightness(.72) var(--kaart-mail-blur,blur(0px));opacity:.26;mix-blend-mode:screen}
-  .dark .focus-kaart[data-laag=kaart]:not([data-actief=true]) .focus-kaart-sluier{background:linear-gradient(90deg,var(--page),transparent 40%);opacity:.30}
   .focus-kaart[data-actief=true] .focus-kaart-canvas{filter:grayscale(0) invert(0) contrast(1) saturate(.98) var(--kaart-mail-blur,blur(0px));opacity:1;pointer-events:auto}
   .focus-kaart[data-actief=true] .focus-kaart-sluier{opacity:.68}
   .gskin2-vooruitzicht:has(.focus-kaart[data-gereed=true]:not([hidden])) .komend-schil::before{background:linear-gradient(to bottom,transparent 0,color-mix(in srgb,var(--page) 25%,transparent) 48%,transparent 72%)}
@@ -4387,7 +4388,8 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
   .gskin2-columns[data-links-peek="true"] .focus-kaart-punt {left:calc(var(--links-breedte,0px) + 35px);max-width:calc(100% - var(--links-breedte,0px) - 55px)}
   .focus-kaart-credits .cesium-credit-textContainer{font-size:10px!important;white-space:normal;line-height:1.2}
   /* Rustmodus: kleiner en stiller, maar de kaartbron blijft leesbaar. */
-  .focus-kaart-credits[data-actief=false]{font-size:9px;--kaart-credit-kleur:color-mix(in srgb,var(--muted) 90%,var(--page,var(--bg)));opacity:1}
+  .focus-kaart-credits[data-actief=false]{font-size:9px;--kaart-credit-kleur:#8c8e96;opacity:1}
+  .dark .focus-kaart-credits[data-actief=false]{--kaart-credit-kleur:#92949d}
   .focus-kaart-credits[data-actief=false] :is(.cesium-credit-textContainer,.cesium-credit-expand-link){font-size:9px!important;font-weight:400}
   .focus-kaart-credits[data-actief=true]:not([inert]) :is(a,.cesium-credit-expand-link){pointer-events:auto}
   .focus-kaart-credits[inert] :is(a,.cesium-credit-expand-link),.focus-kaart-credits[data-actief=false] :is(a,.cesium-credit-expand-link){pointer-events:none;cursor:default;text-decoration:none}
@@ -4439,14 +4441,13 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
      ook de blur, zodat de overgang dezelfde 25px blijft. Light mode onveranderd. */
   .dark .focus-kaart-achtergrond .focus-kaart-rand{backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
   .dark .focus-kaart-achtergrond .focus-kaart-rand.rechts{background:var(--kaart-rand-vlak);mask-image:linear-gradient(to right,transparent 0px,rgba(0,0,0,.25) 4.375px,rgba(0,0,0,.5) 8.75px,rgba(0,0,0,.75) 16.875px,#000 25px,#000 45px,#000 100%);-webkit-mask-image:linear-gradient(to right,transparent 0px,rgba(0,0,0,.25) 4.375px,rgba(0,0,0,.5) 8.75px,rgba(0,0,0,.75) 16.875px,#000 25px,#000 45px,#000 100%)}
-  /* Startup without GPS: behind the fully visible globe there is one
-     continuous theme-appropriate field, no tinted rectangular edge panes.
-     A real open/peeking sidebar retains its existing independent tint. */
+  /* No idle edge tint, blur or gradient, at every map altitude. A real open
+     or peeking sidebar retains its independent existing pane tint only. */
+  .focus-kaart-achtergrond:not([data-actief=true]) .focus-kaart-rand:is(.boven,.onder,.rechts){background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;mask-image:none;-webkit-mask-image:none}
+  .focus-kaart-achtergrond:not([data-actief=true]) .focus-kaart-rand.links{width:0px}
+  .gskin2-dashboard:has(.gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .gskin2-context-vak) .focus-kaart-achtergrond:not([data-actief=true]) .focus-kaart-rand.links{width:calc(var(--kaart-kader-links) + 451px)}
+  /* Startup without GPS: preserve the theme-appropriate flat globe sky. */
   .focus-kaart-achtergrond[data-wereld-rust=true]:not([data-actief=true]):not([data-afgedekt=true]) .focus-kaart-canvas{background:var(--kaart-wereldruimte)}
-  .focus-kaart-achtergrond[data-wereld-rust=true]:not([data-actief=true]):not([data-afgedekt=true]) .focus-kaart-sluier{background:none;opacity:0}
-  .focus-kaart-achtergrond[data-wereld-rust=true]:not([data-actief=true]):not([data-afgedekt=true]) .focus-kaart-rand:is(.boven,.onder,.rechts){background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;mask-image:none;-webkit-mask-image:none}
-  .focus-kaart-achtergrond[data-wereld-rust=true]:not([data-actief=true]):not([data-afgedekt=true]) .focus-kaart-rand.links{width:0px}
-  .gskin2-dashboard:has(.gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .gskin2-context-vak) .focus-kaart-achtergrond[data-wereld-rust=true]:not([data-actief=true]):not([data-afgedekt=true]) .focus-kaart-rand.links{width:calc(var(--kaart-kader-links) + 451px)}
   .focus-kaart-achtergrond[data-actief=true]:not([data-afgedekt=true]) .focus-kaart-rand{pointer-events:auto}
   /* Actieve kleurkaart: één doorlopend buitenrandvignet op de bestaande
      sluier. Rechts is het verloop breder dan links; de boven- en onderrand
@@ -4465,10 +4466,13 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
   }
   .focus-kaart-achtergrond[data-gereed=true][data-actief=true]:not([data-afgedekt=true]):not([hidden]) .focus-kaart-rand{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;mask-image:none;-webkit-mask-image:none}
   .focus-kaart-credits.focus-kaart-credits-vast{position:fixed;z-index:33;left:var(--kaart-credit-links,8px);right:12px;bottom:5px;transition:filter .68s cubic-bezier(.2,.8,.2,1),left .2s linear}
-  /* Houd de bronverwijzing uit de tekst van de geopende zijbalk; bij sluiten
-     keert hij direct terug naar de originele vaste linkerhoek. */
-  .gskin2-dashboard:has(.gskin2-columns:not([data-links-weg="true"]) .gskin2-context-vak) .focus-kaart-credits-vast,
-  .gskin2-dashboard:has(.gskin2-columns[data-links-peek="true"]) .focus-kaart-credits-vast{left:calc(var(--kaart-credit-links,8px) + 451px);text-align:left}
+  /* In rust blijft de bron op zijn vaste linkeronderhoek. Dezelfde bewegende
+     paneelrand bedekt hem (zonder een transparante zijbalk met tekst te laten
+     overlappen). In actieve kaartmodus blijft de link bereikbaar naast de kolom. */
+  .focus-kaart-credits-vast[data-actief=false]{z-index:29;clip-path:inset(0 0 0 0px);transition:filter .68s cubic-bezier(.2,.8,.2,1),clip-path .2s linear}
+  .gskin2-dashboard:has(.gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .gskin2-context-vak) .focus-kaart-credits-vast[data-actief=false]{clip-path:inset(0 0 0 443px)}
+  .gskin2-dashboard:has(.gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .gskin2-context-vak) .focus-kaart-credits-vast[data-actief=true]{left:calc(var(--kaart-credit-links,8px) + 451px);text-align:left}
+  @media(prefers-reduced-motion:reduce){.focus-kaart-credits-vast[data-actief=false]{transition:none}}
   .focus-kaart-credits-vast[hidden]{display:none}
   .focus-kaart-credits-vast[data-actief=true]{--kaart-credit-kleur:#a6a8ad;text-shadow:0 1px 3px #000;opacity:1}
   .focus-kaart-credits-vast[data-afgedekt=true]{--kaart-mail-blur:blur(4px)}

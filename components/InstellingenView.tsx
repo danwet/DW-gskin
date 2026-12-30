@@ -1,6 +1,7 @@
 "use client";
 
 import { isGskin2, skins } from "@/lib/settings";
+import KaartPaletPicker from "./KaartPaletPicker";
 import { hueLampen, type HueLamp } from "@/lib/hue";
 import { HueCustomLights } from "./HueCustomLights";
 import { HUIS_NAMEN } from "@/lib/hue/street";
@@ -870,6 +871,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
         if(breed)return <div className="focus-settings-tilegrid">
           <DesktopGroep titel="Weergave"><DesktopRij icon="display" label="Gskin-versie" value={isGskin2(settings.skin)?"Gskin 2.0":"Gskin 1.0"} onClick={()=>duw({id:"versie-keuze"})}/><DesktopRij icon="layers" label="Skin" value={skins[settings.skin]} onClick={()=>duw({id:"skin-keuze"})}/><DesktopRij icon="display" label="Kleurmodus" sub="Licht, donker of systeem" value={THEMA_OPTIES.find(o=>o.id===settings.theme)?.label??"Systeem"} onClick={()=>duw({id:"weergave-keuze"})}/><DesktopRij icon="type" label="Notitie" sub="Font en tekstgrootte" value={notitieFontLabel(settings.notitieFont)} onClick={()=>duw({id:"notitie"})}/><DesktopRij icon="type" label="Tekst zoom" value={`${settings.zoom}%`} onClick={()=>duw({id:"zoom"})}/><DesktopRij icon="display" label="Weggewerkt" sub="Afgehandelde items tonen of verbergen" value={settings.toonWeggewerkt?"Toon":"Verberg"} onClick={()=>duw({id:"weggewerkt-keuze"})}/></DesktopGroep>
           <DesktopGroep titel="Inhoud"><DesktopRij icon="mail" label="Handtekening" sub="E-mailhandtekening" onClick={()=>duw({id:"handtekening"})}/><DesktopRij icon="mail" label="Mailgeheugen" sub="Voorkeuren bij de mailbeoordeling" onClick={()=>duw({id:"mail-geheugen"})}/><DesktopRij icon="weather" label="Temperatuur" value={settings.units==="c"?"Celsius":"Fahrenheit"} onClick={()=>duw({id:"temperatuur-keuze"})}/><DesktopRij icon="weather" label="Weerlocatie" sub="Gebruik je actuele locatie of een stad" value={settings.locationMode==="auto"?"Detecteer":settings.city||"Gebruik een stad"} onClick={()=>duw({id:"weerlocatie-keuze"})}/></DesktopGroep>
+          <KaartPaletPicker account={account?.email??""} theme={settings.theme}/>
         </div>;
         return (
           <Scherm titel="Weergave" onTerug={terug}>

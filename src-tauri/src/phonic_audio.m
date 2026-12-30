@@ -171,6 +171,19 @@ static BOOL wakePhrase(NSString *s) {
 // all-day local listening. Preserve the user's enabled intent; back off when
 // repeatedly unavailable, without opening a paid session.
 static NSTimeInterval wakeRetryDelay(NSInteger failures){return failures>=4?30.0:2.0;}
+static BOOL offerActuallyPlayed(BOOL offered,BOOL sent,BOOL interrupted,BOOL providerEnded,BOOL rendered,NSUInteger pending){
+    return offered&&!sent&&!interrupted&&providerEnded&&rendered&&pending==0;
+}
+static NSString *safeCloseCause(NSString*reason,NSString*explicitCause){
+    if(explicitCause.length)return explicitCause;
+    if([reason isEqual:@"Phonic-verbinding gesloten."]||[reason isEqual:@"Verbinding met Phonic onderbroken."]||[reason isEqual:@"De verbinding is te traag."])return @"transport";
+    if([reason isEqual:@"Phonic heeft de sessie geweigerd. Controleer de sleutel en stem."])return @"provider_rejected";
+    if([reason isEqual:@"Phonic reageert niet."])return @"provider_timeout";
+    if([reason isEqual:@"Audioverbinding liep achter."])return @"audio_overflow";
+    if([reason isEqual:@"Audioapparaat tijdens toestemmingsvraag gewijzigd."])return @"offer_audio_route";
+    if(reason.length)return @"local_error";
+    return @"closed";
+}
 static BOOL wakeRetryCurrent(NSUInteger expected,NSUInteger current,BOOL armed,BOOL live,BOOL connecting){
     return expected==current&&armed&&!live&&!connecting;
 }
@@ -217,6 +230,9 @@ static void releaseWakeGraph(FocusWakeCapture *capture){
 @property NSUInteger generation, playGeneration, audioGeneration;
 @property AudioDeviceID inputDevice,outputDevice;
 @property BOOL routeRefreshQueued,userSpeaking,awaitingReply,calibrating,keepTrainedAEC;
+@property BOOL offerQuestion,offerSent,offerInterrupted,offerRendered;
+@property NSUInteger offerPending;
+@property(nonatomic,copy) NSString *closeCause;
 @property FocusAEC *trainedAEC;
 @property AudioDeviceID trainedInputDevice,trainedOutputDevice;
 @property(nonatomic,strong) NSTimer *idleListenTimer;
@@ -261,7 +277,7 @@ static void releaseWakeGraph(FocusWakeCapture *capture){
 @property NSInteger toolCount, wakeFailures;
 @property(nonatomic,copy) NSString *state;
 - (void)arm:(BOOL)enabled;
-- (void)start:(NSString *)key config:(NSDictionary *)config account:(NSString *)account limit:(NSInteger)limit resetDay:(NSInteger)resetDay remote:(BOOL)remote;
+- (void)start:(NSString *)key config:(NSDictionary *)config account:(NSString *)account limit:(NSInteger)limit resetDay:(NSInteger)resetDay remote:(BOOL)remote offer:(BOOL)offer wakeWanted:(BOOL)wakeWanted;
 - (void)stop:(BOOL)rearm reason:(NSString *)reason;
 - (void)toolOutput:(NSDictionary *)output;
 - (void)dictate:(BOOL)start;
@@ -275,6 +291,7 @@ static void releaseWakeGraph(FocusWakeCapture *capture){
 - (BOOL)startAudio;
 - (void)schedulePCM:(AVAudioPCMBuffer*)buffer audible:(BOOL)audible;
 - (void)checkPlaybackDrain;
+- (void)confirmOfferPlayback;
 - (void)finishOutputNoise;
 - (void)calibrate;
 - (void)waitForCalibrationCapture:(NSUInteger)generation until:(NSTimeInterval)deadline;
@@ -314,7 +331,7 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
         if(!canIdleListen(p.live,p.ready,p.remote,p.ending,p.userSpeaking,p.state)||focus_screen_active()||p.screenHandoff)return;
         NSTimeInterval remaining=localIdleRemaining(NSProcessInfo.processInfo.systemUptime,p.lastLocalVoiceAt);
         if(remaining>0){[p armIdleListenTimer:remaining];return;}
-        [p stop:YES reason:nil];
+        p.closeCause=@"idle_timeout";[p stop:YES reason:nil];
     }];
 }
 - (void)updateIdleListenTimer {
@@ -384,6 +401,11 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
     if(self.calibrating){if(inputChanged||currentOutput!=self.outputDevice||!self.engine.isRunning||!self.playbackEngine.isRunning)[self finishCalibration:@"Audioapparaat tijdens kalibratie gewijzigd. Probeer opnieuw."];return;}
     if(self.live){
         if(!inputChanged&&currentOutput==self.outputDevice&&self.engine.isRunning&&self.playbackEngine.isRunning)return;
+        // Never repeat a partly played automatic question after a route
+        // rebuild: the old buffer may have already played several samples.
+        // Leave the notification pending and let the existing bounded offer
+        // retry mechanism decide whether to try again, after complete close.
+        if(self.offerQuestion&&!self.offerSent){[self stop:YES reason:@"Audioapparaat tijdens toestemmingsvraag gewijzigd."];return;}
         // Keep only bounded, unplayed audio buffers. Old playback callbacks
         // are invalidated; the conversation socket and budget stay intact.
         NSArray<AVAudioPCMBuffer*> *remaining=[self.pendingBuffers copy]?:@[];BOOL ended=self.speechEnded;
@@ -809,9 +831,16 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
     double peak=0;for(size_t i=0;i<n;i++)peak=fmax(peak,fabs(tail.floatChannelData[0][i]));
     [self schedulePCM:tail audible:audiblePCM(peak)];
 }
+- (void)confirmOfferPlayback {
+    if(!offerActuallyPlayed(self.offerQuestion,self.offerSent,self.offerInterrupted,self.speechEnded,self.offerRendered,self.offerPending))return;
+    if(!focus_phonic_offer_allowed())return;
+    self.offerSent=YES;
+    emit(@{@"type":@"offer_playback_complete",@"account":self.activeAccount?:@""});
+}
 - (void)schedulePCM:(AVAudioPCMBuffer*)buffer audible:(BOOL)audible {
     if(!self.player||!buffer)return;NSInteger n=buffer.frameLength;
     [self.pendingBuffers addObject:buffer];self.pendingFrames+=n;
+    BOOL trackOffer=self.offerQuestion&&!self.offerSent&&audible;if(trackOffer)self.offerPending++;
     NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
     // Keep a small amount of queued audio ahead of the live timeline. A
     // jitter buffer is inserted only on a fresh / genuinely drained queue,
@@ -844,6 +873,7 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
     [self.player scheduleBuffer:buffer completionCallbackType:AVAudioPlayerNodeCompletionDataPlayedBack completionHandler:^(AVAudioPlayerNodeCompletionCallbackType type){
         onMain(^{GskinPhonic *p=weak;if(!p||p.generation!=g||p.playGeneration!=pg||![p.pendingBuffers containsObject:buffer])return;
             [p.pendingBuffers removeObjectIdenticalTo:buffer];p.pendingFrames=MAX(0,p.pendingFrames-n);
+            if(trackOffer&&p.offerPending){p.offerPending--;p.offerRendered=YES;[p confirmOfferPlayback];}
             if(!p.pendingFrames){if(p.ending){[p stop:YES reason:nil];}else [p checkPlaybackDrain];}
         });
     }];
@@ -873,6 +903,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
     if(!self.playbackDeadline&&!self.audibleDeadline){[self.playbackWatchdog invalidate];self.playbackWatchdog=nil;}
 }
 - (void)interrupt {
+    if(self.offerQuestion&&!self.offerSent)self.offerInterrupted=YES;
     if(self.remote){emit(@{@"type":@"remote_interrupt"});return;}
     self.playGeneration++;self.idlePrefix=nil;self.idlePrefixTime=0;if(self.outputNoiseProcessor)focus_webrtc_output_discard(self.outputNoiseProcessor);[self.player stop];[self.pendingBuffers removeAllObjects];self.pendingFrames=0;self.playbackDeadline=0;self.audibleDeadline=0;self.lastAudioChunkAt=0;[self.playbackWatchdog invalidate];self.playbackWatchdog=nil;[self.player play];
     atomic_store(&meterRMS,-160);atomic_store(&meterPeak,-160);
@@ -919,9 +950,9 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                     p.userSpeaking=NO;p.awaitingReply=NO;[p billingSync];
                     if([p.state isEqual:@"speaking"]){[p updateIdleListenTimer];}else [p setPhase:@"listening" message:nil];
                 }
-                else if([type isEqual:@"assistant_finished_speaking"]){if(!p.remote)emit(@{@"type":@"dialogue_assistant_finished",@"account":p.activeAccount?:@""});[p finishOutputNoise];if(p.remote)emit(@{@"type":@"remote_speech_ended"});p.speechEnded=YES;if(p.remote||!p.pendingFrames)[p setPhase:p.awaitingReply?@"thinking":@"listening" message:nil];else [p checkPlaybackDrain];}
+                else if([type isEqual:@"assistant_finished_speaking"]){if(!p.remote)emit(@{@"type":@"dialogue_assistant_finished",@"account":p.activeAccount?:@""});[p finishOutputNoise];if(p.remote)emit(@{@"type":@"remote_speech_ended"});p.speechEnded=YES;[p confirmOfferPlayback];if(p.remote||!p.pendingFrames)[p setPhase:p.awaitingReply?@"thinking":@"listening" message:nil];else [p checkPlaybackDrain];}
                 else if([type isEqual:@"assistant_ended_conversation"]){
-                    if(p.screenHandoff||(!p.remote&&(p.userSpeaking||[p localSpeechRecently]))){[p receive];return;}p.ending=YES;[p updateIdleListenTimer];NSUInteger g=p.generation;
+                    if(p.screenHandoff||(!p.remote&&(p.userSpeaking||[p localSpeechRecently]))){[p receive];return;}p.closeCause=@"provider_ended";p.ending=YES;[p updateIdleListenTimer];NSUInteger g=p.generation;
                     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,300*NSEC_PER_MSEC),dispatch_get_main_queue(),^{if(p.generation==g&&p.ending&&!p.pendingFrames)[p stop:YES reason:nil];});
                 }
                 else if([type isEqual:@"tool_call"]){
@@ -1074,14 +1105,16 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
     __weak GskinPhonic*weak=self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,25*NSEC_PER_MSEC),dispatch_get_main_queue(),^{[weak waitForCapture:generation until:deadline then:open];});
 }
-- (void)start:(NSString*)key config:(NSDictionary*)config account:(NSString*)account limit:(NSInteger)limit resetDay:(NSInteger)resetDay remote:(BOOL)remote {
+- (void)start:(NSString*)key config:(NSDictionary*)config account:(NSString*)account limit:(NSInteger)limit resetDay:(NSInteger)resetDay remote:(BOOL)remote offer:(BOOL)offer wakeWanted:(BOOL)wakeWanted {
     if(self.live||self.dictating||self.calibrating)return;
+    self.offerQuestion=offer&&!remote;self.offerSent=NO;self.offerInterrupted=NO;self.offerRendered=NO;self.offerPending=0;self.closeCause=nil;
     self.remote=remote;
     if(!remote)focus_screen_set_owner(account);
     self.activeAccount=account;
     self.connecting=YES; ++self.generation;[self stopAudio];
     NSInteger consumed=used(account,resetDay), left=limit*60-consumed;
     if(left<1){self.connecting=NO;self.armed=NO;[self setPhase:@"error" message:@"Lokale Phonic-maandlimiet bereikt."];return;}
+    if(wakeWanted&&!remote)self.armed=YES;
     NSInteger maxSeconds=MIN(MIN(300,left),untilMidnight());if(remote&&[config[@"max_conversation_duration_sec"] isKindOfClass:NSNumber.class])maxSeconds=MIN(maxSeconds,MAX(1,[config[@"max_conversation_duration_sec"] integerValue]));self.limitSeconds=limit*60;
     // Reserve conservatively before any provider connection; refund unused
     // seconds on normal exit. Crash cannot exceed the configured budget.
@@ -1109,7 +1142,7 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
         self.timer=[NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer*t){
             GskinPhonic *p=weak;if(!p||g!=p.generation||!p.live){[t invalidate];return;}
             double elapsed=-p.started.timeIntervalSinceNow;
-            if(elapsed>=maxSeconds){[p stop:YES reason:nil];}
+            if(elapsed>=maxSeconds){p.closeCause=@"duration_limit";[p stop:YES reason:nil];}
             else if(!p.ready&&elapsed>12){[p stop:YES reason:@"Phonic reageert niet."]; }
             else if(!p.remote&&!p.routeRefreshQueued)[p refreshAudioRoute]; // local 1s fallback for device-change notification loss
             [p updateIdleListenTimer]; // resume the normal eight-second limit after explicit screen sharing
@@ -1123,7 +1156,8 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
 }
 - (void)stop:(BOOL)rearm reason:(NSString *)reason {
     if(self.calibrating){self.armed=rearm&&self.armed;[self finishCalibration:@"Kalibratie gestopt."];return;}
-    BOOL wasLive=self.live;
+    BOOL wasLive=self.live;NSString*cause=safeCloseCause(reason,self.closeCause);
+    if(self.screenHandoff&&self.ending&&!reason.length)cause=@"tool_handoff";
     double now=NSProcessInfo.processInfo.systemUptime;
     double connected=self.billingOpened?fmax(0,now-self.billingOpened):0;
     double saved=self.billingDiscount+(self.billingSilenceSince?silenceDiscount(now-self.billingSilenceSince):0);
@@ -1146,7 +1180,8 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
     }
     self.reserved=0;self.budgetKey=nil;self.started=nil;self.billingOpened=0;self.billingDiscount=0;self.billingSilenceSince=0;
     if(!rearm)self.armed=NO;
-    if(wasLive)emit(@{@"type":@"ended",@"account":finishedAccount,@"remote":@(self.remote),@"message":reason?:@""});
+    if(wasLive)emit(@{@"type":@"ended",@"account":finishedAccount,@"remote":@(self.remote),@"message":reason?:@"",@"cause":cause});
+    self.offerQuestion=NO;self.offerSent=NO;self.offerPending=0;self.closeCause=nil;
     [self setPhase:reason.length?@"error":@"idle" message:reason];
     self.remote=NO;
     if(rearm&&self.armed) {
@@ -1276,8 +1311,8 @@ static void start_phonic(const char *key,const char *config,const char *account,
     NSString*k=key?@(key):@"";NSData*d=config?[@(config) dataUsingEncoding:NSUTF8StringEncoding]:nil;NSString*a=account?@(account):@"";
     NSDictionary*c=d?[NSJSONSerialization JSONObjectWithData:d options:0 error:nil]:nil;
     if(!k.length||!a.length||![c isKindOfClass:NSDictionary.class])return;
-    BOOL offer=[c[@"focus_notification_offer"] boolValue];NSMutableDictionary*provider=[c mutableCopy];[provider removeObjectForKey:@"focus_notification_offer"];
-    onMain(^{if(offer&&!focus_phonic_offer_allowed()){emit(@{@"type":@"state",@"state":@"idle",@"active":@NO,@"armed":@(instance().armed)});return;}[instance() start:k config:provider account:a limit:limit resetDay:resetDay remote:remote];});
+    BOOL offer=[c[@"focus_notification_offer"] boolValue],wakeWanted=[c[@"focus_rearm_wake"] boolValue];NSMutableDictionary*provider=[c mutableCopy];[provider removeObjectForKey:@"focus_notification_offer"];[provider removeObjectForKey:@"focus_rearm_wake"];
+    onMain(^{if(offer&&!focus_phonic_offer_allowed()){emit(@{@"type":@"state",@"state":@"idle",@"active":@NO,@"armed":@(instance().armed)});return;}[instance() start:k config:provider account:a limit:limit resetDay:resetDay remote:remote offer:offer wakeWanted:wakeWanted];});
 }
 void gskin_phonic_start(const char *key,const char *config,const char *account,int limit,int resetDay){start_phonic(key,config,account,limit,resetDay,NO);}
 void gskin_phonic_remote_start(const char *key,const char *config,const char *account,int limit,int resetDay){start_phonic(key,config,account,limit,resetDay,YES);}
@@ -1362,6 +1397,11 @@ int gskin_phonic_verify(void){
     if(wakeRetryDelay(0)!=2||wakeRetryDelay(3)!=2||wakeRetryDelay(4)!=30||wakeRetryDelay(99)!=30||
         !wakeRetryCurrent(7,7,YES,NO,NO)||wakeRetryCurrent(7,8,YES,NO,NO)||
         wakeRetryCurrent(7,7,NO,NO,NO)||wakeRetryCurrent(7,7,YES,YES,NO)||wakeRetryCurrent(7,7,YES,NO,YES))return 52;
+    if(!offerActuallyPlayed(YES,NO,NO,YES,YES,0)||offerActuallyPlayed(YES,YES,NO,YES,YES,0)||
+        offerActuallyPlayed(YES,NO,YES,YES,YES,0)||offerActuallyPlayed(YES,NO,NO,YES,YES,1)||
+        offerActuallyPlayed(YES,NO,NO,NO,YES,0)||offerActuallyPlayed(YES,NO,NO,YES,NO,0))return 56;
+    if(![safeCloseCause(@"Phonic-verbinding gesloten.",nil) isEqual:@"transport"]||
+        ![safeCloseCause(nil,@"idle_timeout") isEqual:@"idle_timeout"])return 57;
     FocusWakeCapture *wakeFixture=[FocusWakeCapture new];if(wakeFixture.accepting||wakeFixture.cancelled)return 53;[wakeFixture accept];if(!wakeFixture.accepting)return 54;[wakeFixture cancel];[wakeFixture accept];if(wakeFixture.accepting||!wakeFixture.cancelled)return 55;
     NSCalendar *cal=utcCalendar();NSDateComponents*p=[NSDateComponents new];
     p.year=2027;p.month=2;p.day=12;p.hour=12;NSDate*date=[cal dateFromComponents:p];

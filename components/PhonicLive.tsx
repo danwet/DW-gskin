@@ -69,13 +69,13 @@ export function usePhonicLive(){
       };meterTimer=window.setTimeout(tick,0);
     };
     const stop=()=>{const cfg=leesPhonicConfig(eigenaar);void phonicPost("stop",{account:eigenaar,rearm:cfg.enabled&&cfg.wake}).catch(()=>{});};
-    const start=async()=>{
-      const cfg=leesPhonicConfig(eigenaar);if(!cfg.enabled||starting||leesPhonicState().active)return;
+    const start=async(wakeId?:number)=>{
+      const cfg=leesPhonicConfig(eigenaar);if(!cfg.enabled||starting||leesPhonicState().active||wakeId!==undefined&&!cfg.wake)return;
       if(isSamLokaleSpraakBezig()){stop();return;}
       starting=true;seen.clear();
       zetPhonicState({state:"connecting",active:true,armed:cfg.wake});
       try{
-        await phonicPost("start",{account:eigenaar,voice:cfg.voice,karakter:leesSamKarakter(),delen:cfg.delen,memory:cfg.memory,limit_minutes:cfg.limitMinutes,reset_day:cfg.resetDay,
+        await phonicPost("start",{account:eigenaar,voice:cfg.voice,karakter:leesSamKarakter(),delen:cfg.delen,memory:cfg.memory,wake:cfg.wake,wake_id:wakeId,limit_minutes:cfg.limitMinutes,reset_day:cfg.resetDay,
           tijd:new Date().toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam"})});
       }catch(e){zetPhonicState({state:"error",active:false,armed:false,message:e instanceof Error?e.message:"Phonic kon niet starten."});}
       finally{starting=false;}
@@ -88,7 +88,7 @@ export function usePhonicLive(){
         zetPhonicState({screenWaiting:leesPhonicState().screenWaiting,state:e.state,active:e.active===true,armed:e.armed===true,message:typeof e.message==="string"?e.message.slice(0,200):"",remote:e.remote===true} as PhonicState);
         if(e.state==="speaking"&&e.remote!==true)pollMeter();else stopMeter();
       }else if(e.type==="screen_wait"){zetPhonicState({...leesPhonicState(),screenWaiting:e.waiting===true});}
-      else if(e.type==="wake"){void start();}
+      else if(e.type==="wake"){if(e.account===eigenaar&&Number.isSafeInteger(e.wake_id)&&e.wake_id>0)void start(e.wake_id);}
       else if(e.type==="ended"){stopMeter();seen.clear();kaartBron=undefined;kaartBezig?.abort();}
       else if(e.type==="research_result"){
         if(e.account!==eigenaar||typeof e.id!=="string"||typeof e.antwoord!=="string"||!e.antwoord.trim()||e.modus==="scherm"&&Number(e.id)<=vergetenSchermId)return;
@@ -173,7 +173,8 @@ export function usePhonicLive(){
       }
     };
     const pagehide=()=>{void phonicPost("stop",{account:eigenaar,rearm:false}).catch(()=>{});};
-    window.addEventListener("gskin:phonic",native);window.addEventListener(PHONIC_START_EVENT,start);window.addEventListener(PHONIC_STOP_EVENT,stop);window.addEventListener("pagehide",pagehide);
-    return()=>{hueLifecycle.abort();stopMeter();kaartBezig?.abort();kaartBron=undefined;window.removeEventListener("gskin:phonic",native);window.removeEventListener(PHONIC_START_EVENT,start);window.removeEventListener(PHONIC_STOP_EVENT,stop);window.removeEventListener("pagehide",pagehide);};
+    const handmatig=()=>{void start();};
+    window.addEventListener("gskin:phonic",native);window.addEventListener(PHONIC_START_EVENT,handmatig);window.addEventListener(PHONIC_STOP_EVENT,stop);window.addEventListener("pagehide",pagehide);
+    return()=>{hueLifecycle.abort();stopMeter();kaartBezig?.abort();kaartBron=undefined;window.removeEventListener("gskin:phonic",native);window.removeEventListener(PHONIC_START_EVENT,handmatig);window.removeEventListener(PHONIC_STOP_EVENT,stop);window.removeEventListener("pagehide",pagehide);};
   },[desktop,eigenaar]);
 }

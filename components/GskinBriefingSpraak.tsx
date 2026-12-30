@@ -2,8 +2,6 @@
 
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { WebSamLijnen } from "./WebSamLijnen";
-import { webKaartToegestaan } from "@/lib/gev/kaart-platform";
 import { herhaalBinnenVenster, lijnKlikActie, liveLijnStatus, maakLijnbeweging, type Stemming } from "@/lib/briefing-lijnen";
 import { abonneerSamAudio, isSamAudioSpelend, isSamSpraakBezig, leesSamAudioMeter, speelSam, type VoorbereideSamAudio, type VoorbereideSamBoodschap } from "@/lib/sam-stem";
 import { usePhonicState, isPhonicActief, leesPhonicMeter, leesPhonicConfig, PHONIC_CONFIG_EVENT, startPhonic, stopPhonic } from "@/lib/phonic-live";
@@ -51,12 +49,24 @@ export function GskinBriefingSpraak({ account, tekst, stemming, desktop, onLezen
   const [status, zetStatus] = useState<"rust" | "wacht" | "spreekt">("rust");
   const [melding, zetMelding] = useState("");
   const [spraakFout, zetSpraakFout] = useState(false);
+  const [liveFout,zetLiveFout]=useState("");
+  const wasLive=useRef(false);
   const [geladen, zetGeladen] = useState(false);
   const [, vernieuwGehoord] = useState(0);
   const speeltAudio = useSyncExternalStore(abonneerSamAudio, isSamAudioSpelend, serverStil);
   const bericht = berichtSleutel ?? (tekst.trim() ? tekst : "");
   const beschikbaar = !!tekst.trim() && (!desktop||!!voorbereideAudio) && !leesGehoordeBerichten().has(bericht);
   const live = usePhonicState();
+  useEffect(()=>{
+    if(wasLive.current&&!live.active&&live.state==="error"&&live.message)zetLiveFout(live.message.slice(0,200));
+    if(live.active&&!wasLive.current)zetLiveFout("");
+    wasLive.current=live.active;
+  },[live.active,live.state,live.message]);
+  useEffect(()=>{
+    if(!desktop)return;
+    const native=(event:Event)=>{const v=(event as CustomEvent).detail;if(v?.type==="ended"&&v.remote!==true&&typeof v.message==="string"&&v.message.trim())zetLiveFout(v.message.slice(0,200));};
+    window.addEventListener("gskin:phonic",native);return()=>window.removeEventListener("gskin:phonic",native);
+  },[desktop,account]);
   const phonicAan = useSyncExternalStore(abonneerPhonicConfig,()=>desktop && !!account && leesPhonicConfig(account).enabled,serverStil);
   const visueel = !live.active&&live.screenWaiting ? "denkt" : liveLijnStatus(live, desktop && beschikbaar, desktop && speeltAudio, desktop && status === "wacht");
   const svg = useRef<SVGSVGElement>(null);
@@ -98,6 +108,7 @@ export function GskinBriefingSpraak({ account, tekst, stemming, desktop, onLezen
   const actief = status !== "rust";
   const bediening = async () => {
     if (!desktop) return;
+    zetLiveFout("");
     if (sessie.current) {
       const vorige = sessie.current;
       sessie.current = null;
@@ -177,20 +188,19 @@ export function GskinBriefingSpraak({ account, tekst, stemming, desktop, onLezen
   };
 
   if (!plek) return null;
-  if (!desktop && account && webKaartToegestaan()) return createPortal(<WebSamLijnen key={account} account={account} stemming={stemming}/>,plek);
   if (!desktop) return createPortal(<div className="gskin-briefing-spraak" style={{ pointerEvents: "none", cursor: "default" }} aria-hidden="true">
     {!geladen && <img src="/atelier-lijnen-rust.svg" alt="" />}
     <svg ref={svg} viewBox="0 0 900 180" preserveAspectRatio="none" fill="none" />
   </div>, plek);
   const label = live.screenWaiting&&!live.active ? "Stop Sams lokale analyse" : live.active ? "Stop live gesprek met Sam" : actief ? "Stop met voorlezen" : speeltAudio ? (kanStopActieveFileMelding(account)?"Stop met voorlezen van file-informatie":"Sam spreekt") : beschikbaar ? "Sam heeft een boodschap voor je. Klik om te luisteren." : phonicAan ? "Start live gesprek met Sam" : wachtOpBoodschap?"Sam bereidt een boodschap voor":"Vraag Sam wat je aandacht verdient";
   return createPortal(<>
-    <button type="button" className="gskin-briefing-spraak" data-lijnstatus={visueel} aria-label={label} title={label}
+    <button type="button" className="gskin-briefing-spraak" data-lijnstatus={visueel} aria-label={label} title={liveFout||label}
       aria-pressed={actief || live.active || !!live.screenWaiting || kanStopActieveFileMelding(account)} onClick={bediening}>
       {!geladen && <img src="/atelier-lijnen-rust.svg" alt="" aria-hidden="true" />}
       <svg ref={svg} aria-hidden="true" viewBox="0 0 900 180" preserveAspectRatio="none" fill="none" />
     </button>
-    <span role="status" className={spraakFout ? "gskin-briefing-spraak-melding" : "sr-only"}>
-      {melding || (!beschikbaar ? label : "")}
+    <span role="status" className={spraakFout||liveFout ? "gskin-briefing-spraak-melding" : "sr-only"}>
+      {liveFout || melding || (!beschikbaar ? label : "")}
     </span>
   </>, plek);
 }

@@ -14,7 +14,7 @@ export const desktopSettingsGroups = [
     {id:"brein",label:"Het Brein",icon:"brain",omschrijving:"Eén gedeeld, lokaal geheugen. Jij bepaalt wat bewaard blijft.",zoek:"brein geheugen herinneringen categorie feiten"},
   ]},
   {label:"Focus Studio",items:[
-    {id:"weergave",label:"Weergave",icon:"display",omschrijving:"Presentatie, mail en de informatie die je dashboard toont.",zoek:"weergave focus skin versie licht donker kleurmodus notities font typografie zoom tekstgrootte weggewerkt mailgeheugen handtekening temperatuur weerlocatie celsius fahrenheit"},
+    {id:"weergave",label:"Weergave",icon:"display",omschrijving:"Presentatie, mail en de informatie die je dashboard toont.",zoek:"weergave focus skin versie licht donker kleurmodus kaart kaartkleuren kaartpalet palet stratenkaart notities font typografie zoom tekstgrootte weggewerkt mailgeheugen handtekening temperatuur weerlocatie celsius fahrenheit"},
     {id:"thuis",label:"Thuis",icon:"home",omschrijving:"Je woning, apparaten en afvalkalender.",zoek:"thuis hue lampen verlichting sonos geluid afvalkalender hvc huisnummer postcode"},
     {id:"status",label:"Systeem",icon:"shield",omschrijving:"Technische status, synchronisatie en diagnose.",zoek:"systeem status supabase opslag tabellen scans cron sessie triage mail verwerkt diagnose synchronisatie"},
   ]},

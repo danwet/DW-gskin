@@ -1,0 +1,30 @@
+.focus-palet{grid-column:1/-1;min-width:0;container-type:inline-size}
+.focus-palet-card{min-width:0}
+.focus-palet-kop{display:flex;align-items:center;gap:14px;padding:20px 24px;border-bottom:1px solid var(--line);background:linear-gradient(115deg,color-mix(in srgb,var(--settings-accent-bg) 55%,var(--card)),var(--card) 70%)}
+.focus-palet-mapicon{display:grid;place-items:center;flex:none;width:46px;height:46px;border-radius:14px;background:var(--surface);color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 18%,var(--line));box-shadow:0 4px 12px color-mix(in srgb,var(--accent) 10%,transparent)}
+.focus-palet-kop>div{flex:1;min-width:0}
+.focus-palet-kop h3{margin:0 0 3px;color:var(--ink);font-size:17px;font-weight:650;letter-spacing:-.3px}
+.focus-palet-kop p{font-size:12px;line-height:1.55}
+.focus-palet-modus{align-self:center;white-space:nowrap;flex:none;color:var(--muted);background:var(--surface);padding:6px 9px;border:1px solid var(--line);border-radius:8px;font-size:10px;font-weight:550}
+.focus-palet-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 24px 10px;flex-wrap:wrap}
+.focus-palet-status{display:flex;align-items:center;gap:5px;flex-wrap:wrap;font-size:12px}
+.focus-palet-status>span{display:inline-flex;align-items:center;padding:3px 6px;border-radius:6px;color:var(--accent);background:var(--settings-accent-bg);font-size:10px;font-weight:650;margin-right:2px}
+.focus-palet-status>strong{color:var(--ink);font-weight:650}.focus-palet-status>small{font-size:11px;color:var(--muted)}
+.focus-palet-terug{display:flex;align-items:center;gap:6px;background:none;border:1px solid var(--line);border-radius:8px;padding:6px 9px;color:var(--accent);font-size:11px;font-weight:550;cursor:pointer}
+.focus-palet-terug:hover{background:var(--settings-accent-bg)}
+.focus-palet-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;border:0;margin:0;padding:4px 24px 20px;min-width:0}
+.focus-palet-optie{position:relative;display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);border-radius:13px;padding:5px;cursor:pointer;background:var(--surface);transition:border-color .15s,background .15s,box-shadow .15s}
+.focus-palet-optie:hover{border-color:color-mix(in srgb,var(--accent) 50%,var(--line));box-shadow:0 4px 10px color-mix(in srgb,var(--accent) 8%,transparent)}
+.focus-palet-optie.is-selected{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent);background:color-mix(in srgb,var(--settings-accent-bg) 35%,var(--surface))}
+.focus-palet-optie input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;pointer-events:none}
+.focus-palet-optie:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:3px}
+.focus-palet-afbeelding{position:relative;overflow:hidden;border-radius:9px;min-width:0;aspect-ratio:200/88}
+.focus-palet-preview{display:block;width:100%;height:100%}
+.focus-palet-radio{position:absolute;top:7px;right:7px;width:21px;height:21px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--surface) 90%,transparent);border:1px solid color-mix(in srgb,var(--ink) 24%,transparent);box-shadow:0 1px 5px #0001}
+.focus-palet-optie.is-selected .focus-palet-radio{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.focus-palet-copy{display:grid;gap:3px;padding:8px 7px 7px;min-width:0}
+.focus-palet-copy strong{font-size:12px;font-weight:650;color:var(--ink);line-height:1.3}
+.focus-palet-copy small{color:var(--muted);font-size:10.5px;line-height:1.4}
+.focus-palet-voet{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:11px 24px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--surface) 40%,var(--card));font-size:10px;color:var(--muted)}
+@container(max-width:600px){.focus-palet-kop{padding:16px;gap:10px;flex-wrap:wrap}.focus-palet-modus{margin-left:56px}.focus-palet-toolbar{padding:12px 16px 8px}.focus-palet-grid{padding:4px 16px 16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr))}.focus-palet-voet{padding:10px 16px}}
+@media(prefers-reduced-motion:reduce){.focus-palet-optie{transition:none}}

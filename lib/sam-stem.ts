@@ -50,7 +50,7 @@ export function speelSam(tekst:string,account:string,meld:(status:SamStatus,uitl
       if(!r.ok)throw Error("De afspeelstatus is niet beschikbaar.");
       const {status,gemiddeld,piek}=await r.json();if(controller.signal.aborted)return;
       if(status==="spreekt"){zetSamAudio(id,{gemiddeld:Number.isFinite(gemiddeld)?gemiddeld:-160,piek:Number.isFinite(piek)?piek:-160});timer=window.setTimeout(()=>void volg(),40);}
-      else if(status==="klaar"){sluit();meld("klaar");}else throw Error("Sam kon de audio niet afspelen.");
+      else if(status==="klaar"){sluit();meld("klaar");}else if(status==="gestopt"){sluit();meld("gestopt");}else throw Error("Sam kon de audio niet afspelen.");
     }catch(error){fout(error);}
   };
   async function speel(){

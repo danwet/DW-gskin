@@ -131,20 +131,31 @@ pub async fn afspelen(invoer: Afspelen, request: Request) -> Response {
     }
 }
 
+fn afspeel_toestand(toestand:i32)->&'static str {
+    match toestand {1=>"spreekt",2=>"klaar",3=>"gestopt",_=>"fout"}
+}
 pub fn afspeelstatus(invoer: Stop) -> Response {
     let mut gemiddeld = -160.0;
     let mut piek = -160.0;
-    let toestand = std::ffi::CString::new(invoer.id.as_str()).ok().map_or(2, |id| unsafe {
+    let toestand = std::ffi::CString::new(invoer.id.as_str()).ok().map_or(4, |id| unsafe {
         gskin_sam_audio(0, id.as_ptr(), std::ptr::null(), 0, 1.0, &mut gemiddeld, &mut piek)
     });
     if toestand != 1 { meld_spraak_einde(Some(&invoer.id)); }
-    let status = match toestand { 1 => "spreekt", 4 => "fout", _ => "klaar" };
+    let status = afspeel_toestand(toestand);
     ([(header::CACHE_CONTROL, "no-store")], Json(json!({"status":status,"gemiddeld":gemiddeld,"piek":piek}))).into_response()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn alleen_native_bevestiging_is_gehoord(){
+        extern "C"{fn gskin_sam_audio_verify_completion()->i32;}
+        assert_eq!(unsafe{gskin_sam_audio_verify_completion()},0);
+        assert_eq!(afspeel_toestand(1),"spreekt");assert_eq!(afspeel_toestand(2),"klaar");
+        assert_eq!(afspeel_toestand(3),"gestopt");assert_eq!(afspeel_toestand(4),"fout");
+        assert_eq!(afspeel_toestand(0),"fout");assert_eq!(afspeel_toestand(-1),"fout");
+    }
     #[test]
     fn sam_demping_volgt_alleen_de_actuele_afspeelbeurt() {
         meld_spraak_einde(None);

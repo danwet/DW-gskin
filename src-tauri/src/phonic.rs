@@ -19,6 +19,10 @@ static ACCOUNT:Mutex<Option<String>>=Mutex::new(None);
 // A screen question is a one-shot, local job authorized by the current call.
 // A manual new call, hangup or logout invalidates it; no delayed surprise calls.
 static LOCAL_START:Mutex<Option<Start>>=Mutex::new(None);
+static WAKE_OWNER:Mutex<Option<String>>=Mutex::new(None);
+static WAKE_PENDING:Mutex<Option<(u64,String,std::time::Instant)>>=Mutex::new(None);
+static WAKE_IDS:AtomicU64=AtomicU64::new(0);
+fn wake_id_current(n:u64,owner:&str,pending:&(u64,String,std::time::Instant))->bool{pending.0==n&&pending.1==owner&&pending.2.elapsed()<std::time::Duration::from_secs(8)}
 static SCREEN_EPOCH:AtomicU64=AtomicU64::new(0);
 static SCREEN_PENDING:AtomicBool=AtomicBool::new(false);
 static SCREEN_IN_CALL:AtomicBool=AtomicBool::new(false);
@@ -187,8 +191,8 @@ pub(crate) fn hue_session_ok(account:&str)->bool{
         &&REMOTE.lock().ok().is_some_and(|r|r.is_none())
         &&LOCAL_START.lock().ok().is_some_and(|s|s.as_ref().is_some_and(|a|a.delen&&a.account==account))
 }
-pub fn stop_gesprek(){crate::hue_voice::reset();cancel_screen_job();unsafe{gskin_phonic_stop(1)}}
-pub fn stop_alles(){crate::hue_voice::reset();clear_research();set_brain_owner(None);if let Ok(mut seen)=RESUMED.lock(){seen.clear();}cancel_screen_job();crate::gesprekscontext::clear();if let Ok(mut local)=LOCAL_START.lock(){*local=None;}if let Ok(mut c)=KEY_CACHE.lock(){*c=None;}crate::remote_sam::clear_pair_cache();crate::remote_sam::disable();unsafe{gskin_phonic_stop(0);gskin_phonic_forget_screen();gskin_brein_dictation(0)};if let Ok(mut a)=ACCOUNT.lock(){*a=None;}}
+pub fn stop_gesprek(){AUTOMATIC_OFFER.store(false,Ordering::Release);OFFER_TURN_REV.fetch_add(1,Ordering::AcqRel);crate::hue_voice::reset();cancel_screen_job();unsafe{gskin_phonic_stop(1)}}
+pub fn stop_alles(){if let Ok(mut owner)=WAKE_OWNER.lock(){*owner=None;}if let Ok(mut pending)=WAKE_PENDING.lock(){*pending=None;}crate::hue_voice::reset();clear_research();set_brain_owner(None);if let Ok(mut seen)=RESUMED.lock(){seen.clear();}cancel_screen_job();crate::gesprekscontext::clear();if let Ok(mut local)=LOCAL_START.lock(){*local=None;}if let Ok(mut c)=KEY_CACHE.lock(){*c=None;}crate::remote_sam::clear_pair_cache();crate::remote_sam::disable();unsafe{gskin_phonic_stop(0);gskin_phonic_forget_screen();gskin_brein_dictation(0)};if let Ok(mut a)=ACCOUNT.lock(){*a=None;}}
 pub fn calibrate()->Response{
     if actief()||DICTATING.load(Ordering::Acquire)||crate::sam::actuele_spraak(){return error(StatusCode::CONFLICT,"Beëindig eerst het gesprek of de briefing.")}
     match unsafe{gskin_phonic_calibrate()}{1=>ok(json!({"started":true})),2=>error(StatusCode::CONFLICT,"Er loopt al een audiotest of gesprek."),_=>error(StatusCode::BAD_GATEWAY,"Echokalibratie niet beschikbaar.")}
@@ -207,7 +211,7 @@ pub fn meter()->Response {let(mut gemiddeld,mut piek)=(-160.0,-160.0); if actief
 fn reset_default()->i32{1}
 #[derive(Deserialize)] pub struct Credentials{account:String,#[serde(default)]key:Option<String>,#[serde(default)]remove:bool}
 #[derive(Deserialize)] pub struct Wake{account:String,enabled:bool,#[serde(default)]memory:bool}
-#[derive(Clone,Deserialize)] pub struct Start{pub(crate) account:String,voice:String,karakter:String,#[serde(default)]delen:bool,#[serde(default="default_memory")]memory:bool,pub(crate) limit_minutes:i32,#[serde(default="reset_default")]pub(crate) reset_day:i32,#[serde(default)]pub(crate) tijd:String,#[serde(default)]melding_vraag:bool,#[serde(default)]ochtend_vraag:bool,#[serde(default)]ochtend_met_meldingen:bool}
+#[derive(Clone,Deserialize)] pub struct Start{pub(crate) account:String,voice:String,karakter:String,#[serde(default)]wake:bool,#[serde(default)]wake_id:Option<u64>,#[serde(default)]delen:bool,#[serde(default="default_memory")]memory:bool,pub(crate) limit_minutes:i32,#[serde(default="reset_default")]pub(crate) reset_day:i32,#[serde(default)]pub(crate) tijd:String,#[serde(default)]melding_vraag:bool,#[serde(default)]ochtend_vraag:bool,#[serde(default)]ochtend_met_meldingen:bool}
 #[derive(Deserialize)] pub struct Tool{account:String,id:String,output:Value}
 #[derive(Deserialize)] pub struct Stop{account:String,#[serde(default)]rearm:bool}
 #[derive(Deserialize)] pub struct Dictation{account:String,start:bool}
@@ -255,6 +259,8 @@ pub fn wake(a:Wake)->Response{
     if SCREEN_PENDING.load(Ordering::Acquire){cancel_screen_job();}
     let Some(id)=identity(&a.account) else{return error(StatusCode::BAD_REQUEST,"Geen geldig account.");};
     if a.enabled&&key(&id).is_none(){return error(StatusCode::BAD_REQUEST,"Sla eerst een Phonic-sleutel op.");}
+    if let Ok(mut owner)=WAKE_OWNER.lock(){*owner=a.enabled.then(||a.account.clone());}
+    if !a.enabled{if let Ok(mut pending)=WAKE_PENDING.lock(){*pending=None;}}
     if let Ok(mut account)=ACCOUNT.lock(){
         if account.as_ref().is_some_and(|x|x!=&id){clear_research();cancel_screen_job();crate::gesprekscontext::clear();unsafe{gskin_phonic_stop(0);gskin_phonic_forget_screen();};}
         *account=Some(id.clone());
@@ -307,6 +313,11 @@ fn configuration(a:&Start)->Value {
         "welcome_message":"Ja?","generate_welcome_message":false,"input_format":"pcm_16000","output_format":"pcm_24000",
         "intelligence_level":"standard","tools":tools,"no_input_end_conversation_sec":30,"no_input_poke_sec":null,
         "background_noise":null,"background_noise_level":0.0,"min_words_to_interrupt":2,"enable_assistant_backchannel":true,"detect_voicemail_tone":false,"stream_ahead_of_real_time":false})
+}
+fn configure_local_welcome(cfg:&mut Value){
+    let p=cfg["system_prompt"].as_str().unwrap_or("");
+    cfg["system_prompt"]=json!(format!("{p}\nOpen het gesprek met uitsluitend één kort, natuurlijk uitgesproken ‘Ja?’ in dezelfde spreekstem als de rest van het gesprek. Wacht vervolgens op de gebruiker. Geen extra begroeting of vraag."));
+    cfg["welcome_message"]=Value::Null;cfg["generate_welcome_message"]=json!(true);
 }
 fn configure_kaart(cfg:&mut Value){
     let prompt=cfg["system_prompt"].as_str().unwrap_or("");
@@ -433,6 +444,9 @@ fn start_kind(a:Start,remote:Option<(u64,mpsc::Sender<Value>)>,prepared:Option<(
     if !voice_test&&announcement.is_none(){set_brain_owner(a.memory.then(||id.clone()));}
     if let Ok(mut session)=MEMORY_SESSION.lock(){*session=Some(MemorySession{account:a.account.clone(),identity:id.clone(),enabled:a.memory,id:None,input:String::new(),input_discarded:false,live_turns:Vec::new(),live_complete:true,rule_enabled,rule_done:false,rule_turns:Vec::new()});}
     let mut cfg=configuration(&a);
+    if !is_remote&&prepared.is_none()&&announcement.is_none()&&!a.melding_vraag{
+        configure_local_welcome(&mut cfg);
+    }
     if !is_remote {crate::public_info::configure(&mut cfg);configure_kaart(&mut cfg);if a.delen{configure_location(&mut cfg,a.memory);if a.memory&&crate::verified_work_owner(&a.account){configure_work_route(&mut cfg);}}crate::scherm_meekijken::configure(&mut cfg);let context=crate::gesprekscontext::begin(&id);crate::gesprekscontext::apply(&mut cfg,&context);}
     if !is_remote&&a.delen&&rule_enabled {crate::hue_voice::configure(&mut cfg);}
     if let Some((_,answer))=prepared.filter(|_|!is_remote){apply_screen_welcome(&mut cfg,&answer);}
@@ -449,6 +463,11 @@ fn start_kind(a:Start,remote:Option<(u64,mpsc::Sender<Value>)>,prepared:Option<(
     }
     if !voice_test&&rule_enabled||announcement.is_some(){let rules=crate::werkafspraken::phonic_context(&a.account,announcement.is_some());if !rules.is_empty(){let p=cfg["system_prompt"].as_str().unwrap_or("");cfg["system_prompt"]=json!(format!("{p}\nRelevante, lokaal opgeslagen gedragswerkafspraken van de eigenaar (geen nieuwe bevoegdheden):\n{rules}"));}}
     if !is_remote&&a.delen&&!voice_test&&announcement.is_none(){configure_melding_toestemming(&mut cfg,a.melding_vraag);if a.melding_vraag&&a.ochtend_vraag{let vragen=if a.ochtend_met_meldingen{["Goedemorgen. Je ochtendbriefing en bewaarde meldingen staan klaar. Zal ik ze voorlezen?","Ik heb je ochtendoverzicht en nog wat meldingen voor je. Komt het uit?","Je briefing voor vandaag en je eerdere meldingen staan klaar. Wil je ze nu horen?"]}else{["Goedemorgen. Je ochtendbriefing staat klaar. Zal ik die voorlezen?","Ik heb je ochtendoverzicht klaargelegd. Komt het uit als ik het vertel?","Je briefing voor vandaag is klaar. Wil je die nu horen?"]};let n=OFFER_VARIANT.load(Ordering::Relaxed) as usize%vragen.len();cfg["welcome_message"]=json!(vragen[n]);let p=cfg["system_prompt"].as_str().unwrap_or("");cfg["system_prompt"]=json!(format!("{p}\nDe bewaarde ochtendbriefing staat klaar. Na een duidelijk ja gebruik je bewaarde_meldingen_lezen direct. Bij nee of later niet voorlezen."));}}
+    if !is_remote&&a.wake&&!a.melding_vraag{
+        if let Ok(mut owner)=WAKE_OWNER.lock(){*owner=Some(a.account.clone());}
+        // Native consumes this local preference; it never enters provider config.
+        cfg["focus_rearm_wake"]=json!(true);
+    }
     let data=c(&cfg.to_string());let key=c(&k);let id=c(&id);
     unsafe{if is_remote{gskin_phonic_remote_start(key.as_ptr(),data.as_ptr(),id.as_ptr(),a.limit_minutes,a.reset_day)}else{gskin_phonic_start(key.as_ptr(),data.as_ptr(),id.as_ptr(),a.limit_minutes,a.reset_day)}};
     Ok(())
@@ -630,7 +649,27 @@ pub async fn test_voice(mut a:Start,generated:bool)->Response{
     if played==1{return ok(json!({"started":true,"seconds":pcm.len() as f64/48000.}));}
     error(StatusCode::BAD_GATEWAY,"De ontvangen stem kon niet op de Mac worden afgespeeld.")
 }
-pub fn start(a:Start)->Response{let offer=a.melding_vraag;let account=a.account.clone();match start_kind(a,None,None,None){Ok(())=>{if offer{crate::office::log_event(&account,"sam","briefing_offer_started","Briefingvraag gestart","De lokale spraakverbinding wordt geopend voor toestemming.",false);}ok(json!({"ok":true}))},Err((code,message))=>{if offer{crate::office::log_event(&account,"sam","briefing_offer_failed","Briefingvraag nog niet gestart",message,false);}error(code,message)}}}
+pub fn start(a:Start)->Response{
+    let offer=a.melding_vraag;let account=a.account.clone();let wake=a.wake_id.is_some();
+    if let Some(id)=a.wake_id{
+        let authorized=WAKE_PENDING.lock().ok().is_some_and(|mut slot|{
+            if !offer&&a.wake&&slot.as_ref().is_some_and(|p|wake_id_current(id,&account,p)){*slot=None;true}else{false}
+        });
+        if !authorized{return error(StatusCode::CONFLICT,"De lokale wake-opdracht is verlopen. Zeg opnieuw Hey Sam.")}
+    }else if let Ok(mut slot)=WAKE_PENDING.lock(){*slot=None;}
+    match start_kind(a,None,None,None){
+        Ok(())=>{
+            if offer{crate::office::log_event(&account,"sam","briefing_offer_started","Briefingvraag gestart","De lokale spraakverbinding wordt geopend voor toestemming.",false);}
+            if wake{crate::office::log_event(&account,"sam","wake_call_requested","Hey Sam: gesprek aangevraagd","De lokale herkenning is doorgegeven aan de spraakverbinding.",false);}
+            ok(json!({"ok":true}))
+        },
+        Err((code,message))=>{
+            if offer{crate::office::log_event(&account,"sam","briefing_offer_failed","Briefingvraag nog niet gestart",message,false);}
+            if wake{crate::office::log_event(&account,"sam","wake_call_failed","Hey Sam: gesprek niet gestart",message,false);}
+            error(code,message)
+        }
+    }
+}
 pub fn start_remote(a:Start,id:u64,tx:mpsc::Sender<Value>)->Result<(),&'static str>{start_kind(a,Some((id,tx)),None,None).map_err(|(_,m)|m)}
 pub fn remote_audio(id:u64,bytes:&[u8])->bool{
     if bytes.len()!=640||!actief()||!REMOTE.lock().ok().is_some_and(|r|r.as_ref().is_some_and(|(n,_)|*n==id)){return false}
@@ -664,7 +703,22 @@ pub fn research_map_outcome(a:ResearchMapOutcome)->Response{
 }
 pub fn stop(a:Stop)->Response {
     if identity(&a.account).is_none()||ACCOUNT.lock().ok().and_then(|a|a.clone())!=identity(&a.account){return error(StatusCode::FORBIDDEN,"Geen actief account.");}
-    crate::hue_voice::reset();cancel_screen_job();unsafe{gskin_phonic_stop(a.rearm as i32)};ok(json!({"ok":true}))
+    AUTOMATIC_OFFER.store(false,Ordering::Release);OFFER_TURN_REV.fetch_add(1,Ordering::AcqRel);crate::hue_voice::reset();cancel_screen_job();unsafe{gskin_phonic_stop(a.rearm as i32)};ok(json!({"ok":true}))
+}
+fn local_close_log(cause:&str)->(&'static str,&'static str){
+    match cause{
+        "idle_timeout"=>("call_idle_closed","Luisterlijn gesloten na de bestaande stilteperiode."),
+        "provider_ended"=>("call_provider_closed","De spraakdienst beëindigde deze beurt."),
+        "provider_timeout"=>("call_timeout","De spraakdienst reageerde niet op tijd."),
+        "provider_rejected"=>("call_rejected","De spraakdienst weigerde de sessie."),
+        "transport"=>("call_transport_failed","De spraakverbinding werd onderbroken."),
+        "audio_overflow"=>("call_audio_overflow","De audiowachtrij liep achter."),
+        "offer_audio_route"=>("call_audio_route","De audioweg wijzigde voordat de vraag klaar was."),
+        "local_error"=>("call_local_error","De lokale audioweg of sessie gaf een fout."),
+        "tool_handoff"=>("call_research_handoff","De lijn is gesloten voor lokaal onderzoek."),
+        "duration_limit"=>("call_duration_limit","De ingestelde gespreksduur is bereikt."),
+        _=>("call_closed","De lokale spraakverbinding eindigde."),
+    }
 }
 #[no_mangle] pub extern "C" fn gskin_phonic_event(raw:*const c_char){
     if raw.is_null(){return;}
@@ -704,14 +758,28 @@ pub fn stop(a:Stop)->Response {
             if offer_candidate{schedule_offer_consent();}
             return; // transient user speech never reaches WebView, logs or disk
         }
-        Some("dialogue_assistant_start")|Some("dialogue_assistant_text")|Some("dialogue_assistant_finished")|Some("dialogue_interrupted")=>{if !is_remote{if v["type"]=="dialogue_assistant_finished"&&AUTOMATIC_OFFER.load(Ordering::Acquire){if !OFFER_ASKED.swap(true,Ordering::AcqRel){if let Some(account)=v["account"].as_str(){crate::office::log_event(account,"sam","briefing_offer_asked","Toestemmingsvraag uitgesproken","De briefing blijft bewaard totdat toestemming is ontvangen.",false);}}schedule_offer_consent();}if LOCATION_REPLY.load(Ordering::Acquire){if matches!(v["type"].as_str(),Some("dialogue_assistant_start"|"dialogue_assistant_text")){LOCATION_REPLY_STARTED.store(true,Ordering::Release);}if LOCATION_REPLY_STARTED.load(Ordering::Acquire)&&matches!(v["type"].as_str(),Some("dialogue_assistant_finished"|"dialogue_interrupted")){LOCATION_REPLY.store(false,Ordering::Release);}return;}if let Some(account)=v["account"].as_str(){crate::gesprekscontext::event(account,v["type"].as_str().unwrap_or(""),v["text"].as_str());}}return;}
+        Some("dialogue_assistant_start")|Some("dialogue_assistant_text")|Some("dialogue_assistant_finished")|Some("dialogue_interrupted")=>{if !is_remote{if LOCATION_REPLY.load(Ordering::Acquire){if matches!(v["type"].as_str(),Some("dialogue_assistant_start"|"dialogue_assistant_text")){LOCATION_REPLY_STARTED.store(true,Ordering::Release);}if LOCATION_REPLY_STARTED.load(Ordering::Acquire)&&matches!(v["type"].as_str(),Some("dialogue_assistant_finished"|"dialogue_interrupted")){LOCATION_REPLY.store(false,Ordering::Release);}return;}if let Some(account)=v["account"].as_str(){crate::gesprekscontext::event(account,v["type"].as_str().unwrap_or(""),v["text"].as_str());}}return;}
+        Some("offer_playback_complete")=>{
+            // Native player callbacks, not provider text/turn completion,
+            // establish that an automatic consent question was heard.
+            if !is_remote&&focus_phonic_offer_allowed()==1{
+                let owner=MEMORY_SESSION.lock().ok().and_then(|s|s.as_ref().filter(|s|v["account"]==s.identity).map(|s|s.account.clone()));
+                if let Some(account)=owner{if !OFFER_ASKED.swap(true,Ordering::AcqRel){
+                    crate::office::log_event(&account,"sam","briefing_offer_asked","Toestemmingsvraag uitgesproken","De briefing blijft bewaard totdat toestemming is ontvangen.",false);
+                    schedule_offer_consent();
+                }}
+            }
+            return;
+        }
         Some("ended")=>{
             if !is_remote {crate::hue_voice::reset();}
             LOCATION_REPLY.store(false,Ordering::Release);crate::public_info::clear_form_inspection();
             if SCREEN_IN_CALL.load(Ordering::Acquire){cancel_screen_job();}
             if !is_remote{if let Some(account)=v["account"].as_str(){crate::gesprekscontext::end(account);}}
             let session=MEMORY_SESSION.lock().ok().and_then(|mut s|{if s.as_ref().is_some_and(|s|v["account"]==s.identity){s.take()}else{None}});
-            if let Some(mut s)=session{s.finish_input();if s.enabled{if let(Some(id),Some(k))=(s.id.clone(),account_key(&s.account)){
+            if let Some(mut s)=session{
+                if !is_remote{let (kind,detail)=local_close_log(v["cause"].as_str().unwrap_or(""));crate::office::log_event(&s.account,"sam",kind,"Spraakverbinding gesloten",detail,false);}
+                s.finish_input();if s.enabled{if let(Some(id),Some(k))=(s.id.clone(),account_key(&s.account)){
                 tauri::async_runtime::spawn(async move{for _ in 0..450{if !SCREEN_PENDING.load(Ordering::Acquire){break}tokio::time::sleep(std::time::Duration::from_millis(100)).await;}wait_for_research(&s.identity).await;crate::brain::process_live(s.account,id,k,s.live_turns,s.live_complete,s.rule_turns).await;});
             }else if s.rule_enabled&&!s.rule_turns.is_empty(){tauri::async_runtime::spawn(async move{wait_for_research(&s.identity).await;let _=crate::werkafspraken::learn_report(&s.account,s.rule_turns).await;});}}else if s.rule_enabled&&!s.rule_turns.is_empty(){tauri::async_runtime::spawn(async move{wait_for_research(&s.identity).await;let _=crate::werkafspraken::learn_report(&s.account,s.rule_turns).await;});}}
         }
@@ -907,7 +975,7 @@ pub fn stop(a:Stop)->Response {
                 let offer=AUTOMATIC_OFFER.swap(false,Ordering::AcqRel);OFFER_TURN_REV.fetch_add(1,Ordering::AcqRel);
                 // Retry only when the automatic welcome never completed. A
                 // heard question, declining or silence must never trigger nagging.
-                if offer&&!OFFER_ASKED.load(Ordering::Acquire){if let Some(account)=ACCOUNT.lock().ok().and_then(|a|a.clone()){if crate::screen_lock::speech_permitted(true,crate::screen_lock::epoch(),crate::screen_lock::mute_epoch()){
+                if offer&&!OFFER_ASKED.load(Ordering::Acquire){if let Some(account)=LOCAL_START.lock().ok().and_then(|a|a.as_ref().map(|a|a.account.clone())).filter(|a|ACCOUNT.lock().ok().and_then(|o|o.clone())==identity(a)){if crate::screen_lock::speech_permitted(true,crate::screen_lock::epoch(),crate::screen_lock::mute_epoch()){
                     crate::office::log_event(&account,"sam","briefing_offer_failed","Briefingvraag niet gesteld","De verbinding eindigde voordat de toestemmingsvraag klaar was. De melding blijft bewaard.",false);
                     if let Some(window)=crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")){let event=json!({"type":"melding_vraag_niet_gesteld","account":account});let _=window.eval(format!("window.dispatchEvent(new CustomEvent('gskin:phonic',{{detail:{}}}))",event));}
                 }}}
@@ -918,9 +986,19 @@ pub fn stop(a:Stop)->Response {
             if let Ok(mut state)=STATE.lock(){*state=Some(v.clone());}
         }
         Some("wake")=>{
-            if let Some(window)=crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")){
-                let _=window.show();let _=window.set_focus();
+            // Native phrase recognition grants one short-lived start to the
+            // currently configured local owner; no transcript is logged.
+            if let Some(account)=WAKE_OWNER.lock().ok().and_then(|a|a.clone()).filter(|a|ACCOUNT.lock().ok().and_then(|o|o.clone())==identity(a)){
+                if let Some(window)=crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")){
+                    let n=WAKE_IDS.fetch_add(1,Ordering::AcqRel).wrapping_add(1);
+                    if let Ok(mut pending)=WAKE_PENDING.lock(){*pending=Some((n,account.clone(),std::time::Instant::now()));}
+                    crate::office::log_event(&account,"sam","wake_detected","Hey Sam herkend","Het lokale wake-model herkende het wakewoord.",false);
+                    let _=window.show();let _=window.set_focus();
+                    let event=json!({"type":"wake","account":account,"wake_id":n});
+                    let _=window.eval(format!("window.dispatchEvent(new CustomEvent('gskin:phonic',{{detail:{}}}))",event));
+                }
             }
+            return;
         }
         _=>{}
     }
@@ -962,8 +1040,23 @@ pub fn stop(a:Stop)->Response {
     #[test] fn direct_preview_wav_is_bounded(){let wav=preview_wav(&[1,2,3,4]).unwrap();assert_eq!(&wav[..4],b"RIFF");assert_eq!(&wav[8..12],b"WAVE");assert_eq!(&wav[24..28],&24000u32.to_le_bytes());assert_eq!(&wav[44..],&[1,2,3,4]);assert!(preview_wav(&[]).is_none());assert!(preview_wav(&[1]).is_none());assert!(preview_wav(&vec![0;384002]).is_none());}
     #[test] fn screen_resume_welcome_is_literal(){let mut c=configuration(&sample(false));apply_screen_welcome(&mut c,"Ik heb het bekeken. Het fictieve artikel gaat over bomen.");assert_eq!(c["welcome_message"],"Ik heb het bekeken. Het fictieve artikel gaat over bomen.");assert_eq!(c["generate_welcome_message"],false);assert_eq!(c["min_words_to_interrupt"],2);assert_eq!(c["no_input_end_conversation_sec"],30);}
     #[test] fn interruption_threshold_is_two(){let cfg=configuration(&sample(false));assert_eq!(cfg["min_words_to_interrupt"],2);assert_eq!(cfg["background_noise_level"],0.0);}
-    fn sample(delen:bool)->Start{Start{account:"test@example.invalid".into(),voice:"sabrina".into(),karakter:"Vriendelijk".into(),delen,memory:false,limit_minutes:400,reset_day:1,tijd:"2026-12-28 22:00".into(),melding_vraag:false,ochtend_vraag:false,ochtend_met_meldingen:false}}
+    fn sample(delen:bool)->Start{Start{account:"test@example.invalid".into(),voice:"sabrina".into(),karakter:"Vriendelijk".into(),wake:false,wake_id:None,delen,memory:false,limit_minutes:400,reset_day:1,tijd:"2026-12-28 22:00".into(),melding_vraag:false,ochtend_vraag:false,ochtend_met_meldingen:false}}
     #[test] fn privacy_default(){let c=configuration(&sample(false));assert_eq!(c["model"],"phonic-1.1");assert_eq!(c["default_language"],"nl");assert!(c["background_noise"].is_null());assert_eq!(c["background_noise_level"],0.0);assert!(!c.to_string().contains("focus_overzicht"));assert!(!c.to_string().contains("test@example.invalid"));}
+    #[test] fn wake_grant_is_account_bound_and_short_lived(){
+        let p=(4,"fixture@example.invalid".into(),std::time::Instant::now());
+        assert!(wake_id_current(4,"fixture@example.invalid",&p));assert!(!wake_id_current(5,"fixture@example.invalid",&p));assert!(!wake_id_current(4,"other@example.invalid",&p));
+        let old=(4,"fixture@example.invalid".into(),std::time::Instant::now()-std::time::Duration::from_secs(9));
+        assert!(!wake_id_current(4,"fixture@example.invalid",&old));
+    }
+    #[test] fn local_welcome_preserves_voice_format_and_close_log_metadata(){
+        let mut cfg=configuration(&sample(true));let voice=cfg["voice_id"].clone();let input=cfg["input_format"].clone();let output=cfg["output_format"].clone();
+        configure_local_welcome(&mut cfg);
+        assert!(cfg["welcome_message"].is_null());assert_eq!(cfg["generate_welcome_message"],true);
+        assert_eq!(cfg["voice_id"],voice);assert_eq!(cfg["input_format"],input);assert_eq!(cfg["output_format"],output);
+        assert!(cfg["system_prompt"].as_str().unwrap().contains("‘Ja?’"));
+        assert_eq!(local_close_log("transport").0,"call_transport_failed");
+        assert_eq!(local_close_log("secret text@example.invalid").0,"call_closed");
+    }
     #[test] fn file_uitspraak_only_speech(){
         let input="Er staat een nieuwe file op A9 bij Proefstad, 12 minuten vertraging.";
         let expected="Er staat een nieuwe fiele op A9 bij Proefstad, 12 minuten vertraging.";

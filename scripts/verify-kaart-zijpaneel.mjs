@@ -50,18 +50,23 @@ try{
     await js(`document.documentElement.classList.toggle('dark',${dark});host.dataset.actief='${active}';col.dataset.linksWeg='true';delete col.dataset.linksPeek;rand.getAnimations().forEach(a=>a.finish());pane.getAnimations().forEach(a=>a.finish());`);
     await new Promise(r=>setTimeout(r,260));
     const baseline=(await rgba())(20,100);
+    // Idle has no margin tint when closed. The independent panel tint is
+    // measured at its fully open position, then checked throughout the slide.
+    await js("col.dataset.linksWeg='false';[...rand.getAnimations(),...pane.getAnimations()].forEach(a=>a.finish())");await new Promise(r=>setTimeout(r,260));const paneTint=(await rgba())(20,100);
+    await js("col.dataset.linksWeg='true';[...rand.getAnimations(),...pane.getAnimations()].forEach(a=>a.finish())");await new Promise(r=>setTimeout(r,260));
     assert.equal(await js("getComputedStyle(host).getPropertyValue('--page').trim()"),dark?'#141c25':'#ecf0f3');
+    if(!active)assert.notDeepEqual(paneTint,baseline,'Open sidebar retains a tint while the closed idle map has no edge tint');
     const measure=async(open,kind)=>{
       await js(`getComputedStyle(rand).width; ${kind==='pin'?"col.dataset.linksWeg='"+(!open)+"'":"col.dataset.linksWeg='true';"+(open?"col.dataset.linksPeek='true'":"delete col.dataset.linksPeek")};getComputedStyle(rand).width;getComputedStyle(pane).transform;[...rand.getAnimations(),...pane.getAnimations()].forEach(a=>{a.pause();a.currentTime=0});`);
       for(const t of [0,50,100,150,199]){
         const geometry=await js(`[...rand.getAnimations(),...pane.getAnimations()].forEach(a=>a.currentTime=${t});({width:rand.getBoundingClientRect().width,content:getComputedStyle(pane,'::before').content,visible:getComputedStyle(pane).visibility})`);
-        const w=open?49+451*t/200:500-451*t/200;
+        const gesloten=active?49:0,afstand=500-gesloten;const w=open?gesloten+afstand*t/200:500-afstand*t/200;
         assert(Math.abs(geometry.width-w)<2,JSON.stringify({dark,active,open,kind,t,geometry,w}));
         assert.equal(geometry.content,'none');
         const pixel=await rgba();
-        for(const x of [1,20,47])assert.deepEqual(pixel(x,100),baseline,JSON.stringify({dark,active,kind,open,t,x,baseline}));
-        const edge=Math.floor(geometry.width)-3;if(edge>50)assert.deepEqual(pixel(edge,100),baseline,active?'Actieve kaart heeft geen tweede tint over paneel':'Een enkele tint binnen de gehele panelbreedte');
-        if(geometry.width<480){const outside=pixel(Math.ceil(geometry.width)+4,100);if(active)assert.deepEqual(outside,baseline,'Actieve tint blijft gelijk voorbij het oude randvak');else assert.notDeepEqual(outside,baseline,'Rust: geen tint voorbij de scherpe bewegende rechterrand');}
+        for(const x of [1,20,47]){if(active||x<geometry.width-3)assert.deepEqual(pixel(x,100),active?baseline:paneTint,JSON.stringify({dark,active,kind,open,t,x}));else if(x>geometry.width+3)assert.deepEqual(pixel(x,100),baseline);}
+        const edge=Math.floor(geometry.width)-3;if(edge>50)assert.deepEqual(pixel(edge,100),active?baseline:paneTint,active?'Actieve kaart heeft geen tweede tint over paneel':'Een enkele tint binnen de gehele panelbreedte');
+        if(geometry.width<480){const outside=pixel(Math.ceil(geometry.width)+4,100);assert.deepEqual(outside,baseline,'Buiten de schuivende zijbalk blijft de kaart egaal, zonder extra randtint');}
       }
       await js('[...rand.getAnimations(),...pane.getAnimations()].forEach(a=>a.finish())');
     };

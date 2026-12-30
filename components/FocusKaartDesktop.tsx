@@ -13,6 +13,7 @@ import {useWorkBridgeStatus,workBridgeRequest} from '@/lib/work-web-bridge-clien
 import {Globe2,Layers3,LocateFixed,MapPin,Map as MapIcon,Satellite,Route,X} from 'lucide-react';
 import type {KaartLaag,KaartPunt,KaartDoel,KaartSelectie,maakFocusViewer} from '@/lib/gev/focus-viewer';
 import {kaartPopupPositie} from '@/lib/gev/kaart-popup';
+import {KAART_PALET_EVENT,leesKaartPalet,type KaartPaletEvent} from '@/lib/gev/kaart-palet';
 
 type Viewer=Awaited<ReturnType<typeof maakFocusViewer>>;
 import type {FocusKaartProps as Props} from "./FocusKaart";
@@ -281,6 +282,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
 
   const open=()=>{if(!klaar)return;onActief(true);const doel=locatieDoel();if(doel&&locatie.current)vlieg({...doel,hoogte:36000},420);};
   useEffect(()=>{viewer.current?.interactie(actief&&!verborgen&&!privacyOccluded);},[actief,verborgen,privacyOccluded,klaar]);
+  useEffect(()=>{if(!klaar)return;viewer.current?.palet(leesKaartPalet(account));const wijzig=(e:Event)=>{const d=(e as CustomEvent<KaartPaletEvent>).detail;if(d?.account===account)viewer.current?.palet(d.id);};window.addEventListener(KAART_PALET_EVENT,wijzig);return()=>window.removeEventListener(KAART_PALET_EVENT,wijzig);},[klaar,account]);
   useEffect(()=>{actiefRef.current=actief;if(!actief){setMenu(false);wisWerkroute();terug();}},[actief]);
   useEffect(()=>{zichtbaar.current=!verborgen;setBeschikbaar(!verborgen&&!vergrendeld.current&&document.visibilityState==='visible');if(verborgen){wisWerkroute();if(actiefRef.current)onActief(false);}viewer.current?.zicht(!verborgen&&!vergrendeld.current&&document.visibilityState==='visible');},[verborgen]);
   useEffect(()=>{
