@@ -3,7 +3,8 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {kaartCanvasKader} from '@/lib/gev/kaart-frustum';
-import {beslisRustGps} from '@/lib/gev/kaart-rust-gps';
+import {beslisRustGps,nativeRustGps,RUST_GPS_MAX_AGE} from '@/lib/gev/kaart-rust-gps';
+import {geldigPunt} from '@/lib/gev/kaart-doelen';
 import {LAGEN,MEER_LAGEN,haalKaartlaag,type LaagId} from '@/lib/gev/focus-layer-data';
 import {KAART_EVENT,kaartPlaatsFout,type KaartBedienEvent,type KaartResultaat} from "@/lib/gev/kaart-bediening";
 import {WERKROUTE_EVENT,type WerkrouteEvent} from "@/lib/gev/werkroute-kaart";
@@ -178,7 +179,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   // before the vector style has loaded. Keep that idle camera intent rather
   // than marking its location as already centred when the engine drops it.
   const werkRustGpsBij=(gewijzigd:boolean)=>{
-    const doel=locatieDoel();const plan=beslisRustGps({gewijzigd,wacht:rustGpsWacht.current,gereed:rendererGereed.current,actief:actiefRef.current,zichtbaar:zichtbaar.current&&!vergrendeld.current&&!webPrivacy.current&&document.visibilityState==='visible',geldig:!!locatie.current&&!!doel});
+    const doel=locatieDoel();const plan=beslisRustGps({gewijzigd,wacht:rustGpsWacht.current,gereed:rendererGereed.current&&!!doel,actief:actiefRef.current,zichtbaar:zichtbaar.current&&!vergrendeld.current&&!webPrivacy.current&&document.visibilityState==='visible',geldig:!!locatie.current});
     rustGpsWacht.current=plan.wacht;if(plan.vlieg&&doel)vlieg(doel);
   };
   // Browser location is always preferred; a granted Mac capability may
@@ -311,16 +312,21 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     const opgeslagen=leesKaartVoorkeur(account);if(native)opgeslagen.lagen=opgeslagen.lagen.filter(id=>kaartLaagBeschikbaar(platform,id));voorkeur.current=opgeslagen;setLaag(opgeslagen.basis);setLive(opgeslagen.lagen);setLiveStatus({});
     if(!hostChecked||!account||!canvas.current||!credit.current)return;
     const controller=new AbortController();let disposed=false;let resize:ResizeObserver|null=null;
+    let leesBezig=false,herhaalGedaan=false,herhaal:ReturnType<typeof setTimeout>|undefined;
+    const magLezen=()=>native&&!disposed&&zichtbaar.current&&!vergrendeld.current&&!webPrivacy.current&&document.visibilityState==='visible';
+    const herstelRustGps=()=>{if(!magLezen()||locatie.current)return;const p=nativeRustGps.lees(account);if(p){locatie.current=p;setGps(true);werkRustGpsBij(true);}};
     const lees=async()=>{
-      if(!native||!zichtbaar.current||vergrendeld.current||document.visibilityState!=='visible')return;
+      if(!magLezen()||leesBezig)return;
+      herstelRustGps();leesBezig=true;
       try{const r=await fetch('/native/route-location',{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(19000)])});
-        if(!r.ok||disposed)return;const d=await r.json();if(!module.current?.geldigPunt(d)||disposed)return;
+        if(!r.ok||!magLezen())return;const d=await r.json();if(!geldigPunt(d)||!magLezen())return;
         // Centre at a neighbourhood-scale location. No address, private pin,
         // cloud agent context, or persistent location history.
-        const p={lat:Math.round(d.lat*100)/100,lon:Math.round(d.lon*100)/100};
+        const p={lat:Math.round(d.lat*100)/100,lon:Math.round(d.lon*100)/100};nativeRustGps.onthoud(account,p);
         const moved=locatie.current?.lat!==p.lat||locatie.current?.lon!==p.lon;locatie.current=p;setGps(true);
         werkRustGpsBij(moved);
       }catch{/* Existing map remains; no false GPS claim. */}
+      finally{leesBezig=false;if(magLezen()&&!locatie.current&&!herhaalGedaan){herhaalGedaan=true;herhaal=setTimeout(()=>void lees(),22000);}}
     };
     const init=async()=>{
       try{
@@ -335,13 +341,13 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
       }catch(err){console.error("Focus-kaart initialisatie",err instanceof Error?err.stack||err.message:String(err));if(!disposed){setFout(true);onGereed(false);onActief(false);}}
     };
     void init();
-    const timer=native?setInterval(()=>void lees(),15*60*1000):undefined;
+    const timer=native?setInterval(()=>void lees(),RUST_GPS_MAX_AGE):undefined;
     const visibility=()=>{if(vergrendeld.current||document.visibilityState!=='visible')wisWerkroute();setBeschikbaar(zichtbaar.current&&!vergrendeld.current&&document.visibilityState==='visible');viewer.current?.zicht(zichtbaar.current&&!vergrendeld.current&&document.visibilityState==='visible');if(document.visibilityState==='visible'&&!vergrendeld.current)void lees();};
     let lockVersion=0;
-    const lock=(e:Event)=>{const v=(e as CustomEvent).detail;if(typeof v?.locked!=='boolean')return;lockVersion++;vergrendeld.current=v.locked;visibility();};
+    const lock=(e:Event)=>{const v=(e as CustomEvent).detail;if(typeof v?.locked!=='boolean')return;lockVersion++;vergrendeld.current=v.locked;if(v.locked)nativeRustGps.wis();visibility();};
     if(native){
       window.addEventListener('gskin:screen-lock',lock);
-      void fetch('/native/screen-lock',{cache:'no-store',signal:controller.signal}).then(r=>r.ok?r.json():null).then(v=>{if(!disposed&&lockVersion===0&&typeof v?.locked==='boolean'){vergrendeld.current=v.locked;visibility();}}).catch(()=>{});
+      void fetch('/native/screen-lock',{cache:'no-store',signal:controller.signal}).then(r=>r.ok?r.json():null).then(v=>{if(!disposed&&lockVersion===0&&typeof v?.locked==='boolean'){vergrendeld.current=v.locked;if(v.locked)nativeRustGps.wis();visibility();}}).catch(()=>{});
     }else{
       // Browser visibility is the available lifecycle contract; never query
       // or simulate a Mac screen lock. No background GPS polling.
@@ -349,7 +355,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     }
     document.addEventListener('visibilitychange',visibility);
     const key=(e:KeyboardEvent)=>{if(e.key==='Escape'&&actiefRef.current){onActief(false);}};window.addEventListener('keydown',key);
-    return()=>{disposed=true;rendererGereed.current=false;rustGpsWacht.current=false;controller.abort();clearInterval(timer);cancelFlight();resize?.disconnect();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('gskin:screen-lock',lock);window.removeEventListener('keydown',key);viewer.current?.destroy();viewer.current=null;module.current=null;locatie.current=null;};
+    return()=>{disposed=true;rendererGereed.current=false;rustGpsWacht.current=false;controller.abort();clearInterval(timer);clearTimeout(herhaal);cancelFlight();resize?.disconnect();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('gskin:screen-lock',lock);window.removeEventListener('keydown',key);viewer.current?.destroy();viewer.current=null;module.current=null;locatie.current=null;};
   },[account,hostChecked,host,native,platform]);
   const kies=async(next:KaartLaag)=>{if(next===laag)return laag;if(!viewer.current||laagBezig)return null;setLaagBezig(true);try{const actual=await viewer.current.laag(next);if(actual){setLaag(actual);voorkeur.current={...voorkeur.current,basis:next};bewaarKaartVoorkeur(account,voorkeur.current);}return actual;}catch{return null;}finally{setLaagBezig(false);}};
   useEffect(()=>{

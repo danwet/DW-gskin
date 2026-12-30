@@ -1,6 +1,7 @@
 "use client";
 
 import {webKaartToegestaan} from "@/lib/gev/kaart-platform";
+import {nativeRustGps} from "@/lib/gev/kaart-rust-gps";
 import {
   createContext,
   useCallback,
@@ -143,6 +144,16 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
   const [topBar, setTopBar] = useState<TopBarState | null>(null);
   const [sourceBrief, setSourceBrief] = useState<Brief>(emptyBrief());
   const [account, setAccount] = useState<Account | null>(null);
+  // The account-scoped, rounded native map fix survives a dashboard/settings
+  // route change in RAM only; logout, provider teardown or screen lock clears it.
+  useLayoutEffect(()=>{
+    nativeRustGps.eigenaarWijzigen(desktop?account?.email??"":"");
+    if(!desktop||!account?.email)return;
+    const lock=(e:Event)=>{if((e as CustomEvent).detail?.locked===true)nativeRustGps.wis();};
+    window.addEventListener("gskin:screen-lock",lock);
+    return()=>{window.removeEventListener("gskin:screen-lock",lock);nativeRustGps.eigenaarWijzigen("");};
+  },[desktop,account?.email]);
+
   const [afvalWebSessie,setAfvalWebSessie]=useState<AfvalWebSessie|null>(null);
   const afvalAccount=useRef(account?.email??"");
   afvalAccount.current=account?.email??"";
