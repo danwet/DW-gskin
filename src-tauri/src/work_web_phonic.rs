@@ -70,7 +70,7 @@ fn terminal_packet(v:&Value)->Value{
     // failure code; the raw provider/local message is never transmitted.
     let cause=match v["cause"].as_str(){
         Some("provider_rejected"|"provider_config_tools"|"provider_config_voice"|"provider_config_model"|"provider_config")=>Some("provider_rejected"),Some("provider_timeout")=>Some("provider_timeout"),
-        Some("transport")=>Some("transport"),Some("audio_overflow")=>Some("audio_overflow"),
+        Some("transport")=>Some("transport"),Some("audio_overflow")=>Some("audio_overflow"),Some("send_queue_full")=>Some("send_queue_full"),
         Some("budget_limit")=>Some("budget_limit"),Some("local_busy")=>Some("local_busy"),
         Some("local_error"|"offer_audio_route")=>Some("local_error"),
         _ if v["state"]=="error"=>Some("local_error"),_=>None,
@@ -144,5 +144,6 @@ use super::*;
     assert_eq!(terminal_packet(&json!({"type":"ended","cause":"provider_rejected","message":"PRIVATE"})),json!({"type":"error","cause":"provider_rejected"}));
     assert_eq!(terminal_packet(&json!({"type":"state","state":"error","active":false,"cause":"budget_limit"})),json!({"type":"error","cause":"budget_limit"}));
     assert_eq!(terminal_packet(&json!({"type":"ended","cause":"idle_timeout"})),json!({"type":"ended"}));
+    assert_eq!(terminal_packet(&json!({"type":"ended","cause":"send_queue_full","message":"PRIVATE"})),json!({"type":"error","cause":"send_queue_full"}));
 }
 }

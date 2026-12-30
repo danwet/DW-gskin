@@ -106,6 +106,23 @@ fn screen_job_current(g:u64)->bool{SCREEN_PENDING.load(Ordering::Acquire)&&SCREE
 static RESEARCH_IDS:AtomicU64=AtomicU64::new(0);
 static RESEARCH_JOBS:Mutex<Vec<(u64,String,String)>>=Mutex::new(Vec::new());
 static RESEARCH_MAP_PENDING:Mutex<Vec<(u64,String)>>=Mutex::new(Vec::new());
+// Metadata only: correlate one native map-tool request and fixed outcome with
+// the active local owner. Never retain the spoken request, place or response.
+static LIVE_MAP_PENDING:Mutex<Option<(String,String,std::time::Instant)>>=Mutex::new(None);
+fn live_map_status(code:Option<&str>,available:bool)->(&'static str,&'static str,bool){
+    if available{return ("map_tool_ok","De kaart heeft de gevraagde actie bevestigd.",false)}
+    match code{
+        Some("onduidelijk")=>("map_tool_unclear","Geen eenduidige openbare kaartopdracht bevestigd.",true),
+        Some("geen_bron")=>("map_tool_no_source","Geen bevestigde openbare bron voor de kaartactie.",true),
+        Some("geen_match")=>("map_tool_no_match","Geen unieke exacte openbare plaats gevonden.",true),
+        Some("bezet")=>("map_tool_busy","De lokale kaartfunctie was bezet.",true),
+        Some("timeout")=>("map_tool_timeout","De kaartfunctie reageerde niet op tijd.",true),
+        Some("geannuleerd")=>("map_tool_cancelled","De kaartactie werd geannuleerd.",false),
+        Some("model_fout")=>("map_tool_model_failed","Lokale kaartinterpretatie niet beschikbaar.",true),
+        _=>("map_tool_unavailable","De kaartactie kon niet worden bevestigd.",true),
+    }
+}
+
 fn begin_research(owner:&str,kind:&str)->Option<u64>{
     let mut jobs=RESEARCH_JOBS.lock().ok()?;
     if jobs.len()>=4{return None;}
@@ -202,6 +219,7 @@ extern "C" {
     fn gskin_phonic_calibrating()->i32;
     fn gskin_phonic_calibrate()->i32;
     #[cfg(test)] fn gskin_phonic_verify()->i32;
+    #[cfg(test)] fn gskin_phonic_verify_send_queue()->i32;
 }
 fn error(status:StatusCode,message:&str)->Response {
     (status,[(header::CACHE_CONTROL,"no-store")],Json(json!({"error":message}))).into_response()
@@ -387,9 +405,16 @@ fn configure_local_welcome(cfg:&mut Value){
     cfg["system_prompt"]=json!(format!("{p}\nOpen het gesprek met uitsluitend één kort, natuurlijk uitgesproken ‘Ja?’ in dezelfde spreekstem als de rest van het gesprek. Wacht vervolgens op de gebruiker. Geen extra begroeting of vraag."));
     cfg["welcome_message"]=Value::Null;cfg["generate_welcome_message"]=json!(true);
 }
+fn configure_local_say_welcome(cfg:&mut Value){
+    let p=cfg["system_prompt"].as_str().unwrap_or("");
+    cfg["system_prompt"]=json!(format!("{p}\nDit is een nieuwe live lijn. Focus spreekt zelf via dezelfde Phonic-sessie exact één begroeting uit. Begin nooit zelfstandig over het vorige onderwerp of een vorige opdracht; wacht op de eerstvolgende vraag. Recente context dient uitsluitend om die vraag te begrijpen."));
+    // No generated greeting can pick a previous subject. Native strips this
+    // local marker and sends the documented, interruptible 'say' once on ready.
+    cfg["welcome_message"]=json!("");cfg["generate_welcome_message"]=json!(false);cfg["focus_live_say_welcome"]=json!(true);
+}
 fn configure_kaart(cfg:&mut Value){
     let prompt=cfg["system_prompt"].as_str().unwrap_or("");
-    cfg["system_prompt"]=json!(format!("{prompt}\nDe eigenaar wil dat je de lokale Focus-kaart via Hermes bedient op expliciet verzoek, en bij het bespreken van bevestigd publiek nieuws of files visueel meekijkt. Gebruik kaart_bedien met context direct voor expliciete kaartbediening (open/sluit, zoom, wereld, omgeving, basiskaart, laag, publieke plek). Stuur bij een duidelijke kaartopdracht de exacte actie, waarde, schaalniveau en aan/uit als gestructureerde velden; de lokale Hermes-kaartcontroller valideert en voert dit onmiddellijk uit, zonder tweede modelvraag. Als de gebruiker NU vraagt een genoemde publieke plek op de kaart te tonen, ook als hij eerder nieuws noemt, kies context direct; raadpleeg daarvoor niet eerst Het Brein en kies niet context nieuws als geen actueel nieuwsitem is opgehaald. Stuur uitsluitend de korte concrete kaartopdracht, nooit privégegevens, adressen of coördinaten. Beweer niet dat de kaart al geopend is voordat de tool dit bevestigt. Na internet_zoek in nieuws-context mag je vlak voordat je een concreet bevestigd nieuwsitem bespreekt kaart_bedien met context nieuws aanroepen om de letterlijk genoemde hoofdplaats te tonen. Bij verkeersinformatie roep je voor een genoemde file kaart_bedien met context verkeer en de weg en locatie aan, uitsluitend de kaart_refs uit het toolresultaat gebruiken. Wacht op bevestiging en spreek daarna zonder extra aankondigingen verder over het nieuws of de file; verzin geen bevestiging. Bij een actief gewelddadig incident toon maximaal land of stad. Geen automatische kaartacties bij andere onderwerpen."));
+    cfg["system_prompt"]=json!(format!("{prompt}\nDe eigenaar wil dat je de lokale Focus-kaart via Hermes bedient op expliciet verzoek, en bij het bespreken van bevestigd publiek nieuws of files visueel meekijkt. Gebruik kaart_bedien met context direct voor expliciete kaartbediening (open/sluit, zoom, wereld, omgeving, basiskaart, laag, publieke plek). Stuur bij een duidelijke kaartopdracht de exacte actie, waarde, schaalniveau en aan/uit als gestructureerde velden; de lokale Hermes-kaartcontroller valideert en voert dit onmiddellijk uit, zonder tweede modelvraag. Als de gebruiker NU vraagt een genoemde publieke plek op de kaart te tonen, ook als hij eerder nieuws noemt, kies context direct; raadpleeg daarvoor niet eerst Het Brein en kies niet context nieuws als geen actueel nieuwsitem is opgehaald. Stuur uitsluitend de korte concrete kaartopdracht, nooit privégegevens, adressen of coördinaten. Beweer niet dat de kaart al geopend is voordat de tool dit bevestigt. Bij nieuws uit internet_zoek of nieuws_klaargelegd: roep voor elk concreet nieuwsitem waarvan de relevante openbare stad of het land letterlijk in de bron én de te spreken kop staat EERST kaart_bedien met context nieuws aan, geef gestructureerd de exact bevestigde plaats en wacht op de kaartbevestiging vóór het voorlezen. Bij een onduidelijke of ontbrekende plaats geen kaartactie raden; vraag bij een expliciet plaatsverzoek zo nodig naar de spelling en het land. Bij een mislukte kaartactie geef de werkelijke tooluitkomst, geen verzonnen Hermes-fout. Bij verkeersinformatie roep je voor een genoemde file kaart_bedien met context verkeer en de weg en locatie aan, uitsluitend de kaart_refs uit het toolresultaat gebruiken. Wacht op bevestiging en spreek daarna zonder extra aankondigingen verder over het nieuws of de file; verzin geen bevestiging. Bij een actief gewelddadig incident toon maximaal land of stad. Geen automatische kaartacties bij andere onderwerpen."));
     if let Some(tools)=cfg["tools"].as_array_mut(){tools.push(json!({"type":"custom_websocket","tool_schema":{"type":"function","function":{"name":"kaart_bedien","description":"Lokale Hermes-kaartbediening op expliciet verzoek of bij bevestigd publiek nieuws/verkeer. Geef korte opdracht zonder private gegevens. Bij verkeer gebruik weg en exacte kaart_ref indien beschikbaar.","parameters":{"type":"object","properties":{"vraag":{"type":"string","maxLength":400},"context":{"type":"string","enum":["direct","nieuws","verkeer"]},"actie":{"type":"string","enum":["open","sluit","wereld","omgeving","zoom_in","zoom_uit","basis","laag","plaats","file","onduidelijk"]},"waarde":{"type":"string","maxLength":180,"description":"Exacte plaatsnaam, laag-id, kaartbasis of bestaande file-ref; leeg als niet nodig."},"niveau":{"type":"string","enum":["land","stad","locatie"]},"aan":{"type":"boolean"}},"required":["vraag","context","actie","waarde","niveau","aan"],"additionalProperties":false},"strict":true}},"execution_mode":"sync","tool_call_output_timeout_ms":25000,"require_speech_before_tool_call":false,"can_run_during_user_speech":false,"uninterruptible":true}));}
 }
 fn configure_location(cfg:&mut Value,memory:bool){
@@ -513,9 +538,7 @@ fn start_kind(a:Start,remote:Option<(u64,mpsc::Sender<Value>)>,prepared:Option<(
     if !is_work&&!voice_test&&announcement.is_none(){set_brain_owner(a.memory.then(||id.clone()));}
     if let Ok(mut session)=MEMORY_SESSION.lock(){*session=Some(MemorySession{account:a.account.clone(),identity:id.clone(),enabled:a.memory,id:None,input:String::new(),input_discarded:false,live_turns:Vec::new(),live_complete:true,rule_enabled,rule_done:false,rule_turns:Vec::new()});}
     let mut cfg=configuration(&a);
-    if !is_remote&&prepared.is_none()&&announcement.is_none()&&!a.melding_vraag{
-        configure_local_welcome(&mut cfg);
-    }
+    let local_fresh=!is_remote&&prepared.is_none()&&announcement.is_none()&&!a.melding_vraag;
     if !is_remote {crate::public_info::configure(&mut cfg);configure_kaart(&mut cfg);if a.delen{configure_location(&mut cfg,a.memory);if a.memory&&crate::verified_work_owner(&a.account){configure_work_route(&mut cfg);}}crate::scherm_meekijken::configure(&mut cfg);let context=crate::gesprekscontext::begin(&id);crate::gesprekscontext::apply(&mut cfg,&context);}
     if !is_remote&&a.delen&&rule_enabled {crate::hue_voice::configure(&mut cfg);}
     if let Some((_,answer))=prepared.filter(|_|!is_remote){apply_screen_welcome(&mut cfg,&answer);}
@@ -533,6 +556,7 @@ fn start_kind(a:Start,remote:Option<(u64,mpsc::Sender<Value>)>,prepared:Option<(
     if !voice_test&&(rule_enabled||is_work)||announcement.is_some(){let rules=crate::werkafspraken::phonic_context(&a.account,announcement.is_some());if !rules.is_empty(){let p=cfg["system_prompt"].as_str().unwrap_or("");cfg["system_prompt"]=json!(format!("{p}\nRelevante, lokaal opgeslagen gedragswerkafspraken van de eigenaar (geen nieuwe bevoegdheden):\n{rules}"));}}
     if is_work{work_live_config(&mut cfg,&a);}
     if !is_remote&&a.delen&&!voice_test&&announcement.is_none(){configure_melding_toestemming(&mut cfg,a.melding_vraag);if a.melding_vraag&&a.ochtend_vraag{let vragen=if a.ochtend_met_meldingen{["Goedemorgen. Je ochtendbriefing en bewaarde meldingen staan klaar. Zal ik ze voorlezen?","Ik heb je ochtendoverzicht en nog wat meldingen voor je. Komt het uit?","Je briefing voor vandaag en je eerdere meldingen staan klaar. Wil je ze nu horen?"]}else{["Goedemorgen. Je ochtendbriefing staat klaar. Zal ik die voorlezen?","Ik heb je ochtendoverzicht klaargelegd. Komt het uit als ik het vertel?","Je briefing voor vandaag is klaar. Wil je die nu horen?"]};let n=OFFER_VARIANT.load(Ordering::Relaxed) as usize%vragen.len();cfg["welcome_message"]=json!(vragen[n]);let p=cfg["system_prompt"].as_str().unwrap_or("");cfg["system_prompt"]=json!(format!("{p}\nDe bewaarde ochtendbriefing staat klaar. Na een duidelijk ja gebruik je bewaarde_meldingen_lezen direct. Bij nee of later niet voorlezen."));}}
+    if local_fresh{configure_local_say_welcome(&mut cfg);}
     if !is_remote&&a.wake&&!a.melding_vraag{
         if let Ok(mut owner)=WAKE_OWNER.lock(){*owner=Some(a.account.clone());}
         // Native consumes this local preference; it never enters provider config.
@@ -782,6 +806,10 @@ pub fn tool(a:Tool)->Response{
     let id=identity(&a.account);
     if !actief()||id.is_none()||ACCOUNT.lock().ok().and_then(|a|a.clone())!=id{return error(StatusCode::FORBIDDEN,"Geen actief gesprek.");}
     if a.id.len()>128||a.output.to_string().len()>4500{return error(StatusCode::BAD_REQUEST,"Toolresultaat te groot.");}
+    let matched=LIVE_MAP_PENDING.lock().ok().is_some_and(|mut pending|{
+        if pending.as_ref().is_some_and(|(owner,tool,at)|Some(owner.as_str())==id.as_deref()&&tool==&a.id&&at.elapsed()<std::time::Duration::from_secs(30)){pending.take();true}else{false}
+    });
+    if matched{let (kind,detail,attention)=live_map_status(a.output["kaart_code"].as_str(),a.output["beschikbaar"]==true);crate::office::log_event(&a.account,"sam",kind,"Kaartopdracht afgerond",detail,attention);}
     let payload=c(&json!({"id":a.id,"output":a.output}).to_string());unsafe{gskin_phonic_tool(payload.as_ptr())};ok(json!({"ok":true}))
 }
 #[derive(Deserialize)] pub struct ResearchMapOutcome{account:String,id:String,uitkomst:String}
@@ -791,7 +819,7 @@ pub fn research_map_outcome(a:ResearchMapOutcome)->Response{
     let Ok(id)=a.id.parse::<u64>()else{return error(StatusCode::BAD_REQUEST,"Ongeldige opdracht.")};
     let text=match a.uitkomst.as_str(){"getoond"=>"De openbare kaartlocatie bij het vorige onderzoek is daadwerkelijk getoond.","mislukt"=>"De kaartlocatie bij het vorige onderzoek kon niet worden getoond. De precieze oorzaak is niet vastgesteld.","geen"=>"Bij het vorige onderzoek is geen bevestigde kaartactie gekozen. Zeg niet dat de locatie niet belangrijk genoeg was of niet gevonden kon worden.",_=>return error(StatusCode::BAD_REQUEST,"Ongeldige kaartuitkomst.")};
     if let Ok(mut p)=RESEARCH_MAP_PENDING.lock(){if let Some(i)=p.iter().position(|(n,o)|*n==id&&o==&owner){p.remove(i);}else{return ok(json!({"ok":false}));}}else{return error(StatusCode::CONFLICT,"Kaartstatus niet beschikbaar.");}
-    crate::gesprekscontext::map_result(&owner,text);ok(json!({"ok":true}))
+    crate::gesprekscontext::map_result(&owner,text);crate::office::log_event(&owner,"sam",match a.uitkomst.as_str(){"getoond"=>"research_map_ok","mislukt"=>"research_map_failed",_=>"research_map_no_action"},"Kaart bij onderzoek",text,a.uitkomst=="mislukt");ok(json!({"ok":true}))
 }
 pub fn stop(a:Stop)->Response {
     if identity(&a.account).is_none()||ACCOUNT.lock().ok().and_then(|a|a.clone())!=identity(&a.account){return error(StatusCode::FORBIDDEN,"Geen actief account.");}
@@ -804,6 +832,7 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
         "provider_timeout"=>("call_timeout","De spraakdienst reageerde niet op tijd."),
         "provider_rejected"=>("call_rejected","De spraakdienst weigerde de sessie."),
         "transport"=>("call_transport_failed","De spraakverbinding werd onderbroken."),
+        "send_queue_full"=>("call_send_queue_full","De lokale uitgaande spraakbuffer liep achter."),
         "audio_overflow"=>("call_audio_overflow","De audiowachtrij liep achter."),
         "offer_audio_route"=>("call_audio_route","De audioweg wijzigde voordat de vraag klaar was."),
         "local_error"=>("call_local_error","De lokale audioweg of sessie gaf een fout."),
@@ -849,7 +878,7 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
             // exact work-owned slot now; later tagged terminal state is stale.
             // No work-live memory/rules are persisted, and release ACTIVE last.
             clear_work_live();if let Ok(mut session)=MEMORY_SESSION.lock(){*session=None;}
-            if let Ok(mut state)=STATE.lock(){*state=Some(json!({"type":"state","state":if event["state"]=="error"||matches!(event["cause"].as_str(),Some("transport"|"provider_rejected"|"provider_config_tools"|"provider_config_voice"|"provider_config_model"|"provider_config"|"provider_timeout"|"audio_overflow"|"local_error"|"budget_limit"|"local_busy")){"error"}else{"idle"},"active":false,"remote":true}));}
+            if let Ok(mut state)=STATE.lock(){*state=Some(json!({"type":"state","state":if event["state"]=="error"||matches!(event["cause"].as_str(),Some("transport"|"provider_rejected"|"provider_config_tools"|"provider_config_voice"|"provider_config_model"|"provider_config"|"provider_timeout"|"audio_overflow"|"send_queue_full"|"local_error"|"budget_limit"|"local_busy")){"error"}else{"idle"},"active":false,"remote":true}));}
             if let Some(window)=crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")){let _=window.eval("window.dispatchEvent(new CustomEvent('gskin:phonic',{detail:{type:'ended',remote:true}}))");}
             ACTIVE.store(false,Ordering::Release);return;
         }
@@ -888,7 +917,13 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
             return;
         }
         Some("ended")=>{
-            if !is_remote {crate::hue_voice::reset();}
+            if !is_remote {
+                crate::hue_voice::reset();
+                let pending=LIVE_MAP_PENDING.lock().ok().and_then(|mut slot|{
+                    if slot.as_ref().is_some_and(|(owner,_,_)|Some(owner.as_str())==v["account"].as_str()){slot.take()}else{None}
+                });
+                if let Some((owner,_,_))=pending{crate::office::log_event(&owner,"sam","map_tool_cancelled","Kaartopdracht afgebroken","De spraakverbinding eindigde voordat de kaartactie bevestigd was.",false);}
+            }
             LOCATION_REPLY.store(false,Ordering::Release);crate::public_info::clear_form_inspection();
             if SCREEN_IN_CALL.load(Ordering::Acquire){cancel_screen_job();}
             if !is_remote{if let Some(account)=v["account"].as_str(){crate::gesprekscontext::end(account);}}
@@ -1059,6 +1094,14 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
             }
             return;
         }
+        Some("kaart_tool")=>{
+            if !is_remote&&actief(){
+                if let (Some(owner),Some(tool))=(ACCOUNT.lock().ok().and_then(|a|a.clone()),v["id"].as_str().filter(|s|s.len()<=128)){
+                    if let Ok(mut slot)=LIVE_MAP_PENDING.lock(){*slot=Some((owner.clone(),tool.to_owned(),std::time::Instant::now()));}
+                    crate::office::log_event(&owner,"sam","map_tool_requested","Kaartopdracht ontvangen","De lokale spraakroute gaf een kaartopdracht door.",false);
+                }
+            }
+        }
         Some("news_cache_tool")=>{
             // A synchronous, account-bound local read; no new model, internet
             // request, research job or socket closure.
@@ -1066,6 +1109,9 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
                 let output=if !is_remote&&actief()&&ACCOUNT.lock().ok().and_then(|a|a.clone()).as_deref()==v["account"].as_str(){
                     LOCAL_START.lock().ok().and_then(|a|a.clone()).map(|a|crate::specialist_monitor::cached_news(&a.account)).unwrap_or_else(||json!({"beschikbaar":false,"reden":"Er is geen lokale nieuwsstand gekoppeld."}))
                 }else{json!({"beschikbaar":false,"reden":"Er is geen actieve lokale nieuwsstand."})};
+                if !is_remote{if let Some(owner)=v["account"].as_str().filter(|owner|ACCOUNT.lock().ok().and_then(|a|a.clone()).as_deref()==Some(*owner)){
+                    crate::office::log_event(owner,"nieuws",if output["beschikbaar"]==true{"news_cache_read"}else{"news_cache_unavailable"},"Klaargelegd nieuws opgevraagd",if output["beschikbaar"]==true{"De lokale nieuwsstand was beschikbaar."}else{"Geen actuele lokale nieuwsstand beschikbaar."},output["beschikbaar"]!=true);
+                }}
                 if output["beschikbaar"]==true{
                     if let Some(window)=crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")){
                         let event=json!({"type":"kaart_bron","modus":"nieuws","antwoord":output["antwoord"],"items":output["items"]});
@@ -1265,12 +1311,16 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
         let old=(4,"fixture@example.invalid".into(),std::time::Instant::now()-std::time::Duration::from_secs(9));
         assert!(!wake_id_current(4,"fixture@example.invalid",&old));
     }
-    #[test] fn local_welcome_preserves_voice_format_and_close_log_metadata(){
+    #[test] fn native_send_queue_and_fresh_welcome(){
+        assert_eq!(unsafe{gskin_phonic_verify_send_queue()},0);
         let mut cfg=configuration(&sample(true));let voice=cfg["voice_id"].clone();let input=cfg["input_format"].clone();let output=cfg["output_format"].clone();
-        configure_local_welcome(&mut cfg);
-        assert!(cfg["welcome_message"].is_null());assert_eq!(cfg["generate_welcome_message"],true);
+        crate::gesprekscontext::apply(&mut cfg,"Fictieve eerdere taak");
+        configure_local_say_welcome(&mut cfg);
+        assert_eq!(cfg["welcome_message"],"");assert_eq!(cfg["generate_welcome_message"],false);
+        assert_eq!(cfg["focus_live_say_welcome"],true);
         assert_eq!(cfg["voice_id"],voice);assert_eq!(cfg["input_format"],input);assert_eq!(cfg["output_format"],output);
-        assert!(cfg["system_prompt"].as_str().unwrap().contains("‘Ja?’"));
+        assert!(cfg["system_prompt"].as_str().unwrap().contains("Fictieve eerdere taak"));assert!(cfg["system_prompt"].as_str().unwrap().contains("wacht op de eerstvolgende vraag"));
+        assert_eq!(local_close_log("send_queue_full").0,"call_send_queue_full");
         assert_eq!(local_close_log("transport").0,"call_transport_failed");
         assert_eq!(local_close_log("secret text@example.invalid").0,"call_closed");
     }

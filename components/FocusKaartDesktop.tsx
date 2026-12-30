@@ -4,7 +4,7 @@ import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {kaartCanvasKader} from '@/lib/gev/kaart-frustum';
 import {LAGEN,MEER_LAGEN,haalKaartlaag,type LaagId} from '@/lib/gev/focus-layer-data';
-import {KAART_EVENT,type KaartBedienEvent,type KaartResultaat} from "@/lib/gev/kaart-bediening";
+import {KAART_EVENT,kaartPlaatsFout,type KaartBedienEvent,type KaartResultaat} from "@/lib/gev/kaart-bediening";
 import {WERKROUTE_EVENT,type WerkrouteEvent} from "@/lib/gev/werkroute-kaart";
 import {kaartLaagBeschikbaar,kaartActieBeschikbaar,type KaartPlatform} from '@/lib/gev/kaart-platform';
 import {maakKaartBrugLees,leesMacKaartLocatie} from '@/lib/gev/kaart-web-bridge';
@@ -364,8 +364,8 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
         }
         if(opdracht.actie==='plaats'){
           const response=await fetch('/native/kaart-plaats',{method:'POST',credentials:'same-origin',cache:'no-store',signal:d.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({plaats:opdracht.waarde,niveau:opdracht.niveau})});
-          if(!response.ok)return {beschikbaar:false,reden:'Geen eenduidige openbare kaartlocatie gevonden.'};const raw=await response.json();d.signal.throwIfAborted();if(!mod.geldigPunt(raw)||typeof (raw as Partial<KaartDoel>).hoogte!=='number'||typeof (raw as Partial<KaartDoel>).label!=='string')return {beschikbaar:false,reden:'Ongeldige kaartlocatie.'};
-          const p=raw as KaartDoel;if(opdracht.verkeersplaats&&(p.lat<50.6||p.lat>53.7||p.lon<3.2||p.lon>7.3))return {beschikbaar:false,reden:'De fileplaats kon niet eenduidig in Nederland worden gevonden.'};onActief(true);setPunt(null);if(opdracht.automatisch){const ok=await vliegBevestigd(p,d.signal);return ok?{beschikbaar:true,resultaat:`${p.label} getoond`}:{beschikbaar:false,reden:'Kaartvlucht niet voltooid.'};}vlieg(p);return {beschikbaar:true,resultaat:`${p.label} getoond`};
+          if(!response.ok)return kaartPlaatsFout(response.status);const raw=await response.json();d.signal.throwIfAborted();if(!mod.geldigPunt(raw)||typeof (raw as Partial<KaartDoel>).hoogte!=='number'||typeof (raw as Partial<KaartDoel>).label!=='string')return {beschikbaar:false,kaart_code:'niet_beschikbaar',reden:'Ongeldige kaartlocatie.'};
+          const p=raw as KaartDoel;if(opdracht.verkeersplaats&&(p.lat<50.6||p.lat>53.7||p.lon<3.2||p.lon>7.3))return {beschikbaar:false,reden:'De fileplaats kon niet eenduidig in Nederland worden gevonden.'};onActief(true);setPunt(null);const ok=await vliegBevestigd(p,d.signal);return ok?{beschikbaar:true,kaart_code:'getoond',resultaat:`${p.label} getoond`}:{beschikbaar:false,kaart_code:'geannuleerd',reden:'Kaartvlucht niet voltooid.'};
         }
         return {beschikbaar:false,reden:'Onbekende kaartopdracht.'};
       };void uitvoer().then(d.antwoord).catch(()=>d.antwoord({beschikbaar:false,reden:'Kaartopdracht niet uitgevoerd.'}));

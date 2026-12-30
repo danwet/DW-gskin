@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 const result=await build({entryPoints:['lib/gev/kaart-bediening.ts'],bundle:true,format:'esm',platform:'node',write:false,logLevel:'silent'});
-const {valideerKaartOpdracht:check,kaartKandidatenVoorOnderzoek,bedienKaartMetHermes,KAART_EVENT,leesDirectKaartcommando:parse}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64'));
+const {valideerKaartOpdracht:check,kaartKandidatenVoorOnderzoek,bedienKaartMetHermes,kaartPlaatsFout,KAART_EVENT,leesDirectKaartcommando:parse}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64'));
 const cmd=(actie,waarde='',niveau='stad',aan=true)=>({actie,waarde,niveau,aan});
 assert.equal(check(cmd('laag','vliegtuigen'),'direct').aan,true);
 assert.equal(check(cmd('laag','onbekend'),'direct'),null);
@@ -21,7 +21,22 @@ globalThis.window=new EventTarget();let local=false;const oldFetch=globalThis.fe
 window.addEventListener(KAART_EVENT,e=>{local=e.detail.opdracht.waarde==='Cuba';e.detail.antwoord({beschikbaar:true,resultaat:'Cuba getoond'});},{once:true});
 assert.equal(parse('Laat Cuba zien op de kaart','direct').niveau,'land');assert.equal(parse('Cuba tonen op de kaart','direct').waarde,'Cuba');assert.equal(parse('Kun je me even Cuba op de kaart laten zien?','direct').waarde,'Cuba');assert.equal(parse('Vlieg naar Cuba op de kaart','direct').waarde,'Cuba');assert.equal(parse('Toon Hotel Delta, Havana op de kaart','direct').niveau,'locatie');assert.equal(parse('Toon Cuba op de kaart','direct').waarde,'Cuba');assert.equal(parse('Laat mijn adres op de kaart zien','direct'),null);
 const fast=await bedienKaartMetHermes('test@example.invalid','Cuba tonen op de kaart','direct',undefined,new AbortController().signal);
-assert.equal(local,true);assert.equal(fast.beschikbaar,true);globalThis.fetch=oldFetch;
+assert.equal(local,true);assert.equal(fast.beschikbaar,true);
+// No provider or cold model is called: synthetic exact city + missing accent.
+const mapCalls=[];const confirm=e=>{mapCalls.push(e.detail.opdracht.waarde);e.detail.antwoord({beschikbaar:true});};
+window.addEventListener(KAART_EVENT,confirm);
+assert.equal(parse('Toon de stad Gdansk op kaart','direct').waarde,'Gdansk');
+const accent=await bedienKaartMetHermes('test@example.invalid','Toon de stad Gdansk op kaart','direct',undefined,new AbortController().signal,cmd('plaats','Gdańsk'));
+assert.equal(accent.kaart_code,'getoond');assert.deepEqual(mapCalls,['Gdańsk']);
+const qualifier=await bedienKaartMetHermes('test@example.invalid','Toon Gdansk op de kaart','direct',undefined,new AbortController().signal,cmd('plaats','Gdańsk, Polen'));
+assert.equal(qualifier.kaart_code,'getoond');assert.deepEqual(mapCalls,['Gdańsk','Gdańsk']);
+const uncertain=await bedienKaartMetHermes('test@example.invalid','Toon Kadansk op de kaart','direct',undefined,new AbortController().signal,cmd('plaats','Gdańsk'));
+assert.equal(uncertain.kaart_code,'onduidelijk');assert.match(uncertain.reden,/spelling/);assert.deepEqual(mapCalls,['Gdańsk','Gdańsk']);
+const mismatch=await bedienKaartMetHermes('test@example.invalid','Toon Amsterdamse Bos op kaart','direct',undefined,new AbortController().signal,cmd('plaats','Amsterdam'));
+assert.equal(mismatch.kaart_code,'onduidelijk');
+window.removeEventListener(KAART_EVENT,confirm);globalThis.fetch=oldFetch;
+for(const [status,code] of [[404,'geen_match'],[409,'bezet'],[504,'timeout'],[503,'niet_beschikbaar'],[423,'geannuleerd']])assert.equal(kaartPlaatsFout(status).kaart_code,code);
+
 const nieuws={modus:'nieuws',antwoord:'Fictief bericht over een explosie in Teststad bij de Teststraat.',items:[{titel:'Fictieve explosie in Teststad, Teststraat'}]};
 assert.equal(check(cmd('plaats','Teststraat','locatie'),'nieuws',nieuws),null);
 const kandidaten=kaartKandidatenVoorOnderzoek({...cmd('plaats','Teststraat','locatie'),moment:'voor',fallback_zoekplaats:'Teststad'},nieuws);

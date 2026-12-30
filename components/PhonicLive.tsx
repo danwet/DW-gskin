@@ -103,7 +103,7 @@ export function usePhonicLive(){
           const limiet=AbortSignal.any([signal,AbortSignal.timeout(20000)]);
           for(const actie of acties){
             if(limiet.aborted)break;
-            const output=await bedienKaartMetHermes(eigenaar,bron.modus==="nieuws"?"Toon de gekozen openbare plaats.":"Toon de gekozen bevestigde file.",bron.modus,bron,AbortSignal.any([limiet,AbortSignal.timeout(9500)]),actie);
+            const output=await bedienKaartMetHermes(eigenaar,bron.modus==="nieuws"?"Toon de gekozen openbare plaats.":"Toon de gekozen bevestigde file.",bron.modus,bron,AbortSignal.any([limiet,AbortSignal.timeout(14000)]),actie);
             if(output.beschikbaar&&!signal.aborted){await kaartUitkomst("getoond");return true;}
           }
           if(!signal.aborted)await kaartUitkomst("mislukt");

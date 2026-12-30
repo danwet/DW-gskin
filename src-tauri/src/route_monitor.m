@@ -285,10 +285,19 @@ int focus_route_place(double lat,double lon,char *plaats,size_t plaatsSize,char 
 
 // Public place lookup for the user-requested map. This never uses the current Mac fix.
 typedef struct {double lat;double lon;double radius;} FocusMapPlace;
+// Accent-equivalence only for public labels. Keep private route/address
+// validation above unchanged, and require a unique exact provider result.
+static NSString *normaliseerPubliekePlaats(NSString *s){
+    return normaliseer([s stringByFoldingWithOptions:NSDiacriticInsensitiveSearch locale:[NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"]]);
+}
+static int publiekePlaatsFout(NSError *error){
+    if([error.domain isEqualToString:kCLErrorDomain]&&(error.code==kCLErrorGeocodeFoundNoResult||error.code==kCLErrorGeocodeFoundPartialResult))return 2;
+    return 4;
+}
 int focus_map_public_place(const char *query,const char *level,FocusMapPlace *out,char *label,size_t size){
-    if(!query||!level||!out||!label||size<2||[NSThread isMainThread])return 0;
-    NSString *q=[[NSString alloc]initWithUTF8String:query],*n=[[NSString alloc]initWithUTF8String:level];if(!q.length||q.length>180)return 0;
-    __block BOOL done=NO,ok=NO;__block FocusMapPlace result={0,0,0};__block NSString *name=nil;
+    if(!query||!level||!out||!label||size<2||[NSThread isMainThread])return 4;
+    NSString *q=[[NSString alloc]initWithUTF8String:query],*n=[[NSString alloc]initWithUTF8String:level];if(!q.length||q.length>180)return 2;
+    __block BOOL done=NO,ok=NO;__block int status=2;__block FocusMapPlace result={0,0,0};__block NSString *name=nil;
     __block CLGeocoder *geocoder=nil;__block MKLocalSearch *search=nil;
     dispatch_semaphore_t sem=dispatch_semaphore_create(0);
     dispatch_async(dispatch_get_main_queue(),^{
@@ -302,19 +311,19 @@ int focus_map_public_place(const char *query,const char *level,FocusMapPlace *ou
                     BOOL qualified=YES;NSArray<NSString*> *parts=[q componentsSeparatedByString:@","];NSString *region=normaliseer([@[item.placemark.locality?:@"",item.placemark.administrativeArea?:@"",item.placemark.country?:@""] componentsJoinedByString:@" "]);
                     for(NSUInteger i=1;i<parts.count;i++){NSString *part=normaliseer(parts[i]);if(part.length&&![region containsString:part])qualified=NO;}
                     if(qualified)[matches addObject:item];}}
-                if(error||matches.count!=1){finish(invalid,nil,0);return;}MKMapItem *item=matches.firstObject;finish(item.placemark.coordinate,item.name,0);
+                if(error){status=publiekePlaatsFout(error);finish(invalid,nil,0);return;}if(matches.count!=1){finish(invalid,nil,0);return;}MKMapItem *item=matches.firstObject;finish(item.placemark.coordinate,item.name,0);
             }];
         }else{
             geocoder=[CLGeocoder new];[geocoder geocodeAddressString:q completionHandler:^(NSArray<CLPlacemark*> *rows,NSError *error){
-                if(done)return;if(error||rows.count!=1){finish(invalid,nil,0);return;}CLPlacemark *p=rows.firstObject;
-                NSString *candidate=[n isEqualToString:@"land"]?p.country:(p.locality?:p.name);NSString *primary=normaliseer([[q componentsSeparatedByString:@","] firstObject]);
-                if(!candidate.length||![normaliseer(candidate) isEqualToString:primary]){finish(invalid,nil,0);return;}
-                NSString *region=normaliseer([@[p.locality?:@"",p.administrativeArea?:@"",p.country?:@""] componentsJoinedByString:@" "]);NSArray<NSString*> *parts=[q componentsSeparatedByString:@","];
-                for(NSUInteger i=1;i<parts.count;i++){NSString *part=normaliseer(parts[i]);if(part.length&&![region containsString:part]){finish(invalid,nil,0);return;}}
+                if(done)return;if(error){status=publiekePlaatsFout(error);finish(invalid,nil,0);return;}if(rows.count!=1){finish(invalid,nil,0);return;}CLPlacemark *p=rows.firstObject;
+                NSString *candidate=[n isEqualToString:@"land"]?p.country:(p.locality?:p.name);NSString *primary=normaliseerPubliekePlaats([[q componentsSeparatedByString:@","] firstObject]);
+                if(!candidate.length||![normaliseerPubliekePlaats(candidate) isEqualToString:primary]){finish(invalid,nil,0);return;}
+                NSArray<NSString*> *region=@[normaliseerPubliekePlaats(p.locality?:@""),normaliseerPubliekePlaats(p.administrativeArea?:@""),normaliseerPubliekePlaats(p.country?:@"")];NSArray<NSString*> *parts=[q componentsSeparatedByString:@","];
+                for(NSUInteger i=1;i<parts.count;i++){NSString *part=normaliseerPubliekePlaats(parts[i]);if(part.length&&![region containsObject:part]){finish(invalid,nil,0);return;}}
                 double radius=[p.region isKindOfClass:CLCircularRegion.class]?((CLCircularRegion*)p.region).radius:0;finish(p.location.coordinate,candidate,radius);
             }];
         }
     });
-    if(dispatch_semaphore_wait(sem,dispatch_time(DISPATCH_TIME_NOW,9*NSEC_PER_SEC))!=0){dispatch_async(dispatch_get_main_queue(),^{done=YES;[geocoder cancelGeocode];[search cancel];});return 0;}
-    if(!ok||![name getCString:label maxLength:size encoding:NSUTF8StringEncoding])return 0;*out=result;return 1;
+    if(dispatch_semaphore_wait(sem,dispatch_time(DISPATCH_TIME_NOW,9*NSEC_PER_SEC))!=0){dispatch_async(dispatch_get_main_queue(),^{done=YES;[geocoder cancelGeocode];[search cancel];});return 3;}
+    if(!ok)return status;if(![name getCString:label maxLength:size encoding:NSUTF8StringEncoding])return 4;*out=result;return 1;
 }

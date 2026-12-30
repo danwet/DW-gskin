@@ -8,6 +8,7 @@ export function phonicLiveErrorMessage(cause:unknown):string {
   case 'provider_timeout': return 'Phonic reageert niet op tijd.';
   case 'transport': return 'De verbinding met Phonic is onderbroken.';
   case 'audio_overflow': return 'De audioverbinding loopt achter.';
+  case 'send_queue_full': return 'De spraakbuffer op je Mac loopt achter.';
   case 'budget_limit': return 'Je ingestelde Phonic-maandlimiet is bereikt.';
   case 'local_busy': return 'Sam is op je Mac al in gesprek.';
   case 'revoked': return 'Toegang tot Phonic via web en mobiel is ingetrokken.';

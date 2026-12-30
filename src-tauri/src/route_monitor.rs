@@ -370,14 +370,23 @@ async fn werkroute_begrensd(account:&str,start:Option<(f64,f64)>,ingesteld:Optio
 #[repr(C)]struct MapPlace{lat:f64,lon:f64,radius:f64}
 extern "C"{fn focus_map_public_place(query:*const c_char,level:*const c_char,out:*mut MapPlace,label:*mut c_char,size:usize)->i32;}
 static MAP_SLOT:tokio::sync::Mutex<()>=tokio::sync::Mutex::const_new(());
+fn public_place_status(code:i32)->StatusCode{match code{2=>StatusCode::NOT_FOUND,3=>StatusCode::GATEWAY_TIMEOUT,_=>StatusCode::SERVICE_UNAVAILABLE}}
 pub async fn map_public_place(v:KaartPlaatsVraag)->Response{
-    if !matches!(v.niveau.as_str(),"land"|"stad"|"locatie")||v.plaats.trim().is_empty()||v.plaats.chars().count()>180||v.plaats.contains('@')||v.plaats.contains("://")||v.plaats.chars().any(|c|c.is_control())||crate::screen_lock::locked(){return StatusCode::BAD_REQUEST.into_response()}
-    let _slot=MAP_SLOT.lock().await;
+    if !matches!(v.niveau.as_str(),"land"|"stad"|"locatie")||v.plaats.trim().is_empty()||v.plaats.chars().count()>180||v.plaats.contains('@')||v.plaats.contains("://")||v.plaats.chars().any(|c|c.is_control()){return StatusCode::BAD_REQUEST.into_response()}
+    let epoch=crate::screen_lock::epoch();
     if crate::screen_lock::locked(){return StatusCode::LOCKED.into_response()}
-    let p=tokio::task::spawn_blocking(move||{let (q,n)=(CString::new(v.plaats).ok()?,CString::new(v.niveau.clone()).ok()?);let mut out=MapPlace{lat:0.,lon:0.,radius:0.};let mut label=[0 as c_char;256];if unsafe{focus_map_public_place(q.as_ptr(),n.as_ptr(),&mut out,label.as_mut_ptr(),label.len())}!=1{return None;}
-        if !out.lat.is_finite()||!out.lon.is_finite()||!(-90.0..=90.0).contains(&out.lat)||!(-180.0..=180.0).contains(&out.lon){return None;}let label=unsafe{CStr::from_ptr(label.as_ptr())}.to_str().ok()?.to_owned();
+    let Ok(_slot)=tokio::time::timeout(Duration::from_secs(1),MAP_SLOT.lock()).await else{return StatusCode::CONFLICT.into_response()};
+    if crate::screen_lock::locked()||crate::screen_lock::epoch()!=epoch{return StatusCode::LOCKED.into_response()}
+    let p=tokio::task::spawn_blocking(move||{
+        let (q,n)=(CString::new(v.plaats).map_err(|_|StatusCode::BAD_REQUEST)?,CString::new(v.niveau.clone()).map_err(|_|StatusCode::BAD_REQUEST)?);
+        let mut out=MapPlace{lat:0.,lon:0.,radius:0.};let mut label=[0 as c_char;256];
+        let code=unsafe{focus_map_public_place(q.as_ptr(),n.as_ptr(),&mut out,label.as_mut_ptr(),label.len())};
+        if code!=1{return Err(public_place_status(code))}
+        if !out.lat.is_finite()||!out.lon.is_finite()||!(-90.0..=90.0).contains(&out.lat)||!(-180.0..=180.0).contains(&out.lon){return Err(StatusCode::SERVICE_UNAVAILABLE)}
+        let label=unsafe{CStr::from_ptr(label.as_ptr())}.to_str().map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?.to_owned();
         let basis=match v.niveau.as_str(){"land"=>1800000.0,"stad"=>45000.0,_=>3500.0};let hoogte=if v.niveau=="land"&&out.radius.is_finite(){(out.radius*3.0).max(basis).min(23000000.0)}else{basis};
-        Some(json!({"lat":out.lat,"lon":out.lon,"label":label,"hoogte":hoogte,"bron":"Apple Maps"}))}).await.ok().flatten();
-    if crate::screen_lock::locked(){return StatusCode::LOCKED.into_response()}
-    match p{Some(v)=>Json(v).into_response(),None=>StatusCode::NOT_FOUND.into_response()}
+        Ok(json!({"lat":out.lat,"lon":out.lon,"label":label,"hoogte":hoogte,"bron":"Apple Maps"}))
+    }).await;
+    if crate::screen_lock::locked()||crate::screen_lock::epoch()!=epoch{return StatusCode::LOCKED.into_response()}
+    match p{Ok(Ok(v))=>Json(v).into_response(),Ok(Err(status))=>status.into_response(),Err(_)=>StatusCode::SERVICE_UNAVAILABLE.into_response()}
 }
