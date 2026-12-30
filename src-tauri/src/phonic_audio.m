@@ -184,6 +184,25 @@ static NSString *safeCloseCause(NSString*reason,NSString*explicitCause){
     if(reason.length)return @"local_error";
     return @"closed";
 }
+// Documented Phonic error contains optional error.code and param_errors.
+// Never retain or forward message text, parameter values or raw field names.
+static NSString *safeWorkProviderCause(NSDictionary *event){
+    NSDictionary *params=[event[@"param_errors"] isKindOfClass:NSDictionary.class]?event[@"param_errors"]:nil;
+    BOOL voice=NO,model=NO,tools=NO;
+    for(id raw in params){
+        if(![raw isKindOfClass:NSString.class])continue;
+        NSString *field=[(NSString*)raw lowercaseString];
+        if([field isEqual:@"voice"]||[field hasPrefix:@"voice."]||[field hasPrefix:@"voice["])voice=YES;
+        if([field isEqual:@"model"]||[field hasPrefix:@"model."])model=YES;
+        if([field isEqual:@"tools"]||[field hasPrefix:@"tools."]||[field hasPrefix:@"tools["]||[field isEqual:@"tool_schema"])tools=YES;
+    }
+    if(tools)return @"provider_config_tools";if(voice)return @"provider_config_voice";if(model)return @"provider_config_model";
+    if(params.count)return @"provider_config";
+    NSDictionary *err=[event[@"error"] isKindOfClass:NSDictionary.class]?event[@"error"]:nil;
+    NSString *code=[err[@"code"] isKindOfClass:NSString.class]?err[@"code"]:@"";
+    if(code.length==4&&[code rangeOfCharacterFromSet:NSCharacterSet.decimalDigitCharacterSet.invertedSet].location==NSNotFound){NSInteger n=code.integerValue;if((n>=4100&&n<=4108)||(n>=4300&&n<=4323))return @"provider_config";}
+    return @"provider_rejected";
+}
 static BOOL wakeRetryCurrent(NSUInteger expected,NSUInteger current,BOOL armed,BOOL live,BOOL connecting){
     return expected==current&&armed&&!live&&!connecting;
 }
@@ -1069,7 +1088,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                     }
                 }
                 else if([type isEqual:@"tool_call_interrupted"]){if([j[@"tool_call_id"] isKindOfClass:NSString.class]){NSString *tid=j[@"tool_call_id"];[p.pendingTools removeObject:tid];if([p.screenHandoff[@"id"] isEqual:tid]){BOOL work=[p.screenHandoff[@"type"] isEqual:@"work_hermes"];p.screenHandoff=nil;[p.micFrames setLength:0];p.awaitingReply=NO;if(work)[p emitWorkEvent:@{@"type":@"work_hermes_cancel",@"id":tid,@"generation":@(p.generation)}];else emit(@{@"type":@"screen_cancelled",@"account":p.activeAccount?:@"",@"generation":@(p.generation)});[p setPhase:@"listening" message:nil];[p updateIdleListenTimer];}if([p.screenOpeningTool isEqual:tid]){p.screenOpeningTool=nil;focus_screen_stop();[p updateIdleListenTimer];}}}
-                else if([type isEqual:@"error"]){[p stop:YES reason:@"Phonic heeft de sessie geweigerd. Controleer de sleutel en stem."];return;}
+                else if([type isEqual:@"error"]){if(p.workLive)p.closeCause=safeWorkProviderCause(j);[p stop:YES reason:@"Phonic heeft de sessie geweigerd. Controleer de sleutel en stem."];return;}
             }
             [p receive];
         });

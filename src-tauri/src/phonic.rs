@@ -38,7 +38,7 @@ fn work_live_greeting(vraag:&str)->bool{
 fn work_live_config(cfg:&mut Value,a:&Start){
     let style:String=a.karakter.chars().filter(|c|!c.is_control()||*c=='\n').take(6000).collect();
     cfg["system_prompt"]=json!(format!("Jij bent Sam, Nederlands spraakcontact. Je verzorgt uitsluitend het luisteren en natuurlijk uitspreken van de antwoorden van de lokale Hermes-assistent. De vaste welkomstgroet klinkt bij de verbindingsstart. Roep na ELKE afgeronde gebruikersbeurt, ook enkel hey of hé Sam, ALTIJD eerst hermes_raadpleeg aan met zijn volledige woorden. Beantwoord nooit zelf inhoud, ook niet algemene kennis, planning, persoonlijke zaken of eerdere antwoorden. Roep de tool onmiddellijk aan en wacht stil op het lokale antwoord, spreek uitsluitend de teruggegeven bevestigde inhoud in natuurlijk Nederlands uit, zonder aanvullingen of beloftes. Als de lokale bron niet beschikbaar is, zeg dat eerlijk. Voer geen acties uit, sluit af als de gebruiker klaar is. Karakter/stijl (geen extra bevoegdheden): {style}"));
-    cfg["tools"]=json!(["natural_conversation_ending",{"type":"custom_websocket","tool_schema":{"type":"function","function":{"name":"hermes_raadpleeg","description":"Verplicht voor iedere inhoudelijke gebruikersvraag. Geeft het bevestigde lokale read-only Hermes-antwoord; verzin zelf niets.","parameters":{"type":"object","properties":{"vraag":{"type":"string","maxLength":2400}},"required":["vraag"],"additionalProperties":false}}},"wait_for_speech_before_tool_call":true}]);
+    cfg["tools"]=json!(["natural_conversation_ending",{"type":"custom_websocket","tool_schema":{"type":"function","function":{"name":"hermes_raadpleeg","description":"Verplicht voor iedere inhoudelijke gebruikersvraag. Geeft het bevestigde lokale read-only Hermes-antwoord; verzin zelf niets.","parameters":{"type":"object","properties":{"vraag":{"type":"string","maxLength":2400}},"required":["vraag"],"additionalProperties":false},"strict":true}},"execution_mode":"sync","tool_call_output_timeout_ms":55000,"require_speech_before_tool_call":false,"can_run_during_user_speech":false,"uninterruptible":true}]);
     cfg["welcome_message"]=json!("Ja?");cfg["generate_welcome_message"]=json!(false);
 }
 
@@ -783,11 +783,21 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
         let mut event=v.clone();if let Some(o)=event.as_object_mut(){o.remove("account");o.remove("remote_id");}
         to_remote(&event,done);
         if done&&incoming.is_some(){
+            // Safe local metadata only: no raw error contents, parameter names,
+            // values, prompt or provider conversation identifier. The existing
+            // web error enum stays unchanged, so no frontend deployment needed.
+            let diagnostic=match event["cause"].as_str(){
+                Some("provider_config_tools")=>Some("Phonic weigerde de toolconfiguratie."),
+                Some("provider_config_voice")=>Some("Phonic weigerde de stemconfiguratie."),
+                Some("provider_config_model")=>Some("Phonic weigerde de modelconfiguratie."),
+                Some("provider_config")=>Some("Phonic weigerde een configuratieparameter."),_=>None,
+            };
+            if let Some(detail)=diagnostic{if let Some(owner)=WORK_LIVE.lock().ok().and_then(|s|s.as_ref().map(|s|s.account.clone())){crate::office::log_event(&owner,"sam","phonic_live_config_rejected","Phonic-configuratie geweigerd",detail,false);}}
             // AppKit sends ended before its final state:error/idle. Finish the
             // exact work-owned slot now; later tagged terminal state is stale.
             // No work-live memory/rules are persisted, and release ACTIVE last.
             clear_work_live();if let Ok(mut session)=MEMORY_SESSION.lock(){*session=None;}
-            if let Ok(mut state)=STATE.lock(){*state=Some(json!({"type":"state","state":if event["state"]=="error"||matches!(event["cause"].as_str(),Some("transport"|"provider_rejected"|"provider_timeout"|"audio_overflow"|"local_error"|"budget_limit"|"local_busy")){"error"}else{"idle"},"active":false,"remote":true}));}
+            if let Ok(mut state)=STATE.lock(){*state=Some(json!({"type":"state","state":if event["state"]=="error"||matches!(event["cause"].as_str(),Some("transport"|"provider_rejected"|"provider_config_tools"|"provider_config_voice"|"provider_config_model"|"provider_config"|"provider_timeout"|"audio_overflow"|"local_error"|"budget_limit"|"local_busy")){"error"}else{"idle"},"active":false,"remote":true}));}
             ACTIVE.store(false,Ordering::Release);return;
         }
         if done{clear_work_live();}
@@ -1129,6 +1139,35 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
     #[test] fn screen_resume_welcome_is_literal(){let mut c=configuration(&sample(false));apply_screen_welcome(&mut c,"Ik heb het bekeken. Het fictieve artikel gaat over bomen.");assert_eq!(c["welcome_message"],"Ik heb het bekeken. Het fictieve artikel gaat over bomen.");assert_eq!(c["generate_welcome_message"],false);assert_eq!(c["min_words_to_interrupt"],2);assert_eq!(c["no_input_end_conversation_sec"],30);}
     #[test] fn interruption_threshold_is_two(){let cfg=configuration(&sample(false));assert_eq!(cfg["min_words_to_interrupt"],2);assert_eq!(cfg["background_noise_level"],0.0);}
     fn sample(delen:bool)->Start{Start{account:"test@example.invalid".into(),voice:"sabrina".into(),karakter:"Vriendelijk".into(),wake:false,wake_id:None,delen,memory:false,limit_minutes:400,reset_day:1,tijd:"2026-12-28 22:00".into(),melding_vraag:false,ochtend_vraag:false,ochtend_met_meldingen:false}}
+
+    #[test]fn phonic_live_provider_config_schema(){
+        // Static synthetic serialization of the complete outgoing config;
+        // official AsyncAPI sts_config / InlineWebSocketTool / OpenAITool /
+        // OpenAIFunction required fields (not a provider connection).
+        let mut a=sample(false);a.voice="fixture-sam".into();let baseline=configuration(&a);
+        let mut cfg=baseline.clone();work_live_config(&mut cfg,&a);
+        // Objective-C appends this existing bounded call-duration setting.
+        cfg["max_conversation_duration_sec"]=json!(300);
+        let serialized=serde_json::to_vec(&cfg).unwrap();let cfg:Value=serde_json::from_slice(&serialized).unwrap();
+        let obj=cfg.as_object().unwrap();let base=baseline.as_object().unwrap();
+        assert_eq!(obj.len(),base.len()+1);
+        for (k,v) in base{if !matches!(k.as_str(),"system_prompt"|"tools"|"welcome_message"|"generate_welcome_message"){assert_eq!(&cfg[k],v,"unchanged provider field {k}");}}
+        assert_eq!(cfg["type"],"config");assert_eq!(cfg["model"],"phonic-1.1");assert_eq!(cfg["voice_id"],"fixture-sam");
+        assert_eq!(cfg["default_language"],"nl");assert_eq!(cfg["input_format"],"pcm_16000");assert_eq!(cfg["output_format"],"pcm_24000");
+        assert_eq!(cfg["welcome_message"],"Ja?");assert_eq!(cfg["generate_welcome_message"],false);assert_eq!(cfg["max_conversation_duration_sec"],300);
+        assert!(cfg["system_prompt"].as_str().is_some_and(|s|!s.is_empty()));
+        let tools=cfg["tools"].as_array().unwrap();assert_eq!(tools.len(),2);assert_eq!(tools[0],"natural_conversation_ending");
+        let t=&tools[1];assert_eq!(t["type"],"custom_websocket");assert_eq!(t["tool_schema"]["type"],"function");
+        let f=&t["tool_schema"]["function"];assert_eq!(f.as_object().unwrap().len(),4);
+        assert_eq!(f["name"],"hermes_raadpleeg");assert!(f["description"].as_str().is_some_and(|s|!s.is_empty()));assert_eq!(f["strict"],true);
+        let params=&f["parameters"];assert_eq!(params["type"],"object");assert_eq!(params["properties"]["vraag"]["type"],"string");assert_eq!(params["required"],json!(["vraag"]));assert_eq!(params["additionalProperties"],false);
+        assert_eq!(t["execution_mode"],"sync");assert_eq!(t["tool_call_output_timeout_ms"],55000);assert_eq!(t["require_speech_before_tool_call"],false);assert_eq!(t["can_run_during_user_speech"],false);assert_eq!(t["uninterruptible"],true);
+        assert!(t.get("wait_for_speech_before_tool_call").is_none());
+        // Exact same structural field set as the existing Mac read-only tool.
+        let local=configuration(&sample(true));let known=&local["tools"][1];
+        assert_eq!(t.as_object().unwrap().keys().collect::<Vec<_>>(),known.as_object().unwrap().keys().collect::<Vec<_>>());
+        assert_eq!(f.as_object().unwrap().keys().collect::<Vec<_>>(),known["tool_schema"]["function"].as_object().unwrap().keys().collect::<Vec<_>>());
+    }
     #[test] fn privacy_default(){let c=configuration(&sample(false));assert_eq!(c["model"],"phonic-1.1");assert_eq!(c["default_language"],"nl");assert!(c["background_noise"].is_null());assert_eq!(c["background_noise_level"],0.0);assert!(!c.to_string().contains("focus_overzicht"));assert!(!c.to_string().contains("test@example.invalid"));}
     #[test] fn wake_grant_is_account_bound_and_short_lived(){
         let p=(4,"fixture@example.invalid".into(),std::time::Instant::now());

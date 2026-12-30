@@ -69,7 +69,7 @@ fn terminal_packet(v:&Value)->Value{
     // Native stop emits ended before state:error. Keep only a fixed safe
     // failure code; the raw provider/local message is never transmitted.
     let cause=match v["cause"].as_str(){
-        Some("provider_rejected")=>Some("provider_rejected"),Some("provider_timeout")=>Some("provider_timeout"),
+        Some("provider_rejected"|"provider_config_tools"|"provider_config_voice"|"provider_config_model"|"provider_config")=>Some("provider_rejected"),Some("provider_timeout")=>Some("provider_timeout"),
         Some("transport")=>Some("transport"),Some("audio_overflow")=>Some("audio_overflow"),
         Some("budget_limit")=>Some("budget_limit"),Some("local_busy")=>Some("local_busy"),
         Some("local_error"|"offer_audio_route")=>Some("local_error"),
