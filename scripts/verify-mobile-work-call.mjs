@@ -16,7 +16,7 @@ try{
  const bundle=await build({stdin:{contents:entry,resolveDir:process.cwd(),loader:'tsx'},bundle:true,format:'iife',jsx:'automatic',write:false,logLevel:'silent'});
  const assets=new Map([['/atelier-lijnen.svg',readFileSync('public/atelier-lijnen.svg')],['/atelier-lijnen-rust.svg',readFileSync('public/atelier-lijnen-rust.svg')],['/phonic-mobile-pcm.js',readFileSync('public/phonic-mobile-pcm.js')]]);
  const html=`<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width, initial-scale=1'><div id=root></div><pre id=result>running</pre><script>
- window.micCalls=0;window.micDeny=true;window.streams=[];window.syntheticContexts=[];
+ window.micCalls=0;window.micDeny=true;Object.defineProperty(navigator,'audioSession',{value:{type:'auto'}});window.streams=[];window.syntheticContexts=[];
  Object.defineProperty(navigator,'mediaDevices',{value:{getUserMedia:async()=>{
   window.micCalls++;
   if(window.micDeny)throw Error('fixture denied');
@@ -27,7 +27,7 @@ try{
   return d.stream;
  }}});
  </script><script src=/fixture.js></script><script>
- const wait=async(f)=>{for(let i=0;i<320;i++){if(f())return;await new Promise(r=>setTimeout(r,25))}throw Error('timeout '+f)};
+ const wait=async(f)=>{for(let i=0;i<600;i++){if(f())return;await new Promise(r=>setTimeout(r,25))}throw Error('timeout '+f)};
  const fab=()=>document.querySelector('.mobiele-sam-knop'),dialog=()=>document.querySelector('.mobiele-sam-gesprek'),hang=()=>dialog().querySelector('[aria-label="Ophangen"]'),retry=()=>[...dialog().querySelectorAll('button')].find(b=>b.textContent.includes('Opnieuw verbinden'));
  const allStopped=()=>window.streams.every(s=>s.getTracks().every(t=>t.readyState==='ended'));
  (async()=>{
@@ -35,9 +35,9 @@ try{
   window.fixtureDenied=true;fab().click();await wait(()=>retry());if(window.micCalls||window.calls.length!==1||window.calls[0].credentials!=='same-origin')throw Error('auth gate bypassed');
   window.fixtureDenied=false;retry().click();await wait(()=>dialog().textContent.includes('Microfoon niet beschikbaar'));if(window.micCalls!==1||window.calls.length!==2)throw Error('mic denial failed');
   window.micDeny=false;window.fixtureDelay=2000;retry().click();await wait(()=>window.calls.some(c=>c.op.capability==='hermes-audio'));
-  const request=window.calls.find(c=>c.op.capability==='hermes-audio');if(!request.op.spraak||request.method!=='POST'||request.credentials!=='same-origin'||atob(request.op.audio.base64).slice(0,4)!=='RIFF'||!allStopped())throw Error('invalid authenticated voice turn');
-  hang().click();await wait(()=>!dialog().open&&window.aborts>0&&allStopped());await new Promise(r=>setTimeout(r,350));if(dialog().open||window.calls.filter(c=>c.op.capability==='hermes-audio').length!==1)throw Error('late response reopened call');
-  window.fixtureDelay=180;fab().click();await wait(()=>window.calls.filter(c=>c.op.capability==='hermes-audio').length===2);await wait(()=>dialog().textContent.includes('Sam spreekt'));await wait(()=>window.micCalls>=4);window.dispatchEvent(new Event('pagehide'));await wait(()=>!dialog().open&&allStopped());
+  const speaker=dialog().querySelector('[aria-label="Luidsprekerstand aan (voorkeur)"]'),mute=dialog().querySelector('[aria-label="Microfoon dempen"]');if(!speaker||!mute||speaker.parentElement.firstElementChild!==speaker||speaker.parentElement.lastElementChild!==mute)throw Error('wrong control placement');speaker.click();await wait(()=>speaker.getAttribute('aria-pressed')==='true');const request=window.calls.find(c=>c.op.capability==='hermes-audio');if(!request.op.spraak||request.method!=='POST'||request.credentials!=='same-origin'||atob(request.op.audio.base64).slice(0,4)!=='RIFF'||!allStopped())throw Error('invalid authenticated voice turn');
+  hang().click();await wait(()=>!dialog().open&&window.aborts>0&&allStopped()&&navigator.audioSession.type==='auto');await new Promise(r=>setTimeout(r,350));if(dialog().open||window.calls.filter(c=>c.op.capability==='hermes-audio').length!==1)throw Error('late response reopened call');
+  window.fixtureDelay=180;fab().click();await wait(()=>window.calls.filter(c=>c.op.capability==='hermes-audio').length===2);await wait(()=>dialog().textContent.includes('Sam spreekt'));if(navigator.audioSession.type!=='play-and-record')throw Error('default receiver mode');await wait(()=>window.micCalls>=4);window.dispatchEvent(new Event('pagehide'));await wait(()=>!dialog().open&&allStopped());
   document.getElementById('result').textContent='PASS';
  })().catch(e=>document.getElementById('result').textContent='FAIL '+e);
  </script>`;
@@ -46,6 +46,6 @@ try{
  chrome=spawn(process.env.CHROME_BIN||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless=new','--window-size=390,844','--mute-audio','--no-first-run','--disable-background-networking','--no-default-browser-check','--autoplay-policy=no-user-gesture-required','--user-data-dir='+join(dir,'profile'),'--remote-debugging-port=0','http://127.0.0.1:'+server.address().port],{stdio:'ignore'});
  const f=join(dir,'profile','DevToolsActivePort');for(let i=0;i<150&&!existsSync(f);i++)await new Promise(r=>setTimeout(r,80));
  const port=readFileSync(f,'utf8').trim().split('\n')[0];const pages=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();socket=new WebSocket(pages.find(p=>p.type==='page').webSocketDebuggerUrl);await new Promise((ok,fail)=>{socket.onopen=ok;socket.onerror=fail});let id=0;const calls=new Map();socket.onmessage=e=>{const m=JSON.parse(e.data),c=calls.get(m.id);if(c){calls.delete(m.id);m.error?c.reject(m.error):c.resolve(m.result)}};
- const cdp=(method,params)=>new Promise((resolve,reject)=>{const n=++id;calls.set(n,{resolve,reject});socket.send(JSON.stringify({id:n,method,params}))});let result='running';for(let i=0;i<250&&result==='running';i++){await new Promise(r=>setTimeout(r,100));const r=await cdp('Runtime.evaluate',{expression:'document.getElementById("result")?.textContent??"running"',returnByValue:true});result=r.result.value;}
+ const cdp=(method,params)=>new Promise((resolve,reject)=>{const n=++id;calls.set(n,{resolve,reject});socket.send(JSON.stringify({id:n,method,params}))});let result='running';for(let i=0;i<450&&result==='running';i++){await new Promise(r=>setTimeout(r,100));const r=await cdp('Runtime.evaluate',{expression:'document.getElementById("result")?.textContent??"running"',returnByValue:true});result=r.result.value;}
  assert.equal(result,'PASS');console.log('Existing mobile call modal: no background call; owner auth gate and mic denial; explicit canonical PCM via same-origin; hangup cancels late reply, playback+follow-up and pagehide stop tracks.');
 }finally{socket?.close();chrome?.kill();server?.close();await new Promise(r=>setTimeout(r,500));try{rmSync(dir,{recursive:true,force:true,maxRetries:3,retryDelay:200});}catch{}}

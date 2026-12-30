@@ -1,19 +1,19 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {createPortal} from "react-dom";
-import {Phone,PhoneOff,Mic,MicOff,ChevronDown} from "lucide-react";
+import {Phone,PhoneOff,Mic,MicOff,ChevronDown,Volume2,VolumeX} from "lucide-react";
 import {startMobieleSam,type SamGesprek,type SamKoppeling,type MobieleSamFase} from "@/lib/mobiele-sam";
-import {startSamWebGesprek} from "@/lib/work-web-sam-session";
+import {startSamWebGesprek,ondersteuntSamLuidspreker,type SamWebGesprek} from "@/lib/work-web-sam-session";
 import {maakLijnbeweging,type LijnStatus} from "@/lib/briefing-lijnen";
 
 const TEXT:Record<MobieleSamFase,string>={unlinked:"Verbinding niet beschikbaar",connecting:"Verbinding maken…",listening:"Sam luistert",thinking:"Sam denkt",speaking:"Sam spreekt",ended:"Gesprek beëindigd",error:"Verbinding niet beschikbaar"};
 export function MobieleSam({cards=false,owner=""}:{cards?:boolean;owner?:string}){
   const privateDashboard=typeof document!=="undefined"&&document.documentElement.dataset.focusPrivate==="true";
   const [mobile,setMobile]=useState(false),[closing,setClosing]=useState(false),[open,setOpen]=useState(false);
-  const [fase,setFase]=useState<MobieleSamFase>("unlinked"),[muted,setMuted]=useState(false);
+  const [fase,setFase]=useState<MobieleSamFase>("unlinked"),[muted,setMuted]=useState(false),[speaker,setSpeaker]=useState(false),[speakerHint,setSpeakerHint]=useState("");
   const [seconds,setSeconds]=useState(0),[detail,setDetail]=useState("");
   const fab=useRef<HTMLButtonElement>(null),dialog=useRef<HTMLDialogElement>(null),closeTimer=useRef<number|undefined>(undefined);
-  const gesprek=useRef<SamGesprek|null>(null),controller=useRef<AbortController|null>(null),startTime=useRef<number|null>(null);
+  const gesprek=useRef<SamGesprek|SamWebGesprek|null>(null),controller=useRef<AbortController|null>(null),startTime=useRef<number|null>(null);
   const svg=useRef<SVGSVGElement>(null),meter=useRef({gemiddeld:-160,piek:-160}),animation=useRef<Awaited<ReturnType<typeof maakLijnbeweging>>|null>(null);
   const faseRef=useRef(fase);faseRef.current=fase;
   const stop=()=>{controller.current?.abort();controller.current=null;gesprek.current?.stop();gesprek.current=null;startTime.current=null;meter.current={gemiddeld:-160,piek:-160};};
@@ -26,7 +26,7 @@ export function MobieleSam({cards=false,owner=""}:{cards?:boolean;owner?:string}
     return()=>{m.removeEventListener("change",update);window.removeEventListener("pagehide",hide);document.removeEventListener("visibilitychange",hidden);clearTimeout(closeTimer.current);stop()};
   },[]);
   const begin=(k?:SamKoppeling)=>{
-    stop();setFase("connecting");setMuted(false);setSeconds(0);setDetail("");
+    stop();setFase("connecting");setMuted(false);setSpeaker(false);setSpeakerHint("");setSeconds(0);setDetail("");
     const c=new AbortController();controller.current=c;
     const onFase=(state:MobieleSamFase,message?:string)=>{
       if(c.signal.aborted)return;setFase(state);setDetail(message??"");
@@ -91,11 +91,12 @@ export function MobieleSam({cards=false,owner=""}:{cards?:boolean;owner?:string}
         </div>
         <footer className="mobiele-sam-gesprek-bediening">
           <div className="mobiele-sam-actions mobiele-sam-actions-direct">
-            <button type="button" className="mobiele-sam-action glas-als-menubalk focus-ring" aria-label={muted?"Microfoon inschakelen":"Microfoon dempen"} aria-pressed={muted} disabled={!active||fase==="connecting"} onClick={()=>{const m=!muted;setMuted(m);gesprek.current?.mute(m)}}>{muted?<MicOff size={23} strokeWidth={1.65}/>:<Mic size={24} strokeWidth={1.65}/>}</button>
+            <button type="button" className="mobiele-sam-action glas-als-menubalk focus-ring" aria-label={speaker?"Luidsprekerstand uit (voorkeur)":"Luidsprekerstand aan (voorkeur)"} aria-pressed={speaker} disabled={!active||privateDashboard} onClick={()=>{const g=gesprek.current;if(!ondersteuntSamLuidspreker()||!g||!("speaker" in g)){setSpeakerHint("Deze browser laat de geluidsuitvoer over aan iOS. Gebruik het bedieningspaneel.");return;}const next=!speaker;if(g.speaker(next)){setSpeaker(next);setSpeakerHint("Geluidsstand aangevraagd; iOS kiest de fysieke uitvoer.");}else setSpeakerHint("De browser kon de geluidsstand niet wijzigen.");}}>{speaker?<Volume2 size={24} strokeWidth={1.65}/>:<VolumeX size={23} strokeWidth={1.65}/>}</button>
             <button type="button" className={"mobiele-sam-action focus-ring "+(active?"mobiele-sam-ophangen":"glas-als-menubalk mobiele-sam-sluiten")} aria-label={active?"Ophangen":"Sluiten"} onClick={dismiss}>{active?<PhoneOff size={29} strokeWidth={1.75}/>:<ChevronDown size={29} strokeWidth={1.75}/>}</button>
-            <span aria-hidden="true"/>
+            <button type="button" className="mobiele-sam-action glas-als-menubalk focus-ring" aria-label={muted?"Microfoon inschakelen":"Microfoon dempen"} aria-pressed={muted} disabled={!active||fase==="connecting"} onClick={()=>{const m=!muted;setMuted(m);gesprek.current?.mute(m)}}>{muted?<MicOff size={23} strokeWidth={1.65}/>:<Mic size={24} strokeWidth={1.65}/>}</button>
           </div>
-          <div className="mobiele-sam-action-labels"><span>Microfoon</span><span>{active?"Ophangen":"Sluiten"}</span><span/></div>
+          {speakerHint&&<p className="mobiele-sam-uitleg" role="status">{speakerHint}</p>}
+          <div className="mobiele-sam-action-labels"><span>Luidspreker</span><span>{active?"Ophangen":"Sluiten"}</span><span>Microfoon</span></div>
         </footer>
       </div>
     </dialog>
