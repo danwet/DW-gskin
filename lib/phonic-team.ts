@@ -2,10 +2,10 @@
 // account-owned projection, not messages, instructions or full audit rows.
 type InboxStatus='beschikbaar'|'niet_beschikbaar'|'onbevestigd';
 type TeamOptions={delen:boolean;hermesAan:boolean;inbox:InboxStatus;fetcher?:typeof fetch;nu?:Date};
-const roles={mail:'Mail',betalingen:'Betalingen',route:'Route en verkeer',nieuws:'Nieuws',onderzoek:'Onderzoek',ontwerp:'Ontwerp',schrijven:'Schrijver'} as const;
+const roles={mail:'Mail',betalingen:'Betalingen',route:'Route en verkeer',nieuws:'Nieuws',onderzoek:'Onderzoek',ontwerp:'Ontwerp',schrijven:'Schrijver',kwaliteit:'Kwaliteitscontrole'} as const;
 const reviews:Record<string,string>={goedgekeurd:'goedgekeurd',gecorrigeerd:'gecorrigeerd en hercontroleerd',te_herzien:'afwijking geconstateerd',blijvende_afwijking:'afwijking niet opgelost',niet_gecontroleerd:'controle niet afgerond',bron_niet_beschikbaar:'bron niet beschikbaar',specialist_niet_afgerond:'specialist niet afgerond'};
 const feedbacks:Record<string,string>={instructie:'werkinstructie',bron:'bronfeiten',privacy:'privacy',urgentie:'urgentie',onduidelijk:'onduidelijk'};
-const taken=new Set(['Actiebericht beoordelen','Betaaltermijn beoordelen','Reistijd controleren','Files raadplegen','Nieuws raadplegen','Openbare bronnen onderzoeken','Memo-opmaak ontwerpen','Memo-tekst schrijven','Opdracht verwerken']);
+const taken=new Set(['Actiebericht beoordelen','Betaaltermijn beoordelen','Reistijd controleren','Files raadplegen','Nieuws raadplegen','Openbare bronnen onderzoeken','Memo-opmaak ontwerpen','Memo-tekst schrijven','Opdrachtkwaliteit controleren','Opdracht verwerken']);
 const melding:Record<string,string>={uitgesproken:'uitgesproken',niet_uitgesproken:'niet uitgesproken',klaargelegd:'klaargelegd'};
 const record=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const known=(v:unknown,dict:Record<string,string>)=>typeof v==='string'&&Object.hasOwn(dict,v)?dict[v]:null;
@@ -20,6 +20,7 @@ const stamp=(v:unknown,nu:Date):string|null=>{
 };
 const pendingInfo=(v:unknown,nu:Date)=>{const p=record(v);return typeof p.count==='number'&&Number.isSafeInteger(p.count)&&p.count>0&&p.count<=16?{aantal:p.count,sinds:stamp(p.since,nu),context_verlopen:p.context_expired===true}:null;};
 const lastAssignment=(v:unknown,nu:Date)=>{const p=record(v),status=known(p.status,{geslaagd:'geslaagd',mislukt:'mislukt',geannuleerd:'geannuleerd'}),kind=known(p.kind,{opdracht:'opdracht',bronronde:'bronronde',memo:'memo'}),tijd=stamp(p.tijd,nu);return status&&kind&&tijd?{status,kind,tijd}:null;};
+const registeredInfo=(v:unknown,nu:Date)=>{const p=record(v),status=known(p.status,{accepted:'bezig',running:'bezig',awaiting_confirmation:'wacht op bevestiging',awaiting_daan:'wacht op Daan',dispatched:'provider bevestiging afwachten',confirmed:'geslaagd',cancelled:'geannuleerd',failed:'mislukt',unknown:'uitkomst onzeker'}),tijd=stamp(p.tijd,nu),reference=typeof p.reference==='string'&&/^\d{4}-\d{4,}(?:\.\d{2})?$/.test(p.reference)?p.reference:null;return status&&tijd&&reference?{status,tijd,referentie:reference}:null;};
 function safeName(v:unknown,role:string){
   return typeof v==='string'&&v.length>0&&v.length<=40&&/^[\p{L}\p{M}\p{N} '\u2019-]+$/u.test(v)&&!/\b(?:password|wachtwoord|api.?key|bearer|sk-|ph_)/i.test(v)?v:role;
 }
@@ -32,11 +33,12 @@ export function leesTeamStatus(raw:unknown,opt:TeamOptions){
   if(!peil||typeof d.moment_epoch!=='number'||Math.abs(nu.getTime()-d.moment_epoch*1000)>120_000)return unavailable('De lokale teamstatus is niet actueel.');
   const pendingBeschikbaar=d.pending_beschikbaar===true;
   const samPending=pendingBeschikbaar?pendingInfo(d.sam_wacht_op_daan,nu):null;
+  const registerBeschikbaar=d.register_beschikbaar===true,samRegister=registerBeschikbaar?registeredInfo(d.sam_register_opdracht,nu):null;
   const items=Object.entries(roles).map(([role,label])=>{
     const candidates=(d.items as unknown[]).map(record).filter(x=>x.rol===role);
     const p=candidates.length===1?candidates[0]:{};
-    const wacht=pendingBeschikbaar?pendingInfo(p.wacht_op_daan,nu):null;
-    if(p.ingericht!==true)return {rol:label,naam:label,status:wacht?'wacht op Daan':p.ingericht===false?'niet ingericht':'onbevestigd',...(wacht?{wacht_op_daan:wacht}:{})};
+    const wacht=pendingBeschikbaar?pendingInfo(p.wacht_op_daan,nu):null,register=registerBeschikbaar?registeredInfo(p.register_opdracht,nu):null;
+    if(p.ingericht!==true)return {rol:label,naam:label,status:register?.status==='wacht op Daan'?'wacht op Daan':wacht?'wacht op Daan':p.ingericht===false?'niet ingericht':'onbevestigd',...(wacht?{wacht_op_daan:wacht}:{}),...(register?{laatste_opdracht:register}:{})};
     const actief=p.werkt===true,mon=record(p.monitor),meta=record(p.laatste_metadata),rev=record(p.sam_controle);
     const geplande=role==='nieuws'||role==='route',sourceAt=stamp(mon.bronstand_op,nu);
     const bronstatus=geplande
@@ -44,15 +46,16 @@ export function leesTeamStatus(raw:unknown,opt:TeamOptions){
       :role==='onderzoek'?meta.bronstatus==='niet_beschikbaar'?'laatste onderzoekbron niet beschikbaar':meta.bronstatus==='beschikbaar'?'bij laatste onderzoek bron opgehaald':'nog geen onderzoekbron geraadpleegd'
       :role==='ontwerp'?'geen internetbronronde, alleen gevraagde memo-opmaak'
       :role==='schrijven'?'geen internetbronronde, alleen gevraagde schrijfopdracht'
+      :role==='kwaliteit'?'geen internetbronronde, alleen inhoudelijke samenwerking beoordelen'
       :opt.inbox==='beschikbaar'?'bestaande inbox beschikbaar':opt.inbox==='niet_beschikbaar'?'bestaande inbox niet beschikbaar':'inboxstatus niet bevestigd';
     const controle=geplande
       ?!opt.hermesAan?'automatische bewaking uit':typeof mon.controle_verschuldigd!=='boolean'?'schema niet bevestigd':mon.controle_verschuldigd?'volgens schema controle verschuldigd':'volgens schema nog niet verschuldigd'
-      :role==='onderzoek'||role==='ontwerp'||role==='schrijven'?'uitsluitend op verzoek, geen vaste bronronde':'gebeurtenisgestuurd, geen vaste bronronde';
+      :role==='onderzoek'||role==='ontwerp'||role==='schrijven'||role==='kwaliteit'?'uitsluitend op verzoek, geen vaste bronronde':'gebeurtenisgestuurd, geen vaste bronronde';
     const interval=typeof mon.interval_minuten==='number'&&[5,10,15,30].includes(mon.interval_minuten)?mon.interval_minuten:undefined;
     const opdracht=pendingBeschikbaar?lastAssignment(p.laatste_opdracht,nu):null,historisch=p.historische_sam_controle===true,review=known(rev.status,reviews);
     return {
-      rol:label,naam:safeName(p.naam,label),status:actief?'actief':wacht?'wacht op Daan':p.werkt===false?(pendingBeschikbaar?'in rust':'in rust; wachtstatus niet bevestigd'):'onbevestigd',
-      laatste_opdracht:wacht?{status:'wacht op Daan',...wacht}:actief?{status:'bezig'}:opdracht,
+      rol:label,naam:safeName(p.naam,label),status:register?.status==='wacht op Daan'?'wacht op Daan':register?.status==='uitkomst onzeker'?'uitkomst onzeker':actief?'actief':wacht?'wacht op Daan':p.werkt===false?(pendingBeschikbaar?'in rust':'in rust; wachtstatus niet bevestigd'):'onbevestigd',
+      laatste_opdracht:register??(wacht?{status:'wacht op Daan',...wacht}:actief?{status:'bezig'}:d.register_beschikbaar===false?{status:'opdrachtenregister niet bevestigd'}:opdracht),
       ...(actief&&typeof p.taak==='string'&&taken.has(p.taak)?{taak:p.taak}:{}),
       controle,...(geplande&&interval!==undefined?{interval_minuten:interval}:{}),bronstatus,
       ...(geplande?{laatste_poging:stamp(mon.laatste_poging,nu),bronstand_op:sourceAt,laatste_geslaagde_ronde:stamp(mon.laatste_geslaagde_ronde,nu),managercontrole_open:typeof mon.managercontrole_open==='boolean'?mon.managercontrole_open:null,beoordeling_afgerond:typeof mon.beoordeling_afgerond==='boolean'?mon.beoordeling_afgerond:null}:{}),
@@ -66,7 +69,7 @@ export function leesTeamStatus(raw:unknown,opt:TeamOptions){
     };
   });
   return {beschikbaar:true,bron:'Lokaal agentkantoor',peilmoment:peil,automatische_bewaking:opt.hermesAan,
-    sam: d.sam_werkt===true?'lokale opdracht actief':samPending?'wacht op Daan':pendingBeschikbaar?'geen andere lokale opdracht gemeld':'wachtstatus van Sam niet bevestigd',sam_laatste_opdracht:samPending?{status:'wacht op Daan',...samPending}:d.sam_werkt===true?{status:'bezig'}:pendingBeschikbaar?lastAssignment(d.sam_laatste_opdracht,nu):null,pending_beschikbaar:pendingBeschikbaar,...(d.sam_werkt===true&&typeof d.sam_taak==='string'&&taken.has(d.sam_taak)?{sam_taak:d.sam_taak}:{}),historie:d.historie_beschikbaar!==true?'logboek niet beschikbaar':d.historie_volledig===true?'bevestigde lokale logmomenten':'begrensde historie, ontbrekende momenten niet bevestigd',items};
+    sam: samRegister?.status==='wacht op Daan'?'wacht op Daan':samRegister?.status==='uitkomst onzeker'?'uitkomst onzeker':d.sam_werkt===true?'lokale opdracht actief':samPending?'wacht op Daan':pendingBeschikbaar?'geen andere lokale opdracht gemeld':'wachtstatus van Sam niet bevestigd',sam_laatste_opdracht:samRegister??(samPending?{status:'wacht op Daan',...samPending}:d.sam_werkt===true?{status:'bezig'}:d.register_beschikbaar===false?{status:'opdrachtenregister niet bevestigd'}:pendingBeschikbaar?lastAssignment(d.sam_laatste_opdracht,nu):null),register_beschikbaar:registerBeschikbaar,pending_beschikbaar:pendingBeschikbaar,...(d.sam_werkt===true&&typeof d.sam_taak==='string'&&taken.has(d.sam_taak)?{sam_taak:d.sam_taak}:{}),historie:d.historie_beschikbaar!==true?'logboek niet beschikbaar':d.historie_volledig===true?'bevestigde lokale logmomenten':'begrensde historie, ontbrekende momenten niet bevestigd',items};
 }
 export async function phonicTeam(account:string,parameters:unknown,opt:TeamOptions){
   const p=record(parameters);

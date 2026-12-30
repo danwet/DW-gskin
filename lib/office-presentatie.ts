@@ -1,4 +1,5 @@
 import type {OfficePerson} from "../components/HermesOffice";
+import {geldigeOpdrachtReferentie,opdrachtStatus,opdrachtSoort} from "./opdrachten-register";
 export const officeTijd=(n:number|undefined)=>typeof n==="number"&&Number.isFinite(n)&&n>0?new Date(n*1000).toLocaleString("nl-NL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Amsterdam"}):null;
 export function officeBron(p:OfficePerson){
  const m=p.monitor;if(!m)return [];
@@ -11,7 +12,17 @@ export function officeBron(p:OfficePerson){
  if(!attempt&&!source)lines.push("Wacht op eerste bronronde");
  return lines;
 }
-export function officeOpdracht(p:OfficePerson,pendingAvailable:boolean|undefined){
+export function officeOpdracht(p:OfficePerson,pendingAvailable:boolean|undefined,registerAvailable:boolean|undefined){
+ // Central owner-bound register is authoritative. Never turn unavailable
+ // metadata into "no assignment"; legacy source/terminal records are fallback
+ // only after a genuine successful register read finds no assignment.
+ if(registerAvailable!==true)return {label:"Niet bevestigd",detail:"Opdrachtenregister niet beschikbaar"};
+ const actual=p.registered_assignment;
+ if(actual!==null&&actual!==undefined){
+  if(!geldigeOpdrachtReferentie(actual.reference)||!Object.hasOwn(opdrachtStatus,actual.status)||!Object.hasOwn(opdrachtSoort,actual.kind)||!officeTijd(actual.tijd))return {label:"Niet bevestigd",detail:"Opdrachtstatus niet beschikbaar"};
+  return {label:opdrachtStatus[actual.status],detail:[actual.reference,officeTijd(actual.tijd)].filter(Boolean).join(" · ")};
+ }
+
  if(pendingAvailable===true&&typeof p.pending?.count==="number"&&p.pending.count>0)return {label:"Wacht op Daan",detail:[officeTijd(p.pending.since),p.pending.context_expired?"Context verlopen":null].filter(Boolean).join(" · ")};
  if(p.working)return {label:"Bezig",detail:pendingAvailable===true?"":"Wachtstatus niet bevestigd"};
  const terminal=p.last_assignment;

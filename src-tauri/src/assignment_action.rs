@@ -1,6 +1,6 @@
 //! Typed provider mutations use the existing registry; this never dispatches anything.
 use crate::assignment_register as registry;
-pub(crate) struct Trace{owner:String,root:String,action:String,combined:bool,awaiting_feedback:bool,dispatched:bool,done:bool,retryable:bool,designer_id:Option<String>,style_verified:bool}
+pub(crate) struct Trace{owner:String,root:String,action:String,combined:bool,awaiting_feedback:bool,dispatched:bool,done:bool,retryable:bool,designer_id:Option<String>,quality_id:Option<String>,style_verified:bool}
 fn start(owner:&str,id:&str,retry:bool)->bool{
  match registry::state(owner,id).as_deref(){Some("running")=>true,Some("unknown") if retry=>registry::transition(owner,id,"running","prewrite_retry"),_=>registry::transition(owner,id,"running","work_started")}
 }
@@ -10,18 +10,37 @@ impl Trace{
   let combined=registry::kind_of(owner,&root).as_deref()==Some("research");
   if !start(owner,&root,retry){return None}
   let action=if combined{let id=registry::package_once(owner,&root,"sam","save","Gecontroleerde memo opslaan")?;if !start(owner,&id,retry){return None}id}else{root.clone()};
-  Some(Self{owner:owner.into(),root,action,combined,awaiting_feedback,dispatched:false,done:false,retryable:kind=="memo",designer_id:None,style_verified:false})
+  Some(Self{owner:owner.into(),root,action,combined,awaiting_feedback,dispatched:false,done:false,retryable:kind=="memo",designer_id:None,quality_id:None,style_verified:false})
+ }
+ pub(crate) fn instruction(&self)->Option<String>{registry::instruction_of(&self.owner,&self.root)}
+ pub(crate) fn needs_quality(&self,substantive:bool)->bool{self.combined||substantive}
+ pub(crate) fn plan_quality(&mut self,writer:bool)->bool{
+  let Some(quality)=registry::package_once(&self.owner,&self.root,"kwaliteit","quality","Controleer opdracht, bronnen, tekst, ontwerp en werkelijke providerbevestiging")else{return false};
+  self.quality_id=Some(quality);
+  let Some(designer)=registry::package_once(&self.owner,&self.root,"ontwerp","design","Ontwerp de bevestigde memo-inhoud")else{return false};self.designer_id=Some(designer);
+  if writer&&registry::package_once(&self.owner,&self.root,"schrijven","write","Schrijf de gecontroleerde inhoud helder zonder feiten te wijzigen").is_none(){return false}
+  if registry::requires_gate(&self.owner,&self.root,"plan")&&!registry::review_gate(&self.owner,&self.root,"plan","scope_agreed"){return false}
+  if !writer&&registry::requires_gate(&self.owner,&self.root,"midpoint"){return registry::review_gate(&self.owner,&self.root,"midpoint","handoff_verified")}
+  true
+ }
+ pub(crate) fn quality_start(&self)->bool{self.quality_id.as_deref().is_some_and(|id|start(&self.owner,id,false))}
+ pub(crate) fn quality_verified(&self){if let Some(id)=self.quality_id.as_deref(){let _=registry::transition(&self.owner,id,"confirmed","result_ready");}}
+ pub(crate) fn quality_pending(&mut self,after_write:bool)->bool{
+  let Some(id)=self.quality_id.as_deref()else{return false};
+  if !registry::transition(&self.owner,id,"awaiting_daan","partial_result"){return false}
+  if self.combined{let _=registry::transition(&self.owner,&self.action,if after_write{"confirmed"}else{"awaiting_daan"},if after_write{"provider_verified"}else{"partial_result"});}
+  let ok=registry::transition(&self.owner,&self.root,"awaiting_daan","partial_result");if ok{self.done=true}ok
  }
  pub(crate) fn writing_plan(&mut self)->Option<String>{
   let writer=registry::package_once(&self.owner,&self.root,"schrijven","write","Schrijf de gecontroleerde inhoud helder zonder feiten te wijzigen")?;
   let designer=registry::package_once(&self.owner,&self.root,"ontwerp","design","Ontwerp de bevestigde memo-inhoud")?;
   self.designer_id=Some(designer);
-  if self.combined&&!registry::review_gate(&self.owner,&self.root,"plan","scope_agreed"){let _=registry::transition(&self.owner,&writer,"failed","work_failed");return None}
+  if registry::requires_gate(&self.owner,&self.root,"plan")&&!registry::review_gate(&self.owner,&self.root,"plan","scope_agreed"){let _=registry::transition(&self.owner,&writer,"failed","work_failed");return None}
   start(&self.owner,&writer,false).then_some(writer)
  }
  pub(crate) fn writing_result(&self,id:&str,ready:bool){
    let _=registry::transition(&self.owner,id,if ready{"confirmed"}else{"failed"},if ready{"result_ready"}else{"work_failed"});
-   if ready&&self.combined{let _=registry::review_gate(&self.owner,&self.root,"midpoint","handoff_verified");}
+   if ready&&registry::requires_gate(&self.owner,&self.root,"midpoint"){let _=registry::review_gate(&self.owner,&self.root,"midpoint","handoff_verified");}
  }
  pub(crate) fn designer(&mut self)->Option<String>{
   let id=registry::package_once(&self.owner,&self.root,"ontwerp","design","Ontwerp de bevestigde memo-inhoud")?;
@@ -37,10 +56,18 @@ impl Trace{
  }
  pub(crate) fn confirmed(&mut self,style_verified:bool){
   self.style_verified=style_verified;
-  if self.combined{let _=registry::transition(&self.owner,&self.action,"confirmed","provider_verified");if self.designer_id.is_none()||self.style_verified{let _=registry::review_gate(&self.owner,&self.root,"final","packages_verified");}if !self.awaiting_feedback{let _=registry::transition(&self.owner,&self.root,"confirmed","provider_verified");}}else{
-   if self.designer_id.is_none()||self.style_verified{let _=registry::review_gate(&self.owner,&self.root,"final","packages_verified");}
-   let _=registry::transition(&self.owner,&self.action,"confirmed","provider_verified");
-  }self.done=true;
+  let accepted=registry::has_user_acceptance(&self.owner,&self.root);
+  if self.combined{let _=registry::transition(&self.owner,&self.action,"confirmed","provider_verified");}
+  if self.designer_id.is_none()||self.style_verified||accepted{
+   let _=registry::review_gate(&self.owner,&self.root,"final",if accepted{"user_accepted"}else{"packages_verified"});
+  }
+  if !self.combined||!self.awaiting_feedback{
+   if accepted{
+    if registry::state(&self.owner,&self.root).as_deref()!=Some("awaiting_daan"){let _=registry::transition(&self.owner,&self.root,"awaiting_daan","partial_result");}
+    let _=registry::transition(&self.owner,&self.root,"confirmed","user_accepted");
+   }else{let _=registry::transition(&self.owner,&self.root,"confirmed","provider_verified");}
+  }
+  self.done=true;
  }
 }
 impl Drop for Trace{fn drop(&mut self){

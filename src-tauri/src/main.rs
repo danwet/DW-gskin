@@ -11,6 +11,7 @@ mod agenda_voice;
 mod notes_voice;
 mod memo_design;
 mod memo_writer;
+mod memo_quality;
 mod memo_receipt;
 mod memo_retry;
 mod memo_pdf;
@@ -92,7 +93,7 @@ fn set_web_pending(cookie:&str,account:&str,pending:bool)->bool{
 fn bind_work_owner(cookie:&str,email:Option<&str>){
     let mut changed=false;let mut next=None;let mut previous_owner=None;
     if let Ok(mut owner)=VERIFIED_WORK_OWNER.lock(){let previous=owner.as_ref().map(|(_,a)|a.clone());if let Some(email)=email.filter(|s|!s.trim().is_empty()&&!cookie.is_empty()){*owner=Some((cookie_fingerprint(cookie),email.trim().to_ascii_lowercase()));}else if owner.as_ref().is_some_and(|(h,_)|h==&cookie_fingerprint(cookie)){*owner=None;}next=owner.as_ref().map(|(_,a)|a.clone());changed=previous!=next;if changed{previous_owner=previous;WORK_OWNER_GENERATION.fetch_add(1,Ordering::AcqRel);}}
-    if changed{if let Some(old)=previous_owner.as_deref(){memo_retry::clear(old);}notes_voice::invalidate();clear_web_pending();work_web_bridge::revoke_active();hermes::clear_web_context();#[cfg(not(test))]if let Some(account)=next{office::ensure_scout_profile(&account);office::ensure_designer_profile(&account);office::ensure_writer_profile(&account);tauri::async_runtime::spawn(work_web_bridge::activate_from_keychain(account));}}
+    if changed{if let Some(old)=previous_owner.as_deref(){memo_retry::clear(old);}notes_voice::invalidate();clear_web_pending();work_web_bridge::revoke_active();hermes::clear_web_context();#[cfg(not(test))]if let Some(account)=next{office::ensure_scout_profile(&account);office::ensure_designer_profile(&account);office::ensure_writer_profile(&account);office::ensure_quality_profile(&account);tauri::async_runtime::spawn(work_web_bridge::activate_from_keychain(account));}}
 }
 fn work_owner_matches(cookie:&str,email:&str)->bool{!cookie.is_empty()&&VERIFIED_WORK_OWNER.lock().ok().is_some_and(|o|o.as_ref().is_some_and(|(h,a)|h==&cookie_fingerprint(cookie)&&a==&email.trim().to_ascii_lowercase()))}
 fn work_owner_generation(cookie:&str,owner:&str)->Option<u64>{let o=VERIFIED_WORK_OWNER.lock().ok()?;let (fingerprint,account)=o.as_ref()?;if cookie.is_empty()||fingerprint!=&cookie_fingerprint(cookie)||account!=&owner.trim().to_ascii_lowercase(){return None}Some(WORK_OWNER_GENERATION.load(Ordering::Acquire))}
@@ -2030,13 +2031,19 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             // chooses a flexible visual spec. Keep within the existing request
             // deadline: detached creates can use more local analysis time.
             let media_context=match &job{notes_voice::Job::Create{media_context,..}|notes_voice::Job::Replace{media_context,..}=>media_context.clone(),_=>None};let public_subject=media_context.as_ref().map(|m|m.subject.as_str());
+            let quality_waived=retry_attempt.as_ref().is_some_and(|attempt|attempt.quality_accepted());
+            let qa_baseline=match &job{notes_voice::Job::Create{title,subtitle,blocks,research_at,..}|notes_voice::Job::Replace{title,subtitle,blocks,research_at,..} if memo_quality::eligible(title,subtitle,blocks,research_at.is_some())=>Some((title.clone(),subtitle.clone(),blocks.clone(),research_at.is_some())),_=>None};
+            let quality_required=qa_baseline.is_some()&&assignment.as_ref().is_some_and(|a|a.needs_quality(true));
+            let writer_eligible=!quality_waived&&qa_baseline.as_ref().is_some_and(|(_,sub,blocks,_)|memo_writer::eligible(sub,blocks));
+            if quality_required&&!quality_waived&&!assignment.as_mut().is_some_and(|a|a.plan_quality(writer_eligible)){return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"De kwaliteitsopdracht kon niet veilig worden gepland. Er is niets opgeslagen."})).into_response()}
+            let mut quality_review=None;
             // A substantive memo goes to Schrijver before Designer. Typed
             // deterministic data, recipe steps, partial findings and sources
             // are excluded; the original evidence is retained on QA failure.
             if let notes_voice::Job::Create{title,subtitle,blocks,research_at,..}|notes_voice::Job::Replace{title,subtitle,blocks,research_at,..}=&mut job{
-                if memo_writer::eligible(subtitle,blocks){
+                if !quality_waived&&memo_writer::eligible(subtitle,blocks){
                     if let Some(writer)=assignment.as_mut().and_then(|a|a.writing_plan()){
-                        let writing=memo_writer::prepare(&a.account,title,subtitle,blocks,research_at.is_some(),if background{10}else{3}).await;
+                        let writing=memo_writer::prepare(&a.account,title,subtitle,blocks,research_at.is_some(),if background{8}else{3}).await;
                         if let Some(trace)=assignment.as_ref(){trace.writing_result(&writer,writing.is_some());}
                         if let Some(verified)=writing{*blocks=verified;}
                         match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
@@ -2044,7 +2051,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 }
             }
             let designer_assignment=if matches!(&job,notes_voice::Job::Create{..}|notes_voice::Job::Replace{..}){assignment.as_mut().and_then(|a|a.designer())}else{None};
-            let design=match (designer_assignment.as_ref(),&job){(Some(_),notes_voice::Job::Create{title,subtitle,blocks,research_at,..})=>memo_design::prepare(&a.account,title,subtitle,blocks,research_at.is_some(),public_subject,if background{18}else{3}).await,(Some(_),notes_voice::Job::Replace{title,subtitle,blocks,research_at,..})=>memo_design::prepare(&a.account,title,subtitle,blocks,research_at.is_some(),public_subject,if background{8}else{3}).await,_=>None};
+            let design=match (designer_assignment.as_ref(),&job){(Some(_),notes_voice::Job::Create{title,subtitle,blocks,research_at,..})=>memo_design::prepare(&a.account,title,subtitle,blocks,research_at.is_some(),public_subject,if background{14}else{3}).await,(Some(_),notes_voice::Job::Replace{title,subtitle,blocks,research_at,..})=>memo_design::prepare(&a.account,title,subtitle,blocks,research_at.is_some(),public_subject,if background{8}else{3}).await,_=>None};
             if let (Some(a),Some(id))=(&assignment,&designer_assignment){a.design_result(id,design.is_some());}
             match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
             // Designer decides IF a visual adds value. Scout may retrieve only
@@ -2059,6 +2066,30 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             }
             match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
             if let Some(plan)=design.as_ref(){if let notes_voice::Job::Create{blocks,..}|notes_voice::Job::Replace{blocks,..}=&mut job{if !memo_design::media_review(&a.account,&plan.photo,blocks){if blocks.first().is_some_and(|b|b["kind"]=="image")&&blocks.get(1).is_some_and(|b|b["kind"]=="source"&&b["text"].as_str().is_some_and(|v|v.starts_with("Foto: "))){blocks.drain(..2);}else if blocks.iter().any(|b|b["kind"]=="image"){return failure("De opmaak van de illustratie kon niet veilig worden bevestigd; er is niets opgeslagen.")}}}}
+            if quality_required&&!quality_waived{
+                let Some(trace)=assignment.as_ref()else{return failure("De kwaliteitsopdracht ontbreekt. Er is niets opgeslagen.")};
+                let Some(instruction)=trace.instruction()else{return failure("De oorspronkelijke opdracht ontbreekt. Er is niets opgeslagen.")};
+                if !trace.quality_start(){return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"Kwaliteitscontrole kon niet veilig starten. Er is niets opgeslagen."})).into_response()}
+                let (approved_title,approved_subtitle,original,research)=qa_baseline.as_ref().unwrap();
+                if let notes_voice::Job::Create{title,subtitle,blocks,..}|notes_voice::Job::Replace{title,subtitle,blocks,..}=&mut job{
+                    let mut verdict=memo_quality::preflight(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),*research,if background{12}else{3}).await;
+                    // One real corrective handoff: restore the verified
+                    // original body, not invented claims or new web content.
+                    if !verdict.passed()&&blocks!=original&&verdict.codes.iter().any(|c|matches!(*c,"feiten_afwijkend"|"onzekerheid_ontbreekt"|"bron_onvoldoende"|"structuur_afwijkend"|"taal_onvoldoende")){
+                        *blocks=original.clone();
+                        verdict=memo_quality::preflight(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),*research,if background{5}else{1}).await;
+                    }
+                    match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
+                    if !verdict.passed(){
+                        memo_quality::unresolved(&a.account,&verdict);
+                        let safe=memo_quality::safe_to_accept(&instruction,approved_title,approved_subtitle,original,*research,&verdict);
+                        let pending=assignment.as_mut().is_some_and(|a|a.quality_pending(false))&&retry_attempt.as_ref().is_some_and(|attempt|attempt.hold_quality(false,safe));
+                        let reason=if !pending{"Kwaliteitscontrole is niet bevestigd. Er is niets opgeslagen."}else if safe{"De oorspronkelijke inhoud staat klaar, maar de kwaliteitscontrole is niet rond. Wil je de memo zo opslaan of de opdracht afsluiten?"}else{"Kwaliteitscontrole constateerde een inhoudelijke afwijking. Er is niets opgeslagen. Geef verduidelijking of sluit de opdracht af."};
+                        return Json(json!({"beschikbaar":false,"status":if pending{"wacht_op_besluit"}else{"niet_opgeslagen"},"reden":reason})).into_response()
+                    }
+                    quality_review=Some(verdict);
+                }
+            }
             let mut replacing_id=None;let (method,mut body,label,reading)=match job{
                 notes_voice::Job::Resolve{title}=>(reqwest::Method::POST,json!({"action":"resolve","title":title}),None,true),
                 notes_voice::Job::Create{title,label,subtitle,blocks,research_at,..}=>(reqwest::Method::POST,json!({"title":title,"subtitle":subtitle,"blocks":blocks,"researchAt":research_at,"requestId":request_id}),Some(label),false),
@@ -2088,7 +2119,10 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             if reading{if let Err(code)=gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{return memo_guard_failure(&a.account,code)}return Json(notes_voice::resolved(&a.account,turn,doc)).into_response()}
             let (Some(id),Some(title),Some(url))=(doc["id"].as_str().filter(|t|!t.is_empty()),doc["title"].as_str(),doc["url"].as_str())else{crate::office::log_event(&a.account,"sam","notes_receipt_shape_invalid","Google Docs-ontvangst niet geldig","Provider bevestigde HTTP maar niet de verwachte documentstructuur.",true);return failure("Geen bevestigde Google Docs-ID ontvangen.")};
             if url!=format!("https://docs.google.com/document/d/{id}/edit")||replacing_id.as_deref().is_some_and(|expected|expected!=id)||!doc["revisionId"].as_str().is_some_and(|s|!s.is_empty()){crate::office::log_event(&a.account,"sam","notes_receipt_id_invalid","Google Docs-ontvangst niet geldig","Document-ID, revisie of link kwam niet overeen.",true);return failure("Google Docs-link of bestaande notitie kon niet worden bevestigd.")}
-            let pending_resolved=retry_attempt.as_ref().is_some_and(|attempt|attempt.confirmed());if let Some(a)=assignment.as_mut(){a.confirmed(design.as_ref().is_some_and(|d|data.get("designSpecApplied")==Some(&d.style)));}if !pending_resolved{let _=crate::office::record_assignment_outcome(&a.account,"sam","geslaagd",true);}
+            let quality_pending=if let Some(prior)=quality_review.as_ref(){let result=memo_quality::postflight(&a.account,&body,&data,prior);if result.passed(){if let Some(trace)=assignment.as_ref(){trace.quality_verified();}false}else{memo_quality::unresolved(&a.account,&result);true}}else if quality_waived{!memo_quality::accepted_receipt_safe(&body,&data)}else{false};
+            let pending_saved=quality_pending&&assignment.as_mut().is_some_and(|trace|trace.quality_pending(true))&&retry_attempt.as_ref().is_some_and(|a|a.hold_quality(true,true));
+            if !pending_saved{let pending_resolved=retry_attempt.as_ref().is_some_and(|attempt|attempt.confirmed());if !quality_pending{if let Some(a)=assignment.as_mut(){a.confirmed(design.as_ref().is_some_and(|d|data.get("designSpecApplied")==Some(&d.style))||quality_waived);}if !pending_resolved{let _=crate::office::record_assignment_outcome(&a.account,"sam","geslaagd",true);}}}
+
             crate::office::log_event(&a.account,"sam","notes_provider_confirmed","Google Docs-memo bevestigd","Een geldig document-ID en revisie zijn door de provider bevestigd.",false);memo_design::application(&a.account,design.as_ref().map(|d|&d.style),data.get("designSpecApplied"));
             let reminder=label.as_ref().and_then(|label|memo_receipt::queue(&a.account,&request_id,id,title,url,label));
             // Before mutation the exact original cookie/epoch was required.
@@ -2096,11 +2130,11 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             // success. Revalidate current authenticated owner; do not expose
             // another account or render/speak a receipt while locked.
             let latest=gskin.sessie().await.lock().await.clone();let currently_owner=work_owner_matches(&latest,&a.account);let can_deliver=currently_owner&&!screen_lock::locked();
-            if !can_deliver{crate::office::log_event(&a.account,"sam","notes_receipt_waiting","Bevestigde memo wacht op briefje","De opgeslagen memo blijft bij de eigenaar; het briefje wacht op een geauthenticeerde ontgrendelde sessie.",false);return if currently_owner{Json(json!({"beschikbaar":true,"status":"opgeslagen","titel":title,"reminderDispatched":false,"reminderPending":reminder.is_some(),"replaced":replacing_id.is_some()})).into_response()}else{failure("De oorspronkelijke memo is opgeslagen; de huidige Focus-sessie behoort niet meer bij die opdracht.")}}
+            if !can_deliver{crate::office::log_event(&a.account,"sam","notes_receipt_waiting","Bevestigde memo wacht op briefje","De opgeslagen memo blijft bij de eigenaar; het briefje wacht op een geauthenticeerde ontgrendelde sessie.",false);return if currently_owner{Json(json!({"beschikbaar":true,"status":"opgeslagen","titel":title,"reminderDispatched":false,"reminderPending":reminder.is_some(),"replaced":replacing_id.is_some(),"qualityPending":quality_pending})).into_response()}else{failure("De oorspronkelijke memo is opgeslagen; de huidige Focus-sessie behoort niet meer bij die opdracht.")}}
             notes_voice::record_saved(&a.account,doc);
             let reminder_sent=if let Some(detail)=reminder.as_ref(){if let Some(window)=gskin.app.get_webview_window("main"){window.eval(format!("window.dispatchEvent(new CustomEvent('gskin:focus-note-saved',{{detail:{}}}))",detail)).is_ok()}else{false}}else if let Some(label)=label.as_ref(){if let Some(window)=gskin.app.get_webview_window("main"){let detail=json!({"account":a.account,"id":id,"title":title,"url":url,"reminderLabel":label});window.eval(format!("window.dispatchEvent(new CustomEvent('gskin:focus-note-saved',{{detail:{}}}))",detail)).is_ok()}else{false}}else{false};
             crate::office::log_event(&a.account,"sam",if reminder_sent{"notes_receipt_dispatched"}else{"notes_receipt_waiting"},"Bevestigde memo-ontvangst","Bevestigde memo-ontvangst aangeboden aan de huidige eigenaar.",!reminder_sent&&label.is_some());
-            Json(json!({"beschikbaar":true,"status":"opgeslagen","titel":title,"reminderDispatched":reminder_sent,"reminderPending":reminder.is_some()&&!reminder_sent,"reminder":reminder,"replaced":replacing_id.is_some()})).into_response()
+            Json(json!({"beschikbaar":true,"status":"opgeslagen","titel":title,"reminderDispatched":reminder_sent,"reminderPending":reminder.is_some()&&!reminder_sent,"reminder":reminder,"replaced":replacing_id.is_some(),"qualityPending":quality_pending})).into_response()
         }
         (Method::POST,"/native/phonic/agenda-voice") => {
             let Ok(Json(a))=Json::<HueStemVraag>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};

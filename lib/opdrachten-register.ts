@@ -1,7 +1,7 @@
 export const opdrachtStatus={accepted:"Ontvangen",running:"Bezig",awaiting_confirmation:"Wacht op bevestiging",awaiting_daan:"Wacht op Daan",dispatched:"Verzonden · wacht op bevestiging",confirmed:"Geslaagd",cancelled:"Geannuleerd",failed:"Mislukt",unknown:"Uitkomst niet bevestigd"} as const;
 export const opdrachtBewijs={accepted:"Opdracht aangenomen",work_started:"Werk gestart",confirmation_required:"Bevestiging nodig",partial_result:"Gedeeltelijk resultaat",provider_dispatched:"Verzonden aan de uitvoerende dienst",provider_verified:"Uitvoering bevestigd door de dienst",feedback_delivered:"Terugkoppeling afgeleverd",user_accepted:"Door jou bevestigd",result_ready:"Werkpakket gereed",user_cancelled:"Door jou geannuleerd",work_failed:"Werkfase mislukt",interrupted:"Onderbroken",receipt_unknown:"Ontvangst niet bevestigd"} as const;
-export const opdrachtRol={sam:"Sam",mail:"Mail",betalingen:"Betalingen",route:"Verkeer",nieuws:"Nieuws",onderzoek:"Onderzoek",ontwerp:"Ontwerp",schrijven:"Schrijver"} as const;
-export const opdrachtSoort={research:"Onderzoek",agenda:"Agenda",task:"Taak",memo:"Memo",map:"Kaart",route:"Route",other:"Opdracht",design:"Ontwerp",write:"Schrijven",save:"Opslaan",return:"Terugkoppeling"} as const;
+export const opdrachtRol={sam:"Sam",mail:"Mail",betalingen:"Betalingen",route:"Verkeer",nieuws:"Nieuws",onderzoek:"Onderzoek",ontwerp:"Ontwerp",schrijven:"Schrijver",kwaliteit:"Kwaliteitscontrole"} as const;
+export const opdrachtSoort={research:"Onderzoek",agenda:"Agenda",task:"Taak",memo:"Memo",map:"Kaart",route:"Route",other:"Opdracht",design:"Ontwerp",write:"Schrijven",quality:"Kwaliteitscontrole",save:"Opslaan",return:"Terugkoppeling"} as const;
 export const opdrachtGate={plan:"Plan en afbakening",midpoint:"Tussentijdse controle",final:"Eindcontrole"} as const;
 export const opdrachtGateBewijs={scope_agreed:"Afbakening bevestigd",handoff_verified:"Overdracht geverifieerd",packages_verified:"Werkpakketten geverifieerd"} as const;
 export type OpdrachtGate={stage:keyof typeof opdrachtGate;tijd:number;evidence:keyof typeof opdrachtGateBewijs;packages:string[];members:(keyof typeof opdrachtRol)[]};
@@ -14,7 +14,7 @@ function geldigeGates(r:Opdracht){
  if(r.required_gates===undefined&&r.gates===undefined)return true;
  const required=r.required_gates,gates=r.gates;
  if(!Array.isArray(required)||required.length>3||!required.every(x=>key(opdrachtGate,x))||new Set(required).size!==required.length||!Array.isArray(gates)||gates.length>3)return false;
- return new Set(gates.map(g=>g?.stage)).size===gates.length&&gates.every(g=>g&&key(opdrachtGate,g.stage)&&required.includes(g.stage)&&tijd(g.tijd)&&key(opdrachtGateBewijs,g.evidence)&&Array.isArray(g.packages)&&g.packages.length<=99&&g.packages.every(geldigeOpdrachtReferentie)&&Array.isArray(g.members)&&g.members.length<=8&&g.members.every(m=>key(opdrachtRol,m)));
+ return new Set(gates.map(g=>g?.stage)).size===gates.length&&gates.every(g=>g&&key(opdrachtGate,g.stage)&&required.includes(g.stage)&&tijd(g.tijd)&&key(opdrachtGateBewijs,g.evidence)&&Array.isArray(g.packages)&&g.packages.length<=99&&g.packages.every(geldigeOpdrachtReferentie)&&Array.isArray(g.members)&&g.members.length<=9&&g.members.every(m=>key(opdrachtRol,m)));
 }
 function geldigeOpdracht(v:unknown):v is Opdracht{
  if(!v||typeof v!=="object")return false;

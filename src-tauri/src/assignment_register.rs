@@ -12,16 +12,19 @@ static BOOT:OnceLock<String>=OnceLock::new();
 fn boot()->Option<&'static str>{if BOOT.get().is_none(){let _=BOOT.set(random_id()?);}BOOT.get().map(String::as_str)}
 #[derive(Clone,Debug,Serialize,Deserialize)]#[serde(deny_unknown_fields)]
 struct Gate{stage:String,tijd:u64,evidence:String,packages:Vec<String>,members:Vec<String>}
+#[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]#[serde(deny_unknown_fields)]
+struct ResearchIntent{mode:String,query:String,question:String,memo:bool}
+#[derive(Clone,Debug)]pub(crate) struct ResearchRetry{pub root_id:String,pub mode:String,pub query:String,pub question:String,pub memo:Option<bool>}
 #[derive(Clone,Debug,Serialize,Deserialize)]#[serde(deny_unknown_fields)]
-struct Row{id:String,reference:String,parent:Option<String>,role:String,origin:String,kind:String,instruction:String,operation:Option<String>,state:String,evidence:String,created:u64,updated:u64,boot:String,#[serde(default)]gates:Vec<Gate>}
+struct Row{id:String,reference:String,parent:Option<String>,role:String,origin:String,kind:String,instruction:String,operation:Option<String>,state:String,evidence:String,created:u64,updated:u64,boot:String,#[serde(default)]gates:Vec<Gate>,#[serde(default)]research:Option<ResearchIntent>,#[serde(default)]retry_of:Option<String>}
 #[derive(Default,Serialize,Deserialize)]#[serde(deny_unknown_fields)]
 struct Ledger{year:u64,sequence:u64,rows:Vec<Row>}
 fn now()->u64{SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()}
 fn year(t:u64)->u64{let mut days=t/86400;let mut y=1970;loop{let n=if y%4==0&&(y%100!=0||y%400==0){366}else{365};if days<n{return y}days-=n;y+=1;}}
 fn random_id()->Option<String>{let mut b=[0u8;16];getrandom::fill(&mut b).ok()?;Some(b.iter().map(|x|format!("{x:02x}")).collect())}
 fn opaque(id:&str)->bool{id.len()==32&&id.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))}
-fn role(r:&str)->bool{matches!(r,"sam"|"mail"|"betalingen"|"route"|"nieuws"|"onderzoek"|"ontwerp"|"schrijven")}
-fn kind(k:&str)->bool{matches!(k,"research"|"agenda"|"task"|"memo"|"map"|"route"|"other"|"design"|"save"|"return"|"write")}
+fn role(r:&str)->bool{matches!(r,"sam"|"mail"|"betalingen"|"route"|"nieuws"|"onderzoek"|"ontwerp"|"schrijven"|"kwaliteit")}
+fn kind(k:&str)->bool{matches!(k,"research"|"agenda"|"task"|"memo"|"map"|"route"|"other"|"design"|"save"|"return"|"write"|"quality")}
 fn instruction(s:&str)->Option<String>{let v=s.split_whitespace().collect::<Vec<_>>().join(" ");if v.is_empty()||v.chars().count()>500||s.chars().any(|c|c.is_control()&&!c.is_whitespace()){return None}let lower=v.to_lowercase();if ["bearer ","api_key","apikey","password","wachtwoord","authorization","eyjhb","sk-","ph_"].iter().any(|p|lower.contains(p)){return None}Some(v)}
 fn terminal(s:&str)->bool{matches!(s,"confirmed"|"cancelled"|"failed")}
 fn transition_allowed(before:&str,after:&str,evidence:&str,parent:bool)->bool{
@@ -47,30 +50,37 @@ impl Ledger{
   if self.rows.len()>=1024||self.rows.iter().filter(|r|r.parent.is_none()&&!terminal(&r.state)).count()>=64{return None}
   let y=year(t);if y>self.year{self.year=y;self.sequence=0}self.sequence=self.sequence.checked_add(1)?;
   let id=random_id()?;let reference=format!("{}-{:04}",self.year,self.sequence);
-  self.rows.push(Row{id:id.clone(),reference,parent:None,role:"sam".into(),origin:origin.into(),kind:k.into(),instruction:instr,operation:op.map(str::to_owned),state:"accepted".into(),evidence:"accepted".into(),created:t,updated:t,boot:boot()?.into(),gates:Vec::new()});Some(id)
+  self.rows.push(Row{id:id.clone(),reference,parent:None,role:"sam".into(),origin:origin.into(),kind:k.into(),instruction:instr,operation:op.map(str::to_owned),state:"accepted".into(),evidence:"accepted".into(),created:t,updated:t,boot:boot()?.into(),gates:Vec::new(),research:None,retry_of:None});Some(id)
  }
  fn child(&mut self,t:u64,root:&str,r:&str,k:&str,instr:&str)->Option<String>{
   let instr=instruction(instr)?;if !role(r)||!kind(k)||self.rows.len()>=1024{return None}
   let p=self.rows.iter().find(|p|p.id==root&&p.parent.is_none()&&!terminal(&p.state))?;
   let n=self.rows.iter().filter(|c|c.parent.as_deref()==Some(root)).count()+1;if n>99{return None}
-  let id=random_id()?;let reference=format!("{}.{n:02}",p.reference);let origin=p.origin.clone();
-  self.rows.push(Row{id:id.clone(),reference,parent:Some(root.into()),role:r.into(),origin,kind:k.into(),instruction:instr,operation:None,state:"accepted".into(),evidence:"accepted".into(),created:t,updated:t,boot:boot()?.into(),gates:Vec::new()});Some(id)
+  let id=random_id()?;let reference=format!("{}.{n:02}",p.reference);let origin=p.origin.clone();let retry_of=if p.evidence=="research_retry"&&r=="onderzoek"&&k=="research"{self.rows.iter().rev().find(|c|c.parent.as_deref()==Some(root)&&c.role=="onderzoek"&&c.kind=="research").filter(|c|c.state=="failed").map(|c|c.id.clone())}else{None};
+  self.rows.push(Row{id:id.clone(),reference,parent:Some(root.into()),role:r.into(),origin,kind:k.into(),instruction:instr,operation:None,state:"accepted".into(),evidence:"accepted".into(),created:t,updated:t,boot:boot()?.into(),gates:Vec::new(),research:None,retry_of});Some(id)
+ }
+ fn effective_children<'a>(&'a self,root:&str)->Vec<&'a Row>{self.rows.iter().filter(|r|r.parent.as_deref()==Some(root)&&!self.rows.iter().any(|next|next.parent.as_deref()==Some(root)&&next.retry_of.as_deref()==Some(r.id.as_str()))).collect()}
+ fn retry(&self,reference:&str)->Option<ResearchRetry>{
+  let root=self.rows.iter().find(|r|r.parent.is_none()&&r.reference==reference&&r.kind=="research"&&r.state=="awaiting_daan"&&r.operation.is_none())?;
+  let children=self.effective_children(&root.id);if children.len()!=1||children[0].role!="onderzoek"||children[0].kind!="research"||children[0].state!="failed"{return None}
+  let (mode,query,question,memo)=if let Some(intent)=&root.research{(intent.mode.clone(),intent.query.clone(),intent.question.clone(),Some(intent.memo))}else{("web".into(),root.instruction.clone(),root.instruction.clone(),None)};
+  if !crate::public_info::public_parameters(&mode,&query,&question){return None}Some(ResearchRetry{root_id:root.id.clone(),mode,query,question,memo})
  }
  fn required_gates(&self,root:&str)->Vec<&'static str>{
-  let children:Vec<_>=self.rows.iter().filter(|r|r.parent.as_deref()==Some(root)&&r.role!="sam").collect();let members:std::collections::BTreeSet<_>=children.iter().map(|r|r.role.as_str()).collect();
+  let children:Vec<_>=self.effective_children(root).into_iter().filter(|r|r.role!="sam").collect();let members:std::collections::BTreeSet<_>=children.iter().map(|r|r.role.as_str()).collect();
   if children.len()>=3{vec!["plan","midpoint","final"]}else if members.len()>=2{vec!["final"]}else{vec![]}
  }
  fn gate(&mut self,t:u64,root:&str,stage:&str,evidence:&str)->Option<Row>{
   let i=self.rows.iter().position(|r|r.id==root&&r.parent.is_none()&&!terminal(&r.state))?;
-  let children:Vec<_>=self.rows.iter().filter(|r|r.parent.as_deref()==Some(root)).collect();let required=self.required_gates(root);if !required.contains(&stage){return None}
-  let valid=match stage{"plan"=>evidence=="scope_agreed"&&children.iter().all(|r|matches!(r.state.as_str(),"accepted"|"awaiting_confirmation"|"awaiting_daan")||(r.kind=="research"&&r.role=="onderzoek"&&r.state=="confirmed")||(r.kind=="save"&&r.role=="sam"&&r.state=="running")),"midpoint"=>evidence=="handoff_verified"&&self.rows[i].gates.iter().any(|g|g.stage=="plan")&&children.iter().any(|r|r.state=="confirmed")&&children.iter().any(|r|!terminal(&r.state)),"final"=>evidence=="packages_verified"&&children.iter().all(|r|r.state=="confirmed")&&required.iter().filter(|g|**g!="final").all(|stage|self.rows[i].gates.iter().any(|g|g.stage.as_str()==*stage)),_=>false};if !valid{return None}
+  let children=self.effective_children(root);let required=self.required_gates(root);if !required.contains(&stage){return None}
+  let valid=match stage{"plan"=>evidence=="scope_agreed"&&children.iter().all(|r|matches!(r.state.as_str(),"accepted"|"awaiting_confirmation"|"awaiting_daan")||(r.kind=="research"&&r.role=="onderzoek"&&r.state=="confirmed")||(r.kind=="save"&&r.role=="sam"&&r.state=="running")),"midpoint"=>evidence=="handoff_verified"&&self.rows[i].gates.iter().any(|g|g.stage=="plan")&&children.iter().any(|r|r.state=="confirmed")&&children.iter().any(|r|!terminal(&r.state)),"final"=>((evidence=="packages_verified"&&children.iter().all(|r|r.role!="kwaliteit"||r.evidence!="user_accepted"))||(evidence=="user_accepted"&&children.iter().any(|r|r.evidence=="user_accepted")))&&children.iter().all(|r|r.state=="confirmed")&&required.iter().filter(|g|**g!="final").all(|stage|self.rows[i].gates.iter().any(|g|g.stage.as_str()==*stage)),_=>false};if !valid{return None}
   let packages=children.iter().map(|r|r.reference.clone()).collect::<Vec<_>>();let members=children.iter().map(|r|r.role.clone()).collect::<std::collections::BTreeSet<_>>().into_iter().collect();let row=&mut self.rows[i];if row.gates.iter().any(|g|g.stage==stage&&g.packages==packages){return Some(row.clone())}row.gates.retain(|g|g.stage!=stage);row.gates.push(Gate{stage:stage.into(),tijd:t,evidence:evidence.into(),packages,members});row.updated=t;Some(row.clone())
  }
  fn change(&mut self,t:u64,id:&str,s:&str,e:&str)->Option<Row>{
   let i=self.rows.iter().position(|r|r.id==id)?;let parent=self.rows[i].parent.is_none();
   let retry=s=="running"&&e=="prewrite_retry"&&self.rows[i].state=="unknown"&&self.rows[i].evidence=="interrupted"&&matches!(self.rows[i].kind.as_str(),"memo"|"save"|"research");if !retry&&!transition_allowed(&self.rows[i].state,s,e,parent){return None}
-  if parent&&terminal(s)&&self.rows.iter().any(|r|r.parent.as_deref()==Some(id)&&(!terminal(&r.state)||(s=="confirmed"&&r.state!="confirmed"))){return None}
-  if parent&&s=="confirmed"{let root=&self.rows[i];let required=self.required_gates(id);let refs=self.rows.iter().filter(|r|r.parent.as_deref()==Some(id)).map(|r|r.reference.as_str()).collect::<Vec<_>>();if required.iter().any(|stage|!root.gates.iter().any(|g|g.stage==*stage&&(g.stage!="final"||g.packages.iter().map(String::as_str).collect::<Vec<_>>()==refs))){return None}}
+  if parent&&terminal(s)&&self.effective_children(id).iter().any(|r|!terminal(&r.state)||(s=="confirmed"&&r.state!="confirmed")){return None}
+  if parent&&s=="confirmed"{if self.rows.iter().any(|r|r.parent.as_deref()==Some(id)&&r.role=="kwaliteit"&&r.evidence=="user_accepted")&&e!="user_accepted"{return None}let root=&self.rows[i];let required=self.required_gates(id);let refs=self.effective_children(id).into_iter().map(|r|r.reference.as_str()).collect::<Vec<_>>();if required.iter().any(|stage|!root.gates.iter().any(|g|g.stage==*stage&&(g.stage!="final"||g.packages.iter().map(String::as_str).collect::<Vec<_>>()==refs))){return None}}
   self.rows[i].state=s.into();self.rows[i].evidence=e.into();self.rows[i].updated=t;self.rows[i].boot=boot()?.into();Some(self.rows[i].clone())
  }
 }
@@ -91,6 +101,10 @@ pub(crate) fn accept(owner:&str,origin:&str,k:&str,instr:&str,operation:Option<&
 pub(crate) fn package(owner:&str,root:&str,r:&str,k:&str,instr:&str)->Option<String>{let row=mutate(owner,|v|{v.child(now(),root,r,k,instr)?;v.rows.last().cloned()})?;audit(owner,&row);Some(row.id)}
 pub(crate) fn package_once(owner:&str,root:&str,r:&str,k:&str,instr:&str)->Option<String>{let ((id,row),_)=mutate(owner,|v|{let instr=instruction(instr)?;if let Some(row)=v.rows.iter().find(|row|row.parent.as_deref()==Some(root)&&row.role==r&&row.kind==k&&row.instruction==instr){return Some(((row.id.clone(),None),false))}let id=v.child(now(),root,r,k,&instr)?;Some(((id,v.rows.last().cloned()),true))})?;if let Some(row)=row{audit(owner,&row)}Some(id)}
 pub(crate) fn log_event(owner:&str,id:&str,kind:&str,label:&str,detail:&str,attention:bool){if let Some(row)=read(owner).and_then(|v|v.rows.into_iter().find(|r|r.id==id)){crate::agent_log::append_with_reference(owner,&row.role,&row.reference,kind,label,detail,attention)}}
+pub(crate) fn instruction_of(owner:&str,id:&str)->Option<String>{read(owner)?.rows.into_iter().find(|r|r.id==id).map(|r|r.instruction)}
+pub(crate) fn requires_gate(owner:&str,root:&str,stage:&str)->bool{read(owner).is_some_and(|v|v.required_gates(root).contains(&stage))}
+pub(crate) fn has_user_acceptance(owner:&str,root:&str)->bool{read(owner).is_some_and(|v|v.rows.iter().any(|r|r.parent.as_deref()==Some(root)&&r.evidence=="user_accepted"))}
+pub(crate) fn settle_quality(owner:&str,root:&str,accepted:bool)->bool{let Some(rows)=mutate(owner,|v|{let ids=v.rows.iter().filter(|r|r.parent.as_deref()==Some(root)&&r.role=="kwaliteit"&&r.kind=="quality"&&r.state=="awaiting_daan").map(|r|r.id.clone()).collect::<Vec<_>>();if ids.is_empty(){return None}let mut rows=Vec::new();for id in ids{rows.push(v.change(now(),&id,if accepted{"confirmed"}else{"cancelled"},if accepted{"user_accepted"}else{"user_cancelled"})?)}Some(rows)})else{return false};for r in rows{audit(owner,&r)}true}
 pub(crate) fn kind_of(owner:&str,id:&str)->Option<String>{read(owner)?.rows.into_iter().find(|r|r.id==id).map(|r|r.kind)}
 pub(crate) fn transition(owner:&str,id:&str,s:&str,e:&str)->bool{if let Some(row)=mutate(owner,|v|v.change(now(),id,s,e)){audit(owner,&row);true}else{false}}
 pub(crate) fn settle_partial_research(owner:&str,root:&str,accepted:bool)->bool{let Some(rows)=mutate(owner,|v|{let ids=v.rows.iter().filter(|r|r.parent.as_deref()==Some(root)&&r.role=="onderzoek"&&r.kind=="research"&&r.state=="awaiting_daan").map(|r|r.id.clone()).collect::<Vec<_>>();if ids.is_empty(){return None}let mut rows=Vec::new();for id in ids{rows.push(v.change(now(),&id,if accepted{"confirmed"}else{"cancelled"},if accepted{"user_accepted"}else{"user_cancelled"})?)}Some(rows)})else{return false};for r in rows{audit(owner,&r)}true}
@@ -99,7 +113,27 @@ pub(crate) fn review_gate(owner:&str,root:&str,stage:&str,evidence:&str)->bool{i
 pub(crate) fn bind_operation(owner:&str,root:&str,operation:&str)->bool{if !opaque(operation){return false}mutate(owner,|v|{if v.rows.iter().any(|r|r.id!=root&&r.operation.as_deref()==Some(operation)){return None}let r=v.rows.iter_mut().find(|r|r.id==root&&r.parent.is_none()&&!terminal(&r.state))?;if r.operation.as_ref().is_some_and(|o|o!=operation){return None}r.operation=Some(operation.into());Some(())}).is_some()}
 pub(crate) fn state(owner:&str,id:&str)->Option<String>{let mut v=read(owner)?;v.recover(now());v.rows.into_iter().find(|r|r.id==id).map(|r|r.state)}
 pub(crate) fn lookup_operation(owner:&str,operation:&str)->Option<String>{if !opaque(operation){return None}read(owner)?.rows.into_iter().find(|r|r.operation.as_deref()==Some(operation)).map(|r|r.id)}
-fn row_value(v:&Ledger,r:&Row)->Value{json!({"id":r.id,"reference":r.reference,"parent":r.parent,"role":r.role,"origin":r.origin,"kind":r.kind,"instruction":r.instruction,"status":r.state,"evidence":r.evidence,"created":r.created,"updated":r.updated,"gates":r.gates,"required_gates":if r.parent.is_none(){v.required_gates(&r.id)}else{Vec::new()}})}
+fn row_value(v:&Ledger,r:&Row)->Value{json!({"id":r.id,"reference":r.reference,"parent":r.parent,"role":r.role,"origin":r.origin,"kind":r.kind,"instruction":r.instruction,"status":r.state,"evidence":r.evidence,"created":r.created,"updated":r.updated,"gates":r.gates,"retry_of":r.retry_of,"historical_attempt":v.rows.iter().any(|c|c.retry_of.as_deref()==Some(r.id.as_str())),"required_gates":if r.parent.is_none(){v.required_gates(&r.id)}else{Vec::new()}})}
+pub(crate) fn save_research(owner:&str,root:&str,mode:&str,query:&str,question:&str,memo:bool)->bool{
+ if !crate::public_info::public_parameters(mode,query,question){return false}
+ let Some(question)=instruction(question)else{return false};let intent=ResearchIntent{mode:mode.into(),query:query.into(),question,memo};
+ mutate(owner,|v|{let row=v.rows.iter_mut().find(|r|r.id==root&&r.parent.is_none()&&r.kind=="research"&&matches!(r.state.as_str(),"accepted"|"running"))?;if row.research.as_ref().is_some_and(|old|old!=&intent){return None}row.research=Some(intent);Some(())}).is_some()
+}
+pub(crate) fn research_retry(owner:&str,reference:&str)->Option<ResearchRetry>{let mut v=read(owner)?;v.recover(now());v.retry(reference)}
+pub(crate) fn begin_research_retry(owner:&str,reference:&str)->Option<ResearchRetry>{let (retry,row)=mutate(owner,|v|{let retry=v.retry(reference)?;let mut row=v.change(now(),&retry.root_id,"running","work_started")?;let r=v.rows.iter_mut().find(|r|r.id==retry.root_id)?;r.evidence="research_retry".into();row.evidence=r.evidence.clone();Some((retry,row))})?;audit(owner,&row);Some(retry)}
+pub(crate) fn cancel_reference(owner:&str,reference:&str)->bool{let Some(v)=read(owner)else{return false};let Some(root)=v.rows.iter().find(|r|r.reference==reference&&r.parent.is_none()&&r.kind=="research"&&r.operation.is_none()&&r.state=="awaiting_daan")else{return false};cancel_unstarted(owner,&root.id)}
+// Lightweight explicit team metadata: no task instruction, source text or
+// provider IDs leave the encrypted owner-local register. Prefer still-open
+// work over old terminal outcomes, so unresolved projects remain visible.
+pub(crate) fn team_metadata(owner:&str)->Value{
+ let Some(mut v)=read(owner)else{return json!({"available":false,"roles":{}})};v.recover(now());v.prune(now());
+ let mut roles=serde_json::Map::new();for role in ["sam","mail","betalingen","route","nieuws","onderzoek","ontwerp","schrijven","kwaliteit"]{
+  let rank=|r:&Row|match r.state.as_str(){"awaiting_daan"=>4,"unknown"=>3,"accepted"|"running"|"dispatched"|"awaiting_confirmation"=>2,_=>1};
+  let row=v.rows.iter().filter(|r|r.role==role&&(role!="sam"||r.parent.is_none())&&!v.rows.iter().any(|next|next.retry_of.as_deref()==Some(r.id.as_str()))).max_by_key(|r|(rank(r),r.updated,r.created));
+  if let Some(r)=row{roles.insert(role.into(),json!({"reference":r.reference,"status":r.state,"tijd":r.updated,"kind":r.kind}));}
+ }
+ json!({"available":true,"roles":roles})
+}
 pub(crate) fn snapshot(owner:&str)->Value{snapshot_reference(owner,None)}
 pub(crate) fn snapshot_reference(owner:&str,reference:Option<&str>)->Value{let Some(mut v)=read(owner)else{return json!({"available":false})};v.recover(now());v.prune(now());if let Some(reference)=reference{if reference.len()>24||!reference.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'-'|b'.')){return json!({"available":true,"assignments":[],"found":false})}let Some(r)=v.rows.iter().find(|r|r.reference==reference)else{return json!({"available":true,"assignments":[],"found":false})};let root=r.parent.as_ref().unwrap_or(&r.id);return json!({"available":true,"found":true,"assignments":v.rows.iter().filter(|r|&r.id==root||r.parent.as_ref()==Some(root)).map(|r|row_value(&v,r)).collect::<Vec<_>>()})}json!({"available":true,"assignments":v.rows.iter().rev().take(200).map(|r|row_value(&v,r)).collect::<Vec<_>>()})}
 
@@ -112,4 +146,6 @@ pub(crate) fn snapshot_reference(owner:&str,reference:Option<&str>)->Value{let S
  assert!(v.change(t,&a,"confirmed","feedback_delivered").is_none());assert!(v.gate(t,&a,"final","packages_verified").is_some());assert!(v.change(t,&a,"confirmed","feedback_delivered").is_some());
  let b=v.add(t,"native","memo","Fictieve andere memo",None).unwrap();v.change(t,&b,"dispatched","provider_dispatched").unwrap();v.rows.iter_mut().find(|r|r.id==b).unwrap().boot="old-boot".into();v.recover(t+1);assert!(v.change(t+1,&b,"running","prewrite_retry").is_none());assert!(v.change(t+1,&b,"confirmed","provider_verified").is_some());
 }
+#[test]fn explicit_research_retry_preserves_failed_attempt(){let t=1798675200;let mut v=Ledger::default();let a=v.add(t,"native","research","Openbare feiten over de maan",None).unwrap();v.change(t,&a,"running","work_started").unwrap();let c=v.child(t,&a,"onderzoek","research","Maan").unwrap();v.change(t,&c,"running","work_started").unwrap();v.change(t,&c,"failed","work_failed").unwrap();v.change(t,&a,"awaiting_daan","partial_result").unwrap();let reference=v.rows[0].reference.clone();assert!(v.retry(&reference).unwrap().memo.is_none());v.rows[0].research=Some(ResearchIntent{mode:"web".into(),query:"Openbare feiten over de maan".into(),question:"Openbare feiten over de maan".into(),memo:false});assert_eq!(v.retry(&reference).unwrap().memo,Some(false));v.change(t,&a,"running","work_started").unwrap();v.rows[0].evidence="research_retry".into();let c2=v.child(t,&a,"onderzoek","research","Maan").unwrap();assert_eq!(v.rows.last().unwrap().retry_of.as_deref(),Some(c.as_str()));assert!(v.change(t,&a,"confirmed","feedback_delivered").is_none());v.change(t,&c2,"running","work_started").unwrap();v.change(t,&c2,"confirmed","result_ready").unwrap();assert!(v.change(t,&a,"confirmed","feedback_delivered").is_some());assert_eq!(v.rows[1].state,"failed");}
+
 }

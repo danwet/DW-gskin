@@ -408,19 +408,119 @@ def scout_page(url,deadline,fetch=None,local_review=None):
     # summarize factual evidence, not repeat passage text or instructions.
     return {"broninhoud":body[:1900],"bronstatus":"gelezen","geraadpleegd":now().isoformat(),**({"datum":reader.date} if reader.date else {}),**({"review_candidates":local_review_rows(raw,local_review)} if local_review else {})}
 
+# DDGS 9.16.3 ships engines that are explicitly disabled by its maintainers.
+# Never pass unavailable names: absent names silently activate randomized
+# "auto" search, which misstates provenance and may hit unrelated providers.
+SEARCH_ENGINES={"text":("brave","bing","duckduckgo","startpage","mojeek","yahoo"),"news":("duckduckgo","bing","yahoo")}
+SEARCH_PROVIDER_KEYS={"brave","bing","google","mojeek"}
+def enabled_search_engines(registry,category):
+    rows=[];providers=set()
+    for name in SEARCH_ENGINES.get(category,()):
+        engine=registry.get(category,{}).get(name)
+        provider=getattr(engine,"provider",None)
+        if engine is None or getattr(engine,"disabled",True) or provider not in SEARCH_PROVIDER_KEYS or provider in providers:continue
+        providers.add(provider);rows.append((name,provider))
+    return rows[:2]
+
+def search_error(exc):
+    # The installed wrapper may nest an exception or discard an HTTP response.
+    # A wrapper "No results found" is NOT proof the provider returned zero.
+    seen=set();current=exc;parts=[];retry=None
+    for _ in range(4):
+        if not isinstance(current,BaseException) or id(current) in seen:break
+        seen.add(id(current));parts.append(type(current).__name__.lower()+" "+str(current).lower())
+        headers=getattr(getattr(current,"response",None),"headers",None) or getattr(current,"headers",None)
+        if headers:
+            try:
+                raw=headers.get("Retry-After");seconds=int(raw)
+                if seconds>=0:retry=max(retry or 0,seconds)
+            except Exception:
+                try:
+                    from email.utils import parsedate_to_datetime
+                    when=parsedate_to_datetime(raw);retry=max(retry or 0,int((when-now()).total_seconds()))
+                except Exception:pass
+        current=next((x for x in getattr(current,"args",()) if isinstance(x,BaseException)),None) or current.__cause__
+    t=" ".join(parts)
+    if any(w in t for w in ("429","rate limit","ratelimitexception","too many requests")):return "zoekdienst_beperking",max(900,retry or 0)
+    if any(w in t for w in ("403","captcha","forbidden","access denied")):return "zoekdienst_geblokkeerd",max(1800,retry or 0)
+    if any(w in t for w in ("timeout","timed out")):return "zoekdienst_timeout",max(60,retry or 0)
+    if "no results found" in t:return "zoekdienst_leeg_onbevestigd",max(120,retry or 0)
+    return "zoekdienst_onbereikbaar",max(60,retry or 0)
+
+def provider_backoff(provider,seconds=0,clock=time.time):
+    # Small local cache contains ONLY provider name and next permissible time,
+    # no search words, account, result, raw exception or access token.
+    if provider not in SEARCH_PROVIDER_KEYS:return True
+    p=CACHE/"scout-provider-backoff.json";lock=CACHE/"scout-provider-backoff.lock"
+    try:
+        import fcntl,os,tempfile
+        CACHE.mkdir(parents=True,exist_ok=True)
+        if p.is_symlink() or lock.is_symlink():return True
+        fd=os.open(lock,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,"r+") as guard:
+            fcntl.flock(guard,fcntl.LOCK_EX)
+            data={}
+            if p.exists() and p.stat().st_size<=2048:
+                try:data=json.loads(p.read_text())
+                except Exception:data={}
+            at=clock();data={k:v for k,v in data.items() if k in SEARCH_PROVIDER_KEYS and type(v) in (float,int) and at<v<=at+30*86400} if isinstance(data,dict) else {}
+            if seconds:
+                data[provider]=max(data.get(provider,0),at+min(30*86400,max(0,seconds)))
+                out=tempfile.NamedTemporaryFile(mode="w",dir=CACHE,prefix=".scout-backoff-",delete=False)
+                try:
+                    with out:json.dump(data,out,separators=(",",":"))
+                    os.replace(out.name,p)
+                finally:
+                    if os.path.exists(out.name):os.unlink(out.name)
+            return data.get(provider,0)>at
+    except Exception:return True
+
+def bounded_ddgs_search(query,category,deadline,local_review=None,client_class=None,registry=None,cooldown=provider_backoff,filter_results=None):
+    if client_class is None or registry is None:
+        try:
+            from ddgs import DDGS
+            from ddgs.engines import ENGINES
+            client_class=DDGS;registry=ENGINES
+        except ImportError:return [],[],["zoekbibliotheek_ontbreekt"]
+    engines=enabled_search_engines(registry,category)
+    if not engines:return [],[],["zoekdienst_geen_ingeschakelde"]
+    results=[];used=[];issues=[]
+    for name,provider in engines:
+        if deadline-time.monotonic()<1:break
+        if cooldown(provider):
+            issues.append("zoekdienst_wachttijd");continue
+        try:
+            # One request per independent enabled provider, no automatic
+            # retries, no alternate alias for the same provider.
+            with client_class(timeout=min(5,max(1,int(deadline-time.monotonic())))) as client:
+                raw=client.news(query,region="nl-nl",timelimit="w",max_results=5,backend=name) if category=="news" else client.text(query,region="nl-nl",max_results=10,backend=name)
+            if not isinstance(raw,list):raise ValueError("unusable provider response")
+            if raw:
+                used.append(name);results.extend(raw[:10])
+                usable=filter_results(results) if filter_results else results
+                # One provider often suffices; broaden once when the first
+                # result set lacks enough relevant independent sources.
+                if len(usable)>=(6 if local_review else 4):break
+            else:issues.append("geen_zoekresultaat")
+        except Exception as exc:
+            code,wait=search_error(exc);issues.append(code);cooldown(provider,wait)
+    return results[:20],used,issues
+
+def scout_failure(issues):
+    # Prefer the actually observed transport/block status over ambiguous
+    # empty wrapper results; never infer a rate limit without evidence.
+    precedence=("zoekdienst_beperking","zoekdienst_geblokkeerd","zoekdienst_timeout","zoekdienst_onbereikbaar","zoekdienst_wachttijd","zoekdienst_leeg_onbevestigd","zoekbibliotheek_ontbreekt","zoekdienst_geen_ingeschakelde","geen_zoekresultaat")
+    code=next((k for k in precedence if k in issues),"geen_zoekresultaat")
+    message={"zoekdienst_beperking":"Een openbare zoekprovider beperkt verzoeken. Ik wacht de providertermijn af.","zoekdienst_geblokkeerd":"Een openbare zoekprovider wees de aanvraag af; ik omzeil die beperking niet.","zoekdienst_timeout":"De openbare zoekprovider reageerde niet op tijd.","zoekdienst_onbereikbaar":"De openbare zoekprovider gaf geen bruikbaar antwoord.","zoekdienst_wachttijd":"De openbare zoekprovider heeft nog een wachttijd.","zoekdienst_leeg_onbevestigd":"De zoekbibliotheek gaf geen resultaat, maar kon een lege zoekuitkomst niet onderscheiden van een providerfout.","zoekbibliotheek_ontbreekt":"De lokale zoekbibliotheek is niet beschikbaar.","zoekdienst_geen_ingeschakelde":"Er is geen ondersteunde ingeschakelde algemene zoekprovider.","geen_zoekresultaat":"Er kwamen geen bruikbare relevante zoekresultaten terug."}[code]
+    return {**failed(message),"foutcode":code,"bronpogingen":list(dict.fromkeys(issues))[:8]}
+
 def scout_search(query,deadline,local_review=None):
     import queue,threading
     try:import public_form as f
     except ImportError:return {**failed("De beveiligde openbare bronlezer is niet beschikbaar."),"foutcode":"zoekbibliotheek_ontbreekt"}
-    try:
-        from ddgs import DDGS
-        with DDGS(timeout=min(5,max(1,int(deadline-time.monotonic())))) as client:
-            results=client.text(query,region="nl-nl",max_results=10,backend="brave,bing")
-        rows=scout_candidates(results,query,f.check_url,local_review)
-    except Exception as exc:
-        t=str(exc).lower();code="zoekdienst_geblokkeerd" if any(w in t for w in ("403","captcha","forbidden","access denied")) else "zoekdienst_beperking" if "429" in t or "rate limit" in t else "zoekdienst_timeout" if "timeout" in t else "zoekdienst_onbereikbaar"
-        return {**failed("Scout kreeg geen bruikbare openbare zoekresultaten. De bron is mogelijk tijdelijk beperkt."),"foutcode":code}
-    if not rows:return {**failed("Scout vond geen bruikbare, relevante openbare bronnen."),"foutcode":"geen_zoekresultaat"}
+    results,providers,issues=bounded_ddgs_search(query,"text",deadline,local_review,filter_results=lambda values:scout_candidates(values,query,f.check_url,local_review))
+    rows=scout_candidates(results,query,f.check_url,local_review)
+    if not rows:return scout_failure(issues or ["geen_zoekresultaat"])
     # Four candidate reads max, 3 concurrent, only explicit query. Each public
     # host is checked independently; never read social posts as verified facts.
     targets=[(i,r) for i,r in enumerate(rows) if r["brontype"]!="ervaringsbericht"][:7 if local_review else 4];q=queue.Queue();slots=threading.Semaphore(3)
@@ -436,7 +536,7 @@ def scout_search(query,deadline,local_review=None):
         try:i,value=q.get(timeout=max(.01,deadline-time.monotonic()))
         except queue.Empty:break
         if value and count<(6 if local_review else 3):rows[i].update(value);count+=1
-    return {"beschikbaar":True,"bron":"Scout: openbare webzoekresultaten via DDGS (Brave/Bing geconfigureerd)","bron_type":"scout","opgehaald":now().isoformat(),"bronnen_gevonden":len(rows),"bronnen_gelezen":count,"items":rows,"beperking":f"{count} van {len(rows)} unieke bronnen hadden leesbare gecontroleerde openbare pagina-inhoud. Overige zijn alleen zoekfragmenten; institutionele herkomst is geen garantie van juistheid. Vergelijk onafhankelijke feiten en datums, benoem tegenspraak, onzekerheid en ervaringsberichten; citeer geen lange passages."}
+    return {"beschikbaar":True,"bron":"Scout: openbare webzoekresultaten via "+", ".join(providers),"bronpogingen":list(dict.fromkeys(issues))[:8],"bron_type":"scout","opgehaald":now().isoformat(),"bronnen_gevonden":len(rows),"bronnen_gelezen":count,"items":rows,"beperking":f"{count} van {len(rows)} unieke bronnen hadden leesbare gecontroleerde openbare pagina-inhoud. Overige zijn alleen zoekfragmenten; institutionele herkomst is geen garantie van juistheid. Vergelijk onafhankelijke feiten en datums, benoem tegenspraak, onzekerheid en ervaringsberichten; citeer geen lange passages."}
 
 def search(mode,query,recipe=False,scout=False,budget_sec=25,local_review=None):
     if not safe_query(query):return failed("Zoek alleen met korte, openbare trefwoorden zonder privégegevens.")
@@ -456,34 +556,25 @@ def search(mode,query,recipe=False,scout=False,budget_sec=25,local_review=None):
         query="recept "+subject
     if mode=="web" and scout and not is_recipe:
         budget=max(8,min(35,budget_sec if type(budget_sec) in (int,float) else 25))
-        scout_result=scout_search(query,time.monotonic()+budget,local_review)
+        scout_deadline=time.monotonic()+budget
+        search_deadline=scout_deadline-(0 if local_review else 4)
+        scout_result=scout_search(query,search_deadline,local_review)
         if scout_result.get("beschikbaar"):return scout_result
         # Stable encyclopedia fallback is still a real source, never live data.
-        alternate=encyclopedia(query,min(time.monotonic()+4,deadline))
+        alternate=encyclopedia(query,min(time.monotonic()+4,scout_deadline)) if not local_review else None
         return alternate or scout_result
-    status="geen_zoekresultaat"
-    try:
-        from ddgs import DDGS
-        if deadline-time.monotonic()>1:
-            with DDGS(timeout=min(4,max(1,int(deadline-time.monotonic())))) as client:
-                if mode=="nieuws":results=client.news(query,region="nl-nl",timelimit="w",max_results=5)
-                else:results=client.text(query,region="nl-nl",max_results=5,backend="brave,bing")
-            rows=[]
-            for r in results[:5]:
-                link=public_url(r.get("url") or r.get("href"));title=text(r.get("title"),180)
-                if not link or not title:continue
-                rows.append({"titel":title,"bron":text(r.get("source") or urllib.parse.urlsplit(link).hostname,100),"url":link,"datum":text(r.get("date"),40) or None,"samenvatting_zoekresultaat":text(r.get("body"),300)})
-            if rows:return {"beschikbaar":True,"bron":"publieke zoekresultaten, geen volledige artikelen","opgehaald":now().isoformat(),"items":rows,"beperking":"Dit zijn zoekresultaten en korte samenvattingen, geen gecontroleerde volledige bronpagina's. Noem ontbrekende details eerlijk."}
-        else:status="zoektermijn"
-    except ImportError:status="zoekbibliotheek_ontbreekt"
-    except Exception as exc:
-        # Never log queries, raw provider errors, proxy details or credentials.
-        t=str(exc).lower();status="zoekdienst_geblokkeerd" if any(w in t for w in ("403","captcha","forbidden","access denied")) else "zoekdienst_beperking" if "429" in t or "rate limit" in t else "zoekdienst_timeout" if "timeout" in t else "zoekdienst_onbereikbaar"
+    results,providers,issues=bounded_ddgs_search(query,"news" if mode=="nieuws" else "text",deadline)
+    rows=[]
+    for r in results[:5]:
+        if not isinstance(r,dict):continue
+        link=public_url(r.get("url") or r.get("href"));title=text(r.get("title"),180)
+        if not link or not title:continue
+        rows.append({"titel":title,"bron":text(r.get("source") or urllib.parse.urlsplit(link).hostname,100),"url":link,"datum":text(r.get("date"),40) or None,"samenvatting_zoekresultaat":text(r.get("body"),300)})
+    if rows:return {"beschikbaar":True,"bron":"Openbare zoekresultaten via "+", ".join(providers),"opgehaald":now().isoformat(),"items":rows,"beperking":"Dit zijn zoekresultaten en korte samenvattingen, geen gecontroleerde volledige bronpagina's. Noem ontbrekende details eerlijk."}
     if mode=="web" and not is_recipe:
         alternate=encyclopedia(query,deadline)
         if alternate:return alternate
-    reason={"zoekbibliotheek_ontbreekt":"De lokale openbare zoekbibliotheek is niet geïnstalleerd.","zoekdienst_geblokkeerd":"De openbare webzoekdienst weigerde deze zoekaanvraag; ik heb geen betrouwbare bron gevonden.","zoekdienst_beperking":"De openbare webzoekdienst beperkt tijdelijk zoekaanvragen; geen betrouwbare bron gevonden.","zoekdienst_timeout":"De openbare webzoekdienst antwoordde niet op tijd.","zoektermijn":"De openbare bronnen reageerden niet binnen de zoektijd.","geen_zoekresultaat":"Ik vond geen bruikbare openbare zoekresultaten.","zoekdienst_onbereikbaar":"De openbare zoekdienst gaf tijdelijk geen bruikbaar antwoord."}[status]
-    return {**failed(reason),"foutcode":status}
+    return scout_failure(issues or ["geen_zoekresultaat"])
 
 def tag(el): return el.tag.rsplit("}",1)[-1]
 def first(el,name):

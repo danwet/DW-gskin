@@ -28,7 +28,8 @@ html.dark .focus-log{--log-attention:#f1b08a;--log-attention-bg:#514039;--log-su
 .focus-log .role-onderzoek{--role-color:#55768f}
 .focus-log .role-ontwerp{--role-color:#916879}
 .focus-log .role-schrijven{--role-color:#776e58}
-html.dark .focus-log .role-mail{--role-color:#b3c5ed}html.dark .focus-log .role-betalingen{--role-color:#9bc5b7}html.dark .focus-log .role-route{--role-color:#d4be91}html.dark .focus-log .role-nieuws{--role-color:#c3b4e2}html.dark .focus-log .role-onderzoek{--role-color:#a6c5dc}html.dark .focus-log .role-ontwerp{--role-color:#ddb5ca}html.dark .focus-log .role-schrijven{--role-color:#d4c6a9}
+.focus-log .role-kwaliteit{--role-color:#4f817a}
+html.dark .focus-log .role-mail{--role-color:#b3c5ed}html.dark .focus-log .role-betalingen{--role-color:#9bc5b7}html.dark .focus-log .role-route{--role-color:#d4be91}html.dark .focus-log .role-nieuws{--role-color:#c3b4e2}html.dark .focus-log .role-onderzoek{--role-color:#a6c5dc}html.dark .focus-log .role-ontwerp{--role-color:#ddb5ca}html.dark .focus-log .role-schrijven{--role-color:#d4c6a9}html.dark .focus-log .role-kwaliteit{--role-color:#9dd6cc}
 .focus-log-toolbar{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:17px 24px 14px;min-width:0}
 .focus-log-view{display:flex;flex-direction:column;min-width:0;gap:2px}.focus-log-view strong{font-size:14px;font-weight:650;color:var(--ink)}.focus-log-view>span{font-size:11px;color:var(--muted);line-height:1.4}
 .focus-log-tools{display:flex;align-items:center;flex-wrap:wrap;gap:7px;justify-content:flex-end;min-width:0}
