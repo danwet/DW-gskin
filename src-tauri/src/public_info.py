@@ -1,7 +1,7 @@
 """Public, read-only sources. Only explicitly requested queries; no account or private context."""
 import datetime as dt
 from zoneinfo import ZoneInfo
-import gzip, io, json, pathlib, re, struct, sys, urllib.parse, urllib.request, xml.etree.ElementTree as ET, zipfile
+import gzip, html, io, json, pathlib, re, struct, sys, time, unicodedata, urllib.parse, urllib.request, xml.etree.ElementTree as ET, zipfile
 
 CACHE = pathlib.Path.home()/".cache/focus/web-search"
 NDW = "https://opendata.ndw.nu/"
@@ -17,9 +17,9 @@ def public_url(value):
     return text(value,400) if p.scheme in ("https","http") and p.hostname and not p.username and not p.password else ""
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs): return None
-def get(url, maximum=1024*1024, timeout=7):
+def get(url, maximum=1024*1024, timeout=7, user_agent="Focus Studio personal assistant/3.0"):
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
-    with opener.open(urllib.request.Request(url,headers={"User-Agent":"Focus Studio personal assistant/3.0","Accept":"*/*"}),timeout=timeout) as r:
+    with opener.open(urllib.request.Request(url,headers={"User-Agent":user_agent,"Accept":"*/*"}),timeout=timeout) as r:
         data=r.read(maximum+1)
         if len(data)>maximum: raise ValueError("bron te groot")
         return data
@@ -50,28 +50,145 @@ def headlines():
     if sources:
         return {"beschikbaar":bool(rows),"monitor_beschikbaar":True,"bron":"NOS RSS, actuele koppen","opgehaald":now().isoformat(),"opgehaald_epoch":int(now().timestamp()),"items":rows[:7],"monitor_items":rows[:40],"bronnen_beschikbaar":sources}
     return failed("De actuele nieuwsfeeds waren niet beschikbaar of bevatten geen recente koppen.")
-def search(mode,query):
+# Independent, documented public API; no general private-page crawling,
+# credentials, search-engine access-control bypass, or paid provider.
+WIKI_HOSTS={"nl.wikibooks.org","en.wikibooks.org","nl.wikipedia.org","en.wikipedia.org"}
+WIKI_UA="FocusPublicLookup/1.0 (personal desktop app; https://dw-gskin.vercel.app)"
+RECIPE_WORDS={"recept","recepten","receptje","recipe","recipes","bereidingswijze","ingrediënten","ingredienten","ingredients"}
+SEARCH_FILLERS=RECIPE_WORDS|{"zoek","zoekterm","op","voor","een","het","de","van","maak","maken","hoe","ik","je","me","geef","graag","lekker","makkelijk","eenvoudig","for","a","the","how","to","make","please","find"}
+def words(value):
+    n=unicodedata.normalize("NFKD",str(value).casefold())
+    return re.findall(r"[^\W_]+","".join(c for c in n if not unicodedata.combining(c)),re.UNICODE)
+def recipe_query(query):return any(w in RECIPE_WORDS or w in {"ingredienten","recept","recipe"} for w in words(query))
+def close_word(a,b):
+    if a==b:return True
+    if min(len(a),len(b))<5 or abs(len(a)-len(b))>1:return False
+    if len(a)==len(b):return sum(x!=y for x,y in zip(a,b))<=1
+    if len(a)>len(b):a,b=b,a
+    return any(b[:i]+b[i+1:]==a for i in range(len(b)))
+def relevant(title,subject):
+    target=words(title);terms=[w for w in words(subject) if len(w)>=3 and w not in SEARCH_FILLERS]
+    return bool(terms) and all(any(close_word(w,v) for v in target) for w in terms)
+def wiki(host,params,deadline):
+    if host not in WIKI_HOSTS:raise ValueError("ongeldige bron")
+    left=deadline-time.monotonic()
+    if left<=.4:raise TimeoutError("zoektermijn")
+    endpoint="https://"+host+"/w/api.php?"+urllib.parse.urlencode({**params,"format":"json","utf8":"1"})
+    return json.loads(get(endpoint,300_000,min(3.0,left),WIKI_UA))
+def wiki_candidates(host,subject,deadline,recipe=False):
+    title_prefix="Kookboek/" if host=="nl.wikibooks.org" else "Cookbook:"
+    term=subject if host.startswith("nl.") or not recipe else "Cookbook:"+subject
+    queries=[term]
+    parts=words(subject)
+    # A generic title-prefix fallback for ordinary one-character spelling
+    # variants, not a hardcoded dish or fabricated recipe.
+    if recipe and len(parts)==1 and len(parts[0])>=6 and host.startswith("nl."):
+        queries.append("intitle:"+parts[0][:-1]+"*")
+    for q in queries:
+        data=wiki(host,{"action":"query","list":"search","srsearch":q,"srlimit":5},deadline)
+        candidates=[r for r in data.get("query",{}).get("search",[]) if isinstance(r.get("pageid"),int) and (not recipe or str(r.get("title","")).startswith(title_prefix)) and relevant(r.get("title",""),subject)]
+        if candidates:return candidates[:3]
+    return []
+def wiki_extracts(host,candidates,deadline):
+    if not candidates:return []
+    data=wiki(host,{"action":"query","prop":"extracts","pageids":"|".join(str(c["pageid"]) for c in candidates),"explaintext":"1","exchars":"4500","exlimit":"3"},deadline)
+    pages=data.get("query",{}).get("pages",{})
+    return [pages.get(str(c["pageid"]),{}) for c in candidates]
+def recipe_parts(raw):
+    section=None; ingredients=[];steps=[];quality=0
+    for line in raw.splitlines():
+        line=line.strip()
+        if not line:continue
+        heading=re.fullmatch(r"(={2,6})\s*(.*?)\s*\1",line)
+        if heading:
+            h=heading.group(2).strip();n=" ".join(words(h));level=len(heading.group(1))
+            if level==2:
+                if any(w in n for w in ("ingredient","benodigdheden","benodigd")):section="ingredients"
+                elif any(w in n for w in ("bereiding","bereidingswijze","procedure","direction","instruction","methode","method","recept","preparation")):
+                    section="steps";quality=2 if n!="recept" else 1
+                else:section=None
+            elif section and h:
+                (ingredients if section=="ingredients" else steps).append(h+":")
+            continue
+        if section:
+            clean=re.sub(r"^[*#;:\-]+\s*","",line).strip()
+            if clean:(ingredients if section=="ingredients" else steps).append(clean)
+    if not ingredients or not steps or sum(map(len,ingredients))<25 or sum(map(len,steps))<70:return None
+    return ingredients,steps,quality
+def recipe_source(query,deadline):
+    subject=" ".join(w for w in words(query) if w not in SEARCH_FILLERS)[:110]
+    if not subject:return None
+    for host in ("nl.wikibooks.org","en.wikibooks.org"):
+        if deadline-time.monotonic()<1:break
+        try:
+            candidates=wiki_candidates(host,subject,deadline,True);pages=wiki_extracts(host,candidates,deadline)
+            complete=[]
+            for p in pages:
+                raw=p.get("extract","");parts=recipe_parts(raw)
+                if parts:complete.append((parts[2],p,parts))
+            if not complete:continue
+            # Prefer a complete explicit preparation section over an unfinished
+            # generic recipe page. Equal scores retain the search ranking.
+            _,page,(ingredients,steps,_)=max(complete,key=lambda x:x[0]);title=page["title"].split("/",1)[-1].split(":",1)[-1]
+            link="https://"+host+"/wiki/"+urllib.parse.quote(page["title"].replace(" ","_"),safe="/:")
+            combined="Ingrediënten: "+"; ".join(ingredients)+". Bereiding: "+" ".join(steps)
+            answer="Ik vond "+title+" bij Wikibooks Kookboek. "+combined
+            # Direct Dutch readback only when the complete bounded source fits;
+            # longer/English recipes go to the existing local source analysis.
+            spoken=answer if host.startswith("nl.") and len(answer)<=1180 else None
+            return {"beschikbaar":True,"bron":"Wikibooks Kookboek (openbare receptbron, CC BY-SA)","bron_type":"recept","opgehaald":now().isoformat(),"recept_spraak":spoken,"items":[{"titel":title,"bron":host,"url":link,"licentie":"CC BY-SA","broninhoud":combined[:4300],"ingrediënten":ingredients,"bereiding":steps}],"beperking":"De ingrediënten en stappen komen uit het genoemde recept. Voeg geen ontbrekende hoeveelheden, oventijden of temperaturen toe."}
+        except Exception:continue
+    return None
+def stable_fact_query(q):return not any(w in words(q) for w in ("nieuws","laatste","actueel","vandaag","morgen","nu","live","openingstijden","prijs","prijzen","kosten","beschikbaar","weer","vertrektijd","dienstregeling","vacature","vacatures","uitslag","koers","recept","recipe","tickets"))
+def encyclopedia(query,deadline):
+    if not stable_fact_query(query):return None
+    # Only use a relevant public encyclopedia as background, never represent
+    # it as live news, schedules, prices or a full web-search replacement.
+    subject=" ".join(w for w in words(query) if w not in SEARCH_FILLERS and w not in {"wat","is","zijn","wie","waar","waarom","welke","betekent","vertel","over"})[:140]
+    if not subject:return None
+    for host in ("nl.wikipedia.org","en.wikipedia.org"):
+        if deadline-time.monotonic()<1:break
+        try:
+            rows=wiki_candidates(host,subject,deadline);pages=wiki_extracts(host,rows,deadline);items=[]
+            for p in pages:
+                extract=p.get("extract","")
+                if not extract.strip():continue
+                title=p["title"];items.append({"titel":title,"bron":host,"url":"https://"+host+"/wiki/"+urllib.parse.quote(title.replace(" ","_"),safe=":"),"broninhoud":text(extract,1800)})
+            if items:return {"beschikbaar":True,"bron":"Wikipedia; openbare achtergrondinformatie","bron_type":"encyclopedie","opgehaald":now().isoformat(),"items":items,"beperking":"De gewone webzoekdienst antwoordde niet; deze encyclopedische achtergrondinformatie is geen actuele live bevestiging."}
+        except Exception:continue
+    return None
+def search(mode,query,recipe=False):
     if not safe_query(query):return failed("Zoek alleen met korte, openbare trefwoorden zonder privégegevens.")
     if mode=="nieuws" and not query.strip():return headlines()
     if not query.strip():return failed("Geen zoekterm meegegeven.")
+    deadline=time.monotonic()+13
+    is_recipe=mode=="web" and (recipe or recipe_query(query))
+    if is_recipe:
+        r=recipe_source(query,min(deadline,time.monotonic()+8))
+        if r:return r
+    status="geen_zoekresultaat"
     try:
         from ddgs import DDGS
-        with DDGS(timeout=5) as client:
-            if mode=="nieuws":
-                results=client.news(query,region="nl-nl",timelimit="w",max_results=5)
-            else:
-                # The public search backend can intermittently return no hits.
-                # Use a tested, narrowly bounded provider list instead of the large auto fanout.
-                results=client.text(query,region="nl-nl",max_results=5,backend="brave,bing")
-        rows=[]
-        for r in results[:5]:
-            link=public_url(r.get("url") or r.get("href"))
-            title=text(r.get("title"),180)
-            if not link or not title:continue
-            rows.append({"titel":title,"bron":text(r.get("source") or urllib.parse.urlsplit(link).hostname,100),"url":link,"datum":text(r.get("date"),40) or None,"samenvatting_zoekresultaat":text(r.get("body"),300)})
-        return {"beschikbaar":True,"bron":"publieke zoekresultaten, geen volledige artikelen","opgehaald":now().isoformat(),"items":rows} if rows else failed("Ik vond geen bruikbare openbare zoekresultaten.")
-    except ImportError:return failed("De lokale openbare zoekbibliotheek is niet geïnstalleerd.")
-    except Exception:return failed("De openbare zoekdienst gaf geen bruikbaar antwoord. Probeer het later opnieuw.")
+        if deadline-time.monotonic()>1:
+            with DDGS(timeout=min(4,max(1,int(deadline-time.monotonic())))) as client:
+                if mode=="nieuws":results=client.news(query,region="nl-nl",timelimit="w",max_results=5)
+                else:results=client.text(query,region="nl-nl",max_results=5,backend="brave,bing")
+            rows=[]
+            for r in results[:5]:
+                link=public_url(r.get("url") or r.get("href"));title=text(r.get("title"),180)
+                if not link or not title:continue
+                rows.append({"titel":title,"bron":text(r.get("source") or urllib.parse.urlsplit(link).hostname,100),"url":link,"datum":text(r.get("date"),40) or None,"samenvatting_zoekresultaat":text(r.get("body"),300)})
+            if rows:return {"beschikbaar":True,"bron":"publieke zoekresultaten, geen volledige artikelen","opgehaald":now().isoformat(),"items":rows,"beperking":"Dit zijn zoekresultaten en korte samenvattingen, geen gecontroleerde volledige bronpagina's. Noem ontbrekende details eerlijk."}
+        else:status="zoektermijn"
+    except ImportError:status="zoekbibliotheek_ontbreekt"
+    except Exception as exc:
+        # Never log queries, raw provider errors, proxy details or credentials.
+        t=str(exc).lower();status="zoekdienst_geblokkeerd" if any(w in t for w in ("403","captcha","forbidden","access denied")) else "zoekdienst_beperking" if "429" in t or "rate limit" in t else "zoekdienst_timeout" if "timeout" in t else "zoekdienst_onbereikbaar"
+    if mode=="web" and not is_recipe:
+        alternate=encyclopedia(query,deadline)
+        if alternate:return alternate
+    reason={"zoekbibliotheek_ontbreekt":"De lokale openbare zoekbibliotheek is niet geïnstalleerd.","zoekdienst_geblokkeerd":"De openbare webzoekdienst weigerde deze zoekaanvraag; ik heb geen betrouwbare bron gevonden.","zoekdienst_beperking":"De openbare webzoekdienst beperkt tijdelijk zoekaanvragen; geen betrouwbare bron gevonden.","zoekdienst_timeout":"De openbare webzoekdienst antwoordde niet op tijd.","zoektermijn":"De openbare bronnen reageerden niet binnen de zoektijd.","geen_zoekresultaat":"Ik vond geen bruikbare openbare zoekresultaten.","zoekdienst_onbereikbaar":"De openbare zoekdienst gaf tijdelijk geen bruikbaar antwoord."}[status]
+    return {**failed(reason),"foutcode":status}
 
 def tag(el): return el.tag.rsplit("}",1)[-1]
 def first(el,name):
@@ -152,7 +269,7 @@ def traffic(query):
 def main(d):
     mode=d.get("modus");q=d.get("zoekterm","")
     if mode=="verkeer":return traffic(q)
-    if mode in ("nieuws","web"):return search(mode,q)
+    if mode in ("nieuws","web"):return search(mode,q,d.get("recept") is True)
     return failed("Onbekende openbare bron.")
 if __name__=="__main__":
     try: result=main(json.load(sys.stdin))
