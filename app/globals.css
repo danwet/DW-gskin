@@ -3028,6 +3028,18 @@ button.menubalk-tab {
 .gskin2-documentvel article.focus-notitie-papier{flex:1 1 0;min-height:0;overflow:hidden;width:100%;padding-bottom:0}
 .gskin2-documentvel .focus-notitie-papier>header{flex:0 0 auto;max-height:50%;overflow:auto;background:var(--atelier-paper)}
 .gskin2-documentvel .focus-notitie-papier>.focus-notitie-body{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding-bottom:clamp(12px,5cqi,28px)}
+/* Only the four exact provider-verified memo presets may colour the paper.
+   The original OpenUI frame, single header divider, date and action footer stay intact. */
+.focus-notitie-papier[data-memo-ontwerp=compact]{--memo-accent:#333d52;--memo-vlak:#ebedf0}
+.focus-notitie-papier[data-memo-ontwerp=onderzoek]{--memo-accent:#403b61;--memo-vlak:#eeebf7}
+.focus-notitie-papier[data-memo-ontwerp=recept]{--memo-accent:#3d524a;--memo-vlak:#edf3ee}
+.focus-notitie-papier[data-memo-ontwerp=weer]{--memo-accent:#334d69;--memo-vlak:#eaf1f8}
+.focus-notitie-papier[data-memo-ontwerp] .focus-memo-ontwerp-kop{margin-top:10px;padding:14px 18px 16px;border-radius:6px;background:var(--memo-accent);color:#fff}
+.focus-notitie-papier[data-memo-ontwerp] .focus-memo-ontwerp-kop :is(h3,p){color:#fff}
+.focus-notitie-papier[data-memo-ontwerp] .focus-memo-ontwerp-kop h3{margin:0 0 4px}
+.focus-notitie-papier[data-memo-ontwerp] .focus-notitie-body h4{padding:9px 12px;border-radius:3px;background:var(--memo-vlak);color:var(--memo-accent)}
+.focus-notitie-papier[data-memo-ontwerp] .focus-notitie-body h5{color:var(--memo-accent)}
+
 .gskin2-documentvel-acties:has(>.focus-notitie-acties){padding:12px var(--documentvel-pad) 18px;flex:none}
 .gskin2-documentvel .focus-notitie-acties .atelier-actions button:disabled{opacity:.45;cursor:default}
 /* Uploaden en uitlezen in het documentvel. */
@@ -4577,7 +4589,7 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak::before{content:none}
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([data-actief=true]):not([hidden])) .focus-kaart-achtergrond .focus-kaart-rand.links{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([data-actief=true]):not([hidden])) .gskin2-context-vak::before{content:"";top:0;height:max(0px,calc(var(--gskin2-context-streep,100%) - 1px));background:color-mix(in srgb,var(--page) 86%,transparent)}
-  .dark .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([data-actief=true]):not([hidden])) .gskin2-context-vak::before{background:color-mix(in srgb,var(--page) 90%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+  .dark .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([data-actief=true]):not([hidden])) .gskin2-context-vak::before{background:color-mix(in srgb,var(--page) 96%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
   :root:not(.dark) .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([data-actief=true]):not([hidden])) .gskin2-columns:has(.gskin2-sticky-wall,.focus-postit-anker) .gskin2-context-vak::before{backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
   /* Doorzicht is alleen op het Mac-dashboard en wanneer de kaart echt klaar is. */
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-rail-kolom::after{background:transparent}

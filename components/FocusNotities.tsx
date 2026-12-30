@@ -6,20 +6,22 @@ import {createLibrary,defineComponent,Renderer} from "@openuidev/react-lang";
 import {z} from "zod/v4";
 import type {FocusActie} from "./GskinFocusdashboard";
 import {useGskinDocumentvel} from "./GskinDocumentvel";
-import {herstelHerinneringTitels} from "@/lib/focus-notitie-herinneringen";
+import {herstelHerinneringTitels,leesHerinneringStaat,ontvangHerinnering,verwijderHerinnering,hangHerinnering,geldigReceipt,type HerinneringStaat} from "@/lib/focus-notitie-herinneringen";
 
 export type FocusNotitie={id:string;title:string;url:string;reminderLabel?:string};
 export type ArchiefNotitie=FocusNotitie&{createdAt:string;modifiedAt:string};
-type ArchiefPagina={notes:ArchiefNotitie[];nextPageToken:string|null};
+type ArchiefPagina={notes:ArchiefNotitie[];nextPageToken:string|null;pendingReminders?:unknown};
 type BlokSoort="title"|"subtitle"|"date"|"heading"|"subheading"|"paragraph"|"divider"|"source";
 export type NotitieBlok={kind:BlokSoort;text:string;url?:string};
-type Document=FocusNotitie&{body:string;revisionId:string;blocks:NotitieBlok[]};
+type Document=FocusNotitie&{body:string;revisionId:string;blocks:NotitieBlok[];designApplied?:unknown};
+const OntwerpSchema=z.enum(["compact","onderzoek","recept","weer"]);
+function bevestigdOntwerp(v:unknown){const result=OntwerpSchema.safeParse(v);return result.success?result.data:undefined;}
 const LEGE_NOTITIES:FocusNotitie[]=[];
 type Status={configured:boolean;connected:boolean;folder?:{id:string;name:string;url:string};error?:string};
-const API="/api/focus-notities", WIJZIGING="gskin:focus-notes-changed", BEVESTIGD="gskin:focus-note-saved";
+const API="/api/focus-notities", WIJZIGING="gskin:focus-notes-changed", BEVESTIGD="gskin:focus-note-saved", ARCHIEF_VERANDERD="gskin:focus-notes-archive-changed";
 const norm=(s:string)=>s.trim().toLowerCase();
 const sleutel=(account:string)=>`gskin:focus-note-reminders:${norm(account)}`;
-const inGeheugen=new Map<string,FocusNotitie[]>();
+const inGeheugen=new Map<string,HerinneringStaat<FocusNotitie>>();
 const archiefCache=new Map<string,{pagina:ArchiefPagina;tijd:number}>();
 const ARCHIEF_TTL=60_000;
 // No document bodies on storage; pending edits stay in this process only.
@@ -30,14 +32,41 @@ function geldig(v:unknown):v is FocusNotitie{
  const n=v as FocusNotitie;
  return typeof n.id==="string"&&/^[\w-]{8,200}$/.test(n.id)&&typeof n.title==="string"&&!!n.title.trim()&&n.title.length<=1000&&typeof n.url==="string"&&n.url.startsWith(`https://docs.google.com/document/d/${n.id}/`)&&(n.reminderLabel===undefined||typeof n.reminderLabel==="string"&&n.reminderLabel.length<=70);
 }
-function lees(account:string):FocusNotitie[]{
- if(!account)return [];
+function leesStaat(account:string):HerinneringStaat<FocusNotitie>{
  const k=sleutel(account);if(inGeheugen.has(k))return inGeheugen.get(k)!;
- try{const items=JSON.parse(localStorage.getItem(k)||"[]");return Array.isArray(items)?items.filter(geldig).slice(0,100):[];}catch{return [];}
+ try{return leesHerinneringStaat(JSON.parse(account?localStorage.getItem(k)||"[]":"[]"),geldig);}catch{return leesHerinneringStaat([],geldig);}
 }
-function bewaar(account:string,items:FocusNotitie[]){
- const k=sleutel(account);inGeheugen.set(k,items);try{localStorage.setItem(k,JSON.stringify(items));}catch{/* Session still retains the confirmed reminder. */}
+const lees=(account:string)=>leesStaat(account).items;
+function bewaarStaat(account:string,staat:HerinneringStaat<FocusNotitie>){
+ const k=sleutel(account);inGeheugen.set(k,staat);let duurzaam=false;
+ // A receipt and its note/dismissal history commit in one owner-local storage
+ // item. Never ACK before a successful durable write.
+ try{localStorage.setItem(k,JSON.stringify(staat));duurzaam=true;}catch{/* Keep the session state; a later receipt can retry storage. */}
  window.dispatchEvent(new CustomEvent(WIJZIGING,{detail:norm(account)}));
+ return duurzaam;
+}
+function bewaar(account:string,items:FocusNotitie[]){bewaarStaat(account,{...leesStaat(account),items});}
+const bevestigingenOnderweg=new Set<string>();
+function bevestigReceipt(account:string,receiptId:string){
+ const key=norm(account)+":"+receiptId;if(bevestigingenOnderweg.has(key))return;
+ bevestigingenOnderweg.add(key);
+ void fetch("/native/phonic/notes-receipt-ack",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({account,id:receiptId}),cache:"no-store",signal:AbortSignal.timeout(3000)}).catch(()=>{}).finally(()=>bevestigingenOnderweg.delete(key));
+}
+function ontvangBevestiging(account:string,detail:unknown,metadata?:readonly FocusNotitie[]){
+ if(!geldig(detail)||typeof (detail as {account?:unknown}).account!=="string"||norm((detail as FocusNotitie&{account:string}).account)!==norm(account))return false;
+ const d=detail as FocusNotitie&{receiptId?:unknown};
+ if(d.receiptId!==undefined&&(!geldigReceipt(d.receiptId)||d.url!==`https://docs.google.com/document/d/${d.id}/edit`))return false;
+ // Recovered packets are accepted only alongside matching fresh, verified Google metadata.
+ if(metadata&&(!geldigReceipt(d.receiptId)||!metadata.some(n=>n.id===d.id&&n.title===d.title&&n.url===d.url)))return false;
+ const note:FocusNotitie={id:d.id,title:d.title,url:d.url,reminderLabel:d.reminderLabel?.trim().slice(0,70)};
+ const huidig=leesStaat(account),volgend=ontvangHerinnering(huidig,note,d.receiptId as string|undefined);
+ if(volgend!==huidig||d.receiptId!==undefined){
+  if(bewaarStaat(account,volgend)&&geldigReceipt(d.receiptId))bevestigReceipt(account,d.receiptId);
+ }
+ return volgend!==huidig;
+}
+function herstelOntbrekendeReceipts(account:string,packets:unknown,metadata:readonly FocusNotitie[]){
+ if(Array.isArray(packets)&&packets.length<=32)for(const packet of packets)ontvangBevestiging(account,packet,metadata);
 }
 // Only caller-validated fresh native responses for this account can reconcile.
 function herstelTitels(account:string,voorVerzoek:ReadonlyMap<string,string>,bevestigd:readonly FocusNotitie[]){
@@ -49,8 +78,9 @@ const herinneringTitels=(account:string)=>new Map(lees(account).map(n=>[n.id,n.t
 export function useFocusNotitieWachter(account:string|undefined,native:boolean){
  useEffect(()=>{
   if(!account)return;
-  const ontvang=(event:Event)=>{const d=(event as CustomEvent).detail;if(typeof d?.account!=="string"||norm(d.account)!==norm(account)||!geldig(d))return;
-   const n={id:d.id,title:d.title,url:d.url,reminderLabel:typeof d.reminderLabel==="string"?d.reminderLabel.trim().slice(0,70):undefined};const cache=archiefCache.get(norm(account));if(cache)cache.tijd=0;bewaar(account,[n,...lees(account).filter(x=>x.id!==n.id)].slice(0,100));};
+  const ontvang=(event:Event)=>{if(!ontvangBevestiging(account,(event as CustomEvent).detail))return;
+   const cache=archiefCache.get(norm(account));if(cache)cache.tijd=0;
+   window.dispatchEvent(new CustomEvent(ARCHIEF_VERANDERD,{detail:norm(account)}));};
   const gekoppeld=()=>archiefCache.delete(norm(account));if(native){window.addEventListener(BEVESTIGD,ontvang);window.addEventListener("gskin:focus-notes-connected",gekoppeld);}return()=>{if(native){window.removeEventListener(BEVESTIGD,ontvang);window.removeEventListener("gskin:focus-notes-connected",gekoppeld);}archiefCache.delete(norm(account));for(const k of concepten.keys())if(k.startsWith(`${norm(account)}:`))concepten.delete(k);};
  },[account,native]);
 }
@@ -85,11 +115,11 @@ export function useFocusNotitieArchief(account:string|undefined,zichtbaar:boolea
   zetStaat({eigenaar,pagina:vorige,bezig:true,fout:""});
   void verzoek<ArchiefPagina>(`?list=1${token?`&pageToken=${encodeURIComponent(token)}`:""}`,{signal:controller.signal}).then(d=>{
    if(controller.signal.aborted)return;if(!Array.isArray(d?.notes)||d.notes.length>200||!d.notes.every(geldigeArchiefNotitie)||!(d.nextPageToken===null||typeof d.nextPageToken==="string"&&d.nextPageToken.length<=4096))throw Error("Ongeldige lijst");
-   if(voorVerzoek)herstelTitels(eigenaar,voorVerzoek,d.notes);
+   if(voorVerzoek){herstelTitels(eigenaar,voorVerzoek,d.notes);herstelOntbrekendeReceipts(eigenaar,d.pendingReminders,d.notes);}
    const notes=[...new Map([...(meer?vorige.notes:[]),...d.notes].map(n=>[n.id,n])).values()];const pagina={notes,nextPageToken:d.nextPageToken};archiefCache.set(eigenaar,{pagina,tijd:Date.now()});zetStaat({eigenaar,pagina,bezig:false,fout:""});
   }).catch(e=>{if(!controller.signal.aborted)zetStaat({eigenaar,pagina:vorige,bezig:false,fout:e instanceof MemoVerzoekFout?e.message:"Memo’s konden niet worden opgehaald. Controleer de Google Docs-koppeling of probeer opnieuw."});});
  },[eigenaar,zichtbaar,native]);
- useEffect(()=>{if(!eigenaar||!zichtbaar)return;if(document.visibilityState==="visible")laad();const nieuw=(e:Event)=>{const a=(e as CustomEvent).detail?.account;if(typeof a==="string"&&norm(a)===eigenaar)laad(false,true);};const koppeling=()=>laad(false,true);const voorgrond=()=>{if(document.visibilityState==="visible")laad();else verzoekRef.current?.abort();};document.addEventListener("visibilitychange",voorgrond);if(native){window.addEventListener(BEVESTIGD,nieuw);window.addEventListener("gskin:focus-notes-connected",koppeling);}return()=>{verzoekRef.current?.abort();document.removeEventListener("visibilitychange",voorgrond);if(native){window.removeEventListener(BEVESTIGD,nieuw);window.removeEventListener("gskin:focus-notes-connected",koppeling);}};},[eigenaar,zichtbaar,laad,native]);
+ useEffect(()=>{if(!eigenaar||!zichtbaar)return;if(document.visibilityState==="visible")laad();const nieuw=(e:Event)=>{const a=(e as CustomEvent).detail;if(typeof a==="string"&&norm(a)===eigenaar)laad(false,true);};const koppeling=()=>laad(false,true);const voorgrond=()=>{if(document.visibilityState==="visible")laad();else verzoekRef.current?.abort();};document.addEventListener("visibilitychange",voorgrond);if(native){window.addEventListener(ARCHIEF_VERANDERD,nieuw);window.addEventListener("gskin:focus-notes-connected",koppeling);}return()=>{verzoekRef.current?.abort();document.removeEventListener("visibilitychange",voorgrond);if(native){window.removeEventListener(ARCHIEF_VERANDERD,nieuw);window.removeEventListener("gskin:focus-notes-connected",koppeling);}};},[eigenaar,zichtbaar,laad,native]);
  const huidig=staat.eigenaar===eigenaar?staat:{eigenaar,pagina:LEGE_ARCHIEF,bezig:!!eigenaar&&zichtbaar,fout:""};
  return {...huidig,vernieuw:()=>laad(false,true),meer:()=>laad(true)};
 }
@@ -99,7 +129,7 @@ const zelfdeBlokken=(a:NotitieBlok[],b:NotitieBlok[])=>JSON.stringify(a)===JSON.
 // Existing OpenUI paper frame, not a bespoke modal. The document source is
 // structured data; text enters the rendering system as decoded strings only.
 const EditorContext=createContext<{blokken:NotitieBlok[];editing:boolean;disabled:boolean;wijzig:(index:number,text:string)=>void;status:ReactNode}|null>(null);
-const NotitiePapier=defineComponent({name:"NotitiePapier",description:"Op een bestaand wit Focus-documentvel afgedrukte Google-notitie",props:z.object({titel:z.string(),blokken:z.array(blokSchema)}),component:({props})=>{
+const NotitiePapier=defineComponent({name:"NotitiePapier",description:"Op een bestaand wit Focus-documentvel afgedrukte Google-notitie",props:z.object({titel:z.string(),blokken:z.array(blokSchema),ontwerp:z.enum(["none","compact","onderzoek","recept","weer"])}),component:({props})=>{
  const editor=useContext(EditorContext);
  const blokken=editor?.blokken??props.blokken;
  const teken=(b:NotitieBlok,index:number)=>{
@@ -114,7 +144,9 @@ const NotitiePapier=defineComponent({name:"NotitiePapier",description:"Op een be
  // only its display prefix and duplicate header divider are removed here.
  const datum=kop.find(b=>b.kind==="date")?.text.replace(/^(?:Onderzocht|Opgesteld) op\s+/i,"").trim();
  let begin=grens;while(blokken[begin]?.kind==="divider")begin++;
- return <article className="atelier-mail gskin2-mailpapier focus-notitie-papier"><header>{datum&&<small>{datum}</small>}{kop.some(b=>b.kind==="title")?null:<h3>{props.titel}</h3>}{kop.map((b,i)=>b.kind==="date"?null:teken(b,i))}</header><div className="atelier-content focus-notitie-body">{editor?.status}{blokken.slice(begin).map((b,i)=>teken(b,i+begin))}</div></article>;
+ const ontwerp=bevestigdOntwerp(props.ontwerp);
+ const koptekst=<>{kop.some(b=>b.kind==="title")?null:<h3>{props.titel}</h3>}{kop.map((b,i)=>b.kind==="date"?null:teken(b,i))}</>;
+ return <article className="atelier-mail gskin2-mailpapier focus-notitie-papier" data-memo-ontwerp={ontwerp}><header>{datum&&<small>{datum}</small>}{ontwerp?<div className="focus-memo-ontwerp-kop">{koptekst}</div>:koptekst}</header><div className="atelier-content focus-notitie-body">{editor?.status}{blokken.slice(begin).map((b,i)=>teken(b,i+begin))}</div></article>;
 }});
 const NotitieLibrary=createLibrary({root:"NotitiePapier",components:[NotitiePapier]});
 export function FocusNotitieDocument({account,note,native=true}:{account:string;note:FocusNotitie;native?:boolean}){
@@ -124,9 +156,9 @@ export function FocusNotitieDocument({account,note,native=true}:{account:string;
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
  useEffect(()=>{const c=new AbortController();zetFout("");zetDocument(null);zetConflict(false);
  const voorVerzoek=native?herinneringTitels(account):null;
- void verzoek<{document:Document}>(`?id=${encodeURIComponent(note.id)}`,{signal:c.signal}).then(d=>{
+ void verzoek<{document:Document;pendingReminders?:unknown}>(`?id=${encodeURIComponent(note.id)}`,{signal:c.signal}).then(d=>{
   if(c.signal.aborted)return;if(!geldigDocument(d.document)||d.document.id!==note.id)throw Error("Ongeldig document");
-  if(voorVerzoek)herstelTitels(account,voorVerzoek,[d.document]);
+  if(voorVerzoek){herstelTitels(account,voorVerzoek,[d.document]);herstelOntbrekendeReceipts(account,d.pendingReminders,[d.document]);}
   const concept=concepten.get(k);zetDocument(d.document);zetBlokken(concept?.blocks??d.document.blocks);zetEditing(!!concept);zetConflict(!!concept&&concept.revisionId!==d.document.revisionId);
  }).catch(e=>{if(!c.signal.aborted)zetFout(e instanceof MemoVerzoekFout?e.message:"De memo kon niet worden geopend. Probeer opnieuw of controleer de Google Docs-koppeling.");});return()=>c.abort();},[k,note.id,poging,account,native]);
  const dirty=!!document&&!zelfdeBlokken(blokken,document.blocks);
@@ -140,12 +172,16 @@ export function FocusNotitieDocument({account,note,native=true}:{account:string;
    {!editing&&<button type="button" className="primary focus-ring" disabled={!document} onClick={()=>zetEditing(true)}>Bewerken</button>}
    {editing&&<button type="button" className="primary focus-ring" disabled={!dirty||bezig||conflict} onClick={()=>void slaOp()}>{bezig?"Opslaan…":"Opslaan"}</button>}
    {editing&&<button type="button" className="focus-ring" disabled={bezig} onClick={()=>{concepten.delete(k);zetPoging(p=>p+1);}}>{conflict?"Nieuwste versie":"Wijzigingen terugzetten"}</button>}
-   {heeftPostit&&<span className="atelier-acties-rechts"><button type="button" className="focus-ring" disabled={!document||dirty||conflict||bezig} onClick={()=>{bewaar(account,lees(account).filter(n=>n.id!==note.id));vel?.sluit();}}>Post-it verwijderen</button></span>}
+   {native&&<span className="atelier-acties-rechts"><button type="button" className="focus-ring" disabled={!document||dirty||conflict||bezig} onClick={()=>{if(!document||document.id!==note.id)return;
+    const staat=leesStaat(account);
+    if(staat.items.some(n=>n.id===note.id)){bewaarStaat(account,verwijderHerinnering(staat,note.id));vel?.sluit();}
+    else {const metadata:FocusNotitie={id:document.id,title:document.title,url:document.url,reminderLabel:document.title.trim().slice(0,70)};bewaarStaat(account,hangHerinnering(staat,metadata));vel?.sluit();}
+   }}>{heeftPostit?"Post-it verwijderen":"Briefje ophangen"}</button></span>}
   </fieldset></footer>;
  const status=<>{conflict&&<p role="alert" className="text-[13px]">Google Docs bevat een nieuwere versie. Je lokale concept staat nog in de velden. Kopieer het desgewenst eerst; kies daarna ‘Nieuwste versie’.</p>}{fout&&<p role="alert" className="text-[13px]">{fout}</p>}{melding&&<span className="sr-only" role="status">{melding}</span>}</>;
  const voet=vel?.actiesDoel?createPortal(acties,vel.actiesDoel):null;
  if(!document)return <><article className="atelier-mail gskin2-mailpapier focus-notitie-papier"><header><h3>{note.title}</h3></header><div className="atelier-content focus-notitie-body">{fout?<><p role="alert">{fout}</p><button type="button" className="btn-secondary rounded-full px-3 py-2" onClick={()=>zetPoging(p=>p+1)}>Opnieuw proberen</button></>:<p role="status">Memo openen…</p>}</div></article>{voet}</>;
- const programma=`root = NotitiePapier(${JSON.stringify(document.title)}, ${JSON.stringify(document.blocks)})`;
+ const programma=`root = NotitiePapier(${JSON.stringify(document.title)}, ${JSON.stringify(document.blocks)}, ${JSON.stringify(bevestigdOntwerp(document.designApplied)??"none")})`;
  return <><EditorContext.Provider value={{blokken,editing,disabled:bezig,wijzig,status}}><Renderer library={NotitieLibrary} response={programma} isStreaming={false}><Renderer.Content className="gskin2-document-opmaak focus-notitie-opmaak"/></Renderer></EditorContext.Provider>{voet}</>;
 
 }

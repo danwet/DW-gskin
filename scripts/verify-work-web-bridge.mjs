@@ -96,3 +96,11 @@ for(const corrupt of [{...webcamTimelapse,dayUrl:webcamTimelapse.dayUrl.replace(
 
 for(const corrupt of [{...webcamResult,previewUrl:'https://images-webcams.windy.com.evil.invalid/123/preview/123.jpg'},{...webcamResult,detailUrl:'https://www.windy.com/webcams/456'},{...webcamResult,expiresAt:Date.now()-1},{...webcamResult,key:'do not expose'}])assert.equal((await handleWorkBridge(request({capability:'webcam-detail',id:'123'}),config,auth,webcamReturn(corrupt))).status,502);
 console.log('Windy strict owner relay public bbox/detail URL and expiry fixtures pass (no network).');
+
+// The provider also publishes a path-based iframe and may omit preview sizes.
+const officialPlayer={...webcamResult,previewUrl:null,width:null,height:null,liveUrl:'https://webcams.windy.com/webcams/public/embed/player/123/live',dayUrl:null};
+assert.equal((await handleWorkBridge(request({capability:'webcam-detail',id:'123',vernieuw:true}),config,auth,webcamReturn(officialPlayer))).status,200);
+assert.equal((await handleWorkBridge(request({capability:'webcam-detail',id:'123',vernieuw:'true'}),config,auth,webcamReturn(officialPlayer))).status,400);
+assert.equal((await handleWorkBridge(request({capability:'webcam-detail',id:'123'}),config,auth,webcamReturn({...webcamResult,width:null,height:null,previewUrl:'https://images-webcams.windy.com/current/preview/123.jpg?token=fixture'}))).status,200);
+for(const liveUrl of ['https://webcams.windy.com/webcams/public/embed/player/456/live','https://webcams.windy.com/webcams/public/embed/player/123/day','https://webcams.windy.com/webcams/public/embed/player/123/live?extra=1'])assert.equal((await handleWorkBridge(request({capability:'webcam-detail',id:'123'}),config,auth,webcamReturn({...officialPlayer,liveUrl}))).status,502);
+console.log('Windy verified modern iframe, intrinsic preview and explicit refresh fixture passes.');

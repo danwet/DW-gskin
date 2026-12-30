@@ -1,5 +1,5 @@
 "use client";
-import {useEffect,useState,useSyncExternalStore} from 'react';
+import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {workBridgeRequest,WorkBridgeRequestError} from '@/lib/work-web-bridge-client';
 import {parseWebcamPreview,type WebcamPreview} from '@/lib/gev/kaart-webcam-preview';
 import {usePhonicState} from '@/lib/phonic-live';
@@ -10,6 +10,9 @@ export default function KaartWebcamAfbeelding({punt,account,native,beschikbaar}:
  const id=punt.laag==='webcams'&&punt.clusterSize===1?punt.sleutel:null,[beeld,setBeeld]=useState<{account:string;data:WebcamPreview}|null>(null);
  const [melding,zetMelding]=useState(''),[opnieuw,zetOpnieuw]=useState(0),[plaatjeFout,zetPlaatjeFout]=useState(false),[verlopen,zetVerlopen]=useState(false),[player,zetPlayer]=useState<'live'|'day'|null>(null);
  const phonic=usePhonicState(),samAudio=useSyncExternalStore(abonneerSamAudio,isSamAudioSpelend,()=>false),samBezig=phonic.active||phonic.screenWaiting===true||samAudio;
+ const liveState=useRef(samBezig);liveState.current=samBezig;const refreshRequested=useRef<string|null>(null);
+ const ververs=()=>{if(id){refreshRequested.current=id;zetOpnieuw(n=>n+1);}};
+ const kiesSpeler=(d:WebcamPreview)=>{if(!liveState.current){if(d.liveUrl)zetPlayer('live');else if(d.dayUrl)zetPlayer('day');}};
  useEffect(()=>{if(samBezig||!beschikbaar)zetPlayer(null);},[samBezig,beschikbaar]);
  // Desktop web's existing voice-line status is independent of native audio.
  // Observe only while a user actively plays a webcam; stop on a new Sam call.
@@ -23,8 +26,9 @@ export default function KaartWebcamAfbeelding({punt,account,native,beschikbaar}:
  useEffect(()=>{
   setBeeld(null);zetPlayer(null);zetPlaatjeFout(false);zetVerlopen(false);zetMelding('');
   if(!account||!beschikbaar||!id||!/^\d{1,18}$/.test(id))return;
+  const vernieuw=refreshRequested.current===id;refreshRequested.current=null;
   const c=new AbortController();let expiry:ReturnType<typeof setTimeout>|undefined,timeout:ReturnType<typeof setTimeout>|undefined,retry:ReturnType<typeof setTimeout>|undefined;
-  const request=async()=>native?fetch('/native/windy/detail',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',signal:c.signal,body:JSON.stringify({account,id})}).then(async r=>{const data=await r.json().catch(()=>null);return r.ok?data:{error:typeof data?.error==='string'?data.error:'Webcam niet beschikbaar.'};}):workBridgeRequest({capability:'webcam-detail',id},c.signal,{quiet:true});
+  const request=async()=>native?fetch('/native/windy/detail',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',signal:c.signal,body:JSON.stringify({account,id,...(vernieuw?{vernieuw:true}:{})})}).then(async r=>{const data=await r.json().catch(()=>null);return r.ok?data:{error:typeof data?.error==='string'?data.error:'Webcam niet beschikbaar.'};}):workBridgeRequest({capability:'webcam-detail',id,...(vernieuw?{vernieuw:true}:{})},c.signal,{quiet:true});
   const busy=(raw:unknown)=>!!raw&&typeof raw==='object'&&(raw as {error?:unknown}).error==='Windy wordt al opgehaald. Probeer zo opnieuw.';
   const ophalen=async(eerste=true)=>{
    try{
@@ -32,7 +36,7 @@ export default function KaartWebcamAfbeelding({punt,account,native,beschikbaar}:
     if(busy(raw)&&eerste){retry=setTimeout(()=>void ophalen(false),1000);return;}
     const data=parseWebcamPreview(raw,id);
     if(!data){if(timeout)clearTimeout(timeout);zetMelding(busy(raw)?'Windy is nog bezig. Probeer opnieuw.':'Dit webcambeeld is tijdelijk niet beschikbaar.');return;}
-    if(timeout)clearTimeout(timeout);setBeeld({account,data});zetMelding('');
+    if(timeout)clearTimeout(timeout);setBeeld({account,data});zetMelding('');if(!data.previewUrl)kiesSpeler(data);
     expiry=setTimeout(()=>{zetVerlopen(true);zetPlayer(null);},Math.max(0,data.expiresAt-Date.now()));
    }catch(e){if(!c.signal.aborted){if(eerste&&e instanceof WorkBridgeRequestError&&e.reden==='busy'){retry=setTimeout(()=>void ophalen(false),1000);return;}if(timeout)clearTimeout(timeout);zetMelding('Dit webcambeeld is tijdelijk niet beschikbaar.');}}
   };
@@ -42,16 +46,16 @@ export default function KaartWebcamAfbeelding({punt,account,native,beschikbaar}:
  },[account,id,native,beschikbaar,opnieuw]);
  if(!beschikbaar||!id)return null;
  const d=beeld?.account===account&&beeld.data.id===id?beeld.data:null;
- if(!d)return <div className="focus-kaart-webcam-status" role="status">{melding||'Webcambeeld ophalen…'}{melding&&!melding.endsWith('…')&&<button type="button" onClick={()=>zetOpnieuw(n=>n+1)}>Opnieuw</button>}</div>;
+ if(!d)return <div className="focus-kaart-webcam-status" role="status">{melding||'Webcambeeld ophalen…'}{melding&&!melding.endsWith('…')&&<button type="button" onClick={ververs}>Opnieuw</button>}</div>;
  const bron=d.detailUrl??d.dayUrl??d.liveUrl!;
  const spelerUrl=player==='live'?d.liveUrl:player==='day'?d.dayUrl:null;
  const kanSpelen=!samBezig&&!verlopen;
  return <figure className="focus-kaart-object-media">
   {spelerUrl&&kanSpelen?<iframe className="focus-kaart-webcam-speler" src={spelerUrl} title={player==='live'?'Live webcam via Windy':'Timelapse van vandaag via Windy'} sandbox="allow-scripts allow-same-origin" allow="autoplay 'none'; camera 'none'; microphone 'none'; geolocation 'none'" referrerPolicy="no-referrer"/>:
-   !verlopen&&!plaatjeFout&&d.previewUrl&&d.width&&d.height?<a href={bron} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" aria-label="Open deze webcam op Windy">
+   !verlopen&&!plaatjeFout&&d.previewUrl?<a href={bron} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" aria-label="Open deze webcam op Windy">
     {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img src={d.previewUrl} alt={d.label} style={{width:Math.min(d.width,252),maxWidth:'100%',height:'auto'}} referrerPolicy="no-referrer" draggable={false} onError={()=>zetPlaatjeFout(true)}/>
-   </a>:<div className="focus-kaart-webcam-status">{verlopen?'Webcambeeld verlopen.':'Geen previewbeeld beschikbaar.'}<button type="button" onClick={()=>zetOpnieuw(n=>n+1)}>Vernieuw</button></div>}
+    <img src={d.previewUrl} alt={d.label} style={{width:d.width?Math.min(d.width,252):'auto',maxWidth:'min(100%, 252px)',height:'auto'}} referrerPolicy="no-referrer" draggable={false} onError={()=>{zetPlaatjeFout(true);kiesSpeler(d);}}/>
+   </a>:<div className="focus-kaart-webcam-status">{verlopen?'Webcambeeld verlopen.':'Geen previewbeeld beschikbaar.'}<button type="button" onClick={ververs}>Vernieuw</button></div>}
   {spelerUrl&&kanSpelen?<button type="button" className="focus-kaart-webcam-speel" onClick={()=>zetPlayer(null)}>Sluit speler</button>:!verlopen&&<div className="focus-kaart-webcam-acties">{d.liveUrl&&<button type="button" className="focus-kaart-webcam-speel" disabled={!kanSpelen} onClick={()=>zetPlayer('live')}>Bekijk live</button>}{d.dayUrl&&<button type="button" className="focus-kaart-webcam-speel" disabled={!kanSpelen} onClick={()=>zetPlayer('day')}>Timelapse vandaag</button>}</div>}
   <figcaption>{d.previewUrl&&!plaatjeFout&&!verlopen&&!spelerUrl?'Webcambeeld':player==='live'?'Live webcam':player==='day'?'Timelapse':'Webcam'}{d.lastUpdatedOn&&<> · bijgewerkt {new Date(d.lastUpdatedOn).toLocaleString('nl-NL',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}</>}<br/>
     <a href={bron} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Open op Windy</a> · via <a href="https://www.windy.com/" target="_blank" rel="noopener noreferrer">Windy.com</a> · <a href="https://www.windy.com/webcams/add" target="_blank" rel="noopener noreferrer">Webcam toevoegen</a>

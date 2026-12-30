@@ -17,7 +17,7 @@ const DAY: u64 = 86_400;
 const RETENTION: u64 = 60 * DAY;
 const PAGE: usize = 100;
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
-const ROLES: &[&str] = &["sam", "mail", "betalingen", "route", "nieuws", "onderzoek"];
+const ROLES: &[&str] = &["sam", "mail", "betalingen", "route", "nieuws", "onderzoek", "ontwerp"];
 static LOCK: Mutex<()> = Mutex::new(());
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
@@ -216,6 +216,7 @@ pub(crate) fn list(account: &str, role: &str, day: Option<&str>, offset: usize) 
 #[derive(Default,Serialize)]struct TeamMeta{
     bronstatus:Option<&'static str>,bronstatus_op:Option<u64>,laatste_bron_succes:Option<u64>,
     laatste_werkfase_afgerond:Option<u64>,meldingstatus:Option<&'static str>,meldingstatus_op:Option<u64>,
+    ontwerpstatus:Option<&'static str>,ontwerpstatus_op:Option<u64>,
 }
 #[derive(Deserialize)]struct TeamEvent{role:String,kind:String,tijd:u64}
 fn team_at(dir:&Path,roles:&[&str],timestamp:u64)->io::Result<Value>{
@@ -242,6 +243,7 @@ fn team_at(dir:&Path,roles:&[&str],timestamp:u64)->io::Result<Value>{
                 "source_ok"=>{if r.laatste_bron_succes.is_none(){r.laatste_bron_succes=Some(e.tijd);}if r.bronstatus.is_none(){r.bronstatus=Some("beschikbaar");r.bronstatus_op=Some(e.tijd);}},
                 "source_failed"=>{if r.bronstatus.is_none(){r.bronstatus=Some("niet_beschikbaar");r.bronstatus_op=Some(e.tijd);}},
                 "task_finished"=>{if r.laatste_werkfase_afgerond.is_none(){r.laatste_werkfase_afgerond=Some(e.tijd);}},
+                "design_prepared"|"design_applied"|"design_failed"=>if r.ontwerpstatus.is_none(){r.ontwerpstatus=Some(match e.kind.as_str(){"design_applied"=>"toegepast","design_failed"=>"niet_bevestigd",_=>"voorbereid"});r.ontwerpstatus_op=Some(e.tijd);},
                 "speech_delivered"|"speech_failed"|"alert_prepared"=>if r.meldingstatus.is_none(){r.meldingstatus=Some(match e.kind.as_str(){"speech_delivered"=>"uitgesproken","speech_failed"=>"niet_uitgesproken",_=>"klaargelegd"});r.meldingstatus_op=Some(e.tijd);},
                 _=>{}
             }

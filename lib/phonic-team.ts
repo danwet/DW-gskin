@@ -2,10 +2,10 @@
 // account-owned projection, not messages, instructions or full audit rows.
 type InboxStatus='beschikbaar'|'niet_beschikbaar'|'onbevestigd';
 type TeamOptions={delen:boolean;hermesAan:boolean;inbox:InboxStatus;fetcher?:typeof fetch;nu?:Date};
-const roles={mail:'Mail',betalingen:'Betalingen',route:'Route en verkeer',nieuws:'Nieuws',onderzoek:'Onderzoek'} as const;
+const roles={mail:'Mail',betalingen:'Betalingen',route:'Route en verkeer',nieuws:'Nieuws',onderzoek:'Onderzoek',ontwerp:'Ontwerp'} as const;
 const reviews:Record<string,string>={goedgekeurd:'goedgekeurd',gecorrigeerd:'gecorrigeerd en hercontroleerd',te_herzien:'afwijking geconstateerd',blijvende_afwijking:'afwijking niet opgelost',niet_gecontroleerd:'controle niet afgerond',bron_niet_beschikbaar:'bron niet beschikbaar',specialist_niet_afgerond:'specialist niet afgerond'};
 const feedbacks:Record<string,string>={instructie:'werkinstructie',bron:'bronfeiten',privacy:'privacy',urgentie:'urgentie',onduidelijk:'onduidelijk'};
-const taken=new Set(['Actiebericht beoordelen','Betaaltermijn beoordelen','Reistijd controleren','Files raadplegen','Nieuws raadplegen','Openbare bronnen onderzoeken','Opdracht verwerken']);
+const taken=new Set(['Actiebericht beoordelen','Betaaltermijn beoordelen','Reistijd controleren','Files raadplegen','Nieuws raadplegen','Openbare bronnen onderzoeken','Memo-opmaak ontwerpen','Opdracht verwerken']);
 const melding:Record<string,string>={uitgesproken:'uitgesproken',niet_uitgesproken:'niet uitgesproken',klaargelegd:'klaargelegd'};
 const record=(v:unknown):Record<string,unknown>=>v&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:{};
 const known=(v:unknown,dict:Record<string,string>)=>typeof v==='string'&&Object.hasOwn(dict,v)?dict[v]:null;
@@ -37,16 +37,18 @@ export function leesTeamStatus(raw:unknown,opt:TeamOptions){
     const bronstatus=geplande
       ?meta.bronstatus==='niet_beschikbaar'?'laatste broncontrole mislukt':mon.bronstand_actueel===true?'actuele bronstand bevestigd':sourceAt?'bronstand verouderd':'nog geen bevestigde bronstand'
       :role==='onderzoek'?meta.bronstatus==='niet_beschikbaar'?'laatste onderzoekbron niet beschikbaar':meta.bronstatus==='beschikbaar'?'bij laatste onderzoek bron opgehaald':'nog geen onderzoekbron geraadpleegd'
+      :role==='ontwerp'?'geen internetbronronde, alleen gevraagde memo-opmaak'
       :opt.inbox==='beschikbaar'?'bestaande inbox beschikbaar':opt.inbox==='niet_beschikbaar'?'bestaande inbox niet beschikbaar':'inboxstatus niet bevestigd';
     const controle=geplande
       ?!opt.hermesAan?'automatische bewaking uit':typeof mon.controle_verschuldigd!=='boolean'?'schema niet bevestigd':mon.controle_verschuldigd?'volgens schema controle verschuldigd':'volgens schema nog niet verschuldigd'
-      :role==='onderzoek'?'uitsluitend op verzoek, geen vaste bronronde':'gebeurtenisgestuurd, geen vaste bronronde';
+      :role==='onderzoek'||role==='ontwerp'?'uitsluitend op verzoek, geen vaste bronronde':'gebeurtenisgestuurd, geen vaste bronronde';
     const interval=typeof mon.interval_minuten==='number'&&[5,10,15,30].includes(mon.interval_minuten)?mon.interval_minuten:undefined;
     return {
       rol:label,naam:safeName(p.naam,label),status:actief?'actief':p.werkt===false?'in rust':'onbevestigd',
       ...(actief&&typeof p.taak==='string'&&taken.has(p.taak)?{taak:p.taak}:{}),
       controle,...(geplande&&interval!==undefined?{interval_minuten:interval}:{}),bronstatus,
       ...(geplande?{laatste_poging:stamp(mon.laatste_poging,nu),bronstand_op:sourceAt,managercontrole_open:typeof mon.managercontrole_open==='boolean'?mon.managercontrole_open:null,beoordeling_afgerond:typeof mon.beoordeling_afgerond==='boolean'?mon.beoordeling_afgerond:null}:{}),
+      ...(role==='ontwerp'?{laatste_ontwerpstatus:known(meta.ontwerpstatus,{toegepast:'toegepast',voorbereid:'voorbereid',niet_bevestigd:'niet bevestigd'}),laatste_ontwerp_op:stamp(meta.ontwerpstatus_op,nu)}:{}),
       laatste_geslaagde_broncontrole:stamp(meta.laatste_bron_succes,nu),
       laatste_geregistreerde_bronstatus_op:stamp(meta.bronstatus_op,nu),
       laatste_werkfase_afgerond:stamp(meta.laatste_werkfase_afgerond,nu),

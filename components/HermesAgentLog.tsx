@@ -10,7 +10,7 @@ type Filter = AgentRole|'alle'|'aandacht';
 type LogEntry = {id:string;role:AgentRole;kind:string;label:string;detail:string;attention:boolean;tijd:number};
 type LogPage = {entries:LogEntry[];has_more:boolean;available?:boolean;error?:string};
 type LogTab = {id:Filter;title:string;name?:string};
-const roleNames:Record<AgentRole,string>={sam:'Sam',mail:'Mail',betalingen:'Betalingen',route:'Verkeer',nieuws:'Nieuws',onderzoek:'Onderzoek'};
+const roleNames:Record<AgentRole,string>={sam:'Sam',mail:'Mail',betalingen:'Betalingen',route:'Verkeer',nieuws:'Nieuws',onderzoek:'Onderzoek',ontwerp:'Ontwerp'};
 const roleIds=Object.keys(roleNames);
 const zone='Europe/Amsterdam';
 const dayFormat=new Intl.DateTimeFormat('nl-NL',{timeZone:zone,weekday:'long',day:'numeric',month:'long',year:'numeric'});
@@ -30,6 +30,8 @@ function eventPresentation(e:LogEntry){
  if(e.attention)return {icon:AlertCircle, tone:'attention',status:'Vraagt aandacht'} as const;
  if(/bron_niet|source_failed|bron_fout|failed|error|mislukt/.test(k))return {icon:WifiOff,tone:'attention',status:'Niet gelukt'} as const;
  if(/gecorrigeerd|correct(ed|ie)|hercontrole/.test(k))return {icon:ShieldCheck,tone:'success',status:'Gecorrigeerd'} as const;
+ if(/design_applied/.test(k))return {icon:Check,tone:'success',status:'Ontwerp toegepast'} as const;
+ if(/design_prepared/.test(k))return {icon:Layers,tone:'calm',status:'Ontwerp gereed'} as const;
  if(/source_ok|bron_ok/.test(k))return {icon:Check,tone:'success',status:'Bron opgehaald'} as const;
  if(/speech_delivered/.test(k))return {icon:Check,tone:'success',status:'Uitgesproken'} as const;
  if(/alert_prepared/.test(k))return {icon:Layers,tone:'calm',status:'Klaargelegd'} as const;

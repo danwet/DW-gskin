@@ -17,7 +17,7 @@ const FILE_FIELDS="id,name,mimeType,parents,ownedByMe,shared,trashed,isAppAuthor
 export type NotesOwner={id:string;email:string};
 export type NotesFolder={id:string;name:string;url:string};
 export type NotesBlock={kind:"title"|"subtitle"|"date"|"heading"|"subheading"|"paragraph"|"divider"|"source";text:string;url?:string};
-export type NotesDocument={id:string;title:string;body:string;blocks:NotesBlock[];revisionId:string;url:string};
+export type NotesDocument={id:string;title:string;body:string;blocks:NotesBlock[];revisionId:string;url:string;designApplied?:NotesDesign};
 export class NotesError extends Error{constructor(public status:number,message:string,public code?:string,public applied?:"body"|"rename"|"unknown"){super(message)}}
 const fail=(status:number,message:string):never=>{throw new NotesError(status,message)};
 export const notesConfigured=()=>Boolean(process.env.AUTH_GOOGLE_ID&&process.env.AUTH_GOOGLE_SECRET&&process.env.AUTH_SECRET);
@@ -104,14 +104,70 @@ function parseDoc(d:any,id:string){
   }
   if(!body.endsWith("\n")||!bodyOK(body.slice(0,-1)))fail(409,"Deze notitie kan Focus niet veilig bewerken.");return {doc:{id,title:d.title,body:body.slice(0,-1),blocks,revisionId:d.revisionId,url:docURL(id)} as NotesDocument,tabId,positions};
 }
-async function readDoc(s:NotesSession,id:string,fetcher:typeof fetch){const f=await file(s.token,id,fetcher);assertNote(f,id,s);const d=await google(`${DOCS}/${id}?includeTabsContent=true&suggestionsViewMode=SUGGESTIONS_INLINE`,s.token,{},fetcher);return {...parseDoc(d,id),fileName:f.name as string};}
-export async function getNote(s:NotesSession,id:string,fetcher:typeof fetch=fetch){return (await readDoc(s,id,fetcher)).doc;}
+async function readDoc(s:NotesSession,id:string,fetcher:typeof fetch){const f=await file(s.token,id,fetcher);assertNote(f,id,s);const d=await google(`${DOCS}/${id}?includeTabsContent=true&suggestionsViewMode=SUGGESTIONS_INLINE`,s.token,{},fetcher);return {...parseDoc(d,id),fileName:f.name as string,visual:(d.tabs?.[0]?.documentTab?.body?.content??[]).filter((p:any)=>p.paragraph).map((p:any)=>p.paragraph)};}
+export async function getNote(s:NotesSession,id:string,fetcher:typeof fetch=fetch){const v=await readDoc(s,id,fetcher);return designReceipt(v,detectNoteDesign(v.doc.blocks,v.visual));}
 export function noteChanges(before:string,after:string,tabId:string,offset=1){const a=Array.from(before),b=Array.from(after);let prefix=0,suffix=0;while(prefix<a.length&&prefix<b.length&&a[prefix]===b[prefix])prefix++;while(suffix<a.length-prefix&&suffix<b.length-prefix&&a[a.length-1-suffix]===b[b.length-1-suffix])suffix++;const start=offset+a.slice(0,prefix).join("").length,end=offset+before.length-a.slice(a.length-suffix).join("").length,replacement=b.slice(prefix,b.length-suffix).join("");const requests:any[]=[];if(end>start)requests.push({deleteContentRange:{range:{startIndex:start,endIndex:end,tabId}}});if(replacement)requests.push({insertText:{location:{index:start,tabId},text:replacement}});return requests;}
 export function structuredChanges(old:NotesBlock[],next:NotesBlock[],positions:number[],tabId:string){if(!Array.isArray(next)||old.length!==next.length||next.length>120||next.some((v,i)=>!validBlock(v)||v.kind!==old[i].kind||v.url!==old[i].url||["title","date","divider"].includes(v.kind)&&v.text!==old[i].text))fail(409,"Bewerk de tekstblokken zonder hun structuur, titel, datum of bronlinks te wijzigen.");const requests:any[]=[];for(let i=old.length-1;i>=0;i--)requests.push(...noteChanges(old[i].text,next[i].text,tabId,positions[i]));return requests;}
 export async function updateNote(s:NotesSession,id:string,revisionId:string,blocks:NotesBlock[],fetcher:typeof fetch=fetch){if(typeof revisionId!=="string"||!revisionId||revisionId.length>300)fail(400,"Ongeldige revisie.");const current=await readDoc(s,id,fetcher);if(current.doc.revisionId!==revisionId)fail(409,"De notitie is intussen gewijzigd. Open haar opnieuw.");const requests=structuredChanges(current.doc.blocks,blocks,current.positions,current.tabId);if(!requests.length)return current.doc;await google(`${DOCS}/${id}:batchUpdate`,s.token,{method:"POST",body:JSON.stringify({requests,writeControl:{requiredRevisionId:revisionId}})},fetcher);const verified=await getNote(s,id,fetcher);if(JSON.stringify(verified.blocks)!==JSON.stringify(blocks))fail(409,"Opslaan kon niet volledig worden bevestigd; open de notitie opnieuw.");return verified;}
 export function composeBlocks(title:string,subtitle:string,body:NotesBlock[],researchAt?:number,now=Date.now()):NotesBlock[]{if(!titleOK(title)||typeof subtitle!=="string"||subtitle.length>160||/[\r\n]/.test(subtitle)||!bodyOK(subtitle)||!Array.isArray(body)||!body.length||body.length>110||body.some(b=>!validBlock(b,true))||body.reduce((n,b)=>n+b.text.length,0)>49000||!body.some(b=>b.kind==="paragraph"||b.kind==="heading"))fail(400,"Een titel en geldige notitieblokken zijn verplicht.");const isResearch=typeof researchAt==="number"&&Number.isFinite(researchAt)&&researchAt>0&&researchAt<=now&&now-researchAt<3600000;const day=new Intl.DateTimeFormat("nl-NL",{timeZone:"Europe/Amsterdam",dateStyle:"long"}).format(new Date(isResearch?researchAt!:now));return [{kind:"title",text:title.trim()},{kind:"subtitle",text:subtitle.trim()||(isResearch?"Onderzoeksnotitie":"Persoonlijke notitie")},{kind:"date",text:`${isResearch?"Onderzocht":"Opgesteld"} op ${day}`},{kind:"divider",text:""},...body];}
 const dim=(magnitude:number)=>({magnitude,unit:"PT"});
-export function formatNote(blocks:NotesBlock[],tabId:string){const text=blocks.map(b=>b.text).join("\n");const requests:any[]=[{insertText:{location:{index:1,tabId},text}}];let start=1;for(const b of blocks){const end=start+b.text.length+1,range={startIndex:start,endIndex:end,tabId};const namedStyleType=({title:"TITLE",subtitle:"SUBTITLE",heading:"HEADING_1",subheading:"HEADING_2"} as Record<string,string>)[b.kind]??"NORMAL_TEXT";const style:any={namedStyleType,spaceAbove:dim(b.kind==="heading"?14:b.kind==="subheading"?9:0),spaceBelow:dim(b.kind==="divider"?12:b.kind==="title"?5:8),lineSpacing:125,alignment:"START"};if(b.kind==="divider")style.borderBottom={color:{color:{rgbColor:{red:.76,green:.78,blue:.82}}},width:dim(.75),padding:dim(4),dashStyle:"SOLID"};requests.push({updateParagraphStyle:{range,paragraphStyle:style,fields:Object.keys(style).join(",")}});if(b.text.length){const color={color:{rgbColor:{red:.25,green:.30,blue:.40}}};const ts=b.kind==="date"?{fontSize:dim(10),italic:true,foregroundColor:color}:b.kind==="source"&&b.url?{link:{url:b.url}}:null;if(ts)requests.push({updateTextStyle:{range:{startIndex:start,endIndex:end-1,tabId},textStyle:ts,fields:Object.keys(ts).join(",")}});}start=end;}return requests;}
+export type NotesDesign="compact"|"onderzoek"|"recept"|"weer";
+export function notesDesign(v:unknown):NotesDesign|undefined{if(v===undefined)return undefined;if(v==="compact"||v==="onderzoek"||v==="recept"||v==="weer")return v;return fail(400,"Ongeldige memo-opmaak.");}
+// Deliberate, readable document typography; named Google Docs styles retain
+// the accessible outline. A profile is a closed template, never free-form
+// instructions, user content, external images, or fabricated source facts.
+const designProfiles={
+ compact:{title:23,subtitle:12,heading:16,subheading:13,body:10.5,line:118,space:5,section:12,accent:{red:51/255,green:61/255,blue:82/255},tint:{red:235/255,green:237/255,blue:240/255}},
+ onderzoek:{title:25,subtitle:13,heading:18,subheading:14,body:11,line:128,space:8,section:17,accent:{red:64/255,green:59/255,blue:97/255},tint:{red:238/255,green:235/255,blue:247/255}},
+ recept:{title:24,subtitle:13,heading:17,subheading:13,body:11,line:122,space:6,section:15,accent:{red:61/255,green:82/255,blue:74/255},tint:{red:237/255,green:243/255,blue:238/255}},
+ weer:{title:23,subtitle:12,heading:16,subheading:13,body:11,line:120,space:5,section:13,accent:{red:51/255,green:77/255,blue:105/255},tint:{red:234/255,green:241/255,blue:248/255}},
+} as const;
+export function formatNote(blocks:NotesBlock[],tabId:string,design?:NotesDesign){
+ const profile=design?designProfiles[notesDesign(design)!]:undefined;const text=blocks.map(b=>b.text).join("\n");const requests:any[]=[{insertText:{location:{index:1,tabId},text}}];let start=1;
+ for(const b of blocks){const end=start+b.text.length+1,range={startIndex:start,endIndex:end,tabId};const namedStyleType=({title:"TITLE",subtitle:"SUBTITLE",heading:"HEADING_1",subheading:"HEADING_2"} as Record<string,string>)[b.kind]??"NORMAL_TEXT";
+  const style:any={namedStyleType,spaceAbove:dim(b.kind==="heading"?(profile?.section??14):b.kind==="subheading"?(profile?Math.max(6,profile.section-6):9):0),spaceBelow:dim(b.kind==="divider"?(profile?.section??12):b.kind==="title"?5:b.kind==="subtitle"&&profile?3:profile?.space??8),lineSpacing:profile?.line??125,alignment:"START"};
+  if(profile){
+   const banner=b.kind==="title"||b.kind==="subtitle",section=b.kind==="heading";
+   // Actual Docs paragraph shading. No simulated tables or image assets.
+   // White text on the dark title band; muted pale section band and dark type.
+   style.shading={backgroundColor:{color:{rgbColor:banner?profile.accent:section?profile.tint:{red:1,green:1,blue:1}}}};
+   style.indentStart=dim(banner?10:section?7:0);style.indentEnd=dim(banner?10:section?7:0);
+   if(banner){style.spaceAbove=dim(b.kind==="title"?8:0);style.spaceBelow=dim(b.kind==="title"?0:12);style.keepWithNext=true;}
+   if(section)style.keepWithNext=true;
+  }
+  if(b.kind==="divider")style.borderBottom={color:{color:{rgbColor:{red:.76,green:.78,blue:.82}}},width:dim(.75),padding:dim(4),dashStyle:"SOLID"};
+  requests.push({updateParagraphStyle:{range,paragraphStyle:style,fields:Object.keys(style).join(",")}});
+  if(b.text.length){const color={color:{rgbColor:{red:.25,green:.30,blue:.40}}};let ts:any=b.kind==="date"?{fontSize:dim(10),italic:true,foregroundColor:color}:b.kind==="source"&&b.url?{link:{url:b.url}}:null;
+   if(profile){const size=b.kind==="title"?profile.title:b.kind==="subtitle"?profile.subtitle:b.kind==="heading"?profile.heading:b.kind==="subheading"?profile.subheading:b.kind==="date"?10:b.kind==="source"?10:profile.body;
+    ts={...(ts??{}),fontSize:dim(size)};
+    if(b.kind==="title"||b.kind==="subtitle")ts.foregroundColor={color:{rgbColor:{red:1,green:1,blue:1}}};
+    if(b.kind==="heading"||b.kind==="subheading")ts.foregroundColor={color:{rgbColor:profile.accent}};
+   }
+   if(ts)requests.push({updateTextStyle:{range:{startIndex:start,endIndex:end-1,tabId},textStyle:ts,fields:Object.keys(ts).join(",")}});
+  }start=end;
+ }return requests;
+}
+
+// Receipt only for styles actually observed in Google Docs after the batch.
+// Missing provider fields do not turn a verified content save into a failure.
+export function verifyNoteDesign(blocks:NotesBlock[],paragraphs:any[],design?:NotesDesign):NotesDesign|undefined{
+ if(!design||!Array.isArray(paragraphs)||paragraphs.length!==blocks.length)return undefined;
+ const req=formatNote(blocks,"verified-tab",design),ps=req.filter(x=>x.updateParagraphStyle).map(x=>x.updateParagraphStyle.paragraphStyle),ts=req.filter(x=>x.updateTextStyle).map(x=>x.updateTextStyle.textStyle);let ti=0;
+ const near=(a:unknown,b:unknown)=>typeof a==="number"&&typeof b==="number"&&Math.abs(a-b)<.05;
+ const dimMatch=(a:any,b:any)=>!!a&&a.unit===b?.unit&&near(a.magnitude??0,b?.magnitude??0);
+ const rgbMatch=(a:any,b:any)=>["red","green","blue"].every(c=>near(a?.color?.rgbColor?.[c]??0,b?.color?.rgbColor?.[c]??0));
+ for(let i=0;i<blocks.length;i++){const actual=paragraphs[i]?.paragraphStyle,wanted=ps[i];if(actual?.namedStyleType!==wanted.namedStyleType||!near(actual?.lineSpacing,wanted.lineSpacing)||!dimMatch(actual?.spaceAbove,wanted.spaceAbove)||!dimMatch(actual?.spaceBelow,wanted.spaceBelow))return undefined;
+  if(blocks[i].kind==="divider"&&!dimMatch(actual?.borderBottom?.width,wanted.borderBottom?.width))return undefined;
+  if(!actual?.shading?.backgroundColor||!rgbMatch(actual.shading.backgroundColor,wanted.shading.backgroundColor)||!dimMatch(actual.indentStart,wanted.indentStart)||!dimMatch(actual.indentEnd,wanted.indentEnd))return undefined;
+  if(wanted.keepWithNext===true&&actual.keepWithNext!==true)return undefined;
+  if(!blocks[i].text.length)continue;const target=ts[ti++];const runs=paragraphs[i]?.elements?.map((e:any)=>e.textRun).filter((r:any)=>typeof r?.content==="string"&&r.content.trim());
+  if(!Array.isArray(runs)||!runs.length||runs.some((r:any)=>!dimMatch(r.textStyle?.fontSize,target.fontSize)||target.italic===true&&r.textStyle?.italic!==true||target.link?.url&&r.textStyle?.link?.url!==target.link.url||target.foregroundColor&&(!r.textStyle?.foregroundColor||!rgbMatch(r.textStyle.foregroundColor,target.foregroundColor))))return undefined;
+ }
+ return design;
+}
+export function detectNoteDesign(blocks:NotesBlock[],paragraphs:any[]):NotesDesign|undefined{for(const style of ["compact","onderzoek","recept","weer"] as const){if(verifyNoteDesign(blocks,paragraphs,style))return style;}return undefined;}
+function designReceipt(v:{doc:NotesDocument;visual:any[]},design?:NotesDesign):NotesDocument&{designApplied?:NotesDesign}{const applied=verifyNoteDesign(v.doc.blocks,v.visual,design);return {...v.doc,...(applied?{designApplied:applied}:{})};}
+
 async function findNote(s:NotesSession,where:string,fetcher:typeof fetch){const q=`'${s.folder.id}' in parents and trashed=false and mimeType='${NOTE}' and ${tagged(s.owner)} and ${where}`;const params=new URLSearchParams({q,fields:`nextPageToken,files(${FILE_FIELDS})`,pageSize:"2",spaces:"drive"});const d=await google(`${DRIVE}/files?${params}`,s.token,{},fetcher);if(!Array.isArray(d.files)||d.nextPageToken||d.files.length>1)fail(409,"Meer dan één Focus-notitie past bij deze keuze.");return d.files[0]??null;}
 function memoTitleKey(title:string){return title.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(w=>w==="vegetarische"?"vegetarisch":w==="veganistische"?"veganistisch":w).sort().join(" ");}
 export async function resolveNote(s:NotesSession,title:string,fetcher:typeof fetch=fetch){
@@ -123,7 +179,24 @@ export async function resolveNote(s:NotesSession,title:string,fetcher:typeof fet
  for(let page=0;page<5;page++){const list=await listNotes(s,token,fetcher);for(const n of list.notes)if(memoTitleKey(n.title)===key)matches.set(n.id,n);if(matches.size>1)fail(409,"Meer dan één memo past bij deze titel. Open de bedoelde memo.");if(!list.nextPageToken){const hit=matches.values().next().value;if(hit)return getNote(s,hit.id,fetcher);break}if(seen.has(list.nextPageToken))break;seen.add(list.nextPageToken);token=list.nextPageToken;}
  return fail(404,"Geen unieke eigen Focus-memo in de gekozen map gevonden. Open de memo eerst.");
 }
-export async function createNote(s:NotesSession,title:string,subtitle:string,body:NotesBlock[],requestId:string,researchAt?:number,fetcher:typeof fetch=fetch){if(!requestOK(requestId))fail(400,"Uniek verzoek ontbreekt.");const blocks=composeBlocks(title,subtitle,body,researchAt);const existing=await findNote(s,`appProperties has { key='focusNoteRequest' and value='${requestId}' }`,fetcher);if(existing){const doc=await getNote(s,existing.id,fetcher);if(JSON.stringify(doc.blocks)===JSON.stringify(blocks)&&doc.title===title.trim())return doc;fail(409,"Een eerder verzoek heeft al een notitie met dit kenmerk gemaakt; open die eerst.");}const f=await google(`${DRIVE}/files?fields=id`,s.token,{method:"POST",body:JSON.stringify({name:title.trim(),mimeType:NOTE,parents:[s.folder.id],appProperties:{focusNoteKind:"note-v1",focusNoteOwner:ownerKey(s.owner),focusNoteRequest:requestId}})},fetcher);if(!idOK(f.id))fail(502,"Google gaf geen bevestigde document-ID.");const current=await readDoc(s,f.id,fetcher);if(current.doc.body)fail(409,"De nieuwe notitie bevat onverwacht al tekst; open haar eerst.");await google(`${DOCS}/${f.id}:batchUpdate`,s.token,{method:"POST",body:JSON.stringify({requests:formatNote(blocks,current.tabId),writeControl:{requiredRevisionId:current.doc.revisionId}})},fetcher);const verified=await getNote(s,f.id,fetcher);if(JSON.stringify(verified.blocks)!==JSON.stringify(blocks))fail(409,"De gestructureerde notitie kon niet volledig worden bevestigd. Open haar in Google Docs.");return verified;}
+// A native caller whose HTTP acknowledgement was lost may verify a prior
+// creation by its original request ID, exact content and owner scope. This
+// endpoint can never create or modify a Google file.
+export async function resolveCreationReceipt(s:NotesSession,title:string,subtitle:string,body:NotesBlock[],requestId:string,researchAt?:number,fetcher:typeof fetch=fetch,designValue?:unknown){
+ const design=notesDesign(designValue);if(!requestOK(requestId))fail(400,"Uniek verzoek ontbreekt.");const blocks=composeBlocks(title,subtitle,body,researchAt),existing=await findNote(s,`appProperties has { key='focusNoteRequest' and value='${requestId}' }`,fetcher);if(!existing||!idOK(existing.id))return fail(404,"Geen bevestigde eerdere memo gevonden.");const verified=await readReplaced(s,existing.id,blocks,title.trim(),title.trim(),fetcher,Date.now()+12_000);if(!verified)throw new NotesError(409,"De eerdere Google-memo kon nog niet volledig worden bevestigd.","create_confirmation_pending","unknown");return designReceipt(verified,design);
+}
+export async function createNote(s:NotesSession,title:string,subtitle:string,body:NotesBlock[],requestId:string,researchAt?:number,fetcher:typeof fetch=fetch,designValue?:unknown){
+ const design=notesDesign(designValue);if(!requestOK(requestId))fail(400,"Uniek verzoek ontbreekt.");const deadline=Date.now()+45_000,blocks=composeBlocks(title,subtitle,body,researchAt),where=`appProperties has { key='focusNoteRequest' and value='${requestId}' }`;
+ const existing=await findNote(s,where,fetcher);if(existing){const verified=await readReplaced(s,existing.id,blocks,title.trim(),title.trim(),fetcher,deadline);if(verified)return designReceipt(verified,design);throw new NotesError(409,"Een eerder verzoek heeft al een memo gemaakt; controleer diezelfde memo. Sla niet opnieuw op.","create_confirmation_pending","unknown");}
+ let created:any;try{created=await google(`${DRIVE}/files?fields=id`,s.token,{method:"POST",body:JSON.stringify({name:title.trim(),mimeType:NOTE,parents:[s.folder.id],appProperties:{focusNoteKind:"note-v1",focusNoteOwner:ownerKey(s.owner),focusNoteRequest:requestId}})},fetcher);}catch{/* provider may have created the file; only reconcile read-only */}
+ if(!created||!idOK(created.id)){let recovered:any;try{recovered=await findNote(s,where,fetcher)}catch{}if(recovered&&idOK(recovered.id)){const verified=await readReplaced(s,recovered.id,blocks,title.trim(),title.trim(),fetcher,deadline);if(verified)return designReceipt(verified,design);}throw new NotesError(409,"Google heeft de nieuwe memo niet volledig bevestigd. Controleer de map; sla niet opnieuw op.","create_file_unconfirmed","unknown");}
+ const id=created.id,current=await readDoc(s,id,fetcher);if(current.doc.body||current.fileName!==title.trim())throw new NotesError(409,"De nieuwe memo is onverwacht al gevuld of hernoemd. Open dezelfde memo; sla niet opnieuw op.","create_confirmation_pending","unknown");
+ let bodyAck=false;try{await google(`${DOCS}/${id}:batchUpdate`,s.token,{method:"POST",body:JSON.stringify({requests:formatNote(blocks,current.tabId,design),writeControl:{requiredRevisionId:current.doc.revisionId}})},fetcher);bodyAck=true}catch{/* never repeat the write after uncertain response */}
+ const verified=await readReplaced(s,id,blocks,title.trim(),title.trim(),fetcher,deadline);
+ if(!verified)throw new NotesError(409,bodyAck?"Google heeft de nieuwe memo geschreven, maar de eindcontrole is nog niet rond. Open dezelfde memo; sla niet opnieuw op.":"De nieuwe Google-memo kon niet volledig worden bevestigd. Open dezelfde memo; sla niet opnieuw op.",bodyAck?"create_confirmation_pending":"create_batch_unconfirmed",bodyAck?"body":"unknown");
+ return designReceipt(verified,design);
+}
+
 
 // Explicit replacement of one existing, app-owned recipe note. The regular
 // same-structure PATCH path stays unchanged. No file creation or deletion.
@@ -146,14 +219,14 @@ async function readReplaced(s:NotesSession,id:string,blocks:NotesBlock[],expecte
   }
   return null;
 }
-export async function replaceNote(s:NotesSession,id:string,revisionId:string,expectedTitle:string,title:string,subtitle:string,body:NotesBlock[],researchAt?:number,fetcher:typeof fetch=fetch){
-  if(typeof revisionId!=="string"||!revisionId||revisionId.length>300||!titleOK(expectedTitle))fail(400,"Benoem de bestaande notitie en bevestigde revisie.");
+export async function replaceNote(s:NotesSession,id:string,revisionId:string,expectedTitle:string,title:string,subtitle:string,body:NotesBlock[],researchAt?:number,fetcher:typeof fetch=fetch,designValue?:unknown){
+  const design=notesDesign(designValue);if(typeof revisionId!=="string"||!revisionId||revisionId.length>300||!titleOK(expectedTitle))fail(400,"Benoem de bestaande notitie en bevestigde revisie.");
   const deadline=Date.now()+45_000,blocks=composeBlocks(title,subtitle,body,researchAt),current=await readDoc(s,id,fetcher);
   if(current.doc.revisionId!==revisionId||current.doc.title!==expectedTitle||current.fileName!==expectedTitle)throw new NotesError(409,"De bestaande memo is intussen gewijzigd. Open haar opnieuw.","replace_preflight");
-  const tabId=current.tabId,oldLength=current.doc.body.length,formatted=formatNote(blocks,tabId);
+  const tabId=current.tabId,oldLength=current.doc.body.length,formatted=formatNote(blocks,tabId,design);
   const requests:any[]=[];
   if(oldLength)requests.push({deleteContentRange:{range:{startIndex:1,endIndex:oldLength+1,tabId}}});
-  requests.push({updateParagraphStyle:{range:{startIndex:1,endIndex:2,tabId},paragraphStyle:{namedStyleType:"NORMAL_TEXT"},fields:"namedStyleType,borderBottom,spaceAbove,spaceBelow,lineSpacing,alignment"}});
+  requests.push({updateParagraphStyle:{range:{startIndex:1,endIndex:2,tabId},paragraphStyle:{namedStyleType:"NORMAL_TEXT"},fields:"namedStyleType,borderBottom,spaceAbove,spaceBelow,lineSpacing,alignment,shading,indentStart,indentEnd,keepWithNext"}});
   requests.push(formatted[0]);const bodyLength=blocks.map(b=>b.text).join("\n").length;
   if(bodyLength)requests.push({updateTextStyle:{range:{startIndex:1,endIndex:bodyLength+1,tabId},textStyle:{},fields:"link,bold,italic,underline,strikethrough,foregroundColor,fontSize"}});
   requests.push(...formatted.slice(1));
@@ -161,11 +234,11 @@ export async function replaceNote(s:NotesSession,id:string,revisionId:string,exp
   let bodyAck=false;try{await google(`${DOCS}/${id}:batchUpdate`,s.token,{method:"POST",body:JSON.stringify({requests,writeControl:{requiredRevisionId:revisionId}})},fetcher);bodyAck=true}catch{/* response may have been lost */}
   const replaced=await readReplaced(s,id,blocks,expectedTitle,expectedTitle,fetcher,deadline);
   if(!replaced)throw new NotesError(409,bodyAck?"Google heeft de inhoud gewijzigd, maar de eindcontrole is nog niet rond. Open dezelfde memo; sla niet opnieuw op.":"De Google-bewerking is niet bevestigd. Controleer dezelfde memo; sla niet opnieuw op.",bodyAck?"replace_body_pending":"replace_batch_unconfirmed",bodyAck?"body":"unknown");
-  if(title.trim()===expectedTitle)return replaced.doc;
+  if(title.trim()===expectedTitle)return designReceipt(replaced,design);
   // Exact body already verified. Rename once, then reconcile through the
   // authoritative Drive metadata and actual Google Docs structured contents.
   let renameAck=false;try{const result=await google(`${DRIVE}/files/${id}?fields=id,name`,s.token,{method:"PATCH",body:JSON.stringify({name:title.trim()})},fetcher);renameAck=result.id===id&&result.name===title.trim()}catch{/* may have succeeded; only read back */}
   const verified=await readReplaced(s,id,blocks,title.trim(),expectedTitle,fetcher,deadline);
-  if(verified)return verified.doc;
+  if(verified)return designReceipt(verified,design);
   throw new NotesError(409,renameAck?"Google heeft de memo gewijzigd en hernoemd; alleen de eindcontrole is nog niet rond. Open dezelfde memo, sla niet opnieuw op.":"De inhoud van de memo is bevestigd; de nieuwe titel nog niet. Open dezelfde memo, sla niet opnieuw op.",renameAck?"replace_confirmation_pending":"replace_rename_pending",renameAck?"rename":"body");
 }

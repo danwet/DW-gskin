@@ -7,7 +7,7 @@ export type BridgeAudio={mime:'audio/wav';base64:string};
 export type BridgeContext={vraag:string;antwoord:string}[];
 export type BridgeWerkrit={adres:string;dagen:number[];aankomst:string};
 export type BridgeWebcamBBox={northLat:number;eastLon:number;southLat:number;westLon:number;zoom:number};
-export type WorkBridgeOp={capability:'webcam-status'}|({capability:'webcam-clusters'}&BridgeWebcamBBox)|{capability:'webcam-detail';id:string}|{capability:'status'}|{capability:'mac-locatie'}|{capability:'route';start:{lat:number;lon:number}}|{capability:'kaart-laag';layer:WorkBridgeLayer}|{capability:'werkrit-lezen'}|{capability:'werkrit-opslaan';schema:BridgeWerkrit|null}|{capability:'voice-session';action:'start'|'end';sessie:string}|{capability:'hermes';vraag:string;recenteGesprek:BridgeContext;spraak?:boolean;sessie?:string}|{capability:'hermes-audio';audio:BridgeAudio;recenteGesprek:BridgeContext;spraak?:boolean;sessie?:string};
+export type WorkBridgeOp={capability:'webcam-status'}|({capability:'webcam-clusters'}&BridgeWebcamBBox)|{capability:'webcam-detail';id:string;vernieuw?:boolean}|{capability:'status'}|{capability:'mac-locatie'}|{capability:'route';start:{lat:number;lon:number}}|{capability:'kaart-laag';layer:WorkBridgeLayer}|{capability:'werkrit-lezen'}|{capability:'werkrit-opslaan';schema:BridgeWerkrit|null}|{capability:'voice-session';action:'start'|'end';sessie:string}|{capability:'hermes';vraag:string;recenteGesprek:BridgeContext;spraak?:boolean;sessie?:string}|{capability:'hermes-audio';audio:BridgeAudio;recenteGesprek:BridgeContext;spraak?:boolean;sessie?:string};
 export type WorkBridgeKaartHint={laag:'verkeer'};
 export type WorkBridgeStatus={online:boolean;capabilities:WorkBridgeCapability[];meldingenWachten?:boolean};
 export const bridgeExact=(v:unknown,keys:string[]):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join(',')===keys.slice().sort().join(',');
@@ -23,7 +23,7 @@ export function leesBridgeWerkrit(v:unknown):BridgeWerkrit|null{
 export const geldigeWebcamId=(v:unknown):v is string=>typeof v==='string'&&/^\d{1,18}$/.test(v)&&!/^0+$/.test(v);
 export function readWorkBridgeOp(o:unknown):WorkBridgeOp|null{
  if(bridgeExact(o,['capability'])&&o.capability==='webcam-status')return {capability:'webcam-status'};
- if(bridgeExact(o,['capability','id'])&&o.capability==='webcam-detail'&&geldigeWebcamId(o.id))return {capability:'webcam-detail',id:o.id};
+ if((bridgeExact(o,['capability','id'])||bridgeExact(o,['capability','id','vernieuw'])&&typeof o.vernieuw==='boolean')&&o.capability==='webcam-detail'&&geldigeWebcamId(o.id))return {capability:'webcam-detail',id:o.id,...(typeof o.vernieuw==='boolean'?{vernieuw:o.vernieuw}:{})};
  if(bridgeExact(o,['capability','northLat','eastLon','southLat','westLon','zoom'])&&o.capability==='webcam-clusters'){
   const {northLat,eastLon,southLat,westLon,zoom}=o;
   if(typeof northLat==='number'&&Number.isFinite(northLat)&&Math.abs(northLat)<=90&&typeof southLat==='number'&&Number.isFinite(southLat)&&Math.abs(southLat)<=90&&northLat>southLat&&typeof eastLon==='number'&&Number.isFinite(eastLon)&&Math.abs(eastLon)<=180&&typeof westLon==='number'&&Number.isFinite(westLon)&&Math.abs(westLon)<=180&&typeof zoom==='number'&&Number.isInteger(zoom)&&zoom>=4&&zoom<=18)return {capability:'webcam-clusters',northLat,eastLon,southLat,westLon,zoom};
