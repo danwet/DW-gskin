@@ -885,7 +885,7 @@ function NotitiesArchief({account,zichtbaar,native}:{account:string;zichtbaar:bo
   return <div className="postvak"><div className="flex items-center gap-2"><input type="search" className="post-zoek" aria-label="Zoeken in Memo’s" placeholder="Zoeken" value={zoek} onChange={e=>zetZoek(e.target.value)}/><button type="button" className="glass-chip focus-ring rounded-full px-3 py-2 text-[12px]" disabled={bezig} onClick={vernieuw}>Vernieuwen</button></div>
     {fout&&<p role="alert" className="mt-3 text-[13px]">{fout}</p>}
     {bezig&&!pagina.notes.length&&<p role="status" className="mt-3">Memo’s ophalen…</p>}
-    {!jaren.length&&!bezig&&!fout&&<p className="mt-3">{term?pagina.nextPageToken?"Geen zoekresultaten in geladen memo’s. Laad meer om verder te zoeken.":"Geen zoekresultaten.":"Nog geen memo’s in de gekozen Google Drive-map."}</p>}
+    {!jaren.length&&!bezig&&!fout&&<p className="mt-3">{term?pagina.nextPageToken?"Geen zoekresultaten in geladen memo’s. Laad meer om verder te zoeken.":"Geen zoekresultaten.":"Je hebt nog geen memo's laten maken."}</p>}
     {jaren.map(([jaar,groep],index)=>{const open=!!term||(stand[jaar]??index===0);return <section className="post-jaar" key={jaar} aria-label={jaar}><h2><button type="button" aria-expanded={open} disabled={!!term} onClick={()=>zetStand({...stand,[jaar]:!open})}>{jaar}<small>{groep.length} {groep.length===1?"memo":"memo’s"}</small>{!term&&<span aria-hidden>{open?"−":"+"}</span>}</button></h2>{open&&<PostGroepen posts={groep} timeZone={timeZone}/>}</section>;})}
     {pagina.nextPageToken&&<button type="button" className="glass-chip focus-ring rounded-full px-4 py-2 text-[13px] mt-3" disabled={bezig} onClick={meer}>{bezig?"Ophalen…":"Meer memo’s"}</button>}
   </div>;
