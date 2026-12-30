@@ -20,10 +20,13 @@ export async function maakKaartRenderer(container:HTMLElement,credit:HTMLElement
  const host=container.closest<HTMLElement>('.focus-kaart-achtergrond');let huidig:KaartRenderer|null=null,opbouw:KaartRenderer|null=null,vector=false,stuk=false,actief=false,zichtbaar=true,basis:KaartLaag|null=null,laatsteKader:KaartKader|null=null,hadPalet:KaartPaletId|null=null,laatsteStand:KaartCameraStand={...STARTWERELD};
  let bezig:Promise<KaartLaag|null>|null=null,opbouwSignaal:AbortController|null=null,stopFout:(()=>void)|undefined,vectorFoutWacht=false;
  const fouten=new Set<(e:unknown)=>void>(),lagen=new Map<string,{snapshot:KaartSnapshot;kleur:string}>();
+ const webcamVolgers=new Set<()=>void>();let stopWebcamVolg:(()=>void)|undefined;
+ const meldWebcamViewport=()=>{for(const cb of webcamVolgers)cb();};
+ const bindWebcamVolg=()=>{stopWebcamVolg?.();stopWebcamVolg=webcamVolgers.size?huidig?.volgWebcamViewport?.(meldWebcamViewport):undefined;};
  let route:WerkrouteLijn|null=null,routeFiles:KaartSnapshot|null=null,routeVersie=0;
  const meldFout=(e:unknown)=>{for(const cb of fouten)cb(e);};
  const meldFallback=(aan:boolean)=>{if(host){if(aan)host.dataset.vectorFout='true';else delete host.dataset.vectorFout;}};
- const sluitEngine=()=>{stopFout?.();stopFout=undefined;const oud=huidig;huidig=null;oud?.destroy();};
+ const sluitEngine=()=>{stopWebcamVolg?.();stopWebcamVolg=undefined;stopFout?.();stopFout=undefined;const oud=huidig;huidig=null;oud?.destroy();};
  const maakCesium=async(keuze:KaartLaag,stand:KaartCameraStand,signal:AbortSignal)=>{
   const r=await fabrieken.cesium(container,credit,platform);if(stuk||signal.aborted){r.destroy();throw Error('Kaartwissel gestopt');}opbouw=r;
   try{const werkelijk=await r.laag(keuze);if(stuk||signal.aborted||!werkelijk)throw Error('Kaartbron niet beschikbaar');if(laatsteKader)r.kader(laatsteKader);r.palet(hadPalet);r.stelCamera(stand);return {r,werkelijk};}
@@ -52,7 +55,7 @@ export async function maakKaartRenderer(container:HTMLElement,credit:HTMLElement
     opbouw=null;huidig=r;vector=nieuwVector;basis=werkelijk;meldFallback(keuze==='kaart'&&!nieuwVector);stopFout=r.renderFout(err=>{
      if(stuk||huidig!==r)return;if(vector){if(bezig){vectorFoutWacht=true;return;}queueMicrotask(()=>{if(!stuk&&vector&&huidig===r)void startWissel('kaart',true);});}else meldFout(err);
     });
-    await herstel(r,stand,c.signal);return stuk||c.signal.aborted?null:werkelijk;
+    await herstel(r,stand,c.signal);if(!stuk&&!c.signal.aborted){bindWebcamVolg();meldWebcamViewport();}return stuk||c.signal.aborted?null:werkelijk;
    }catch(e){if(!stuk&&!c.signal.aborted){sluitEngine();meldFout(e);}return null;}
    finally{if(opbouwSignaal===c)opbouwSignaal=null;}
   })().finally(()=>{bezig=null;if(vectorFoutWacht&&!stuk&&vector){vectorFoutWacht=false;void startWissel('kaart',true);}});
@@ -65,13 +68,14 @@ export async function maakKaartRenderer(container:HTMLElement,credit:HTMLElement
  const renderFout=(cb:(e:unknown)=>void)=>{fouten.add(cb);return()=>{fouten.delete(cb);};};
  const verzachtStraatOpenen=(duur:number)=>huidig?.verzachtStraatOpenen(duur);
  const interactie=(aan:boolean)=>{actief=aan;huidig?.interactie(aan);};const zicht=(aan:boolean)=>{zichtbaar=aan;huidig?.zicht(aan);};
- const resize=()=>huidig?.resize();const kader=(k:KaartKader)=>{laatsteKader=k;huidig?.kader(k);};const palet=(id:KaartPaletId|null)=>{hadPalet=id;huidig?.palet(id);};
+ const webcamViewport=()=>huidig?.webcamViewport?.()??null;const volgWebcamViewport=(cb:()=>void)=>{webcamVolgers.add(cb);if(webcamVolgers.size===1)bindWebcamVolg();return()=>{webcamVolgers.delete(cb);if(!webcamVolgers.size)bindWebcamVolg();};};
+ const resize=()=>{huidig?.resize();meldWebcamViewport();};const kader=(k:KaartKader)=>{const gewijzigd=!laatsteKader||JSON.stringify(laatsteKader)!==JSON.stringify(k);laatsteKader=k;huidig?.kader(k);if(gewijzigd)meldWebcamViewport();};const palet=(id:KaartPaletId|null)=>{hadPalet=id;huidig?.palet(id);};
  const toonLaag=(id:string,snapshot:KaartSnapshot,kleur:string)=>{if(stuk)return;lagen.set(id,{snapshot,kleur});huidig?.toonLaag(id,snapshot,kleur);};
  const verwijderLaag=(id:string)=>{lagen.delete(id);huidig?.verwijderLaag(id);};
  const kiesPunt=(pos:KaartPixel)=>huidig?.kiesPunt(pos)??null;const ankerPunt=(p:KaartSelectie)=>huidig?.ankerPunt(p)??null;
  const toonWerkroute=async(lijn:WerkrouteLijn,duration:number,signal:AbortSignal)=>{const r=huidig;if(!r||stuk||signal.aborted)return false;const rev=++routeVersie;route=lijn;routeFiles=null;const ok=await r.toonWerkroute(lijn,duration,signal);if(rev===routeVersie&&(!ok||signal.aborted)){route=null;routeFiles=null;}return ok&&!stuk&&rev===routeVersie&&!signal.aborted;};
  const verwijderWerkroute=()=>{const had=!!route;routeVersie++;route=null;routeFiles=null;return (huidig?.verwijderWerkroute()??false)||had;};
  const toonWerkrouteFiles=(snapshot:KaartSnapshot)=>{if(!route)return GEEN_FILE;routeFiles=snapshot;return huidig?.toonWerkrouteFiles(snapshot)??GEEN_FILE;};const wisWerkrouteFiles=()=>{routeFiles=null;huidig?.wisWerkrouteFiles();};
- const destroy=()=>{if(stuk)return;stuk=true;opbouwSignaal?.abort();opbouw?.destroy();opbouw=null;sluitEngine();lagen.clear();route=null;routeFiles=null;fouten.clear();meldFallback(false);};
- return {laag,vlieg,annuleerVlucht,zoom,cameraStand,stelCamera,renderFout,verzachtStraatOpenen,interactie,zicht,resize,kader,destroy,palet,toonLaag,verwijderLaag,kiesPunt,ankerPunt,toonWerkroute,verwijderWerkroute,toonWerkrouteFiles,wisWerkrouteFiles};
+ const destroy=()=>{if(stuk)return;stuk=true;opbouwSignaal?.abort();opbouw?.destroy();opbouw=null;sluitEngine();webcamVolgers.clear();lagen.clear();route=null;routeFiles=null;fouten.clear();meldFallback(false);};
+ return {laag,vlieg,annuleerVlucht,zoom,cameraStand,webcamViewport,volgWebcamViewport,stelCamera,renderFout,verzachtStraatOpenen,interactie,zicht,resize,kader,destroy,palet,toonLaag,verwijderLaag,kiesPunt,ankerPunt,toonWerkroute,verwijderWerkroute,toonWerkrouteFiles,wisWerkrouteFiles};
 }

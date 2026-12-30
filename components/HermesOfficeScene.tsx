@@ -8,7 +8,7 @@ import {buildAvatar} from '@/lib/hermes-office/avatar';
 import {animate,type AnimAgent} from '@/lib/hermes-office/anim';
 import {DESKS,deskSeatWorld,LEVEL_H} from '@/lib/hermes-office/layout';
 import type {OfficePerson} from './HermesOffice';
-const seats={sam:9,mail:0,betalingen:1,route:3,nieuws:6};
+const seats={sam:9,mail:0,betalingen:1,route:3,nieuws:6,onderzoek:2};
 export default function HermesOfficeScene({people}:{people:OfficePerson[]}){
  const host=useRef<HTMLDivElement>(null),latest=useRef(people);latest.current=people;const [error,setError]=useState(false);
  useEffect(()=>{const el=host.current;if(!el)return;let renderer:THREE.WebGLRenderer;try{renderer=new THREE.WebGLRenderer({antialias:true,alpha:false})}catch{setError(true);return;}renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.domElement.style.display='block';el.appendChild(renderer.domElement);

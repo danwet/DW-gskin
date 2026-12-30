@@ -20,7 +20,7 @@ import type {KaartPlatform} from './kaart-platform';
 import type {KaartCameraStand,KaartPixel} from './kaart-viewer-contract';
 
 export type KaartPunt={lat:number;lon:number};
-export type KaartSelectie={label:string;detail?:string;callsign?:string;lat?:number;lon?:number;laag:string;sleutel:string;wachtOpKaart?:boolean};
+export type KaartSelectie={label:string;detail?:string;callsign?:string;lat?:number;lon?:number;laag:string;sleutel:string;wachtOpKaart?:boolean;registratie?:string;clusterSize?:number};
 export type KaartLaag='satelliet'|'kaart';
 export type KaartDoel=KaartPunt&{hoogte:number;label?:string};
 import {geldigPunt,STARTWERELD} from './kaart-doelen';
@@ -217,13 +217,22 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
     actieveLagen.delete(id);if(id==='satellieten')viewer.scene.screenSpaceCameraController.maximumZoomDistance=23_000_000;viewer.scene.requestRender();
   };
   // One shared north-facing aircraft silhouette; Cesium rotates by verified track.
-  const vliegtuigIcon=()=>{
+  const vliegtuigIcon=(militair=false,donker=false)=>{
     const canvas=document.createElement('canvas');canvas.width=64;canvas.height=64;
     const ctx=canvas.getContext('2d');if(!ctx)throw Error('Kaarticoon niet beschikbaar');
     const shape=new Path2D('M32 5 C29 5 27 9 27 14 L27 23 L7 39 L7 45 L27 37 L27 49 L20 55 L20 59 L32 55 L44 59 L44 55 L37 49 L37 37 L57 45 L57 39 L37 23 L37 14 C37 9 35 5 32 5 Z');
-    ctx.lineJoin='round';ctx.lineWidth=5;ctx.strokeStyle='#142332';ctx.stroke(shape);ctx.fillStyle='#b8e4ff';ctx.fill(shape);return canvas;
+    ctx.lineJoin='round';ctx.lineWidth=5;ctx.strokeStyle=militair?(donker?'#253329':'#edf0e9'):'#142332';ctx.stroke(shape);ctx.fillStyle=militair?(donker?'#9cae89':'#425d3e'):'#b8e4ff';ctx.fill(shape);return canvas;
   };
   let vliegtuigBeeld:HTMLCanvasElement|undefined;
+  let militairLicht:HTMLCanvasElement|undefined,militairDonker:HTMLCanvasElement|undefined;
+  const militairBeeld=()=>document.documentElement.classList.contains('dark')?(militairDonker??=vliegtuigIcon(true,true)):(militairLicht??=vliegtuigIcon(true,false));
+  const webcamIcon=(n=1)=>{
+    const canvas=document.createElement('canvas');canvas.width=48;canvas.height=48;const ctx=canvas.getContext('2d');if(!ctx)throw Error('Kaarticoon niet beschikbaar');
+    const shape=new Path2D('M9 10 L31 10 Q34 10 34 14 L34 29 Q34 33 31 33 L9 33 Q5 33 5 29 L5 14 Q5 10 9 10 Z M35 17 L44 12 L44 31 L35 26 Z');
+    ctx.lineJoin='round';ctx.lineWidth=2.5;ctx.strokeStyle='#312845';ctx.fillStyle='#b49cd9';ctx.fill(shape);ctx.stroke(shape);
+    if(n>1){ctx.fillStyle='#312845';ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(Math.min(n,999)),20,22);}return canvas;
+  };
+  let webcamBeeld:HTMLCanvasElement|undefined;
   const waarschuwingIcon=(vulling="#ffdc4c")=>{
     const canvas=document.createElement('canvas');canvas.width=48;canvas.height=48;
     const ctx=canvas.getContext('2d');if(!ctx)throw Error('Kaarticoon niet beschikbaar');
@@ -257,10 +266,10 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
     for(const p of snapshot.punten){
       const target=C.Cartesian3.fromDegrees(p.lon,p.lat,500),current=markers.get(p.id);
       const detail=isFlight?p.detail:[p.detail,'Laatst gemeten OV-positie'].filter(Boolean).join(' · ');
-      if(current){current.van=C.Cartesian3.clone(current.marker.position);current.doel=target;current.punt=p;current.start=now;current.marker.id={laag:id,sleutel:p.id,label:p.label,detail,callsign:isFlight?p.label:undefined,lat:isFlight?p.lat:undefined,lon:isFlight?p.lon:undefined};if(isFlight)(current.marker as C.Billboard).rotation=-C.Math.toRadians(p.richting??0);}
+      if(current){current.van=C.Cartesian3.clone(current.marker.position);current.doel=target;current.punt=p;current.start=now;current.marker.id={laag:id,sleutel:p.id,label:p.label,detail,callsign:isFlight&&!p.militair?p.label:undefined,lat:isFlight?p.lat:undefined,lon:isFlight?p.lon:undefined,registratie:isFlight?p.registratie:undefined};if(isFlight){const b=current.marker as C.Billboard;b.rotation=-C.Math.toRadians(p.richting??0);b.setImage(p.militair?(document.documentElement.classList.contains('dark')?'militair-donker':'militair-licht'):'vliegtuig',p.militair?militairBeeld():vliegtuigBeeld!);if(p.militair)b.position=target;}}
       else{
         const initial=isFlight?geschattePositie(p,now):target;
-        const marker:Marker=isFlight?entry.iconen!.add({position:initial,image:vliegtuigBeeld!,width:25,height:25,rotation:-C.Math.toRadians(p.richting??0),alignedAxis:C.Cartesian3.UNIT_Z,disableDepthTestDistance:Number.POSITIVE_INFINITY,id:{laag:id,sleutel:p.id,label:p.label,detail,callsign:p.label,lat:p.lat,lon:p.lon}}):entry.punten!.add({position:initial,pixelSize:8,color:C.Color.fromCssColorString(p.kleur||kleur),outlineColor:C.Color.BLACK.withAlpha(.6),outlineWidth:1,disableDepthTestDistance:Number.POSITIVE_INFINITY,id:{laag:id,sleutel:p.id,label:p.label,detail}});
+        const marker:Marker=isFlight?entry.iconen!.add({position:initial,image:p.militair?militairBeeld():vliegtuigBeeld!,width:25,height:25,rotation:-C.Math.toRadians(p.richting??0),alignedAxis:C.Cartesian3.UNIT_Z,disableDepthTestDistance:Number.POSITIVE_INFINITY,id:{laag:id,sleutel:p.id,label:p.label,detail,callsign:p.militair?undefined:p.label,lat:p.lat,lon:p.lon,registratie:p.registratie}}):entry.punten!.add({position:initial,pixelSize:8,color:C.Color.fromCssColorString(p.kleur||kleur),outlineColor:C.Color.BLACK.withAlpha(.6),outlineWidth:1,disableDepthTestDistance:Number.POSITIVE_INFINITY,id:{laag:id,sleutel:p.id,label:p.label,detail}});
         markers.set(p.id,{marker,punt:p,van:C.Cartesian3.clone(initial),doel:target,start:now});
       }
     }
@@ -270,6 +279,7 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
       if(stuk||actieveLagen.get(id)!==movingEntry||!viewer.useDefaultRenderLoop){movingEntry.frame=undefined;return;}
       if(frame-last>=100){last=frame;const t=Date.now();const reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches;let motion=false;
         for(const m of markers.values()){
+          if(m.punt.militair){m.marker.position=m.doel;continue;}
           const to=isFlight?geschattePositie(m.punt,t):m.doel;
           const progress=reduce?1:Math.min(1,(t-m.start)/(isFlight?2500:650));
           m.marker.position=C.Cartesian3.lerp(m.van,to,progress,new C.Cartesian3());
@@ -360,7 +370,11 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
     if(stuk)return;if(id==='iss'||id==='satellieten'){toonSatellietLaag(id,snapshot,kleur);return;}
     if(stuk)return;if(id==='vliegtuigen'||id==='ov'){toonBewegend(id,snapshot,kleur);return;}verwijderLaag(id);
     const entry:LaagEntry={selectie:new Map()};
-    if(snapshot.punten.length&&id==='verkeer'){
+    if(snapshot.punten.length&&id==='webcams'){
+      const iconen=new C.BillboardCollection();webcamBeeld??=webcamIcon();
+      for(const p of snapshot.punten){const n=p.clusterSize??1;const marker=iconen.add({position:C.Cartesian3.fromDegrees(p.lon,p.lat,500),image:n>1?webcamIcon(n):webcamBeeld,width:n>1?30:24,height:n>1?30:24,disableDepthTestDistance:Number.POSITIVE_INFINITY,id:{laag:id,sleutel:p.id,label:p.label,detail:p.detail,clusterSize:n,lat:p.lat,lon:p.lon}});entry.selectie!.set(p.id,marker);}
+      viewer.scene.primitives.add(iconen);entry.iconen=iconen;
+    }else if(snapshot.punten.length&&id==='verkeer'){
       const iconen=new C.BillboardCollection(),lines=new C.PolylineCollection();waarschuwingBeeld??=waarschuwingIcon();
       for(const p of snapshot.punten){
         const ernst=p.fileGemeld?p.fileErnst:undefined;
@@ -477,10 +491,12 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
   const resize=()=>{if(!stuk){actualiseerWebResolutie();viewer.resize();viewer.scene.requestRender();}};
   const destroy=()=>{wisStraatOpenen();wheelFrames.stop();if(wereldHost){delete wereldHost.dataset.paletKeuze;delete wereldHost.dataset.paletGereed;delete wereldHost.dataset.paletFout;}wisPaletLaag();tegelWerkrij.stop();ruweTegels.clear();luts.clear();bronBediening.stop();stopStraatProjectie();stopWereldRust();if(wereldHost){delete wereldHost.dataset.wereldRust;wereldHost.style.removeProperty('--kaart-wereldruimte');}themaKijker.disconnect();straatPalet.stop();dagNacht.herstel();verwijderWerkroute();for(const entry of actieveLagen.values()){if(entry.frame!==undefined)cancelAnimationFrame(entry.frame);if(entry.orbitTimer!==undefined)clearInterval(entry.orbitTimer);}stuk=true;generatie++;if(!viewer.isDestroyed())viewer.destroy();bronViewport.remove();};
   const annuleerVlucht=()=>{if(!stuk)viewer.camera.cancelFlight();};
+  const webcamViewport=()=>{if(stuk)return null;const r=viewer.camera.computeViewRectangle(viewer.scene.globe.ellipsoid);if(!r)return null;const northLat=C.Math.toDegrees(r.north),eastLon=C.Math.toDegrees(r.east),southLat=C.Math.toDegrees(r.south),westLon=C.Math.toDegrees(r.west);const lat=northLat-southLat,lon=eastLon-westLon;if(lat<=0||lon<=0)return null;return {northLat,eastLon,southLat,westLon,zoom:Math.min(18,Math.floor(Math.min(Math.log2(360/lat),Math.log2(720/lon))))};};
+  const volgWebcamViewport=(ontvang:()=>void)=>stuk?()=>{}:viewer.camera.moveEnd.addEventListener(ontvang);
   const zoom=(richting:'in'|'uit')=>{if(stuk)return;annuleerVlucht();const h=viewer.camera.positionCartographic.height;if(richting==='in')viewer.camera.zoomIn(Math.max(0,Math.min(h*.42,h-3500)));else viewer.camera.zoomOut(Math.max(0,Math.min(h*.72,23000000-h)));viewer.scene.requestRender();};
   const cameraStand=():KaartCameraStand=>{const c=viewer.camera,p=c.positionCartographic;return {lat:C.Math.toDegrees(p.latitude),lon:C.Math.toDegrees(p.longitude),hoogte:p.height,richting:C.Math.toDegrees(c.heading),helling:90+C.Math.toDegrees(c.pitch)};};
   const stelCamera=(stand:KaartCameraStand)=>{if(!geldigPunt(stand)||!Number.isFinite(stand.hoogte)||stuk)return;annuleerVlucht();viewer.camera.setView({destination:C.Cartesian3.fromDegrees(stand.lon,stand.lat,Math.max(3500,Math.min(75000000,stand.hoogte))),orientation:{heading:C.Math.toRadians(stand.richting??0),pitch:C.Math.toRadians(Math.max(-90,Math.min(-30,(stand.helling??0)-90))),roll:0}});straatProjectie();viewer.scene.requestRender();};
   const renderFout=(ontvang:(err:unknown)=>void)=>viewer.scene.renderError.addEventListener((_scene,err)=>ontvang(err));
   vlieg(STARTWERELD,0);
-  return {laag,vlieg,annuleerVlucht,zoom,cameraStand,stelCamera,renderFout,verzachtStraatOpenen,interactie,zicht,resize,kader,destroy,viewer,palet,toonLaag,verwijderLaag,kiesPunt,ankerPunt,toonWerkroute,verwijderWerkroute,toonWerkrouteFiles,wisWerkrouteFiles};
+  return {laag,vlieg,annuleerVlucht,zoom,cameraStand,webcamViewport,volgWebcamViewport,stelCamera,renderFout,verzachtStraatOpenen,interactie,zicht,resize,kader,destroy,viewer,palet,toonLaag,verwijderLaag,kiesPunt,ankerPunt,toonWerkroute,verwijderWerkroute,toonWerkrouteFiles,wisWerkrouteFiles};
 }

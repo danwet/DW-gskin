@@ -13,8 +13,9 @@ export async function workBridgeRequest(op:WorkBridgeOp,signal?:AbortSignal,opt:
   if(!opt.quiet&&rev===version&&([401,403].includes(r.status)||value?.code==='offline'&&proofAt<=begun)){snapshot=offline;checkedAt=Date.now();emit();}
   throw new WorkBridgeRequestError(r.status===401||r.status===403?'forbidden':r.status===429?'busy':r.status===504||value?.code==='timeout'?'timeout':value?.code==='offline'?'offline':r.status===503?'unavailable':'invalid');
  }
- if(!opt.quiet&&rev===version&&owner&&op.capability!=='status'&&op.capability!=='voice-session'){
-  proofAt=Date.now();const cap:WorkBridgeCapability=op.capability==='werkrit-lezen'||op.capability==='werkrit-opslaan'?'werkrit':op.capability;
+ const webcam=op.capability==='webcam-status'||op.capability==='webcam-clusters'||op.capability==='webcam-detail';
+ if(!opt.quiet&&rev===version&&owner&&op.capability!=='status'&&op.capability!=='voice-session'&&(!webcam||!value.resultaat?.error&&!(op.capability==='webcam-status'&&value.resultaat?.configured!==true))){
+  proofAt=Date.now();const cap:WorkBridgeCapability=op.capability==='werkrit-lezen'||op.capability==='werkrit-opslaan'?'werkrit':op.capability==='webcam-status'||op.capability==='webcam-clusters'||op.capability==='webcam-detail'?'webcams':op.capability;
   if(!snapshot.online||!snapshot.capabilities.includes(cap)){
    snapshot={online:true,capabilities:[...new Set<WorkBridgeCapability>([...snapshot.capabilities,cap])]};emit();
    // A real successful source request confirms the connection. Only one

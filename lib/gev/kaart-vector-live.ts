@@ -11,6 +11,7 @@ const VLUCHT_CAP_MS=175_000,FRAME_MS=50,VLUCHT_FRAME_MS=16;
 const koers=(n:number)=>((n%360)+360)%360;
 const prefix='focus-live-';
 const vliegtuigImage=prefix+'vliegtuig-beeld';
+const militairImage=prefix+'vliegtuig-militair';
 const geldig=(p:KaartPuntData)=>typeof p.id==='string'&&!!p.id&&Number.isFinite(p.lon)&&Number.isFinite(p.lat)&&Math.abs(p.lon)<=180&&Math.abs(p.lat)<=90;
 const wrap=(lon:number)=>((lon+180)%360+360)%360-180;
 const deg=Math.PI/180;
@@ -40,12 +41,12 @@ export function vectorPuntVoorzijde(p:P,centrum:P):boolean{
  return Math.sin(lat)*Math.sin(lat0)+Math.cos(lat)*Math.cos(lat0)*Math.cos((p[0]-centrum[0])*deg)>0;
 }
 // Match the existing Focus light/dark support accents, independent of map palette.
-export function vliegtuigKleuren(donker:boolean){return donker?{vulling:'#c2c7ee',contour:'#22243b'}:{vulling:'#505887',contour:'#f1f0f8'};}
-function vliegtuigBeeld(donker:boolean):ImageData{
+export function vliegtuigKleuren(donker:boolean,militair=false){return militair?(donker?{vulling:'#9cae89',contour:'#253329'}:{vulling:'#425d3e',contour:'#edf0e9'}):donker?{vulling:'#c2c7ee',contour:'#22243b'}:{vulling:'#505887',contour:'#f1f0f8'};}
+function vliegtuigBeeld(donker:boolean,militair=false):ImageData{
  const canvas=document.createElement('canvas');canvas.width=64;canvas.height=64;
  const ctx=canvas.getContext('2d');if(!ctx)throw Error('Kaarticoon niet beschikbaar');
  const shape=new Path2D('M32 5 C29 5 27 9 27 14 L27 23 L7 39 L7 45 L27 37 L27 49 L20 55 L20 59 L32 55 L44 59 L44 55 L37 49 L37 37 L57 45 L57 39 L37 23 L37 14 C37 9 35 5 32 5 Z');
- const kleuren=vliegtuigKleuren(donker);ctx.lineJoin='round';ctx.lineWidth=5;ctx.strokeStyle=kleuren.contour;ctx.stroke(shape);ctx.fillStyle=kleuren.vulling;ctx.fill(shape);
+ const kleuren=vliegtuigKleuren(donker,militair);ctx.lineJoin='round';ctx.lineWidth=5;ctx.strokeStyle=kleuren.contour;ctx.stroke(shape);ctx.fillStyle=kleuren.vulling;ctx.fill(shape);
  return ctx.getImageData(0,0,64,64);
 }
 type VluchtCorrectie={basis:KaartPuntData;offset:P;start:number;duur:number;koersVan:number;koersNaar:number};
@@ -85,11 +86,11 @@ type VliegtuigCanvas={teken(markers:Map<string,Marker>):void;kies(pos:Pixel):str
 // One lightweight overlay draws real geodesic predictions directly each
 // animation frame. No GeoJSON worker, retiling, symbol-placement or network
 // work is performed for moving aircraft. The map stays the sole map renderer.
-function maakVliegtuigCanvas(map:MapLibreMap,beeld:(donker:boolean)=>ImageData,donkerInit:boolean):VliegtuigCanvas|null{
+function maakVliegtuigCanvas(map:MapLibreMap,beeld:(donker:boolean,militair?:boolean)=>ImageData,donkerInit:boolean):VliegtuigCanvas|null{
  if(typeof document==='undefined'||typeof map.getCanvasContainer!=='function')return null;
- const canvas=document.createElement('canvas'),icon=document.createElement('canvas');
- const ctx=canvas.getContext('2d'),ico=icon.getContext('2d');if(!ctx||!ico)return null;
- icon.width=icon.height=64;ico.putImageData(beeld(donkerInit),0,0);
+ const canvas=document.createElement('canvas'),icon=document.createElement('canvas'),milIcon=document.createElement('canvas');
+ const ctx=canvas.getContext('2d'),ico=icon.getContext('2d'),milIco=milIcon.getContext('2d');if(!ctx||!ico||!milIco)return null;
+ icon.width=icon.height=milIcon.width=milIcon.height=64;ico.putImageData(beeld(donkerInit),0,0);milIco.putImageData(beeld(donkerInit,true),0,0);
  canvas.setAttribute('aria-hidden','true');canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;';
  let markers=new Map<string,Marker>(),projecties=new Map<string,Pixel>(),zichtbaar=true,stuk=false,donker=donkerInit;
  const herteken=()=>{
@@ -115,7 +116,7 @@ function maakVliegtuigCanvas(map:MapLibreMap,beeld:(donker:boolean)=>ImageData,d
     const ahead=map.project([lambda/deg,phi/deg]),dx=ahead.x-q.x,dy=ahead.y-q.y;
     if(Number.isFinite(dx)&&Number.isFinite(dy)&&Math.hypot(dx,dy)>1e-5)angle=Math.atan2(dx,-dy);
    }
-   ctx.save();ctx.translate(q.x,q.y);ctx.rotate(angle);ctx.drawImage(icon,-12.5,-12.5,25,25);ctx.restore();
+   ctx.save();ctx.translate(q.x,q.y);ctx.rotate(angle);ctx.drawImage(m.punt.militair?milIcon:icon,-12.5,-12.5,25,25);ctx.restore();
    if(q.x>=0&&q.y>=0&&q.x<=w&&q.y<=h)projecties.set(id,{x:q.x,y:q.y});
   }
  };
@@ -126,19 +127,19 @@ function maakVliegtuigCanvas(map:MapLibreMap,beeld:(donker:boolean)=>ImageData,d
   anker(id){return !stuk&&zichtbaar?projecties.get(id)??null:null;},
   heeftZichtbare(){return !stuk&&zichtbaar&&projecties.size>0;},
   zicht(aan){if(stuk||zichtbaar===aan)return;zichtbaar=aan;canvas.style.display=aan?'':'none';if(aan)herteken();else projecties.clear();},
-  thema(nieuw){if(stuk||donker===nieuw)return;donker=nieuw;ico.putImageData(beeld(donker),0,0);herteken();},
+  thema(nieuw){if(stuk||donker===nieuw)return;donker=nieuw;ico.putImageData(beeld(donker),0,0);milIco.putImageData(beeld(donker,true),0,0);herteken();},
   destroy(){if(stuk)return;stuk=true;map.off('move',herteken);map.off('resize',herteken);canvas.remove();markers.clear();projecties.clear();}
  };
 }
 type Entry={id:LiveId;source:string;layer:string;tijd:number;kleur:string;markers:Map<string,Marker>;radarUrl?:string;aircraft?:VliegtuigCanvas;writing?:boolean;dirty?:boolean};
-type Deps={nu:()=>number;frame:(f:(t:number)=>void)=>number;cancel:(id:number)=>void;reduce:()=>boolean;beeld:(donker:boolean)=>ImageData};
-type LiveFeature={type:'Feature';geometry:{type:'Point';coordinates:P};properties:{sleutel:string;kleur:string;richting:number}};
+type Deps={nu:()=>number;frame:(f:(t:number)=>void)=>number;cancel:(id:number)=>void;reduce:()=>boolean;beeld:(donker:boolean,militair?:boolean)=>ImageData};
+type LiveFeature={type:'Feature';geometry:{type:'Point';coordinates:P};properties:{sleutel:string;kleur:string;richting:number;militair:boolean}};
 type Collection={type:'FeatureCollection';features:LiveFeature[]};
 const leeg:Collection={type:'FeatureCollection',features:[]};
 function selectie(e:Entry,m:Marker):KaartSelectie{
  const p=m.punt,isFlight=e.id==='vliegtuigen';
  const detail=e.id==='ov'?[p.detail,'Laatst gemeten OV-positie'].filter(Boolean).join(' · '):p.detail;
- return {laag:e.id,sleutel:p.id,label:p.label,detail,...(isFlight?{callsign:p.label,lat:p.lat,lon:p.lon}:{})};
+ return {laag:e.id,sleutel:p.id,label:p.label,detail,...(isFlight&&!p.militair?{callsign:p.label,lat:p.lat,lon:p.lon,registratie:p.registratie}:{})};
 }
 // Radar stays beneath all overlays, including existing private route lines.
 function eersteOverlay(map:MapLibreMap):string|undefined{
@@ -166,7 +167,7 @@ export function maakVectorLiveLagen(map:MapLibreMap,dep:Partial<Deps>={},donkerI
   if(!entries.has('vliegtuigen')&&!entries.has('ov'))stopFrame();
  }
  function collectie(e:Entry):Collection{
-  return {type:'FeatureCollection',features:[...e.markers.values()].map(m=>({type:'Feature',geometry:{type:'Point',coordinates:m.positie},properties:{sleutel:m.punt.id,kleur:m.punt.kleur||e.kleur,richting:m.richting??(Number.isFinite(m.punt.richting)?koers(m.punt.richting!):0)}}))};
+  return {type:'FeatureCollection',features:[...e.markers.values()].map(m=>({type:'Feature',geometry:{type:'Point',coordinates:m.positie},properties:{sleutel:m.punt.id,kleur:m.punt.kleur||e.kleur,militair:m.punt.militair===true,richting:m.richting??(Number.isFinite(m.punt.richting)?koers(m.punt.richting!):0)}}))};
  }
  function schrijf(e:Entry){
   if(e.aircraft){e.aircraft.teken(e.markers);return;}
@@ -184,8 +185,8 @@ export function maakVectorLiveLagen(map:MapLibreMap,dep:Partial<Deps>={},donkerI
    if(e.aircraft){e.aircraft.zicht(zichtbaar);return;}}
   map.addSource(e.source,{type:'geojson',data:leeg,promoteId:'sleutel'});
   if(e.id==='vliegtuigen'){
-   if(!map.hasImage(vliegtuigImage))map.addImage(vliegtuigImage,beeld(donker));
-   map.addLayer({id:e.layer,type:'symbol',source:e.source,layout:{visibility:zichtbaar?'visible':'none','icon-image':vliegtuigImage,'icon-size':25/64,'icon-rotate':['get','richting'],'icon-rotation-alignment':'map','icon-pitch-alignment':'viewport','icon-allow-overlap':true,'icon-ignore-placement':true}});
+   if(!map.hasImage(vliegtuigImage))map.addImage(vliegtuigImage,beeld(donker));if(!map.hasImage(militairImage))map.addImage(militairImage,beeld(donker,true));
+   map.addLayer({id:e.layer,type:'symbol',source:e.source,layout:{visibility:zichtbaar?'visible':'none','icon-image':['case',['get','militair'],militairImage,vliegtuigImage],'icon-size':25/64,'icon-rotate':['get','richting'],'icon-rotation-alignment':'map','icon-pitch-alignment':'viewport','icon-allow-overlap':true,'icon-ignore-placement':true}});
   }else{
    map.addLayer({id:e.layer,type:'circle',source:e.source,layout:{visibility:zichtbaar?'visible':'none'},paint:{'circle-radius':4,'circle-color':['get','kleur'],'circle-stroke-color':'rgba(0,0,0,0.6)','circle-stroke-width':1,'circle-pitch-alignment':'viewport','circle-pitch-scale':'viewport'}});
   }
@@ -200,6 +201,7 @@ export function maakVectorLiveLagen(map:MapLibreMap,dep:Partial<Deps>={},donkerI
    if(!grondTick&&!e.aircraft){nog=true;continue;}
    let gewijzigd=false;
    for(const m of e.markers.values()){
+    if(m.punt.militair)continue;
     if(m.vlucht){
      const v=vluchtOp(m.vlucht,tijd);
      if(v.positie[0]!==m.positie[0]||v.positie[1]!==m.positie[1]||v.richting!==m.richting){m.positie=v.positie;m.richting=v.richting;gewijzigd=true;}
@@ -255,7 +257,8 @@ export function maakVectorLiveLagen(map:MapLibreMap,dep:Partial<Deps>={},donkerI
   for(const punt of snapshot.punten){
    if(!geldig(punt)||volgend.has(punt.id))continue;
    const vorige=bewegend?e.markers.get(punt.id):undefined;
-   if(id==='vliegtuigen'){
+   if(id==='vliegtuigen'&&punt.militair){const positie:[number,number]=[punt.lon,punt.lat];volgend.set(punt.id,{punt,van:positie,positie,start:tijd,richting:0});
+   }else if(id==='vliegtuigen'){
     const vlucht=vluchtCorrectie(punt,tijd,vorige?.vlucht,reduce()),v=vluchtOp(vlucht,tijd);
     volgend.set(punt.id,{punt:vlucht.basis,van:v.positie,positie:v.positie,start:tijd,richting:v.richting,vlucht});
    }else{
@@ -302,11 +305,11 @@ export function maakVectorLiveLagen(map:MapLibreMap,dep:Partial<Deps>={},donkerI
   if(stuk||donker===nieuwDonker)return;donker=nieuwDonker;
   // Replace only the existing 64px image; keep the symbol/source, motion and selection.
   entries.get('vliegtuigen')?.aircraft?.thema(donker);
-  if(map.hasImage(vliegtuigImage))map.updateImage(vliegtuigImage,beeld(donker));
+  if(map.hasImage(vliegtuigImage))map.updateImage(vliegtuigImage,beeld(donker));if(map.hasImage(militairImage))map.updateImage(militairImage,beeld(donker,true));
  }
  function destroy(){
   if(stuk)return;stuk=true;stopFrame();for(const id of [...entries.keys()])verwijderLaag(id);
-  if(map.hasImage(vliegtuigImage))map.removeImage(vliegtuigImage);
+  if(map.hasImage(vliegtuigImage))map.removeImage(vliegtuigImage);if(map.hasImage(militairImage))map.removeImage(militairImage);
  }
  return {toonLaag,verwijderLaag,kiesPunt,ankerPunt,zicht,thema,destroy};
 }

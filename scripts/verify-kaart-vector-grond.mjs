@@ -43,7 +43,9 @@ assert.ok([...layers.keys()].indexOf('focus-werkroute-files-lijn')>[...layers.ke
 assert.equal(v.toonWerkrouteFiles({tijd:now-601000,punten:[red]}).gemeld,false);assert.equal(sources.has('focus-werkroute-files'),false);
 v.toonLaag('aardbevingen',{tijd:now,punten:[{id:'q',lat:52.1,lon:4.5,label:'M 4.1'}]},'#ff0');
 assert.ok(layers.has('focus-grond-aardbevingen-punt'));
-const style={version:8,sources:Object.fromEntries([...sources.entries()].map(([key,v])=>[key,{type:'geojson',data:v.data}])),layers:[...layers.values()]};
+v.toonLaag('webcams',{tijd:now,punten:[{id:'123',lat:52.1,lon:4.5,label:'Camera',clusterSize:1},{id:'456',lat:52.11,lon:4.6,label:'Cluster',clusterSize:8}]},'#b49cd9');
+assert.ok(layers.has('focus-grond-webcams-punt'));selected=[{layer:{id:'focus-grond-webcams-punt'},properties:{sleutel:'456'}}];assert.equal(v.kiesPunt({x:22,y:35}).clusterSize,8);
+const style={version:8,glyphs:'https://fixture.invalid/{fontstack}/{range}.pbf',sources:Object.fromEntries([...sources.entries()].map(([key,v])=>[key,{type:'geojson',data:v.data}])),layers:[...layers.values()]};
 assert.deepEqual(validateStyleMin(style).map(x=>x.message),[],'MapLibre style spec validation');
 v.zicht(false);assert.equal(v.ankerPunt(pick),null);assert.equal(v.kiesPunt({x:22,y:35}),null);v.zicht(true);
 v.verwijderLaag('verkeer');assert.equal(v.ankerPunt(pick),null);assert.equal(sources.has('focus-grond-verkeer'),false);

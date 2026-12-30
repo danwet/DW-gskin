@@ -4453,6 +4453,13 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
 
 /* Objectpop-up volgt het actuele kaartanker; de knop blijft sluitbaar. */
 .focus-kaart-punt.focus-kaart-punt-context{bottom:auto;left:0;top:0;visibility:hidden;width:max-content;max-width:320px;white-space:normal;overflow-wrap:anywhere;text-align:left;box-sizing:border-box;z-index:6}
+.focus-kaart-punt-context .focus-kaart-object-info{display:block;width:100%;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.focus-kaart-object-media{width:min(252px,100%);margin:0 0 8px;cursor:default}
+.focus-kaart-object-media img{display:block;width:100%;height:auto;max-height:150px;object-fit:contain;object-position:center;background:transparent;border-radius:7px}
+.focus-kaart-object-media figcaption{font-size:10px;font-weight:400;line-height:1.3;color:var(--muted);margin-top:4px}
+.focus-kaart-object-media a{color:inherit;text-decoration:none}.focus-kaart-object-media figcaption a:hover{ text-decoration:underline}
+.focus-kaart-live-link{display:block;color:var(--ink);font-weight:500;margin:0 0 7px;text-decoration:none}.focus-kaart-live-link:hover{text-decoration:underline}
+
 /* Inboxstatus: in beide kaartmodi onmiddellijk links van de kaartbediening.
    Tijdens native kaartinitialisatie staat de zelfstandige fallback rechts. */
 @media (min-width:1024px){.focus-kaart-inboxstatus{top:11px;left:auto;right:25px;pointer-events:auto}.focus-kaart-inboxstatus .focus-kaart-knop{cursor:default}.focus-kaart-inboxstatus .focus-kaart-knop:hover{color:var(--ink);background:var(--glass-bg)}

@@ -10,6 +10,7 @@ import re
 import socket
 import ssl
 import sys
+import time
 import urllib.parse as u
 
 MAX_BODY = 600_000
@@ -82,8 +83,9 @@ class PinnedHTTPS(http.client.HTTPSConnection):
         super().__init__(host,443,timeout=5,context=ssl.create_default_context())
         self._create_connection = lambda _address, timeout, source_address=None: socket.create_connection((ip,443), timeout, source_address)
 
-def fetch_page(raw, origin=None):
+def fetch_page(raw, origin=None, *, deadline=None, robots=False, redirects=True):
     for _ in range(4):
+        if deadline is not None and time.monotonic()>=deadline:refuse("Openbare brontermijn verstreken.")
         p = check_url(raw)
         if origin is None:
             origin = p.netloc
@@ -93,22 +95,25 @@ def fetch_page(raw, origin=None):
         # Prefer IPv4 where available, but still validate every DNS answer.
         ip = next((x for x in addresses if ':' not in x), addresses[0])
         c = PinnedHTTPS(p.hostname,ip)
+        if deadline is not None:c.timeout=max(.1,min(4,deadline-time.monotonic()))
         try:
             path = u.urlunsplit(('', '', p.path, p.query, ''))
-            c.request('GET',path,headers={'Accept':'text/html,application/xhtml+xml','Accept-Encoding':'identity','User-Agent':'FocusPublicLookup/1.0','Connection':'close'})
+            c.request('GET',path,headers={'Accept':'text/plain' if robots else 'text/html,application/xhtml+xml','Accept-Encoding':'identity','User-Agent':'FocusPublicLookup/1.0','Connection':'close'})
             r=c.getresponse()
             if r.status in (301,302,303,307,308):
+                if not redirects:refuse("De openbare bron verwijst door; bron niet gelezen.")
                 redirect=r.getheader('Location')
                 if not redirect:
                     refuse('De openbare website gaf geen geldige verwijzing.')
                 raw=u.urljoin(p.geturl(),redirect)
                 continue
+            if robots and r.status in (404,410):return p.geturl(),""
             if r.status != 200:
                 refuse('De openbare website geeft geen bruikbaar zoekresultaat.')
             if r.getheader('Content-Encoding','identity').lower() not in ('identity','') or r.getheader('Content-Disposition'):
                 refuse('Downloads en niet-HTML-antwoorden zijn niet ondersteund.')
             content=r.getheader('Content-Type','')
-            if not content.lower().split(';',1)[0].strip() in ('text/html','application/xhtml+xml'):
+            if content.lower().split(';',1)[0].strip() not in (('text/plain',) if robots else ('text/html','application/xhtml+xml')):
                 refuse('De website gaf geen HTML-resultaat.')
             length=r.getheader('Content-Length')
             if length and (not length.isdigit() or int(length)>MAX_BODY):

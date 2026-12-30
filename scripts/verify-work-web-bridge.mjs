@@ -80,3 +80,15 @@ assert.deepEqual(await serverMemoGrant(memoReq(),config,env.WORK_BRIDGE_OWNER,me
 assert.deepEqual(await serverMemoGrant(memoReq(),config,env.WORK_BRIDGE_OWNER,memoSend({connected:true,grant:sealedGrant},true)),{ok:false,code:'mac-offline'});
 assert.deepEqual(await serverMemoGrant(memoReq(),config,env.WORK_BRIDGE_OWNER,async()=>new Response(null,{status:403})),{ok:false,code:'mac-offline'});
 console.log('Memo grant: browser generic op denied, owner/origin/GET/PATCH only, encrypted server-only response strict, locked/offline and missing grant fail closed. No actual token or network.');
+
+// Windy owner capability: only bbox and catalog ID, never a key/URL parameter.
+const webcamBbox={capability:'webcam-clusters',northLat:53,eastLon:6,southLat:51,westLon:3,zoom:8};
+const webcamResult={id:'123',label:'Public fixture',previewUrl:'https://images-webcams.windy.com/00/123/current/preview/123.jpg?token=fixture',detailUrl:'https://www.windy.com/webcams/123',width:320,height:180,lastUpdatedOn:'2026-01-01T10:00:00Z',expiresAt:Date.now()+400000};
+const webcamReturn=resultaat=>async(_url,opt)=>{const a=openWorkBridge(config.secret,'request',JSON.parse(opt.body));assert(a.owner===env.WORK_BRIDGE_OWNER);assert(!('key' in a.op));return Response.json(sealWorkBridge(config.secret,'response',{id:a.id,resultaat}));};
+for(const op of [{capability:'webcam-status',key:'fixture'},{capability:'webcam-detail',id:'https://evil.invalid'},{...webcamBbox,url:'https://evil.invalid'},{...webcamBbox,zoom:3},{...webcamBbox,northLat:100}])assert.equal((await handleWorkBridge(request(op),config,auth,send)).status,400);
+assert.equal((await handleWorkBridge(request({capability:'webcam-status'}),config,auth,webcamReturn({configured:true}))).status,200);
+assert.equal((await handleWorkBridge(request(webcamBbox),config,auth,webcamReturn({punten:[{id:'123',lat:52,lon:4,label:'Public fixture',clusterSize:1}],tijd:Date.now()}))).status,200);
+assert.equal((await handleWorkBridge(request(webcamBbox),config,auth,webcamReturn({punten:[{id:'123',lat:10,lon:4,label:'Outside',clusterSize:1}],tijd:Date.now()}))).status,502);
+assert.equal((await handleWorkBridge(request({capability:'webcam-detail',id:'123'}),config,auth,webcamReturn(webcamResult))).status,200);
+for(const corrupt of [{...webcamResult,previewUrl:'https://images-webcams.windy.com.evil.invalid/123/preview/123.jpg'},{...webcamResult,detailUrl:'https://www.windy.com/webcams/456'},{...webcamResult,expiresAt:Date.now()-1},{...webcamResult,key:'do not expose'}])assert.equal((await handleWorkBridge(request({capability:'webcam-detail',id:'123'}),config,auth,webcamReturn(corrupt))).status,502);
+console.log('Windy strict owner relay public bbox/detail URL and expiry fixtures pass (no network).');

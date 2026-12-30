@@ -54,6 +54,8 @@ export async function maakVectorViewer(container:HTMLElement,credit:HTMLElement,
  const vlieg=(d:KaartDoel,duration=2.1,bevestig?:(ok:boolean)=>void)=>{if(!geldig(d)){bevestig?.(false);return;}const lat=Math.max(-85,Math.min(85,d.lat));beweeg({center:[d.lon,lat],zoom:vectorZoomVoorHoogte(Math.max(3500,Math.min(75000000,d.hoogte)),lat,maat()),bearing:0,pitch:0},duration,bevestig);};
  const zoom=(richting:'in'|'uit')=>{const s=cameraStand();vlieg({...s,hoogte:richting==='in'?Math.max(3500,s.hoogte*.58):Math.min(75000000,s.hoogte*1.72)},.25);};
  const laag=async(keuze:KaartLaag)=>keuze==='kaart'&&!stuk?'kaart' as const:null;
+ const webcamViewport=()=>{if(stuk)return null;const b=map.getBounds();return {northLat:b.getNorth(),eastLon:b.getEast(),southLat:b.getSouth(),westLon:b.getWest(),zoom:map.getZoom()};};
+ const volgWebcamViewport=(ontvang:()=>void)=>{if(stuk)return()=>{};map.on('moveend',ontvang);map.on('resize',ontvang);return()=>{map.off('moveend',ontvang);map.off('resize',ontvang);};};
  let radar=false;const credits=()=>{credit.innerHTML=`<span class="cesium-credit-textContainer">${VECTOR_ATTRIBUTION}${radar?' · Weather data by <a href="https://www.rainviewer.com/" target="_blank" rel="noopener noreferrer">RainViewer</a>':''}</span>`;};
  const toonLaag=(i:string,s:KaartSnapshot,k:string)=>{if(stuk)return;if(i==='radar'){radar=!!s.radar;credits();}(ruimteId(i)?ruimte:grondlagen).toonLaag(i,s,k);};
  const verwijderLaag=(i:string)=>{if(stuk)return;if(i==='radar'){radar=false;credits();}(ruimteId(i)?ruimte:grondlagen).verwijderLaag(i);};
@@ -73,5 +75,5 @@ export async function maakVectorViewer(container:HTMLElement,credit:HTMLElement,
  const kader=(k:KaartKader)=>{if(stuk)return;const key=JSON.stringify(k);if(key===kaderKey){if(laatsteDpr!==dpr())resize();return;}const s=cameraStand();const oud=maat();kaderLaatste=k;kaderKey=key;resize();if(Math.abs(oud-maat())>1&&!map.isMoving())stelCamera(s);};
  const zicht=(aan:boolean)=>{if(stuk)return;zichtbaar=aan;if(!aan)annuleerVlucht();interactie(actief);grondlagen.zicht(aan);ruimte.zicht(aan);if(aan)resize();};
  const destroy=()=>{if(stuk)return;annuleerVlucht();stuk=true;grondlagen.destroy();ruimte.destroy();themaKijker.disconnect();map.getCanvas().removeEventListener('webglcontextlost',contextFout);fouten.clear();map.remove();credit.replaceChildren();if(host)delete host.dataset.vector;};
- return {laag,vlieg,annuleerVlucht,zoom,cameraStand,stelCamera,renderFout,verzachtStraatOpenen:()=>{},interactie,zicht,resize,kader,destroy,palet,toonLaag,verwijderLaag,kiesPunt,ankerPunt,toonWerkroute,verwijderWerkroute,toonWerkrouteFiles:grondlagen.toonWerkrouteFiles,wisWerkrouteFiles:grondlagen.wisWerkrouteFiles};
+ return {laag,vlieg,annuleerVlucht,zoom,cameraStand,webcamViewport,volgWebcamViewport,stelCamera,renderFout,verzachtStraatOpenen:()=>{},interactie,zicht,resize,kader,destroy,palet,toonLaag,verwijderLaag,kiesPunt,ankerPunt,toonWerkroute,verwijderWerkroute,toonWerkrouteFiles:grondlagen.toonWerkrouteFiles,wisWerkrouteFiles:grondlagen.wisWerkrouteFiles};
 }

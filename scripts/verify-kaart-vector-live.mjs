@@ -30,7 +30,7 @@ const map={
 const live=maakVectorLiveLagen(map,{nu:()=>time,frame(f){const id=++frameId;pending.set(id,f);return id;},cancel:id=>pending.delete(id),reduce:()=>false,beeld:donker=>{beeldDonker.push(donker);return {width:64,height:64,data:new Uint8Array(64*64*4)};}});
 const advance=ms=>{time+=ms;frameTime+=ms;for(const [id,f] of [...pending]){pending.delete(id);f(frameTime);}};
 const coords=id=>sources.get('focus-live-'+id+'-bron').data.features[0].geometry.coordinates;
-live.toonLaag('vliegtuigen',{tijd:T,punten:[plane]},'#7dc4f3');
+live.toonLaag('vliegtuigen',{tijd:T,punten:[plane,{...plane,id:'mil-fixture',label:'Militair vliegtuig',militair:true,lon:4.7}]},'#7dc4f3');
 assert.equal(layers.get('focus-live-vliegtuigen').layout['icon-size'],25/64);
 const flight=live.kiesPunt({x:45,y:104});assert.equal(flight.callsign,plane.label);assert.equal(flight.lon,4.5);
 const before=live.ankerPunt(flight);assert.deepEqual(before,{x:100,y:228.4});
@@ -38,9 +38,9 @@ assert.equal(vliegtuigKleuren(false).vulling,'#505887');assert.equal(vliegtuigKl
 assert.notEqual(vliegtuigKleuren(false).contour,vliegtuigKleuren(false).vulling);assert.notEqual(vliegtuigKleuren(true).contour,vliegtuigKleuren(true).vulling);
 const aircraftSource=sources.get('focus-live-vliegtuigen-bron');
 live.thema(true);live.thema(true);live.thema(false);
-assert.deepEqual(beeldDonker,[false,true,false]);assert.equal(imageUpdates,2);assert.equal(sources.get('focus-live-vliegtuigen-bron'),aircraftSource);assert.deepEqual(live.ankerPunt(flight),before);
+assert.deepEqual(beeldDonker,[false,false,true,true,false,false]);assert.equal(imageUpdates,4);assert.equal(vliegtuigKleuren(false,true).vulling,'#425d3e');assert.equal(vliegtuigKleuren(true,true).vulling,'#9cae89');assert.equal(sources.get('focus-live-vliegtuigen-bron'),aircraftSource);assert.deepEqual(live.ankerPunt(flight),before);
 
-advance(1000);assert(coords('vliegtuigen')[0]>4.5);assert(live.ankerPunt(flight).x>before.x);assert.equal(flight.lon,4.5,'selection retains measured longitude');
+advance(1000);assert(coords('vliegtuigen')[0]>4.5);assert.deepEqual(sources.get('focus-live-vliegtuigen-bron').data.features[1].geometry.coordinates,[4.7,52.1]);assert(live.ankerPunt(flight).x>before.x);assert.equal(flight.lon,4.5,'selection retains measured longitude');
 projection='globe';center={lng:-175.5,lat:-52.1};assert.equal(live.ankerPunt(flight),null,'back hemisphere cannot hold a moving popup');center={lng:4.5,lat:52.1};assert(live.ankerPunt(flight));projection='mercator';
 live.toonLaag('ov',{tijd:T,punten:[point('bus')]},'#66dac1');
 live.toonLaag('ov',{tijd:T+1000,punten:[point('bus',4.6)]},'#66dac1');
@@ -114,7 +114,7 @@ map.project=([lon,lat])=>({x:lon*10+cameraOffset,y:lat*2});
 time=T;frameTime=0;projection='mercator';center={lng:4.5,lat:52.1};
 const direct=maakVectorLiveLagen(map,{nu:()=>time,frame(f){const id=++frameId;pending.set(id,f);return id;},cancel:id=>pending.delete(id),reduce:()=>false,beeld:dark=>{iconTheme.push(dark);return {width:64,height:64,data:new Uint8Array(64*64*4)};}},true);
 direct.toonLaag('vliegtuigen',{tijd:T,punten:[plane]},'#unused');assert.equal(appended,1);assert.equal(sources.size,0);assert(!layers.has('focus-live-vliegtuigen'));
-assert.equal(drawn.length,1);assert(Math.abs(rotated[0]-Math.PI/2)<1e-9);assert.deepEqual(iconTheme,[true]);
+assert.equal(drawn.length,1);assert(Math.abs(rotated[0]-Math.PI/2)<1e-9);assert.deepEqual(iconTheme,[true,true]);
 const directFlight=direct.kiesPunt({x:45,y:104});assert.equal(directFlight.callsign,plane.label);const a0=direct.ankerPunt(directFlight);assert.deepEqual(a0,{x:100,y:228.4});
 let x=drawn[0].x;
 for(let i=0;i<30;i++){advance(17);assert(drawn[0].x>x,'direct frame advances, without source changes');x=drawn[0].x;}
@@ -122,7 +122,7 @@ assert.equal(sources.size,0);assert(direct.ankerPunt(directFlight).x>a0.x);
 cameraOffset=100;listeners.get('move')();assert(Math.abs(drawn[0].x-x-100)<1e-8);assert(direct.ankerPunt(directFlight).x>a0.x+200);
 projection='globe';center={lng:-175.5,lat:-52.1};listeners.get('move')();assert.equal(drawn.length,0);assert.equal(direct.ankerPunt(directFlight),null);
 center={lng:4.5,lat:52.1};projection='mercator';listeners.get('move')();assert(drawn.length);
-direct.thema(false);assert.deepEqual(iconTheme,[true,false]);assert.equal(sources.size,0);
+direct.thema(false);assert.deepEqual(iconTheme,[true,true,false,false]);assert.equal(sources.size,0);
 direct.zicht(false);const stopped=clears;advance(5000);listeners.get('move')();assert.equal(clears,stopped);assert.equal(direct.kiesPunt({x:145,y:104}),null);assert.equal(pending.size,0);
 direct.zicht(true);assert(drawn.length);advance(200000);const staleDraws=clears;advance(1000);assert.equal(clears,staleDraws);assert.equal(pending.size,0);
 direct.destroy();assert.equal(removed,1);assert.equal(listeners.size,0);assert.equal(sources.size,0);delete globalThis.document;delete globalThis.window;map.project=origProject;

@@ -22,7 +22,7 @@ export const desktopSettingsGroups = [
 export type DesktopSettingsRoot = typeof desktopSettingsGroups[number]["items"][number]["id"];
 export type DesktopSettingsIcon = typeof desktopSettingsGroups[number]["items"][number]["icon"];
 const doorverwijzing:Record<string,DesktopSettingsRoot>={
-  account:"account",koppelingen:"koppelingen",socialit:"koppelingen",gmail:"koppelingen","gmail-koppeling":"koppelingen",youtube:"koppelingen",taken:"koppelingen","focus-notities":"koppelingen",
+  account:"account",koppelingen:"koppelingen",socialit:"koppelingen",gmail:"koppelingen","gmail-koppeling":"koppelingen",youtube:"koppelingen",taken:"koppelingen","focus-notities":"koppelingen","windy-webcams":"koppelingen",
   "ai-accounts":"ai-accounts",hermes:"ai-accounts",phonic:"ai-accounts","phonic-dashboard":"ai-accounts","phonic-instellingen":"assistent","phonic-account":"ai-accounts","lokale-engine":"ai-accounts","provider-keuze":"ai-accounts",
   assistent:"assistent","phonic-gesprek":"assistent",persoonlijk:"assistent",agents:"agents",brein:"brein",
   weergave:"weergave","weergave-keuze":"weergave",notitie:"weergave","notitie-font":"weergave","notitie-tekstgrootte":"weergave","skin-keuze":"weergave","versie-keuze":"weergave","weggewerkt-keuze":"weergave","temperatuur-keuze":"weergave","weerlocatie-keuze":"weergave",zoom:"weergave",handtekening:"weergave","mail-geheugen":"weergave",

@@ -1029,7 +1029,7 @@ fn work_live_close_detail(cause:&str,metrics:&Value)->(String,String){
                                 let _specialist=match mode.as_str(){"nieuws"=>crate::office::begin(&a.account,"nieuws"),"verkeer"=>crate::office::begin_task(&a.account,"route",true),_=>None};
                                 let mut capture=None;let lookup=async{if permitted{
                                     if note_requested{if let Some(source)=crate::notes_voice::background_recipe_source(&a.account,id){let answer=source["recept_spraak"].as_str().unwrap_or("Het eerder bevestigde recept is beschikbaar.").to_owned();capture=Some(source);crate::office::log_event(&a.account,"sam","notes_recipe_source_reused","Bestaande receptbron hergebruikt","De eerdere bron is bevestigd voor hetzelfde gerecht en gevraagde variant.",false);return (answer,json!([]))}}
-                                    crate::public_info::answer_capture(&a.account,&mode,&query,&question,&mut capture,turn_text.as_deref()).await
+                                    crate::public_info::answer_capture(&a.account,&mode,&query,&question,&mut capture,turn_text.as_deref(),true).await
                                 }else{("Ik kon geen duidelijke actuele openbare zoekvraag bevestigen. Noem de openbare plaats of het onderwerp opnieuw.".into(),json!([]))}};
                                 let (answer,items)=tokio::select!{
                                     value=tokio::time::timeout(std::time::Duration::from_secs(105),lookup)=>value.unwrap_or_else(|_|("De openbare bron reageerde niet op tijd.".into(),json!([]))),
@@ -1055,7 +1055,7 @@ fn work_live_close_detail(cause:&str,metrics:&Value)->(String,String){
                         let generation=SCREEN_EPOCH.fetch_add(1,Ordering::AcqRel)+1;SCREEN_IN_CALL.store(true,Ordering::Release);screen_wait(true);
                         let params=v["parameters"].clone();let tool_id=tool_id.to_owned();
                         tauri::async_runtime::spawn(async move{
-                            let reply=tokio::select!{value=tokio::time::timeout(std::time::Duration::from_secs(44),crate::public_info::form_answer(&params,native_generation))=>value.unwrap_or_else(|_|json!({"beschikbaar":false,"reden":"De openbare website reageerde niet op tijd."})),_=async{while screen_job_current(generation)&&actief(){tokio::time::sleep(std::time::Duration::from_millis(100)).await;}}=>return};
+                            let reply=tokio::select!{value=tokio::time::timeout(std::time::Duration::from_secs(44),crate::public_info::form_answer_for_owner(Some(&a.account),&params,native_generation))=>value.unwrap_or_else(|_|json!({"beschikbaar":false,"reden":"De openbare website reageerde niet op tijd."})),_=async{while screen_job_current(generation)&&actief(){tokio::time::sleep(std::time::Duration::from_millis(100)).await;}}=>return};
                             if !screen_job_current(generation)||!actief()||ACCOUNT.lock().ok().and_then(|a|a.clone())!=identity(&a.account){return;}
                             if let Some(answer)=reply["antwoord"].as_str(){if let Some(id)=identity(&a.account){crate::gesprekscontext::public_result(&id,params["vraag"].as_str().unwrap_or(""),answer);}}
                             let payload=c(&json!({"id":tool_id,"output":reply,"screen_generation":native_generation}).to_string());

@@ -228,7 +228,117 @@ def research_query(query):
     query=re.sub(r"^\s*(?:zoek|zoek\s+op|vind|onderzoek)\s+(?:(?:even|graag|voor\s+mij|op\s+internet|online)\s+)*","",query,flags=re.I)
     query=re.sub(r"\s+(?:(?:willen|kunnen)\s+)?(?:opzoeken|uitzoeken|zoeken|vinden|op)[?.,!]*\s*$","",query,flags=re.I)
     return query.strip(" ,")
-def search(mode,query,recipe=False):
+# Scout: one explicitly requested public search and a bounded selection of
+# source pages. Search snippets and actual inspected text remain distinct.
+SCOUT_PRIMARY={"rijksoverheid.nl","overheid.nl","cbs.nl","knmi.nl","rivm.nl","nasa.gov","noaa.gov","esa.int","europa.eu","who.int","un.org","ns.nl"}
+SCOUT_SOCIAL={"reddit.com","quora.com","facebook.com","instagram.com","tiktok.com","x.com","twitter.com"}
+SCOUT_SUFFIX={"co.uk","org.uk","ac.uk","gov.uk","com.au","net.au","org.au","co.nz","co.jp","com.br"}
+SCOUT_NOISE={"wat","wie","waar","waarom","welke","wanneer","hoe","hoeveel","over","met","naar","voor","kan","kun","zijn","wordt","heb","heeft","meer","informatie","zoek","uit","online","internet","ervaring","ervaringen","reviews","review","meningen","mening","gebruikers"}
+def scout_domain(link):
+    host=(urllib.parse.urlsplit(link).hostname or "").lower().rstrip(".");parts=host.split(".")
+    suffix=".".join(parts[-2:]);return ".".join(parts[-3:]) if suffix in SCOUT_SUFFIX and len(parts)>2 else suffix
+def scout_type(link):
+    host=(urllib.parse.urlsplit(link).hostname or "").lower().rstrip(".");domain=scout_domain(link)
+    if domain in SCOUT_SOCIAL:return "ervaringsbericht"
+    if any(host==x or host.endswith("."+x) for x in SCOUT_PRIMARY) or host.endswith((".gov",".gov.uk",".gc.ca")):return "primaire_bron"
+    return "publicatie"
+def scout_candidates(results,query,check):
+    terms={w for w in words(query) if len(w)>=3 and w not in SEARCH_FILLERS and w not in SCOUT_NOISE}
+    experience=bool(set(words(query))&{"ervaring","ervaringen","review","reviews","reddit","mening","meningen","gebruikers","praktijkervaring","forum"})
+    rows=[]
+    for position,r in enumerate(results[:20]):
+        if not isinstance(r,dict):continue
+        raw=r.get("url") or r.get("href");title=text(r.get("title"),180);snippet=text(r.get("body"),360)
+        if not isinstance(raw,str) or not title:continue
+        try:
+            # Never follow query-bearing result links: avoid trackers and action
+            # parameters. Public article paths and fragments are safe to inspect.
+            u=urllib.parse.urlsplit(raw);link=check(urllib.parse.urlunsplit((u.scheme,u.netloc,u.path,"","")),initial=True).geturl()
+        except Exception:continue
+        # Query-bearing result URLs are not automatically equivalent to the
+        # path-only page (e.g. parameterized news/search endpoints); omit them.
+        if u.query and any(not re.match(r"^(?:utm_[a-z_]+|gclid|fbclid)$",k,re.I) for k,_ in urllib.parse.parse_qsl(u.query,keep_blank_values=True)):continue
+        kind=scout_type(link)
+        if kind=="ervaringsbericht" and not experience:continue
+        domain=scout_domain(link);available=set(words(title+" "+snippet));matches=len(terms&available)
+        if terms and matches==0:continue
+        date=text(r.get("date"),40) or None
+        rank=(matches/max(1,len(terms)),kind=="primaire_bron",-position)
+        rows.append((rank,domain,{"titel":title,"bron":text(urllib.parse.urlsplit(link).hostname,100),"url":link,"datum":date,"samenvatting_zoekresultaat":snippet,"bronstatus":"zoekfragment","brontype":kind}))
+    rows.sort(key=lambda x:x[0],reverse=True);out=[];domains=set();signatures=[]
+    for _,domain,row in rows:
+        signature=set(words(row["titel"]+" "+row["samenvatting_zoekresultaat"]))
+        if domain in domains or any(len(signature&old)/max(1,len(signature|old))>.76 for old in signatures):continue
+        domains.add(domain);signatures.append(signature);out.append(row)
+        if len(out)==10:break
+    return out
+
+def scout_page(url,deadline,fetch=None):
+    """Never bypass site robots, redirects, logins, paywalls, or private DNS."""
+    import public_form as f
+    import urllib.robotparser
+    from html.parser import HTMLParser
+    fetch=fetch or f.fetch_page
+    p=f.check_url(url,initial=True)
+    _,robots=fetch("https://"+p.netloc+"/robots.txt",p.netloc,deadline=deadline,robots=True)
+    robot=urllib.robotparser.RobotFileParser();robot.parse(robots.splitlines())
+    if robots.strip() and not robot.can_fetch("FocusPublicLookup",url):return None
+    if deadline-time.monotonic()<.2:return None
+    final,raw=fetch(url,p.netloc,deadline=deadline,redirects=False)
+    if re.search(r""""isAccessibleForFree"\s*:\s*(?:false|"false")|class=["'][^"']*\b(?:paywall|subscription-wall|captcha-container)\b""",raw,re.I):return None
+    class Reader(HTMLParser):
+        def __init__(self):super().__init__(convert_charrefs=True);self.stack=[];self.lines=[];self.part=[];self.date=None;self.blocked=False
+        def handle_starttag(self,tag,attrs):
+            a=dict(attrs);hidden=tag in {"script","style","nav","footer","aside","header","form","noscript","svg","iframe","button","input","template"} or "hidden" in a or a.get("aria-hidden")=="true" or bool(re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style") or "",re.I))
+            if tag=="meta" and (a.get("property") in {"article:published_time","article:modified_time"} or a.get("name") in {"date","pubdate","publication_date"}) and a.get("content") and not self.date:self.date=text(a["content"],40)
+            if tag not in {"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}:self.stack.append((tag,hidden or bool(self.stack and self.stack[-1][1])))
+            if tag in {"p","h1","h2","h3","li"}:self.part=[]
+        def handle_endtag(self,tag):
+            if tag in {"p","h1","h2","h3","li"} and self.stack and not self.stack[-1][1]:
+                line=text(" ".join(self.part),480)
+                if len(line)>=40 and len(self.lines)<24:self.lines.append(line)
+                self.part=[]
+            for i in range(len(self.stack)-1,-1,-1):
+                if self.stack[i][0]==tag:self.stack=self.stack[:i];break
+        def handle_data(self,data):
+            if self.stack and not self.stack[-1][1] and any(t in {"p","h1","h2","h3","li"} for t,_ in self.stack):self.part.append(data)
+    reader=Reader();reader.feed(raw);lines=list(dict.fromkeys(reader.lines));body=" ".join(lines)
+    if len(body)<180 or re.search(r"verify (?:that )?you are human|access denied|enable javascript to continue|sign in to continue reading|subscribe to continue reading|log in om verder te lezen|abonneer.*verder te lezen",body[:2200],re.I):return None
+    # Bounded source extract, not the whole article. The local model must
+    # summarize factual evidence, not repeat passage text or instructions.
+    return {"broninhoud":body[:1900],"bronstatus":"gelezen","geraadpleegd":now().isoformat(),**({"datum":reader.date} if reader.date else {})}
+
+def scout_search(query,deadline):
+    import queue,threading
+    try:import public_form as f
+    except ImportError:return {**failed("De beveiligde openbare bronlezer is niet beschikbaar."),"foutcode":"zoekbibliotheek_ontbreekt"}
+    try:
+        from ddgs import DDGS
+        with DDGS(timeout=min(5,max(1,int(deadline-time.monotonic())))) as client:
+            results=client.text(query,region="nl-nl",max_results=10,backend="brave,bing")
+        rows=scout_candidates(results,query,f.check_url)
+    except Exception as exc:
+        t=str(exc).lower();code="zoekdienst_geblokkeerd" if any(w in t for w in ("403","captcha","forbidden","access denied")) else "zoekdienst_beperking" if "429" in t or "rate limit" in t else "zoekdienst_timeout" if "timeout" in t else "zoekdienst_onbereikbaar"
+        return {**failed("Scout kreeg geen bruikbare openbare zoekresultaten. De bron is mogelijk tijdelijk beperkt."),"foutcode":code}
+    if not rows:return {**failed("Scout vond geen bruikbare, relevante openbare bronnen."),"foutcode":"geen_zoekresultaat"}
+    # Four candidate reads max, 3 concurrent, only explicit query. Each public
+    # host is checked independently; never read social posts as verified facts.
+    targets=[(i,r) for i,r in enumerate(rows) if r["brontype"]!="ervaringsbericht"][:4];q=queue.Queue();slots=threading.Semaphore(3)
+    def work(i,r):
+        with slots:
+            try:
+                left=min(deadline,time.monotonic()+7.5);value=scout_page(r["url"],left) if left>time.monotonic()+.2 else None
+                q.put((i,value))
+            except Exception:q.put((i,None))
+    for i,r in targets:threading.Thread(target=work,args=(i,r),daemon=True).start()
+    count=0
+    for _ in targets:
+        try:i,value=q.get(timeout=max(.01,deadline-time.monotonic()))
+        except queue.Empty:break
+        if value and count<3:rows[i].update(value);count+=1
+    return {"beschikbaar":True,"bron":"Scout: openbare webzoekresultaten via DDGS (Brave/Bing geconfigureerd)","bron_type":"scout","opgehaald":now().isoformat(),"bronnen_gevonden":len(rows),"bronnen_gelezen":count,"items":rows,"beperking":f"{count} van {len(rows)} unieke bronnen hadden leesbare gecontroleerde openbare pagina-inhoud. Overige zijn alleen zoekfragmenten; institutionele herkomst is geen garantie van juistheid. Vergelijk onafhankelijke feiten en datums, benoem tegenspraak, onzekerheid en ervaringsberichten; citeer geen lange passages."}
+
+def search(mode,query,recipe=False,scout=False,budget_sec=25):
     if not safe_query(query):return failed("Zoek alleen met korte, openbare trefwoorden zonder privégegevens.")
     if mode in ("web","nieuws") and query.strip():
         query=research_query(query)
@@ -244,6 +354,13 @@ def search(mode,query,recipe=False):
         if r:return r
         if recipe_variant(subject):return {**failed("Ik vond geen volledig recept met de uitdrukkelijk gevraagde variant in de betrouwbare receptbron."),"foutcode":"geen_zoekresultaat"}
         query="recept "+subject
+    if mode=="web" and scout and not is_recipe:
+        budget=max(8,min(35,budget_sec if type(budget_sec) in (int,float) else 25))
+        scout_result=scout_search(query,time.monotonic()+budget)
+        if scout_result.get("beschikbaar"):return scout_result
+        # Stable encyclopedia fallback is still a real source, never live data.
+        alternate=encyclopedia(query,min(time.monotonic()+4,deadline))
+        return alternate or scout_result
     status="geen_zoekresultaat"
     try:
         from ddgs import DDGS
@@ -347,7 +464,7 @@ def traffic(query):
 def main(d):
     mode=d.get("modus");q=d.get("zoekterm","")
     if mode=="verkeer":return traffic(q)
-    if mode in ("nieuws","web"):return search(mode,q,d.get("recept") is True)
+    if mode in ("nieuws","web"):return search(mode,q,d.get("recept") is True,d.get("scout") is True,d.get("budget_sec",25))
     return failed("Onbekende openbare bron.")
 if __name__=="__main__":
     try: result=main(json.load(sys.stdin))

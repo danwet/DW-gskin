@@ -12,6 +12,7 @@ mod public_info;
 mod specialist_monitor;
 mod weer;
 mod kaart_data;
+mod windy_webcams;
 mod route_monitor;
 mod werkrit_schema;
 mod scherm_meekijken;
@@ -83,7 +84,7 @@ fn set_web_pending(cookie:&str,account:&str,pending:bool)->bool{
 fn bind_work_owner(cookie:&str,email:Option<&str>){
     let mut changed=false;let mut next=None;
     if let Ok(mut owner)=VERIFIED_WORK_OWNER.lock(){let previous=owner.as_ref().map(|(_,a)|a.clone());if let Some(email)=email.filter(|s|!s.trim().is_empty()&&!cookie.is_empty()){*owner=Some((cookie_fingerprint(cookie),email.trim().to_ascii_lowercase()));}else if owner.as_ref().is_some_and(|(h,_)|h==&cookie_fingerprint(cookie)){*owner=None;}next=owner.as_ref().map(|(_,a)|a.clone());changed=previous!=next;}
-    if changed{notes_voice::invalidate();clear_web_pending();work_web_bridge::revoke_active();hermes::clear_web_context();#[cfg(not(test))]if let Some(account)=next{tauri::async_runtime::spawn(work_web_bridge::activate_from_keychain(account));}}
+    if changed{notes_voice::invalidate();clear_web_pending();work_web_bridge::revoke_active();hermes::clear_web_context();#[cfg(not(test))]if let Some(account)=next{office::ensure_scout_profile(&account);tauri::async_runtime::spawn(work_web_bridge::activate_from_keychain(account));}}
 }
 fn work_owner_matches(cookie:&str,email:&str)->bool{!cookie.is_empty()&&VERIFIED_WORK_OWNER.lock().ok().is_some_and(|o|o.as_ref().is_some_and(|(h,a)|h==&cookie_fingerprint(cookie)&&a==&email.trim().to_ascii_lowercase()))}
 pub(crate) fn verified_work_owner(email:&str)->bool{VERIFIED_WORK_OWNER.lock().ok().is_some_and(|o|o.as_ref().is_some_and(|(_,a)|a==&email.trim().to_ascii_lowercase()))}
@@ -1767,6 +1768,25 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
             // Read only the specialist's already confirmed, bounded local cache.
             ([(header::CACHE_CONTROL,"no-store")],Json(specialist_monitor::cached_news(&a.account))).into_response()
+        }
+        (Method::POST,"/native/windy/status") => {
+            let Ok(Json(a))=Json::<windy_webcams::Account>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
+            let configured=windy_webcams::configured(&a.account).await;if !verified_work_owner(&a.account){return StatusCode::FORBIDDEN.into_response()}
+            ([(header::CACHE_CONTROL,"no-store")],Json(json!({"configured":configured}))).into_response()
+        }
+        (Method::POST,"/native/windy/key") => {
+            let Ok(Json(a))=Json::<windy_webcams::KeyInput>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
+            match windy_webcams::save_key(a).await{Ok(v)=>([(header::CACHE_CONTROL,"no-store")],Json(v)).into_response(),Err(e)=>fout(StatusCode::BAD_REQUEST,e)}
+        }
+        (Method::POST,"/native/windy/clusters") => {
+            let Ok(Json(a))=Json::<windy_webcams::ClusterInput>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
+            let epoch=screen_lock::epoch();let permit=||screen_lock::permitted(true,epoch)&&verified_work_owner(&a.account);
+            match windy_webcams::clusters(&a.account,a.bbox(),&permit).await{Ok(v) if permit()=>([(header::CACHE_CONTROL,"no-store")],Json(v)).into_response(),Ok(_)=>StatusCode::FORBIDDEN.into_response(),Err(e)=>fout(StatusCode::BAD_REQUEST,e)}
+        }
+        (Method::POST,"/native/windy/detail") => {
+            let Ok(Json(a))=Json::<windy_webcams::DetailInput>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
+            let epoch=screen_lock::epoch();let permit=||screen_lock::permitted(true,epoch)&&verified_work_owner(&a.account);
+            match windy_webcams::detail(&a.account,&a.id,&permit).await{Ok(v) if permit()=>([(header::CACHE_CONTROL,"no-store")],Json(v)).into_response(),Ok(_)=>StatusCode::FORBIDDEN.into_response(),Err(e)=>fout(StatusCode::BAD_REQUEST,e)}
         }
         (Method::POST,"/native/werkroute-kaart") => {
             let Ok(Json(a))=Json::<route_monitor::WerkrouteKnopVraag>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};

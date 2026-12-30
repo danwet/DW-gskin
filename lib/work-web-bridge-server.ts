@@ -1,6 +1,6 @@
 import 'server-only';
 import {createCipheriv,createDecipheriv,hkdfSync,randomBytes} from 'node:crypto';
-import {bridgeExact,bridgeText,readWorkBridgeOp,readWorkBridgeStatus,leesWorkBridgeKaartHint,leesBridgeWerkrit,type WorkBridgeOp} from './work-web-bridge-contract';
+import {bridgeExact,bridgeText,readWorkBridgeOp,readWorkBridgeStatus,leesWorkBridgeKaartHint,leesBridgeWerkrit,geldigeWebcamId,type WorkBridgeOp} from './work-web-bridge-contract';
 const MAX_WIRE=4_200_000, MAX_BODY=665_000, MAX_RAW=2_000_000;
 const aad=(dir:string)=>Buffer.from('focus-web-hermes-v1:'+dir);
 const key=(secret:Buffer,dir:string)=>Buffer.from(hkdfSync('sha256',secret,Buffer.from('focus-web-hermes-v1'),Buffer.from(dir),32));
@@ -28,7 +28,26 @@ export function workBridgeConfig(env=process.env):BridgeConfig|null{
  return {origin,owner,url,token,secret:Buffer.from(secret,'hex')};
 }
 function base64(v:unknown,max:number){return typeof v==='string'&&v.length<=Math.ceil(max/3)*4&&/^[A-Za-z0-9+/]+={0,2}$/.test(v)&&Buffer.from(v,'base64').length<=max;}
+// The owner-authenticated Mac returns only public Windy catalog metadata.
+// A forged relay result must not turn a popup into an arbitrary URL loader.
+const windyError=new Set(['Focus-account niet bevestigd.','Windy-toegang geweigerd.','Ongeldig kaartgebied.','Ongeldige webcam.','Windy wordt al opgehaald. Probeer zo opnieuw.','Windy-opvraging begrensd. Wacht even.','Windy is niet beschikbaar.','Windy-opvraging geweigerd.','Voeg je Windy-sleutel toe op de Mac.','Windy reageert niet.','Windy weigert de sleutel of de toegang.','Windy-antwoord te groot.','Windy gaf een ongeldig antwoord.','Windy gaf een ongeldig kaartantwoord.','Deze openbare webcam is niet beschikbaar.','Webcamtitel niet beschikbaar.','Windy-weblink niet beschikbaar.','Windy geeft geen gratis preview voor deze webcam.','Kies eerst een individuele webcam op de kaart.']);
+const finite=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
+function windyUrl(v:unknown,id:string,image:boolean){
+ if(typeof v!=='string'||v.length>2500)return false;try{const u=new URL(v),parts=u.pathname.split('/').filter(Boolean);if(u.protocol!=='https:'||u.port||u.username||u.password||u.hash)return false;
+ return image?u.hostname==='images-webcams.windy.com'&&parts.includes(id)&&['preview','thumbnail','icon'].some(k=>parts.includes(k)):['www.windy.com','windy.com','webcams.windy.com'].includes(u.hostname)&&parts.some((p,i)=>p==='webcams'&&parts[i+1]===id);
+ }catch{return false;}
+}
 function validatedResult(op:WorkBridgeOp,v:unknown){
+ if(op.capability==='webcam-status')return bridgeExact(v,['configured'])&&typeof v.configured==='boolean'?v:null;
+ if(op.capability==='webcam-clusters'||op.capability==='webcam-detail'){
+  if(bridgeExact(v,['error'])&&typeof v.error==='string'&&windyError.has(v.error))return v;
+  if(op.capability==='webcam-clusters'){
+   if(!(bridgeExact(v,['punten','tijd'])||(bridgeExact(v,['punten','tijd','status'])&&v.status==='Zoom verder in om webcams te tonen.'))||!finite(v.tijd,Date.now()-120000,Date.now()+10000)||!Array.isArray(v.punten)||v.punten.length>256||('status' in v&&v.punten.length!==0))return null;
+   const ids=new Set<string>();return v.punten.every(p=>bridgeExact(p,['id','lat','lon','label','clusterSize'])&&geldigeWebcamId(p.id)&&!ids.has(p.id)&&!!ids.add(p.id)&&finite(p.lat,op.southLat-.0001,op.northLat+.0001)&&finite(p.lon,op.westLon-.0001,op.eastLon+.0001)&&bridgeText(p.label,140)&&finite(p.clusterSize,1,200000)&&Number.isInteger(p.clusterSize))?v:null;
+  }
+  return bridgeExact(v,['id','label','previewUrl','detailUrl','width','height','lastUpdatedOn','expiresAt'])&&v.id===op.id&&bridgeText(v.label,140)&&windyUrl(v.previewUrl,op.id,true)&&windyUrl(v.detailUrl,op.id,false)&&finite(v.width,1,1024)&&Number.isInteger(v.width)&&finite(v.height,1,1024)&&Number.isInteger(v.height)&&typeof v.lastUpdatedOn==='string'&&v.lastUpdatedOn.length<=40&&/^[0-9T:Z+.-]*$/.test(v.lastUpdatedOn)&&finite(v.expiresAt,Date.now(),Date.now()+490000)?v:null;
+ }
+
  if(op.capability==='status')return readWorkBridgeStatus(v);
  if(op.capability==='werkrit-lezen'||op.capability==='werkrit-opslaan'){if(!bridgeExact(v,['schema','ingesteld'])||typeof v.ingesteld!=='boolean')return null;const schema=v.schema===null?null:leesBridgeWerkrit(v.schema);if(v.schema!==null&&!schema||!v.ingesteld&&schema)return null;if(op.capability==='werkrit-opslaan'&&(!v.ingesteld||JSON.stringify(op.schema)!==JSON.stringify(schema)))return null;return {schema,ingesteld:v.ingesteld};}
  if(op.capability==='voice-session')return bridgeExact(v,['actief'])&&typeof v.actief==='boolean'?v:null;

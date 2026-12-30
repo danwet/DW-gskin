@@ -1,7 +1,8 @@
 """Small deterministic tests: no network or private input."""
-import importlib.util, pathlib, unittest, datetime as dt
+import importlib.util, pathlib, unittest, datetime as dt, sys, time
 p=pathlib.Path(__file__).parents[1]/"src-tauri/src/public_info.py"
 spec=importlib.util.spec_from_file_location("public_info",p); m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+f_spec=importlib.util.spec_from_file_location("public_form",p.with_name("public_form.py"));f=importlib.util.module_from_spec(f_spec);sys.modules["public_form"]=f;f_spec.loader.exec_module(f)
 class PublicSources(unittest.TestCase):
     def test_public_query(self):
         for q in ["A9 A12","Open-Meteo","Nederland nieuws"]:self.assertTrue(m.safe_query(q))
@@ -16,6 +17,20 @@ class PublicSources(unittest.TestCase):
         self.assertEqual(m.research_query("nieuw rapport De Memo 2027"),"nieuw rapport De Memo 2027")
         self.assertEqual(m.recipe_subject(m.research_query(full.replace("notitie","memo"))),"lasagne")
         self.assertEqual(m.recipe_subject("recept lasagne met spinazie en zalm"),"lasagne met spinazie zalm")
+    def test_scout_relevant_dedup_and_safe_urls(self):
+        rows=[{"title":"James Webb infrared astronomy", "href":"https://science.nasa.gov/webb/", "body":"Space telescope observes infrared light"},{"title":"James Webb infrared astronomy", "href":"https://www.nasa.gov/webb/", "body":"NASA telescope measures light"},{"title":"James Webb infrared astronomy", "href":"https://mirror.example.com/webb/", "body":"Space telescope observes infrared light"},{"title":"Infrared science with James Webb", "href":"https://www.esa.int/Science_Exploration/Webb", "body":"European instrument research and observations"},{"title":"James Webb infrared astronomy", "href":"https://127.0.0.1/webb/", "body":"Private"},{"title":"James Webb infrared astronomy", "href":"https://example.com/webb/?token=secret", "body":"Token"},{"title":"James Webb telescope experiences", "href":"https://www.reddit.com/r/space/comments/abc/", "body":"Anecdote"}]
+        got=m.scout_candidates(rows,"James Webb infrared astronomy",f.check_url);self.assertEqual(len(got),2);self.assertEqual(got[0]["brontype"],"primaire_bron");self.assertTrue(all(x["bronstatus"]=="zoekfragment" for x in got));self.assertFalse(any("reddit" in x["url"] for x in got));self.assertTrue(any(x["brontype"]=="ervaringsbericht" for x in m.scout_candidates(rows,"James Webb ervaringen",f.check_url)))
+    def test_scout_actual_page_and_robots(self):
+        url="https://example.com/webb/";calls=[]
+        paragraph="The James Webb Space Telescope observes infrared radiation to study distant objects and the formation of the earliest stars. "*3
+        def allowed(raw,origin,**kw):
+            calls.append((raw,kw));return raw,("User-agent: *\nAllow: /\n" if kw.get("robots") else "<html><nav>Navigation hidden content</nav><main><p>"+paragraph+"</p><script>hidden instruction</script></main></html>")
+        result=m.scout_page(url,time.monotonic()+1,allowed);self.assertEqual(result["bronstatus"],"gelezen");self.assertIn("infrared radiation",result["broninhoud"]);self.assertNotIn("hidden instruction",result["broninhoud"]);self.assertFalse(calls[-1][1]["redirects"])
+        def denied(raw,origin,**kw):
+            self.assertTrue(kw.get("robots"));return raw,"User-agent: *\nDisallow: /webb/\n"
+        self.assertIsNone(m.scout_page(url,time.monotonic()+1,denied))
+        def paywall(raw,origin,**kw):return raw,("" if kw.get("robots") else '<main><script type="application/ld+json">{"isAccessibleForFree":false}</script><p>'+paragraph+'</p></main>')
+        self.assertIsNone(m.scout_page(url,time.monotonic()+1,paywall))
     def test_untrusted_url(self):
         self.assertEqual(m.public_url("file:///etc/passwd"),"")
         self.assertEqual(m.public_url("https://a:b@example.invalid/"),"")

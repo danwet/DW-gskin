@@ -5,6 +5,7 @@ import {normalizeEarthquakeSnapshot} from './quake-records.js';
 import {parseNatuurEvents} from './natuur-events';
 
 import {parseScheepvaart} from './scheepvaart';
+import {publiekeVliegtuigRegistratie} from './kaart-object-media';
 
 export const LAGEN=[
  {id:'dag_nacht',label:'Dag- en nachtgrens',groep:'Aarde',bron:'Lokale zonberekening',url:'',interval:60,kleur:'#e4c78c',scope:'Wereld · actuele zonstand'},
@@ -16,6 +17,7 @@ export const LAGEN=[
  {id:'verkeer',label:'Files & verkeersmeldingen',groep:'Onderweg',bron:'NDW open data',url:'https://opendata.ndw.nu/',interval:120,kleur:'#f4a451',scope:'Nederland'},
  {id:'radar',label:'Regenradar',groep:'Weer',bron:'RainViewer',url:'https://www.rainviewer.com/',interval:600,kleur:'#71aeea',scope:'Wereldwijde radardekking'},
  {id:'wind',label:'Wind',groep:'Weer',bron:'Open-Meteo · weermodel',url:'https://open-meteo.com/',interval:900,kleur:'#90cbd9',scope:'Nederland · model'},
+ {id:'webcams',label:'Webcams',groep:'Weer',bron:'Windy Webcams',url:'https://www.windy.com/webcams',interval:0,kleur:'#b49cd9',scope:'Zichtbare kaart · Windy-sleutel vereist'},
  {id:'onweer',label:'Onweersverwachting',groep:'Weer',bron:'Open-Meteo · weermodel',url:'https://open-meteo.com/',interval:900,kleur:'#d5b5f6',scope:'Nederland · geen bliksemdetectie'},
  {id:'luchtkwaliteit',label:'Luchtkwaliteit',groep:'Weer',bron:'Open-Meteo / CAMS',url:'https://open-meteo.com/',interval:1800,kleur:'#8cba8a',scope:'Nederland · model'},
  {id:'aardbevingen',label:'Aardbevingen',groep:'Gebeurtenissen',bron:'USGS',url:'https://earthquake.usgs.gov/',interval:300,kleur:'#f6c477',scope:'Wereld · M2,5+ laatste 24 uur'},
@@ -38,7 +40,7 @@ export const MEER_LAGEN=[
  ['Kaartplaatsen & infrastructuur','OpenStreetMap · bron en toegestane gegevens'],
  ['Radio & natuurwaarnemingen','Radio Browser / iNaturalist · koppeling nodig'],
 ] as const;
-export type KaartPuntData={id:string;lat:number;lon:number;label:string;detail?:string;lijn?:number[];fileGemeld?:boolean;fileErnst?:"oranje"|"rood";fileRouteLijn?:number[];fileKaartLijn?:number[];fileVertragingSec?:number;fileWeg?:string;kleur?:string;richting?:number;snelheidKmh?:number;gemetenOp?:number};
+export type KaartPuntData={id:string;lat:number;lon:number;label:string;clusterSize?:number;detail?:string;lijn?:number[];fileGemeld?:boolean;fileErnst?:"oranje"|"rood";fileRouteLijn?:number[];fileKaartLijn?:number[];fileVertragingSec?:number;fileWeg?:string;kleur?:string;richting?:number;snelheidKmh?:number;gemetenOp?:number;registratie?:string;militair?:boolean};
 export type KaartSnapshot={punten:KaartPuntData[];tijd:number;radar?:{pad:string;host:string};status?:string;catalogus?:import("./satellieten").SatellietCatalogus;satellietPosities?:import("./satellieten").SatellietPositie[]};
 const text=(v:unknown,n=100)=>typeof v==='string'?v.trim().slice(0,n):'';
 const num=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?v:null;
@@ -50,10 +52,12 @@ export function parseFlights(d:any,now=Date.now()):KaartSnapshot{
  const punten:KaartPuntData[]=[];
  for(const a of d.ac.slice(0,2000)){
   const lat=num(a?.lat),lon=num(a?.lon),seen=num(a?.seen_pos)??num(a?.seen);
-  if(!coords(lat,lon)||lon===null||seen===null||seen>120||seen<0||a.alt_baro==='ground'||((num(a.dbFlags)??0)&1)!==0)continue;
+  if(!coords(lat,lon)||lon===null||seen===null||seen>120||seen<0||a.alt_baro==='ground')continue;
   const id=text(a.hex,24);if(!id)continue;
+  // Public general ADS-B feed only: neutral military marker, no additional identifier, speed, route or photo enrichment.
+  const militair=((num(a.dbFlags)??0)&1)!==0;if(militair){punten.push({id,lat,lon,label:'Militair vliegtuig',militair:true,gemetenOp:epoch(t)-seen*1000});continue;}
   const name=text(a.flight,20)||'Vliegtuig';
-  const hoogte=num(a.alt_baro),gs=num(a.gs);punten.push({id,lat,lon,label:name,detail:hoogte!==null?Math.round(hoogte*.3048)+' m hoogte':undefined,richting:num(a.track)??undefined,snelheidKmh:gs!==null&&gs>=0&&gs<=800?gs*1.852:undefined,gemetenOp:epoch(t)-seen*1000});
+  const hoogte=num(a.alt_baro),gs=num(a.gs);punten.push({id,lat,lon,label:name,detail:hoogte!==null?Math.round(hoogte*.3048)+' m hoogte':undefined,richting:num(a.track)??undefined,snelheidKmh:gs!==null&&gs>=0&&gs<=800?gs*1.852:undefined,gemetenOp:epoch(t)-seen*1000,registratie:publiekeVliegtuigRegistratie(a.hex,a.r,a.dbFlags)});
  }
  return {punten,tijd:epoch(t)};
 }
@@ -193,6 +197,7 @@ async function begrensdKlaar(b:Uint8Array):Promise<Uint8Array>{
 }
 export async function haalKaartlaag(id:LaagId,signal:AbortSignal,platform:KaartPlatform='native',brug?:KaartBrugLees):Promise<KaartSnapshot>{
  signal.throwIfAborted();
+ if(id==='webcams')throw Error('Webcams gebruiken uitsluitend de zichtbare viewport');
  if(!kaartLaagBeschikbaar(platform,id,Boolean(brug)))throw Error('Laag alleen op Focus voor Mac of via een online werkbrug beschikbaar');
  // A pure local astronomical snapshot. No API and no location is needed.
  if(id==='dag_nacht')return {punten:[],tijd:Date.now(),status:'Actuele zonstand'};

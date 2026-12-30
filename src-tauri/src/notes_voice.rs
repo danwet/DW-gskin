@@ -88,7 +88,7 @@ fn research_job(query:&str,data:&Value,answer:&str)->Option<Job>{
     if data["beschikbaar"]!=true{return None}
     let items=data["items"].as_array()?;if items.is_empty(){return None}
     if data["bron_type"]=="newsy"||data["bron"].as_str().is_some_and(|v|v.starts_with("NOS RSS")){return news_job(data,query,"Maak een notitie van het nieuws");}
-    let first=items.first()?;let recipe=data["bron_type"]=="recept";
+    let first=items.first()?;let recipe=data["bron_type"]=="recept";let scout=data["bron_type"]=="scout";
     let title=clean_text(if recipe{first["titel"].as_str()?}else{query},120);if !title_ok(&title){return None}
     let mut blocks=Vec::new();
     if recipe{
@@ -102,10 +102,12 @@ fn research_job(query:&str,data:&Value,answer:&str)->Option<Job>{
         blocks.push(json!({"kind":"heading","text":"Onderzoeksuitkomst"}));
         let answer=clean_text(answer,1200);if !answer.is_empty(){blocks.push(json!({"kind":"paragraph","text":answer}));}
         blocks.push(json!({"kind":"heading","text":"Gevonden bronnen"}));
-        for item in items.iter().take(5){let t=clean_text(item["titel"].as_str().unwrap_or(""),180);if t.is_empty(){continue}blocks.push(json!({"kind":"subheading","text":t}));let p=clean_text(item["samenvatting_zoekresultaat"].as_str().or_else(||item["broninhoud"].as_str()).unwrap_or(""),300);if !p.is_empty(){blocks.push(json!({"kind":"paragraph","text":p}));}}
-        blocks.push(json!({"kind":"paragraph","text":"Openbare zoekresultaten zijn geen volledig gecontroleerde artikelen."}));
+        for item in items.iter().take(if scout{10}else{5}){let t=clean_text(item["titel"].as_str().unwrap_or(""),180);if t.is_empty(){continue}blocks.push(json!({"kind":"subheading","text":t}));
+            if scout{let status=if item["bronstatus"]=="gelezen"{"Bronpagina gedeeltelijk geraadpleegd"}else{"Alleen zoekfragment"};let ervaring=if item["brontype"]=="ervaringsbericht"{" · persoonlijke ervaring, geen feitelijke autoriteit"}else{""};blocks.push(json!({"kind":"paragraph","text":format!("{status}{ervaring}")}));}
+            else{let p=clean_text(item["samenvatting_zoekresultaat"].as_str().or_else(||item["broninhoud"].as_str()).unwrap_or(""),300);if !p.is_empty(){blocks.push(json!({"kind":"paragraph","text":p}));}}}
+        blocks.push(json!({"kind":"paragraph","text":if scout{"Scout beoordeelt openbare bronnen; geen garantie op volledige artikelen of onafhankelijke bevestiging van ieder feit."}else{"Openbare zoekresultaten zijn geen volledig gecontroleerde artikelen."}}));
     }
-    let links:Vec<_>=items.iter().take(5).filter_map(|v|{let url=v["url"].as_str()?;let u=reqwest::Url::parse(url).ok()?;if u.scheme()!="https"||u.host_str().is_none()||!u.username().is_empty()||u.password().is_some()||u.fragment().is_some()||url.len()>700{return None}let t=clean_text(v["titel"].as_str().unwrap_or("Openbare bron"),180);Some(json!({"kind":"source","text":t,"url":url}))}).collect();
+    let links:Vec<_>=items.iter().take(if scout{10}else{5}).filter_map(|v|{let url=v["url"].as_str()?;let u=reqwest::Url::parse(url).ok()?;if u.scheme()!="https"||u.host_str().is_none()||!u.username().is_empty()||u.password().is_some()||u.fragment().is_some()||url.len()>700{return None}let t=clean_text(v["titel"].as_str().unwrap_or("Openbare bron"),180);Some(json!({"kind":"source","text":t,"url":url}))}).collect();
     if links.is_empty(){return None}
     blocks.push(json!({"kind":"divider","text":""}));blocks.push(json!({"kind":"heading","text":"Bronnen"}));blocks.extend(links);
     Some(Job::Create{title:title.clone(),label:label(&title,&title),subtitle:if recipe{"Recept • ingrediënten en bereiding".into()}else{"Onderzoeksnotitie".into()},blocks,research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)})
@@ -209,6 +211,11 @@ pub(crate) fn configure(cfg:&mut Value){let p=cfg["system_prompt"].as_str().unwr
 
 #[test]fn news_note_uses_actual_cache(){let n=json!({"beschikbaar":true,"opgehaald_epoch":1798649000,"items":[{"titel":"Teststad heeft een nieuw station","bron":"NOS","url":"https://nos.nl/artikel/123-test","datum_lokaal":"2026-12-30 16:00","samenvatting_zoekresultaat":"De opening wordt gemeld."},{"titel":"Ander bericht","bron":"NOS","url":"https://nos.nl/artikel/456-test"}]});let Some(Job::Create{title,blocks,..})=news_job(&n,"Teststad nieuw station","Maak van dit nieuwsbericht een notitie")else{panic!("missing")};assert_eq!(title,"Teststad heeft een nieuw station");assert!(blocks.iter().any(|v|v["text"]=="De opening wordt gemeld."));assert!(!blocks.iter().any(|v|v["text"]=="Ander bericht"));assert!(news_job(&n,"Onbekend","Maak van dit bericht een notitie").is_none());}
 
+#[cfg(test)]#[test]fn scout_note_preserves_summary_and_source_quality_only(){
+    let data=json!({"beschikbaar":true,"bron_type":"scout","items":[{"titel":"Fictieve openbare bron","url":"https://example.invalid/bron","bronstatus":"gelezen","broninhoud":"RAW_EXCERPT_FIXTURE"},{"titel":"Fictieve ervaring","url":"https://example.invalid/ervaren","bronstatus":"zoekfragment","brontype":"ervaringsbericht","samenvatting_zoekresultaat":"RAW_SNIPPET_FIXTURE"}]});
+    let Some(Job::Create{blocks,..})=research_job("Fictief onderzoek",&data,"Gecontroleerde samenvatting")else{panic!("Geen onderzoeksnotitie")};
+    let out=json!(blocks).to_string();assert!(out.contains("Gecontroleerde samenvatting"));assert!(out.contains("Bronpagina gedeeltelijk geraadpleegd"));assert!(out.contains("Alleen zoekfragment"));assert!(out.contains("persoonlijke ervaring"));assert!(!out.contains("RAW_EXCERPT_FIXTURE"));assert!(!out.contains("RAW_SNIPPET_FIXTURE"));assert_eq!(blocks.iter().filter(|b|b["kind"]=="source").count(),2);
+}
 #[cfg(test)]pub(crate) fn verify_combined_recipe_fixture(phrase:&str,data:&Value){assert!(combined_intent(phrase));let Some(Job::Create{title,blocks,..})=research_job(phrase,data,data["recept_spraak"].as_str().unwrap_or(""))else{panic!("no note shape from actual source")};assert!(title.to_lowercase().contains("lasagne"));assert!(blocks.iter().any(|b|b["kind"]=="heading"&&b["text"]=="Ingrediënten"));assert!(blocks.iter().any(|b|b["kind"]=="heading"&&b["text"]=="Bereiding"));assert!(blocks.iter().any(|b|b["kind"]=="source"&&b["url"].as_str().is_some_and(|u|u.starts_with("https://"))));println!("Isolated Docs payload verified: {} body blocks; no Google write",blocks.len());}
 
 #[test]fn restart_existing_notes_grant(){let owner="fixture@example.invalid";let cookie="fixture=session";crate::bind_work_owner(cookie,Some(owner));invalidate();assert!(!ready(owner));let mock_status=json!({"configured":true,"connected":true,"folder":{"id":"fixture-folder"}});let confirmed=validated_grant_status(200,&mock_status).unwrap();set_ready(owner,confirmed);assert!(ready(owner));let mut cfg=json!({"tools":[],"system_prompt":""});if ready(owner){configure(&mut cfg);}assert_eq!(cfg["tools"][0]["tool_schema"]["function"]["name"],"focus_notitie");assert!(!ready("other@example.invalid"));crate::bind_work_owner("different=session",Some("other@example.invalid"));assert!(!ready(owner));crate::bind_work_owner(cookie,Some(owner));set_ready(owner,validated_grant_status(403,&json!({})).unwrap());assert!(!ready(owner));assert!(validated_grant_status(503,&json!({})).is_none());crate::clear_work_owner();}

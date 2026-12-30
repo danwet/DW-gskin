@@ -3,6 +3,7 @@ import type {KaartKader} from './kaart-frustum';
 import type {KaartSnapshot} from './focus-layer-data';
 import type {KaartPaletId} from './kaart-palet';
 import type {WerkrouteLijn} from './werkroute-kaart';
+import type {WebcamViewport} from './windy-webcams';
 export type KaartPixel={x:number;y:number};
 export type KaartCameraStand=KaartDoel&{richting?:number;helling?:number};
 export type KaartFileResultaat={gemeld:boolean;zwaar:boolean;begrensd:boolean};
@@ -14,6 +15,8 @@ export interface KaartRenderer{
  annuleerVlucht():void;
  zoom(richting:'in'|'uit'):void;
  cameraStand():KaartCameraStand;
+ webcamViewport?():WebcamViewport|null;
+ volgWebcamViewport?(ontvang:()=>void):()=>void;
  stelCamera(stand:KaartCameraStand):void;
  renderFout(ontvang:(err:unknown)=>void):()=>void;
  verzachtStraatOpenen(duur:number):void;

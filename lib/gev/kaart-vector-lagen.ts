@@ -36,6 +36,13 @@ const marker=(kleur:string):ImageData=>{
  ctx.fillStyle='#272519';ctx.fillRect(22,15,4,14);ctx.beginPath();ctx.arc(24,35,2.4,0,Math.PI*2);ctx.fill();
  return ctx.getImageData(0,0,48,48);
 };
+const webcamImage='focus-grond-webcam-icoon';
+function webcamMarker():ImageData{
+ const c=document.createElement('canvas');c.width=c.height=40;const ctx=c.getContext('2d');if(!ctx)throw Error('Kaarticoon niet beschikbaar');
+ const shape=new Path2D('M8 11 L27 11 Q30 11 30 14 L30 26 Q30 29 27 29 L8 29 Q5 29 5 26 L5 14 Q5 11 8 11 Z M31 17 L37 13 L37 27 L31 23 Z');
+ ctx.lineJoin='round';ctx.lineWidth=2;ctx.strokeStyle='#312845';ctx.fillStyle='#b49cd9';ctx.fill(shape);ctx.stroke(shape);
+ return ctx.getImageData(0,0,40,40);
+}
 // The separate red/orange NDW marker/path properties encode only the already
 // confirmed source severity, never a guess about private route intersection.
 export function vectorGrondData(id:string,snapshot:KaartSnapshot,kleur:string):{features:F[];punten:Map<string,KaartPuntData>}{
@@ -44,7 +51,9 @@ export function vectorGrondData(id:string,snapshot:KaartSnapshot,kleur:string):{
   if(!geldig(p.lon,p.lat)||punten.has(p.id))continue;
   punten.set(p.id,p);
   const props:Props={sleutel:p.id,kleur:p.kleur||kleur,soort:'punt'};
-  if(id==='verkeer'){
+  if(id==='webcams'){
+   const n=p.clusterSize;props.clusterSize=typeof n==='number'&&Number.isInteger(n)&&n>1?Math.min(n,99999):1;
+  }else if(id==='verkeer'){
    const ernst=ernstVan(p);props.icoon=markerId(ernst);props.icoonSchaal=ernst?15/48:24/48;
    const g=coors(ernst?p.fileKaartLijn:p.lijn);
    if(g)features.push(line(g,{sleutel:p.id,soort:ernst?'file':'lijn',kleur:ernst?kleuren[ernst]:kleur,contour:ernst?contouren[ernst]:kleur}));
@@ -91,7 +100,12 @@ export function maakVectorGrondlagen(map:MapLibreMap,donker=false){
   setData(source,data.features);
   const lagen=[source+'-lijn'];
   add({id:lagen[0],source,type:'line',filter:['==',['get','soort'],'lijn'],layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':['get','kleur'],'line-width':3}});
-  if(id==='verkeer'){
+  if(id==='webcams'){
+   if(!map.hasImage(webcamImage))map.addImage(webcamImage,webcamMarker());
+   const count=source+'-aantal';lagen.push(count);
+   add({id:selectie,source,type:'symbol',filter:['==',['get','soort'],'punt'],layout:{'icon-image':webcamImage,'icon-size':['case',['>', ['get','clusterSize'],1],.8,.65],'icon-allow-overlap':true,'icon-ignore-placement':true}});
+   add({id:count,source,type:'symbol',filter:['>', ['get','clusterSize'],1],layout:{'text-field':['to-string',['get','clusterSize']],'text-size':11,'text-font':['Noto Sans Regular'],'text-offset':[0,1.3],'text-allow-overlap':true,'text-ignore-placement':true},paint:{'text-color':'#7652a6','text-halo-color':'#fff','text-halo-width':1}});
+  }else if(id==='verkeer'){
    for(const e of [undefined,'oranje','rood'] as const){const key=markerId(e);if(!map.hasImage(key))map.addImage(key,marker(e?kleuren[e]:'#ffdc4c'));}
    const outline=source+'-file-contour',files=source+'-file';lagen.push(outline,files);
    add({id:outline,source,type:'line',filter:['==',['get','soort'],'file'],layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':['get','contour'],'line-width':8}});
@@ -134,7 +148,7 @@ export function maakVectorGrondlagen(map:MapLibreMap,donker=false){
   if(layers.length)for(const feature of map.queryRenderedFeatures([pos.x,pos.y],{layers})){
    const id=Array.from(actueel.entries()).find(([,e])=>e.selectie===feature.layer.id);
    const p=id&&id[1].punten.get(String(feature.properties?.sleutel??''));
-   if(id&&p)return {laag:id[0],sleutel:p.id,label:p.label,detail:p.detail};
+   if(id&&p)return {laag:id[0],sleutel:p.id,label:p.label,detail:p.detail,...(id[0]==='webcams'?{clusterSize:p.clusterSize,lat:p.lat,lon:p.lon}:{})};
   }
   return live.kiesPunt(pos);
  };
@@ -149,6 +163,6 @@ export function maakVectorGrondlagen(map:MapLibreMap,donker=false){
   return {x:rect.left+projected.x*rect.width/canvas.clientWidth,y:rect.top+projected.y*rect.height/canvas.clientHeight};
  };
  const zicht=(aan:boolean)=>{zichtbaar=aan;live.zicht(aan);};
- const destroy=()=>{if(stuk)return;verwijderWerkroute();for(const id of Array.from(actueel.keys()))verwijderLaag(id);live.destroy();for(const e of [undefined,'oranje','rood'] as const){const key=markerId(e);if(map.hasImage(key))map.removeImage(key);}stuk=true;};
+ const destroy=()=>{if(stuk)return;verwijderWerkroute();for(const id of Array.from(actueel.keys()))verwijderLaag(id);live.destroy();if(map.hasImage(webcamImage))map.removeImage(webcamImage);for(const e of [undefined,'oranje','rood'] as const){const key=markerId(e);if(map.hasImage(key))map.removeImage(key);}stuk=true;};
  return {toonLaag,verwijderLaag,toonWerkroute,toonWerkrouteFiles,wisWerkrouteFiles,verwijderWerkroute,kiesPunt,ankerPunt,zicht,thema:live.thema,destroy};
 }

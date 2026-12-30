@@ -17,7 +17,7 @@ const DAY: u64 = 86_400;
 const RETENTION: u64 = 60 * DAY;
 const PAGE: usize = 100;
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
-const ROLES: &[&str] = &["sam", "mail", "betalingen", "route", "nieuws"];
+const ROLES: &[&str] = &["sam", "mail", "betalingen", "route", "nieuws", "onderzoek"];
 static LOCK: Mutex<()> = Mutex::new(());
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
