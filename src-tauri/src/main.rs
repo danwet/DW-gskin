@@ -1029,11 +1029,12 @@ impl Desktop {
         let package=self.notes_package(&owner).await;if package.is_none()&&parts.method==Method::GET&&url.query()==Some("status=1"){notes_voice::set_ready(&owner,false);return Json(json!({"configured":true,"connected":false})).into_response()}
         let Some(package)=package else{return fout(StatusCode::FORBIDDEN,"Kies eerst je eigen Google Drive-map.")};
         let Ok(bytes)=to_bytes(body,256*1024).await else{return StatusCode::PAYLOAD_TOO_LARGE.into_response()};let latest=self.sessie().await.lock().await.clone();if latest!=cookie||!work_owner_matches(&latest,&owner)||screen_lock::locked(){return StatusCode::FORBIDDEN.into_response()}
-        let status_request=parts.method==Method::GET&&url.query()==Some("status=1");
+        let status_request=parts.method==Method::GET&&url.query()==Some("status=1");let document_request=parts.method==Method::PATCH||parts.method==Method::GET&&url.query_pairs().any(|(k,_)|k=="id");
         let Ok(r)=self.client.request(parts.method,url).header(header::COOKIE,&cookie).header("x-focus-notes-grant",package).header(header::CONTENT_TYPE,"application/json").timeout(Duration::from_secs(45)).body(bytes).send().await else{return fout(StatusCode::SERVICE_UNAVAILABLE,"Google Notities is tijdelijk niet bereikbaar.")};
         let status=r.status();let Ok(data)=r.json::<Value>().await else{return StatusCode::BAD_GATEWAY.into_response()};
         let latest=self.sessie().await.lock().await.clone();if latest!=cookie||!work_owner_matches(&latest,&owner)||screen_lock::locked(){return StatusCode::FORBIDDEN.into_response()}
         if status_request{notes_voice::set_ready(&owner,status.is_success()&&data["connected"]==true)}
+        if document_request&&status.is_success(){notes_voice::record_saved(&owner,&data["document"]);}
         (status,[(header::CACHE_CONTROL,"no-store")],Json(data)).into_response()
     }
     async fn api(&self, request: Request) -> Response {
@@ -1971,10 +1972,10 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 notes_voice::Job::Create{title,label,subtitle,blocks,research_at}=>(reqwest::Method::POST,json!({"title":title,"subtitle":subtitle,"blocks":blocks,"researchAt":research_at,"requestId":a.id}),Some(label),false),
                 notes_voice::Job::Edit{id,revision,blocks}=>(reqwest::Method::PATCH,json!({"id":id,"revisionId":revision,"blocks":blocks}),None,false),
                 notes_voice::Job::Replace{target_title,known,title,label,subtitle,blocks,research_at}=>{
-                    let Ok(r)=gskin.client.post(url.clone()).header(header::COOKIE,&cookie).header("x-focus-notes-grant",&package).timeout(Duration::from_secs(20)).json(&json!({"action":"resolve","title":target_title})).send().await else{return failure("De bestaande receptnotitie kon niet uniek worden gecontroleerd.")};
-                    if !r.status().is_success(){return failure("Ik kon geen unieke eigen notitie met die exacte titel vinden. Noem de titel of open het bestaande document.")}let Ok(v)=r.json::<Value>().await else{return failure("De bestaande notitie kon niet worden gecontroleerd.")};let d=&v["document"];
+                    let request=if let Some((id,_))=known.as_ref(){let mut read=url.clone();read.query_pairs_mut().append_pair("id",id);gskin.client.get(read)}else{gskin.client.post(url.clone()).json(&json!({"action":"resolve","title":target_title}))};let Ok(r)=request.header(header::COOKIE,&cookie).header("x-focus-notes-grant",&package).timeout(Duration::from_secs(20)).send().await else{return failure("De bestaande receptnotitie kon niet uniek worden gecontroleerd.")};
+                    if !r.status().is_success(){crate::office::log_event(&a.account,"sam","notes_target_resolve_denied","Bestaande memo niet bevestigd","De bestaande memo kon niet uniek worden bevestigd vóór de bewerking.",true);return failure("Ik kon geen unieke eigen memo met die titel vinden. Open het bestaande document en vraag het opnieuw.")}let Ok(v)=r.json::<Value>().await else{return failure("De bestaande notitie kon niet worden gecontroleerd.")};let d=&v["document"];
                     let (Some(id),Some(revision),Some(actual_title))=(d["id"].as_str(),d["revisionId"].as_str(),d["title"].as_str())else{return failure("Geen bevestigde notitie of revisie.")};
-                    if actual_title!=target_title||known.as_ref().is_some_and(|(known_id,known_rev)|known_id!=id||known_rev!=revision){return failure("De bestaande notitie is gewijzigd. Open haar opnieuw; ik heb niets vervangen.")}
+                    if !notes_voice::same_memo_title(actual_title,&target_title)||known.as_ref().is_some_and(|(known_id,known_rev)|known_id!=id||known_rev!=revision||actual_title!=target_title){return failure("De bestaande notitie is gewijzigd. Open haar opnieuw; ik heb niets vervangen.")}
                     let latest=gskin.sessie().await.lock().await.clone();if latest!=cookie||!work_owner_matches(&latest,&a.account)||!screen_lock::permitted(true,epoch)||!notes_voice::ready(&a.account)||!phonic::notes_background_ok(&a.account){return failure("De bevestigde sessie is verlopen; ik heb niets vervangen.")}
                     replacing_id=Some(id.to_owned());(reqwest::Method::POST,json!({"action":"replace","id":id,"revisionId":revision,"expectedTitle":actual_title,"title":title,"subtitle":subtitle,"blocks":blocks,"researchAt":research_at}),Some(label),false)
                 }

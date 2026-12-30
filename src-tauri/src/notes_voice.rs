@@ -32,13 +32,17 @@ fn recipe_replace_intent(turn:&str)->bool{
         explicit_edit&&(variant||content)||(n.contains("maak van")||n.contains("maken van"))&&variant
     }
 }
+// A demonstrative points to the currently provider-confirmed document, not a
+// title invented by the spoken model. Generic references need clear context.
+fn current_memo_reference(turn:&str)->bool{let n=norm(turn);["deze memo","die memo","de geopende memo","de huidige memo","deze notitie","die notitie","de geopende notitie","de huidige notitie","het recept in de memo","het recept in de notitie"].iter().any(|v|n.contains(v))||(n.contains("het recept")&&(n.contains("in de memo")||n.contains("in de notitie")))}
+pub(crate) fn same_memo_title(a:&str,b:&str)->bool{let key=|s:&str|{let n=norm(s);let mut words=n.split_whitespace().map(|w|match w{"vegetarische"=>"vegetarisch","veganistische"=>"veganistisch",_=>w}.to_owned()).collect::<Vec<_>>();words.sort();words};key(a)==key(b)&&!key(a).is_empty()}
 fn replacement_target(turn:&str,title:&str,last:Option<&LastRecipe>,prior:Option<&Value>)->Option<ReplaceTarget>{
     if !recipe_replace_intent(turn)||!title_ok(title){return None}
     let n=norm(turn);let title_norm=norm(title);if title_norm.is_empty(){return None}
     let named=format!(" {n} ").contains(&format!(" {title_norm} "));
     let previous=last.filter(|l|norm(&l.title)==title_norm&&l.at.elapsed()<Duration::from_secs(3600));
     let refer=n.split_whitespace().any(|w|matches!(w,"die"|"dit"|"deze"|"daarvan"|"hiervan"|"memo"|"memos"|"notitie"|"recept"));
-    if !named&&!(previous.is_some()&&refer){return None}
+    if !named&&!(previous.is_some()&&refer&&current_memo_reference(turn)){return None}
     let prior=prior.filter(|d|crate::public_info::same_dish_recipe_source(title,d));
     // An old vegetarian title names the target, not the desired new variant.
     let desired_text=if named{format!(" {n} ").replace(&format!(" {title_norm} ")," ")}else{n.clone()};
@@ -59,6 +63,7 @@ pub(crate) fn begin_background_replace(owner:&str,id:u64,query:&str,title:&str)-
 pub(crate) fn explicit_prior_target(owner:&str,turn:&str)->Option<String>{
     if !recipe_replace_intent(turn)||!norm(turn).split_whitespace().any(|w|matches!(w,"memo"|"memos"|"notitie"|"document"|"docs"|"briefje")){return None}
     let last=LAST_RECIPE.lock().ok().and_then(|l|l.as_ref().filter(|l|l.owner==owner&&l.at.elapsed()<Duration::from_secs(3600)).cloned())?;
+    if !current_memo_reference(turn)&&!format!(" {} ",norm(turn)).contains(&format!(" {} ",norm(&last.title))){return None}
     let prior=crate::public_info::prior_recipe_source(owner,&last.title);
     replacement_target(turn,&last.title,Some(&last),prior.as_ref()).map(|t|t.title)
 }
@@ -73,8 +78,9 @@ fn note_background_problem(owner:&str,code:&str){
     crate::office::log_event(owner,"sam",code,"Notitie niet voorbereid",detail,true)
 }
 pub(crate) fn record_saved(owner:&str,doc:&Value){
+    if !crate::verified_work_owner(owner){return}
     let recipe=doc["blocks"].as_array().is_some_and(|b|b.iter().any(|v|v["kind"]=="heading"&&v["text"]=="Ingrediënten")&&b.iter().any(|v|v["kind"]=="heading"&&v["text"]=="Bereiding")&&b.iter().any(|v|v["kind"]=="source"&&v["url"].as_str().is_some_and(|u|u.starts_with("https://nl.wikibooks.org/")||u.starts_with("https://en.wikibooks.org/"))));
-    if let Ok(mut l)=LAST_RECIPE.lock(){if recipe{if let (Some(id),Some(revision),Some(title))=(doc["id"].as_str(),doc["revisionId"].as_str(),doc["title"].as_str()){*l=Some(LastRecipe{owner:owner.into(),title:title.into(),id:id.into(),revision:revision.into(),at:Instant::now()});return}}*l=None}
+    if let Ok(mut l)=LAST_RECIPE.lock(){if recipe{if let (Some(id),Some(revision),Some(title))=(doc["id"].as_str(),doc["revisionId"].as_str(),doc["title"].as_str()){if !title_ok(title)||id.len()>200||id.is_empty()||revision.is_empty()||revision.len()>300||doc["url"]!=format!("https://docs.google.com/document/d/{id}/edit"){*l=None;return}*l=Some(LastRecipe{owner:owner.into(),title:title.into(),id:id.into(),revision:revision.into(),at:Instant::now()});return}}*l=None}
 }
 fn background_valid(b:&Background,owner:&str)->bool{b.owner==owner&&b.at.elapsed()<Duration::from_secs(180)&&ready(owner)&&crate::screen_lock::permitted(true,b.epoch)}
 fn clean_text(v:&str,max:usize)->String{v.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max).collect()}
@@ -208,3 +214,5 @@ pub(crate) fn configure(cfg:&mut Value){let p=cfg["system_prompt"].as_str().unwr
 #[test]fn restart_existing_notes_grant(){let owner="fixture@example.invalid";let cookie="fixture=session";crate::bind_work_owner(cookie,Some(owner));invalidate();assert!(!ready(owner));let mock_status=json!({"configured":true,"connected":true,"folder":{"id":"fixture-folder"}});let confirmed=validated_grant_status(200,&mock_status).unwrap();set_ready(owner,confirmed);assert!(ready(owner));let mut cfg=json!({"tools":[],"system_prompt":""});if ready(owner){configure(&mut cfg);}assert_eq!(cfg["tools"][0]["tool_schema"]["function"]["name"],"focus_notitie");assert!(!ready("other@example.invalid"));crate::bind_work_owner("different=session",Some("other@example.invalid"));assert!(!ready(owner));crate::bind_work_owner(cookie,Some(owner));set_ready(owner,validated_grant_status(403,&json!({})).unwrap());assert!(!ready(owner));assert!(validated_grant_status(503,&json!({})).is_none());crate::clear_work_owner();}
 
 #[cfg(test)]pub(crate) fn verify_replacement_recipe_fixture(data:&Value){let Some(Job::Create{title,blocks,..})=research_job("recept lasagne",data,"fixture")else{panic!("no complete payload")};assert_eq!(title,"Lasagne Bolognese");assert!(blocks.iter().any(|b|b["text"].as_str().is_some_and(|v|v.contains("rundergehakt"))));assert!(blocks.iter().any(|b|b["kind"]=="subheading"));assert!(replacement_target("Maak van de notitie Vegetarische lasagne een gewone lasagne","Vegetarische lasagne",None,None).is_some());assert_eq!(replacement_target("Zet de vegetarische lasagne om naar een gewone lasagne","Vegetarische lasagne",None,None).unwrap().variant,"vlees");assert!(replacement_target("Zet de vegetarische lasagne niet om naar een gewone lasagne","Vegetarische lasagne",None,None).is_none());assert!(replacement_target("Zoek gewone lasagne op","Vegetarische lasagne",None,None).is_none());assert!(replacement_target("Maak van die notitie een gewone lasagne","Onbekende notitie",None,None).is_none());let prior_note=LastRecipe{owner:"fixture@example.invalid".into(),title:"Vegetarische lasagne".into(),id:"fixture-id".into(),revision:"fixture-rev".into(),at:Instant::now()};let phrase="Ik vroeg of ze het recept wilde wijzigen in de notitie en of ze de wijziging wilde doorvoeren in de titel van het briefje.";let requested=replacement_target(phrase,"Vegetarische lasagne",Some(&prior_note),Some(data)).expect("deictic verified source and exact owner note");assert_eq!(requested.variant,"vlees");assert_eq!(requested.known,Some(("fixture-id".into(),"fixture-rev".into())));assert!(requested.source.is_some());assert_eq!(replacement_target("Wijzig het recept in de notitie Vegetarische lasagne en pas de titel van het briefje aan","Vegetarische lasagne",Some(&prior_note),Some(data)).unwrap().variant,"vlees");assert!(replacement_target(phrase,"Vegetarische lasagne",Some(&prior_note),None).is_none());assert!(replacement_target(phrase,"Onbekende notitie",Some(&prior_note),Some(data)).is_none());println!("complete same-note replacement payload shape {} blocks, exact deictic explicit note+briefje, owner/revision, variant, ambiguity guards",blocks.len());}
+
+#[test]fn opened_memo_replacement_target(){let opened=LastRecipe{owner:"fixture@example.invalid".into(),title:"Vegetarische lasagne".into(),id:"fixture-opened-id".into(),revision:"fixture-rev".into(),at:Instant::now()};let turn="Zet deze memo om naar Lasagne Bolognese en pas het briefje aan";let t=replacement_target(turn,&opened.title,Some(&opened),None).unwrap();assert_eq!(t.title,opened.title);assert_eq!(t.known,Some((opened.id.clone(),opened.revision.clone())));assert_eq!(t.variant,"vlees");assert!(replacement_target(turn,&opened.title,None,None).is_none());assert!(replacement_target("Wijzig de memo tomatensoep naar Bolognese",&opened.title,Some(&opened),None).is_none());assert!(same_memo_title("Lasagne vegetarisch",&opened.title));assert!(!same_memo_title("Lasagne Bolognese",&opened.title));}
