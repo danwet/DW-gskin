@@ -54,4 +54,45 @@ live.zicht(false);assert.equal(pending.size,0);assert.equal(live.ankerPunt(fligh
 live.zicht(true);assert.equal(layers.get('focus-live-radar').layout.visibility,'visible');live.verwijderLaag('vliegtuigen');
 assert.equal(live.ankerPunt(flight),null);
 live.destroy();assert.equal(sources.size,0);assert.deepEqual([...layers.keys()],['focus-werkroute-lijn']);assert.equal(images.size,0);assert.equal(pending.size,0);
+// A delayed measurement can land behind the currently displayed position.
+// That is a correction, not a U-turn. Simulate both marker and worker timing.
+time=T;frameTime=0;queryLayer='focus-live-vliegtuigen';
+let writes=0,asyncWrite=false,complete;
+const syncAdd=map.addSource;
+map.addSource=(id,config)=>{
+ syncAdd(id,config);const src=sources.get(id),set=src.setData;
+ src.setData=data=>{writes++;set.call(src,data);if(asyncWrite)return new Promise(resolve=>{assert(!complete,'only one frame may be in flight');complete=resolve;});};
+};
+const motion=maakVectorLiveLagen(map,{nu:()=>time,frame(f){const id=++frameId;pending.set(id,f);return id;},cancel:id=>pending.delete(id),reduce:()=>false,beeld:()=>({width:64,height:64,data:new Uint8Array(64*64*4)})});
+const heading=()=>sources.get('focus-live-vliegtuigen-bron').data.features[0].properties.richting;
+const snap=(p,t)=>motion.toonLaag('vliegtuigen',{tijd:t,punten:[p]},'#7dc4f3');
+const east={...plane,lat:0,lon:0};snap(east,T);
+advance(60000);const predicted=coords('vliegtuigen');
+// 40-second-old sample, position ~1km behind the estimated point at that time.
+const measured=geschatteVliegtuigPositie(east,T+20000);
+const lagged={...east,gemetenOp:T+20000,lon:measured[0]-.009,lat:measured[1]+.002,richting:91};
+snap(lagged,T+60000);assert(Math.abs(coords('vliegtuigen')[0]-predicted[0])<1e-8,'refresh has no jump');
+let prev=coords('vliegtuigen');
+for(let i=0;i<100;i++){
+ advance(100);const next=coords('vliegtuigen'),speed=(next[0]-prev[0])*111.195*36000;
+ assert(speed>400&&speed<800,`same-course correction should continue forward at plausible speed: ${speed}`);prev=next;
+}
+assert.equal(heading(),90,'tiny track differences should not jiggle the icon');
+const last=coords('vliegtuigen');snap({...lagged,lon:-1,richting:270},T+70000);
+assert(Math.abs(coords('vliegtuigen')[0]-last[0])<1e-8,'same measurement timestamp cannot restart or reverse flight');
+advance(100);assert(coords('vliegtuigen')[0]>last[0]);
+// Legitimate new measured turn including shortest-arc rotation.
+const turn={...east,gemetenOp:time,lon:coords('vliegtuigen')[0],lat:coords('vliegtuigen')[1],richting:359};
+snap(turn,time);advance(2500);assert.equal(heading(),359);
+const turn2={...turn,gemetenOp:time,lon:coords('vliegtuigen')[0],lat:coords('vliegtuigen')[1],richting:5};
+snap(turn2,time);advance(1250);assert(Math.abs(heading()-2)<1e-6,'northbound rotation must pass zero, not swing around');
+advance(1250);assert.equal(heading(),5);
+// Worker backpressure: ten frames while parsing, one current follow-up only.
+asyncWrite=true;advance(100);const beforeWrites=writes;
+for(let i=0;i<10;i++)advance(100);
+assert.equal(writes,beforeWrites,'no setData backlog');
+let finish=complete;complete=undefined;asyncWrite=false;finish();await Promise.resolve();
+assert.equal(writes,beforeWrites+1,'only latest frame follows in-flight source write');
+advance(200000);const stale=coords('vliegtuigen');advance(10000);assert.deepEqual(coords('vliegtuigen'),stale,'stale measurement holds, including pending residual');assert.equal(pending.size,0);
+motion.destroy();
 console.log('Vector live: bestaande vliegtuigiconen, bounded voorspelling, gemeten OV, statische AIS/wind, radar URL/ordering, selectie/anker, hide/destroy zonder provider of GPU: OK');

@@ -7,7 +7,8 @@ import type {KaartSelectie} from './focus-viewer';
 export const VECTOR_LIVE_LAGEN=['vliegtuigen','ov','scheepvaart','wind','radar'] as const;
 type LiveId=typeof VECTOR_LIVE_LAGEN[number];
 type P=[number,number];
-const VLUCHT_CAP_MS=175_000,FRAME_MS=100;
+const VLUCHT_CAP_MS=175_000,FRAME_MS=50;
+const koers=(n:number)=>((n%360)+360)%360;
 const prefix='focus-live-';
 const vliegtuigImage=prefix+'vliegtuig-beeld';
 const geldig=(p:KaartPuntData)=>typeof p.id==='string'&&!!p.id&&Number.isFinite(p.lon)&&Number.isFinite(p.lat)&&Math.abs(p.lon)<=180&&Math.abs(p.lat)<=90;
@@ -45,8 +46,39 @@ function vliegtuigBeeld():ImageData{
  ctx.lineJoin='round';ctx.lineWidth=5;ctx.strokeStyle='#142332';ctx.stroke(shape);ctx.fillStyle='#b8e4ff';ctx.fill(shape);
  return ctx.getImageData(0,0,64,64);
 }
-type Marker={punt:KaartPuntData;van:P;positie:P;start:number};
-type Entry={id:LiveId;source:string;layer:string;tijd:number;kleur:string;markers:Map<string,Marker>;radarUrl?:string};
+type VluchtCorrectie={basis:KaartPuntData;offset:P;start:number;duur:number;koersVan:number;koersNaar:number};
+function afstandKm(a:P,b:P){
+ // The local correction is intentionally slow relative to measured ground speed.
+ const lat=(a[1]+b[1])/2*deg;
+ return Math.hypot(wrap(a[0]-b[0])*Math.cos(lat),a[1]-b[1])*111.195;
+}
+function vluchtOp(c:VluchtCorrectie,tijd:number):{positie:P;richting:number;beweegt:boolean}{
+ const gemeten=c.basis.gemetenOp;
+ const t=Number.isFinite(gemeten)?Math.min(tijd,gemeten!+VLUCHT_CAP_MS):tijd;
+ const d=Math.max(0,Math.min(1,(t-c.start)/c.duur));
+ // Apply a fading position correction to the moving course, not a lerp from a
+ // stationary point to a moving target. This keeps normal course corrections
+ // slower than flight velocity and never extrapolates beyond stale data.
+ const p=geschatteVliegtuigPositie(c.basis,t),rest=1-d;
+ const heading=Math.max(0,Math.min(1,(t-c.start)/2500));
+ return {positie:rest===0||c.offset[0]===0&&c.offset[1]===0?p:[wrap(p[0]+c.offset[0]*rest),Math.max(-90,Math.min(90,p[1]+c.offset[1]*rest))],richting:koers(c.koersVan+wrap(c.koersNaar-c.koersVan)*heading),beweegt:vluchtBeweegt(c.basis,tijd)||t===tijd&&(d<1&&(c.offset[0]!==0||c.offset[1]!==0)||heading<1&&c.koersVan!==c.koersNaar)};
+}
+function vluchtCorrectie(p:KaartPuntData,tijd:number,vorige?:VluchtCorrectie,minder=false):VluchtCorrectie{
+ // A cache hit or out-of-order ADS-B measurement is not a new flight leg.
+ if(vorige&&(!Number.isFinite(p.gemetenOp)||p.gemetenOp!<= (vorige.basis.gemetenOp??-Infinity)))return vorige;
+ const target=geschatteVliegtuigPositie(p,tijd),heading=Number.isFinite(p.richting)?koers(p.richting!):vorige?.koersNaar??0;
+ if(!vorige||minder)return {basis:p,offset:[0,0],start:tijd,duur:1,koersVan:heading,koersNaar:heading};
+ const old=vluchtOp(vorige,tijd);
+ const afstand=afstandKm(old.positie,target),speed=Number.isFinite(p.snelheidKmh)?Math.max(1,p.snelheidKmh!):1;
+ // At normal measurement discrepancies, correction speed is <= 25% of the
+ // measured speed. At a major discontinuity hold the correction rather than
+ // racing backwards; the next fresh ADS-B sample can correct it further.
+ const duur=Math.max(8000,afstand/speed*3600*1000*4);
+ const koersNaar=Math.abs(wrap(heading-vorige.koersNaar))<3?vorige.koersNaar:heading;
+ return {basis:p,offset:[wrap(old.positie[0]-target[0]),old.positie[1]-target[1]],start:tijd,duur,koersVan:old.richting,koersNaar};
+}
+type Marker={punt:KaartPuntData;van:P;positie:P;start:number;richting?:number;vlucht?:VluchtCorrectie};
+type Entry={id:LiveId;source:string;layer:string;tijd:number;kleur:string;markers:Map<string,Marker>;radarUrl?:string;writing?:boolean;dirty?:boolean};
 type Deps={nu:()=>number;frame:(f:(t:number)=>void)=>number;cancel:(id:number)=>void;reduce:()=>boolean;beeld:()=>ImageData};
 type LiveFeature={type:'Feature';geometry:{type:'Point';coordinates:P};properties:{sleutel:string;kleur:string;richting:number}};
 type Collection={type:'FeatureCollection';features:LiveFeature[]};
@@ -82,11 +114,20 @@ export function maakVectorLiveLagen(map:MapLibreMap,dep:Partial<Deps>={}){
   if(!entries.has('vliegtuigen')&&!entries.has('ov'))stopFrame();
  }
  function collectie(e:Entry):Collection{
-  return {type:'FeatureCollection',features:[...e.markers.values()].map(m=>({type:'Feature',geometry:{type:'Point',coordinates:m.positie},properties:{sleutel:m.punt.id,kleur:m.punt.kleur||e.kleur,richting:Number.isFinite(m.punt.richting)?((m.punt.richting!%360)+360)%360:0}}))};
+  return {type:'FeatureCollection',features:[...e.markers.values()].map(m=>({type:'Feature',geometry:{type:'Point',coordinates:m.positie},properties:{sleutel:m.punt.id,kleur:m.punt.kleur||e.kleur,richting:m.richting??(Number.isFinite(m.punt.richting)?koers(m.punt.richting!):0)}}))};
  }
- function schrijf(e:Entry){(map.getSource(e.source) as GeoJSONSource|undefined)?.setData(collectie(e));}
+ function schrijf(e:Entry){
+  const source=map.getSource(e.source) as GeoJSONSource|undefined;if(!source)return;
+  if(e.writing){e.dirty=true;return;}
+  // MapLibre worker parsing is asynchronous. Never enqueue obsolete frames.
+  e.dirty=false;const result=source.setData(collectie(e));
+  if(!result||typeof result.then!=='function')return;
+  e.writing=true;
+  const klaar=()=>{e.writing=false;if(e.dirty&&zichtbaar&&entries.get(e.id)===e&&!stuk&&map.getSource(e.source)===source)schrijf(e);};
+  void result.then(klaar,klaar);
+ }
  function maakPuntLaag(e:Entry){
-  map.addSource(e.source,{type:'geojson',data:leeg});
+  map.addSource(e.source,{type:'geojson',data:leeg,promoteId:'sleutel'});
   if(e.id==='vliegtuigen'){
    if(!map.hasImage(vliegtuigImage))map.addImage(vliegtuigImage,beeld());
    map.addLayer({id:e.layer,type:'symbol',source:e.source,layout:{visibility:zichtbaar?'visible':'none','icon-image':vliegtuigImage,'icon-size':25/64,'icon-rotate':['get','richting'],'icon-rotation-alignment':'map','icon-pitch-alignment':'viewport','icon-allow-overlap':true,'icon-ignore-placement':true}});
@@ -103,11 +144,16 @@ export function maakVectorLiveLagen(map:MapLibreMap,dep:Partial<Deps>={}){
    const e=entries.get(id);if(!e)continue;
    let gewijzigd=false;
    for(const m of e.markers.values()){
-    const vlucht=id==='vliegtuigen',doel=vlucht?geschatteVliegtuigPositie(m.punt,tijd):[m.punt.lon,m.punt.lat] as P;
-    const voortgang=minder?1:Math.max(0,Math.min(1,(tijd-m.start)/(vlucht?2500:650)));
-    const p=interpoleerVectorPunt(m.van,doel,voortgang);
-    if(p[0]!==m.positie[0]||p[1]!==m.positie[1]){m.positie=p;gewijzigd=true;}
-    if(voortgang<1||vlucht&&vluchtBeweegt(m.punt,tijd))nog=true;
+    if(m.vlucht){
+     const v=vluchtOp(m.vlucht,tijd);
+     if(v.positie[0]!==m.positie[0]||v.positie[1]!==m.positie[1]||v.richting!==m.richting){m.positie=v.positie;m.richting=v.richting;gewijzigd=true;}
+     if(v.beweegt)nog=true;
+    }else{
+     const voortgang=minder?1:Math.max(0,Math.min(1,(tijd-m.start)/650));
+     const p=interpoleerVectorPunt(m.van,[m.punt.lon,m.punt.lat],voortgang);
+     if(p[0]!==m.positie[0]||p[1]!==m.positie[1]){m.positie=p;gewijzigd=true;}
+     if(voortgang<1)nog=true;
+    }
    }
    if(gewijzigd)schrijf(e);
   }
@@ -141,6 +187,7 @@ export function maakVectorLiveLagen(map:MapLibreMap,dep:Partial<Deps>={}){
   let e=entries.get(id);
   if(e&&(!map.getSource(e.source)||!map.getLayer(e.layer))){verwijderLaag(id);e=undefined;}
   const bewegend=id==='vliegtuigen'||id==='ov';
+  if(bewegend&&e&&snapshot.tijd<e.tijd)return;
   if(bewegend&&e?.tijd===snapshot.tijd&&e.kleur===kleur)return;
   if(!e){
    e={id,...ids(id),tijd:snapshot.tijd,kleur,markers:new Map()};
@@ -150,8 +197,13 @@ export function maakVectorLiveLagen(map:MapLibreMap,dep:Partial<Deps>={}){
   for(const punt of snapshot.punten){
    if(!geldig(punt)||volgend.has(punt.id))continue;
    const vorige=bewegend?e.markers.get(punt.id):undefined;
-   const positie=vorige?.positie??(id==='vliegtuigen'?geschatteVliegtuigPositie(punt,tijd):[punt.lon,punt.lat] as P);
-   volgend.set(punt.id,{punt,van:positie,positie,start:vorige?tijd:tijd-(id==='vliegtuigen'?2500:650)});
+   if(id==='vliegtuigen'){
+    const vlucht=vluchtCorrectie(punt,tijd,vorige?.vlucht,reduce()),v=vluchtOp(vlucht,tijd);
+    volgend.set(punt.id,{punt:vlucht.basis,van:v.positie,positie:v.positie,start:tijd,richting:v.richting,vlucht});
+   }else{
+    const positie=vorige?.positie??[punt.lon,punt.lat] as P;
+    volgend.set(punt.id,{punt,van:positie,positie,start:vorige?tijd:tijd-650});
+   }
   }
   e.tijd=snapshot.tijd;e.kleur=kleur;e.markers=volgend;schrijf(e);
   if(bewegend){laatsteFrame=-Infinity;planFrame();}
@@ -184,7 +236,7 @@ export function maakVectorLiveLagen(map:MapLibreMap,dep:Partial<Deps>={}){
  function zicht(aan:boolean){
   if(stuk||zichtbaar===aan)return;zichtbaar=aan;
   for(const e of entries.values())if(map.getLayer(e.layer))map.setLayoutProperty(e.layer,'visibility',aan?'visible':'none');
-  if(!aan)stopFrame();else{beweeg(nu());planFrame();}
+  if(!aan)stopFrame();else{beweeg(nu());for(const e of entries.values())if(e.dirty&&!e.writing)schrijf(e);planFrame();}
  }
  function destroy(){
   if(stuk)return;stuk=true;stopFrame();for(const id of [...entries.keys()])verwijderLaag(id);

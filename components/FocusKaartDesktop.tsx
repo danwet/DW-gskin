@@ -3,6 +3,7 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
 import {kaartCanvasKader} from '@/lib/gev/kaart-frustum';
+import {beslisRustGps} from '@/lib/gev/kaart-rust-gps';
 import {LAGEN,MEER_LAGEN,haalKaartlaag,type LaagId} from '@/lib/gev/focus-layer-data';
 import {KAART_EVENT,kaartPlaatsFout,type KaartBedienEvent,type KaartResultaat} from "@/lib/gev/kaart-bediening";
 import {WERKROUTE_EVENT,type WerkrouteEvent} from "@/lib/gev/werkroute-kaart";
@@ -43,6 +44,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   const canvas=useRef<HTMLDivElement>(null),credit=useRef<HTMLDivElement>(null),viewer=useRef<Viewer|null>(null);
   const module=useRef<typeof import('@/lib/gev/kaart-renderer')|null>(null);
   const locatie=useRef<KaartPunt|null>(null),actiefRef=useRef(actief),zichtbaar=useRef(!verborgen),vergrendeld=useRef(native);
+  const rendererGereed=useRef(false),rustGpsWacht=useRef(false);
   const [klaar,setKlaar]=useState(false),[fout,setFout]=useState(false),[gps,setGps]=useState(false);
   const webLocatieVersie=useRef(0),webPrivacy=useRef(!!privacyOccluded);
   const webLocatieGevraagd=useRef(false),webLocatieToegestaan=useRef(false);
@@ -172,6 +174,13 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   });
   const locatieDoel=()=>{const doel=module.current?.rustDoel(locatie.current);return doel&&webLocatieBron.current==='mac'?{...doel,label:'Kaart'}:doel;};
   const terug=()=>{const doel=locatieDoel();if(doel)vlieg(doel);};
+  // The initial OS fix may arrive through the unlock/visibility callback
+  // before the vector style has loaded. Keep that idle camera intent rather
+  // than marking its location as already centred when the engine drops it.
+  const werkRustGpsBij=(gewijzigd:boolean)=>{
+    const doel=locatieDoel();const plan=beslisRustGps({gewijzigd,wacht:rustGpsWacht.current,gereed:rendererGereed.current,actief:actiefRef.current,zichtbaar:zichtbaar.current&&!vergrendeld.current&&!webPrivacy.current&&document.visibilityState==='visible',geldig:!!locatie.current&&!!doel});
+    rustGpsWacht.current=plan.wacht;if(plan.vlieg&&doel)vlieg(doel);
+  };
   // Browser location is always preferred; a granted Mac capability may
   // provide only the map's fallback centre. Neither source is persisted.
   // Ask the browser at most once automatically while permission is unknown;
@@ -199,7 +208,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
       const p={lat:Math.round(position.coords.latitude*100)/100,lon:Math.round(position.coords.longitude*100)/100};
       if(!module.current.geldigPunt(p)){geenLocatie('Locatie is niet beschikbaar.');return;}
       webLocatieToegestaan.current=true;webLocatieBron.current='browser';locatie.current=p;setGps(true);setWebLocatieMelding('');
-      const doel=module.current.rustDoel(p);vlieg(actiefRef.current?{...doel,hoogte:36000}:doel);
+      const doel=module.current.rustDoel(p);if(actiefRef.current)vlieg({...doel,hoogte:36000});else werkRustGpsBij(true);
     },error=>{if(geldig()){if(error.code===1)webLocatieToegestaan.current=false;geenLocatie(error.code===1?'Geen locatietoegang. Sta locatie toe in de site-instellingen van je browser.':'Locatie niet beschikbaar. De wereldkaart blijft beschikbaar.');}},
     {enableHighAccuracy:false,timeout:6000,maximumAge:0});
   };
@@ -216,7 +225,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     void workBridgeRequest({capability:'mac-locatie'},AbortSignal.any([c.signal,AbortSignal.timeout(20000)])).then(data=>{
       if(c.signal.aborted||versie!==webLocatieVersie.current||webLocatieBron.current==='browser'||!zichtbaar.current||webPrivacy.current||document.visibilityState!=='visible'||!module.current||!data||typeof data!=='object')return;
       const p=leesMacKaartLocatie(data);if(!p)return;
-      webLocatieBron.current='mac';locatie.current=p;setGps(true);setWebLocatieMelding('');const doel=locatieDoel();if(doel)vlieg(actiefRef.current?{...doel,hoogte:36000}:doel);
+      webLocatieBron.current='mac';locatie.current=p;setGps(true);setWebLocatieMelding('');const doel=locatieDoel();if(actiefRef.current&&doel)vlieg({...doel,hoogte:36000});else werkRustGpsBij(true);
     }).catch(()=>{});
     return()=>c.abort();
   },[native,webLocatieFout,brugMacLocatieOnline,klaar,beschikbaar,verborgen,privacyOccluded,account]);
@@ -294,10 +303,11 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   const open=()=>{if(!klaar)return;const doel=locatieDoel();if(doel&&locatie.current&&!reduced()&&live.length===0)viewer.current?.verzachtStraatOpenen(2.1);onActief(true);if(doel&&locatie.current)vlieg({...doel,hoogte:36000});};
   useEffect(()=>{viewer.current?.interactie(actief&&!verborgen&&!privacyOccluded);},[actief,verborgen,privacyOccluded,klaar]);
   useEffect(()=>{if(!klaar)return;viewer.current?.palet(leesKaartPalet(account));const wijzig=(e:Event)=>{const d=(e as CustomEvent<KaartPaletEvent>).detail;if(d?.account===account)viewer.current?.palet(d.id);};window.addEventListener(KAART_PALET_EVENT,wijzig);return()=>window.removeEventListener(KAART_PALET_EVENT,wijzig);},[klaar,account]);
-  useEffect(()=>{actiefRef.current=actief;if(!actief){setMenu(false);wisWerkroute(false);terug();}},[actief]);
+  useEffect(()=>{actiefRef.current=actief;if(actief)rustGpsWacht.current=false;else{setMenu(false);wisWerkroute(false);terug();}},[actief]);
+  useEffect(()=>{werkRustGpsBij(false);},[klaar,beschikbaar,verborgen,privacyOccluded]);
   useEffect(()=>{zichtbaar.current=!verborgen;setBeschikbaar(!verborgen&&!vergrendeld.current&&document.visibilityState==='visible');if(verborgen){wisWerkroute();if(actiefRef.current)onActief(false);}viewer.current?.zicht(!verborgen&&!vergrendeld.current&&document.visibilityState==='visible');},[verborgen]);
   useEffect(()=>{
-    onGereed(false);setKlaar(false);setFout(false);setBeschikbaar(false);setPunt(null);locatie.current=null;setGps(false);setLabel('Wereld');werkrouteInBeeld.current=false;setWerkrouteVersie(null);
+    rendererGereed.current=false;rustGpsWacht.current=false;onGereed(false);setKlaar(false);setFout(false);setBeschikbaar(false);setPunt(null);locatie.current=null;setGps(false);setLabel('Wereld');werkrouteInBeeld.current=false;setWerkrouteVersie(null);
     const opgeslagen=leesKaartVoorkeur(account);if(native)opgeslagen.lagen=opgeslagen.lagen.filter(id=>kaartLaagBeschikbaar(platform,id));voorkeur.current=opgeslagen;setLaag(opgeslagen.basis);setLive(opgeslagen.lagen);setLiveStatus({});
     if(!hostChecked||!account||!canvas.current||!credit.current)return;
     const controller=new AbortController();let disposed=false;let resize:ResizeObserver|null=null;
@@ -309,7 +319,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
         // cloud agent context, or persistent location history.
         const p={lat:Math.round(d.lat*100)/100,lon:Math.round(d.lon*100)/100};
         const moved=locatie.current?.lat!==p.lat||locatie.current?.lon!==p.lon;locatie.current=p;setGps(true);
-        if(moved&&!actiefRef.current)terug();
+        werkRustGpsBij(moved);
       }catch{/* Existing map remains; no false GPS claim. */}
     };
     const init=async()=>{
@@ -318,9 +328,9 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
         (globalThis as typeof globalThis&{CESIUM_BASE_URL?:string}).CESIUM_BASE_URL='/cesium/';
         const mod=await import('@/lib/gev/kaart-renderer');if(disposed||!canvas.current||!credit.current)return;
         module.current=mod;const v=await mod.maakKaartRenderer(canvas.current,credit.current,platform);if(disposed){v.destroy();return;}
-        viewer.current=v;if(kaderRef.current)v.kader(kaderRef.current);v.renderFout(err=>{console.error("Focus-kaart renderfout",err instanceof Error?err.message:String(err));if(!disposed){setFout(true);setKlaar(false);onGereed(false);onActief(false);v.zicht(false);}});
+        viewer.current=v;if(kaderRef.current)v.kader(kaderRef.current);v.renderFout(err=>{console.error("Focus-kaart renderfout",err instanceof Error?err.message:String(err));if(!disposed){rendererGereed.current=false;setFout(true);setKlaar(false);onGereed(false);onActief(false);v.zicht(false);}});
         const actual=await v.laag(opgeslagen.basis);if(disposed)return;
-        if(actual)setLaag(actual);setKlaar(true);onGereed(true);v.zicht(zichtbaar.current&&!vergrendeld.current&&document.visibilityState==='visible');
+        rendererGereed.current=!!actual;if(actual)setLaag(actual);setKlaar(true);onGereed(true);v.zicht(zichtbaar.current&&!vergrendeld.current&&document.visibilityState==='visible');werkRustGpsBij(false);
         resize=new ResizeObserver(()=>{v.resize();meetDoorkijk();});resize.observe(canvas.current);void lees();
       }catch(err){console.error("Focus-kaart initialisatie",err instanceof Error?err.stack||err.message:String(err));if(!disposed){setFout(true);onGereed(false);onActief(false);}}
     };
@@ -339,7 +349,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     }
     document.addEventListener('visibilitychange',visibility);
     const key=(e:KeyboardEvent)=>{if(e.key==='Escape'&&actiefRef.current){onActief(false);}};window.addEventListener('keydown',key);
-    return()=>{disposed=true;controller.abort();clearInterval(timer);cancelFlight();resize?.disconnect();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('gskin:screen-lock',lock);window.removeEventListener('keydown',key);viewer.current?.destroy();viewer.current=null;module.current=null;locatie.current=null;};
+    return()=>{disposed=true;rendererGereed.current=false;rustGpsWacht.current=false;controller.abort();clearInterval(timer);cancelFlight();resize?.disconnect();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('gskin:screen-lock',lock);window.removeEventListener('keydown',key);viewer.current?.destroy();viewer.current=null;module.current=null;locatie.current=null;};
   },[account,hostChecked,host,native,platform]);
   const kies=async(next:KaartLaag)=>{if(next===laag)return laag;if(!viewer.current||laagBezig)return null;setLaagBezig(true);try{const actual=await viewer.current.laag(next);if(actual){setLaag(actual);voorkeur.current={...voorkeur.current,basis:next};bewaarKaartVoorkeur(account,voorkeur.current);}return actual;}catch{return null;}finally{setLaagBezig(false);}};
   useEffect(()=>{
