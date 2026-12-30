@@ -33,21 +33,35 @@ const schoon=(s:unknown,n=180):s is string=>typeof s==='string'&&s.length<=n&&!/
 export function valideerKaartOpdracht(v:unknown,context:KaartContext,bron?:KaartBron):KaartOpdracht|null {
   if(!v||typeof v!=='object')return null;const x=v as Record<string,unknown>;
   if(!acties.includes(x.actie as typeof acties[number])||!niveaus.includes(x.niveau as typeof niveaus[number])||typeof x.aan!=='boolean'||!schoon(x.waarde))return null;
-  const actie=x.actie as KaartOpdracht['actie'];let waarde=x.waarde.trim();
+  const actie=x.actie as KaartOpdracht['actie'];let waarde=x.waarde.trim(),niveau=x.niveau as KaartOpdracht['niveau'];
   if(actie==='basis'&&!['satelliet','kaart'].includes(waarde)||actie==='laag'&&!LAGEN.some(l=>l.id===waarde)||['plaats','file'].includes(actie)&&!waarde)return null;
   if(context!=='direct'){
     if(!bron||bron.modus!==context)return null;
     if(context==='nieuws'){
       if(actie!=='plaats')return null;
-      // A reported public place must be present in both the spoken source-based answer and a retrieved source snippet.
-      const bevestigd=(plaats:string)=>plaatsLetterlijk(bron.antwoord,plaats)&&bron.items.some(item=>plaatsLetterlijk(JSON.stringify(item),plaats));
+      // Match the source's actual headline/summary, not its URL or metadata.
+      // A provider can label a clear city/country as `locatie` or add a
+      // harmless scale label. Normalize that before the strict geocoder.
+      waarde=waarde.replace(/^(?:(?:de|het)\s+)?(?:stad|land|gemeente|plaats)\s+/i,'').replace(/\s*\((?:stad|land|gemeente|plaats)\)$/i,'').trim();
+      const teksten=(item:unknown)=>{if(!item||typeof item!=='object')return '';const r=item as Record<string,unknown>;return [r.titel,r.samenvatting_zoekresultaat].filter(v=>typeof v==='string').join(' ');};
+      const bevestigd=(plaats:string)=>plaatsLetterlijk(bron.antwoord,plaats)&&bron.items.some(item=>plaatsLetterlijk(teksten(item),plaats));
+      const hoofd=waarde.split(',')[0].trim();
+      if(isLand(hoofd)&&hoofd===waarde)niveau='land';
+      // A broad city candidate is independently checked as an exact locality.
+      // Do not turn a fine-grained named site/street into a city or reveal
+      // one in connection with a developing violent incident.
+      const fijnePlek=/\b(?:hotel|airport|luchthaven|station|museum|restaurant|straat|laan|plein|adres|gebouw|school|stadion)\b|(?:straat|laan|plein|weg)$/i.test(hoofd);
+      if(niveau==='locatie'&&!fijnePlek)niveau='stad';
       if(!bevestigd(waarde)){
-        const hoofd=waarde.split(',')[0].trim();
-        if(x.niveau==='locatie'||hoofd===waarde||!bevestigd(hoofd))return null;
+        if(niveau==='locatie'||hoofd===waarde||!bevestigd(hoofd))return null;
         waarde=hoofd;
       }
-      // No fine-grained location for a developing violent incident; broad city/country context only.
-      if(x.niveau==='locatie'&&/\b(aanval|aanslag|schietpartij|gijzeling|bombardement|explosie|ontploffing|bom|brandstichting|attack|shooting|hostage|strike|explosion)\b/i.test(bron.antwoord))return null;
+      if(isLand(waarde))niveau='land';
+      const relevant=bron.items.filter(item=>plaatsLetterlijk(teksten(item),waarde)).map(teksten).join(' ');
+      // Never show a precise violent-incident location. With unrelated
+      // headlines in one cached answer, ordinary broad city/country lookups
+      // should still reach the independently validated public geocoder.
+      if(niveau==='locatie'&&/\b(aanval|aanslag|schietpartij|gijzeling|bombardement|explosie|ontploffing|bom|brandstichting|attack|shooting|hostage|strike|explosion)\b/i.test(relevant+' '+bron.antwoord))return null;
     }else{
       if(actie==='plaats'){
         // A named VILD municipality/settlement is a fallback map centre,
@@ -57,7 +71,7 @@ export function valideerKaartOpdracht(v:unknown,context:KaartContext,bron?:Kaart
       }else if(actie!=='file'||!bron.items.some(item=>!!item&&typeof item==='object'&&'kaart_id' in item&&(item as {kaart_id:unknown}).kaart_id===waarde))return null;
     }
   }else if(actie==='file'&&(!bron||bron.modus!=='verkeer'||!bron.items.some(item=>!!item&&typeof item==='object'&&'kaart_id' in item&&(item as {kaart_id:unknown}).kaart_id===waarde)))return null;
-  return {actie,waarde,niveau:x.niveau as KaartOpdracht['niveau'],aan:x.aan,automatisch:context!=='direct',...(context==='verkeer'&&actie==='plaats'?{verkeersplaats:true}:{})};
+  return {actie,waarde,niveau,aan:x.aan,automatisch:context!=='direct',...(context==='verkeer'&&actie==='plaats'?{verkeersplaats:true}:{})};
 }
 // The local controller recognizes unambiguous Dutch phrases, even if a speech model omits structured fields.
 const landen=new Set<string>();

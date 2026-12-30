@@ -43,4 +43,17 @@ const kandidaten=kaartKandidatenVoorOnderzoek({...cmd('plaats','Teststraat','loc
 assert.equal(kandidaten.length,1);assert.equal(kandidaten[0].waarde,'Teststad');assert.equal(kandidaten[0].niveau,'stad');
 assert.equal(kaartKandidatenVoorOnderzoek({...cmd('plaats','Cuba','stad'),bevestigde_zoekplaats:true},{modus:'nieuws',antwoord:'Fictief nieuws over Cuba.',items:[{titel:'Cuba'}]})[0].niveau,'land');
 assert.equal(check(cmd('plaats','Teststad, Nederland'),'nieuws',nieuws).waarde,'Teststad');
+// Four synthetic cache headlines; each exact name is independent of an
+// unrelated violent-event headline, and provider scope errors are corrected.
+const vier={modus:'nieuws',items:[{titel:'Fictieve ontwikkeling in Leverkusen'},{titel:'Fictieve maatregel in Cuba'},{titel:'Fictief weerbericht over Cuba'},{titel:'Fictieve explosie bij Hotel Delta'}]};vier.antwoord=vier.items.map(i=>i.titel).join('. ');
+const hits=[];const handle=e=>{hits.push([e.detail.opdracht.waarde,e.detail.opdracht.niveau]);e.detail.antwoord({beschikbaar:true});};
+window.addEventListener(KAART_EVENT,handle);globalThis.fetch=()=>{throw Error('Geen tweede modelanalyse bij exact bevestigde plaats');};
+for(const [waarde,niveau] of [['Leverkusen','locatie'],['Cuba','locatie'],['Cuba (land)','stad'],['Leverkusen, Duitsland','stad']]){
+ const result=await bedienKaartMetHermes('test@example.invalid','Toon de bronbevestigde plek','nieuws',vier,new AbortController().signal,cmd('plaats',waarde,niveau));assert.equal(result.kaart_code,'getoond');
+}
+assert.deepEqual(hits,[['Leverkusen','stad'],['Cuba','land'],['Cuba','land'],['Leverkusen','stad']]);
+assert.equal(check(cmd('plaats','Hotel Delta','locatie'),'nieuws',vier),null);
+assert.equal(check(cmd('plaats','Amsterdam','stad'),'nieuws',vier),null);
+assert.equal(check(cmd('plaats','Cuba','land'),'nieuws',{modus:'nieuws',antwoord:'Cuba',items:[{titel:'Geen naam in de bron',url:'https://fixture.invalid/cuba'}]}),null);
+window.removeEventListener(KAART_EVENT,handle);globalThis.fetch=oldFetch;
 console.log('Kaartbediening en bronbevestigde nieuwskaart-fallback geslaagd');

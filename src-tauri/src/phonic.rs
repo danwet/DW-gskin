@@ -1130,7 +1130,7 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
             if !is_remote&&actief(){
                 if let (Some(owner),Some(tool))=(ACCOUNT.lock().ok().and_then(|a|a.clone()),v["id"].as_str().filter(|s|s.len()<=128)){
                     if let Ok(mut slot)=LIVE_MAP_PENDING.lock(){*slot=Some((owner.clone(),tool.to_owned(),std::time::Instant::now()));}
-                    crate::office::log_event(&owner,"sam","map_tool_requested","Kaartopdracht ontvangen","De lokale spraakroute gaf een kaartopdracht door.",false);
+                    if let Some(a)=LOCAL_START.lock().ok().and_then(|a|a.clone()).filter(|a|identity(&a.account).as_deref()==Some(owner.as_str())){crate::office::log_event(&a.account,"sam","map_tool_requested","Kaartopdracht ontvangen","De lokale spraakroute gaf een kaartopdracht door.",false);}
                 }
             }
         }
@@ -1141,8 +1141,8 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
                 let output=if !is_remote&&actief()&&ACCOUNT.lock().ok().and_then(|a|a.clone()).as_deref()==v["account"].as_str(){
                     LOCAL_START.lock().ok().and_then(|a|a.clone()).map(|a|crate::specialist_monitor::cached_news(&a.account)).unwrap_or_else(||json!({"beschikbaar":false,"reden":"Er is geen lokale nieuwsstand gekoppeld."}))
                 }else{json!({"beschikbaar":false,"reden":"Er is geen actieve lokale nieuwsstand."})};
-                if !is_remote{if let Some(owner)=v["account"].as_str().filter(|owner|ACCOUNT.lock().ok().and_then(|a|a.clone()).as_deref()==Some(*owner)){
-                    crate::office::log_event(owner,"nieuws",if output["beschikbaar"]==true{"news_cache_read"}else{"news_cache_unavailable"},"Klaargelegd nieuws opgevraagd",if output["beschikbaar"]==true{"De lokale nieuwsstand was beschikbaar."}else{"Geen actuele lokale nieuwsstand beschikbaar."},output["beschikbaar"]!=true);
+                if !is_remote{if let Some(a)=LOCAL_START.lock().ok().and_then(|a|a.clone()).filter(|a|identity(&a.account).as_deref()==v["account"].as_str()&&ACCOUNT.lock().ok().and_then(|a|a.clone())==identity(&a.account)){
+                    crate::office::log_event(&a.account,"nieuws",if output["beschikbaar"]==true{"news_cache_read"}else{"news_cache_unavailable"},"Klaargelegd nieuws opgevraagd",if output["beschikbaar"]==true{"De lokale nieuwsstand was beschikbaar."}else{"Geen actuele lokale nieuwsstand beschikbaar."},output["beschikbaar"]!=true);
                 }}
                 if output["beschikbaar"]==true{
                     if let Some(window)=crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")){

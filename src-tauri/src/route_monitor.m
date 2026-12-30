@@ -316,7 +316,7 @@ int focus_map_public_place(const char *query,const char *level,FocusMapPlace *ou
         }else{
             geocoder=[CLGeocoder new];[geocoder geocodeAddressString:q completionHandler:^(NSArray<CLPlacemark*> *rows,NSError *error){
                 if(done)return;if(error){status=publiekePlaatsFout(error);finish(invalid,nil,0);return;}if(rows.count!=1){finish(invalid,nil,0);return;}CLPlacemark *p=rows.firstObject;
-                NSString *candidate=[n isEqualToString:@"land"]?p.country:(p.locality?:p.name);NSString *primary=normaliseerPubliekePlaats([[q componentsSeparatedByString:@","] firstObject]);
+                NSString *candidate=[n isEqualToString:@"land"]?p.country:p.locality;NSString *primary=normaliseerPubliekePlaats([[q componentsSeparatedByString:@","] firstObject]);
                 if(!candidate.length||![normaliseerPubliekePlaats(candidate) isEqualToString:primary]){finish(invalid,nil,0);return;}
                 NSArray<NSString*> *region=@[normaliseerPubliekePlaats(p.locality?:@""),normaliseerPubliekePlaats(p.administrativeArea?:@""),normaliseerPubliekePlaats(p.country?:@"")];NSArray<NSString*> *parts=[q componentsSeparatedByString:@","];
                 for(NSUInteger i=1;i<parts.count;i++){NSString *part=normaliseerPubliekePlaats(parts[i]);if(part.length&&![region containsObject:part]){finish(invalid,nil,0);return;}}
