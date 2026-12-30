@@ -75,12 +75,19 @@ export function useReisBewaking(){
           if(!stand||!positie||oorsprongVeranderd(stand.oorsprong,positie)||wachtrij.has(a.sleutel))continue;
           const advies=reisAdvies(a,stand,Date.now());if(!advies)continue;
           wachtrij.add(a.sleutel);
-          const geldig=()=>leeft()&&!!positie&&Date.now()<=positieGeldigTot&&!oorsprongVeranderd(stand.oorsprong,positie)
-            &&afspraken(Date.now()).some(r=>r.sleutel===a.sleutel)&&standen.get(a.sleutel)===stand&&Date.now()-stand.laatst<12*MINUUT;
-          speelSamHerinneringen([{sleutel:"reis:"+a.sleutel,soort:"reis",naam:a.naam,datum:new Date(a.start).toLocaleDateString("sv-SE",{timeZone:"Europe/Amsterdam"}),fase:advies.fase,tekst:advies.tekst}],geldig,geslaagd=>{
+          let laatsteStand=stand,laatsteAdvies=advies;
+          const refresh=()=>{
+            const huidig=afspraken(Date.now()).find(r=>r.sleutel===a.sleutel),meting=standen.get(a.sleutel);
+            if(!leeft()||!positie||Date.now()>positieGeldigTot||!huidig||!meting||oorsprongVeranderd(meting.oorsprong,positie)||Date.now()-meting.laatst>=12*MINUUT)return [];
+            const nieuw=reisAdvies(huidig,meting,Date.now());if(!nieuw)return [];
+            laatsteStand=meting;laatsteAdvies=nieuw;
+            return [{sleutel:"reis:"+a.sleutel,soort:"reis" as const,naam:huidig.naam,datum:new Date(huidig.start).toLocaleDateString("sv-SE",{timeZone:"Europe/Amsterdam"}),fase:nieuw.fase,tekst:nieuw.tekst}];
+          };
+          const geldig=()=>refresh().length>0;
+          speelSamHerinneringen(refresh(),geldig,geslaagd=>{
             wachtrij.delete(a.sleutel);
-            if(geslaagd&&leeft()&&standen.get(a.sleutel)===stand)standen.set(a.sleutel,markeerReisAdvies(stand,advies));
-          });
+            if(geslaagd&&leeft()&&standen.get(a.sleutel)===laatsteStand)standen.set(a.sleutel,markeerReisAdvies(laatsteStand,laatsteAdvies));
+          },refresh);
         }
       }catch{/* No source means no travel claim; the next relevant tick retries. */}
       finally{bezig=false;}

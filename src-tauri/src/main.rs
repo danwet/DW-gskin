@@ -1,14 +1,21 @@
+mod screen_lock;
+mod office;
+mod agent_log;
 mod sam;
 mod hermes;
 mod phonic;
+mod hue_voice;
 mod hvc;
 mod public_info;
+mod specialist_monitor;
 mod weer;
+mod kaart_data;
 mod route_monitor;
 mod scherm_meekijken;
 mod gesprekscontext;
 mod phonic_webrtc;
 mod brain;
+mod werkafspraken;
 mod remote_sam;
 use axum::{
     body::{to_bytes, Body},
@@ -48,6 +55,15 @@ static SPELER_VERVANGEN: AtomicBool = AtomicBool::new(false);
 static SPELER_POSITIE_VOLGORDE: AtomicU64 = AtomicU64::new(0);
 static SPELER_ZICHTBAAR: AtomicBool = AtomicBool::new(true);
 static SPELER_GEDIMD: AtomicBool = AtomicBool::new(false);
+// Account identity is taken only from the actual authenticated server response,
+// never from a caller's requested local profile namespace.
+static VERIFIED_WORK_OWNER:StdMutex<Option<(String,String)>>=StdMutex::new(None);
+static OWNER_RETRY:StdMutex<Option<Instant>>=StdMutex::new(None);
+fn cookie_fingerprint(cookie:&str)->String{format!("{:x}",Sha256::digest(cookie.as_bytes()))}
+fn bind_work_owner(cookie:&str,email:Option<&str>){if let Ok(mut owner)=VERIFIED_WORK_OWNER.lock(){if let Some(email)=email.filter(|s|!s.trim().is_empty()&&!cookie.is_empty()){*owner=Some((cookie_fingerprint(cookie),email.trim().to_ascii_lowercase()));}else if owner.as_ref().is_some_and(|(h,_)|h==&cookie_fingerprint(cookie)){*owner=None;}}}
+fn work_owner_matches(cookie:&str,email:&str)->bool{!cookie.is_empty()&&VERIFIED_WORK_OWNER.lock().ok().is_some_and(|o|o.as_ref().is_some_and(|(h,a)|h==&cookie_fingerprint(cookie)&&a==&email.trim().to_ascii_lowercase()))}
+pub(crate) fn verified_work_owner(email:&str)->bool{VERIFIED_WORK_OWNER.lock().ok().is_some_and(|o|o.as_ref().is_some_and(|(_,a)|a==&email.trim().to_ascii_lowercase()))}
+fn clear_work_owner(){if let Ok(mut o)=VERIFIED_WORK_OWNER.lock(){*o=None;}werkafspraken::clear_server_proof();}
 static HOOFD_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 
 // Alleen het native YouTube-spelervenster: pre-roll of werkelijke Sam-playback.
@@ -262,6 +278,7 @@ impl Desktop {
             .timeout(Duration::from_secs(5)).send().await?.error_for_status()?;
         let headers = r.headers().clone();
         let body = r.json::<Value>().await?;
+        bind_work_owner(cookie,body["user"]["email"].as_str());
         Ok((body["user"]["email"].is_string(), headers))
     }
 
@@ -278,9 +295,14 @@ impl Desktop {
             if !waarde.is_empty() { delen.push((naam, waarde)); }
         }
         let volgende = delen.iter().map(|(n,v)| format!("{n}={v}")).collect::<Vec<_>>().join("; ");
-        if volgende != *sessie && self.bewaar(&volgende) { *sessie = volgende; }
+        if volgende != *sessie && self.bewaar(&volgende) { if let Ok(mut o)=VERIFIED_WORK_OWNER.lock(){if let Some((hash,_))=o.as_mut(){if *hash==cookie_fingerprint(&sessie){*hash=cookie_fingerprint(&volgende);}}} *sessie = volgende; }
     }
 
+    async fn work_owner(&self,email:&str)->bool{
+        let cookie=self.sessie().await.lock().await.clone();if cookie.is_empty(){return false}if work_owner_matches(&cookie,email){return true}
+        let retry=OWNER_RETRY.lock().ok().is_some_and(|mut t|{if t.is_some_and(|x|x.elapsed()<Duration::from_secs(60)){false}else{*t=Some(Instant::now());true}});if !retry{return false}
+        if let Ok((true,headers))=self.auth(&cookie).await{self.vernieuw(&cookie,&headers).await;let latest=self.sessie().await.lock().await.clone();work_owner_matches(&latest,email)}else{false}
+    }
     async fn status(&self) -> Response {
         let cookie = self.sessie().await.lock().await.clone();
         let (status, sessie) = match self.auth(&cookie).await {
@@ -947,6 +969,7 @@ impl Desktop {
         for naam in ["content-type","accept","range","x-gskin-actie"] {
             if let Some(waarde) = parts.headers.get(naam) { builder = builder.header(naam,waarde); }
         }
+        if pad=="/api/persoonlijke-instructies/automatisch" {if let Some(v)=parts.headers.get("x-focus-account"){builder=builder.header("x-focus-account",v);}}
         let Ok(r) = builder.send().await else { return fout(StatusCode::SERVICE_UNAVAILABLE,"De Gskin-server is tijdelijk onbereikbaar.") };
         self.vernieuw(&cookie,r.headers()).await;
         if pad == "/api/sonos" {
@@ -983,8 +1006,11 @@ impl Desktop {
             return resultaat.body(Body::from_stream(r.bytes_stream()))
                 .unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response());
         }
+        let server_success=r.status().is_success();
         match r.bytes().await {
             Ok(bytes) => {
+                if server_success&&pad=="/api/auth/session"{if let Ok(data)=serde_json::from_slice::<Value>(&bytes){let current=self.sessie().await.lock().await.clone();if current==cookie||data["user"]["email"].as_str().is_some_and(|a|work_owner_matches(&current,a)){bind_work_owner(&current,data["user"]["email"].as_str());}}}
+                if server_success&&pad=="/api/persoonlijke-instructies/automatisch"{if let (Some(account),Ok(data))=(parts.headers.get("x-focus-account").and_then(|v|v.to_str().ok()),serde_json::from_slice::<Value>(&bytes)){let current=self.sessie().await.lock().await.clone();if !current.is_empty()&&(current==cookie||work_owner_matches(&current,account)){bind_work_owner(&current,Some(account));werkafspraken::record_server_proof(account,&data);}}}
                 if pad == "/api/sonos" {
                     if let Ok(data) = serde_json::from_slice::<Value>(&bytes) {
                         if let Some(ids) = data.pointer("/keuze/speakers").and_then(Value::as_array) {
@@ -1190,6 +1216,13 @@ mod hue_tests {
     use super::*;
 
     #[test]
+    fn hue_voice_readback_checks_actual_state(){
+        let expected=json!({"on":true,"bri":77});
+        assert!(hue_voice_matches(&json!({"state":{"on":true,"bri":77,"reachable":true}}),&expected));
+        assert!(!hue_voice_matches(&json!({"state":{"on":true,"bri":78,"reachable":true}}),&expected));
+        assert!(!hue_voice_matches(&json!({"state":{"on":true,"bri":77,"reachable":false}}),&expected));
+    }
+    #[test]
     fn hue_scene_respecteert_lampmogelijkheden() {
         let lamp = json!({"state":{"hue":0,"sat":0,"ct":300},"capabilities":{"control":{"ct":{"min":270,"max":490}}}});
         assert_eq!(hue_status(30, Some(HueScene::Film), &lamp), json!({"on":true,"bri":77,"hue":0,"sat":254}));
@@ -1255,8 +1288,60 @@ async fn hue_lampen(invoer: HueLampen) -> Result<Value, &'static str> {
     Ok(json!({"lampen":lampen}))
 }
 
+fn hue_voice_matches(lamp:&Value, expected:&Value)->bool{
+    lamp.pointer("/state/reachable")==Some(&json!(true))&&expected.as_object().is_some_and(|o|o.iter().all(|(k,v)|lamp["state"].get(k)==Some(v)))
+}
+
+async fn hue_bedien_voice(hue:&ThuisHue,permit:&hue_voice::Permit,current:impl Fn()->bool+Sync+Send)->Value{
+    use hue_voice::Command::*;
+    let failure=|reason:&str|json!({"beschikbaar":false,"reden":reason});
+    if !permit.allowed()||!current()||!hue.ip.is_private()||hue.sleutel.is_empty()||hue.sleutel.len()>128||
+        !hue.sleutel.bytes().all(|c|c.is_ascii_alphanumeric()||matches!(c,b'-'|b'_'))||hue.ids[0]==hue.ids[1]||hue.ids.contains(&0){
+        return failure("Geen geldige actuele opdracht of koppeling.");
+    }
+    let Ok(client)=Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(3)).build() else{return failure("Hue is niet beschikbaar.")};
+    let url=format!("http://{}/api/{}/lights",hue.ip,hue.sleutel);
+    let read=|id|{let c=&client;let u=&url;async move{
+        c.get(format!("{u}/{id}")).send().await.ok()?.error_for_status().ok()?.json::<Value>().await.ok()
+    }};
+    let [a,b]=hue.ids;
+    let (one,two)=tokio::join!(read(a),read(b));
+    let ready=|lamp:&Value|lamp.pointer("/state/reachable")==Some(&json!(true))&&lamp.pointer("/state/on").and_then(Value::as_bool).is_some()&&lamp.pointer("/state/bri").and_then(Value::as_u64).is_some();
+    let (Some(one),Some(two))=(one.filter(ready),two.filter(ready))else{return failure("Beide gekoppelde lampen moeten bereikbaar zijn; er is niets gewijzigd.")};
+    let expect=|lamp:&Value|match permit.command {
+        Aan=>json!({"on":true}), Uit=>hue_status(0,None,lamp), Dim(n)=>hue_status(n,None,lamp),
+        Avond=>hue_status(40,Some(HueScene::Avond),lamp), Lezen=>hue_status(100,Some(HueScene::Lezen),lamp), Film=>hue_status(30,Some(HueScene::Film),lamp)
+    };
+    let (first,second)=(expect(&one),expect(&two));
+    if matches!(permit.command,Avond|Lezen|Film)&&[&first,&second].iter().any(|e|e.get("ct").is_none()&&e.get("hue").is_none()){
+        return failure("Beide gekoppelde lampen ondersteunen deze scène niet; er is niets gewijzigd.");
+    }
+    if !permit.allowed()||!current(){return failure("De opdracht is verlopen; er is niets gewijzigd.")}
+    let put=|id,state:Value|{let c=&client;let u=&url;let current=&current;async move{
+        if !permit.allowed()||!current(){return false}
+        let mut payload=state;payload["transitiontime"]=json!(0);
+        let Ok(reply)=c.put(format!("{u}/{id}/state")).json(&payload).send().await else{return false};
+        let Ok(reply)=reply.error_for_status()else{return false};
+        let Ok(reply)=reply.json::<Vec<Value>>().await else{return false};
+        reply.iter().any(|r|r.get("success").is_some())&&!reply.iter().any(|r|r.get("error").is_some())
+    }};
+    let (p,q)=tokio::join!(put(a,first.clone()),put(b,second.clone()));
+    let uncertain=||failure("Niet beide lampen konden worden bevestigd; mogelijk is de verlichting gedeeltelijk gewijzigd.");
+    if !p||!q||!permit.allowed()||!current(){return uncertain()}
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let (check_a,check_b)=tokio::join!(read(a),read(b));
+    if !permit.allowed()||!current()||!check_a.as_ref().is_some_and(|l|hue_voice_matches(l,&first))||!check_b.as_ref().is_some_and(|l|hue_voice_matches(l,&second)){return uncertain()}
+    match permit.command {
+        Aan=>json!({"beschikbaar":true,"actie":"aan"}),Uit=>json!({"beschikbaar":true,"actie":"uit"}),
+        Dim(n)=>json!({"beschikbaar":true,"actie":"dim","niveau":n}),
+        Avond=>json!({"beschikbaar":true,"actie":"scene","scene":"avond","niveau":40}),
+        Lezen=>json!({"beschikbaar":true,"actie":"scene","scene":"lezen","niveau":100}),
+        Film=>json!({"beschikbaar":true,"actie":"scene","scene":"film","niveau":30})
+    }
+}
 #[derive(Clone, Deserialize, PartialEq, Eq)]
 struct ThuisHue {
+    #[serde(skip)] eigenaar: Option<String>,
     ip: std::net::Ipv4Addr,
     sleutel: String,
     ids: [u32; 2],
@@ -1270,7 +1355,11 @@ struct ThuisStatus {
 }
 
 #[derive(Deserialize)]
-struct ThuisInstelling { hue: Option<ThuisHue> }
+struct ThuisInstelling { hue: Option<ThuisHue>, #[serde(default)] account: Option<String> }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HueStemVraag { account: String, id: String }
 
 #[derive(Deserialize)]
 struct ThuisDim { niveau: u8, scene: Option<HueScene> }
@@ -1519,9 +1608,12 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
     match (methode,pad.as_str()) {
         (Method::POST,"/native/thuis") => {
             let Ok(Json(invoer)) = Json::<ThuisInstelling>::from_request(request,&gskin).await else { return StatusCode::BAD_REQUEST.into_response() };
-            gskin.bewaar_thuis_hue(invoer.hue).await;
+            let cookie=gskin.sessie().await.lock().await.clone();
+            let eigenaar=invoer.account.filter(|a|work_owner_matches(&cookie,a)).map(|a|a.trim().to_ascii_lowercase());
+            gskin.bewaar_thuis_hue(invoer.hue.map(|mut h|{h.eigenaar=eigenaar;h})).await;
             Json(gskin.thuis_status().await).into_response()
         }
+        (Method::GET,"/native/screen-lock") => ([(header::CACHE_CONTROL,"no-store")],Json(json!({"locked":screen_lock::locked()}))).into_response(),
         (Method::GET,"/native/status") => gskin.status().await,
         (Method::POST,"/native/aanmelden") => gskin.meld_aan().await,
         (Method::POST,"/native/afmelden") => {
@@ -1529,7 +1621,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             route_monitor::clear();
             let mut sessie = gskin.sessie().await.lock().await;
             gskin.bewaar("");
-            sessie.clear();
+            sessie.clear();clear_work_owner();
             *gskin.poging.lock().await = None;
             StatusCode::NO_CONTENT.into_response()
         }
@@ -1556,11 +1648,50 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             (status, [(header::CACHE_CONTROL, "no-store")], Json(data)).into_response()
         }
         (Method::POST,"/native/briefing-spraak") => briefing_spraak(&gskin, request).await,
+        (Method::POST,"/native/office") => {let Ok(Json(a))=Json::<office::Request>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}office::request(a)}
+        (Method::POST,"/native/specialisten/poll") => {
+            let Ok(Json(a))=Json::<specialist_monitor::Poll>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            // Use existing verified local session proof only; background source
+            // checks must never refresh authentication or consume Supabase egress.
+            let cookie=gskin.sessie().await.lock().await.clone();
+            if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
+            specialist_monitor::poll(a).await
+        }
+        (Method::POST,"/native/ochtendbriefing/nieuws") => {
+            let Ok(Json(a))=Json::<werkafspraken::Account>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
+            // Read only the specialist's already confirmed, bounded local cache.
+            ([(header::CACHE_CONTROL,"no-store")],Json(specialist_monitor::cached_news(&a.account))).into_response()
+        }
+        (Method::POST,"/native/ochtendbriefing/werkroute") => {
+            let Ok(Json(a))=Json::<werkafspraken::Account>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
+            // Owner explicitly opted into a commute check with the morning briefing.
+            // Geometry enters only the same local WebView matcher as the map, never speech or persistence.
+            let epoch=screen_lock::epoch();if !screen_lock::permitted(true,epoch){return StatusCode::LOCKED.into_response()}
+            let route=tokio::time::timeout(std::time::Duration::from_secs(45),route_monitor::werkroute_kaart(&a.account)).await;
+            if !screen_lock::permitted(true,epoch)||!verified_work_owner(&a.account){return StatusCode::LOCKED.into_response()}
+            let output=match route{Ok(Ok(r))=>json!({"beschikbaar":true,"lijn":r.lijn,"minuten":r.minuten}),_=>json!({"beschikbaar":false})};
+            ([(header::CACHE_CONTROL,"no-store")],Json(output)).into_response()
+        }
         (Method::GET,"/native/hermes/status") => hermes::status(&gskin.client).await,
+        (Method::POST,"/native/hermes/kaart-intentie") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Json(a))=Json::<hermes::KaartIntentie>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};hermes::kaart_intentie(a).await
+        }
         (Method::POST,"/native/hermes/vraag") => {
             let Ok(body) = to_bytes(request.into_body(), 1024 * 1024).await else { return StatusCode::PAYLOAD_TOO_LARGE.into_response(); };
             let Ok(invoer) = serde_json::from_slice::<hermes::Invoer>(&body) else { return StatusCode::BAD_REQUEST.into_response(); };
             hermes::vraag(invoer).await
+        }
+        (Method::POST,"/native/werkafspraken/list") => {
+            let Ok(Json(a))=Json::<werkafspraken::Account>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};if !gskin.work_owner(&a.account).await{return StatusCode::FORBIDDEN.into_response()}werkafspraken::list(a)
+        }
+        (Method::POST,"/native/werkafspraken/confirmed") => {
+            let Ok(Json(a))=Json::<werkafspraken::Confirm>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};if !gskin.work_owner(&a.account).await{return StatusCode::FORBIDDEN.into_response()}werkafspraken::confirmed(a)
+        }
+        (Method::POST,"/native/werkafspraken/migrate") => {
+            let Ok(Json(a))=Json::<werkafspraken::Account>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};if !gskin.work_owner(&a.account).await{return StatusCode::FORBIDDEN.into_response()}werkafspraken::migrate(a).await
         }
         (Method::POST,"/native/brein/list") => {
             let Ok(Json(a))=Json::<brain::Account>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};brain::list(a)
@@ -1589,8 +1720,20 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
             let Ok(Json(a))=Json::<remote_sam::Pair>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};remote_sam::pair(a)
         }
+        (Method::GET,"/native/kaart-vluchtroute") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Query(a))=Query::<kaart_data::VluchtVraag>::try_from_uri(request.uri()) else{return StatusCode::BAD_REQUEST.into_response()};kaart_data::vlucht_route(&gskin.client,a).await
+        }
+        (Method::GET,"/native/kaart-laag") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Query(a))=Query::<kaart_data::Vraag>::try_from_uri(request.uri()) else{return StatusCode::BAD_REQUEST.into_response()};kaart_data::haal(&gskin.client,a).await
+        }
         (Method::GET,"/native/weer") => {
             let Ok(Query(a))=Query::<weer::WeerQuery>::try_from_uri(request.uri()) else{return StatusCode::BAD_REQUEST.into_response()};weer::haal(&gskin.client,a).await
+        }
+        (Method::POST,"/native/kaart-plaats") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Json(a))=Json::<route_monitor::KaartPlaatsVraag>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};route_monitor::map_public_place(a).await
         }
         (Method::GET,"/native/route-location") => {
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
@@ -1598,7 +1741,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         }
         (Method::POST,"/native/route-eta") => {
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
-            let Ok(Json(a))=Json::<route_monitor::EtaVraag>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};route_monitor::eta(a).await
+            let Ok(Json(a))=Json::<route_monitor::EtaVraag>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let cookie=gskin.sessie().await.lock().await.clone();let owner=VERIFIED_WORK_OWNER.lock().ok().and_then(|o|o.as_ref().filter(|(hash,_)|hash==&cookie_fingerprint(&cookie)).map(|(_,a)|a.clone()));let _job=owner.as_deref().and_then(|a|office::begin(a,"route"));route_monitor::eta(a).await
         }
         (Method::GET,"/native/phonic/status") => {
             let Ok(Query(a))=Query::<phonic::Account>::try_from_uri(request.uri()) else{return StatusCode::BAD_REQUEST.into_response()};
@@ -1670,13 +1813,32 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         (Method::POST,"/native/phonic/start") => {
             let Ok(Json(a))=Json::<phonic::Start>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::start(a)
         }
+        (Method::POST,"/native/phonic/hue") => {
+            let Ok(Json(a))=Json::<HueStemVraag>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            let cookie=gskin.sessie().await.lock().await.clone();
+            if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response();}
+            let Some(permit)=hue_voice::take(&a.account,&a.id) else{return Json(json!({"beschikbaar":false,"reden":"Er is geen geldige, actuele opdracht."})).into_response()};
+            let Some(hue)=gskin.lees_thuis_hue().filter(|h|h.eigenaar.as_deref()==Some(a.account.trim().to_ascii_lowercase().as_str())) else{return Json(json!({"beschikbaar":false,"reden":"De twee Hue-lampen zijn niet gekoppeld aan dit account. Open de Thuis-instellingen."})).into_response()};
+            let result=hue_bedien_voice(&hue,&permit,||gskin.lees_thuis_hue().as_ref()==Some(&hue)).await;
+            *gskin.thuis_cache.lock().await=None;
+            Json(result).into_response()
+        }
         (Method::POST,"/native/phonic/tool") => {
             let Ok(Json(a))=Json::<phonic::Tool>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::tool(a)
+        }
+        (Method::POST,"/native/phonic/research-map-outcome") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Json(a))=Json::<phonic::ResearchMapOutcome>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::research_map_outcome(a)
         }
         (Method::POST,"/native/phonic/stop") => {
             let Ok(Json(a))=Json::<phonic::Stop>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::stop(a)
         }
-        (Method::GET,"/native/sam/spreekt") => Json(json!({"spreekt":sam::actuele_spraak()||phonic::actief()})).into_response(),
+        (Method::POST,"/native/sam/mute") => {
+            if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Json(a))=Json::<screen_lock::SamMute>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            screen_lock::set_mute(a.muted);Json(json!({"muted":a.muted})).into_response()
+        }
+        (Method::GET,"/native/sam/spreekt") => Json(json!({"spreekt":sam::actuele_spraak()||phonic::video_gespreksdemping()})).into_response(),
         (Method::POST,"/native/sam/demping-gereed") => {
             let Ok(Json(invoer)) = Json::<sam::Stop>::from_request(request, &gskin).await else { return StatusCode::BAD_REQUEST.into_response(); };
             sam::demping_gereed(invoer)
@@ -1981,6 +2143,7 @@ fn main() {
         // De Tauri setup draait op de hoofdthread. Het NSWindow blijft in bezit van Tauri.
         unsafe { gskin_vensterknoppen(venster.ns_window()?); }
         HOOFD_APP.set(app.handle().clone()).ok();
+        screen_lock::start();
         unsafe { gskin_installeer_schermwissel(); }
         venster.with_webview(|webview| unsafe { gskin_installeer_beeld_in_beeld(webview.inner()); })?;
         Ok(())

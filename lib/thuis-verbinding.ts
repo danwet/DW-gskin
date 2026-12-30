@@ -16,7 +16,7 @@ export function thuisWebVerzoek(pad: string, opties: RequestInit = {}) {
   return fetch(lokaalAdres + "/native/thuis-web" + pad, verzoek);
 }
 
-export function useThuisVerbinding(desktop: boolean, actief: boolean, ip: string, sleutel: string, ids: number[], snelHue = false) {
+export function useThuisVerbinding(desktop: boolean, actief: boolean, ip: string, sleutel: string, ids: number[], snelHue = false, account = "") {
   const [status, zetStatus] = useState<ThuisVerbinding | null>(null);
   const a = ids[0], b = ids[1];
   useEffect(() => {
@@ -43,7 +43,7 @@ export function useThuisVerbinding(desktop: boolean, actief: boolean, ip: string
         const response = desktop
           ? await fetch("/native/thuis", {
             method: "POST", headers: {"Content-Type":"application/json"},
-            body: JSON.stringify({hue: ip.trim() && sleutel.trim() && a && b
+            body: JSON.stringify({account,hue: ip.trim() && sleutel.trim() && a && b
               ? {ip:ip.trim(),sleutel:sleutel.trim(),ids:[a,b]} : null}),
             signal:controller.signal, cache:"no-store",
           })
@@ -111,6 +111,6 @@ export function useThuisVerbinding(desktop: boolean, actief: boolean, ip: string
       document.removeEventListener("visibilitychange", bijZichtbaarheid);
       window.removeEventListener("focus", bijZichtbaarheid);
     };
-  },[desktop,actief,ip,sleutel,a,b,snelHue]);
+  },[desktop,actief,ip,sleutel,a,b,snelHue,account]);
   return status;
 }

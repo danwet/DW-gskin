@@ -4,6 +4,8 @@ import { useEffect, useState, useRef } from "react";
 import { Archive, Check, Link2, RefreshCw } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useApp } from "./AppProvider";
+import { ontdekMetHermes, leesOntdekking } from "@/lib/youtube-hermes";
+import { semantischeVolgorde } from "@/lib/youtube-hermes-discovery";
 import { Video } from "./YouTube";
 import { berichtId, nieuwsDatum, type Artikel } from "@/lib/media";
 import { netteTitel } from "@/lib/schrijfregel";
@@ -104,7 +106,7 @@ export function FeedKaart({ artikel: a, open, wissel, bewaard, opBewaren, autopl
 }
 
 export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zichtbaar?: boolean }) {
-  const { account } = useApp();
+  const { account, desktop } = useApp();
   const email = account?.email;
   const sleutel = broncacheSleutel("Media", email, modus);
   const [artikelen, zet] = useState<Artikel[]>(() => leesBroncache(sleutel)?.items ?? []);
@@ -214,6 +216,14 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
   }, [account?.email]);
 
   const focusOrde = useRef<{ modus: Kijkmodus; posities: Map<string, number> } | null>(null);
+  const [semantic,setSemantic]=useState(()=>leesOntdekking(email));
+  useEffect(()=>{setSemantic(leesOntdekking(email));},[email]);
+  useEffect(()=>{if(!desktop||!email||modus!=="focus"||!zichtbaar||!artikelen.length)return;
+    const c=new AbortController();let timer:number|undefined;
+    const start=()=>{if(c.signal.aborted||spelendId)return;void ontdekMetHermes(email,artikelen,kijkmomenten,stemmen,c.signal).then(result=>{if(!result||c.signal.aborted)return;setSemantic(result);const vlak=lijst.current?.parentElement;if(!spelendId&&vlak&&vlak.scrollTop<30&&!vlak.querySelector('[aria-expanded="true"]'))focusOrde.current=null;});};
+    timer=window.setTimeout(start,3500);const naGesprek=(e:Event)=>{if((e as CustomEvent).detail?.type==='ended'){clearTimeout(timer);timer=window.setTimeout(start,2500);}};window.addEventListener('gskin:phonic',naGesprek);
+    return()=>{c.abort();clearTimeout(timer);window.removeEventListener('gskin:phonic',naGesprek);};
+  },[desktop,email,modus,zichtbaar,artikelen,spelendId,kijkmomenten,stemmen]);
   const [versie, ververs] = useState(0);
   useEffect(() => {
     if (modus !== "focus") return;
@@ -272,7 +282,8 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
       const fallbackQuery = fallbackKanalen.length
         ? "&kanalen=" + encodeURIComponent(fallbackKanalen.join(","))
         : "";
-      const r = await fetch("/api/youtube?videos=1&modus=" + modus + fallbackQuery, { signal: c.signal, cache: "no-store" });
+      const ontdekQuery=modus==="focus"&&desktop?leesOntdekking(email)?.thema:"";
+      const r = await fetch("/api/youtube?videos=1&modus=" + modus + fallbackQuery+(ontdekQuery?"&focus_ontdekking="+encodeURIComponent(ontdekQuery):""), { signal: c.signal, cache: "no-store" });
       const data = await r.json();
       if (!r.ok) { if (!c.signal.aborted) meld(data.error || "YouTube niet bereikbaar."); return; }
       publiceer(data);
@@ -444,9 +455,12 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
       youtubeTags: artikel?.youtubeTags, youtubeBeschrijving: artikel?.youtubeBeschrijving,
     }];
   }));
-  const geordend = isFocus
+  const basisOrde = isFocus
     ? recenteFocus(kandidaten, kijkmomenten, gezieneVideoIds, Date.now(), stemmenVoorFocus)
     : kandidaten;
+  const beschermdeIds=new Set([...(spelendId?[spelendId]:[]),...kijkmomenten.map(k=>k.videoId),...kandidaten.filter(a=>a.youtube&&gezieneVideoIds.has(a.youtube)).map(a=>a.youtube!)]);
+  const verbodenIds=new Set(Object.entries(stemmen).filter(([,s])=>s.stem==='dislike').map(([id])=>id));
+  const geordend=isFocus&&desktop&&semantic?semantischeVolgorde(basisOrde,semantic.ids,beschermdeIds,verbodenIds):basisOrde;
   if (isFocus) {
     if (!focusOrde.current || focusOrde.current.modus !== modus) {
       focusOrde.current = { modus, posities: new Map() };

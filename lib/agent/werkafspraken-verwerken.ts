@@ -2,6 +2,7 @@ import "server-only";
 
 import { askModel } from "./classify";
 import { loadAgentConfig } from "./config";
+import { MAX_AFSPRAKEN } from "./persoonlijke-instructies";
 
 const SYSTEM = `Je bent de redacteur van de persoonlijke werkafspraken van de gebruiker in Gskin.
 De gebruiker heeft de werkafspraken aangepast. Verwerk zijn wijziging in de volledige, gecategoriseerde werkafspraken.
@@ -52,5 +53,6 @@ export async function verwerkWerkafspraken(vorige: string, nieuw: string): Promi
   if (!schoon.startsWith("# Werkafspraken") || !/^##\s+\S/m.test(schoon) || schoon.length < 200) {
     throw new Error("AI gaf geen bruikbare volledige werkafspraken terug.");
   }
+  if(schoon.length>MAX_AFSPRAKEN)throw new Error("De werkafspraken zijn te lang; niets afgekapt.");
   return schoon;
 }

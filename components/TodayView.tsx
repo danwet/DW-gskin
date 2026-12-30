@@ -2,7 +2,7 @@
 
 import { isGskin2 } from "@/lib/settings";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useTransform } from "framer-motion";
 
 import { AgendaPanel } from "./AgendaPanel";
@@ -531,6 +531,15 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
       lijn.style.top = gskin2 ? "" : `${boven}px`;
       lijn.style.width = `${Math.max(0, rechts - links)}px`;
       lijn.hidden = false;
+      // De kaart eindigt precies bij het hoekpunt van de bestaande bovenlijn.
+      const kaartbord = gskin2 ? dashboard?.querySelector<HTMLElement>(".gskin2-vooruitzicht") : null;
+      if (kaartbord) {
+        const bord = kaartbord.getBoundingClientRect();
+        const schaal = kaartbord.currentCSSZoom || 1;
+        const rand = `${(bord.right - lijn.getBoundingClientRect().right)/schaal}px`;
+        if (kaartbord.style.getPropertyValue("--kaart-rechts") !== rand)
+          kaartbord.style.setProperty("--kaart-rechts", rand);
+      }
     };
     const meet = () => {
       if (wrap.getBoundingClientRect().width === 0) {
@@ -592,6 +601,15 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         const lijn = dashboard?.querySelector<HTMLElement>(".gskin2-vooruitzicht .komend-as");
         const lijnTop = lijn ? lijn.getBoundingClientRect().top : window.innerHeight;
         const onderlijn = `${Math.max(0, Math.round(window.innerHeight - lijnTop))}px`;
+        // Laat de kaart exact bij de bestaande onderste tijdlijn eindigen.
+        const kaartbord = dashboard?.querySelector<HTMLElement>(".gskin2-vooruitzicht");
+        if (kaartbord) {
+          const bord = kaartbord.getBoundingClientRect();
+          const schaal = kaartbord.currentCSSZoom || 1;
+          const onder = `${Math.max(0, (bord.bottom - lijnTop)/schaal)}px`;
+          if (kaartbord.style.getPropertyValue("--kaart-onder") !== onder)
+            kaartbord.style.setProperty("--kaart-onder", onder);
+        }
         if (wrap.style.getPropertyValue("--gskin2-rail-onderlijn") !== onderlijn) {
           wrap.style.setProperty("--gskin2-rail-onderlijn", onderlijn);
         }
@@ -685,10 +703,8 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
   // Onder de desktopgrens heeft de focuslijst dezelfde flexketen als Atelier.
   const desktopDashboard = gskin2 && desktop;
 
-  // Linkerkolom uitklappen: de kolom schuift naar links weg en de middenkolom
-  // rekt uit over de vrijgekomen ruimte. De gemeten breedte van de linkerkolom
-  // staat als CSS-variabele op de kolommen, zodat de animatie geen tekst
-  // opnieuw hoeft te laten aflopen tijdens het schuiven.
+  // De linkerkolom schuift over de vaste kaart en post-its. Meet de breedte
+  // alleen voor de smalle inbox en document-overlay, niet voor de kaart.
   useEffect(() => {
     if (!desktopDashboard) return;
     const kolommen = kolommenRef.current;
@@ -756,6 +772,18 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
 
   useEffect(() => () => {
     if (overgangTimer.current) window.clearTimeout(overgangTimer.current);
+  }, []);
+
+  // Every explicit map activation uses the same sidebar state as the pin.
+  // Prevent a pending hover or animation from immediately reopening it;
+  // when the user deliberately hovers again normal access still works.
+  const maakVrijVoorKaart = useCallback(() => {
+    if (overgangTimer.current) window.clearTimeout(overgangTimer.current);
+    overgangTimer.current = null;
+    peekOnderdruk.current = true;
+    zetLinksOvergang(false);
+    zetContextPeek(false);
+    zetLinksIngeklapt(true);
   }, []);
 
   const linksDicht = linksIngeklapt && !contextPeek;
@@ -847,6 +875,8 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
                   items={inbox.items}
                   klok={klok}
                   onHeeftActies={zetHeeftPostits}
+                  onKaartOpen={maakVrijVoorKaart}
+                  mailOpen={mailOpen}
                 />
                 </div>
                 <KomendeActies klok={klok} mailOpen={mailOpen}/>

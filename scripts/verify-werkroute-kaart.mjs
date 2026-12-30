@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+const out=await build({entryPoints:['lib/gev/werkroute-kaart.ts'],bundle:true,format:'esm',platform:'node',write:false,logLevel:'silent'});
+const {valideerWerkroute,werkrouteKader,toonLokaleWerkroute,WERKROUTE_EVENT,werkrouteMeldtekst}=await import('data:text/javascript;base64,'+Buffer.from(out.outputFiles[0].text).toString('base64'));
+// Fictional polygon only; no real home/work location, no network.
+const lijn=[[4.1,52.1],[4.3,52.2],[4.6,52.0]];
+assert.deepEqual(valideerWerkroute(lijn),lijn);
+assert.notEqual(valideerWerkroute(lijn),lijn);
+assert.equal(valideerWerkroute([[4,52]]),null);
+assert.equal(valideerWerkroute([[4,52],[4,52]]),null);
+assert.equal(valideerWerkroute([[4,52],[4,91]]),null);
+assert.equal(valideerWerkroute([[4,52],['4.1',52]]),null);
+assert.equal(valideerWerkroute([[4,52],[NaN,52]]),null);
+assert.equal(valideerWerkroute(Array.from({length:16385},()=>[4,52])),null);
+const kader=werkrouteKader(lijn);assert(kader.west<4.1&&kader.east>4.6&&kader.south<52&&kader.north>52.2);
+assert.equal(werkrouteKader([[-179,0],[179,.1]]),null);
+globalThis.window=new EventTarget();
+globalThis.fetch=()=>{throw new Error('Private route moet volledig lokale kaartbediening blijven');};
+let received=0;const eigenaar='fixture@example.invalid';
+window.addEventListener(WERKROUTE_EVENT,e=>{
+  received++;assert.equal(e.detail.account,eigenaar);assert.deepEqual(e.detail.lijn,lijn);
+  assert.deepEqual(Object.keys(e.detail).sort(),['account','antwoord','lijn','signal']);
+  e.detail.antwoord(true);
+},{once:true});
+assert.equal(await toonLokaleWerkroute(eigenaar,lijn,new AbortController().signal),true);
+assert.equal(received,1);
+assert.equal(await toonLokaleWerkroute(eigenaar,[[4,91],[4,52]],new AbortController().signal),false);
+const c=new AbortController();let ack;
+window.addEventListener(WERKROUTE_EVENT,e=>{ack=e.detail.antwoord;},{once:true});
+const pending=toonLokaleWerkroute(eigenaar,lijn,c.signal);c.abort();assert.equal(await pending,false);ack(true);
+assert.equal(await toonLokaleWerkroute(eigenaar,lijn,c.signal),false);
+assert.equal(werkrouteMeldtekst(true,41),'Ik heb de route naar je werk op de kaart getoond. Volgens Apple Maps duurt de rit nu ongeveer 41 minuten.');
+assert.match(werkrouteMeldtekst(true,1),/1 minuut\./);
+assert.match(werkrouteMeldtekst(false,41),/kon de kaart niet tonen.*41 minuten/);
+for(const onbetrouwbaar of [undefined,null,0,361,12.5,'41',NaN,Infinity,{lijn}])assert.match(werkrouteMeldtekst(true,onbetrouwbaar),/reistijd niet betrouwbaar bepalen/);
+assert(!werkrouteMeldtekst(true,41).includes('52.1'));
+console.log('Werkroute: validatie, volledig kader, lokaal account-event, annulering en geen netwerk geslaagd');

@@ -1,0 +1,74 @@
+<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Focus — Vignetproef</title><style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}html{--edge:244 244 244;--ink:#252c33;--muted:#59616b;--line:#ffffffce;--accent:#63669a;--land:#becabd;--water:#72a7bd;--park:#9ab798;--block:#d6d9cd;--block2:#b8c2b5;--minor:#e5e8df;--road:#fffdf1;--artery:#f9e9b9;--place:#707c82;--shadow:transparent}
+html.dark{--edge:18 21 28;--ink:#f1f0f3;--muted:#b8bdc9;--line:#ffffff9a;--accent:#a9aed8;--land:#354742;--water:#23414d;--park:#315542;--block:#43534c;--block2:#2e413b;--minor:#556a68;--road:#758986;--artery:#b1a27d;--place:#a2aeb0;--shadow:#13171c70}
+body{position:relative;font:14px "Avenir Next","Helvetica Neue",sans-serif;color:var(--ink);background:rgb(var(--edge))}
+#map,#vignette{position:absolute;inset:0;pointer-events:none}
+#map svg{width:100%;height:100%;display:block}
+#vignette{
+ background:
+ linear-gradient(to right,
+ rgb(var(--edge)/.97) 0%,rgb(var(--edge)/.70) 3%,rgb(var(--edge)/.24) 10%,rgb(var(--edge)/0) 17%,
+ rgb(var(--edge)/0) 56%,rgb(var(--edge)/.18) 63%,rgb(var(--edge)/.65) 73%,rgb(var(--edge)/.86) 82%,rgb(var(--edge)/.98) 100%),
+ linear-gradient(to bottom,
+ rgb(var(--edge)/.98) 0%,rgb(var(--edge)/.73) 7%,rgb(var(--edge)/.28) 14%,rgb(var(--edge)/0) 25%,
+ rgb(var(--edge)/0) 70%,rgb(var(--edge)/.32) 81%,rgb(var(--edge)/.76) 92%,rgb(var(--edge)/.98) 100%);
+}
+.land{fill:var(--land)}.water{fill:var(--water)}.park{fill:var(--park)}.block{fill:var(--block)}.block2{fill:var(--block2)}
+.minor,.road,.artery{fill:none;stroke-linecap:round;stroke-linejoin:round}.minor{stroke:var(--minor);stroke-width:1.45;opacity:.72}.road{stroke:var(--road);stroke-width:3.3;opacity:.81}.artery{stroke:var(--artery);stroke-width:6;opacity:.87}
+.place{fill:var(--place);font:500 13px "Avenir Next";letter-spacing:.025em;opacity:.82}
+header,.tabs,.rail,.time-line,.map-tools,.caption,.foot{position:absolute;z-index:2}
+header{left:49px;right:49px;top:44px}
+.meta{font-size:11px;text-transform:uppercase;letter-spacing:.16em;font-weight:650;color:var(--muted);display:flex;align-items:center;gap:36px}
+header h1{font:normal 63px/1.05 Georgia,serif;letter-spacing:-.061em;margin:10px 0 0}
+header h1 em{color:var(--accent)}
+.agenda-heading{position:absolute;right:0;top:50px;width:311px;font:normal 28px/1.1 Georgia,serif;letter-spacing:-.03em;}
+.weave{position:absolute;right:345px;top:36px;width:420px;height:76px;opacity:.6}
+.tabs{top:181px;left:49px;right:49px;height:43px;display:flex;align-items:center;gap:30px;font:18px Georgia,serif;border-bottom:1px solid var(--line)}
+.tabs .selected{color:var(--accent);font-style:italic;align-self:stretch;border-bottom:2px solid var(--accent);display:grid;align-items:center}
+.tabs .spacer{flex:1}
+.tabs .rail-label{width:320px;font-size:23px;margin-left:12px}
+.map-tools{right:390px;top:238px;display:flex;align-items:center;gap:10px}
+.map-tools span{display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--line);border-radius:50%;font-size:18px;color:var(--ink);background:transparent;text-shadow:0 1px 5px var(--shadow)}
+.map-tools .location{width:auto;border:0;border-radius:0;font:600 12px "Avenir Next";max-width:175px}
+.rail{left:calc(100% - 360px);right:49px;top:253px;bottom:140px;text-shadow:0 1px 6px var(--shadow)}
+.rail h2{font:normal 25px/1.1 Georgia,serif;margin:0 0 14px}
+.rail h2:not(:first-child){margin-top:25px}
+.rail .day{font-size:11px;text-transform:uppercase;letter-spacing:.12em;font-weight:650;color:var(--muted);margin:0 0 13px}
+.events{border-left:1px solid var(--line);margin-left:6px;padding-left:17px}
+.event{position:relative;margin:0 0 13px}
+.event:before{content:"";position:absolute;left:-22px;top:5px;width:9px;height:9px;border-radius:50%;border:1px solid var(--line);background:rgb(var(--edge)/.92)}
+.event time,.task small{font-size:11px;color:var(--muted);font-weight:550}
+.event strong,.task span{display:block;font:normal 17px/1.28 Georgia,serif}
+.event .detail{font-size:12px;color:var(--muted)}
+.task{display:grid;grid-template-columns:16px 1fr;gap:9px;align-items:start;margin-bottom:12px}
+.check{border:1px solid var(--line);width:13px;height:13px;border-radius:50%;margin-top:3px}
+.plus{float:right;border:1px solid var(--line);width:26px;height:26px;display:grid;place-items:center;border-radius:50%;font:400 18px "Avenir Next"}
+.time-line{left:49px;right:49px;top:calc(100% - 145px);border-top:1px solid var(--line);height:74px;display:flex;justify-content:space-between;padding-right:326px}
+.tick{position:relative;padding-top:18px;min-width:40px;color:var(--muted);font-size:12px}
+.tick:before{content:"";position:absolute;top:-5px;left:10px;width:9px;height:9px;border:1px solid var(--line);border-radius:50%;background:rgb(var(--edge))}
+.tick.now:before{background:var(--accent);outline:1px solid var(--accent);outline-offset:3px}
+.tick strong{display:block;font:18px Georgia,serif;color:var(--ink)}
+.foot{left:49px;right:49px;bottom:14px;display:flex;justify-content:space-between;color:var(--muted);font-size:10px;letter-spacing:.02em}
+.caption{top:300px;left:15%;font:italic 18px Georgia,serif;color:var(--place);opacity:.7}
+</style><body><div id="map"><svg viewBox="0 0 1440 940" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg"><rect class="land" width="1440" height="940"/>
+<path class="water" d="M-70 710 C120 620 280 690 400 626 S580 535 725 562 Q865 588 1010 485 T1490 385 L1490 454 Q1230 485 1060 540 T725 620 Q550 614 425 692 T-70 775Z"/>
+<path class="water" d="M1040 -60 C1000 135 1115 197 1030 320 S1015 448 1050 510 L1110 490 Q1060 410 1080 330 T1110 -30Z"/>
+<g id="forest"></g><g id="blocks"></g><g id="roads"></g><g id="major"></g><g id="places"></g></svg></div><div id="vignette"></div>
+<header><div class="meta"><time>Woensdag 30 december</time><span>◉ &nbsp; 6° &nbsp; Halfbewolkt</span></div><h1>Focus <em>studio.</em></h1><div class="agenda-heading">Op de agenda.</div><svg class="weave" viewBox="0 0 460 76" aria-hidden="true"><g fill="none" stroke="var(--accent)" stroke-width=".7"><path d="M0 39 C102 39 85 10 168 39S233 65 298 39 375 39 460 39" opacity=".8"/><path d="M0 37 C95 37 91 19 167 37S232 53 302 37 376 37 460 37" opacity=".5"/><path d="M0 41 C95 41 90 23 169 41S232 59 302 41 376 41 460 41" opacity=".5"/></g></svg></header>
+<nav class="tabs"><span>⌘</span><span>Thuis</span><span>Nieuws</span><span>Verkeer</span><span class="selected">Vooruitblik</span><span class="spacer"></span><span class="rail-label"></span></nav>
+<div class="map-tools"><span class="location">⌖ &nbsp; Stadskaart</span><span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="2"/></svg></span><span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18"/></svg></span><span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m3 7 9-5 9 5-9 5-9-5ZM3 12l9 5 9-5M3 17l9 5 9-5"/></svg></span><span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m6 6 12 12M6 18 18 6"/></svg></span></div>
+<aside class="rail"><div class="day">Vandaag</div><div class="events"><div class="event"><time>10:00 – 10:30</time><strong>Overleg projectteam</strong><div class="detail">Voorbeeldafspraak</div></div><div class="event"><time>13:00 – 14:00</time><strong>Werkafspraak</strong><div class="detail">Voorbeeldlocatie</div></div></div><div class="day">Morgen</div><div class="events"><div class="event"><time>09:30 – 10:00</time><strong>Afspraak</strong><div class="detail">Voorbeeldafspraak</div></div></div><h2>Nog te doen. <span class="plus">+</span></h2><div class="task"><i class="check"></i><div><span>Document nalopen</span><small>Voorbeeldtaak</small></div></div><div class="task"><i class="check"></i><div><span>Boodschappen doen</span></div></div><div class="task"><i class="check"></i><div><span>Planning bijwerken</span></div></div><h2>Bestellingen.</h2><div class="task"><i class="check"></i><div><span>Voorbeeldbestelling</span><small>Onderweg</small></div></div></aside>
+<div class="time-line"><div class="tick now"><strong>30</strong>woensdag</div><div class="tick"><strong>31</strong>donderdag</div><div class="tick"><strong>1</strong>vrijdag</div><div class="tick"><strong>2</strong>zaterdag</div><div class="tick"><strong>3</strong>zondag</div><div class="tick"><strong>4</strong>maandag</div><div class="tick"><strong>5</strong>dinsdag</div></div>
+<footer class="foot"><span>Focus · visuele proef · fictieve kaart en afspraken</span><span>Synthetische kaart · lokaal gegenereerd</span></footer>
+<script>
+document.documentElement.classList.toggle('dark',new URLSearchParams(location.search).get('mode')!=='light');
+const NS='http://www.w3.org/2000/svg';let seed=93271;const r=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+function add(g,n,a){const e=document.createElementNS(NS,n);for(const [k,v] of Object.entries(a))e.setAttribute(k,v);document.getElementById(g).appendChild(e);return e}
+for(let i=0;i<32;i++){const x=r()*1440,y=r()*940,w=40+r()*130,h=35+r()*90;add('forest','path',{class:'park',d:`M${x} ${y}l${w*.74} ${-h*.21} ${w*.26} ${h*.43} ${-w*.31} ${h*.73} ${-w*.74} ${-h*.24}Z`})}
+const isWater=(x,y)=>Math.abs(y-(710-x*.21+Math.sin(x*.006)*30))<32||Math.abs(x-(1060+Math.sin(y*.007)*36))<26;
+for(let i=0;i<1250;i++){const x=r()*1440,y=r()*940;if(isWater(x,y))continue;const w=6+r()*24,h=4+r()*17;add('blocks','rect',{class:r()>.4?'block':'block2',x,y,width:w,height:h,rx:.5,transform:`rotate(${(r()-.5)*85},${x+w/2},${y+h/2})`,opacity:.38+r()*.45})}
+for(let i=0;i<59;i++){let x=i*27-110,j=(r()-.5)*120;add('roads','path',{class:i%5?'minor':'road',d:`M${x} -40 Q${x+130+j} 310 ${x+10+j} 480 T${x+180+j} 980`})}
+for(let i=0;i<35;i++){let y=i*34-110,j=(r()-.5)*90;add('roads','path',{class:i%5?'minor':'road',d:`M-50 ${y} Q375 ${y+95+j} 740 ${y-30+j} T1490 ${y+145+j}`})}
+for(const d of ['M-100 220 Q280 430 600 263 T1500 200','M125 990 Q330 610 432 405 T680 -50','M-40 490 Q330 390 708 565 T1510 602','M775 1000 Q615 720 780 418T1260 -70','M25 855 Q415 733 615 790T1460 704'])add('major','path',{class:'artery',d});
+for(const [x,y,t]of [[340,340,'Binnenstad'],[657,408,'Oosterpark'],[820,710,'Rivierbuurt'],[520,245,'Noordwijk'],[1165,280,'Havenkwartier'],[310,770,'Westerhout'],[960,425,'Meridiaan'],[720,504,'CENTRUM']])add('places','text',{class:'place',x,y,'text-anchor':'middle'}).textContent=t;
+</script></body></html>

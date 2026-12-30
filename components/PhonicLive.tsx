@@ -2,18 +2,26 @@
 import {useEffect,useRef,useState} from "react";
 import {useApp} from "./AppProvider";
 import {useInbox} from "./AgentInbox";
-import {maakHermesSnapshot,leesHermesMomentopname} from "@/lib/sam-hermes";
+import {maakHermesSnapshot,leesHermesMomentopname,hermesActief} from "@/lib/sam-hermes";
+import {startSpecialisten} from "@/lib/specialist-monitor";
 import {leesSamKarakter,SAM_KARAKTER_GEWIJZIGD} from "@/lib/sam-karakter";
 import {leesPhonicConfig,phonicPost,phonicRemotePost,phonicBron,zetPhonicState,leesPhonicState,zetPhonicMeter,PHONIC_CONFIG_EVENT,PHONIC_START_EVENT,PHONIC_STOP_EVENT,type PhonicState} from "@/lib/phonic-live";
 import {phonicAfval,leesHvcLokaal} from "@/lib/phonic-afval";
 import {weerVoorSam} from "@/lib/weather";
+import {bedienKaartMetHermes,kaartKandidatenVoorOnderzoek,type KaartBron,type KaartContext} from "@/lib/gev/kaart-bediening";
+import {zetMeldingAccount,speelSamOnderzoeksresultaat,annuleerSamSchermresultaten} from "@/lib/sam-melding";
+import {toonLokaleWerkroute,valideerWerkroute,werkrouteMeldtekst} from "@/lib/gev/werkroute-kaart";
 import {isSamLokaleSpraakBezig,zetSamAccount} from "@/lib/sam-stem";
 
 export function usePhonicLive(){
   const {desktop,account,ready,brief,calendarError,weather}=useApp();
   const inbox=useInbox();
   const eigenaar=account?.email??"";
-  useEffect(()=>{zetSamAccount(desktop?eigenaar:"");return()=>zetSamAccount("");},[desktop,eigenaar]);
+  useEffect(()=>{zetSamAccount(desktop?eigenaar:"");zetMeldingAccount(desktop?eigenaar:"");return()=>{zetSamAccount("");zetMeldingAccount("");};},[desktop,eigenaar]);
+  useEffect(()=>{
+    if(!desktop||!eigenaar)return;
+    return startSpecialisten(eigenaar,{enabled:hermesActief,announce:()=>{const cfg=leesPhonicConfig(eigenaar);return cfg.enabled&&cfg.delen;},meld:melding=>speelSamOnderzoeksresultaat(eigenaar,melding)});
+  },[desktop,eigenaar]);
   const actueel=useRef({desktop,eigenaar,ready,brief,calendarError,inbox,weather});
   actueel.current={desktop,eigenaar,ready,brief,calendarError,inbox,weather};
   const [revision,setRevision]=useState(0);
@@ -48,7 +56,7 @@ export function usePhonicLive(){
   useEffect(()=>{
     if(!desktop||!eigenaar)return;
     let starting=false;let meterTimer:number|undefined;let meterRun=0;
-    const seen=new Set<string>();
+    const seen=new Set<string>();let vergetenSchermId=0;let kaartBron:KaartBron|undefined;let kaartBezig:AbortController|undefined;const hueLifecycle=new AbortController();
     const stopMeter=()=>{meterRun++;clearTimeout(meterTimer);meterTimer=undefined;zetPhonicMeter(-160,-160);};
     const pollMeter=()=>{
       if(meterTimer!==undefined)return;
@@ -81,7 +89,68 @@ export function usePhonicLive(){
         if(e.state==="speaking"&&e.remote!==true)pollMeter();else stopMeter();
       }else if(e.type==="screen_wait"){zetPhonicState({...leesPhonicState(),screenWaiting:e.waiting===true});}
       else if(e.type==="wake"){void start();}
-      else if(e.type==="ended"){stopMeter();seen.clear();}
+      else if(e.type==="ended"){stopMeter();seen.clear();kaartBron=undefined;kaartBezig?.abort();}
+      else if(e.type==="research_result"){
+        if(e.account!==eigenaar||typeof e.id!=="string"||typeof e.antwoord!=="string"||!e.antwoord.trim()||e.modus==="scherm"&&Number(e.id)<=vergetenSchermId)return;
+        const bron:KaartBron|undefined=["nieuws","verkeer"].includes(e.modus)&&Array.isArray(e.items)&&e.items.length?{modus:e.modus,antwoord:e.antwoord,items:e.items.slice(0,8)}:undefined;
+        // Try the source-validated model choice and, if necessary, the
+        // confirmed explicitly searched city. Never claim map success without
+        // the viewer's actual result; retain the outcome in local context.
+        const acties=bron&&(e.kaart?.moment==="voor"||e.kaart?.moment==="na")?kaartKandidatenVoorOnderzoek(e.kaart,bron):[];
+        const kaartUitkomst=(uitkomst:"getoond"|"mislukt"|"geen")=>phonicPost("research-map-outcome",{account:eigenaar,id:e.id,uitkomst},AbortSignal.timeout(1500)).catch(()=>{});
+        const voer=acties.length&&bron?async(signal:AbortSignal)=>{
+          const limiet=AbortSignal.any([signal,AbortSignal.timeout(20000)]);
+          for(const actie of acties){
+            if(limiet.aborted)break;
+            const output=await bedienKaartMetHermes(eigenaar,bron.modus==="nieuws"?"Toon de gekozen openbare plaats.":"Toon de gekozen bevestigde file.",bron.modus,bron,AbortSignal.any([limiet,AbortSignal.timeout(9500)]),actie);
+            if(output.beschikbaar&&!signal.aborted){await kaartUitkomst("getoond");return true;}
+          }
+          if(!signal.aborted)await kaartUitkomst("mislukt");
+          return false;
+        }:undefined;
+        const moment=e.kaart?.moment;
+        if(["nieuws","verkeer"].includes(e.modus)&&!voer)void kaartUitkomst("geen");
+        speelSamOnderzoeksresultaat(eigenaar,{id:e.id,bron:e.modus,tekst:e.antwoord.slice(0,1200),
+          voorbereid:moment==="voor"&&voer?async signal=>{const getoond=await voer(signal);if(!getoond&&!signal.aborted)return ("Ik kon de locatie niet op de kaart tonen. "+e.antwoord).slice(0,1200);}:undefined,
+          na:moment==="na"&&voer?async signal=>{await voer(signal);}:undefined});
+      }
+      else if(e.type==="research_screen_forget"){if(e.account===eigenaar){vergetenSchermId=Math.max(vergetenSchermId,Number(e.max_id)||0);annuleerSamSchermresultaten(eigenaar);}}
+      else if(e.type==="kaart_bron"){if(leesPhonicState().active&&["nieuws","verkeer"].includes(e.modus)&&typeof e.antwoord==="string"&&Array.isArray(e.items))kaartBron={modus:e.modus,antwoord:e.antwoord,items:e.items.slice(0,8)};}
+      else if(e.type==="work_route_result"){
+        const cfg=leesPhonicConfig(eigenaar);
+        if(!cfg.enabled||!cfg.delen||!cfg.memory||e.account!==eigenaar||typeof e.id!=="string")return;
+        const id=e.id;
+        // Only a generic result enters the speech queue. Geometry is held
+        // locally for this one short-lived, abortable map preparation.
+        if(e.beschikbaar!==true){
+          speelSamOnderzoeksresultaat(eigenaar,{id,bron:"werkroute",tekst:typeof e.reden==="string"&&e.reden.length<=200?e.reden:"Ik kon je werkroute niet berekenen."});return;
+        }
+        const lijn=valideerWerkroute(e.lijn);
+        const minuten=typeof e.minuten==="number"&&Number.isInteger(e.minuten)&&e.minuten>=1&&e.minuten<=360?e.minuten:null;
+        const geldigTot=Date.now()+5*60*1000;
+        speelSamOnderzoeksresultaat(eigenaar,{id,bron:"werkroute",tekst:werkrouteMeldtekst(false,minuten),maxLeeftijdMs:5*60*1000,verlopenTekst:"De werkroute is niet meer actueel. Vraag me de route opnieuw te tonen.",voorbereid:async signal=>{
+          const actueelCfg=leesPhonicConfig(eigenaar);
+          if(signal.aborted||actueel.current.eigenaar!==eigenaar||!actueelCfg.enabled||!actueelCfg.delen||!actueelCfg.memory||Date.now()>geldigTot||!lijn)return "De werkroute is niet meer beschikbaar. Vraag me de route opnieuw te tonen.";
+          const getoond=await toonLokaleWerkroute(eigenaar,lijn,AbortSignal.any([signal,AbortSignal.timeout(12000)]));
+          return werkrouteMeldtekst(getoond,minuten);
+        }});
+      }
+      else if(e.type==="hue_tool"){
+        const cfg=leesPhonicConfig(eigenaar),state=leesPhonicState();
+        if(!cfg.enabled||!cfg.delen||!state.active||state.remote||actueel.current.eigenaar!==eigenaar||e.account!==eigenaar||typeof e.id!=="string")return;
+        void (async()=>{
+          let output:unknown;
+          try{output=await phonicPost("hue",{account:eigenaar,id:e.id},AbortSignal.any([hueLifecycle.signal,AbortSignal.timeout(16000)]));}
+          catch{output={beschikbaar:false,reden:"Niet beide lampen konden worden bevestigd; mogelijk is de verlichting gedeeltelijk gewijzigd."};}
+          finally{window.dispatchEvent(new Event("gskin2:thuis-verbinding"));}
+          if(!hueLifecycle.signal.aborted&&leesPhonicState().active&&!leesPhonicState().remote&&actueel.current.eigenaar===eigenaar)void phonicPost("tool",{account:eigenaar,id:e.id,output}).catch(()=>{});
+        })();
+      }
+      else if(e.type==="kaart_tool"){
+        if(!leesPhonicState().active||actueel.current.eigenaar!==eigenaar||typeof e.id!=="string"||typeof e.vraag!=="string"||!["direct","nieuws","verkeer"].includes(e.context))return;
+        kaartBezig?.abort();const c=new AbortController();kaartBezig=c;const signal=AbortSignal.any([c.signal,AbortSignal.timeout(18000)]);
+        void bedienKaartMetHermes(eigenaar,e.vraag,e.context as KaartContext,kaartBron,signal,e.voorstel).then(output=>{if(!c.signal.aborted&&leesPhonicState().active&&actueel.current.eigenaar===eigenaar)void phonicPost("tool",{account:eigenaar,id:e.id,output}).catch(()=>{});});
+      }
       else if(e.type==="tool"){
         const cfg=leesPhonicConfig(eigenaar),a=actueel.current;
         if(!leesPhonicState().active||a.eigenaar!==eigenaar||typeof e.id!=="string")return;
@@ -105,6 +174,6 @@ export function usePhonicLive(){
     };
     const pagehide=()=>{void phonicPost("stop",{account:eigenaar,rearm:false}).catch(()=>{});};
     window.addEventListener("gskin:phonic",native);window.addEventListener(PHONIC_START_EVENT,start);window.addEventListener(PHONIC_STOP_EVENT,stop);window.addEventListener("pagehide",pagehide);
-    return()=>{stopMeter();window.removeEventListener("gskin:phonic",native);window.removeEventListener(PHONIC_START_EVENT,start);window.removeEventListener(PHONIC_STOP_EVENT,stop);window.removeEventListener("pagehide",pagehide);};
+    return()=>{hueLifecycle.abort();stopMeter();kaartBezig?.abort();kaartBron=undefined;window.removeEventListener("gskin:phonic",native);window.removeEventListener(PHONIC_START_EVENT,start);window.removeEventListener(PHONIC_STOP_EVENT,stop);window.removeEventListener("pagehide",pagehide);};
   },[desktop,eigenaar]);
 }

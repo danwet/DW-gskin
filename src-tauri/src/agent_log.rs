@@ -1,0 +1,261 @@
+//! Account-scoped local audit metadata. No mail content, prompts, addresses,
+//! credentials or conversations belong in this log. Writers supply fixed
+//! action/status labels and (optional) non-sensitive numeric metadata only.
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write},
+    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    path::{Path, PathBuf},
+    sync::{atomic::{AtomicU64, Ordering}, Mutex},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+const DAY: u64 = 86_400;
+const RETENTION: u64 = 60 * DAY;
+const PAGE: usize = 100;
+const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
+const ROLES: &[&str] = &["sam", "mail", "betalingen", "route", "nieuws"];
+static LOCK: Mutex<()> = Mutex::new(());
+static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Entry {
+    id: String,
+    role: String,
+    kind: String,
+    label: String,
+    detail: String,
+    attention: bool,
+    tijd: u64,
+}
+
+fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs() }
+fn valid_role(role: &str) -> bool { ROLES.contains(&role) }
+fn valid_filter(role: &str) -> bool { valid_role(role) || matches!(role, "alle" | "aandacht") }
+fn valid_kind(kind: &str) -> bool { !kind.is_empty() && kind.len() <= 48 && kind.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_' || c == b'-') }
+fn account_key(account: &str) -> Option<String> {
+    let normalized = account.trim().to_ascii_lowercase();
+    if normalized.len() > 254 || !normalized.contains('@') || normalized.chars().any(|c| c.is_control() || c.is_whitespace()) { return None; }
+    Some(format!("{:x}", Sha256::digest(normalized.as_bytes())))
+}
+fn safe_metadata(s: &str, max: usize) -> Option<String> {
+    let lower = s.to_ascii_lowercase();
+    if s.contains('@') || s.contains("://") || s.chars().any(char::is_control) || ["bearer ", "api_key", "apikey", "password", "wachtwoord", "authorization", "eyjhb", "sk-", "ph_"].iter().any(|key| lower.contains(key)) { return None; }
+    Some(s.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max).collect())
+}
+fn make_entry(role: &str, kind: &str, label: &str, detail: &str, attention: bool, timestamp: u64) -> Option<Entry> {
+    if !valid_role(role) || !valid_kind(kind) || timestamp == 0 { return None; }
+    let label = safe_metadata(label, 100)?;
+    if label.is_empty() { return None; }
+    let detail = safe_metadata(detail, 240)?;
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos();
+    let seq = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    Some(Entry { id: format!("{nanos}-{seq}"), role: role.into(), kind: kind.into(), label, detail, attention, tijd: timestamp })
+}
+fn private_dir(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(m) if !m.file_type().is_dir() => return Err(io::Error::other("Ongeldige logboekmap")),
+        Ok(_) => {},
+        Err(e) if e.kind() == io::ErrorKind::NotFound => match fs::create_dir(path) {
+            Ok(_) => {},
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {},
+            Err(e) => return Err(e),
+        },
+        Err(e) => return Err(e),
+    }
+    if !fs::symlink_metadata(path)?.file_type().is_dir() { return Err(io::Error::other("Ongeldige logboekmap")); }
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+}
+fn account_dir(account: &str) -> io::Result<PathBuf> {
+    let key = account_key(account).ok_or(io::Error::other("Ongeldig account"))?;
+    let base = PathBuf::from(std::env::var_os("HOME").ok_or(io::Error::other("Geen thuismap"))?).join(".gskin-agent-log");
+    private_dir(&base)?;
+    let dir = base.join(key);
+    private_dir(&dir)?;
+    Ok(dir)
+}
+fn day_path(dir: &Path, day: u64) -> PathBuf { dir.join(format!("{day}.jsonl")) }
+fn day_from_path(path: &Path) -> Option<u64> {
+    if path.extension()?.to_str()? != "jsonl" { return None; }
+    let stem = path.file_stem()?.to_str()?;
+    if stem.is_empty() || stem.len() > 8 || !stem.bytes().all(|c| c.is_ascii_digit()) { return None; }
+    stem.parse().ok()
+}
+fn days_in(dir: &Path) -> io::Result<Vec<(u64, PathBuf)>> {
+    let mut days = Vec::new();
+    for item in fs::read_dir(dir)? {
+        let item = item?;
+        let path = item.path();
+        if !item.file_type()?.is_file() { continue; }
+        if let Some(day) = day_from_path(&path) { days.push((day, path)); }
+    }
+    days.sort_unstable_by(|a,b| b.0.cmp(&a.0));
+    Ok(days)
+}
+// Rotating UTC days keep storage bounded. The oldest partial day is filtered
+// by the exact rolling cutoff below and removed when its day expires.
+fn prune(dir: &Path, timestamp: u64) -> io::Result<()> {
+    let oldest = timestamp.saturating_sub(RETENTION) / DAY;
+    for (day, path) in days_in(dir)? { if day < oldest { fs::remove_file(path)?; } }
+    Ok(())
+}
+fn append_at(dir: &Path, entry: &Entry) -> io::Result<()> {
+    prune(dir, entry.tijd)?;
+    let path = day_path(dir, entry.tijd / DAY);
+    match fs::symlink_metadata(&path) {
+        Ok(m) if !m.file_type().is_file() || m.len() >= MAX_FILE_BYTES => return Err(io::Error::other("Ongeldig of vol logboekbestand")),
+        Ok(_) => {},
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {},
+        Err(e) => return Err(e),
+    }
+    let mut line = serde_json::to_vec(entry).map_err(io::Error::other)?;
+    line.push(b'\n');
+    // If the previous process stopped mid-write, isolate its incomplete
+    // row so it cannot consume the next valid event.
+    if let Ok(mut previous) = File::open(&path) {
+        if previous.metadata()?.len() > 0 {
+            previous.seek(SeekFrom::End(-1))?;
+            let mut last = [0u8;1];
+            previous.read_exact(&mut last)?;
+            if last[0] != b'\n' { line.insert(0,b'\n'); }
+        }
+    }
+    let mut file = OpenOptions::new().create(true).append(true).mode(0o600).open(path)?;
+    file.set_permissions(fs::Permissions::from_mode(0o600))?;
+    // One bounded append under the process mutex, with a durable sync. All
+    // previous rows stay intact if the process stops in the middle of a write.
+    file.write_all(&line)?;
+    file.sync_data()
+}
+
+/// The verified native caller supplies identity and fixed metadata; keep the
+/// journal off the main task's critical path if local disk is unavailable.
+pub(crate) fn append(account: &str, role: &str, kind: &str, label: &str, detail: &str, attention: bool) {
+    let Some(entry) = make_entry(role, kind, label, detail, attention, now()) else { return; };
+    let Ok(_lock) = LOCK.lock() else { return; };
+    let result = account_dir(account).and_then(|dir| append_at(&dir, &entry));
+    if result.is_err() { eprintln!("Focus-logboek: lokaal logevent niet opgeslagen"); }
+}
+
+fn leap(y: i64) -> bool { y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) }
+fn month_length(y: i64, m: i64) -> i64 {
+    match m { 1|3|5|7|8|10|12 => 31, 4|6|9|11 => 30, 2 if leap(y) => 29, 2 => 28, _ => 0 }
+}
+// Gregorian dates to Unix days, with no external time-zone dependency.
+fn civil_day(mut y: i64, m: i64, d: i64) -> i64 {
+    if m <= 2 { y -= 1; }
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = if m > 2 { m - 3 } else { m + 9 };
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+}
+fn last_sunday(y: i64, m: i64) -> i64 { let last = month_length(y,m); last - (civil_day(y,m,last)+4).rem_euclid(7) }
+fn amsterdam_day(s: &str) -> Option<(u64,u64)> {
+    if s.len() != 10 || s.as_bytes()[4] != b'-' || s.as_bytes()[7] != b'-' { return None; }
+    if !s.bytes().enumerate().all(|(i,c)| matches!(i,4|7) || c.is_ascii_digit()) { return None; }
+    let y: i64 = s[0..4].parse().ok()?; let m: i64 = s[5..7].parse().ok()?; let d: i64 = s[8..].parse().ok()?;
+    if !(1971..=9999).contains(&y) || !(1..=12).contains(&m) || d<1 || d>month_length(y,m) { return None; }
+    let march = last_sunday(y,3); let oct = last_sunday(y,10);
+    // Transition occurs after midnight on the day itself. Amsterdam uses
+    // the EU summer-time rule; retention concerns current dates only.
+    let summer = (4..=9).contains(&m) || (m==3 && d>march) || (m==10 && d<=oct);
+    let start = civil_day(y,m,d)*DAY as i64 - if summer {7200} else {3600};
+    let length = DAY as i64 + if m==3 && d==march {-3600} else if m==10 && d==oct {3600} else {0};
+    Some((u64::try_from(start).ok()?, u64::try_from(start+length).ok()?))
+}
+fn read_day(path: &Path) -> io::Result<Vec<Entry>> {
+    let meta = fs::symlink_metadata(path)?;
+    if !meta.file_type().is_file() || meta.len() > MAX_FILE_BYTES { return Err(io::Error::other("Ongeldig logboekbestand")); }
+    let file = File::open(path)?;
+    let mut result = Vec::new();
+    let mut reader = BufReader::new(file);
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        if reader.read_until(b'\n',&mut line)? == 0 { break; }
+        if line.len() > 4096 { continue; }
+        if let Ok(entry) = serde_json::from_slice::<Entry>(&line) {
+            if valid_role(&entry.role) && valid_kind(&entry.kind) && safe_metadata(&entry.label,100).is_some() && safe_metadata(&entry.detail,240).is_some() { result.push(entry); }
+        }
+        // A truncated final line after a crash is not a fabricated event.
+    }
+    Ok(result)
+}
+fn list_at(dir: &Path, role: &str, day: Option<&str>, offset: usize, timestamp: u64) -> io::Result<Value> {
+    if !valid_filter(role) || offset > 1_000_000 { return Err(io::Error::other("Ongeldig logboekfilter")); }
+    let (begin,end) = match day { Some(s) if !s.is_empty() => amsterdam_day(s).ok_or(io::Error::other("Ongeldige datum"))?, _ => (0,u64::MAX) };
+    prune(dir,timestamp)?;
+    let cutoff = timestamp.saturating_sub(RETENTION);
+    let mut entries = Vec::new();
+    let mut skip = offset;
+    for (file_day,path) in days_in(dir)? {
+        let start = file_day * DAY;
+        if start >= end || start.saturating_add(DAY) <= begin.max(cutoff) || start > timestamp { continue; }
+        for entry in read_day(&path)?.into_iter().rev() {
+            if entry.tijd < cutoff || entry.tijd > timestamp || entry.tijd < begin || entry.tijd >= end || entry.tijd / DAY != file_day { continue; }
+            if role != "alle" && if role == "aandacht" { !entry.attention } else { entry.role != role } { continue; }
+            if skip > 0 { skip -= 1; continue; }
+            if entries.len() == PAGE { return Ok(json!({"entries":entries,"has_more":true,"available":true})); }
+            entries.push(entry);
+        }
+    }
+    Ok(json!({"entries":entries,"has_more":false,"available":true}))
+}
+/// Native account ownership must be checked before invoking this method.
+pub(crate) fn list(account: &str, role: &str, day: Option<&str>, offset: usize) -> Value {
+    let result = LOCK.lock().map_err(|_|io::Error::other("Logboek bezet")).and_then(|_lock|account_dir(account).and_then(|dir|list_at(&dir,role,day,offset,now())));
+    result.unwrap_or_else(|_|json!({"entries":[],"has_more":false,"available":false,"error":"Lokaal logboek niet beschikbaar"}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    struct Temp(PathBuf);
+    impl Temp { fn new() -> Self { let path = std::env::temp_dir().join(format!("focus-log-fixture-{}-{}",std::process::id(),SEQUENCE.fetch_add(1,Ordering::Relaxed))); private_dir(&path).unwrap(); Self(path) } }
+    impl Drop for Temp { fn drop(&mut self) { let _=fs::remove_dir_all(&self.0); } }
+    fn add(dir:&Path, role:&str, time:u64, attention:bool) { append_at(dir,&make_entry(role,"test","Fictieve taak","Bron gecontroleerd",attention,time).unwrap()).unwrap(); }
+    #[test] fn persistence_filters_pages_and_retention() {
+        let dir = Temp::new(); let now=2_000_000_000;
+        add(&dir.0,"mail",now-RETENTION-2*DAY,true);
+        for i in 0..103 { add(&dir.0,"route",now-103+i,i%2==0); }
+        add(&dir.0,"sam",now,true);
+        let all=list_at(&dir.0,"alle",None,0,now).unwrap();
+        assert_eq!(all["entries"].as_array().unwrap().len(),PAGE);
+        assert_eq!(all["entries"][0]["role"],"sam"); assert_eq!(all["has_more"],true);
+        let tail=list_at(&dir.0,"alle",None,PAGE,now).unwrap(); assert_eq!(tail["entries"].as_array().unwrap().len(),4); assert_eq!(tail["has_more"],false);
+        let attention=list_at(&dir.0,"aandacht",None,0,now).unwrap(); assert_eq!(attention["entries"].as_array().unwrap().len(),53);
+        assert_eq!(list_at(&dir.0,"mail",None,0,now).unwrap()["entries"].as_array().unwrap().len(),0);
+        assert_eq!(days_in(&dir.0).unwrap().len(),1);
+        assert_eq!(fs::metadata(day_path(&dir.0,now/DAY)).unwrap().permissions().mode()&0o777,0o600);
+    }
+    #[test] fn local_date_and_daylight_saving() {
+        assert_eq!(civil_day(1970,1,1),0);
+        let normal=amsterdam_day("2026-12-30").unwrap(); assert_eq!(normal.1-normal.0,DAY);
+        let spring=amsterdam_day("2027-03-28").unwrap(); assert_eq!(spring.1-spring.0,23*3600);
+        let autumn=amsterdam_day("2027-10-31").unwrap(); assert_eq!(autumn.1-autumn.0,25*3600);
+        assert_eq!(amsterdam_day("2027-03-29").unwrap().0,spring.1);
+        assert_eq!(amsterdam_day("2027-11-01").unwrap().0,autumn.1);
+        assert!(amsterdam_day("2027-02-29").is_none()); assert!(amsterdam_day("é2027-02-").is_none());
+        let dir=Temp::new(); add(&dir.0,"route",normal.0-1,false);add(&dir.0,"route",normal.0,false);add(&dir.0,"route",normal.1-1,false);add(&dir.0,"route",normal.1,false);
+        assert_eq!(list_at(&dir.0,"route",Some("2026-12-30"),0,normal.1).unwrap()["entries"].as_array().unwrap().len(),2);
+    }
+    #[test] fn account_and_sensitive_data_guards() {
+        assert_eq!(account_key(" OWNER@EXAMPLE.INVALID "),account_key("owner@example.invalid"));
+        assert_ne!(account_key("owner@example.invalid"),account_key("other@example.invalid"));
+        assert!(account_key("../invalid").is_none());
+        assert!(make_entry("sam","taak","Fictief","test@example.invalid",false,now()).is_none());
+        assert!(make_entry("sam","taak","Fictief","Bearer test",false,now()).is_none());
+        assert!(make_entry("bad","taak","Fictief","",false,now()).is_none());
+        assert!(make_entry("sam","bad kind","Fictief","",false,now()).is_none());
+    }
+    #[test] fn malformed_rows_are_not_fabricated() {
+        let dir=Temp::new();let t=2_000_000_000;add(&dir.0,"sam",t,false);
+        let mut f=OpenOptions::new().append(true).open(day_path(&dir.0,t/DAY)).unwrap();f.write_all(b"{truncated\xff").unwrap();
+        drop(f);add(&dir.0,"sam",t,false);
+        assert_eq!(list_at(&dir.0,"sam",None,0,t).unwrap()["entries"].as_array().unwrap().len(),2);
+    }
+}

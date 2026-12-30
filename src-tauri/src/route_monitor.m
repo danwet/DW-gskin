@@ -3,10 +3,11 @@
 #import <CoreLocation/CoreLocation.h>
 #include <math.h>
 
-// Native MapKit ETA only: no route geometry or traffic data is retained/profiled.
-// This function runs on a blocking worker, dispatches Apple calls to the Cocoa
-// main queue and returns only a verified numeric result. A timeout is a failure.
+// Native MapKit requests: ordinary commute polling returns ETA only. An explicit
+// work-map request may return bounded geometry to the local viewer, never cached.
+// Both run on a blocking worker and dispatch Apple calls to the Cocoa main queue.
 typedef struct { double seconden; double meters; } FocusRouteEta;
+typedef struct { double lat; double lon; } FocusRoutePoint;
 static NSMutableDictionary<NSString *, NSDictionary *> *bestemmingen;
 static NSUInteger routeGeneration=0;
 static NSString *normaliseer(NSString *s) {
@@ -22,12 +23,15 @@ static BOOL controleerAdres(CLPlacemark *p, NSString *adres) {
     NSString *postcode=normaliseer(p.postalCode ?: @"");
     return [clean containsString:straatNummer] && ((plaats.length>1 && [clean containsString:plaats]) || (postcode.length>3 && [clean containsString:postcode]));
 }
-int focus_route_eta(double lat,double lon,const char *adres,double arrival,FocusRouteEta *out) {
+static int focus_route_request(double lat,double lon,const char *adres,double arrival,FocusRouteEta *out,FocusRoutePoint *punten,size_t capacity,size_t *count) {
     if (!out || !adres || [NSThread isMainThread]) return 0;
+    BOOL geometry=punten && count;
+    if(geometry){*count=0;if(capacity<2||capacity>16384)return 0;}
     NSString *location=[[NSString alloc] initWithUTF8String:adres];
     if (!location.length) return 0;
     dispatch_semaphore_t sem=dispatch_semaphore_create(0);
     __block FocusRouteEta result={0,0};
+    __block NSData *resultPoints=nil;
     __block BOOL ok=NO,afgelopen=NO;
     __block CLGeocoder *geocoder=nil;
     __block MKDirections *route=nil;
@@ -49,10 +53,31 @@ int focus_route_eta(double lat,double lon,const char *adres,double arrival,Focus
                 if(arrival>0) req.arrivalDate=[NSDate dateWithTimeIntervalSince1970:arrival];
                 else req.departureDate=[NSDate date];
                 route=[[MKDirections alloc] initWithRequest:req];
-                [route calculateETAWithCompletionHandler:^(MKETAResponse *response,NSError *error) {
-                    if (generatie!=routeGeneration || error || !response || !isfinite(response.expectedTravelTime) || response.expectedTravelTime<=0 || !isfinite(response.distance) || response.distance<0) {finish(NO,(FocusRouteEta){0,0});return;}
-                    finish(YES,(FocusRouteEta){response.expectedTravelTime,response.distance});
-                }];
+                if(geometry) {
+                    req.requestsAlternateRoutes=NO;
+                    [route calculateDirectionsWithCompletionHandler:^(MKDirectionsResponse *response,NSError *error) {
+                        if(afgelopen)return;
+                        MKRoute *best=response.routes.firstObject;
+                        NSUInteger n=best.polyline.pointCount;
+                        if(generatie!=routeGeneration || error || !best || n<2 || n>capacity || !isfinite(best.expectedTravelTime) || best.expectedTravelTime<=0 || !isfinite(best.distance) || best.distance<=0) {finish(NO,(FocusRouteEta){0,0});return;}
+                        NSMutableData *coords=[NSMutableData dataWithLength:n*sizeof(CLLocationCoordinate2D)];
+                        [best.polyline getCoordinates:coords.mutableBytes range:NSMakeRange(0,n)];
+                        const CLLocationCoordinate2D *c=coords.bytes;
+                        NSMutableData *data=[NSMutableData dataWithLength:n*sizeof(FocusRoutePoint)];
+                        FocusRoutePoint *dst=data.mutableBytes;
+                        for(NSUInteger i=0;i<n;i++){
+                            if(!CLLocationCoordinate2DIsValid(c[i]) || !isfinite(c[i].latitude) || !isfinite(c[i].longitude)){finish(NO,(FocusRouteEta){0,0});return;}
+                            dst[i]=(FocusRoutePoint){c[i].latitude,c[i].longitude};
+                        }
+                        resultPoints=data;
+                        finish(YES,(FocusRouteEta){best.expectedTravelTime,best.distance});
+                    }];
+                } else {
+                    [route calculateETAWithCompletionHandler:^(MKETAResponse *response,NSError *error) {
+                        if (generatie!=routeGeneration || error || !response || !isfinite(response.expectedTravelTime) || response.expectedTravelTime<=0 || !isfinite(response.distance) || response.distance<0) {finish(NO,(FocusRouteEta){0,0});return;}
+                        finish(YES,(FocusRouteEta){response.expectedTravelTime,response.distance});
+                    }];
+                }
             };
             if(!bestemmingen) bestemmingen=[NSMutableDictionary new];
             NSDate *now=[NSDate date];
@@ -76,8 +101,21 @@ int focus_route_eta(double lat,double lon,const char *adres,double arrival,Focus
         dispatch_async(dispatch_get_main_queue(), ^{ if(!afgelopen){afgelopen=YES;[geocoder cancelGeocode];[route cancel];} });
         return 0;
     }
-    if (ok) *out=result;
+    if (ok) {
+        if(geometry){
+            size_t n=resultPoints.length/sizeof(FocusRoutePoint);
+            if(n<2||n>capacity)return 0;
+            memcpy(punten,resultPoints.bytes,n*sizeof(FocusRoutePoint));*count=n;
+        }
+        *out=result;
+    }
     return ok?1:0;
+}
+int focus_route_eta(double lat,double lon,const char *adres,double arrival,FocusRouteEta *out){
+    return focus_route_request(lat,lon,adres,arrival,out,NULL,0,NULL);
+}
+int focus_route_work_polyline(double lat,double lon,const char *adres,FocusRouteEta *out,FocusRoutePoint *punten,size_t capacity,size_t *count){
+    return focus_route_request(lat,lon,adres,0,out,punten,capacity,count);
 }
 void focus_route_forget(void) {
     dispatch_async(dispatch_get_main_queue(), ^{routeGeneration++;[bestemmingen removeAllObjects];});
@@ -186,4 +224,40 @@ int focus_route_place(double lat,double lon,char *plaats,size_t plaatsSize,char 
     }
     if(!stad.length||!country.length||![stad getCString:plaats maxLength:plaatsSize encoding:NSUTF8StringEncoding]||![country getCString:land maxLength:landSize encoding:NSUTF8StringEncoding]){plaats[0]=0;land[0]=0;return 0;}
     return 1;
+}
+
+// Public place lookup for the user-requested map. This never uses the current Mac fix.
+typedef struct {double lat;double lon;double radius;} FocusMapPlace;
+int focus_map_public_place(const char *query,const char *level,FocusMapPlace *out,char *label,size_t size){
+    if(!query||!level||!out||!label||size<2||[NSThread isMainThread])return 0;
+    NSString *q=[[NSString alloc]initWithUTF8String:query],*n=[[NSString alloc]initWithUTF8String:level];if(!q.length||q.length>180)return 0;
+    __block BOOL done=NO,ok=NO;__block FocusMapPlace result={0,0,0};__block NSString *name=nil;
+    __block CLGeocoder *geocoder=nil;__block MKLocalSearch *search=nil;
+    dispatch_semaphore_t sem=dispatch_semaphore_create(0);
+    dispatch_async(dispatch_get_main_queue(),^{
+        void (^finish)(CLLocationCoordinate2D,NSString*,double)=^(CLLocationCoordinate2D c,NSString*title,double radius){if(done)return;done=YES;if(title.length&&CLLocationCoordinate2DIsValid(c)){ok=YES;name=[title copy];result=(FocusMapPlace){c.latitude,c.longitude,radius};}dispatch_semaphore_signal(sem);};
+        CLLocationCoordinate2D invalid=kCLLocationCoordinate2DInvalid;
+        if([n isEqualToString:@"locatie"]){
+            MKLocalSearchRequest *req=[MKLocalSearchRequest new];req.naturalLanguageQuery=q;search=[[MKLocalSearch alloc]initWithRequest:req];
+            [search startWithCompletionHandler:^(MKLocalSearchResponse *response,NSError *error){
+                if(done)return;NSString *primary=normaliseer([[q componentsSeparatedByString:@","] firstObject]);NSMutableArray<MKMapItem*> *matches=[NSMutableArray new];
+                for(MKMapItem *item in response.mapItems){NSString *candidate=normaliseer(item.name?:@"");if(primary.length&&[candidate isEqualToString:primary]){
+                    BOOL qualified=YES;NSArray<NSString*> *parts=[q componentsSeparatedByString:@","];NSString *region=normaliseer([@[item.placemark.locality?:@"",item.placemark.administrativeArea?:@"",item.placemark.country?:@""] componentsJoinedByString:@" "]);
+                    for(NSUInteger i=1;i<parts.count;i++){NSString *part=normaliseer(parts[i]);if(part.length&&![region containsString:part])qualified=NO;}
+                    if(qualified)[matches addObject:item];}}
+                if(error||matches.count!=1){finish(invalid,nil,0);return;}MKMapItem *item=matches.firstObject;finish(item.placemark.coordinate,item.name,0);
+            }];
+        }else{
+            geocoder=[CLGeocoder new];[geocoder geocodeAddressString:q completionHandler:^(NSArray<CLPlacemark*> *rows,NSError *error){
+                if(done)return;if(error||rows.count!=1){finish(invalid,nil,0);return;}CLPlacemark *p=rows.firstObject;
+                NSString *candidate=[n isEqualToString:@"land"]?p.country:(p.locality?:p.name);NSString *primary=normaliseer([[q componentsSeparatedByString:@","] firstObject]);
+                if(!candidate.length||![normaliseer(candidate) isEqualToString:primary]){finish(invalid,nil,0);return;}
+                NSString *region=normaliseer([@[p.locality?:@"",p.administrativeArea?:@"",p.country?:@""] componentsJoinedByString:@" "]);NSArray<NSString*> *parts=[q componentsSeparatedByString:@","];
+                for(NSUInteger i=1;i<parts.count;i++){NSString *part=normaliseer(parts[i]);if(part.length&&![region containsString:part]){finish(invalid,nil,0);return;}}
+                double radius=[p.region isKindOfClass:CLCircularRegion.class]?((CLCircularRegion*)p.region).radius:0;finish(p.location.coordinate,candidate,radius);
+            }];
+        }
+    });
+    if(dispatch_semaphore_wait(sem,dispatch_time(DISPATCH_TIME_NOW,9*NSEC_PER_SEC))!=0){dispatch_async(dispatch_get_main_queue(),^{done=YES;[geocoder cancelGeocode];[search cancel];});return 0;}
+    if(!ok||![name getCString:label maxLength:size encoding:NSUTF8StringEncoding])return 0;*out=result;return 1;
 }

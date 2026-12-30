@@ -1,5 +1,6 @@
 fn main() {
     println!("cargo:rerun-if-changed=src/vensterknoppen.m");
+    println!("cargo:rerun-if-changed=src/screen_lock.m");
     println!("cargo:rerun-if-changed=src/beeld_in_beeld.m");
     println!("cargo:rerun-if-changed=src/weergavevoorkeur.m");
     println!("cargo:rerun-if-changed=src/route_monitor.m");
@@ -22,6 +23,7 @@ fn main() {
         .file("src/beeld_in_beeld.m")
         .file("src/weergavevoorkeur.m")
         .file("src/route_monitor.m")
+        .file("src/screen_lock.m")
         .flag("-fobjc-arc")
         .compile("gskin_vensterknoppen");
     // The old standalone Command Line Tools SDK predates the native sharing picker.
@@ -33,6 +35,7 @@ fn main() {
     }
     screen.compile("focus_scherm_meekijken");
     println!("cargo:rustc-link-lib=framework=CoreImage");
+    println!("cargo:rustc-link-lib=framework=CoreGraphics");
     println!("cargo:rustc-link-lib=framework=MapKit");
     println!("cargo:rustc-link-lib=framework=CoreLocation");
     println!("cargo:rustc-link-lib=framework=WebKit");

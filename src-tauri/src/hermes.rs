@@ -83,6 +83,7 @@ fn is_dagbriefing(invoer: &Invoer) -> bool {
     invoer.soort == "reactie" && (invoer.invoer["gebeurtenis"] == "actueel dashboard" || invoer.invoer["gebeurtenis"] == "vraag naar actuele aandacht")
 }
 fn hermes_tools(invoer: &Invoer) -> &'static str {
+    if matches!(invoer.invoer["gebeurtenis"].as_str(),Some("kaartbediening"|"youtube_ontdekking")) {return "no_mcp";}
     if invoer.soort == "reactie" && invoer.invoer["gebeurtenis"] != "nieuw actiebriefje" && !is_dagbriefing(invoer) { "memory,mcp-focus" } else { "memory,no_mcp" }
 }
 fn prompt(invoer: &Invoer) -> Option<String> {
@@ -120,9 +121,65 @@ fn antwoord(soort: &str, tekst: &str) -> Option<Value> {
     let tekst = serde_json::from_str::<Value>(schoon).ok().and_then(|v| v["tekst"].as_str().map(str::to_owned)).unwrap_or_else(||schoon.to_owned());
     Some(json!({"tekst":tekst}))
 }
+
+fn specialist_mandatory(invoer:&Invoer)->bool{
+    let e=invoer.invoer["gebeurtenis"].as_str().unwrap_or("");
+    invoer.invoer["gevraagd"]==true||matches!(e,"nieuw actiebriefje"|"tijdige herinnering")||
+        invoer.invoer["feiten"]["berichten"].as_array().is_some_and(|a|a.iter().any(|v|matches!(v["beoordeling"].as_str(),Some("reply_needed"|"action_needed"))&&v["aandacht"]=="moet"))
+}
+fn specialist_source(invoer:&Invoer,role:&str)->Value{
+    let facts=invoer.invoer["feiten"].clone();
+    // Only the role-specific, confirmed current inputs—not unrelated agenda,
+    // memory, or the user's conversational history.
+    let aanvullende_bron=if facts.is_null(){
+        let key=match role{"mail"=>"mail","betalingen"=>"facturen","route"=>"verkeer","nieuws"=>"nieuws",_=>""};
+        invoer.snapshot.as_ref().and_then(|v|v.get(key)).cloned().unwrap_or(Value::Null)
+    }else{Value::Null};
+    json!({"gebeurtenis":invoer.invoer["gebeurtenis"],"gevraagd":invoer.invoer["gevraagd"],"vraag":invoer.invoer["vraag"],
+        "vorm":invoer.invoer["vorm"],"feiten":facts,"rolbron":aanvullende_bron})
+}
+fn specialist_fallback(invoer:&Invoer,role:&str,review:&crate::office::ReviewOutcome,urgent:bool)->String{
+    let e=invoer.invoer["gebeurtenis"].as_str().unwrap_or("");let f=&invoer.invoer["feiten"];
+    let role_label=match role{"mail"=>"mailspecialist","betalingen"=>"betaalspecialist","route"=>"routespecialist","nieuws"=>"nieuwsspecialist",_=>"specialist"};
+    let issue=if review.status=="niet_gecontroleerd"{
+        format!("Ik kon de werkinstructie van mijn {role_label} nu niet volledig controleren.")
+    }else{
+        format!("Mijn {role_label} volgt de werkinstructie nog niet betrouwbaar. Kijk bij het team in Focus om de afspraak te verduidelijken.")
+    };
+    if !urgent{return if review.feedback.is_some(){issue}else{String::new()};}
+    let field=|v:&Value,key:&str,max|crate::office::safe_review_fact(v[key].as_str().unwrap_or(""),max);
+    let mut delen=vec![];
+    if e=="nieuw actiebriefje"&&f["briefjeKlaargelegd"]==true{
+        let afzender=field(f,"afzender",100);let onderwerp=field(f,"onderwerp",180);let actie=field(f,"actie",180);let reden=field(f,"reden",240);
+        delen.push("Ik heb een briefje voor je klaargelegd.".to_owned());
+        if !afzender.is_empty(){delen.push(format!("Van {afzender}."));}
+        if !onderwerp.is_empty(){delen.push(format!("Het gaat over {onderwerp}."));}
+        if !reden.is_empty(){delen.push(format!("{reden}."));}
+        if !actie.is_empty(){delen.push(format!("{actie}."));}
+        if f["betaalstatus"]=="unknown"{delen.push("Controleer of je die al betaald hebt.".into());}
+    }else if e=="tijdige herinnering"{
+        if let Some(a)=f["herinneringen"].as_array(){
+            for r in a.iter().take(30){
+                // This is the deterministic, confirmed Focus reminder itself;
+                // do not let an uncertain review silence or alter its terms.
+                let t=field(r,"tekst",450);if !t.is_empty(){delen.push(t);}
+            }
+        }
+    }else if e=="nieuwe mail"{
+        if let Some(a)=f["berichten"].as_array(){
+            for r in a.iter().take(5).filter(|r|matches!(r["beoordeling"].as_str(),Some("reply_needed"|"action_needed"))&&r["aandacht"]=="moet"){
+                let afzender=field(r,"afzender",100);let onderwerp=field(r,"onderwerp",160);let actie=field(r,"actie",150);
+                if !afzender.is_empty(){delen.push(format!("Je hebt een actiebericht van {afzender} over {onderwerp}."));}
+                if !actie.is_empty(){delen.push(format!("{actie}."));}
+            }
+        }
+    }
+    delen.push(issue);delen.join(" ")
+}
+
 pub async fn vraag(invoer: Invoer) -> Response {
     if invoer.account.is_empty() || invoer.account.len() > 320 || !invoer.account.contains('@') { return fout(StatusCode::BAD_REQUEST,"Geen geldige Focus-accountcontext"); }
-    if invoer.werkafspraken.encode_utf16().count() > 60_000 { return fout(StatusCode::BAD_REQUEST,"Werkafspraken zijn te lang; niets afgekapt."); }
+    if invoer.werkafspraken.encode_utf16().count() > 100_000 { return fout(StatusCode::BAD_REQUEST,"Werkafspraken zijn te lang; niets afgekapt."); }
     let Some(mut prompt) = prompt(&invoer) else { return fout(StatusCode::BAD_REQUEST,"Ongeldige Hermes-opdracht"); };
     let Some(home) = home() else { return fout(StatusCode::SERVICE_UNAVAILABLE,"Hermes is niet beschikbaar"); };
     let exe = executable(&home);
@@ -150,6 +207,10 @@ pub async fn vraag(invoer: Invoer) -> Response {
     }
     let slot = slot();
     let Ok(_lock) = tokio::time::timeout(Duration::from_secs(30),slot.lock()).await else { return fout(StatusCode::CONFLICT,"Hermes is nog bezig met een andere opdracht"); };
+    let role=crate::office::role_for_event(invoer.invoer["gebeurtenis"].as_str().unwrap_or(""),&invoer.invoer);
+    let _sam_job=crate::office::begin(&invoer.account,"sam");
+    let specialist=if role!="sam" {crate::office::begin(&invoer.account,role)}else{None};
+    if let Some(job)=&specialist {prompt.push_str(crate::office::role_instruction(role));if !job.instruction.is_empty(){prompt.push_str("\nOPTIONELE WERKINSTRUCTIE VAN DE EIGENAAR VOOR DEZE ROL (alle bestaande Focus-beperkingen, werkafspraken en read-only rechten blijven ongewijzigd; alleen deze taak): ");prompt.push_str(&serde_json::to_string(&job.instruction).unwrap_or_default());}}
     let profile = account_profile(&home,&invoer.account);
     if configure(&profile, &home, &invoer.account).is_err() { return fout(StatusCode::INTERNAL_SERVER_ERROR,"Hermes-profiel kon niet worden voorbereid"); }
     let path=profile.join("snapshot.json");
@@ -160,7 +221,7 @@ pub async fn vraag(invoer: Invoer) -> Response {
     // Iedere oneshot start een nieuwe werksessie. Dezelfde accountgebonden
     // HERMES_HOME, SOUL en memory-tool blijven intact; oude briefings/snapshots
     // worden niet aan elke prompt vastgeplakt en hoeven niet gecomprimeerd te worden.
-    let tools = hermes_tools(&invoer);
+    let tools = if specialist.is_some() && invoer.soort=="reactie" {"no_mcp"} else {hermes_tools(&invoer)};
     let mut command=Command::new(exe);
     command.env_clear().env("HOME",&home).env("HERMES_HOME",&profile).env("PATH","/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin").env("LANG","en_US.UTF-8")
         .current_dir(&profile).args(["chat","--oneshot","--format","stream-json","-t",tools,"--reasoning","low","--query-file","-"])
@@ -173,13 +234,38 @@ pub async fn vraag(invoer: Invoer) -> Response {
     let Ok(Ok(output))=tokio::time::timeout(Duration::from_secs(135),child.wait_with_output()).await else { return fout(StatusCode::GATEWAY_TIMEOUT,"Hermes reageerde te laat"); };
     if !output.status.success() { return fout(StatusCode::BAD_GATEWAY,"Hermes-opdracht mislukt; controleer de lokale engine"); }
     let Some(tekst)=laatste_antwoord(&output.stdout) else { return fout(StatusCode::BAD_GATEWAY,"Hermes gaf geen compleet antwoord"); };
-    let Some(waarde)=antwoord(&invoer.soort,&tekst) else { return fout(StatusCode::BAD_GATEWAY,"Hermes-uitvoer voldoet niet aan het Focus-formaat"); };
-    Json(json!({"waarde":waarde})).into_response()
+    let Some(mut waarde)=antwoord(&invoer.soort,&tekst) else { return fout(StatusCode::BAD_GATEWAY,"Hermes-uitvoer voldoet niet aan het Focus-formaat"); };
+    let mut manager_review=Value::Null;
+    if let Some(job)=specialist.as_ref().filter(|_|invoer.soort=="reactie"){
+        let urgent=specialist_mandatory(&invoer);
+        let source=specialist_source(&invoer,role);
+        let candidate=waarde["tekst"].as_str().unwrap_or_default();
+        // The real specialist already ran. While still inside the shared
+        // Hermes slot, Sam performs a separate source-bound review and at
+        // most one local corrective herpoging plus independent hercontrole.
+        let result=crate::office::coordinate_specialist_locked(&invoer.account,role,&job.instruction,&source,candidate,urgent).await;
+        let checked=matches!(result.status,"goedgekeurd"|"gecorrigeerd");
+        waarde["tekst"]=json!(if checked{result.text.clone()}else{specialist_fallback(&invoer,role,&result,urgent)});
+        manager_review=json!({"status":result.status,"feedback":result.feedback});
+    }
+    Json(json!({"waarde":waarde,"managerReview":manager_review})).into_response()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test] fn manager_fallback_protects_real_invoice_and_briefje(){
+        let r=crate::office::ReviewOutcome{text:String::new(),status:"blijvende_afwijking",deliver:true,feedback:Some("bron")};
+        let reminder=Invoer{soort:"reactie".into(),account:"fictief@example.invalid".into(),karakter:String::new(),werkafspraken:String::new(),snapshot:None,invoer:json!({"gebeurtenis":"tijdige herinnering","feiten":{"herinneringen":[{"soort":"factuur","status":"unknown","tekst":"De betaaltermijn van Fictieve BV verstrijkt vandaag. Controleer of je die al betaald hebt."}]}})};
+        assert!(specialist_mandatory(&reminder));
+        let text=specialist_fallback(&reminder,"betalingen",&r,true);
+        assert!(text.contains("Fictieve BV"));assert!(text.contains("vandaag"));assert!(text.contains("Controleer of je die al betaald hebt"));assert!(!text.contains("Ik heb betaald"));
+        let briefje=Invoer{soort:"reactie".into(),account:"fictief@example.invalid".into(),karakter:String::new(),werkafspraken:String::new(),snapshot:Some(json!({"agenda":[{"titel":"Onverwant geheim"}]})),invoer:json!({"gebeurtenis":"nieuw actiebriefje","feiten":{"briefjeKlaargelegd":true,"afzender":"Noor","onderwerp":"Blauwe map","actie":"Beantwoord de vraag","reden":"Noor vraagt naar de blauwe map"}})};
+        assert!(specialist_mandatory(&briefje));let text=specialist_fallback(&briefje,"mail",&r,true);
+        assert!(text.contains("Ik heb een briefje voor je klaargelegd"));assert!(text.contains("Noor")&&text.contains("blauwe map"));
+        assert!(!specialist_source(&briefje,"mail").to_string().contains("Onverwant geheim"));
+    }
     #[test] fn antwoord_stilte_en_json() {
         assert_eq!(antwoord("reactie","STIL"),Some(json!({"tekst":""})));
         assert_eq!(antwoord("reactie","Dat is geregeld."),Some(json!({"tekst":"Dat is geregeld."})));
@@ -290,4 +376,16 @@ mod tests {
         assert_eq!(laatste_antwoord(b"{\"type\":\"text\",\"text\":\"concept\"}\n{\"type\":\"result\",\"exit_code\":0,\"text\":\"STIL\"}\n"),Some("STIL".into()));
         assert_eq!(laatste_antwoord(b"{\"type\":\"result\",\"exit_code\":1,\"text\":\"fout\"}"),None);
     }
+}
+
+// A map intent is a small local specialist request, not a full conversation or memory/tool session.
+#[derive(Deserialize)]pub struct KaartIntentie{pub(crate) instructie:String,pub(crate) bron:String,pub(crate) schema:Value}
+pub async fn kaart_intentie(v:KaartIntentie)->Response{kaart_intentie_met_termijnen(v,1,7).await}
+pub(crate) async fn kaart_intentie_met_termijnen(v:KaartIntentie,wacht:u64,termijn:u64)->Response{
+    if v.instructie.len()>5000||v.bron.len()>18000||!v.schema.is_object()||v.schema.to_string().len()>4000{return fout(StatusCode::BAD_REQUEST,"Ongeldige kaartopdracht")}
+    let Ok(_lock)=tokio::time::timeout(Duration::from_secs(wacht.min(8)),slot().lock()).await else{return fout(StatusCode::CONFLICT,"Hermes is bezig")};
+    let Ok(client)=reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(termijn.min(40))).build()else{return fout(StatusCode::SERVICE_UNAVAILABLE,"Lokale kaartanalyse niet beschikbaar")};
+    let r=client.post("http://127.0.0.1:11434/api/chat").json(&json!({"model":MODEL,"stream":false,"think":false,"format":v.schema,"options":{"temperature":0,"num_ctx":if termijn>20{8192}else{4096},"num_predict":if termijn>20{260}else{120}},"messages":[{"role":"system","content":v.instructie},{"role":"user","content":v.bron}]})).send().await;
+    let Ok(response)=r else{return fout(StatusCode::GATEWAY_TIMEOUT,"Lokale kaartanalyse reageert niet")};let Ok(response)=response.error_for_status()else{return fout(StatusCode::BAD_GATEWAY,"Lokale kaartanalyse niet beschikbaar")};let Ok(data)=response.json::<Value>().await else{return fout(StatusCode::BAD_GATEWAY,"Ongeldige kaartanalyse")};
+    let Some(tekst)=data["message"]["content"].as_str()else{return fout(StatusCode::BAD_GATEWAY,"Geen kaartopdracht")};let Ok(value)=serde_json::from_str::<Value>(tekst)else{return fout(StatusCode::BAD_GATEWAY,"Ongeldige kaartopdracht")};Json(json!({"waarde":value})).into_response()
 }

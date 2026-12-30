@@ -40,6 +40,7 @@ import { overigeMailgroepen } from "@/lib/agent/overig";
 import type { Kijkmodus } from "@/lib/youtube-leren";
 import { leesYoutubeLive, zetYoutubeLive } from "@/lib/youtube-live";
 import { meldLokaalKijkmoment } from "@/lib/youtube-historie";
+import { leesOntdekking } from "@/lib/youtube-hermes";
 
 type NieuwsModus = "persoonlijk" | "x" | "replies" | "dm";
 type DeclarerenModus = "declaraties" | "zorg";
@@ -48,6 +49,8 @@ import {
   type Aandachtspunt,
 } from "@/lib/agent/vooruitzicht";
 import { GskinFocusdashboard, type FocusActie } from "./GskinFocusdashboard";
+import { FocusKaart } from "@/components/FocusKaart";
+import {webKaartToegestaan} from "@/lib/gev/kaart-platform";
 import { modelInvoer, vraagLokaalMetStatus, engines, type Engine, type LokaalAntwoord } from "@/lib/agent/lokaal-vooruitzicht";
 import type { Voorkeurenprofiel } from "@/lib/agent/mail-voorkeur";
 import { PERSOONLIJKE_INSTRUCTIES_GEWIJZIGD, type PersoonlijkeInstructies } from "@/lib/persoonlijke-instructies";
@@ -584,7 +587,7 @@ function voegDagenToe(dag: string, aantal: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, error, verouderd, items, klok, onHeeftActies }: {
+export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, error, verouderd, items, klok, onHeeftActies, onKaartOpen, mailOpen = false }: {
   punten: Aandachtspunt[];
   plan: ReturnType<typeof dagBriefing>;
   dashboard: ReturnType<typeof dagContext>;
@@ -595,10 +598,27 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
   items: MailAssessment[];
   klok: number;
   onHeeftActies?: (heeft: boolean) => void;
+  onKaartOpen?: () => void;
+  mailOpen?: boolean;
 }) {
   const { account, settings, desktop } = useApp();
   const { ongelezenIds } = useInbox();
   const documentvel = useGskinDocumentvel();
+  const [kaartBreed,zetKaartBreed]=useState(false);
+  useEffect(()=>{const media=window.matchMedia("(min-width:1024px)");const meet=()=>{const allowed=desktop?media.matches:webKaartToegestaan();zetKaartBreed(allowed);if(!allowed){zetKaartGereed(false);zetKaartActief(false);}};meet();media.addEventListener("change",meet);return()=>media.removeEventListener("change",meet);},[desktop]);
+  const [kaartActief, zetKaartActief] = useState(false);
+  const wijzigKaartActief = useCallback((actief: boolean) => {
+    if (actief) onKaartOpen?.();
+    zetKaartActief(actief);
+  }, [onKaartOpen]);
+  const [kaartGereed, zetKaartGereed] = useState(false);
+  const kaartFocus=kaartBreed && kaartGereed && kaartActief && !mailOpen;
+  const [kaartAfgedekt,zetKaartAfgedekt]=useState(false);
+  useEffect(()=>{
+    if(!kaartFocus){zetKaartAfgedekt(false);return;}
+    const timer=window.setTimeout(()=>zetKaartAfgedekt(true),window.matchMedia("(prefers-reduced-motion: reduce)").matches?0:450);
+    return()=>window.clearTimeout(timer);
+  },[kaartFocus]);
   const acties = useMemo(() => {
     const maakStap = (punt: Aandachtspunt, fase: "moet" | "mag"): FocusActie => {
       const item = punt.item;
@@ -709,8 +729,13 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
     {/* The desktop header animation must remain mounted even if Supabase or
         inbox data is unavailable. The briefing still rejects unconfirmed data. */}
     {account?.email && (desktop || !(loading && !plan && !leegBekend) && !error) && <BriefBubble key={account.email} account={account.email} dashboard={dashboard} punten={punten} klok={klok} acties={acties} bevestigd={!loading && !error && !verouderd} />}
+    {kaartBreed && account?.email && <FocusKaart account={account.email} verborgen={false} privacyOccluded={mailOpen} actief={kaartActief} onActief={wijzigKaartActief} onGereed={zetKaartGereed} />}
+    {kaartBreed && (desktop||kaartGereed) && error && !mailOpen && <div className="focus-kaart-bediening focus-kaart-inboxstatus" role="status" aria-label="Inbox niet beschikbaar" title="Inbox niet beschikbaar. Focus kan Gmail momenteel niet synchroniseren.">
+      <span className="glass-float focus-kaart-knop" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M13 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v3M3 6l9 6 9-6"/><path d="m18 10-5 7h4l-1 5 6-8h-4z" fill="var(--dot-red)" stroke="var(--dot-red)" strokeWidth=".8"/></svg></span>
+    </div>}
+    <div className="focus-kaart-bordlaag" data-kaart-gereed={kaartGereed} data-kaart-focus={kaartFocus} data-kaart-afgedekt={kaartFocus&&kaartAfgedekt} inert={kaartFocus} aria-hidden={kaartFocus || undefined}>
     {loading && !plan && !leegBekend ? <p role="status">Vooruitblik laden…</p> : error ? (
-      <p role="status">De inbox is niet beschikbaar. Daardoor kan Gskin geen actuele vooruitblik tonen.</p>
+      kaartBreed && (desktop||kaartGereed) ? null : <p role="status">De inbox is niet beschikbaar. Daardoor kan Gskin geen actuele vooruitblik tonen.</p>
     ) : <>
       {verouderd && <p role="status" className="gskin2-melding">De laatste mailgegevens zijn mogelijk verouderd.</p>}
       <AnimatePresence mode="wait">
@@ -720,9 +745,10 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
             notitieFont={settings.notitieFont}
             notitieTekstgrootte={settings.notitieTekstgrootte}
             opslagSleutel={account?.email ? `gskin2-postit-plak:${account.email}` : "gskin2-postit-plak"} />
-        </motion.div> : (bevestigdLeeg || leegBekend) ? <GskinEmptyCanvas key="helemaal-bij" /> : null}
+        </motion.div> : (bevestigdLeeg || leegBekend) && !kaartGereed ? <GskinEmptyCanvas key="helemaal-bij" /> : null}
       </AnimatePresence>
     </>}
+    </div>
   </>;
 }
 
@@ -914,7 +940,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
   // Onthoud de gekozen kolom over paginawissels heen (bijv. terug van een
   // andere pagina), zodat een lopende video in Media blijft staan.
   const [tab, zetTab] = useState<string>(() => onthoudenContextTab);
-  const thuis = useThuisVerbinding(desktop,settingsReady && !!account,settings.hueBrug,settings.hueSleutel,settings.hueLampIds, tab === "Thuis");
+  const thuis = useThuisVerbinding(desktop,settingsReady && !!account,settings.hueBrug,settings.hueSleutel,settings.hueLampIds, tab === "Thuis", account?.email ?? "");
   const hueDebug = useHueDebugAan();
   const thuisBeschikbaar = !!(thuis?.hue || thuis?.sonos) || hueDebug;
   useEffect(() => {
@@ -1157,7 +1183,8 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
     const sleutel = broncacheSleutel("Media", account?.email, "focus");
     if (!sleutel) return;
     const c = new AbortController();
-    fetch("/api/youtube?videos=1&modus=focus", { signal: c.signal, cache: "no-store" })
+    const ontdekQuery=macApp?leesOntdekking(account?.email)?.thema:"";
+    fetch("/api/youtube?videos=1&modus=focus"+(ontdekQuery?"&focus_ontdekking="+encodeURIComponent(ontdekQuery):""), { signal: c.signal, cache: "no-store" })
       .then(r => (r.ok ? r.json() : null))
       .then(data => {
         if (c.signal.aborted || !Array.isArray(data)) return;

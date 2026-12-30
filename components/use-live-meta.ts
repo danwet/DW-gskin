@@ -1,5 +1,6 @@
 "use client";
 
+import {startAchtergrondPoll,BESPAAR_INTERVAL} from "@/lib/achtergrond-poll";
 import { useEffect, useState } from "react";
 import type { AgentMeta } from "@/lib/agent/types";
 
@@ -18,7 +19,6 @@ export function useLiveMeta(initial: AgentMeta | null): AgentMeta | null {
   useEffect(() => {
     let alive = true;
     const tick = async () => {
-      if (document.visibilityState !== "visible") return;
       try {
         const response = await fetch("/api/gmail/import", { cache: "no-store" });
         if (!response.ok) return;
@@ -36,17 +36,8 @@ export function useLiveMeta(initial: AgentMeta | null): AgentMeta | null {
         // Best effort.
       }
     };
-    void tick();
-    const timer = window.setInterval(tick, 180_000);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void tick();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      alive = false;
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
+    const stop=startAchtergrondPoll({normaal:180_000,vergrendeld:BESPAAR_INTERVAL.meta,run:tick,zicht:true,alleenZichtbaar:true});
+    return()=>{alive=false;stop();};
   }, []);
 
   return meta;

@@ -14,3 +14,6 @@ tsconfig.tsbuildinfo
 desktop-dist/
 src-tauri/target/
 src-tauri/gen/
+
+# Generated from installed Cesium runtime for the Next desktop browser.
+public/cesium/

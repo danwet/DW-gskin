@@ -524,7 +524,8 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
       const doelBreedte = Math.max(140, Math.min(330, Math.floor((nieuweBreedte - 2 * rand - 24) / 2)));
       nootBreedte = Math.min(doelBreedte, Math.max(140, nieuweBreedte - 2 * rand));
       breedte = nieuweBreedte;
-      linksOpen = !houder.closest<HTMLElement>(".gskin2-columns")?.dataset.linksWeg;
+      // De kaart/post-it-wand beslaat permanent dezelfde gridtracks.
+      linksOpen = false;
       wand.style.setProperty("--noot-breedte", `${nootBreedte}px`);
       // Vaste verhouding: de hoogte volgt de breedte, en de actietekst schaalt
       // mee als de kaart smaller wordt dan het normale desktopformaat.

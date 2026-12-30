@@ -1,0 +1,15 @@
+export type AgentDivision = 'exec' | 'tech' | 'growth' | 'content'
+export type AgentRole =
+  | 'ceo'
+  | 'orchestrator'
+  /** Division lead. Every staff member reports to one (poin 3). */
+  | 'manager'
+  | 'backend'
+  | 'frontend'
+  | 'qa'
+  | 'researcher'
+  | 'devops'
+  | 'marketing'
+  | 'seo'
+  | 'content'
+  | 'affiliator'

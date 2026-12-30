@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {kaartBreedGenoeg,webKaartToegestaan,kaartLaagBeschikbaar,kaartActieBeschikbaar} from '../lib/gev/kaart-platform.ts';
+import {build} from 'esbuild';
+const bundle=await build({entryPoints:['lib/gev/focus-layer-data.ts'],bundle:true,format:'esm',platform:'node',write:false,logLevel:'silent'});
+const {haalKaartlaag}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
+assert.equal(kaartBreedGenoeg(1023),false);assert.equal(kaartBreedGenoeg(1024),true);
+assert.equal(webKaartToegestaan(),false,'SSR starts closed');
+const desc=Object.getOwnPropertyDescriptor(globalThis,'navigator');let breed=true,touch=false,standalone=false;
+Object.defineProperty(globalThis,'navigator',{value:{standalone:false},configurable:true});
+globalThis.window={matchMedia:q=>({matches:q.includes('min-width')?breed:q.includes('standalone')?standalone:touch})};
+assert.equal(webKaartToegestaan(),true);breed=false;assert.equal(webKaartToegestaan(),false);
+breed=true;touch=true;standalone=true;assert.equal(webKaartToegestaan(),false);
+touch=false;assert.equal(webKaartToegestaan(),true,'Desktop browser wide');
+globalThis.navigator.standalone=true;assert.equal(webKaartToegestaan(),false,'iOS PWA remains mobile');
+delete globalThis.window;if(desc)Object.defineProperty(globalThis,'navigator',desc);
+for(const id of ['verkeer','iss','satellieten','vliegtuigen','aardbevingen','radar'])assert(!kaartLaagBeschikbaar('web',id));
+assert(kaartLaagBeschikbaar('web','dag_nacht'));assert(kaartLaagBeschikbaar('native','verkeer'));
+assert(!kaartActieBeschikbaar('web','file'));assert(!kaartActieBeschikbaar('web','plaats'));assert(kaartActieBeschikbaar('web','zoom_in'));
+let fetches=0;const old=globalThis.fetch;globalThis.fetch=async()=>{fetches++;throw new Error('Geen netwerk in test')};
+try{
+ const data=await haalKaartlaag('dag_nacht',new AbortController().signal,'web');assert.equal(data.status,'Actuele zonstand');
+ await assert.rejects(haalKaartlaag('verkeer',new AbortController().signal,'web'),/alleen op Focus voor Mac/);
+ assert.equal(fetches,0,'Browser-only layer never uses local native endpoint');
+}finally{globalThis.fetch=old}
+const provider=readFileSync('components/AppProvider.tsx','utf8'),shared=readFileSync('components/FocusKaartDesktop.tsx','utf8'),next=readFileSync('components/FocusKaart.tsx','utf8'),vooruit=readFileSync('components/GskinVooruitzicht.tsx','utf8');
+assert.match(provider,/loadSettings\(desktop \|\| breedWeb \? "gskin2" : "cards"\)/);
+assert.match(next,/ssr:false/);assert.match(next,/platform="web"/);assert.match(next,/return breed\?<WebKaart/);
+assert.match(shared,/platform='native'/);assert.match(shared,/if\(!native\|\|!zichtbaar\.current/);assert.match(shared,/if\(native\)\{\s*window\.addEventListener\('gskin:screen-lock'/);
+assert.match(shared,/if\(!native\)\{d\.antwoord\(false\);return;\}/);
+assert.match(vooruit,/const kaartFocus=kaartBreed && kaartGereed/);
+assert.match(vooruit,/\{kaartBreed && account\?\.email && <FocusKaart/);
+assert.match(readFileSync('private-mobile/vite.config.ts','utf8'),/FocusKaartMobile\.tsx/);
+console.log('Webkaart: SSR/mobile/PWA gesloten, brede browser capability, lokale zonstand zonder native fetch; Mac-route en native lagen blijven alleen Mac.');

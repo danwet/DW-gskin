@@ -20,12 +20,13 @@ import { BetaalVelden } from "./BetaalVelden";
 import { orderNewestFirst, urgencyFor, type UrgencyTone } from "@/lib/agent/urgency";
 import type { AgentMeta, MailAssessment } from "@/lib/agent/types";
 import { maakIncassogegevens, type VerwijderdeMail } from "@/lib/agent/incasso";
-import { notificationPermission, showMailNotification, wantedOnThisDevice } from "@/lib/desktop-notify";
+import { showMailNotification } from "@/lib/desktop-notify";
 import { Avatar, Card, CardHeading } from "./ui";
 import { useApp } from "./AppProvider";
+import { startAchtergrondPoll, BESPAAR_INTERVAL } from "@/lib/achtergrond-poll";
 import { useInboxRealtime } from "@/lib/use-realtime";
 import { enqueueMailAction } from "@/lib/actie-wachtrij";
-import { speelNieuweMailMelding } from "@/lib/sam-melding";
+import { speelNieuweMailMelding, zetMeldingMail } from "@/lib/sam-melding";
 import { schoneActie } from "@/lib/actie-tekst";
 
 export type PendingMessage = {
@@ -194,7 +195,7 @@ function schrijfLokaleNotif(stand: NotifStand) {
 }
 
 function useInboxState() {
-  const { syncNonce, setSyncProgress, setTopBar } = useApp();
+  const { syncNonce, setSyncProgress, setTopBar, account, desktop } = useApp();
   const [items, setItems] = useState<MailAssessment[]>(inboxCache?.items ?? []);
   const [pending, setPending] = useState<PendingMessage[]>(inboxCache?.pending ?? []);
   const [progress, setProgress] = useState<InboxProgress | null>(inboxCache?.progress ?? null);
@@ -264,7 +265,8 @@ function useInboxState() {
   }, []);
 
   const reload = useCallback(async () => {
-    setError(null);
+    // Keep an unavailable source unavailable until an actual successful reply.
+    // Clearing on request start generated a false available→unavailable review.
     try {
       const response = await fetch("/api/inbox");
       if (response.status === 401) {
@@ -306,7 +308,7 @@ function useInboxState() {
         model: data.model,
         verwijderd: data.verwijderd ?? [],
       };
-      if (data.error) setError(data.error);
+      setError(data.error ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Inbox could not be loaded.");
     } finally {
@@ -693,30 +695,9 @@ function useInboxState() {
     void reload();
     void refreshNotif();
   });
-  // Vangnet: alleen als de listener wegvalt, af en toe zelf kijken.
-  useEffect(() => {
-    if (realtimeVerbonden) return;
-    const timer = window.setInterval(() => {
-      void reload();
-      void refreshNotif();
-    }, 180_000);
-    return () => window.clearInterval(timer);
-  }, [realtimeVerbonden, reload, refreshNotif]);
-
-  // Terug naar dit tabblad (of wakker uit slaapstand): haal de gedeelde stand op.
-  useEffect(() => {
-    const bijZicht = () => {
-      if (document.visibilityState !== "visible") return;
-      void reload();
-      void refreshNotif();
-    };
-    document.addEventListener("visibilitychange", bijZicht);
-    window.addEventListener("focus", bijZicht);
-    return () => {
-      document.removeEventListener("visibilitychange", bijZicht);
-      window.removeEventListener("focus", bijZicht);
-    };
-  }, [reload, refreshNotif]);
+  // One fallback: realtime stays connected, periodic reads slow while locked.
+  // Refresh once on unlock/visibility even when realtime is connected.
+  useEffect(()=>startAchtergrondPoll({desktop,normaal:realtimeVerbonden?null:180_000,vergrendeld:realtimeVerbonden?null:BESPAAR_INTERVAL.inbox,run:()=>Promise.all([reload(),refreshNotif()]),direct:false,zicht:true,focus:true}),[desktop,realtimeVerbonden,reload,refreshNotif]);
 
   const newItems = useMemo(() => {
     if (!notif.since) return [];
@@ -822,17 +803,7 @@ function useInboxState() {
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
     .slice(0, 60);
 
-  // Met desktopnotificaties aan blijft de inbox ook vernieuwen als het venster
-  // geminimaliseerd is; met Realtime actief is die poll niet nodig.
-  useEffect(() => {
-    if (realtimeVerbonden) return;
-    const timer = window.setInterval(() => {
-      if (notificationPermission() !== "granted" || !wantedOnThisDevice()) return;
-      void reload();
-    }, 180_000);
-    return () => window.clearInterval(timer);
-  }, [realtimeVerbonden, reload]);
-
+  useEffect(()=>{zetMeldingMail(account?.email??"",items.filter(item=>!notif.read.includes(item.conversationId)),!loading&&!error);},[account?.email,items,notif.read,loading,error]);
   // Announce genuinely new conversations on the desktop, once each.
   const announced = useRef<Set<string> | null>(null);
   useEffect(() => {

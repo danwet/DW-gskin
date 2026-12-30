@@ -9,12 +9,12 @@ export function WeatherChip({ atelier = false }: { atelier?: boolean }) {
   // dezelfde stijl als het belletje.
   if (atelier) {
     return (
-      <div className="flex items-center gap-1.5" title={weather?.city ? `${weather.condition} · ${weather.city}` : undefined}>
+      <div className="flex items-center gap-1.5" title={weatherError ? `${weather?.city ? weather.city+" · " : ""}Weer tijdelijk niet beschikbaar; laatst bekende gegevens` : weather?.city ? `${weather.condition} · ${weather.city}` : undefined}>
         <span className="text-[14px] font-medium text-[var(--ink)]">
-          {weather ? `${weather.temperature}°` : weatherError ? "—" : "…"}
+          {weather && !weatherError ? `${weather.temperature}°` : weatherError ? "—" : "…"}
         </span>
         <span className="hidden text-[14px] font-medium text-[var(--ink)] sm:inline">
-          {weather?.condition ?? (weatherError ? "Locatie onbekend" : "Weer laden")}
+          {weatherError ? (weather?.city ? `${weather.city} · weer onbekend` : "Weer niet beschikbaar") : weather?.condition ?? "Weer laden"}
         </span>
         <span className="text-[var(--ink)]">
           <WeatherLijnIcon condition={weather?.condition ?? ""} />
@@ -26,17 +26,17 @@ export function WeatherChip({ atelier = false }: { atelier?: boolean }) {
   return (
     <div
       className="flex items-center gap-2.5"
-      title={weather?.city ? `${weather.condition} · ${weather.city}` : undefined}
+      title={weatherError ? `${weather?.city ? weather.city+" · " : ""}Weer tijdelijk niet beschikbaar; laatst bekende gegevens` : weather?.city ? `${weather.condition} · ${weather.city}` : undefined}
     >
       <span className="text-[var(--orange)]">
         <WeatherIcon condition={weather?.condition ?? ""} />
       </span>
       <span>
         <span className="tnum block text-[14px] leading-none font-semibold text-[var(--ink)]">
-          {weather ? `${weather.temperature}°` : weatherError ? "—" : "…"}
+          {weather && !weatherError ? `${weather.temperature}°` : weatherError ? "—" : "…"}
         </span>
         <span className="-mt-px block text-[11px] text-[var(--muted)]">
-          {weather?.condition ?? (weatherError ? "Locatie onbekend" : "Weer laden")}
+          {weatherError ? (weather?.city ? `${weather.city} · weer onbekend` : "Weer niet beschikbaar") : weather?.condition ?? "Weer laden"}
         </span>
       </span>
     </div>

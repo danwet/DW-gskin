@@ -4,7 +4,7 @@ import {Brain,ChevronRight,Folder,Mic,MicOff,Plus,Pencil,Trash2,Search,RefreshCw
 import {useApp} from "./AppProvider";
 
 export type BreinFeit={id:string; categorie:string;subcategorie:string;tekst:string;bron:string;gewijzigd:number;bewijs?:string};
-type BreinData={facts:BreinFeit[];pending:number;melding:string};
+type BreinData={facts:BreinFeit[];pending:number;pending_bezig?:number;pending_wachten?:number;pending_mislukt?:number;melding:string};
 type Form={id?:string;categorie:string;subcategorie:string;tekst:string};
 const EMPTY:BreinData={facts:[],pending:0,melding:""};
 const FORM:Form={categorie:"Familie",subcategorie:"",tekst:""};
@@ -72,7 +72,7 @@ export function BreinPaneel({desktop,owner}:{desktop:boolean;owner:string}){
   <p className="flex gap-2 text-[11px] text-[var(--muted)]"><ShieldCheck size={15} className="shrink-0"/>Je bepaalt wat blijft. Geen audio of volledige gesprekstekst opgeslagen in Het Brein; geen Supabase-synchronisatie. Phonic kan zijn eigen gesprekken bewaren.</p>
  </div>
  {blocked?<p className="text-[13px] text-[var(--muted)]">Beschikbaar in de Mac-app met een aangemeld Focus-account.</p>:<>
-  {data.pending>0&&<div className={card+" px-4 py-3 flex items-center justify-between gap-3"}><div><p className="text-[14px] font-medium">{data.pending} gesprek(ken) in verwerking</p><p className="text-[12px] text-[var(--muted)]">{data.melding}</p></div><button className={btn} disabled={busy} onClick={()=>void retry()}><RefreshCw size={14} className="inline mr-1"/> Opnieuw</button></div>}
+  {data.pending>0&&<div className={card+" px-4 py-3 flex items-center justify-between gap-3"}><div><p className="text-[14px] font-medium">{(data.pending_mislukt??0)===data.pending?"Gesprekken nog niet verwerkt":"Geheugenverwerking"}</p><p className="text-[12px] text-[var(--muted)]">{data.melding}</p></div>{(data.pending_mislukt===undefined||data.pending_mislukt>0)&&<button className={btn} disabled={busy} onClick={()=>void retry()}><RefreshCw size={14} className="inline mr-1"/> Opnieuw</button>}</div>}
   {data.pending===0&&data.melding&&<p className="text-[12px] text-[var(--muted)]">{data.melding}</p>}
   <div className="flex items-center gap-2"><label className="flex flex-1 items-center gap-2 min-w-0 rounded-xl border border-[var(--line)] bg-[var(--card)] px-3 py-2"><Search size={16} className="shrink-0 text-[var(--muted)]"/><input className="w-full min-w-0 bg-transparent outline-none text-[14px]" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Zoek in Het Brein" aria-label="Zoek in Het Brein"/></label><button className={btn+" shrink-0"} disabled={!!form||busy} onClick={()=>begin()}><Plus size={16} className="inline mr-1"/> Toevoegen</button></div>
   {form&&<div className={card+" p-4 space-y-3"}>

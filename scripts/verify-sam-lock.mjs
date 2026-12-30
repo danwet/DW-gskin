@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+const root=new URL('../',import.meta.url).href;registerHooks({resolve(s,c,next){if((c.parentURL??'').startsWith(root)&&!(c.parentURL??'').includes('/node_modules/')&&/^(\.\.?\/)/.test(s)&&!/\.[a-zA-Z0-9]+$/.test(s))return next(s+'.ts',c);return next(s,c);}});
+const storage=new Map();globalThis.localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v))};
+const w=new EventTarget();globalThis.window=Object.assign(w,{setTimeout,clearTimeout});globalThis.document={documentElement:{hasAttribute:()=>true}};
+const {zetSamAccount}=await import('../lib/sam-stem.ts');const {zetPhonicState}=await import('../lib/phonic-live.ts');const {zetMeldingAccount,zetMeldingMail,speelNieuweMailMelding,speelSamHerinneringen,samGemisteFeiten,speelSamOnderzoeksresultaat,zetSamMute,leesSamMute,leesSamMuteAandacht}=await import('../lib/sam-melding.ts');
+const account='synthetic@example.invalid',other='other@example.invalid';storage.set('gskin-phonic-config-v1:'+account,JSON.stringify({enabled:true,delen:true,voice:'sabrina'}));storage.set('gskin-phonic-config-v1:'+other,JSON.stringify({enabled:true,delen:true,voice:'sabrina'}));
+const pcm=new Uint8Array(44);pcm.set(new TextEncoder().encode('RIFF'));const generated=[],offers=[];let failure=false,hold=false;let stopped=0;
+globalThis.fetch=async (u,o={})=>{if(u==='/native/screen-lock')return Response.json({locked:true});if(u==='/native/sam/mute')return Response.json({muted:JSON.parse(o.body).muted});if(u==='/native/phonic/start'){const b=JSON.parse(o.body);assert.equal(b.melding_vraag,true);offers.push(b);return Response.json({ok:true});}if(u==='/native/phonic/melding'){const b=JSON.parse(o.body);assert.equal(b.automatisch,true);generated.push(b);if(failure)return new Response('{}',{status:409});return Response.json({voice:'sabrina',audio:Buffer.from(pcm).toString('base64'),tekst:b.feiten});}if(String(u).startsWith('/native/sam/afspelen?')){assert(String(u).includes('automatisch=true'));return Response.json({ok:true});}if(u==='/native/sam/afspeelstatus')return Response.json({status:hold?'spreekt':'klaar',gemiddeld:-20,piek:-10});if(String(u).includes('cancel-melding')||String(u).includes('/stop')){stopped++;return Response.json({ok:true});}throw Error(`unexpected ${u}`);};
+const lock=locked=>w.dispatchEvent(new CustomEvent('gskin:screen-lock',{detail:{locked}}));const tick=()=>new Promise(r=>setTimeout(r,70));
+const msg=(id,from)=>({conversationId:id,sourceMessageId:id,from,subject:'Fictieve vraag',classification:'reply_needed',nextAction:'Beantwoord vraag',tier:'moet'});
+const eindigVraag=()=>{zetPhonicState({state:'idle',active:false,armed:false});w.dispatchEvent(new CustomEvent('gskin:phonic',{detail:{type:'ended'}}));};
+const bevestig=async account=>{w.dispatchEvent(new CustomEvent('gskin:phonic',{detail:{type:'melding_toestemming',account}}));eindigVraag();await new Promise(r=>setTimeout(r,640));};
+zetSamAccount(account);zetMeldingAccount(account);await tick();const a=msg('1','Noor'),b=msg('2','Piet'),c={...msg('3','Oud'),handledAt:'today'};zetMeldingMail(account,[a,b,c],true);speelNieuweMailMelding([a]);speelNieuweMailMelding([b,c]);await tick();assert.equal(generated.length,0);lock(false);await tick();assert.equal(offers.length,1);assert.equal(generated.length,0,'no facts before consent');assert(!JSON.stringify(offers[0]).includes('Noor'));
+eindigVraag();await new Promise(r=>setTimeout(r,640));assert.equal(offers.length,1,'no repeat after no answer');assert.equal(generated.length,0);await bevestig(other);assert.equal(generated.length,0,'wrong account cannot approve');await bevestig(account);assert.equal(generated.length,1);assert(generated[0].feiten.includes('Noor')&&generated[0].feiten.includes('Piet')&&!generated[0].feiten.includes('Oud'));lock(false);await tick();assert.equal(generated.length,1);
+lock(true);const d=msg('4','Lina');zetMeldingMail(account,[d],true);speelNieuweMailMelding([d]);lock(false);await tick();assert.equal(offers.length,2);hold=true;await bevestig(account);assert.equal(generated.length,2);lock(true);await tick();assert(stopped>0);hold=false;lock(false);await tick();assert.equal(offers.length,3);assert.equal(generated.length,2,'relock needs new consent');await bevestig(account);assert.equal(generated.length,3);
+lock(true);const e=msg('5','Fout');zetMeldingMail(account,[e],true);speelNieuweMailMelding([e]);lock(false);await tick();assert.equal(offers.length,4);failure=true;await bevestig(account);await tick();assert.equal(generated.length,4,'no failure replay loop');failure=false;storage.set('brief-settings',JSON.stringify({hermesAan:true}));let heard=false;speelSamHerinneringen([{sleutel:'route-fixture',soort:'reis',naam:'Fictieve afspraak',datum:'2026-12-29',fase:'vandaag',tekst:'Vertrek over tien minuten naar Fictieve afspraak.'}],()=>true,ok=>{heard=ok});await tick();assert.equal(generated.length,5,'new ordinary alert not blocked by failed catchup');assert(heard);assert(!generated[4].feiten.includes('Fout'));lock(true);zetSamAccount(other);zetMeldingAccount(other);await tick();zetMeldingMail(other,[],true);lock(false);await tick();assert.equal(generated.length,5,'no cross-account replay');
+const t={account,moment:Date.now()-86400000,mailIds:['1'],context:{gebeurtenis:'nieuwe mail',feiten:{}}};assert.equal(samGemisteFeiten([t],[a],account).tekst,'');const nacht=Date.parse('2026-12-29T22:50:00Z'),ochtend=Date.parse('2026-12-30T07:00:00Z');const oude={...t,moment:nacht};assert(samGemisteFeiten([oude],[a],account,ochtend).tekst.includes('Noor'));assert.equal(samGemisteFeiten([oude],[{...a,handledAt:'done'}],account,ochtend).tekst,'');const {zetHermesSnapshot}=await import('../lib/sam-hermes.ts');const nu=Date.now(),dag=new Date(nu).toLocaleDateString('sv-SE',{timeZone:'Europe/Amsterdam'});zetHermesSnapshot(account,{dag,agendaBeschikbaar:true,agenda:[{titel:'Fictieve bespreking',datum:dag,start:new Date(nu+1800000).toISOString()},{titel:'Verlopen',datum:dag,start:new Date(nu-1800000).toISOString()}],mail:[],taken:[]});const actueel={...t,moment:nu};const metAgenda=samGemisteFeiten([actueel],[a],account,nu).tekst;assert(metAgenda.includes('Fictieve bespreking')&&!metAgenda.includes('Verlopen'));assert.equal(samGemisteFeiten([],[],account,nu).tekst,'');console.log('Sam lock: blocked, one summary, relock, failure, stale and account checks passed');
+
+// Mock a 45-second research result after the old call has closed. A new
+// conversation or a locked Mac must delay (not drop or duplicate) playback.
+const spokenBefore=generated.length;let prepared=0;
+zetPhonicState({state:'thinking',active:true,armed:false});
+const fakeResearch={id:'research-45s',tekst:'Dit is het fictieve onderzoeksresultaat.',voorbereid:async()=>{prepared++;return "Het fictieve resultaat is daadwerkelijk voorbereid."}};
+zetPhonicState({state:'idle',active:false,armed:false});
+lock(true);
+speelSamOnderzoeksresultaat(other,fakeResearch);
+speelSamOnderzoeksresultaat(other,fakeResearch);
+await tick();assert.equal(generated.length,spokenBefore);
+zetPhonicState({state:'listening',active:true,armed:false});
+lock(false);await tick();assert.equal(generated.length,spokenBefore);
+zetPhonicState({state:'idle',active:false,armed:false});
+await new Promise(r=>setTimeout(r,650));
+assert.equal(generated.length,spokenBefore+1);assert.equal(generated.at(-1).onderzoek,true);assert.equal(generated.at(-1).exact,true);assert.equal(generated.at(-1).feiten,"Het fictieve resultaat is daadwerkelijk voorbereid.");assert.equal(prepared,1);
+speelSamOnderzoeksresultaat(other,fakeResearch);await tick();assert.equal(generated.length,spokenBefore+1);
+lock(true);speelSamOnderzoeksresultaat(other,{id:'research-old-owner',tekst:'Oud fictief resultaat'});
+zetSamAccount(account);zetMeldingAccount(account);await tick();lock(false);await tick();assert.equal(generated.length,spokenBefore+1);
+lock(true);let expiredPrepared=false;const expiryBefore=generated.length;
+speelSamOnderzoeksresultaat(account,{id:"expired-work-route",bron:"werkroute",tekst:"Fictieve route",maxLeeftijdMs:10,verlopenTekst:"De fictieve route is verlopen.",voorbereid:async()=>{expiredPrepared=true;return "Niet tonen.";}});
+await tick();lock(false);await tick();assert.equal(generated.length,expiryBefore+1);assert.equal(generated.at(-1).feiten,"De fictieve route is verlopen.");assert.equal(expiredPrepared,false);
+console.log('Background result: lock, reconnect, exact one-time delivery, expiry and account switch passed');
+
+const priorMute=generated.length;await zetSamMute(true);assert.equal(leesSamMute(),true);assert.equal(leesSamMuteAandacht(),false);lock(true);
+const fresh=msg('mute-fresh','Fictieve afzender'),old=msg('mute-old','Afgehandeld');
+zetMeldingMail(account,[fresh,old],true);speelNieuweMailMelding([fresh,old]);
+speelSamOnderzoeksresultaat(account,{id:'mute-news',bron:'nieuws-monitor',tekst:'Fictieve nieuwsupdate',maxLeeftijdMs:1000});
+speelSamOnderzoeksresultaat(account,{id:'mute-expired',bron:'verkeer-monitor',tekst:'Verouderde file',maxLeeftijdMs:5});
+await tick();zetMeldingMail(account,[fresh,{...old,handledAt:'done'}],true);assert.equal(generated.length,priorMute);assert.equal(leesSamMuteAandacht(),false,'screen locked');lock(false);await tick();assert.equal(leesSamMuteAandacht(),true,'unlocked with muted relevant queue');assert.equal(generated.length,priorMute);
+const offerBefore=offers.length;await zetSamMute(false);await tick();assert.equal(leesSamMute(),false);assert.equal(leesSamMuteAandacht(),false);assert.equal(offers.length,offerBefore+1);assert.equal(generated.length,priorMute);eindigVraag();await new Promise(r=>setTimeout(r,640));assert.equal(generated.length,priorMute);assert.equal(offers.length,offerBefore+1);await bevestig(account);assert.equal(generated.length,priorMute+1);assert(generated.at(-1).feiten.includes('Fictieve afzender')&&generated.at(-1).feiten.includes('Fictieve nieuwsupdate')&&!generated.at(-1).feiten.includes('Verouderde file')&&!generated.at(-1).feiten.includes('Afgehandeld'));
+console.log('Mute: no interruption, one relevant catch-up, expired and resolved excluded');
+
+// An already handled mail must never keep the silent signal lit.
+await zetSamMute(true);const af=msg('behandeld-test','Afgehandeld');zetMeldingMail(account,[af],true);speelNieuweMailMelding([af]);assert.equal(leesSamMuteAandacht(),true);zetMeldingMail(account,[{...af,handledAt:'done'}],true);assert.equal(leesSamMuteAandacht(),false);zetSamAccount(other);zetMeldingAccount(other);await tick();assert.equal(leesSamMuteAandacht(),false);console.log('Mute reminder: locked screen, unlocked queue, handled, unmute and account change verified.');

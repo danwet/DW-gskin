@@ -1,0 +1,1 @@
+Visual assets adapted from Hermes Virtual Office, JuniorXcoder/hermes-virtual-office, commit 1d23350d7df734b551bea52167d02aeaf23158e2, MIT. Only local geometry, lighting, animation and avatar code are vendored; no upstream server, CLI, dummy roster, or autonomous workers are used.

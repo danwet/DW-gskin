@@ -20,7 +20,7 @@ export function spreekKloktijd(uur:number,minuut:number):string {
   if(minuut===50||minuut===55)return getal(60-minuut)+" voor "+volgende+" "+dagdeel;
   if(minuut===20||minuut===25)return getal(30-minuut)+" voor half "+volgende+" "+dagdeel;
   if(minuut===35||minuut===40)return getal(minuut-30)+" over half "+volgende+" "+dagdeel;
-  return getal(uur)+" uur "+(minuut<10?"nul ":"")+getal(minuut);
+  return (minuut<30?getal(minuut)+(minuut===1?" minuut":"")+" over "+deze:getal(60-minuut)+(minuut===59?" minuut":"")+" voor "+volgende)+" "+dagdeel;
 }
 type Klok={datum:string;uur:number;minuut:number};
 type TijdRef=Klok&{code:string;titel:string;soort:"agenda"|"taak";eind:boolean;spraak:string;hhmm:string};

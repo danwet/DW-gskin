@@ -24,7 +24,7 @@ assert.equal(leesHermesReactie({tekst:lang}),lang);
 assert.equal(leesHermesReactie({tekst:"STIL"}),"");
 assert.equal(leesHermesReactie({tekst:123}),null);
 const fetchMock=async (url,options)=>{calls.push({url,body:options.body?JSON.parse(options.body):null});
-  if(url==="/api/persoonlijke-instructies")return Response.json({werkafspraken:afspraken});
+  if(url==="/native/werkafspraken/list")return Response.json({regels:[],melding:"",canonical:{werkafspraken:afspraken,bijgewerkt:Math.floor(Date.now()/1000)}});
   if(url.startsWith("/api/calendar/status"))return Response.json({events:[{title:"Fictieve agenda",hour:0,minute:0,allDay:true,start:dag,end:shiftDag(dag,1)}],tomorrowEvents:[{title:"Fictieve afspraak morgen",hour:0,minute:0,allDay:true,start:shiftDag(dag,1),end:shiftDag(dag,2)}]});
   if(url==="/api/tasks")return Response.json({tasks:[{id:"fictief",title:"Fictieve taak",dueDate:dag,completed:false},{id:"los",title:"Fictieve losse taak",dueDate:null,completed:false},{id:"klaar",title:"Fictieve voltooide taak",dueDate:dag,completed:true}]});
   if(url==="/native/ollama/show")return Response.json({details:{format:"gguf"},model_info:{"general.architecture":"qwen"}});
@@ -40,12 +40,12 @@ calls.length=0;store.set("brief-settings",JSON.stringify({hermesAan:true}));stor
 zetHermesSnapshot("test@example.invalid",{dag:"2027-01-02",mail:[],agenda:[],taken:[]});
 assert.equal(hermesActief(),true);
 assert.equal((await vraagLokaalMetStatus("ollama",input,fetchMock)).waarde.tekst,"Hermes-route.");
-assert.deepEqual(calls.map(c=>c.url),["/api/persoonlijke-instructies","/api/calendar/status?timeZone=Europe%2FAmsterdam","/api/tasks","/native/hermes/vraag"]);assert.equal(calls.at(-1).body.karakter,"Een fictief karakter.");assert.equal(calls.at(-1).body.werkafspraken,afspraken);
+assert.deepEqual(calls.map(c=>c.url),["/native/werkafspraken/list","/api/calendar/status?timeZone=Europe%2FAmsterdam","/api/tasks","/native/hermes/vraag"]);assert.equal(calls.at(-1).body.karakter,"Een fictief karakter.");assert.equal(calls.at(-1).body.werkafspraken,afspraken);
 assert.equal(calls.at(-1).body.snapshot.agenda[0].titel,"Fictieve agenda");assert.equal(calls.at(-1).body.snapshot.taken[0].titel,"Fictieve taak");assert.equal(calls.at(-1).body.snapshot.agenda.length,1);assert.equal(calls.at(-1).body.snapshot.taken.length,1);
 calls.length=0;globalThis.fetch=fetchMock;
 assert.equal(await formuleerSamReactie(context),"Hermes-route.");
-assert.deepEqual(calls.map(c=>c.url),["/api/persoonlijke-instructies","/api/calendar/status?timeZone=Europe%2FAmsterdam","/api/tasks","/native/hermes/vraag"]);assert.equal(calls.at(-1).body.soort,"reactie");
-globalThis.fetch=async u=>u==="/api/persoonlijke-instructies"?Response.json({werkafspraken:afspraken}):Response.json({waarde:{tekst:lang}});
+assert.deepEqual(calls.map(c=>c.url),["/native/werkafspraken/list","/api/calendar/status?timeZone=Europe%2FAmsterdam","/api/tasks","/native/hermes/vraag"]);assert.equal(calls.at(-1).body.soort,"reactie");
+globalThis.fetch=async u=>u==="/native/werkafspraken/list"?Response.json({regels:[],melding:"",canonical:{werkafspraken:afspraken,bijgewerkt:Math.floor(Date.now()/1000)}}):Response.json({waarde:{tekst:lang}});
 assert.equal(await formuleerSamReactie(context),lang);
 assert.equal((await vraagLokaalMetStatus("ollama",input,globalThis.fetch)).waarde.tekst,lang);
 zetHermesSnapshot(undefined,undefined);
@@ -82,10 +82,10 @@ assert.deepEqual(calls.at(-1).body.invoer.recenteGesprek.map(v=>v.vraag),["Ficti
 // Gewijzigde afspraken moeten ook bij een structuurvraag volledig worden gebruikt.
 afspraken="## Nieuw\nActuele regel\n## Laatste\nOok dit meenemen";calls.length=0;
 await vraagHermes("structuur",{messages:[],format:{}},undefined,fetchMock);
-assert.deepEqual(calls.map(c=>c.url),["/api/persoonlijke-instructies","/native/hermes/vraag"]);assert.equal(calls.at(-1).body.werkafspraken,afspraken);
+assert.deepEqual(calls.map(c=>c.url),["/native/werkafspraken/list","/native/hermes/vraag"]);assert.equal(calls.at(-1).body.werkafspraken,afspraken);
 calls.length=0;await vraagLokaalMetStatus("ollama",JSON.stringify({acties:[{id:1}],dashboard:{vandaag:[],morgen:[],nieuws:[],bezorging:[]},werkafspraken:"Verouderde regel die niet mee mag"}),fetchMock);
 assert.equal(calls.at(-1).body.werkafspraken,afspraken);assert(!JSON.stringify(calls.at(-1).body.invoer).includes("Verouderde regel"));
-let modelGebeld=false;const geblokkeerd=await vraagHermes("structuur",{},undefined,async u=>{if(u==="/api/persoonlijke-instructies")return new Response(null,{status:503});modelGebeld=true;return Response.json({waarde:{}});});assert.equal(geblokkeerd.waarde,null);assert(!modelGebeld,"Geen opdracht zonder actuele werkafspraken");
+let modelGebeld=false;const geblokkeerd=await vraagHermes("structuur",{},undefined,async u=>{if(u==="/native/werkafspraken/list")return new Response(null,{status:503});modelGebeld=true;return Response.json({waarde:{}});});assert.equal(geblokkeerd.waarde,null);assert(!modelGebeld,"Geen opdracht zonder actuele werkafspraken");
 zetHermesBasisSnapshot(undefined,undefined);
 store.set("brief-settings",JSON.stringify({hermesAan:false}));calls.length=0;
 assert.equal((await vraagLokaalMetStatus("ollama",input,fetchMock)).waarde.tekst,"Oude route.");

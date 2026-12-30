@@ -22,7 +22,7 @@ const fout=(reden:string):PhonicBronResultaat=>({beschikbaar:false,reden});
 export async function phonicAfval(config:AfvalInstellingen|null,periode:unknown,delen:boolean,nu=new Date(),fetcher=fetch):Promise<PhonicBronResultaat>{
   if(!delen)return fout('Focus-gegevens delen is uitgeschakeld.');
   if(!['vandaag','morgen','open'].includes(String(periode)))return fout('Ongeldige afvalperiode.');
-  const cfg=hvcConfig(config);if(!cfg||!cfg.postcode.trim()||!cfg.huisnummer.trim()||!cfg.bakken.length)return fout('Geen HVC-adres ingesteld. Vul postcode en huisnummer uitsluitend in bij Focus-instellingen, Afvalkalender. Vraag niet om het adres in dit gesprek en zoek niet online.');
+  const cfg=hvcConfig(config);if(!cfg||!cfg.postcode.trim()||!cfg.huisnummer.trim()||!cfg.bakken.length)return fout('Geen lokaal HVC-adres beschikbaar. Dit is ontbrekende configuratie, geen privacyweigering: de eigenaar heeft toestemming voor de officiële HVC-raadpleging gegeven. Meld alleen dat de adreskoppeling ontbreekt; zoek niet via andere websites.');
   const dag=nu.toLocaleDateString('sv-SE',{timeZone:'Europe/Amsterdam'});
   const doel=new Date(dag+'T12:00:00Z');if(periode==='morgen')doel.setUTCDate(doel.getUTCDate()+1);
   try{

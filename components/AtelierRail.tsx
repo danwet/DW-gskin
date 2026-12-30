@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { motion, Reorder } from "framer-motion";
+import {knipTakenOnderKop} from "@/lib/rail-sticky";
+import {startAchtergrondPoll,BESPAAR_INTERVAL} from "@/lib/achtergrond-poll";
 import { useTakenRealtime } from "@/lib/use-realtime";
 import { useApp } from "./AppProvider";
 import { PlanDialog } from "./PlanDialog";
@@ -65,7 +67,7 @@ export function AtelierRail({
   dailyChanges?: { date: string; orderStatus: number; paymentStatus: number };
   dailyAnswered?: { date: string; count: number };
 }) {
-  const { brief, ready, calendarError, refreshCalendar, settings } = useApp();
+  const { brief, ready, calendarError, refreshCalendar, settings, desktop } = useApp();
   // Eén pop-up met tabs; beide formulieren blijven gemonteerd zodat een
   // half ingevuld concept bewaard blijft bij het wisselen van tab.
   const [plan, setPlan] = useState<{ tab: "afspraak" | "todo"; event: CalendarEvent | null; task: Task | null } | null>(null);
@@ -136,25 +138,7 @@ export function AtelierRail({
     void laadTaken();
   });
 
-  useEffect(() => {
-    void laadTaken();
-    const interval = 30 * 60 * 1000;
-    let laatstPeriodiek = Date.now();
-    const verversPeriodiek = () => {
-      if (Date.now() - laatstPeriodiek < interval) return;
-      laatstPeriodiek = Date.now();
-      void laadTaken();
-    };
-    const timer = window.setInterval(verversPeriodiek, interval);
-    const bijZicht = () => {
-      if (document.visibilityState === "visible") verversPeriodiek();
-    };
-    document.addEventListener("visibilitychange", bijZicht);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", bijZicht);
-    };
-  }, [laadTaken]);
+  useEffect(()=>startAchtergrondPoll({desktop,normaal:30*60_000,vergrendeld:BESPAAR_INTERVAL.taken,run:laadTaken}),[desktop,laadTaken]);
 
   const verwijderTaakLokaal = (id: string) => {
     setTaken((huidig) => huidig.filter((entry) => entry.id !== id));
@@ -462,6 +446,15 @@ export function AtelierRail({
       window.removeEventListener("resize", teken);
     };
   }, [taken, brief.events, brief.tomorrowEvents]);
+
+  // One continuous glass behind the sticky task title. Hide only the portion
+  // of scrolling rows behind it, not another dark/blurred rectangular panel.
+  useLayoutEffect(()=>{
+    const root=rootRef.current;if(!gskin2Tools||!desktop||!root)return;
+    const scroll=root.querySelector<HTMLElement>(".atelier-rail-scroll"),kop=root.querySelector<HTMLElement>(".atelier-todo-kop"),section=root.querySelector<HTMLElement>(".atelier-todo-sectie");if(!scroll||!kop||!section)return;
+    let frame=0;const teken=()=>{frame=0;knipTakenOnderKop(kop,section);};
+    const plan=()=>{if(!frame)frame=requestAnimationFrame(teken);};teken();scroll.addEventListener("scroll",plan,{passive:true});const watcher=new ResizeObserver(plan);[scroll,kop,section].forEach(el=>watcher.observe(el));return()=>{cancelAnimationFrame(frame);watcher.disconnect();scroll.removeEventListener("scroll",plan);};
+  },[desktop,gskin2Tools,lijstTaken.length,takenFout]);
 
   return (
     <section ref={rootRef} className="atelier-rail" aria-label="Agenda, to-do's en weggewerkt">

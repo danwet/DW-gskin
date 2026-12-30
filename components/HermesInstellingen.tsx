@@ -77,11 +77,11 @@ export function HermesAgentInstellingen({onBrein}:{onBrein:()=>void}) {
     {desktop&&<div className={kaart}><RijLink titel="Het Brein" sub="Persoonlijke herinneringen, geordend in categorieën en subcategorieën." onClick={onBrein}/></div>}
   </div>;
 }
-export function SamInstellingen({onAgent,onStem}:{onAgent:()=>void;onStem:()=>void}) {
+export function SamInstellingen({onAgent,onStem,openKarakter=false,showLinks=true}:{onAgent:()=>void;onStem:()=>void;openKarakter?:boolean;showLinks?:boolean}) {
   const {desktop,settings,account,brief,ready,calendarError,weather}=useApp(); const inbox=useInbox(); const aan=desktop&&settings.hermesAan;
   const {status,fout}=useStatus(desktop);
   const [karakter, zetKarakter] = useState(leesSamKarakter);
-  const [karakterOpen,zetKarakterOpen]=useState(false);
+  const [karakterOpen,zetKarakterOpen]=useState(openKarakter);
   const [bewaard, zetBewaard] = useState(leesSamKarakter); const [melding, zetMelding] = useState("");
   const [vraag,zetVraag]=useState(""); const [antwoord,zetAntwoord]=useState("");const [bezig,zetBezig]=useState(false);
   const controller=useRef<AbortController|null>(null);
@@ -98,7 +98,7 @@ export function SamInstellingen({onAgent,onStem}:{onAgent:()=>void;onStem:()=>vo
     <div className={`${kaart} p-5`} style={{background:`linear-gradient(145deg,color-mix(in srgb,${accent} 13%,var(--card)),var(--card) 75%)`}}>
       <div className="flex items-start justify-between gap-3"><div><p className={label}>Persoonlijke assistent</p><h3 className="mt-1 text-[32px] tracking-tight font-semibold">Sam<span style={{color:accent}}>.</span></h3><StatusPill aan={aan} status={status} fout={fout}/></div><div className="grid size-14 place-items-center rounded-full border border-[var(--line)] bg-[var(--card)]" style={{color:accent}}><Sparkles size={27} strokeWidth={1.4}/></div></div>
       <p className="mt-4 text-[14px] leading-relaxed text-[var(--muted)]">{aan?"Aangedreven door Hermes. Sam bepaalt zelf welke informatie relevant is en gebruikt haar eigen geheugen. Haar stem en persoonlijkheid blijven van jou.":"Aangedreven door de bestaande Focus AI-route. Sam gebruikt je karakterprofiel voor briefings en reacties."}</p>
-      <button type="button" className={`${knop} mt-4 inline-flex items-center gap-2`} onClick={onAgent}>Engine-instellingen <ArrowUpRight size={13}/></button>
+      {showLinks&&<button type="button" className={`${knop} mt-4 inline-flex items-center gap-2`} onClick={onAgent}>Engine-instellingen <ArrowUpRight size={13}/></button>}
     </div>
     <div className={`${kaart} overflow-hidden`}>
       <button type="button" className="focus-ring flex w-full items-center justify-between gap-4 p-4 text-left" aria-expanded={karakterOpen} aria-controls="sam-karakter-veld" onClick={()=>zetKarakterOpen(v=>!v)}>
@@ -115,6 +115,6 @@ export function SamInstellingen({onAgent,onStem}:{onAgent:()=>void;onStem:()=>vo
       <textarea aria-label="Vraag aan Sam" value={vraag} onChange={e=>zetVraag(e.target.value)} maxLength={500} rows={3} placeholder="Bijvoorbeeld: wat verdient vandaag echt aandacht?" className="sam-bewerkbaar mt-3 w-full resize-y rounded-xl border border-[var(--line)] bg-transparent p-3 text-[14px]"/>
       <button type="button" className={`${knop} mt-2 inline-flex items-center gap-2`} disabled={bezig||!vraag.trim()||!status?.beschikbaar} onClick={()=>void test()}>{bezig?<><LoaderCircle size={15} className="animate-spin"/> Sam denkt…</>:<>Vraag Sam <Sparkles size={14}/></>}</button>
       {antwoord&&<div role="status" className="mt-3 whitespace-pre-wrap rounded-xl border border-[var(--line)] p-3 text-[14px] leading-relaxed">{antwoord}</div>}</div>}
-    <div className={`${kaart} overflow-hidden`}><button type="button" onClick={onStem} className="focus-ring flex w-full items-center gap-4 p-4 text-left"><div className="grid size-11 shrink-0 place-items-center rounded-xl border border-[var(--line)]" style={{color:accent}}><AudioLines size={22}/></div><div className="min-w-0 flex-1"><p className={label}>Stem van Sam</p><div className="mt-1 text-[16px] font-semibold">Phonic</div><div className="text-[12px] text-[var(--muted)]">Eén stem voor gesprekken, briefings en meldingen</div></div><ChevronRight size={18}/></button></div>
+    {showLinks&&<div className={`${kaart} overflow-hidden`}><button type="button" onClick={onStem} className="focus-ring flex w-full items-center gap-4 p-4 text-left"><div className="grid size-11 shrink-0 place-items-center rounded-xl border border-[var(--line)]" style={{color:accent}}><AudioLines size={22}/></div><div className="min-w-0 flex-1"><p className={label}>Stem van Sam</p><div className="mt-1 text-[16px] font-semibold">Phonic</div><div className="text-[12px] text-[var(--muted)]">Eén stem voor gesprekken, briefings en meldingen</div></div><ChevronRight size={18}/></button></div>}
   </div>;
 }

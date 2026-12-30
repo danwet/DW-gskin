@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {kaartPopupPositie} from '../lib/gev/kaart-popup.ts';
+const kader={left:0,top:0,right:500,bottom:400},maat={width:140,height:80};
+assert.deepEqual(kaartPopupPositie({x:99,y:96},{left:0,top:0,right:395,bottom:226},{width:175,height:76}),{x:121,y:114});
+assert.deepEqual(kaartPopupPositie({x:490,y:100},kader,maat),{x:328,y:118});
+assert.deepEqual(kaartPopupPositie({x:100,y:395},kader,maat),{x:122,y:297});
+assert.deepEqual(kaartPopupPositie({x:100,y:200},kader,{width:140,height:220}),{x:122,y:172});
+assert.deepEqual(kaartPopupPositie({x:100,y:100},kader,maat),{x:122,y:118});
+assert.deepEqual(kaartPopupPositie({x:490,y:395},kader,maat),{x:328,y:297});
+assert.deepEqual(kaartPopupPositie({x:250,y:200},{left:200,top:0,right:400,bottom:400},{width:180,height:80}),{x:212,y:218});
+assert.equal(kaartPopupPositie({x:-1,y:100},kader,maat),null);
+assert.equal(kaartPopupPositie({x:100,y:100},kader,{width:500,height:80}),null);
+console.log('Kaartpopup: positie naast object, flip, clamp, verticaal alternatief en onzichtbaar kader groen.');

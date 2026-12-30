@@ -6,7 +6,7 @@ import {annuleerHermesVragen,maakHermesSnapshot,zetHermesBasisSnapshot} from "@/
 import {haalHvcLokaalAgenda,leesHvcLokaal} from "@/lib/phonic-afval";
 import {AFVAL_BAKKEN,AFVAL_STANDAARD_URL,type AfvalAfspraak} from "@/lib/afvalkalender";
 import {betaaltermijnen,samHerinneringen} from "@/lib/sam-bewaking";
-import {speelSamHerinneringen} from "@/lib/sam-melding";
+import {registreerOchtendbriefing,speelSamHerinneringen} from "@/lib/sam-melding";
 import {dashboardDate} from "@/lib/tasks/day";
 
 function leesGemeld(account:string): Set<string> {
@@ -24,6 +24,18 @@ export function useHermesBewaking() {
   const inbox=useInbox();
   const aan=desktop&&settings.hermesAan&&ready&&!!account?.email;
   const eigenaar=account?.email;
+  const bronLog=useRef<{account:string;status:string}|null>(null);
+  useEffect(()=>{
+    if(!aan||!eigenaar||inbox.loading)return;
+    const status=inbox.error?"unavailable":"available";
+    if(bronLog.current?.account===eigenaar&&bronLog.current.status===status)return;
+    const c=new AbortController();let busy=false;
+    const meld=async()=>{if(busy||c.signal.aborted||document.visibilityState!=="visible")return;busy=true;
+      try{const results=await Promise.all(["mail","betalingen"].map(role=>fetch("/native/office",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({account:eigenaar,action:"source_status",role,status}),signal:AbortSignal.any([c.signal,AbortSignal.timeout(6000)])})));if(!c.signal.aborted&&results.every(r=>r.ok))bronLog.current={account:eigenaar,status};}
+      catch{/* Local session or screen guard may still be starting. Retry without fetching more mail. */}finally{busy=false;}
+    };
+    void meld();const timer=window.setInterval(()=>{if(bronLog.current?.account!==eigenaar||bronLog.current.status!==status)void meld();},60_000);return()=>{c.abort();clearInterval(timer);};
+  },[aan,eigenaar,inbox.loading,inbox.error]);
   useEffect(()=>()=>annuleerHermesVragen(),[aan,eigenaar]);
   const [klok,zetKlok]=useState(Date.now);
   const [afval,zetAfval]=useState<{account:string;config:string;opgehaald:number;afspraken:AfvalAfspraak[]}|null>(null);
@@ -71,7 +83,8 @@ export function useHermesBewaking() {
     const snapshot=maakHermesSnapshot(dashboardDate(new Date(klok)),inbox.items,brief.events,[],{morgen:brief.tomorrowEvents,
       mail:!inbox.loading&&!inbox.error,agenda:!calendarError,taken:false,afval:afvalActueel,weather});
     zetHermesBasisSnapshot(eigenaar,snapshot);
-    return()=>zetHermesBasisSnapshot(undefined,undefined);
+    let actueel=true;queueMicrotask(()=>{if(actueel)registreerOchtendbriefing(eigenaar,new Date(klok));});
+    return()=>{actueel=false;zetHermesBasisSnapshot(undefined,undefined);};
   },[aan,eigenaar,klok,inbox.items,inbox.loading,inbox.error,brief,calendarError,afvalActueel,weather]);
 
   const openstaand=useRef(new Set<string>());

@@ -1,0 +1,336 @@
+"use client";
+
+import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
+import {kaartCanvasKader} from '@/lib/gev/kaart-frustum';
+import {LAGEN,MEER_LAGEN,haalKaartlaag,type LaagId} from '@/lib/gev/focus-layer-data';
+import {KAART_EVENT,type KaartBedienEvent,type KaartResultaat} from "@/lib/gev/kaart-bediening";
+import {WERKROUTE_EVENT,type WerkrouteEvent} from "@/lib/gev/werkroute-kaart";
+import {kaartLaagBeschikbaar,kaartActieBeschikbaar,type KaartPlatform} from '@/lib/gev/kaart-platform';
+import {Globe2,Layers3,LocateFixed,MapPin,Map as MapIcon,Satellite,X} from 'lucide-react';
+import type {KaartLaag,KaartPunt,KaartDoel,KaartSelectie,maakFocusViewer} from '@/lib/gev/focus-viewer';
+import {kaartPopupPositie} from '@/lib/gev/kaart-popup';
+
+type Viewer=Awaited<ReturnType<typeof maakFocusViewer>>;
+import type {FocusKaartProps as Props} from "./FocusKaart";
+
+type KaartVoorkeur={basis:KaartLaag;lagen:LaagId[]};
+const kaartSleutel=(account:string)=>'focus:kaart-voorkeuren:v1:'+account.trim().toLowerCase();
+const leesKaartVoorkeur=(account:string):KaartVoorkeur=>{
+  const fallback:KaartVoorkeur={basis:'satelliet',lagen:[]};if(!account)return fallback;
+  try{const raw=localStorage.getItem(kaartSleutel(account));if(!raw)return fallback;const d=JSON.parse(raw);
+    return {basis:d.basis==='kaart'?'kaart':'satelliet',lagen:LAGEN.filter(l=>Array.isArray(d.lagen)&&d.lagen.includes(l.id)).map(l=>l.id)};
+  }catch{return fallback;}
+};
+const bewaarKaartVoorkeur=(account:string,v:KaartVoorkeur)=>{if(account)try{localStorage.setItem(kaartSleutel(account),JSON.stringify(v))}catch{/* Kaart blijft bruikbaar. */}};
+
+/** A visual layer, not a second assistant. No source requests when not on Mac dashboard. */
+export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,onGereed,platform='native'}:Props&{platform?:KaartPlatform}){
+  const native=platform==='native';
+  const canvas=useRef<HTMLDivElement>(null),credit=useRef<HTMLDivElement>(null),viewer=useRef<Viewer|null>(null);
+  const module=useRef<typeof import('@/lib/gev/focus-viewer')|null>(null);
+  const locatie=useRef<KaartPunt|null>(null),actiefRef=useRef(actief),zichtbaar=useRef(!verborgen),vergrendeld=useRef(native);
+  const [klaar,setKlaar]=useState(false),[fout,setFout]=useState(false),[gps,setGps]=useState(false);
+  const webLocatieVersie=useRef(0),webPrivacy=useRef(!!privacyOccluded);
+  const webLocatieGevraagd=useRef(false),webLocatieToegestaan=useRef(false);
+  webPrivacy.current=!!privacyOccluded;
+  const [webLocatieMelding,setWebLocatieMelding]=useState('');
+  useEffect(()=>{if(!native&&(verborgen||privacyOccluded)){webLocatieVersie.current++;locatie.current=null;setGps(false);setWebLocatieMelding('');}},[native,verborgen,privacyOccluded]);
+  useEffect(()=>{webLocatieGevraagd.current=false;webLocatieToegestaan.current=false;return()=>{webLocatieVersie.current++;};},[account]);
+  // The retired native glass trial must never reactivate from saved preferences.
+  useEffect(()=>{try{localStorage.removeItem('focus:native-glass-trial')}catch{}},[]);
+  const voorkeur=useRef<KaartVoorkeur>({basis:'satelliet',lagen:[]});
+  const [laag,setLaag]=useState<KaartLaag>('satelliet'),[menu,setMenu]=useState(false),[label,setLabel]=useState('Wereld');
+  const [laagBezig,setLaagBezig]=useState(false);
+  const [live,setLive]=useState<LaagId[]>([]),[liveStatus,setLiveStatus]=useState<Partial<Record<LaagId,string>>>({});
+  const [beschikbaar,setBeschikbaar]=useState(false);
+  const [punt,setPunt]=useState<KaartSelectie|null>(null);
+  const popup=useRef<HTMLButtonElement>(null),klikBegin=useRef<{x:number;y:number}|null>(null);
+  const [vluchtroute,setVluchtroute]=useState<{callsign:string;vertrek:string;bestemming:string}|null>(null);
+  useEffect(()=>{const callsign=punt?.callsign;if(!native||!actief||!callsign||! /^[A-Z0-9]{4,9}$/i.test(callsign)){setVluchtroute(null);return;}const c=new AbortController();setVluchtroute(null);const timer=setTimeout(()=>{void fetch('/native/kaart-vluchtroute?'+new URLSearchParams({callsign,...(Number.isFinite(punt?.lat)&&Number.isFinite(punt?.lon)?{lat:String(punt?.lat),lon:String(punt?.lon)}:{})}).toString(),{cache:'no-store',signal:c.signal}).then(r=>r.ok?r.json():null).then(d=>{if(!c.signal.aborted&&d&&typeof d.vertrek==='string'&&typeof d.bestemming==='string')setVluchtroute({callsign,vertrek:d.vertrek,bestemming:d.bestemming});}).catch(()=>{});},250);return()=>{clearTimeout(timer);c.abort();};},[native,actief,punt?.callsign]);
+  const wisselLive=(id:LaagId)=>{if(!kaartLaagBeschikbaar(platform,id))return;const prev=live;const lagen=prev.includes(id)?prev.filter(x=>x!==id):[...prev,id];voorkeur.current={...voorkeur.current,lagen};setLive(lagen);bewaarKaartVoorkeur(account,voorkeur.current);};
+  useEffect(()=>{
+    if(!actief||verborgen||!klaar||!beschikbaar)return;
+    const c=new AbortController();const v=viewer.current;const timers:ReturnType<typeof setInterval>[]=[];
+    for(const id of live){const cfg=LAGEN.find(x=>x.id===id);if(!cfg||!kaartLaagBeschikbaar(platform,id))continue;let busy=false;
+      const refresh=async()=>{if(busy||c.signal.aborted)return;busy=true;setLiveStatus(prev=>({...prev,[id]:'Ophalen…'}));try{
+        const data=await haalKaartlaag(id,c.signal,platform);if(c.signal.aborted)return;
+        v?.toonLaag(id,data,cfg.kleur);setLiveStatus(prev=>({...prev,[id]:data.status??(data.radar?'Actueel':`${data.punten.length} · ${new Date(data.tijd).toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'})}`)}));
+      }catch(err){if(!c.signal.aborted){v?.verwijderLaag(id);setLiveStatus(prev=>({...prev,[id]:err instanceof Error&&['Bronlimiet bereikt','CelesTrak gepauzeerd · bron niet beschikbaar'].includes(err.message)?err.message:'Bron niet beschikbaar'}));}}finally{busy=false}};
+      void refresh();timers.push(setInterval(()=>void refresh(),cfg.interval*1000));
+    }
+    return()=>{c.abort();for(const t of timers)clearInterval(t);for(const id of live)v?.verwijderLaag(id);};
+  },[actief,verborgen,klaar,beschikbaar,live,platform]);
+  const pane=useRef<HTMLDivElement>(null),surface=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{
+    if(!punt)return;
+    if(!actief||verborgen||privacyOccluded||!beschikbaar){setPunt(null);return;}
+    let frame=0,last=0,eerste=true;const start=performance.now();
+    const meet=(tijd:number)=>{
+      const box=popup.current,kader=pane.current;
+      if(!box||!kader)return;
+      if(tijd-last>=40||eerste){
+        last=tijd;
+        const anchor=viewer.current?.ankerPunt(punt),rect=kader.getBoundingClientRect();
+        const sx=rect.width/kader.offsetWidth,sy=rect.height/kader.offsetHeight;
+        let positie=null;
+        if(anchor&&sx>0&&sy>0){
+          let links=Math.max(rect.left,0),rechts=Math.min(rect.right,innerWidth),boven=Math.max(rect.top,0),onder=Math.min(rect.bottom,innerHeight);
+          // The pane is the interactive board; do not hide the card under the
+          // open or peeking left sidebar that can overlap the board.
+          const side=kader.closest('.gskin2-columns')?.querySelector<HTMLElement>('.gskin2-context-vak');
+          if(side){const r=side.getBoundingClientRect();const style=getComputedStyle(side);if(style.visibility!=='hidden'&&style.display!=='none'&&r.right>links&&r.left<rechts&&r.top<onder&&r.bottom>boven)links=Math.min(rechts,Math.max(links,r.right));}
+          const grens={left:(links-rect.left)/sx,top:(boven-rect.top)/sy,right:(rechts-rect.left)/sx,bottom:(onder-rect.top)/sy};
+          box.style.maxWidth=Math.max(0,Math.min(320,grens.right-grens.left-16))+'px';
+          positie=kaartPopupPositie({x:(anchor.x-rect.left)/sx,y:(anchor.y-rect.top)/sy},grens,{width:box.offsetWidth,height:box.offsetHeight});
+        }
+        if(positie){box.style.left=positie.x+'px';box.style.top=positie.y+'px';box.style.visibility='visible';eerste=false;}
+        else{
+          box.style.visibility='hidden';
+          // A programmatic file selection may need its first map flight and
+          // layer refresh before the stable marker reaches the visible frame.
+          if(!eerste||!punt.wachtOpKaart||tijd-start>3200){setPunt(null);return;}
+        }
+      }
+      frame=requestAnimationFrame(meet);
+    };
+    frame=requestAnimationFrame(meet);
+    return()=>cancelAnimationFrame(frame);
+  },[punt,actief,verborgen,privacyOccluded,beschikbaar]);
+
+  const [host,setHost]=useState<HTMLElement|null>(null),[hostChecked,setHostChecked]=useState(false);
+  useLayoutEffect(()=>{setHost(pane.current?.closest<HTMLElement>('#app-inhoud.gskin2-dashboard')??null);setHostChecked(true);},[]);
+  // One live Cesium surface covers the whole Mac dashboard. Its viewport is
+  // measured from the unchanged, interactive board frame, including its lines.
+  const kaderRef=useRef<{x:number;y:number;width:number;height:number;viewportWidth:number;viewportHeight:number}|null>(null);
+  const meetDoorkijk=()=>{
+    const kaart=pane.current,vlak=surface.current,bron=credit.current;
+    if(!kaart||!vlak||!bron)return;
+    const r=kaart.getBoundingClientRect(),v=vlak.getBoundingClientRect();
+    const schaal=vlak.offsetWidth?v.width/vlak.offsetWidth:0;
+    if(!(schaal>0&&r.width>0&&r.height>0&&v.height>0))return;
+    const x=(r.left-v.left)/schaal,y=(r.top-v.top)/schaal,w=r.width/schaal,h=r.height/schaal,vw=v.width/schaal,vh=v.height/schaal;
+    const kader={x,y,width:w,height:h,viewportWidth:vw,viewportHeight:vh};kaderRef.current=kader;
+    const canvasKader=kaartCanvasKader(kader);if(!canvasKader)return;
+    const vals={'--kaart-kader-links':x,'--kaart-kader-boven':y,'--kaart-kader-rechts':Math.max(0,vw-x-w),'--kaart-kader-onder':Math.max(0,vh-y-h),'--kaart-canvas-links':canvasKader.x,'--kaart-canvas-boven':canvasKader.y,'--kaart-canvas-breedte':canvasKader.width,'--kaart-canvas-hoogte':canvasKader.height};
+    for(const [key,value] of Object.entries(vals)){const px=`${value}px`;if(vlak.style.getPropertyValue(key)!==px)vlak.style.setProperty(key,px);}
+    Object.assign(bron.style,{left:`${x+8}px`,right:`${Math.max(0,vw-x-w)+12}px`,bottom:`${Math.max(0,vh-y-h)+5}px`});
+    viewer.current?.kader(kader);
+  };
+  // Map and attribution share one measured lower edge, not the board's potentially stale height.
+  useLayoutEffect(()=>{
+    const kaart=pane.current,board=kaart?.closest<HTMLElement>('.gskin2-vooruitzicht');if(!kaart||!board)return;
+    let frame=0;let as:HTMLElement|null=null;let baan:HTMLElement|null=null;
+    const clear=()=>{kaart.style.removeProperty('--kaart-hoogte');delete kaart.dataset.kaartGrens;};
+    const measure=()=>{
+      frame=0;const next=board.querySelector<HTMLElement>('.komend-as'),nextBaan=next?.parentElement??null;
+      if(next!==as){if(as)ro.unobserve(as);as=next;if(as)ro.observe(as);}
+      if(nextBaan!==baan){if(baan)ro.unobserve(baan);baan=nextBaan;if(baan)ro.observe(baan);}
+      const rect=kaart.getBoundingClientRect(),line=as?.getBoundingClientRect();
+      if(!line||!line.width||!kaart.offsetWidth||!rect.width){clear();meetDoorkijk();return;}
+      const scale=rect.width/kaart.offsetWidth, y=Math.floor(line.top)+.5;
+      if(!Number.isFinite(scale)||scale<=0||y<=rect.top){clear();meetDoorkijk();return;}
+      const px=`${Math.max(0,Math.floor((y-rect.top)/scale-.5))}px`;
+      if(kaart.style.getPropertyValue('--kaart-hoogte')!==px)kaart.style.setProperty('--kaart-hoogte',px);
+      kaart.dataset.kaartGrens='true';meetDoorkijk();
+    };
+    const schedule=()=>{if(!frame)frame=requestAnimationFrame(measure);};
+    const ro=new ResizeObserver(schedule);ro.observe(board);ro.observe(kaart);if(surface.current)ro.observe(surface.current);
+    const mo=new MutationObserver(schedule);mo.observe(board,{childList:true,subtree:true});
+    window.addEventListener('resize',schedule);window.addEventListener('scroll',schedule,{capture:true,passive:true});
+    measure();
+    return()=>{if(frame)cancelAnimationFrame(frame);mo.disconnect();ro.disconnect();window.removeEventListener('resize',schedule);window.removeEventListener('scroll',schedule,true);clear();};
+  },[verborgen,actief,klaar,host]);
+  const flight=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const reduced=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const cancelFlight=()=>{if(flight.current){clearTimeout(flight.current);flight.current=null;}};
+  const vlieg=(doel:KaartDoel,delay=0)=>{cancelFlight();setLabel(doel.label??'Kaart');flight.current=setTimeout(()=>viewer.current?.vlieg(doel,reduced()?0:2.1),reduced()?0:delay);};
+  // Automatic news/traffic speech waits for actual camera arrival, not a
+  // hard-coded sleep or the instant a flight merely starts.
+  const vliegBevestigd=(doel:KaartDoel,signal:AbortSignal):Promise<boolean>=>new Promise(resolve=>{
+    cancelFlight();setLabel(doel.label??'Kaart');
+    const v=viewer.current;if(!v||signal.aborted){resolve(false);return;}
+    let klaar=false;let timer:ReturnType<typeof setTimeout>;
+    const finish=(ok:boolean)=>{if(klaar)return;klaar=true;clearTimeout(timer);signal.removeEventListener('abort',cancel);resolve(ok&&!signal.aborted&&!vergrendeld.current&&zichtbaar.current);};
+    const cancel=()=>{v.viewer.camera.cancelFlight();finish(false);};
+    signal.addEventListener('abort',cancel,{once:true});
+    timer=setTimeout(()=>{if(signal.aborted||vergrendeld.current||!zichtbaar.current){finish(false);return;}v.vlieg(doel,reduced()?0:2.1,finish);},0);
+  });
+  const terug=()=>{if(module.current)vlieg(module.current.rustDoel(locatie.current));};
+  // Every web visit/foreground return can use the Windows browser's own
+  // position, never the Mac at home. No polling, persistence or API payload.
+  // Ask the browser at most once automatically while permission is unknown;
+  // subsequent automatic refreshes require a grant. The button may retry.
+  const vraagWebLocatie=async(handmatig=false)=>{
+    if(native||!module.current||!zichtbaar.current||webPrivacy.current||document.visibilityState!=='visible')return;
+    const versie=++webLocatieVersie.current;
+    const geldig=()=>versie===webLocatieVersie.current&&zichtbaar.current&&!webPrivacy.current&&document.visibilityState==='visible'&&!!module.current;
+    const geenLocatie=(melding:string)=>{if(!geldig())return;locatie.current=null;setGps(false);setWebLocatieMelding(melding);terug();};
+    if(!('geolocation' in navigator)){geenLocatie('Locatie is niet beschikbaar in deze browser.');return;}
+    let toestemming:PermissionState|undefined;
+    try{toestemming=(await navigator.permissions?.query({name:'geolocation'}))?.state;}catch{/* Older browsers use their native prompt. */}
+    if(!geldig())return;
+    if(toestemming==='denied'){webLocatieToegestaan.current=false;geenLocatie('Geen locatietoegang. De wereldkaart blijft beschikbaar.');return;}
+    if(!handmatig&&toestemming!=='granted'&&webLocatieGevraagd.current&&!webLocatieToegestaan.current){geenLocatie('Geen locatietoegang. De wereldkaart blijft beschikbaar.');return;}
+    webLocatieGevraagd.current=true;setWebLocatieMelding('Locatie ophalen…');
+    navigator.geolocation.getCurrentPosition(position=>{
+      if(!geldig()||!module.current)return;
+      const p={lat:Math.round(position.coords.latitude*100)/100,lon:Math.round(position.coords.longitude*100)/100};
+      if(!module.current.geldigPunt(p)){geenLocatie('Locatie is niet beschikbaar.');return;}
+      webLocatieToegestaan.current=true;locatie.current=p;setGps(true);setWebLocatieMelding('');
+      const doel=module.current.rustDoel(p);vlieg(actiefRef.current?{...doel,hoogte:36000}:doel);
+    },error=>{if(geldig()){if(error.code===1)webLocatieToegestaan.current=false;geenLocatie(error.code===1?'Geen locatietoegang. De wereldkaart blijft beschikbaar.':'Locatie niet beschikbaar. De wereldkaart blijft beschikbaar.');}},
+    {enableHighAccuracy:false,timeout:6000,maximumAge:0});
+  };
+  useEffect(()=>{
+    if(native||!klaar)return;
+    if(!beschikbaar||verborgen||privacyOccluded){webLocatieVersie.current++;locatie.current=null;setGps(false);setWebLocatieMelding('');if(module.current&&viewer.current){cancelFlight();setLabel('Wereld');viewer.current.vlieg(module.current.kaartWereld(),0);}return;}
+    void vraagWebLocatie();
+    return()=>{webLocatieVersie.current++;};
+  },[native,klaar,beschikbaar,verborgen,privacyOccluded,account]);
+  const mijnOmgeving=()=>{if(native){terug();return;}void vraagWebLocatie(true);};
+  const werkrouteInBeeld=useRef(false);
+  const routeTeller=useRef(0);
+  const [werkrouteVersie,setWerkrouteVersie]=useState<number|null>(null);
+  useEffect(()=>{
+    if(!native||werkrouteVersie===null||!actief||verborgen||privacyOccluded||!beschikbaar||!klaar)return;
+    const c=new AbortController();const v=viewer.current;let bezig=false;
+    const refresh=async()=>{
+      if(bezig||c.signal.aborted||vergrendeld.current||!zichtbaar.current||!werkrouteInBeeld.current)return;
+      bezig=true;
+      try{
+        // Fixed public Dutch feed, exactly the existing map-layer endpoint.
+        // No route coordinates, work address, or personal location are sent.
+        const data=await haalKaartlaag('verkeer',AbortSignal.any([c.signal,AbortSignal.timeout(16000)]),platform);
+        if(c.signal.aborted||vergrendeld.current||!werkrouteInBeeld.current)return;
+        v?.toonWerkrouteFiles(data);
+      }catch{
+        if(!c.signal.aborted)v?.wisWerkrouteFiles();
+      }finally{bezig=false;}
+    };
+    void refresh();const timer=setInterval(()=>void refresh(),(LAGEN.find(l=>l.id==='verkeer')?.interval??120)*1000);
+    return()=>{c.abort();clearInterval(timer);v?.wisWerkrouteFiles();};
+  },[native,werkrouteVersie,actief,verborgen,privacyOccluded,beschikbaar,klaar,account]);
+
+  const wisWerkroute=()=>{
+    const had=werkrouteInBeeld.current;werkrouteInBeeld.current=false;setWerkrouteVersie(null);
+    const removed=viewer.current?.verwijderWerkroute();
+    if((had||removed)&&module.current&&viewer.current){
+      cancelFlight();const doel=module.current.rustDoel(locatie.current);setLabel(doel.label??'Kaart');viewer.current.vlieg(doel,0);
+    }
+  };
+  useEffect(()=>{if(privacyOccluded)wisWerkroute();},[privacyOccluded]);
+  const open=()=>{if(!klaar)return;onActief(true);if(module.current&&locatie.current)vlieg({...module.current.rustDoel(locatie.current),hoogte:36000},420);};
+  useEffect(()=>{viewer.current?.interactie(actief&&!verborgen&&!privacyOccluded);},[actief,verborgen,privacyOccluded,klaar]);
+  useEffect(()=>{actiefRef.current=actief;if(!actief){setMenu(false);wisWerkroute();terug();}},[actief]);
+  useEffect(()=>{zichtbaar.current=!verborgen;setBeschikbaar(!verborgen&&!vergrendeld.current&&document.visibilityState==='visible');if(verborgen){wisWerkroute();if(actiefRef.current)onActief(false);}viewer.current?.zicht(!verborgen&&!vergrendeld.current&&document.visibilityState==='visible');},[verborgen]);
+  useEffect(()=>{
+    onGereed(false);setKlaar(false);setFout(false);setBeschikbaar(false);setPunt(null);locatie.current=null;setGps(false);setLabel('Wereld');werkrouteInBeeld.current=false;setWerkrouteVersie(null);
+    const opgeslagen=leesKaartVoorkeur(account);opgeslagen.lagen=opgeslagen.lagen.filter(id=>kaartLaagBeschikbaar(platform,id));voorkeur.current=opgeslagen;setLaag(opgeslagen.basis);setLive(opgeslagen.lagen);setLiveStatus({});
+    if(!hostChecked||!account||!canvas.current||!credit.current)return;
+    const controller=new AbortController();let disposed=false;let resize:ResizeObserver|null=null;
+    const lees=async()=>{
+      if(!native||!zichtbaar.current||vergrendeld.current||document.visibilityState!=='visible')return;
+      try{const r=await fetch('/native/route-location',{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(19000)])});
+        if(!r.ok||disposed)return;const d=await r.json();if(!module.current?.geldigPunt(d)||disposed)return;
+        // Centre at a neighbourhood-scale location. No address, private pin,
+        // cloud agent context, or persistent location history.
+        const p={lat:Math.round(d.lat*100)/100,lon:Math.round(d.lon*100)/100};
+        const moved=locatie.current?.lat!==p.lat||locatie.current?.lon!==p.lon;locatie.current=p;setGps(true);
+        if(moved&&!actiefRef.current)terug();
+      }catch{/* Existing map remains; no false GPS claim. */}
+    };
+    const init=async()=>{
+      try{
+        // The Vite Mac build copies Cesium's runtime assets to this fixed local path.
+        (globalThis as typeof globalThis&{CESIUM_BASE_URL?:string}).CESIUM_BASE_URL='/cesium/';
+        const mod=await import('@/lib/gev/focus-viewer');if(disposed||!canvas.current||!credit.current)return;
+        module.current=mod;const v=await mod.maakFocusViewer(canvas.current,credit.current);if(disposed){v.destroy();return;}
+        viewer.current=v;if(kaderRef.current)v.kader(kaderRef.current);v.viewer.scene.renderError.addEventListener((_scene,err)=>{console.error("Focus-kaart renderfout",err instanceof Error?err.message:String(err));if(!disposed){setFout(true);setKlaar(false);onGereed(false);onActief(false);v.zicht(false);}});
+        const actual=await v.laag(opgeslagen.basis);if(disposed)return;
+        if(actual)setLaag(actual);setKlaar(true);onGereed(true);v.zicht(zichtbaar.current&&!vergrendeld.current&&document.visibilityState==='visible');
+        resize=new ResizeObserver(()=>{v.resize();meetDoorkijk();});resize.observe(canvas.current);void lees();
+      }catch(err){console.error("Focus-kaart initialisatie",err instanceof Error?err.stack||err.message:String(err));if(!disposed){setFout(true);onGereed(false);onActief(false);}}
+    };
+    void init();
+    const timer=native?setInterval(()=>void lees(),15*60*1000):undefined;
+    const visibility=()=>{if(vergrendeld.current||document.visibilityState!=='visible')wisWerkroute();setBeschikbaar(zichtbaar.current&&!vergrendeld.current&&document.visibilityState==='visible');viewer.current?.zicht(zichtbaar.current&&!vergrendeld.current&&document.visibilityState==='visible');if(document.visibilityState==='visible'&&!vergrendeld.current)void lees();};
+    let lockVersion=0;
+    const lock=(e:Event)=>{const v=(e as CustomEvent).detail;if(typeof v?.locked!=='boolean')return;lockVersion++;vergrendeld.current=v.locked;visibility();};
+    if(native){
+      window.addEventListener('gskin:screen-lock',lock);
+      void fetch('/native/screen-lock',{cache:'no-store',signal:controller.signal}).then(r=>r.ok?r.json():null).then(v=>{if(!disposed&&lockVersion===0&&typeof v?.locked==='boolean'){vergrendeld.current=v.locked;visibility();}}).catch(()=>{});
+    }else{
+      // Browser visibility is the available lifecycle contract; never query
+      // or simulate a Mac screen lock. No background GPS polling.
+      vergrendeld.current=false;visibility();
+    }
+    document.addEventListener('visibilitychange',visibility);
+    const key=(e:KeyboardEvent)=>{if(e.key==='Escape'&&actiefRef.current){onActief(false);}};window.addEventListener('keydown',key);
+    return()=>{disposed=true;controller.abort();clearInterval(timer);cancelFlight();resize?.disconnect();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('gskin:screen-lock',lock);window.removeEventListener('keydown',key);viewer.current?.destroy();viewer.current=null;module.current=null;locatie.current=null;};
+  },[account,hostChecked,host,native,platform]);
+  const kies=async(next:KaartLaag)=>{if(next===laag)return laag;if(!viewer.current||laagBezig)return null;setLaagBezig(true);try{const actual=await viewer.current.laag(next);if(actual){setLaag(actual);voorkeur.current={...voorkeur.current,basis:next};bewaarKaartVoorkeur(account,voorkeur.current);}return actual;}catch{return null;}finally{setLaagBezig(false);}};
+  useEffect(()=>{
+    const listener=(e:Event)=>{const d=(e as CustomEvent<KaartBedienEvent>).detail;if(!d?.opdracht||!d.signal||d.signal.aborted)return;
+      const opdracht=d.opdracht;
+      const uitvoer=async():Promise<KaartResultaat>=>{
+        if(!kaartActieBeschikbaar(platform,opdracht.actie))return {beschikbaar:false,reden:'Deze kaartopdracht is alleen op Focus voor Mac beschikbaar.'};
+        const v=viewer.current,mod=module.current;if(!v||!mod||!klaar||verborgen||vergrendeld.current)return {beschikbaar:false,reden:'Open het Focus-dashboard om de kaart te bedienen.'};
+        if(opdracht.actie==='sluit'){onActief(false);setMenu(false);return {beschikbaar:true,resultaat:'Kaart gesloten'};}
+        if(opdracht.actie==='open'){if(!actief)open();return {beschikbaar:true,resultaat:'Kaart geopend'};}
+        if(opdracht.actie==='basis'){const actual=await kies(opdracht.waarde as KaartLaag);return {beschikbaar:actual!==null,resultaat:actual==='kaart'?'Stratenkaart':'Satellietkaart'};}
+        if(opdracht.actie==='laag'){const id=opdracht.waarde as LaagId;if(!kaartLaagBeschikbaar(platform,id))return {beschikbaar:false,reden:'Deze live laag is alleen op Focus voor Mac beschikbaar.'};const next=opdracht.aan?[...new Set([...live,id])]:live.filter(x=>x!==id);voorkeur.current={...voorkeur.current,lagen:next};setLive(next);bewaarKaartVoorkeur(account,voorkeur.current);if(opdracht.aan&&!actief)open();return {beschikbaar:true,resultaat:`Kaartlaag ${opdracht.aan?'ingeschakeld':'uitgeschakeld'}`};}
+        if(opdracht.actie==='wereld'){onActief(true);vlieg(mod.kaartWereld());return {beschikbaar:true,resultaat:'Wereldkaart'};}
+        if(opdracht.actie==='omgeving'){if(!locatie.current)return {beschikbaar:false,reden:'Geen actuele Mac-locatie.'};onActief(true);vlieg({...mod.rustDoel(locatie.current),hoogte:36000});return {beschikbaar:true,resultaat:'Omgeving getoond'};}
+        if(opdracht.actie==='zoom_in'||opdracht.actie==='zoom_uit'){onActief(true);cancelFlight();v.viewer.camera.cancelFlight();const hoogte=v.viewer.camera.positionCartographic.height;if(opdracht.actie==='zoom_in')v.viewer.camera.zoomIn(Math.max(0,Math.min(hoogte*.42,hoogte-3500)));else v.viewer.camera.zoomOut(Math.max(0,Math.min(hoogte*.72,23000000-hoogte)));v.viewer.scene.requestRender();return {beschikbaar:true,resultaat:'Zoom aangepast'};}
+        if(opdracht.actie==='file'){
+          const data=await haalKaartlaag('verkeer',d.signal,platform);d.signal.throwIfAborted();const p=data.punten.find(x=>x.id===opdracht.waarde);if(!p)return {beschikbaar:false,reden:'Geen bevestigde exacte locatie voor deze file in de actuele kaartbron.'};
+          setLive(prev=>prev.includes('verkeer')?prev:[...prev,'verkeer']);onActief(true);setPunt({label:p.label,detail:p.detail,laag:'verkeer',sleutel:p.id,wachtOpKaart:true});
+          let lat=p.lat,lon=p.lon,hoogte=14000;
+          if(p.lijn&&p.lijn.length>=4){const lats=p.lijn.filter((_,i)=>i%2===1),lons=p.lijn.filter((_,i)=>i%2===0);lat=(Math.min(...lats)+Math.max(...lats))/2;lon=(Math.min(...lons)+Math.max(...lons))/2;hoogte=Math.max(8500,Math.min(500000,Math.max(Math.max(...lats)-Math.min(...lats),Math.max(...lons)-Math.min(...lons))*180000));}
+          const doel={lat,lon,hoogte,label:p.label};if(opdracht.automatisch){const ok=await vliegBevestigd(doel,d.signal);return ok?{beschikbaar:true,resultaat:'Filelocatie getoond'}:{beschikbaar:false,reden:'Kaartvlucht niet voltooid.'};}vlieg(doel);return {beschikbaar:true,resultaat:'Filelocatie getoond'};
+        }
+        if(opdracht.actie==='plaats'){
+          const response=await fetch('/native/kaart-plaats',{method:'POST',credentials:'same-origin',cache:'no-store',signal:d.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({plaats:opdracht.waarde,niveau:opdracht.niveau})});
+          if(!response.ok)return {beschikbaar:false,reden:'Geen eenduidige openbare kaartlocatie gevonden.'};const raw=await response.json();d.signal.throwIfAborted();if(!mod.geldigPunt(raw)||typeof (raw as Partial<KaartDoel>).hoogte!=='number'||typeof (raw as Partial<KaartDoel>).label!=='string')return {beschikbaar:false,reden:'Ongeldige kaartlocatie.'};
+          const p=raw as KaartDoel;onActief(true);setPunt(null);if(opdracht.automatisch){const ok=await vliegBevestigd(p,d.signal);return ok?{beschikbaar:true,resultaat:`${p.label} getoond`}:{beschikbaar:false,reden:'Kaartvlucht niet voltooid.'};}vlieg(p);return {beschikbaar:true,resultaat:`${p.label} getoond`};
+        }
+        return {beschikbaar:false,reden:'Onbekende kaartopdracht.'};
+      };void uitvoer().then(d.antwoord).catch(()=>d.antwoord({beschikbaar:false,reden:'Kaartopdracht niet uitgevoerd.'}));
+    };window.addEventListener(KAART_EVENT,listener);return()=>window.removeEventListener(KAART_EVENT,listener);
+  });
+  useEffect(()=>{
+    const listener=(e:Event)=>{
+      const d=(e as CustomEvent<WerkrouteEvent>).detail;
+      if(!d||d.account!==account||d.signal.aborted)return;
+      if(!native){d.antwoord(false);return;}
+      const v=viewer.current;
+      if(!v||!klaar||verborgen||privacyOccluded||vergrendeld.current||document.visibilityState!=='visible'){d.antwoord(false);return;}
+      cancelFlight();setPunt(null);setMenu(false);werkrouteInBeeld.current=true;onActief(true);setLabel('Route naar je werk');setWerkrouteVersie(++routeTeller.current);
+      void v.toonWerkroute(d.lijn,reduced()?0:2.1,d.signal).then(ok=>{
+        if(!ok||d.signal.aborted||vergrendeld.current||!zichtbaar.current){wisWerkroute();d.antwoord(false);return;}
+        d.antwoord(true);
+      }).catch(()=>{wisWerkroute();d.antwoord(false);});
+    };
+    window.addEventListener(WERKROUTE_EVENT,listener);
+    return()=>window.removeEventListener(WERKROUTE_EVENT,listener);
+  });
+  const beeld=<><div className="focus-kaart-canvas" ref={canvas} onPointerDownCapture={e=>{klikBegin.current={x:e.clientX,y:e.clientY};}} onClick={e=>{if(!actief||privacyOccluded)return;const begin=klikBegin.current;klikBegin.current=null;if(begin&&Math.hypot(begin.x-e.clientX,begin.y-e.clientY)>6)return;setMenu(false);const rect=e.currentTarget.getBoundingClientRect();const v=viewer.current;const position={x:(e.clientX-rect.left)/(e.currentTarget.currentCSSZoom||1),y:(e.clientY-rect.top)/(e.currentTarget.currentCSSZoom||1)};setPunt(v?.kiesPunt(position as Parameters<Viewer['kiesPunt']>[0])??null);}}/><div className="focus-kaart-sluier" aria-hidden="true"/></>;
+  const credits=<div className={`focus-kaart-credits${host?' focus-kaart-credits-vast':''}`} ref={credit} data-actief={actief&&klaar} data-afgedekt={!!privacyOccluded} hidden={!klaar||verborgen||fout} inert={!!privacyOccluded}/>;
+  return <div ref={pane} className="focus-kaart" data-laag={laag} data-actief={actief&&klaar} data-gereed={klaar} hidden={verborgen||fout} aria-hidden={verborgen||fout||undefined}>
+    {hostChecked&&(host?createPortal(<><div ref={surface} className="focus-kaart focus-kaart-achtergrond" data-laag={laag} data-actief={actief&&klaar} data-gereed={klaar} data-afgedekt={!!privacyOccluded} hidden={verborgen||fout}>{beeld}<div className="focus-kaart-rand boven"/><div className="focus-kaart-rand onder"/><div className="focus-kaart-rand links"/><div className="focus-kaart-rand rechts"/></div>{credits}</>,host):<>{beeld}{credits}</>)}
+    {klaar&&<div className="focus-kaart-bediening">
+      {!actief?<button className="glass-float focus-ring focus-kaart-knop" title="Kaart bekijken" aria-label="Kaart bekijken" onClick={open}><Globe2 size={17}/></button>:<>
+        <div className="focus-kaart-label"><MapPin size={14}/><span>{label}{!gps&&label==='Wereld'?' · locatie onbekend':''}</span></div>
+        <button className="glass-float focus-ring focus-kaart-knop" title="Mijn omgeving" aria-label="Mijn omgeving" disabled={native&&!gps} onClick={mijnOmgeving}><LocateFixed size={17}/></button>
+        <button className="glass-float focus-ring focus-kaart-knop" title="Wereld" aria-label="Wereld" onClick={()=>module.current&&vlieg(module.current.kaartWereld())}><Globe2 size={17}/></button>
+        <button className="glass-float focus-ring focus-kaart-knop" title={laag==='satelliet'?'Wissel naar stratenkaart':'Wissel naar satellietkaart'} aria-label={laag==='satelliet'?'Wissel naar stratenkaart':'Wissel naar satellietkaart'} disabled={laagBezig} onClick={()=>void kies(laag==='satelliet'?'kaart':'satelliet')}>{laag==='satelliet'?<MapIcon size={17}/>:<Satellite size={17}/>}</button>
+        <button className="glass-float focus-ring focus-kaart-knop" title="Kaartlagen" aria-label="Kaartlagen" aria-expanded={menu} onClick={()=>setMenu(!menu)}><Layers3 size={17}/></button>
+        <button className="glass-float focus-ring focus-kaart-knop" title="Terug naar briefjes" aria-label="Terug naar briefjes" onClick={()=>onActief(false)}><X size={17}/></button>
+      </>}
+      {actief&&menu&&<div className="focus-kaart-menu glass-float" aria-label="Kaartlagen"><p>Live kaartlagen</p>{LAGEN.filter(item=>kaartLaagBeschikbaar(platform,item.id)).map(item=><label key={item.id} className="focus-live-laag"><input type="checkbox" checked={live.includes(item.id)} onChange={()=>wisselLive(item.id)}/><span>{item.label}<small>{live.includes(item.id)?liveStatus[item.id]||'Ophalen…':item.scope} · {item.bron}</small></span></label>)}{native?<details><summary>Meer lagen · bron nog nodig</summary>{MEER_LAGEN.map(([naam,reden])=><p key={naam}>{naam}<small>{reden}</small></p>)}</details>:<small>Live bronnen en persoonlijke routes zijn beschikbaar in Focus voor Mac.</small>}</div>}
+    </div>}
+    {!native&&actief&&webLocatieMelding&&<div className="focus-kaart-punt glass-float" role="status">{webLocatieMelding}</div>}
+    {actief&&punt&&<button ref={popup} className="focus-kaart-punt glass-float focus-kaart-punt-context" aria-label="Sluit kaartobjectinformatie" title={punt.callsign?"Positie geschat tussen ADS-B-metingen":undefined} onClick={()=>setPunt(null)}>{punt.label}{vluchtroute&&vluchtroute.callsign===punt.callsign&&<small title="Gebruikelijke callsign-route, niet bevestigd voor deze vlucht. Bron: ADSBDB">{vluchtroute.vertrek} → {vluchtroute.bestemming}</small>}{punt.detail&&<small>{punt.detail}</small>}</button>}
+  </div>;
+}

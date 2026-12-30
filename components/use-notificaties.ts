@@ -1,5 +1,6 @@
 "use client";
 
+import {startAchtergrondPoll,BESPAAR_INTERVAL} from "@/lib/achtergrond-poll";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { speelNieuweMailMelding } from "@/lib/sam-melding";
 import type { MailAssessment } from "@/lib/agent/types";
@@ -51,9 +52,7 @@ export function useNotificaties(actief: boolean) {
 
   useEffect(() => {
     if (!actief) return;
-    void laad();
-    const timer = window.setInterval(() => void laad(), 180_000);
-    return () => window.clearInterval(timer);
+    return startAchtergrondPoll({normaal:180_000,vergrendeld:BESPAAR_INTERVAL.inbox,run:laad,zicht:true});
   }, [actief, laad]);
 
   const gemist = items.filter((item) => item.classification === "unclassified");

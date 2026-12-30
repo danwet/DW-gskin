@@ -29,11 +29,15 @@ function useConfig(account:string) {
   return [config,(patch:Partial<PhonicConfig>)=>{if(account)setConfig(bewaarPhonicConfig(account,patch));}] as const;
 }
 const stateText={idle:"In rust",armed:"Wacht lokaal op ‘Hey Sam’",wake:"Hey Sam herkend",connecting:"Verbinding maken",listening:"Sam luistert",thinking:"Sam denkt",speaking:"Sam spreekt",error:"Niet beschikbaar"} as const;
-export function PhonicInstellingen({view}:{view:"dashboard"|"settings"}){
+type PhonicInstellingenView="dashboard"|"settings"|"account"|"conversation";
+export function PhonicInstellingen({view}:{view:PhonicInstellingenView}){
   const {desktop,account}=useApp();
   return <PhonicInstellingenPaneel desktop={desktop} owner={account?.email??""} view={view}/>;
 }
-export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;owner:string;view:"dashboard"|"settings"}){
+export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;owner:string;view:PhonicInstellingenView}){
+  // Legacy dashboard/settings retain every original control; the desktop
+  // navigation offers separate account+budget and conversation+audio views.
+  const accountView=view==="settings"||view==="account",gesprekView=view==="settings"||view==="conversation",budgetView=view==="dashboard"||view==="account",audioView=view==="dashboard"||view==="conversation";
   const [cfg,save]=useConfig(owner);
   const state=usePhonicState();
   const [credential,setCredential]=useState("");
@@ -81,7 +85,7 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
   const [pairCode,setPairCode]=useState("");const [pairMessage,setPairMessage]=useState("");
   const [privateDashboardEnabled,setPrivateDashboardEnabled]=useState(false);
   async function dashboardPermission(enabled?:boolean){try{const r=await fetch("/native/phonic-remote/dashboard",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({account:owner,...(enabled===undefined?{}:{enabled})}),cache:"no-store"});const data=await r.json().catch(()=>({}));if(!r.ok)throw Error(data.error||"Privé dashboardtoegang niet beschikbaar.");setPrivateDashboardEnabled(data.enabled===true);if(enabled!==undefined)setPairMessage(enabled?"Privé Focus-dashboard toegestaan voor de huidige koppeling.":"Privé dashboardtoegang ingetrokken.");}catch(e){if(enabled!==undefined)setPairMessage(e instanceof Error?e.message:"Privé dashboardtoegang niet beschikbaar.");}}
-  useEffect(()=>{if(desktop&&cfg.enabled&&cfg.mobile&&owner)void dashboardPermission();else setPrivateDashboardEnabled(false);},[desktop,cfg.enabled,cfg.mobile,owner]);
+  useEffect(()=>{if(view!=="account"&&desktop&&cfg.enabled&&cfg.mobile&&owner)void dashboardPermission();else setPrivateDashboardEnabled(false);},[desktop,cfg.enabled,cfg.mobile,owner,view]);
   async function pairMobile(revoke=false){
     setError("");setPending(true);setPairMessage("");
     try{await phonicRemotePost("config",{account:owner,enabled:cfg.enabled&&cfg.mobile,voice:cfg.voice,karakter:leesSamKarakter(),delen:cfg.delen,memory:cfg.memory,limit_minutes:cfg.limitMinutes,reset_day:cfg.resetDay,tijd:new Date().toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam"})});const r=await phonicRemotePost<{token?:string;paired:boolean}>("pair",{account:owner,revoke});setPairCode(r.token??"");setPrivateDashboardEnabled(false);setPairMessage(revoke?"Koppelcode ingetrokken.":"Kopieer deze code naar je iPhone. Deel hem niet met anderen.");}
@@ -140,8 +144,8 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
         <div className="min-w-0 flex-1"><h3 className="text-[20px] font-semibold tracking-tight">Phonic-1.1</h3><div className="mt-1 text-[12px] text-[var(--muted)]">Realtime gesprek · gedeeld geheugen met Hermes</div></div>
         <span className="rounded-full border border-[var(--line)] px-2.5 py-1 text-[11px] text-[var(--muted)]">{cfg.enabled?stateText[state.state]:"Uit"}</span>
       </div>
-      {blocked?<p className="text-[13px] text-[var(--muted)]">Phonic is beschikbaar in de Mac-app met een aangemeld Focus-account.</p>:view==="settings"?<>
-        <div className="rounded-xl border border-[var(--line)] p-3 space-y-2">
+      {blocked?<p className="text-[13px] text-[var(--muted)]">Phonic is beschikbaar in de Mac-app met een aangemeld Focus-account.</p>:(accountView||gesprekView)?<>
+        {accountView&&<div className="rounded-xl border border-[var(--line)] p-3 space-y-2">
           <div className="flex items-center justify-between gap-2"><p className="text-[14px] font-medium">Phonic-account</p><span className="text-[11px] text-[var(--muted)]">{status?.configured?"Sleutel opgeslagen":status?.credential_state==="locked"?"Sleutelhanger vergrendeld":status?"Niet gekoppeld":"Controleren…"}</span></div>
           {status?.credential_state==="locked"&&<p className="text-[12px] text-[var(--muted)]">De bestaande sleutel is niet gewist. macOS vraagt na een gewijzigde app-handtekening opnieuw om toestemming.</p>}
           {status&&<button type="button" className={button} disabled={pending||state.active} onClick={()=>void unlockKeychain()}>Sleutelhanger ontgrendelen</button>}
@@ -153,7 +157,8 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
             <a href="https://phonic.ai" target="_blank" rel="noreferrer" className={button+" inline-flex items-center gap-1.5"}>Phonic-account <ExternalLink size={12}/></a>
           </div>
           <p className="text-[11px] text-[var(--muted)]">De sleutel wordt uitsluitend in je macOS-sleutelhanger opgeslagen; nooit in Supabase of de browseropslag.</p>
-        </div>
+        </div>}
+        {gesprekView&&<>
         <Toggle title="Phonic gebruiken" sub="De enige stem voor gesprekken, briefings en meldingen." on={cfg.enabled} disabled={!status?.configured||pending} onChange={()=>save({enabled:!cfg.enabled,wake:cfg.enabled?false:cfg.wake})}/>
         <Toggle title="‘Hey Sam’ herkennen" sub="Met expliciete macOS-toestemming; uitsluitend een lokaal model voor het wake-woord." on={cfg.wake&&cfg.enabled} disabled={!cfg.enabled||state.active} onChange={()=>save({wake:!cfg.wake})}/>
         <Toggle title="Het Brein gebruiken tijdens gesprekken" sub="Belangrijke feiten na afloop lokaal verwerken; alleen passende herinneringen op een concrete vraag teruggeven aan Phonic." on={cfg.memory} disabled={!cfg.enabled||state.active} onChange={()=>save({memory:!cfg.memory})}/>
@@ -177,16 +182,17 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
         </div>
         <div className="flex flex-wrap gap-2"><button type="button" className={button+" inline-flex items-center gap-2"} disabled={!cfg.enabled||!status?.configured||previewBusy} onClick={state.active?stopPhonic:startPhonic}>{state.active?<><MicOff size={15}/> Stop gesprek</>:<><Mic size={15}/> Start gesprek</>}</button>
         {cfg.enabled&&cfg.wake&&!state.armed&&!state.active&&<button type="button" className={button} onClick={()=>void phonicPost("wake",{account:owner,enabled:true}).catch(e=>setError(e.message))}><Radio size={14} className="inline"/> Heractiveer ‘Hey Sam’</button>}</div>
+        </>}
         {(error||state.message)&&<p role="status" className="text-[12px] text-[var(--muted)]">{error||state.message}</p>}
       </>:<p className="text-[13px] text-[var(--muted)]">{status?.configured?"Phonic-account gekoppeld":status?.credential_state==="locked"?"Sleutelhanger vergrendeld · open Instellingen":status?"Nog niet gekoppeld":"Account controleren…"}{state.message?` · ${state.message}`:""}</p>}
-      {view==="settings"&&<p className="flex gap-2 text-[12px] text-[var(--muted)] leading-relaxed"><ShieldCheck size={16} className="shrink-0"/> Phonic Starter bewaart gesprekken standaard. De live route stuurt audio en het karakter naar Phonic; alleen relevante persoonlijke herinneringen met Het Brein ingeschakeld en geselecteerde Focus-feiten met de aparte toestemming hierboven worden gedeeld. Lokale briefings en meldingen gebruiken deze route niet. <a className="underline" href="https://docs.phonic.ai/docs/platform/retention" target="_blank" rel="noreferrer">Privacy</a></p>}
+      {gesprekView&&<p className="flex gap-2 text-[12px] text-[var(--muted)] leading-relaxed"><ShieldCheck size={16} className="shrink-0"/> Phonic Starter bewaart gesprekken standaard. De live route stuurt audio en het karakter naar Phonic; alleen relevante persoonlijke herinneringen met Het Brein ingeschakeld en geselecteerde Focus-feiten met de aparte toestemming hierboven worden gedeeld. Lokale briefings en meldingen gebruiken deze route niet. <a className="underline" href="https://docs.phonic.ai/docs/platform/retention" target="_blank" rel="noreferrer">Privacy</a></p>}
     </div>
-    {!blocked&&view==="dashboard"&&<div className={card+" p-4 space-y-3"}>
+    {!blocked&&audioView&&<div className={card+" p-4 space-y-3"}>
       <h4 className="text-[17px] font-semibold">Geluid</h4>
       <button type="button" className={button} disabled={state.active||calibrating} onClick={()=>void calibrateEcho()}>{calibrating?"Kalibreert…":"Kalibreer echo"}</button>
       {calibrationMessage&&<p role="status" className="text-[12px] text-[var(--muted)]">{calibrationMessage}</p>}
     </div>}
-    {!blocked&&view==="dashboard"&&<div className={card+" p-4 space-y-3"}>
+    {!blocked&&budgetView&&<div className={card+" p-4 space-y-3"}>
       <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2"><Wallet size={19} style={{color:accent}}/><h4 className="text-[17px] font-semibold">Maandbudget</h4></div><span className="text-[11px] text-[var(--muted)]">Starter · USD</span></div>
       <div className="grid grid-cols-2 gap-3">
         <div className="rounded-xl border border-[var(--line)] p-3"><p className="text-[11px] text-[var(--muted)]">Geschat verbruikt</p><div className="mt-1 text-[24px] font-semibold tracking-tight">{b?formatDollar(b.spent):"—"}</div><p className="text-[11px] text-[var(--muted)]">{b?b.minutes.toFixed(1).replace(".",",")+" geschat factureerbare min.":"Nog niet geladen"}</p></div>
@@ -209,7 +215,7 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
       {error&&<p role="status" className="text-[12px] text-[var(--muted)]">{error}</p>}
       <div className="flex flex-wrap gap-2"><button type="button" className={button} onClick={()=>void refresh().catch(e=>setError(e.message))}>Ververs lokale meter</button><a href="https://phonic.co/" target="_blank" rel="noreferrer" className={button+" inline-flex items-center gap-1.5"}>Officiële billing <ExternalLink size={12}/></a></div>
     </div>}
-    {!blocked&&view==="settings"&&<div className={card+" p-4 space-y-3"}>
+    {!blocked&&accountView&&<div className={card+" p-4 space-y-3"}>
       <h4 className="text-[17px] font-semibold">Budgetinstellingen</h4>
       <div className="rounded-xl border border-[var(--line)] p-3 space-y-2">
         <label className="flex items-center justify-between gap-3 text-[12px] text-[var(--muted)]">Dag van de maand (UTC) <select className="rounded-lg border border-[var(--line)] bg-transparent p-1.5 text-[var(--ink)]" value={cfg.resetDay} disabled={state.active} onChange={e=>save({resetDay:Number(e.target.value)})}>{Array.from({length:31},(_,i)=><option key={i+1} value={i+1}>{i+1}</option>)}</select></label>

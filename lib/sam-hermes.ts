@@ -1,4 +1,5 @@
 import { SETTINGS_KEY } from "./settings";
+import { leesWerkafsprakenVoorHermes } from "./werkafspraken-lokaal";
 import { leesSamKarakter } from "./sam-karakter";
 import type { MailAssessment } from "./agent/types";
 import type { CalendarEvent, WeatherNow } from "./types";
@@ -119,16 +120,9 @@ export async function vraagHermes(soort: "reactie" | "structuur", invoer: unknow
     const direct=soort==="reactie" && !!invoer && typeof invoer==="object" && "gevraagd" in invoer && invoer.gevraagd===true && (!("gebeurtenis" in invoer)||invoer.gebeurtenis!=="tijdige herinnering");
     const dagbriefing=soort==="reactie"&&!!invoer&&typeof invoer==="object"&&"gebeurtenis" in invoer&&["actueel dashboard","vraag naar actuele aandacht"].includes(String(invoer.gebeurtenis));
     const actieBriefje=soort==="reactie"&&!!invoer&&typeof invoer==="object"&&"gebeurtenis" in invoer&&invoer.gebeurtenis==="nieuw actiebriefje";
-    // Iedere afzonderlijke verwerking krijgt de volledige laatst opgeslagen
-    // gebruikerswerkafspraken, niet alleen geselecteerde kopjes of oude memory.
-    const afsprakenAanvraag=(async()=>{
-      try {
-        const r=await verstuur("/api/persoonlijke-instructies",{cache:"no-store",credentials:"same-origin",signal:AbortSignal.any([gecombineerd,AbortSignal.timeout(15000)])});
-        if(!r.ok)return null;
-        const data=await r.json();
-        return typeof data?.werkafspraken==="string"&&data.werkafspraken.length<=60000?data.werkafspraken:null;
-      }catch{return null;}
-    })();
+    // Iedere taak gebruikt de nieuwste duurzame lokale regels en de laatst
+    // strikt bevestigde serverversie. Bij uitval gaat de wachtrij voor.
+    const afsprakenAanvraag=leesWerkafsprakenVoorHermes(account,{signaal:gecombineerd,verstuur});
     if(actieBriefje) snapshot={dag:snapshot.dag,mail:[],agenda:[],taken:[],facturen:[],afval:[],mailBeschikbaar:false,agendaBeschikbaar:false,takenBeschikbaar:false,facturenBeschikbaar:false,afvalBeschikbaar:false};
     else if (soort==="reactie") snapshot=await actualiseerBronnen(snapshot,direct,verstuur,gecombineerd);
     if(dagbriefing) snapshot=dagbriefingSnapshot(snapshot);

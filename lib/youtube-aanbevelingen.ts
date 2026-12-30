@@ -2,6 +2,7 @@ import type { Artikel } from "./media";
 import { supabaseReadJson, supabaseWriteJson } from "./supabase/kv";
 import { aanbevolenVideos, filterShorts, vulVideoDuren } from "./youtube";
 import { aanbevelingsQueries, type FocusStem, type Kijkprofiel } from "./youtube-leren";
+import { ontdekQuerySlot } from "./youtube-hermes-discovery";
 
 const QUERY_TTL = 6 * 3_600_000;
 // De zoek-API kost 100 quota-eenheden per query. Daarom cachen we per query:
@@ -83,8 +84,9 @@ export async function aanbevelingenVoorProfiel(
   token: string,
   profiel: Kijkprofiel,
   stemmen: Record<string, FocusStem> = {},
+  ontdekThema?:string,
 ): Promise<Artikel[]> {
-  const queries = aanbevelingsQueries(profiel, stemmen).slice(0, MAX_QUERIES);
+  const queries = ontdekQuerySlot(aanbevelingsQueries(profiel, stemmen),ontdekThema,MAX_QUERIES);
   if (!queries.length) return [];
 
   let queryCache: Record<string, QueryCache> = {};

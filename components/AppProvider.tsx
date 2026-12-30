@@ -1,5 +1,6 @@
 "use client";
 
+import {webKaartToegestaan} from "@/lib/gev/kaart-platform";
 import {
   createContext,
   useCallback,
@@ -10,9 +11,11 @@ import {
   useRef,
   useState,
 } from "react";
+import {startAchtergrondPoll,BESPAAR_INTERVAL} from "@/lib/achtergrond-poll";
 import { briefInFlight, holdBrief } from "@/lib/brief-flight";
 import { emptyBrief } from "@/lib/empty-brief";
 import { leesSessieAccount, type Account } from "@/lib/sessie-account";
+import { synchroniseerWerkafspraken, WERKAFSPRAKEN_LOKAAL_GEWIJZIGD } from "@/lib/werkafspraken-lokaal";
 import type { TopBarState } from "@/lib/top-bar";
 import { applyThursdayHold, HOLD_LOOP_ID, resolveHoldChecks, saveHoldChoice } from "@/lib/thursday-hold";
 import {
@@ -140,6 +143,7 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
   const [mailError, setMailError] = useState<string | null>(null);
   const [weather, setWeather] = useState<WeatherNow | null>(null);
   const [weatherError, setWeatherError] = useState<string | null>(null);
+  const weerLocatieSleutel=useRef<string>("");
   const [connections, setConnections] = useState<ConnectionStatus | null>(null);
   const [draft, setDraft] = useState<DraftReply | null>(null);
   const [preview, setPreview] = useState<OpenLoop | null>(null);
@@ -207,7 +211,10 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
 
   useLayoutEffect(() => {
     lokaleAfvalInstellingen.current = leesLokaleAfvalInstellingen();
-    const opgeslagen = loadSettings(desktop ? "gskin2" : "cards");
+    // A new wide browser gets Focus Studio; existing explicit skin settings
+    // are honoured by loadSettings. Mobile/PWA defaults and native flag stay separate.
+    const breedWeb = !desktop && webKaartToegestaan();
+    const opgeslagen = loadSettings(desktop || breedWeb ? "gskin2" : "cards");
     setSettings(desktop ? { ...opgeslagen, lokaleEngine: "ollama", toonWeggewerkt: false } : opgeslagen);
     setSettingsReady(true);
   }, [desktop]);
@@ -354,6 +361,25 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
     };
   }, [applyWorkspace]);
 
+  // De Mac-wachtrij leeft lokaal. Alleen synchroniseren bij echte gebeurtenissen,
+  // nooit via een timer of in de agenda-/Gmail-pollinglus.
+  useEffect(() => {
+    if (!desktop || !ready || !account?.email) return;
+    const eigenaar=account.email,controller=new AbortController();
+    const volledig=()=>void synchroniseerWerkafspraken(eigenaar,{signaal:controller.signal});
+    const nieuw=()=>void synchroniseerWerkafspraken(eigenaar,{signaal:controller.signal,alleenPending:true});
+    volledig();window.addEventListener("online",volledig);window.addEventListener(WERKAFSPRAKEN_LOKAAL_GEWIJZIGD,nieuw);
+    return()=>{controller.abort();window.removeEventListener("online",volledig);window.removeEventListener(WERKAFSPRAKEN_LOKAAL_GEWIJZIGD,nieuw);};
+  },[desktop,ready,account?.email]);
+  const werkafsprakenHerstel=useRef<{account:string;fout:boolean}|null>(null);
+  useEffect(()=>{
+    const eigenaar=account?.email;
+    if(!desktop||!ready||!eigenaar){werkafsprakenHerstel.current=null;return;}
+    const fout=!!calendarError||!!mailError,vorig=werkafsprakenHerstel.current;
+    werkafsprakenHerstel.current={account:eigenaar,fout};
+    if(vorig?.account===eigenaar&&vorig.fout&&!fout){const controller=new AbortController();void synchroniseerWerkafspraken(eigenaar,{signaal:controller.signal});return()=>controller.abort();}
+  },[desktop,ready,account?.email,calendarError,mailError]);
+
   // De gekozen skin ook als class op <html>: zo kunnen ook panelen die in een
   // portal aan body hangen (sheets, notificaties, zwevende knoppen) zich
   // naar de nieuwe stijl voegen.
@@ -398,6 +424,8 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
 
   useEffect(() => {
     let ignore = false;
+    const sleutel=`${desktop}:${settings.locationMode}:${settings.city.trim()}:${settings.units}`;
+    if(weerLocatieSleutel.current!==sleutel){weerLocatieSleutel.current=sleutel;setWeather(null);}
 
     async function loadWeather() {
       setWeatherError(null);
@@ -406,7 +434,9 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
       if (settings.locationMode === "city" && settings.city.trim()) {
         params.set("city", settings.city.trim());
       } else {
-        const coords = await new Promise<{ lat: number; lon: number } | null>((resolve) => {
+        let coords:{lat:number;lon:number}|null=null;
+        if(desktop)try{const r=await fetch('/native/route-location',{cache:'no-store',signal:AbortSignal.timeout(19000)});if(r.ok){const d=await r.json();if(Number.isFinite(d.lat)&&Number.isFinite(d.lon)&&Math.abs(d.lat)<=90&&Math.abs(d.lon)<=180)coords={lat:d.lat,lon:d.lon};}}catch{/* No location guess. */}
+        if(!coords)coords = await new Promise<{ lat: number; lon: number } | null>((resolve) => {
           if (!("geolocation" in navigator)) {
             resolve(null);
             return;
@@ -451,22 +481,16 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
         });
       } catch {
         if (!ignore) {
-          setWeather(null);
-          setWeatherError("Weather is unavailable right now.");
+          // A transient weather/geolocation failure does not erase the last confirmed location.
+          // The original timestamp remains; stale data cannot become fresh for Sam.
+          setWeatherError("Weer tijdelijk niet beschikbaar");
         }
       }
     }
 
     if (!ready) return;
-    void loadWeather();
-    // Elk kwartier verversen; de geolocatie-cache staat ook op 15 minuten.
-    const timer = window.setInterval(() => {
-      void loadWeather();
-    }, 15 * 60 * 1000);
-    return () => {
-      ignore = true;
-      window.clearInterval(timer);
-    };
+    const stop=startAchtergrondPoll({desktop,normaal:15*60_000,vergrendeld:BESPAAR_INTERVAL.weer,run:loadWeather});
+    return () => {ignore=true;stop();};
   }, [ready, desktop, settings.locationMode, settings.city, settings.units]);
 
   useEffect(() => {
@@ -577,7 +601,6 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
     if (!ready) return;
     let alive = true;
     const tick = async () => {
-      if (document.visibilityState !== "visible") return;
       try {
         const response = await fetch("/api/gmail/import", { cache: "no-store" });
         if (!response.ok) return;
@@ -592,18 +615,9 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
         // Best effort.
       }
     };
-    void tick();
-    const timer = setInterval(tick, 180_000);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void tick();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [ready]);
+    const stop=startAchtergrondPoll({desktop,normaal:180_000,vergrendeld:BESPAAR_INTERVAL.meta,run:tick,zicht:true,alleenZichtbaar:true});
+    return()=>{alive=false;stop();};
+  }, [ready,desktop]);
 
   // One agenda read, shared by the minute poll and by the appointment dialog
   // after it saved something.
@@ -635,17 +649,8 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
   // without a refresh, so the agenda is polled every minute.
   useEffect(() => {
     if (!ready) return;
-    void refreshCalendar();
-    const timer = setInterval(refreshCalendar, 60 * 1000);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void refreshCalendar();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [ready, refreshCalendar]);
+    return startAchtergrondPoll({desktop,normaal:60_000,vergrendeld:BESPAAR_INTERVAL.agenda,run:refreshCalendar,zicht:true});
+  }, [ready,desktop,refreshCalendar]);
 
   const stampChecked = useCallback((id: string) => {
     setCheckedAt((current) => {

@@ -5,6 +5,8 @@ assert.equal(spreekKloktijd(7,30),"half acht 's ochtends");
 assert.equal(spreekKloktijd(20,15),"kwart over acht 's avonds");
 assert.equal(spreekKloktijd(8,45),"kwart voor negen 's ochtends");
 assert.equal(spreekKloktijd(19,25),"vijf voor half acht 's avonds");
+assert.equal(spreekKloktijd(16,0),"vier uur \u0027s middags");
+assert.equal(spreekKloktijd(16,12),"twaalf over vier \u0027s middags");
 const d="2026-12-24";
 const {snapshot,refs}=bereidHermesTijden({dag:d,mail:[],agenda:[
  {titel:"Fictieve avonddienst",start:"2026-12-24T19:30:00+01:00",einde:"2026-12-24T21:30:00+01:00",uur:19,minuut:30,heleDag:false},

@@ -58,6 +58,16 @@ function zonStand(datum: Date, breedte: number, lengte: number, stand = false): 
   return { declinatie, eqTijd, hoogte, azimut };
 }
 
+/** Richting naar de zon in aardvaste ECEF-assen (geografische noordpool,
+ * Greenwich en 90° oost). Onafhankelijk van locatie en tijdzone. */
+export function zonrichtingOpAarde(datum: Date): readonly [number, number, number] {
+  const { declinatie, eqTijd } = zonStand(datum, 0, 0);
+  const utcMinuten = datum.getUTCHours() * 60 + datum.getUTCMinutes() + datum.getUTCSeconds() / 60 + datum.getUTCMilliseconds() / 60_000;
+  // De subsolaire lengte is de meridiaan waar de ware zonnetijd 12:00 is.
+  const lengte = 180 - (utcMinuten + eqTijd) / 4;
+  return [cos(declinatie) * cos(lengte), cos(declinatie) * sin(lengte), sin(declinatie)];
+}
+
 function dagVanDatum(datum: Date): { jaar: number; maand: number; dag: number } {
   const delen = new Intl.DateTimeFormat("en-CA", { timeZone: ALKMAAR.tijdzone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(datum);
   const getal = (type: string) => Number(delen.find((deel) => deel.type === type)?.value ?? 0);

@@ -217,11 +217,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     openScan(event);
   };
 
-  /** Instellingen opent op het dashboard als hetzelfde popupvenster als
-   * Document en Nieuwe mail; lukt dat niet (bijv. mobiel), dan blijft het de
-   * gewone pagina. */
+  /** De Mac opent een echte interne instellingenworkspace. Alleen het bestaande
+   * mobiele/webgedrag behoudt de oorspronkelijke documentvelroute. */
   const openInstellingen = (event: React.MouseEvent<HTMLAnchorElement>) => {
-    if (pathname.startsWith("/instellingen")) return false;
+    if (desktop || pathname.startsWith("/instellingen")) return false;
     if (!openGskinDocumentvel(event as unknown as React.MouseEvent<HTMLButtonElement>, {
       sleutel: "instellingen",
       titel: "Instellingen",
@@ -264,6 +263,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const sidebar = (
     <SidebarContent
       pathname={pathname}
+      desktop={desktop}
       accountLabel={accountLabel}
       email={account?.email}
       initial={initial}
@@ -286,6 +286,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // doorheen als je het dashboard-uiterlijk gebruikt.
   if (!settingsReady) {
     return <div id="app-inhoud" className="min-h-dvh w-full bg-[var(--bg)]" aria-busy="true" />;
+  }
+  // Geen dashboardkop, documentvel of dubbele navigatie op de Mac. Alle
+  // account-, Hermes-, Phonic- en routehooks hierboven blijven gemonteerd.
+  if (desktop && pathname.startsWith("/instellingen")) {
+    return <div id="app-inhoud" className="focus-settings-app">
+      {children}
+      <NewMailSheet open={nieuweMail} onClose={() => setNieuweMail(false)} />
+      <DraftDialog /><LoopPreview /><PaymentModal />
+    </div>;
   }
   const atelierTools = (
     <div className="atelier-tools">
@@ -503,6 +512,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
 function SidebarContent({
   pathname,
+  desktop,
   accountLabel,
   email,
   initial,
@@ -515,6 +525,7 @@ function SidebarContent({
   onOpenInstellingen,
 }: {
   pathname: string;
+  desktop: boolean;
   accountLabel: string;
   email: string | undefined;
   initial: string;
@@ -623,7 +634,7 @@ function SidebarContent({
             </div>
           </div>
         ) : null}
-        <div className="flex items-center gap-2.5 rounded-xl px-2 py-1.5">
+        <div className={`flex items-center gap-2.5 rounded-xl px-2 py-1.5${desktop?" relative":""}`}>
           <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full bg-[var(--ink)] text-[13px] font-semibold text-[var(--surface)]">
             {image ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -643,6 +654,7 @@ function SidebarContent({
               {email || "Geen e-mail"}
             </span>
           </span>
+          {desktop&&<Link href="/instellingen" aria-label="Accountinstellingen" title="Instellingen" className="absolute inset-0 rounded-xl focus-ring"/>}
         </div>
 
 

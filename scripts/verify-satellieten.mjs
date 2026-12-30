@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {parseSatellietCatalogus,satellietPosities} from '../lib/gev/satellieten.ts';
+const now=Date.parse('2026-12-29T22:00:00Z');
+const header='OBJECT_NAME,OBJECT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,ARG_OF_PERICENTER,MEAN_ANOMALY,EPHEMERIS_TYPE,CLASSIFICATION_TYPE,NORAD_CAT_ID,ELEMENT_SET_NO,REV_AT_EPOCH,BSTAR,MEAN_MOTION_DOT,MEAN_MOTION_DDOT';
+const row=(naam,id,epoch='2026-12-29T21:59:00.000000',motion='15.49',incl='51.64')=>`${naam},1998-067A,${epoch},${motion},0.0003,${incl},182.2,59.7,80.2,0,U,${id},999,12345,0.0003,0.0001,0`;
+const body=[header,row('ISS (ZARYA)','25544'),row('"TEST, SAT"','100001'),row('duplicate','100001'),row('oude','12345','2026-12-01T22:00:00'),row('future','12346','2026-12-30T22:00:00'),row('bad','12347',undefined,'bad'),row('bad inc','12348',undefined,'15.49','999')].join('\r\n');
+const catalogus=parseSatellietCatalogus(body,now);
+assert.equal(catalogus.aantalBron,7);assert.equal(catalogus.banen.length,2);
+assert.equal(catalogus.banen[1].naam,'TEST, SAT');assert.equal(catalogus.banen[1].id,'100001');
+const pos=satellietPosities(catalogus,now);assert.equal(pos.length,2);
+const iss=pos[0];assert(iss.hoogteKm>350&&iss.hoogteKm<500);assert(iss.snelheidKmh>26000&&iss.snelheidKmh<29000);
+const next=satellietPosities(catalogus,now+1000)[0];const travelledKm=Math.hypot(next.x-iss.x,next.y-iss.y,next.z-iss.z)/1000;assert(travelledKm>6&&travelledKm<9);
+assert.equal(parseSatellietCatalogus(body,now,true).banen.length,1);
+assert.equal(satellietPosities(catalogus,now+8*86400000).length,0);
+assert.throws(()=>parseSatellietCatalogus('not a catalog',now));assert.throws(()=>parseSatellietCatalogus([header,row('oud','25544','2020-01-01T00:00:00')].join('\n'),now));
+console.log('Satellieten: CSV/6-cijferige NORAD, ISS-filter, actuele modelhoogte/snelheid, echte tijdstap, stale/ongeldig en volledige bron-aantallen geslaagd.');

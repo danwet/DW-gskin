@@ -8,6 +8,10 @@ import {bewaarHvcLokaal,hvcConfig} from "@/lib/phonic-afval";
 import { AFVAL_BAKKEN, AFVAL_STANDAARD_URL, afvalDagLabel, afvalMaandTitel, type AfvalAfspraak, type AfvalBakId, type AfvalInstellingen } from "@/lib/afvalkalender";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { DesktopSettingsFrame, DesktopSettingsIconView } from "./DesktopSettingsFrame";
+import { desktopSettingsPath, desktopSettingsRoot, type DesktopSettingsRoot } from "@/lib/desktop-settings";
+import { HermesOffice } from "@/components/HermesOffice";
+import { ChevronRight } from "lucide-react";
 import { motion } from "framer-motion";
 import { Modal } from "@/components/kit/modal";
 import { NavIcon, type NavIconNaam } from "@/components/nav-iconen";
@@ -80,6 +84,10 @@ type ServerSettings = {
 /** Een scherm dat van rechts inschuift. De root heeft geen id. */
 type Pagina =
   | { id: "account" }
+  | { id: "koppelingen" }
+  | { id: "ai-accounts" }
+  | { id: "phonic-account" }
+  | { id: "phonic-gesprek" }
   | { id: "socialit" }
   | { id: "gmail" }
   | { id: "gmail-koppeling" }
@@ -147,9 +155,11 @@ let instellingenCache: ServerSettings | null = null;
 /** In het dashboard opent Instellingen als popup (documentvel); de kop en
  * sluitknop horen dan bij het OpenUI-venster zelf. */
 const InstellingenEmbedContext = createContext(false);
+const DesktopInstellingenContext=createContext<false|"root"|"detail">(false);
 
 export function InstellingenView({ embedded = false }: { embedded?: boolean } = {}) {
   const { settings, updateSettings, account, desktop } = useApp();
+  const breed=desktop&&!embedded;
   const inbox = useInbox();
   const [server, setServer] = useState<ServerSettings | null>(instellingenCache);
   const [profiel, setProfiel] = useState({
@@ -221,12 +231,20 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
   const [stapel, setStapel] = useState<Pagina[]>(() => {
     const hervat = hervatNaSkin;
     hervatNaSkin = null;
+    if(breed)return [{id:"account"}];
     return hervat ? [{ id: "weergave" }, hervat] : [];
   });
   const [richting, setRichting] = useState<"vooruit" | "terug">("vooruit");
-  const huidig = stapel.length > 0 ? stapel[stapel.length - 1] : null;
+  const huidig:Pagina|null = stapel.length > 0 ? stapel[stapel.length - 1] : breed?{id:"account"}:null;
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    if(breed){
+      if(params.has("sonos"))setStapel(desktopSettingsPath({id:"sonos"}) as Pagina[]);
+      else if(params.has("socialit"))setStapel(desktopSettingsPath({id:"socialit"}) as Pagina[]);
+      else if(params.has("accounts"))setStapel([{id:"koppelingen"}]);
+      else setStapel([{id:"account"}]);
+      return;
+    }
     if (desktop && params.has("sonos")) setStapel([{ id: "sonos" }]);
     else if (params.has("socialit")) setStapel([{ id: "socialit" }]);
     else if (params.has("accounts")) setStapel([{ id: "account" }]);
@@ -263,19 +281,19 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
   useEffect(() => {
     const naarBoven = () => {
       const diepte = stapelRef.current.length;
-      setStapel([]);
+      setStapel(breed?[{id:"account"}]:[]);
       setRichting("terug");
       setModal(null);
       setNotice(null);
       // De geschiedenisstappen van de open niveaus meetellen terug.
-      if (diepte > 0) {
+      if (!breed&&diepte > 0) {
         negeerPops.current += diepte;
         window.history.go(-diepte);
       }
     };
     window.addEventListener("dw:instellingen-naar-boven", naarBoven);
     return () => window.removeEventListener("dw:instellingen-naar-boven", naarBoven);
-  }, []);
+  }, [breed]);
 
   async function load() {
     try {
@@ -385,40 +403,45 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
   stapelRef.current = stapel;
   const negeerPops = useRef(0);
 
+  const kiesDesktopRoot=(id:DesktopSettingsRoot)=>{setStapel([{id}]);setNotice(null);setModal(null);};
   const duw = (pagina: Pagina) => {
     setRichting("vooruit");
-    setStapel((huidig) => [...huidig, pagina]);
     setNotice(null);
+    if(breed){
+      setStapel(huidig=>{
+        const wortel=desktopSettingsRoot(pagina.id),vorige=huidig[huidig.length-1];
+        if(wortel===pagina.id)return [pagina];
+        if(!vorige||desktopSettingsRoot(vorige.id)!==wortel)return desktopSettingsPath(pagina) as Pagina[];
+        if(vorige.id===pagina.id&&("metric" in vorige?vorige.metric:undefined)===("metric" in pagina?pagina.metric:undefined))return huidig;
+        return [...huidig,pagina];
+      });
+      return;
+    }
+    setStapel((huidig) => [...huidig, pagina]);
     // Next bewaart zijn eigen gegevens in history.state; die laten we staan.
     window.history.pushState({ ...(window.history.state ?? {}), dwInstellingen: true }, "");
   };
   const terug = () => {
-    if (stapelRef.current.length === 0) return;
-    setRichting("terug");
-    setStapel((huidig) => huidig.slice(0, -1));
-    setNotice(null);
-    // De geschiedenisstap van dit niveau opeten, zodat de veeg-terug klopt.
-    // Pas na de beweging: meteen teruggaan laat iOS de eigen overgang al starten.
-    if (window.history.state?.dwInstellingen) {
+    if (stapelRef.current.length <= (breed?1:0)) return;
+    setRichting("terug");setStapel((huidig) => huidig.slice(0, -1));setNotice(null);
+    // Desktop heeft een interne breadcrumb; alleen de bestaande mobiele swipe
+    // moet een eigen browserhistorieniveau bijhouden.
+    if (!breed&&window.history.state?.dwInstellingen) {
       negeerPops.current += 1;
       window.setTimeout(() => window.history.back(), 320);
     }
   };
 
   useEffect(() => {
+    if(breed)return;
     const bijPop = () => {
-      if (negeerPops.current > 0) {
-        negeerPops.current -= 1;
-        return;
-      }
+      if (negeerPops.current > 0) {negeerPops.current -= 1;return;}
       if (stapelRef.current.length === 0) return;
-        setRichting("terug");
-      setStapel((huidig) => huidig.slice(0, -1));
-      setNotice(null);
+      setRichting("terug");setStapel((huidig) => huidig.slice(0, -1));setNotice(null);
     };
     window.addEventListener("popstate", bijPop);
     return () => window.removeEventListener("popstate", bijPop);
-  }, []);
+  }, [breed]);
 
   const verbinding = server?.gmail.connection ?? null;
 
@@ -535,6 +558,10 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
 
   const paginaTitel: Record<Exclude<Pagina["id"], "status-metric">, string> = {
     account: "Accounts",
+    koppelingen:"Koppelingen",
+    "ai-accounts":"AI & accounts",
+    "phonic-account":"Phonic · Account en budget",
+    "phonic-gesprek":"Stem en gesprekken",
     socialit: "Socialit",
     gmail: "Gmail",
     "gmail-koppeling": "Gmail",
@@ -576,6 +603,14 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
     if (!pagina) return rootInhoud();
     switch (pagina.id) {
       case "account":
+        if(breed)return <div className="focus-settings-stack">
+          <DesktopGroep titel="Profiel">
+            <div className="focus-settings-profile-main"><span className="focus-settings-avatar">{account?.image&&!fotoKapot?<img src={account.image} alt="" referrerPolicy="no-referrer" onError={()=>setFotoKapot(true)}/>:initialen||"?"}</span><div className="min-w-0"><h2>{naam}{account?.email&&<VerifiedBadge/>}</h2><p>{account?.email||"Geen bevestigd account"}</p></div></div>
+            <DesktopRij icon="person" label="Naam" sub="Naam voor je e-mail" value={profiel.emailName||"Niet geladen"} onClick={()=>openModal("naam")}/>
+            <DesktopRij icon="person" label="Roepnaam" sub="Zo spreekt Focus je aan" value={profiel.displayName||"Niet geladen"} onClick={()=>openModal("roepnaam")}/>
+          </DesktopGroep>
+          <DesktopGroep titel="Toegang"><DesktopRij icon="shield" label="Google-account" sub="De aangemelde Focus-sessie" value={account?.email?"Aangemeld":"Niet bevestigd"}/><div className="focus-settings-cardpad"><form action={signOutOfDashboard}><button type="submit" className="glass-chip focus-ring rounded-full px-3.5 py-2 text-[13px] font-medium text-[var(--ink)]">Uitloggen</button></form></div></DesktopGroep>
+        </div>;
         return (
           <Scherm titel="Accounts" onTerug={terug}>
             <Kaart>
@@ -604,6 +639,23 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
             </div>
           </Scherm>
         );
+      case "koppelingen":
+        return <div className="focus-settings-tilegrid">
+          <DesktopGroep titel="Google"><DesktopRij icon="mail" label="Gmail" sub="Mail ophalen en afhandelen" value={verbinding?verbinding.status==="connected"?"Gekoppeld":"Opnieuw koppelen":server?"Niet gekoppeld":"Niet bevestigd"} onClick={()=>duw({id:"gmail-koppeling"})}/><DesktopRij icon="calendar" label="Agenda" sub="Afspraken via je Google-account" value={account?.name??"Niet bevestigd"}/><DesktopRij icon="calendar" label="Google Tasks" sub="Taken synchroniseren" value={taakStatus.status==="connected"?"Gekoppeld":"Beheren"} onClick={()=>duw({id:"taken"})}/></DesktopGroep>
+          <DesktopGroep titel="Media en thuis"><DesktopRij icon="display" label="YouTube" sub="Abonnementen" onClick={()=>duw({id:"youtube"})}/><DesktopRij icon="link" label="Socialit / X" sub="Sociale accounts" onClick={()=>duw({id:"socialit"})}/><DesktopRij icon="home" label="Hue en Sonos" sub="Apparaten verbinden via Thuis" onClick={()=>duw({id:"thuis"})}/></DesktopGroep>
+        </div>;
+      case "ai-accounts":
+        return <div className="focus-settings-stack">
+          <div className="focus-settings-tilegrid">
+            <DesktopGroep titel="Lokaal"><DesktopRij icon="cpu" label="Hermes" sub="Lokale intelligentie en gedeeld geheugen" value={settings.hermesAan?"Ingeschakeld":"Uit"} onClick={()=>duw({id:"hermes"})}/><DesktopRij icon="cpu" label="Lokale AI-engine" sub="Bestaande lokale route" value={engines[settings.lokaleEngine]} onClick={()=>duw({id:"lokale-engine"})}/></DesktopGroep>
+            <DesktopGroep titel="Spraakdienst"><DesktopRij icon="wallet" label="Phonic" sub="Account, sleutel en maandbudget" value="Beheren" onClick={()=>duw({id:"phonic-account"})}/></DesktopGroep>
+          </div>
+          <DesktopGroep titel="Overige aanbieders"><DesktopRij icon="cpu" label="Mailtriage-provider" sub="OpenAI, Anthropic, Gemini of OpenRouter · model en API-sleutel" value={providerLabel} onClick={()=>duw({id:"provider-keuze"})}/></DesktopGroep>
+        </div>;
+      case "phonic-account":
+        return <Scherm titel="Phonic · Account en budget" onTerug={terug}><PhonicInstellingen view="account"/></Scherm>;
+      case "phonic-gesprek":
+        return <Scherm titel="Stem en gesprekken" onTerug={terug}><PhonicInstellingen view="conversation"/></Scherm>;
       case "socialit":
         return <Scherm titel="Socialit" onTerug={terug}><XAccounts/></Scherm>;
       case "youtube":
@@ -724,6 +776,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
           </Scherm>
         );
       case "thuis":
+        if(breed)return <DesktopGroep titel="Thuis"><DesktopRij icon="home" label="Hue" sub="Verlichting en lampen" onClick={()=>duw({id:"hue"})}/><DesktopRij icon="audio" label="Sonos" sub="Zones en geluid" onClick={()=>duw({id:"sonos"})}/><DesktopRij icon="trash" label="Afvalkalender" sub="HVC, adres en bakken" onClick={()=>duw({id:"afvalkalender"})}/></DesktopGroep>;
         return (
           <Scherm titel="Thuis" onTerug={terug}>
             <Kaart>
@@ -803,6 +856,10 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
           </Scherm>
         );
       case "weergave":
+        if(breed)return <div className="focus-settings-tilegrid">
+          <DesktopGroep titel="Weergave"><DesktopRij icon="display" label="Gskin-versie" value={isGskin2(settings.skin)?"Gskin 2.0":"Gskin 1.0"} onClick={()=>duw({id:"versie-keuze"})}/><DesktopRij icon="layers" label="Skin" value={skins[settings.skin]} onClick={()=>duw({id:"skin-keuze"})}/><DesktopRij icon="display" label="Kleurmodus" sub="Licht, donker of systeem" value={THEMA_OPTIES.find(o=>o.id===settings.theme)?.label??"Systeem"} onClick={()=>duw({id:"weergave-keuze"})}/><DesktopRij icon="type" label="Notitie" sub="Font en tekstgrootte" value={notitieFontLabel(settings.notitieFont)} onClick={()=>duw({id:"notitie"})}/><DesktopRij icon="type" label="Tekst zoom" value={`${settings.zoom}%`} onClick={()=>duw({id:"zoom"})}/><DesktopRij icon="display" label="Weggewerkt" sub="Afgehandelde items tonen of verbergen" value={settings.toonWeggewerkt?"Toon":"Verberg"} onClick={()=>duw({id:"weggewerkt-keuze"})}/></DesktopGroep>
+          <DesktopGroep titel="Inhoud"><DesktopRij icon="mail" label="Handtekening" sub="E-mailhandtekening" onClick={()=>duw({id:"handtekening"})}/><DesktopRij icon="mail" label="Mailgeheugen" sub="Voorkeuren bij de mailbeoordeling" onClick={()=>duw({id:"mail-geheugen"})}/><DesktopRij icon="weather" label="Temperatuur" value={settings.units==="c"?"Celsius":"Fahrenheit"} onClick={()=>duw({id:"temperatuur-keuze"})}/><DesktopRij icon="weather" label="Weerlocatie" sub="Gebruik je actuele locatie of een stad" value={settings.locationMode==="auto"?"Detecteer":settings.city||"Gebruik een stad"} onClick={()=>duw({id:"weerlocatie-keuze"})}/></DesktopGroep>
+        </div>;
         return (
           <Scherm titel="Weergave" onTerug={terug}>
             <Kaart>
@@ -933,7 +990,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
                   gekozen={isGskin2(settings.skin) === (index === 1)}
                   onClick={() => {
                     if (isGskin2(settings.skin) === (index === 1)) return;
-                    if ((skin === "cards") !== (settings.skin === "cards")) hervatNaSkin = { id: "versie-keuze" };
+                    if (!breed&&(skin === "cards") !== (settings.skin === "cards")) hervatNaSkin = { id: "versie-keuze" };
                     updateSettings({ skin });
                   }} />
               ))}
@@ -948,7 +1005,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
                 <KeuzeRij key={skin} label={skins[skin]} gekozen={settings.skin === skin}
                   onClick={() => {
                     if (settings.skin === skin) return;
-                    if ((skin === "cards") !== (settings.skin === "cards")) hervatNaSkin = { id: "skin-keuze" };
+                    if (!breed&&(skin === "cards") !== (settings.skin === "cards")) hervatNaSkin = { id: "skin-keuze" };
                     updateSettings({ skin });
                   }} />
               ))}
@@ -1018,18 +1075,23 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
           </Scherm>
         );
       case "assistent":
+        if(breed)return <div className="focus-settings-tilegrid"><div className="focus-settings-stack"><SamInstellingen openKarakter showLinks={false} onAgent={()=>duw({id:"hermes"})} onStem={()=>duw({id:"phonic-gesprek"})}/><DesktopGroep titel="Gedrag"><DesktopRij icon="spark" label="Werkafspraken" sub="Hoe Sam handelt en prioriteert · ook nieuwe lokale afspraken" onClick={()=>duw({id:"persoonlijk"})}/></DesktopGroep></div><div className="focus-settings-stack"><PhonicInstellingen view="conversation"/></div></div>;
         return <Scherm titel="Assistent" onTerug={terug}><SamInstellingen onAgent={()=>duw({id:"agents"})} onStem={()=>duw({id:"phonic"})}/></Scherm>;
       case "brein":
         return <Scherm titel="Het Brein" onTerug={terug}><BreinInstellingen/></Scherm>;
       case "agents":
+        if(breed)return <HermesOffice onSam={()=>duw({id:"assistent"})}/>;
         return <Scherm titel="Agents" onTerug={terug}><AgentInstellingen provider={providerLabel} onProvider={()=>duw({id:"provider-keuze"})} onVoorkeuren={()=>duw({id:"persoonlijk"})} onAssistent={()=>duw({id:"assistent"})} onHermes={()=>duw({id:"hermes"})} onPhonic={()=>duw({id:"phonic"})}/></Scherm>;
       case "hermes":
         return <Scherm titel="Hermes" onTerug={terug}><HermesAgentInstellingen onBrein={()=>duw({id:"brein"})}/></Scherm>;
       case "phonic":
+        if(breed)return <Scherm titel="Phonic · Account en budget" onTerug={terug}><PhonicInstellingen view="account"/></Scherm>;
         return <Scherm titel="Phonic" onTerug={terug}><PhonicMenu onDashboard={()=>duw({id:"phonic-dashboard"})} onInstellingen={()=>duw({id:"phonic-instellingen"})}/></Scherm>;
       case "phonic-dashboard":
+        if(breed)return <Scherm titel="Phonic · Account en budget" onTerug={terug}><PhonicInstellingen view="account"/></Scherm>;
         return <Scherm titel="Dashboard" onTerug={terug}><PhonicInstellingen view="dashboard"/></Scherm>;
       case "phonic-instellingen":
+        if(breed)return <Scherm titel="Stem en gesprekken" onTerug={terug}><PhonicInstellingen view="conversation"/></Scherm>;
         return <Scherm titel="Instellingen" onTerug={terug}><PhonicInstellingen view="settings"/></Scherm>;
       case "provider-keuze": {
         const provider = server?.providers?.[selectedProvider];
@@ -1128,7 +1190,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
             <div className="mt-4">
               <Kaart>
                 <MenuRij icoon="done" label="Verwerkt" onClick={() => duw({ id: "verwerkt" })} />
-                <MenuRij icoon="done" label="Mailgeheugen" onClick={() => duw({ id: "mail-geheugen" })} />
+                {!breed&&<MenuRij icoon="done" label="Mailgeheugen" onClick={() => duw({ id: "mail-geheugen" })} />}
               </Kaart>
             </div>
           </Scherm>
@@ -1270,26 +1332,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
     setModal(soort);
   }
 
-  return (
-    <InstellingenEmbedContext.Provider value={embedded}>
-    {/* Op desktop een ruime marge links en rechts (200 px) in plaats van de
-        standaard paginamarge. In het documentvel bestaat die marge al uit de
-        vel-padding. */}
-    <div ref={schermRef} className={`${embedded ? "instellingen-embedded" : `${PAGINA_VAK} md:px-[200px]`} instellingen-pagina overflow-x-clip`}>
-      {/* Eén beweging, zonder kopie van de oude pagina: de nieuwe schuift van
-          rechts naar binnen (openen) of van links terug (terug). */}
-      <motion.div
-        key={huidig ? `${huidig.id}-${"metric" in huidig ? huidig.metric : ""}` : "root"}
-        initial={eersteRender.current ? false : { x: richting === "vooruit" ? "100%" : "-30%" }}
-        animate={{ x: 0 }}
-        transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
-      >
-        {inhoud(huidig)}
-        {notice ? (
-          <p className="mt-4 rounded-xl bg-[var(--blue-soft)] px-3 py-2 text-[13px] text-[var(--blue)]">{notice}</p>
-        ) : null}
-      </motion.div>
-
+  const naamModal=(
       <Modal
         open={modal !== null}
         onOpenChange={(open) => {
@@ -1314,14 +1357,52 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
           </Field>
         </div>
       </Modal>
+  );
+  if(breed&&huidig){
+    const root=desktopSettingsRoot(huidig.id),subpagina=huidig.id!==root;
+    const titel=huidig.id==="status-metric"?metrics.find(m=>m.id===huidig.metric)?.label??"Systeem":paginaTitel[huidig.id];
+    return <DesktopInstellingenContext.Provider value={subpagina?"detail":"root"}><DesktopSettingsFrame root={root} titel={titel} subpagina={subpagina} naam={profiel.displayName||(account?.name??"").trim().split(/\s+/)[0]||naam} initialen={initialen} foto={account?.image??null} geverifieerd={!!account?.email} thema={settings.theme} onRoot={kiesDesktopRoot} onTerug={terug} onKleurmodus={()=>duw({id:"weergave-keuze"})}>
+      {inhoud(huidig)}{notice&&<p role="status" className="rounded-xl bg-[var(--blue-soft)] px-3 py-2 text-[13px] text-[var(--blue)]">{notice}</p>}
+    </DesktopSettingsFrame>{naamModal}</DesktopInstellingenContext.Provider>;
+  }
+  return (
+    <InstellingenEmbedContext.Provider value={embedded}>
+    {/* Op desktop een ruime marge links en rechts (200 px) in plaats van de
+        standaard paginamarge. In het documentvel bestaat die marge al uit de
+        vel-padding. */}
+    <div ref={schermRef} className={`${embedded ? "instellingen-embedded" : `${PAGINA_VAK} md:px-[200px]`} instellingen-pagina overflow-x-clip`}>
+      {/* Eén beweging, zonder kopie van de oude pagina: de nieuwe schuift van
+          rechts naar binnen (openen) of van links terug (terug). */}
+      <motion.div
+        key={huidig ? `${huidig.id}-${"metric" in huidig ? huidig.metric : ""}` : "root"}
+        initial={eersteRender.current ? false : { x: richting === "vooruit" ? "100%" : "-30%" }}
+        animate={{ x: 0 }}
+        transition={{ duration: 0.26, ease: [0.32, 0.72, 0, 1] }}
+      >
+        {inhoud(huidig)}
+        {notice ? (
+          <p className="mt-4 rounded-xl bg-[var(--blue-soft)] px-3 py-2 text-[13px] text-[var(--blue)]">{notice}</p>
+        ) : null}
+      </motion.div>
+
+      {naamModal}
     </div>
     </InstellingenEmbedContext.Provider>
   );
 }
 
+function DesktopGroep({titel,children}:{titel:string;children:React.ReactNode}){
+  return <section><h2 className="focus-settings-section-title">{titel}</h2><div className="focus-settings-card">{children}</div></section>;
+}
+function DesktopRij({icon,label,sub,value,onClick}:{icon:Parameters<typeof DesktopSettingsIconView>[0]["icon"];label:string;sub?:string;value?:string;onClick?:()=>void}){
+  const delen=<><span className="focus-settings-iconbox"><DesktopSettingsIconView icon={icon} size={18}/></span><span className="focus-settings-rowcopy"><strong>{label}</strong>{sub&&<small>{sub}</small>}</span>{value&&<span className="focus-settings-rowvalue">{value}</span>}{onClick&&<ChevronRight size={15} strokeWidth={1.6} aria-hidden/>}</>;
+  return onClick?<button type="button" className="focus-settings-row focus-ring" onClick={onClick}>{delen}</button>:<div className="focus-settings-row">{delen}</div>;
+}
 /** Kop van een ingeschoven scherm: glazen terugknop links, titel ernaast. */
 function Scherm({ titel, onTerug, children, zonderKopMarge = false }: { titel: string; onTerug: () => void; children: React.ReactNode; zonderKopMarge?: boolean }) {
   const ingebed = useContext(InstellingenEmbedContext);
+  const desktop=useContext(DesktopInstellingenContext);
+  if(desktop)return <div className={desktop==="detail"?"focus-settings-detail":"focus-settings-stack"}>{children}</div>;
   return (
     <>
       <SchermKop

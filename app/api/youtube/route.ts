@@ -186,7 +186,7 @@ export async function GET(req:Request) {
       const [eigenRuw, aanbevolenRuw] = await Promise.all([
         recenteVideos(accessToken, kanaalIds),
         modus === "focus"
-          ? aanbevelingenVoorProfiel(user.id,accessToken,kijkprofiel,stemmen).catch(() => [])
+          ? aanbevelingenVoorProfiel(user.id,accessToken,kijkprofiel,stemmen,params.get("focus_ontdekking")??undefined).catch(() => [])
           : Promise.resolve([]),
       ]);
       let extraKanaalRuw: Artikel[] = [];

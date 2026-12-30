@@ -4,7 +4,7 @@ use serde::Deserialize;
 use serde_json::json;
 use std::sync::{Arc,Mutex};
 // Afzonderlijk van synthese/prefetch: de korte fade vóór audio en de audio zelf.
-struct Afspeelbeurt { id: String, wacht: bool, gereed: Arc<tokio::sync::Notify> }
+struct Afspeelbeurt { id: String, wacht: bool, automatisch:bool, gereed: Arc<tokio::sync::Notify> }
 static AFSPELEND: Mutex<Option<Afspeelbeurt>> = Mutex::new(None);
 const VIDEO_WACHT_MAX_MS: u64 = 1250;
 const VIDEO_SETTLE_MS: u64 = 120;
@@ -17,11 +17,12 @@ async fn op_hoofdthread<T: Send + 'static>(werk: impl FnOnce() -> T + Send + 'st
     }).ok()?;
     ontvanger.await.ok()
 }
-fn reserveer_spraak(id: &str) -> Option<(Arc<tokio::sync::Notify>, bool, PreRoll)> {
+fn reserveer_spraak(id: &str,automatisch:bool,epoch:u64,mute_epoch:u64) -> Option<(Arc<tokio::sync::Notify>, bool, PreRoll)> {
     let mut slot = AFSPELEND.lock().ok()?;
+    if !crate::screen_lock::speech_permitted(automatisch,epoch,mute_epoch){return None;}
     if let Some(vorige) = slot.as_ref() { speler(2, Some(&vorige.id), &[], 1.0); }
     let gereed = Arc::new(tokio::sync::Notify::new());
-    *slot = Some(Afspeelbeurt { id: id.into(), wacht: true, gereed: gereed.clone() });
+    *slot = Some(Afspeelbeurt { id: id.into(), wacht: true, automatisch, gereed: gereed.clone() });
     let video = crate::meld_sam_video_demping(true, Some(id));
     Some((gereed, video, PreRoll(id.into(), true)))
 }
@@ -85,6 +86,7 @@ pub async fn stop(invoer:Stop)->Response{
     StatusCode::NO_CONTENT.into_response()
 }
 pub fn stop_alles(){stop_afspeelbeurt(None);}
+pub fn stop_automatic(){if let Some(id)=AFSPELEND.lock().ok().and_then(|s|s.as_ref().filter(|v|v.automatisch).map(|v|v.id.clone())){stop_afspeelbeurt(Some(&id));}}
 // AVAudioPlayer runs on the macOS main queue; no WebKit autoplay permission is needed.
 extern "C" {
     fn gskin_sam_audio(opdracht: i32, id: *const std::ffi::c_char, audio: *const u8, lengte: usize, snelheid: f64, gemiddeld: *mut f64, piek: *mut f64) -> i32;
@@ -94,16 +96,18 @@ fn speler(opdracht: i32, id: Option<&str>, audio: &[u8], snelheid: f64) -> i32 {
     unsafe { gskin_sam_audio(opdracht, id.as_ref().map_or(std::ptr::null(), |id| id.as_ptr()), audio.as_ptr(), audio.len(), snelheid, std::ptr::null_mut(), std::ptr::null_mut()) }
 }
 #[derive(Deserialize)]
-pub struct Afspelen { id: String, snelheid: f64 }
+pub struct Afspelen { id: String, snelheid: f64, #[serde(default)] automatisch:bool }
 
 pub async fn afspelen(invoer: Afspelen, request: Request) -> Response {
+    let epoch=crate::screen_lock::epoch();let mute_epoch=crate::screen_lock::mute_epoch();
+    if !crate::screen_lock::speech_permitted(invoer.automatisch,epoch,mute_epoch){return fout(StatusCode::CONFLICT,"Automatische melding gepauzeerd.");}
     if invoer.id.len() != 36 || !invoer.id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') || !(0.75..=1.25).contains(&invoer.snelheid) {
         return fout(StatusCode::BAD_REQUEST, "Ongeldige afspeelaanvraag.");
     }
     let Ok(audio) = to_bytes(request.into_body(), 32 * 1024 * 1024).await else { return fout(StatusCode::BAD_REQUEST, "Ongeldige audio."); };
     if audio.len() < 44 || &audio[..4] != b"RIFF" { return fout(StatusCode::BAD_REQUEST, "Ongeldige audio."); }
-    let id = invoer.id.clone();
-    let Some(Some((gereed, video, pre_roll))) = op_hoofdthread(move || reserveer_spraak(&id)).await else { return fout(StatusCode::SERVICE_UNAVAILABLE, "Sam kon de audio niet voorbereiden."); };
+    let id = invoer.id.clone();let automatisch=invoer.automatisch;
+    let Some(Some((gereed, video, pre_roll))) = op_hoofdthread(move || reserveer_spraak(&id,automatisch,epoch,mute_epoch)).await else { return if !crate::screen_lock::speech_permitted(automatisch,epoch,mute_epoch){fout(StatusCode::CONFLICT,"Automatische melding gepauzeerd.")}else{fout(StatusCode::SERVICE_UNAVAILABLE, "Sam kon de audio niet voorbereiden.")}; };
     if video {
         // De speler bevestigt de laatste volume-instelling. Bij een verdwenen
         // of trage webview mag de briefing niet voor onbepaalde tijd wachten.
@@ -112,6 +116,7 @@ pub async fn afspelen(invoer: Afspelen, request: Request) -> Response {
     }
     let resultaat = op_hoofdthread(move || {
         let gestart = AFSPELEND.lock().ok().and_then(|mut slot| {
+            if !crate::screen_lock::speech_permitted(invoer.automatisch,epoch,mute_epoch){return None;}
             let s = slot.as_mut().filter(|s| s.id == invoer.id && s.wacht)?;
             let gestart = speler(1, Some(&invoer.id), &audio, invoer.snelheid) == 1;
             if gestart { s.wacht = false; }
@@ -145,7 +150,7 @@ mod tests {
         meld_spraak_einde(None);
         // Geen native audio-oproep in deze test: zet fictieve pre-rolls in het slot.
         let gereed = Arc::new(tokio::sync::Notify::new());
-        *AFSPELEND.lock().unwrap() = Some(Afspeelbeurt { id:"tweede".into(), wacht:true, gereed:gereed.clone() });
+        *AFSPELEND.lock().unwrap() = Some(Afspeelbeurt { id:"tweede".into(), wacht:true, automatisch:false, gereed:gereed.clone() });
         assert!(actuele_spraak(), "Een statuspoll beëindigt de pre-roll niet");
         meld_spraak_einde(Some("eerste"));
         assert_eq!(AFSPELEND.lock().unwrap().as_ref().map(|s|s.id.as_str()),Some("tweede"));

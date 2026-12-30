@@ -10,15 +10,21 @@ pub struct EtaVraag { lat:f64, lon:f64, adres:String, aankomst:f64 }
 struct Eta { seconden:f64, meters:f64 }
 #[derive(Clone,Copy)]
 #[repr(C)]
+struct RoutePunt { lat:f64, lon:f64 }
+const MAX_ROUTE_PUNTEN:usize=16384;
+#[derive(Clone,Copy)]
+#[repr(C)]
 struct Locatie { lat:f64, lon:f64, nauwkeurigheid:f64 }
 extern "C" {
     fn focus_route_eta(lat:f64,lon:f64,adres:*const c_char,arrival:f64,out:*mut Eta)->i32;
+    fn focus_route_work_polyline(lat:f64,lon:f64,adres:*const c_char,out:*mut Eta,punten:*mut RoutePunt,capacity:usize,count:*mut usize)->i32;
     fn focus_route_forget();
     fn focus_route_location(out:*mut Locatie)->i32;
     fn focus_route_place(lat:f64,lon:f64,plaats:*mut c_char,psize:usize,land:*mut c_char,lsize:usize)->i32;
 }
 static LAST:Mutex<Option<Instant>>=Mutex::new(None);
 static LAST_DIRECT:Mutex<Option<Instant>>=Mutex::new(None);
+static LAST_ROUTE_MAP:Mutex<Option<Instant>>=Mutex::new(None);
 static ROUTE_SLOT:tokio::sync::Mutex<()>=tokio::sync::Mutex::const_new(());
 static LOCATION_SLOT:tokio::sync::Mutex<()>=tokio::sync::Mutex::const_new(());
 static LOCATION_EPOCH:AtomicU64=AtomicU64::new(0);
@@ -167,6 +173,7 @@ fn eenduidig_werkadres(facts:&[String])->Option<String>{
 }
 /// Explicit "how long to work from where I am now", not a scheduled ETA.
 pub async fn reistijd_werk(account:&str)->Value{
+    let _job=crate::office::begin(account,"route");
     let epoch=LOCATION_EPOCH.load(Ordering::Acquire);
     let Some(adres)=eenduidig_werkadres(&crate::brain::werk_locaties(account)) else{return unavailable("Ik vind geen eenduidig bevestigd werkadres in Het Brein. Welk adres is je werklocatie?")};
     let fix=match current_location().await{Ok(f)=>f,Err(e)=>return unavailable(e.reden())};
@@ -181,6 +188,46 @@ pub async fn reistijd_werk(account:&str)->Value{
         Err(_)=>unavailable("Apple Maps kon geen betrouwbare actuele reistijd naar je opgeslagen werkadres berekenen."),
     }
 }
+// Only an expressly requested, owner-bound local map may receive this geometry.
+// This does not change the ETA endpoint or serialize any work address.
+fn geldige_route(punten:&[RoutePunt])->Option<Vec<[f64;2]>>{
+    if !(2..=MAX_ROUTE_PUNTEN).contains(&punten.len())||punten.iter().any(|p|!p.lat.is_finite()||!p.lon.is_finite()||!(-90.0..=90.0).contains(&p.lat)||!(-180.0..=180.0).contains(&p.lon)){return None;}
+    if !punten.windows(2).any(|p|p[0].lat!=p[1].lat||p[0].lon!=p[1].lon){return None;}
+    Some(punten.iter().map(|p|[p.lon,p.lat]).collect())
+}
+pub(crate) struct WerkrouteResultaat{pub(crate) lijn:Vec<[f64;2]>,pub(crate) minuten:u64}
+fn werkroute_resultaat(eta:&Eta,punten:&[RoutePunt])->Option<WerkrouteResultaat>{
+    // Same exact MKDirections response as the visible route. Do not query
+    // Apple Maps again or substitute NDW file length for expected travel time.
+    if !eta.seconden.is_finite()||eta.seconden<=0.0||eta.seconden>21600.0||!eta.meters.is_finite()||eta.meters<=0.0{return None;}
+    let minuten=(eta.seconden/60.0).ceil() as u64;
+    if !(1..=360).contains(&minuten){return None;}
+    Some(WerkrouteResultaat{lijn:geldige_route(punten)?,minuten})
+}
+pub(crate) async fn werkroute_kaart(account:&str)->Result<WerkrouteResultaat,&'static str>{
+    let _job=crate::office::begin(account,"route");
+    let epoch=LOCATION_EPOCH.load(Ordering::Acquire);let lock_epoch=crate::screen_lock::epoch();
+    let toegestaan=||LOCATION_EPOCH.load(Ordering::Acquire)==epoch&&crate::screen_lock::permitted(true,lock_epoch)&&crate::verified_work_owner(account);
+    if !toegestaan(){return Err("Open het Focus-dashboard om je werkroute te tonen.");}
+    let Some(adres)=eenduidig_werkadres(&crate::brain::werk_locaties(account)) else{return Err("Ik vind geen eenduidig bevestigd werkadres in Het Brein.");};
+    let fix=current_location().await.map_err(LocatieFout::reden)?;
+    if !toegestaan(){return Err("De werkroute is geannuleerd.");}
+    let vraag=EtaVraag{lat:fix.lat,lon:fix.lon,adres,aankomst:now_seconds()};
+    if !safe(&vraag,now_seconds()){return Err("Ik kan je werkadres niet betrouwbaar gebruiken.");}
+    if let Ok(mut last)=LAST_ROUTE_MAP.lock(){if last.is_some_and(|t|t.elapsed()<Duration::from_secs(8)){return Err("Ik heb net al een werkroute opgevraagd.");}*last=Some(Instant::now());}else{return Err("De routevoorziening is niet beschikbaar.");}
+    let Ok(_slot)=tokio::time::timeout(Duration::from_secs(8),ROUTE_SLOT.lock()).await else{return Err("Apple Maps is nog bezig met een andere route.");};
+    if !toegestaan(){return Err("De werkroute is geannuleerd.");}
+    let lijn=tokio::task::spawn_blocking(move||{
+        let adres=CString::new(vraag.adres).ok()?;
+        let mut eta=Eta{seconden:0.0,meters:0.0};
+        let mut punten=vec![RoutePunt{lat:0.0,lon:0.0};MAX_ROUTE_PUNTEN];let mut count=0usize;
+        let lat=(vraag.lat*1000.0).round()/1000.0;let lon=(vraag.lon*1000.0).round()/1000.0;
+        if unsafe{focus_route_work_polyline(lat,lon,adres.as_ptr(),&mut eta,punten.as_mut_ptr(),punten.len(),&mut count)}!=1||count>punten.len(){return None;}
+        werkroute_resultaat(&eta,&punten[..count])
+    }).await.ok().flatten();
+    if !toegestaan(){return Err("De werkroute is geannuleerd.");}
+    lijn.ok_or("Apple Maps kon geen betrouwbare route naar je opgeslagen werkadres berekenen.")
+}
 #[cfg(test)]mod tests {
     use super::*;
     fn vraag(adres:&str)->EtaVraag{EtaVraag{lat:52.0,lon:4.0,adres:adres.into(),aankomst:11000.0}}
@@ -194,7 +241,39 @@ pub async fn reistijd_werk(account:&str)->Value{
         assert!(eenduidig_werkadres(&["Voorbeeldlaan 1, Voorbeeldstad".into(),"Andereweg 2, Voorbeeldstad".into()]).is_none());
         assert!(eenduidig_werkadres(&[]).is_none());
     }
+    #[test]fn werkroute_eta_komt_uit_dezelfde_berekening(){
+        let a=RoutePunt{lat:52.0,lon:4.0};let b=RoutePunt{lat:52.2,lon:4.5};
+        let result=werkroute_resultaat(&Eta{seconden:2401.0,meters:25000.0},&[a,b]).unwrap();
+        assert_eq!(result.minuten,41);assert_eq!(result.lijn,vec![[4.0,52.0],[4.5,52.2]]);
+        assert_eq!(werkroute_resultaat(&Eta{seconden:60.0,meters:250.0},&[a,b]).unwrap().minuten,1);
+        for seconden in [0.0,-1.0,21601.0,f64::NAN,f64::INFINITY]{assert!(werkroute_resultaat(&Eta{seconden,meters:25000.0},&[a,b]).is_none());}
+        assert!(werkroute_resultaat(&Eta{seconden:2400.0,meters:0.0},&[a,b]).is_none());
+        assert!(werkroute_resultaat(&Eta{seconden:2400.0,meters:25000.0},&[a,a]).is_none());
+    }
+    #[test]fn werkroute_geometrie_strikt_en_lon_lat(){
+        let a=RoutePunt{lat:52.0,lon:4.0};let b=RoutePunt{lat:52.2,lon:4.5};
+        assert_eq!(geldige_route(&[a,b]),Some(vec![[4.0,52.0],[4.5,52.2]]));
+        assert!(geldige_route(&[a]).is_none());assert!(geldige_route(&[a,a]).is_none());
+        assert!(geldige_route(&[a,RoutePunt{lat:91.0,lon:4.0}]).is_none());
+        assert!(geldige_route(&[a,RoutePunt{lat:52.0,lon:f64::NAN}]).is_none());
+    }
     #[test]fn plaatslabels_geen_adres_of_coordinaten(){
         assert!(goed_label("Den Haag"));assert!(goed_label("’s-Hertogenbosch"));assert!(!goed_label("Teststraat 100"));assert!(!goed_label("52.0, 4.0"));
     }
+}
+
+#[derive(Deserialize)]pub struct KaartPlaatsVraag{pub plaats:String,pub niveau:String}
+#[repr(C)]struct MapPlace{lat:f64,lon:f64,radius:f64}
+extern "C"{fn focus_map_public_place(query:*const c_char,level:*const c_char,out:*mut MapPlace,label:*mut c_char,size:usize)->i32;}
+static MAP_SLOT:tokio::sync::Mutex<()>=tokio::sync::Mutex::const_new(());
+pub async fn map_public_place(v:KaartPlaatsVraag)->Response{
+    if !matches!(v.niveau.as_str(),"land"|"stad"|"locatie")||v.plaats.trim().is_empty()||v.plaats.chars().count()>180||v.plaats.contains('@')||v.plaats.contains("://")||v.plaats.chars().any(|c|c.is_control())||crate::screen_lock::locked(){return StatusCode::BAD_REQUEST.into_response()}
+    let _slot=MAP_SLOT.lock().await;
+    if crate::screen_lock::locked(){return StatusCode::LOCKED.into_response()}
+    let p=tokio::task::spawn_blocking(move||{let (q,n)=(CString::new(v.plaats).ok()?,CString::new(v.niveau.clone()).ok()?);let mut out=MapPlace{lat:0.,lon:0.,radius:0.};let mut label=[0 as c_char;256];if unsafe{focus_map_public_place(q.as_ptr(),n.as_ptr(),&mut out,label.as_mut_ptr(),label.len())}!=1{return None;}
+        if !out.lat.is_finite()||!out.lon.is_finite()||!(-90.0..=90.0).contains(&out.lat)||!(-180.0..=180.0).contains(&out.lon){return None;}let label=unsafe{CStr::from_ptr(label.as_ptr())}.to_str().ok()?.to_owned();
+        let basis=match v.niveau.as_str(){"land"=>1800000.0,"stad"=>45000.0,_=>3500.0};let hoogte=if v.niveau=="land"&&out.radius.is_finite(){(out.radius*3.0).max(basis).min(23000000.0)}else{basis};
+        Some(json!({"lat":out.lat,"lon":out.lon,"label":label,"hoogte":hoogte,"bron":"Apple Maps"}))}).await.ok().flatten();
+    if crate::screen_lock::locked(){return StatusCode::LOCKED.into_response()}
+    match p{Some(v)=>Json(v).into_response(),None=>StatusCode::NOT_FOUND.into_response()}
 }
