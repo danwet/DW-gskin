@@ -1,8 +1,12 @@
 "use client";
 import {useEffect,useRef} from "react";
 import {useApp} from "./AppProvider";
-import {bruikbareLocatie,markeerReisAdvies,MINUUT,oorsprongVeranderd,reisAdvies,relevanteReizen,routeControleNodig,verwerkRouteMeting,AANKOMST_BUFFER,type ReisLocatie,type ReisStand} from "@/lib/reis-bewaking";
+import {bruikbareLocatie,markeerReisAdvies,MINUUT,oorsprongVeranderd,reisAdvies,relevanteReizen,routeControleNodig,verwerkRouteMeting,onderbreekReisAdvies,vertrekTijd,AANKOMST_BUFFER,type ReisLocatie,type ReisStand} from "@/lib/reis-bewaking";
 import {speelSamHerinneringen} from "@/lib/sam-melding";
+import {leesWerkrit,reizenMetWerkrit,WERKRIT_EVENT} from "@/lib/werkrit-schema";
+import {haalKaartlaag} from "@/lib/gev/focus-layer-data";
+import {valideerWerkroute} from "@/lib/gev/werkroute-kaart";
+import {werkrouteVertraging} from "@/lib/gev/werkroute-vertraging";
 
 async function leesPositie(signaal:AbortSignal):Promise<ReisLocatie|null>{
   try {
@@ -26,28 +30,39 @@ export function useReisBewaking(){
   useEffect(()=>{
     if(!aan||!eigenaar)return;
     const controller=new AbortController();
-    const standen=new Map<string,ReisStand>(),pogingen=new Map<string,number>(),wachtrij=new Set<string>();
+    const standen=new Map<string,ReisStand>(),pogingen=new Map<string,number>(),wachtrij=new Map<string,symbol>();
+    // Keep only advice timestamps/booleans for the same appointment across
+    // a lock, never the source position or route geometry. Clear on logout.
+    type Adviesstatus=Pick<ReisStand,"gemeldVertrek"|"gemeldMinuten"|"vertrekGemeld"|"fileOnderbrokenVertrek"|"vertrekOnderbroken">;
+    const Adviezen=new Map<string,Adviesstatus>();
+    const adviesStatus=(s:ReisStand):Adviesstatus=>({gemeldVertrek:s.gemeldVertrek,gemeldMinuten:s.gemeldMinuten,vertrekGemeld:s.vertrekGemeld,fileOnderbrokenVertrek:s.fileOnderbrokenVertrek,vertrekOnderbroken:s.vertrekOnderbroken});
     let bezig=false,positie:ReisLocatie|null=null,positieGepoogd=0,positieGeldigTot=0;
-    const leeft=()=>!controller.signal.aborted&&bron.current.account===eigenaar&&bron.current.ok&&Date.now()-bron.current.geladen<5*MINUUT;
-    const afspraken=(nu:number)=>leeft()?relevanteReizen([...bron.current.agenda,...bron.current.morgen],nu):[];
+    let locked=true,lockVersie=0,statusVersie=0,tickController:AbortController|null=null;
+    const leeft=()=>!controller.signal.aborted&&bron.current.account===eigenaar&&!locked;
+    const afspraken=(nu:number)=>{
+      if(!leeft())return [];
+      const agenda=bron.current.ok&&nu-bron.current.geladen<5*MINUUT?relevanteReizen([...bron.current.agenda,...bron.current.morgen],nu):[];
+      return reizenMetWerkrit(agenda,leesWerkrit(eigenaar),nu);
+    };
     const tik=async()=>{
-      if(bezig||controller.signal.aborted)return;
+      if(bezig||!leeft())return;
       const nu=Date.now();
       const reizen=afspraken(nu);
       const sleutels=new Set(reizen.map(r=>r.sleutel));
       for(const k of standen.keys())if(!sleutels.has(k))standen.delete(k);
       for(const k of pogingen.keys())if(!sleutels.has(k))pogingen.delete(k);
+      for(const k of Adviezen.keys())if(!sleutels.has(k))Adviezen.delete(k);
       if(!reizen.length){positie=null;positieGeldigTot=0;positieGepoogd=0;return;}
-      bezig=true;
+      bezig=true;const c=new AbortController();tickController=c;const signaal=AbortSignal.any([controller.signal,c.signal]);
       try{
         const nabij=reizen.some(a=>{const s=standen.get(a.sleutel);return !s||a.start-nu<=(Math.max(45,2*Math.max(s.basis,s.minuten))+10)*MINUUT;});
         const leeftijd=positie? (nabij?3:15)*MINUUT:10*MINUUT;
         // Re-read the current location also when the address/appointment did
         // not change, but never repeatedly without relevant physical events.
         if(!positieGepoogd||nu-positieGepoogd>=leeftijd){
-          positieGepoogd=nu;positie=await leesPositie(controller.signal);positieGeldigTot=positie?Date.now()+(nabij?3:15)*MINUUT:0;
+          positieGepoogd=nu;const fix=await leesPositie(signaal);if(!leeft()||signaal.aborted)return;positie=fix;positieGeldigTot=positie?Date.now()+(nabij?3:15)*MINUUT:0;
         }
-        if(!leeft()||!positie||Date.now()>positieGeldigTot)return;
+        if(!leeft()||signaal.aborted||!positie||Date.now()>positieGeldigTot)return;
         const oorsprong=positie;
         const huidige=afspraken(Date.now());
         // One small native query per tick. Follow the actual route of each
@@ -56,46 +71,61 @@ export function useReisBewaking(){
           .sort((a,b)=>(standen.get(a.sleutel)?.laatst??0)-(standen.get(b.sleutel)?.laatst??0)||a.start-b.start)[0];
         if(doel){
           pogingen.set(doel.sleutel,Date.now());
+          const ongeldig=()=>{const oud=standen.get(doel.sleutel);if(oud)standen.set(doel.sleutel,{...oud,laatst:0,file:undefined});};
           const r=await fetch("/native/route-eta",{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",
-            signal:AbortSignal.any([controller.signal,AbortSignal.timeout(19000)]),body:JSON.stringify({
+            signal:AbortSignal.any([signaal,AbortSignal.timeout(25000)]),body:JSON.stringify({
               // Daan chose Apple Maps explicitly; send only address, approximate
               // origin, requested arrival. No name, calendar ID or other agenda data.
               lat:Math.round(oorsprong.lat*1000)/1000,lon:Math.round(oorsprong.lon*1000)/1000,adres:doel.adres,
               aankomst:Math.max(Date.now(),doel.start-AANKOMST_BUFFER)/1000,
-            })});
-          if(!r.ok||!leeft())return;
-          const data=await r.json();
-          if(!leeft()||!afspraken(Date.now()).some(a=>a.sleutel===doel.sleutel)||data.bron!=="Apple Maps")return;
-          const stand=verwerkRouteMeting(standen.get(doel.sleutel),oorsprong,data,Date.now());
-          if(stand)standen.set(doel.sleutel,stand);
+            })}).catch(()=>null);
+          if(!leeft()||signaal.aborted)return;
+          if(!r?.ok){ongeldig();return;}
+          const data=await r.json().catch(()=>null);
+          if(!leeft()||signaal.aborted||!afspraken(Date.now()).some(a=>a.sleutel===doel.sleutel))return;
+          const lijn=valideerWerkroute(data?.lijn);if(data?.bron!=="Apple Maps"||!lijn){ongeldig();return;}
+          const eerste=verwerkRouteMeting(standen.get(doel.sleutel),oorsprong,data,Date.now());if(!eerste){ongeldig();return;}
+          // No general NDW alert/poll: only check a confirmed route when its
+          // departure is actionable. The existing native NDW cache is shared
+          // with the map; no origin, destination or route goes to that feed.
+          const snapshot=vertrekTijd(doel,eerste.minuten)-Date.now()<=45*MINUUT?await haalKaartlaag("verkeer",AbortSignal.any([signaal,AbortSignal.timeout(12000)] )).catch(()=>null):null;
+          if(!leeft()||signaal.aborted||!afspraken(Date.now()).some(a=>a.sleutel===doel.sleutel))return;
+          const file=snapshot?werkrouteVertraging(lijn,eerste.minuten,snapshot):null;
+          const stand=verwerkRouteMeting(standen.get(doel.sleutel),oorsprong,data,Date.now(),file);
+          if(stand)standen.set(doel.sleutel,{...stand,...Adviezen.get(doel.sleutel)});else ongeldig();
         }
-        if(!leeft())return;
+        if(!leeft()||signaal.aborted)return;
         for(const a of afspraken(Date.now())){
           const stand=standen.get(a.sleutel);
           if(!stand||!positie||oorsprongVeranderd(stand.oorsprong,positie)||wachtrij.has(a.sleutel))continue;
           const advies=reisAdvies(a,stand,Date.now());if(!advies)continue;
-          wachtrij.add(a.sleutel);
+          const token=Symbol(),versie=lockVersie;wachtrij.set(a.sleutel,token);
           let laatsteStand=stand,laatsteAdvies=advies;
           const refresh=()=>{
             const huidig=afspraken(Date.now()).find(r=>r.sleutel===a.sleutel),meting=standen.get(a.sleutel);
-            if(!leeft()||!positie||Date.now()>positieGeldigTot||!huidig||!meting||oorsprongVeranderd(meting.oorsprong,positie)||Date.now()-meting.laatst>=12*MINUUT)return [];
+            if(!leeft()||versie!==lockVersie||wachtrij.get(a.sleutel)!==token||!positie||Date.now()>positieGeldigTot||!huidig||!meting||oorsprongVeranderd(meting.oorsprong,positie)||Date.now()-meting.laatst>=12*MINUUT)return [];
             const nieuw=reisAdvies(huidig,meting,Date.now());if(!nieuw)return [];
             laatsteStand=meting;laatsteAdvies=nieuw;
-            return [{sleutel:"reis:"+a.sleutel,soort:"reis" as const,naam:huidig.naam,datum:new Date(huidig.start).toLocaleDateString("sv-SE",{timeZone:"Europe/Amsterdam"}),fase:nieuw.fase,tekst:nieuw.tekst}];
+            return [{sleutel:"reis:"+a.sleutel,soort:"reis" as const,naam:huidig.naam,datum:new Date(huidig.start).toLocaleDateString("sv-SE",{timeZone:"Europe/Amsterdam"}),fase:nieuw.fase,tekst:nieuw.tekst,fileVertraging:nieuw.extra>0,...(nieuw.kaartId?{fileKaartId:nieuw.kaartId}:{})}];
           };
           const geldig=()=>refresh().length>0;
-          speelSamHerinneringen(refresh(),geldig,geslaagd=>{
-            wachtrij.delete(a.sleutel);
-            if(geslaagd&&leeft()&&standen.get(a.sleutel)===laatsteStand)standen.set(a.sleutel,markeerReisAdvies(laatsteStand,laatsteAdvies));
+          speelSamHerinneringen(refresh(),geldig,(geslaagd,onderbroken)=>{
+            if(wachtrij.get(a.sleutel)===token)wachtrij.delete(a.sleutel);
+            if(leeft()&&versie===lockVersie&&standen.get(a.sleutel)===laatsteStand){const bijgewerkt=geslaagd?markeerReisAdvies(laatsteStand,laatsteAdvies):onderbroken?onderbreekReisAdvies(laatsteStand,laatsteAdvies):null;if(bijgewerkt){standen.set(a.sleutel,bijgewerkt);Adviezen.set(a.sleutel,adviesStatus(bijgewerkt));}}
           },refresh);
         }
       }catch{/* No source means no travel claim; the next relevant tick retries. */}
-      finally{bezig=false;}
+      finally{if(tickController===c)tickController=null;bezig=false;if(c.signal.aborted&&leeft())queueMicrotask(()=>void tik());}
     };
-    void tik();
+    const resetPrivé=()=>{tickController?.abort();standen.clear();pogingen.clear();positie=null;positieGeldigTot=0;positieGepoogd=0;wachtrij.clear();};
+    const lock=(next:boolean)=>{if(locked===next)return;locked=next;lockVersie++;if(next)resetPrivé();else void tik();};
+    const lockEvent=(e:Event)=>{const v=(e as CustomEvent).detail;if(typeof v?.locked==="boolean"){statusVersie++;lock(v.locked);}};
+    window.addEventListener("gskin:screen-lock",lockEvent);
+    const rev=statusVersie;void fetch("/native/screen-lock",{cache:"no-store",signal:AbortSignal.any([controller.signal,AbortSignal.timeout(3000)])}).then(r=>r.ok?r.json():null).then(v=>{if(!controller.signal.aborted&&rev===statusVersie&&typeof v?.locked==="boolean")lock(v.locked);}).catch(()=>{});
+    const schema=(e:Event)=>{if((e as CustomEvent).detail?.account===eigenaar)void tik();};window.addEventListener(WERKRIT_EVENT,schema);
     const timer=window.setInterval(()=>void tik(),MINUUT);
     const zichtbaar=()=>{if(document.visibilityState==="visible")void tik();};
     document.addEventListener("visibilitychange",zichtbaar);
-    return()=>{controller.abort();clearInterval(timer);document.removeEventListener("visibilitychange",zichtbaar);standen.clear();pogingen.clear();positie=null;wachtrij.clear();};
+    return()=>{controller.abort();clearInterval(timer);window.removeEventListener("gskin:screen-lock",lockEvent);window.removeEventListener(WERKRIT_EVENT,schema);document.removeEventListener("visibilitychange",zichtbaar);resetPrivé();Adviezen.clear();};
   },[aan,eigenaar]);
 }

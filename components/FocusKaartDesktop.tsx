@@ -29,7 +29,7 @@ const leesKaartVoorkeur=(account:string):KaartVoorkeur=>{
 const bewaarKaartVoorkeur=(account:string,v:KaartVoorkeur)=>{if(account)try{localStorage.setItem(kaartSleutel(account),JSON.stringify(v))}catch{/* Kaart blijft bruikbaar. */}};
 
 /** A visual layer, not a second assistant. No source requests when not on Mac dashboard. */
-export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,onGereed,platform='native'}:Props&{platform?:KaartPlatform}){
+export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,onGereed,inboxStatus,platform='native'}:Props&{platform?:KaartPlatform}){
   const native=platform==='native';
   const [webLocatieFout,setWebLocatieFout]=useState<number|null>(null);
   const brugStatus=useWorkBridgeStatus(!native&&(actief||webLocatieFout)&&!verborgen&&!privacyOccluded?account:undefined);
@@ -383,6 +383,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     {klaar&&<div className="focus-kaart-bediening">
       {!actief?<button className="glass-float focus-ring focus-kaart-knop" title="Kaart bekijken" aria-label="Kaart bekijken" onClick={open}><Globe2 size={17}/></button>:<>
         <div className="focus-kaart-label"><MapPin size={14}/><span>{label}{!gps&&label==='Wereld'?' · locatie onbekend':''}</span></div>
+        {inboxStatus}
         <button className="glass-float focus-ring focus-kaart-knop" title="Mijn omgeving" aria-label="Mijn omgeving" disabled={native&&!gps} onClick={mijnOmgeving}><LocateFixed size={17}/></button>
         {brugRouteOnline&&<button className="glass-float focus-ring focus-kaart-knop" title="Route naar je werk vanaf deze browserlocatie" aria-label="Route naar je werk" disabled={webRouteBezig} onClick={()=>void vraagWebWerkroute()}><Route size={17}/></button>}
         <button className="glass-float focus-ring focus-kaart-knop" title="Wereld" aria-label="Wereld" onClick={()=>module.current&&vlieg(module.current.kaartWereld())}><Globe2 size={17}/></button>

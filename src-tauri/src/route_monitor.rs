@@ -17,6 +17,7 @@ const MAX_ROUTE_PUNTEN:usize=16384;
 struct Locatie { lat:f64, lon:f64, nauwkeurigheid:f64 }
 extern "C" {
     fn focus_route_eta(lat:f64,lon:f64,adres:*const c_char,arrival:f64,out:*mut Eta)->i32;
+    fn focus_route_eta_polyline(lat:f64,lon:f64,adres:*const c_char,arrival:f64,out:*mut Eta,punten:*mut RoutePunt,capacity:usize,count:*mut usize)->i32;
     fn focus_route_work_polyline(lat:f64,lon:f64,adres:*const c_char,out:*mut Eta,punten:*mut RoutePunt,capacity:usize,count:*mut usize)->i32;
     fn focus_route_forget();
     fn focus_route_location(out:*mut Locatie)->i32;
@@ -145,12 +146,30 @@ async fn bereken(v:EtaVraag,direct:bool)->Result<Eta,StatusCode>{
     if LOCATION_EPOCH.load(Ordering::Acquire)!=epoch{return Err(StatusCode::SERVICE_UNAVAILABLE)}
     uit.ok_or(StatusCode::SERVICE_UNAVAILABLE)
 }
-pub async fn eta(v:EtaVraag)->Response {
+pub async fn eta(v:EtaVraag,account:&str)->Response {
     if !safe(&v,now_seconds()) {return (StatusCode::BAD_REQUEST,Json(json!({"error":"Geen eenduidig adres of actuele locatie."}))).into_response();}
-    match bereken(v,false).await {
-        Ok(x)=>Json(json!({"seconden":x.seconden.round(),"meters":x.meters.round(),"bron":"Apple Maps"})).into_response(),
-        Err(s)=>(s,Json(json!({"error":"Geen betrouwbare reistijd beschikbaar."}))).into_response(),
-    }
+    let epoch=LOCATION_EPOCH.load(Ordering::Acquire);let lock_epoch=crate::screen_lock::epoch();
+    let toegestaan=||LOCATION_EPOCH.load(Ordering::Acquire)==epoch&&crate::screen_lock::permitted(true,lock_epoch)&&crate::verified_work_owner(account);
+    if !toegestaan(){return StatusCode::LOCKED.into_response();}
+    let Ok(adres)=CString::new(v.adres) else{return StatusCode::BAD_REQUEST.into_response()};
+    if let Ok(mut last)=LAST.lock(){if last.is_some_and(|t|t.elapsed()<Duration::from_secs(30)){return StatusCode::TOO_MANY_REQUESTS.into_response();}*last=Some(Instant::now());}else{return StatusCode::SERVICE_UNAVAILABLE.into_response();}
+    let Ok(_slot)=tokio::time::timeout(Duration::from_secs(8),ROUTE_SLOT.lock()).await else{return StatusCode::SERVICE_UNAVAILABLE.into_response()};
+    if !toegestaan(){return StatusCode::LOCKED.into_response();}
+    let resultaat=tokio::task::spawn_blocking(move||{
+        let mut eta=Eta{seconden:0.0,meters:0.0};let mut punten=vec![RoutePunt{lat:0.0,lon:0.0};MAX_ROUTE_PUNTEN];let mut count=0usize;
+        let lat=(v.lat*1000.0).round()/1000.0;let lon=(v.lon*1000.0).round()/1000.0;
+        if unsafe{focus_route_eta_polyline(lat,lon,adres.as_ptr(),v.aankomst,&mut eta,punten.as_mut_ptr(),punten.len(),&mut count)}!=1||count>punten.len(){return None;}
+        let lijn=geldige_route(&punten[..count])?;if !eta.seconden.is_finite()||eta.seconden<=0.0||eta.seconden>21600.0||!eta.meters.is_finite()||eta.meters<=0.0{return None;}
+        Some(json!({"seconden":eta.seconden.round(),"meters":eta.meters.round(),"bron":"Apple Maps","lijn":lijn}))
+    }).await.ok().flatten();
+    if !toegestaan(){return StatusCode::LOCKED.into_response();}
+    match resultaat{Some(x)=>Json(x).into_response(),None=>(StatusCode::SERVICE_UNAVAILABLE,Json(json!({"error":"Geen betrouwbare route of reistijd beschikbaar."}))).into_response()}
+}
+/// Local Settings may explicitly reuse the already confirmed address. No
+/// network/geocoding or write to the Brain occurs when opening settings.
+pub fn bestaand_werkadres(account:&str)->Response{
+    if !crate::verified_work_owner(account)||!crate::screen_lock::permitted(true,crate::screen_lock::epoch()){return StatusCode::FORBIDDEN.into_response();}
+    Json(json!({"adres":eenduidig_werkadres(&crate::brain::werk_locaties(account))})).into_response()
 }
 // The durable fact may be a sentence, not a structured postal address.
 // Extract ONLY an explicitly stated street + house number + city, preserving

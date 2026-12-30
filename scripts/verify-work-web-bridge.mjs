@@ -7,7 +7,7 @@ const config=workBridgeConfig(env);assert(config);assert.equal(workBridgeConfig(
 let calls=0; const auth=async()=>({email:env.WORK_BRIDGE_OWNER,id:'fixture-id'});
 const request=(o,origin=env.WORK_BRIDGE_ORIGIN)=>new Request(env.WORK_BRIDGE_ORIGIN+'/api/work-bridge',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(o)});
 const send=async(url,opt)=>{calls++;assert.equal(url,env.WORK_BRIDGE_URL);assert.equal(opt.redirect,'error');assert.equal(opt.cache,'no-store');assert.equal(opt.headers.Authorization,'Bearer '+env.WORK_BRIDGE_RELAY_TOKEN);assert(!opt.body.includes('fixture@example.test'));const a=openWorkBridge(config.secret,'request',JSON.parse(opt.body));assert.equal(a.owner,env.WORK_BRIDGE_OWNER);assert(!Object.hasOwn(a,'url'));let resultaat;
- if(a.op.capability==='status')resultaat={online:true,capabilities:['status','hermes','hermes-audio','audio','route','kaart-laag']};
+ if(a.op.capability==='status')resultaat={online:true,capabilities:['status','hermes','hermes-audio','audio','route','kaart-laag'],meldingenWachten:true};
  else if(a.op.capability==='kaart-laag')resultaat={tijd:Date.now(),layer:a.op.layer,bytes:Buffer.from('fixture').toString('base64')};
  else if(a.op.capability==='route')resultaat={tijd:Date.now(),minuten:47,lijn:[[4.5,52.1],[5.1,52.2]]};
  else if(a.op.capability==='hermes-audio')resultaat={vraag:'Hallo',antwoord:'Goedemorgen'};
@@ -21,9 +21,34 @@ assert.equal((await handleWorkBridge(request({capability:'route'}),config,auth,s
 assert.equal((await handleWorkBridge(request({capability:'route',start:{lat:52.123456,lon:4.5}}),config,auth,send)).status,400);
 assert.equal(calls,0);
 const run=async op=>{const r=await handleWorkBridge(request(op),config,auth,send);assert.equal(r.status,200);assert.equal(r.headers.get('cache-control'),'no-store, private');return (await r.json()).resultaat;};
-assert((await run({capability:'status'})).capabilities.includes('audio'));assert.equal((await run({capability:'kaart-laag',layer:'verkeer'})).bytes,'Zml4dHVyZQ==');assert.equal((await run({capability:'route',start:{lat:52.123,lon:4.5}})).minuten,47);assert.equal((await run({capability:'hermes',vraag:'testvraag',recenteGesprek:[]})).antwoord,'Testantwoord');
+const status=await run({capability:'status'});assert(status.capabilities.includes('audio'));assert.equal(status.meldingenWachten,true);assert.equal((await run({capability:'kaart-laag',layer:'verkeer'})).bytes,'Zml4dHVyZQ==');assert.equal((await run({capability:'route',start:{lat:52.123,lon:4.5}})).minuten,47);assert.equal((await run({capability:'hermes',vraag:'testvraag',recenteGesprek:[]})).antwoord,'Testantwoord');
 const wav=Buffer.alloc(46);wav.write('RIFF',0);wav.writeUInt32LE(38,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(16000,24);wav.writeUInt32LE(32000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(2,40);
 assert.equal((await run({capability:'hermes-audio',audio:{mime:'audio/wav',base64:wav.toString('base64')},recenteGesprek:[]})).vraag,'Hallo');wav.writeUInt32LE(48000,24);assert.equal((await handleWorkBridge(request({capability:'hermes-audio',audio:{mime:'audio/wav',base64:wav.toString('base64')},recenteGesprek:[]}),config,auth,send)).status,400);
 const offline=await handleWorkBridge(request({capability:'status'}),config,auth,async()=>new Response(null,{status:503,headers:{'X-Work-Bridge-Relay':'offline'}}));assert.equal((await offline.json()).code,'offline');const source=await handleWorkBridge(request({capability:'kaart-laag',layer:'verkeer'}),config,auth,async()=>new Response(null,{status:503}));assert.equal((await source.json()).code,'capability_unavailable');
 const corrupt=await handleWorkBridge(request({capability:'status'}),config,auth,async()=>Response.json(sealWorkBridge(config.secret,'response',{id:'wrong',resultaat:{online:true,capabilities:['status']}})));assert.equal(corrupt.status,502);
 console.log('Web-Mac gateway: disabled, owner/origin, strict route/audio/layer, encrypted envelope, no cache, validation, offline/source distinction OK. No real network.');
+
+// Explicit muted query must not request speech; only a fixed public traffic
+// hint can travel back to the initiating browser. No command/address/URL.
+const muted={capability:'hermes',vraag:'Wat zijn de files?',recenteGesprek:[],spraak:false};
+const synthWav=Buffer.alloc(46);synthWav.write('RIFF',0);synthWav.writeUInt32LE(38,4);synthWav.write('WAVEfmt ',8);synthWav.writeUInt32LE(16,16);synthWav.writeUInt16LE(1,20);synthWav.writeUInt16LE(1,22);synthWav.writeUInt32LE(16000,24);synthWav.writeUInt32LE(32000,28);synthWav.writeUInt16LE(2,32);synthWav.writeUInt16LE(16,34);synthWav.write('data',36);synthWav.writeUInt32LE(2,40);
+const wavResult={mime:'audio/wav',base64:synthWav.toString('base64')};
+const returning=resultaat=>async(_url,opt)=>{const a=openWorkBridge(config.secret,'request',JSON.parse(opt.body));assert.equal(a.op.spraak,false);return Response.json(sealWorkBridge(config.secret,'response',{id:a.id,resultaat}));};
+assert.equal((await handleWorkBridge(request({...muted,spraak:'false'}),config,auth,send)).status,400);
+const goodHint=await handleWorkBridge(request(muted),config,auth,returning({antwoord:'Fictieve files',kaart:{laag:'verkeer'}}));assert.equal(goodHint.status,200);assert.deepEqual((await goodHint.json()).resultaat.kaart,{laag:'verkeer'});
+assert.equal((await handleWorkBridge(request(muted),config,auth,returning({antwoord:'Fictief',audio:wavResult}))).status,502,'muted response must not contain audio');
+for(const kaart of [{laag:'privé'},{laag:'verkeer',url:'https://example.invalid'},{actie:'open',laag:'verkeer'}])assert.equal((await handleWorkBridge(request(muted),config,auth,returning({antwoord:'Test',kaart}))).status,502);
+const timed=await handleWorkBridge(request(muted),config,auth,async()=>new Response(null,{status:504,headers:{'X-Work-Bridge-Relay':'timeout'}}));assert.equal((await timed.json()).code,'timeout');
+
+// End-to-end synthetic encrypted request through the REAL relay core and a
+// fictitious loopback broker that returns a bounded WAV; no open socket to
+// production, no playback and no user credentials.
+const {RelayCore}=await import('../experiments/work-bridge-relay/relay-core.mjs');
+const relayEnv={WORK_BRIDGE_RELAY_TOKEN:env.WORK_BRIDGE_RELAY_TOKEN,WORK_BRIDGE_MAC_TOKEN:'b'.repeat(43)};
+let relay,received=0;
+const socket={readyState:1,send(text){const frame=JSON.parse(text);assert.equal(frame.type,'request');assert(!text.includes('fictieve gesproken test'));const clear=openWorkBridge(config.secret,'request',frame.envelope);received++;assert.equal(clear.op.capability,'hermes-audio');assert.equal(clear.op.spraak,true);assert.equal(clear.op.audio.base64,synthWav.toString('base64'));queueMicrotask(()=>relay.webSocketMessage(socket,JSON.stringify({type:'response',id:frame.id,status:200,envelope:sealWorkBridge(config.secret,'response',{id:clear.id,resultaat:{vraag:'Fictieve gesproken test',antwoord:'Fictief antwoord',audio:wavResult,kaart:{laag:'verkeer'}}})})));}};
+relay=new RelayCore({getWebSockets:()=>[socket]},relayEnv,{enableHeartbeat:false,timeout:1000});
+const voice={capability:'hermes-audio',audio:{mime:'audio/wav',base64:synthWav.toString('base64')},recenteGesprek:[],spraak:true};
+const e2e=await handleWorkBridge(request(voice),config,auth,(url,opt)=>relay.fetch(new Request(url,opt)));
+assert.equal(e2e.status,200);const result=(await e2e.json()).resultaat;assert.equal(result.vraag,'Fictieve gesproken test');assert.deepEqual(result.audio,wavResult);assert.deepEqual(result.kaart,{laag:'verkeer'});assert.equal(received,1);
+console.log('Synthetic encrypted voice roundtrip through real relay core, typed mute suppresses WAV, strict browser-only traffic hint, timeout distinct; no production traffic or playback.');

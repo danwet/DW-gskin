@@ -1,0 +1,8 @@
+"use client";
+import {Volume2,VolumeX} from 'lucide-react';
+import {useWebSamMute,zetWebSamMute} from '@/lib/work-web-sam-mute';
+import {useWorkBridgeStatusSnapshot} from '@/lib/work-web-bridge-client';
+export function SamMuteKnop({muted,wacht,onToggle,web=false}:{muted:boolean;wacht:boolean;onToggle:()=>void;web?:boolean}){
+ return <button type="button" data-sam-mute={web?'web':'native'} aria-pressed={muted} aria-label={muted?(wacht?"Sam is gemute · meldingen wachten":web?"Geluid inschakelen":"Sam mag weer spontaan spreken"):web?"Geluid dempen":"Sam stilzetten"} title={muted?(wacht?"Sam is gemute · bewaarde meldingen wachten":"Sam is gemute · klik om geluid toe te laten"):"Sam muten · geen spontane meldingen"} onClick={onToggle} className={"focus-ring mr-1 grid h-9 w-9 place-items-center rounded-full hover:bg-black/[0.06] "+(muted?"text-[var(--muted)] bg-black/[0.06]":"text-[var(--ink)]")}>{muted?<VolumeX size={19} strokeWidth={1.7} className={wacht?"focus-mute-meldingen":""}/>:<Volume2 size={19} strokeWidth={1.7}/>}</button>;
+}
+export function WebSamMuteKnop({account}:{account:string}){const muted=useWebSamMute(account);const status=useWorkBridgeStatusSnapshot(account);return <SamMuteKnop web muted={muted} wacht={status.online&&status.meldingenWachten===true} onToggle={()=>zetWebSamMute(account,!muted)}/>;}

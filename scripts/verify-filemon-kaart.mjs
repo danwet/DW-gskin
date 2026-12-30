@@ -5,12 +5,12 @@ const root=new URL('../',import.meta.url).href;registerHooks({resolve(s,c,next){
 globalThis.DOMParser=class{parseFromString(...args){const d=new XmlParser().parseFromString(...args);d.querySelector=selector=>selector==='parsererror'?d.getElementsByTagName('parsererror')[0]??null:null;return d;}};
 const data=new Map();globalThis.localStorage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,String(v))};
 const w=new EventTarget();globalThis.window=Object.assign(w,{setTimeout,clearTimeout});globalThis.document={documentElement:{hasAttribute:()=>true}};
-const {zetSamAccount}=await import('../lib/sam-stem.ts');const {zetPhonicState}=await import('../lib/phonic-live.ts');const {zetMeldingAccount,speelSamOnderzoeksresultaat,zetSamMute}=await import('../lib/sam-melding.ts');
+const {zetSamAccount}=await import('../lib/sam-stem.ts');const {zetPhonicState}=await import('../lib/phonic-live.ts');const {zetMeldingAccount,speelSamOnderzoeksresultaat,zetSamMute,verwijderLandelijkeFilemeldingen}=await import('../lib/sam-melding.ts');
 const {geldigeSpecialistMelding,fileBronPlaatsen}=await import('../lib/specialist-monitor.ts');
 const {KAART_EVENT}=await import('../lib/gev/kaart-bediening.ts');
 const account='synthetic@example.invalid';data.set('gskin-phonic-config-v1:'+account,JSON.stringify({enabled:true,delen:true,voice:'sabrina'}));
 const pcm=new Uint8Array(44);pcm.set(new TextEncoder().encode('RIFF'));
-const events=[],kaarten=[],spoken=[];let locked=true;let ack;
+const events=[],kaarten=[],spoken=[],deliveryLogs=[];let locked=true;let ack;
 const now=Date.now(),stamp=new Date(now).toISOString();
 const xml='<root xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><publicationTime>'+stamp+'</publicationTime>'+['ndw-a','ndw-b','ndw-vild'].map(id=>'<situationRecord id="'+id+'" xsi:type="sit:AbnormalTraffic"><probabilityOfOccurrence>certain</probabilityOfOccurrence><queueLength>400</queueLength><abnormalTrafficType>stationaryTraffic</abnormalTrafficType><situationRecordVersionTime>'+stamp+'</situationRecordVersionTime>'+(id==='ndw-vild'?'<specificLocation>4444</specificLocation>':'<latitude>52.1</latitude><longitude>4.5</longitude>')+'</situationRecord>').join('')+'</root>';
 globalThis.fetch=async(u,o={})=>{
@@ -21,7 +21,8 @@ globalThis.fetch=async(u,o={})=>{
  if(u==='/native/phonic/melding'){const b=JSON.parse(o.body);spoken.push(b.feiten);events.push('generate');return Response.json({voice:'sabrina',audio:Buffer.from(pcm).toString('base64'),tekst:b.feiten});}
  if(String(u).startsWith('/native/sam/afspelen?')){events.push('play');return Response.json({ok:true});}
  if(u==='/native/sam/afspeelstatus')return Response.json({status:'klaar'});
- if(u==='/native/office'||String(u).includes('cancel-melding')||String(u).includes('/stop'))return Response.json({ok:true});
+ if(u==='/native/office'){deliveryLogs.push(JSON.parse(o.body));return Response.json({ok:true});}
+ if(String(u).includes('cancel-melding')||String(u).includes('/stop'))return Response.json({ok:true});
  if(u==='/native/phonic/start'){events.push('offer');return Response.json({ok:true});}
  throw Error('unexpected '+u);
 };
@@ -55,5 +56,18 @@ const nieuwsPlay=events.filter(x=>x==='play').length;
 speelSamOnderzoeksresultaat(account,{id:'nieuws-fixture',bron:'nieuws-monitor',tekst:'Nieuw bij de NOS: Fictieve storm in Teststad.',kaart_nieuws_kop:'Fictieve storm in Teststad',maxLeeftijdMs:900000});await tick();
 assert.equal(kaarten.at(-1),'Teststad');assert.equal(events.filter(x=>x==='play').length,nieuwsPlay,'Newsy waits for the map acknowledgement before the individual headline');ack({beschikbaar:true});await tick(160);
 assert.equal(events.filter(x=>x==='play').length,nieuwsPlay+1);
+// Migration policy: while muted, remove only old generic pending monitor
+// entries and never mark them heard; an explicit traffic request remains.
+const beforeCleanup=spoken.length;
+await zetSamMute(true);
+speelSamOnderzoeksresultaat(account,m("old-pending","ndw-a"));
+speelSamOnderzoeksresultaat(account,{id:"explicit-traffic-fixture",bron:"verkeer",tekst:"Expliciet gevraagd: er staat een file op de A9.",maxLeeftijdMs:300000});
+await tick();assert.equal(spoken.length,beforeCleanup);const beforeLogs=deliveryLogs.length;
+assert.equal(verwijderLandelijkeFilemeldingen("other@example.invalid"),0);
+assert.equal(verwijderLandelijkeFilemeldingen(account),1);
+assert.equal(verwijderLandelijkeFilemeldingen(account),0);assert.equal(deliveryLogs.length,beforeLogs,"cleanup must not report pending generic files delivered");
+await zetSamMute(false);await tick(700);
+assert(!spoken.some(tekst=>tekst.includes("old-pending")));
+assert(spoken.includes("Expliciet gevraagd: er staat een file op de A9."));
 console.log('Filemon en Newsy kaart vóór speech, meerdere specifieke file-ID’s, VILD-only fallback, onbekende bron en mute/toestemming getest');
 process.exit(0);

@@ -7,6 +7,7 @@ import { HueCustomLights } from "./HueCustomLights";
 import { HUIS_NAMEN } from "@/lib/hue/street";
 import {bewaarHvcLokaal,hvcConfig} from "@/lib/phonic-afval";
 import {tijdelijkeAfvalKeuze} from "@/lib/afval-web-sessie";
+import {WerkritInstellingen} from "./WerkritInstellingen";
 import { AFVAL_BAKKEN, AFVAL_STANDAARD_URL, afvalDagLabel, afvalMaandTitel, type AfvalAfspraak, type AfvalBakId, type AfvalInstellingen } from "@/lib/afvalkalender";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
@@ -126,6 +127,7 @@ type Pagina =
   | { id: "hue" }
   | { id: "sonos" }
   | { id: "afvalkalender" }
+  | { id: "werkrit" }
   | { id: "zoom" };
 
 const PROVIDER_OPTIONS: { id: string; label: string }[] = [
@@ -603,6 +605,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
     triage: "Mail Triage",
     thuis: "Thuis",
     afvalkalender: "Afvalkalender",
+    werkrit: "Werkrit",
     zoom: "Tekst zoom",
   };
 
@@ -788,16 +791,19 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
           </Scherm>
         );
       case "thuis":
-        if(breed)return <DesktopGroep titel="Thuis"><DesktopRij icon="home" label="Hue" sub="Verlichting en lampen" value={desktop?undefined:"Mac-app"} onClick={()=>duw({id:"hue"})}/><DesktopRij icon="audio" label="Sonos" sub="Zones en geluid" onClick={()=>duw({id:"sonos"})}/><DesktopRij icon="trash" label="Afvalkalender" sub="HVC, adres en bakken" onClick={()=>duw({id:"afvalkalender"})}/></DesktopGroep>;
+        if(breed)return <DesktopGroep titel="Thuis">{desktop&&<DesktopRij icon="home" label="Werkrit" sub="Werkdagen, adres en aankomsttijd" onClick={()=>duw({id:"werkrit"})}/>}<DesktopRij icon="home" label="Hue" sub="Verlichting en lampen" value={desktop?undefined:"Mac-app"} onClick={()=>duw({id:"hue"})}/><DesktopRij icon="audio" label="Sonos" sub="Zones en geluid" onClick={()=>duw({id:"sonos"})}/><DesktopRij icon="trash" label="Afvalkalender" sub="HVC, adres en bakken" onClick={()=>duw({id:"afvalkalender"})}/></DesktopGroep>;
         return (
           <Scherm titel="Thuis" onTerug={terug}>
             <Kaart>
               <MenuRij icoon="display" label="Hue" onClick={() => duw({ id: "hue" })} />
               {desktop && <MenuRij icoon="display" label="Sonos" onClick={() => duw({ id: "sonos" })} />}
+              {desktop&&<MenuRij icoon="display" label="Werkrit" onClick={()=>duw({id:"werkrit"})}/> }
               <MenuRij icoon="trash" label="Afvalkalender" onClick={() => duw({ id: "afvalkalender" })} />
             </Kaart>
           </Scherm>
         );
+      case "werkrit":
+        return <Scherm titel="Werkrit" onTerug={terug}><Kaart>{desktop&&account?.email&&<WerkritInstellingen key={account.email} account={account.email}/>}</Kaart></Scherm>;
       case "afvalkalender":
         return (
           <Scherm titel="Afvalkalender" onTerug={terug}>

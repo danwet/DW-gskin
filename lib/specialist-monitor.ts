@@ -43,15 +43,15 @@ export function startSpecialisten(account:string,dep:Afhankelijkheden):()=>void{
     if(!toegestaan()||bezig.has(rol))return;bezig.add(rol);klok[rol]=now();
     const epoch=lockRevision;
     try{
-      const response=await fetcher("/native/specialisten/poll",{method:"POST",cache:"no-store",credentials:"same-origin",redirect:"error",headers:{"Content-Type":"application/json"},body:JSON.stringify({account,role:rol,announce:dep.announce()}),signal:AbortSignal.any([c.signal,AbortSignal.timeout(120000)])});
+      const response=await fetcher("/native/specialisten/poll",{method:"POST",cache:"no-store",credentials:"same-origin",redirect:"error",headers:{"Content-Type":"application/json"},body:JSON.stringify({account,role:rol,announce:rol==="nieuws"&&dep.announce()}),signal:AbortSignal.any([c.signal,AbortSignal.timeout(120000)])});
       if(c.signal.aborted||epoch!==lockRevision)return; // late lock response must not overwrite a newer unlock
       if(response.status===403){klok[rol]=now()-(locked?SPECIALIST_LOCKED_INTERVAL[rol]:SPECIALIST_INTERVAL[rol])+30000;return;} // local session proof still starting
       if(response.status===423){lockKnown=false;++lockRevision;return;}
       if(!response.ok||!toegestaan()||epoch!==lockRevision)return;
       const data:unknown=await response.json();
       if(data&&typeof data==="object"&&"status" in data&&data.status==="instructie gewijzigd"){klok[rol]=now()-(locked?SPECIALIST_LOCKED_INTERVAL[rol]:SPECIALIST_INTERVAL[rol])+30_000;return;}
-      if(!toegestaan()||!dep.announce()||epoch!==lockRevision||!data||typeof data!=="object"||!("alerts" in data)||!Array.isArray(data.alerts))return;
-      for(const melding of data.alerts.slice(0,rol==="route"?12:4))if(geldigeSpecialistMelding(melding,rol)&&toegestaan())dep.meld(melding);
+      if(rol==="route"||!toegestaan()||!dep.announce()||epoch!==lockRevision||!data||typeof data!=="object"||!("alerts" in data)||!Array.isArray(data.alerts))return;
+      for(const melding of data.alerts.slice(0,4))if(geldigeSpecialistMelding(melding,rol)&&toegestaan())dep.meld(melding);
     }catch{/* Bron niet bereikbaar: geen ongevraagde foutmelding. */}finally{bezig.delete(rol);}
   };
   const readLock=()=>{

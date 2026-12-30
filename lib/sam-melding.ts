@@ -17,7 +17,7 @@ import {showSamHerinneringNotification} from "./desktop-notify";
 
 type Onderzoeksresultaat={id:string;tekst:string;bron?:string;kaart_id?:string;kaart_plaatsen?:string[];kaart_nieuws_kop?:string;maxLeeftijdMs?:number;verlopenTekst?:string;voorbereid?:(signal:AbortSignal)=>Promise<void|string>;na?:(signal:AbortSignal)=>Promise<void>};
 const onderzoekIds=new Set<string>();
-type Melding = {onderzoek?:Onderzoeksresultaat;account:string; moment:number; mailIds?:string[]; context:SamContext; verplicht?: {regels:SamHerinnering[]; refresh?:()=>SamHerinnering[]; geldig:()=>boolean; afgerond:(geslaagd:boolean)=>void}};
+type Melding = {onderzoek?:Onderzoeksresultaat;account:string; moment:number; mailIds?:string[]; context:SamContext; verplicht?: {regels:SamHerinnering[]; refresh?:()=>SamHerinnering[]; geldig:()=>boolean; afgerond:(geslaagd:boolean,onderbroken?:boolean)=>void}};
 const wachtrij: Melding[] = [];
 const bewaard:Melding[]=[];
 let aanbodGedaan=false,goedkeuring=false,aanbodPogingen=0,aanbodVroegst=0;
@@ -95,6 +95,7 @@ export function zetMeldingAccount(account:string){
   annuleerOchtendVoorbereiding();
   if(actief){const t=actief;actief=null;t.controller.abort();t.stop?.();const restore=(t as typeof t & {restore?:()=>void}).restore;if(restore)restore();else t.verplicht?.afgerond(false);}
   for(const t of [...wachtrij.splice(0),...bewaard.splice(0)])t.verplicht?.afgerond(false);
+  pendingSent=null;pendingDesired=null;
   owner=account;onderzoekIds.clear();gemeldeMail.clear();mailActueel=bronAccount===account?bronMail:null;catchup=false;aanbodGedaan=false;goedkeuring=false;aanbodPogingen=0;aanbodVroegst=0;lockKnown=false;locked=true;++lockEpoch;clearTimeout(timer);timer=undefined;
   schermLocked=true;schermKnown=false;muteKnown=false;muted=account?leesOpgeslagenMute(account):false;++muteVersion;meldMute();verversMuteAandacht();
   if(!account||!isMac())return;
@@ -141,6 +142,17 @@ export function stopActieveFileMelding(account:string):boolean{
   for(const rij of [wachtrij,bewaard])for(let i=rij.length-1;i>=0;i--)if(rij[i].onderzoek?.bron==="verkeer-monitor")rij.splice(i,1);
   verversMuteAandacht();return true;
 }
+/** Remove only pending generic national alerts when this policy is loaded.
+ * A pending message is not heard; never invoke its delivery callback or touch
+ * explicit research, appointment/commute reminders or an active speech turn. */
+export function verwijderLandelijkeFilemeldingen(account:string):number{
+  if(!account||account!==owner)return 0;
+  let verwijderd=0;
+  for(const rij of [wachtrij,bewaard])for(let i=rij.length-1;i>=0;i--)
+    if(rij[i].account===account&&rij[i].onderzoek?.bron==="verkeer-monitor"){rij.splice(i,1);verwijderd++;}
+  if(verwijderd)verversMuteAandacht();
+  return verwijderd;
+}
 const fileKaartMelding=(t:Melding)=>t.onderzoek?.bron==="verkeer-monitor"&&geldigeFileKaartId(t.onderzoek.kaart_id);
 const nieuwsKaartMelding=(t:Melding)=>t.onderzoek?.bron==="nieuws-monitor"&&geldigeNieuwsKaartKop(t.onderzoek.kaart_nieuws_kop,t.onderzoek.tekst);
 const kaartMelding=(t:Melding)=>fileKaartMelding(t)||nieuwsKaartMelding(t);
@@ -171,12 +183,29 @@ async function toonFileVoorMelding(t:Melding,signaal:AbortSignal){
   }
 }
 
+const reisMelding=(t:Melding)=>!!t.verplicht?.regels.length&&t.verplicht.regels.every(r=>r.soort==="reis");
+const reisSpraak=(r:SamHerinnering)=>r.naam==="je werk"?r.tekst:r.tekst.replace(r.naam,"je volgende afspraak");
+function actueleReisRegels(t:Melding):SamHerinnering[]{
+  if(!reisMelding(t)||!t.verplicht?.geldig()||!hermesActief())return [];
+  const regels=t.verplicht.refresh?.()??t.verplicht.regels;return regels.every(r=>r.soort==="reis")?regels:[];
+}
+const zelfdeReisRegels=(a:SamHerinnering[],b:SamHerinnering[])=>a.length>0&&a.length===b.length&&a.every((r,i)=>r.sleutel===b[i].sleutel&&r.tekst===b[i].tekst&&r.fase===b[i].fase&&r.fileKaartId===b[i].fileKaartId&&r.fileVertraging===b[i].fileVertraging);
+async function toonReisFile(account:string,regels:SamHerinnering[],signal:AbortSignal){
+  for(const r of regels){if(signal.aborted||locked||account!==owner)return false;if(!r.fileVertraging||!geldigeFileKaartId(r.fileKaartId))continue;
+    // The existing exact-file action itself reads the current native cached
+    // feed and refuses absent IDs; no duplicate source fetch or model call.
+    const id=r.fileKaartId,bron={modus:"verkeer" as const,antwoord:reisSpraak(r),items:[{kaart_id:id}]};
+    const resultaat=await bedienKaartMetHermes(account,"Toon deze bevestigde file op de berekende route.","verkeer",bron,AbortSignal.any([signal,AbortSignal.timeout(12000)]),{actie:"file",waarde:id,niveau:"stad",aan:true});
+    if(!resultaat.beschikbaar&&resultaat.reden?.includes("Geen bevestigde exacte locatie"))return false;
+  }
+  return !signal.aborted;
+}
 export function samGemisteFeiten(taken:Melding[],items:MailAssessment[]|null,account:string,nu=Date.now(),agendaToevoegen=true){
   const geldig=taken.filter(t=>t.account===account&&nu-t.moment<24*3600000&&(!!t.mailIds?.length||!!t.verplicht||autonomeMelding(t)&&actueelOnderzoek(t,nu)||!t.onderzoek&&lokaalDag(t.moment)===lokaalDag(nu))&&(!t.verplicht||(hermesActief()&&t.verplicht.geldig())));
   const ids=new Set(geldig.flatMap(t=>t.mailIds??[]));const mail=(items??[]).filter(m=>ids.has(idMail(m))&&relevantMail(m));
   const regels=[...new Map(geldig.flatMap(t=>t.verplicht?.refresh?.()??t.verplicht?.regels??[]).map(r=>[r.sleutel,r])).values()];
   const feiten=samMailFeiten(mail).berichten.map(m=>`${m.afzender||"Een afzender"} heeft een bericht${m.onderwerp?` over ${m.onderwerp}`:""}${m.actie?`: ${m.actie}`:""}.`);
-  const herinneringen=regels.map(r=>r.soort==="reis"?r.tekst.replace(r.naam,"je volgende afspraak"):r.tekst);
+  const herinneringen=regels.map(r=>r.soort==="reis"?reisSpraak(r):r.tekst);
   // Eén compacte beurt, geen verzonnen briefjes of routeberekeningen. De overige bronpunten blijven in het dashboard.
   const specialistFeiten=geldig.filter(t=>autonomeMelding(t)&&actueelOnderzoek(t,nu)).map(t=>t.onderzoek!.tekst);
   const delen=[...herinneringen,...feiten,...specialistFeiten];
@@ -191,15 +220,28 @@ export function samGemisteFeiten(taken:Melding[],items:MailAssessment[]|null,acc
 }
 // Alleen een lokaal, werkelijk wachtend relevant bericht laat het mute-icoon
 // knipperen. Geen bronverzoeken, spraak, achtergrondtaak of wijziging aan de queue.
+// Independent of the native mute bit: the remote browser has its own mute.
+// Publish only an authenticated, deduplicated queue boolean, never the facts.
+let pendingDesired:{account:string;pending:boolean}|null=null,pendingSent:{account:string;pending:boolean}|null=null,pendingRunning=false;
+function publiceerWebPending(account:string,pending:boolean){
+  if(!account||!isMac())return;pendingDesired={account,pending};
+  if(pendingRunning||pendingSent?.account===account&&pendingSent.pending===pending)return;
+  pendingRunning=true;const actuele=pendingDesired;
+  void fetch('/native/sam/pending',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(actuele),signal:AbortSignal.timeout(3500)})
+    .then(async r=>{if(r.ok&&(await r.json()).pending===actuele.pending)pendingSent=actuele;})
+    .catch(()=>{}).finally(()=>{pendingRunning=false;if(pendingDesired&&pendingDesired!==actuele&&(pendingDesired.account!==actuele.account||pendingDesired.pending!==actuele.pending))publiceerWebPending(pendingDesired.account,pendingDesired.pending);});
+}
 function verversMuteAandacht(){
   clearTimeout(muteAandachtTimer);muteAandachtTimer=undefined;
   let volgende=false;
-  if(owner&&muted&&schermKnown&&!schermLocked){
+  if(owner){
     const nu=Date.now(),taken=[...wachtrij,...bewaard];
     try{volgende=ochtendActueel()||!!samGemisteFeiten(taken,mailActueel,owner,nu).tekst||taken.some(t=>t.account===owner&&!!t.onderzoek&&!autonomeMelding(t)&&(actueelOnderzoek(t,nu)||!!t.onderzoek.verlopenTekst)&&nu-t.moment<86400000);}catch{/* Geen onbevestigde aandachtstatus. */}
     if(volgende&&typeof window!=="undefined")muteAandachtTimer=window.setTimeout(verversMuteAandacht,15000);
   }
-  if(volgende!==muteAandacht){muteAandacht=volgende;meldMute();}
+  publiceerWebPending(owner,volgende);
+  const nativeAandacht=volgende&&muted&&schermKnown&&!schermLocked;
+  if(nativeAandacht!==muteAandacht){muteAandacht=nativeAandacht;meldMute();}
 }
 // A question is not delivery. Keep all original facts locally until the owner
 // explicitly agrees; a decline, silence, failed call or re-lock never consumes them.
@@ -244,8 +286,8 @@ function leesSamenvatting(){
   goedkeuring=false;
   const ochtend=ochtendActueel(),dag=ochtendDatum(),account=owner;
   const {geldig}=beoordeelBewaard(!ochtend);
-  const kaartDelen=geldig.filter(kaartMelding);
-  const {tekst}=samGemisteFeiten(geldig.filter(t=>!kaartMelding(t)),mailActueel,account,Date.now(),!ochtend);
+  const kaartDelen=geldig.filter(kaartMelding),reisDelen=geldig.filter(reisMelding);
+  const {tekst}=samGemisteFeiten(geldig.filter(t=>!kaartMelding(t)&&!reisMelding(t)),mailActueel,account,Date.now(),!ochtend);
   const batch=bewaard.filter(t=>!(mailActueel===null&&t.mailIds?.length));
   for(const t of batch)bewaard.splice(bewaard.indexOf(t),1);
   for(const t of batch)if(!geldig.includes(t))t.verplicht?.afgerond(false);
@@ -255,10 +297,15 @@ function leesSamenvatting(){
   (t as typeof t & {restore?:()=>void}).restore=restore;
   const klaar=()=>{if(actief!==t)return;actief=null;verwerk();};
   const meldGelezen=()=>{gelezen=true;for(const a of geldig){if(gelezenKaarten.has(a))continue;a.verplicht?.afgerond(true);logUitspraak(a,"delivered");}};
-  const speel=(boodschap:string,afgerond:()=>void,deel?:OchtendDeel,file?:Melding,fileSamenvatting=false)=>{if(actief!==t||locked||t.controller.signal.aborted)return;t.stopFile=undefined;t.stop=speelSam(boodschap,account,status=>{if(actief!==t)return;if(status==="spreekt"){
-    if(file||fileSamenvatting)t.stopFile=()=>{for(const a of geldig){if(gelezenKaarten.has(a))continue;if(!verkeersMelding(a))bewaard.unshift(a);else if(a===file||fileSamenvatting)logUitspraak(a,"not_delivered");}goedkeuring=false;aanbodGedaan=true;};
+  const speel=(boodschap:string,afgerond:()=>void,deel?:OchtendDeel,file?:Melding,fileSamenvatting=false,route?:{melding:Melding;regels:SamHerinnering[];vervolg:()=>void})=>{if(actief!==t||locked||t.controller.signal.aborted)return;t.stopFile=undefined;t.stop=speelSam(boodschap,account,status=>{if(actief!==t)return;if(status==="spreekt"){
+    if(file||fileSamenvatting||route?.regels.some(r=>r.fileVertraging))t.stopFile=()=>{for(const a of geldig){if(gelezenKaarten.has(a))continue;if(a===route?.melding){a.verplicht?.afgerond(false,true);logUitspraak(a,"not_delivered");}else if(!verkeersMelding(a))bewaard.unshift(a);else if(a===file||fileSamenvatting)logUitspraak(a,"not_delivered");}goedkeuring=false;aanbodGedaan=true;};
     return;
-  }t.stopFile=undefined;if(status==="klaar")afgerond();else{if(ochtend)logUitspraak(t,"not_delivered");restore();klaar();}},{exact:true,automatisch:true,onderzoek:ochtend,voorAfspelen:file?async signal=>{if(locked||actief!==t)return;await toonKaartVoorMelding(file,AbortSignal.any([signal,t.controller.signal]));}:deel?.kaart&&deel.bron?async(signal)=>{if(locked||actief!==t)return;const limiet=AbortSignal.any([signal,t.controller.signal,AbortSignal.timeout(15000)]);await bedienKaartMetHermes(account,"Toon de bevestigde openbare plaats uit dit nieuwsbericht.","nieuws",deel.bron,limiet,deel.kaart);}:undefined});};
+  }t.stopFile=undefined;if(status==="klaar")afgerond();else{if(ochtend)logUitspraak(t,"not_delivered");restore();klaar();}},{exact:true,automatisch:true,onderzoek:ochtend,voorAfspelen:route?async signal=>{
+    const geldig=()=>actief===t&&!locked&&!signal.aborted&&zelfdeReisRegels(route.regels,actueleReisRegels(route.melding));
+    const annuleer=()=>{if(actief!==t)return;t.stop?.();gelezenKaarten.add(route.melding);route.melding.verplicht?.afgerond(false);logUitspraak(route.melding,"not_delivered");route.vervolg();};
+    if(!geldig()){annuleer();return;}
+    if(!await toonReisFile(account,route.regels,AbortSignal.any([signal,t.controller.signal]))||!geldig()){annuleer();return;}
+  }:file?async signal=>{if(locked||actief!==t)return;await toonKaartVoorMelding(file,AbortSignal.any([signal,t.controller.signal]));}:deel?.kaart&&deel.bron?async(signal)=>{if(locked||actief!==t)return;const limiet=AbortSignal.any([signal,t.controller.signal,AbortSignal.timeout(15000)]);await bedienKaartMetHermes(account,"Toon de bevestigde openbare plaats uit dit nieuwsbericht.","nieuws",deel.bron,limiet,deel.kaart);}:undefined});};
   const spreekKaartDelen=(i=0)=>{
     if(actief!==t||locked||t.controller.signal.aborted)return;
     if(i>=kaartDelen.length){meldGelezen();klaar();return;}
@@ -266,13 +313,20 @@ function leesSamenvatting(){
     if(!actueelOnderzoek(file)){gelezenKaarten.add(file);spreekKaartDelen(i+1);return;}
     speel(file.onderzoek!.tekst,()=>{gelezenKaarten.add(file);logUitspraak(file,"delivered");spreekKaartDelen(i+1);},undefined,file);
   };
+  const spreekReisDelen=(i=0)=>{
+    if(actief!==t||locked||t.controller.signal.aborted)return;
+    if(i>=reisDelen.length){spreekKaartDelen();return;}
+    const a=reisDelen[i],regels=actueleReisRegels(a),vervolg=()=>spreekReisDelen(i+1);
+    if(!regels.length){gelezenKaarten.add(a);a.verplicht?.afgerond(false);vervolg();return;}
+    speel(regels.map(reisSpraak).join(" "),()=>{gelezenKaarten.add(a);a.verplicht?.afgerond(true);logUitspraak(a,"delivered");vervolg();},undefined,undefined,false,{melding:a,regels,vervolg});
+  };
   const naSamenvatting=()=>{
-    for(const a of geldig){if(kaartMelding(a)||gelezenKaarten.has(a))continue;gelezenKaarten.add(a);a.verplicht?.afgerond(true);logUitspraak(a,"delivered");}
-    spreekKaartDelen();
+    for(const a of geldig){if(kaartMelding(a)||reisMelding(a)||gelezenKaarten.has(a))continue;gelezenKaarten.add(a);a.verplicht?.afgerond(true);logUitspraak(a,"delivered");}
+    spreekReisDelen();
   };
   if(!ochtend){
     if(tekst)speel(tekst,naSamenvatting,undefined,undefined,geldig.some(a=>verkeersMelding(a)&&!fileKaartMelding(a)));
-    else if(kaartDelen.length)spreekKaartDelen();
+    else if(kaartDelen.length||reisDelen.length)spreekReisDelen();
     else speel(bewaard.length?"Ik kan de bewaarde mailmeldingen nog niet controleren.":"Er zijn geen relevante bewaarde meldingen meer.",()=>{meldGelezen();klaar();});
     return;
   }
@@ -335,7 +389,7 @@ function verwerk() {
     if (timer === undefined) timer = window.setTimeout(() => { timer = undefined; verwerk(); }, 250);
     return;
   }
-  const taak = { ...wachtrij.shift()!, controller: new AbortController(), stop: undefined as (() => void) | undefined };
+  const taak:ActieveMelding = { ...wachtrij.shift()!, controller: new AbortController() };
   if(taak.account!==owner){taak.verplicht?.afgerond(false);verwerk();return;}
   actief = taak;
   let gemeld=false;
@@ -347,10 +401,10 @@ function verwerk() {
   const valideer=(tekst:string) => verplicht?.regels.every(r=>tekst.toLowerCase().includes(r.naam.toLowerCase()) &&
     (r.soort!=="afval"||/aan de weg|buiten zetten|buiten te zetten/i.test(tekst)) &&
     (r.status!=="unknown"||/controleer|al betaald|check|nakijken/i.test(tekst)));
-  if(verplicht && terugval) gemeld=showSamHerinneringNotification(terugval);
   // Reistijd/vertrektijd zijn meetwaarden: speel het exacte advies af en laat
   // een model niet opnieuw rekenen, vertraging verzinnen of privédata opslaan.
   const reis=verplicht?.regels.every(r=>r.soort==="reis")===true;
+  if(verplicht && terugval&&!reis) gemeld=showSamHerinneringNotification(terugval);
   void (reis?Promise.resolve(terugval??null):formuleerSamReactie(taak.context, taak.controller.signal)).then(antwoord => {
     if (locked||actief !== taak || taak.controller.signal.aborted) return;
     const tekst=verplicht && (!antwoord || !valideer(antwoord) || verplicht.regels.some(r=>r.soort==="factuur"&&r.status==="unknown")) ? terugval : antwoord;
@@ -361,16 +415,23 @@ function verwerk() {
       if (isSamSpraakBezig()) { window.setTimeout(start, 250); return; }
       // Do not transmit appointment names, addresses or current location to
       // Phonic. The local visual travel notification retains the full detail.
-      const spraakFeiten=reis?verplicht!.regels.map(r=>r.tekst.replace(r.naam,"je volgende afspraak")).join(" "):tekst;
+      const reisRegels=reis?actueleReisRegels(taak):[];if(reis&&!reisRegels.length){klaar();return;}
+      const spraakFeiten=reis?reisRegels.map(reisSpraak).join(" "):tekst;
+      const actueel=()=>actief===taak&&!locked&&zelfdeReisRegels(reisRegels,actueleReisRegels(taak));
       taak.stop = speelSam(spraakFeiten, leesSamAccount(), (status,_,audio) => {
-        if (status === "spreekt") {if(!reis&&audio?.uitgesproken)onthoudSamReactie(audio.uitgesproken, taak.context);}
+        if (status === "spreekt") {if(!reis&&audio?.uitgesproken)onthoudSamReactie(audio.uitgesproken, taak.context);if(reisRegels.some(r=>r.fileVertraging))taak.stopFile=()=>{taak.verplicht?.afgerond(false,true);logUitspraak(taak,"not_delivered");};}
         else if(status==="klaar"){logUitspraak(taak,"delivered");klaar(true);}
         else if(actief===taak){
           // Native may cancel before the WebView receives its lock event.
           // One local status read on failure closes that race without polling.
-          void fetch("/native/screen-lock",{cache:"no-store",signal:AbortSignal.timeout(2000)}).then(r=>r.ok?r.json():null).then(v=>{if(actief!==taak)return;if(v?.locked===true)zetLock(true);else{logUitspraak(taak,"not_delivered");klaar();}}).catch(()=>klaar());
+          void fetch("/native/screen-lock",{cache:"no-store",signal:AbortSignal.timeout(2000)}).then(r=>r.ok?r.json():null).then(v=>{if(actief!==taak)return;if(v?.locked===true)zetLock(true);else{if(reis&&!gemeld&&actueel())gemeld=showSamHerinneringNotification(reisRegels.map(r=>r.tekst).join(" "));logUitspraak(taak,"not_delivered");klaar();}}).catch(()=>klaar());
         }
-      },{exact:reis,automatisch:true});
+      },{exact:reis,automatisch:true,voorAfspelen:reis?async signal=>{
+        const annuleer=()=>{if(actief!==taak)return;gemeld=false;taak.controller.abort();taak.stop?.();logUitspraak(taak,"not_delivered");klaar();};
+        if(!actueel()||signal.aborted){annuleer();return;}
+        if(!await toonReisFile(taak.account,reisRegels,AbortSignal.any([signal,taak.controller.signal]))||!actueel()||signal.aborted){annuleer();return;}
+        gemeld=showSamHerinneringNotification(reisRegels.map(r=>r.tekst).join(" "));
+      }:undefined});
     };
     start();
   }).catch(()=>klaar());
@@ -402,7 +463,7 @@ export function annuleerAllesAfgehandeldMelding(): void {
   }
 }
 
-export function speelSamHerinneringen(regels:SamHerinnering[],geldig:()=>boolean,afgerond:(geslaagd:boolean)=>void,refresh?:()=>SamHerinnering[]) {
+export function speelSamHerinneringen(regels:SamHerinnering[],geldig:()=>boolean,afgerond:(geslaagd:boolean,onderbroken?:boolean)=>void,refresh?:()=>SamHerinnering[]) {
   if(!isMac()||!hermesActief()||!regels.length){afgerond(false);return;}
   if(!owner){afgerond(false);return;}
   ruimWachtendeOp();wachtrij.push({account:owner,moment:Date.now(),context:{gebeurtenis:"tijdige herinnering",gevraagd:true,feiten:{herinneringen:regels.map(({sleutel,...r})=>r)}},

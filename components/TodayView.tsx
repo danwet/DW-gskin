@@ -106,7 +106,7 @@ function GmailNotice() {
 }
 
 export function TodayView({ openId = null }: { openId?: string | null }) {
-  const { setSyncProgress, ready, settings, syncNonce, skinGewijzigd } = useApp();
+  const { account, setSyncProgress, ready, settings, syncNonce, skinGewijzigd } = useApp();
   const gskin2 = isGskin2(settings.skin);
   const [desktop, zetDesktop] = useState(false);
   const [mailOpen, zetMailOpen] = useState(false);
@@ -116,12 +116,24 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
   const contextTabs = useRef<HTMLDivElement>(null);
   const documentBestemming = useRef<HTMLDivElement>(null);
   const kolommenRef = useRef<HTMLDivElement>(null);
-  const [linksIngeklapt, zetLinksIngeklapt] = useState(false);
+  const [linksIngeklapt, zetLinksIngeklapt] = useState(true);
   const [heeftPostits, zetHeeftPostits] = useState(false);
   const [contextPeek, zetContextPeek] = useState(false);
   const [linksOvergang, zetLinksOvergang] = useState(false);
   const overgangTimer = useRef<number | null>(null);
   const peekOnderdruk = useRef(false);
+  // Start each dashboard/account with the left panel folded. Explicit pin,
+  // unpin and hover remain the existing session controls, never overwritten
+  // by ordinary rerenders, theme changes or data refreshes.
+  useEffect(() => {
+    if (overgangTimer.current) window.clearTimeout(overgangTimer.current);
+    overgangTimer.current = null;
+    peekOnderdruk.current = false;
+    zetLinksOvergang(false);
+    zetContextPeek(false);
+    zetLinksIngeklapt(true);
+  }, [account?.email]);
+
 
   useEffect(() => {
     const breedte = window.matchMedia("(min-width: 1024px)");
@@ -836,7 +848,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         ) : null}
       <GmailNotice />
       {settings.skin === "cards" && <TodayHeader />}
-      <div ref={kolommenRef} data-links-weg={linksIngeklapt ? "true" : undefined}
+      <div ref={kolommenRef} data-links-weg={desktopDashboard && linksIngeklapt ? "true" : undefined}
         data-links-peek={contextPeek ? "true" : undefined}
         data-links-overgang={linksOvergang ? "true" : undefined}
         className={`atelier-columns relative grid gap-0 lg:grid-cols-3 lg:gap-8${gskin2 ? " gskin2-columns" : ""}`}>

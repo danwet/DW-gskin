@@ -9,7 +9,7 @@ import {leesPhonicConfig,phonicPost,phonicRemotePost,phonicBron,zetPhonicState,l
 import {phonicAfval,leesHvcLokaal} from "@/lib/phonic-afval";
 import {weerVoorSam} from "@/lib/weather";
 import {bedienKaartMetHermes,kaartKandidatenVoorOnderzoek,type KaartBron,type KaartContext} from "@/lib/gev/kaart-bediening";
-import {zetMeldingAccount,speelSamOnderzoeksresultaat,annuleerSamSchermresultaten} from "@/lib/sam-melding";
+import {zetMeldingAccount,verwijderLandelijkeFilemeldingen,speelSamOnderzoeksresultaat,annuleerSamSchermresultaten} from "@/lib/sam-melding";
 import {toonLokaleWerkroute,valideerWerkroute,werkrouteMeldtekst} from "@/lib/gev/werkroute-kaart";
 import {isSamLokaleSpraakBezig,zetSamAccount} from "@/lib/sam-stem";
 
@@ -20,6 +20,7 @@ export function usePhonicLive(){
   useEffect(()=>{zetSamAccount(desktop?eigenaar:"");zetMeldingAccount(desktop?eigenaar:"");return()=>{zetSamAccount("");zetMeldingAccount("");};},[desktop,eigenaar]);
   useEffect(()=>{
     if(!desktop||!eigenaar)return;
+    verwijderLandelijkeFilemeldingen(eigenaar);
     return startSpecialisten(eigenaar,{enabled:hermesActief,announce:()=>{const cfg=leesPhonicConfig(eigenaar);return cfg.enabled&&cfg.delen;},meld:melding=>speelSamOnderzoeksresultaat(eigenaar,melding)});
   },[desktop,eigenaar]);
   const actueel=useRef({desktop,eigenaar,ready,brief,calendarError,inbox,weather});

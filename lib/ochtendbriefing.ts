@@ -1,9 +1,7 @@
 "use client";
 import {dagbriefingSnapshot,leesHermesMomentopname,type HermesSnapshot} from "./sam-hermes";
-import {haalKaartlaag,type KaartSnapshot} from "./gev/focus-layer-data";
-import {matchWerkrouteFiles} from "./gev/werkroute-files";
-import {valideerWerkroute,type WerkrouteLijn} from "./gev/werkroute-kaart";
-import {leesPhonicConfig} from "./phonic-live";
+import type {Werkvertraging} from "./gev/werkroute-vertraging";
+export {werkrouteVertraging} from "./gev/werkroute-vertraging";
 import {spreekKloktijd} from "./hermes-tijd";
 import {kaartKandidatenVoorOnderzoek,type KaartOpdracht,type KaartBron} from "./gev/kaart-bediening";
 const zone="Europe/Amsterdam";
@@ -24,17 +22,6 @@ export function ochtendGehoord(account:string,dag:string){if(toestand(account)?.
 const schoon=(v:unknown,n=100)=>typeof v==="string"?v.replace(/https?:\/\/\S+|\S+@\S+|<[^>]*>/g,"").replace(/[\r\n\t]+/g," ").trim().slice(0,n):"";
 const list=(v:string[])=>new Intl.ListFormat("nl-NL",{type:"conjunction"}).format(v);
 const num=(v:unknown,min:number,max:number)=>typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max?Math.round(v):null;
-const afstand=(line:WerkrouteLijn)=>line.slice(1).reduce((sum,p,i)=>{const a=line[i],r=Math.PI/180;return sum+6371000*r*Math.hypot((p[0]-a[0])*Math.cos((p[1]+a[1])/2*r),p[1]-a[1]);},0);
-export type Werkvertraging={minuten:number;extra:number;weg?:string};
-/** Only a current, directionally confirmed file whose geometry is practically
- * fully on the computed route and has a positive source delay. Never sum
- * overlapping incidents or estimate delay from file length or map color. */
-export function werkrouteVertraging(lijn:WerkrouteLijn,minuten:number,snapshot:KaartSnapshot,nu=Date.now()):Werkvertraging|null{
-  if(num(minuten,1,360)===null)return null;
-  const kandidaten=snapshot.punten.filter(p=>p.fileGemeld&&p.fileRouteLijn&&num(p.fileVertragingSec,60,21600)!==null).slice(0,100);let best:Werkvertraging|null=null;
-  for(const p of kandidaten){const raw=p.fileRouteLijn!,file:WerkrouteLijn=[];for(let i=0;i<raw.length;i+=2)file.push([raw[i],raw[i+1]]);const f=valideerWerkroute(file);if(!f)continue;const lengte=afstand(f);if(lengte<90)continue;const m=matchWerkrouteFiles(lijn,{tijd:snapshot.tijd,punten:[p]},nu);const gematcht=m.segmenten.reduce((d,s)=>d+afstand(s.lijn),0);if(m.begrensd||gematcht<lengte*.9)continue;const extra=Math.round(p.fileVertragingSec!/60);if(extra<1||extra>=minuten)continue;if(!best||extra>best.extra)best={minuten,extra,weg:p.fileWeg};}
-  return best;
-}
 function werktekst(v:Werkvertraging|null){return v?`Als je naar kantoor gaat: er is op je route${v.weg?` over de ${v.weg}`:""} ongeveer ${v.extra} minuten vertraging. De geschatte reistijd is nu ${v.minuten} minuten. Vertrek voor dezelfde aankomsttijd ongeveer ${v.extra} minuten eerder.`:"";}
 export type OchtendDeel={tekst:string;bron?:KaartBron;kaart?:KaartOpdracht};
 export type OchtendPlan={tekst:string;delen:OchtendDeel[]};
@@ -79,14 +66,16 @@ export async function planOchtendKaarten(plan:OchtendPlan,signal:AbortSignal):Pr
 export function bundelOchtendDelen(plan:OchtendPlan):OchtendDeel[]{const out:OchtendDeel[]=[];for(const d of plan.delen){if(!d.tekst.trim())continue;const vorige=out.at(-1);if(vorige&&!vorige.kaart&&!d.kaart)vorige.tekst+=" "+d.tekst;else out.push({...d});}return out;}
 async function post(pad:string,account:string,signal:AbortSignal){try{const r=await fetch("/native/ochtendbriefing/"+pad,{method:"POST",cache:"no-store",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({account}),signal});return r.ok?await r.json():null;}catch{return null;}}
 export async function bereidOchtendbriefing(account:string,signal:AbortSignal):Promise<OchtendPlan>{
-  const now=new Date(),cfg=leesPhonicConfig(account),dag=ochtendDatum(now);const weekday=new Intl.DateTimeFormat("en-GB",{timeZone:zone,weekday:"short"}).format(now);
+  const dag=ochtendDatum();
   const deadline=AbortSignal.any([signal,AbortSignal.timeout(32_000)]);
   // Preparation uses only the local data path; no speech or personal facts are sent to Phonic until approval.
   // No new Supabase reads; current weather, agenda, tasks and mail are the
   // already loaded dashboard snapshot. News is the existing local cache.
-  const work=async()=>{if(!cfg.memory||!["Mon","Tue","Wed","Thu","Fri"].includes(weekday))return null;const files=await haalKaartlaag("verkeer",deadline).catch(()=>null);if(!files?.punten.some(p=>p.fileGemeld&&p.fileRouteLijn&&num(p.fileVertragingSec,60,21600)!==null))return null;const r=await post("werkroute",account,deadline);const lijn=valideerWerkroute(r?.lijn);if(!r?.beschikbaar||!lijn||!files||deadline.aborted)return null;return werkrouteVertraging(lijn,r.minuten,files);};
-  const [nieuws,vertraging]=await Promise.all([post("nieuws",account,deadline),work().catch(()=>null)]);signal.throwIfAborted();if(ochtendDatum()!==dag)throw Error("Ochtendbriefing verlopen");
+  // The account-bound trip monitor now handles explicitly configured virtual
+  // workdays and real appointments; no guessed weekday commute or duplicate
+  // Apple Maps/NDW request during morning preparation.
+  const nieuws=await post("nieuws",account,deadline);signal.throwIfAborted();if(ochtendDatum()!==dag)throw Error("Ochtendbriefing verlopen");
   // One local re-read when the scheduled Newsy unlock refresh was still running.
   const actueel=nieuws?.beschikbaar?nieuws:await post("nieuws",account,deadline);
-  return planOchtendKaarten(ochtendPlanFeiten(leesHermesMomentopname(account),actueel,vertraging,new Date()),signal);
+  return planOchtendKaarten(ochtendPlanFeiten(leesHermesMomentopname(account),actueel,null,new Date()),signal);
 }

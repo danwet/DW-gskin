@@ -63,14 +63,26 @@ static SPELER_GEDIMD: AtomicBool = AtomicBool::new(false);
 static VERIFIED_WORK_OWNER:StdMutex<Option<(String,String)>>=StdMutex::new(None);
 static OWNER_RETRY:StdMutex<Option<Instant>>=StdMutex::new(None);
 fn cookie_fingerprint(cookie:&str)->String{format!("{:x}",Sha256::digest(cookie.as_bytes()))}
+// Only an authenticated native queue may publish this ephemeral boolean. No
+// message text, counts, or delivery side effects leave the Mac.
+static WEB_PENDING: std::sync::Mutex<Option<(String,bool)>>=std::sync::Mutex::new(None);
+#[derive(serde::Deserialize)]#[serde(deny_unknown_fields)]struct WebPending{account:String,pending:bool}
+pub(crate) fn web_pending(owner:&str)->bool{verified_work_owner(owner)&&WEB_PENDING.lock().ok().is_some_and(|p|p.as_ref().is_some_and(|(a,v)|a==&owner.trim().to_ascii_lowercase()&&*v))}
+fn clear_web_pending(){if let Ok(mut p)=WEB_PENDING.lock(){*p=None;}}
+fn set_web_pending(cookie:&str,account:&str,pending:bool)->bool{
+    let Ok(owner)=VERIFIED_WORK_OWNER.lock() else{return false};
+    let Some((fingerprint,a))=owner.as_ref() else{return false};
+    if cookie.is_empty()||fingerprint!=&cookie_fingerprint(cookie)||a!=&account.trim().to_ascii_lowercase(){return false}
+    let Ok(mut p)=WEB_PENDING.lock() else{return false};*p=Some((a.clone(),pending));true
+}
 fn bind_work_owner(cookie:&str,email:Option<&str>){
     let mut changed=false;let mut next=None;
     if let Ok(mut owner)=VERIFIED_WORK_OWNER.lock(){let previous=owner.as_ref().map(|(_,a)|a.clone());if let Some(email)=email.filter(|s|!s.trim().is_empty()&&!cookie.is_empty()){*owner=Some((cookie_fingerprint(cookie),email.trim().to_ascii_lowercase()));}else if owner.as_ref().is_some_and(|(h,_)|h==&cookie_fingerprint(cookie)){*owner=None;}next=owner.as_ref().map(|(_,a)|a.clone());changed=previous!=next;}
-    if changed{work_web_bridge::revoke_active();hermes::clear_web_context();#[cfg(not(test))]if let Some(account)=next{tauri::async_runtime::spawn(work_web_bridge::activate_from_keychain(account));}}
+    if changed{clear_web_pending();work_web_bridge::revoke_active();hermes::clear_web_context();#[cfg(not(test))]if let Some(account)=next{tauri::async_runtime::spawn(work_web_bridge::activate_from_keychain(account));}}
 }
 fn work_owner_matches(cookie:&str,email:&str)->bool{!cookie.is_empty()&&VERIFIED_WORK_OWNER.lock().ok().is_some_and(|o|o.as_ref().is_some_and(|(h,a)|h==&cookie_fingerprint(cookie)&&a==&email.trim().to_ascii_lowercase()))}
 pub(crate) fn verified_work_owner(email:&str)->bool{VERIFIED_WORK_OWNER.lock().ok().is_some_and(|o|o.as_ref().is_some_and(|(_,a)|a==&email.trim().to_ascii_lowercase()))}
-fn clear_work_owner(){if let Ok(mut o)=VERIFIED_WORK_OWNER.lock(){*o=None;}werkafspraken::clear_server_proof();hermes::clear_web_context();work_web_bridge::revoke_active();}
+fn clear_work_owner(){if let Ok(mut o)=VERIFIED_WORK_OWNER.lock(){*o=None;}clear_web_pending();werkafspraken::clear_server_proof();hermes::clear_web_context();work_web_bridge::revoke_active();}
 static HOOFD_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 
 // Alleen het native YouTube-spelervenster: pre-roll of werkelijke Sam-playback.
@@ -1748,7 +1760,11 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         }
         (Method::POST,"/native/route-eta") => {
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
-            let Ok(Json(a))=Json::<route_monitor::EtaVraag>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let cookie=gskin.sessie().await.lock().await.clone();let owner=VERIFIED_WORK_OWNER.lock().ok().and_then(|o|o.as_ref().filter(|(hash,_)|hash==&cookie_fingerprint(&cookie)).map(|(_,a)|a.clone()));let _job=owner.as_deref().and_then(|a|office::begin(a,"route"));route_monitor::eta(a).await
+            let Ok(Json(a))=Json::<route_monitor::EtaVraag>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let cookie=gskin.sessie().await.lock().await.clone();let owner=VERIFIED_WORK_OWNER.lock().ok().and_then(|o|o.as_ref().filter(|(hash,_)|hash==&cookie_fingerprint(&cookie)).map(|(_,a)|a.clone()));let Some(owner)=owner else{return StatusCode::FORBIDDEN.into_response()};let _job=office::begin(&owner,"route");route_monitor::eta(a,&owner).await
+        }
+        (Method::GET,"/native/werkrit/adres") => {
+            let cookie=gskin.sessie().await.lock().await.clone();let owner=VERIFIED_WORK_OWNER.lock().ok().and_then(|o|o.as_ref().filter(|(hash,_)|hash==&cookie_fingerprint(&cookie)).map(|(_,a)|a.clone()));
+            let Some(owner)=owner else{return StatusCode::FORBIDDEN.into_response()};route_monitor::bestaand_werkadres(&owner)
         }
         (Method::GET,"/native/phonic/status") => {
             let Ok(Query(a))=Query::<phonic::Account>::try_from_uri(request.uri()) else{return StatusCode::BAD_REQUEST.into_response()};
@@ -1839,6 +1855,11 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         }
         (Method::POST,"/native/phonic/stop") => {
             let Ok(Json(a))=Json::<phonic::Stop>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::stop(a)
+        }
+        (Method::POST,"/native/sam/pending") => {
+            let Ok(Json(a))=Json::<WebPending>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            let cookie=gskin.sessie().await.lock().await.clone();if !set_web_pending(&cookie,&a.account,a.pending){return StatusCode::FORBIDDEN.into_response()}
+            Json(json!({"pending":a.pending})).into_response()
         }
         (Method::POST,"/native/sam/mute") => {
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}

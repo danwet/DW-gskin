@@ -1,9 +1,9 @@
 "use client";
 import dynamic from "next/dynamic";
-import {useEffect,useState} from "react";
+import {useEffect,useState,type ReactNode} from "react";
 import {webKaartToegestaan} from "@/lib/gev/kaart-platform";
 
-export type FocusKaartProps={account:string;verborgen:boolean;privacyOccluded?:boolean;actief:boolean;onActief:(active:boolean)=>void;onGereed:(ready:boolean)=>void};
+export type FocusKaartProps={account:string;verborgen:boolean;privacyOccluded?:boolean;actief:boolean;onActief:(active:boolean)=>void;onGereed:(ready:boolean)=>void;inboxStatus?:ReactNode};
 const WebKaart=dynamic(()=>import("./FocusKaartDesktop").then(m=>m.FocusKaart),{ssr:false,loading:()=>null});
 /** Next desktop-browser only; the Mac Vite alias still mounts the native
  * capability directly. A narrow or mobile PWA never renders this component. */

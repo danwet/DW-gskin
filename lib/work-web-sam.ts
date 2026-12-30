@@ -1,4 +1,6 @@
 import type {SamAudioMeter} from './sam-stem';
+import {leesWorkBridgeKaartHint,type WorkBridgeKaartHint} from './work-web-bridge-contract';
+import {KAART_EVENT,type KaartBedienEvent} from './gev/kaart-bediening';
 export const STILLE_METER:SamAudioMeter={gemiddeld:-160,piek:-160};
 export type SamWebAudio={mime:'audio/wav';base64:string};
 export type SamWebBeurt={vraag:string;antwoord:string};
@@ -14,11 +16,12 @@ export function leesSamWebAudio(v:unknown):ArrayBuffer|null{
   return bytes.buffer;
  }catch{return null;}
 }
-export function leesSamWebAntwoord(v:unknown):{antwoord:string;audio:SamWebAudio|null;vraag?:string}|null{
+export function leesSamWebAntwoord(v:unknown):{antwoord:string;audio:SamWebAudio|null;vraag?:string;kaart?:WorkBridgeKaartHint}|null{
  if(!v||typeof v!=='object')return null;
- const r=v as {antwoord?:unknown;audio?:unknown;vraag?:unknown};
+ const r=v as {antwoord?:unknown;audio?:unknown;vraag?:unknown;kaart?:unknown};
  if(typeof r.antwoord!=='string'||!r.antwoord.trim()||r.antwoord.length>4000)return null;
- return {antwoord:r.antwoord.trim(),audio:leesSamWebAudio(r.audio)?r.audio as SamWebAudio:null,...(typeof r.vraag==='string'&&r.vraag.trim()&&r.vraag.length<=2400?{vraag:r.vraag.trim()}:{})};
+ const kaart=leesWorkBridgeKaartHint(r.kaart);
+ return {antwoord:r.antwoord.trim(),audio:leesSamWebAudio(r.audio)?r.audio as SamWebAudio:null,...(typeof r.vraag==='string'&&r.vraag.trim()&&r.vraag.length<=2400?{vraag:r.vraag.trim()}:{}),...(kaart?{kaart}:{})};
 }
 export function korteSamWebContext(beurten:SamWebBeurt[]):SamWebBeurt[]{
  const clean=(v:string,n:number)=>v.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g,'').trim().slice(0,n).trim();
@@ -68,22 +71,68 @@ export function maakSamVraagWav(frames:Uint8Array[]):SamWebAudio|null{
  let raw='';for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));
  return {mime:'audio/wav',base64:btoa(raw)};
 }
-export function openSamWebMic(signal:AbortSignal,onReady:(recording:boolean)=>void,onMax:(audio:SamWebAudio|null)=>void,onError:()=>void){
+/** Local 20 ms PCM turn detector; no recognizer or outbound request until
+ * meaningful speech followed by a pause, or the deliberately bounded turn.
+ * Keep a short pre-roll so the beginning of a sentence remains intact. */
+export function maakSamWebTurn(){
+ const START=3,MIN_VOICED=5,PRE=14,END=36,TAIL=8,WAIT=400,MAX=750;
+ let before:Uint8Array[]=[],frames:Uint8Array[]=[],seen=0,streak=0,quiet=0,voiced=0,started=false,ended=false,noise=.003;
+ const erase=()=>{ended=true;before=[];frames=[];};
+ const finish=()=>{if(ended)return null;const keep=Math.max(0,frames.length-Math.max(0,quiet-TAIL));const audio=started&&voiced>=MIN_VOICED?maakSamVraagWav(frames.slice(0,keep)):null;erase();return audio;};
+ return {
+  push(frame:Uint8Array):{end:false;spraak:boolean}|{end:true;audio:SamWebAudio|null}{
+   if(ended||frame.byteLength!==640)return {end:false,spraak:started};
+   const v=new DataView(frame.buffer,frame.byteOffset,frame.byteLength);let sum=0,peak=0;
+   for(let i=0;i<320;i++){const a=Math.abs(v.getInt16(i*2,true))/32768;sum+=a*a;peak=Math.max(peak,a);}
+   const rms=Math.sqrt(sum/320),speech=rms>=Math.max(.012,noise*2.8)&&peak>=.025;
+   seen++;
+   if(!started){
+    before.push(frame);if(before.length>PRE)before.shift();
+    if(speech)streak++;else{streak=0;noise=Math.min(.025,noise*.90+rms*.10);}
+    if(streak>=START){started=true;frames=before;before=[];voiced=streak;quiet=0;}
+    else if(seen>=WAIT)return{end:true,audio:finish()};
+   }else{
+    frames.push(frame);if(speech){voiced++;quiet=0;}else quiet++;
+    if(quiet>=END||frames.length>=MAX)return{end:true,audio:finish()};
+   }
+   return {end:false,spraak:started};
+  },finish,cancel:erase,
+ };
+}
+/** A confirmed remote traffic result changes ONLY the initiating browser's
+ * map via its existing local DOM event. No native endpoint or broadcast. */
+export function toonSamWebVerkeer(kaart:WorkBridgeKaartHint|undefined,signal:AbortSignal):Promise<boolean>{
+ if(kaart?.laag!=='verkeer'||signal.aborted||typeof window==='undefined'||document.visibilityState!=='visible')return Promise.resolve(false);
+ return new Promise(resolve=>{
+  let done=false;let timer:ReturnType<typeof setTimeout>;
+  const finish=(ok:boolean)=>{if(done)return;done=true;clearTimeout(timer);signal.removeEventListener('abort',cancel);resolve(ok);};
+  const cancel=()=>finish(false);signal.addEventListener('abort',cancel,{once:true});timer=setTimeout(cancel,2500);
+  const event:KaartBedienEvent={opdracht:{actie:'laag',waarde:'verkeer',niveau:'locatie',aan:true,automatisch:false},signal,antwoord:r=>finish(r.beschikbaar===true)};
+  if(signal.aborted){cancel();return;}window.dispatchEvent(new CustomEvent<KaartBedienEvent>(KAART_EVENT,{detail:event}));
+ });
+}
+export function openSamWebMic(signal:AbortSignal,onReady:(recording:boolean)=>void,onMax:(audio:SamWebAudio|null)=>void,onError:()=>void,options:{autoTurn?:boolean}={}){
+ const turn=options.autoTurn?maakSamWebTurn():null;
  let stream:MediaStream|null=null,context:AudioContext|null=null,worklet:AudioWorkletNode|null=null,frames:Uint8Array[]=[],closed=false,timer:ReturnType<typeof setTimeout>|undefined;
- const cleanup=()=>{closed=true;clearTimeout(timer);signal.removeEventListener('abort',cancel);stream?.getTracks().forEach(t=>t.stop());stream=null;worklet?.disconnect();worklet=null;void context?.close().catch(()=>{});context=null;};
- const cancel=()=>{cleanup();frames=[];};
- const finish=()=>{if(closed)return null;const audio=maakSamVraagWav(frames);cancel();return audio;};
+ const cleanup=()=>{closed=true;clearTimeout(timer);signal.removeEventListener('abort',cancel);stream?.getTracks().forEach(t=>t.stop());stream=null;if(worklet){worklet.port.onmessage=null;try{worklet.port.postMessage({type:'active',value:false});worklet.disconnect();}catch{}worklet=null;}void context?.close().catch(()=>{});context=null;};
+ const cancel=()=>{cleanup();turn?.cancel();frames=[];};
+ const finish=()=>{if(closed)return null;const audio=turn?turn.finish():maakSamVraagWav(frames);cancel();return audio;};
  signal.addEventListener('abort',cancel,{once:true});
  try{
   if(signal.aborted||!navigator.mediaDevices?.getUserMedia||!window.AudioContext)throw Error('Microfoon niet beschikbaar');
   context=new AudioContext();const c=context;
   if(!c.audioWorklet)throw Error('AudioWorklet niet beschikbaar');
-  onReady(false);const resume=c.resume();
+  onReady(false);timer=setTimeout(()=>{if(!closed){cancel();onError();}},12000);const resume=c.resume();
   void Promise.all([resume,navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false}).then(s=>{if(closed){s.getTracks().forEach(t=>t.stop());throw Error('Geannuleerd');}stream=s;return s;}),c.audioWorklet.addModule('/phonic-mobile-pcm.js')]).then(()=>{
    if(closed||!stream)return;
    const source=c.createMediaStreamSource(stream),w=new AudioWorkletNode(c,'focus-sam-pcm',{numberOfInputs:1,numberOfOutputs:1,outputChannelCount:[1]}),silence=c.createGain();worklet=w;silence.gain.value=0;source.connect(w);w.connect(silence);silence.connect(c.destination);
-   w.port.onmessage=e=>{if(closed||!(e.data instanceof ArrayBuffer)||e.data.byteLength!==640)return;frames.push(new Uint8Array(e.data));if(frames.length===750)onMax(finish());};
-   w.port.postMessage({type:'active',value:true});onReady(true);timer=setTimeout(()=>{if(!closed)onMax(finish());},15000);
+   w.port.onmessage=e=>{if(closed||!(e.data instanceof ArrayBuffer)||e.data.byteLength!==640)return;
+    const frame=new Uint8Array(e.data);
+    if(turn){const r=turn.push(frame);if(r.end){cancel();onMax(r.audio);}}
+    else{frames.push(frame);if(frames.length===750)onMax(finish());}
+   };
+   w.port.postMessage({type:'active',value:true});clearTimeout(timer);onReady(true);
+   timer=setTimeout(()=>{if(!closed)onMax(finish());},turn?23000:15000);
   }).catch(()=>{if(!closed){cancel();onError();}});
  }catch{cancel();onError();}
  return {finish,cancel};

@@ -33,22 +33,22 @@ const setLock=value=>{locked=value;const e=new Event('gskin:screen-lock');e.deta
 const tick=()=>doc.dispatchEvent(new Event('visibilitychange'));
 const flush=async()=>{for(let i=0;i<5;i++)await new Promise(r=>setImmediate(r));};
 let stop=startSpecialisten('a@example.invalid',{enabled:()=>enabled,announce:()=>announce,meld:a=>meld.push({account:'a',...a}),fetcher,now:()=>time,visible:()=>visible});
-await flush();assert.equal(requests.length,2,'locked local specialists prepare their initial round');assert.equal(meld.length,2);requests.length=0;meld.length=0;time+=300000;tick();await flush();assert.equal(requests.length,0,'locked cadence is slower');time+=600000;tick();await flush();assert.equal(requests.length,1);assert.equal(requests[0].role,'route');requests.length=0;meld.length=0;
+await flush();assert.equal(requests.length,2,'locked local specialists prepare their initial round');assert.equal(meld.length,1);assert.equal(requests.find(r=>r.role==='route').announce,false);requests.length=0;meld.length=0;time+=300000;tick();await flush();assert.equal(requests.length,0,'locked cadence is slower');time+=600000;tick();await flush();assert.equal(requests.length,1);assert.equal(requests[0].role,'route');assert.equal(requests[0].announce,false);assert.equal(meld.length,0);requests.length=0;meld.length=0;
 visible=false;setLock(false);await flush();assert.equal(requests.length,0);
 visible=true;enabled=false;tick();await flush();assert.equal(requests.length,0);
 enabled=true;tick();await flush();assert.deepEqual(requests.map(r=>r.role),['nieuws','route']);
-assert(meld.every(m=>m.account==='a'));assert.equal(meld.length,2);
+assert(meld.every(m=>m.account==='a'&&m.bron==='nieuws-monitor'));assert.equal(meld.length,1);
 tick();await flush();assert.equal(requests.length,2); // same clock, no duplicate call
 time+=300000;tick();await flush();assert.equal(requests.at(-1).role,'route');assert.equal(requests.length,3);
-time+=300000;announce=false;tick();await flush();assert.equal(requests.length,5);assert.equal(requests.at(-1).announce,false);assert.equal(meld.length,3);
+time+=300000;announce=false;tick();await flush();assert.equal(requests.length,5);assert.equal(requests.at(-1).announce,false);assert.equal(meld.length,1);
 announce=true;deferRoute=true;time+=300000;tick();await flush();assert.equal(pending.length,1);
-setLock(true);pending.shift()(new Response(JSON.stringify({alerts:[notification('route')]})));await flush();assert.equal(meld.length,3); // mode transition race suppressed
+setLock(true);pending.shift()(new Response(JSON.stringify({alerts:[notification('route')]})));await flush();assert.equal(meld.length,1); // mode transition race suppressed
 setLock(false);time+=300000;tick();await flush();assert(pending.length>=1);
 stop();
 for(const resolve of pending.splice(0))resolve(new Response(JSON.stringify({alerts:[notification('route')]})));
 await flush();assert(meld.every(m=>m.account==='a')); // abandoned response cannot cross account
 const prior=requests.length;deferRoute=false;
 stop=startSpecialisten('b@example.invalid',{enabled:()=>enabled,announce:()=>true,meld:a=>meld.push({account:'b',...a}),fetcher,now:()=>time,visible:()=>visible});
-await flush();assert(requests.slice(prior).every(r=>r.account==='b@example.invalid'));assert(meld.some(m=>m.account==='b'));
+await flush();assert(requests.slice(prior).every(r=>r.account==='b@example.invalid'));assert(meld.some(m=>m.account==='b'));assert(meld.every(m=>m.bron==='nieuws-monitor'));assert(requests.filter(r=>r.role==='route').every(r=>r.announce===false));
 stop();globalThis.clearTimeout=oldClear;
-console.log('Specialisten: 10/5m intervallen, lock, hidden, uitgeschakeld, geen dubbele poll, accountwissel en vertraagde response geslaagd.');
+console.log('Specialisten: 10/5m intervallen, lock, hidden, uitgeschakeld, geen dubbele poll, stille Filemon-verzameling, geen generieke spraak, accountwissel en vertraagde response geslaagd.');

@@ -22,13 +22,13 @@ function pixels(image:ImageryTypes):RawTile|null{try{const w=image.width,h=image
 function beeld(raw:RawTile,transform?:KaartRasterLut):HTMLCanvasElement{const c=maakCanvas(raw.w,raw.h),ctx=c.getContext('2d');if(!ctx)throw Error('Kaartcanvas niet beschikbaar');const data=new Uint8ClampedArray(raw.data);if(transform)kleurTegel(data,transform);ctx.putImageData(new ImageData(data,raw.w,raw.h),0,0);return c;}
 /** Wrap the *existing* provider's requestImage; keep Cesium throttling,
  * provider credits, request cancellation and HTTP cache/referrer untouched. */
-export function kleurOsmProvider(provider:OpenStreetMapImageryProvider,cache:KaartRuweTegels,werkrij:ReturnType<typeof maakTegelWerkrij>,actueel:()=>boolean,transform?:KaartRasterLut,onFout:()=>void=()=>{}):OpenStreetMapImageryProvider{
+export function kleurOsmProvider(provider:OpenStreetMapImageryProvider,cache:KaartRuweTegels,werkrij:ReturnType<typeof maakTegelWerkrij>,actueel:()=>boolean,transform?:KaartRasterLut,onFout:()=>void=()=>{},onTegel:()=>void=()=>{}):OpenStreetMapImageryProvider{
  const source=provider.requestImage.bind(provider);
  provider.requestImage=(x:number,y:number,level:number,request?:Request)=>{
   const key=`${level}/${x}/${y}`,raw=cache.get(key);
-  if(raw){return werkrij.voer(()=>beeld(raw,transform),()=>!actueel(),()=>beeld(raw));}
+  if(raw){return werkrij.voer(()=>{const canvas=beeld(raw,transform);if(transform&&actueel())onTegel();return canvas;},()=>!actueel(),()=>beeld(raw));}
   const pending=source(x,y,level,request);if(!pending||!transform)return pending;
-  return pending.then(image=>werkrij.voer(()=>{try{const raw=pixels(image);if(!raw){onFout();return image;}cache.set(key,raw);return beeld(raw,transform);}catch{onFout();return image;}},()=>!actueel(),()=>image));
+  return pending.then(image=>werkrij.voer(()=>{try{const raw=pixels(image);if(!raw){onFout();return image;}cache.set(key,raw);const canvas=beeld(raw,transform);if(actueel())onTegel();return canvas;}catch{onFout();return image;}},()=>!actueel(),()=>image));
  };
  return provider;
 }

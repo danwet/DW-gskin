@@ -24,9 +24,12 @@ const stubs={
  './PhonicBillingBewaking':"export const usePhonicBillingBewaking=()=>{};",
  './HermesBewaking':"export const useHermesBewaking=()=>{};",
  './ReisBewaking':"export const useReisBewaking=()=>{};",
+ './NotificationsBell':"export const NotificationsBell=()=> <button data-fixture-bell aria-label='Bel'/>;",
+ './use-notificaties':"export const useNotificaties=()=>({gemist:[],nieuw:[],markeerGelezen(){},markeerAllesGelezen(){}});",
+ '@/lib/sam-melding':"export const leesSamMute=()=>false,leesSamMuteAandacht=()=>false,abonneerSamMute=()=>()=>{},zetSamMute=()=>{};",
  './nav-iconen':"export const GearIcon=()=>null;export const NavIcon=()=>null;export const PanelIcon=()=>null;",
 };
-for(const name of ['DraftDialog','LoopPreview','NewMailSheet','InstellingenView','ScanView','PaymentModal','TopBar','WeatherChip','BrandMark','MobieleMenuBar','MobieleSam','VerifiedBadge'])stubs['./'+name]='export const '+name+'=()=>null;';
+for(const name of ['DraftDialog','LoopPreview','NewMailSheet','InstellingenView','ScanView','PaymentModal','WeatherChip','BrandMark','MobieleMenuBar','MobieleSam','VerifiedBadge'])stubs['./'+name]='export const '+name+'=()=>null;';
 try{
  const bundle=await build({stdin:{resolveDir:process.cwd(),loader:"jsx",contents:`
  import React,{useContext} from 'react';import{createRoot}from'react-dom/client';import{createPortal}from'react-dom';
@@ -42,7 +45,7 @@ try{
   if(url==='/api/work-bridge'){
    const body=JSON.parse(opts.body);window.fixtureCalls.push({body,method:opts.method,credentials:opts.credentials});
    if(q.has('offline'))return new Response(JSON.stringify({code:'offline'}),{status:503,headers:{'Content-Type':'application/json'}});
-   const resultaat=body.capability==='status'?{online:true,capabilities:['status','hermes','hermes-audio','audio','kaart-laag']}:{antwoord:'Fictief antwoord'};
+   const resultaat=body.capability==='status'?{online:true,capabilities:['status','hermes','hermes-audio','audio','kaart-laag'],meldingenWachten:q.has('pending')}:{antwoord:'Fictief antwoord'};
    return new Response(JSON.stringify({resultaat}),{headers:{'Content-Type':'application/json'}});
   }
   if(typeof url==='string'&&url.startsWith('/'))return real(url,opts);
@@ -54,14 +57,15 @@ try{
  window.fixtureRender=()=>root.render(<AppShell><NativeProbe/><div id="fixture-dashboard">Fictief dashboard zonder native vooruitzicht</div></AppShell>);
  window.fixtureRender();
  `},bundle:true,format:'iife',platform:'browser',jsx:'automatic',write:false,logLevel:'silent',plugins:[{name:'isolate-unrelated',setup(b){
+ b.onResolve({filter:/WebSamLijnen\.css$/},()=>({path:'web-sam-css',namespace:'stub'}));
  b.onResolve({filter:/.*/},a=>{
   const id=a.path;
   if((id==='./components/GskinBriefingSpraak'||id==='./GskinBriefingSpraak')&&Object.hasOwn(stubs,'./GskinBriefingSpraak'))return{path:'./GskinBriefingSpraak',namespace:'stub'};
   if(Object.hasOwn(stubs,id))return{path:id,namespace:'stub'};
  });
- b.onLoad({filter:/.*/,namespace:'stub'},a=>({contents:stubs[a.path],loader:'jsx',resolveDir:process.cwd()}));
+ b.onLoad({filter:/.*/,namespace:'stub'},a=>({contents:stubs[a.path]??'export {}',loader:'jsx',resolveDir:process.cwd()}));
  }}]});
- const css=readFileSync('app/globals.css','utf8');
+ const css=readFileSync('app/globals.css','utf8')+'\n'+readFileSync('components/WebSamLijnen.css','utf8');
  const assets=new Map(['/atelier-lijnen.svg','/atelier-lijnen-rust.svg'].map(p=>[p,readFileSync('public'+p)]));
  const html='<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><link rel=stylesheet href=/fixture.css><div id=root></div><script src=/fixture.js></script>';
  server=createServer((req,res)=>{if(req.url==='/fixture.js'){res.writeHead(200,{'Content-Type':'text/javascript'});res.end(bundle.outputFiles[0].contents)}else if(req.url==='/fixture.css'){res.writeHead(200,{'Content-Type':'text/css'});res.end(css)}else if(assets.has(req.url)){res.writeHead(200,{'Content-Type':'image/svg+xml'});res.end(assets.get(req.url))}else if(req.url.startsWith('/')){res.writeHead(200,{'Content-Type':'text/html','Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'"});res.end(html)}else{res.writeHead(404);res.end()}});
@@ -74,25 +78,34 @@ try{
  const js=async expression=>{const r=await cdp('Runtime.evaluate',{expression,returnByValue:true});assert(!r.exceptionDetails,JSON.stringify(r.exceptionDetails));return r.result.value;};
  const wait=async expression=>{for(let i=0;i<150;i++){if(await js(expression))return;await new Promise(r=>setTimeout(r,80));}throw Error('timeout '+expression);};
  const line='document.querySelector("#gskin-briefing-lijnen > button.gskin-briefing-spraak")';
- await wait(line+'?.getAttribute("aria-label")==="Vraag Sam via je Mac"');
+ await wait(line+'?.getAttribute("aria-label")==="Open Sam · geluid is gedempt"');
  assert.equal(await js('document.querySelectorAll("#gskin-briefing-lijnen").length'),1);
  assert.equal(await js('document.querySelectorAll("#gskin-briefing-lijnen > button.gskin-briefing-spraak").length'),1);
  assert.equal(await js(`(()=>{const b=${line},r=b.getBoundingClientRect();return r.width>30&&r.height>12&&b.contains(document.elementFromPoint(r.x+r.width*.5,r.y+r.height*.5))})()`),true,'line must occupy visible clickable position');
  assert.equal(await js('window.fixtureCalls.every(r=>r.body.capability==="status"&&r.credentials==="same-origin"&&r.method==="POST")'),true);
  assert.equal(await js('window.fixtureMic'),0);
+ assert.equal(await js('document.querySelector("[data-sam-mute=web]").nextElementSibling.hasAttribute("data-fixture-bell")'),true,'identical header placement directly before bell');
+ assert.equal(await js('!!document.querySelector("[data-sam-mute=web] .focus-mute-meldingen")'),false);
  await js(line+'.click()');
+ await wait('!!document.querySelector(".focus-web-sam-inline")');
+ assert.equal(await js('document.querySelector("[data-sam-mute=web]").getAttribute("aria-pressed")'),'true');
+ assert.equal(await js('!!document.querySelector(".focus-web-sam-inline input")'),false,'no mandatory text input');
+ assert.equal(await js('window.fixtureMic'),0);
+ await js('[...document.querySelectorAll(".focus-web-sam-inline button")].find(b=>b.textContent.includes("Typ een vraag")).click()');
  await wait('!!document.querySelector(".focus-web-sam-inline input")');
- assert.equal(await js('document.querySelector(".focus-web-sam-inline [aria-pressed=true]").textContent'), 'Gedempt');
  await js(`(()=>{const input=document.querySelector(".focus-web-sam-inline input");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,"Fictieve vraag");input.dispatchEvent(new Event("input",{bubbles:true}));})()`);
  await wait('!document.querySelector(".focus-web-sam-inline button[type=submit]").disabled');
  await js('document.querySelector(".focus-web-sam-inline button[type=submit]").click()');
  await wait('document.querySelector(".focus-web-sam-antwoord")?.textContent==="Fictief antwoord"');
- assert.equal(await js('window.fixtureCalls.some(r=>r.body.capability==="hermes"&&r.body.vraag==="Fictieve vraag"&&r.credentials==="same-origin")'),true);
+ assert.equal(await js('window.fixtureCalls.some(r=>r.body.capability==="hermes"&&r.body.vraag==="Fictieve vraag"&&r.body.spraak===false&&r.credentials==="same-origin")'),true);
  await js(line+'.click()');
  await wait('!document.querySelector(".focus-web-sam-inline")');
  await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});await wait('!'+line+'&&!!document.querySelector(".atelier-hero > img.atelier-hero-lijnen")');
  await cdp('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});await wait('!!'+line);
  await cdp('Page.enable');
+ await cdp('Page.navigate',{url:url+'?pending=1'});await wait('!!document.querySelector("[data-sam-mute=web] .focus-mute-meldingen")');
+ await js('document.querySelector("[data-sam-mute=web]").click()');await wait('!document.querySelector("[data-sam-mute=web] .focus-mute-meldingen")');assert.equal(await js('window.fixtureMic'),0);
+
  for(const query of ['pwa','private','otherpage']){
   await cdp('Page.navigate',{url:url+'?'+query+'=1'});await wait('!!document.querySelector("#fixture-dashboard")');assert.equal(await js('!!'+line),false,query);
  }

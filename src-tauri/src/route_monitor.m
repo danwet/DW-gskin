@@ -3,8 +3,8 @@
 #import <CoreLocation/CoreLocation.h>
 #include <math.h>
 
-// Native MapKit requests: ordinary commute polling returns ETA only. An explicit
-// work-map request may return bounded geometry to the local viewer, never cached.
+// Native MapKit requests: scheduled route monitoring and explicit work-map
+// requests return same-response local geometry, never persisted.
 // Both run on a blocking worker and dispatch Apple calls to the Cocoa main queue.
 typedef struct { double seconden; double meters; } FocusRouteEta;
 typedef struct { double lat; double lon; } FocusRoutePoint;
@@ -116,6 +116,9 @@ int focus_route_eta(double lat,double lon,const char *adres,double arrival,Focus
 }
 int focus_route_work_polyline(double lat,double lon,const char *adres,FocusRouteEta *out,FocusRoutePoint *punten,size_t capacity,size_t *count){
     return focus_route_request(lat,lon,adres,0,out,punten,capacity,count);
+}
+int focus_route_eta_polyline(double lat,double lon,const char *adres,double arrival,FocusRouteEta *out,FocusRoutePoint *punten,size_t capacity,size_t *count){
+    return focus_route_request(lat,lon,adres,arrival,out,punten,capacity,count);
 }
 void focus_route_forget(void) {
     dispatch_async(dispatch_get_main_queue(), ^{routeGeneration++;[bestemmingen removeAllObjects];});

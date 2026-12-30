@@ -1,7 +1,8 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { Volume2,VolumeX } from "lucide-react";
+import {SamMuteKnop,WebSamMuteKnop} from "./SamMuteKnop";
+import {useBredeInstellingen} from "@/lib/use-brede-instellingen";
 import { leesSamMute,leesSamMuteAandacht,abonneerSamMute,zetSamMute } from "@/lib/sam-melding";
 import { useApp } from "./AppProvider";
 import { NotificationsBell } from "./NotificationsBell";
@@ -14,6 +15,7 @@ import { WeatherChip } from "./WeatherChip";
  */
 export function TopBar({ atelier = false, hideWeather = false }: { atelier?: boolean; hideWeather?: boolean } = {}) {
   const { topBar,desktop,account } = useApp();
+  const breed=useBredeInstellingen(desktop);
   const muted=useSyncExternalStore(abonneerSamMute,leesSamMute,()=>false);
   const muteAandacht=useSyncExternalStore(abonneerSamMute,leesSamMuteAandacht,()=>false);
   // Op schermen zonder inbox (zoals Uploaden) haalt de bel zelf de berichten op,
@@ -27,7 +29,7 @@ export function TopBar({ atelier = false, hideWeather = false }: { atelier?: boo
           Geen padding hier: de belknop zelf vult het eiland, zodat het hele
           zichtbare vlak klikbaar is. */}
       <div className={atelier ? "flex items-center" : "glas-balk mx-auto flex items-center rounded-full"}>
-        {desktop&&account?.email&&<button type="button" aria-pressed={muted} aria-label={muted?(muteAandacht?"Sam is gemute · meldingen wachten":"Sam mag weer spontaan spreken"):"Sam stilzetten"} title={muted?(muteAandacht?"Sam is gemute · bewaarde meldingen wachten":"Sam is gemute · klik om meldingen toe te laten"):"Sam muten · geen spontane meldingen"} onClick={()=>void zetSamMute(!muted)} className={"focus-ring mr-1 grid h-9 w-9 place-items-center rounded-full hover:bg-black/[0.06] "+(muted?"text-[var(--muted)] bg-black/[0.06]":"text-[var(--ink)]")}>{muted?<VolumeX size={19} strokeWidth={1.7} className={muteAandacht?"focus-mute-meldingen":""}/>:<Volume2 size={19} strokeWidth={1.7}/>}</button>}
+        {account?.email&&(desktop?<SamMuteKnop muted={muted} wacht={muteAandacht} onToggle={()=>void zetSamMute(!muted)}/>:breed?<WebSamMuteKnop account={account.email}/>:null)}
         <NotificationsBell
           items={topBar ? topBar.missedItems : eigen.gemist}
           newItems={topBar ? topBar.newItems : eigen.nieuw}

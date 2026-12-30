@@ -725,14 +725,15 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
       speelAllesAfgehandeldMelding(items.filter(item => !item.archivedAt && !item.savedAt && !item.handledAt && !item.handledByUser && ongelezenIds.includes(item.conversationId)));
     }
   }, [heeftActies, bevestigdLeeg, items, ongelezenIds]);
+  const inboxStatus=kaartBreed && (desktop||kaartGereed) && error && !mailOpen ? <div className={`focus-kaart-inboxstatus ${kaartFocus?"focus-kaart-inboxstatus-inline":"focus-kaart-bediening"}`} role="status" aria-label="Inbox niet beschikbaar" title="Inbox niet beschikbaar. Focus kan Gmail momenteel niet synchroniseren.">
+      <span className="glass-float focus-kaart-knop" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M13 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v3M3 6l9 6 9-6"/><path d="m18 10-5 7h4l-1 5 6-8h-4z" fill="var(--dot-red)" stroke="var(--dot-red)" strokeWidth=".8"/></svg></span>
+    </div> : null;
   return <>
     {/* The desktop header animation must remain mounted even if Supabase or
         inbox data is unavailable. The briefing still rejects unconfirmed data. */}
     {account?.email && (desktop || !(loading && !plan && !leegBekend) && !error) && <BriefBubble key={account.email} account={account.email} dashboard={dashboard} punten={punten} klok={klok} acties={acties} bevestigd={!loading && !error && !verouderd} />}
-    {kaartBreed && account?.email && <FocusKaart account={account.email} verborgen={false} privacyOccluded={mailOpen} actief={kaartActief} onActief={wijzigKaartActief} onGereed={zetKaartGereed} />}
-    {kaartBreed && (desktop||kaartGereed) && error && !mailOpen && <div className="focus-kaart-bediening focus-kaart-inboxstatus" role="status" aria-label="Inbox niet beschikbaar" title="Inbox niet beschikbaar. Focus kan Gmail momenteel niet synchroniseren.">
-      <span className="glass-float focus-kaart-knop" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M13 18H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v3M3 6l9 6 9-6"/><path d="m18 10-5 7h4l-1 5 6-8h-4z" fill="var(--dot-red)" stroke="var(--dot-red)" strokeWidth=".8"/></svg></span>
-    </div>}
+    {kaartBreed && account?.email && <FocusKaart account={account.email} verborgen={false} privacyOccluded={mailOpen} actief={kaartActief} onActief={wijzigKaartActief} onGereed={zetKaartGereed} inboxStatus={kaartFocus?inboxStatus:undefined} />}
+    {!kaartFocus && inboxStatus}
     <div className="focus-kaart-bordlaag" data-kaart-gereed={kaartGereed} data-kaart-focus={kaartFocus} data-kaart-afgedekt={kaartFocus&&kaartAfgedekt} inert={kaartFocus} aria-hidden={kaartFocus || undefined}>
     {loading && !plan && !leegBekend ? <p role="status">Vooruitblik laden…</p> : error ? (
       kaartBreed && (desktop||kaartGereed) ? null : <p role="status">De inbox is niet beschikbaar. Daardoor kan Gskin geen actuele vooruitblik tonen.</p>
