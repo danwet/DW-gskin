@@ -115,8 +115,17 @@ def recipe_parts(raw):
             if clean:(ingredients if section=="ingredients" else steps).append(clean)
     if not ingredients or not steps or sum(map(len,ingredients))<25 or sum(map(len,steps))<70:return None
     return ingredients,steps,quality
+# Keep the requested dish separate from conversational and save-to-Docs
+# instructions; only public recipe keywords go to either external provider.
+RECIPE_CHAT_FILLERS=SEARCH_FILLERS|{"he","hey","hoi","hallo","sam","zou","jij","u","even","internet","online","willen","wil","wilt","kun","kunt","kan","kunnen","opzoeken","zoeken","uitzoeken","vind","vinden","mij","alsjeblieft","alstublieft","daar","daarvan","hier","hiervan","dan","en","receptuur","bereiden","bereiding","notitie","notities","document","docs","briefje","briefjes","post","it","ophangen","hangen","opslaan","bewaren","schrijf","schrijven"}
+def recipe_subject(query):
+    tokens=words(query)
+    # This is task metadata, not part of the dish. Do not copy it to a
+    # search engine, and do not strip a real ingredient before the clause.
+    end=next((i for i,w in enumerate(tokens) if w in {"notitie","notities","document","docs","briefje","briefjes","opslaan","bewaren","ophangen"} or w=="post" and i+1<len(tokens) and tokens[i+1]=="it"),len(tokens))
+    return " ".join(w for w in tokens[:end] if w not in RECIPE_CHAT_FILLERS)[:110].strip()
 def recipe_source(query,deadline):
-    subject=" ".join(w for w in words(query) if w not in SEARCH_FILLERS)[:110]
+    subject=recipe_subject(query)
     if not subject:return None
     for host in ("nl.wikibooks.org","en.wikibooks.org"):
         if deadline-time.monotonic()<1:break
@@ -157,15 +166,34 @@ def encyclopedia(query,deadline):
             if items:return {"beschikbaar":True,"bron":"Wikipedia; openbare achtergrondinformatie","bron_type":"encyclopedie","opgehaald":now().isoformat(),"items":items,"beperking":"De gewone webzoekdienst antwoordde niet; deze encyclopedische achtergrondinformatie is geen actuele live bevestiging."}
         except Exception:continue
     return None
+def research_query(query):
+    # Separate a trailing dashboard/document action from the search itself.
+    # Require explicit action language: a title containing "notitie" alone is
+    # not a reason to truncate the public subject. Preserve dates/times, names,
+    # destinations, punctuation and qualifiers in the remaining query.
+    action=re.compile(r"\s+(?:en|dan)\s+(?:(?:maak|maken|zet|zetten|schrijf|schrijven|bewaar|bewaren|hang|ophangen|sla|opslaan)\s+(?:(?:daar(?:van)?|hier(?:van)?|dit|dat)\s+)?(?:een\s+)?(?:notitie|document|briefje|post[- ]?it)\b|(?:daar(?:van)?|hier(?:van)?)\s+(?:een\s+)?(?:notitie|document|briefje|post[- ]?it)\b.*?\b(?:maak|maken|schrijf|schrijven|zet|zetten|bewaar|bewaren|ophangen|opslaan)\b)",re.I)
+    match=action.search(query)
+    if match:query=query[:match.start()]
+    query=re.sub(r"^\s*(?:h[eé]y?|hoi|hallo)\s+sam[,:]?\s*","",query,flags=re.I)
+    query=re.sub(r"^\s*(?:zou|kun|kan|wil|wilt|kunt)\s+(?:jij|je|u)\s+(?:(?:even|alsjeblieft|graag)\s+)*(?:(?:op\s+internet|online)\s+)?","",query,flags=re.I)
+    query=re.sub(r"^\s*(?:zoek|zoek\s+op|vind|onderzoek)\s+(?:(?:even|graag|voor\s+mij|op\s+internet|online)\s+)*","",query,flags=re.I)
+    query=re.sub(r"\s+(?:(?:willen|kunnen)\s+)?(?:opzoeken|uitzoeken|zoeken|vinden|op)[?.,!]*\s*$","",query,flags=re.I)
+    return query.strip(" ,")
 def search(mode,query,recipe=False):
     if not safe_query(query):return failed("Zoek alleen met korte, openbare trefwoorden zonder privégegevens.")
+    if mode in ("web","nieuws") and query.strip():
+        query=research_query(query)
+        if not query:return failed("Geen bruikbaar openbaar zoekonderwerp meegegeven.")
     if mode=="nieuws" and not query.strip():return headlines()
     if not query.strip():return failed("Geen zoekterm meegegeven.")
     deadline=time.monotonic()+13
     is_recipe=mode=="web" and (recipe or recipe_query(query))
     if is_recipe:
-        r=recipe_source(query,min(deadline,time.monotonic()+8))
+        subject=recipe_subject(query)
+        if not subject:return failed("Noem welk gerecht je wilt bereiden.")
+        r=recipe_source(subject,min(deadline,time.monotonic()+8))
         if r:return r
+        query="recept "+subject
     status="geen_zoekresultaat"
     try:
         from ddgs import DDGS

@@ -17,9 +17,25 @@ import {showSamHerinneringNotification} from "./desktop-notify";
 
 type Onderzoeksresultaat={id:string;tekst:string;bron?:string;kaart_id?:string;kaart_plaatsen?:string[];kaart_nieuws_kop?:string;maxLeeftijdMs?:number;verlopenTekst?:string;voorbereid?:(signal:AbortSignal)=>Promise<void|string>;na?:(signal:AbortSignal)=>Promise<void>};
 const onderzoekIds=new Set<string>();
-type Melding = {onderzoek?:Onderzoeksresultaat;account:string; moment:number; mailIds?:string[]; context:SamContext; verplicht?: {regels:SamHerinnering[]; refresh?:()=>SamHerinnering[]; geldig:()=>boolean; afgerond:(geslaagd:boolean,onderbroken?:boolean)=>void}};
+type Melding = {owedId?:string;onderzoek?:Onderzoeksresultaat;account:string; moment:number; mailIds?:string[]; context:SamContext; verplicht?: {regels:SamHerinnering[]; refresh?:()=>SamHerinnering[]; geldig:()=>boolean; afgerond:(geslaagd:boolean,onderbroken?:boolean)=>void}};
 const wachtrij: Melding[] = [];
 const bewaard:Melding[]=[];
+// Keep explicit research owed until successful playback. Only confirmed
+// public text is persisted; screen/work-route details stay in memory.
+type OwedRecord={id:string;moment:number;bron:string;tekst:string;verlopenTekst?:string;maxLeeftijdMs?:number};
+const failedResearch:Melding[]=[];
+const owedKey=(account:string)=>"gskin-sam-owed-research:"+account.trim().toLowerCase();
+function readOwed(account:string):OwedRecord[]{try{const rows=JSON.parse(localStorage.getItem(owedKey(account))??"[]");return Array.isArray(rows)?rows.filter(r=>typeof r?.id==="string"&&typeof r?.moment==="number"&&typeof r?.bron==="string"&&typeof r?.tekst==="string"&&r.tekst.length<=1200).slice(-100):[];}catch{return [];}}
+function writeOwed(account:string,rows:OwedRecord[]){try{localStorage.setItem(owedKey(account),JSON.stringify(rows));}catch{/* In-memory obligation remains. */}}
+function rememberOwed(account:string,r:Onderzoeksresultaat,moment:number){const id=globalThis.crypto?.randomUUID?.()??moment+":"+r.id;const bron=r.bron??"onderzoek";const publicText=["web","nieuws","verkeer","weer"].includes(bron);const rows=readOwed(account);
+  rows.push({id,moment,bron,tekst:publicText?r.tekst.slice(0,1200):"Ik had een onderzoeksresultaat voor je dat nog niet hoorbaar is afgeleverd. Vraag mij zo nodig om het opnieuw op te halen.",verlopenTekst:publicText?r.verlopenTekst:undefined,maxLeeftijdMs:r.maxLeeftijdMs});
+  if(rows.length>100){const dropped=rows.splice(0,rows.length-99);rows.unshift({id:"older:"+dropped[0].moment,moment:dropped[0].moment,bron:"onderzoek",tekst:"Er zijn oudere onderzoeksresultaten waarvan ik de terugkoppeling nog niet kon afleveren."});}
+  writeOwed(account,rows);return id;
+}
+function forgetOwed(t:Melding){if(t.owedId)writeOwed(t.account,readOwed(t.account).filter(r=>r.id!==t.owedId));}
+function restoredOwed(account:string):Melding[]{return readOwed(account).map(r=>({account,owedId:r.id,moment:r.moment,onderzoek:{id:"owed:"+r.id,bron:r.bron,tekst:r.tekst,maxLeeftijdMs:r.maxLeeftijdMs,verlopenTekst:r.verlopenTekst},context:{gebeurtenis:"vraag naar actuele aandacht",feiten:{}}}));}
+function retryResearch(){if(failedResearch.length)wachtrij.unshift(...failedResearch.splice(0));}
+
 let aanbodGedaan=false,goedkeuring=false,aanbodPogingen=0,aanbodVroegst=0;
 function herstelAanbod(account:string,epoch:number){
   if(owner!==account||lockEpoch!==epoch||locked||goedkeuring||aanbodPogingen>=3)return;
@@ -76,7 +92,7 @@ function syncMute(account:string,next:boolean){
 }
 export function zetSamMute(next:boolean){
   if(!owner||!isMac())return;
-  muted=next;try{localStorage.setItem(muteKey(owner),String(next));}catch{}
+  muted=next;if(!next)retryResearch();try{localStorage.setItem(muteKey(owner),String(next));}catch{}
   meldMute();return syncMute(owner,next);
 }
 
@@ -94,11 +110,12 @@ export function zetMeldingAccount(account:string){
   if(owner===account)return;
   annuleerOchtendVoorbereiding();
   if(actief){const t=actief;actief=null;t.controller.abort();t.stop?.();const restore=(t as typeof t & {restore?:()=>void}).restore;if(restore)restore();else t.verplicht?.afgerond(false);}
-  for(const t of [...wachtrij.splice(0),...bewaard.splice(0)])t.verplicht?.afgerond(false);
+  for(const t of [...wachtrij.splice(0),...bewaard.splice(0)])t.verplicht?.afgerond(false);failedResearch.splice(0);
   pendingSent=null;pendingDesired=null;
   owner=account;onderzoekIds.clear();gemeldeMail.clear();mailActueel=bronAccount===account?bronMail:null;catchup=false;aanbodGedaan=false;goedkeuring=false;aanbodPogingen=0;aanbodVroegst=0;lockKnown=false;locked=true;++lockEpoch;clearTimeout(timer);timer=undefined;
   schermLocked=true;schermKnown=false;muteKnown=false;muted=account?leesOpgeslagenMute(account):false;++muteVersion;meldMute();verversMuteAandacht();
   if(!account||!isMac())return;
+  wachtrij.push(...restoredOwed(account));
   void syncMute(account,muted);
   const epoch=lockEpoch;
   void fetch("/native/screen-lock",{cache:"no-store",signal:AbortSignal.timeout(3000)}).then(r=>r.ok?r.json():null).then(v=>{if(owner===account&&epoch===lockEpoch&&typeof v?.locked==="boolean")zetLock(v.locked);}).catch(()=>{});
@@ -235,12 +252,12 @@ function verversMuteAandacht(){
   clearTimeout(muteAandachtTimer);muteAandachtTimer=undefined;
   let volgende=false;
   if(owner){
-    const nu=Date.now(),taken=[...wachtrij,...bewaard];
-    try{volgende=ochtendActueel()||!!samGemisteFeiten(taken,mailActueel,owner,nu).tekst||taken.some(t=>t.account===owner&&!!t.onderzoek&&!autonomeMelding(t)&&(actueelOnderzoek(t,nu)||!!t.onderzoek.verlopenTekst)&&nu-t.moment<86400000);}catch{/* Geen onbevestigde aandachtstatus. */}
+    const nu=Date.now(),taken=[...wachtrij,...bewaard,...failedResearch];
+    try{volgende=ochtendActueel()||!!samGemisteFeiten(taken,mailActueel,owner,nu).tekst||taken.some(t=>t.account===owner&&!!t.onderzoek&&!autonomeMelding(t)&&(!!t.owedId||(actueelOnderzoek(t,nu)||!!t.onderzoek.verlopenTekst)&&nu-t.moment<86400000));}catch{/* Geen onbevestigde aandachtstatus. */}
     if(volgende&&typeof window!=="undefined")muteAandachtTimer=window.setTimeout(verversMuteAandacht,15000);
   }
   publiceerWebPending(owner,volgende);
-  const nativeAandacht=volgende&&muted&&schermKnown&&!schermLocked;
+  const nativeAandacht=volgende&&(muted||failedResearch.length>0)&&schermKnown&&!schermLocked;
   if(nativeAandacht!==muteAandacht){muteAandacht=nativeAandacht;meldMute();}
 }
 // A question is not delivery. Keep all original facts locally until the owner
@@ -343,7 +360,7 @@ function leesSamenvatting(){
   }).catch(()=>{if(actief===t){restore();klaar();}});
 }
 
-function ruimWachtendeOp(){const nu=Date.now();for(let i=wachtrij.length-1;i>=0;i--){const t=wachtrij[i];if(t.account!==owner||nu-t.moment>=86400000||(!t.onderzoek&&!t.mailIds?.length&&!t.verplicht&&lokaalDag(t.moment)!==lokaalDag(nu))||t.verplicht&&!t.verplicht.geldig()){wachtrij.splice(i,1);t.verplicht?.afgerond(false);}}while(wachtrij.length>=100){wachtrij.shift()!.verplicht?.afgerond(false);}}
+function ruimWachtendeOp(){const nu=Date.now();for(let i=wachtrij.length-1;i>=0;i--){const t=wachtrij[i];if(t.account!==owner||!t.owedId&&nu-t.moment>=86400000||(!t.onderzoek&&!t.mailIds?.length&&!t.verplicht&&lokaalDag(t.moment)!==lokaalDag(nu))||t.verplicht&&!t.verplicht.geldig()){wachtrij.splice(i,1);t.verplicht?.afgerond(false);}}while(wachtrij.length>=100){const i=wachtrij.findIndex(t=>!t.owedId);if(i<0)break;wachtrij.splice(i,1)[0].verplicht?.afgerond(false);}}
 function isMac() { return typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop"); }
 function verwerk() {
   verversMuteAandacht();
@@ -355,9 +372,9 @@ function verwerk() {
     const taak:ActieveMelding={...wachtrij.splice(onderzoekIndex,1)[0],controller:new AbortController()};
     const resultaat=taak.onderzoek!;
     const verlopen=Date.now()-taak.moment>Math.min(60*60*1000,resultaat.maxLeeftijdMs??60*60*1000);
-    if(taak.account!==owner||verlopen&&!resultaat.verlopenTekst){verwerk();return;}
-    actief=taak;let hoorbaar=false;let spraaktekst=verlopen?resultaat.verlopenTekst!:resultaat.tekst;
-    (taak as typeof taak & {restore?:()=>void}).restore=()=>{if(!hoorbaar)wachtrij.unshift(taak);};
+    if(taak.account!==owner||verlopen&&!resultaat.verlopenTekst&&!taak.owedId){verwerk();return;}
+    actief=taak;let hoorbaar=false;let afgemaakt=false;let spraaktekst=verlopen?(resultaat.verlopenTekst??"Ik was je nog een terugkoppeling verschuldigd. Het onderzoeksresultaat is inmiddels verouderd; ik kan het opnieuw voor je ophalen."):resultaat.tekst;
+    (taak as typeof taak & {restore?:()=>void}).restore=()=>{if(taak.owedId?!afgemaakt:!hoorbaar)wachtrij.unshift(taak);};
     const klaar=()=>{if(actief===taak){actief=null;verwerk();}};
     const start=()=>{
       if(actief!==taak||locked||taak.controller.signal.aborted)return;
@@ -366,16 +383,16 @@ function verwerk() {
         if(actief!==taak)return;
         if(status==="spreekt"){hoorbaar=true;if(verkeersMelding(taak))taak.stopFile=()=>logUitspraak(taak,"not_delivered");return;}
         taak.stopFile=undefined;
-        if(status==="klaar"){logUitspraak(taak,"delivered");void Promise.resolve().then(()=>!verlopen?resultaat.na?.(taak.controller.signal):undefined).catch(()=>{}).then(klaar);return;}
+        if(status==="klaar"){afgemaakt=true;forgetOwed(taak);logUitspraak(taak,"delivered");void Promise.resolve().then(()=>!verlopen?resultaat.na?.(taak.controller.signal):undefined).catch(()=>{}).then(klaar);return;}
         // A lock race may cancel audio while it is being prepared. Keep an
         // unheard result until unlock; never replay something already spoken.
         void fetch("/native/screen-lock",{cache:"no-store",signal:AbortSignal.timeout(2000)}).then(r=>r.ok?r.json():null).then(v=>{
           if(actief!==taak)return;
           if(v?.locked===true){zetLock(true);return;}
-          if(!hoorbaar&&isSamSpraakBezig()){wachtrij.unshift(taak);klaar();return;}
-          if(!hoorbaar){showSamHerinneringNotification("Sam heeft het onderzoek afgerond, maar kon het resultaat niet uitspreken.");logUitspraak(taak,"not_delivered");}
+          if(!taak.owedId&&!hoorbaar&&isSamSpraakBezig()){wachtrij.unshift(taak);klaar();return;}
+          if(taak.owedId){failedResearch.push(taak);showSamHerinneringNotification("Sam heeft het onderzoek afgerond. De terugkoppeling wacht nog; zet geluid opnieuw aan om te luisteren.");logUitspraak(taak,"not_delivered");}else if(!hoorbaar){showSamHerinneringNotification("Sam heeft het onderzoek afgerond, maar kon het resultaat niet uitspreken.");logUitspraak(taak,"not_delivered");}
           klaar();
-        }).catch(klaar);
+        }).catch(()=>{if(actief!==taak)return;if(taak.owedId){failedResearch.push(taak);logUitspraak(taak,"not_delivered");}klaar();});
       },{exact:true,automatisch:true,onderzoek:true,voorAfspelen:!verlopen&&kaartMelding(taak)?async signal=>{if(locked||actief!==taak)return;await toonKaartVoorMelding(taak,AbortSignal.any([signal,taak.controller.signal]));}:undefined});
     };
     void Promise.resolve().then(()=>!verlopen?resultaat.voorbereid?.(taak.controller.signal):undefined).then(tekst=>{if(typeof tekst==="string"&&tekst.trim())spraaktekst=tekst;}).catch(()=>{}).then(start);
@@ -479,7 +496,8 @@ export function speelSamOnderzoeksresultaat(account:string,resultaat:Onderzoeksr
   if(onderzoekIds.size>256)onderzoekIds.delete(onderzoekIds.values().next().value!);
   ruimWachtendeOp();
   const moment=Date.now();
-  wachtrij.push({account,moment,onderzoek:resultaat,context:{gebeurtenis:"vraag naar actuele aandacht",feiten:{}}});
+  const owedId=["nieuws-monitor","verkeer-monitor"].includes(resultaat.bron??"")?undefined:rememberOwed(account,resultaat,moment);
+  wachtrij.push({account,moment,owedId,onderzoek:resultaat,context:{gebeurtenis:"vraag naar actuele aandacht",feiten:{}}});
   if(resultaat.maxLeeftijdMs!==undefined){
     const id=resultaat.id;const ttl=Math.max(0,Math.min(60*60*1000,resultaat.maxLeeftijdMs));
     // Capture only the owner and id, not a private geometry closure, so an
@@ -496,6 +514,6 @@ export function speelSamOnderzoeksresultaat(account:string,resultaat:Onderzoeksr
 
 export function annuleerSamSchermresultaten(account:string){
   if(account!==owner)return;
-  for(let i=wachtrij.length-1;i>=0;i--)if(wachtrij[i].onderzoek?.bron==="scherm")wachtrij.splice(i,1);
-  if(actief?.onderzoek?.bron==="scherm"){const t=actief;actief=null;t.controller.abort();t.stop?.();verwerk();}verversMuteAandacht();
+  for(const rij of [wachtrij,failedResearch])for(let i=rij.length-1;i>=0;i--)if(rij[i].onderzoek?.bron==="scherm"){forgetOwed(rij[i]);rij.splice(i,1);}
+  if(actief?.onderzoek?.bron==="scherm"){const t=actief;forgetOwed(t);actief=null;t.controller.abort();t.stop?.();verwerk();}verversMuteAandacht();
 }

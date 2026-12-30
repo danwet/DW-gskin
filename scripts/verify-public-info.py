@@ -6,6 +6,13 @@ class PublicSources(unittest.TestCase):
     def test_public_query(self):
         for q in ["A9 A12","Open-Meteo","Nederland nieuws"]:self.assertTrue(m.safe_query(q))
         for q in ["a@example.invalid","ph_exampleSecret","sk-exampleSecret","wachtwoord test","123456789","https://example.invalid","abc\nxyz","x"*181]:self.assertFalse(m.safe_query(q),q)
+    def test_research_query_separates_work_action(self):
+        full="Hé Sam, zou jij even op internet een recept van lasagne willen opzoeken en daar een notitie van willen maken en dan een briefje ophangen voor mij"
+        self.assertEqual(m.recipe_subject(m.research_query(full)),"lasagne")
+        self.assertEqual(m.recipe_subject("recept lasagne"),"lasagne")
+        self.assertEqual(m.research_query("Zoek voor mij treinen naar Eindhoven morgen om 8 uur op en maak daarvan een notitie"),"treinen naar Eindhoven morgen om 8 uur")
+        self.assertEqual(m.research_query("nieuw rapport De Notitie 2027"),"nieuw rapport De Notitie 2027")
+        self.assertEqual(m.recipe_subject("recept lasagne met spinazie en zalm"),"lasagne met spinazie zalm")
     def test_untrusted_url(self):
         self.assertEqual(m.public_url("file:///etc/passwd"),"")
         self.assertEqual(m.public_url("https://a:b@example.invalid/"),"")
