@@ -1779,7 +1779,8 @@ button.menubalk-tab {
   .atelier .instellingen-pagina {max-width:100%!important;margin-inline:auto;padding-inline:var(--atelier-gutter)!important}
 }
 .dark .atelier {background:var(--page);color:#ebebf4;--atelier-paper:#292a33;--atelier-line:#464853;--atelier-accent:var(--atelier-lavendel);--atelier-muted:#b8bac7}
-.gskin2-dashboard {--gskin2-kop-bovenruimte:44px}
+.gskin2-dashboard {--gskin2-kop-bovenruimte:44px;--focus-sidebar-width:426px}
+.gskin2-dashboard:has(.gskin2-columns[data-memo-archive=true]){--focus-sidebar-width:486px}
 .gskin2-watermerk {display:none}
 @media (min-width:1024px) {
   .gskin2-dashboard {isolation:isolate;--atelier-gutter:49px;--atelier-breedte:100%;--gskin2-header-omhoog:15px}
@@ -3019,6 +3020,16 @@ button.menubalk-tab {
 .gskin2-documentvel .gskin2-document-acties .atelier-actions {width:100%;max-width:none;margin:0}
 .gskin2-documentvel .atelier-content :is(th,td) {color:inherit}
 .gskin2-documentvel .gskin2-artikel small {color:var(--atelier-muted)}
+/* Notities: het bestaande OpenUI-papier behoudt zijn eigen paarse kader.
+   Alleen de inhoud tussen de vaste kop en onderrand is scrollbaar; de
+   knoppen gebruiken de bestaande documentvel-portaalvoet buiten het papier. */
+.gskin2-documentvel:has(.focus-notitie-papier) .gskin2-documentvel-inhoud{overflow:hidden;padding-bottom:0;min-height:0}
+.gskin2-documentvel .focus-notitie-opmaak{flex:1 1 0;min-height:0;overflow:hidden}
+.gskin2-documentvel article.focus-notitie-papier{flex:1 1 0;min-height:0;overflow:hidden;width:100%;padding-bottom:0}
+.gskin2-documentvel .focus-notitie-papier>header{flex:0 0 auto;max-height:50%;overflow:auto;background:var(--atelier-paper)}
+.gskin2-documentvel .focus-notitie-papier>.focus-notitie-body{flex:1 1 0;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding-bottom:clamp(12px,5cqi,28px)}
+.gskin2-documentvel-acties:has(>.focus-notitie-acties){padding:12px var(--documentvel-pad) 18px;flex:none}
+.gskin2-documentvel .focus-notitie-acties .atelier-actions button:disabled{opacity:.45;cursor:default}
 /* Uploaden en uitlezen in het documentvel. */
 .gskin2-documentvel-inhoud:has(> .gskin2-document-formulier) {padding-inline:35px}
 .gskin2-documentvel .gskin2-document-formulier {margin-inline:0;max-width:none}
@@ -3040,7 +3051,7 @@ button.menubalk-tab {
 @media (min-width:1024px) {
   .atelier>main>.pagina-vak:has(.atelier-columns)>.gskin2-columns>div:first-child {
     display:grid;
-    grid-template-columns:426px minmax(0,1fr);
+    grid-template-columns:var(--focus-sidebar-width,426px) minmax(0,1fr);
     gap:var(--gskin2-kolomgap,clamp(20px,2.4vw,48px));
   }
   .gskin2-context-vak {display:flex;flex-direction:column;min-width:0;min-height:0;position:relative}
@@ -3124,6 +3135,7 @@ button.menubalk-tab {
   }
   .gskin2-context-tabs {position:relative;margin:0;border-bottom:0;gap:clamp(12px,2vw,32px);flex:none;
     height:var(--gskin2-tabhoogte);align-items:stretch}
+  .gskin2-columns[data-memo-archive=true] .gskin2-context-tabs{gap:clamp(12px,1.4vw,24px)}
   .gskin2-context-tabs::after {content:"";position:absolute;left:0;bottom:0;height:2px;pointer-events:none;
     width:var(--context-streep-breedte,0px);transform:translateX(var(--context-streep-links,0px));
     background:var(--atelier-accent);transition:transform .28s cubic-bezier(.2,.8,.2,1),width .28s cubic-bezier(.2,.8,.2,1)}
@@ -3164,6 +3176,15 @@ button.menubalk-tab {
   .gskin2-leeg-illustratie img {display:block;width:100%;height:auto;mask-image:radial-gradient(ellipse at center,#000 38%,transparent 72%)}
   .dark .gskin2-leeg-canvas {mix-blend-mode:normal}
   .dark .gskin2-leeg-illustratie img {filter:invert(1) hue-rotate(180deg) contrast(.84)}
+  /* The real paper DOM has its own layer between the decorative map/time
+     references and the sidebar/A4. Its original layout anchor stays in place. */
+  .focus-postit-anker{width:100%;min-width:0}
+  .focus-postit-portal{position:fixed;z-index:24;container-type:inline-size;pointer-events:none;transform-origin:top left;transform:scale(var(--postit-portal-zoom,1));visibility:hidden}
+  .focus-postit-portal[data-geplaatst=true]:not([data-kaart-afgedekt=true]):not([data-postit-privacy=true]){visibility:visible}
+  .focus-postit-portal:not([inert]) .gskin2-sticky-noot{pointer-events:auto}
+  .gskin2-dashboard:has(>.focus-postit-portal[data-geplaatst=true]:not([data-kaart-afgedekt=true]):not([data-postit-privacy=true]))>.tijdlijn-lijn{z-index:22}
+  .gskin2-dashboard:has(>.focus-postit-portal[data-geplaatst=true]:not([data-kaart-afgedekt=true]):not([data-postit-privacy=true])) .atelier-focus-agendalijn{z-index:22}
+  .gskin2-dashboard:has(>.focus-postit-portal[data-geplaatst=true]:not([data-kaart-afgedekt=true]):not([data-postit-privacy=true]))>.focus-kaart-credits.focus-kaart-credits-vast{z-index:23}
   .gskin2-sticky-houder {width:100%;min-width:0;overflow:visible}
   .gskin2-sticky-wall {position:relative;display:block;width:100%;min-height:0;padding:0;overflow:visible}
   .gskin2-sticky-plek {position:absolute;left:0;top:0;width:var(--noot-breedte,46%);min-width:0;transform-origin:50% 45%;transition:filter .2s ease;--postit:#fff59d;touch-action:none;user-select:none}
@@ -3172,9 +3193,15 @@ button.menubalk-tab {
   .gskin2-sticky-tint-2 {--postit:#fef6a4}
   .gskin2-sticky-tint-3 {--postit:#fff17f}
   .gskin2-sticky-tint-4 {--postit:#fdf19b}
+  /* Sam’s own notes are lavender paper; yellow remains for actionable mail. */
+  .gskin2-sticky-plek.gskin2-sticky-notitie {--postit:#e8e0fa}
   .gskin2-sticky-noot {position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:calc(8px * var(--noot-schaal,1));width:100%;height:var(--noot-hoogte,auto);min-height:200px;padding:calc(40px * var(--noot-schaal,1)) calc(22px * var(--noot-schaal,1)) calc(2px * var(--noot-schaal,1));cursor:grab;touch-action:none;user-select:none;border:0;border-radius:1px 1px 5px 1px;background:linear-gradient(160deg,rgba(255,255,255,.24),rgba(255,255,255,0) 42%),linear-gradient(to bottom,var(--postit) 78%,color-mix(in srgb,var(--postit) 82%,#b7982f));color:#0033a0;text-align:left;font-family:var(--notitie-font,"Bustone"),"Marker Felt","Chalkboard SE",cursive;font-weight:400;font-style:normal;cursor:pointer;appearance:none;overflow:hidden;box-shadow:0 1px 1px rgba(50,40,10,.18),0 14px 24px -16px rgba(40,32,10,.5);transition:box-shadow .18s ease,filter .18s ease,translate .18s ease}
   .gskin2-sticky-noot::before {content:"";position:absolute;inset:0;background:linear-gradient(to bottom,rgba(255,255,255,.10),transparent 25%,transparent 76%,rgba(120,95,20,.08));pointer-events:none}
   .gskin2-sticky-noot::after {content:"";position:absolute;right:0;bottom:0;width:22px;height:22px;background:linear-gradient(135deg,transparent 46%,rgba(120,95,20,.11) 50%,rgba(255,255,255,.42) 62%,rgba(120,95,20,.12));pointer-events:none}
+  .gskin2-sticky-notitie .gskin2-sticky-noot {background:linear-gradient(160deg,rgba(255,255,255,.24),rgba(255,255,255,0) 42%),linear-gradient(to bottom,var(--postit) 78%,color-mix(in srgb,var(--postit) 82%,#9c87c6));color:#49356f}
+  .gskin2-sticky-notitie .gskin2-sticky-noot::before {background:linear-gradient(to bottom,rgba(255,255,255,.10),transparent 25%,transparent 76%,rgba(73,53,111,.08))}
+  .gskin2-sticky-notitie .gskin2-sticky-noot::after {background:linear-gradient(135deg,transparent 46%,rgba(73,53,111,.11) 50%,rgba(255,255,255,.42) 62%,rgba(73,53,111,.12))}
+  .gskin2-sticky-notitie :is(.gskin2-sticky-afzender,.gskin2-sticky-swash-actie) {color:#625082}
   .gskin2-sticky-noot:hover {translate:0 -3px;filter:brightness(1.012);box-shadow:0 2px 2px rgba(50,40,10,.18),0 18px 26px -15px rgba(40,32,10,.56)}
   .gskin2-sticky-plek.is-slepend {transition:none;filter:none}
   .gskin2-sticky-plek.is-slepend .gskin2-sticky-noot {cursor:grabbing;translate:0 -4px;filter:none;box-shadow:0 4px 6px rgba(50,40,10,.2),0 24px 34px -16px rgba(40,32,10,.62)}
@@ -4030,9 +4057,9 @@ button.menubalk-tab {
   max-width:none;padding:0;
 }
 /* Post-it-muur: notities mogen over de rand van het OpenUI-vak vallen. */
-.gskin2-daginhoud:has(.gskin2-sticky-wall) {overflow:visible}
+.gskin2-daginhoud:has(.gskin2-sticky-wall,.focus-postit-anker) {overflow:visible}
 /* Post-its houden dezelfde overhang, ongeacht de stand van de linkerkolom. */
-.gskin2-columns .gskin2-midden:has(.gskin2-sticky-wall) {
+.gskin2-columns .gskin2-midden:has(.gskin2-sticky-wall,.focus-postit-anker) {
   clip-path:inset(calc(-1 * var(--gskin2-midden-knip-boven)) -900px 0 -44px);
 }
 
@@ -4123,6 +4150,10 @@ button.menubalk-tab {
   .post-rij[aria-expanded=true]::before {transform:scaleX(0);opacity:0}
 }
 .post-tekst {flex:1;min-width:0;display:grid;gap:5px}
+.post-tekst.focus-memo-rij{grid-template-columns:68px minmax(0,1fr);align-items:center;gap:9px}
+.focus-memo-rij time{display:grid;gap:1px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.focus-memo-rij time b{font:normal 22px/1.05 Georgia,serif;letter-spacing:-.025em}
+.focus-memo-rij time span{font:500 11px/1.3 system-ui,sans-serif;letter-spacing:normal}
 .post-aantal,.post-rij :is(.post-tekst,.gskin2-nieuwstekst) small {color:var(--atelier-accent);font:650 11px/1.4 system-ui;letter-spacing:normal}
 .post-extra {color:var(--atelier-muted);font:12px/1.5 system-ui;letter-spacing:normal;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
 .post-bedrag {text-align:right;color:var(--atelier-accent);font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -4373,9 +4404,13 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
   .focus-kaart[data-actief=true] .focus-kaart-sluier{opacity:.68}
   .gskin2-vooruitzicht:has(.focus-kaart[data-gereed=true]:not([hidden])) .komend-schil::before{background:linear-gradient(to bottom,transparent 0,color-mix(in srgb,var(--page) 25%,transparent) 48%,transparent 72%)}
   .gskin2-vooruitzicht:has(.focus-kaart[data-gereed=true][data-actief=true]:not([hidden])) .komend-schil::before{background:none}
-  .focus-kaart-bordlaag{position:relative;min-width:0;min-height:0;opacity:1;visibility:visible;transform-origin:50% 45%;transition:opacity .43s cubic-bezier(.2,.8,.2,1),transform .52s cubic-bezier(.2,.8,.2,1),visibility 0s;z-index:1}
-  /* Do not introduce a new layout pass when the scene comes forward. */
-  .focus-kaart-bordlaag[data-kaart-focus=true]{opacity:0;visibility:hidden;transform:scale(.975) translateY(3px);transition:opacity .43s cubic-bezier(.2,.8,.2,1),transform .52s cubic-bezier(.2,.8,.2,1),visibility 0s .44s;pointer-events:none}
+  .focus-kaart-bordlaag{position:relative;min-width:0;min-height:0;visibility:visible;z-index:1}
+  /* Motion drives the single reversible depth progress. Only the paper face
+     shrinks about its own centre; the measured wall and original positions
+     never move. Hide paint only after the actual animation completes. */
+  .focus-kaart-bordlaag[data-kaart-focus=true]{pointer-events:none}
+  .focus-kaart-bordlaag[data-kaart-afgedekt=true]{visibility:hidden}
+  .focus-kaart-bordlaag[data-bord-diepte=true] .gskin2-sticky-noot,.focus-postit-portal[data-bord-diepte=true] .gskin2-sticky-noot{transform:scale(var(--postit-diepte-schaal,1));filter:blur(var(--postit-diepte-blur,0px));transition:box-shadow .18s ease,translate .18s ease}
   .focus-kaart-bediening{position:absolute;top:11px;right:25px;display:flex;align-items:center;gap:6px;z-index:4;pointer-events:auto;color:var(--ink)}
   .focus-kaart-knop{display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--line);border-radius:999px;background:var(--glass-bg);color:var(--ink);cursor:pointer}
   .focus-kaart-knop:hover{color:var(--atelier-accent);background:var(--card)}
@@ -4403,14 +4438,14 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
   /* No ion services are enabled; retain the real imagery credits and source dialog. */
   .focus-kaart-credits .cesium-credit-logoContainer{display:none!important}
   @container(max-width:420px){.focus-kaart-label{display:none}.focus-kaart-knop{width:30px;height:30px}.focus-kaart-bediening{gap:4px}}
-  @media(prefers-reduced-motion:reduce){.focus-kaart,.focus-kaart-canvas,.focus-kaart-sluier,.focus-kaart-bordlaag{transition:none!important}.focus-kaart-bordlaag[data-kaart-focus=true]{transform:none;filter:none}}
+  @media(prefers-reduced-motion:reduce){.focus-kaart,.focus-kaart-canvas,.focus-kaart-sluier,.focus-kaart-bordlaag,.focus-kaart-bordlaag .gskin2-sticky-noot{transition:none!important}:is(.focus-kaart-bordlaag,.focus-postit-portal)[data-bord-diepte=true] .gskin2-sticky-noot{transform:none;filter:none}}
 }
 @media(max-width:1023px){.focus-kaart{display:none}}
 
 .focus-kaart-bordlaag:not([data-kaart-gereed=true]){display:contents}
 
-/* End the fade without leaving a stale composited note layer over WebGL. */
-.focus-kaart-bordlaag[data-kaart-afgedekt=true] > * {display:none!important}
+/* Hidden after the crossfade via visibility, not display:none: the wall
+   remains measurable and returns without rebuilding its sticky positions. */
 
 /* Live kaartlagen: scrollbaar, ook op een compact dashboard. */
 .focus-kaart-menu{width:min(310px,calc(100vw - 45px));max-height:min(65vh,540px);overflow:auto;overscroll-behavior:contain;backdrop-filter:blur(20px)}
@@ -4425,10 +4460,10 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
   .focus-kaart-bediening:has(>.focus-kaart-inboxstatus-inline){max-width:calc(100% - 25px)}
   .focus-kaart-bediening:has(>.focus-kaart-inboxstatus-inline)>.focus-kaart-label{min-width:0}
   .focus-kaart-bediening:has(>.focus-kaart-inboxstatus-inline)>.focus-kaart-knop{flex:none}
-  /* A visible context panel occupies 426px plus its edge. Keep every
+  /* A visible context panel occupies its configured width plus its edge. Keep every
      control reachable on a compact desktop even with the extra status. */
   @container(max-width:820px){
-    .gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .focus-kaart-bediening:has(>.focus-kaart-inboxstatus-inline){max-width:max(70px,calc(100% - 476px));flex-wrap:wrap;justify-content:flex-end;gap:4px}
+    .gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .focus-kaart-bediening:has(>.focus-kaart-inboxstatus-inline){max-width:max(70px,calc(100% - var(--focus-sidebar-width,426px) - 50px));flex-wrap:wrap;justify-content:flex-end;gap:4px}
     .gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .focus-kaart-bediening:has(>.focus-kaart-inboxstatus-inline)>.focus-kaart-label{display:none}
     .gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .focus-kaart-bediening:has(>.focus-kaart-inboxstatus-inline) .focus-kaart-knop{width:30px;height:30px}
     .gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .focus-kaart-bediening:has(>.focus-kaart-inboxstatus-inline)>.focus-kaart-menu{top:calc(100% + 6px)}
@@ -4454,7 +4489,7 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
   /* Eén stationaire tint voor zowel marge als zijpaneel. Alleen de rechterrand
      schuift; daardoor kunnen tijdens de overgang nooit twee glaslagen stapelen. */
   .focus-kaart-rand.links{top:var(--kaart-kader-boven);bottom:var(--kaart-kader-onder);left:0;width:var(--kaart-kader-links);transition:width .2s linear}
-  .gskin2-dashboard:has(.gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .gskin2-context-vak) .focus-kaart-rand.links{width:calc(var(--kaart-kader-links) + 451px)}
+  .gskin2-dashboard:has(.gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .gskin2-context-vak) .focus-kaart-rand.links{width:calc(var(--kaart-kader-links) + var(--focus-sidebar-width,426px) + 25px)}
   @media(prefers-reduced-motion:reduce){.focus-kaart-rand.links{transition:none}}
   .focus-kaart-rand.rechts{top:var(--kaart-kader-boven);bottom:var(--kaart-kader-onder);right:0;width:calc(var(--kaart-kader-rechts) + 45px);background:linear-gradient(to right,transparent 0px,color-mix(in srgb,var(--kaart-rand-vlak) 25%,transparent) 4.375px,color-mix(in srgb,var(--kaart-rand-vlak) 50%,transparent) 8.75px,color-mix(in srgb,var(--kaart-rand-vlak) 75%,transparent) 16.875px,var(--kaart-rand-vlak) 25px,var(--kaart-rand-vlak) 45px,var(--kaart-rand-vlak) 100%)}
   /* Dark mode: matglas over dezelfde bewegende kaart; de rechterfade maskeert
@@ -4465,7 +4500,7 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
      or peeking sidebar retains its independent existing pane tint only. */
   .focus-kaart-achtergrond:not([data-actief=true]) .focus-kaart-rand:is(.boven,.onder,.rechts){background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;mask-image:none;-webkit-mask-image:none}
   .focus-kaart-achtergrond:not([data-actief=true]) .focus-kaart-rand.links{width:0px}
-  .gskin2-dashboard:has(.gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .gskin2-context-vak) .focus-kaart-achtergrond:not([data-actief=true]) .focus-kaart-rand.links{width:calc(var(--kaart-kader-links) + 451px)}
+  .gskin2-dashboard:has(.gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .gskin2-context-vak) .focus-kaart-achtergrond:not([data-actief=true]) .focus-kaart-rand.links{width:calc(var(--kaart-kader-links) + var(--focus-sidebar-width,426px) + 25px)}
   /* Startup without GPS: preserve the theme-appropriate flat globe sky. */
   .focus-kaart-achtergrond[data-wereld-rust=true]:not([data-actief=true]):not([data-afgedekt=true]) .focus-kaart-canvas{background:var(--kaart-wereldruimte)}
   .focus-kaart-achtergrond[data-actief=true]:not([data-afgedekt=true]) .focus-kaart-rand{pointer-events:auto}
@@ -4515,17 +4550,22 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
      paneelrand bedekt hem (zonder een transparante zijbalk met tekst te laten
      overlappen). In actieve kaartmodus blijft de link bereikbaar naast de kolom. */
   .focus-kaart-credits-vast[data-actief=false]{z-index:29;clip-path:inset(0 0 0 0px);transition:filter .68s cubic-bezier(.2,.8,.2,1),clip-path .2s linear}
-  .gskin2-dashboard:has(.gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .gskin2-context-vak) .focus-kaart-credits-vast[data-actief=false]{clip-path:inset(0 0 0 443px)}
-  .gskin2-dashboard:has(.gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .gskin2-context-vak) .focus-kaart-credits-vast[data-actief=true]{left:calc(var(--kaart-credit-links,8px) + 451px);text-align:left}
+  .gskin2-dashboard:has(.gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .gskin2-context-vak) .focus-kaart-credits-vast[data-actief=false]{clip-path:inset(0 0 0 calc(var(--focus-sidebar-width,426px) + 17px))}
+  .gskin2-dashboard:has(.gskin2-columns:is(:not([data-links-weg="true"]),[data-links-peek="true"]) .gskin2-context-vak) .focus-kaart-credits-vast[data-actief=true]{left:calc(var(--kaart-credit-links,8px) + var(--focus-sidebar-width,426px) + 25px);text-align:left}
   @media(prefers-reduced-motion:reduce){.focus-kaart-credits-vast[data-actief=false]{transition:none}}
   .focus-kaart-credits-vast[hidden]{display:none}
   .focus-kaart-credits-vast[data-actief=true]:not([data-afgedekt=true]){filter:none;transition-property:left}
   .focus-kaart-credits-vast[data-afgedekt=true]{--kaart-mail-blur:blur(4px)}
-  /* De tint (426px kolom + 25px uitloop) zit nu uitsluitend op de
-     kaartportal; de echte kolom, pin en inhoud blijven gewoon bewegen.
-     Zonder gereed kaartbeeld blijft de oorspronkelijke paneelachtergrond. */
+  /* One translucent left glass surface. In idle it travels with the actual
+     z30 sidebar above the post-it wall, rather than behind the papers on the
+     map portal. Retain the measured panel, gutter and 25px edge; the old
+     map edge remains geometrically intact, but has no second tint/blur. */
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak{box-shadow:none}
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak::before{content:none}
+  .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([data-actief=true]):not([hidden])) .focus-kaart-achtergrond .focus-kaart-rand.links{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
+  .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([data-actief=true]):not([hidden])) .gskin2-context-vak::before{content:"";top:0;height:max(0px,calc(var(--gskin2-context-streep,100%) - 1px));background:color-mix(in srgb,var(--page) 86%,transparent)}
+  .dark .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([data-actief=true]):not([hidden])) .gskin2-context-vak::before{background:color-mix(in srgb,var(--page) 90%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+  :root:not(.dark) .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([data-actief=true]):not([hidden])) .gskin2-columns:has(.gskin2-sticky-wall,.focus-postit-anker) .gskin2-context-vak::before{backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
   /* Doorzicht is alleen op het Mac-dashboard en wanneer de kaart echt klaar is. */
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-rail-kolom::after{background:transparent}
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .atelier-rail-kop{box-shadow:none;background:transparent}

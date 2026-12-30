@@ -41,7 +41,8 @@ def headlines():
                     title=text(item.findtext("title"),180); link=public_url(item.findtext("link"))
                     published=parsedate_to_datetime(item.findtext("pubDate") or "").astimezone(UTC)
                     if title and link and title not in seen and dt.timedelta(hours=-1)<=now()-published<=dt.timedelta(days=2):
-                        rows.append({"titel":title,"bron":"NOS","url":link,"datum_lokaal":local(published),"gepubliceerd":published.isoformat(),"gepubliceerd_epoch":int(published.timestamp())});seen.add(title)
+                        description=text(html.unescape(re.sub(r"<[^>]*>"," ",item.findtext("description") or "")),500)
+                        rows.append({"titel":title,"bron":"NOS","url":link,"samenvatting_zoekresultaat":description,"datum_lokaal":local(published),"gepubliceerd":published.isoformat(),"gepubliceerd_epoch":int(published.timestamp())});seen.add(title)
                 except (ValueError,TypeError,AttributeError):continue
         except Exception:continue
     rows.sort(key=lambda r:r["gepubliceerd"],reverse=True)
@@ -117,12 +118,12 @@ def recipe_parts(raw):
     return ingredients,steps,quality
 # Keep the requested dish separate from conversational and save-to-Docs
 # instructions; only public recipe keywords go to either external provider.
-RECIPE_CHAT_FILLERS=SEARCH_FILLERS|{"he","hey","hoi","hallo","sam","zou","jij","u","even","internet","online","willen","wil","wilt","kun","kunt","kan","kunnen","opzoeken","zoeken","uitzoeken","vind","vinden","mij","alsjeblieft","alstublieft","daar","daarvan","hier","hiervan","dan","en","receptuur","bereiden","bereiding","notitie","notities","document","docs","briefje","briefjes","post","it","ophangen","hangen","opslaan","bewaren","schrijf","schrijven"}
+RECIPE_CHAT_FILLERS=SEARCH_FILLERS|{"he","hey","hoi","hallo","sam","zou","jij","u","even","internet","online","willen","wil","wilt","kun","kunt","kan","kunnen","opzoeken","zoeken","uitzoeken","vind","vinden","mij","alsjeblieft","alstublieft","daar","daarvan","hier","hiervan","dan","en","receptuur","bereiden","bereiding","memo","memos","notitie","notities","document","docs","briefje","briefjes","post","it","ophangen","hangen","opslaan","bewaren","schrijf","schrijven"}
 def recipe_subject(query):
     tokens=words(query)
     # This is task metadata, not part of the dish. Do not copy it to a
     # search engine, and do not strip a real ingredient before the clause.
-    end=next((i for i,w in enumerate(tokens) if w in {"notitie","notities","document","docs","briefje","briefjes","opslaan","bewaren","ophangen"} or w=="post" and i+1<len(tokens) and tokens[i+1]=="it"),len(tokens))
+    end=next((i for i,w in enumerate(tokens) if w in {"memo","memos","notitie","notities","document","docs","briefje","briefjes","opslaan","bewaren","ophangen"} or w=="post" and i+1<len(tokens) and tokens[i+1]=="it"),len(tokens))
     return " ".join(w for w in tokens[:end] if w not in RECIPE_CHAT_FILLERS)[:110].strip()
 # Resolve the dish separately from variant qualifiers. A vegetarian result
 # must never satisfy an explicit meat request, and vice versa.
@@ -219,7 +220,7 @@ def research_query(query):
     # Require explicit action language: a title containing "notitie" alone is
     # not a reason to truncate the public subject. Preserve dates/times, names,
     # destinations, punctuation and qualifiers in the remaining query.
-    action=re.compile(r"\s+(?:en|dan)\s+(?:(?:maak|maken|zet|zetten|schrijf|schrijven|bewaar|bewaren|hang|ophangen|sla|opslaan)\s+(?:(?:daar(?:van)?|hier(?:van)?|dit|dat)\s+)?(?:een\s+)?(?:notitie|document|briefje|post[- ]?it)\b|(?:daar(?:van)?|hier(?:van)?)\s+(?:een\s+)?(?:notitie|document|briefje|post[- ]?it)\b.*?\b(?:maak|maken|schrijf|schrijven|zet|zetten|bewaar|bewaren|ophangen|opslaan)\b)",re.I)
+    action=re.compile(r"\s+(?:en|dan)\s+(?:(?:maak|maken|zet|zetten|schrijf|schrijven|bewaar|bewaren|hang|ophangen|sla|opslaan)\s+(?:(?:daar(?:van)?|hier(?:van)?|dit|dat)\s+)?(?:een\s+)?(?:memo(?:[’']?s)?|notitie|document|briefje|post[- ]?it)\b|(?:daar(?:van)?|hier(?:van)?)\s+(?:een\s+)?(?:memo(?:[’']?s)?|notitie|document|briefje|post[- ]?it)\b.*?\b(?:maak|maken|schrijf|schrijven|zet|zetten|bewaar|bewaren|ophangen|opslaan)\b)",re.I)
     match=action.search(query)
     if match:query=query[:match.start()]
     query=re.sub(r"^\s*(?:h[eé]y?|hoi|hallo)\s+sam[,:]?\s*","",query,flags=re.I)

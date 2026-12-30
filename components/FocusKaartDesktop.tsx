@@ -5,6 +5,7 @@ import {createPortal} from 'react-dom';
 import {kaartCanvasKader} from '@/lib/gev/kaart-frustum';
 import {beslisRustGps,nativeRustGps,RUST_GPS_MAX_AGE} from '@/lib/gev/kaart-rust-gps';
 import {geldigPunt} from '@/lib/gev/kaart-doelen';
+import {RUST_VLUCHT_SEC,RUST_OVERLAP_MS,rustVluchtBijnaKlaar} from '@/lib/gev/kaart-rust-overgang';
 import {LAGEN,MEER_LAGEN,haalKaartlaag,type LaagId} from '@/lib/gev/focus-layer-data';
 import {KAART_EVENT,kaartPlaatsFout,type KaartBedienEvent,type KaartResultaat} from "@/lib/gev/kaart-bediening";
 import {WERKROUTE_EVENT,type WerkrouteEvent} from "@/lib/gev/werkroute-kaart";
@@ -33,7 +34,7 @@ const leesKaartVoorkeur=(account:string):KaartVoorkeur=>{
 const bewaarKaartVoorkeur=(account:string,v:KaartVoorkeur)=>{if(account)try{localStorage.setItem(kaartSleutel(account),JSON.stringify(v))}catch{/* Kaart blijft bruikbaar. */}};
 
 /** A visual layer, not a second assistant. No source requests when not on Mac dashboard. */
-export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,onGereed,inboxStatus,platform='native'}:Props&{platform?:KaartPlatform}){
+export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,onGereed,onRustGereed,inboxStatus,platform='native'}:Props&{platform?:KaartPlatform}){
   const native=platform==='native';
   const [webLocatieFout,setWebLocatieFout]=useState<number|null>(null);
   const brugStatus=useWorkBridgeStatus(!native&&(actief||webLocatieFout)&&!verborgen&&!privacyOccluded?account:undefined);
@@ -159,9 +160,24 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     return()=>{if(frame)cancelAnimationFrame(frame);mo.disconnect();ro.disconnect();window.removeEventListener('resize',schedule);window.removeEventListener('scroll',schedule,true);clear();};
   },[verborgen,actief,klaar,host]);
   const flight=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const flightVersie=useRef(0),rustVluchtWacht=useRef(false),rustProbe=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const onRustGereedRef=useRef(onRustGereed);onRustGereedRef.current=onRustGereed;
   const reduced=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const cancelFlight=()=>{if(flight.current){clearTimeout(flight.current);flight.current=null;}};
-  const vlieg=(doel:KaartDoel,delay=0)=>{cancelFlight();setLabel(doel.label??'Kaart');flight.current=setTimeout(()=>viewer.current?.vlieg(doel,reduced()?0:2.1),reduced()?0:delay);};
+  const wisRustProbe=()=>{if(rustProbe.current){clearTimeout(rustProbe.current);rustProbe.current=null;}};
+  const cancelFlight=()=>{flightVersie.current++;wisRustProbe();if(flight.current){clearTimeout(flight.current);flight.current=null;}};
+  const geefRustVrij=()=>{if(!rustVluchtWacht.current||actiefRef.current)return;rustVluchtWacht.current=false;wisRustProbe();onRustGereedRef.current?.();};
+  const vlieg=(doel:KaartDoel,delay=0)=>{
+    cancelFlight();setLabel(doel.label??'Kaart');const versie=flightVersie.current;
+    flight.current=setTimeout(()=>{flight.current=null;const v=viewer.current;const duur=reduced()?0:RUST_VLUCHT_SEC;
+      if(!v){if(versie===flightVersie.current)geefRustVrij();return;}
+      if(!rustVluchtWacht.current||actiefRef.current){v.vlieg(doel,duur);return;}
+      const van=v.cameraStand();const actueel=()=>versie===flightVersie.current&&viewer.current===v&&!actiefRef.current&&rustVluchtWacht.current;
+      // Actual moveend/complete is the fallback if the camera is not yet near
+      // its target at the overlap probe, or if the renderer terminates flight.
+      v.vlieg(doel,duur,()=>{if(actueel())geefRustVrij();});
+      if(duur>0&&actueel())rustProbe.current=setTimeout(()=>{rustProbe.current=null;if(actueel()&&rustVluchtBijnaKlaar(van,v.cameraStand(),doel))geefRustVrij();},Math.max(0,duur*1000-RUST_OVERLAP_MS));
+    },reduced()?0:delay);
+  };
   // Automatic news/traffic speech waits for actual camera arrival, not a
   // hard-coded sleep or the instant a flight merely starts.
   const vliegBevestigd=(doel:KaartDoel,signal:AbortSignal):Promise<boolean>=>new Promise(resolve=>{
@@ -174,7 +190,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     timer=setTimeout(()=>{if(signal.aborted||vergrendeld.current||!zichtbaar.current){finish(false);return;}v.vlieg(doel,reduced()?0:2.1,finish);},0);
   });
   const locatieDoel=()=>{const doel=module.current?.rustDoel(locatie.current);return doel&&webLocatieBron.current==='mac'?{...doel,label:'Kaart'}:doel;};
-  const terug=()=>{const doel=locatieDoel();if(doel)vlieg(doel);};
+  const terug=()=>{const doel=locatieDoel();if(doel)vlieg(doel);else geefRustVrij();};
   // The initial OS fix may arrive through the unlock/visibility callback
   // before the vector style has loaded. Keep that idle camera intent rather
   // than marking its location as already centred when the engine drops it.
@@ -215,7 +231,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   };
   useEffect(()=>{
     if(native||!klaar)return;
-    if(!beschikbaar||verborgen||privacyOccluded){webLocatieVersie.current++;webLocatieBron.current=null;locatie.current=null;setGps(false);setWebLocatieFout(null);setWebLocatieMelding('');if(module.current&&viewer.current){cancelFlight();setLabel('Wereld');viewer.current.vlieg(module.current.kaartWereld(),0);}return;}
+    if(!beschikbaar||verborgen||privacyOccluded){webLocatieVersie.current++;webLocatieBron.current=null;locatie.current=null;setGps(false);setWebLocatieFout(null);setWebLocatieMelding('');if(module.current&&viewer.current){cancelFlight();setLabel('Wereld');viewer.current.vlieg(module.current.kaartWereld(),0,()=>geefRustVrij());}return;}
     void vraagWebLocatie();
     return()=>{webLocatieVersie.current++;};
   },[native,klaar,beschikbaar,verborgen,privacyOccluded,account]);
@@ -259,7 +275,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     const had=werkrouteInBeeld.current;werkrouteInBeeld.current=false;setWerkrouteVersie(null);
     const removed=viewer.current?.verwijderWerkroute();
     if(herstelCamera&&(had||removed)&&module.current&&viewer.current){
-      cancelFlight();const doel=locatieDoel();if(doel){setLabel(doel.label??'Kaart');viewer.current.vlieg(doel,0);}
+      cancelFlight();const doel=locatieDoel();if(doel){setLabel(doel.label??'Kaart');viewer.current.vlieg(doel,0,()=>geefRustVrij());}
     }
   };
   useEffect(()=>{if(privacyOccluded)wisWerkroute();},[privacyOccluded]);
@@ -304,7 +320,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   const open=()=>{if(!klaar)return;const doel=locatieDoel();if(doel&&locatie.current&&!reduced()&&live.length===0)viewer.current?.verzachtStraatOpenen(2.1);onActief(true);if(doel&&locatie.current)vlieg({...doel,hoogte:36000});};
   useEffect(()=>{viewer.current?.interactie(actief&&!verborgen&&!privacyOccluded);},[actief,verborgen,privacyOccluded,klaar]);
   useEffect(()=>{if(!klaar)return;viewer.current?.palet(leesKaartPalet(account));const wijzig=(e:Event)=>{const d=(e as CustomEvent<KaartPaletEvent>).detail;if(d?.account===account)viewer.current?.palet(d.id);};window.addEventListener(KAART_PALET_EVENT,wijzig);return()=>window.removeEventListener(KAART_PALET_EVENT,wijzig);},[klaar,account]);
-  useEffect(()=>{actiefRef.current=actief;if(actief)rustGpsWacht.current=false;else{setMenu(false);wisWerkroute(false);terug();}},[actief]);
+  useEffect(()=>{const wasActief=actiefRef.current;actiefRef.current=actief;if(actief){rustGpsWacht.current=false;rustVluchtWacht.current=false;wisRustProbe();}else{if(wasActief)rustVluchtWacht.current=true;setMenu(false);wisWerkroute(false);terug();}},[actief]);
   useEffect(()=>{werkRustGpsBij(false);},[klaar,beschikbaar,verborgen,privacyOccluded]);
   useEffect(()=>{zichtbaar.current=!verborgen;setBeschikbaar(!verborgen&&!vergrendeld.current&&document.visibilityState==='visible');if(verborgen){wisWerkroute();if(actiefRef.current)onActief(false);}viewer.current?.zicht(!verborgen&&!vergrendeld.current&&document.visibilityState==='visible');},[verborgen]);
   useEffect(()=>{
@@ -355,7 +371,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     }
     document.addEventListener('visibilitychange',visibility);
     const key=(e:KeyboardEvent)=>{if(e.key==='Escape'&&actiefRef.current){onActief(false);}};window.addEventListener('keydown',key);
-    return()=>{disposed=true;rendererGereed.current=false;rustGpsWacht.current=false;controller.abort();clearInterval(timer);clearTimeout(herhaal);cancelFlight();resize?.disconnect();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('gskin:screen-lock',lock);window.removeEventListener('keydown',key);viewer.current?.destroy();viewer.current=null;module.current=null;locatie.current=null;};
+    return()=>{disposed=true;rendererGereed.current=false;rustGpsWacht.current=false;rustVluchtWacht.current=false;controller.abort();clearInterval(timer);clearTimeout(herhaal);cancelFlight();resize?.disconnect();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('gskin:screen-lock',lock);window.removeEventListener('keydown',key);viewer.current?.destroy();viewer.current=null;module.current=null;locatie.current=null;};
   },[account,hostChecked,host,native,platform]);
   const kies=async(next:KaartLaag)=>{if(next===laag)return laag;if(!viewer.current||laagBezig)return null;setLaagBezig(true);try{const actual=await viewer.current.laag(next);if(actual){setLaag(actual);voorkeur.current={...voorkeur.current,basis:next};bewaarKaartVoorkeur(account,voorkeur.current);}return actual;}catch{return null;}finally{setLaagBezig(false);}};
   useEffect(()=>{

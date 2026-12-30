@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useTransform, type MotionStyle } from "framer-motion";
 import { GskinEmptyCanvas } from "./GskinEmptyCanvas";
 import { Archive, CircleAlert, Info, Euro, Pause, Play, Reply } from "lucide-react";
 import { leesSpreektekst, spreektekstInvoer } from "@/lib/agent/spreektekst";
@@ -49,6 +49,7 @@ import {
   type Aandachtspunt,
 } from "@/lib/agent/vooruitzicht";
 import { GskinFocusdashboard, type FocusActie } from "./GskinFocusdashboard";
+import {FocusNotitieDocument,noteActie,useFocusNotities,useFocusNotitieArchief} from "./FocusNotities";
 import { FocusKaart } from "@/components/FocusKaart";
 import {webKaartToegestaan} from "@/lib/gev/kaart-platform";
 import { modelInvoer, vraagLokaalMetStatus, engines, type Engine, type LokaalAntwoord } from "@/lib/agent/lokaal-vooruitzicht";
@@ -603,22 +604,45 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
 }) {
   const { account, settings, desktop } = useApp();
   const { ongelezenIds } = useInbox();
+  const notitieAccount=desktop?account?.email:undefined;
+  const notities=useFocusNotities(notitieAccount);
   const documentvel = useGskinDocumentvel();
   const [kaartBreed,zetKaartBreed]=useState(false);
-  useEffect(()=>{const media=window.matchMedia("(min-width:1024px)");const meet=()=>{const allowed=desktop?media.matches:webKaartToegestaan();zetKaartBreed(allowed);if(!allowed){zetKaartGereed(false);zetKaartActief(false);}};meet();media.addEventListener("change",meet);return()=>media.removeEventListener("change",meet);},[desktop]);
+  useEffect(()=>{const media=window.matchMedia("(min-width:1024px)");const meet=()=>{const allowed=desktop?media.matches:webKaartToegestaan();zetKaartBreed(allowed);if(!allowed){zetKaartGereed(false);kaartActiefRef.current=false;zetRustKaartVrij(true);zetKaartActief(false);}};meet();media.addEventListener("change",meet);return()=>media.removeEventListener("change",meet);},[desktop]);
   const [kaartActief, zetKaartActief] = useState(false);
+  const kaartActiefRef=useRef(false),[rustKaartVrij,zetRustKaartVrij]=useState(true);
+  const kaartActiefGecommit=useRef(false);
+  useLayoutEffect(()=>{kaartActiefGecommit.current=kaartActief;},[kaartActief]);
   const wijzigKaartActief = useCallback((actief: boolean) => {
     if (actief) onKaartOpen?.();
-    zetKaartActief(actief);
+    if(kaartActiefRef.current!==actief)zetRustKaartVrij(!actief&&!kaartActiefGecommit.current);
+    kaartActiefRef.current=actief;zetKaartActief(actief);
   }, [onKaartOpen]);
+  const rustKaartGereed=useCallback(()=>{if(!kaartActiefRef.current)zetRustKaartVrij(true);},[]);
   const [kaartGereed, zetKaartGereed] = useState(false);
+  const wijzigKaartGereed=useCallback((gereed:boolean)=>{zetKaartGereed(gereed);if(!gereed&&!kaartActiefRef.current)zetRustKaartVrij(true);},[]);
   const kaartFocus=kaartBreed && kaartGereed && kaartActief && !mailOpen;
-  const [kaartAfgedekt,zetKaartAfgedekt]=useState(false);
-  useEffect(()=>{
-    if(!kaartFocus){zetKaartAfgedekt(false);return;}
-    const timer=window.setTimeout(()=>zetKaartAfgedekt(true),window.matchMedia("(prefers-reduced-motion: reduce)").matches?0:450);
-    return()=>window.clearTimeout(timer);
-  },[kaartFocus]);
+  const wachtRust=kaartBreed&&kaartGereed&&!rustKaartVrij;
+  const bordDiep=kaartFocus||wachtRust;
+  // One reversible depth progress drives the retained paper wall. First the
+  // paper visibly sinks in perspective, then it dissolves. No CSS visibility
+  // timer or layout pruning can end the animation before Motion completes.
+  const bordDiepte=useMotionValue(0);
+  const bordDekking=useTransform(bordDiepte,[0,.2,1],[1,.98,0]);
+  const bordSchaal=useTransform(bordDiepte,[0,.2,1],[1,.92,.9]);
+  const bordVervaging=useTransform(bordDiepte,[0,.25,1],["0px","0px","1.8px"]);
+  const [bordHerstelt,zetBordHerstelt]=useState(false),[bordUit,zetBordUit]=useState(false);
+  useLayoutEffect(()=>{
+    let geannuleerd=false;const doel=bordDiep?1:0;const afstand=Math.abs(doel-bordDiepte.get());
+    const gereed=()=>{if(geannuleerd)return;zetBordUit(doel===1);zetBordHerstelt(doel===1);};
+    if(!bordDiep)zetBordUit(false);
+    if(!kaartGereed||afstand<.001||window.matchMedia("(prefers-reduced-motion: reduce)").matches){bordDiepte.set(doel);gereed();return;}
+    zetBordHerstelt(true);
+    const beweging=animate(bordDiepte,doel,{duration:Math.max(.15,1.3*afstand),ease:[.42,0,.58,1],onComplete:gereed});
+    return()=>{geannuleerd=true;beweging.stop();};
+  },[bordDiep,kaartGereed,bordDiepte]);
+  const bordGeblokkeerd=bordDiep||bordHerstelt;
+  const bordStijl={opacity:bordDekking,"--postit-diepte-schaal":bordSchaal,"--postit-diepte-blur":bordVervaging} as MotionStyle;
   const acties = useMemo(() => {
     const maakStap = (punt: Aandachtspunt, fase: "moet" | "mag"): FocusActie => {
       const item = punt.item;
@@ -690,6 +714,11 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
 
   function openWeekstroom(sleutel: string, event: React.MouseEvent<HTMLElement> | null) {
     if (!documentvel) return;
+    if (notitieAccount&&sleutel.startsWith("note:")) {
+      const note=notities.find(n=>n.id===sleutel.slice(5));
+      if(note&&event)documentvel.open(event,{sleutel,titel:note.title,inhoud:<FocusNotitieDocument account={notitieAccount} note={note}/>});
+      return;
+    }
     if (sleutel.startsWith("mail:")) {
       const id = sleutel.slice(5);
       const item = items.find(mail => mail.conversationId === id);
@@ -703,9 +732,12 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
   }
 
   const heeftActies = acties.length > 0;
+  const mailBordBeschikbaar=!(loading&&!plan)&&!error;
+  const bordActies=useMemo(()=>[...(mailBordBeschikbaar?acties:[]),...notities.map(noteActie)],[mailBordBeschikbaar,acties,notities]);
+  const heeftBordActies=heeftActies||notities.length>0;
   useEffect(() => {
-    onHeeftActies?.(heeftActies);
-  }, [heeftActies, onHeeftActies]);
+    onHeeftActies?.(heeftBordActies);
+  }, [heeftBordActies, onHeeftActies]);
   const reduced = useReducedMotion();
   const bevestigdLeeg = !heeftActies && !loading && !error && !verouderd;
   const [leegBekend, zetLeegBekend] = useState(false);
@@ -732,28 +764,28 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
     {/* The desktop header animation must remain mounted even if Supabase or
         inbox data is unavailable. The briefing still rejects unconfirmed data. */}
     {account?.email && (desktop || !(loading && !plan && !leegBekend) && !error) && <BriefBubble key={account.email} account={account.email} dashboard={dashboard} punten={punten} klok={klok} acties={acties} bevestigd={!loading && !error && !verouderd} />}
-    {kaartBreed && account?.email && <FocusKaart account={account.email} verborgen={false} privacyOccluded={mailOpen} actief={kaartActief} onActief={wijzigKaartActief} onGereed={zetKaartGereed} inboxStatus={kaartGereed?inboxStatus:undefined} />}
+    {kaartBreed && account?.email && <FocusKaart account={account.email} verborgen={false} privacyOccluded={mailOpen} actief={kaartActief} onActief={wijzigKaartActief} onGereed={wijzigKaartGereed} onRustGereed={rustKaartGereed} inboxStatus={kaartGereed?inboxStatus:undefined} />}
     {!kaartGereed && inboxStatus}
-    <div className="focus-kaart-bordlaag" data-kaart-gereed={kaartGereed} data-kaart-focus={kaartFocus} data-kaart-afgedekt={kaartFocus&&kaartAfgedekt} inert={kaartFocus} aria-hidden={kaartFocus || undefined}>
-    {loading && !plan && !leegBekend ? <p role="status">Vooruitblik laden…</p> : error ? (
+    <motion.div className="focus-kaart-bordlaag" data-kaart-gereed={kaartGereed} data-kaart-focus={kaartFocus} data-kaart-afgedekt={bordDiep&&bordUit} data-bord-diepte={bordGeblokkeerd} style={bordStijl} inert={bordGeblokkeerd} aria-hidden={kaartFocus || undefined}>
+    {notities.length===0&&loading && !plan && !leegBekend ? <p role="status">Vooruitblik laden…</p> : notities.length===0&&error ? (
       kaartBreed && (desktop||kaartGereed) ? null : <p role="status">De inbox is niet beschikbaar. Daardoor kan Gskin geen actuele vooruitblik tonen.</p>
     ) : <>
       {verouderd && <p role="status" className="gskin2-melding">De laatste mailgegevens zijn mogelijk verouderd.</p>}
       <AnimatePresence mode="wait">
-        {heeftActies ? <motion.div key="postits" initial={false} animate={{ opacity: 1 }}
+        {bordActies.length ? <motion.div key="postits" initial={false} animate={{ opacity: 1 }}
           exit={{ opacity: 0, transition: { duration: reduced ? 0 : .18 } }}>
-          <GskinFocusdashboard items={acties} onOpen={openWeekstroom}
+          <GskinFocusdashboard items={bordActies} onOpen={openWeekstroom} geblokkeerd={bordGeblokkeerd} portalStijl={bordStijl} afgedekt={bordDiep&&bordUit} privacyVerborgen={mailOpen}
             notitieFont={settings.notitieFont}
             notitieTekstgrootte={settings.notitieTekstgrootte}
             opslagSleutel={account?.email ? `gskin2-postit-plak:${account.email}` : "gskin2-postit-plak"} />
         </motion.div> : (bevestigdLeeg || leegBekend) && !kaartGereed ? <GskinEmptyCanvas key="helemaal-bij" /> : null}
       </AnimatePresence>
     </>}
-    </div>
+    </motion.div>
   </>;
 }
 
-const contextTabs = ["Thuis", "Backlog", "Media", "Nieuws"] as const;
+const contextTabs = ["Thuis", "Backlog", "Media", "Nieuws", "Notities"] as const;
 
 type BewaardMedia = { id: string; artikel: Artikel; savedAt: string };
 
@@ -763,24 +795,24 @@ function datumVan(d?:string) {
 }
 
 type Post = {tijd:number; id:string; inhoud:React.ReactNode; zoek?:string};
-function groepeer(posts:Post[],per:"jaar"|"dag"|"maand") {
+function groepeer(posts:Post[],per:"jaar"|"dag"|"maand",timeZone?:string) {
   const groepen = new Map<string,Post[]>();
   for (const p of [...posts].sort((a,b)=>(b.tijd||0)-(a.tijd||0))) {
     const d = new Date(p.tijd);
     const label = !Number.isFinite(p.tijd)?"Onbekend":d.toLocaleDateString("nl-NL",{
-      year:"numeric",month:per==="jaar"?undefined:"short",day:per==="dag"?"numeric":undefined});
+      year:"numeric",month:per==="jaar"?undefined:"short",day:per==="dag"?"numeric":undefined,timeZone});
     if (!groepen.has(label)) groepen.set(label,[]);
     groepen.get(label)!.push(p);
   }
   return [...groepen];
 }
 
-function PostGroepen({posts,dag=false}:{posts:Post[];dag?:boolean}) {
-  return groepeer(posts,dag?"dag":"maand").map(([label,groep])=>{
+function PostGroepen({posts,dag=false,timeZone}:{posts:Post[];dag?:boolean;timeZone?:string}) {
+  return groepeer(posts,dag?"dag":"maand",timeZone).map(([label,groep])=>{
     const d = new Date(groep[0].tijd);
     return <section className="post-groep" key={label} aria-label={label}>
       <h3 aria-label={label} className="post-marge">{label==="Onbekend"?"—":<>
-        {dag && <b>{d.getDate()}</b>}{d.toLocaleDateString("nl-NL",{month:"short"})}
+        {dag && <b>{d.getDate()}</b>}{d.toLocaleDateString("nl-NL",{month:"short",timeZone})}
       </>}</h3>
       <div>{dag && d.toDateString()===new Date().toDateString() && <h3>Vandaag</h3>}
         {groep.map(p=><div key={p.id}>{p.inhoud}</div>)}
@@ -838,6 +870,24 @@ function Bewaard({items}:{items:MailAssessment[]}) {
         {open && <PostGroepen posts={groep}/>}
       </section>;
     })}
+  </div>;
+}
+
+function NotitiesArchief({account,zichtbaar,native}:{account:string;zichtbaar:boolean;native:boolean}){
+  const [zoek,zetZoek]=useState("");const [stand,zetStand]=useState<Record<string,boolean>>({});
+  const vel=useGskinDocumentvel();const {pagina,bezig,fout,vernieuw,meer}=useFocusNotitieArchief(account,zichtbaar,native);
+  const term=zoek.trim().toLowerCase(),timeZone="Europe/Amsterdam";
+  const dagOpmaak=new Intl.DateTimeFormat("nl-NL",{day:"numeric",timeZone});
+  const maandOpmaak=new Intl.DateTimeFormat("nl-NL",{month:"long",timeZone});
+  const posts:Post[]=pagina.notes.map(note=>({id:note.id,tijd:datumVan(note.createdAt),zoek:note.title,
+    inhoud:<button type="button" className="post-rij" aria-haspopup="dialog" aria-expanded={vel?.sleutel===`note:${note.id}`} data-gskin-document-bron="" onClick={e=>vel?.open(e,{sleutel:`note:${note.id}`,titel:note.title,inhoud:<FocusNotitieDocument account={account} note={note} native={native}/>})}><span className="post-tekst focus-memo-rij"><small><time dateTime={note.createdAt} aria-label={`${dagOpmaak.format(new Date(note.createdAt))} ${maandOpmaak.format(new Date(note.createdAt))}`}><b>{dagOpmaak.format(new Date(note.createdAt))}</b><span>{maandOpmaak.format(new Date(note.createdAt))}</span></time></small><span>{note.title}</span></span></button>}));
+  const jaren=groepeer(posts.filter(p=>p.zoek?.toLowerCase().includes(term)),"jaar",timeZone);
+  return <div className="postvak"><div className="flex items-center gap-2"><input type="search" className="post-zoek" aria-label="Zoeken in Memo’s" placeholder="Zoeken" value={zoek} onChange={e=>zetZoek(e.target.value)}/><button type="button" className="glass-chip focus-ring rounded-full px-3 py-2 text-[12px]" disabled={bezig} onClick={vernieuw}>Vernieuwen</button></div>
+    {fout&&<p role="alert" className="mt-3 text-[13px]">{fout}</p>}
+    {bezig&&!pagina.notes.length&&<p role="status" className="mt-3">Memo’s ophalen…</p>}
+    {!jaren.length&&!bezig&&!fout&&<p className="mt-3">{term?pagina.nextPageToken?"Geen zoekresultaten in geladen memo’s. Laad meer om verder te zoeken.":"Geen zoekresultaten.":"Nog geen memo’s in de gekozen Google Drive-map."}</p>}
+    {jaren.map(([jaar,groep],index)=>{const open=!!term||(stand[jaar]??index===0);return <section className="post-jaar" key={jaar} aria-label={jaar}><h2><button type="button" aria-expanded={open} disabled={!!term} onClick={()=>zetStand({...stand,[jaar]:!open})}>{jaar}<small>{groep.length} {groep.length===1?"memo":"memo’s"}</small>{!term&&<span aria-hidden>{open?"−":"+"}</span>}</button></h2>{open&&<PostGroepen posts={groep} timeZone={timeZone}/>}</section>;})}
+    {pagina.nextPageToken&&<button type="button" className="glass-chip focus-ring rounded-full px-4 py-2 text-[13px] mt-3" disabled={bezig} onClick={meer}>{bezig?"Ophalen…":"Meer memo’s"}</button>}
   </div>;
 }
 
@@ -913,7 +963,7 @@ function Overig({ items, elders, klok }: {items:MailAssessment[]; elders:MailAss
 }
 
 type GskinContextProps = {
-  gedimd: boolean; items: MailAssessment[]; elders: MailAssessment[]; declareItems: MailAssessment[]; klok: number;
+  gedimd: boolean; zichtbaar?:boolean; memosBeschikbaar?:boolean; items: MailAssessment[]; elders: MailAssessment[]; declareItems: MailAssessment[]; klok: number;
 };
 
 export function GskinContext(props: GskinContextProps) {
@@ -922,7 +972,7 @@ export function GskinContext(props: GskinContextProps) {
 
 let onthoudenContextTab = "Backlog";
 
-function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: GskinContextProps) {
+function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, items, elders, declareItems, klok }: GskinContextProps) {
   const { gesprekken: dmGesprekken, fetchedAt: dmFetchedAt, laad: laadDm } = useXDM();
   const { account, settings, desktop, settingsReady } = useApp();
   const [xGekoppeld, zetXGekoppeld] = useState(false);
@@ -940,7 +990,8 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
   }, []);
   // Onthoud de gekozen kolom over paginawissels heen (bijv. terug van een
   // andere pagina), zodat een lopende video in Media blijft staan.
-  const [tab, zetTab] = useState<string>(() => onthoudenContextTab);
+  const [tab, zetTab] = useState<string>(() => !memosBeschikbaar&&onthoudenContextTab==="Notities"?"Backlog":onthoudenContextTab);
+  useEffect(()=>{if(!memosBeschikbaar&&tab==="Notities"){onthoudenContextTab="Backlog";zetTab("Backlog");}},[memosBeschikbaar,tab]);
   const thuis = useThuisVerbinding(desktop,settingsReady && !!account,settings.hueBrug,settings.hueSleutel,settings.hueLampIds, tab === "Thuis", account?.email ?? "");
   const hueDebug = useHueDebugAan();
   const thuisBeschikbaar = !!(thuis?.hue || thuis?.sonos) || hueDebug;
@@ -1227,7 +1278,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
     knoppen.forEach(knop => observer.observe(knop));
     window.addEventListener("resize", teken);
     return () => { observer.disconnect(); window.removeEventListener("resize", teken); };
-  }, [tab, thuisBeschikbaar, declaratieTotaal, videoStatus.id, xVideoStatus.id]);
+  }, [tab, thuisBeschikbaar, declaratieTotaal, videoStatus.id, xVideoStatus.id,memosBeschikbaar]);
   const scrollSleutel = () => tab === "Media" ? `Media:${modus}` : tab === "Nieuws" ? `Nieuws:${actieveNieuwsModus}` : tab === "Declareren" ? `Declareren:${declarerenModus}` : tab;
   function bewaarScroll() {
     const el = inhoudRef.current;
@@ -1274,7 +1325,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
     return () => { observer.disconnect(); window.removeEventListener("resize", pasAan); };
   }, [tab, declaratieTotaal, thuisBeschikbaar]);
   return (
-    <section className="gskin2-context" aria-label="Thuis, Backlog, Media, Nieuws, Bewaard en Declareren">
+    <section className="gskin2-context" aria-label={`Thuis, Backlog, Media, Nieuws${memosBeschikbaar?", Memo’s":""}, Bewaard en Declareren`}>
       <nav ref={navRef} className="atelier-tabs gskin2-context-tabs" aria-label="Context">
         <AnimatePresence initial={false}>
           {thuisBeschikbaar && (
@@ -1284,11 +1335,11 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
               onClick={() => kiesTab("Thuis")}>Thuis</motion.button>
           )}
         </AnimatePresence>
-        {contextTabs.filter(naam => naam !== "Thuis").map(naam => (
+        {contextTabs.filter(naam => naam !== "Thuis"&&(memosBeschikbaar||naam!=="Notities")).map(naam => (
           <motion.button key={naam} layout="position" type="button" aria-pressed={tab === naam}
             transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
             onClick={() => kiesTab(naam)}>
-          {naam}
+          {naam==="Notities"?"Memo’s":naam}
           {naam === "Nieuws" && xVideoStatus.id && (
             <span className="gskin2-media-toggle focus-ring" role="button" tabIndex={0}
               aria-label={xVideoStatus.speelt ? "Video pauzeren" : "Video afspelen"}
@@ -1384,6 +1435,7 @@ function GskinContextInhoud({ gedimd, items, elders, declareItems, klok }: Gskin
             <XDM key={`x-dm:${account?.email ?? ""}`} />
           </div>}
         </div>}
+        {memosBeschikbaar&&tab === "Notities"&&account?.email&&<NotitiesArchief key={account.email} account={account.email} zichtbaar={zichtbaar&&!gedimd} native={desktop}/>}
         {tab === "Backlog" && <Overig items={items} elders={elders} klok={klok} />}
         {(tab === "Bewaard" || bewaardBezocht) && <div hidden={tab !== "Bewaard"}>
           <Bewaard items={items} />

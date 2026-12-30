@@ -66,3 +66,28 @@ export async function handleWorkBridge(request:Request,config:BridgeConfig|null,
   const safe=validatedResult(op,clear.resultaat);return safe?reply({resultaat:safe}):reply({error:'Ongeldig Mac-antwoord.'},502);
  }catch{return offline();}
 }
+
+// Private backend-to-Mac capability. Intentionally NOT in readWorkBridgeOp or
+// validatedResult: the general browser-facing bridge can never request it.
+export type MemoGrantResult={ok:true;grant:string}|{ok:false;code:'mac-offline'|'not-connected'|'forbidden'};
+export function memoBrowserOrigin(request:Request,config:BridgeConfig|null,owner:string):boolean{
+ if(!config||owner!==config.owner||new URL(request.url).origin!==config.origin||!['GET','PATCH'].includes(request.method))return false;
+ const origin=request.headers.get('origin'),site=request.headers.get('sec-fetch-site');
+ if(site&&site!=='same-origin')return false;
+ return origin?origin===config.origin:request.method==='GET'&&site==='same-origin';
+}
+export async function serverMemoGrant(request:Request,config:BridgeConfig|null,owner:string,send:typeof fetch=fetch):Promise<MemoGrantResult>{
+ if(!config)return {ok:false,code:'mac-offline'};
+ if(!memoBrowserOrigin(request,config,owner))return {ok:false,code:'forbidden'};
+ const id=randomBytes(16).toString('hex'),body=sealWorkBridge(config.secret,'request',{id,ts:Date.now(),owner,op:{capability:'memo-grant'}});
+ try{
+  const r=await send(config.url,{method:'POST',redirect:'error',cache:'no-store',headers:{'Content-Type':'application/json','Authorization':'Bearer '+config.token,'User-Agent':'Focus-WorkBridge/1.0'},body:JSON.stringify(body),signal:AbortSignal.any([request.signal,AbortSignal.timeout(12000)])});
+  if(!r.ok||r.headers.get('X-Work-Bridge-Relay')==='offline'||r.headers.get('X-Work-Bridge-Relay')==='timeout')return {ok:false,code:'mac-offline'};
+  const v=openWorkBridge(config.secret,'response',await boundedJson(r.body,60000));
+  if(!bridgeExact(v,['id','resultaat'])||v.id!==id)return {ok:false,code:'mac-offline'};
+  const res=v.resultaat;
+  if(bridgeExact(res,['connected'])&&res.connected===false)return {ok:false,code:'not-connected'};
+  if(bridgeExact(res,['connected','grant'])&&res.connected===true&&typeof res.grant==='string'&&res.grant.length<=30000&&/^v1\.[A-Za-z0-9_-]{16}\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]+$/.test(res.grant))return {ok:true,grant:res.grant};
+  return {ok:false,code:'mac-offline'};
+ }catch{return {ok:false,code:'mac-offline'};}
+}

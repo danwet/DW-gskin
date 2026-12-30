@@ -1,6 +1,8 @@
 "use client";
 
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, type CSSProperties, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import {createPortal} from "react-dom";
+import {motion,type MotionStyle} from "framer-motion";
 import { action, createLibrary, defineAction, defineComponent, Renderer, useTriggerAction, type ActionPlan } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { DEFAULT_NOTITIE_FONT, notitieFontFamilie, type NotitieFont } from "@/lib/notitie-fonts";
@@ -9,7 +11,7 @@ export type FocusActie = {
   sleutel: string;
   fase: "moet" | "mag" | "week";
   soort: string;
-  icoon: "factuur" | "mail" | "agenda" | "taak";
+  icoon: "factuur" | "mail" | "agenda" | "taak" | "notitie";
   titel: string;
   detail: string;
   bedrag: string;
@@ -163,7 +165,7 @@ const Postit = defineComponent({
     const actieKanteling = actieKantel(props.sleutel, props.nummer);
     const marge = actieMarge(props.sleutel, props.nummer);
     const regel2 = regel2Start(props.sleutel, props.nummer);
-    return <div className={`gskin2-sticky-plek ${stijl.tint}${eerste ? " is-eerst" : ""}`}
+    return <div className={`gskin2-sticky-plek ${stijl.tint}${props.icoon === "notitie" ? " gskin2-sticky-notitie" : ""}${eerste ? " is-eerst" : ""}`}
       data-sleutel={props.sleutel} data-nummer={props.nummer} data-z={stijl.zIndex}
       style={{ transform: stijl.transform, zIndex: stijl.zIndex }}>
       <button type="button" className={`gskin2-sticky-noot${props.dringend ? " is-dringend" : ""}`} style={{ "--tekst-kantel": kantel, "--actie-kantel": actieKanteling, "--actie-marge": marge, "--regel2-start": regel2 } as CSSProperties} onClick={klik} onPointerDown={sleepStart}>
@@ -396,9 +398,13 @@ function plaatsActieSwashes(houder: HTMLElement) {
   }
 }
 
-export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-postit-plak", notitieFont = DEFAULT_NOTITIE_FONT, notitieTekstgrootte = 100 }: {
+export function GskinFocusdashboard({ items, onOpen, geblokkeerd = false, portalStijl, afgedekt=false, privacyVerborgen=false, opslagSleutel = "gskin2-postit-plak", notitieFont = DEFAULT_NOTITIE_FONT, notitieTekstgrootte = 100 }: {
   items: FocusActie[];
   onOpen: (sleutel: string, event: MouseEvent<HTMLElement> | null) => void;
+  geblokkeerd?: boolean;
+  portalStijl?:MotionStyle;
+  afgedekt?:boolean;
+  privacyVerborgen?:boolean;
   opslagSleutel?: string;
   notitieFont?: NotitieFont;
   notitieTekstgrootte?: number;
@@ -406,8 +412,23 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
   const response = useMemo(() => focusProgramma(items), [items]);
   const bron = useRef<MouseEvent<HTMLElement> | null>(null);
   const houderRef = useRef<HTMLDivElement | null>(null);
+  const ankerRef=useRef<HTMLDivElement|null>(null),portalRef=useRef<HTMLDivElement|null>(null);
+  const [portalHost,zetPortalHost]=useState<HTMLElement|null>(null),[portalGecontroleerd,zetPortalGecontroleerd]=useState(false);
+  useLayoutEffect(()=>{zetPortalHost(ankerRef.current?.closest<HTMLElement>("#app-inhoud.gskin2-dashboard")??null);zetPortalGecontroleerd(true);},[]);
+  // Retain a layout-only anchor in the old board. The actual, unique paper
+  // DOM lives in a dashboard-level fixed layer, including its original zoom.
+  useLayoutEffect(()=>{
+    const anker=ankerRef.current,portal=portalRef.current;if(!anker||!portal||!portalHost)return;
+    const kader=anker.closest<HTMLElement>(".gskin2-daginhoud");let frame=0;
+    const plaats=()=>{frame=0;const r=anker.getBoundingClientRect(),breedte=anker.clientWidth;const schaal=breedte?r.width/breedte:0;if(!breedte||!Number.isFinite(schaal)||schaal<=0)return;
+      Object.assign(portal.style,{left:`${r.left}px`,top:`${r.top}px`,width:`${breedte}px`});portal.style.setProperty("--postit-portal-zoom",String(schaal));portal.dataset.geplaatst="true";};
+    const plan=()=>{if(!frame)frame=requestAnimationFrame(plaats);};const ro=new ResizeObserver(plan);ro.observe(anker);if(kader)ro.observe(kader);
+    const mo=new MutationObserver(plan);mo.observe(document.documentElement,{attributes:true,attributeFilter:["style","class"]});
+    window.addEventListener("resize",plan);window.addEventListener("scroll",plan,{capture:true,passive:true});plaats();
+    return()=>{if(frame)cancelAnimationFrame(frame);ro.disconnect();mo.disconnect();window.removeEventListener("resize",plan);window.removeEventListener("scroll",plan,true);};
+  },[portalHost]);
   const autoPlekkenRef = useRef<{ sleutel: string; plekken: Record<string, PostitPositie> }>({ sleutel: "", plekken: {} });
-  const maatRef = useRef({ breedte: 0, hoogte: 0, nootBreedte: 0, nootHoogte: 0, linksOpen: true });
+  const maatRef = useRef({ breedte: 0, hoogte: 0, nootBreedte: 0, nootHoogte: 0, linksOpen: true, zoom:1,minY:0,maxY:0 });
   const handmatigRef = useRef<Record<string, PostitPositie>>({});
   const opslagSleutelRef = useRef<string | null>(null);
   if (opslagSleutelRef.current !== opslagSleutel) {
@@ -418,12 +439,14 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
   const sleepRef = useRef<{ sleutel: string; plek: HTMLElement; stop: () => void } | null>(null);
   const stopSleepRef = useRef<(() => void) | null>(null);
   const netGedraagd = useRef(false);
-  const magOpenen = () => !netGedraagd.current;
+  const geblokkeerdRef=useRef(geblokkeerd||privacyVerborgen);geblokkeerdRef.current=geblokkeerd||privacyVerborgen;
+  useLayoutEffect(()=>{if(geblokkeerd||privacyVerborgen)stopSleepRef.current?.();},[geblokkeerd,privacyVerborgen]);
+  const magOpenen = () => !geblokkeerdRef.current&&!netGedraagd.current;
   const sleepStart = (event: ReactPointerEvent<HTMLElement>) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0||geblokkeerdRef.current) return;
     const noot = event.currentTarget;
     const plek = noot.closest<HTMLElement>(".gskin2-sticky-plek");
-    const { breedte, hoogte, nootBreedte, nootHoogte, linksOpen } = maatRef.current;
+    const { breedte, hoogte, nootBreedte, linksOpen, zoom, minY, maxY } = maatRef.current;
     if (!plek || !breedte || !hoogte) return;
     stopSleepRef.current?.();
     netGedraagd.current = false;
@@ -441,13 +464,15 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
       stopSleepRef.current = null;
       if (sleepRef.current?.plek === plek) sleepRef.current = null;
       plek.classList.remove("is-slepend");
+      if(gesleept){plek.style.left=`${startLinks}px`;plek.style.top=`${startBoven}px`;}
       plek.style.zIndex = basisZ;
       try { document.body.style.userSelect = ""; } catch {}
     };
     const beweeg = (e: PointerEvent) => {
-      const dx = e.clientX - startX;
-      const dy = e.clientY - startY;
-      if (!gesleept && Math.hypot(dx, dy) < 4) return;
+      if(geblokkeerdRef.current){stop();return;}
+      const dx = (e.clientX - startX)/zoom;
+      const dy = (e.clientY - startY)/zoom;
+      if (!gesleept && Math.hypot(dx, dy)*zoom < 4) return;
       if (!gesleept) {
         gesleept = true;
         netGedraagd.current = true;
@@ -458,9 +483,8 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
       }
       e.preventDefault();
       const minX = -nootBreedte * (linksOpen ? 1.35 : 0.65);
-      const minY = -nootHoogte * 0.65;
       const x = Math.min(Math.max(startLinks + dx, minX), Math.max(minX, breedte + nootBreedte * 0.35));
-      const y = Math.min(Math.max(startBoven + dy, minY), Math.max(minY, hoogte - nootHoogte * 0.35));
+      const y = Math.min(Math.max(startBoven + dy, minY), maxY);
       plek.style.left = `${Math.round(x * 10) / 10}px`;
       plek.style.top = `${Math.round(y * 10) / 10}px`;
     };
@@ -491,7 +515,7 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
     open: sleutel => {
       const event = bron.current;
       bron.current = null;
-      onOpen(sleutel, event);
+      if(!geblokkeerdRef.current)onOpen(sleutel, event);
     },
     sleepStart,
     magOpenen,
@@ -502,7 +526,7 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
     if (!houder) return;
     let actief = true;
     let wand: HTMLElement | null = null;
-    const kader = houder.closest<HTMLElement>(".gskin2-daginhoud");
+    const kader = ankerRef.current?.closest<HTMLElement>(".gskin2-daginhoud")??houder.closest<HTMLElement>(".gskin2-daginhoud");
     const handmatig = handmatigRef.current;
     const autoSleutel = items.map(item => item.sleutel).join("|");
     let laatsteMaat = "";
@@ -537,14 +561,19 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
       plaatsActieSwashes(houder);
 
       let beschikbaar = 480;
+      const anker=ankerRef.current;const wandRect=wand.getBoundingClientRect();
+      const zoom=anker?.clientWidth?(anker.getBoundingClientRect().width/anker.clientWidth||1):(wandRect.width/nieuweBreedte||1);
       if (kader) {
         const kaderRect = kader.getBoundingClientRect();
-        const wandRect = wand.getBoundingClientRect();
-        const bovenInKader = wandRect.top - kaderRect.top + kader.scrollTop;
+        const bovenInKader = (wandRect.top - kaderRect.top)/zoom + kader.scrollTop;
         beschikbaar = Math.max(220, kader.clientHeight - bovenInKader - 12);
       }
       hoogte = Math.max(nootHoogte + 2 * rand, beschikbaar);
       wand.style.height = `${hoogte}px`;
+      if(portalHost&&anker&&anker.style.height!==`${hoogte}px`)anker.style.height=`${hoogte}px`;
+      const heroOnder=portalHost?.querySelector(".atelier-hero")?.getBoundingClientRect().bottom??0;
+      const minY=portalHost?Math.max(-nootHoogte*.65,(heroOnder-wandRect.top)/zoom):-nootHoogte*.65;
+      const maxY=Math.max(minY,portalHost?Math.min(hoogte-nootHoogte*.35,(innerHeight-wandRect.top)/zoom-nootHoogte):hoogte-nootHoogte*.35);
 
       if (autoPlekkenRef.current.sleutel !== autoSleutel) {
         const vorige = autoPlekkenRef.current.plekken;
@@ -575,7 +604,7 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
       // Prioriteit bepaalt altijd de stapelvolgorde: een nieuwe, belangrijkere
       // kaart mag ook bovenop een handmatig versleepte kaart liggen.
       const stapel = new Map(items.map((item, index) => [item.sleutel, Math.max(1, 50 - index)]));
-      maatRef.current = { breedte, hoogte, nootBreedte, nootHoogte, linksOpen };
+      maatRef.current = { breedte, hoogte, nootBreedte, nootHoogte, linksOpen, zoom,minY,maxY };
       const sleep = sleepRef.current;
       plekken.forEach((plek, index) => {
         if (sleep?.plek === plek) return;
@@ -590,9 +619,8 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
           // Met de linkerkolom open (gepind) mag een notitie verder naar links
           // over die kolom liggen.
           const minX = -nootBreedte * (linksOpen ? 1.35 : 0.65);
-          const minY = -nootHoogte * 0.65;
           x = Math.min(Math.max(x, minX), Math.max(minX, breedte + nootBreedte * 0.35));
-          y = Math.min(Math.max(y, minY), Math.max(minY, hoogte - nootHoogte * 0.35));
+          y = Math.min(Math.max(y, minY), maxY);
         } else {
           x = Math.min(Math.max(x, rand), Math.max(rand, breedte - nootBreedte - rand));
           y = Math.min(Math.max(y, rand), Math.max(rand, hoogte - nootHoogte - rand));
@@ -625,7 +653,7 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
       ro.disconnect();
       window.removeEventListener("resize", bijResize);
     };
-  }, [response, opslagSleutel, items, notitieFont, notitieTekstgrootte]);
+  }, [response, opslagSleutel, items, notitieFont, notitieTekstgrootte,portalHost,portalGecontroleerd]);
 
   useEffect(() => () => {
     stopSleepRef.current?.();
@@ -633,7 +661,7 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
   }, []);
 
   if (!items.length) return null;
-  return <ActieContext.Provider value={context}>
+  const wand=<ActieContext.Provider value={context}>
     <div ref={houderRef} className="gskin2-sticky-houder"
       style={{
         "--notitie-font": notitieFontFamilie(notitieFont),
@@ -652,4 +680,5 @@ export function GskinFocusdashboard({ items, onOpen, opslagSleutel = "gskin2-pos
       />
     </div>
   </ActieContext.Provider>;
+  return <><div ref={ankerRef} className="focus-postit-anker">{portalGecontroleerd&&!portalHost?wand:null}</div>{portalHost&&createPortal(<motion.div ref={portalRef} className="focus-postit-portal" data-bord-diepte={geblokkeerd} data-kaart-afgedekt={afgedekt} data-postit-privacy={privacyVerborgen} style={portalStijl} inert={geblokkeerd||privacyVerborgen} aria-hidden={geblokkeerd||privacyVerborgen||undefined}>{wand}</motion.div>,portalHost)}</>;
 }

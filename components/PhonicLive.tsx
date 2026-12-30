@@ -112,9 +112,15 @@ export function usePhonicLive(){
         }:undefined;
         const moment=e.kaart?.moment;
         if(["nieuws","verkeer"].includes(e.modus)&&!voer)void kaartUitkomst("geen");
-        speelSamOnderzoeksresultaat(eigenaar,{id:e.id,bron:e.modus,tekst:e.antwoord.slice(0,1200),
+        const meld=(tekst:string)=>speelSamOnderzoeksresultaat(eigenaar,{id:e.id,bron:e.modus,tekst:tekst.slice(0,1200),
           voorbereid:moment==="voor"&&voer?async signal=>{const getoond=await voer(signal);if(!getoond&&!signal.aborted)return ("Ik kon de locatie niet op de kaart tonen. "+e.antwoord).slice(0,1200);}:undefined,
           na:moment==="na"&&voer?async signal=>{await voer(signal);}:undefined});
+        if(e.noteRequested===true){
+          if(typeof e.noteToken!=="string"){meld("Ik kon de bedoelde notitie niet veilig bevestigen; er is niets opgeslagen."+(e.antwoord.length<=200?" "+e.antwoord:""));return;}
+          void (async()=>{let out:any;try{out=await phonicPost("notes",{account:eigenaar,id:e.noteToken},AbortSignal.any([hueLifecycle.signal,AbortSignal.timeout(75000)]));}catch{}
+            if(!hueLifecycle.signal.aborted&&actueel.current.eigenaar===eigenaar)meld(out?.status==="opgeslagen"?"Ik heb de notitie "+out.titel+(out.replaced===true?" bijgewerkt":" opgeslagen")+(out.reminderDispatched===true?" en het briefje klaargezet.":". Het briefje kon ik niet bevestigen."):"Ik kon de Google-notitie niet bevestigen. Controleer de map voordat je het opnieuw probeert.");
+          })();
+        }else meld(e.antwoord);
       }
       else if(e.type==="research_screen_forget"){if(e.account===eigenaar){vergetenSchermId=Math.max(vergetenSchermId,Number(e.max_id)||0);annuleerSamSchermresultaten(eigenaar);}}
       else if(e.type==="kaart_bron"){if(leesPhonicState().active&&["nieuws","verkeer"].includes(e.modus)&&typeof e.antwoord==="string"&&Array.isArray(e.items))kaartBron={modus:e.modus,antwoord:e.antwoord,items:e.items.slice(0,8)};}
@@ -136,6 +142,10 @@ export function usePhonicLive(){
           const getoond=await toonLokaleWerkroute(eigenaar,lijn,AbortSignal.any([signal,AbortSignal.timeout(12000)]));
           return werkrouteMeldtekst(getoond,minuten);
         }});
+      }
+      else if(e.type==="notes_voice"){
+        const cfg=leesPhonicConfig(eigenaar);if(!cfg.enabled||!cfg.delen||!leesPhonicState().active||leesPhonicState().remote||actueel.current.eigenaar!==eigenaar||e.account!==eigenaar||typeof e.id!=="string"||typeof e.token!=="string")return;
+        void (async()=>{let output:unknown;try{output=await phonicPost("notes",{account:eigenaar,id:e.token},AbortSignal.any([hueLifecycle.signal,AbortSignal.timeout(49000)]));}catch{output={beschikbaar:false,reden:"Google Docs kon de bewerking niet bevestigen. Controleer de map voordat je opnieuw probeert."};}if(!hueLifecycle.signal.aborted&&leesPhonicState().active&&!leesPhonicState().remote&&actueel.current.eigenaar===eigenaar)void phonicPost("tool",{account:eigenaar,id:e.id,output}).catch(()=>{});})();
       }
       else if(e.type==="agenda_voice"){
         const cfg=leesPhonicConfig(eigenaar);

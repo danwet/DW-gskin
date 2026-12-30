@@ -35,6 +35,7 @@ import { usePhonicBillingBewaking } from "./PhonicBillingBewaking";
 import { useHermesBewaking } from "./HermesBewaking";
 import { useReisBewaking } from "./ReisBewaking";
 import { VerifiedBadge } from "./VerifiedBadge";
+import {useFocusNotitieWachter} from "./FocusNotities";
 
 // De agent heeft een eigen scherm en staat in het instellingenmenu, niet meer
 // in de navigatie zelf.
@@ -61,6 +62,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
   const pathname = usePathname();
   const { account, settings, updateSettings, syncProgress, settingsReady, desktop } = useApp();
+  useFocusNotitieWachter(account?.email,desktop);
   const bredeInstellingen = useBredeInstellingen(desktop);
   const documentNaastWeer = isGskin2(settings.skin);
   const [briefingPlek, zetBriefingPlek] = useState<HTMLDivElement | null>(null);

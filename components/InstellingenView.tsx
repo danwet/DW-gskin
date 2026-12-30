@@ -21,6 +21,7 @@ import { Modal } from "@/components/kit/modal";
 import { NavIcon, type NavIconNaam } from "@/components/nav-iconen";
 import { PAGINA_VAK } from "@/lib/page-layout";
 import { useApp } from "./AppProvider";
+import {FocusNotitiesKoppeling} from "./FocusNotities";
 import { engines, type Engine } from "@/lib/agent/lokaal-vooruitzicht";
 import { YouTubeAccount } from "./YouTube";
 import { SonosInstellingen } from "./Sonos";
@@ -97,6 +98,7 @@ type Pagina =
   | { id: "gmail-koppeling" }
   | { id: "youtube" }
   | { id: "taken" }
+  | { id: "focus-notities" }
   | { id: "handtekening" }
   | { id: "weergave" }
   | { id: "weergave-keuze" }
@@ -576,6 +578,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
     "gmail-koppeling": "Gmail",
     youtube: "YouTube",
     taken: "Google Tasks",
+    "focus-notities":"Google Docs",
     handtekening: "Handtekening",
     hue: "Hue",
     sonos: "Sonos",
@@ -656,9 +659,11 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
         );
       case "koppelingen":
         return <div className="focus-settings-tilegrid">
-          <DesktopGroep titel="Google"><DesktopRij icon="mail" label="Gmail" sub="Mail ophalen en afhandelen" value={verbinding?verbinding.status==="connected"?"Gekoppeld":"Opnieuw koppelen":server?"Niet gekoppeld":"Niet bevestigd"} onClick={()=>duw({id:"gmail-koppeling"})}/><DesktopRij icon="calendar" label="Agenda" sub="Afspraken via je Google-account" value={account?.name??"Niet bevestigd"}/><DesktopRij icon="calendar" label="Google Tasks" sub="Taken synchroniseren" value={taakStatus.status==="connected"?"Gekoppeld":"Beheren"} onClick={()=>duw({id:"taken"})}/></DesktopGroep>
+          <DesktopGroep titel="Google"><DesktopRij icon="mail" label="Gmail" sub="Mail ophalen en afhandelen" value={verbinding?verbinding.status==="connected"?"Gekoppeld":"Opnieuw koppelen":server?"Niet gekoppeld":"Niet bevestigd"} onClick={()=>duw({id:"gmail-koppeling"})}/><DesktopRij icon="calendar" label="Agenda" sub="Afspraken via je Google-account" value={account?.name??"Niet bevestigd"}/><DesktopRij icon="calendar" label="Google Tasks" sub="Taken synchroniseren" value={taakStatus.status==="connected"?"Gekoppeld":"Beheren"} onClick={()=>duw({id:"taken"})}/>{desktop&&<DesktopRij icon="link" label="Google Docs" sub="Memo’s en opslagmap" value="Beheren" onClick={()=>duw({id:"focus-notities"})}/>}</DesktopGroep>
           <DesktopGroep titel="Media en thuis"><DesktopRij icon="display" label="YouTube" sub="Abonnementen" onClick={()=>duw({id:"youtube"})}/><DesktopRij icon="link" label="Socialit / X" sub="Sociale accounts" onClick={()=>duw({id:"socialit"})}/><DesktopRij icon="home" label="Hue en Sonos" sub="Apparaten verbinden via Thuis" onClick={()=>duw({id:"thuis"})}/></DesktopGroep>
         </div>;
+      case "focus-notities":
+        return desktop?<Scherm titel="Google Docs" onTerug={terug}><FocusNotitiesKoppeling/></Scherm>:null;
       case "ai-accounts":
         return <div className="focus-settings-stack">
           <div className="focus-settings-tilegrid">

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 const out=await build({entryPoints:['lib/work-web-bridge-server.ts'],bundle:true,format:'esm',platform:'node',write:false,logLevel:'silent',plugins:[{name:'server-only-fixture',setup(b){b.onResolve({filter:/^server-only$/},()=>({path:'test',namespace:'empty'}));b.onLoad({filter:/.*/,namespace:'empty'},()=>({contents:'export {}',loader:'js'}));}}]});
-const {handleWorkBridge,workBridgeConfig,sealWorkBridge,openWorkBridge}=await import('data:text/javascript;base64,'+Buffer.from(out.outputFiles[0].text).toString('base64'));
+const {handleWorkBridge,workBridgeConfig,sealWorkBridge,openWorkBridge,serverMemoGrant,memoBrowserOrigin}=await import('data:text/javascript;base64,'+Buffer.from(out.outputFiles[0].text).toString('base64'));
 const env={WORK_BRIDGE_ENABLED:'1',WORK_BRIDGE_ORIGIN:'https://focus.example.test',WORK_BRIDGE_OWNER:'fixture@example.test',WORK_BRIDGE_URL:'https://focus-relay.fixture.workers.dev/work-bridge/v1',WORK_BRIDGE_RELAY_TOKEN:'a'.repeat(43),WORK_BRIDGE_SECRET:'ab'.repeat(32)};
 const config=workBridgeConfig(env);assert(config);assert.equal(workBridgeConfig({...env,WORK_BRIDGE_ENABLED:'0'}),null);assert.equal(workBridgeConfig({...env,WORK_BRIDGE_URL:'https://evil.example.test/work-bridge/v1'}),null);
 let calls=0; const auth=async()=>({email:env.WORK_BRIDGE_OWNER,id:'fixture-id'});
@@ -65,3 +65,18 @@ const voice={capability:'hermes-audio',audio:{mime:'audio/wav',base64:synthWav.t
 const e2e=await handleWorkBridge(request(voice),config,auth,(url,opt)=>relay.fetch(new Request(url,opt)));
 assert.equal(e2e.status,200);const result=(await e2e.json()).resultaat;assert.equal(result.vraag,'Fictieve gesproken test');assert.deepEqual(result.audio,wavResult);assert.deepEqual(result.kaart,{laag:'verkeer'});assert.equal(received,1);
 console.log('Synthetic encrypted voice roundtrip through real relay core, typed mute suppresses WAV, strict browser-only traffic hint, timeout distinct; no production traffic or playback.');
+
+// Private memo grant exchange is inaccessible to the general browser bridge;
+// only the dedicated, owner-authenticated same-origin server path can call it.
+const memoReq=(method='GET',origin=env.WORK_BRIDGE_ORIGIN,site='same-origin')=>new Request(env.WORK_BRIDGE_ORIGIN+'/api/focus-notities?list=1',{method,headers:{...(origin?{origin}:{}),'sec-fetch-site':site}});
+let memoCalls=0;const sealedGrant='v1.'+'a'.repeat(16)+'.'+'b'.repeat(22)+'.synthetic_only';const memoSend=(result,wrongId=false)=>async(url,opt)=>{memoCalls++;assert.equal(url,env.WORK_BRIDGE_URL);const v=openWorkBridge(config.secret,'request',JSON.parse(opt.body));assert.deepEqual(v.op,{capability:'memo-grant'});assert.equal(v.owner,env.WORK_BRIDGE_OWNER);assert(!opt.body.includes(sealedGrant));return Response.json(sealWorkBridge(config.secret,'response',{id:wrongId?'wrong-id':v.id,resultaat:result}));};
+assert.equal((await handleWorkBridge(request({capability:'memo-grant'}),config,auth,()=>{throw Error('must never reach broker')})).status,400);
+assert.equal((await handleWorkBridge(request({capability:'memo-grant'}),config,async()=>null,send)).status,401);
+assert(!memoBrowserOrigin(memoReq('GET','https://foreign.example.test'),config,env.WORK_BRIDGE_OWNER));assert(!memoBrowserOrigin(memoReq('POST'),config,env.WORK_BRIDGE_OWNER));assert(!memoBrowserOrigin(memoReq('GET',null,'cross-site'),config,env.WORK_BRIDGE_OWNER));assert(!memoBrowserOrigin(memoReq('PATCH',null),config,env.WORK_BRIDGE_OWNER));
+assert.deepEqual(await serverMemoGrant(memoReq(),config,'other@example.test',memoSend({connected:true,grant:sealedGrant})),{ok:false,code:'forbidden'});assert.equal(memoCalls,0);
+assert.deepEqual(await serverMemoGrant(memoReq('GET',null),config,env.WORK_BRIDGE_OWNER,memoSend({connected:true,grant:sealedGrant})),{ok:true,grant:sealedGrant});
+assert.deepEqual(await serverMemoGrant(memoReq('PATCH'),config,env.WORK_BRIDGE_OWNER,memoSend({connected:false})),{ok:false,code:'not-connected'});
+assert.deepEqual(await serverMemoGrant(memoReq(),config,env.WORK_BRIDGE_OWNER,memoSend({connected:true,grant:sealedGrant,extra:'no'})),{ok:false,code:'mac-offline'});
+assert.deepEqual(await serverMemoGrant(memoReq(),config,env.WORK_BRIDGE_OWNER,memoSend({connected:true,grant:sealedGrant},true)),{ok:false,code:'mac-offline'});
+assert.deepEqual(await serverMemoGrant(memoReq(),config,env.WORK_BRIDGE_OWNER,async()=>new Response(null,{status:403})),{ok:false,code:'mac-offline'});
+console.log('Memo grant: browser generic op denied, owner/origin/GET/PATCH only, encrypted server-only response strict, locked/offline and missing grant fail closed. No actual token or network.');

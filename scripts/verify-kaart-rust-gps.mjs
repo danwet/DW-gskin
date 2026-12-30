@@ -12,7 +12,7 @@ assert.deepEqual(beslisRustGps({...rust,gereed:true,gewijzigd:true}),{wacht:fals
 assert.deepEqual(beslisRustGps({...rust,gereed:true,zichtbaar:false,wacht:true}),{wacht:true,vlieg:false});
 assert.deepEqual(beslisRustGps({...rust,gereed:true,actief:true,wacht:true}),{wacht:false,vlieg:false});
 assert.deepEqual(beslisRustGps({...rust,gereed:true,geldig:false,wacht:true}),{wacht:false,vlieg:false});
-const s=readFileSync('components/FocusKaartDesktop.tsx','utf8');assert.match(s,/locatie\.current=p;setGps\(true\);\s*werkRustGpsBij\(moved\)/);assert.match(s,/rendererGereed\.current=!!actual;[^\n]+werkRustGpsBij\(false\)/);assert.match(s,/if\(actief\)rustGpsWacht\.current=false;else\{setMenu\(false\);wisWerkroute\(false\);terug\(\);\}/);assert.match(s,/else werkRustGpsBij\(true\)/);
+const s=readFileSync('components/FocusKaartDesktop.tsx','utf8');assert.match(s,/locatie\.current=p;setGps\(true\);\s*werkRustGpsBij\(moved\)/);assert.match(s,/rendererGereed\.current=!!actual;[^\n]+werkRustGpsBij\(false\)/);assert.match(s,/if\(actief\)\{rustGpsWacht\.current=false;rustVluchtWacht\.current=false;wisRustProbe\(\);\}else\{if\(wasActief\)rustVluchtWacht\.current=true;setMenu\(false\);wisWerkroute\(false\);terug\(\);\}/);assert.match(s,/else werkRustGpsBij\(true\)/);
 console.log('OK: startup GPS before/after renderer ready, same fix flush once, lock/visibility, active cancellation and invalid GPS fallback. Existing active-to-rest path unchanged.');
 
 // Settings navigation unmounts the board, not the signed-in native session.

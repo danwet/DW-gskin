@@ -53,6 +53,7 @@ fn work_live_stage(account:&str,stage:&str){
         "speech_finished"=>"Phonic-audio afgerond; luisterstand hervat.",
         "say_timeout"=>"Phonic leverde geen hoorbare audio op tijd.",
         "tool_interrupted"=>"Phonic onderbrak de lokale toolopdracht.",
+        "end_veto_speech"=>"Een vroeg provider-einde is genegeerd wegens actieve gebruikersspraak.",
         _=>return,
     };
     crate::office::log_event(account,"sam","phonic_live_stage","Phonic-webgesprek",detail,false);
@@ -137,7 +138,7 @@ fn finish_research(id:u64,owner:&str)->bool{
     let Ok(mut jobs)=RESEARCH_JOBS.lock()else{return false};
     if let Some(i)=jobs.iter().position(|(i,o,_)|*i==id&&o==owner){jobs.remove(i);true}else{false}
 }
-fn clear_research(){if let Ok(mut jobs)=RESEARCH_JOBS.lock(){jobs.clear();}if let Ok(mut p)=RESEARCH_MAP_PENDING.lock(){p.clear();}}
+fn clear_research(){crate::notes_voice::cancel_background();if let Ok(mut jobs)=RESEARCH_JOBS.lock(){jobs.clear();}if let Ok(mut p)=RESEARCH_MAP_PENDING.lock(){p.clear();}}
 fn forget_screen_research(owner:&str){if let Ok(mut jobs)=RESEARCH_JOBS.lock(){jobs.retain(|(_,o,kind)|o!=owner||kind!="scherm");}}
 async fn wait_for_research(owner:&str){
     // A closing call can trigger memory/skill learning. Let the research
@@ -149,9 +150,9 @@ async fn wait_for_research(owner:&str){
 }
 
 fn emit_research(account:&str,id:u64,mode:&str,question:&str,answer:&str,items:Value){
-    emit_research_with_map(account,id,mode,question,answer,items,Value::Null);
+    emit_research_with_map(account,id,mode,question,answer,items,Value::Null,false,None);
 }
-fn emit_research_with_map(account:&str,id:u64,mode:&str,question:&str,answer:&str,items:Value,kaart:Value){
+fn emit_research_with_map(account:&str,id:u64,mode:&str,question:&str,answer:&str,items:Value,kaart:Value,note_requested:bool,note_token:Option<String>){
     let Some(owner)=identity(account)else{return};
     if ACCOUNT.lock().ok().and_then(|a|a.clone()).as_deref()!=Some(&owner){return;}
     if mode=="scherm"{crate::gesprekscontext::screen_result(&owner,question,answer);}else{crate::gesprekscontext::public_result(&owner,question,answer);}
@@ -160,7 +161,7 @@ fn emit_research_with_map(account:&str,id:u64,mode:&str,question:&str,answer:&st
     if matches!(mode,"nieuws"|"verkeer"){
         if let Ok(mut p)=RESEARCH_MAP_PENDING.lock(){p.push((id,owner.clone()));while p.len()>32{p.remove(0);}}
     }
-    let event=json!({"type":"research_result","account":account,"id":id.to_string(),"modus":mode,"vraag":question,"antwoord":answer,"items":items,"kaart":kaart});
+    let event=json!({"type":"research_result","account":account,"id":id.to_string(),"modus":mode,"vraag":question,"antwoord":answer,"items":items,"kaart":kaart,"noteRequested":note_requested,"noteToken":note_token});
     if let Some(window)=crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")){
         let _=window.eval(format!("window.dispatchEvent(new CustomEvent('gskin:phonic',{{detail:{}}}))",event));
     }
@@ -279,6 +280,9 @@ pub(crate) fn video_gespreksdemping()->bool{
     lokale_gespreksdemping(actief(),REMOTE.lock().ok().is_none_or(|r|r.is_some()),LOCAL_START.lock().ok().is_some_and(|s|s.is_some()))
 }
 
+// Always call without BACKGROUND held: account switch takes ACCOUNT before cancelling research.
+pub(crate) fn notes_background_ok(account:&str)->bool{crate::verified_work_owner(account)&&ACCOUNT.lock().ok().is_some_and(|a|*a==identity(account))}
+pub(crate) fn notes_session_ok(account:&str)->bool{actief()&&crate::verified_work_owner(account)&&ACCOUNT.lock().ok().and_then(|a|a.clone())==identity(account)&&REMOTE.lock().ok().is_some_and(|r|r.is_none())&&LOCAL_START.lock().ok().is_some_and(|s|s.as_ref().is_some_and(|a|a.delen&&a.account==account))}
 pub(crate) fn planning_session_ok(account:&str)->bool{
     if !actief()||!crate::verified_work_owner(account)||ACCOUNT.lock().ok().and_then(|a|a.clone())!=identity(account){return false}
     if REMOTE.lock().ok().is_some_and(|r|r.is_some()){WORK_LIVE.lock().ok().is_some_and(|s|s.as_ref().is_some_and(|s|s.account==account&&work_live_permitted(s)&&s.allow_focus&&crate::remote_sam::live_focus_allowed(account)))}else{LOCAL_START.lock().ok().is_some_and(|s|s.as_ref().is_some_and(|a|a.delen&&a.account==account))}
@@ -568,6 +572,7 @@ fn start_kind(a:Start,remote:Option<(u64,mpsc::Sender<Value>)>,prepared:Option<(
     if is_work{work_live_config(&mut cfg,&a);}
     let planning=a.delen&&!voice_test&&announcement.is_none()&&!a.melding_vraag&&(local_fresh&&rule_enabled||is_work&&crate::remote_sam::live_focus_allowed(&a.account));
     crate::agenda_voice::reset(planning.then_some(a.account.as_str()));if planning{crate::agenda_voice::configure(&mut cfg);crate::agenda_voice::audit(&a.account,"enabled");}
+    let notes=local_fresh&&a.delen&&rule_enabled&&crate::notes_voice::ready(&a.account);crate::notes_voice::reset(notes.then_some(a.account.as_str()));if notes{crate::notes_voice::configure(&mut cfg);}if local_fresh&&a.delen&&rule_enabled{crate::office::log_event(&a.account,"sam",if notes{"notes_tool_enabled"}else{"notes_tool_unavailable"},"Google Docs-spraakfunctie",if notes{"De gekoppelde notitietool is beschikbaar in dit gesprek."}else{"Geen actuele geverifieerde mapmachtiging voor dit gesprek."},!notes);}
     if !is_remote&&a.delen&&!voice_test&&announcement.is_none(){configure_melding_toestemming(&mut cfg,a.melding_vraag);if a.melding_vraag&&a.ochtend_vraag{let vragen=if a.ochtend_met_meldingen{["Goedemorgen. Je ochtendbriefing en bewaarde meldingen staan klaar. Zal ik ze voorlezen?","Ik heb je ochtendoverzicht en nog wat meldingen voor je. Komt het uit?","Je briefing voor vandaag en je eerdere meldingen staan klaar. Wil je ze nu horen?"]}else{["Goedemorgen. Je ochtendbriefing staat klaar. Zal ik die voorlezen?","Ik heb je ochtendoverzicht klaargelegd. Komt het uit als ik het vertel?","Je briefing voor vandaag is klaar. Wil je die nu horen?"]};let n=OFFER_VARIANT.load(Ordering::Relaxed) as usize%vragen.len();cfg["welcome_message"]=json!(vragen[n]);let p=cfg["system_prompt"].as_str().unwrap_or("");cfg["system_prompt"]=json!(format!("{p}\nDe bewaarde ochtendbriefing staat klaar. Na een duidelijk ja gebruik je bewaarde_meldingen_lezen direct. Bij nee of later niet voorlezen."));}}
     if local_fresh{configure_local_say_welcome(&mut cfg);}
     if !is_remote&&a.wake&&!a.melding_vraag{
@@ -756,6 +761,7 @@ pub async fn test_voice(mut a:Start,generated:bool)->Response{
     if played==1{return ok(json!({"started":true,"seconds":pcm.len() as f64/48000.}));}
     error(StatusCode::BAD_GATEWAY,"De ontvangen stem kon niet op de Mac worden afgespeeld.")
 }
+impl Start{pub(crate) fn explicit_notes_call(&self)->bool{self.delen&&!self.melding_vraag}}
 pub fn start(a:Start)->Response{
     let offer=a.melding_vraag;let account=a.account.clone();let wake=a.wake_id.is_some();
     if let Some(id)=a.wake_id{
@@ -855,6 +861,21 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
         _=>("call_closed","De lokale spraakverbinding eindigde."),
     }
 }
+// Only fixed, bounded numeric values from the native last-call aggregate.
+// Never persist audio, provider messages, device names, or arbitrary fields.
+fn local_audio_close_detail(detail:&str,metrics:&Value)->String{
+    let db=|k:&str|metrics[k].as_i64().filter(|v|(-160..=0).contains(v)&&v%5==0);
+    let count=|k:&str|metrics[k].as_u64().filter(|v|*v<=10_000_000);
+    let (Some(raw),Some(clean),Some(sent),Some(capture),Some(queued),Some(cv),Some(rv),Some(turns),Some(routes),Some(backlog),Some(packets),Some(batches))=(db("raw_db"),db("clean_db"),db("sent_db"),count("raw_samples"),count("queued_samples"),count("clean_voice_frames"),count("raw_voice_frames"),count("provider_turns"),count("route_restarts"),count("capture_backlog"),count("send_packets"),count("send_batch_packets"))else{return detail.to_owned()};
+    format!("{detail} Audio: raw={raw}dB clean={clean}dB sent={sent}dB capture={capture} queued={queued} cv={cv} rv={rv} turns={turns} routes={routes} backlog={backlog} sends={packets} batches={batches}.")
+}
+fn work_live_close_detail(cause:&str,metrics:&Value)->(String,String){
+    let (kind,detail)=local_close_log(cause);
+    let kind=format!("web_{kind}");let count=|k:&str|metrics[k].as_u64().filter(|v|*v<=300_000);
+    let peak=metrics["peak_db"].as_i64().filter(|v|(-160..=0).contains(v)&&v%5==0);
+    let detail=if let (Some(frames),Some(voice),Some(turns),Some(age),Some(peak))=(count("frames"),count("voice"),count("turns"),count("capture_age_ms"),peak){format!("{detail} Web-audio: frames={frames} voice={voice} turns={turns} age_ms={age} peak={peak}dB.")}else{detail.to_owned()};
+    (kind,detail)
+}
 #[no_mangle] pub extern "C" fn gskin_phonic_event(raw:*const c_char){
     if raw.is_null(){return;}
     let Ok(s)=(unsafe{CStr::from_ptr(raw)}).to_str() else{return};
@@ -875,9 +896,11 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
         let done=v["type"]=="state"&&v["active"]==false||v["type"]=="ended";
         // Deliver terminal reason before invalidating the shared lease so the
         // WebSocket does not turn a genuine provider failure into a plain end.
-        let mut event=v.clone();if let Some(o)=event.as_object_mut(){o.remove("account");o.remove("remote_id");}
+        let mut event=v.clone();if let Some(o)=event.as_object_mut(){o.remove("account");o.remove("remote_id");o.remove("work_audio_metrics");}
         to_remote(&event,done);
         if done&&incoming.is_some(){
+            // Snapshot exact call owner before releasing the slot; log once.
+            if let Some(owner)=WORK_LIVE.lock().ok().and_then(|s|s.as_ref().map(|s|s.account.clone())){let (kind,detail)=work_live_close_detail(event["cause"].as_str().unwrap_or(""),&v["work_audio_metrics"]);crate::office::log_event(&owner,"sam",&kind,"Phonic-webgesprek gesloten",&detail,false);}
             // Safe local metadata only: no raw error contents, parameter names,
             // values, prompt or provider conversation identifier. The existing
             // web error enum stays unchanged, so no frontend deployment needed.
@@ -907,7 +930,7 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
         }
         Some("brain_input_text")|Some("brain_input_start")|Some("brain_input_cancel")|Some("brain_input_done")=>{
             if !is_remote {if let Some(account)=v["account"].as_str(){crate::gesprekscontext::event(account,v["type"].as_str().unwrap_or(""),v["text"].as_str());}}
-            if !is_remote||incoming.is_some(){crate::agenda_voice::input(v["type"].as_str().unwrap_or(""),v["text"].as_str());}
+            if !is_remote||incoming.is_some(){crate::agenda_voice::input(v["type"].as_str().unwrap_or(""),v["text"].as_str());}if !is_remote{crate::notes_voice::input(v["type"].as_str().unwrap_or(""),v["text"].as_str());}
             let mut offer_candidate=false;
             if let Ok(mut session)=MEMORY_SESSION.lock(){if let Some(s)=session.as_mut(){if (s.enabled||s.rule_enabled||!is_remote||incoming.is_some())&&v["account"]==s.identity&&actief(){
                 if !is_remote&&matches!(v["type"].as_str(),Some("brain_input_start"|"brain_input_cancel")){crate::hue_voice::reset();}
@@ -932,7 +955,7 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
             return;
         }
         Some("ended")=>{
-            crate::agenda_voice::reset(None);
+            crate::agenda_voice::reset(None);crate::notes_voice::reset(None);
             if !is_remote {
                 crate::hue_voice::reset();
                 let pending=LIVE_MAP_PENDING.lock().ok().and_then(|mut slot|{
@@ -945,7 +968,7 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
             if !is_remote{if let Some(account)=v["account"].as_str(){crate::gesprekscontext::end(account);}}
             let session=MEMORY_SESSION.lock().ok().and_then(|mut s|{if s.as_ref().is_some_and(|s|v["account"]==s.identity){s.take()}else{None}});
             if let Some(mut s)=session{
-                if !is_remote{let (kind,detail)=local_close_log(v["cause"].as_str().unwrap_or(""));crate::office::log_event(&s.account,"sam",kind,"Spraakverbinding gesloten",detail,false);}
+                if !is_remote{let (kind,detail)=local_close_log(v["cause"].as_str().unwrap_or(""));let detail=local_audio_close_detail(detail,&v["audio_metrics"]);crate::office::log_event(&s.account,"sam",kind,"Spraakverbinding gesloten",&detail,false);}
                 s.finish_input();if s.enabled{if let(Some(id),Some(k))=(s.id.clone(),account_key(&s.account)){
                 tauri::async_runtime::spawn(async move{for _ in 0..450{if !SCREEN_PENDING.load(Ordering::Acquire){break}tokio::time::sleep(std::time::Duration::from_millis(100)).await;}wait_for_research(&s.identity).await;crate::brain::process_live(s.account,id,k,s.live_turns,s.live_complete,s.rule_turns).await;});
             }else if s.rule_enabled&&!s.rule_turns.is_empty(){tauri::async_runtime::spawn(async move{wait_for_research(&s.identity).await;let _=crate::werkafspraken::learn_report(&s.account,s.rule_turns).await;});}}else if s.rule_enabled&&!s.rule_turns.is_empty(){tauri::async_runtime::spawn(async move{wait_for_research(&s.identity).await;let _=crate::werkafspraken::learn_report(&s.account,s.rule_turns).await;});}}
@@ -1000,11 +1023,14 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
                     if matches!(mode,"nieuws"|"web"|"verkeer"|"weer")&&query.chars().count()<=180&&question.chars().count()<=400{
                         if let Some(owner)=identity(&a.account){
                             let Some(id)=begin_research(&owner,&mode)else{emit_research(&a.account,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,mode,question,"Ik ben nog met andere onderzoeken bezig. Probeer het straks opnieuw.",json!([]));return};
-                            let permitted=public_turn(&owner,mode,query);let (mode,query,question)=(mode.to_owned(),query.to_owned(),question.to_owned());
+                            let permitted=public_turn(&owner,mode,query);let turn_text=MEMORY_SESSION.lock().ok().and_then(|s|s.as_ref().filter(|s|s.rule_done&&!s.input_discarded&&s.identity==owner).map(|s|s.input.clone()));let inferred=turn_text.as_deref().and_then(|t|crate::notes_voice::explicit_prior_target(&a.account,t));let target=v["notitie_titel"].as_str().filter(|t|!t.trim().is_empty()&&t.chars().count()<=120).or(inferred.as_deref());let note_requested=permitted&&if let Some(target)=target{crate::notes_voice::begin_background_replace(&a.account,id,query,target)}else{crate::notes_voice::begin_background(&a.account,id,if mode=="nieuws"&&query.trim().is_empty(){"Nieuws van de afgelopen uren"}else{query})};let combined_turn=target.is_some()||turn_text.as_ref().is_some_and(|s|crate::notes_voice::combined_intent(s));if combined_turn{crate::office::log_event(&a.account,"sam",if note_requested{"notes_combined_captured"}else{"notes_combined_unavailable"},"Gecombineerde notitieopdracht",if note_requested{"De uitdrukkelijke notitieopdracht is gekoppeld aan het achtergrondonderzoek."}else{"De uitdrukkelijke notitieopdracht kon niet veilig worden gekoppeld."},!note_requested);}let replace_query=if note_requested{target.and_then(|t|turn_text.as_deref().and_then(|turn|crate::public_info::replacement_recipe_query(query,t,turn)))}else{None};let (mode,query,question)=(mode.to_owned(),replace_query.unwrap_or_else(||query.to_owned()),question.to_owned());
                             tauri::async_runtime::spawn(async move{
                                 let _sam_job=crate::office::begin(&a.account,"sam");
                                 let _specialist=match mode.as_str(){"nieuws"=>crate::office::begin(&a.account,"nieuws"),"verkeer"=>crate::office::begin_task(&a.account,"route",true),_=>None};
-                                let lookup=async{if permitted{crate::public_info::answer(&a.account,&mode,&query,&question).await}else{("Ik kon geen duidelijke actuele openbare zoekvraag bevestigen. Noem de openbare plaats of het onderwerp opnieuw.".into(),json!([]))}};
+                                let mut capture=None;let lookup=async{if permitted{
+                                    if note_requested{if let Some(source)=crate::notes_voice::background_recipe_source(&a.account,id){let answer=source["recept_spraak"].as_str().unwrap_or("Het eerder bevestigde recept is beschikbaar.").to_owned();capture=Some(source);crate::office::log_event(&a.account,"sam","notes_recipe_source_reused","Bestaande receptbron hergebruikt","De eerdere bron is bevestigd voor hetzelfde gerecht en gevraagde variant.",false);return (answer,json!([]))}}
+                                    crate::public_info::answer_capture(&a.account,&mode,&query,&question,&mut capture,turn_text.as_deref()).await
+                                }else{("Ik kon geen duidelijke actuele openbare zoekvraag bevestigen. Noem de openbare plaats of het onderwerp opnieuw.".into(),json!([]))}};
                                 let (answer,items)=tokio::select!{
                                     value=tokio::time::timeout(std::time::Duration::from_secs(105),lookup)=>value.unwrap_or_else(|_|("De openbare bron reageerde niet op tijd.".into(),json!([]))),
                                     _=async{while research_current(id,&owner){tokio::time::sleep(std::time::Duration::from_millis(100)).await;}}=>return
@@ -1013,7 +1039,7 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
                                     value=crate::public_info::research_map_intent(&a.account,&mode,&query,&question,&answer,&items)=>value,
                                     _=async{while research_current(id,&owner){tokio::time::sleep(std::time::Duration::from_millis(100)).await;}}=>return
                                 };
-                                if finish_research(id,&owner){emit_research_with_map(&a.account,id,&mode,&question,&answer,items,kaart);}
+                                if finish_research(id,&owner){let token=if note_requested{crate::notes_voice::finish_background(&a.account,id,capture.as_ref(),&answer)}else{None};emit_research_with_map(&a.account,id,&mode,&question,&answer,items,kaart,note_requested||combined_turn,token);}
                             });
                         }
                     }
@@ -1096,6 +1122,17 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
             }
             return;
         }
+        Some("notes_voice")=>{
+            let Some(tid)=v["id"].as_str().filter(|t|!t.is_empty()&&t.len()<=128)else{return};
+            let owner=if !is_remote{LOCAL_START.lock().ok().and_then(|s|s.as_ref().filter(|a|a.delen&&identity(&a.account).as_deref()==v["account"].as_str()).map(|a|a.account.clone()))}else{None};
+            let answer=if let Some(owner)=owner{
+                match crate::notes_voice::decide(&owner,&v["parameters"]){crate::notes_voice::Decision::Reply(reply)=>reply,crate::notes_voice::Decision::Execute(token)=>{
+                    if crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")).is_some_and(|window|window.eval(format!("window.dispatchEvent(new CustomEvent('gskin:phonic',{{detail:{}}}))",json!({"type":"notes_voice","account":owner,"id":tid,"token":token}))).is_ok()){return}
+                    json!({"beschikbaar":false,"reden":"Het lokale Focus-venster is niet beschikbaar; niets bevestigd."})}
+                }
+            }else{json!({"beschikbaar":false,"reden":"Google Notities is alleen beschikbaar in de gekoppelde Mac-app."})};
+            let payload=c(&json!({"id":tid,"output":answer}).to_string());unsafe{gskin_phonic_tool(payload.as_ptr())};return;
+        }
         Some("agenda_voice")=>{
             let (Some(tid),Some(generation))=(v["id"].as_str().filter(|t|t.len()<=128),v["generation"].as_u64())else{return};
             let owner=if is_remote {WORK_LIVE.lock().ok().and_then(|s|s.as_ref().filter(|s|work_live_permitted(s)&&s.allow_focus&&crate::remote_sam::live_focus_allowed(&s.account)&&identity(&s.account).as_deref()==v["account"].as_str()&&s.pending.is_none()&&s.focus_pending.is_none()).map(|s|s.account.clone()))}else{LOCAL_START.lock().ok().and_then(|s|s.as_ref().filter(|a|a.delen&&identity(&a.account).as_deref()==v["account"].as_str()).map(|a|a.account.clone()))};
@@ -1145,6 +1182,7 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
                     crate::office::log_event(&a.account,"nieuws",if output["beschikbaar"]==true{"news_cache_read"}else{"news_cache_unavailable"},"Klaargelegd nieuws opgevraagd",if output["beschikbaar"]==true{"De lokale nieuwsstand was beschikbaar."}else{"Geen actuele lokale nieuwsstand beschikbaar."},output["beschikbaar"]!=true);
                 }}
                 if output["beschikbaar"]==true{
+                    if let Some(a)=LOCAL_START.lock().ok().and_then(|a|a.clone()){crate::notes_voice::record_news(&a.account,&output);}
                     if let Some(window)=crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")){
                         let event=json!({"type":"kaart_bron","modus":"nieuws","antwoord":output["antwoord"],"items":output["items"]});
                         let _=window.eval(format!("window.dispatchEvent(new CustomEvent('gskin:phonic',{{detail:{}}}))",event));
@@ -1261,6 +1299,7 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
     }
     if let Some(window)=crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")){
         let mut event=v;
+        if let Some(fields)=event.as_object_mut(){fields.remove("audio_metrics");}
         if event["type"]=="state"&&event["active"]==true&&is_remote&&MELDING_SLOT.lock().ok().is_some_and(|s|s.is_some()){
             // Buffered provider audio isn't audible yet; show thinking until local playback starts.
             event["state"]=json!("thinking");
@@ -1269,6 +1308,13 @@ fn local_close_log(cause:&str)->(&'static str,&'static str){
     }
 }
 #[cfg(test)] mod tests {
+    #[test] fn local_audio_diagnostic_whitelists_numeric_metrics(){
+        let mut m=json!({"raw_db":-20,"clean_db":-30,"sent_db":-40,"raw_samples":16000,"queued_samples":15900,"clean_voice_frames":1,"raw_voice_frames":2,"provider_turns":0,"route_restarts":1,"capture_backlog":0,"send_packets":52,"send_batch_packets":1,"text":"private"});
+        let value=local_audio_close_detail("Gestopt.",&m);assert!(value.contains("raw=-20dB clean=-30dB sent=-40dB"));assert!(!value.contains("private"));m["raw_db"]=json!("bad secret");assert_eq!(local_audio_close_detail("Gestopt.",&m),"Gestopt.");
+    }
+    #[test] fn work_live_terminal_metadata_fixed_only(){
+        let m=json!({"frames":400,"voice":120,"turns":1,"capture_age_ms":200,"peak_db":-20,"text":"private"});let (kind,detail)=work_live_close_detail("idle_timeout",&m);assert_eq!(kind,"web_call_idle_closed");assert!(detail.contains("voice=120"));assert!(!detail.contains("private"));assert_eq!(work_live_close_detail("secret-value",&Value::Null).0,"web_call_closed");
+    }
     #[test] fn video_ducking_only_local_live_not_remote_synthesis(){
         assert!(lokale_gespreksdemping(true,false,true));
         assert!(!lokale_gespreksdemping(true,true,false));

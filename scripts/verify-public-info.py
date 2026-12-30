@@ -12,6 +12,9 @@ class PublicSources(unittest.TestCase):
         self.assertEqual(m.recipe_subject("recept lasagne"),"lasagne")
         self.assertEqual(m.research_query("Zoek voor mij treinen naar Eindhoven morgen om 8 uur op en maak daarvan een notitie"),"treinen naar Eindhoven morgen om 8 uur")
         self.assertEqual(m.research_query("nieuw rapport De Notitie 2027"),"nieuw rapport De Notitie 2027")
+        self.assertEqual(m.research_query("Zoek treinen naar Eindhoven op en maak daarvan een memo"),"treinen naar Eindhoven")
+        self.assertEqual(m.research_query("nieuw rapport De Memo 2027"),"nieuw rapport De Memo 2027")
+        self.assertEqual(m.recipe_subject(m.research_query(full.replace("notitie","memo"))),"lasagne")
         self.assertEqual(m.recipe_subject("recept lasagne met spinazie en zalm"),"lasagne met spinazie zalm")
     def test_untrusted_url(self):
         self.assertEqual(m.public_url("file:///etc/passwd"),"")

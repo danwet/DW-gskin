@@ -19,6 +19,7 @@ import { useVoorkeurenprofiel } from "./Voorkeurenprofiel";
 import { KomendeActies } from "./KomendeActies";
 import { GskinDocumentvel } from "./GskinDocumentvel";
 import { GskinContext, GskinVooruitzicht, useVooruitzicht } from "./GskinVooruitzicht";
+import {webKaartToegestaan} from "@/lib/gev/kaart-platform";
 import { dagActies } from "@/lib/agent/dagbriefing";
 import { komendeActies, tijdlijnHorizonDagen } from "@/lib/agent/komende-acties";
 import { dedupeInvoices } from "@/lib/agent/factuur-samenvoegen";
@@ -106,7 +107,7 @@ function GmailNotice() {
 }
 
 export function TodayView({ openId = null }: { openId?: string | null }) {
-  const { account, setSyncProgress, ready, settings, syncNonce, skinGewijzigd } = useApp();
+  const { account, setSyncProgress, ready, settings, syncNonce, skinGewijzigd,desktop:native } = useApp();
   const gskin2 = isGskin2(settings.skin);
   const [desktop, zetDesktop] = useState(false);
   const [mailOpen, zetMailOpen] = useState(false);
@@ -117,7 +118,6 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
   const documentBestemming = useRef<HTMLDivElement>(null);
   const kolommenRef = useRef<HTMLDivElement>(null);
   const [linksIngeklapt, zetLinksIngeklapt] = useState(true);
-  const [heeftPostits, zetHeeftPostits] = useState(false);
   const [contextPeek, zetContextPeek] = useState(false);
   const [linksOvergang, zetLinksOvergang] = useState(false);
   const overgangTimer = useRef<number | null>(null);
@@ -714,6 +714,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
   );
   // Onder de desktopgrens heeft de focuslijst dezelfde flexketen als Atelier.
   const desktopDashboard = gskin2 && desktop;
+  const memosBeschikbaar=desktopDashboard&&!!account?.email&&(native||webKaartToegestaan());
 
   // De linkerkolom schuift over de vaste kaart en post-its. Meet de breedte
   // alleen voor de smalle inbox en document-overlay, niet voor de kaart.
@@ -848,7 +849,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
         ) : null}
       <GmailNotice />
       {settings.skin === "cards" && <TodayHeader />}
-      <div ref={kolommenRef} data-links-weg={desktopDashboard && linksIngeklapt ? "true" : undefined}
+      <div ref={kolommenRef} data-memo-archive={memosBeschikbaar?"true":undefined} data-links-weg={desktopDashboard && linksIngeklapt ? "true" : undefined}
         data-links-peek={contextPeek ? "true" : undefined}
         data-links-overgang={linksOvergang ? "true" : undefined}
         className={`atelier-columns relative grid gap-0 lg:grid-cols-3 lg:gap-8${gskin2 ? " gskin2-columns" : ""}`}>
@@ -857,12 +858,11 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
           {desktopDashboard && <div ref={contextTabs} className="gskin2-context-vak"
             inert={linksDicht} aria-hidden={linksDicht || undefined}>
             {pinKnop("gskin2-pin--meeglijden")}
-            <GskinContext gedimd={desktop && mailOpen} items={desktop ? inbox.items : []} elders={elders} declareItems={declareItems} klok={klok} />
+            <GskinContext gedimd={desktop && mailOpen} zichtbaar={!linksDicht&&!mailOpen} memosBeschikbaar={memosBeschikbaar} items={desktop ? inbox.items : []} elders={elders} declareItems={declareItems} klok={klok} />
           </div>}
           <div className={desktopDashboard ? "gskin2-midden space-y-6" : "w-full space-y-6"}>
             {desktopDashboard ? <>
               <div className="gskin2-midden-kop">
-                {heeftPostits && <h2>Even doen</h2>}
                 <button ref={envelop} type="button" className="focus-ring" aria-expanded={mailOpen}
                   aria-controls="gskin2-inbox" aria-label={mailOpen ? "Inbox sluiten" : "Inbox openen"}
                   onClick={() => {
@@ -886,7 +886,6 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
                   verouderd={vooruitblikVerouderd}
                   items={inbox.items}
                   klok={klok}
-                  onHeeftActies={zetHeeftPostits}
                   onKaartOpen={maakVrijVoorKaart}
                   mailOpen={mailOpen}
                 />

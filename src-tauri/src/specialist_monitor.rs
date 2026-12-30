@@ -16,13 +16,16 @@ const NEWS_CACHE_MAX:u64=1800;
 const NEWS_TTL:u64=7*86400;
 const TRAFFIC_TTL:u64=2*86400;
 const MAX_SEEN:usize=512;
+const NEWS_ARCHIVE_TTL:u64=30*86400;
+const MAX_NEWS_ARCHIVE:usize=1200;
 static NEWS_LOCK:Mutex<()>=Mutex::const_new(());
 static TRAFFIC_LOCK:Mutex<()>=Mutex::const_new(());
 
 #[derive(Deserialize)] pub struct Poll{pub account:String,role:String,#[serde(default)]announce:bool}
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]struct Seen{key:String,title:String,version:String,at:u64}
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]struct Prepared{source_at:u64,assessed:bool,#[serde(default)]manager_pending:bool,items:Vec<Value>,fingerprint:String}
-#[derive(Clone,Debug,Serialize,Deserialize,Default)]struct State{attempt:u64,checked:u64,#[serde(default)] instruction_hash:String,#[serde(default)] locked_attempt:bool,seen:Vec<Seen>,#[serde(default)]reported:Vec<Seen>,prepared:Prepared}
+#[derive(Clone,Debug,Serialize,Deserialize,Default)]struct State{attempt:u64,checked:u64,#[serde(default)] instruction_hash:String,#[serde(default)] locked_attempt:bool,seen:Vec<Seen>,#[serde(default)]reported:Vec<Seen>,#[serde(default)]news_archive:Vec<Archived>,prepared:Prepared}
+#[derive(Clone,Debug,Serialize,Deserialize)]struct Archived{key:String,source_at:u64,stamp:u64,source:Value}
 #[derive(Clone,Debug)]struct Item{key:String,title:String,version:String,stamp:u64,source:Value}
 
 fn now()->u64{SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()}
@@ -60,7 +63,9 @@ fn news_item(r:&Value,t:u64)->Option<Item>{
     let stamp=r["gepubliceerd_epoch"].as_u64()?;
     if stamp>t+120||t.saturating_sub(stamp)>2*86400||r["bron"]!="NOS"{return None}
     let key=hash(&id);let version=hash(&format!("{key}:{}",normalized(&title)));
-    Some(Item{key,title:title.clone(),version,stamp,source:json!({"titel":title,"bron":"NOS","datum_lokaal":clean(r["datum_lokaal"].as_str().unwrap_or(""),32),"gepubliceerd_epoch":stamp})})
+    let mut verified_url=reqwest::Url::parse(url).ok()?;verified_url.set_query(None);verified_url.set_fragment(None);
+    let summary=safe_text(r["samenvatting_zoekresultaat"].as_str().unwrap_or(""),500).unwrap_or_default();
+    Some(Item{key,title:title.clone(),version,stamp,source:json!({"titel":title,"bron":"NOS","url":verified_url.as_str(),"samenvatting_zoekresultaat":summary,"datum_lokaal":clean(r["datum_lokaal"].as_str().unwrap_or(""),32),"gepubliceerd_epoch":stamp})})
 }
 fn traffic_item(r:&Value,t:u64)->Option<Item>{
     let id=r["kaart_id"].as_str()?;if id.is_empty()||id.len()>160||id.chars().any(|c|c.is_control()){return None}
@@ -93,16 +98,42 @@ fn state_path(account:&str,role:&str)->std::io::Result<PathBuf>{
 }
 fn load_at(p:&Path)->std::io::Result<State>{
     match fs::symlink_metadata(p){
-        Ok(m)if !m.file_type().is_file()||m.len()>512*1024=>Err(std::io::Error::other("Ongeldige specialistcache")),
+        Ok(m)if !m.file_type().is_file()||m.len()>3*1024*1024=>Err(std::io::Error::other("Ongeldige specialistcache")),
         Ok(_)=>serde_json::from_slice(&fs::read(p)?).map_err(std::io::Error::other),
         Err(e)if e.kind()==std::io::ErrorKind::NotFound=>Ok(State::default()),Err(e)=>Err(e)
     }
 }
 fn save_at(p:&Path,s:&State)->std::io::Result<()>{let tmp=p.with_extension(format!("{}.{}.tmp",std::process::id(),SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()));let mut f=fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&tmp)?;let result=(||{f.write_all(&serde_json::to_vec(s).map_err(std::io::Error::other)?)?;f.sync_all()?;fs::rename(&tmp,p)})();if result.is_err(){let _=fs::remove_file(tmp);}result}
 fn prune(s:&mut State,role:&str,t:u64){
+    if role=="nieuws"{s.news_archive.retain(|v|v.stamp<=t+120&&t.saturating_sub(v.stamp)<=NEWS_ARCHIVE_TTL);s.news_archive.sort_by_key(|v|v.stamp);if s.news_archive.len()>MAX_NEWS_ARCHIVE{s.news_archive.drain(..s.news_archive.len()-MAX_NEWS_ARCHIVE);}}
     let ttl=if role=="nieuws"{NEWS_TTL}else{TRAFFIC_TTL};s.seen.retain(|v|t.saturating_sub(v.at)<=ttl);
     s.seen.sort_by_key(|v|v.at);if s.seen.len()>MAX_SEEN{s.seen.drain(..s.seen.len()-MAX_SEEN);}
     s.reported.retain(|v|t.saturating_sub(v.at)<=ttl);s.reported.sort_by_key(|v|v.at);if s.reported.len()>128{s.reported.drain(..s.reported.len()-128);}
+}
+fn archive_news(s:&mut State,rows:&[Item],source_at:u64,t:u64){
+    for row in rows{
+        if let Some(old)=s.news_archive.iter_mut().find(|r|r.key==row.key){old.source_at=source_at;old.stamp=row.stamp;old.source=row.source.clone();}
+        else{s.news_archive.push(Archived{key:row.key.clone(),source_at,stamp:row.stamp,source:row.source.clone()});}
+    }
+    prune(s,"nieuws",t);
+}
+fn archive_matches(s:&State,query:&str,t:u64)->Value{
+    let q=normalized(query);
+    let terms=q.split_whitespace().filter(|w|w.len()>3&&!matches!(*w,"nieuws"|"newsy"|"bericht"|"berichten"|"over"|"eerder"|"laatste"|"notitie"|"onderzoek"|"vanmorgen"|"gisteren"|"vandaag")).collect::<Vec<_>>();
+    if terms.is_empty(){return Value::Null}
+    let mut matching=s.news_archive.iter().filter(|r|r.stamp<=t+120&&t.saturating_sub(r.stamp)<=NEWS_ARCHIVE_TTL&&{
+        let text=normalized(&format!("{} {}",r.source["titel"].as_str().unwrap_or(""),r.source["samenvatting_zoekresultaat"].as_str().unwrap_or("")));
+        let words=text.split_whitespace().collect::<Vec<_>>();terms.iter().all(|w|words.contains(w))
+    }).collect::<Vec<_>>();
+    matching.sort_by_key(|r|std::cmp::Reverse(r.stamp));matching.truncate(7);
+    if matching.is_empty(){return Value::Null}
+    let source_at=matching.iter().map(|r|r.source_at).max().unwrap_or(t);
+    let spoken=matching.iter().map(|r|format!("{}: {}. {}",r.source["datum_lokaal"].as_str().unwrap_or("Datum onbekend"),r.source["titel"].as_str().unwrap_or(""),r.source["samenvatting_zoekresultaat"].as_str().unwrap_or(""))).collect::<Vec<_>>().join(" ");
+    json!({"beschikbaar":true,"bron":"Newsy lokaal nieuwsarchief; geen live bevestiging","bron_type":"newsy","opgehaald_epoch":source_at,"items":matching.iter().map(|r|r.source.clone()).collect::<Vec<_>>(),"antwoord":format!("Newsy heeft eerder dit nieuws bewaard: {}",spoken.chars().take(1050).collect::<String>())})
+}
+pub(crate) fn archived_news(account:&str,query:&str)->Value{
+    if !crate::verified_work_owner(account)||crate::office::specialist_instruction(account,"nieuws").is_none(){return Value::Null}
+    state_path(account,"nieuws").ok().and_then(|p|load_at(&p).ok()).map(|s|archive_matches(&s,query,now())).unwrap_or(Value::Null)
 }
 fn record_reported(s:&mut State,rows:&[Item],role:&str,t:u64){
     for row in rows{
@@ -235,6 +266,7 @@ pub(crate) async fn poll(a:Poll)->Response{
     let source_at=if a.role=="nieuws"{data["opgehaald_epoch"].as_u64()}else{data["publicatie_epoch"].as_u64()};
     let Some(source_at)=source_at.filter(|v|*v<=t+120&&t.saturating_sub(*v)<=if a.role=="nieuws"{900}else{300})else{crate::office::record_monitor_problem(&a.account,&a.role,true);return reply("bron niet actueel",vec![])};
     let rows=items(&data,&a.role,t);let new=candidates(&state,&rows,&a.role,t);
+    if a.role=="nieuws"{archive_news(&mut state,&rows,source_at,t);}
     crate::office::log_event(&a.account,&a.role,"source_ok",if a.role=="nieuws"{"Nieuwsbron opgehaald"}else{"Verkeersbron opgehaald"},&format!("{} bevestigde bronitems; {} nieuwe kandidaten.",rows.len(),new.len()),false);
     if a.role=="route"{
         // Collection and card layer stay available even when announcement
@@ -343,7 +375,7 @@ fn cached_value(s:&State,t:u64)->Value{
     let p=&s.prepared;if p.source_at==0||p.source_at>t+120||t.saturating_sub(p.source_at)>NEWS_CACHE_MAX{return json!({"beschikbaar":false,"reden":"Er is nog geen recente klaargelegde NOS-stand. Newsy ververst die bij de volgende controle."})}
     let titles=p.items.iter().filter_map(|r|r["titel"].as_str()).collect::<Vec<_>>();
     let antwoord=if titles.is_empty(){"Er zijn geen recente NOS-koppen in de opgehaalde stand.".to_owned()}else{format!("{}: {}.",if p.assessed{"Newsy heeft deze actuele NOS-koppen klaargelegd"}else{"Deze NOS-koppen zijn opgehaald; de lokale beoordeling is nog niet beschikbaar"},titles.join(". "))};
-    json!({"beschikbaar":true,"bron":"NOS RSS, actuele koppen","leeftijd_minuten":t.saturating_sub(p.source_at)/60,"beoordeeld":p.assessed,"manager_beoordeling_open":p.manager_pending,"antwoord":antwoord,"items":p.items})
+    json!({"beschikbaar":true,"bron":"NOS RSS, actuele koppen","leeftijd_minuten":t.saturating_sub(p.source_at)/60,"opgehaald_epoch":p.source_at,"beoordeeld":p.assessed,"manager_beoordeling_open":p.manager_pending,"antwoord":antwoord,"items":p.items})
 }
 
 #[cfg(test)]mod tests{
@@ -440,3 +472,5 @@ fn cached_value(s:&State,t:u64)->Value{
         assert_eq!(valid_indices(&json!([1]),2,1),Some(vec![1]));
     }
 }
+
+#[test]fn archive_retained_separately(){let t=1_798_500_000;let row=news_item(&json!({"titel":"Fictieve Teststad krijgt station","bron":"NOS","url":"https://nos.nl/artikel/123-test","gepubliceerd_epoch":t,"datum_lokaal":"Testdatum","samenvatting_zoekresultaat":"Opening bevestigd"}),t).unwrap();let mut state=State::default();archive_news(&mut state,&[row.clone()],t,t);record_reported(&mut state,&[row.clone()],"nieuws",t);archive_news(&mut state,&[row],t+1,t+1);assert_eq!(state.news_archive.len(),1);let a=archive_matches(&state,"Teststad station",t+86400*10);assert_eq!(a["items"][0]["samenvatting_zoekresultaat"],"Opening bevestigd");prune(&mut state,"nieuws",t+86400*31);assert!(state.news_archive.is_empty());}
