@@ -64,7 +64,45 @@ async fn fetch_weather(client:&reqwest::Client,p:&Point)->Option<Value>{
 // configured city. Country/region centroids must not masquerade as weather
 // for an entire country. Known, verified representative capitals are clearly
 // labelled; otherwise ask for an actual city instead of choosing a centroid.
-pub(crate) fn public_city_valid(city:&str,day:&str)->bool{matches!(day,"nu"|"vandaag"|"morgen")&&!city.trim().is_empty()&&city.chars().count()<=80&&city.chars().all(|c|c.is_alphabetic()||matches!(c,' '|'-'|'\''))}
+fn weer_norm(s:&str)->String{s.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).collect::<Vec<_>>().join(" ")}
+pub(crate) fn public_period(day:&str)->Option<&'static str>{
+    if day.chars().count()>400||day.chars().any(char::is_control){return None}
+    let normalized=weer_norm(day);
+    match normalized.as_str(){
+        "nu"=>Some("nu"),"vandaag"=>Some("vandaag"),"morgen"=>Some("morgen"),
+        "zeven dagen"|"7 dagen"|"komende zeven dagen"|"komende 7 dagen"|"de komende zeven dagen"|"de komende 7 dagen"|"volgende zeven dagen"|"volgende 7 dagen"|"week"|"komende week"|"weekverwachting"|"7d"=>Some("zeven_dagen"),
+        _=>{
+            // A live tool may pass the full natural question instead of the
+            // period token. Interpret only the explicit bounded time phrase;
+            // no raw question ever leaves Focus for weather.
+            let text=format!(" {normalized} ");
+            if [" komende zeven dagen "," komende 7 dagen "," de volgende zeven dagen "," de volgende 7 dagen "," komende week "," zeven dagen vooruit "," 7 dagen vooruit "].iter().any(|q|text.contains(q)){Some("zeven_dagen")}else{None}
+        }
+    }
+}
+#[derive(Clone,Debug,PartialEq,Eq)]struct PublicNaam{stad:String,land:Option<String>}
+fn naam_ok(s:&str)->bool{!s.trim().is_empty()&&s.chars().count()<=80&&s.chars().any(char::is_alphabetic)&&s.chars().all(|c|c.is_alphabetic()||matches!(c,' '|'-'|'\''|'’'))}
+fn publieke_naam(raw:&str)->Option<PublicNaam>{
+    let s=raw.trim();if s.chars().count()>80||s.chars().any(char::is_control){return None}
+    // Explicit city/country qualifiers; preserve ordinary hyphenated city
+    // names. Cuba-Havana and Havana-Cuba are both unambiguous in this request.
+    let pair=s.split_once(',').or_else(||s.split_once(" / ")).or_else(||s.split_once(" - ")).or_else(||s.split_once(" in ")).or_else(||s.split_once(" In ")).or_else(||{
+        let (a,b)=s.split_once('-')?;if a.eq_ignore_ascii_case("Cuba")||b.eq_ignore_ascii_case("Cuba"){Some((a,b))}else{None}
+    }).or_else(||{let (a,b)=s.rsplit_once(' ')?;b.eq_ignore_ascii_case("Cuba").then_some((a,b))})
+    .or_else(||{let (a,b)=s.split_once(' ')?;a.eq_ignore_ascii_case("Cuba").then_some((a,b))});
+    if let Some((a,b))=pair{
+        let (a,b)=(a.trim(),b.trim());if !naam_ok(a)||!naam_ok(b){return None}
+        let (stad,land)=if a.eq_ignore_ascii_case("Cuba"){(b,a)}else{(a,b)};
+        return Some(PublicNaam{stad:stad.into(),land:Some(land.into())})
+    }
+    naam_ok(s).then(||PublicNaam{stad:s.into(),land:None})
+}
+pub(crate) fn public_city_valid(city:&str,day:&str)->bool{public_period(day).is_some()&&publieke_naam(city).is_some()}
+pub(crate) fn public_place_in_turn(query:&str,turn:&str)->bool{
+    let Some(p)=publieke_naam(query)else{return false};let text=format!(" {} ",weer_norm(turn));
+    let bevat=|s:&str|{let s=weer_norm(s);!s.is_empty()&&text.contains(&format!(" {s} "))};
+    bevat(&p.stad)&&p.land.as_deref().map_or(true,bevat)
+}
 fn exacte_naam(v:&Value,naam:&str)->bool{v["name"].as_str().is_some_and(|s|s.trim().to_lowercase()==naam.trim().to_lowercase())}
 fn code(v:&Value)->&str{v["feature_code"].as_str().unwrap_or("")}
 fn plaats_punt(v:&Value)->Option<Point>{let lat=v["latitude"].as_f64()?;let lon=v["longitude"].as_f64()?;coords(lat,lon).then(||Point{lat,lon,city:v["name"].as_str().map(str::to_owned),source:"city"})}
@@ -85,22 +123,36 @@ fn voorbeeld_hoofdstad(land:&Value)->Option<&'static str>{
     // Other countries/regions ask for a city; no invented mapping/coordinates.
     match land["country_code"].as_str(){Some("CU")=>Some("Havana"),_=>None}
 }
-async fn openbare_plaats(client:&reqwest::Client,naam:&str)->Result<(Point,String),&'static str>{
-    let rows=openbare_geocoder(client,naam).await.ok_or("De openbare plaatsbron is tijdelijk niet beschikbaar.")?;
-    let landen:Vec<_>=rows.iter().filter(|v|exacte_naam(v,naam)&&code(v).starts_with("PCL")).collect();
+struct PublicPlaats{punt:Point,label:String,stad:String,land:String}
+fn land_matches(v:&Value,land:&str)->bool{
+    v["country"].as_str().is_some_and(|s|s.trim().eq_ignore_ascii_case(land))||v["country_code"].as_str().is_some_and(|s|s.eq_ignore_ascii_case(land))
+}
+fn publieke_stad(hit:&Value,naam:&str,land_voorbeelden:Option<&str>)->Option<PublicPlaats>{
+    let punt=plaats_punt(hit)?;let stad=punt.city.as_deref().unwrap_or(naam).to_owned();
+    let land=hit["country"].as_str().or(land_voorbeelden)?.trim().to_owned();
+    if !naam_ok(&stad)||!naam_ok(&land){return None}
+    let label=if let Some(l)=land_voorbeelden{format!("{stad}, de hoofdstad van {l}")}else{format!("{stad}, {land}")};
+    Some(PublicPlaats{punt,label,stad,land})
+}
+async fn openbare_plaats(client:&reqwest::Client,naam:&PublicNaam)->Result<PublicPlaats,&'static str>{
+    let rows=openbare_geocoder(client,&naam.stad).await.ok_or("De openbare plaatsbron is tijdelijk niet beschikbaar.")?;
+    if let Some(land)=naam.land.as_deref(){
+        // Country qualification must match the real geocoder country, not
+        // merely occur in the input or in a similarly named city.
+        let exact:Vec<_>=rows.iter().filter(|v|exacte_naam(v,&naam.stad)&&code(v).starts_with("PPL")&&land_matches(v,land)&&plaats_punt(v).is_some()).collect();
+        if exact.len()!=1{return Err("Ik kon geen eenduidige stad in dat land vinden. Welke plaats bedoel je?")}
+        return publieke_stad(exact[0],&naam.stad,None).ok_or("Ik kon die stad niet betrouwbaar vinden.")
+    }
+    let landen:Vec<_>=rows.iter().filter(|v|exacte_naam(v,&naam.stad)&&code(v).starts_with("PCL")).collect();
     if landen.len()==1{
         let land=landen[0];let hoofdst=voorbeeld_hoofdstad(land).ok_or("Het weer verschilt per plaats in dat land. Welke stad bedoel je?")?;
         let rows=openbare_geocoder(client,hoofdst).await.ok_or("De openbare plaatsbron is tijdelijk niet beschikbaar.")?;
         let exact:Vec<_>=rows.iter().filter(|v|exacte_naam(v,hoofdst)&&code(v)=="PPLC"&&v["country_code"]==land["country_code"]&&plaats_punt(v).is_some()).collect();
         if exact.len()!=1{return Err("Ik kon geen betrouwbare voorbeeldplaats vinden. Welke stad bedoel je?")}
-        let p=plaats_punt(exact[0]).ok_or("Ik kon geen betrouwbare voorbeeldplaats vinden. Welke stad bedoel je?")?;
-        let label=format!("{hoofdst}, de hoofdstad van {}",land["name"].as_str().unwrap_or(naam));
-        return Ok((p,label))
+        return publieke_stad(exact[0],hoofdst,Some(land["name"].as_str().unwrap_or(&naam.stad))).ok_or("Ik kon geen betrouwbare voorbeeldplaats vinden.")
     }
-    let hit=unieke_stad(&rows,naam).ok_or("Ik kon geen eenduidige stad vinden. Welke stad of regio binnen het land bedoel je?")?;
-    let p=plaats_punt(hit).ok_or("Ik kon die stad niet betrouwbaar vinden.")?;
-    let label=p.city.as_deref().unwrap_or(naam).to_owned();
-    Ok((p,label))
+    let hit=unieke_stad(&rows,&naam.stad).ok_or("Ik kon geen eenduidige stad vinden. Welke plaats bedoel je?")?;
+    publieke_stad(hit,&naam.stad,None).ok_or("Ik kon die stad niet betrouwbaar vinden.")
 }
 fn openbare_weerzin(place:&str,day:&str,data:&Value)->Option<String>{
     // Today may be the fallback day argument for "wat is de temperatuur".
@@ -112,16 +164,46 @@ fn openbare_weerzin(place:&str,day:&str,data:&Value)->Option<String>{
     if day=="vandaag"{return Some(format!("In {place} is het nu volgens Open-Meteo ongeveer {} graden. {forecast}",current()?))}
     Some(format!("Voor {place} verwacht Open-Meteo morgen {}. {forecast}",r["conditieVerwachting"].as_str().unwrap_or("onbekend weer").to_lowercase()))
 }
-pub(crate) async fn public_answer(city:&str,day:&str)->Result<String,&'static str>{
-    if !public_city_valid(city,day){return Err("Noem een openbare plaatsnaam en nu, vandaag of morgen; stuur geen privé-adres.")}
+fn datum_delen(s:&str)->Option<(u32,u32,u32)>{
+    let b=s.as_bytes();if b.len()!=10||b[4]!=b'-'||b[7]!=b'-'||b.iter().enumerate().any(|(i,c)|i!=4&&i!=7&&!c.is_ascii_digit()){return None}
+    let y=s[..4].parse().ok()?;let m=s[5..7].parse().ok()?;let d=s[8..].parse().ok()?;
+    (y>=1970&&(1..=12).contains(&m)&&d>=1&&d<=maand_dagen(y,m)).then_some((y,m,d))
+}
+fn maand_dagen(y:u32,m:u32)->u32{match m{2 if y%4==0&&(y%100!=0||y%400==0)=>29,2=>28,4|6|9|11=>30,_=>31}}
+fn volgende_dag((y,m,d):(u32,u32,u32))->(u32,u32,u32){if d<maand_dagen(y,m){(y,m,d+1)}else if m<12{(y,m+1,1)}else{(y+1,1,1)}}
+fn publieke_dagen(data:&Value,start:usize,aantal:usize)->Option<Vec<Value>>{
+    if !(1..=7).contains(&aantal){return None}let mut uit=Vec::new();let mut vorige=None;
+    for i in start..start+aantal{
+        let r=day_summary(data,i)?;let datum=r["datum"].as_str()?;let parsed=datum_delen(datum)?;
+        if vorige.is_some_and(|p|volgende_dag(p)!=parsed){return None}vorige=Some(parsed);
+        let min=r["minimumCelsius"].as_f64().filter(|v|(-100.0..=70.0).contains(v))?;let max=r["maximumCelsius"].as_f64().filter(|v|(-100.0..=70.0).contains(v))?;
+        let rain=r["maxNeerslagkansProcent"].as_f64().filter(|v|(0.0..=100.0).contains(v))?;let wind=r["maxWindKmU"].as_f64().filter(|v|(0.0..=350.0).contains(v))?;
+        uit.push(json!({"datum":datum,"condition":r["conditieVerwachting"],"min":min,"max":max,"neerslagkans":rain,"wind":wind}));
+    }Some(uit)
+}
+fn datum_spraak(s:&str)->Option<String>{let (_,m,d)=datum_delen(s)?;let maanden=["januari","februari","maart","april","mei","juni","juli","augustus","september","oktober","november","december"];Some(format!("{d} {}",maanden[(m-1)as usize]))}
+fn week_weerzin(plaats:&str,dagen:&[Value])->Option<String>{
+    if dagen.len()!=7{return None}let mut parts=Vec::new();
+    for d in dagen{let datum=datum_spraak(d["datum"].as_str()?)?;let condition=d["condition"].as_str()?.to_lowercase();let min=d["min"].as_f64()?.round();let max=d["max"].as_f64()?.round();let rain=d["neerslagkans"].as_f64()?.round();parts.push(format!("{datum}: {condition}, {min} tot {max} graden, {rain} procent kans op neerslag"));}
+    Some(format!("Volgens Open-Meteo is de verwachting voor de komende zeven dagen in {plaats}: {}. Dit is een verwachting; die kan nog veranderen.",parts.join(". ")))
+}
+pub(crate) struct PublicWeer{pub antwoord:String,pub capture:Value}
+pub(crate) async fn public_answer(city:&str,day:&str)->Result<PublicWeer,&'static str>{
+    let day=public_period(day).ok_or("Noem nu, vandaag, morgen of de komende zeven dagen.")?;
+    let naam=publieke_naam(city).ok_or("Noem een openbare plaatsnaam; stuur geen privé-adres.")?;
     let client=reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build().map_err(|_|"De weerbron is niet beschikbaar.")?;
-    let (p,label)=openbare_plaats(&client,city).await?;
-    let lat=format!("{:.2}",p.lat);let lon=format!("{:.2}",p.lon);
+    let p=openbare_plaats(&client,&naam).await?;let lat=format!("{:.2}",p.punt.lat);let lon=format!("{:.2}",p.punt.lon);
     // Forecast in the requested public place's local day, not the Mac timezone.
-    // No unnecessary hourly rows; current and daily are enough for this answer.
-    let query=[("latitude",lat.as_str()),("longitude",lon.as_str()),("current","temperature_2m,apparent_temperature,weather_code"),("daily",DAILY),("timezone","auto"),("forecast_days","2")];
+    // Exactly seven local dates when requested, no unnecessary hourly rows.
+    let query=[("latitude",lat.as_str()),("longitude",lon.as_str()),("current","temperature_2m,apparent_temperature,weather_code"),("daily",DAILY),("timezone","auto"),("forecast_days",if day=="zeven_dagen"{"7"}else{"2"})];
     let data=client.get("https://api.open-meteo.com/v1/forecast").query(&query).timeout(Duration::from_secs(8)).send().await.map_err(|_|"Open-Meteo kon het weerbericht niet ophalen.")?.error_for_status().map_err(|_|"Open-Meteo kon het weerbericht niet ophalen.")?.json::<Value>().await.map_err(|_|"Open-Meteo gaf geen bruikbaar weerbericht.")?;
-    openbare_weerzin(&label,day,&data).ok_or("De gevraagde temperatuur of dagverwachting is niet beschikbaar.")
+    let dagen=publieke_dagen(&data,if day=="morgen"{1}else{0},if day=="zeven_dagen"{7}else{1});
+    let antwoord=if day=="zeven_dagen"{week_weerzin(&p.label,dagen.as_deref().ok_or("De gevraagde dagverwachting is niet volledig beschikbaar.")?)}else{openbare_weerzin(&p.label,day,&data)}.ok_or("De gevraagde temperatuur of dagverwachting is niet beschikbaar.")?;
+    let Some(dagen)=dagen else{return Ok(PublicWeer{antwoord,capture:Value::Null})};
+    // Only verified public facts for Scout's optional memo. No coordinates,
+    // address, raw provider payload or second internet/model call.
+    let capture=json!({"beschikbaar":true,"bron_type":"weer","soort":"weer","plaats":p.stad,"land":p.land,"periode":day,"dagen":dagen,"bron":"Open-Meteo","url":"https://open-meteo.com/","antwoord":antwoord});
+    Ok(PublicWeer{antwoord,capture})
 }
 pub async fn haal(client:&reqwest::Client,q:WeerQuery)->Response{
     let Some(p)=locatie(client,q).await else{return error(StatusCode::NOT_FOUND,"location_unavailable")};
@@ -149,7 +231,21 @@ pub async fn haal(client:&reqwest::Client,q:WeerQuery)->Response{
         assert!(public_city_valid("Cuba","nu"));assert!(!public_city_valid("Privéstraat 5","nu"));
     }
     #[tokio::test]#[ignore = "eenmalige publieke broncheck zonder privégegevens"]async fn live_openbare_temperatuur_cuba(){
-        let r=public_answer("Cuba","nu").await.unwrap();assert!(r.contains("Havana, de hoofdstad van Cuba")&&r.contains("graden"));println!("{r}");
+        let r=public_answer("Cuba","nu").await.unwrap();assert!(r.antwoord.contains("Havana, de hoofdstad van Cuba")&&r.antwoord.contains("graden"));println!("{}",r.antwoord);
+    }
+    #[test]fn zevendaagse_weerperiode_en_exacte_kwalificatie(){
+        for plaats in ["Cuba-Havana","Havana-Cuba","Havana, Cuba","Cuba, Havana","Havana in Cuba","Havana Cuba"]{
+            let p=publieke_naam(plaats).unwrap();assert_eq!(p.stad,"Havana");assert_eq!(p.land.as_deref(),Some("Cuba"));
+            assert!(public_city_valid(plaats,"komende zeven dagen"));
+            assert!(public_place_in_turn(plaats,"Zoek de weersverwachting voor komende zeven dagen in Cuba-Havana en maak notitie en briefje"));
+        }
+        assert!(public_city_valid("Cuba-Havana","Zoek de weersverwachting voor komende zeven dagen in Cuba-Havana en maak notitie en briefje"));assert!(!public_place_in_turn("Havana, Cuba","Zoek het weer in Havana"));assert!(!public_city_valid("Privéstraat 5","zeven_dagen"));assert!(!public_city_valid("Havana","willekeurige opdracht"));
+        let d=json!({"daily":{"time":["2026-12-30","2026-12-31","2027-01-01","2027-01-02","2027-01-03","2027-01-04","2027-01-05"],"weather_code":[3,2,3,2,3,2,3],"temperature_2m_min":[19,20,20,18,18,18,19],"temperature_2m_max":[22,22,23,25,26,27,27],"apparent_temperature_min":[19,20,20,18,18,18,19],"apparent_temperature_max":[22,22,23,25,26,27,27],"precipitation_probability_max":[38,77,33,10,0,6,17],"wind_speed_10m_max":[20,20,20,20,20,20,20]}});
+        let rows=publieke_dagen(&d,0,7).unwrap();assert_eq!(rows.len(),7);assert_eq!(rows[2]["datum"],"2027-01-01");assert!(week_weerzin("Havana, Cuba",&rows).unwrap().contains("5 januari"));
+        let mut bad=d;bad["daily"]["time"][2]=json!("2027-01-02");assert!(publieke_dagen(&bad,0,7).is_none());
+    }
+    #[tokio::test]#[ignore = "eenmalige publieke broncheck zonder privégegevens"]async fn live_openbare_week_havana(){
+        let r=public_answer("Cuba-Havana","komende zeven dagen").await.unwrap();assert_eq!(r.capture["plaats"],"Havana");assert_eq!(r.capture["land"],"Cuba");assert_eq!(r.capture["dagen"].as_array().unwrap().len(),7);
     }
     #[test]fn absent_daily_is_not_invented(){let p=Point{lat:1.,lon:2.,city:None,source:"gps"};assert!(maak_weer(&p,&json!({"current":{"temperature_2m":12,"weather_code":0}})).is_none());}
     #[tokio::test]#[ignore = "openbare neutraliteitstest; geen automatische externe tests"]async fn live_alkmaar(){

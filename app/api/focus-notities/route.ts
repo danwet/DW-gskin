@@ -6,7 +6,7 @@ import { NOTES_PATH, NOTES_STATE_COOKIE, NOTES_GRANT_HEADER, NOTES_HANDOFF_HEADE
 export const dynamic="force-dynamic";
 export const maxDuration=60;
 const json=(value:unknown,status=200)=>Response.json(value,{status,headers:{"Cache-Control":"no-store","Referrer-Policy":"no-referrer"}});
-const error=(e:unknown)=>e instanceof NotesError?json({error:e.message,...(e.status===401?{code:"not-connected"}:{})},e.status):json({error:"Google Notities kon de bewerking niet bevestigen."},503);
+const error=(e:unknown)=>e instanceof NotesError?json({error:e.message,...(e.code?{code:e.code}:e.status===401?{code:"not-connected"}:{}),...(e.applied?{applied:e.applied}:{})},e.status):json({error:"Google Notities kon de bewerking niet bevestigen."},503);
 const redirect=(url:string)=>new Response(null,{status:303,headers:{Location:url,"Cache-Control":"no-store","Referrer-Policy":"no-referrer"}});
 // Only the signed-in primary owner can use the private Mac bridge. No grant
 // is returned in a web response, retained in a cookie, or stored in database.

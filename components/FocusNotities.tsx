@@ -6,6 +6,7 @@ import {createLibrary,defineComponent,Renderer} from "@openuidev/react-lang";
 import {z} from "zod/v4";
 import type {FocusActie} from "./GskinFocusdashboard";
 import {useGskinDocumentvel} from "./GskinDocumentvel";
+import {herstelHerinneringTitels} from "@/lib/focus-notitie-herinneringen";
 
 export type FocusNotitie={id:string;title:string;url:string;reminderLabel?:string};
 export type ArchiefNotitie=FocusNotitie&{createdAt:string;modifiedAt:string};
@@ -38,6 +39,12 @@ function bewaar(account:string,items:FocusNotitie[]){
  const k=sleutel(account);inGeheugen.set(k,items);try{localStorage.setItem(k,JSON.stringify(items));}catch{/* Session still retains the confirmed reminder. */}
  window.dispatchEvent(new CustomEvent(WIJZIGING,{detail:norm(account)}));
 }
+// Only caller-validated fresh native responses for this account can reconcile.
+function herstelTitels(account:string,voorVerzoek:ReadonlyMap<string,string>,bevestigd:readonly FocusNotitie[]){
+ const huidig=lees(account),volgend=herstelHerinneringTitels(huidig,voorVerzoek,bevestigd);
+ if(volgend!==huidig)bewaar(account,volgend);
+}
+const herinneringTitels=(account:string)=>new Map(lees(account).map(n=>[n.id,n.title]));
 /** Native confirmed reminders only; both shells clear volatile memo cache/drafts on owner change. */
 export function useFocusNotitieWachter(account:string|undefined,native:boolean){
  useEffect(()=>{
@@ -74,12 +81,14 @@ export function useFocusNotitieArchief(account:string|undefined,zichtbaar:boolea
   const cache=archiefCache.get(eigenaar);if(!meer&&!opnieuw&&cache&&Date.now()-cache.tijd<ARCHIEF_TTL){zetStaat({eigenaar,pagina:cache.pagina,bezig:false,fout:""});return;}
   const vorige=cache?.pagina??LEGE_ARCHIEF;const token=meer?vorige.nextPageToken:null;if(meer&&!token)return;
   verzoekRef.current?.abort();const controller=new AbortController();verzoekRef.current=controller;
+  const voorVerzoek=native?herinneringTitels(eigenaar):null;
   zetStaat({eigenaar,pagina:vorige,bezig:true,fout:""});
   void verzoek<ArchiefPagina>(`?list=1${token?`&pageToken=${encodeURIComponent(token)}`:""}`,{signal:controller.signal}).then(d=>{
    if(controller.signal.aborted)return;if(!Array.isArray(d?.notes)||d.notes.length>200||!d.notes.every(geldigeArchiefNotitie)||!(d.nextPageToken===null||typeof d.nextPageToken==="string"&&d.nextPageToken.length<=4096))throw Error("Ongeldige lijst");
+   if(voorVerzoek)herstelTitels(eigenaar,voorVerzoek,d.notes);
    const notes=[...new Map([...(meer?vorige.notes:[]),...d.notes].map(n=>[n.id,n])).values()];const pagina={notes,nextPageToken:d.nextPageToken};archiefCache.set(eigenaar,{pagina,tijd:Date.now()});zetStaat({eigenaar,pagina,bezig:false,fout:""});
   }).catch(e=>{if(!controller.signal.aborted)zetStaat({eigenaar,pagina:vorige,bezig:false,fout:e instanceof MemoVerzoekFout?e.message:"Memo’s konden niet worden opgehaald. Controleer de Google Docs-koppeling of probeer opnieuw."});});
- },[eigenaar,zichtbaar]);
+ },[eigenaar,zichtbaar,native]);
  useEffect(()=>{if(!eigenaar||!zichtbaar)return;if(document.visibilityState==="visible")laad();const nieuw=(e:Event)=>{const a=(e as CustomEvent).detail?.account;if(typeof a==="string"&&norm(a)===eigenaar)laad(false,true);};const koppeling=()=>laad(false,true);const voorgrond=()=>{if(document.visibilityState==="visible")laad();else verzoekRef.current?.abort();};document.addEventListener("visibilitychange",voorgrond);if(native){window.addEventListener(BEVESTIGD,nieuw);window.addEventListener("gskin:focus-notes-connected",koppeling);}return()=>{verzoekRef.current?.abort();document.removeEventListener("visibilitychange",voorgrond);if(native){window.removeEventListener(BEVESTIGD,nieuw);window.removeEventListener("gskin:focus-notes-connected",koppeling);}};},[eigenaar,zichtbaar,laad,native]);
  const huidig=staat.eigenaar===eigenaar?staat:{eigenaar,pagina:LEGE_ARCHIEF,bezig:!!eigenaar&&zichtbaar,fout:""};
  return {...huidig,vernieuw:()=>laad(false,true),meer:()=>laad(true)};
@@ -114,10 +123,12 @@ export function FocusNotitieDocument({account,note,native=true}:{account:string;
  const k=conceptSleutel(account,note.id),alive=useRef(true);
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
  useEffect(()=>{const c=new AbortController();zetFout("");zetDocument(null);zetConflict(false);
+ const voorVerzoek=native?herinneringTitels(account):null;
  void verzoek<{document:Document}>(`?id=${encodeURIComponent(note.id)}`,{signal:c.signal}).then(d=>{
   if(c.signal.aborted)return;if(!geldigDocument(d.document)||d.document.id!==note.id)throw Error("Ongeldig document");
+  if(voorVerzoek)herstelTitels(account,voorVerzoek,[d.document]);
   const concept=concepten.get(k);zetDocument(d.document);zetBlokken(concept?.blocks??d.document.blocks);zetEditing(!!concept);zetConflict(!!concept&&concept.revisionId!==d.document.revisionId);
- }).catch(e=>{if(!c.signal.aborted)zetFout(e instanceof MemoVerzoekFout?e.message:"De memo kon niet worden geopend. Probeer opnieuw of controleer de Google Docs-koppeling.");});return()=>c.abort();},[k,note.id,poging]);
+ }).catch(e=>{if(!c.signal.aborted)zetFout(e instanceof MemoVerzoekFout?e.message:"De memo kon niet worden geopend. Probeer opnieuw of controleer de Google Docs-koppeling.");});return()=>c.abort();},[k,note.id,poging,account,native]);
  const dirty=!!document&&!zelfdeBlokken(blokken,document.blocks);
  const wijzig=(index:number,text:string)=>{zetMelding("");const volgend=blokken.map((b,i)=>i===index?{...b,text}:b);zetBlokken(volgend);if(document){if(zelfdeBlokken(volgend,document.blocks))concepten.delete(k);else concepten.set(k,{blocks:volgend,revisionId:concepten.get(k)?.revisionId??document.revisionId});}};
  const slaOp=async()=>{if(!document||!dirty||conflict||bezig)return;zetBezig(true);zetFout("");zetMelding("");

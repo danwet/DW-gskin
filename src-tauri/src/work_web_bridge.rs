@@ -183,7 +183,7 @@ async fn answer(b:&Broker,vraag:String,recent:Vec<Turn>,_spraak:bool,_deadline:I
     // validated hint is returned to the initiating browser; it owns the map.
     let mut kaart=false;
     let answer=if web_traffic_intent(&vraag){
-        if b.grants.layers&&b.allowed(){let (text,available)=crate::public_info::web_traffic_read().await;kaart=available&&b.allowed();text}
+        if b.grants.layers&&b.allowed(){let (text,available)=crate::public_info::web_traffic_read(&b.owner).await;kaart=available&&b.allowed();text}
         else{"Ik kan de actuele file-informatie niet raadplegen via deze werkverbinding.".into()}
     }else{crate::hermes::web_question(&b.owner,&vraag,&serde_json::to_value(recent).ok()?,||b.allowed()&&b.grants.hermes).await?};
     if !b.allowed(){return None;}

@@ -18,7 +18,7 @@ export type NotesOwner={id:string;email:string};
 export type NotesFolder={id:string;name:string;url:string};
 export type NotesBlock={kind:"title"|"subtitle"|"date"|"heading"|"subheading"|"paragraph"|"divider"|"source";text:string;url?:string};
 export type NotesDocument={id:string;title:string;body:string;blocks:NotesBlock[];revisionId:string;url:string};
-export class NotesError extends Error{constructor(public status:number,message:string){super(message)}}
+export class NotesError extends Error{constructor(public status:number,message:string,public code?:string,public applied?:"body"|"rename"|"unknown"){super(message)}}
 const fail=(status:number,message:string):never=>{throw new NotesError(status,message)};
 export const notesConfigured=()=>Boolean(process.env.AUTH_GOOGLE_ID&&process.env.AUTH_GOOGLE_SECRET&&process.env.AUTH_SECRET);
 export const idOK=(id:unknown):id is string=>typeof id==="string"&&/^[A-Za-z0-9_-]{10,200}$/.test(id);
@@ -104,7 +104,7 @@ function parseDoc(d:any,id:string){
   }
   if(!body.endsWith("\n")||!bodyOK(body.slice(0,-1)))fail(409,"Deze notitie kan Focus niet veilig bewerken.");return {doc:{id,title:d.title,body:body.slice(0,-1),blocks,revisionId:d.revisionId,url:docURL(id)} as NotesDocument,tabId,positions};
 }
-async function readDoc(s:NotesSession,id:string,fetcher:typeof fetch){const f=await file(s.token,id,fetcher);assertNote(f,id,s);const d=await google(`${DOCS}/${id}?includeTabsContent=true&suggestionsViewMode=SUGGESTIONS_INLINE`,s.token,{},fetcher);return parseDoc(d,id);}
+async function readDoc(s:NotesSession,id:string,fetcher:typeof fetch){const f=await file(s.token,id,fetcher);assertNote(f,id,s);const d=await google(`${DOCS}/${id}?includeTabsContent=true&suggestionsViewMode=SUGGESTIONS_INLINE`,s.token,{},fetcher);return {...parseDoc(d,id),fileName:f.name as string};}
 export async function getNote(s:NotesSession,id:string,fetcher:typeof fetch=fetch){return (await readDoc(s,id,fetcher)).doc;}
 export function noteChanges(before:string,after:string,tabId:string,offset=1){const a=Array.from(before),b=Array.from(after);let prefix=0,suffix=0;while(prefix<a.length&&prefix<b.length&&a[prefix]===b[prefix])prefix++;while(suffix<a.length-prefix&&suffix<b.length-prefix&&a[a.length-1-suffix]===b[b.length-1-suffix])suffix++;const start=offset+a.slice(0,prefix).join("").length,end=offset+before.length-a.slice(a.length-suffix).join("").length,replacement=b.slice(prefix,b.length-suffix).join("");const requests:any[]=[];if(end>start)requests.push({deleteContentRange:{range:{startIndex:start,endIndex:end,tabId}}});if(replacement)requests.push({insertText:{location:{index:start,tabId},text:replacement}});return requests;}
 export function structuredChanges(old:NotesBlock[],next:NotesBlock[],positions:number[],tabId:string){if(!Array.isArray(next)||old.length!==next.length||next.length>120||next.some((v,i)=>!validBlock(v)||v.kind!==old[i].kind||v.url!==old[i].url||["title","date","divider"].includes(v.kind)&&v.text!==old[i].text))fail(409,"Bewerk de tekstblokken zonder hun structuur, titel, datum of bronlinks te wijzigen.");const requests:any[]=[];for(let i=old.length-1;i>=0;i--)requests.push(...noteChanges(old[i].text,next[i].text,tabId,positions[i]));return requests;}
@@ -127,26 +127,45 @@ export async function createNote(s:NotesSession,title:string,subtitle:string,bod
 
 // Explicit replacement of one existing, app-owned recipe note. The regular
 // same-structure PATCH path stays unchanged. No file creation or deletion.
+// A provider acknowledgement and readback are separate stages. Never repeat
+// a document-changing request after a timeout or inconsistent readback.
+const sameBlocks=(a:NotesBlock[],b:NotesBlock[])=>JSON.stringify(a)===JSON.stringify(b);
+const pause=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
+async function readReplaced(s:NotesSession,id:string,blocks:NotesBlock[],expectedName:string,previousName:string,fetcher:typeof fetch,deadline:number){
+  for(const wait of [0,250,750]){
+    if(Date.now()+wait>=deadline)break;if(wait)await pause(wait);
+    try{
+      const remaining=deadline-Date.now();if(remaining<=0)break;
+      const bounded:typeof fetch=(url,init)=>fetcher(url,{...init,signal:AbortSignal.any([...(init?.signal?[init.signal]:[]),AbortSignal.timeout(Math.max(1,deadline-Date.now()))])});
+      const v=await readDoc(s,id,bounded);
+      if(v.doc.id!==id||!sameBlocks(v.doc.blocks,blocks))continue;
+      // Drive file.name is authoritative for the archive/title. Docs may
+      // briefly report the former name after a confirmed same-ID rename.
+      if(v.fileName===expectedName&&(v.doc.title===expectedName||v.doc.title===previousName))return {...v,doc:{...v.doc,title:v.fileName}};
+    }catch{/* retry only read-only verification of the same ID */}
+  }
+  return null;
+}
 export async function replaceNote(s:NotesSession,id:string,revisionId:string,expectedTitle:string,title:string,subtitle:string,body:NotesBlock[],researchAt?:number,fetcher:typeof fetch=fetch){
   if(typeof revisionId!=="string"||!revisionId||revisionId.length>300||!titleOK(expectedTitle))fail(400,"Benoem de bestaande notitie en bevestigde revisie.");
-  const blocks=composeBlocks(title,subtitle,body,researchAt),current=await readDoc(s,id,fetcher);
-  if(current.doc.revisionId!==revisionId||current.doc.title!==expectedTitle)fail(409,"De bestaande notitie is intussen gewijzigd. Open haar opnieuw.");
+  const deadline=Date.now()+45_000,blocks=composeBlocks(title,subtitle,body,researchAt),current=await readDoc(s,id,fetcher);
+  if(current.doc.revisionId!==revisionId||current.doc.title!==expectedTitle||current.fileName!==expectedTitle)throw new NotesError(409,"De bestaande memo is intussen gewijzigd. Open haar opnieuw.","replace_preflight");
   const tabId=current.tabId,oldLength=current.doc.body.length,formatted=formatNote(blocks,tabId);
   const requests:any[]=[];
   if(oldLength)requests.push({deleteContentRange:{range:{startIndex:1,endIndex:oldLength+1,tabId}}});
-  // Reset the remaining mandatory paragraph before inserting. Reset links
-  // and explicit inline styles of the new text, then apply our actual blocks.
   requests.push({updateParagraphStyle:{range:{startIndex:1,endIndex:2,tabId},paragraphStyle:{namedStyleType:"NORMAL_TEXT"},fields:"namedStyleType,borderBottom,spaceAbove,spaceBelow,lineSpacing,alignment"}});
   requests.push(formatted[0]);const bodyLength=blocks.map(b=>b.text).join("\n").length;
   if(bodyLength)requests.push({updateTextStyle:{range:{startIndex:1,endIndex:bodyLength+1,tabId},textStyle:{},fields:"link,bold,italic,underline,strikethrough,foregroundColor,fontSize"}});
   requests.push(...formatted.slice(1));
-  await google(`${DOCS}/${id}:batchUpdate`,s.token,{method:"POST",body:JSON.stringify({requests,writeControl:{requiredRevisionId:revisionId}})},fetcher);
-  const replaced=await readDoc(s,id,fetcher);if(replaced.doc.title!==expectedTitle||JSON.stringify(replaced.doc.blocks)!==JSON.stringify(blocks))fail(409,"De inhoud is gewijzigd, maar kon niet volledig worden bevestigd. Open de bestaande notitie opnieuw.");
-  if(title.trim()!==expectedTitle){
-    // Rename only the same file, after revalidating its owner and content.
-    await google(`${DRIVE}/files/${id}?fields=id,name`,s.token,{method:"PATCH",body:JSON.stringify({name:title.trim()})},fetcher);
-  }
-  const verified=await getNote(s,id,fetcher);
-  if(verified.id!==id||verified.title!==title.trim()||JSON.stringify(verified.blocks)!==JSON.stringify(blocks))fail(409,"De bestaande notitie is bewerkt, maar titel of inhoud kon niet volledig worden bevestigd. Controleer haar in Google Docs.");
-  return verified;
+  // Reconcile an uncertain response by reading, never retrying the mutation.
+  let bodyAck=false;try{await google(`${DOCS}/${id}:batchUpdate`,s.token,{method:"POST",body:JSON.stringify({requests,writeControl:{requiredRevisionId:revisionId}})},fetcher);bodyAck=true}catch{/* response may have been lost */}
+  const replaced=await readReplaced(s,id,blocks,expectedTitle,expectedTitle,fetcher,deadline);
+  if(!replaced)throw new NotesError(409,bodyAck?"Google heeft de inhoud gewijzigd, maar de eindcontrole is nog niet rond. Open dezelfde memo; sla niet opnieuw op.":"De Google-bewerking is niet bevestigd. Controleer dezelfde memo; sla niet opnieuw op.",bodyAck?"replace_body_pending":"replace_batch_unconfirmed",bodyAck?"body":"unknown");
+  if(title.trim()===expectedTitle)return replaced.doc;
+  // Exact body already verified. Rename once, then reconcile through the
+  // authoritative Drive metadata and actual Google Docs structured contents.
+  let renameAck=false;try{const result=await google(`${DRIVE}/files/${id}?fields=id,name`,s.token,{method:"PATCH",body:JSON.stringify({name:title.trim()})},fetcher);renameAck=result.id===id&&result.name===title.trim()}catch{/* may have succeeded; only read back */}
+  const verified=await readReplaced(s,id,blocks,title.trim(),expectedTitle,fetcher,deadline);
+  if(verified)return verified.doc;
+  throw new NotesError(409,renameAck?"Google heeft de memo gewijzigd en hernoemd; alleen de eindcontrole is nog niet rond. Open dezelfde memo, sla niet opnieuw op.":"De inhoud van de memo is bevestigd; de nieuwe titel nog niet. Open dezelfde memo, sla niet opnieuw op.",renameAck?"replace_confirmation_pending":"replace_rename_pending",renameAck?"rename":"body");
 }
