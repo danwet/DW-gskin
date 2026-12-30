@@ -4412,8 +4412,9 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
 
 /* Objectpop-up volgt het actuele kaartanker; de knop blijft sluitbaar. */
 .focus-kaart-punt.focus-kaart-punt-context{bottom:auto;left:0;top:0;visibility:hidden;width:max-content;max-width:320px;white-space:normal;overflow-wrap:anywhere;text-align:left;box-sizing:border-box;z-index:6}
-/* Inboxstatus: links, op dezelfde hoogte en met dezelfde knopmaat als Kaart bekijken. */
-@media (min-width:1024px){.focus-kaart-inboxstatus{top:12px;left:25px;right:auto;pointer-events:auto}.focus-kaart-inboxstatus .focus-kaart-knop{cursor:default}.focus-kaart-inboxstatus .focus-kaart-knop:hover{color:var(--ink);background:var(--glass-bg)}
+/* Inboxstatus: in beide kaartmodi onmiddellijk links van de kaartbediening.
+   Tijdens native kaartinitialisatie staat de zelfstandige fallback rechts. */
+@media (min-width:1024px){.focus-kaart-inboxstatus{top:11px;left:auto;right:25px;pointer-events:auto}.focus-kaart-inboxstatus .focus-kaart-knop{cursor:default}.focus-kaart-inboxstatus .focus-kaart-knop:hover{color:var(--ink);background:var(--glass-bg)}
   .focus-kaart-inboxstatus-inline{position:static;flex:none;display:flex}
   .focus-kaart-bediening:has(>.focus-kaart-inboxstatus-inline){max-width:calc(100% - 25px)}
   .focus-kaart-bediening:has(>.focus-kaart-inboxstatus-inline)>.focus-kaart-label{min-width:0}
