@@ -173,6 +173,25 @@ export function stopActieveFileMelding(account:string):boolean{
   for(const rij of [wachtrij,bewaard])for(let i=rij.length-1;i>=0;i--)if(rij[i].onderzoek?.bron==="verkeer-monitor")rij.splice(i,1);
   verversMuteAandacht();return true;
 }
+// Manual line-game interruption applies to every automatic notification,
+// not only Filemon. Detach first so late async completion cannot mark heard,
+// advance a multi-part summary, reopen a call or requeue the same playback.
+export const kanStopActieveMelding=(account:string)=>account===owner&&!locked&&!!actief&&!leesPhonicState().active&&!leesPhonicState().screenWaiting;
+export function stopActieveMelding(account:string):boolean{
+  if(stopActieveFileMelding(account))return true;
+  if(!kanStopActieveMelding(account))return false;
+  const t=actief!;
+  actief=null;t.controller.abort();t.stop?.();
+  clearTimeout(timer);timer=undefined;
+  const restore=(t as typeof t & {restore?:()=>void}).restore;
+  if(t.owedId){if(!failedResearch.some(a=>a.owedId===t.owedId))failedResearch.push(t);logUitspraak(t,"not_delivered");}
+  else if(t.onderzoek){logUitspraak(t,"not_delivered");}
+  else if(restore)restore();
+  else if(t.verplicht||t.mailIds?.length)bewaard.unshift(t);
+  goedkeuring=false;aanbodGedaan=true;
+  verversMuteAandacht();
+  return true;
+}
 /** Remove only pending generic national alerts when this policy is loaded.
  * A pending message is not heard; never invoke its delivery callback or touch
  * explicit research, appointment/commute reminders or an active speech turn. */

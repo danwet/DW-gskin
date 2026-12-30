@@ -42,6 +42,16 @@ pub(crate) fn begin_background(owner:&str,id:u64,query:&str)->bool{
     let Ok(mut b)=BACKGROUND.lock()else{return false};if b.as_ref().is_some_and(|b|b.at.elapsed()<b.max_age){return false}
     s.used=true;*b=Some(Background{owner:owner.into(),id,epoch:s.epoch,at:Instant::now(),max_age:Duration::from_secs(180),query:clean_text(query,120),allow_partial:explicit_partial_authorization(&s.text),replace:None,claim:None});true
 }
+/// A new-memo authorization was durably captured on the original research
+/// root before any provider dispatch. Retry is already explicitly authorized
+/// by the live owner and the ledger guarantees no memo operation existed.
+pub(crate) fn begin_background_retry(owner:&str,id:u64,retry:&crate::assignment_register::ResearchRetry)->bool{
+    if retry.memo!=Some(true)||!retry.memo_create||!crate::phonic::notes_background_ok(owner)||!ready(owner)||
+        retry.query.trim().is_empty()||retry.query.chars().count()>180||retry.query.chars().any(|c|c.is_control()){return false}
+    let Ok(mut slot)=SLOT.lock()else{return false};let Some(s)=slot.as_mut().filter(|s|valid(s,owner)&&s.done&&!s.used)else{return false};
+    let Ok(mut b)=BACKGROUND.lock()else{return false};if b.as_ref().is_some_and(|b|b.at.elapsed()<b.max_age){return false}
+    s.used=true;*b=Some(Background{owner:owner.into(),id,epoch:s.epoch,at:Instant::now(),max_age:Duration::from_secs(180),query:clean_text(&retry.query,120),allow_partial:false,replace:None,claim:None});true
+}
 fn recipe_replace_intent(turn:&str)->bool{
     let n=norm(turn);let w=n.split_whitespace().collect::<Vec<_>>();
     !w.iter().any(|w|matches!(*w,"geen"|"voorbeeld"|"bijvoorbeeld"|"misschien"|"annuleer"))&&!["niet vervangen","niet aanpassen","niet omzetten","niet wijzigen","niet veranderen","vervang niet","verander niet","wijzig niet","niet om"].iter().any(|v|n.contains(v))&&

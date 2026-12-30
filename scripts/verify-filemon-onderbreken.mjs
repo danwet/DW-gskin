@@ -6,7 +6,7 @@ const storage=new Map();globalThis.localStorage={getItem:k=>storage.get(k)??null
 const w=new EventTarget();globalThis.window=Object.assign(w,{setTimeout,clearTimeout});globalThis.document={documentElement:{hasAttribute:()=>true}};
 const {zetSamAccount,isSamAudioSpelend,isSamLokaleSpraakBezig}=await import('../lib/sam-stem.ts');
 const {zetPhonicState}=await import('../lib/phonic-live.ts');
-const {zetMeldingAccount,speelSamOnderzoeksresultaat,zetSamMute,stopActieveFileMelding,kanStopActieveFileMelding}=await import('../lib/sam-melding.ts');
+const {zetMeldingAccount,speelSamOnderzoeksresultaat,zetSamMute,stopActieveFileMelding,kanStopActieveFileMelding,stopActieveMelding,kanStopActieveMelding}=await import('../lib/sam-melding.ts');
 const account='synthetic@example.invalid';storage.set('gskin-phonic-config-v1:'+account,JSON.stringify({enabled:true,delen:true,voice:'sabrina'}));
 const bytes=new Uint8Array(44);bytes.set(new TextEncoder().encode('RIFF'));
 let hold=true,locked=true;const generated=[],events=[],journal=[];
@@ -40,7 +40,13 @@ w.dispatchEvent(new CustomEvent('gskin:phonic',{detail:{type:'melding_toestemmin
 const before=generated.length;assert.equal(stopActieveFileMelding(account),true);assert.equal(isSamAudioSpelend(),false);hold=false;ended();await tick(700);assert.equal(generated.length,before,'no resumed catch-up');
 // Explicit traffic research likewise stops, skips the after-speech hook, and remains unheard.
 hold=true;let after=false;speelSamOnderzoeksresultaat(account,{...file('f','verkeer'),na:async()=>{after=true;}});await tick();assert(stopActieveFileMelding(account));hold=false;await tick(120);assert.equal(after,false);
-// Non-traffic speech remains under existing controls.
-hold=true;speelSamOnderzoeksresultaat(account,{id:'news',bron:'nieuws',tekst:'Fictief nieuws'});await tick();assert(isSamAudioSpelend());assert.equal(stopActieveFileMelding(account),false);hold=false;await tick(120);assert.equal(isSamAudioSpelend(),false);
-const ui=readFileSync('components/GskinBriefingSpraak.tsx','utf8');assert(ui.indexOf('stopActieveFileMelding(account)')<ui.indexOf('if (isPhonicActief() || live.screenWaiting)'));assert.match(ui,/Voorlezen gestopt/);
-console.log('File stop: immediate meter/rust, native cancel+stop, no heard or replay, consent-summary, explicit traffic, other speech unchanged');
+// Explicit non-traffic research stops immediately; it remains owed and is
+// not marked delivered or played again when the native ending event arrives.
+hold=true;let afterNews=false;speelSamOnderzoeksresultaat(account,{id:'news',bron:'nieuws',tekst:'Fictief nieuws',na:async()=>{afterNews=true;}});await tick();assert(isSamAudioSpelend());assert.equal(stopActieveFileMelding(account),false);assert(kanStopActieveMelding(account));assert.equal(stopActieveMelding('other@example.invalid'),false);
+const generatedBefore=generated.length;assert.equal(stopActieveMelding(account),true);assert.equal(isSamAudioSpelend(),false);assert.equal(isSamLokaleSpraakBezig(),false);assert.equal(journal.at(-1).status,'not_delivered');hold=false;ended();await tick(700);assert.equal(generated.length,generatedBefore);assert(!afterNews);
+// Cancel while a dependent map/preparation step is unresolved; late result
+// must not generate audio or continue the task.
+let finishPrep;const prep=new Promise(resolve=>{finishPrep=resolve});speelSamOnderzoeksresultaat(account,{id:'prep',bron:'nieuws',tekst:'Fictieve voorbereiding',voorbereid:()=>prep});await tick();assert(kanStopActieveMelding(account));assert(stopActieveMelding(account));finishPrep('Gereed');await tick(700);assert.equal(generated.length,generatedBefore);assert.equal(stopActieveMelding(account),false);
+const ui=readFileSync('components/GskinBriefingSpraak.tsx','utf8');assert(ui.indexOf('stopActieveMelding(account)')<ui.indexOf('if (isPhonicActief() || live.screenWaiting)'));assert.match(ui,/Voorlezen gestopt/);
+zetMeldingAccount("");zetSamAccount("");
+console.log('Automatic speech stop: immediate native cancel+stop, no heard or replay, Filemon parity, explicit research and preparation cancellation');

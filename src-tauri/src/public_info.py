@@ -597,13 +597,15 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
     second=[(name,provider,1,alternate) if alternate!=query and i==0 else (name,provider,2,query) for i,(name,provider) in enumerate(engines)]
     tavily=[("tavily","tavily",i,query) for i in range(tavily_count)]
     plans=tavily[:1]+first[:1]+tavily[1:2]+first[1:]+tavily[2:]+second if tavily else first+second
-    rows=[];seen=set();issues=[];used=[];blocked=set();batches=0;attempted=0;inspected=0;domain_counts={}
+    rows=[];seen=set();issues=[];used=[];blocked=set();batches=0;successful=0;attempted=0;inspected=0;domain_counts={};stop_reason="planning_uitgeput"
     for name,provider,page,q in plans:
-        if batches>=DEEP_MAX_BATCHES:break
-        if deadline-time.monotonic()<2 or len(rows)>=DEEP_MAX_CANDIDATES or deep_sufficient(rows,local_review,desired):break
+        if batches>=DEEP_MAX_BATCHES:stop_reason="batchlimiet";break
+        if deadline-time.monotonic()<2:stop_reason="tijdslimiet";break
+        if len(rows)>=DEEP_MAX_CANDIDATES:stop_reason="kandidaatlimiet";break
+        if deep_sufficient(rows,local_review,desired):stop_reason="bevestigde_selectie";break
         if provider in blocked or (provider!="tavily" and cooldown(provider)):issues.append("zoekdienst_wachttijd");continue
         if batches:pause(min(2,max(0,deadline-time.monotonic()-1)))
-        if deadline-time.monotonic()<1:break
+        if deadline-time.monotonic()<1:stop_reason="tijdslimiet";break
         batches+=1
         try:
             if provider=="tavily":
@@ -616,6 +618,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
                 with client_class(timeout=min(8,max(1,int(deadline-time.monotonic())))) as client:
                     raw=client.text(q,region="nl-nl",max_results=10,backend=name,page=page)
             if not isinstance(raw,list):raise ValueError("unusable provider response")
+            successful+=1
             if raw:used.append(name)
             else:issues.append("geen_zoekresultaat")
             candidates=scout_candidates(raw[:10],query,checker,local_review)
@@ -645,8 +648,10 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
             except queue.Empty:break
             if value and value.get("bronstatus")=="gelezen":r.update(value);inspected+=1
         progress("sources",batches,len(rows),inspected)
-    if not rows:return scout_failure(issues or ["geen_zoekresultaat"])
-    return {"beschikbaar":True,"bron":"Scout: openbare webzoekresultaten via "+", ".join(dict.fromkeys(used)),"bron_type":"scout","opgehaald":now().isoformat(),"bronnen_gevonden":len(rows),"bronnen_gelezen":inspected,"batches":batches,"bronpogingen":list(dict.fromkeys(issues))[:8],"items":rows,"beperking":f"{inspected} van {len(rows)} unieke bronkandidaten hadden leesbare gecontroleerde openbare pagina-inhoud. Overige zijn alleen zoekfragmenten. Een bronkandidaat is geen bevestiging van een feit; noem onzekerheid, datum en bron, geen lange passages."}
+    read_domains={scout_domain(r["url"]) for r in rows if r["bronstatus"]=="gelezen"}
+    metrics={"planned_batches":min(DEEP_MAX_BATCHES,len(plans)),"attempted_batches":batches,"successful_batches":successful,"candidates":len(rows),"read_attempts":attempted,"read_pages":inspected,"candidate_domains":len(domain_counts),"read_domains":len(read_domains),"primary_read":sum(r["bronstatus"]=="gelezen" and r["brontype"]=="primaire_bron" for r in rows),"stop_reason":stop_reason}
+    if not rows:return {**scout_failure(issues or ["geen_zoekresultaat"]),"research_metrics":metrics}
+    return {"research_metrics":metrics,"beschikbaar":True,"bron":"Scout: openbare webzoekresultaten via "+", ".join(dict.fromkeys(used)),"bron_type":"scout","opgehaald":now().isoformat(),"bronnen_gevonden":len(rows),"bronnen_gelezen":inspected,"batches":batches,"bronpogingen":list(dict.fromkeys(issues))[:8],"items":rows,"beperking":f"{inspected} van {len(rows)} unieke bronkandidaten hadden leesbare gecontroleerde openbare pagina-inhoud. Overige zijn alleen zoekfragmenten. Een bronkandidaat is geen bevestiging van een feit; noem onzekerheid, datum en bron, geen lange passages."}
 
 def deep_search(query,local_review=None,desired=5,progress=lambda *_:None,budget=360,tavily_count=0,ask_tavily=None):
     if not safe_query(query):return failed("Zoek alleen met korte, openbare trefwoorden zonder privégegevens.")

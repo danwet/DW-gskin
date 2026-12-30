@@ -6,7 +6,7 @@ import { herhaalBinnenVenster, lijnKlikActie, liveLijnStatus, maakLijnbeweging, 
 import { abonneerSamAudio, isSamAudioSpelend, isSamSpraakBezig, leesSamAudioMeter, speelSam, type VoorbereideSamAudio, type VoorbereideSamBoodschap } from "@/lib/sam-stem";
 import { usePhonicState, isPhonicActief, leesPhonicMeter, leesPhonicConfig, PHONIC_CONFIG_EVENT, startPhonic, stopPhonic } from "@/lib/phonic-live";
 import { onthoudSamReactie, type SamContext } from "@/lib/sam-reactie";
-import { kanStopActieveFileMelding, stopActieveFileMelding, abonneerSamMute, leesOnderbrokenGesprek, sluitOnderbrokenGesprek } from "@/lib/sam-melding";
+import { kanStopActieveMelding, stopActieveMelding, abonneerSamMute, leesOnderbrokenGesprek, sluitOnderbrokenGesprek } from "@/lib/sam-melding";
 
 export const BriefingLijnenPlek = createContext<HTMLElement | null>(null);
 const GEHOORD_SLEUTEL = "focus-sam-gehoorde-briefings-v1";
@@ -120,7 +120,7 @@ export function GskinBriefingSpraak({ account, tekst, stemming, desktop, onLezen
       zetStatus("rust");
       return;
     }
-    if (stopActieveFileMelding(account)) { zetStatus("rust"); zetMelding("Voorlezen gestopt."); return; }
+    if (stopActieveMelding(account)) { zetStatus("rust"); zetMelding("Voorlezen gestopt."); return; }
     if (isPhonicActief() || live.screenWaiting) { stopPhonic(); return; }
     if (isSamSpraakBezig()) return;
     const vorig=laatsteSpraak.current;
@@ -193,10 +193,10 @@ export function GskinBriefingSpraak({ account, tekst, stemming, desktop, onLezen
     {!geladen && <img src="/atelier-lijnen-rust.svg" alt="" />}
     <svg ref={svg} viewBox="0 0 900 180" preserveAspectRatio="none" fill="none" />
   </div>, plek);
-  const label = live.screenWaiting&&!live.active ? "Stop Sams lokale analyse" : live.active ? "Stop live gesprek met Sam" : actief ? "Stop met voorlezen" : speeltAudio ? (kanStopActieveFileMelding(account)?"Stop met voorlezen van file-informatie":"Sam spreekt") : beschikbaar ? "Sam heeft een boodschap voor je. Klik om te luisteren." : phonicAan ? "Start live gesprek met Sam" : wachtOpBoodschap?"Sam bereidt een boodschap voor":"Vraag Sam wat je aandacht verdient";
+  const label = live.screenWaiting&&!live.active ? "Stop Sams lokale analyse" : live.active ? "Stop live gesprek met Sam" : actief ? "Stop met voorlezen" : kanStopActieveMelding(account) ? "Stop met voorlezen" : speeltAudio ? "Sam spreekt" : beschikbaar ? "Sam heeft een boodschap voor je. Klik om te luisteren." : phonicAan ? "Start live gesprek met Sam" : wachtOpBoodschap?"Sam bereidt een boodschap voor":"Vraag Sam wat je aandacht verdient";
   return createPortal(<>
     <button type="button" className="gskin-briefing-spraak" data-lijnstatus={visueel} aria-label={label} title={liveFout||label}
-      aria-pressed={actief || live.active || !!live.screenWaiting || kanStopActieveFileMelding(account)} onClick={bediening}>
+      aria-pressed={actief || live.active || !!live.screenWaiting || kanStopActieveMelding(account)} onClick={bediening}>
       {!geladen && <img src="/atelier-lijnen-rust.svg" alt="" aria-hidden="true" />}
       <svg ref={svg} aria-hidden="true" viewBox="0 0 900 180" preserveAspectRatio="none" fill="none" />
     </button>

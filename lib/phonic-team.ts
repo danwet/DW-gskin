@@ -20,7 +20,8 @@ const stamp=(v:unknown,nu:Date):string|null=>{
 };
 const pendingInfo=(v:unknown,nu:Date)=>{const p=record(v);return typeof p.count==='number'&&Number.isSafeInteger(p.count)&&p.count>0&&p.count<=16?{aantal:p.count,sinds:stamp(p.since,nu),context_verlopen:p.context_expired===true}:null;};
 const lastAssignment=(v:unknown,nu:Date)=>{const p=record(v),status=known(p.status,{geslaagd:'geslaagd',mislukt:'mislukt',geannuleerd:'geannuleerd'}),kind=known(p.kind,{opdracht:'opdracht',bronronde:'bronronde',memo:'memo'}),tijd=stamp(p.tijd,nu);return status&&kind&&tijd?{status,kind,tijd}:null;};
-const registeredInfo=(v:unknown,nu:Date)=>{const p=record(v),status=known(p.status,{accepted:'bezig',running:'bezig',awaiting_confirmation:'wacht op bevestiging',awaiting_daan:'wacht op Daan',dispatched:'provider bevestiging afwachten',confirmed:'geslaagd',cancelled:'geannuleerd',failed:'mislukt',unknown:'uitkomst onzeker'}),tijd=stamp(p.tijd,nu),reference=typeof p.reference==='string'&&/^\d{4}-\d{4,}(?:\.\d{2})?$/.test(p.reference)?p.reference:null;return status&&tijd&&reference?{status,tijd,referentie:reference}:null;};
+const registeredInfo=(v:unknown,nu:Date,working=false)=>{const p=record(v),research=record(p.research_status),live=p.runtime_active===true||(p.kind!=='research'&&working),status=p.status==='running'?(live?'bezig':research.result_available===true?'wacht op terugkoppeling':'open, geen actieve werkfase bevestigd'):known(p.status,{accepted:'wacht op start',awaiting_confirmation:'wacht op bevestiging',awaiting_daan:'wacht op Daan',dispatched:'provider bevestiging afwachten',confirmed:'geslaagd',cancelled:'geannuleerd',failed:'mislukt',unknown:'uitkomst onzeker'}),tijd=stamp(p.tijd,nu),reference=typeof p.reference==='string'&&/^\d{4}-\d{4,}(?:\.\d{2})?$/.test(p.reference)?p.reference:null;return status&&tijd&&reference?{status,tijd,referentie:reference,actief:p.status==='running'&&live}:null;};
+
 function safeName(v:unknown,role:string){
   return typeof v==='string'&&v.length>0&&v.length<=40&&/^[\p{L}\p{M}\p{N} '\u2019-]+$/u.test(v)&&!/\b(?:password|wachtwoord|api.?key|bearer|sk-|ph_)/i.test(v)?v:role;
 }
@@ -33,11 +34,11 @@ export function leesTeamStatus(raw:unknown,opt:TeamOptions){
   if(!peil||typeof d.moment_epoch!=='number'||Math.abs(nu.getTime()-d.moment_epoch*1000)>120_000)return unavailable('De lokale teamstatus is niet actueel.');
   const pendingBeschikbaar=d.pending_beschikbaar===true;
   const samPending=pendingBeschikbaar?pendingInfo(d.sam_wacht_op_daan,nu):null;
-  const registerBeschikbaar=d.register_beschikbaar===true,samRegister=registerBeschikbaar?registeredInfo(d.sam_register_opdracht,nu):null;
+  const registerBeschikbaar=d.register_beschikbaar===true,samRegister=registerBeschikbaar?registeredInfo(d.sam_register_opdracht,nu,d.sam_werkt===true):null;
   const items=Object.entries(roles).map(([role,label])=>{
     const candidates=(d.items as unknown[]).map(record).filter(x=>x.rol===role);
     const p=candidates.length===1?candidates[0]:{};
-    const wacht=pendingBeschikbaar?pendingInfo(p.wacht_op_daan,nu):null,register=registerBeschikbaar?registeredInfo(p.register_opdracht,nu):null;
+    const wacht=pendingBeschikbaar?pendingInfo(p.wacht_op_daan,nu):null,register=registerBeschikbaar?registeredInfo(p.register_opdracht,nu,p.werkt===true):null;
     if(p.ingericht!==true)return {rol:label,naam:label,status:register?.status==='wacht op Daan'?'wacht op Daan':wacht?'wacht op Daan':p.ingericht===false?'niet ingericht':'onbevestigd',...(wacht?{wacht_op_daan:wacht}:{}),...(register?{laatste_opdracht:register}:{})};
     const actief=p.werkt===true,mon=record(p.monitor),meta=record(p.laatste_metadata),rev=record(p.sam_controle);
     const geplande=role==='nieuws'||role==='route',sourceAt=stamp(mon.bronstand_op,nu);
@@ -69,7 +70,7 @@ export function leesTeamStatus(raw:unknown,opt:TeamOptions){
     };
   });
   return {beschikbaar:true,bron:'Lokaal agentkantoor',peilmoment:peil,automatische_bewaking:opt.hermesAan,
-    sam: samRegister?.status==='wacht op Daan'?'wacht op Daan':samRegister?.status==='uitkomst onzeker'?'uitkomst onzeker':d.sam_werkt===true?'lokale opdracht actief':samPending?'wacht op Daan':pendingBeschikbaar?'geen andere lokale opdracht gemeld':'wachtstatus van Sam niet bevestigd',sam_laatste_opdracht:samRegister??(samPending?{status:'wacht op Daan',...samPending}:d.sam_werkt===true?{status:'bezig'}:d.register_beschikbaar===false?{status:'opdrachtenregister niet bevestigd'}:pendingBeschikbaar?lastAssignment(d.sam_laatste_opdracht,nu):null),register_beschikbaar:registerBeschikbaar,pending_beschikbaar:pendingBeschikbaar,...(d.sam_werkt===true&&typeof d.sam_taak==='string'&&taken.has(d.sam_taak)?{sam_taak:d.sam_taak}:{}),historie:d.historie_beschikbaar!==true?'logboek niet beschikbaar':d.historie_volledig===true?'bevestigde lokale logmomenten':'begrensde historie, ontbrekende momenten niet bevestigd',items};
+    sam: samRegister?.status==='wacht op Daan'?'wacht op Daan':samRegister?.status==='uitkomst onzeker'?'uitkomst onzeker':samRegister?.actief===true?'lokale opdracht actief':d.sam_werkt===true&&!samRegister?'lokale opdracht actief':samPending?'wacht op Daan':pendingBeschikbaar?'geen andere lokale opdracht gemeld':'wachtstatus van Sam niet bevestigd',sam_laatste_opdracht:samRegister??(samPending?{status:'wacht op Daan',...samPending}:d.sam_werkt===true?{status:'bezig'}:d.register_beschikbaar===false?{status:'opdrachtenregister niet bevestigd'}:pendingBeschikbaar?lastAssignment(d.sam_laatste_opdracht,nu):null),register_beschikbaar:registerBeschikbaar,pending_beschikbaar:pendingBeschikbaar,...(d.sam_werkt===true&&typeof d.sam_taak==='string'&&taken.has(d.sam_taak)?{sam_taak:d.sam_taak}:{}),historie:d.historie_beschikbaar!==true?'logboek niet beschikbaar':d.historie_volledig===true?'bevestigde lokale logmomenten':'begrensde historie, ontbrekende momenten niet bevestigd',items};
 }
 export async function phonicTeam(account:string,parameters:unknown,opt:TeamOptions){
   const p=record(parameters);
