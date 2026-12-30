@@ -9,6 +9,7 @@ mod agenda_voice;
 mod notes_voice;
 mod memo_design;
 mod memo_receipt;
+mod memo_retry;
 mod memo_pdf;
 mod hvc;
 mod public_info;
@@ -86,16 +87,16 @@ fn set_web_pending(cookie:&str,account:&str,pending:bool)->bool{
     let Ok(mut p)=WEB_PENDING.lock() else{return false};*p=Some((a.clone(),pending));true
 }
 fn bind_work_owner(cookie:&str,email:Option<&str>){
-    let mut changed=false;let mut next=None;
-    if let Ok(mut owner)=VERIFIED_WORK_OWNER.lock(){let previous=owner.as_ref().map(|(_,a)|a.clone());if let Some(email)=email.filter(|s|!s.trim().is_empty()&&!cookie.is_empty()){*owner=Some((cookie_fingerprint(cookie),email.trim().to_ascii_lowercase()));}else if owner.as_ref().is_some_and(|(h,_)|h==&cookie_fingerprint(cookie)){*owner=None;}next=owner.as_ref().map(|(_,a)|a.clone());changed=previous!=next;if changed{WORK_OWNER_GENERATION.fetch_add(1,Ordering::AcqRel);}}
-    if changed{notes_voice::invalidate();clear_web_pending();work_web_bridge::revoke_active();hermes::clear_web_context();#[cfg(not(test))]if let Some(account)=next{office::ensure_scout_profile(&account);office::ensure_designer_profile(&account);tauri::async_runtime::spawn(work_web_bridge::activate_from_keychain(account));}}
+    let mut changed=false;let mut next=None;let mut previous_owner=None;
+    if let Ok(mut owner)=VERIFIED_WORK_OWNER.lock(){let previous=owner.as_ref().map(|(_,a)|a.clone());if let Some(email)=email.filter(|s|!s.trim().is_empty()&&!cookie.is_empty()){*owner=Some((cookie_fingerprint(cookie),email.trim().to_ascii_lowercase()));}else if owner.as_ref().is_some_and(|(h,_)|h==&cookie_fingerprint(cookie)){*owner=None;}next=owner.as_ref().map(|(_,a)|a.clone());changed=previous!=next;if changed{previous_owner=previous;WORK_OWNER_GENERATION.fetch_add(1,Ordering::AcqRel);}}
+    if changed{if let Some(old)=previous_owner.as_deref(){memo_retry::clear(old);}notes_voice::invalidate();clear_web_pending();work_web_bridge::revoke_active();hermes::clear_web_context();#[cfg(not(test))]if let Some(account)=next{office::ensure_scout_profile(&account);office::ensure_designer_profile(&account);tauri::async_runtime::spawn(work_web_bridge::activate_from_keychain(account));}}
 }
 fn work_owner_matches(cookie:&str,email:&str)->bool{!cookie.is_empty()&&VERIFIED_WORK_OWNER.lock().ok().is_some_and(|o|o.as_ref().is_some_and(|(h,a)|h==&cookie_fingerprint(cookie)&&a==&email.trim().to_ascii_lowercase()))}
 fn work_owner_generation(cookie:&str,owner:&str)->Option<u64>{let o=VERIFIED_WORK_OWNER.lock().ok()?;let (fingerprint,account)=o.as_ref()?;if cookie.is_empty()||fingerprint!=&cookie_fingerprint(cookie)||account!=&owner.trim().to_ascii_lowercase(){return None}Some(WORK_OWNER_GENERATION.load(Ordering::Acquire))}
 fn memo_guard(expected_owner:u64,actual_owner:Option<u64>,expected_cancel:u64,actual_cancel:u64,epoch_ok:bool,grant_ok:bool,lifecycle:bool)->Result<(),&'static str>{if actual_owner!=Some(expected_owner){return Err("notes_guard_owner")}if !epoch_ok{return Err("notes_guard_lock")}if actual_cancel!=expected_cancel{return Err("notes_guard_cancelled")}if !grant_ok{return Err("notes_guard_grant")}if !lifecycle{return Err("notes_guard_session")}Ok(())}
 fn memo_guard_failure(owner:&str,code:&'static str)->Response{crate::office::log_event(owner,"sam",code,"Memo-opdracht veilig onderbroken","De vaste veiligheidscontrole blokkeerde de opdracht vóór een providermutatie.",true);let reason=match code{"notes_guard_owner"=>"Je account of aanmelding is veranderd. Er is niets opgeslagen.","notes_guard_lock"=>"Het scherm werd vergrendeld. Er is niets opgeslagen.","notes_guard_cancelled"=>"De opdracht is geannuleerd. Er is niets opgeslagen.","notes_guard_grant"=>"De gekoppelde Google Drive-map is gewijzigd. Er is niets opgeslagen.",_=>"De bevestigde sessie of opdracht is verlopen. Er is niets opgeslagen."};Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","code":code,"reden":reason})).into_response()}
 pub(crate) fn verified_work_owner(email:&str)->bool{VERIFIED_WORK_OWNER.lock().ok().is_some_and(|o|o.as_ref().is_some_and(|(_,a)|a==&email.trim().to_ascii_lowercase()))}
-fn clear_work_owner(){if let Ok(mut o)=VERIFIED_WORK_OWNER.lock(){*o=None;WORK_OWNER_GENERATION.fetch_add(1,Ordering::AcqRel);}notes_voice::invalidate();clear_web_pending();werkafspraken::clear_server_proof();hermes::clear_web_context();work_web_bridge::revoke_active();}
+fn clear_work_owner(){let previous=if let Ok(mut o)=VERIFIED_WORK_OWNER.lock(){let old=o.take().map(|(_,a)|a);WORK_OWNER_GENERATION.fetch_add(1,Ordering::AcqRel);old}else{None};if let Some(old)=previous.as_deref(){memo_retry::clear(old);}notes_voice::invalidate();clear_web_pending();werkafspraken::clear_server_proof();hermes::clear_web_context();work_web_bridge::revoke_active();}
 static HOOFD_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 
 // Alleen het native YouTube-spelervenster: pre-roll of werkelijke Sam-playback.
@@ -2012,10 +2013,12 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         }
         (Method::POST,"/native/phonic/notes") => {
             let Ok(Json(a))=Json::<HueStemVraag>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let mut cookie=gskin.sessie().await.lock().await.clone();let Some(original_owner)=work_owner_generation(&cookie,&a.account)else{return StatusCode::FORBIDDEN.into_response()};let original_cancel=notes_voice::cancel_generation();
-            let (mut job,epoch,turn,background)=if let Some((job,epoch,turn))=notes_voice::take(&a.account,&a.id){(job,epoch,turn,false)}else if let Some((job,epoch))=notes_voice::take_background(&a.account,&a.id){(job,epoch,0,true)}else{return Json(json!({"beschikbaar":false,"reden":"Geen actuele bevestigde notitieopdracht."})).into_response()};
+            let (job,epoch,turn,background)=if let Some((job,epoch,turn))=notes_voice::take(&a.account,&a.id){(job,epoch,turn,false)}else if let Some((job,epoch))=notes_voice::take_background(&a.account,&a.id){(job,epoch,0,true)}else{return Json(json!({"beschikbaar":false,"reden":"Geen actuele bevestigde notitieopdracht."})).into_response()};
+            let (mut job,request_id,retrying)=match job{notes_voice::Job::Retry{request_id,job}=>(*job,request_id,true),job=>(job,a.id.clone(),false)};
             let failure=|reason:&str|Json(json!({"beschikbaar":false,"reden":reason})).into_response();let Some(package)=gskin.notes_package(&a.account).await else{return failure("Koppel eerst een eigen Google Drive-map via Instellingen.")};
             let refresh=|current:String,previous:&mut String|{if *previous!=current{crate::office::log_event(&a.account,"sam","notes_session_refreshed","Bevestigde Focus-sessie vernieuwd","Dezelfde geverifieerde eigenaar en mapmachtiging bleven geldig.",false);}*previous=current;};
             match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
+            let retry_attempt=match memo_retry::begin(&a.account,&request_id,&job,background,retrying){Ok(attempt)=>attempt,Err(_)=>return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"Ik kon de eerdere opdracht niet veilig bewaren of herhalen. Er is niets opgeslagen."})).into_response()};
             crate::office::log_event(&a.account,"sam","notes_prepare_started","Bevestigde notitieopdracht","Lokale notitieopdracht wordt voorbereid vóór een providermutatie.",false);
             let Ok(url)=gskin.backend.join("/api/focus-notities")else{return failure("Google Notities is niet bereikbaar.")};
             // Designer receives only already-authorized local memo blocks and
@@ -2038,7 +2041,8 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             if let Some(plan)=design.as_ref(){if let notes_voice::Job::Create{blocks,..}|notes_voice::Job::Replace{blocks,..}=&mut job{if !memo_design::media_review(&a.account,&plan.photo,blocks){if blocks.first().is_some_and(|b|b["kind"]=="image")&&blocks.get(1).is_some_and(|b|b["kind"]=="source"&&b["text"].as_str().is_some_and(|v|v.starts_with("Foto: "))){blocks.drain(..2);}else if blocks.iter().any(|b|b["kind"]=="image"){return failure("De opmaak van de illustratie kon niet veilig worden bevestigd; er is niets opgeslagen.")}}}}
             let mut replacing_id=None;let (method,mut body,label,reading)=match job{
                 notes_voice::Job::Resolve{title}=>(reqwest::Method::POST,json!({"action":"resolve","title":title}),None,true),
-                notes_voice::Job::Create{title,label,subtitle,blocks,research_at,..}=>(reqwest::Method::POST,json!({"title":title,"subtitle":subtitle,"blocks":blocks,"researchAt":research_at,"requestId":a.id}),Some(label),false),
+                notes_voice::Job::Create{title,label,subtitle,blocks,research_at,..}=>(reqwest::Method::POST,json!({"title":title,"subtitle":subtitle,"blocks":blocks,"researchAt":research_at,"requestId":request_id}),Some(label),false),
+                notes_voice::Job::Retry{..}=>return failure("Geen geldige eerdere opdracht."),
                 notes_voice::Job::Edit{id,revision,blocks}=>(reqwest::Method::PATCH,json!({"id":id,"revisionId":revision,"blocks":blocks}),None,false),
                 notes_voice::Job::Replace{target_title,known,title,label,subtitle,blocks,research_at,..}=>{
                     let request=if let Some((id,_))=known.as_ref(){let mut read=url.clone();read.query_pairs_mut().append_pair("id",id);gskin.client.get(read)}else{gskin.client.post(url.clone()).json(&json!({"action":"resolve","title":target_title}))};let Ok(r)=request.header(header::COOKIE,&cookie).header("x-focus-notes-grant",&package).timeout(Duration::from_secs(20)).send().await else{return failure("De bestaande receptnotitie kon niet uniek worden gecontroleerd.")};
@@ -2051,6 +2055,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             };
             if let Some(style)=design.as_ref(){body["designSpec"]=style.style.clone();}
             match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
+            if retry_attempt.as_ref().is_some_and(|attempt|!attempt.dispatch()){return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"Ik kon de opdracht niet veilig voor verzending vastleggen. Er is niets opgeslagen."})).into_response()}
             crate::office::log_event(&a.account,"sam","notes_write_started","Bevestigde memo-opdracht","De gecontroleerde opdracht wordt nu naar de gekoppelde provider gestuurd.",false);
             let response=gskin.client.request(method,url.clone()).header(header::COOKIE,&cookie).header("x-focus-notes-grant",&package).timeout(Duration::from_secs(46)).json(&body).send().await;
             let decoded=match response{Ok(r)=>{let status=r.status();r.json::<Value>().await.ok().map(|d|(status,d))},Err(_)=>None};
@@ -2062,8 +2067,9 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             if reading{if let Err(code)=gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{return memo_guard_failure(&a.account,code)}return Json(notes_voice::resolved(&a.account,turn,doc)).into_response()}
             let (Some(id),Some(title),Some(url))=(doc["id"].as_str().filter(|t|!t.is_empty()),doc["title"].as_str(),doc["url"].as_str())else{crate::office::log_event(&a.account,"sam","notes_receipt_shape_invalid","Google Docs-ontvangst niet geldig","Provider bevestigde HTTP maar niet de verwachte documentstructuur.",true);return failure("Geen bevestigde Google Docs-ID ontvangen.")};
             if url!=format!("https://docs.google.com/document/d/{id}/edit")||replacing_id.as_deref().is_some_and(|expected|expected!=id)||!doc["revisionId"].as_str().is_some_and(|s|!s.is_empty()){crate::office::log_event(&a.account,"sam","notes_receipt_id_invalid","Google Docs-ontvangst niet geldig","Document-ID, revisie of link kwam niet overeen.",true);return failure("Google Docs-link of bestaande notitie kon niet worden bevestigd.")}
+            if let Some(attempt)=retry_attempt.as_ref(){attempt.confirmed();}
             crate::office::log_event(&a.account,"sam","notes_provider_confirmed","Google Docs-memo bevestigd","Een geldig document-ID en revisie zijn door de provider bevestigd.",false);memo_design::application(&a.account,design.as_ref().map(|d|&d.style),data.get("designSpecApplied"));
-            let reminder=label.as_ref().and_then(|label|memo_receipt::queue(&a.account,&a.id,id,title,url,label));
+            let reminder=label.as_ref().and_then(|label|memo_receipt::queue(&a.account,&request_id,id,title,url,label));
             // Before mutation the exact original cookie/epoch was required.
             // After a confirmed write, same-owner cookie refresh cannot undo
             // success. Revalidate current authenticated owner; do not expose

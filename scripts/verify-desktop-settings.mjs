@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import {readFileSync as read} from 'node:fs';
 import {bredeInstellingenToegestaan,desktopSettingsGroups,desktopSettingsMeta,desktopSettingsRoot,desktopSettingsPath,zoekDesktopInstelling} from '../lib/desktop-settings.ts';
 const ids=desktopSettingsGroups.flatMap(g=>g.items.map(i=>i.id));
-assert.deepEqual(ids,['account','koppelingen','ai-accounts','assistent','agents','brein','weergave','thuis','status']);
+assert.deepEqual(ids,['account','koppelingen','ai-accounts','assistent','agents','logboek','brein','weergave','thuis','status']);
 assert.equal(desktopSettingsMeta('weergave').label,'Weergave');
 for(const id of ids){assert.equal(desktopSettingsRoot(id),id);assert.equal(desktopSettingsMeta(id).id,id);}
 assert.equal(zoekDesktopInstelling('microfoon',desktopSettingsMeta('assistent').zoek),true);
 assert.equal(zoekDesktopInstelling('WÉÉRLOCATIE',desktopSettingsMeta('weergave').zoek),true);
 const view=read('components/InstellingenView.tsx','utf8');
 const pages=[...view.split('type Pagina =')[1].split('const PROVIDER_OPTIONS')[0].matchAll(/id: "([^"]+)"/g)].map(m=>m[1]);
-for(const id of pages){assert.ok(ids.includes(desktopSettingsRoot(id)),id);assert.ok(view.includes(`case "${id}":`),`missing renderer ${id}`);assert.ok(view.includes(`{id:"${id}"}`)||view.includes(`{ id: "${id}"`)||['account','gmail','phonic','phonic-dashboard','phonic-instellingen'].includes(id),`missing navigation ${id}`);}
+for(const id of pages){assert.ok(ids.includes(desktopSettingsRoot(id)),id);assert.ok(view.includes(`case "${id}":`),`missing renderer ${id}`);assert.ok(view.includes(`{id:"${id}"}`)||view.includes(`{ id: "${id}"`)||['account','gmail','phonic','phonic-dashboard','phonic-instellingen','logboek'].includes(id),`missing navigation ${id}`);}
 assert.deepEqual(desktopSettingsPath({id:'sonos'}),[{id:'thuis'},{id:'sonos'}]);
 assert.deepEqual(desktopSettingsPath({id:'socialit'}),[{id:'koppelingen'},{id:'socialit'}]);
 assert.deepEqual(desktopSettingsPath({id:'gmail-koppeling'}),[{id:'koppelingen'},{id:'gmail-koppeling'}]);
@@ -22,7 +22,7 @@ assert.match(view,/if \(!breed&&window\.history\.state\?\.dwInstellingen\)/);
 assert.match(view,/if\(breed\)return;\s*const bijPop/);
 assert.match(view,/<PhonicInstellingen view="dashboard"\/>/);assert.match(view,/<PhonicInstellingen view="settings"\/>/);
 const css=read('app/globals.css','utf8');assert.match(css,/\[data-settings-root="agents"\][^\n]*max-width:\s*none/);
-console.log(`Desktop Settings: ${pages.length} real page renderers, 9 root groups, correct deep links, search, full-width team, desktop-only navigation, legacy mobile Phonic views preserved: OK`);
+console.log(`Desktop Settings: ${pages.length} real page renderers, 10 root entries, correct deep links, search, full-width team, desktop-only navigation, legacy mobile Phonic views preserved: OK`);
 
 const fixture={native:false,breed:true,iosStandalone:false,touchStandalone:false,privateMobile:false};
 assert.equal(bredeInstellingenToegestaan(fixture),true);

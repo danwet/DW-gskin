@@ -1830,6 +1830,7 @@ button.menubalk-tab {
 .atelier-tools .glas-balk {background:transparent;box-shadow:none;border:0}
 .atelier-account {width:30px;height:30px;display:grid;place-items:center;border-radius:50%;overflow:hidden;background:var(--atelier-line)}
 .atelier-account img {width:100%;height:100%;object-fit:cover}
+@media (min-width:1024px){.gskin2-dashboard .atelier-hero>.atelier-tools{height:30px;margin-block:-15px}.gskin2-dashboard .atelier-account{position:relative;flex:0 0 30px;pointer-events:auto}.gskin2-dashboard .atelier-account img{display:block;pointer-events:none}}
 .atelier-hero {display:flex;align-items:center;justify-content:space-between;position:relative;isolation:isolate;overflow:hidden;padding-block:44px 55px}
 @media (min-width:1024px) {
   .gskin2-dashboard > main > .atelier-hero {padding-block-start:var(--gskin2-kop-bovenruimte);margin-block-end:-40px}
@@ -4404,6 +4405,7 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
 @media(max-width:1050px){.focus-settings{grid-template-columns:218px minmax(0,1fr)}.focus-settings-workspace{padding:24px 28px}.focus-settings-tilegrid{grid-template-columns:1fr}}
 @media(max-width:700px){.focus-settings{grid-template-columns:minmax(140px,34%) minmax(0,1fr)}.focus-settings-sidebar{padding:15px 9px 12px}.focus-settings-brand{gap:7px;padding:3px 4px 13px}.focus-settings-brand strong{font-size:16px}.focus-settings-logomark{width:31px;height:31px}.focus-settings-brand small{font-size:9px}.focus-settings-search{margin-bottom:9px;padding:7px;gap:5px}.focus-settings-navgroup{margin-top:10px}.focus-settings-navbtn{font-size:12px;padding:8px 6px;gap:7px;min-height:36px;white-space:normal}.focus-settings-sidetitle{padding-inline:6px;font-size:9px}.focus-settings-profile{padding-inline:4px;gap:7px}.focus-settings-profile-copy small{display:none}.focus-settings-profile>svg{display:none}.focus-settings-workspace{padding:16px 14px 28px}.focus-settings-topbar{margin-bottom:20px}.focus-settings-crumb{gap:5px}.focus-settings-head h1{font-size:30px;letter-spacing:-1px}.focus-settings-head{margin-bottom:17px}.focus-settings-subback{position:static;margin-bottom:8px}.focus-settings-cardpad{padding:16px}.focus-settings-row{padding:12px;gap:9px}.focus-settings-iconbox{width:30px;height:30px}}
 .focus-settings[data-settings-root="agents"] .focus-settings-content{max-width:none}
+.focus-settings[data-settings-root="logboek"] .focus-settings-content{max-width:none}
 #app-inhoud.focus-settings-app{padding:0!important;height:100dvh;overflow:hidden}
 
 /* Focus kaart: same board, no replacement of the task or briefing state.
@@ -4613,6 +4615,11 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([data-actief=true]):not([hidden])) .focus-kaart-achtergrond .focus-kaart-rand.links{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak::before{content:"";top:calc(var(--gskin2-tabhoogte) + 1px);height:max(0px,calc(var(--gskin2-context-streep,100%) - var(--gskin2-tabhoogte) - 2px));background:color-mix(in srgb,var(--page) 86%,transparent)}
   .dark .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak::before{background:color-mix(in srgb,var(--page) 96%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+  /* In street mode there are no post-its behind the pane: let more cartography
+     show through while retaining the same panel bounds and glass treatment. */
+  .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true][data-actief=true]:not([hidden])) .gskin2-context-vak::before{background:color-mix(in srgb,var(--page) 74%,transparent)}
+  .dark .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true][data-actief=true]:not([hidden])) .gskin2-context-vak::before{background:color-mix(in srgb,var(--page) 80%,transparent)}
+
   :root:not(.dark) .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-columns:has(.gskin2-sticky-wall,.focus-postit-anker) .gskin2-context-vak::before{backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
   /* Doorzicht is alleen op het Mac-dashboard en wanneer de kaart echt klaar is. */
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-rail-kolom::after{background:transparent}

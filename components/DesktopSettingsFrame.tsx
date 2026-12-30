@@ -6,13 +6,13 @@ import {desktopSettingsGroups,desktopSettingsMeta,zoekDesktopInstelling,type Des
 import {VerifiedBadge} from "./VerifiedBadge";
 const iconen={person:UserRound,link:Link2,cpu:Cpu,spark:Sparkles,users:Users,brain:Brain,display:Monitor,home:House,shield:ShieldCheck,mail:Mail,calendar:CalendarDays,audio:AudioLines,wallet:Wallet,type:Type,weather:Thermometer,layers:Layers3,document:FileText,trash:Trash2};
 export function DesktopSettingsIconView({icon, size=17}:{icon:keyof typeof iconen;size?:number}){const Icon=iconen[icon];return <Icon size={size} strokeWidth={1.65} aria-hidden/>;}
-export function DesktopSettingsFrame({root,titel,subpagina,naam,initialen,foto,geverifieerd,thema,onRoot,onTerug,onKleurmodus,children}:{root:DesktopSettingsRoot;titel:string;subpagina:boolean;naam:string;initialen:string;foto:string|null;geverifieerd:boolean;thema:string;onRoot:(id:DesktopSettingsRoot)=>void;onTerug:()=>void;onKleurmodus:()=>void;children:ReactNode}){
+export function DesktopSettingsFrame({root,titel,subpagina,naam,initialen,foto,geverifieerd,thema,native,onRoot,onTerug,onKleurmodus,children}:{root:DesktopSettingsRoot;titel:string;subpagina:boolean;naam:string;initialen:string;foto:string|null;geverifieerd:boolean;thema:string;native:boolean;onRoot:(id:DesktopSettingsRoot)=>void;onTerug:()=>void;onKleurmodus:()=>void;children:ReactNode}){
   const [zoek,zetZoek]=useState("");const [fotoFout,zetFotoFout]=useState(false);const inhoud=useRef<HTMLElement|null>(null);
   useEffect(()=>zetFotoFout(false),[foto]);
   useEffect(()=>{inhoud.current?.scrollTo({top:0});},[root,titel]);
   const meta=desktopSettingsMeta(root),groep=desktopSettingsGroups.find(g=>g.items.some(i=>i.id===root));
   const selecteer=(id:DesktopSettingsRoot)=>{zetZoek("");onRoot(id);};
-  const zichtbareGroepen=desktopSettingsGroups.map(g=>({...g,items:g.items.filter(i=>zoekDesktopInstelling(zoek,`${i.label} ${i.zoek}`))})).filter(g=>g.items.length);
+  const zichtbareGroepen=desktopSettingsGroups.map(g=>({...g,items:g.items.filter(i=>(native||i.id!=="logboek")&&zoekDesktopInstelling(zoek,`${i.label} ${i.zoek}`))})).filter(g=>g.items.length);
   return <div className="focus-settings" data-focus-desktop-settings="" data-settings-root={root}>
     <aside className="focus-settings-sidebar">
       <Link href="/" aria-label="Terug naar Focus Studio" className="focus-settings-brand focus-ring">

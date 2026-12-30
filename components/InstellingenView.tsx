@@ -14,7 +14,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { DesktopSettingsFrame, DesktopSettingsIconView } from "./DesktopSettingsFrame";
 import { desktopSettingsPath, desktopSettingsRoot, type DesktopSettingsRoot } from "@/lib/desktop-settings";
 import { useBredeInstellingen } from "@/lib/use-brede-instellingen";
-import { HermesOffice } from "@/components/HermesOffice";
+import { HermesOffice,HermesOfficeLog } from "@/components/HermesOffice";
 import { ChevronRight } from "lucide-react";
 import { motion } from "framer-motion";
 import { Modal } from "@/components/kit/modal";
@@ -114,6 +114,7 @@ type Pagina =
   | { id: "temperatuur-keuze" }
   | { id: "weerlocatie-keuze" }
   | { id: "agents" }
+  | { id: "logboek" }
   | { id: "hermes" }
   | { id: "phonic" }
   | { id: "phonic-dashboard" }
@@ -597,6 +598,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
     "temperatuur-keuze": "Temperatuur",
     "weerlocatie-keuze": "Weerlocatie",
     agents: "Agents",
+    logboek: "Logboek",
     hermes: "Hermes",
     phonic: "Phonic",
     "phonic-dashboard": "Dashboard",
@@ -1114,6 +1116,8 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
         if(breed&&!desktop)return <div className="focus-settings-stack"><DesktopGroep titel="Agentkantoor"><div className="focus-settings-cardpad"><p className="text-[14px] leading-6 text-[var(--muted)]">Het live agentkantoor en de specialist-instructies worden beheerd in de Mac-app.</p></div></DesktopGroep><DesktopGroep titel="Mailtriage"><DesktopRij icon="cpu" label="Provider" value={providerLabel} onClick={()=>duw({id:"provider-keuze"})}/><DesktopRij icon="mail" label="Mailgeheugen" onClick={()=>duw({id:"mail-geheugen"})}/></DesktopGroep></div>;
         if(breed)return <HermesOffice onSam={()=>duw({id:"assistent"})}/>;
         return <Scherm titel="Agents" onTerug={terug}><AgentInstellingen provider={providerLabel} onProvider={()=>duw({id:"provider-keuze"})} onVoorkeuren={()=>duw({id:"persoonlijk"})} onAssistent={()=>duw({id:"assistent"})} onHermes={()=>duw({id:"hermes"})} onPhonic={()=>duw({id:"phonic"})}/></Scherm>;
+      case "logboek":
+        return breed&&desktop?<HermesOfficeLog/>:<Scherm titel="Logboek" onTerug={terug}><p>Het lokale logboek is beschikbaar in Focus voor Mac.</p></Scherm>;
       case "hermes":
         return <Scherm titel="Hermes" onTerug={terug}><HermesAgentInstellingen onBrein={()=>duw({id:"brein"})}/></Scherm>;
       case "phonic":
@@ -1393,7 +1397,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
   if(breed&&huidig){
     const root=desktopSettingsRoot(huidig.id),subpagina=huidig.id!==root;
     const titel=huidig.id==="status-metric"?metrics.find(m=>m.id===huidig.metric)?.label??"Systeem":paginaTitel[huidig.id];
-    return <DesktopInstellingenContext.Provider value={subpagina?"detail":"root"}><DesktopSettingsFrame root={root} titel={titel} subpagina={subpagina} naam={profiel.displayName||(account?.name??"").trim().split(/\s+/)[0]||naam} initialen={initialen} foto={account?.image??null} geverifieerd={!!account?.email} thema={settings.theme} onRoot={kiesDesktopRoot} onTerug={terug} onKleurmodus={()=>duw({id:"weergave-keuze"})}>
+    return <DesktopInstellingenContext.Provider value={subpagina?"detail":"root"}><DesktopSettingsFrame root={root} titel={titel} subpagina={subpagina} naam={profiel.displayName||(account?.name??"").trim().split(/\s+/)[0]||naam} initialen={initialen} foto={account?.image??null} geverifieerd={!!account?.email} thema={settings.theme} native={desktop} onRoot={kiesDesktopRoot} onTerug={terug} onKleurmodus={()=>duw({id:"weergave-keuze"})}>
       {inhoud(huidig)}{notice&&<p role="status" className="rounded-xl bg-[var(--blue-soft)] px-3 py-2 text-[13px] text-[var(--blue)]">{notice}</p>}
     </DesktopSettingsFrame>{naamModal}</DesktopInstellingenContext.Provider>;
   }

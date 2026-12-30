@@ -6,6 +6,7 @@ import {useBredeInstellingen} from "@/lib/use-brede-instellingen";
 import { leesSamMute,leesSamMuteAandacht,abonneerSamMute,zetSamMute } from "@/lib/sam-melding";
 import { useApp } from "./AppProvider";
 import { NotificationsBell } from "./NotificationsBell";
+import {AgentTeamPopup} from "@/components/AgentTeamPopup";
 import { useNotificaties } from "./use-notificaties";
 import { WeatherChip } from "./WeatherChip";
 
@@ -30,6 +31,7 @@ export function TopBar({ atelier = false, hideWeather = false }: { atelier?: boo
           zichtbare vlak klikbaar is. */}
       <div className={atelier ? "flex items-center" : "glas-balk mx-auto flex items-center rounded-full"}>
         {account?.email&&(desktop?<SamMuteKnop muted={muted} wacht={muteAandacht} onToggle={()=>void zetSamMute(!muted)}/>:breed?<WebSamMuteKnop account={account.email}/>:null)}
+        {atelier&&desktop&&hideWeather&&account?.email&&<AgentTeamPopup/>}
         <NotificationsBell
           items={topBar ? topBar.missedItems : eigen.gemist}
           newItems={topBar ? topBar.newItems : eigen.nieuw}

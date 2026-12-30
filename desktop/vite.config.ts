@@ -17,6 +17,7 @@ export default defineConfig({
       { find: "@spz-loader/core", replacement: pad("../lib/gev/no-splats.ts") },
       { find: "@/components/FocusKaart", replacement: pad("../components/FocusKaartDesktop.tsx") },
       { find: "@/components/HermesOffice", replacement: pad("../components/HermesOfficeDesktop.tsx") },
+      { find: "@/components/AgentTeamPopup", replacement: pad("../components/AgentTeamPopupDesktop.tsx") },
       { find: /^@\//, replacement: pad("../") },
     ],
   },
