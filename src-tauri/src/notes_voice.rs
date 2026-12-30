@@ -52,9 +52,11 @@ pub(crate) fn begin_background(owner:&str,id:u64,query:&str)->bool{
 pub(crate) fn begin_background_retry(owner:&str,id:u64,retry:&crate::assignment_register::ResearchRetry)->bool{
     if retry.memo!=Some(true)||!retry.memo_create||!crate::phonic::notes_background_ok(owner)||!ready(owner)||
         retry.query.trim().is_empty()||retry.query.chars().count()>180||retry.query.chars().any(|c|c.is_control()){return false}
-    let Ok(mut slot)=SLOT.lock()else{return false};let Some(s)=slot.as_mut().filter(|s|valid(s,owner)&&s.done&&!s.used)else{return false};
+    // The central controller already persisted the exact owner-approved
+    // output plan. Do not demand a second transient notes-tool authorization.
+    let epoch=crate::screen_lock::epoch();if !crate::phonic::notes_session_ok(owner)||!crate::screen_lock::permitted(true,epoch){return false}
     let Ok(mut b)=BACKGROUND.lock()else{return false};if b.as_ref().is_some_and(|b|b.at.elapsed()<b.max_age){return false}
-    s.used=true;*b=Some(Background{owner:owner.into(),id,epoch:s.epoch,at:Instant::now(),max_age:Duration::from_secs(180),query:clean_text(&retry.query,120),allow_partial:true,replace:None,claim:None});true
+    *b=Some(Background{owner:owner.into(),id,epoch,at:Instant::now(),max_age:Duration::from_secs(180),query:clean_text(&retry.query,120),allow_partial:true,replace:None,claim:None});true
 }
 fn recipe_replace_intent(turn:&str)->bool{
     let n=norm(turn);let w=n.split_whitespace().collect::<Vec<_>>();
@@ -253,6 +255,20 @@ pub(crate) fn claim_retained_memo(owner:&str,id:u64,reference:&str,root:&str,voi
     *slot=Some(Background{owner:owner.into(),id,epoch,at:Instant::now(),max_age:Duration::from_secs(180),query:String::new(),allow_partial:partial,replace:None,claim:Some((token.clone(),job))});
     RetainedMemoClaim::Ready{token,partial}
 }
+/// Resume only a known pre-dispatch job with its original operation ID.
+/// The separate temporary claim token is not a new provider operation.
+pub(crate) fn claim_recovered_operation(owner:&str,id:u64,root:&str,operation:&str,voice:bool)->RetainedMemoClaim{
+    if !ready(owner)||!crate::phonic::notes_background_ok(owner)||crate::screen_lock::locked()||voice&&!crate::phonic::notes_session_ok(owner){return RetainedMemoClaim::Blocked}
+    let epoch=crate::screen_lock::epoch();let Ok(mut slot)=BACKGROUND.lock()else{return RetainedMemoClaim::Blocked};
+    if slot.as_ref().is_some_and(|b|b.at.elapsed()<b.max_age){return RetainedMemoClaim::Blocked}
+    let mut bytes=[0u8;16];if getrandom::fill(&mut bytes).is_err(){return RetainedMemoClaim::Blocked}
+    let token=bytes.iter().map(|b|format!("{b:02x}")).collect::<String>();
+    if !crate::screen_lock::permitted(true,epoch){return RetainedMemoClaim::Blocked}
+    let Some(job)=crate::assignment_register::recover_prepared_operation(owner,root,operation)else{return RetainedMemoClaim::Missing};
+    let partial=crate::assignment_register::operation_authorized_partial(owner,operation);
+    *slot=Some(Background{owner:owner.into(),id,epoch,at:Instant::now(),max_age:Duration::from_secs(180),query:String::new(),allow_partial:partial,replace:None,claim:Some((token.clone(),Job::Retry{request_id:operation.into(),job:Box::new(job)}))});
+    RetainedMemoClaim::Ready{token,partial}
+}
 pub(crate) fn finish_background(owner:&str,id:u64,data:Option<&Value>,answer:&str,root_id:Option<&str>)->Option<(String,bool)>{
     if !crate::phonic::notes_background_ok(owner){note_background_problem(owner,"notes_owner_gate");return None}
     let mut slot=BACKGROUND.lock().ok()?;
@@ -270,9 +286,16 @@ pub(crate) fn finish_background(owner:&str,id:u64,data:Option<&Value>,answer:&st
         note_background_problem(owner,"notes_job_missing");return None
     }
     let mut bytes=[0u8;16];getrandom::fill(&mut bytes).ok()?;let token=bytes.iter().map(|v|format!("{v:02x}")).collect::<String>();if let Some(root)=root_id{
-        if data.is_some_and(|d|d["review_status"]=="gedeeltelijk")&&b.allow_partial{
-            if !crate::assignment_register::bind_partial_operation(owner,root,&token){return None}
-            crate::office::log_event(owner,"sam","notes_verified_partial_authorized","Voorlopige memo voorbereid","De uitdrukkelijk gewenste memo bevat alleen controleerbare deelbevindingen; de definitieve conclusie is niet bevestigd.",false);
+        let partial=data.is_some_and(|d|d["review_status"]=="gedeeltelijk");
+        if matches!(&job,Job::Create{..})&&crate::assignment_register::fresh_memo_output(owner,root){
+            // Durable exact job and operation are reserved together, before
+            // the volatile WebView claim. A restart can safely recover this
+            // same prepared operation without a new provider create.
+            if !crate::assignment_register::bind_fresh_memo_job(owner,root,&token,&job,partial){return None}
+            if partial{crate::office::log_event(owner,"sam","notes_verified_partial_authorized","Voorlopige memo voorbereid","De uitdrukkelijk gewenste memo bevat alleen controleerbare deelbevindingen; de definitieve conclusie is niet bevestigd.",false);}
+        }else if partial&&b.allow_partial{
+            // No fresh product proof means no implicit partial create.
+            return None
         }else if !crate::assignment_register::bind_operation(owner,root,&token){return None}
     }b.claim=Some((token.clone(),job));Some((token,false))
 }

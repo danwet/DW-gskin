@@ -446,7 +446,10 @@ static id takePhonicSendUnit(NSMutableArray *queue){
 @property NSTimeInterval idlePrefixTime;
 @property double micFrameTime;
 @property BOOL sayWelcomePending,sayWelcomeAwaiting,callbackCall,callbackResumed;
-@property NSInteger toolCount, wakeFailures;
+@property NSInteger toolCount,totalToolCount,wakeFailures;
+@property NSMutableSet<NSString*> *assignmentToolKeys;
+@property NSString *assignmentPromptID;
+@property BOOL assignmentPromptRendered;
 @property(nonatomic,copy) NSString *state;
 - (void)arm:(BOOL)enabled;
 - (void)start:(NSString *)key config:(NSDictionary *)config account:(NSString *)account limit:(NSInteger)limit resetDay:(NSInteger)resetDay remote:(BOOL)remote offer:(BOOL)offer wakeWanted:(BOOL)wakeWanted sayWelcome:(BOOL)sayWelcome;
@@ -464,6 +467,7 @@ static id takePhonicSendUnit(NSMutableArray *queue){
 - (void)schedulePCM:(AVAudioPCMBuffer*)buffer audible:(BOOL)audible;
 - (void)checkPlaybackDrain;
 - (void)confirmOfferPlayback;
+- (void)confirmAssignmentPromptPlayback;
 - (void)finishOutputNoise;
 - (void)calibrate;
 - (void)waitForCalibrationCapture:(NSUInteger)generation until:(NSTimeInterval)deadline;
@@ -1102,10 +1106,16 @@ static AVAudioPCMBuffer *unplayedSuffix(AVAudioPCMBuffer *b,AVAudioFrameCount co
     self.offerSent=YES;
     emit(@{@"type":@"offer_playback_complete",@"account":self.activeAccount?:@""});
 }
+- (void)confirmAssignmentPromptPlayback {
+    if(self.remote||!self.assignmentPromptID||!self.assignmentPromptRendered||!self.speechEnded||self.pendingFrames>0)return;
+    NSString *prompt=self.assignmentPromptID;self.assignmentPromptID=nil;self.assignmentPromptRendered=NO;
+    emit(@{@"type":@"assignment_prompt_played",@"account":self.activeAccount?:@"",@"confirmation_id":prompt});
+}
 - (void)schedulePCM:(AVAudioPCMBuffer*)buffer audible:(BOOL)audible {
     if(!self.player||!buffer)return;NSInteger n=buffer.frameLength;
     [self.pendingBuffers addObject:buffer];self.pendingFrames+=n;
     BOOL trackOffer=self.offerQuestion&&!self.offerSent&&audible;if(trackOffer)self.offerPending++;
+    NSString *trackAssignment=audible?self.assignmentPromptID:nil;
     NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
     // Keep a small amount of queued audio ahead of the live timeline. A
     // jitter buffer is inserted only on a fresh / genuinely drained queue,
@@ -1140,6 +1150,7 @@ static AVAudioPCMBuffer *unplayedSuffix(AVAudioPCMBuffer *b,AVAudioFrameCount co
         onMain(^{GskinPhonic *p=weak;if(!p||p.generation!=g||p.playGeneration!=pg||![p.pendingBuffers containsObject:buffer])return;
             [p.pendingBuffers removeObjectIdenticalTo:buffer];[p.pendingStarts removeObjectForKey:buffer];p.pendingFrames=MAX(0,p.pendingFrames-n);
             if(trackOffer&&p.offerPending){p.offerPending--;p.offerRendered=YES;[p confirmOfferPlayback];}
+            if(trackAssignment&&[p.assignmentPromptID isEqual:trackAssignment])p.assignmentPromptRendered=YES;[p confirmAssignmentPromptPlayback];
             if(!p.pendingFrames){if(p.ending){[p stop:YES reason:nil];}else [p checkPlaybackDrain];}
         });
     }];
@@ -1169,6 +1180,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
     if(!self.playbackDeadline&&!self.audibleDeadline){[self.playbackWatchdog invalidate];self.playbackWatchdog=nil;}
 }
 - (void)interrupt {
+    self.assignmentPromptID=nil;self.assignmentPromptRendered=NO;
     if(self.offerQuestion&&!self.offerSent)self.offerInterrupted=YES;
     if(self.remote){[self emitWorkEvent:@{@"type":@"remote_interrupt"}];return;}
     self.playGeneration++;self.idlePrefix=nil;self.idlePrefixTime=0;if(self.outputNoiseProcessor)focus_webrtc_output_discard(self.outputNoiseProcessor);[self.player stop];[self.pendingBuffers removeAllObjects];[self.pendingStarts removeAllObjects];self.pendingFrames=0;self.playbackDeadline=0;self.audibleDeadline=0;self.lastAudioChunkAt=0;[self.playbackWatchdog invalidate];self.playbackWatchdog=nil;[self.player play];
@@ -1227,7 +1239,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                     if(!p.remote)emit(@{@"type":@"dialogue_interrupted",@"account":p.activeAccount?:@"",@"text":[j[@"text"] isKindOfClass:NSString.class]?j[@"text"]:@""});
                     if(p.workLive){p.workSayInFlight=NO;p.workAudioSeen=NO;p.workAnswerAllowed=YES;}[p interrupt];[p setPhase:p.userSpeaking?@"listening":@"thinking" message:nil];
                 }
-                else if([type isEqual:@"user_finished_speaking"]){if(p.screenHandoff||(p.workLive&&p.workSayInFlight&&!p.userSpeaking)){[p receive];return;}p.userSpeaking=NO;p.awaitingReply=YES;[p emitWorkEvent:@{@"type":@"brain_input_done",@"account":p.activeAccount?:@""}];if(p.callbackCall&&!p.callbackResumed&&atomic_load(&callProviderTurns)>0){p.callbackResumed=YES;emit(@{@"type":@"call_callback_resumed",@"account":p.activeAccount?:@""});}[p billingSync];if(![p.state isEqual:@"speaking"])[p setPhase:@"thinking" message:nil];}
+                else if([type isEqual:@"user_finished_speaking"]){if(p.screenHandoff||(p.workLive&&p.workSayInFlight&&!p.userSpeaking)){[p receive];return;}BOOL completedUserTurn=p.userSpeaking;p.userSpeaking=NO;p.awaitingReply=YES;if(completedUserTurn){p.toolCount=0;[p.assignmentToolKeys removeAllObjects];}[p emitWorkEvent:@{@"type":@"brain_input_done",@"account":p.activeAccount?:@""}];if(p.callbackCall&&!p.callbackResumed&&atomic_load(&callProviderTurns)>0){p.callbackResumed=YES;emit(@{@"type":@"call_callback_resumed",@"account":p.activeAccount?:@""});}[p billingSync];if(![p.state isEqual:@"speaking"])[p setPhase:@"thinking" message:nil];}
                 else if([type isEqual:@"input_cancelled"]||[type isEqual:@"assistant_chose_not_to_respond"]){
                     if(p.screenHandoff||(p.workLive&&p.workSayInFlight&&[type isEqual:@"assistant_chose_not_to_respond"])){[p receive];return;}if([type isEqual:@"input_cancelled"]){if(!p.remote)atomic_fetch_add(&lastCancelledInputs,1);[p emitWorkEvent:@{@"type":@"brain_input_cancel",@"account":p.activeAccount?:@""}];}
                     p.userSpeaking=NO;p.awaitingReply=NO;[p billingSync];
@@ -1236,7 +1248,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                 else if([type isEqual:@"assistant_finished_speaking"]){if(!p.remote)emit(@{@"type":@"dialogue_assistant_finished",@"account":p.activeAccount?:@""});[p finishOutputNoise];
                     if(p.remote&&(!p.workLive||p.workAudioSeen))[p emitWorkEvent:@{@"type":@"remote_speech_ended"}];
                     if(p.workLive&&p.workAudioSeen){p.workSayInFlight=NO;p.workAudioSeen=NO;p.workAnswerAllowed=YES;p.awaitingReply=NO;[p workStage:@"speech_finished"];}
-                    p.speechEnded=YES;[p confirmOfferPlayback];if(p.remote||!p.pendingFrames)[p setPhase:p.awaitingReply?@"thinking":@"listening" message:nil];else [p checkPlaybackDrain];}
+                    p.speechEnded=YES;[p confirmOfferPlayback];[p confirmAssignmentPromptPlayback];if(p.remote||!p.pendingFrames)[p setPhase:p.awaitingReply?@"thinking":@"listening" message:nil];else [p checkPlaybackDrain];}
                 else if([type isEqual:@"assistant_ended_conversation"]){
                     if(p.screenHandoff||keepCallForSpeech(p.remote,p.workLive,p.userSpeaking,[p localSpeechRecently])){
                         if(p.workLive&&!p.workEndVetoLogged){p.workEndVetoLogged=YES;[p workStage:@"end_veto_speech"];}
@@ -1274,7 +1286,18 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                         BOOL workPublic=[name isEqual:@"internet_zoek"]&&p.remote&&p.workLive;
                         BOOL workFocus=[name isEqual:@"focus_overzicht"]&&p.remote&&p.workLive;
                         if([p.pendingTools containsObject:tid]){[p receive];return;}
-                        if(p.screenHandoff||(p.workLive&&!workHermes&&!workFocus&&!plan&&!workPublic&&!assignmentDecision)||(![name isEqual:@"focus_overzicht"]&&![name isEqual:@"brein_raadpleeg"]&&!screen&&!publicInfo&&!cachedNews&&!publicForm&&!location&&!workRoute&&!kaart&&!hue&&!consent&&!workHermes&&!plan&&!workPublic&&!notes&&!assignmentDecision)||++p.toolCount>8){
+                        if(assignmentDecision){
+                            NSDictionary *ap=[j[@"parameters"] isKindOfClass:NSDictionary.class]?j[@"parameters"]:@{};
+                            NSString *action=[ap[@"actie"] isKindOfClass:NSString.class]?ap[@"actie"]:@"";
+                            NSString *reference=[ap[@"referentie"] isKindOfClass:NSString.class]?ap[@"referentie"]:@"";
+                            NSString *key=[NSString stringWithFormat:@"%@|%@",action,reference];
+                            if([p.assignmentToolKeys containsObject:key]){
+                                [p send:@{@"type":@"tool_call_output",@"tool_call_id":tid,@"output":@{@"beschikbaar":@YES,@"status":@"already_handled",@"speak_once":@NO,@"wait_for_user":@YES,@"antwoord":@"Deze keuze wordt al verwerkt. Wacht op de gebruiker."}}];
+                                [p receive];return;
+                            }
+                            if(action.length<=24&&reference.length<=24)[p.assignmentToolKeys addObject:key];
+                        }
+                        if(p.screenHandoff||(p.workLive&&!workHermes&&!workFocus&&!plan&&!workPublic&&!assignmentDecision)||(![name isEqual:@"focus_overzicht"]&&![name isEqual:@"brein_raadpleeg"]&&!screen&&!publicInfo&&!cachedNews&&!publicForm&&!location&&!workRoute&&!kaart&&!hue&&!consent&&!workHermes&&!plan&&!workPublic&&!notes&&!assignmentDecision)||++p.toolCount>8||++p.totalToolCount>64){
                             if(assignmentDecision)[p emitWorkEvent:@{@"type":@"assignment_decision_stage",@"stage":@"tool_limit",@"account":p.activeAccount?:@""}];
                             [p send:@{@"type":@"tool_call_output",@"tool_call_id":tid,@"output":@{@"beschikbaar":@NO,@"reden":@"Niet beschikbaar."}}];
                         }
@@ -1286,7 +1309,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                                 NSString *ref=[params[@"referentie"] isKindOfClass:NSString.class]?params[@"referentie"]:@"";
                                 if(params.count==2&&([@[@"opnieuw",@"afsluiten",@"resultaat"] containsObject:action]||(!p.remote&&[@[@"memo",@"mondeling"] containsObject:action]))&&ref.length<=24&&ref.length>0){
                                     if(p.workLive){p.workSayInFlight=NO;p.workAudioSeen=NO;p.workAnswerAllowed=NO;p.workSayName=name;[p beginToolWait:tid kind:@"work_hermes" timeout:52];}
-                                    else [p beginToolWait:tid kind:@"local_tool" timeout:4];
+                                    else [p beginToolWait:tid kind:@"local_tool" timeout:14];
                                     [p emitWorkEvent:@{@"type":@"assignment_decision_stage",@"stage":@"dispatch",@"account":p.activeAccount?:@""}];
                                     [p emitWorkEvent:@{@"type":@"assignment_decision",@"id":tid,@"account":p.activeAccount?:@"",@"parameters":params,@"generation":@(p.generation)}];
                                 }else {[p emitWorkEvent:@{@"type":@"assignment_decision_stage",@"stage":@"invalid_shape",@"account":p.activeAccount?:@""}];[p toolOutput:@{@"id":tid,@"output":@{@"beschikbaar":@NO,@"reden":@"Ongeldige opdrachtreferentie."}}];}
@@ -1435,6 +1458,9 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
     BOOL waiting=[self.screenHandoff[@"id"] isEqual:tid];
     if(!toolResultMatches(self.screenHandoff,tid,output[@"screen_generation"],self.generation))return;
     NSDictionary *answer=output[@"output"]?:@{@"beschikbaar":@NO};
+    if(!self.remote&&[answer[@"status"] isEqual:@"needs_choice"]&&[answer[@"confirmation_id"] isKindOfClass:NSString.class]&&[answer[@"confirmation_id"] length]==32){
+        self.assignmentPromptID=answer[@"confirmation_id"];self.assignmentPromptRendered=NO;
+    }
     if(waiting&&self.workLive&&[self.screenHandoff[@"type"] isEqual:@"work_hermes"]){
         // Do not open the audio gate on a queued tool result. Await the
         // documented matching provider ACK, then request exact literal speech.
@@ -1501,7 +1527,7 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
     self.budgetKey=dayKey(account,NSDate.date);self.usedBefore=MAX(0,[NSUserDefaults.standardUserDefaults integerForKey:self.budgetKey]);self.reserved=maxSeconds;
     [NSUserDefaults.standardUserDefaults setInteger:self.usedBefore+maxSeconds forKey:self.budgetKey];
     self.started=NSDate.date;self.billingOpened=0;self.billingDiscount=0;self.billingSilenceSince=0;self.live=YES;self.ready=NO;self.ending=NO;self.speechEnded=NO;self.userSpeaking=NO;self.awaitingReply=NO;self.lastLocalVoiceAt=0;self.lastCaptureAt=0;self.workCaptureFrames=0;self.workVoiceFrames=0;self.workProviderTurns=0;self.workMicPeak=0;self.workEndVetoLogged=NO;self.localVoiceRun=0;self.rawVoiceRun=0;self.rawVoiceFloor=.0007;
-    self.pendingTools=[NSMutableSet new];[self.sender close];self.sender=nil;self.toolCount=0;if(!remote)resetCallAudioMetrics();
+    self.pendingTools=[NSMutableSet new];[self.sender close];self.sender=nil;self.toolCount=0;self.totalToolCount=0;self.assignmentToolKeys=[NSMutableSet new];self.assignmentPromptID=nil;self.assignmentPromptRendered=NO;if(!remote)resetCallAudioMetrics();
     atomic_store(&lastSendQueuePeak,0);atomic_store(&lastSendCompletionMs,0);atomic_store(&lastSendOverflowAgeMs,0);atomic_store(&lastSendPackets,0);atomic_store(&lastSendBatchPackets,0);atomic_store(&lastSendQueueOverflows,0);
     [self setPhase:@"connecting" message:nil];
     NSUInteger g=self.generation;

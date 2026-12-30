@@ -10,6 +10,9 @@ fn now()->u64{SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().a
 fn owner_key(owner:&str)->String{owner.trim().to_ascii_lowercase()}
 fn valid(r:&Record,owner:&str,t:u64)->bool{r.owner==owner_key(owner)&&r.id.len()==32&&r.id.bytes().all(|b|b.is_ascii_hexdigit())&&!r.title.trim().is_empty()&&r.title.chars().count()<=120&&r.at<=t&&t-r.at<=TTL}
 fn safe_retry(r:&Record)->bool{r.phase==Phase::PrewriteFailed||r.phase==Phase::Preparing&&r.pid!=std::process::id()}
+fn exact_resume(r:&Record,job:&Job,retry:bool,central_prepared:bool)->bool{
+ (retry||central_prepared)&&safe_retry(r)&&r.job.as_ref().and_then(|j|serde_json::to_value(j).ok())==serde_json::to_value(job).ok()
+}
 fn path(owner:&str)->Option<PathBuf>{if owner.trim().is_empty(){return None}let base=PathBuf::from(std::env::var_os("HOME")?).join(".gskin-office");fs::create_dir_all(&base).ok()?;if fs::symlink_metadata(&base).ok()?.file_type().is_symlink(){return None}fs::set_permissions(&base,fs::Permissions::from_mode(0o700)).ok()?;Some(base.join(format!("{:x}.memo-retry.json",Sha256::digest(owner_key(owner).as_bytes()))))}
 fn read(owner:&str)->Option<Record>{let p=path(owner)?;let meta=fs::symlink_metadata(&p).ok()?;if !meta.is_file()||meta.file_type().is_symlink()||meta.len()>MAX as u64{return None}let mut b=Vec::new();fs::File::open(&p).ok()?.take((MAX+1) as u64).read_to_end(&mut b).ok()?;let record:Record=serde_json::from_slice(&b).ok()?;if !valid(&record,owner,now())||!record.durable{let _=fs::remove_file(p);return None}Some(record)}
 fn write(record:&Record)->bool{let Some(p)=path(&record.owner)else{return false};if !record.durable{return match fs::remove_file(p){Ok(())=>true,Err(e)=>e.kind()==std::io::ErrorKind::NotFound}}let Ok(b)=serde_json::to_vec(record)else{return false};if b.len()>MAX{return false}let temp=p.with_extension(format!("{}.{}.tmp",std::process::id(),SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos()));let Ok(mut f)=fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&temp)else{return false};let result=f.write_all(&b).and_then(|_|f.sync_all()).and_then(|_|fs::rename(&temp,&p));if result.is_err(){let _=fs::remove_file(temp);}result.is_ok()}
@@ -57,9 +60,22 @@ pub(crate) fn hard_quality_pending(owner:&str)->bool{
  if !crate::verified_work_owner(owner)||crate::screen_lock::locked(){return false}
  LAST.lock().ok().and_then(|mut slot|current(&mut slot,owner)).is_some_and(|r|r.phase==Phase::AwaitingDecision&&r.quality_pending&&!r.quality_safe)
 }
-pub(crate) struct Attempt{owner:String,id:String}
-pub(crate) fn begin(owner:&str,id:&str,job:&Job,background:bool,retry:bool)->Result<Option<Attempt>,&'static str>{let Some(title)=task_title(job)else{return Ok(None)};let mut slot=LAST.lock().map_err(|_|"retry record locked")?;let mut r=if retry{let prev=current(&mut slot,owner).filter(|r|r.id==id&&safe_retry(r)).ok_or("retry record no longer safe")?;if prev.job.as_ref().and_then(|j|serde_json::to_value(j).ok())!=serde_json::to_value(job).ok(){return Err("retry job changed")}prev}else{if current(&mut slot,owner).is_some_and(|r|matches!(r.phase,Phase::AwaitingDecision|Phase::ConfirmedQualityPending)){return Err("earlier partial decision pending")}Record{owner:owner_key(owner),id:id.into(),title,job:Some(job.clone()),at:now(),pid:std::process::id(),phase:Phase::Preparing,durable:background,quality_pending:false,quality_accepted:false,quality_safe:false}};r.pid=std::process::id();r.phase=Phase::Preparing;if !valid(&r,owner,now())||!write(&r){return Err("retry record unavailable")}*slot=Some(r);Ok(Some(Attempt{owner:owner_key(owner),id:id.into()}))}
+pub(crate) struct Attempt{owner:String,id:String,resumed:bool}
+pub(crate) fn begin(owner:&str,id:&str,job:&Job,background:bool,retry:bool,central_prepared:bool)->Result<Option<Attempt>,&'static str>{
+ let Some(title)=task_title(job)else{return Ok(None)};let mut slot=LAST.lock().map_err(|_|"retry record locked")?;let previous=current(&mut slot,owner);let resumed=previous.as_ref().is_some_and(|r|r.id==id);
+ let mut r=if let Some(prev)=previous.as_ref().filter(|r|r.id==id){
+  if !exact_resume(prev,job,retry,central_prepared){return Err("retry record no longer safe or job changed")}prev.clone()
+ }else{
+  // A central prepared job is exact and already durably authorized. A
+  // crash before secondary local staging may therefore resume its same ID.
+  if retry&&!central_prepared{return Err("retry record unavailable")}
+  if previous.as_ref().is_some_and(|r|matches!(r.phase,Phase::AwaitingDecision|Phase::ConfirmedQualityPending|Phase::Preparing)){return Err("earlier partial decision pending")}
+  Record{owner:owner_key(owner),id:id.into(),title,job:Some(job.clone()),at:now(),pid:std::process::id(),phase:Phase::Preparing,durable:background||central_prepared,quality_pending:false,quality_accepted:false,quality_safe:false}
+ };
+ r.pid=std::process::id();r.phase=Phase::Preparing;if !valid(&r,owner,now())||!write(&r){return Err("retry record unavailable")}*slot=Some(r);Ok(Some(Attempt{owner:owner_key(owner),id:id.into(),resumed}))
+}
 impl Attempt{fn transition(&self,from:Phase,to:Phase)->bool{let Ok(mut slot)=LAST.lock()else{return false};let Some(mut r)=current(&mut slot,&self.owner).filter(|r|r.id==self.id&&r.phase==from)else{return false};r.phase=to;if to==Phase::Confirmed{r.job=None;}if !write(&r){return false}*slot=Some(r);true}
+ pub(crate) fn resumed(&self)->bool{self.resumed}
  pub(crate) fn quality_accepted(&self)->bool{LAST.lock().ok().and_then(|mut slot|current(&mut slot,&self.owner)).is_some_and(|r|r.id==self.id&&r.quality_accepted&&r.phase==Phase::Preparing)}
  pub(crate) fn hold_quality(&self,after_write:bool,allow_accept:bool)->bool{
   let Ok(mut slot)=LAST.lock()else{return false};let Some(mut r)=current(&mut slot,&self.owner).filter(|r|r.id==self.id&&r.phase==if after_write{Phase::Dispatched}else{Phase::Preparing})else{return false};
@@ -68,6 +84,15 @@ impl Attempt{fn transition(&self,from:Phase,to:Phase)->bool{let Ok(mut slot)=LAS
  }
  pub(crate) fn dispatch(&self)->bool{self.transition(Phase::Preparing,Phase::Dispatched)}
  pub(crate) fn abort_before_send(&self){let _=self.transition(Phase::Dispatched,Phase::PrewriteFailed);}
- pub(crate) fn confirmed(&self)->bool{self.transition(Phase::Dispatched,Phase::Confirmed)&&crate::office::resolve_pending(&self.owner,&self.id,"saved")}}
+ pub(crate) fn confirmed_provider_only(&self)->bool{self.transition(Phase::Dispatched,Phase::Confirmed)}
+ pub(crate) fn confirmed(&self)->bool{self.confirmed_provider_only()&&crate::office::resolve_pending(&self.owner,&self.id,"saved")}}
 impl Drop for Attempt{fn drop(&mut self){let _=self.transition(Phase::Preparing,Phase::PrewriteFailed);}}
 #[cfg(test)]mod tests{use super::*;#[test]fn last_task_retry_safety(){let mut r=Record{owner:"fixture@example.invalid".into(),id:"a".repeat(32),title:"Fixture memo".into(),job:None,at:now(),pid:std::process::id(),phase:Phase::Preparing,durable:true,quality_pending:false,quality_accepted:false,quality_safe:false};assert!(valid(&r,&r.owner,now()));assert!(!valid(&r,"other@example.invalid",now()));assert!(!valid(&r,&r.owner,now()+3601));assert!(!safe_retry(&r));r.phase=Phase::AwaitingDecision;assert!(!safe_retry(&r));r.phase=Phase::Preparing;r.pid=r.pid.wrapping_add(1);assert!(safe_retry(&r));r.phase=Phase::PrewriteFailed;assert!(safe_retry(&r));r.phase=Phase::Dispatched;assert!(!safe_retry(&r));r.phase=Phase::Confirmed;assert!(!safe_retry(&r));r.phase=Phase::ConfirmedQualityPending;assert!(!safe_retry(&r));}}
+
+#[cfg(test)]#[test]fn central_prepared_secondary_record_never_replays_dispatch(){
+ let job=Job::Create{title:"Fictieve memo".into(),label:"Fictief".into(),subtitle:"Voorlopige bevindingen".into(),blocks:vec![serde_json::json!({"kind":"paragraph","text":"Fictief brongegeven"})],research_at:Some(1798675200),media_context:None};
+ let mut r=Record{owner:"fixture@example.invalid".into(),id:"a".repeat(32),title:"Fictieve memo".into(),job:Some(job.clone()),at:now(),pid:std::process::id(),phase:Phase::PrewriteFailed,durable:true,quality_pending:false,quality_accepted:false,quality_safe:false};
+ assert!(exact_resume(&r,&job,false,true));assert!(!exact_resume(&r,&job,false,false));assert!(!exact_resume(&r,&Job::Resolve{title:"Anders".into()},true,true));
+ r.phase=Phase::Preparing;assert!(!exact_resume(&r,&job,true,true));r.pid=r.pid.wrapping_add(1);assert!(exact_resume(&r,&job,true,true));
+ for phase in [Phase::AwaitingDecision,Phase::Dispatched,Phase::Confirmed,Phase::ConfirmedQualityPending]{r.phase=phase;assert!(!exact_resume(&r,&job,true,true));}
+}

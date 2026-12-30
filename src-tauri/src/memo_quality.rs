@@ -122,8 +122,9 @@ pub(crate) fn postflight(owner:&str,body:&Value,data:&Value,prior:&QualityVerdic
 /// Explicit acceptance is limited to optional review/style/language gaps.
 /// Independently revalidate the actual original handoff even if the local
 /// reviewer failed before preflight. This does not claim QA succeeded.
+pub(crate) fn original_safe(instruction:&str,title:&str,subtitle:&str,original:&[Value],research:bool)->bool{approved_instruction(instruction)&&heading_ok(title,subtitle)&&continuity(original,original,research).is_empty()}
 pub(crate) fn safe_to_accept(instruction:&str,title:&str,subtitle:&str,original:&[Value],research:bool,verdict:&QualityVerdict)->bool{
- approved_instruction(instruction)&&heading_ok(title,subtitle)&&continuity(original,original,research).is_empty()&&!verdict.codes.is_empty()&&verdict.codes.iter().all(|c|matches!(*c,"taal_onvoldoende"|"vormgeving_onvoldoende"|"model_niet_beschikbaar"|"controle_te_omvangrijk"))
+ original_safe(instruction,title,subtitle,original,research)&&!verdict.codes.is_empty()&&verdict.codes.iter().all(|c|matches!(*c,"taal_onvoldoende"|"vormgeving_onvoldoende"|"model_niet_beschikbaar"|"controle_te_omvangrijk"))
 }
 pub(crate) fn unresolved(owner:&str,verdict:&QualityVerdict){if crate::verified_work_owner(owner){if let Some(i)=verdict.instruction.as_deref(){let _=crate::office::record_quality_review(owner,i,"blijvende_afwijking");}log(owner,"quality_unresolved",&verdict.codes);}}
 

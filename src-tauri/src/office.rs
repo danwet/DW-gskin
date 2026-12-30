@@ -147,6 +147,14 @@ pub(crate) fn resolve_pending(account:&str,id:&str,outcome:&str)->bool{
     let Ok(_guard)=PENDING_LOCK.lock()else{return false};if !crate::verified_work_owner(account){return false}
     let Some(p)=pending_path_read(account)else{return false};let Ok(state)=pending_at(&p,now_seconds())else{return false};let Some(i)=state.pending.iter().position(|r|r.id==id)else{return false};settle_pending(&p,state,i,account,outcome)
 }
+/// Transitional cleanup after the authoritative central product receipt.
+/// Do not promote an unfinished specialist's legacy pending review to success.
+pub(crate) fn central_product_delivered(account:&str,operation:&str)->bool{
+ if !crate::verified_work_owner(account)||!pending_id(operation){return false}
+ let Ok(_guard)=PENDING_LOCK.lock()else{return false};if !crate::verified_work_owner(account){return false}
+ let Ok(profile)=path(account)else{return false};let p=profile.with_extension("pending.json");let Ok(mut state)=pending_at(&p,now_seconds())else{return false};
+ state.pending.retain(|r|r.id!=operation);set_outcome(&mut state,"sam","geslaagd","memo",now_seconds(),true);save_pending_at(&p,&state).is_ok()
+}
 /// Only called after an explicit cancellation when the actual retry context
 /// is unavailable. Require one unambiguous Scout decision, never save or
 /// delete a document based on this metadata alone.
