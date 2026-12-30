@@ -78,9 +78,9 @@ fn sat_write(p:&std::path::Path,b:&[u8])->std::io::Result<()>{
 fn sat_response(bytes:Vec<u8>)->Response{
     ([(header::CONTENT_TYPE,"application/octet-stream"),(header::CACHE_CONTROL,"no-store")],bytes).into_response()
 }
-async fn haal_satellieten(laag:Laag)->Response{
+async fn haal_satellieten(laag:Laag,toegestaan:&(impl Fn()->bool+Sync))->Response{
     let _gate=SAT_GATE.lock().await;
-    if crate::screen_lock::locked(){return StatusCode::LOCKED.into_response()}
+    if !toegestaan(){return StatusCode::LOCKED.into_response()}
     let Some(dir)=sat_cache_dir()else{return StatusCode::SERVICE_UNAVAILABLE.into_response()};
     let (_,ttl)=laag.bron();
     // If the full public active catalogue is fresh, reuse it for the ISS.
@@ -106,15 +106,19 @@ async fn haal_satellieten(laag:Laag)->Response{
     loop{match response.chunk().await{Ok(Some(part))=>{if bytes.len().saturating_add(part.len())>MAX_BYTES{return StatusCode::SERVICE_UNAVAILABLE.into_response()}bytes.extend_from_slice(&part)},Ok(None)=>break,Err(_)=>return StatusCode::SERVICE_UNAVAILABLE.into_response()}}
     if !bytes.starts_with(&[31,139])&&!bytes.starts_with(b"OBJECT_NAME,")&&!bytes.starts_with(b"\xef\xbb\xbfOBJECT_NAME,"){return StatusCode::SERVICE_UNAVAILABLE.into_response()}
     if sat_write(&data,&bytes).is_err()||sat_write(&attempt,b"ok").is_err(){return StatusCode::SERVICE_UNAVAILABLE.into_response()}
-    if crate::screen_lock::locked(){return StatusCode::LOCKED.into_response()}
+    if !toegestaan(){return StatusCode::LOCKED.into_response()}
     sat_response(bytes)
 }
-pub async fn haal(client:&reqwest::Client,v:Vraag)->Response{
-    if crate::screen_lock::locked(){return StatusCode::LOCKED.into_response()}
-    if matches!(v.laag,Laag::Satellieten|Laag::Iss){return haal_satellieten(v.laag).await;}
+pub async fn haal(client:&reqwest::Client,v:Vraag)->Response{haal_begrensd(client,v,&||!crate::screen_lock::locked()).await}
+// Separate explicit, authenticated work-web consent; only fixed public sources.
+// The local map lock policy above is unchanged.
+pub(crate) async fn haal_remote(client:&reqwest::Client,v:Vraag,toegestaan:&(impl Fn()->bool+Sync))->Response{haal_begrensd(client,v,toegestaan).await}
+async fn haal_begrensd(client:&reqwest::Client,v:Vraag,toegestaan:&(impl Fn()->bool+Sync))->Response{
+    if !toegestaan(){return StatusCode::LOCKED.into_response()}
+    if matches!(v.laag,Laag::Satellieten|Laag::Iss){return haal_satellieten(v.laag,toegestaan).await;}
     let (_,ttl)=v.laag.bron();
     let mut cache=CACHE.get_or_init(||Mutex::new(HashMap::new())).lock().await;
-    if crate::screen_lock::locked(){return StatusCode::LOCKED.into_response()}
+    if !toegestaan(){return StatusCode::LOCKED.into_response()}
     if let Some(s)=cache.get(&v.laag){
         let max_age=s.retry_after.unwrap_or_else(||if s.bytes.is_some(){ttl}else{Duration::from_secs(60)});
         if s.tijd.elapsed()<max_age{
@@ -123,7 +127,7 @@ pub async fn haal(client:&reqwest::Client,v:Vraag)->Response{
     }
     let (bytes,retry_after)=match ophalen(client,v.laag).await{Ok(b)=>(Some(b),None),Err(retry)=>(None,retry)};
     cache.insert(v.laag,Snapshot{tijd:Instant::now(),bytes:bytes.clone(),retry_after});
-    if crate::screen_lock::locked(){return StatusCode::LOCKED.into_response()}
+    if !toegestaan(){return StatusCode::LOCKED.into_response()}
     match bytes{Some(b)=>([(header::CONTENT_TYPE,"application/octet-stream"),(header::CACHE_CONTROL,"no-store")],b).into_response(),None=>if retry_after.is_some(){StatusCode::TOO_MANY_REQUESTS.into_response()}else{StatusCode::BAD_GATEWAY.into_response()}}
 }
 

@@ -35,7 +35,7 @@ export function werkrouteVertraging(lijn:WerkrouteLijn,minuten:number,snapshot:K
   for(const p of kandidaten){const raw=p.fileRouteLijn!,file:WerkrouteLijn=[];for(let i=0;i<raw.length;i+=2)file.push([raw[i],raw[i+1]]);const f=valideerWerkroute(file);if(!f)continue;const lengte=afstand(f);if(lengte<90)continue;const m=matchWerkrouteFiles(lijn,{tijd:snapshot.tijd,punten:[p]},nu);const gematcht=m.segmenten.reduce((d,s)=>d+afstand(s.lijn),0);if(m.begrensd||gematcht<lengte*.9)continue;const extra=Math.round(p.fileVertragingSec!/60);if(extra<1||extra>=minuten)continue;if(!best||extra>best.extra)best={minuten,extra,weg:p.fileWeg};}
   return best;
 }
-function werktekst(v:Werkvertraging|null){return v?`Als je naar kantoor gaat: NDW meldt op je route${v.weg?` over de ${v.weg}`:""} ongeveer ${v.extra} minuten vertraging. Apple Maps schat de rit nu op ${v.minuten} minuten. Vertrek voor dezelfde aankomsttijd ongeveer ${v.extra} minuten eerder.`:"";}
+function werktekst(v:Werkvertraging|null){return v?`Als je naar kantoor gaat: er is op je route${v.weg?` over de ${v.weg}`:""} ongeveer ${v.extra} minuten vertraging. De geschatte reistijd is nu ${v.minuten} minuten. Vertrek voor dezelfde aankomsttijd ongeveer ${v.extra} minuten eerder.`:"";}
 export type OchtendDeel={tekst:string;bron?:KaartBron;kaart?:KaartOpdracht};
 export type OchtendPlan={tekst:string;delen:OchtendDeel[]};
 export function spreekVandaag(uur:number,minuut:number){if(!Number.isInteger(uur)||uur<0||uur>23||!Number.isInteger(minuut)||minuut<0||minuut>59)return "";return spreekKloktijd(uur,minuut).replace("\u0027s middags","vanmiddag").replace("\u0027s ochtends","vanochtend").replace("\u0027s avonds","vanavond").replace("\u0027s nachts","vannacht");}

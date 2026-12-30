@@ -129,6 +129,7 @@ typedef struct { double lat; double lon; double nauwkeurigheid; } FocusRouteLoca
 @property(nonatomic,copy) void (^voltooid)(int,FocusRouteLocation);
 @property(nonatomic) BOOL gevraagd;
 @property(nonatomic) BOOL toestemmingGevraagd;
+@property(nonatomic) BOOL toestemmingVragen;
 @end
 @implementation FocusRouteLocator
 -(void)stop {
@@ -153,6 +154,7 @@ typedef struct { double lat; double lon; double nauwkeurigheid; } FocusRouteLoca
         case kCLAuthorizationStatusAuthorized:
             if(!self.gevraagd){self.gevraagd=YES;[manager requestLocation];}break;
         case kCLAuthorizationStatusNotDetermined:
+            if(!self.toestemmingVragen){[self finish:2 fix:(FocusRouteLocation){0,0,0}];return;}
             if(!self.toestemmingGevraagd){self.toestemmingGevraagd=YES;[manager requestWhenInUseAuthorization];}break;
         default: [self finish:2 fix:(FocusRouteLocation){0,0,0}];
     }
@@ -170,14 +172,14 @@ typedef struct { double lat; double lon; double nauwkeurigheid; } FocusRouteLoca
     if(manager==self.manager)[self finish:error.code==kCLErrorDenied?2:0 fix:(FocusRouteLocation){0,0,0}];
 }
 @end
-int focus_route_location(FocusRouteLocation *out) {
+static int focus_route_location_impl(FocusRouteLocation *out,BOOL prompt) {
     if(!out||[NSThread isMainThread])return 0;
     dispatch_semaphore_t sem=dispatch_semaphore_create(0);
     __block FocusRouteLocation fix={0,0,0};
     __block int ok=0;
     __block FocusRouteLocator *locator=nil;
     dispatch_async(dispatch_get_main_queue(), ^{
-        locator=[FocusRouteLocator new];
+        locator=[FocusRouteLocator new];locator.toestemmingVragen=prompt;
         locator.voltooid=^(int success,FocusRouteLocation result){fix=result;ok=success;locator=nil;dispatch_semaphore_signal(sem);};
         [locator start];
     });
@@ -188,6 +190,9 @@ int focus_route_location(FocusRouteLocation *out) {
     if(ok==1)*out=fix;
     return ok;
 }
+int focus_route_location(FocusRouteLocation *out){return focus_route_location_impl(out,YES);}
+// Explicit remote-owner map fallback: never prompt or open home mic/screen.
+int focus_route_location_remote(FocusRouteLocation *out){return focus_route_location_impl(out,NO);}
 
 // Reverse geocoding is only called for an explicit current-location question.
 // Drop the address/street, postcode, POI, and coordinate before returning.

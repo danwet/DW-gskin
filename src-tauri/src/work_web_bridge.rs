@@ -1,0 +1,107 @@
+//! Dedicated owner-authenticated Windows/web broker. No generic native API,
+//! no cloud inference, no browser-provided location or profile. Disabled until
+//! the local trusted UI provisions a server-only key and capability consent.
+use axum::{body::to_bytes,extract::{DefaultBodyLimit,State},http::{header,StatusCode},response::{IntoResponse,Response},routing::post,Json,Router};
+use base64::{engine::general_purpose::{STANDARD,URL_SAFE_NO_PAD},Engine};
+use ring::{aead,hkdf};
+use serde::{Deserialize,Serialize};
+use serde_json::{json,Value};
+use std::{collections::{HashMap,VecDeque},sync::{Arc,Mutex,atomic::{AtomicBool,Ordering}},time::{Duration,Instant,SystemTime,UNIX_EPOCH}};
+use crate::kaart_data::Laag;
+pub(crate) const PORT:u16=47192;
+const MAX_PACKET:usize=900_000;const MAX_RESULT:usize=3_000_000;const MAX_PUBLIC_BYTES:usize=2_000_000;
+const DOMAIN:&str="focus-web-hermes-v1";
+#[derive(Deserialize,Serialize)]#[serde(deny_unknown_fields)]struct Envelope{v:u8,iv:String,ct:String}
+struct KeyLen;impl hkdf::KeyType for KeyLen{fn len(&self)->usize{32}}
+fn key(secret:&[u8;32],direction:&str)->Option<aead::LessSafeKey>{let salt=hkdf::Salt::new(hkdf::HKDF_SHA256,DOMAIN.as_bytes());let prk=salt.extract(secret);let info=[direction.as_bytes()];let okm=prk.expand(&info,KeyLen).ok()?;let mut k=[0u8;32];okm.fill(&mut k).ok()?;Some(aead::LessSafeKey::new(aead::UnboundKey::new(&aead::AES_256_GCM,&k).ok()?))}
+fn decrypt(secret:&[u8;32],env:Envelope)->Option<Vec<u8>>{if env.v!=1||env.iv.len()!=16||env.ct.len()>MAX_PACKET{return None}let iv:[u8;12]=URL_SAFE_NO_PAD.decode(env.iv).ok()?.try_into().ok()?;let mut bytes=URL_SAFE_NO_PAD.decode(env.ct).ok()?;let aad=format!("{DOMAIN}:request");let plain=key(secret,"request")?.open_in_place(aead::Nonce::assume_unique_for_key(iv),aead::Aad::from(aad.as_bytes()),&mut bytes).ok()?;if plain.len()>MAX_PACKET{return None}Some(plain.to_vec())}
+fn encrypt(secret:&[u8;32],v:&Value)->Option<Envelope>{let mut bytes=serde_json::to_vec(v).ok()?;if bytes.len()>MAX_RESULT{return None}let mut iv=[0u8;12];getrandom::fill(&mut iv).ok()?;let aad=format!("{DOMAIN}:response");key(secret,"response")?.seal_in_place_append_tag(aead::Nonce::assume_unique_for_key(iv),aead::Aad::from(aad.as_bytes()),&mut bytes).ok()?;Some(Envelope{v:1,iv:URL_SAFE_NO_PAD.encode(iv),ct:URL_SAFE_NO_PAD.encode(bytes)})}
+#[derive(Clone,Deserialize,Serialize)]#[serde(deny_unknown_fields)]pub(crate) struct Turn{vraag:String,antwoord:String}
+#[derive(Deserialize)]#[serde(tag="capability",rename_all="kebab-case",deny_unknown_fields)]enum Op{Status,MacLocatie,Hermes{vraag:String,#[serde(default)]#[serde(rename="recenteGesprek")]recent:Vec<Turn>},HermesAudio{audio:AudioInput,#[serde(default)]#[serde(rename="recenteGesprek")]recent:Vec<Turn>},Route{start:RouteStart},KaartLaag{layer:LaagId}}
+#[derive(Deserialize)]#[serde(deny_unknown_fields)]struct AudioInput{mime:String,base64:String}
+#[derive(Deserialize)]#[serde(deny_unknown_fields)]struct RouteStart{lat:f64,lon:f64}
+#[derive(Clone,Copy,Debug,Deserialize,Eq,Hash,PartialEq)]#[serde(rename_all="snake_case")]enum LaagId{Iss,Satellieten,Vliegtuigen,Ov,Scheepvaart,Verkeer,Natuurgebeurtenissen,Aardbevingen,Radar,Weer,Luchtkwaliteit}
+impl LaagId{fn source(self)->Laag{match self{Self::Iss=>Laag::Iss,Self::Satellieten=>Laag::Satellieten,Self::Vliegtuigen=>Laag::Vliegtuigen,Self::Ov=>Laag::Ov,Self::Scheepvaart=>Laag::Scheepvaart,Self::Verkeer=>Laag::Verkeer,Self::Natuurgebeurtenissen=>Laag::Natuurgebeurtenissen,Self::Aardbevingen=>Laag::Aardbevingen,Self::Radar=>Laag::Radar,Self::Weer=>Laag::Weer,Self::Luchtkwaliteit=>Laag::Luchtkwaliteit}}fn id(self)->&'static str{match self{Self::Iss=>"iss",Self::Satellieten=>"satellieten",Self::Vliegtuigen=>"vliegtuigen",Self::Ov=>"ov",Self::Scheepvaart=>"scheepvaart",Self::Verkeer=>"verkeer",Self::Natuurgebeurtenissen=>"natuurgebeurtenissen",Self::Aardbevingen=>"aardbevingen",Self::Radar=>"radar",Self::Weer=>"weer",Self::Luchtkwaliteit=>"luchtkwaliteit"}}}
+#[derive(Deserialize)]#[serde(deny_unknown_fields)]struct Request{id:String,ts:u64,owner:String,op:Op}
+fn now()->u64{SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64}
+fn valid_owner(v:&str)->bool{!v.is_empty()&&v.len()<=254&&v==v.trim().to_ascii_lowercase()&&v.contains('@')&&!v.chars().any(|c|c.is_control()||c.is_whitespace())}
+fn text(v:&str,max:usize)->bool{!v.trim().is_empty()&&v.encode_utf16().count()<=max&&v.len()<=max*3&&!v.chars().any(|c|c.is_control()&&!matches!(c,'\n'|'\r'|'\t'))}
+impl Request{fn valid(&self,owner:&str,t:u64)->bool{self.owner==owner&&self.id.len()==32&&self.id.bytes().all(|c|c.is_ascii_digit()||matches!(c,b'a'..=b'f'))&&t.abs_diff(self.ts)<=30_000&&match &self.op{Op::Hermes{vraag,recent}=>text(vraag,2400)&&recent.len()<=3&&recent.iter().all(|t|text(&t.vraag,350)&&text(&t.antwoord,650)),Op::HermesAudio{audio,recent}=>audio.mime=="audio/wav"&&audio.base64.len()<=640_060&&recent.len()<=3&&recent.iter().all(|t|text(&t.vraag,350)&&text(&t.antwoord,650)),Op::Route{start}=>crate::route_monitor::remote_start(start.lat,start.lon),_=>true}}}
+#[derive(Clone,Copy,PartialEq,Eq,Hash)]enum Bucket{Status,MacLocation,Hermes,Route,Layer(LaagId)}
+impl Op{fn bucket(&self)->Bucket{match self{Self::Status=>Bucket::Status,Self::MacLocatie=>Bucket::MacLocation,Self::Hermes{..}|Self::HermesAudio{..}=>Bucket::Hermes,Self::Route{..}=>Bucket::Route,Self::KaartLaag{layer}=>Bucket::Layer(*layer)}}}
+#[derive(Default)]struct Rate{seen:HashMap<String,Instant>,starts:HashMap<Bucket,VecDeque<Instant>>,total:VecDeque<Instant>,busy:Vec<Bucket>}
+impl Rate{fn reserve(&mut self,id:&str,b:Bucket,at:Instant)->bool{self.seen.retain(|_,t|at.duration_since(*t)<Duration::from_secs(65));if self.seen.contains_key(id)||self.seen.len()>=64{return false}self.total.retain(|t|at.duration_since(*t)<Duration::from_secs(60));let starts=self.starts.entry(b).or_default();starts.retain(|t|at.duration_since(*t)<Duration::from_secs(60));let max=match b{Bucket::Status=>12,Bucket::MacLocation=>3,Bucket::Hermes=>4,Bucket::Route=>1,Bucket::Layer(_)=>3};if self.busy.contains(&b)||self.busy.len()>=4||self.total.len()>=30||starts.len()>=max{return false}self.seen.insert(id.into(),at);starts.push_back(at);self.total.push_back(at);self.busy.push(b);true}}
+#[derive(Clone,Copy,Deserialize)]#[serde(deny_unknown_fields)]pub(crate) struct Grants{pub hermes:bool,pub audio:bool,pub route:bool,pub layers:bool,pub stt:bool,#[serde(default)]pub mac_locatie:bool}
+pub(crate) struct Broker{owner:String,secret:Mutex<[u8;32]>,grants:Grants,enabled:AtomicBool,rate:Mutex<Rate>,client:reqwest::Client}
+impl Broker{pub(crate) fn new(owner:String,secret:[u8;32],grants:Grants,client:reqwest::Client)->Option<Arc<Self>>{if !valid_owner(&owner)||!crate::verified_work_owner(&owner){return None}Some(Arc::new(Self{owner,secret:Mutex::new(secret),grants,enabled:AtomicBool::new(true),rate:Mutex::new(Rate::default()),client}))}pub(crate) fn revoke(&self){self.enabled.store(false,Ordering::Release);if let Ok(mut k)=self.secret.lock(){k.fill(0);}}fn allowed(&self)->bool{self.enabled.load(Ordering::Acquire)&&crate::verified_work_owner(&self.owner)}fn capability(&self,b:Bucket)->bool{match b{Bucket::Status=>true,Bucket::MacLocation=>self.grants.mac_locatie,Bucket::Hermes=>self.grants.hermes,Bucket::Route=>self.grants.route,Bucket::Layer(_)=>self.grants.layers}}}
+impl Drop for Broker{fn drop(&mut self){if let Ok(k)=self.secret.get_mut(){k.fill(0)}}}
+struct Slot(Arc<Broker>,Bucket);impl Drop for Slot{fn drop(&mut self){if let Ok(mut r)=self.0.rate.lock(){r.busy.retain(|b|*b!=self.1)}}}
+fn response(code:StatusCode)->Response{(code,[(header::CACHE_CONTROL,"no-store")],Json(json!({"error":"Werkverbinding niet beschikbaar of verzoek geweigerd."}))).into_response()}
+fn packet(v:Envelope)->Response{([(header::CACHE_CONTROL,"no-store"),(header::X_CONTENT_TYPE_OPTIONS,"nosniff")],Json(v)).into_response()}
+async fn entry(State(b):State<Arc<Broker>>,Json(env):Json<Envelope>)->Response{
+    if !b.allowed(){return response(StatusCode::FORBIDDEN)}let Some(bytes)=b.secret.lock().ok().and_then(|k|decrypt(&k,env))else{return response(StatusCode::FORBIDDEN)};
+    let Ok(req)=serde_json::from_slice::<Request>(&bytes)else{return response(StatusCode::BAD_REQUEST)};
+    if !req.valid(&b.owner,now())||!b.capability(req.op.bucket())||matches!(&req.op,Op::HermesAudio{..})&&!b.grants.stt{return response(StatusCode::FORBIDDEN)}let bucket=req.op.bucket();
+    if !b.rate.lock().ok().is_some_and(|mut r|r.reserve(&req.id,bucket,Instant::now())){return response(StatusCode::TOO_MANY_REQUESTS)}
+    let work=b.clone();let id=req.id;let slot=Slot(b.clone(),bucket);
+    // Spawn independent, bounded work. A disconnected request does not drop
+    // the provider slot early while Apple Maps or local inference still runs.
+    let task=tokio::spawn(async move{let _slot=slot;if !work.allowed(){return None}let v=execute(&work,req.op).await?;work.allowed().then_some(v)});
+    let Ok(Ok(Some(value)))=tokio::time::timeout(Duration::from_secs(138),task).await else{return response(StatusCode::SERVICE_UNAVAILABLE)};
+    if !b.allowed(){return response(StatusCode::FORBIDDEN)}
+    let Some(env)=b.secret.lock().ok().and_then(|k|encrypt(&k,&json!({"id":id,"resultaat":value})))else{return response(StatusCode::PAYLOAD_TOO_LARGE)};packet(env)
+}
+async fn execute(b:&Broker,op:Op)->Option<Value>{let deadline=Instant::now()+Duration::from_secs(135);match op{
+    Op::Status=>{let mut caps=vec!["status"];if b.grants.hermes&&hermes_available(&b.client).await{caps.push("hermes");if b.grants.stt&&crate::work_web_stt::available(){caps.push("hermes-audio");}if b.grants.audio&&crate::work_web_voice::available(){caps.push("audio");}}if b.grants.layers{caps.push("kaart-laag");}if b.grants.mac_locatie{caps.push("mac-locatie");}if b.grants.route{caps.push("route");}Some(json!({"online":true,"capabilities":caps}))},
+    Op::MacLocatie=>crate::route_monitor::remote_mac_location(&||b.allowed()&&b.grants.mac_locatie).await,
+    Op::KaartLaag{layer}=>{let permit=||b.allowed()&&b.grants.layers;let r=crate::kaart_data::haal_remote(&b.client,crate::kaart_data::Vraag{laag:layer.source()},&permit).await;if !r.status().is_success()||!permit(){return None}let bytes=to_bytes(r.into_body(),MAX_PUBLIC_BYTES).await.ok()?;if bytes.is_empty(){return None}Some(json!({"tijd":now(),"layer":layer.id(),"bytes":STANDARD.encode(bytes)}))},
+    Op::Route{start}=>{let permit=||b.allowed()&&b.grants.route;let r=crate::route_monitor::werkroute_remote(&b.owner,start.lat,start.lon,&permit).await.ok()?;if !permit(){return None}Some(json!({"tijd":now(),"minuten":r.minuten,"lijn":r.lijn}))},
+    Op::Hermes{vraag,recent}=>answer(b,vraag,recent,deadline).await,
+    Op::HermesAudio{audio,recent}=>{let raw=STANDARD.decode(audio.base64).ok()?;let question=crate::work_web_stt::recognize(raw).await?;if !b.allowed(){return None}let mut result=answer(b,question.clone(),recent,deadline).await?;result["vraag"]=json!(question);Some(result)}
+}}
+async fn hermes_available(client:&reqwest::Client)->bool{if !crate::hermes::web_runtime_available(){return false}let r=crate::hermes::status(client).await;if !r.status().is_success(){return false}let Ok(bytes)=to_bytes(r.into_body(),8192).await else{return false};serde_json::from_slice::<Value>(&bytes).ok().is_some_and(|v|v["beschikbaar"]==true)}
+fn voice_budget(deadline:Instant,at:Instant)->Option<Duration>{let remaining=deadline.checked_duration_since(at)?;(remaining>=Duration::from_secs(2)).then_some(remaining.min(Duration::from_secs(55)))}
+async fn answer(b:&Broker,vraag:String,recent:Vec<Turn>,deadline:Instant)->Option<Value>{
+    let answer=crate::hermes::web_question(&b.owner,&vraag,&serde_json::to_value(recent).ok()?,||b.allowed()&&b.grants.hermes).await?;
+    let mut value=json!({"antwoord":answer});
+    // Keep the verified text even if a cold local voice takes too long. The
+    // outbound relay has a finite request deadline; do not generate audio
+    // beyond its remaining budget. Voice child is kill_on_drop on timeout.
+    if b.grants.audio&&b.allowed(){if let Some(budget)=voice_budget(deadline,Instant::now()){if let Ok(Some(audio))=tokio::time::timeout(budget,crate::work_web_voice::synthesize(&answer)).await{value["audio"]=json!({"mime":"audio/wav","base64":STANDARD.encode(audio)});}}}
+    Some(value)
+}
+pub(crate) fn router(b:Arc<Broker>)->Router{Router::new().route("/work-bridge/v1",post(entry)).layer(DefaultBodyLimit::max(MAX_PACKET)).with_state(b)}
+/// Only callable by explicitly authorized native setup, distinct from existing
+/// 47191 mobile gateway, Ollama or native dashboard. No automatic startup.
+const SERVICE:&str="focus.work-web-bridge";
+#[derive(Deserialize)]#[serde(deny_unknown_fields)]struct KeychainConfig{enabled:bool,key:String,grants:Grants}
+static ACTIVE:Mutex<Option<(Arc<Broker>,tokio::task::JoinHandle<()>)>>=Mutex::new(None);
+static ACTIVATE:tokio::sync::Mutex<()>=tokio::sync::Mutex::const_new(());
+/// Called only after verified native Auth.js owner changes. Never accepts
+/// credentials through native HTTP, browser JS or an externally supplied URL.
+pub(crate) async fn activate_from_keychain(owner:String){
+    let _guard=ACTIVATE.lock().await;if !crate::verified_work_owner(&owner){return}
+    if ACTIVE.lock().ok().is_some_and(|s|s.as_ref().is_some_and(|(b,task)|b.owner==owner&&b.allowed()&&!task.is_finished())){return}
+    revoke_active();
+    let Some(Ok(mut bytes))=crate::stil_sleutelhanger(||security_framework::passwords::get_generic_password(SERVICE,&owner))else{return};
+    let parsed=serde_json::from_slice::<KeychainConfig>(&bytes);bytes.fill(0);let Ok(config)=parsed else{return};if !config.enabled{return}
+    let mut encoded=config.key.into_bytes();let result=URL_SAFE_NO_PAD.decode(&encoded);encoded.fill(0);let Ok(mut decoded)=result else{return};let mut key=[0u8;32];if decoded.len()!=32{decoded.fill(0);return}key.copy_from_slice(&decoded);decoded.fill(0);
+    let Ok(client)=reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build()else{key.fill(0);return};
+    let maybe=Broker::new(owner.clone(),key,config.grants,client);key.fill(0);let Some(b)=maybe else{return};
+    let Ok(listener)=tokio::net::TcpListener::bind(("127.0.0.1",PORT)).await else{return};
+    let Ok(mut active)=ACTIVE.lock()else{return};if !b.allowed(){return}
+    let serve=b.clone();let task=tokio::spawn(async move{let _=axum::serve(listener,router(serve)).await;});*active=Some((b,task));
+}
+/// Immediately deny all future/in-flight replies and zero the key; closing
+/// the listener cannot interrupt other local applications or mobile gateway.
+pub(crate) fn revoke_active(){if let Ok(mut active)=ACTIVE.lock(){if let Some((b,task))=active.take(){b.revoke();task.abort();}}}
+
+#[cfg(test)]mod tests{
+use super::*;
+fn request(secret:&[u8;32],v:Value)->Envelope{let mut bytes=serde_json::to_vec(&v).unwrap();let mut iv=[0u8;12];getrandom::fill(&mut iv).unwrap();key(secret,"request").unwrap().seal_in_place_append_tag(aead::Nonce::assume_unique_for_key(iv),aead::Aad::from(b"focus-web-hermes-v1:request"),&mut bytes).unwrap();Envelope{v:1,iv:URL_SAFE_NO_PAD.encode(iv),ct:URL_SAFE_NO_PAD.encode(bytes)}}
+fn read(secret:&[u8;32],v:Envelope)->Value{let iv:[u8;12]=URL_SAFE_NO_PAD.decode(v.iv).unwrap().try_into().unwrap();let mut bytes=URL_SAFE_NO_PAD.decode(v.ct).unwrap();let plain=key(secret,"response").unwrap().open_in_place(aead::Nonce::assume_unique_for_key(iv),aead::Aad::from(b"focus-web-hermes-v1:response"),&mut bytes).unwrap();serde_json::from_slice(plain).unwrap()}
+#[test]fn remaining_voice_budget_keeps_text_before_relay_deadline(){let now=Instant::now();assert_eq!(voice_budget(now+Duration::from_secs(100),now),Some(Duration::from_secs(55)));assert_eq!(voice_budget(now+Duration::from_secs(27),now),Some(Duration::from_secs(27)));assert_eq!(voice_budget(now+Duration::from_secs(1),now),None);assert_eq!(voice_budget(now,now+Duration::from_secs(1)),None);}
+#[test]fn schema_owner_replay_limits(){let owner="fixture@example.invalid";let t=now();let id="a".repeat(32);let valid=json!({"id":id,"owner":owner,"ts":t,"op":{"capability":"route","start":{"lat":52.123,"lon":4.456}}});let req:Request=serde_json::from_value(valid.clone()).unwrap();assert!(req.valid(owner,t));assert!(!req.valid("another@example.invalid",t));assert!(!req.valid(owner,t+31_000));let mut bad=valid.clone();bad["op"]["start"]["lat"]=json!(48.0);assert!(!serde_json::from_value::<Request>(bad).unwrap().valid(owner,t));let mut bad=valid.clone();bad["op"]["start"]["lat"]=json!(52.1234);assert!(!serde_json::from_value::<Request>(bad).unwrap().valid(owner,t));let mut wrong=valid.clone();wrong["op"]["lat"]=json!(52);assert!(serde_json::from_value::<Request>(wrong).is_err());let mut wrong=valid.clone();wrong["op"]=json!({"capability":"kaart-laag","layer":"https://fixture.invalid"});assert!(serde_json::from_value::<Request>(wrong).is_err());let mut r=Rate::default();let at=Instant::now();assert!(r.reserve(&req.id,Bucket::Route,at));r.busy.clear();assert!(!r.reserve(&req.id,Bucket::Route,at));assert!(!r.reserve(&"b".repeat(32),Bucket::Route,at));assert!(r.reserve(&"b".repeat(32),Bucket::Route,at+Duration::from_secs(66)));}
+#[test]fn interoperable_node_fixture(){let secret=[7u8;32];let env:Envelope=serde_json::from_str(r#"{"v":1,"iv":"BAQEBAQEBAQEBAQE","ct":"zIk0KsfkAcArMUeN1aHO5dwymJhgW0dggfADZNtfYTERcBTCJPwFnDnZ-w"}"#).unwrap();let v:Value=serde_json::from_slice(&decrypt(&secret,env).unwrap()).unwrap();assert_eq!(v["fixture"],"Node → Rust");let e=encrypt(&secret,&json!({"fixture":"Rust"})).unwrap();assert_eq!(read(&secret,e)["fixture"],"Rust");}
+#[tokio::test]async fn real_router_status_replay_revoke_no_sources(){let owner="fixture-work-bridge@example.invalid";crate::bind_work_owner("fixture-key-cookie",Some(owner));let secret=[8u8;32];let grants=Grants{hermes:false,audio:false,route:false,layers:false,stt:false,mac_locatie:false};let b=Broker::new(owner.into(),secret,grants,reqwest::Client::new()).unwrap();let listener=tokio::net::TcpListener::bind(("127.0.0.1",0)).await.unwrap();let addr=listener.local_addr().unwrap();let router_b=b.clone();let server=tokio::spawn(async move{axum::serve(listener,router(router_b)).await.unwrap();});let url=format!("http://{addr}/work-bridge/v1");let client=reqwest::Client::new();let packet=request(&secret,json!({"id":"a".repeat(32),"ts":now(),"owner":owner,"op":{"capability":"status"}}));let encoded=serde_json::to_vec(&packet).unwrap();let send=||client.post(&url).header("content-type","application/json").body(encoded.clone());let r=send().send().await.unwrap();assert_eq!(r.status(),200);let v=read(&secret,r.json().await.unwrap());assert_eq!(v["resultaat"]["online"],true);assert_eq!(v["resultaat"]["capabilities"],json!(["status"]));assert_eq!(send().send().await.unwrap().status(),429);let wrong=request(&[9;32],json!({"id":"b".repeat(32),"ts":now(),"owner":owner,"op":{"capability":"status"}}));assert_eq!(client.post(&url).json(&wrong).send().await.unwrap().status(),403);let denied=request(&secret,json!({"id":"c".repeat(32),"ts":now(),"owner":owner,"op":{"capability":"route","start":{"lat":52.123,"lon":4.456}}}));assert_eq!(client.post(&url).json(&denied).send().await.unwrap().status(),403);b.revoke();assert!(b.secret.lock().unwrap().iter().all(|v|*v==0));assert_eq!(send().send().await.unwrap().status(),403);server.abort();crate::clear_work_owner();}
+}

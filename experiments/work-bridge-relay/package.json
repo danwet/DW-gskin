@@ -1,0 +1,8 @@
+{
+  "name": "focus-work-bridge-relay",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=22"},
+  "scripts": {"test": "node --test verify.mjs", "connector": "node connector.mjs"},
+  "dependencies": {"ws": "^8.18.3"}
+}

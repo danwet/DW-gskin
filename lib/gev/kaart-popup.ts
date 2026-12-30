@@ -2,7 +2,7 @@
 export type PopupPunt={x:number;y:number};
 export type PopupKader={left:number;top:number;right:number;bottom:number};
 export type PopupMaat={width:number;height:number};
-export function kaartPopupPositie(anker:PopupPunt,kader:PopupKader,maat:PopupMaat,ruimteX=22,ruimteY=18,marge=8){
+export function kaartPopupPositie(anker:PopupPunt,kader:PopupKader,maat:PopupMaat,ruimteX=18,ruimteY=14,marge=8){
   if(![anker.x,anker.y,kader.left,kader.top,kader.right,kader.bottom,maat.width,maat.height,ruimteX,ruimteY,marge].every(Number.isFinite)||ruimteX<0||ruimteY<0||marge<0)return null;
   if(anker.x<kader.left||anker.x>kader.right||anker.y<kader.top||anker.y>kader.bottom)return null;
   const l=kader.left+marge,r=kader.right-marge,t=kader.top+marge,b=kader.bottom-marge;

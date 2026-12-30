@@ -1,5 +1,6 @@
 // Viewer options adapted from God's Eye View (Bilawal Sidhu, MIT, 2da6ae0).
 // See LICENSE.upstream. Only the keyless map stacks are enabled here.
+import {maakBronnenViewport,bedienKaartbronnen} from './kaart-bronnen';
 import * as C from '@cesium/engine';
 import {maakDagNachtBesturing} from './dag-nacht';
 import { createEsriImagery, createOsmImagery } from './mapImagery.js';
@@ -9,6 +10,7 @@ import {matchWerkrouteFiles} from './werkroute-files';
 import {kaartFrustum,type KaartKader} from './kaart-frustum';
 import {lokaleStraatprojectie,lokaleStraatzoom,gelijkeKaartBreedte} from './kaart-tegelprojectie';
 import {maakStraatPalet} from './straatpalet';
+import {STARTWERELD_HOOGTE,wereldRust,wereldRustRuimte} from './kaart-wereld-rust';
 
 export type KaartPunt={lat:number;lon:number};
 export type KaartSelectie={label:string;detail?:string;callsign?:string;lat?:number;lon?:number;laag:string;sleutel:string;wachtOpKaart?:boolean};
@@ -20,20 +22,20 @@ export function geldigPunt(v:unknown):v is KaartPunt {
   return Number.isFinite(p.lat)&&p.lat>=-90&&p.lat<=90&&Number.isFinite(p.lon)&&p.lon>=-180&&p.lon<=180;
 }
 const WERELD:KaartDoel={lat:25,lon:8,hoogte:18000000,label:'Wereld'};
-export const rustDoel=(p:KaartPunt|null):KaartDoel=>p?{...p,hoogte:120000,label:'Mijn omgeving'}:WERELD;
+const STARTWERELD:KaartDoel={...WERELD,hoogte:STARTWERELD_HOOGTE};
+export const rustDoel=(p:KaartPunt|null):KaartDoel=>p?{...p,hoogte:120000,label:'Mijn omgeving'}:{...STARTWERELD};
 export const kaartWereld=()=>({...WERELD});
 export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement) {
   // No default ion access token, geocoder, telemetry or world terrain request.
   // This viewer requests no ion imagery or terrain. Provider-specific
   // credits, including dynamic tile attribution, remain in CreditDisplay.
-  const viewer=new C.CesiumWidget(container,{
-    baseLayer:false,creditContainer:credit,creditViewport:container,msaaSamples:1,
+  const bronViewport=maakBronnenViewport();
+  let viewer:C.CesiumWidget;try{viewer=new C.CesiumWidget(container,{
+    baseLayer:false,creditContainer:credit,creditViewport:bronViewport,msaaSamples:1,
     scene3DOnly:true,showRenderLoopErrors:false,requestRenderMode:true,
     maximumRenderTimeChange:Infinity,contextOptions:{webgl:{preserveDrawingBuffer:false,antialias:false}},
-  });
-  const bronnen=credit.querySelector<HTMLElement>('.cesium-credit-expand-link');
-  if(bronnen) {bronnen.textContent='Bronnen';bronnen.setAttribute('aria-label','Kaartbronnen');bronnen.tabIndex=0;
-    bronnen.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();bronnen.click();}});}
+  });}catch(err){bronViewport.remove();throw err;}
+  const bronBediening=bedienKaartbronnen(credit,bronViewport);
   viewer.targetFrameRate=30;
   viewer.resolutionScale=Math.min(1,1.5/(window.devicePixelRatio||1));
   viewer.scene.globe.enableLighting=false;
@@ -41,12 +43,14 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement) 
   viewer.scene.backgroundColor=C.Color.fromCssColorString('#151c26');
   viewer.scene.screenSpaceCameraController.minimumZoomDistance=3500;
   viewer.scene.screenSpaceCameraController.maximumZoomDistance=23000000;
-  viewer.scene.screenSpaceCameraController.zoomFactor=7;
+  // Manual wheel/trackpad zoom only; Cesium keeps its existing gesture,
+  // modifier, inertia, bounds and flight handling.
+  viewer.scene.screenSpaceCameraController.zoomFactor=7*1.4;
   viewer.scene.screenSpaceCameraController.enableInputs=false;
   viewer.screenSpaceEventHandler.removeInputAction(C.ScreenSpaceEventType.LEFT_DOUBLE_CLICK);
   if(viewer.scene.skyAtmosphere){viewer.scene.skyAtmosphere.saturationShift=-.12;viewer.scene.skyAtmosphere.brightnessShift=-.08;}
   let generatie=0,stuk=false;
-  let basisImagery:C.ImageryLayer|undefined, kaartActief=false;
+  let basisImagery:C.ImageryLayer|undefined, kaartActief=false,kaartZichtbaar=true;
   let basisKeuze:KaartLaag='satelliet',kaartVlucht=false;
   const basisFov=viewer.camera.frustum instanceof C.PerspectiveFrustum?(viewer.camera.frustum.fov??Math.PI/3):Math.PI/3;
   let actueleFov=basisFov;
@@ -78,10 +82,28 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement) 
     }
   };
   const stopStraatProjectie=viewer.scene.preUpdate.addEventListener(straatProjectie);
+  // The actual camera altitude, not a stale label or selected layer, scopes
+  // the flat space background. No change to globe imagery, lighting or orbit.
+  const wereldHost=container.closest<HTMLElement>('.focus-kaart-achtergrond');
+  const gewoneRuimte=C.Color.clone(viewer.scene.backgroundColor);
+  let vlakkeRuimte=false,ruimteKleur='',gewoneSkyBox:boolean|undefined;
+  const updateWereldRust=()=>{
+    if(stuk||!wereldHost)return;
+    const aan=wereldRust({hoogte:viewer.camera.positionCartographic.height,actief:kaartActief||wereldHost.dataset.actief==='true',zichtbaar:kaartZichtbaar&&!wereldHost.hidden,afgedekt:wereldHost.dataset.afgedekt==='true'});
+    if(aan){
+      const kleur=wereldRustRuimte(basisKeuze,document.documentElement.classList.contains('dark'));
+      if(!vlakkeRuimte){gewoneSkyBox=viewer.scene.skyBox?.show;if(viewer.scene.skyBox)viewer.scene.skyBox.show=false;wereldHost.dataset.wereldRust='true';vlakkeRuimte=true;}
+      if(kleur!==ruimteKleur){ruimteKleur=kleur;viewer.scene.backgroundColor=C.Color.fromCssColorString(kleur);wereldHost.style.setProperty('--kaart-wereldruimte',kleur);}
+    }else if(vlakkeRuimte){
+      if(viewer.scene.skyBox&&gewoneSkyBox!==undefined)viewer.scene.skyBox.show=gewoneSkyBox;
+      viewer.scene.backgroundColor=C.Color.clone(gewoneRuimte);delete wereldHost.dataset.wereldRust;wereldHost.style.removeProperty('--kaart-wereldruimte');vlakkeRuimte=false;ruimteKleur='';
+    }
+  };
+  const stopWereldRust=viewer.scene.preUpdate.addEventListener(updateWereldRust);
   const startPerspectiefVlucht=()=>{kaartVlucht=true;perspectief();};
   const eindePerspectiefVlucht=()=>{kaartVlucht=false;straatProjectie();viewer.scene.requestRender();};
   const straatPalet=maakStraatPalet(()=>viewer.scene.requestRender());
-  const updatePalet=()=>{if(!stuk)straatPalet.modus(kaartActief,document.documentElement.classList.contains('dark'));};
+  const updatePalet=()=>{if(!stuk){straatPalet.modus(kaartActief,document.documentElement.classList.contains('dark'));updateWereldRust();}};
   // No polling or network requests on theme/mode changes.
   const themaKijker=new MutationObserver(updatePalet);
   themaKijker.observe(document.documentElement,{attributes:true,attributeFilter:['class']});
@@ -93,7 +115,7 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement) 
     try{bron=keuze==='satelliet'?await createEsriImagery():createOsmImagery();}
     catch{if(keuze!=='satelliet')throw new Error('Kaartbron niet bereikbaar');bron=createOsmImagery();werkelijk='kaart';}
     if(stuk||id!==generatie)return null;
-    if(basisImagery)viewer.imageryLayers.remove(basisImagery,true);basisImagery=viewer.imageryLayers.addImageryProvider(bron,0);straatPalet.bind(basisImagery,werkelijk);basisKeuze=werkelijk;straatProjectie();viewer.scene.requestRender();return werkelijk;
+    if(basisImagery)viewer.imageryLayers.remove(basisImagery,true);basisImagery=viewer.imageryLayers.addImageryProvider(bron,0);straatPalet.bind(basisImagery,werkelijk);basisKeuze=werkelijk;updateWereldRust();straatProjectie();viewer.scene.requestRender();return werkelijk;
   };
   const vlieg=(doel:KaartDoel,duration=2.1,bevestig?:(ok:boolean)=>void)=>{
     if(stuk||!geldigPunt(doel)||!Number.isFinite(doel.hoogte)){bevestig?.(false);return;}
@@ -135,14 +157,15 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement) 
     ctx.lineJoin='round';ctx.lineWidth=5;ctx.strokeStyle='#142332';ctx.stroke(shape);ctx.fillStyle='#b8e4ff';ctx.fill(shape);return canvas;
   };
   let vliegtuigBeeld:HTMLCanvasElement|undefined;
-  const waarschuwingIcon=()=>{
+  const waarschuwingIcon=(vulling="#ffdc4c")=>{
     const canvas=document.createElement('canvas');canvas.width=48;canvas.height=48;
     const ctx=canvas.getContext('2d');if(!ctx)throw Error('Kaarticoon niet beschikbaar');
     const tri=new Path2D('M24 4 Q26 4 28 8 L44 38 Q46 42 41 43 L7 43 Q2 43 4 38 L20 8 Q22 4 24 4 Z');
-    ctx.lineJoin='round';ctx.lineWidth=3.5;ctx.strokeStyle='#282519';ctx.fillStyle='#ffdc4c';ctx.fill(tri);ctx.stroke(tri);
+    ctx.lineJoin='round';ctx.lineWidth=3.5;ctx.strokeStyle='#282519';ctx.fillStyle=vulling;ctx.fill(tri);ctx.stroke(tri);
     ctx.fillStyle='#272519';ctx.fillRect(22,15,4,14);ctx.beginPath();ctx.arc(24,35,2.4,0,Math.PI*2);ctx.fill();return canvas;
   };
-  let waarschuwingBeeld:HTMLCanvasElement|undefined;
+  let waarschuwingBeeld:HTMLCanvasElement|undefined,fileOranjeBeeld:HTMLCanvasElement|undefined,fileRoodBeeld:HTMLCanvasElement|undefined;
+  const fileKleuren=(ernst:"rood"|"oranje")=>({color:C.Color.fromCssColorString(ernst==='rood'?'#ff4545':'#ff9b36'),outlineColor:C.Color.fromCssColorString(ernst==='rood'?'#681a22':'#784015')});
   // Predict only the public map representation, from measured track/speed; never past the next expected sample.
   const geschattePositie=(p:import('./focus-layer-data').KaartPuntData,now:number)=>{
     const seconds=Math.max(0,Math.min(175,(now-(p.gemetenOp??now))/1000));
@@ -273,9 +296,15 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement) 
     if(snapshot.punten.length&&id==='verkeer'){
       const iconen=new C.BillboardCollection(),lines=new C.PolylineCollection();waarschuwingBeeld??=waarschuwingIcon();
       for(const p of snapshot.punten){
-        const marker=iconen.add({position:C.Cartesian3.fromDegrees(p.lon,p.lat,500),image:waarschuwingBeeld,width:15,height:15,
+        const ernst=p.fileGemeld?p.fileErnst:undefined;
+        const beeld=ernst==='rood'?(fileRoodBeeld??=waarschuwingIcon('#ff4545')):ernst==='oranje'?(fileOranjeBeeld??=waarschuwingIcon('#ff9b36')):waarschuwingBeeld;
+        const marker=iconen.add({position:C.Cartesian3.fromDegrees(p.lon,p.lat,500),image:beeld,width:15,height:15,
           disableDepthTestDistance:Number.POSITIVE_INFINITY,id:{laag:id,sleutel:p.id,label:p.label,detail:p.detail}});entry.selectie!.set(p.id,marker);
-        if(p.lijn&&p.lijn.length>=4)lines.add({positions:C.Cartesian3.fromDegreesArray(p.lijn),width:3,material:C.Material.fromType('Color',{color:C.Color.fromCssColorString(p.kleur||kleur)})});
+        if(ernst&&p.fileKaartLijn&&p.fileKaartLijn.length>=4){
+          lines.add({positions:C.Cartesian3.fromDegreesArray(p.fileKaartLijn),width:5.5,material:C.Material.fromType('PolylineOutline',{...fileKleuren(ernst),outlineWidth:1.25})});
+        }else if(!ernst&&p.lijn&&p.lijn.length>=4){
+          lines.add({positions:C.Cartesian3.fromDegreesArray(p.lijn),width:3,material:C.Material.fromType('Color',{color:C.Color.fromCssColorString(kleur)})});
+        }
       }
       viewer.scene.primitives.add(lines);viewer.scene.primitives.add(iconen);entry.iconen=iconen;entry.lijnen=lines;
     }else if(snapshot.punten.length){
@@ -304,11 +333,10 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement) 
     if(m.segmenten.length){
       fileLijnen=new C.PolylineCollection();
       for(const deel of m.segmenten){
-        const rood=deel.ernst==='rood';
-        const color=C.Color.fromCssColorString(rood?'#ff4545':'#ff9b36'),outline=C.Color.fromCssColorString(rood?'#681a22':'#784015');
+        const {color,outlineColor}=fileKleuren(deel.ernst);
         fileLijnen.add({
           positions:deel.lijn.map(([lon,lat])=>C.Cartesian3.fromDegrees(lon,lat,110)),width:7,
-          material:C.Material.fromType('PolylineOutline',{color,outlineColor:outline,outlineWidth:1.75}),
+          material:C.Material.fromType('PolylineOutline',{color,outlineColor,outlineWidth:1.75}),
         });
       }
       viewer.scene.primitives.add(fileLijnen);viewer.scene.requestRender();
@@ -367,8 +395,8 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement) 
     if(scherm.x<0||scherm.y<0||scherm.x>c.clientWidth||scherm.y>c.clientHeight)return null;
     return {x:r.left+scherm.x*r.width/c.clientWidth,y:r.top+scherm.y*r.height/c.clientHeight};
   };
-  const interactie=(aan:boolean)=>{if(!stuk){viewer.scene.screenSpaceCameraController.enableInputs=aan;kaartActief=aan;updatePalet();straatProjectie();viewer.scene.requestRender();}};
-  const zicht=(aan:boolean)=>{if(!stuk){viewer.useDefaultRenderLoop=aan;if(aan){viewer.resize();viewer.scene.requestRender();}}};
+  const interactie=(aan:boolean)=>{if(!stuk){viewer.scene.screenSpaceCameraController.enableInputs=aan;kaartActief=aan;bronBediening.zetActief(aan&&kaartZichtbaar);updatePalet();straatProjectie();viewer.scene.requestRender();}};
+  const zicht=(aan:boolean)=>{if(!stuk){kaartZichtbaar=aan;updateWereldRust();bronBediening.zetActief(kaartActief&&aan);viewer.useDefaultRenderLoop=aan;if(aan){viewer.resize();viewer.scene.requestRender();}}};
   let laatsteKader='';
   const kader=(k:KaartKader)=>{if(stuk)return;const f=viewer.camera.frustum;
     const key=JSON.stringify([k.x,k.y,k.width,k.height,k.viewportWidth,k.viewportHeight]);if(key===laatsteKader)return;
@@ -378,7 +406,7 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement) 
     straatProjectie();viewer.scene.requestRender();
   };
   const resize=()=>{if(!stuk){viewer.resize();viewer.scene.requestRender();}};
-  const destroy=()=>{stopStraatProjectie();themaKijker.disconnect();straatPalet.stop();dagNacht.herstel();verwijderWerkroute();for(const entry of actieveLagen.values()){if(entry.frame!==undefined)cancelAnimationFrame(entry.frame);if(entry.orbitTimer!==undefined)clearInterval(entry.orbitTimer);}stuk=true;generatie++;if(!viewer.isDestroyed())viewer.destroy();};
-  vlieg(WERELD,0);
+  const destroy=()=>{bronBediening.stop();stopStraatProjectie();stopWereldRust();if(wereldHost){delete wereldHost.dataset.wereldRust;wereldHost.style.removeProperty('--kaart-wereldruimte');}themaKijker.disconnect();straatPalet.stop();dagNacht.herstel();verwijderWerkroute();for(const entry of actieveLagen.values()){if(entry.frame!==undefined)cancelAnimationFrame(entry.frame);if(entry.orbitTimer!==undefined)clearInterval(entry.orbitTimer);}stuk=true;generatie++;if(!viewer.isDestroyed())viewer.destroy();bronViewport.remove();};
+  vlieg(STARTWERELD,0);
   return {laag,vlieg,interactie,zicht,resize,kader,destroy,viewer,toonLaag,verwijderLaag,kiesPunt,ankerPunt,toonWerkroute,verwijderWerkroute,toonWerkrouteFiles,wisWerkrouteFiles};
 }

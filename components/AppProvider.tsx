@@ -31,6 +31,7 @@ import {
 } from "@/lib/settings";
 import { leesHvcLokaal,bewaarHvcLokaal } from "@/lib/phonic-afval";
 import { afvalInstellingenAangepast, type AfvalInstellingen } from "@/lib/afvalkalender";
+import {afvalSessiePatch,type AfvalWebSessie} from "@/lib/afval-web-sessie";
 import { toFahrenheit } from "@/lib/weather";
 import { haalHandtekening } from "@/lib/handtekening";
 import { metSkin } from "@/lib/settings";
@@ -56,6 +57,8 @@ type AppContextValue = {
   now: Date;
   settings: Settings;
   updateSettings: (patch: Partial<Settings>) => void;
+  afvalSessieActief:boolean;
+  zetAfvalWebSessie:(sessie:AfvalWebSessie|null,account:string)=>boolean;
   brief: Brief;
   lastRun: string | null;
   runs: BriefRun[];
@@ -139,6 +142,15 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
   const [topBar, setTopBar] = useState<TopBarState | null>(null);
   const [sourceBrief, setSourceBrief] = useState<Brief>(emptyBrief());
   const [account, setAccount] = useState<Account | null>(null);
+  const [afvalWebSessie,setAfvalWebSessie]=useState<AfvalWebSessie|null>(null);
+  const afvalAccount=useRef(account?.email??"");
+  afvalAccount.current=account?.email??"";
+  const zetAfvalWebSessie=useCallback((sessie:AfvalWebSessie|null,owner:string)=>{
+    if(desktop||!owner||owner!==afvalAccount.current||sessie&&!afvalSessiePatch(sessie,owner))return false;
+    setAfvalWebSessie(sessie);return true;
+  },[desktop]);
+  useEffect(()=>{setAfvalWebSessie(null);},[desktop,account?.email]);
+  const tijdelijkeAfvalPatch=desktop?null:afvalSessiePatch(afvalWebSessie,account?.email??"");
   const [calendarError, setCalendarError] = useState<string | null>(null);
   const [mailError, setMailError] = useState<string | null>(null);
   const [weather, setWeather] = useState<WeatherNow | null>(null);
@@ -861,7 +873,9 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
     ready,
     settingsReady,
     now,
-    settings,
+    settings:tijdelijkeAfvalPatch?{...settings,...tijdelijkeAfvalPatch}:settings,
+    afvalSessieActief:!!tijdelijkeAfvalPatch,
+    zetAfvalWebSessie,
     skinGewijzigd,
     updateSettings,
     brief,

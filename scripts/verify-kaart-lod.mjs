@@ -25,6 +25,10 @@ for(const k of [{x:49,y:178,width:1153,height:1140,viewportWidth:1516,viewportHe
 }
 assert.equal(gelijkeKaartBreedte(0,1,1),null);
 const source=readFileSync('lib/gev/focus-viewer.ts','utf8');
+const zoom=source.match(/screenSpaceCameraController\.zoomFactor=(\d+)\*(\d+(?:\.\d+)?);/);
+assert(zoom);assert.equal(Number(zoom[1]),7);assert.equal(Number(zoom[2]),1.4);
+assert(Math.abs(Number(zoom[1])*Number(zoom[2])-9.8)<1e-10);
+assert(source.includes('screenSpaceCameraController.enableInputs=aan')); // existing active/lock guard
 assert(source.includes('switchToOrthographicFrustum')&&source.includes('switchToPerspectiveFrustum'));
 assert(source.includes('if(lokaleZoom){kaartVlucht=false;straatProjectie();}else startPerspectiefVlucht()'));
 assert(source.includes('maximumHeight:Math.max(positie.height,hoogte)'));

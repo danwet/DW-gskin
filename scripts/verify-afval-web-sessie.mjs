@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {tijdelijkeAfvalKeuze,afvalSessiePatch} from '../lib/afval-web-sessie.ts';
+const eigenaar='test@example.invalid';
+const waarden={url:'https://www.hvcgroep.nl/afval/afvalkalender',postcode:'1234 AB',huisnummer:'12',bakken:['papier','gft']};
+const controle={urlOk:true,adres:'Fixture adres',sleutel:[waarden.url,waarden.postcode,waarden.huisnummer].join('|')};
+globalThis.localStorage={getItem(){throw Error('Geen opslag toegestaan')},setItem(){throw Error('Geen opslag toegestaan')}};
+const sessie=tijdelijkeAfvalKeuze(eigenaar,waarden,controle,503);
+assert(sessie);
+assert.deepEqual(afvalSessiePatch(sessie,eigenaar),{afvalUrl:waarden.url,afvalPostcode:waarden.postcode,afvalHuisnummer:waarden.huisnummer,afvalBakken:waarden.bakken});
+assert.equal(afvalSessiePatch(sessie,'ander@example.invalid'),null);
+assert.equal(afvalSessiePatch(sessie,''),null);
+assert.equal(afvalSessiePatch(null,eigenaar),null);
+assert.equal(tijdelijkeAfvalKeuze(eigenaar,waarden,controle,401),null);
+assert.equal(tijdelijkeAfvalKeuze(eigenaar,waarden,{...controle,adres:null},503),null);
+assert.equal(tijdelijkeAfvalKeuze(eigenaar,waarden,{...controle,urlOk:false},503),null);
+assert.equal(tijdelijkeAfvalKeuze(eigenaar,{...waarden,huisnummer:'99'},controle,503),null);
+assert.equal(tijdelijkeAfvalKeuze(eigenaar,{...waarden,url:'https://example.invalid'},{...controle,sleutel:['https://example.invalid',waarden.postcode,waarden.huisnummer].join('|')},503),null);
+console.log('HVC websessie: uitsluitend bevestigde 503-fallback, accountisolatie en geen opslag: OK.');

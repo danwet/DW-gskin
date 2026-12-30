@@ -2,15 +2,28 @@
 export const SPECIALIST_INTERVAL={nieuws:10*60_000,route:5*60_000} as const;
 export const SPECIALIST_LOCKED_INTERVAL={nieuws:30*60_000,route:15*60_000} as const;
 type Rol=keyof typeof SPECIALIST_INTERVAL;
-type Melding={id:string;tekst:string;bron:string;maxLeeftijdMs:number;kaart_id?:string};
+type Melding={id:string;tekst:string;bron:string;maxLeeftijdMs:number;kaart_id?:string;kaart_plaatsen?:string[];kaart_nieuws_kop?:string};
 type Afhankelijkheden={enabled:()=>boolean;announce:()=>boolean;meld:(melding:Melding)=>void;fetcher?:typeof fetch;now?:()=>number;visible?:()=>boolean};
 export function geldigeFileKaartId(v:unknown):v is string{
   return typeof v==="string"&&v.length>0&&v.length<=160&&v.trim()===v&&!/[\p{Cc}<>@]|:\/\//u.test(v);
 }
+const plaatsNorm=(s:string)=>s.normalize('NFKC').toLocaleLowerCase('nl-NL').replace(/\s+/g,' ').trim();
+/** Only verbatim VILD public place names, not addresses or approximate guesses. */
+export function fileBronPlaatsen(v:unknown,tekst:string):string[]{
+ if(!Array.isArray(v)||v.length>3)return [];
+ const antwoord=plaatsNorm(tekst);const out:string[]=[];
+ for(const plaats of v){if(typeof plaats!=='string'||plaats.length<2||plaats.length>80||plaats.trim()!==plaats||!/^\p{L}[\p{L}\p{M} '\u2019.\-]*$/u.test(plaats)&&!/^['\u2019]s[- ]\p{L}[\p{L}\p{M} '\u2019.\-]*$/u.test(plaats))continue;
+  const n=plaatsNorm(plaats),escaped=n.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');if(new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`,'u').test(antwoord)&&!out.some(v=>plaatsNorm(v)===n))out.push(plaats);
+ }
+ return out;
+}
+export function geldigeNieuwsKaartKop(kop:unknown,tekst:string):kop is string{
+ return typeof kop==='string'&&kop.length>0&&kop.length<=180&&kop.trim()===kop&&!/[\p{Cc}<>@]|:\/\//u.test(kop)&&plaatsNorm(tekst).includes(plaatsNorm(kop));
+}
 export function geldigeSpecialistMelding(v:unknown,rol:Rol):v is Melding{
   if(!v||typeof v!=="object")return false;
   const x=v as Partial<Melding>;
-  return typeof x.id==="string"&&x.id.startsWith(rol+"-")&&x.id.length<=100&&typeof x.tekst==="string"&&x.tekst.trim().length>0&&x.tekst.length<=1200&&x.bron===(rol==="nieuws"?"nieuws-monitor":"verkeer-monitor")&&typeof x.maxLeeftijdMs==="number"&&x.maxLeeftijdMs>0&&x.maxLeeftijdMs<=900_000&&(x.kaart_id===undefined||rol==="route"&&geldigeFileKaartId(x.kaart_id));
+  return typeof x.id==="string"&&x.id.startsWith(rol+"-")&&x.id.length<=100&&typeof x.tekst==="string"&&x.tekst.trim().length>0&&x.tekst.length<=1200&&x.bron===(rol==="nieuws"?"nieuws-monitor":"verkeer-monitor")&&typeof x.maxLeeftijdMs==="number"&&x.maxLeeftijdMs>0&&x.maxLeeftijdMs<=900_000&&(x.kaart_id===undefined||rol==="route"&&geldigeFileKaartId(x.kaart_id))&&(x.kaart_plaatsen===undefined||rol==="route"&&geldigeFileKaartId(x.kaart_id)&&Array.isArray(x.kaart_plaatsen)&&x.kaart_plaatsen.length<=3)&&(x.kaart_nieuws_kop===undefined||rol==="nieuws"&&geldigeNieuwsKaartKop(x.kaart_nieuws_kop,x.tekst));
 }
 export function nieuweMonitorKlok(){return {nieuws:0,route:0};}
 export function verschuldigd(klok:Record<Rol,number>,tijd:number,toegestaan:boolean,locked=false):Rol[]{

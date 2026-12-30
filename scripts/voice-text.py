@@ -112,7 +112,11 @@ def _spreek_tijd(uur, minuten):
 
 
 def normaliseer_spraakwaarden(tekst):
-    """Alleen tijd, geld en decimale getallen; ook veilig voor Chatterbox V3."""
+    """Tijd, geld, decimalen en Nederlandse verkeersuitspraak voor de stem."""
+    # Speech-only spelling: do not touch English filenames outside traffic context.
+    if any(w in tekst.lower() for w in ("verkeer", "vertraging", "kilometer", "nieuwe file", "actuele file", "filemelding", "file-informatie", "fileinformatie", "file op", "files op", "file bij", "files bij", "staat een file", "staan files", "file gemeld", "files gemeld", "geen file")):
+        tekst = re.sub(r"\bfile(s|meldingen?|informatie|lengte|vorming|vrij)?\b",
+            lambda m: ("Fiele" if m[0][0].isupper() else "fiele") + (m[1] or ""), tekst, flags=re.IGNORECASE)
     # Verwerk geld vóór kale tijd en decimalen, zodat 19.30 euro geen tijd wordt.
     valuta = "(?:" + _VALUTA + ")"
     tekst = re.sub(r"(?<!\w)(-\s*)?(" + valuta + r")\s*(" + _NUMMER + r")(?![\w.,]\d|\w)",

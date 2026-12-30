@@ -10,6 +10,11 @@ assert.equal(check(cmd('plaats','Cuba','land'),'nieuws',{modus:'nieuws',antwoord
 assert.equal(check(cmd('plaats','Cuba','land'),'nieuws',{modus:'nieuws',antwoord:'Cuba',items:[{titel:'Madrid'}]}),null);
 assert.equal(check(cmd('plaats','Hotel Delta','locatie'),'nieuws',{modus:'nieuws',antwoord:'Een aanval bij Hotel Delta.',items:[{titel:'Hotel Delta'}]}),null);
 assert.equal(check(cmd('file','fixture-1'),'verkeer',{modus:'verkeer',antwoord:'File op A9',items:[{kaart_id:'fixture-1',wegen:['A9']}]}).waarde,'fixture-1');
+const verkeer={modus:'verkeer',antwoord:'File op A9 bij Badhoevedorp',items:[{kaart_id:'fixture-1',locaties:['Badhoevedorp','Amsterdam']}]};
+assert.equal(check(cmd('plaats','Badhoevedorp'),'verkeer',verkeer).verkeersplaats,true);
+assert.equal(check(cmd('plaats','Amsterdam'),'verkeer',verkeer),null);
+assert.equal(check(cmd('plaats','Badhoevedorp','locatie'),'verkeer',verkeer),null);
+assert.deepEqual(kaartKandidatenVoorOnderzoek(cmd('file','fixture-1'),verkeer).map(v=>[v.actie,v.waarde]),[['file','fixture-1'],['plaats','Badhoevedorp']]);
 assert.equal(check(cmd('file','unknown'),'verkeer',{modus:'verkeer',antwoord:'File op A9',items:[{kaart_id:'fixture-1'}]}),null);
 assert.equal(check(cmd('open'),'nieuws'),null);
 globalThis.window=new EventTarget();let local=false;const oldFetch=globalThis.fetch;globalThis.fetch=()=>{throw Error('Geen tweede modelvraag toegestaan voor een geldig direct commando');};

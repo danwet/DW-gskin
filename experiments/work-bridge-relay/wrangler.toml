@@ -1,0 +1,16 @@
+name = "focus-work-bridge"
+main = "worker.mjs"
+compatibility_date = "2026-04-07"
+workers_dev = true
+preview_urls = false
+
+[observability]
+enabled = false
+
+[[durable_objects.bindings]]
+name = "BRIDGE_RELAY"
+class_name = "WorkBridgeRelay"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["WorkBridgeRelay"]

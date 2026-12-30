@@ -17,6 +17,9 @@ mod phonic_webrtc;
 mod brain;
 mod werkafspraken;
 mod remote_sam;
+mod work_web_bridge;
+mod work_web_voice;
+mod work_web_stt;
 use axum::{
     body::{to_bytes, Body},
     extract::{FromRequest, Query, Request, State},
@@ -60,10 +63,14 @@ static SPELER_GEDIMD: AtomicBool = AtomicBool::new(false);
 static VERIFIED_WORK_OWNER:StdMutex<Option<(String,String)>>=StdMutex::new(None);
 static OWNER_RETRY:StdMutex<Option<Instant>>=StdMutex::new(None);
 fn cookie_fingerprint(cookie:&str)->String{format!("{:x}",Sha256::digest(cookie.as_bytes()))}
-fn bind_work_owner(cookie:&str,email:Option<&str>){if let Ok(mut owner)=VERIFIED_WORK_OWNER.lock(){if let Some(email)=email.filter(|s|!s.trim().is_empty()&&!cookie.is_empty()){*owner=Some((cookie_fingerprint(cookie),email.trim().to_ascii_lowercase()));}else if owner.as_ref().is_some_and(|(h,_)|h==&cookie_fingerprint(cookie)){*owner=None;}}}
+fn bind_work_owner(cookie:&str,email:Option<&str>){
+    let mut changed=false;let mut next=None;
+    if let Ok(mut owner)=VERIFIED_WORK_OWNER.lock(){let previous=owner.as_ref().map(|(_,a)|a.clone());if let Some(email)=email.filter(|s|!s.trim().is_empty()&&!cookie.is_empty()){*owner=Some((cookie_fingerprint(cookie),email.trim().to_ascii_lowercase()));}else if owner.as_ref().is_some_and(|(h,_)|h==&cookie_fingerprint(cookie)){*owner=None;}next=owner.as_ref().map(|(_,a)|a.clone());changed=previous!=next;}
+    if changed{work_web_bridge::revoke_active();hermes::clear_web_context();#[cfg(not(test))]if let Some(account)=next{tauri::async_runtime::spawn(work_web_bridge::activate_from_keychain(account));}}
+}
 fn work_owner_matches(cookie:&str,email:&str)->bool{!cookie.is_empty()&&VERIFIED_WORK_OWNER.lock().ok().is_some_and(|o|o.as_ref().is_some_and(|(h,a)|h==&cookie_fingerprint(cookie)&&a==&email.trim().to_ascii_lowercase()))}
 pub(crate) fn verified_work_owner(email:&str)->bool{VERIFIED_WORK_OWNER.lock().ok().is_some_and(|o|o.as_ref().is_some_and(|(_,a)|a==&email.trim().to_ascii_lowercase()))}
-fn clear_work_owner(){if let Ok(mut o)=VERIFIED_WORK_OWNER.lock(){*o=None;}werkafspraken::clear_server_proof();}
+fn clear_work_owner(){if let Ok(mut o)=VERIFIED_WORK_OWNER.lock(){*o=None;}werkafspraken::clear_server_proof();hermes::clear_web_context();work_web_bridge::revoke_active();}
 static HOOFD_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 
 // Alleen het native YouTube-spelervenster: pre-roll of werkelijke Sam-playback.

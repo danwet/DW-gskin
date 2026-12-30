@@ -20,6 +20,7 @@ extern "C" {
     fn focus_route_work_polyline(lat:f64,lon:f64,adres:*const c_char,out:*mut Eta,punten:*mut RoutePunt,capacity:usize,count:*mut usize)->i32;
     fn focus_route_forget();
     fn focus_route_location(out:*mut Locatie)->i32;
+    fn focus_route_location_remote(out:*mut Locatie)->i32;
     fn focus_route_place(lat:f64,lon:f64,plaats:*mut c_char,psize:usize,land:*mut c_char,lsize:usize)->i32;
 }
 static LAST:Mutex<Option<Instant>>=Mutex::new(None);
@@ -77,6 +78,18 @@ async fn current_location()->FixResult{
     if LOCATION_EPOCH.load(Ordering::Acquire)!=epoch{return Err(LocatieFout::Geannuleerd);}
     if let Ok(mut fix)=FIX.lock(){*fix=Some((epoch,Instant::now(),uit));}
     uit
+}
+// Separate explicit, owner-only coarse Mac-map fallback. Not a route start.
+// Reuse a recent local fix if available, otherwise make one no-prompt Core
+// Location request. Do not retain the remote result or any private history.
+pub(crate) async fn remote_mac_location(permit:&(impl Fn()->bool+Sync))->Option<Value>{
+    if !permit(){return None}let epoch=LOCATION_EPOCH.load(Ordering::Acquire);
+    let cached=FIX.lock().ok().and_then(|v|v.as_ref().and_then(|(g,t,fix)|(*g==epoch&&t.elapsed()<Duration::from_secs(60)).then(||fix.as_ref().ok().map(|f|(*f,t.elapsed()))).flatten()));
+    let (fix,age)=if let Some(v)=cached{v}else{let _slot=tokio::time::timeout(Duration::from_secs(2),LOCATION_SLOT.lock()).await.ok()?;if !permit(){return None}
+        let fix=tokio::task::spawn_blocking(||{let mut p=Locatie{lat:0.0,lon:0.0,nauwkeurigheid:0.0};(unsafe{focus_route_location_remote(&mut p)}==1).then_some(p)}).await.ok().flatten()?;(fix,Duration::ZERO)};
+    if !permit()||LOCATION_EPOCH.load(Ordering::Acquire)!=epoch||!fix.lat.is_finite()||!fix.lon.is_finite()||!(-90.0..=90.0).contains(&fix.lat)||!(-180.0..=180.0).contains(&fix.lon)||!(0.0..=1800.0).contains(&fix.nauwkeurigheid){return None}
+    let tijd=SystemTime::now().duration_since(UNIX_EPOCH).ok()?.saturating_sub(age).as_millis() as u64;
+    Some(json!({"lat":(fix.lat*100.0).round()/100.0,"lon":(fix.lon*100.0).round()/100.0,"tijd":tijd}))
 }
 pub async fn location()->Response {
     match current_location().await {
@@ -205,14 +218,26 @@ fn werkroute_resultaat(eta:&Eta,punten:&[RoutePunt])->Option<WerkrouteResultaat>
     Some(WerkrouteResultaat{lijn:geldige_route(punten)?,minuten})
 }
 pub(crate) async fn werkroute_kaart(account:&str)->Result<WerkrouteResultaat,&'static str>{
+    let lock_epoch=crate::screen_lock::epoch();
+    werkroute_begrensd(account,None,&||crate::screen_lock::permitted(true,lock_epoch)).await
+}
+// Explicit remote-owner grant, not used by local/spontaneous map actions.
+// Explicit browser-selected geolocation: approximate Dutch position only,
+// no destination or address accepted from the request and NO Mac GPS fallback.
+pub(crate) fn remote_start(lat:f64,lon:f64)->bool{lat.is_finite()&&lon.is_finite()&&(50.6..=53.7).contains(&lat)&&(3.2..=7.3).contains(&lon)&&((lat*1000.0).round()-lat*1000.0).abs()<0.000001&&((lon*1000.0).round()-lon*1000.0).abs()<0.000001}
+pub(crate) async fn werkroute_remote(account:&str,lat:f64,lon:f64,permit:&(impl Fn()->bool+Sync))->Result<WerkrouteResultaat,&'static str>{
+    if !remote_start(lat,lon){return Err("Geen geldige actuele browserlocatie.")}
+    werkroute_begrensd(account,Some((lat,lon)),permit).await
+}
+async fn werkroute_begrensd(account:&str,start:Option<(f64,f64)>,permit:&(impl Fn()->bool+Sync))->Result<WerkrouteResultaat,&'static str>{
     let _job=crate::office::begin(account,"route");
-    let epoch=LOCATION_EPOCH.load(Ordering::Acquire);let lock_epoch=crate::screen_lock::epoch();
-    let toegestaan=||LOCATION_EPOCH.load(Ordering::Acquire)==epoch&&crate::screen_lock::permitted(true,lock_epoch)&&crate::verified_work_owner(account);
+    let epoch=LOCATION_EPOCH.load(Ordering::Acquire);
+    let toegestaan=||LOCATION_EPOCH.load(Ordering::Acquire)==epoch&&permit()&&crate::verified_work_owner(account);
     if !toegestaan(){return Err("Open het Focus-dashboard om je werkroute te tonen.");}
     let Some(adres)=eenduidig_werkadres(&crate::brain::werk_locaties(account)) else{return Err("Ik vind geen eenduidig bevestigd werkadres in Het Brein.");};
-    let fix=current_location().await.map_err(LocatieFout::reden)?;
+    let (lat,lon)=match start{Some(p)=>p,None=>{let fix=current_location().await.map_err(LocatieFout::reden)?;(fix.lat,fix.lon)}};
     if !toegestaan(){return Err("De werkroute is geannuleerd.");}
-    let vraag=EtaVraag{lat:fix.lat,lon:fix.lon,adres,aankomst:now_seconds()};
+    let vraag=EtaVraag{lat,lon,adres,aankomst:now_seconds()};
     if !safe(&vraag,now_seconds()){return Err("Ik kan je werkadres niet betrouwbaar gebruiken.");}
     if let Ok(mut last)=LAST_ROUTE_MAP.lock(){if last.is_some_and(|t|t.elapsed()<Duration::from_secs(8)){return Err("Ik heb net al een werkroute opgevraagd.");}*last=Some(Instant::now());}else{return Err("De routevoorziening is niet beschikbaar.");}
     let Ok(_slot)=tokio::time::timeout(Duration::from_secs(8),ROUTE_SLOT.lock()).await else{return Err("Apple Maps is nog bezig met een andere route.");};

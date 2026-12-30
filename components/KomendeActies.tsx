@@ -152,16 +152,18 @@ function posities(acties:TijdlijnActie[],breedte:number,datumBreedtes:Map<string
 
 export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
   const inbox=useInbox();
-  const { settings } = useApp();
-  const [volgendeAfval, zetVolgendeAfval] = useState<AfvalVolgende | null>(null);
+  const { settings, account } = useApp();
+  const [afvalResultaat, zetAfvalResultaat] = useState<{sleutel:string;volgende:AfvalVolgende|null}|null>(null);
   const afvalPostcode = (settings.afvalPostcode ?? "").trim();
   const afvalHuisnummer = (settings.afvalHuisnummer ?? "").trim();
   const afvalUrl = (settings.afvalUrl ?? "").trim() || AFVAL_STANDAARD_URL;
   const afvalBakken = (settings.afvalBakken ?? []).join(",");
   const vandaag = dashboardDate(new Date(klok));
+  const afvalSleutel=JSON.stringify([account?.email??"",afvalPostcode,afvalHuisnummer,afvalUrl,afvalBakken,vandaag]);
+  const volgendeAfval=afvalResultaat?.sleutel===afvalSleutel?afvalResultaat.volgende:null;
   useEffect(() => {
-    if (!afvalPostcode || !afvalHuisnummer || !afvalBakken) {
-      zetVolgendeAfval(null);
+    if (!account?.email || !afvalPostcode || !afvalHuisnummer || !afvalBakken) {
+      zetAfvalResultaat(null);
       return;
     }
     const controller = new AbortController();
@@ -174,13 +176,13 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
     fetch("/api/afvalkalender?" + params, { signal: controller.signal, cache: "no-store" })
       .then(async (response) => response.ok ? await response.json() : null)
       .then((data) => {
-        if (!controller.signal.aborted) zetVolgendeAfval(data?.volgende ?? null);
+        if (!controller.signal.aborted) zetAfvalResultaat({sleutel:afvalSleutel,volgende:data?.volgende ?? null});
       })
       .catch(() => {
-        if (!controller.signal.aborted) zetVolgendeAfval(null);
+        if (!controller.signal.aborted) zetAfvalResultaat(null);
       });
     return () => controller.abort();
-  }, [afvalPostcode, afvalHuisnummer, afvalUrl, afvalBakken, vandaag]);
+  }, [account?.email,afvalPostcode, afvalHuisnummer, afvalUrl, afvalBakken, vandaag,afvalSleutel]);
   const afvalActie: TijdlijnActie | null = volgendeAfval && volgendeAfval.datum >= vandaag
     ? (() => {
         const item: MailAssessment = {

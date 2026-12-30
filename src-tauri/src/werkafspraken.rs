@@ -103,6 +103,9 @@ pub async fn migrate(a:Account)->Response{
     let result=locked(&a.account,|p,mut s|{let mut changed=false;for (proof,migration) in &pending{let matching:Vec<_>=proposals.iter().take(6).filter(|proposal|proof.contains(proposal.bewijs.trim())&&pending.iter().filter(|(p,_)|p.contains(proposal.bewijs.trim())).count()==1).filter_map(|proposal|grounded(proposal,&turns)).collect();if matching.len()==1{changed|=add(&mut s,&matching[0],Some(migration.clone()))?;}}if changed{save(p,&s)?;}Ok(changed)});
     match result{Ok(changed)=>{if changed{emit()}list(a)},Err(_)=>error("Overdracht naar werkafspraken wacht; Het Brein is niet gewijzigd.")}
 }
+// The local owner's own confirmed canon plus pending local rules; no new fetch
+// or persistence. Used by the read-only authenticated remote text capability.
+pub(crate) fn web_context(account:&str)->String{locked(account,|_,s|{let mut out=s.canonical.as_ref().map(|c|c.werkafspraken.chars().take(40_000).collect::<String>()).unwrap_or_default();for r in s.regels.iter().rev().filter(|r|r.status=="pending"&&!unsafe_rule(&r.tekst)).take(20){if out.chars().count()+r.tekst.chars().count()>45_000{break}out.push_str("\n- ");out.push_str(&r.tekst);}Ok(out)}).unwrap_or_default()}
 pub(crate) fn kaart_context(account:&str)->String{locked(account,|_,s|{
     let mut out=String::new();
     let relevant=|tekst:&str|{let l=tekst.to_lowercase();["kaart","nieuws","locatie","verkeersbericht","file","voorlezen"].iter().any(|x|l.contains(x))&&!unsafe_rule(tekst)};

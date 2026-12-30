@@ -76,7 +76,7 @@ fn traffic_item(r:&Value,t:u64)->Option<Item>{
     let route_key=if locations.is_empty(){id.to_owned()}else{format!("{}:{}",normalized(&roads.join(" ")),normalized(&locations.join(" ")))};
     let key=hash(id);let version=hash(&format!("{route_key}:{stamp}"));
     let title=format!("{} {}",roads.join(" / "),locations.join(" – ")).trim().to_owned();
-    Some(Item{key,title,version,stamp,source:json!({"kaart_id":id,"wegen":roads,"locaties":locations,"lengte_km":km,"vertraging_min":minutes,"begon_epoch":stamp})})
+    Some(Item{key,title,version,stamp,source:json!({"kaart_id":id,"wegen":roads,"locaties":locations,"lengte_km":km,"vertraging_min":minutes,"begon_epoch":stamp,"begon":clean(r["begon"].as_str().unwrap_or(""),40),"bijgewerkt":clean(r["bijgewerkt"].as_str().unwrap_or(""),40)})})
 }
 fn file_name(account:&str,role:&str)->std::io::Result<String>{
     let owner=account.trim().to_ascii_lowercase();
@@ -170,15 +170,21 @@ fn traffic_text(rows:&[Item],selected:&[usize])->String{
         let v=&r.source;let weg=v["wegen"].as_array().into_iter().flatten().filter_map(|s|s.as_str()).collect::<Vec<_>>().join(" en ");
         let locatie=v["locaties"].as_array().into_iter().flatten().filter_map(|s|s.as_str()).collect::<Vec<_>>().join(" – ");
         let mut detail=vec![];if let Some(km)=v["lengte_km"].as_f64(){detail.push(format!("{} kilometer",km.to_string().replace('.',",")));}if let Some(m)=v["vertraging_min"].as_f64(){detail.push(format!("{} minuten vertraging",m.round() as u64));}
-        format!("op {}{}{}",if weg.is_empty(){"een nog onbekende weg"}else{&weg},if locatie.is_empty(){String::new()}else{format!(" bij {locatie}")},if detail.is_empty(){String::new()}else{format!(", {}",detail.join(" en "))})
+        format!("op {}{}{}",if weg.is_empty(){"een nog onbekende weg".to_owned()}else{format!("de {weg}")},if locatie.is_empty(){String::new()}else{format!(" bij {locatie}")},if detail.is_empty(){String::new()}else{format!(", {}",detail.join(" en "))})
     }).collect::<Vec<_>>();
     if parts.is_empty(){return String::new()}
-    let mut tekst=format!("NDW meldt {} {}: ",parts.len(),if parts.len()==1{"nieuwe file"}else{"nieuwe files"});
+    let mut tekst=if parts.len()==1{"Er staat een nieuwe file ".to_owned()}else{format!("Er staan {} nieuwe files: ",parts.len())};
     let mut genoemd=0;
     for part in &parts{if tekst.chars().count()+part.chars().count()>970{break}if genoemd>0{tekst.push_str("; ");}tekst.push_str(part);genoemd+=1;}
     if genoemd<parts.len(){tekst.push_str(&format!("; en {} andere bevestigde nieuwe filemeldingen, niet afzonderlijk opgenoemd",parts.len()-genoemd));}
     tekst.push('.');
     tekst
+}
+fn news_alerts(rows:&[Item],selected:&[usize])->Vec<Value>{
+    // Each independently approved source headline gets its own queue entry.
+    // Speech and map can then prepare that precise item, rather than a merged
+    // two-headline sentence where a map could refer to the wrong story.
+    selected.iter().filter_map(|i|rows.get(*i)).take(2).map(|row|json!({"id":format!("nieuws-{}",hash(&row.version)),"tekst":format!("Nieuw bij de NOS: {}.",row.title),"bron":"nieuws-monitor","maxLeeftijdMs":900000,"kaart_nieuws_kop":row.title})).collect()
 }
 fn traffic_alerts(rows:&[Item],selected:&[usize])->Vec<Value>{
     let selected=selected.iter().filter_map(|i|rows.get(*i).map(|r|(*i,r))).collect::<Vec<_>>();
@@ -190,17 +196,17 @@ fn traffic_alerts(rows:&[Item],selected:&[usize])->Vec<Value>{
         let mut alert=json!({"id":format!("route-{}",hash(&row.version)),"tekst":tekst,"bron":"verkeer-monitor","maxLeeftijdMs":300000});
         // Exact fresh source reference, not a hashed identity, title, guessed
         // place or model output. Unusable source references remain speech-only.
-        if let Some(id)=row.source["kaart_id"].as_str().filter(|s|!s.is_empty()&&s.len()<=160&&s.trim()==*s&&!s.chars().any(|c|c.is_control()||matches!(c,'<'|'>'|'@'))&&!s.contains("://")){alert["kaart_id"]=json!(id);}
+        if let Some(id)=row.source["kaart_id"].as_str().filter(|s|!s.is_empty()&&s.len()<=160&&s.trim()==*s&&!s.chars().any(|c|c.is_control()||matches!(c,'<'|'>'|'@'))&&!s.contains("://")){alert["kaart_id"]=json!(id);alert["kaart_plaatsen"]=row.source["locaties"].clone();}
         alerts.push(alert);
     }
     if alerts.len()<selected.len(){
         let ids=selected.iter().skip(alerts.len()).map(|(_,r)|r.version.as_str()).collect::<Vec<_>>().join("|");
-        alerts.push(json!({"id":format!("route-{}",hash(&ids)),"tekst":format!("NDW meldt daarnaast {} andere bevestigde nieuwe filemeldingen, niet afzonderlijk opgenoemd.",selected.len()-alerts.len()),"bron":"verkeer-monitor","maxLeeftijdMs":300000}));
+        alerts.push(json!({"id":format!("route-{}",hash(&ids)),"tekst":format!("Daarnaast zijn er {} andere nieuwe filemeldingen.",selected.len()-alerts.len()),"bron":"verkeer-monitor","maxLeeftijdMs":300000}));
     }
     alerts
 }
 fn cycle_source(role:&str,rows:&[Item],new:&[usize],selected:&[usize],prepared:&Prepared,baseline:bool,announce:bool)->Value{
-    let compact=|r:&Item|if role=="nieuws"{json!({"titel":r.title,"publicatie":r.source["datum_lokaal"]})}else{json!({"wegen":r.source["wegen"],"locaties":r.source["locaties"],"lengte_km":r.source["lengte_km"],"vertraging_min":r.source["vertraging_min"]})};
+    let compact=|r:&Item|if role=="nieuws"{json!({"titel":r.title,"publicatie":r.source["datum_lokaal"]})}else{json!({"wegen":r.source["wegen"],"locaties":r.source["locaties"],"lengte_km":r.source["lengte_km"],"vertraging_min":r.source["vertraging_min"],"begon_epoch":r.source["begon_epoch"],"begon":r.source["begon"],"bijgewerkt":r.source["bijgewerkt"]})};
     json!({"bron":if role=="nieuws"{"NOS RSS"}else{"NDW Actueel beeld"},"ronde_bron_actueel":true,"eerste_ronde_stille_baseline":baseline,"aantal_bronitems":rows.len(),"aantal_nieuwe_kandidaten":new.len(),"nieuwe_kandidaten":new.iter().filter_map(|i|rows.get(*i)).take(30).map(&compact).collect::<Vec<_>>(),"meldvoorstel":selected.iter().filter_map(|i|rows.get(*i)).take(30).map(&compact).collect::<Vec<_>>(),"aantal_meldvoorstellen":selected.len(),"overzicht":if role=="nieuws"{prepared.items.iter().filter_map(|v|v["titel"].as_str()).collect::<Vec<_>>()}else{vec![]},"spraak_toegestaan":announce})
 }
 fn cycle_proposal(role:&str,rows:&[Item],selected:&[usize],prepared:&Prepared)->String{
@@ -296,8 +302,7 @@ pub(crate) async fn poll(a:Poll)->Response{
         }
         if a.role=="nieuws"{state.prepared.manager_pending=review.status!="goedgekeurd";if state.prepared.manager_pending{commit_seen=false;}}
         if a.announce&&!selected.is_empty()&&!tekst.is_empty()&&review.deliver&&(a.role=="route"||review.status=="goedgekeurd"){
-            let ids=selected.iter().filter_map(|i|rows.get(*i)).map(|r|r.version.as_str()).collect::<Vec<_>>().join("|");
-            if a.role=="route"{alerts.extend(traffic_alerts(&rows,&selected));}else{alerts.push(json!({"id":format!("{}-{}",a.role,hash(&ids)),"tekst":tekst,"bron":"nieuws-monitor","maxLeeftijdMs":900000}));}
+            if a.role=="route"{alerts.extend(traffic_alerts(&rows,&selected));}else{alerts.extend(news_alerts(&rows,&selected));}
             let delivered=selected.iter().filter_map(|i|rows.get(*i)).cloned().collect::<Vec<_>>();
             record_reported(&mut state,&delivered,&a.role,t);
             crate::office::log_event(&a.account,&a.role,"alert_prepared","Melding klaargelegd",&format!("{} nieuwe bevestigde items aangeboden aan Sam.",delivered.len()),false);
@@ -364,13 +369,18 @@ fn cached_value(s:&State,t:u64)->Value{
         let stale=news_item(&news("789","Oude fictieve kop",T-7200),T+1200).unwrap();
         assert!(candidates(&restored,&[stale],"nieuws",T+1200).is_empty());
     }
+    #[test]fn news_alerts_exact_headline_per_spoken_part(){
+        let a=news_item(&news("123","Storm in Teststad",T),T).unwrap();let b=news_item(&news("456","Wateroverlast in Andereplaats",T),T).unwrap();
+        let alerts=news_alerts(&[a,b],&[0,1]);assert_eq!(alerts.len(),2);assert_eq!(alerts[0]["kaart_nieuws_kop"],"Storm in Teststad");assert_eq!(alerts[1]["kaart_nieuws_kop"],"Wateroverlast in Andereplaats");assert!(!alerts[0]["tekst"].as_str().unwrap().contains("Andereplaats"));
+    }
     #[test]fn file_alerts_exact_source_id_per_spoken_part(){
-        let a=traffic_item(&file("ndw:hardinxveld","A15","Hardinxveld-Giessendam",T,2.0),T).unwrap();
+        let mut raw=file("ndw:hardinxveld","A15","Hardinxveld-Giessendam",T,2.0);raw["begon"]=json!("2026-12-30T06:00:00Z");raw["bijgewerkt"]=json!("2026-12-30T06:15:00Z");let a=traffic_item(&raw,T).unwrap();
+        let source=cycle_source("route",&[a.clone()],&[0],&[0],&Prepared::default(),false,true);assert_eq!(source["meldvoorstel"][0]["bijgewerkt"],raw["bijgewerkt"]);assert_eq!(source["meldvoorstel"][0]["begon"],raw["begon"]);
         let b=traffic_item(&file("ndw:andere","A9","Fixtureplaats",T,3.0),T).unwrap();
         let alerts=traffic_alerts(&[a,b],&[0,1]);assert_eq!(alerts.len(),2);
-        assert_eq!(alerts[0]["kaart_id"],"ndw:hardinxveld");assert_eq!(alerts[1]["kaart_id"],"ndw:andere");
+        assert_eq!(alerts[0]["kaart_id"],"ndw:hardinxveld");assert_eq!(alerts[0]["kaart_plaatsen"],json!(["Hardinxveld-Giessendam"]));assert_eq!(alerts[1]["kaart_id"],"ndw:andere");
         assert!(alerts[0]["tekst"].as_str().unwrap().contains("Hardinxveld-Giessendam"));
-        assert!(!alerts[0]["tekst"].as_str().unwrap().contains("Fixtureplaats"));
+        assert!(!alerts[0]["tekst"].as_str().unwrap().contains("Fixtureplaats"));assert!(!alerts[0]["tekst"].as_str().unwrap().contains("NDW"));assert!(!alerts[0]["tekst"].as_str().unwrap().contains("06:15"));assert!(alerts[0]["tekst"].as_str().unwrap().contains("12 minuten vertraging"));
         let many=(0..35).map(|i|traffic_item(&file(&format!("f{i}"),"A10",&format!("Fixtureplaats {i}"),T,3.0),T).unwrap()).collect::<Vec<_>>();
         let a=traffic_alerts(&many,&(0..many.len()).collect::<Vec<_>>());assert!(a.len()<=12);assert!(a.last().unwrap().get("kaart_id").is_none());
     }
@@ -381,10 +391,10 @@ fn cached_value(s:&State,t:u64)->Value{
         let rekeyed=traffic_item(&file("new-id","A1","Teststad",T,8.0),T+300).unwrap();
         let fresh=traffic_item(&file("b","A9","Andere plaats",T+100,3.0),T+300).unwrap();
         assert_eq!(candidates(&s,&[updated,rekeyed,fresh.clone()],"route",T+300),vec![2]);
-        let text=traffic_text(&[fresh],&[0]);assert!(text.contains("1 nieuwe file"));assert!(text.contains("A9"));assert!(text.contains("3 kilometer"));assert!(!text.contains("A1"));
+        let text=traffic_text(&[fresh],&[0]);assert!(text.contains("een nieuwe file"));assert!(!text.contains("NDW"));assert!(text.contains("A9"));assert!(text.contains("3 kilometer"));assert!(!text.contains("A1"));
         let many=(0..35).map(|i|traffic_item(&file(&format!("f{i}"),"A10",&format!("Fixtureplaats {i}"),T+100,3.0),T+300).unwrap()).collect::<Vec<_>>();
         let tekst=traffic_text(&many,&(0..many.len()).collect::<Vec<_>>());
-        assert!(tekst.starts_with("NDW meldt 35 nieuwe files:"));assert!(tekst.chars().count()<=1200);assert!(tekst.contains("andere bevestigde"));
+        assert!(tekst.starts_with("Er staan 35 nieuwe files:"));assert!(tekst.chars().count()<=1200);assert!(tekst.contains("andere bevestigde"));
     }
     #[test]fn prepared_read_fresh_exact_and_isolated(){
         let mut s=State::default();

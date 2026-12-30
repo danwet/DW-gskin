@@ -1,4 +1,7 @@
-/** Desktop-only structure; the mobile settings stack and its history remain separate. */
+/** Desktop workspace structure; native capability and mobile navigation remain separate. */
+export function bredeInstellingenToegestaan({native,breed,iosStandalone,touchStandalone,privateMobile}:{native:boolean;breed:boolean;iosStandalone:boolean;touchStandalone:boolean;privateMobile:boolean}):boolean {
+  return native || (breed && !iosStandalone && !touchStandalone && !privateMobile);
+}
 export const desktopSettingsGroups = [
   {label:"Account",items:[
     {id:"account",label:"Mijn account",icon:"person",omschrijving:"Je persoonlijke profiel en veilige toegang tot Focus.",zoek:"profiel naam roepnaam google inloggen uitloggen sessie account"},

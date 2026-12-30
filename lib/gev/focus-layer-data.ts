@@ -1,4 +1,5 @@
 import {kaartLaagBeschikbaar,type KaartPlatform} from './kaart-platform';
+import {decodeerBrugKaartlaag,type KaartBrugLees,type KaartBrugBron} from './kaart-web-bridge';
 import {decodeVehiclePositions} from './gtfsRealtime.js';
 import {normalizeEarthquakeSnapshot} from './quake-records.js';
 import {parseNatuurEvents} from './natuur-events';
@@ -37,7 +38,7 @@ export const MEER_LAGEN=[
  ['Kaartplaatsen & infrastructuur','OpenStreetMap · bron en toegestane gegevens'],
  ['Radio & natuurwaarnemingen','Radio Browser / iNaturalist · koppeling nodig'],
 ] as const;
-export type KaartPuntData={id:string;lat:number;lon:number;label:string;detail?:string;lijn?:number[];fileGemeld?:boolean;fileErnst?:"oranje"|"rood";fileRouteLijn?:number[];fileVertragingSec?:number;fileWeg?:string;kleur?:string;richting?:number;snelheidKmh?:number;gemetenOp?:number};
+export type KaartPuntData={id:string;lat:number;lon:number;label:string;detail?:string;lijn?:number[];fileGemeld?:boolean;fileErnst?:"oranje"|"rood";fileRouteLijn?:number[];fileKaartLijn?:number[];fileVertragingSec?:number;fileWeg?:string;kleur?:string;richting?:number;snelheidKmh?:number;gemetenOp?:number};
 export type KaartSnapshot={punten:KaartPuntData[];tijd:number;radar?:{pad:string;host:string};status?:string;catalogus?:import("./satellieten").SatellietCatalogus;satellietPosities?:import("./satellieten").SatellietPositie[]};
 const text=(v:unknown,n=100)=>typeof v==='string'?v.trim().slice(0,n):'';
 const num=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?v:null;
@@ -107,14 +108,14 @@ export function parseTraffic(xml:string,now=Date.now()):KaartSnapshot{
   // is severe; other confirmed queues are orange, including unknown severity.
   const fileErnst:"oranje"|"rood"|undefined=fileGemeld?
    (val(r,'abnormalTrafficType')==='stationaryTraffic'||['high','highest'].includes(val(r,'severity'))||Number.isFinite(delay)&&delay>=600&&delay<=21600?'rood':'oranje'):undefined;
-  let fileRouteLijn:number[]|undefined;
+  let fileRouteLijn:number[]|undefined,fileKaartLijn:number[]|undefined;
   if(fileGemeld){
    const geometrie=elems(r,'gmlLineString'),richtingen=elems(r,'alertCAffectedDirection').map(v=>v.textContent?.trim()),codes=elems(r,'alertCDirectionCoded').map(v=>v.textContent?.trim());
    // GML's ordered vertices define the geographic feature direction (DATEX II
    // v3 GML); require the corroborating NDW Alert-C direction to be aligned.
    // Do not infer a direction from a point or an unordered VILD reference.
    const rijbanen=elems(r,'carriageway').filter(e=>!elems(e,'carriageway').length).map(e=>e.textContent?.trim());
-   if(geometrie.length===1&&richtingen.length&&richtingen.every(v=>v==='aligned')&&codes.length===richtingen.length&&codes.every(v=>v==='positive'||v==='negative')&&rijbanen.length&&rijbanen.every(v=>v==='mainCarriageway')){
+   if(geometrie.length===1){
     const g=geometrie[0],srs=(g.getAttribute('srsName')??'EPSG:4326').toUpperCase().replace(/\s+/g,'');
     const dimensie=g.getAttribute('srsDimension')||'2',pos=elems(g,'posList');
     if(['WGS84','EPSG:4326','URN:OGC:DEF:CRS:EPSG::4326'].includes(srs)&&dimensie==='2'&&pos.length===1){
@@ -127,7 +128,13 @@ export function parseTraffic(xml:string,now=Date.now()):KaartSnapshot{
        if(!coords(n[j],n[j+1])||n[j]<49||n[j]>55||n[j+1]<2||n[j+1]>9){geldig=false;break;}
        p.push(n[j+1],n[j]);
       }
-      if(geldig&&p.length>=4)fileRouteLijn=p;
+      if(geldig&&p.length>=4&&p.some((v,i)=>i>=2&&v!==p[i%2])){
+       // Public overview can display a verified geographic trajectory even if
+       // its direction is unknown. Private route matching still requires the
+       // original strict directional/main-carriageway evidence.
+       fileKaartLijn=p;
+       if(richtingen.length&&richtingen.every(v=>v==='aligned')&&codes.length===richtingen.length&&codes.every(v=>v==='positive'||v==='negative')&&rijbanen.length&&rijbanen.every(v=>v==='mainCarriageway'))fileRouteLijn=p;
+      }
      }
     }
    }
@@ -153,7 +160,7 @@ export function parseTraffic(xml:string,now=Date.now()):KaartSnapshot{
   let lat=lijn[1],lon=lijn[0];
   if(!coords(num(lat),num(lon))){const a=val(r,'latitude'),b=val(r,'longitude');if(!a||!b)continue;lat=Number(a);lon=Number(b);}
   if(!coords(num(lat),num(lon)))continue;
-  const id=r.getAttribute('id')||String(i);punten.push({id,lat,lon,label,detail,lijn:lijn.length>=4?lijn:undefined,fileGemeld:fileGemeld||undefined,fileErnst,fileRouteLijn,fileVertragingSec:fileGemeld&&Number.isFinite(delay)&&delay>=60&&delay<=21600?delay:undefined,fileWeg:/^[AN]\s?\d{1,3}$/i.test(weg)?weg.toUpperCase().replace(/\s/g,""):undefined,kleur:actualFile?'#ed4e4e':undefined});
+  const id=r.getAttribute('id')||String(i);punten.push({id,lat,lon,label,detail,lijn:lijn.length>=4?lijn:undefined,fileGemeld:fileGemeld||undefined,fileErnst,fileRouteLijn,fileKaartLijn,fileVertragingSec:fileGemeld&&Number.isFinite(delay)&&delay>=60&&delay<=21600?delay:undefined,fileWeg:/^[AN]\s?\d{1,3}$/i.test(weg)?weg.toUpperCase().replace(/\s/g,""):undefined,kleur:actualFile?'#ed4e4e':undefined});
  }
  return {punten:punten.slice(0,2500),tijd:time};
 }
@@ -184,15 +191,25 @@ async function begrensdKlaar(b:Uint8Array):Promise<Uint8Array>{
  try{while(true){const {done,value}=await reader.read();if(done)break;lengte+=value.byteLength;if(lengte>12_000_000)throw Error('Bronbestand te groot');parts.push(value)}}finally{await reader.cancel().catch(()=>{});}
  const out=new Uint8Array(lengte);let offset=0;for(const p of parts){out.set(p,offset);offset+=p.length}return out;
 }
-export async function haalKaartlaag(id:LaagId,signal:AbortSignal,platform:KaartPlatform='native'):Promise<KaartSnapshot>{
+export async function haalKaartlaag(id:LaagId,signal:AbortSignal,platform:KaartPlatform='native',brug?:KaartBrugLees):Promise<KaartSnapshot>{
  signal.throwIfAborted();
- if(!kaartLaagBeschikbaar(platform,id))throw Error('Laag alleen op Focus voor Mac beschikbaar');
+ if(!kaartLaagBeschikbaar(platform,id,Boolean(brug)))throw Error('Laag alleen op Focus voor Mac of via een online werkbrug beschikbaar');
  // A pure local astronomical snapshot. No API and no location is needed.
  if(id==='dag_nacht')return {punten:[],tijd:Date.now(),status:'Actuele zonstand'};
  const natuur=id==='natuurbranden'||id==='vulkanen'||id==='zware_stormen';
  const native=natuur?'natuurgebeurtenissen':id==='wind'||id==='onweer'?'weer':id;
- const res=await fetch('/native/kaart-laag?laag='+native,{cache:'no-store',signal});if(!res.ok)throw Error(res.status===429?'Bronlimiet bereikt':res.status===503&&(id==='iss'||id==='satellieten')?'CelesTrak gepauzeerd · bron niet beschikbaar':'Bron niet beschikbaar');
- const bytes=await begrensdKlaar(new Uint8Array(await res.arrayBuffer()));signal.throwIfAborted();
+ let raw:Uint8Array;
+ if(platform==='web'){
+  // Browser transport is exactly one bounded, authenticated read through the
+  // Mac bridge, never a native URL, direct provider call or fallback request.
+  if(!brug)throw Error('Werkbrug niet beschikbaar');
+  const bron=native as KaartBrugBron;
+  raw=decodeerBrugKaartlaag(await brug(bron,signal),bron,signal);
+ }else{
+  const res=await fetch('/native/kaart-laag?laag='+native,{cache:'no-store',signal});if(!res.ok)throw Error(res.status===429?'Bronlimiet bereikt':res.status===503&&(id==='iss'||id==='satellieten')?'CelesTrak gepauzeerd · bron niet beschikbaar':'Bron niet beschikbaar');
+  raw=new Uint8Array(await res.arrayBuffer());
+ }
+ const bytes=await begrensdKlaar(raw);signal.throwIfAborted();
  if(id==='iss'||id==='satellieten'){
   const {parseSatellietCatalogus,satellietPosities}=await import('./satellieten');
   const catalogus=parseSatellietCatalogus(new TextDecoder().decode(bytes),Date.now(),id==='iss');

@@ -5,11 +5,13 @@ import { hueLampen, type HueLamp } from "@/lib/hue";
 import { HueCustomLights } from "./HueCustomLights";
 import { HUIS_NAMEN } from "@/lib/hue/street";
 import {bewaarHvcLokaal,hvcConfig} from "@/lib/phonic-afval";
+import {tijdelijkeAfvalKeuze} from "@/lib/afval-web-sessie";
 import { AFVAL_BAKKEN, AFVAL_STANDAARD_URL, afvalDagLabel, afvalMaandTitel, type AfvalAfspraak, type AfvalBakId, type AfvalInstellingen } from "@/lib/afvalkalender";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { DesktopSettingsFrame, DesktopSettingsIconView } from "./DesktopSettingsFrame";
 import { desktopSettingsPath, desktopSettingsRoot, type DesktopSettingsRoot } from "@/lib/desktop-settings";
+import { useBredeInstellingen } from "@/lib/use-brede-instellingen";
 import { HermesOffice } from "@/components/HermesOffice";
 import { ChevronRight } from "lucide-react";
 import { motion } from "framer-motion";
@@ -159,7 +161,8 @@ const DesktopInstellingenContext=createContext<false|"root"|"detail">(false);
 
 export function InstellingenView({ embedded = false }: { embedded?: boolean } = {}) {
   const { settings, updateSettings, account, desktop } = useApp();
-  const breed=desktop&&!embedded;
+  const breedPlatform=useBredeInstellingen(desktop);
+  const breed=breedPlatform&&!embedded;
   const inbox = useInbox();
   const [server, setServer] = useState<ServerSettings | null>(instellingenCache);
   const [profiel, setProfiel] = useState({
@@ -236,7 +239,9 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
   });
   const [richting, setRichting] = useState<"vooruit" | "terug">("vooruit");
   const huidig:Pagina|null = stapel.length > 0 ? stapel[stapel.length - 1] : breed?{id:"account"}:null;
+  const vorigeBreed=useRef(breed);
   useEffect(() => {
+    const veranderd=vorigeBreed.current!==breed;vorigeBreed.current=breed;
     const params = new URLSearchParams(window.location.search);
     if(breed){
       if(params.has("sonos"))setStapel(desktopSettingsPath({id:"sonos"}) as Pagina[]);
@@ -248,7 +253,8 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
     if (desktop && params.has("sonos")) setStapel([{ id: "sonos" }]);
     else if (params.has("socialit")) setStapel([{ id: "socialit" }]);
     else if (params.has("accounts")) setStapel([{ id: "account" }]);
-  }, []);
+    else if(veranderd)setStapel([]);
+  }, [breed,desktop]);
 
   useEffect(() => {
     if (!desktop || huidig?.id !== "hue" || !settings.hueBrug.trim() || !settings.hueSleutel.trim()) return;
@@ -601,6 +607,11 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
 
   function inhoud(pagina: Pagina | null) {
     if (!pagina) return rootInhoud();
+    // Een brede browser gebruikt hetzelfde ontwerp, maar wordt daardoor geen
+    // native runtime. Laat lokale instellingen niet als werkende webknoppen zien.
+    if(breed&&!desktop&&["hermes","lokale-engine","phonic","phonic-account","phonic-dashboard","phonic-gesprek","phonic-instellingen","brein","hue"].includes(pagina.id)){
+      return <DesktopGroep titel="Mac-app"><div className="focus-settings-cardpad"><p className="text-[14px] leading-6 text-[var(--muted)]">Deze instelling wordt op je Mac beheerd. Vanuit deze browser kun je de lokale configuratie niet bekijken of wijzigen.</p></div></DesktopGroep>;
+    }
     switch (pagina.id) {
       case "account":
         if(breed)return <div className="focus-settings-stack">
@@ -647,8 +658,8 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
       case "ai-accounts":
         return <div className="focus-settings-stack">
           <div className="focus-settings-tilegrid">
-            <DesktopGroep titel="Lokaal"><DesktopRij icon="cpu" label="Hermes" sub="Lokale intelligentie en gedeeld geheugen" value={settings.hermesAan?"Ingeschakeld":"Uit"} onClick={()=>duw({id:"hermes"})}/><DesktopRij icon="cpu" label="Lokale AI-engine" sub="Bestaande lokale route" value={engines[settings.lokaleEngine]} onClick={()=>duw({id:"lokale-engine"})}/></DesktopGroep>
-            <DesktopGroep titel="Spraakdienst"><DesktopRij icon="wallet" label="Phonic" sub="Account, sleutel en maandbudget" value="Beheren" onClick={()=>duw({id:"phonic-account"})}/></DesktopGroep>
+            <DesktopGroep titel="Lokaal"><DesktopRij icon="cpu" label="Hermes" sub="Lokale intelligentie en gedeeld geheugen" value={desktop?(settings.hermesAan?"Ingeschakeld":"Uit"):"Mac-app"} onClick={()=>duw({id:"hermes"})}/><DesktopRij icon="cpu" label="Lokale AI-engine" sub="Bestaande lokale route" value={desktop?engines[settings.lokaleEngine]:"Mac-app"} onClick={()=>duw({id:"lokale-engine"})}/></DesktopGroep>
+            <DesktopGroep titel="Spraakdienst"><DesktopRij icon="wallet" label="Phonic" sub="Account, sleutel en maandbudget" value={desktop?"Beheren":"Mac-app"} onClick={()=>duw({id:"phonic-account"})}/></DesktopGroep>
           </div>
           <DesktopGroep titel="Overige aanbieders"><DesktopRij icon="cpu" label="Mailtriage-provider" sub="OpenAI, Anthropic, Gemini of OpenRouter · model en API-sleutel" value={providerLabel} onClick={()=>duw({id:"provider-keuze"})}/></DesktopGroep>
         </div>;
@@ -776,7 +787,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
           </Scherm>
         );
       case "thuis":
-        if(breed)return <DesktopGroep titel="Thuis"><DesktopRij icon="home" label="Hue" sub="Verlichting en lampen" onClick={()=>duw({id:"hue"})}/><DesktopRij icon="audio" label="Sonos" sub="Zones en geluid" onClick={()=>duw({id:"sonos"})}/><DesktopRij icon="trash" label="Afvalkalender" sub="HVC, adres en bakken" onClick={()=>duw({id:"afvalkalender"})}/></DesktopGroep>;
+        if(breed)return <DesktopGroep titel="Thuis"><DesktopRij icon="home" label="Hue" sub="Verlichting en lampen" value={desktop?undefined:"Mac-app"} onClick={()=>duw({id:"hue"})}/><DesktopRij icon="audio" label="Sonos" sub="Zones en geluid" onClick={()=>duw({id:"sonos"})}/><DesktopRij icon="trash" label="Afvalkalender" sub="HVC, adres en bakken" onClick={()=>duw({id:"afvalkalender"})}/></DesktopGroep>;
         return (
           <Scherm titel="Thuis" onTerug={terug}>
             <Kaart>
@@ -1075,11 +1086,13 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
           </Scherm>
         );
       case "assistent":
+        if(breed&&!desktop)return <div className="focus-settings-stack"><DesktopGroep titel="Assistent"><DesktopRij icon="spark" label="Karakter en gesprekken" sub="Lokale configuratie van Sam" value="Mac-app"/><DesktopRij icon="audio" label="Stem en gesprekken" value="Mac-app"/></DesktopGroep><DesktopGroep titel="Gedrag"><DesktopRij icon="spark" label="Persoonlijke voorkeuren" sub="Bestaande accountinstellingen" onClick={()=>duw({id:"persoonlijk"})}/></DesktopGroep></div>;
         if(breed)return <div className="focus-settings-tilegrid"><div className="focus-settings-stack"><SamInstellingen openKarakter showLinks={false} onAgent={()=>duw({id:"hermes"})} onStem={()=>duw({id:"phonic-gesprek"})}/><DesktopGroep titel="Gedrag"><DesktopRij icon="spark" label="Werkafspraken" sub="Hoe Sam handelt en prioriteert · ook nieuwe lokale afspraken" onClick={()=>duw({id:"persoonlijk"})}/></DesktopGroep></div><div className="focus-settings-stack"><PhonicInstellingen view="conversation"/></div></div>;
         return <Scherm titel="Assistent" onTerug={terug}><SamInstellingen onAgent={()=>duw({id:"agents"})} onStem={()=>duw({id:"phonic"})}/></Scherm>;
       case "brein":
         return <Scherm titel="Het Brein" onTerug={terug}><BreinInstellingen/></Scherm>;
       case "agents":
+        if(breed&&!desktop)return <div className="focus-settings-stack"><DesktopGroep titel="Agentkantoor"><div className="focus-settings-cardpad"><p className="text-[14px] leading-6 text-[var(--muted)]">Het live agentkantoor en de specialist-instructies worden beheerd in de Mac-app.</p></div></DesktopGroep><DesktopGroep titel="Mailtriage"><DesktopRij icon="cpu" label="Provider" value={providerLabel} onClick={()=>duw({id:"provider-keuze"})}/><DesktopRij icon="mail" label="Mailgeheugen" onClick={()=>duw({id:"mail-geheugen"})}/></DesktopGroep></div>;
         if(breed)return <HermesOffice onSam={()=>duw({id:"assistent"})}/>;
         return <Scherm titel="Agents" onTerug={terug}><AgentInstellingen provider={providerLabel} onProvider={()=>duw({id:"provider-keuze"})} onVoorkeuren={()=>duw({id:"persoonlijk"})} onAssistent={()=>duw({id:"assistent"})} onHermes={()=>duw({id:"hermes"})} onPhonic={()=>duw({id:"phonic"})}/></Scherm>;
       case "hermes":
@@ -1581,7 +1594,7 @@ function GroenVinkje({ label }: { label: string }) {
 }
 
 function AfvalkalenderSectie() {
-  const { settings, updateSettings,account,desktop } = useApp();
+  const { settings, updateSettings,account,desktop,afvalSessieActief,zetAfvalWebSessie } = useApp();
   const [url, zetUrl] = useState(settings.afvalUrl ?? "");
   const [postcode, zetPostcode] = useState(settings.afvalPostcode ?? "");
   const [huisnummer, zetHuisnummer] = useState(settings.afvalHuisnummer ?? "");
@@ -1599,6 +1612,7 @@ function AfvalkalenderSectie() {
   const [melding, zetMelding] = useState("");
   const gewijzigd = useRef(false);
   const invoerSleutel = `${url.trim()}|${postcode.trim()}|${huisnummer.trim()}`;
+  const actueleInvoer=useRef("");actueleInvoer.current=invoerSleutel+"|"+bakken.join(",");
 
   // De accountinstellingen kunnen na het openen van dit scherm binnenkomen.
   // Zolang de gebruiker hier nog niets heeft getypt, nemen we ze over.
@@ -1714,14 +1728,26 @@ function AfvalkalenderSectie() {
       });
       let response = await zend();
       // Eén herkansing bij een tijdelijke opslagfout op de server.
-      if (response.status === 503) response = await zend();
+      if (desktop && response.status === 503) response = await zend();
       const data = (await response.json().catch(() => null)) as (AfvalInstellingen & { error?: string }) | null;
       if (!response.ok || !data) {
         if(response.status>=500&&lokaleKeuze())return;
+        if(!desktop&&response.status===503){
+          // Reuse the official validation for precisely this explicitly saved
+          // input. Do not retain an unconfirmed address, or a stale edit.
+          if(actueleInvoer.current!==invoerSleutel+"|"+waarden.bakken.join(","))return;
+          const tijdelijk=tijdelijkeAfvalKeuze(account?.email??"",waarden,controle,response.status);
+          if(tijdelijk&&zetAfvalWebSessie(tijdelijk,account?.email??"")){
+            gewijzigd.current=false;
+            zetMelding("Actief op de tijdlijn zolang deze pagina open is. Niet opgeslagen in je account.");return;
+          }
+          zetMelding("Accountopslag tijdelijk niet bereikbaar. Controleer of het adres gevonden is en klik opnieuw op Opslaan.");return;
+        }
         zetMelding(typeof data?.error === "string" ? data.error : "Opslaan van de afvalkalender-instellingen is mislukt.");
         return;
       }
       if(desktop&&account?.email)bewaarHvcLokaal(account.email,data);
+      if(!desktop&&!zetAfvalWebSessie(null,account?.email??""))return;
       updateSettings({
         afvalUrl: data.url,
         afvalPostcode: data.postcode,
@@ -1833,7 +1859,7 @@ function AfvalkalenderSectie() {
           </div>
         </fieldset>
         <div className="flex items-center justify-between gap-3 pt-1">
-          <span role="status" className="text-[12.5px] text-[var(--muted)]">{melding}</span>
+          <span role="status" className="text-[12.5px] text-[var(--muted)]">{melding||(afvalSessieActief?"Alleen actief zolang deze pagina open is; niet opgeslagen in je account.":"")}</span>
           <button type="button" className={primaryClass} onClick={() => void opslaan()} disabled={bezig}>
             {bezig ? "Opslaan…" : "Opslaan"}
           </button>

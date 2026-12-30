@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+const bundle=await build({entryPoints:['lib/gev/kaart-web-werkroute.ts'],bundle:true,format:'esm',platform:'node',write:false,logLevel:'silent'});
+const {webWerkrouteStart,leesWebWerkroute,vraagWebWerkrouteStart}=await import('data:text/javascript;base64,'+Buffer.from(bundle.outputFiles[0].text).toString('base64'));
+const now=Date.now(),start=webWerkrouteStart(52.123456,4.987654);assert.deepEqual(start,{lat:52.123,lon:4.988});
+assert.equal(webWerkrouteStart(48,12),null);assert.equal(webWerkrouteStart('52',4),null);
+const route={tijd:now,minuten:35,lijn:[[4.988,52.123],[5.01,52.15]]};
+assert.deepEqual(leesWebWerkroute(route,start,now),{minuten:35,lijn:route.lijn});
+assert.equal(leesWebWerkroute({...route,lijn:[[3.9,51.9],[4,52]]},start,now),null,'No unrelated Mac start');
+assert.equal(leesWebWerkroute({...route,tijd:now-600000},start,now),null);
+assert.equal(leesWebWerkroute({...route,minuten:0},start,now),null);
+let calls=0;
+Object.defineProperty(globalThis,'navigator',{configurable:true,value:{geolocation:{getCurrentPosition(ok,fail,opts){calls++;assert.equal(opts.maximumAge,0);fail({code:1})}}}});
+await assert.rejects(vraagWebWerkrouteStart(new AbortController().signal),/Geen locatietoegang/);
+assert.equal(calls,1);
+const c=new AbortController();c.abort();await assert.rejects(vraagWebWerkrouteStart(c.signal));assert.equal(calls,1);
+console.log('Webwerkroute: 3 decimalen, NL bereik, actualiteit, geometrie/start, denied GPS en abort geslaagd.');

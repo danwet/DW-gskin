@@ -6,17 +6,18 @@ globalThis.DOMParser=class{parseFromString(...args){const d=new XmlParser().pars
 const data=new Map();globalThis.localStorage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,String(v))};
 const w=new EventTarget();globalThis.window=Object.assign(w,{setTimeout,clearTimeout});globalThis.document={documentElement:{hasAttribute:()=>true}};
 const {zetSamAccount}=await import('../lib/sam-stem.ts');const {zetPhonicState}=await import('../lib/phonic-live.ts');const {zetMeldingAccount,speelSamOnderzoeksresultaat,zetSamMute}=await import('../lib/sam-melding.ts');
-const {geldigeSpecialistMelding}=await import('../lib/specialist-monitor.ts');
+const {geldigeSpecialistMelding,fileBronPlaatsen}=await import('../lib/specialist-monitor.ts');
 const {KAART_EVENT}=await import('../lib/gev/kaart-bediening.ts');
 const account='synthetic@example.invalid';data.set('gskin-phonic-config-v1:'+account,JSON.stringify({enabled:true,delen:true,voice:'sabrina'}));
 const pcm=new Uint8Array(44);pcm.set(new TextEncoder().encode('RIFF'));
 const events=[],kaarten=[],spoken=[];let locked=true;let ack;
 const now=Date.now(),stamp=new Date(now).toISOString();
-const xml='<root xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><publicationTime>'+stamp+'</publicationTime>'+['ndw-a','ndw-b'].map(id=>'<situationRecord id="'+id+'" xsi:type="sit:AbnormalTraffic"><probabilityOfOccurrence>certain</probabilityOfOccurrence><queueLength>400</queueLength><abnormalTrafficType>stationaryTraffic</abnormalTrafficType><situationRecordVersionTime>'+stamp+'</situationRecordVersionTime><latitude>52.1</latitude><longitude>4.5</longitude></situationRecord>').join('')+'</root>';
+const xml='<root xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><publicationTime>'+stamp+'</publicationTime>'+['ndw-a','ndw-b','ndw-vild'].map(id=>'<situationRecord id="'+id+'" xsi:type="sit:AbnormalTraffic"><probabilityOfOccurrence>certain</probabilityOfOccurrence><queueLength>400</queueLength><abnormalTrafficType>stationaryTraffic</abnormalTrafficType><situationRecordVersionTime>'+stamp+'</situationRecordVersionTime>'+(id==='ndw-vild'?'<specificLocation>4444</specificLocation>':'<latitude>52.1</latitude><longitude>4.5</longitude>')+'</situationRecord>').join('')+'</root>';
 globalThis.fetch=async(u,o={})=>{
  if(u==='/native/screen-lock')return Response.json({locked});
  if(u==='/native/sam/mute')return Response.json({muted:JSON.parse(o.body).muted});
  if(u==='/native/kaart-laag?laag=verkeer')return new Response(xml);
+ if(u==='/native/hermes/kaart-intentie'){const b=JSON.parse(o.body);assert.match(b.bron,/Fictieve storm in Teststad/);return Response.json({waarde:{actie:'plaats',waarde:'Teststad',niveau:'stad',aan:true}});}
  if(u==='/native/phonic/melding'){const b=JSON.parse(o.body);spoken.push(b.feiten);events.push('generate');return Response.json({voice:'sabrina',audio:Buffer.from(pcm).toString('base64'),tekst:b.feiten});}
  if(String(u).startsWith('/native/sam/afspelen?')){events.push('play');return Response.json({ok:true});}
  if(u==='/native/sam/afspeelstatus')return Response.json({status:'klaar'});
@@ -30,6 +31,7 @@ const tick=ms=>new Promise(r=>setTimeout(r,ms??80));
 const m=(id,kaart_id)=>({id:'route-'+id,tekst:'NDW meldt nieuwe file '+id+'.',kaart_id,bron:'verkeer-monitor',maxLeeftijdMs:300000});
 assert.equal(geldigeSpecialistMelding(m('x','ndw-a'),'route'),true);
 assert.equal(geldigeSpecialistMelding(m('x','https://bad'),'route'),false);
+assert.deepEqual(fileBronPlaatsen(['Badhoevedorp','Amsterdam','Badhoevedorpstraat'],'File op de A9 bij Badhoevedorp.'),['Badhoevedorp']);
 assert.equal(geldigeSpecialistMelding({...m('x','ndw-a'),id:'nieuws-x',bron:'nieuws-monitor'},'nieuws'),false);
 zetSamAccount(account);zetMeldingAccount(account);await tick();lock(false);await tick();
 speelSamOnderzoeksresultaat(account,m('a','ndw-a'));speelSamOnderzoeksresultaat(account,m('b','ndw-b'));await tick();
@@ -42,5 +44,16 @@ await zetSamMute(true);speelSamOnderzoeksresultaat(account,m('muted','ndw-a'));a
 await zetSamMute(false);await tick();assert.equal(kaarten.length,2,'catchup waits for consent');
 w.dispatchEvent(new CustomEvent('gskin:phonic',{detail:{type:'melding_toestemming',account}}));zetPhonicState({state:'idle',active:false,armed:false});w.dispatchEvent(new CustomEvent('gskin:phonic',{detail:{type:'ended'}}));await tick(700);
 assert.equal(kaarten.at(-1),'ndw-a');assert.equal(events.filter(x=>x==='play').length,3);ack({beschikbaar:true});await tick(160);assert.equal(events.filter(x=>x==='play').length,4);
-console.log('Filemon kaart vóór speech, meerdere specifieke file-ID’s, onbekende bron en mute/toestemming getest');
+const before=events.filter(x=>x==='play').length;
+speelSamOnderzoeksresultaat(account,{...m('vild','ndw-vild'),tekst:'NDW meldt nieuwe file op A9 bij Badhoevedorp.',kaart_plaatsen:['Badhoevedorp']});await tick();
+assert.equal(kaarten.at(-1),'Badhoevedorp','VILD-only record without coordinates must reach the verified place map fallback');
+assert.equal(events.filter(x=>x==='play').length,before,'VILD-fallback must finish the map flight before audio');
+ack({beschikbaar:true});await tick(160);assert.equal(events.filter(x=>x==='play').length,before+1);
+speelSamOnderzoeksresultaat(account,{...m('unconfirmed','ndw-vild'),tekst:'NDW meldt nieuwe file op A9 bij Badhoevedorp.',kaart_plaatsen:['Amsterdam']});await tick(160);
+assert.equal(kaarten.at(-1),'Badhoevedorp','Never show an unmentioned place as file fallback');
+const nieuwsPlay=events.filter(x=>x==='play').length;
+speelSamOnderzoeksresultaat(account,{id:'nieuws-fixture',bron:'nieuws-monitor',tekst:'Nieuw bij de NOS: Fictieve storm in Teststad.',kaart_nieuws_kop:'Fictieve storm in Teststad',maxLeeftijdMs:900000});await tick();
+assert.equal(kaarten.at(-1),'Teststad');assert.equal(events.filter(x=>x==='play').length,nieuwsPlay,'Newsy waits for the map acknowledgement before the individual headline');ack({beschikbaar:true});await tick(160);
+assert.equal(events.filter(x=>x==='play').length,nieuwsPlay+1);
+console.log('Filemon en Newsy kaart vóór speech, meerdere specifieke file-ID’s, VILD-only fallback, onbekende bron en mute/toestemming getest');
 process.exit(0);

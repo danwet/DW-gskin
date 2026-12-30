@@ -14,14 +14,24 @@ breed=true;touch=true;standalone=true;assert.equal(webKaartToegestaan(),false);
 touch=false;assert.equal(webKaartToegestaan(),true,'Desktop browser wide');
 globalThis.navigator.standalone=true;assert.equal(webKaartToegestaan(),false,'iOS PWA remains mobile');
 delete globalThis.window;if(desc)Object.defineProperty(globalThis,'navigator',desc);
-for(const id of ['verkeer','iss','satellieten','vliegtuigen','aardbevingen','radar'])assert(!kaartLaagBeschikbaar('web',id));
+for(const id of ['verkeer','iss','satellieten','vliegtuigen','aardbevingen','radar']){assert(!kaartLaagBeschikbaar('web',id));assert(kaartLaagBeschikbaar('web',id,true));}
+assert(!kaartLaagBeschikbaar('web','route-location',true),'Bridge remains a fixed read capability');
 assert(kaartLaagBeschikbaar('web','dag_nacht'));assert(kaartLaagBeschikbaar('native','verkeer'));
 assert(!kaartActieBeschikbaar('web','file'));assert(!kaartActieBeschikbaar('web','plaats'));assert(kaartActieBeschikbaar('web','zoom_in'));
 let fetches=0;const old=globalThis.fetch;globalThis.fetch=async()=>{fetches++;throw new Error('Geen netwerk in test')};
 try{
  const data=await haalKaartlaag('dag_nacht',new AbortController().signal,'web');assert.equal(data.status,'Actuele zonstand');
  await assert.rejects(haalKaartlaag('verkeer',new AbortController().signal,'web'),/alleen op Focus voor Mac/);
- assert.equal(fetches,0,'Browser-only layer never uses local native endpoint');
+ let bridgeCalls=0;const now=Date.now();
+ const source={now:now/1000,ac:[{hex:'abc123',lat:52,lon:5,seen_pos:2,flight:'PROEF123',alt_baro:12000,gs:200,track:90}]};
+ const adapter=async(layer,signal)=>{bridgeCalls++;assert.equal(layer,'vliegtuigen');signal.throwIfAborted();return {layer,tijd:Date.now(),bytes:btoa(JSON.stringify(source))}};
+ const live=await haalKaartlaag('vliegtuigen',new AbortController().signal,'web',adapter);
+ assert.equal(bridgeCalls,1);assert.equal(live.punten[0].label,'PROEF123');
+ await assert.rejects(haalKaartlaag('vliegtuigen',new AbortController().signal,'web',async()=>({layer:'verkeer',tijd:now,bytes:btoa(JSON.stringify(source))})),/Ongeldig of verlopen/);
+ await assert.rejects(haalKaartlaag('vliegtuigen',new AbortController().signal,'web',async()=>({layer:'vliegtuigen',tijd:now-600000,bytes:btoa(JSON.stringify(source))})),/Ongeldig of verlopen/);
+ const abort=new AbortController();abort.abort();await assert.rejects(haalKaartlaag('vliegtuigen',abort.signal,'web',adapter));
+ assert.equal(bridgeCalls,1,'Aborted read does not call bridge');
+ assert.equal(fetches,0,'Browser-only layers never use local native endpoint or direct source');
 }finally{globalThis.fetch=old}
 const provider=readFileSync('components/AppProvider.tsx','utf8'),shared=readFileSync('components/FocusKaartDesktop.tsx','utf8'),next=readFileSync('components/FocusKaart.tsx','utf8'),vooruit=readFileSync('components/GskinVooruitzicht.tsx','utf8');
 assert.match(provider,/loadSettings\(desktop \|\| breedWeb \? "gskin2" : "cards"\)/);
@@ -31,4 +41,4 @@ assert.match(shared,/if\(!native\)\{d\.antwoord\(false\);return;\}/);
 assert.match(vooruit,/const kaartFocus=kaartBreed && kaartGereed/);
 assert.match(vooruit,/\{kaartBreed && account\?\.email && <FocusKaart/);
 assert.match(readFileSync('private-mobile/vite.config.ts','utf8'),/FocusKaartMobile\.tsx/);
-console.log('Webkaart: SSR/mobile/PWA gesloten, brede browser capability, lokale zonstand zonder native fetch; Mac-route en native lagen blijven alleen Mac.');
+console.log('Webkaart: SSR/mobile/PWA gesloten, brede browser capability, lokale zonstand en optionele gecontroleerde live werkbrug zonder native fetch; Mac-route blijft alleen Mac.');

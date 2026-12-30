@@ -16,6 +16,9 @@ cases={
  "412,25 aflossen":"vierhonderdtwaalf komma vijfentwintig aflossen",
  "2,05":"twee komma nul vijf",
  "De factuur ABC2026 is nieuw.":"De factuur ABC2026 is nieuw.",
+ "Er staat een nieuwe file op A9 bij Proefstad.":"Er staat een nieuwe fiele op A9 bij Proefstad.",
+ "Filemeldingen: drie files op A9.":"Fielemeldingen: drie fieles op A9.",
+ "Open the file user-profile.txt.":"Open the file user-profile.txt.",
 }
 for bron,verwacht in cases.items():
  assert f(bron)==verwacht,(bron,f(bron),verwacht)

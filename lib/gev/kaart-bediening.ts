@@ -1,7 +1,8 @@
 import {LAGEN,type LaagId} from './focus-layer-data';
+import {fileBronPlaatsen,geldigeFileKaartId} from '../specialist-monitor';
 export type KaartContext='direct'|'nieuws'|'verkeer';
 export type KaartBron={modus:'nieuws'|'verkeer';antwoord:string;items:unknown[]};
-export type KaartOpdracht={actie:'open'|'sluit'|'wereld'|'omgeving'|'zoom_in'|'zoom_uit'|'basis'|'laag'|'plaats'|'file';waarde:string;niveau:'land'|'stad'|'locatie';aan:boolean;automatisch:boolean};
+export type KaartOpdracht={actie:'open'|'sluit'|'wereld'|'omgeving'|'zoom_in'|'zoom_uit'|'basis'|'laag'|'plaats'|'file';waarde:string;niveau:'land'|'stad'|'locatie';aan:boolean;automatisch:boolean;verkeersplaats?:boolean};
 export type KaartResultaat={beschikbaar:boolean;reden?:string;resultaat?:string};
 export const KAART_EVENT='gskin:kaart-bedien';
 export type KaartBedienEvent={opdracht:KaartOpdracht;signal:AbortSignal;antwoord:(r:KaartResultaat)=>void};
@@ -28,10 +29,15 @@ export function valideerKaartOpdracht(v:unknown,context:KaartContext,bron?:Kaart
       // No fine-grained location for a developing violent incident; broad city/country context only.
       if(x.niveau==='locatie'&&/\b(aanval|aanslag|schietpartij|gijzeling|bombardement|explosie|ontploffing|bom|brandstichting|attack|shooting|hostage|strike|explosion)\b/i.test(bron.antwoord))return null;
     }else{
-      if(actie!=='file'||!bron.items.some(item=>!!item&&typeof item==='object'&&'kaart_id' in item&&(item as {kaart_id:unknown}).kaart_id===waarde))return null;
+      if(actie==='plaats'){
+        // A named VILD municipality/settlement is a fallback map centre,
+        // never presented as the exact road segment. Both literal answer and
+        // the exact identified NDW source item must confirm that name.
+        if(x.niveau!=='stad'||!bron.items.some(item=>{if(!item||typeof item!=='object')return false;const r=item as Record<string,unknown>;return geldigeFileKaartId(r.kaart_id)&&fileBronPlaatsen(r.locaties,bron.antwoord).some(p=>norm(p)===norm(waarde));}))return null;
+      }else if(actie!=='file'||!bron.items.some(item=>!!item&&typeof item==='object'&&'kaart_id' in item&&(item as {kaart_id:unknown}).kaart_id===waarde))return null;
     }
   }else if(actie==='file'&&(!bron||bron.modus!=='verkeer'||!bron.items.some(item=>!!item&&typeof item==='object'&&'kaart_id' in item&&(item as {kaart_id:unknown}).kaart_id===waarde)))return null;
-  return {actie,waarde,niveau:x.niveau as KaartOpdracht['niveau'],aan:x.aan,automatisch:context!=='direct'};
+  return {actie,waarde,niveau:x.niveau as KaartOpdracht['niveau'],aan:x.aan,automatisch:context!=='direct',...(context==='verkeer'&&actie==='plaats'?{verkeersplaats:true}:{})};
 }
 // The local controller recognizes unambiguous Dutch phrases, even if a speech model omits structured fields.
 const landen=new Set<string>();
@@ -50,6 +56,12 @@ export function kaartKandidatenVoorOnderzoek(voorstel:unknown,bron:KaartBron):Ka
     const waarde=x.fallback_zoekplaats;
     const reserve=valideerKaartOpdracht({actie:'plaats',waarde,niveau:isLand(waarde)?'land':'stad',aan:true},'nieuws',bron);
     if(reserve&&!resultaat.some(a=>a.waarde===reserve.waarde&&a.niveau===reserve.niveau))resultaat.push(reserve);
+  }
+  if(bron.modus==='verkeer'&&eerst?.actie==='file'){
+    const item=bron.items.find(i=>!!i&&typeof i==='object'&&(i as {kaart_id?:unknown}).kaart_id===eerst.waarde) as {locaties?:unknown}|undefined;
+    for(const plaats of fileBronPlaatsen(item?.locaties,bron.antwoord)){
+      const reserve=valideerKaartOpdracht({actie:'plaats',waarde:plaats,niveau:'stad',aan:true},'verkeer',bron);if(reserve)resultaat.push(reserve);
+    }
   }
   return resultaat;
 }

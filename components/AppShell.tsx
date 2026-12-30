@@ -1,6 +1,7 @@
 "use client";
 
 import { isGskin2 } from "@/lib/settings";
+import { useBredeInstellingen } from "@/lib/use-brede-instellingen";
 
 import { ontgrendelGeluid } from "@/lib/geluid";
 
@@ -58,6 +59,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
   const pathname = usePathname();
   const { account, settings, updateSettings, syncProgress, settingsReady, desktop } = useApp();
+  const bredeInstellingen = useBredeInstellingen(desktop);
   const documentNaastWeer = isGskin2(settings.skin);
   const [briefingPlek, zetBriefingPlek] = useState<HTMLDivElement | null>(null);
   useEffect(()=>briefingPlek ? plaatsLijnenspel(briefingPlek) : undefined,[briefingPlek]);
@@ -217,10 +219,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     openScan(event);
   };
 
-  /** De Mac opent een echte interne instellingenworkspace. Alleen het bestaande
-   * mobiele/webgedrag behoudt de oorspronkelijke documentvelroute. */
+  /** Mac en brede desktopbrowser openen een echte interne instellingenworkspace. Alleen het bestaande
+   * mobiele gedrag behoudt de oorspronkelijke documentvelroute. */
   const openInstellingen = (event: React.MouseEvent<HTMLAnchorElement>) => {
-    if (desktop || pathname.startsWith("/instellingen")) return false;
+    if (bredeInstellingen || pathname.startsWith("/instellingen")) return false;
     if (!openGskinDocumentvel(event as unknown as React.MouseEvent<HTMLButtonElement>, {
       sleutel: "instellingen",
       titel: "Instellingen",
@@ -289,7 +291,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
   // Geen dashboardkop, documentvel of dubbele navigatie op de Mac. Alle
   // account-, Hermes-, Phonic- en routehooks hierboven blijven gemonteerd.
-  if (desktop && pathname.startsWith("/instellingen")) {
+  if (bredeInstellingen && pathname.startsWith("/instellingen")) {
     return <div id="app-inhoud" className="focus-settings-app">
       {children}
       <NewMailSheet open={nieuweMail} onClose={() => setNieuweMail(false)} />

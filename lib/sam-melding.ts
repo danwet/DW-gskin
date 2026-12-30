@@ -1,7 +1,7 @@
 "use client";
 
 import { speelNotificatieGeluid } from "./geluid";
-import { isSamSpraakBezig, leesSamAccount, speelSam } from "./sam-stem";
+import { isSamAudioSpelend, isSamSpraakBezig, leesSamAccount, speelSam } from "./sam-stem";
 import { formuleerSamReactie, onthoudSamReactie, samMailFeiten, type SamContext } from "./sam-reactie";
 import type { MailAssessment } from "./agent/types";
 import type { SamHerinnering } from "./sam-bewaking";
@@ -12,10 +12,10 @@ import {leesSamKarakter} from "./sam-karakter";
 import {registreerOchtend,ochtendWacht,ochtendDatum,ochtendGehoord,bereidOchtendbriefing,ochtendPlanFeiten,bundelOchtendDelen,spreekVandaag,type OchtendPlan,type OchtendDeel} from "./ochtendbriefing";
 import {bedienKaartMetHermes} from "./gev/kaart-bediening";
 import {haalKaartlaag} from "./gev/focus-layer-data";
-import {geldigeFileKaartId} from "./specialist-monitor";
+import {geldigeFileKaartId,fileBronPlaatsen,geldigeNieuwsKaartKop} from "./specialist-monitor";
 import {showSamHerinneringNotification} from "./desktop-notify";
 
-type Onderzoeksresultaat={id:string;tekst:string;bron?:string;kaart_id?:string;maxLeeftijdMs?:number;verlopenTekst?:string;voorbereid?:(signal:AbortSignal)=>Promise<void|string>;na?:(signal:AbortSignal)=>Promise<void>};
+type Onderzoeksresultaat={id:string;tekst:string;bron?:string;kaart_id?:string;kaart_plaatsen?:string[];kaart_nieuws_kop?:string;maxLeeftijdMs?:number;verlopenTekst?:string;voorbereid?:(signal:AbortSignal)=>Promise<void|string>;na?:(signal:AbortSignal)=>Promise<void>};
 const onderzoekIds=new Set<string>();
 type Melding = {onderzoek?:Onderzoeksresultaat;account:string; moment:number; mailIds?:string[]; context:SamContext; verplicht?: {regels:SamHerinnering[]; refresh?:()=>SamHerinnering[]; geldig:()=>boolean; afgerond:(geslaagd:boolean)=>void}};
 const wachtrij: Melding[] = [];
@@ -41,7 +41,8 @@ function startOchtendVoorbereiding(vers=false){
   });return taak;
 }
 const gemeldeMail = new Set<string>();
-let actief: (Melding & { controller: AbortController; stop?: () => void }) | null = null;
+type ActieveMelding=Melding & {controller:AbortController;stop?:()=>void;stopFile?:()=>void};
+let actief:ActieveMelding|null=null;
 let timer: number | undefined;
 let locked=true, owner="", lockEpoch=0, catchup=false, lockKnown=false;
 let schermLocked=true,schermKnown=false,muted=false,muteKnown=false,muteVersion=0;
@@ -128,18 +129,46 @@ function logUitspraak(t:Melding,status:"delivered"|"not_delivered"){
 }
 const autonomeMelding=(t:Melding)=>!!t.onderzoek&&["nieuws-monitor","verkeer-monitor"].includes(t.onderzoek.bron??"");
 const actueelOnderzoek=(t:Melding,nu=Date.now())=>!!t.onderzoek&&nu-t.moment<=Math.max(0,Math.min(60*60*1000,t.onderzoek.maxLeeftijdMs??60*60*1000));
+const verkeersMelding=(t:Melding)=>t.onderzoek?.bron==="verkeer"||t.onderzoek?.bron==="verkeer-monitor";
+export const kanStopActieveFileMelding=(account:string)=>account===owner&&!locked&&isSamAudioSpelend()&&typeof actief?.stopFile==="function";
+// A deliberate click is not a lock/mute failure: cancel this playback and
+// discard already queued Filemon parts instead of silently resuming the batch.
+export function stopActieveFileMelding(account:string):boolean{
+  if(!kanStopActieveFileMelding(account))return false;
+  const t=actief!;const stop=t.stopFile!;
+  actief=null;t.controller.abort();t.stop?.();stop();
+  clearTimeout(timer);timer=undefined;
+  for(const rij of [wachtrij,bewaard])for(let i=rij.length-1;i>=0;i--)if(rij[i].onderzoek?.bron==="verkeer-monitor")rij.splice(i,1);
+  verversMuteAandacht();return true;
+}
 const fileKaartMelding=(t:Melding)=>t.onderzoek?.bron==="verkeer-monitor"&&geldigeFileKaartId(t.onderzoek.kaart_id);
+const nieuwsKaartMelding=(t:Melding)=>t.onderzoek?.bron==="nieuws-monitor"&&geldigeNieuwsKaartKop(t.onderzoek.kaart_nieuws_kop,t.onderzoek.tekst);
+const kaartMelding=(t:Melding)=>fileKaartMelding(t)||nieuwsKaartMelding(t);
+async function toonKaartVoorMelding(t:Melding,signaal:AbortSignal){
+  if(fileKaartMelding(t))return toonFileVoorMelding(t,signaal);
+  if(locked||t.account!==owner||!nieuwsKaartMelding(t)||!actueelOnderzoek(t)||signaal.aborted)return;
+  const r=t.onderzoek!,bron={modus:"nieuws" as const,antwoord:r.tekst,items:[{titel:r.kaart_nieuws_kop}]};
+  await bedienKaartMetHermes(t.account,"Toon de letterlijk genoemde, eenduidige openbare hoofdplaats uit deze bevestigde nieuwskop, indien aanwezig.","nieuws",bron,AbortSignal.any([signaal,AbortSignal.timeout(20000)]));
+}
+
 async function toonFileVoorMelding(t:Melding,signaal:AbortSignal){
   if(locked||t.account!==owner||!fileKaartMelding(t)||!actueelOnderzoek(t)||signaal.aborted)return;
   const r=t.onderzoek!,id=r.kaart_id!;
   const signal=AbortSignal.any([signaal,AbortSignal.timeout(18000)]);
-  // Recheck the public feed, using the existing shared source cache. The
-  // exact source ID still needs to be a currently confirmed file and have
-  // a location. Never geocode an arbitrary city to stand in for the file.
-  const snapshot=await haalKaartlaag("verkeer",signal);
-  if(locked||t.account!==owner||signal.aborted||!actueelOnderzoek(t)||!snapshot.punten.some(p=>p.id===id&&p.fileGemeld===true))return;
-  const bron={modus:"verkeer" as const,antwoord:r.tekst,items:[{kaart_id:id}]};
-  await bedienKaartMetHermes(t.account,"Toon deze bevestigde file op de kaart.","verkeer",bron,signal,{actie:"file",waarde:id,niveau:"stad",aan:true});
+  const plaatsen=fileBronPlaatsen(r.kaart_plaatsen,r.tekst);
+  const bron={modus:"verkeer" as const,antwoord:r.tekst,items:[{kaart_id:id,locaties:plaatsen}]};
+  // The viewer is authoritative for the exact current file geometry. If the
+  // source only has VILD references rather than explicit XML coordinates,
+  // centre on a literally reported and independently geocoded public place.
+  // No invented road geometry or claim of an exact position.
+  const snapshot=await haalKaartlaag("verkeer",AbortSignal.any([signal,AbortSignal.timeout(5000)])).catch(()=>null);
+  const exact=snapshot?.punten.some(p=>p.id===id&&p.fileGemeld===true)?await bedienKaartMetHermes(t.account,"Toon deze bevestigde file op de kaart.","verkeer",bron,AbortSignal.any([signal,AbortSignal.timeout(7000)]),{actie:"file",waarde:id,niveau:"stad",aan:true}):{beschikbaar:false};
+  if(exact.beschikbaar||locked||t.account!==owner||signal.aborted||!actueelOnderzoek(t))return;
+  for(const plaats of plaatsen){
+    if(signal.aborted||locked||t.account!==owner||!actueelOnderzoek(t))return;
+    const resultaat=await bedienKaartMetHermes(t.account,"Toon deze bevestigde openbare plaats bij de file.","verkeer",bron,signal,{actie:"plaats",waarde:plaats,niveau:"stad",aan:true});
+    if(resultaat.beschikbaar)return;
+  }
 }
 
 export function samGemisteFeiten(taken:Melding[],items:MailAssessment[]|null,account:string,nu=Date.now(),agendaToevoegen=true){
@@ -215,18 +244,21 @@ function leesSamenvatting(){
   goedkeuring=false;
   const ochtend=ochtendActueel(),dag=ochtendDatum(),account=owner;
   const {geldig}=beoordeelBewaard(!ochtend);
-  const kaartDelen=geldig.filter(fileKaartMelding);
-  const {tekst}=samGemisteFeiten(geldig.filter(t=>!fileKaartMelding(t)),mailActueel,account,Date.now(),!ochtend);
+  const kaartDelen=geldig.filter(kaartMelding);
+  const {tekst}=samGemisteFeiten(geldig.filter(t=>!kaartMelding(t)),mailActueel,account,Date.now(),!ochtend);
   const batch=bewaard.filter(t=>!(mailActueel===null&&t.mailIds?.length));
   for(const t of batch)bewaard.splice(bewaard.indexOf(t),1);
   for(const t of batch)if(!geldig.includes(t))t.verplicht?.afgerond(false);
-  const t={account,moment:Date.now(),context:{gebeurtenis:"vraag naar actuele aandacht",feiten:{}} as SamContext,controller:new AbortController(),stop:undefined as (()=>void)|undefined};
+  const t:ActieveMelding={account,moment:Date.now(),context:{gebeurtenis:"vraag naar actuele aandacht",feiten:{}} as SamContext,controller:new AbortController()};
   actief=t;let gelezen=false;const gelezenKaarten=new Set<Melding>();
   const restore=()=>{if(!gelezen)bewaard.unshift(...geldig.filter(a=>!gelezenKaarten.has(a)));goedkeuring=false;};
   (t as typeof t & {restore?:()=>void}).restore=restore;
   const klaar=()=>{if(actief!==t)return;actief=null;verwerk();};
   const meldGelezen=()=>{gelezen=true;for(const a of geldig){if(gelezenKaarten.has(a))continue;a.verplicht?.afgerond(true);logUitspraak(a,"delivered");}};
-  const speel=(boodschap:string,afgerond:()=>void,deel?:OchtendDeel,file?:Melding)=>{if(actief!==t||locked||t.controller.signal.aborted)return;t.stop=speelSam(boodschap,account,status=>{if(actief!==t||status==="spreekt")return;if(status==="klaar")afgerond();else{if(ochtend)logUitspraak(t,"not_delivered");restore();klaar();}},{exact:true,automatisch:true,onderzoek:ochtend,voorAfspelen:file?async signal=>{if(locked||actief!==t)return;await toonFileVoorMelding(file,AbortSignal.any([signal,t.controller.signal]));}:deel?.kaart&&deel.bron?async(signal)=>{if(locked||actief!==t)return;const limiet=AbortSignal.any([signal,t.controller.signal,AbortSignal.timeout(15000)]);await bedienKaartMetHermes(account,"Toon de bevestigde openbare plaats uit dit nieuwsbericht.","nieuws",deel.bron,limiet,deel.kaart);}:undefined});};
+  const speel=(boodschap:string,afgerond:()=>void,deel?:OchtendDeel,file?:Melding,fileSamenvatting=false)=>{if(actief!==t||locked||t.controller.signal.aborted)return;t.stopFile=undefined;t.stop=speelSam(boodschap,account,status=>{if(actief!==t)return;if(status==="spreekt"){
+    if(file||fileSamenvatting)t.stopFile=()=>{for(const a of geldig){if(gelezenKaarten.has(a))continue;if(!verkeersMelding(a))bewaard.unshift(a);else if(a===file||fileSamenvatting)logUitspraak(a,"not_delivered");}goedkeuring=false;aanbodGedaan=true;};
+    return;
+  }t.stopFile=undefined;if(status==="klaar")afgerond();else{if(ochtend)logUitspraak(t,"not_delivered");restore();klaar();}},{exact:true,automatisch:true,onderzoek:ochtend,voorAfspelen:file?async signal=>{if(locked||actief!==t)return;await toonKaartVoorMelding(file,AbortSignal.any([signal,t.controller.signal]));}:deel?.kaart&&deel.bron?async(signal)=>{if(locked||actief!==t)return;const limiet=AbortSignal.any([signal,t.controller.signal,AbortSignal.timeout(15000)]);await bedienKaartMetHermes(account,"Toon de bevestigde openbare plaats uit dit nieuwsbericht.","nieuws",deel.bron,limiet,deel.kaart);}:undefined});};
   const spreekKaartDelen=(i=0)=>{
     if(actief!==t||locked||t.controller.signal.aborted)return;
     if(i>=kaartDelen.length){meldGelezen();klaar();return;}
@@ -235,11 +267,11 @@ function leesSamenvatting(){
     speel(file.onderzoek!.tekst,()=>{gelezenKaarten.add(file);logUitspraak(file,"delivered");spreekKaartDelen(i+1);},undefined,file);
   };
   const naSamenvatting=()=>{
-    for(const a of geldig){if(fileKaartMelding(a)||gelezenKaarten.has(a))continue;gelezenKaarten.add(a);a.verplicht?.afgerond(true);logUitspraak(a,"delivered");}
+    for(const a of geldig){if(kaartMelding(a)||gelezenKaarten.has(a))continue;gelezenKaarten.add(a);a.verplicht?.afgerond(true);logUitspraak(a,"delivered");}
     spreekKaartDelen();
   };
   if(!ochtend){
-    if(tekst)speel(tekst,naSamenvatting);
+    if(tekst)speel(tekst,naSamenvatting,undefined,undefined,geldig.some(a=>verkeersMelding(a)&&!fileKaartMelding(a)));
     else if(kaartDelen.length)spreekKaartDelen();
     else speel(bewaard.length?"Ik kan de bewaarde mailmeldingen nog niet controleren.":"Er zijn geen relevante bewaarde meldingen meer.",()=>{meldGelezen();klaar();});
     return;
@@ -249,10 +281,11 @@ function leesSamenvatting(){
   const voorbereiding=startOchtendVoorbereiding(true);
   void (voorbereiding?.belofte??bereidOchtendbriefing(account,t.controller.signal)).then(plan=>{
     if(actief!==t||locked||t.controller.signal.aborted)return;if(!plan.tekst.trim()){restore();klaar();return;}
-    const delen=bundelOchtendDelen(plan);const laatste=delen.at(-1);let rest=tekst;
-    if(laatste&&!laatste.kaart&&rest&&laatste.tekst.length+rest.length+1<=850){laatste.tekst+=" "+rest;rest="";}
-    const rondOchtendAf=()=>{ochtendGehoord(account,dag);annuleerOchtendVoorbereiding();logUitspraak(t,"delivered");if(rest)speel(rest,naSamenvatting);else naSamenvatting();};
-    const volgende=(i:number)=>{if(actief!==t||locked||t.controller.signal.aborted)return;if(i>=delen.length){rondOchtendAf();return;}const deel=delen[i];speel(deel.tekst,()=>volgende(i+1),deel);};volgende(0);
+    const delen=bundelOchtendDelen(plan);const laatste=delen.at(-1);let rest=tekst,verkeerInLaatste=false;
+    const verkeerInRest=geldig.some(a=>verkeersMelding(a)&&!fileKaartMelding(a));
+    if(laatste&&!laatste.kaart&&rest&&laatste.tekst.length+rest.length+1<=850){laatste.tekst+=" "+rest;rest="";verkeerInLaatste=verkeerInRest;}
+    const rondOchtendAf=()=>{ochtendGehoord(account,dag);annuleerOchtendVoorbereiding();logUitspraak(t,"delivered");if(rest)speel(rest,naSamenvatting,undefined,undefined,verkeerInRest);else naSamenvatting();};
+    const volgende=(i:number)=>{if(actief!==t||locked||t.controller.signal.aborted)return;if(i>=delen.length){rondOchtendAf();return;}const deel=delen[i];speel(deel.tekst,()=>volgende(i+1),deel,undefined,verkeerInLaatste&&deel===laatste);};volgende(0);
   }).catch(()=>{if(actief===t){restore();klaar();}});
 }
 
@@ -265,7 +298,7 @@ function verwerk() {
   const onderzoekIndex=wachtrij.findIndex(t=>!!t.onderzoek&&(!catchup||!autonomeMelding(t)));
   if(onderzoekIndex>=0){
     if(isSamSpraakBezig()){later();return;}
-    const taak={...wachtrij.splice(onderzoekIndex,1)[0],controller:new AbortController(),stop:undefined as (()=>void)|undefined};
+    const taak:ActieveMelding={...wachtrij.splice(onderzoekIndex,1)[0],controller:new AbortController()};
     const resultaat=taak.onderzoek!;
     const verlopen=Date.now()-taak.moment>Math.min(60*60*1000,resultaat.maxLeeftijdMs??60*60*1000);
     if(taak.account!==owner||verlopen&&!resultaat.verlopenTekst){verwerk();return;}
@@ -277,7 +310,8 @@ function verwerk() {
       if(isSamSpraakBezig()){window.setTimeout(start,250);return;}
       taak.stop=speelSam(spraaktekst,taak.account,status=>{
         if(actief!==taak)return;
-        if(status==="spreekt"){hoorbaar=true;return;}
+        if(status==="spreekt"){hoorbaar=true;if(verkeersMelding(taak))taak.stopFile=()=>logUitspraak(taak,"not_delivered");return;}
+        taak.stopFile=undefined;
         if(status==="klaar"){logUitspraak(taak,"delivered");void Promise.resolve().then(()=>!verlopen?resultaat.na?.(taak.controller.signal):undefined).catch(()=>{}).then(klaar);return;}
         // A lock race may cancel audio while it is being prepared. Keep an
         // unheard result until unlock; never replay something already spoken.
@@ -288,7 +322,7 @@ function verwerk() {
           if(!hoorbaar){showSamHerinneringNotification("Sam heeft het onderzoek afgerond, maar kon het resultaat niet uitspreken.");logUitspraak(taak,"not_delivered");}
           klaar();
         }).catch(klaar);
-      },{exact:true,automatisch:true,onderzoek:true,voorAfspelen:!verlopen&&fileKaartMelding(taak)?async signal=>{if(locked||actief!==taak)return;await toonFileVoorMelding(taak,AbortSignal.any([signal,taak.controller.signal]));}:undefined});
+      },{exact:true,automatisch:true,onderzoek:true,voorAfspelen:!verlopen&&kaartMelding(taak)?async signal=>{if(locked||actief!==taak)return;await toonKaartVoorMelding(taak,AbortSignal.any([signal,taak.controller.signal]));}:undefined});
     };
     void Promise.resolve().then(()=>!verlopen?resultaat.voorbereid?.(taak.controller.signal):undefined).then(tekst=>{if(typeof tekst==="string"&&tekst.trim())spraaktekst=tekst;}).catch(()=>{}).then(start);
     return;

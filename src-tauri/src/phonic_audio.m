@@ -167,6 +167,49 @@ static BOOL wakePhrase(NSString *s) {
     return NO;
 }
 
+// Silence/end-of-task and transient recognizer failures are ordinary during
+// all-day local listening. Preserve the user's enabled intent; back off when
+// repeatedly unavailable, without opening a paid session.
+static NSTimeInterval wakeRetryDelay(NSInteger failures){return failures>=4?30.0:2.0;}
+static BOOL wakeRetryCurrent(NSUInteger expected,NSUInteger current,BOOL armed,BOOL live,BOOL connecting){
+    return expected==current&&armed&&!live&&!connecting;
+}
+
+// CoreAudio can synchronously wait inside AVAudioEngine.inputNode or HAL
+// startup. Keep the wake-only graph entirely on one worker, separate from the
+// existing live/dictation/calibration graph. Main owns intent/generation only.
+@interface FocusWakeCapture : NSObject {
+    atomic_bool _cancelled;
+    atomic_bool _accepting;
+}
+@property(nonatomic,strong) AVAudioEngine *engine;
+@property(nonatomic,strong) AVAudioInputNode *input;
+@property(nonatomic,copy) AudioObjectPropertyListenerBlock inputListener;
+@property AudioDeviceID device;
+@property BOOL tapInstalled;
+- (void)cancel;
+- (BOOL)cancelled;
+- (void)accept;
+- (BOOL)accepting;
+@end
+@implementation FocusWakeCapture
+- (instancetype)init {if((self=[super init])){atomic_init(&_cancelled,false);atomic_init(&_accepting,false);}return self;}
+- (void)cancel {atomic_store(&_cancelled,true);atomic_store(&_accepting,false);}
+- (BOOL)cancelled {return atomic_load(&_cancelled);}
+- (void)accept {atomic_store(&_accepting,true);}
+- (BOOL)accepting {return !atomic_load(&_cancelled)&&atomic_load(&_accepting);}
+@end
+static dispatch_queue_t wakeHardwareQueue(void){
+    static dispatch_queue_t queue;static dispatch_once_t once;
+    dispatch_once(&once,^{queue=dispatch_queue_create("focus.wake.hardware",DISPATCH_QUEUE_SERIAL);});
+    return queue;
+}
+static void releaseWakeGraph(FocusWakeCapture *capture){
+    if(capture.inputListener){AudioObjectPropertyAddress addr=inputDefaultProperty();AudioObjectRemovePropertyListenerBlock(kAudioObjectSystemObject,&addr,dispatch_get_main_queue(),capture.inputListener);capture.inputListener=nil;}
+    if(capture.tapInstalled){@try{[capture.input removeTapOnBus:0];}@catch(NSException *e){}capture.tapInstalled=NO;}
+    [capture.engine stop];capture.input=nil;capture.engine=nil;
+}
+
 @interface GskinPhonic : NSObject <NSURLSessionTaskDelegate>
 @property BOOL armed,live,ready,ending,speechEnded,wakeStopped,connecting,dictating,remote;
 @property(nonatomic,copy) NSString *activeAccount;
@@ -190,6 +233,9 @@ static BOOL wakePhrase(NSString *s) {
 @property(nonatomic,strong) NSString *budgetKey;
 @property(nonatomic,strong) NSDate *started;
 @property(nonatomic,strong) AVAudioEngine *engine;
+@property(nonatomic,strong) FocusWakeCapture *wakeCapture;
+@property NSUInteger wakeHardwareWork;
+@property BOOL wakeDeferred;
 @property(nonatomic,strong) AVAudioPlayerNode *player;
 @property(nonatomic,strong) SFSpeechRecognizer *recognizer;
 @property(nonatomic,strong) SFSpeechAudioBufferRecognitionRequest *recognitionRequest;
@@ -220,6 +266,10 @@ static BOOL wakePhrase(NSString *s) {
 - (void)toolOutput:(NSDictionary *)output;
 - (void)dictate:(BOOL)start;
 - (void)beginWake;
+- (void)scheduleWakeRetry:(NSString *)message;
+- (void)cancelWakeCapture;
+- (void)wakeHardwareFinished;
+- (void)waitForWakeRelease:(NSUInteger)generation until:(NSTimeInterval)deadline completion:(void(^)(BOOL))completion;
 - (void)watchAudioRoute;
 - (void)refreshAudioRoute;
 - (BOOL)startAudio;
@@ -287,6 +337,7 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
            @"active":@(self.live),@"armed":@(self.armed),@"remote":@(self.remote)});
 }
 - (void)stopAudio {
+    [self cancelWakeCapture];
     self.audioGeneration++; self.playGeneration++; self.routeRefreshQueued=NO;self.idlePrefix=nil;self.idlePrefixTime=0;
     if(self.captureNoiseProcessor){focus_webrtc_free(self.captureNoiseProcessor);self.captureNoiseProcessor=NULL;}
     if(self.outputNoiseProcessor){focus_webrtc_output_free(self.outputNoiseProcessor);self.outputNoiseProcessor=NULL;}
@@ -352,71 +403,135 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
         [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL granted){onMain(^{completion(granted);});}];
     else completion(NO);
 }
+- (void)wakeHardwareFinished {
+    if(self.wakeHardwareWork)self.wakeHardwareWork--;
+    if(!self.wakeHardwareWork&&self.wakeDeferred){self.wakeDeferred=NO;if(self.armed&&!self.live&&!self.connecting)[self beginWake];}
+}
+- (void)cancelWakeCapture {
+    self.wakeDeferred=NO;
+    FocusWakeCapture *capture=self.wakeCapture;if(!capture)return;
+    self.wakeCapture=nil;[capture cancel];self.wakeHardwareWork++;
+    __weak GskinPhonic *weak=self;
+    dispatch_async(wakeHardwareQueue(), ^{
+        @autoreleasepool {releaseWakeGraph(capture);}
+        dispatch_async(dispatch_get_main_queue(),^{[weak wakeHardwareFinished];});
+    });
+}
+- (void)waitForWakeRelease:(NSUInteger)generation until:(NSTimeInterval)deadline completion:(void(^)(BOOL))completion {
+    if(generation!=self.generation)return;
+    if(!self.wakeHardwareWork){completion(YES);return;}
+    if(NSProcessInfo.processInfo.systemUptime>=deadline){completion(NO);return;}
+    __weak GskinPhonic *weak=self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,25*NSEC_PER_MSEC),dispatch_get_main_queue(),^{[weak waitForWakeRelease:generation until:deadline completion:completion];});
+}
+- (void)scheduleWakeRetry:(NSString *)message {
+    ++self.generation;[self stopAudio];self.wakeFailures=MIN(4,self.wakeFailures+1);
+    NSTimeInterval delay=wakeRetryDelay(self.wakeFailures);
+    if(message.length||self.wakeFailures>=4)[self setPhase:@"error" message:message.length?message:@"Lokale wake-wordherkenning tijdelijk niet beschikbaar. Focus probeert het over 30 seconden opnieuw."];
+    NSUInteger g=self.generation;__weak GskinPhonic *weak=self;
+    self.wakeTimer=[NSTimer scheduledTimerWithTimeInterval:delay repeats:NO block:^(NSTimer*t){
+        GskinPhonic*p=weak;if(p&&wakeRetryCurrent(g,p.generation,p.armed,p.live,p.connecting))[p beginWake];
+    }];
+}
 - (void)beginWake {
     if(!self.armed||self.live||self.connecting||self.dictating||self.calibrating||localVoiceTest) return;
+    // A revoked permission is permanent until the owner explicitly restores
+    // it. Never request it again in the background or use cloud recognition.
+    if([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio]!=AVAuthorizationStatusAuthorized||
+        SFSpeechRecognizer.authorizationStatus!=SFSpeechRecognizerAuthorizationStatusAuthorized){
+        [self stopAudio];self.armed=NO;[self setPhase:@"error" message:@"Geef Focus microfoon- en lokale spraakherkenningstoegang in macOS."];return;
+    }
     [self stopAudio];
     NSUInteger g=++self.generation;
+    if(self.wakeHardwareWork){
+        // No queued new setup while the previous HAL call or teardown is
+        // outstanding; completing that one worker operation resumes wake.
+        self.wakeDeferred=YES;__weak GskinPhonic *weak=self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC),dispatch_get_main_queue(),^{GskinPhonic*p=weak;if(p&&p.generation==g&&p.wakeDeferred&&p.wakeHardwareWork)[p setPhase:@"error" message:@"De lokale microfoon wacht op CoreAudio. Focus blijft beschikbaar."];});
+        return;
+    }
     // Wake-word only: use a local Dutch model if installed, otherwise the
     // local English model for the two-word phrase "Hey Sam". This does not
     // alter Dutch Phonic conversations or local Dutch dictation.
-    self.recognizer=nil;
+    self.recognizer=nil;BOOL localModel=NO;
     for(NSString *locale in @[@"nl-NL",@"nl-BE",@"en-US"]){
         SFSpeechRecognizer *candidate=[[SFSpeechRecognizer alloc] initWithLocale:[NSLocale localeWithLocaleIdentifier:locale]];
-        if(candidate.supportsOnDeviceRecognition&&candidate.isAvailable){self.recognizer=candidate;break;}
+        if(candidate.supportsOnDeviceRecognition){localModel=YES;if(candidate.isAvailable){self.recognizer=candidate;break;}}
     }
     if(!self.recognizer) {
+        if(localModel){[self scheduleWakeRetry:@"Het lokale wake-model is tijdelijk niet beschikbaar. Focus probeert het opnieuw."];return;}
         self.armed=NO;[self setPhase:@"error" message:@"Geen lokale herkenner voor Hey Sam beschikbaar. Gebruik de gespreksknop."];return;
     }
-    self.engine=[AVAudioEngine new];
-    AVAudioInputNode* inNode=self.engine.inputNode;
-    self.inputDevice=defaultAudioDevice(kAudioHardwarePropertyDefaultInputDevice);
-    if(!bindDevice(inNode,self.inputDevice)){[self stopAudio];self.armed=NO;[self setPhase:@"error" message:@"De standaardmicrofoon van macOS kon niet worden gekoppeld."];return;}
-    AVAudioFormat* format=captureHardwareFormat(inNode);
-    if(format.sampleRate<8000||format.channelCount==0){[self stopAudio];self.armed=NO;[self setPhase:@"error" message:@"Geen microfoon beschikbaar."];return;}
-    SFSpeechAudioBufferRecognitionRequest* req=[SFSpeechAudioBufferRecognitionRequest new];
-    // Fail closed: the wake stream must never reach an online recognizer.
-    req.requiresOnDeviceRecognition=YES; req.shouldReportPartialResults=YES;
+    SFSpeechAudioBufferRecognitionRequest *req=[SFSpeechAudioBufferRecognitionRequest new];
+    req.requiresOnDeviceRecognition=YES;req.shouldReportPartialResults=YES;
     req.contextualStrings=@[@"Hey Sam",@"Hé Sam"];
-    self.recognitionRequest=req;
+    FocusWakeCapture *capture=[FocusWakeCapture new];self.wakeCapture=capture;self.wakeHardwareWork++;
     __weak GskinPhonic *weak=self;
-    self.recognitionTask=[self.recognizer recognitionTaskWithRequest:req resultHandler:^(SFSpeechRecognitionResult *r,NSError *error) {
-        NSString *s=r.bestTranscription.formattedString;
-        BOOL hit=s.length&&wakePhrase(s);
-        onMain(^{
-            GskinPhonic *p=weak;
-            if(!p||g!=p.generation||!p.armed||p.live) return;
-            if(hit) {
-                ++p.generation; [p stopAudio]; p.wakeFailures=0; p.connecting=YES;
-                [p setPhase:@"wake" message:nil];
-                emit(@{@"type":@"wake"});
-                // If the app cannot start a call, release the microphone and rearm.
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,8*NSEC_PER_SEC),dispatch_get_main_queue(),^{
-                    if(p.connecting&&!p.live){p.connecting=NO; [p beginWake];}
-                });
-            } else if(error||r.isFinal) {
-                if(r) p.wakeFailures=0; else p.wakeFailures++;
-                ++p.generation; [p stopAudio];
-                if(p.wakeFailures>=4){p.armed=NO;[p setPhase:@"error" message:@"Lokale wake-wordherkenning is gestopt. Probeer opnieuw in Agents."];return;}
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,2*NSEC_PER_SEC),dispatch_get_main_queue(),^{if(p.armed&&!p.live&&!p.connecting)[p beginWake];});
-            }
-        });
-    }];
-    @try {
-        [inNode installTapOnBus:0 bufferSize:2048 format:format block:^(AVAudioPCMBuffer *b,AVAudioTime *t){[req appendAudioPCMBuffer:b];}];
-    } @catch(NSException *e) { [self stopAudio]; self.armed=NO;[self setPhase:@"error" message:@"Microfoon is bezet."];return; }
-    NSError *err=nil; [self.engine prepare];
-    if(![self.engine startAndReturnError:&err]){ [self stopAudio];self.armed=NO;[self setPhase:@"error" message:@"Microfoon kon niet starten."];return; }
-    NSString *wakeModel=[self.recognizer.locale.localeIdentifier hasPrefix:@"en"]?@"Hey Sam gebruikt het lokale Engelse wake-model; het gesprek blijft Nederlands.":nil;
-    [self setPhase:@"armed" message:wakeModel];[self watchAudioRoute];
-    self.wakeTimer=[NSTimer scheduledTimerWithTimeInterval:50 repeats:NO block:^(NSTimer *t){
-        GskinPhonic *p=weak;if(p&&p.generation==g&&p.armed&&!p.live&&!p.connecting)[p beginWake];
-    }];
+    // The watchdog reports a hung driver without retrying it or blocking UI.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC),dispatch_get_main_queue(),^{GskinPhonic*p=weak;if(p&&p.generation==g&&p.wakeCapture==capture&&p.wakeHardwareWork)[p setPhase:@"error" message:@"De lokale microfoon wacht op CoreAudio. Focus blijft beschikbaar."];});
+    dispatch_async(wakeHardwareQueue(), ^{
+        @autoreleasepool {
+            NSString *failure=nil;
+            @try{
+                if(!capture.cancelled){
+                    capture.engine=[AVAudioEngine new];capture.input=capture.engine.inputNode;
+                    capture.device=defaultAudioDevice(kAudioHardwarePropertyDefaultInputDevice);
+                    if(!bindDevice(capture.input,capture.device))failure=@"De standaardmicrofoon kon niet worden gekoppeld. Focus probeert het opnieuw.";
+                    AVAudioFormat *format=failure?nil:captureHardwareFormat(capture.input);
+                    if(!failure&&(format.sampleRate<8000||format.channelCount==0))failure=@"Geen microfoon beschikbaar. Focus probeert het opnieuw.";
+                    if(!failure&&!capture.cancelled){
+                        __weak FocusWakeCapture *weakCapture=capture;
+                        [capture.input installTapOnBus:0 bufferSize:2048 format:format block:^(AVAudioPCMBuffer*b,AVAudioTime*t){if(weakCapture.accepting)[req appendAudioPCMBuffer:b];}];
+                        capture.tapInstalled=YES;
+                        [capture.engine prepare];NSError *err=nil;
+                        if(!capture.cancelled&&![capture.engine startAndReturnError:&err])failure=@"Microfoon kon niet starten. Focus probeert het opnieuw.";
+                        if(!failure&&!capture.cancelled){
+                            // Only input-default changes affect this wake graph.
+                            capture.inputListener=^(UInt32 count,const AudioObjectPropertyAddress*addresses){
+                                GskinPhonic*p=weak;if(p&&p.generation==g&&p.wakeCapture==weakCapture&&wakeRetryCurrent(g,p.generation,p.armed,p.live,p.connecting))[p beginWake];
+                            };
+                            AudioObjectPropertyAddress addr=inputDefaultProperty();
+                            AudioObjectAddPropertyListenerBlock(kAudioObjectSystemObject,&addr,dispatch_get_main_queue(),capture.inputListener);
+                        }
+                    }
+                }
+            }@catch(NSException*e){failure=@"Microfoon is bezet. Focus probeert het opnieuw.";}
+            dispatch_async(dispatch_get_main_queue(), ^{
+                GskinPhonic*p=weak;if(!p)return;
+                [p wakeHardwareFinished];
+                if(p.wakeCapture!=capture||capture.cancelled||!wakeRetryCurrent(g,p.generation,p.armed,p.live,p.connecting))return;
+                if(failure){[p scheduleWakeRetry:failure];return;}
+                if([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio]!=AVAuthorizationStatusAuthorized||SFSpeechRecognizer.authorizationStatus!=SFSpeechRecognizerAuthorizationStatusAuthorized){p.armed=NO;[p stopAudio];[p setPhase:@"error" message:@"Geef Focus microfoon- en lokale spraakherkenningstoegang in macOS."];return;}
+                p.inputDevice=capture.device;p.recognitionRequest=req;
+                p.recognitionTask=[p.recognizer recognitionTaskWithRequest:req resultHandler:^(SFSpeechRecognitionResult *r,NSError *error) {
+                    NSString *s=r.bestTranscription.formattedString;BOOL hit=s.length&&wakePhrase(s);
+                    onMain(^{
+                        GskinPhonic*q=weak;
+                        if(!q||g!=q.generation||!q.armed||q.live||capture.cancelled)return;
+                        if(hit){
+                            NSUInteger wakeGeneration=++q.generation;[q stopAudio];q.wakeFailures=0;q.connecting=YES;
+                            [q setPhase:@"wake" message:nil];emit(@{@"type":@"wake"});
+                            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,8*NSEC_PER_SEC),dispatch_get_main_queue(),^{if(q.generation==wakeGeneration&&q.armed&&q.connecting&&!q.live){q.connecting=NO;[q beginWake];}});
+                        }else if(error||r.isFinal){
+                            if(r&&!error)q.wakeFailures=0;[q scheduleWakeRetry:nil];
+                        }
+                    });
+                }];
+                if(capture.cancelled||p.wakeCapture!=capture||p.generation!=g)return;
+                [capture accept];
+                NSString*wakeModel=[p.recognizer.locale.localeIdentifier hasPrefix:@"en"]?@"Hey Sam gebruikt het lokale Engelse wake-model; het gesprek blijft Nederlands.":nil;
+                [p setPhase:@"armed" message:wakeModel];
+                p.wakeTimer=[NSTimer scheduledTimerWithTimeInterval:50 repeats:NO block:^(NSTimer*t){GskinPhonic*q=weak;if(q&&wakeRetryCurrent(g,q.generation,q.armed,q.live,q.connecting))[q beginWake];}];
+            });
+        }
+    });
 }
 - (void)arm:(BOOL)enabled {
     if(self.calibrating){self.armed=enabled;return;}
     if(!enabled){self.armed=NO; [self stop:NO reason:nil];return;}
     if(self.dictating){self.armed=enabled;return;}
-    if(self.armed&&(self.live||self.connecting||self.recognitionTask))return;
+    if(self.live||self.connecting){self.armed=YES;return;}
+    if(self.armed&&(self.recognitionTask||self.wakeTimer.isValid||self.wakeCapture||self.wakeDeferred))return;
     self.armed=YES; self.wakeFailures=0; NSUInteger g=++self.generation;
     [self micPermission:^(BOOL ok){
         if(!self.armed||g!=self.generation)return;
@@ -462,6 +577,8 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
             onMain(^{
                 if(!self.dictating||g!=self.generation)return;
                 if(auth!=SFSpeechRecognizerAuthorizationStatusAuthorized){[self finishDictation:@"Geef toestemming voor lokale spraakherkenning."];return;}
+                [self waitForWakeRelease:g until:NSProcessInfo.processInfo.systemUptime+3 completion:^(BOOL released){
+                if(!released){[self finishDictation:@"De lokale wake-microfoon reageert niet. Probeer opnieuw."];return;}
                 self.recognizer=[[SFSpeechRecognizer alloc] initWithLocale:[NSLocale localeWithLocaleIdentifier:@"nl-NL"]];
                 if(!self.recognizer.supportsOnDeviceRecognition){[self finishDictation:@"Lokale Nederlandse spraakherkenning is niet beschikbaar. Typ het feit handmatig."];return;}
                 self.engine=[AVAudioEngine new];AVAudioInputNode* node=self.engine.inputNode;self.inputDevice=defaultAudioDevice(kAudioHardwarePropertyDefaultInputDevice);
@@ -482,6 +599,7 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
                 @catch(NSException *e){[self finishDictation:@"Microfoon bezet."];return;}
                 NSError *err=nil;[self.engine prepare];if(![self.engine startAndReturnError:&err]){[self finishDictation:@"Microfoon kon niet starten."];return;}
                 [self watchAudioRoute];self.wakeTimer=[NSTimer scheduledTimerWithTimeInterval:45 repeats:NO block:^(NSTimer*t){GskinPhonic *p=weak;if(p&&p.dictating&&p.generation==g)[p finishDictation:nil];}];
+                }];
             });
         };
         SFSpeechRecognizerAuthorizationStatus status=SFSpeechRecognizer.authorizationStatus;
@@ -976,6 +1094,8 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
     void (^connect)(BOOL)=^(BOOL ok){
         if(g!=self.generation||!self.live)return;
         if(!ok){[self stop:NO reason:@"Microfoontoegang ontbreekt."];return;}
+        void (^readyForAudio)(BOOL)=^(BOOL released){
+        if(!released){[self stop:YES reason:@"De lokale wake-microfoon reageert niet. Probeer opnieuw wanneer CoreAudio beschikbaar is."];return;}
         if(!self.remote&&![self startAudio]){[self stop:YES reason:@"Audioapparaat kon niet starten."];return;}
         void (^open)(void)=^{
         if(g!=self.generation||!self.live)return;
@@ -996,6 +1116,8 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
         }];
         };
         if(self.remote)open();else [self waitForCapture:g until:NSProcessInfo.processInfo.systemUptime+1.5 then:open];
+        };
+        if(self.remote)readyForAudio(YES);else [self waitForWakeRelease:g until:NSProcessInfo.processInfo.systemUptime+3 completion:readyForAudio];
     };
     if(self.remote)connect(YES);else [self micPermission:connect];
 }
@@ -1028,11 +1150,13 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
     [self setPhase:reason.length?@"error":@"idle" message:reason];
     self.remote=NO;
     if(rearm&&self.armed) {
-        // Keep errors visible and require an explicit retry after a failed call.
-        if(reason.length){self.armed=NO;emit(@{@"type":@"state",@"state":@"error",@"message":reason,@"active":@NO,@"armed":@NO});}
-        else {NSUInteger g=self.generation;__weak GskinPhonic *weak=self;
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,NSEC_PER_SEC),dispatch_get_main_queue(),^{GskinPhonic*p=weak;if(p&&p.generation==g&&p.armed)[p beginWake];});
-        }
+        // Never retry the paid call itself. Keep the error visible but resume
+        // only local, permission-checked wake listening, like after hangup.
+        NSUInteger g=self.generation;__weak GskinPhonic *weak=self;
+        NSTimeInterval delay=reason.length?2.0:1.0;
+        self.wakeTimer=[NSTimer scheduledTimerWithTimeInterval:delay repeats:NO block:^(NSTimer*t){
+            GskinPhonic*p=weak;if(p&&wakeRetryCurrent(g,p.generation,p.armed,p.live,p.connecting))[p beginWake];
+        }];
     }
 }
 // Local, user-triggered calibration through the identical native capture and
@@ -1045,9 +1169,11 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
     NSUInteger g=self.generation;[self setPhase:@"idle" message:@"Lokale echokalibratie actief."];
     [self micPermission:^(BOOL ok){
         if(!self.calibrating||g!=self.generation)return;
-        if(!ok||![self startAudio]||!self.softwareAEC){[self finishCalibration:@"Kalibratie kon de microfoon of uitvoer niet starten."];return;}
+        [self waitForWakeRelease:g until:NSProcessInfo.processInfo.systemUptime+3 completion:^(BOOL released){
+        if(!released||!ok||![self startAudio]||!self.softwareAEC){[self finishCalibration:@"Kalibratie kon de microfoon of uitvoer niet starten."];return;}
         focus_aec_begin_calibration(self.softwareAEC);
         [self waitForCalibrationCapture:g until:NSProcessInfo.processInfo.systemUptime+1.5];
+        }];
     }];
 }
 - (void)waitForCalibrationCapture:(NSUInteger)generation until:(NSTimeInterval)deadline {
@@ -1233,6 +1359,10 @@ static BOOL verifyOfflinePCM(void){
 }
 int gskin_phonic_verify(void){
     if(!wakePhrase(@"Hey Sam")||!wakePhrase(@"Hé Sam")||wakePhrase(@"voorbeeld Sam")||wakePhrase(@"hey Samuel"))return 1;
+    if(wakeRetryDelay(0)!=2||wakeRetryDelay(3)!=2||wakeRetryDelay(4)!=30||wakeRetryDelay(99)!=30||
+        !wakeRetryCurrent(7,7,YES,NO,NO)||wakeRetryCurrent(7,8,YES,NO,NO)||
+        wakeRetryCurrent(7,7,NO,NO,NO)||wakeRetryCurrent(7,7,YES,YES,NO)||wakeRetryCurrent(7,7,YES,NO,YES))return 52;
+    FocusWakeCapture *wakeFixture=[FocusWakeCapture new];if(wakeFixture.accepting||wakeFixture.cancelled)return 53;[wakeFixture accept];if(!wakeFixture.accepting)return 54;[wakeFixture cancel];[wakeFixture accept];if(wakeFixture.accepting||!wakeFixture.cancelled)return 55;
     NSCalendar *cal=utcCalendar();NSDateComponents*p=[NSDateComponents new];
     p.year=2027;p.month=2;p.day=12;p.hour=12;NSDate*date=[cal dateFromComponents:p];
     NSDateComponents*start=[cal components:NSCalendarUnitYear|NSCalendarUnitMonth|NSCalendarUnitDay fromDate:cycleStart(date,31)];
