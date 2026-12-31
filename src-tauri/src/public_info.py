@@ -1,7 +1,7 @@
 """Public, read-only sources. Only explicitly requested queries; no account or private context."""
 import datetime as dt
 from zoneinfo import ZoneInfo
-import gzip, html, io, json, pathlib, re, struct, sys, time, unicodedata, urllib.parse, urllib.request, xml.etree.ElementTree as ET, zipfile
+import gzip, hashlib, html, io, json, pathlib, re, struct, sys, time, unicodedata, urllib.parse, urllib.request, xml.etree.ElementTree as ET, zipfile
 
 CACHE = pathlib.Path.home()/".cache/focus/web-search"
 NDW = "https://opendata.ndw.nu/"
@@ -802,7 +802,7 @@ def deep_sufficient(rows,scope,desired=5,comparison=False):
             if r.get("plaats")==scope["plaats"] and r.get("aantal",0)>0:names.add(" ".join(words(r.get("naam",""))))
     return len(names)>=desired
 
-def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda *_:None,client_class=None,registry=None,cooldown=provider_backoff,read_page=None,pause=time.sleep,checker=None,tavily_count=0,ask_tavily=None,recipe=False,comparison=False,comparison_attempt=0):
+def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda *_:None,client_class=None,registry=None,cooldown=provider_backoff,read_page=None,pause=time.sleep,checker=None,tavily_count=0,ask_tavily=None,recipe=False,comparison=False,comparison_attempt=0,known_fingerprints=None,verified_urls=None,refinements=None,tavily_fingerprints=None,attempt_hook=None):
     """Search independent enabled providers, then try distinct query variants
     and more results from healthy providers within the same assignment budget.
     Retain verified evidence across rounds and respect all provider backoffs."""
@@ -821,6 +821,9 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
         registry={};client_class=None
     local_review=deep_scope(local_review)
     comparison=comparison is True and not local_review and not recipe
+    prior_fingerprints={v for v in (known_fingerprints or [])[:160] if isinstance(v,str) and re.fullmatch(r"[a-f0-9]{64}",v)} if comparison and isinstance(known_fingerprints,list) else set()
+    known_urls={v for v in (verified_urls or [])[:300] if isinstance(v,str) and len(v)<=700} if comparison and isinstance(verified_urls,list) else set()
+    used_fingerprints=[]
     subject=recipe_subject(query) if recipe else None
     if recipe and not subject:return failed("Geen exact receptonderwerp.")
     if recipe:query="recept "+subject
@@ -848,6 +851,11 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
         for lens,tail in zip(("official","reviews","experiences"),tails):
             v=f"{query} {tail}"
             if safe_query(v):lens_queries[v]=lens
+        if isinstance(refinements,list):
+            # Native only supplies public topic + independently confirmed
+            # candidate name and uncovered review/official dimensions.
+            for q in refinements[:3]:
+                if isinstance(q,str) and q.startswith(query+" ") and safe_query(q):lens_queries[q]="reviews" if "recensies" in q else "official"
         focused=[]
         for number,(q,lens) in enumerate(lens_queries.items()):
             if engines:
@@ -858,6 +866,9 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
             # Same durable public topic, distinct lens phrases on later
             # attempts rather than repeating the first base query.
             q=list(lens_queries)[comparison_attempt%len(lens_queries)];first=[(name,provider,1,q) for name,provider in engines];pages=[(name,provider,2,q) for name,provider in engines];rephrased=[]
+        # On later attempts independently supported candidate gaps precede
+        # broad lenses; all use the same safe public topic and fixed budget.
+        if comparison_attempt>0 and len(focused)>3:focused=focused[3:]+focused[:3]
         plans=tavily[:1]+focused[:1]+tavily[1:2]+focused[1:2]+first[:1]+tavily[2:]+focused[2:]+first[1:]+rephrased+pages
         plans=list(dict.fromkeys(plans))
     planned_batches=min(DEEP_MAX_BATCHES,len(plans))
@@ -866,7 +877,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
         nonlocal attempted,inspected
         # First use already received, not-yet-attempted independent candidates
         # before spending more queries. Preserve candidate relevance order.
-        targets=[r for r in rows if r["brontype"]!="ervaringsbericht" and r["url"] not in attempted_urls][:min(limit,DEEP_MAX_READS-attempted)]
+        targets=[r for r in rows if r["brontype"]!="ervaringsbericht" and r["url"] not in attempted_urls and r["url"] not in known_urls][:min(limit,DEEP_MAX_READS-attempted)]
         if not targets or deadline-time.monotonic()<.5:return False
         attempted+=len(targets);attempted_urls.update(r["url"] for r in targets);out=queue.Queue();slots=threading.Semaphore(3)
         def work(r):
@@ -910,8 +921,15 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
             issues.append("zoekdienst_wachttijd")
             continue
         if page>1 and provider!="tavily" and name not in used:continue
+        if comparison:
+            if provider=="tavily" and isinstance(tavily_fingerprints,list) and page<len(tavily_fingerprints) and isinstance(tavily_fingerprints[page],str) and re.fullmatch(r"[a-f0-9]{64}",tavily_fingerprints[page]):fingerprint=tavily_fingerprints[page]
+            else:fingerprint=hashlib.sha256((provider+"\x1f"+str(page)+"\x1f"+" ".join(q.lower().split())).encode()).hexdigest()
+            if fingerprint in prior_fingerprints or fingerprint in used_fingerprints:continue
         if batches:pause(min(2,max(0,deadline-time.monotonic()-1)))
         if deadline-time.monotonic()<1:stop_reason="tijdslimiet";break
+        if comparison:
+            if attempt_hook and not attempt_hook(fingerprint):break
+            used_fingerprints.append(fingerprint)
         batches+=1
         if comparison:
             lens=lens_queries.get(q,"provider" if provider=="tavily" else "general");lens_attempts[lens]=lens_attempts.get(lens,0)+1
@@ -971,16 +989,17 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
     selected=[];wire=0
     for r in ordered:
         size=len(json.dumps(r,ensure_ascii=False).encode())
-        if len(selected)>=22 or wire+size>100_000:break
+        if len(selected)>=22 or wire+size>(65_000 if comparison else 100_000):break
         selected.append(r);wire+=size
-    return {"research_metrics":metrics,"review_comparison":comparison,"beschikbaar":True,"bron":"Scout: openbare webzoekresultaten via "+", ".join(dict.fromkeys(used)),"bron_type":"scout","opgehaald":now().isoformat(),"bronnen_gevonden":len(rows),"bronnen_gelezen":inspected,"batches":batches,"bronpogingen":list(dict.fromkeys(issues))[:8],"items":selected,"beperking":f"{inspected} van {len(rows)} unieke bronkandidaten hadden leesbare gecontroleerde openbare pagina-inhoud. Overige zijn alleen zoekfragmenten. Een bronkandidaat is geen bevestiging van een feit; noem onzekerheid, datum en bron, geen lange passages."}
+    receipts=[{k:r.get(k) for k in ("url","titel","bron","brontype","research_lens","datum","bronstatus")} for r in rows] if comparison else []
+    return {"research_metrics":metrics,"review_comparison":comparison,**({"discovery_receipts":receipts,"query_fingerprints":used_fingerprints} if comparison else {}),"beschikbaar":True,"bron":"Scout: openbare webzoekresultaten via "+", ".join(dict.fromkeys(used)),"bron_type":"scout","opgehaald":now().isoformat(),"bronnen_gevonden":len(rows),"bronnen_gelezen":inspected,"batches":batches,"bronpogingen":list(dict.fromkeys(issues))[:8],"items":selected,"beperking":f"{inspected} van {len(rows)} unieke bronkandidaten hadden leesbare gecontroleerde openbare pagina-inhoud. Overige zijn alleen zoekfragmenten. Een bronkandidaat is geen bevestiging van een feit; noem onzekerheid, datum en bron, geen lange passages."}
 
-def deep_search(query,local_review=None,desired=5,progress=lambda *_:None,budget=360,tavily_count=0,ask_tavily=None,recipe=False,comparison=False,comparison_attempt=0):
+def deep_search(query,local_review=None,desired=5,progress=lambda *_:None,budget=360,tavily_count=0,ask_tavily=None,recipe=False,comparison=False,comparison_attempt=0,known_fingerprints=None,verified_urls=None,refinements=None,tavily_fingerprints=None,attempt_hook=None):
     if not safe_query(query):return failed("Zoek alleen met korte, openbare trefwoorden zonder privégegevens.")
     query=research_query(query)
     if not query:return failed("Geen bruikbaar openbaar zoekonderwerp meegegeven.")
     deadline=time.monotonic()+max(8,min(360,int(budget)))
-    result=deep_scout_search(query,deadline-(0 if local_review else 4),local_review,desired,progress,tavily_count=tavily_count,ask_tavily=ask_tavily,recipe=recipe,comparison=comparison,comparison_attempt=comparison_attempt)
+    result=deep_scout_search(query,deadline-(0 if local_review else 4),local_review,desired,progress,tavily_count=tavily_count,ask_tavily=ask_tavily,recipe=recipe,comparison=comparison,comparison_attempt=comparison_attempt,known_fingerprints=known_fingerprints,verified_urls=verified_urls,refinements=refinements,tavily_fingerprints=tavily_fingerprints,attempt_hook=attempt_hook)
     if not result.get("beschikbaar") and not local_review and not recipe and not comparison:
         alternate=encyclopedia(query,min(time.monotonic()+4,deadline))
         if alternate:return alternate
@@ -1139,7 +1158,12 @@ def main(d):
             if len(line)>128_000:return {}
             try:return json.loads(line)
             except Exception:return {}
-        return deep_search(q,d.get("local_review"),d.get("desired",5),progress,d.get("budget_sec",360),d.get("tavily_count",0),ask_tavily,d.get("recept") is True,d.get("review_comparison") is True,d.get("comparison_attempt",0))
+        def attempt_hook(fingerprint):
+            print(json.dumps({"attempt_fingerprint":fingerprint},separators=(",",":")),flush=True)
+            line=sys.stdin.readline(1000)
+            try:return json.loads(line).get("ok") is True
+            except Exception:return False
+        return deep_search(q,d.get("local_review"),d.get("desired",5),progress,d.get("budget_sec",360),d.get("tavily_count",0),ask_tavily,d.get("recept") is True,d.get("review_comparison") is True,d.get("comparison_attempt",0),d.get("known_fingerprints"),d.get("verified_urls"),d.get("refinements"),d.get("tavily_fingerprints"),attempt_hook if d.get("durable_evidence") is True else None)
     if mode=="verkeer":return traffic(q)
     if mode in ("nieuws","web"):return search(mode,q,d.get("recept") is True,d.get("scout") is True,d.get("budget_sec",25),d.get("local_review"))
     return failed("Onbekende openbare bron.")

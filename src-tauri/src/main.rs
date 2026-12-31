@@ -19,6 +19,7 @@ mod memo_operation;
 mod memo_pdf;
 mod hvc;
 mod public_info;
+mod scout_evidence;
 mod tavily;
 mod specialist_monitor;
 mod newsy_dossier;

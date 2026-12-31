@@ -512,6 +512,8 @@ fn retry_delivery(memo:Option<bool>,complete:bool,read_aloud:bool,answer:&str)->
     (text.into(),false)
 }
 static AUTO_RESEARCH_WORKER:Mutex<Option<String>>=Mutex::new(None);
+static CONTINUATION_WAKE:tokio::sync::Notify=tokio::sync::Notify::const_new();
+pub(crate) fn wake_research_continuation(owner:&str){if notes_background_ok(owner){CONTINUATION_WAKE.notify_one();ensure_research_continuation_worker(owner);}}
 // Only an actual auto worker that lost its captured lock epoch may record
 // a still-running root here. No raw private content, no external action.
 static AUTO_RESEARCH_INTERRUPTED:Mutex<Vec<(String,String)>>=Mutex::new(Vec::new());
@@ -549,7 +551,7 @@ pub(crate) fn ensure_research_continuation_worker(owner:&str){
             }
             let Some((reference,root,product,due,redesign))=crate::assignment_register::next_auto_research(&owner)else{break};
             let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-            if due>now{tokio::time::sleep(Duration::from_secs((due-now).min(60))).await;continue}
+            if due>now{tokio::select!{_=tokio::time::sleep(Duration::from_secs((due-now).min(60)))=>{},_=CONTINUATION_WAKE.notified()=>{}}continue}
             if crate::assignment_register::expire_auto_research(&owner,&root){let (question,answer)=if redesign.is_some(){("Vormgeving bestaande memo","Na de afgesproken ontwerppogingen kon ik de vormgeving niet betrouwbaar afronden. De bestaande memo is ongewijzigd.")}else{("Onderzoeksuitkomst","Na de beschikbare zoek- en controlepogingen binnen de afgesproken onderzoekstijd kon ik geen betrouwbaar eindresultaat bevestigen.")};emit_research_with_map(&owner,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,"web",question,answer,json!([]),Value::Null,false,None,true,false,Some(&root));continue}
             if let Some(expected)=redesign{
                 // An owner-approved queued redesign is not a new request.
