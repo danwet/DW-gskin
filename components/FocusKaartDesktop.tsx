@@ -65,7 +65,8 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   // The retired native glass trial must never reactivate from saved preferences.
   useEffect(()=>{try{localStorage.removeItem('focus:native-glass-trial')}catch{}},[]);
   const zoomVoorkeur=useRef(leesKaartZoom(account));
-  useEffect(()=>{zoomVoorkeur.current=leesKaartZoom(account);const wijzig=(e:Event)=>{const d=(e as CustomEvent<KaartZoomEvent>).detail;if(d?.account===account)zoomVoorkeur.current=d.zoom;};window.addEventListener(KAART_ZOOM_EVENT,wijzig);return()=>window.removeEventListener(KAART_ZOOM_EVENT,wijzig);},[account]);
+  const zoomWacht=useRef<{veld:"rust"|"straat";versie:number}|null>(null);
+  useEffect(()=>{zoomVoorkeur.current=leesKaartZoom(account);zoomWacht.current=null;},[account]);
   const voorkeur=useRef<KaartVoorkeur>({basis:'satelliet',lagen:[]});
   const [laag,setLaag]=useState<KaartLaag>('satelliet'),[menu,setMenu]=useState(false),[label,setLabel]=useState('Wereld');
   const [laagBezig,setLaagBezig]=useState(false);
@@ -247,6 +248,22 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   });
   const locatieDoel=()=>{const p=locatie.current??laatstBekendeKaart.current;const doel=module.current?.rustDoel(p);if(!doel||!p)return doel;return {...doel,hoogte:normaleKaartHoogte(zoomVoorkeur.current,voorkeur.current.basis,false),label:webLocatieBron.current==='mac'?'Kaart':doel.label};};
   const actieveHoogte=()=>normaleKaartHoogte(zoomVoorkeur.current,voorkeur.current.basis,true);
+  // Deliberate slider motion applies once to the relevant normal view. A
+  // hidden dashboard defers until visible; unrelated render/GPS, route and
+  // news camera operations never re-apply the saved preference.
+  useEffect(()=>{
+    let frame=0;const pasToe=()=>{frame=0;const pending=zoomWacht.current;const v=viewer.current;if(!pending||!v||!rendererGereed.current||!zichtbaar.current||vergrendeld.current||webPrivacy.current||document.visibilityState!=='visible')return;
+      if(pending.versie!==flightVersie.current){zoomWacht.current=null;return;}
+      if(pending.veld==='rust'&&actiefRef.current||pending.veld==='straat'&&(!actiefRef.current||voorkeur.current.basis!=='kaart')){zoomWacht.current=null;return;}
+      const p=locatie.current??laatstBekendeKaart.current;if(!p)return;
+      if(pending.veld==='straat'&&(werkrouteInBeeld.current||!(label==='Mijn omgeving'||label==='Kaart'))){zoomWacht.current=null;return;}
+      zoomWacht.current=null;cancelFlight();const hoogte=normaleKaartHoogte(zoomVoorkeur.current,voorkeur.current.basis,pending.veld==='straat');
+      const doel=pending.veld==='straat'?{...v.cameraStand(),hoogte,label}:{...p,hoogte,label:webLocatieBron.current==='mac'?'Kaart':'Mijn omgeving'};
+      setLabel(doel.label);v.vlieg(doel,0,()=>geefRustVrij());
+    };const schedule=()=>{if(!frame)frame=requestAnimationFrame(pasToe);};
+    const wijzig=(e:Event)=>{const d=(e as CustomEvent<KaartZoomEvent>).detail;if(d?.account?.trim().toLowerCase()!==account.trim().toLowerCase())return;const oud=zoomVoorkeur.current;zoomVoorkeur.current=d.zoom;const veld=actiefRef.current&&voorkeur.current.basis==='kaart'?'straat':!actiefRef.current?'rust':null;if(veld&&oud[veld]!==d.zoom[veld]){zoomWacht.current={veld,versie:flightVersie.current};schedule();}};
+    window.addEventListener(KAART_ZOOM_EVENT,wijzig);document.addEventListener('visibilitychange',schedule);schedule();return()=>{window.removeEventListener(KAART_ZOOM_EVENT,wijzig);document.removeEventListener('visibilitychange',schedule);if(frame)cancelAnimationFrame(frame);};
+  },[account,klaar,beschikbaar,verborgen,privacyOccluded,actief,label,gps,kaartLocatieVerouderd]);
   const terug=()=>{const doel=locatieDoel();if(doel)vlieg(doel);else geefRustVrij();};
   // The initial OS fix may arrive through the unlock/visibility callback
   // before the vector style has loaded. Keep that idle camera intent rather

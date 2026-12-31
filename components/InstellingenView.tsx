@@ -2,7 +2,7 @@
 
 import { isGskin2, skins } from "@/lib/settings";
 import KaartPaletPicker from "./KaartPaletPicker";
-import {KAART_ZOOM_GRENZEN,KAART_ZOOM_EVENT,leesKaartZoom,bewaarKaartZoom,type KaartZoom,type KaartZoomEvent} from "@/lib/gev/kaart-zoom";
+import {KAART_ZOOM_SLIDER_MAX,positieVoorKaartZoom,kaartZoomVoorPositie,KAART_ZOOM_EVENT,leesKaartZoom,bewaarKaartZoom,type KaartZoom,type KaartZoomEvent} from "@/lib/gev/kaart-zoom";
 import { hueLampen, type HueLamp } from "@/lib/hue";
 import { HueCustomLights } from "./HueCustomLights";
 import { HUIS_NAMEN } from "@/lib/hue/street";
@@ -1427,7 +1427,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
 function KaartZoomInstellingen({account}:{account:string}){
  const [zoom,zetZoom]=useState<KaartZoom>(()=>leesKaartZoom(account));
  useEffect(()=>{zetZoom(leesKaartZoom(account));const wijzig=(e:Event)=>{const v=(e as CustomEvent<KaartZoomEvent>).detail;if(v?.account?.trim().toLowerCase()===account.trim().toLowerCase())zetZoom(v.zoom);};window.addEventListener(KAART_ZOOM_EVENT,wijzig);return()=>window.removeEventListener(KAART_ZOOM_EVENT,wijzig);},[account]);
- return <DesktopGroep titel="Zoomniveau"><div className="space-y-5 px-4 py-4">{([['rust','Rustweergave'],['straat','Stratenweergave']] as const).map(([veld,label])=>{const grens=KAART_ZOOM_GRENZEN[veld];return <div key={veld}><label htmlFor={`kaart-zoom-${veld}`} className="block text-[14px] font-medium text-[var(--ink)]">{label}</label><input id={`kaart-zoom-${veld}`} type="range" min={grens.min} max={grens.max} step={grens.step} value={grens.min+grens.max-zoom[veld]} aria-valuetext={`${zoom[veld].toLocaleString('nl-NL')} kilometer hoogte`} disabled={!account} onChange={event=>{const volgende={...zoom,[veld]:grens.min+grens.max-Number(event.target.value)};zetZoom(volgende);bewaarKaartZoom(account,volgende);}} className="mt-3 w-full accent-[var(--atelier-accent,var(--blue))]"/><div className="mt-1 flex justify-between text-[11px] text-[var(--muted)]"><span>Uitgezoomd</span><span>Ingezoomd</span></div></div>})}</div></DesktopGroep>;
+ return <DesktopGroep titel="Zoomniveau"><div className="space-y-5 px-4 py-4">{([['rust','Rustweergave'],['straat','Stratenweergave']] as const).map(([veld,label])=>{return <div key={veld}><label htmlFor={`kaart-zoom-${veld}`} className="block text-[14px] font-medium text-[var(--ink)]">{label}</label><input id={`kaart-zoom-${veld}`} type="range" min={0} max={KAART_ZOOM_SLIDER_MAX} step={1} value={positieVoorKaartZoom(veld,zoom[veld])} aria-valuetext={`${zoom[veld].toLocaleString('nl-NL')} kilometer hoogte`} disabled={!account} onChange={event=>{const volgende={...zoom,[veld]:kaartZoomVoorPositie(veld,Number(event.target.value))};zetZoom(volgende);bewaarKaartZoom(account,volgende);}} className="mt-3 w-full accent-[var(--atelier-accent,var(--blue))]"/><div className="mt-1 flex justify-between text-[11px] text-[var(--muted)]"><span>Uitgezoomd</span><span>Ingezoomd</span></div></div>})}</div></DesktopGroep>;
 }
 
 function DesktopGroep({titel,children}:{titel:string;children:React.ReactNode}){

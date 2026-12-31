@@ -49,7 +49,7 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
   viewer.scene.globe.enableLighting=false;
   viewer.scene.globe.baseColor=C.Color.fromCssColorString('#345060');
   viewer.scene.backgroundColor=C.Color.fromCssColorString('#151c26');
-  viewer.scene.screenSpaceCameraController.minimumZoomDistance=3500;
+  viewer.scene.screenSpaceCameraController.minimumZoomDistance=1500;
   viewer.scene.screenSpaceCameraController.maximumZoomDistance=23000000;
   // Manual wheel/trackpad zoom only; Cesium keeps its existing gesture,
   // modifier, inertia, bounds and flight handling.
@@ -187,7 +187,7 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
   const vlieg=(doel:KaartDoel,duration=2.1,bevestig?:(ok:boolean)=>void)=>{
     if(stuk||!geldigPunt(doel)||!Number.isFinite(doel.hoogte)){bevestig?.(false);return;}
     wheelFrames.reset();viewer.camera.cancelFlight();
-    const c=viewer.camera,positie=c.positionCartographic,hoogte=Math.max(3500,Math.min(23000000,doel.hoogte));
+    const c=viewer.camera,positie=c.positionCartographic,hoogte=Math.max(1500,Math.min(23000000,doel.hoogte));
     // Keeping one projection over a local zoom lets the raster detail rise
     // naturally instead of briefly falling back to coarse tiles on take-off.
     const lokaleZoom=duration>0&&lokaleStraatzoom({actief:kaartActief,straat:basisKeuze==='kaart',hoogte:positie.height,pitch:c.pitch,lat:C.Math.toDegrees(positie.latitude),lon:C.Math.toDegrees(positie.longitude)},{...doel,hoogte});
@@ -493,9 +493,9 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
   const annuleerVlucht=()=>{if(!stuk)viewer.camera.cancelFlight();};
   const webcamViewport=()=>{if(stuk)return null;const r=viewer.camera.computeViewRectangle(viewer.scene.globe.ellipsoid);if(!r)return null;const northLat=C.Math.toDegrees(r.north),eastLon=C.Math.toDegrees(r.east),southLat=C.Math.toDegrees(r.south),westLon=C.Math.toDegrees(r.west);const lat=northLat-southLat,lon=eastLon-westLon;if(lat<=0||lon<=0)return null;return {northLat,eastLon,southLat,westLon,zoom:Math.min(18,Math.floor(Math.min(Math.log2(360/lat),Math.log2(720/lon))))};};
   const volgWebcamViewport=(ontvang:()=>void)=>stuk?()=>{}:viewer.camera.moveEnd.addEventListener(ontvang);
-  const zoom=(richting:'in'|'uit')=>{if(stuk)return;annuleerVlucht();const h=viewer.camera.positionCartographic.height;if(richting==='in')viewer.camera.zoomIn(Math.max(0,Math.min(h*.42,h-3500)));else viewer.camera.zoomOut(Math.max(0,Math.min(h*.72,23000000-h)));viewer.scene.requestRender();};
+  const zoom=(richting:'in'|'uit')=>{if(stuk)return;annuleerVlucht();const h=viewer.camera.positionCartographic.height;if(richting==='in')viewer.camera.zoomIn(Math.max(0,Math.min(h*.42,h-(1500))));else viewer.camera.zoomOut(Math.max(0,Math.min(h*.72,23000000-h)));viewer.scene.requestRender();};
   const cameraStand=():KaartCameraStand=>{const c=viewer.camera,p=c.positionCartographic;return {lat:C.Math.toDegrees(p.latitude),lon:C.Math.toDegrees(p.longitude),hoogte:p.height,richting:C.Math.toDegrees(c.heading),helling:90+C.Math.toDegrees(c.pitch)};};
-  const stelCamera=(stand:KaartCameraStand)=>{if(!geldigPunt(stand)||!Number.isFinite(stand.hoogte)||stuk)return;annuleerVlucht();viewer.camera.setView({destination:C.Cartesian3.fromDegrees(stand.lon,stand.lat,Math.max(3500,Math.min(75000000,stand.hoogte))),orientation:{heading:C.Math.toRadians(stand.richting??0),pitch:C.Math.toRadians(Math.max(-90,Math.min(-30,(stand.helling??0)-90))),roll:0}});straatProjectie();viewer.scene.requestRender();};
+  const stelCamera=(stand:KaartCameraStand)=>{if(!geldigPunt(stand)||!Number.isFinite(stand.hoogte)||stuk)return;annuleerVlucht();viewer.camera.setView({destination:C.Cartesian3.fromDegrees(stand.lon,stand.lat,Math.max(1500,Math.min(75000000,stand.hoogte))),orientation:{heading:C.Math.toRadians(stand.richting??0),pitch:C.Math.toRadians(Math.max(-90,Math.min(-30,(stand.helling??0)-90))),roll:0}});straatProjectie();viewer.scene.requestRender();};
   const renderFout=(ontvang:(err:unknown)=>void)=>viewer.scene.renderError.addEventListener((_scene,err)=>ontvang(err));
   vlieg(STARTWERELD,0);
   return {laag,vlieg,annuleerVlucht,zoom,cameraStand,webcamViewport,volgWebcamViewport,stelCamera,renderFout,verzachtStraatOpenen,interactie,zicht,resize,kader,destroy,viewer,palet,toonLaag,verwijderLaag,kiesPunt,ankerPunt,toonWerkroute,verwijderWerkroute,toonWerkrouteFiles,wisWerkrouteFiles};
