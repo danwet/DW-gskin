@@ -118,7 +118,11 @@ def recipe_parts(raw):
     return ingredients,steps,quality
 # Keep the requested dish separate from conversational and save-to-Docs
 # instructions; only public recipe keywords go to either external provider.
-RECIPE_CHAT_FILLERS=SEARCH_FILLERS|{"he","hey","hoi","hallo","sam","zou","jij","u","even","internet","online","willen","wil","wilt","kun","kunt","kan","kunnen","opzoeken","zoeken","uitzoeken","vind","vinden","mij","alsjeblieft","alstublieft","daar","daarvan","hier","hiervan","dan","en","receptuur","bereiden","bereiding","memo","memos","notitie","notities","document","docs","briefje","briefjes","post","it","ophangen","hangen","opslaan","bewaren","schrijf","schrijven"}
+# Relative preparation timing belongs to the task, not the name of a
+# stable recipe. Restrict this normalization to recipe search and keep
+# ingredient/variant terms and all generic live-search timing untouched.
+RECIPE_PREP_TIMING={"vandaag","vanavond","vanmiddag","vanochtend","vannacht","morgen","overmorgen","straks","tonight","today","tomorrow"}
+RECIPE_CHAT_FILLERS=SEARCH_FILLERS|RECIPE_PREP_TIMING|{"he","hey","hoi","hallo","sam","zou","jij","u","even","internet","online","willen","wil","wilt","kun","kunt","kan","kunnen","opzoeken","zoeken","uitzoeken","vind","vinden","mij","alsjeblieft","alstublieft","daar","daarvan","hier","hiervan","dan","en","receptuur","bereiden","bereiding","memo","memos","notitie","notities","document","docs","briefje","briefjes","post","it","ophangen","hangen","opslaan","bewaren","schrijf","schrijven"}
 def recipe_subject(query):
     tokens=words(query)
     # This is task metadata, not part of the dish. Do not copy it to a

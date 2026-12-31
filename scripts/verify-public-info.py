@@ -17,6 +17,23 @@ class PublicSources(unittest.TestCase):
         self.assertEqual(m.research_query("nieuw rapport De Memo 2027"),"nieuw rapport De Memo 2027")
         self.assertEqual(m.recipe_subject(m.research_query(full.replace("notitie","memo"))),"lasagne")
         self.assertEqual(m.recipe_subject("recept lasagne met spinazie en zalm"),"lasagne met spinazie zalm")
+    def test_recipe_preparation_time_is_not_dish_identity(self):
+        for phrase in ("recept oliebollen voor vanavond","zoek vandaag een recept voor oliebollen","recept oliebollen voor morgen","recipe oliebollen tonight"):
+            subject=m.recipe_subject(m.research_query(phrase))
+            self.assertEqual(subject,"oliebollen")
+            self.assertTrue(m.relevant("Kookboek/Oliebollen",subject))
+        self.assertEqual(m.recipe_subject("recept vegetarische lasagne met spinazie voor morgen"),"vegetarische lasagne met spinazie")
+        self.assertEqual(m.recipe_variant(m.recipe_subject("recept vegetarische lasagne voor morgen")),"vegetarisch")
+        self.assertEqual(m.recipe_subject("recept lasagne met gehakt voor vanavond"),"lasagne met gehakt")
+        self.assertEqual(m.research_query("treinen naar Utrecht vanavond"),"treinen naar Utrecht vanavond")
+        # The actual search entry must hit the direct complete-recipe source
+        # before any generic engine/cooldown path.
+        from unittest.mock import patch
+        fixture={"beschikbaar":True,"bron_type":"recept","items":[{"titel":"Fictief gerecht","ingrediënten":["test"],"bereiding":["test stap"]}]}
+        with patch.object(m,"recipe_source",return_value=fixture) as direct, patch.object(m,"bounded_ddgs_search",side_effect=AssertionError("generic engine must not run")):
+            self.assertIs(m.search("web","recept oliebollen voor vanavond",True),fixture)
+            self.assertEqual(direct.call_args.args[0],"oliebollen")
+
     def test_scout_relevant_dedup_and_safe_urls(self):
         rows=[{"title":"James Webb infrared astronomy", "href":"https://science.nasa.gov/webb/", "body":"Space telescope observes infrared light"},{"title":"James Webb infrared astronomy", "href":"https://www.nasa.gov/webb/", "body":"NASA telescope measures light"},{"title":"James Webb infrared astronomy", "href":"https://mirror.example.com/webb/", "body":"Space telescope observes infrared light"},{"title":"Infrared science with James Webb", "href":"https://www.esa.int/Science_Exploration/Webb", "body":"European instrument research and observations"},{"title":"James Webb infrared astronomy", "href":"https://127.0.0.1/webb/", "body":"Private"},{"title":"James Webb infrared astronomy", "href":"https://example.com/webb/?token=secret", "body":"Token"},{"title":"James Webb telescope experiences", "href":"https://www.reddit.com/r/space/comments/abc/", "body":"Anecdote"}]
         got=m.scout_candidates(rows,"James Webb infrared astronomy",f.check_url);self.assertEqual(len(got),2);self.assertEqual(got[0]["brontype"],"primaire_bron");self.assertTrue(all(x["bronstatus"]=="zoekfragment" for x in got));self.assertFalse(any("reddit" in x["url"] for x in got));self.assertTrue(any(x["brontype"]=="ervaringsbericht" for x in m.scout_candidates(rows,"James Webb ervaringen",f.check_url)))

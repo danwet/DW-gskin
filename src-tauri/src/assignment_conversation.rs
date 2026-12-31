@@ -25,6 +25,14 @@ impl Intent{
 #[derive(Clone,Debug)]pub(crate) struct Prompt{pub refs:Vec<String>,pub action:Action,pub turn:u64,pub at:Instant,pub heard:bool,pub decision:Option<String>,pub target_choice:bool}
 #[derive(Clone,Debug)]pub(crate) struct Applied{pub refs:Vec<String>,pub action:Action,pub decision:Option<String>,pub confirmation:bool}
 #[derive(Clone,Debug)]pub(crate) enum Resolution{Apply(Applied),Ask(Prompt),Wait,Declined,Blocked(&'static str)}
+// A positive research continuation is grounded in the actual owner turn,
+// never in a provider hint. Negative/action-ambiguous turns are not accepted.
+pub(crate) fn explicit_continue_research(turn:&str)->bool{
+ let lower=turn.to_lowercase();let words=lower.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).collect::<Vec<_>>();let has=|ws:&[&str]|words.iter().any(|w|ws.contains(w));
+ if has(&["niet","geen","stop","afsluiten","annuleer","waarom","wanneer","hoe","of"]){return false}
+ let request=has(&["ga","gaan","gaat","blijf","blijft","blijven","doorzoek","zoek","zoekt","zoeken","probeer","probeert","proberen","hervat","vervolg","zet","pak","doorgaan","doorgaat","doorzoeken","uitzoeken","uitzoek","los"]);
+ request&&(has(&["door","verder","opnieuw","doorgaan","doorgaat","doorzoeken","hervat","vervolg","zelfstandig","autonoom","totdat","uitzoeken","uitzoek"])||has(&["blijf","blijft","blijven"])&&has(&["proberen","zoeken"]))
+}
 // A playback/session interruption is not an instruction to cancel an
 // assignment. Even a provider misunderstanding cannot close the task.
 pub(crate) fn generic_playback_stop(turn:&str,spoken_refs:&[String])->bool{
@@ -70,7 +78,7 @@ impl Conversation{
   // A local semantic interpretation may refer to a real presented root, but
   // cannot invent a root or a reference not spoken, presented, or offered.
   let mut refs=if !intent.refs.is_empty()&&intent.refs.iter().all(|r|spoken_refs.contains(r)){intent.refs.clone()}else if !spoken_refs.is_empty(){spoken_refs.to_vec()}else{vec![]};
-  let context_refs=if let Some(p)=pending.as_ref().filter(|p|p.refs.len()==1){p.refs.clone()}else if action.product()&&offered.len()==1{vec![offered[0].0.clone()]}else{presented.clone()};
+  let context_refs=if let Some(p)=pending.as_ref().filter(|p|p.refs.len()==1&&p.heard){p.refs.clone()}else if action.product()&&offered.len()==1{vec![offered[0].0.clone()]}else if action==Action::Retry&&explicit_continue_research(turn)&&presented.is_empty(){let waiting=candidates.iter().filter(|c|c.waiting&&c.native).map(|c|c.reference.clone()).collect::<Vec<_>>();if waiting.len()==1{waiting}else{vec![]}}else{presented.clone()};
   if refs.is_empty()&&action!=Action::Unclear{
    let explicit_context:Vec<String>=intent.refs.iter().filter(|r|context_refs.contains(r)).cloned().collect();
    if explicit_context.len()==1&&intent.refs.len()==1{refs=explicit_context}else if context_refs.len()==1{refs=context_refs.clone()}else if action==Action::Close&&intent.refs.len()==2&&intent.refs.iter().all(|r|context_refs.contains(r)){refs=intent.refs.clone()}
@@ -140,6 +148,13 @@ pub(crate) async fn revision_plan(turn:&str,prior_query:&str,prior_question:&str
 #[cfg(test)]mod tests{
  use super::*;
  fn c(n:&str)->Candidate{Candidate{reference:format!("2026-000{n}"),short:n.into(),root:n.into(),waiting:true,cancellable:true,native:true,prepared:true,revisable:false}}
+ #[test]fn continuation_natural_grounded_same_root_no_second_affirmation(){
+  let candidates=[c("9"),c("4")];let id="2026-0009".to_string();let mut s=Conversation::default();s.presented(vec![id.clone()],1);
+  for (i,t) in ["Ga gewoon door totdat je een goed resultaat hebt","Ik wil dat je blijft proberen","Ik wil dat je doorgaat totdat je iets hebt","Zoek zelfstandig verder"].iter().enumerate(){assert!(explicit_continue_research(t),"{t}");let intent=Intent::clear(Action::Retry,vec![],t);assert!(matches!(s.resolve((i+2) as u64,t,&intent,&[],&candidates,&[],Action::Retry,&[id.clone()],false),Resolution::Apply(ref a) if a.refs==vec![id.clone()]&&!a.confirmation));s.presented(vec![id.clone()],(i+2) as u64);}
+  for t in ["Stop met zoeken","Ga niet verder","Waarom blijf je zoeken?","Wil je verder zoeken of afsluiten?"]{assert!(!explicit_continue_research(t),"{t}");}
+  let mut fresh=Conversation::default();let t="Blijf proberen";let intent=Intent::clear(Action::Retry,vec![],t);assert!(matches!(fresh.resolve(1,t,&intent,&[],&candidates[..1],&[],Action::Retry,&[id.clone()],false),Resolution::Apply(ref a) if a.refs==vec![id.clone()]));
+  assert!(!matches!(Conversation::default().resolve(1,t,&intent,&[],&candidates,&[],Action::Retry,&[id],false),Resolution::Apply(_)));
+ }
  #[test]fn conversation_product_and_one_confirmation(){
   let candidates=[c("1"),c("4")];let id="2026-0001".to_string();let mut s=Conversation::default();s.presented(vec![id.clone()],1);
   let unknown=Intent::unclear();let ask=s.resolve(2,"onduidelijke woorden",&unknown,&[],&candidates,&[],Action::Memo,&[id.clone()],false);assert!(matches!(ask,Resolution::Ask(_)));

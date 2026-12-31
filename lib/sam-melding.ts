@@ -15,10 +15,11 @@ import {haalKaartlaag} from "./gev/focus-layer-data";
 import {geldigeFileKaartId,fileBronPlaatsen,geldigeNieuwsKaartKop} from "./specialist-monitor";
 import {zetPhonicDagAccount,phonicDagStil,phonicDagPauze,abonneerPhonicDag,leesPhonicDag,verversPhonicDag} from "./phonic-dagstatus";
 import {showSamHerinneringNotification} from "./desktop-notify";
+import {wachtendSpraaksignaal} from "./speaker-aandacht";
 
 type Onderzoeksresultaat={id:string;assignmentId?:string;assignmentProductChoice?:string;tekst:string;bron?:string;kaart_id?:string;kaart_plaatsen?:string[];kaart_nieuws_kop?:string;maxLeeftijdMs?:number;verlopenTekst?:string;voorbereid?:(signal:AbortSignal)=>Promise<void|string>;na?:(signal:AbortSignal)=>Promise<void>};
 const onderzoekIds=new Set<string>();
-type Melding = {owedId?:string;onderzoek?:Onderzoeksresultaat;account:string; moment:number; mailIds?:string[]; context:SamContext; verplicht?: {regels:SamHerinnering[]; refresh?:()=>SamHerinnering[]; geldig:()=>boolean; afgerond:(geslaagd:boolean,onderbroken?:boolean)=>void}};
+type Melding = {busyRetry?:boolean;owedId?:string;onderzoek?:Onderzoeksresultaat;account:string; moment:number; mailIds?:string[]; context:SamContext; verplicht?: {regels:SamHerinnering[]; refresh?:()=>SamHerinnering[]; geldig:()=>boolean; afgerond:(geslaagd:boolean,onderbroken?:boolean)=>void}};
 const wachtrij: Melding[] = [];
 const bewaard:Melding[]=[];
 // Keep explicit research owed until successful playback. Only confirmed
@@ -294,7 +295,7 @@ function verversMuteAandacht(){
     const nu=Date.now(),taken=[...wachtrij,...bewaard,...failedResearch];
     if(onderbroken&&!geldigOnderbroken(onderbroken))bewaarOnderbroken(null);
     try{
-      const onderbrokenWacht=leesOnderbrokenGesprek(),ochtend=ochtendActueel();
+      const onderbrokenWacht=leesOnderbrokenGesprek()&&onderbroken?.offered!==true,ochtend=ochtendActueel();
       volgende=onderbrokenWacht||ochtend;
       sleutels=[...(onderbrokenWacht&&onderbroken?["onderbroken:"+onderbroken.moment]:[]),...(ochtend?["ochtend:"+lokaalDag(nu)]:[])];
       const gemist=samGemisteFeiten(taken,mailActueel,owner,nu);
@@ -306,7 +307,7 @@ function verversMuteAandacht(){
     if(volgende&&typeof window!=="undefined")muteAandachtTimer=window.setTimeout(verversMuteAandacht,15000);
   }
   publiceerWebPending(owner,volgende);
-  const nativeAandacht=volgende&&(muted||phonicDagPauze(owner)||failedResearch.length>0||leesOnderbrokenGesprek())&&schermKnown&&!schermLocked;
+  const nativeAandacht=wachtendSpraaksignaal(volgende,{muted,lockKnown:schermKnown,locked:schermLocked,budgetPaused:phonicDagPauze(owner)});
   const uniek=[...new Set(sleutels)].sort(),gewijzigd=uniek.length!==muteAandachtSleutels.length||uniek.some((v,i)=>v!==muteAandachtSleutels[i]);
   if(gewijzigd)muteAandachtSleutels=uniek;
   if(nativeAandacht!==muteAandacht||gewijzigd){muteAandacht=nativeAandacht;meldMute();}
@@ -334,7 +335,7 @@ function vraagBewaardeMeldingen(){
 }
 export function leesBewaardeMeldingen(account:string){
   if(account!==owner||locked||!lockKnown)return;
-  goedkeuring=true;aanbodGedaan=true;verwerk();
+  retryResearch();goedkeuring=true;aanbodGedaan=true;verwerk();
 }
 if(typeof window!=="undefined")window.addEventListener("gskin:phonic",e=>{
   const v=(e as CustomEvent).detail;
@@ -452,13 +453,19 @@ function verwerk() {
         taak.stopFile=undefined;
         if(status==="klaar"){afgemaakt=true;forgetOwed(taak);logUitspraak(taak,"delivered");if(!verlopen&&resultaat.assignmentId)void fetch("/native/phonic/assignment-feedback",{method:"POST",cache:"no-store",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({account:taak.account,id:resultaat.assignmentId,delivered:true,productOffer:resultaat.assignmentProductChoice}),signal:AbortSignal.timeout(5000)}).catch(()=>{});void Promise.resolve().then(()=>!verlopen?resultaat.na?.(taak.controller.signal):undefined).catch(()=>{}).then(klaar);return;}
         if(!hoorbaar&&!goedkeuring&&(phonicDagPauze(owner)||uitleg==="Meldingen blijven bewaard; dagrichtwaarde bereikt.")){wachtrij.unshift(taak);actief=null;verversMuteAandacht();verversPhonicDag();return;}
+        // The native endpoint reports this exact busy condition before opening
+        // a paid synthesis call. Retry an unheard result once, once the active
+        // conversation has ended; never replay partial audible output.
+        if(status==="fout"&&!hoorbaar&&!taak.busyRetry&&uitleg==="Sam is nog bezig."){
+          taak.busyRetry=true;wachtrij.unshift(taak);actief=null;later();return;
+        }
         // A lock race may cancel audio while it is being prepared. Keep an
         // unheard result until unlock; never replay something already spoken.
         void fetch("/native/screen-lock",{cache:"no-store",signal:AbortSignal.timeout(2000)}).then(r=>r.ok?r.json():null).then(v=>{
           if(actief!==taak)return;
           if(v?.locked===true){zetLock(true);return;}
-          if(!taak.owedId&&!hoorbaar&&isSamSpraakBezig()){wachtrij.unshift(taak);klaar();return;}
-          if(taak.owedId){failedResearch.push(taak);showSamHerinneringNotification("Sam heeft het onderzoek afgerond. De terugkoppeling wacht nog; zet geluid opnieuw aan om te luisteren.");logUitspraak(taak,"not_delivered");}else if(!hoorbaar){showSamHerinneringNotification("Sam heeft het onderzoek afgerond, maar kon het resultaat niet uitspreken.");logUitspraak(taak,"not_delivered");}
+
+          if(taak.owedId){failedResearch.push(taak);showSamHerinneringNotification("De terugkoppeling van Sam staat nog klaar. Je kunt later opnieuw vragen om die uit te spreken.");logUitspraak(taak,"not_delivered");}else if(!hoorbaar){showSamHerinneringNotification("Sam heeft het onderzoek afgerond, maar kon het resultaat niet uitspreken.");logUitspraak(taak,"not_delivered");}
           klaar();
         }).catch(()=>{if(actief!==taak)return;if(taak.owedId){failedResearch.push(taak);logUitspraak(taak,"not_delivered");}klaar();});
       },{exact:true,automatisch:true,budgetExpliciet:goedkeuring,onderzoek:true,voorAfspelen:!verlopen&&kaartMelding(taak)?async signal=>{if(locked||actief!==taak)return;await toonKaartVoorMelding(taak,AbortSignal.any([signal,taak.controller.signal]));}:undefined});
