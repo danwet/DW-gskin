@@ -112,6 +112,17 @@ class PublicSources(unittest.TestCase):
             reads.append(url);word=url.split("//",1)[1].split("-",1)[0];return None if word in words[:6] else {"bronstatus":"gelezen","broninhoud":"Fictieve bevestigde Atlas-bron met voldoende onafhankelijke openbare tekst."*4}
         result=m.deep_scout_search("Atlas",time.monotonic()+15,desired=5,client_class=object,registry={},checker=f.check_url,cooldown=lambda *_:False,read_page=read,pause=lambda *_:None,tavily_count=1,ask_tavily=tavily)
         self.assertEqual(calls,[0]);self.assertEqual(len(set(reads)),10);self.assertEqual(result["research_metrics"]["read_attempts"],10);self.assertEqual(result["research_metrics"]["read_pages"],4);self.assertEqual(result["items"][0]["bronstatus"],"gelezen")
+    def test_generic_review_comparison_never_stops_on_page_count(self):
+        calls=[];reads=[]
+        names=["amber","blue","cerulean","denim","emerald","forest"]
+        # Registrable domains differ, rather than disguised subdomains.
+        def tavily(index):
+            calls.append(index);return {"ok":True,"results":[{"title":f"Atlas verblijf {word} review {index}","url":f"https://{word}-{index}-fixture.com/article", "content":f"Atlas verblijf {word} bron {index} {word*4}"} for word in names]}
+        def read(url,deadline,local_review=None):
+            reads.append(url);return {"bronstatus":"gelezen","broninhoud":"Fictieve openbare bron met meerdere onafhankelijke ervaringen; niet automatisch een vergelijking."*3}
+        result=m.deep_scout_search("Atlas verblijf reviews",time.monotonic()+15,desired=5,client_class=object,registry={},checker=f.check_url,cooldown=lambda *_:False,read_page=read,pause=lambda *_:None,tavily_count=3,ask_tavily=tavily,comparison=True)
+        self.assertEqual(calls,[0,1,2]);self.assertEqual(len(set(reads)),len(reads));self.assertTrue(result["review_comparison"]);self.assertNotEqual(result["research_metrics"]["stop_reason"],"bevestigde_selectie");self.assertGreaterEqual(result["research_metrics"]["read_pages"],12)
+        self.assertFalse(m.deep_sufficient(result["items"],None,5,True));self.assertTrue(m.deep_sufficient(result["items"],None,5,False))
     def test_scout_prefers_actual_main_text_and_robots_redirect_check(self):
         calls=[];article="De fictieve Atlas-documentatie bevat werkelijk openbare productinformatie en gecontroleerde relevante tekst. "*8
         def fetch(url,origin,**kw):

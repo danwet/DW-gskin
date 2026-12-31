@@ -8,7 +8,7 @@ import type {FocusActie} from "./GskinFocusdashboard";
 import {useGskinDocumentvel} from "./GskinDocumentvel";
 import {abonneerSchermLock} from "@/lib/achtergrond-poll";
 import {bevestigdeNotitieMedia,geldigeNotitieMedia,type NotitieMedia} from "@/lib/focus-notitie-media";
-import {memoPapierOpmaak,memoBlokOpmaak} from "@/lib/focus-notitie-opmaak";
+import {memoPapierOpmaak,memoBlokOpmaak,leesRecipeColumns,recipeColumnsOpmaak,type RecipeColumns} from "@/lib/focus-notitie-opmaak";
 import {compacteMemoLabel,onderzoekMemoLabel,herstelHerinneringTitels,herstelOnderzoekHerinneringen,leesHerinneringStaat,ontvangHerinnering,verwijderHerinnering,hangHerinnering,geldigReceipt,verwijderBevestigdPrullenbak,type HerinneringStaat} from "@/lib/focus-notitie-herinneringen";
 
 export type FocusNotitie={id:string;title:string;url:string;reminderLabel?:string};
@@ -16,7 +16,7 @@ export type ArchiefNotitie=FocusNotitie&{createdAt:string;modifiedAt:string};
 type ArchiefPagina={notes:ArchiefNotitie[];nextPageToken:string|null;pendingReminders?:unknown;verifiedResearchReminderIds?:unknown;folderId?:unknown;complete?:unknown;verifiedTrashedIds?:unknown};
 type BlokSoort="title"|"subtitle"|"date"|"heading"|"subheading"|"paragraph"|"divider"|"source"|"image";
 export type NotitieBlok={kind:BlokSoort;text:string;url?:string;media?:NotitieMedia};
-type Document=FocusNotitie&{body:string;revisionId:string;blocks:NotitieBlok[];designApplied?:unknown;designSpecApplied?:unknown};
+type Document=FocusNotitie&{body:string;revisionId:string;blocks:NotitieBlok[];designApplied?:unknown;designSpecApplied?:unknown;recipeColumns?:RecipeColumns};
 const OntwerpSchema=z.enum(["compact","onderzoek","recept","weer"]);
 function bevestigdOntwerp(v:unknown){const result=OntwerpSchema.safeParse(v);return result.success?result.data:undefined;}
 const LEGE_NOTITIES:FocusNotitie[]=[];
@@ -179,7 +179,7 @@ export function useFocusNotitieArchief(account:string|undefined,zichtbaar:boolea
 }
 const mediaSchema=z.object({fileUrl:z.string(),sourcePage:z.string(),creator:z.string(),license:z.string(),licenseUrl:z.string(),width:z.number(),height:z.number(),alt:z.string()});
 const blokSchema=z.object({kind:z.enum(["title","subtitle","date","heading","subheading","paragraph","divider","source","image"]),text:z.string(),url:z.string().optional(),media:mediaSchema.optional()});
-function geldigDocument(d:unknown):d is Document{return geldig(d)&&typeof (d as Document).body==="string"&&typeof (d as Document).revisionId==="string"&&!!(d as Document).revisionId&&Array.isArray((d as Document).blocks)&&(d as Document).blocks.length<=1000&&(d as Document).blocks.every(b=>blokSchema.safeParse(b).success)&&bevestigdeNotitieMedia((d as Document).blocks);}
+function geldigDocument(d:unknown):d is Document{return geldig(d)&&typeof (d as Document).body==="string"&&typeof (d as Document).revisionId==="string"&&!!(d as Document).revisionId&&Array.isArray((d as Document).blocks)&&(d as Document).blocks.length<=1000&&(d as Document).blocks.every(b=>blokSchema.safeParse(b).success)&&bevestigdeNotitieMedia((d as Document).blocks)&&(!Object.hasOwn(d as object,"recipeColumns")||!!leesRecipeColumns((d as Document).recipeColumns,(d as Document).blocks));}
 const zelfdeBlokken=(a:NotitieBlok[],b:NotitieBlok[])=>JSON.stringify(a)===JSON.stringify(b);
 const PDF_MAX=10*1024*1024;
 function veiligePdfNaam(title:string){
@@ -208,13 +208,13 @@ async function downloadMemoPdf(account:string,note:FocusNotitie,native:boolean,s
 
 // Existing OpenUI paper frame, not a bespoke modal. The document source is
 // structured data; text enters the rendering system as decoded strings only.
-const EditorContext=createContext<{blokken:NotitieBlok[];editing:boolean;disabled:boolean;wijzig:(index:number,text:string)=>void;status:ReactNode;ontwerp:ReturnType<typeof memoPapierOpmaak>}|null>(null);
+const EditorContext=createContext<{blokken:NotitieBlok[];editing:boolean;disabled:boolean;wijzig:(index:number,text:string)=>void;status:ReactNode;ontwerp:ReturnType<typeof memoPapierOpmaak>;kolommen:RecipeColumns|null}|null>(null);
 const NotitiePapier=defineComponent({name:"NotitiePapier",description:"Op een bestaand wit Focus-documentvel afgedrukte Google-notitie",props:z.object({titel:z.string(),blokken:z.array(blokSchema),ontwerp:z.enum(["none","compact","onderzoek","recept","weer"])}),component:({props})=>{
  const editor=useContext(EditorContext);
  const blokken=editor?.blokken??props.blokken;
- const teken=(b:NotitieBlok,index:number)=>{
+ const teken=(b:NotitieBlok,index:number,tableFontPt?:number)=>{
   const blokOpmaak=memoBlokOpmaak(editor?.ontwerp?.spec,props.blokken,index);
-  const attr=blokOpmaak?{"data-memo-blokrol":blokOpmaak.role,style:blokOpmaak.stijl}:{};
+  const attr=blokOpmaak?{"data-memo-blokrol":blokOpmaak.role,style:tableFontPt&&b.kind==="paragraph"?{...blokOpmaak.stijl,fontSize:`${Math.round(tableFontPt*4/3*100)/100}px`}:blokOpmaak.stijl}:tableFontPt&&b.kind==="paragraph"?{style:{fontSize:`${Math.round(tableFontPt*4/3*100)/100}px`}}:{};
   if(b.kind==="divider")return <hr key={index} {...attr} className="w-full border-0 border-t border-[var(--line)]"/>;
   if(b.kind==="image"){
    if(!geldigeNotitieMedia(b.media))return null;
@@ -236,8 +236,11 @@ const NotitiePapier=defineComponent({name:"NotitiePapier",description:"Op een be
  const datum=kop.find(b=>b.kind==="date")?.text.replace(/^(?:Onderzocht|Opgesteld) op\s+/i,"").trim();
  let begin=grens;while(blokken[begin]?.kind==="divider")begin++;
  const flexibel=editor?.ontwerp??null;const ontwerp=flexibel?undefined:bevestigdOntwerp(props.ontwerp);
+ const kolommen=editor?.kolommen??null;
+ const gewoneBlokken=(start:number,einde:number,fontPt?:number)=>blokken.slice(start,einde).map((b,i)=>teken(b,i+start,fontPt));
+ const recept=kolommen?<><>{gewoneBlokken(begin,kolommen.ingredientsStart)}</><div className="focus-memo-recept-scroll" style={{width:"100%",overflowX:"auto"}}><div className="focus-memo-recept-kolommen" data-recipe-columns="verified" style={recipeColumnsOpmaak(kolommen)}><section aria-label="Ingrediënten" style={{minWidth:0,paddingInlineEnd:"12px"}}>{gewoneBlokken(kolommen.ingredientsStart,kolommen.preparationStart,kolommen.leftFontPt)}</section><section aria-label="Bereiding" style={{minWidth:0,paddingInlineStart:"12px"}}>{gewoneBlokken(kolommen.preparationStart,kolommen.endExclusive,kolommen.rightFontPt)}</section></div></div>{gewoneBlokken(kolommen.endExclusive,blokken.length)}</>:gewoneBlokken(begin,blokken.length);
  const koptekst=<>{kop.some(b=>b.kind==="title")?null:<h3>{props.titel}</h3>}{kop.map((b,i)=>b.kind==="date"?null:teken(b,i))}</>;
- return <article className="atelier-mail gskin2-mailpapier focus-notitie-papier" data-memo-ontwerp={ontwerp} data-memo-ontwerp-spec={flexibel?"true":undefined} data-memo-design-version={flexibel?.spec.version} data-memo-title-treatment={flexibel?.spec.titleTreatment} data-memo-section-treatment={flexibel?.spec.sectionTreatment} data-memo-image-alignment={flexibel?.spec.imageAlignment} style={flexibel?.stijl as React.CSSProperties|undefined}><header>{datum&&<small>{datum}</small>}{ontwerp||flexibel?<div className="focus-memo-ontwerp-kop">{koptekst}</div>:koptekst}</header><div className="atelier-content focus-notitie-body">{editor?.status}{blokken.slice(begin).map((b,i)=>teken(b,i+begin))}</div></article>;
+ return <article className="atelier-mail gskin2-mailpapier focus-notitie-papier" data-memo-ontwerp={ontwerp} data-memo-ontwerp-spec={flexibel?"true":undefined} data-memo-design-version={flexibel?.spec.version} data-memo-title-treatment={flexibel?.spec.titleTreatment} data-memo-section-treatment={flexibel?.spec.sectionTreatment} data-memo-image-alignment={flexibel?.spec.imageAlignment} style={flexibel?.stijl as React.CSSProperties|undefined}><header>{datum&&<small>{datum}</small>}{ontwerp||flexibel?<div className="focus-memo-ontwerp-kop">{koptekst}</div>:koptekst}</header><div className="atelier-content focus-notitie-body">{editor?.status}{recept}</div></article>;
 }});
 const NotitieLibrary=createLibrary({root:"NotitiePapier",components:[NotitiePapier]});
 export function FocusNotitieDocument({account,note,native=true}:{account:string;note:FocusNotitie;native?:boolean}){
@@ -254,11 +257,11 @@ export function FocusNotitieDocument({account,note,native=true}:{account:string;
  void verzoek<{document:Document;pendingReminders?:unknown;verifiedResearchReminderIds?:unknown}>(`?id=${encodeURIComponent(note.id)}`,{signal:c.signal}).then(d=>{
   if(c.signal.aborted)return;if(!geldigDocument(d.document)||d.document.id!==note.id)throw Error("Ongeldig document");
   if(voorVerzoek){herstelTitels(account,voorVerzoek,[d.document],d.verifiedResearchReminderIds);herstelOntbrekendeReceipts(account,d.pendingReminders,[d.document]);}
-  const concept=concepten.get(k);zetDocument(d.document);zetBlokken(concept?.blocks??d.document.blocks);zetEditing(!!concept);zetConflict(!!concept&&concept.revisionId!==d.document.revisionId);
+  const concept=concepten.get(k);const table=!!d.document.recipeColumns;zetDocument(d.document);zetBlokken(table?d.document.blocks:concept?.blocks??d.document.blocks);zetEditing(!table&&!!concept);zetConflict(!table&&!!concept&&concept.revisionId!==d.document.revisionId);
  }).catch(e=>{if(!c.signal.aborted)zetFout(e instanceof MemoVerzoekFout?e.message:"De memo kon niet worden geopend. Probeer opnieuw of controleer de Google Docs-koppeling.");});return()=>c.abort();},[k,note.id,poging,account,native]);
  const dirty=!!document&&!zelfdeBlokken(blokken,document.blocks);
- const wijzig=(index:number,text:string)=>{zetMelding("");const volgend=blokken.map((b,i)=>i===index?{...b,text}:b);zetBlokken(volgend);if(document){if(zelfdeBlokken(volgend,document.blocks))concepten.delete(k);else concepten.set(k,{blocks:volgend,revisionId:concepten.get(k)?.revisionId??document.revisionId});}};
- const slaOp=async()=>{if(!document||!dirty||conflict||bezig)return;zetBezig(true);zetFout("");zetMelding("");
+ const wijzig=(index:number,text:string)=>{if(document?.recipeColumns)return;zetMelding("");const volgend=blokken.map((b,i)=>i===index?{...b,text}:b);zetBlokken(volgend);if(document){if(zelfdeBlokken(volgend,document.blocks))concepten.delete(k);else concepten.set(k,{blocks:volgend,revisionId:concepten.get(k)?.revisionId??document.revisionId});}};
+ const slaOp=async()=>{if(!document||document.recipeColumns||!dirty||conflict||bezig)return;zetBezig(true);zetFout("");zetMelding("");
   try{const d=await verzoek<{document:Document}>("",{method:"PATCH",body:JSON.stringify({id:document.id,revisionId:document.revisionId,blocks:blokken})});if(!geldigDocument(d.document)||d.document.id!==note.id)throw Error("Opslaan niet bevestigd");concepten.delete(k);if(alive.current){zetDocument(d.document);zetBlokken(d.document.blocks);zetEditing(false);zetMelding("Opgeslagen in Google Docs.");}}
   catch(e){if(alive.current){zetFout(e instanceof Error?e.message:"Opslaan niet bevestigd.");if(e instanceof Error&&e.message.startsWith("Dit document is intussen"))zetConflict(true);}}
   finally{if(alive.current)zetBezig(false);}
@@ -272,7 +275,7 @@ export function FocusNotitieDocument({account,note,native=true}:{account:string;
   finally{window.clearTimeout(timeout);if(pdfVerzoek.current===controller){pdfVerzoek.current=null;if(alive.current)zetPdfBezig(false);}}
  };
  const acties=<footer className="gskin2-document-acties focus-notitie-acties"><fieldset className="atelier-actions" disabled={bezig||pdfBezig}>
-   {!editing&&<button type="button" className="primary focus-ring" disabled={!document} onClick={()=>zetEditing(true)}>Bewerken</button>}
+   {!editing&&<button type="button" className="primary focus-ring" disabled={!document||!!document.recipeColumns} title={document?.recipeColumns?"Bewerk deze tabel rechtstreeks in Google Docs.":undefined} onClick={()=>{if(!document?.recipeColumns)zetEditing(true)}}>Bewerken</button>}
    {!editing&&<button type="button" className="focus-ring" disabled={!document||dirty||conflict||pdfBezig} onClick={()=>void downloadPdf()}>{pdfBezig?"PDF downloaden…":"Download als PDF"}</button>}
    {editing&&<button type="button" className="primary focus-ring" disabled={!dirty||bezig||conflict} onClick={()=>void slaOp()}>{bezig?"Opslaan…":"Opslaan"}</button>}
    {editing&&<button type="button" className="focus-ring" disabled={bezig} onClick={()=>{concepten.delete(k);zetPoging(p=>p+1);}}>{conflict?"Nieuwste versie":"Wijzigingen terugzetten"}</button>}
@@ -282,11 +285,11 @@ export function FocusNotitieDocument({account,note,native=true}:{account:string;
     else {const label=document.reminderLabel??(note.title===document.title?note.reminderLabel:undefined);const onderzoek=document.blocks.some(b=>b.kind==="date"&&/^Onderzocht op .+$/u.test(b.text));const metadata:FocusNotitie={id:document.id,title:document.title,url:document.url,reminderLabel:onderzoek?onderzoekMemoLabel(label,document.title):compacteMemoLabel(label,document.title)};bewaarStaat(account,hangHerinnering(staat,metadata));vel?.sluit();}
    }}>{heeftPostit?"Post-it verwijderen":"Briefje ophangen"}</button></span>}
   </fieldset></footer>;
- const status=<>{conflict&&<p role="alert" className="text-[13px]">Google Docs bevat een nieuwere versie. Je lokale concept staat nog in de velden. Kopieer het desgewenst eerst; kies daarna ‘Nieuwste versie’.</p>}{fout&&<p role="alert" className="text-[13px]">{fout}</p>}{melding&&<span className="sr-only" role="status">{melding}</span>}{pdfMelding&&<p role="status" className="text-[13px]">{pdfMelding}</p>}</>;
+ const status=<>{document?.recipeColumns&&concepten.has(k)&&<p role="status" className="text-[13px]">Een eerder lokaal concept is bewaard maar niet toegepast op deze tabelindeling.</p>}{conflict&&<p role="alert" className="text-[13px]">Google Docs bevat een nieuwere versie. Je lokale concept staat nog in de velden. Kopieer het desgewenst eerst; kies daarna ‘Nieuwste versie’.</p>}{fout&&<p role="alert" className="text-[13px]">{fout}</p>}{melding&&<span className="sr-only" role="status">{melding}</span>}{pdfMelding&&<p role="status" className="text-[13px]">{pdfMelding}</p>}</>;
  const voet=vel?.actiesDoel?createPortal(acties,vel.actiesDoel):null;
  if(!document)return <><article className="atelier-mail gskin2-mailpapier focus-notitie-papier"><header><h3>{note.title}</h3></header><div className="atelier-content focus-notitie-body">{fout?<><p role="alert">{fout}</p><button type="button" className="btn-secondary rounded-full px-3 py-2" onClick={()=>zetPoging(p=>p+1)}>Opnieuw proberen</button></>:<p role="status">Memo openen…</p>}</div></article>{voet}</>;
  const programma=`root = NotitiePapier(${JSON.stringify(document.title)}, ${JSON.stringify(document.blocks)}, ${JSON.stringify(bevestigdOntwerp(document.designApplied)??"none")})`;
- return <><EditorContext.Provider value={{blokken,editing,disabled:bezig,wijzig,status,ontwerp:memoPapierOpmaak(document.designSpecApplied)}}><Renderer library={NotitieLibrary} response={programma} isStreaming={false}><Renderer.Content className="gskin2-document-opmaak focus-notitie-opmaak"/></Renderer></EditorContext.Provider>{voet}</>;
+ return <><EditorContext.Provider value={{blokken,editing,disabled:bezig,wijzig,status,ontwerp:memoPapierOpmaak(document.designSpecApplied),kolommen:leesRecipeColumns(document.recipeColumns,document.blocks)}}><Renderer library={NotitieLibrary} response={programma} isStreaming={false}><Renderer.Content className="gskin2-document-opmaak focus-notitie-opmaak"/></Renderer></EditorContext.Provider>{voet}</>;
 
 }
 export function FocusNotitiesKoppeling(){

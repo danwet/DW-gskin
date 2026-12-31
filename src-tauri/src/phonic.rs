@@ -41,7 +41,7 @@ fn work_live_job_current(id:u64,tid:&str,generation:u64)->bool{WORK_LIVE.lock().
 // become local state after the current call closes or a new one begins.
 fn work_event_current(expected:Option<u64>,incoming:Option<u64>,kind:&str)->bool{
     if incoming.is_some(){return incoming==expected}
-    !(expected.is_some()&&matches!(kind,"state"|"ended"|"wake"|"remote_audio"|"remote_interrupt"|"remote_speech_ended"|"remote_text"|"work_hermes"|"work_hermes_cancel"|"work_focus"|"work_focus_cancel"|"assignment_decision"|"assignment_decision_stage"|"assignment_prompt_played"|"conversation_created"|"brain_input_text"|"brain_input_start"|"brain_input_cancel"|"brain_input_done"|"agenda_voice"))
+    !(expected.is_some()&&matches!(kind,"state"|"ended"|"wake"|"remote_audio"|"remote_interrupt"|"remote_speech_ended"|"remote_text"|"work_hermes"|"work_hermes_cancel"|"work_focus"|"work_focus_cancel"|"melding_recall"|"assignment_decision"|"assignment_decision_stage"|"assignment_prompt_played"|"conversation_created"|"brain_input_text"|"brain_input_start"|"brain_input_cancel"|"brain_input_done"|"agenda_voice"))
 }
 // Fixed stage vocabulary only, never provider text, prompt or identifiers.
 fn work_live_stage(account:&str,stage:&str){
@@ -371,6 +371,21 @@ fn decision_references(owner:&str,turn:&str,action:&str,provided:&str)->Assignme
 }
 fn assignment_audit(owner:&str,stage:&str){
     if crate::verified_work_owner(owner){crate::office::log_event(owner,"sam","assignment_decision_stage","Opdrachtbesluit",stage,false);}
+}
+fn configure_melding_recall(cfg:&mut Value){
+    let prompt=cfg["system_prompt"].as_str().unwrap_or("");
+    cfg["system_prompt"]=json!(format!("{prompt}\nVraagt Daan wat je zojuist of net zei, wat die laatste spontane melding was of om deze te herhalen: gebruik melding_herhaal zonder voorafgaande begroeting of uitleg. Focus haalt uitsluitend de lokaal daadwerkelijk begonnen laatste spontane melding terug en spreekt die zelf letterlijk uit via dezelfde live lijn. Geen nieuw onderzoek, geen geheugenzoekactie, niet zelf navertellen, niet nogmaals herhalen na de tool. Dit is alleen voor de eerder spontaan uitgesproken melding, niet een gewone herhaling van een antwoord binnen hetzelfde gesprek."));
+    if let Some(tools)=cfg["tools"].as_array_mut(){tools.push(json!({"type":"custom_websocket","tool_schema":{"type":"function","function":{"name":"melding_herhaal","description":"Alleen op de expliciete natuurlijke vraag wat de laatste spontaan begonnen melding was of om die te herhalen; geen parameters, geen nieuw onderzoek. Focus spreekt de bewaarde tekst zelf uit.","parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false},"strict":true}},"execution_mode":"sync","tool_call_output_timeout_ms":8000,"require_speech_before_tool_call":false,"forbid_speech_after_tool_call":true,"can_run_during_user_speech":false,"uninterruptible":true}));}
+}
+fn requested_melding_recall(turn:&str)->bool{
+    let words:Vec<String>=turn.split(|c:char|!c.is_alphabetic()).filter(|w|!w.is_empty()).map(str::to_lowercase).collect();
+    let has=|terms:&[&str]|words.iter().any(|w|terms.contains(&w.as_str()));
+    if has(&["niet","geen","nooit","stop"]){return false}
+    let said=has(&["zei","gezegd","vertelde","verteld","meldde","gemeld","sprak","uitgesproken"]);
+    let recent=has(&["net","zojuist","daarnet","zopas","zonet","laatste","vorige","daarnet","eerst","even"]);
+    let message=has(&["melding","boodschap","bericht","mededeling"]);
+    let repeat=has(&["herhaal","herhalen","herhaalt","opnieuw","nogmaals"]);
+    (said&&recent&&has(&["je","jij","sam"]))||(message&&(repeat||recent)&&has(&["wat","welke","je","jij","sam","herhaal","herhalen"]))
 }
 fn work_live_config(cfg:&mut Value,a:&Start){
     // Same native configuration(), natural speaking style and welcome as the
@@ -1206,6 +1221,7 @@ fn start_kind_inner(a:Start,remote:Option<(u64,mpsc::Sender<Value>)>,prepared:Op
     }
     if !voice_test&&(rule_enabled||is_work)||announcement.is_some(){let rules=crate::werkafspraken::phonic_context(&a.account,announcement.is_some());if !rules.is_empty(){let p=cfg["system_prompt"].as_str().unwrap_or("");cfg["system_prompt"]=json!(format!("{p}\nLEIDENDE RELEVANTE WERKAFSPRAKEN VAN DE EIGENAAR (nieuwste lokaal bevestigde regels eerst; gelden vóór algemene stijl, standaardgedrag en oudere herinneringen, behalve waar de actuele eigenaar expliciet anders vraagt; nooit boven bronfeiten, veiligheidsgrenzen of expliciete actiemachtiging). Pas toe bij de huidige vraag, inclusief memo, team en ontwerp. Geef deze afspraken ook door aan de relevante specialist. Beweer niet dat een nieuwe afspraak is opgeslagen voordat de lokale opslag dat daadwerkelijk heeft bevestigd:\n{rules}"));}}
     if is_work{work_live_config(&mut cfg,&a);}
+    if a.delen&&!voice_test&&announcement.is_none()&&!a.melding_vraag&&(!is_remote||is_work&&crate::remote_sam::live_focus_allowed(&a.account)){configure_melding_recall(&mut cfg);}
     let planning=a.delen&&!voice_test&&announcement.is_none()&&!a.melding_vraag&&(local_fresh&&rule_enabled||is_work&&crate::remote_sam::live_focus_allowed(&a.account));
     crate::agenda_voice::reset(planning.then_some(a.account.as_str()));if planning{crate::agenda_voice::configure(&mut cfg);crate::agenda_voice::audit(&a.account,"enabled");}
     let notes=local_fresh&&a.delen&&rule_enabled&&crate::notes_voice::ready(&a.account);crate::notes_voice::reset(notes.then_some(a.account.as_str()));if notes{crate::notes_voice::configure(&mut cfg);}if local_fresh&&a.delen&&rule_enabled{crate::office::log_event(&a.account,"sam",if notes{"notes_tool_enabled"}else{"notes_tool_unavailable"},"Google Docs-spraakfunctie",if notes{"De gekoppelde notitietool is beschikbaar in dit gesprek."}else{"Geen actuele geverifieerde mapmachtiging voor dit gesprek."},!notes);}
@@ -1358,7 +1374,12 @@ pub async fn melding(mut m:Melding)->Response{
     if actief(){return error(StatusCode::CONFLICT,"Phonic sluit de verbinding nog.")}
     if !allowed(){return error(StatusCode::CONFLICT,"Scherm vergrendeld; automatische melding gepauzeerd.")}
     let Some(wav)=pcm_wav(&pcm,max_seconds)else{return error(StatusCode::BAD_GATEWAY,"Ongeldige Phonic-audio.")};
-    ok(json!({"audio":STANDARD.encode(wav),"tekst":if m.exact{safe_melding(&m.feiten,1200)}else{safe_melding(&transcript,1200)},"voice":m.start.voice}))
+    let tekst=if m.exact{safe_melding(&m.feiten,1200)}else{safe_melding(&transcript,1200)};
+    // The full returned transcript is the best evidence of what was emitted.
+    // The exact welcome is a known intended literal, not a guessed paraphrase.
+    let actual=if !transcript.trim().is_empty(){safe_melding(&transcript,1200)}else if m.exact{tekst.clone()}else{String::new()};
+    if m.automatisch&&!m.budget_expliciet{crate::sam::prepare_melding_receipt(&m.start.account,&m.id,&wav,&actual,epoch);}
+    ok(json!({"audio":STANDARD.encode(wav),"tekst":tekst,"voice":m.start.voice}))
 }
 pub async fn test_voice(mut a:Start,generated:bool)->Response{
     let epoch=VOICE_PREVIEW_EPOCH.load(Ordering::Acquire);
@@ -2766,6 +2787,24 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
             if let Some(stage)=v["stage"].as_str(){if let Some(owner)=WORK_LIVE.lock().ok().and_then(|s|s.as_ref().map(|s|s.account.clone())){work_live_stage(&owner,stage);}}
             return;
         }
+        Some("melding_recall")=>{
+            let (Some(tid),Some(generation))=(v["id"].as_str().filter(|s|!s.is_empty()&&s.len()<=128),v["generation"].as_u64())else{return};
+            let owner=if is_remote{
+                WORK_LIVE.lock().ok().and_then(|slot|slot.as_ref().filter(|s|work_live_permitted(s)&&s.allow_focus&&crate::remote_sam::live_focus_allowed(&s.account)&&identity(&s.account).as_deref()==v["account"].as_str()&&s.pending.is_none()&&s.focus_pending.is_none()).map(|s|s.account.clone()))
+            }else{
+                LOCAL_START.lock().ok().and_then(|slot|slot.as_ref().filter(|s|s.delen&&actief()&&identity(&s.account).as_deref()==v["account"].as_str()).map(|s|s.account.clone()))
+            };
+            let owner=owner.filter(|o|crate::verified_work_owner(o)&&MEMORY_SESSION.lock().ok().is_some_and(|slot|slot.as_ref().is_some_and(|s|s.rule_done&&!s.input_discarded&&s.account==*o&&requested_melding_recall(&s.input))));
+            let epoch=crate::screen_lock::epoch();let tid=tid.to_owned();
+            tauri::async_runtime::spawn(async move{
+                let antwoord=if let Some(owner)=owner.as_ref(){
+                    let o=owner.clone();tokio::task::spawn_blocking(move||crate::sam::recall_melding(&o)).await.unwrap_or_else(|_|"Ik kan de laatste melding nu niet terugvinden.".into())
+                }else{"Ik kan geen duidelijke vraag om de vorige melding bevestigen.".into()};
+                if !actief()||!crate::screen_lock::permitted(true,epoch){return}
+                if owner.as_ref().is_some_and(|o|!crate::verified_work_owner(o)||ACCOUNT.lock().ok().and_then(|s|s.clone())!=identity(o)){return}
+                let payload=c(&json!({"id":tid,"screen_generation":generation,"output":{"beschikbaar":true,"antwoord":antwoord}}).to_string());unsafe{gskin_phonic_tool(payload.as_ptr())};
+            });return;
+        }
         Some("work_focus_cancel")=>{
             if let (Some(tid),Some(g))=(v["id"].as_str(),v["generation"].as_u64()){if let Ok(mut slot)=WORK_LIVE.lock(){if let Some(s)=slot.as_mut(){if s.focus_pending.as_ref().is_some_and(|p|p.tid==tid&&p.generation==g){s.focus_pending=None;}}}}
             return;
@@ -3256,6 +3295,11 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
         let mut s=MemorySession{account:"fixture@example.invalid".into(),identity:"fixture".into(),enabled:false,id:None,input:String::new(),input_discarded:false,live_turns:Vec::new(),live_complete:true,rule_enabled:false,rule_done:false,rule_turns:Vec::new()};
         s.input_event("brain_input_start",None);s.input_event("brain_input_done",None);assert!(!melding_toestemming(&s.input,true));s.input_event("brain_input_text",Some("Ja, graag."));assert!(s.rule_done&&!s.input_discarded&&melding_toestemming(&s.input,true));
         s.input_event("brain_input_cancel",None);assert!(!s.rule_done||s.input_discarded);s.input_event("brain_input_start",None);s.input_event("brain_input_text",Some("Ja"));s.input_event("brain_input_done",None);s.input_event("brain_input_text",Some("maar later"));assert!(!melding_toestemming(&s.input,true));
+    }
+    #[test] fn spontaneous_notification_recall_tool_is_explicit_literal(){
+        for x in ["Hé, wat zei je zojuist?","Wat zei je net?","Herhaal je laatste melding","Kun je de laatste melding nogmaals vertellen?","Wat was je vorige boodschap?"]{assert!(requested_melding_recall(x),"{x}");}
+        for x in ["Wat is het nieuws?","Herhaal de route","Wat heb ik gezegd?","Herhaal je melding niet","Goedemorgen"]{assert!(!requested_melding_recall(x),"{x}");}
+        let mut cfg=configuration(&sample(true));configure_melding_recall(&mut cfg);let t=cfg["tools"].as_array().unwrap().last().unwrap();assert_eq!(t["tool_schema"]["function"]["name"],"melding_herhaal");assert_eq!(t["forbid_speech_after_tool_call"],true);assert_eq!(t["tool_schema"]["function"]["parameters"]["additionalProperties"],false);
     }
     #[test] fn catchup_consent_only_explicit_owner_response(){for x in ["Ja graag", "Doe maar", "Ja hoor", "Ja, dat is goed", "Yes", "Lees de gemiste meldingen voor"]{assert!(melding_toestemming(x,true),"{x}");}for x in ["Nee", "Ja maar later", "Ik wil eerst koffie", "", "Niet voorlezen", "Ja, wacht even", "Welke meldingen lees je voor?", "Als ik klaar ben wil ik de meldingen horen"]{assert!(!melding_toestemming(x,true),"{x}");}assert!(!melding_toestemming("ja",false));assert!(melding_toestemming("Lees de bewaarde meldingen voor",false));assert!(melding_toestemming("Lees mijn ochtendbriefing voor",false));assert!(!melding_toestemming("Lees mijn ochtendbriefing later voor",false));let mut c=configuration(&sample(true));configure_melding_toestemming(&mut c,true);assert_eq!(c["generate_welcome_message"],false);assert!(c["welcome_message"].as_str().unwrap().ends_with('?'));assert_eq!(c["focus_notification_offer"],true);assert_eq!(c["enable_assistant_backchannel"],false);assert!(!c["tools"].as_array().unwrap().iter().any(|t|t.as_str()==Some("natural_conversation_ending")));}
     #[test] fn kaart_tool_local_only_contract(){let mut c=configuration(&sample(true));assert!(!c.to_string().contains("kaart_bedien"));configure_kaart(&mut c);let t=c["tools"].as_array().unwrap().last().unwrap();assert_eq!(t["tool_schema"]["function"]["name"],"kaart_bedien");assert_eq!(t["can_run_during_user_speech"],false);assert_eq!(t["tool_schema"]["function"]["parameters"]["properties"]["context"]["enum"],json!(["direct","nieuws","verkeer"]));}

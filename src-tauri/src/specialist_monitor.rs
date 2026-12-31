@@ -275,8 +275,20 @@ pub(crate) fn dossier_receipt_current(owner:&str,epoch:u64,id:&str,revision:&str
 async fn refresh_news_dossiers(owner:String,epoch:u64){
  if !allowed(&owner,epoch)||crate::screen_lock::locked(){return}let Ok(path)=state_path(&owner,"nieuws")else{return};let sources={let Ok(_guard)=tokio::time::timeout(std::time::Duration::from_secs(2),NEWS_LOCK.lock()).await else{return};let Ok(s)=load_at(&path)else{return};verified_editorial_sources(&s)};if !allowed(&owner,epoch)||crate::screen_lock::locked(){return}crate::newsy_dossier::refresh(owner,epoch,sources).await;
 }
+// Launch only after the source round has released its cache guard. The worker
+// owns a separate admission lock through both reading and dossier refresh.
+fn spawn_after_source_round(guard:tokio::sync::MutexGuard<'_,()>,work:impl std::future::Future<Output=()>+Send+'static){
+ drop(guard);
+ tokio::spawn(work);
+}
+async fn run_news_editorial(owner:String,epoch:u64){
+ let Ok(_read_guard)=NEWS_READ_LOCK.try_lock()else{return};
+ if !allowed(&owner,epoch)||crate::screen_lock::locked(){return}
+ run_news_read(owner.clone(),epoch).await;
+ refresh_news_dossiers(owner,epoch).await;
+}
 async fn run_news_read(owner:String,epoch:u64){
- let Ok(_read_guard)=NEWS_READ_LOCK.try_lock()else{return};if !allowed(&owner,epoch)||crate::screen_lock::locked(){return}
+ if !allowed(&owner,epoch)||crate::screen_lock::locked(){return}
  let Ok(path)=state_path(&owner,"nieuws")else{return};let (row,attempts,related)={let Ok(_guard)=tokio::time::timeout(std::time::Duration::from_secs(2),NEWS_LOCK.lock()).await else{return};let Ok(mut s)=load_at(&path)else{return};let t=now();let Some(i)=next_read(&s,t)else{return};let related=related_candidates(&s,&s.news_archive[i]);let attempts=s.news_archive[i].reading.as_ref().map_or(1,|r|news_read_attempts(r).saturating_add(1));let mut pending=reading_attempt("wacht_op_lezen",attempts,t);if let Some(previous)=s.news_archive[i].reading.as_ref(){pending.history=previous.history.clone();pending.history.push(audit_value(previous));pending.history.truncate(3);}s.news_archive[i].reading=Some(pending);if !allowed(&owner,epoch)||save_at(&path,&s).is_err(){return}(s.news_archive[i].clone(),attempts,related)};
  let Some(newsy)=crate::office::begin(&owner,"nieuws")else{return};
  let Some(source)=open_read_source(&row)else{return};let Some(url)=row.source["url"].as_str()else{return};let packet=crate::public_info::newsy_read(&owner,source,url).await;if !allowed(&owner,epoch)||crate::screen_lock::locked(){return}
@@ -439,11 +451,10 @@ pub(crate) async fn poll(a:Poll)->Response{
     let Ok(mut state)=load_at(&p)else{return reply("cache niet beschikbaar",vec![])};
     let Some(instruction)=crate::office::specialist_instruction(&a.account,&a.role)else{return reply("specialist niet ingericht",vec![])};
     let input_hash=hash(&instruction);let locked=epoch&1==1;let t=now();
-    if a.role=="nieuws"&&!locked{
-        let owner=a.account.clone();
-        tokio::spawn(async move{run_news_read(owner.clone(),epoch).await;refresh_news_dossiers(owner,epoch).await;});
+    if !due_mode(t,&state,&a.role,locked,&input_hash){
+        if a.role=="nieuws"&&!locked{spawn_after_source_round(_guard,run_news_editorial(a.account.clone(),epoch));}
+        return reply("nog actueel",vec![])
     }
-    if !due_mode(t,&state,&a.role,locked,&input_hash){return reply("nog actueel",vec![])}
     let current_instruction=||crate::office::specialist_instruction(&a.account,&a.role).as_deref()==Some(instruction.as_str());
     let changed_instruction=state.instruction_hash!=input_hash;
     if changed_instruction&&a.role=="nieuws"{state.prepared.assessed=false;state.prepared.manager_pending=true;}
@@ -488,6 +499,10 @@ pub(crate) async fn poll(a:Poll)->Response{
     if saved.is_err(){crate::office::record_assignment_outcome(&a.account,&a.role,"mislukt",false);return reply("cache niet beschikbaar",vec![])}
     crate::office::log_event(&a.account,&a.role,"source_ok","Bronnenoverzicht opgeslagen","Bronselectie en dubbele koppen lokaal geordend; geen AI-inhoudsanalyse of feitcontrole uitgevoerd.",false);
     crate::office::record_assignment_outcome(&a.account,&a.role,"geslaagd",false);
+    // The source receipt is durable and Newsy's source-round task is finished.
+    // Avoid spending the reader's two-second cache-lock timeout inside RSS IO.
+    drop(_job);
+    if !locked{spawn_after_source_round(_guard,run_news_editorial(a.account.clone(),epoch));}
     reply("actueel",vec![])
 
 }
@@ -717,6 +732,22 @@ pub(crate) fn news_for_voice(account:&str,reference:Option<&str>)->Value{
 }
 
 #[cfg(test)]mod news_archive_ui_tests{use super::*;
+ #[tokio::test]async fn editorial_worker_starts_after_slow_source_lock_released(){
+  use std::{sync::{Arc,atomic::{AtomicUsize,Ordering}},time::Duration};
+  let cache=Arc::new(Mutex::new(()));let guard=cache.lock().await;
+  let entered=Arc::new(AtomicUsize::new(0));let worker_entered=entered.clone();let worker_cache=cache.clone();
+  let (tx,rx)=tokio::sync::oneshot::channel();
+  // A normal RSS fetch taking over two seconds cannot consume the later
+  // worker's own two-second lock budget.
+  tokio::time::sleep(Duration::from_millis(2100)).await;
+  assert_eq!(entered.load(Ordering::SeqCst),0);
+  spawn_after_source_round(guard,async move{
+   let _cache=tokio::time::timeout(Duration::from_secs(2),worker_cache.lock()).await.expect("source lock released");
+   worker_entered.fetch_add(1,Ordering::SeqCst);let _=tx.send(());
+  });
+  tokio::time::timeout(Duration::from_secs(2),rx).await.expect("worker started").expect("worker completed");
+  assert_eq!(entered.load(Ordering::SeqCst),1);
+ }
  #[test]fn multiple_publishers_keep_distinct_links_and_only_dedupe_editorial_candidates(){
  let t=1_798_500_000;let title="Fictieve storm in Testland brengt schade";let row=|bron:&str,url:&str,soort:&str,foto:&str,titel:&str|news_item(&json!({"titel":titel,"bron":bron,"url":url,"soort":soort,"foto":foto,"gepubliceerd_epoch":t,"samenvatting_zoekresultaat":"Fictieve bronbeschrijving"}),t);
  let a=row("NOS","https://nos.nl/artikel/123-fixture","bericht","https://images.cdn.nos.nl/fixture.webp",title).unwrap();let b=row("NU.nl","https://www.nu.nl/fixture/123","bericht","https://images.nu.nl/fixture.jpg",title).unwrap();let c=row("De Andere Krant","https://deanderekrant.nl/fixture","opinie","https://images.nu.nl/unsafe.jpg",title).unwrap();let d=row("The Guardian","https://www.theguardian.com/world/fixture","analyse","https://i.guim.co.uk/img/fixture.jpg","Fictieve achtergrond over een andere plaats").unwrap();

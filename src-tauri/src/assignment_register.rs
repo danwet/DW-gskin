@@ -565,13 +565,14 @@ impl Ledger{
   record.updated=t;Some(())
  }
  fn stage_outbound(&mut self,t:u64,root:&str,op:&str,body:&Value)->Option<()>{
-  let obj=body.as_object()?;if serde_json::to_vec(body).ok()?.len()>160_000||!obj.get("blocks").is_some_and(Value::is_array)||obj.keys().any(|k|!matches!(k.as_str(),"title"|"subtitle"|"blocks"|"researchAt"|"requestId"|"designSpec"|"action"|"id"|"revisionId"|"expectedTitle"|"expectedDate")){return None}
+  let obj=body.as_object()?;if serde_json::to_vec(body).ok()?.len()>160_000||!obj.get("blocks").is_some_and(Value::is_array)||obj.keys().any(|k|!matches!(k.as_str(),"title"|"subtitle"|"blocks"|"researchAt"|"requestId"|"designSpec"|"action"|"id"|"revisionId"|"expectedTitle"|"expectedDate"|"recipeColumns")){return None}
   // Only actual create carries this operation ID; replace/edit can be
   // retained for local metadata, never returned as a create receipt query.
   if obj.get("requestId").is_some_and(|r|r.as_str()!=Some(op)){return None}
   let row=self.rows.iter_mut().find(|r|r.id==root&&r.parent.is_none()&&r.operation.as_deref()==Some(op)&&!terminal(&r.state))?;
   let record=row.operation_record.as_mut().filter(|r|r.id==op&&matches!(r.phase.as_str(),"prepared"|"prewrite_failed")&&r.job.is_some())?;
   if let Some(target)=row.revision_of.as_ref().filter(|target|target.design_only){if !matches!(obj.get("action").and_then(Value::as_str),Some("redesign"))||obj.get("id").and_then(Value::as_str)!=Some(target.provider_id.as_str())||obj.get("revisionId").and_then(Value::as_str)!=Some(record.current_base.as_ref().map(|b|b.revision.as_str()).unwrap_or(target.revision.as_str()))||obj.get("requestId").is_some()||!obj.get("designSpec").is_some_and(|s|s["version"]==2&&crate::memo_design::valid_spec(s)){return None}}
+  if let Some(columns)=obj.get("recipeColumns"){if columns!=&json!(true)||!row.revision_of.as_ref().is_some_and(|v|v.design_only&&v.editorial)||obj.get("action")!=Some(&json!("redesign"))||!crate::notes_voice::recipe_columns_requested(&row.instruction)||obj.get("designSpec").is_none_or(|d|d["version"]!=2||d["layout"]!="stack"||d["detailTreatment"]!="readableSteps")||obj.get("blocks").and_then(Value::as_array).and_then(|b|crate::notes_voice::recipe_column_bounds(b)).is_none(){return None}}
   if let Some(date)=obj.get("expectedDate"){if !row.revision_of.as_ref().is_some_and(|target|target.editorial)||!date.as_str().is_some_and(|d|d.len()<=120&&!d.chars().any(|c|c.is_control())){return None}}
   if record.phase=="prepared"&&record.outbound.as_ref().is_some_and(|old|old!=body){return None}
   record.outbound=Some(body.clone());record.outbound_at=Some(t);record.updated=t;Some(())

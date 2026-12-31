@@ -3,6 +3,66 @@ use axum::{body::to_bytes, extract::Request, http::{header,StatusCode}, response
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::{Arc,Mutex};
+// A single owner-local receipt for actual spontaneous native playback. The
+// synthesized transcript is never trusted from the browser; match the exact
+// native synthesis UUID and WAV content before marking playback started.
+use serde::Serialize;
+use sha2::{Sha256,Digest};
+use std::time::{Instant,Duration};
+#[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
+struct LastMelding { id:String, tekst:String, volledig:bool }
+struct PendingMelding{owner:String,id:String,digest:[u8;32],tekst:String,epoch:u64,at:Instant}
+static PENDING_MELDING:Mutex<Option<PendingMelding>>=Mutex::new(None);
+static LAST_MELDING:Mutex<Option<(String,LastMelding)>>=Mutex::new(None);
+fn receipt_owner(owner:&str,epoch:u64)->bool{crate::verified_work_owner(owner)&&crate::screen_lock::permitted(true,epoch)}
+fn receipt_key(owner:&str)->String{format!("last-spontaneous-v1:{:x}",Sha256::digest(owner.trim().to_ascii_lowercase().as_bytes()))}
+fn receipt_text(tekst:&str)->bool{!tekst.is_empty()&&tekst.chars().count()<=1200&&!tekst.chars().any(|c|c.is_control())}
+pub(crate) fn prepare_melding_receipt(owner:&str,id:&str,wav:&[u8],tekst:&str,epoch:u64){
+    if !receipt_owner(owner,epoch)||id.len()!=36||!tekst.is_empty()&&!receipt_text(tekst){return}
+    if let Ok(mut p)=PENDING_MELDING.lock(){*p=Some(PendingMelding{owner:owner.into(),id:id.into(),digest:Sha256::digest(wav).into(),tekst:tekst.into(),epoch,at:Instant::now()});}
+}
+fn matching_receipt(p:&PendingMelding,id:&str,digest:[u8;32],epoch:u64)->bool{p.id==id&&p.digest==digest&&p.epoch==epoch&&p.at.elapsed()<Duration::from_secs(90)}
+fn saved_melding(owner:&str,receipt:&LastMelding,epoch:u64){
+    if !receipt_owner(owner,epoch){return}
+    let Ok(data)=serde_json::to_vec(receipt)else{return};
+    // Keep the sole record in macOS Keychain; no transcript files, telemetry,
+    // prompts, extra provider call or model-generated memory entry.
+    let _=crate::stil_sleutelhanger(||{
+        if receipt_owner(owner,epoch){let _=crate::set_generic_password(crate::KEYCHAIN,&receipt_key(owner),&data);}
+    });
+}
+fn begin_receipt(id:&str,digest:[u8;32],epoch:u64){
+    let pending=PENDING_MELDING.lock().ok().and_then(|mut slot|{
+        if slot.as_ref().is_some_and(|p|matching_receipt(p,id,digest,epoch)&&receipt_owner(&p.owner,epoch)){slot.take()}else{None}
+    });
+    let Some(p)=pending else{return};
+    let receipt=LastMelding{id:p.id,tekst:p.tekst,volledig:false};
+    if let Ok(mut last)=LAST_MELDING.lock(){
+        if !receipt_owner(&p.owner,epoch){return}
+        *last=Some((p.owner.clone(),receipt.clone()));
+        saved_melding(&p.owner,&receipt,epoch);
+    }
+}
+fn complete_receipt(id:&str){
+    let epoch=crate::screen_lock::epoch();
+    if let Ok(mut last)=LAST_MELDING.lock(){
+        if let Some((owner,receipt))=last.as_mut().filter(|(owner,r)|r.id==id&&!r.volledig&&receipt_owner(owner,epoch)){
+            receipt.volledig=true;saved_melding(owner,receipt,epoch);
+        }
+    }
+}
+fn recall_text(r:&LastMelding)->String{if r.tekst.is_empty(){"Ik begon een melding, maar de exacte tekst ervan is niet beschikbaar.".into()}else if r.volledig{r.tekst.clone()}else{format!("Ik begon met deze melding: {}",r.tekst)}}
+pub(crate) fn recall_melding(owner:&str)->String{
+    const MISSING:&str="Ik kan geen eerder begonnen spontane melding betrouwbaar terugvinden.";
+    let epoch=crate::screen_lock::epoch();
+    if !receipt_owner(owner,epoch){return MISSING.into()}
+    let Ok(last)=LAST_MELDING.lock()else{return MISSING.into()};
+    if let Some((_,r))=last.as_ref().filter(|(o,_)|o.eq_ignore_ascii_case(owner)){return recall_text(r)}
+    let r=crate::stil_sleutelhanger(||crate::get_generic_password(crate::KEYCHAIN,&receipt_key(owner))).and_then(Result::ok)
+        .and_then(|mut data|{let r=if data.len()<=8192{serde_json::from_slice::<LastMelding>(&data).ok()}else{None};data.fill(0);r});
+    if !receipt_owner(owner,epoch){return MISSING.into()}
+    r.filter(|r|r.id.len()==36&&(r.tekst.is_empty()||receipt_text(&r.tekst))).map(|r|recall_text(&r)).unwrap_or_else(||MISSING.into())
+}
 // Afzonderlijk van synthese/prefetch: de korte fade vóór audio en de audio zelf.
 struct Afspeelbeurt { id: String, wacht: bool, automatisch:bool, gereed: Arc<tokio::sync::Notify> }
 static AFSPELEND: Mutex<Option<Afspeelbeurt>> = Mutex::new(None);
@@ -108,6 +168,7 @@ pub async fn afspelen(invoer: Afspelen, request: Request) -> Response {
     let Ok(audio) = to_bytes(request.into_body(), 32 * 1024 * 1024).await else { return fout(StatusCode::BAD_REQUEST, "Ongeldige audio."); };
     if audio.len() < 44 || &audio[..4] != b"RIFF" { return fout(StatusCode::BAD_REQUEST, "Ongeldige audio."); }
     let id = invoer.id.clone();let automatisch=invoer.automatisch;
+    let receipt_id=id.clone();let receipt_digest:[u8;32]=Sha256::digest(&audio).into();let remember=automatisch&&!invoer.budget_expliciet;
     let Some(Some((gereed, video, pre_roll))) = op_hoofdthread(move || reserveer_spraak(&id,automatisch,epoch,mute_epoch)).await else { return if !crate::screen_lock::speech_permitted(automatisch,epoch,mute_epoch){fout(StatusCode::CONFLICT,"Automatische melding gepauzeerd.")}else{fout(StatusCode::SERVICE_UNAVAILABLE, "Sam kon de audio niet voorbereiden.")}; };
     if video {
         // De speler bevestigt de laatste volume-instelling. Bij een verdwenen
@@ -126,7 +187,7 @@ pub async fn afspelen(invoer: Afspelen, request: Request) -> Response {
         (gestart, pre_roll)
     }).await;
     match resultaat {
-        Some((Some(true), mut pre_roll)) => { pre_roll.1 = false; Json(json!({"status":"spreekt"})).into_response() }
+        Some((Some(true), mut pre_roll)) => { pre_roll.1 = false; if remember{begin_receipt(&receipt_id,receipt_digest,epoch);} Json(json!({"status":"spreekt"})).into_response() }
         Some((None, _)) => fout(StatusCode::CONFLICT, "Spraak geannuleerd."),
         _ => fout(StatusCode::SERVICE_UNAVAILABLE, "Sam kon de audio niet afspelen."),
     }
@@ -141,6 +202,7 @@ pub fn afspeelstatus(invoer: Stop) -> Response {
     let toestand = std::ffi::CString::new(invoer.id.as_str()).ok().map_or(4, |id| unsafe {
         gskin_sam_audio(0, id.as_ptr(), std::ptr::null(), 0, 1.0, &mut gemiddeld, &mut piek)
     });
+    if toestand==2{complete_receipt(&invoer.id);}
     if toestand != 1 { meld_spraak_einde(Some(&invoer.id)); }
     let status = afspeel_toestand(toestand);
     ([(header::CACHE_CONTROL, "no-store")], Json(json!({"status":status,"gemiddeld":gemiddeld,"piek":piek}))).into_response()
@@ -149,6 +211,14 @@ pub fn afspeelstatus(invoer: Stop) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn spontaneous_recall_binds_only_native_started_audio(){
+        let p=PendingMelding{owner:"owner".into(),id:"id".into(),digest:[1;32],tekst:"Een echte melding.".into(),epoch:7,at:Instant::now()};
+        assert!(matching_receipt(&p,"id",[1;32],7));assert!(!matching_receipt(&p,"other",[1;32],7));assert!(!matching_receipt(&p,"id",[2;32],7));assert!(!matching_receipt(&p,"id",[1;32],8));
+        let mut r=LastMelding{id:"id".into(),tekst:p.tekst,volledig:false};assert_eq!(recall_text(&r),"Ik begon met deze melding: Een echte melding.");
+        r.volledig=true;assert_eq!(recall_text(&r),"Een echte melding.");assert_ne!(receipt_key("owner"),receipt_key("other"));
+        assert!(!receipt_text(""));assert!(!receipt_text("abc\ndef"));r.tekst.clear();assert!(recall_text(&r).contains("niet beschikbaar"));
+    }
     #[test]
     fn alleen_native_bevestiging_is_gehoord(){
         extern "C"{fn gskin_sam_audio_verify_completion()->i32;}

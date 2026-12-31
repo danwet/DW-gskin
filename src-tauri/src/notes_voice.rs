@@ -188,6 +188,25 @@ fn public_media_context(query:&str,data:&Value,items:&[Value])->Option<MediaCont
 }
 // A deficiency stated in affirmative redesign feedback ("er ontbreekt een
 // foto") is not a request to omit it. Explicit negative directives win.
+pub(crate) fn recipe_columns_requested(scope:&str)->bool{
+ let s=scope.to_lowercase();let recipe=(s.contains("ingrediënten")||s.contains("ingredienten"))&&(s.contains("bereiding")||s.contains("bereidingsstappen"));
+ recipe&&["twee kolommen","2 kolommen","naast elkaar","links en","links,", "links;"].iter().any(|w|s.contains(w))&&!["geen kolommen","niet naast elkaar","niet in twee kolommen","onder elkaar","stop","annuleer","misschien"].iter().any(|w|s.contains(w))
+}
+fn numbered_recipe_step(s:&str)->bool{
+ let s=s.trim_start();let n=s.bytes().take_while(|b|b.is_ascii_digit()).count();(1..=3).contains(&n)&&s.as_bytes().get(n).is_some_and(|b|matches!(*b,b'.'|b')'))&&s.as_bytes().get(n+1).is_some_and(|b|b.is_ascii_whitespace())
+}
+// Indices relative to exact original body (without the four header blocks).
+// Preserve subgroup headings and any trailing note outside the table.
+pub(crate) fn recipe_column_bounds(blocks:&[Value])->Option<(usize,usize,usize)>{
+ let heading=|b:&Value,s:&str|b["kind"]=="heading"&&b["text"]==s;
+ let i=blocks.iter().position(|b|heading(b,"Ingrediënten"))?;let j=blocks.iter().position(|b|heading(b,"Bereiding"))?;
+ if j<=i+1||blocks.iter().filter(|b|heading(b,"Ingrediënten")).count()!=1||blocks.iter().filter(|b|heading(b,"Bereiding")).count()!=1{return None}
+ let plain=|b:&Value|b.get("url").is_none()&&b.get("media").is_none()&&b["text"].as_str().is_some_and(|s|!s.trim().is_empty());
+ let left=&blocks[i+1..j];if !left.iter().any(|b|b["kind"]=="paragraph")||left.iter().any(|b|!plain(b)||!matches!(b["kind"].as_str(),Some("paragraph"|"subheading"))||b["text"].as_str().is_some_and(|s|numbered_recipe_step(s)||["• ","– ","- "].iter().any(|p|s.trim_start().starts_with(p)))){return None}
+ let end=j+1+blocks[j+1..].iter().take_while(|b|b["kind"]=="paragraph"&&plain(b)&&b["text"].as_str().is_some_and(numbered_recipe_step)).count();
+ if end<=j+1||end>=blocks.len()||end-i>80||blocks[end..].iter().take_while(|b|!matches!(b["kind"].as_str(),Some("heading"|"source"))).any(|b|b["text"].as_str().is_some_and(numbered_recipe_step)){return None}
+ Some((i,j,end))
+}
 pub(crate) fn redesign_photo_requested(scope:&str)->bool{
  let s=scope.to_lowercase();let has=["foto","afbeelding","illustratie","beeldmateriaal"].iter().any(|w|s.contains(w));
  let missing=["ontbreekt","ontbreken","ik mis","er is geen foto","er staat geen foto","ik zie geen foto","er zit geen foto"].iter().any(|w|s.contains(w));

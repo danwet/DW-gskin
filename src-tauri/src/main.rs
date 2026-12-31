@@ -2172,7 +2172,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             // Editorial revisions read the actual existing provider document
             // under the exact immutable registry receipt. Only the user's
             // current confirmed correction may drive the local editor.
-            let mut editorial_date:Option<String>=None;let mut editorial_style:Option<Value>=None;let mut editorial_research=false;let mut redesign=false;let mut approved_current_base:Option<(String,String,String)>=None;let mut redesign_original:Option<(String,String,Vec<Value>,String,bool,String,Option<Value>)>=None;
+            let mut editorial_date:Option<String>=None;let mut editorial_style:Option<Value>=None;let mut editorial_research=false;let mut redesign=false;let mut recipe_columns=false;let mut approved_current_base:Option<(String,String,String)>=None;let mut redesign_original:Option<(String,String,Vec<Value>,String,bool,String,Option<Value>)>=None;
             if let notes_voice::Job::Editorial{assignment_ref,known,scope,design_only}=&job{
                 redesign=*design_only;
                 let (reference,known,scope)=(assignment_ref.clone(),known.clone(),scope.clone());
@@ -2192,9 +2192,12 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 let prior_style=doc.get("designSpecApplied").filter(|s|memo_design::valid_spec(s)).cloned();if !redesign&&prior_style.is_none(){return failure("Ik kan de bestaande vormgeving niet veilig behouden. Er is niets gewijzigd.")}
                 if all[0]["text"]!=old_title||!memo_quality::valid_date_block(&all[2]){return failure("De oorspronkelijke memotitel of datum is niet bevestigd.")}
                 match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
+                recipe_columns=redesign&&notes_voice::recipe_columns_requested(&scope);
+                if doc.get("recipeColumns").is_some(){return failure("Deze bestaande tabel kan Focus niet opnieuw herstructureren. De memo blijft ongewijzigd.")}
+                if recipe_columns&&(prior_style.as_ref().is_none_or(|s|s["version"]!=2||s["layout"]!="stack"||s["detailTreatment"]!="readableSteps")||notes_voice::recipe_column_bounds(&all[4..]).is_none()||!doc["contentWidthPt"].as_u64().is_some_and(|w|(320..=600).contains(&w))){return failure("De bestaande receptonderdelen, leesbare stijl en papierbreedte voor twee kolommen zijn niet exact bevestigd. De memo blijft ongewijzigd.")}
                 let (new_title,new_subtitle,new_blocks,style)=if redesign{
                     let mut blocks=all[4..].to_vec();let mut photo_verified=false;
-                    let need_intro=notes_voice::redesign_intro_requested(&scope)&&!notes_voice::redesign_has_intro(&blocks);
+                    let need_intro=!recipe_columns&&notes_voice::redesign_intro_requested(&scope)&&!notes_voice::redesign_has_intro(&blocks);
                     let designer=if need_intro{
                         let Some((writer,designer))=assignment.as_mut().and_then(|a|a.plan_redesign_intro())else{return failure("De schrijf- en vormgevingsopdracht kon niet veilig worden geregistreerd.")};
                         let lead=memo_writer::prepare_redesign_intro(&a.account,old_title,&blocks,&scope,if background{35}else{3}).await;
@@ -2207,7 +2210,13 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                         blocks.insert(0,lead);designer
                     }else{let Some(designer)=assignment.as_mut().and_then(|a|a.plan_redesign_quality())else{return failure("De vormgevingsopdracht kon niet veilig worden geregistreerd.")};designer};
                     let media=notes_voice::redesign_media_context(old_title,&blocks,&scope);
-                    let prepared=memo_design::prepare_redesign(&a.account,old_title,old_subtitle,&blocks,old_date.starts_with("Onderzocht op "),prior_style.as_ref(),&scope,media.as_ref().map(|m|m.subject.as_str()),if background{24}else{3}).await;
+                    let prepared=if recipe_columns{
+                        // Exact explicit geometry, no further design or photo
+                        // decisions and no unnecessary local model rewrite.
+                        let style=prior_style.clone().unwrap();let photo=if blocks.iter().any(|b|b["kind"]=="image"){memo_design::PhotoRecommendation::Bestaand}else{memo_design::PhotoRecommendation::Geen};
+                        crate::office::log_event(&a.account,"designer","design_recipe_columns_prepared","Recept in twee kolommen voorbereid","De expliciete plaatsing gebruikt dezelfde bevestigde stijl, ingrediënten links en bereidingsstappen rechts; geen tekst of mediamutatie.",false);
+                        Some(memo_design::PreparedDesign{style,photo})
+                    }else{memo_design::prepare_redesign(&a.account,old_title,old_subtitle,&blocks,old_date.starts_with("Onderzocht op "),prior_style.as_ref(),&scope,media.as_ref().map(|m|m.subject.as_str()),if background{24}else{3}).await};
                     let Some(plan)=prepared else{if let Some(trace)=assignment.as_mut(){trace.design_result(&designer,false,false);}return failure("Ik kon het gevraagde nieuwe ontwerp niet veilig bevestigen. Je bestaande memo blijft ongewijzigd.")};
                     match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
                     if let memo_design::PhotoRecommendation::Zoeken(subject)=&plan.photo{
@@ -2217,7 +2226,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                         if !notes_voice::apply_designer_photo_at(&mut blocks,&verified,&plan.style){return failure("De beeldbron kon niet veilig worden toegevoegd. Er is niets gewijzigd.")}photo_verified=true;
                     }
                     if notes_voice::redesign_photo_requested(&scope)&&!blocks.iter().any(|b|b["kind"]=="image"){if let Some(trace)=assignment.as_mut(){trace.design_result(&designer,false,false);}return failure("Ik kon de gevraagde foto niet uit een veilige bevestigde, gelicentieerde bron toevoegen. De bestaande memo blijft ongewijzigd.")}
-                    if !notes_voice::redesign_existing_photo(&mut blocks,&scope,&plan.style,doc["contentWidthPt"].as_u64()){if let Some(trace)=assignment.as_mut(){trace.design_result(&designer,false,false);}return failure("Ik kon de werkelijke papierbreedte, beeldverhouding of bestaande bronvermelding niet veilig bevestigen. Je memo blijft ongewijzigd.")}
+                    if !recipe_columns&&!notes_voice::redesign_existing_photo(&mut blocks,&scope,&plan.style,doc["contentWidthPt"].as_u64()){if let Some(trace)=assignment.as_mut(){trace.design_result(&designer,false,false);}return failure("Ik kon de werkelijke papierbreedte, beeldverhouding of bestaande bronvermelding niet veilig bevestigen. Je memo blijft ongewijzigd.")}
                     if !memo_design::media_review(&a.account,&plan.photo,&blocks){return failure("De uiteindelijke vormgeving kon niet veilig worden bevestigd. Er is niets gewijzigd.")}
                     if let Some(trace)=assignment.as_mut(){trace.design_result(&designer,true,false);}
                     redesign_original=Some((old_title.into(),old_subtitle.into(),all[4..].to_vec(),scope.clone(),photo_verified,old_date.into(),prior_style.clone()));
@@ -2355,7 +2364,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                     replacing_id=Some(id.to_owned());(reqwest::Method::POST,json!({"action":"replace","id":id,"revisionId":revision,"expectedTitle":actual_title,"title":title,"subtitle":subtitle,"blocks":blocks,"researchAt":research_at}),Some(label),false)
                 }
             };
-            if let Some(style)=design.as_ref(){body["designSpec"]=style.style.clone();}if let Some(date)=editorial_date.as_ref(){body["expectedDate"]=json!(date);}if redesign{body["action"]=json!("redesign");}
+            if let Some(style)=design.as_ref(){body["designSpec"]=style.style.clone();}if let Some(date)=editorial_date.as_ref(){body["expectedDate"]=json!(date);}if redesign{body["action"]=json!("redesign");if recipe_columns{body["recipeColumns"]=json!(true);}}
             match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
             if central_operation.as_ref().is_some_and(|op|!op.stage_outbound(&body)){return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"Het exacte memo-product kon niet veilig worden vastgelegd vóór verzending. Er is niets opgeslagen."})).into_response()}
             if retry_attempt.as_ref().is_some_and(|attempt|!attempt.dispatch()){return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"Ik kon de opdracht niet veilig voor verzending vastleggen. Er is niets opgeslagen."})).into_response()}

@@ -37,3 +37,18 @@ export function memoBlokOpmaak(spec:MemoDesignSpec|undefined,blocks:readonly {ki
  };
  return {role,stijl};
 }
+
+/** Provider-readback receipt for an actual one-row, two-cell Google table.
+ * Nothing in the model's design spec alone can enable this layout. */
+export type RecipeColumns={ingredientsStart:number;preparationStart:number;endExclusive:number;leftPt:number;rightPt:number;leftFontPt:number;rightFontPt:number};
+export function leesRecipeColumns(value:unknown,blocks:readonly {kind:string;text:string;url?:string|null}[]):RecipeColumns|null{
+ if(!value||typeof value!=="object"||Array.isArray(value)||Object.keys(value).sort().join(",")!=="endExclusive,ingredientsStart,leftFontPt,leftPt,preparationStart,rightFontPt,rightPt")return null;
+ const c=value as RecipeColumns;const integer=(n:number,min:number,max:number)=>Number.isInteger(n)&&n>=min&&n<=max;
+ if(!integer(c.ingredientsStart,3,blocks.length-1)||!integer(c.preparationStart,c.ingredientsStart+2,blocks.length-1)||!integer(c.endExclusive,c.preparationStart+2,blocks.length)||!integer(c.leftPt,100,600)||!integer(c.rightPt,100,600)||c.rightPt<=c.leftPt||c.leftPt!==Math.floor((c.leftPt+c.rightPt)*.35)||!integer(c.leftFontPt,10,12)||!integer(c.rightFontPt,12,14)||c.rightFontPt<=c.leftFontPt)return null;
+ const heading=(i:number,label:string)=>blocks[i]?.kind==="heading"&&blocks[i].text.trim().toLocaleLowerCase("nl-NL")===label;
+ if(!heading(c.ingredientsStart,"ingrediënten")||!heading(c.preparationStart,"bereiding"))return null;
+ const section=(start:number,end:number)=>{const rest=blocks.slice(start+1,end);return rest.some(b=>b.kind==="paragraph")&&rest.every(b=>(b.kind==="paragraph"||b.kind==="subheading")&&!b.url);};
+ if(!section(c.ingredientsStart,c.preparationStart)||!section(c.preparationStart,c.endExclusive)||c.endExclusive<blocks.length&&!['heading','source'].includes(blocks[c.endExclusive].kind))return null;
+ return {...c};
+}
+export function recipeColumnsOpmaak(c:RecipeColumns):CSSProperties{return {display:"grid",gridTemplateColumns:`minmax(0,${c.leftPt}fr) minmax(0,${c.rightPt}fr)`,alignItems:"start",minWidth:"360px",width:"100%"};}
