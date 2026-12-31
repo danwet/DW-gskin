@@ -1,14 +1,16 @@
 import type {OfficePerson} from "../components/HermesOffice";
 import {geldigeOpdrachtReferentie,opdrachtStatus,opdrachtSoort} from "./opdrachten-register";
 export const officeTijd=(n:number|undefined)=>typeof n==="number"&&Number.isFinite(n)&&n>0?new Date(n*1000).toLocaleString("nl-NL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Amsterdam"}):null;
-export function officeBron(p:OfficePerson){
+export function officeBron(p:OfficePerson,compact=false){
  const m=p.monitor;if(!m)return [];
  const lines:string[]=[];
  const success=officeTijd(m.last_success),attempt=officeTijd(m.last_attempt),source=officeTijd(m.last_source);
- if(success)lines.push("Bronronde "+success);
+ if(success&&!compact)lines.push("Bronronde "+success);
  if(attempt&&(!success||m.last_attempt>(m.last_success??0)))lines.push("Laatste poging "+attempt);
- if(source)lines.push("Bronstand "+source+(m.source_fresh===true?" · actueel":m.source_fresh===false?" · niet actueel":""));
- else lines.push("Nog geen bevestigde bronstand");
+ if(source){
+  if(!compact)lines.push("Bronstand "+source+(m.source_fresh===true?" · actueel":m.source_fresh===false?" · niet actueel":""));
+  else if(m.source_fresh===false)lines.push("Bron niet actueel");
+ }else lines.push("Nog geen bevestigde bronstand");
  if(!attempt&&!source)lines.push("Wacht op eerste bronronde");
  return lines;
 }
