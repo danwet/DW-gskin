@@ -16,10 +16,11 @@ import {geldigeFileKaartId,fileBronPlaatsen,geldigeNieuwsKaartKop} from "./speci
 import {zetPhonicDagAccount,phonicDagStil,phonicDagPauze,abonneerPhonicDag,leesPhonicDag,verversPhonicDag} from "./phonic-dagstatus";
 import {showSamHerinneringNotification} from "./desktop-notify";
 import {wachtendSpraaksignaal} from "./speaker-aandacht";
+import {beginAandacht,bevestigAandacht,eindeAandacht,aandachtToegestaan,behoudActueleAandacht,type AandachtBatch} from "./sam-aandacht-gesprek";
 
 type Onderzoeksresultaat={id:string;assignmentId?:string;assignmentProductChoice?:string;tekst:string;bron?:string;kaart_id?:string;kaart_plaatsen?:string[];kaart_nieuws_kop?:string;maxLeeftijdMs?:number;verlopenTekst?:string;voorbereid?:(signal:AbortSignal)=>Promise<void|string>;na?:(signal:AbortSignal)=>Promise<void>};
 const onderzoekIds=new Set<string>();
-type Melding = {busyRetry?:boolean;owedId?:string;onderzoek?:Onderzoeksresultaat;account:string; moment:number; mailIds?:string[]; context:SamContext; verplicht?: {regels:SamHerinnering[]; refresh?:()=>SamHerinnering[]; geldig:()=>boolean; afgerond:(geslaagd:boolean,onderbroken?:boolean)=>void}};
+type Melding = {voorbereideAandachtTekst?:string;busyRetry?:boolean;owedId?:string;onderzoek?:Onderzoeksresultaat;account:string; moment:number; mailIds?:string[]; context:SamContext; verplicht?: {regels:SamHerinnering[]; refresh?:()=>SamHerinnering[]; geldig:()=>boolean; afgerond:(geslaagd:boolean,onderbroken?:boolean)=>void}};
 const wachtrij: Melding[] = [];
 const bewaard:Melding[]=[];
 // Keep explicit research owed until successful playback. Only confirmed
@@ -39,6 +40,7 @@ function restoredOwed(account:string):Melding[]{return readOwed(account).map(r=>
 function retryResearch(){if(failedResearch.length)wachtrij.unshift(...failedResearch.splice(0));}
 
 let aanbodGedaan=false,goedkeuring=false,aanbodPogingen=0,aanbodVroegst=0;
+let aandacht:AandachtBatch|null=null,catchupSpontaan=false;
 function herstelAanbod(account:string,epoch:number){
   if(owner!==account||lockEpoch!==epoch||locked||goedkeuring||aanbodPogingen>=3)return;
   aanbodGedaan=false;aanbodVroegst=Date.now()+3000;
@@ -130,7 +132,7 @@ export function zetMeldingAccount(account:string){
   if(actief){const t=actief;actief=null;t.controller.abort();t.stop?.();const restore=(t as typeof t & {restore?:()=>void}).restore;if(restore)restore();else t.verplicht?.afgerond(false);}
   for(const t of [...wachtrij.splice(0),...bewaard.splice(0)])t.verplicht?.afgerond(false);failedResearch.splice(0);
   pendingSent=null;pendingDesired=null;
-  owner=account;zetPhonicDagAccount(account);onderbroken=account?leesOnderbroken(account):null;if(onderbroken?.waiting)bewaarOnderbroken({...onderbroken,waiting:false});onderzoekIds.clear();gemeldeMail.clear();mailActueel=bronAccount===account?bronMail:null;catchup=false;aanbodGedaan=false;goedkeuring=false;aanbodPogingen=0;aanbodVroegst=0;lockKnown=false;locked=true;++lockEpoch;clearTimeout(timer);timer=undefined;
+  owner=account;zetPhonicDagAccount(account);onderbroken=account?leesOnderbroken(account):null;if(onderbroken?.waiting)bewaarOnderbroken({...onderbroken,waiting:false});onderzoekIds.clear();gemeldeMail.clear();mailActueel=bronAccount===account?bronMail:null;catchup=false;aandacht=null;catchupSpontaan=false;aanbodGedaan=false;goedkeuring=false;aanbodPogingen=0;aanbodVroegst=0;lockKnown=false;locked=true;++lockEpoch;clearTimeout(timer);timer=undefined;
   schermLocked=true;schermKnown=false;muteKnown=false;muted=account?leesOpgeslagenMute(account):false;++muteVersion;meldMute();verversMuteAandacht();
   if(!account||!isMac())return;
   wachtrij.push(...restoredOwed(account));
@@ -149,7 +151,7 @@ function zetPauze(next:boolean){
   if(locked===next)return;
   const was=locked;locked=next;
   if(next){
-    catchup=true;aanbodGedaan=false;goedkeuring=false;aanbodPogingen=0;aanbodVroegst=0;wachtrij.unshift(...bewaard.splice(0));clearTimeout(timer);timer=undefined;
+    catchup=true;aandacht=null;catchupSpontaan=false;aanbodGedaan=false;goedkeuring=false;aanbodPogingen=0;aanbodVroegst=0;wachtrij.unshift(...bewaard.splice(0));clearTimeout(timer);timer=undefined;
     if(actief){const t=actief;actief=null;t.controller.abort();t.stop?.();const restore=(t as typeof t & {restore?:()=>void}).restore;if(restore)restore();else wachtrij.unshift(t);}
   }else if(was){catchup=catchup||wachtrij.length>0;verwerk();}
 }
@@ -301,13 +303,15 @@ function verversMuteAandacht(){
       const gemist=samGemisteFeiten(taken,mailActueel,owner,nu);
       const onderzoek=taken.filter(t=>t.account===owner&&!!t.onderzoek&&!autonomeMelding(t)&&(!!t.owedId||(actueelOnderzoek(t,nu)||!!t.onderzoek.verlopenTekst)&&nu-t.moment<86400000));
       volgende=volgende||!!gemist.tekst||onderzoek.length>0;
+      const geproduceerd=taken.filter(t=>t.account===owner&&!!t.voorbereideAandachtTekst&&nu-t.moment<86400000);volgende=volgende||geproduceerd.length>0;sleutels.push(...geproduceerd.map(sleutelMelding));
       // Stable, owner-local notification identities; no text or new queue action.
       sleutels.push(...(gemist.tekst?gemist.aandachtSleutels:[]),...onderzoek.map(t=>"onderzoek:"+(t.owedId??t.onderzoek!.id)));
     }catch{/* Geen onbevestigde aandachtstatus. */}
     if(volgende&&typeof window!=="undefined")muteAandachtTimer=window.setTimeout(verversMuteAandacht,15000);
   }
   publiceerWebPending(owner,volgende);
-  const nativeAandacht=wachtendSpraaksignaal(volgende,{muted,lockKnown:schermKnown,locked:schermLocked,budgetPaused:phonicDagPauze(owner)});
+  const nietBeantwoord=(!isSamSpraakBezig())&&(aandacht?.fase==="wacht"&&aandacht.keys.some(k=>aandachtSleutels().includes(k))||aanbodGedaan&&!goedkeuring&&(ochtendActueel()||!!beoordeelBewaard(false).tekst));
+  const nativeAandacht=wachtendSpraaksignaal(volgende,{muted,lockKnown:schermKnown,locked:schermLocked,budgetPaused:phonicDagPauze(owner),attentionWaiting:nietBeantwoord});
   const uniek=[...new Set(sleutels)].sort(),gewijzigd=uniek.length!==muteAandachtSleutels.length||uniek.some((v,i)=>v!==muteAandachtSleutels[i]);
   if(gewijzigd)muteAandachtSleutels=uniek;
   if(nativeAandacht!==muteAandacht||gewijzigd){muteAandacht=nativeAandacht;meldMute();}
@@ -319,6 +323,29 @@ function beoordeelBewaard(agendaToevoegen=true){
   for(let i=bewaard.length-1;i>=0;i--){const t=bewaard[i];if(t.account!==owner||nu-t.moment>=86400000||(autonomeMelding(t)&&!actueelOnderzoek(t,nu))||t.verplicht&&!t.verplicht.geldig()){bewaard.splice(i,1);t.verplicht?.afgerond(false);}}
   const bekend=bewaard.filter(t=>!(mailActueel===null&&t.mailIds?.length));
   return samGemisteFeiten(bekend,mailActueel,owner,nu,agendaToevoegen);
+}
+const sleutelMelding=(t:Melding)=>t.owedId?"owed:"+t.owedId:t.onderzoek?"research:"+t.onderzoek.id:t.mailIds?.length?"mail:"+[...t.mailIds].sort().join(":"):t.verplicht?"reminder:"+t.moment+":"+t.verplicht.regels.map(r=>r.sleutel).sort().join(":"):"event:"+t.moment+":"+t.context.gebeurtenis;
+const onderbrokenAandacht=()=>onderbroken&&!onderbroken.offered&&!onderbroken.remote&&!onderbroken.waiting?"interrupted:"+onderbroken.moment:null;
+function aandachtSleutels(){return [...wachtrij,...bewaard,...failedResearch].filter(t=>t.account===owner).map(sleutelMelding).concat(onderbrokenAandacht()?[onderbrokenAandacht()!]:[]);}
+function magDezeMelding(key:string){return goedkeuring||aandachtToegestaan(aandacht,owner,lockEpoch,key);}
+function vraagSpontaneAandacht(key:string){
+  if(magDezeMelding(key))return true;
+  aandacht=behoudActueleAandacht(aandacht,owner,lockEpoch,aandachtSleutels());
+  if(aandacht||locked||!lockKnown||phonicDagStil(owner))return false;
+  if(isSamSpraakBezig()){later();return false;}
+  const account=owner,cfg=leesPhonicConfig(account);if(!account||!cfg.enabled||!cfg.delen)return false;
+  const epoch=lockEpoch;
+  aandacht=beginAandacht(account,epoch,[key,...aandachtSleutels()]);
+  zetPhonicState({state:"connecting",active:true,armed:cfg.wake});
+  // Start only the proven native attention offer, never pending message facts.
+  // This offer is attempted once per actual pending batch, not a retry loop.
+  void phonicPost("start",{account,voice:cfg.voice,karakter:leesSamKarakter(),delen:cfg.delen,memory:false,limit_minutes:cfg.limitMinutes,reset_day:cfg.resetDay,melding_vraag:true,ochtend_vraag:false,ochtend_met_meldingen:false,tijd:new Date().toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam"})}).catch(()=>{
+    if(owner!==account||lockEpoch!==epoch)return;
+    aandacht=eindeAandacht(aandacht,account,epoch);
+    if(leesPhonicState().state==="connecting")zetPhonicState({state:"idle",active:false,armed:cfg.wake});
+    verversMuteAandacht();
+  });
+  return false;
 }
 function vraagBewaardeMeldingen(){
   if(locked||actief||aanbodGedaan||goedkeuring||(!ochtendActueel()&&!beoordeelBewaard().tekst))return;
@@ -333,19 +360,26 @@ function vraagBewaardeMeldingen(){
     herstelAanbod(account,epoch);verwerk();
   });
 }
-export function leesBewaardeMeldingen(account:string){
+export function leesBewaardeMeldingen(account:string,automatisch=false){
   if(account!==owner||locked||!lockKnown)return;
-  retryResearch();goedkeuring=true;aanbodGedaan=true;verwerk();
+  aandacht=null;retryResearch();goedkeuring=true;catchupSpontaan=automatisch;catchup=true;aanbodGedaan=true;verwerk();
 }
 if(typeof window!=="undefined")window.addEventListener("gskin:phonic",e=>{
   const v=(e as CustomEvent).detail;
-  if(v?.type==="melding_toestemming"&&typeof v.account==="string")leesBewaardeMeldingen(v.account);
-  else if(v?.type==="melding_vraag_niet_gesteld"&&v.account===owner&&aanbodGedaan)herstelAanbod(owner,lockEpoch);
+  if(v?.type==="melding_toestemming"&&v.account===owner&&!locked&&lockKnown){
+    if(aandacht?.fase==="aanbod"&&v.automatisch===true){aandacht=bevestigAandacht(aandacht,owner,lockEpoch);if(catchup){goedkeuring=true;catchupSpontaan=true;aanbodGedaan=true;}verwerk();}
+    else leesBewaardeMeldingen(v.account,v.automatisch===true);
+  }
+  else if(v?.type==="melding_vraag_niet_gesteld"&&v.account===owner){
+    if(aandacht?.fase==="aanbod"){aandacht=eindeAandacht(aandacht,owner,lockEpoch);verversMuteAandacht();}
+    else if(aanbodGedaan)herstelAanbod(owner,lockEpoch);
+  }
   else if(v?.type==="call_interrupted_pending"&&typeof v.account==="string"&&owner&&v.account.trim().toLowerCase()===owner.trim().toLowerCase()&&isMac()){
     bewaarOnderbroken({moment:Date.now(),task:v.task===true,remote:v.remote===true,waiting:v.waiting===true,offered:false});verwerk();
   }else if(v?.type==="call_callback_missed"&&typeof v.account==="string"&&owner&&v.account.trim().toLowerCase()===owner.trim().toLowerCase()&&onderbroken){bewaarOnderbroken({...onderbroken,waiting:false});showSamHerinneringNotification("De verbinding viel weg. Open de lijn opnieuw om verder te praten.");later();verversMuteAandacht();}
   else if(v?.type==="call_callback_resumed"&&typeof v.account==="string")sluitOnderbrokenGesprek(v.account);
-  else if(v?.type==="ended"||v?.type==="state"&&v.active===false)later();
+  else if(v?.type==="ended"||v?.type==="state"&&v.active===false){if(!v.remote)aandacht=eindeAandacht(aandacht,owner,lockEpoch);later();queueMicrotask(verversMuteAandacht);}
+  else if(v?.type==="state"&&v.active===true)queueMicrotask(verversMuteAandacht);
 });
 function vatSamen(){
   if(locked||actief||!wachtrij.length)return;
@@ -356,7 +390,7 @@ function vatSamen(){
 function leesSamenvatting(){
   if(locked||actief||!goedkeuring)return;
   if(isSamSpraakBezig()){later();return;}
-  goedkeuring=false;
+  const spontaan=catchupSpontaan;catchupSpontaan=false;goedkeuring=false;
   const ochtend=ochtendActueel(),dag=ochtendDatum(),account=owner;
   const {geldig}=beoordeelBewaard(!ochtend);
   const kaartDelen=geldig.filter(kaartMelding),reisDelen=geldig.filter(reisMelding);
@@ -373,7 +407,7 @@ function leesSamenvatting(){
   const speel=(boodschap:string,afgerond:()=>void,deel?:OchtendDeel,file?:Melding,fileSamenvatting=false,route?:{melding:Melding;regels:SamHerinnering[];vervolg:()=>void})=>{if(actief!==t||locked||t.controller.signal.aborted)return;t.stopFile=undefined;t.stop=speelSam(boodschap,account,status=>{if(actief!==t)return;if(status==="spreekt"){
     if(file||fileSamenvatting||route?.regels.some(r=>r.fileVertraging))t.stopFile=()=>{for(const a of geldig){if(gelezenKaarten.has(a))continue;if(a===route?.melding){a.verplicht?.afgerond(false,true);logUitspraak(a,"not_delivered");}else if(!verkeersMelding(a))bewaard.unshift(a);else if(a===file||fileSamenvatting)logUitspraak(a,"not_delivered");}goedkeuring=false;aanbodGedaan=true;};
     return;
-  }t.stopFile=undefined;if(status==="klaar")afgerond();else{if(ochtend)logUitspraak(t,"not_delivered");restore();klaar();}},{exact:true,automatisch:true,budgetExpliciet:true,onderzoek:ochtend,voorAfspelen:route?async signal=>{
+  }t.stopFile=undefined;if(status==="klaar")afgerond();else{if(ochtend)logUitspraak(t,"not_delivered");restore();klaar();}},{exact:true,automatisch:true,budgetExpliciet:true,aandachtBevestigd:spontaan,onderzoek:ochtend,voorAfspelen:route?async signal=>{
     const geldig=()=>actief===t&&!locked&&!signal.aborted&&zelfdeReisRegels(route.regels,actueleReisRegels(route.melding));
     const annuleer=()=>{if(actief!==t)return;t.stop?.();gelezenKaarten.add(route.melding);route.melding.verplicht?.afgerond(false);logUitspraak(route.melding,"not_delivered");route.vervolg();};
     if(!geldig()){annuleer();return;}
@@ -422,19 +456,23 @@ function isMac() { return typeof document !== "undefined" && document.documentEl
 // task after the normal context lifetime. This is not a second live callback.
 function biedOnderbrokenAan():boolean{
   const p=onderbroken;if(!p||!geldigOnderbroken(p)||p.remote||p.waiting||p.offered||!leesPhonicConfig(owner).enabled)return false;
+  if(!vraagSpontaneAandacht("interrupted:"+p.moment))return true;
   if(isSamSpraakBezig()){later();return true;}
   bewaarOnderbroken({...p,offered:true});const account=owner;
   const tekst=Date.now()-p.moment>60*60*1000?"Daan, ons gesprek werd eerder onderbroken. Ik heb de details niet meer paraat. Zullen we opnieuw verder praten?":p.task?"Daan, je had nog een opdracht. Zullen we verder praten?":"Daan, ons gesprek werd onderbroken. Zullen we verder praten?";
   const t:ActieveMelding={account,moment:p.moment,context:{gebeurtenis:"vraag naar actuele aandacht",feiten:{}},controller:new AbortController()};actief=t;(t as typeof t & {restore?:()=>void}).restore=()=>{};
-  t.stop=speelSam(tekst,account,status=>{if(actief!==t||status==="spreekt")return;actief=null;verwerk();},{exact:true,automatisch:true});return true;
+  t.stop=speelSam(tekst,account,status=>{if(actief!==t||status==="spreekt")return;actief=null;verwerk();},{exact:true,automatisch:true,budgetExpliciet:true,aandachtBevestigd:true});return true;
 }
 function verwerk() {
   verversMuteAandacht();
   if (locked||!lockKnown||actief||onderbroken?.waiting) return;
-  const dagStil=phonicDagStil(owner);if(dagStil&&!goedkeuring)return;
+  aandacht=behoudActueleAandacht(aandacht,owner,lockEpoch,aandachtSleutels());
+  const dagStil=phonicDagStil(owner);if(dagStil&&!goedkeuring&&aandacht?.fase!=="bevestigd")return;
   // Explicitly requested results must not be folded into routine catch-up.
-  const onderzoekIndex=wachtrij.findIndex(t=>!!t.onderzoek&&(!catchup||!autonomeMelding(t))&&(!dagStil||!autonomeMelding(t)));
+  const onderzoekIndex=wachtrij.findIndex(t=>!!t.onderzoek&&(!catchup||!autonomeMelding(t))&&(!dagStil||!autonomeMelding(t)||magDezeMelding(sleutelMelding(t))));
   if(onderzoekIndex>=0){
+    const sleutel=sleutelMelding(wachtrij[onderzoekIndex]);if(!vraagSpontaneAandacht(sleutel))return;
+    const spontaan=aandachtToegestaan(aandacht,owner,lockEpoch,sleutel);
     if(isSamSpraakBezig()){later();return;}
     const taak:ActieveMelding={...wachtrij.splice(onderzoekIndex,1)[0],controller:new AbortController()};
     const resultaat=taak.onderzoek!;
@@ -445,7 +483,7 @@ function verwerk() {
     const klaar=()=>{if(actief===taak){actief=null;verwerk();}};
     const start=()=>{
       if(actief!==taak||locked||taak.controller.signal.aborted)return;
-      if(phonicDagStil(owner)&&!goedkeuring){actief=null;wachtrij.unshift(taak);verversMuteAandacht();return;}
+      if(phonicDagStil(owner)&&!goedkeuring&&!spontaan){actief=null;wachtrij.unshift(taak);verversMuteAandacht();return;}
       if(isSamSpraakBezig()){window.setTimeout(start,250);return;}
       taak.stop=speelSam(spraaktekst,taak.account,(status,uitleg)=>{
         if(actief!==taak)return;
@@ -468,7 +506,7 @@ function verwerk() {
           if(taak.owedId){failedResearch.push(taak);showSamHerinneringNotification("De terugkoppeling van Sam staat nog klaar. Je kunt later opnieuw vragen om die uit te spreken.");logUitspraak(taak,"not_delivered");}else if(!hoorbaar){showSamHerinneringNotification("Sam heeft het onderzoek afgerond, maar kon het resultaat niet uitspreken.");logUitspraak(taak,"not_delivered");}
           klaar();
         }).catch(()=>{if(actief!==taak)return;if(taak.owedId){failedResearch.push(taak);logUitspraak(taak,"not_delivered");}klaar();});
-      },{exact:true,automatisch:true,budgetExpliciet:goedkeuring,onderzoek:true,voorAfspelen:!verlopen&&kaartMelding(taak)?async signal=>{if(locked||actief!==taak)return;await toonKaartVoorMelding(taak,AbortSignal.any([signal,taak.controller.signal]));}:undefined});
+      },{exact:true,automatisch:true,budgetExpliciet:goedkeuring||spontaan,aandachtBevestigd:spontaan||catchupSpontaan,onderzoek:true,voorAfspelen:!verlopen&&kaartMelding(taak)?async signal=>{if(locked||actief!==taak)return;await toonKaartVoorMelding(taak,AbortSignal.any([signal,taak.controller.signal]));}:undefined});
     };
     void Promise.resolve().then(()=>!verlopen?resultaat.voorbereid?.(taak.controller.signal):undefined).then(tekst=>{if(typeof tekst==="string"&&tekst.trim())spraaktekst=tekst;}).catch(()=>{}).then(start);
     return;
@@ -479,6 +517,7 @@ function verwerk() {
   if(goedkeuring){leesSamenvatting();return;}
   if(!aanbodGedaan&&(ochtendActueel()||beoordeelBewaard().tekst)){vraagBewaardeMeldingen();return;}
   if(!wachtrij.length)return;
+  if(wachtrij[0].voorbereideAandachtTekst&&!vraagSpontaneAandacht(sleutelMelding(wachtrij[0])))return;
   if (isSamSpraakBezig()) {
     if (timer === undefined) timer = window.setTimeout(() => { timer = undefined; verwerk(); }, 250);
     return;
@@ -499,13 +538,19 @@ function verwerk() {
   // een model niet opnieuw rekenen, vertraging verzinnen of privédata opslaan.
   const reis=verplicht?.regels.every(r=>r.soort==="reis")===true;
   if(verplicht && terugval&&!reis) gemeld=showSamHerinneringNotification(terugval);
-  void (reis?Promise.resolve(terugval??null):formuleerSamReactie(taak.context, taak.controller.signal)).then(antwoord => {
+  void (taak.voorbereideAandachtTekst?Promise.resolve(taak.voorbereideAandachtTekst):reis?Promise.resolve(terugval??null):formuleerSamReactie(taak.context, taak.controller.signal)).then(antwoord => {
     if (locked||actief !== taak || taak.controller.signal.aborted) return;
     const tekst=verplicht && (!antwoord || !valideer(antwoord) || verplicht.regels.some(r=>r.soort==="factuur"&&r.status==="unknown")) ? terugval : antwoord;
     if (!tekst) { if (tekst === null && taak.context.gebeurtenis === "nieuwe mail") speelNotificatieGeluid(); klaar(); return; }
+    const sleutel=sleutelMelding(taak);
+    if(!magDezeMelding(sleutel)){
+      taak.voorbereideAandachtTekst=tekst;actief=null;wachtrij.unshift(taak);
+      vraagSpontaneAandacht(sleutel);verversMuteAandacht();return;
+    }
+    const spontaan=aandachtToegestaan(aandacht,owner,lockEpoch,sleutel);
     const start = () => {
       if (locked||actief !== taak || taak.controller.signal.aborted) return;
-      if(phonicDagStil(owner)){actief=null;wachtrij.unshift(taak);verversMuteAandacht();return;}
+      if(phonicDagStil(owner)&&!spontaan&&!goedkeuring){actief=null;wachtrij.unshift(taak);verversMuteAandacht();return;}
       if(verplicht && (!verplicht.regels.length||!hermesActief() || !verplicht.geldig())) { klaar(); return; }
       if (isSamSpraakBezig()) { window.setTimeout(start, 250); return; }
       // Do not transmit appointment names, addresses or current location to
@@ -522,7 +567,7 @@ function verwerk() {
           // One local status read on failure closes that race without polling.
           void fetch("/native/screen-lock",{cache:"no-store",signal:AbortSignal.timeout(2000)}).then(r=>r.ok?r.json():null).then(v=>{if(actief!==taak)return;if(v?.locked===true)zetLock(true);else{if(reis&&!gemeld&&actueel())gemeld=showSamHerinneringNotification(reisRegels.map(r=>r.tekst).join(" "));logUitspraak(taak,"not_delivered");klaar();}}).catch(()=>klaar());
         }
-      },{exact:reis,automatisch:true,voorAfspelen:reis?async signal=>{
+      },{exact:reis,automatisch:true,budgetExpliciet:spontaan||goedkeuring,aandachtBevestigd:spontaan,voorAfspelen:reis?async signal=>{
         const annuleer=()=>{if(actief!==taak)return;gemeld=false;taak.controller.abort();taak.stop?.();logUitspraak(taak,"not_delivered");klaar();};
         if(!actueel()||signal.aborted){annuleer();return;}
         if(!await toonReisFile(taak.account,reisRegels,AbortSignal.any([signal,taak.controller.signal]))||!actueel()||signal.aborted){annuleer();return;}

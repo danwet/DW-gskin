@@ -2,9 +2,9 @@
  * assignment/decision is separate from an undelivered notification and persists
  * until the authoritative native decision is answered or closed. */
 export type ErkendeSignalen={owner:string;keys:readonly string[]};
-export type Spraakblokkade={muted:boolean;lockKnown:boolean;locked:boolean;budgetPaused:boolean};
+export type Spraakblokkade={muted:boolean;lockKnown:boolean;locked:boolean;budgetPaused:boolean;attentionWaiting?:boolean};
 export function wachtendSpraaksignaal(pending:boolean,toestand:Spraakblokkade):boolean{
- return pending&&(toestand.muted||toestand.lockKnown&&toestand.locked||toestand.budgetPaused);
+ return pending&&(toestand.muted||toestand.lockKnown&&toestand.locked||toestand.budgetPaused||toestand.attentionWaiting===true);
 }
 export function filterErkendeSignalen(state:ErkendeSignalen,owner:string,meldingen:readonly string[]):ErkendeSignalen{
  if(state.owner!==owner)return {owner,keys:[]};

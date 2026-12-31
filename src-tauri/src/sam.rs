@@ -168,7 +168,7 @@ pub async fn afspelen(invoer: Afspelen, request: Request) -> Response {
     let Ok(audio) = to_bytes(request.into_body(), 32 * 1024 * 1024).await else { return fout(StatusCode::BAD_REQUEST, "Ongeldige audio."); };
     if audio.len() < 44 || &audio[..4] != b"RIFF" { return fout(StatusCode::BAD_REQUEST, "Ongeldige audio."); }
     let id = invoer.id.clone();let automatisch=invoer.automatisch;
-    let receipt_id=id.clone();let receipt_digest:[u8;32]=Sha256::digest(&audio).into();let remember=automatisch&&!invoer.budget_expliciet;
+    let receipt_id=id.clone();let receipt_digest:[u8;32]=Sha256::digest(&audio).into();let remember=automatisch; // exact native synthesis receipt already proves spontaneity
     let Some(Some((gereed, video, pre_roll))) = op_hoofdthread(move || reserveer_spraak(&id,automatisch,epoch,mute_epoch)).await else { return if !crate::screen_lock::speech_permitted(automatisch,epoch,mute_epoch){fout(StatusCode::CONFLICT,"Automatische melding gepauzeerd.")}else{fout(StatusCode::SERVICE_UNAVAILABLE, "Sam kon de audio niet voorbereiden.")}; };
     if video {
         // De speler bevestigt de laatste volume-instelling. Bij een verdwenen
