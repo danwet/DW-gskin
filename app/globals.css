@@ -1798,7 +1798,7 @@ button.menubalk-tab {
     width:calc(min(40% - 144.1px,415.9px,var(--watermerk-ruimte) * 503 / 265) + 19px * 503 / 265);
     aspect-ratio:503 / 265;
     background:linear-gradient(110deg,#6a76a4 0%,#9891b0 50%,#6a76a4 100%);
-    background-size:220% 100%;animation:gskin2-watermerk-kleur 18s ease-in-out infinite alternate;opacity:.18;
+    background-size:220% 100%;animation:gskin2-watermerk-kleur 18s ease-in-out infinite alternate;opacity:.24;
     mask:url(/dw-mark.png) center / contain no-repeat;
   }
   @keyframes gskin2-watermerk-kleur {
@@ -3709,6 +3709,13 @@ button.menubalk-tab {
 .gskin-briefing-spraak[data-lijnstatus="luistert"] :is(svg,img) {opacity:.78}
 .gskin-briefing-spraak[data-lijnstatus="spreekt"] :is(svg,img) {opacity:1}
 .gskin-briefing-spraak[data-lijnstatus="rust"]:hover :is(svg,img) {opacity:.42}
+/* Het rustige lijnenspel op Focus Studio blijft subtiel, maar is iets beter
+   leesbaar boven de kaart. Actieve spraakfasen en mobiele weergave blijven gelijk. */
+@media (min-width:1024px) {
+  .gskin2-dashboard img.atelier-hero-lijnen {opacity:.50}
+  .gskin2-dashboard .gskin-briefing-spraak[data-lijnstatus="rust"] :is(svg,img) {opacity:.38}
+  .gskin2-dashboard .gskin-briefing-spraak[data-lijnstatus="rust"]:hover :is(svg,img) {opacity:.50}
+}
 @media (prefers-reduced-motion:reduce) {.gskin-briefing-spraak :is(svg,img) {transition:none}}
 .gskin-briefing-spraak:focus-visible {outline:1px solid var(--atelier-accent);outline-offset:-2px;border-radius:4px}
 /* De lege ruimte van de overhangende agendarail laat het klikvak door. */
