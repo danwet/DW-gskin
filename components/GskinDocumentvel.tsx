@@ -125,7 +125,8 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
         ? Math.max(oudeBreedte * .7, Math.min(360, oudeBreedte))
         : oudeBreedte;
       const breedte = vastDesktop ? oudeBreedte : Math.min(voorkeurBreedte, Math.max(0, innerWidth - 2 * marge));
-      const links = vastDesktop ? oudeLinks : Math.max(marge, Math.min(oudeLinks + (oudeBreedte - breedte) / 2, innerWidth - marge - breedte));
+      const verschuiving = innerWidth >= 1024 && linksZweeft ? 20 : 0;
+      const links = vastDesktop ? oudeLinks : Math.max(marge, Math.min(oudeLinks + (oudeBreedte - breedte) / 2 + verschuiving, innerWidth - marge - breedte));
       Object.assign(element.style, {
         left: `${links}px`, top: `${r.top}px`, width: `${breedte}px`,
         height: `${Math.max(0, onder - r.top)}px`,

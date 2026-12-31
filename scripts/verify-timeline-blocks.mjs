@@ -19,14 +19,21 @@ try{
  const pages=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json();socket=new WebSocket(pages.find(p=>p.type==='page').webSocketDebuggerUrl);
  await new Promise((ok,fail)=>{socket.onopen=ok;socket.onerror=fail});let id=0;const calls=new Map();socket.onmessage=e=>{const m=JSON.parse(e.data),cb=calls.get(m.id);if(cb){calls.delete(m.id);m.error?cb.reject(m.error):cb.resolve(m.result)}};const cdp=(method,params={})=>new Promise((resolve,reject)=>{const n=++id;calls.set(n,{resolve,reject});socket.send(JSON.stringify({id:n,method,params}))});const js=async expression=>{const r=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});assert(!r.exceptionDetails,JSON.stringify(r.exceptionDetails));return r.result.value};
  await cdp('Page.navigate',{url:pathToFileURL(file).href});for(let i=0;i<100;i++){if(await js('!!document.querySelector(".dark .komend-label")'))break;await new Promise(r=>setTimeout(r,30))}
- const values=await js(`(()=>{const cv=document.createElement('canvas'),ctx=cv.getContext('2d',{willReadFrequently:true});cv.width=cv.height=1;function rgb(c){ctx.clearRect(0,0,1,1);ctx.fillStyle=c;ctx.fillRect(0,0,1,1);return [...ctx.getImageData(0,0,1,1).data].slice(0,3)}return [...document.querySelectorAll('.komend-label')].map(e=>{const s=getComputedStyle(e),child=getComputedStyle(e.querySelector('strong')),r=e.getBoundingClientRect();return {background:rgb(s.backgroundColor),foreground:rgb(s.color),strong:rgb(child.color),w:r.width,h:r.height,radius:s.borderRadius}})})()`);
+ const values=await js(`(()=>{const cv=document.createElement('canvas'),ctx=cv.getContext('2d',{willReadFrequently:true});cv.width=cv.height=1;function rgb(c){ctx.clearRect(0,0,1,1);ctx.fillStyle=c;ctx.fillRect(0,0,1,1);return [...ctx.getImageData(0,0,1,1).data].slice(0,3)}return [...document.querySelectorAll('.komend-label')].map(e=>{const s=getComputedStyle(e),child=getComputedStyle(e.querySelector('strong')),category=getComputedStyle(e.querySelector('span')),r=e.getBoundingClientRect();return {background:rgb(s.backgroundColor),foreground:rgb(s.color),strong:rgb(child.color),category:rgb(category.color),x:r.x+r.width/2,y:r.y+r.height/2,w:r.width,h:r.height,radius:s.borderRadius}})})()`);
  function l(rgb){return rgb.map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0)}
  const contrast=(a,b)=>(Math.max(l(a),l(b))+.05)/(Math.min(l(a),l(b))+.05);
- for(const v of values){assert.equal(v.w,154);assert(v.h>=44&&v.h<=55);assert.equal(v.radius,'6px');assert.deepEqual(v.foreground,v.strong);assert(contrast(v.background,v.foreground)>4.5,JSON.stringify(v));}
+ for(const v of values){assert.equal(v.w,154);assert(v.h>=44&&v.h<=55);assert.equal(v.radius,'6px');assert.deepEqual(v.foreground,v.strong);assert.notDeepEqual(v.category,v.strong);assert(contrast(v.background,v.foreground)>4.5&&contrast(v.background,v.category)>4.5,JSON.stringify(v));assert(contrast(v.background,v.category)<contrast(v.background,v.strong));}
  assert.deepEqual(values[0].background,[80,88,135]);assert.deepEqual(values[0].foreground,[255,255,255]);
  assert.deepEqual(values[2].background,[194,199,238]);assert.deepEqual(values[2].foreground,[41,42,51]);
  assert.notDeepEqual(values[0].background,values[1].background);assert.notDeepEqual(values[2].background,values[3].background);
+ const hover=[];
+ for(const n of [0,2]){
+  await cdp('Input.dispatchMouseEvent',{type:'mouseMoved',x:values[n].x,y:values[n].y});
+  const v=await js(`(()=>{const e=document.querySelectorAll('.komend-label')[${n}],s=getComputedStyle(e),cv=document.createElement('canvas'),ctx=cv.getContext('2d',{willReadFrequently:true});cv.width=cv.height=1;function rgb(c){ctx.clearRect(0,0,1,1);ctx.fillStyle=c;ctx.fillRect(0,0,1,1);return [...ctx.getImageData(0,0,1,1).data].slice(0,3)}return {bg:rgb(s.backgroundColor),small:rgb(getComputedStyle(e.querySelector('span')).color)}})()`);
+  assert.notDeepEqual(v.bg,values[n].background);assert(contrast(v.bg,v.small)>4.5);hover.push(contrast(v.bg,v.small).toFixed(2));
+ }
+ await cdp('Input.dispatchMouseEvent',{type:'mouseMoved',x:0,y:0});
  const out=process.env.TIMELINE_PREVIEW;
  if(out){const shot=await cdp('Page.captureScreenshot',{format:'png',clip:{x:0,y:0,width:1280,height:150,scale:1}});writeFileSync(out,Buffer.from(shot.data,'base64'));}
- console.log('Timeline rendered: light/dark, 154px width, preserved radius; text contrast',values.map(v=>contrast(v.background,v.foreground).toFixed(2)).join(', '));
+ console.log('Timeline rendered: light/dark, 154px width, preserved radius; text contrast',values.map(v=>contrast(v.background,v.foreground).toFixed(2)).join(', '),'category contrast',values.map(v=>contrast(v.background,v.category).toFixed(2)).join(', '),'hover',hover.join(', '));
 }finally{socket?.close();proc.kill();await new Promise(r=>setTimeout(r,250));rmSync(dir,{recursive:true,force:true})}
