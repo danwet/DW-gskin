@@ -194,6 +194,32 @@ fn read_day(path: &Path) -> io::Result<Vec<Entry>> {
     }
     Ok(result)
 }
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) struct PhonicHistoryMinimum{pub samples:u64,pub calls:u32,pub first:u64,pub last:u64}
+fn phonic_queued_samples(detail:&str)->Option<u64>{
+    let d=detail.split_once("Audio: ")?.1;let words=d.split_whitespace().collect::<Vec<_>>();
+    // Actual post-ready queued samples only. No raw samples (preflight),
+    // no guessed connection duration or provider billing.
+    if words.len()<12||!words[0].starts_with("raw=")||!words[1].starts_with("clean=")||!words[2].starts_with("sent=")||!words[3].starts_with("capture="){return None}
+    let queued=words[4].strip_prefix("queued=")?.parse::<u64>().ok()?;
+    let sent=words.iter().find_map(|s|s.strip_prefix("sends="))?.parse::<u64>().ok()?;
+    (queued>0&&queued<=300*16_000&&sent>0).then_some(queued)
+}
+pub(crate) fn phonic_history_minimum(account:&str,day_start:u64,before:u64)->Option<PhonicHistoryMinimum>{
+    if !crate::verified_work_owner(account)||before<=day_start.saturating_add(300)||before-day_start>26*3600||before>now(){return None}
+    let _guard=LOCK.lock().ok()?;let dir=account_dir(account).ok()?;let mut result=PhonicHistoryMinimum{samples:0,calls:0,first:u64::MAX,last:0};let mut seen=std::collections::BTreeSet::new();
+    for file_day in day_start/DAY..=before/DAY{
+        let path=day_path(&dir,file_day);if !path.is_file(){continue}
+        for e in read_day(&path).ok()?{
+            // The hard live cap is five minutes. Exclude any session whose
+            // closure might straddle the day boundary or measurement start.
+            if e.role!="sam"||e.tijd<day_start+300||e.tijd>=before||e.tijd/DAY!=file_day||!matches!(e.kind.as_str(),"call_closed"|"call_idle_closed"|"call_research_handoff"|"call_provider_closed"|"call_transport_failed"|"call_send_queue_full"|"call_duration_limit"|"call_audio_overflow"|"call_provider_timeout")||!seen.insert(e.id){continue}
+            if let Some(samples)=phonic_queued_samples(&e.detail){result.samples=result.samples.checked_add(samples)?;result.calls+=1;result.first=result.first.min(e.tijd);result.last=result.last.max(e.tijd);}
+        }
+    }
+    (result.samples>0&&result.samples<=26*3600*16_000).then_some(result)
+}
+#[cfg(test)]#[test]fn phonic_history_queued_only(){assert_eq!(phonic_queued_samples("Call. Audio: raw=-5dB clean=-5dB sent=-5dB capture=20000 queued=16000 cv=2 rv=2 turns=1 routes=0 backlog=0 sends=50 batches=0."),Some(16000));assert!(phonic_queued_samples("Audio: raw=-160dB clean=-160dB sent=-160dB capture=50000 queued=0 cv=0 rv=0 turns=0 routes=1 backlog=0 sends=0 batches=0.").is_none());}
 fn list_at(dir: &Path, role: &str, day: Option<&str>, offset: usize, timestamp: u64) -> io::Result<Value> {
     if !valid_filter(role) || offset > 1_000_000 { return Err(io::Error::other("Ongeldig logboekfilter")); }
     let (begin,end) = match day { Some(s) if !s.is_empty() => amsterdam_day(s).ok_or(io::Error::other("Ongeldige datum"))?, _ => (0,u64::MAX) };

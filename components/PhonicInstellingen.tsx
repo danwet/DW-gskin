@@ -80,9 +80,15 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
   const [credential,setCredential]=useState("");
   const [status,setStatus]=useState<Awaited<ReturnType<typeof phonicStatus>>|null>(null);
   const statusRefresh=useRef<(()=>Promise<void>)|null>(null);
+  const [statusProbleem,zetStatusProbleem]=useState(false);const [statusBezig,zetStatusBezig]=useState(false);
+  const actiefRef=useRef(state.active);actiefRef.current=state.active;const vorigeActief=useRef(state.active);
   const [error,setError]=useState("");
   const [pending,setPending]=useState(false);
   const [dagBeleidBezig,zetDagBeleidBezig]=useState(false);
+  const [historieBezig,zetHistorieBezig]=useState(false),[historieMelding,zetHistorieMelding]=useState("");const historieSlot=useRef(false);
+  useEffect(()=>{zetHistorieMelding("");},[owner]);
+  async function vulDagGebruikAan(){if(!desktop||!owner||historieSlot.current||status?.daily_history_eligible!==true||status.daily_history_imported===true)return;historieSlot.current=true;zetHistorieBezig(true);zetHistorieMelding("");try{const r=await phonicPost<{daily_history_imported?:boolean;daily_historical_minimum_seconds?:number}>("import-daily-history",{account:owner,reset_day:cfg.resetDay},AbortSignal.timeout(15000));if(r.daily_history_imported!==true||typeof r.daily_historical_minimum_seconds!=="number"||!Number.isFinite(r.daily_historical_minimum_seconds)||r.daily_historical_minimum_seconds<0)throw Error("Aanvulling niet bevestigd.");zetHistorieMelding("De aantoonbare eerdere verbindingstijd van vandaag is aangevuld. Dit is een ondergrens, geen exacte providerrekening.");verversPhonicDag();await refresh().catch(()=>{});}catch{zetHistorieMelding("Aanvulling niet bevestigd. Controleer de huidige dagmeter; probeer zo nodig dezelfde aanvulling opnieuw.");}finally{historieSlot.current=false;zetHistorieBezig(false);}}
+
   const [topupBedrag,zetTopupBedrag]=useState(""),[topupVraag,zetTopupVraag]=useState<number|null>(null),[topupBezig,zetTopupBezig]=useState(false),[topupMelding,zetTopupMelding]=useState("");
   const [topupIntent,zetTopupIntent]=useState<ReturnType<typeof phonicTopupIntent>>(null);
   const topupKey=(account:string)=>"gskin-phonic-topup-intent:"+account.trim().toLowerCase();
@@ -163,28 +169,30 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
   // Local allowance and registered top-ups use one configured period; provider notices remain separate.
   const displayResetDay=cfg.resetDay;
   useEffect(()=>{
-    if(!desktop||!owner){setStatus(null);return;}
-    setStatus(null);const c=new AbortController();let timer:number|undefined,request:Promise<void>|null=null,lastRead=0,failures=0,validMonthThrough=0;
+    if(!desktop||!owner){setStatus(null);zetStatusProbleem(false);zetStatusBezig(false);return;}
+    setStatus(null);zetStatusProbleem(false);const c=new AbortController();let timer:number|undefined,request:Promise<void>|null=null,lastRead=0,failures=0,validMonthThrough=0;
     const visible=()=>!c.signal.aborted&&document.visibilityState==="visible";
     const plan=(delay:number)=>{window.clearTimeout(timer);if(visible())timer=window.setTimeout(()=>void load().catch(()=>{}),delay);};
-    const load=():Promise<void>=>{
-      if(!visible())return Promise.resolve();
+    const retry=()=>{failures++;if(failures<=3)plan([30_000,60_000,120_000][failures-1]);};
+    const load=(explicit=false):Promise<void>=>{
+      if(c.signal.aborted||(!explicit&&!visible()))return Promise.resolve();
       if(request)return request;
-      window.clearTimeout(timer);lastRead=Date.now();if(validMonthThrough&&lastRead>=validMonthThrough)setStatus(null);const monthAtStart=phonicResetDatum(displayResetDay,new Date(lastRead)).getTime();
+      window.clearTimeout(timer);lastRead=Date.now();zetStatusBezig(true);if(validMonthThrough&&lastRead>=validMonthThrough)setStatus(null);const monthAtStart=phonicResetDatum(displayResetDay,new Date(lastRead)).getTime();
       request=phonicStatus(owner,displayResetDay,AbortSignal.any([c.signal,AbortSignal.timeout(8000)])).then(s=>{
         if(c.signal.aborted)return;
-        failures=0;const moment=Date.now();
+        const moment=Date.now();
         if(moment>=monthAtStart){setStatus(null);plan(1000);return;}
-        validMonthThrough=monthAtStart;setStatus(s);plan(phonicBudgetRefreshDelay(s,monthAtStart,moment,state.active));
-      }).catch(e=>{if(!c.signal.aborted){setStatus(null);failures++;if(failures<=3)plan([30_000,60_000,120_000][failures-1]);}throw e;}).finally(()=>{request=null;});
+        validMonthThrough=monthAtStart;setStatus(s);const onbeschikbaar=s.usage_available===false||s.credential_state==="unavailable";zetStatusProbleem(onbeschikbaar);if(onbeschikbaar)retry();else{failures=0;plan(phonicBudgetRefreshDelay(s,monthAtStart,moment,actiefRef.current));}
+      }).catch(e=>{if(!c.signal.aborted){setStatus(null);zetStatusProbleem(true);retry();}throw e;}).finally(()=>{request=null;if(!c.signal.aborted)zetStatusBezig(false);});
       return request;
     };
-    const forced=async()=>{if(request)await request.catch(()=>{});if(visible()){failures=0;await load();}};
+    const forced=async()=>{if(request)await request.catch(()=>{});if(!c.signal.aborted){failures=0;await load(true);}};
     statusRefresh.current=forced;
     const wake=()=>{if(!visible()){window.clearTimeout(timer);return;}failures=0;if(!request){if(Date.now()-lastRead>=1000)void load().catch(()=>{});else plan(1000);}};
-    document.addEventListener("visibilitychange",wake);window.addEventListener("focus",wake);void load().catch(()=>{});
+    document.addEventListener("visibilitychange",wake);window.addEventListener("focus",wake);void load(true).catch(()=>{});
     return()=>{c.abort();statusRefresh.current=null;window.clearTimeout(timer);document.removeEventListener("visibilitychange",wake);window.removeEventListener("focus",wake);};
-  },[desktop,owner,displayResetDay,state.active]);
+  },[desktop,owner,displayResetDay]);
+  useEffect(()=>{if(vorigeActief.current===state.active)return;vorigeActief.current=state.active;void statusRefresh.current?.().catch(()=>{});},[state.active]);
   useEffect(()=>{setCredential("");setVoices([]);setError("");},[owner]);
   const refresh=async()=>{await statusRefresh.current?.();};
   async function keyAction(remove=false){
@@ -222,13 +230,14 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
         <div className="min-w-0 flex-1"><h3 className="text-[20px] font-semibold tracking-tight">Phonic-1.1</h3><div className="mt-1 text-[12px] text-[var(--muted)]">Realtime gesprek · gedeeld geheugen met Hermes</div></div>
         <span className="rounded-full border border-[var(--line)] px-2.5 py-1 text-[11px] text-[var(--muted)]">{cfg.enabled?stateText[state.state]:"Uit"}</span>
       </div>
+      {!blocked&&statusProbleem&&<div role="status" className="rounded-xl border border-[var(--line)] p-3 space-y-2"><p className="text-[13px] text-[var(--muted)]">{status?.credential_state==="unavailable"?"De sleutelstatus kon niet worden gecontroleerd; er is niets gewist.":status?"De lokale gebruiksstatistiek is niet beschikbaar.":"De lokale Phonic-status kon niet worden opgehaald. De sleutelstatus is onbekend; er is niets gewist."}</p><button type="button" className={button} disabled={statusBezig} onClick={()=>void refresh().catch(()=>{})}>{statusBezig?"Controleren…":"Opnieuw proberen"}</button></div>}
       {blocked?<p className="text-[13px] text-[var(--muted)]">Phonic is beschikbaar in de Mac-app met een aangemeld Focus-account.</p>:(accountView||gesprekView)?<>
         {accountView&&<div className="rounded-xl border border-[var(--line)] p-3 space-y-2">
-          <div className="flex items-center justify-between gap-2"><p className="text-[14px] font-medium">Phonic-account</p><span className="text-[11px] text-[var(--muted)]">{status?.configured?"Sleutel opgeslagen":status?.credential_state==="locked"?"Sleutelhanger vergrendeld":status?"Niet gekoppeld":"Controleren…"}</span></div>
+          <div className="flex items-center justify-between gap-2"><p className="text-[14px] font-medium">Phonic-account</p><span className="text-[11px] text-[var(--muted)]">{status?.configured?"Sleutel opgeslagen":status?.credential_state==="locked"?"Sleutelhanger vergrendeld":status?.credential_state==="unavailable"?"Sleutelstatus onbekend":status?"Niet gekoppeld":statusProbleem?"Status niet beschikbaar":"Controleren…"}</span></div>
           {status?.credential_state==="locked"&&<p className="text-[12px] text-[var(--muted)]">De bestaande sleutel is niet gewist. macOS vraagt na een gewijzigde app-handtekening opnieuw om toestemming.</p>}
           {status&&<button type="button" className={button} disabled={pending||state.active} onClick={()=>void unlockKeychain()}>Sleutelhanger ontgrendelen</button>}
           <label className="block text-[12px] text-[var(--muted)]" htmlFor="phonic-key">API-sleutel</label>
-          <input id="phonic-key" className={input} type="password" autoComplete="new-password" spellCheck={false} value={credential} onChange={e=>setCredential(e.target.value)} placeholder={status?.configured?"••••••••••••••••":"ph_…"} disabled={state.active||pending}/>
+          <input id="phonic-key" className={input} type="password" autoComplete="new-password" spellCheck={false} value={credential} onChange={e=>setCredential(e.target.value)} placeholder={status?.configured?"••••••••••••••••":status&&status.configured!==null?"ph_…":"Status onbekend"} disabled={state.active||pending}/>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={button} disabled={!credential.trim()||pending||state.active} onClick={()=>void keyAction()}>Sleutel opslaan</button>
             {status?.configured&&<button type="button" className={button} disabled={pending||state.active} onClick={()=>void keyAction(true)}>Verwijderen</button>}
@@ -277,6 +286,9 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
         <div className="flex justify-between gap-2 text-[13px]"><span className="font-medium">Dagverbruik · lokale verbindingstijd</span><strong>{dag?`${(dag.seconds/60).toFixed(1).replace(".",",")} / ${(dag.target/60).toFixed(1).replace(".",",")} min.`:"Nog niet beschikbaar"}</strong></div>
         <div role="progressbar" aria-label="Lokaal gemeten dagverbruik" aria-valuemin={0} aria-valuemax={100} aria-valuenow={dag?Math.round(dag.ratio*100):undefined} className="h-1 overflow-hidden rounded-full bg-[var(--line)]"><span className="block h-full rounded-full bg-[var(--muted)]" style={{width:`${(dag?.ratio??0)*100}%`}}/></div>
         <p className="text-[11px] text-[var(--muted)]">Lokale verbindingstijd inclusief stemvoorbeelden, zonder aftrek van geschatte stiltekorting. Dagelijks vanaf 05:00 Nederlandse tijd; geen daglimiet. Geen officiële facturatiemeting.{dag?.availableSince?` Eerste meting: ${new Date(dag.availableSince).toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"})}.`:""}</p>
+        {status?.daily_history_imported===true&&typeof status.daily_historical_minimum_seconds==="number"&&<p className="text-[11px] text-[var(--muted)]">Eerdere sessies van vandaag: minimaal {(status.daily_historical_minimum_seconds/60).toFixed(1).replace(".",",")} minuten aangevuld uit lokale metingen; geen exacte historische totaalstand.</p>}
+        {status?.daily_history_eligible===true&&status.daily_history_imported!==true&&<button type="button" className={button} disabled={historieBezig} onClick={()=>void vulDagGebruikAan()}>{historieBezig?"Aanvullen…":"Gebruik van vandaag aanvullen"}</button>}
+        {historieMelding&&<p role="status" className="text-[11px] text-[var(--muted)]">{historieMelding}</p>}
       </div>
       <Toggle title="Stil na daglimiet" sub={`Na ${dag?(dag.target/60).toFixed(1).replace(".",","):"14"} minuten alleen een rood knipperend speakertje als Sam iets heeft. Je kunt zelf blijven bellen.`} on={status?.daily_silence_enabled!==false} disabled={dagBeleidBezig||typeof status?.daily_silence_enabled!=="boolean"} onChange={()=>void dagBeleid(status?.daily_silence_enabled===false)}/>
       <div className="rounded-xl border border-[var(--line)] p-3 space-y-3">
@@ -305,7 +317,7 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
       <div className="rounded-xl border border-[var(--line)] p-3 space-y-2">
         <div className="flex justify-between gap-2"><span className="text-[13px] font-medium">Volgende lokale reset</span><span className="text-[13px]">{resetLabel}</span></div>
       </div>
-      <p className="text-[12px] text-[var(--muted)]">Basisveiligheidslimiet: {cfg.limitMinutes} minuten ({formatDollar(cfg.limitMinutes*.07)}). De veiligheidslimiet blijft conservatief. De schatting rekent 95% korting op stilte na tien seconden; eerdere gesprekken zonder meting tellen volledig. {status&&"Verbindingstijd: "+((status.connected_seconds??status.used_seconds)/60).toFixed(1).replace(".",",")+" min."}</p>
+      <p className="text-[12px] text-[var(--muted)]">Basisveiligheidslimiet: {cfg.limitMinutes} minuten ({formatDollar(cfg.limitMinutes*.07)}). De veiligheidslimiet blijft conservatief. De schatting rekent 95% korting op stilte na tien seconden; eerdere gesprekken zonder meting tellen volledig. {status&&typeof (status.connected_seconds??status.used_seconds)==="number"&&"Verbindingstijd: "+((status.connected_seconds??status.used_seconds!)/60).toFixed(1).replace(".",",")+" min."}</p>
       {error&&<p role="status" className="text-[12px] text-[var(--muted)]">{error}</p>}
     </div>}
     {!blocked&&accountView&&<div className={card+" p-4 space-y-3"}>

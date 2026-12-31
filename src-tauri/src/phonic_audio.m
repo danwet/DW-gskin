@@ -239,7 +239,7 @@ static NSArray<NSString*>*meterAddDynamic(NSMutableDictionary*ledger,NSDate*from
         NSString*id=meterDayID(anchor);NSDictionary*old=days[id];
         double conservative=[old[@"conservative"] doubleValue]+length;
         NSInteger goal=target?target(at):840;BOOL notice=[old[@"notice"] boolValue];NSInteger noticeTarget=[old[@"notice_target"] integerValue];if(!notice&&conservative>=goal){notice=YES;noticeTarget=goal;[crossings addObject:id];}
-        days[id]=@{@"connected":@([old[@"connected"] doubleValue]+(preview?0:length)),@"estimated":@([old[@"estimated"] doubleValue]+(preview?length:fmax(0,length-discount))),@"conservative":@(conservative),@"notice":@(notice),@"notice_target":@(noticeTarget)};
+        NSMutableDictionary*updated=old?[old mutableCopy]:[NSMutableDictionary new];updated[@"connected"]=@([old[@"connected"] doubleValue]+(preview?0:length));updated[@"estimated"]=@([old[@"estimated"] doubleValue]+(preview?length:fmax(0,length-discount)));updated[@"conservative"]=@(conservative);updated[@"notice"]=@(notice);updated[@"notice_target"]=@(noticeTarget);days[id]=updated;
         offset+=length;
     }
     for(NSString*key in [days.allKeys copy])if(key.doubleValue<from.timeIntervalSince1970-62*86400)[days removeObjectForKey:key];
@@ -1936,14 +1936,36 @@ int gskin_phonic_register_topup(const char*account,const char*requestID,int cent
         [NSUserDefaults.standardUserDefaults setObject:[old arrayByAddingObject:entry] forKey:topupKey(owner)];meterNoteReset(owner,reset);result=1;
     };if(NSThread.isMainThread)write();else dispatch_sync(dispatch_get_main_queue(),write);return result;
 }
+// One explicit, owner-authorized same-day import of proven post-ready
+// samples strictly before the first meter measurement. Never touch month.
+static int meterImportHistory(NSMutableDictionary*ledger,NSDate*now,uint64_t dayStart,uint64_t before,uint64_t samples,uint32_t calls,uint64_t first,uint64_t last){
+    NSDate*start=meterDayStart(now);if((uint64_t)start.timeIntervalSince1970!=dayStart||before!=(uint64_t)[ledger[@"since"] doubleValue]||before<=dayStart+300||first<dayStart+300||last<first||last>=before||before>(uint64_t)now.timeIntervalSince1970||!samples||samples>26*3600*16000ull||!calls)return 0;
+    NSMutableDictionary*days=[ledger[@"days"] mutableCopy];if(!days)return 0;NSString*key=meterDayID(start);NSMutableDictionary*d=days[key]?[days[key] mutableCopy]:[NSMutableDictionary new];
+    if([d[@"history_imported"] boolValue])return 2;
+    double minimum=samples/16000.;
+    d[@"connected"]=@([d[@"connected"] doubleValue]+minimum);d[@"conservative"]=@([d[@"conservative"] doubleValue]+minimum);
+    d[@"history_imported"]=@YES;d[@"history_minimum"]=@(minimum);d[@"history_first"]=@(first);d[@"history_last"]=@(last);d[@"history_calls"]=@(calls);
+    days[key]=d;ledger[@"days"]=days;return 1;
+}
+int gskin_phonic_import_daily_history(const char*account,uint64_t dayStart,uint64_t before,uint64_t samples,uint32_t calls,uint64_t first,uint64_t last){
+    if(!account)return 0;NSString*owner=@(account);__block int result=0;
+    void(^write)(void)=^{
+        NSDate*now=NSDate.date;NSMutableDictionary*ledger=meterLoad(owner,now);
+        result=meterImportHistory(ledger,now,dayStart,before,samples,calls,first,last);
+        if(result==1)[NSUserDefaults.standardUserDefaults setObject:ledger forKey:meterKey(owner)];
+    };if(NSThread.isMainThread)write();else dispatch_sync(dispatch_get_main_queue(),write);return result;
+}
+static NSData*meterUsagePayload(NSDictionary*ledger,NSDictionary*topup,NSDate*now,int reset,BOOL enabled,BOOL paused){
+    NSDate*start=meterDayStart(now);NSDictionary*day=ledger[@"days"][meterDayID(start)];
+    return [NSJSONSerialization dataWithJSONObject:@{@"daily_connected_seconds":@(fmax(0,[day[@"connected"] doubleValue])),@"daily_day_start_epoch":@((uint64_t)start.timeIntervalSince1970),@"daily_coverage_since_epoch":@((uint64_t)[ledger[@"since"] doubleValue]),@"daily_historical_minimum_seconds":@(fmax(0,[day[@"history_minimum"] doubleValue])),@"daily_history_imported":@([day[@"history_imported"] boolValue]),@"daily_history_calls":@([day[@"history_calls"] integerValue]),@"daily_history_first_at":([day[@"history_imported"] boolValue]?(NSObject*)meterISO([NSDate dateWithTimeIntervalSince1970:[day[@"history_first"] doubleValue]]):NSNull.null),@"daily_history_last_at":([day[@"history_imported"] boolValue]?(NSObject*)meterISO([NSDate dateWithTimeIntervalSince1970:[day[@"history_last"] doubleValue]]):NSNull.null),@"daily_estimated_seconds":@(fmax(0,[day[@"estimated"] doubleValue])),@"daily_conservative_seconds":@(fmax(0,[day[@"conservative"] doubleValue])),@"daily_target_seconds":topup[@"target"],@"topup_registered_cents":topup[@"cents"],@"topup_registered_seconds":topup[@"seconds"],@"topup_next_reset_at":meterISO(cycleNext(now,reset)),@"daily_notice_id":([day[@"notice"] boolValue]?(NSObject*)meterDayID(start):NSNull.null),@"daily_silence_enabled":@(enabled),@"daily_auto_speech_paused":@(paused),@"daily_reset_at":meterISO(meterDayNext(start)),@"daily_usage_available_since":meterISO([NSDate dateWithTimeIntervalSince1970:[ledger[@"since"] doubleValue]]),@"usage_is_estimate":@YES} options:0 error:nil];
+}
 size_t gskin_phonic_daily_usage(const char*account,int reset,char*result,size_t capacity){
     if(!account||!result||capacity<2)return 0;NSString*id=@(account);__block NSData*data=nil;
     void(^read)(void)=^{
         GskinPhonic*p=instance();if([p.activeAccount isEqual:id])[p syncDailyUsage:YES];
-        NSDate*now=NSDate.date,*start=meterDayStart(now);meterNoteReset(id,reset);NSDictionary*topup=topupSummary(topupEntries(id),now,reset);NSMutableDictionary*ledger=meterLoad(id,now);
+        NSDate*now=NSDate.date;meterNoteReset(id,reset);NSDictionary*topup=topupSummary(topupEntries(id),now,reset);NSMutableDictionary*ledger=meterLoad(id,now);
         [NSUserDefaults.standardUserDefaults setObject:ledger forKey:meterKey(id)];
-        NSDictionary*day=ledger[@"days"][meterDayID(start)];
-        data=[NSJSONSerialization dataWithJSONObject:@{@"daily_connected_seconds":@(fmax(0,[day[@"connected"] doubleValue])),@"daily_estimated_seconds":@(fmax(0,[day[@"estimated"] doubleValue])),@"daily_conservative_seconds":@(fmax(0,[day[@"conservative"] doubleValue])),@"daily_target_seconds":topup[@"target"],@"topup_registered_cents":topup[@"cents"],@"topup_registered_seconds":topup[@"seconds"],@"topup_next_reset_at":meterISO(cycleNext(now,reset)),@"daily_notice_id":([day[@"notice"] boolValue]?(NSObject*)meterDayID(start):NSNull.null),@"daily_silence_enabled":@(meterPolicy(id)),@"daily_auto_speech_paused":@(meterPaused(id,now)),@"daily_reset_at":meterISO(meterDayNext(start)),@"daily_usage_available_since":meterISO([NSDate dateWithTimeIntervalSince1970:[ledger[@"since"] doubleValue]]),@"usage_is_estimate":@YES} options:0 error:nil];
+        data=meterUsagePayload(ledger,topup,now,reset,meterPolicy(id),meterPaused(id,now));
     };if(NSThread.isMainThread)read();else dispatch_sync(dispatch_get_main_queue(),read);
     if(!data.length||data.length>=capacity)return 0;memcpy(result,data.bytes,data.length);result[data.length]=0;return data.length;
 }
@@ -1968,6 +1990,14 @@ int gskin_phonic_verify_daily_meter(void){
     if(purchasedSeconds(1000)!=8571||n!=3)return 11;
     NSInteger sum=0;NSDate*d=purchase;for(int i=0;i<n;i++){NSDictionary*x=topupSummary(@[entry],d,1);sum+=[x[@"target"] integerValue]-840;d=[amsterdamCalendar() dateByAddingUnit:NSCalendarUnitDay value:1 toDate:d options:0];}
     if(sum!=8571||[topupSummary(@[entry],cycleNext(purchase,1),1)[@"seconds"] integerValue]!=0)return 12;
+    NSDate*histDay=meterDayStart(after),*histNow=[histDay dateByAddingTimeInterval:4000];uint64_t epoch=(uint64_t)histDay.timeIntervalSince1970,beforeEpoch=epoch+3000;
+    NSMutableDictionary*h=[@{@"since":@(beforeEpoch),@"days":@{}} mutableCopy];
+    if(meterImportHistory(h,histNow,epoch,beforeEpoch,32000,2,epoch+500,epoch+700)!=1||meterImportHistory(h,histNow,epoch,beforeEpoch,32000,2,epoch+500,epoch+700)!=2)return 13;
+    NSDictionary*hh=h[@"days"][meterDayID(histDay)];if([hh[@"conservative"] doubleValue]!=2.0||[hh[@"history_minimum"] doubleValue]!=2.0||[hh[@"estimated"] doubleValue]!=0.)return 14;
+    if(meterImportHistory(h,histNow,epoch,beforeEpoch+1,16000,1,epoch+500,epoch+700)!=0)return 15;
+    NSData*payload=meterUsagePayload(h,topupSummary(@[],histNow,1),histNow,1,YES,NO);
+    NSDictionary*decoded=payload?[NSJSONSerialization JSONObjectWithData:payload options:0 error:nil]:nil;
+    if(!decoded||payload.length>=2048||[decoded[@"daily_historical_minimum_seconds"] doubleValue]!=2.0||![decoded[@"daily_history_imported"] boolValue]||[decoded[@"daily_target_seconds"] integerValue]!=840||![decoded[@"daily_silence_enabled"] boolValue]||[decoded[@"daily_auto_speech_paused"] boolValue])return 16;
     return 0;
 }
 void gskin_phonic_meter(double *rms,double *peak){if(rms)*rms=atomic_load(&meterRMS);if(peak)*peak=atomic_load(&meterPeak);}

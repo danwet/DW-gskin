@@ -103,6 +103,14 @@ fn work_owner_generation(cookie:&str,owner:&str)->Option<u64>{let o=VERIFIED_WOR
 fn memo_guard(expected_owner:u64,actual_owner:Option<u64>,expected_cancel:u64,actual_cancel:u64,epoch_ok:bool,grant_ok:bool,lifecycle:bool)->Result<(),&'static str>{if actual_owner!=Some(expected_owner){return Err("notes_guard_owner")}if !epoch_ok{return Err("notes_guard_lock")}if actual_cancel!=expected_cancel{return Err("notes_guard_cancelled")}if !grant_ok{return Err("notes_guard_grant")}if !lifecycle{return Err("notes_guard_session")}Ok(())}
 fn memo_guard_failure(owner:&str,code:&'static str)->Response{crate::office::log_event(owner,"sam",code,"Memo-opdracht veilig onderbroken","De vaste veiligheidscontrole blokkeerde de opdracht vóór een providermutatie.",true);let reason=match code{"notes_guard_owner"=>"Je account of aanmelding is veranderd. Er is niets opgeslagen.","notes_guard_lock"=>"Het scherm werd vergrendeld. Er is niets opgeslagen.","notes_guard_cancelled"=>"De opdracht is geannuleerd. Er is niets opgeslagen.","notes_guard_grant"=>"De gekoppelde Google Drive-map is gewijzigd. Er is niets opgeslagen.",_=>"De bevestigde sessie of opdracht is verlopen. Er is niets opgeslagen."};Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","code":code,"reden":reason})).into_response()}
 pub(crate) fn verified_work_owner(email:&str)->bool{VERIFIED_WORK_OWNER.lock().ok().is_some_and(|o|o.as_ref().is_some_and(|(_,a)|a==&email.trim().to_ascii_lowercase()))}
+// Native Phonic uses a SHA-256 identity for Keychain/defaults, not an email.
+// Resolve only the *currently verified* owner, never trust an arbitrary hash.
+pub(crate) fn verified_work_owner_for_hash(hash:&str)->Option<String>{
+    use sha2::{Digest,Sha256};
+    let owner=VERIFIED_WORK_OWNER.lock().ok()?;
+    let (_,email)=owner.as_ref()?;
+    (format!("{:x}",Sha256::digest(email.as_bytes()))==hash).then(||email.clone())
+}
 fn clear_work_owner(){let previous=if let Ok(mut o)=VERIFIED_WORK_OWNER.lock(){let old=o.take().map(|(_,a)|a);WORK_OWNER_GENERATION.fetch_add(1,Ordering::AcqRel);old}else{None};if let Some(old)=previous.as_deref(){memo_retry::clear(old);}notes_voice::invalidate();clear_web_pending();werkafspraken::clear_server_proof();hermes::clear_web_context();work_web_bridge::revoke_active();}
 static HOOFD_APP: OnceLock<tauri::AppHandle> = OnceLock::new();
 
@@ -1930,6 +1938,10 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             let cookie=gskin.sessie().await.lock().await.clone();let owner=VERIFIED_WORK_OWNER.lock().ok().and_then(|o|o.as_ref().filter(|(hash,_)|hash==&cookie_fingerprint(&cookie)).map(|(_,a)|a.clone()));
             let Some(owner)=owner else{return StatusCode::FORBIDDEN.into_response()};route_monitor::bestaand_werkadres(&owner)
         }
+        (Method::POST,"/native/phonic/import-daily-history") => {
+            let Ok(Json(a))=Json::<phonic::Account>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}phonic::import_daily_history(a)
+        }
         (Method::POST,"/native/phonic/register-top-up") => {
             let Ok(Json(a))=Json::<phonic::RegisterTopup>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::register_topup(a)
         }
@@ -1938,6 +1950,8 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         }
         (Method::GET,"/native/phonic/status") => {
             let Ok(Query(a))=Query::<phonic::Account>::try_from_uri(request.uri()) else{return StatusCode::BAD_REQUEST.into_response()};
+            let cookie=gskin.sessie().await.lock().await.clone();
+            if !work_owner_matches(&cookie,&a.account){return (StatusCode::FORBIDDEN,Json(json!({"error":"De lokale accountkoppeling is nog niet bevestigd."}))).into_response()}
             phonic::status(a)
         }
         (Method::POST,"/native/afval/agenda") => {

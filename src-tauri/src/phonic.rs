@@ -394,10 +394,10 @@ static LOCAL_START:Mutex<Option<Start>>=Mutex::new(None);
 #[derive(Clone)]struct CallbackPermit{owner:String,rev:u64,screen:u64,mute:u64}
 static CALLBACK_REV:AtomicU64=AtomicU64::new(0);
 static CALLBACK_ACTIVE:Mutex<Option<CallbackPermit>>=Mutex::new(None);
-fn callback_current(p:&CallbackPermit)->bool{CALLBACK_REV.load(Ordering::Acquire)==p.rev&&ACCOUNT.lock().ok().and_then(|a|a.clone()).as_deref()==Some(p.owner.as_str())&&crate::verified_work_owner(&p.owner)&&automatic_budget_permitted(&p.owner)&&crate::screen_lock::speech_permitted(true,p.screen,p.mute)}
+fn callback_current(p:&CallbackPermit)->bool{CALLBACK_REV.load(Ordering::Acquire)==p.rev&&ACCOUNT.lock().ok().and_then(|a|a.clone()).as_deref()==Some(p.owner.as_str())&&automatic_budget_permitted_id(&p.owner)&&crate::screen_lock::speech_permitted(true,p.screen,p.mute)}
 #[no_mangle]pub extern "C" fn focus_phonic_callback_allowed()->i32{let p=CALLBACK_ACTIVE.lock().ok().and_then(|s|s.clone());p.as_ref().is_some_and(callback_current) as i32}
-fn callback_pending(owner:&str,remote:bool,task:bool,waiting:bool){if !crate::verified_work_owner(owner){return}if let Some(window)=crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")){let event=json!({"type":"call_interrupted_pending","account":owner,"remote":remote,"task":task,"waiting":waiting});let _=window.eval(format!("window.dispatchEvent(new CustomEvent('gskin:phonic',{{detail:{}}}))",event));}}
-fn callback_missed(owner:&str){if ACCOUNT.lock().ok().and_then(|a|a.clone()).as_deref()!=Some(owner)||!crate::verified_work_owner(owner){return}crate::office::log_event(owner,"sam","call_callback_missed","Gesprek onderbroken","De eenmalige terugbelpoging kon niet worden afgerond. Open de lijn opnieuw wanneer het uitkomt.",false);if let Some(window)=crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")){let event=json!({"type":"call_callback_missed","account":owner});let _=window.eval(format!("window.dispatchEvent(new CustomEvent('gskin:phonic',{{detail:{}}}))",event));}}
+fn callback_pending(owner:&str,remote:bool,task:bool,waiting:bool){let Some(owner)=crate::verified_work_owner_for_hash(owner).or_else(||crate::verified_work_owner(owner).then(||owner.to_owned()))else{return};if let Some(window)=crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")){let event=json!({"type":"call_interrupted_pending","account":owner,"remote":remote,"task":task,"waiting":waiting});let _=window.eval(format!("window.dispatchEvent(new CustomEvent('gskin:phonic',{{detail:{}}}))",event));}}
+fn callback_missed(owner:&str){if ACCOUNT.lock().ok().and_then(|a|a.clone()).as_deref()!=Some(owner){return}let Some(owner)=crate::verified_work_owner_for_hash(owner)else{return};crate::office::log_event(&owner,"sam","call_callback_missed","Gesprek onderbroken","De eenmalige terugbelpoging kon niet worden afgerond. Open de lijn opnieuw wanneer het uitkomt.",false);if let Some(window)=crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")){let event=json!({"type":"call_callback_missed","account":owner});let _=window.eval(format!("window.dispatchEvent(new CustomEvent('gskin:phonic',{{detail:{}}}))",event));}}
 fn callback_cause(cause:&str)->bool{matches!(cause,"transport"|"send_queue_full"|"audio_overflow"|"provider_timeout"|"provider_ended")}
 fn cancel_callback(){CALLBACK_REV.fetch_add(1,Ordering::AcqRel);if let Ok(mut p)=CALLBACK_ACTIVE.lock(){*p=None;}}
 fn schedule_callback(a:Start){let Some(owner)=identity(&a.account)else{return};let permit=CallbackPermit{owner:owner.clone(),rev:CALLBACK_REV.load(Ordering::Acquire),screen:crate::screen_lock::epoch(),mute:crate::screen_lock::mute_epoch()};tauri::async_runtime::spawn(async move{
@@ -575,6 +575,7 @@ extern "C" {
     fn gskin_phonic_daily_usage(account:*const c_char,reset_day:i32,result:*mut c_char,capacity:usize)->usize;
     fn gskin_phonic_topup_seconds(account:*const c_char,reset_day:i32)->i32;
     fn gskin_phonic_register_topup(account:*const c_char,request_id:*const c_char,cents:i32,reset_day:i32)->i32;
+    fn gskin_phonic_import_daily_history(account:*const c_char,day_start:u64,before:u64,samples:u64,calls:u32,first:u64,last:u64)->i32;
     fn gskin_phonic_automatic_budget_permitted(account:*const c_char)->i32;
     fn gskin_phonic_set_daily_policy(account:*const c_char,enabled:i32);
     #[cfg(test)] fn gskin_phonic_verify_daily_meter()->i32;
@@ -671,7 +672,7 @@ pub fn audio_diagnostics()->Response{
     match serde_json::from_slice::<Value>(&buffer[..n]){Ok(value)=>ok(value),Err(_)=>error(StatusCode::INTERNAL_SERVER_ERROR,"Audio-diagnose kon niet worden gelezen.")}
 }
 pub fn meter()->Response {let(mut gemiddeld,mut piek)=(-160.0,-160.0); if actief(){unsafe{gskin_phonic_meter(&mut gemiddeld,&mut piek)}}ok(json!({"gemiddeld":gemiddeld,"piek":piek}))}
-#[derive(Deserialize)] pub struct Account{account:String,#[serde(default="reset_default")]reset_day:i32}
+#[derive(Deserialize)] pub struct Account{pub(crate) account:String,#[serde(default="reset_default")]reset_day:i32}
 fn reset_default()->i32{1}
 #[derive(Deserialize)] pub struct Credentials{account:String,#[serde(default)]key:Option<String>,#[serde(default)]remove:bool}
 #[derive(Deserialize)] pub struct Wake{account:String,enabled:bool,#[serde(default)]memory:bool}
@@ -685,35 +686,62 @@ pub fn dictation(a:Dictation)->Response{
     if a.start&&DICTATING.swap(true,Ordering::AcqRel){return error(StatusCode::CONFLICT,"Dicteren is al actief.")}
     unsafe{gskin_brein_dictation(a.start as i32)};ok(json!({"ok":true}))
 }
-fn automatic_budget_permitted(account:&str)->bool{identity(account).is_some_and(|id|crate::verified_work_owner(&id)&&unsafe{gskin_phonic_automatic_budget_permitted(c(&id).as_ptr())}==1)}
-pub(crate) fn automatic_budget_current_permitted()->bool{ACCOUNT.lock().ok().and_then(|a|a.clone()).is_some_and(|id|automatic_budget_permitted(&id))}
+fn verified_phonic_identity(account:&str)->Option<String>{if !crate::verified_work_owner(account){return None}identity(account)}
+fn automatic_budget_permitted_id(id:&str)->bool{crate::verified_work_owner_for_hash(id).is_some()&&unsafe{gskin_phonic_automatic_budget_permitted(c(id).as_ptr())}==1}
+fn automatic_budget_permitted(account:&str)->bool{verified_phonic_identity(account).is_some_and(|id|automatic_budget_permitted_id(&id))}
+pub(crate) fn automatic_budget_current_permitted()->bool{ACCOUNT.lock().ok().and_then(|a|a.clone()).is_some_and(|id|automatic_budget_permitted_id(&id))}
 #[derive(Deserialize)]#[serde(deny_unknown_fields)]pub struct DailyBudgetPolicy{account:String,enabled:bool}
 pub fn daily_budget_policy(a:DailyBudgetPolicy)->Response{
-    let Some(id)=identity(&a.account).filter(|id|crate::verified_work_owner(id))else{return error(StatusCode::FORBIDDEN,"Geen geverifieerd lokaal account.")};
+    let Some(id)=verified_phonic_identity(&a.account)else{return error(StatusCode::FORBIDDEN,"Geen geverifieerd lokaal account.")};
     unsafe{gskin_phonic_set_daily_policy(c(&id).as_ptr(),a.enabled as i32)};
-    ok(json!({"daily_silence_enabled":a.enabled,"daily_auto_speech_paused":!automatic_budget_permitted(&id)}))
+    ok(json!({"daily_silence_enabled":a.enabled,"daily_auto_speech_paused":!automatic_budget_permitted_id(&id)}))
 }
 #[derive(Deserialize)]#[serde(deny_unknown_fields)]pub struct RegisterTopup{account:String,reset_day:i32,id:String,amount_cents:i32}
 pub fn register_topup(a:RegisterTopup)->Response{
-    let Some(owner)=identity(&a.account).filter(|id|crate::verified_work_owner(id))else{return error(StatusCode::FORBIDDEN,"Geen geverifieerd lokaal account.")};
+    let Some(owner)=verified_phonic_identity(&a.account)else{return error(StatusCode::FORBIDDEN,"Geen geverifieerd lokaal account.")};
     if !(1..=31).contains(&a.reset_day)||!(1..=50_000).contains(&a.amount_cents)||(a.id.len()!=36||!a.id.bytes().enumerate().all(|(i,b)|if matches!(i,8|13|18|23){b==b'-'}else{b.is_ascii_hexdigit()})){return error(StatusCode::BAD_REQUEST,"Ongeldige lokale aankoopregistratie.")}
     let id=a.id.to_ascii_lowercase();
     let result=unsafe{gskin_phonic_register_topup(c(&owner).as_ptr(),c(&id).as_ptr(),a.amount_cents,a.reset_day)};
     if !matches!(result,1|2){return error(StatusCode::CONFLICT,"Registratie niet gewijzigd; controleer bedrag of bestaande referentie.")}
-    let Some(mut out)=usage_snapshot(&owner,a.reset_day)else{return error(StatusCode::SERVICE_UNAVAILABLE,"Registratie opgeslagen; statistiek nog niet beschikbaar.")};
+    let Some(mut out)=usage_snapshot(&a.account,a.reset_day)else{return error(StatusCode::SERVICE_UNAVAILABLE,"Registratie opgeslagen; statistiek nog niet beschikbaar.")};
     out["registered_id"]=json!(id);out["registered_amount_cents"]=json!(a.amount_cents);out["duplicate"]=json!(result==2);ok(out)
 }
+fn parse_daily_usage(bytes:&[u8])->Option<Value>{
+    if bytes.is_empty()||bytes.len()>=2048{return None}
+    let out:Value=serde_json::from_slice(bytes).ok()?;
+    if !out.is_object()||out["daily_target_seconds"].as_u64().is_none_or(|n|n<840)||!out["daily_conservative_seconds"].as_f64().is_some_and(|n|n.is_finite()&&n>=0.)||!out["daily_silence_enabled"].is_boolean()||!out["daily_auto_speech_paused"].is_boolean()||!out["daily_reset_at"].is_string(){return None}
+    Some(out)
+}
+static PHONIC_HISTORY_CACHE:Mutex<Option<(String,u64,u64,Option<crate::agent_log::PhonicHistoryMinimum>)>>=Mutex::new(None);
+fn history_before_meter(account:&str,usage:&Value)->Option<crate::agent_log::PhonicHistoryMinimum>{
+    if usage["daily_history_imported"]==true{return None}
+    let day=usage["daily_day_start_epoch"].as_u64()?;let before=usage["daily_coverage_since_epoch"].as_u64()?;
+    if before<=day.saturating_add(300)||before-day>26*3600{return None}
+    let mut slot=PHONIC_HISTORY_CACHE.lock().ok()?;
+    if let Some((owner,d,b,result))=slot.as_ref(){if owner==account&&*d==day&&*b==before{return *result}}
+    let result=crate::agent_log::phonic_history_minimum(account,day,before);*slot=Some((account.into(),day,before,result));result
+}
+pub fn import_daily_history(a:Account)->Response{
+    let Some(id)=verified_phonic_identity(&a.account)else{return error(StatusCode::FORBIDDEN,"Geen geverifieerd lokaal account.")};
+    let Some(usage)=usage_snapshot(&a.account,a.reset_day)else{return error(StatusCode::SERVICE_UNAVAILABLE,"De lokale gebruiksstatistiek is nog niet beschikbaar.")};
+    if usage["daily_history_imported"]==true{return ok(usage)}
+    let Some(history)=history_before_meter(&a.account,&usage)else{return error(StatusCode::CONFLICT,"Geen bevestigde eerdere sessies van vandaag zonder overlap gevonden.")};
+    let (Some(day),Some(before))=(usage["daily_day_start_epoch"].as_u64(),usage["daily_coverage_since_epoch"].as_u64())else{return error(StatusCode::CONFLICT,"Geen veilige daggrens bevestigd.")};
+    let imported=unsafe{gskin_phonic_import_daily_history(c(&id).as_ptr(),day,before,history.samples,history.calls,history.first,history.last)};
+    if !matches!(imported,1|2){return error(StatusCode::CONFLICT,"Eerdere sessies niet toegevoegd; de dekking is gewijzigd.")}
+    usage_snapshot(&a.account,a.reset_day).map(ok).unwrap_or_else(||error(StatusCode::SERVICE_UNAVAILABLE,"Historische meting toegevoegd; status nog niet beschikbaar."))
+}
 pub(crate) fn usage_snapshot(account:&str,reset_day:i32)->Option<Value>{
-    let id=identity(account)?;if !crate::verified_work_owner(&id){return None}
+    let id=verified_phonic_identity(account)?;
     let used=unsafe{gskin_phonic_used_seconds(c(&id).as_ptr(),reset_day.clamp(1,31))};
     let (mut connected,mut estimated)=(0.0,0.0);unsafe{gskin_phonic_usage(c(&id).as_ptr(),reset_day.clamp(1,31),&mut connected,&mut estimated)};
     let mut buffer=vec![0u8;2048];let n=unsafe{gskin_phonic_daily_usage(c(&id).as_ptr(),reset_day.clamp(1,31),buffer.as_mut_ptr().cast(),buffer.len())};
-    let mut out:Value=serde_json::from_slice(buffer.get(..n)?).ok()?;out["used_seconds"]=json!(used.max(0));out["connected_seconds"]=json!(connected);out["estimated_seconds"]=json!(estimated);out["price_per_minute_usd"]=json!(0.07);Some(out)
+    let mut out:Value=parse_daily_usage(buffer.get(..n)?)?;out["usage_available"]=json!(true);out["used_seconds"]=json!(used.max(0));out["connected_seconds"]=json!(connected);out["estimated_seconds"]=json!(estimated);out["price_per_minute_usd"]=json!(0.07);out["daily_history_eligible"]=json!(history_before_meter(account,&out).is_some());Some(out)
 }
 pub fn status(a:Account)->Response {
-    let Some(id)=identity(&a.account) else{return error(StatusCode::BAD_REQUEST,"Geen geldig Focus-account.");};
+    let Some(id)=verified_phonic_identity(&a.account)else{return error(StatusCode::FORBIDDEN,"De lokale accountkoppeling is nog niet bevestigd.")};
     let (k,credential_state)=key_read(&id);let configured=k.is_some();drop(k);
-    let Some(mut usage)=usage_snapshot(&id,a.reset_day)else{return error(StatusCode::FORBIDDEN,"Geen geverifieerde lokale gebruiksstatistiek.")};
+    let mut usage=usage_snapshot(&a.account,a.reset_day).unwrap_or_else(||json!({"usage_available":false,"usage_error":"De lokale gebruiksstatistiek is nog niet beschikbaar."}));
     let active_account=ACCOUNT.lock().ok().and_then(|a|a.clone()).as_deref()==Some(&id);
     let state=if active_account{STATE.lock().ok().and_then(|s|s.clone()).unwrap_or(json!({"state":"idle","active":false,"armed":false}))}else{json!({"state":"idle","active":false,"armed":false})};
     usage["configured"]=json!(configured);usage["credential_state"]=json!(credential_state);usage["state"]=state;usage["model"]=json!("phonic-1.1");usage["starter_credits_usd"]=json!(30);ok(usage)
@@ -939,7 +967,7 @@ fn start_kind_inner(a:Start,remote:Option<(u64,mpsc::Sender<Value>)>,prepared:Op
     if unsafe{gskin_phonic_test_voice_active()}!=0{return Err((StatusCode::CONFLICT,"Wacht tot de stemtest klaar is."))}
     if unsafe{gskin_phonic_calibrating()}!=0{return Err((StatusCode::CONFLICT,"Wacht tot de lokale echokalibratie klaar is."))}
     let Some(id)=identity(&a.account) else{return Err((StatusCode::BAD_REQUEST,"Geen geldig Focus-account."));};
-    if (a.melding_vraag||announcement.is_some_and(|m|m.automatisch&&!m.budget_expliciet))&&!automatic_budget_permitted(&id){return Err((StatusCode::CONFLICT,"Meldingen blijven bewaard; dagrichtwaarde bereikt."));}
+    if (a.melding_vraag||announcement.is_some_and(|m|m.automatisch&&!m.budget_expliciet))&&!automatic_budget_permitted_id(&id){return Err((StatusCode::CONFLICT,"Meldingen blijven bewaard; dagrichtwaarde bereikt."));}
     if a.melding_vraag&&(remote.is_some()||!a.delen||!crate::screen_lock::speech_permitted(true,crate::screen_lock::epoch(),crate::screen_lock::mute_epoch())||ACCOUNT.lock().ok().and_then(|a|a.clone()).as_deref()!=Some(&id)){return Err((StatusCode::CONFLICT,"Meldingen blijven bewaard."));}
     if !(1..=428).contains(&a.limit_minutes)||!(1..=31).contains(&a.reset_day)||a.voice.is_empty()||a.voice.len()>100||
         !a.voice.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-'){return Err((StatusCode::BAD_REQUEST,"Ongeldige stem of budgetlimiet."));}
@@ -1702,7 +1730,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
     // Local informational notification, independent of the current
     // conversation transport; never forwarded to Phonic or a remote socket.
     if kind=="daily_budget_crossed"{
-        if let (Some(account),Some(day))=(v["account"].as_str().and_then(identity),v["notice_id"].as_str().filter(|s|(9..=12).contains(&s.len())&&s.bytes().all(|b|b.is_ascii_digit()))){
+        if let (Some(account),Some(day))=(v["account"].as_str().and_then(crate::verified_work_owner_for_hash),v["notice_id"].as_str().filter(|s|(9..=12).contains(&s.len())&&s.bytes().all(|b|b.is_ascii_digit()))){
             if crate::verified_work_owner(&account){if let Some(window)=crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")){
                 let Some(reset)=v["daily_reset_at"].as_str().filter(|s|s.len()<=40&&s.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'-'|b':'|b'T'|b'Z')))else{return};
                 let Some(target)=v["daily_target_seconds"].as_u64().filter(|n|(840..=900_000).contains(n))else{return};let Some(seconds)=v["daily_conservative_seconds"].as_f64().filter(|n|n.is_finite()&&*n>=target as f64&&*n<=900_000.)else{return};
@@ -2327,6 +2355,13 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
         assert!(!wake_id_current(4,"fixture@example.invalid",&old));
     }
     #[test] fn native_graph_cleanup_no_hardware(){assert_eq!(unsafe{gskin_phonic_verify_graph_cleanup()},0);}
+    #[test] fn phonic_usage_identity_owner_guard(){
+        let owner="phonic-usage-fixture@example.invalid";let other="different@example.invalid";
+        crate::bind_work_owner("fixture-cookie",Some(owner));
+        let hash=identity(owner).unwrap();assert_eq!(verified_phonic_identity(owner),Some(hash.clone()));assert_eq!(crate::verified_work_owner_for_hash(&hash).as_deref(),Some(owner));assert!(verified_phonic_identity(&hash).is_none());assert!(verified_phonic_identity(other).is_none());assert!(crate::verified_work_owner_for_hash(&identity(other).unwrap()).is_none());crate::clear_work_owner();
+        let data=br#"{"daily_target_seconds":840,"daily_conservative_seconds":20.5,"daily_silence_enabled":true,"daily_auto_speech_paused":false,"daily_reset_at":"2027-01-01T04:00:00Z"}"#;
+        assert!(parse_daily_usage(data).is_some());assert!(parse_daily_usage(&data[..20]).is_none());assert!(parse_daily_usage(b"{}").is_none());
+    }
     #[test] fn daily_meter_dst_and_silence(){assert_eq!(unsafe{gskin_phonic_verify_daily_meter()},0);}
     #[test] fn native_send_queue_and_fresh_welcome(){
         assert_eq!(unsafe{gskin_phonic_verify_send_queue()},0);

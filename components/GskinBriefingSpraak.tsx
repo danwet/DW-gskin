@@ -46,7 +46,18 @@ const abonneerPhonicConfig = (update:()=>void) => {
 
 function PhonicDagMeter({account}:{account:string}){
   const status=usePhonicDag(),budget=status.owner===account.trim().toLowerCase()?status.budget:null;
-  return <div className="gskin-phonic-dagmeter" role="progressbar" aria-label="Lokaal gemeten dagelijks Phonic-verbruik" aria-valuemin={0} aria-valuemax={100} aria-valuenow={budget?Math.round(budget.ratio*100):undefined} aria-valuetext={budget?undefined:"Verbruik nog niet beschikbaar"}>{budget&&<span style={{width:`${budget.ratio*100}%`}}/>}</div>;
+  const meter=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const el=meter.current,wave=el?.closest<HTMLElement>("#gskin-briefing-lijnen"),hero=wave?.closest<HTMLElement>(".atelier-hero");if(!el||!wave||!hero)return;
+    const line=hero.parentElement?.querySelector<HTMLElement>(".atelier-focus-agendalijn");let frame=0;
+    const measure=()=>{frame=0;const w=wave.getBoundingClientRect(),h=hero.getBoundingClientRect();const divider=line&&!line.hidden?line.getBoundingClientRect().top:h.bottom;const scale=wave.offsetHeight?w.height/wave.offsetHeight:1;if(!scale||!w.height)return;
+      // Fixed resting wave envelope, not the changing speech amplitude. The
+      // meter stays in the space halfway to the real divider without clipping.
+      const lower=w.top+w.height*.64,center=(lower+divider)/2;const top=Math.min(center-2*scale,h.bottom-6*scale,divider-6*scale);if(top>lower)el.style.top=`${(top-w.top)/scale}px`;else el.style.removeProperty("top");};
+    const schedule=()=>{if(!frame)frame=requestAnimationFrame(measure);};const ro=new ResizeObserver(schedule);ro.observe(hero);ro.observe(wave);if(line)ro.observe(line);const mo=new MutationObserver(schedule);if(line)mo.observe(line,{attributes:true,attributeFilter:["style","hidden"]});window.addEventListener("resize",schedule);measure();schedule();
+    return()=>{if(frame)cancelAnimationFrame(frame);ro.disconnect();mo.disconnect();window.removeEventListener("resize",schedule);};
+  },[]);
+  return <div ref={meter} className="gskin-phonic-dagmeter" role="progressbar" aria-label="Lokaal gemeten dagelijks Phonic-verbruik" aria-valuemin={0} aria-valuemax={100} aria-valuenow={budget?Math.round(budget.ratio*100):undefined} aria-valuetext={budget?undefined:"Verbruik nog niet beschikbaar"}>{budget&&<span style={{width:`${budget.ratio*100}%`}}/>}</div>;
 }
 
 export function GskinBriefingSpraak({ account, tekst, stemming, desktop, onLezen, onGehoord, legeTekst, berichtSleutel, replayScope, voorbereideAudio, wachtOpBoodschap, actieVoorrang }: {
