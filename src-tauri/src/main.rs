@@ -23,6 +23,7 @@ mod tavily;
 mod specialist_monitor;
 mod weer;
 mod kaart_data;
+mod ov_metadata;
 mod windy_webcams;
 mod route_monitor;
 mod werkrit_schema;
@@ -1910,6 +1911,10 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         (Method::POST,"/native/phonic-remote/pair") => {
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
             let Ok(Json(a))=Json::<remote_sam::Pair>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};remote_sam::pair(a)
+        }
+        (Method::POST,"/native/ov-metadata") => {
+            if gskin.sessie().await.lock().await.is_empty()||crate::screen_lock::locked(){return StatusCode::FORBIDDEN.into_response();}
+            let Ok(Json(a))=Json::<ov_metadata::Vraag>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};ov_metadata::metadata(a).await
         }
         (Method::GET,"/native/kaart-vluchtroute") => {
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}

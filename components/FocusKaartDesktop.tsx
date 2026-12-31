@@ -1,4 +1,6 @@
 "use client";
+import {KaartOvPopupRegels} from './KaartOvPopupRegels';
+import {leesOvMetadata,type OvPopupMetadata} from '@/lib/gev/kaart-ov-popup';
 import { FocusKaartMelding, useKaartMelding } from './FocusKaartMelding';
 
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
@@ -76,6 +78,11 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   const [vliegtuigZicht,setVliegtuigZicht]=useState<VliegtuigZicht>(()=>leesVliegtuigZicht(undefined)),vliegtuigSnapshot=useRef<KaartSnapshot|null>(null);
   const [beschikbaar,setBeschikbaar]=useState(false);
   const [punt,setPunt]=useState<KaartSelectie|null>(null);
+  const [ovLookup,setOvLookup]=useState<{sleutel:string;data:OvPopupMetadata}|null>(null);
+  const ovPopupSleutel=punt?.laag==='ov'&&punt.ov?JSON.stringify([punt.sleutel,punt.ov.routeId,punt.ov.tripId,punt.ov.realtimeTripId]):null;
+  useEffect(()=>{const b=punt?.laag==='ov'?punt.ov:null;const sleutel=ovPopupSleutel;setOvLookup(null);if(!native||!actief||!beschikbaar||privacyOccluded||!b||!sleutel||!b.routeId&&!b.tripId&&!b.realtimeTripId)return;
+    const c=new AbortController();void fetch('/native/ov-metadata',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',signal:AbortSignal.any([c.signal,AbortSignal.timeout(45000)]),body:JSON.stringify({routeId:b.routeId,tripId:b.tripId,realtimeTripId:b.realtimeTripId})}).then(r=>r.ok?r.json():null).then(d=>{const data=leesOvMetadata(d);if(!c.signal.aborted&&data)setOvLookup({sleutel,data});}).catch(()=>{});return()=>c.abort();
+  },[native,actief,beschikbaar,privacyOccluded,punt?.sleutel,punt?.ov?.routeId,punt?.ov?.tripId,punt?.ov?.realtimeTripId]);
   const popup=useRef<HTMLDivElement>(null),klikBegin=useRef<{x:number;y:number}|null>(null);
   const [vluchtroute,setVluchtroute]=useState<{callsign:string;vertrek:string;bestemming:string}|null>(null);
   useEffect(()=>{const callsign=punt?.callsign;if(!native||!actief||!callsign||! /^[A-Z0-9]{4,9}$/i.test(callsign)){setVluchtroute(null);return;}const c=new AbortController();setVluchtroute(null);const timer=setTimeout(()=>{void fetch('/native/kaart-vluchtroute?'+new URLSearchParams({callsign,...(Number.isFinite(punt?.lat)&&Number.isFinite(punt?.lon)?{lat:String(punt?.lat),lon:String(punt?.lon)}:{})}).toString(),{cache:'no-store',signal:c.signal}).then(r=>r.ok?r.json():null).then(d=>{if(!c.signal.aborted&&d&&typeof d.vertrek==='string'&&typeof d.bestemming==='string')setVluchtroute({callsign,vertrek:d.vertrek,bestemming:d.bestemming});}).catch(()=>{});},250);return()=>{clearTimeout(timer);c.abort();};},[native,actief,punt?.callsign]);
@@ -553,7 +560,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
       {punt.laag==='iss'&&punt.sleutel==='25544'&&<small><a className="focus-kaart-live-link" href="https://www.nasa.gov/live/" target="_blank" rel="noopener noreferrer">Bekijk live ISS · NASA</a></small>}
       {punt.laag==='vulkanen'&&/^kilauea(?: volcano)?$/i.test(punt.label.normalize('NFD').replace(/[\u0300-\u036f]/g,''))&&<small><a className="focus-kaart-live-link" href="https://www.usgs.gov/volcanoes/kilauea/webcams" target="_blank" rel="noopener noreferrer">Bekijk live webcams · USGS</a></small>}
       {punt.laag==='vulkanen'&&/^mauna loa(?: volcano)?$/i.test(punt.label)&&<small><a className="focus-kaart-live-link" href="https://www.usgs.gov/volcanoes/mauna-loa/webcams" target="_blank" rel="noopener noreferrer">Bekijk live webcams · USGS</a></small>}
-      {punt.laag!=='webcams'&&<button className="focus-kaart-object-info" aria-label="Sluit kaartobjectinformatie" title={punt.callsign?"Positie geschat tussen ADS-B-metingen":undefined} onClick={()=>setPunt(null)}>{punt.label}{vluchtroute&&vluchtroute.callsign===punt.callsign&&<small title="Gebruikelijke callsign-route, niet bevestigd voor deze vlucht. Bron: ADSBDB">{vluchtroute.vertrek} → {vluchtroute.bestemming}</small>}{punt.registratie&&<small>Toestelregistratie: {punt.registratie}</small>}{punt.detail&&<small>{punt.detail}</small>}</button>}
+      {punt.laag!=='webcams'&&<button className="focus-kaart-object-info" aria-label="Sluit kaartobjectinformatie" title={punt.callsign?"Positie geschat tussen ADS-B-metingen":undefined} onClick={()=>setPunt(null)}>{punt.laag==='ov'?<KaartOvPopupRegels bron={punt.ov} metadata={ovLookup?.sleutel===ovPopupSleutel?ovLookup.data:null}/>:<>{punt.label}{vluchtroute&&vluchtroute.callsign===punt.callsign&&<small title="Gebruikelijke callsign-route, niet bevestigd voor deze vlucht. Bron: ADSBDB">{vluchtroute.vertrek} → {vluchtroute.bestemming}</small>}{punt.registratie&&<small>Toestelregistratie: {punt.registratie}</small>}{punt.detail&&<small>{punt.detail}</small>}</>}</button>}
     </div>}
   </div>;
 }

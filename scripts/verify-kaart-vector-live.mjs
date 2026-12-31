@@ -42,12 +42,12 @@ assert.deepEqual(beeldDonker,[false,false,true,true,false,false]);assert.equal(i
 
 advance(1000);assert(coords('vliegtuigen')[0]>4.5);assert.deepEqual(sources.get('focus-live-vliegtuigen-bron').data.features[1].geometry.coordinates,[4.7,52.1]);assert(live.ankerPunt(flight).x>before.x);assert.equal(flight.lon,4.5,'selection retains measured longitude');
 projection='globe';center={lng:-175.5,lat:-52.1};assert.equal(live.ankerPunt(flight),null,'back hemisphere cannot hold a moving popup');center={lng:4.5,lat:52.1};assert(live.ankerPunt(flight));projection='mercator';
-live.toonLaag('ov',{tijd:T,punten:[point('bus')]},'#66dac1');
+const ovMeta={routeId:'internal-route',tripId:'internal-trip',realtimeTripId:null,destination:'Fictieve eindhalte'};live.toonLaag('ov',{tijd:T,punten:[{...point('bus'),label:'Lijn onbekend',ov:ovMeta}]},'#66dac1');
 const ovLayer=layers.get('focus-live-ov');assert.equal(ovLayer.type,'symbol');assert.equal(ovLayer.layout['icon-size'],18/64);assert.equal(ovLayer.layout['icon-rotation-alignment'],'viewport');const ovSource=sources.get('focus-live-ov-bron');live.thema(true);live.thema(false);assert.deepEqual(ovDonker,[false,true,false]);assert.equal(sources.get('focus-live-ov-bron'),ovSource);
-live.toonLaag('ov',{tijd:T+1000,punten:[point('bus',4.6)]},'#66dac1');
+live.toonLaag('ov',{tijd:T+1000,punten:[{...point('bus',4.6),label:'Lijn onbekend',ov:ovMeta}]},'#66dac1');
 assert.deepEqual(coords('ov'),[4.5,52.1]);advance(325);assert(Math.abs(coords('ov')[0]-4.55)<.00001);
 advance(325);assert.deepEqual(coords('ov'),[4.6,52.1]);queryLayer='focus-live-ov';
-assert.match(live.kiesPunt({x:46,y:104}).detail,/Laatst gemeten OV-positie/);
+const ovSelection=live.kiesPunt({x:46,y:104});assert.equal(ovSelection.detail,undefined);assert.equal(ovSelection.label,'Lijn onbekend');assert.deepEqual(ovSelection.ov,ovMeta);
 live.toonLaag('scheepvaart',{tijd:T,punten:[point('civiel-0')]},'#70bec5');queryLayer='focus-live-scheepvaart';const ship=live.kiesPunt({x:45,y:104});assert(live.ankerPunt(ship));
 live.toonLaag('scheepvaart',{tijd:T+1000,punten:[point('civiel-0',4.7)]},'#70bec5');
 assert.deepEqual(coords('scheepvaart'),[4.7,52.1],'AIS index must not become a tracked vessel');assert.equal(live.ankerPunt(ship),null,'anonymous ship index is not a stable popup identity');

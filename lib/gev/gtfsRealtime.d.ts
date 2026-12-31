@@ -1,2 +1,2 @@
-export type VehiclePosition={id:string;lat:number;lon:number;bearing:number|null;speedMps:number|null;timestamp:number|null;routeId:string|null;label:string|null};
+export type VehiclePosition={id:string;lat:number;lon:number;bearing:number|null;speedMps:number|null;timestamp:number|null;routeId:string|null;tripId:string|null;directionId:number|null;label:string|null;realtimeTripId:string|null;tripShortName:string|null;commercialModeId:string|null;vehicleType:string|null;vehicleHeadsign:string|null;stopId:string|null;status:string|null;occupancy:string|null};
 export function decodeVehiclePositions(bytes:Uint8Array|ArrayBuffer):{version:string|null;timestamp:number|null;incrementality:number;entityCount:number;truncated:boolean;vehicles:VehiclePosition[]};

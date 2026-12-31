@@ -21,7 +21,7 @@ import type {KaartPlatform} from './kaart-platform';
 import type {KaartCameraStand,KaartPixel} from './kaart-viewer-contract';
 
 export type KaartPunt={lat:number;lon:number};
-export type KaartSelectie={label:string;detail?:string;callsign?:string;lat?:number;lon?:number;laag:string;sleutel:string;wachtOpKaart?:boolean;registratie?:string;clusterSize?:number};
+export type KaartSelectie={label:string;detail?:string;callsign?:string;lat?:number;lon?:number;laag:string;sleutel:string;wachtOpKaart?:boolean;registratie?:string;clusterSize?:number;ov?:import('./kaart-ov-popup').OvPopupBron};
 export type KaartLaag='satelliet'|'kaart';
 export type KaartDoel=KaartPunt&{hoogte:number;label?:string;webcamCluster?:boolean};
 import {geldigPunt,STARTWERELD} from './kaart-doelen';
@@ -270,11 +270,11 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
     for(const [key,m] of markers)if(!ids.has(key)){entry.iconen!.remove(m.marker as C.Billboard);markers.delete(key);}
     for(const p of snapshot.punten){
       const target=C.Cartesian3.fromDegrees(p.lon,p.lat,500),current=markers.get(p.id);
-      const detail=isFlight?p.detail:[p.detail,'Laatst gemeten OV-positie'].filter(Boolean).join(' · ');
-      if(current){current.van=C.Cartesian3.clone(current.marker.position);current.doel=target;current.punt=p;current.start=now;current.marker.id={laag:id,sleutel:p.id,label:p.label,detail,callsign:isFlight&&!p.militair?p.label:undefined,lat:isFlight?p.lat:undefined,lon:isFlight?p.lon:undefined,registratie:isFlight?p.registratie:undefined};if(isFlight){const b=current.marker as C.Billboard;b.rotation=-C.Math.toRadians(p.richting??0);b.setImage(p.militair?'militair-'+vervoerDonker:'vliegtuig-'+vervoerDonker,p.militair?militairBeeld():civielVliegtuigBeeld());if(p.militair)b.position=target;}}
+      const detail=isFlight?p.detail:undefined;
+      if(current){current.van=C.Cartesian3.clone(current.marker.position);current.doel=target;current.punt=p;current.start=now;current.marker.id={laag:id,sleutel:p.id,label:p.label,detail,ov:isFlight?undefined:p.ov,callsign:isFlight&&!p.militair?p.label:undefined,lat:isFlight?p.lat:undefined,lon:isFlight?p.lon:undefined,registratie:isFlight?p.registratie:undefined};if(isFlight){const b=current.marker as C.Billboard;b.rotation=-C.Math.toRadians(p.richting??0);b.setImage(p.militair?'militair-'+vervoerDonker:'vliegtuig-'+vervoerDonker,p.militair?militairBeeld():civielVliegtuigBeeld());if(p.militair)b.position=target;}}
       else{
         const initial=isFlight?geschattePositie(p,now):target;
-        const marker:Marker=isFlight?entry.iconen!.add({position:initial,image:p.militair?militairBeeld():civielVliegtuigBeeld(),width:25,height:25,rotation:-C.Math.toRadians(p.richting??0),alignedAxis:C.Cartesian3.UNIT_Z,disableDepthTestDistance:Number.POSITIVE_INFINITY,id:{laag:id,sleutel:p.id,label:p.label,detail,callsign:p.militair?undefined:p.label,lat:p.lat,lon:p.lon,registratie:p.registratie}}):entry.iconen!.add({position:initial,image:vervoerBeeld(),width:OV_ICON_SIZE,height:OV_ICON_SIZE,disableDepthTestDistance:Number.POSITIVE_INFINITY,id:{laag:id,sleutel:p.id,label:p.label,detail}});
+        const marker:Marker=isFlight?entry.iconen!.add({position:initial,image:p.militair?militairBeeld():civielVliegtuigBeeld(),width:25,height:25,rotation:-C.Math.toRadians(p.richting??0),alignedAxis:C.Cartesian3.UNIT_Z,disableDepthTestDistance:Number.POSITIVE_INFINITY,id:{laag:id,sleutel:p.id,label:p.label,detail,callsign:p.militair?undefined:p.label,lat:p.lat,lon:p.lon,registratie:p.registratie}}):entry.iconen!.add({position:initial,image:vervoerBeeld(),width:OV_ICON_SIZE,height:OV_ICON_SIZE,disableDepthTestDistance:Number.POSITIVE_INFINITY,id:{laag:id,sleutel:p.id,label:p.label,detail,ov:p.ov}});
         markers.set(p.id,{marker,punt:p,van:C.Cartesian3.clone(initial),doel:target,start:now});
       }
     }

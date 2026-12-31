@@ -1,6 +1,7 @@
 import {kaartLaagBeschikbaar,type KaartPlatform} from './kaart-platform';
 import {decodeerBrugKaartlaag,type KaartBrugLees,type KaartBrugBron} from './kaart-web-bridge';
 import {decodeVehiclePositions} from './gtfsRealtime.js';
+import {ovPubliekeTekst,type OvPopupBron} from './kaart-ov-popup';
 import {normalizeEarthquakeSnapshot} from './quake-records.js';
 import {parseNatuurEvents} from './natuur-events';
 
@@ -40,7 +41,7 @@ export const MEER_LAGEN=[
  ['Kaartplaatsen & infrastructuur','OpenStreetMap · bron en toegestane gegevens'],
  ['Radio & natuurwaarnemingen','Radio Browser / iNaturalist · koppeling nodig'],
 ] as const;
-export type KaartPuntData={id:string;lat:number;lon:number;label:string;clusterSize?:number;detail?:string;lijn?:number[];fileGemeld?:boolean;fileErnst?:"oranje"|"rood";fileRouteLijn?:number[];fileKaartLijn?:number[];fileVertragingSec?:number;fileWeg?:string;kleur?:string;richting?:number;snelheidKmh?:number;gemetenOp?:number;registratie?:string;militair?:boolean};
+export type KaartPuntData={id:string;lat:number;lon:number;label:string;clusterSize?:number;detail?:string;lijn?:number[];fileGemeld?:boolean;fileErnst?:"oranje"|"rood";fileRouteLijn?:number[];fileKaartLijn?:number[];fileVertragingSec?:number;fileWeg?:string;kleur?:string;richting?:number;snelheidKmh?:number;gemetenOp?:number;registratie?:string;militair?:boolean;ov?:OvPopupBron};
 export type KaartSnapshot={punten:KaartPuntData[];tijd:number;radar?:{pad:string;host:string};status?:string;catalogus?:import("./satellieten").SatellietCatalogus;satellietPosities?:import("./satellieten").SatellietPositie[]};
 const text=(v:unknown,n=100)=>typeof v==='string'?v.trim().slice(0,n):'';
 const num=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)?v:null;
@@ -64,7 +65,7 @@ export function parseFlights(d:any,now=Date.now()):KaartSnapshot{
 export function parseOV(bytes:Uint8Array,now=Date.now()):KaartSnapshot{
  const d=decodeVehiclePositions(bytes);
  if(d.truncated||d.incrementality!==0||!d.timestamp||!age(epoch(d.timestamp),now,600_000))throw Error('Geen actuele OV-stand');
- return {tijd:epoch(d.timestamp),punten:d.vehicles.filter(a=>a.timestamp&&age(epoch(a.timestamp),now,300_000)).slice(0,3500).map(a=>({id:a.id,lat:a.lat,lon:a.lon,label:a.label||'OV-voertuig',detail:a.routeId?'Lijn '+a.routeId:undefined,richting:a.bearing??undefined}))};
+ return {tijd:epoch(d.timestamp),punten:d.vehicles.filter(a=>a.timestamp&&age(epoch(a.timestamp),now,300_000)).slice(0,3500).map(a=>({id:a.id,lat:a.lat,lon:a.lon,label:'Lijn onbekend',ov:{routeId:a.routeId,tripId:a.tripId,realtimeTripId:a.realtimeTripId,destination:ovPubliekeTekst(a.vehicleHeadsign)},richting:a.bearing??undefined}))};
 }
 export function parseQuakes(d:any,now=Date.now()):KaartSnapshot{
  const rows=normalizeEarthquakeSnapshot(d);const t=num(d?.metadata?.generated);

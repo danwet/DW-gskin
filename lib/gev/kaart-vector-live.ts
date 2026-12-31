@@ -140,8 +140,8 @@ type Collection={type:'FeatureCollection';features:LiveFeature[]};
 const leeg:Collection={type:'FeatureCollection',features:[]};
 function selectie(e:Entry,m:Marker):KaartSelectie{
  const p=m.punt,isFlight=e.id==='vliegtuigen';
- const detail=e.id==='ov'?[p.detail,'Laatst gemeten OV-positie'].filter(Boolean).join(' · '):p.detail;
- return {laag:e.id,sleutel:p.id,label:p.label,detail,...(isFlight&&!p.militair?{callsign:p.label,lat:p.lat,lon:p.lon,registratie:p.registratie}:{})};
+ const detail=e.id==='ov'?undefined:p.detail;
+ return {laag:e.id,sleutel:p.id,label:p.label,detail,...(e.id==='ov'?{ov:p.ov}:{}),...(isFlight&&!p.militair?{callsign:p.label,lat:p.lat,lon:p.lon,registratie:p.registratie}:{})};
 }
 // Radar stays beneath all overlays, including existing private route lines.
 function eersteOverlay(map:MapLibreMap):string|undefined{

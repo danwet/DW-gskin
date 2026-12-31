@@ -1,0 +1,2 @@
+import {ovPopupRegels,type OvPopupBron,type OvPopupMetadata} from "@/lib/gev/kaart-ov-popup";
+export function KaartOvPopupRegels({bron,metadata}:{bron?:OvPopupBron;metadata?:OvPopupMetadata|null}){const r=ovPopupRegels(bron,metadata);return <><span className="focus-kaart-ov-lijn">{r.title}</span><span className="focus-kaart-ov-bestemming">{r.destination}</span><small className="focus-kaart-ov-vervoerder">{r.carrier}</small></>;}
