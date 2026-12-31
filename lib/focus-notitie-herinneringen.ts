@@ -1,6 +1,13 @@
 type TitelMetadata={id:string;title:string;reminderLabel?:string};
 type Herinnering=TitelMetadata;
 
+const ONDERZOEK_PREFIX="Uitgezocht:";
+/** Deliberate research-origin labels only; never infer origin from a title. */
+export const uitgezochtOnderwerp=(label:string|undefined):string|null=>{
+ const clean=label?.trim()??"";if(!clean.startsWith(ONDERZOEK_PREFIX+" "))return null;
+ const topic=clean.slice(ONDERZOEK_PREFIX.length).trim();return topic||null;
+};
+
 /** Short topic only; prefer the verified stored subject and never invent a different entity. */
 export function compacteMemoLabel(label:string|undefined,titel:string):string{
  const compact=(raw:string)=>{
@@ -14,7 +21,14 @@ export function compacteMemoLabel(label:string|undefined,titel:string):string{
   while(out.length>1&&/^(?:de|het|een|van|voor|over|in|op|bij|naar|met|en|of|te)$/iu.test(out.at(-1)!))out.pop();
   return out.join(" ");
  };
+ const onderwerp=uitgezochtOnderwerp(label);
+ if(onderwerp)return `${ONDERZOEK_PREFIX} ${compact(onderwerp)||compact(titel)||"Memo"}`;
  return (label?compact(label):"")||compact(titel)||"Memo";
+}
+
+/** Use this only for an already confirmed research-origin memo. */
+export function onderzoekMemoLabel(label:string|undefined,titel:string):string{
+ return compacteMemoLabel(ONDERZOEK_PREFIX+" "+(uitgezochtOnderwerp(label)??compacteMemoLabel(label,titel)),titel);
 }
 
 /** Fresh owner-verified metadata may repair existing reminder titles, never create
@@ -27,7 +41,7 @@ export function herstelHerinneringTitels<T extends Herinnering>(huidig:T[],voorV
   const meta=titels.get(n.id),titel=meta?.title;
   if(!titel||!titel.trim()||titel.length>1000||titel===n.title||voorVerzoek.get(n.id)!==n.title)return n;
   gewijzigd=true;
-  return {...n,title:titel,reminderLabel:compacteMemoLabel(meta?.reminderLabel,titel)};
+  return {...n,title:titel,reminderLabel:uitgezochtOnderwerp(n.reminderLabel)?onderzoekMemoLabel(meta?.reminderLabel,titel):compacteMemoLabel(meta?.reminderLabel,titel)};
  });
  return gewijzigd?volgend:huidig;
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import {centreerPassendePostitTitel} from "@/lib/postit-title-fit";
+import {centreerPassendePostitTitel,pasOnderzoekTitel} from "@/lib/postit-title-fit";
+import {uitgezochtOnderwerp} from "@/lib/focus-notitie-herinneringen";
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {createPortal} from "react-dom";
 import {motion,type MotionStyle} from "framer-motion";
@@ -160,6 +161,7 @@ const Postit = defineComponent({
   component: ({ props }) => {
     const { klik, sleepStart } = gebruikActie(props);
     const actieTekst = props.titel.trim().replace(/^waarschuwing$/i, "Waarschuwing!");
+    const onderzoek = props.icoon === "notitie" ? uitgezochtOnderwerp(actieTekst) : null;
     const eerste = props.nummer === 1;
     const stijl = plakStijl(props.sleutel, props.nummer, eerste);
     const kantel = tekstKantel(props.sleutel, props.nummer);
@@ -177,8 +179,8 @@ const Postit = defineComponent({
           <span className="gskin2-sticky-deadline-tekst">{termijnWeergave(props.termijn)}</span>
           <span className="gskin2-sticky-swash gskin2-sticky-swash-deadline" aria-hidden="true">{swashTeken(props.swashDeadline)}</span>
         </span>}
-        <span className="gskin2-sticky-actie">
-          <span className="gskin2-sticky-actie-tekst">{actieMetBedrag(actieTekst)}</span>
+        <span className={`gskin2-sticky-actie${onderzoek ? " is-onderzoek" : ""}`}>
+          <span className="gskin2-sticky-actie-tekst">{onderzoek ? <><span className="gskin2-sticky-onderzoek-prefix">Uitgezocht:</span>{" "}<span className="gskin2-sticky-onderzoek-topic">{actieMetBedrag(onderzoek)}</span></> : actieMetBedrag(actieTekst)}</span>
           <span className="gskin2-sticky-swash gskin2-sticky-swash-actie" aria-hidden="true">{swashTeken(props.swashActie)}</span>
         </span>
         {props.detail && <span className="gskin2-sticky-afzender">{props.detail}</span>}
@@ -340,10 +342,11 @@ function plaatsActieSwashes(houder: HTMLElement) {
       const tekst = actie.querySelector<HTMLElement>(".gskin2-sticky-actie-tekst");
       const swash = actie.querySelector<HTMLElement>(".gskin2-sticky-swash-actie");
       if (!tekst || !swash) continue;
-      const enkelWoord = !/\s/.test((tekst.textContent ?? "").trim());
+      const topic = actie.classList.contains("is-onderzoek") ? pasOnderzoekTitel(actie,tekst) : null;
+      const enkelWoord = !topic && !/\s/.test((tekst.textContent ?? "").trim());
       actie.classList.toggle("is-een-woord", enkelWoord);
-      actie.style.setProperty("--actie-fit", "1");
-      let eenRegel=centreerPassendePostitTitel(actie,tekst);
+      if(!topic)actie.style.setProperty("--actie-fit", "1");
+      let eenRegel=topic ? false : centreerPassendePostitTitel(actie,tekst);
       if (enkelWoord&&!eenRegel) {
         const noot = actie.closest<HTMLElement>(".gskin2-sticky-noot");
         const woordBereik = document.createRange();
@@ -360,13 +363,13 @@ function plaatsActieSwashes(houder: HTMLElement) {
       }
       if(enkelWoord&&!eenRegel)eenRegel=centreerPassendePostitTitel(actie,tekst);
       const bereik = document.createRange();
-      bereik.selectNodeContents(tekst);
+      bereik.selectNodeContents(topic??tekst);
       let rechthoeken = Array.from(bereik.getClientRects()).filter(rect => rect.width > 0.5 && rect.height > 0.5);
       if (!rechthoeken.length) continue;
-      const eenWoord = !eenRegel&&tweedeRegelEenWoord(tekst, rechthoeken);
+      const eenWoord = !topic&&!eenRegel&&tweedeRegelEenWoord(tekst, rechthoeken);
       if (eenWoord !== actie.classList.contains("is-een-woord-regel2")) {
         actie.classList.toggle("is-een-woord-regel2", eenWoord);
-        bereik.selectNodeContents(tekst);
+        bereik.selectNodeContents(topic??tekst);
         rechthoeken = Array.from(bereik.getClientRects()).filter(rect => rect.width > 0.5 && rect.height > 0.5);
       }
       const laatsteMidden = Math.max(...rechthoeken.map(rect => rect.top + rect.height / 2));

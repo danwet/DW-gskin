@@ -39,11 +39,16 @@ fn partial_decision(text:&str)->Option<bool>{
  let save=["sla op wat je gevonden hebt","sla op wat je hebt gevonden","bewaar wat je hebt gevonden","bewaar wat je gevonden hebt","sla het voorlopige resultaat op","sla de voorlopige memo op","ja sla maar op","sla maar op","ja bewaar het maar","sla de memo op zoals hij is","bewaar de memo zoals hij is","accepteer de memo zoals hij is","laat de memo zo","ja accepteer de memo"];
  save.iter().any(|p|n==*p).then_some(true)
 }
-pub(crate) fn begin_background(owner:&str,id:u64,query:&str)->bool{
+pub(crate) fn begin_background(owner:&str,id:u64,query:&str)->bool{begin_background_product(owner,id,query,false)}
+/// The standing default is applied only to the same actual completed
+/// owner turn that the research classifier recognizes. Tool arguments
+/// alone cannot authorize a note and quick facts never enter this path.
+pub(crate) fn begin_background_research_default(owner:&str,id:u64,query:&str)->bool{begin_background_product(owner,id,query,true)}
+fn begin_background_product(owner:&str,id:u64,query:&str,default_research:bool)->bool{
     if query.trim().is_empty()||query.chars().count()>180||query.chars().any(|c|c.is_control()){return false}
-    let Ok(mut slot)=SLOT.lock()else{return false};let Some(s)=slot.as_mut().filter(|s|valid(s,owner)&&s.done&&!s.used&&combined_intent(&s.text))else{return false};
+    let Ok(mut slot)=SLOT.lock()else{return false};let Some(s)=slot.as_mut().filter(|s|valid(s,owner)&&s.done&&!s.used&&if default_research{crate::public_info::default_research_memo_intent(&s.text)}else{combined_intent(&s.text)})else{return false};
     let Ok(mut b)=BACKGROUND.lock()else{return false};if b.as_ref().is_some_and(|b|b.at.elapsed()<b.max_age){return false}
-    let allow_partial=explicit_partial_authorization(&s.text)||fresh_partial_product_policy(&s.text);
+    let allow_partial=default_research||explicit_partial_authorization(&s.text)||fresh_partial_product_policy(&s.text);
     s.used=true;*b=Some(Background{owner:owner.into(),id,epoch:s.epoch,at:Instant::now(),max_age:Duration::from_secs(180),query:clean_text(query,120),allow_partial,replace:None,claim:None});true
 }
 /// A new-memo authorization was durably captured on the original research
@@ -436,6 +441,20 @@ pub(crate) fn label(s:&str,fallback:&str)->String{
  let v=compact(s);let other=compact(fallback);
  let subject=if !v.is_empty()&&v!="Openbare bronnen"{v}else{other};
  if !subject.is_empty()&&subject.chars().count()<=50&&(1..=5).contains(&subject.split_whitespace().count()){subject}else{"Openbare bronnen".into()}
+}
+/// Receipt metadata is separate from the provider document title. Only
+/// a confirmed research memo gets the purple research-post-it prefix.
+pub(crate) fn research_postit_label(subject:&str,research:bool)->String{
+ if !research{return subject.into()}
+ let mut topic=subject.trim();while let Some(rest)=topic.strip_prefix("Uitgezocht:"){topic=rest.trim_start()}
+ let topic=label(topic,topic);format!("Uitgezocht: {topic}")
+}
+#[cfg(test)]#[test]fn research_postit_prefix_exact_and_idempotent(){
+ assert_eq!(research_postit_label("Fictief Merk",true),"Uitgezocht: Fictief Merk");
+ assert_eq!(research_postit_label("Uitgezocht: Fictief Merk",true),"Uitgezocht: Fictief Merk");
+ assert_eq!(research_postit_label("Uitgezocht: Uitgezocht: Bibliotheek",true),"Uitgezocht: Bibliotheek");
+ assert_eq!(research_postit_label("Gewone notitie",false),"Gewone notitie");
+ assert_eq!(research_postit_label("Fictief Merk Website Ontwikkeltool versus Ander systeem",true),"Uitgezocht: Fictief Merk");
 }
 fn block_ok(v:&Value,creation:bool)->bool{let Some(kind)=v["kind"].as_str()else{return false};let Some(t)=v["text"].as_str()else{return false};if kind=="image"{return !creation&&t.is_empty()&&recipe_media(&v["media"]).is_some()}t.chars().count()<=4000&&!t.chars().any(|c|c.is_control())&&(kind=="divider"&&t.trim().is_empty()||!t.trim().is_empty())&&if creation{matches!(kind,"heading"|"subheading"|"paragraph"|"divider")&&v.get("url").is_none_or(|u|u.as_str()==Some("")||u.is_null())}else{matches!(kind,"title"|"subtitle"|"date"|"heading"|"subheading"|"paragraph"|"divider"|"source")}}
 fn clean_blocks(b:&[Value],creation:bool)->Option<Vec<Value>>{if b.is_empty()||b.len()>60||b.iter().any(|v|!block_ok(v,creation))||b.iter().map(|v|v["text"].as_str().unwrap_or("").chars().count()).sum::<usize>()>16000{return None}Some(b.iter().map(|v|if v["kind"]=="image"&&!creation{json!({"kind":"image","text":"","media":recipe_media(&v["media"]).unwrap()})}else if v["kind"]=="source"&&!creation{json!({"kind":v["kind"],"text":v["text"],"url":v["url"]})}else{json!({"kind":v["kind"],"text":v["text"]})}).collect())}

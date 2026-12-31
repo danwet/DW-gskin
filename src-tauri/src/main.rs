@@ -2223,6 +2223,8 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             if !pending_saved{let pending_resolved=retry_attempt.as_ref().is_some_and(|attempt|if central_operation.is_some(){attempt.confirmed_provider_only()}else{attempt.confirmed()});if !quality_pending{if let Some(a)=assignment.as_mut(){a.confirmed(design.as_ref().is_some_and(|d|data.get("designSpecApplied")==Some(&d.style))||quality_waived||quality_limited);}if !pending_resolved&&central_operation.is_none(){let _=crate::office::record_assignment_outcome(&a.account,"sam","geslaagd",true);}}}
 
             crate::office::log_event(&a.account,"sam","notes_provider_confirmed","Google Docs-memo bevestigd","Een geldig document-ID en revisie zijn door de provider bevestigd.",false);memo_design::application(&a.account,design.as_ref().map(|d|&d.style),data.get("designSpecApplied"));
+            let research_reminder=editorial_research||body["researchAt"].as_u64().is_some()||doc["blocks"].as_array().and_then(|v|v.get(2)).is_some_and(|b|b["kind"]=="date"&&b["text"].as_str().is_some_and(|t|t.starts_with("Onderzocht op ")));
+            let label=label.map(|v|notes_voice::research_postit_label(&v,research_reminder));
             let reminder=label.as_ref().and_then(|label|memo_receipt::queue(&a.account,&request_id,id,title,url,label,Some(revision)));
             // Before mutation the exact original cookie/epoch was required.
             // After a confirmed write, same-owner cookie refresh cannot undo

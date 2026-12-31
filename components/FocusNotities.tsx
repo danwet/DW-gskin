@@ -9,7 +9,7 @@ import {useGskinDocumentvel} from "./GskinDocumentvel";
 import {abonneerSchermLock} from "@/lib/achtergrond-poll";
 import {bevestigdeNotitieMedia,geldigeNotitieMedia,type NotitieMedia} from "@/lib/focus-notitie-media";
 import {memoPapierOpmaak} from "@/lib/focus-notitie-opmaak";
-import {compacteMemoLabel,herstelHerinneringTitels,leesHerinneringStaat,ontvangHerinnering,verwijderHerinnering,hangHerinnering,geldigReceipt,verwijderBevestigdPrullenbak,type HerinneringStaat} from "@/lib/focus-notitie-herinneringen";
+import {compacteMemoLabel,onderzoekMemoLabel,herstelHerinneringTitels,leesHerinneringStaat,ontvangHerinnering,verwijderHerinnering,hangHerinnering,geldigReceipt,verwijderBevestigdPrullenbak,type HerinneringStaat} from "@/lib/focus-notitie-herinneringen";
 
 export type FocusNotitie={id:string;title:string;url:string;reminderLabel?:string};
 export type ArchiefNotitie=FocusNotitie&{createdAt:string;modifiedAt:string};
@@ -271,7 +271,7 @@ export function FocusNotitieDocument({account,note,native=true}:{account:string;
    {native&&<span className="atelier-acties-rechts"><button type="button" className="focus-ring" disabled={!document||dirty||conflict||bezig} onClick={()=>{if(!document||document.id!==note.id)return;
     const staat=leesStaat(account);
     if(staat.items.some(n=>n.id===note.id)){bewaarStaat(account,verwijderHerinnering(staat,note.id));vel?.sluit();}
-    else {const metadata:FocusNotitie={id:document.id,title:document.title,url:document.url,reminderLabel:compacteMemoLabel(document.reminderLabel??(note.title===document.title?note.reminderLabel:undefined),document.title)};bewaarStaat(account,hangHerinnering(staat,metadata));vel?.sluit();}
+    else {const label=document.reminderLabel??(note.title===document.title?note.reminderLabel:undefined);const onderzoek=document.blocks.some(b=>b.kind==="date"&&/^Onderzocht op .+$/u.test(b.text));const metadata:FocusNotitie={id:document.id,title:document.title,url:document.url,reminderLabel:onderzoek?onderzoekMemoLabel(label,document.title):compacteMemoLabel(label,document.title)};bewaarStaat(account,hangHerinnering(staat,metadata));vel?.sluit();}
    }}>{heeftPostit?"Post-it verwijderen":"Briefje ophangen"}</button></span>}
   </fieldset></footer>;
  const status=<>{conflict&&<p role="alert" className="text-[13px]">Google Docs bevat een nieuwere versie. Je lokale concept staat nog in de velden. Kopieer het desgewenst eerst; kies daarna ‘Nieuwste versie’.</p>}{fout&&<p role="alert" className="text-[13px]">{fout}</p>}{melding&&<span className="sr-only" role="status">{melding}</span>}{pdfMelding&&<p role="status" className="text-[13px]">{pdfMelding}</p>}</>;
