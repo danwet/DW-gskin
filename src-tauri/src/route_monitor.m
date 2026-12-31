@@ -2,6 +2,7 @@
 #import <MapKit/MapKit.h>
 #import <CoreLocation/CoreLocation.h>
 #include <math.h>
+#import <os/log.h>
 
 // Native MapKit requests: scheduled route monitoring and explicit work-map
 // requests return same-response local geometry, never persisted.
@@ -182,6 +183,7 @@ typedef struct { double lat; double lon; double nauwkeurigheid; } FocusRouteLoca
 @property(nonatomic) BOOL gevraagd;
 @property(nonatomic) BOOL toestemmingGevraagd;
 @property(nonatomic) BOOL toestemmingVragen;
+@property(nonatomic) BOOL herhaald;
 @end
 @implementation FocusRouteLocator
 -(void)stop {
@@ -211,17 +213,31 @@ typedef struct { double lat; double lon; double nauwkeurigheid; } FocusRouteLoca
         default: [self finish:2 fix:(FocusRouteLocation){0,0,0}];
     }
 }
+// One additional request inside the original 15 second deadline, only
+// after a transient unsuitable sample. No new permission prompt.
+-(void)retryOrFinish:(const char *)reason manager:(CLLocationManager *)manager {
+    os_log_info(OS_LOG_DEFAULT,"Focus location status: %{public}s",reason);
+    if(self.herhaald){[self finish:0 fix:(FocusRouteLocation){0,0,0}];return;}
+    self.herhaald=YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,500*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        if(self.manager==manager && manager.authorizationStatus==kCLAuthorizationStatusAuthorized)[manager requestLocation];
+    });
+}
 -(void)locationManager:(CLLocationManager *)manager didUpdateLocations:(NSArray<CLLocation *> *)locations {
     CLLocation *point=locations.lastObject;
     if(manager!=self.manager)return;
-    if(!point || !CLLocationCoordinate2DIsValid(point.coordinate) || point.horizontalAccuracy<0 || point.horizontalAccuracy>1700 || fabs([point.timestamp timeIntervalSinceNow])>120) {
-        [self finish:NO fix:(FocusRouteLocation){0,0,0}];return;
-    }
+    if(!point || !CLLocationCoordinate2DIsValid(point.coordinate)){[self retryOrFinish:"invalid" manager:manager];return;}
+    if(!isfinite(point.horizontalAccuracy)||point.horizontalAccuracy<0 || point.horizontalAccuracy>1700){[self retryOrFinish:"poor_accuracy" manager:manager];return;}
+    if(fabs([point.timestamp timeIntervalSinceNow])>120){[self retryOrFinish:"stale_sample" manager:manager];return;}
+    os_log_info(OS_LOG_DEFAULT,"Focus location status: confirmed");
     // Reduce precision here, before returning even to the local WebView.
     [self finish:YES fix:(FocusRouteLocation){round(point.coordinate.latitude*1000)/1000,round(point.coordinate.longitude*1000)/1000,point.horizontalAccuracy+100}];
 }
 -(void)locationManager:(CLLocationManager *)manager didFailWithError:(NSError *)error {
-    if(manager==self.manager)[self finish:error.code==kCLErrorDenied?2:0 fix:(FocusRouteLocation){0,0,0}];
+    if(manager!=self.manager)return;
+    if(error.code==kCLErrorLocationUnknown){[self retryOrFinish:"temporarily_unknown" manager:manager];return;}
+    os_log_info(OS_LOG_DEFAULT,"Focus location status: %{public}s",error.code==kCLErrorDenied?"permission_denied":"other_error");
+    [self finish:error.code==kCLErrorDenied?2:0 fix:(FocusRouteLocation){0,0,0}];
 }
 @end
 static int focus_route_location_impl(FocusRouteLocation *out,BOOL prompt) {
@@ -236,6 +252,7 @@ static int focus_route_location_impl(FocusRouteLocation *out,BOOL prompt) {
         [locator start];
     });
     if(dispatch_semaphore_wait(sem,dispatch_time(DISPATCH_TIME_NOW,15*NSEC_PER_SEC))!=0) {
+        os_log_info(OS_LOG_DEFAULT,"Focus location status: timeout");
         dispatch_async(dispatch_get_main_queue(), ^{[locator stop];locator=nil;});
         return 0;
     }

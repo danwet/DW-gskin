@@ -46,7 +46,7 @@ const abonneerPhonicConfig = (update:()=>void) => {
 
 function PhonicDagMeter({account}:{account:string}){
   const status=usePhonicDag(),budget=status.owner===account.trim().toLowerCase()?status.budget:null;
-  return budget?<div className="gskin-phonic-dagmeter" role="progressbar" aria-label="Lokaal gemeten dagelijks Phonic-verbruik" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(budget.ratio*100)}><span style={{width:`${budget.ratio*100}%`}}/></div>:null;
+  return <div className="gskin-phonic-dagmeter" role="progressbar" aria-label="Lokaal gemeten dagelijks Phonic-verbruik" aria-valuemin={0} aria-valuemax={100} aria-valuenow={budget?Math.round(budget.ratio*100):undefined} aria-valuetext={budget?undefined:"Verbruik nog niet beschikbaar"}>{budget&&<span style={{width:`${budget.ratio*100}%`}}/>}</div>;
 }
 
 export function GskinBriefingSpraak({ account, tekst, stemming, desktop, onLezen, onGehoord, legeTekst, berichtSleutel, replayScope, voorbereideAudio, wachtOpBoodschap, actieVoorrang }: {

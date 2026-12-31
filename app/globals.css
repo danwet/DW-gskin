@@ -3713,7 +3713,7 @@ button.menubalk-tab {
 .gskin2-dashboard .gskin2-rail-actions :is(button,a) {pointer-events:auto}
 .gskin-briefing-spraak-melding {position:absolute;right:4%;bottom:5px;color:var(--atelier-ink);font-size:12px}
 /* Informative, neutral Phonic day meter; not a speech control or limit. */
-.gskin-phonic-dagmeter {position:absolute;left:50%;bottom:4px;transform:translateX(-50%);width:min(112px,42%);height:4px;overflow:hidden;border-radius:4px;background:color-mix(in srgb,var(--atelier-muted) 20%,transparent);pointer-events:none}
+.gskin-phonic-dagmeter {position:absolute;left:50%;top:min(68%,calc(50% + 24px));transform:translateX(-50%);width:min(112px,42%);height:4px;overflow:hidden;border-radius:4px;background:color-mix(in srgb,var(--atelier-muted) 20%,transparent);pointer-events:none}
 .gskin-phonic-dagmeter>span {display:block;height:100%;border-radius:inherit;background:color-mix(in srgb,var(--atelier-muted) 55%,transparent)}
 /* Inline desktop web controls share the existing line area, never a new window. */
 .atelier-hero:has(.focus-web-sam-inline) {overflow:visible;z-index:2}
