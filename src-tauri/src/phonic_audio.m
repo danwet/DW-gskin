@@ -167,6 +167,48 @@ static NSInteger used(NSString *account,NSInteger resetDay) {
  // count measured silence above the first ten seconds at 5% of the rate.
  // Older calls lack this breakdown and retain their original upper estimate.
 static double silenceDiscount(double seconds){return .95*fmax(0,seconds-10);}
+// Informational day meter. The existing full-time monthly reservation
+// remains the independent safety budget; no daily cutoff is introduced.
+static NSCalendar *amsterdamCalendar(void){
+    NSCalendar *cal=[[NSCalendar alloc]initWithCalendarIdentifier:NSCalendarIdentifierGregorian];cal.timeZone=[NSTimeZone timeZoneWithName:@"Europe/Amsterdam"];return cal;
+}
+static NSDate *meterDayStart(NSDate*date){
+    NSCalendar*cal=amsterdamCalendar();
+    NSDate*start=[cal dateBySettingHour:5 minute:0 second:0 ofDate:date options:0];
+    if([date compare:start]==NSOrderedAscending)start=[cal dateByAddingUnit:NSCalendarUnitDay value:-1 toDate:start options:0];
+    return start;
+}
+static NSDate *meterDayNext(NSDate*start){return [amsterdamCalendar() dateByAddingUnit:NSCalendarUnitDay value:1 toDate:start options:0];}
+static NSString*meterDayID(NSDate*start){return [NSString stringWithFormat:@"%.0f",start.timeIntervalSince1970];}
+static NSString*meterKey(NSString*account){return [@"gskin.phonic.local-meter.v1." stringByAppendingString:account];}
+static NSString*meterISO(NSDate*d){return [[[NSISO8601DateFormatter alloc]init] stringFromDate:d];}
+static NSMutableDictionary*meterLoad(NSString*account,NSDate*now){
+    NSDictionary*stored=[NSUserDefaults.standardUserDefaults dictionaryForKey:meterKey(account)];
+    if([stored[@"since"] isKindOfClass:NSNumber.class]&&[stored[@"days"] isKindOfClass:NSDictionary.class])return [stored mutableCopy];
+    return [@{@"since":@(now.timeIntervalSince1970),@"days":@{}} mutableCopy];
+}
+// One monotonic interval into one or two local-day buckets. Silence
+// discount belongs only to its actual discounted tail, not the whole turn.
+static void meterAdd(NSMutableDictionary*ledger,NSDate*from,double elapsed,double discountFrom,BOOL preview){
+    if(!isfinite(elapsed)||elapsed<=0||elapsed>600||!isfinite(discountFrom))return;
+    NSMutableDictionary*days=[ledger[@"days"] mutableCopy];if(!days)days=[NSMutableDictionary new];
+    double offset=0;
+    while(offset<elapsed){
+        NSDate*at=[from dateByAddingTimeInterval:offset],*anchor=meterDayStart(at);
+        double length=fmin(elapsed-offset,[meterDayNext(anchor) timeIntervalSinceDate:at]);if(length<=0)break;
+        double discount=.95*fmax(0,offset+length-fmax(offset,discountFrom));
+        NSString*id=meterDayID(anchor);NSDictionary*old=days[id];
+        days[id]=@{@"connected":@([old[@"connected"] doubleValue]+(preview?0:length)),@"estimated":@([old[@"estimated"] doubleValue]+(preview?length:fmax(0,length-discount))),@"conservative":@([old[@"conservative"] doubleValue]+length)};
+        offset+=length;
+    }
+    for(NSString*key in [days.allKeys copy])if(key.doubleValue<from.timeIntervalSince1970-62*86400)[days removeObjectForKey:key];
+    ledger[@"days"]=days;
+}
+static void meterRecord(NSString*account,NSDate*from,double elapsed,double discountFrom,BOOL preview){
+    if(!account.length||!from||elapsed<=0)return;
+    NSMutableDictionary*ledger=meterLoad(account,from);meterAdd(ledger,from,elapsed,discountFrom,preview);
+    [NSUserDefaults.standardUserDefaults setObject:ledger forKey:meterKey(account)];
+}
 static NSString *usageAdjustmentKey(NSString*key,NSString*kind){return [NSString stringWithFormat:@"%@.%@",key,kind];}
 static double usageAdjustments(NSString*account,NSInteger resetDay,NSString*kind){
     NSDate *now=NSDate.date;NSCalendar *cal=utcCalendar();NSDate *day=cycleStart(now,resetDay);double total=0;
@@ -426,6 +468,8 @@ static id takePhonicSendUnit(NSMutableArray *queue){
 @property NSInteger pendingFrames, reserved, usedBefore, limitSeconds;
 @property NSTimeInterval playbackDeadline, audibleDeadline, lastAudioChunkAt;
 @property NSTimeInterval billingOpened,billingSilenceSince;
+@property NSTimeInterval meterTick;
+@property(nonatomic,strong) NSDate *meterWall;
 @property double billingDiscount;
 @property(nonatomic,strong) NSTimer *playbackWatchdog;
 @property(nonatomic,strong) NSString *budgetKey;
@@ -557,10 +601,20 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
     if(!waiting){[self.idleListenTimer invalidate];self.idleListenTimer=nil;return;}
     if(!self.idleListenTimer)[self armIdleListenTimer:idleListenSeconds];
 }
+- (void)syncDailyUsage:(BOOL)force {
+    if(!self.live||!self.billingOpened||!self.meterWall||!self.activeAccount.length)return;
+    double now=NSProcessInfo.processInfo.systemUptime,elapsed=now-self.meterTick;
+    if(elapsed<=0||(!force&&elapsed<1.0))return;
+    // Flush once per second or at real speech/terminal transitions, not every PCM packet.
+    double discountFrom=self.billingSilenceSince?fmax(0,self.billingSilenceSince+10-self.meterTick):elapsed;
+    meterRecord(self.activeAccount,self.meterWall,elapsed,discountFrom,NO);
+    self.meterWall=[self.meterWall dateByAddingTimeInterval:elapsed];self.meterTick=now;
+}
 - (void)billingSync {
+    BOOL silent=self.ready&&!self.userSpeaking&&![self.state isEqual:@"speaking"];
+    [self syncDailyUsage:(silent!=(self.billingSilenceSince>0))];
     if(!self.live||!self.ready||!self.billingOpened)return;
     double now=NSProcessInfo.processInfo.systemUptime;
-    BOOL silent=!self.userSpeaking&&![self.state isEqual:@"speaking"];
     if(silent){if(!self.billingSilenceSince)self.billingSilenceSince=now;}
     else if(self.billingSilenceSince){self.billingDiscount+=silenceDiscount(now-self.billingSilenceSince);self.billingSilenceSince=0;}
 }
@@ -1345,7 +1399,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                             }else if(workFocus){
                                 NSString *category=[params[@"categorie"] isKindOfClass:NSString.class]?params[@"categorie"]:@"";
                                 NSString *period=[params[@"periode"] isKindOfClass:NSString.class]?params[@"periode"]:@"";
-                                if(params.count==2&&[@[@"agenda",@"taken",@"mail",@"facturen",@"weer",@"team",@"opdrachten"] containsObject:category]&&[@[@"vandaag",@"morgen",@"open"] containsObject:period]){
+                                if(params.count==2&&[@[@"agenda",@"taken",@"mail",@"facturen",@"weer",@"team",@"opdrachten",@"spraakgebruik"] containsObject:category]&&[@[@"vandaag",@"morgen",@"open"] containsObject:period]){
                                     p.workSayInFlight=NO;p.workAudioSeen=NO;p.workAnswerAllowed=NO;
                                     [p beginToolWait:tid kind:@"work_focus" timeout:[category isEqual:@"weer"]?28:4];
                                     [p emitWorkEvent:@{@"type":@"work_focus",@"id":tid,@"account":p.activeAccount?:@"",@"parameters":params,@"generation":@(p.generation)}];
@@ -1579,7 +1633,7 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
         self.socket=[self.session webSocketTaskWithRequest:r];NSURLSessionWebSocketTask *socket=self.socket;
         __weak GskinPhonic *weakSender=self;
         self.sender=[[FocusPhonicSender alloc]initWithSocket:socket failure:^{onMain(^{GskinPhonic*p=weakSender;if(p&&p.socket==socket&&p.generation==g&&p.live)[p stop:YES reason:@"Verbinding met Phonic onderbroken."];});}];
-        self.billingOpened=NSProcessInfo.processInfo.systemUptime;[self.socket resume];
+        self.billingOpened=NSProcessInfo.processInfo.systemUptime;self.meterTick=self.billingOpened;self.meterWall=NSDate.date;[self.socket resume];
         NSMutableDictionary *c=[config mutableCopy];c[@"max_conversation_duration_sec"]=@(maxSeconds);
         [self send:c];[self receive];
         __weak GskinPhonic *weak=self;
@@ -1589,7 +1643,7 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
             if(elapsed>=maxSeconds){p.closeCause=@"duration_limit";[p stop:YES reason:nil];}
             else if(!p.ready&&elapsed>12){[p stop:YES reason:@"Phonic reageert niet."]; }
             else if(!p.remote&&!p.routeRefreshQueued)[p refreshAudioRoute]; // local 1s fallback for device-change notification loss
-            [p checkExactZeroCapture];[p updateIdleListenTimer]; // resume the normal eight-second limit after explicit screen sharing
+            [p syncDailyUsage:NO];[p checkExactZeroCapture];[p updateIdleListenTimer]; // resume the normal eight-second limit after explicit screen sharing
         }];
         };
         if(self.remote)open();else [self waitForCapture:g until:NSProcessInfo.processInfo.systemUptime+1.5 then:open];
@@ -1600,6 +1654,7 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
 }
 - (void)stop:(BOOL)rearm reason:(NSString *)reason {
     if(self.calibrating){self.armed=rearm&&self.armed;[self finishCalibration:@"Kalibratie gestopt."];return;}
+    [self syncDailyUsage:YES];
     BOOL wasLive=self.live,engineRunning=self.engine.isRunning;NSString*cause=safeCloseCause(reason,self.closeCause);
     BOOL partialTurn=!self.remote&&self.ready&&(self.userSpeaking||([self localSpeechRecently]&&!self.awaitingReply));
     BOOL unfinished=(!self.remote||self.workLive)&&!self.offerQuestion&&self.ready&&!self.screenHandoff&&(self.userSpeaking||[self localSpeechRecently]||(self.awaitingReply&&!self.sayWelcomeAwaiting&&(self.workLive?self.workProviderTurns:atomic_load(&callProviderTurns))>0)||self.pendingTools.count>0);
@@ -1626,7 +1681,7 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
         [NSUserDefaults.standardUserDefaults setDouble:[NSUserDefaults.standardUserDefaults doubleForKey:setup]+setupSeconds forKey:setup];
         [NSUserDefaults.standardUserDefaults setDouble:[NSUserDefaults.standardUserDefaults doubleForKey:discount]+fmin(saved,connected) forKey:discount];
     }
-    self.reserved=0;self.budgetKey=nil;self.started=nil;self.billingOpened=0;self.billingDiscount=0;self.billingSilenceSince=0;
+    self.reserved=0;self.budgetKey=nil;self.started=nil;self.meterWall=nil;self.meterTick=0;self.billingOpened=0;self.billingDiscount=0;self.billingSilenceSince=0;
     if(!rearm)self.armed=NO;
     if(wasLive){NSMutableDictionary *event=[@{@"type":@"ended",@"account":finishedAccount,@"remote":@(self.remote),@"message":reason?:@"",@"cause":cause} mutableCopy];if(!self.remote){event[@"audio_metrics"]=callAudioMetrics(engineRunning);event[@"partial_turn"]=@(partialTurn);event[@"unfinished_turn"]=@(unfinished);event[@"callback_call"]=@(self.callbackCall);event[@"callback_resumed"]=@(self.callbackResumed);event[@"unfinished_task"]=@(unfinishedTask);}else if(self.workLive){event[@"unfinished_turn"]=@(unfinished);event[@"unfinished_task"]=@(unfinishedTask);event[@"work_audio_metrics"]=@{@"frames":@(self.workCaptureFrames),@"voice":@(self.workVoiceFrames),@"turns":@(self.workProviderTurns),@"peak_db":@(callDbBucket(self.workMicPeak)),@"capture_age_ms":@(self.lastCaptureAt?(int)fmin(300000.,fmax(0.,100.*round((now-self.lastCaptureAt)*10.))):300000)};}[self emitWorkEvent:event];}
     self.offerQuestion=NO;self.offerSent=NO;self.offerPending=0;self.closeCause=nil;
@@ -1795,9 +1850,12 @@ int gskin_phonic_used_seconds(const char *account,int resetDay){return (int)used
 // its audio duration separately; the official provider balance remains leading.
 void gskin_phonic_record_preview_seconds(const char *account,int seconds){
     if(!account||seconds<=0||seconds>8)return;
-    NSString *key=dayKey(@(account),NSDate.date);NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
-    // A separate key prevents a later live-session reservation from overwriting preview use.
-    NSString *preview=usageAdjustmentKey(key,@"preview");[defaults setDouble:[defaults doubleForKey:preview]+seconds forKey:preview];
+    NSString *id=@(account);void(^record)(void)=^{
+        NSDate*now=NSDate.date;NSString *key=dayKey(id,now);NSUserDefaults *defaults=NSUserDefaults.standardUserDefaults;
+        // A separate key prevents a later live-session reservation from overwriting preview use.
+        NSString *preview=usageAdjustmentKey(key,@"preview");[defaults setDouble:[defaults doubleForKey:preview]+seconds forKey:preview];
+        meterRecord(id,[now dateByAddingTimeInterval:-seconds],seconds,seconds,YES);
+    };if(NSThread.isMainThread)record();else dispatch_sync(dispatch_get_main_queue(),record);
 }
 
 // Native UI reads the estimated bill and real open-line time separately.
@@ -1817,6 +1875,27 @@ void gskin_phonic_usage(const char *account,int resetDay,double *connected,doubl
         double line=fmax(0,total-unconnected-preview);if(connected)*connected=line;
         if(estimated)*estimated=fmax(0,line-discount)+preview;
     };if(NSThread.isMainThread)read();else dispatch_sync(dispatch_get_main_queue(),read);
+}
+size_t gskin_phonic_daily_usage(const char*account,char*result,size_t capacity){
+    if(!account||!result||capacity<2)return 0;NSString*id=@(account);__block NSData*data=nil;
+    void(^read)(void)=^{
+        GskinPhonic*p=instance();if([p.activeAccount isEqual:id])[p syncDailyUsage:YES];
+        NSDate*now=NSDate.date,*start=meterDayStart(now);NSMutableDictionary*ledger=meterLoad(id,now);
+        [NSUserDefaults.standardUserDefaults setObject:ledger forKey:meterKey(id)];
+        NSDictionary*day=ledger[@"days"][meterDayID(start)];
+        data=[NSJSONSerialization dataWithJSONObject:@{@"daily_connected_seconds":@(fmax(0,[day[@"connected"] doubleValue])),@"daily_estimated_seconds":@(fmax(0,[day[@"estimated"] doubleValue])),@"daily_conservative_seconds":@(fmax(0,[day[@"conservative"] doubleValue])),@"daily_target_seconds":@840,@"daily_reset_at":meterISO(meterDayNext(start)),@"daily_usage_available_since":meterISO([NSDate dateWithTimeIntervalSince1970:[ledger[@"since"] doubleValue]]),@"usage_is_estimate":@YES} options:0 error:nil];
+    };if(NSThread.isMainThread)read();else dispatch_sync(dispatch_get_main_queue(),read);
+    if(!data.length||data.length>=capacity)return 0;memcpy(result,data.bytes,data.length);result[data.length]=0;return data.length;
+}
+int gskin_phonic_verify_daily_meter(void){
+    NSISO8601DateFormatter*f=[NSISO8601DateFormatter new];NSDate*before=[f dateFromString:@"2027-03-28T02:59:50Z"],*after=[f dateFromString:@"2027-03-28T03:00:10Z"];
+    if(![meterISO(meterDayNext(meterDayStart(before))) isEqual:@"2027-03-28T03:00:00Z"]||![meterISO(meterDayStart(after)) isEqual:@"2027-03-28T03:00:00Z"])return 1;
+    NSMutableDictionary*l=[@{@"since":@0,@"days":@{}} mutableCopy];meterAdd(l,before,20,10,NO);
+    NSDictionary*a=l[@"days"][meterDayID(meterDayStart(before))],*b=l[@"days"][meterDayID(meterDayStart(after))];
+    if(fabs([a[@"connected"] doubleValue]-10)>.001||fabs([a[@"estimated"] doubleValue]-10)>.001||fabs([b[@"connected"] doubleValue]-10)>.001||fabs([b[@"estimated"] doubleValue]-.5)>.001)return 2;
+    meterAdd(l,after,5,5,YES);b=l[@"days"][meterDayID(meterDayStart(after))];if(fabs([b[@"estimated"] doubleValue]-5.5)>.001||fabs([b[@"connected"] doubleValue]-10)>.001||fabs([b[@"conservative"] doubleValue]-15)>.001)return 3;
+    NSDate*fall=[f dateFromString:@"2027-10-31T03:59:59Z"];if(![meterISO(meterDayNext(meterDayStart(fall))) isEqual:@"2027-10-31T04:00:00Z"])return 4;
+    return 0;
 }
 void gskin_phonic_meter(double *rms,double *peak){if(rms)*rms=atomic_load(&meterRMS);if(peak)*peak=atomic_load(&meterPeak);}
 

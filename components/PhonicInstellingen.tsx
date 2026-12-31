@@ -63,6 +63,7 @@ function useConfig(account:string) {
   },[account]);
   return [config,(patch:Partial<PhonicConfig>)=>{if(account)setConfig(bewaarPhonicConfig(account,patch));}] as const;
 }
+import {phonicDagBudget} from "@/lib/phonic-budget";
 const stateText={idle:"In rust",armed:"Wacht lokaal op ‘Hey Sam’",wake:"Hey Sam herkend",connecting:"Verbinding maken",listening:"Sam luistert",thinking:"Sam denkt",speaking:"Sam spreekt",error:"Niet beschikbaar"} as const;
 type PhonicInstellingenView="dashboard"|"settings"|"account"|"conversation";
 export function PhonicInstellingen({view}:{view:PhonicInstellingenView}){
@@ -141,9 +142,11 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
   const displayResetDay=mailBudget.passed&&mailBudget.reset?Number(mailBudget.reset.slice(8,10)):cfg.resetDay;
   useEffect(()=>{
     if(!desktop||!owner){setStatus(null);return;}
-    const c=new AbortController();
-    phonicStatus(owner,displayResetDay,c.signal).then(s=>{if(!c.signal.aborted)setStatus(s);}).catch(()=>{});
-    return()=>c.abort();
+    setStatus(null);const c=new AbortController();let timer:number|undefined;
+    const load=()=>{if(c.signal.aborted||document.visibilityState!=="visible")return;void phonicStatus(owner,displayResetDay,c.signal).then(s=>{if(c.signal.aborted)return;setStatus(s);const daily=phonicDagBudget(s);window.clearTimeout(timer);const next=daily?Math.max(1000,daily.reset-Date.now()+250):60_000;timer=window.setTimeout(load,state.active?Math.min(next,15000):next);}).catch(()=>{});};
+    const zicht=()=>{window.clearTimeout(timer);if(document.visibilityState==="visible")load();};
+    document.addEventListener("visibilitychange",zicht);load();
+    return()=>{c.abort();window.clearTimeout(timer);document.removeEventListener("visibilitychange",zicht);};
   },[desktop,owner,displayResetDay,state.active]);
   useEffect(()=>{setCredential("");setVoices([]);setError("");},[owner]);
   const refresh=async()=>{if(owner)setStatus(await phonicStatus(owner,displayResetDay));};
@@ -167,7 +170,8 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
     try{const r=await phonicPost<{voices:{id:string;name:string}[]}>("voices",{account:owner});setVoices(r.voices);await refresh();}
     catch(e){setError(e instanceof Error?e.message:"Stemmen niet beschikbaar.");}finally{setPending(false);}
   }
-  const b=status?budgetPhonic(status.estimated_seconds??status.used_seconds,cfg.limitMinutes):null;
+  const b=status&&typeof status.estimated_seconds==="number"&&Number.isFinite(status.estimated_seconds)&&status.estimated_seconds>=0?budgetPhonic(status.estimated_seconds,cfg.limitMinutes):null;
+  const dag=phonicDagBudget(status,now.getTime());
   const reset=phonicResetDatum(cfg.resetDay,now);
   const resetLabel=reset.toLocaleString("nl-NL",{day:"numeric",month:"long",year:"numeric",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Amsterdam"});
   const blocked=!desktop||!owner;
@@ -230,10 +234,16 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
     </div>}
     {!blocked&&budgetView&&<div className={card+" p-4 space-y-3"}>
       <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2"><Wallet size={19} style={{color:accent}}/><h4 className="text-[17px] font-semibold">Maandbudget</h4></div><span className="text-[11px] text-[var(--muted)]">Starter · USD</span></div>
+      <div className="rounded-xl border border-[var(--line)] p-3 space-y-2">
+        <div className="flex justify-between gap-2 text-[13px]"><span className="font-medium">Dagverbruik · lokale verbindingstijd</span><strong>{dag?`${(dag.seconds/60).toFixed(1).replace(".",",")} / 14 min.`:"Nog niet beschikbaar"}</strong></div>
+        <div role="progressbar" aria-label="Lokaal gemeten dagverbruik" aria-valuemin={0} aria-valuemax={100} aria-valuenow={dag?Math.round(dag.ratio*100):undefined} className="h-1 overflow-hidden rounded-full bg-[var(--line)]"><span className="block h-full rounded-full bg-[var(--muted)]" style={{width:`${(dag?.ratio??0)*100}%`}}/></div>
+        <p className="text-[11px] text-[var(--muted)]">Lokale verbindingstijd inclusief stemvoorbeelden, zonder aftrek van geschatte stiltekorting. Dagelijks vanaf 05:00 Nederlandse tijd; geen daglimiet. Geen officiële facturatiemeting.{dag?.availableSince?` Eerste meting: ${new Date(dag.availableSince).toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"})}.`:""}</p>
+      </div>
       <div className="grid grid-cols-2 gap-3">
         <div className="rounded-xl border border-[var(--line)] p-3"><p className="text-[11px] text-[var(--muted)]">Geschat verbruikt</p><div className="mt-1 text-[24px] font-semibold tracking-tight">{b?formatDollar(b.spent):"—"}</div><p className="text-[11px] text-[var(--muted)]">{b?b.minutes.toFixed(1).replace(".",",")+" geschat factureerbare min.":"Nog niet geladen"}</p></div>
-        <div className="rounded-xl border border-[var(--line)] p-3"><p className="text-[11px] text-[var(--muted)]">Geschat resterend van $30</p><div className="mt-1 text-[24px] font-semibold tracking-tight">{b?formatDollar(b.remaining):"—"}</div><p className="text-[11px] text-[var(--muted)]">$0,07 per minuut</p></div>
+        <div className="rounded-xl border border-[var(--line)] p-3"><p className="text-[11px] text-[var(--muted)]">Geschat restant van ingestelde $30</p><div className="mt-1 text-[24px] font-semibold tracking-tight">{b?formatDollar(b.remaining):"—"}</div><p className="text-[11px] text-[var(--muted)]">$0,07 per minuut · geen werkelijk creditsaldo</p></div>
       </div>
+      <p className="text-[12px] text-[var(--muted)]">De lokale bedragen zijn schattingen voor je ingestelde budget, niet je werkelijke Phonic-tegoed of factuur. Het officiële Phonic-account is leidend.</p>
       {displayResetDay!==cfg.resetDay&&<p className="text-[11px] text-[var(--muted)]">De meter volgt de aangekondigde resetdag uit e-mail; de veiligheidslimiet blijft op je handmatig ingestelde resetdag staan.</p>}
       <div role="progressbar" aria-label="Geschat maandverbruik" aria-valuemin={0} aria-valuemax={30} aria-valuenow={b?Math.min(30,b.spent):undefined} className="h-2 overflow-hidden rounded-full bg-[var(--line)]"><span className="block h-full rounded-full" style={{width:`${(b?.ratio??0)*100}%`,background:accent}}/></div>
       {(mailBudget.reset||mailBudget.balance!==undefined||mailBudget.confirmedResetAt)&&<div className="rounded-xl border border-[var(--line)] p-3 space-y-2">

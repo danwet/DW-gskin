@@ -32,7 +32,7 @@ export async function phonicPost<T=any>(pad:string,body:unknown,signaal?:AbortSi
 export async function phonicStatus(account:string,resetDay:number,signal?:AbortSignal){
   const r=await fetch("/native/phonic/status?"+new URLSearchParams({account,reset_day:String(resetDay)}),{cache:"no-store",signal:signal??AbortSignal.timeout(8000)});
   if(!r.ok)throw Error("Phonic-status niet beschikbaar.");
-  return r.json() as Promise<{configured:boolean;credential_state?:"ready"|"locked"|"missing";used_seconds:number;connected_seconds?:number;estimated_seconds?:number;state:PhonicState;model:string;price_per_minute_usd:number;starter_credits_usd:number}>;
+  return r.json() as Promise<{configured:boolean;credential_state?:"ready"|"locked"|"missing";used_seconds:number;connected_seconds?:number;estimated_seconds?:number;daily_connected_seconds?:number;daily_conservative_seconds?:number;daily_estimated_seconds?:number;daily_target_seconds?:number;daily_reset_at?:string;daily_usage_available_since?:string;usage_is_estimate?:boolean;state:PhonicState;model:string;price_per_minute_usd:number;starter_credits_usd:number}>;
 }
 export async function phonicRemotePost<T=any>(pad:"config"|"pair",body:unknown,signaal?:AbortSignal):Promise<T>{
   const r=await fetch("/native/phonic-remote/"+pad,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),credentials:"same-origin",cache:"no-store",redirect:"error",signal:signaal??AbortSignal.timeout(10000)});
