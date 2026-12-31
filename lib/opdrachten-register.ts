@@ -8,7 +8,7 @@ export type OpdrachtGate={stage:keyof typeof opdrachtGate;tijd:number;evidence:k
 export const onderzoekFase={searching:"Bronnen zoeken",reading:"Bronnen lezen",evaluating:"Bronnen beoordelen",completed:"Onderzoeksresultaat gereed",partial:"Gedeeltelijk resultaat"} as const;
 export type OnderzoekVoortgang={phase:keyof typeof onderzoekFase;batches:number;candidates:number;inspected:number;updated:number};
 export type OnderzoekStatus={progress:OnderzoekVoortgang|null;result_available:boolean;result_partial:boolean|null;result_updated:number|null};
-export type Opdracht={id:string;reference:string;parent:string|null;role:keyof typeof opdrachtRol;origin:"native"|"remote";kind:keyof typeof opdrachtSoort;instruction:string;status:keyof typeof opdrachtStatus;evidence:keyof typeof opdrachtBewijs;created:number;updated:number;can_cancel?:boolean;can_prepare_memo?:boolean;can_retry?:boolean;can_redesign?:boolean;operation_phase?:unknown;delivery?:{postit_delivered?:boolean;provider_verified?:boolean;with_limits?:boolean}|null;agent_name?:string;continuationDue?:number;continuationRole?:"onderzoek"|"sam";research_status?:OnderzoekStatus|null;retry_of?:string|null;historical_attempt?:boolean;required_gates?:(keyof typeof opdrachtGate)[];gates?:OpdrachtGate[]};
+export type Opdracht={id:string;reference:string;parent:string|null;role:keyof typeof opdrachtRol;origin:"native"|"remote";kind:keyof typeof opdrachtSoort;instruction:string;status:keyof typeof opdrachtStatus;evidence:keyof typeof opdrachtBewijs;created:number;updated:number;can_cancel?:boolean;can_prepare_memo?:boolean;can_retry?:boolean;can_redesign?:boolean;operation_phase?:unknown;delivery?:{postit_delivered?:boolean;provider_verified?:boolean;with_limits?:boolean}|null;agent_name?:string;continuationDue?:number;continuationRole?:"onderzoek"|"sam"|"ontwerp";research_status?:OnderzoekStatus|null;retry_of?:string|null;historical_attempt?:boolean;required_gates?:(keyof typeof opdrachtGate)[];gates?:OpdrachtGate[]};
 export const geldigeOpdrachtReferentie=(v:unknown):v is string=>typeof v==="string"&&/^[0-9]{4}-[0-9]{4,12}(?:\.[0-9]{2})?$/.test(v);
 const id=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{32}$/.test(v);
 const key=<T extends object>(o:T,v:unknown):v is keyof T=>typeof v==="string"&&Object.hasOwn(o,v);
@@ -41,15 +41,15 @@ function projecteer(r:Opdracht):Opdracht {
 }
 /** A malformed historical row must not conceal unrelated exact valid roots.
  * Never choose between duplicate IDs/references or invent a missing parent. */
-export function leesOpdrachtenWeergave(v:unknown):{rows:Opdracht[];invalidCount:number}|null{
+export function leesOpdrachtenWeergave(v:unknown):{rows:Opdracht[];invalidCount:number;omittedGroups:number}|null{
  if(!v||typeof v!=="object")return null;
- const x=v as {available?:unknown;assignments?:unknown};
+ const x=v as {available?:unknown;assignments?:unknown;omitted_groups?:unknown};
  if(x.available!==true||!Array.isArray(x.assignments)||x.assignments.length>200)return null;
  const ids=new Map<string,number>(),refs=new Map<string,number>();
  for(const xrow of x.assignments){if(xrow&&typeof xrow==="object"){const r=xrow as Partial<Opdracht>;if(id(r.id))ids.set(r.id,(ids.get(r.id)??0)+1);if(geldigeOpdrachtReferentie(r.reference))refs.set(r.reference,(refs.get(r.reference)??0)+1);}}
  const candidates=x.assignments.filter(geldigeOpdracht).filter(r=>ids.get(r.id)===1&&refs.get(r.reference)===1).map(projecteer),byId=new Map(candidates.map(r=>[r.id,r]));
  const rows=candidates.filter(r=>{const p=r.parent?byId.get(r.parent):undefined;return !p||(p.parent===null&&p.origin===r.origin&&r.reference.startsWith(p.reference+"."));});
- return {rows,invalidCount:x.assignments.length-rows.length};
+ return {rows,invalidCount:x.assignments.length-rows.length,omittedGroups:typeof x.omitted_groups==="number"&&Number.isInteger(x.omitted_groups)&&x.omitted_groups>=0&&x.omitted_groups<=1024?x.omitted_groups:0};
 }
 export function leesOpdrachten(v:unknown):Opdracht[]|null{const data=leesOpdrachtenWeergave(v);return data&&data.invalidCount===0?data.rows:null;}
 export const opdrachtRegisterProbleem={owner_or_lock:"Focus is niet aangemeld of de Mac is vergrendeld.",file_unavailable:"Het lokale registerbestand is niet beschikbaar.",key_missing:"De bestaande sleutel van het opdrachtenregister is niet gevonden. Er wordt geen nieuwe sleutel aangemaakt.",key_locked_or_denied:"De Mac-sleutelhanger geeft geen toegang tot de bestaande registersleutel.",authentication_failed:"Het bestaande register kon niet veilig worden ontsleuteld. Er wordt niets overschreven.",parse_failed:"Het bestaande register is onleesbaar. Er wordt niets gewijzigd.",changed_context:"De aangemelde Focus-sessie is gewijzigd. Vernieuw de lijst.",register_busy:"Het register is tijdelijk bezet. Probeer opnieuw."} as const;
@@ -81,7 +81,7 @@ export const opdrachtAfgerond=(r:Opdracht)=>["confirmed","cancelled","failed"].i
 export const korteOpdrachtReferentie=(r:Opdracht)=>r.reference.slice(5);
 export function opdrachtZoekMatch(r:Opdracht,query:string){const hay=[r.reference,r.instruction,opdrachtAgentNaam(r),opdrachtRol[r.role],opdrachtSoort[r.kind],opdrachtStatusLabel(r)].join(" ").toLocaleLowerCase("nl-NL");return query.trim().toLocaleLowerCase("nl-NL").split(/\s+/).every(word=>hay.includes(word));}
 
-export function geldigeTeamVoortzetting(r:{status:string;continuationDue?:unknown;continuationRole?:unknown}):boolean{return r.status==="awaiting_daan"&&tijd(r.continuationDue)&&(r.continuationRole==="onderzoek"||r.continuationRole==="sam");}
+export function geldigeTeamVoortzetting(r:{status:string;continuationDue?:unknown;continuationRole?:unknown}):boolean{return r.status==="awaiting_daan"&&tijd(r.continuationDue)&&(r.continuationRole==="onderzoek"||r.continuationRole==="sam"||r.continuationRole==="ontwerp");}
 export function opdrachtStatusLabel(r:Opdracht):string{return geldigeTeamVoortzetting(r)?"Bij team · vervolg gepland":r.status==="confirmed"&&r.delivery?.with_limits===true?"Opgeleverd met beperkingen":opdrachtStatus[r.status];}
 
 export const VORMGEVING_HERZIEN_SCOPE="Geef Desi vrijheid voor een nieuwe vormgeving. Behoud de bestaande inhoud, bronnen en datum.";

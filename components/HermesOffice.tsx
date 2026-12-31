@@ -3,7 +3,7 @@
 export type OfficeReview={status:'goedgekeurd'|'gecorrigeerd'|'te_herzien'|'blijvende_afwijking'|'niet_gecontroleerd'|'bron_niet_beschikbaar'|'specialist_niet_afgerond';feedback?:string|null;tijd:number;hergebruikt?:boolean};
 export type OfficePending={count:number;since:number;context_expired:boolean};
 export type OfficeAssignment={status:"geslaagd"|"mislukt"|"geannuleerd";tijd:number;kind:"opdracht"|"bronronde"|"memo"};
-export type OfficeRegisteredAssignment={reference:string;status:"accepted"|"running"|"awaiting_confirmation"|"awaiting_daan"|"dispatched"|"confirmed"|"cancelled"|"failed"|"unknown";tijd:number;kind:string;continuationDue?:number;continuationRole?:"onderzoek"|"sam"};
+export type OfficeRegisteredAssignment={reference:string;status:"accepted"|"running"|"awaiting_confirmation"|"awaiting_daan"|"dispatched"|"confirmed"|"cancelled"|"failed"|"unknown";tijd:number;kind:string;continuationDue?:number;continuationRole?:"onderzoek"|"sam"|"ontwerp"};
 export type OfficePerson={role:'mail'|'betalingen'|'route'|'nieuws'|'onderzoek'|'ontwerp'|'schrijven'|'kwaliteit'|'sam';name:string;working:boolean;instruction?:string;task?:string|null;review?:OfficeReview|null;review_historical?:boolean;pending?:OfficePending|null;last_assignment?:OfficeAssignment|null;registered_assignment?:OfficeRegisteredAssignment|null;monitor?:{last_attempt:number;last_source:number;last_success?:number;source_fresh?:boolean;interval_minutes:number;specialist_finished?:boolean|null;manager_pending?:boolean|null}|null};
 export function HermesOffice(_props:{onSam:()=>void}){return <p>Het agentkantoor is beschikbaar in de Mac-app.</p>;}
 
