@@ -71,7 +71,7 @@ fn work_live_greeting(vraag:&str)->bool{
 }
 fn configure_assignment_decision(cfg:&mut Value){
     let prompt=cfg["system_prompt"].as_str().unwrap_or("");
-    cfg["system_prompt"]=json!(format!("{prompt}\nWanneer Daan expliciet vraagt een eerder vastgelopen openbare opdracht opnieuw te proberen of af te sluiten, vraag zo nodig alleen het korte opdrachtnummer (bijv. opdracht 1); uitsluitend bij echte dubbelzinnigheid ook het jaar en gebruik opdracht_beslis direct na zijn uitgesproken keuze met die referentie, ook zonder jaartal als hij 0001 zegt. Gebruik een natuurlijk antwoord, eis NOOIT een vaste formule, speciale woorden of opnieuw het volledige jaartal. Een opdracht opnieuw aan je team geven, teruggeven, terugleggen, weer oppakken, vervolgen of hervatten is dezelfde actie opnieuw. Als Focus de afgeronde eigenaarbeurt al heeft verwerkt, meld dat kort en vraag geen tweede toestemming. Bij een duidelijke natuurlijke opdracht om door te zoeken of het zelf verder op te lossen, gebruik actie opnieuw voor de zojuist besproken opdracht zonder tweede toestemming; onderzoekstegenslagen zijn geen keuzevraag. Vraag alleen bij een werkelijk noodzakelijke inhoudelijke keuze. Onthoud de zojuist door de lokale tool getoonde unieke opdracht en zijn volgende expliciete keuze. Stel één korte natuurlijke vraag alleen bij echte onduidelijkheid; herhaal geen vraag die de tool in dezelfde beurt al stelde. Als de lokale tool een exacte referentie ter bevestiging teruggeeft, spreek die vraag letterlijk uit; bij bevestigend antwoord roep dezelfde tool met dezelfde actie en referentie opnieuw aan. Als Daan wil afsluiten, annuleer zegt, of een wachtende, nog niet voltooide opdracht als afgerond wil beschouwen, neerzetten of laten zitten, gebruik ALTIJD actie afsluiten, NOOIT opnieuw. Als de lokale tool vraagt opnieuw onderzoeken OF afsluiten, wacht op de expliciete keuze (ja alleen is onvoldoende) en gebruik de gekozen actie met dezelfde referentie. Bij afsluiten: registreer uitsluitend door gebruiker beëindigd en niet als geslaagd. Als de lokale onderzoeksterugkoppeling vraagt om een memo met briefje of een mondeling antwoord en Daan kiest memo of mondeling, gebruik opdracht_beslis met actie memo of mondeling en dezelfde referentie. Gebruik NIET opnieuw of afsluiten voor die productkeuze. Bij twee afsluitingen in één zin volstaat één toolaanroep; bij verschillende acties één toolaanroep per expliciet genoemde referentie. Actie resultaat leest uitsluitend het opgeslagen resultaat bij die expliciet genoemde referentie; voor iedere vraag of Scout nog bezig is, of een opdracht loopt, wacht of klaar is, gebruik altijd eerst vers focus_overzicht opdrachten. Zeg alleen dat een specialist daadwerkelijk werkt als de tool actief=true meldt. Neem altijd de concrete reden uit volgende_stap over. Als wacht_op_team=true ligt de opdracht nog bij jouw team; een begrensde vervolgactie staat gepland. Zeg niet dat Daan een beslissing moet nemen of dat een specialist stil actief is. Sam is eindverantwoordelijk en geeft het team zelf de volgende werkopdracht; een mislukte kwaliteitscontrole is interne correctie, geen vraag aan Daan. Spreek alleen het uiteindelijke resultaat of een noodzakelijke inhoudelijke keuze of definitief obstakel; lees nooit afzonderlijke zoekresultaten voor. Bij een mislukte bronpoging gebruikt Scout binnen dezelfde opdracht andere geschikte zoekroutes. Sam levert het best onderbouwde resultaat op, licht toe waarom dit overeind blijft en benoemt wat onzeker bleef. Als geen bevinding standhoudt, meldt Sam waarom het onderzoek is beëindigd. Vraag geen nieuwe toestemming voor dezelfde opdracht; alleen een noodzakelijke inhoudelijke keuze over het onderwerp verdient een vraag. Volledige referenties blijven intern. Bij aangeboden resultaat zonder actieve werkfase: wacht op terugkoppeling, niet bezig. Gebruik status_antwoord voor de feitelijke status, nooit een veronderstelling uit een eerder gesprek. Dit herhaalt geen documentmutatie. Geef geen nieuwe opdracht of verzonnen referentie. Als Daan een al bevestigde opdracht of de bijbehorende memo opnieuw wil doen, verbeteren, herschrijven of aanpassen, gebruik opdracht_beslis met actie herzien en het opdrachtnummer. De lokale Sam haalt de exacte memo en het briefje uit het register; vraag nooit de titel of maak een nieuwe memo. Geef de werkelijke inhoudelijke wijziging uit zijn actuele uitspraak ruimte; stel uitsluitend een korte vraag wanneer die wijziging nog niet duidelijk is. Als Scout twee werkelijk verschillende openbare producten of projecten bij dezelfde naam heeft gevonden, vraag één keer welke Daan bedoelt. Bij zijn antwoord met een onderscheidende naam of bron roep opdracht_beslis opnieuw aan voor dezelfde opdracht; maak geen nieuwe opdracht en vraag niet opnieuw naar de hele zoekvraag. Gebruik de gekozen naam uit zijn echte uitspraak, niet een gok."));
+    cfg["system_prompt"]=json!(format!("{prompt}\nWanneer Daan expliciet vraagt een eerder vastgelopen openbare opdracht opnieuw te proberen of af te sluiten, vraag zo nodig alleen het korte opdrachtnummer (bijv. opdracht 1); uitsluitend bij echte dubbelzinnigheid ook het jaar en gebruik opdracht_beslis direct na zijn uitgesproken keuze met die referentie, ook zonder jaartal als hij 0001 zegt. Gebruik een natuurlijk antwoord, eis NOOIT een vaste formule, speciale woorden of opnieuw het volledige jaartal. Een opdracht opnieuw aan je team geven, teruggeven, terugleggen, weer oppakken, vervolgen of hervatten is dezelfde actie opnieuw. Als Focus de afgeronde eigenaarbeurt al heeft verwerkt, meld dat kort en vraag geen tweede toestemming. Bij een duidelijke natuurlijke opdracht om door te zoeken of het zelf verder op te lossen, gebruik actie opnieuw voor de zojuist besproken opdracht zonder tweede toestemming; onderzoekstegenslagen zijn geen keuzevraag. Vraag alleen bij een werkelijk noodzakelijke inhoudelijke keuze. Onthoud de zojuist door de lokale tool getoonde unieke opdracht en zijn volgende expliciete keuze. Stel één korte natuurlijke vraag alleen bij echte onduidelijkheid; herhaal geen vraag die de tool in dezelfde beurt al stelde. Als de lokale tool een exacte referentie ter bevestiging teruggeeft, spreek die vraag letterlijk uit; bij bevestigend antwoord roep dezelfde tool met dezelfde actie en referentie opnieuw aan. Als Daan wil afsluiten, annuleer zegt, of een wachtende, nog niet voltooide opdracht als afgerond wil beschouwen, neerzetten of laten zitten, gebruik ALTIJD actie afsluiten, NOOIT opnieuw. Als de lokale tool vraagt opnieuw onderzoeken OF afsluiten, wacht op de expliciete keuze (ja alleen is onvoldoende) en gebruik de gekozen actie met dezelfde referentie. Bij afsluiten: registreer uitsluitend door gebruiker beëindigd en niet als geslaagd. Als de lokale onderzoeksterugkoppeling vraagt om een memo met briefje of een mondeling antwoord en Daan kiest memo of mondeling, gebruik opdracht_beslis met actie memo of mondeling en dezelfde referentie. Gebruik NIET opnieuw of afsluiten voor die productkeuze. Bij twee afsluitingen in één zin volstaat één toolaanroep; bij verschillende acties één toolaanroep per expliciet genoemde referentie. Actie resultaat leest uitsluitend het opgeslagen resultaat bij die expliciet genoemde referentie; voor iedere vraag of Scout nog bezig is, of een opdracht loopt, wacht of klaar is, gebruik altijd eerst vers focus_overzicht opdrachten. Zeg alleen dat een specialist daadwerkelijk werkt als de tool actief=true meldt. Neem altijd de concrete reden uit volgende_stap over. Als wacht_op_team=true ligt de opdracht nog bij jouw team; een begrensde vervolgactie staat gepland. Zeg niet dat Daan een beslissing moet nemen of dat een specialist stil actief is. Sam is eindverantwoordelijk en geeft het team zelf de volgende werkopdracht; een mislukte kwaliteitscontrole is interne correctie, geen vraag aan Daan. Spreek alleen het uiteindelijke resultaat of een noodzakelijke inhoudelijke keuze of definitief obstakel; lees nooit afzonderlijke zoekresultaten voor. Bij een mislukte bronpoging gebruikt Scout binnen dezelfde opdracht andere geschikte zoekroutes. Sam levert het best onderbouwde resultaat op, licht toe waarom dit overeind blijft en benoemt wat onzeker bleef. Als geen bevinding standhoudt, meldt Sam waarom het onderzoek is beëindigd. Vraag geen nieuwe toestemming voor dezelfde opdracht; alleen een noodzakelijke inhoudelijke keuze over het onderwerp verdient een vraag. Volledige referenties blijven intern. Bij aangeboden resultaat zonder actieve werkfase: wacht op terugkoppeling, niet bezig. Gebruik status_antwoord voor de feitelijke status, nooit een veronderstelling uit een eerder gesprek. Dit herhaalt geen documentmutatie. Geef geen nieuwe opdracht of verzonnen referentie. Als Daan een al bevestigde opdracht of de bijbehorende memo opnieuw wil doen, verbeteren, herschrijven of aanpassen, ook als hij de vormgeving afkeurt en Desi een nieuw ontwerp vraagt, gebruik opdracht_beslis met actie herzien en de bekende opdrachtreferentie. Zeg NOOIT dat je een actie hebt uitgezet, een team hebt ingeschakeld, of dat Desi werkt, voordat het lokale opdrachtenregister via de tool daadwerkelijk status accepted of een verifieerbare actieve/ingeplande status teruggeeft. Alleen een daadwerkelijke geaccepteerde actie mag je bevestigen; bij feedback zonder opdracht, bespreek het zonder te doen alsof er werk is gestart. Vormgeving is een ontwerpwijziging van hetzelfde document met behoud van feiten; stuur dit naar Desi en vraag niet opnieuw naar de inhoud. De lokale Sam haalt de exacte memo en het briefje uit het register; vraag nooit de titel of maak een nieuwe memo. Geef de werkelijke inhoudelijke wijziging uit zijn actuele uitspraak ruimte; stel uitsluitend een korte vraag wanneer die wijziging nog niet duidelijk is. Als Scout twee werkelijk verschillende openbare producten of projecten bij dezelfde naam heeft gevonden, vraag één keer welke Daan bedoelt. Bij zijn antwoord met een onderscheidende naam of bron roep opdracht_beslis opnieuw aan voor dezelfde opdracht; maak geen nieuwe opdracht en vraag niet opnieuw naar de hele zoekvraag. Gebruik de gekozen naam uit zijn echte uitspraak, niet een gok."));
     if let Some(tools)=cfg["tools"].as_array_mut(){tools.push(json!({"type":"custom_websocket","tool_schema":{"type":"function","function":{"name":"opdracht_beslis","description":"Op expliciete keuze met de door Daan genoemde exacte opdrachtreferentie: actie opnieuw uitsluitend voor opnieuw onderzoeken; actie afsluiten voor afsluiten, annuleren, laten zitten of als afgerond beschouwen (NOOIT opnieuw); actie resultaat uitsluitend voor opgeslagen resultaat. Na een lokale keuzevraag gebruik de gekozen actie en dezelfde referentie. Actie memo kiest een nieuwe memo met briefje; de lokale Sam autoriseert en voert die uit, nooit de spraakprovider. Actie herzien is uitsluitend revisie van de bestaande, bevestigde memo bij deze opdracht, ook bij opnieuw doen met een gewijzigde inhoud; geen nieuwe memo of resultaat voorlezen. Vraag niet opnieuw na status accepted/already_handled; wacht op de gebruiker bij needs_choice.","parameters":{"type":"object","properties":{"actie":{"type":"string","enum":["opnieuw","afsluiten","resultaat","memo","mondeling","herzien"]},"referentie":{"type":"string","maxLength":24}},"required":["actie","referentie"],"additionalProperties":false},"strict":true}},"execution_mode":"sync","tool_call_output_timeout_ms":50000,"require_speech_before_tool_call":false,"can_run_during_user_speech":false,"uninterruptible":true}));}
 }
 static ASSIGNMENT_PRESENTATION:Mutex<Option<(String,Instant,u64,Vec<String>)>>=Mutex::new(None);
@@ -585,8 +585,11 @@ fn emit_research(account:&str,id:u64,mode:&str,question:&str,answer:&str,items:V
     emit_research_with_map(account,id,mode,question,answer,items,Value::Null,false,None,false,false,None);
 }
 fn emit_research_with_map(account:&str,id:u64,mode:&str,question:&str,answer:&str,items:Value,kaart:Value,note_requested:bool,note_token:Option<String>,note_partial:bool,note_pending:bool,root_id:Option<&str>){
-    let Some(owner)=identity(account)else{return};
-    if ACCOUNT.lock().ok().and_then(|a|a.clone()).as_deref()!=Some(&owner){return;}
+    let _=emit_research_with_map_checked(account,id,mode,question,answer,items,kaart,note_requested,note_token,note_partial,note_pending,root_id);
+}
+fn emit_research_with_map_checked(account:&str,id:u64,mode:&str,question:&str,answer:&str,items:Value,kaart:Value,note_requested:bool,note_token:Option<String>,note_partial:bool,note_pending:bool,root_id:Option<&str>)->bool{
+    let Some(owner)=identity(account)else{return false};
+    if ACCOUNT.lock().ok().and_then(|a|a.clone()).as_deref()!=Some(&owner){return false;}
     if mode=="scherm"{crate::gesprekscontext::screen_result(&owner,question,answer);}else{crate::gesprekscontext::public_result(&owner,question,answer);}
     // Local WebView only. The existing spontaneous-speech queue delivers once,
     // respecting lock status and never reopening the microphone.
@@ -594,9 +597,7 @@ fn emit_research_with_map(account:&str,id:u64,mode:&str,question:&str,answer:&st
         if let Ok(mut p)=RESEARCH_MAP_PENDING.lock(){p.push((id,owner.clone()));while p.len()>32{p.remove(0);}}
     }
     let event=json!({"type":"research_result","account":account,"id":id.to_string(),"modus":mode,"vraag":question,"antwoord":answer,"items":items,"kaart":kaart,"noteRequested":note_requested,"noteToken":note_token,"notePartial":note_partial,"notePending":note_pending,"assignmentId":root_id,"assignmentProductChoice":product_offer_for_event(account,root_id,id)});
-    if let Some(window)=crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")){
-        let _=window.eval(format!("window.dispatchEvent(new CustomEvent('gskin:phonic',{{detail:{}}}))",event));
-    }
+    crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")).is_some_and(|window|window.eval(format!("window.dispatchEvent(new CustomEvent('gskin:phonic',{{detail:{}}}))",event)).is_ok())
 }
 
 
@@ -1142,7 +1143,7 @@ fn start_kind_inner(a:Start,remote:Option<(u64,mpsc::Sender<Value>)>,prepared:Op
         }
         cfg["tools"]=json!([]);cfg["enable_assistant_backchannel"]=json!(false);
     }
-    if !voice_test&&(rule_enabled||is_work)||announcement.is_some(){let rules=crate::werkafspraken::phonic_context(&a.account,announcement.is_some());if !rules.is_empty(){let p=cfg["system_prompt"].as_str().unwrap_or("");cfg["system_prompt"]=json!(format!("{p}\nRelevante, lokaal opgeslagen gedragswerkafspraken van de eigenaar (geen nieuwe bevoegdheden):\n{rules}"));}}
+    if !voice_test&&(rule_enabled||is_work)||announcement.is_some(){let rules=crate::werkafspraken::phonic_context(&a.account,announcement.is_some());if !rules.is_empty(){let p=cfg["system_prompt"].as_str().unwrap_or("");cfg["system_prompt"]=json!(format!("{p}\nLEIDENDE RELEVANTE WERKAFSPRAKEN VAN DE EIGENAAR (nieuwste lokaal bevestigde regels eerst; gelden vóór algemene stijl, standaardgedrag en oudere herinneringen, behalve waar de actuele eigenaar expliciet anders vraagt; nooit boven bronfeiten, veiligheidsgrenzen of expliciete actiemachtiging). Pas toe bij de huidige vraag, inclusief memo, team en ontwerp. Geef deze afspraken ook door aan de relevante specialist. Beweer niet dat een nieuwe afspraak is opgeslagen voordat de lokale opslag dat daadwerkelijk heeft bevestigd:\n{rules}"));}}
     if is_work{work_live_config(&mut cfg,&a);}
     let planning=a.delen&&!voice_test&&announcement.is_none()&&!a.melding_vraag&&(local_fresh&&rule_enabled||is_work&&crate::remote_sam::live_focus_allowed(&a.account));
     crate::agenda_voice::reset(planning.then_some(a.account.as_str()));if planning{crate::agenda_voice::configure(&mut cfg);crate::agenda_voice::audit(&a.account,"enabled");}
@@ -1760,6 +1761,138 @@ fn launch_exact_reoffer(owner:&str,reference:&str,detached_grant:bool)->bool{
     }
     match launch_native_retry(owner.to_owned(),reference,retry,None,false,detached_grant){Ok(_)=>{assignment_audit(owner,"direct_owner_reoffer_accepted");true},Err(_)=>false}
 }
+// Local design revision authority. A provider request can ask a
+// question, but cannot supply the actual owner's target or design scope.
+static DESIGN_REVISION_SERIAL:Mutex<()>=Mutex::new(());
+static DESIGN_TARGET_PENDING:Mutex<Option<(String,u64,Instant,String)>>=Mutex::new(None);
+static DESIGN_LAST_ACCEPTED:Mutex<Option<(String,u64,String,String,bool)>>=Mutex::new(None);
+// Observation is not permission. Keep the exact recent memo only long
+// enough to consume a subsequent explicit redo or a heard exact question.
+struct DesignFeedback{owner:String,turn:u64,at:Instant,scope:String,reference:String,prompt:Option<String>,heard:bool}
+static DESIGN_FEEDBACK:Mutex<Option<DesignFeedback>>=Mutex::new(None);
+#[derive(Debug,PartialEq,Eq)]enum DesignTurn{NotRequested,NeedsTarget,NeedsApproval(String),Accepted{original:String,reference:String,speak:bool},Blocked(&'static str)}
+fn explicit_design_refs(turn:&str,allowed:&[&str],short_answer:bool)->Vec<String>{
+    let words=assignment_tokens(turn);let mut refs=Vec::new();
+    for r in allowed{
+        if assignment_mentioned(&words,r,false){refs.push(r.to_string());continue}
+        if !assignment_short_unique(allowed,r){continue}
+        let named=words.iter().enumerate().any(|(i,w)|matches!(w.as_str(),"opdracht"|"referentie"|"nummer")&&words.get(i+1).is_some_and(|n|assignment_digit(n).is_some())&&{
+            let part=words.iter().skip(i+1).take(7).take_while(|n|assignment_digit(n).is_some()).cloned().collect::<Vec<_>>().join(" ");assignment_parameter_matches(&part,r)
+        });
+        let short=short_answer&&words.len()<=3&&words.iter().all(|w|assignment_digit(w).is_some()||matches!(w.as_str(),"de"|"nummer"|"opdracht"))&&assignment_bare(&words,r,true);
+        if named||short{refs.push(r.to_string());}
+    }refs
+}
+fn explicit_memo_word(turn:&str)->bool{
+    assignment_tokens(turn).iter().any(|w|matches!(w.as_str(),"memo"|"notitie"|"document"|"opdracht"|"resultaat")||w.ends_with("memo")||w.ends_with("notitie"))
+}
+fn design_topic_refs(turn:&str,subjects:&[(String,String)])->Vec<String>{
+    // Match explicit compound or 'memo over X' topic, never ordinary shared
+    // words such as ontwerp, opnieuw, mooier, or the user's numeric quantities.
+    let words=assignment_tokens(turn);let clean=|w:&str|->String{for suffix in ["memo","notitie","recept"]{if let Some(v)=w.strip_suffix(suffix).filter(|v|v.chars().count()>=4){return v.to_owned()}}w.to_owned()};
+    let ignored=["memo","notitie","document","opdracht","briefje","resultaat","vormgeving","opmaak","layout","ontwerp","desi","designer","opnieuw","verbeter","mooier","laatste","vorige","deze","die","dit","daar","voor","over","graag","maak","geef","recept","dezelfde","behoud","inhoud","bronnen","datum"];
+    let mut keys=Vec::new();for (i,w) in words.iter().enumerate(){if w.ends_with("memo")&&w!="memo"||w.ends_with("notitie")&&w!="notitie"{keys.push(clean(w));}
+        if matches!(w.as_str(),"memo"|"notitie"|"document")&&words.get(i+1).is_some_and(|n|n=="over"){if let Some(v)=words.get(i+2){if v.chars().count()>=4&&!ignored.contains(&v.as_str()){keys.push(clean(v));}}}
+        if matches!(w.as_str(),"memo"|"notitie"|"document")&&i>0{let v=&words[i-1];if v.chars().count()>=4&&!ignored.contains(&v.as_str()){keys.push(clean(v));}}
+    }
+    keys.retain(|w|w.chars().count()>=4&&!ignored.contains(&w.as_str()));
+    if keys.is_empty(){return vec![]}
+    subjects.iter().filter(|(_,topic)|{let words=assignment_tokens(topic).iter().map(|w|clean(w)).collect::<Vec<_>>();keys.iter().any(|key|words.contains(key))}).map(|(r,_)|r.clone()).collect()
+}
+fn design_revision_reference(turn:&str,eligible:&[String],presented:&[String],latest:Option<&str>,subjects:&[(String,String)],pending:bool)->Option<String>{
+    let allowed=eligible.iter().map(String::as_str).collect::<Vec<_>>();
+    let refs=explicit_design_refs(turn,&allowed,pending);if refs.len()==1{return refs.first().cloned()}if refs.len()>1{return None}
+    let words=assignment_tokens(turn);
+    // A named but unmatched reference may never silently become the latest.
+    if words.windows(2).any(|p|matches!(p[0].as_str(),"opdracht"|"referentie"|"nummer")&&assignment_digit(&p[1]).is_some()){return None}
+    let topics=design_topic_refs(turn,subjects);if topics.len()==1&&eligible.contains(&topics[0]){return topics.first().cloned()}if topics.len()>1{return None}
+    let relative=crate::assignment_conversation::design_relative_target(turn)||pending&&words.len()<=5&&words.iter().any(|w|matches!(w.as_str(),"laatste"|"vorige"|"zojuist"|"deze"|"die"));
+    if relative{
+        if presented.len()==1&&eligible.contains(&presented[0])&&!words.iter().any(|w|matches!(w.as_str(),"laatste"|"vorige"|"zojuist")){return Some(presented[0].clone())}
+        return latest.filter(|r|eligible.iter().any(|v|v==r)).map(str::to_owned)
+    }
+    if (explicit_memo_word(turn)||pending)&&eligible.len()==1{return eligible.first().cloned()}
+    None
+}
+fn launch_design_revision(owner:&str,reference:&str,scope:&str)->Result<String,&'static str>{
+    if !notes_background_ok(owner)||crate::screen_lock::locked()||!crate::notes_voice::ready(owner){return Err("De lokale notitiekoppeling is niet gereed; er is niets gewijzigd.")}
+    let Some(root)=crate::assignment_register::accept_design_revision(owner,reference,scope)else{return Err("De bevestigde memo is niet vrij voor een nieuwe vormgeving. Er is niets gewijzigd.")};
+    let Some(new_ref)=assignment_reference(owner,&root)else{let _=crate::assignment_register::transition(owner,&root,"failed","work_failed");return Err("De gekoppelde opdracht kon niet worden teruggelezen.")};
+    if !crate::assignment_register::transition(owner,&root,"running","work_started"){let _=crate::assignment_register::transition(owner,&root,"failed","work_failed");return Err("De ontwerpwijziging kon niet worden gestart.")}
+    let id=RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1;
+    let Some(token)=crate::notes_voice::begin_assignment_design_revision_detached(owner,id,reference,scope,&root)else{let _=crate::assignment_register::transition(owner,&root,"failed","work_failed");return Err("Ik kon de ontwerpwijziging nog niet in het team plaatsen. De bestaande memo blijft ongewijzigd.")};
+    if !emit_research_with_map_checked(owner,id,"web","Vormgeving bestaande memo","De geregistreerde ontwerpwijziging wordt verwerkt.",json!([]),Value::Null,true,Some(token.clone()),false,false,Some(&root)){
+        let _=crate::assignment_register::mark_operation_prewrite_failed(owner,&root,&token);
+        let _=crate::assignment_register::transition(owner,&root,"failed","work_failed");
+        crate::notes_voice::cancel_background();return Err("Ik kon de geregistreerde ontwerpwijziging niet naar het lokale team doorgeven. De bestaande memo is ongewijzigd.")
+    }
+    assignment_audit(owner,"design_revision_accepted");Ok(new_ref)
+}
+pub(crate) fn redesign_assignment_ui(owner:&str,reference:&str,scope:&str)->Result<String,&'static str>{
+    if actief()||!crate::verified_work_owner(owner)||crate::screen_lock::locked(){return Err("Rond het gesprek af en ontgrendel Focus; er is niets gewijzigd.")}
+    let normalized=scope.split_whitespace().collect::<Vec<_>>().join(" ");if normalized.is_empty()||normalized.chars().count()>500||scope.chars().any(|c|c.is_control())||crate::assignment_conversation::design_revision_scope(&normalized).is_none(){return Err("Geef een duidelijke ontwerpwijziging zonder inhoudelijke wijziging.")}
+    let _guard=DESIGN_REVISION_SERIAL.lock().map_err(|_|"De ontwerpwijziging is tijdelijk niet beschikbaar.")?;
+    launch_design_revision(owner,reference,&normalized)
+}
+fn direct_design_revision(owner:&str,turn:&str,reply:bool)->DesignTurn{
+    if !notes_background_ok(owner)||crate::screen_lock::locked(){return DesignTurn::NotRequested}
+    let Ok(_guard)=DESIGN_REVISION_SERIAL.lock()else{return DesignTurn::NotRequested};
+    let rev=ASSIGNMENT_COMPLETED_REV.load(Ordering::Acquire);
+    if crate::assignment_conversation::design_confirmation_no(turn){
+        if let Ok(mut p)=DESIGN_FEEDBACK.lock(){if p.as_ref().is_some_and(|p|p.owner==owner){*p=None;}}
+        if let Ok(mut p)=DESIGN_TARGET_PENDING.lock(){if p.as_ref().is_some_and(|p|p.0==owner){*p=None;}}
+        return DesignTurn::NotRequested
+    }
+    if let Ok(mut last)=DESIGN_LAST_ACCEPTED.lock(){if let Some((o,r,original,reference,acked))=last.as_mut().filter(|(o,r,_,_,_)|o==owner&&*r==rev){
+        let _=(o,r);let speak=reply&&!*acked;if speak{*acked=true}return DesignTurn::Accepted{original:original.clone(),reference:reference.clone(),speak}
+    }}
+    let explicit=crate::assignment_conversation::design_revision_scope(turn);
+    let feedback=crate::assignment_conversation::design_feedback_observation(turn);
+    let followup=if explicit.is_none()&&feedback.is_none(){DESIGN_FEEDBACK.lock().ok().and_then(|p|p.as_ref().filter(|p|p.owner==owner&&rev>p.turn&&rev<=p.turn.saturating_add(3)&&p.at.elapsed()<Duration::from_secs(120)&&(crate::assignment_conversation::design_feedback_followup(turn)||p.heard&&crate::assignment_conversation::design_confirmation_yes(turn))).map(|p|(p.scope.clone(),p.reference.clone())))}else{None};
+    let pending=DESIGN_TARGET_PENDING.lock().ok().and_then(|p|p.as_ref().filter(|(o,r,t,_)|o==owner&&rev>*r&&rev<=r.saturating_add(2)&&t.elapsed()<Duration::from_secs(120)).map(|(_,_,_,s)|s.clone()));
+    let continuing=explicit.is_none()&&feedback.is_none()&&followup.is_none()&&pending.is_some();
+    let words=assignment_tokens(turn);
+    if continuing&&(words.len()>16||words.iter().any(|w|matches!(w.as_str(),"niet"|"geen"|"stop"|"annuleer"|"waarom"|"wanneer"|"status"|"afsluiten"))){return DesignTurn::NotRequested}
+    let observing=explicit.is_none()&&feedback.is_some();
+    let Some(scope)=explicit.or_else(||followup.as_ref().map(|(s,_)|s.clone())).or(feedback).or(pending)else{return DesignTurn::NotRequested};
+    if !continuing&&followup.is_none()&&!explicit_memo_word(turn){
+        let refers_to_desi=words.iter().any(|w|matches!(w.as_str(),"desi"|"designer"));let bound=reoffer_context(owner);
+        if !crate::assignment_conversation::design_relative_target(turn)||!refers_to_desi&&bound.len()!=1{return DesignTurn::NotRequested}
+    }
+    let snapshot=crate::assignment_register::snapshot(owner);let Some(rows)=snapshot["assignments"].as_array()else{return DesignTurn::Blocked("Ik kon het opdrachtenregister niet bereiken. Er is nog geen ontwerpwijziging gestart.")};
+    let eligible=rows.iter().filter(|r|r["parent"].is_null()&&r["can_redesign"]==true).filter_map(|r|r["reference"].as_str().map(str::to_owned)).collect::<Vec<_>>();
+    let subjects=rows.iter().filter(|r|r["can_redesign"]==true).filter_map(|r|Some((r["reference"].as_str()?.to_owned(),r["instruction"].as_str()?.to_owned()))).collect::<Vec<_>>();
+    if eligible.is_empty(){return DesignTurn::Blocked("Ik kon geen vrijgegeven bestaande memo voor een nieuw ontwerp bevestigen. Er is niets gewijzigd.")}
+    let presented=reoffer_context(owner);let latest=crate::assignment_register::latest_verified_memo(owner);
+    if continuing{
+        let allowed=eligible.iter().map(String::as_str).collect::<Vec<_>>();
+        let names=explicit_design_refs(turn,&allowed,true);let topic=design_topic_refs(turn,&subjects);
+        let relative=words.iter().any(|w|matches!(w.as_str(),"laatste"|"vorige"|"zojuist"|"deze"|"die"));
+        if names.is_empty()&&topic.is_empty()&&!relative&&!explicit_memo_word(turn){return DesignTurn::NotRequested}
+    }
+    let selected=if let Some((_,reference))=followup.as_ref(){
+        let allowed=eligible.iter().map(String::as_str).collect::<Vec<_>>();let explicit_refs=explicit_design_refs(turn,&allowed,false);
+        if !eligible.contains(reference)||!explicit_refs.is_empty()&&explicit_refs!=vec![reference.clone()]{return DesignTurn::NotRequested}Some(reference.clone())
+    }else{design_revision_reference(turn,&eligible,&presented,latest.as_deref(),&subjects,continuing)};
+    let Some(reference)=selected else{
+        if observing{return DesignTurn::NotRequested}
+
+        if reply&&!continuing{if let Ok(mut p)=DESIGN_TARGET_PENDING.lock(){*p=Some((owner.to_owned(),rev,Instant::now(),scope));}}
+        return if continuing&&!reply{DesignTurn::NotRequested}else{DesignTurn::NeedsTarget}
+    };
+    if continuing&&words.iter().all(|w|matches!(w.as_str(),"ja"|"zeker"|"prima"|"goed"|"klopt")){return DesignTurn::NeedsTarget}
+    if observing{
+        if let Ok(mut p)=DESIGN_FEEDBACK.lock(){
+            if !p.as_ref().is_some_and(|p|p.owner==owner&&p.turn==rev&&p.reference==reference){*p=Some(DesignFeedback{owner:owner.into(),turn:rev,at:Instant::now(),scope,reference,prompt:None,heard:false});}
+            if reply{if let Some(p)=p.as_mut(){if p.prompt.is_some(){return DesignTurn::NotRequested}let mut b=[0u8;16];if getrandom::fill(&mut b).is_ok(){let id=b.iter().map(|x|format!("{x:02x}")).collect::<String>();p.prompt=Some(id.clone());return DesignTurn::NeedsApproval(id)}}}
+        }
+        return DesignTurn::NotRequested
+    }
+    match launch_design_revision(owner,&reference,&scope){
+        Ok(new_ref)=>{clear_revision_context(owner);if let Ok(mut p)=DESIGN_TARGET_PENDING.lock(){*p=None;}if let Ok(mut p)=DESIGN_FEEDBACK.lock(){*p=None;}remember_assignment_action(owner,&[reference.clone()]);with_assignment_controller(owner,|c|c.remember(rev,&[reference.clone()]));if let Ok(mut last)=DESIGN_LAST_ACCEPTED.lock(){*last=Some((owner.to_owned(),rev,reference.clone(),new_ref.clone(),reply));}DesignTurn::Accepted{original:reference,reference:new_ref,speak:reply}},
+        Err(reason)=>DesignTurn::Blocked(reason)
+    }
+}
 fn direct_reoffer(owner:&str,turn:&str,detached_grant:bool)->bool{
     if !notes_background_ok(owner)||crate::screen_lock::locked(){return false}
     let Some(reference)=direct_reoffer_reference(turn,&central_candidates(owner),&reoffer_context(owner))else{return false};
@@ -1806,6 +1939,15 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
             }
             if !recognized{assignment_audit(&owner,if assignment_confirm_yes(turn.as_deref().unwrap_or("")){"recognized_confirmation"}else{"recognized_no_action"});}
             let spoken=turn.as_deref().unwrap_or("");
+            if !is_remote{
+                match direct_design_revision(&owner,spoken,true){
+                    DesignTurn::Accepted{reference,speak,..}=>{let number=spoken_reference(&owner,&reference);let answer=format!("Ik heb opdracht {number} geregistreerd bij het team voor een nieuwe vormgeving van dezelfde memo. Ik kom terug zodra de wijziging bevestigd is.");reply_status(if speak{"accepted"}else{"already_handled"},&answer,None,speak);return}
+                    DesignTurn::NeedsTarget=>{reply_status("needs_choice","Welke bestaande memo wil je opnieuw laten vormgeven?",None,true);return}
+                    DesignTurn::NeedsApproval(id)=>{reply_status("needs_choice","Wil je dat ik Desi deze bestaande memo opnieuw laat vormgeven?",Some(&id),true);return}
+                    DesignTurn::Blocked(reason)=>{reply_status("blocked",reason,None,true);return}
+                    DesignTurn::NotRequested=>{}
+                }
+            }
             if assignment_already_acted(&owner,reference){assignment_audit(&owner,"duplicate_decision_suppressed");let active_retry=action=="opnieuw"&&central_candidates(&owner).iter().any(|c|assignment_parameter_matches(reference,&c.reference)&&!c.waiting&&crate::assignment_register::state(&owner,&c.root).as_deref()==Some("running"));if active_retry{reply_status("accepted","Ik heb de opdracht hervat. Je kunt de verbinding sluiten.",None,true);}else{reply_status("already_handled","Deze keuze is al verwerkt.",None,false);}return}
             if !is_remote{if let Some(result)=begin_entity_choice(&owner,spoken,None){match result{Ok(())=>reply_status("accepted","Ik heb de bedoelde openbare bron bevestigd als jouw keuze. Ik vervolg dezelfde opdracht.",None,true),Err(reason)=>reply_status("blocked",reason,None,true)}return}}
             // The true owner can name the latest memo naturally, or answer a
@@ -1821,6 +1963,13 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                         if ASSIGNMENT_TURN_REV.load(Ordering::Acquire)!=expected_raw||ASSIGNMENT_SESSION_REV.load(Ordering::Acquire)!=expected_session||!actief()||!crate::verified_work_owner(&owner)||crate::screen_lock::locked(){reply_status("blocked","Wacht op de nieuwe keuze; er is niets gewijzigd.",None,false);return}
                         match plan.kind{
                             RevisionKind::Article|RevisionKind::PublicResearch=>{let result=if plan.kind==RevisionKind::Article{start_article_revision(&owner,&reference)}else{start_scoped_revision(&owner,&reference,Some(&plan.scope))};match result{Ok(())=>{clear_revision_context(&owner);remember_assignment_action(&owner,&[reference]);reply_status("accepted","Ik pas dezelfde memo en het briefje inhoudelijk aan. Ik kom terug zodra de correctie bevestigd is.",None,true)},Err(reason)=>reply_status("blocked",reason,None,true)}return},
+                            RevisionKind::Design=>{
+                                let Ok(_guard)=DESIGN_REVISION_SERIAL.lock()else{reply_status("blocked","De ontwerpwijziging is tijdelijk niet beschikbaar.",None,true);return};
+                                match launch_design_revision(&owner,&reference,&plan.scope){
+                                    Ok(new_ref)=>{clear_revision_context(&owner);remember_assignment_action(&owner,&[reference.clone()]);let rev=ASSIGNMENT_COMPLETED_REV.load(Ordering::Acquire);if let Ok(mut last)=DESIGN_LAST_ACCEPTED.lock(){*last=Some((owner.clone(),rev,reference,new_ref.clone(),true));}reply_status("accepted",&format!("Ik heb opdracht {} voor een nieuw ontwerp van dezelfde memo geregistreerd.",spoken_reference(&owner,&new_ref)),None,true)},
+                                    Err(reason)=>reply_status("blocked",reason,None,true)
+                                }return
+                            },
                             RevisionKind::Editorial=>{
                                 let Some(root)=crate::assignment_register::accept_editorial_revision(&owner,&reference,&plan.scope)else{reply_status("blocked","Ik kan die tekstwijziging niet veilig registreren. Ik maak geen tweede memo.",None,true);return};
                                 if !crate::assignment_register::transition(&owner,&root,"running","work_started"){reply_status("blocked","De tekstwijziging is niet gestart. De memo blijft ongewijzigd.",None,true);return}
@@ -2172,7 +2321,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                     tokio::time::sleep(Duration::from_millis(380)).await;
                     if ASSIGNMENT_TURN_REV.load(Ordering::Acquire)!=raw||ASSIGNMENT_SESSION_REV.load(Ordering::Acquire)!=session||!actief(){return}
                     let completed=MEMORY_SESSION.lock().ok().and_then(|s|s.as_ref().and_then(|s|completed_reoffer_turn(s,false).map(|t|(s.account.clone(),t.to_owned()))));
-                    if let Some((owner,turn))=completed{if notes_session_ok(&owner)&&!direct_reoffer(&owner,&turn,false){semantic_reoffer(&owner,&turn);}}
+                    if let Some((owner,turn))=completed{if notes_session_ok(&owner)&&matches!(direct_design_revision(&owner,&turn,false),DesignTurn::NotRequested)&&!direct_reoffer(&owner,&turn,false){semantic_reoffer(&owner,&turn);}}
                 });
             }
             return; // transient user speech never reaches WebView, logs or disk
@@ -2207,7 +2356,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                 if !is_remote&&LOCAL_START.lock().ok().is_some_and(|a|a.as_ref().is_some_and(|a|a.account==s.account&&a.delen)){
                     // Provider may hang up before its tool response. The final
                     // exact owner instruction is already present locally.
-                    if let Some(turn)=completed_reoffer_turn(&s,v["partial_turn"]==true){if !direct_reoffer(&s.account,turn,true){semantic_reoffer(&s.account,turn);}}
+                    if let Some(turn)=completed_reoffer_turn(&s,v["partial_turn"]==true){if matches!(direct_design_revision(&s.account,turn,false),DesignTurn::NotRequested)&&!direct_reoffer(&s.account,turn,true){semantic_reoffer(&s.account,turn);}}
                 }
                 if !is_remote{let (kind,detail)=local_close_log(v["cause"].as_str().unwrap_or(""));let detail=local_audio_close_detail(detail,&v["audio_metrics"]);crate::office::log_event(&s.account,"sam",kind,"Spraakverbinding gesloten",&detail,false);if let Some(transport)=local_audio_transport_detail(&v["audio_metrics"]){crate::office::log_event(&s.account,"sam","call_audio_transport_metrics","Lokale spraakbuffer",&transport,false);}}
                 if !is_remote&&v["partial_turn"]==true{s.input_event("brain_input_cancel",None);}
@@ -2269,6 +2418,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
         }
         Some("assignment_prompt_played")=>{
             if !is_remote&&actief(){if let (Some(owner),Some(id))=(LOCAL_START.lock().ok().and_then(|s|s.as_ref().filter(|a|identity(&a.account).as_deref()==v["account"].as_str()).map(|a|a.account.clone())),v["confirmation_id"].as_str()){
+                if let Ok(mut p)=DESIGN_FEEDBACK.lock(){if let Some(p)=p.as_mut().filter(|p|p.owner==owner&&p.prompt.as_deref()==Some(id)){p.heard=true;}}
                 if let Some(Some((reference,action)))=with_assignment_controller(&owner,|c|c.heard_id(id)){
                     if action.product(){if let Some(candidate)=central_candidates(&owner).into_iter().find(|c|c.reference==reference){let _=crate::assignment_register::mark_output_heard(&owner,&candidate.root,id);}}
                     assignment_audit(&owner,"central_choice_heard");
@@ -2284,6 +2434,13 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                         if let Some(owner)=identity(&a.account){
                             let current_turn=MEMORY_SESSION.lock().ok().and_then(|s|s.as_ref().filter(|s|s.rule_done&&!s.input_discarded&&s.identity==owner).map(|s|s.input.clone()));
                             if let Some(turn)=current_turn.as_deref(){
+                                match direct_design_revision(&a.account,turn,true){
+                                    DesignTurn::Accepted{..}=>return,
+                                    DesignTurn::NeedsTarget=>{emit_research(&a.account,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,"web","Vormgeving bestaande memo","Welke bestaande memo wil je opnieuw laten vormgeven?",json!([]));return},
+                                    DesignTurn::NeedsApproval(_)=>{emit_research(&a.account,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,"web","Vormgeving bestaande memo","Wil je dat ik Desi deze bestaande memo opnieuw laat vormgeven?",json!([]));return},
+                                    DesignTurn::Blocked(reason)=>{emit_research(&a.account,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,"web","Vormgeving bestaande memo",reason,json!([]));return},
+                                    DesignTurn::NotRequested=>{}
+                                }
                                 let candidates=central_candidates(&a.account);
                                 if let Some(reference)=crate::assignment_conversation::explicit_continue_research(turn).then(||reoffer_target(turn,&candidates,&reoffer_context(&a.account))).flatten(){
                                     if assignment_already_acted(&a.account,&reference)||a.delen&&direct_reoffer(&a.account,turn,false){return}
@@ -2433,6 +2590,13 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
             let owner=if !is_remote{LOCAL_START.lock().ok().and_then(|s|s.as_ref().filter(|a|a.delen&&identity(&a.account).as_deref()==v["account"].as_str()).map(|a|a.account.clone()))}else{None};
             let answer=if let Some(owner)=owner{
                 let turn=MEMORY_SESSION.lock().ok().and_then(|s|s.as_ref().filter(|s|s.account==owner&&s.rule_done&&!s.input_discarded).map(|s|s.input.clone()));
+                if let Some(turn)=turn.as_deref(){let result=match direct_design_revision(&owner,turn,true){
+                    DesignTurn::Accepted{reference,speak,..}=>Some((if speak{"accepted"}else{"already_handled"},format!("Ik heb opdracht {} geregistreerd voor een nieuw ontwerp van dezelfde memo.",spoken_reference(&owner,&reference)),speak,None)),
+                    DesignTurn::NeedsTarget=>Some(("needs_choice","Welke bestaande memo wil je opnieuw laten vormgeven?".into(),true,None)),
+                    DesignTurn::NeedsApproval(id)=>Some(("needs_choice","Wil je dat ik Desi deze bestaande memo opnieuw laat vormgeven?".into(),true,Some(id))),
+                    DesignTurn::Blocked(reason)=>Some(("blocked",reason.into(),true,None)),DesignTurn::NotRequested=>None};
+                    if let Some((status,answer,speak,confirmation))=result{let payload=c(&json!({"id":tid,"output":{"beschikbaar":status!="blocked","status":status,"antwoord":answer,"speak_once":speak,"wait_for_user":status!="accepted","confirmation_id":confirmation}}).to_string());unsafe{gskin_phonic_tool(payload.as_ptr())};return}
+                }
                 if let Some((reference,article))=turn.as_deref().and_then(|t|explicit_revision_fallback(&owner,t).or_else(||crate::assignment_conversation::explicit_public_source_scope(t).and_then(|_|revision_context(&owner).map(|r|(r,false))))){
                     let scope=turn.as_deref().and_then(crate::assignment_conversation::explicit_public_source_scope);let (status,answer)=if article||scope.is_some(){match start_scoped_revision(&owner,&reference,if article{None}else{scope.as_deref()}){Ok(())=>{clear_revision_context(&owner);remember_assignment_action(&owner,&[reference]);("accepted","Ik herzie dezelfde memo en het briefje. Ik kom terug zodra de wijziging bevestigd is.")},Err(reason)=>("blocked",reason)}}else{remember_revision_context(&owner,&reference);("needs_choice","Ik heb de memo bij die opdracht. Wat wil je inhoudelijk aanpassen?")};
                     let payload=c(&json!({"id":tid,"output":{"beschikbaar":status!="blocked","status":status,"antwoord":answer,"speak_once":true,"wait_for_user":status!="accepted"}}).to_string());unsafe{gskin_phonic_tool(payload.as_ptr())};return
@@ -2745,6 +2909,22 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
         let v=spraakgebruik_projection(&raw,3);assert_eq!(v["dag_doel_seconden"],960.0);assert_eq!(v["dag_resterende_seconden"],40.0);assert_eq!(v["dag_spraakmodus"],"bijna_doel");assert_eq!(v["automatische_spraak_gepauzeerd"],false);assert_eq!(v["maand_nominaal_budget_usd"],40.0);assert_eq!(v["maand_nominaal_geschat_restant_usd"],38.6);assert_eq!(v["maand_geregistreerde_topup_cent"],1000);assert!(configuration(&sample(true))["system_prompt"].as_str().unwrap().contains("actuele dag_doel_seconden"));
     }
     #[test] fn entity_choice_is_unique_grounded_and_positive(){let labels=vec!["Atlas Open Repository".into(),"Atlas Hosted Service".into()];assert_eq!(entity_choice_index("Ik bedoel de Open Repository",&labels),Some(0));assert_eq!(entity_choice_index("Hosted Service",&labels),Some(1));assert_eq!(entity_choice_index("Atlas",&labels),None);assert_eq!(entity_choice_index("niet Hosted Service",&labels),None);assert_eq!(entity_choice_index("ja",&labels),None);}
+    #[test] fn completed_native_design_feedback_targets_same_memo_without_provider_hint(){
+        let refs=vec!["2026-0009".to_string(),"2026-0004".to_string()];let subjects=vec![(refs[0].clone(),"Onderzoek oliebollenrecept voor vanavond".into()),(refs[1].clone(),"Openbare informatie over de maan".into())];
+        let context=vec![refs[0].clone()];
+        for utterance in ["Ik ben niet tevreden met de vormgeving van de oliebollenmemo. Geef Desi vrijheid en doe het opnieuw.","Wil je de laatste memo opnieuw laten ontwerpen?","Geef die memo terug aan Desi, zij mag het opnieuw ontwerpen.","Herontwerp opdracht negen met een aantrekkelijkere opmaak."]{
+            let mut session=MemorySession{account:"fixture@example.invalid".into(),identity:"fixture".into(),enabled:false,id:None,input:utterance.into(),input_discarded:false,live_turns:vec![],live_complete:true,rule_enabled:false,rule_done:true,rule_turns:vec![]};
+            let turn=completed_reoffer_turn(&session,false).unwrap();assert!(crate::assignment_conversation::design_revision_scope(turn).is_some(),"{utterance}");assert_eq!(design_revision_reference(turn,&refs,&context,Some(&refs[0]),&subjects,false),Some(refs[0].clone()),"{utterance}");
+            assert!(completed_reoffer_turn(&session,true).is_none());session.input_discarded=true;assert!(completed_reoffer_turn(&session,false).is_none());
+        }
+        assert_eq!(design_revision_reference("Maak de opmaak van opdracht 4 mooier.",&refs,&context,Some(&refs[0]),&subjects,false),Some(refs[1].clone()));
+        assert!(design_revision_reference("Maak de opmaak van opdracht 7 mooier.",&refs,&context,Some(&refs[0]),&subjects,false).is_none());
+        assert!(design_revision_reference("Geef de memo een nieuwe vormgeving.",&refs,&[],Some(&refs[0]),&subjects,false).is_none());
+        assert_eq!(design_revision_reference("negen",&refs,&[],Some(&refs[0]),&subjects,true),Some(refs[0].clone()));
+        assert!(design_revision_reference("opdracht 9 of opdracht 4",&refs,&[],Some(&refs[0]),&subjects,true).is_none());
+        assert!(crate::assignment_conversation::design_feedback_observation("Ik ben niet tevreden met de vormgeving van die memo.").is_some());
+        assert!(crate::assignment_conversation::design_feedback_followup("Geef dit terug aan je team."));assert!(!crate::assignment_conversation::design_feedback_followup("Je hoeft het niet te doen."));
+    }
     #[test] fn native_research_entry_default_product_and_override(){
       assert!(research_default_product("web",Some("Zoek dit even uit"),false));assert!(research_default_product("nieuws",Some("Onderzoek de achtergrond van dit bericht"),false));assert!(!research_default_product("weer",Some("Zoek dit even uit"),false));assert!(!research_default_product("verkeer",Some("Zoek dit even uit"),false));assert!(!research_default_product("web",Some("Zoek dit uit maar geef alleen een mondeling antwoord"),false));assert!(!research_default_product("web",None,false));assert!(!research_default_product("web",Some("Zoek dit uit"),true));
       // Actual native entry retains memo proof for the explicit or configured

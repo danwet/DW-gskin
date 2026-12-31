@@ -142,11 +142,57 @@ pub(crate) async fn classify(turn:&str,candidates:&[Candidate],presented:&[Strin
 /// A correction plan retains only actual literal user evidence, not an
 /// inferred private query. Separate scope resolution from artifact identity.
 #[derive(Clone,Debug,Deserialize,PartialEq,Eq)]#[serde(rename_all="snake_case")]
-pub(crate) enum RevisionKind{Clarify,Article,PublicResearch,Editorial}
+pub(crate) enum RevisionKind{Clarify,Article,PublicResearch,Editorial,Design}
 #[derive(Clone,Debug,Deserialize)]#[serde(deny_unknown_fields)]
 pub(crate) struct RevisionPlan{pub kind:RevisionKind,pub scope:String}
 impl RevisionPlan{
- pub(crate) fn grounded(&self,turn:&str)->bool{let s=self.scope.trim();self.kind==RevisionKind::Clarify||(!s.is_empty()&&s.chars().count()<=180&&!s.chars().any(|c|c.is_control())&&turn.to_lowercase().contains(&s.to_lowercase()))}
+ pub(crate) fn grounded(&self,turn:&str)->bool{let s=self.scope.trim();self.kind==RevisionKind::Clarify||(!s.is_empty()&&s.chars().count()<=(if self.kind==RevisionKind::Design{500}else{180})&&!s.chars().any(|c|c.is_control())&&turn.to_lowercase().contains(&s.to_lowercase()))}
+}
+// Clear actual design feedback with a requested revision. Dissatisfaction
+// is not negation of the task. An explicit stop, pure status question, or
+// request to change the factual content is not a design-only mandate.
+pub(crate) fn design_revision_scope(turn:&str)->Option<String>{
+ let scope=turn.split_whitespace().collect::<Vec<_>>().join(" ");if scope.is_empty()||scope.chars().count()>500||scope.chars().any(|c|c.is_control()){return None}
+ let words=reoffer_words(&scope);let has=|ws:&[&str]|words.iter().any(|w|ws.contains(&w.as_str()));
+ let lower=scope.to_lowercase();
+ let visual=has(&["vormgeving","vormgeven","opmaak","opmaken","layout","ontwerp","ontwerpen","designer","desi","visueel","visuele","typografie","lettertype","lettertypes","lettergrootte","tekstkleur","achtergrond","papier","kleur","kleuren","papiertint","foto","afbeelding","illustratie","design","redesign","herontwerp","herontwerpen","mooi","mooier","fraai","aantrekkelijker","verrassender","creatief","creatiever","panelen","kolommen"])||lower.contains("lay-out")||words.iter().any(|w|w.ends_with("kleur")||w.ends_with("opmaak")||w.ends_with("vormgeving")||w.ends_with("lettertype"));
+ if !visual{return None}
+ if ["maak een nieuwe memo","maak een memo over","een nieuwe memo maken","schrijf een nieuwe memo","een memo opstellen"].iter().any(|v|lower.contains(v))&&!has(&["opnieuw","herzien","herontwerp","bestaande","vorige","laatste","deze","die"]){return None}
+ if ["niet aanpassen","niet herzien","niet opnieuw","niet veranderen","geen nieuwe vormgeving","geen nieuwe opmaak","geen redesign","laat de memo staan","laat het document staan","laat de vormgeving staan","hoeft niet meer","niet doen","niets wijzigen","geen wijzigingen"].iter().any(|v|lower.contains(v))||has(&["annuleer","annuleren","afsluiten","stopzetten","voorbeeld","misschien"]){return None}
+ if has(&["waarom","wanneer","welke","hoeveel"])&&!has(&["wil","wilt","moet","graag","maak","geef","laat","pas","verbeter","herzie"]){return None}
+ // Mixed material edits must go through the ordinary factual/editorial
+ // controller, not lose scope through a style-only route.
+ let material=has(&["hoeveelheden","grammen","ingrediënten","ingredienten","bereiding","bronnen","bron","feiten","inhoud","tekst","artikel","informatie"]);
+ let edit=has(&["wijzig","wijzigen","verander","veranderen","schrap","schrappen","vervang","vervangen","herschrijf","herschrijven","pas","aanpassen","voeg","toevoegen"]);
+ let preserve=["behoud de inhoud","inhoud behouden","inhoud hetzelfde","dezelfde inhoud","inhoud is goed","inhoud klopt","zonder de inhoud","niets aan de inhoud","inhoud niet","feiten behouden","behoud de feiten","behoud de bestaande inhoud","inhoud hoeft niet","feiten blijven","inhoud blijft","bronnen blijven","grotere tekst","tekstkleur","lettertype","lettergrootte","titel groter","tekst beter leesbaar","tekst beter te lezen"].iter().any(|v|lower.contains(v));
+ if material&&edit&&!preserve&&!has(&["vormgeving","opmaak","layout","ontwerp","desi","designer"]){return None}
+ if ["verander de ingrediënten","verander de ingredienten","andere hoeveelheden","andere ingrediënten","ander recept","nieuw recept","wijzig de feiten","andere bronnen","voeg bronnen toe","herschrijf de tekst","verander de inhoud","pas de inhoud aan"].iter().any(|v|lower.contains(v)){return None}
+ let instruction=has(&["herontwerp","herontwerpen","herzie","herzien","maak","maken","pas","aanpassen","verbeter","verbeteren","verander","veranderen","wijzig","wijzigen","doe","doen","geef","geven","laat","laten","opnieuw","nogmaals","terug","teruggeven","aanbieden","herwerken","herwerk","vrijheid","vrij","creativiteit","los","moet","mag"]);
+ let wants=has(&["wil","wilt","moet","mag","graag","kun","kunt","kan","maak","pas","geef","laat","verbeter","herzie","herontwerp","herwerk","doe"]);
+ let feedback=["niet tevreden","niet mooi","niet goed genoeg","te saai","te simpel","te kaal","te standaard","kan beter","mag beter","meer vrijheid","vrije hand"].iter().any(|v|lower.contains(v));
+ if instruction&&(wants||feedback){Some(scope)}else{None}
+}
+pub(crate) fn design_feedback_observation(turn:&str)->Option<String>{
+ let scope=turn.split_whitespace().collect::<Vec<_>>().join(" ");if scope.is_empty()||scope.chars().count()>500||scope.chars().any(|c|c.is_control())||design_revision_scope(turn).is_some(){return None}
+ let lower=scope.to_lowercase();let words=reoffer_words(&scope);
+ if !words.iter().any(|w|matches!(w.as_str(),"vormgeving"|"opmaak"|"layout"|"ontwerp"|"designer"|"desi"|"foto"|"afbeelding"|"kleur"|"typografie"|"design"))||!["niet tevreden","niet mooi","te saai","te kaal","te standaard","niet goed genoeg"].iter().any(|v|lower.contains(v)){return None}
+ if ["niet opnieuw","niet aanpassen","laat staan","hoeft niet"].iter().any(|v|lower.contains(v)){return None}Some(scope)
+}
+pub(crate) fn design_confirmation_yes(turn:&str)->bool{
+ matches!(reoffer_words(turn).join(" ").as_str(),"ja"|"ja graag"|"ja doe maar"|"doe maar"|"ja dat mag"|"akkoord"|"ja akkoord"|"klopt"|"ja dat klopt"|"zeker"|"ja zeker"|"prima")
+}
+pub(crate) fn design_confirmation_no(turn:&str)->bool{
+ matches!(reoffer_words(turn).join(" ").as_str(),"nee"|"neen"|"nee bedankt"|"nee dank je"|"nee laat maar"|"nee doe maar niet"|"niet doen"|"laat maar"|"toch niet"|"nee laat maar zitten")
+}
+pub(crate) fn design_feedback_followup(turn:&str)->bool{
+ let w=reoffer_words(turn);let has=|ws:&[&str]|w.iter().any(|x|ws.contains(&x.as_str()));
+ if explicit_continue_research(turn)&&has(&["team","desi","designer","terug","opnieuw","aanbieden","teruggeven","neerleggen","oppakken","herpakken"]){return true}
+ if w.len()>50||has(&["niet","geen","stop","annuleer","waarom","wanneer","status","misschien","inhoud","ingrediënten","ingredienten","hoeveelheden"]){return false}
+ (has(&["doe","doen","maak","maken","stuur","sturen","geef","geven","leg","leggen","bied","aanbieden","laat","laten","wil","moet","graag"])&&has(&["opnieuw","terug","nogmaals","weer","herzien","herontwerpen","herontwerp","desi","team"]))||w.as_slice()==["doen"]
+}
+pub(crate) fn design_relative_target(turn:&str)->bool{
+ let words=reoffer_words(turn);let has=|ws:&[&str]|words.iter().any(|w|ws.contains(&w.as_str()));
+ has(&["laatste","vorige","zojuist","deze","die","dit","dat","hier","daar","net"])&&(has(&["memo","notitie","document","opdracht","resultaat","ontwerp","vormgeving","opmaak","desi","designer","het","dit","dat"])||words.iter().any(|w|w.ends_with("memo")||w.ends_with("notitie")))
 }
 pub(crate) fn explicit_relative_revision(turn:&str)->bool{
  let words=turn.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_owned).collect::<Vec<_>>();let has=|choices:&[&str]|words.iter().any(|w|choices.contains(&w.as_str()));
@@ -164,14 +210,21 @@ pub(crate) fn explicit_public_source_scope(turn:&str)->Option<String>{
 pub(crate) async fn revision_plan(turn:&str,prior_query:&str,prior_question:&str,clarification:bool)->RevisionPlan{
  let empty=||RevisionPlan{kind:RevisionKind::Clarify,scope:String::new()};if turn.trim().is_empty()||turn.chars().count()>4000{return empty()}
  if let Some(scope)=explicit_public_source_scope(turn){return RevisionPlan{kind:RevisionKind::PublicResearch,scope}}
- let schema=json!({"type":"object","properties":{"kind":{"type":"string","enum":["clarify","article","public_research","editorial"]},"scope":{"type":"string","maxLength":180}},"required":["kind","scope"],"additionalProperties":false});
+ if let Some(scope)=design_revision_scope(turn){return RevisionPlan{kind:RevisionKind::Design,scope}}
+ let schema=json!({"type":"object","properties":{"kind":{"type":"string","enum":["clarify","article","public_research","editorial","design"]},"scope":{"type":"string","maxLength":180}},"required":["kind","scope"],"additionalProperties":false});
  let input=json!({"actuele_eigenaar_uitspraak":turn,"eerder_openbaar_onderwerp":prior_query,"eerder_openbare_vraag":prior_question,"antwoord_op_gevraagde_correctie":clarification});
- let instruction="Je interpreteert uitsluitend de echte actuele eigenaar-uitspraak voor revisie van een reeds exact gekozen bestaand document. Niet het document vervangen door een nieuw document. Kies clarify als geen inhoudelijke correctie is gegeven. article als één gelezen artikel met kern gevraagd is. public_research uitsluitend bij expliciete nieuwe openbare bron/onderwerp/correctie, bijvoorbeeld een ander publiek project of een expliciet genoemde officiële publicatie; scope is exact kort letterlijk fragment uit de eigenaar-uitspraak met de daadwerkelijk positief gekozen openbare naam/bron, nooit een uitgesloten of ontkende bron, zonder privégegevens, uitleg of bevel. editorial uitsluitend wanneer de eigenaar uitdrukkelijk bestaande tekst/indeling/samenvatting wil veranderen zonder nieuw bronnenonderzoek; scope is de letterlijke inhoudelijke wijziging. Alleen als het daadwerkelijk een vervolgantwoord op de exact gebonden correctievraag is, mag de correctie zonder herhaling van het werkwoord. Houd eerdere openbare vraag als context, verzin geen naam of actie. Als geen betrouwbare correctie, kies clarify. Geef alleen JSON.";
+ let instruction="Je interpreteert uitsluitend de echte actuele eigenaar-uitspraak voor revisie van een reeds exact gekozen bestaand document. Niet het document vervangen door een nieuw document. Kies clarify als geen inhoudelijke correctie is gegeven. article als één gelezen artikel met kern gevraagd is. public_research uitsluitend bij expliciete nieuwe openbare bron/onderwerp/correctie, bijvoorbeeld een ander publiek project of een expliciet genoemde officiële publicatie; scope is exact kort letterlijk fragment uit de eigenaar-uitspraak met de daadwerkelijk positief gekozen openbare naam/bron, nooit een uitgesloten of ontkende bron, zonder privégegevens, uitleg of bevel. design uitsluitend wanneer de eigenaar uitdrukkelijk de vormgeving, layout, visuele presentatie of een nieuwe ontwerpkeuze van Desi wil, met de bestaande feiten behouden; scope is de letterlijke ontwerpfeedback. editorial uitsluitend wanneer de eigenaar uitdrukkelijk bestaande tekst/inhoud/samenvatting wil veranderen zonder nieuw bronnenonderzoek; scope is de letterlijke inhoudelijke wijziging. Alleen als het daadwerkelijk een vervolgantwoord op de exact gebonden correctievraag is, mag de correctie zonder herhaling van het werkwoord. Houd eerdere openbare vraag als context, verzin geen naam of actie. Als geen betrouwbare correctie, kies clarify. Geef alleen JSON.";
  let r=crate::hermes::kaart_intentie_met_termijnen(crate::hermes::KaartIntentie{instructie:instruction.into(),bron:input.to_string(),schema},1,5).await;
- if !r.status().is_success(){return empty()};let Some(v)=axum::body::to_bytes(r.into_body(),8192).await.ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()).map(|v|v["waarde"].clone())else{return empty()};let Ok(plan)=serde_json::from_value::<RevisionPlan>(v)else{return empty()};if !plan.grounded(turn){return empty()}plan
+ if !r.status().is_success(){return empty()};let Some(v)=axum::body::to_bytes(r.into_body(),8192).await.ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()).map(|v|v["waarde"].clone())else{return empty()};let Ok(plan)=serde_json::from_value::<RevisionPlan>(v)else{return empty()};if !plan.grounded(turn)||plan.kind==RevisionKind::Design&&design_revision_scope(turn).is_none(){return empty()}plan
 }
 #[cfg(test)]mod tests{
  use super::*;
+ #[test]fn design_feedback_requires_actual_revision_not_opinion_or_content_write(){
+  for turn in ["Ik ben niet tevreden met de vormgeving van de oliebollenmemo. Geef Desi de vrije hand en laat het opnieuw ontwerpen.","Wil je die memo opnieuw aan Desi aanbieden?","Maak de opmaak van de laatste memo mooier.","Herontwerp opdracht negen, behoud de inhoud.","Ik wil dat de Designer de memo opnieuw vormgeeft.","Pas de achtergrondkleur van deze memo aan. De feiten blijven staan.","Geef Desi vrijheid voor een nieuwe vormgeving. Behoud de bestaande inhoud, bronnen en datum."]{assert!(design_revision_scope(turn).is_some(),"{turn}")}
+  for turn in ["Ik vind de foto niet mooi.","De vormgeving is helaas saai.","Maak een memo over de kleur van de lucht.","Wil je de memo niet aanpassen?","Waarom is de vormgeving zo kaal?","Verander de ingrediënten in een nieuw recept en maak de opmaak mooier.","Geef de memo geen nieuwe opmaak.","Stop met de vormgeving."]{assert!(design_revision_scope(turn).is_none(),"{turn}")}
+  assert!(design_relative_target("Laat die memo opnieuw ontwerpen."));assert!(!design_relative_target("Maak een mooie memo over de maan."));
+  assert!(design_confirmation_yes("Ja, doe maar."));assert!(design_confirmation_yes("Akkoord."));assert!(!design_confirmation_yes("Ja, sluit beide af."));assert!(!design_feedback_followup("Ja, sluit beide af."));assert!(design_confirmation_no("Nee, laat maar."));assert!(!design_confirmation_no("Ik ben niet tevreden met de vormgeving."));
+ }
  fn c(n:&str)->Candidate{Candidate{reference:format!("2026-000{n}"),short:n.into(),root:n.into(),waiting:true,cancellable:true,native:true,prepared:true,revisable:false}}
  #[test]fn continuation_natural_grounded_same_root_no_second_affirmation(){
   let candidates=[c("9"),c("4")];let id="2026-0009".to_string();let mut s=Conversation::default();s.presented(vec![id.clone()],1);

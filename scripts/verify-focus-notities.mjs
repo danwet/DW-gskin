@@ -161,6 +161,20 @@ const sectionPhoto=m.composeBlocks("Fixture titel","Fictieve subtitel",[...v2Bod
 await assert.rejects(()=>m.createNote(session,"Fixture titel","Fictieve subtitel",[fixturePhoto,fixtureCredit,...v2Body],"1".repeat(32),undefined,noWrite,undefined,richV2),e=>e.status===400);
 for(const invalid of [{...richV2,layout:"columns"},{...richV2,paperTone:"#000"},{...richV2,inkTone:"white"},{...richV2,photoPlacement:"arbitrary"}])assert.throws(()=>m.formatNote(v2Rows,"tab_fixture",undefined,invalid),e=>e.status===400);
 console.log("Designer V2: native page background/readback, genuine lead/detail/section panels, exact three media placements, source/link/content invariant, one revision-bound visual correction, separate design choices.");
+// Redesign: actual prior content/ID/date/receipt retained. Style-only path
+// sends no text or image mutations, and only one same-document batch.
+const originalRecipe=[{kind:"heading",text:"Ingrediënten"},{kind:"paragraph",text:"Fictieve ingrediënten"},{kind:"heading",text:"Bereiding"},{kind:"paragraph",text:"Fictieve stappen"},{kind:"source",text:"Fixture",url:"https://example.invalid/fixture"}];
+const groundedLead={kind:"paragraph",text:"Dit recept voor Fixture bevat de ingrediënten en bereidingsstappen uit de vermelde bron."};
+assert(m.redesignAdditions(originalRecipe,[groundedLead,fixturePhoto,fixtureCredit,...originalRecipe],"Fixture"));
+assert(!m.redesignAdditions(originalRecipe,[{...groundedLead,text:"Verzonnen detail"},...originalRecipe],"Fixture"));
+assert(!m.redesignAdditions(originalRecipe,[...originalRecipe.slice(0,-1),{...originalRecipe.at(-1),url:"https://example.invalid/other"}],"Fixture"));
+let redesigned=false,redesignWrites=0,redesignMetadata={...metaV2};
+const otherP=otherReq.filter(r=>r.updateParagraphStyle).map(r=>r.updateParagraphStyle.paragraphStyle),otherT=otherReq.filter(r=>r.updateTextStyle).map(r=>r.updateTextStyle.textStyle),otherBg=otherReq.find(r=>r.updateDocumentStyle).updateDocumentStyle;
+const redesignMock=async(raw,opts={})=>{const url=new URL(raw);if(url.hostname==="www.googleapis.com"&&url.pathname.endsWith(docId)&&opts.method==="PATCH"){redesignWrites++;const b=JSON.parse(opts.body);assert(!b.name);redesignMetadata={...redesignMetadata,...b.appProperties};return Response.json({id:docId,name:"Fixture titel"});}if(url.hostname==="www.googleapis.com"&&url.pathname.endsWith(docId))return Response.json({...fakeFile,appProperties:redesignMetadata});if(url.hostname==="docs.googleapis.com"&&url.pathname.endsWith(":batchUpdate")){const b=JSON.parse(opts.body);assert.equal(b.writeControl.requiredRevisionId,"v2-rev2");assert(b.requests.every(r=>r.updateDocumentStyle||r.updateParagraphStyle||r.updateTextStyle));redesigned=true;redesignWrites++;return Response.json({});}if(url.hostname==="docs.googleapis.com"&&url.pathname.endsWith(docId)){const doc=v2Read();if(redesigned){let ti=0;doc.revisionId="v2-redesign-rev";doc.tabs[0].documentTab.documentStyle=otherBg.documentStyle;for(const [i,p] of doc.tabs[0].documentTab.body.content.slice(1).entries()){p.paragraph.paragraphStyle=otherP[i];if(v2Rows[i].text)p.paragraph.elements[0].textRun.textStyle=otherT[ti++];}}return Response.json(doc)}throw Error("Geen nieuw document of andere provideractie");};
+await assert.rejects(()=>m.redesignNote(session,docId,"v2-rev2","Fixture titel","Fictieve subtitel",[...v2Body.slice(0,-1)],v2Rows[2].text,otherV2,redesignMock));assert.equal(redesignWrites,0);
+const styled=await m.redesignNote(session,docId,"v2-rev2","Fixture titel","Fictieve subtitel",v2Body,v2Rows[2].text,otherV2,redesignMock);assert.equal(styled.id,docId);assert.deepEqual(styled.blocks,v2Rows);assert.deepEqual(styled.designSpecApplied,otherV2);assert.equal(redesignWrites,2);
+console.log("Redesign: actual same-ID exact old body/date, verified limited additions, one revision-bound style-only batch and metadata receipt.");
+
 // Every readable color surface uses an actual RGB contrast check, including
 // near-threshold accent colors, tinted panels and centered lead callouts.
 const lum=c=>{const f=n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4;return .2126*f(c.red)+.7152*f(c.green)+.0722*f(c.blue)};

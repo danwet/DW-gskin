@@ -351,6 +351,40 @@ async function readReplaced(s:NotesSession,id:string,blocks:NotesBlock[],expecte
   }
   return null;
 }
+// A redesign may add only a single grounded lead and one validated licensed
+// image/credit pair. Original blocks must remain byte-for-byte, in order.
+export function redesignAdditions(original:NotesBlock[],proposed:NotesBlock[],title:string):boolean{
+ if(sameBlocks(original,proposed))return true;
+ const copy=[...proposed];let additions=0;
+ if(!original.some(b=>b.kind==="image")){
+  const image=copy.findIndex(b=>b.kind==="image");if(image>=0){const pair=copy.slice(image,image+2);if(pair.length!==2||!validMediaPair(pair)||pair[1].kind!=="source")return false;copy.splice(image,2);additions++;}
+ }
+ const recipe=original.some(b=>b.kind==="heading"&&b.text==="Ingrediënten")&&original.some(b=>b.kind==="heading"&&b.text==="Bereiding");
+ const sourced=original.some(b=>b.kind==="source");
+ const lead=recipe?`Dit recept voor ${title} bevat de ingrediënten en bereidingsstappen uit de vermelde bron.`:`Deze memo over ${title} bevat de bevindingen uit de vermelde bronnen.`;
+ if(sourced&&copy[0]?.kind==="paragraph"&&copy[0].text===lead&&!sameBlocks(original,copy)){copy.shift();additions++;}
+ return additions<=2&&sameBlocks(original,copy);
+}
+export async function redesignNote(s:NotesSession,id:string,revisionId:string,title:string,subtitle:string,body:NotesBlock[],expectedDate:unknown,designSpecValue:unknown,fetcher:typeof fetch=fetch){
+ const spec=notesSpec(designSpecValue);if(!spec||spec.version!==2||typeof revisionId!=="string"||!revisionId||revisionId.length>300||!titleOK(title)||typeof expectedDate!=="string")fail(400,"Benoem de bestaande memo en het nieuwe ontwerp.");
+ const current=await readDoc(s,id,fetcher),old=current.doc.blocks;
+ if(current.doc.revisionId!==revisionId||current.doc.title!==title||current.fileName!==title||old[0]?.text!==title||old[1]?.text!==subtitle||old[2]?.kind!=="date"||old[2].text!==expectedDate||old[3]?.kind!=="divider")throw new NotesError(409,"De bestaande memo is intussen gewijzigd.","replace_preflight");
+ const proposed=composeBlocks(title,subtitle,body,undefined);proposed[2]={...old[2]};validateDesignContent(proposed,spec);
+ if(!redesignAdditions(old.slice(4),body,title))throw new NotesError(409,"De oorspronkelijke memoinhoud kan niet veilig behouden blijven.","replace_preflight");
+ // When an approved intro/photo really changes structure, reuse the exact
+ // revision-guarded atomic same-document replacement, never a new file.
+ if(!sameBlocks(old,proposed))return replaceNote(s,id,revisionId,title,title,subtitle,body,undefined,fetcher,undefined,spec,expectedDate);
+ // Otherwise update style only; no text insertion/deletion or rename.
+ const deadline=Date.now()+45_000,requests:any[]=[pageBackgroundRequest(spec,current.tabId)];
+ for(const [i,b] of old.entries()){const startIndex=current.positions[i],endIndex=startIndex+(b.kind==="image"?2:b.text.length+1),range={startIndex,endIndex,tabId:current.tabId};const wanted=memoDesignStyles(spec,b.kind,b.url,memoBlockRole(old,i));const fields=[...Object.keys(wanted.paragraph)];if(!wanted.paragraph.borderBottom)fields.push("borderBottom");requests.push({updateParagraphStyle:{range,paragraphStyle:wanted.paragraph,fields:fields.join(",")}});if(b.text.length)requests.push({updateTextStyle:{range:{...range,endIndex:endIndex-1},textStyle:wanted.text,fields:Object.keys(wanted.text).join(",")}});}
+ if(current.storedDesignSpec&&encodeMemoDesignSpec(current.storedDesignSpec)===encodeMemoDesignSpec(spec)&&!flexibleDesignMismatch(old,current.visual,spec,current.styleContext))throw new NotesError(409,"Deze vormgeving is al toegepast.","replace_preflight");
+ try{await google(`${DOCS}/${id}:batchUpdate`,s.token,{method:"POST",body:JSON.stringify({requests,writeControl:{requiredRevisionId:revisionId}})},fetcher)}catch{/* Unknown mutation; only read same file. */}
+ const updated=await readReplaced(s,id,old,title,title,fetcher,deadline);
+ if(!updated||updated.doc.revisionId===revisionId||flexibleDesignMismatch(old,updated.visual,spec,updated.styleContext))throw new NotesError(409,"De gewijzigde vormgeving kon nog niet volledig worden bevestigd; open dezelfde memo.","replace_confirmation_pending","unknown");
+ try{await google(`${DRIVE}/files/${id}?fields=id,name`,s.token,{method:"PATCH",body:JSON.stringify({appProperties:{focusMemoDesign:encodeMemoDesignSpec(spec)}})},fetcher)}catch{/* Metadata may be written; read-only reconcile. */}
+ const receipt=await readReplaced(s,id,old,title,title,fetcher,deadline);if(!receipt)throw new NotesError(409,"De nieuwe vormgeving is nog niet volledig bevestigd.","replace_confirmation_pending","body");
+ const result=designReceipt(receipt,undefined,spec);if(!result.designSpecApplied)throw new NotesError(409,"De nieuwe vormgeving is nog niet volledig bevestigd.","replace_confirmation_pending","body");return result;
+}
 export async function replaceNote(s:NotesSession,id:string,revisionId:string,expectedTitle:string,title:string,subtitle:string,body:NotesBlock[],researchAt?:number,fetcher:typeof fetch=fetch,designValue?:unknown,designSpecValue?:unknown,expectedDate?:unknown){
   const design=notesDesign(designValue),spec=notesSpec(designSpecValue);if(typeof revisionId!=="string"||!revisionId||revisionId.length>300||!titleOK(expectedTitle))fail(400,"Benoem de bestaande notitie en bevestigde revisie.");
   const deadline=Date.now()+45_000,blocks=composeBlocks(title,subtitle,body,researchAt);validateDesignContent(blocks,spec);const current=await readDoc(s,id,fetcher);

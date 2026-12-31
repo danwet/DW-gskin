@@ -2081,15 +2081,16 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             let Some(package)=gskin.notes_package(&a.account).await else{return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"De gekoppelde Google Drive-map kon niet worden bevestigd. De eerdere memo-opdracht blijft bewaard; er is niets opgeslagen."})).into_response()};
             let refresh=|current:String,previous:&mut String|{if *previous!=current{crate::office::log_event(&a.account,"sam","notes_session_refreshed","Bevestigde Focus-sessie vernieuwd","Dezelfde geverifieerde eigenaar en mapmachtiging bleven geldig.",false);}*previous=current;};
             match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
-            let memo_instruction=match &job{notes_voice::Job::Create{title,..}=>Some(format!("Maak memo: {title}")),notes_voice::Job::Replace{title,..}=>Some(format!("Vervang bestaande memo: {title}")),notes_voice::Job::Edit{..}=>Some("Bewerk de bevestigde bestaande memo".into()),notes_voice::Job::Editorial{..}=>Some("Bewerk de geregistreerde bestaande memo volgens de bevestigde opdracht".into()),_=>None};
+            let memo_instruction=match &job{notes_voice::Job::Create{title,..}=>Some(format!("Maak memo: {title}")),notes_voice::Job::Replace{title,..}=>Some(format!("Vervang bestaande memo: {title}")),notes_voice::Job::Edit{..}=>Some("Bewerk de bevestigde bestaande memo".into()),notes_voice::Job::Editorial{design_only:true,..}=>Some("Herontwerp de geregistreerde bestaande memo volgens de bevestigde opdracht".into()),notes_voice::Job::Editorial{..}=>Some("Bewerk de geregistreerde bestaande memo volgens de bevestigde opdracht".into()),_=>None};
             let mut assignment=if let Some(instruction)=memo_instruction{match assignment_action::Trace::begin(&a.account,"native","memo",&instruction,&request_id,retrying||central_operation.is_some(),background){Some(trace)=>Some(trace),None=>return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"De opdracht kon niet veilig worden geregistreerd. Er is niets opgeslagen."})).into_response()}}else{None};
             crate::office::log_event(&a.account,"sam","notes_prepare_started","Bevestigde notitieopdracht","Lokale notitieopdracht wordt voorbereid vóór een providermutatie.",false);
             let Ok(url)=gskin.backend.join("/api/focus-notities")else{return failure("Google Notities is niet bereikbaar.")};
             // Editorial revisions read the actual existing provider document
             // under the exact immutable registry receipt. Only the user's
             // current confirmed correction may drive the local editor.
-            let mut editorial_date:Option<String>=None;let mut editorial_style:Option<Value>=None;let mut editorial_research=false;
-            if let notes_voice::Job::Editorial{assignment_ref,known,scope}=&job{
+            let mut editorial_date:Option<String>=None;let mut editorial_style:Option<Value>=None;let mut editorial_research=false;let mut redesign=false;
+            if let notes_voice::Job::Editorial{assignment_ref,known,scope,design_only}=&job{
+                redesign=*design_only;
                 let (reference,known,scope)=(assignment_ref.clone(),known.clone(),scope.clone());
                 if crate::assignment_register::verified_memo_artifact(&a.account,&reference).as_ref()!=Some(&known){return failure("Ik kon de gekoppelde memo niet veilig bevestigen. Er is niets gewijzigd.")}
                 let mut read=url.clone();read.query_pairs_mut().append_pair("id",&known.0);
@@ -2099,13 +2100,33 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 if !assignment_memo_target_matches(Some(&known),crate::assignment_register::verified_memo_artifact(&a.account,&reference).as_ref(),doc){return failure("De bestaande memo is gewijzigd of niet bevestigd. Ik wijzig haar niet.")}
                 let Some(all)=doc["blocks"].as_array().filter(|v|v.len()>4&&v[0]["kind"]=="title"&&v[1]["kind"]=="subtitle"&&v[2]["kind"]=="date"&&v[3]["kind"]=="divider")else{return failure("De bestaande memo heeft geen veilig te bewerken structuur. Er is niets gewijzigd.")};
                 let (Some(old_title),Some(old_subtitle),Some(old_date))=(doc["title"].as_str(),all[1]["text"].as_str(),all[2]["text"].as_str())else{return failure("De oorspronkelijke memogegevens ontbreken.")};
-                let Some(style)=doc.get("designSpecApplied").filter(|s|memo_design::valid_spec(s)).cloned()else{return failure("Ik kan de bestaande vormgeving niet veilig behouden. Er is niets gewijzigd.")};
+                let prior_style=doc.get("designSpecApplied").filter(|s|memo_design::valid_spec(s)).cloned();if !redesign&&prior_style.is_none(){return failure("Ik kan de bestaande vormgeving niet veilig behouden. Er is niets gewijzigd.")}
                 if all[0]["text"]!=old_title||!memo_quality::valid_date_block(&all[2]){return failure("De oorspronkelijke memotitel of datum is niet bevestigd.")}
                 match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
-                let Some(writer)=assignment.as_mut().and_then(|a|a.plan_editorial_quality())else{return failure("De redactionele opdracht kon niet veilig worden geregistreerd.")};
-                let result=memo_writer::prepare_editorial(&a.account,&scope,old_title,old_subtitle,&all[4..],if background{20}else{3}).await;
-                if let Some(trace)=assignment.as_mut(){trace.writing_result(&writer,result.is_some(),false);}
-                let Some((new_title,new_subtitle,new_blocks))=result else{return failure("De gevraagde tekstwijziging kon niet veilig worden bevestigd. Je bestaande memo blijft ongewijzigd.")};
+                let (new_title,new_subtitle,new_blocks,style)=if redesign{
+                    let Some(designer)=assignment.as_mut().and_then(|a|a.plan_redesign_quality())else{return failure("De vormgevingsopdracht kon niet veilig worden geregistreerd.")};
+                    let mut blocks=all[4..].to_vec();if let Some(intro)=notes_voice::redesign_intro(old_title,&blocks,&scope){blocks.insert(0,intro);}
+                    let media=notes_voice::redesign_media_context(old_title,&blocks,&scope);
+                    let prepared=memo_design::prepare_redesign(&a.account,old_title,old_subtitle,&blocks,old_date.starts_with("Onderzocht op "),prior_style.as_ref(),&scope,media.as_ref().map(|m|m.subject.as_str()),if background{24}else{3}).await;
+                    let Some(plan)=prepared else{if let Some(trace)=assignment.as_mut(){trace.design_result(&designer,false,false);}return failure("Ik kon het gevraagde nieuwe ontwerp niet veilig bevestigen. Je bestaande memo blijft ongewijzigd.")};
+                    match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
+                    if let memo_design::PhotoRecommendation::Zoeken(subject)=&plan.photo{
+                        let Some(ctx)=media.as_ref().filter(|m|m.subject.eq_ignore_ascii_case(subject))else{return failure("Ik kon geen veilige openbare beeldbron bevestigen. Er is niets gewijzigd.")};
+                        let Some(verified)=public_info::design_media(&a.account,&ctx.subject,&ctx.source_url,ctx.recipe_variant.as_deref()).await else{return failure("Ik vond geen bevestigd passend, gelicentieerd beeld. De bestaande memo blijft ongewijzigd.")};
+                        match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
+                        if !notes_voice::apply_designer_photo_at(&mut blocks,&verified,&plan.style){return failure("De beeldbron kon niet veilig worden toegevoegd. Er is niets gewijzigd.")}
+                    }
+                    if notes_voice::redesign_photo_requested(&scope)&&!blocks.iter().any(|b|b["kind"]=="image"){if let Some(trace)=assignment.as_mut(){trace.design_result(&designer,false,false);}return failure("Ik kon de gevraagde foto niet uit een veilige bevestigde, gelicentieerde bron toevoegen. De bestaande memo blijft ongewijzigd.")}
+                    if !memo_design::media_review(&a.account,&plan.photo,&blocks){return failure("De uiteindelijke vormgeving kon niet veilig worden bevestigd. Er is niets gewijzigd.")}
+                    if let Some(trace)=assignment.as_mut(){trace.design_result(&designer,true,false);}
+                    (old_title.into(),old_subtitle.into(),blocks,plan.style)
+                }else{
+                    let Some(writer)=assignment.as_mut().and_then(|a|a.plan_editorial_quality())else{return failure("De redactionele opdracht kon niet veilig worden geregistreerd.")};
+                    let result=memo_writer::prepare_editorial(&a.account,&scope,old_title,old_subtitle,&all[4..],if background{20}else{3}).await;
+                    if let Some(trace)=assignment.as_mut(){trace.writing_result(&writer,result.is_some(),false);}
+                    let Some((title,subtitle,blocks))=result else{return failure("De gevraagde tekstwijziging kon niet veilig worden bevestigd. Je bestaande memo blijft ongewijzigd.")};
+                    (title,subtitle,blocks,prior_style.clone().unwrap())
+                };
                 match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
                 editorial_date=Some(old_date.into());editorial_style=Some(style);editorial_research=old_date.starts_with("Onderzocht op ");
                 let reminder=notes_voice::label(&new_title,&new_title);
@@ -2173,7 +2194,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                         // An editorial replacement must be the exact
                         // verified requested edit. Do not waive a failed
                         // review or queue a second uncertain mutation.
-                        if editorial{return failure("De eindcontrole van deze tekstwijziging is niet rond. De bestaande memo blijft ongewijzigd.")}
+                        if editorial{return failure("De eindcontrole van deze wijziging is niet rond. De bestaande memo blijft ongewijzigd.")}
 
                         let safe=memo_quality::safe_to_accept(&instruction,approved_title,approved_subtitle,original,*research,&verdict);
                         if safe&&authorized_partial{
@@ -2217,7 +2238,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                     replacing_id=Some(id.to_owned());(reqwest::Method::POST,json!({"action":"replace","id":id,"revisionId":revision,"expectedTitle":actual_title,"title":title,"subtitle":subtitle,"blocks":blocks,"researchAt":research_at}),Some(label),false)
                 }
             };
-            if let Some(style)=design.as_ref(){body["designSpec"]=style.style.clone();}if let Some(date)=editorial_date.as_ref(){body["expectedDate"]=json!(date);}
+            if let Some(style)=design.as_ref(){body["designSpec"]=style.style.clone();}if let Some(date)=editorial_date.as_ref(){body["expectedDate"]=json!(date);}if redesign{body["action"]=json!("redesign");}
             match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
             if central_operation.as_ref().is_some_and(|op|!op.stage_outbound(&body)){return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"Het exacte memo-product kon niet veilig worden vastgelegd vóór verzending. Er is niets opgeslagen."})).into_response()}
             if retry_attempt.as_ref().is_some_and(|attempt|!attempt.dispatch()){return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"Ik kon de opdracht niet veilig voor verzending vastleggen. Er is niets opgeslagen."})).into_response()}

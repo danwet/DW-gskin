@@ -2,7 +2,7 @@
 import {useEffect,useId,useState,useSyncExternalStore} from 'react';
 import {Check,Map,RotateCcw} from 'lucide-react';
 import type {Settings} from '@/lib/types';
-import {KAART_PALETTEN,KAART_PALET_EVENT,bewaarKaartPalet,geldigKaartPalet,leesKaartPalet,zoekKaartPalet,type KaartPaletId,type KaartPaletKleuren,type KaartPaletEvent} from '@/lib/gev/kaart-palet';
+import {KAART_PALETTEN,KAART_PALET_EVENT,kaartPaletKleurenVoorModus,bewaarKaartPalet,geldigKaartPalet,leesKaartPalet,zoekKaartPalet,type KaartPaletId,type KaartPaletKleuren,type KaartPaletEvent} from '@/lib/gev/kaart-palet';
 import './KaartPaletPicker.css';
 
 function systemDark(){return typeof window!=='undefined'&&window.matchMedia('(prefers-color-scheme: dark)').matches;}
@@ -77,7 +77,7 @@ export default function KaartPaletPicker({account,theme}:{account:string;theme:S
      const actief=id===p.id;
      return <label key={p.id} className={'focus-palet-optie'+(actief?' is-selected':'')}>
       <input type="radio" name={groep+'-palet'} value={p.id} checked={actief} aria-label={p.naam} aria-describedby={groep+'-desc-'+p.id} onChange={()=>kies(p.id)}/>
-      <div className="focus-palet-afbeelding"><PaletVoorbeeld kleuren={donker?p.donker:p.licht}/><span className="focus-palet-radio" aria-hidden="true">{actief&&<Check size={12} strokeWidth={2.5}/>}</span></div>
+      <div className="focus-palet-afbeelding"><PaletVoorbeeld kleuren={kaartPaletKleurenVoorModus(p,donker,true)}/><span className="focus-palet-radio" aria-hidden="true">{actief&&<Check size={12} strokeWidth={2.5}/>}</span></div>
       <div className="focus-palet-copy"><strong>{p.naam}</strong><small id={groep+'-desc-'+p.id}>{p.omschrijving}</small></div>
      </label>;
     })}
