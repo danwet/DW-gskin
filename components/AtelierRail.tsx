@@ -335,7 +335,7 @@ export function AtelierRail({
                       </svg>
                     ) : null}
                   </span>
-                  <button type="button" className="atelier-event-knop focus-ring" onClick={(gebeurtenis) => openAfspraak(gebeurtenis, rij.event)}>
+                  <button type="button" className="atelier-event-knop focus-ring" aria-haspopup={documentvel?"dialog":undefined} data-gskin-document-list-bron={documentvel?"":undefined} onClick={(gebeurtenis) => openAfspraak(gebeurtenis, rij.event)}>
                     <b>{rij.event.title}</b>
                   </button>
                 </span>
@@ -347,7 +347,7 @@ export function AtelierRail({
               <time>{rij.task.dueTime ?? "Hele dag"}</time>
               <div className="atelier-taak-regel">
                 {vinkKnop(rij.task.completed, () => void toggleTaak(rij.task), rij.task.completed ? "Weer openzetten" : "Afvinken")}
-                <button type="button" className="atelier-taak-titel focus-ring" onClick={(gebeurtenis) => openTaak(gebeurtenis, rij.task)}>
+                <button type="button" className="atelier-taak-titel focus-ring" aria-haspopup={documentvel?"dialog":undefined} data-gskin-document-list-bron={documentvel?"":undefined} onClick={(gebeurtenis) => openTaak(gebeurtenis, rij.task)}>
                   {rij.task.title}
                 </button>
               </div>
@@ -510,7 +510,7 @@ export function AtelierRail({
               className={"atelier-todo" + (task.completed ? " is-klaar" : "")}
             >
               {vinkKnop(task.completed, () => vinkLijstTaak(task), task.completed ? "Weer openzetten" : "Afvinken")}
-              <button type="button" className="atelier-todo-tekst focus-ring" onClick={(gebeurtenis) => openTaak(gebeurtenis, task)}>
+              <button type="button" className="atelier-todo-tekst focus-ring" aria-haspopup={documentvel?"dialog":undefined} data-gskin-document-list-bron={documentvel?"":undefined} onClick={(gebeurtenis) => openTaak(gebeurtenis, task)}>
                 <span>{task.title}</span>
                 {task.dueDate ? (
                   <small>{dagLabel(task.dueDate, vandaagDag)}{task.dueTime ? ` · ${task.dueTime}` : ""}</small>

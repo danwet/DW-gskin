@@ -120,7 +120,7 @@ function Uitklapper({ opDatum, overzicht, item, inline, nieuws, gebruikOnderwerp
       : nieuws || gebruikOnderwerp ? onderwerp : titel;
     const bron = overzicht ? zonderBedrijfsvorm(item.bonnetje?.bedrijfsnaam || partij) : zonderBedrijfsvorm(item.from);
     return <button type="button" className="post-rij" aria-expanded={open} aria-haspopup="dialog"
-      data-gskin-document-bron="" onClick={event=>{
+      data-gskin-document-bron="" data-gskin-document-list-bron="" onClick={event=>{
         if (!open && nieuweMail) inbox.openNewItem(item);
         documentvel.open(event,{sleutel,titel:kop,inhoud:<GskinMailDocument item={item}/>});
       }}>
@@ -137,7 +137,7 @@ function Uitklapper({ opDatum, overzicht, item, inline, nieuws, gebruikOnderwerp
   return <div className="gskin2-uitklapper gskin2-mailkaart" data-open={open}>
     <button className={"gskin2-actie focus-ring" + (metIcoon ? " gskin2-actie-met-icoon" : "")} type="button"
       aria-expanded={open} aria-haspopup={inDocumentvel ? "dialog" : undefined}
-      data-gskin-document-bron={inDocumentvel ? "" : undefined}
+      data-gskin-document-bron={inDocumentvel ? "" : undefined} data-gskin-document-list-bron={inDocumentvel ? "" : undefined}
       onClick={event => {
         if (!open && nieuweMail) inbox.openNewItem(item);
         if (inDocumentvel) documentvel.open(event, { sleutel, titel: nieuws ? onderwerp : titel, inhoud: <GskinMailDocument item={item} /> });
@@ -845,7 +845,7 @@ function Bewaard({items}:{items:MailAssessment[]}) {
     inhoud:<Uitklapper item={i} gebruikOnderwerp lijnIcoon/>}));
   function voeg(id:string,tijd:number,titel:string,bron:string,inhoud:React.ReactNode,foto?:string) {
     posts.push({id,tijd,zoek:bron+" "+titel,inhoud:<button type="button" className="post-rij" aria-haspopup="dialog"
-      aria-expanded={vel?.sleutel===id} data-gskin-document-bron="" onClick={e=>vel?.open(e,{sleutel:id,titel,inhoud})}>
+      aria-expanded={vel?.sleutel===id} data-gskin-document-bron="" data-gskin-document-list-bron="" onClick={e=>vel?.open(e,{sleutel:id,titel,inhoud})}>
       <span className="post-tekst"><small>{bron}</small>{titel}</span>
       {foto && <img src={foto} alt="" loading="lazy" referrerPolicy="no-referrer"/>}
     </button>});
@@ -878,7 +878,7 @@ function NotitiesArchief({account,zichtbaar,native}:{account:string;zichtbaar:bo
   const dagOpmaak=new Intl.DateTimeFormat("nl-NL",{day:"numeric",timeZone});
   const maandOpmaak=new Intl.DateTimeFormat("nl-NL",{month:"long",timeZone});
   const posts:Post[]=pagina.notes.map(note=>({id:note.id,tijd:datumVan(note.createdAt),zoek:note.title,
-    inhoud:<button type="button" className="post-rij" aria-haspopup="dialog" aria-expanded={vel?.sleutel===`note:${note.id}`} data-gskin-document-bron="" onClick={e=>vel?.open(e,{sleutel:`note:${note.id}`,titel:note.title,inhoud:<FocusNotitieDocument account={account} note={note} native={native}/>})}><span className="post-tekst focus-memo-rij"><small><time dateTime={note.createdAt} aria-label={`${dagOpmaak.format(new Date(note.createdAt))} ${maandOpmaak.format(new Date(note.createdAt))}`}><b>{dagOpmaak.format(new Date(note.createdAt))}</b></time></small><span>{note.title}</span></span></button>}));
+    inhoud:<button type="button" className="post-rij" aria-haspopup="dialog" aria-expanded={vel?.sleutel===`note:${note.id}`} data-gskin-document-bron="" data-gskin-document-list-bron="" onClick={e=>vel?.open(e,{sleutel:`note:${note.id}`,titel:note.title,inhoud:<FocusNotitieDocument account={account} note={note} native={native}/>})}><span className="post-tekst focus-memo-rij"><small><time dateTime={note.createdAt} aria-label={`${dagOpmaak.format(new Date(note.createdAt))} ${maandOpmaak.format(new Date(note.createdAt))}`}><b>{dagOpmaak.format(new Date(note.createdAt))}</b></time></small><span>{note.title}</span></span></button>}));
   const jaren=groepeer(posts.filter(p=>p.zoek?.toLowerCase().includes(term)),"jaar",timeZone);
   return <div className="postvak"><div className="flex items-center gap-2"><input type="search" className="post-zoek" aria-label="Zoeken in Memo’s" placeholder="Zoeken" value={zoek} onChange={e=>zetZoek(e.target.value)}/><button type="button" className="glass-chip focus-ring rounded-full px-3 py-2 text-[12px]" disabled={bezig} onClick={vernieuw}>Vernieuwen</button></div>
     {fout&&<p role="alert" className="mt-3 text-[13px]">{fout}</p>}

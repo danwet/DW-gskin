@@ -298,7 +298,7 @@ export function ShipmentsPanel({
           <li key={rij.key} className="bestellingen-betaald-rij">
             <button
               type="button"
-              onClick={(event) => openBetaling(event, rij.item, rij.naam)}
+              onClick={(event) => openBetaling(event, rij.item, rij.naam)} aria-haspopup={documentvel?"dialog":undefined} data-gskin-document-list-bron={documentvel?"":undefined}
               className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
             >
               <span className="bestelling-dot shrink-0 rounded-full">
@@ -343,7 +343,7 @@ export function ShipmentsPanel({
             <li key={`incasso-${item.conversationId}`} className="bestellingen-incasso-rij">
               <button
                 type="button"
-                onClick={(event) => openIncasso(event, item)}
+                onClick={(event) => openIncasso(event, item)} aria-haspopup={documentvel?"dialog":undefined} data-gskin-document-list-bron={documentvel?"":undefined}
                 className="focus-ring flex w-full items-start gap-3 rounded-xl text-left"
               >
                 <span className="bestelling-dot shrink-0 rounded-full" />

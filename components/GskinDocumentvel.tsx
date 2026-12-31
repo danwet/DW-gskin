@@ -190,6 +190,10 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
       if (!(doel instanceof Node) || !element || element.contains(doel) ||
           dialoogOpen() ||
           window.document.querySelector("[data-gskin-lokaal-popup]")) return;
+      // Only a deliberate, explicitly marked document-list trigger may replace
+      // the open paper. Keep ordinary outside clicks consumed and close-only.
+      const bron = doel instanceof Element ? doel.closest<HTMLButtonElement>("button[data-gskin-document-list-bron][aria-haspopup=dialog]") : null;
+      if (bron && !bron.disabled && bron.getAttribute("aria-disabled") !== "true" && bronZichtbaar(bron)) return;
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();

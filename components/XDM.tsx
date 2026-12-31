@@ -580,7 +580,7 @@ export function XDM() {
         const ongelezen = gesprek.unreadCount > 0;
         return <li key={gesprek.id}>
           <article className="gskin-x-kaart gskin-x-dm-kaart">
-            <button type="button" className="gskin-x-dm-open focus-ring"
+            <button type="button" className="gskin-x-dm-open focus-ring" aria-haspopup={documentvel?"dialog":undefined} data-gskin-document-list-bron={documentvel?"":undefined}
               onClick={event => openGesprek(gesprek, event)}
               aria-label={`DM-gesprek met ${naam} openen${ongelezen ? `, ${gesprek.unreadCount} ongelezen` : ""}`}>
               <DMAvatar url={gesprekAvatar(gesprek, selfId)} />

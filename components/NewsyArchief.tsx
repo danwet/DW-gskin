@@ -7,6 +7,17 @@ import {workBridgeRequest} from "@/lib/work-web-bridge-client";
 
 const leeg:NewsyPagina={items:[],nextCursor:null};
 const tijdzone="Europe/Amsterdam";
+const GELEZEN_MAX=1200;
+const geldigArtikelId=(id:unknown):id is string=>typeof id==="string"&&/^[a-f0-9]{64}$/.test(id);
+function leesNewsyGelezen(owner:string):string[]{
+ if(!owner)return [];
+ try{const waarde:unknown=JSON.parse(localStorage.getItem("focus:newsy-gelezen:"+owner)??"[]");return Array.isArray(waarde)?[...new Set(waarde.filter(geldigArtikelId))].slice(-GELEZEN_MAX):[];}catch{return []}
+}
+function onthoudNewsyGelezen(owner:string,id:string):string[]{
+ const ids=[...leesNewsyGelezen(owner).filter(x=>x!==id),id].slice(-GELEZEN_MAX);
+ try{localStorage.setItem("focus:newsy-gelezen:"+owner,JSON.stringify(ids))}catch{}
+ return ids;
+}
 const dt=(s:number,opts:Intl.DateTimeFormatOptions)=>new Intl.DateTimeFormat("nl-NL",{...opts,timeZone:tijdzone}).format(new Date(s*1000));
 function NewsyFoto({url,detail=false}:{url:string|null;detail?:boolean}){
  const [mislukt,zetMislukt]=useState(false);
@@ -25,7 +36,10 @@ export function NewsyDocument({item}:{item:NewsyArtikel}){
  </article>;
 }
 export function NewsyArchief({account,zichtbaar,native}:{account:string;zichtbaar:boolean;native:boolean}){
- const vel=useGskinDocumentvel();
+ const vel=useGskinDocumentvel(),owner=account.trim().toLowerCase();
+ const [gelezen,zetGelezen]=useState<{owner:string;ids:string[]}>({owner:"",ids:[]});
+ useEffect(()=>{const lees=()=>zetGelezen({owner,ids:leesNewsyGelezen(owner)});lees();window.addEventListener("storage",lees);return()=>window.removeEventListener("storage",lees)},[owner]);
+ const gelezenIds=new Set(gelezen.owner===owner?gelezen.ids:[]);
  const [pagina,zetPagina]=useState<NewsyPagina>(leeg),[bezig,zetBezig]=useState(false),[fout,zetFout]=useState(""),[zoek,zetZoek]=useState("");
  const [stand,zetStand]=useState<Record<string,boolean>>({});
  const verzoek=useRef<AbortController|null>(null),toestemming=useRef(false),paginaRef=useRef<NewsyPagina>(leeg);
@@ -68,7 +82,7 @@ export function NewsyArchief({account,zichtbaar,native}:{account:string;zichtbaa
   {bezig&&!pagina.items.length&&<p role="status" className="mt-3">Newsy-archief laden…</p>}
   {!groepen.size&&!bezig&&!fout&&<p className="mt-3">{q?"Geen zoekresultaten in de geladen berichten.":"Newsy heeft nog geen nieuwsberichten bewaard."}</p>}
   {[...groepen].map(([jaar,dagen],i)=>{const open=!!q||(stand[jaar]??i===0);return <section className="post-jaar" key={jaar} aria-label={jaar}><h2><button type="button" aria-expanded={open} disabled={!!q} onClick={()=>zetStand(s=>({...s,[jaar]:!open}))}>{jaar}<small>{[...dagen.values()].reduce((n,g)=>n+g.length,0)} berichten</small>{!q&&<span aria-hidden>{open?"−":"+"}</span>}</button></h2>
-   {open&&[...dagen].map(([dag,artikelen])=><section className="post-groep" key={dag} aria-label={dag}><h3 className="post-marge"><b>{dt(artikelen[0].stamp,{day:"numeric"})}</b>{dt(artikelen[0].stamp,{month:"short"})}</h3><div>{artikelen.map(item=><div key={item.id}><button type="button" className="post-rij newsy-rij" aria-haspopup="dialog" aria-expanded={vel?.sleutel===`newsy:${item.id}`} data-gskin-document-bron="" onClick={e=>vel?.open(e,{sleutel:`newsy:${item.id}`,titel:item.titel,inhoud:<NewsyDocument item={item}/>})}><span className="post-tekst"><small>NOS · {dt(item.stamp,{hour:"2-digit",minute:"2-digit"})}</small><span>{item.titel}</span>{item.samenvatting&&<span className="post-extra newsy-omschrijving">{item.samenvatting}</span>}</span><NewsyFoto key={item.foto??"none"} url={item.foto}/></button></div>)}</div></section>)}
+   {open&&[...dagen].map(([dag,artikelen])=><section className="post-groep" key={dag} aria-label={dag}><h3 className="post-marge"><b>{dt(artikelen[0].stamp,{day:"numeric"})}</b>{dt(artikelen[0].stamp,{month:"short"})}</h3><div>{artikelen.map(item=><div key={item.id}><button type="button" className={"post-rij newsy-rij"+(gelezenIds.has(item.id)?" is-gelezen":"")} aria-haspopup="dialog" aria-expanded={vel?.sleutel===`newsy:${item.id}`} data-gskin-document-bron="" data-gskin-document-list-bron="" onClick={e=>{if(!vel||!owner||!toestemming.current)return;zetGelezen({owner,ids:onthoudNewsyGelezen(owner,item.id)});vel.open(e,{sleutel:`newsy:${item.id}`,titel:item.titel,inhoud:<NewsyDocument item={item}/>})}}><span className="post-tekst"><small>NOS · {dt(item.stamp,{hour:"2-digit",minute:"2-digit"})}</small><span>{item.titel}</span>{item.samenvatting&&<span className="post-extra newsy-omschrijving">{item.samenvatting}</span>}</span><NewsyFoto key={item.foto??"none"} url={item.foto}/></button></div>)}</div></section>)}
   </section>})}
   {pagina.nextCursor&&<button type="button" className="glass-chip focus-ring rounded-full px-4 py-2 text-[13px] mt-3" disabled={bezig} onClick={()=>void laad(pagina.nextCursor)}>{bezig?"Laden…":"Oudere berichten"}</button>}
  </div>
