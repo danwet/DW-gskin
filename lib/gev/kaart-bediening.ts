@@ -9,6 +9,7 @@ export const KAART_EVENT='gskin:kaart-bedien';
 export type KaartBedienEvent={opdracht:KaartOpdracht;signal:AbortSignal;antwoord:(r:KaartResultaat)=>void};
 const acties=['open','sluit','wereld','omgeving','zoom_in','zoom_uit','basis','laag','plaats','file'] as const;
 const niveaus=['land','stad','locatie'] as const;
+const landHaakjes=(s:string)=>s.replace(/\s*\(in\s+([^()]+)\)/gi,' in $1');
 const norm=(s:string)=>s.normalize('NFKC').toLocaleLowerCase('nl-NL').replace(/\s+/g,' ').trim();
 // Exact public place words with accent-only normalization. No fuzzy spelling,
 // invented qualifier, substring of another city, or private address matching.
@@ -22,6 +23,7 @@ export function kaartPlaatsFout(status:number):KaartResultaat{
   switch(status){
     case 404:return {beschikbaar:false,kaart_code:'geen_match',reden:'Geen eenduidige openbare plaats gevonden. Vraag om de spelling en eventueel het land.'};
     case 400:return {beschikbaar:false,kaart_code:'onduidelijk',reden:'Geen geldige openbare plaatsopdracht.'};
+    case 422:return {beschikbaar:false,kaart_code:'onduidelijk',reden:'Er zijn meerdere plaatsen met die naam. In welk land of welke regio ligt de bedoelde plaats?'};
     case 409:return {beschikbaar:false,kaart_code:'bezet',reden:'De lokale plaatszoekfunctie is bezet.'};
     case 423:return {beschikbaar:false,kaart_code:'geannuleerd',reden:'Kaartopdracht geannuleerd omdat het scherm vergrendeld raakte.'};
     case 504:return {beschikbaar:false,kaart_code:'timeout',reden:'De plaatszoekfunctie reageerde niet op tijd.'};
@@ -71,6 +73,7 @@ export function valideerKaartOpdracht(v:unknown,context:KaartContext,bron?:Kaart
       }else if(actie!=='file'||!bron.items.some(item=>!!item&&typeof item==='object'&&'kaart_id' in item&&(item as {kaart_id:unknown}).kaart_id===waarde))return null;
     }
   }else if(actie==='file'&&(!bron||bron.modus!=='verkeer'||!bron.items.some(item=>!!item&&typeof item==='object'&&'kaart_id' in item&&(item as {kaart_id:unknown}).kaart_id===waarde)))return null;
+  if(context==='direct'&&actie==='plaats'&&niveau!=='land'){waarde=landHaakjes(waarde);const qualified=/^(.+?)\s+in\s+(.+)$/i.exec(waarde);if(qualified&&isLand(qualified[2])){waarde=qualified[1]+', '+qualified[2];if(niveau==='locatie'&&!/\b(?:hotel|airport|luchthaven|station|museum|restaurant)\b/i.test(qualified[1]))niveau='stad';}}
   return {actie,waarde,niveau,aan:x.aan,automatisch:context!=='direct',...(context==='verkeer'&&actie==='plaats'?{verkeersplaats:true}:{})};
 }
 // The local controller recognizes unambiguous Dutch phrases, even if a speech model omits structured fields.
@@ -100,7 +103,7 @@ export function kaartKandidatenVoorOnderzoek(voorstel:unknown,bron:KaartBron):Ka
   return resultaat;
 }
 export function leesDirectKaartcommando(vraag:string,context:KaartContext,bron?:KaartBron):KaartOpdracht|null {
-  const q=vraag.trim().replace(/[.!?]+$/,'');const lower=norm(q);
+  const q=landHaakjes(vraag.trim().replace(/[.!?]+$/,''));const lower=norm(q);
   const maak=(actie:KaartOpdracht['actie'],waarde='',niveau:KaartOpdracht['niveau']='stad',aan=true)=>valideerKaartOpdracht({actie,waarde,niveau,aan},context,bron);
   if(context==='verkeer'&&bron?.modus==='verkeer'){
     const matches=bron.items.filter(i=>i&&typeof i==='object'&&'kaart_id' in i&&typeof (i as {kaart_id:unknown}).kaart_id==='string'&&q.includes((i as {kaart_id:string}).kaart_id));
@@ -154,7 +157,10 @@ export async function bedienKaartMetHermes(account:string,vraag:string,context:K
     if(hoofd!==snel.waarde&&plaatsLetterlijk(vraag,hoofd))snel={...snel,waarde:hoofd};
     else return onduidelijk();
   }
-  const direct=snel??leesDirectKaartcommando(vraag,context,bron);
+  const letterlijk=leesDirectKaartcommando(vraag,context,bron);
+  // Preserve a literally requested country if structured speech omitted it.
+  if(context==='direct'&&snel?.actie==='plaats'&&letterlijk?.actie==='plaats'&&letterlijk.waarde.includes(',')&&plaatsWoorden(letterlijk.waarde.split(',')[0])===plaatsWoorden(snel.waarde.split(',')[0])&&plaatsLetterlijk(vraag,letterlijk.waarde))snel=letterlijk;
+  const direct=snel??letterlijk;
   if(direct){try{return await uitvoer(direct);}catch{return {beschikbaar:false,kaart_code:'geannuleerd',reden:'Kaartopdracht geannuleerd.'};}}
   // A clear place request needs verified spelling, not a second language model.
   if(context==='direct'&&(bevestigdePlaatsVraag(vraag)||!!voorstel&&typeof voorstel==='object'&&(voorstel as {actie?:unknown}).actie==='plaats'))return onduidelijk();

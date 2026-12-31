@@ -132,7 +132,7 @@ export function usePhonicLive(){
       else if(e.type==="kaart_bron"){if(leesPhonicState().active&&["nieuws","verkeer"].includes(e.modus)&&typeof e.antwoord==="string"&&Array.isArray(e.items))kaartBron={modus:e.modus,antwoord:e.antwoord,items:e.items.slice(0,8)};}
       else if(e.type==="work_route_result"){
         const cfg=leesPhonicConfig(eigenaar);
-        const bestemming=typeof e.bestemming==="string"&&e.bestemming.length<=96?e.bestemming:undefined;
+        const bestemming=typeof e.bestemming==="string"&&e.bestemming.length<=280?e.bestemming:undefined;
         if(!cfg.enabled||!cfg.delen||e.beschikbaar===true&&!bestemming&&!cfg.memory||e.account!==eigenaar||typeof e.id!=="string")return;
         const id=e.id;
         // Only a generic result enters the speech queue. Geometry is held

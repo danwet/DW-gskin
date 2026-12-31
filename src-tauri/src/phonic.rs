@@ -987,12 +987,16 @@ fn configure_work_route(cfg:&mut Value){
 }
 fn configure_place_route(cfg:&mut Value){
     let prompt=cfg["system_prompt"].as_str().unwrap_or("");
-    cfg["system_prompt"]=json!(format!("{prompt}\nVraagt de gebruiker een autoroute naar een genoemde bestemming te tonen of berekenen, gebruik route_plaats_kaart. Focus gebruikt de daadwerkelijk uitgesproken bestemming en berekent de route lokaal vanaf de actuele Mac-locatie via Apple Maps. Gebruik voor dit verzoek geen webzoek- of losse kaartplaatsfunctie. Bevestig kort dat je de route opzoekt en wacht de lokale terugkoppeling af. Als de echte terugkoppeling vraagt in welk land of welke regio de plaats ligt, wacht op het natuurlijke antwoord en gebruik opnieuw route_plaats_kaart zonder dat de gebruiker de hele routevraag moet herhalen. Vraag dit uitsluitend bij echte onduidelijkheid."));
-    if let Some(tools)=cfg["tools"].as_array_mut(){tools.push(json!({"type":"custom_websocket","tool_schema":{"type":"function","function":{"name":"route_plaats_kaart","description":"Op expliciet verzoek van de eigenaar een autoroute naar een uitgesproken bestemming tekenen. De lokale Mac leest de bestemming uit de uitspraak. Geen parameters.","parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false},"strict":true}},"execution_mode":"sync","tool_call_output_timeout_ms":50000,"require_speech_before_tool_call":true,"wait_for_speech_before_tool_call":true,"can_run_during_user_speech":false,"uninterruptible":true}));}
+    cfg["system_prompt"]=json!(format!("{prompt}\nVraagt de gebruiker een autoroute naar een genoemde bestemming OF tussen twee expliciet genoemde plaatsen te tonen of berekenen, gebruik route_plaats_kaart. Focus gebruikt de daadwerkelijk uitgesproken plaatsnamen en berekent de route lokaal via Apple Maps. Bij “route tussen A en B” of “route van A naar B” gebruikt Focus beide opgegeven openbare plaatsen, nooit de Mac-locatie. Alleen bij “route naar B” gebruikt Focus de actuele Mac-locatie. Een enkele plaats op de kaart tonen zonder routeverzoek gebruikt kaart_bedien, niet route_plaats_kaart. Gebruik voor dit verzoek geen webzoek- of losse kaartplaatsfunctie. Bevestig kort dat je de route opzoekt en wacht de lokale terugkoppeling af. Als de echte terugkoppeling vraagt in welk land of welke regio de plaats ligt, wacht op het natuurlijke antwoord en gebruik opnieuw route_plaats_kaart zonder dat de gebruiker de hele routevraag moet herhalen. Vraag dit uitsluitend bij echte onduidelijkheid."));
+    if let Some(tools)=cfg["tools"].as_array_mut(){tools.push(json!({"type":"custom_websocket","tool_schema":{"type":"function","function":{"name":"route_plaats_kaart","description":"Op expliciet verzoek van de eigenaar een autoroute naar één of tussen twee uitgesproken publieke plaatsen tekenen. De lokale Mac leest beide eindpunten uit de uitspraak; bij twee plaatsen nooit GPS. Geen parameters.","parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false},"strict":true}},"execution_mode":"sync","tool_call_output_timeout_ms":50000,"require_speech_before_tool_call":true,"wait_for_speech_before_tool_call":true,"can_run_during_user_speech":false,"uninterruptible":true}));}
 }
-// Only a directly requested, genuinely unresolved public destination can
-// await one local country/region answer. No address, disk or provider transcript.
-static ROUTE_CLARIFICATION:Mutex<Option<(String,Instant,u64,String)>>=Mutex::new(None);
+// Keep only the actual explicit route for one bounded clarification. A
+// two-place route remains a two-place route even after a country correction.
+#[derive(Clone,Debug,PartialEq,Eq)]
+struct RequestedPlaceRoute{origin:Option<String>,destination:String}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum RouteEndpoint{Origin,Destination}
+static ROUTE_CLARIFICATION:Mutex<Option<(String,Instant,u64,RequestedPlaceRoute,RouteEndpoint)>>=Mutex::new(None);
 fn route_country_answer(turn:&str)->Option<String>{
     let s=turn.trim().trim_end_matches(['.','?','!']).trim();
     let lower=s.to_lowercase();let s=if lower.starts_with("in "){s.get(3..)?}else if lower.starts_with("ik bedoel "){s.get(10..)?}else if lower.starts_with("dat is "){s.get(7..)?}else{s};
@@ -1001,49 +1005,80 @@ fn route_country_answer(turn:&str)->Option<String>{
     if words.is_empty()||words.len()>4||words.iter().any(|w|matches!(w.to_lowercase().as_str(),"ja"|"nee"|"geen"|"niet"|"stop"|"nieuws"|"werk"|"thuis"|"route"|"zoek"|"laat"|"toon"|"weet"|"ik"|"wat"|"hoe"|"opdracht"|"nieuwe"|"nieuw"|"memo"|"briefje"|"agenda"|"weer")){return None}
     let country=words.join(" ");(country.chars().count()<=60&&country.chars().all(|c|c.is_alphabetic()||matches!(c,' '|'-'|'\''|'’'))).then_some(country)
 }
-fn resolve_requested_route(owner:&str,turn:&str,epoch:u64)->Option<String>{
+fn resolve_requested_route(owner:&str,turn:&str,epoch:u64)->Option<RequestedPlaceRoute>{
     let direct=requested_place_route(turn);
     let mut pending=ROUTE_CLARIFICATION.lock().ok()?;
     if direct.is_some(){*pending=None;return direct}
-    let (prior,at,prior_epoch,city)=pending.take()?;
+    let (prior,at,prior_epoch,mut route,endpoint)=pending.take()?;
     if prior!=owner||prior_epoch!=epoch||at.elapsed()>Duration::from_secs(120){return None}
     let qualifier=route_country_answer(turn)?;
+    let city=match endpoint{RouteEndpoint::Origin=>route.origin.as_mut()?,RouteEndpoint::Destination=>&mut route.destination};
     if city.eq_ignore_ascii_case(&qualifier){return None}
     let result=format!("{city}, {qualifier}");
-    (result.chars().count()<=96).then_some(result)
+    if result.chars().count()>96{return None}
+    *city=result;Some(route)
 }
-fn requested_place_route(turn:&str)->Option<String>{
+fn requested_place_route(turn:&str)->Option<RequestedPlaceRoute>{
     let words:Vec<&str>=turn.split_whitespace().collect();
     let normalized:Vec<String>=words.iter().map(|w|w.trim_matches(|c:char|!c.is_alphabetic()).to_lowercase()).collect();
-    if normalized.iter().any(|w|matches!(w.as_str(),"niet"|"geen"|"misschien"|"of"|"waarom"|"voorbeeld"|"werk"|"kantoor"|"huis"|"thuis"|"vanaf"|"via"|"fiets"|"fietsen"|"lopen"|"trein"|"wandel")){return None}
-    let start=normalized.iter().enumerate().find_map(|(i,w)|{
-        if !matches!(w.as_str(),"route"|"autoroute"){return None}
-        if normalized.get(i+1).is_some_and(|x|x=="naar"){return Some(i+2)}
-        if normalized.get(i+1).is_some_and(|x|matches!(x.as_str(),"zien"|"tonen"|"tekenen"|"berekenen"|"weergeven"))&&normalized.get(i+2).is_some_and(|x|x=="naar"){return Some(i+3)}
-        None
-    })?;
-    let end=(start..words.len()).find(|&i|matches!(normalized[i].as_str(),"zien"|"tonen"|"tekenen"|"berekenen"|"weergeven"|"alsjeblieft"|"alstublieft"|"graag")||
+    if normalized.iter().any(|w|matches!(w.as_str(),"niet"|"geen"|"misschien"|"of"|"waarom"|"voorbeeld"|"werk"|"kantoor"|"huis"|"thuis"|"via"|"fiets"|"fietsen"|"lopen"|"trein"|"wandel")){return None}
+    let route_index=normalized.iter().position(|w|matches!(w.as_str(),"route"|"autoroute"));
+    let start=if let Some(i)=route_index {
+        let j=i+1;if normalized.get(j).is_some_and(|x|matches!(x.as_str(),"zien"|"tonen"|"tekenen"|"berekenen"|"weergeven")){j+1}else{j}
+    }else if normalized.first().is_some_and(|w|w=="van"||w=="tussen"){0}else{return None};
+    let end=(start+1..words.len()).find(|&i|matches!(normalized[i].as_str(),"zien"|"tonen"|"tekenen"|"berekenen"|"weergeven"|"alsjeblieft"|"alstublieft"|"graag")||
         normalized.get(i..i+3).is_some_and(|part|part==["op","de","kaart"])).unwrap_or(words.len());
-    let place=words[start..end].join(" ");
-    let place=place.trim_end_matches(['.','?','!']);
-    (end>start&&end-start<=8&&place.chars().count()<=96&&place.chars().any(char::is_alphabetic)&&place.chars().all(|c|c.is_alphabetic()||c.is_ascii_digit()||matches!(c,' '|','|'-'|'\''|'’'|'.'))).then(||place.to_owned())
+    let place=|a:usize,b:usize|->Option<String>{
+        if b<=a||b-a>8{return None}
+        let value=words.get(a..b)?.join(" ");
+        let value=value.trim_end_matches(['.','?','!']);
+        // Parenthesized country qualification is a literal equivalent of "in Country".
+        let value=if let Some((city,qualifier))=value.split_once(" (in "){format!("{} in {}",city,qualifier.strip_suffix(')')?)}else{value.to_owned()};
+        (value.chars().count()<=96&&value.chars().any(char::is_alphabetic)&&value.chars().all(|c|c.is_alphabetic()||c.is_ascii_digit()||matches!(c,' '|','|'-'|'\''|'’'|'.'))).then_some(value)
+    };
+    match normalized.get(start)?.as_str(){
+        "naar" if route_index.is_some() => {
+            let from:Vec<usize>=(start+1..end).filter(|&i|normalized[i]=="vanaf").collect();
+            if from.len()>1{return None}
+            if let Some(&split)=from.first(){
+                let origin=place(split+1,end)?;let destination=place(start+1,split)?;
+                if origin.eq_ignore_ascii_case(&destination){return None}
+                Some(RequestedPlaceRoute{origin:Some(origin),destination})
+            }else if normalized[start+1..end].iter().any(|w|matches!(w.as_str(),"van"|"naar"|"tussen")){None}else{Some(RequestedPlaceRoute{origin:None,destination:place(start+1,end)?})}
+        },
+        "van"|"tussen"|"vanaf" => {
+            let delimiter=if normalized[start]=="tussen"{"en"}else{"naar"};
+            let separators:Vec<usize>=(start+1..end).filter(|&i|normalized[i]==delimiter).collect();
+            if separators.len()!=1{return None}
+            let split=separators[0];
+            let origin=place(start+1,split)?;let destination=place(split+1,end)?;
+            if origin.eq_ignore_ascii_case(&destination){return None}
+            Some(RequestedPlaceRoute{origin:Some(origin),destination})
+        }
+        _=>None,
+    }
 }
-fn emit_work_route(account:&str,id:u64,lock_epoch:u64,place:Option<&str>,result:Result<crate::route_monitor::WerkrouteResultaat,&'static str>){
+fn emit_work_route(account:&str,id:u64,lock_epoch:u64,place:Option<&RequestedPlaceRoute>,result:Result<crate::route_monitor::WerkrouteResultaat,&'static str>){
     let Some(owner)=identity(account)else{return;};
     if ACCOUNT.lock().ok().and_then(|a|a.clone()).as_deref()!=Some(&owner)||!crate::verified_work_owner(account){return;}
-    let result=if crate::screen_lock::permitted(true,lock_epoch){result}else{Err("De werkroute is geannuleerd doordat de Mac werd vergrendeld.")};
+    let result=if crate::screen_lock::permitted(true,lock_epoch){result}else{Err("De route is geannuleerd doordat de Mac werd vergrendeld.")};
     // Geometry and its validated ride duration go only to the local WebView.
-    // The WebView may speak the duration as a fact; never retain coordinates
-    // in the conversation history, memory, or a Phonic tool response.
     if let Ok(mut pending)=ROUTE_CLARIFICATION.lock(){
         *pending=match (&result,place){
-            (Err(reason),Some(city)) if (*reason==crate::route_monitor::ROUTE_AMBIGU||reason.starts_with("Apple Maps kon de bestemming niet vinden."))&&city.chars().all(|c|c.is_alphabetic()||matches!(c,' '|'-'|'\''|'’'))&&!city.to_lowercase().contains(" in ")=>Some((owner.clone(),Instant::now(),lock_epoch,city.to_owned())),
+            (Err(reason),Some(route))=>{
+                let endpoint=if *reason==crate::route_monitor::ROUTE_ORIGIN_AMBIGU{Some(RouteEndpoint::Origin)}else if *reason==crate::route_monitor::ROUTE_AMBIGU||reason.starts_with("Apple Maps kon de bestemming niet vinden."){Some(RouteEndpoint::Destination)}else{None};
+                endpoint.and_then(|endpoint|{
+                    let city=match endpoint{RouteEndpoint::Origin=>route.origin.as_deref()?,RouteEndpoint::Destination=>route.destination.as_str()};
+                    (city.chars().all(|c|c.is_alphabetic()||matches!(c,' '|'-'|'\''|'’'))&&!city.to_lowercase().contains(" in ")).then(||(owner.clone(),Instant::now(),lock_epoch,route.clone(),endpoint))
+                })
+            }
             _=>None
         };
     }
+    let label=place.map(|route|match &route.origin{Some(origin)=>format!("{origin} naar {}",route.destination),None=>route.destination.clone()});
     let event=match result{
-        Ok(route)=>json!({"type":"work_route_result","account":account,"id":id.to_string(),"beschikbaar":true,"lijn":route.lijn,"minuten":route.minuten,"bestemming":route.bestemming.as_deref().or(place)}),
-        Err(reden)=>json!({"type":"work_route_result","account":account,"id":id.to_string(),"beschikbaar":false,"reden":reden,"bestemming":place}),
+        Ok(route)=>json!({"type":"work_route_result","account":account,"id":id.to_string(),"beschikbaar":true,"lijn":route.lijn,"minuten":route.minuten,"bestemming":route.bestemming.as_deref().or(label.as_deref())}),
+        Err(reden)=>json!({"type":"work_route_result","account":account,"id":id.to_string(),"beschikbaar":false,"reden":reden,"bestemming":label}),
     };
     if let Some(window)=crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")){
         let _=window.eval(format!("window.dispatchEvent(new CustomEvent('gskin:phonic',{{detail:{}}}))",event));
@@ -2596,14 +2631,14 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                             }else{None};
                             let lock_epoch=crate::screen_lock::epoch();
                             let Some(id)=begin_research(&owner,"werkroute")else{
-                                emit_work_route(&a.account,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,lock_epoch,place.as_deref(),Err("Ik ben nog met andere onderzoeken bezig. Probeer het straks opnieuw."));return;
+                                emit_work_route(&a.account,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,lock_epoch,place.as_ref(),Err("Ik ben nog met andere onderzoeken bezig. Probeer het straks opnieuw."));return;
                             };
                             tauri::async_runtime::spawn(async move{
                                 let reply=tokio::select!{
-                                    result=tokio::time::timeout(std::time::Duration::from_secs(60),async{if let Some(place)=place.as_deref(){crate::route_monitor::route_naar_plaats(&a.account,place,lock_epoch).await}else{crate::route_monitor::werkroute_kaart(&a.account).await}})=>result.unwrap_or(Err("Apple Maps kon de route niet op tijd berekenen.")),
+                                    result=tokio::time::timeout(std::time::Duration::from_secs(60),async{if let Some(place)=place.as_ref(){crate::route_monitor::route_tussen_plaatsen(&a.account,place.origin.as_deref(),&place.destination,lock_epoch).await}else{crate::route_monitor::werkroute_kaart(&a.account).await}})=>result.unwrap_or(Err("Apple Maps kon de route niet op tijd berekenen.")),
                                     _=async{while research_current(id,&owner){tokio::time::sleep(std::time::Duration::from_millis(100)).await;}}=>return
                                 };
-                                if finish_research(id,&owner){if reply.is_ok(){crate::office::log_event(&a.account,"route","source_ok","Werkroute berekend","Apple Maps bevestigde de actuele route; geen adres in het logboek.",false);}else{crate::office::log_event(&a.account,"route","source_failed","Werkroute niet berekend","Geen betrouwbare route of toestemming beschikbaar. Sam geeft een toelichting.",true);}emit_work_route(&a.account,id,lock_epoch,place.as_deref(),reply);}
+                                if finish_research(id,&owner){if reply.is_ok(){crate::office::log_event(&a.account,"route","source_ok","Werkroute berekend","Apple Maps bevestigde de actuele route; geen adres in het logboek.",false);}else{crate::office::log_event(&a.account,"route","source_failed","Werkroute niet berekend","Geen betrouwbare route of toestemming beschikbaar. Sam geeft een toelichting.",true);}emit_work_route(&a.account,id,lock_epoch,place.as_ref(),reply);}
                             });
                         }
                     }
@@ -3085,23 +3120,35 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
         let ambiguous=[c("2026-0009"),c("2025-0009")];assert!(direct_reoffer_reference("Pak opdracht negen weer op",&ambiguous,&[]).is_none());
     }
     #[test] fn public_route_uses_actual_spoken_place(){
-        assert_eq!(requested_place_route("Laat mij de route naar Antwerpen zien").as_deref(),Some("Antwerpen"));
+        assert_eq!(requested_place_route("Laat mij de route naar Antwerpen zien").map(|r|r.destination).as_deref(),Some("Antwerpen"));
         assert_eq!(route_country_answer("In België.").as_deref(),Some("België"));
         assert_eq!(route_country_answer("Ik bedoel Noord-Brabant natuurlijk").as_deref(),Some("Noord-Brabant"));
         assert!(route_country_answer("Laat maar zitten").is_none());assert!(route_country_answer("nieuwe opdracht").is_none());
         let owner="fixture-route-clarification";
-        {let mut p=ROUTE_CLARIFICATION.lock().unwrap();*p=Some((owner.into(),Instant::now(),7,"Voorbeeldstad".into()));}
-        assert_eq!(resolve_requested_route(owner,"In Land A",7).as_deref(),Some("Voorbeeldstad, Land A"));
+        {let mut p=ROUTE_CLARIFICATION.lock().unwrap();*p=Some((owner.into(),Instant::now(),7,RequestedPlaceRoute{origin:None,destination:"Voorbeeldstad".into()},RouteEndpoint::Destination));}
+        assert_eq!(resolve_requested_route(owner,"In Land A",7).map(|r|r.destination).as_deref(),Some("Voorbeeldstad, Land A"));
         assert!(resolve_requested_route(owner,"In Land B",7).is_none());
-        {let mut p=ROUTE_CLARIFICATION.lock().unwrap();*p=Some((owner.into(),Instant::now(),7,"Voorbeeldstad".into()));}
+        {let mut p=ROUTE_CLARIFICATION.lock().unwrap();*p=Some((owner.into(),Instant::now(),7,RequestedPlaceRoute{origin:None,destination:"Voorbeeldstad".into()},RouteEndpoint::Destination));}
         assert!(resolve_requested_route("other-owner","Land A",7).is_none());
-        assert_eq!(requested_place_route("Laat me een route zien naar Antwerpen").as_deref(),Some("Antwerpen"));
-        assert_eq!(requested_place_route("Kun je de route tonen naar Bergen op Zoom?").as_deref(),Some("Bergen op Zoom"));
-        assert_eq!(requested_place_route("Laat de route zien naar Antwerpen in België").as_deref(),Some("Antwerpen in België"));
-        assert_eq!(requested_place_route("Toon de autoroute naar Antwerpen, België.").as_deref(),Some("Antwerpen, België"));
-        assert_eq!(requested_place_route("Toon de route naar Bergen op Zoom op de kaart").as_deref(),Some("Bergen op Zoom"));
-        assert_eq!(requested_place_route("Toon de route naar Meir 10, Antwerpen").as_deref(),Some("Meir 10, Antwerpen"));
+        assert_eq!(requested_place_route("Laat me een route zien naar Antwerpen").map(|r|r.destination).as_deref(),Some("Antwerpen"));
+        assert_eq!(requested_place_route("Kun je de route tonen naar Bergen op Zoom?").map(|r|r.destination).as_deref(),Some("Bergen op Zoom"));
+        assert_eq!(requested_place_route("Laat de route zien naar Antwerpen in België").map(|r|r.destination).as_deref(),Some("Antwerpen in België"));
+        assert_eq!(requested_place_route("Toon de autoroute naar Antwerpen, België.").map(|r|r.destination).as_deref(),Some("Antwerpen, België"));
+        assert_eq!(requested_place_route("Toon de route naar Bergen op Zoom op de kaart").map(|r|r.destination).as_deref(),Some("Bergen op Zoom"));
+        assert_eq!(requested_place_route("Toon de route naar Meir 10, Antwerpen").map(|r|r.destination).as_deref(),Some("Meir 10, Antwerpen"));
         for turn in ["Laat geen route naar Antwerpen zien","Route naar mijn werk","Route naar Antwerpen of Gent","Toon een route naar 52.0, 4.0","Waarom de route naar Antwerpen?"]{assert!(requested_place_route(turn).is_none(),"{turn}")}
+
+        let expected=RequestedPlaceRoute{origin:Some("Antwerpen in België".into()),destination:"Hasselt in België".into()};
+        assert_eq!(requested_place_route("Laat de route tussen Antwerpen in België en Hasselt in België zien"),Some(expected.clone()));
+        assert_eq!(requested_place_route("Route van Antwerpen in België naar Hasselt in België"),Some(expected.clone()));
+        assert_eq!(requested_place_route("Van Antwerpen in België naar Hasselt in België"),Some(expected.clone()));
+        assert_eq!(requested_place_route("Route naar Hasselt in België vanaf Antwerpen in België"),Some(expected.clone()));
+        assert_eq!(requested_place_route("Route van Antwerpen naar Hasselt (in België)").unwrap().destination,"Hasselt in België");
+        assert!(requested_place_route("Laat me Hasselt in België zien").is_none());
+        assert!(requested_place_route("Route tussen Antwerpen en Gent en Hasselt").is_none());
+        assert_eq!(requested_place_route("Route naar Hasselt").unwrap().origin,None);
+        {let mut p=ROUTE_CLARIFICATION.lock().unwrap();*p=Some((owner.into(),Instant::now(),7,RequestedPlaceRoute{origin:Some("Antwerpen".into()),destination:"Hasselt in België".into()},RouteEndpoint::Origin));}
+        assert_eq!(resolve_requested_route(owner,"In België",7),Some(RequestedPlaceRoute{origin:Some("Antwerpen, België".into()),destination:"Hasselt in België".into()}));
     }
     #[test] fn research_product_delivery_never_recites_pending_sources(){
         let raw="FICTIEF artikel A uitgebreid bronverhaal";

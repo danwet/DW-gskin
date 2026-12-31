@@ -123,6 +123,25 @@ fn redesign_read_issue(known:&(String,String),registered:Option<&(String,String)
  let Some(all)=doc["blocks"].as_array().filter(|v|v.len()>4&&v[0]["kind"]=="title"&&v[1]["kind"]=="subtitle"&&v[2]["kind"]=="date"&&v[3]["kind"]=="divider")else{return Some("redesign_document_structure_invalid")};
  if all[0]["text"]!=doc["title"]||all[1]["text"].as_str().is_none()||!memo_quality::valid_date_block(&all[2]){return Some("redesign_document_metadata_invalid")}None
 }
+// The rebase receipt is derived exclusively from an exact, newly fetched
+// provider document. Hash every ordered content block and its source/media
+// metadata, not a title or a screenshot. Revision remains a separate guard.
+fn current_memo_digest(doc:&Value)->Option<String>{
+ let id=doc["id"].as_str()?;let revision=doc["revisionId"].as_str()?;let known=(id.to_owned(),revision.to_owned());
+ if redesign_read_issue(&known,Some(&known),doc).is_some(){return None}
+ let blocks=doc["blocks"].as_array()?;if blocks.len()>114||blocks.iter().any(|b|!b.is_object()||!matches!(b["kind"].as_str(),Some("title"|"subtitle"|"date"|"divider"|"heading"|"subheading"|"paragraph"|"source"|"image"))||b["text"].as_str().is_none()){return None}
+ let body=doc["body"].as_str()?;if body.len()>180_000||blocks.iter().map(|b|if b["kind"]=="image"{"\u{fffc}"}else{b["text"].as_str().unwrap_or("")}).collect::<Vec<_>>().join("\n")!=body{return None}
+ let canonical=json!({"id":id,"title":doc["title"],"body":body,"blocks":blocks,"contentWidthPt":doc["contentWidthPt"],"designSpecApplied":doc["designSpecApplied"],"designApplied":doc["designApplied"]});let bytes=serde_json::to_vec(&canonical).ok()?;if bytes.len()>350_000{return None}Some(format!("{:x}",Sha256::digest(bytes)))
+}
+fn current_memo_matches(base:&(String,String,String),doc:&Value)->bool{
+ doc["id"]==base.0&&doc["revisionId"]==base.1&&current_memo_digest(doc).as_ref()==Some(&base.2)
+}
+#[cfg(test)]
+#[test]
+fn current_design_base_exact_content_and_revision(){
+ let doc=json!({"id":"fixture-doc","revisionId":"current","url":"https://docs.google.com/document/d/fixture-doc/edit","title":"Fictieve titel","body":"Fictieve titel\nFictieve context\nOnderzocht op 31 december 2026\n\nFictieve tekst\nBron", "blocks":[{"kind":"title","text":"Fictieve titel"},{"kind":"subtitle","text":"Fictieve context"},{"kind":"date","text":"Onderzocht op 31 december 2026"},{"kind":"divider","text":""},{"kind":"paragraph","text":"Fictieve tekst"},{"kind":"source","text":"Bron","url":"https://example.invalid/fixture"}],"contentWidthPt":468});
+ let digest=current_memo_digest(&doc).unwrap();let base=("fixture-doc".into(),"current".into(),digest);assert!(current_memo_matches(&base,&doc));let mut changed=doc.clone();changed["revisionId"]=json!("other");assert!(!current_memo_matches(&base,&changed));changed=doc.clone();changed["blocks"][5]["url"]=json!("https://example.invalid/other");assert!(!current_memo_matches(&base,&changed));changed=doc.clone();changed["body"]=json!("changed");assert!(current_memo_digest(&changed).is_none());changed=doc.clone();changed["id"]=json!("other-doc");assert!(!current_memo_matches(&base,&changed));changed=doc.clone();changed["contentWidthPt"]=json!(400);assert!(!current_memo_matches(&base,&changed));
+}
 fn redesign_read_http(status:u16)->(&'static str,bool){match status{429=>("redesign_provider_rate_limited",true),408|425|500..=599=>("redesign_provider_unavailable",true),_=>("redesign_provider_rejected",false)}}
 fn redesign_read_failure(owner:&str,trace:Option<&mut assignment_action::Trace>,code:&'static str,retryable:bool)->Response{
  crate::office::log_event(owner,"sam",code,"Bestaande memo niet veilig bevestigd","Afzonderlijke prewrite-controle stopte vóór een Google Docs-mutatie.",false);
@@ -2113,6 +2132,26 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         (Method::POST,"/native/phonic/notes-receipt-ack") => {
             let Ok(Json(a))=Json::<HueStemVraag>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account)||screen_lock::locked(){return StatusCode::FORBIDDEN.into_response()}Json(json!({"ok":memo_receipt::ack(&a.account,&a.id)})).into_response()
         }
+        (Method::POST,"/native/phonic/rebase-design") => {
+            #[derive(Deserialize)]#[serde(deny_unknown_fields)]struct RebaseRequest{account:String,reference:String}
+            let Ok(Json(a))=Json::<RebaseRequest>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            let cookie=gskin.sessie().await.lock().await.clone();let Some(original_owner)=work_owner_generation(&cookie,&a.account)else{return StatusCode::FORBIDDEN.into_response()};let epoch=screen_lock::epoch();let original_cancel=notes_voice::cancel_generation();
+            if phonic::actief()||!screen_lock::permitted(true,epoch)||!phonic::notes_background_ok(&a.account){return fout(StatusCode::FORBIDDEN,"Rond het gesprek af en ontgrendel Focus.")}
+            let Some((_root,_operation,id,historical_revision,_scope))=assignment_register::current_base_target(&a.account,&a.reference)else{return fout(StatusCode::CONFLICT,"Deze opdracht kan niet veilig op de huidige memo worden hervat.")};
+            gskin.ensure_notes_ready(&a.account,&cookie).await;let Some(package)=gskin.notes_package(&a.account).await else{return fout(StatusCode::FORBIDDEN,"De Google Docs-koppeling is niet bevestigd.")};
+            let Ok(cookie)=gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,true).await else{return StatusCode::FORBIDDEN.into_response()};
+            let Ok(mut url)=gskin.backend.join("/api/focus-notities")else{return StatusCode::BAD_GATEWAY.into_response()};url.query_pairs_mut().append_pair("id",&id);
+            let Ok(r)=gskin.client.get(url).header(header::COOKIE,&cookie).header("x-focus-notes-grant",&package).timeout(Duration::from_secs(20)).send().await else{return fout(StatusCode::SERVICE_UNAVAILABLE,"De huidige memo is tijdelijk niet bereikbaar. Er is niets gewijzigd.")};
+            if !r.status().is_success(){return fout(if r.status().as_u16()==429{StatusCode::TOO_MANY_REQUESTS}else{StatusCode::BAD_GATEWAY},"De huidige Google-memo kon niet worden bevestigd. Er is niets gewijzigd.")}
+            let Ok(data)=r.json::<Value>().await else{return fout(StatusCode::BAD_GATEWAY,"De huidige memo kon niet worden gelezen.")};let doc=&data["document"];
+            let Some(revision)=doc["revisionId"].as_str().filter(|v|!v.is_empty()&&v.len()<=300&&*v!=historical_revision)else{return fout(StatusCode::CONFLICT,"Geen nieuwe bevestigde huidige revisie. Er is niets gewijzigd.")};
+            if doc["id"]!=id{return fout(StatusCode::CONFLICT,"De gekoppelde memo komt niet overeen.")}
+            let Some(digest)=current_memo_digest(doc)else{return fout(StatusCode::CONFLICT,"Ik kan de volledige huidige memo niet veilig bevestigen. Er is niets gewijzigd.")};
+            if phonic::actief()||gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,true).await.is_err(){return StatusCode::FORBIDDEN.into_response()}
+            let Some((_root,_operation))=assignment_register::authorize_current_base(&a.account,&a.reference,&id,revision,&digest)else{return fout(StatusCode::CONFLICT,"Dezelfde opdracht kon niet veilig worden hervat. Er is niets gewijzigd.")};
+            crate::office::log_event(&a.account,"sam","redesign_current_base_approved","Huidige memoversie bevestigd","Exact dezelfde geregistreerde memo en huidige providerrevisie zijn als nieuwe, expliciet goedgekeurde basis vastgelegd; geen Google-mutatie uitgevoerd.",false);
+            phonic::ensure_research_continuation_worker(&a.account);Json(json!({"ok":true,"reference":a.reference,"status":"queued"})).into_response()
+        }
         (Method::POST,"/native/phonic/notes") => {
             let Ok(Json(a))=Json::<HueStemVraag>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let mut cookie=gskin.sessie().await.lock().await.clone();let Some(original_owner)=work_owner_generation(&cookie,&a.account)else{return StatusCode::FORBIDDEN.into_response()};let original_cancel=notes_voice::cancel_generation();
             let (job,epoch,turn,background)=if let Some((job,epoch,turn))=notes_voice::take(&a.account,&a.id){(job,epoch,turn,false)}else if let Some((job,epoch))=notes_voice::take_background(&a.account,&a.id){(job,epoch,0,true)}else{return Json(json!({"beschikbaar":false,"reden":"Geen actuele bevestigde notitieopdracht."})).into_response()};
@@ -2133,7 +2172,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             // Editorial revisions read the actual existing provider document
             // under the exact immutable registry receipt. Only the user's
             // current confirmed correction may drive the local editor.
-            let mut editorial_date:Option<String>=None;let mut editorial_style:Option<Value>=None;let mut editorial_research=false;let mut redesign=false;let mut redesign_original:Option<(String,String,Vec<Value>,String,bool,String,Option<Value>)>=None;
+            let mut editorial_date:Option<String>=None;let mut editorial_style:Option<Value>=None;let mut editorial_research=false;let mut redesign=false;let mut approved_current_base:Option<(String,String,String)>=None;let mut redesign_original:Option<(String,String,Vec<Value>,String,bool,String,Option<Value>)>=None;
             if let notes_voice::Job::Editorial{assignment_ref,known,scope,design_only}=&job{
                 redesign=*design_only;
                 let (reference,known,scope)=(assignment_ref.clone(),known.clone(),scope.clone());
@@ -2143,8 +2182,11 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 if !r.status().is_success(){if redesign{let (code,retry)=redesign_read_http(r.status().as_u16());return redesign_read_failure(&a.account,assignment.as_mut(),code,retry)}return failure("Google kon de gekoppelde memo niet bevestigen. Er is niets gewijzigd.")}
                 let Ok(data)=r.json::<Value>().await else{if redesign{return redesign_read_failure(&a.account,assignment.as_mut(),"redesign_provider_response_invalid",false)}return failure("De bestaande memo kon niet worden gecontroleerd.")};let doc=&data["document"];
                 let registered=crate::assignment_register::verified_memo_artifact(&a.account,&reference);
-                if redesign{if let Some(code)=redesign_read_issue(&known,registered.as_ref(),doc){return redesign_read_failure(&a.account,assignment.as_mut(),code,false)}}
-                if !assignment_memo_target_matches(Some(&known),registered.as_ref(),doc){return failure("De bestaande memo is gewijzigd of niet bevestigd. Ik wijzig haar niet.")}
+                approved_current_base=if redesign{assignment_register::effective_revision_base(&a.account,&request_id)}else{None};
+                if let Some(base)=approved_current_base.as_ref(){
+                    if registered.as_ref()!=Some(&known)||base.0!=known.0||!current_memo_matches(base,doc){return redesign_read_failure(&a.account,assignment.as_mut(),"redesign_document_revision_mismatch",false)}
+                }else{if redesign{if let Some(code)=redesign_read_issue(&known,registered.as_ref(),doc){return redesign_read_failure(&a.account,assignment.as_mut(),code,false)}}
+                    if !assignment_memo_target_matches(Some(&known),registered.as_ref(),doc){return failure("De bestaande memo is gewijzigd of niet bevestigd. Ik wijzig haar niet.")}}
                 let Some(all)=doc["blocks"].as_array().filter(|v|v.len()>4&&v[0]["kind"]=="title"&&v[1]["kind"]=="subtitle"&&v[2]["kind"]=="date"&&v[3]["kind"]=="divider")else{return failure("De bestaande memo heeft geen veilig te bewerken structuur. Er is niets gewijzigd.")};
                 let (Some(old_title),Some(old_subtitle),Some(old_date))=(doc["title"].as_str(),all[1]["text"].as_str(),all[2]["text"].as_str())else{return failure("De oorspronkelijke memogegevens ontbreken.")};
                 let prior_style=doc.get("designSpecApplied").filter(|s|memo_design::valid_spec(s)).cloned();if !redesign&&prior_style.is_none(){return failure("Ik kan de bestaande vormgeving niet veilig behouden. Er is niets gewijzigd.")}
@@ -2305,8 +2347,10 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                     let request=if let Some((id,_))=known.as_ref(){let mut read=url.clone();read.query_pairs_mut().append_pair("id",id);gskin.client.get(read)}else{gskin.client.post(url.clone()).json(&json!({"action":"resolve","title":target_title}))};let Ok(r)=request.header(header::COOKIE,&cookie).header("x-focus-notes-grant",&package).timeout(Duration::from_secs(20)).send().await else{return failure("De bestaande memo kon niet veilig worden gecontroleerd.")};
                     if !r.status().is_success(){crate::office::log_event(&a.account,"sam","notes_target_resolve_denied","Bestaande memo niet bevestigd","De bestaande memo kon niet uniek worden bevestigd vóór de bewerking.",true);return failure(if assignment_ref.is_some(){"De gekoppelde memo kon bij Google Docs niet bevestigd worden. Er is niets gewijzigd."}else{"Ik kon geen unieke eigen memo met die titel vinden. Open het bestaande document en vraag het opnieuw."})}let Ok(v)=r.json::<Value>().await else{return failure("De bestaande notitie kon niet worden gecontroleerd.")};let d=&v["document"];
                     let (Some(id),Some(revision),Some(actual_title))=(d["id"].as_str(),d["revisionId"].as_str(),d["title"].as_str())else{return failure("Geen bevestigde notitie of revisie.")};
-                    let exact_artifact=if let Some(reference)=assignment_ref.as_deref(){assignment_memo_target_matches(known.as_ref(),crate::assignment_register::verified_memo_artifact(&a.account,reference).as_ref(),d)}else{notes_voice::same_memo_title(actual_title,&target_title)&&known.as_ref().is_none_or(|(known_id,known_rev)|known_id==id&&known_rev==revision&&actual_title==target_title)};
-                    if !exact_artifact{return failure("De bestaande memo is gewijzigd of niet bevestigd. Ik heb niets vervangen.")}
+                    let exact_artifact=if let Some(base)=approved_current_base.as_ref(){
+                        redesign&&known.as_ref().is_some_and(|target|target.0==base.0)&&assignment_ref.as_deref().is_some_and(|reference|crate::assignment_register::verified_memo_artifact(&a.account,reference).as_ref()==known.as_ref())&&assignment_register::effective_revision_base(&a.account,&request_id).as_ref()==Some(base)&&current_memo_matches(base,d)
+                    }else if let Some(reference)=assignment_ref.as_deref(){assignment_memo_target_matches(known.as_ref(),crate::assignment_register::verified_memo_artifact(&a.account,reference).as_ref(),d)}else{notes_voice::same_memo_title(actual_title,&target_title)&&known.as_ref().is_none_or(|(known_id,known_rev)|known_id==id&&known_rev==revision&&actual_title==target_title)};
+                    if !exact_artifact{if approved_current_base.is_some(){crate::office::log_event(&a.account,"sam","redesign_current_base_changed","Goedgekeurde huidige versie is gewijzigd","De tweede volledige prewrite-controle kwam niet overeen; geen providermutatie uitgevoerd.",false);let _=assignment.as_mut().is_some_and(|trace|trace.redesign_current_base_changed());return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","code":"redesign_current_base_changed","reden":"De huidige memo is tijdens de voorbereiding gewijzigd of niet exact bevestigd. Ik heb niets opgeslagen."})).into_response()}return failure("De bestaande memo is gewijzigd of niet bevestigd. Ik heb niets vervangen.")}
                     match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
                     replacing_id=Some(id.to_owned());(reqwest::Method::POST,json!({"action":"replace","id":id,"revisionId":revision,"expectedTitle":actual_title,"title":title,"subtitle":subtitle,"blocks":blocks,"researchAt":research_at}),Some(label),false)
                 }

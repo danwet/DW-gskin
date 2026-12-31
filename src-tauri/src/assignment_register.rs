@@ -38,9 +38,11 @@ struct PreparedMemo{child:String,job:Value,stored:u64,partial:bool}
 struct DecisionRecord{id:String,kind:String,allowed:Vec<String>,phase:String,created:u64,updated:u64,delivered_at:Option<u64>,approved_action:Option<String>,approval_evidence:Option<String>,approved_at:Option<u64>}
 #[derive(Clone,Debug)]pub(crate) struct ApprovedOutput{pub decision_id:String,pub memo:bool,pub phase:String,pub operation:Option<String>}
 #[derive(Clone,Debug,Serialize,Deserialize)]#[serde(deny_unknown_fields)]
-struct OperationRecord{id:String,phase:String,updated:u64,job:Option<Value>,job_at:Option<u64>,provider_id:Option<String>,revision:Option<String>,#[serde(default)]postit_at:Option<u64>,#[serde(default)]feedback_at:Option<u64>,#[serde(default)]outbound:Option<Value>,#[serde(default)]outbound_at:Option<u64>,#[serde(default)]verified_at:Option<u64>}
+struct CurrentBase{revision:String,digest:String,approved_at:u64}
+#[derive(Clone,Debug,Serialize,Deserialize)]#[serde(deny_unknown_fields)]
+struct OperationRecord{id:String,phase:String,updated:u64,job:Option<Value>,job_at:Option<u64>,provider_id:Option<String>,revision:Option<String>,#[serde(default)]postit_at:Option<u64>,#[serde(default)]feedback_at:Option<u64>,#[serde(default)]outbound:Option<Value>,#[serde(default)]outbound_at:Option<u64>,#[serde(default)]verified_at:Option<u64>,#[serde(default,skip_serializing_if="Option::is_none")]current_base:Option<CurrentBase>}
 fn new_output_decision(t:u64)->Option<DecisionRecord>{Some(DecisionRecord{id:random_id()?,kind:"output_choice".into(),allowed:vec!["memo".into(),"spoken".into()],phase:"offered".into(),created:t,updated:t,delivered_at:None,approved_action:None,approval_evidence:None,approved_at:None})}
-fn new_operation(id:&str,t:u64)->OperationRecord{OperationRecord{id:id.into(),phase:"prepared".into(),updated:t,job:None,job_at:None,provider_id:None,revision:None,postit_at:None,feedback_at:None,outbound:None,outbound_at:None,verified_at:None}}
+fn new_operation(id:&str,t:u64)->OperationRecord{OperationRecord{id:id.into(),phase:"prepared".into(),updated:t,job:None,job_at:None,provider_id:None,revision:None,postit_at:None,feedback_at:None,outbound:None,outbound_at:None,verified_at:None,current_base:None}}
 #[derive(Clone,Debug,Serialize,Deserialize)]#[serde(deny_unknown_fields)]
 struct RevisionTarget{root:String,reference:String,provider_id:String,revision:String,#[serde(default)]editorial:bool,#[serde(default)]design_only:bool}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]#[serde(deny_unknown_fields)]pub(crate) struct EntityOption{pub label:String,pub query:String,pub source:String}
@@ -223,6 +225,32 @@ impl Ledger{
  // can become an autonomous write. Stagger distinct attempts within 48h.
  // Design-only retries keep the originally approved, exact same document
  // operation. A possibly sent or unknown write can NEVER enter this path.
+ // An explicit owner decision may adopt a freshly read revision of the
+ // same document. Never change historical lineage, dispatch an uncertain
+ // operation, or infer permission from a new Google revision alone.
+ fn current_base_target(&self,reference:&str)->Option<(String,String,String,String,String)>{
+  let r=self.rows.iter().find(|r|r.reference==reference&&r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&matches!(r.state.as_str(),"failed"|"awaiting_daan")&&r.auto_due.is_none())?;
+  let target=r.revision_of.as_ref().filter(|v|v.editorial&&v.design_only)?;
+  if !r.decision.as_ref().is_some_and(|d|d.approved_action.as_deref()==Some("memo")&&d.approval_evidence.as_deref()==Some("explicit_owner_design")&&d.phase=="claimed"&&d.approved_at.is_some()){return None}
+  let op=r.operation.as_ref()?;let record=r.operation_record.as_ref().filter(|o|o.id==*op&&matches!(o.phase.as_str(),"prepared"|"prewrite_failed")&&o.outbound.is_none()&&o.outbound_at.is_none()&&o.provider_id.is_none()&&o.revision.is_none()&&o.verified_at.is_none()&&o.postit_at.is_none()&&o.feedback_at.is_none()&&o.current_base.is_none())?;
+  if !opaque(op)||record.job.as_ref().is_some_and(|job|!matches!(serde_json::from_value::<crate::notes_voice::Job>(job.clone()),Ok(crate::notes_voice::Job::Editorial{assignment_ref,known,scope,design_only:true}) if assignment_ref==target.reference&&known.0==target.provider_id&&known.1==target.revision&&scope==r.instruction)){return None}
+  let prior=self.verified_memo_row(&target.reference)?;let proof=prior.operation_record.as_ref()?;
+  if prior.id!=target.root||proof.provider_id.as_ref()!=Some(&target.provider_id)||proof.revision.as_ref()!=Some(&target.revision){return None}
+  if self.rows.iter().any(|other|other.id!=r.id&&other.id!=prior.id&&other.revision_of.as_ref().is_some_and(|v|v.provider_id==target.provider_id)&&(!matches!(other.state.as_str(),"failed"|"cancelled")||other.operation_record.as_ref().is_some_and(|o|matches!(o.phase.as_str(),"dispatched"|"unknown"|"verified")))&&other.created>=prior.created){return None}
+  let children=self.effective_children(&r.id);let [c]=children.as_slice()else{return None};
+  if c.role!="sam"||c.kind!="save"||c.operation.is_some()||c.operation_record.is_some()||!matches!((c.state.as_str(),c.evidence.as_str()),("failed","work_failed")|("unknown","interrupted")){return None}
+  Some((r.id.clone(),op.clone(),target.provider_id.clone(),target.revision.clone(),r.instruction.clone()))
+ }
+ fn authorize_current_base(&mut self,t:u64,reference:&str,id:&str,revision:&str,digest:&str)->Option<(Row,Row,String)>{
+  let (root,operation,old_id,old_revision,scope)=self.current_base_target(reference)?;
+  if id!=old_id||revision==old_revision||revision.is_empty()||revision.len()>300||revision.chars().any(|c|c.is_control())||digest.len()!=64||!digest.bytes().all(|c|c.is_ascii_digit()||matches!(c,b'a'..=b'f')){return None}
+  let target=self.rows.iter().find(|r|r.id==root)?.revision_of.as_ref()?.clone();
+  let child_id=self.effective_children(&root).first()?.id.clone();let child=self.rows.iter_mut().find(|c|c.id==child_id)?;child.limitation=Some("superseded_before_write".into());child.updated=t;let history=child.clone();
+  let job=crate::notes_voice::Job::Editorial{assignment_ref:target.reference,known:(target.provider_id,target.revision),scope,design_only:true};
+  let r=self.rows.iter_mut().find(|r|r.id==root)?;let record=r.operation_record.as_mut()?;record.current_base=Some(CurrentBase{revision:revision.into(),digest:digest.into(),approved_at:t});record.phase="prewrite_failed".into();record.job=Some(serde_json::to_value(job).ok()?);record.job_at=Some(t);record.updated=t;
+  r.state="awaiting_daan".into();r.evidence="partial_result".into();r.updated=t;r.boot=boot()?.into();r.gates.clear();r.auto_started=Some(t);r.auto_attempts=0;r.auto_due=Some(t.saturating_add(1));
+  Some((r.clone(),history,operation))
+ }
  fn redesign_prewrite_reason(&self,r:&Row)->&'static str{
   if r.parent.is_some()||r.origin!="native"||r.kind!="research"||terminal(&r.state){return "redesign_root_ineligible"}
   let Some(target)=r.revision_of.as_ref().filter(|v|v.editorial&&v.design_only)else{return "redesign_target_missing"};
@@ -258,6 +286,12 @@ impl Ledger{
   // has already proved there is no outbound payload or provider receipt.
   let stopped=|c:&Row|c.state=="awaiting_daan"||c.state=="unknown"&&c.evidence=="interrupted";
   if children.iter().any(|c|c.role=="kwaliteit"&&stopped(c))&&children.iter().any(|c|c.role=="sam"&&stopped(c))&&children.iter().all(|c|terminal(&c.state)||stopped(c)){Some(op)}else{None}
+ }
+ fn redesign_current_base_changed(&mut self,t:u64,root:&str)->Option<(Row,Vec<Row>)>{
+  let r=self.rows.iter().find(|r|r.id==root&&r.state=="running")?;self.redesign_prewrite(r)?;r.operation_record.as_ref()?.current_base.as_ref()?;
+  let ids=self.effective_children(root).iter().filter(|c|!terminal(&c.state)).map(|c|c.id.clone()).collect::<Vec<_>>();
+  let mut changed=Vec::new();for id in ids{let c=self.rows.iter_mut().find(|c|c.id==id)?;if c.state=="unknown"&&c.evidence=="interrupted"{c.state="failed".into();c.evidence="work_failed".into();c.updated=t;changed.push(c.clone());}else{changed.push(self.change(t,&id,"failed","work_failed")?)}}
+  let r=self.change(t,root,"failed","work_failed")?;Some((r,changed))
  }
  fn redesign_early_failure(&mut self,t:u64,root:&str,child:&str,code:&str,retryable:bool)->Option<(Row,Row)>{
   let transient=matches!(code,"redesign_provider_transport"|"redesign_provider_rate_limited"|"redesign_provider_unavailable");
@@ -537,7 +571,7 @@ impl Ledger{
   if obj.get("requestId").is_some_and(|r|r.as_str()!=Some(op)){return None}
   let row=self.rows.iter_mut().find(|r|r.id==root&&r.parent.is_none()&&r.operation.as_deref()==Some(op)&&!terminal(&r.state))?;
   let record=row.operation_record.as_mut().filter(|r|r.id==op&&matches!(r.phase.as_str(),"prepared"|"prewrite_failed")&&r.job.is_some())?;
-  if let Some(target)=row.revision_of.as_ref().filter(|target|target.design_only){if !matches!(obj.get("action").and_then(Value::as_str),Some("redesign"))||obj.get("id").and_then(Value::as_str)!=Some(target.provider_id.as_str())||obj.get("revisionId").and_then(Value::as_str)!=Some(target.revision.as_str())||obj.get("requestId").is_some()||!obj.get("designSpec").is_some_and(|s|s["version"]==2&&crate::memo_design::valid_spec(s)){return None}}
+  if let Some(target)=row.revision_of.as_ref().filter(|target|target.design_only){if !matches!(obj.get("action").and_then(Value::as_str),Some("redesign"))||obj.get("id").and_then(Value::as_str)!=Some(target.provider_id.as_str())||obj.get("revisionId").and_then(Value::as_str)!=Some(record.current_base.as_ref().map(|b|b.revision.as_str()).unwrap_or(target.revision.as_str()))||obj.get("requestId").is_some()||!obj.get("designSpec").is_some_and(|s|s["version"]==2&&crate::memo_design::valid_spec(s)){return None}}
   if let Some(date)=obj.get("expectedDate"){if !row.revision_of.as_ref().is_some_and(|target|target.editorial)||!date.as_str().is_some_and(|d|d.len()<=120&&!d.chars().any(|c|c.is_control())){return None}}
   if record.phase=="prepared"&&record.outbound.as_ref().is_some_and(|old|old!=body){return None}
   record.outbound=Some(body.clone());record.outbound_at=Some(t);record.updated=t;Some(())
@@ -556,6 +590,7 @@ impl Ledger{
   let row=self.rows.iter_mut().find(|r|r.id==root&&r.parent.is_none()&&r.operation.as_deref()==Some(op))?;
   if phase=="verified"{if let Some(target)=&row.revision_of{let (id,revision)=receipt?;if id!=target.provider_id||revision==target.revision{return None}}}
   let record=row.operation_record.as_mut().filter(|r|r.id==op)?;
+  if phase=="verified"&&record.current_base.as_ref().is_some_and(|b|receipt.is_some_and(|(_,rev)|rev==b.revision)){return None}
   match phase{
    "dispatched" if matches!(record.phase.as_str(),"prepared"|"prewrite_failed")&&record.job.is_some()&&record.outbound.is_some()=>{},
    "prewrite_failed" if matches!(record.phase.as_str(),"prepared"|"dispatched")=>{},
@@ -703,6 +738,17 @@ pub(crate) async fn unlock_existing(owner:&str)->Value{
 }
 
 fn audit(owner:&str,r:&Row){crate::agent_log::append_assignment(owner,&r.role,&r.reference,&r.state,&r.evidence);}
+pub(crate) fn current_base_target(owner:&str,reference:&str)->Option<(String,String,String,String,String)>{read(owner)?.current_base_target(reference)}
+pub(crate) fn authorize_current_base(owner:&str,reference:&str,id:&str,revision:&str,digest:&str)->Option<(String,String)>{
+ let (r,history,operation)=mutate(owner,|v|v.authorize_current_base(now(),reference,id,revision,digest))?;
+ audit(owner,&history);audit(owner,&r);crate::agent_log::append_with_reference(owner,"sam",&r.reference,"redesign_current_base_approved","Actuele memo als uitgangspunt bevestigd","De eigenaar koos de huidige, opnieuw gelezen documentversie; dezelfde opdracht en operatie blijven behouden.",false);
+ crate::phonic::ensure_research_continuation_worker(owner);Some((r.id,operation))
+}
+pub(crate) fn effective_revision_base(owner:&str,operation:&str)->Option<(String,String,String)>{
+ let v=read(owner)?;let r=v.rows.iter().find(|r|r.operation.as_deref()==Some(operation)&&r.parent.is_none()&&!terminal(&r.state))?;
+ let target=r.revision_of.as_ref().filter(|v|v.design_only&&v.editorial)?;let record=r.operation_record.as_ref().filter(|o|o.id==operation&&matches!(o.phase.as_str(),"prepared"|"prewrite_failed"))?;let base=record.current_base.as_ref()?;
+ Some((target.provider_id.clone(),base.revision.clone(),base.digest.clone()))
+}
 pub(crate) fn verified_memo_artifact(owner:&str,reference:&str)->Option<(String,String)>{let v=read(owner)?;let r=v.verified_memo_row(reference)?;let o=r.operation_record.as_ref()?;Some((o.provider_id.clone()?,o.revision.clone()?))}
 pub(crate) fn latest_verified_memo(owner:&str)->Option<String>{read(owner)?.latest_verified_memo()}
 pub(crate) fn verified_research_reminder_ids(owner:&str,ids:&[String])->Vec<String>{if ids.is_empty()||ids.len()>100{return vec![]}read(owner).map(|v|v.verified_research_reminder_ids(ids)).unwrap_or_default()}
@@ -758,7 +804,7 @@ fn quality_decision_meta(v:&Ledger,r:&Row)->Option<Value>{
  if !redesign||!matches!(code,"quality_scope_disagreement"|"quality_unavailable"){return None}
  Some(json!({"reason":code,"objections":r.quality_objections,"provider_verified":parent.operation_record.as_ref().is_some_and(|o|o.phase=="verified"),"postit_delivered":parent.operation_record.as_ref().is_some_and(|o|o.postit_at.is_some())}))
 }
-fn row_value(v:&Ledger,r:&Row)->Value{json!({"continuationDue":continuation_meta(v,r).map(|(due,_)|due),"continuationRole":continuation_meta(v,r).map(|(_,role)|role),"id":r.id,"reference":r.reference,"parent":r.parent,"role":r.role,"origin":r.origin,"kind":r.kind,"instruction":r.instruction,"status":r.state,"evidence":r.evidence,"created":r.created,"updated":r.updated,"research_status":research_meta(v,r),"decision":decision_meta(r),"decisionQuestion":decision_question(v,r),"pending_reason":pending_reason(v,r),"entity_ambiguity":r.entity_ambiguity.as_ref().map(|a|json!({"choices":a.choices.iter().map(|c|json!({"label":c.label})).collect::<Vec<_>>(),"selected":a.selected})),"operation_phase":r.operation_record.as_ref().map(|o|o.phase.as_str()).or_else(||r.operation.as_ref().map(|_|"unknown")),"limitation":r.limitation,"quality_objections":r.quality_objections,"quality_decision":quality_decision_meta(v,r),"delivery":r.operation_record.as_ref().map(|o|json!({"provider_verified":o.phase=="verified","postit_delivered":o.postit_at.is_some(),"feedback_delivered":o.feedback_at.is_some(),"with_limits":v.effective_children(&r.id).iter().any(|c|c.evidence=="authorized_fallback")})),"can_cancel":v.cancel_safe(r),"can_redesign":r.parent.is_none()&&r.origin=="native"&&v.revision_research(&r.reference).is_some(),"can_retry":r.parent.is_none()&&r.origin=="native"&&v.retry_checked(&r.reference).is_ok()&&(v.stopped_memo(r).is_some()||v.prepared_valid(now(),r).is_none()),"can_prepare_memo":r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&r.state=="awaiting_daan"&&r.operation.is_none()&&v.prepared_valid(now(),r).is_some(),"gates":r.gates,"retry_of":r.retry_of,"revision_of":r.revision_of.as_ref().map(|t|t.reference.as_str()),"historical_attempt":r.limitation.as_deref()==Some("superseded_before_write")||v.rows.iter().any(|c|c.retry_of.as_deref()==Some(r.id.as_str())),"required_gates":if r.parent.is_none(){v.required_gates(&r.id)}else{Vec::new()}})}
+fn row_value(v:&Ledger,r:&Row)->Value{json!({"continuationDue":continuation_meta(v,r).map(|(due,_)|due),"continuationRole":continuation_meta(v,r).map(|(_,role)|role),"id":r.id,"reference":r.reference,"parent":r.parent,"role":r.role,"origin":r.origin,"kind":r.kind,"instruction":r.instruction,"status":r.state,"evidence":r.evidence,"created":r.created,"updated":r.updated,"research_status":research_meta(v,r),"decision":decision_meta(r),"decisionQuestion":decision_question(v,r),"pending_reason":pending_reason(v,r),"entity_ambiguity":r.entity_ambiguity.as_ref().map(|a|json!({"choices":a.choices.iter().map(|c|json!({"label":c.label})).collect::<Vec<_>>(),"selected":a.selected})),"operation_phase":r.operation_record.as_ref().map(|o|o.phase.as_str()).or_else(||r.operation.as_ref().map(|_|"unknown")),"limitation":r.limitation,"quality_objections":r.quality_objections,"quality_decision":quality_decision_meta(v,r),"delivery":r.operation_record.as_ref().map(|o|json!({"provider_verified":o.phase=="verified","postit_delivered":o.postit_at.is_some(),"feedback_delivered":o.feedback_at.is_some(),"with_limits":v.effective_children(&r.id).iter().any(|c|c.evidence=="authorized_fallback")})),"can_cancel":v.cancel_safe(r),"can_rebase_current":r.parent.is_none()&&v.current_base_target(&r.reference).is_some(),"can_redesign":r.parent.is_none()&&r.origin=="native"&&v.revision_research(&r.reference).is_some(),"can_retry":r.parent.is_none()&&r.origin=="native"&&v.retry_checked(&r.reference).is_ok()&&(v.stopped_memo(r).is_some()||v.prepared_valid(now(),r).is_none()),"can_prepare_memo":r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&r.state=="awaiting_daan"&&r.operation.is_none()&&v.prepared_valid(now(),r).is_some(),"gates":r.gates,"retry_of":r.retry_of,"revision_of":r.revision_of.as_ref().map(|t|t.reference.as_str()),"historical_attempt":r.limitation.as_deref()==Some("superseded_before_write")||v.rows.iter().any(|c|c.retry_of.as_deref()==Some(r.id.as_str())),"required_gates":if r.parent.is_none(){v.required_gates(&r.id)}else{Vec::new()}})}
 pub(crate) fn save_research_with_product(owner:&str,root:&str,mode:&str,query:&str,question:&str,memo:bool,fresh_create:bool)->bool{
  if !crate::public_info::public_parameters(mode,query,question){return false}
  let Some(question)=instruction(question)else{return false};let intent=ResearchIntent{mode:mode.into(),query:query.into(),question,memo,memo_create:false};
@@ -824,6 +870,10 @@ fn begin_research_retry_mode(owner:&str,reference:&str,automatic:bool)->Option<R
   let _=crate::office::resolve_pending(owner,&operation,"cancelled");
  }
  audit(owner,&row);Some(retry)
+}
+pub(crate) fn record_redesign_current_base_changed(owner:&str,root:&str)->bool{
+ let Some((r,children))=mutate(owner,|v|v.redesign_current_base_changed(now(),root))else{return false};for c in children{audit(owner,&c)}audit(owner,&r);
+ crate::agent_log::append_with_reference(owner,"sam",&r.reference,"redesign_prewrite_blocked","Bestaande memo niet gewijzigd","redesign_current_base_changed",true);true
 }
 pub(crate) fn record_redesign_early_failure(owner:&str,root:&str,child:&str,code:&str,retryable:bool)->Option<bool>{
  let (r,c)=mutate(owner,|v|v.redesign_early_failure(now(),root,child,code,retryable))?;
@@ -1171,6 +1221,22 @@ pub(crate) fn snapshot_reference(owner:&str,reference:Option<&str>)->Value{let m
  let mut transient:Ledger=serde_json::from_value(serde_json::to_value(&early).unwrap()).unwrap();let (r,c)=transient.redesign_early_failure(t+72,&new,&current,"redesign_provider_rate_limited",true).unwrap();assert!(r.auto_due.is_some());assert_eq!(c.evidence,"interrupted");
  assert!(early.redesign_early_failure(t+72,&new,&current,"redesign_document_revision_mismatch",true).is_none());
  let (r,c)=early.redesign_early_failure(t+72,&new,&current,"redesign_document_revision_mismatch",false).unwrap();assert_eq!(r.state,"failed");assert_eq!(c.state,"failed");assert!(r.auto_due.is_none());assert!(early.queue_auto(t+73,&new).is_none());
+ // Explicit current-base approval preserves the old artifact authority,
+ // does not edit the existing memo, and reuses the exact operation.
+ assert_eq!(early.current_base_target(&new_ref).unwrap().1,op);
+ let digest="a".repeat(64);
+ assert!(early.authorize_current_base(t+74,&new_ref,"wrong-doc","current-rev",&digest).is_none());
+ assert!(early.authorize_current_base(t+74,&new_ref,"fixture-doc","revision-two",&digest).is_none());
+ assert!(early.authorize_current_base(t+74,&new_ref,"fixture-doc","current-rev","bad-digest").is_none());
+ let (rebased,_,same)=early.authorize_current_base(t+74,&new_ref,"fixture-doc","current-rev",&digest).unwrap();
+ assert_eq!(same,op);assert_eq!(rebased.reference,new_ref);assert_eq!(rebased.revision_of.as_ref().unwrap().revision,"revision-two");
+ assert_eq!(rebased.auto_due,Some(t+75));assert!(early.current_base_target(&new_ref).is_none());
+ let raw=seal(&[21;32],"owner-fixture",&early).unwrap();let mut early=open(&[21;32],"owner-fixture",raw).unwrap();
+ assert_eq!(early.claim_auto_redesign(t+75,&new_ref).unwrap().2,op);
+ let record=early.rows.iter().find(|r|r.id==new).unwrap().operation_record.as_ref().unwrap();
+ assert_eq!(record.current_base.as_ref().unwrap().revision,"current-rev");assert_eq!(record.current_base.as_ref().unwrap().digest,digest);
+ assert_eq!(serde_json::to_value(early.rows.iter().find(|r|r.id==b).unwrap()).unwrap(),original_row);
+
  let queued=resumed.queue_auto(t+10,&new).unwrap();assert_eq!(continuation_meta(&resumed,&queued),Some((t+70,"ontwerp")));assert!(!awaiting_refs(&resumed).contains(&new_ref));let (r,history,stable)=resumed.claim_auto_redesign(t+70,&new_ref).unwrap();assert_eq!(stable,op);assert_eq!(r.auto_attempts,1);assert_eq!(history.iter().filter(|c|c.state=="unknown"&&c.evidence=="interrupted").count(),2);assert!(resumed.effective_children(&new).is_empty());assert!(resumed.recover_operation(t+70,&new,op).is_some());assert!(resumed.claim_auto_redesign(t+70,&new_ref).is_none());assert_eq!(serde_json::to_value(resumed.rows.iter().find(|r|r.id==b).unwrap()).unwrap(),original_row);
  let queued=redesign.queue_auto(t+2,&new).unwrap();assert_eq!(queued.auto_due,Some(t+62));assert_eq!(continuation_meta(&redesign,&queued),Some((t+62,"ontwerp")));assert!(!awaiting_refs(&redesign).contains(&new_ref));assert!(redesign.claim_auto_redesign(t+61,&new_ref).is_none());
  let mut unsafe_write:Ledger=serde_json::from_value(serde_json::to_value(&redesign).unwrap()).unwrap();unsafe_write.rows.iter_mut().find(|r|r.id==new).unwrap().operation_record.as_mut().unwrap().outbound=Some(json!({"action":"redesign"}));assert!(unsafe_write.claim_auto_redesign(t+62,&new_ref).is_none());

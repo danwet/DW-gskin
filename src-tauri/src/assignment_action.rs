@@ -65,6 +65,10 @@ impl Trace{
   if !registry::transition(&self.owner,designer,"awaiting_daan","partial_result"){return false}
   self.queue_research_quality_retry()
  }
+ pub(crate) fn redesign_current_base_changed(&mut self)->bool{
+  if self.dispatched||!self.combined||self.done{return false}
+  let recorded=registry::record_redesign_current_base_changed(&self.owner,&self.root);if recorded{self.done=true}recorded
+ }
  pub(crate) fn redesign_early_failure(&mut self,code:&str,retryable:bool)->bool{
   if self.dispatched||!self.combined||self.done{return false}
   let Some(queued)=registry::record_redesign_early_failure(&self.owner,&self.root,&self.action,code,retryable)else{return false};self.done=true;if retryable{queued}else{true}

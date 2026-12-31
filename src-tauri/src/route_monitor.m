@@ -375,7 +375,7 @@ static CLPlacemark *publiekePlaatsKies(NSArray<CLPlacemark*> *rows,NSString *q,N
         // between different towns merely because one is closer/popular.
         if(![publiekeIdentiteit(chosen) isEqual:publiekeIdentiteit(p)]||[chosen.location distanceFromLocation:p.location]>250.0){*status=5;return nil;}
     }
-    if(!chosen&&parts.count==1&&[n isEqualToString:@"routeplaats"]){
+    if(!chosen&&parts.count==1&&([n isEqualToString:@"routeplaats"]||[n isEqualToString:@"stad"])){
         // Natural speech e.g. "Antwerpen in België": only accept a split
         // when the same returned candidate verifies both exact components.
         NSRange separator=[q rangeOfString:@" in " options:NSCaseInsensitiveSearch|NSBackwardsSearch];
@@ -412,7 +412,7 @@ int focus_map_public_place(const char *query,const char *level,FocusMapPlace *ou
             }];
         }else{
             geocoder=[CLGeocoder new];
-            NSLocale *locale=[n isEqualToString:@"routeplaats"]?[NSLocale localeWithLocaleIdentifier:@"nl_NL"]:nil;
+            NSLocale *locale=[NSLocale localeWithLocaleIdentifier:@"nl_NL"];
             [geocoder geocodeAddressString:q inRegion:nil preferredLocale:locale completionHandler:^(NSArray<CLPlacemark*> *rows,NSError *error){
                 if(done)return;if(error){status=publiekePlaatsFout(error);finish(invalid,nil,0);return;}
                 NSString *candidate=nil;CLPlacemark *p=publiekePlaatsKies(rows,q,n,&candidate,&status);

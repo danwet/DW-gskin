@@ -34,6 +34,11 @@ const uncertain=await bedienKaartMetHermes('test@example.invalid','Toon Kadansk 
 assert.equal(uncertain.kaart_code,'onduidelijk');assert.match(uncertain.reden,/spelling/);assert.deepEqual(mapCalls,['Gdańsk','Gdańsk']);
 const mismatch=await bedienKaartMetHermes('test@example.invalid','Toon Amsterdamse Bos op kaart','direct',undefined,new AbortController().signal,cmd('plaats','Amsterdam'));
 assert.equal(mismatch.kaart_code,'onduidelijk');
+assert.equal(parse('Laat me Hasselt (in België) zien','direct').waarde,'Hasselt, België');
+const qualified=await bedienKaartMetHermes('test@example.invalid','Laat me Hasselt in België zien','direct',undefined,new AbortController().signal,cmd('plaats','Hasselt'));
+assert.equal(qualified.kaart_code,'getoond');assert.equal(mapCalls.at(-1),'Hasselt, België');
+assert.equal(check(cmd('plaats','Hasselt in België','locatie'),'direct').niveau,'stad');
+assert.equal(kaartPlaatsFout(422).kaart_code,'onduidelijk');
 window.removeEventListener(KAART_EVENT,confirm);globalThis.fetch=oldFetch;
 for(const [status,code] of [[404,'geen_match'],[409,'bezet'],[504,'timeout'],[503,'niet_beschikbaar'],[423,'geannuleerd']])assert.equal(kaartPlaatsFout(status).kaart_code,code);
 
