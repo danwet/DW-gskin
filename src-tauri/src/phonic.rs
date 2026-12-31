@@ -514,6 +514,12 @@ fn retry_delivery(memo:Option<bool>,complete:bool,read_aloud:bool,answer:&str)->
 static AUTO_RESEARCH_WORKER:Mutex<Option<String>>=Mutex::new(None);
 static CONTINUATION_WAKE:tokio::sync::Notify=tokio::sync::Notify::const_new();
 pub(crate) fn wake_research_continuation(owner:&str){if notes_background_ok(owner){CONTINUATION_WAKE.notify_one();ensure_research_continuation_worker(owner);}}
+pub(crate) fn wake_current_research_continuation(){let owner=ACCOUNT.lock().ok().and_then(|a|a.clone()).and_then(|hash|crate::verified_work_owner_for_hash(&hash));if let Some(owner)=owner{wake_research_continuation(&owner);}}
+async fn continuation_wait(seconds:u64){tokio::select!{_=tokio::time::sleep(Duration::from_secs(seconds))=>{},_=CONTINUATION_WAKE.notified()=>{}}}
+#[derive(Default)]struct ContinuationGate{last:Option<&'static str>}
+impl ContinuationGate{fn changed(&mut self,phase:&'static str)->bool{if self.last==Some(phase){false}else{self.last=Some(phase);true}}}
+fn continuation_gate(owner:&str,state:&mut ContinuationGate,phase:&'static str){if state.changed(phase)&&phase!="idle"{crate::office::log_event(owner,"sam","research_continuation_gate","Onderzoeksplanner",phase,false);}}
+#[cfg(test)]#[test]fn continuation_gate_fixed_phase_deduplicates(){let mut g=ContinuationGate::default();assert!(g.changed("register_busy"));assert!(!g.changed("register_busy"));assert!(g.changed("research_active"));assert!(!g.changed("research_active"));assert!(g.changed("idle"));assert!(g.changed("register_busy"));}
 // Only an actual auto worker that lost its captured lock epoch may record
 // a still-running root here. No raw private content, no external action.
 static AUTO_RESEARCH_INTERRUPTED:Mutex<Vec<(String,String)>>=Mutex::new(Vec::new());
@@ -522,7 +528,7 @@ fn remember_interrupted_auto(owner:&str,root:&str){
 }
 pub(crate) fn queue_research_continuation(owner:&str,root:&str)->bool{
     if !crate::assignment_register::queue_auto_research(owner,root){return false}
-    ensure_research_continuation_worker(owner);true
+    wake_research_continuation(owner);true
 }
 #[derive(Default)]struct ContinuationSeed{complete:bool,errors:u8}
 impl ContinuationSeed{
@@ -533,31 +539,39 @@ pub(crate) fn ensure_research_continuation_worker(owner:&str){
     if !notes_background_ok(owner){return}
     let owner=owner.to_owned();let Ok(mut slot)=AUTO_RESEARCH_WORKER.lock()else{return};if slot.as_deref()==Some(owner.as_str()){return}*slot=Some(owner.clone());drop(slot);
     tauri::async_runtime::spawn(async move{
-        let mut seed=ContinuationSeed::default();let mut recovered=false;let mut recovery_errors=0;
+        let mut seed=ContinuationSeed::default();let mut recovered=false;let mut gates=ContinuationGate::default();let mut known_pending=false;
         loop{
             if ACCOUNT.lock().ok().and_then(|a|a.clone())!=identity(&owner){break}
-            if crate::screen_lock::locked(){tokio::time::sleep(Duration::from_secs(30)).await;continue}
+            if crate::screen_lock::locked(){if known_pending{continuation_gate(&owner,&mut gates,"screen_locked");}continuation_wait(30).await;continue}
             if !notes_background_ok(&owner){break}
-            if actief()||RESEARCH_JOBS.lock().ok().is_none_or(|j|!j.is_empty()){tokio::time::sleep(Duration::from_secs(30)).await;continue}
-            if !seed.complete&&!seed.record(crate::assignment_register::seed_stopped_auto(&owner)){
-                if seed.exhausted(){break}
-                tokio::time::sleep(Duration::from_secs(10)).await;continue
+            // No provider lookup here. A local register read failure is NOT an
+            // empty queue. Keep a single owner worker awake on transient errors.
+            let idle=!actief()&&RESEARCH_JOBS.lock().ok().is_some_and(|j|j.is_empty());
+            if idle&&!seed.complete&&!seed.record(crate::assignment_register::seed_stopped_auto(&owner)){
+                continuation_gate(&owner,&mut gates,"seed_read_deferred");continuation_wait(30).await;continue
             }
             let observed=AUTO_RESEARCH_INTERRUPTED.lock().ok().map(|p|p.iter().filter(|(o,_)|o==&owner).map(|(_,r)|r.clone()).collect::<Vec<_>>()).unwrap_or_default();
-            if !recovered||!observed.is_empty(){
-                if !crate::assignment_register::recover_interrupted_auto(&owner,&observed){recovery_errors+=1;if recovery_errors>=3{break}tokio::time::sleep(Duration::from_secs(30)).await;continue}
-                recovered=true;recovery_errors=0;
+            if idle&&(!recovered||!observed.is_empty()){
+                if !crate::assignment_register::recover_interrupted_auto(&owner,&observed){continuation_gate(&owner,&mut gates,"recovery_read_deferred");continuation_wait(30).await;continue}
+                recovered=true;
                 if let Ok(mut pending)=AUTO_RESEARCH_INTERRUPTED.lock(){pending.retain(|(o,r)|o!=&owner||!observed.contains(r));}
             }
-            let Some((reference,root,product,due,redesign))=crate::assignment_register::next_auto_research(&owner)else{break};
+            let (reference,root,product,due,redesign)=match crate::assignment_register::next_auto_research(&owner){
+                Ok(Some(next))=>{known_pending=true;next},
+                Ok(None)=>{known_pending=false;continuation_gate(&owner,&mut gates,"idle");continuation_wait(60).await;continue},
+                Err(reason)=>{continuation_gate(&owner,&mut gates,reason);continuation_wait(30).await;continue},
+            };
             let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
-            if due>now{tokio::select!{_=tokio::time::sleep(Duration::from_secs((due-now).min(60)))=>{},_=CONTINUATION_WAKE.notified()=>{}}continue}
+            if due>now{continuation_gate(&owner,&mut gates,"idle");continuation_wait((due-now).min(60)).await;continue}
+            if actief(){continuation_gate(&owner,&mut gates,"voice_active");continuation_wait(30).await;continue}
+            if RESEARCH_JOBS.lock().ok().is_none_or(|j|!j.is_empty()){continuation_gate(&owner,&mut gates,"research_active");continuation_wait(30).await;continue}
+            if !seed.complete||!recovered{continuation_wait(1).await;continue}
             if crate::assignment_register::expire_auto_research(&owner,&root){let (question,answer)=if redesign.is_some(){("Vormgeving bestaande memo","Na de afgesproken ontwerppogingen kon ik de vormgeving niet betrouwbaar afronden. De bestaande memo is ongewijzigd.")}else{("Onderzoeksuitkomst","Na de beschikbare zoek- en controlepogingen binnen de afgesproken onderzoekstijd kon ik geen betrouwbaar eindresultaat bevestigen.")};emit_research_with_map(&owner,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,"web",question,answer,json!([]),Value::Null,false,None,true,false,Some(&root));continue}
             if let Some(expected)=redesign{
                 // An owner-approved queued redesign is not a new request.
                 // Do not consume an attempt merely because Docs is still
                 // restoring its previously granted folder connection.
-                if !crate::notes_voice::ready(&owner){tokio::time::sleep(Duration::from_secs(30)).await;continue}
+                if !crate::notes_voice::ready(&owner){continuation_gate(&owner,&mut gates,"notes_not_ready");continuation_wait(30).await;continue}
                 let id=RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1;
                 if let Some(operation)=crate::assignment_register::claim_auto_redesign(&owner,&reference).filter(|op|op==&expected){
                     if let crate::notes_voice::RetainedMemoClaim::Ready{token,..}=crate::notes_voice::claim_recovered_operation(&owner,id,&root,&operation,false){
@@ -572,13 +586,13 @@ pub(crate) fn ensure_research_continuation_worker(owner:&str){
                     if let crate::notes_voice::RetainedMemoClaim::Ready{token,partial}=crate::notes_voice::claim_retained_memo(&owner,id,&reference,&root,false){emit_research_with_map(&owner,id,"web","Bevestigd onderzoeksproduct","Onderzoek voor je memo verwerkt.",json!([]),Value::Null,true,Some(token),partial,false,Some(&root));}
                     else if !crate::assignment_register::queue_auto_research(&owner,&root){let _=crate::assignment_register::finish_native_research_report(&owner,&root,false,true);emit_research_with_map(&owner,id,"web","Bevestigd onderzoeksproduct","De notitiekoppeling bleef onbeschikbaar; er is geen memo opgeslagen.",json!([]),Value::Null,false,None,true,false,Some(&root));}
                 }
-            }else if let Some(retry)=crate::assignment_register::research_retry(&owner,&reference){let _=launch_native_retry_mode(owner.clone(),&reference,retry,None,false,true,true);}
-            tokio::time::sleep(Duration::from_secs(30)).await;
+            }else if let Some(retry)=crate::assignment_register::research_retry(&owner,&reference){if launch_native_retry_mode(owner.clone(),&reference,retry,None,false,true,true).is_err(){continuation_gate(&owner,&mut gates,"claim_deferred");}}
+            else{continuation_gate(&owner,&mut gates,"claim_deferred");}
+            continuation_wait(30).await;
         }
         if let Ok(mut slot)=AUTO_RESEARCH_WORKER.lock(){if slot.as_deref()==Some(owner.as_str()){*slot=None;}}
-        // If a task was enqueued just as the worker was exiting, the actual
-        // durable queue still decides whether another worker is needed.
-        if notes_background_ok(&owner)&&!crate::screen_lock::locked()&&crate::assignment_register::next_auto_research(&owner).is_some(){ensure_research_continuation_worker(&owner);}
+        // Ownership changes stop the worker. A newly verified owner activation
+        // or explicit wake starts a new singleton; queued work stays durable.
     });
 }
 fn begin_research(owner:&str,kind:&str)->Option<u64>{
@@ -611,7 +625,7 @@ fn research_current(id:u64,owner:&str)->bool{
 }
 fn finish_research(id:u64,owner:&str)->bool{
     let Ok(mut jobs)=RESEARCH_JOBS.lock()else{return false};
-    if let Some(i)=jobs.iter().position(|(i,o,_)|*i==id&&o==owner){jobs.remove(i);true}else{false}
+    if let Some(i)=jobs.iter().position(|(i,o,_)|*i==id&&o==owner){jobs.remove(i);drop(jobs);CONTINUATION_WAKE.notify_one();true}else{false}
 }
 fn clear_research(){crate::notes_voice::cancel_background();if let Ok(mut jobs)=RESEARCH_JOBS.lock(){jobs.clear();}if let Ok(mut p)=RESEARCH_MAP_PENDING.lock(){p.clear();}}
 fn forget_screen_research(owner:&str){if let Ok(mut jobs)=RESEARCH_JOBS.lock(){jobs.retain(|(_,o,kind)|o!=owner||kind!="scherm");}}
@@ -2400,7 +2414,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
             clear_work_live();crate::agenda_voice::reset(None);if let Ok(mut session)=MEMORY_SESSION.lock(){*session=None;}
             if let Ok(mut state)=STATE.lock(){*state=Some(json!({"type":"state","state":if event["state"]=="error"||matches!(event["cause"].as_str(),Some("transport"|"provider_rejected"|"provider_config_tools"|"provider_config_voice"|"provider_config_model"|"provider_config"|"provider_timeout"|"audio_overflow"|"send_queue_full"|"local_error"|"budget_limit"|"local_busy")){"error"}else{"idle"},"active":false,"remote":true}));}
             if let Some(window)=crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")){let _=window.eval("window.dispatchEvent(new CustomEvent('gskin:phonic',{detail:{type:'ended',remote:true}}))");}
-            ACTIVE.store(false,Ordering::Release);return;
+            ACTIVE.store(false,Ordering::Release);wake_current_research_continuation();return;
         }
         if done{clear_work_live();}
     }
@@ -2916,7 +2930,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                 }}}
             }
             if !active&&!is_remote{if let Some(p)=CALLBACK_ACTIVE.lock().ok().and_then(|mut p|p.take()){callback_missed(&p.owner);}}
-            let previous=ACTIVE.swap(active,Ordering::AcqRel);
+            let previous=ACTIVE.swap(active,Ordering::AcqRel);if previous&&!active{wake_current_research_continuation();}
             if !is_remote&&active&&(!previous||v["state"]=="connecting"){crate::meld_sam_video_demping(true,Some("phonic"));}
             else if !is_remote&&!active&&previous&&!crate::sam::actuele_spraak(){crate::meld_sam_video_demping(false,None);}
             if let Ok(mut state)=STATE.lock(){*state=Some(v.clone());}

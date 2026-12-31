@@ -381,7 +381,7 @@ impl Ledger{
   self.rows.iter().filter(|r|r.auto_due.is_none()&&(self.stopped_memo(r).is_some()||self.stopped_redesign(r).is_some())&&self.auto_eligible(r,t)&&r.decision.as_ref().and_then(|d|d.approved_at).is_some_and(|at|t.saturating_sub(at)<if r.revision_of.as_ref().is_some_and(|target|target.design_only){RESEARCH_HORIZON}else{86400})).map(|r|r.id.clone()).collect()
  }
  fn can_start_continuation(&self,r:&Row,t:u64)->bool{
-  r.auto_due.is_some_and(|due|due>t)&&r.auto_started.is_some()&&self.auto_eligible(r,t)&&
+  r.auto_due.is_some()&&r.auto_started.is_some()&&self.auto_eligible(r,t)&&
   r.operation_record.as_ref().is_none_or(|o|matches!(o.phase.as_str(),"prepared"|"prewrite_failed")&&o.outbound.is_none()&&o.outbound_at.is_none()&&o.provider_id.is_none()&&o.verified_at.is_none())&&
   self.effective_children(&r.id).iter().all(|c|!matches!(c.state.as_str(),"running"|"accepted"|"dispatched")&&c.evidence!="receipt_unknown")
  }
@@ -390,7 +390,7 @@ impl Ledger{
   if !self.can_start_continuation(r,t){return None}let id=r.id.clone();let r=self.rows.iter_mut().find(|r|r.id==id)?;
   // Only accelerate the existing queue. Provider cooldown, attempt budget,
   // approval, original deadline/operation and worker claim stay unchanged.
-  r.auto_due=Some(t);r.updated=t;Some(r.clone())
+  if r.auto_due.is_some_and(|due|due>t){r.auto_due=Some(t);r.updated=t;}Some(r.clone())
  }
  fn queue_auto(&mut self,t:u64,root:&str)->Option<Row>{
   let i=self.rows.iter().position(|r|r.id==root&&r.parent.is_none())?;
@@ -899,8 +899,8 @@ pub(crate) fn record_redesign_early_failure(owner:&str,root:&str,child:&str,code
  if r.auto_due.is_some(){crate::agent_log::append_with_reference(owner,"sam",&r.reference,"research_continuation_queued","Vormgeving blijft bij het team","Een begrensde nieuwe leescontrole is ingepland; er is niets opgeslagen.",false);crate::phonic::ensure_research_continuation_worker(owner);}Some(r.auto_due.is_some())
 }
 pub(crate) fn start_continuation_now(owner:&str,reference:&str)->bool{
- let Some(row)=mutate(owner,|v|v.advance_continuation(now(),reference))else{return false};
- crate::agent_log::append_with_reference(owner,"sam",&row.reference,"research_continuation_advanced","Vervolg vervroegd","De eigenaar vervroegde de bestaande teamopdracht. Hetzelfde opdracht-ID, mandaat, looptijd en pogingbudget blijven behouden.",false);
+ let t=now();let Some((row,advanced))=mutate(owner,|v|{let earlier=v.rows.iter().find(|r|r.reference==reference&&r.parent.is_none())?.auto_due.is_some_and(|due|due>t);Some((v.advance_continuation(t,reference)?,earlier))})else{return false};
+ let (kind,label,detail)=if advanced{("research_continuation_advanced","Vervolg vervroegd","De eigenaar vervroegde de bestaande teamopdracht. Hetzelfde opdracht-ID, mandaat, looptijd en pogingbudget blijven behouden.")}else{("research_continuation_woken","Vervolg opnieuw gewekt","De reeds vervallen planning is opnieuw aan dezelfde werker aangeboden. Er is geen nieuwe opdracht of onderzoekspoging gemaakt.")};crate::agent_log::append_with_reference(owner,"sam",&row.reference,kind,label,detail,false);
  crate::phonic::wake_research_continuation(owner);true
 }
 pub(crate) fn queue_auto_research(owner:&str,root:&str)->bool{
@@ -940,9 +940,9 @@ pub(crate) fn recover_interrupted_auto(owner:&str,observed:&[String])->bool{
  }
  true
 }
-pub(crate) fn next_auto_research(owner:&str)->Option<(String,String,bool,u64,Option<String>)>{
- let v=read(owner)?;let t=now();let r=v.rows.iter().filter(|r|r.auto_due.is_some()&&(v.auto_eligible(r,t)||(r.auto_started.is_some_and(|start|t.saturating_sub(start)>=RESEARCH_HORIZON)||usize::from(r.auto_attempts)>=auto_backoff(r).len())&&r.state=="awaiting_daan")).min_by_key(|r|r.auto_due)?;
- Some((r.reference.clone(),r.id.clone(),r.operation.is_none()&&r.research.as_ref().is_some_and(|i|i.memo&&i.memo_create)&&v.prepared_valid(t,r).is_some(),r.auto_due?,v.stopped_redesign(r).map(str::to_owned)))
+pub(crate) type AutoResearchNext=(String,String,bool,u64,Option<String>);
+pub(crate) fn next_auto_research(owner:&str)->Result<Option<AutoResearchNext>,&'static str>{
+ let v=read_with_status(owner,false)?;let t=now();Ok(v.rows.iter().filter(|r|r.auto_due.is_some()&&(v.auto_eligible(r,t)||(r.auto_started.is_some_and(|start|t.saturating_sub(start)>=RESEARCH_HORIZON)||usize::from(r.auto_attempts)>=auto_backoff(r).len())&&r.state=="awaiting_daan")).min_by_key(|r|r.auto_due).and_then(|r|Some((r.reference.clone(),r.id.clone(),r.operation.is_none()&&r.research.as_ref().is_some_and(|i|i.memo&&i.memo_create)&&v.prepared_valid(t,r).is_some(),r.auto_due?,v.stopped_redesign(r).map(str::to_owned)))))
 }
 pub(crate) fn claim_auto_redesign(owner:&str,reference:&str)->Option<String>{let (row,history,operation)=mutate(owner,|v|v.claim_auto_redesign(now(),reference))?;for old in history{audit(owner,&old)}crate::memo_retry::retire_stopped(owner,&operation);let _=crate::office::resume_team_pending(owner,&operation);audit(owner,&row);Some(operation)}
 pub(crate) fn restore_auto_redesign(owner:&str,root:&str)->bool{let Some(row)=mutate(owner,|v|v.restore_auto_redesign(now(),root,true))else{return false};audit(owner,&row);true}
@@ -1067,7 +1067,7 @@ pub(crate) fn snapshot_reference(owner:&str,reference:Option<&str>)->Value{let m
  let start=accelerated.rows[0].auto_started;assert!(accelerated.can_start_continuation(&accelerated.rows[0],t+1));
  let mut active:Ledger=serde_json::from_value(serde_json::to_value(&v).unwrap()).unwrap();active.rows[1].state="running".into();assert!(active.advance_continuation(t+1,&reference).is_none());
  let mut uncertain:Ledger=serde_json::from_value(serde_json::to_value(&v).unwrap()).unwrap();uncertain.rows[1].state="unknown".into();uncertain.rows[1].evidence="receipt_unknown".into();assert!(uncertain.advance_continuation(t+1,&reference).is_none());let mut sent:Ledger=serde_json::from_value(serde_json::to_value(&v).unwrap()).unwrap();let op="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";let mut record=new_operation(op,t);record.phase="unknown".into();record.outbound=Some(json!({"action":"redesign"}));sent.rows[0].operation=Some(op.into());sent.rows[0].operation_record=Some(record);assert!(sent.advance_continuation(t+1,&reference).is_none());assert!(v.advance_continuation(t+RESEARCH_HORIZON,&reference).is_none());
- let advanced=accelerated.advance_continuation(t+1,&reference).unwrap();assert_eq!(advanced.auto_due,Some(t+1));assert_eq!(advanced.auto_started,start);assert_eq!(advanced.auto_attempts,0);assert_eq!(advanced.id,root);assert!(accelerated.advance_continuation(t+1,&reference).is_none());
+ let advanced=accelerated.advance_continuation(t+1,&reference).unwrap();assert_eq!(advanced.auto_due,Some(t+1));assert_eq!(advanced.auto_started,start);assert_eq!(advanced.auto_attempts,0);assert_eq!(advanced.id,root);let again=accelerated.advance_continuation(t+2,&reference).unwrap();assert_eq!(again.auto_due,Some(t+1));assert_eq!(again.auto_attempts,0);assert_eq!(again.id,root);
  let mut accelerated=open(&[12;32],"fixture",seal(&[12;32],"fixture",&accelerated).unwrap()).unwrap();assert!(accelerated.start_auto_search(t+1,&reference).is_some());assert!(accelerated.start_auto_search(t+1,&reference).is_none());assert_eq!(accelerated.rows.iter().filter(|r|r.parent.is_none()).count(),1);
  let k=[1;32];let bytes=seal(&k,"fixture",&v).unwrap();let mut v=open(&k,"fixture",bytes).unwrap();assert!(v.start_auto_search(t+60,&reference).is_some());assert!(v.start_auto_search(t+60,&reference).is_none());assert_eq!(v.rows[0].auto_attempts,1);assert!(v.rows[0].auto_due.is_none());
  let c2=v.child(t+60,&root,"onderzoek","research","Maan").unwrap();assert_eq!(v.rows.last().unwrap().retry_of.as_deref(),Some(c.as_str()));v.change(t+60,&c2,"running","work_started").unwrap();v.change(t+60,&c2,"failed","work_failed").unwrap();v.queue_auto(t+61,&root).unwrap();assert!(v.start_auto_search(t+240,&reference).is_none());assert!(v.start_auto_search(t+241,&reference).is_some());assert_eq!(v.rows[0].auto_attempts,2);
