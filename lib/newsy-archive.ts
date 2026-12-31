@@ -1,18 +1,26 @@
 import {bridgeExact,geldigNewsyCursor} from "./work-web-bridge-contract";
-export type NewsyArtikel={id:string;titel:string;bron:"NOS";url:string;samenvatting:string;stamp:number;foto:string|null};
-export type NewsyPagina={items:NewsyArtikel[];nextCursor:string|null};
+export const NEWSY_BRONNEN={
+ NOS:{links:["nos.nl","www.nos.nl"],foto:["images.cdn.nos.nl"]},"NU.nl":{links:["nu.nl","www.nu.nl"],foto:["images.nu.nl"]},"De Telegraaf":{links:["telegraaf.nl","www.telegraaf.nl"],foto:["prod-img.telegraaf.nl"]},"The Guardian":{links:["theguardian.com","www.theguardian.com"],foto:["i.guim.co.uk"]},"Al Jazeera":{links:["aljazeera.com","www.aljazeera.com"],foto:[]},"Follow the Money":{links:["ftm.nl","www.ftm.nl"],foto:["www.ftm.nl"]},Bellingcat:{links:["bellingcat.com","www.bellingcat.com"],foto:[]},TPO:{links:["tpo.nl","www.tpo.nl"],foto:[]},"Wynia’s Week":{links:["wyniasweek.nl","www.wyniasweek.nl"],foto:["www.wyniasweek.nl"]},"De Andere Krant":{links:["deanderekrant.nl","www.deanderekrant.nl"],foto:[]},
+} satisfies Record<string,{links:string[];foto:string[]}>;
+export type NewsyBron=keyof typeof NEWSY_BRONNEN;
+function bron(v:unknown):v is NewsyBron{return typeof v==="string"&&Object.hasOwn(NEWSY_BRONNEN,v)}
+export type NewsyArtikel={id:string;titel:string;bron:NewsyBron;url:string;samenvatting:string;stamp:number;foto:string|null;soort?:"bericht"|"opinie"|"analyse"};
+export type NewsyBronronde={bron:NewsyBron;status:"opgehaald"|"ongewijzigd"|"gedeeltelijk"|"fout";aantal:number;tijd:number};
+export type NewsyPagina={items:NewsyArtikel[];nextCursor:string|null;bronrondes?:NewsyBronronde[]};
 const tekst=(v:unknown,max:number):v is string=>typeof v==="string"&&Array.from(v).length<=max&&!/[\p{Cc}<>]/u.test(v);
-function nosUrl(raw:unknown,foto=false):raw is string{
+function publisherUrl(raw:unknown,source:NewsyBron,foto=false):raw is string{
  if(typeof raw!=="string"||raw.length>600)return false;
- try{const u=new URL(raw);return u.protocol==="https:"&&!u.port&&!u.username&&!u.password&&!u.search&&!u.hash&&(foto?u.hostname==="images.cdn.nos.nl"&&/\.(webp|jpe?g|png)$/i.test(u.pathname):["nos.nl","www.nos.nl"].includes(u.hostname)&&u.pathname.split("/").filter(Boolean).length>=2);}catch{return false;}
+ try{const u=new URL(raw),hosts=foto?NEWSY_BRONNEN[source].foto:NEWSY_BRONNEN[source].links;return u.protocol==="https:"&&!u.port&&!u.username&&!u.password&&!u.search&&!u.hash&&(hosts as readonly string[]).includes(u.hostname)&&u.pathname.length>1&&(foto&&source==="NOS"?/\.(webp|jpe?g|png)$/i.test(u.pathname):true);}catch{return false;}
 }
 export function leesNewsyPagina(v:unknown):NewsyPagina|null{
- if(!bridgeExact(v,["items","nextCursor"])||!geldigNewsyCursor(v.nextCursor)||!Array.isArray(v.items)||v.items.length>80)return null;
+ if(!(bridgeExact(v,["items","nextCursor","bronrondes"])||bridgeExact(v,["items","nextCursor"]))||!geldigNewsyCursor(v.nextCursor)||!Array.isArray(v.items)||v.items.length>80)return null;
  const ids=new Set<string>();const items:NewsyArtikel[]=[];
  for(const a of v.items){
-  if(!bridgeExact(a,["id","titel","bron","url","samenvatting","stamp","foto"])||typeof a.id!=="string"||! /^[a-f0-9]{64}$/.test(a.id)||ids.has(a.id)||!tekst(a.titel,180)||!a.titel.trim()||a.bron!=="NOS"||!nosUrl(a.url)||!tekst(a.samenvatting,500)||typeof a.stamp!=="number"||!Number.isSafeInteger(a.stamp)||a.stamp<=0||a.stamp>Date.now()/1000+120||Date.now()/1000-a.stamp>30*86400+60||!(a.foto===null||nosUrl(a.foto,true)))return null;
-  ids.add(a.id);items.push({id:a.id,titel:a.titel,bron:"NOS",url:a.url,samenvatting:a.samenvatting,stamp:a.stamp,foto:a.foto});
+  if(!(bridgeExact(a,["id","titel","bron","url","samenvatting","stamp","foto","soort"])||bridgeExact(a,["id","titel","bron","url","samenvatting","stamp","foto"]))||typeof a.id!=="string"||! /^[a-f0-9]{64}$/.test(a.id)||ids.has(a.id)||!tekst(a.titel,180)||!a.titel.trim()||!bron(a.bron)||!publisherUrl(a.url,a.bron)||!tekst(a.samenvatting,500)||typeof a.stamp!=="number"||!Number.isSafeInteger(a.stamp)||a.stamp<=0||a.stamp>Date.now()/1000+120||Date.now()/1000-a.stamp>30*86400+60||!(a.foto===null||publisherUrl(a.foto,a.bron,true))||!(a.soort===undefined||a.soort==="bericht"||a.soort==="opinie"||a.soort==="analyse"))return null;
+  ids.add(a.id);items.push({id:a.id,titel:a.titel,bron:a.bron,url:a.url,samenvatting:a.samenvatting,stamp:a.stamp,foto:a.foto,...(a.soort?{soort:a.soort}:{})});
  }
  if(v.nextCursor!==null&&(!items.length||v.nextCursor!==items.at(-1)!.stamp+":"+items.at(-1)!.id))return null;
- return {items,nextCursor:v.nextCursor};
+ const bronrondes:NewsyBronronde[]=[];
+ if("bronrondes" in v){if(!Array.isArray(v.bronrondes)||v.bronrondes.length>11)return null;for(const r of v.bronrondes){if(!bridgeExact(r,["bron","status","aantal","tijd"])||!bron(r.bron)||!(r.status==="opgehaald"||r.status==="ongewijzigd"||r.status==="gedeeltelijk"||r.status==="fout")||typeof r.aantal!=="number"||!Number.isSafeInteger(r.aantal)||r.aantal<0||r.aantal>7||typeof r.tijd!=="number"||!Number.isSafeInteger(r.tijd)||r.tijd<=0||r.tijd>Date.now()/1000+120)return null;bronrondes.push({bron:r.bron,status:r.status,aantal:r.aantal,tijd:r.tijd});}}
+ return {items,nextCursor:v.nextCursor,...("bronrondes" in v?{bronrondes}:{})};
 }

@@ -5,7 +5,6 @@ import gzip, html, io, json, pathlib, re, struct, sys, time, unicodedata, urllib
 
 CACHE = pathlib.Path.home()/".cache/focus/web-search"
 NDW = "https://opendata.ndw.nu/"
-NEWS_FEEDS = ("https://feeds.nos.nl/nosnieuwsalgemeen", "https://feeds.nos.nl/nosnieuwsbuitenland")
 UTC = dt.timezone.utc
 
 def now(): return dt.datetime.now(UTC)
@@ -30,37 +29,109 @@ def safe_query(q):
     if not isinstance(q,str) or len(q)>180 or any(ord(c)<32 for c in q): return False
     if re.search(r"@|https?://|\b(?:api[- ]?key|wachtwoord|password|bearer|iban|bsn|pincode)\b|(?:ph_|sk-)[A-Za-z0-9_-]+|\d{7,}",q,re.I):return False
     return True
-def news_enclosure(item):
-    for enclosure in item.findall("enclosure"):
-        url=enclosure.get("url","")
-        try:
-            p=urllib.parse.urlsplit(url)
-            if enclosure.get("type") in ("image/webp","image/jpeg","image/png") and p.scheme=="https" and p.hostname=="images.cdn.nos.nl" and not p.port and not p.username and not p.password and not p.query and not p.fragment and 0<len(p.path)<=500 and re.search(r"\.(?:webp|jpe?g|png)$",p.path,re.I):
-                return url
-        except ValueError: continue
+# Publisher-controlled feeds only. No article scraping, paid search or personal data.
+NEWS_SOURCES = (
+ ("NOS", "https://feeds.nos.nl/nosnieuwsalgemeen", ("nos.nl","www.nos.nl"), ("images.cdn.nos.nl",)),
+ ("NOS", "https://feeds.nos.nl/nosnieuwsbuitenland", ("nos.nl","www.nos.nl"), ("images.cdn.nos.nl",)),
+ ("NU.nl", "https://www.nu.nl/rss/Algemeen", ("www.nu.nl","nu.nl"), ("images.nu.nl",)),
+ ("De Telegraaf", "https://www.telegraaf.nl/rss/", ("www.telegraaf.nl","telegraaf.nl"), ("prod-img.telegraaf.nl",)),
+ ("The Guardian", "https://www.theguardian.com/world/rss", ("www.theguardian.com","theguardian.com"), ("i.guim.co.uk",)),
+ ("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", ("www.aljazeera.com","aljazeera.com"), ()),
+ ("Follow the Money", "https://www.ftm.nl/feed/", ("www.ftm.nl","ftm.nl"), ("www.ftm.nl",)),
+ ("Bellingcat", "https://www.bellingcat.com/feed/", ("www.bellingcat.com","bellingcat.com"), ()),
+ ("TPO", "https://tpo.nl/feed/", ("tpo.nl","www.tpo.nl"), ()),
+ ("Wynia’s Week", "https://www.wyniasweek.nl/feed/", ("www.wyniasweek.nl","wyniasweek.nl"), ("www.wyniasweek.nl",)),
+ ("De Andere Krant", "https://deanderekrant.nl/feed/", ("deanderekrant.nl","www.deanderekrant.nl"), ()),
+)
+NEWS_ROW_LIMIT=7
+NEWS_BYTES=512*1024
+
+def news_url(raw,hosts,photo=False):
+    try:
+        p=urllib.parse.urlsplit(raw or "")
+        if p.scheme!="https" or p.hostname not in hosts or p.port or p.username or p.password or not 1<=len(p.path)<=500 or len(raw)>600: return None
+        if photo and (p.query or p.fragment):return None
+        return urllib.parse.urlunsplit((p.scheme,p.netloc,p.path,"",""))
+    except (ValueError,TypeError):return None
+
+def news_enclosure(item,hosts=("images.cdn.nos.nl",)):
+    for node in item.iter():
+        tag=node.tag.rsplit("}",1)[-1]
+        if tag not in ("enclosure","content","thumbnail"):continue
+        mime=node.get("type","")
+        image=mime.startswith("image/") or node.get("medium")=="image" or tag=="thumbnail" or (tag=="content" and node.tag.startswith("{http://search.yahoo.com/mrss/}") and node.get("width") and node.get("height"))
+        if not image:continue
+        url=news_url(node.get("url"),hosts,True)
+        if url and (hosts!=("images.cdn.nos.nl",) or re.search(r"\.(?:webp|jpe?g|png)$",urllib.parse.urlsplit(url).path,re.I)):return url
     return None
 
-def headlines():
+def news_row(item,source):
     from email.utils import parsedate_to_datetime
-    rows=[]; seen=set(); sources=0
-    for url in NEWS_FEEDS:
+    label,_,hosts,photo_hosts=source
+    try:
+        title=text(item.findtext("title"),180);link=news_url(item.findtext("link"),hosts)
+        published=parsedate_to_datetime(item.findtext("pubDate") or "").astimezone(UTC)
+        if not title or not link or not dt.timedelta(hours=-1)<=now()-published<=dt.timedelta(days=30):return None
+        desc=text(html.unescape(re.sub(r"<[^>]*>"," ",item.findtext("description") or "")),350)
+        tags={text(c.text,40).lower() for c in item.findall("category")}
+        kind="opinie" if tags & {"opinie","opinion","column","editorial","comment"} else "analyse" if tags & {"analyse","analysis"} else "bericht"
+        return {"titel":title,"bron":label,"url":link,"samenvatting_zoekresultaat":desc,"datum_lokaal":local(published),"gepubliceerd":published.isoformat(),"gepubliceerd_epoch":int(published.timestamp()),"foto":news_enclosure(item,photo_hosts),"soort":kind}
+    except (ValueError,TypeError,AttributeError):return None
+
+def news_feed(source):
+    import hashlib, os, tempfile, urllib.error
+    label,url,_,_=source
+    base=CACHE/"newsy-rss-v1";path=base/(hashlib.sha256(url.encode()).hexdigest()+".json");old={}
+    try:
+        if path.is_file() and not path.is_symlink() and path.stat().st_size<=64*1024:
+            old=json.loads(path.read_text());old=old if isinstance(old,dict) else {}
+    except (OSError,ValueError):pass
+    headers={"User-Agent":"Focus Studio personal RSS reader/3.0","Accept":"application/rss+xml, application/xml, text/xml;q=0.9"}
+    for key,header in (("etag","If-None-Match"),("modified","If-Modified-Since")):
+        v=old.get(key)
+        if isinstance(v,str) and len(v)<=300 and not any(ord(c)<32 for c in v):headers[header]=v
+    rows=[];state="fout";etag=modified=None
+    try:
+        opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+        with opener.open(urllib.request.Request(url,headers=headers),timeout=5) as r:
+            parser=ET.XMLPullParser(["end"]);size=0;seen=set();complete=False;deadline=time.monotonic()+5
+            while size<NEWS_BYTES and len(rows)<NEWS_ROW_LIMIT and time.monotonic()<deadline:
+                chunk=r.read(min(16384,NEWS_BYTES-size));size+=len(chunk)
+                if not chunk:parser.close();complete=True;break
+                parser.feed(chunk)
+                for _,item in parser.read_events():
+                    if item.tag=="item":
+                        row=news_row(item,source)
+                        if row and row["url"] not in seen and len(rows)<NEWS_ROW_LIMIT:rows.append(row);seen.add(row["url"])
+                        item.clear()
+            state="opgehaald" if complete or len(rows)>=NEWS_ROW_LIMIT else "gedeeltelijk" if rows else "fout"
+            etag=r.headers.get("ETag");modified=r.headers.get("Last-Modified")
+    except urllib.error.HTTPError as e:
+        if e.code==304 and isinstance(old.get("rows"),list):rows=old["rows"][:NEWS_ROW_LIMIT];state="ongewijzigd"
+    except (OSError,ValueError,ET.ParseError):
+        if rows:state="gedeeltelijk"
+    if state in ("opgehaald","gedeeltelijk"):
         try:
-            root=ET.fromstring(get(url,512*1024)); sources+=1
-            for item in root.findall(".//item")[:32]:
-                try:
-                    title=text(item.findtext("title"),180); link=public_url(item.findtext("link"))
-                    published=parsedate_to_datetime(item.findtext("pubDate") or "").astimezone(UTC)
-                    if title and link and title not in seen and dt.timedelta(hours=-1)<=now()-published<=dt.timedelta(days=2):
-                        description=text(html.unescape(re.sub(r"<[^>]*>"," ",item.findtext("description") or "")),500)
-                        rows.append({"titel":title,"bron":"NOS","url":link,"samenvatting_zoekresultaat":description,"datum_lokaal":local(published),"gepubliceerd":published.isoformat(),"gepubliceerd_epoch":int(published.timestamp()),"foto":news_enclosure(item)});seen.add(title)
-                except (ValueError,TypeError,AttributeError):continue
-        except Exception:continue
-    rows.sort(key=lambda r:r["gepubliceerd"],reverse=True)
-    # The same two bounded fetches supply both the short conversational source
-    # and a wider, deduplicated local monitor catalogue.
-    if sources:
-        return {"beschikbaar":bool(rows),"monitor_beschikbaar":True,"bron":"NOS RSS, actuele koppen","opgehaald":now().isoformat(),"opgehaald_epoch":int(now().timestamp()),"items":rows[:7],"monitor_items":rows[:40],"bronnen_beschikbaar":sources}
-    return failed("De actuele nieuwsfeeds waren niet beschikbaar of bevatten geen recente koppen.")
+            base.mkdir(parents=True,exist_ok=True)
+            if not base.is_symlink() and not path.is_symlink():
+                with tempfile.NamedTemporaryFile(mode="w",dir=base,prefix=".feed-",delete=False) as f:json.dump({"etag":etag,"modified":modified,"rows":rows},f);temp=f.name
+                os.replace(temp,path)
+        except OSError:pass
+    return rows,{"bron":label,"status":state,"aantal":len(rows),"tijd":int(now().timestamp())}
+
+def headlines():
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=6) as pool: results=list(pool.map(news_feed,NEWS_SOURCES))
+    rows=[];seen=set();receipts=[]
+    for items,receipt in results:
+        receipts.append(receipt)
+        for row in items:
+            if row.get("url") in seen:continue
+            seen.add(row.get("url"));rows.append(row)
+    rows.sort(key=lambda r:r.get("gepubliceerd_epoch",0),reverse=True)
+    ok=sum(r["status"]!="fout" for r in receipts)
+    if ok:return {"beschikbaar":bool(rows),"monitor_beschikbaar":True,"bron":"Newsy, openbare uitgeversfeeds","opgehaald":now().isoformat(),"opgehaald_epoch":int(now().timestamp()),"items":rows[:7],"monitor_items":rows[:77],"bronnen_beschikbaar":ok,"bronrondes":receipts}
+    result=failed("De actuele nieuwsfeeds waren niet beschikbaar.");result["bronrondes"]=receipts;return result
 # Independent, documented public API; no general private-page crawling,
 # credentials, search-engine access-control bypass, or paid provider.
 WIKI_HOSTS={"nl.wikibooks.org","en.wikibooks.org","nl.wikipedia.org","en.wikipedia.org"}

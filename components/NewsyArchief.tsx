@@ -26,12 +26,12 @@ function NewsyFoto({url,detail=false}:{url:string|null;detail?:boolean}){
 }
 export function NewsyDocument({item}:{item:NewsyArtikel}){
  return <article className="atelier-mail gskin2-mailpapier newsy-document">
-  <header><small>{item.bron} · {dt(item.stamp,{day:"numeric",month:"long",year:"numeric",hour:"2-digit",minute:"2-digit"})}</small><h3>{item.titel}</h3></header>
+  <header><small>{item.bron}{item.soort==="opinie"?" · Opinie":item.soort==="analyse"?" · Analyse":""} · {dt(item.stamp,{day:"numeric",month:"long",year:"numeric",hour:"2-digit",minute:"2-digit"})}</small><h3>{item.titel}</h3></header>
   <div className="atelier-content">
    <NewsyFoto key={item.foto??"none"} url={item.foto} detail/>
    {item.samenvatting&&<p>{item.samenvatting}</p>}
-   <p className="newsy-bronvermelding">Bron: NOS · {item.samenvatting?"Bewaarde RSS-beschrijving":"Alleen de kop was opgeslagen"}</p>
-   <div className="atelier-actions"><a className="primary focus-ring" href={item.url} target="_blank" rel="noopener noreferrer">Lees het volledige artikel op NOS</a></div>
+   <p className="newsy-bronvermelding">Bron: {item.bron} · {item.samenvatting?"Bewaarde RSS-beschrijving":"Alleen de kop was opgeslagen"}</p>
+   <div className="atelier-actions"><a className="primary focus-ring" href={item.url} target="_blank" rel="noopener noreferrer">Lees het volledige artikel op {item.bron}</a></div>
   </div>
  </article>;
 }
@@ -52,7 +52,7 @@ export function NewsyArchief({account,zichtbaar,native}:{account:string;zichtbaa
    const raw=native?await fetch("/native/specialisten/nieuwsarchief",{method:"POST",cache:"no-store",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({account,cursor}),signal}).then(async r=>{if(!r.ok)throw Error("cache");return r.json()}):await workBridgeRequest({capability:"newsy-archive",cursor},signal,{quiet:true});
    const p=leesNewsyPagina(raw);if(!p)throw Error("invalid");
    if(c.signal.aborted||verzoek.current!==c||!toestemming.current)return;
-   if(cursor){const ids=new Set(paginaRef.current.items.map(x=>x.id));zet({items:[...paginaRef.current.items,...p.items.filter(x=>!ids.has(x.id))],nextCursor:p.nextCursor});}
+   if(cursor){const ids=new Set(paginaRef.current.items.map(x=>x.id));zet({items:[...paginaRef.current.items,...p.items.filter(x=>!ids.has(x.id))],nextCursor:p.nextCursor,bronrondes:p.bronrondes??paginaRef.current.bronrondes});}
    else zet(p);
   }catch{if(!c.signal.aborted&&verzoek.current===c)zetFout(native?"Het lokale Newsy-archief is niet beschikbaar. Probeer opnieuw.":"Het Newsy-archief is niet beschikbaar. Je Mac moet verbonden en ontgrendeld zijn.");}
   finally{if(verzoek.current===c){verzoek.current=null;zetBezig(false)}}
@@ -72,17 +72,18 @@ export function NewsyArchief({account,zichtbaar,native}:{account:string;zichtbaa
  // eslint-disable-next-line react-hooks/exhaustive-deps
  },[account,zichtbaar,native]);
  const q=zoek.trim().toLocaleLowerCase("nl-NL"),groepen=new Map<string,Map<string,NewsyArtikel[]>>();
- for(const artikel of [...pagina.items].filter(x=>!q||[x.titel,x.samenvatting].join(" ").toLocaleLowerCase("nl-NL").includes(q)).sort((a,b)=>b.stamp-a.stamp||a.id.localeCompare(b.id))){
+ for(const artikel of [...pagina.items].filter(x=>!q||[x.titel,x.samenvatting,x.bron,x.soort].join(" ").toLocaleLowerCase("nl-NL").includes(q)).sort((a,b)=>b.stamp-a.stamp||a.id.localeCompare(b.id))){
   const jaar=dt(artikel.stamp,{year:"numeric"}),dag=dt(artikel.stamp,{day:"numeric",month:"long",year:"numeric"});
   if(!groepen.has(jaar))groepen.set(jaar,new Map());const dagen=groepen.get(jaar)!;if(!dagen.has(dag))dagen.set(dag,[]);dagen.get(dag)!.push(artikel);
  }
  return <div className="postvak newsy-archief">
   <div className="flex items-center gap-2"><input className="post-zoek" type="search" aria-label="Zoeken in Newsy" placeholder="Zoeken" value={zoek} onChange={e=>zetZoek(e.target.value)}/><button type="button" className="glass-chip focus-ring rounded-full px-3 py-2 text-[12px]" disabled={bezig} onClick={()=>void laad()}>Vernieuwen</button></div>
+  {!!pagina.bronrondes?.length&&<details className="mt-2 text-[12px] text-[var(--atelier-muted)]"><summary>Bronnen · {new Set(pagina.bronrondes.filter(r=>r.status!=="fout").map(r=>r.bron)).size} beschikbaar</summary><ul className="mt-2">{pagina.bronrondes.map((r,i)=><li key={r.bron+i}>{r.bron} · {r.status==="fout"?"Niet beschikbaar":r.status==="gedeeltelijk"?"Beperkte bronstand":r.status==="ongewijzigd"?"Ongewijzigd":"Opgehaald"} · {dt(r.tijd,{hour:"2-digit",minute:"2-digit"})}</li>)}</ul></details>}
   {fout&&<p role="alert" className="mt-3 text-[13px]">{fout}</p>}
   {bezig&&!pagina.items.length&&<p role="status" className="mt-3">Newsy-archief laden…</p>}
   {!groepen.size&&!bezig&&!fout&&<p className="mt-3">{q?"Geen zoekresultaten in de geladen berichten.":"Newsy heeft nog geen nieuwsberichten bewaard."}</p>}
   {[...groepen].map(([jaar,dagen],i)=>{const open=!!q||(stand[jaar]??i===0);return <section className="post-jaar" key={jaar} aria-label={jaar}><h2><button type="button" aria-expanded={open} disabled={!!q} onClick={()=>zetStand(s=>({...s,[jaar]:!open}))}>{jaar}<small>{[...dagen.values()].reduce((n,g)=>n+g.length,0)} berichten</small>{!q&&<span aria-hidden>{open?"−":"+"}</span>}</button></h2>
-   {open&&[...dagen].map(([dag,artikelen])=><section className="post-groep" key={dag} aria-label={dag}><h3 className="post-marge"><b>{dt(artikelen[0].stamp,{day:"numeric"})}</b>{dt(artikelen[0].stamp,{month:"short"})}</h3><div>{artikelen.map(item=><div key={item.id}><button type="button" className={"post-rij newsy-rij"+(gelezenIds.has(item.id)?" is-gelezen":"")} aria-haspopup="dialog" aria-expanded={vel?.sleutel===`newsy:${item.id}`} data-gskin-document-bron="" data-gskin-document-list-bron="" onClick={e=>{if(!vel||!owner||!toestemming.current)return;zetGelezen({owner,ids:onthoudNewsyGelezen(owner,item.id)});vel.open(e,{sleutel:`newsy:${item.id}`,titel:item.titel,inhoud:<NewsyDocument item={item}/>})}}><span className="post-tekst"><small>NOS · {dt(item.stamp,{hour:"2-digit",minute:"2-digit"})}</small><span>{item.titel}</span>{item.samenvatting&&<span className="post-extra newsy-omschrijving">{item.samenvatting}</span>}</span><NewsyFoto key={item.foto??"none"} url={item.foto}/></button></div>)}</div></section>)}
+   {open&&[...dagen].map(([dag,artikelen])=><section className="post-groep" key={dag} aria-label={dag}><h3 className="post-marge"><b>{dt(artikelen[0].stamp,{day:"numeric"})}</b>{dt(artikelen[0].stamp,{month:"short"})}</h3><div>{artikelen.map(item=><div key={item.id}><button type="button" className={"post-rij newsy-rij"+(gelezenIds.has(item.id)?" is-gelezen":"")} aria-haspopup="dialog" aria-expanded={vel?.sleutel===`newsy:${item.id}`} data-gskin-document-bron="" data-gskin-document-list-bron="" onClick={e=>{if(!vel||!owner||!toestemming.current)return;zetGelezen({owner,ids:onthoudNewsyGelezen(owner,item.id)});vel.open(e,{sleutel:`newsy:${item.id}`,titel:item.titel,inhoud:<NewsyDocument item={item}/>})}}><span className="post-tekst"><small>{item.bron}{item.soort==="opinie"?" · Opinie":item.soort==="analyse"?" · Analyse":""} · {dt(item.stamp,{hour:"2-digit",minute:"2-digit"})}</small><span>{item.titel}</span>{item.samenvatting&&<span className="post-extra newsy-omschrijving">{item.samenvatting}</span>}</span><NewsyFoto key={item.foto??"none"} url={item.foto}/></button></div>)}</div></section>)}
   </section>})}
   {pagina.nextCursor&&<button type="button" className="glass-chip focus-ring rounded-full px-4 py-2 text-[13px] mt-3" disabled={bezig} onClick={()=>void laad(pagina.nextCursor)}>{bezig?"Laden…":"Oudere berichten"}</button>}
  </div>

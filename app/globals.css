@@ -4229,6 +4229,7 @@ button.menubalk-tab {
 .postvak .newsy-rij.is-gelezen:not([aria-expanded=true]):is(:hover,:focus-visible) :is(.post-tekst,img){opacity:.78}
 .postvak .newsy-rij img{margin-top:4px}
 .post-rij .newsy-omschrijving{-webkit-line-clamp:2;color:var(--atelier-muted);font:12px/1.45 system-ui,sans-serif;letter-spacing:normal}
+.newsy-document>header h3{font-size:clamp(23px,2.4vw,36px)}
 .newsy-document .newsy-document-foto{display:block;width:100%;height:auto;max-width:100%;object-fit:contain;border-radius:8px}
 .newsy-document .newsy-bronvermelding{color:#606578;font-size:12px}
 .post-extra {color:var(--atelier-muted);font:12px/1.5 system-ui;letter-spacing:normal;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
@@ -4734,7 +4735,7 @@ html.dark .focus-opdracht-register{--op-ok:#9fdfc2;--op-ok-bg:#324d43;--op-wait:
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak::before{content:"";top:calc(var(--gskin2-tabhoogte) + 1px);height:max(0px,calc(var(--gskin2-context-streep,100%) - var(--gskin2-tabhoogte) - 2px));background:color-mix(in srgb,var(--page) 86%,transparent)}
   /* Both dark map panes share the same approved neutral map tint. Keep it
      unchanged through pin/peek/close; original opacities remain unchanged. */
-  .dark .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak{--focus-context-tint:#282a28}
+  .dark .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak{--focus-context-tint:#292a29}
   .dark .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak::before{background:color-mix(in srgb,var(--focus-context-tint,var(--page)) 96%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
   /* In street mode there are no post-its behind the pane: let more cartography
      show through while retaining the same panel bounds and glass treatment. */

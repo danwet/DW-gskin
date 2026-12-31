@@ -26,6 +26,6 @@ try{
  const chrome=process.env.CHROME_BIN||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
  const result=spawnSync(chrome,['--headless','--disable-gpu','--no-first-run','--no-default-browser-check','--no-sandbox','--user-data-dir='+join(dir,'profile'),'--window-size=1280,480','--dump-dom',pathToFileURL(file).href],{encoding:'utf8',timeout:20000});
  assert.equal(result.status,0,result.stderr);const text=result.stdout.match(/<pre id="result">([^<]+)<\/pre>/)?.[1];assert(text);const rows=JSON.parse(text);assert.equal(rows.length,12);
- for(const x of rows){const wanted=x.dark?[40,42,40]:[242,242,242];const alpha=Math.round(255*(x.dark?(x.active?.80:.96):(x.active?.55:.86)));for(let i=0;i<3;i++)assert(Math.abs(x.rgba[i]-wanted[i])<=1,JSON.stringify(x));assert.equal(x.rgba[3],alpha,JSON.stringify(x));assert.equal(x.blur,x.dark?'blur(12px)':'none',JSON.stringify(x));}
+ for(const x of rows){const wanted=x.dark?[41,42,41]:[242,242,242];const alpha=Math.round(255*(x.dark?(x.active?.80:.96):(x.active?.55:.86)));for(let i=0;i<3;i++)assert(Math.abs(x.rgba[i]-wanted[i])<=1,JSON.stringify(x));assert.equal(x.rgba[3],alpha,JSON.stringify(x));assert.equal(x.blur,x.dark?'blur(12px)':'none',JSON.stringify(x));}
  console.log('12 actual computed pane variants: identical approved dark pin/peek/closing tint, exact unchanged alphas/blur and light preservation.');
 }finally{rmSync(dir,{recursive:true,force:true})}
