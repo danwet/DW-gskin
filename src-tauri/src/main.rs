@@ -1075,7 +1075,17 @@ impl Desktop {
         let latest=self.sessie().await.lock().await.clone();if latest!=cookie||!work_owner_matches(&latest,&owner)||screen_lock::locked(){return StatusCode::FORBIDDEN.into_response()}
         if status_request{notes_voice::set_ready(&owner,status.is_success()&&data["connected"]==true)}
         if document_request&&status.is_success(){notes_voice::record_saved(&owner,&data["document"]);}
-        if status.is_success()&&(document_request||data["notes"].is_array()){let pending=memo_receipt::confirmed_pending(&owner,&data);if pending.as_array().is_some_and(|a|!a.is_empty()){data["pendingReminders"]=pending;}}
+        if status.is_success()&&(document_request||data["notes"].is_array()){
+            let pending=memo_receipt::confirmed_pending(&owner,&data);if pending.as_array().is_some_and(|a|!a.is_empty()){data["pendingReminders"]=pending;}
+            // The provider response already proves selected-folder/owner
+            // membership. Expose only its own IDs that additionally match
+            // verified local research receipts, not an unrestricted register.
+            let exact_id=|v:&Value|->Option<String>{let id=v["id"].as_str()?;if id.len()<8||id.len()>200||!id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-')||v["url"]!=format!("https://docs.google.com/document/d/{id}/edit"){return None}Some(id.into())};
+            let ids:Vec<String>=data["notes"].as_array().into_iter().flatten().take(100).filter_map(exact_id).collect();
+            let mut research=crate::assignment_register::verified_research_reminder_ids(&owner,&ids);
+            if document_request{let doc=&data["document"];if let Some(id)=exact_id(doc){let actual_date=doc["blocks"].as_array().and_then(|b|b.get(2)).is_some_and(|b|memo_quality::valid_date_block(b)&&b["text"].as_str().is_some_and(|t|t.starts_with("Onderzocht op ")));if actual_date||!crate::assignment_register::verified_research_reminder_ids(&owner,&[id.clone()]).is_empty(){if !research.contains(&id){research.push(id);}}}}
+            if !research.is_empty(){data["verifiedResearchReminderIds"]=json!(research);}
+        }
         (status,[(header::CACHE_CONTROL,"no-store")],Json(data)).into_response()
     }
     async fn api(&self, request: Request) -> Response {

@@ -23,13 +23,13 @@ try {
  const screenshot=async()=>{const p=await cdp('Page.captureScreenshot',{format:'png'});return sharp(Buffer.from(p.data,'base64')).removeAlpha().raw().toBuffer({resolveWithObject:true});};
  const pixel=(image,x,y)=>{const i=(y*image.info.width+x)*image.info.channels;return Array.from(image.data.slice(i,i+3));};
  const dist=(a,b)=>Math.hypot(...a.map((v,i)=>v-b[i]));const sel='.focus-kaart-achtergrond';
- const variant=async(straat,actief,baseline)=>{await js(`(()=>{const e=document.querySelector('${sel}');e.dataset.laag='${straat?'kaart':'satelliet'}';e.dataset.actief='${actief}';for(const [k,v] of Object.entries({'--kaart-top-vignet-sterk':'7%','--kaart-top-vignet-zacht':'14%','--kaart-top-vignet-einde':'25%'})){if(${baseline})e.style.setProperty(k,v);else e.style.removeProperty(k);}})()`);await new Promise(r=>setTimeout(r,80));return screenshot();};
+ const variant=async(straat,actief,baseline)=>{await js(`(()=>{const e=document.querySelector('${sel}');e.dataset.laag='${straat?'kaart':'satelliet'}';e.dataset.actief='${actief}';for(const [k,v] of Object.entries({'--kaart-top-vignet-sterk':'${straat?'12%':'7%'}','--kaart-top-vignet-zacht':'${straat?'21%':'14%'}','--kaart-top-vignet-einde':'${straat?'34%':'25%'}'})){if(${baseline})e.style.setProperty(k,v);else e.style.removeProperty(k);}})()`);await new Promise(r=>setTimeout(r,80));return screenshot();};
  for(const theme of ['light','dark']){
   await js(`document.documentElement.classList.toggle('dark',${theme==='dark'});document.querySelector('#fixture').style.setProperty('--page','${theme==='dark'?'#22232c':'#f1f2f5'}')`);
   const page=theme==='dark'?[34,35,44]:[241,242,245];
   const earlier=await variant(true,true,true),next=await variant(true,true,false);
   assert.equal(await js('getComputedStyle(document.querySelector(".focus-kaart-sluier")).pointerEvents'),'none');assert.equal(await js('getComputedStyle(document.querySelector(".focus-kaart-canvas")).pointerEvents'),'auto');
-  const a=pixel(earlier,530,130),b=pixel(next,530,130);assert(dist(b,page)<dist(a,page)*.72,JSON.stringify({theme,a,b,page}));
+  const a=pixel(earlier,530,130),b=pixel(next,530,130);assert(dist(b,page)<dist(a,page)*.85,JSON.stringify({theme,a,b,page}));
   assert.deepEqual(pixel(earlier,530,400),pixel(next,530,400),'centre unchanged');assert.deepEqual(pixel(earlier,530,720),pixel(next,530,720),'bottom unchanged');
   const idle=await variant(true,false,false);assert.equal(await js('getComputedStyle(document.querySelector(".focus-kaart-sluier")).opacity'),'0');const idleBefore=await variant(true,false,true);assert(idle.data.equals(idleBefore.data),'rest pixels unchanged');
   const sat=await variant(false,true,false),satBefore=await variant(false,true,true);assert(sat.data.equals(satBefore.data),'satellite pixels unchanged');

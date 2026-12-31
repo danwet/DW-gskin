@@ -46,6 +46,22 @@ export function herstelHerinneringTitels<T extends Herinnering>(huidig:T[],voorV
  return gewijzigd?volgend:huidig;
 }
 
+/** Migrate only a still-hanging reminder linked to a confirmed research memo.
+ * The native allowlist must accompany the same owner-verified list/document
+ * response, and stale snapshots must not overwrite a newer local receipt. */
+export function herstelOnderzoekHerinneringen<T extends Herinnering&{url:string}>(huidig:T[],voorVerzoek:ReadonlyMap<string,T>,bevestigd:readonly (Herinnering&{url:string})[],ids:unknown):T[]{
+ if(!Array.isArray(ids)||ids.length>200||!ids.every(geldigId))return huidig;
+ const research=new Set(ids),metadata=new Map(bevestigd.map(n=>[n.id,n]));let gewijzigd=false;
+ const volgend=huidig.map(n=>{
+  const oud=voorVerzoek.get(n.id),meta=metadata.get(n.id);
+  if(!research.has(n.id)||!oud||oud.title!==n.title||oud.url!==n.url||oud.reminderLabel!==n.reminderLabel||!meta||meta.url!==n.url||!meta.title.trim()||meta.title.length>1000)return n;
+  const label=onderzoekMemoLabel(meta.reminderLabel??(meta.title===n.title?n.reminderLabel:undefined),meta.title);
+  if(n.title===meta.title&&n.reminderLabel===label)return n;
+  gewijzigd=true;return {...n,title:meta.title,reminderLabel:label};
+ });
+ return gewijzigd?volgend:huidig;
+}
+
 export type HerinneringStaat<T extends Herinnering>={items:T[];receipts:string[];dismissed:string[]};
 const MAX_ITEMS=100,MAX_HISTORY=512;
 export const geldigReceipt=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{32}$/i.test(v);

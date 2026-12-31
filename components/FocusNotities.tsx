@@ -9,11 +9,11 @@ import {useGskinDocumentvel} from "./GskinDocumentvel";
 import {abonneerSchermLock} from "@/lib/achtergrond-poll";
 import {bevestigdeNotitieMedia,geldigeNotitieMedia,type NotitieMedia} from "@/lib/focus-notitie-media";
 import {memoPapierOpmaak} from "@/lib/focus-notitie-opmaak";
-import {compacteMemoLabel,onderzoekMemoLabel,herstelHerinneringTitels,leesHerinneringStaat,ontvangHerinnering,verwijderHerinnering,hangHerinnering,geldigReceipt,verwijderBevestigdPrullenbak,type HerinneringStaat} from "@/lib/focus-notitie-herinneringen";
+import {compacteMemoLabel,onderzoekMemoLabel,herstelHerinneringTitels,herstelOnderzoekHerinneringen,leesHerinneringStaat,ontvangHerinnering,verwijderHerinnering,hangHerinnering,geldigReceipt,verwijderBevestigdPrullenbak,type HerinneringStaat} from "@/lib/focus-notitie-herinneringen";
 
 export type FocusNotitie={id:string;title:string;url:string;reminderLabel?:string};
 export type ArchiefNotitie=FocusNotitie&{createdAt:string;modifiedAt:string};
-type ArchiefPagina={notes:ArchiefNotitie[];nextPageToken:string|null;pendingReminders?:unknown;folderId?:unknown;complete?:unknown;verifiedTrashedIds?:unknown};
+type ArchiefPagina={notes:ArchiefNotitie[];nextPageToken:string|null;pendingReminders?:unknown;verifiedResearchReminderIds?:unknown;folderId?:unknown;complete?:unknown;verifiedTrashedIds?:unknown};
 type BlokSoort="title"|"subtitle"|"date"|"heading"|"subheading"|"paragraph"|"divider"|"source"|"image";
 export type NotitieBlok={kind:BlokSoort;text:string;url?:string;media?:NotitieMedia};
 type Document=FocusNotitie&{body:string;revisionId:string;blocks:NotitieBlok[];designApplied?:unknown;designSpecApplied?:unknown};
@@ -75,11 +75,14 @@ function herstelOntbrekendeReceipts(account:string,packets:unknown,metadata:read
  if(Array.isArray(packets)&&packets.length<=32)for(const packet of packets)ontvangBevestiging(account,packet,metadata);
 }
 // Only caller-validated fresh native responses for this account can reconcile.
-function herstelTitels(account:string,voorVerzoek:ReadonlyMap<string,string>,bevestigd:readonly FocusNotitie[]){
- const huidig=lees(account),volgend=herstelHerinneringTitels(huidig,voorVerzoek,bevestigd);
+function herstelTitels(account:string,voorVerzoek:ReadonlyMap<string,FocusNotitie>,bevestigd:readonly FocusNotitie[],verifiedResearchReminderIds:unknown){
+ const huidig=lees(account),onderzoek=herstelOnderzoekHerinneringen(huidig,voorVerzoek,bevestigd,verifiedResearchReminderIds);
+ const huidigeMap=new Map(huidig.map(n=>[n.id,n]));
+ const titels=new Map([...voorVerzoek].filter(([id,n])=>{const nu=huidigeMap.get(id);return nu?.title===n.title&&nu.url===n.url&&nu.reminderLabel===n.reminderLabel;}).map(([id,n])=>[id,n.title]));
+ const volgend=herstelHerinneringTitels(onderzoek,titels,bevestigd);
  if(volgend!==huidig)bewaar(account,volgend);
 }
-const herinneringTitels=(account:string)=>new Map(lees(account).map(n=>[n.id,n.title]));
+const herinneringSnapshot=(account:string)=>new Map(lees(account).map(n=>[n.id,n]));
 function verwerkBevestigdePrullenbak(account:string,pagina:ArchiefPagina){
  const ids=pagina.verifiedTrashedIds;
  if(typeof pagina.folderId!=="string"||!/^[\w-]{8,200}$/.test(pagina.folderId)||typeof pagina.complete!=="boolean"||!Array.isArray(ids)||ids.length>100||!ids.every(id=>typeof id==="string"&&/^[\w-]{8,200}$/.test(id)))return;
@@ -106,10 +109,10 @@ export function useFocusNotitieWachter(account:string|undefined,native:boolean){
   const tick=()=>{
    if(gestopt||locked||document.visibilityState!=="visible"||geopendArchief.has(eigenaar)||achtergrondArchief.has(eigenaar)||!lees(eigenaar).length||Date.now()-Math.max(laatst,archiefCache.get(eigenaar)?.tijd??0)<ARCHIEF_TTL)return;
    laatst=Date.now();const c=new AbortController();achtergrondArchief.set(eigenaar,c);
-   const voorVerzoek=herinneringTitels(eigenaar);
+   const voorVerzoek=herinneringSnapshot(eigenaar);
    void verzoek<ArchiefPagina>("?list=1",{signal:c.signal}).then(d=>{
     if(c.signal.aborted||gestopt||locked||!geldigeArchiefPagina(d))return;
-    herstelTitels(eigenaar,voorVerzoek,d.notes);herstelOntbrekendeReceipts(eigenaar,d.pendingReminders,d.notes);verwerkBevestigdePrullenbak(eigenaar,d);
+    herstelTitels(eigenaar,voorVerzoek,d.notes,d.verifiedResearchReminderIds);herstelOntbrekendeReceipts(eigenaar,d.pendingReminders,d.notes);verwerkBevestigdePrullenbak(eigenaar,d);
     archiefCache.set(eigenaar,{pagina:{notes:d.notes,nextPageToken:d.nextPageToken},tijd:Date.now()});
    }).catch(()=>{}).finally(()=>{if(achtergrondArchief.get(eigenaar)===c)achtergrondArchief.delete(eigenaar);});
   };
@@ -151,11 +154,11 @@ export function useFocusNotitieArchief(account:string|undefined,zichtbaar:boolea
   achtergrondArchief.get(eigenaar)?.abort();achtergrondArchief.delete(eigenaar);
   verzoekRef.current?.abort();const controller=new AbortController();verzoekRef.current=controller;
   laatstePoging.current=Date.now();
-  const voorVerzoek=native?herinneringTitels(eigenaar):null;
+  const voorVerzoek=native?herinneringSnapshot(eigenaar):null;
   zetStaat({eigenaar,pagina:vorige,bezig:true,fout:""});
   void verzoek<ArchiefPagina>(`?list=1${token?`&pageToken=${encodeURIComponent(token)}`:""}`,{signal:controller.signal}).then(d=>{
    if(controller.signal.aborted)return;if(!geldigeArchiefPagina(d))throw Error("Ongeldige lijst");
-   if(voorVerzoek){herstelTitels(eigenaar,voorVerzoek,d.notes);herstelOntbrekendeReceipts(eigenaar,d.pendingReminders,d.notes);verwerkBevestigdePrullenbak(eigenaar,d);}
+   if(voorVerzoek){herstelTitels(eigenaar,voorVerzoek,d.notes,d.verifiedResearchReminderIds);herstelOntbrekendeReceipts(eigenaar,d.pendingReminders,d.notes);verwerkBevestigdePrullenbak(eigenaar,d);}
    const gewist=new Set(Array.isArray(d.verifiedTrashedIds)?d.verifiedTrashedIds:[]);const notes=[...new Map([...(meer?vorige.notes:[]),...d.notes].map(n=>[n.id,n])).values()].filter(n=>!gewist.has(n.id));const pagina={notes,nextPageToken:d.nextPageToken};archiefCache.set(eigenaar,{pagina,tijd:Date.now()});zetStaat({eigenaar,pagina,bezig:false,fout:""});
   }).catch(e=>{if(!controller.signal.aborted)zetStaat({eigenaar,pagina:vorige,bezig:false,fout:e instanceof MemoVerzoekFout?e.message:"Memo’s konden niet worden opgehaald. Controleer de Google Docs-koppeling of probeer opnieuw."});});
  },[eigenaar,zichtbaar,native]);
@@ -242,10 +245,10 @@ export function FocusNotitieDocument({account,note,native=true}:{account:string;
 
  useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
  useEffect(()=>{const c=new AbortController();zetFout("");zetDocument(null);zetConflict(false);
- const voorVerzoek=native?herinneringTitels(account):null;
- void verzoek<{document:Document;pendingReminders?:unknown}>(`?id=${encodeURIComponent(note.id)}`,{signal:c.signal}).then(d=>{
+ const voorVerzoek=native?herinneringSnapshot(account):null;
+ void verzoek<{document:Document;pendingReminders?:unknown;verifiedResearchReminderIds?:unknown}>(`?id=${encodeURIComponent(note.id)}`,{signal:c.signal}).then(d=>{
   if(c.signal.aborted)return;if(!geldigDocument(d.document)||d.document.id!==note.id)throw Error("Ongeldig document");
-  if(voorVerzoek){herstelTitels(account,voorVerzoek,[d.document]);herstelOntbrekendeReceipts(account,d.pendingReminders,[d.document]);}
+  if(voorVerzoek){herstelTitels(account,voorVerzoek,[d.document],d.verifiedResearchReminderIds);herstelOntbrekendeReceipts(account,d.pendingReminders,[d.document]);}
   const concept=concepten.get(k);zetDocument(d.document);zetBlokken(concept?.blocks??d.document.blocks);zetEditing(!!concept);zetConflict(!!concept&&concept.revisionId!==d.document.revisionId);
  }).catch(e=>{if(!c.signal.aborted)zetFout(e instanceof MemoVerzoekFout?e.message:"De memo kon niet worden geopend. Probeer opnieuw of controleer de Google Docs-koppeling.");});return()=>c.abort();},[k,note.id,poging,account,native]);
  const dirty=!!document&&!zelfdeBlokken(blokken,document.blocks);

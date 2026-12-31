@@ -1796,10 +1796,10 @@ button.menubalk-tab {
     content:"";position:absolute;top:var(--watermerk-boven);
     left:calc(max(0px,(100% - var(--atelier-breedte)) / 2) + var(--atelier-gutter) - 11px);
     width:calc(min(40% - 144.1px,415.9px,var(--watermerk-ruimte) * 503 / 265) + 19px * 503 / 265);
-    aspect-ratio:503 / 265;
+    aspect-ratio:503 / 265;box-sizing:content-box;padding-bottom:1px;
     background:linear-gradient(110deg,#6a76a4 0%,#9891b0 50%,#6a76a4 100%);
-    background-size:220% 100%;animation:gskin2-watermerk-kleur 18s ease-in-out infinite alternate;opacity:.24;
-    mask:url(/dw-mark.png) center / contain no-repeat;
+    background-size:220% 100%;animation:gskin2-watermerk-kleur 18s ease-in-out infinite alternate;opacity:.40;
+    mask:url(/dw-mark.png) center / 100% 100% no-repeat;
   }
   @keyframes gskin2-watermerk-kleur {
     from {background-position:0% 50%}
@@ -4623,7 +4623,7 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
   }
   /* Straten achter Focus Studio en het lijnenspel: langer zacht verloop,
      zonder extra glaslaag, globale dimming of een zichtbaar rustvignet. */
-  .focus-kaart-achtergrond[data-laag=kaart]{--kaart-top-vignet-sterk:12%;--kaart-top-vignet-zacht:21%;--kaart-top-vignet-einde:34%}
+  .focus-kaart-achtergrond[data-laag=kaart]{--kaart-top-vignet-sterk:15%;--kaart-top-vignet-zacht:25%;--kaart-top-vignet-einde:40%}
   .focus-kaart-achtergrond[data-gereed=true][data-actief=true]:not([data-afgedekt=true]):not([hidden]) .focus-kaart-sluier{opacity:1}
   .focus-kaart-achtergrond[data-gereed=true][data-actief=true]:not([data-afgedekt=true]):not([hidden]) .focus-kaart-rand{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;mask-image:none;-webkit-mask-image:none}
   /* Soften newly arriving street detail during the live opening flight only.

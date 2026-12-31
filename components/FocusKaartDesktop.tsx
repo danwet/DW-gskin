@@ -197,7 +197,11 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     const canvasKader=kaartCanvasKader(kader);if(!canvasKader)return;
     const vals={'--kaart-kader-links':x,'--kaart-kader-boven':y,'--kaart-kader-rechts':Math.max(0,vw-x-w),'--kaart-kader-onder':Math.max(0,vh-y-h),'--kaart-canvas-links':canvasKader.x,'--kaart-canvas-boven':canvasKader.y,'--kaart-canvas-breedte':canvasKader.width,'--kaart-canvas-hoogte':canvasKader.height};
     for(const [key,value] of Object.entries(vals)){const px=`${value}px`;if(vlak.style.getPropertyValue(key)!==px)vlak.style.setProperty(key,px);}
-    bron.style.setProperty('--kaart-credit-links',`${x+8}px`);Object.assign(bron.style,{right:`${Math.max(0,vw-x-w)+12}px`,bottom:`${Math.max(0,vh-y-h)+5}px`});
+    // KomendeActies draws the horizontal timeline from the columns' left
+    // edge. Align the attribution to that same measured origin, not to an
+    // extra inset on the interactive map pane (which can shift independently).
+    const lijnLinks=((kaart.closest('.gskin2-columns')?.getBoundingClientRect().left??r.left)-v.left)/schaal;
+    bron.style.setProperty('--kaart-credit-links',`${Math.max(0,lijnLinks)}px`);Object.assign(bron.style,{right:`${Math.max(0,vw-x-w)+12}px`,bottom:`${Math.max(0,vh-y-h)+5}px`});
     viewer.current?.kader(kader);
   };
   // Map and attribution share one measured lower edge, not the board's potentially stale height.
@@ -218,7 +222,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
       kaart.dataset.kaartGrens='true';meetDoorkijk();
     };
     const schedule=()=>{if(!frame)frame=requestAnimationFrame(measure);};
-    const ro=new ResizeObserver(schedule);ro.observe(board);ro.observe(kaart);if(surface.current)ro.observe(surface.current);
+    const ro=new ResizeObserver(schedule);ro.observe(board);ro.observe(kaart);const kolommen=kaart.closest('.gskin2-columns');if(kolommen)ro.observe(kolommen);if(surface.current)ro.observe(surface.current);
     const mo=new MutationObserver(schedule);mo.observe(board,{childList:true,subtree:true});
     window.addEventListener('resize',schedule);window.addEventListener('scroll',schedule,{capture:true,passive:true});
     measure();
