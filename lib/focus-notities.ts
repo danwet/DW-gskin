@@ -14,7 +14,7 @@ export const NOTES_HANDOFF_HEADER="x-focus-notes-handoff";
 const DRIVE="https://www.googleapis.com/drive/v3";
 const DOCS="https://docs.googleapis.com/v1/documents";
 const FOLDER="application/vnd.google-apps.folder", NOTE="application/vnd.google-apps.document";
-const FILE_FIELDS="id,name,mimeType,parents,ownedByMe,shared,trashed,isAppAuthorized,capabilities(canAddChildren,canEdit,canDownload),appProperties";
+const FILE_FIELDS="id,name,mimeType,parents,ownedByMe,shared,trashed,isAppAuthorized,capabilities(canAddChildren,canEdit,canDownload,canTrash),appProperties";
 export type NotesOwner={id:string;email:string};
 export type NotesFolder={id:string;name:string;url:string};
 export type NotesMedia={fileUrl:string;sourcePage:string;creator:string;license:string;licenseUrl:string;width:number;height:number;alt:string};
@@ -180,6 +180,18 @@ async function readDoc(s:NotesSession,id:string,fetcher:typeof fetch,allowEmptyT
  const f=await noteProvider(()=>file(s.token,id,fetcher));assertNote(f,id,s);const d=await noteProvider(()=>google(`${DOCS}/${id}?includeTabsContent=true&suggestionsViewMode=SUGGESTIONS_INLINE`,s.token,{},fetcher));
  const p=parseDoc(d,id,allowEmptyTable),tab=d.tabs?.[0]?.documentTab,contentWidthPt=measuredMemoContentWidth(tab?.documentStyle,tab?.body?.content?.[0]?.sectionBreak?.sectionStyle);
  return {...p,doc:{...p.doc,...(contentWidthPt!==undefined?{contentWidthPt}:{})},fileName:f.name as string,storedDesignSpec:decodeMemoDesignSpec(f.appProperties?.focusMemoDesign),visual:p.visual,styleContext:{namedStyles:tab?.namedStyles?.styles,pageBackground:tab?.documentStyle?.background?.color,contentWidthPt}};
+}
+/** Exact displayed document, reversible Drive trash only. A lost write acknowledgement
+ * is reconciled with one same-ID metadata read; the provider write is never repeated. */
+export async function trashNote(s:NotesSession,id:string,revisionId:string,title:string,fetcher:typeof fetch=fetch){
+ if(!idOK(id)||s.grant.folderId!==s.folder.id||typeof revisionId!=="string"||!revisionId||revisionId.length>300||typeof title!=="string"||!title.trim()||title.length>1000)fail(400,"Ongeldige memo-verwijderopdracht.");
+ const f=await noteProvider(()=>file(s.token,id,fetcher));assertNote(f,id,s);if(f.capabilities?.canTrash!==true)return noteAccessDenied();
+ const d=await noteProvider(()=>google(`${DOCS}/${id}?fields=documentId,title,revisionId`,s.token,{},fetcher));
+ if(d.documentId!==id||d.revisionId!==revisionId||d.title!==title||f.name!==title)fail(409,"De memo is intussen gewijzigd. Open haar opnieuw.");
+ try{await google(`${DRIVE}/files/${id}?fields=id,trashed`,s.token,{method:"PATCH",body:JSON.stringify({trashed:true})},fetcher);}catch{/* Only authoritative readback can resolve a lost acknowledgement. */}
+ let verified:any;try{verified=await file(s.token,id,fetcher);}catch{/* Unknown is not success. */}
+ if(!isOwnScopedNote(verified,id,s)||verified.trashed!==true)throw new NotesError(409,"Google Drive heeft de prullenbak niet bevestigd. Controleer eerst de memo; de verwijderopdracht is niet herhaald.","trash_confirmation_pending","unknown");
+ return {id,trashed:true as const};
 }
 export async function getNote(s:NotesSession,id:string,fetcher:typeof fetch=fetch){const v=await readDoc(s,id,fetcher);return designReceipt(v,detectNoteDesign(v.doc.blocks,v.visual),v.storedDesignSpec);}
 export function noteChanges(before:string,after:string,tabId:string,offset=1){const a=Array.from(before),b=Array.from(after);let prefix=0,suffix=0;while(prefix<a.length&&prefix<b.length&&a[prefix]===b[prefix])prefix++;while(suffix<a.length-prefix&&suffix<b.length-prefix&&a[a.length-1-suffix]===b[b.length-1-suffix])suffix++;const start=offset+a.slice(0,prefix).join("").length,end=offset+before.length-a.slice(a.length-suffix).join("").length,replacement=b.slice(prefix,b.length-suffix).join("");const requests:any[]=[];if(end>start)requests.push({deleteContentRange:{range:{startIndex:start,endIndex:end,tabId}}});if(replacement)requests.push({insertText:{location:{index:start,tabId},text:replacement}});return requests;}

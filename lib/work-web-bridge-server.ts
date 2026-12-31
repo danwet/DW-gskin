@@ -95,7 +95,7 @@ export async function handleWorkBridge(request:Request,config:BridgeConfig|null,
 // validatedResult: the general browser-facing bridge can never request it.
 export type MemoGrantResult={ok:true;grant:string}|{ok:false;code:'mac-offline'|'not-connected'|'forbidden'};
 export function memoBrowserOrigin(request:Request,config:BridgeConfig|null,owner:string):boolean{
- if(!config||owner!==config.owner||new URL(request.url).origin!==config.origin||!['GET','PATCH'].includes(request.method))return false;
+ if(!config||owner!==config.owner||new URL(request.url).origin!==config.origin||!['GET','PATCH','DELETE'].includes(request.method))return false;
  const origin=request.headers.get('origin'),site=request.headers.get('sec-fetch-site');
  if(site&&site!=='same-origin')return false;
  return origin?origin===config.origin:request.method==='GET'&&site==='same-origin';

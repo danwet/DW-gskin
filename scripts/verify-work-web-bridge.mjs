@@ -129,3 +129,6 @@ assert.equal((await handleWorkBridge(request({...detailOp,account:'other@example
 assert.equal((await handleWorkBridge(request({capability:'newsy-dossiers'}),config,auth,send)).status,400);
 for(const packet of [{...dossier,id:'f'.repeat(64)},{...dossier,sources:[{...dossierSource,url:'https://example.invalid/fixture'}]},{...dossier,paragraphs:[{...dossier.paragraphs[0],sourceIds:['f'.repeat(64)]}]}])assert.equal((await handleWorkBridge(request(detailOp),config,auth,dossierReply(detailOp,packet))).status,502);
 console.log('Newsy authenticated encrypted archive read: strict cursor, source/photo URLs, retention, dedup and no arbitrary metadata.');
+
+assert.deepEqual(await serverMemoGrant(memoReq('DELETE'),config,env.WORK_BRIDGE_OWNER,memoSend({connected:true,grant:sealedGrant})),{ok:true,grant:sealedGrant});
+assert.equal(memoBrowserOrigin(memoReq('DELETE',null),config,env.WORK_BRIDGE_OWNER),false);

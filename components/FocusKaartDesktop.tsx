@@ -563,7 +563,6 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
     {klaar&&(actief||inboxStatus)&&<div className="focus-kaart-bediening">
       {!actief?<>{inboxStatus}</>:<>
         <div className="focus-kaart-label"><MapPin size={14}/><span>{label}{kaartLocatieVerouderd?' · laatst bekende locatie':!gps&&label==='Wereld'?' · locatie onbekend':''}</span></div>
-        {inboxStatus}
         <button className="glass-float focus-ring focus-kaart-knop" title="Mijn omgeving" aria-label="Mijn omgeving" disabled={native&&(!beschikbaar||verborgen||!!privacyOccluded)} onClick={mijnOmgeving}><LocateFixed size={17}/></button>
         <button className="glass-float focus-ring focus-kaart-knop" title="Route naar je werk" aria-label="Route naar je werk" disabled={webRouteBezig||!beschikbaar} onClick={()=>void vraagWerkroute()}><Route size={17}/></button>
         <button className="glass-float focus-ring focus-kaart-knop" title="Wereld" aria-label="Wereld" onClick={()=>module.current&&vlieg(module.current.kaartWereld())}><Globe2 size={17}/></button>

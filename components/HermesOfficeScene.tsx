@@ -1,4 +1,5 @@
 "use client";
+import {officeAgentStatus} from "@/lib/office-presentatie";
 import {useEffect,useRef,useState} from 'react';
 import * as THREE from 'three';
 import {maakKantoorCamera} from '@/lib/hermes-office/camera';
@@ -31,7 +32,7 @@ export default function HermesOfficeScene({people,compact=false}:{people:OfficeP
    animate(a.anim,now/1000,1);
   }
   const pos=a.anim.avatar.group.position;
-  a.label.element.textContent=`${p.name} · ${p.working?p.task||'Opdracht loopt':'In rust'}`;a.label.element.style.background=p.working?'#17654be8':'#253248df';
+  a.label.element.textContent=`${p.name} · ${officeAgentStatus(p)}`;a.label.element.style.background=p.working?'#17654be8':'#253248df';
   const close=(x:OfficePosition,y:OfficePosition)=>Math.abs(x.y-y.y)<.2&&Math.hypot(x.x-y.x,x.z-y.z)<.83;
   const occupied=(spot:FacilitySpot)=>[...agents.values()].some(other=>other!==a&&(close(other.goal,spot)||close(other.anim.avatar.group.position,spot)||[other.rest,other.exiting].some(held=>held&&(held.resource===spot.resource||close(held.approach,spot.approach)))));
   const held=[a.rest,a.exiting].filter((spot):spot is FacilitySpot=>!!spot);

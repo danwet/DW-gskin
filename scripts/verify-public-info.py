@@ -123,6 +123,32 @@ class PublicSources(unittest.TestCase):
         result=m.deep_scout_search("Atlas verblijf reviews",time.monotonic()+15,desired=5,client_class=object,registry={},checker=f.check_url,cooldown=lambda *_:False,read_page=read,pause=lambda *_:None,tavily_count=3,ask_tavily=tavily,comparison=True)
         self.assertEqual(calls,[0,1,2]);self.assertEqual(len(set(reads)),len(reads));self.assertTrue(result["review_comparison"]);self.assertNotEqual(result["research_metrics"]["stop_reason"],"bevestigde_selectie");self.assertGreaterEqual(result["research_metrics"]["read_pages"],12)
         self.assertFalse(m.deep_sufficient(result["items"],None,5,True));self.assertTrue(m.deep_sufficient(result["items"],None,5,False))
+    def test_broad_comparison_sustains_discovery_and_receipts(self):
+        calls=[];reads=[];receipts=[];attempts=[]
+        backend=next(iter(m.SEARCH_ENGINES["text"]));provider=next(iter(m.SEARCH_PROVIDER_KEYS))
+        class Engine:disabled=False
+        Engine.provider=provider
+        class Client:
+            def __init__(self,**kw):pass
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+            def text(self,q,**kw):
+                n=len(calls);calls.append((q,kw["page"]))
+                return [{"title":f"Atlas verblijf bron {n} variant {i}","href":f"https://atlas-{n}-{i}.example.com/article","body":f"Atlas verblijf bron {n} specifiek onderwerp variant {i}"} for i in range(10)]
+        # Separate registrable domains, not aliases of one publisher.
+        def result_rows(self,q,**kw):
+            n=len(calls);calls.append((q,kw["page"]))
+            return [{"title":f"Atlas verblijf {word} {word}plaats","href":f"https://atlas-{n}-{i}-fixture.com/article","body":f"Atlas {word}gebouw {word}ervaring {word}route {word}voorziening"} for i,word in enumerate(["amber","blue","cerulean","denim","emerald","forest","gold","hazel","indigo","jade"])]
+        Client.text=result_rows
+        def read(url,deadline,local_review=None):
+            reads.append(url);return {"bronstatus":"gelezen","broninhoud":"Fictieve Atlas bron bevestigt werkelijk gelezen openbare relevantie."*4}
+        def persist(rows):receipts.extend(rows);return True
+        result=m.deep_scout_search("Atlas verblijf reviews",time.monotonic()+15,client_class=Client,registry={"text":{backend:Engine}},checker=f.check_url,cooldown=lambda *_:False,read_page=read,pause=lambda *_:None,comparison=True,discovery_hook=persist,attempt_hook=lambda fingerprint:attempts.append(fingerprint) or True)
+        self.assertGreater(len(calls),7);self.assertLessEqual(len(calls),24);self.assertEqual(len(attempts),len(set(attempts)))
+        self.assertGreaterEqual(len({r["url"] for r in receipts}),150)
+        self.assertLessEqual(len(reads),32);self.assertTrue(all("broninhoud" not in r and "samenvatting_zoekresultaat" not in r for r in receipts))
+        self.assertEqual(result["research_metrics"]["candidates"],len({r["url"] for r in receipts}))
+        self.assertEqual(result["discovery_receipts"],[])
     def test_scout_prefers_actual_main_text_and_robots_redirect_check(self):
         calls=[];article="De fictieve Atlas-documentatie bevat werkelijk openbare productinformatie en gecontroleerde relevante tekst. "*8
         def fetch(url,origin,**kw):

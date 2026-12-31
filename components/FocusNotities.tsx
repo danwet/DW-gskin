@@ -51,6 +51,14 @@ function bewaarStaat(account:string,staat:HerinneringStaat<FocusNotitie>){
  window.dispatchEvent(new CustomEvent(WIJZIGING,{detail:norm(account)}));
  return duurzaam;
 }
+// A confirmed Drive trash receipt is never sent back to Drive. The exact
+// owner-local tombstone retries storage only; Drive's verified trash listing
+// also reconciles surviving old reminders after a restart.
+const lokaalPrullenbak=new Map<string,Set<string>>();
+const prullenbakSleutel=(account:string)=>`gskin:focus-note-trash-receipts:${norm(account)}`;
+function lokalePrullenbakIds(account:string){const eigenaar=norm(account),ids=lokaalPrullenbak.get(eigenaar)??new Set<string>();try{const saved=JSON.parse(localStorage.getItem(prullenbakSleutel(account))||"[]");if(Array.isArray(saved))for(const id of saved.slice(0,512))if(typeof id==="string"&&/^[\w-]{8,200}$/.test(id))ids.add(id);}catch{}if(ids.size)lokaalPrullenbak.set(eigenaar,ids);return ids;}
+function herstelLokalePrullenbak(account:string){const ids=lokalePrullenbakIds(account);if(!ids.size)return true;let staat=leesStaat(account);for(const id of ids)staat=verwijderHerinnering(staat,id);const ok=bewaarStaat(account,staat);if(ok){lokaalPrullenbak.delete(norm(account));try{localStorage.removeItem(prullenbakSleutel(account));}catch{}}else{try{localStorage.setItem(prullenbakSleutel(account),JSON.stringify([...ids].slice(0,512)));}catch{}}return ok;}
+function bevestigMemoPrullenbak(account:string,id:string){const eigenaar=norm(account),ids=lokalePrullenbakIds(account);ids.add(id);lokaalPrullenbak.set(eigenaar,ids);try{localStorage.setItem(prullenbakSleutel(account),JSON.stringify([...ids].slice(0,512)));}catch{}const ok=herstelLokalePrullenbak(account);achtergrondArchief.get(eigenaar)?.abort();achtergrondArchief.delete(eigenaar);const cache=archiefCache.get(eigenaar);if(cache){cache.pagina={...cache.pagina,notes:cache.pagina.notes.filter(n=>n.id!==id)};cache.tijd=0;}window.dispatchEvent(new CustomEvent(ARCHIEF_VERANDERD,{detail:eigenaar}));return ok;}
 function bewaar(account:string,items:FocusNotitie[]){bewaarStaat(account,{...leesStaat(account),items});}
 const bevestigingenOnderweg=new Set<string>();
 function bevestigReceipt(account:string,receiptId:string){
@@ -87,7 +95,7 @@ function verwerkBevestigdePrullenbak(account:string,pagina:ArchiefPagina){
  const ids=pagina.verifiedTrashedIds;
  if(typeof pagina.folderId!=="string"||!/^[\w-]{8,200}$/.test(pagina.folderId)||typeof pagina.complete!=="boolean"||!Array.isArray(ids)||ids.length>100||!ids.every(id=>typeof id==="string"&&/^[\w-]{8,200}$/.test(id)))return;
  const huidig=leesStaat(account),volgend=verwijderBevestigdPrullenbak(huidig,ids);
- if(volgend!==huidig)bewaarStaat(account,volgend);
+ if(volgend!==huidig){for(const id of ids)if(huidig.items.some(n=>n.id===id)){const pending=lokaalPrullenbak.get(norm(account))??new Set<string>();pending.add(id);lokaalPrullenbak.set(norm(account),pending);}herstelLokalePrullenbak(account);}
 }
 
 /** Native confirmed reminders only; both shells clear volatile memo cache/drafts on owner change. */
@@ -107,6 +115,7 @@ export function useFocusNotitieWachter(account:string|undefined,native:boolean){
   const eigenaar=norm(account);let locked=true,gestopt=false,laatst=0;
   const stopVerzoek=()=>{achtergrondArchief.get(eigenaar)?.abort();achtergrondArchief.delete(eigenaar);};
   const tick=()=>{
+   if(!gestopt&&!locked)herstelLokalePrullenbak(eigenaar);
    if(gestopt||locked||document.visibilityState!=="visible"||geopendArchief.has(eigenaar)||achtergrondArchief.has(eigenaar)||!lees(eigenaar).length||Date.now()-Math.max(laatst,archiefCache.get(eigenaar)?.tijd??0)<ARCHIEF_TTL)return;
    laatst=Date.now();const c=new AbortController();achtergrondArchief.set(eigenaar,c);
    const voorVerzoek=herinneringSnapshot(eigenaar);
@@ -137,7 +146,7 @@ class MemoVerzoekFout extends Error{}
 async function verzoek<T>(query:string,init?:RequestInit):Promise<T>{
  const r=await fetch(API+query,{...init,cache:"no-store",headers:{"Content-Type":"application/json",...init?.headers}});
  const data=await r.json().catch(()=>null);
- if(!r.ok||!data)throw new MemoVerzoekFout(data?.code==="mac-offline"?"Focus voor Mac moet online, ontgrendeld en aangemeld zijn om je memo’s te openen. Controleer de verbinding en probeer opnieuw.":data?.code==="not-connected"?"Koppel Google Docs in Focus voor Mac om je memo’s te openen.":data?.code==="memo-not-found"?"Ik kan de memo niet vinden. Probeer opnieuw.":data?.code==="memo-access-denied"?"Deze memo is niet toegankelijk in de gekoppelde Google Drive-map.":r.status===409?"Dit document is intussen gewijzigd. Je concept is nog hier; open de nieuwste versie voordat je verdergaat.":"Google Docs is tijdelijk niet beschikbaar. Probeer opnieuw.");return data as T;
+ if(!r.ok||!data)throw new MemoVerzoekFout(data?.code==="mac-offline"?"Focus voor Mac moet online, ontgrendeld en aangemeld zijn om je memo’s te openen. Controleer de verbinding en probeer opnieuw.":data?.code==="not-connected"?"Koppel Google Docs in Focus voor Mac om je memo’s te openen.":data?.code==="trash_confirmation_pending"?"Google Drive heeft de prullenbak niet bevestigd. Controleer eerst de memo; de verwijderopdracht is niet herhaald.":data?.code==="memo-not-found"?"Ik kan de memo niet vinden. Probeer opnieuw.":data?.code==="memo-access-denied"?"Deze memo is niet toegankelijk in de gekoppelde Google Drive-map.":r.status===409?"Dit document is intussen gewijzigd. Je concept is nog hier; open de nieuwste versie voordat je verdergaat.":"Google Docs is tijdelijk niet beschikbaar. Probeer opnieuw.");return data as T;
 }
 const geldigeArchiefNotitie=(v:unknown):v is ArchiefNotitie=>geldig(v)&&typeof (v as ArchiefNotitie).createdAt==="string"&&Number.isFinite(Date.parse((v as ArchiefNotitie).createdAt))&&typeof (v as ArchiefNotitie).modifiedAt==="string"&&Number.isFinite(Date.parse((v as ArchiefNotitie).modifiedAt));
 function geldigeArchiefPagina(d:unknown):d is ArchiefPagina{const p=d as ArchiefPagina|undefined;return !!p&&Array.isArray(p.notes)&&p.notes.length<=200&&p.notes.every(geldigeArchiefNotitie)&&(p.nextPageToken===null||typeof p.nextPageToken==="string"&&p.nextPageToken.length<=4096);}
@@ -171,8 +180,8 @@ export function useFocusNotitieArchief(account:string|undefined,zichtbaar:boolea
   const nieuw=(e:Event)=>{const a=(e as CustomEvent).detail;if(typeof a==="string"&&norm(a)===eigenaar)laad(false,true);};
   const koppeling=()=>laad(false,true);const voorgrond=()=>{if(document.visibilityState==="visible")laad();else verzoekRef.current?.abort();};
   const timer=window.setInterval(()=>{if(!slot.current&&document.visibilityState==="visible"&&Date.now()-Math.max(laatstePoging.current,archiefCache.get(eigenaar)?.tijd??0)>=ARCHIEF_TTL)laad();},5000);
-  document.addEventListener("visibilitychange",voorgrond);if(native){window.addEventListener(ARCHIEF_VERANDERD,nieuw);window.addEventListener("gskin:focus-notes-connected",koppeling);}
-  return()=>{geopendArchief.delete(eigenaar);window.clearInterval(timer);lock();verzoekRef.current?.abort();document.removeEventListener("visibilitychange",voorgrond);if(native){window.removeEventListener(ARCHIEF_VERANDERD,nieuw);window.removeEventListener("gskin:focus-notes-connected",koppeling);}};
+  document.addEventListener("visibilitychange",voorgrond);window.addEventListener(ARCHIEF_VERANDERD,nieuw);if(native){window.addEventListener("gskin:focus-notes-connected",koppeling);}
+  return()=>{geopendArchief.delete(eigenaar);window.clearInterval(timer);lock();verzoekRef.current?.abort();document.removeEventListener("visibilitychange",voorgrond);window.removeEventListener(ARCHIEF_VERANDERD,nieuw);if(native){window.removeEventListener("gskin:focus-notes-connected",koppeling);}};
  },[eigenaar,zichtbaar,laad,native]);
  const huidig=staat.eigenaar===eigenaar?staat:{eigenaar,pagina:LEGE_ARCHIEF,bezig:!!eigenaar&&zichtbaar,fout:""};
  return {...huidig,vernieuw:()=>laad(false,true),meer:()=>laad(true)};
@@ -274,12 +283,27 @@ export function FocusNotitieDocument({account,note,native=true}:{account:string;
   catch(e){if(alive.current&&pdfVerzoek.current===controller)zetFout(controller.signal.aborted?"De PDF-download duurde te lang. Probeer opnieuw.":e instanceof Error?e.message:"De PDF kon niet worden gedownload.");}
   finally{window.clearTimeout(timeout);if(pdfVerzoek.current===controller){pdfVerzoek.current=null;if(alive.current)zetPdfBezig(false);}}
  };
- const acties=<footer className="gskin2-document-acties focus-notitie-acties"><fieldset className="atelier-actions" disabled={bezig||pdfBezig}>
-   {!editing&&<button type="button" className="primary focus-ring" disabled={!document||!!document.recipeColumns} title={document?.recipeColumns?"Bewerk deze tabel rechtstreeks in Google Docs.":undefined} onClick={()=>{if(!document?.recipeColumns)zetEditing(true)}}>Bewerken</button>}
-   {!editing&&<button type="button" className="focus-ring" disabled={!document||dirty||conflict||pdfBezig} onClick={()=>void downloadPdf()}>{pdfBezig?"PDF downloaden…":"Download als PDF"}</button>}
+ const [trashConfirm,zetTrashConfirm]=useState<string|null>(null),[trashBezig,zetTrashBezig]=useState(false),[trashAangetoond,zetTrashAangetoond]=useState(false),[trashOnzeker,zetTrashOnzeker]=useState(false);
+ const trashVerzoek=useRef<AbortController|null>(null);
+ useEffect(()=>{zetTrashConfirm(null);zetTrashAangetoond(false);zetTrashOnzeker(false);return()=>{trashVerzoek.current?.abort();trashVerzoek.current=null;};},[k]);
+ useEffect(()=>native?abonneerSchermLock(v=>{if(v){zetTrashConfirm(null);trashVerzoek.current?.abort();}}):undefined,[native,k]);
+ const trashMemo=async()=>{
+  if(!document||document.id!==note.id||trashConfirm!==document.revisionId||trashVerzoek.current||trashAangetoond||trashOnzeker||editing||dirty||conflict||bezig||pdfBezig)return;
+  const controller=new AbortController();trashVerzoek.current=controller;zetTrashBezig(true);zetTrashConfirm(null);zetFout("");
+  const timeout=window.setTimeout(()=>controller.abort(),55_000);
+  try{const d=await verzoek<{ok:boolean;id:string;trashed:boolean}>("",{method:"DELETE",body:JSON.stringify({id:document.id,revisionId:document.revisionId,title:document.title,confirmed:true}),signal:controller.signal});if(d.ok!==true||d.trashed!==true||d.id!==document.id)throw Error("Niet bevestigd");if(controller.signal.aborted)return;concepten.delete(k);const lokaal=bevestigMemoPrullenbak(account,document.id);if(alive.current&&trashVerzoek.current===controller){zetTrashAangetoond(true);if(lokaal)vel?.sluit();else zetFout("De memo staat in de prullenbak. Het briefje kon lokaal nog niet duurzaam worden verwijderd; alleen die lokale stap wordt opnieuw geprobeerd.");}}
+  catch(e){if(alive.current&&trashVerzoek.current===controller){zetTrashOnzeker(true);zetFout(e instanceof MemoVerzoekFout?e.message:"Verwijderen is niet bevestigd. Controleer eerst de memo in Google Drive; de opdracht is niet herhaald.");}}
+  finally{window.clearTimeout(timeout);if(trashVerzoek.current===controller){trashVerzoek.current=null;if(alive.current)zetTrashBezig(false);}}
+ };
+ const acties=<footer className="gskin2-document-acties focus-notitie-acties"><fieldset className="atelier-actions" disabled={bezig||pdfBezig||trashBezig}>
+   {!editing&&<button type="button" className="primary focus-ring" disabled={!document||!!document.recipeColumns||trashAangetoond||trashOnzeker} title={document?.recipeColumns?"Bewerk deze tabel rechtstreeks in Google Docs.":undefined} onClick={()=>{if(!document?.recipeColumns)zetEditing(true)}}>Bewerken</button>}
+   {!editing&&<button type="button" className="focus-ring" disabled={!document||dirty||conflict||pdfBezig||trashAangetoond||trashOnzeker} onClick={()=>void downloadPdf()}>{pdfBezig?"PDF downloaden…":"Download als PDF"}</button>}
    {editing&&<button type="button" className="primary focus-ring" disabled={!dirty||bezig||conflict} onClick={()=>void slaOp()}>{bezig?"Opslaan…":"Opslaan"}</button>}
    {editing&&<button type="button" className="focus-ring" disabled={bezig} onClick={()=>{concepten.delete(k);zetPoging(p=>p+1);}}>{conflict?"Nieuwste versie":"Wijzigingen terugzetten"}</button>}
-   {native&&<span className="atelier-acties-rechts"><button type="button" className="focus-ring" disabled={!document||dirty||conflict||bezig} onClick={()=>{if(!document||document.id!==note.id)return;
+   {!editing&&<button type="button" className="focus-ring" disabled={!document||dirty||conflict||trashAangetoond||trashOnzeker||!!trashConfirm} onClick={()=>document&&zetTrashConfirm(document.revisionId)}>Memo verwijderen</button>}
+   {trashConfirm&&document&&<div role="group" aria-label="Memo verwijderen bevestigen"><p>‘{document.title}’ naar de Google Drive-prullenbak verplaatsen? Het gekoppelde post-itje wordt ook verwijderd. De memo kan dertig dagen vanuit Drive worden hersteld.</p><button type="button" className="focus-ring" onClick={()=>zetTrashConfirm(null)}>Annuleren</button><button type="button" className="focus-ring" onClick={()=>void trashMemo()}>Naar prullenbak</button></div>}
+   {trashAangetoond&&<button type="button" className="focus-ring" onClick={()=>{if(herstelLokalePrullenbak(account))vel?.sluit();else zetFout("De memo staat in de prullenbak; het lokale briefje kon nog niet duurzaam worden verwijderd.");}}>Lokale verwijdering afronden</button>}
+   {native&&<span className="atelier-acties-rechts"><button type="button" className="focus-ring" disabled={!document||dirty||conflict||bezig||trashAangetoond||trashOnzeker||!!trashConfirm} onClick={()=>{if(!document||document.id!==note.id)return;
     const staat=leesStaat(account);
     if(staat.items.some(n=>n.id===note.id)){bewaarStaat(account,verwijderHerinnering(staat,note.id));vel?.sluit();}
     else {const label=document.reminderLabel??(note.title===document.title?note.reminderLabel:undefined);const onderzoek=document.blocks.some(b=>b.kind==="date"&&/^Onderzocht op .+$/u.test(b.text));const metadata:FocusNotitie={id:document.id,title:document.title,url:document.url,reminderLabel:onderzoek?onderzoekMemoLabel(label,document.title):compacteMemoLabel(label,document.title)};bewaarStaat(account,hangHerinnering(staat,metadata));vel?.sluit();}

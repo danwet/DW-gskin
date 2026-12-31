@@ -132,6 +132,13 @@ async fn sources_with_scout_scope(mode:&str,query:&str,recipe:bool,scout:bool,lo
     result
 }
 pub(crate) const DEEP_RESEARCH_MAX_SECS:u64=480;
+pub(crate) const BROAD_COMPARISON_MAX_SECS:u64=900;
+pub(crate) fn detached_research_budget(mode:&str,query:&str,question:&str,turn:Option<&str>)->u64{
+ if deep_research_requested(mode,query,question,turn){
+  if broad_comparison_scope(mode,query,question)||mode=="web"&&turn.is_some_and(|t|local_review_scope(t).is_none()&&!recipe_intent(mode,query,t)&&review_comparison_requested(query,question,Some(t))){BROAD_COMPARISON_MAX_SECS}else{DEEP_RESEARCH_MAX_SECS}
+ }else{105}
+}
+
 const DEEP_NETWORK_SECS:u64=360;
 static DEEP_SLOT:tokio::sync::Mutex<()>=tokio::sync::Mutex::const_new(());
 fn desired_review_count(text:&str)->u64{
@@ -253,21 +260,28 @@ async fn sources_deep_scope(account:&str,query:&str,local_review:Option<&Value>,
     let Ok(mut child)=command.spawn()else{return unavailable("De lokale openbare onderzoeker kon niet starten.")};
     let attempt=reg.root.map(|root|crate::assignment_register::auto_research_attempt(account,root)).unwrap_or(0);
     let accumulated=if comparison{reg.root.and_then(|root|crate::scout_evidence::load(account,root,scope_query))}else{None};
-    let fingerprints=accumulated.as_ref().map(|s|s.fingerprints()).unwrap_or_default();let verified_urls=accumulated.as_ref().map(|s|s.verified_urls()).unwrap_or_default();let refinements=accumulated.as_ref().filter(|s|s.counts().0>=crate::scout_evidence::MIN_DISCOVERY).map(|s|s.refinements(query)).unwrap_or_default();
-    let mut variants=if crate::tavily::configured(account).await{if comparison{let mut q=refinements.clone();q.extend(comparison_query_variants(query,attempt));let mut seen=std::collections::BTreeSet::new();q.retain(|v|seen.insert(v.clone())&&!fingerprints.contains(&crate::scout_evidence::query_fingerprint("tavily",v,1)));q.truncate(3);q}else{tavily_query_variants(query,local_review,attempt)}}else{Vec::new()};variants.retain(|q|public_parameters("web",q,q));
+    let discovered_urls=accumulated.as_ref().map(|s|s.discovered_urls()).unwrap_or_default();let prior_candidates=accumulated.as_ref().map(|s|s.shortlist_rows()).unwrap_or_default();let credit_remaining=accumulated.as_ref().map(|s|s.remaining_credits()).unwrap_or(0);let fingerprints=accumulated.as_ref().map(|s|s.fingerprints()).unwrap_or_default();let verified_urls=accumulated.as_ref().map(|s|s.verified_urls()).unwrap_or_default();let refinements=accumulated.as_ref().filter(|s|s.counts().0>=crate::scout_evidence::MIN_DISCOVERY).map(|s|s.refinements(query)).unwrap_or_default();
+    let mut variants=if crate::tavily::configured(account).await{if comparison{let mut q=refinements.clone();q.extend(comparison_query_variants(query,attempt));let mut seen=std::collections::BTreeSet::new();q.retain(|v|seen.insert(v.clone())&&!fingerprints.contains(&crate::scout_evidence::query_fingerprint("tavily",v,1)));q.truncate(credit_remaining);q}else{tavily_query_variants(query,local_review,attempt)}}else{Vec::new()};variants.retain(|q|public_parameters("web",q,q));
     let tavily_fingerprints=variants.iter().map(|q|crate::scout_evidence::query_fingerprint("tavily",q,1)).collect::<Vec<_>>();let mut tavily_next=0usize;let mut tavily_blocked=false;
     // Reserve a real final analysis and independent review window inside the
     // existing 480-second detached job. All seven batches remain planned;
     // an actual network deadline is reported by the existing metrics.
-    let network_budget=if comparison{if accumulated.as_ref().is_some_and(|s|s.broad_ready()){180}else{235}}else{DEEP_NETWORK_SECS};
+    let network_budget=if comparison{if accumulated.as_ref().is_some_and(|s|s.broad_ready()){180}else{540}}else{DEEP_NETWORK_SECS};
     let Some(mut stdin)=child.stdin.take()else{return unavailable("Geen lokale broninvoer.")};
-    if stdin.write_all(format!("{}\n",json!({"modus":"deep_web","zoekterm":query,"local_review":local_review,"desired":desired,"recept":recipe,"review_comparison":comparison,"comparison_attempt":attempt,"budget_sec":network_budget,"tavily_count":variants.len(),"durable_evidence":accumulated.is_some(),"known_fingerprints":fingerprints,"verified_urls":verified_urls,"refinements":refinements,"tavily_fingerprints":tavily_fingerprints})).as_bytes()).await.is_err(){return unavailable("De openbare opdracht kon niet worden verwerkt.")}
+    if stdin.write_all(format!("{}\n",json!({"modus":"deep_web","zoekterm":query,"local_review":local_review,"desired":desired,"recept":recipe,"review_comparison":comparison,"comparison_attempt":attempt,"budget_sec":network_budget,"tavily_count":variants.len(),"durable_evidence":accumulated.is_some(),"known_fingerprints":fingerprints,"known_discovered":discovered_urls,"prior_candidates":prior_candidates,"verified_urls":verified_urls,"refinements":refinements,"tavily_fingerprints":tavily_fingerprints})).as_bytes()).await.is_err(){return unavailable("De openbare opdracht kon niet worden verwerkt.")}
     let Some(stdout)=child.stdout.take()else{return unavailable("Geen lokale bronuitvoer.")};let mut lines=BufReader::new(stdout);let mut prior=(0u64,0u64,0u64);
     let collect=async{loop{
         let mut line=String::new();let n=lines.read_line(&mut line).await.ok()?;if n==0||line.len()>128_000{return None}let v=serde_json::from_str::<Value>(&line).ok()?;
         if let Some(fingerprint)=v["attempt_fingerprint"].as_str(){
             if !comparison||accumulated.is_none()||v.as_object().is_none_or(|o|o.len()!=1)||!crate::verified_work_owner(account)||!crate::screen_lock::permitted(true,epoch){return None}
             let ok=reg.root.is_some_and(|root|crate::scout_evidence::note_attempt(account,root,scope_query,fingerprint));if stdin.write_all(format!("{}\n",json!({"ok":ok})).as_bytes()).await.is_err(){return None}if !ok{continue}continue
+        }
+        if let Some(rows)=v["discovery_update"].as_array(){
+            if !comparison||accumulated.is_none()||v.as_object().is_none_or(|o|o.len()!=1)||rows.len()>10||!crate::verified_work_owner(account)||!crate::screen_lock::permitted(true,epoch){return None}
+            let allowed=["url","titel","bron","brontype","research_lens","datum","bronstatus"];
+            if rows.iter().any(|r|r.as_object().is_none_or(|o|o.keys().any(|k|!allowed.contains(&k.as_str())))){return None}
+            let ok=reg.root.is_some_and(|root|crate::scout_evidence::note_discovery(account,root,scope_query,&json!({"discovery_receipts":rows})).is_some());
+            if stdin.write_all(format!("{}\n",json!({"ok":ok})).as_bytes()).await.is_err(){return None}if !ok{return None}continue
         }
         if let Some(index)=v["tavily_request"].as_u64(){
             // The subprocess requests only an ordinal. It cannot supply any
@@ -277,6 +291,10 @@ async fn sources_deep_scope(account:&str,query:&str,local_review:Option<&Value>,
             let q=variants.get(tavily_next)?;tavily_next+=1;
             let permit=||crate::verified_work_owner(account)&&crate::screen_lock::permitted(true,epoch);
             if !permit(){return None}
+            if comparison&&!reg.root.is_some_and(|root|crate::scout_evidence::reserve_credit_attempt(account,root,scope_query)){
+                tavily_blocked=true;if stdin.write_all(b"{\"ok\":false}\n").await.is_err(){return None}continue
+            }
+            if comparison{crate::office::log_event(account,"onderzoek","comparison_credit_attempt","Creditzoekroute gereserveerd","Eén daadwerkelijk gereserveerde extra Tavily-poging; maximaal drie per opdracht sinds deze versie. Historisch verbruik niet afgeleid.",false);}
             let response=match crate::tavily::search(account,q,&permit).await{
                 Ok(v)=>{let rows=v["results"].as_array().cloned().unwrap_or_default();json!({"ok":true,"results":rows.into_iter().take(10).collect::<Vec<_>>()})},
                 Err(_)=>{tavily_blocked=true;json!({"ok":false})}
@@ -285,7 +303,7 @@ async fn sources_deep_scope(account:&str,query:&str,local_review:Option<&Value>,
             continue
         }
         if let Some(p)=v.get("progress"){let (Some(phase),Some(batches),Some(candidates),Some(inspected))=(p["phase"].as_str(),p["batches"].as_u64(),p["candidates"].as_u64(),p["inspected"].as_u64())else{return None};
-            if !matches!(phase,"batch"|"sources")||batches>7||candidates>60||inspected>32||inspected>candidates||batches<prior.0||candidates<prior.1||inspected<prior.2{return None}
+            if !matches!(phase,"batch"|"sources")||batches>(if comparison{24}else{7})||candidates>(if comparison{180}else{60})||inspected>32||inspected>candidates||batches<prior.0||candidates<prior.1||inspected<prior.2{return None}
             prior=(batches,candidates,inspected);if !crate::verified_work_owner(account)||!crate::screen_lock::permitted(true,epoch){return None}
             reg.progress(phase,batches,candidates,inspected);
             continue
@@ -651,7 +669,9 @@ async fn answer_capture_impl(account:&str,mode:&str,query:&str,question:&str,cap
     let (effective,recipe)=if mode=="web"&&!single_article&&revision_scope.is_none(){effective_recipe_query(query,question,turn,last.as_ref())}else{(query.into(),false)};
     let local_scope=if mode=="web"&&!recipe&&!single_article&&revision_scope.is_none(){turn.and_then(local_review_scope).or_else(||local_review_scope(question)).or_else(||local_review_scope(query))}else{None};
     let effective=if let Some(scope)=local_scope.as_ref(){let place=scope["plaats"].as_str().unwrap_or("");let wanted=norm_words(place);let words=norm_words(&effective);if !wanted.is_empty()&&!words.windows(wanted.len()).any(|x|x==wanted.as_slice()){format!("{} in {}",effective,place)}else{effective}}else{effective};
-    let deep=background&&mode=="web"&&reg.root.is_some();let comparison=deep&&!recipe&&!single_article&&local_scope.is_none()&&review_comparison_requested(query,question,turn);let deadline=base_deadline+Duration::from_secs(if deep{DEEP_RESEARCH_MAX_SECS-15}else if background{85}else{41});let desired=if single_article{1}else{desired_review_count(turn.unwrap_or(question))};
+    let deep=background&&mode=="web"&&reg.root.is_some();let comparison=deep&&!recipe&&!single_article&&local_scope.is_none()&&revision_scope.is_none()&&review_comparison_requested(query,question,turn);
+    if comparison&&reg.root.and_then(|root|crate::scout_evidence::load(account,root,query)).is_none(){return ("Ik kon de brede vergelijking niet veilig vastleggen; geen definitieve aanbeveling.".into(),json!([]))}
+    let deadline=base_deadline+Duration::from_secs(if comparison{BROAD_COMPARISON_MAX_SECS-15}else if deep{DEEP_RESEARCH_MAX_SECS-15}else if background{85}else{41});let desired=if single_article{1}else{desired_review_count(turn.unwrap_or(question))};
     let mut data=if deep&&recipe{
         // Try the existing complete open cookbook first, then independent
         // deep Scout (Tavily plus eligible providers), not the same cooldown.
@@ -662,14 +682,14 @@ async fn answer_capture_impl(account:&str,mode:&str,query:&str,question:&str,cap
         let m=&data["research_metrics"];
         if let Some(reason)=m["stop_reason"].as_str().filter(|v|matches!(*v,"planning_uitgeput"|"batchlimiet"|"tijdslimiet"|"kandidaatlimiet"|"bevestigde_selectie")){
             let n=|key:&str,cap:u64|m[key].as_u64().unwrap_or(0).min(cap);
-            crate::office::log_event(account,"onderzoek","research_metrics","Scout brononderzoek",&format!("Batches gepland={} geprobeerd={} gelukt={} kandidaten={} domeinen={} leespogingen={} gelezen={} leesdomeinen={} primair_gelezen={} stop={reason}.",n("planned_batches",7),n("attempted_batches",7),n("successful_batches",7),n("candidates",60),n("candidate_domains",60),n("read_attempts",32),n("read_pages",32),n("read_domains",32),n("primary_read",32)),false);if comparison{let lens=|key:&str|m["comparison_lens_attempts"][key].as_u64().unwrap_or(0).min(7);crate::office::log_event(account,"onderzoek","comparison_lenses","Scout vergelijkingsstrategieën",&format!("Aanbieder/voorzieningen={} onafhankelijke reviews={} bezoekerservaringen={} overige provider={} algemeen={}; zoekstrategie is geen bronbewijs.",lens("official"),lens("reviews"),lens("experiences"),lens("provider"),lens("general")),false);}
+            crate::office::log_event(account,"onderzoek","research_metrics","Scout brononderzoek",&format!("Batches gepland={} geprobeerd={} gelukt={} kandidaten={} domeinen={} leespogingen={} gelezen={} leesdomeinen={} primair_gelezen={} stop={reason}.",n("planned_batches",if comparison{24}else{7}),n("attempted_batches",if comparison{24}else{7}),n("successful_batches",if comparison{24}else{7}),n("candidates",if comparison{180}else{60}),n("candidate_domains",if comparison{180}else{60}),n("read_attempts",32),n("read_pages",32),n("read_domains",32),n("primary_read",32)),false);if comparison{crate::office::log_event(account,"onderzoek","comparison_reused_candidates","Eerder gevonden bronkandidaten opnieuw benut",&format!("Eerder gevonden kandidaten={}; nieuwe unieke kandidaten in deze fase={}. Alleen gecontroleerde bronnen tellen mee voor feiten.",n("reused_candidates",24),n("new_unique_candidates",180)),false);let lens=|key:&str|m["comparison_lens_attempts"][key].as_u64().unwrap_or(0).min(24);crate::office::log_event(account,"onderzoek","comparison_lenses","Scout vergelijkingsstrategieën",&format!("Aanbieder/voorzieningen={} onafhankelijke reviews={} bezoekerservaringen={} overige provider={} algemeen={}; zoekstrategie is geen bronbewijs.",lens("official"),lens("reviews"),lens("experiences"),lens("provider"),lens("general")),false);}
         }
     }
     let mut comparison_ready=false;
     if comparison{if let Some(root)=reg.root{
         let captured=crate::scout_evidence::note_discovery(account,root,query,&data);let remaining=deadline.saturating_duration_since(tokio::time::Instant::now()).as_secs();
-        let saved=if captured.is_some()&&remaining>=105&&data["beschikbaar"]==true{tokio::time::timeout_at(deadline,crate::scout_evidence::verify_and_store(account,root,query,&data,remaining)).await.ok().flatten().or(captured)}else{captured};
-        if let Some(state)=saved{let (discovered,read,verified)=state.counts();let (hosts,own,reviews,both)=state.coverage();comparison_ready=state.broad_ready();let mut retained=state.retained_rows();crate::office::log_event(account,"onderzoek","comparison_accumulated_evidence","Scout hergebruikt eerdere bronbewijzen",&format!("Unieke kandidaatbronnen={discovered}/150; werkelijk gelezen={read}; onafhankelijke bronparafrases={verified}; gelezen domeinen={hosts}; kandidaten eigen bron={own}; onafhankelijke review={reviews}; beide={both}. Alleen bevestigde feiten meegenomen."),false);
+        let saved=if captured.is_some()&&remaining>=115&&data["beschikbaar"]==true{tokio::time::timeout_at(deadline,crate::scout_evidence::verify_and_store(account,root,query,&data,remaining)).await.ok().flatten().or(captured)}else{captured};
+        if let Some(state)=saved{let (discovered,read,verified)=state.counts();let (hosts,own,reviews,both)=state.coverage();comparison_ready=state.broad_ready();let mut retained=state.retained_rows();crate::office::log_event(account,"onderzoek","comparison_accumulated_evidence","Scout hergebruikt eerdere bronbewijzen",&format!("Unieke kandidaatbronnen={discovered}/150; werkelijk gelezen={read}; bronnen met onafhankelijke bronparafrases={verified}; gelezen domeinen={hosts}; kandidaten eigen bron={own}; onafhankelijke review={reviews}; beide={both}. Alleen bevestigde feiten meegenomen."),false);
             if !retained.is_empty(){let current=data["items"].as_array().cloned().unwrap_or_default();let mut used=std::collections::BTreeSet::new();retained.retain(|r|r["url"].as_str().is_some_and(|u|used.insert(u.to_owned())));retained.truncate(6);let mut merged=retained;merged.extend(current.into_iter().filter(|r|r["url"].as_str().is_some_and(|u|used.insert(u.to_owned()))));merged.truncate(22);
                 data["items"]=json!(merged);data["beschikbaar"]=json!(true);data["bron_type"]=json!("scout");data["review_comparison"]=json!(true);data["deep_research"]=json!(true);data["bronnen_gevonden"]=json!(discovered);data["bronnen_gelezen"]=json!(read);data["retained_verified_count"]=json!(verified);
             }
@@ -1000,7 +1020,7 @@ async fn analyse_sources_for_owner_reviewed(mode:&str,question:&str,data:&Value,
     let role=match mode{"nieuws"=>"nieuws","verkeer"=>"route","web"|"formulier"=>"onderzoek",_=>""};
     let instruction=account.and_then(|a|crate::office::specialist_instruction(a,role)).filter(|s|role=="onderzoek"||!s.trim().is_empty());
     let failed=|message:&str|{(if role=="onderzoek"&&instruction.is_some(){if let Some(a)=account{crate::office::record_monitor_problem(a,role,false);}public_review_fallback(mode,data)}else{message.to_owned()},false)};
-    let deep=data["deep_research"]==true;let Ok(_slot)=tokio::time::timeout(Duration::from_secs(if deep{20}else if role=="onderzoek"{8}else{20}),crate::hermes::slot().lock()).await else{return failed("Ik heb de bron opgehaald, maar de lokale analyse is nog bezig met een andere taak.")};
+    let deep=data["deep_research"]==true;let acquired=if deep&&data["review_comparison"]==true{crate::hermes::foreground_slot(Duration::from_secs(30)).await}else{tokio::time::timeout(Duration::from_secs(if deep{20}else if role=="onderzoek"{8}else{20}),crate::hermes::slot().lock()).await.ok()};let Some(_slot)=acquired else{return failed("Ik heb de bron opgehaald, maar de lokale analyse is nog bezig met een andere taak.")};
     let Ok(client)=reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(if deep&&data["review_comparison"]==true{65}else if deep{85}else if background&&role=="onderzoek"{32}else if background{60}else{22})).build()else{return failed("De lokale analyse is niet beschikbaar.")};
     let review_data=deep_evaluation_data(data);let mut body=request(question,&review_data,mode);
     if data["review_comparison"]==true{let prompt=body["messages"][0]["content"].as_str().unwrap_or("");body["messages"][0]["content"]=json!(format!("{prompt}\nDe eigenaar vraagt een vergelijking op basis van openbare reviews. Geef alleen een beargumenteerde voorkeur als minstens twee concreet benoemde vergelijkbare kandidaten uit werkelijk gelezen bronnen blijken, met aantoonbare voor- en nadelen en relevante voorzieningen/voorwaarden uit bronmateriaal, onafhankelijke gebruikerservaringen of beoordelingen, datum/context waar werkelijk zichtbaar. Een zoeklens is alleen een zoekstrategie, nooit een bewijs dat een bron officieel of onafhankelijk is. retained_evidence=true is een eerder daadwerkelijk gelezen en onafhankelijk gecontroleerde eigen bronparafrase met de oorspronkelijke leesdatum, geen nieuw gelezen volledige tekst; gebruik die feiten zonder nieuwe bronclaim. Geef geen verzonnen scores, citaten of reviewranglijst, onderscheid aanbiederclaims en echte onafhankelijke ervaringen. Bij onvoldoende vergelijkbaar bewijs: benoem exact wat wel is onderbouwd en geef geen definitieve voorkeur. Begin uitsluitend met VOLDOENDE: als het antwoord de gewenste echte beargumenteerde vergelijking met voldoende bronbewijs levert; anders begin met ONVOLDOENDE:. Geef daarna het gewone inhoudelijke antwoord. Dit vaste voorvoegsel is alleen voor lokale verwerking."));}
@@ -1033,7 +1053,7 @@ async fn analyse_sources_for_owner_reviewed(mode:&str,question:&str,data:&Value,
       assert!(review_comparison_requested("Center Parcs Benelux reviews","Welke zou je aanbevelen?",None));
       assert!(review_comparison_requested("fictieve verblijven reviews","Vergelijk de beste",None));
       assert!(!review_comparison_requested("fictieve verblijven","Waar liggen ze?",None));
-      let q="fictieve verblijven reviews";let first=comparison_query_variants(q,0);let retry=comparison_query_variants(q,1);assert_eq!(first.len(),3);assert_ne!(first,retry);assert!(broad_comparison_scope("web",q,"Welke is beste op basis van reviews?"));assert!(!broad_comparison_scope("web","kapper in Alkmaar reviews","Welke kapper in Alkmaar is beste op basis van reviews?"));assert!(first.iter().all(|v|v.starts_with(q)));
+      let q="fictieve verblijven reviews";let first=comparison_query_variants(q,0);let retry=comparison_query_variants(q,1);assert_eq!(first.len(),3);assert_ne!(first,retry);assert!(broad_comparison_scope("web",q,"Welke is beste op basis van reviews?"));assert_eq!(detached_research_budget("web",q,"Welke is beste op basis van reviews?",None),BROAD_COMPARISON_MAX_SECS);assert_ne!(detached_research_budget("web","recept lasagne","Zoek een recept",None),BROAD_COMPARISON_MAX_SECS);assert!(!broad_comparison_scope("web","kapper in Alkmaar reviews","Welke kapper in Alkmaar is beste op basis van reviews?"));assert!(first.iter().all(|v|v.starts_with(q)));
       let rows=(0..8).map(|i|json!({"titel":format!("Fictieve bron {i}"),"bron":format!("bron{i}.example"),"bronstatus":"gelezen","brontype":"publicatie","research_lens":(["official","reviews","experiences","provider"][i%4]),"broninhoud":"Fictieve broninformatie. ".repeat(90)})).collect::<Vec<_>>();let d=json!({"deep_research":true,"bron_type":"scout","review_comparison":true,"items":rows});let compact=deep_evaluation_data(&d);assert_eq!(compact["items"].as_array().unwrap().len(),6);assert!(compact.to_string().len()<9500);assert!(compact["items"].as_array().unwrap().iter().all(|r|r["bronstatus"]=="gelezen"&&r["broninhoud"].as_str().unwrap().chars().count()<=1000));
     }
     #[test]fn recipe_uses_bounded_deep_fallback_and_no_continue_question(){

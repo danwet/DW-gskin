@@ -169,9 +169,10 @@ pub(crate) fn record_saved(owner:&str,doc:&Value){
 }
 /// Only the actual accepted combined deep-research job gets an extended
 /// pre-write window. Owner, lock epoch and cancellation remain unchanged.
-pub(crate) fn extend_background_deep(owner:&str,id:u64)->bool{
+pub(crate) fn extend_background_deep(owner:&str,id:u64)->bool{extend_background_deep_budget(owner,id,crate::public_info::DEEP_RESEARCH_MAX_SECS)}
+pub(crate) fn extend_background_deep_budget(owner:&str,id:u64,budget:u64)->bool{
     let Ok(mut slot)=BACKGROUND.lock()else{return false};let Some(b)=slot.as_mut().filter(|b|b.id==id&&b.claim.is_none()&&background_valid(b,owner))else{return false};
-    b.max_age=Duration::from_secs(crate::public_info::DEEP_RESEARCH_MAX_SECS+120);true
+    b.max_age=Duration::from_secs(budget.clamp(crate::public_info::DEEP_RESEARCH_MAX_SECS,crate::public_info::BROAD_COMPARISON_MAX_SECS)+120);true
 }
 fn background_valid(b:&Background,owner:&str)->bool{b.owner==owner&&b.at.elapsed()<b.max_age&&ready(owner)&&crate::screen_lock::permitted(true,b.epoch)}
 fn clean_text(v:&str,max:usize)->String{v.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(max).collect()}
@@ -362,6 +363,7 @@ fn one_article_memo(query:&str,data:&Value)->Option<Job>{
  Some(Job::Create{label:label(&title,&title),title,subtitle:"Samenvatting van één artikel".into(),blocks,research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64),media_context:None})
 }
 fn research_job(query:&str,data:&Value,answer:&str)->Option<Job>{
+    if data["comparison_pending"]==true{return None}
     if data["beschikbaar"]!=true{return None}
     if data["bron_type"]=="weer"{return weather_memo(data)}
     let items=data["items"].as_array()?;if items.is_empty(){return None}
