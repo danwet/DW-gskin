@@ -2,6 +2,7 @@
 
 import { isGskin2, skins } from "@/lib/settings";
 import KaartPaletPicker from "./KaartPaletPicker";
+import {KAART_ZOOM_GRENZEN,KAART_ZOOM_EVENT,leesKaartZoom,bewaarKaartZoom,type KaartZoom,type KaartZoomEvent} from "@/lib/gev/kaart-zoom";
 import { hueLampen, type HueLamp } from "@/lib/hue";
 import { HueCustomLights } from "./HueCustomLights";
 import { HUIS_NAMEN } from "@/lib/hue/street";
@@ -105,13 +106,13 @@ type Pagina =
   | { id: "tavily" }
   | { id: "handtekening" }
   | { id: "weergave" }
+  | { id: "kaart" }
   | { id: "weergave-keuze" }
   | { id: "notitie" }
   | { id: "notitie-font" }
   | { id: "notitie-tekstgrootte" }
   | { id: "lokale-engine" }
   | { id: "skin-keuze" }
-  | { id: "versie-keuze" }
   | { id: "weggewerkt-keuze" }
   | { id: "temperatuur-keuze" }
   | { id: "weerlocatie-keuze" }
@@ -595,7 +596,7 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
     notitie: "Notitie",
     "notitie-font": "Font",
     "notitie-tekstgrootte": "Tekstgrootte",
-    "versie-keuze": "Gskin-versie",
+    kaart: "Kaart",
     "skin-keuze": "Skin",
     "lokale-engine": "Lokale AI",
     "weggewerkt-keuze": "Weggewerkt",
@@ -896,15 +897,12 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
         );
       case "weergave":
         if(breed)return <div className="focus-settings-tilegrid">
-          <DesktopGroep titel="Weergave"><DesktopRij icon="display" label="Gskin-versie" value={isGskin2(settings.skin)?"Gskin 2.0":"Gskin 1.0"} onClick={()=>duw({id:"versie-keuze"})}/><DesktopRij icon="layers" label="Skin" value={skins[settings.skin]} onClick={()=>duw({id:"skin-keuze"})}/><DesktopRij icon="display" label="Kleurmodus" sub="Licht, donker of systeem" value={THEMA_OPTIES.find(o=>o.id===settings.theme)?.label??"Systeem"} onClick={()=>duw({id:"weergave-keuze"})}/><DesktopRij icon="type" label="Notitie" sub="Font en tekstgrootte" value={notitieFontLabel(settings.notitieFont)} onClick={()=>duw({id:"notitie"})}/><DesktopRij icon="type" label="Tekst zoom" value={`${settings.zoom}%`} onClick={()=>duw({id:"zoom"})}/><DesktopRij icon="display" label="Weggewerkt" sub="Afgehandelde items tonen of verbergen" value={settings.toonWeggewerkt?"Toon":"Verberg"} onClick={()=>duw({id:"weggewerkt-keuze"})}/></DesktopGroep>
+          <DesktopGroep titel="Weergave"><DesktopRij icon="layers" label="Skin" value={skins[settings.skin]} onClick={()=>duw({id:"skin-keuze"})}/><DesktopRij icon="display" label="Kleurmodus" sub="Licht, donker of systeem" value={THEMA_OPTIES.find(o=>o.id===settings.theme)?.label??"Systeem"} onClick={()=>duw({id:"weergave-keuze"})}/><DesktopRij icon="layers" label="Kaart" sub="Zoomniveau en kaartkleuren" onClick={()=>duw({id:"kaart"})}/><DesktopRij icon="type" label="Notitie" sub="Font en tekstgrootte" value={notitieFontLabel(settings.notitieFont)} onClick={()=>duw({id:"notitie"})}/><DesktopRij icon="type" label="Tekst zoom" value={`${settings.zoom}%`} onClick={()=>duw({id:"zoom"})}/><DesktopRij icon="display" label="Weggewerkt" sub="Afgehandelde items tonen of verbergen" value={settings.toonWeggewerkt?"Toon":"Verberg"} onClick={()=>duw({id:"weggewerkt-keuze"})}/></DesktopGroep>
           <DesktopGroep titel="Inhoud"><DesktopRij icon="mail" label="Handtekening" sub="E-mailhandtekening" onClick={()=>duw({id:"handtekening"})}/><DesktopRij icon="mail" label="Mailgeheugen" sub="Voorkeuren bij de mailbeoordeling" onClick={()=>duw({id:"mail-geheugen"})}/><DesktopRij icon="weather" label="Temperatuur" value={settings.units==="c"?"Celsius":"Fahrenheit"} onClick={()=>duw({id:"temperatuur-keuze"})}/><DesktopRij icon="weather" label="Weerlocatie" sub="Gebruik je actuele locatie of een stad" value={settings.locationMode==="auto"?"Detecteer":settings.city||"Gebruik een stad"} onClick={()=>duw({id:"weerlocatie-keuze"})}/></DesktopGroep>
-          <KaartPaletPicker account={account?.email??""} theme={settings.theme}/>
         </div>;
         return (
           <Scherm titel="Weergave" onTerug={terug}>
             <Kaart>
-              <Rij label="Gskin-versie" waarde={isGskin2(settings.skin) ? "Gskin 2.0" : "Gskin 1.0"}
-                onClick={() => duw({ id: "versie-keuze" })} />
               <Rij
                 label="Skin"
                 waarde={skins[settings.skin]}
@@ -933,6 +931,11 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
             </Kaart>
           </Scherm>
         );
+      case "kaart":
+        return <Scherm titel="Kaart" onTerug={terug}>
+          <KaartZoomInstellingen key={account?.email??""} account={account?.email??""}/>
+          <KaartPaletPicker account={account?.email??""} theme={settings.theme}/>
+        </Scherm>;
       case "notitie":
         return (
           <Scherm titel="Notitie" onTerug={terug}>
@@ -1021,27 +1024,11 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
             </p>
           </Scherm>
         );
-      case "versie-keuze":
-        return (
-          <Scherm titel="Gskin-versie" onTerug={terug}>
-            <Kaart>
-              {[settings.skin1, settings.skin2].map((skin, index) => (
-                <KeuzeRij key={index} label={index === 0 ? "Gskin 1.0" : "Gskin 2.0"}
-                  gekozen={isGskin2(settings.skin) === (index === 1)}
-                  onClick={() => {
-                    if (isGskin2(settings.skin) === (index === 1)) return;
-                    if (!breed&&(skin === "cards") !== (settings.skin === "cards")) hervatNaSkin = { id: "versie-keuze" };
-                    updateSettings({ skin });
-                  }} />
-              ))}
-            </Kaart>
-          </Scherm>
-        );
       case "skin-keuze":
         return (
           <Scherm titel="Skin" onTerug={terug}>
             <Kaart>
-              {(isGskin2(settings.skin) ? ["gskin2", "minimal"] as const : ["cards", "dashboard"] as const).map(skin => (
+              {(breedPlatform||isGskin2(settings.skin) ? ["gskin2", "minimal"] as const : ["cards", "dashboard"] as const).map(skin => (
                 <KeuzeRij key={skin} label={skins[skin]} gekozen={settings.skin === skin}
                   onClick={() => {
                     if (settings.skin === skin) return;
@@ -1435,6 +1422,12 @@ export function InstellingenView({ embedded = false }: { embedded?: boolean } = 
     </div>
     </InstellingenEmbedContext.Provider>
   );
+}
+
+function KaartZoomInstellingen({account}:{account:string}){
+ const [zoom,zetZoom]=useState<KaartZoom>(()=>leesKaartZoom(account));
+ useEffect(()=>{zetZoom(leesKaartZoom(account));const wijzig=(e:Event)=>{const v=(e as CustomEvent<KaartZoomEvent>).detail;if(v?.account?.trim().toLowerCase()===account.trim().toLowerCase())zetZoom(v.zoom);};window.addEventListener(KAART_ZOOM_EVENT,wijzig);return()=>window.removeEventListener(KAART_ZOOM_EVENT,wijzig);},[account]);
+ return <DesktopGroep titel="Zoomniveau"><div className="space-y-5 px-4 py-4">{([['rust','Rustweergave'],['straat','Stratenweergave']] as const).map(([veld,label])=>{const grens=KAART_ZOOM_GRENZEN[veld];return <div key={veld}><label htmlFor={`kaart-zoom-${veld}`} className="block text-[14px] font-medium text-[var(--ink)]">{label}</label><input id={`kaart-zoom-${veld}`} type="range" min={grens.min} max={grens.max} step={grens.step} value={grens.min+grens.max-zoom[veld]} aria-valuetext={`${zoom[veld].toLocaleString('nl-NL')} kilometer hoogte`} disabled={!account} onChange={event=>{const volgende={...zoom,[veld]:grens.min+grens.max-Number(event.target.value)};zetZoom(volgende);bewaarKaartZoom(account,volgende);}} className="mt-3 w-full accent-[var(--atelier-accent,var(--blue))]"/><div className="mt-1 flex justify-between text-[11px] text-[var(--muted)]"><span>Uitgezoomd</span><span>Ingezoomd</span></div></div>})}</div></DesktopGroep>;
 }
 
 function DesktopGroep({titel,children}:{titel:string;children:React.ReactNode}){

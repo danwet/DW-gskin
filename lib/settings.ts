@@ -86,7 +86,12 @@ export function loadSettings(standaardSkin: Settings["skin"] = "cards"): Setting
     settings.hermesAan = settings.hermesAan === true;
     settings.skin1 = settings.skin1 === "dashboard" ? "dashboard" : "cards";
     settings.skin2 = settings.skin2 === "minimal" ? "minimal" : "gskin2";
-    Object.assign(settings, metSkin(settings, isSkin(parsed.skin) ? parsed.skin : standaardSkin));
+    const opgeslagenSkin=isSkin(parsed.skin)?parsed.skin:standaardSkin;
+    // Gskin 1.0 is retired on desktop only. Retain the user's previous
+    // Gskin2 variant and every other preference; the mobile cards renderer
+    // is still the established PWA layout.
+    const oudeDesktopSkin=isGskin2(standaardSkin)&&!isGskin2(opgeslagenSkin);
+    Object.assign(settings,metSkin(settings,oudeDesktopSkin?settings.skin2:opgeslagenSkin));
     if (!["light","dark","system"].includes(settings.theme)) settings.theme = "system";
     if (!isNotitieFont(settings.notitieFont)) settings.notitieFont = DEFAULT_NOTITIE_FONT;
     if (!Number.isFinite(settings.notitieTekstgrootte)) settings.notitieTekstgrootte = 100;
@@ -103,7 +108,7 @@ export function loadSettings(standaardSkin: Settings["skin"] = "cards"): Setting
       settings.displayName = defaultSettings.displayName;
     }
     const unknownKey = Object.keys(parsed).some((key) => !(key in defaultSettings));
-    if (unknownKey) saveSettings(settings);
+    if (unknownKey||oudeDesktopSkin){try{saveSettings(settings);}catch{/* Keep the migrated in-memory preferences. */}}
     return settings;
   } catch {
     return metSkin(defaultSettings, standaardSkin);

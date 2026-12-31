@@ -16,7 +16,7 @@ export const desktopSettingsGroups = [
     {id:"brein",label:"Het Brein",icon:"brain",omschrijving:"Eén gedeeld, lokaal geheugen. Jij bepaalt wat bewaard blijft.",zoek:"brein geheugen herinneringen categorie feiten"},
   ]},
   {label:"Focus Studio",items:[
-    {id:"weergave",label:"Weergave",icon:"display",omschrijving:"Presentatie, mail en de informatie die je dashboard toont.",zoek:"weergave focus skin versie licht donker kleurmodus kaart kaartkleuren kaartpalet palet stratenkaart notities font typografie zoom tekstgrootte weggewerkt mailgeheugen handtekening temperatuur weerlocatie celsius fahrenheit"},
+    {id:"weergave",label:"Weergave",icon:"display",omschrijving:"Presentatie, mail en de informatie die je dashboard toont.",zoek:"weergave focus skin licht donker kleurmodus kaart kaartkleuren kaartpalet palet stratenkaart zoomniveau rustweergave stratenweergave inzoomen uitzoomen notities font typografie zoom tekstgrootte weggewerkt mailgeheugen handtekening temperatuur weerlocatie celsius fahrenheit"},
     {id:"thuis",label:"Thuis",icon:"home",omschrijving:"Je woning, apparaten en afvalkalender.",zoek:"thuis hue lampen verlichting sonos geluid afvalkalender hvc huisnummer postcode"},
     {id:"status",label:"Systeem",icon:"shield",omschrijving:"Technische status, synchronisatie en diagnose.",zoek:"systeem status supabase opslag tabellen scans cron sessie triage mail verwerkt diagnose synchronisatie"},
   ]},
@@ -27,7 +27,7 @@ const doorverwijzing:Record<string,DesktopSettingsRoot>={
   account:"account",koppelingen:"koppelingen",socialit:"koppelingen",gmail:"koppelingen","gmail-koppeling":"koppelingen",youtube:"koppelingen",taken:"koppelingen","focus-notities":"koppelingen","windy-webcams":"koppelingen",tavily:"koppelingen",
   "ai-accounts":"ai-accounts",hermes:"ai-accounts",phonic:"ai-accounts","phonic-dashboard":"ai-accounts","phonic-instellingen":"assistent","phonic-account":"ai-accounts","lokale-engine":"ai-accounts","provider-keuze":"ai-accounts",
   assistent:"assistent","phonic-gesprek":"assistent",persoonlijk:"assistent",agents:"agents",opdrachten:"opdrachten",logboek:"logboek",brein:"brein",
-  weergave:"weergave","weergave-keuze":"weergave",notitie:"weergave","notitie-font":"weergave","notitie-tekstgrootte":"weergave","skin-keuze":"weergave","versie-keuze":"weergave","weggewerkt-keuze":"weergave","temperatuur-keuze":"weergave","weerlocatie-keuze":"weergave",zoom:"weergave",handtekening:"weergave","mail-geheugen":"weergave",
+  weergave:"weergave","weergave-keuze":"weergave",notitie:"weergave","notitie-font":"weergave","notitie-tekstgrootte":"weergave","skin-keuze":"weergave",kaart:"weergave","weggewerkt-keuze":"weergave","temperatuur-keuze":"weergave","weerlocatie-keuze":"weergave",zoom:"weergave",handtekening:"weergave","mail-geheugen":"weergave",
   thuis:"thuis",hue:"thuis",sonos:"thuis",afvalkalender:"thuis",status:"status","status-metric":"status",verwerkt:"status",triage:"status",
 };
 export function desktopSettingsRoot(id:string|null|undefined):DesktopSettingsRoot{return id&&doorverwijzing[id]||"account";}

@@ -15,7 +15,7 @@ const parts={
  'next/link':'export default function Link({children,...props}){return <a {...props}>{children}</a>}',
  'next/navigation':'export const useRouter=()=>({push(){}});export const usePathname=()=>"/instellingen";export const useSearchParams=()=>new URLSearchParams(location.search);',
 };
-for(const [file,exports] of Object.entries({HueCustomLights:['HueCustomLights'],HermesOffice:['HermesOffice'],YouTube:['YouTubeAccount'],Sonos:['SonosInstellingen'],XAccounts:['XAccounts'],PersoonlijkeInstellingen:['PersoonlijkeInstellingen'],HermesInstellingen:['AgentInstellingen','HermesAgentInstellingen','PhonicMenu','SamInstellingen'],PhonicInstellingen:['PhonicInstellingen'],BreinInstellingen:['BreinInstellingen'],MailGeheugen:['MailVoorkeuren'],HandledView:['VerwerkteLijst'],AgentView:['AgentView'],MobieleLijst:['MobieleLijst'],'kit/modal':['Modal']}))parts[file]=exports.map(name=>'export function '+name+'(){return null}').join(';');
+for(const [file,exports] of Object.entries({HueCustomLights:['HueCustomLights'],HermesOffice:['HermesOffice','HermesOfficeLog','HermesAssignments'],YouTube:['YouTubeAccount'],Sonos:['SonosInstellingen'],XAccounts:['XAccounts'],PersoonlijkeInstellingen:['PersoonlijkeInstellingen'],HermesInstellingen:['AgentInstellingen','HermesAgentInstellingen','PhonicMenu','SamInstellingen'],PhonicInstellingen:['PhonicInstellingen'],BreinInstellingen:['BreinInstellingen'],MailGeheugen:['MailVoorkeuren'],HandledView:['VerwerkteLijst'],AgentView:['AgentView'],MobieleLijst:['MobieleLijst'],'kit/modal':['Modal']}))parts[file]=exports.map(name=>'export function '+name+'(){return null}').join(';');
 const entry=`import React from "react";import {createRoot} from "react-dom/client";import Page from "./app/(dashboard)/instellingen/page";if(new URLSearchParams(location.search).has("fixture-pwa"))Object.defineProperty(navigator,"standalone",{value:true});window.requests=[];window.fetch=async (url,options)=>{window.requests.push([String(url),options?.method]);return new Response(JSON.stringify({profile:{displayName:"Fictief",emailName:"Fictief Account"},providers:{openai:{enabled:true,model:"test"}},defaultProvider:"openai",email:{signature:""},gmail:{connection:null},auth:{},supabase:{missing:[]}}),{status:200})};createRoot(document.getElementById("root")).render(<Page/>);`;
 let server,chrome,socket;
 try{
@@ -34,7 +34,18 @@ try{
  await js('[...document.querySelectorAll(".focus-settings-navbtn")].find(b=>b.textContent==="Weergave").click()');
  await wait('document.querySelector("[data-settings-root=weergave]")?.textContent.includes("Weerlocatie")');
  const picker='document.querySelector("[data-kaart-palet-picker]")';
+ assert.equal(await js('!!'+picker),false,'palette belongs only in Kaart');
+ assert.equal(await js('document.querySelector(".focus-settings-content").textContent.includes("Gskin-versie")'),false);
+ await js('[...document.querySelectorAll(".focus-settings-content button")].find(b=>b.querySelector("strong")?.textContent==="Kaart").click()');
  await wait(picker+'?.querySelectorAll("input[type=radio]").length===7');
+ assert.equal(await js('document.querySelector("#kaart-zoom-rust").value'),"210");
+ assert.equal(await js('document.querySelector("#kaart-zoom-straat").value'),"36.5");
+ await js('document.querySelector("#kaart-zoom-rust").focus()');
+ await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
+ await wait('JSON.parse(localStorage.getItem("focus:kaart-zoom:v1:fixture@example.invalid")||"null")?.rust===115');
+ await js('document.querySelector("#kaart-zoom-straat").focus()');
+ await cdp('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});await cdp('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
+ await wait('JSON.parse(localStorage.getItem("focus:kaart-zoom:v1:fixture@example.invalid")||"null")?.straat===6.5');
  assert.equal(await js(picker+'.querySelectorAll("input:checked").length'),0);
  assert.equal(await js('localStorage.getItem("focus:kaart-palet:v1:fixture@example.invalid")'),null,'no automatic storage or taste');
  assert.equal(await js(picker+'.querySelector("input[value=\'08\']").getAttribute("aria-label")'),'Monochroom');
@@ -59,12 +70,14 @@ try{
  await js('[...document.querySelectorAll(".focus-settings-content button")].find(b=>b.textContent.includes("Hermes")).click()');
  await wait('document.querySelector(".focus-settings-content")?.textContent.includes("Deze instelling wordt op je Mac beheerd")');
  assert.equal(await js('window.requests.some(r=>r[0].startsWith("/native/")||r[1]==="PUT")'),false);
- const openWeergave=async()=>{await wait('!!document.querySelector("button.focus-settings-navbtn")');await js('[...document.querySelectorAll(".focus-settings-navbtn")].find(b=>b.textContent==="Weergave").click()');await wait(picker+'?.querySelectorAll("input[type=radio]").length===7');};
+ const openWeergave=async()=>{await wait('!!document.querySelector("button.focus-settings-navbtn")');await js('[...document.querySelectorAll(".focus-settings-navbtn")].find(b=>b.textContent==="Weergave").click()');await wait('[...document.querySelectorAll(".focus-settings-content button")].some(b=>b.querySelector("strong")?.textContent==="Kaart")');await js('[...document.querySelectorAll(".focus-settings-content button")].find(b=>b.querySelector("strong")?.textContent==="Kaart").click()');await wait(picker+'?.querySelectorAll("input[type=radio]").length===7');};
  await cdp('Page.enable');await cdp('Page.navigate',{url:url+'?fixture-other=1'});await openWeergave();
  assert.equal(await js(picker+'.querySelectorAll("input:checked").length'),0,'other account must not inherit taste');
+ assert.equal(await js('document.querySelector("#kaart-zoom-rust").value'),"210");assert.equal(await js('document.querySelector("#kaart-zoom-straat").value'),"36.5");
  assert.equal(await js('localStorage.getItem("focus:kaart-palet:v1:other-fixture@example.invalid")'),null);
  await cdp('Page.navigate',{url:url+'?fixture-native=1'});await openWeergave();
  await wait(picker+'.querySelector("input[value=\'06\']").checked');
+ assert.equal(await js('document.querySelector("#kaart-zoom-rust").value'),"215");assert.equal(await js('document.querySelector("#kaart-zoom-straat").value'),"37");
  await js(picker+'.querySelector(".focus-palet-terug").click()');
  await wait(picker+'.querySelectorAll("input:checked").length===0');
  assert.equal(await js('localStorage.getItem("focus:kaart-palet:v1:fixture@example.invalid")'),null,'reset preserves legacy without extra taste');

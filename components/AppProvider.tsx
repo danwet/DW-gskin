@@ -237,8 +237,8 @@ export function AppProvider({ children, desktop = false }: { children: React.Rea
 
   useLayoutEffect(() => {
     lokaleAfvalInstellingen.current = leesLokaleAfvalInstellingen();
-    // A new wide browser gets Focus Studio; existing explicit skin settings
-    // are honoured by loadSettings. Mobile/PWA defaults and native flag stay separate.
+    // Wide desktop always uses the Focus Studio renderer; older desktop
+    // skins migrate in loadSettings. Mobile/PWA defaults remain separate.
     const breedWeb = !desktop && webKaartToegestaan();
     const opgeslagen = loadSettings(desktop || breedWeb ? "gskin2" : "cards");
     setSettings(desktop ? { ...opgeslagen, lokaleEngine: "ollama", toonWeggewerkt: false } : opgeslagen);

@@ -23,6 +23,7 @@ import {kaartPopupPositie} from '@/lib/gev/kaart-popup';
 import KaartObjectAfbeelding from './KaartObjectAfbeelding';
 import KaartWebcamAfbeelding from './KaartWebcamAfbeelding';
 import {KAART_PALET_EVENT,leesKaartPalet,type KaartPaletEvent} from '@/lib/gev/kaart-palet';
+import {KAART_ZOOM_EVENT,leesKaartZoom,normaleKaartHoogte,isNormaleOmgeving,type KaartZoomEvent} from '@/lib/gev/kaart-zoom';
 
 type Viewer=import('@/lib/gev/kaart-viewer-contract').KaartRenderer;
 import type {FocusKaartProps as Props} from "./FocusKaart";
@@ -63,6 +64,8 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   useEffect(()=>{webLocatieGevraagd.current=false;webLocatieToegestaan.current=false;webLocatieBron.current=null;macLocatiePoging.current=null;setWebLocatieFout(null);return()=>{webLocatieVersie.current++;};},[account]);
   // The retired native glass trial must never reactivate from saved preferences.
   useEffect(()=>{try{localStorage.removeItem('focus:native-glass-trial')}catch{}},[]);
+  const zoomVoorkeur=useRef(leesKaartZoom(account));
+  useEffect(()=>{zoomVoorkeur.current=leesKaartZoom(account);const wijzig=(e:Event)=>{const d=(e as CustomEvent<KaartZoomEvent>).detail;if(d?.account===account)zoomVoorkeur.current=d.zoom;};window.addEventListener(KAART_ZOOM_EVENT,wijzig);return()=>window.removeEventListener(KAART_ZOOM_EVENT,wijzig);},[account]);
   const voorkeur=useRef<KaartVoorkeur>({basis:'satelliet',lagen:[]});
   const [laag,setLaag]=useState<KaartLaag>('satelliet'),[menu,setMenu]=useState(false),[label,setLabel]=useState('Wereld');
   const [laagBezig,setLaagBezig]=useState(false);
@@ -242,7 +245,8 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     signal.addEventListener('abort',cancel,{once:true});
     timer=setTimeout(()=>{if(signal.aborted||vergrendeld.current||!zichtbaar.current){finish(false);return;}v.vlieg(doel,reduced()?0:2.1,finish);},0);
   });
-  const locatieDoel=()=>{const doel=module.current?.rustDoel(locatie.current??laatstBekendeKaart.current);return doel&&webLocatieBron.current==='mac'?{...doel,label:'Kaart'}:doel;};
+  const locatieDoel=()=>{const p=locatie.current??laatstBekendeKaart.current;const doel=module.current?.rustDoel(p);if(!doel||!p)return doel;return {...doel,hoogte:normaleKaartHoogte(zoomVoorkeur.current,voorkeur.current.basis,false),label:webLocatieBron.current==='mac'?'Kaart':doel.label};};
+  const actieveHoogte=()=>normaleKaartHoogte(zoomVoorkeur.current,voorkeur.current.basis,true);
   const terug=()=>{const doel=locatieDoel();if(doel)vlieg(doel);else geefRustVrij();};
   // The initial OS fix may arrive through the unlock/visibility callback
   // before the vector style has loaded. Keep that idle camera intent rather
@@ -278,7 +282,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
       const p={lat:Math.round(position.coords.latitude*100)/100,lon:Math.round(position.coords.longitude*100)/100};
       if(!module.current.geldigPunt(p)){geenLocatie('Locatie is niet beschikbaar.');return;}
       webLocatieToegestaan.current=true;webLocatieBron.current='browser';locatie.current=p;setGps(true);setWebLocatieMelding('');
-      const doel=module.current.rustDoel(p);if(actiefRef.current)vlieg({...doel,hoogte:36000});else werkRustGpsBij(true);
+      const doel=module.current.rustDoel(p);if(actiefRef.current)vlieg({...doel,hoogte:actieveHoogte()});else werkRustGpsBij(true);
     },error=>{if(geldig()){if(error.code===1)webLocatieToegestaan.current=false;geenLocatie(error.code===1?'Geen locatietoegang. Sta locatie toe in de site-instellingen van je browser.':'Locatie niet beschikbaar. De wereldkaart blijft beschikbaar.');}},
     {enableHighAccuracy:false,timeout:6000,maximumAge:0});
   };
@@ -295,11 +299,11 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     void workBridgeRequest({capability:'mac-locatie'},AbortSignal.any([c.signal,AbortSignal.timeout(20000)])).then(data=>{
       if(c.signal.aborted||versie!==webLocatieVersie.current||webLocatieBron.current==='browser'||!zichtbaar.current||webPrivacy.current||document.visibilityState!=='visible'||!module.current||!data||typeof data!=='object')return;
       const p=leesMacKaartLocatie(data);if(!p)return;
-      webLocatieBron.current='mac';locatie.current=p;setGps(true);setWebLocatieMelding('');const doel=locatieDoel();if(actiefRef.current&&doel)vlieg({...doel,hoogte:36000});else werkRustGpsBij(true);
+      webLocatieBron.current='mac';locatie.current=p;setGps(true);setWebLocatieMelding('');const doel=locatieDoel();if(actiefRef.current&&doel)vlieg({...doel,hoogte:actieveHoogte()});else werkRustGpsBij(true);
     }).catch(()=>{});
     return()=>c.abort();
   },[native,webLocatieFout,brugMacLocatieOnline,klaar,beschikbaar,verborgen,privacyOccluded,account]);
-  const mijnOmgeving=()=>{if(native){terug();return;}void vraagWebLocatie(true);};
+  const mijnOmgeving=()=>{if(native){if(actiefRef.current&&voorkeur.current.basis==='kaart'&&locatie.current){const doel=locatieDoel();if(doel)vlieg({...doel,hoogte:actieveHoogte()});}else terug();return;}void vraagWebLocatie(true);};
   const werkrouteInBeeld=useRef(false);
   const routeTeller=useRef(0);
   const [werkrouteVersie,setWerkrouteVersie]=useState<number|null>(null);
@@ -370,7 +374,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   useEffect(()=>{setWebRouteBezig(false);setWebLocatieMelding('');return()=>{webRouteAbort.current?.abort();webRouteAbort.current=null;};},[account]);
   useEffect(()=>{if(brugRouteOnline)setWebLocatieMelding(v=>v==='Mac tijdelijk niet beschikbaar. Verbinding controleren…'?'':v);},[brugRouteOnline]);
 
-  const open=()=>{if(!klaar)return;const doel=locatieDoel();if(doel&&(locatie.current??laatstBekendeKaart.current)&&!reduced()&&live.length===0)viewer.current?.verzachtStraatOpenen(2.1);onActief(true);if(doel&&(locatie.current??laatstBekendeKaart.current))vlieg({...doel,hoogte:laag==='kaart'?7000:36000});};
+  const open=()=>{if(!klaar)return;const doel=locatieDoel();if(doel&&(locatie.current??laatstBekendeKaart.current)&&!reduced()&&live.length===0)viewer.current?.verzachtStraatOpenen(2.1);onActief(true);if(doel&&(locatie.current??laatstBekendeKaart.current))vlieg({...doel,hoogte:actieveHoogte()});};
   useEffect(()=>{viewer.current?.interactie(actief&&!verborgen&&!privacyOccluded);},[actief,verborgen,privacyOccluded,klaar]);
   useEffect(()=>{if(!klaar)return;viewer.current?.palet(leesKaartPalet(account));const wijzig=(e:Event)=>{const d=(e as CustomEvent<KaartPaletEvent>).detail;if(d?.account===account)viewer.current?.palet(d.id);};window.addEventListener(KAART_PALET_EVENT,wijzig);return()=>window.removeEventListener(KAART_PALET_EVENT,wijzig);},[klaar,account]);
   useEffect(()=>{const wasActief=actiefRef.current;actiefRef.current=actief;if(actief){rustGpsWacht.current=false;rustVluchtWacht.current=false;wisRustProbe();}else{if(wasActief)rustVluchtWacht.current=true;setMenu(false);wisWerkroute(false);terug();}},[actief]);
@@ -428,7 +432,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     const key=(e:KeyboardEvent)=>{if(e.key==='Escape'&&actiefRef.current){onActief(false);}};window.addEventListener('keydown',key);
     return()=>{disposed=true;rendererGereed.current=false;rustGpsWacht.current=false;rustVluchtWacht.current=false;controller.abort();clearInterval(timer);clearTimeout(herhaal);clearTimeout(verval);cancelFlight();resize?.disconnect();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('gskin:screen-lock',lock);window.removeEventListener('keydown',key);viewer.current?.destroy();viewer.current=null;module.current=null;locatie.current=null;};
   },[account,hostChecked,host,native,platform]);
-  const kies=async(next:KaartLaag)=>{if(next===laag)return laag;if(!viewer.current||laagBezig)return null;setLaagBezig(true);try{const actual=await viewer.current.laag(next);if(actual){setLaag(actual);voorkeur.current={...voorkeur.current,basis:next};bewaarKaartVoorkeur(account,voorkeur.current);}return actual;}catch{return null;}finally{setLaagBezig(false);}};
+  const kies=async(next:KaartLaag)=>{if(next===laag)return laag;if(!viewer.current||laagBezig)return null;const v=viewer.current;const stand=v.cameraStand();const p=locatie.current??laatstBekendeKaart.current;const versie=flightVersie.current;const eerdereHoogte=actieveHoogte();const normaleStand=isNormaleOmgeving(stand,p,eerdereHoogte,label,actiefRef.current,werkrouteInBeeld.current);setLaagBezig(true);try{const actual=await v.laag(next);if(actual){setLaag(actual);voorkeur.current={...voorkeur.current,basis:actual};bewaarKaartVoorkeur(account,voorkeur.current);if(normaleStand&&next==='kaart'&&actual==='kaart'&&v===viewer.current&&versie===flightVersie.current&&isNormaleOmgeving(v.cameraStand(),p,eerdereHoogte,label,actiefRef.current,werkrouteInBeeld.current))vlieg({...v.cameraStand(),hoogte:actieveHoogte(),label});}return actual;}catch{return null;}finally{setLaagBezig(false);}};
   useEffect(()=>{
     const listener=(e:Event)=>{const d=(e as CustomEvent<KaartBedienEvent>).detail;if(!d?.opdracht||!d.signal||d.signal.aborted)return;
       const opdracht=d.opdracht;
@@ -440,7 +444,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
         if(opdracht.actie==='basis'){const actual=await kies(opdracht.waarde as KaartLaag);return {beschikbaar:actual!==null,resultaat:actual==='kaart'?'Stratenkaart':'Satellietkaart'};}
         if(opdracht.actie==='laag'){const id=opdracht.waarde as LaagId;if(!laagBeschikbaar(id))return {beschikbaar:false,reden:'Deze live laag is niet beschikbaar zonder Focus voor Mac.'};const next=opdracht.aan?[...new Set([...live,id])]:live.filter(x=>x!==id);if(id==='vliegtuigen'&&opdracht.aan&&!live.includes(id)){const z=leesVliegtuigZicht(voorkeur.current.vliegtuigZicht);if(!z.civiel&&!z.militair){voorkeur.current.vliegtuigZicht={civiel:true,militair:true};setVliegtuigZicht(voorkeur.current.vliegtuigZicht);}}voorkeur.current={...voorkeur.current,lagen:next};setLive(next);bewaarKaartVoorkeur(account,voorkeur.current);if(opdracht.aan&&!actief)open();return {beschikbaar:true,resultaat:`Kaartlaag ${opdracht.aan?'ingeschakeld':'uitgeschakeld'}`};}
         if(opdracht.actie==='wereld'){onActief(true);vlieg(mod.kaartWereld());return {beschikbaar:true,resultaat:'Wereldkaart'};}
-        if(opdracht.actie==='omgeving'){if(!locatie.current)return {beschikbaar:false,reden:'Geen actuele Mac-locatie.'};onActief(true);vlieg({...mod.rustDoel(locatie.current),hoogte:36000});return {beschikbaar:true,resultaat:'Omgeving getoond'};}
+        if(opdracht.actie==='omgeving'){if(!locatie.current)return {beschikbaar:false,reden:'Geen actuele Mac-locatie.'};onActief(true);vlieg({...mod.rustDoel(locatie.current),hoogte:actieveHoogte()});return {beschikbaar:true,resultaat:'Omgeving getoond'};}
         if(opdracht.actie==='zoom_in'||opdracht.actie==='zoom_uit'){onActief(true);cancelFlight();v.annuleerVlucht();v.zoom(opdracht.actie==='zoom_in'?'in':'uit');return {beschikbaar:true,resultaat:'Zoom aangepast'};}
         if(opdracht.actie==='file'){
           const data=await haalKaartlaag('verkeer',d.signal,platform);d.signal.throwIfAborted();const p=data.punten.find(x=>x.id===opdracht.waarde&&x.fileGemeld===true);if(!p)return {beschikbaar:false,reden:'Geen bevestigde exacte locatie voor deze file in de actuele kaartbron.'};
