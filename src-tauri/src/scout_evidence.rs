@@ -75,6 +75,7 @@ impl State{
  pub(crate) fn coverage(&self)->(usize,usize,usize,usize){let hosts=self.sources.iter().filter(|s|s.read_at.is_some()).map(|s|s.publisher.as_str()).collect::<BTreeSet<_>>().len();let own=self.facts.iter().filter(|f|f.dimension=="official").map(entity_key).collect::<BTreeSet<_>>().len();let reviews=self.facts.iter().filter(|f|f.dimension=="review").map(entity_key).collect::<BTreeSet<_>>().len();let both=self.facts.iter().filter(|f|f.dimension=="official"&&self.facts.iter().any(|g|g.dimension=="review"&&same_entity(f,g))).map(entity_key).collect::<BTreeSet<_>>().len();(hosts,own,reviews,both)}
  pub(crate) fn unattempted_count(&self)->usize{self.sources.iter().filter(|s|s.read_at.is_none()&&s.read_attempts==0).count()}
  pub(crate) fn broad_ready(&self)->bool{self.sources.len()>=MIN_DISCOVERY&&self.unattempted_count()==0&&self.coverage().3>=2}
+ pub(crate) fn completed_analysis_count(&self)->usize{self.analysis.iter().filter(|r|r.strategy==IDENTITY_STRATEGY&&(matches!(r.outcome.as_str(),"rejected"|"confirmed")||r.outcome=="temporary"&&r.attempts>=2)).count()}
  pub(crate) fn counts(&self)->(usize,usize,usize){(self.sources.len(),self.sources.iter().filter(|s|s.read_at.is_some()).count(),self.verified_urls().len())}
  /// A verified entity can receive an official-source search in parallel
  /// with broad discovery. Never turn retrieval into a fact.
@@ -258,7 +259,7 @@ async fn verify_batch(owner:&str,root:&str,query:&str,epoch:u64,rows:&[Value],de
  let Some(slot)=crate::hermes::foreground_slot(Duration::from_secs(wait)).await else{diag(owner,"model_wait_elapsed");return None};
  if auth(owner,root,query,epoch).is_none(){return None}
  let Some(scout)=crate::office::begin(owner,"onderzoek")else{diag(owner,"scout_unavailable");return None};
- let spans=evidence_spans(rows);if spans.is_empty(){diag(owner,"no_eligible_evidence_span");return None}
+ let spans=evidence_spans(rows);if spans.is_empty(){diag(owner,"no_eligible_evidence_span");return note_analysis(owner,root,query,epoch,rows,&(0..rows.len()).collect(),"rejected")}
  let inputs=rows.iter().enumerate().map(|(i,r)|json!({"source":i,"title":r["titel"],"publisher":r["bron"],"date":r["datum"],"kind":r["brontype"],"actual_page_identity":r["page_identity"],"passages":spans.iter().filter(|s|s.source==i).map(|s|json!({"evidence_id":s.id,"text":s.text})).collect::<Vec<_>>() })).collect::<Vec<_>>();
  let source=json!({"public_topic":query,"sources":inputs});
  let remaining=deadline.saturating_duration_since(tokio::time::Instant::now()).as_secs();if remaining<110{return None}
@@ -278,9 +279,9 @@ async fn verify_batch(owner:&str,root:&str,query:&str,epoch:u64,rows:&[Value],de
  let vetted=drafts.iter().map(|a|json!({"draft":a.draft,"source":a.source,"literal_evidence":a.literal_evidence,"verified_site_brand":a.brand,"observed_brand_terms":a.observed_brands})).collect::<Vec<_>>();
  let remaining=deadline.saturating_duration_since(tokio::time::Instant::now()).as_secs();if remaining<20{return None}
  let reviewed=match crate::office::quality_local_spec_checked(REVIEW,json!({"evidence":source,"facts":vetted}),schema,remaining.min(45)).await{Ok(v)=>v,Err(code)=>{crate::office::log_event(owner,"kwaliteit","comparison_quality_failed","Quincy broncontrole niet afgerond",code,false);return note_analysis(owner,root,query,epoch,rows,&selected,"temporary")}};
- if reviewed.as_object().is_none_or(|o|o.len()!=1){diag(owner,"quality_response_invalid");return None}
- let Some(indices)=reviewed["approved"].as_array().and_then(|v|v.iter().map(|x|usize::try_from(x.as_u64()?).ok()).collect::<Option<BTreeSet<_>>>())else{diag(owner,"quality_response_invalid");return None};
- if indices.iter().any(|i|*i>=drafts.len()){diag(owner,"quality_response_invalid");return None}
+ if reviewed.as_object().is_none_or(|o|o.len()!=1){diag(owner,"quality_response_invalid");return note_analysis(owner,root,query,epoch,rows,&selected,"temporary")}
+ let Some(indices)=reviewed["approved"].as_array().and_then(|v|v.iter().map(|x|usize::try_from(x.as_u64()?).ok()).collect::<Option<BTreeSet<_>>>())else{diag(owner,"quality_response_invalid");return note_analysis(owner,root,query,epoch,rows,&selected,"temporary")};
+ if indices.iter().any(|i|*i>=drafts.len()){diag(owner,"quality_response_invalid");return note_analysis(owner,root,query,epoch,rows,&selected,"temporary")}
  if indices.is_empty(){diag(owner,"quality_no_verified_facts");return note_analysis(owner,root,query,epoch,rows,&selected,"rejected")}
  drop(qa);drop(slot);let t=now();
  let state=update(owner,root,query,epoch,|s|{let approved_sources=indices.iter().map(|i|drafts[*i].source).collect::<BTreeSet<_>>();for i in &selected{if let Some(row)=rows.get(*i){remember_analysis(s,row,if approved_sources.contains(i){"confirmed"}else{"rejected"},t)}}for i in indices{let a=&drafts[i];let d=&a.draft;let url=&a.url;if s.facts.len()<MAX_FACTS&&s.sources.iter().any(|x|x.url==*url&&x.read_at.is_some())&&!s.facts.iter().any(|f|f.url==*url&&f.candidate==d.candidate&&f.claim==d.claim){s.facts.push(Fact{url:url.clone(),candidate:d.candidate.clone(),dimension:d.dimension.clone(),claim:d.claim.clone(),verified_at:t,brand:a.brand.clone(),observed_brands:a.observed_brands.clone()});}}})?;

@@ -157,6 +157,23 @@ class PublicSources(unittest.TestCase):
         r=m.deep_scout_search("Atlas verblijf reviews",time.monotonic()+15,client_class=object,registry={},checker=f.check_url,cooldown=lambda *_:False,read_page=read,pause=lambda *_:None,comparison=True,known_discovered=[x["url"] for x in prior],prior_candidates=prior,discovery_hook=lambda rows:receipts.extend(rows) or True,read_hook=lambda rows:packets.append(rows) or True)
         self.assertEqual(len(reads),150);self.assertEqual(len(set(reads)),150);self.assertEqual(r["research_metrics"]["read_attempts"],150);self.assertEqual(r["research_metrics"]["read_pages"],130);self.assertEqual(r["research_metrics"]["attempted_batches"],0)
         self.assertEqual(sum(x["read_outcome"]=="attempted" for x in receipts),150);self.assertEqual(sum(x["read_outcome"]=="unavailable" for x in receipts),20);self.assertEqual(sum(x["read_outcome"]=="read" for x in receipts),130);self.assertEqual(sum(len(x) for x in packets),130);self.assertTrue(all(len(x)<=2 for x in packets));self.assertTrue(all("broninhoud" not in x for x in receipts))
+    def test_pipeline_resume_excludes_completed_and_analyzes_each_small_read_before_next(self):
+        prior=[{"url":f"https://atlas-{i}-fixture.com/park","titel":"Atlas verblijf","bron":f"atlas-{i}-fixture.com","brontype":"publicatie","research_lens":"official","datum":None,"bronstatus":"zoekfragment"} for i in range(150)]
+        complete={r["url"] for r in prior[:-6]};events=[];pending=set()
+        def read(url,deadline,local_review=None):
+            self.assertLess(len(pending),2);self.assertNotIn(url,complete);pending.add(url);events.append(("read",url));return {"bronstatus":"gelezen","broninhoud":"Werkelijk gelezen fictieve openbare artikelinformatie."*4}
+        def analyze(rows):
+            self.assertLessEqual(len(rows),2)
+            for row in rows:
+                url=row["url"];self.assertIn(url,pending);pending.remove(url);complete.add(url);events.append(("analyse",url))
+            return True
+        args=dict(client_class=object,registry={},checker=f.check_url,cooldown=lambda *_:False,read_page=read,pause=lambda *_:None,comparison=True,known_discovered=[x["url"] for x in prior],prior_candidates=prior,discovery_hook=lambda _:True,read_hook=analyze,pipeline=True)
+        r=m.deep_scout_search("Atlas verblijf reviews",time.monotonic()+300,verified_urls=list(complete),**args)
+        self.assertEqual(len(complete),150);self.assertFalse(pending);self.assertEqual(r["research_metrics"]["read_pages"],6)
+        self.assertEqual(sum(event[0]=="analyse" for event in events),6)
+        again=m.deep_scout_search("Atlas verblijf reviews",time.monotonic()+300,verified_urls=list(complete),**args)
+        self.assertEqual(len(events),12);self.assertEqual(again["research_metrics"]["read_pages"],0)
+
     def test_generic_sustained_article_reads_all_without_review_lenses(self):
         prior=[{"url":f"https://atlas-{i}-fixture.com/article","titel":"Atlas artikel","bron":f"atlas-{i}-fixture.com","brontype":"publicatie","research_lens":"general","datum":None,"bronstatus":"zoekfragment"} for i in range(80)]
         reads=[];packets=[]
