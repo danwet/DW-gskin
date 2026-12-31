@@ -462,6 +462,10 @@ async fn local_json(system:&str,payload:Value,schema:Value,termijn:u64,max_outpu
 /// the nonqueued Hermes slot and a hard deadline; never a paid provider.
 pub(crate) async fn designer_local_spec(system:&str,payload:Value,schema:Value,termijn:u64)->Option<Value>{local_json(system,payload,schema,termijn,420).await}
 pub(crate) async fn designer_local_spec_checked(system:&str,payload:Value,schema:Value,termijn:u64)->Result<Value,&'static str>{local_json_checked(system,payload,schema,termijn,420).await}
+pub(crate) async fn news_analysis_local(system:&str,payload:Value,schema:Value,termijn:u64)->Result<Value,&'static str>{
+    let _slot=tokio::time::timeout(Duration::from_secs(3),crate::hermes::slot().lock()).await.map_err(|_|"model_busy")?;
+    local_json_checked(system,payload,schema,termijn,650).await
+}
 pub(crate) async fn writer_local_spec(system:&str,payload:Value,schema:Value,termijn:u64)->Option<Value>{local_json(system,payload,schema,termijn,1600).await}
 pub(crate) async fn quality_local_spec(system:&str,payload:Value,schema:Value,termijn:u64)->Option<Value>{local_json(system,payload,schema,termijn,300).await}
 pub(crate) async fn quality_local_spec_checked(system:&str,payload:Value,schema:Value,termijn:u64)->Result<Value,&'static str>{local_json_checked(system,payload,schema,termijn,300).await}

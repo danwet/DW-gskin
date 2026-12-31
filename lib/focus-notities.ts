@@ -298,13 +298,14 @@ function designReceipt(v:{doc:NotesDocument;visual:any[];storedDesignSpec?:MemoD
 
 async function findNote(s:NotesSession,where:string,fetcher:typeof fetch){const q=`'${s.folder.id}' in parents and trashed=false and mimeType='${NOTE}' and ${tagged(s.owner)} and ${where}`;const params=new URLSearchParams({q,fields:`nextPageToken,files(${FILE_FIELDS})`,pageSize:"2",spaces:"drive"});const d=await google(`${DRIVE}/files?${params}`,s.token,{},fetcher);if(!Array.isArray(d.files)||d.nextPageToken||d.files.length>1)fail(409,"Meer dan één Focus-notitie past bij deze keuze.");return d.files[0]??null;}
 function memoTitleKey(title:string){return title.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(w=>w==="vegetarische"?"vegetarisch":w==="veganistische"?"veganistisch":w).sort().join(" ");}
-export async function resolveNote(s:NotesSession,title:string,fetcher:typeof fetch=fetch){
+export async function resolveNote(s:NotesSession,title:string,fetcher:typeof fetch=fetch,allowTopic=false){
  if(!titleOK(title))fail(400,"Noem de exacte memotitel.");const f=await findNote(s,`name='${escaped(title.trim())}'`,fetcher);if(f&&idOK(f.id))return getNote(s,f.id,fetcher);
  // Safe speech spelling/word-order fallback: match the entire normalized
  // title, never just one dish keyword or a different recipe variant.
- const key=memoTitleKey(title);if(key.split(" ").length<2)fail(404,"Geen exacte eigen Focus-memo gevonden. Open de memo eerst.");
- const matches=new Map<string,NotesArchiveItem>();let token:string|undefined;const seen=new Set<string>();
- for(let page=0;page<5;page++){const list=await listNotes(s,token,fetcher);for(const n of list.notes)if(memoTitleKey(n.title)===key)matches.set(n.id,n);if(matches.size>1)fail(409,"Meer dan één memo past bij deze titel. Open de bedoelde memo.");if(!list.nextPageToken){const hit=matches.values().next().value;if(hit)return getNote(s,hit.id,fetcher);break}if(seen.has(list.nextPageToken))break;seen.add(list.nextPageToken);token=list.nextPageToken;}
+ const key=memoTitleKey(title);if(!key||!allowTopic&&key.split(" ").length<2)fail(404,"Geen exacte eigen Focus-memo gevonden. Open de memo eerst.");
+ const phrase=(text:string)=>" "+text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ")+" ";
+ const matches=new Map<string,NotesArchiveItem>();const topics=new Map<string,NotesArchiveItem>();let token:string|undefined;const seen=new Set<string>();
+ for(let page=0;page<5;page++){const list=await listNotes(s,token,fetcher);for(const n of list.notes){if(memoTitleKey(n.title)===key)matches.set(n.id,n);if(allowTopic&&phrase(n.title).includes(phrase(title)))topics.set(n.id,n);}if(matches.size>1)fail(409,"Meer dan één memo past bij deze titel. Open de bedoelde memo.");if(!list.nextPageToken){if(!matches.size&&topics.size>1)fail(409,"Meerdere memo’s passen bij dit onderwerp. Geef een specifieker onderwerp of open de bedoelde memo.");const hit=matches.values().next().value??(topics.size===1?topics.values().next().value:undefined);if(hit)return getNote(s,hit.id,fetcher);break}if(seen.has(list.nextPageToken))break;seen.add(list.nextPageToken);token=list.nextPageToken;}
  return fail(404,"Geen unieke eigen Focus-memo in de gekozen map gevonden. Open de memo eerst.");
 }
 // A native caller whose HTTP acknowledgement was lost may verify a prior

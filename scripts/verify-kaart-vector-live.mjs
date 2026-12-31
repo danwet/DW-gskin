@@ -52,7 +52,8 @@ live.toonLaag('scheepvaart',{tijd:T,punten:[point('civiel-0')]},'#70bec5');query
 live.toonLaag('scheepvaart',{tijd:T+1000,punten:[point('civiel-0',4.7)]},'#70bec5');
 assert.deepEqual(coords('scheepvaart'),[4.7,52.1],'AIS index must not become a tracked vessel');assert.equal(live.ankerPunt(ship),null,'anonymous ship index is not a stable popup identity');
 live.toonLaag('wind',{tijd:T,punten:[{...point('weer'),richting:90}]},'#90cbd9');
-assert.equal(layers.get('focus-live-wind').paint['circle-radius'],4);
+assert.equal(layers.get('focus-live-wind').type,'symbol');
+assert.equal(layers.get('focus-live-wind').layout['icon-image'],'focus-live-wind-beeld');
 const radar={tijd:T,punten:[],radar:{host:'https://tilecache.rainviewer.com',pad:'/v2/radar/fixture'}};
 live.toonLaag('radar',radar,'#71aeea');live.toonLaag('radar',{...radar,tijd:T+1},'#71aeea');
 assert.equal(addedRadar,1);assert.equal(radarBefore,'focus-werkroute-lijn');assert.equal(layers.get('focus-live-radar').paint['raster-opacity'],.32);

@@ -209,7 +209,12 @@ impl Ledger{
    root.operation=None;root.operation_record=None;root.prepared=None;root.gates.clear();
    if let Some(decision)=root.decision.as_mut(){decision.phase="approved".into();decision.updated=t;}
   }
-  self.change(t,&retry.root_id,"running","work_started")?;
+  if self.rows[index].state=="failed"{
+   let row=&mut self.rows[index];
+   row.state="running".into();row.updated=t;row.boot=boot()?.into();row.gates.clear();
+  }else{
+   self.change(t,&retry.root_id,"running","work_started")?;
+  }
   self.rows[index].evidence="research_retry".into();self.rows[index].auto_due=None;
   Some((retry,self.rows[index].clone(),history,stopped))
  }
@@ -362,7 +367,7 @@ impl Ledger{
  }
  fn retry_checked(&self,reference:&str)->Result<ResearchRetry,&'static str>{
   let root=self.rows.iter().find(|r|r.parent.is_none()&&r.reference==reference).ok_or("retry_root_missing")?;
-  if root.kind!="research"{return Err("retry_not_research")}if root.entity_ambiguity.as_ref().is_some_and(|a|a.selected.is_none()){return Err("retry_entity_choice_required")}if root.revision_of.is_some(){return Err("retry_revision_required")}if root.state!="awaiting_daan"{return Err("retry_not_waiting")}let stopped=self.stopped_memo(root).is_some();if root.operation.is_some()&&!stopped{return Err("retry_operation_bound")}
+  if root.kind!="research"{return Err("retry_not_research")}if root.entity_ambiguity.as_ref().is_some_and(|a|a.selected.is_none()){return Err("retry_entity_choice_required")}if root.revision_of.is_some(){return Err("retry_revision_required")}if root.state!="awaiting_daan"&&!(root.state=="failed"&&root.origin=="native"&&root.operation.is_none()&&root.operation_record.is_none()&&root.research.is_some()){return Err("retry_not_waiting")}let stopped=self.stopped_memo(root).is_some();if root.operation.is_some()&&!stopped{return Err("retry_operation_bound")}
   let children:Vec<_>=self.effective_children(&root.id).into_iter().filter(|c|!stopped||c.role=="onderzoek"&&c.kind=="research").collect();
   if children.is_empty(){if root.research.is_none(){return Err("retry_unstarted_intent_missing")}}else{
    if children.len()!=1{return Err("retry_workpackage_count")}let child=children[0];if child.role!="onderzoek"||child.kind!="research"{return Err("retry_not_scout")}
@@ -1023,6 +1028,23 @@ pub(crate) fn snapshot_reference(owner:&str,reference:Option<&str>)->Value{let m
  let mut expired=open(&k,"fixture",bytes).unwrap();let after=t+PREPARED_TTL+1;expired.prune(after);assert!(expired.rows[0].prepared.is_none());
  expired.restore_interrupted_product(after,&root,false).unwrap();expired.start_auto_search(after+180,&reference).unwrap();
  expired.child(after+180,&root,"onderzoek","research","Maan").unwrap();assert!(!expired.rows[0].auto_product_claimed);assert_eq!(expired.rows.last().unwrap().retry_of.as_deref(),Some(child.as_str()));
+}
+#[test]fn failed_public_research_can_retry_but_a_bound_write_cannot(){
+ let t=1798675200;let mut ledger=Ledger::default();
+ let root=ledger.add(t,"native","research","Openbare feiten over de maan",None).unwrap();
+ let reference=ledger.rows[0].reference.clone();
+ ledger.rows[0].research=Some(ResearchIntent{mode:"web".into(),query:"maan".into(),question:"Openbare feiten over de maan".into(),memo:false,memo_create:false});
+ ledger.change(t,&root,"running","work_started").unwrap();
+ let scout=ledger.child(t,&root,"onderzoek","research","Openbare bron").unwrap();
+ ledger.change(t,&scout,"running","work_started").unwrap();
+ ledger.change(t,&scout,"failed","work_failed").unwrap();
+ ledger.change(t,&root,"failed","work_failed").unwrap();
+ ledger.rows[0].operation_record=Some(new_operation("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",t));
+ assert!(ledger.start_research_retry(t+1,&reference).is_none());
+ ledger.rows[0].operation_record=None;
+ let (_,r,_,_)=ledger.start_research_retry(t+1,&reference).unwrap();
+ assert_eq!(r.reference,reference);assert_eq!(r.state,"running");
+ assert!(ledger.start_research_retry(t+1,&reference).is_none());
 }
 #[test]fn stopped_memo_retries_on_same_root_without_reusing_an_old_write(){
  let t=1798675200;let mut ledger=Ledger::default();

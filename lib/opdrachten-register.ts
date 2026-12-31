@@ -87,7 +87,7 @@ export function opdrachtKanMemoMaken(r:Opdracht){return r.parent===null&&r.origi
 export function opdrachtMemoVoorbereid(v:unknown,root:string):{noteToken:string;assignmentId:string;partial:boolean}|null{if(!v||typeof v!=="object")return null;const p=v as {beschikbaar?:unknown;status?:unknown;noteToken?:unknown;assignmentId?:unknown;partial?:unknown};return p.beschikbaar===true&&p.status==="voorbereid"&&id(p.noteToken)&&id(p.assignmentId)&&p.assignmentId===root&&typeof p.partial==="boolean"?{noteToken:p.noteToken,assignmentId:p.assignmentId,partial:p.partial}:null;}
 
 /** A retry is offered exclusively by the current authenticated register snapshot. */
-export function opdrachtKanOpnieuwAanbieden(r:Opdracht){return r.parent===null&&r.origin==="native"&&r.kind==="research"&&r.status==="awaiting_daan"&&r.can_retry===true&&!geldigeTeamVoortzetting(r)&&r.can_prepare_memo!==true&&geldigeOpdrachtReferentie(r.reference)&&!r.reference.includes(".")&&r.historical_attempt!==true;}
+export function opdrachtKanOpnieuwAanbieden(r:Opdracht){return r.parent===null&&r.origin==="native"&&r.kind==="research"&&(r.status==="awaiting_daan"||r.status==="failed")&&r.can_retry===true&&!geldigeTeamVoortzetting(r)&&r.can_prepare_memo!==true&&geldigeOpdrachtReferentie(r.reference)&&!r.reference.includes(".")&&r.historical_attempt!==true;}
 export function opdrachtOpnieuwBevestigd(data:unknown,reference:string){if(!data||typeof data!=="object")return false;const d=data as {ok?:unknown;status?:unknown;reference?:unknown};return d.ok===true&&d.status==="running"&&d.reference===reference;}
 
 export const opdrachtAgentNaam=(r:Opdracht)=>r.agent_name||opdrachtRol[r.role];

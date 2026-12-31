@@ -12,6 +12,7 @@ const VLUCHT_CAP_MS=175_000,FRAME_MS=50,VLUCHT_FRAME_MS=16;
 const koers=(n:number)=>((n%360)+360)%360;
 const prefix='focus-live-';
 const vliegtuigImage=prefix+'vliegtuig-beeld';
+const windImage=prefix+'wind-beeld';
 const militairImage=prefix+'vliegtuig-militair';
 const geldig=(p:KaartPuntData)=>typeof p.id==='string'&&!!p.id&&Number.isFinite(p.lon)&&Number.isFinite(p.lat)&&Math.abs(p.lon)<=180&&Math.abs(p.lat)<=90;
 const wrap=(lon:number)=>((lon+180)%360+360)%360-180;
@@ -189,6 +190,20 @@ export function maakVectorLiveLagen(map:MapLibreMap,dep:Partial<Deps>={},donkerI
   if(e.id==='vliegtuigen'){
    if(!map.hasImage(vliegtuigImage))map.addImage(vliegtuigImage,beeld(donker));if(!map.hasImage(militairImage))map.addImage(militairImage,beeld(donker,true));
    map.addLayer({id:e.layer,type:'symbol',source:e.source,layout:{visibility:zichtbaar?'visible':'none','icon-image':['case',['get','militair'],militairImage,vliegtuigImage],'icon-size':25/64,'icon-rotate':['get','richting'],'icon-rotation-alignment':'map','icon-pitch-alignment':'viewport','icon-allow-overlap':true,'icon-ignore-placement':true}});
+  }else if(e.id==='wind'){
+   map.addLayer({id:e.layer,type:'symbol',source:e.source,layout:{visibility:zichtbaar?'visible':'none','icon-image':windImage,'icon-size':18/64,'icon-allow-overlap':true,'icon-ignore-placement':true}});
+   if(!map.hasImage(windImage)&&typeof Image!=='undefined'){
+    const image=new Image();
+    image.onload=()=>{
+     if(stuk||entries.get(e.id)!==e||!map.getLayer(e.layer)||map.hasImage(windImage))return;
+     const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
+     const ctx=canvas.getContext('2d');if(!ctx)return;
+     ctx.drawImage(image,4,4,56,56);
+     if(donker){ctx.globalCompositeOperation='source-in';ctx.fillStyle='#c2dfe5';ctx.fillRect(0,0,64,64);}
+     map.addImage(windImage,ctx.getImageData(0,0,64,64));
+    };
+    image.src='/focus-wind-marker.png';
+   }
   }else if(e.id==='ov'){
    if(!map.hasImage(ovImage))map.addImage(ovImage,ovAfbeelding(donker));
    map.addLayer({id:e.layer,type:'symbol',source:e.source,layout:{visibility:zichtbaar?'visible':'none','icon-image':ovImage,'icon-size':OV_ICON_SIZE/64,'icon-rotation-alignment':'viewport','icon-pitch-alignment':'viewport','icon-allow-overlap':true,'icon-ignore-placement':true}});
@@ -314,7 +329,7 @@ export function maakVectorLiveLagen(map:MapLibreMap,dep:Partial<Deps>={},donkerI
  }
  function destroy(){
   if(stuk)return;stuk=true;stopFrame();for(const id of [...entries.keys()])verwijderLaag(id);
-  if(map.hasImage(vliegtuigImage))map.removeImage(vliegtuigImage);if(map.hasImage(militairImage))map.removeImage(militairImage);if(map.hasImage(ovImage))map.removeImage(ovImage);
+  if(map.hasImage(vliegtuigImage))map.removeImage(vliegtuigImage);if(map.hasImage(militairImage))map.removeImage(militairImage);if(map.hasImage(ovImage))map.removeImage(ovImage);if(map.hasImage(windImage))map.removeImage(windImage);
  }
  return {toonLaag,verwijderLaag,kiesPunt,ankerPunt,zicht,thema,destroy};
 }

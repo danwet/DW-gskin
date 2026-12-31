@@ -50,13 +50,14 @@ pub(crate) fn explicit_continue_research(turn:&str)->bool{
  if competing_choices(&words)||has(&["niet","geen","stop","afsluiten","afsluit","annuleer","annuleren","waarom","wanneer","hoe","memo","notitie","briefje","herzien","wijzig","vervang","voorbeeld","stel","misschien","status","afgerond","afgehandeld"]){return false}
  let request=has(&["ga","gaan","gaat","blijf","blijft","blijven","doorzoek","zoek","zoekt","zoeken","probeer","probeert","proberen","hervat","hervatten","vervolg","zet","zetten","pak","pakken","doorgaan","doorgaat","doorzoeken","uitzoeken","uitzoek","los","verdergaan","verdergaat","verderwerken","verderwerkt"]);
  let continuing=request&&(has(&["door","verder","opnieuw","weer","nogmaals","doorgaan","doorgaat","doorzoeken","hervat","hervatten","vervolg","zelfstandig","autonoom","totdat","uitzoeken","uitzoek","verdergaan","verdergaat","verderwerken","verderwerkt"])||has(&["blijf","blijft","blijven"])&&has(&["proberen","zoeken"]));
- let task=has(&["opdracht","onderzoek","taak","referentie","nummer"])||has(&["team","scout"])&&has(&["dit","dat","het","hiermee","ermee","hier","daar"]);
+ let task=has(&["opdracht","onderzoek","taak","referentie","nummer","dossier"])||has(&["team","scout"])&&has(&["dit","dat","het","deze","die","hem","hiermee","ermee","hier","daar"]);
  let direct=has(&["aanbieden","aangeboden","aanbiedt","teruggeven","teruggeeft","doorgeven","doorgeeft","teruglegt","terugleggen","terugzetten","terugsturen","oppakken","oppakt","herpakken","hervatten","hervat","heropen","heropenen","herhaal","herhalen","uitzetten","neerleggen","doorzetten","reactiveren"]);
- let compound=has(&["bied","bieden","geef","geven","leg","leggen","zet","zetten","stuur","sturen","pak","pakken"])&&has(&["aan","terug","op","uit","neer","door","weer","opnieuw"]);
+ let compound=has(&["bied","biedt","bieden","geef","geeft","geven","leg","legt","leggen","zet","zetten","stuur","stuurt","sturen","pak","pakt","pakken"])&&has(&["aan","terug","op","uit","neer","door","weer","opnieuw"]);
  // Descriptions of past work are not requests. A plain imperative or
  // polite syntactic lead-in qualifies; a factual question does not.
  let describing=has(&["heeft","heb","had","was","is","gelukt","klaar"])&&!has(&["wil","wilt","wilde","wou","moet","graag","kun","kan","kunt","alsjeblieft"]);
- !describing&&(continuing||task&&(direct||compound))
+ let hand_back=has(&["team","scout"])&&has(&["terug","opnieuw","weer"])&&has(&["mag","mogen","moet","moeten","kan","kun","kunt"]);
+ !describing&&(continuing||task&&(direct||compound||hand_back))
 }
 // A playback/session interruption is not an instruction to cancel an
 // assignment. Even a provider misunderstanding cannot close the task.
@@ -99,6 +100,18 @@ impl Conversation{
    if eligible(&spoken_refs[0],p.action)&&!matches!(intent.action,Action::Decline){return Resolution::Apply(Applied{refs:spoken_refs.to_vec(),action:p.action,decision:None,confirmation:false})}
   }
   if intent.grounded(turn)&&intent.action==Action::Affirm{
+   // A definite continuation of a locally presented task may use ordinary
+   // assent. A provider hint alone never picks a task or authorizes a write.
+   let local_refs=self.context(turn_no);
+   if !remote&&pending.is_none()&&hint_action==Action::Retry&&spoken_refs.is_empty(){
+    if let [r]=local_refs.as_slice(){
+     if (hint_refs.is_empty()||hint_refs==[r.clone()])&&candidates.iter().any(|c|c.reference==*r&&c.waiting&&c.native){
+      if self.already(turn_no,&local_refs){return Resolution::Wait}
+      return Resolution::Apply(Applied{refs:local_refs,action:Action::Retry,decision:None,confirmation:false})
+     }
+    }
+   }
+
    if let Some(p)=pending.as_ref().filter(|p|p.heard&&!p.target_choice&&p.action!=Action::Unclear&&p.refs.iter().all(|r|eligible(r,p.action))){
     if self.already(turn_no,&p.refs){return Resolution::Wait}return Resolution::Apply(Applied{refs:p.refs.clone(),action:p.action,decision:p.decision.clone(),confirmation:true})
    }
@@ -241,9 +254,26 @@ pub(crate) async fn revision_plan(turn:&str,prior_query:&str,prior_question:&str
  #[test]fn continuation_natural_grounded_same_root_no_second_affirmation(){
   let candidates=[c("9"),c("4")];let id="2026-0009".to_string();let mut s=Conversation::default();s.presented(vec![id.clone()],1);
   for (i,t) in ["Ga gewoon door totdat je een goed resultaat hebt","Ik wil dat je blijft proberen","Ik wil dat je doorgaat totdat je iets hebt","Zoek zelfstandig verder"].iter().enumerate(){assert!(explicit_continue_research(t),"{t}");let intent=Intent::clear(Action::Retry,vec![],t);assert!(matches!(s.resolve((i+2) as u64,t,&intent,&[],&candidates,&[],Action::Retry,&[id.clone()],false),Resolution::Apply(ref a) if a.refs==vec![id.clone()]&&!a.confirmation));s.presented(vec![id.clone()],(i+2) as u64);}
+  assert!(explicit_continue_research("Die mag weer terug naar je team."));
+  assert!(explicit_continue_research("Je geeft hem terug aan Scout."));
   for t in ["Stop met zoeken","Ga niet verder","Waarom blijf je zoeken?","Wil je verder zoeken of afsluiten?"]{assert!(!explicit_continue_research(t),"{t}");}
   let mut fresh=Conversation::default();let t="Blijf proberen";let intent=Intent::clear(Action::Retry,vec![],t);assert!(matches!(fresh.resolve(1,t,&intent,&[],&candidates[..1],&[],Action::Retry,&[id.clone()],false),Resolution::Apply(ref a) if a.refs==vec![id.clone()]));
   assert!(matches!(Conversation::default().resolve(1,t,&intent,&[],&candidates,&[],Action::Retry,&[id],false),Resolution::Ask(p) if p.target_choice&&p.refs.len()==2));
+ }
+ #[test]
+ fn assent_to_continue_uses_only_the_locally_presented_task() {
+  let candidates=[c("9"),c("4")];
+  let reference=candidates[0].reference.clone();
+  let other=candidates[1].reference.clone();
+  let turn="Ja, doe maar.";
+  let intent=Intent::clear(Action::Affirm,vec![],turn);
+  let mut conversation=Conversation::default();
+  assert!(matches!(conversation.resolve(1,turn,&intent,&[],&candidates,&[],Action::Retry,&[reference.clone()],false),Resolution::Blocked("confirmation_not_bound")));
+  conversation.presented(vec![reference.clone()],1);
+  assert!(matches!(conversation.resolve(2,turn,&intent,&[],&candidates,&[],Action::Retry,&[other.clone()],false),Resolution::Blocked("confirmation_not_bound")));
+  assert!(matches!(conversation.resolve(2,turn,&intent,&[],&candidates,&[],Action::Retry,&[],false),Resolution::Apply(a) if a.refs==vec![reference.clone()]));
+  conversation.presented(vec![reference,other],2);
+  assert!(matches!(conversation.resolve(3,turn,&intent,&[],&candidates,&[],Action::Retry,&[],false),Resolution::Blocked("confirmation_not_bound")));
  }
  #[test]fn conversation_product_and_one_confirmation(){
   let candidates=[c("1"),c("4")];let id="2026-0001".to_string();let mut s=Conversation::default();s.presented(vec![id.clone()],1);

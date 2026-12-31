@@ -534,7 +534,16 @@ pub(crate) async fn answer_capture_scoped_revision(account:&str,query:&str,quest
 }
 async fn answer_capture_registered_mode(account:&str,mode:&str,query:&str,question:&str,capture:&mut Option<Value>,turn:Option<&str>,background:bool,root:Option<&str>,single_article:bool,revision_scope:Option<&str>)->(String,Value){
     let mut reg=ScoutRegistration{owner:account,root,child:None,counts:Mutex::new((0,0,0))};
-    let answer=answer_capture_impl(account,mode,query,question,capture,turn,background,&mut reg,single_article,revision_scope).await;
+    let mut answer=answer_capture_impl(account,mode,query,question,capture,turn,background,&mut reg,single_article,revision_scope).await;
+    if let Some(data)=capture.as_ref().filter(|v|v["review_status"]=="gedeeltelijk"&&v["beschikbaar"]==true&&v["bron_type"]=="scout"&&!v["entity_choices"].is_array()){
+        // Evidence and links stay available to the memo. Speech gives the
+        // substantive conclusion or explains why one could not be verified.
+        if let Some(summary)=data["partial_source_summary"]["samenvatting"].as_str().filter(|s|!s.trim().is_empty()&&data["partial_source_summary"]["beoordeeld"]==true){
+            answer.0=format!("{summary} Ik kon dit bij één bruikbare bron toetsen. Voor een bredere conclusie was er onvoldoende bewijs.");
+        }else if !data["review_candidates"].as_array().is_some_and(|rows|!rows.is_empty()){
+            answer.0="Scout kon uit de geraadpleegde bronnen geen voldoende onderbouwde conclusie trekken.".into();
+        }
+    }
     if let Some(id)=reg.child.clone(){
         // A genuine identity question is a durable choice, not a generic
         // partial memo. The root/child and exact two alternatives are stored

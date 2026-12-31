@@ -2296,7 +2296,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 }
             }
             let mut replacing_id=None;let (method,mut body,label,reading)=match job{
-                notes_voice::Job::Resolve{title}=>(reqwest::Method::POST,json!({"action":"resolve","title":title}),None,true),
+                notes_voice::Job::Resolve{title}=>(reqwest::Method::POST,json!({"action":"resolve","title":title,"allowTopic":true}),None,true),
                 notes_voice::Job::Create{title,label,subtitle,blocks,research_at,..}=>(reqwest::Method::POST,json!({"title":title,"subtitle":subtitle,"blocks":blocks,"researchAt":research_at,"requestId":request_id}),Some(label),false),
                 notes_voice::Job::Retry{..}|notes_voice::Job::Editorial{..}=>return failure("Geen volledig voorbereide memo-opdracht."),
                 notes_voice::Job::Edit{id,revision,blocks}=>(reqwest::Method::PATCH,json!({"id":id,"revisionId":revision,"blocks":blocks}),None,false),
