@@ -14,7 +14,7 @@ struct RoutePunt { lat:f64, lon:f64 }
 const MAX_ROUTE_PUNTEN:usize=16384;
 #[derive(Clone,Copy)]
 #[repr(C)]
-struct Locatie { lat:f64, lon:f64, nauwkeurigheid:f64 }
+struct Locatie { lat:f64, lon:f64, nauwkeurigheid:f64, age_seconds:f64 }
 extern "C" {
     fn focus_route_eta(lat:f64,lon:f64,adres:*const c_char,arrival:f64,out:*mut Eta)->i32;
     fn focus_route_eta_polyline(lat:f64,lon:f64,adres:*const c_char,arrival:f64,out:*mut Eta,punten:*mut RoutePunt,capacity:usize,count:*mut usize)->i32;
@@ -56,22 +56,27 @@ pub fn clear() {
     if let Ok(mut fix)=FIX.lock(){*fix=None;}
     unsafe{focus_route_forget();}
 }
-fn fresh_fix(epoch:u64)->Option<FixResult>{
-    let cache=FIX.lock().ok()?;
-    cache.as_ref().and_then(|(g,at,fix)|(*g==epoch&&at.elapsed()<Duration::from_secs(if fix.is_ok(){60}else{20})).then_some(*fix))
+fn location_fix_valid(fix:&Locatie,elapsed:Duration)->bool{
+    fix.lat.is_finite()&&fix.lon.is_finite()&&fix.nauwkeurigheid.is_finite()&&(-90.0..=90.0).contains(&fix.lat)&&(-180.0..=180.0).contains(&fix.lon)&&(0.0..=1800.0).contains(&fix.nauwkeurigheid)&&fix.age_seconds.is_finite()&&fix.age_seconds>=0.0&&fix.age_seconds+elapsed.as_secs_f64()<=120.0
 }
-async fn current_location()->FixResult{
+fn reusable_fix(fix:FixResult,elapsed:Duration,direct:bool)->Option<FixResult>{
+    match fix{Ok(mut f) if elapsed<Duration::from_secs(60)&&location_fix_valid(&f,elapsed)=>{f.age_seconds+=elapsed.as_secs_f64();Some(Ok(f))},Err(LocatieFout::Toestemming) if elapsed<Duration::from_secs(20)=>Some(fix),Err(LocatieFout::Onbekend) if !direct&&elapsed<Duration::from_secs(20)=>Some(fix),_=>None}
+}
+fn fresh_fix(epoch:u64,direct:bool)->Option<FixResult>{
+    let cache=FIX.lock().ok()?;
+    cache.as_ref().and_then(|(g,at,fix)|if *g==epoch{reusable_fix(*fix,at.elapsed(),direct)}else{None})
+}
+async fn current_location()->FixResult{current_location_for_route(false).await}
+async fn current_location_for_route(direct:bool)->FixResult{
     let epoch=LOCATION_EPOCH.load(Ordering::Acquire);
-    if let Some(fix)=fresh_fix(epoch){return fix;}
+    if let Some(fix)=fresh_fix(epoch,direct){return fix;}
     let _slot=LOCATION_SLOT.lock().await;
     if LOCATION_EPOCH.load(Ordering::Acquire)!=epoch{return Err(LocatieFout::Geannuleerd);}
-    if let Some(fix)=fresh_fix(epoch){return fix;}
+    if let Some(fix)=fresh_fix(epoch,direct){return fix;}
     let uit=tokio::task::spawn_blocking(move||{
-        let mut out=Locatie{lat:0.0,lon:0.0,nauwkeurigheid:0.0};
+        let mut out=Locatie{lat:0.0,lon:0.0,nauwkeurigheid:0.0,age_seconds:0.0};
         match unsafe{focus_route_location(&mut out)}{
-            1 if out.lat.is_finite()&&out.lon.is_finite()&&out.nauwkeurigheid.is_finite()
-                &&(-90.0..=90.0).contains(&out.lat)&&(-180.0..=180.0).contains(&out.lon)
-                &&(0.0..=1800.0).contains(&out.nauwkeurigheid)=>Ok(out),
+            1 if location_fix_valid(&out,Duration::ZERO)=>Ok(out),
             2=>Err(LocatieFout::Toestemming),
             _=>Err(LocatieFout::Onbekend),
         }
@@ -85,11 +90,11 @@ async fn current_location()->FixResult{
 // Location request. Do not retain the remote result or any private history.
 pub(crate) async fn remote_mac_location(permit:&(impl Fn()->bool+Sync))->Option<Value>{
     if !permit(){return None}let epoch=LOCATION_EPOCH.load(Ordering::Acquire);
-    let cached=FIX.lock().ok().and_then(|v|v.as_ref().and_then(|(g,t,fix)|(*g==epoch&&t.elapsed()<Duration::from_secs(60)).then(||fix.as_ref().ok().map(|f|(*f,t.elapsed()))).flatten()));
+    let cached=FIX.lock().ok().and_then(|v|v.as_ref().and_then(|(g,t,fix)|(*g==epoch&&t.elapsed()<Duration::from_secs(60)).then(||fix.as_ref().ok().filter(|f|location_fix_valid(f,t.elapsed())).map(|f|(*f,t.elapsed()))).flatten()));
     let (fix,age)=if let Some(v)=cached{v}else{let _slot=tokio::time::timeout(Duration::from_secs(2),LOCATION_SLOT.lock()).await.ok()?;if !permit(){return None}
-        let fix=tokio::task::spawn_blocking(||{let mut p=Locatie{lat:0.0,lon:0.0,nauwkeurigheid:0.0};(unsafe{focus_route_location_remote(&mut p)}==1).then_some(p)}).await.ok().flatten()?;(fix,Duration::ZERO)};
-    if !permit()||LOCATION_EPOCH.load(Ordering::Acquire)!=epoch||!fix.lat.is_finite()||!fix.lon.is_finite()||!(-90.0..=90.0).contains(&fix.lat)||!(-180.0..=180.0).contains(&fix.lon)||!(0.0..=1800.0).contains(&fix.nauwkeurigheid){return None}
-    let tijd=SystemTime::now().duration_since(UNIX_EPOCH).ok()?.saturating_sub(age).as_millis() as u64;
+        let fix=tokio::task::spawn_blocking(||{let mut p=Locatie{lat:0.0,lon:0.0,nauwkeurigheid:0.0,age_seconds:0.0};(unsafe{focus_route_location_remote(&mut p)}==1).then_some(p)}).await.ok().flatten()?;(fix,Duration::ZERO)};
+    if !permit()||LOCATION_EPOCH.load(Ordering::Acquire)!=epoch||!location_fix_valid(&fix,age){return None}
+    let tijd=SystemTime::now().duration_since(UNIX_EPOCH).ok()?.saturating_sub(age+Duration::from_secs_f64(fix.age_seconds)).as_millis() as u64;
     Some(json!({"lat":(fix.lat*100.0).round()/100.0,"lon":(fix.lon*100.0).round()/100.0,"tijd":tijd}))
 }
 pub async fn location()->Response {
@@ -288,13 +293,15 @@ async fn werkroute_begrensd(account:&str,start:Option<(f64,f64)>,ingesteld:Optio
     let toegestaan=||LOCATION_EPOCH.load(Ordering::Acquire)==epoch&&permit()&&crate::verified_work_owner(account);
     if !toegestaan(){return Err("Open het Focus-dashboard om je werkroute te tonen.");}
     let adres=werkadres_voor_route(account,ingesteld)?;
-    let (lat,lon)=match start{Some(p)=>p,None=>{let fix=current_location().await.map_err(LocatieFout::reden)?;(fix.lat,fix.lon)}};
+    let local_fix=if start.is_none(){Some((current_location_for_route(true).await.map_err(LocatieFout::reden)?,Instant::now()))}else{None};
+    let (lat,lon)=start.or_else(||local_fix.map(|(fix,_)|(fix.lat,fix.lon))).ok_or(LocatieFout::Onbekend.reden())?;
     if !toegestaan(){return Err("De werkroute is geannuleerd.");}
     let vraag=EtaVraag{lat,lon,adres,aankomst:now_seconds()};
     if !safe(&vraag,now_seconds()){return Err("Ik kan je werkadres niet betrouwbaar gebruiken.");}
     if let Ok(mut last)=LAST_ROUTE_MAP.lock(){if last.is_some_and(|t|t.elapsed()<Duration::from_secs(8)){return Err("Ik heb net al een werkroute opgevraagd.");}*last=Some(Instant::now());}else{return Err("De routevoorziening is niet beschikbaar.");}
     let Ok(_slot)=tokio::time::timeout(Duration::from_secs(8),ROUTE_SLOT.lock()).await else{return Err("Apple Maps is nog bezig met een andere route.");};
     if !toegestaan(){return Err("De werkroute is geannuleerd.");}
+    if local_fix.is_some_and(|(fix,at)|!location_fix_valid(&fix,at.elapsed())){return Err(LocatieFout::Onbekend.reden());}
     let lijn=tokio::task::spawn_blocking(move||{
         let adres=CString::new(vraag.adres).map_err(|_|route_fout(0))?;
         let mut eta=Eta{seconden:0.0,meters:0.0};
@@ -331,6 +338,13 @@ async fn werkroute_begrensd(account:&str,start:Option<(f64,f64)>,ingesteld:Optio
         assert!(!m("Voorbeeldlaan 1000 in Voorbeeldstad","Voorbeeldlaan","100","Voorbeeldstad","1234AB","NL"));
         assert!(!m("Voorbeeldlaan 100, Voorbeeldstadje","Voorbeeldlaan","100","Voorbeeldstad","","NL"));
         for c in -7..=0{assert!(!route_fout(c).is_empty());}
+    }
+    #[test]fn route_location_strict_freshness_and_transient_retry(){
+        extern "C"{fn focus_route_location_sample_valid(lat:f64,lon:f64,accuracy:f64,age:f64)->i32;}
+        let native=|accuracy,age|unsafe{focus_route_location_sample_valid(52.0,4.0,accuracy,age)}==1;
+        assert!(native(100.0,0.0));assert!(native(1700.0,120.0));assert!(!native(1701.0,0.0));assert!(!native(100.0,120.1));assert!(!native(f64::NAN,0.0));
+        let fix=Locatie{lat:52.0,lon:4.0,nauwkeurigheid:200.0,age_seconds:100.0};assert!(reusable_fix(Ok(fix),Duration::from_secs(19),true).is_some());assert!(reusable_fix(Ok(fix),Duration::from_secs(21),true).is_none());
+        assert!(reusable_fix(Err(LocatieFout::Onbekend),Duration::from_secs(5),true).is_none());assert!(reusable_fix(Err(LocatieFout::Onbekend),Duration::from_secs(5),false).is_some());assert!(reusable_fix(Err(LocatieFout::Toestemming),Duration::from_secs(5),true).is_some());
     }
     #[test]fn lokale_knop_adres_geldig_zonder_gok(){
         assert_eq!(ingesteld_werkadres("Voorbeeldlaan 100, 1234 AB Voorbeeldstad").as_deref(),Some("Voorbeeldlaan 100, 1234 AB Voorbeeldstad"));

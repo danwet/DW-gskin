@@ -176,14 +176,18 @@ void focus_route_forget(void) {
 
 // One-shot physical Mac position. Core Location chooses available device
 // signals; no guessed IP location or saved home address is used.
-typedef struct { double lat; double lon; double nauwkeurigheid; } FocusRouteLocation;
+typedef struct { double lat; double lon; double nauwkeurigheid; double age_seconds; } FocusRouteLocation;
+// Native acceptance remains at the existing precision and age thresholds.
+// A fixture can exercise this exact gate without asking Core Location.
+int focus_route_location_sample_valid(double lat,double lon,double accuracy,double age){return isfinite(lat)&&isfinite(lon)&&CLLocationCoordinate2DIsValid(CLLocationCoordinate2DMake(lat,lon))&&isfinite(accuracy)&&accuracy>=0&&accuracy<=1700&&isfinite(age)&&fabs(age)<=120;}
+
 @interface FocusRouteLocator : NSObject<CLLocationManagerDelegate>
 @property(nonatomic,strong) CLLocationManager *manager;
 @property(nonatomic,copy) void (^voltooid)(int,FocusRouteLocation);
 @property(nonatomic) BOOL gevraagd;
 @property(nonatomic) BOOL toestemmingGevraagd;
 @property(nonatomic) BOOL toestemmingVragen;
-@property(nonatomic) BOOL herhaald;
+@property(nonatomic) BOOL transientLogged;
 @end
 @implementation FocusRouteLocator
 -(void)stop {
@@ -206,44 +210,46 @@ typedef struct { double lat; double lon; double nauwkeurigheid; } FocusRouteLoca
     if(manager!=self.manager)return;
     switch(manager.authorizationStatus){
         case kCLAuthorizationStatusAuthorized:
-            if(!self.gevraagd){self.gevraagd=YES;[manager requestLocation];}break;
+            if(!self.gevraagd){self.gevraagd=YES;[manager startUpdatingLocation];CLLocation *existing=manager.location;if(existing)[self locationManager:manager didUpdateLocations:@[existing]];}break;
         case kCLAuthorizationStatusNotDetermined:
-            if(!self.toestemmingVragen){[self finish:2 fix:(FocusRouteLocation){0,0,0}];return;}
+            if(!self.toestemmingVragen){[self finish:2 fix:(FocusRouteLocation){0,0,0,0}];return;}
             if(!self.toestemmingGevraagd){self.toestemmingGevraagd=YES;[manager requestWhenInUseAuthorization];}break;
-        default: [self finish:2 fix:(FocusRouteLocation){0,0,0}];
+        default: [self finish:2 fix:(FocusRouteLocation){0,0,0,0}];
     }
 }
-// One additional request inside the original 15 second deadline, only
-// after a transient unsuitable sample. No new permission prompt.
+// startUpdatingLocation delivers multiple candidate samples during the same
+// bounded explicit lookup, even when requestLocation previously never called
+// back. Stop immediately on a confirmed sample or the original 15s deadline.
 -(void)retryOrFinish:(const char *)reason manager:(CLLocationManager *)manager {
-    os_log_info(OS_LOG_DEFAULT,"Focus location status: %{public}s",reason);
-    if(self.herhaald){[self finish:0 fix:(FocusRouteLocation){0,0,0}];return;}
-    self.herhaald=YES;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,500*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
-        if(self.manager==manager && manager.authorizationStatus==kCLAuthorizationStatusAuthorized)[manager requestLocation];
-    });
+    if(manager!=self.manager)return;
+    if(!self.transientLogged){self.transientLogged=YES;os_log_info(OS_LOG_DEFAULT,"Focus location status: %{public}s",reason);}
 }
 -(void)locationManager:(CLLocationManager *)manager didUpdateLocations:(NSArray<CLLocation *> *)locations {
-    CLLocation *point=locations.lastObject;
     if(manager!=self.manager)return;
-    if(!point || !CLLocationCoordinate2DIsValid(point.coordinate)){[self retryOrFinish:"invalid" manager:manager];return;}
-    if(!isfinite(point.horizontalAccuracy)||point.horizontalAccuracy<0 || point.horizontalAccuracy>1700){[self retryOrFinish:"poor_accuracy" manager:manager];return;}
-    if(fabs([point.timestamp timeIntervalSinceNow])>120){[self retryOrFinish:"stale_sample" manager:manager];return;}
+    CLLocation *point=nil;double age=0;const char *reason="invalid";
+    for(CLLocation *candidate in locations){
+        double candidateAge=candidate.timestamp?-[candidate.timestamp timeIntervalSinceNow]:NAN;
+        if(!focus_route_location_sample_valid(candidate.coordinate.latitude,candidate.coordinate.longitude,candidate.horizontalAccuracy,candidateAge)){
+            if(!isfinite(candidate.horizontalAccuracy)||candidate.horizontalAccuracy<0||candidate.horizontalAccuracy>1700)reason="poor_accuracy";else if(!isfinite(candidateAge)||fabs(candidateAge)>120)reason="stale_sample";continue;
+        }
+        if(!point||candidate.horizontalAccuracy<point.horizontalAccuracy||(candidate.horizontalAccuracy==point.horizontalAccuracy&&fabs(candidateAge)<fabs(age))){point=candidate;age=candidateAge;}
+    }
+    if(!point){[self retryOrFinish:reason manager:manager];return;}
     os_log_info(OS_LOG_DEFAULT,"Focus location status: confirmed");
     // Reduce precision here, before returning even to the local WebView.
-    [self finish:YES fix:(FocusRouteLocation){round(point.coordinate.latitude*1000)/1000,round(point.coordinate.longitude*1000)/1000,point.horizontalAccuracy+100}];
+    [self finish:YES fix:(FocusRouteLocation){round(point.coordinate.latitude*1000)/1000,round(point.coordinate.longitude*1000)/1000,point.horizontalAccuracy+100,fabs(age)}];
 }
 -(void)locationManager:(CLLocationManager *)manager didFailWithError:(NSError *)error {
     if(manager!=self.manager)return;
     if(error.code==kCLErrorLocationUnknown){[self retryOrFinish:"temporarily_unknown" manager:manager];return;}
     os_log_info(OS_LOG_DEFAULT,"Focus location status: %{public}s",error.code==kCLErrorDenied?"permission_denied":"other_error");
-    [self finish:error.code==kCLErrorDenied?2:0 fix:(FocusRouteLocation){0,0,0}];
+    [self finish:error.code==kCLErrorDenied?2:0 fix:(FocusRouteLocation){0,0,0,0}];
 }
 @end
 static int focus_route_location_impl(FocusRouteLocation *out,BOOL prompt) {
     if(!out||[NSThread isMainThread])return 0;
     dispatch_semaphore_t sem=dispatch_semaphore_create(0);
-    __block FocusRouteLocation fix={0,0,0};
+    __block FocusRouteLocation fix={0,0,0,0};
     __block int ok=0;
     __block FocusRouteLocator *locator=nil;
     dispatch_async(dispatch_get_main_queue(), ^{
