@@ -113,13 +113,20 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
       const as = tijdlijn()?.getBoundingClientRect();
       const lijnGrens = as ? as.top - 20 : Infinity;
       const onder = Math.min(r.bottom, innerHeight, lijnGrens);
-      // De bredere, naar links verschoven maat hoort bij de vaste kolomindeling;
-      // zweeft de linkerkolom (uitgeklapt/peek), dan blijft het venster exact
-      // op het bestemmingsvlak.
+      // Behoud het middelpunt van het oorspronkelijke bestemmingsvlak en
+      // dezelfde hoogte. Alleen de breedte van alle OpenUI-vellen wordt 30%
+      // kleiner; bij heel weinig ruimte vermijden we verdere versmalling.
       const linksZweeft = kolommen?.dataset.linksWeg === "true";
+      const oudeLinks = linksZweeft ? r.left : r.left - 8;
+      const oudeBreedte = linksZweeft ? r.width : r.width * 1.1;
+      const marge = 12;
+      const voorkeurBreedte = innerWidth >= 1024
+        ? Math.max(oudeBreedte * .7, Math.min(360, oudeBreedte))
+        : oudeBreedte;
+      const breedte = Math.min(voorkeurBreedte, Math.max(0, innerWidth - 2 * marge));
+      const links = Math.max(marge, Math.min(oudeLinks + (oudeBreedte - breedte) / 2, innerWidth - marge - breedte));
       Object.assign(element.style, {
-        left: `${linksZweeft ? r.left : r.left - 8}px`, top: `${r.top}px`,
-        width: `${linksZweeft ? r.width : r.width * 1.1}px`,
+        left: `${links}px`, top: `${r.top}px`, width: `${breedte}px`,
         height: `${Math.max(0, onder - r.top)}px`,
       });
     };
