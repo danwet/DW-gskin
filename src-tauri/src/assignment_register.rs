@@ -10,6 +10,11 @@ const MAX:usize=2*1024*1024;
 const RETENTION:u64=60*86400;
 const RESEARCH_HORIZON:u64=48*3600;
 const AUTO_BACKOFF:[u64;8]=[60,180,600,1800,7200,21600,43200,86400];
+const COMPARISON_BACKOFF:[u64;20]=[60,60,90,120,120,180,180,180,240,240,240,300,300,300,420,420,420,600,600,600];
+fn auto_backoff(r:&Row)->&'static [u64]{
+ if r.revision_of.is_none()&&r.research.as_ref().is_some_and(|i|crate::public_info::broad_comparison_scope(&i.mode,&i.query,&i.question)){&COMPARISON_BACKOFF}else{&AUTO_BACKOFF}
+}
+
 static LOCK:Mutex<()>=Mutex::new(());
 static BOOT:OnceLock<String>=OnceLock::new();
 // Volatile exact work proof. Never restored from durable "running" state.
@@ -298,7 +303,7 @@ impl Ledger{
   if transient!=retryable||!transient&&!matches!(code,"redesign_prior_receipt_mismatch"|"redesign_provider_rejected"|"redesign_provider_response_invalid"|"redesign_document_identity_mismatch"|"redesign_document_revision_mismatch"|"redesign_document_structure_invalid"|"redesign_document_metadata_invalid"){return None}
   let r=self.rows.iter().find(|r|r.id==root&&r.state=="running")?;self.redesign_prewrite(r)?;
   let children=self.effective_children(root);let [c]=children.as_slice()else{return None};if c.id!=child||c.role!="sam"||c.kind!="save"||c.state!="running"{return None}
-  let within=usize::from(r.auto_attempts)<AUTO_BACKOFF.len()&&r.auto_started.or_else(||r.decision.as_ref().and_then(|d|d.approved_at)).is_some_and(|start|t.saturating_sub(start)<RESEARCH_HORIZON);
+  let within=usize::from(r.auto_attempts)<auto_backoff(r).len()&&r.auto_started.or_else(||r.decision.as_ref().and_then(|d|d.approved_at)).is_some_and(|start|t.saturating_sub(start)<RESEARCH_HORIZON);
   let queued=retryable&&within;
   let c=self.change(t,child,if queued{"unknown"}else{"failed"},if queued{"interrupted"}else{"work_failed"})?;
   let r=self.change(t,root,if queued{"awaiting_daan"}else{"failed"},if queued{"partial_result"}else{"work_failed"})?;
@@ -314,10 +319,10 @@ impl Ledger{
  fn restore_auto_redesign(&mut self,t:u64,root:&str,observed:bool)->Option<Row>{
   let i=self.rows.iter().position(|r|r.id==root)?;let r=&self.rows[i];if r.auto_started.is_none()||r.auto_attempts==0||r.auto_due.is_some()||!(r.state=="unknown"&&r.evidence=="interrupted"||observed&&matches!(r.state.as_str(),"running"|"awaiting_daan")){return None}self.redesign_prewrite(r)?;
   let ids=self.effective_children(root).iter().filter(|c|matches!(c.state.as_str(),"running"|"accepted")).map(|c|c.id.clone()).collect::<Vec<_>>();for id in ids{self.change(t,&id,"unknown","interrupted")?;}
-  let r=&mut self.rows[i];r.state="awaiting_daan".into();r.evidence="partial_result".into();r.boot=boot()?.into();r.updated=t;let deadline=r.auto_started?.saturating_add(RESEARCH_HORIZON);r.auto_due=Some(AUTO_BACKOFF.get(r.auto_attempts as usize).map_or(t,|delay|t.saturating_add(*delay).min(deadline)).min(deadline));Some(r.clone())
+  let r=&mut self.rows[i];r.state="awaiting_daan".into();r.evidence="partial_result".into();r.boot=boot()?.into();r.updated=t;let deadline=r.auto_started?.saturating_add(RESEARCH_HORIZON);r.auto_due=Some(auto_backoff(r).get(r.auto_attempts as usize).map_or(t,|delay|t.saturating_add(*delay).min(deadline)).min(deadline));Some(r.clone())
  }
  fn auto_eligible(&self,r:&Row,t:u64)->bool{
-  if r.parent.is_some()||r.origin!="native"||r.kind!="research"||r.state!="awaiting_daan"||usize::from(r.auto_attempts)>=AUTO_BACKOFF.len()||r.auto_started.is_some_and(|start|t.saturating_sub(start)>=RESEARCH_HORIZON)||r.entity_ambiguity.as_ref().is_some_and(|a|a.selected.is_none()){return false}
+  if r.parent.is_some()||r.origin!="native"||r.kind!="research"||r.state!="awaiting_daan"||usize::from(r.auto_attempts)>=auto_backoff(r).len()||r.auto_started.is_some_and(|start|t.saturating_sub(start)>=RESEARCH_HORIZON)||r.entity_ambiguity.as_ref().is_some_and(|a|a.selected.is_none()){return false}
   if r.revision_of.is_some(){return self.stopped_redesign(r).is_some()}
   let Some(intent)=r.research.as_ref()else{return false};
   if intent.memo&&(!intent.memo_create||!r.decision.as_ref().is_some_and(|d|d.approved_action.as_deref()==Some("memo")&&d.approved_at.is_some())){return false}
@@ -349,7 +354,7 @@ impl Ledger{
   let child=if let Some(id)=child_id{Some(self.change(t,&id,"unknown","interrupted")?)}else{None};
   let r=&mut self.rows[i];r.state="awaiting_daan".into();r.evidence="partial_result".into();r.updated=t;r.boot=boot()?.into();
   let deadline=r.auto_started?.saturating_add(RESEARCH_HORIZON);
-  r.auto_due=Some(AUTO_BACKOFF.get(usize::from(r.auto_attempts)).map_or(t,|delay|t.saturating_add(*delay).min(deadline)).min(deadline));
+  r.auto_due=Some(auto_backoff(r).get(usize::from(r.auto_attempts)).map_or(t,|delay|t.saturating_add(*delay).min(deadline)).min(deadline));
   Some((r.clone(),child))
  }
  // The atomic product claim clears due before take_prepared can bind
@@ -369,7 +374,7 @@ impl Ledger{
   r.state="awaiting_daan".into();r.evidence="partial_result".into();r.boot=boot()?.into();r.auto_product_claimed=true;
   // If the independently verified draft expired, the same authorized
   // public query can be researched again; never synthesize its old content.
-  r.auto_due=Some(AUTO_BACKOFF.get(usize::from(r.auto_attempts)).map_or(t,|delay|t.saturating_add(*delay).min(deadline)).min(deadline));r.updated=t;Some(r.clone())
+  r.auto_due=Some(auto_backoff(r).get(usize::from(r.auto_attempts)).map_or(t,|delay|t.saturating_add(*delay).min(deadline)).min(deadline));r.updated=t;Some(r.clone())
  }
  fn stopped_seed_candidates(&mut self,t:u64)->Vec<String>{
   self.recover(t);
@@ -391,11 +396,11 @@ impl Ledger{
   let i=self.rows.iter().position(|r|r.id==root&&r.parent.is_none())?;
   if self.rows[i].state=="running"{self.change(t,root,"awaiting_daan","partial_result")?;}
   if !self.auto_eligible(&self.rows[i],t){return None}
-  if self.rows[i].auto_due.is_none(){let r=&mut self.rows[i];let initial=if r.revision_of.as_ref().is_some_and(|x|x.design_only){r.decision.as_ref().and_then(|d|d.approved_at).unwrap_or(t).min(t)}else{t};let start=*r.auto_started.get_or_insert(initial);r.auto_due=Some(t.saturating_add(AUTO_BACKOFF[usize::from(r.auto_attempts)]).min(start.saturating_add(RESEARCH_HORIZON)));r.updated=t;}
+  if self.rows[i].auto_due.is_none(){let r=&mut self.rows[i];let initial=if r.revision_of.as_ref().is_some_and(|x|x.design_only){r.decision.as_ref().and_then(|d|d.approved_at).unwrap_or(t).min(t)}else{t};let start=*r.auto_started.get_or_insert(initial);r.auto_due=Some(t.saturating_add(auto_backoff(r)[usize::from(r.auto_attempts)]).min(start.saturating_add(RESEARCH_HORIZON)));r.updated=t;}
   Some(self.rows[i].clone())
  }
  fn expire_auto(&mut self,t:u64,root:&str)->Option<(Vec<Row>,Option<String>)>{
-  let r=self.rows.iter().find(|r|r.id==root&&r.parent.is_none()&&r.state=="awaiting_daan"&&r.auto_due.is_some()&&(r.auto_started.is_some_and(|start|t.saturating_sub(start)>=RESEARCH_HORIZON)||usize::from(r.auto_attempts)>=AUTO_BACKOFF.len()))?;
+  let r=self.rows.iter().find(|r|r.id==root&&r.parent.is_none()&&r.state=="awaiting_daan"&&r.auto_due.is_some()&&(r.auto_started.is_some_and(|start|t.saturating_sub(start)>=RESEARCH_HORIZON)||usize::from(r.auto_attempts)>=auto_backoff(r).len()))?;
   let stopped=self.stopped_memo(r).or_else(||self.stopped_redesign(r)).map(str::to_owned);if r.operation.is_some()&&stopped.is_none(){return None}
   if stopped.is_none(){return self.finish_research_report(t,root,false,r.research.as_ref().is_some_and(|i|i.memo)).map(|rows|(rows,None))}
   let design=r.revision_of.as_ref().is_some_and(|target|target.design_only);let children=self.effective_children(root).iter().filter(|c|!terminal(&c.state)).map(|c|c.id.clone()).collect::<Vec<_>>();let mut rows=Vec::new();for id in children{if design&&self.rows.iter().any(|c|c.id==id&&c.state=="unknown"&&c.evidence=="interrupted"){let c=self.rows.iter_mut().find(|c|c.id==id)?;c.state="failed".into();c.evidence="work_failed".into();c.updated=t;rows.push(c.clone());}else{rows.push(self.change(t,&id,"failed","work_failed")?)}}rows.push(self.change(t,root,"failed","work_failed")?);Some((rows,stopped))
@@ -936,7 +941,7 @@ pub(crate) fn recover_interrupted_auto(owner:&str,observed:&[String])->bool{
  true
 }
 pub(crate) fn next_auto_research(owner:&str)->Option<(String,String,bool,u64,Option<String>)>{
- let v=read(owner)?;let t=now();let r=v.rows.iter().filter(|r|r.auto_due.is_some()&&(v.auto_eligible(r,t)||(r.auto_started.is_some_and(|start|t.saturating_sub(start)>=RESEARCH_HORIZON)||usize::from(r.auto_attempts)>=AUTO_BACKOFF.len())&&r.state=="awaiting_daan")).min_by_key(|r|r.auto_due)?;
+ let v=read(owner)?;let t=now();let r=v.rows.iter().filter(|r|r.auto_due.is_some()&&(v.auto_eligible(r,t)||(r.auto_started.is_some_and(|start|t.saturating_sub(start)>=RESEARCH_HORIZON)||usize::from(r.auto_attempts)>=auto_backoff(r).len())&&r.state=="awaiting_daan")).min_by_key(|r|r.auto_due)?;
  Some((r.reference.clone(),r.id.clone(),r.operation.is_none()&&r.research.as_ref().is_some_and(|i|i.memo&&i.memo_create)&&v.prepared_valid(t,r).is_some(),r.auto_due?,v.stopped_redesign(r).map(str::to_owned)))
 }
 pub(crate) fn claim_auto_redesign(owner:&str,reference:&str)->Option<String>{let (row,history,operation)=mutate(owner,|v|v.claim_auto_redesign(now(),reference))?;for old in history{audit(owner,&old)}crate::memo_retry::retire_stopped(owner,&operation);let _=crate::office::resume_team_pending(owner,&operation);audit(owner,&row);Some(operation)}

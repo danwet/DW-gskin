@@ -845,8 +845,8 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
     if comparison:
         # Retrieval intent is not source authority: these are distinct public
         # query strategies only, not a claim that the result is official.
-        comparison_attempt=max(0,min(7,comparison_attempt)) if type(comparison_attempt) is int else 0
-        strategies=[("officiële voorzieningen kenmerken","onafhankelijke bezoekersrecensies beoordelingen","ervaringen voor- en nadelen vergelijking"),("aanbieder officiële faciliteiten overzicht locaties","onafhankelijke actuele ervaringen gasten verschillen","recensies praktische pluspunten en minpunten"),("officiële locaties activiteiten voorwaarden","klantbeoordelingen gedateerde ervaringen vergelijking","vergelijkende bezoekersverslagen onderbouwing"),("aanbieder locatiebeschrijving mogelijkheden","onafhankelijke reisverslagen bezoekerservaringen","beoordelingen per locatie faciliteiten")]
+        comparison_attempt=max(0,min(19,comparison_attempt)) if type(comparison_attempt) is int else 0
+        strategies=[("officiële voorzieningen kenmerken","onafhankelijke bezoekersrecensies beoordelingen","ervaringen voor- en nadelen vergelijking"),("aanbieder officiële faciliteiten overzicht locaties","onafhankelijke actuele ervaringen gasten verschillen","recensies praktische pluspunten en minpunten"),("officiële locaties activiteiten voorwaarden","klantbeoordelingen gedateerde ervaringen vergelijking","vergelijkende bezoekersverslagen onderbouwing"),("aanbieder locatiebeschrijving mogelijkheden","onafhankelijke reisverslagen bezoekerservaringen","beoordelingen per locatie faciliteiten"),("officiële locaties en kenmerken overzicht alternatieven","onafhankelijke vergelijkingssites gebruikerservaring","voorbeelden ervaringen bezoekers verschillen"),("aanbieder actuele informatie per locatie","beoordelingen berichten verschillende uitgevers","praktische ervaringen vergelijking locatie"),("officiële informatie activiteiten bereikbaarheid","onafhankelijke reviews verschillende locaties","vergelijking voor en nadelen bezoek"),("aanbieder aanbod voorwaarden voorzieningen","onafhankelijke recensies verslagen ervaringen","onderzoek bezoekerservaringen relevante opties")]
         tails=strategies[comparison_attempt%len(strategies)]
         for lens,tail in zip(("official","reviews","experiences"),tails):
             v=f"{query} {tail}"
@@ -865,7 +865,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
         if comparison_attempt>0 and lens_queries:
             # Same durable public topic, distinct lens phrases on later
             # attempts rather than repeating the first base query.
-            q=list(lens_queries)[comparison_attempt%len(lens_queries)];first=[(name,provider,1,q) for name,provider in engines];pages=[(name,provider,2,q) for name,provider in engines];rephrased=[]
+            q=list(lens_queries)[comparison_attempt%len(lens_queries)];first=[(name,provider,1,q) for name,provider in engines];pages=[(name,provider,min(5,2+comparison_attempt//4),q) for name,provider in engines];rephrased=[]
         # On later attempts independently supported candidate gaps precede
         # broad lenses; all use the same safe public topic and fixed budget.
         if comparison_attempt>0 and len(focused)>3:focused=focused[3:]+focused[:3]
@@ -920,7 +920,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
                 deferred.setdefault(provider,(name,provider,page,q))
             issues.append("zoekdienst_wachttijd")
             continue
-        if page>1 and provider!="tavily" and name not in used:continue
+        if page>1 and provider!="tavily" and name not in used and not (comparison and prior_fingerprints):continue
         if comparison:
             if provider=="tavily" and isinstance(tavily_fingerprints,list) and page<len(tavily_fingerprints) and isinstance(tavily_fingerprints[page],str) and re.fullmatch(r"[a-f0-9]{64}",tavily_fingerprints[page]):fingerprint=tavily_fingerprints[page]
             else:fingerprint=hashlib.sha256((provider+"\x1f"+str(page)+"\x1f"+" ".join(q.lower().split())).encode()).hexdigest()

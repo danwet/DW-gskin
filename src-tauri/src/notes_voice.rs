@@ -443,6 +443,7 @@ pub(crate) fn finish_background(owner:&str,id:u64,data:Option<&Value>,answer:&st
     let mut slot=BACKGROUND.lock().ok()?;
     if !slot.as_ref().is_some_and(|b|b.id==id&&b.owner==owner){drop(slot);note_background_problem(owner,"notes_job_missing");return None}
     if !slot.as_ref().is_some_and(|b|background_valid(b,owner)){*slot=None;drop(slot);note_background_problem(owner,"notes_job_expired");return None}
+    if data.is_some_and(|d|d["comparison_pending"]==true){*slot=None;drop(slot);return None}
     let b=slot.as_mut()?;
     // A generic factual correction must be verified against the actual
     // clarified public identity by Scout, not merely a plausible search hit.
