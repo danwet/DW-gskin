@@ -4570,6 +4570,11 @@ html.dark .focus-opdracht-register{--op-ok:#9fdfc2;--op-ok-bg:#324d43;--op-wait:
      shrinks about its own centre; the measured wall and original positions
      never move. Hide paint only after the actual animation completes. */
   .focus-kaart-bordlaag[data-kaart-focus=true]{pointer-events:none}
+  /* The resting map is activated only through its free surface. The paper
+     wall itself is transparent to hits, but real notes and controls are not. */
+  .focus-kaart-rust-open{position:absolute;inset:0;z-index:0;display:block;width:100%;height:100%;padding:0;border:0;border-radius:0;background:transparent;pointer-events:auto;cursor:pointer;touch-action:pan-x pan-y}
+  .gskin2-daginhoud:has(>.focus-kaart[data-rust-open=true])>.focus-kaart-bordlaag{pointer-events:none}
+  .gskin2-daginhoud:has(>.focus-kaart[data-rust-open=true])>.focus-kaart-bordlaag :is(.gskin2-sticky-noot,button,a,input,select,textarea,[role=button],p,[contenteditable=true]){pointer-events:auto}
   .focus-kaart-bordlaag[data-kaart-afgedekt=true]{visibility:hidden}
   .focus-kaart-bordlaag[data-bord-diepte=true] .gskin2-sticky-noot,.focus-postit-portal[data-bord-diepte=true] .gskin2-sticky-noot{transform:scale(var(--postit-diepte-schaal,1));filter:blur(var(--postit-diepte-blur,0px));transition:box-shadow .18s ease,translate .18s ease}
   .focus-kaart-bediening{position:absolute;top:11px;right:25px;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;width:max-content;max-width:calc(100% - 50px);gap:6px;z-index:4;pointer-events:auto;color:var(--ink)}

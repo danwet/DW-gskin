@@ -42,7 +42,7 @@ const leesKaartVoorkeur=(account:string):KaartVoorkeur=>{
 const bewaarKaartVoorkeur=(account:string,v:KaartVoorkeur)=>{if(account)try{localStorage.setItem(kaartSleutel(account),JSON.stringify(v))}catch{/* Kaart blijft bruikbaar. */}};
 
 /** A visual layer, not a second assistant. No source requests when not on Mac dashboard. */
-export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,onGereed,onRustGereed,inboxStatus,platform='native'}:Props&{platform?:KaartPlatform}){
+export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,actief,onActief,onGereed,onRustGereed,inboxStatus,platform='native'}:Props&{platform?:KaartPlatform}){
   const native=platform==='native';
   const [webLocatieFout,setWebLocatieFout]=useState<number|null>(null);
   const brugStatus=useWorkBridgeStatus(!native&&(actief||webLocatieFout)&&!verborgen&&!privacyOccluded?account:undefined);
@@ -407,7 +407,11 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   useEffect(()=>{setWebRouteBezig(false);setWebLocatieMelding('');return()=>{webRouteAbort.current?.abort();webRouteAbort.current=null;};},[account]);
   useEffect(()=>{if(brugRouteOnline)setWebLocatieMelding(v=>v==='Mac tijdelijk niet beschikbaar. Verbinding controleren…'?'':v);},[brugRouteOnline]);
 
+  const rustTap=useRef<{id:number;x:number;y:number;gereed:boolean}|null>(null);
+  const rustOpen=klaar&&beschikbaar&&!actief&&!verborgen&&!fout&&!privacyOccluded&&rustKlikVrij;
+  useEffect(()=>{if(!rustOpen)rustTap.current=null;},[rustOpen]);
   const open=()=>{if(!klaar)return;const doel=locatieDoel();if(doel&&(locatie.current??laatstBekendeKaart.current)&&!reduced()&&live.length===0)viewer.current?.verzachtStraatOpenen(2.1);onActief(true);if(doel&&(locatie.current??laatstBekendeKaart.current))vlieg({...doel,hoogte:actieveHoogte()});};
+  const openRustKaart=()=>{if(rustOpen&&!actiefRef.current&&!vergrendeld.current&&zichtbaar.current&&!webPrivacy.current&&document.visibilityState==='visible')open();};
   useEffect(()=>{viewer.current?.interactie(actief&&!verborgen&&!privacyOccluded);},[actief,verborgen,privacyOccluded,klaar]);
   useEffect(()=>{if(!klaar)return;viewer.current?.palet(leesKaartPalet(account));const wijzig=(e:Event)=>{const d=(e as CustomEvent<KaartPaletEvent>).detail;if(d?.account===account)viewer.current?.palet(d.id);};window.addEventListener(KAART_PALET_EVENT,wijzig);return()=>window.removeEventListener(KAART_PALET_EVENT,wijzig);},[klaar,account]);
   useEffect(()=>{const wasActief=actiefRef.current;actiefRef.current=actief;if(actief){rustGpsWacht.current=false;rustVluchtWacht.current=false;wisRustProbe();}else{if(wasActief)rustVluchtWacht.current=true;setMenu(false);wisWerkroute(false);terug();}},[actief]);
@@ -541,10 +545,17 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   });
   const beeld=<><div className="focus-kaart-canvas" ref={canvas} onPointerDownCapture={e=>{klikBegin.current={x:e.clientX,y:e.clientY};}} onClick={e=>{if(!actief||privacyOccluded)return;const begin=klikBegin.current;klikBegin.current=null;if(begin&&Math.hypot(begin.x-e.clientX,begin.y-e.clientY)>6)return;setMenu(false);const rect=e.currentTarget.getBoundingClientRect();const v=viewer.current;const position={x:(e.clientX-rect.left)/(e.currentTarget.currentCSSZoom||1),y:(e.clientY-rect.top)/(e.currentTarget.currentCSSZoom||1)};const gekozen=v?.kiesPunt(position as Parameters<Viewer['kiesPunt']>[0])??null;if(gekozen?.laag==='webcams'&&(gekozen.clusterSize??1)>1){vliegWebcamCluster(gekozen);return;}setPunt(gekozen);}}/><div className="focus-kaart-sluier" aria-hidden="true"/></>;
   const credits=<div className={`focus-kaart-credits${host?' focus-kaart-credits-vast':''}`} ref={credit} data-actief={actief&&klaar} data-afgedekt={!!privacyOccluded} hidden={!klaar||verborgen||fout} inert={!actief||!klaar||verborgen||!!privacyOccluded}/>;
-  return <div ref={pane} className="focus-kaart" data-laag={laag} data-actief={actief&&klaar} data-gereed={klaar} hidden={verborgen||fout} aria-hidden={verborgen||fout||undefined}>
+  return <div ref={pane} className="focus-kaart" data-laag={laag} data-actief={actief&&klaar} data-gereed={klaar} data-rust-open={rustOpen} hidden={verborgen||fout} aria-hidden={verborgen||fout||undefined}>
     {hostChecked&&(host?createPortal(<><div ref={surface} className="focus-kaart focus-kaart-achtergrond" data-laag={laag} data-actief={actief&&klaar} data-gereed={klaar} data-afgedekt={!!privacyOccluded} hidden={verborgen||fout}>{beeld}<div className="focus-kaart-rand boven"/><div className="focus-kaart-rand onder"/><div className="focus-kaart-rand links"/><div className="focus-kaart-rand rechts"/></div>{credits}</>,host):<>{beeld}{credits}</>)}
-    {klaar&&<div className="focus-kaart-bediening">
-      {!actief?<>{inboxStatus}<button className="glass-float focus-ring focus-kaart-knop" title="Kaart bekijken" aria-label="Kaart bekijken" onClick={open}><Globe2 size={17}/></button></>:<>
+    {rustOpen&&<button type="button" className="focus-kaart-rust-open focus-ring" aria-label="Kaart bekijken"
+      onPointerDown={e=>{rustTap.current=e.isPrimary&&e.button===0&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.shiftKey?{id:e.pointerId,x:e.clientX,y:e.clientY,gereed:false}:null;}}
+      onPointerMove={e=>{const t=rustTap.current;if(t&&t.id===e.pointerId&&Math.hypot(t.x-e.clientX,t.y-e.clientY)>6)rustTap.current=null;}}
+      onPointerUp={e=>{const t=rustTap.current;if(t&&t.id===e.pointerId&&Math.hypot(t.x-e.clientX,t.y-e.clientY)<=6)t.gereed=true;else rustTap.current=null;}}
+      onPointerCancel={()=>{rustTap.current=null;}} onPointerLeave={()=>{rustTap.current=null;}} onWheelCapture={()=>{rustTap.current=null;}}
+      onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.shiftKey)openRustKaart();}}}
+      onClick={e=>{const geldig=e.detail===0||rustTap.current?.gereed===true;rustTap.current=null;if(geldig)openRustKaart();}}/>}
+    {klaar&&(actief||inboxStatus)&&<div className="focus-kaart-bediening">
+      {!actief?<>{inboxStatus}</>:<>
         <div className="focus-kaart-label"><MapPin size={14}/><span>{label}{kaartLocatieVerouderd?' · laatst bekende locatie':!gps&&label==='Wereld'?' · locatie onbekend':''}</span></div>
         {inboxStatus}
         <button className="glass-float focus-ring focus-kaart-knop" title="Mijn omgeving" aria-label="Mijn omgeving" disabled={native&&(!beschikbaar||verborgen||!!privacyOccluded)} onClick={mijnOmgeving}><LocateFixed size={17}/></button>
