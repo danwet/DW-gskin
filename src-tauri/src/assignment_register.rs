@@ -240,6 +240,12 @@ impl Ledger{
  }
  fn stopped_redesign<'a>(&self,r:&'a Row)->Option<&'a str>{
   if r.state!="awaiting_daan"{return None}let op=self.redesign_prewrite(r)?;let children=self.effective_children(&r.id);
+  // An old build could stop before creating the first Designer/QA
+  // package. One exact Sam-save interruption is a proven read-only
+  // prewrite shape, never an unknown provider write. The next fresh
+  // provider read still requires the original exact revision.
+  if let [c]=children.as_slice(){if c.role=="sam"&&c.kind=="save"&&c.state=="unknown"&&c.evidence=="interrupted"{return Some(op)}}
+
   if r.auto_started.is_some()&&children.iter().all(|c|!matches!(c.state.as_str(),"running"|"accepted")){return Some(op)}
   // A prewrite QA stop may have been recorded as interrupted by the
   // worker teardown/restart before the first continuation was queued.
@@ -247,6 +253,17 @@ impl Ledger{
   // has already proved there is no outbound payload or provider receipt.
   let stopped=|c:&Row|c.state=="awaiting_daan"||c.state=="unknown"&&c.evidence=="interrupted";
   if children.iter().any(|c|c.role=="kwaliteit"&&stopped(c))&&children.iter().any(|c|c.role=="sam"&&stopped(c))&&children.iter().all(|c|terminal(&c.state)||stopped(c)){Some(op)}else{None}
+ }
+ fn redesign_early_failure(&mut self,t:u64,root:&str,child:&str,code:&str,retryable:bool)->Option<(Row,Row)>{
+  let transient=matches!(code,"redesign_provider_transport"|"redesign_provider_rate_limited"|"redesign_provider_unavailable");
+  if transient!=retryable||!transient&&!matches!(code,"redesign_prior_receipt_mismatch"|"redesign_provider_rejected"|"redesign_provider_response_invalid"|"redesign_document_identity_mismatch"|"redesign_document_revision_mismatch"|"redesign_document_structure_invalid"|"redesign_document_metadata_invalid"){return None}
+  let r=self.rows.iter().find(|r|r.id==root&&r.state=="running")?;self.redesign_prewrite(r)?;
+  let children=self.effective_children(root);let [c]=children.as_slice()else{return None};if c.id!=child||c.role!="sam"||c.kind!="save"||c.state!="running"{return None}
+  let within=usize::from(r.auto_attempts)<AUTO_BACKOFF.len()&&r.auto_started.or_else(||r.decision.as_ref().and_then(|d|d.approved_at)).is_some_and(|start|t.saturating_sub(start)<RESEARCH_HORIZON);
+  let queued=retryable&&within;
+  let c=self.change(t,child,if queued{"unknown"}else{"failed"},if queued{"interrupted"}else{"work_failed"})?;
+  let r=self.change(t,root,if queued{"awaiting_daan"}else{"failed"},if queued{"partial_result"}else{"work_failed"})?;
+  let r=if queued{self.queue_auto(t,root)?}else{r};Some((r,c))
  }
  fn claim_auto_redesign(&mut self,t:u64,reference:&str)->Option<(Row,Vec<Row>,String)>{
   let i=self.rows.iter().position(|r|r.reference==reference&&r.parent.is_none())?;let root=self.rows[i].id.clone();let operation=self.stopped_redesign(&self.rows[i])?.to_owned();if !self.auto_eligible(&self.rows[i],t)||self.rows[i].auto_due.is_none_or(|due|due>t){return None}
@@ -803,6 +820,11 @@ fn begin_research_retry_mode(owner:&str,reference:&str,automatic:bool)->Option<R
  }
  audit(owner,&row);Some(retry)
 }
+pub(crate) fn record_redesign_early_failure(owner:&str,root:&str,child:&str,code:&str,retryable:bool)->Option<bool>{
+ let (r,c)=mutate(owner,|v|v.redesign_early_failure(now(),root,child,code,retryable))?;
+ audit(owner,&c);audit(owner,&r);crate::agent_log::append_with_reference(owner,"sam",&r.reference,"redesign_prewrite_blocked","Bestaande memo niet gewijzigd",code,true);
+ if r.auto_due.is_some(){crate::agent_log::append_with_reference(owner,"sam",&r.reference,"research_continuation_queued","Vormgeving blijft bij het team","Een begrensde nieuwe leescontrole is ingepland; er is niets opgeslagen.",false);crate::phonic::ensure_research_continuation_worker(owner);}Some(r.auto_due.is_some())
+}
 pub(crate) fn queue_auto_research(owner:&str,root:&str)->bool{
  let Some(row)=mutate(owner,|v|v.queue_auto(now(),root))else{return false};
  crate::agent_log::append_with_reference(owner,"sam",&row.reference,"research_continuation_queued","Onderzoek blijft bij het team","Een begrensde volgende poging is ingepland; de eigenaar hoeft niet opnieuw te bevestigen.",false);true
@@ -1115,6 +1137,18 @@ pub(crate) fn snapshot_reference(owner:&str,reference:Option<&str>)->Value{let m
  assert_eq!(resumed.stopped_seed_candidates(t+10),vec![new.clone()]);let initial=resumed.rows.iter().find(|r|r.id==new).unwrap();assert_eq!(resumed.stopped_redesign(initial),Some(op));
  for (state,evidence) in [("unknown","receipt_unknown"),("dispatched","provider_dispatched")]{let mut unsafe_child:Ledger=serde_json::from_value(serde_json::to_value(&resumed).unwrap()).unwrap();let c=unsafe_child.rows.iter_mut().find(|c|c.id==save).unwrap();c.state=state.into();c.evidence=evidence.into();assert!(unsafe_child.queue_auto(t+10,&new).is_none());}
  let mut unsafe_out:Ledger=serde_json::from_value(serde_json::to_value(&resumed).unwrap()).unwrap();unsafe_out.rows.iter_mut().find(|r|r.id==new).unwrap().operation_record.as_mut().unwrap().outbound=Some(json!({"action":"redesign"}));assert!(unsafe_out.queue_auto(t+10,&new).is_none());
+ // Actual root13 legacy shape: only interrupted save before any
+ // design/QA package. Seal/reopen and claim the same typed operation.
+ let mut early:Ledger=serde_json::from_value(serde_json::to_value(&resumed).unwrap()).unwrap();early.rows.retain(|c|c.parent.as_deref()!=Some(&new)||c.id==save);
+ let mut early=open(&[12;32],"owner-fixture",seal(&[12;32],"owner-fixture",&early).unwrap()).unwrap();
+ assert_eq!(early.stopped_seed_candidates(t+10),vec![new.clone()]);
+ let mut receipt_unknown:Ledger=serde_json::from_value(serde_json::to_value(&early).unwrap()).unwrap();receipt_unknown.rows.iter_mut().find(|c|c.id==save).unwrap().evidence="receipt_unknown".into();assert!(receipt_unknown.queue_auto(t+10,&new).is_none());
+ let mut outbound:Ledger=serde_json::from_value(serde_json::to_value(&early).unwrap()).unwrap();outbound.rows.iter_mut().find(|r|r.id==new).unwrap().operation_record.as_mut().unwrap().outbound=Some(json!({"action":"redesign"}));assert!(outbound.queue_auto(t+10,&new).is_none());
+ assert!(early.queue_auto(t+10,&new).is_some());let (_,history,same)=early.claim_auto_redesign(t+70,&new_ref).unwrap();assert_eq!(same,op);assert_eq!(history.len(),1);assert!(early.claim_auto_redesign(t+70,&new_ref).is_none());
+ let current=early.child(t+71,&new,"sam","save","Lees bestaande memo").unwrap();early.change(t+71,&current,"running","work_started").unwrap();
+ let mut transient:Ledger=serde_json::from_value(serde_json::to_value(&early).unwrap()).unwrap();let (r,c)=transient.redesign_early_failure(t+72,&new,&current,"redesign_provider_rate_limited",true).unwrap();assert!(r.auto_due.is_some());assert_eq!(c.evidence,"interrupted");
+ assert!(early.redesign_early_failure(t+72,&new,&current,"redesign_document_revision_mismatch",true).is_none());
+ let (r,c)=early.redesign_early_failure(t+72,&new,&current,"redesign_document_revision_mismatch",false).unwrap();assert_eq!(r.state,"failed");assert_eq!(c.state,"failed");assert!(r.auto_due.is_none());assert!(early.queue_auto(t+73,&new).is_none());
  let queued=resumed.queue_auto(t+10,&new).unwrap();assert_eq!(continuation_meta(&resumed,&queued),Some((t+70,"ontwerp")));assert!(!awaiting_refs(&resumed).contains(&new_ref));let (r,history,stable)=resumed.claim_auto_redesign(t+70,&new_ref).unwrap();assert_eq!(stable,op);assert_eq!(r.auto_attempts,1);assert_eq!(history.iter().filter(|c|c.state=="unknown"&&c.evidence=="interrupted").count(),2);assert!(resumed.effective_children(&new).is_empty());assert!(resumed.recover_operation(t+70,&new,op).is_some());assert!(resumed.claim_auto_redesign(t+70,&new_ref).is_none());assert_eq!(serde_json::to_value(resumed.rows.iter().find(|r|r.id==b).unwrap()).unwrap(),original_row);
  let queued=redesign.queue_auto(t+2,&new).unwrap();assert_eq!(queued.auto_due,Some(t+62));assert_eq!(continuation_meta(&redesign,&queued),Some((t+62,"ontwerp")));assert!(!awaiting_refs(&redesign).contains(&new_ref));assert!(redesign.claim_auto_redesign(t+61,&new_ref).is_none());
  let mut unsafe_write:Ledger=serde_json::from_value(serde_json::to_value(&redesign).unwrap()).unwrap();unsafe_write.rows.iter_mut().find(|r|r.id==new).unwrap().operation_record.as_mut().unwrap().outbound=Some(json!({"action":"redesign"}));assert!(unsafe_write.claim_auto_redesign(t+62,&new_ref).is_none());

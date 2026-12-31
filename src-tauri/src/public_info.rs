@@ -362,11 +362,12 @@ fn newsy_read_validate(source:&str,url:&str,packet:Value)->Option<Value>{
         if !matches!(state,"gedeeltelijk"|"niet_toegestaan"|"niet_beschikbaar")||!matches!(reason,"bron_of_pad"|"html_onvolledig"|"betaalmuur"|"rechten_voorbehouden"|"rechten_of_toegang"|"artikelstructuur_onbevestigd"|"artikel_te_groot"|"derdenrechten"|"artikeltekst_onbevestigd"|"auteur_onbevestigd"|"robots_onbevestigd"|"robots"|"andere_artikelverwijzing"|"bron_onbereikbaar"|"ongeldige_invoer"){return None}
         return Some(newsy_read_failure(state,reason))
     }
-    if packet.as_object()?.len()!=11||packet["reason"]!="volledige_artikeltekst"||packet["source_url"]!=url||packet["license"]!=license||packet["license_url"]!=license_url||packet["policy_url"]!=policy_url{return None}
+    if !(packet.as_object()?.len()==11||packet.as_object()?.len()==12&&packet.get("media_candidate").is_some())||packet["reason"]!="volledige_artikeltekst"||packet["source_url"]!=url||packet["license"]!=license||packet["license_url"]!=license_url||packet["policy_url"]!=policy_url{return None}
     let author=packet["author"].as_str()?;if author.trim().is_empty()||author.chars().count()>160||author.chars().any(char::is_control)||source!="Global Voices"&&author!=source{return None}
     let blocks=packet["paragraphs"].as_array()?;if blocks.is_empty()||blocks.len()>180{return None}
     let mut chars=0;let mut words=0;for v in blocks{let text=v.as_str()?;if text.is_empty()||text.trim()!=text||text.chars().any(char::is_control){return None}chars+=text.chars().count();words+=text.split_whitespace().count();if chars>24_000{return None}}
     if words<18||packet["word_count"].as_u64()!=Some(words as u64)||packet["media_omitted"].as_bool().is_none(){return None}
+    if !packet["media_candidate"].is_null(){let c:crate::newsy_media::Candidate=serde_json::from_value(packet["media_candidate"].clone()).ok()?;if !crate::newsy_media::candidate_valid(&c){return None}}
     let stamp=packet["read_at"].as_u64()?;let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();if stamp>now+120||now.saturating_sub(stamp)>120{return None}
     Some(packet)
 }

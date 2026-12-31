@@ -7,7 +7,7 @@ import re
 import sys
 import time
 from html.parser import HTMLParser
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit,unquote
 from urllib.robotparser import RobotFileParser
 
 POLICY={
@@ -39,6 +39,31 @@ def eligible_url(source,url):
 def outcome(source,url,status,reason):
     return {"status":status,"reason":reason,"source_url":url if eligible_url(source,url) else ""}
 
+# Only media explicitly linked in the same publisher article caption.
+# Never infer the blanket article license applies to a photo, nor use OG images.
+def commons_file(url):
+    try:
+        p=urlsplit(url)
+        if p.scheme!="https" or p.netloc!="commons.wikimedia.org" or p.query or p.fragment:return None
+        name=unquote(p.path)
+        if not name.startswith("/wiki/File:"):return None
+        name=name[11:].replace(" ","_")
+        if not re.fullmatch(r"[^/\\?#%:<>@|\[\]{}\x00-\x20]{1,180}\.(?:jpg|jpeg|png)",name,re.I) or len(name)>180:return None
+        return name
+    except (ValueError,TypeError):return None
+def figure_candidate(data):
+    if data["images"]!=1 or len(data["files"])!=1 or data["bad"]:return None
+    caption=normalized(" ".join(data["parts"]))
+    if not 10<=len(caption)<=220 or re.search(r"[@<>|]|://|screenshot|all rights reserved|alle rechten voorbehouden|by-nc|by-nd|permission required",caption,re.I):return None
+    # Caption must explicitly assert an accepted license. Conflicting licenses
+    # or generic CC logo links cannot authorize the image.
+    licenses=set(re.findall(r"\bCC BY(?:-SA)? [234]\.0\b",caption,re.I))
+    licenses={x.upper() for x in licenses}
+    if re.search(r"\bCC0(?: 1\.0)?\b",caption,re.I):licenses.add("CC0 1.0")
+    elif re.search(r"\bpublic domain\b",caption,re.I):licenses.add("Public domain")
+    if len(licenses)!=1:return None
+    return {"fileName":next(iter(data["files"])),"caption":caption,"license":next(iter(licenses))}
+
 class ArticleReader(HTMLParser):
     def __init__(self,source):
         super().__init__(convert_charrefs=True)
@@ -51,6 +76,8 @@ class ArticleReader(HTMLParser):
         self.active=False
         self.closed_html=False
         self.media_omitted=False
+        self.figure=None
+        self.media_candidate=None
         self.author=""
         self.restricted=False
         self.suspicious=False
@@ -81,8 +108,20 @@ class ArticleReader(HTMLParser):
             if self.active:self.suspicious=True
             self.active=True
         parent_blocked=bool(self.stack and self.stack[-1][2])
-        hidden=tag in IGNORE or tag in MEDIA or "hidden" in a or a.get("aria-hidden")=="true" or "visually-hidden" in classes or bool(re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style",""),re.I))
+        hidden=tag in IGNORE or tag in MEDIA or "wp-caption" in classes or "hidden" in a or a.get("aria-hidden")=="true" or "visually-hidden" in classes or bool(re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style",""),re.I))
         if self.active and tag in MEDIA:self.media_omitted=True
+        # The exact figure/wp-caption must be inside the recognized full
+        # article; one image, one file reference within the caption itself.
+        if self.active and self.figure is None and not parent_blocked and (tag=="figure" or tag=="div" and "wp-caption" in classes) and "hidden" not in a and a.get("aria-hidden")!="true" and not re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style",""),re.I):
+            self.figure={"depth":len(self.stack),"tag":tag,"images":0,"files":set(),"caption_depth":None,"parts":[],"bad":False}
+        f=self.figure
+        if f is not None:
+            if tag in {"script","iframe","video","audio","object","embed"} or "hidden" in a or a.get("aria-hidden")=="true" or "visually-hidden" in classes or re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style",""),re.I):f["bad"]=True
+            if tag=="img":f["images"]+=1
+            if tag=="figcaption" or "wp-caption-text" in classes:
+                if f["caption_depth"] is not None:f["bad"]=True
+                else:f["caption_depth"]=len(self.stack)
+            if tag=="a" and f["caption_depth"] is not None and (name:=commons_file(a.get("href",""))):f["files"].add(name)
         if self.active and classes.intersection({"paywall","subscription-wall","captcha-container","read-more-gate","article-paywall"}):self.restricted=True
         if self.active and not parent_blocked and not hidden and tag in BLOCK:self.flush()
         if tag not in VOID:self.stack.append((tag,a,parent_blocked or hidden,root))
@@ -94,6 +133,12 @@ class ArticleReader(HTMLParser):
         index=next((i for i in range(len(self.stack)-1,-1,-1) if self.stack[i][0]==tag),None)
         if index is None:return
         was_active=self.active
+        f=self.figure
+        if f is not None:
+            if index<=f["depth"]:
+                if index==f["depth"] and tag==f["tag"] and self.media_candidate is None:self.media_candidate=figure_candidate(f)
+                self.figure=None
+            elif f["caption_depth"] is not None and index<=f["caption_depth"]:f["caption_depth"]=None
         closing=self.stack[index:]
         if was_active and not self.stack[-1][2] and tag in BLOCK:self.flush()
         roots=[i for i,v in enumerate(closing) if v[3]]
@@ -102,6 +147,10 @@ class ArticleReader(HTMLParser):
             self.flush();self.active=False;self.complete+=1
         self.stack=self.stack[:index]
     def handle_data(self,data):
+        if self.figure is not None and self.figure["caption_depth"] is not None:
+            f=self.figure
+            if sum(len(x) for x in f["parts"])+len(data)>500:f["bad"]=True
+            else:f["parts"].append(data)
         if not self.active or (self.stack and self.stack[-1][2]) or self.oversized:return
         if data.strip():
             self.pending.append(data)
@@ -127,7 +176,7 @@ def read_markup(source,url,raw,read_at=None):
     author=reader.author if source=="Global Voices" else source
     if not author or len(author)>160 or any(ord(c)<32 for c in author):return outcome(source,url,"gedeeltelijk","auteur_onbevestigd")
     _,license,license_url,policy_url=POLICY[source]
-    return {"status":"volledig","reason":"volledige_artikeltekst","source_url":url,"author":author,"license":license,"license_url":license_url,"policy_url":policy_url,"paragraphs":reader.blocks,"word_count":len(content.split()),"read_at":int(time.time() if read_at is None else read_at),"media_omitted":reader.media_omitted}
+    return {"status":"volledig","reason":"volledige_artikeltekst","source_url":url,"author":author,"license":license,"license_url":license_url,"policy_url":policy_url,"paragraphs":reader.blocks,"word_count":len(content.split()),"read_at":int(time.time() if read_at is None else read_at),"media_omitted":reader.media_omitted,"media_candidate":reader.media_candidate}
 
 def fetch_open_article(source,url,deadline,robots_allowed=lambda _:True):
     """Fixed exact licensed article paths; reuse DNS pinning/TLS primitives.

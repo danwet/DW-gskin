@@ -1,4 +1,5 @@
 import {leesNewsyPagina} from './newsy-archive';
+import {leesNewsyDossierPagina,leesNewsyDossierDetail} from './newsy-dossiers';
 import {parseWebcamPreview} from './gev/kaart-webcam-preview';
 import 'server-only';
 import {createCipheriv,createDecipheriv,hkdfSync,randomBytes} from 'node:crypto';
@@ -37,6 +38,8 @@ const windyError=new Set(['Focus-account niet bevestigd.','Windy-toegang geweige
 const finite=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
 function validatedResult(op:WorkBridgeOp,v:unknown){
  if(op.capability==='newsy-archive')return leesNewsyPagina(v);
+ if(op.capability==='newsy-dossiers')return leesNewsyDossierPagina(v);
+ if(op.capability==='newsy-dossier')return leesNewsyDossierDetail(v,op.id);
  if(op.capability==='webcam-status')return bridgeExact(v,['configured'])&&typeof v.configured==='boolean'?v:null;
  if(op.capability==='webcam-clusters'||op.capability==='webcam-detail'){
   if(bridgeExact(v,['error'])&&typeof v.error==='string'&&windyError.has(v.error))return v;

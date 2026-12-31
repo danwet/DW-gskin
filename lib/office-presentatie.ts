@@ -12,6 +12,11 @@ export function officeBron(p:OfficePerson,compact=false){
   else if(m.source_fresh===false)lines.push("Bron niet actueel");
  }else lines.push("Nog geen bevestigde bronstand");
  if(!attempt&&!source)lines.push("Wacht op eerste bronronde");
+ const q=p.role==="nieuws"?m.newsy_quality:null;
+ if(q&&[q.total,q.eligible,q.rights_unconfirmed,q.attempted,q.full_retrieved,q.sam_accepted,q.pending,q.blocked_or_exhausted].every(v=>Number.isSafeInteger(v)&&v>=0&&v<=1200)&&q.eligible+q.rights_unconfirmed===q.total&&q.sam_accepted<=q.full_retrieved&&q.full_retrieved<=q.attempted&&q.attempted<=q.eligible&&q.sam_accepted+q.pending+q.blocked_or_exhausted===q.eligible){
+  lines.push(`${q.sam_accepted}/${q.eligible} toegestaan · Quincy + Sam`);
+  if(!compact){lines.push(`${q.full_retrieved} volledige teksten opgehaald · ${q.attempted} geprobeerd`);lines.push(`${q.rights_unconfirmed} alleen bronbericht · ${q.pending} in wachtrij · ${q.blocked_or_exhausted} geblokkeerd/uitgeput`);if(q.last_verified_at)lines.push("Laatste redactionele controle "+officeTijd(q.last_verified_at));}
+ }
  return lines;
 }
 export function officeOpdracht(p:OfficePerson,pendingAvailable:boolean|undefined,registerAvailable:boolean|undefined){

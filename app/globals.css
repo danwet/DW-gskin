@@ -4235,6 +4235,23 @@ button.menubalk-tab {
 .newsy-document>header h3{margin:0;font-size:clamp(23px,2.4vw,36px);text-align:center}
 .newsy-document .newsy-document-foto{display:block;width:100%;height:auto;max-width:100%;object-fit:contain;border-radius:8px}
 .newsy-document .newsy-bronvermelding{color:#606578;font-size:12px}
+/* One editorial dossier per subject; the separate raw source archive remains available. */
+.newsy-redactioneel-tabs{display:flex;align-items:center;gap:8px;margin:0 0 15px}
+.newsy-redactioneel-tabs button{font:600 12px/1.35 system-ui,sans-serif;padding:6px 12px;border-radius:20px;color:var(--atelier-muted)}
+.newsy-redactioneel-tabs button[aria-pressed=true]{color:var(--atelier-accent);background:color-mix(in srgb,var(--atelier-accent) 9%,transparent)}
+.newsy-dossier-rij .newsy-omschrijving{-webkit-line-clamp:1}
+.newsy-dossier-beeld{margin:0}
+.newsy-dossier-beeld .newsy-document-foto{border-radius:0}
+.newsy-dossier-beeld figcaption{font-size:11px;text-align:right;padding-top:5px}
+.newsy-dossier-document .newsy-dossier-lead{font:normal 19px/1.48 Georgia,serif;color:#3b3740}
+.newsy-dossier-document .newsy-dossier-duiding{font:600 12px/1.4 system-ui,sans-serif;color:#606578}
+.newsy-dossier-document sup{font:600 10px/1.2 system-ui,sans-serif;margin-inline-start:3px;white-space:nowrap}
+.newsy-dossier-document .newsy-dossier-wijziging,.newsy-dossier-document .newsy-dossier-bronnen{border-top:1px solid var(--atelier-line);padding-top:16px;margin-top:8px}
+.newsy-dossier-bronnen ol{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:12px}
+.newsy-dossier-bronnen li{display:grid;gap:4px;padding-top:10px;border-top:1px solid var(--atelier-line)}
+.newsy-dossier-bronnen li>small{font:600 11px/1.35 system-ui,sans-serif;color:#606578}
+.newsy-dossier-bronnen li>a{font:normal 15px/1.4 Georgia,serif;color:#505887}
+.newsy-dossier-bronnen li>p{margin:0}
 .post-extra {color:var(--atelier-muted);font:12px/1.5 system-ui;letter-spacing:normal;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
 .post-bedrag {text-align:right;color:var(--atelier-accent);font-variant-numeric:tabular-nums;white-space:nowrap}
 .post-zoek {width:100%;padding:8px 10px;border:1px solid var(--atelier-line);border-radius:8px;background:transparent;color:inherit}
@@ -4738,7 +4755,7 @@ html.dark .focus-opdracht-register{--op-ok:#9fdfc2;--op-ok-bg:#324d43;--op-wait:
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak::before{content:"";top:calc(var(--gskin2-tabhoogte) + 1px);height:max(0px,calc(var(--gskin2-context-streep,100%) - var(--gskin2-tabhoogte) - 2px));background:color-mix(in srgb,var(--page) 86%,transparent)}
   /* Both dark map panes share the same approved neutral map tint. Keep it
      unchanged through pin/peek/close; original opacities remain unchanged. */
-  .dark .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak{--focus-context-tint:#292929}
+  .dark .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak{--focus-context-tint:#1f1f21}
   .dark .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak::before{background:color-mix(in srgb,var(--focus-context-tint,var(--page)) 96%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
   /* In street mode there are no post-its behind the pane: let more cartography
      show through while retaining the same panel bounds and glass treatment. */

@@ -36,6 +36,18 @@ class LicensedFullArticle(unittest.TestCase):
             self.assertTrue(got["media_omitted"])
             self.assertTrue(got["author"]);self.assertIn("creativecommons.org",got["license_url"])
             self.assertEqual(got["read_at"],123)
+    def test_media_candidate_only_same_article_caption(self):
+        image='<div class="wp-caption"><img src="https://globalvoices.org/wp-content/uploads/fixture.jpg"><p class="wp-caption-text">Fictieve foto uit <a href="https://commons.wikimedia.org/wiki/File:Fixture.jpg">Wikimedia Commons</a>. CC BY 4.0.</p></div>'
+        html=page("Global Voices","<p>"+P1+"</p>"+image+"<p>"+P2+"</p>")
+        got=m.read_markup("Global Voices",GV,html)
+        self.assertEqual(got["status"],"volledig")
+        self.assertEqual(got["media_candidate"]["fileName"],"Fixture.jpg")
+        self.assertEqual(got["media_candidate"]["license"],"CC BY 4.0")
+        self.assertEqual(got["paragraphs"],[P1,P2])
+        for bad in (html.replace("CC BY 4.0","CC BY-NC 4.0"),html.replace("commons.wikimedia.org","evil.invalid"),html.replace("<img ","<img hidden "),html.replace("Fictieve foto uit","Screenshot uit"),html.replace("<img src=", "<img src=\"x\"><img src=")):
+            self.assertIsNone(m.read_markup("Global Voices",GV,bad).get("media_candidate"))
+        outside=page("Global Voices","<p>"+P1+"</p><p>"+P2+"</p>",extra=image)
+        self.assertIsNone(m.read_markup("Global Voices",GV,outside)["media_candidate"])
     def test_reject_incomplete_or_duplicate_body(self):
         valid=page("Global Voices","<p>"+P1+"</p><p>"+P2+"</p>")
         for bad in (valid[:-16],valid.replace('</div></div>',''),valid.replace("</body>",'<div class="full-article"><div class="entry"><p>'+P2+'</p></div></div></body>'),page("Global Voices","<p>"+P1*1000+"</p>")):

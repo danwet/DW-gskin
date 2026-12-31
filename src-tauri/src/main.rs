@@ -21,6 +21,8 @@ mod hvc;
 mod public_info;
 mod tavily;
 mod specialist_monitor;
+mod newsy_dossier;
+mod newsy_media;
 mod weer;
 mod kaart_data;
 mod ov_metadata;
@@ -109,6 +111,30 @@ fn memo_guard(expected_owner:u64,actual_owner:Option<u64>,expected_cancel:u64,ac
 fn assignment_memo_target_matches(known:Option<&(String,String)>,registered:Option<&(String,String)>,doc:&Value)->bool{
  let Some((id,revision))=known else{return false};
  registered==known&&!id.is_empty()&&!revision.is_empty()&&doc["id"]==*id&&doc["revisionId"]==*revision&&doc["url"]==format!("https://docs.google.com/document/d/{id}/edit")&&doc["title"].as_str().is_some_and(|s|!s.trim().is_empty()&&s.chars().count()<=120)&&doc["blocks"].as_array().is_some_and(|rows|!rows.is_empty())
+}
+// A successful HTTP read may still fail the exact previous artifact proof.
+// Keep revision conflict distinct from a network outage or malformed body.
+fn redesign_read_issue(known:&(String,String),registered:Option<&(String,String)>,doc:&Value)->Option<&'static str>{
+ if registered!=Some(known)||known.0.is_empty()||known.1.is_empty(){return Some("redesign_prior_receipt_mismatch")}
+ if doc["id"]!=known.0||doc["url"]!=format!("https://docs.google.com/document/d/{}/edit",known.0){return Some("redesign_document_identity_mismatch")}
+ if !doc["revisionId"].as_str().is_some_and(|s|!s.is_empty()){return Some("redesign_provider_response_invalid")}
+ if doc["revisionId"]!=known.1{return Some("redesign_document_revision_mismatch")}
+ if !doc["title"].as_str().is_some_and(|s|!s.trim().is_empty()&&s.chars().count()<=120){return Some("redesign_document_metadata_invalid")}
+ let Some(all)=doc["blocks"].as_array().filter(|v|v.len()>4&&v[0]["kind"]=="title"&&v[1]["kind"]=="subtitle"&&v[2]["kind"]=="date"&&v[3]["kind"]=="divider")else{return Some("redesign_document_structure_invalid")};
+ if all[0]["text"]!=doc["title"]||all[1]["text"].as_str().is_none()||!memo_quality::valid_date_block(&all[2]){return Some("redesign_document_metadata_invalid")}None
+}
+fn redesign_read_http(status:u16)->(&'static str,bool){match status{429=>("redesign_provider_rate_limited",true),408|425|500..=599=>("redesign_provider_unavailable",true),_=>("redesign_provider_rejected",false)}}
+fn redesign_read_failure(owner:&str,trace:Option<&mut assignment_action::Trace>,code:&'static str,retryable:bool)->Response{
+ crate::office::log_event(owner,"sam",code,"Bestaande memo niet veilig bevestigd","Afzonderlijke prewrite-controle stopte vóór een Google Docs-mutatie.",false);
+ let handled=trace.is_some_and(|tr|tr.redesign_early_failure(code,retryable));let queued=retryable&&handled;
+ let reason=if queued{"Het openen van de bestaande memo is tijdelijk niet gelukt. Het team hervat dezelfde opdracht; er is niets gewijzigd."}else{match code{"redesign_document_revision_mismatch"=>"De huidige Google Docs-revisie wijkt af van de laatst bevestigde versie. Ik wijzig deze memo niet zonder nieuwe controle van de huidige inhoud.","redesign_document_structure_invalid"|"redesign_document_metadata_invalid"=>"De bestaande memo heeft een onverwachte structuur of metadata. Er is niets gewijzigd.","redesign_prior_receipt_mismatch"|"redesign_document_identity_mismatch"=>"De gekoppelde memo kon niet exact worden bevestigd. Er is niets gewijzigd.",_=>"De bestaande memo kon niet veilig worden geopend. Er is niets gewijzigd."}};
+ Json(json!({"beschikbaar":false,"status":if queued{"team_continues"}else{"niet_opgeslagen"},"code":code,"reden":reason})).into_response()
+}
+#[cfg(test)]
+#[test]
+fn redesign_prewrite_read_guard_classifies() {
+ let known=("fixture-doc".to_owned(),"revision-one".to_owned());let doc=json!({"id":"fixture-doc","revisionId":"revision-one","url":"https://docs.google.com/document/d/fixture-doc/edit","title":"Fictieve titel","blocks":[{"kind":"title","text":"Fictieve titel"},{"kind":"subtitle","text":"Fictieve context"},{"kind":"date","text":"Onderzocht op 31 december 2026"},{"kind":"divider","text":""},{"kind":"paragraph","text":"Fictieve tekst"}]});
+ assert_eq!(redesign_read_issue(&known,Some(&known),&doc),None);let mut changed=doc.clone();changed["revisionId"]=json!("revision-two");assert_eq!(redesign_read_issue(&known,Some(&known),&changed),Some("redesign_document_revision_mismatch"));changed=doc.clone();changed["blocks"][3]["kind"]=json!("paragraph");assert_eq!(redesign_read_issue(&known,Some(&known),&changed),Some("redesign_document_structure_invalid"));changed=doc.clone();changed["blocks"][2]["text"]=json!("onbekend");assert_eq!(redesign_read_issue(&known,Some(&known),&changed),Some("redesign_document_metadata_invalid"));assert_eq!(redesign_read_issue(&known,None,&doc),Some("redesign_prior_receipt_mismatch"));assert_eq!(redesign_read_http(429),("redesign_provider_rate_limited",true));assert_eq!(redesign_read_http(503),("redesign_provider_unavailable",true));assert_eq!(redesign_read_http(409),("redesign_provider_rejected",false));
 }
 fn memo_guard_failure(owner:&str,code:&'static str)->Response{crate::office::log_event(owner,"sam",code,"Memo-opdracht veilig onderbroken","De vaste veiligheidscontrole blokkeerde de opdracht vóór een providermutatie.",true);let reason=match code{"notes_guard_owner"=>"Je account of aanmelding is veranderd. Er is niets opgeslagen.","notes_guard_lock"=>"Het scherm werd vergrendeld. Er is niets opgeslagen.","notes_guard_cancelled"=>"De opdracht is geannuleerd. Er is niets opgeslagen.","notes_guard_grant"=>"De gekoppelde Google Drive-map is gewijzigd. Er is niets opgeslagen.",_=>"De bevestigde sessie of opdracht is verlopen. Er is niets opgeslagen."};Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","code":code,"reden":reason})).into_response()}
 pub(crate) fn verified_work_owner(email:&str)->bool{VERIFIED_WORK_OWNER.lock().ok().is_some_and(|o|o.as_ref().is_some_and(|(_,a)|a==&email.trim().to_ascii_lowercase()))}
@@ -1819,6 +1845,18 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             let Some(page)=specialist_monitor::news_archive_page(&a.account,a.cursor.as_deref())else{return StatusCode::SERVICE_UNAVAILABLE.into_response()};
             ([(header::CACHE_CONTROL,"no-store")],Json(page)).into_response()
         }
+        (Method::POST,"/native/specialisten/nieuwsdossiers") => {
+            let Ok(Json(a))=Json::<specialist_monitor::NewsArchiveRequest>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
+            let Some(page)=newsy_dossier::page(&a.account,a.cursor.as_deref())else{return StatusCode::SERVICE_UNAVAILABLE.into_response()};
+            ([(header::CACHE_CONTROL,"no-store")],Json(page)).into_response()
+        }
+        (Method::POST,"/native/specialisten/nieuwsdossier") => {
+            let Ok(Json(a))=Json::<specialist_monitor::NewsDossierRequest>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
+            let Some(detail)=newsy_dossier::detail(&a.account,&a.id)else{return StatusCode::SERVICE_UNAVAILABLE.into_response()};
+            ([(header::CACHE_CONTROL,"no-store")],Json(detail)).into_response()
+        }
         (Method::POST,"/native/ochtendbriefing/nieuws") => {
             let Ok(Json(a))=Json::<werkafspraken::Account>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
             let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
@@ -2099,12 +2137,14 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             if let notes_voice::Job::Editorial{assignment_ref,known,scope,design_only}=&job{
                 redesign=*design_only;
                 let (reference,known,scope)=(assignment_ref.clone(),known.clone(),scope.clone());
-                if crate::assignment_register::verified_memo_artifact(&a.account,&reference).as_ref()!=Some(&known){return failure("Ik kon de gekoppelde memo niet veilig bevestigen. Er is niets gewijzigd.")}
+                if crate::assignment_register::verified_memo_artifact(&a.account,&reference).as_ref()!=Some(&known){if redesign{return redesign_read_failure(&a.account,assignment.as_mut(),"redesign_prior_receipt_mismatch",false)}return failure("Ik kon de gekoppelde memo niet veilig bevestigen. Er is niets gewijzigd.")}
                 let mut read=url.clone();read.query_pairs_mut().append_pair("id",&known.0);
-                let Ok(r)=gskin.client.get(read).header(header::COOKIE,&cookie).header("x-focus-notes-grant",&package).timeout(Duration::from_secs(20)).send().await else{return failure("Ik kon de bestaande memo niet openen. Er is niets gewijzigd.")};
-                if !r.status().is_success(){return failure("Google kon de gekoppelde memo niet bevestigen. Er is niets gewijzigd.")}
-                let Ok(data)=r.json::<Value>().await else{return failure("De bestaande memo kon niet worden gecontroleerd.")};let doc=&data["document"];
-                if !assignment_memo_target_matches(Some(&known),crate::assignment_register::verified_memo_artifact(&a.account,&reference).as_ref(),doc){return failure("De bestaande memo is gewijzigd of niet bevestigd. Ik wijzig haar niet.")}
+                let Ok(r)=gskin.client.get(read).header(header::COOKIE,&cookie).header("x-focus-notes-grant",&package).timeout(Duration::from_secs(20)).send().await else{if redesign{return redesign_read_failure(&a.account,assignment.as_mut(),"redesign_provider_transport",true)}return failure("Ik kon de bestaande memo niet openen. Er is niets gewijzigd.")};
+                if !r.status().is_success(){if redesign{let (code,retry)=redesign_read_http(r.status().as_u16());return redesign_read_failure(&a.account,assignment.as_mut(),code,retry)}return failure("Google kon de gekoppelde memo niet bevestigen. Er is niets gewijzigd.")}
+                let Ok(data)=r.json::<Value>().await else{if redesign{return redesign_read_failure(&a.account,assignment.as_mut(),"redesign_provider_response_invalid",false)}return failure("De bestaande memo kon niet worden gecontroleerd.")};let doc=&data["document"];
+                let registered=crate::assignment_register::verified_memo_artifact(&a.account,&reference);
+                if redesign{if let Some(code)=redesign_read_issue(&known,registered.as_ref(),doc){return redesign_read_failure(&a.account,assignment.as_mut(),code,false)}}
+                if !assignment_memo_target_matches(Some(&known),registered.as_ref(),doc){return failure("De bestaande memo is gewijzigd of niet bevestigd. Ik wijzig haar niet.")}
                 let Some(all)=doc["blocks"].as_array().filter(|v|v.len()>4&&v[0]["kind"]=="title"&&v[1]["kind"]=="subtitle"&&v[2]["kind"]=="date"&&v[3]["kind"]=="divider")else{return failure("De bestaande memo heeft geen veilig te bewerken structuur. Er is niets gewijzigd.")};
                 let (Some(old_title),Some(old_subtitle),Some(old_date))=(doc["title"].as_str(),all[1]["text"].as_str(),all[2]["text"].as_str())else{return failure("De oorspronkelijke memogegevens ontbreken.")};
                 let prior_style=doc.get("designSpecApplied").filter(|s|memo_design::valid_spec(s)).cloned();if !redesign&&prior_style.is_none(){return failure("Ik kan de bestaande vormgeving niet veilig behouden. Er is niets gewijzigd.")}

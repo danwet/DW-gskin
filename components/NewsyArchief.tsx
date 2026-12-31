@@ -2,8 +2,9 @@
 import {useEffect,useRef,useState} from "react";
 import {useGskinDocumentvel} from "./GskinDocumentvel";
 import {abonneerSchermLock} from "@/lib/achtergrond-poll";
-import {leesNewsyPagina,type NewsyArtikel,type NewsyPagina} from "@/lib/newsy-archive";
+import {leesNewsyPagina,NEWSY_AUDIT_REDENEN,type NewsyArtikel,type NewsyPagina,type NewsyAudit} from "@/lib/newsy-archive";
 import {workBridgeRequest} from "@/lib/work-web-bridge-client";
+import {NewsyDossiers} from "./NewsyDossiers";
 
 const leeg:NewsyPagina={items:[],nextCursor:null};
 const tijdzone="Europe/Amsterdam";
@@ -24,8 +25,15 @@ function NewsyFoto({url,detail=false}:{url:string|null;detail?:boolean}){
  if(!url||mislukt)return null;
  return <img src={url} alt="" className={detail?"newsy-document-foto":undefined} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={()=>zetMislukt(true)}/>;
 }
-const leesLabels={alleen_bronbericht:"Bronbericht",wacht_op_lezen:"Wacht op Newsy",wacht_op_analyse:"Analyse in wachtrij",gedeeltelijk:"Niet volledig gelezen",niet_toegestaan:"Alleen bronbericht",niet_beschikbaar:"Lezing nog niet beschikbaar",volledig:"Gelezen door Newsy"} as const;
+const leesLabels={alleen_bronbericht:"Bronbericht",wacht_op_lezen:"Wacht op Newsy",wacht_op_analyse:"Analyse in wachtrij",wacht_op_kwaliteit:"Kwaliteitscontrole loopt",gedeeltelijk:"Niet volledig gelezen",niet_toegestaan:"Alleen bronbericht",niet_beschikbaar:"Lezing nog niet beschikbaar",volledig:"Gelezen door Newsy"} as const;
 const relatieLabels={zelfde_onderwerp:"Zelfde onderwerp",aanvulling:"Aanvulling",afwijkende_bevinding:"Afwijkende bronbevinding"} as const;
+function Leescontrole({audit}:{audit:NewsyAudit}){
+ const laatste=audit.attempts.at(-1),reden=(v:keyof typeof NEWSY_AUDIT_REDENEN|null|undefined)=>v?NEWSY_AUDIT_REDENEN[v]:null;
+ return <details className="newsy-bronvermelding"><summary>Leescontrole · {laatste?.manager_verified_at?'Gecontroleerd':audit.policy==='rechten_niet_bevestigd'?'Bronrechten niet bevestigd':'Nog niet afgerond'}</summary>
+  {laatste&&<ul><li>Laatste bronpoging {laatste.tijd?dt(laatste.tijd,{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"}):"onbekend"} · {reden(laatste.fetch_reason)??"Geen bevestigd leesresultaat"}</li>{laatste.analysis_reason&&<li>Analyse · {reden(laatste.analysis_reason)}</li>}{laatste.quality_reason&&<li>Quincy · {reden(laatste.quality_reason)}</li>}{laatste.manager_verified_at&&<li>Sam · Bevestigd {dt(laatste.manager_verified_at,{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"})}</li>}</ul>}
+  {!!audit.alternatives.length&&<p>Andere beschikbare bronnen: {audit.alternatives.map((a,i)=><span key={a.id}>{i?" · ":""}<a href={a.url} target="_blank" rel="noopener noreferrer">{a.bron}: {a.titel}</a></span>)}</p>}
+ </details>;
+}
 export function NewsyDocument({item}:{item:NewsyArtikel}){
  return <article className="atelier-mail gskin2-mailpapier newsy-document">
   <header><small>{item.bron}{item.soort==="opinie"?" · Opinie":item.soort==="analyse"?" · Analyse":""} · {dt(item.stamp,{day:"numeric",month:"long",year:"numeric",hour:"2-digit",minute:"2-digit"})}</small><h3>{item.titel}</h3></header>
@@ -33,12 +41,20 @@ export function NewsyDocument({item}:{item:NewsyArtikel}){
    <NewsyFoto key={item.foto??"none"} url={item.foto} detail/>
    {item.lezing?.status==="volledig"?<><h4 className="font-semibold">Newsy’s samenvatting</h4><p>{item.lezing.summary}</p><p className="newsy-bronvermelding">Volledige toegestane artikeltekst gelezen en lokaal samengevat · {item.lezing.word_count} woorden · {dt(item.lezing.read_at,{day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"})}. Geen onafhankelijke feitcontrole.</p><p className="newsy-bronvermelding">Auteur: {item.lezing.author} · <a href={item.lezing.license_url} target="_blank" rel="noopener noreferrer">{item.lezing.license}</a> · <a href={item.lezing.policy_url} target="_blank" rel="noopener noreferrer">Bronvoorwaarden</a>{item.lezing.media_omitted?" · Beeldmateriaal niet meegenomen":""}</p>{!!item.lezing.related.length&&<section><h4 className="font-semibold">Verwante gelezen bronnen</h4>{item.lezing.related.map(r=><p key={r.id}><small>{relatieLabels[r.relation]} · {r.bron}</small><br/><a href={r.url} target="_blank" rel="noopener noreferrer">{r.titel}</a><br/>{r.note}</p>)}</section>}</>:<>{item.samenvatting&&<p>{item.samenvatting}</p>}{item.lezing&&<p className="newsy-bronvermelding">{leesLabels[item.lezing.status]} · Nog geen bevestigde eigen analyse.</p>}</>}
 
+   {item.lezing?.audit&&<Leescontrole audit={item.lezing.audit}/>}
    <p className="newsy-bronvermelding">Bron: {item.bron} · {item.samenvatting?"Bewaarde RSS-beschrijving":"Alleen de kop was opgeslagen"}</p>
    <div className="atelier-actions"><a className="primary focus-ring" href={item.url} target="_blank" rel="noopener noreferrer">Lees het volledige artikel op {item.bron}</a></div>
   </div>
  </article>;
 }
-export function NewsyArchief({account,zichtbaar,native}:{account:string;zichtbaar:boolean;native:boolean}){
+export function NewsyArchief(props:{account:string;zichtbaar:boolean;native:boolean}){
+ const owner=props.account.trim().toLowerCase(),vel=useGskinDocumentvel();
+ const [keuze,zetKeuze]=useState<{owner:string;modus:"dossiers"|"bronnen"}>({owner:"",modus:"dossiers"});
+ const modus=keuze.owner===owner?keuze.modus:"dossiers";
+ function wissel(volgende:"dossiers"|"bronnen"){if(volgende===modus)return;if(vel?.sleutel?.startsWith("newsy:")||vel?.sleutel?.startsWith("newsy-dossier:"))vel.sluit();zetKeuze({owner,modus:volgende});}
+ return <div><div className="newsy-redactioneel-tabs" role="group" aria-label="Nieuwsweergave"><button type="button" className="glass-chip focus-ring" aria-pressed={modus==="dossiers"} onClick={()=>wissel("dossiers")}>Dossiers</button><button type="button" className="glass-chip focus-ring" aria-pressed={modus==="bronnen"} onClick={()=>wissel("bronnen")}>Bronberichten</button></div>{modus==="dossiers"?<NewsyDossiers {...props}/>:<NewsyBronArchief {...props}/>}</div>;
+}
+export function NewsyBronArchief({account,zichtbaar,native}:{account:string;zichtbaar:boolean;native:boolean}){
  const vel=useGskinDocumentvel(),owner=account.trim().toLowerCase();
  const [gelezen,zetGelezen]=useState<{owner:string;ids:string[]}>({owner:"",ids:[]});
  useEffect(()=>{const lees=()=>zetGelezen({owner,ids:leesNewsyGelezen(owner)});lees();window.addEventListener("storage",lees);return()=>window.removeEventListener("storage",lees)},[owner]);
