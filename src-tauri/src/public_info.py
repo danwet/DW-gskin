@@ -885,30 +885,38 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
     if comparison:
         # Retrieval intent is not source authority: these are distinct public
         # query strategies only, not a claim that the result is official.
-        comparison_attempt=max(0,min(19,comparison_attempt)) if type(comparison_attempt) is int else 0
+        comparison_attempt=max(0,min(255,comparison_attempt)) if type(comparison_attempt) is int else 0
         strategies=[("officiële voorzieningen kenmerken","onafhankelijke bezoekersrecensies beoordelingen","ervaringen voor- en nadelen vergelijking"),("aanbieder officiële faciliteiten overzicht locaties","onafhankelijke actuele ervaringen gasten verschillen","recensies praktische pluspunten en minpunten"),("officiële locaties activiteiten voorwaarden","klantbeoordelingen gedateerde ervaringen vergelijking","vergelijkende bezoekersverslagen onderbouwing"),("aanbieder locatiebeschrijving mogelijkheden","onafhankelijke reisverslagen bezoekerservaringen","beoordelingen per locatie faciliteiten"),("officiële locaties en kenmerken overzicht alternatieven","onafhankelijke vergelijkingssites gebruikerservaring","voorbeelden ervaringen bezoekers verschillen"),("aanbieder actuele informatie per locatie","beoordelingen berichten verschillende uitgevers","praktische ervaringen vergelijking locatie"),("officiële informatie activiteiten bereikbaarheid","onafhankelijke reviews verschillende locaties","vergelijking voor en nadelen bezoek"),("aanbieder aanbod voorwaarden voorzieningen","onafhankelijke recensies verslagen ervaringen","onderzoek bezoekerservaringen relevante opties")]
         tails=strategies[comparison_attempt%len(strategies)]
         for lens,tail in zip(("official","reviews","experiences"),tails):
             v=f"{query} {tail}"
             if safe_query(v):lens_queries[v]=lens
+        gap_queries=[]
         if isinstance(refinements,list):
-            # Native only supplies public topic + independently confirmed
-            # candidate name and uncovered review/official dimensions.
-            for q in refinements[:3]:
-                if isinstance(q,str) and safe_query(q) and (q.endswith(" officiële voorzieningen kenmerken") or q.endswith(" onafhankelijke bezoekersrecensies beoordelingen")):lens_queries[q]="reviews" if q.endswith(" onafhankelijke bezoekersrecensies beoordelingen") else "official"
+            # Exact public candidate names and uncovered dimensions supplied
+            # by native verified evidence, no guessed targets or paid call.
+            for q in refinements[:24]:
+                if not isinstance(q,str) or not safe_query(q):continue
+                if q.endswith((" officiële voorzieningen kenmerken"," officiële locatie aanbieder voorzieningen")):lens_queries[q]="official";gap_queries.append(q)
+                elif q.endswith((" onafhankelijke bezoekersrecensies beoordelingen"," onafhankelijke gastenreviews ervaringen")):lens_queries[q]="reviews";gap_queries.append(q)
+        def untried(name,provider,page,q):
+            fingerprint=hashlib.sha256((provider+"\x1f"+str(page)+"\x1f"+" ".join(q.lower().split())).encode()).hexdigest()
+            return fingerprint not in prior_fingerprints
+        # All enabled providers get a first untried exact gap query in
+        # rotated order; a fully used oldest gap cannot hide a new one.
         focused=[]
+        for page in (1,2,3,4,5):
+            for shift in range(len(engines)):
+                for i,q in enumerate(gap_queries):
+                    name,provider=engines[(i+shift+comparison_attempt)%len(engines)]
+                    if untried(name,provider,page,q):focused.append((name,provider,page,q))
         for number,(q,lens) in enumerate(lens_queries.items()):
-            if engines:
-                name,provider=engines[number%len(engines)];focused.append((name,provider,1,q))
-        # Interleave rather than letting raw first-page hit counts hide the
-        # different research lenses behind the seven-request cap.
+            if q in gap_queries or not engines:continue
+            name,provider=engines[(number+comparison_attempt)%len(engines)]
+            if untried(name,provider,1,q):focused.append((name,provider,1,q))
         if comparison_attempt>0 and lens_queries:
-            # Same durable public topic, distinct lens phrases on later
-            # attempts rather than repeating the first base query.
-            q=list(lens_queries)[comparison_attempt%len(lens_queries)];first=[(name,provider,1,q) for name,provider in engines];pages=[(name,provider,min(5,2+comparison_attempt//4),q) for name,provider in engines];rephrased=[]
-        # On later attempts independently supported candidate gaps precede
-        # broad lenses; all use the same safe public topic and fixed budget.
-        if comparison_attempt>0 and len(focused)>3:focused=focused[3:]+focused[:3]
+            query_lens=[q for q in lens_queries if q not in gap_queries] or list(lens_queries)
+            q=query_lens[comparison_attempt%len(query_lens)];first=[(name,provider,1,q) for name,provider in engines];pages=[(name,provider,2+(comparison_attempt//4)%4,q) for name,provider in engines];rephrased=[]
         plans=tavily[:1]+focused[:1]+tavily[1:2]+focused[1:2]+first[:1]+tavily[2:]+focused[2:]+first[1:]+rephrased+pages
         if broad_pending:
             # Broaden the public topic across genuine distinct query/page

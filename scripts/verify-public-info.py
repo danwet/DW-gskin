@@ -163,6 +163,20 @@ class PublicSources(unittest.TestCase):
         def read(url,deadline,local_review=None):reads.append(url);return {"bronstatus":"gelezen","broninhoud":"Werkelijk gelezen fictieve openbare artikelinformatie."*4}
         r=m.deep_scout_search("Atlas artikel oud en nieuw",time.monotonic()+15,client_class=object,registry={},checker=f.check_url,cooldown=lambda *_:False,read_page=read,pause=lambda *_:None,sustained=True,known_discovered=[x["url"] for x in prior],prior_candidates=prior,discovery_hook=lambda _:True,read_hook=lambda rows:packets.extend(rows) or True)
         self.assertFalse(r["review_comparison"]);self.assertTrue(r["sustained_search"]);self.assertEqual(len(set(reads)),80);self.assertEqual(len(packets),80);self.assertEqual(r["research_metrics"]["read_pages"],80);self.assertEqual(r["research_metrics"]["attempted_batches"],0)
+    def test_new_gap_after_older_fingerprints_and_round_20(self):
+        import hashlib
+        backend=next(iter(m.SEARCH_ENGINES["text"]));provider=next(iter(m.SEARCH_PROVIDER_KEYS));calls=[]
+        class Engine:disabled=False
+        Engine.provider=provider
+        class Client:
+            def __init__(self,**kw):pass
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+            def text(self,q,**kw):calls.append((q,kw["page"]));return []
+        gaps=[f"Atlas verblijf {n} officiële voorzieningen kenmerken" for n in range(6)]
+        known=[hashlib.sha256((provider+"\x1f1\x1f"+g.lower()).encode()).hexdigest() for g in gaps[:3]]
+        r=m.deep_scout_search("Atlas verblijf reviews",time.monotonic()+3,client_class=Client,registry={"text":{backend:Engine}},checker=f.check_url,cooldown=lambda *_:False,pause=lambda *_:None,comparison=True,comparison_attempt=27,refinements=gaps,known_fingerprints=known)
+        self.assertTrue(calls);self.assertEqual(calls[0],(gaps[3],1));self.assertNotIn((gaps[0],1),calls);self.assertTrue(any(q==gaps[5] for q,p in calls));self.assertEqual(r["research_metrics"]["attempted_batches"],len(calls))
     def test_verified_candidate_gap_starts_before_150_and_reads_first(self):
         calls=[];reads=[]
         backend=next(iter(m.SEARCH_ENGINES["text"]));provider=next(iter(m.SEARCH_PROVIDER_KEYS))

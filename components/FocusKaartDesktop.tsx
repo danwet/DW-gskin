@@ -423,7 +423,19 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
   const rustTap=useRef<{id:number;x:number;y:number;gereed:boolean}|null>(null);
   const rustOpen=klaar&&beschikbaar&&!actief&&!verborgen&&!fout&&!privacyOccluded&&rustKlikVrij;
   useEffect(()=>{if(!rustOpen)rustTap.current=null;},[rustOpen]);
-  const open=()=>{if(!klaar)return;const doel=locatieDoel();if(doel&&(locatie.current??laatstBekendeKaart.current)&&!reduced()&&live.length===0)viewer.current?.verzachtStraatOpenen(2.1);onActief(true);if(doel&&(locatie.current??laatstBekendeKaart.current))vlieg({...doel,hoogte:actieveHoogte()});};
+  const open=()=>{
+    if(!klaar)return;
+    const gps=locatie.current??laatstBekendeKaart.current;
+    const bevroren=rustCamera.current;
+    // The captured centre is only a decorative fallback, never an actual
+    // location for navigation. Still restore the independent street camera
+    // on an explicit click, even when the current GPS source is unavailable.
+    const doel=gps?locatieDoel():bevroren&&geldigPunt(bevroren)?{lat:bevroren.lat,lon:bevroren.lon,hoogte:actieveHoogte(),label:'Kaart'}:null;
+    if(doel&&!reduced()&&live.length===0)viewer.current?.verzachtStraatOpenen(2.1);
+    onActief(true);
+    // No frozen orientation/vector zoom belongs to a street entrance.
+    if(doel)vlieg({...doel,hoogte:actieveHoogte()});
+  };
   const openRustKaart=()=>{if(rustOpen&&!actiefRef.current&&!vergrendeld.current&&zichtbaar.current&&!webPrivacy.current&&document.visibilityState==='visible')open();};
   useEffect(()=>{viewer.current?.interactie(actief&&!verborgen&&!privacyOccluded);},[actief,verborgen,privacyOccluded,klaar]);
   useEffect(()=>{if(!klaar)return;viewer.current?.palet(leesKaartPalet(account));const wijzig=(e:Event)=>{const d=(e as CustomEvent<KaartPaletEvent>).detail;if(d?.account===account)viewer.current?.palet(d.id);};window.addEventListener(KAART_PALET_EVENT,wijzig);return()=>window.removeEventListener(KAART_PALET_EVENT,wijzig);},[klaar,account]);
