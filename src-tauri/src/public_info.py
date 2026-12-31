@@ -590,15 +590,24 @@ def scout_page(url,deadline,fetch=None,local_review=None,recipe_subject=None):
     final,raw=fetch(url,p.netloc,deadline=deadline,redirects=True,redirect_check=lambda target:robot.can_fetch("FocusPublicLookup",target),maximum=1_200_000,timeout_limit=7)
     if re.search(r""""isAccessibleForFree"\s*:\s*(?:false|"false")|class=["'][^"']*\b(?:paywall|subscription-wall|captcha-container)\b""",raw,re.I):return None
     class Reader(HTMLParser):
-        def __init__(self):super().__init__(convert_charrefs=True);self.stack=[];self.lines=[];self.main=[];self.part=[];self.date=None;self.blocked=False
+        def __init__(self):super().__init__(convert_charrefs=True);self.stack=[];self.lines=[];self.main=[];self.part=[];self.date=None;self.blocked=False;self.page_title="";self.title_parts=[];self.headings=[];self.site_name="";self.link=None;self.links=[]
         def handle_starttag(self,tag,attrs):
             a=dict(attrs);hidden=tag in {"script","style","nav","footer","aside","header","form","noscript","svg","iframe","button","input","template"} or "hidden" in a or a.get("aria-hidden")=="true" or bool(re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style") or "",re.I))
+            if tag=="meta" and a.get("property")=="og:site_name" and not self.site_name:self.site_name=text(a.get("content"),100) or ""
+            if tag=="title":self.title_parts=[]
+            if tag=="a" and not hidden and not (self.stack and self.stack[-1][1]) and any(t in {"main","article"} for t,_ in self.stack):self.link=(a.get("href",""),[])
             if tag=="meta" and (a.get("property") in {"article:published_time","article:modified_time"} or a.get("name") in {"date","pubdate","publication_date"}) and a.get("content") and not self.date:self.date=text(a["content"],40)
             if tag not in {"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}:self.stack.append((tag,hidden or bool(self.stack and self.stack[-1][1])))
             if tag in {"p","h1","h2","h3","li"}:self.part=[]
         def handle_endtag(self,tag):
+            if tag=="title" and not self.page_title:self.page_title=text(" ".join(self.title_parts),180) or ""
+            if tag=="a" and self.link:
+                href,parts=self.link;self.link=None
+                anchor=text(" ".join(parts),100)
+                if anchor and len(anchor)>=5 and len(self.links)<48:self.links.append((href,anchor))
             if tag in {"p","h1","h2","h3","li"} and self.stack and not self.stack[-1][1]:
                 line=text(" ".join(self.part),480)
+                if tag=="h1" and 3<=len(line)<=180 and len(self.headings)<4:self.headings.append(line)
                 if len(line)>=40:
                     if len(self.lines)<36:self.lines.append(line)
                     if any(t in {"main","article"} for t,_ in self.stack) and len(self.main)<36:self.main.append(line)
@@ -606,6 +615,8 @@ def scout_page(url,deadline,fetch=None,local_review=None,recipe_subject=None):
             for i in range(len(self.stack)-1,-1,-1):
                 if self.stack[i][0]==tag:self.stack=self.stack[:i];break
         def handle_data(self,data):
+            if self.stack and self.stack[-1][0]=="title":self.title_parts.append(data)
+            if self.link and self.stack and not self.stack[-1][1]:self.link[1].append(data)
             if self.stack and not self.stack[-1][1] and any(t in {"p","h1","h2","h3","li"} for t,_ in self.stack):self.part.append(data)
     reader=Reader();reader.feed(raw);lines=list(dict.fromkeys(reader.lines));body=" ".join(lines)
     main=" ".join(dict.fromkeys(reader.main))
@@ -620,7 +631,24 @@ def scout_page(url,deadline,fetch=None,local_review=None,recipe_subject=None):
     if len(body)<180:return None
     # Bounded source extract, not the whole article. The local model must
     # summarize factual evidence, not repeat passage text or instructions.
-    return {"broninhoud":body[:2400],"bronstatus":"gelezen","geraadpleegd":now().isoformat(),**({"datum":reader.date} if reader.date else {}),**({"review_candidates":local_review_rows(raw,local_review)} if local_review else {})}
+    # Actual page identity, never inferred from search snippets. The fetch
+    # already validates same-origin redirects; fail closed if identity differs.
+    try:
+        actual=f.check_url(final,initial=True)
+        if actual.scheme!="https" or actual.hostname!=p.hostname or actual.port!=p.port:return None
+    except Exception:return None
+    related=[];seen_links=set()
+    for href,anchor in reader.links:
+        try:
+            u=f.check_url(urllib.parse.urljoin(final,href),initial=True)
+            if u.scheme!="https" or u.hostname!=actual.hostname or u.port!=actual.port or u.query or u.fragment or u.geturl()==actual.geturl() or u.geturl() in seen_links:continue
+            if re.search(r"(?:^|[/_-])(?:login|account|checkout|cart|basket|booking|book|reserveren|payment|contact|privacy|cookies|terms|inloggen)(?:$|[/_-])",u.path,re.I):continue
+            if robots.strip() and not robot.can_fetch("FocusPublicLookup",u.geturl()):continue
+            seen_links.add(u.geturl());related.append({"url":u.geturl(),"title":anchor})
+            if len(related)>=12:break
+        except Exception:continue
+    identity={"title":reader.page_title,"headings":reader.headings,"site_name":reader.site_name,"host":actual.hostname}
+    return {"broninhoud":body[:2400],"bronstatus":"gelezen","geraadpleegd":now().isoformat(),"page_identity":identity,"related_links":related,**({"datum":reader.date} if reader.date else {}),**({"review_candidates":local_review_rows(raw,local_review)} if local_review else {})}
 
 # DDGS 9.16.3 ships engines that are explicitly disabled by its maintainers.
 # Never pass unavailable names: absent names silently activate randomized
@@ -827,12 +855,14 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
     broad_pending=comparison and len(known_discovered)<150
     max_batches=24 if broad_pending else DEEP_MAX_BATCHES
     max_candidates=180 if broad_pending else DEEP_MAX_CANDIDATES
-    max_reads=DEEP_MAX_READS
+    max_reads=12 if comparison else DEEP_MAX_READS
     def receipt(rows):
         if not comparison or not discovery_hook or not rows:return True
         metadata=[{k:r.get(k) for k in ("url","titel","bron","brontype","research_lens","datum","bronstatus")} for r in rows]
         return all(discovery_hook(metadata[i:i+10]) for i in range(0,len(metadata),10))
-    used_fingerprints=[]
+    used_fingerprints=[];provider_failures={};provider_skips={}
+    def failure(provider,code):
+        key=provider+":"+code;provider_failures[key]=provider_failures.get(key,0)+1
     subject=recipe_subject(query) if recipe else None
     if recipe and not subject:return failed("Geen exact receptonderwerp.")
     if recipe:query="recept "+subject
@@ -913,6 +943,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
         nonlocal attempted,inspected
         # First use already received, not-yet-attempted independent candidates
         # before spending more queries. Preserve candidate relevance order.
+        if comparison and inspected>=6:return False
         eligible=[r for r in rows if r["brontype"]!="ervaringsbericht" and r["url"] not in attempted_urls and r["url"] not in known_urls]
         if comparison:
             # A real diverse shortlist, not first-host saturation.
@@ -922,7 +953,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
                 if host not in domains:domains.add(host);first.append(r)
                 else:rest.append(r)
             eligible=first+rest
-        targets=eligible[:min(limit,max_reads-attempted)]
+        targets=eligible[:min(limit,max_reads-attempted,6-inspected if comparison else max_reads)]
         if not targets or deadline-time.monotonic()<.5:return False
         attempted+=len(targets);attempted_urls.update(r["url"] for r in targets);out=queue.Queue();slots=threading.Semaphore(3)
         def work(r):
@@ -937,6 +968,27 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
             except queue.Empty:break
             if value and value.get("bronstatus")=="gelezen":r.update(value);inspected+=1
         if not receipt(targets):return False
+        if comparison:
+            linked=[];topic_words={w for w in words(query) if len(w)>=3 and w not in SEARCH_FILLERS and w not in SCOUT_NOISE}
+            for r in targets:
+                if r.get("bronstatus")!="gelezen":continue
+                identity=r.get("page_identity",{})
+                if not isinstance(identity,dict):continue
+                site=text(identity.get("site_name"),100) or "";host=identity.get("host")
+                if host!=r.get("bron"):continue
+                for item in r.get("related_links",[])[:12]:
+                    if not isinstance(item,dict) or len(rows)>=max_candidates:break
+                    try:
+                        url=item["url"];anchor=item["title"];u=checker(url,initial=True)
+                        if u.hostname!=host or u.geturl()!=url or u.query or u.fragment or url in seen or url in known_discovered:continue
+                        if not topic_words.intersection(words(anchor+" "+u.path)):continue
+                        d=scout_domain(url)
+                        if domain_counts.get(d,0)>=12:continue
+                        fresh={"url":url,"titel":text(anchor,180),"bron":host,"brontype":scout_type(url),"research_lens":r.get("research_lens","general"),"datum":None,"bronstatus":"zoekfragment"}
+                        if not fresh["titel"]:continue
+                        seen.add(url);domain_counts[d]=domain_counts.get(d,0)+1;rows.append(fresh);linked.append(fresh)
+                    except Exception:continue
+            if not receipt(linked):return False
         progress("sources",batches,len(rows),inspected)
         return True
     def sufficient():
@@ -967,6 +1019,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
         if len(rows)>=max_candidates:stop_reason="kandidaatlimiet";break
         if sufficient():stop_reason="bevestigde_selectie";break
         if provider in blocked or (provider!="tavily" and cooldown(provider)):
+            provider_skips[provider]=provider_skips.get(provider,0)+1
             if not waited and provider!="tavily" and cooldown is provider_backoff:
                 deferred.setdefault(provider,(name,provider,page,q))
             issues.append("zoekdienst_wachttijd")
@@ -988,7 +1041,9 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
             if provider=="tavily":
                 response=ask_tavily(page)
                 if not isinstance(response,dict) or response.get("ok") is not True:
-                    issues.append("zoekdienst_onbereikbaar");blocked.add(provider);progress("batch",batches,len(rows),inspected);continue
+                    code=response.get("error") if isinstance(response,dict) else None
+                    if code not in ("zoekdienst_quotum","zoekdienst_beperking","zoekdienst_geblokkeerd","zoekdienst_onbereikbaar"):code="zoekdienst_onbereikbaar"
+                    issues.append(code);failure(provider,code);blocked.add(provider);progress("batch",batches,len(rows),inspected);continue
                 got=response.get("results",[])
                 raw=[{"title":r.get("title"),"url":r.get("url"),"body":r.get("content")} for r in got[:10] if isinstance(r,dict)] if isinstance(got,list) else []
             else:
@@ -997,10 +1052,10 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
             if not isinstance(raw,list):raise ValueError("unusable provider response")
             successful+=1
             if raw:used.append(name)
-            else:issues.append("geen_zoekresultaat")
+            else:issues.append("geen_zoekresultaat");failure(provider,"geen_zoekresultaat")
             candidates=scout_candidates(raw[:10],query,checker,local_review)
         except Exception as exc:
-            code,wait=search_error(exc);issues.append(code);blocked.add(provider);
+            code,wait=search_error(exc);issues.append(code);failure(provider,code);blocked.add(provider);
             if provider!="tavily":cooldown(provider,wait)
             progress("batch",batches,len(rows),inspected);continue
         fresh=[]
@@ -1024,7 +1079,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
     if sufficient():stop_reason="bevestigde_selectie"
     elif deadline-time.monotonic()<.5:stop_reason="tijdslimiet"
     read_domains={scout_domain(r["url"]) for r in rows if r["bronstatus"]=="gelezen"}
-    metrics={"planned_batches":planned_batches,"attempted_batches":batches,"successful_batches":successful,"candidates":len(rows),"read_attempts":attempted,"read_pages":inspected,"candidate_domains":len(domain_counts),"read_domains":len(read_domains),"primary_read":sum(r["bronstatus"]=="gelezen" and r["brontype"]=="primaire_bron" for r in rows),"stop_reason":stop_reason,**({"comparison_lens_attempts":lens_attempts,"reused_candidates":reused_count,"new_unique_candidates":len(seen-known_discovered)} if comparison else {})}
+    metrics={"planned_batches":planned_batches,"attempted_batches":batches,"successful_batches":successful,"candidates":len(rows),"read_attempts":attempted,"read_pages":inspected,"candidate_domains":len(domain_counts),"read_domains":len(read_domains),"primary_read":sum(r["bronstatus"]=="gelezen" and r["brontype"]=="primaire_bron" for r in rows),"stop_reason":stop_reason,**({"comparison_lens_attempts":lens_attempts,"reused_candidates":reused_count,"new_unique_candidates":len(seen-known_discovered),"provider_failures":provider_failures,"provider_skips":provider_skips} if comparison else {})}
     if recipe:
         hit=next((r["recipe_evidence"] for r in rows if r.get("recipe_evidence")),None)
         if not hit:return {**failed("Geen volledig gecontroleerd recept met ingrediënten en bereidingsstappen gevonden."),"research_metrics":metrics}

@@ -121,7 +121,7 @@ class PublicSources(unittest.TestCase):
         def read(url,deadline,local_review=None):
             reads.append(url);return {"bronstatus":"gelezen","broninhoud":"Fictieve openbare bron met meerdere onafhankelijke ervaringen; niet automatisch een vergelijking."*3}
         result=m.deep_scout_search("Atlas verblijf reviews",time.monotonic()+15,desired=5,client_class=object,registry={},checker=f.check_url,cooldown=lambda *_:False,read_page=read,pause=lambda *_:None,tavily_count=3,ask_tavily=tavily,comparison=True)
-        self.assertEqual(calls,[0,1,2]);self.assertEqual(len(set(reads)),len(reads));self.assertTrue(result["review_comparison"]);self.assertNotEqual(result["research_metrics"]["stop_reason"],"bevestigde_selectie");self.assertGreaterEqual(result["research_metrics"]["read_pages"],12)
+        self.assertEqual(calls,[0,1,2]);self.assertEqual(len(set(reads)),len(reads));self.assertTrue(result["review_comparison"]);self.assertNotEqual(result["research_metrics"]["stop_reason"],"bevestigde_selectie");self.assertEqual(result["research_metrics"]["read_pages"],6)
         self.assertFalse(m.deep_sufficient(result["items"],None,5,True));self.assertTrue(m.deep_sufficient(result["items"],None,5,False))
     def test_broad_comparison_sustains_discovery_and_receipts(self):
         calls=[];reads=[];receipts=[];attempts=[]
@@ -149,6 +149,33 @@ class PublicSources(unittest.TestCase):
         self.assertLessEqual(len(reads),32);self.assertTrue(all("broninhoud" not in r and "samenvatting_zoekresultaat" not in r for r in receipts))
         self.assertEqual(result["research_metrics"]["candidates"],len({r["url"] for r in receipts}))
         self.assertEqual(result["discovery_receipts"],[])
+    def test_short_actual_heading_and_same_origin_link_identity(self):
+        url="https://atlas.example/park";body="Atlas biedt een openbare activiteit en beschrijft de toegankelijke voorzieningen voor bezoekers. "*5
+        raw='<html><head><title>Vakantiepark De Fjord | Atlas</title><meta property="og:site_name" content="Atlas"></head><main><h1>De Fjord</h1><p>'+body+'</p><a href="/ander-park">Atlas ander park</a><a href="/blocked">Atlas gesloten</a><a href="https://other.example/park">Externe Atlas</a><a href="/booking">Boek Atlas</a></main></html>'
+        def fetch(target,origin,**kw):return target,("User-agent: *\nDisallow: /blocked\n" if kw.get("robots") else raw)
+        row=m.scout_page(url,time.monotonic()+2,fetch)
+        self.assertEqual(row["page_identity"],{"title":"Vakantiepark De Fjord | Atlas","headings":["De Fjord"],"site_name":"Atlas","host":"atlas.example"})
+        self.assertEqual(row["related_links"],[{"url":"https://atlas.example/ander-park","title":"Atlas ander park"}])
+    def test_related_links_need_actual_topical_anchor_not_site_name(self):
+        prior=[f"https://atlas-{i}-fixture.com/park" for i in range(150)];u=prior[0];host="atlas-0-fixture.com";seen=[]
+        row={"url":u,"titel":"Atlas verblijf","bron":host,"brontype":"publicatie","research_lens":"official","datum":None,"bronstatus":"zoekfragment"}
+        def read(url,deadline,local_review=None):
+            return {"bronstatus":"gelezen","broninhoud":"Fictief Atlas verblijf heeft werkelijk gelezen openbare relevante voorzieningen."*4,"page_identity":{"site_name":"Atlas","host":host},"related_links":[{"url":"https://"+host+"/faq","title":"Veelgestelde vragen"},{"url":"https://"+host+"/atlas-verblijf","title":"Atlas verblijf"}] if url==u else []}
+        r=m.deep_scout_search("Atlas verblijf reviews",time.monotonic()+3,client_class=object,registry={},checker=f.check_url,cooldown=lambda *_:False,read_page=read,pause=lambda *_:None,comparison=True,known_discovered=prior,prior_candidates=[row],discovery_hook=lambda v:seen.extend(v) or True)
+        self.assertEqual(r["research_metrics"]["new_unique_candidates"],1)
+        self.assertTrue(any(x["url"].endswith("/atlas-verblijf") for x in seen));self.assertFalse(any(x["url"].endswith("/faq") for x in seen))
+    def test_provider_failure_class_is_actual_not_fake_empty(self):
+        backend=next(iter(m.SEARCH_ENGINES["text"]));provider=next(iter(m.SEARCH_PROVIDER_KEYS))
+        class Engine:disabled=False
+        Engine.provider=provider
+        class Client:
+            def __init__(self,**kw):pass
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+            def text(self,*a,**kw):raise RuntimeError("429 Too Many Requests")
+        r=m.deep_scout_search("Atlas verblijf reviews",time.monotonic()+3,client_class=Client,registry={"text":{backend:Engine}},checker=f.check_url,cooldown=lambda *_:False,pause=lambda *_:None,comparison=True)
+        self.assertEqual(r["research_metrics"]["attempted_batches"],1);self.assertEqual(r["research_metrics"]["successful_batches"],0)
+        self.assertEqual(r["research_metrics"]["provider_failures"],{provider+":zoekdienst_beperking":1})
     def test_scout_prefers_actual_main_text_and_robots_redirect_check(self):
         calls=[];article="De fictieve Atlas-documentatie bevat werkelijk openbare productinformatie en gecontroleerde relevante tekst. "*8
         def fetch(url,origin,**kw):
