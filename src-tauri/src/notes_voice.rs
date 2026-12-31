@@ -55,11 +55,20 @@ fn begin_background_product(owner:&str,id:u64,query:&str,default_research:bool)-
 /// root before any provider dispatch. Retry is already explicitly authorized
 /// by the live owner and the ledger guarantees no memo operation existed.
 pub(crate) fn begin_background_retry(owner:&str,id:u64,retry:&crate::assignment_register::ResearchRetry)->bool{
+    begin_background_retry_inner(owner,id,retry,false)
+}
+// Only the native Phonic completed-owner-turn teardown calls this, after
+// checking its local sharing grant. It cannot grant a new memo: the same
+// encrypted root must already have the original explicit create approval.
+pub(crate) fn begin_background_retry_detached(owner:&str,id:u64,retry:&crate::assignment_register::ResearchRetry)->bool{
+    begin_background_retry_inner(owner,id,retry,true)
+}
+fn begin_background_retry_inner(owner:&str,id:u64,retry:&crate::assignment_register::ResearchRetry,detached:bool)->bool{
     if retry.memo!=Some(true)||!retry.memo_create||!crate::phonic::notes_background_ok(owner)||!ready(owner)||
         retry.query.trim().is_empty()||retry.query.chars().count()>180||retry.query.chars().any(|c|c.is_control()){return false}
     // The central controller already persisted the exact owner-approved
     // output plan. Do not demand a second transient notes-tool authorization.
-    let epoch=crate::screen_lock::epoch();if !crate::phonic::notes_session_ok(owner)||!crate::screen_lock::permitted(true,epoch){return false}
+    let epoch=crate::screen_lock::epoch();if (!detached&&!crate::phonic::notes_session_ok(owner))||!crate::screen_lock::permitted(true,epoch)||!crate::assignment_register::fresh_memo_output(owner,&retry.root_id){return false}
     let Ok(mut b)=BACKGROUND.lock()else{return false};if b.as_ref().is_some_and(|b|b.at.elapsed()<b.max_age){return false}
     *b=Some(Background{owner:owner.into(),id,epoch,at:Instant::now(),max_age:Duration::from_secs(180),query:clean_text(&retry.query,120),allow_partial:true,replace:None,claim:None});true
 }

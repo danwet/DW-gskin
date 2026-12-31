@@ -29,9 +29,16 @@ impl Intent{
 // never in a provider hint. Negative/action-ambiguous turns are not accepted.
 pub(crate) fn explicit_continue_research(turn:&str)->bool{
  let lower=turn.to_lowercase();let words=lower.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).collect::<Vec<_>>();let has=|ws:&[&str]|words.iter().any(|w|ws.contains(w));
- if has(&["niet","geen","stop","afsluiten","annuleer","waarom","wanneer","hoe","of"]){return false}
- let request=has(&["ga","gaan","gaat","blijf","blijft","blijven","doorzoek","zoek","zoekt","zoeken","probeer","probeert","proberen","hervat","vervolg","zet","pak","doorgaan","doorgaat","doorzoeken","uitzoeken","uitzoek","los"]);
- request&&(has(&["door","verder","opnieuw","doorgaan","doorgaat","doorzoeken","hervat","vervolg","zelfstandig","autonoom","totdat","uitzoeken","uitzoek"])||has(&["blijf","blijft","blijven"])&&has(&["proberen","zoeken"]))
+ if has(&["niet","geen","stop","afsluiten","afsluit","annuleer","annuleren","waarom","wanneer","hoe","of","memo","notitie","briefje","herzien","wijzig","vervang","voorbeeld","stel","misschien"]){return false}
+ let request=has(&["ga","gaan","gaat","blijf","blijft","blijven","doorzoek","zoek","zoekt","zoeken","probeer","probeert","proberen","hervat","hervatten","vervolg","zet","zetten","pak","pakken","doorgaan","doorgaat","doorzoeken","uitzoeken","uitzoek","los"]);
+ let continuing=request&&(has(&["door","verder","opnieuw","weer","nogmaals","doorgaan","doorgaat","doorzoeken","hervat","hervatten","vervolg","zelfstandig","autonoom","totdat","uitzoeken","uitzoek"])||has(&["blijf","blijft","blijven"])&&has(&["proberen","zoeken"]));
+ // Reoffering a specific open assignment is an ordinary natural-language
+ // instruction, not a second confirmation or a request to create a new job.
+ let task=has(&["opdracht","onderzoek","taak","referentie","nummer"]);
+ let direct=has(&["teruggeven","teruglegt","terugleggen","terugzetten","terugsturen","oppakken","oppakt","herpakken","hervatten","hervat","heropen","heropenen","herhaal","herhalen","uitzetten","neerleggen","doorzetten","reactiveren"]);
+ let compound=has(&["geef","geven","leg","leggen","zet","zetten","stuur","sturen","pak","pakken"])&&has(&["terug","op","uit","neer","door","weer","opnieuw"]);
+ let status=has(&["status","gelukt","klaar","afgerond","afgehandeld"])&&!has(&["wil","moet","graag","kun","kan","kunt"]);
+ !status&&(continuing||task&&(direct||compound))
 }
 // A playback/session interruption is not an instruction to cancel an
 // assignment. Even a provider misunderstanding cannot close the task.
