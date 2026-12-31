@@ -3054,6 +3054,16 @@ button.menubalk-tab {
 .focus-notitie-papier[data-memo-section-treatment=tint] .focus-notitie-body h4{padding:9px 12px;border-radius:3px;background:var(--memo-vlak)}
 .focus-notitie-papier[data-memo-section-treatment=rule] .focus-notitie-body h4{padding-bottom:4px;border-bottom:1px solid var(--memo-accent)}
 .focus-notitie-papier[data-memo-image-alignment=START] .focus-notitie-body figure{justify-content:flex-start}
+/* Designer v2: the document's verified paper and paragraph mapping, independent
+   of app color mode. The OpenUI outer frame, fixed date/header and footer stay. */
+.focus-notitie-papier[data-memo-design-version="2"]{--atelier-paper:var(--memo-paper);background:var(--memo-paper);color-scheme:light}
+.focus-notitie-papier[data-memo-design-version="2"] .focus-memo-ontwerp-kop{padding:0;border-radius:0;background:transparent}
+.focus-notitie-papier[data-memo-design-version="2"] .focus-notitie-body{gap:0;grid-template-columns:minmax(0,1fr)}
+.focus-notitie-papier[data-memo-design-version="2"] [data-memo-blokrol]{box-sizing:border-box;min-width:0;max-width:100%;border-radius:0;overflow-wrap:anywhere}
+.focus-notitie-papier[data-memo-design-version="2"] [data-memo-blokrol] a{color:inherit}
+.focus-notitie-papier[data-memo-design-version="2"] [data-memo-blokrol] textarea{background:transparent;color:inherit;font:inherit;text-align:inherit}
+.focus-notitie-papier[data-memo-design-version="2"] figure img{display:block;height:auto;max-width:100%;border-radius:0;object-fit:contain}
+
 
 
 .gskin2-documentvel-acties:has(>.focus-notitie-acties){padding:12px var(--documentvel-pad) 18px;flex:none}

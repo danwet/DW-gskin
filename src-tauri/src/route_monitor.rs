@@ -241,7 +241,7 @@ fn geldige_route(punten:&[RoutePunt])->Option<Vec<[f64;2]>>{
     if !punten.windows(2).any(|p|p[0].lat!=p[1].lat||p[0].lon!=p[1].lon){return None;}
     Some(punten.iter().map(|p|[p.lon,p.lat]).collect())
 }
-pub(crate) struct WerkrouteResultaat{pub(crate) lijn:Vec<[f64;2]>,pub(crate) minuten:u64}
+pub(crate) struct WerkrouteResultaat{pub(crate) lijn:Vec<[f64;2]>,pub(crate) minuten:u64,pub(crate) bestemming:Option<String>}
 // Fixed stage texts only; never MapKit raw errors, addresses or coordinates.
 fn route_fout(code:i32)->&'static str{match code{
     -1=>"Apple Kaarten kon het opgeslagen werkadres niet opzoeken.",
@@ -260,7 +260,7 @@ fn werkroute_resultaat(eta:&Eta,punten:&[RoutePunt])->Option<WerkrouteResultaat>
     if !eta.seconden.is_finite()||eta.seconden<=0.0||eta.seconden>21600.0||!eta.meters.is_finite()||eta.meters<=0.0{return None;}
     let minuten=(eta.seconden/60.0).ceil() as u64;
     if !(1..=360).contains(&minuten){return None;}
-    Some(WerkrouteResultaat{lijn:geldige_route(punten)?,minuten})
+    Some(WerkrouteResultaat{lijn:geldige_route(punten)?,minuten,bestemming:None})
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -375,6 +375,18 @@ async fn werkroute_begrensd(account:&str,start:Option<(f64,f64)>,ingesteld:Optio
         assert!(geldige_route(&[a,RoutePunt{lat:91.0,lon:4.0}]).is_none());
         assert!(geldige_route(&[a,RoutePunt{lat:52.0,lon:f64::NAN}]).is_none());
     }
+    #[test]fn openbare_stad_keuze_nooit_gok_bij_meerdere_grote_steden(){
+        let hit=|id,naam:&str,land:&str,pop:Option<u64>|json!({"id":id,"name":naam,"country":land,"feature_code":"PPL","latitude":51.22,"longitude":4.40,"population":pop});
+        let a=hit(1,"Voorbeeldstad","Land A",Some(500_000));let b=hit(2,"Voorbeeldstad","Land B",None);
+        assert!(matches!(kies_openbare_route_stad(&[a.clone()], "Voorbeeldstad"),RouteStadKeuze::Uniek(_)));
+        assert!(matches!(kies_openbare_route_stad(&[a.clone(),b], "Voorbeeldstad"),RouteStadKeuze::Overwegend(s) if s.land=="Land A"));
+        assert!(matches!(kies_openbare_route_stad(&[a.clone(),hit(3,"Voorbeeldstad","Land C",Some(200_000))],"Voorbeeldstad"),RouteStadKeuze::Ambigu));
+        assert!(matches!(kies_openbare_route_stad(&[hit(4,"Andere stad","Land C",Some(1))],"Voorbeeldstad"),RouteStadKeuze::Geen));
+        assert!(!publieke_route_stad("Voorbeeldlaan 10"));assert!(!publieke_route_stad("Stad, Land A"));
+        let stad=RouteStad{naam:"Voorbeeldstad".into(),land:"Land A".into(),lat:51.22,lon:4.40,populatie:500_000};
+        assert!(route_centrum_komt_overeen(&stad,&MapPlace{lat:51.221,lon:4.4,radius:100.}));
+        assert!(!route_centrum_komt_overeen(&stad,&MapPlace{lat:-30.,lon:26.,radius:100.}));
+    }
     #[test]fn plaatslabels_geen_adres_of_coordinaten(){
         assert!(goed_label("Den Haag"));assert!(goed_label("’s-Hertogenbosch"));assert!(!goed_label("Teststraat 100"));assert!(!goed_label("52.0, 4.0"));
     }
@@ -386,27 +398,91 @@ extern "C"{fn focus_map_public_place(query:*const c_char,level:*const c_char,out
 static MAP_SLOT:tokio::sync::Mutex<()>=tokio::sync::Mutex::const_new(());
 fn public_place_status(code:i32)->StatusCode{match code{2=>StatusCode::NOT_FOUND,3=>StatusCode::GATEWAY_TIMEOUT,5=>StatusCode::CONFLICT,_=>StatusCode::SERVICE_UNAVAILABLE}}
 extern "C"{fn focus_route_place_polyline(lat:f64,lon:f64,target_lat:f64,target_lon:f64,out:*mut Eta,points:*mut RoutePunt,capacity:usize,count:*mut usize)->i32;}
+pub(crate) const ROUTE_AMBIGU:&str="Welke plaats bedoel je? In welk land of welke regio ligt de bestemming?";
+fn publieke_route_stad(s:&str)->bool{
+    let s=s.trim();!s.is_empty()&&s.chars().count()<=80&&s.chars().all(|c|c.is_alphabetic()||matches!(c,' '|'-'|'\''|'’'))&&s.chars().any(char::is_alphabetic)&&!s.to_lowercase().contains(" in ")
+}
+#[derive(Clone,Debug)]
+struct RouteStad{naam:String,land:String,lat:f64,lon:f64,populatie:u64}
+#[derive(Debug)]enum RouteStadKeuze{Uniek(RouteStad),Overwegend(RouteStad),Ambigu,Geen}
+fn kies_openbare_route_stad(rows:&[Value],query:&str)->RouteStadKeuze{
+    let mut ids=std::collections::HashSet::new();
+    let mut steden:Vec<RouteStad>=rows.iter().filter_map(|v|{
+        let naam=v["name"].as_str()?.trim();let land=v["country"].as_str()?.trim();
+        if !naam.eq_ignore_ascii_case(query.trim())||!publieke_route_stad(naam)||!publieke_route_stad(land)||!v["feature_code"].as_str()?.starts_with("PPL"){return None}
+        let (lat,lon)=(v["latitude"].as_f64()?,v["longitude"].as_f64()?);
+        if !lat.is_finite()||!lon.is_finite()||lat.abs()>90.||lon.abs()>180.||(lat==0.&&lon==0.)||!ids.insert(v["id"].as_u64()?){return None}
+        Some(RouteStad{naam:naam.into(),land:land.into(),lat,lon,populatie:v["population"].as_u64().unwrap_or(0)})
+    }).collect();
+    if steden.is_empty(){return RouteStadKeuze::Geen}
+    if steden.len()==1{return RouteStadKeuze::Uniek(steden.remove(0))}
+    steden.sort_by_key(|s|std::cmp::Reverse(s.populatie));
+    // A documented major city may be predominant over tiny or unrecorded
+    // namesakes. The qualified country is shown in the resulting route title.
+    // Comparable sizeable places are never chosen by population alone.
+    if steden[0].populatie>=100_000&&steden[1].populatie<=steden[0].populatie/20{return RouteStadKeuze::Overwegend(steden.remove(0))}
+    RouteStadKeuze::Ambigu
+}
+async fn openbare_route_stad(query:&str)->Option<RouteStadKeuze>{
+    if !publieke_route_stad(query){return None}
+    let client=reqwest::Client::builder().timeout(Duration::from_secs(5)).build().ok()?;
+    let data=client.get("https://geocoding-api.open-meteo.com/v1/search").query(&[("name",query),("count","100"),("language","nl")]).send().await.ok()?.error_for_status().ok()?.json::<Value>().await.ok()?;
+    let rows=data["results"].as_array()?;
+    if rows.len()>=100{return Some(RouteStadKeuze::Ambigu)}
+    Some(kies_openbare_route_stad(rows,query))
+}
+fn route_plaats_code(code:i32)->&'static str{match code{1=>"confirmed",2=>"not_found",3=>"timeout",5=>"ambiguous",_=>"unavailable"}}
+async fn apple_route_plaats(plaats:&str,niveau:&'static std::ffi::CStr)->Result<(i32,MapPlace),&'static str>{
+    let query=CString::new(plaats).map_err(|_|"Noem een openbare plaatsnaam.")?;
+    let _slot=tokio::time::timeout(Duration::from_secs(2),MAP_SLOT.lock()).await.map_err(|_|"Apple Maps is nog bezig met een plaatsbepaling.")?;
+    tokio::task::spawn_blocking(move||{
+        let mut out=MapPlace{lat:0.,lon:0.,radius:0.};let mut label=[0 as c_char;256];
+        let code=unsafe{focus_map_public_place(query.as_ptr(),niveau.as_ptr(),&mut out,label.as_mut_ptr(),label.len())};
+        (code,out)
+    }).await.map_err(|_|"De plaatsbepaling is onderbroken.")
+}
+fn route_centrum_komt_overeen(stad:&RouteStad,target:&MapPlace)->bool{
+    if !target.lat.is_finite()||!target.lon.is_finite()||target.lat.abs()>90.||target.lon.abs()>180.{return false}
+    let dlat=(stad.lat-target.lat).to_radians();let dlon=(stad.lon-target.lon).to_radians();
+    let a=(dlat/2.).sin().powi(2)+stad.lat.to_radians().cos()*target.lat.to_radians().cos()*(dlon/2.).sin().powi(2);
+    6371.*2.*a.clamp(0.,1.).sqrt().asin()<=25.
+}
+fn route_plaats_fout(code:i32)->&'static str{match code{2=>"Apple Maps kon de bestemming niet vinden. In welk land of welke regio ligt de plaats?",3=>"Apple Maps reageerde niet op tijd bij het zoeken van de bestemming. Probeer het opnieuw.",5=>ROUTE_AMBIGU,_=>"Apple Maps kon de plaatsbepaling tijdelijk niet uitvoeren. Probeer het opnieuw."}}
 pub(crate) async fn route_naar_plaats(account:&str,plaats:&str,epoch:u64)->Result<WerkrouteResultaat,&'static str>{
     let allowed=||crate::verified_work_owner(account)&&crate::screen_lock::permitted(true,epoch);
     if !allowed(){return Err("De routeaanvraag is geannuleerd.")}
     let _job=crate::office::begin(account,"route");
-    let query=CString::new(plaats).map_err(|_|"Noem een openbare plaatsnaam.")?;
-    let target={
-        let _slot=tokio::time::timeout(Duration::from_secs(2),MAP_SLOT.lock()).await.map_err(|_|"Apple Maps is nog bezig met een plaatsbepaling.")?;
-        tokio::task::spawn_blocking(move||{
-            let mut out=MapPlace{lat:0.,lon:0.,radius:0.};
-            let mut label=[0 as c_char;256];
-            let mut code=unsafe{focus_map_public_place(query.as_ptr(),c"routeplaats".as_ptr(),&mut out,label.as_mut_ptr(),label.len())};
-            if matches!(code,2|3|4)&&!query.as_bytes().iter().any(u8::is_ascii_digit){
-                let primary=code;
-                let fallback=unsafe{focus_map_public_place(query.as_ptr(),c"locatie".as_ptr(),&mut out,label.as_mut_ptr(),label.len())};
-                code=if fallback==2&&matches!(primary,3|4){primary}else{fallback};
+    let mut gekozen=plaats.to_owned();
+    let (mut code,mut target)=apple_route_plaats(plaats,c"routeplaats").await?;
+    if !allowed(){return Err("De routeaanvraag is geannuleerd.")}
+    crate::office::log_event(account,"route","route_place_check","Plaatsbepaling",route_plaats_code(code),false);
+    if code!=1{
+        let mut bekende_stad=false;
+        if publieke_route_stad(plaats){
+            match openbare_route_stad(plaats).await{
+                Some(RouteStadKeuze::Uniek(stad)|RouteStadKeuze::Overwegend(stad))=>{
+                    if !allowed(){return Err("De routeaanvraag is geannuleerd.")}
+                    bekende_stad=true;let qualified=format!("{}, {}",stad.naam,stad.land);
+                    let (status,p)=apple_route_plaats(&qualified,c"routeplaats").await?;
+                    crate::office::log_event(account,"route","route_place_check","Geverifieerde landkwalificatie",route_plaats_code(status),false);
+                    if status==1&&route_centrum_komt_overeen(&stad,&p){code=1;target=p;gekozen=qualified}
+                    else {return Err(if status==1{ROUTE_AMBIGU}else{route_plaats_fout(status)})}
+                }
+                Some(RouteStadKeuze::Ambigu)=>return Err(ROUTE_AMBIGU),
+                Some(RouteStadKeuze::Geen)|None=>{}
             }
-            if code!=1{return Err(match code{2=>"Apple Maps kon de bestemming niet vinden. Noem zo nodig ook het land of een volledig adres.",3=>"Apple Maps reageerde niet op tijd bij het zoeken van de bestemming. Probeer het opnieuw.",5=>"Apple Maps vond meerdere plaatsen met die naam. Noem ook het land of de regio.",_=>"Apple Maps kon de plaatsbepaling tijdelijk niet uitvoeren. Probeer het opnieuw."})}
-            if !out.lat.is_finite()||!out.lon.is_finite()||out.lat.abs()>90.||out.lon.abs()>180.{return Err("Apple Maps gaf geen geldige bestemming terug.")}
-            Ok(out)
-        }).await.map_err(|_|"De plaatsbepaling is onderbroken.")??
-    };
+        }
+        // Public named POI fallback; never silently choose when a city
+        // directory already demonstrated multiple genuine candidates.
+        if !bekende_stad&&matches!(code,2|3|4)&&!plaats.bytes().any(|b|b.is_ascii_digit()){
+            if !allowed(){return Err("De routeaanvraag is geannuleerd.")}
+            let primary=code;let (fallback,p)=apple_route_plaats(plaats,c"locatie").await?;
+            crate::office::log_event(account,"route","route_place_check","Openbaar herkenningspunt",route_plaats_code(fallback),false);
+            code=if fallback==2&&matches!(primary,3|4){primary}else{fallback};target=p;
+        }
+    }
+    if code!=1{return Err(route_plaats_fout(code))}
+    if !target.lat.is_finite()||!target.lon.is_finite()||target.lat.abs()>90.||target.lon.abs()>180.{return Err("Apple Maps gaf geen geldige bestemming terug.")}
     if !allowed(){return Err("De routeaanvraag is geannuleerd.")}
     let start=current_location_for_route(true).await.map_err(LocatieFout::reden)?;
     let at=Instant::now();
@@ -417,7 +493,7 @@ pub(crate) async fn route_naar_plaats(account:&str,plaats:&str,epoch:u64)->Resul
         let mut eta=Eta{seconden:0.,meters:0.};let mut points=vec![RoutePunt{lat:0.,lon:0.};MAX_ROUTE_PUNTEN];let mut count=0;
         let code=unsafe{focus_route_place_polyline(start.lat,start.lon,target.lat,target.lon,&mut eta,points.as_mut_ptr(),points.len(),&mut count)};
         if code!=1||count>points.len(){return Err("Apple Maps kon geen betrouwbare autoroute naar deze plaats berekenen.")}
-        werkroute_resultaat(&eta,&points[..count]).ok_or("Apple Maps gaf geen bruikbare route.")
+        werkroute_resultaat(&eta,&points[..count]).map(|mut route|{route.bestemming=Some(gekozen);route}).ok_or("Apple Maps gaf geen bruikbare route.")
     }).await.map_err(|_|"De routeberekening is onderbroken.")?;
     if !allowed(){return Err("De routeaanvraag is geannuleerd.")}
     result

@@ -1,5 +1,5 @@
 import "server-only";
-import {parseMemoDesignSpec,decodeMemoDesignSpec,encodeMemoDesignSpec,memoDesignStyles,type MemoDesignSpec} from "./memo-design";
+import {parseMemoDesignSpec,decodeMemoDesignSpec,encodeMemoDesignSpec,memoDesignStyles,memoPaperColor,memoBlockRole,type MemoDesignSpec} from "./memo-design";
 import { createHash, randomBytes } from "node:crypto";
 import { encryptSecret, decryptSecret } from "./token-crypto";
 import { refreshGoogleAccessToken } from "./google-token";
@@ -163,9 +163,22 @@ const designProfiles={
  recept:{title:24,subtitle:13,heading:17,subheading:13,body:11,line:122,space:6,section:15,accent:{red:61/255,green:82/255,blue:74/255},tint:{red:237/255,green:243/255,blue:238/255}},
  weer:{title:23,subtitle:12,heading:16,subheading:13,body:11,line:120,space:5,section:13,accent:{red:51/255,green:77/255,blue:105/255},tint:{red:234/255,green:241/255,blue:248/255}},
 } as const;
+// Mirror the native design placement against the actual editable block
+// order, not against a requested or visually simulated screenshot.
+function designPhotoPlaced(blocks:NotesBlock[],spec?:MemoDesignSpec){
+ if(spec?.version!==2)return true;const body=blocks.slice(4),image=body.findIndex(b=>b.kind==="image");if(image<0)return true;
+ const copy=body.filter((_,i)=>i!==image&&i!==image+1);const first=copy.findIndex(b=>b.kind==="heading"),lead=copy.findIndex(b=>b.kind==="paragraph");
+ let expected=0;
+ if(spec.photoPlacement==="afterLead"&&lead>=0&&(first<0||lead<first))expected=lead+1;
+ else if(spec.photoPlacement==="afterFirstSection"&&first>=0){const next=copy.findIndex((b,i)=>i>first&&["heading","divider","source"].includes(b.kind));expected=next<0?copy.length:next;}
+ return image===expected;
+}
+function validateDesignContent(blocks:NotesBlock[],spec?:MemoDesignSpec){if(!designPhotoPlaced(blocks,spec))fail(400,"De bevestigde foto staat niet op de gekozen plek in het memo-ontwerp.");}
+function pageBackgroundRequest(spec:MemoDesignSpec,tabId:string){return {updateDocumentStyle:{documentStyle:{background:{color:{color:{rgbColor:memoPaperColor(spec)}}}},fields:"background",tabId}};}
 export function formatNote(blocks:NotesBlock[],tabId:string,design?:NotesDesign,designSpecValue?:MemoDesignSpec){
- const spec=notesSpec(designSpecValue);const profile=design&&!spec?designProfiles[notesDesign(design)!]:undefined;const text=blocks.map(b=>b.text).join("\n");const requests:any[]=[{insertText:{location:{index:1,tabId},text}}],images:any[]=[];let start=1;
- for(const b of blocks){const end=start+b.text.length+1,range={startIndex:start,endIndex:end,tabId};const namedStyleType=({title:"TITLE",subtitle:"SUBTITLE",heading:"HEADING_1",subheading:"HEADING_2"} as Record<string,string>)[b.kind]??"NORMAL_TEXT";
+ const spec=notesSpec(designSpecValue);validateDesignContent(blocks,spec);const profile=design&&!spec?designProfiles[notesDesign(design)!]:undefined;const text=blocks.map(b=>b.text).join("\n");const requests:any[]=[{insertText:{location:{index:1,tabId},text}}],images:any[]=[];let start=1;
+ if(spec?.version===2)requests.push(pageBackgroundRequest(spec,tabId));
+ for(const [index,b] of blocks.entries()){const end=start+b.text.length+1,range={startIndex:start,endIndex:end,tabId};const namedStyleType=({title:"TITLE",subtitle:"SUBTITLE",heading:"HEADING_1",subheading:"HEADING_2"} as Record<string,string>)[b.kind]??"NORMAL_TEXT";
   const style:any={namedStyleType,spaceAbove:dim(b.kind==="heading"?(profile?.section??14):b.kind==="subheading"?(profile?Math.max(6,profile.section-6):9):0),spaceBelow:dim(b.kind==="divider"?(profile?.section??12):b.kind==="title"?5:b.kind==="subtitle"&&profile?3:profile?.space??8),lineSpacing:profile?.line??125,alignment:"START"};
   if(profile){
    const banner=b.kind==="title"||b.kind==="subtitle",section=b.kind==="heading";
@@ -176,7 +189,7 @@ export function formatNote(blocks:NotesBlock[],tabId:string,design?:NotesDesign,
    if(banner){style.spaceAbove=dim(b.kind==="title"?8:0);style.spaceBelow=dim(b.kind==="title"?0:12);style.keepWithNext=true;}
    if(section)style.keepWithNext=true;
   }
-  if(spec)Object.assign(style,memoDesignStyles(spec,b.kind,b.url).paragraph);
+  if(spec)Object.assign(style,memoDesignStyles(spec,b.kind,b.url,memoBlockRole(blocks,index)).paragraph);
   if(b.kind==="image"){if(!validMedia(b.media))fail(400,"Ongeldige foto.");style.alignment=spec?.imageAlignment??"CENTER";style.keepWithNext=true;images.push({insertInlineImage:{uri:b.media.fileUrl,location:{index:start,tabId},objectSize:{width:dim(b.media.width),height:dim(b.media.height)}}});}
   if(b.kind==="divider"&&!spec)style.borderBottom={color:{color:{rgbColor:{red:.76,green:.78,blue:.82}}},width:dim(.75),padding:dim(4),dashStyle:"SOLID"};
   requests.push({updateParagraphStyle:{range,paragraphStyle:style,fields:Object.keys(style).join(",")}});
@@ -186,7 +199,7 @@ export function formatNote(blocks:NotesBlock[],tabId:string,design?:NotesDesign,
     if(b.kind==="title"||b.kind==="subtitle")ts.foregroundColor={color:{rgbColor:{red:1,green:1,blue:1}}};
     if(b.kind==="heading"||b.kind==="subheading")ts.foregroundColor={color:{rgbColor:profile.accent}};
    }
-   if(spec)ts=memoDesignStyles(spec,b.kind,b.url).text;
+   if(spec)ts=memoDesignStyles(spec,b.kind,b.url,memoBlockRole(blocks,index)).text;
    if(ts)requests.push({updateTextStyle:{range:{startIndex:start,endIndex:end-1,tabId},textStyle:ts,fields:Object.keys(ts).join(",")}});
   }start=end;
  }return [...requests,...images.reverse()];
@@ -221,14 +234,19 @@ function effectiveStyle(direct:any,named:any,normal:any,key:string){
 }
 function flexibleDesignMismatch(blocks:NotesBlock[],paragraphs:any[],spec:MemoDesignSpec,context:ProviderStyleContext={}):string|undefined{
  if(!Array.isArray(paragraphs)||paragraphs.length!==blocks.length)return "paragraph_count";
+ if(!designPhotoPlaced(blocks,spec))return "photo_placement";
  const near=(a:unknown,b:unknown,t=.05)=>typeof a==="number"&&typeof b==="number"&&Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<t;
  const dims=(a:any,b:any)=>!!a&&a.unit===b?.unit&&near(a.magnitude??0,b?.magnitude??0);
  // Google may quantize colors to 8 bit RGB; accept at most one code value.
  const rgb=(a:any,b:any)=>!!a?.color?.rgbColor&&!!b?.color?.rgbColor&&["red","green","blue"].every(c=>near(a.color.rgbColor[c]??0,b.color.rgbColor[c]??0,.004));
+ const paper={color:{rgbColor:memoPaperColor(spec)}};
+ // V2 is a genuine document-level background; matching paragraph shading
+ // or Drive metadata alone is never evidence that the paper was styled.
+ if(spec.version===2&&!rgb(context.pageBackground,paper))return "page_background";
  const namedStyles=Array.isArray(context.namedStyles)?context.namedStyles:[];
  const find=(type:string)=>{const rows=namedStyles.filter(s=>s?.namedStyleType===type);return rows.length===1?rows[0]:undefined};
  const normal=find("NORMAL_TEXT");
- for(let i=0;i<blocks.length;i++){const b=blocks[i],p=paragraphs[i],actual=p?.paragraphStyle,wanted=memoDesignStyles(spec,b.kind,b.url),named=({title:"TITLE",subtitle:"SUBTITLE",heading:"HEADING_1",subheading:"HEADING_2"} as Record<string,string>)[b.kind]??"NORMAL_TEXT";
+ for(let i=0;i<blocks.length;i++){const b=blocks[i],p=paragraphs[i],actual=p?.paragraphStyle,wanted=memoDesignStyles(spec,b.kind,b.url,memoBlockRole(blocks,i)),named=({title:"TITLE",subtitle:"SUBTITLE",heading:"HEADING_1",subheading:"HEADING_2"} as Record<string,string>)[b.kind]??"NORMAL_TEXT";
   if(!actual||actual.namedStyleType!==named)return "named_style";
   const parent=find(named),para=(key:string)=>effectiveStyle(actual,parent?.paragraphStyle,normal?.paragraphStyle,key);
   if(para("alignment")!==wanted.paragraph.alignment)return "alignment";
@@ -237,9 +255,8 @@ function flexibleDesignMismatch(blocks:NotesBlock[],paragraphs:any[],spec:MemoDe
   const shade=para("shading");const background=shade?.backgroundColor;
   // Transparent is visually equivalent to an explicit white background only
   // if the provider actually reports white document background.
-  const white={color:{rgbColor:{red:1,green:1,blue:1}}};
   const transparent=(background===undefined||background&&typeof background==="object"&&!Object.hasOwn(background,"color"));
-  if(!rgb(background,wanted.paragraph.shading.backgroundColor)&&!(transparent&&rgb(context.pageBackground,white)&&rgb(wanted.paragraph.shading.backgroundColor,white)))return "shading";
+  if(!rgb(background,wanted.paragraph.shading.backgroundColor)&&!(transparent&&rgb(context.pageBackground,paper)&&rgb(wanted.paragraph.shading.backgroundColor,paper)))return "shading";
   if(wanted.paragraph.keepWithNext===true&&para("keepWithNext")!==true)return "keep_with_next";
   const border=para("borderBottom"),targetBorder=wanted.paragraph.borderBottom;
   if(targetBorder&&(!dims(border?.width,targetBorder.width)||!dims(border?.padding,targetBorder.padding)||border?.dashStyle!==targetBorder.dashStyle||!rgb(border?.color,targetBorder.color)))return "border";
@@ -251,6 +268,8 @@ function flexibleDesignMismatch(blocks:NotesBlock[],paragraphs:any[],spec:MemoDe
    if(!dims(tx("fontSize"),t.fontSize))return "font_size";
    if(tx("weightedFontFamily")?.fontFamily!==t.weightedFontFamily.fontFamily)return "font_family";
    if(t.italic===true&&tx("italic")!==true)return "italic";
+   if(spec.version===2&&t.bold===true&&tx("bold")!==true)return "bold";
+   if(spec.version===2&&t.bold===false&&tx("bold")===true)return "bold";
    if(t.link?.url&&run.textStyle?.link?.url!==t.link.url)return "link";
    if(t.foregroundColor&&!rgb(tx("foregroundColor"),t.foregroundColor))return "foreground";
   }
@@ -286,9 +305,10 @@ export async function resolveCreationReceipt(s:NotesSession,title:string,subtitl
 // and only on this same verified file/revision and exact structured content.
 // No insert/delete/image/rename, no correction from a regular GET or replay.
 async function correctNewDesign(s:NotesSession,v:Awaited<ReturnType<typeof readDoc>>,blocks:NotesBlock[],expectedName:string,previousName:string,fetcher:typeof fetch,deadline:number,spec?:MemoDesignSpec){
- if(!spec||!v.storedDesignSpec||encodeMemoDesignSpec(spec)!==encodeMemoDesignSpec(v.storedDesignSpec)||!sameBlocks(v.doc.blocks,blocks)||v.fileName!==expectedName||!v.doc.revisionId||!flexibleDesignMismatch(v.doc.blocks,v.visual,spec,v.styleContext)||deadline-Date.now()<3000)return v;
+ if(!spec||!designPhotoPlaced(v.doc.blocks,spec)||!v.storedDesignSpec||encodeMemoDesignSpec(spec)!==encodeMemoDesignSpec(v.storedDesignSpec)||!sameBlocks(v.doc.blocks,blocks)||v.fileName!==expectedName||!v.doc.revisionId||!flexibleDesignMismatch(v.doc.blocks,v.visual,spec,v.styleContext)||deadline-Date.now()<3000)return v;
  const requests:any[]=[];
- for(const [i,b] of blocks.entries()){const startIndex=v.positions[i],endIndex=startIndex+(b.kind==="image"?2:b.text.length+1),range={startIndex,endIndex,tabId:v.tabId};const wanted=memoDesignStyles(spec,b.kind,b.url);
+ if(spec.version===2)requests.push(pageBackgroundRequest(spec,v.tabId));
+ for(const [i,b] of blocks.entries()){const startIndex=v.positions[i],endIndex=startIndex+(b.kind==="image"?2:b.text.length+1),range={startIndex,endIndex,tabId:v.tabId};const wanted=memoDesignStyles(spec,b.kind,b.url,memoBlockRole(blocks,i));
   const fields=[...Object.keys(wanted.paragraph)];if(!wanted.paragraph.borderBottom)fields.push("borderBottom");
   requests.push({updateParagraphStyle:{range,paragraphStyle:wanted.paragraph,fields:fields.join(",")}});
   if(b.text.length)requests.push({updateTextStyle:{range:{...range,endIndex:endIndex-1},textStyle:wanted.text,fields:Object.keys(wanted.text).join(",")}});
@@ -298,7 +318,7 @@ async function correctNewDesign(s:NotesSession,v:Awaited<ReturnType<typeof readD
  const read=await readReplaced(s,v.doc.id,blocks,expectedName,previousName,fetcher,deadline);return read??v;
 }
 export async function createNote(s:NotesSession,title:string,subtitle:string,body:NotesBlock[],requestId:string,researchAt?:number,fetcher:typeof fetch=fetch,designValue?:unknown,designSpecValue?:unknown){
- const design=notesDesign(designValue),spec=notesSpec(designSpecValue);if(!requestOK(requestId))fail(400,"Uniek verzoek ontbreekt.");const deadline=Date.now()+45_000,blocks=composeBlocks(title,subtitle,body,researchAt),where=`appProperties has { key='focusNoteRequest' and value='${requestId}' }`;
+ const design=notesDesign(designValue),spec=notesSpec(designSpecValue);if(!requestOK(requestId))fail(400,"Uniek verzoek ontbreekt.");const deadline=Date.now()+45_000,blocks=composeBlocks(title,subtitle,body,researchAt);validateDesignContent(blocks,spec);const where=`appProperties has { key='focusNoteRequest' and value='${requestId}' }`;
  const existing=await findNote(s,where,fetcher);if(existing){const verified=await readReplaced(s,existing.id,blocks,title.trim(),title.trim(),fetcher,deadline);if(verified)return designReceipt(verified,design,spec);throw new NotesError(409,"Een eerder verzoek heeft al een memo gemaakt; controleer diezelfde memo. Sla niet opnieuw op.","create_confirmation_pending","unknown");}
  let created:any;try{created=await google(`${DRIVE}/files?fields=id`,s.token,{method:"POST",body:JSON.stringify({name:title.trim(),mimeType:NOTE,parents:[s.folder.id],appProperties:{focusNoteKind:"note-v1",focusNoteOwner:ownerKey(s.owner),focusNoteRequest:requestId,...(spec?{focusMemoDesign:encodeMemoDesignSpec(spec)}:{})}})},fetcher);}catch{/* provider may have created the file; only reconcile read-only */}
  if(!created||!idOK(created.id)){let recovered:any;try{recovered=await findNote(s,where,fetcher)}catch{}if(recovered&&idOK(recovered.id)){const verified=await readReplaced(s,recovered.id,blocks,title.trim(),title.trim(),fetcher,deadline);if(verified)return designReceipt(verified,design,spec);}throw new NotesError(409,"Google heeft de nieuwe memo niet volledig bevestigd. Controleer de map; sla niet opnieuw op.","create_file_unconfirmed","unknown");}
@@ -333,7 +353,7 @@ async function readReplaced(s:NotesSession,id:string,blocks:NotesBlock[],expecte
 }
 export async function replaceNote(s:NotesSession,id:string,revisionId:string,expectedTitle:string,title:string,subtitle:string,body:NotesBlock[],researchAt?:number,fetcher:typeof fetch=fetch,designValue?:unknown,designSpecValue?:unknown,expectedDate?:unknown){
   const design=notesDesign(designValue),spec=notesSpec(designSpecValue);if(typeof revisionId!=="string"||!revisionId||revisionId.length>300||!titleOK(expectedTitle))fail(400,"Benoem de bestaande notitie en bevestigde revisie.");
-  const deadline=Date.now()+45_000,blocks=composeBlocks(title,subtitle,body,researchAt),current=await readDoc(s,id,fetcher);
+  const deadline=Date.now()+45_000,blocks=composeBlocks(title,subtitle,body,researchAt);validateDesignContent(blocks,spec);const current=await readDoc(s,id,fetcher);
   if(current.doc.revisionId!==revisionId||current.doc.title!==expectedTitle||current.fileName!==expectedTitle)throw new NotesError(409,"De bestaande memo is intussen gewijzigd. Open haar opnieuw.","replace_preflight");
   // Editorial revision preserves the actual prior date, never a guessed
   // date or timestamp. The exact provider preflight remains authoritative.
@@ -346,6 +366,7 @@ export async function replaceNote(s:NotesSession,id:string,revisionId:string,exp
   requests.push(formatted[0]);const bodyLength=blocks.map(b=>b.text).join("\n").length;
   if(bodyLength)requests.push({updateTextStyle:{range:{startIndex:1,endIndex:bodyLength+1,tabId},textStyle:{},fields:"link,bold,italic,underline,strikethrough,foregroundColor,fontSize,weightedFontFamily"}});
   requests.push(...formatted.slice(1));
+  if(current.storedDesignSpec?.version===2&&spec?.version!==2)requests.push({updateDocumentStyle:{documentStyle:{background:{color:{color:{rgbColor:{red:1,green:1,blue:1}}}}},fields:"background",tabId}});
   // Reconcile an uncertain response by reading, never retrying the mutation.
   let bodyAck=false;try{await google(`${DOCS}/${id}:batchUpdate`,s.token,{method:"POST",body:JSON.stringify({requests,writeControl:{requiredRevisionId:revisionId}})},fetcher);bodyAck=true}catch{/* response may have been lost */}
   const replaced=await readReplaced(s,id,blocks,expectedTitle,expectedTitle,fetcher,deadline);

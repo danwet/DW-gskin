@@ -43,6 +43,19 @@ class PublicSources(unittest.TestCase):
                 self.assertIs(m.search("web",query,False),fixture);self.assertEqual(direct.call_args.args[0],"oliebollen")
         self.assertEqual(m.recipe_subject("vegetarisch lasagnerecept voor morgen"),"vegetarisch lasagne")
 
+    def test_recipe_source_rejects_smoking_fat_direction(self):
+        self.assertTrue(m.recipe_unsafe_heated_fat(["Verhit de olie totdat blauwe rook ontstaat."]))
+        self.assertFalse(m.recipe_unsafe_heated_fat(["Laat de olie niet roken.","Rook de vis volgens de bereidingswijze."]))
+    def test_recipe_image_exact_subject_fallback(self):
+        from unittest.mock import patch
+        calls=[]
+        def wiki(host,params,deadline):
+            calls.append((host,params["titles"]))
+            return {"query":{"pages":{"8":{"title":params["titles"],**({"pageimage":"Exact.jpg"} if host=="nl.wikipedia.org" else {})}}}}
+        with patch.object(m,"wiki",side_effect=wiki),patch.object(m,"verified_commons_photo",return_value={"alt":"Exact"}) as verify:
+            self.assertEqual(m.public_memo_photo("Fictief gerecht","https://nl.wikibooks.org/wiki/Kookboek/Fictief_gerecht","",time.monotonic()+3),{"alt":"Exact"})
+            self.assertEqual(calls,[("nl.wikibooks.org","Kookboek/Fictief gerecht"),("nl.wikipedia.org","Fictief gerecht")]);self.assertEqual(verify.call_args.args[1:3],("Fictief gerecht",""))
+
     def test_structured_recipe_graph_steps_and_access(self):
         import json
         page={"@context":"https://schema.org","@graph":[{"@type":"Recipe","name":"Oliebollen","recipeIngredient":["500 g bloem","300 ml melk"],"recipeInstructions":[{"@type":"HowToSection","itemListElement":[{"@type":"HowToStep","text":"Meng de 500 g bloem met 300 ml melk."},{"@type":"HowToStep","text":"Laat het mengsel 45 minuten rijzen."}]}]}]}

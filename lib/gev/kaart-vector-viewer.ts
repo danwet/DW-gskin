@@ -3,11 +3,11 @@ import type {KaartRenderer,KaartCameraStand,KaartPixel} from './kaart-viewer-con
 import type {KaartDoel,KaartLaag,KaartSelectie} from './focus-viewer';
 import type {KaartPlatform} from './kaart-platform';
 import type {KaartKader} from './kaart-frustum';
-import type {KaartPaletId} from './kaart-palet';
+import {lichterStraatWater,type KaartPaletId} from './kaart-palet';
 import type {KaartSnapshot} from './focus-layer-data';
 import {werkrouteKader,type WerkrouteLijn} from './werkroute-kaart';
 import {STARTWERELD_HOOGTE} from './kaart-wereld-rust';
-import {maakVectorKaartStijl,pasVectorPaletToe,VECTOR_ATTRIBUTION} from './kaart-vector-stijl';
+import {maakVectorKaartStijl,pasVectorPaletToe,pasVectorWaterModusToe,VECTOR_ATTRIBUTION} from './kaart-vector-stijl';
 import {laadVectorEngine} from './kaart-vector-engine';
 import {vectorZoomVoorHoogte,vectorHoogteVoorZoom} from './kaart-vector-camera';
 import {maakVectorGrondlagen} from './kaart-vector-lagen';
@@ -25,7 +25,7 @@ export async function maakVectorViewer(container:HTMLElement,credit:HTMLElement,
  let map:MapLibreMap;
  map=new Map({container,style:maakVectorKaartStijl(paletId,donker()),center:[doel.lon,Math.max(-85,Math.min(85,doel.lat))],zoom:vectorZoomVoorHoogte(doel.hoogte,doel.lat,maat()),bearing:standInit?.richting??0,pitch:Math.max(0,Math.min(60,standInit?.helling??0)),minZoom:-2,maxZoom:18,maxPitch:60,interactive:true,attributionControl:false,renderWorldCopies:false,fadeDuration:300,pixelRatio:dpr(),maxTileCacheSize:100,cancelPendingTileRequestsWhileZooming:true,canvasContextAttributes:{antialias:true},transformRequest:url=>({url,credentials:'same-origin',referrerPolicy:platform==='native'?'no-referrer':'origin'})});
  const handlers=[map.boxZoom,map.dragPan,map.dragRotate,map.keyboard,map.scrollZoom,map.touchZoomRotate];
- const interactie=(aan:boolean)=>{if(stuk)return;actief=aan;for(const h of handlers)aan&&zichtbaar?h.enable():h.disable();map.doubleClickZoom.disable();};
+ const interactie=(aan:boolean)=>{if(stuk)return;const waterWijzigt=lichterStraatWater(paletId,donker(),actief)!==lichterStraatWater(paletId,donker(),aan);actief=aan;if(waterWijzigt)pasVectorWaterModusToe(map,paletId,donker(),aan);for(const h of handlers)aan&&zichtbaar?h.enable():h.disable();map.doubleClickZoom.disable();};
  interactie(false);
  // The first complete style load is bounded. A failed vector provider never
  // leaves the existing dashboard without the Cesium fallback.
@@ -38,7 +38,7 @@ export async function maakVectorViewer(container:HTMLElement,credit:HTMLElement,
  let grond:ReturnType<typeof maakVectorGrondlagen>|undefined,ruimtelagen:ReturnType<typeof maakVectorRuimtelagen>;
  try{grond=maakVectorGrondlagen(map,donker());ruimtelagen=maakVectorRuimtelagen(map,fout);}catch(err){grond?.destroy();map.getCanvas().removeEventListener('webglcontextlost',contextFout);map.remove();credit.replaceChildren();if(host)delete host.dataset.vector;throw err;}
  const ruimte=ruimtelagen,grondlagen=grond;
- const thema=()=>{if(!stuk){const dark=donker();pasVectorPaletToe(map,paletId,dark);grondlagen.thema(dark);}};const themaKijker=new MutationObserver(thema);themaKijker.observe(document.documentElement,{attributes:true,attributeFilter:['class']});
+ const thema=()=>{if(!stuk){const dark=donker();pasVectorPaletToe(map,paletId,dark,actief);grondlagen.thema(dark);}};const themaKijker=new MutationObserver(thema);themaKijker.observe(document.documentElement,{attributes:true,attributeFilter:['class']});
  const palet=(nieuw:KaartPaletId|null)=>{if(stuk||paletId===nieuw)return;paletId=nieuw;thema();};
  let klaarVlucht:((ok:boolean)=>void)|undefined;
  const annuleerVlucht=()=>{klaarVlucht?.(false);if(!stuk)map.stop();};

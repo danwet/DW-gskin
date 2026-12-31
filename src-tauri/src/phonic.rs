@@ -734,7 +734,7 @@ pub(crate) fn hue_session_ok(account:&str)->bool{
         &&LOCAL_START.lock().ok().is_some_and(|s|s.as_ref().is_some_and(|a|a.delen&&a.account==account))
 }
 pub fn stop_gesprek(){cancel_callback();AUTOMATIC_OFFER.store(false,Ordering::Release);OFFER_TURN_REV.fetch_add(1,Ordering::AcqRel);crate::hue_voice::reset();cancel_screen_job();unsafe{gskin_phonic_stop(1)}}
-pub fn stop_alles(){cancel_callback();cancel_work_live();if let Ok(mut owner)=WAKE_OWNER.lock(){*owner=None;}if let Ok(mut pending)=WAKE_PENDING.lock(){*pending=None;}crate::hue_voice::reset();clear_research();set_brain_owner(None);if let Ok(mut seen)=RESUMED.lock(){seen.clear();}cancel_screen_job();crate::gesprekscontext::clear();if let Ok(mut local)=LOCAL_START.lock(){*local=None;}if let Ok(mut c)=KEY_CACHE.lock(){*c=None;}crate::remote_sam::clear_pair_cache();crate::remote_sam::disable();unsafe{gskin_phonic_stop(0);gskin_phonic_forget_screen();gskin_brein_dictation(0)};if let Ok(mut a)=ACCOUNT.lock(){*a=None;}}
+pub fn stop_alles(){if let Ok(mut p)=ROUTE_CLARIFICATION.lock(){*p=None;}cancel_callback();cancel_work_live();if let Ok(mut owner)=WAKE_OWNER.lock(){*owner=None;}if let Ok(mut pending)=WAKE_PENDING.lock(){*pending=None;}crate::hue_voice::reset();clear_research();set_brain_owner(None);if let Ok(mut seen)=RESUMED.lock(){seen.clear();}cancel_screen_job();crate::gesprekscontext::clear();if let Ok(mut local)=LOCAL_START.lock(){*local=None;}if let Ok(mut c)=KEY_CACHE.lock(){*c=None;}crate::remote_sam::clear_pair_cache();crate::remote_sam::disable();unsafe{gskin_phonic_stop(0);gskin_phonic_forget_screen();gskin_brein_dictation(0)};if let Ok(mut a)=ACCOUNT.lock(){*a=None;}}
 pub fn calibrate()->Response{
     if actief()||DICTATING.load(Ordering::Acquire)||crate::sam::actuele_spraak(){return error(StatusCode::CONFLICT,"Beëindig eerst het gesprek of de briefing.")}
     match unsafe{gskin_phonic_calibrate()}{1=>ok(json!({"started":true})),2=>error(StatusCode::CONFLICT,"Er loopt al een audiotest of gesprek."),_=>error(StatusCode::BAD_GATEWAY,"Echokalibratie niet beschikbaar.")}
@@ -960,8 +960,30 @@ fn configure_work_route(cfg:&mut Value){
 }
 fn configure_place_route(cfg:&mut Value){
     let prompt=cfg["system_prompt"].as_str().unwrap_or("");
-    cfg["system_prompt"]=json!(format!("{prompt}\nVraagt de gebruiker een autoroute naar een genoemde bestemming te tonen of berekenen, gebruik route_plaats_kaart. Focus gebruikt de daadwerkelijk uitgesproken bestemming en berekent de route lokaal vanaf de actuele Mac-locatie via Apple Maps. Gebruik voor dit verzoek geen webzoek- of losse kaartplaatsfunctie. Bevestig kort dat je de route opzoekt en wacht de lokale terugkoppeling af."));
+    cfg["system_prompt"]=json!(format!("{prompt}\nVraagt de gebruiker een autoroute naar een genoemde bestemming te tonen of berekenen, gebruik route_plaats_kaart. Focus gebruikt de daadwerkelijk uitgesproken bestemming en berekent de route lokaal vanaf de actuele Mac-locatie via Apple Maps. Gebruik voor dit verzoek geen webzoek- of losse kaartplaatsfunctie. Bevestig kort dat je de route opzoekt en wacht de lokale terugkoppeling af. Als de echte terugkoppeling vraagt in welk land of welke regio de plaats ligt, wacht op het natuurlijke antwoord en gebruik opnieuw route_plaats_kaart zonder dat de gebruiker de hele routevraag moet herhalen. Vraag dit uitsluitend bij echte onduidelijkheid."));
     if let Some(tools)=cfg["tools"].as_array_mut(){tools.push(json!({"type":"custom_websocket","tool_schema":{"type":"function","function":{"name":"route_plaats_kaart","description":"Op expliciet verzoek van de eigenaar een autoroute naar een uitgesproken bestemming tekenen. De lokale Mac leest de bestemming uit de uitspraak. Geen parameters.","parameters":{"type":"object","properties":{},"required":[],"additionalProperties":false},"strict":true}},"execution_mode":"sync","tool_call_output_timeout_ms":50000,"require_speech_before_tool_call":true,"wait_for_speech_before_tool_call":true,"can_run_during_user_speech":false,"uninterruptible":true}));}
+}
+// Only a directly requested, genuinely unresolved public destination can
+// await one local country/region answer. No address, disk or provider transcript.
+static ROUTE_CLARIFICATION:Mutex<Option<(String,Instant,u64,String)>>=Mutex::new(None);
+fn route_country_answer(turn:&str)->Option<String>{
+    let s=turn.trim().trim_end_matches(['.','?','!']).trim();
+    let lower=s.to_lowercase();let s=if lower.starts_with("in "){s.get(3..)?}else if lower.starts_with("ik bedoel "){s.get(10..)?}else if lower.starts_with("dat is "){s.get(7..)?}else{s};
+    let mut words:Vec<&str>=s.split_whitespace().collect();
+    if words.last().is_some_and(|s|matches!(s.to_lowercase().as_str(),"graag"|"natuurlijk"|"inderdaad")){words.pop();}
+    if words.is_empty()||words.len()>4||words.iter().any(|w|matches!(w.to_lowercase().as_str(),"ja"|"nee"|"geen"|"niet"|"stop"|"nieuws"|"werk"|"thuis"|"route"|"zoek"|"laat"|"toon"|"weet"|"ik"|"wat"|"hoe"|"opdracht"|"nieuwe"|"nieuw"|"memo"|"briefje"|"agenda"|"weer")){return None}
+    let country=words.join(" ");(country.chars().count()<=60&&country.chars().all(|c|c.is_alphabetic()||matches!(c,' '|'-'|'\''|'’'))).then_some(country)
+}
+fn resolve_requested_route(owner:&str,turn:&str,epoch:u64)->Option<String>{
+    let direct=requested_place_route(turn);
+    let mut pending=ROUTE_CLARIFICATION.lock().ok()?;
+    if direct.is_some(){*pending=None;return direct}
+    let (prior,at,prior_epoch,city)=pending.take()?;
+    if prior!=owner||prior_epoch!=epoch||at.elapsed()>Duration::from_secs(120){return None}
+    let qualifier=route_country_answer(turn)?;
+    if city.eq_ignore_ascii_case(&qualifier){return None}
+    let result=format!("{city}, {qualifier}");
+    (result.chars().count()<=96).then_some(result)
 }
 fn requested_place_route(turn:&str)->Option<String>{
     let words:Vec<&str>=turn.split_whitespace().collect();
@@ -986,8 +1008,14 @@ fn emit_work_route(account:&str,id:u64,lock_epoch:u64,place:Option<&str>,result:
     // Geometry and its validated ride duration go only to the local WebView.
     // The WebView may speak the duration as a fact; never retain coordinates
     // in the conversation history, memory, or a Phonic tool response.
+    if let Ok(mut pending)=ROUTE_CLARIFICATION.lock(){
+        *pending=match (&result,place){
+            (Err(reason),Some(city)) if (*reason==crate::route_monitor::ROUTE_AMBIGU||reason.starts_with("Apple Maps kon de bestemming niet vinden."))&&city.chars().all(|c|c.is_alphabetic()||matches!(c,' '|'-'|'\''|'’'))&&!city.to_lowercase().contains(" in ")=>Some((owner.clone(),Instant::now(),lock_epoch,city.to_owned())),
+            _=>None
+        };
+    }
     let event=match result{
-        Ok(route)=>json!({"type":"work_route_result","account":account,"id":id.to_string(),"beschikbaar":true,"lijn":route.lijn,"minuten":route.minuten,"bestemming":place}),
+        Ok(route)=>json!({"type":"work_route_result","account":account,"id":id.to_string(),"beschikbaar":true,"lijn":route.lijn,"minuten":route.minuten,"bestemming":route.bestemming.as_deref().or(place)}),
         Err(reden)=>json!({"type":"work_route_result","account":account,"id":id.to_string(),"beschikbaar":false,"reden":reden,"bestemming":place}),
     };
     if let Some(window)=crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")){
@@ -2128,6 +2156,9 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                 }
                 s.input_event(v["type"].as_str().unwrap_or(""),v["text"].as_str());
                 if kind=="brain_input_done"{
+                    if !is_remote&&!s.input.trim().is_empty()&&route_country_answer(&s.input).is_none() {
+                        if let Ok(mut p)=ROUTE_CLARIFICATION.lock(){*p=None;}
+                    }
                     if let Ok(mut done)=ASSIGNMENT_TURN_DONE_AT.lock(){let raw=ASSIGNMENT_TURN_REV.load(Ordering::Acquire);if !s.input_discarded&&!done.as_ref().is_some_and(|(prior,_)|*prior==raw){ASSIGNMENT_COMPLETED_REV.fetch_add(1,Ordering::AcqRel);*done=Some((raw,Instant::now()));}}
                     if assignment_confirm_no(&s.input){if let Ok(mut p)=ASSIGNMENT_CONFIRMATION.lock(){if p.as_ref().is_some_and(|(o,_,_,_,_)|o==&s.account){*p=None;}}}
                 }
@@ -2339,7 +2370,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                     if a.delen&&crate::verified_work_owner(&a.account)&&(a.memory||v["public_place"]==true){
                         if let Some(owner)=identity(&a.account){
                             let place=if v["public_place"]==true{
-                                let place=MEMORY_SESSION.lock().ok().and_then(|s|s.as_ref().filter(|s|s.rule_done&&!s.input_discarded&&s.identity==owner).and_then(|s|requested_place_route(&s.input)));
+                                let place=MEMORY_SESSION.lock().ok().and_then(|s|s.as_ref().filter(|s|s.rule_done&&!s.input_discarded&&s.identity==owner).and_then(|s|resolve_requested_route(&owner,&s.input,crate::screen_lock::epoch())));
                                 if place.is_none(){
                                     emit_work_route(&a.account,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,crate::screen_lock::epoch(),None,Err("Ik kon de bestemming niet uit je vraag halen. Noem een plaats, herkenningspunt of volledig adres."));
                                     return;
@@ -2808,6 +2839,15 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
     }
     #[test] fn public_route_uses_actual_spoken_place(){
         assert_eq!(requested_place_route("Laat mij de route naar Antwerpen zien").as_deref(),Some("Antwerpen"));
+        assert_eq!(route_country_answer("In België.").as_deref(),Some("België"));
+        assert_eq!(route_country_answer("Ik bedoel Noord-Brabant natuurlijk").as_deref(),Some("Noord-Brabant"));
+        assert!(route_country_answer("Laat maar zitten").is_none());assert!(route_country_answer("nieuwe opdracht").is_none());
+        let owner="fixture-route-clarification";
+        {let mut p=ROUTE_CLARIFICATION.lock().unwrap();*p=Some((owner.into(),Instant::now(),7,"Voorbeeldstad".into()));}
+        assert_eq!(resolve_requested_route(owner,"In Land A",7).as_deref(),Some("Voorbeeldstad, Land A"));
+        assert!(resolve_requested_route(owner,"In Land B",7).is_none());
+        {let mut p=ROUTE_CLARIFICATION.lock().unwrap();*p=Some((owner.into(),Instant::now(),7,"Voorbeeldstad".into()));}
+        assert!(resolve_requested_route("other-owner","Land A",7).is_none());
         assert_eq!(requested_place_route("Laat me een route zien naar Antwerpen").as_deref(),Some("Antwerpen"));
         assert_eq!(requested_place_route("Kun je de route tonen naar Bergen op Zoom?").as_deref(),Some("Bergen op Zoom"));
         assert_eq!(requested_place_route("Laat de route zien naar Antwerpen in België").as_deref(),Some("Antwerpen in België"));

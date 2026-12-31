@@ -8,7 +8,7 @@ import type {FocusActie} from "./GskinFocusdashboard";
 import {useGskinDocumentvel} from "./GskinDocumentvel";
 import {abonneerSchermLock} from "@/lib/achtergrond-poll";
 import {bevestigdeNotitieMedia,geldigeNotitieMedia,type NotitieMedia} from "@/lib/focus-notitie-media";
-import {memoPapierOpmaak} from "@/lib/focus-notitie-opmaak";
+import {memoPapierOpmaak,memoBlokOpmaak} from "@/lib/focus-notitie-opmaak";
 import {compacteMemoLabel,onderzoekMemoLabel,herstelHerinneringTitels,herstelOnderzoekHerinneringen,leesHerinneringStaat,ontvangHerinnering,verwijderHerinnering,hangHerinnering,geldigReceipt,verwijderBevestigdPrullenbak,type HerinneringStaat} from "@/lib/focus-notitie-herinneringen";
 
 export type FocusNotitie={id:string;title:string;url:string;reminderLabel?:string};
@@ -213,16 +213,18 @@ const NotitiePapier=defineComponent({name:"NotitiePapier",description:"Op een be
  const editor=useContext(EditorContext);
  const blokken=editor?.blokken??props.blokken;
  const teken=(b:NotitieBlok,index:number)=>{
-  if(b.kind==="divider")return <hr key={index} className="w-full border-0 border-t border-[var(--line)]"/>;
+  const blokOpmaak=memoBlokOpmaak(editor?.ontwerp?.spec,props.blokken,index);
+  const attr=blokOpmaak?{"data-memo-blokrol":blokOpmaak.role,style:blokOpmaak.stijl}:{};
+  if(b.kind==="divider")return <hr key={index} {...attr} className="w-full border-0 border-t border-[var(--line)]"/>;
   if(b.kind==="image"){
    if(!geldigeNotitieMedia(b.media))return null;
    const media=b.media;
-   return <figure key={index} className="m-0 flex justify-center"><img src={media.fileUrl} alt={media.alt} width={Math.round(media.width*4/3)} height={Math.round(media.height*4/3)} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="h-auto max-w-full object-contain rounded-md"/></figure>;
+   return <figure key={index} {...attr} className="m-0 flex justify-center"><img src={media.fileUrl} alt={media.alt} width={Math.round(media.width*4/3)} height={Math.round(media.height*4/3)} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="h-auto max-w-full object-contain rounded-md"/></figure>;
   }
 
   const bronUrl=b.kind==="source"&&typeof b.url==="string"&&/^https?:\/\//i.test(b.url)?b.url:null;
   const inhoud=editor?.editing&&b.kind!=="date"&&b.kind!=="title"&&blokken[index-1]?.kind!=="image"?<textarea aria-label={`Bewerk ${b.kind==="heading"?"tussenkop":b.kind==="subtitle"?"subtitel":b.kind==="subheading"?"subkop":b.kind==="source"?"bronverwijzing":"alinea"}`} value={b.text} onChange={e=>editor.wijzig(index,e.target.value.replace(/\r?\n/g," "))} readOnly={editor.disabled} rows={Math.max(1,Math.ceil(b.text.length/78))} spellCheck className="block w-full resize-y rounded border border-[var(--line)] bg-white px-2 py-1 text-[inherit] leading-[inherit] font-[inherit] text-[var(--ink)] focus-ring" style={{fieldSizing:"content"} as React.CSSProperties}/>:bronUrl?<a href={bronUrl} target="_blank" rel="noopener noreferrer">{b.text}</a>:b.text;
-  return b.kind==="title"?<h3 key={index}>{inhoud}</h3>:b.kind==="heading"?<h4 key={index}>{inhoud}</h4>:b.kind==="subheading"?<h5 key={index} className="font-semibold text-[16px]">{inhoud}</h5>:b.kind==="subtitle"?<p key={index} className="text-[17px] font-medium text-[var(--muted)]">{inhoud}</p>:b.kind==="date"?<p key={index} className="gskin2-mail-meta !ml-0 text-[var(--muted)]">{inhoud}</p>:<p key={index}>{inhoud}</p>;
+  return b.kind==="title"?<h3 key={index} {...attr}>{inhoud}</h3>:b.kind==="heading"?<h4 key={index} {...attr}>{inhoud}</h4>:b.kind==="subheading"?<h5 key={index} {...attr} className="font-semibold text-[16px]">{inhoud}</h5>:b.kind==="subtitle"?<p key={index} {...attr} className="text-[17px] font-medium text-[var(--muted)]">{inhoud}</p>:b.kind==="date"?<p key={index} {...attr} className="gskin2-mail-meta !ml-0 text-[var(--muted)]">{inhoud}</p>:<p key={index} {...attr}>{inhoud}</p>;
  };
  const eerste=blokken.findIndex(b=>b.kind!=="title"&&b.kind!=="subtitle"&&b.kind!=="date");
  const grens=eerste<0?blokken.length:eerste;const kop=blokken.slice(0,grens);
@@ -232,7 +234,7 @@ const NotitiePapier=defineComponent({name:"NotitiePapier",description:"Op een be
  let begin=grens;while(blokken[begin]?.kind==="divider")begin++;
  const flexibel=editor?.ontwerp??null;const ontwerp=flexibel?undefined:bevestigdOntwerp(props.ontwerp);
  const koptekst=<>{kop.some(b=>b.kind==="title")?null:<h3>{props.titel}</h3>}{kop.map((b,i)=>b.kind==="date"?null:teken(b,i))}</>;
- return <article className="atelier-mail gskin2-mailpapier focus-notitie-papier" data-memo-ontwerp={ontwerp} data-memo-ontwerp-spec={flexibel?"true":undefined} data-memo-title-treatment={flexibel?.spec.titleTreatment} data-memo-section-treatment={flexibel?.spec.sectionTreatment} data-memo-image-alignment={flexibel?.spec.imageAlignment} style={flexibel?.stijl as React.CSSProperties|undefined}><header>{datum&&<small>{datum}</small>}{ontwerp||flexibel?<div className="focus-memo-ontwerp-kop">{koptekst}</div>:koptekst}</header><div className="atelier-content focus-notitie-body">{editor?.status}{blokken.slice(begin).map((b,i)=>teken(b,i+begin))}</div></article>;
+ return <article className="atelier-mail gskin2-mailpapier focus-notitie-papier" data-memo-ontwerp={ontwerp} data-memo-ontwerp-spec={flexibel?"true":undefined} data-memo-design-version={flexibel?.spec.version} data-memo-title-treatment={flexibel?.spec.titleTreatment} data-memo-section-treatment={flexibel?.spec.sectionTreatment} data-memo-image-alignment={flexibel?.spec.imageAlignment} style={flexibel?.stijl as React.CSSProperties|undefined}><header>{datum&&<small>{datum}</small>}{ontwerp||flexibel?<div className="focus-memo-ontwerp-kop">{koptekst}</div>:koptekst}</header><div className="atelier-content focus-notitie-body">{editor?.status}{blokken.slice(begin).map((b,i)=>teken(b,i+begin))}</div></article>;
 }});
 const NotitieLibrary=createLibrary({root:"NotitiePapier",components:[NotitiePapier]});
 export function FocusNotitieDocument({account,note,native=true}:{account:string;note:FocusNotitie;native?:boolean}){

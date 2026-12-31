@@ -197,6 +197,11 @@ export const KAART_PALET_EVENT='gskin:kaart-palet';
 export type KaartPaletEvent={account:string;id:KaartPaletId|null};
 export const geldigKaartPalet=(v:unknown):v is KaartPaletId=>typeof v==='string'&&KAART_PALETTEN.some(p=>p.id===v);
 export const zoekKaartPalet=(v:KaartPaletId|null)=>KAART_PALETTEN.find(p=>p.id===v);
+/** Lichter neutraal water in de twee gekozen lichte stratenpaletten. De
+ * landkleur is zelf al #e3/#e5; #d7d7d9 houdt de kustlijn zichtbaar. */
+export const lichterStraatWater=(id:KaartPaletId|null,donker:boolean,actief:boolean)=>actief&&!donker&&(id==='06'||id==='08');
+export function kaartPaletKleurenVoorModus(p:KaartPalet,donker:boolean,actief:boolean):KaartPaletKleuren{const basis=donker?p.donker:p.licht;return lichterStraatWater(p.id,donker,actief)?{...basis,water:'#d7d7d9'}:basis;}
+
 const key=(account:string)=>'focus:kaart-palet:v1:'+account.trim().toLowerCase();
 export function leesKaartPalet(account:string):KaartPaletId|null{if(!account)return null;try{const id=localStorage.getItem(key(account));return geldigKaartPalet(id)?id:null;}catch{return null;}}
 export function bewaarKaartPalet(account:string,id:KaartPaletId|null):void{if(!account||(id!==null&&!geldigKaartPalet(id)))return;try{if(id===null)localStorage.removeItem(key(account));else localStorage.setItem(key(account),id);}catch{/* Current view can still update even without persistence. */}if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent<KaartPaletEvent>(KAART_PALET_EVENT,{detail:{account,id}}));}

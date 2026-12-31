@@ -40,9 +40,12 @@ fn body_structure(body:&[Value])->bool{
   match k{"heading"|"paragraph"=>{if t.trim().is_empty(){return false}substantive=true},"subheading"=>if t.trim().is_empty(){return false},"divider"=>if !t.is_empty(){return false},"source"=>if t.trim().is_empty()||!b["url"].as_str().is_some_and(public_url){return false},"image"=>{image_count+=1;if image_count>1||!body.get(i+1).is_some_and(|r|media_pair(b,r)){return false}},_=>return false}
  }substantive
 }
-fn body_without_new_photo<'a>(original:&[Value],final_body:&'a[Value])->Option<&'a[Value]>{
- if final_body.len()==original.len(){return Some(final_body)}
- if final_body.len()==original.len()+2&&!original.iter().any(|b|b["kind"]=="image")&&media_pair(&final_body[0],&final_body[1]){return Some(&final_body[2..])}None
+fn body_without_new_photo<'a>(original:&[Value],final_body:&'a[Value])->Option<Vec<&'a Value>>{
+ if final_body.len()==original.len(){return Some(final_body.iter().collect())}
+ if final_body.len()==original.len()+2&&!original.iter().any(|b|b["kind"]=="image"){
+  let i=final_body.iter().position(|b|b["kind"]=="image")?;if !final_body.get(i+1).is_some_and(|c|media_pair(&final_body[i],c)){return None}
+  return Some(final_body.iter().enumerate().filter(|(j,_)|*j!=i&&*j!=i+1).map(|(_,b)|b).collect())
+ }None
 }
 fn numbers(s:&str)->Vec<String>{s.split_whitespace().filter(|w|w.chars().any(|c|c.is_ascii_digit())).map(|s|s.trim_matches(|c|matches!(c,','|';'|'.'|'!'|'?'|')'|'(')).to_owned()).collect()}
 fn uncertainty(s:&str)->Vec<String>{let keys=["niet","geen","nooit","onzeker","onbekend","voorlopig","gedeeltelijk","onvolledig","mogelijk","waarschijnlijk","vermoedelijk","ongeveer","circa","niet-bevestigd","onbevestigd","kan","kunnen","zou","zouden","minstens","maximaal","minimaal"];
@@ -63,7 +66,7 @@ fn continuity(original:&[Value],final_body:&[Value],research:bool)->Vec<&'static
 }
 fn layout_ok(d:&Value)->bool{
  let keys=["version","titleFont","bodyFont","titleSize","subtitleSize","headingSize","subheadingSize","bodySize","lineSpacing","paragraphSpace","sectionSpace","accent","titleTreatment","sectionTreatment","titleAlignment","imageAlignment"];
- if d.as_object().is_none_or(|o|o.len()!=keys.len()||keys.iter().any(|k|!o.contains_key(*k)))||d["version"].as_u64()!=Some(1){return false}
+ if !crate::memo_design::valid_spec(d)||d.as_object().is_none_or(|o|keys.iter().any(|k|!o.contains_key(*k))){return false}
  let member=|k:&str,v:&[&str]|d[k].as_str().is_some_and(|s|v.contains(&s));let number=|k:&str,lo:i64,hi:i64|d[k].as_i64().is_some_and(|v|(lo..=hi).contains(&v));
  if !member("titleFont",&["Arial","Georgia","Lato"])||!member("bodyFont",&["Arial","Georgia","Lato"])||!member("titleTreatment",&["plain","band","rule"])||!member("sectionTreatment",&["plain","tint","rule"])||!member("titleAlignment",&["START","CENTER"])||!member("imageAlignment",&["START","CENTER"])||!number("titleSize",22,34)||!number("subtitleSize",11,15)||!number("headingSize",15,21)||!number("subheadingSize",12,15)||!number("bodySize",10,12)||!number("lineSpacing",115,140)||!number("paragraphSpace",4,10)||!number("sectionSpace",10,22){return false}
  let n=|k:&str|d[k].as_i64().unwrap_or(0);if n("titleSize")<n("headingSize")+3||n("headingSize")<=n("subheadingSize")||n("subheadingSize")<n("bodySize"){return false}

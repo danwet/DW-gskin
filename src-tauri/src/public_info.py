@@ -201,13 +201,15 @@ def public_memo_photo(subject,source_url,variant,deadline):
     src=urllib.parse.urlsplit(str(source_url))
     if src.scheme!="https" or not src.hostname or src.username or src.password or src.query or src.fragment:return None
     direct=src.hostname in WIKI_HOSTS and src.path.startswith("/wiki/")
-    if variant is not None and (not direct or src.hostname not in ("nl.wikibooks.org","en.wikibooks.org")):return None
-    attempts=[(src.hostname,urllib.parse.unquote(src.path[6:]).replace("_"," "))] if direct else [("nl.wikipedia.org",subject),("en.wikipedia.org",subject)]
-    for host,title in attempts:
+    attempts=[(src.hostname,urllib.parse.unquote(src.path[6:]).replace("_"," "),True)] if direct else []
+    # Same exact confirmed public subject, never a keyword image search or
+    # unrelated free image. The Commons actual variant check still applies.
+    attempts.extend((host,subject,False) for host in ("nl.wikipedia.org","en.wikipedia.org") if not direct or host!=src.hostname)
+    for host,title,from_source in attempts:
         if deadline-time.monotonic()<.8:break
         try:
             if len(title)>180 or any(ord(c)<32 for c in title):continue
-            data=wiki(host,{"action":"query","prop":"pageimages","titles":title,"piprop":"name","pilicense":"free"},deadline)
+            data=wiki(host,{"action":"query","prop":"pageimages","titles":title,"piprop":"name","pilicense":"free","redirects":"1"},deadline)
             pages=list(data.get("query",{}).get("pages",{}).values())
             if len(pages)!=1:continue
             page=pages[0];actual=page.get("title","")
@@ -215,15 +217,32 @@ def public_memo_photo(subject,source_url,variant,deadline):
             # Only exact normalized public topic/title or the already-selected
             # recipe source. No loose search-result ranking, unknown subjects,
             # or redirects to another entity.
-            if direct:
+            evidence_subject=subject
+            if from_source:
                 if words(actual)!=words(title) or not relevant(actual,subject):continue
-            elif words(actual)!=words(subject):continue
-            media=verified_commons_photo(page,subject,variant,deadline)
+            elif words(actual)!=words(subject):
+                # A singular/plural or renamed exact article can be a verified
+                # Wikipedia redirect. Require one literal from→to mapping;
+                # no search ranking or guessed image subject.
+                redirects=data.get("query",{}).get("redirects",[])
+                if len(redirects)!=1 or words(redirects[0].get("from",""))!=words(subject) or words(redirects[0].get("to",""))!=words(actual):continue
+                if not safe_query(actual) or len(words(actual))>8:continue
+                evidence_subject=actual
+            media=verified_commons_photo(page,evidence_subject,variant,deadline)
             if media:
                 if variant is None:media["alt"]="Illustratie: "+subject
                 return media
         except Exception:continue
     return None
+
+def recipe_unsafe_heated_fat(steps):
+    # Reject explicitly unsafe directions that tell the reader to heat oil or
+    # fat until it smokes. Not smoking-food recipes or a warning not to smoke.
+    for step in steps:
+        value=" ".join(words(step))
+        if re.search(r"\b(?:niet|geen|not|never|avoid|voorkom)\b.{0,45}\b(?:rook|roken|smok\w*)\b",value):continue
+        if re.search(r"\b(?:olie|vet|oil|fat|frituurvet)\b",value) and re.search(r"\b(?:tot(?:dat)?|until|wanneer|zodra)\b.{0,70}\b(?:rook|roken|rookt|smok\w*)\b",value):return True
+    return False
 
 def recipe_source(query,deadline):
     subject=recipe_subject(query)
@@ -243,7 +262,7 @@ def recipe_source(query,deadline):
                 if deadline-time.monotonic()<.5:break
                 p=recipe_page(host,c["pageid"],deadline)
                 raw=p.get("extract","");parts=recipe_parts(raw)
-                if not parts:continue
+                if not parts or recipe_unsafe_heated_fat(parts[1]):continue
                 variant=recipe_variant_matches(requested,p["title"],parts[0])
                 if variant is None:continue
                 complete.append((parts[2],p,parts,variant))
@@ -417,7 +436,7 @@ def structured_recipe(raw,subject,source_url):
                 name=clean(value.get("name"),140);ingredients=value.get("recipeIngredient");instructions=steps(value.get("recipeInstructions"))
                 if not name or not isinstance(ingredients,list) or not 2<=len(ingredients)<=30 or not instructions or not 2<=len(instructions)<=24:return
                 ingredients=[clean(i,180) for i in ingredients]
-                if any(i is None for i in ingredients) or sum(map(len,ingredients))+sum(map(len,instructions))>5000:return
+                if any(i is None for i in ingredients) or sum(map(len,ingredients))+sum(map(len,instructions))>5000 or recipe_unsafe_heated_fat(instructions):return
                 # Explicit ingredient amounts and multiple real steps; no
                 # teaser or abstract without the factual recipe.
                 if not any(re.search(r"\d|[¼½¾⅓⅔]",i) for i in ingredients):return

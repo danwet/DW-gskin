@@ -13,7 +13,7 @@ import {kaartFrustum,type KaartKader} from './kaart-frustum';
 import {lokaleStraatprojectie,lokaleStraatzoom,gelijkeKaartBreedte} from './kaart-tegelprojectie';
 import {maakKaartWheelFrames} from './kaart-wheel-frames';
 import {maakStraatPalet} from './straatpalet';
-import {zoekKaartPalet,type KaartPaletId} from './kaart-palet';
+import {zoekKaartPalet,kaartPaletKleurenVoorModus,lichterStraatWater,type KaartPaletId} from './kaart-palet';
 import {maakPaletRasterLutAsync,type KaartRasterLut} from './kaart-palet-raster';
 import {KaartRuweTegels,maakTegelWerkrij,kleurOsmProvider} from './kaart-palet-imagery';
 import {wereldRust,wereldRustRuimte} from './kaart-wereld-rust';
@@ -143,9 +143,10 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
   const zetLut=(sleutel:string,lut:KaartRasterLut)=>{luts.set(sleutel,lut);if(luts.size>4)luts.delete(luts.keys().next().value!);};
   const updateGekozenPalet=()=>{
     const preset=zoekKaartPalet(gekozenPalet),donker=document.documentElement.classList.contains('dark');
-    const sleutel=preset&&basisImagery&&basisKeuze==='kaart'?`${preset.id}:${donker?'dark':'light'}`:'';
+    const kleuren=preset?kaartPaletKleurenVoorModus(preset,donker,kaartActief):null;
+    const sleutel=preset&&basisImagery&&basisKeuze==='kaart'?`${preset.id}:${donker?'dark':'light'}${lichterStraatWater(preset.id,donker,kaartActief)?':straat':''}`:'';
     if(stuk||!kaartZichtbaar||sleutel===paletSleutel)return;
-    wisPaletLaag();meldPaletFout(false);if(!sleutel||!preset){viewer.scene.requestRender();return;}
+    wisPaletLaag();meldPaletFout(false);if(!sleutel||!preset||!kleuren){viewer.scene.requestRender();return;}
     if(paletFout===sleutel){meldPaletFout(true);viewer.scene.requestRender();return;}
     paletSleutel=sleutel;const rev=paletGeneratie;
     const actueel=()=>!stuk&&rev===paletGeneratie&&paletSleutel===sleutel;
@@ -153,7 +154,7 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
     setTimeout(()=>{void (async()=>{
       if(!actueel())return;
       try{
-        let transform=luts.get(sleutel);if(!transform){const gemaakt=await maakPaletRasterLutAsync(donker?preset.donker:preset.licht,donker,actueel);if(!gemaakt||!actueel())return;transform=gemaakt;zetLut(sleutel,transform);}
+        let transform=luts.get(sleutel);if(!transform){const gemaakt=await maakPaletRasterLutAsync(kleuren,donker,actueel);if(!gemaakt||!actueel())return;transform=gemaakt;zetLut(sleutel,transform);}
         let gekleurdeTegel=false;
         const bron=kleurOsmProvider(createOsmImagery(),ruweTegels,tegelWerkrij,actueel,transform,fout,()=>{gekleurdeTegel=true;viewer.scene.requestRender();});
         paletImagery=viewer.imageryLayers.addImageryProvider(bron,1);

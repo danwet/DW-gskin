@@ -1,5 +1,5 @@
 import type {Map as MapLibreMap,StyleSpecification,LayerSpecification} from 'maplibre-gl';
-import {zoekKaartPalet,type KaartPaletId,type KaartPaletKleuren} from './kaart-palet';
+import {zoekKaartPalet,kaartPaletKleurenVoorModus,type KaartPaletId,type KaartPaletKleuren} from './kaart-palet';
 import positron from './openfreemap-positron.json';
 
 // The vector service is keyless/public. All user-specific overlays remain
@@ -10,7 +10,7 @@ export const VECTOR_ATTRIBUTION='<a href="https://openfreemap.org/" target="_bla
 const GOEDGEKEURDE_LICHT:KaartPaletKleuren={land:'#ecebef',water:'#c9c7d7',park:'#dedfe3',block:'#e3e1e7',block2:'#d6d3dd',minor:'#fcfbfc',road:'#b5adc9',artery:'#9384b1',place:'#50445f'};
 const GOEDGEKEURDE_DONKER:KaartPaletKleuren={land:'#29282e',water:'#22202c',park:'#34343b',block:'#302e36',block2:'#42404b',minor:'#4d4956',road:'#6c6388',artery:'#a290c3',place:'#d3c7ef'};
 const LABELGROOTTE=['match',['get','class'],'country',15,'state',12,'city',15,'town',13,'village',11.5,'hamlet',10.5,11] as const;
-function kleurPalet(id:KaartPaletId|null,donker:boolean){const p=zoekKaartPalet(id);return p?(donker?p.donker:p.licht):(donker?GOEDGEKEURDE_DONKER:GOEDGEKEURDE_LICHT);}
+function kleurPalet(id:KaartPaletId|null,donker:boolean,actief=false){const p=zoekKaartPalet(id);return p?kaartPaletKleurenVoorModus(p,donker,actief):(donker?GOEDGEKEURDE_DONKER:GOEDGEKEURDE_LICHT);}
 // Change only named basemap layer colors; overlays are separate sources and
 // keep their exact traffic/routes/radar/aircraft colors. Fixed place font
 // sizes are screen pixels, independent of vector source tile levels.
@@ -31,8 +31,8 @@ const verf=(laag:LayerSpecification,p:KaartPaletKleuren,donker:boolean,standaard
  if(laag.type==='symbol'&&laag.layout?.['text-field'])return {'text-color':bron==='place'?p.place:sub,'text-halo-color':halo,'text-halo-width':bron==='place'?1:.7,'text-halo-blur':.3};
  return {};
 };
-export function maakVectorKaartStijl(id:KaartPaletId|null,donker:boolean):StyleSpecification{
- const stijl=structuredClone(positron) as unknown as StyleSpecification,p= kleurPalet(id,donker);
+export function maakVectorKaartStijl(id:KaartPaletId|null,donker:boolean,actief=false):StyleSpecification{
+ const stijl=structuredClone(positron) as unknown as StyleSpecification,p= kleurPalet(id,donker,actief);
  for(const laag of stijl.layers){
   if(laag.type==='symbol'&&laag['source-layer']==='place'){
    const layout=laag.layout??(laag.layout={});layout['text-size']=structuredClone(LABELGROOTTE) as unknown as typeof layout['text-size'];
@@ -43,8 +43,13 @@ export function maakVectorKaartStijl(id:KaartPaletId|null,donker:boolean):StyleS
  if(stijl.sources.openmaptiles.type==='vector')stijl.sources.openmaptiles.attribution=VECTOR_ATTRIBUTION;
  return stijl;
 }
-export function pasVectorPaletToe(map:MapLibreMap,id:KaartPaletId|null,donker:boolean):void{
- const p=kleurPalet(id,donker);
+export function pasVectorPaletToe(map:MapLibreMap,id:KaartPaletId|null,donker:boolean,actief=false):void{
+ const p=kleurPalet(id,donker,actief);
  // The immutable style template is also the allowlist. Never recolor live layers.
  for(const laag of (positron.layers as unknown as LayerSpecification[]))if(map.getLayer(laag.id))for(const [eigenschap,waarde] of Object.entries(verf(laag,p,donker,id===null)))map.setPaintProperty(laag.id,eigenschap as Parameters<MapLibreMap['setPaintProperty']>[1],waarde);
+}
+
+/** Mode switches update only the two actual basemap water paint properties. */
+export function pasVectorWaterModusToe(map:MapLibreMap,id:KaartPaletId|null,donker:boolean,actief:boolean):void{
+ const p=kleurPalet(id,donker,actief);if(map.getLayer('water'))map.setPaintProperty('water','fill-color',p.water);if(map.getLayer('waterway'))map.setPaintProperty('waterway','line-color',p.water);
 }
