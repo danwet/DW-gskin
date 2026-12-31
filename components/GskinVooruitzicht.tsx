@@ -25,6 +25,7 @@ import { useXBookmarks } from "./useXBookmarks";
 import { nieuwsDatum, type Artikel } from "@/lib/media";
 import { broncacheSleutel, schrijfBroncache } from "@/lib/broncache";
 import { ThuisPaneel } from "./ThuisPaneel";
+import { GskinContextTabs } from "./GskinContextTabs";
 import { useThuisVerbinding, type ThuisVerbinding } from "@/lib/thuis-verbinding";
 import { useHueDebugAan } from "@/lib/hue/debug";
 
@@ -1176,26 +1177,6 @@ function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, it
   const modiRef = useRef<HTMLDivElement>(null);
   const inhoudRef = useRef<HTMLDivElement>(null);
   const scrollPosities = useRef(new Map<string, number>());
-  useLayoutEffect(() => {
-    const nav = navRef.current;
-    if (!nav) return;
-    const knoppen = Array.from(nav.querySelectorAll<HTMLButtonElement>("button"));
-    const teken = () => {
-      const actief = knoppen.find(knop => knop.getAttribute("aria-pressed") === "true");
-      if (!actief) {
-        nav.style.setProperty("--context-streep-breedte", "0px");
-        return;
-      }
-      nav.style.setProperty("--context-streep-links", `${actief.offsetLeft}px`);
-      nav.style.setProperty("--context-streep-breedte", `${actief.offsetWidth}px`);
-    };
-    teken();
-    const observer = new ResizeObserver(teken);
-    observer.observe(nav);
-    knoppen.forEach(knop => observer.observe(knop));
-    window.addEventListener("resize", teken);
-    return () => { observer.disconnect(); window.removeEventListener("resize", teken); };
-  }, [tab, thuisBeschikbaar, declaratieTotaal, videoStatus.id, xVideoStatus.id,memosBeschikbaar]);
   const scrollSleutel = () => tab === "Media" ? `Media:${modus}` : tab === "Nieuws" ? `Nieuws:${actieveNieuwsModus}` : tab === "Declareren" ? `Declareren:${declarerenModus}` : tab;
   function bewaarScroll() {
     const el = inhoudRef.current;
@@ -1243,7 +1224,7 @@ function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, it
   }, [tab, declaratieTotaal, thuisBeschikbaar]);
   return (
     <section className="gskin2-context" aria-label={`Thuis, Backlog, Media, Nieuws${memosBeschikbaar?", Memo’s":""}, Bewaard en Declareren`}>
-      <nav ref={navRef} className="atelier-tabs gskin2-context-tabs" aria-label="Context">
+      <GskinContextTabs navRef={navRef}>
         <AnimatePresence initial={false}>
           {thuisBeschikbaar && (
             <motion.button key="Thuis" layout="position" type="button" aria-pressed={tab === "Thuis"}
@@ -1302,7 +1283,7 @@ function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, it
           <Euro size={16} strokeWidth={1.7} aria-hidden />
           {declaratieTotaal && <small className="gskin2-context-teller">{declaratieTotaal}</small>}
         </motion.button>
-      </nav>
+      </GskinContextTabs>
       {(tab === "Media" || tab === "Nieuws" || tab === "Declareren") && <div ref={modiRef} className="gskin2-media-modi" role="tablist"
         aria-label={tab === "Media" ? "Volgorde van de video's" : tab === "Nieuws" ? "Nieuws" : "Declaraties en Zorg"}>
         {tab === "Media"
