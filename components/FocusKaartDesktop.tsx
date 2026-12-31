@@ -1,4 +1,5 @@
 "use client";
+import { FocusKaartMelding, useKaartMelding } from './FocusKaartMelding';
 
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createPortal} from 'react-dom';
@@ -60,7 +61,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   const webLocatieGevraagd=useRef(false),webLocatieToegestaan=useRef(false);
   const webLocatieBron=useRef<'browser'|'mac'|null>(null),macLocatiePoging=useRef<number|null>(null);
   webPrivacy.current=!!privacyOccluded;
-  const [webLocatieMelding,setWebLocatieMelding]=useState('');
+  const {melding:webLocatieMelding,zet:setWebLocatieMelding,sluit:sluitWebLocatieMelding}=useKaartMelding();
   useEffect(()=>{if(!native&&(verborgen||privacyOccluded)){webLocatieVersie.current++;webLocatieBron.current=null;locatie.current=null;setGps(false);setWebLocatieFout(null);setWebLocatieMelding('');}},[native,verborgen,privacyOccluded]);
   useEffect(()=>{webLocatieGevraagd.current=false;webLocatieToegestaan.current=false;webLocatieBron.current=null;macLocatiePoging.current=null;setWebLocatieFout(null);return()=>{webLocatieVersie.current++;};},[account]);
   // The retired native glass trial must never reactivate from saved preferences.
@@ -516,7 +517,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
       </>}
       {actief&&menu&&<div className="focus-kaart-menu glass-float" aria-label="Kaartlagen"><p>Live kaartlagen</p>{LAGEN.filter(item=>item.id==='webcams'||laagBeschikbaar(item.id)).map(item=>item.id==='vliegtuigen'?<div key={item.id} style={{display:'contents'}}><label className="focus-live-laag"><input type="checkbox" checked={live.includes('vliegtuigen')&&vliegtuigZicht.civiel} onChange={()=>kiesVliegtuigCategorie('civiel')}/><span>Vliegtuigen<small>{live.includes('vliegtuigen')?liveStatus.vliegtuigen||'Ophalen…':item.scope} · {item.bron}</small></span></label><label className="focus-live-laag"><input type="checkbox" checked={live.includes('vliegtuigen')&&vliegtuigZicht.militair} onChange={()=>kiesVliegtuigCategorie('militair')}/><span>Militaire vliegtuigen<small>Openbaar gemelde categorie · dezelfde bron</small></span></label></div>:<label key={item.id} className="focus-live-laag"><input type="checkbox" checked={live.includes(item.id)} disabled={item.id==='webcams'&&!laagBeschikbaar(item.id)} onChange={()=>wisselLive(item.id)}/><span>{item.label}<small>{item.id==='webcams'&&!laagBeschikbaar(item.id)?(brugStatus.online?'Windy op Mac nog niet gekoppeld of beschikbaar':'Focus Mac-verbinding vereist'):item.id==='webcams'&&webcamGeconfigureerd===false?liveStatus.webcams||'Koppel Windy in Instellingen':live.includes(item.id)?liveStatus[item.id]||'Ophalen…':item.scope} · {item.bron}</small></span></label>)}{native?<details><summary>Meer lagen · bron nog nodig</summary>{MEER_LAGEN.map(([naam,reden])=><p key={naam}>{naam}<small>{reden}</small></p>)}</details>:<div role="status"><small>{brugOnline?brugRouteOnline?'Live kaartlagen en werkroute via Focus voor Mac.':'Live kaartlagen via Focus voor Mac.':brugStatus.checking?'Verbinding met Focus Mac controleren…':'Live kaartlagen wachten op je beveiligde verbinding met Focus Mac.'}</small>{!brugOnline&&!brugStatus.checking&&<button type="button" className="focus-ring" onClick={()=>void brugStatus.refresh()}>Verbinding controleren</button>}</div>}</div>}
     </div>}
-    {actief&&webLocatieMelding&&<div className="focus-kaart-punt glass-float" role="status">{webLocatieMelding}</div>}
+    {actief&&webLocatieMelding.tekst&&!webLocatieMelding.gesloten&&<FocusKaartMelding tekst={webLocatieMelding.tekst} onClose={sluitWebLocatieMelding}/>}
     {actief&&punt&&<div ref={popup} className="focus-kaart-punt glass-float focus-kaart-punt-context" role="group" aria-label="Kaartobjectinformatie">
       <KaartObjectAfbeelding punt={punt} account={account} beschikbaar={beschikbaar&&!verborgen&&!privacyOccluded}/>
       {punt.laag==='webcams'&&(punt.clusterSize??1)>1&&<button className="focus-kaart-object-info" aria-label="Sluit webcamgroep" onClick={()=>setPunt(null)}>{punt.clusterSize} webcams<small>Windy levert deze camera’s hier als één groep.</small></button>}

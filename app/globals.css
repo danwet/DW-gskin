@@ -4508,6 +4508,12 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
 .focus-kaart-menu{width:min(310px,calc(100vw - 45px));max-height:min(65vh,540px);overflow:auto;overscroll-behavior:contain;backdrop-filter:blur(20px)}
 .focus-kaart-menu .focus-live-laag{align-items:flex-start}.focus-kaart-menu small,.focus-kaart-punt small{display:block;font-size:10px;color:var(--muted);font-weight:400;margin-top:3px}.focus-kaart-menu details p{margin:8px 0}.focus-kaart-punt{position:absolute;bottom:40px;left:15px;z-index:5;padding:10px 14px;border:none;border-radius:12px;color:var(--ink);font-weight:600;max-width:70%;cursor:pointer}
 
+/* Permanente kaartmelding: alleen het bericht verbergen, nooit de bronstatus. */
+.focus-kaart-punt.focus-kaart-melding{display:flex;align-items:center;gap:12px;box-sizing:border-box;cursor:default;overflow-wrap:anywhere;pointer-events:auto}
+.focus-kaart-melding-tekst{min-width:0;flex:1;white-space:normal}
+.focus-kaart-melding-sluit{display:grid;place-items:center;flex:none;width:24px;height:24px;border:1px solid var(--line);border-radius:50%;background:var(--glass-bg);color:var(--ink);padding:0;cursor:pointer}
+.focus-kaart-melding-sluit:hover{background:var(--surface)}
+
 /* Objectpop-up volgt het actuele kaartanker; de knop blijft sluitbaar. */
 .focus-kaart-punt.focus-kaart-punt-context{bottom:auto;left:0;top:0;visibility:hidden;width:max-content;max-width:320px;white-space:normal;overflow-wrap:anywhere;text-align:left;box-sizing:border-box;z-index:6}
 .focus-kaart-punt-context .focus-kaart-object-info{display:block;width:100%;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
