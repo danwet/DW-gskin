@@ -70,7 +70,7 @@ function plakStijl(sleutel: string, nummer: number, eerste: boolean): { transfor
   const index = (Math.max(1, nummer) - 1) % hoeken.length;
   const hoek = (eerste ? -1.8 : hoeken[index]) + ((hash % 7) - 3) * 0.18;
   return {
-    transform: `rotate(${hoek.toFixed(2)}deg)`,
+    transform: `rotate(${hoek.toFixed(2)}deg) scale(0.9)`,
     tint: `gskin2-sticky-tint-${hash % 5}`,
     zIndex: Math.max(1, 40 - Math.max(1, nummer)),
   };
