@@ -360,17 +360,21 @@ fn spawn_after_source_round(guard:tokio::sync::MutexGuard<'_,()>,work:impl std::
  drop(guard);
  tokio::spawn(work);
 }
+// An accepted source awaiting Writney/Quincy must get its next background
+// opportunity before starting another potentially long full article.
+async fn editorial_turn(should_yield:impl Fn()->bool,dossier:impl std::future::Future<Output=()>,read:impl std::future::Future<Output=()>){
+ if should_yield(){return}
+ dossier.await;
+ if !should_yield(){read.await;}
+}
 async fn run_news_editorial(owner:String,epoch:u64){
  let Ok(_read_guard)=NEWS_READ_LOCK.try_lock()else{return};
  loop{
   if !allowed(&owner,epoch)||crate::screen_lock::locked(){return}
-  if !crate::hermes::foreground_waiting(){
-   run_news_read(owner.clone(),epoch).await;
-   if !crate::hermes::foreground_waiting(){refresh_news_dossiers(owner.clone(),epoch).await;}
-  }
+  editorial_turn(crate::hermes::foreground_waiting,refresh_news_dossiers(owner.clone(),epoch),run_news_read(owner.clone(),epoch)).await;
   let Ok(path)=state_path(&owner,"nieuws")else{return};
   let pending={let Ok(_guard)=tokio::time::timeout(std::time::Duration::from_secs(35),NEWS_LOCK.lock()).await else{return};let Ok(s)=load_at(&path)else{return};s.news_archive.iter().any(|r|editorial_pending(r,now()))};
-  if !pending{return}
+  if !pending{if !crate::hermes::foreground_waiting(){refresh_news_dossiers(owner.clone(),epoch).await;}return}
   tokio::time::sleep(std::time::Duration::from_secs(45)).await;
  }
 }
@@ -829,6 +833,16 @@ pub(crate) fn news_for_voice(account:&str,reference:Option<&str>)->Value{
 }
 
 #[cfg(test)]mod news_archive_ui_tests{use super::*;
+ #[tokio::test]async fn accepted_dossier_gets_first_background_opportunity(){
+  use std::cell::{Cell,RefCell};
+  let order=RefCell::new(Vec::new());let foreground=Cell::new(false);
+  editorial_turn(||foreground.get(),async{order.borrow_mut().push("dossier")},async{order.borrow_mut().push("read")}).await;
+  assert_eq!(*order.borrow(),vec!["dossier","read"]);order.borrow_mut().clear();
+  editorial_turn(||foreground.get(),async{order.borrow_mut().push("dossier");foreground.set(true)},async{order.borrow_mut().push("read")}).await;
+  assert_eq!(*order.borrow(),vec!["dossier"]);order.borrow_mut().clear();
+  editorial_turn(||foreground.get(),async{order.borrow_mut().push("dossier")},async{order.borrow_mut().push("read")}).await;
+  assert!(order.borrow().is_empty());
+ }
  #[tokio::test]async fn editorial_worker_starts_after_slow_source_lock_released(){
   use std::{sync::{Arc,atomic::{AtomicUsize,Ordering}},time::Duration};
   let cache=Arc::new(Mutex::new(()));let guard=cache.lock().await;
