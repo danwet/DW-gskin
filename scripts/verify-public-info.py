@@ -149,6 +149,27 @@ class PublicSources(unittest.TestCase):
         self.assertLessEqual(len(reads),32);self.assertTrue(all("broninhoud" not in r and "samenvatting_zoekresultaat" not in r for r in receipts))
         self.assertEqual(result["research_metrics"]["candidates"],len({r["url"] for r in receipts}))
         self.assertEqual(result["discovery_receipts"],[])
+    def test_verified_candidate_gap_starts_before_150_and_reads_first(self):
+        calls=[];reads=[]
+        backend=next(iter(m.SEARCH_ENGINES["text"]));provider=next(iter(m.SEARCH_PROVIDER_KEYS))
+        class Engine:disabled=False
+        Engine.provider=provider
+        class Client:
+            def __init__(self,**kw):pass
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+            def text(self,q,**kw):
+                calls.append(q)
+                if q=="De Fjord officiële voorzieningen kenmerken":
+                    return [{"title":"De Fjord voorzieningen","href":"https://atlas.example/de-fjord","body":"De Fjord toegang en zwembad"}]
+                return []
+        def read(url,deadline,local_review=None):
+            reads.append(url)
+            return {"bronstatus":"gelezen","broninhoud":"Fictieve De Fjord voorzieningen met daadwerkelijk openbare relevante informatie."*4}
+        r=m.deep_scout_search("Atlas verblijf reviews",time.monotonic()+3,client_class=Client,registry={"text":{backend:Engine}},checker=f.check_url,cooldown=lambda *_:False,read_page=read,pause=lambda *_:None,comparison=True,comparison_attempt=1,refinements=["De Fjord officiële voorzieningen kenmerken"])
+        self.assertIn("De Fjord officiële voorzieningen kenmerken",calls)
+        self.assertEqual(reads,["https://atlas.example/de-fjord"])
+        self.assertEqual(r["research_metrics"]["new_unique_candidates"],1)
     def test_short_actual_heading_and_same_origin_link_identity(self):
         url="https://atlas.example/park";body="Atlas biedt een openbare activiteit en beschrijft de toegankelijke voorzieningen voor bezoekers. "*5
         raw='<html><head><title>Vakantiepark De Fjord | Atlas</title><meta property="og:site_name" content="Atlas"></head><main><h1>De Fjord</h1><p>'+body+'</p><a href="/ander-park">Atlas ander park</a><a href="/blocked">Atlas gesloten</a><a href="https://other.example/park">Externe Atlas</a><a href="/booking">Boek Atlas</a></main></html>'

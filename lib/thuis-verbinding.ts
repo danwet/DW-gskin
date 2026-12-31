@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { abonneerSchermLock } from "./achtergrond-poll";
 import type { HueLamp } from "./hue";
 
 export type ThuisVerbinding = { hue: boolean; sonos: boolean; lampen: HueLamp[] };
@@ -16,101 +17,40 @@ export function thuisWebVerzoek(pad: string, opties: RequestInit = {}) {
   return fetch(lokaalAdres + "/native/thuis-web" + pad, verzoek);
 }
 
-export function useThuisVerbinding(desktop: boolean, actief: boolean, ip: string, sleutel: string, ids: number[], snelHue = false, account = "") {
-  const [status, zetStatus] = useState<ThuisVerbinding | null>(null);
-  const a = ids[0], b = ids[1];
-  useEffect(() => {
-    if (!actief) return;
-    if (!desktop && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname)) {
-      zetStatus({hue:false,sonos:false,lampen:[]});
-      return;
-    }
-    let gestopt = false;
-    let timer: number | undefined;
-    let hueTimer: number | undefined;
-    let controller: AbortController | undefined;
-    let hueController: AbortController | undefined;
-    let fouten = 0;
-    let opnieuw = false;
-    const hueBasis = desktop && !!ip.trim() && !!sleutel.trim() && !!a && !!b;
-    const hueActief = hueBasis && snelHue;
-    const laad = async () => {
-      if (controller) { opnieuw = true; return; }
-      window.clearTimeout(timer);
-      controller = new AbortController();
-      const timeout = window.setTimeout(() => controller?.abort(), 10_000);
-      try {
-        const response = desktop
-          ? await fetch("/native/thuis", {
-            method: "POST", headers: {"Content-Type":"application/json"},
-            body: JSON.stringify({account,hue: ip.trim() && sleutel.trim() && a && b
-              ? {ip:ip.trim(),sleutel:sleutel.trim(),ids:[a,b]} : null}),
-            signal:controller.signal, cache:"no-store",
-          })
-          : await thuisWebVerzoek("", {signal:controller.signal});
-        if (!response.ok) throw new Error();
-        const data = await response.json() as ThuisVerbinding;
-        fouten = 0;
-        if (!gestopt) zetStatus({hue:data.hue === true,sonos:data.sonos === true,lampen:Array.isArray(data.lampen)?data.lampen:[]});
-      } catch {
-        fouten++;
-        if (!gestopt) zetStatus(huidig => huidig && (huidig.hue || huidig.sonos) && fouten < 2
-          ? huidig : {hue:false,sonos:false,lampen:[]});
-      } finally {
-        window.clearTimeout(timeout);
-        controller = undefined;
-        if (!gestopt) {
-          const wachttijd = opnieuw ? 0 : 30_000;
-          opnieuw = false;
-          timer = window.setTimeout(laad,wachttijd);
-        }
-      }
-    };
-    // Lokale Hue-status apart en sneller verversen zolang Thuis open is, zodat
-    // wijzigingen via de Hue-app of een schakelaar snel op straat te zien zijn.
-    const laadHue = async () => {
-      if (!hueBasis || hueController || document.hidden) return;
-      hueController = new AbortController();
-      const timeout = window.setTimeout(() => hueController?.abort(), 5_000);
-      try {
-        const response = await fetch("/native/hue/lampen", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ip: ip.trim(), sleutel: sleutel.trim() }),
-          signal: hueController.signal, cache: "no-store",
-        });
-        if (!response.ok) return;
-        const data = await response.json() as { lampen?: HueLamp[] };
-        const alle = Array.isArray(data.lampen) ? data.lampen : [];
-        const lampen = [a, b].map((id) => alle.find((lamp) => lamp.id === id)).filter((lamp): lamp is HueLamp => !!lamp);
-        if (gestopt || lampen.length !== 2) return;
-        zetStatus((huidig) => huidig
-          ? { ...huidig, hue: true, lampen }
-          : { hue: true, sonos: false, lampen });
-      } catch {
-        // De algemene verbindingscheck bepaalt of Hue als niet-beschikbaar wordt getoond.
-      } finally {
-        window.clearTimeout(timeout);
-        hueController = undefined;
-      }
-    };
-    const vernieuw = () => { void laad(); if (hueBasis) void laadHue(); };
-    const bijZichtbaarheid = () => { if (!document.hidden) { void laad(); void laadHue(); } };
-    window.addEventListener("gskin2:thuis-verbinding",vernieuw);
-    document.addEventListener("visibilitychange", bijZichtbaarheid);
-    window.addEventListener("focus", bijZichtbaarheid);
-    void laad();
-    if (hueActief) { void laadHue(); hueTimer = window.setInterval(() => void laadHue(), 6_000); }
-    return () => {
-      gestopt = true;
-      controller?.abort();
-      hueController?.abort();
-      window.clearTimeout(timer);
-      window.clearTimeout(hueTimer);
-      window.clearInterval(hueTimer);
-      window.removeEventListener("gskin2:thuis-verbinding",vernieuw);
-      document.removeEventListener("visibilitychange", bijZichtbaarheid);
-      window.removeEventListener("focus", bijZichtbaarheid);
-    };
-  },[desktop,actief,ip,sleutel,a,b,snelHue,account]);
-  return status;
+export function useThuisVerbinding(desktop:boolean,actief:boolean,ip:string,sleutel:string,ids:number[],snelHue=false,account=""){
+ const a=ids[0],b=ids[1];const scope=useMemo(()=>({desktop,account:account.trim().toLowerCase(),ip:ip.trim(),sleutel:sleutel.trim(),a,b}),[desktop,account,ip,sleutel,a,b]);
+ const [entry,zetEntry]=useState<{scope:typeof scope;status:ThuisVerbinding}|null>(null);
+ const snel=useRef(snelHue);snel.current=snelHue;const snelBediening=useRef<()=>void>(()=>{});
+ useEffect(()=>{
+  if(!actief||!scope.account)return;
+  if(!desktop&&/^(localhost|127\.0\.0\.1|\[::1\])$/.test(window.location.hostname)){zetEntry({scope,status:{hue:false,sonos:false,lampen:[]}});return;}
+  let gestopt=false,locked=desktop,timer:number|undefined,hueTimer:number|undefined,controller:AbortController|undefined,hueController:AbortController|undefined,fouten=0,opnieuw=false,laatsteAlgemeen=0,laatsteHue=0;
+  const hueBasis=desktop&&!!scope.ip&&!!scope.sleutel&&!!a&&!!b;
+  const mag=()=>!gestopt&&!locked&&!document.hidden;
+  const zet=(f:(vorig:ThuisVerbinding|null)=>ThuisVerbinding)=>{if(mag())zetEntry(e=>({scope,status:f(e?.scope===scope?e.status:null)}));};
+  const plan=()=>{window.clearTimeout(timer);if(mag())timer=window.setTimeout(()=>void laad(),Math.max(0,30_000-(Date.now()-laatsteAlgemeen)));};
+  const laad=async(force=false)=>{
+   if(!mag())return;if(controller){if(force)opnieuw=true;return;}if(!force&&Date.now()-laatsteAlgemeen<30_000){plan();return;}
+   window.clearTimeout(timer);const c=new AbortController();controller=c;laatsteAlgemeen=Date.now();const timeout=window.setTimeout(()=>c.abort(),10_000);
+   try{const response=desktop?await fetch('/native/thuis',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({account,hue:scope.ip&&scope.sleutel&&a&&b?{ip:scope.ip,sleutel:scope.sleutel,ids:[a,b]}:null}),signal:c.signal,cache:'no-store'}):await thuisWebVerzoek('',{signal:c.signal});if(!response.ok)throw Error();const data=await response.json() as ThuisVerbinding;if(controller!==c||c.signal.aborted||!mag())return;fouten=0;if(Array.isArray(data.lampen)&&data.lampen.length===2)laatsteHue=Date.now();zet(()=>({hue:data.hue===true,sonos:data.sonos===true,lampen:Array.isArray(data.lampen)?data.lampen:[]}));}
+   catch{if(controller===c&&mag()){fouten++;zet(v=>v&&(v.hue||v.sonos)&&fouten<2?v:{hue:false,sonos:false,lampen:[]});}}
+   finally{window.clearTimeout(timeout);if(controller===c){controller=undefined;if(mag()){const forceAgain=opnieuw;opnieuw=false;if(forceAgain)void laad(true);else plan();}}}
+  };
+  const laadHue=async(force=false)=>{
+   if(!hueBasis||!mag()||hueController||(!force&&(controller||Date.now()-laatsteHue<6_000)))return;
+   const c=new AbortController();hueController=c;laatsteHue=Date.now();const timeout=window.setTimeout(()=>c.abort(),5_000);
+   try{const r=await fetch('/native/hue/lampen',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ip:scope.ip,sleutel:scope.sleutel}),signal:c.signal,cache:'no-store'});if(!r.ok)return;const data=await r.json() as {lampen?:HueLamp[]};const alle=Array.isArray(data.lampen)?data.lampen:[],lampen=[a,b].map(id=>alle.find(l=>l.id===id)).filter((l):l is HueLamp=>!!l);if(hueController===c&&!c.signal.aborted&&lampen.length===2)zet(v=>v?{...v,hue:true,lampen}:{hue:true,sonos:false,lampen});}catch{/* Algemene verbindingscheck bepaalt beschikbaarheid. */}
+   finally{window.clearTimeout(timeout);if(hueController===c)hueController=undefined;}
+  };
+  const snelInstellen=()=>{window.clearInterval(hueTimer);hueTimer=undefined;if(hueBasis&&mag()&&snel.current){void laadHue();hueTimer=window.setInterval(()=>void laadHue(),6_000);}};
+  snelBediening.current=snelInstellen;
+  const vernieuw=()=>{void laad(true);if(hueBasis)void laadHue(true);};
+  const pauze=()=>{window.clearTimeout(timer);window.clearInterval(hueTimer);const c=controller,h=hueController;controller=undefined;hueController=undefined;opnieuw=false;c?.abort();h?.abort();};
+  const zicht=()=>{if(!mag()){pauze();return;}void laad();snelInstellen();};
+  const unlock=desktop?abonneerSchermLock(v=>{locked=v;if(v){pauze();zetEntry(e=>e?.scope===scope?null:e);laatsteAlgemeen=0;laatsteHue=0;}else zicht();}):()=>{};
+  window.addEventListener('gskin2:thuis-verbinding',vernieuw);document.addEventListener('visibilitychange',zicht);window.addEventListener('focus',zicht);if(!desktop)zicht();
+  return()=>{gestopt=true;pauze();unlock();if(snelBediening.current===snelInstellen)snelBediening.current=()=>{};window.removeEventListener('gskin2:thuis-verbinding',vernieuw);document.removeEventListener('visibilitychange',zicht);window.removeEventListener('focus',zicht);};
+ },[scope,actief]);
+ useEffect(()=>{snelBediening.current();},[snelHue]);
+ return actief&&entry?.scope===scope?entry.status:null;
 }

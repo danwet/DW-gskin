@@ -20,9 +20,10 @@ const SCENES: { id: ThuisSceneNaam; naam: string; dim: number; stip: string }[] 
  * De straat volgt de astronomie en de echte Hue-status; bij een gekozen eigen
  * woning krijgen de overige woningen zacht autonoom omgevingslicht.
  */
-export function ThuisPaneel({verbinding}:{verbinding:ThuisVerbinding}) {
-  const [scene, zetScene] = useState<ThuisSceneNaam>("avond");
-  const [dim, zetDim] = useState(SCENES[0].dim);
+export function ThuisPaneel({verbinding,zichtbaar=true}:{verbinding:ThuisVerbinding;zichtbaar?:boolean}) {
+  const beginDim=verbinding.hue&&verbinding.lampen.length===2?Math.round((verbinding.lampen[0].niveau+verbinding.lampen[1].niveau)/2):SCENES[0].dim;
+  const [scene, zetScene] = useState<ThuisSceneNaam>(beginDim===0?"uit":"avond");
+  const [dim, zetDim] = useState(beginDim);
   const [gewenst, zetGewenst] = useState<{ niveau: number; kleur?: ThuisSceneNaam } | null>(null);
   const { desktop, weather, settings: { hueBrug, hueSleutel, hueLampIds, hueEigenHuis, hueCustomLightsAan, hueCustomLights } } = useApp();
   const gekoppeld = verbinding.hue;
@@ -87,7 +88,7 @@ export function ThuisPaneel({verbinding}:{verbinding:ThuisVerbinding}) {
   };
 
   return <div className="thuis">
-    <ThuisStraat lampen={verbinding.lampen} gekoppeld={gekoppeld} eigenHuis={hueEigenHuis ?? 0} customLichten={hueCustomLightsAan ? hueCustomLights : undefined}
+    <ThuisStraat zichtbaar={zichtbaar} lampen={verbinding.lampen} gekoppeld={gekoppeld} eigenHuis={hueEigenHuis ?? 0} customLichten={hueCustomLightsAan ? hueCustomLights : undefined}
       gewenst={gekoppeld ? gewenst : null} weerConditie={weather?.condition ?? null} />
 
     {gekoppeld && <>
@@ -116,6 +117,6 @@ export function ThuisPaneel({verbinding}:{verbinding:ThuisVerbinding}) {
     </>}
     {gekoppeld && hueFout && <p role="status" className="text-[12px] text-[var(--muted)]">{hueFout}</p>}
 
-    {verbinding.sonos && <SonosSpeler lokaalWeb={!desktop}/>}
+    {verbinding.sonos && <SonosSpeler lokaalWeb={!desktop} zichtbaar={zichtbaar}/>}
   </div>;
 }

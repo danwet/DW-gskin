@@ -894,7 +894,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
             # Native only supplies public topic + independently confirmed
             # candidate name and uncovered review/official dimensions.
             for q in refinements[:3]:
-                if isinstance(q,str) and q.startswith(query+" ") and safe_query(q):lens_queries[q]="reviews" if "recensies" in q else "official"
+                if isinstance(q,str) and safe_query(q) and (q.endswith(" officiële voorzieningen kenmerken") or q.endswith(" onafhankelijke bezoekersrecensies beoordelingen")):lens_queries[q]="reviews" if q.endswith(" onafhankelijke bezoekersrecensies beoordelingen") else "official"
         focused=[]
         for number,(q,lens) in enumerate(lens_queries.items()):
             if engines:
@@ -953,6 +953,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
                 if host not in domains:domains.add(host);first.append(r)
                 else:rest.append(r)
             eligible=first+rest
+            eligible.sort(key=lambda r:r.get("focused_entity_gap") is not True)
         targets=eligible[:min(limit,max_reads-attempted,6-inspected if comparison else max_reads)]
         if not targets or deadline-time.monotonic()<.5:return False
         attempted+=len(targets);attempted_urls.update(r["url"] for r in targets);out=queue.Queue();slots=threading.Semaphore(3)
@@ -1053,7 +1054,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
             successful+=1
             if raw:used.append(name)
             else:issues.append("geen_zoekresultaat");failure(provider,"geen_zoekresultaat")
-            candidates=scout_candidates(raw[:10],query,checker,local_review)
+            candidates=scout_candidates(raw[:10],q if comparison and isinstance(refinements,list) and q in refinements else query,checker,local_review)
         except Exception as exc:
             code,wait=search_error(exc);issues.append(code);failure(provider,code);blocked.add(provider);
             if provider!="tavily":cooldown(provider,wait)
@@ -1064,7 +1065,9 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
             if r["url"] in seen or domain_counts.get(domain,0)>=(4 if local_review or comparison else 2):continue
             if len(rows)>=max_candidates:break
             seen.add(r["url"]);domain_counts[domain]=domain_counts.get(domain,0)+1
-            if comparison:r["research_lens"]=lens_queries.get(q,"provider" if provider=="tavily" else "general")
+            if comparison:
+                r["research_lens"]=lens_queries.get(q,"provider" if provider=="tavily" else "general")
+                if isinstance(refinements,list) and q in refinements and provider!="tavily":r["focused_entity_gap"]=True
             rows.append(r);fresh.append(r)
         if not receipt(fresh):return {**failed("De bronontvangst kon niet veilig worden vastgelegd."),"research_metrics":{"planned_batches":planned_batches,"attempted_batches":batches}}
         progress("batch",batches,len(rows),inspected)

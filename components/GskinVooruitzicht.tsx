@@ -991,7 +991,7 @@ function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, it
   // andere pagina), zodat een lopende video in Media blijft staan.
   const [tab, zetTab] = useState<string>(() => !memosBeschikbaar&&onthoudenContextTab==="Notities"?"Backlog":onthoudenContextTab);
   useEffect(()=>{if(!memosBeschikbaar&&tab==="Notities"){onthoudenContextTab="Backlog";zetTab("Backlog");}},[memosBeschikbaar,tab]);
-  const thuis = useThuisVerbinding(desktop,settingsReady && !!account,settings.hueBrug,settings.hueSleutel,settings.hueLampIds, tab === "Thuis", account?.email ?? "");
+  const thuis = useThuisVerbinding(desktop,settingsReady && !!account,settings.hueBrug,settings.hueSleutel,settings.hueLampIds, tab === "Thuis"&&zichtbaar&&!gedimd, account?.email ?? "");
   const hueDebug = useHueDebugAan();
   const thuisBeschikbaar = !!(thuis?.hue || thuis?.sonos) || hueDebug;
   useEffect(() => {
@@ -1041,6 +1041,7 @@ function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, it
     }
     window.dispatchEvent(new CustomEvent("gskin2:video-toggle", { detail: { id, opdracht } }));
   };
+  const [thuisBezocht,zetThuisBezocht]=useState(()=>tab==="Thuis");
   const [mediaBezocht, zetMediaBezocht] = useState(false);
   const [bewaardBezocht, zetBewaardBezocht] = useState(false);
   useEffect(() => {
@@ -1082,6 +1083,7 @@ function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, it
     // en zetten we hem in de pop-out; zo blijft hij doorspelen.
     if (tab === "Media" && videoStatus.id) zetLosseModus(modus);
     window.dispatchEvent(new CustomEvent("gskin2:video-popout"));
+    if(naam==="Thuis")zetThuisBezocht(true);
     if (naam === "Media") zetMediaBezocht(true);
     if (naam === "Nieuws") zetNieuwsBezocht(true);
     if (naam === "Bewaard") zetBewaardBezocht(true);
@@ -1309,7 +1311,7 @@ function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, it
             </button>)}
       </div>}
       <div ref={inhoudRef} className="gskin2-context-inhoud" inert={gedimd}>
-        {tab === "Thuis" && thuisBeschikbaar && (thuis || hueDebug) && <ThuisPaneel verbinding={thuis ?? LEGE_THUIS_VERBINDING}/>}
+        {(tab==="Thuis"||thuisBezocht) && thuisBeschikbaar && (thuis || hueDebug) && account?.email && <div key={account.email} hidden={tab!=="Thuis"} inert={tab!=="Thuis"||gedimd||!zichtbaar}><ThuisPaneel verbinding={thuis ?? LEGE_THUIS_VERBINDING} zichtbaar={tab==="Thuis"&&zichtbaar&&!gedimd}/></div>}
         {/* Laat de lijst (en het videoframe) gemonteerd tijdens tabwissels, zodat
             er geen herlading is en een spelende video gewoon doorspeelt. */}
         {(tab === "Media" || mediaBezocht) && <div hidden={tab !== "Media"} className="gskin2-media-lijst">

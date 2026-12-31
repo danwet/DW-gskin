@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'react';
 import {useGskinDocumentvel} from './GskinDocumentvel';
 import {abonneerSchermLock} from '@/lib/achtergrond-poll';
 import {workBridgeRequest} from '@/lib/work-web-bridge-client';
-import {geldigDossierId,geldigeDossierRevisie,leesNewsyDossierPagina,leesNewsyDossierDetail,type DossierKop,type DossierPagina,type DossierDetail,type DossierAlinea,type DossierMedia} from '@/lib/newsy-dossiers';
+import {geldigDossierId,geldigeDossierRevisie,leesNewsyDossierPagina,leesNewsyDossierDetail,type DossierKop,type DossierPagina,type DossierDetail,type DossierAlinea,type DossierMedia,type PendingTopic,type PendingReading} from '@/lib/newsy-dossiers';
 
 const leeg:DossierPagina={items:[],nextCursor:null};
 const datum=(s:number,opts:Intl.DateTimeFormatOptions)=>new Intl.DateTimeFormat('nl-NL',{...opts,timeZone:'Europe/Amsterdam'}).format(new Date(s*1000));
@@ -57,6 +57,14 @@ function DossierLader({account,native,kop,onRead}:{account:string;native:boolean
  if(item)return <><DossierArtikel item={item}/>{fout&&<p role="alert" className="text-[13px] px-4">{fout} <button type="button" className="glass-chip" onClick={()=>zetPoging(x=>x+1)}>Opnieuw</button></p>}</>;
  return <article className="atelier-mail gskin2-mailpapier newsy-document"><header><small>Newsy · {soort(kop.kind)}</small><h3>{kop.title}</h3></header><div className="atelier-content">{laden?<p role="status">Bevestigd dossier laden…</p>:fout?<><p role="alert">{fout}</p><button type="button" className="glass-chip focus-ring" onClick={()=>zetPoging(x=>x+1)}>Opnieuw proberen</button></>:<p>Het dossier is nu niet beschikbaar.</p>}</div></article>;
 }
+const pendingReadingLabel:Record<PendingReading,string>={alleen_bronbericht:'Bronkop',wacht_op_lezen:'Nog te lezen',wacht_op_analyse:'Analyse loopt',wacht_op_kwaliteit:'Wacht op controle',volledig:'Gelezen en gecontroleerd',gedeeltelijk:'Gedeeltelijk gelezen',niet_toegestaan:'Volledige leesrechten niet bevestigd',niet_beschikbaar:'Bron niet beschikbaar'};
+const pendingLabel:Record<PendingTopic['status'],string>={bronoverzicht:'Alleen bronkoppen · leesrechten niet bevestigd',wacht_op_lezen:'Wacht op lezen',wacht_op_analyse:'Wacht op analyse of controle',wacht_op_dossier:'Wacht op redactioneel dossier'};
+function PendingTopics({items}:{items:PendingTopic[]}){
+ const [open,setOpen]=useState(true);if(!items.length)return null;
+ return <section className="post-jaar newsy-pending" aria-label="In onderzoek"><h2><button className="focus-ring" type="button" aria-expanded={open} onClick={()=>setOpen(!open)}>In onderzoek<small>{items.length} {items.length===1?'onderwerp':'onderwerpen'}</small><span aria-hidden>{open?'−':'+'}</span></button></h2>
+ {open&&<><p className="newsy-pending-uitleg">Gegroepeerde bronkoppen, nog geen bevestigd Newsy-dossier.</p>{items.map(item=><details key={item.id} className="newsy-pending-topic"><summary><small>{tijd(item.updatedAt)} · {item.publisherCount} {item.publisherCount===1?'bron':'bronnen'}</small><span>{item.title}</span><small>Kop: {item.representativePublisher} · {pendingLabel[item.status]}</small></summary><ul>{item.sources.map(s=><li key={s.id}><small>{s.publisher} · {volledig(s.publishedAt)} · {soort(s.kind)} · {pendingReadingLabel[s.reading]}</small><a className="focus-ring" href={s.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{s.title}</a></li>)}</ul></details>)}</>}
+ </section>;
+}
 export function NewsyDossiers({account,zichtbaar,native}:{account:string;zichtbaar:boolean;native:boolean}){
  const owner=account.trim().toLowerCase(),vel=useGskinDocumentvel(),velRef=useRef(vel);velRef.current=vel;
  const [gelezen,zetGelezen]=useState<{owner:string;ids:Gelezen}>({owner:'',ids:{}}),[pagina,zetPagina]=useState<DossierPagina>(leeg),[bezig,zetBezig]=useState(false),[fout,zetFout]=useState(''),[zoek,zetZoek]=useState(''),[stand,zetStand]=useState<Record<string,boolean>>({});
@@ -65,7 +73,7 @@ export function NewsyDossiers({account,zichtbaar,native}:{account:string;zichtba
  const zet=(p:DossierPagina)=>{paginaRef.current=p;zetPagina(p)};
  async function laad(cursor:string|null=null){if(!toestemming.current||!owner)return;if(req.current){if(!cursor)updatePending.current=true;return;}const c=new AbortController();req.current=c;zetBezig(true);zetFout('');
   try{const raw=await vraag(account,native,{cursor},AbortSignal.any([c.signal,AbortSignal.timeout(native?6500:26000)]));const page=leesNewsyDossierPagina(raw);if(!page)throw Error('invalid');if(c.signal.aborted||req.current!==c||!toestemming.current)return;
-   if(cursor){const known=new Set(paginaRef.current.items.map(x=>x.id));zet({items:[...paginaRef.current.items,...page.items.filter(x=>!known.has(x.id))],nextCursor:page.nextCursor});}else zet(page);
+   if(cursor){const known=new Set(paginaRef.current.items.map(x=>x.id));zet({items:[...paginaRef.current.items,...page.items.filter(x=>!known.has(x.id))],nextCursor:page.nextCursor,pendingTopics:paginaRef.current.pendingTopics});}else zet(page);
    window.dispatchEvent(new CustomEvent('gskin:newsy-dossiers-refresh',{detail:{owner,items:page.items.map(({id,revision,status})=>({id,revision,status}))}}));
   }catch{if(!c.signal.aborted&&req.current===c)zetFout(native?'Het redactionele archief is niet beschikbaar. Probeer opnieuw.':'Het redactionele archief is niet beschikbaar. Focus voor Mac moet verbonden en ontgrendeld zijn.');}
   finally{if(req.current===c){req.current=null;zetBezig(false);if(updatePending.current){updatePending.current=false;void laad()}}}
@@ -83,13 +91,15 @@ export function NewsyDossiers({account,zichtbaar,native}:{account:string;zichtba
  const q=zoek.trim().toLocaleLowerCase('nl-NL'),groepen=new Map<string,Map<string,DossierKop[]>>();
  for(const row of pagina.items.filter(x=>!q||[x.title,x.lead,soort(x.kind)].join(' ').toLocaleLowerCase('nl-NL').includes(q)).sort((a,b)=>b.updatedAt-a.updatedAt||a.id.localeCompare(b.id))){const jaar=datum(row.updatedAt,{year:'numeric'}),dag=datum(row.updatedAt,{day:'numeric',month:'long',year:'numeric'});if(!groepen.has(jaar))groepen.set(jaar,new Map());const dagen=groepen.get(jaar)!;if(!dagen.has(dag))dagen.set(dag,[]);dagen.get(dag)!.push(row)}
  const previous=gelezen.owner===owner?gelezen.ids:{};
+ const pending=(pagina.pendingTopics??[]).filter(x=>!q||[x.title,x.representativePublisher,...x.sources.map(s=>`${s.publisher} ${s.title}`)].join(' ').toLocaleLowerCase('nl-NL').includes(q));
  return <div className="postvak newsy-archief newsy-dossiers">
   <div className="flex items-center gap-2"><input className="post-zoek" type="search" aria-label="Zoeken in dossiers" placeholder="Zoeken" value={zoek} onChange={e=>zetZoek(e.target.value)}/><button type="button" className="glass-chip focus-ring rounded-full px-3 py-2 text-[12px]" disabled={bezig} onClick={()=>void laad()}>Vernieuwen</button></div>
   {fout&&<p role="alert" className="mt-3 text-[13px]">{fout}</p>}{bezig&&!pagina.items.length&&<p role="status" className="mt-3">Bevestigde dossiers laden…</p>}
-  {!groepen.size&&!bezig&&!fout&&<p className="mt-3">{q?'Geen dossiers gevonden in de geladen onderwerpen.':'Er zijn nog geen bevestigde redactionele dossiers. De oorspronkelijke bronberichten blijven beschikbaar.'}</p>}
+  {!groepen.size&&!bezig&&!fout&&<p className="mt-3">{q?(pending.length?'Nog geen bevestigd dossier voor deze zoekterm.':'Geen dossiers gevonden in de geladen onderwerpen.'):'Er zijn nog geen bevestigde redactionele dossiers. De oorspronkelijke bronberichten blijven beschikbaar.'}</p>}
   {[...groepen].map(([jaar,dagen],i)=>{const open=!!q||(stand[jaar]??i===0);return <section className="post-jaar" key={jaar} aria-label={jaar}><h2><button type="button" aria-expanded={open} disabled={!!q} onClick={()=>zetStand(s=>({...s,[jaar]:!open}))}>{jaar}<small>{[...dagen.values()].reduce((n,g)=>n+g.length,0)} dossiers</small>{!q&&<span aria-hidden>{open?'−':'+'}</span>}</button></h2>
    {open&&[...dagen].map(([dag,rows])=><section className="post-groep" key={dag} aria-label={dag}><h3 className="post-marge"><b>{datum(rows[0].updatedAt,{day:'numeric'})}</b>{datum(rows[0].updatedAt,{month:'short'})}</h3><div>{rows.map(item=><div key={item.id}><button type="button" className={'post-rij newsy-rij newsy-dossier-rij'+((previous[item.id]??0)>=item.revision?' is-gelezen':'')} aria-haspopup="dialog" aria-expanded={vel?.sleutel===`newsy-dossier:${item.id}`} data-gskin-document-bron="" data-gskin-document-list-bron="" onClick={e=>{if(!vel||!owner||!toestemming.current)return;vel.open(e,{sleutel:`newsy-dossier:${item.id}`,titel:item.title,inhoud:<DossierLader key={owner+':'+item.id} account={account} native={native} kop={item} onRead={r=>{if(toestemming.current)zetGelezen({owner,ids:onthoud(owner,item.id,r)})}}/>})}}><span className="post-tekst"><small>{tijd(item.updatedAt)} · {soort(item.kind)} · {item.sourceCount} {item.sourceCount===1?'bron':'bronnen'}{item.status==='controle_open'?' · Controle open':''}</small><span>{item.title}</span><span className="post-extra newsy-omschrijving">{item.lead}</span></span></button></div>)}</div></section>)}
   </section>})}
+  <PendingTopics key={owner} items={pending}/>
   {pagina.nextCursor&&<button type="button" className="glass-chip focus-ring rounded-full px-4 py-2 text-[13px] mt-3" disabled={bezig} onClick={()=>void laad(pagina.nextCursor)}>{bezig?'Laden…':'Oudere dossiers'}</button>}
  </div>
 }

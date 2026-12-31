@@ -163,7 +163,7 @@ fn reading_view(state:&State,r:&Archived)->Value{
 }
 fn news_coverage(s:&State)->Value{
  let total=s.news_archive.len();let eligible=s.news_archive.iter().filter(|r|open_read_source(r).is_some()).count();let fetched=s.news_archive.iter().filter(|r|r.reading.as_ref().is_some_and(|v|v.fetch_status=="volledig"&&v.read_at.is_some()&&v.word_count.is_some()||v.history.iter().any(|a|a.fetch_status=="volledig"&&a.read_at.is_some()&&a.word_count.is_some()))).count();let accepted=s.news_archive.iter().filter(|r|is_accepted(r)).count();let attempted=s.news_archive.iter().filter(|r|r.reading.is_some()).count();let pending=s.news_archive.iter().filter(|r|editorial_pending(r,now())).count();let last=s.news_archive.iter().filter(|r|is_accepted(r)).filter_map(|r|r.reading.as_ref()?.manager_verified_at).max();
- json!({"total":total,"eligible":eligible,"rights_unconfirmed":total-eligible,"attempted":attempted,"full_retrieved":fetched,"sam_accepted":accepted,"pending":pending,"blocked_or_exhausted":eligible.saturating_sub(accepted+pending),"last_verified_at":last,"queue_state":if pending==0{"done"}else if crate::hermes::foreground_waiting(){"waiting_model"}else if next_read(s,now()).is_some(){"queued"}else{"retry_scheduled"}})
+ json!({"total":total,"eligible":eligible,"rights_unconfirmed":total-eligible,"attempted":attempted,"full_retrieved":fetched,"sam_accepted":accepted,"pending":pending,"blocked_or_exhausted":eligible.saturating_sub(accepted+pending),"last_verified_at":last,"queue_state":if pending==0{"done"}else if crate::hermes::foreground_waiting(){"waiting_model"}else if editorial_start_ready(s,now()){"queued"}else{"retry_scheduled"}})
 }
 fn news_model_retry(reason:&str)->bool{
  matches!(reason,"model_bezet"|"model_timeout"|"model_onbeschikbaar"|"model_uitvoer_ongeldig"|"tijd_budget")
@@ -180,15 +180,110 @@ fn news_read_delay(read:&NewsReading)->u64{
  match failures{1=>600,2=>1800,_=>3600}
 }
 fn editorial_pending(r:&Archived,t:u64)->bool{open_read_source(r).is_some()&&!is_accepted(r)&&t.saturating_sub(r.stamp)<=7*86400&&r.reading.as_ref().is_none_or(|v|news_read_attempts(v)<NEWS_READ_RETRIES&&v.status!="niet_toegestaan")}
-fn next_read(s:&State,t:u64)->Option<usize>{
+fn editorial_cadence_ready(s:&State,t:u64)->bool{
  // The frontend may ask "nog actueel" more often than the feed cadence.
- // Keep the short internal read cooldown durable even if a source row is replaced
- // or pruned, with the older article receipts providing migration coverage.
+ // Keep the short internal read cooldown durable even if a source row is replaced.
  let last=s.news_read_attempt_at.max(s.news_archive.iter().filter_map(|r|r.reading.as_ref().map(|v|v.attempted_at)).max().unwrap_or(0));
- if last!=0&&t.saturating_sub(last)<EDITORIAL_START_INTERVAL{return None}
- let mut candidates=s.news_archive.iter().enumerate().filter(|(_,r)|open_read_source(r).is_some()&&t.saturating_sub(r.stamp)<=7*86400&&r.reading.as_ref().is_none_or(|v|news_read_attempts(v)<NEWS_READ_RETRIES&&!(v.status=="niet_toegestaan"||v.status=="volledig"&&v.manager_verified_at.is_some())&&t.saturating_sub(v.attempted_at)>=news_read_delay(v))).collect::<Vec<_>>();
+ last==0||t.saturating_sub(last)>=EDITORIAL_START_INTERVAL
+}
+fn editorial_candidate(r:&Archived,t:u64)->bool{open_read_source(r).is_some()&&t.saturating_sub(r.stamp)<=7*86400&&r.reading.as_ref().is_none_or(|v|news_read_attempts(v)<NEWS_READ_RETRIES&&!(v.status=="niet_toegestaan"||v.status=="volledig"&&v.manager_verified_at.is_some())&&t.saturating_sub(v.attempted_at)>=news_read_delay(v))}
+fn editorial_start_ready(s:&State,t:u64)->bool{editorial_cadence_ready(s,t)&&s.news_archive.iter().any(|r|editorial_candidate(r,t))}
+fn next_read(s:&State,t:u64)->Option<usize>{
+ if !editorial_cadence_ready(s,t){return None}
+ let mut candidates=s.news_archive.iter().enumerate().filter(|(_,r)|editorial_candidate(r,t)).collect::<Vec<_>>();
+ if candidates.is_empty(){return None}
  let latest=|source:&Value|s.news_archive.iter().filter(|r|&r.source["bron"]==source).filter_map(|r|r.reading.as_ref().map(|x|x.attempted_at)).max().unwrap_or(0);
- candidates.sort_by_key(|(_,r)|(latest(&r.source["bron"]),!r.reading.as_ref().is_some_and(|v|v.fetch_status=="volledig"&&v.word_count.is_some_and(|n|n<=500)&&v.history.len()<2),r.reading.is_some(),std::cmp::Reverse(r.stamp),r.reading.as_ref().map_or(0,|x|x.attempts)));candidates.first().map(|(i,_)|*i)
+ let scores=topic_scores(s,t);
+ // Within a bounded publisher-fair interval prefer an actual cross-publisher
+ // theme over a random isolated long article. Accepted dossier processing
+ // keeps separate priority before this reading queue.
+ candidates.sort_by_key(|(i,r)|(latest(&r.source["bron"])/1800,std::cmp::Reverse(scores.get(i).copied().unwrap_or(0)),!r.reading.as_ref().is_some_and(|v|v.fetch_status=="volledig"&&v.word_count.is_some_and(|n|n<=500)&&v.history.len()<2),r.reading.is_some(),std::cmp::Reverse(r.stamp),r.reading.as_ref().map_or(0,|x|x.attempts)));candidates.first().map(|(i,_)|*i)
+}
+// Provisional topic discovery uses display-only RSS title, publication time
+// and exact publisher/URL metadata. It is not corroboration or article analysis.
+#[derive(Clone)]struct TopicAnchor{terms:HashSet<String>,names:HashSet<String>}
+fn topic_anchor(title:&str)->TopicAnchor{
+ let mut terms=HashSet::new();let mut names=HashSet::new();
+ for raw in title.split(|c:char|!c.is_alphanumeric()).filter(|v|!v.is_empty()){
+  let w=raw.to_lowercase();
+  if w.chars().count()<4||w.chars().all(|c|c.is_ascii_digit())||matches!(w.as_str(),"voor"|"naar"|"door"|"over"|"wordt"|"worden"|"hebben"|"heeft"|"tegen"|"meer"|"minder"|"weer"|"eerste"|"laatste"|"nieuwe"|"nieuw"|"jaar"|"vandaag"|"gisteren"|"morgen"|"nieuws"|"nederland"|"with"|"from"|"were"|"have"|"this"|"that"|"more"|"after"|"before"|"about"|"into"|"across"|"says"|"said"|"what"|"when"|"where"|"will"|"could"|"would"|"should"|"their"|"there"|"here"|"year"|"live"|"update"|"updates"|"latest"){continue}
+  if raw.chars().next().is_some_and(char::is_uppercase){names.insert(w.clone());}terms.insert(w);
+ }
+ TopicAnchor{terms,names}
+}
+fn topic_pair(a:&Archived,b:&Archived,aa:&TopicAnchor,bb:&TopicAnchor,freq:&std::collections::HashMap<String,usize>,rare_limit:usize)->bool{
+ if a.stamp.abs_diff(b.stamp)>24*3600{return false}
+ let common=aa.terms.intersection(&bb.terms).count();let rare=aa.terms.intersection(&bb.terms).filter(|w|freq.get(*w).copied().unwrap_or(0)<=rare_limit).count();let smallest=aa.terms.len().min(bb.terms.len());
+ let named=aa.names.intersection(&bb.names).count();
+ // Exact paired names can identify a theme across languages, never an
+ // identical event. A single shared country/person cannot merge stories.
+ let exact_names=a.stamp.abs_diff(b.stamp)<=18*3600&&named>=2&&rare>=1;
+ exact_names||(common>=3&&rare>=1&&common*100>=smallest*45)||(common>=2&&rare>=2&&common*100>=smallest*60)
+}
+fn topic_groups(s:&State,t:u64)->Vec<Vec<usize>>{
+ let mut candidates=s.news_archive.iter().enumerate().filter(|(_,r)|r.stamp<=t+120&&t.saturating_sub(r.stamp)<=2*86400&&r.source["titel"].as_str().is_some()&&r.source["bron"].as_str().and_then(news_hosts).is_some()).map(|(i,_)|i).collect::<Vec<_>>();
+ candidates.sort_by_key(|i|(std::cmp::Reverse(s.news_archive[*i].stamp),s.news_archive[*i].key.clone()));candidates.truncate(240);
+ let mut anchors=std::collections::HashMap::new();let mut freq=std::collections::HashMap::new();
+ for i in &candidates{let anchor=topic_anchor(s.news_archive[*i].source["titel"].as_str().unwrap_or(""));for w in &anchor.terms{*freq.entry(w.clone()).or_insert(0usize)+=1}anchors.insert(*i,anchor);}
+ let rare_limit=(candidates.len()/14).clamp(4,9);
+ let mut groups:Vec<Vec<usize>>=Vec::new();
+ for i in candidates{
+  if let Some(g)=groups.iter_mut().find(|g|g.len()<8&&g.iter().all(|j|topic_pair(&s.news_archive[i],&s.news_archive[*j],&anchors[&i],&anchors[j],&freq,rare_limit))){g.push(i)}else{groups.push(vec![i])}
+ }
+ groups
+}
+fn topic_scores(s:&State,t:u64)->std::collections::HashMap<usize,usize>{
+ let mut scores=std::collections::HashMap::new();
+ for group in topic_groups(s,t){let publishers=group.iter().filter_map(|i|s.news_archive[*i].source["bron"].as_str()).collect::<HashSet<_>>().len();if publishers>=2{for i in group{scores.insert(i,publishers);}}}scores
+}
+fn provisional_topics_at(s:&State,t:u64,covered:&HashSet<String>)->Vec<Value>{
+ let mut groups=topic_groups(s,t);
+ let grouped=groups.iter().flatten().copied().collect::<HashSet<_>>();
+ // An already accepted or eligible recent licensed single source can start
+ // real work without falsely claiming cross-source corroboration.
+ for (i,r) in s.news_archive.iter().enumerate(){if !grouped.contains(&i)&&r.stamp<=t+120&&t.saturating_sub(r.stamp)<=7*86400&&is_accepted(r)&&!covered.contains(&r.key){groups.push(vec![i])}}
+ let mut out=Vec::new();
+ for group in groups{
+  let covered_member=group.iter().any(|i|covered.contains(&s.news_archive[*i].key));
+  let mut remaining=group.iter().filter(|i|!covered.contains(&s.news_archive[**i].key)).copied().collect::<Vec<_>>();
+  if remaining.is_empty(){continue}
+  if covered_member&&!remaining.iter().any(|i|open_read_source(&s.news_archive[*i]).is_some()){continue}
+  let publishers=remaining.iter().filter_map(|i|s.news_archive[*i].source["bron"].as_str()).collect::<HashSet<_>>().len();
+  if publishers<2&&!remaining.iter().any(|i|open_read_source(&s.news_archive[*i]).is_some()){continue}
+  // Prefer one genuine source per publisher, with actual accepted/eligible
+  // sources first. The visible counts refer only to displayed source links.
+  remaining.sort_by_key(|i|(!is_accepted(&s.news_archive[*i]),open_read_source(&s.news_archive[*i]).is_none(),std::cmp::Reverse(s.news_archive[*i].stamp)));
+  let mut shown=Vec::new();let mut seen=HashSet::new();
+  for i in remaining{
+   let row=&s.news_archive[i];let Some(publisher)=row.source["bron"].as_str()else{continue};if seen.contains(publisher){continue}
+   let Some(title)=row.source["titel"].as_str().and_then(|v|safe_text(v,180))else{continue};
+   let Some(raw)=row.source["url"].as_str()else{continue};let Some(canonical)=canonical_news_url(publisher,raw)else{continue};if row.key!=hash(&canonical){continue}
+   let Ok(mut url)=reqwest::Url::parse(raw)else{continue};url.set_query(None);url.set_fragment(None);seen.insert(publisher);
+   let reading=reading_view(s,row)["status"].as_str().unwrap_or("alleen_bronbericht").to_owned();
+   shown.push((i,json!({"id":row.key,"publisher":publisher,"title":title,"url":url.as_str(),"publishedAt":row.stamp,"kind":news_kind(&row.source),"reading":reading})));
+   if shown.len()>=5{break}
+  }
+  if shown.is_empty(){continue}
+  let eligible=shown.iter().filter(|(i,_)|open_read_source(&s.news_archive[*i]).is_some()).count();let accepted=shown.iter().filter(|(i,_)|is_accepted(&s.news_archive[*i])).count();
+  if shown.len()<2&&eligible==0{continue}
+  let status=if accepted>0{"wacht_op_dossier"}else if shown.iter().any(|(i,_)|s.news_archive[*i].reading.as_ref().is_some_and(|r|r.fetch_status=="volledig")){"wacht_op_analyse"}else if eligible>0{"wacht_op_lezen"}else{"bronoverzicht"};
+  let newest=shown.iter().map(|(i,_)|s.news_archive[*i].stamp).max().unwrap_or(t);
+  let oldest=group.iter().min_by_key(|i|(s.news_archive[**i].stamp,s.news_archive[**i].key.as_str())).map(|i|s.news_archive[*i].key.as_str()).unwrap_or("");
+  let representative=&shown[0].1;
+  let value=json!({"id":hash(&format!("provisional-topic-v1:{oldest}")),"title":representative["title"],"representativePublisher":representative["publisher"],"updatedAt":newest,"status":status,"publisherCount":shown.len(),"eligibleCount":eligible,"acceptedCount":accepted,"sources":shown.iter().map(|(_,v)|v).collect::<Vec<_>>()});
+  out.push((shown.len(),accepted,eligible,newest,value));
+ }
+ // Multi-source topics first; actual accepted single sources also deserve
+ // visible room. Cap the panel and keep source archive intact.
+ out.sort_by_key(|(count,accepted,eligible,stamp,_)|(std::cmp::Reverse(*count>=2),std::cmp::Reverse(*accepted),std::cmp::Reverse(*count),std::cmp::Reverse(*eligible),std::cmp::Reverse(*stamp)));
+ out.into_iter().take(8).map(|(_,_,_,_,v)|v).collect()
+}
+pub(crate) fn provisional_topics(owner:&str,epoch:u64,covered:&HashSet<String>)->Vec<Value>{
+ if !allowed(owner,epoch)||crate::screen_lock::locked(){return vec![]}
+ let Some(dir)=std::env::var_os("HOME").map(PathBuf::from).map(|p|p.join(".gskin-specialisten"))else{return vec![]};
+ let Ok(name)=file_name(owner,"nieuws")else{return vec![]};let Ok(state)=load_at(&dir.join(name))else{return vec![]};
+ let topics=provisional_topics_at(&state,now(),covered);
+ if allowed(owner,epoch)&&!crate::screen_lock::locked(){topics}else{vec![]}
 }
 fn related_candidates(s:&State,r:&Archived)->Vec<Value>{
  let title=r.source["titel"].as_str().unwrap_or("");let keys=words(title).into_iter().filter(|w|w.len()>=5&&!matches!(w.as_str(),"nieuws"|"worden"|"volgens"|"today"|"about"|"their"|"world"|"nederland")).collect::<HashSet<_>>();
@@ -879,6 +974,19 @@ pub(crate) fn news_for_voice(account:&str,reference:Option<&str>)->Value{
  let paragraphs=json!(["Eerste alinea noemt de fictieve opening van de bibliotheek.","Tweede alinea benoemt de leeszaal en een uitleenpunt.","Derde alinea beschrijft de collectie en de openingstijden.","Vierde alinea bevestigt dat de toegang gratis is."]);let p=paragraphs.as_array().unwrap();let options=news_evidence_options(p);let schema=news_evidence_schema(&options,p.len()).unwrap();assert_eq!(schema["properties"]["eerste_helft"]["enum"],json!([0,1]));assert_eq!(schema["properties"]["tweede_helft"]["enum"],json!([2,3]));
  let mut same=json!({"evidence":{"eerste_helft":0,"tweede_helft":1}});assert_eq!(selected_news_evidence(&mut same,&options,p.len()),Err("bewijs_helft_ontbreekt"));let mut invalid=json!({"evidence":{"eerste_helft":0,"tweede_helft":9}});assert_eq!(selected_news_evidence(&mut invalid,&options,p.len()),Err("bewijsnummer_ongeldig"));
  let mut good=json!({"evidence":{"eerste_helft":1,"tweede_helft":3}});selected_news_evidence(&mut good,&options,p.len()).unwrap();assert_eq!(verified_news_evidence(p,good["evidence"].as_array().unwrap()),Some(2));assert_eq!(good["evidence"][1]["quote"],p[3]);
+ }
+ #[test]fn provisional_topics_use_paired_names_not_country_alone_and_keep_source_links(){
+  let t=1_798_500_000;
+  let make=|bron:&str,url:&str,title:&str|news_item(&json!({"titel":title,"bron":bron,"url":url,"gepubliceerd_epoch":t,"samenvatting_zoekresultaat":"Do not put the source excerpt in provisional groups"}),t).unwrap();
+  let rows=vec![make("NOS","https://nos.nl/artikel/101-fixture","Cuba Havana bespreekt nieuwe maatregelen"),make("The Guardian","https://www.theguardian.com/world/fixture1","Cuba’s Havana faces changes this week"),make("Al Jazeera","https://www.aljazeera.com/news/fixture2","Cuba Havana officials announce plans"),make("NU.nl","https://www.nu.nl/fixture/3","Trump spreekt over Cuba"),make("De Telegraaf","https://www.telegraaf.nl/fixture/4","Cuba en Trump melden overleg"),make("TPO","https://tpo.nl/fixture/5","Cuba organiseert muziekfestival")];
+  let mut s=State::default();archive_news(&mut s,&rows,t,t);
+  let groups=provisional_topics_at(&s,t,&HashSet::new());assert_eq!(groups.len(),2);let sizes=groups.iter().map(|v|v["publisherCount"].as_u64().unwrap()).collect::<Vec<_>>();assert_eq!(sizes,vec![3,2]);
+  assert!(groups.iter().all(|g|g["status"]=="bronoverzicht"&&g["eligibleCount"]==0&&g["acceptedCount"]==0&&g["sources"].as_array().unwrap().iter().any(|v|v["title"]==g["title"]&&v["publisher"]==g["representativePublisher"])));
+  assert!(!serde_json::to_string(&groups).unwrap().contains("Do not put the source excerpt"));
+  let covered=HashSet::from([rows[0].key.clone()]);assert_eq!(provisional_topics_at(&s,t,&covered).len(),1);
+  let matched=make("CBS","https://www.cbs.nl/nl-nl/nieuws/2026/01/fixture","Cuba Havana publiceert nieuwe cijfers");
+  let isolated=make("Global Voices","https://globalvoices.org/2026/01/01/fixture/","Fictieve onafhankelijke bibliotheek opent");
+  archive_news(&mut s,&[matched.clone(),isolated],t,t);assert_eq!(s.news_archive[next_read(&s,t).unwrap()].key,matched.key);
  }
  #[test]fn long_article_chunks_are_complete_and_do_not_fake_coverage(){
   let p=vec![json!((0..400).map(|i|format!("woord{i}")).collect::<Vec<_>>().join(" ")),json!((400..750).map(|i|format!("woord{i}")).collect::<Vec<_>>().join(" "))];

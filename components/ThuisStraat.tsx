@@ -11,6 +11,7 @@ import { LICHTPUNTEN, lichtClip } from "@/lib/hue/street";
 import { ThuisStraatDebug } from "./ThuisStraatDebug";
 
 type Props = {
+  zichtbaar?:boolean;
   lampen: HueLamp[];
   gekoppeld: boolean;
   eigenHuis: number;
@@ -68,17 +69,18 @@ function gedeeldeStijl(kleur: string, opacity: number, mask: string, clipPath?: 
   };
 }
 
-export function ThuisStraat({ lampen, gekoppeld, eigenHuis, customLichten, gewenst, weerConditie }: Props) {
+export function ThuisStraat({ zichtbaar=true,lampen, gekoppeld, eigenHuis, customLichten, gewenst, weerConditie }: Props) {
   const debugAan = useHueDebugAan();
   const [debug, zetDebug] = useState<HueDebugState>(STANDAARD_DEBUG);
   const [nu, zetNu] = useState(() => new Date());
 
   useEffect(() => {
+    if(!zichtbaar)return;zetNu(new Date());
     const timer = window.setInterval(() => { if (!document.hidden) zetNu(new Date()); }, 60_000);
     const bijZicht = () => { if (!document.hidden) zetNu(new Date()); };
     document.addEventListener("visibilitychange", bijZicht);
     return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", bijZicht); };
-  }, []);
+  }, [zichtbaar]);
 
   const vandaag = useMemo<ZonMaan>(() => berekenZonMaan(nu), [nu]);
   const debugTijd = debugAan && debug.modus === "auto" && debug.tijd ? new Date(debug.tijd).getTime() : null;

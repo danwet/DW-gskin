@@ -33,9 +33,6 @@ const voerUit = (actie: Actie) => sonos(fetch("/api/sonos", {
 }));
 const uitleg = (fout: unknown) => fout instanceof Error ? fout.message : "Sonos is tijdelijk niet beschikbaar.";
 
-// Laatste bekende status over de hele sessie, zodat de speler bij terugkeren
-// naar Thuis meteen verschijnt en de check op de achtergrond doordraait.
-let spelerCache: Status | undefined;
 
 export function SonosInstellingen() {
   const [status, zetStatus] = useState<Status>();
@@ -295,8 +292,8 @@ function SonosHoes({ src, reserve }: { src?: string; reserve?: string }) {
   </span>;
 }
 
-export function SonosSpeler({lokaalWeb=false}:{lokaalWeb?:boolean}) {
-  const [status, zetStatus] = useState<Status | undefined>(spelerCache);
+export function SonosSpeler({lokaalWeb=false,zichtbaar=true}:{lokaalWeb?:boolean;zichtbaar?:boolean}) {
+  const [status, zetStatus] = useState<Status | undefined>();
   const live = useYoutubeLive();
   const [melding, zetMelding] = useState("");
   const [busy, zetBusy] = useState(false);
@@ -309,32 +306,30 @@ export function SonosSpeler({lokaalWeb=false}:{lokaalWeb?:boolean}) {
   const wachtrij = useRef(Promise.resolve());
   const gemonteerd = useRef(false);
 
+  const laatsteLezing=useRef(0),heeftLezing=useRef(false);
+  useEffect(()=>{gemonteerd.current=true;return()=>{gemonteerd.current=false;window.clearTimeout(schuif.current);schuif.current=undefined;}},[]);
   useEffect(() => {
-    gemonteerd.current = true;
-    const controller = new AbortController();
+    if(!zichtbaar)return;
+    const controller = new AbortController();let lezen=false;
     const laad = () => {
-      if (actieveActies.current || schuif.current !== undefined) return;
-      const start = revisie.current;
+      if (lezen||actieveActies.current || schuif.current !== undefined||document.hidden||Date.now()-laatsteLezing.current<12_000) return;
+      lezen=true;laatsteLezing.current=Date.now();const start = revisie.current;
       void sonos(lokaalWeb ? thuisWebVerzoek("/sonos",{signal:controller.signal}) : fetch("/api/sonos", { cache: "no-store", signal: controller.signal })).then(data => {
         if (!controller.signal.aborted && start === revisie.current) {
-          spelerCache = data;
-          zetStatus(data);
+          heeftLezing.current=true;zetStatus(data);
           zetMelding("");
         }
       }).catch(fout => {
         if (!controller.signal.aborted && start === revisie.current) zetMelding(uitleg(fout));
-      });
+      }).finally(()=>{lezen=false;});
     };
     laad();
     const timer = window.setInterval(laad, 12_000);
     return () => {
-      gemonteerd.current = false;
-      controller.abort();
+      controller.abort();if(!heeftLezing.current)laatsteLezing.current=0;
       window.clearInterval(timer);
-      window.clearTimeout(schuif.current);
-      schuif.current = undefined;
     };
-  }, [lokaalWeb]);
+  }, [lokaalWeb,zichtbaar]);
 
   function stuur(actie: Actie): Promise<boolean> {
     const versie = ++revisie.current;
@@ -346,7 +341,6 @@ export function SonosSpeler({lokaalWeb=false}:{lokaalWeb?:boolean}) {
       if (lokaalWeb) await sonos(thuisWebVerzoek("/sonos",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(actie)}));
       else await voerUit(actie);
       const data = await sonos(lokaalWeb ? thuisWebVerzoek("/sonos") : fetch("/api/sonos", { cache: "no-store" }));
-      spelerCache = data;
       if (gemonteerd.current && versie === revisie.current) zetStatus(data);
       return true;
     }).catch(fout => { if (gemonteerd.current) zetMelding(uitleg(fout)); return false; }).finally(() => {

@@ -12,7 +12,7 @@ static LOCK:std::sync::Mutex<()>=std::sync::Mutex::new(());
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]struct Source{url:String,title:String,publisher:String,kind:String,lens:String,date:String,first_seen:u64,read_at:Option<u64>}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]struct Fact{url:String,candidate:String,dimension:String,claim:String,verified_at:u64,#[serde(default)]brand:Option<String>,#[serde(default)]observed_brands:Vec<String>}
 #[derive(Clone,Debug,Default,Serialize,Deserialize)]pub(crate) struct State{sources:Vec<Source>,fingerprints:Vec<String>,facts:Vec<Fact>,updated:u64,#[serde(default)]credit_attempts:u8,#[serde(default)]analysis:Vec<AnalysisReceipt>}
-const IDENTITY_STRATEGY:u8=2;
+const IDENTITY_STRATEGY:u8=3;
 #[derive(Clone,Debug,Serialize,Deserialize)]struct AnalysisReceipt{url:String,proof_hash:String,strategy:u8,outcome:String,attempts:u8,at:u64}
 fn analysis_digest(row:&Value)->Option<String>{
  let url=row["url"].as_str().and_then(public_url)?;
@@ -74,7 +74,23 @@ impl State{
  pub(crate) fn coverage(&self)->(usize,usize,usize,usize){let hosts=self.sources.iter().filter(|s|s.read_at.is_some()).map(|s|s.publisher.as_str()).collect::<BTreeSet<_>>().len();let own=self.facts.iter().filter(|f|f.dimension=="official").map(entity_key).collect::<BTreeSet<_>>().len();let reviews=self.facts.iter().filter(|f|f.dimension=="review").map(entity_key).collect::<BTreeSet<_>>().len();let both=self.facts.iter().filter(|f|f.dimension=="official"&&self.facts.iter().any(|g|g.dimension=="review"&&same_entity(f,g))).map(entity_key).collect::<BTreeSet<_>>().len();(hosts,own,reviews,both)}
  pub(crate) fn broad_ready(&self)->bool{self.sources.len()>=MIN_DISCOVERY&&self.coverage().3>=2}
  pub(crate) fn counts(&self)->(usize,usize,usize){(self.sources.len(),self.sources.iter().filter(|s|s.read_at.is_some()).count(),self.verified_urls().len())}
- pub(crate) fn refinements(&self,query:&str)->Vec<String>{let mut options=Vec::new();for f in &self.facts{if options.contains(&f.candidate){continue}let dims=self.facts.iter().filter(|v|v.candidate.eq_ignore_ascii_case(&f.candidate)).map(|v|v.dimension.as_str()).collect::<HashSet<_>>();if dims.contains("official")&&dims.contains("review"){continue}let tail=if !dims.contains("official"){"officiële voorzieningen kenmerken"}else{"onafhankelijke bezoekersrecensies beoordelingen"};let q=format!("{query} {} {tail}",f.candidate);if crate::public_info::public_parameters("web",&q,&q){options.push(f.candidate.clone());if options.len()>=3{break}}}options.into_iter().map(|candidate|{let dims=self.facts.iter().filter(|v|v.candidate.eq_ignore_ascii_case(&candidate)).map(|v|v.dimension.as_str()).collect::<HashSet<_>>();format!("{query} {candidate} {}",if !dims.contains("official"){"officiële voorzieningen kenmerken"}else{"onafhankelijke bezoekersrecensies beoordelingen"})}).collect()}
+ /// A verified entity can receive an official-source search in parallel
+ /// with broad discovery. Never turn retrieval into a fact.
+ pub(crate) fn refinements(&self,query:&str)->Vec<String>{
+  let mut out=Vec::new();let mut seen=HashSet::new();
+  for f in &self.facts{
+   let missing=if f.dimension=="review"&&!self.facts.iter().any(|g|g.dimension=="official"&&same_entity(g,f)){Some("officiële voorzieningen kenmerken")}else if f.dimension=="official"&&!self.facts.iter().any(|g|g.dimension=="review"&&same_entity(f,g)){Some("onafhankelijke bezoekersrecensies beoordelingen")}else{None};
+   let Some(tail)=missing else{continue};
+   let q=format!("{} {tail}",f.candidate);
+   if crate::public_info::public_parameters("web",&q,query)&&seen.insert(q.clone()){out.push(q);if out.len()>=3{break}}
+  }out
+ }
+ pub(crate) fn domain_audit(&self)->String{
+  let mut hosts=std::collections::BTreeMap::<String,(usize,usize,usize)>::new();
+  for source in &self.sources{if source.read_at.is_none(){continue}let Some(host)=domain_key(&source.url)else{continue};let counts=hosts.entry(host).or_default();counts.0+=1;if self.facts.iter().any(|f|f.url==source.url&&f.dimension=="official"){counts.1+=1}if self.facts.iter().any(|f|f.url==source.url&&f.dimension=="review"){counts.2+=1}}
+  let total=hosts.len();let mut ranked=hosts.into_iter().collect::<Vec<_>>();ranked.sort_by(|a,b|b.1.1.cmp(&a.1.1).then(b.1.2.cmp(&a.1.2)).then(b.1.0.cmp(&a.1.0)).then(a.0.cmp(&b.0)));
+  let shown=ranked.iter().take(10).map(|(h,(r,o,v))|format!("{h}: {r}/{o}/{v}")).collect::<Vec<_>>().join("; ");format!("Domeinen gelezen/eigen bron/review: {shown}; {} overige domeinen.",total.saturating_sub(10))
+ }
  pub(crate) fn retained_rows(&self)->Vec<Value>{let mut out=Vec::new();for source in &self.sources{let claims=self.facts.iter().filter(|f|f.url==source.url).take(4).collect::<Vec<_>>();if claims.is_empty(){continue}out.push(json!({"url":source.url,"titel":source.title,"bron":source.publisher,"brontype":source.kind,"research_lens":source.lens,"datum":source.date,"bronstatus":"gelezen","retained_evidence":true,"read_at_epoch":source.read_at,"broninhoud":claims.iter().map(|f|format!("{} ({}): {}",f.candidate,f.dimension,f.claim)).collect::<Vec<_>>().join(" ")}));}out}
 }
 #[derive(Clone,Deserialize,Serialize)]#[serde(deny_unknown_fields)]struct Draft{evidence_id:usize,candidate:String,dimension:String,claim:String}
@@ -107,16 +123,37 @@ fn remove_brand(candidate:&str,brand:&str)->Option<String>{
 /// and match its registrable host label. An intermediary name in a
 /// title suffix alone is not authority for another company's product.
 fn verified_site_brand(row:&Value,query:&str,candidate:&str)->Option<String>{
- let (title,heads,site)=page_identity(row)?;let host=row["bron"].as_str()?;let label=registrable_label(host)?.replace('-',"");
- let mut names=vec![site];names.extend(title.split(|c|matches!(c,'|'|'–'|'—')).map(str::trim).map(str::to_owned));
- for name in names{let n=words(&name);if n.is_empty()||n.len()>3||n.join("")!=label||label.len()<5{continue}
-  let brand=n.join(" ");if !literal_name(&brand,query)&&!literal_name(&brand,candidate){continue}
-  // The actual heading/title of this fetched page, not a search hit,
-  // must identify the precise property being compared.
+ let (title,heads,site)=page_identity(row)?;let host=row["bron"].as_str()?;let label=registrable_label(host)?.replace('-', "");
+ if label.len()<5{return None}
+ // A country suffix or descriptive site name must not hide an exact
+ // registrable brand. Only literal contiguous approved-topic tokens
+ // that exactly spell the host label qualify.
+ let mut names=words(query);names.extend(words(candidate));
+ for n in 1..=3{for part in names.windows(n){
+  if part.join("")!=label{continue}let brand=part.join(" ");
+  if !literal_name(&brand,&site)&&!literal_name(&brand,&title)&&!heads.iter().any(|h|literal_name(&brand,h)){continue}
   let property=remove_brand(candidate,&brand).unwrap_or_else(||words(candidate).join(" "));
   if property.is_empty()||property==brand||!heads.iter().chain(std::iter::once(&title)).any(|h|literal_name(&property,h)){continue}
   return Some(brand)
- }None
+ }}None
+}
+fn exact_entity_alias(candidate:&str,query:&str,actual:&str,identity:&str)->bool{
+ // For an independently reviewed entity, allow separately positioned
+ // literal brand/property names only when the full property is named
+ // in actual title/heading (not solely a search result) and brand in
+ // both approved topic and actual source.
+ let q=words(query);
+ for len in (1..=3).rev(){for part in q.windows(len){let brand=part.join(" ");if part.join("").len()<5||!literal_name(&brand,actual){continue}
+  if let Some(property)=remove_brand(candidate,&brand){if literal_name(&property,identity){return true}}
+ }}false
+}
+fn exclude_literal_entity(tokens:&[String],entity:&[String])->Vec<String>{
+ if entity.is_empty(){return tokens.to_vec()}let mut clean=Vec::new();let mut i=0;
+ while i<tokens.len(){if tokens[i..].starts_with(entity){i+=entity.len()}else{clean.push(tokens[i].clone());i+=1}}clean
+}
+fn copies_substantive_source(claim:&str,excerpt:&str,entity:&str)->bool{
+ let name=words(entity);let c=exclude_literal_entity(&words(claim),&name);let e=exclude_literal_entity(&words(excerpt),&name);
+ c.windows(8).any(|p|e.windows(8).any(|q|q==p))
 }
 fn observed_brand_terms(query:&str,actual:&str)->Vec<String>{
  let q=words(query);let mut out=Vec::new();
@@ -166,7 +203,8 @@ fn validate_draft(rows:&[Value],spans:&[Span],value:&Value,query:&str)->Result<A
  let url=row["url"].as_str().and_then(public_url).ok_or("evidence_source_invalid")?;
  let identity=page_identity(row);let actual=if let Some((title,heads,site))=identity.as_ref(){format!("{title} {} {site} {excerpt}",heads.join(" "))}else{excerpt.to_owned()};
  let brand=verified_site_brand(row,query,&n);
- let literal=literal_name(&n,&actual)||brand.as_deref().and_then(|b|remove_brand(&n,b)).is_some_and(|alias|literal_name(&alias,&actual));
+ let identity_text=identity.as_ref().map(|(title,heads,_)|format!("{title} {}",heads.join(" "))).unwrap_or_default();
+ let literal=literal_name(&n,&actual)||brand.as_deref().and_then(|b|remove_brand(&n,b)).is_some_and(|alias|literal_name(&alias,&identity_text))||exact_entity_alias(&n,query,&actual,&identity_text);
  // A separately spelled brand alias may be accepted only if both exact
  // portions occur in real page metadata, and the brand is in the approved
  // public topic. This also handles a review page title with a brand suffix.
@@ -176,7 +214,7 @@ fn validate_draft(rows:&[Value],spans:&[Span],value:&Value,query:&str)->Result<A
  let provider=brand.is_some()||canonical_brand_match(&n,row["bron"].as_str().unwrap_or(""))&&literal_name(&n,excerpt);
  if draft.dimension=="official"&&!provider&&row["brontype"]!="primaire_bron"{return Err("provider_identity_unconfirmed")}
  if draft.dimension=="review"&&provider{return Err("review_is_provider_claim")}
- if words(&claim).windows(8).any(|p|words(excerpt).windows(8).any(|q|q==p)){return Err("claim_copies_source")}
+ if copies_substantive_source(&claim,excerpt,&n){return Err("claim_copies_source")}
  draft.candidate=n;Ok(Accepted{draft,url,source:span.source,literal_evidence:span.text.clone(),brand:if provider{brand}else{None},observed_brands:observed})
 }
 fn accepted_drafts(rows:&[Value],spans:&[Span],v:Value,query:&str)->(Vec<Accepted>,std::collections::BTreeMap<&'static str,usize>){
@@ -210,7 +248,11 @@ async fn verify_batch(owner:&str,root:&str,query:&str,epoch:u64,rows:&[Value],de
  let all=(0..rows.len()).collect::<BTreeSet<_>>();
  let draft=match crate::office::scout_extraction_checked(EXTRACT,source.clone(),extraction_schema(&spans),65).await{Ok(v)=>v,Err(code)=>{crate::office::log_event(owner,"onderzoek","comparison_extraction_failed","Scout extractie niet afgerond",code,false);return note_analysis(owner,root,query,epoch,rows,&all,"temporary")}};
  let selected=draft["facts"].as_array().into_iter().flatten().filter_map(|d|d["evidence_id"].as_u64().and_then(|i|usize::try_from(i).ok()).and_then(|i|spans.get(i)).map(|s|s.source)).collect::<BTreeSet<_>>();
- let (drafts,rejected)=accepted_drafts(rows,&spans,draft,query);
+ let (drafts,rejected)=accepted_drafts(rows,&spans,draft.clone(),query);
+ let mut host_rejections=std::collections::BTreeMap::<(String,&'static str),usize>::new();
+ for v in draft["facts"].as_array().into_iter().flatten().take(2){if let Err(reason)=validate_draft(rows,&spans,v,query){if let Some(host)=v["evidence_id"].as_u64().and_then(|i|usize::try_from(i).ok()).and_then(|i|spans.get(i)).and_then(|s|rows.get(s.source)).and_then(|r|r["url"].as_str()).and_then(domain_key){*host_rejections.entry((host,reason)).or_default()+=1}}}
+ for ((host,reason),count) in host_rejections{crate::office::log_event(owner,"onderzoek","comparison_source_guard","Scout broncontrole per domein",&format!("{host}: {reason}={count}"),false);}
+
  for (reason,count) in rejected{crate::office::log_event(owner,"onderzoek","comparison_draft_rejected","Scout bronvoorstel lokaal afgewezen",&format!("{reason}: {count}"),false);}
  if drafts.is_empty(){diag(owner,"no_valid_indexed_evidence");return if selected.is_empty(){note_analysis(owner,root,query,epoch,rows,&all,"temporary")}else{note_analysis(owner,root,query,epoch,rows,&selected,"rejected")}}
  drop(scout);if auth(owner,root,query,epoch).is_none(){return None}
@@ -252,12 +294,20 @@ pub(crate) async fn verify_and_store(owner:&str,root:&str,query:&str,data:&Value
 #[cfg(test)]mod tests{use super::*;
  fn source(url:&str)->Value{json!({"url":url,"titel":"Atlas verblijf", "bron":reqwest::Url::parse(url).unwrap().host_str().unwrap(),"brontype":"publicatie","research_lens":"official","bronstatus":"gelezen","broninhoud":"Atlas verblijf heeft een zwembad. Bezoekers kunnen de aparte sportzaal gebruiken. De bron beschrijft de toegankelijke openbare voorzieningen."})}
  #[test]fn actual_heading_brand_alias_and_distinct_review_domains(){
-  let mut own=source("https://atlas.example/vakantiepark-de-fjord");own["titel"]=json!("Oude zoekkop");own["page_identity"]=json!({"title":"Vakantiepark De Fjord | Atlas","headings":["De Fjord"],"site_name":"Atlas","host":"atlas.example"});own["broninhoud"]=json!("De Fjord heeft volgens het park een zwembad. Bezoekers kunnen de sportzaal gebruiken en bij de aanbieder reserveren.");
+  let mut own=source("https://atlas.example/vakantiepark-de-fjord");own["titel"]=json!("Oude zoekkop");own["page_identity"]=json!({"title":"Vakantiepark De Fjord | Atlas","headings":["De Fjord"],"site_name":"Atlas Nederland vakantieparken","host":"atlas.example"});own["broninhoud"]=json!("De Fjord heeft volgens het park een zwembad. Bezoekers kunnen de sportzaal gebruiken en bij de aanbieder reserveren.");
   let rows=[own.clone()];let spans=evidence_spans(&rows);let claim=json!({"facts":[{"evidence_id":0,"candidate":"Atlas De Fjord","dimension":"official","claim":"Volgens de aanbieder beschikt het verblijf over een zwembad."}]});let (approved,errors)=accepted_drafts(&rows,&spans,claim.clone(),"Atlas vakantieparken reviews");assert!(errors.is_empty());assert_eq!(approved[0].brand.as_deref(),Some("atlas"));assert_eq!(approved[0].source,0);
   let mut intermediary=own.clone();intermediary["url"]=json!("https://booking.example/atlas-de-fjord");intermediary["bron"]=json!("booking.example");intermediary["page_identity"]=json!({"title":"Atlas De Fjord | Booking","headings":["Atlas De Fjord"],"site_name":"Booking","host":"booking.example"});let rows2=[intermediary.clone()];let spans2=evidence_spans(&rows2);let (a,r)=accepted_drafts(&rows2,&spans2,claim,"Atlas vakantieparken reviews");assert!(a.is_empty());assert_eq!(r.get("provider_identity_unconfirmed"),Some(&1));
   let official=Fact{url:"https://atlas.example/de-fjord".into(),candidate:"Atlas De Fjord".into(),dimension:"official".into(),claim:"Fictieve bevestigde voorziening".into(),verified_at:now(),brand:Some("atlas".into()),observed_brands:vec!["atlas".into()]};
   let mut review=Fact{url:"https://reviews.example/de-fjord".into(),candidate:"De Fjord".into(),dimension:"review".into(),claim:"Fictieve bezoekerservaring".into(),verified_at:now(),brand:None,observed_brands:vec!["atlas".into()]};assert!(same_entity(&official,&review));review.url="https://sub.atlas.example/de-fjord".into();assert!(!same_entity(&official,&review));review.url="https://reviews.example/de-fjord".into();review.observed_brands.clear();assert!(!same_entity(&official,&review));
   let mut s=State::default();collect(&mut s,&json!({"items":[own.clone(),intermediary.clone()]}),now());remember_analysis(&mut s,&own,"rejected",now());assert!(s.excluded_read_urls().contains(&own["url"].as_str().unwrap().to_owned()));assert!(s.shortlist_rows().iter().all(|r|r["url"]!=own["url"]));assert!(!serde_json::to_string(&s).unwrap().contains("Bezoekers kunnen"));s.analysis[0].strategy=1;assert!(!s.excluded_read_urls().contains(&own["url"].as_str().unwrap().to_owned()));
+ }
+ #[test]fn targeted_official_gap_and_entity_copy_guard(){
+  let mut review=source("https://reviews.example/de-fjord");review["page_identity"]=json!({"title":"De Fjord | Atlas bezoekerservaringen","headings":["De Fjord"],"site_name":"Reviews","host":"reviews.example"});review["broninhoud"]=json!("Bezoekers van De Fjord melden een fijn zwembad, maar een te drukke sportzaal. Atlas wordt genoemd als aanbieder van dit verblijf.");
+  let rows=[review.clone()];let spans=evidence_spans(&rows);let claim=json!({"facts":[{"evidence_id":0,"candidate":"Atlas De Fjord","dimension":"review","claim":"Gasten waarderen het zwembad, maar ervaren drukte in de sportzaal."}]});
+  let (accepted,errors)=accepted_drafts(&rows,&spans,claim,"Atlas vakantieparken reviews");assert!(errors.is_empty());assert_eq!(accepted.len(),1);assert!(accepted[0].brand.is_none());
+  let mut state=State::default();state.facts.push(Fact{url:"https://reviews.example/de-fjord".into(),candidate:"Atlas De Fjord".into(),dimension:"review".into(),claim:"Gasten waarderen het zwembad.".into(),verified_at:now(),brand:None,observed_brands:vec!["atlas".into()]});assert_eq!(state.refinements("Atlas vakantieparken reviews"),vec!["Atlas De Fjord officiële voorzieningen kenmerken"]);assert!(!state.broad_ready());
+  assert!(!copies_substantive_source("Het fictieve Atlas Grote Blauwe Fjord Vakantiepark aan Zee heeft een zwembad.","Het fictieve Atlas Grote Blauwe Fjord Vakantiepark aan Zee heeft een zwembad.","Atlas Grote Blauwe Fjord Vakantiepark aan Zee"));
+  assert!(copies_substantive_source("Atlas De Fjord heeft een groot zwembad en een uitstekend onderhouden sportzaal.","Atlas De Fjord heeft een groot zwembad en een uitstekend onderhouden sportzaal.","Atlas De Fjord"));
  }
  #[test]fn indexed_scout_evidence_is_exact_and_source_bound(){
   let a=source("https://atlas.example/park");let mut b=source("https://fjord.example/park");b["titel"]=json!("Fjord verblijf");b["broninhoud"]=json!("Fjord verblijf heeft een sportzaal. Geen zwembad volgens het actuele openbare aanbod.");

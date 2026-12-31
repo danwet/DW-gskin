@@ -4824,3 +4824,17 @@ html.dark .focus-opdracht-register{--op-ok:#9fdfc2;--op-ok-bg:#324d43;--op-wait:
 .dark [data-topbar-depth=true] :is(button[data-sam-mute],button[data-agent-center-knop],button[data-meldingenknop]):active>svg,.dark [data-topbar-depth=true] :is(button[data-agent-center-knop],button[data-meldingenknop])[aria-expanded=true]>svg{filter:drop-shadow(0 0 0 transparent)}
 @media(prefers-reduced-motion:reduce){[data-topbar-depth=true] :is(button[data-sam-mute],button[data-agent-center-knop],button[data-meldingenknop])>svg{transition:none}}
 @media(min-width:1024px){.focus-kaart-freeze-melding{position:absolute;top:56px;right:25px;padding:8px 12px;border-radius:12px;z-index:3;font-size:12px;color:var(--ink);pointer-events:none}}
+
+/* Redactionele onderwerpen in afwachting: bronkoppen, geen eigen artikel. */
+.newsy-pending{margin-top:22px;border-top:1px solid var(--atelier-line);padding-top:8px}
+.newsy-pending-uitleg{font-size:11px;color:var(--atelier-muted);margin:0 0 8px;line-height:1.45}
+.newsy-pending-topic{border-bottom:1px solid var(--atelier-line);padding:9px 0}
+.newsy-pending-topic summary{cursor:pointer;list-style:none;display:grid;gap:3px;padding-right:13px;position:relative}
+.newsy-pending-topic summary::-webkit-details-marker{display:none}
+.newsy-pending-topic summary::after{content:"+";position:absolute;right:0;top:14px;color:var(--atelier-muted)}
+.newsy-pending-topic[open] summary::after{content:"−"}
+.newsy-pending-topic summary>span{font-size:14px;font-weight:600;line-height:1.35;color:var(--ink)}
+.newsy-pending-topic small{font-size:11px;color:var(--atelier-muted);line-height:1.35}
+.newsy-pending-topic ul{list-style:none;padding:9px 0 0 10px;margin:0;display:grid;gap:8px}
+.newsy-pending-topic li{display:grid;gap:3px}
+.newsy-pending-topic li>a{font-size:12px;line-height:1.4;color:var(--atelier-accent);overflow-wrap:anywhere}

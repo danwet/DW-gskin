@@ -10,7 +10,11 @@ export type DossierKop={id:string;title:string;updatedAt:number;revision:number;
 export type DossierBron={id:string;publisher:NewsyBron;title:string;url:string;publishedAt:number;readAt:number;author:string;license:string;licenseUrl:string;revision?:string};
 export type DossierAlinea={text:string;sourceIds:string[];kind:'feit'|'bronclaim'|'analyse'|'opinie'|'onzeker'};
 export type DossierDetail=DossierKop&{paragraphs:DossierAlinea[];sources:DossierBron[];change:string;firstPublishedAt:number};
-export type DossierPagina={items:DossierKop[];nextCursor:string|null};
+export type PendingReading='alleen_bronbericht'|'wacht_op_lezen'|'wacht_op_analyse'|'wacht_op_kwaliteit'|'volledig'|'gedeeltelijk'|'niet_toegestaan'|'niet_beschikbaar';
+export type PendingTopicStatus='bronoverzicht'|'wacht_op_lezen'|'wacht_op_analyse'|'wacht_op_dossier';
+export type PendingTopicSource={id:string;publisher:NewsyBron;title:string;url:string;publishedAt:number;kind:DossierSoort;reading:PendingReading};
+export type PendingTopic={id:string;title:string;representativePublisher:NewsyBron;updatedAt:number;status:PendingTopicStatus;sources:PendingTopicSource[];publisherCount:number;eligibleCount:number;acceptedCount:number};
+export type DossierPagina={items:DossierKop[];nextCursor:string|null;pendingTopics?:PendingTopic[]};
 export const geldigDossierId=(id:unknown):id is string=>typeof id==='string'&&/^[a-f0-9]{64}$/.test(id);
 export const geldigeDossierRevisie=(r:unknown):r is number=>typeof r==='number'&&Number.isSafeInteger(r)&&r>0;
 const tekst=(v:unknown,max:number,empty=false):v is string=>typeof v==='string'&&Array.from(v).length<=max&&(empty||!!v.trim())&&!/[\p{Cc}<>]/u.test(v);
@@ -35,11 +39,27 @@ function bron(v:unknown):DossierBron|null{
  try{const u=new URL(v.url);if(u.protocol!=='https:'||u.port||u.username||u.password||u.search||u.hash||u.pathname.length<2||!(NEWSY_BRONNEN[publisher].links as readonly string[]).includes(u.hostname)||publisher==='Europese Commissie'&&u.hostname!=='commission.europa.eu')return null;}catch{return null;}
  return {id:v.id,publisher,title:v.title,url:v.url,publishedAt:v.publishedAt,readAt:v.readAt,author:v.author,license,licenseUrl,...(geldigDossierId(v.revision)?{revision:v.revision}:{})};
 }
+const bekendeBron=(v:unknown):v is NewsyBron=>typeof v==='string'&&Object.hasOwn(NEWSY_BRONNEN,v);
+const readingStatus=(v:unknown):v is PendingReading=>typeof v==='string'&&['alleen_bronbericht','wacht_op_lezen','wacht_op_analyse','wacht_op_kwaliteit','volledig','gedeeltelijk','niet_toegestaan','niet_beschikbaar'].includes(v);
+function pendingBron(v:unknown):PendingTopicSource|null{
+ if(!bridgeExact(v,['id','publisher','title','url','publishedAt','kind','reading'])||!geldigDossierId(v.id)||!bekendeBron(v.publisher)||!tekst(v.title,180)||!tekst(v.url,600)||!tijd(v.publishedAt)||!(v.kind==='bericht'||v.kind==='analyse'||v.kind==='opinie')||!readingStatus(v.reading))return null;
+ try{const u=new URL(v.url);if(u.protocol!=='https:'||u.port||u.username||u.password||u.search||u.hash||u.pathname.length<2||!(NEWSY_BRONNEN[v.publisher].links as readonly string[]).includes(u.hostname))return null;if(v.reading==='volledig'&&(!Object.hasOwn(licenties,v.publisher)||v.publisher==='Europese Commissie'&&u.hostname!=='commission.europa.eu'))return null;}catch{return null;}
+ return {id:v.id,publisher:v.publisher,title:v.title,url:v.url,publishedAt:v.publishedAt,kind:v.kind,reading:v.reading};
+}
+function pendingTopic(v:unknown):PendingTopic|null{
+ if(!bridgeExact(v,['id','title','representativePublisher','updatedAt','status','sources','publisherCount','eligibleCount','acceptedCount'])||!geldigDossierId(v.id)||!tekst(v.title,180)||!bekendeBron(v.representativePublisher)||!tijd(v.updatedAt)||!(v.status==='bronoverzicht'||v.status==='wacht_op_lezen'||v.status==='wacht_op_analyse'||v.status==='wacht_op_dossier')||!Array.isArray(v.sources)||v.sources.length<1||v.sources.length>5||!Number.isSafeInteger(v.publisherCount)||!Number.isSafeInteger(v.eligibleCount)||!Number.isSafeInteger(v.acceptedCount))return null;
+ const sources:PendingTopicSource[]=[],ids=new Set<string>();for(const raw of v.sources){const b=pendingBron(raw);if(!b||ids.has(b.id)||b.publishedAt>v.updatedAt)return null;ids.add(b.id);sources.push(b);}
+ const eligible=v.eligibleCount as number,accepted=v.acceptedCount as number,counts=new Set(sources.map(b=>b.publisher)).size;const allowed=sources.filter(b=>Object.hasOwn(licenties,b.publisher)&&new URL(b.url).hostname===({CBS:'www.cbs.nl','Global Voices':'globalvoices.org','Europese Commissie':'commission.europa.eu'} as const)[b.publisher as keyof typeof licenties]).length;
+ if(counts!==v.publisherCount||eligible!==allowed||sources.length===1&&eligible===0||v.updatedAt!==Math.max(...sources.map(s=>s.publishedAt))||accepted<0||accepted>eligible||accepted!==sources.filter(s=>s.reading==='volledig').length||!sources.some(s=>s.publisher===v.representativePublisher&&s.title===v.title))return null;
+ if((v.status==='bronoverzicht')!==(eligible===0)||v.status==='wacht_op_dossier'&&accepted===0)return null;
+ return {id:v.id,title:v.title,representativePublisher:v.representativePublisher,updatedAt:v.updatedAt,status:v.status,sources,publisherCount:counts,eligibleCount:eligible,acceptedCount:accepted};
+}
 export function leesNewsyDossierPagina(raw:unknown):DossierPagina|null{
- if(!bridgeExact(raw,['items','nextCursor'])||!Array.isArray(raw.items)||raw.items.length>40)return null;const items:DossierKop[]=[],ids=new Set<string>();
+ if(!(bridgeExact(raw,['items','nextCursor'])||bridgeExact(raw,['items','nextCursor','pendingTopics']))||!Array.isArray(raw.items)||raw.items.length>40)return null;const items:DossierKop[]=[],ids=new Set<string>();
  for(const row of raw.items){if(!bridgeExact(row,headKeys))return null;const item=kop(row);if(!item||ids.has(item.id))return null;ids.add(item.id);items.push(item);}
  const next=raw.nextCursor;if(next!==null&&(typeof next!=='string'||!items.length||next!==`${items.at(-1)!.updatedAt}:${items.at(-1)!.id}`))return null;
- return {items,nextCursor:next};
+ const pendingTopics:PendingTopic[]=[];if('pendingTopics' in raw){if(!Array.isArray(raw.pendingTopics)||raw.pendingTopics.length>8)return null;for(const row of raw.pendingTopics){const p=pendingTopic(row);if(!p||ids.has(p.id))return null;ids.add(p.id);pendingTopics.push(p);}}
+ return {items,nextCursor:next,...('pendingTopics' in raw?{pendingTopics}:{})};
 }
 export function leesNewsyDossierDetail(raw:unknown,id:string):DossierDetail|null{
  if(!bridgeExact(raw,[...headKeys,'paragraphs','sources','change','firstPublishedAt']))return null;const head=kop(raw);if(!head||head.id!==id||!tijd(raw.firstPublishedAt)||raw.firstPublishedAt>head.updatedAt||!tekst(raw.change,300,true)||!Array.isArray(raw.sources)||raw.sources.length!==head.sourceCount||!Array.isArray(raw.paragraphs)||raw.paragraphs.length<1||raw.paragraphs.length>5)return null;
