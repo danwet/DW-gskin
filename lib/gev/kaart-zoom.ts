@@ -2,7 +2,7 @@
  * routes, provider calls, or server setting sync. */
 export type KaartZoom={rust:number;straat:number};
 export const KAART_ZOOM_STANDAARD:Readonly<KaartZoom>={rust:120,straat:7};
-export const KAART_ZOOM_GRENZEN={rust:{min:30,max:300,step:5},straat:{min:3.5,max:40,step:.5}} as const;
+export const KAART_ZOOM_GRENZEN={rust:{min:7,max:300,step:1},straat:{min:3.5,max:40,step:.5}} as const;
 export const KAART_ZOOM_EVENT='focus:kaart-zoom';
 export type KaartZoomEvent={account:string;zoom:KaartZoom};
 const key=(account:string)=>'focus:kaart-zoom:v1:'+account.trim().toLowerCase();
