@@ -1,5 +1,6 @@
 /** UI-only acknowledgement of genuinely blocked, pending speech. An open
- * assignment/decision is not itself an undelivered notification. */
+ * assignment/decision is separate from an undelivered notification and persists
+ * until the authoritative native decision is answered or closed. */
 export type ErkendeSignalen={owner:string;keys:readonly string[]};
 export type Spraakblokkade={muted:boolean;lockKnown:boolean;locked:boolean;budgetPaused:boolean};
 export function wachtendSpraaksignaal(pending:boolean,toestand:Spraakblokkade):boolean{
@@ -11,4 +12,4 @@ export function filterErkendeSignalen(state:ErkendeSignalen,owner:string,melding
  return keys.length===state.keys.length?state:{owner,keys};
 }
 export function erkendNaKlik(state:ErkendeSignalen,owner:string,keys:readonly string[]):ErkendeSignalen{return {owner,keys:[...new Set([...(state.owner===owner?state.keys:[]),...keys])]};}
-export function speakerActie(_muted:boolean,knippert:boolean):"erken"|"toggle"{return knippert?"erken":"toggle";}
+export function speakerActie(_muted:boolean,knippert:boolean,besluitWacht=false):"erken"|"wacht"|"toggle"{return knippert?"erken":besluitWacht?"wacht":"toggle";}

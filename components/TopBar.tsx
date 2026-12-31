@@ -7,6 +7,7 @@ import { leesSamMute,leesSamMuteAandacht,leesSamMuteAandachtSleutels,abonneerSam
 import { useApp } from "./AppProvider";
 import { NotificationsBell } from "./NotificationsBell";
 import {AgentTeamPopup} from "@/components/AgentTeamPopup";
+import {useAssignmentAttention} from "@/lib/assignment-attention";
 import {filterErkendeSignalen,erkendNaKlik,speakerActie,type ErkendeSignalen} from "@/lib/speaker-aandacht";
 const GEEN_MELDINGSSLEUTELS:readonly string[]=[];
 import { useNotificaties } from "./use-notificaties";
@@ -23,15 +24,18 @@ export function TopBar({ atelier = false, hideWeather = false }: { atelier?: boo
   const muteAandacht=useSyncExternalStore(abonneerSamMute,leesSamMuteAandacht,()=>false);
   const meldingsSleutels=useSyncExternalStore(abonneerSamMute,leesSamMuteAandachtSleutels,()=>GEEN_MELDINGSSLEUTELS);
   const eigenaar=account?.email?.trim().toLowerCase()??"";
+  const besluitAandacht=useAssignmentAttention(account?.email,!!desktop);
+  const wachtBesluit=besluitAandacht.available&&besluitAandacht.refs.length>0;
   const [erkend,zetErkend]=useState<ErkendeSignalen>({owner:"",keys:[]});
   const meldingKeys=meldingsSleutels.length?meldingsSleutels.map(k=>"melding:"+k):muteAandacht?["melding:pending"]:[];
   const erkendActueel=filterErkendeSignalen(erkend,eigenaar,meldingKeys);
   useEffect(()=>{zetErkend(s=>filterErkendeSignalen(s,eigenaar,meldingKeys));},[eigenaar,meldingsSleutels,muteAandacht]);
   const wachtMeldingen=muteAandacht&&meldingKeys.some(k=>!erkendActueel.keys.includes(k));
   const klikSpeaker=()=>{
-    if(speakerActie(muted,wachtMeldingen)==="erken"){
+    if(speakerActie(muted,wachtMeldingen,wachtBesluit)==="erken"){
       zetErkend(s=>erkendNaKlik(s,eigenaar,meldingKeys));return;
     }
+    if(wachtBesluit)return;
     void zetSamMute(!muted);
   };
   // Op schermen zonder inbox (zoals Uploaden) haalt de bel zelf de berichten op,
@@ -45,7 +49,7 @@ export function TopBar({ atelier = false, hideWeather = false }: { atelier?: boo
           Geen padding hier: de belknop zelf vult het eiland, zodat het hele
           zichtbare vlak klikbaar is. */}
       <div className={atelier ? "flex items-center" : "glas-balk mx-auto flex items-center rounded-full"}>
-        {account?.email&&(desktop?<SamMuteKnop muted={muted} wacht={wachtMeldingen} onToggle={klikSpeaker}/>:breed?<WebSamMuteKnop account={account.email}/>:null)}
+        {account?.email&&(desktop?<SamMuteKnop muted={muted} wacht={wachtMeldingen||wachtBesluit} besluitWacht={wachtBesluit} onToggle={klikSpeaker}/>:breed?<WebSamMuteKnop account={account.email}/>:null)}
         {atelier&&desktop&&hideWeather&&account?.email&&<AgentTeamPopup/>}
         <NotificationsBell
           items={topBar ? topBar.missedItems : eigen.gemist}

@@ -8,7 +8,7 @@ export type OpdrachtGate={stage:keyof typeof opdrachtGate;tijd:number;evidence:k
 export const onderzoekFase={searching:"Bronnen zoeken",reading:"Bronnen lezen",evaluating:"Bronnen beoordelen",completed:"Onderzoeksresultaat gereed",partial:"Gedeeltelijk resultaat"} as const;
 export type OnderzoekVoortgang={phase:keyof typeof onderzoekFase;batches:number;candidates:number;inspected:number;updated:number};
 export type OnderzoekStatus={progress:OnderzoekVoortgang|null;result_available:boolean;result_partial:boolean|null;result_updated:number|null};
-export type Opdracht={id:string;reference:string;parent:string|null;role:keyof typeof opdrachtRol;origin:"native"|"remote";kind:keyof typeof opdrachtSoort;instruction:string;status:keyof typeof opdrachtStatus;evidence:keyof typeof opdrachtBewijs;created:number;updated:number;can_cancel?:boolean;can_prepare_memo?:boolean;can_retry?:boolean;can_redesign?:boolean;operation_phase?:unknown;delivery?:{postit_delivered?:boolean;provider_verified?:boolean;with_limits?:boolean}|null;agent_name?:string;continuationDue?:number;continuationRole?:"onderzoek"|"sam"|"ontwerp";research_status?:OnderzoekStatus|null;retry_of?:string|null;historical_attempt?:boolean;required_gates?:(keyof typeof opdrachtGate)[];gates?:OpdrachtGate[]};
+export type Opdracht={id:string;reference:string;parent:string|null;role:keyof typeof opdrachtRol;origin:"native"|"remote";kind:keyof typeof opdrachtSoort;instruction:string;status:keyof typeof opdrachtStatus;evidence:keyof typeof opdrachtBewijs;created:number;updated:number;can_cancel?:boolean;can_prepare_memo?:boolean;can_retry?:boolean;can_redesign?:boolean;decisionQuestion?:string|null;pending_reason?:unknown;operation_phase?:unknown;delivery?:{postit_delivered?:boolean;provider_verified?:boolean;with_limits?:boolean}|null;agent_name?:string;continuationDue?:number;continuationRole?:"onderzoek"|"sam"|"ontwerp";research_status?:OnderzoekStatus|null;retry_of?:string|null;historical_attempt?:boolean;required_gates?:(keyof typeof opdrachtGate)[];gates?:OpdrachtGate[]};
 export const geldigeOpdrachtReferentie=(v:unknown):v is string=>typeof v==="string"&&/^[0-9]{4}-[0-9]{4,12}(?:\.[0-9]{2})?$/.test(v);
 const id=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{32}$/.test(v);
 const key=<T extends object>(o:T,v:unknown):v is keyof T=>typeof v==="string"&&Object.hasOwn(o,v);
@@ -36,7 +36,7 @@ function geldigeOpdracht(v:unknown):v is Opdracht{
 }
 function projecteer(r:Opdracht):Opdracht {
  return {id:r.id,reference:r.reference,parent:r.parent,role:r.role,origin:r.origin,kind:r.kind,instruction:r.instruction,status:r.status,evidence:r.evidence,created:r.created,updated:r.updated,
-  can_cancel:r.can_cancel===true,can_prepare_memo:r.can_prepare_memo===true,can_retry:r.can_retry===true,can_redesign:r.can_redesign===true,operation_phase:r.operation_phase==="verified"?"verified":undefined,delivery:r.delivery?.postit_delivered===true&&r.delivery?.provider_verified===true?{postit_delivered:true,provider_verified:true,with_limits:r.delivery.with_limits===true}:null,continuationDue:geldigeTeamVoortzetting(r)?r.continuationDue:undefined,continuationRole:geldigeTeamVoortzetting(r)?r.continuationRole:undefined,agent_name:typeof r.agent_name==="string"&&r.agent_name.trim()&&Array.from(r.agent_name).length<=40&&!/[\u0000-\u001f\u007f]/.test(r.agent_name)?r.agent_name.trim():undefined,research_status:leesOnderzoekStatus(r.research_status),retry_of:id(r.retry_of)?r.retry_of:null,historical_attempt:r.historical_attempt===true,
+  can_cancel:r.can_cancel===true,can_prepare_memo:r.can_prepare_memo===true,can_retry:r.can_retry===true,can_redesign:r.can_redesign===true,decisionQuestion:r.parent===null&&r.status==="awaiting_daan"&&typeof r.decisionQuestion==="string"&&r.decisionQuestion.trim().length>0&&Array.from(r.decisionQuestion).length<=600&&!/[\u0000-\u001f\u007f]/.test(r.decisionQuestion)?r.decisionQuestion.trim():null,pending_reason:typeof r.pending_reason==="string"&&["team_continues","awaiting_entity_choice","awaiting_output_choice","awaiting_qa","awaiting_evidence","ready_product","unknown_write"].includes(r.pending_reason)?r.pending_reason:null,operation_phase:r.operation_phase==="verified"?"verified":undefined,delivery:r.delivery?.postit_delivered===true&&r.delivery?.provider_verified===true?{postit_delivered:true,provider_verified:true,with_limits:r.delivery.with_limits===true}:null,continuationDue:geldigeTeamVoortzetting(r)?r.continuationDue:undefined,continuationRole:geldigeTeamVoortzetting(r)?r.continuationRole:undefined,agent_name:typeof r.agent_name==="string"&&r.agent_name.trim()&&Array.from(r.agent_name).length<=40&&!/[\u0000-\u001f\u007f]/.test(r.agent_name)?r.agent_name.trim():undefined,research_status:leesOnderzoekStatus(r.research_status),retry_of:id(r.retry_of)?r.retry_of:null,historical_attempt:r.historical_attempt===true,
   required_gates:r.required_gates??[],gates:(r.gates??[]).map(g=>({stage:g.stage,tijd:g.tijd,evidence:g.evidence,packages:[...g.packages],members:[...g.members]}))};
 }
 /** A malformed historical row must not conceal unrelated exact valid roots.
@@ -82,7 +82,19 @@ export const korteOpdrachtReferentie=(r:Opdracht)=>r.reference.slice(5);
 export function opdrachtZoekMatch(r:Opdracht,query:string){const hay=[r.reference,r.instruction,opdrachtAgentNaam(r),opdrachtRol[r.role],opdrachtSoort[r.kind],opdrachtStatusLabel(r)].join(" ").toLocaleLowerCase("nl-NL");return query.trim().toLocaleLowerCase("nl-NL").split(/\s+/).every(word=>hay.includes(word));}
 
 export function geldigeTeamVoortzetting(r:{status:string;continuationDue?:unknown;continuationRole?:unknown}):boolean{return r.status==="awaiting_daan"&&tijd(r.continuationDue)&&(r.continuationRole==="onderzoek"||r.continuationRole==="sam"||r.continuationRole==="ontwerp");}
-export function opdrachtStatusLabel(r:Opdracht):string{return geldigeTeamVoortzetting(r)?"Bij team · vervolg gepland":r.status==="confirmed"&&r.delivery?.with_limits===true?"Opgeleverd met beperkingen":opdrachtStatus[r.status];}
+export function opdrachtBesluitVraag(r:Opdracht):string|null{return r.parent===null&&r.status==="awaiting_daan"&&!geldigeTeamVoortzetting(r)&&typeof r.decisionQuestion==="string"&&r.decisionQuestion.trim()?r.decisionQuestion:null;}
+export function opdrachtStatusLabel(r:Opdracht):string{
+ if(geldigeTeamVoortzetting(r))return "Bij team · vervolg gepland";
+ if(r.status==="confirmed"&&r.delivery?.with_limits===true)return "Opgeleverd met beperkingen";
+ if(r.status==="awaiting_daan"){
+  if(opdrachtBesluitVraag(r))return "Wacht op mij";
+  if(r.pending_reason==="unknown_write")return "Opslag niet bevestigd";
+  if(r.pending_reason==="ready_product")return "Bij team · resultaat gereed";
+  if(r.pending_reason==="awaiting_evidence"||r.pending_reason==="awaiting_qa"||r.pending_reason==="team_continues")return "Bij team · vervolg";
+  return r.parent?"Vervolg wacht":"Vervolg niet bevestigd";
+ }
+ return opdrachtStatus[r.status];
+}
 
 export const VORMGEVING_HERZIEN_SCOPE="Geef Desi vrijheid voor een nieuwe vormgeving. Behoud de bestaande inhoud, bronnen en datum.";
 export function opdrachtKanVormgevingHerzien(r:Opdracht){return r.parent===null&&r.origin==="native"&&r.status==="confirmed"&&r.can_redesign===true&&r.operation_phase==="verified"&&r.delivery?.provider_verified===true&&r.delivery?.postit_delivered===true&&geldigeOpdrachtReferentie(r.reference)&&!r.reference.includes(".")&&r.historical_attempt!==true;}

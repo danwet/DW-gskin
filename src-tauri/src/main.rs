@@ -1040,7 +1040,7 @@ impl Desktop {
         }).await.ok().flatten();
         let latest=self.sessie().await.lock().await.clone();
         if latest!=cookie||!work_owner_matches(&latest,owner)||!screen_lock::permitted(true,epoch){return}
-        if let Some(enabled)=result{notes_voice::set_ready(owner,enabled);*probe=Some((probe_key,Instant::now(),true));crate::office::log_event(owner,"sam",if enabled{"notes_grant_restored"}else{"notes_grant_unavailable"},"Google Docs-koppeling gecontroleerd",if enabled{"De bestaande mapmachtiging is opnieuw bevestigd."}else{"Geen geldige bestaande mapmachtiging."},false);}
+        if let Some(enabled)=result{notes_voice::set_ready(owner,enabled);*probe=Some((probe_key,Instant::now(),true));crate::office::log_event(owner,"sam",if enabled{"notes_grant_restored"}else{"notes_grant_unavailable"},"Google Docs-koppeling gecontroleerd",if enabled{"De bestaande mapmachtiging is opnieuw bevestigd."}else{"Geen geldige bestaande mapmachtiging."},false);if enabled{phonic::ensure_research_continuation_worker(owner);}}
         else{notes_voice::set_ready(owner,false);crate::office::log_event(owner,"sam","notes_grant_check_failed","Google Docs-status nog niet bevestigd","De statuscontrole reageerde niet; geen notitietool ingeschakeld.",true);}
     }
     async fn notes_return(&self,data:Terug)->Response{

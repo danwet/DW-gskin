@@ -502,17 +502,25 @@ pub(crate) fn queue_research_continuation(owner:&str,root:&str)->bool{
     if !crate::assignment_register::queue_auto_research(owner,root){return false}
     ensure_research_continuation_worker(owner);true
 }
-fn ensure_research_continuation_worker(owner:&str){
+#[derive(Default)]struct ContinuationSeed{complete:bool,errors:u8}
+impl ContinuationSeed{
+    fn record(&mut self,committed:bool)->bool{if committed{self.complete=true;self.errors=0;true}else{self.errors=self.errors.saturating_add(1);false}}
+    fn exhausted(&self)->bool{self.errors>=3}
+}
+pub(crate) fn ensure_research_continuation_worker(owner:&str){
     if !notes_background_ok(owner){return}
     let owner=owner.to_owned();let Ok(mut slot)=AUTO_RESEARCH_WORKER.lock()else{return};if slot.as_deref()==Some(owner.as_str()){return}*slot=Some(owner.clone());drop(slot);
     tauri::async_runtime::spawn(async move{
-        let mut seeded=false;let mut recovered=false;let mut recovery_errors=0;
+        let mut seed=ContinuationSeed::default();let mut recovered=false;let mut recovery_errors=0;
         loop{
             if ACCOUNT.lock().ok().and_then(|a|a.clone())!=identity(&owner){break}
             if crate::screen_lock::locked(){tokio::time::sleep(Duration::from_secs(30)).await;continue}
             if !notes_background_ok(&owner){break}
-            if !seeded{crate::assignment_register::seed_stopped_auto(&owner);seeded=true;}
             if actief()||RESEARCH_JOBS.lock().ok().is_none_or(|j|!j.is_empty()){tokio::time::sleep(Duration::from_secs(30)).await;continue}
+            if !seed.complete&&!seed.record(crate::assignment_register::seed_stopped_auto(&owner)){
+                if seed.exhausted(){break}
+                tokio::time::sleep(Duration::from_secs(10)).await;continue
+            }
             let observed=AUTO_RESEARCH_INTERRUPTED.lock().ok().map(|p|p.iter().filter(|(o,_)|o==&owner).map(|(_,r)|r.clone()).collect::<Vec<_>>()).unwrap_or_default();
             if !recovered||!observed.is_empty(){
                 if !crate::assignment_register::recover_interrupted_auto(&owner,&observed){recovery_errors+=1;if recovery_errors>=3{break}tokio::time::sleep(Duration::from_secs(30)).await;continue}
@@ -524,6 +532,10 @@ fn ensure_research_continuation_worker(owner:&str){
             if due>now{tokio::time::sleep(Duration::from_secs((due-now).min(60))).await;continue}
             if crate::assignment_register::expire_auto_research(&owner,&root){let (question,answer)=if redesign.is_some(){("Vormgeving bestaande memo","Na de afgesproken ontwerppogingen kon ik de vormgeving niet betrouwbaar afronden. De bestaande memo is ongewijzigd.")}else{("Onderzoeksuitkomst","Na de beschikbare zoek- en controlepogingen binnen de afgesproken onderzoekstijd kon ik geen betrouwbaar eindresultaat bevestigen.")};emit_research_with_map(&owner,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,"web",question,answer,json!([]),Value::Null,false,None,true,false,Some(&root));continue}
             if let Some(expected)=redesign{
+                // An owner-approved queued redesign is not a new request.
+                // Do not consume an attempt merely because Docs is still
+                // restoring its previously granted folder connection.
+                if !crate::notes_voice::ready(&owner){tokio::time::sleep(Duration::from_secs(30)).await;continue}
                 let id=RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1;
                 if let Some(operation)=crate::assignment_register::claim_auto_redesign(&owner,&reference).filter(|op|op==&expected){
                     if let crate::notes_voice::RetainedMemoClaim::Ready{token,..}=crate::notes_voice::claim_recovered_operation(&owner,id,&root,&operation,false){
@@ -3198,3 +3210,5 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
         assert!(!work_event_current(id,None,kind));assert!(!work_event_current(id,Some(41),kind));assert!(work_event_current(id,id,kind));assert!(!work_event_current(None,id,kind));assert!(work_event_current(None,None,kind));
     }
 }
+
+#[cfg(test)]mod continuation_seed_tests{#[test]fn read_failure_does_not_mark_startup_seed_complete(){let mut seed=super::ContinuationSeed::default();assert!(!seed.record(false)&&!seed.complete&&!seed.exhausted());assert!(!seed.record(false)&&!seed.complete&&!seed.exhausted());assert!(seed.record(true)&&seed.complete&&!seed.exhausted());let mut seed=super::ContinuationSeed::default();for _ in 0..3{assert!(!seed.record(false));}assert!(seed.exhausted()&&!seed.complete);}}
