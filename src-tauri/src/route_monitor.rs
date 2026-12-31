@@ -35,7 +35,7 @@ enum LocatieFout { Onbekend, Toestemming, Geannuleerd }
 impl LocatieFout{
     fn reden(self)->&'static str{match self{
         Self::Toestemming=>"Focus heeft geen toestemming voor je Mac-locatie. Geef Focus toegang via Systeeminstellingen > Privacy en beveiliging > Locatievoorzieningen.",
-        Self::Onbekend=>"Ik kon geen voldoende actuele en nauwkeurige Mac-locatie bepalen. Controleer of locatievoorzieningen aanstaan en Focus toestemming heeft. Ik raad je locatie niet.",
+        Self::Onbekend=>"Je Mac gaf tijdelijk geen recente, nauwkeurige locatie door. Probeer het zo opnieuw. Ik raad je locatie niet.",
         Self::Geannuleerd=>"De locatieaanvraag is geannuleerd.",
     }}
 }
@@ -60,7 +60,7 @@ fn location_fix_valid(fix:&Locatie,elapsed:Duration)->bool{
     fix.lat.is_finite()&&fix.lon.is_finite()&&fix.nauwkeurigheid.is_finite()&&(-90.0..=90.0).contains(&fix.lat)&&(-180.0..=180.0).contains(&fix.lon)&&(0.0..=1800.0).contains(&fix.nauwkeurigheid)&&fix.age_seconds.is_finite()&&fix.age_seconds>=0.0&&fix.age_seconds+elapsed.as_secs_f64()<=120.0
 }
 fn reusable_fix(fix:FixResult,elapsed:Duration,direct:bool)->Option<FixResult>{
-    match fix{Ok(mut f) if elapsed<Duration::from_secs(60)&&location_fix_valid(&f,elapsed)=>{f.age_seconds+=elapsed.as_secs_f64();Some(Ok(f))},Err(LocatieFout::Toestemming) if elapsed<Duration::from_secs(20)=>Some(fix),Err(LocatieFout::Onbekend) if !direct&&elapsed<Duration::from_secs(20)=>Some(fix),_=>None}
+    match fix{Ok(mut f) if elapsed<Duration::from_secs(60)&&location_fix_valid(&f,elapsed)=>{f.age_seconds+=elapsed.as_secs_f64();Some(Ok(f))},Err(LocatieFout::Toestemming) if !direct&&elapsed<Duration::from_secs(20)=>Some(fix),Err(LocatieFout::Onbekend) if !direct&&elapsed<Duration::from_secs(20)=>Some(fix),_=>None}
 }
 fn fresh_fix(epoch:u64,direct:bool)->Option<FixResult>{
     let cache=FIX.lock().ok()?;
@@ -344,7 +344,7 @@ async fn werkroute_begrensd(account:&str,start:Option<(f64,f64)>,ingesteld:Optio
         let native=|accuracy,age|unsafe{focus_route_location_sample_valid(52.0,4.0,accuracy,age)}==1;
         assert!(native(100.0,0.0));assert!(native(1700.0,120.0));assert!(!native(1701.0,0.0));assert!(!native(100.0,120.1));assert!(!native(f64::NAN,0.0));
         let fix=Locatie{lat:52.0,lon:4.0,nauwkeurigheid:200.0,age_seconds:100.0};assert!(reusable_fix(Ok(fix),Duration::from_secs(19),true).is_some());assert!(reusable_fix(Ok(fix),Duration::from_secs(21),true).is_none());
-        assert!(reusable_fix(Err(LocatieFout::Onbekend),Duration::from_secs(5),true).is_none());assert!(reusable_fix(Err(LocatieFout::Onbekend),Duration::from_secs(5),false).is_some());assert!(reusable_fix(Err(LocatieFout::Toestemming),Duration::from_secs(5),true).is_some());
+        assert!(reusable_fix(Err(LocatieFout::Onbekend),Duration::from_secs(5),true).is_none());assert!(reusable_fix(Err(LocatieFout::Onbekend),Duration::from_secs(5),false).is_some());assert!(reusable_fix(Err(LocatieFout::Toestemming),Duration::from_secs(5),true).is_none());assert!(reusable_fix(Err(LocatieFout::Toestemming),Duration::from_secs(5),false).is_some());
     }
     #[test]fn lokale_knop_adres_geldig_zonder_gok(){
         assert_eq!(ingesteld_werkadres("Voorbeeldlaan 100, 1234 AB Voorbeeldstad").as_deref(),Some("Voorbeeldlaan 100, 1234 AB Voorbeeldstad"));
@@ -385,6 +385,40 @@ async fn werkroute_begrensd(account:&str,start:Option<(f64,f64)>,ingesteld:Optio
 extern "C"{fn focus_map_public_place(query:*const c_char,level:*const c_char,out:*mut MapPlace,label:*mut c_char,size:usize)->i32;}
 static MAP_SLOT:tokio::sync::Mutex<()>=tokio::sync::Mutex::const_new(());
 fn public_place_status(code:i32)->StatusCode{match code{2=>StatusCode::NOT_FOUND,3=>StatusCode::GATEWAY_TIMEOUT,_=>StatusCode::SERVICE_UNAVAILABLE}}
+extern "C"{fn focus_route_place_polyline(lat:f64,lon:f64,target_lat:f64,target_lon:f64,out:*mut Eta,points:*mut RoutePunt,capacity:usize,count:*mut usize)->i32;}
+pub(crate) async fn route_naar_plaats(account:&str,plaats:&str,epoch:u64)->Result<WerkrouteResultaat,&'static str>{
+    let allowed=||crate::verified_work_owner(account)&&crate::screen_lock::permitted(true,epoch);
+    if !allowed(){return Err("De routeaanvraag is geannuleerd.")}
+    let _job=crate::office::begin(account,"route");
+    let query=CString::new(plaats).map_err(|_|"Noem een openbare plaatsnaam.")?;
+    let target={
+        let _slot=tokio::time::timeout(Duration::from_secs(2),MAP_SLOT.lock()).await.map_err(|_|"Apple Maps is nog bezig met een plaatsbepaling.")?;
+        tokio::task::spawn_blocking(move||{
+            let mut out=MapPlace{lat:0.,lon:0.,radius:0.};
+            let mut label=[0 as c_char;256];
+            let mut code=unsafe{focus_map_public_place(query.as_ptr(),c"routeplaats".as_ptr(),&mut out,label.as_mut_ptr(),label.len())};
+            if code==2&&!query.as_bytes().iter().any(u8::is_ascii_digit){
+                code=unsafe{focus_map_public_place(query.as_ptr(),c"locatie".as_ptr(),&mut out,label.as_mut_ptr(),label.len())};
+            }
+            if code!=1||!out.lat.is_finite()||!out.lon.is_finite()||out.lat.abs()>90.||out.lon.abs()>180.{return Err("Apple Maps kon de bestemming niet eenduidig vinden. Noem eventueel ook de stad.")}
+            Ok(out)
+        }).await.map_err(|_|"De plaatsbepaling is onderbroken.")??
+    };
+    if !allowed(){return Err("De routeaanvraag is geannuleerd.")}
+    let start=current_location_for_route(true).await.map_err(LocatieFout::reden)?;
+    let at=Instant::now();
+    let _slot=tokio::time::timeout(Duration::from_secs(8),ROUTE_SLOT.lock()).await.map_err(|_|"Apple Maps is nog bezig met een andere route.")?;
+    if !allowed(){return Err("De routeaanvraag is geannuleerd.")}
+    if !location_fix_valid(&start,at.elapsed()){return Err(LocatieFout::Onbekend.reden())}
+    let result=tokio::task::spawn_blocking(move||{
+        let mut eta=Eta{seconden:0.,meters:0.};let mut points=vec![RoutePunt{lat:0.,lon:0.};MAX_ROUTE_PUNTEN];let mut count=0;
+        let code=unsafe{focus_route_place_polyline(start.lat,start.lon,target.lat,target.lon,&mut eta,points.as_mut_ptr(),points.len(),&mut count)};
+        if code!=1||count>points.len(){return Err("Apple Maps kon geen betrouwbare autoroute naar deze plaats berekenen.")}
+        werkroute_resultaat(&eta,&points[..count]).ok_or("Apple Maps gaf geen bruikbare route.")
+    }).await.map_err(|_|"De routeberekening is onderbroken.")?;
+    if !allowed(){return Err("De routeaanvraag is geannuleerd.")}
+    result
+}
 pub async fn map_public_place(v:KaartPlaatsVraag)->Response{
     if !matches!(v.niveau.as_str(),"land"|"stad"|"locatie")||v.plaats.trim().is_empty()||v.plaats.chars().count()>180||v.plaats.contains('@')||v.plaats.contains("://")||v.plaats.chars().any(|c|c.is_control()){return StatusCode::BAD_REQUEST.into_response()}
     let epoch=crate::screen_lock::epoch();

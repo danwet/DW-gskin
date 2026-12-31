@@ -6,6 +6,9 @@ import {maakHermesSnapshot,leesHermesMomentopname,hermesActief} from "@/lib/sam-
 import {startSpecialisten} from "@/lib/specialist-monitor";
 import {leesSamKarakter,SAM_KARAKTER_GEWIJZIGD} from "@/lib/sam-karakter";
 import {leesPhonicConfig,phonicPost,phonicRemotePost,phonicBron,zetPhonicState,leesPhonicState,zetPhonicMeter,PHONIC_CONFIG_EVENT,PHONIC_START_EVENT,PHONIC_STOP_EVENT,type PhonicState} from "@/lib/phonic-live";
+import {haalKaartlaag} from "@/lib/gev/focus-layer-data";
+import {matchWerkrouteFiles} from "@/lib/gev/werkroute-files";
+import {werkrouteVertraging} from "@/lib/gev/werkroute-vertraging";
 import {phonicAfval,leesHvcLokaal} from "@/lib/phonic-afval";
 import {phonicTeam} from "@/lib/phonic-team";
 import {weerVoorSam,weerMorgenVoorSam} from "@/lib/weather";
@@ -120,7 +123,7 @@ export function usePhonicLive(){
           if(typeof e.noteToken!=="string"){meld(e.notePartial===true?"De beschikbare zoekroutes leverden geen bruikbare bevestigde deelbevindingen. Er is niets opgeslagen; de opdracht blijft open.":"Ik kon de bedoelde notitie niet veilig bevestigen; er is niets opgeslagen. De opdracht blijft open.");return;}
           void (async()=>{let out:any;try{out=await phonicPost("notes",{account:eigenaar,id:e.noteToken},AbortSignal.any([hueLifecycle.signal,AbortSignal.timeout(95000)]));}catch{}
             if(!hueLifecycle.signal.aborted&&actueel.current.eigenaar===eigenaar&&out?.status==="opgeslagen"&&out?.reminder?.account===eigenaar&&typeof out.reminder.receiptId==="string")window.dispatchEvent(new CustomEvent("gskin:focus-note-saved",{detail:out.reminder}));
-            if(!hueLifecycle.signal.aborted&&actueel.current.eigenaar===eigenaar)meld(out?.status==="opgeslagen"&&out.qualityLimited===true?("Je voorlopige memo "+out.titel+" is opgeslagen"+(out.reminderDispatched===true?"; het briefje staat klaar voor weergave.":out.reminderPending===true?". Het briefje wordt nog getoond.":". Het briefje kon ik nog niet bevestigen.")+" De onafhankelijke kwaliteitscontrole is beperkt."):out?.status==="opgeslagen"&&out.qualityPending===true?"De memo "+out.titel+" is echt opgeslagen, maar de eindcontrole is nog niet rond. Wil je de bestaande memo zo accepteren of de controle afsluiten?":out?.status==="opgeslagen"?(e.notePartial===true?"Ik heb de best bevestigde deelbevindingen, met duidelijke beperking, in de memo "+out.titel:"Ik heb de notitie "+out.titel)+(out.replaced===true?" bijgewerkt":" opgeslagen")+(out.reminderDispatched===true?"; het briefje staat klaar voor weergave.":out.reminderPending===true?". Het briefje staat klaar zodra Focus het kan tonen.":". Het briefje kon ik niet bevestigen."):(out?.status==="niet_opgeslagen"||out?.status==="wacht_op_besluit")&&typeof out.reden==="string"&&out.reden.length<=200?out.reden:out?.status==="gedeeltelijk"?(out.applied==="rename"?"Google heeft de memo bijgewerkt en hernoemd, maar de eindcontrole en het briefje zijn nog niet bevestigd. Open de memo; sla hem niet opnieuw op.":out.applied==="body"?"De inhoud van de memo is bijgewerkt, maar de eindcontrole is nog niet rond. Open de memo; sla hem niet opnieuw op.":"Ik kon de Google-bewerking niet bevestigen. Controleer dezelfde memo; sla hem niet opnieuw op."):"Ik kon de Google-memo niet bevestigen. Controleer het bestaande document voordat je iets opnieuw opslaat.",out?.status==="opgeslagen"&&out.qualityPending!==true&&(out.reminderDispatched===true||out.reminderPending===true));
+            if(!hueLifecycle.signal.aborted&&actueel.current.eigenaar===eigenaar)meld(out?.status==="opgeslagen"&&out.qualityLimited===true?("Je voorlopige memo "+out.titel+" is opgeslagen"+(out.reminderDispatched===true?"; het briefje staat klaar voor weergave.":out.reminderPending===true?". Het briefje wordt nog getoond.":". Het briefje kon ik nog niet bevestigen.")+" De onafhankelijke kwaliteitscontrole is beperkt."):out?.status==="opgeslagen"&&out.qualityPending===true?"De memo "+out.titel+" is opgeslagen. Ik kon de onafhankelijke eindcontrole nog niet bevestigen.":out?.status==="opgeslagen"?(e.notePartial===true?"Ik heb de best bevestigde deelbevindingen, met duidelijke beperking, in de memo "+out.titel:"Ik heb de notitie "+out.titel)+(out.replaced===true?" bijgewerkt":" opgeslagen")+(out.reminderDispatched===true?"; het briefje staat klaar voor weergave.":out.reminderPending===true?". Het briefje staat klaar zodra Focus het kan tonen.":". Het briefje kon ik niet bevestigen."):(out?.status==="niet_opgeslagen"||out?.status==="wacht_op_besluit")&&typeof out.reden==="string"&&out.reden.length<=200?out.reden:out?.status==="gedeeltelijk"?(out.applied==="rename"?"Google heeft de memo bijgewerkt en hernoemd, maar de eindcontrole en het briefje zijn nog niet bevestigd. Open de memo; sla hem niet opnieuw op.":out.applied==="body"?"De inhoud van de memo is bijgewerkt, maar de eindcontrole is nog niet rond. Open de memo; sla hem niet opnieuw op.":"Ik kon de Google-bewerking niet bevestigen. Controleer dezelfde memo; sla hem niet opnieuw op."):"Ik kon de Google-memo niet bevestigen. Controleer het bestaande document voordat je iets opnieuw opslaat.",out?.status==="opgeslagen"&&out.qualityPending!==true&&(out.reminderDispatched===true||out.reminderPending===true));
           })();
         }else meld(e.antwoord);
       }
@@ -128,7 +131,8 @@ export function usePhonicLive(){
       else if(e.type==="kaart_bron"){if(leesPhonicState().active&&["nieuws","verkeer"].includes(e.modus)&&typeof e.antwoord==="string"&&Array.isArray(e.items))kaartBron={modus:e.modus,antwoord:e.antwoord,items:e.items.slice(0,8)};}
       else if(e.type==="work_route_result"){
         const cfg=leesPhonicConfig(eigenaar);
-        if(!cfg.enabled||!cfg.delen||!cfg.memory||e.account!==eigenaar||typeof e.id!=="string")return;
+        const bestemming=typeof e.bestemming==="string"&&e.bestemming.length<=96?e.bestemming:undefined;
+        if(!cfg.enabled||!cfg.delen||e.beschikbaar===true&&!bestemming&&!cfg.memory||e.account!==eigenaar||typeof e.id!=="string")return;
         const id=e.id;
         // Only a generic result enters the speech queue. Geometry is held
         // locally for this one short-lived, abortable map preparation.
@@ -140,8 +144,19 @@ export function usePhonicLive(){
         const geldigTot=Date.now()+5*60*1000;
         speelSamOnderzoeksresultaat(eigenaar,{id,bron:"werkroute",tekst:werkrouteMeldtekst(false,minuten),maxLeeftijdMs:5*60*1000,verlopenTekst:"De werkroute is niet meer actueel. Vraag me de route opnieuw te tonen.",voorbereid:async signal=>{
           const actueelCfg=leesPhonicConfig(eigenaar);
-          if(signal.aborted||actueel.current.eigenaar!==eigenaar||!actueelCfg.enabled||!actueelCfg.delen||!actueelCfg.memory||Date.now()>geldigTot||!lijn)return "De werkroute is niet meer beschikbaar. Vraag me de route opnieuw te tonen.";
-          const getoond=await toonLokaleWerkroute(eigenaar,lijn,AbortSignal.any([signal,AbortSignal.timeout(12000)]));
+          if(signal.aborted||actueel.current.eigenaar!==eigenaar||!actueelCfg.enabled||!actueelCfg.delen||!bestemming&&!actueelCfg.memory||Date.now()>geldigTot||!lijn)return "De werkroute is niet meer beschikbaar. Vraag me de route opnieuw te tonen.";
+          const getoond=await toonLokaleWerkroute(eigenaar,lijn,AbortSignal.any([signal,AbortSignal.timeout(12000)]),bestemming);
+          if(bestemming){
+            const route=getoond?"De route staat op de kaart.":"Apple Maps berekende de route, maar ik kon die niet op de kaart tonen.";
+            const tijd=minuten?` De reistijd is ongeveer ${minuten} minuten.`:"";
+            try{
+              const data=await haalKaartlaag("verkeer",AbortSignal.any([signal,AbortSignal.timeout(3500)]));
+              const delay=minuten?werkrouteVertraging(lijn,minuten,data):null;
+              const files=matchWerkrouteFiles(lijn,data);
+              const verkeer=delay?` De Nederlandse bron meldt ${delay.extra} minuten filevertraging op deze route.`:files.segmenten.length?" Er is een file bevestigd op het Nederlandse deel van de route.":" Ik kon via de Nederlandse verkeersbron geen file op de route bevestigen.";
+              return route+tijd+verkeer;
+            }catch{return route+tijd+" De afzonderlijke filegegevens zijn tijdelijk niet beschikbaar.";}
+          }
           return werkrouteMeldtekst(getoond,minuten);
         }});
       }

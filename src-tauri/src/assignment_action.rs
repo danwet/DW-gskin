@@ -43,6 +43,17 @@ impl Trace{
   if self.combined{let _=registry::transition(&self.owner,&self.action,if after_write{"confirmed"}else{"awaiting_daan"},if after_write{"provider_verified"}else{"partial_result"});}
   let ok=registry::transition(&self.owner,&self.root,"awaiting_daan","partial_result");if ok{self.done=true}ok
  }
+ // The research manager has used its bounded corrective pass and has
+ // proof that no provider write was attempted. Record a terminal outcome.
+ pub(crate) fn research_quality_failed_before_write(&mut self)->bool{
+  if !self.combined||self.dispatched{return false}
+  let Some(quality)=self.quality_id.as_deref()else{return false};
+  if !registry::transition(&self.owner,quality,"failed","work_failed"){return false}
+  let _=registry::transition(&self.owner,&self.action,"failed","work_failed");
+  let closed=registry::transition(&self.owner,&self.root,"failed","work_failed");
+  if closed{self.done=true}
+  closed
+ }
  pub(crate) fn writing_plan(&mut self)->Option<String>{
   let writer=registry::package_once(&self.owner,&self.root,"schrijven","write","Schrijf de gecontroleerde inhoud helder zonder feiten te wijzigen")?;
   let designer=registry::package_once(&self.owner,&self.root,"ontwerp","design","Ontwerp de bevestigde memo-inhoud")?;

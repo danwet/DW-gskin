@@ -2,7 +2,7 @@
 // route provider, persists coordinates, or returns geometry to speech.
 export type WerkrouteLijn=Array<[number,number]>;
 export const WERKROUTE_EVENT='gskin:kaart-werkroute';
-export type WerkrouteEvent={account:string;lijn:WerkrouteLijn;signal:AbortSignal;antwoord:(getoond:boolean)=>void};
+export type WerkrouteEvent={account:string;bestemming?:string;lijn:WerkrouteLijn;signal:AbortSignal;antwoord:(getoond:boolean)=>void};
 export function valideerWerkroute(raw:unknown):WerkrouteLijn|null{
   if(!Array.isArray(raw)||raw.length<2||raw.length>16384)return null;
   const lijn:WerkrouteLijn=[];
@@ -22,7 +22,7 @@ export function werkrouteKader(lijn:WerkrouteLijn){
   const lonMarge=Math.max(.012,(east-west)*.23),latMarge=Math.max(.008,(north-south)*.23);
   return {west:Math.max(-180,west-lonMarge),east:Math.min(180,east+lonMarge),south:Math.max(-89.99,south-latMarge),north:Math.min(89.99,north+latMarge)};
 }
-export function toonLokaleWerkroute(account:string,raw:unknown,signal:AbortSignal):Promise<boolean>{
+export function toonLokaleWerkroute(account:string,raw:unknown,signal:AbortSignal,bestemming?:string):Promise<boolean>{
   const lijn=valideerWerkroute(raw);
   if(!account||!lijn||!werkrouteKader(lijn)||signal.aborted)return Promise.resolve(false);
   return new Promise(resolve=>{
@@ -30,7 +30,7 @@ export function toonLokaleWerkroute(account:string,raw:unknown,signal:AbortSigna
     const finish=(getoond:boolean)=>{if(done)return;done=true;signal.removeEventListener('abort',cancel);resolve(getoond===true&&!signal.aborted);};
     const cancel=()=>finish(false);
     signal.addEventListener('abort',cancel,{once:true});
-    window.dispatchEvent(new CustomEvent<WerkrouteEvent>(WERKROUTE_EVENT,{detail:{account,lijn,signal,antwoord:finish}}));
+    window.dispatchEvent(new CustomEvent<WerkrouteEvent>(WERKROUTE_EVENT,{detail:{account,...(bestemming?{bestemming}:{}),lijn,signal,antwoord:finish}}));
   });
 }
 

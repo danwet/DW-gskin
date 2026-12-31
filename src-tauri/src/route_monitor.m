@@ -63,12 +63,12 @@ int focus_route_address_matches(const char *adres,const char *straat,const char 
 static BOOL controleerAdres(CLPlacemark *p, NSString *adres) {
     return p.location&&CLLocationCoordinate2DIsValid(p.location.coordinate)&&controleerAdresDelen(adres,p.thoroughfare,p.subThoroughfare,p.locality,p.postalCode,p.ISOcountryCode);
 }
-static int focus_route_request(double lat,double lon,const char *adres,double arrival,FocusRouteEta *out,FocusRoutePoint *punten,size_t capacity,size_t *count) {
-    if (!out || !adres || [NSThread isMainThread]) return 0;
+static int focus_route_request(double lat,double lon,const char *adres,CLLocationCoordinate2D target,double arrival,FocusRouteEta *out,FocusRoutePoint *punten,size_t capacity,size_t *count) {
+    if (!out || (!adres&&!CLLocationCoordinate2DIsValid(target)) || [NSThread isMainThread]) return 0;
     BOOL geometry=punten && count;
     if(geometry){*count=0;if(capacity<2||capacity>16384)return 0;}
-    NSString *location=[[NSString alloc] initWithUTF8String:adres];
-    if (!location.length) return 0;
+    NSString *location=adres?[[NSString alloc] initWithUTF8String:adres]:nil;
+    if (adres&&!location.length) return 0;
     dispatch_semaphore_t sem=dispatch_semaphore_create(0);
     __block FocusRouteEta result={0,0};
     __block NSData *resultPoints=nil;
@@ -124,6 +124,7 @@ static int focus_route_request(double lat,double lon,const char *adres,double ar
                     }];
                 }
             };
+            if(!location){calculate(target);return;}
             if(!bestemmingen) bestemmingen=[NSMutableDictionary new];
             NSDate *now=[NSDate date];
             for(NSString *key in [bestemmingen.allKeys copy]) if([now timeIntervalSinceDate:bestemmingen[key][@"time"]] > 45*60) [bestemmingen removeObjectForKey:key];
@@ -162,13 +163,16 @@ static int focus_route_request(double lat,double lon,const char *adres,double ar
     return status;
 }
 int focus_route_eta(double lat,double lon,const char *adres,double arrival,FocusRouteEta *out){
-    return focus_route_request(lat,lon,adres,arrival,out,NULL,0,NULL);
+    return focus_route_request(lat,lon,adres,kCLLocationCoordinate2DInvalid,arrival,out,NULL,0,NULL);
 }
 int focus_route_work_polyline(double lat,double lon,const char *adres,FocusRouteEta *out,FocusRoutePoint *punten,size_t capacity,size_t *count){
-    return focus_route_request(lat,lon,adres,0,out,punten,capacity,count);
+    return focus_route_request(lat,lon,adres,kCLLocationCoordinate2DInvalid,0,out,punten,capacity,count);
 }
 int focus_route_eta_polyline(double lat,double lon,const char *adres,double arrival,FocusRouteEta *out,FocusRoutePoint *punten,size_t capacity,size_t *count){
-    return focus_route_request(lat,lon,adres,arrival,out,punten,capacity,count);
+    return focus_route_request(lat,lon,adres,kCLLocationCoordinate2DInvalid,arrival,out,punten,capacity,count);
+}
+int focus_route_place_polyline(double lat,double lon,double targetLat,double targetLon,FocusRouteEta *out,FocusRoutePoint *punten,size_t capacity,size_t *count){
+    return focus_route_request(lat,lon,NULL,CLLocationCoordinate2DMake(targetLat,targetLon),0,out,punten,capacity,count);
 }
 void focus_route_forget(void) {
     dispatch_async(dispatch_get_main_queue(), ^{routeGeneration++;[bestemmingen removeAllObjects];});
@@ -188,12 +192,16 @@ int focus_route_location_sample_valid(double lat,double lon,double accuracy,doub
 @property(nonatomic) BOOL toestemmingGevraagd;
 @property(nonatomic) BOOL toestemmingVragen;
 @property(nonatomic) BOOL transientLogged;
+@property(nonatomic) BOOL restarted;
 @end
 @implementation FocusRouteLocator
--(void)stop {
+-(void)stopManager {
     self.manager.delegate=nil;
     [self.manager stopUpdatingLocation];
     self.manager=nil;
+}
+-(void)stop {
+    [self stopManager];
     self.voltooid=nil;
 }
 -(void)finish:(int)ok fix:(FocusRouteLocation)fix {
@@ -201,6 +209,7 @@ int focus_route_location_sample_valid(double lat,double lon,double accuracy,doub
     [self stop]; if(done)done(ok,fix);
 }
 -(void)start {
+    self.gevraagd=NO;
     self.manager=[CLLocationManager new];
     self.manager.desiredAccuracy=kCLLocationAccuracyHundredMeters;
     self.manager.delegate=self;
@@ -210,17 +219,32 @@ int focus_route_location_sample_valid(double lat,double lon,double accuracy,doub
     if(manager!=self.manager)return;
     switch(manager.authorizationStatus){
         case kCLAuthorizationStatusAuthorized:
-            if(!self.gevraagd){self.gevraagd=YES;[manager startUpdatingLocation];CLLocation *existing=manager.location;if(existing)[self locationManager:manager didUpdateLocations:@[existing]];}break;
+            if(!self.gevraagd){
+                self.gevraagd=YES;
+                [manager startUpdatingLocation];
+                CLLocation *existing=manager.location;
+                if(existing)[self locationManager:manager didUpdateLocations:@[existing]];
+                if(self.toestemmingVragen&&!self.restarted&&self.manager==manager){
+                    __weak FocusRouteLocator *pending=self;
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,6*NSEC_PER_SEC),dispatch_get_main_queue(),^{
+                        FocusRouteLocator *locator=pending;
+                        if(!locator||locator.manager!=manager||manager.authorizationStatus!=kCLAuthorizationStatusAuthorized)return;
+                        locator.restarted=YES;
+                        [locator stopManager];
+                        os_log_info(OS_LOG_DEFAULT,"Focus location status: retry");
+                        [locator start];
+                    });
+                }
+            }
+            break;
         case kCLAuthorizationStatusNotDetermined:
             if(!self.toestemmingVragen){[self finish:2 fix:(FocusRouteLocation){0,0,0,0}];return;}
             if(!self.toestemmingGevraagd){self.toestemmingGevraagd=YES;[manager requestWhenInUseAuthorization];}break;
         default: [self finish:2 fix:(FocusRouteLocation){0,0,0,0}];
     }
 }
-// startUpdatingLocation delivers multiple candidate samples during the same
-// bounded explicit lookup, even when requestLocation previously never called
-// back. Stop immediately on a confirmed sample or the original 15s deadline.
--(void)retryOrFinish:(const char *)reason manager:(CLLocationManager *)manager {
+// Keep collecting samples until the first valid fix or the shared deadline.
+-(void)logTransient:(const char *)reason manager:(CLLocationManager *)manager {
     if(manager!=self.manager)return;
     if(!self.transientLogged){self.transientLogged=YES;os_log_info(OS_LOG_DEFAULT,"Focus location status: %{public}s",reason);}
 }
@@ -234,14 +258,17 @@ int focus_route_location_sample_valid(double lat,double lon,double accuracy,doub
         }
         if(!point||candidate.horizontalAccuracy<point.horizontalAccuracy||(candidate.horizontalAccuracy==point.horizontalAccuracy&&fabs(candidateAge)<fabs(age))){point=candidate;age=candidateAge;}
     }
-    if(!point){[self retryOrFinish:reason manager:manager];return;}
+    if(!point){[self logTransient:reason manager:manager];return;}
     os_log_info(OS_LOG_DEFAULT,"Focus location status: confirmed");
     // Reduce precision here, before returning even to the local WebView.
     [self finish:YES fix:(FocusRouteLocation){round(point.coordinate.latitude*1000)/1000,round(point.coordinate.longitude*1000)/1000,point.horizontalAccuracy+100,fabs(age)}];
 }
 -(void)locationManager:(CLLocationManager *)manager didFailWithError:(NSError *)error {
     if(manager!=self.manager)return;
-    if(error.code==kCLErrorLocationUnknown){[self retryOrFinish:"temporarily_unknown" manager:manager];return;}
+    if(error.code==kCLErrorLocationUnknown||error.code==kCLErrorNetwork){
+        [self logTransient:error.code==kCLErrorNetwork?"temporarily_offline":"temporarily_unknown" manager:manager];
+        return;
+    }
     os_log_info(OS_LOG_DEFAULT,"Focus location status: %{public}s",error.code==kCLErrorDenied?"permission_denied":"other_error");
     [self finish:error.code==kCLErrorDenied?2:0 fix:(FocusRouteLocation){0,0,0,0}];
 }
@@ -337,11 +364,23 @@ int focus_map_public_place(const char *query,const char *level,FocusMapPlace *ou
                 if(error){status=publiekePlaatsFout(error);finish(invalid,nil,0);return;}if(matches.count!=1){finish(invalid,nil,0);return;}MKMapItem *item=matches.firstObject;finish(item.placemark.coordinate,item.name,0);
             }];
         }else{
-            geocoder=[CLGeocoder new];[geocoder geocodeAddressString:q completionHandler:^(NSArray<CLPlacemark*> *rows,NSError *error){
+            geocoder=[CLGeocoder new];
+            NSLocale *locale=[n isEqualToString:@"routeplaats"]?[NSLocale localeWithLocaleIdentifier:@"nl_NL"]:nil;
+            [geocoder geocodeAddressString:q inRegion:nil preferredLocale:locale completionHandler:^(NSArray<CLPlacemark*> *rows,NSError *error){
                 if(done)return;if(error){status=publiekePlaatsFout(error);finish(invalid,nil,0);return;}if(rows.count!=1){finish(invalid,nil,0);return;}CLPlacemark *p=rows.firstObject;
-                NSString *candidate=[n isEqualToString:@"land"]?p.country:p.locality;NSString *primary=normaliseerPubliekePlaats([[q componentsSeparatedByString:@","] firstObject]);
+                NSArray<NSString*> *parts=[q componentsSeparatedByString:@","];
+                NSString *primary=normaliseerPubliekePlaats(parts.firstObject);
+                NSString *candidate=[n isEqualToString:@"land"]?p.country:p.locality;
+                BOOL address=[n isEqualToString:@"routeplaats"]&&p.thoroughfare.length&&p.subThoroughfare.length;
+                if(address){
+                    NSString *street=[NSString stringWithFormat:@"%@ %@",p.thoroughfare,p.subThoroughfare];
+                    NSString *addressCity=[street stringByAppendingFormat:@" %@",p.locality?:@""];
+                    BOOL matchesStreet=[normaliseerPubliekePlaats(street) isEqualToString:primary]&&parts.count>1;
+                    BOOL matchesCity=p.locality.length&&[normaliseerPubliekePlaats(addressCity) isEqualToString:primary];
+                    if(matchesStreet||matchesCity)candidate=parts.firstObject;
+                }
                 if(!candidate.length||![normaliseerPubliekePlaats(candidate) isEqualToString:primary]){finish(invalid,nil,0);return;}
-                NSArray<NSString*> *region=@[normaliseerPubliekePlaats(p.locality?:@""),normaliseerPubliekePlaats(p.administrativeArea?:@""),normaliseerPubliekePlaats(p.country?:@"")];NSArray<NSString*> *parts=[q componentsSeparatedByString:@","];
+                NSArray<NSString*> *region=@[normaliseerPubliekePlaats(p.locality?:@""),normaliseerPubliekePlaats(p.administrativeArea?:@""),normaliseerPubliekePlaats(p.country?:@""),normaliseerPubliekePlaats(p.postalCode?:@""),normaliseerPubliekePlaats([NSString stringWithFormat:@"%@ %@",p.postalCode?:@"",p.locality?:@""])];
                 for(NSUInteger i=1;i<parts.count;i++){NSString *part=normaliseerPubliekePlaats(parts[i]);if(part.length&&![region containsObject:part]){finish(invalid,nil,0);return;}}
                 double radius=[p.region isKindOfClass:CLCircularRegion.class]?((CLCircularRegion*)p.region).radius:0;finish(p.location.coordinate,candidate,radius);
             }];

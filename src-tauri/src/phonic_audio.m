@@ -536,7 +536,7 @@ static id takePhonicSendUnit(NSMutableArray *queue){
 @property(nonatomic,strong) NSTimer *idleListenTimer;
 @property NSTimeInterval lastLocalVoiceAt,lastCaptureAt,zeroCaptureSince;
 @property NSTimeInterval lastResidualEchoAt,lastIndependentAt;
-@property BOOL interactiveCaptureGuard,captureHasNonzero,readyCaptureNonzero,zeroRecoveryAttempted,zeroRecoveryRequested;
+@property BOOL interactiveCaptureGuard,wakeTriggered,captureHasNonzero,readyCaptureNonzero,zeroRecoveryAttempted,zeroRecoveryRequested;
 @property unsigned localVoiceRun,rawVoiceRun;
 @property double rawVoiceFloor;
 @property(nonatomic,strong) NSMapTable<AVAudioPCMBuffer*,NSNumber*> *pendingStarts;
@@ -645,9 +645,10 @@ static BOOL localRawVoice(const int16_t *samples,double *floor,unsigned *run){
     *floor=voice?baseline*.995+rms*.005:baseline*.965+rms*.035;
     return voice&&*run>=3;
 }
-// Exact digital zeros are a failed signal path, not low-level speech. A
-// single nonzero PCM sample is enough to pass this check; never tune VAD.
+// Exact zeros can be a quiet input or a stalled path. Try one local rebuild
+// first. A manually requested call can then use a flowing stream of silence.
 static BOOL captureReadyForCall(BOOL guarded,uint64_t frames,BOOL nonzero){return frames>0&&(!guarded||nonzero);}
+static BOOL captureReadyAfterRetry(BOOL automatic,BOOL attempted,uint64_t frames){return !automatic&&attempted&&frames>0;}
 static BOOL zeroRecoveryAllowed(BOOL guarded,BOOL attempted,uint64_t frames,BOOL nonzero){return guarded&&!attempted&&frames>0&&!nonzero;}
 static BOOL zeroRecoveryCurrent(NSUInteger generation,NSUInteger current,NSUInteger graph,NSUInteger currentGraph,BOOL live,BOOL ready,BOOL socket){return generation==current&&graph==currentGraph&&live&&!ready&&!socket;}
 static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voiceAt){
@@ -670,7 +671,6 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
         }
         NSTimeInterval remaining=localIdleRemaining(now,p.lastLocalVoiceAt);
         if(remaining>0){[p armIdleListenTimer:remaining];return;}
-        if(p.interactiveCaptureGuard&&!p.remote&&!p.readyCaptureNonzero&&p.zeroCaptureSince>0){[p stop:YES reason:@"De standaardmicrofoon levert alleen digitale stilte. Spreek even en probeer opnieuw."];return;}
         p.closeCause=@"idle_timeout";[p stop:YES reason:nil];
     }];
 }
@@ -1425,7 +1425,8 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                         if(assignmentDecision)[p emitWorkEvent:@{@"type":@"assignment_decision_stage",@"stage":@"received",@"account":p.activeAccount?:@""}];
                         BOOL publicForm=[name isEqual:@"openbaar_formulier"]&&!p.remote;
                         BOOL location=([name isEqual:@"locatie_raadpleeg"]||[name isEqual:@"reistijd_werk"])&&!p.remote;
-                        BOOL workRoute=[name isEqual:@"route_werk_kaart"]&&!p.remote;
+                        BOOL placeRoute=[name isEqual:@"route_plaats_kaart"]&&!p.remote;
+                        BOOL workRoute=placeRoute||([name isEqual:@"route_werk_kaart"]&&!p.remote);
                         // The service can commit a turn slightly early. A
                         // detached job must not turn an ongoing question into
                         // an involuntary hangup.
@@ -1548,7 +1549,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                             }else if(workRoute){
                                 if(!params.count){
                                     [p beginToolWait:tid kind:@"work_route_question" timeout:50];
-                                    emit(@{@"type":@"work_route_question",@"account":p.activeAccount?:@""});
+                                    emit(@{@"type":@"work_route_question",@"account":p.activeAccount?:@"",@"public_place":@(placeRoute)});
                                     // Keep the new background operation independent from
                                     // this socket and drain only the already spoken ack.
                                     p.ending=YES;if(!p.pendingFrames){[p stop:YES reason:nil];return;}[p checkPlaybackDrain];
@@ -1646,7 +1647,6 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
             // No provider socket exists yet. Rebind the current default route
             // once, invalidating every old tap/callback before reopening it.
             self.zeroRecoveryAttempted=YES;atomic_fetch_add(&callRouteRestarts,1);
-            [self setPhase:@"connecting" message:@"Microfoon geeft digitale stilte. Focus herstelt het audiopad; spreek even."];
             [self stopAudio];
             // Let the just-disposed HAL graph release on the run loop before
             // allocating another one. This remains an unpaid explicit call.
@@ -1657,7 +1657,15 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
                 [p waitForCapture:generation until:NSProcessInfo.processInfo.systemUptime+1.5 then:open];
             });return;
         }
-        [self stop:YES reason:frames>0&&self.interactiveCaptureGuard?@"De standaardmicrofoon levert alleen digitale stilte. Spreek even en probeer opnieuw.":@"De standaardmicrofoon levert geen audio. Controleer het audiopad."];return;
+        BOOL automatic=self.wakeTriggered||self.callbackCall;
+        if(captureReadyAfterRetry(automatic,self.zeroRecoveryAttempted,frames)){open();return;}
+        if(automatic){
+            self.closeCause=@"idle_timeout";
+            [self stop:YES reason:nil];
+        }else{
+            [self stop:YES reason:@"De standaardmicrofoon levert geen audio. Controleer het audiopad."];
+        }
+        return;
     }
     __weak GskinPhonic*weak=self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,25*NSEC_PER_MSEC),dispatch_get_main_queue(),^{[weak waitForCapture:generation until:deadline then:open];});
@@ -1668,8 +1676,7 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
 - (void)checkExactZeroCapture {
     if(!self.interactiveCaptureGuard||!self.live||!self.ready||self.remote||self.readyCaptureNonzero||self.userSpeaking||self.screenHandoff||self.ending||![self.state isEqual:@"listening"]||!self.zeroCaptureSince)return;
     double elapsed=NSProcessInfo.processInfo.systemUptime-self.zeroCaptureSince;
-    if(elapsed<4.0)return;
-    if(self.zeroRecoveryAttempted){[self stop:YES reason:@"De standaardmicrofoon levert alleen digitale stilte. Spreek even en probeer opnieuw."];return;}
+    if(elapsed<4.0||self.zeroRecoveryAttempted)return;
     self.zeroRecoveryAttempted=YES;self.zeroRecoveryRequested=YES;[self refreshAudioRoute];
 }
 - (void)start:(NSString*)key config:(NSDictionary*)config account:(NSString*)account limit:(NSInteger)limit resetDay:(NSInteger)resetDay remote:(BOOL)remote offer:(BOOL)offer wakeWanted:(BOOL)wakeWanted sayWelcome:(BOOL)sayWelcome {
@@ -1895,7 +1902,9 @@ static void start_phonic(const char *key,const char *config,const char *account,
     NSDictionary*c=d?[NSJSONSerialization JSONObjectWithData:d options:0 error:nil]:nil;
     if(!k.length||!a.length||![c isKindOfClass:NSDictionary.class])return;
     BOOL offer=[c[@"focus_notification_offer"] boolValue],wakeWanted=[c[@"focus_rearm_wake"] boolValue],sayWelcome=[c[@"focus_live_say_welcome"] boolValue],callback=!remote&&[c[@"focus_live_callback"] boolValue];NSMutableDictionary*provider=[c mutableCopy];[provider removeObjectForKey:@"focus_notification_offer"];[provider removeObjectForKey:@"focus_rearm_wake"];[provider removeObjectForKey:@"focus_live_say_welcome"];[provider removeObjectForKey:@"focus_live_callback"];
-    onMain(^{if((offer&&!focus_phonic_offer_allowed())||(callback&&!focus_phonic_callback_allowed())){emit(@{@"type":@"state",@"state":@"idle",@"active":@NO,@"armed":@(instance().armed)});return;}GskinPhonic*p=instance();if(work&&(p.live||p.dictating||p.calibrating)){emit(@{@"type":@"state",@"state":@"error",@"active":@NO,@"remote":@YES,@"remote_id":@(workId),@"cause":@"local_busy"});return;}p.callbackCall=callback;p.callbackResumed=NO;[p setWorkLive:work];[p setWorkLiveId:workId];[p setWorkAnswerAllowed:work];[p setRemoteVoiceRun:0];[p setWorkSayId:nil];[p setWorkSayText:nil];[p setWorkSayInFlight:NO];[p setWorkAudioSeen:NO];[p start:k config:provider account:a limit:limit resetDay:resetDay remote:remote offer:offer wakeWanted:wakeWanted sayWelcome:sayWelcome];});
+    BOOL wakeTriggered=!remote&&[c[@"focus_wake_trigger"] boolValue];
+    [provider removeObjectForKey:@"focus_wake_trigger"];
+    onMain(^{if((offer&&!focus_phonic_offer_allowed())||(callback&&!focus_phonic_callback_allowed())){emit(@{@"type":@"state",@"state":@"idle",@"active":@NO,@"armed":@(instance().armed)});return;}GskinPhonic*p=instance();if(work&&(p.live||p.dictating||p.calibrating)){emit(@{@"type":@"state",@"state":@"error",@"active":@NO,@"remote":@YES,@"remote_id":@(workId),@"cause":@"local_busy"});return;}if(!p.live&&!p.dictating&&!p.calibrating)p.wakeTriggered=wakeTriggered;p.callbackCall=callback;p.callbackResumed=NO;[p setWorkLive:work];[p setWorkLiveId:workId];[p setWorkAnswerAllowed:work];[p setRemoteVoiceRun:0];[p setWorkSayId:nil];[p setWorkSayText:nil];[p setWorkSayInFlight:NO];[p setWorkAudioSeen:NO];[p start:k config:provider account:a limit:limit resetDay:resetDay remote:remote offer:offer wakeWanted:wakeWanted sayWelcome:sayWelcome];});
 }
 void gskin_phonic_start(const char *key,const char *config,const char *account,int limit,int resetDay){start_phonic(key,config,account,limit,resetDay,NO,NO,0);}
 void gskin_phonic_remote_start(const char *key,const char *config,const char *account,int limit,int resetDay){start_phonic(key,config,account,limit,resetDay,YES,NO,0);}
@@ -2124,6 +2133,7 @@ int gskin_phonic_verify_graph_cleanup(void){
 int gskin_phonic_verify(void){
     if(callDbBucket(0)!=-160||callDbBucket(.01)!=-40||callDbBucket(1)!=0||callDbBucket(2)!=0)return 62;
     if(captureReadyForCall(YES,320,NO)||!captureReadyForCall(YES,320,YES)||!captureReadyForCall(NO,320,NO)||captureReadyForCall(YES,0,YES)||!zeroRecoveryAllowed(YES,NO,320,NO)||zeroRecoveryAllowed(YES,YES,320,NO)||zeroRecoveryAllowed(YES,NO,320,YES)||zeroRecoveryAllowed(NO,NO,320,NO))return 64;
+    if(!captureReadyAfterRetry(NO,YES,320)||captureReadyAfterRetry(NO,NO,320)||captureReadyAfterRetry(NO,YES,0)||captureReadyAfterRetry(YES,YES,320))return 65;
     if(!keepCallForSpeech(NO,NO,YES,NO)||!keepCallForSpeech(YES,YES,NO,YES)||!keepCallForSpeech(YES,YES,YES,NO)||keepCallForSpeech(YES,NO,YES,YES)||keepCallForSpeech(YES,YES,NO,NO))return 63;
     if(!wakePhrase(@"Hey Sam")||!wakePhrase(@"Hé Sam")||wakePhrase(@"voorbeeld Sam")||wakePhrase(@"hey Samuel"))return 1;
     if(wakeRetryDelay(0)!=2||wakeRetryDelay(3)!=2||wakeRetryDelay(4)!=30||wakeRetryDelay(99)!=30||

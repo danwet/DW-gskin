@@ -334,7 +334,8 @@ pub(crate) fn finish_background(owner:&str,id:u64,data:Option<&Value>,answer:&st
         if target.assignment_ref.is_none()&&!data.is_some_and(|d|d["bron_type"]=="recept"&&d["recept_variant"].as_str()==Some(target.variant.as_str())){*slot=None;drop(slot);note_background_problem(owner,"notes_variant_mismatch");return None}
         job=match job{Job::Create{title,label,subtitle,blocks,research_at,media_context}=>Job::Replace{target_title:target.title,known:target.known,assignment_ref:target.assignment_ref,title,label,subtitle,blocks,research_at,media_context},_=>{*slot=None;drop(slot);note_background_problem(owner,"notes_source_unconfirmed");return None}};
     }
-    if data.is_some_and(|d|d["review_status"]=="gedeeltelijk")&&!b.allow_partial&&!b.replace.as_ref().is_some_and(|r|r.single_article&&r.assignment_ref.is_some()){
+    let approved_research_memo=matches!(&job,Job::Create{..})&&root_id.is_some_and(|root|crate::assignment_register::fresh_memo_output(owner,root));
+    if data.is_some_and(|d|d["review_status"]=="gedeeltelijk")&&!approved_research_memo&&!b.allow_partial&&!b.replace.as_ref().is_some_and(|r|r.single_article&&r.assignment_ref.is_some()){
         let held=crate::memo_retry::hold(owner,&job,root_id);*slot=None;drop(slot);
         if held{crate::office::log_event(owner,"sam","notes_waiting_decision","Voorlopig onderzoek wacht op besluit","Geen document opgeslagen; gebruiker moet kiezen voor voorlopig opslaan of afsluiten.",false);return Some((String::new(),true))}
         note_background_problem(owner,"notes_job_missing");return None

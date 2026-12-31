@@ -121,7 +121,7 @@ def recipe_parts(raw):
 # Relative preparation timing belongs to the task, not the name of a
 # stable recipe. Restrict this normalization to recipe search and keep
 # ingredient/variant terms and all generic live-search timing untouched.
-RECIPE_PREP_TIMING={"vandaag","vanavond","vanmiddag","vanochtend","vannacht","morgen","overmorgen","straks","tonight","today","tomorrow"}
+RECIPE_PREP_TIMING={"vandaag","vanavond","vanmiddag","vanochtend","vannacht","morgen","overmorgen","straks","tonight","today","tomorrow","oudjaar","oudjaarsdag","oudjaarsavond","nieuwjaarsdag","oudejaarsdag","oudejaarsavond"}
 RECIPE_CHAT_FILLERS=SEARCH_FILLERS|RECIPE_PREP_TIMING|{"he","hey","hoi","hallo","sam","zou","jij","u","even","internet","online","willen","wil","wilt","kun","kunt","kan","kunnen","opzoeken","zoeken","uitzoeken","vind","vinden","mij","alsjeblieft","alstublieft","daar","daarvan","hier","hiervan","dan","en","receptuur","bereiden","bereiding","memo","memos","notitie","notities","document","docs","briefje","briefjes","post","it","ophangen","hangen","opslaan","bewaren","schrijf","schrijven"}
 def recipe_subject(query):
     tokens=words(query)
@@ -417,14 +417,14 @@ def scout_page(url,deadline,fetch=None,local_review=None):
 # "auto" search, which misstates provenance and may hit unrelated providers.
 SEARCH_ENGINES={"text":("brave","bing","duckduckgo","startpage","mojeek","yahoo"),"news":("duckduckgo","bing","yahoo")}
 SEARCH_PROVIDER_KEYS={"brave","bing","google","mojeek"}
-def enabled_search_engines(registry,category):
+def enabled_search_engines(registry,category,limit=2):
     rows=[];providers=set()
     for name in SEARCH_ENGINES.get(category,()):
         engine=registry.get(category,{}).get(name)
         provider=getattr(engine,"provider",None)
         if engine is None or getattr(engine,"disabled",True) or provider not in SEARCH_PROVIDER_KEYS or provider in providers:continue
         providers.add(provider);rows.append((name,provider))
-    return rows[:2]
+    return rows[:limit]
 
 def search_error(exc):
     # The installed wrapper may nest an exception or discard an HTTP response.
@@ -451,15 +451,15 @@ def search_error(exc):
     if "no results found" in t:return "zoekdienst_leeg_onbevestigd",max(120,retry or 0)
     return "zoekdienst_onbereikbaar",max(60,retry or 0)
 
-def provider_backoff(provider,seconds=0,clock=time.time):
+def provider_backoff(provider,seconds=0,clock=time.time,*,remaining=False):
     # Small local cache contains ONLY provider name and next permissible time,
     # no search words, account, result, raw exception or access token.
-    if provider not in SEARCH_PROVIDER_KEYS:return True
+    if provider not in SEARCH_PROVIDER_KEYS:return None if remaining else True
     p=CACHE/"scout-provider-backoff.json";lock=CACHE/"scout-provider-backoff.lock"
     try:
         import fcntl,os,tempfile
         CACHE.mkdir(parents=True,exist_ok=True)
-        if p.is_symlink() or lock.is_symlink():return True
+        if p.is_symlink() or lock.is_symlink():return None if remaining else True
         fd=os.open(lock,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
         with os.fdopen(fd,"r+") as guard:
             fcntl.flock(guard,fcntl.LOCK_EX)
@@ -476,8 +476,9 @@ def provider_backoff(provider,seconds=0,clock=time.time):
                     os.replace(out.name,p)
                 finally:
                     if os.path.exists(out.name):os.unlink(out.name)
-            return data.get(provider,0)>at
-    except Exception:return True
+            wait=max(0,data.get(provider,0)-at)
+            return wait if remaining else wait>0
+    except Exception:return None if remaining else True
 
 def bounded_ddgs_search(query,category,deadline,local_review=None,client_class=None,registry=None,cooldown=provider_backoff,filter_results=None):
     if client_class is None or registry is None:
@@ -542,9 +543,9 @@ def scout_search(query,deadline,local_review=None):
         if value and count<(6 if local_review else 3):rows[i].update(value);count+=1
     return {"beschikbaar":True,"bron":"Scout: openbare webzoekresultaten via "+", ".join(providers),"bronpogingen":list(dict.fromkeys(issues))[:8],"bron_type":"scout","opgehaald":now().isoformat(),"bronnen_gevonden":len(rows),"bronnen_gelezen":count,"items":rows,"beperking":f"{count} van {len(rows)} unieke bronnen hadden leesbare gecontroleerde openbare pagina-inhoud. Overige zijn alleen zoekfragmenten; institutionele herkomst is geen garantie van juistheid. Vergelijk onafhankelijke feiten en datums, benoem tegenspraak, onzekerheid en ervaringsberichten; citeer geen lange passages."}
 
-DEEP_MAX_BATCHES=4
-DEEP_MAX_CANDIDATES=40
-DEEP_MAX_READS=24
+DEEP_MAX_BATCHES=7
+DEEP_MAX_CANDIDATES=60
+DEEP_MAX_READS=32
 def deep_rephrase(query,scope):
     # Rephrase only from explicit public terms; retain every geographic or
     # dietary qualifier. No conversational utterance or model-generated URL.
@@ -552,8 +553,19 @@ def deep_rephrase(query,scope):
         category={"HairSalon":"kapsalons","Restaurant":"restaurants","Dentist":"tandartsen","AutoRepair":"autogarages"}.get(scope.get("categorie"))
         place=scope.get("plaats","")
         if category and safe_query(place):return f"{category} in {place} klantbeoordelingen reviews"
+    if recipe_query(query):
+        subject=recipe_subject(query)
+        variant=recipe_variant(query)
+        if subject and (not variant or recipe_variant(subject)==variant):
+            candidate=f"{subject} recept ingrediënten bereiding"
+            if safe_query(candidate):return candidate
     value=research_query(query)
-    return value if value and safe_query(value) else query
+    # Remove request phrasing from an alternative, keeping names, dates,
+    # topic-specific terms and negations in their original order.
+    reduced=re.sub(r"\b(?:kun je|zoek voor mij|graag even|informatie over|meer informatie|kunnen vinden|zou je)\b"," ",value,flags=re.I)
+    reduced=" ".join(reduced.split())
+    if reduced and safe_query(reduced) and reduced.casefold()!=query.casefold():return reduced
+    return query
 
 def deep_scope(scope):
     if not isinstance(scope,dict) or not safe_query(scope.get("plaats")) or scope.get("categorie") not in ("HairSalon","Restaurant","Dentist","AutoRepair"):return None
@@ -562,7 +574,11 @@ def deep_scope(scope):
 def deep_sufficient(rows,scope,desired=5):
     # A local comparison stops early only when exact confirmed businesses
     # already meet the requested count; result titles alone never qualify.
-    if not scope:return False
+    if not scope:
+        read=[r for r in rows if r.get("bronstatus")=="gelezen"]
+        domains={scout_domain(r["url"]) for r in read}
+        primary=any(r.get("brontype")=="primaire_bron" for r in read)
+        return len(read)>=max(4,min(6,desired)) and (len(domains)>=3 and primary or len(domains)>=5)
     names=set()
     for row in rows:
         if row.get("bronstatus")!="gelezen":continue
@@ -571,9 +587,9 @@ def deep_sufficient(rows,scope,desired=5):
     return len(names)>=desired
 
 def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda *_:None,client_class=None,registry=None,cooldown=provider_backoff,read_page=None,pause=time.sleep,checker=None,tavily_count=0,ask_tavily=None):
-    """Four actual 10-hit batches, independent enabled providers, genuine
-    page two or one bounded rephrased second batch. Never retry a blocked or
-    throttled provider. Keep the partial evidence if the next batch fails."""
+    """Search independent enabled providers, then try distinct query variants
+    and more results from healthy providers within the same assignment budget.
+    Retain verified evidence across rounds and respect all provider backoffs."""
     import queue,threading
     try:
         if checker is None:
@@ -590,7 +606,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
     local_review=deep_scope(local_review)
     desired=max(1,min(10,int(desired))) if isinstance(desired,int) else 5
     reader=read_page or scout_page
-    engines=enabled_search_engines(registry,"text")
+    engines=enabled_search_engines(registry,"text",4)
     tavily_count=max(0,min(3,tavily_count)) if type(tavily_count) is int and ask_tavily else 0
     if not engines and not tavily_count:return scout_failure(["zoekdienst_geen_ingeschakelde"])
     # One official keyed Tavily batch first when configured, then supported
@@ -598,16 +614,38 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
     # if evidence is still insufficient. No secret crosses into this process.
     first=[(name,provider,1,query) for name,provider in engines]
     alternate=deep_rephrase(query,local_review)
-    second=[(name,provider,1,alternate) if alternate!=query and i==0 else (name,provider,2,query) for i,(name,provider) in enumerate(engines)]
+    rephrased=[(name,provider,1,alternate) for name,provider in engines] if alternate!=query else []
+    pages=[(name,provider,2,query) for name,provider in engines]
     tavily=[("tavily","tavily",i,query) for i in range(tavily_count)]
-    plans=tavily[:1]+first[:1]+tavily[1:2]+first[1:]+tavily[2:]+second if tavily else first+second
+    plans=tavily[:1]+first+tavily[1:2]+rephrased+tavily[2:]+pages
+    planned_batches=min(DEEP_MAX_BATCHES,len(plans))
     rows=[];seen=set();issues=[];used=[];blocked=set();batches=0;successful=0;attempted=0;inspected=0;domain_counts={};stop_reason="planning_uitgeput"
-    for name,provider,page,q in plans:
+    deferred={}
+    waited=False
+    while plans or (deferred and not waited):
+        if not plans:
+            # Try independent sources and query variants first. If only a
+            # brief real provider cooldown remains, wait once inside this
+            # assignment and recheck it before sending any request.
+            waited=True
+            choices=[(provider_backoff(provider,remaining=True),plan) for provider,plan in deferred.items()]
+            choices=[(wait,plan) for wait,plan in choices if wait is not None and wait<=75 and wait+10<deadline-time.monotonic()]
+            if not choices or deep_sufficient(rows,local_review,desired) or batches>=DEEP_MAX_BATCHES:break
+            wait,plan=min(choices,key=lambda c:c[0])
+            if wait:pause(wait+.1)
+            blocked.discard(plan[1])
+            plans.append(plan)
+        name,provider,page,q=plans.pop(0)
         if batches>=DEEP_MAX_BATCHES:stop_reason="batchlimiet";break
         if deadline-time.monotonic()<2:stop_reason="tijdslimiet";break
         if len(rows)>=DEEP_MAX_CANDIDATES:stop_reason="kandidaatlimiet";break
         if deep_sufficient(rows,local_review,desired):stop_reason="bevestigde_selectie";break
-        if provider in blocked or (provider!="tavily" and cooldown(provider)):issues.append("zoekdienst_wachttijd");continue
+        if provider in blocked or (provider!="tavily" and cooldown(provider)):
+            if not waited and provider!="tavily" and cooldown is provider_backoff:
+                deferred.setdefault(provider,(name,provider,page,q))
+            issues.append("zoekdienst_wachttijd")
+            continue
+        if page>1 and provider!="tavily" and name not in used:continue
         if batches:pause(min(2,max(0,deadline-time.monotonic()-1)))
         if deadline-time.monotonic()<1:stop_reason="tijdslimiet";break
         batches+=1
@@ -637,7 +675,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
             if len(rows)>=DEEP_MAX_CANDIDATES:break
             seen.add(r["url"]);domain_counts[domain]=domain_counts.get(domain,0)+1;rows.append(r);fresh.append(r)
         progress("batch",batches,len(rows),inspected)
-        # 6 actual source reads per 10-hit batch, never exceed 24 attempts total.
+        # At most six inspected candidates per batch and 32 attempts overall.
         targets=[r for r in fresh if r["brontype"]!="ervaringsbericht"][:min(6,DEEP_MAX_READS-attempted)]
         attempted+=len(targets);out=queue.Queue();slots=threading.Semaphore(3)
         def work(r):
@@ -653,7 +691,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
             if value and value.get("bronstatus")=="gelezen":r.update(value);inspected+=1
         progress("sources",batches,len(rows),inspected)
     read_domains={scout_domain(r["url"]) for r in rows if r["bronstatus"]=="gelezen"}
-    metrics={"planned_batches":min(DEEP_MAX_BATCHES,len(plans)),"attempted_batches":batches,"successful_batches":successful,"candidates":len(rows),"read_attempts":attempted,"read_pages":inspected,"candidate_domains":len(domain_counts),"read_domains":len(read_domains),"primary_read":sum(r["bronstatus"]=="gelezen" and r["brontype"]=="primaire_bron" for r in rows),"stop_reason":stop_reason}
+    metrics={"planned_batches":planned_batches,"attempted_batches":batches,"successful_batches":successful,"candidates":len(rows),"read_attempts":attempted,"read_pages":inspected,"candidate_domains":len(domain_counts),"read_domains":len(read_domains),"primary_read":sum(r["bronstatus"]=="gelezen" and r["brontype"]=="primaire_bron" for r in rows),"stop_reason":stop_reason}
     if not rows:return {**scout_failure(issues or ["geen_zoekresultaat"]),"research_metrics":metrics}
     return {"research_metrics":metrics,"beschikbaar":True,"bron":"Scout: openbare webzoekresultaten via "+", ".join(dict.fromkeys(used)),"bron_type":"scout","opgehaald":now().isoformat(),"bronnen_gevonden":len(rows),"bronnen_gelezen":inspected,"batches":batches,"bronpogingen":list(dict.fromkeys(issues))[:8],"items":rows,"beperking":f"{inspected} van {len(rows)} unieke bronkandidaten hadden leesbare gecontroleerde openbare pagina-inhoud. Overige zijn alleen zoekfragmenten. Een bronkandidaat is geen bevestiging van een feit; noem onzekerheid, datum en bron, geen lange passages."}
 

@@ -63,7 +63,7 @@ fn transition_allowed(before:&str,after:&str,evidence:&str,parent:bool)->bool{
  "awaiting_confirmation"=>matches!(before,"accepted"|"running")&&evidence=="confirmation_required",
  "awaiting_daan"=>matches!(before,"accepted"|"running"|"dispatched"|"unknown")&&evidence=="partial_result",
  "dispatched"=>matches!(before,"accepted"|"running"|"awaiting_confirmation"|"awaiting_daan")&&evidence=="provider_dispatched",
- "confirmed"=>match evidence{"provider_verified"=>matches!(before,"dispatched"|"unknown"),"feedback_delivered"=>matches!(before,"running"|"awaiting_daan"),"user_accepted"=>before=="awaiting_daan","result_ready"=>!parent&&before=="running",_=>false},
+ "confirmed"=>match evidence{"provider_verified"=>matches!(before,"dispatched"|"unknown"),"feedback_delivered"=>matches!(before,"running"|"awaiting_daan"),"user_accepted"=>before=="awaiting_daan","result_ready"=>!parent&&before=="running","bounded_result"=>!parent&&before=="awaiting_daan",_=>false},
  "cancelled"=>evidence=="user_cancelled"&&!matches!(before,"dispatched"|"unknown"),
  "failed"=>evidence=="work_failed"&&!matches!(before,"dispatched"|"unknown"),
  "unknown"=>matches!(before,"accepted"|"running"|"dispatched"|"awaiting_confirmation"|"awaiting_daan")&&matches!(evidence,"interrupted"|"receipt_unknown"),
@@ -186,6 +186,35 @@ impl Ledger{
  }
  fn retry(&self,reference:&str)->Option<ResearchRetry>{self.retry_checked(reference).ok()}
 
+ fn finish_research_report(&mut self,t:u64,root:&str,has_evidence:bool,memo_unavailable:bool)->Option<Vec<Row>>{
+  let row=self.rows.iter().find(|r|r.id==root&&r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&r.revision_of.is_none()&&r.operation.is_none()&&matches!(r.state.as_str(),"running"|"awaiting_daan")&&r.entity_ambiguity.as_ref().is_none_or(|a|a.selected.is_some()))?;
+  let children=self.effective_children(&row.id);
+  if has_evidence{
+   let [child]=children.as_slice() else{return None};
+   if child.role!="onderzoek"||child.kind!="research"||child.result.is_none(){return None}
+   let child_id=child.id.clone();
+   let needs_close=child.state=="awaiting_daan"&&child.result.as_ref().is_some_and(|r|r.partial);
+   if !needs_close&&child.state!="confirmed"{return None}
+   if row.state=="awaiting_daan"&&!memo_unavailable{self.change(t,root,"running","work_started")?;}
+   let mut changed=Vec::new();
+   if needs_close{changed.push(self.change(t,&child_id,"confirmed","bounded_result")?);}
+   // A spoken fallback can deliver evidence but cannot satisfy an
+   // authorized memo write that could not be completed.
+   if memo_unavailable{changed.push(self.change(t,root,"failed","work_failed")?);}
+   return Some(changed);
+  }
+  if children.iter().any(|c|!terminal(&c.state)&&(c.role!="onderzoek"||c.kind!="research")){return None}
+  let unfinished:Vec<_>=children.iter().filter(|c|!terminal(&c.state)).map(|c|c.id.clone()).collect();
+  let mut changed=Vec::new();
+  for id in unfinished{
+   // An interrupted search is read-only. Its timeout cannot hide a write.
+   let child=self.rows.iter_mut().find(|r|r.id==id&&r.operation.is_none())?;
+   child.state="failed".into();child.evidence="work_failed".into();child.updated=t;
+   changed.push(child.clone());
+  }
+  changed.push(self.change(t,root,"failed","work_failed")?);
+  Some(changed)
+ }
  fn scout_child(&self,root:&str,child:&str)->Option<usize>{
   let parent=self.rows.iter().find(|r|r.id==root&&r.parent.is_none()&&r.kind=="research"&&matches!(r.state.as_str(),"running"|"awaiting_daan"))?;
   if !self.effective_children(&parent.id).iter().any(|r|r.id==child){return None}self.rows.iter().position(|r|r.id==child&&r.role=="onderzoek"&&r.kind=="research"&&matches!(r.state.as_str(),"running"|"confirmed"|"awaiting_daan"))
@@ -537,6 +566,13 @@ pub(crate) fn choose_ambiguity(owner:&str,reference:&str,root:&str,index:usize)-
 pub(crate) fn research_retry_reason(owner:&str,reference:&str)->&'static str{match read_with_status(owner,false){Ok(mut v)=>{v.recover(now());v.retry_checked(reference).map(|_|"retry_eligible").unwrap_or_else(|reason|reason)},Err(reason)=>reason}}
 pub(crate) fn research_retry(owner:&str,reference:&str)->Option<ResearchRetry>{let mut v=read(owner)?;v.recover(now());v.retry(reference)}
 pub(crate) fn begin_research_retry(owner:&str,reference:&str)->Option<ResearchRetry>{let (retry,row)=mutate(owner,|v|{let retry=v.retry(reference)?;let mut row=v.change(now(),&retry.root_id,"running","work_started")?;let r=v.rows.iter_mut().find(|r|r.id==retry.root_id)?;r.evidence="research_retry".into();row.evidence=r.evidence.clone();Some((retry,row))})?;audit(owner,&row);Some(retry)}
+/// Close the research phase after authoritatively reporting the best verified
+/// result. Never consume a pending source choice or an in-flight document.
+pub(crate) fn finish_native_research_report(owner:&str,root:&str,has_evidence:bool,memo_unavailable:bool)->bool{
+ let Some(rows)=mutate(owner,|ledger|ledger.finish_research_report(now(),root,has_evidence,memo_unavailable))else{return false};
+ for row in rows{audit(owner,&row)}
+ true
+}
 pub(crate) fn cancel_references(owner:&str,refs:&[String])->bool{let Some(rows)=mutate(owner,|v|v.cancel_refs(now(),refs))else{return false};for r in rows{audit(owner,&r)}true}
 pub(crate) fn cancel_reference(owner:&str,reference:&str)->bool{cancel_references(owner,&[reference.into()])}
 
@@ -591,6 +627,25 @@ pub(crate) fn snapshot_reference(owner:&str,reference:Option<&str>)->Value{let m
 
 #[test]fn visual_attention_only_waiting_root(){let t=1798675200;let mut v=Ledger::default();let a=v.add(t,"native","research","Fictieve vraag",None).unwrap();v.change(t,&a,"running","work_started").unwrap();let c=v.child(t,&a,"onderzoek","research","Bron").unwrap();v.change(t,&c,"running","work_started").unwrap();v.change(t,&c,"awaiting_daan","partial_result").unwrap();assert!(!awaiting_decision(&v));v.change(t,&a,"awaiting_daan","partial_result").unwrap();assert!(awaiting_decision(&v));v.change(t,&c,"cancelled","user_cancelled").unwrap();v.change(t,&a,"cancelled","user_cancelled").unwrap();assert!(!awaiting_decision(&v));}
 
+#[test]fn bounded_research_closes_without_asking_for_another_attempt(){
+ let t=1798675200;
+ for (evidence,memo_unavailable) in [(true,false),(true,true),(false,false)]{
+  let mut ledger=Ledger::default();
+  let root=ledger.add(t,"native","research","Openbare feiten over de maan",None).unwrap();
+  ledger.change(t,&root,"running","work_started").unwrap();
+  let child=ledger.child(t,&root,"onderzoek","research","Openbare bron").unwrap();
+  ledger.change(t,&child,"running","work_started").unwrap();
+  ledger.result(t,&root,&child,"Fictieve deelbevinding",true).unwrap();
+  ledger.change(t,&child,"awaiting_daan","partial_result").unwrap();
+  ledger.finish_research_report(t,&root,evidence,memo_unavailable).unwrap();
+  assert_eq!(ledger.rows[1].state,if evidence{"confirmed"}else{"failed"});
+  if evidence&&!memo_unavailable{
+   assert!(ledger.change(t,&root,"confirmed","feedback_delivered").is_some());
+  }else{
+   assert_eq!(ledger.rows[0].state,"failed");
+  }
+ }
+}
 #[test]fn safe_retry_missing_partial_receipt_does_not_accept_missing_result(){let t=1798675200;let mut v=Ledger::default();let a=v.add(t,"native","research","Openbare feiten over de maan",None).unwrap();v.change(t,&a,"running","work_started").unwrap();let c=v.child(t,&a,"onderzoek","research","Maan").unwrap();v.change(t,&c,"running","work_started").unwrap();v.change(t,&c,"awaiting_daan","partial_result").unwrap();v.change(t,&a,"awaiting_daan","partial_result").unwrap();let reference=v.rows[0].reference.clone();assert!(v.rows[1].result.is_none());assert!(v.retry_checked(&reference).is_ok());assert!(v.authorize_output_later(t,&reference,&a,true).is_some());assert!(v.bind_partial_fresh(t,&a,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").is_none());v.change(t,&a,"running","work_started").unwrap();v.rows[0].evidence="research_retry".into();let c2=v.child(t,&a,"onderzoek","research","Maan").unwrap();assert_eq!(v.rows.last().unwrap().retry_of.as_deref(),Some(c.as_str()));assert_eq!(v.rows[1].state,"awaiting_daan");assert!(v.change(t,&a,"confirmed","feedback_delivered").is_none());assert_ne!(c,c2);}
 
 #[test]fn visual_attention_refs_distinguish_new_pending_root(){let t=1798675200;let mut v=Ledger::default();let a=v.add(t,"native","research","Fictieve vraag",None).unwrap();v.change(t,&a,"awaiting_daan","partial_result").unwrap();let first=awaiting_refs(&v);assert_eq!(first.len(),1);let b=v.add(t,"native","research","Andere fictieve vraag",None).unwrap();v.change(t,&b,"awaiting_daan","partial_result").unwrap();let both=awaiting_refs(&v);assert_eq!(both.len(),2);assert!(both.starts_with(&first));v.change(t,&a,"cancelled","user_cancelled").unwrap();assert_eq!(awaiting_refs(&v),vec![both[1].clone()]);}

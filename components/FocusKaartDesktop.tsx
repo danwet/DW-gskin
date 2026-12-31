@@ -530,7 +530,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
       const v=viewer.current;
       if(!v||!klaar||verborgen||privacyOccluded||vergrendeld.current||document.visibilityState!=='visible'){d.antwoord(false);return;}
       const handmatig=webRouteAbort.current;if(handmatig){webRouteAbort.current=null;handmatig.abort();setWebRouteBezig(false);setWebLocatieMelding('');}
-      cancelFlight();setPunt(null);setMenu(false);werkrouteInBeeld.current=true;onActief(true);setLabel('Route naar je werk');setWerkrouteVersie(++routeTeller.current);
+      cancelFlight();setPunt(null);setMenu(false);werkrouteInBeeld.current=true;onActief(true);setLabel(d.bestemming?`Route naar ${d.bestemming}`:'Route naar je werk');setWerkrouteVersie(++routeTeller.current);
       void v.toonWerkroute(d.lijn,reduced()?0:2.1,d.signal).then(ok=>{
         if(!ok||d.signal.aborted||vergrendeld.current||!zichtbaar.current){wisWerkroute();d.antwoord(false);return;}
         d.antwoord(true);

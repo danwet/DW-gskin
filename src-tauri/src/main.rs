@@ -2155,6 +2155,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 let Some(trace)=assignment.as_ref()else{return failure("De kwaliteitsopdracht ontbreekt. Er is niets opgeslagen.")};
                 let Some(instruction)=trace.instruction()else{return failure("De oorspronkelijke opdracht ontbreekt. Er is niets opgeslagen.")};
                 let (approved_title,approved_subtitle,original,research)=qa_baseline.as_ref().unwrap();
+                let new_research_memo=*research&&central_operation.is_some()&&matches!(&job,notes_voice::Job::Create{..});
                 let prior_limited=authorized_partial&&trace.quality_previously_limited()&&memo_quality::original_safe(&instruction,approved_title,approved_subtitle,original,*research);
                 if !prior_limited&&!trace.quality_start(){return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"Kwaliteitscontrole kon niet veilig starten. Er is niets opgeslagen."})).into_response()}
                 if let notes_voice::Job::Create{title,subtitle,blocks,..}|notes_voice::Job::Replace{title,subtitle,blocks,..}=&mut job{
@@ -2183,6 +2184,9 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                             if let Some(trace)=assignment.as_mut(){trace.quality_fallback("quality_unavailable");}
                             crate::office::log_event(&a.account,"kwaliteit","quality_authorized_fallback","Oorspronkelijke memo met beperking","De aantoonbaar geautoriseerde voorlopige memo bevat de oorspronkelijke gecontroleerde bronblokken; onafhankelijke redactionele controle is beperkt, geen verzonnen goedkeuring.",true);
                         }else{
+                            if new_research_memo&&assignment.as_mut().is_some_and(|a|a.research_quality_failed_before_write()){
+                                return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"Scout heeft bevindingen bewaard. Na één interne correctie kon ik de memo niet inhoudelijk bevestigen. Ik heb het onderzoek afgesloten en geen document opgeslagen."})).into_response()
+                            }
                             let pending=assignment.as_mut().is_some_and(|a|a.quality_pending(false))&&retry_attempt.as_ref().is_some_and(|attempt|attempt.hold_quality(false,safe));
                             let reason=if !pending{"Kwaliteitscontrole is niet bevestigd. Er is niets opgeslagen."}else if safe{"De oorspronkelijke inhoud staat klaar, maar de kwaliteitscontrole is niet rond. Wil je de memo zo opslaan of de opdracht afsluiten?"}else{"Kwaliteitscontrole constateerde een inhoudelijke afwijking. Er is niets opgeslagen. Geef verduidelijking of sluit de opdracht af."};
                             return Json(json!({"beschikbaar":false,"status":if pending{"wacht_op_besluit"}else{"niet_opgeslagen"},"reden":reason})).into_response()
