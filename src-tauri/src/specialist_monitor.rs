@@ -188,9 +188,10 @@ fn editorial_cadence_ready(s:&State,t:u64)->bool{
 }
 fn editorial_candidate(r:&Archived,t:u64)->bool{open_read_source(r).is_some()&&t.saturating_sub(r.stamp)<=7*86400&&r.reading.as_ref().is_none_or(|v|news_read_attempts(v)<NEWS_READ_RETRIES&&!(v.status=="niet_toegestaan"||v.status=="volledig"&&v.manager_verified_at.is_some())&&t.saturating_sub(v.attempted_at)>=news_read_delay(v))}
 fn editorial_start_ready(s:&State,t:u64)->bool{editorial_cadence_ready(s,t)&&s.news_archive.iter().any(|r|editorial_candidate(r,t))}
-fn next_read(s:&State,t:u64)->Option<usize>{
+#[cfg(test)]fn next_read(s:&State,t:u64)->Option<usize>{next_read_filtered(s,t,&HashSet::new())}
+fn next_read_filtered(s:&State,t:u64,blocked:&HashSet<String>)->Option<usize>{
  if !editorial_cadence_ready(s,t){return None}
- let mut candidates=s.news_archive.iter().enumerate().filter(|(_,r)|editorial_candidate(r,t)).collect::<Vec<_>>();
+ let mut candidates=s.news_archive.iter().enumerate().filter(|(_,r)|!blocked.contains(&r.key)&&editorial_candidate(r,t)).collect::<Vec<_>>();
  if candidates.is_empty(){return None}
  let latest=|source:&Value|s.news_archive.iter().filter(|r|&r.source["bron"]==source).filter_map(|r|r.reading.as_ref().map(|x|x.attempted_at)).max().unwrap_or(0);
  let scores=topic_scores(s,t);
@@ -232,18 +233,83 @@ fn topic_groups(s:&State,t:u64)->Vec<Vec<usize>>{
  }
  groups
 }
+// A provisional subject is an actual shared title anchor, never a new
+// headline or claim. Prefer a repeated named anchor at the start of
+// source headlines; preserve exact casing from an actual publisher token.
+fn topic_subject(s:&State,g:&[usize])->Option<(String,bool)>{
+ let titles=g.iter().filter_map(|i|s.news_archive[*i].source["titel"].as_str()).collect::<Vec<_>>();
+ let mut common=topic_anchor(titles.first()?).terms;
+ for title in &titles[1..]{common.retain(|w|topic_anchor(title).terms.contains(w));}
+ if common.is_empty(){return None}
+ let mut ranked=common.into_iter().map(|w|{
+  let named=titles.iter().filter(|title|topic_anchor(title).names.contains(&w)).count();
+  let starts=titles.iter().filter(|title|title.split(|c:char|!c.is_alphanumeric()).find(|v|!v.is_empty()).is_some_and(|v|v.to_lowercase()==w)).count();
+  (w,named,starts)
+ }).collect::<Vec<_>>();
+ ranked.sort_by_key(|(w,named,starts)|(std::cmp::Reverse(*named),std::cmp::Reverse(*starts),w.chars().count(),w.clone()));
+ let (word,named,_)=ranked.first()?;
+ let raw=titles.iter().flat_map(|v|v.split(|c:char|!c.is_alphanumeric())).find(|v|v.to_lowercase()==*word&&v.chars().next().is_some_and(char::is_uppercase)).unwrap_or(word);
+ let name=if raw==word{let mut chars=raw.chars();format!("{}{}",chars.next()?.to_uppercase(),chars.as_str())}else{raw.to_owned()};
+ (name.chars().count()<=60).then_some((name,*named>=2))
+}
+// Distinct event clusters with the same actual repeated proper-name
+// subject may be one umbrella dossier; they remain separate linked source
+// developments, not alleged independent confirmation of the same event.
+fn subject_groups(s:&State,t:u64)->Vec<Vec<usize>>{
+ let mut out:Vec<Vec<usize>>=Vec::new();
+ for g in topic_groups(s,t){
+  let multi=g.iter().filter_map(|i|s.news_archive[*i].source["bron"].as_str()).collect::<HashSet<_>>().len()>=2;
+  let subject=multi.then(||topic_subject(s,&g)).flatten().filter(|(_,named)|*named);
+  if let Some((name,_))=subject{
+   if let Some(existing)=out.iter_mut().find(|x|x.len()+g.len()<=12&&x.iter().filter_map(|i|s.news_archive[*i].source["bron"].as_str()).collect::<HashSet<_>>().len()>=2&&topic_subject(s,x).is_some_and(|(v,n)|n&&normalized(&v)==normalized(&name))&&x.iter().all(|i|g.iter().all(|j|s.news_archive[*i].stamp.abs_diff(s.news_archive[*j].stamp)<=24*3600))){
+    existing.extend(g);continue
+   }
+  }
+  out.push(g)
+ }out
+}
+fn group_story_id(s:&State,g:&[usize])->String{
+ let oldest=g.iter().min_by_key(|i|(s.news_archive[**i].stamp,s.news_archive[**i].key.as_str())).map(|i|s.news_archive[*i].key.as_str()).unwrap_or("");
+ hash(&format!("provisional-topic-v1:{oldest}"))
+}
+#[derive(Clone,Debug)]pub(crate) struct DossierTopicPlan{pub id:String,pub subject:String,pub members:Vec<String>,pub ready:bool}
+fn dossier_topic_plans(s:&State,t:u64)->Vec<DossierTopicPlan>{
+ subject_groups(s,t).into_iter().filter_map(|g|{
+  let (subject,_)=topic_subject(s,&g)?;
+  let eligible=g.iter().filter(|i|open_read_source(&s.news_archive[**i]).is_some()).collect::<Vec<_>>();
+  if eligible.len()<2{return None}
+  let publishers=eligible.iter().filter_map(|i|s.news_archive[**i].source["bron"].as_str()).collect::<HashSet<_>>();
+  if publishers.len()<2{return None}
+  // Every relevant permitted article must have a genuine source attempt
+  // before the selected topic can move to writing. Failed/inaccessible
+  // articles remain source receipts, not factual inputs.
+  let ready=eligible.iter().all(|i|s.news_archive[**i].reading.as_ref().is_some_and(|r|r.fetch_status!="wacht"))&&eligible.iter().filter(|i|is_accepted(&s.news_archive[***i])).count()>=2;
+  Some(DossierTopicPlan{id:group_story_id(s,&g),subject,members:g.iter().map(|i|s.news_archive[*i].key.clone()).collect(),ready})
+ }).collect()
+}
 fn topic_scores(s:&State,t:u64)->std::collections::HashMap<usize,usize>{
  let mut scores=std::collections::HashMap::new();
- for group in topic_groups(s,t){let publishers=group.iter().filter_map(|i|s.news_archive[*i].source["bron"].as_str()).collect::<HashSet<_>>().len();if publishers>=2{for i in group{scores.insert(i,publishers);}}}scores
+ for group in subject_groups(s,t){let publishers=group.iter().filter_map(|i|s.news_archive[*i].source["bron"].as_str()).collect::<HashSet<_>>().len();if publishers>=2{let started=group.iter().any(|i|open_read_source(&s.news_archive[*i]).is_some()&&s.news_archive[*i].reading.is_some());for i in group{scores.insert(i,publishers+if started{8}else{0});}}}scores
 }
-fn provisional_topics_at(s:&State,t:u64,covered:&HashSet<String>)->Vec<Value>{
- let mut groups=topic_groups(s,t);
+fn blocked_topic_members(s:&State,t:u64,hidden:&crate::newsy_topic_preferences::HiddenTopics)->HashSet<String>{
+ let mut blocked=s.news_archive.iter().filter(|r|hidden.source_hidden(&r.key)).map(|r|r.key.clone()).collect::<HashSet<_>>();
+ for g in subject_groups(s,t){let key=group_story_id(s,&g);let members=g.iter().map(|i|s.news_archive[*i].key.clone()).collect::<Vec<_>>();if hidden.blocks(&key,&key,&members){blocked.extend(members);}}
+ blocked
+}
+fn provisional_groups(s:&State,t:u64,covered:&HashSet<String>)->Vec<Vec<usize>>{
+ let mut groups=subject_groups(s,t);
  let grouped=groups.iter().flatten().copied().collect::<HashSet<_>>();
  // An already accepted or eligible recent licensed single source can start
  // real work without falsely claiming cross-source corroboration.
  for (i,r) in s.news_archive.iter().enumerate(){if !grouped.contains(&i)&&r.stamp<=t+120&&t.saturating_sub(r.stamp)<=7*86400&&is_accepted(r)&&!covered.contains(&r.key){groups.push(vec![i])}}
+ groups
+}
+#[cfg(test)]fn provisional_topics_at(s:&State,t:u64,covered:&HashSet<String>)->Vec<Value>{provisional_topics_filtered(s,t,covered,None)}
+fn provisional_topics_filtered(s:&State,t:u64,covered:&HashSet<String>,hidden:Option<&crate::newsy_topic_preferences::HiddenTopics>)->Vec<Value>{
  let mut out=Vec::new();
- for group in groups{
+ for group in provisional_groups(s,t,covered){
+  let key=group_story_id(s,&group);let members=group.iter().map(|i|s.news_archive[*i].key.clone()).collect::<Vec<_>>();
+  if hidden.is_some_and(|h|h.blocks(&key,&key,&members)){continue}
   let covered_member=group.iter().any(|i|covered.contains(&s.news_archive[*i].key));
   let mut remaining=group.iter().filter(|i|!covered.contains(&s.news_archive[**i].key)).copied().collect::<Vec<_>>();
   if remaining.is_empty(){continue}
@@ -268,22 +334,31 @@ fn provisional_topics_at(s:&State,t:u64,covered:&HashSet<String>)->Vec<Value>{
   if shown.len()<2&&eligible==0{continue}
   let status=if accepted>0{"wacht_op_dossier"}else if shown.iter().any(|(i,_)|s.news_archive[*i].reading.as_ref().is_some_and(|r|r.fetch_status=="volledig")){"wacht_op_analyse"}else if eligible>0{"wacht_op_lezen"}else{"bronoverzicht"};
   let newest=shown.iter().map(|(i,_)|s.news_archive[*i].stamp).max().unwrap_or(t);
-  let oldest=group.iter().min_by_key(|i|(s.news_archive[**i].stamp,s.news_archive[**i].key.as_str())).map(|i|s.news_archive[*i].key.as_str()).unwrap_or("");
-  let representative=&shown[0].1;
-  let value=json!({"id":hash(&format!("provisional-topic-v1:{oldest}")),"title":representative["title"],"representativePublisher":representative["publisher"],"updatedAt":newest,"status":status,"publisherCount":shown.len(),"eligibleCount":eligible,"acceptedCount":accepted,"sources":shown.iter().map(|(_,v)|v).collect::<Vec<_>>()});
+  let representative=&shown[0].1;let subject=topic_subject(s,&group).map(|(v,_)|v).unwrap_or_else(||representative["title"].as_str().unwrap_or("").split_whitespace().next().unwrap_or("").chars().take(60).collect());
+  let value=json!({"id":key,"canDismiss":true,"title":representative["title"],"representativePublisher":representative["publisher"],"subject":subject,"updatedAt":newest,"status":status,"publisherCount":shown.len(),"eligibleCount":eligible,"acceptedCount":accepted,"sources":shown.iter().map(|(_,v)|v).collect::<Vec<_>>()});
   out.push((shown.len(),accepted,eligible,newest,value));
  }
  // Multi-source topics first; actual accepted single sources also deserve
  // visible room. Cap the panel and keep source archive intact.
- out.sort_by_key(|(count,accepted,eligible,stamp,_)|(std::cmp::Reverse(*count>=2),std::cmp::Reverse(*accepted),std::cmp::Reverse(*count),std::cmp::Reverse(*eligible),std::cmp::Reverse(*stamp)));
+ out.sort_by_key(|(count,accepted,eligible,stamp,_)|(std::cmp::Reverse(*accepted>0),std::cmp::Reverse(*count>=2),std::cmp::Reverse(*accepted),std::cmp::Reverse(*count),std::cmp::Reverse(*eligible),std::cmp::Reverse(*stamp)));
  out.into_iter().take(8).map(|(_,_,_,_,v)|v).collect()
 }
 pub(crate) fn provisional_topics(owner:&str,epoch:u64,covered:&HashSet<String>)->Vec<Value>{
  if !allowed(owner,epoch)||crate::screen_lock::locked(){return vec![]}
  let Some(dir)=std::env::var_os("HOME").map(PathBuf::from).map(|p|p.join(".gskin-specialisten"))else{return vec![]};
  let Ok(name)=file_name(owner,"nieuws")else{return vec![]};let Ok(state)=load_at(&dir.join(name))else{return vec![]};
- let topics=provisional_topics_at(&state,now(),covered);
+ let Some(hidden)=crate::newsy_topic_preferences::snapshot(owner,epoch)else{return vec![]};
+ let topics=provisional_topics_filtered(&state,now(),covered,Some(&hidden));
  if allowed(owner,epoch)&&!crate::screen_lock::locked(){topics}else{vec![]}
+}
+pub(crate) fn provisional_topic_identity(owner:&str,epoch:u64,covered:&HashSet<String>,id:&str)->Option<crate::newsy_topic_preferences::TopicIdentity>{
+ if !allowed(owner,epoch)||crate::screen_lock::locked(){return None}
+ let dir=PathBuf::from(std::env::var_os("HOME")?).join(".gskin-specialisten");let name=file_name(owner,"nieuws").ok()?;let s=load_at(&dir.join(name)).ok()?;
+ let hidden=crate::newsy_topic_preferences::snapshot(owner,epoch)?;let t=now();
+ if !provisional_topics_filtered(&s,t,covered,Some(&hidden)).iter().any(|v|v["id"]==id&&v["canDismiss"]==true){return None}
+ let g=provisional_groups(&s,t,covered).into_iter().find(|g|group_story_id(&s,g)==id)?;
+ let mut members=g.iter().map(|i|s.news_archive[*i].key.clone()).collect::<Vec<_>>();members.sort();members.dedup();
+ (allowed(owner,epoch)&&!crate::screen_lock::locked()&&!members.is_empty()).then_some(crate::newsy_topic_preferences::TopicIdentity{id:id.into(),stable_key:id.into(),members})
 }
 fn related_candidates(s:&State,r:&Archived)->Vec<Value>{
  let title=r.source["titel"].as_str().unwrap_or("");let keys=words(title).into_iter().filter(|w|w.len()>=5&&!matches!(w.as_str(),"nieuws"|"worden"|"volgens"|"today"|"about"|"their"|"world"|"nederland")).collect::<HashSet<_>>();
@@ -447,7 +522,7 @@ pub(crate) fn dossier_receipt_current(owner:&str,epoch:u64,id:&str,revision:&str
  if !allowed(owner,epoch)||crate::screen_lock::locked(){return false}let Some(dir)=std::env::var_os("HOME").map(PathBuf::from).map(|p|p.join(".gskin-specialisten"))else{return false};let Ok(meta)=fs::symlink_metadata(&dir)else{return false};if !meta.file_type().is_dir(){return false}let Ok(name)=file_name(owner,"nieuws")else{return false};let Ok(s)=load_at(&dir.join(name))else{return false};verified_editorial_sources(&s).iter().any(|r|r.id==id&&r.revision==revision)&&allowed(owner,epoch)&&!crate::screen_lock::locked()
 }
 async fn refresh_news_dossiers(owner:String,epoch:u64){
- if !allowed(&owner,epoch)||crate::screen_lock::locked(){return}let Ok(path)=state_path(&owner,"nieuws")else{return};let sources={let Ok(_guard)=tokio::time::timeout(std::time::Duration::from_secs(35),NEWS_LOCK.lock()).await else{return};let Ok(s)=load_at(&path)else{return};verified_editorial_sources(&s)};if !allowed(&owner,epoch)||crate::screen_lock::locked(){return}crate::newsy_dossier::refresh(owner,epoch,sources).await;
+ if !allowed(&owner,epoch)||crate::screen_lock::locked(){return}let Ok(path)=state_path(&owner,"nieuws")else{return};let (sources,plans)={let Ok(_guard)=tokio::time::timeout(std::time::Duration::from_secs(35),NEWS_LOCK.lock()).await else{return};let Ok(s)=load_at(&path)else{return};(verified_editorial_sources(&s),dossier_topic_plans(&s,now()))};if !allowed(&owner,epoch)||crate::screen_lock::locked(){return}crate::newsy_dossier::refresh(owner,epoch,sources,plans).await;
 }
 // Launch only after the source round has released its cache guard. The worker
 // owns a separate admission lock through both reading and dossier refresh.
@@ -468,14 +543,15 @@ async fn run_news_editorial(owner:String,epoch:u64){
   if !allowed(&owner,epoch)||crate::screen_lock::locked(){return}
   editorial_turn(crate::hermes::foreground_waiting,refresh_news_dossiers(owner.clone(),epoch),run_news_read(owner.clone(),epoch)).await;
   let Ok(path)=state_path(&owner,"nieuws")else{return};
-  let pending={let Ok(_guard)=tokio::time::timeout(std::time::Duration::from_secs(35),NEWS_LOCK.lock()).await else{return};let Ok(s)=load_at(&path)else{return};s.news_archive.iter().any(|r|editorial_pending(r,now()))};
+  let Some(hidden)=crate::newsy_topic_preferences::snapshot(&owner,epoch)else{return};
+  let pending={let Ok(_guard)=tokio::time::timeout(std::time::Duration::from_secs(35),NEWS_LOCK.lock()).await else{return};let Ok(s)=load_at(&path)else{return};let t=now();let blocked=blocked_topic_members(&s,t,&hidden);s.news_archive.iter().any(|r|!blocked.contains(&r.key)&&editorial_pending(r,t))};
   if !pending{if !crate::hermes::foreground_waiting(){refresh_news_dossiers(owner.clone(),epoch).await;}return}
   tokio::time::sleep(std::time::Duration::from_secs(45)).await;
  }
 }
 async fn run_news_read(owner:String,epoch:u64){
  if !allowed(&owner,epoch)||crate::screen_lock::locked()||crate::hermes::foreground_waiting(){return}
- let Ok(path)=state_path(&owner,"nieuws")else{return};let (row,attempts,related)={let Ok(_guard)=tokio::time::timeout(std::time::Duration::from_secs(35),NEWS_LOCK.lock()).await else{return};let Ok(mut s)=load_at(&path)else{return};let t=now();if crate::hermes::foreground_waiting(){return}let Some(i)=next_read(&s,t)else{return};let related=related_candidates(&s,&s.news_archive[i]);let attempts=s.news_archive[i].reading.as_ref().map_or(1,|r|news_read_attempts(r).saturating_add(1));let mut pending=reading_attempt("wacht_op_lezen",attempts,t);if let Some(previous)=s.news_archive[i].reading.as_ref(){pending.history=previous.history.clone();pending.history.push(audit_value(previous));if pending.history.len()>3{pending.history.drain(..pending.history.len()-3);}}s.news_archive[i].reading=Some(pending);s.news_read_attempt_at=t;if !allowed(&owner,epoch)||save_at(&path,&s).is_err(){return}(s.news_archive[i].clone(),attempts,related)};
+ let Some(hidden)=crate::newsy_topic_preferences::snapshot(&owner,epoch)else{return};let Ok(path)=state_path(&owner,"nieuws")else{return};let (row,attempts,related)={let Ok(_guard)=tokio::time::timeout(std::time::Duration::from_secs(35),NEWS_LOCK.lock()).await else{return};let Ok(mut s)=load_at(&path)else{return};let t=now();if crate::hermes::foreground_waiting(){return}let blocked=blocked_topic_members(&s,t,&hidden);let Some(i)=next_read_filtered(&s,t,&blocked)else{return};let related=related_candidates(&s,&s.news_archive[i]);let attempts=s.news_archive[i].reading.as_ref().map_or(1,|r|news_read_attempts(r).saturating_add(1));let mut pending=reading_attempt("wacht_op_lezen",attempts,t);if let Some(previous)=s.news_archive[i].reading.as_ref(){pending.history=previous.history.clone();pending.history.push(audit_value(previous));if pending.history.len()>3{pending.history.drain(..pending.history.len()-3);}}s.news_archive[i].reading=Some(pending);s.news_read_attempt_at=t;if !allowed(&owner,epoch)||save_at(&path,&s).is_err(){return}(s.news_archive[i].clone(),attempts,related)};
  let Some(newsy)=crate::office::begin(&owner,"nieuws")else{return};
  let Some(source)=open_read_source(&row)else{return};let Some(url)=row.source["url"].as_str()else{return};let packet=crate::public_info::newsy_read(&owner,source,url).await;if !allowed(&owner,epoch)||crate::screen_lock::locked(){return}
  let t=now();let mut read=fetch_receipt(&packet,attempts,t);if !persist_read(&owner,epoch,&path,&row,attempts,&read).await{return}
@@ -980,10 +1056,10 @@ pub(crate) fn news_for_voice(account:&str,reference:Option<&str>)->Value{
   let make=|bron:&str,url:&str,title:&str|news_item(&json!({"titel":title,"bron":bron,"url":url,"gepubliceerd_epoch":t,"samenvatting_zoekresultaat":"Do not put the source excerpt in provisional groups"}),t).unwrap();
   let rows=vec![make("NOS","https://nos.nl/artikel/101-fixture","Cuba Havana bespreekt nieuwe maatregelen"),make("The Guardian","https://www.theguardian.com/world/fixture1","Cuba’s Havana faces changes this week"),make("Al Jazeera","https://www.aljazeera.com/news/fixture2","Cuba Havana officials announce plans"),make("NU.nl","https://www.nu.nl/fixture/3","Trump spreekt over Cuba"),make("De Telegraaf","https://www.telegraaf.nl/fixture/4","Cuba en Trump melden overleg"),make("TPO","https://tpo.nl/fixture/5","Cuba organiseert muziekfestival")];
   let mut s=State::default();archive_news(&mut s,&rows,t,t);
-  let groups=provisional_topics_at(&s,t,&HashSet::new());assert_eq!(groups.len(),2);let sizes=groups.iter().map(|v|v["publisherCount"].as_u64().unwrap()).collect::<Vec<_>>();assert_eq!(sizes,vec![3,2]);
+  let groups=provisional_topics_at(&s,t,&HashSet::new());assert_eq!(groups.len(),1);assert_eq!(groups[0]["subject"],"Cuba");assert_eq!(groups[0]["publisherCount"],5);
   assert!(groups.iter().all(|g|g["status"]=="bronoverzicht"&&g["eligibleCount"]==0&&g["acceptedCount"]==0&&g["sources"].as_array().unwrap().iter().any(|v|v["title"]==g["title"]&&v["publisher"]==g["representativePublisher"])));
   assert!(!serde_json::to_string(&groups).unwrap().contains("Do not put the source excerpt"));
-  let covered=HashSet::from([rows[0].key.clone()]);assert_eq!(provisional_topics_at(&s,t,&covered).len(),1);
+  let covered=HashSet::from([rows[0].key.clone()]);assert_eq!(provisional_topics_at(&s,t,&covered).len(),0);
   let matched=make("CBS","https://www.cbs.nl/nl-nl/nieuws/2026/01/fixture","Cuba Havana publiceert nieuwe cijfers");
   let isolated=make("Global Voices","https://globalvoices.org/2026/01/01/fixture/","Fictieve onafhankelijke bibliotheek opent");
   archive_news(&mut s,&[matched.clone(),isolated],t,t);assert_eq!(s.news_archive[next_read(&s,t).unwrap()].key,matched.key);

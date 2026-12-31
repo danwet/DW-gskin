@@ -3175,6 +3175,9 @@ button.menubalk-tab {
     height:var(--gskin2-tabhoogte);align-items:stretch}
   .gskin2-columns[data-memo-archive=true] .gskin2-context-tabs{gap:clamp(12px,1.4vw,24px)}
   .gskin2-context-tabs>.gskin2-context-streep {display:block;position:absolute;left:0;bottom:0;height:2px;width:0;pointer-events:none;background:var(--atelier-accent)}
+  @media (prefers-reduced-motion:no-preference) {
+    .gskin2-context-tabs>.gskin2-context-streep[data-beweeg=true] {transition:left .28s cubic-bezier(.2,.8,.2,1),width .28s cubic-bezier(.2,.8,.2,1)}
+  }
   .gskin2-context-tabs button {position:relative;z-index:1}
   .gskin2-context-tabs button[aria-pressed="true"] {border-bottom-color:transparent}
   .gskin2-context-tabs .gskin2-context-tab-icoon {display:inline-flex;align-items:center;justify-content:center;gap:3px;color:var(--atelier-muted);transform:translateY(0)}
@@ -4238,6 +4241,15 @@ button.menubalk-tab {
 .newsy-redactioneel-tabs button{font:600 12px/1.35 system-ui,sans-serif;padding:6px 12px;border-radius:20px;color:var(--atelier-muted)}
 .newsy-redactioneel-tabs button[aria-pressed=true]{color:var(--atelier-accent);background:color-mix(in srgb,var(--atelier-accent) 9%,transparent)}
 .newsy-dossier-rij .newsy-omschrijving{-webkit-line-clamp:1}
+.newsy-topic-tegel{position:relative}
+.newsy-topic-tegel:has(>.newsy-dossier-uitsluiten)>.newsy-dossier-rij{padding-right:36px}
+.newsy-topic-tegel:has(>.newsy-dossier-uitsluiten)>.newsy-pending-topic>summary{padding-right:36px}
+.newsy-dossier-uitsluiten{position:absolute;right:0;top:8px;display:grid;place-items:center;width:30px;height:30px;color:var(--atelier-muted);border:0;background:transparent;cursor:pointer;z-index:2}
+.newsy-dossier-uitsluiten:hover,.newsy-dossier-uitsluiten:focus-visible{color:var(--atelier-accent)}
+.newsy-dossier-uitsluiten:disabled{opacity:.5;cursor:default}
+.newsy-topic-undo{display:flex;align-items:baseline;gap:8px;justify-content:space-between;margin:9px 0;font:12px/1.4 system-ui,sans-serif;color:var(--atelier-muted)}
+.newsy-topic-undo button{color:var(--atelier-accent);text-decoration:underline;white-space:nowrap;cursor:pointer}
+
 .newsy-dossier-beeld{margin:0}
 .newsy-dossier-beeld .newsy-document-foto{border-radius:0}
 .newsy-dossier-beeld figcaption{font-size:11px;text-align:right;padding-top:5px}

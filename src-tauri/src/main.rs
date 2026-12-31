@@ -23,6 +23,7 @@ mod scout_evidence;
 mod tavily;
 mod specialist_monitor;
 mod newsy_dossier;
+mod newsy_topic_preferences;
 mod newsy_media;
 mod weer;
 mod kaart_data;
@@ -1877,6 +1878,16 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
             let Some(detail)=newsy_dossier::detail(&a.account,&a.id)else{return StatusCode::SERVICE_UNAVAILABLE.into_response()};
             ([(header::CACHE_CONTROL,"no-store")],Json(detail)).into_response()
+        }
+        (Method::POST,"/native/newsy/topic-preference") => {
+            let Ok(Json(a))=Json::<newsy_topic_preferences::Change>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            let cookie=gskin.sessie().await.lock().await.clone();
+            let Some(generation)=work_owner_generation(&cookie,&a.account)else{return StatusCode::FORBIDDEN.into_response()};
+            let epoch=screen_lock::epoch();if !screen_lock::permitted(true,epoch)||!newsy_topic_preferences::valid_id(&a.id){return StatusCode::FORBIDDEN.into_response()}
+            let permit=||work_owner_generation(&cookie,&a.account)==Some(generation)&&screen_lock::permitted(true,epoch);
+            let Some(receipt)=newsy_topic_preferences::change(&a.account,epoch,&a.id,a.hidden,&permit)else{return StatusCode::CONFLICT.into_response()};
+            if !permit(){return StatusCode::FORBIDDEN.into_response()}
+            ([(header::CACHE_CONTROL,"no-store")],Json(receipt)).into_response()
         }
         (Method::POST,"/native/ochtendbriefing/nieuws") => {
             let Ok(Json(a))=Json::<werkafspraken::Account>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};

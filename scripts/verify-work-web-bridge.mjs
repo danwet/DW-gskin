@@ -119,15 +119,21 @@ const licensed={...newsyRow,id:'d'.repeat(64),bron:'CBS',url:'https://www.cbs.nl
 assert.equal((await handleWorkBridge(request(newsyOp),config,auth,newsyReply([licensed]))).status,200);
 for(const row of [{...licensed,lezing:{...licensed.lezing,paragraphs:['not allowed']}},{...licensed,lezing:{...licensed.lezing,license_url:'https://evil.invalid/license'}},{...newsyRow,soort:'bericht',lezing:licensed.lezing}])assert.equal((await handleWorkBridge(request(newsyOp),config,auth,newsyReply([row]))).status,502);
 const dossierId='e'.repeat(64),dossierOp={capability:'newsy-dossiers',cursor:null},detailOp={capability:'newsy-dossier',id:dossierId};
-const head={id:dossierId,title:'Fictief dossier',updatedAt:newsyRow.stamp,revision:1,sourceCount:1,status:'actueel',kind:'bericht',lead:'Fictieve eigen redactionele tekst.',media:null};
+const head={id:dossierId,title:'Fictief dossier',updatedAt:newsyRow.stamp,revision:1,sourceCount:2,status:'actueel',kind:'bericht',lead:'Fictieve eigen redactionele tekst.',media:null};
 const dossierSource={id:licensed.id,publisher:'CBS',title:'Fictieve bron',url:licensed.url,publishedAt:newsyRow.stamp,readAt:newsyRow.stamp,author:'CBS',license:'CC BY 4.0',licenseUrl:licensed.lezing.license_url};
-const dossier={...head,firstPublishedAt:newsyRow.stamp,change:'Eerste versie',paragraphs:[{text:head.lead,sourceIds:[dossierSource.id],kind:'bronclaim'}],sources:[dossierSource]};
+const companionSource={...dossierSource,id:'f'.repeat(64),publisher:'Global Voices',title:'Fictieve tweede bron',url:'https://globalvoices.org/2026/01/01/fixture',author:'Fixture',license:'CC BY 3.0',licenseUrl:'https://creativecommons.org/licenses/by/3.0/'};
+const dossier={...head,firstPublishedAt:newsyRow.stamp,change:'Eerste versie',paragraphs:[{text:head.lead,sourceIds:[dossierSource.id,companionSource.id],kind:'bronclaim'}],sources:[dossierSource,companionSource]};
 const dossierReply=(op,resultaat)=>async(_url,opt)=>{const a=openWorkBridge(config.secret,'request',JSON.parse(opt.body));assert.deepEqual(a.op,op);return Response.json(sealWorkBridge(config.secret,'response',{id:a.id,resultaat}));};
 assert.equal((await handleWorkBridge(request(dossierOp),config,auth,dossierReply(dossierOp,{items:[head],nextCursor:null}))).status,200);
 assert.equal((await handleWorkBridge(request(detailOp),config,auth,dossierReply(detailOp,dossier))).status,200);
 assert.equal((await handleWorkBridge(request({...detailOp,account:'other@example.invalid'}),config,auth,send)).status,400);
 assert.equal((await handleWorkBridge(request({capability:'newsy-dossiers'}),config,auth,send)).status,400);
 for(const packet of [{...dossier,id:'f'.repeat(64)},{...dossier,sources:[{...dossierSource,url:'https://example.invalid/fixture'}]},{...dossier,paragraphs:[{...dossier.paragraphs[0],sourceIds:['f'.repeat(64)]}]}])assert.equal((await handleWorkBridge(request(detailOp),config,auth,dossierReply(detailOp,packet))).status,502);
+const hideOp={capability:'newsy-topic-preference',id:dossierId,hidden:true};
+const undoOp={...hideOp,hidden:false};
+for(const op of [hideOp,undoOp]){const r=await handleWorkBridge(request(op),config,auth,dossierReply(op,{id:op.id,hidden:op.hidden}));assert.equal(r.status,200);assert.deepEqual((await r.json()).resultaat,{id:op.id,hidden:op.hidden});}
+for(const op of [{...hideOp,account:'other@example.invalid'},{...hideOp,id:'Cuba'},{...hideOp,hidden:'true'},{capability:'newsy-topic-preference',id:dossierId}])assert.equal((await handleWorkBridge(request(op),config,auth,send)).status,400);
+for(const receipt of [{id:hideOp.id,hidden:false},{id:'f'.repeat(64),hidden:true},{id:hideOp.id,hidden:true,subject:'Cuba'}])assert.equal((await handleWorkBridge(request(hideOp),config,auth,dossierReply(hideOp,receipt))).status,502);
 console.log('Newsy authenticated encrypted archive read: strict cursor, source/photo URLs, retention, dedup and no arbitrary metadata.');
 
 assert.deepEqual(await serverMemoGrant(memoReq('DELETE'),config,env.WORK_BRIDGE_OWNER,memoSend({connected:true,grant:sealedGrant})),{ok:true,grant:sealedGrant});

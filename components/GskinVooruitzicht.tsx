@@ -1228,15 +1228,9 @@ function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, it
     <section className="gskin2-context" aria-label={`Thuis, Backlog, Media, Nieuws${memosBeschikbaar?", Memo’s":""}, Bewaard en Declareren`}>
       <GskinContextTabs navRef={navRef}>
         <AnimatePresence initial={false}>
-          {thuisBeschikbaar && (
-            <motion.button key="Thuis" layout="position" type="button" aria-pressed={tab === "Thuis"}
-              initial={{ opacity: 0, x: -14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -14 }}
-              transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
-              onClick={() => kiesTab("Thuis")}>Thuis</motion.button>
-          )}
-        </AnimatePresence>
-        {contextTabs.filter(naam => naam !== "Thuis"&&(memosBeschikbaar||naam!=="Notities")).map(naam => (
+        {contextTabs.filter(naam => (naam!=="Thuis"||thuisBeschikbaar)&&(memosBeschikbaar||naam!=="Notities")).map(naam => (
           <motion.button key={naam} layout="position" type="button" aria-pressed={tab === naam}
+            initial={naam==="Thuis"?{opacity:0,x:-14}:false} animate={{opacity:1,x:0}} exit={{opacity:0,x:-14}}
             transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
             onClick={() => kiesTab(naam)}>
           {naam==="Notities"?"Memo’s":naam}
@@ -1272,6 +1266,7 @@ function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, it
           )}
           </motion.button>
         ))}
+        </AnimatePresence>
         <motion.button layout="position" type="button" aria-pressed={tab === "Bewaard"} aria-label="Bewaard" title="Bewaard"
           transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
           className="gskin2-context-tab-icoon gskin2-context-archive focus-ring" onClick={() => kiesTab("Bewaard")}>

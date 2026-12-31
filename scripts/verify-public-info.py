@@ -121,7 +121,7 @@ class PublicSources(unittest.TestCase):
         def read(url,deadline,local_review=None):
             reads.append(url);return {"bronstatus":"gelezen","broninhoud":"Fictieve openbare bron met meerdere onafhankelijke ervaringen; niet automatisch een vergelijking."*3}
         result=m.deep_scout_search("Atlas verblijf reviews",time.monotonic()+15,desired=5,client_class=object,registry={},checker=f.check_url,cooldown=lambda *_:False,read_page=read,pause=lambda *_:None,tavily_count=3,ask_tavily=tavily,comparison=True)
-        self.assertEqual(calls,[0,1,2]);self.assertEqual(len(set(reads)),len(reads));self.assertTrue(result["review_comparison"]);self.assertNotEqual(result["research_metrics"]["stop_reason"],"bevestigde_selectie");self.assertEqual(result["research_metrics"]["read_pages"],6)
+        self.assertEqual(calls,[0,1,2]);self.assertEqual(len(set(reads)),len(reads));self.assertTrue(result["review_comparison"]);self.assertNotEqual(result["research_metrics"]["stop_reason"],"bevestigde_selectie");self.assertEqual(result["research_metrics"]["read_pages"],18)
         self.assertFalse(m.deep_sufficient(result["items"],None,5,True));self.assertTrue(m.deep_sufficient(result["items"],None,5,False))
     def test_broad_comparison_sustains_discovery_and_receipts(self):
         calls=[];reads=[];receipts=[];attempts=[]
@@ -146,9 +146,17 @@ class PublicSources(unittest.TestCase):
         result=m.deep_scout_search("Atlas verblijf reviews",time.monotonic()+15,client_class=Client,registry={"text":{backend:Engine}},checker=f.check_url,cooldown=lambda *_:False,read_page=read,pause=lambda *_:None,comparison=True,discovery_hook=persist,attempt_hook=lambda fingerprint:attempts.append(fingerprint) or True)
         self.assertGreater(len(calls),7);self.assertLessEqual(len(calls),24);self.assertEqual(len(attempts),len(set(attempts)))
         self.assertGreaterEqual(len({r["url"] for r in receipts}),150)
-        self.assertLessEqual(len(reads),32);self.assertTrue(all("broninhoud" not in r and "samenvatting_zoekresultaat" not in r for r in receipts))
+        self.assertEqual(len(reads),len({r["url"] for r in receipts}));self.assertTrue(all("broninhoud" not in r and "samenvatting_zoekresultaat" not in r for r in receipts))
         self.assertEqual(result["research_metrics"]["candidates"],len({r["url"] for r in receipts}))
         self.assertEqual(result["discovery_receipts"],[])
+    def test_all_prior_candidates_read_once_and_blocked_distinguished(self):
+        prior=[{"url":f"https://atlas-{i}-fixture.com/park","titel":"Atlas verblijf","bron":f"atlas-{i}-fixture.com","brontype":"publicatie","research_lens":"official","datum":None,"bronstatus":"zoekfragment"} for i in range(150)]
+        reads=[];receipts=[];packets=[]
+        def read(url,deadline,local_review=None):
+            reads.append(url);i=int(url.split("atlas-")[1].split("-")[0]);return None if i<20 else {"bronstatus":"gelezen","broninhoud":"Fictieve Atlas bron bevestigt werkelijk gelezen openbare relevantie."*3}
+        r=m.deep_scout_search("Atlas verblijf reviews",time.monotonic()+15,client_class=object,registry={},checker=f.check_url,cooldown=lambda *_:False,read_page=read,pause=lambda *_:None,comparison=True,known_discovered=[x["url"] for x in prior],prior_candidates=prior,discovery_hook=lambda rows:receipts.extend(rows) or True,read_hook=lambda rows:packets.append(rows) or True)
+        self.assertEqual(len(reads),150);self.assertEqual(len(set(reads)),150);self.assertEqual(r["research_metrics"]["read_attempts"],150);self.assertEqual(r["research_metrics"]["read_pages"],130);self.assertEqual(r["research_metrics"]["attempted_batches"],0)
+        self.assertEqual(sum(x["read_outcome"]=="attempted" for x in receipts),150);self.assertEqual(sum(x["read_outcome"]=="unavailable" for x in receipts),20);self.assertEqual(sum(x["read_outcome"]=="read" for x in receipts),130);self.assertEqual(sum(len(x) for x in packets),130);self.assertTrue(all(len(x)<=2 for x in packets));self.assertTrue(all("broninhoud" not in x for x in receipts))
     def test_verified_candidate_gap_starts_before_150_and_reads_first(self):
         calls=[];reads=[]
         backend=next(iter(m.SEARCH_ENGINES["text"]));provider=next(iter(m.SEARCH_PROVIDER_KEYS))

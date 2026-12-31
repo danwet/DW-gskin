@@ -194,6 +194,10 @@ export function GskinDocumentvel({ bestemming, actief, children }: {
       // the open paper. Keep ordinary outside clicks consumed and close-only.
       const bron = doel instanceof Element ? doel.closest<HTMLButtonElement>("button[data-gskin-document-list-bron][aria-haspopup=dialog]") : null;
       if (bron && !bron.disabled && bron.getAttribute("aria-disabled") !== "true" && bronZichtbaar(bron)) return;
+      // A dedicated reversible Newsy topic action is independent of the open
+      // paper. Its own confirmed receipt closes only that exact dossier.
+      const onderwerp=doel instanceof Element?doel.closest<HTMLButtonElement>(".newsy-dossiers button[data-newsy-topic-action]"):null;
+      if(onderwerp&&!onderwerp.disabled&&bronZichtbaar(onderwerp))return;
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
