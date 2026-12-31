@@ -1,0 +1,207 @@
+"""Full ARTICLE TEXT reader: only expressly open-licensed publisher text.
+The raw text travels solely to a local one-shot reviewer; never archive it.
+No cookies, paywalls, arbitrary URLs, model instructions or media fetching.
+"""
+import json
+import re
+import sys
+import time
+from html.parser import HTMLParser
+from urllib.parse import urlsplit
+from urllib.robotparser import RobotFileParser
+
+POLICY={
+    "Global Voices":("globalvoices.org","CC BY 3.0","https://creativecommons.org/licenses/by/3.0/","https://globalvoices.org/about/global-voices-attribution-policy/"),
+    "Europese Commissie":("commission.europa.eu","CC BY 4.0","https://creativecommons.org/licenses/by/4.0/","https://commission.europa.eu/legal-notice_en"),
+    "CBS":("www.cbs.nl","CC BY 4.0","https://creativecommons.org/licenses/by/4.0/","https://www.cbs.nl/nl-nl/over-ons/website/copyright"),
+}
+VOID={"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}
+BLOCK={"p","h1","h2","h3","h4","h5","li","blockquote","dt","dd","tr","div","section","article","main","br"}
+MEDIA={"figure","figcaption","img","picture","video","audio","svg","iframe","embed","object","canvas"}
+IGNORE={"script","style","nav","footer","aside","header","form","noscript","button","input","template","select"}
+MAX_TEXT=24000
+MAX_BLOCKS=180
+
+def normalized(text):
+    return " ".join(str(text).split())
+
+def eligible_url(source,url):
+    if source not in POLICY or not isinstance(url,str) or len(url)>500 or re.search(r"[\\\x00-\x20\x7f]",url):return False
+    try:
+        p=urlsplit(url)
+        if p.scheme!="https" or p.netloc!=POLICY[source][0] or p.port is not None or p.query or p.fragment or p.username or p.password:return False
+        path=p.path
+        if source=="Global Voices":return bool(re.fullmatch(r"/20\d\d/\d\d/\d\d/[a-zA-Z0-9][a-zA-Z0-9_-]{1,275}/?",path))
+        if source=="Europese Commissie":return bool(re.fullmatch(r"/news-and-media/news/[a-zA-Z0-9][a-zA-Z0-9_-]{1,275}_(?:en|nl)/?",path))
+        return bool(re.fullmatch(r"/nl-nl/nieuws/20\d\d/\d{1,2}/[a-zA-Z0-9][a-zA-Z0-9_-]{1,275}/?",path))
+    except (ValueError,TypeError):return False
+
+def outcome(source,url,status,reason):
+    return {"status":status,"reason":reason,"source_url":url if eligible_url(source,url) else ""}
+
+class ArticleReader(HTMLParser):
+    def __init__(self,source):
+        super().__init__(convert_charrefs=True)
+        self.source=source
+        self.stack=[]
+        self.blocks=[]
+        self.pending=[]
+        self.complete=0
+        self.started=0
+        self.active=False
+        self.closed_html=False
+        self.media_omitted=False
+        self.author=""
+        self.restricted=False
+        self.suspicious=False
+        self.oversized=False
+        self.size=0
+    def flush(self):
+        value=normalized(" ".join(self.pending));self.pending=[]
+        if not value:return
+        self.size+=len(value)
+        if len(self.blocks)>=MAX_BLOCKS or self.size>MAX_TEXT:self.oversized=True;return
+        self.blocks.append(value)
+    def is_root(self,tag,attrs):
+        classes=set(attrs.get("class","").split())
+        if self.source=="Global Voices":return tag=="div" and "entry" in classes and any("full-article" in a.get("class","").split() for _,a,_,_ in self.stack)
+        if self.source=="Europese Commissie":return tag=="article" and "ecl-card" not in classes and any(t=="main" and a.get("id")=="main-content" for t,a,_,_ in self.stack) and any(a.get("id")=="block-ewcms-theme-main-page-content" for _,a,_,_ in self.stack)
+        return tag=="article" and any(t=="main" and a.get("id")=="main" for t,a,_,_ in self.stack)
+    def handle_starttag(self,tag,attrs):
+        a={k:(v or "") for k,v in attrs};classes=set(a.get("class","").lower().split())
+        if tag=="meta":
+            key=(a.get("name") or a.get("property") or "").lower();v=a.get("content","")
+            if key=="author" and self.source=="Global Voices":self.author=normalized(v)[:160]
+            if key in {"robots","googlebot","bingbot","tdm-reservation","ai-policy"} and re.search(r"\b(?:noai|no-?ml|no-?tdm|nosnippet|no-?archive)\b",v,re.I):self.restricted=True
+            if key in {"tdm-reservation","tdm:reservation"} and v.strip() in {"1","true"}:self.restricted=True
+            if key in {"rights","dc.rights","copyright"} and re.search(r"all rights reserved|alle rechten voorbehouden",v,re.I):self.restricted=True
+        root=self.is_root(tag,a)
+        if root:
+            self.started+=1
+            if self.active:self.suspicious=True
+            self.active=True
+        parent_blocked=bool(self.stack and self.stack[-1][2])
+        hidden=tag in IGNORE or tag in MEDIA or "hidden" in a or a.get("aria-hidden")=="true" or "visually-hidden" in classes or bool(re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style",""),re.I))
+        if self.active and tag in MEDIA:self.media_omitted=True
+        if self.active and classes.intersection({"paywall","subscription-wall","captcha-container","read-more-gate","article-paywall"}):self.restricted=True
+        if self.active and not parent_blocked and not hidden and tag in BLOCK:self.flush()
+        if tag not in VOID:self.stack.append((tag,a,parent_blocked or hidden,root))
+    def handle_startendtag(self,tag,attrs):
+        self.handle_starttag(tag,attrs)
+        if tag not in VOID:self.handle_endtag(tag)
+    def handle_endtag(self,tag):
+        if tag=="html":self.closed_html=True
+        index=next((i for i in range(len(self.stack)-1,-1,-1) if self.stack[i][0]==tag),None)
+        if index is None:return
+        was_active=self.active
+        closing=self.stack[index:]
+        if was_active and not self.stack[-1][2] and tag in BLOCK:self.flush()
+        roots=[i for i,v in enumerate(closing) if v[3]]
+        if roots:
+            if len(roots)!=1 or roots[0]!=0 or closing[0][0]!=tag:self.suspicious=True
+            self.flush();self.active=False;self.complete+=1
+        self.stack=self.stack[:index]
+    def handle_data(self,data):
+        if not self.active or (self.stack and self.stack[-1][2]) or self.oversized:return
+        if data.strip():
+            self.pending.append(data)
+            if sum(len(x) for x in self.pending)>MAX_TEXT:self.oversized=True;self.pending=[]
+
+def read_markup(source,url,raw,read_at=None):
+    if not eligible_url(source,url):return outcome(source,url,"niet_toegestaan","bron_of_pad")
+    if not isinstance(raw,str) or len(raw)>1_200_000 or "\ufffd" in raw:return outcome(source,url,"gedeeltelijk","html_onvolledig")
+    if re.search(r'''["']isAccessibleForFree["']\s*:\s*(?:false|["']false["'])''',raw,re.I):return outcome(source,url,"niet_toegestaan","betaalmuur")
+    if re.search(r'''["'](?:tdm-reservation|tdm:reservation)["']\s*:\s*(?:1|["']1["']|true)''',raw,re.I):return outcome(source,url,"niet_toegestaan","rechten_voorbehouden")
+    reader=ArticleReader(source)
+    try:reader.feed(raw);reader.close()
+    except Exception:return outcome(source,url,"gedeeltelijk","html_onvolledig")
+    if reader.restricted:return outcome(source,url,"niet_toegestaan","rechten_of_toegang")
+    if reader.started!=1 or reader.complete!=1 or reader.active or reader.suspicious or not reader.closed_html:return outcome(source,url,"gedeeltelijk","artikelstructuur_onbevestigd")
+    if reader.oversized:return outcome(source,url,"gedeeltelijk","artikel_te_groot")
+    content="\n".join(reader.blocks)
+    if re.search(r"\b(?:verify that you are human|access denied|enable javascript to continue|sign in to continue reading|subscribe to continue reading|log in om verder te lezen|abonneer.{0,45}verder te lezen|all rights reserved|alle rechten voorbehouden|not covered by the creative commons license|niet onder de creative commons)\b",content,re.I):return outcome(source,url,"niet_toegestaan","rechten_of_toegang")
+    # Explicit third-party republication or third-party rights notices.
+    # A linked outside source is not auto-visited or copied.
+    if re.search(r"\b(?:this (?:article|story|piece) (?:was |is )?(?:originally published|republished|reprinted|translated) (?:on|in|from|by)|originally appeared (?:on|in)|republished (?:here )?with permission|reprinted with permission|dit artikel (?:is )?(?:eerder|oorspronkelijk) (?:verschenen|gepubliceerd)|auteursrechtelijke uitzondering|third.party copyright)\b",content,re.I):return outcome(source,url,"niet_toegestaan","derdenrechten")
+    if len(content)<100 or len(content.split())<18:return outcome(source,url,"gedeeltelijk","artikeltekst_onbevestigd")
+    author=reader.author if source=="Global Voices" else source
+    if not author or len(author)>160 or any(ord(c)<32 for c in author):return outcome(source,url,"gedeeltelijk","auteur_onbevestigd")
+    _,license,license_url,policy_url=POLICY[source]
+    return {"status":"volledig","reason":"volledige_artikeltekst","source_url":url,"author":author,"license":license,"license_url":license_url,"policy_url":policy_url,"paragraphs":reader.blocks,"word_count":len(content.split()),"read_at":int(time.time() if read_at is None else read_at),"media_omitted":reader.media_omitted}
+
+def fetch_open_article(source,url,deadline,robots_allowed=lambda _:True):
+    """Fixed exact licensed article paths; reuse DNS pinning/TLS primitives.
+    General form-reader date/field-value heuristic remains unchanged.
+    No cookies, cross-origin request, dynamic action, or protected-page fallback.
+    """
+    import public_form
+    import urllib.parse
+    initial=url
+    for _ in range(2):
+        if not eligible_url(source,url) or url.rstrip("/")!=initial.rstrip("/") or not robots_allowed(url):raise ValueError("article_path")
+        p=urlsplit(url)
+        remaining=deadline-time.monotonic()
+        if remaining<=0:raise TimeoutError("deadline")
+        addresses=public_form.pinned_addresses(p.hostname)
+        address=next((x for x in addresses if ":" not in x),addresses[0])
+        conn=public_form.PinnedHTTPS(p.hostname,address)
+        conn.timeout=max(.1,min(7.,remaining))
+        try:
+            conn.request("GET",p.path,headers={"Accept":"text/html,application/xhtml+xml","Accept-Encoding":"identity","User-Agent":"FocusPublicLookup/1.0","Connection":"close"})
+            r=conn.getresponse()
+            if r.status in (301,302,307,308):
+                redirect=r.getheader("Location")
+                if not redirect:raise ValueError("redirect")
+                url=urllib.parse.urljoin(url,redirect)
+                continue
+            if r.status!=200:raise ValueError("http_status")
+            headers=" ".join(r.getheader("X-Robots-Tag"," ").split())
+            if re.search(r"\b(?:noai|no-?ml|no-?tdm|nosnippet|no-?archive)\b",headers,re.I) or r.getheader("TDM-Reservation","").strip()=="1":
+                return url,None
+            if r.getheader("Content-Encoding","identity").lower() not in ("identity","") or r.getheader("Content-Disposition"):raise ValueError("encoding")
+            content_type=r.getheader("Content-Type","")
+            if content_type.split(";",1)[0].strip().lower() not in ("text/html","application/xhtml+xml"):raise ValueError("content_type")
+            length=r.getheader("Content-Length")
+            if length and (not length.isdigit() or int(length)>1_200_000):raise ValueError("length")
+            data=bytearray()
+            while len(data)<=1_200_000:
+                if time.monotonic()>=deadline:raise TimeoutError("deadline")
+                chunk=r.read(min(65536,1_200_001-len(data)))
+                if not chunk:break
+                data.extend(chunk)
+            if len(data)>1_200_000 or length and len(data)!=int(length):raise ValueError("incomplete")
+            charset=re.search(r"charset\s*=\s*[\"']?([\w-]+)",content_type,re.I)
+            enc=charset.group(1).lower() if charset else "utf-8"
+            if enc not in ("utf-8","utf8","iso-8859-1","latin-1","windows-1252","us-ascii"):raise ValueError("charset")
+            return url,data.decode(enc,errors="strict")
+        finally:conn.close()
+    raise ValueError("redirect")
+
+def read_article(source,url,fetch=None,deadline=None):
+    if not eligible_url(source,url):return outcome(source,url,"niet_toegestaan","bron_of_pad")
+    import public_form
+    robots_fetch=fetch or public_form.fetch_page
+    deadline=time.monotonic()+12 if deadline is None else deadline
+    try:
+        origin=POLICY[source][0]
+        _,robots=robots_fetch("https://"+origin+"/robots.txt",origin,deadline=deadline,robots=True,redirects=False)
+        # Explicit unreadable/empty policy: no automated fetch without proof.
+        if not robots.strip():return outcome(source,url,"niet_beschikbaar","robots_onbevestigd")
+        evaluator=RobotFileParser();evaluator.parse(robots.splitlines())
+        if not evaluator.can_fetch("FocusPublicLookup",url):return outcome(source,url,"niet_toegestaan","robots")
+        final,html=fetch(url,origin,deadline=deadline,redirects=True,redirect_check=lambda target:eligible_url(source,target) and evaluator.can_fetch("FocusPublicLookup",target),maximum=1_200_000,timeout_limit=7) if fetch else fetch_open_article(source,url,deadline,lambda target:evaluator.can_fetch("FocusPublicLookup",target))
+        if html is None:return outcome(source,url,"niet_toegestaan","rechten_voorbehouden")
+        # No article replacement, consent wall or cross-host fallback.
+        if final.rstrip("/")!=url.rstrip("/"):return outcome(source,url,"gedeeltelijk","andere_artikelverwijzing")
+        return read_markup(source,url,html)
+    except Exception:return outcome(source,url,"niet_beschikbaar","bron_onbereikbaar")
+
+if __name__=="__main__":
+    try:
+        raw=sys.stdin.buffer.read(4097)
+        if len(raw)>4096:raise ValueError("input")
+        data=json.loads(raw)
+        if not isinstance(data,dict) or set(data)!={"source","url"}:raise ValueError("input")
+        result=read_article(data["source"],data["url"])
+    except Exception:result={"status":"niet_beschikbaar","reason":"ongeldige_invoer","source_url":""}
+    print(json.dumps(result,ensure_ascii=False,separators=(",",":")))

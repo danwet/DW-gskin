@@ -125,7 +125,7 @@ async fn sources_with_scout_scope(mode:&str,query:&str,recipe:bool,scout:bool,lo
         .arg("-I").arg("-c").arg("import sys,types; m=types.ModuleType('public_form'); exec(sys.argv[1],m.__dict__); sys.modules['public_form']=m; exec(sys.argv[2])").arg(include_str!("public_form.py")).arg(include_str!("public_info.py")).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
     let Ok(mut child)=command.spawn()else{return unavailable("De lokale zoekfunctie kon niet starten.")};
     if let Some(mut stdin)=child.stdin.take(){if stdin.write_all(json!({"modus":mode,"zoekterm":query,"recept":recipe,"scout":scout,"budget_sec":if scout{25}else{13},"local_review":local_review}).to_string().as_bytes()).await.is_err(){return unavailable("De zoekopdracht kon niet worden verwerkt.")}}
-    let Ok(Ok(out))=tokio::time::timeout(Duration::from_secs(if scout{30}else{16}),child.wait_with_output()).await else{return unavailable("De openbare bron reageerde niet op tijd.")};
+    let Ok(Ok(out))=tokio::time::timeout(Duration::from_secs(if scout{30}else if mode=="nieuws"{25}else{16}),child.wait_with_output()).await else{return unavailable("De openbare bron reageerde niet op tijd.")};
     if !out.status.success()||out.stdout.len()>128_000{return unavailable("Ongeldig antwoord van de openbare bron.")}
     let Ok(result)=serde_json::from_slice::<Value>(&out.stdout)else{return unavailable("De openbare bron gaf geen leesbare gegevens.")};
     if result["beschikbaar"]==true||result["monitor_beschikbaar"]==true {if let Ok(mut cache)=CACHE.lock(){cache.retain(|(k,t,_)|k!=&key&&t.elapsed()<Duration::from_secs(300));cache.push((key,Instant::now(),result.clone()));while cache.len()>12{cache.remove(0);}}}
@@ -335,6 +335,72 @@ fn cache_verkeer(query:&str)->Option<Value>{
 pub(crate) async fn monitor_sources(mode:&str)->Value{
     if !matches!(mode,"nieuws"|"verkeer"){return unavailable("Onbekende specialistbron");}
     sources(mode,"").await
+}
+// Read only explicitly licensed source text. The packet is transient and
+// consumed locally by Newsy; no full article, HTML or excerpts are archived.
+pub(crate) fn newsy_open_policy(source:&str)->Option<(&'static str,&'static str,&'static str,&'static str)>{
+    Some(match source{
+        "Global Voices"=>("globalvoices.org","CC BY 3.0","https://creativecommons.org/licenses/by/3.0/","https://globalvoices.org/about/global-voices-attribution-policy/"),
+        "Europese Commissie"=>("commission.europa.eu","CC BY 4.0","https://creativecommons.org/licenses/by/4.0/","https://commission.europa.eu/legal-notice_en"),
+        "CBS"=>("www.cbs.nl","CC BY 4.0","https://creativecommons.org/licenses/by/4.0/","https://www.cbs.nl/nl-nl/over-ons/website/copyright"),
+        _=>return None,
+    })
+}
+fn newsy_open_url(source:&str,url:&str)->bool{
+    let Some((host,_,_,_))=newsy_open_policy(source)else{return false};
+    if url.len()>500||url.chars().any(|c|c.is_control()||c.is_whitespace()){return false}
+    let Ok(p)=reqwest::Url::parse(url)else{return false};
+    p.scheme()=="https"&&p.host_str()==Some(host)&&p.port().is_none()&&p.username().is_empty()&&p.password().is_none()&&p.query().is_none()&&p.fragment().is_none()&&!p.path().is_empty()
+}
+fn newsy_read_failure(status:&str,reason:&str)->Value{json!({"status":status,"reason":reason})}
+fn newsy_read_validate(source:&str,url:&str,packet:Value)->Option<Value>{
+    let (_,license,license_url,policy_url)=newsy_open_policy(source)?;
+    if !newsy_open_url(source,url){return None}
+    let state=packet["status"].as_str()?;
+    if state!="volledig"{
+        let reason=packet["reason"].as_str()?;
+        if !matches!(state,"gedeeltelijk"|"niet_toegestaan"|"niet_beschikbaar")||!matches!(reason,"bron_of_pad"|"html_onvolledig"|"betaalmuur"|"rechten_voorbehouden"|"rechten_of_toegang"|"artikelstructuur_onbevestigd"|"artikel_te_groot"|"derdenrechten"|"artikeltekst_onbevestigd"|"auteur_onbevestigd"|"robots_onbevestigd"|"robots"|"andere_artikelverwijzing"|"bron_onbereikbaar"|"ongeldige_invoer"){return None}
+        return Some(newsy_read_failure(state,reason))
+    }
+    if packet.as_object()?.len()!=11||packet["reason"]!="volledige_artikeltekst"||packet["source_url"]!=url||packet["license"]!=license||packet["license_url"]!=license_url||packet["policy_url"]!=policy_url{return None}
+    let author=packet["author"].as_str()?;if author.trim().is_empty()||author.chars().count()>160||author.chars().any(char::is_control)||source!="Global Voices"&&author!=source{return None}
+    let blocks=packet["paragraphs"].as_array()?;if blocks.is_empty()||blocks.len()>180{return None}
+    let mut chars=0;let mut words=0;for v in blocks{let text=v.as_str()?;if text.is_empty()||text.trim()!=text||text.chars().any(char::is_control){return None}chars+=text.chars().count();words+=text.split_whitespace().count();if chars>24_000{return None}}
+    if words<18||packet["word_count"].as_u64()!=Some(words as u64)||packet["media_omitted"].as_bool().is_none(){return None}
+    let stamp=packet["read_at"].as_u64()?;let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();if stamp>now+120||now.saturating_sub(stamp)>120{return None}
+    Some(packet)
+}
+pub(crate) async fn newsy_read(account:&str,source:&str,url:&str)->Value{
+    let epoch=crate::screen_lock::epoch();
+    let allowed=||crate::verified_work_owner(account)&&crate::screen_lock::epoch()==epoch;
+    if !allowed(){return newsy_read_failure("niet_beschikbaar","eigenaar_gewijzigd")}
+    if !newsy_open_url(source,url){return newsy_read_failure("niet_toegestaan","bron_of_pad")}
+    let Some(home)=std::env::var_os("HOME")else{return newsy_read_failure("niet_beschikbaar","bron_onbereikbaar")};
+    let mut command=Command::new("/opt/homebrew/bin/python3");
+    command.env_clear().env("HOME",&home).env("PATH","/usr/bin:/bin:/opt/homebrew/bin").env("LANG","en_US.UTF-8")
+        .arg("-I").arg("-c").arg("import sys,types; m=types.ModuleType('public_form'); exec(sys.argv[1],m.__dict__); sys.modules['public_form']=m; exec(sys.argv[2])").arg(include_str!("public_form.py")).arg(include_str!("newsy_read.py")).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+    let Ok(mut child)=command.spawn()else{return newsy_read_failure("niet_beschikbaar","bron_onbereikbaar")};
+    let Some(mut stdin)=child.stdin.take()else{return newsy_read_failure("niet_beschikbaar","bron_onbereikbaar")};
+    if stdin.write_all(json!({"source":source,"url":url}).to_string().as_bytes()).await.is_err(){return newsy_read_failure("niet_beschikbaar","bron_onbereikbaar")}drop(stdin);
+    let Ok(Ok(out))=tokio::time::timeout(Duration::from_secs(14),child.wait_with_output()).await else{return newsy_read_failure("niet_beschikbaar","bron_onbereikbaar")};
+    if !allowed(){return newsy_read_failure("niet_beschikbaar","eigenaar_gewijzigd")}
+    if !out.status.success()||out.stdout.len()>110_000{return newsy_read_failure("niet_beschikbaar","bron_onbereikbaar")}
+    serde_json::from_slice::<Value>(&out.stdout).ok().and_then(|v|newsy_read_validate(source,url,v)).unwrap_or_else(||newsy_read_failure("niet_beschikbaar","bron_onbereikbaar"))
+}
+#[cfg(test)]mod newsy_reader_tests{
+    use super::*;
+    #[test]fn licensed_reader_only_exact_source_and_complete_ephemeral_packet(){
+        assert!(!newsy_open_url("NOS","https://nos.nl/artikel/123"));
+        assert!(!newsy_open_url("CBS","https://www.cbs.nl.evil.invalid/test"));
+        assert!(!newsy_open_url("CBS","https://www.cbs.nl/test?account=private"));
+        let url="https://www.cbs.nl/nl-nl/nieuws/2026/53/fictieve-test";
+        let stamp=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let text="Een fictieve openbare bron bevat voldoende woorden voor een synthetische test van de lokale leesbevestiging zonder enig echt artikel.";
+        let mut v=json!({"status":"volledig","reason":"volledige_artikeltekst","source_url":url,"author":"CBS","license":"CC BY 4.0","license_url":"https://creativecommons.org/licenses/by/4.0/","policy_url":"https://www.cbs.nl/nl-nl/over-ons/website/copyright","paragraphs":[text],"word_count":text.split_whitespace().count(),"read_at":stamp,"media_omitted":false});
+        assert!(newsy_read_validate("CBS",url,v.clone()).is_some());
+        v["license"]=json!("onbekend");assert!(newsy_read_validate("CBS",url,v).is_none());
+        let fail=newsy_read_validate("CBS",url,json!({"status":"gedeeltelijk","reason":"artikel_te_groot","paragraphs":["mag niet door"]})).unwrap();assert!(fail.get("paragraphs").is_none());
+    }
 }
 fn form_parameters(input:&Value)->Option<(Value,String)>{
     let action=input["actie"].as_str()?;let url=input["url"].as_str()?;let form=input["formulier"].as_str()?;let fields=input["velden"].as_array()?;let question=input["vraag"].as_str()?;

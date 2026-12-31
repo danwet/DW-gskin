@@ -1318,7 +1318,7 @@ function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, it
                 aria-label={naam === "x" ? "X" : naam === "replies" ? "Replies" : undefined}
                 title={naam === "x" ? "X" : naam === "replies" ? "Replies" : undefined}
                 onClick={() => kiesNieuwsModus(naam)}>
-                {naam === "persoonlijk" ? "Persoonlijk" : naam === "newsy" ? "Newsy" : naam === "x" ? <XLogo size={11} className="gskin2-subtab-x" /> : naam === "replies" ? <Reply size={14} strokeWidth={1.8} aria-hidden /> : "DM"}
+                {naam === "persoonlijk" ? "Persoonlijk" : naam === "newsy" ? "Redactioneel" : naam === "x" ? <XLogo size={11} className="gskin2-subtab-x" /> : naam === "replies" ? <Reply size={14} strokeWidth={1.8} aria-hidden /> : "DM"}
                 {stip && <span className="atelier-tab-stip" title={naam === "dm" ? "Ongelezen DM's" : "Ongelezen mail"}><span className="sr-only">{naam === "dm" ? "Ongelezen DM's" : "Ongelezen mail"}</span></span>}
               </button>;
             })

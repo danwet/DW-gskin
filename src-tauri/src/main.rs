@@ -2216,7 +2216,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                         if redesign{
                             let safe=redesign_original.as_ref().is_some_and(|(ot,os,ob,scope,photo,_,_)|memo_quality::redesign_manager_safe(scope,ot,os,ob,title,subtitle,blocks,design.as_ref().map(|d|&d.style),*photo,&verdict));
                             let fallback_code=memo_quality::redesign_fallback_code(&verdict);
-                            if safe&&fallback_code.is_some_and(|code|assignment.as_mut().is_some_and(|a|a.redesign_manager_fallback(code))){
+                            if safe&&fallback_code.is_some_and(|code|assignment.as_mut().is_some_and(|a|a.redesign_manager_fallback(code,&verdict.codes))){
                                 quality_limited=true;
                                 crate::office::log_event(&a.account,"kwaliteit","quality_authorized_fallback","Ontwerp door Sam gecontroleerd",if fallback_code==Some("quality_scope_disagreement"){"De onafhankelijke modelcontrole beoordeelde de bestaande titel of bron buiten de vormgevingsscope. Sam bevestigde deterministisch exact behoud van titel, datum, bronblokken en feiten, beperkte toevoegingen en geldige stijl; geen verzonnen onafhankelijke goedkeuring."}else{"De onafhankelijke modelcontrole was niet beschikbaar. Sam controleerde deterministisch de bestaande titel, datum, bronblokken, beperkte toevoegingen en geldige nieuwe stijl; exacte providercontrole blijft verplicht."},true);
                             }else{

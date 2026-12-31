@@ -42,6 +42,10 @@ NEWS_SOURCES = (
  ("TPO", "https://tpo.nl/feed/", ("tpo.nl","www.tpo.nl"), ()),
  ("Wynia’s Week", "https://www.wyniasweek.nl/feed/", ("www.wyniasweek.nl","wyniasweek.nl"), ("www.wyniasweek.nl",)),
  ("De Andere Krant", "https://deanderekrant.nl/feed/", ("deanderekrant.nl","www.deanderekrant.nl"), ()),
+ # Separate affirmative open-text licenses; third-party visuals excluded.
+ ("Global Voices", "https://globalvoices.org/feed/", ("globalvoices.org",), ()),
+ ("Europese Commissie", "https://commission.europa.eu/node/29665/rss_en", ("commission.europa.eu",), ()),
+ ("CBS", "https://www.cbs.nl/nl-nl/rss-feeds/alle-nieuwsberichten", ("www.cbs.nl",), ()),
 )
 NEWS_ROW_LIMIT=7
 NEWS_BYTES=512*1024
@@ -130,7 +134,7 @@ def headlines():
             seen.add(row.get("url"));rows.append(row)
     rows.sort(key=lambda r:r.get("gepubliceerd_epoch",0),reverse=True)
     ok=sum(r["status"]!="fout" for r in receipts)
-    if ok:return {"beschikbaar":bool(rows),"monitor_beschikbaar":True,"bron":"Newsy, openbare uitgeversfeeds","opgehaald":now().isoformat(),"opgehaald_epoch":int(now().timestamp()),"items":rows[:7],"monitor_items":rows[:77],"bronnen_beschikbaar":ok,"bronrondes":receipts}
+    if ok:return {"beschikbaar":bool(rows),"monitor_beschikbaar":True,"bron":"Newsy, openbare uitgeversfeeds","opgehaald":now().isoformat(),"opgehaald_epoch":int(now().timestamp()),"items":rows[:7],"monitor_items":rows[:NEWS_ROW_LIMIT*len(NEWS_SOURCES)],"bronnen_beschikbaar":ok,"bronrondes":receipts}
     result=failed("De actuele nieuwsfeeds waren niet beschikbaar.");result["bronrondes"]=receipts;return result
 # Independent, documented public API; no general private-page crawling,
 # credentials, search-engine access-control bypass, or paid provider.

@@ -110,8 +110,8 @@ impl Trace{
   let limited=!ready&&fallback&&registry::mark_optional_fallback(&self.owner,&self.root,id,"designer_unavailable");
   self.limited|=limited;if !limited{let _=registry::transition(&self.owner,id,if ready{"confirmed"}else{"failed"},if ready{"result_ready"}else{"work_failed"});}
  }
- pub(crate) fn redesign_manager_fallback(&mut self,code:&str)->bool{
-  let ok=self.quality_id.as_deref().is_some_and(|id|registry::mark_redesign_manager_fallback(&self.owner,&self.root,id,code));self.limited|=ok;ok
+ pub(crate) fn redesign_manager_fallback(&mut self,code:&str,objections:&[&str])->bool{
+  let ok=self.quality_id.as_deref().is_some_and(|id|registry::mark_redesign_manager_fallback(&self.owner,&self.root,id,code,objections));self.limited|=ok;ok
  }
  pub(crate) fn quality_fallback(&mut self,code:&str){
   if let Some(id)=self.quality_id.as_deref(){self.limited|=registry::mark_optional_fallback(&self.owner,&self.root,id,code);}

@@ -11,7 +11,7 @@ let server,chrome,socket;
 try {
  const stamp=Math.floor(Date.now()/1000),photo='https://images.cdn.nos.nl/fixture.webp';
  const row=(id,offset,title,foto=null)=>({id:id.repeat(64),titel:title,bron:'NOS',url:'https://nos.nl/artikel/123-'+id,samenvatting:'Fictieve RSS-beschrijving '+title,stamp:stamp-offset,foto});
- const first=row('a',100,'Nieuwste bericht',photo),second={...row('b',200,'Eerder bericht'),bron:'De Andere Krant',url:'https://deanderekrant.nl/fixture',soort:'opinie'},older=row('c',86400*2,'Ouder bericht');
+ const first=row('a',100,'Nieuwste bericht',photo),second={...row('b',200,'Eerder bericht'),bron:'De Andere Krant',url:'https://deanderekrant.nl/fixture',soort:'opinie'},older={...row('c',86400*2,'Ouder bericht'),bron:'CBS',url:'https://www.cbs.nl/nl-nl/nieuws/2026/01/fixture',soort:'bericht',lezing:{status:'volledig',summary:'Fictieve eigen korte samenvatting van een gelicentieerd artikel.',author:'CBS',license:'CC BY 4.0',license_url:'https://creativecommons.org/licenses/by/4.0/',policy_url:'https://www.cbs.nl/nl-nl/over-ons/website/copyright',read_at:stamp,word_count:234,media_omitted:true,related:[]}};
  const archivePages={first:{items:[first,second],nextCursor:second.stamp+':'+second.id,bronrondes:[{bron:'NOS',status:'opgehaald',aantal:7,tijd:stamp},{bron:'De Andere Krant',status:'gedeeltelijk',aantal:4,tijd:stamp}]},older:{items:[older],nextCursor:null}};
  const requests=[];
  const source=readFileSync('components/GskinVooruitzicht.tsx','utf8');assert(source.includes('["persoonlijk", "newsy", "x", "replies", "dm"]'));assert(source.includes('["persoonlijk", "newsy"]'));assert(source.includes('<NewsyArchief'));
@@ -46,6 +46,7 @@ try {
  await js('document.querySelector(".newsy-rij").click()');await wait('!!document.querySelector(".newsy-document")');await js('document.querySelector(".newsy-rij").click()');await wait('!document.querySelector(".newsy-document")');
 
  await js('[...document.querySelectorAll("button")].find(b=>b.textContent==="Oudere berichten").click()');await wait('document.querySelectorAll(".newsy-rij").length===3');assert.equal(requests[1].p.cursor,archivePages.first.nextCursor);
+ await js('[...document.querySelectorAll(".newsy-rij")].find(x=>x.textContent.includes("Ouder bericht")).click()');await wait('document.querySelector(".newsy-document")?.textContent.includes("Newsy’s samenvatting")&&document.querySelector(".newsy-document")?.textContent.includes("234 woorden")&&document.querySelector(".newsy-document")?.textContent.includes("CC BY 4.0")');await js('document.querySelector("#outside").click()');await wait('!document.querySelector(".newsy-document")');
  await js('window.dispatchEvent(new CustomEvent("gskin:newsy-archive-updated",{detail:{account:"other@example.invalid"}}))');assert.equal(requests.length,2);
  await js('window.dispatchEvent(new CustomEvent("gskin:newsy-archive-updated",{detail:{account:"fixture@example.invalid"}}))');await wait('document.querySelectorAll(".newsy-rij").length===2');assert.equal(requests.length,3);
  await js('window.lockNewsy(true)');await wait('document.querySelectorAll(".newsy-rij").length===0');assert.equal(requests.length,3);
