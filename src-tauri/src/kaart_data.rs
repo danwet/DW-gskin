@@ -47,6 +47,52 @@ async fn ophalen(client:&reqwest::Client,laag:Laag)->Result<Vec<u8>,Option<Durat
     }
     if body.is_empty(){Err(None)}else if laag==Laag::Scheepvaart{kaart_ais::anonymiseer_ais(&body).ok_or(None)}else{Ok(body)}
 }
+// OVapi allows faster conditional checks, not repeated complete downloads.
+// This independent cache is shared by every native/remote caller and has no
+// background task: only a visible layer's request can acquire this gate.
+const OV_FAST:Duration=Duration::from_secs(5);
+const OV_SLOW:Duration=Duration::from_secs(65);
+#[derive(Default)]struct OvCache{next:Option<Instant>,bytes:Option<Vec<u8>>,etag:Option<reqwest::header::HeaderValue>,modified:Option<reqwest::header::HeaderValue>,unchanged:u8,failures:u8,failure:Option<StatusCode>}
+static OV_CACHE:Mutex<OvCache>=Mutex::const_new(OvCache{next:None,bytes:None,etag:None,modified:None,unchanged:0,failures:0,failure:None});
+fn ov_header(h:&reqwest::header::HeaderMap,key:&str)->Option<reqwest::header::HeaderValue>{h.get(key).filter(|v|v.as_bytes().len()<=512).cloned()}
+fn ov_etag(h:&reqwest::header::HeaderMap)->Option<reqwest::header::HeaderValue>{let value=ov_header(h,"etag")?;let s=value.to_str().ok()?;let tag=s.strip_prefix("W/").unwrap_or(s);(tag.starts_with('"')&&tag.ends_with('"')&&tag.len()>=2).then_some(value)}
+fn ov_modified(h:&reqwest::header::HeaderMap)->Option<reqwest::header::HeaderValue>{let value=ov_header(h,"last-modified")?;httpdate::parse_http_date(value.to_str().ok()?).ok()?;Some(value)}
+fn ov_seconds(v:&str,now:std::time::SystemTime)->Option<u64>{v.trim().parse::<u64>().ok().or_else(||httpdate::parse_http_date(v.trim()).ok().map(|t|t.duration_since(now).unwrap_or_default().as_secs()))}
+fn ov_provider_wait(h:&reqwest::header::HeaderMap,now:std::time::SystemTime)->(Duration,bool){
+ let mut age=None;let mut no_store=false;for v in h.get_all("cache-control").iter().filter_map(|v|v.to_str().ok()){for attr in v.split(',').map(str::trim){let a=attr.to_ascii_lowercase();if a=="no-store"{no_store=true}if let Some(sec)=a.strip_prefix("max-age=").and_then(|v|v.trim_matches('"').parse::<u64>().ok()){age=Some(age.map_or(sec,|old:u64|old.max(sec)));}}}
+ let elapsed=h.get("age").and_then(|v|v.to_str().ok()).and_then(|v|v.parse::<u64>().ok()).unwrap_or(0);
+ let sec=age.map(|s|s.saturating_sub(elapsed)).or_else(||h.get("expires").and_then(|v|v.to_str().ok()).and_then(|v|ov_seconds(v,now))).unwrap_or(0);
+ (Duration::from_secs(sec.min(86400)),no_store)
+}
+impl OvCache{
+ fn due(&self,now:Instant)->bool{self.next.is_none_or(|t|now>=t)}
+ fn conditional(&self)->bool{self.bytes.is_some()&&(self.etag.is_some()||self.modified.is_some())}
+ fn response(&self)->Response{if let Some(code)=self.failure{return code.into_response()}match &self.bytes{Some(b)=>sat_response(b.clone()),None=>StatusCode::SERVICE_UNAVAILABLE.into_response()}}
+ fn success(&mut self,now:Instant,h:&reqwest::header::HeaderMap,body:Option<Vec<u8>>)->Option<Vec<u8>>{
+  let (hint,no_store)=ov_provider_wait(h,std::time::SystemTime::now());let unchanged=body.as_ref().is_none_or(|b|self.bytes.as_ref()==Some(b));
+  if body.is_none()&&!self.conditional(){return None}
+  if let Some(b)=body{self.bytes=Some(b);self.etag=ov_etag(h);self.modified=ov_modified(h);}else{if let Some(e)=ov_etag(h){self.etag=Some(e)}if let Some(m)=ov_modified(h){self.modified=Some(m)}}
+  self.unchanged=if unchanged{self.unchanged.saturating_add(1)}else{0};self.failures=0;self.failure=None;
+  let interval=if !self.conditional()||self.unchanged>=3||no_store{OV_SLOW}else{OV_FAST};self.next=Some(now+interval.max(hint));
+  let out=self.bytes.clone();if no_store{self.bytes=None;self.etag=None;self.modified=None;}out
+ }
+ fn fail(&mut self,now:Instant,code:StatusCode,headers:Option<&reqwest::header::HeaderMap>){self.failures=self.failures.saturating_add(1);let delay=Duration::from_secs((65u64.saturating_mul(1u64<<self.failures.saturating_sub(1).min(10))).min(86400));let retry=headers.and_then(|h|h.get("retry-after")).and_then(|v|v.to_str().ok()).and_then(|v|ov_seconds(v,std::time::SystemTime::now())).map(|s|Duration::from_secs(s.min(86400))).unwrap_or_default();self.failure=Some(code);self.next=Some(now+delay.max(retry));}
+}
+async fn ov_revalidate(client:&reqwest::Client,url:&str,cache:&mut OvCache)->Response{
+ let mut req=client.get(url).header("User-Agent","FocusStudio/1.0 (personal map viewer)").header("Accept-Encoding","gzip").timeout(Duration::from_secs(12));
+ if cache.conditional(){if let Some(v)=&cache.etag{req=req.header("If-None-Match",v)}if let Some(v)=&cache.modified{req=req.header("If-Modified-Since",v)}}
+ let Ok(mut res)=req.send().await else{cache.fail(Instant::now(),StatusCode::BAD_GATEWAY,None);return cache.response()};let status=res.status();let headers=res.headers().clone();
+ if status.as_u16()==304{if let Some(b)=cache.success(Instant::now(),&headers,None){return sat_response(b)}cache.fail(Instant::now(),StatusCode::BAD_GATEWAY,Some(&headers));return cache.response()}
+ if status.as_u16()!=200{cache.fail(Instant::now(),if status.as_u16()==429{StatusCode::TOO_MANY_REQUESTS}else{StatusCode::BAD_GATEWAY},Some(&headers));return cache.response()}
+ if res.content_length().is_some_and(|len|len>MAX_BYTES as u64){cache.fail(Instant::now(),StatusCode::BAD_GATEWAY,None);return cache.response()}
+ let mut body=Vec::new();loop{match res.chunk().await{Ok(Some(part))if body.len().saturating_add(part.len())<=MAX_BYTES=>body.extend_from_slice(&part),Ok(None)=>break,_=>{cache.fail(Instant::now(),StatusCode::BAD_GATEWAY,None);return cache.response()}}}
+ if body.is_empty(){cache.fail(Instant::now(),StatusCode::BAD_GATEWAY,None);return cache.response()}
+ cache.success(Instant::now(),&headers,Some(body)).map(sat_response).unwrap_or_else(||StatusCode::BAD_GATEWAY.into_response())
+}
+async fn haal_ov(client:&reqwest::Client,toegestaan:&(impl Fn()->bool+Sync))->Response{
+ let mut cache=OV_CACHE.lock().await;if !toegestaan(){return StatusCode::LOCKED.into_response()}if !cache.due(Instant::now()){return cache.response()}
+ let response=ov_revalidate(client,Laag::Ov.bron().0,&mut cache).await;if !toegestaan(){return StatusCode::LOCKED.into_response()}response
+}
 // CelesTrak enforces one download per data update (at least two hours).
 // Persist both the catalogue and the attempted download across app restarts.
 const SAT_PAUSE:Duration=Duration::from_secs(86400);
@@ -116,6 +162,7 @@ pub(crate) async fn haal_remote(client:&reqwest::Client,v:Vraag,toegestaan:&(imp
 async fn haal_begrensd(client:&reqwest::Client,v:Vraag,toegestaan:&(impl Fn()->bool+Sync))->Response{
     if !toegestaan(){return StatusCode::LOCKED.into_response()}
     if matches!(v.laag,Laag::Satellieten|Laag::Iss){return haal_satellieten(v.laag,toegestaan).await;}
+    if v.laag==Laag::Ov{return haal_ov(client,toegestaan).await;}
     let (_,ttl)=v.laag.bron();
     let mut cache=CACHE.get_or_init(||Mutex::new(HashMap::new())).lock().await;
     if !toegestaan(){return StatusCode::LOCKED.into_response()}
@@ -134,6 +181,22 @@ async fn haal_begrensd(client:&reqwest::Client,v:Vraag,toegestaan:&(impl Fn()->b
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]fn ov_conditional_adaptive_policy(){
+      let now=Instant::now();let mut cache=OvCache::default();let mut h=reqwest::header::HeaderMap::new();h.insert("etag",reqwest::header::HeaderValue::from_static("\"fixture-v1\""));
+      assert_eq!(cache.success(now,&h,Some(b"fixture".to_vec())),Some(b"fixture".to_vec()));assert!(!cache.due(now+Duration::from_secs(4)));assert!(cache.due(now+OV_FAST));assert!(cache.conditional());
+      for i in 1..=3{let at=now+OV_FAST*i;assert_eq!(cache.success(at,&h,None),Some(b"fixture".to_vec()));assert_eq!(cache.next,Some(at+if i==3{OV_SLOW}else{OV_FAST}));}
+      let at=now+Duration::from_secs(80);assert_eq!(cache.success(at,&h,Some(b"new fixture".to_vec())),Some(b"new fixture".to_vec()));assert_eq!(cache.next,Some(at+OV_FAST));
+      h.clear();cache.success(at,&h,Some(b"no validators".to_vec()));assert!(!cache.conditional());assert_eq!(cache.next,Some(at+OV_SLOW));h.insert("cache-control",reqwest::header::HeaderValue::from_static("max-age=120"));h.insert("age",reqwest::header::HeaderValue::from_static("10"));h.insert("last-modified",reqwest::header::HeaderValue::from_static("Wed, 21 Oct 2015 07:28:00 GMT"));cache.success(at,&h,Some(b"modified fixture".to_vec()));assert!(cache.conditional());assert_eq!(cache.next,Some(at+Duration::from_secs(110)));
+      h.insert("retry-after",reqwest::header::HeaderValue::from_static("180"));cache.fail(at,StatusCode::TOO_MANY_REQUESTS,Some(&h));assert_eq!(cache.next,Some(at+Duration::from_secs(180)));assert_eq!(cache.response().status(),StatusCode::TOO_MANY_REQUESTS);cache.fail(at,StatusCode::BAD_GATEWAY,None);assert_eq!(cache.next,Some(at+Duration::from_secs(130)));assert!(cache.due(at+Duration::from_secs(130)));
+    }
+    #[test]fn ov_revalidate_real_local_http_fixture(){
+      tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async{
+        use tokio::io::{AsyncReadExt,AsyncWriteExt};
+        let server=tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();let url=format!("http://{}/fixture",server.local_addr().unwrap());
+        let service=tokio::spawn(async move{for i in 0..3{let(mut socket,_)=server.accept().await.unwrap();let mut data=Vec::new();loop{let mut b=[0;512];let n=socket.read(&mut b).await.unwrap();assert!(n>0);data.extend_from_slice(&b[..n]);if data.windows(4).any(|s|s==b"\r\n\r\n"){break}}let req=String::from_utf8_lossy(&data).to_lowercase();assert!(req.contains("user-agent: focusstudio/1.0"));assert!(req.contains("accept-encoding: gzip"));if i>0{assert!(req.contains("if-none-match: \"fixture-v1\""));assert!(req.contains("if-modified-since: wed, 21 oct 2015 07:28:00 gmt"));}else{assert!(!req.contains("if-none-match"));}let response=match i{0=>"HTTP/1.1 200 OK\r\nETag: \"fixture-v1\"\r\nLast-Modified: Wed, 21 Oct 2015 07:28:00 GMT\r\nContent-Length: 7\r\nConnection: close\r\n\r\nfixture",1=>"HTTP/1.1 304 Not Modified\r\nConnection: close\r\n\r\n",_=>"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 240\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"};socket.write_all(response.as_bytes()).await.unwrap();}});
+        let client=reqwest::Client::builder().no_proxy().build().unwrap();let mut cache=OvCache::default();for _ in 0..2{let r=ov_revalidate(&client,&url,&mut cache).await;assert_eq!(r.status(),StatusCode::OK);assert_eq!(axum::body::to_bytes(r.into_body(),MAX_BYTES).await.unwrap().as_ref(),b"fixture");}let r=ov_revalidate(&client,&url,&mut cache).await;assert_eq!(r.status(),StatusCode::TOO_MANY_REQUESTS);assert!(cache.next.unwrap().duration_since(Instant::now())>=Duration::from_secs(239));service.await.unwrap();
+      });
+    }
     #[test]fn sources_fixed_and_flights_limited(){
         assert_eq!(Laag::Vliegtuigen.bron().1,Duration::from_secs(175));
         assert_eq!(Laag::Scheepvaart.bron(),("https://kystdatahuset.kystverket.no/ws/api/ais/realtime/geojson",Duration::from_secs(180)));

@@ -1928,7 +1928,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         }
         (Method::GET,"/native/route-location") => {
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
-            route_monitor::location().await
+            route_monitor::location(request.uri().query()==Some("direct=1")).await
         }
         (Method::POST,"/native/route-eta") => {
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}

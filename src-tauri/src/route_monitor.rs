@@ -97,8 +97,8 @@ pub(crate) async fn remote_mac_location(permit:&(impl Fn()->bool+Sync))->Option<
     let tijd=SystemTime::now().duration_since(UNIX_EPOCH).ok()?.saturating_sub(age+Duration::from_secs_f64(fix.age_seconds)).as_millis() as u64;
     Some(json!({"lat":(fix.lat*100.0).round()/100.0,"lon":(fix.lon*100.0).round()/100.0,"tijd":tijd}))
 }
-pub async fn location()->Response {
-    match current_location().await {
+pub async fn location(direct:bool)->Response {
+    match current_location_for_route(direct).await {
         Ok(x)=>Json(json!({"lat":x.lat,"lon":x.lon,"nauwkeurigheid":x.nauwkeurigheid})).into_response(),
         Err(e)=>(StatusCode::SERVICE_UNAVAILABLE,Json(json!({"error":e.reden()}))).into_response(),
     }

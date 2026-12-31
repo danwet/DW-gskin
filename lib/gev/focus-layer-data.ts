@@ -12,7 +12,7 @@ export const LAGEN=[
  {id:'satellieten',label:'Actieve satellieten',groep:'Ruimte',bron:'CelesTrak · SGP4-baanmodel',url:'https://celestrak.org/NORAD/elements/',interval:8100,kleur:'#bfd6ff',scope:'Wereld · publieke actieve catalogus'},
  {id:'iss',label:'Internationaal ruimtestation (ISS)',groep:'Ruimte',bron:'CelesTrak · SGP4-baanmodel',url:'https://celestrak.org/NORAD/elements/',interval:8100,kleur:'#b8e4ff',scope:'Wereld · geschatte baanpositie'},
  {id:'vliegtuigen',label:'Vliegtuigen',groep:'Onderweg',bron:'adsb.lol · ODbL 1.0',url:'https://www.adsb.lol/docs/open-data/api',interval:175, kleur:'#7dc4f3',scope:'Nederland en omgeving'},
- {id:'ov',label:'Bussen & lokaal OV',groep:'Onderweg',bron:'OVapi / Stichting OpenGeo',url:'https://gtfs.ovapi.nl/README',interval:65,kleur:'#66dac1',scope:'Nederland'},
+ {id:'ov',label:'Bussen & lokaal OV',groep:'Onderweg',bron:'OVapi / Stichting OpenGeo',url:'https://gtfs.ovapi.nl/README',interval:5,kleur:'#66dac1',scope:'Nederland'},
  {id:'scheepvaart',label:'Scheepvaart',groep:'Onderweg',bron:'Kystverket · NLOD 1.0',url:'https://www.kystverket.no/en/sea-transport-and-ports/ais/access-to-ais-data/',interval:180,kleur:'#70bec5',scope:'Noorse wateren · grote civiele schepen · indicatief'},
  {id:'verkeer',label:'Files & verkeersmeldingen',groep:'Onderweg',bron:'NDW open data',url:'https://opendata.ndw.nu/',interval:120,kleur:'#f4a451',scope:'Nederland'},
  {id:'radar',label:'Regenradar',groep:'Weer',bron:'RainViewer',url:'https://www.rainviewer.com/',interval:600,kleur:'#71aeea',scope:'Wereldwijde radardekking'},

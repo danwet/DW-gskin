@@ -97,11 +97,11 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     if(!actief||verborgen||!klaar||!beschikbaar)return;
     const c=new AbortController();const v=viewer.current;const timers:ReturnType<typeof setInterval>[]=[];
     for(const id of live){if(id==='webcams')continue;const cfg=LAGEN.find(x=>x.id===id);if(!cfg||!kaartLaagBeschikbaar(platform,id,brugOnline))continue;let busy=false;
-      const refresh=async()=>{if(busy||c.signal.aborted)return;busy=true;setLiveStatus(prev=>({...prev,[id]:'Ophalen…'}));try{
+      const refresh=async()=>{if(busy||c.signal.aborted||id==='ov'&&(webPrivacy.current||vergrendeld.current||!zichtbaar.current||!actiefRef.current||document.visibilityState!=='visible'))return;busy=true;setLiveStatus(prev=>id==='ov'&&prev[id]?prev:({...prev,[id]:'Ophalen…'}));try{
         const data=await haalKaartlaag(id,c.signal,platform,brugLees);if(c.signal.aborted)return;
         if(id==='vliegtuigen'){vliegtuigSnapshot.current=data;v?.toonLaag(id,filterVliegtuigZicht(data,leesVliegtuigZicht(voorkeur.current.vliegtuigZicht)),cfg.kleur);}else v?.toonLaag(id,data,cfg.kleur);setLiveStatus(prev=>({...prev,[id]:data.status??(data.radar?'Actueel':`${data.punten.length} · ${new Date(data.tijd).toLocaleTimeString('nl-NL',{hour:'2-digit',minute:'2-digit'})}`)}));
       }catch(err){if(!c.signal.aborted){v?.verwijderLaag(id);setLiveStatus(prev=>({...prev,[id]:err instanceof Error&&['Bronlimiet bereikt','CelesTrak gepauzeerd · bron niet beschikbaar'].includes(err.message)?err.message:'Bron niet beschikbaar'}));}}finally{busy=false}};
-      void refresh();timers.push(setInterval(()=>void refresh(),cfg.interval*1000));
+      void refresh();timers.push(setInterval(()=>void refresh(),(id==='ov'&&platform==='web'?65:cfg.interval)*1000));
     }
     return()=>{c.abort();vliegtuigSnapshot.current=null;for(const t of timers)clearInterval(t);for(const id of live)if(id!=='webcams')v?.verwijderLaag(id);};
   },[actief,verborgen,klaar,beschikbaar,live,platform,brugLees]);
@@ -324,7 +324,8 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   },[native,webLocatieFout,brugMacLocatieOnline,klaar,beschikbaar,verborgen,privacyOccluded,account]);
   // The visible location button visits the saved rest-scale centre, without
   // changing the current map mode, live layers or either zoom preference.
-  const mijnOmgeving=()=>{if(native){terug();return;}void vraagWebLocatie(true);};
+  const nativeOmgevingLezen=useRef<(()=>void)|null>(null);
+  const mijnOmgeving=()=>{if(native){nativeOmgevingLezen.current?.();return;}void vraagWebLocatie(true);};
   const werkrouteInBeeld=useRef(false);
   const routeTeller=useRef(0);
   const [werkrouteVersie,setWerkrouteVersie]=useState<number|null>(null);
@@ -407,23 +408,50 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     if(!hostChecked||!account||!canvas.current||!credit.current)return;
     const controller=new AbortController();let disposed=false;let resize:ResizeObserver|null=null;
     let leesBezig=false,herhaalGedaan=false,herhaal:ReturnType<typeof setTimeout>|undefined,verval:ReturnType<typeof setTimeout>|undefined;
+    let handmatigeOmgeving:{vlucht:number}|null=null;
+    const omgevingMelding='Locatie ophalen…';
+    const wisOmgevingMelding=()=>setWebLocatieMelding(v=>v===omgevingMelding?'':v);
+    const omgevingNogGeldig=()=>!!handmatigeOmgeving&&magLezen()&&actiefRef.current&&handmatigeOmgeving.vlucht===flightVersie.current;
     const magLezen=()=>native&&!disposed&&zichtbaar.current&&!vergrendeld.current&&!webPrivacy.current&&document.visibilityState==='visible';
     const herstelRustGps=()=>{if(!magLezen())return;const fix=nativeRustGps.lees(account);const oud=locatie.current??laatstBekendeKaart.current;
       locatie.current=fix&&!fix.verouderd?fix.punt:null;laatstBekendeKaart.current=fix?.verouderd?fix.punt:null;setGps(!!locatie.current);setKaartLocatieVerouderd(!!laatstBekendeKaart.current);
       clearTimeout(verval);if(fix){werkRustGpsBij(oud?.lat!==fix.punt.lat||oud?.lon!==fix.punt.lon);verval=setTimeout(herstelRustGps,nativeRustGps.resterend(account)+1);}else if(oud&&!actiefRef.current)terug();};
-    const lees=async()=>{
+    const lees=async(direct=false)=>{
       if(!magLezen()||leesBezig)return;
       herstelRustGps();leesBezig=true;let bevestigd=false;
-      try{const r=await fetch('/native/route-location',{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(19000)])});
-        if(!r.ok||!magLezen())return;const d=await r.json();if(!geldigPunt(d)||!magLezen())return;
+      let reden='Locatie niet beschikbaar. Controleer de locatievoorzieningen in Systeeminstellingen en probeer opnieuw.';
+      try{const r=await fetch('/native/route-location'+(direct?'?direct=1':''),{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(19000)])});
+        if(!magLezen())return;const d=await r.json();if(!magLezen())return;
+        if(!r.ok){if(typeof d?.error==='string'&&d.error.length<=300)reden=d.error;return;}if(!geldigPunt(d))return;
         // Centre at a neighbourhood-scale location. No address, private pin,
         // cloud agent context, or persistent location history.
         const p={lat:Math.round(d.lat*100)/100,lon:Math.round(d.lon*100)/100};nativeRustGps.onthoud(account,p);
         const oud=locatie.current??laatstBekendeKaart.current;const moved=oud?.lat!==p.lat||oud?.lon!==p.lon;locatie.current=p;laatstBekendeKaart.current=null;setKaartLocatieVerouderd(false);setGps(true);bevestigd=true;
         werkRustGpsBij(moved);clearTimeout(verval);verval=setTimeout(herstelRustGps,nativeRustGps.resterend(account)+1);
       }catch{/* Existing map remains; no false GPS claim. */}
-      finally{leesBezig=false;if(magLezen()&&!bevestigd){nativeRustGps.markeerVerouderd(account);herstelRustGps();}if(magLezen()&&!locatie.current&&!herhaalGedaan){herhaalGedaan=true;herhaal=setTimeout(()=>void lees(),22000);}}
+      finally{
+        leesBezig=false;if(magLezen()&&!bevestigd){nativeRustGps.markeerVerouderd(account);herstelRustGps();}
+        if(handmatigeOmgeving){
+          const geldig=omgevingNogGeldig();
+          // If the user joined an automatic request that failed, one deliberate
+          // retry bypasses only the native transient-error cache.
+          if(geldig&&!bevestigd&&!direct){void lees(true);return;}
+          handmatigeOmgeving=null;
+          if(geldig){if(bevestigd){wisOmgevingMelding();terug();}else setWebLocatieMelding(v=>v===omgevingMelding?reden:v);}else wisOmgevingMelding();
+        }
+        if(magLezen()&&!locatie.current&&!herhaalGedaan){herhaalGedaan=true;herhaal=setTimeout(()=>void lees(),22000);}
+      }
     };
+    const vraagOmgeving=()=>{
+      if(!magLezen()||!actiefRef.current||!rendererGereed.current)return;
+      herstelRustGps();
+      // A labelled last-known centre remains valid for decorative inspection,
+      // never for work-route navigation. Without actual coordinates, retry.
+      if(locatie.current||laatstBekendeKaart.current){handmatigeOmgeving=null;wisOmgevingMelding();terug();return;}
+      if(omgevingNogGeldig())return;
+      handmatigeOmgeving={vlucht:flightVersie.current};setWebLocatieMelding(omgevingMelding);void lees(true);
+    };
+    if(native)nativeOmgevingLezen.current=vraagOmgeving;
     const init=async()=>{
       try{
         // The Vite Mac build copies Cesium's runtime assets to this fixed local path.
@@ -438,7 +466,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     };
     void init();
     const timer=native?setInterval(()=>void lees(),RUST_GPS_MAX_AGE):undefined;
-    const visibility=()=>{if(vergrendeld.current||document.visibilityState!=='visible')wisWerkroute();setBeschikbaar(zichtbaar.current&&!vergrendeld.current&&document.visibilityState==='visible');viewer.current?.zicht(zichtbaar.current&&!vergrendeld.current&&document.visibilityState==='visible');if(document.visibilityState==='visible'&&!vergrendeld.current)void lees();};
+    const visibility=()=>{if(vergrendeld.current||document.visibilityState!=='visible'){handmatigeOmgeving=null;wisOmgevingMelding();wisWerkroute();}setBeschikbaar(zichtbaar.current&&!vergrendeld.current&&document.visibilityState==='visible');viewer.current?.zicht(zichtbaar.current&&!vergrendeld.current&&document.visibilityState==='visible');if(document.visibilityState==='visible'&&!vergrendeld.current)void lees();};
     let lockVersion=0;
     const lock=(e:Event)=>{const v=(e as CustomEvent).detail;if(typeof v?.locked!=='boolean')return;lockVersion++;vergrendeld.current=v.locked;if(v.locked){nativeRustGps.wis();locatie.current=null;laatstBekendeKaart.current=null;setGps(false);setKaartLocatieVerouderd(false);}visibility();};
     if(native){
@@ -451,7 +479,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     }
     document.addEventListener('visibilitychange',visibility);
     const key=(e:KeyboardEvent)=>{if(e.key==='Escape'&&actiefRef.current){onActief(false);}};window.addEventListener('keydown',key);
-    return()=>{disposed=true;rendererGereed.current=false;rustGpsWacht.current=false;rustVluchtWacht.current=false;controller.abort();clearInterval(timer);clearTimeout(herhaal);clearTimeout(verval);cancelFlight();resize?.disconnect();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('gskin:screen-lock',lock);window.removeEventListener('keydown',key);viewer.current?.destroy();viewer.current=null;module.current=null;locatie.current=null;};
+    return()=>{disposed=true;if(nativeOmgevingLezen.current===vraagOmgeving)nativeOmgevingLezen.current=null;handmatigeOmgeving=null;rendererGereed.current=false;rustGpsWacht.current=false;rustVluchtWacht.current=false;controller.abort();clearInterval(timer);clearTimeout(herhaal);clearTimeout(verval);cancelFlight();resize?.disconnect();document.removeEventListener('visibilitychange',visibility);window.removeEventListener('gskin:screen-lock',lock);window.removeEventListener('keydown',key);viewer.current?.destroy();viewer.current=null;module.current=null;locatie.current=null;};
   },[account,hostChecked,host,native,platform]);
   const kies=async(next:KaartLaag)=>{if(next===laag)return laag;if(!viewer.current||laagBezig)return null;const v=viewer.current;const stand=v.cameraStand();const p=locatie.current??laatstBekendeKaart.current;const versie=flightVersie.current;const eerdereHoogte=actieveHoogte();const normaleStand=isNormaleOmgeving(stand,p,eerdereHoogte,label,actiefRef.current,werkrouteInBeeld.current);setLaagBezig(true);try{const actual=await v.laag(next);if(actual){setLaag(actual);voorkeur.current={...voorkeur.current,basis:actual};bewaarKaartVoorkeur(account,voorkeur.current);if(normaleStand&&next==='kaart'&&actual==='kaart'&&v===viewer.current&&versie===flightVersie.current&&isNormaleOmgeving(v.cameraStand(),p,eerdereHoogte,label,actiefRef.current,werkrouteInBeeld.current))vlieg({...v.cameraStand(),hoogte:actieveHoogte(),label});}return actual;}catch{return null;}finally{setLaagBezig(false);}};
   useEffect(()=>{
@@ -508,7 +536,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
       {!actief?<>{inboxStatus}<button className="glass-float focus-ring focus-kaart-knop" title="Kaart bekijken" aria-label="Kaart bekijken" onClick={open}><Globe2 size={17}/></button></>:<>
         <div className="focus-kaart-label"><MapPin size={14}/><span>{label}{kaartLocatieVerouderd?' · laatst bekende locatie':!gps&&label==='Wereld'?' · locatie onbekend':''}</span></div>
         {inboxStatus}
-        <button className="glass-float focus-ring focus-kaart-knop" title="Mijn omgeving" aria-label="Mijn omgeving" disabled={native&&!gps} onClick={mijnOmgeving}><LocateFixed size={17}/></button>
+        <button className="glass-float focus-ring focus-kaart-knop" title="Mijn omgeving" aria-label="Mijn omgeving" disabled={native&&(!beschikbaar||verborgen||!!privacyOccluded)} onClick={mijnOmgeving}><LocateFixed size={17}/></button>
         <button className="glass-float focus-ring focus-kaart-knop" title="Route naar je werk" aria-label="Route naar je werk" disabled={webRouteBezig||!beschikbaar} onClick={()=>void vraagWerkroute()}><Route size={17}/></button>
         <button className="glass-float focus-ring focus-kaart-knop" title="Wereld" aria-label="Wereld" onClick={()=>module.current&&vlieg(module.current.kaartWereld())}><Globe2 size={17}/></button>
         <button className="glass-float focus-ring focus-kaart-knop" title={laag==='satelliet'?'Wissel naar stratenkaart':'Wissel naar satellietkaart'} aria-label={laag==='satelliet'?'Wissel naar stratenkaart':'Wissel naar satellietkaart'} disabled={laagBezig} onClick={()=>void kies(laag==='satelliet'?'kaart':'satelliet')}>{laag==='satelliet'?<MapIcon size={17}/>:<Satellite size={17}/>}</button>
