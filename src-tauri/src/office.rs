@@ -227,6 +227,10 @@ pub fn request(a:Request)->Response{if a.action=="assignment_attention"{return (
  let Some(refs)=cancel_input(a.reference.as_deref(),&a.references,&a.status)else{return error(StatusCode::BAD_REQUEST,"Bevestig de exacte opdrachtreferentie.")};;
  if !crate::assignment_register::cancel_references(&a.account,&refs){return error(StatusCode::CONFLICT,"De geselecteerde opdracht is gewijzigd of kan niet veilig worden afgesloten. Er zijn geen documenten gewijzigd.")}
  return Json(json!({"ok":true,"status":"cancelled","references":refs})).into_response()
+ }if a.action=="retry_assignment"{
+ if !crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus om deze opdracht opnieuw aan te bieden.")}
+ let Some(refs)=cancel_input(a.reference.as_deref(),&a.references,&a.status).filter(|r|r.len()==1&&a.reference.is_some()&&a.references.is_empty())else{return error(StatusCode::BAD_REQUEST,"Kies de exacte bestaande opdracht.")};
+ return match crate::phonic::retry_assignment_ui(&a.account,&refs[0]){Ok(())=>([(axum::http::header::CACHE_CONTROL,"no-store")],Json(json!({"ok":true,"status":"running","reference":refs[0]}))).into_response(),Err(message)=>error(StatusCode::CONFLICT,message)}
  }if a.action=="prepare_product"{
  if !crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus om de voorbereide memo op te slaan.")}
  let Some(refs)=cancel_input(a.reference.as_deref(),&a.references,&a.status).filter(|r|r.len()==1&&a.reference.is_some()&&a.references.is_empty())else{return error(StatusCode::BAD_REQUEST,"Bevestig de exacte opdracht voor de nieuwe memo met briefje.")};

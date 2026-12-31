@@ -27,18 +27,36 @@ impl Intent{
 #[derive(Clone,Debug)]pub(crate) enum Resolution{Apply(Applied),Ask(Prompt),Wait,Declined,Blocked(&'static str)}
 // A positive research continuation is grounded in the actual owner turn,
 // never in a provider hint. Negative/action-ambiguous turns are not accepted.
+fn reoffer_words(turn:&str)->Vec<String>{turn.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_owned).collect()}
+/// 'Of je ...' introduces an indirect request, whereas a second 'of'
+/// selects alternatives. Keep the latter ambiguous; do not make Daan
+/// change ordinary Dutch sentence structure to get a task accepted.
+fn competing_choices(words:&[String])->bool{
+ let positions=words.iter().enumerate().filter(|(_,w)|*w=="of").map(|(i,_)|i).collect::<Vec<_>>();
+ if positions.is_empty(){return false}if positions.len()!=1{return true}
+ let i=positions[0];let lead=i==0||i<=8&&words[..i].iter().any(|w|matches!(w.as_str(),"vraag"|"vroeg"|"vragen"|"weten"|"gevraagd"));
+ !(lead&&words.get(i+1).is_some_and(|w|matches!(w.as_str(),"je"|"jij"|"u"|"sam"|"jullie")))
+}
+/// A semantic fallback may interpret a real, explicitly addressed task
+/// request, never status/questions, negation, competing alternatives or a
+/// proposed change to the authorized product. Exact root proof is separate.
+pub(crate) fn reoffer_request_candidate(turn:&str)->bool{
+ let words=reoffer_words(turn);let has=|ws:&[&str]|words.iter().any(|w|ws.contains(&w.as_str()));
+ if words.len()>90||competing_choices(&words)||has(&["niet","geen","stop","afsluiten","afsluit","annuleer","annuleren","waarom","wanneer","hoe","memo","notitie","briefje","herzien","wijzig","vervang","voorbeeld","stel","misschien","status","afgerond","afgehandeld"]){return false}
+ (has(&["opdracht","onderzoek","taak","referentie","nummer"])||has(&["team","scout"])&&has(&["dit","dat","het","hiermee","ermee","hier","daar"]))&&has(&["je","jij","sam","u","jullie","wil","wilt","wilde","wou","kun","kan","kunt","moet","graag","alsjeblieft","opnieuw","weer","nogmaals","team"])
+}
 pub(crate) fn explicit_continue_research(turn:&str)->bool{
- let lower=turn.to_lowercase();let words=lower.split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).collect::<Vec<_>>();let has=|ws:&[&str]|words.iter().any(|w|ws.contains(w));
- if has(&["niet","geen","stop","afsluiten","afsluit","annuleer","annuleren","waarom","wanneer","hoe","of","memo","notitie","briefje","herzien","wijzig","vervang","voorbeeld","stel","misschien"]){return false}
- let request=has(&["ga","gaan","gaat","blijf","blijft","blijven","doorzoek","zoek","zoekt","zoeken","probeer","probeert","proberen","hervat","hervatten","vervolg","zet","zetten","pak","pakken","doorgaan","doorgaat","doorzoeken","uitzoeken","uitzoek","los"]);
- let continuing=request&&(has(&["door","verder","opnieuw","weer","nogmaals","doorgaan","doorgaat","doorzoeken","hervat","hervatten","vervolg","zelfstandig","autonoom","totdat","uitzoeken","uitzoek"])||has(&["blijf","blijft","blijven"])&&has(&["proberen","zoeken"]));
- // Reoffering a specific open assignment is an ordinary natural-language
- // instruction, not a second confirmation or a request to create a new job.
- let task=has(&["opdracht","onderzoek","taak","referentie","nummer"]);
- let direct=has(&["teruggeven","teruglegt","terugleggen","terugzetten","terugsturen","oppakken","oppakt","herpakken","hervatten","hervat","heropen","heropenen","herhaal","herhalen","uitzetten","neerleggen","doorzetten","reactiveren"]);
- let compound=has(&["geef","geven","leg","leggen","zet","zetten","stuur","sturen","pak","pakken"])&&has(&["terug","op","uit","neer","door","weer","opnieuw"]);
- let status=has(&["status","gelukt","klaar","afgerond","afgehandeld"])&&!has(&["wil","moet","graag","kun","kan","kunt"]);
- !status&&(continuing||task&&(direct||compound))
+ let words=reoffer_words(turn);let has=|ws:&[&str]|words.iter().any(|w|ws.contains(&w.as_str()));
+ if competing_choices(&words)||has(&["niet","geen","stop","afsluiten","afsluit","annuleer","annuleren","waarom","wanneer","hoe","memo","notitie","briefje","herzien","wijzig","vervang","voorbeeld","stel","misschien","status","afgerond","afgehandeld"]){return false}
+ let request=has(&["ga","gaan","gaat","blijf","blijft","blijven","doorzoek","zoek","zoekt","zoeken","probeer","probeert","proberen","hervat","hervatten","vervolg","zet","zetten","pak","pakken","doorgaan","doorgaat","doorzoeken","uitzoeken","uitzoek","los","verdergaan","verdergaat","verderwerken","verderwerkt"]);
+ let continuing=request&&(has(&["door","verder","opnieuw","weer","nogmaals","doorgaan","doorgaat","doorzoeken","hervat","hervatten","vervolg","zelfstandig","autonoom","totdat","uitzoeken","uitzoek","verdergaan","verdergaat","verderwerken","verderwerkt"])||has(&["blijf","blijft","blijven"])&&has(&["proberen","zoeken"]));
+ let task=has(&["opdracht","onderzoek","taak","referentie","nummer"])||has(&["team","scout"])&&has(&["dit","dat","het","hiermee","ermee","hier","daar"]);
+ let direct=has(&["aanbieden","aangeboden","aanbiedt","teruggeven","teruggeeft","doorgeven","doorgeeft","teruglegt","terugleggen","terugzetten","terugsturen","oppakken","oppakt","herpakken","hervatten","hervat","heropen","heropenen","herhaal","herhalen","uitzetten","neerleggen","doorzetten","reactiveren"]);
+ let compound=has(&["bied","bieden","geef","geven","leg","leggen","zet","zetten","stuur","sturen","pak","pakken"])&&has(&["aan","terug","op","uit","neer","door","weer","opnieuw"]);
+ // Descriptions of past work are not requests. A plain imperative or
+ // polite syntactic lead-in qualifies; a factual question does not.
+ let describing=has(&["heeft","heb","had","was","is","gelukt","klaar"])&&!has(&["wil","wilt","wilde","wou","moet","graag","kun","kan","kunt","alsjeblieft"]);
+ !describing&&(continuing||task&&(direct||compound))
 }
 // A playback/session interruption is not an instruction to cancel an
 // assignment. Even a provider misunderstanding cannot close the task.
@@ -100,7 +118,7 @@ impl Conversation{
   // An untrusted provider suggestion may identify a question, never a write.
   // If the actual words clearly requested a different target, do not use hint.
   let ask_action=if action==Action::Unclear{hint_action}else{action};
-  let ask_refs=if !refs.is_empty(){refs}else if context_refs.len()==1{context_refs}else if hint_refs.len()==1&&candidates.iter().any(|c|c.reference==hint_refs[0]){hint_refs.to_vec()}else{vec![]};
+  let ask_refs=if !refs.is_empty(){refs}else if context_refs.len()==1{context_refs}else if action!=Action::Retry&&hint_refs.len()==1&&candidates.iter().any(|c|c.reference==hint_refs[0]){hint_refs.to_vec()}else{vec![]};
   if ask_refs.len()==1&&eligible(&ask_refs[0],ask_action)&&!matches!(ask_action,Action::Affirm|Action::Decline|Action::Unclear){return self.ask(turn_no,ask_action,ask_refs,false)}
   // Ask only for a target if the actual semantic action was known.
   if action!=Action::Unclear{
@@ -160,7 +178,7 @@ pub(crate) async fn revision_plan(turn:&str,prior_query:&str,prior_question:&str
   for (i,t) in ["Ga gewoon door totdat je een goed resultaat hebt","Ik wil dat je blijft proberen","Ik wil dat je doorgaat totdat je iets hebt","Zoek zelfstandig verder"].iter().enumerate(){assert!(explicit_continue_research(t),"{t}");let intent=Intent::clear(Action::Retry,vec![],t);assert!(matches!(s.resolve((i+2) as u64,t,&intent,&[],&candidates,&[],Action::Retry,&[id.clone()],false),Resolution::Apply(ref a) if a.refs==vec![id.clone()]&&!a.confirmation));s.presented(vec![id.clone()],(i+2) as u64);}
   for t in ["Stop met zoeken","Ga niet verder","Waarom blijf je zoeken?","Wil je verder zoeken of afsluiten?"]{assert!(!explicit_continue_research(t),"{t}");}
   let mut fresh=Conversation::default();let t="Blijf proberen";let intent=Intent::clear(Action::Retry,vec![],t);assert!(matches!(fresh.resolve(1,t,&intent,&[],&candidates[..1],&[],Action::Retry,&[id.clone()],false),Resolution::Apply(ref a) if a.refs==vec![id.clone()]));
-  assert!(!matches!(Conversation::default().resolve(1,t,&intent,&[],&candidates,&[],Action::Retry,&[id],false),Resolution::Apply(_)));
+  assert!(matches!(Conversation::default().resolve(1,t,&intent,&[],&candidates,&[],Action::Retry,&[id],false),Resolution::Ask(p) if p.target_choice&&p.refs.len()==2));
  }
  #[test]fn conversation_product_and_one_confirmation(){
   let candidates=[c("1"),c("4")];let id="2026-0001".to_string();let mut s=Conversation::default();s.presented(vec![id.clone()],1);

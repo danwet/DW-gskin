@@ -71,7 +71,7 @@ fn work_live_greeting(vraag:&str)->bool{
 }
 fn configure_assignment_decision(cfg:&mut Value){
     let prompt=cfg["system_prompt"].as_str().unwrap_or("");
-    cfg["system_prompt"]=json!(format!("{prompt}\nWanneer Daan expliciet vraagt een eerder vastgelopen openbare opdracht opnieuw te proberen of af te sluiten, vraag zo nodig alleen het korte opdrachtnummer (bijv. opdracht 1); uitsluitend bij echte dubbelzinnigheid ook het jaar en gebruik opdracht_beslis direct na zijn uitgesproken keuze met die referentie, ook zonder jaartal als hij 0001 zegt. Gebruik een natuurlijk antwoord, eis NOOIT een vaste formule, speciale woorden of opnieuw het volledige jaartal. Een opdracht opnieuw aan je team geven, teruggeven, terugleggen, weer oppakken, vervolgen of hervatten is dezelfde actie opnieuw. Als Focus de afgeronde eigenaarbeurt al heeft verwerkt, meld dat kort en vraag geen tweede toestemming. Bij een duidelijke natuurlijke opdracht om door te zoeken of het zelf verder op te lossen, gebruik actie opnieuw voor de zojuist besproken opdracht zonder tweede toestemming; onderzoekstegenslagen zijn geen keuzevraag. Vraag alleen bij een werkelijk noodzakelijke inhoudelijke keuze. Onthoud de zojuist door de lokale tool getoonde unieke opdracht en zijn volgende expliciete keuze. Stel één korte natuurlijke vraag alleen bij echte onduidelijkheid; herhaal geen vraag die de tool in dezelfde beurt al stelde. Als de lokale tool een exacte referentie ter bevestiging teruggeeft, spreek die vraag letterlijk uit; bij bevestigend antwoord roep dezelfde tool met dezelfde actie en referentie opnieuw aan. Als Daan wil afsluiten, annuleer zegt, of een wachtende, nog niet voltooide opdracht als afgerond wil beschouwen, neerzetten of laten zitten, gebruik ALTIJD actie afsluiten, NOOIT opnieuw. Als de lokale tool vraagt opnieuw onderzoeken OF afsluiten, wacht op de expliciete keuze (ja alleen is onvoldoende) en gebruik de gekozen actie met dezelfde referentie. Bij afsluiten: registreer uitsluitend door gebruiker beëindigd en niet als geslaagd. Als de lokale onderzoeksterugkoppeling vraagt om een memo met briefje of een mondeling antwoord en Daan kiest memo of mondeling, gebruik opdracht_beslis met actie memo of mondeling en dezelfde referentie. Gebruik NIET opnieuw of afsluiten voor die productkeuze. Bij twee afsluitingen in één zin volstaat één toolaanroep; bij verschillende acties één toolaanroep per expliciet genoemde referentie. Actie resultaat leest uitsluitend het opgeslagen resultaat bij die expliciet genoemde referentie; voor iedere vraag of Scout nog bezig is, of een opdracht loopt, wacht of klaar is, gebruik altijd eerst vers focus_overzicht opdrachten. Zeg alleen dat een specialist daadwerkelijk werkt als de tool actief=true meldt. Bij awaiting_daan staat het onderzoek stil en wacht je op Daans keuze, niet op nieuw onderzoek; spreek het korte opdrachtnummer (zoals opdracht 1) en de volgende stap uit; volledige referenties blijven intern. Bij aangeboden resultaat zonder actieve werkfase: wacht op terugkoppeling, niet bezig. Gebruik status_antwoord voor de feitelijke status, nooit een veronderstelling uit een eerder gesprek. Dit herhaalt geen documentmutatie. Geef geen nieuwe opdracht of verzonnen referentie. Als Daan een al bevestigde opdracht of de bijbehorende memo opnieuw wil doen, verbeteren, herschrijven of aanpassen, gebruik opdracht_beslis met actie herzien en het opdrachtnummer. De lokale Sam haalt de exacte memo en het briefje uit het register; vraag nooit de titel of maak een nieuwe memo. Geef de werkelijke inhoudelijke wijziging uit zijn actuele uitspraak ruimte; stel uitsluitend een korte vraag wanneer die wijziging nog niet duidelijk is. Als Scout twee werkelijk verschillende openbare producten of projecten bij dezelfde naam heeft gevonden, vraag één keer welke Daan bedoelt. Bij zijn antwoord met een onderscheidende naam of bron roep opdracht_beslis opnieuw aan voor dezelfde opdracht; maak geen nieuwe opdracht en vraag niet opnieuw naar de hele zoekvraag. Gebruik de gekozen naam uit zijn echte uitspraak, niet een gok."));
+    cfg["system_prompt"]=json!(format!("{prompt}\nWanneer Daan expliciet vraagt een eerder vastgelopen openbare opdracht opnieuw te proberen of af te sluiten, vraag zo nodig alleen het korte opdrachtnummer (bijv. opdracht 1); uitsluitend bij echte dubbelzinnigheid ook het jaar en gebruik opdracht_beslis direct na zijn uitgesproken keuze met die referentie, ook zonder jaartal als hij 0001 zegt. Gebruik een natuurlijk antwoord, eis NOOIT een vaste formule, speciale woorden of opnieuw het volledige jaartal. Een opdracht opnieuw aan je team geven, teruggeven, terugleggen, weer oppakken, vervolgen of hervatten is dezelfde actie opnieuw. Als Focus de afgeronde eigenaarbeurt al heeft verwerkt, meld dat kort en vraag geen tweede toestemming. Bij een duidelijke natuurlijke opdracht om door te zoeken of het zelf verder op te lossen, gebruik actie opnieuw voor de zojuist besproken opdracht zonder tweede toestemming; onderzoekstegenslagen zijn geen keuzevraag. Vraag alleen bij een werkelijk noodzakelijke inhoudelijke keuze. Onthoud de zojuist door de lokale tool getoonde unieke opdracht en zijn volgende expliciete keuze. Stel één korte natuurlijke vraag alleen bij echte onduidelijkheid; herhaal geen vraag die de tool in dezelfde beurt al stelde. Als de lokale tool een exacte referentie ter bevestiging teruggeeft, spreek die vraag letterlijk uit; bij bevestigend antwoord roep dezelfde tool met dezelfde actie en referentie opnieuw aan. Als Daan wil afsluiten, annuleer zegt, of een wachtende, nog niet voltooide opdracht als afgerond wil beschouwen, neerzetten of laten zitten, gebruik ALTIJD actie afsluiten, NOOIT opnieuw. Als de lokale tool vraagt opnieuw onderzoeken OF afsluiten, wacht op de expliciete keuze (ja alleen is onvoldoende) en gebruik de gekozen actie met dezelfde referentie. Bij afsluiten: registreer uitsluitend door gebruiker beëindigd en niet als geslaagd. Als de lokale onderzoeksterugkoppeling vraagt om een memo met briefje of een mondeling antwoord en Daan kiest memo of mondeling, gebruik opdracht_beslis met actie memo of mondeling en dezelfde referentie. Gebruik NIET opnieuw of afsluiten voor die productkeuze. Bij twee afsluitingen in één zin volstaat één toolaanroep; bij verschillende acties één toolaanroep per expliciet genoemde referentie. Actie resultaat leest uitsluitend het opgeslagen resultaat bij die expliciet genoemde referentie; voor iedere vraag of Scout nog bezig is, of een opdracht loopt, wacht of klaar is, gebruik altijd eerst vers focus_overzicht opdrachten. Zeg alleen dat een specialist daadwerkelijk werkt als de tool actief=true meldt. Bij awaiting_daan staat het onderzoek stil. Neem de concrete reden uit volgende_stap over. Vraag geen nieuwe toestemming voor dezelfde opdracht; alleen een echte blokkerende bron- of productkeuze verdient een vraag. Volledige referenties blijven intern. Bij aangeboden resultaat zonder actieve werkfase: wacht op terugkoppeling, niet bezig. Gebruik status_antwoord voor de feitelijke status, nooit een veronderstelling uit een eerder gesprek. Dit herhaalt geen documentmutatie. Geef geen nieuwe opdracht of verzonnen referentie. Als Daan een al bevestigde opdracht of de bijbehorende memo opnieuw wil doen, verbeteren, herschrijven of aanpassen, gebruik opdracht_beslis met actie herzien en het opdrachtnummer. De lokale Sam haalt de exacte memo en het briefje uit het register; vraag nooit de titel of maak een nieuwe memo. Geef de werkelijke inhoudelijke wijziging uit zijn actuele uitspraak ruimte; stel uitsluitend een korte vraag wanneer die wijziging nog niet duidelijk is. Als Scout twee werkelijk verschillende openbare producten of projecten bij dezelfde naam heeft gevonden, vraag één keer welke Daan bedoelt. Bij zijn antwoord met een onderscheidende naam of bron roep opdracht_beslis opnieuw aan voor dezelfde opdracht; maak geen nieuwe opdracht en vraag niet opnieuw naar de hele zoekvraag. Gebruik de gekozen naam uit zijn echte uitspraak, niet een gok."));
     if let Some(tools)=cfg["tools"].as_array_mut(){tools.push(json!({"type":"custom_websocket","tool_schema":{"type":"function","function":{"name":"opdracht_beslis","description":"Op expliciete keuze met de door Daan genoemde exacte opdrachtreferentie: actie opnieuw uitsluitend voor opnieuw onderzoeken; actie afsluiten voor afsluiten, annuleren, laten zitten of als afgerond beschouwen (NOOIT opnieuw); actie resultaat uitsluitend voor opgeslagen resultaat. Na een lokale keuzevraag gebruik de gekozen actie en dezelfde referentie. Actie memo kiest een nieuwe memo met briefje; de lokale Sam autoriseert en voert die uit, nooit de spraakprovider. Actie herzien is uitsluitend revisie van de bestaande, bevestigde memo bij deze opdracht, ook bij opnieuw doen met een gewijzigde inhoud; geen nieuwe memo of resultaat voorlezen. Vraag niet opnieuw na status accepted/already_handled; wacht op de gebruiker bij needs_choice.","parameters":{"type":"object","properties":{"actie":{"type":"string","enum":["opnieuw","afsluiten","resultaat","memo","mondeling","herzien"]},"referentie":{"type":"string","maxLength":24}},"required":["actie","referentie"],"additionalProperties":false},"strict":true}},"execution_mode":"sync","tool_call_output_timeout_ms":50000,"require_speech_before_tool_call":false,"can_run_during_user_speech":false,"uninterruptible":true}));}
 }
 static ASSIGNMENT_PRESENTATION:Mutex<Option<(String,Instant,u64,Vec<String>)>>=Mutex::new(None);
@@ -458,7 +458,7 @@ fn explicitly_read_research(turn:&str)->bool{
 fn retry_delivery(memo:Option<bool>,complete:bool,read_aloud:bool,answer:&str)->(String,bool){
     if complete&&(memo==Some(false)||memo.is_none()&&read_aloud){return (answer.to_owned(),true)}
     let text=match (memo,complete){
-        (Some(true),true)=>"Het onderzoek is gereed, maar er is geen memo opgeslagen. Wil je dat ik er een nieuwe memo met briefje van maak?",
+        (Some(true),true)=>"Het onderzoek is gereed, maar ik kon de afgesproken memo niet opslaan. Je keuze voor de memo blijft staan.",
         (Some(true),false)=>"De beschikbare zoekroutes leverden nog geen voldoende betrouwbaar eindresultaat. Er is niets opgeslagen; de opdracht blijft open.",
         (None,true)=>"Het onderzoek is gereed. Wil je het als memo met briefje, of wil je het mondeling horen?",
         (None,false)=>"De beschikbare zoekroutes leverden nog geen voldoende betrouwbaar eindresultaat. De opdracht blijft open.",
@@ -1328,8 +1328,13 @@ fn assignment_status_from_snapshot(raw:Value)->Value{
         let children:Vec<Value>=rows.iter().filter(|c|&c["parent"]==id&&c["historical_attempt"]!=true).take(8).map(|c|json!({"rol":c["role"],"taak":c["kind"],"status":c["status"],"actief":c["runtime_active"]==true&&c["status"]=="running","bewijs":c["evidence"]})).collect();
         let active=status=="running"&&r["runtime_active"]==true&&children.iter().any(|c|c["actief"]==true);
         let next=match status{
-          "awaiting_daan" if children.is_empty()=>"De opdracht is aangenomen, maar er is nog geen onderzoeksdeelopdracht gestart. Ik wacht op jouw keuze.",
-          "awaiting_daan"=>"Het onderzoek staat stil; ik wacht op jouw keuze over deze opdracht.",
+          "awaiting_daan" if r["pending_reason"]=="awaiting_entity_choice"=>"Er zijn meerdere mogelijke openbare bronnen of onderwerpen. Ik kan pas verder als duidelijk is welke je bedoelt.",
+          "awaiting_daan" if children.is_empty()=>"De opdracht is aangenomen, maar er is nog geen onderzoeksdeelopdracht gestart.",
+          "awaiting_daan" if r["pending_reason"]=="awaiting_output_choice"&&r["research_status"]["result_partial"]==false=>"Het onderzoek is klaar. De vorm van het resultaat staat nog niet vast.",
+          "awaiting_daan" if r["pending_reason"]=="ready_product"=>"Er staan gecontroleerde bevindingen klaar voor de afgesproken memo.",
+          "awaiting_daan" if r["pending_reason"]=="unknown_write"=>"De uitkomst van een eerdere documentbewerking is nog niet bevestigd.",
+          "awaiting_daan" if r["pending_reason"]=="awaiting_qa"=>"De kwaliteitscontrole heeft nog geen eindresultaat bevestigd.",
+          "awaiting_daan"=>"Er is nog geen bevestigd eindresultaat. De opdracht staat open.",
           "awaiting_confirmation"=>"Wacht op jouw expliciete bevestiging; nog geen actieve uitvoering.",
           "running" if active=>"Een specialist werkt daadwerkelijk aan deze opdracht.",
           "running" if r["research_status"]["result_available"]==true||(!children.is_empty()&&children.iter().all(|c|c["status"]=="confirmed"))=>"Werk gereed; hoorbare terugkoppeling nog niet bevestigd. Vraag het resultaat van deze referentie.",
@@ -1339,10 +1344,13 @@ fn assignment_status_from_snapshot(raw:Value)->Value{
           "confirmed"=>"Afgerond en bevestigd.","failed"=>"Niet geslaagd.","cancelled"=>"Afgesloten.",_=>"Status niet bevestigd."};
         json!({"referentie":reference,"soort":r["kind"],"herkomst":r["origin"],"status":status,"actief":active,"volgende_stap":next,"onderzoek":r["research_status"],"deelopdrachten":children})
     }).collect();
-    let active=items.iter().filter(|r|r["actief"]==true).count();let waits=items.iter().filter(|r|r["status"]=="awaiting_daan").filter_map(|r|r["referentie"].as_str()).collect::<Vec<_>>();
+    let active=items.iter().filter(|r|r["actief"]==true).count();
     let all:Vec<&str>=rows.iter().filter(|r|r["parent"].is_null()&&!matches!(r["status"].as_str(),Some("confirmed"|"cancelled"|"failed"))).filter_map(|r|r["reference"].as_str()).collect();
-    let spoken:Vec<String>=waits.iter().map(|r|short_spoken_reference(r,&all)).collect();
-    let antwoord=if active==0&&!waits.is_empty(){format!("Er is geen actieve werkfase bevestigd. Het onderzoek bij opdracht {} staat stil; ik wacht op jouw keuze.",spoken.join(" en "))}else if active>0{format!("{active} opdracht(en) hebben een daadwerkelijk actieve onderzoeksfase.")}else{"Er is geen actieve onderzoeksfase bevestigd.".into()};
+    let waiting:Vec<String>=items.iter().filter(|r|r["status"]=="awaiting_daan").filter_map(|r|{
+        let spoken=short_spoken_reference(r["referentie"].as_str()?,&all);
+        Some(format!("Het onderzoek voor opdracht {spoken} staat stil. {}",r["volgende_stap"].as_str()?))
+    }).collect();
+    let antwoord=if active>0{format!("{active} opdracht(en) hebben een daadwerkelijk actieve onderzoeksfase.")}else if !waiting.is_empty(){waiting.join(" ")}else{"Er is geen actieve onderzoeksfase bevestigd.".into()};
     json!({"beschikbaar":true,"actieve_opdrachten":active,"status_antwoord":antwoord,"opdrachten":items})
 }
 
@@ -1532,36 +1540,97 @@ fn launch_native_retry(owner:String,reference:&str,retry:crate::assignment_regis
                         let (mut speech,delivered_result)=retry_delivery(retry.memo,complete,read_aloud,&answer);
                         if !delivered_result{speech=format!("Opdracht {retry_spoken}: {speech}");}
                         if !delivered_result{assignment_audit(&owner,"retry_decision_only");crate::assignment_register::transition(&owner,&retry.root_id,"awaiting_daan","partial_result");}
-                        let offer_needed=!delivered_result&&retry.memo!=Some(false)&&!retry.memo_create;
+                        let offer_needed=complete&&!delivered_result&&retry.memo.is_none();
                         if offer_needed{prepare_product_offer(&owner,&retry.root_id,&retry_reference,id,false);}
-                        emit_research_with_map(&owner,id,&retry.mode,&retry.question,&speech,if delivered_result{items}else{json!([])},Value::Null,false,None,false,false,Some(retry.root_id.as_str()));
+                        emit_research_with_map(&owner,id,&retry.mode,&retry.question,&speech,if delivered_result{items}else{json!([])},Value::Null,false,None,!complete,false,Some(retry.root_id.as_str()));
                     }
                 });
                 Ok(acknowledgement)
 }
-// Exact actual owner turn, not provider hint, and only one open native
-// research root. Target must be spoken; never infer on hangup from model data.
-fn exact_reoffer_target(turn:&str,candidates:&[crate::assignment_conversation::Candidate])->Option<String>{
-    if !crate::assignment_conversation::explicit_continue_research(turn)||!assignment_tokens(turn).iter().any(|w|matches!(w.as_str(),"opdracht"|"onderzoek"|"taak"|"referentie"|"nummer")){return None}
-    let allowed:Vec<_>=candidates.iter().map(|c|c.reference.as_str()).collect();let refs=central_spoken_refs(turn,&allowed);
-    if refs.len()!=1{return None}let reference=&refs[0];
-    candidates.iter().find(|c|c.reference==*reference&&c.native).map(|c|c.reference.clone())
+// The actual owner turn grants one continuation of the identified task.
+// A spoken ID wins. Otherwise bind the most recent proven presentation or
+// the only waiting native research task. A provider hint grants no authority.
+fn has_reoffer_number(turn:&str)->bool{
+    let words=assignment_tokens(turn);
+    words.iter().any(|w|w.bytes().all(|b|b.is_ascii_digit()))||words.windows(2).any(|p|
+        matches!(p[0].as_str(),"opdracht"|"onderzoek"|"taak"|"referentie"|"nummer")&&assignment_digit(&p[1]).is_some())
 }
-fn direct_reoffer_reference(turn:&str,candidates:&[crate::assignment_conversation::Candidate])->Option<String>{
-    let reference=exact_reoffer_target(turn,candidates)?;candidates.iter().any(|c|c.reference==reference&&c.waiting).then_some(reference)
+fn reoffer_target(turn:&str,candidates:&[crate::assignment_conversation::Candidate],presented:&[String])->Option<String>{
+    let allowed:Vec<_>=candidates.iter().map(|c|c.reference.as_str()).collect();
+    let refs=central_spoken_refs(turn,&allowed);
+    let waiting=|c:&&crate::assignment_conversation::Candidate|c.waiting&&c.native;
+    match refs.as_slice(){
+        [reference]=>return candidates.iter().find(|c|c.native&&c.reference==*reference).map(|c|c.reference.clone()),
+        []=>{},
+        _=>return None,
+    }
+    if has_reoffer_number(turn){return None}
+    let words=assignment_tokens(turn);
+    if !presented.is_empty(){
+        let [reference]=presented else{return None};
+        return candidates.iter().find(|c|c.native&&c.reference==*reference).map(|c|c.reference.clone())
+    }
+    let team_request=words.iter().any(|w|matches!(w.as_str(),"team"|"scout"|"opdracht"|"onderzoek"|"taak"|"doorzoek"|"doorzoeken"|"uitzoeken"|"zoeken"|"hervat"|"hervatten"));
+    if !team_request{return None}
+    let mut choices=candidates.iter().filter(waiting);
+    let first=choices.next()?;
+    choices.next().is_none().then(||first.reference.clone())
+}
+fn direct_reoffer_reference(turn:&str,candidates:&[crate::assignment_conversation::Candidate],presented:&[String])->Option<String>{
+    crate::assignment_conversation::explicit_continue_research(turn).then(||reoffer_target(turn,candidates,presented)).flatten()
+        .filter(|reference|candidates.iter().any(|c|c.waiting&&c.native&&c.reference==*reference))
+}
+fn reoffer_context(owner:&str)->Vec<String>{
+    let rev=ASSIGNMENT_COMPLETED_REV.load(Ordering::Acquire);
+    with_assignment_controller(owner,|c|{
+        if let Some(p)=c.pending(rev).filter(|p|rev>p.turn&&p.heard&&!p.target_choice&&p.refs.len()==1){
+            return p.refs.clone();
+        }
+        c.context(rev)
+    }).filter(|refs|!refs.is_empty()).or_else(||assignment_presented(owner)).unwrap_or_default()
+}
+/// Explicit native owner click in the existing assignment register; same
+/// atomic claim and existing authorized output, never a new assignment.
+pub(crate) fn retry_assignment_ui(owner:&str,reference:&str)->Result<(),&'static str>{
+    if !notes_background_ok(owner)||crate::screen_lock::locked(){return Err("De lokale eigenaarstoegang is niet beschikbaar.")}
+    if actief(){return Err("Rond het huidige gesprek eerst af; er is niets opnieuw gestart.")}
+    let raw=crate::assignment_register::snapshot_reference(owner,Some(reference));
+    if !raw["assignments"].as_array().is_some_and(|rows|rows.iter().any(|r|r["reference"]==reference&&r["parent"].is_null()&&r["can_retry"]==true)){return Err("Dezelfde opdracht is intussen gewijzigd of heeft al een voorbereid resultaat.")}
+    let retry=crate::assignment_register::research_retry(owner,reference).ok_or("De oorspronkelijke opdracht kan niet veilig worden hervat.")?;
+    launch_native_retry(owner.to_owned(),reference,retry,None,false,true).map(|_|())
 }
 fn completed_reoffer_turn(s:&MemorySession,partial_turn:bool)->Option<&str>{
     (s.rule_done&&!s.input_discarded&&!partial_turn&&!s.input.trim().is_empty()).then_some(s.input.as_str())
 }
-fn direct_reoffer(owner:&str,turn:&str,detached_grant:bool)->bool{
+fn launch_exact_reoffer(owner:&str,reference:&str,detached_grant:bool)->bool{
     if !crate::verified_work_owner(owner)||!notes_background_ok(owner)||crate::screen_lock::locked(){return false}
-    let Some(reference)=direct_reoffer_reference(turn,&central_candidates(owner))else{return false};
-    if assignment_already_acted(owner,&reference){return true}
-    let Some(retry)=crate::assignment_register::research_retry(owner,&reference)else{return false};
-    // Never re-run a known ready/prepared memo or an ambiguous write. Those
-    // must use the existing exact product/operation path.
-    if crate::assignment_register::prepared_available(owner,&reference,&retry.root_id){return false}
-    match launch_native_retry(owner.to_owned(),&reference,retry,None,false,detached_grant){Ok(_)=>{assignment_audit(owner,"direct_owner_reoffer_accepted");true},Err(_)=>false}
+    if assignment_already_acted(owner,reference){return true}
+    let Some(retry)=crate::assignment_register::research_retry(owner,reference)else{return false};
+    if crate::assignment_register::prepared_available(owner,reference,&retry.root_id){return false}
+    match launch_native_retry(owner.to_owned(),reference,retry,None,false,detached_grant){Ok(_)=>{assignment_audit(owner,"direct_owner_reoffer_accepted");true},Err(_)=>false}
+}
+fn direct_reoffer(owner:&str,turn:&str,detached_grant:bool)->bool{
+    if !notes_background_ok(owner)||crate::screen_lock::locked(){return false}
+    let Some(reference)=direct_reoffer_reference(turn,&central_candidates(owner),&reoffer_context(owner))else{return false};
+    launch_exact_reoffer(owner,&reference,detached_grant)
+}
+// One local semantic interpretation only when the owner's request has
+// no deterministic reoffer interpretation. The model may decide
+// the intent, but never invent the target, authority or a new operation.
+static REOFFER_CLASSIFIED_RAW:AtomicU64=AtomicU64::new(u64::MAX);
+fn semantic_reoffer(owner:&str,turn:&str){
+    use crate::assignment_conversation::{Action,Intent};
+    if !crate::assignment_conversation::reoffer_request_candidate(turn)||!notes_background_ok(owner)||crate::screen_lock::locked(){return}
+    let candidates=central_candidates(owner);let presented=reoffer_context(owner);let Some(reference)=reoffer_target(turn,&candidates,&presented)else{return};
+    if !candidates.iter().any(|c|c.reference==reference&&c.waiting)||crate::assignment_register::research_retry(owner,&reference).is_none(){return}
+    let raw=ASSIGNMENT_TURN_REV.load(Ordering::Acquire);let session=ASSIGNMENT_SESSION_REV.load(Ordering::Acquire);let epoch=crate::screen_lock::epoch();
+    if REOFFER_CLASSIFIED_RAW.swap(raw,Ordering::AcqRel)==raw{return}
+    let owner=owner.to_owned();let turn=turn.to_owned();
+    tauri::async_runtime::spawn(async move{
+        let intent:Intent=crate::assignment_conversation::classify(&turn,&candidates,&presented,None,&[],Action::Unclear,&[]).await;
+        if ASSIGNMENT_TURN_REV.load(Ordering::Acquire)!=raw||ASSIGNMENT_SESSION_REV.load(Ordering::Acquire)!=session||!crate::screen_lock::permitted(true,epoch)||!notes_background_ok(&owner){return}
+        if intent.action==Action::Retry&&intent.grounded(&turn)&&(intent.refs.is_empty()||intent.refs==vec![reference.clone()]){let _=launch_exact_reoffer(&owner,&reference,true);}
+    });
 }
 async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expected_session:u64){
             let (Some(tid),Some(generation),Some(action),Some(reference))=(v["id"].as_str().filter(|s|s.len()<=128),v["generation"].as_u64(),v["parameters"]["actie"].as_str(),v["parameters"]["referentie"].as_str())else{return};
@@ -1617,9 +1686,19 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
             let mut selected_product=None;
             let mut native_applied=None;
             if !is_remote{
-                use crate::assignment_conversation::{Action,Intent,Resolution};
+                use crate::assignment_conversation::{Action,Resolution};
                 let candidates=central_candidates(&owner);let allowed:Vec<&str>=candidates.iter().map(|c|c.reference.as_str()).collect();
                 let spoken_refs=central_spoken_refs(spoken,&allowed);let hint=Action::from_hint(action);
+                if crate::assignment_conversation::explicit_continue_research(spoken){
+                    if let Some(target)=reoffer_target(spoken,&candidates,&reoffer_context(&owner)){
+                        if assignment_already_acted(&owner,&target){
+                            assignment_audit(&owner,"duplicate_decision_suppressed");
+                            reply_status("accepted","Ik heb deze opdracht al hervat.",None,true);
+                            return;
+                        }
+                    }
+                }
+                if hint==Action::Retry{assignment_audit(&owner,if spoken_refs.len()==1{"spoken_ref_unique"}else if spoken_refs.is_empty(){"spoken_ref_missing"}else{"spoken_ref_multiple"});assignment_audit(&owner,if crate::assignment_conversation::explicit_continue_research(spoken){"natural_continue_recognized"}else{"natural_continue_not_recognized"});}
                 if crate::assignment_conversation::generic_playback_stop(spoken,&spoken_refs){assignment_audit(&owner,"playback_stop_not_task_close");reply_status("already_handled","Geen opdracht afgesloten.",None,false);return}
                 let hinted:Vec<String>=allowed.iter().filter(|r|assignment_parameter_matches(reference,r)).map(|r|r.to_string()).collect();
                 let revision=ASSIGNMENT_COMPLETED_REV.load(Ordering::Acquire);
@@ -1632,6 +1711,9 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                     if actual.len()==1&&crate::assignment_register::approved_output(&owner,&actual[0].root).is_some_and(|a|a.memo==(intent.action==Action::Memo)&&a.operation.is_some()){
                         assignment_audit(&owner,"durable_product_already_approved");reply_status("already_handled","Je productkeuze is al bevestigd. Ik maak geen tweede memo en start geen dubbel onderzoek.",None,true);return
                     }
+                }
+                if intent.action==Action::Retry&&spoken_refs.is_empty()&&has_reoffer_number(spoken){
+                    reply_status("blocked","Ik kon dat opdrachtnummer niet aan één open opdracht koppelen.",None,true);return
                 }
                 let resolution=with_assignment_controller(&owner,|c|c.resolve(revision,spoken,&intent,&spoken_refs,&candidates,&offered,hint,&hinted,false)).unwrap_or(Resolution::Blocked("controller_unavailable"));
                 match resolution{
@@ -1703,7 +1785,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                             assignment_audit(&owner,"prepared_product_missing");
                             let fresh=actual_words.iter().any(|w|matches!(w.as_str(),"zoek"|"zoeken"|"bronnen"))&&actual_words.iter().any(|w|matches!(w.as_str(),"verder"|"andere"|"nieuwe"|"meer"|"opnieuw"|"breder"));
                             if approved_before.as_ref().is_some_and(|a|a.memo)&&!fresh{
-                                reply_status("blocked","Je keuze voor de memo is al vastgelegd. Er is nog geen bruikbaar bewaard eindproduct. Wil je dat ik nog één gerichte broncontrole doe?",None,true);return
+                                reply_status("blocked","Je keuze voor de memo is al vastgelegd. Er is nog geen bruikbaar bewaard eindproduct; de opdracht blijft open.",None,true);return
                             }
                         }
                     }
@@ -1929,7 +2011,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                     tokio::time::sleep(Duration::from_millis(380)).await;
                     if ASSIGNMENT_TURN_REV.load(Ordering::Acquire)!=raw||ASSIGNMENT_SESSION_REV.load(Ordering::Acquire)!=session||!actief(){return}
                     let completed=MEMORY_SESSION.lock().ok().and_then(|s|s.as_ref().and_then(|s|completed_reoffer_turn(s,false).map(|t|(s.account.clone(),t.to_owned()))));
-                    if let Some((owner,turn))=completed{if notes_session_ok(&owner){let _=direct_reoffer(&owner,&turn,false);}}
+                    if let Some((owner,turn))=completed{if notes_session_ok(&owner)&&!direct_reoffer(&owner,&turn,false){semantic_reoffer(&owner,&turn);}}
                 });
             }
             return; // transient user speech never reaches WebView, logs or disk
@@ -1964,7 +2046,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                 if !is_remote&&LOCAL_START.lock().ok().is_some_and(|a|a.as_ref().is_some_and(|a|a.account==s.account&&a.delen)){
                     // Provider may hang up before its tool response. The final
                     // exact owner instruction is already present locally.
-                    if let Some(turn)=completed_reoffer_turn(&s,v["partial_turn"]==true){let _=direct_reoffer(&s.account,turn,true);}
+                    if let Some(turn)=completed_reoffer_turn(&s,v["partial_turn"]==true){if !direct_reoffer(&s.account,turn,true){semantic_reoffer(&s.account,turn);}}
                 }
                 if !is_remote{let (kind,detail)=local_close_log(v["cause"].as_str().unwrap_or(""));let detail=local_audio_close_detail(detail,&v["audio_metrics"]);crate::office::log_event(&s.account,"sam",kind,"Spraakverbinding gesloten",&detail,false);if let Some(transport)=local_audio_transport_detail(&v["audio_metrics"]){crate::office::log_event(&s.account,"sam","call_audio_transport_metrics","Lokale spraakbuffer",&transport,false);}}
                 if !is_remote&&v["partial_turn"]==true{s.input_event("brain_input_cancel",None);}
@@ -2042,12 +2124,15 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                             let current_turn=MEMORY_SESSION.lock().ok().and_then(|s|s.as_ref().filter(|s|s.rule_done&&!s.input_discarded&&s.identity==owner).map(|s|s.input.clone()));
                             if let Some(turn)=current_turn.as_deref(){
                                 let candidates=central_candidates(&a.account);
-                                if let Some(reference)=exact_reoffer_target(turn,&candidates){
+                                if let Some(reference)=crate::assignment_conversation::explicit_continue_research(turn).then(||reoffer_target(turn,&candidates,&reoffer_context(&a.account))).flatten(){
                                     if assignment_already_acted(&a.account,&reference)||a.delen&&direct_reoffer(&a.account,turn,false){return}
                                     // A provider web lookup is not permission to create a fresh root
                                     // for a named existing assignment. Keep the original open.
                                     let reason=crate::assignment_register::research_retry_reason(&a.account,&reference);
                                     emit_research(&a.account,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,"web","Bestaande opdracht",&retry_blocker_message(reason,&spoken_reference(&a.account,&reference)),json!([]));return
+                                }
+                                if crate::assignment_conversation::explicit_continue_research(turn)&&candidates.iter().any(|c|c.waiting&&c.native){
+                                    emit_research(&a.account,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,"web","Bestaande opdracht","Welke open opdracht bedoel je? Ik heb geen nieuw onderzoek gestart.",json!([]));return
                                 }
                             }
                             if let Some(result)=current_turn.as_deref().and_then(|t|begin_entity_choice(&a.account,t,None)){if let Err(reason)=result{emit_research(&a.account,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,"web","Openbare bronkeuze",reason,json!([]));}return}
@@ -2561,16 +2646,25 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
         let c=|r:&str|Candidate{reference:r.into(),short:r.rsplit('-').next().unwrap().trim_start_matches('0').into(),root:r.into(),waiting:true,cancellable:true,native:true,prepared:false,revisable:false};
         let candidates=[c("2026-0009"),c("2026-0004")];
         let mut s=MemorySession{account:"fixture@example.invalid".into(),identity:"fixture".into(),enabled:false,id:None,input:String::new(),input_discarded:false,live_turns:Vec::new(),live_complete:true,rule_enabled:false,rule_done:false,rule_turns:Vec::new()};
-        for utterance in ["Wil je opdracht 9 even teruggeven aan je team?","Sam je moet opdracht negen weer even oppakken","Leg opdracht 9 terug bij je team","Pak opdracht negen opnieuw op","Zet opdracht 0009 weer uit","Hervat opdracht 9","Geef opdracht 9 terug aan het team"]{
+        for utterance in ["Wil je opdracht 9 even teruggeven aan je team?","Sam je moet opdracht negen weer even oppakken","Leg opdracht 9 terug bij je team","Pak opdracht negen opnieuw op","Zet opdracht 0009 weer uit","Hervat opdracht 9","Geef opdracht 9 terug aan het team","Of je nog een keer opnieuw opdracht negen aan je team wil aanbieden","Ik vroeg of je opdracht negen opnieuw aan je team wilt aanbieden","Wil je opdracht 9 nog eens bij je team neerleggen?","Bied opdracht 9 weer aan"]{
             s.input_event("brain_input_start",None);s.input_event("brain_input_text",Some(utterance));assert!(completed_reoffer_turn(&s,false).is_none());s.input_event("brain_input_done",None);
-            let final_turn=completed_reoffer_turn(&s,false).unwrap();assert_eq!(direct_reoffer_reference(final_turn,&candidates).as_deref(),Some("2026-0009"),"{utterance}");
+            let final_turn=completed_reoffer_turn(&s,false).unwrap();assert_eq!(direct_reoffer_reference(final_turn,&candidates,&[]).as_deref(),Some("2026-0009"),"{utterance}");
             // Exactly the same final turn through both event and teardown can
             // never choose a new root; only an open native root is eligible.
-            let mut claimed=candidates.clone();claimed[0].waiting=false;assert!(direct_reoffer_reference(final_turn,&claimed).is_none());
+            let mut claimed=candidates.clone();claimed[0].waiting=false;assert!(direct_reoffer_reference(final_turn,&claimed,&[]).is_none());
             assert!(completed_reoffer_turn(&s,true).is_none());s.input_event("brain_input_cancel",None);assert!(completed_reoffer_turn(&s,false).is_none());
         }
-        for utterance in ["Pak opdracht 9 niet weer op","Waarom heb je opdracht 9 teruggegeven?","Pak opdracht 9 of 4 opnieuw op","Pak opdracht 9 en 4 opnieuw op","Wat was opdracht 9?","Maak een memo van opdracht 9","Pak opdracht 8 weer op"]{assert!(direct_reoffer_reference(utterance,&candidates).is_none(),"{utterance}");}
-        let ambiguous=[c("2026-0009"),c("2025-0009")];assert!(direct_reoffer_reference("Pak opdracht negen weer op",&ambiguous).is_none());
+        for utterance in ["Pak opdracht 9 niet weer op","Waarom heb je opdracht 9 teruggegeven?","Pak opdracht 9 of 4 opnieuw op","Pak opdracht 9 en 4 opnieuw op","Wat was opdracht 9?","Maak een memo van opdracht 9","Pak opdracht 8 weer op","Of je opdracht 9 of 4 opnieuw wilt aanbieden","Of je opdracht 9 wilt aanbieden of afsluiten","Is opdracht 9 al aangeboden?","Ik vroeg of je opdracht negen niet opnieuw wilde aanbieden"]{assert!(direct_reoffer_reference(utterance,&candidates,&[]).is_none(),"{utterance}");}
+        let presented=vec!["2026-0009".to_owned()];
+        for utterance in ["Jij moet dit teruggeven aan je team","Ik wil dat jullie dit blijven uitzoeken","Geef dit aan Scout terug","Wil je dat je team hiermee verdergaat?"]{
+            assert_eq!(direct_reoffer_reference(utterance,&candidates,&presented).as_deref(),Some("2026-0009"),"{utterance}");
+            assert!(direct_reoffer_reference(utterance,&candidates,&[]).is_none());
+        }
+        assert_eq!(direct_reoffer_reference("Geef dit terug aan je team",&candidates[..1],&[]).as_deref(),Some("2026-0009"));
+        for utterance in ["Geef dit niet terug aan je team","Heeft je team dit teruggekregen?","Pak opdracht 8 weer op","Pak opdracht acht weer op","Ja"]{
+            assert!(direct_reoffer_reference(utterance,&candidates,&presented).is_none(),"{utterance}");
+        }
+        let ambiguous=[c("2026-0009"),c("2025-0009")];assert!(direct_reoffer_reference("Pak opdracht negen weer op",&ambiguous,&[]).is_none());
     }
     #[test] fn research_product_delivery_never_recites_pending_sources(){
         let raw="FICTIEF artikel A uitgebreid bronverhaal";

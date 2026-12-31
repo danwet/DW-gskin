@@ -1,5 +1,6 @@
 // Viewer options adapted from God's Eye View (Bilawal Sidhu, MIT, 2da6ae0).
 // See LICENSE.upstream. Only the keyless map stacks are enabled here.
+import {maakWebcamGlyph} from './kaart-webcam-glyph';
 import {transportKleuren,ovIcoon,OV_ICON_SIZE} from './kaart-transport-icons';
 import {maakBronnenViewport,bedienKaartbronnen} from './kaart-bronnen';
 import * as C from '@cesium/engine';
@@ -230,12 +231,7 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
   const civielVliegtuigBeeld=()=>vliegtuigBeeld??=vliegtuigIcon(false,vervoerDonker);
   let militairLicht:HTMLCanvasElement|undefined,militairDonker:HTMLCanvasElement|undefined;
   const militairBeeld=()=>document.documentElement.classList.contains('dark')?(militairDonker??=vliegtuigIcon(true,true)):(militairLicht??=vliegtuigIcon(true,false));
-  const webcamIcon=(n=1)=>{
-    const canvas=document.createElement('canvas');canvas.width=48;canvas.height=48;const ctx=canvas.getContext('2d');if(!ctx)throw Error('Kaarticoon niet beschikbaar');
-    const shape=new Path2D('M9 10 L31 10 Q34 10 34 14 L34 29 Q34 33 31 33 L9 33 Q5 33 5 29 L5 14 Q5 10 9 10 Z M35 17 L44 12 L44 31 L35 26 Z');
-    ctx.lineJoin='round';ctx.lineWidth=2.5;ctx.strokeStyle='#312845';ctx.fillStyle='#b49cd9';ctx.fill(shape);ctx.stroke(shape);
-    if(n>1){ctx.fillStyle='#312845';ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(Math.min(n,999)),20,22);}return canvas;
-  };
+  const webcamIcon=(n=1)=>maakWebcamGlyph('cesium',n);
   let webcamBeeld:HTMLCanvasElement|undefined;
   const vervoerThema=new MutationObserver(()=>{const donker=document.documentElement.classList.contains('dark');if(donker===vervoerDonker)return;vervoerDonker=donker;ovCanvas=undefined;vliegtuigBeeld=undefined;for(const m of actieveLagen.get('ov')?.markers?.values()??[])(m.marker as C.Billboard).setImage('ov-'+donker,vervoerBeeld());for(const m of actieveLagen.get('vliegtuigen')?.markers?.values()??[])(m.marker as C.Billboard).setImage(m.punt.militair?'militair-'+donker:'vliegtuig-'+donker,m.punt.militair?militairBeeld():civielVliegtuigBeeld());viewer.scene.requestRender();});
   vervoerThema.observe(document.documentElement,{attributes:true,attributeFilter:['class']});

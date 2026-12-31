@@ -7,6 +7,7 @@ import type {KaartSelectie} from './focus-viewer';
 import {valideerWerkroute,werkrouteKader,type WerkrouteLijn} from './werkroute-kaart';
 import {matchWerkrouteFiles} from './werkroute-files';
 import {maakVectorLiveLagen} from './kaart-vector-live';
+import {maakWebcamGlyph} from './kaart-webcam-glyph';
 
 type Pos=[number,number];
 type Props=Record<string,string|number>;
@@ -37,12 +38,7 @@ const marker=(kleur:string):ImageData=>{
  return ctx.getImageData(0,0,48,48);
 };
 const webcamImage='focus-grond-webcam-icoon';
-function webcamMarker():ImageData{
- const c=document.createElement('canvas');c.width=c.height=40;const ctx=c.getContext('2d');if(!ctx)throw Error('Kaarticoon niet beschikbaar');
- const shape=new Path2D('M8 11 L27 11 Q30 11 30 14 L30 26 Q30 29 27 29 L8 29 Q5 29 5 26 L5 14 Q5 11 8 11 Z M31 17 L37 13 L37 27 L31 23 Z');
- ctx.lineJoin='round';ctx.lineWidth=2;ctx.strokeStyle='#312845';ctx.fillStyle='#b49cd9';ctx.fill(shape);ctx.stroke(shape);
- return ctx.getImageData(0,0,40,40);
-}
+function webcamMarker():ImageData{const c=maakWebcamGlyph('vector');return c.getContext('2d')!.getImageData(0,0,c.width,c.height);}
 // The separate red/orange NDW marker/path properties encode only the already
 // confirmed source severity, never a guess about private route intersection.
 export function vectorGrondData(id:string,snapshot:KaartSnapshot,kleur:string):{features:F[];punten:Map<string,KaartPuntData>}{
