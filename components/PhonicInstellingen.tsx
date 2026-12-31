@@ -63,7 +63,8 @@ function useConfig(account:string) {
   },[account]);
   return [config,(patch:Partial<PhonicConfig>)=>{if(account)setConfig(bewaarPhonicConfig(account,patch));}] as const;
 }
-import {phonicDagBudget} from "@/lib/phonic-budget";
+import {zetPhonicDagBeleid,verversPhonicDag} from "@/lib/phonic-dagstatus";
+import {phonicDagBudget,phonicBudgetRefreshDelay,phonicTopupCents,phonicTopupIntent} from "@/lib/phonic-budget";
 const stateText={idle:"In rust",armed:"Wacht lokaal op ‘Hey Sam’",wake:"Hey Sam herkend",connecting:"Verbinding maken",listening:"Sam luistert",thinking:"Sam denkt",speaking:"Sam spreekt",error:"Niet beschikbaar"} as const;
 type PhonicInstellingenView="dashboard"|"settings"|"account"|"conversation";
 export function PhonicInstellingen({view}:{view:PhonicInstellingenView}){
@@ -78,8 +79,30 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
   const state=usePhonicState();
   const [credential,setCredential]=useState("");
   const [status,setStatus]=useState<Awaited<ReturnType<typeof phonicStatus>>|null>(null);
+  const statusRefresh=useRef<(()=>Promise<void>)|null>(null);
   const [error,setError]=useState("");
   const [pending,setPending]=useState(false);
+  const [dagBeleidBezig,zetDagBeleidBezig]=useState(false);
+  const [topupBedrag,zetTopupBedrag]=useState(""),[topupVraag,zetTopupVraag]=useState<number|null>(null),[topupBezig,zetTopupBezig]=useState(false),[topupMelding,zetTopupMelding]=useState("");
+  const [topupIntent,zetTopupIntent]=useState<ReturnType<typeof phonicTopupIntent>>(null);
+  const topupKey=(account:string)=>"gskin-phonic-topup-intent:"+account.trim().toLowerCase();
+  const topupOwner=useRef(owner);topupOwner.current=owner;const topupSerial=useRef<string|null>(null);
+  useEffect(()=>{zetTopupVraag(null);zetTopupBedrag("");zetTopupMelding("");zetTopupBezig(false);try{zetTopupIntent(phonicTopupIntent(JSON.parse(localStorage.getItem(topupKey(owner))??"null")));}catch{zetTopupIntent(null);}},[owner]);
+  async function registreerTopup(){
+    if(!desktop||!owner||topupBezig||topupSerial.current||topupVraag===null)return;
+    const intent=topupIntent??{id:crypto.randomUUID(),amount_cents:topupVraag,reset_day:cfg.resetDay,period_end:phonicResetDatum(cfg.resetDay).getTime()};if(intent.amount_cents!==topupVraag||intent.reset_day!==cfg.resetDay||intent.period_end<=Date.now())return;
+    topupSerial.current=intent.id;zetTopupVraag(null);zetTopupBezig(true);zetTopupMelding("");
+    try{localStorage.setItem(topupKey(owner),JSON.stringify(intent));}catch{zetTopupMelding("De registratie kon niet veilig worden vastgelegd. Er is niets verstuurd.");zetTopupBezig(false);topupSerial.current=null;return;}
+    zetTopupIntent(intent);
+    try{
+      const r=await phonicPost<{registered_id?:string;registered_amount_cents?:number;topup_registered_cents?:number;topup_registered_seconds?:number;daily_target_seconds?:number}>("register-top-up",{account:owner,reset_day:intent.reset_day,id:intent.id,amount_cents:intent.amount_cents},AbortSignal.timeout(8000));
+      if(r.registered_id!==intent.id||r.registered_amount_cents!==intent.amount_cents)throw Error("Registratie niet bevestigd.");
+      localStorage.removeItem(topupKey(owner));if(topupOwner.current!==owner)return;
+      zetTopupIntent(null);zetTopupBedrag("");zetTopupMelding("Extra gekochte credits zijn lokaal geregistreerd. Dit is geen betaling.");verversPhonicDag();await refresh().catch(()=>{});
+    }catch{if(topupOwner.current===owner)zetTopupMelding("Registratie niet bevestigd. Probeer dezelfde registratie opnieuw; koop geen extra credits vanwege dit bericht.");}
+    finally{if(topupSerial.current===intent.id)topupSerial.current=null;if(topupOwner.current===owner)zetTopupBezig(false);}
+  }
+  async function dagBeleid(enabled:boolean){if(!desktop||!owner||dagBeleidBezig)return;zetDagBeleidBezig(true);setError("");try{const r=await phonicPost<{daily_silence_enabled?:boolean;daily_auto_speech_paused?:boolean}>("daily-budget-policy",{account:owner,enabled});if(r.daily_silence_enabled!==enabled)throw Error("Dagbudgetbeleid niet bevestigd.");zetPhonicDagBeleid(owner,enabled);setStatus(s=>s?{...s,daily_silence_enabled:enabled,daily_auto_speech_paused:r.daily_auto_speech_paused}:s);await refresh();}catch(e){setError(e instanceof Error?e.message:"Dagbudgetbeleid niet opgeslagen.");}finally{zetDagBeleidBezig(false);}}
   const [calibrating,setCalibrating]=useState(false);const [calibrationMessage,setCalibrationMessage]=useState("");
   async function calibrateEcho(){
     if(calibrating||state.active)return;
@@ -137,19 +160,33 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
     return()=>{clearInterval(t);window.removeEventListener(PHONIC_BILLING_EVENT,update);};
   },[owner]);
   const mailBudget=phonicBillingDisplay(mailNotices,now);
-  // A dated provider notice starts a new *display* period once it takes
-  // effect. The native session cap still uses the user's explicit reset day.
-  const displayResetDay=mailBudget.passed&&mailBudget.reset?Number(mailBudget.reset.slice(8,10)):cfg.resetDay;
+  // Local allowance and registered top-ups use one configured period; provider notices remain separate.
+  const displayResetDay=cfg.resetDay;
   useEffect(()=>{
     if(!desktop||!owner){setStatus(null);return;}
-    setStatus(null);const c=new AbortController();let timer:number|undefined;
-    const load=()=>{if(c.signal.aborted||document.visibilityState!=="visible")return;void phonicStatus(owner,displayResetDay,c.signal).then(s=>{if(c.signal.aborted)return;setStatus(s);const daily=phonicDagBudget(s);window.clearTimeout(timer);const next=daily?Math.max(1000,daily.reset-Date.now()+250):60_000;timer=window.setTimeout(load,state.active?Math.min(next,15000):next);}).catch(()=>{});};
-    const zicht=()=>{window.clearTimeout(timer);if(document.visibilityState==="visible")load();};
-    document.addEventListener("visibilitychange",zicht);load();
-    return()=>{c.abort();window.clearTimeout(timer);document.removeEventListener("visibilitychange",zicht);};
+    setStatus(null);const c=new AbortController();let timer:number|undefined,request:Promise<void>|null=null,lastRead=0,failures=0,validMonthThrough=0;
+    const visible=()=>!c.signal.aborted&&document.visibilityState==="visible";
+    const plan=(delay:number)=>{window.clearTimeout(timer);if(visible())timer=window.setTimeout(()=>void load().catch(()=>{}),delay);};
+    const load=():Promise<void>=>{
+      if(!visible())return Promise.resolve();
+      if(request)return request;
+      window.clearTimeout(timer);lastRead=Date.now();if(validMonthThrough&&lastRead>=validMonthThrough)setStatus(null);const monthAtStart=phonicResetDatum(displayResetDay,new Date(lastRead)).getTime();
+      request=phonicStatus(owner,displayResetDay,AbortSignal.any([c.signal,AbortSignal.timeout(8000)])).then(s=>{
+        if(c.signal.aborted)return;
+        failures=0;const moment=Date.now();
+        if(moment>=monthAtStart){setStatus(null);plan(1000);return;}
+        validMonthThrough=monthAtStart;setStatus(s);plan(phonicBudgetRefreshDelay(s,monthAtStart,moment,state.active));
+      }).catch(e=>{if(!c.signal.aborted){setStatus(null);failures++;if(failures<=3)plan([30_000,60_000,120_000][failures-1]);}throw e;}).finally(()=>{request=null;});
+      return request;
+    };
+    const forced=async()=>{if(request)await request.catch(()=>{});if(visible()){failures=0;await load();}};
+    statusRefresh.current=forced;
+    const wake=()=>{if(!visible()){window.clearTimeout(timer);return;}failures=0;if(!request){if(Date.now()-lastRead>=1000)void load().catch(()=>{});else plan(1000);}};
+    document.addEventListener("visibilitychange",wake);window.addEventListener("focus",wake);void load().catch(()=>{});
+    return()=>{c.abort();statusRefresh.current=null;window.clearTimeout(timer);document.removeEventListener("visibilitychange",wake);window.removeEventListener("focus",wake);};
   },[desktop,owner,displayResetDay,state.active]);
   useEffect(()=>{setCredential("");setVoices([]);setError("");},[owner]);
-  const refresh=async()=>{if(owner)setStatus(await phonicStatus(owner,displayResetDay));};
+  const refresh=async()=>{await statusRefresh.current?.();};
   async function keyAction(remove=false){
     if(!owner||pending)return;setPending(true);setError("");
     try{
@@ -170,8 +207,10 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
     try{const r=await phonicPost<{voices:{id:string;name:string}[]}>("voices",{account:owner});setVoices(r.voices);await refresh();}
     catch(e){setError(e instanceof Error?e.message:"Stemmen niet beschikbaar.");}finally{setPending(false);}
   }
-  const b=status&&typeof status.estimated_seconds==="number"&&Number.isFinite(status.estimated_seconds)&&status.estimated_seconds>=0?budgetPhonic(status.estimated_seconds,cfg.limitMinutes):null;
+  const nominal=30+(typeof status?.topup_registered_cents==="number"&&status.topup_registered_cents>=0?status.topup_registered_cents/100:0);
+  const b=status&&typeof status.estimated_seconds==="number"&&Number.isFinite(status.estimated_seconds)&&status.estimated_seconds>=0?budgetPhonic(status.estimated_seconds,cfg.limitMinutes,nominal):null;
   const dag=phonicDagBudget(status,now.getTime());
+  const topupVerlopen=!!topupIntent&&(topupIntent.period_end<=now.getTime()||topupIntent.reset_day!==cfg.resetDay);
   const reset=phonicResetDatum(cfg.resetDay,now);
   const resetLabel=reset.toLocaleString("nl-NL",{day:"numeric",month:"long",year:"numeric",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Amsterdam"});
   const blocked=!desktop||!owner;
@@ -235,17 +274,26 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
     {!blocked&&budgetView&&<div className={card+" p-4 space-y-3"}>
       <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2"><Wallet size={19} style={{color:accent}}/><h4 className="text-[17px] font-semibold">Maandbudget</h4></div><span className="text-[11px] text-[var(--muted)]">Starter · USD</span></div>
       <div className="rounded-xl border border-[var(--line)] p-3 space-y-2">
-        <div className="flex justify-between gap-2 text-[13px]"><span className="font-medium">Dagverbruik · lokale verbindingstijd</span><strong>{dag?`${(dag.seconds/60).toFixed(1).replace(".",",")} / 14 min.`:"Nog niet beschikbaar"}</strong></div>
+        <div className="flex justify-between gap-2 text-[13px]"><span className="font-medium">Dagverbruik · lokale verbindingstijd</span><strong>{dag?`${(dag.seconds/60).toFixed(1).replace(".",",")} / ${(dag.target/60).toFixed(1).replace(".",",")} min.`:"Nog niet beschikbaar"}</strong></div>
         <div role="progressbar" aria-label="Lokaal gemeten dagverbruik" aria-valuemin={0} aria-valuemax={100} aria-valuenow={dag?Math.round(dag.ratio*100):undefined} className="h-1 overflow-hidden rounded-full bg-[var(--line)]"><span className="block h-full rounded-full bg-[var(--muted)]" style={{width:`${(dag?.ratio??0)*100}%`}}/></div>
         <p className="text-[11px] text-[var(--muted)]">Lokale verbindingstijd inclusief stemvoorbeelden, zonder aftrek van geschatte stiltekorting. Dagelijks vanaf 05:00 Nederlandse tijd; geen daglimiet. Geen officiële facturatiemeting.{dag?.availableSince?` Eerste meting: ${new Date(dag.availableSince).toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"})}.`:""}</p>
       </div>
+      <Toggle title="Stil na daglimiet" sub={`Na ${dag?(dag.target/60).toFixed(1).replace(".",","):"14"} minuten alleen een rood knipperend speakertje als Sam iets heeft. Je kunt zelf blijven bellen.`} on={status?.daily_silence_enabled!==false} disabled={dagBeleidBezig||typeof status?.daily_silence_enabled!=="boolean"} onChange={()=>void dagBeleid(status?.daily_silence_enabled===false)}/>
+      <div className="rounded-xl border border-[var(--line)] p-3 space-y-3">
+        <div className="flex justify-between gap-2 text-[13px]"><span className="font-medium">Extra credits geregistreerd</span><strong>{typeof status?.topup_registered_cents==="number"?formatDollar(status.topup_registered_cents/100):"—"}</strong></div>
+        <p className="text-[12px] text-[var(--muted)]">Reken alleen al gekochte credits mee in Focus. Je koopt ze zelf bij Phonic. Dit is lokale planning, geen werkelijk creditsaldo.</p>
+        {typeof status?.topup_registered_seconds==="number"&&<p className="text-[12px] text-[var(--muted)]">Lokale maandruimte: {((cfg.limitMinutes*60+status.topup_registered_seconds)/60).toFixed(1).replace(".",",")} min. · extra { (status.topup_registered_seconds/60).toFixed(1).replace(".",",")} min. Registratie geldt voor deze lokale periode{status.topup_next_reset_at&&Number.isFinite(Date.parse(status.topup_next_reset_at))?` tot ${new Date(status.topup_next_reset_at).toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam",day:"numeric",month:"long",hour:"2-digit",minute:"2-digit"})}`:""}.</p>}
+        <a href="https://phonic.ai/" target="_blank" rel="noreferrer" className={button+" inline-flex items-center gap-1.5"}>Phonic openen (Billing) <ExternalLink size={12}/></a>
+        {topupIntent?<p className="text-[12px] text-[var(--muted)]">Nog te bevestigen registratie: {formatDollar(topupIntent.amount_cents/100)}.</p>:<label className="flex items-center justify-between gap-3 text-[13px]">Reeds gekocht bedrag (USD)<input aria-label="Reeds gekochte extra credits in USD" className={input+" !w-28"} inputMode="decimal" value={topupBedrag} disabled={topupBezig} onChange={e=>zetTopupBedrag(e.target.value.slice(0,7))}/></label>}
+        {topupVerlopen?<><p role="status" className="text-[12px] text-[var(--muted)]">De eerdere onbevestigde registratie hoort niet bij deze lokale budgetperiode; die wordt niet opnieuw ingestuurd.</p><button type="button" className={button} onClick={()=>{try{localStorage.removeItem(topupKey(owner));zetTopupIntent(null);zetTopupVraag(null);zetTopupMelding("");}catch{}}}>Oude registratie sluiten</button></>:topupVraag===null?<button type="button" className={button} disabled={topupBezig||(topupIntent===null&&phonicTopupCents(topupBedrag)===null)} onClick={()=>zetTopupVraag(topupIntent?.amount_cents??phonicTopupCents(topupBedrag))}>{topupBezig?"Registreren…":topupIntent?"Registratie opnieuw controleren":"Gekochte credits registreren"}</button>:<div role="group" aria-label="Registratie extra credits bevestigen" className="rounded-lg border border-[var(--line)] p-2 space-y-2"><p className="text-[13px]">Bevestig dat je {formatDollar(topupVraag/100)} daadwerkelijk bij Phonic hebt gekocht. Focus registreert dit lokaal en voert geen betaling uit.</p><div className="flex flex-wrap gap-2"><button type="button" autoFocus className={button} onClick={()=>zetTopupVraag(null)}>Annuleren</button><button type="button" className={button} disabled={topupBezig} onClick={()=>void registreerTopup()}>Bevestig aankoop</button></div></div>}
+        {topupMelding&&<p role="status" className="text-[12px] text-[var(--muted)]">{topupMelding}</p>}
+      </div>
       <div className="grid grid-cols-2 gap-3">
         <div className="rounded-xl border border-[var(--line)] p-3"><p className="text-[11px] text-[var(--muted)]">Geschat verbruikt</p><div className="mt-1 text-[24px] font-semibold tracking-tight">{b?formatDollar(b.spent):"—"}</div><p className="text-[11px] text-[var(--muted)]">{b?b.minutes.toFixed(1).replace(".",",")+" geschat factureerbare min.":"Nog niet geladen"}</p></div>
-        <div className="rounded-xl border border-[var(--line)] p-3"><p className="text-[11px] text-[var(--muted)]">Geschat restant van ingestelde $30</p><div className="mt-1 text-[24px] font-semibold tracking-tight">{b?formatDollar(b.remaining):"—"}</div><p className="text-[11px] text-[var(--muted)]">$0,07 per minuut · geen werkelijk creditsaldo</p></div>
+        <div className="rounded-xl border border-[var(--line)] p-3"><p className="text-[11px] text-[var(--muted)]">Geschat restant van lokaal {formatDollar(nominal)}</p><div className="mt-1 text-[24px] font-semibold tracking-tight">{b?formatDollar(b.remaining):"—"}</div><p className="text-[11px] text-[var(--muted)]">$0,07 per minuut · geen werkelijk creditsaldo</p></div>
       </div>
       <p className="text-[12px] text-[var(--muted)]">De lokale bedragen zijn schattingen voor je ingestelde budget, niet je werkelijke Phonic-tegoed of factuur. Het officiële Phonic-account is leidend.</p>
-      {displayResetDay!==cfg.resetDay&&<p className="text-[11px] text-[var(--muted)]">De meter volgt de aangekondigde resetdag uit e-mail; de veiligheidslimiet blijft op je handmatig ingestelde resetdag staan.</p>}
-      <div role="progressbar" aria-label="Geschat maandverbruik" aria-valuemin={0} aria-valuemax={30} aria-valuenow={b?Math.min(30,b.spent):undefined} className="h-2 overflow-hidden rounded-full bg-[var(--line)]"><span className="block h-full rounded-full" style={{width:`${(b?.ratio??0)*100}%`,background:accent}}/></div>
+      <div role="progressbar" aria-label="Geschat maandverbruik" aria-valuemin={0} aria-valuemax={nominal} aria-valuenow={b?Math.min(nominal,b.spent):undefined} className="h-2 overflow-hidden rounded-full bg-[var(--line)]"><span className="block h-full rounded-full" style={{width:`${(b?.ratio??0)*100}%`,background:accent}}/></div>
       {(mailBudget.reset||mailBudget.balance!==undefined||mailBudget.confirmedResetAt)&&<div className="rounded-xl border border-[var(--line)] p-3 space-y-2">
         <p className={label}>Phonic · laatste billingmail</p>
         {mailBudget.reset&&<div className="flex justify-between gap-2 text-[13px]"><span>{mailBudget.passed?"Nieuwe periode volgens e-mail":"Aangekondigde reset"}</span><span>{new Date(mailBudget.reset+"T12:00:00Z").toLocaleDateString("nl-NL",{day:"numeric",month:"long",year:"numeric",timeZone:"Europe/Amsterdam"})}</span></div>}
@@ -257,9 +305,8 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
       <div className="rounded-xl border border-[var(--line)] p-3 space-y-2">
         <div className="flex justify-between gap-2"><span className="text-[13px] font-medium">Volgende lokale reset</span><span className="text-[13px]">{resetLabel}</span></div>
       </div>
-      <p className="text-[12px] text-[var(--muted)]">Veiligheidslimiet: {cfg.limitMinutes} minuten ({formatDollar(cfg.limitMinutes*.07)}). De veiligheidslimiet blijft conservatief. De schatting rekent 95% korting op stilte na tien seconden; eerdere gesprekken zonder meting tellen volledig. {status&&"Verbindingstijd: "+((status.connected_seconds??status.used_seconds)/60).toFixed(1).replace(".",",")+" min."}</p>
+      <p className="text-[12px] text-[var(--muted)]">Basisveiligheidslimiet: {cfg.limitMinutes} minuten ({formatDollar(cfg.limitMinutes*.07)}). De veiligheidslimiet blijft conservatief. De schatting rekent 95% korting op stilte na tien seconden; eerdere gesprekken zonder meting tellen volledig. {status&&"Verbindingstijd: "+((status.connected_seconds??status.used_seconds)/60).toFixed(1).replace(".",",")+" min."}</p>
       {error&&<p role="status" className="text-[12px] text-[var(--muted)]">{error}</p>}
-      <div className="flex flex-wrap gap-2"><button type="button" className={button} onClick={()=>void refresh().catch(e=>setError(e.message))}>Ververs lokale meter</button><a href="https://phonic.co/" target="_blank" rel="noreferrer" className={button+" inline-flex items-center gap-1.5"}>Officiële billing <ExternalLink size={12}/></a></div>
     </div>}
     {!blocked&&accountView&&<div className={card+" p-4 space-y-3"}>
       <h4 className="text-[17px] font-semibold">Budgetinstellingen</h4>
@@ -267,7 +314,7 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
         <label className="flex items-center justify-between gap-3 text-[12px] text-[var(--muted)]">Dag van de maand (UTC) <select className="rounded-lg border border-[var(--line)] bg-transparent p-1.5 text-[var(--ink)]" value={cfg.resetDay} disabled={state.active} onChange={e=>save({resetDay:Number(e.target.value)})}>{Array.from({length:31},(_,i)=><option key={i+1} value={i+1}>{i+1}</option>)}</select></label>
         <p className="text-[11px] text-[var(--muted)]">Stel de dag in op basis van je Phonic Billing-scherm. De officiële accountreset wordt niet door de openbare API gemeld. Expliciete reset- en saldomeldingen uit Phonic-mail verschijnen hierboven automatisch.</p>
       </div>
-      <label className="block text-[13px] font-medium" htmlFor="phonic-limit">Veiligheidslimiet: {cfg.limitMinutes} minuten ({formatDollar(cfg.limitMinutes*.07)})</label>
+      <label className="block text-[13px] font-medium" htmlFor="phonic-limit">Basisveiligheidslimiet: {cfg.limitMinutes} minuten ({formatDollar(cfg.limitMinutes*.07)})</label>
       <input id="phonic-limit" aria-label="Phonic maandlimiet in minuten" type="range" min={1} max={428} step={1} value={cfg.limitMinutes} disabled={state.active} onChange={e=>save({limitMinutes:Number(e.target.value)})} className="w-full"/>
       <p className="text-[12px] text-[var(--muted)]">De budgetmeter schat de factureerbare tijd apart van de conservatieve veiligheidslimiet. Op de Mac sluit Sam een gesprek na acht seconden zonder nieuwe spraak, behalve als jij of Sam spreekt of Sam nadenkt. Een sessie stopt na maximaal vijf minuten of eerder bij de maandlimiet. Gebruik buiten Focus en werkelijk accounttegoed staan alleen in het Phonic-dashboard. {state.active&&"Tijdens een actief gesprek wordt de gereserveerde duur meegeteld."}</p>
     </div>}

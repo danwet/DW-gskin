@@ -33,7 +33,7 @@ function decodeAudio(value:unknown){
   if(b.length<44||new TextDecoder().decode(b.slice(0,4))!=="RIFF")throw Error("Ongeldige Phonic-audio.");
   return b.buffer;
 }
-export function speelSam(tekst:string,account:string,meld:(status:SamStatus,uitleg?:string,audio?:VoorbereideSamAudio)=>void,opties:{exact?:boolean;herhaal?:VoorbereideSamAudio;automatisch?:boolean;onderzoek?:boolean;voorAfspelen?:(signal:AbortSignal)=>Promise<void>}={}):()=>void{
+export function speelSam(tekst:string,account:string,meld:(status:SamStatus,uitleg?:string,audio?:VoorbereideSamAudio)=>void,opties:{exact?:boolean;herhaal?:VoorbereideSamAudio;automatisch?:boolean;budgetExpliciet?:boolean;onderzoek?:boolean;voorAfspelen?:(signal:AbortSignal)=>Promise<void>}={}):()=>void{
   const cfg=leesPhonicConfig(account),id=crypto.randomUUID(),controller=new AbortController();
   let timer:number|undefined,afgesloten=false;
   actieveSpraak++;
@@ -59,7 +59,7 @@ export function speelSam(tekst:string,account:string,meld:(status:SamStatus,uitl
     const feiten=veiligeMeldingsFeiten(tekst);if(!feiten)throw Error("Geen actuele boodschap.");
     let audio=opties.herhaal;
     if(!audio||audio.account!==account||audio.voice!==cfg.voice||audio.tekst!==tekst){
-      const r=await fetch("/native/phonic/melding",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,account,voice:cfg.voice,karakter:leesSamKarakter().slice(0,6000),delen:cfg.delen,memory:false,limit_minutes:cfg.limitMinutes,reset_day:cfg.resetDay,feiten,exact:!!opties.exact,automatisch:!!opties.automatisch,onderzoek:!!opties.onderzoek}),signal:controller.signal});
+      const r=await fetch("/native/phonic/melding",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,account,voice:cfg.voice,karakter:leesSamKarakter().slice(0,6000),delen:cfg.delen,memory:false,limit_minutes:cfg.limitMinutes,reset_day:cfg.resetDay,feiten,exact:!!opties.exact,automatisch:!!opties.automatisch,budget_expliciet:!!opties.budgetExpliciet,onderzoek:!!opties.onderzoek}),signal:controller.signal});
       if(!r.ok)throw Error((await r.json().catch(()=>null))?.error??"Phonic kon de melding niet genereren.");
       const d=await r.json();controller.signal.throwIfAborted();if(d.voice!==cfg.voice)throw Error("De melding gebruikt niet de gekozen Phonic-stem.");
       audio={tekst,account,voice:cfg.voice,buffer:decodeAudio(d.audio),uitgesproken:typeof d.tekst==="string"?d.tekst:""};
@@ -68,7 +68,7 @@ export function speelSam(tekst:string,account:string,meld:(status:SamStatus,uitl
     if(opties.voorAfspelen)await opties.voorAfspelen(controller.signal).catch(()=>{});
     controller.signal.throwIfAborted();
     if(eigenaar&&eigenaar!==account)throw Error("Focus-account gewijzigd.");
-    const r=await fetch(`/native/sam/afspelen?id=${id}&snelheid=1&automatisch=${!!opties.automatisch}`,{method:"POST",headers:{"Content-Type":"audio/wav"},body:audio.buffer,signal:controller.signal});
+    const r=await fetch(`/native/sam/afspelen?id=${id}&snelheid=1&automatisch=${!!opties.automatisch}&budget_expliciet=${!!opties.budgetExpliciet}`,{method:"POST",headers:{"Content-Type":"audio/wav"},body:audio.buffer,signal:controller.signal});
     if(!r.ok)throw Error((await r.json().catch(()=>null))?.error??"Sam kon de melding niet afspelen.");
     controller.signal.throwIfAborted();zetSamAudio(id,stil,true);meld("spreekt",undefined,audio);void volg();
   }

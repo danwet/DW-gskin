@@ -32,7 +32,7 @@ export async function phonicPost<T=any>(pad:string,body:unknown,signaal?:AbortSi
 export async function phonicStatus(account:string,resetDay:number,signal?:AbortSignal){
   const r=await fetch("/native/phonic/status?"+new URLSearchParams({account,reset_day:String(resetDay)}),{cache:"no-store",signal:signal??AbortSignal.timeout(8000)});
   if(!r.ok)throw Error("Phonic-status niet beschikbaar.");
-  return r.json() as Promise<{configured:boolean;credential_state?:"ready"|"locked"|"missing";used_seconds:number;connected_seconds?:number;estimated_seconds?:number;daily_connected_seconds?:number;daily_conservative_seconds?:number;daily_estimated_seconds?:number;daily_target_seconds?:number;daily_reset_at?:string;daily_usage_available_since?:string;usage_is_estimate?:boolean;state:PhonicState;model:string;price_per_minute_usd:number;starter_credits_usd:number}>;
+  return r.json() as Promise<{configured:boolean;credential_state?:"ready"|"locked"|"missing";used_seconds:number;connected_seconds?:number;estimated_seconds?:number;daily_connected_seconds?:number;daily_conservative_seconds?:number;daily_notice_id?:string|null;topup_registered_cents?:number;topup_registered_seconds?:number;topup_next_reset_at?:string;daily_silence_enabled?:boolean;daily_auto_speech_paused?:boolean;daily_estimated_seconds?:number;daily_target_seconds?:number;daily_reset_at?:string;daily_usage_available_since?:string;usage_is_estimate?:boolean;state:PhonicState;model:string;price_per_minute_usd:number;starter_credits_usd:number}>;
 }
 export async function phonicRemotePost<T=any>(pad:"config"|"pair",body:unknown,signaal?:AbortSignal):Promise<T>{
   const r=await fetch("/native/phonic-remote/"+pad,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),credentials:"same-origin",cache:"no-store",redirect:"error",signal:signaal??AbortSignal.timeout(10000)});
@@ -55,9 +55,9 @@ export function stopPhonic(){window.dispatchEvent(new Event(PHONIC_STOP_EVENT));
 
 // The documented $0.07/min Starter price. Input is estimated billable time,
 // excluding measured discounts; not the provider's actual bill.
-export function budgetPhonic(seconds:number,limitMinutes=400){
+export function budgetPhonic(seconds:number,limitMinutes=400,nominal=30){
   const spent=Math.max(0,Number.isFinite(seconds)?seconds:0)/60*.07;
-  return {spent,remaining:Math.max(0,30-spent),limit:limitMinutes*.07,ratio:Math.min(1,spent/30),minutes:Math.max(0,seconds)/60};
+  return {spent,remaining:Math.max(0,nominal-spent),limit:limitMinutes*.07,ratio:Math.min(1,spent/nominal),minutes:Math.max(0,seconds)/60};
 }
 export function phonicResetDatum(resetDay:number,now=new Date()){
   const days=(y:number,m:number)=>new Date(Date.UTC(y,m+1,0)).getUTCDate();

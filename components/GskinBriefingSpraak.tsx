@@ -4,12 +4,11 @@ import { createContext, useContext, useEffect, useRef, useState, useSyncExternal
 import { createPortal } from "react-dom";
 import { herhaalBinnenVenster, lijnKlikActie, liveLijnStatus, maakLijnbeweging, type Stemming } from "@/lib/briefing-lijnen";
 import { abonneerSamAudio, isSamAudioSpelend, isSamSpraakBezig, leesSamAudioMeter, speelSam, type VoorbereideSamAudio, type VoorbereideSamBoodschap } from "@/lib/sam-stem";
-import { usePhonicState, isPhonicActief, leesPhonicMeter, leesPhonicConfig, PHONIC_CONFIG_EVENT, startPhonic, stopPhonic, phonicStatus } from "@/lib/phonic-live";
+import { usePhonicState, isPhonicActief, leesPhonicMeter, leesPhonicConfig, PHONIC_CONFIG_EVENT, startPhonic, stopPhonic } from "@/lib/phonic-live";
 import { onthoudSamReactie, type SamContext } from "@/lib/sam-reactie";
 import { kanStopActieveMelding, stopActieveMelding, abonneerSamMute, leesOnderbrokenGesprek, sluitOnderbrokenGesprek } from "@/lib/sam-melding";
 
-import {phonicDagBudget} from "@/lib/phonic-budget";
-import {abonneerSchermLock} from "@/lib/achtergrond-poll";
+import {usePhonicDag} from "@/lib/phonic-dagstatus";
 
 export const BriefingLijnenPlek = createContext<HTMLElement | null>(null);
 const GEHOORD_SLEUTEL = "focus-sam-gehoorde-briefings-v1";
@@ -45,26 +44,8 @@ const abonneerPhonicConfig = (update:()=>void) => {
   return ()=>window.removeEventListener(PHONIC_CONFIG_EVENT,update);
 };
 
-function PhonicDagMeter({account,active}:{account:string;active:boolean}){
-  const [budget,setBudget]=useState<ReturnType<typeof phonicDagBudget>>(null);
-  useEffect(()=>{
-    let alive=true,locked=true,controller:AbortController|null=null,timer:number|undefined;
-    const clear=()=>{controller?.abort();controller=null;window.clearTimeout(timer);};
-    const load=()=>{
-      if(!alive||locked||document.visibilityState!=="visible"||controller)return;
-      window.clearTimeout(timer);const c=new AbortController();controller=c;
-      void phonicStatus(account,leesPhonicConfig(account).resetDay,c.signal).then(status=>{
-        if(!alive||c.signal.aborted||locked)return;
-        const d=phonicDagBudget(status);setBudget(d);
-        const next=d?Math.max(1000,d.reset-Date.now()+250):60_000;
-        timer=window.setTimeout(load,active?Math.min(next,15_000):next);
-      }).catch(()=>{if(alive&&!c.signal.aborted&&!locked){setBudget(null);timer=window.setTimeout(load,60_000);}}).finally(()=>{if(controller===c)controller=null;});
-    };
-    const lock=abonneerSchermLock(v=>{locked=v;if(v){clear();setBudget(null);}else load();});
-    const zicht=()=>{if(document.visibilityState==="visible")load();else{clear();setBudget(null);}};
-    document.addEventListener("visibilitychange",zicht);
-    return()=>{alive=false;clear();lock();document.removeEventListener("visibilitychange",zicht);};
-  },[account,active]);
+function PhonicDagMeter({account}:{account:string}){
+  const status=usePhonicDag(),budget=status.owner===account.trim().toLowerCase()?status.budget:null;
   return budget?<div className="gskin-phonic-dagmeter" role="progressbar" aria-label="Lokaal gemeten dagelijks Phonic-verbruik" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(budget.ratio*100)}><span style={{width:`${budget.ratio*100}%`}}/></div>:null;
 }
 
@@ -226,7 +207,7 @@ export function GskinBriefingSpraak({ account, tekst, stemming, desktop, onLezen
       {!geladen && <img src="/atelier-lijnen-rust.svg" alt="" aria-hidden="true" />}
       <svg ref={svg} aria-hidden="true" viewBox="0 0 900 180" preserveAspectRatio="none" fill="none" />
     </button>
-    {phonicAan&&account&&<PhonicDagMeter key={account} account={account} active={live.active}/>}
+    {phonicAan&&account&&<PhonicDagMeter key={account} account={account}/>}
     {onderbroken&&!live.active&&!speeltAudio&&phonicAan?<span className="gskin-briefing-spraak-melding"><button type="button" className="focus-ring" onClick={()=>{if(isSamSpraakBezig())return;sluitOnderbrokenGesprek(account);startPhonic();}}>Verder praten</button><button type="button" className="focus-ring" style={{marginLeft:8}} onClick={()=>sluitOnderbrokenGesprek(account)}>Annuleer</button></span>:<span role="status" className={spraakFout||liveFout ? "gskin-briefing-spraak-melding" : "sr-only"}>
       {liveFout || melding || (!beschikbaar ? label : "")}
     </span>}

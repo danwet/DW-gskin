@@ -1930,6 +1930,12 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             let cookie=gskin.sessie().await.lock().await.clone();let owner=VERIFIED_WORK_OWNER.lock().ok().and_then(|o|o.as_ref().filter(|(hash,_)|hash==&cookie_fingerprint(&cookie)).map(|(_,a)|a.clone()));
             let Some(owner)=owner else{return StatusCode::FORBIDDEN.into_response()};route_monitor::bestaand_werkadres(&owner)
         }
+        (Method::POST,"/native/phonic/register-top-up") => {
+            let Ok(Json(a))=Json::<phonic::RegisterTopup>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::register_topup(a)
+        }
+        (Method::POST,"/native/phonic/daily-budget-policy") => {
+            let Ok(Json(a))=Json::<phonic::DailyBudgetPolicy>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::daily_budget_policy(a)
+        }
         (Method::GET,"/native/phonic/status") => {
             let Ok(Query(a))=Query::<phonic::Account>::try_from_uri(request.uri()) else{return StatusCode::BAD_REQUEST.into_response()};
             phonic::status(a)

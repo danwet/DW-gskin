@@ -96,9 +96,10 @@ fn speler(opdracht: i32, id: Option<&str>, audio: &[u8], snelheid: f64) -> i32 {
     unsafe { gskin_sam_audio(opdracht, id.as_ref().map_or(std::ptr::null(), |id| id.as_ptr()), audio.as_ptr(), audio.len(), snelheid, std::ptr::null_mut(), std::ptr::null_mut()) }
 }
 #[derive(Deserialize)]
-pub struct Afspelen { id: String, snelheid: f64, #[serde(default)] automatisch:bool }
+pub struct Afspelen { id: String, snelheid: f64, #[serde(default)] automatisch:bool, #[serde(default)] budget_expliciet:bool }
 
 pub async fn afspelen(invoer: Afspelen, request: Request) -> Response {
+    if invoer.automatisch&&!invoer.budget_expliciet&&!crate::phonic::automatic_budget_current_permitted(){return fout(StatusCode::CONFLICT,"Meldingen blijven bewaard; dagrichtwaarde bereikt.");}
     let epoch=crate::screen_lock::epoch();let mute_epoch=crate::screen_lock::mute_epoch();
     if !crate::screen_lock::speech_permitted(invoer.automatisch,epoch,mute_epoch){return fout(StatusCode::CONFLICT,"Automatische melding gepauzeerd.");}
     if invoer.id.len() != 36 || !invoer.id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') || !(0.75..=1.25).contains(&invoer.snelheid) {

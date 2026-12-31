@@ -13,6 +13,7 @@ import {registreerOchtend,ochtendWacht,ochtendDatum,ochtendGehoord,bereidOchtend
 import {bedienKaartMetHermes} from "./gev/kaart-bediening";
 import {haalKaartlaag} from "./gev/focus-layer-data";
 import {geldigeFileKaartId,fileBronPlaatsen,geldigeNieuwsKaartKop} from "./specialist-monitor";
+import {zetPhonicDagAccount,phonicDagStil,phonicDagPauze,abonneerPhonicDag,leesPhonicDag,verversPhonicDag} from "./phonic-dagstatus";
 import {showSamHerinneringNotification} from "./desktop-notify";
 
 type Onderzoeksresultaat={id:string;assignmentId?:string;assignmentProductChoice?:string;tekst:string;bron?:string;kaart_id?:string;kaart_plaatsen?:string[];kaart_nieuws_kop?:string;maxLeeftijdMs?:number;verlopenTekst?:string;voorbereid?:(signal:AbortSignal)=>Promise<void|string>;na?:(signal:AbortSignal)=>Promise<void>};
@@ -128,7 +129,7 @@ export function zetMeldingAccount(account:string){
   if(actief){const t=actief;actief=null;t.controller.abort();t.stop?.();const restore=(t as typeof t & {restore?:()=>void}).restore;if(restore)restore();else t.verplicht?.afgerond(false);}
   for(const t of [...wachtrij.splice(0),...bewaard.splice(0)])t.verplicht?.afgerond(false);failedResearch.splice(0);
   pendingSent=null;pendingDesired=null;
-  owner=account;onderbroken=account?leesOnderbroken(account):null;if(onderbroken?.waiting)bewaarOnderbroken({...onderbroken,waiting:false});onderzoekIds.clear();gemeldeMail.clear();mailActueel=bronAccount===account?bronMail:null;catchup=false;aanbodGedaan=false;goedkeuring=false;aanbodPogingen=0;aanbodVroegst=0;lockKnown=false;locked=true;++lockEpoch;clearTimeout(timer);timer=undefined;
+  owner=account;zetPhonicDagAccount(account);onderbroken=account?leesOnderbroken(account):null;if(onderbroken?.waiting)bewaarOnderbroken({...onderbroken,waiting:false});onderzoekIds.clear();gemeldeMail.clear();mailActueel=bronAccount===account?bronMail:null;catchup=false;aanbodGedaan=false;goedkeuring=false;aanbodPogingen=0;aanbodVroegst=0;lockKnown=false;locked=true;++lockEpoch;clearTimeout(timer);timer=undefined;
   schermLocked=true;schermKnown=false;muteKnown=false;muted=account?leesOpgeslagenMute(account):false;++muteVersion;meldMute();verversMuteAandacht();
   if(!account||!isMac())return;
   wachtrij.push(...restoredOwed(account));
@@ -152,6 +153,7 @@ function zetPauze(next:boolean){
   }else if(was){catchup=catchup||wachtrij.length>0;verwerk();}
 }
 if(typeof window!=="undefined")window.addEventListener("gskin:screen-lock",e=>{const v=(e as CustomEvent).detail;if(typeof v?.locked==="boolean")zetLock(v.locked);});
+let dagStatusGezien="";if(typeof window!=="undefined")abonneerPhonicDag(()=>{const dag=leesPhonicDag();if(!dag.owner||dag.owner!==dagStatusGezien){if(!dag.known)dagStatusGezien="";else if(dag.owner===owner.trim().toLowerCase()){dagStatusGezien=dag.owner;if(!phonicDagStil(owner))queueMicrotask(verwerk);}}verversMuteAandacht();});
 function later(){if(locked||timer!==undefined)return;timer=window.setTimeout(()=>{timer=undefined;verwerk();},500);}
 function relevantMail(m:MailAssessment){return !m.archivedAt&&!m.savedAt&&!m.handledAt&&!m.handledByUser&&!m.paidAt&&!m.userReplied&&m.category!=="newsletter"&&!m.shipment&&!m.purchase&&!m.payment&&m.focusCorrectie!=="hoeft_niet"&&m.tier!=="hoeft_niet"&&["reply_needed","action_needed"].includes(m.classification);}
 // The local journal gets delivery metadata only, never the spoken words or
@@ -304,7 +306,7 @@ function verversMuteAandacht(){
     if(volgende&&typeof window!=="undefined")muteAandachtTimer=window.setTimeout(verversMuteAandacht,15000);
   }
   publiceerWebPending(owner,volgende);
-  const nativeAandacht=volgende&&(muted||failedResearch.length>0||leesOnderbrokenGesprek())&&schermKnown&&!schermLocked;
+  const nativeAandacht=volgende&&(muted||phonicDagPauze(owner)||failedResearch.length>0||leesOnderbrokenGesprek())&&schermKnown&&!schermLocked;
   const uniek=[...new Set(sleutels)].sort(),gewijzigd=uniek.length!==muteAandachtSleutels.length||uniek.some((v,i)=>v!==muteAandachtSleutels[i]);
   if(gewijzigd)muteAandachtSleutels=uniek;
   if(nativeAandacht!==muteAandacht||gewijzigd){muteAandacht=nativeAandacht;meldMute();}
@@ -370,7 +372,7 @@ function leesSamenvatting(){
   const speel=(boodschap:string,afgerond:()=>void,deel?:OchtendDeel,file?:Melding,fileSamenvatting=false,route?:{melding:Melding;regels:SamHerinnering[];vervolg:()=>void})=>{if(actief!==t||locked||t.controller.signal.aborted)return;t.stopFile=undefined;t.stop=speelSam(boodschap,account,status=>{if(actief!==t)return;if(status==="spreekt"){
     if(file||fileSamenvatting||route?.regels.some(r=>r.fileVertraging))t.stopFile=()=>{for(const a of geldig){if(gelezenKaarten.has(a))continue;if(a===route?.melding){a.verplicht?.afgerond(false,true);logUitspraak(a,"not_delivered");}else if(!verkeersMelding(a))bewaard.unshift(a);else if(a===file||fileSamenvatting)logUitspraak(a,"not_delivered");}goedkeuring=false;aanbodGedaan=true;};
     return;
-  }t.stopFile=undefined;if(status==="klaar")afgerond();else{if(ochtend)logUitspraak(t,"not_delivered");restore();klaar();}},{exact:true,automatisch:true,onderzoek:ochtend,voorAfspelen:route?async signal=>{
+  }t.stopFile=undefined;if(status==="klaar")afgerond();else{if(ochtend)logUitspraak(t,"not_delivered");restore();klaar();}},{exact:true,automatisch:true,budgetExpliciet:true,onderzoek:ochtend,voorAfspelen:route?async signal=>{
     const geldig=()=>actief===t&&!locked&&!signal.aborted&&zelfdeReisRegels(route.regels,actueleReisRegels(route.melding));
     const annuleer=()=>{if(actief!==t)return;t.stop?.();gelezenKaarten.add(route.melding);route.melding.verplicht?.afgerond(false);logUitspraak(route.melding,"not_delivered");route.vervolg();};
     if(!geldig()){annuleer();return;}
@@ -428,8 +430,9 @@ function biedOnderbrokenAan():boolean{
 function verwerk() {
   verversMuteAandacht();
   if (locked||!lockKnown||actief||onderbroken?.waiting) return;
+  const dagStil=phonicDagStil(owner);if(dagStil&&!goedkeuring)return;
   // Explicitly requested results must not be folded into routine catch-up.
-  const onderzoekIndex=wachtrij.findIndex(t=>!!t.onderzoek&&(!catchup||!autonomeMelding(t)));
+  const onderzoekIndex=wachtrij.findIndex(t=>!!t.onderzoek&&(!catchup||!autonomeMelding(t))&&(!dagStil||!autonomeMelding(t)));
   if(onderzoekIndex>=0){
     if(isSamSpraakBezig()){later();return;}
     const taak:ActieveMelding={...wachtrij.splice(onderzoekIndex,1)[0],controller:new AbortController()};
@@ -441,12 +444,14 @@ function verwerk() {
     const klaar=()=>{if(actief===taak){actief=null;verwerk();}};
     const start=()=>{
       if(actief!==taak||locked||taak.controller.signal.aborted)return;
+      if(phonicDagStil(owner)&&!goedkeuring){actief=null;wachtrij.unshift(taak);verversMuteAandacht();return;}
       if(isSamSpraakBezig()){window.setTimeout(start,250);return;}
-      taak.stop=speelSam(spraaktekst,taak.account,status=>{
+      taak.stop=speelSam(spraaktekst,taak.account,(status,uitleg)=>{
         if(actief!==taak)return;
         if(status==="spreekt"){hoorbaar=true;if(verkeersMelding(taak))taak.stopFile=()=>logUitspraak(taak,"not_delivered");return;}
         taak.stopFile=undefined;
         if(status==="klaar"){afgemaakt=true;forgetOwed(taak);logUitspraak(taak,"delivered");if(!verlopen&&resultaat.assignmentId)void fetch("/native/phonic/assignment-feedback",{method:"POST",cache:"no-store",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({account:taak.account,id:resultaat.assignmentId,delivered:true,productOffer:resultaat.assignmentProductChoice}),signal:AbortSignal.timeout(5000)}).catch(()=>{});void Promise.resolve().then(()=>!verlopen?resultaat.na?.(taak.controller.signal):undefined).catch(()=>{}).then(klaar);return;}
+        if(!hoorbaar&&!goedkeuring&&(phonicDagPauze(owner)||uitleg==="Meldingen blijven bewaard; dagrichtwaarde bereikt.")){wachtrij.unshift(taak);actief=null;verversMuteAandacht();verversPhonicDag();return;}
         // A lock race may cancel audio while it is being prepared. Keep an
         // unheard result until unlock; never replay something already spoken.
         void fetch("/native/screen-lock",{cache:"no-store",signal:AbortSignal.timeout(2000)}).then(r=>r.ok?r.json():null).then(v=>{
@@ -456,11 +461,12 @@ function verwerk() {
           if(taak.owedId){failedResearch.push(taak);showSamHerinneringNotification("Sam heeft het onderzoek afgerond. De terugkoppeling wacht nog; zet geluid opnieuw aan om te luisteren.");logUitspraak(taak,"not_delivered");}else if(!hoorbaar){showSamHerinneringNotification("Sam heeft het onderzoek afgerond, maar kon het resultaat niet uitspreken.");logUitspraak(taak,"not_delivered");}
           klaar();
         }).catch(()=>{if(actief!==taak)return;if(taak.owedId){failedResearch.push(taak);logUitspraak(taak,"not_delivered");}klaar();});
-      },{exact:true,automatisch:true,onderzoek:true,voorAfspelen:!verlopen&&kaartMelding(taak)?async signal=>{if(locked||actief!==taak)return;await toonKaartVoorMelding(taak,AbortSignal.any([signal,taak.controller.signal]));}:undefined});
+      },{exact:true,automatisch:true,budgetExpliciet:goedkeuring,onderzoek:true,voorAfspelen:!verlopen&&kaartMelding(taak)?async signal=>{if(locked||actief!==taak)return;await toonKaartVoorMelding(taak,AbortSignal.any([signal,taak.controller.signal]));}:undefined});
     };
     void Promise.resolve().then(()=>!verlopen?resultaat.voorbereid?.(taak.controller.signal):undefined).then(tekst=>{if(typeof tekst==="string"&&tekst.trim())spraaktekst=tekst;}).catch(()=>{}).then(start);
     return;
   }
+  if(dagStil&&goedkeuring){if(wachtrij.length)vatSamen();leesSamenvatting();return;}
   if(biedOnderbrokenAan())return;
   if(catchup){if(wachtrij.length)vatSamen();else catchup=false;}
   if(goedkeuring){leesSamenvatting();return;}
@@ -492,6 +498,7 @@ function verwerk() {
     if (!tekst) { if (tekst === null && taak.context.gebeurtenis === "nieuwe mail") speelNotificatieGeluid(); klaar(); return; }
     const start = () => {
       if (locked||actief !== taak || taak.controller.signal.aborted) return;
+      if(phonicDagStil(owner)){actief=null;wachtrij.unshift(taak);verversMuteAandacht();return;}
       if(verplicht && (!verplicht.regels.length||!hermesActief() || !verplicht.geldig())) { klaar(); return; }
       if (isSamSpraakBezig()) { window.setTimeout(start, 250); return; }
       // Do not transmit appointment names, addresses or current location to
@@ -499,10 +506,11 @@ function verwerk() {
       const reisRegels=reis?actueleReisRegels(taak):[];if(reis&&!reisRegels.length){klaar();return;}
       const spraakFeiten=reis?reisRegels.map(reisSpraak).join(" "):tekst;
       const actueel=()=>actief===taak&&!locked&&zelfdeReisRegels(reisRegels,actueleReisRegels(taak));
-      taak.stop = speelSam(spraakFeiten, leesSamAccount(), (status,_,audio) => {
+      taak.stop = speelSam(spraakFeiten, leesSamAccount(), (status,uitleg,audio) => {
         if (status === "spreekt") {if(!reis&&audio?.uitgesproken)onthoudSamReactie(audio.uitgesproken, taak.context);if(reisRegels.some(r=>r.fileVertraging))taak.stopFile=()=>{taak.verplicht?.afgerond(false,true);logUitspraak(taak,"not_delivered");};}
         else if(status==="klaar"){logUitspraak(taak,"delivered");klaar(true);}
         else if(actief===taak){
+          if(phonicDagPauze(owner)||uitleg==="Meldingen blijven bewaard; dagrichtwaarde bereikt."){actief=null;wachtrij.unshift(taak);verversMuteAandacht();verversPhonicDag();return;}
           // Native may cancel before the WebView receives its lock event.
           // One local status read on failure closes that race without polling.
           void fetch("/native/screen-lock",{cache:"no-store",signal:AbortSignal.timeout(2000)}).then(r=>r.ok?r.json():null).then(v=>{if(actief!==taak)return;if(v?.locked===true)zetLock(true);else{if(reis&&!gemeld&&actueel())gemeld=showSamHerinneringNotification(reisRegels.map(r=>r.tekst).join(" "));logUitspraak(taak,"not_delivered");klaar();}}).catch(()=>klaar());

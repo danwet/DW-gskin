@@ -181,6 +181,44 @@ static NSDate *meterDayStart(NSDate*date){
 static NSDate *meterDayNext(NSDate*start){return [amsterdamCalendar() dateByAddingUnit:NSCalendarUnitDay value:1 toDate:start options:0];}
 static NSString*meterDayID(NSDate*start){return [NSString stringWithFormat:@"%.0f",start.timeIntervalSince1970];}
 static NSString*meterKey(NSString*account){return [@"gskin.phonic.local-meter.v1." stringByAppendingString:account];}
+static NSString*meterPolicyKey(NSString*account){return [@"gskin.phonic.daily-silence.v1." stringByAppendingString:account];}
+static BOOL meterPolicy(NSString*account){id value=[NSUserDefaults.standardUserDefaults objectForKey:meterPolicyKey(account)];return value?[value boolValue]:YES;}
+static NSString*topupKey(NSString*account){return [@"gskin.phonic.topups.v1." stringByAppendingString:account];}
+static NSString*meterResetKey(NSString*account){return [@"gskin.phonic.reset-day.v1." stringByAppendingString:account];}
+static NSInteger meterResetDay(NSString*account){NSInteger n=[NSUserDefaults.standardUserDefaults integerForKey:meterResetKey(account)];return n>=1&&n<=31?n:1;}
+static void meterNoteReset(NSString*account,NSInteger reset){if(reset>=1&&reset<=31)[NSUserDefaults.standardUserDefaults setInteger:reset forKey:meterResetKey(account)];}
+static NSDate*cycleNext(NSDate*now,NSInteger reset){
+    NSCalendar*cal=utcCalendar();NSDate*start=cycleStart(now,reset);
+    NSDateComponents*c=[cal components:NSCalendarUnitYear|NSCalendarUnitMonth fromDate:start];c.day=1;
+    NSDate*next=[cal dateByAddingUnit:NSCalendarUnitMonth value:1 toDate:[cal dateFromComponents:c] options:0];
+    c=[cal components:NSCalendarUnitYear|NSCalendarUnitMonth fromDate:next];c.day=MIN(reset,[cal rangeOfUnit:NSCalendarUnitDay inUnit:NSCalendarUnitMonth forDate:next].length);return [cal dateFromComponents:c];
+}
+static NSInteger purchasedSeconds(NSInteger cents){return cents*60/7;}
+static NSInteger allocationDays(NSDate*now,NSDate*end){
+    NSInteger count=0;for(NSDate*d=meterDayStart(now);[d compare:end]==NSOrderedAscending&&count<34;d=meterDayNext(d))count++;return MAX(1,count);
+}
+static NSArray*topupEntries(NSString*account){return [NSUserDefaults.standardUserDefaults arrayForKey:topupKey(account)]?:@[];}
+static NSDictionary*topupSummary(NSArray*records,NSDate*now,NSInteger reset){
+    NSInteger cents=0,seconds=0,target=840;
+    NSDate*cycle=cycleStart(now,reset),*day=meterDayStart(now);
+    for(NSDictionary*r in records){
+        if(![r isKindOfClass:NSDictionary.class]||[r[@"cycle"] doubleValue]!=cycle.timeIntervalSince1970||[r[@"reset"] integerValue]!=reset)continue;
+        NSInteger amount=[r[@"cents"] integerValue],n=[r[@"days"] integerValue];double start=[r[@"start"] doubleValue];
+        if(amount<1||amount>50000||n<1||n>34||start<=0)continue;
+        NSInteger extra=purchasedSeconds(amount);cents+=amount;seconds+=extra;
+        NSDate*beg=[NSDate dateWithTimeIntervalSince1970:start];
+        NSInteger offset=[[amsterdamCalendar() components:NSCalendarUnitDay fromDate:beg toDate:day options:0] day];
+        if(offset>=0&&offset<n)target+=extra/n+(offset<extra%n?1:0);
+    }
+    return @{@"cents":@(cents),@"seconds":@(seconds),@"target":@(target)};
+}
+static NSInteger meterTarget(NSString*account,NSDate*now){return [topupSummary(topupEntries(account),now,meterResetDay(account))[@"target"] integerValue];}
+static BOOL meterPausedFor(BOOL enabled,double seconds,NSInteger target){return enabled&&seconds>=target;}
+static BOOL meterPaused(NSString*account,NSDate*now){
+    NSDictionary*ledger=[NSUserDefaults.standardUserDefaults dictionaryForKey:meterKey(account)];
+    return meterPausedFor(meterPolicy(account),[ledger[@"days"][meterDayID(meterDayStart(now))][@"conservative"] doubleValue],meterTarget(account,now));
+}
+
 static NSString*meterISO(NSDate*d){return [[[NSISO8601DateFormatter alloc]init] stringFromDate:d];}
 static NSMutableDictionary*meterLoad(NSString*account,NSDate*now){
     NSDictionary*stored=[NSUserDefaults.standardUserDefaults dictionaryForKey:meterKey(account)];
@@ -189,8 +227,9 @@ static NSMutableDictionary*meterLoad(NSString*account,NSDate*now){
 }
 // One monotonic interval into one or two local-day buckets. Silence
 // discount belongs only to its actual discounted tail, not the whole turn.
-static void meterAdd(NSMutableDictionary*ledger,NSDate*from,double elapsed,double discountFrom,BOOL preview){
-    if(!isfinite(elapsed)||elapsed<=0||elapsed>600||!isfinite(discountFrom))return;
+static NSArray<NSString*>*meterAddDynamic(NSMutableDictionary*ledger,NSDate*from,double elapsed,double discountFrom,BOOL preview,NSInteger(^target)(NSDate*)){
+    if(!isfinite(elapsed)||elapsed<=0||elapsed>600||!isfinite(discountFrom))return @[];
+    NSMutableArray<NSString*>*crossings=[NSMutableArray new];
     NSMutableDictionary*days=[ledger[@"days"] mutableCopy];if(!days)days=[NSMutableDictionary new];
     double offset=0;
     while(offset<elapsed){
@@ -198,16 +237,22 @@ static void meterAdd(NSMutableDictionary*ledger,NSDate*from,double elapsed,doubl
         double length=fmin(elapsed-offset,[meterDayNext(anchor) timeIntervalSinceDate:at]);if(length<=0)break;
         double discount=.95*fmax(0,offset+length-fmax(offset,discountFrom));
         NSString*id=meterDayID(anchor);NSDictionary*old=days[id];
-        days[id]=@{@"connected":@([old[@"connected"] doubleValue]+(preview?0:length)),@"estimated":@([old[@"estimated"] doubleValue]+(preview?length:fmax(0,length-discount))),@"conservative":@([old[@"conservative"] doubleValue]+length)};
+        double conservative=[old[@"conservative"] doubleValue]+length;
+        NSInteger goal=target?target(at):840;BOOL notice=[old[@"notice"] boolValue];NSInteger noticeTarget=[old[@"notice_target"] integerValue];if(!notice&&conservative>=goal){notice=YES;noticeTarget=goal;[crossings addObject:id];}
+        days[id]=@{@"connected":@([old[@"connected"] doubleValue]+(preview?0:length)),@"estimated":@([old[@"estimated"] doubleValue]+(preview?length:fmax(0,length-discount))),@"conservative":@(conservative),@"notice":@(notice),@"notice_target":@(noticeTarget)};
         offset+=length;
     }
     for(NSString*key in [days.allKeys copy])if(key.doubleValue<from.timeIntervalSince1970-62*86400)[days removeObjectForKey:key];
-    ledger[@"days"]=days;
+    ledger[@"days"]=days;return crossings;
 }
+static NSArray<NSString*>*meterAdd(NSMutableDictionary*ledger,NSDate*from,double elapsed,double discountFrom,BOOL preview){return meterAddDynamic(ledger,from,elapsed,discountFrom,preview,nil);}
 static void meterRecord(NSString*account,NSDate*from,double elapsed,double discountFrom,BOOL preview){
     if(!account.length||!from||elapsed<=0)return;
-    NSMutableDictionary*ledger=meterLoad(account,from);meterAdd(ledger,from,elapsed,discountFrom,preview);
+    NSMutableDictionary*ledger=meterLoad(account,from);NSArray<NSString*>*crossings=meterAddDynamic(ledger,from,elapsed,discountFrom,preview,^NSInteger(NSDate*d){return meterTarget(account,d);});
     [NSUserDefaults.standardUserDefaults setObject:ledger forKey:meterKey(account)];
+    // Persist before emitting. The status exposes the same day identifier
+    // if the WebView missed this one event; never start a voice connection.
+    for(NSString*day in crossings){NSDate*start=[NSDate dateWithTimeIntervalSince1970:day.doubleValue];emit(@{@"type":@"daily_budget_crossed",@"account":account,@"notice_id":day,@"daily_reset_at":meterISO(meterDayNext(start)),@"daily_conservative_seconds":ledger[@"days"][day][@"conservative"],@"daily_target_seconds":ledger[@"days"][day][@"notice_target"],@"daily_silence_enabled":@(meterPolicy(account)),@"daily_auto_speech_paused":@(meterPaused(account,NSDate.date))});}
 }
 static NSString *usageAdjustmentKey(NSString*key,NSString*kind){return [NSString stringWithFormat:@"%@.%@",key,kind];}
 static double usageAdjustments(NSString*account,NSInteger resetDay,NSString*kind){
@@ -1602,10 +1647,11 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
     if(!remote)focus_screen_set_owner(account);
     self.activeAccount=account;
     self.connecting=YES; ++self.generation;[self stopAudio];
-    NSInteger consumed=used(account,resetDay), left=limit*60-consumed;
+    meterNoteReset(account,resetDay);NSInteger extra=[topupSummary(topupEntries(account),NSDate.date,resetDay)[@"seconds"] integerValue];
+    NSInteger consumed=used(account,resetDay), left=limit*60+extra-consumed;
     if(left<1){self.connecting=NO;self.armed=NO;[self setPhase:@"error" message:@"Lokale Phonic-maandlimiet bereikt."];return;}
     if(wakeWanted&&!remote)self.armed=YES;
-    NSInteger maxSeconds=MIN(MIN(300,left),untilMidnight());if(remote&&[config[@"max_conversation_duration_sec"] isKindOfClass:NSNumber.class])maxSeconds=MIN(maxSeconds,MAX(1,[config[@"max_conversation_duration_sec"] integerValue]));self.limitSeconds=limit*60;
+    NSInteger maxSeconds=MIN(MIN(300,left),untilMidnight());if(remote&&[config[@"max_conversation_duration_sec"] isKindOfClass:NSNumber.class])maxSeconds=MIN(maxSeconds,MAX(1,[config[@"max_conversation_duration_sec"] integerValue]));self.limitSeconds=limit*60+extra;
     // Reserve conservatively before any provider connection; refund unused
     // seconds on normal exit. Crash cannot exceed the configured budget.
     self.budgetKey=dayKey(account,NSDate.date);self.usedBefore=MAX(0,[NSUserDefaults.standardUserDefaults integerForKey:self.budgetKey]);self.reserved=maxSeconds;
@@ -1876,14 +1922,28 @@ void gskin_phonic_usage(const char *account,int resetDay,double *connected,doubl
         if(estimated)*estimated=fmax(0,line-discount)+preview;
     };if(NSThread.isMainThread)read();else dispatch_sync(dispatch_get_main_queue(),read);
 }
-size_t gskin_phonic_daily_usage(const char*account,char*result,size_t capacity){
+int gskin_phonic_automatic_budget_permitted(const char*account){return account&&!meterPaused(@(account),NSDate.date);}
+void gskin_phonic_set_daily_policy(const char*account,int enabled){if(account)[NSUserDefaults.standardUserDefaults setBool:enabled!=0 forKey:meterPolicyKey(@(account))];}
+int gskin_phonic_topup_seconds(const char*account,int reset){return account?(int)[topupSummary(topupEntries(@(account)),NSDate.date,reset)[@"seconds"] integerValue]:0;}
+int gskin_phonic_register_topup(const char*account,const char*requestID,int cents,int reset){
+    if(!account||!requestID||cents<1||cents>50000||reset<1||reset>31)return 0;
+    NSString*owner=@(account),*rid=@(requestID);__block int result=0;
+    void(^write)(void)=^{
+        NSArray*old=topupEntries(owner);for(NSDictionary*r in old)if([r[@"id"] isEqual:rid]){result=[r[@"cents"] integerValue]==cents&&[r[@"reset"] integerValue]==reset?2:3;return;}
+        NSDate*now=NSDate.date;NSDictionary*summary=topupSummary(old,now,reset);
+        if(old.count>=200||[summary[@"cents"] integerValue]+cents>100000){result=4;return;}
+        NSDictionary*entry=@{@"id":rid,@"cents":@(cents),@"reset":@(reset),@"cycle":@(cycleStart(now,reset).timeIntervalSince1970),@"start":@(meterDayStart(now).timeIntervalSince1970),@"days":@(allocationDays(now,cycleNext(now,reset)))};
+        [NSUserDefaults.standardUserDefaults setObject:[old arrayByAddingObject:entry] forKey:topupKey(owner)];meterNoteReset(owner,reset);result=1;
+    };if(NSThread.isMainThread)write();else dispatch_sync(dispatch_get_main_queue(),write);return result;
+}
+size_t gskin_phonic_daily_usage(const char*account,int reset,char*result,size_t capacity){
     if(!account||!result||capacity<2)return 0;NSString*id=@(account);__block NSData*data=nil;
     void(^read)(void)=^{
         GskinPhonic*p=instance();if([p.activeAccount isEqual:id])[p syncDailyUsage:YES];
-        NSDate*now=NSDate.date,*start=meterDayStart(now);NSMutableDictionary*ledger=meterLoad(id,now);
+        NSDate*now=NSDate.date,*start=meterDayStart(now);meterNoteReset(id,reset);NSDictionary*topup=topupSummary(topupEntries(id),now,reset);NSMutableDictionary*ledger=meterLoad(id,now);
         [NSUserDefaults.standardUserDefaults setObject:ledger forKey:meterKey(id)];
         NSDictionary*day=ledger[@"days"][meterDayID(start)];
-        data=[NSJSONSerialization dataWithJSONObject:@{@"daily_connected_seconds":@(fmax(0,[day[@"connected"] doubleValue])),@"daily_estimated_seconds":@(fmax(0,[day[@"estimated"] doubleValue])),@"daily_conservative_seconds":@(fmax(0,[day[@"conservative"] doubleValue])),@"daily_target_seconds":@840,@"daily_reset_at":meterISO(meterDayNext(start)),@"daily_usage_available_since":meterISO([NSDate dateWithTimeIntervalSince1970:[ledger[@"since"] doubleValue]]),@"usage_is_estimate":@YES} options:0 error:nil];
+        data=[NSJSONSerialization dataWithJSONObject:@{@"daily_connected_seconds":@(fmax(0,[day[@"connected"] doubleValue])),@"daily_estimated_seconds":@(fmax(0,[day[@"estimated"] doubleValue])),@"daily_conservative_seconds":@(fmax(0,[day[@"conservative"] doubleValue])),@"daily_target_seconds":topup[@"target"],@"topup_registered_cents":topup[@"cents"],@"topup_registered_seconds":topup[@"seconds"],@"topup_next_reset_at":meterISO(cycleNext(now,reset)),@"daily_notice_id":([day[@"notice"] boolValue]?(NSObject*)meterDayID(start):NSNull.null),@"daily_silence_enabled":@(meterPolicy(id)),@"daily_auto_speech_paused":@(meterPaused(id,now)),@"daily_reset_at":meterISO(meterDayNext(start)),@"daily_usage_available_since":meterISO([NSDate dateWithTimeIntervalSince1970:[ledger[@"since"] doubleValue]]),@"usage_is_estimate":@YES} options:0 error:nil];
     };if(NSThread.isMainThread)read();else dispatch_sync(dispatch_get_main_queue(),read);
     if(!data.length||data.length>=capacity)return 0;memcpy(result,data.bytes,data.length);result[data.length]=0;return data.length;
 }
@@ -1895,6 +1955,19 @@ int gskin_phonic_verify_daily_meter(void){
     if(fabs([a[@"connected"] doubleValue]-10)>.001||fabs([a[@"estimated"] doubleValue]-10)>.001||fabs([b[@"connected"] doubleValue]-10)>.001||fabs([b[@"estimated"] doubleValue]-.5)>.001)return 2;
     meterAdd(l,after,5,5,YES);b=l[@"days"][meterDayID(meterDayStart(after))];if(fabs([b[@"estimated"] doubleValue]-5.5)>.001||fabs([b[@"connected"] doubleValue]-10)>.001||fabs([b[@"conservative"] doubleValue]-15)>.001)return 3;
     NSDate*fall=[f dateFromString:@"2027-10-31T03:59:59Z"];if(![meterISO(meterDayNext(meterDayStart(fall))) isEqual:@"2027-10-31T04:00:00Z"])return 4;
+    NSMutableDictionary*notice=[@{@"since":@0,@"days":@{}} mutableCopy];
+    if(meterAdd(notice,after,600,600,NO).count||meterAdd(notice,after,239,239,YES).count)return 5;
+    NSArray*cross=meterAdd(notice,after,1,1,NO);if(cross.count!=1||![cross[0] isEqual:meterDayID(meterDayStart(after))])return 6;
+    if(meterAdd(notice,after,30,30,NO).count)return 7;
+    // Persisted ledger reload/next 05:00 cannot repeat the old day.
+    NSMutableDictionary*restored=[notice mutableCopy];if(meterAdd(restored,after,1,1,NO).count)return 8;
+    NSDate*next=meterDayNext(meterDayStart(after));if(meterAdd(restored,next,600,600,NO).count||meterAdd(restored,next,240,240,NO).count!=1)return 9;
+    if(meterPausedFor(YES,839.9,840)||!meterPausedFor(YES,840,840)||meterPausedFor(NO,1000,840)||meterPausedFor(YES,840,900))return 10;
+    NSDate*purchase=[f dateFromString:@"2027-01-29T10:00:00Z"];NSInteger reset=1,n=allocationDays(purchase,cycleNext(purchase,reset));
+    NSDictionary*entry=@{@"cents":@1000,@"reset":@1,@"cycle":@(cycleStart(purchase,1).timeIntervalSince1970),@"start":@(meterDayStart(purchase).timeIntervalSince1970),@"days":@(n)};
+    if(purchasedSeconds(1000)!=8571||n!=3)return 11;
+    NSInteger sum=0;NSDate*d=purchase;for(int i=0;i<n;i++){NSDictionary*x=topupSummary(@[entry],d,1);sum+=[x[@"target"] integerValue]-840;d=[amsterdamCalendar() dateByAddingUnit:NSCalendarUnitDay value:1 toDate:d options:0];}
+    if(sum!=8571||[topupSummary(@[entry],cycleNext(purchase,1),1)[@"seconds"] integerValue]!=0)return 12;
     return 0;
 }
 void gskin_phonic_meter(double *rms,double *peak){if(rms)*rms=atomic_load(&meterRMS);if(peak)*peak=atomic_load(&meterPeak);}

@@ -15,6 +15,7 @@ import {
 } from "@/lib/desktop-notify";
 import { focusTabFor } from "./InboxGrid";
 import { useApp } from "./AppProvider";
+import {usePhonicDag,phonicDagMeldingGelezen} from "@/lib/phonic-dagstatus";
 import { useOpenGesprek } from "@/lib/open-gesprek";
 import type { MailAssessment } from "@/lib/agent/types";
 
@@ -84,7 +85,8 @@ export function NotificationsBell({
   onOpenNewItem?: (item: MailAssessment) => void;
   onMarkAllNewRead?: () => void;
 }) {
-  const { settings } = useApp();
+  const { settings,desktop:nativeDesktop,account } = useApp();
+  const dag=usePhonicDag(),dagMelding=nativeDesktop&&dag.owner===account?.email?.trim().toLowerCase()?dag.notice:null;
   const atelier = settings.skin !== "cards";
   const ongelezen = new Set(ongelezenIds);
   const [open, setOpen] = useState(false);
@@ -217,9 +219,9 @@ export function NotificationsBell({
   const showNew = newItems.length > 0;
   // De teller telt alleen nieuwe, ongelezen mail — niet de gemiste berichten
   // uit het paneel eronder.
-  const count = newItems.length;
+  const count = newItems.length+(dagMelding?1:0);
   // Hoeveel regels staan er in het paneel? Tot tien groeit het paneel mee.
-  const aantalMeldingen = (showNew ? newItems.length : 0) + items.length + recent.length;
+  const aantalMeldingen = (showNew ? newItems.length : 0) + items.length + recent.length+(dagMelding?1:0);
 
   return (
     <div ref={rootRef} className="relative">
@@ -281,10 +283,11 @@ export function NotificationsBell({
                 daarboven scrolt de lijst in plaats van het paneel. */}
             <div className={aantalMeldingen > 10 ? "max-h-[660px] overflow-y-auto" : ""}>
 
-            {items.length === 0 && !showNew && recent.length === 0 ? (
+            {items.length === 0 && !showNew && recent.length === 0 && !dagMelding ? (
               <p className="px-3 py-4 text-center text-[14px] text-[var(--muted)] max-md:text-[15px]">Geen notificaties.</p>
             ) : null}
 
+            {dagMelding&&<div className="px-3 py-2"><p className="text-[12px] font-medium text-[var(--muted)]">Phonic · dagbudget</p><p className="mt-1 text-[14px]">{dag.budget&&dag.budget.ratio<1?"Je had eerder vandaag de toenmalige Phonic-dagrichtwaarde bereikt.":"Je hebt vandaag de Phonic-dagrichtwaarde bereikt."}</p><button type="button" className="focus-ring mt-2 rounded-full px-2 py-1 text-[11px] font-medium text-[var(--muted)] hover:text-[var(--ink)]" onClick={()=>phonicDagMeldingGelezen(dag.owner)}>Gelezen</button></div>}
             {showNew ? (
               <>
                 <p className="px-3 pt-2 pb-1 text-[12px] font-medium tracking-[0.08em] text-[var(--muted)] max-md:text-[12px]">
@@ -508,7 +511,7 @@ export function NotificationsBell({
 
                 {/* Alleen als er écht niets is: geen nieuw, geen gemist, geen
                     eerdere berichten. */}
-                {items.length === 0 && !showNew && recent.length === 0 ? (
+                {items.length === 0 && !showNew && recent.length === 0 && !dagMelding ? (
                   <div className="pointer-events-none absolute inset-x-0 top-[50dvh] -translate-y-1/2 px-6 text-center">
                     <p className="text-[16px] text-[var(--muted)]">Geen notificaties.</p>
                   </div>
