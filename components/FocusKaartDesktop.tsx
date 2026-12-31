@@ -56,6 +56,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   const [kaartLocatieVerouderd,setKaartLocatieVerouderd]=useState(false);
   const [klaar,setKlaar]=useState(false),[fout,setFout]=useState(false),[gps,setGps]=useState(false);
   const webLocatieVersie=useRef(0),webPrivacy=useRef(!!privacyOccluded);
+  const webLocatieRustKlik=useRef<{versie:number;vlucht:number}|null>(null);
   const webLocatieGevraagd=useRef(false),webLocatieToegestaan=useRef(false);
   const webLocatieBron=useRef<'browser'|'mac'|null>(null),macLocatiePoging=useRef<number|null>(null);
   webPrivacy.current=!!privacyOccluded;
@@ -278,9 +279,9 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
   // subsequent automatic refreshes require a grant. The button may retry.
   const vraagWebLocatie=async(handmatig=false)=>{
     if(native||!module.current||!zichtbaar.current||webPrivacy.current||document.visibilityState!=='visible')return;
-    const versie=++webLocatieVersie.current;setWebLocatieFout(null);
+    const versie=++webLocatieVersie.current;setWebLocatieFout(null);webLocatieRustKlik.current=handmatig?{versie,vlucht:flightVersie.current}:null;
     const geldig=()=>versie===webLocatieVersie.current&&zichtbaar.current&&!webPrivacy.current&&document.visibilityState==='visible'&&!!module.current;
-    const geenLocatie=(melding:string)=>{if(!geldig())return;webLocatieBron.current=null;locatie.current=null;setGps(false);setWebLocatieMelding(melding);setWebLocatieFout(versie);terug();};
+    const geenLocatie=(melding:string)=>{if(!geldig())return;webLocatieBron.current=null;locatie.current=null;setGps(false);setWebLocatieMelding(melding);setWebLocatieFout(versie);if(!handmatig||webLocatieRustKlik.current?.vlucht===flightVersie.current){terug();if(handmatig)webLocatieRustKlik.current={versie,vlucht:flightVersie.current};}};
     if(!('geolocation' in navigator)){geenLocatie('Locatie is niet beschikbaar in deze browser.');return;}
     // First visit and explicit location click go straight to the standard API.
     // Do not await Permissions.query before a user gesture: some WebKit hosts
@@ -299,7 +300,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
       const p={lat:Math.round(position.coords.latitude*100)/100,lon:Math.round(position.coords.longitude*100)/100};
       if(!module.current.geldigPunt(p)){geenLocatie('Locatie is niet beschikbaar.');return;}
       webLocatieToegestaan.current=true;webLocatieBron.current='browser';locatie.current=p;setGps(true);setWebLocatieMelding('');
-      const doel=module.current.rustDoel(p);if(actiefRef.current)vlieg({...doel,hoogte:actieveHoogte()});else werkRustGpsBij(true);
+      const doel=locatieDoel();if(actiefRef.current&&doel){if(!handmatig||webLocatieRustKlik.current?.vlucht===flightVersie.current)vlieg({...doel,hoogte:handmatig?doel.hoogte:actieveHoogte()});}else werkRustGpsBij(true);
     },error=>{if(geldig()){if(error.code===1)webLocatieToegestaan.current=false;geenLocatie(error.code===1?'Geen locatietoegang. Sta locatie toe in de site-instellingen van je browser.':'Locatie niet beschikbaar. De wereldkaart blijft beschikbaar.');}},
     {enableHighAccuracy:false,timeout:6000,maximumAge:0});
   };
@@ -316,11 +317,13 @@ export function FocusKaart({account,verborgen,privacyOccluded,actief,onActief,on
     void workBridgeRequest({capability:'mac-locatie'},AbortSignal.any([c.signal,AbortSignal.timeout(20000)])).then(data=>{
       if(c.signal.aborted||versie!==webLocatieVersie.current||webLocatieBron.current==='browser'||!zichtbaar.current||webPrivacy.current||document.visibilityState!=='visible'||!module.current||!data||typeof data!=='object')return;
       const p=leesMacKaartLocatie(data);if(!p)return;
-      webLocatieBron.current='mac';locatie.current=p;setGps(true);setWebLocatieMelding('');const doel=locatieDoel();if(actiefRef.current&&doel)vlieg({...doel,hoogte:actieveHoogte()});else werkRustGpsBij(true);
+      webLocatieBron.current='mac';locatie.current=p;setGps(true);setWebLocatieMelding('');const doel=locatieDoel();const klik=webLocatieRustKlik.current?.versie===versie?webLocatieRustKlik.current:null;if(actiefRef.current&&doel){if(!klik||klik.vlucht===flightVersie.current)vlieg({...doel,hoogte:klik?doel.hoogte:actieveHoogte()});}else werkRustGpsBij(true);
     }).catch(()=>{});
     return()=>c.abort();
   },[native,webLocatieFout,brugMacLocatieOnline,klaar,beschikbaar,verborgen,privacyOccluded,account]);
-  const mijnOmgeving=()=>{if(native){if(actiefRef.current&&voorkeur.current.basis==='kaart'&&locatie.current){const doel=locatieDoel();if(doel)vlieg({...doel,hoogte:actieveHoogte()});}else terug();return;}void vraagWebLocatie(true);};
+  // The visible location button visits the saved rest-scale centre, without
+  // changing the current map mode, live layers or either zoom preference.
+  const mijnOmgeving=()=>{if(native){terug();return;}void vraagWebLocatie(true);};
   const werkrouteInBeeld=useRef(false);
   const routeTeller=useRef(0);
   const [werkrouteVersie,setWerkrouteVersie]=useState<number|null>(null);

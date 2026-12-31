@@ -11,3 +11,5 @@ const source=readFileSync('components/FocusKaartDesktop.tsx','utf8');assert.matc
 console.log('Kaartzoom: onafhankelijke owner-presets opgeslagen/herladen, defaults, geen route/nieuws/handmatige zoom override.');
 
 for(const veld of ['rust','straat']){const b=KAART_ZOOM_GRENZEN[veld];assert.equal(kaartZoomVoorPositie(veld,0),b.max);assert.equal(kaartZoomVoorPositie(veld,KAART_ZOOM_SLIDER_MAX),b.min);assert.equal(positieVoorKaartZoom(veld,b.max),0);assert.equal(positieVoorKaartZoom(veld,b.min),KAART_ZOOM_SLIDER_MAX);const mid=kaartZoomVoorPositie(veld,500);assert(Math.abs(Math.log(b.max/mid)-Math.log(mid/b.min))<.08);}
+
+assert.match(source,/const mijnOmgeving=\(\)=>\{if\(native\)\{terug\(\);return;\}void vraagWebLocatie\(true\);\}/);assert.match(source,/hoogte:handmatig\?doel.hoogte:actieveHoogte\(\)/);assert.match(source,/hoogte:klik\?doel.hoogte:actieveHoogte\(\)/);assert.match(source,/const open=.+hoogte:actieveHoogte\(\)/);console.log('Mijn omgeving: saved rest height without changing active street mode, separate normal opening height, browser fallback explicit click.');
