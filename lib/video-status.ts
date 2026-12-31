@@ -12,6 +12,21 @@ const luisteraars = new Set<(s: VideoStatus) => void>();
 let losseSpeler: { id: string; venster: Window; frame: HTMLIFrameElement; sleutel: string } | null = null;
 let macPopoutId: string | null = null;
 let macExternId: string | null = null;
+let instellingenSpeler:{id:string;owner:string;muted:boolean}|null=null;
+const eigenaar=(s:string)=>s.trim().toLowerCase();
+export function bewaarMacInstellingenSpeler(id:string,account:string,muted:boolean,pad:string){
+  if(!account||!/^\/instellingen(?:\/|$)/.test(pad)||macPopoutId!==id||macExternId===id||status.id!==id)return false;
+  instellingenSpeler={id,owner:eigenaar(account),muted};return true;
+}
+/** Hide only the same active native window; keep its player/session untouched. */
+export function verbergMacInstellingenSpeler(id:string,account:string,muted:boolean,pad:string,volgorde:number,send:typeof fetch=fetch){
+ if(!bewaarMacInstellingenSpeler(id,account,muted,pad))return false;
+ const hide=()=>send("/native/youtube-speler/positie",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({x:0,y:0,breedte:1,hoogte:1,zichtbaar:false,volgorde}),keepalive:true}).then(r=>{if(!r.ok)throw Error();});
+ void hide().catch(()=>{if(leesMacInstellingenSpeler(account,id)&&typeof window!=="undefined"&&/^\/instellingen(?:\/|$)/.test(window.location.pathname))void hide().catch(()=>{});});return true;
+}
+export function leesMacInstellingenSpeler(account:string,id?:string){return instellingenSpeler?.owner===eigenaar(account)&&(!id||instellingenSpeler.id===id)?instellingenSpeler:null;}
+export function neemMacInstellingenSpeler(account:string,id:string){if(leesMacInstellingenSpeler(account,id))instellingenSpeler=null;}
+export function wisMacInstellingenSpeler(account:string){const s=leesMacInstellingenSpeler(account);if(!s)return null;instellingenSpeler=null;return s.id;}
 
 function zetStatus(volgende: VideoStatus) {
   if (status.id === volgende.id && status.speelt === volgende.speelt) return;

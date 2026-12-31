@@ -10,7 +10,7 @@ import { Video } from "./YouTube";
 import { berichtId, nieuwsDatum, type Artikel } from "@/lib/media";
 import { netteTitel } from "@/lib/schrijfregel";
 import { kopieerTekst } from "@/lib/klembord";
-import { gebruikAfspelendeVideo, gebruikVideoStatus } from "@/lib/video-status";
+import { gebruikAfspelendeVideo, gebruikVideoStatus, leesMacInstellingenSpeler } from "@/lib/video-status";
 import { ArtikelLijnIcoon } from "./gskin-lijn-iconen";
 import { broncacheDuur, broncacheSleutel, leesBroncache, schrijfBroncache } from "@/lib/broncache";
 import { kijkZichtbaarheidsduurMs, recenteFocus, type Kijkmodus } from "@/lib/youtube-leren";
@@ -490,7 +490,13 @@ export function MediaLijst({ modus, zichtbaar = true }: { modus: Kijkmodus; zich
   // Alleen bij de eerste weergave van de lijst de laatst gespeelde kaart
   // openen. Een handmatig gesloten kaart blijft tijdens deze sessie dicht.
   useEffect(() => {
+    if(!zichtbaar||!email||!spelendId||!leesMacInstellingenSpeler(email,spelendId))return;
+    const kaart=mediaVolgorde.find(a=>a.youtube===spelendId);if(!kaart)return;
+    const id=berichtId(kaart);automatischHervat.current.add(modus);zetAutoplayId(null);laatsteVideo.current={id,youtube:spelendId};if(actief!==id)toonKaart(id);
+  },[zichtbaar,email,spelendId,mediaVolgorde,modus,actief]);
+  useEffect(() => {
     if (!zichtbaar || !laatsteKijkmoment || automatischHervat.current.has(modus)) return;
+    if(email&&spelendId&&leesMacInstellingenSpeler(email,spelendId))return;
     if (actief && mediaVolgorde.some(a => berichtId(a) === actief)) {
       automatischHervat.current.add(modus);
       return;

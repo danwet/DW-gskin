@@ -1,5 +1,6 @@
 "use client";
 
+import {centreerPassendePostitTitel} from "@/lib/postit-title-fit";
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {createPortal} from "react-dom";
 import {motion,type MotionStyle} from "framer-motion";
@@ -342,7 +343,8 @@ function plaatsActieSwashes(houder: HTMLElement) {
       const enkelWoord = !/\s/.test((tekst.textContent ?? "").trim());
       actie.classList.toggle("is-een-woord", enkelWoord);
       actie.style.setProperty("--actie-fit", "1");
-      if (enkelWoord) {
+      let eenRegel=centreerPassendePostitTitel(actie,tekst);
+      if (enkelWoord&&!eenRegel) {
         const noot = actie.closest<HTMLElement>(".gskin2-sticky-noot");
         const woordBereik = document.createRange();
         woordBereik.selectNodeContents(tekst);
@@ -356,11 +358,12 @@ function plaatsActieSwashes(houder: HTMLElement) {
           actie.style.setProperty("--actie-fit", Math.max(0.3, fit).toFixed(4));
         }
       }
+      if(enkelWoord&&!eenRegel)eenRegel=centreerPassendePostitTitel(actie,tekst);
       const bereik = document.createRange();
       bereik.selectNodeContents(tekst);
       let rechthoeken = Array.from(bereik.getClientRects()).filter(rect => rect.width > 0.5 && rect.height > 0.5);
       if (!rechthoeken.length) continue;
-      const eenWoord = tweedeRegelEenWoord(tekst, rechthoeken);
+      const eenWoord = !eenRegel&&tweedeRegelEenWoord(tekst, rechthoeken);
       if (eenWoord !== actie.classList.contains("is-een-woord-regel2")) {
         actie.classList.toggle("is-een-woord-regel2", eenWoord);
         bereik.selectNodeContents(tekst);

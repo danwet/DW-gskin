@@ -38,8 +38,6 @@ import { dagContext, dagMededelingen, nieuwsItems, nieuwsbron, dagBriefing } fro
 import { briefingDatum, factuurVoorVandaag, puntenVoorDagbriefing } from "@/lib/agent/briefing-vandaag";
 import { overigeMailgroepen } from "@/lib/agent/overig";
 import type { Kijkmodus } from "@/lib/youtube-leren";
-import { leesYoutubeLive, zetYoutubeLive } from "@/lib/youtube-live";
-import { meldLokaalKijkmoment } from "@/lib/youtube-historie";
 import { leesOntdekking } from "@/lib/youtube-hermes";
 
 type NieuwsModus = "persoonlijk" | "x" | "replies" | "dm";
@@ -63,7 +61,6 @@ import { GskinMailDocument, useGskinDocumentvel } from "./GskinDocumentvel";
 import { MailLijnIcoon } from "./gskin-lijn-iconen";
 import {
   gebruikVideoStatus, schakelLosVenster, zetLosseModus, leesLosseModus, speeltInLosVenster,
-  meldVideoStatus, wisAfspelendeVideo,
 } from "@/lib/video-status";
 import {
   gebruikXVideoStatus, meldXPopoutStatus, wisXPopout, wisXVideo, wisselXVideo,
@@ -1004,40 +1001,6 @@ function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, it
   const videoStatus = gebruikVideoStatus();
   const xVideoStatus = gebruikXVideoStatus();
   const macApp = typeof document !== "undefined" && document.documentElement.hasAttribute("data-gskin-desktop");
-  const youtubeEindeGemeld = useRef<Set<string>>(new Set());
-  const wisYoutubeVoortgang = (id: string) => {
-    try {
-      const opgeslagen = JSON.parse(localStorage.getItem("gskin2-yt-voortgang") || "{}");
-      if (opgeslagen && id in opgeslagen) {
-        delete opgeslagen[id];
-        localStorage.setItem("gskin2-yt-voortgang", JSON.stringify(opgeslagen));
-      }
-    } catch {}
-  };
-  const markeerYoutubeVolledig = (id: string, extra?: { titel?: string; kanaal?: string; duur?: number; seconden?: number }) => {
-    wisYoutubeVoortgang(id);
-    if (!account?.email) return;
-    const live = leesYoutubeLive();
-    const vanLive = live?.id === id ? live : null;
-    const duur = extra?.duur && extra.duur > 0 ? Math.round(extra.duur) : vanLive?.duur ? Math.round(vanLive.duur) : undefined;
-    const seconden = extra?.seconden ?? vanLive?.positie ?? duur ?? 0;
-    meldLokaalKijkmoment(account.email, {
-      videoId: id,
-      titel: (extra?.titel || vanLive?.titel || "YouTube-video").slice(0, 200),
-      kanaal: (extra?.kanaal || vanLive?.kanaal || "").slice(0, 100),
-      volledig: true,
-      gespeeld: Math.max(0, Math.round(seconden || duur || 0)),
-      duur,
-      percentage: 1,
-    });
-  };
-  const meldYoutubeEinde = (id: string, extra?: { titel?: string; kanaal?: string; duur?: number; seconden?: number }) => {
-    if (youtubeEindeGemeld.current.has(id)) return;
-    youtubeEindeGemeld.current.add(id);
-    markeerYoutubeVolledig(id, extra);
-    wisAfspelendeVideo(id);
-    window.dispatchEvent(new CustomEvent("gskin2:video-einde", { detail: { id } }));
-  };
   useEffect(() => {
     document.documentElement.toggleAttribute("data-gskin-gedimd", gedimd);
     if (!macApp) return;
@@ -1078,37 +1041,6 @@ function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, it
   };
   const [mediaBezocht, zetMediaBezocht] = useState(false);
   const [bewaardBezocht, zetBewaardBezocht] = useState(false);
-  // De native pop-out meldt zijn positie via de lokale Mac-server; daarmee
-  // loopt de Sonos-tijdlijn gelijk met de YouTube-popout, ook na hervatten.
-  useEffect(() => {
-    const voortgang = (event: Event) => {
-      const detail = (event as CustomEvent<{ id?: string; seconden?: number; titel?: string; kanaal?: string; duur?: number }>).detail;
-      const seconden = detail?.seconden;
-      if (!detail?.id || typeof seconden !== "number" || !Number.isFinite(seconden)) return;
-      const duur = detail.duur && detail.duur > 0 ? detail.duur : undefined;
-      if (duur && seconden >= duur) {
-        meldYoutubeEinde(detail.id, { titel: detail.titel, kanaal: detail.kanaal, duur, seconden });
-      } else {
-        youtubeEindeGemeld.current.delete(detail.id);
-        try {
-          const opgeslagen = JSON.parse(localStorage.getItem("gskin2-yt-voortgang") || "{}");
-          if (seconden >= 1) {
-            opgeslagen[detail.id] = Math.floor(seconden);
-            localStorage.setItem("gskin2-yt-voortgang", JSON.stringify(opgeslagen));
-          }
-        } catch {}
-      }
-      zetYoutubeLive({
-        id: detail.id,
-        positie: seconden,
-        titel: detail.titel || undefined,
-        kanaal: detail.kanaal || undefined,
-        duur,
-      });
-    };
-    window.addEventListener("gskin2:youtube-voortgang", voortgang);
-    return () => window.removeEventListener("gskin2:youtube-voortgang", voortgang);
-  }, [account?.email]);
   useEffect(() => {
     if (!macApp) return;
     const status = (event: Event) => {
@@ -1125,22 +1057,6 @@ function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, it
       window.removeEventListener("gskin2:x-video-popout-terug", terug);
     };
   }, [macApp]);
-  // De YouTube-popout meldt zijn echte speelstatus (spelen, pauzeren, einde);
-  // daarmee wisselt de play/pauze-knop op de Media-tab mee.
-  useEffect(() => {
-    if (!macApp) return;
-    const status = (event: Event) => {
-      const detail = (event as CustomEvent<{ id?: string; staat?: number }>).detail;
-      if (!detail?.id || typeof detail.staat !== "number") return;
-      if (detail.staat === 1) {
-        youtubeEindeGemeld.current.delete(detail.id);
-        meldVideoStatus(detail.id, true);
-      } else if (detail.staat === 2) meldVideoStatus(detail.id, false);
-      else if (detail.staat === 0) meldYoutubeEinde(detail.id);
-    };
-    window.addEventListener("gskin2:video-popout-status", status);
-    return () => window.removeEventListener("gskin2:video-popout-status", status);
-  }, [macApp, account?.email]);
   const [declarerenModus, zetDeclarerenModus] = useState<DeclarerenModus>("declaraties");
   const [nieuwsBezocht, zetNieuwsBezocht] = useState(false);
   const [verzonden,zetVerzonden] = useState<Record<string,number>>({});

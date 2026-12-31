@@ -6,7 +6,7 @@ import {useApp} from "./AppProvider";
 import {kijkdrempel, type Kijkmoment} from "@/lib/youtube-leren";
 import {meldLokaalKijkmoment} from "@/lib/youtube-historie";
 import {broncacheSleutel,wisBroncache} from "@/lib/broncache";
-import {sluitLosVenster,speeltInLosVenster,volgLosVenster,wisAfspelendeVideo,zetAfspelendeVideo,meldVideoStatus,isMacPopout,zetMacPopout,isMacExtern,zetMacExtern,wisMacExtern,gebruikVideoStatus,bedienLosVenster} from "@/lib/video-status";
+import {sluitLosVenster,speeltInLosVenster,volgLosVenster,wisAfspelendeVideo,zetAfspelendeVideo,meldVideoStatus,isMacPopout,zetMacPopout,isMacExtern,zetMacExtern,wisMacExtern,gebruikVideoStatus,bedienLosVenster,verbergMacInstellingenSpeler,leesMacInstellingenSpeler,neemMacInstellingenSpeler} from "@/lib/video-status";
 import {useYoutubeLive,wisYoutubeLive,zetYoutubeLive} from "@/lib/youtube-live";
 import {leesYoutubeStem,bewaarYoutubeStem} from "@/lib/youtube-stemmen";
 
@@ -161,7 +161,7 @@ export function Video({id,titel,kanaal="",kanaalId="",datum,duur:duurVooraf,bewa
   },[volledigBekeken,duur,gestart,extern]);
 
   const [volume,zetVolume]=useState(100);
-  const [muted,zetMuted]=useState(false);
+  const [muted,zetMuted]=useState(()=>email?leesMacInstellingenSpeler(email,id)?.muted??false:false);
   const [stem,zetStem]=useState<"like"|"dislike"|null>(null);
   useEffect(()=>{ zetStem(leesYoutubeStem(email,id)); },[id,email]);
   const kiesStem=(nieuw:"like"|"dislike")=>{
@@ -344,6 +344,10 @@ export function Video({id,titel,kanaal="",kanaalId="",datum,duur:duurVooraf,bewa
       // overgang), sluit dan het ingebedde native venster. Anders blijft de
       // video zonder bediening boven de nieuwe pagina hangen.
       if (macApp && isMacPopout(id) && !isMacExtern(id) && !speeltInLosVenster(id)) {
+        // Settings replace the dashboard subtree. Keep this exact native
+        // WebView/stream alive, only order its overlay out of view. A later
+        // visible card sends a higher sequence and reveals the same player.
+        if(email&&verbergMacInstellingenSpeler(id,email,mutedRef.current,window.location.pathname,++positieVolgorde))return;
         void fetch("/native/youtube-popout/close",{method:"POST"}).catch(()=>undefined);
         zetMacPopout(null);
         wisAfspelendeVideo(id);
@@ -753,7 +757,7 @@ export function Video({id,titel,kanaal="",kanaalId="",datum,duur:duurVooraf,bewa
           zichtbaar, offset_x:zichtbaar?x-r.left:0, offset_y:zichtbaar?y-r.top:0,
           volle_breedte:r.width, volle_hoogte:r.height,
           volgorde:++positieVolgorde,
-        })}).catch(()=>undefined);
+        })}).then(r=>{if(r.ok&&zichtbaar&&email)neemMacInstellingenSpeler(email,id);}).catch(()=>undefined);
     };
     const plan=()=>{ if(!raf) raf=requestAnimationFrame(stuur); };
     // De linkerkolom schuift met een CSS-transform weg (of terug via peek/open).
