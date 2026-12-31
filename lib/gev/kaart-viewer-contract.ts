@@ -5,7 +5,7 @@ import type {KaartPaletId} from './kaart-palet';
 import type {WerkrouteLijn} from './werkroute-kaart';
 import type {WebcamViewport} from './windy-webcams';
 export type KaartPixel={x:number;y:number};
-export type KaartCameraStand=KaartDoel&{richting?:number;helling?:number};
+export type KaartCameraStand=KaartDoel&{richting?:number;helling?:number;vectorZoom?:number};
 export type KaartFileResultaat={gemeld:boolean;zwaar:boolean;begrensd:boolean};
 /** The dashboard and its voice/route/data logic depend on this contract, never
  * on a specific WebGL engine. All geometry remains in the current renderer. */

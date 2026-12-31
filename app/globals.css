@@ -4816,3 +4816,13 @@ html.dark .focus-opdracht-register{--op-ok:#9fdfc2;--op-ok-bg:#324d43;--op-wait:
   .mobiele-kaartrust-bron--cards{bottom:calc(var(--nav-ruimte,64px) + env(safe-area-inset-bottom));}
   @media(prefers-reduced-motion:reduce){.mobiele-kaartrust{transition:none}}
 }
+
+/* Only the three Focus header line icons acquire optical depth, never a pill. */
+[data-topbar-depth=true] :is(button[data-sam-mute],button[data-agent-center-knop],button[data-meldingenknop]){background:transparent!important;box-shadow:none}
+[data-topbar-depth=true] :is(button[data-sam-mute],button[data-agent-center-knop],button[data-meldingenknop])>svg{transition:translate .16s ease,filter .16s ease;filter:drop-shadow(0 1px 1px #0002)}
+[data-topbar-depth=true] :is(button[data-sam-mute],button[data-agent-center-knop],button[data-meldingenknop]):hover>svg{translate:0 -2px;filter:drop-shadow(0 3px 2px #0003)}
+.dark [data-topbar-depth=true] :is(button[data-sam-mute],button[data-agent-center-knop],button[data-meldingenknop]):hover>svg{filter:drop-shadow(0 3px 2px #0009) drop-shadow(0 -1px 1px #fff2)}
+[data-topbar-depth=true] :is(button[data-sam-mute],button[data-agent-center-knop],button[data-meldingenknop]):active>svg,[data-topbar-depth=true] :is(button[data-agent-center-knop],button[data-meldingenknop])[aria-expanded=true]>svg{translate:0 1px;filter:drop-shadow(0 0 0 transparent)}
+.dark [data-topbar-depth=true] :is(button[data-sam-mute],button[data-agent-center-knop],button[data-meldingenknop]):active>svg,.dark [data-topbar-depth=true] :is(button[data-agent-center-knop],button[data-meldingenknop])[aria-expanded=true]>svg{filter:drop-shadow(0 0 0 transparent)}
+@media(prefers-reduced-motion:reduce){[data-topbar-depth=true] :is(button[data-sam-mute],button[data-agent-center-knop],button[data-meldingenknop])>svg{transition:none}}
+@media(min-width:1024px){.focus-kaart-freeze-melding{position:absolute;top:56px;right:25px;padding:8px 12px;border-radius:12px;z-index:3;font-size:12px;color:var(--ink);pointer-events:none}}

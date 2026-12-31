@@ -48,7 +48,7 @@ export function TopBar({ atelier = false, hideWeather = false }: { atelier?: boo
       {/* Eén glas-eiland met het belletje; undo en sync zitten er niet meer in.
           Geen padding hier: de belknop zelf vult het eiland, zodat het hele
           zichtbare vlak klikbaar is. */}
-      <div className={atelier ? "flex items-center" : "glas-balk mx-auto flex items-center rounded-full"}>
+      <div data-topbar-depth={atelier||undefined} className={atelier ? "flex items-center" : "glas-balk mx-auto flex items-center rounded-full"}>
         {account?.email&&(desktop?<SamMuteKnop muted={muted} wacht={wachtMeldingen||wachtBesluit} besluitWacht={wachtBesluit} onToggle={klikSpeaker}/>:breed?<WebSamMuteKnop account={account.email}/>:null)}
         {atelier&&desktop&&hideWeather&&account?.email&&<AgentTeamPopup/>}
         <NotificationsBell

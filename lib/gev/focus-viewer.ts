@@ -24,7 +24,7 @@ import type {KaartCameraStand,KaartPixel} from './kaart-viewer-contract';
 export type KaartPunt={lat:number;lon:number};
 export type KaartSelectie={label:string;detail?:string;callsign?:string;lat?:number;lon?:number;laag:string;sleutel:string;wachtOpKaart?:boolean;registratie?:string;clusterSize?:number;ov?:import('./kaart-ov-popup').OvPopupBron};
 export type KaartLaag='satelliet'|'kaart';
-export type KaartDoel=KaartPunt&{hoogte:number;label?:string;webcamCluster?:boolean};
+export type KaartDoel=KaartPunt&{hoogte:number;label?:string;webcamCluster?:boolean;rustCamera?:{richting:number;helling:number;vectorZoom?:number}};
 import {geldigPunt,STARTWERELD} from './kaart-doelen';
 export {geldigPunt,rustDoel,kaartWereld} from './kaart-doelen';
 export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,platform:KaartPlatform='native') {
@@ -190,13 +190,13 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
   const vlieg=(doel:KaartDoel,duration=2.1,bevestig?:(ok:boolean)=>void)=>{
     if(stuk||!geldigPunt(doel)||!Number.isFinite(doel.hoogte)){bevestig?.(false);return;}
     wheelFrames.reset();viewer.camera.cancelFlight();
-    const c=viewer.camera,positie=c.positionCartographic,hoogte=Math.max(1500,Math.min(23000000,doel.hoogte));
+    const c=viewer.camera,positie=c.positionCartographic,hoogte=doel.rustCamera?Math.max(1,Math.min(75000000,doel.hoogte)):Math.max(1500,Math.min(23000000,doel.hoogte));
     // Keeping one projection over a local zoom lets the raster detail rise
     // naturally instead of briefly falling back to coarse tiles on take-off.
     const lokaleZoom=duration>0&&lokaleStraatzoom({actief:kaartActief,straat:basisKeuze==='kaart',hoogte:positie.height,pitch:c.pitch,lat:C.Math.toDegrees(positie.latitude),lon:C.Math.toDegrees(positie.longitude)},{...doel,hoogte});
     if(lokaleZoom){kaartVlucht=false;straatProjectie();}else startPerspectiefVlucht();
     const options={destination:C.Cartesian3.fromDegrees(doel.lon,doel.lat,hoogte),
-      orientation:{heading:0,pitch:C.Math.toRadians(-90),roll:0}};
+      orientation:{heading:C.Math.toRadians(doel.rustCamera?.richting??0),pitch:C.Math.toRadians((doel.rustCamera?.helling??0)-90),roll:0}};
     const zoomHoogte=lokaleZoom?{maximumHeight:Math.max(positie.height,hoogte)}:{};
     if(duration<=0){viewer.camera.setView(options);eindePerspectiefVlucht();bevestig?.(true);}
     else viewer.camera.flyTo({...options,...zoomHoogte,duration,easingFunction:C.EasingFunction.SINUSOIDAL_IN_OUT,complete:()=>{eindePerspectiefVlucht();bevestig?.(true);},cancel:()=>{eindePerspectiefVlucht();bevestig?.(false);}});
