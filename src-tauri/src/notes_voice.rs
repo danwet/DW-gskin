@@ -7,7 +7,7 @@ pub(crate) fn set_ready(owner:&str,enabled:bool){let active=enabled&&crate::veri
 // An explicit combined task survives the routine research handoff, but not a
 // lock epoch change, account/capability loss, cancellation or expired job.
 struct Background{owner:String,id:u64,epoch:u64,at:Instant,max_age:Duration,query:String,allow_partial:bool,replace:Option<ReplaceTarget>,claim:Option<(String,Job)>}
-#[derive(Clone)]struct ReplaceTarget{title:String,known:Option<(String,String)>,variant:String,source:Option<Value>}
+#[derive(Clone)]struct ReplaceTarget{title:String,known:Option<(String,String)>,variant:String,source:Option<Value>,assignment_ref:Option<String>,single_article:bool}
 #[derive(Clone)]struct LastRecipe{owner:String,title:String,id:String,revision:String,at:Instant}
 static LAST_RECIPE:Mutex<Option<LastRecipe>>=Mutex::new(None);
 static BACKGROUND:Mutex<Option<Background>>=Mutex::new(None);
@@ -86,7 +86,7 @@ fn replacement_target(turn:&str,title:&str,last:Option<&LastRecipe>,prior:Option
     let referring=norm(turn).split_whitespace().any(|w|w=="recept")&&refer;
     let variant=literal.or_else(||prior.filter(|d|referring&&d["recept_variant"].as_str()!=crate::public_info::target_recipe_variant(title)).and_then(|d|d["recept_variant"].as_str()))?;
     let source=prior.filter(|d|d["recept_variant"].as_str()==Some(variant)).cloned();
-    Some(ReplaceTarget{title:previous.map(|l|l.title.clone()).unwrap_or_else(||title.trim().into()),known:previous.map(|l|(l.id.clone(),l.revision.clone())),variant:variant.into(),source})
+    Some(ReplaceTarget{title:previous.map(|l|l.title.clone()).unwrap_or_else(||title.trim().into()),known:previous.map(|l|(l.id.clone(),l.revision.clone())),variant:variant.into(),source,assignment_ref:None,single_article:false})
 }
 pub(crate) fn begin_background_replace(owner:&str,id:u64,query:&str,title:&str)->bool{
     if query.trim().is_empty()||query.chars().count()>180||query.chars().any(|c|c.is_control()){return false}
@@ -95,6 +95,18 @@ pub(crate) fn begin_background_replace(owner:&str,id:u64,query:&str,title:&str)-
     let prior=crate::public_info::prior_recipe_source(owner,title);let Some(target)=replacement_target(&s.text,title,last.as_ref(),prior.as_ref())else{note_background_problem(owner,"notes_target_unconfirmed");return false};
     let Ok(mut b)=BACKGROUND.lock()else{return false};if b.as_ref().is_some_and(|b|b.at.elapsed()<b.max_age){return false}
     s.used=true;*b=Some(Background{owner:owner.into(),id,epoch:s.epoch,at:Instant::now(),max_age:Duration::from_secs(180),query:clean_text(query,120),allow_partial:false,replace:Some(target),claim:None});true
+}
+/// Exact owner-approved revision of a completed assignment. The signed
+/// ledger receipt, never a spoken memo label, identifies the old document.
+/// The controller has already resolved the owner's explicit assignment
+/// reference and selected the revision intent from the completed turn.
+pub(crate) fn begin_assignment_revision(owner:&str,id:u64,query:&str,reference:&str,single_article:bool)->bool{
+ if query.trim().is_empty()||query.chars().count()>180||query.chars().any(|c|c.is_control()){return false}
+ let Some(known)=crate::assignment_register::verified_memo_artifact(owner,reference)else{return false};
+ let Ok(mut slot)=SLOT.lock()else{return false};let Some(s)=slot.as_mut().filter(|s|valid(s,owner)&&s.done&&!s.used)else{return false};
+ let Ok(mut b)=BACKGROUND.lock()else{return false};if b.as_ref().is_some_and(|b|b.at.elapsed()<b.max_age){return false}
+ let target=ReplaceTarget{title:String::new(),known:Some(known),variant:String::new(),source:None,assignment_ref:Some(reference.into()),single_article};
+ s.used=true;*b=Some(Background{owner:owner.into(),id,epoch:s.epoch,at:Instant::now(),max_age:Duration::from_secs(180),query:clean_text(query,120),allow_partial:false,replace:Some(target),claim:None});true
 }
 pub(crate) fn explicit_prior_target(owner:&str,turn:&str)->Option<String>{
     if !recipe_replace_intent(turn)||!norm(turn).split_whitespace().any(|w|matches!(w,"memo"|"memos"|"notitie"|"document"|"docs"|"briefje")){return None}
@@ -199,6 +211,20 @@ fn partial_scout_memo(query:&str,data:&Value,_answer:&str)->Option<Job>{
     blocks.push(json!({"kind":"divider","text":""}));blocks.push(json!({"kind":"heading","text":"Bronnen en beperkingen"}));blocks.push(json!({"kind":"paragraph","text":limitation}));
     let title=crate::memo_writer::editorial_title(&subject);Some(Job::Create{label:label(&title,&title),title,subtitle:if ranking{"Beoordelingen en bronnen".into()}else{"Openbare bronnen en bevindingen".into()},blocks,media_context:None,research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)})
 }
+// A requested single article must be exactly one independently reviewed
+// paraphrase of a genuinely read source, not a list or multi-source answer.
+fn one_article_memo(query:&str,data:&Value)->Option<Job>{
+ if data["beschikbaar"]!=true||data["bron_type"]!="scout"{return None}
+ let summary=&data["partial_source_summary"];if summary["beoordeeld"]!=true{return None}
+ let url=summary["url"].as_str()?;let u=reqwest::Url::parse(url).ok()?;
+ if u.scheme()!="https"||u.host_str().is_none()||!u.username().is_empty()||u.password().is_some()||u.fragment().is_some()||url.len()>700{return None}
+ let source=data["partial_evidence"].as_array().into_iter().flatten().chain(data["items"].as_array().into_iter().flatten()).any(|row|row["url"]==url&&row["bronstatus"]=="gelezen");
+ if !source{return None}
+ let text=summary["samenvatting"].as_str()?.trim();if !(30..=600).contains(&text.chars().count())||text.contains("http")||text.chars().any(|c|c.is_control()){return None}
+ let title=crate::memo_writer::editorial_title(query);if !title_ok(&title){return None}
+ let blocks=vec![json!({"kind":"heading","text":"Kern van het artikel"}),json!({"kind":"paragraph","text":text}),json!({"kind":"divider","text":""}),json!({"kind":"heading","text":"Bron"}),json!({"kind":"source","text":format!("Geraadpleegde bron: {}",u.host_str()?),"url":url}),json!({"kind":"paragraph","text":"De samenvatting is gebaseerd op het daadwerkelijk geraadpleegde gedeelte van dit artikel."})];
+ Some(Job::Create{label:label(&title,&title),title,subtitle:"Samenvatting van één artikel".into(),blocks,research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64),media_context:None})
+}
 fn research_job(query:&str,data:&Value,answer:&str)->Option<Job>{
     if data["beschikbaar"]!=true{return None}
     if data["bron_type"]=="weer"{return weather_memo(data)}
@@ -276,19 +302,19 @@ pub(crate) fn finish_background(owner:&str,id:u64,data:Option<&Value>,answer:&st
     if !slot.as_ref().is_some_and(|b|b.id==id&&b.owner==owner){drop(slot);note_background_problem(owner,"notes_job_missing");return None}
     if !slot.as_ref().is_some_and(|b|background_valid(b,owner)){*slot=None;drop(slot);note_background_problem(owner,"notes_job_expired");return None}
     let b=slot.as_mut()?;
-    let Some(mut job)=data.and_then(|d|research_job(&b.query,d,answer))else{*slot=None;drop(slot);note_background_problem(owner,"notes_source_unconfirmed");return None};
+    let Some(mut job)=data.and_then(|d|if b.replace.as_ref().is_some_and(|r|r.single_article){one_article_memo(&b.query,d)}else{research_job(&b.query,d,answer)})else{*slot=None;drop(slot);note_background_problem(owner,"notes_source_unconfirmed");return None};
     if let Some(target)=b.replace.clone(){
-        if !data.is_some_and(|d|d["bron_type"]=="recept"&&d["recept_variant"].as_str()==Some(target.variant.as_str())){*slot=None;drop(slot);note_background_problem(owner,"notes_variant_mismatch");return None}
-        job=match job{Job::Create{title,label,subtitle,blocks,research_at,media_context}=>Job::Replace{target_title:target.title,known:target.known,title,label,subtitle,blocks,research_at,media_context},_=>{*slot=None;drop(slot);note_background_problem(owner,"notes_source_unconfirmed");return None}};
+        if target.assignment_ref.is_none()&&!data.is_some_and(|d|d["bron_type"]=="recept"&&d["recept_variant"].as_str()==Some(target.variant.as_str())){*slot=None;drop(slot);note_background_problem(owner,"notes_variant_mismatch");return None}
+        job=match job{Job::Create{title,label,subtitle,blocks,research_at,media_context}=>Job::Replace{target_title:target.title,known:target.known,assignment_ref:target.assignment_ref,title,label,subtitle,blocks,research_at,media_context},_=>{*slot=None;drop(slot);note_background_problem(owner,"notes_source_unconfirmed");return None}};
     }
-    if data.is_some_and(|d|d["review_status"]=="gedeeltelijk")&&!b.allow_partial{
+    if data.is_some_and(|d|d["review_status"]=="gedeeltelijk")&&!b.allow_partial&&!b.replace.as_ref().is_some_and(|r|r.single_article&&r.assignment_ref.is_some()){
         let held=crate::memo_retry::hold(owner,&job,root_id);*slot=None;drop(slot);
         if held{crate::office::log_event(owner,"sam","notes_waiting_decision","Voorlopig onderzoek wacht op besluit","Geen document opgeslagen; gebruiker moet kiezen voor voorlopig opslaan of afsluiten.",false);return Some((String::new(),true))}
         note_background_problem(owner,"notes_job_missing");return None
     }
     let mut bytes=[0u8;16];getrandom::fill(&mut bytes).ok()?;let token=bytes.iter().map(|v|format!("{v:02x}")).collect::<String>();if let Some(root)=root_id{
         let partial=data.is_some_and(|d|d["review_status"]=="gedeeltelijk");
-        if matches!(&job,Job::Create{..})&&crate::assignment_register::fresh_memo_output(owner,root){
+        if matches!(&job,Job::Create{..}|Job::Replace{assignment_ref:Some(_),..})&&crate::assignment_register::fresh_memo_output(owner,root){
             // Durable exact job and operation are reserved together, before
             // the volatile WebView claim. A restart can safely recover this
             // same prepared operation without a new provider create.
@@ -347,7 +373,7 @@ fn news_job(data:&Value,proposed_title:&str,turn:&str)->Option<Job>{
 
 pub(crate) fn record_research(owner:&str,items:&Value){if !ready(owner){return}if let Ok(mut n)=NEWS_READ.lock(){*n=None;}let sources=items.as_array().into_iter().flatten().filter_map(|v|{let url=v["url"].as_str()?;let u=reqwest::Url::parse(url).ok()?;if u.scheme()!="https"||u.host_str().is_none()||!u.username().is_empty()||u.password().is_some()||u.fragment().is_some()||url.len()>700{return None}let title=v["titel"].as_str().unwrap_or("Openbare bron").split_whitespace().collect::<Vec<_>>().join(" ").chars().take(180).collect::<String>();Some(json!({"kind":"source","text":title,"url":url}))}).take(5).collect();if let Ok(mut r)=RESEARCH.lock(){*r=Some(Research{owner:owner.into(),at:SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64,age:Instant::now(),sources})}}
 #[derive(Clone,Deserialize)]#[serde(deny_unknown_fields)]struct Input{actie:String,titel:String,subtitel:String,#[serde(rename="reminderLabel")]label:String,onderzoek:bool,blocks:Vec<Value>}
-#[derive(Clone,Serialize,Deserialize)]pub(crate) enum Job{Retry{request_id:String,job:Box<Job>},Resolve{title:String},Create{title:String,label:String,subtitle:String,blocks:Vec<Value>,research_at:Option<u64>,media_context:Option<MediaContext>},Edit{id:String,revision:String,blocks:Vec<Value>},Replace{target_title:String,known:Option<(String,String)>,title:String,label:String,subtitle:String,blocks:Vec<Value>,research_at:Option<u64>,media_context:Option<MediaContext>}}
+#[derive(Clone,Serialize,Deserialize)]pub(crate) enum Job{Retry{request_id:String,job:Box<Job>},Resolve{title:String},Create{title:String,label:String,subtitle:String,blocks:Vec<Value>,research_at:Option<u64>,media_context:Option<MediaContext>},Edit{id:String,revision:String,blocks:Vec<Value>},Replace{target_title:String,known:Option<(String,String)>,#[serde(default,skip_serializing_if="Option::is_none")]assignment_ref:Option<String>,title:String,label:String,subtitle:String,blocks:Vec<Value>,research_at:Option<u64>,media_context:Option<MediaContext>}}
 #[derive(Default)]struct State{owner:String,epoch:u64,turn:u64,text:String,done:bool,used:bool,target:Option<(String,String,String,Vec<Value>,u64)>,proposal:Option<(Job,u64,Instant)>,claim:Option<(String,Job,Instant)>}
 static SLOT:Mutex<Option<State>>=Mutex::new(None);
 pub(crate) fn reset(owner:Option<&str>){if let Ok(mut slot)=SLOT.lock(){*slot=owner.map(|owner|State{owner:owner.into(),epoch:crate::screen_lock::epoch(),..Default::default()})}}
@@ -471,6 +497,19 @@ pub(crate) fn configure(cfg:&mut Value){let p=cfg["system_prompt"].as_str().unwr
  let job=research_job("Fictief onderwerp",&summary,"ONBEVESTIGDE TEKST").unwrap();let rendered=serde_json::to_string(&job).unwrap();assert!(rendered.contains("Uit het geraadpleegde gedeelte van de bron")&&!rendered.contains("ONBEVESTIGDE TEKST"));
  summary["partial_source_summary"]["url"]=json!("https://example.invalid/b");let job=research_job("Fictief onderwerp",&summary,"ONBEVESTIGDE TEKST").unwrap();assert!(!serde_json::to_string(&job).unwrap().contains("Uit het geraadpleegde gedeelte van de bron"));
 
+}
+
+#[cfg(test)]#[test]fn one_article_assignment_revision_fixture(){
+ let one=json!({"titel":"Fictief artikel over de bibliotheek","url":"https://example.invalid/a","bronstatus":"gelezen"});
+ let two=json!({"titel":"Tweede artikel","url":"https://example.invalid/b","bronstatus":"gelezen"});
+ let text="De fictieve bibliotheek beschrijft in het gelezen artikel een plan voor ruimere openingstijden.";
+ let mut data=json!({"beschikbaar":true,"bron_type":"scout","review_status":"gedeeltelijk","items":[one,two],"partial_source_summary":{"beoordeeld":true,"url":"https://example.invalid/a","samenvatting":text}});
+ let Some(Job::Create{title,subtitle,blocks,..})=one_article_memo("Zoek naar de bibliotheek",&data)else{panic!("one exact reviewed article")};
+ assert!(!title.to_lowercase().starts_with("zoek"));assert_eq!(subtitle,"Samenvatting van één artikel");
+ assert_eq!(blocks.iter().filter(|b|b["kind"]=="source").count(),1);
+ assert!(blocks.iter().any(|b|b["text"]==text));assert!(!json!(blocks).to_string().contains("https://example.invalid/b"));
+ data["partial_source_summary"]["beoordeeld"]=json!(false);assert!(one_article_memo("Bibliotheek",&data).is_none());
+ data["partial_source_summary"]["beoordeeld"]=json!(true);data["items"][0]["bronstatus"]=json!("zoekfragment");assert!(one_article_memo("Bibliotheek",&data).is_none());
 }
 
 #[cfg(test)]#[test]fn generated_memo_title_sentence_case(){assert_eq!(generated_title("branden in de nacht",false),"Branden in de nacht");assert_eq!(generated_title("ijsvorming",false),"IJsvorming");assert_eq!(generated_title("iPhone als werktelefoon",false),"iPhone als werktelefoon");assert_eq!(generated_title("mijn eigen titel",true),"mijn eigen titel");assert!(explicitly_named_title("Maak een memo met de titel mijn eigen titel","mijn eigen titel"));}

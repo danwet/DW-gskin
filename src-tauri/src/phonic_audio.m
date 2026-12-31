@@ -295,10 +295,20 @@ static dispatch_queue_t wakeHardwareQueue(void){
     dispatch_once(&once,^{queue=dispatch_queue_create("focus.wake.hardware",DISPATCH_QUEUE_SERIAL);});
     return queue;
 }
+// Release only nodes we actually installed on this app's graph. Never
+// access a lazy input/output node during teardown or change system devices.
+static void releaseAudioGraph(AVAudioEngine *engine,AVAudioNode *inputTap,AVAudioNode *mixerTap,AVAudioPlayerNode *player,AVAudioInputNode *voiceNode){
+    if(!engine)return;
+    [player stop];[engine stop];
+    if(inputTap){@try{[inputTap removeTapOnBus:0];}@catch(NSException *e){}}
+    if(mixerTap&&mixerTap!=inputTap){@try{[mixerTap removeTapOnBus:0];}@catch(NSException *e){}}
+    if(player){@try{if([engine.attachedNodes containsObject:player]){[engine disconnectNodeOutput:player];[engine detachNode:player];}}@catch(NSException *e){}}
+    if(voiceNode){@try{if(voiceNode.isVoiceProcessingEnabled){NSError *error=nil;[voiceNode setVoiceProcessingEnabled:NO error:&error];}}@catch(NSException *e){}}
+    @try{[engine reset];}@catch(NSException *e){}
+}
 static void releaseWakeGraph(FocusWakeCapture *capture){
     if(capture.inputListener){AudioObjectPropertyAddress addr=inputDefaultProperty();AudioObjectRemovePropertyListenerBlock(kAudioObjectSystemObject,&addr,dispatch_get_main_queue(),capture.inputListener);capture.inputListener=nil;}
-    if(capture.tapInstalled){@try{[capture.input removeTapOnBus:0];}@catch(NSException *e){}capture.tapInstalled=NO;}
-    [capture.engine stop];capture.input=nil;capture.engine=nil;
+    releaseAudioGraph(capture.engine,capture.tapInstalled?capture.input:nil,nil,nil,nil);capture.tapInstalled=NO;capture.input=nil;capture.engine=nil;
 }
 
 // Official STS audio_chunk limit: at most 40 ms, with 20 ms frames
@@ -421,6 +431,8 @@ static id takePhonicSendUnit(NSMutableArray *queue){
 @property(nonatomic,strong) NSString *budgetKey;
 @property(nonatomic,strong) NSDate *started;
 @property(nonatomic,strong) AVAudioEngine *engine;
+@property(nonatomic,strong) AVAudioInputNode *captureTapNode,*voiceProcessingNode;
+@property(nonatomic,strong) AVAudioMixerNode *mixerTapNode;
 @property(nonatomic,strong) FocusWakeCapture *wakeCapture;
 @property NSUInteger wakeHardwareWork;
 @property BOOL wakeDeferred;
@@ -515,6 +527,7 @@ static BOOL localRawVoice(const int16_t *samples,double *floor,unsigned *run){
 // single nonzero PCM sample is enough to pass this check; never tune VAD.
 static BOOL captureReadyForCall(BOOL guarded,uint64_t frames,BOOL nonzero){return frames>0&&(!guarded||nonzero);}
 static BOOL zeroRecoveryAllowed(BOOL guarded,BOOL attempted,uint64_t frames,BOOL nonzero){return guarded&&!attempted&&frames>0&&!nonzero;}
+static BOOL zeroRecoveryCurrent(NSUInteger generation,NSUInteger current,NSUInteger graph,NSUInteger currentGraph,BOOL live,BOOL ready,BOOL socket){return generation==current&&graph==currentGraph&&live&&!ready&&!socket;}
 static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voiceAt){
     return voiceAt>0?fmax(0,idleListenSeconds-(now-voiceAt)):0;
 }
@@ -586,12 +599,21 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
         self.routeListener=nil;
     }
     [self.wakeTimer invalidate]; self.wakeTimer=nil;
-    [self.recognitionRequest endAudio]; [self.recognitionTask cancel];
-    self.recognitionRequest=nil; self.recognitionTask=nil; self.recognizer=nil;
-    if(self.engine){@try{[self.engine.inputNode removeTapOnBus:0];}@catch(NSException *e){}}
-    if(self.playbackEngine&&self.player){@try{[self.playbackEngine.mainMixerNode removeTapOnBus:0];}@catch(NSException *e){}}
-    [self.player stop];[self.engine stop];if(self.playbackEngine!=self.engine)[self.playbackEngine stop];
-    self.engine=nil;self.playbackEngine=nil;self.player=nil;self.micFrames=nil;self.pendingBuffers=nil;self.pendingStarts=nil;self.pendingFrames=0;
+    @autoreleasepool {
+        // Stop both unique graphs before releasing the recognition request;
+        // invalidate stale callbacks above, remove only truly installed taps,
+        // detach/reset the player and release process-local CoreAudio objects.
+        if(self.playbackEngine==self.engine){
+            releaseAudioGraph(self.engine,self.captureTapNode,self.mixerTapNode,self.player,self.voiceProcessingNode);
+        }else{
+            releaseAudioGraph(self.engine,self.captureTapNode,nil,nil,self.voiceProcessingNode);
+            releaseAudioGraph(self.playbackEngine,nil,self.mixerTapNode,self.player,nil);
+        }
+        self.captureTapNode=nil;self.mixerTapNode=nil;self.voiceProcessingNode=nil;self.engine=nil;self.playbackEngine=nil;self.player=nil;self.echoEnabled=NO;
+        [self.recognitionRequest endAudio];[self.recognitionTask cancel];
+        self.recognitionRequest=nil;self.recognitionTask=nil;self.recognizer=nil;
+    }
+    self.micFrames=nil;self.pendingBuffers=nil;self.pendingStarts=nil;self.pendingFrames=0;
     [self.playbackWatchdog invalidate];self.playbackWatchdog=nil;self.playbackDeadline=0;self.audibleDeadline=0;self.lastAudioChunkAt=0;
     if(self.softwareAEC&&self.keepTrainedAEC){
         focus_aec_free(self.trainedAEC);self.trainedAEC=self.softwareAEC;self.trainedInputDevice=self.inputDevice;self.trainedOutputDevice=self.outputDevice;focus_aec_clear_reference(self.trainedAEC);
@@ -823,8 +845,8 @@ static AVAudioPCMBuffer *unplayedSuffix(AVAudioPCMBuffer *b,AVAudioFrameCount co
     if(!start){
         if(!self.dictating)return;
         if(!self.recognitionRequest){[self finishDictation:nil];return;}
-        @try{[self.engine.inputNode removeTapOnBus:0];}@catch(NSException *e){}
-        [self.engine stop];[self.recognitionRequest endAudio];
+        [self.engine stop];if(self.captureTapNode){@try{[self.captureTapNode removeTapOnBus:0];}@catch(NSException *e){}self.captureTapNode=nil;}
+        [self.recognitionRequest endAudio];
         NSUInteger g=self.generation;__weak GskinPhonic* weak=self;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,1200*NSEC_PER_MSEC),dispatch_get_main_queue(),^{GskinPhonic*p=weak;if(p&&p.dictating&&p.generation==g)[p finishDictation:nil];});
         return;
@@ -860,7 +882,7 @@ static AVAudioPCMBuffer *unplayedSuffix(AVAudioPCMBuffer *b,AVAudioFrameCount co
                         if(r.isFinal||error)[p finishDictation:p.dictationText.length?nil:@"Geen spraak herkend. Probeer opnieuw."];
                     });
                 }];
-                @try{[node installTapOnBus:0 bufferSize:2048 format:fmt block:^(AVAudioPCMBuffer *b,AVAudioTime*t){[req appendAudioPCMBuffer:b];}];}
+                @try{[node installTapOnBus:0 bufferSize:2048 format:fmt block:^(AVAudioPCMBuffer *b,AVAudioTime*t){[req appendAudioPCMBuffer:b];}];self.captureTapNode=node;}
                 @catch(NSException *e){[self finishDictation:@"Microfoon bezet."];return;}
                 NSError *err=nil;[self.engine prepare];if(![self.engine startAndReturnError:&err]){[self finishDictation:@"Microfoon kon niet starten."];return;}
                 [self watchAudioRoute];self.wakeTimer=[NSTimer scheduledTimerWithTimeInterval:45 repeats:NO block:^(NSTimer*t){GskinPhonic *p=weak;if(p&&p.dictating&&p.generation==g)[p finishDictation:nil];}];
@@ -893,8 +915,8 @@ static AVAudioPCMBuffer *unplayedSuffix(AVAudioPCMBuffer *b,AVAudioFrameCount co
     self.echoEnabled=NO;
     if(!self.calibrating&&compatibleDuplex(self.inputDevice,self.outputDevice)){
         NSError *voiceErr=nil;self.echoEnabled=[input setVoiceProcessingEnabled:YES error:&voiceErr];
-        if(self.echoEnabled&&nodeDevice(input)==self.inputDevice&&nodeDevice(self.engine.outputNode)==self.outputDevice)self.playbackEngine=self.engine;
-        else{self.echoEnabled=NO;self.engine=[AVAudioEngine new];input=self.engine.inputNode;}
+        if(self.echoEnabled&&nodeDevice(input)==self.inputDevice&&nodeDevice(self.engine.outputNode)==self.outputDevice){self.playbackEngine=self.engine;self.voiceProcessingNode=input;}
+        else{releaseAudioGraph(self.engine,nil,nil,nil,input);self.echoEnabled=NO;self.engine=[AVAudioEngine new];input=self.engine.inputNode;}
     }
     if(!self.playbackEngine){
         if(!bindDevice(input,self.inputDevice))return NO;
@@ -1009,8 +1031,9 @@ static AVAudioPCMBuffer *unplayedSuffix(AVAudioPCMBuffer *b,AVAudioFrameCount co
                     }
                 }
             });
-        }];
-        [self.playbackEngine.mainMixerNode installTapOnBus:0 bufferSize:1024 format:nil block:^(AVAudioPCMBuffer*b,AVAudioTime*t){
+        }];self.captureTapNode=input;
+        AVAudioMixerNode *mixer=self.playbackEngine.mainMixerNode;
+        [mixer installTapOnBus:0 bufferSize:1024 format:nil block:^(AVAudioPCMBuffer*b,AVAudioTime*t){
             if(!b.floatChannelData||!b.frameLength)return;
             double sum=0,peak=0;NSUInteger n=b.frameLength;float *samples=b.floatChannelData[0];
             for(NSUInteger i=0;i<n;i++){double x=samples[i];sum+=x*x;peak=fmax(peak,fabs(x));}
@@ -1030,7 +1053,7 @@ static AVAudioPCMBuffer *unplayedSuffix(AVAudioPCMBuffer *b,AVAudioFrameCount co
                 double time=audioHostSeconds(t)+atomic_load(&referenceShift);
                 onMain(^{atomic_fetch_sub(&bufferedReference,1);GskinPhonic*p=weak;if(reference&&p&&gen==p.generation&&ag==p.audioGeneration&&p.softwareAEC){focus_aec_reference(p.softwareAEC,reference.bytes,reference.length/2,time);atomic_fetch_add(&lastReferenceFrames,reference.length/2);}});
             }
-        }];
+        }];self.mixerTapNode=mixer;
     } @catch(NSException *e) { return NO; }
     NSError *error=nil;[self.engine prepare];if(![self.engine startAndReturnError:&error])return NO;
     if(self.playbackEngine!=self.engine){[self.playbackEngine prepare];if(![self.playbackEngine startAndReturnError:&error])return NO;}
@@ -1307,7 +1330,7 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
                             if(assignmentDecision){
                                 NSString *action=[params[@"actie"] isKindOfClass:NSString.class]?params[@"actie"]:@"";
                                 NSString *ref=[params[@"referentie"] isKindOfClass:NSString.class]?params[@"referentie"]:@"";
-                                if(params.count==2&&([@[@"opnieuw",@"afsluiten",@"resultaat"] containsObject:action]||(!p.remote&&[@[@"memo",@"mondeling"] containsObject:action]))&&ref.length<=24&&ref.length>0){
+                                if(params.count==2&&([@[@"opnieuw",@"afsluiten",@"resultaat"] containsObject:action]||(!p.remote&&[@[@"memo",@"mondeling",@"herzien"] containsObject:action]))&&ref.length<=24&&ref.length>0){
                                     if(p.workLive){p.workSayInFlight=NO;p.workAudioSeen=NO;p.workAnswerAllowed=NO;p.workSayName=name;[p beginToolWait:tid kind:@"work_hermes" timeout:52];}
                                     else [p beginToolWait:tid kind:@"local_tool" timeout:14];
                                     [p emitWorkEvent:@{@"type":@"assignment_decision_stage",@"stage":@"dispatch",@"account":p.activeAccount?:@""}];
@@ -1491,8 +1514,15 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
             // once, invalidating every old tap/callback before reopening it.
             self.zeroRecoveryAttempted=YES;atomic_fetch_add(&callRouteRestarts,1);
             [self setPhase:@"connecting" message:@"Microfoon geeft digitale stilte. Focus herstelt het audiopad; spreek even."];
-            [self stopAudio];if(![self startAudio]){[self stop:YES reason:@"De standaardmicrofoon kon niet opnieuw starten."];return;}
-            [self waitForCapture:generation until:NSProcessInfo.processInfo.systemUptime+1.5 then:open];return;
+            [self stopAudio];
+            // Let the just-disposed HAL graph release on the run loop before
+            // allocating another one. This remains an unpaid explicit call.
+            NSUInteger graph=self.audioGeneration;__weak GskinPhonic*weak=self;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,300*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+                GskinPhonic*p=weak;if(!p||!zeroRecoveryCurrent(generation,p.generation,graph,p.audioGeneration,p.live,p.ready,p.socket!=nil))return;
+                if(![p startAudio]){[p stop:YES reason:@"De standaardmicrofoon kon niet opnieuw starten."];return;}
+                [p waitForCapture:generation until:NSProcessInfo.processInfo.systemUptime+1.5 then:open];
+            });return;
         }
         [self stop:YES reason:frames>0&&self.interactiveCaptureGuard?@"De standaardmicrofoon levert alleen digitale stilte. Spreek even en probeer opnieuw.":@"De standaardmicrofoon levert geen audio. Controleer het audiopad."];return;
     }
@@ -1837,6 +1867,36 @@ int gskin_phonic_verify_send_queue(void){
     if(total!=phonicSendMaxUnits*640||addPhonicSendUnit(q,[NSMutableData dataWithLength:1280]))return 7;
     // A closed sender accepts no further controls or audio. No real socket.
     FocusPhonicSender*sender=[[FocusPhonicSender alloc]initWithSocket:nil failure:nil];[sender close];if([sender enqueue:control]!=0||[sender enqueue:a]!=0)return 8;
+    return 0;
+}
+@interface FocusGraphCleanupFixture : NSObject
+@property NSMutableArray<NSString*> *trace;
+@property NSString *label;
+@property NSSet *nodes;
+@property BOOL voiceOn;
+@end
+@implementation FocusGraphCleanupFixture
+- (void)stop{[self.trace addObject:[self.label stringByAppendingString:@":stop"]];}
+- (void)reset{[self.trace addObject:[self.label stringByAppendingString:@":reset"]];}
+- (void)removeTapOnBus:(NSUInteger)bus{[self.trace addObject:[self.label stringByAppendingString:@":tap"]];}
+- (NSSet*)attachedNodes{return self.nodes;}
+- (void)disconnectNodeOutput:(id)node{[self.trace addObject:[self.label stringByAppendingString:@":disconnect"]];}
+- (void)detachNode:(id)node{[self.trace addObject:[self.label stringByAppendingString:@":detach"]];self.nodes=[NSSet set];}
+- (BOOL)isVoiceProcessingEnabled{return self.voiceOn;}
+- (BOOL)setVoiceProcessingEnabled:(BOOL)enabled error:(NSError**)error{self.voiceOn=enabled;[self.trace addObject:[self.label stringByAppendingString:@":voice-off"]];return YES;}
+@end
+int gskin_phonic_verify_graph_cleanup(void){
+    NSMutableArray *trace=[NSMutableArray new];
+    FocusGraphCleanupFixture*(^mock)(NSString*)=^FocusGraphCleanupFixture*(NSString*label){FocusGraphCleanupFixture*x=[FocusGraphCleanupFixture new];x.trace=trace;x.label=label;return x;};
+    FocusGraphCleanupFixture*engine=mock(@"graph"),*input=mock(@"input"),*mixer=mock(@"mix"),*player=mock(@"player");
+    engine.nodes=[NSSet setWithObject:player];input.voiceOn=YES;
+    releaseAudioGraph((AVAudioEngine*)engine,(AVAudioNode*)input,(AVAudioNode*)mixer,(AVAudioPlayerNode*)player,(AVAudioInputNode*)input);
+    if(![trace isEqual:@[@"player:stop",@"graph:stop",@"input:tap",@"mix:tap",@"graph:disconnect",@"graph:detach",@"input:voice-off",@"graph:reset"]]||input.voiceOn||engine.nodes.count)return 1;
+    // Untapped, failed setup graph: must stop/reset without looking up any
+    // uninstalled/lazy input/output node (fake has no such getters).
+    [trace removeAllObjects];releaseAudioGraph((AVAudioEngine*)engine,nil,nil,nil,nil);
+    if(![trace isEqual:@[@"graph:stop",@"graph:reset"]])return 2;
+    if(!zeroRecoveryCurrent(3,3,7,7,YES,NO,NO)||zeroRecoveryCurrent(3,4,7,7,YES,NO,NO)||zeroRecoveryCurrent(3,3,7,8,YES,NO,NO)||zeroRecoveryCurrent(3,3,7,7,NO,NO,NO)||zeroRecoveryCurrent(3,3,7,7,YES,YES,NO)||zeroRecoveryCurrent(3,3,7,7,YES,NO,YES))return 3;
     return 0;
 }
 int gskin_phonic_verify(void){

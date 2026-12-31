@@ -76,18 +76,38 @@ static int samCompletion(int state,BOOL matches,BOOL success){return matches&&st
 @property(nonatomic,copy) NSString *sleutel;
 @property int toestand;
 @property NSTimeInterval stilSinds;
+- (void)releasePlayer;
 @end
 @implementation GskinSamAudio
+- (void)releasePlayer {self.speler.delegate=nil;[self.speler stop];self.speler=nil;}
 - (void)audioPlayerDidFinishPlaying:(AVAudioPlayer*)player successfully:(BOOL)flag {
-    self.toestand=samCompletion(self.toestand,player==self.speler,flag);
+    if(player!=self.speler)return;
+    self.toestand=samCompletion(self.toestand,YES,flag);
+    if(self.toestand!=1)[self releasePlayer];
 }
 - (void)audioPlayerDecodeErrorDidOccur:(AVAudioPlayer*)player error:(NSError*)error {
-    self.toestand=samCompletion(self.toestand,player==self.speler,NO);
+    if(player!=self.speler)return;
+    self.toestand=samCompletion(self.toestand,YES,NO);
+    if(self.toestand!=1)[self releasePlayer];
 }
+@end
+@interface FocusSamPlaybackFixture : NSObject
+@property id delegate;
+@property BOOL stopped;
+@end
+@implementation FocusSamPlaybackFixture
+- (void)stop{self.stopped=YES;}
 @end
 int gskin_sam_audio_verify_completion(void){
     if(samCompletion(1,YES,YES)!=2||samCompletion(1,YES,NO)!=4)return 1;
     if(samCompletion(1,NO,YES)!=1||samCompletion(3,YES,YES)!=3||samCompletion(4,YES,YES)!=4||samCompletion(2,YES,YES)!=2)return 2;
+    // Selector-compatible test player; no actual output device or audio.
+    GskinSamAudio*sam=[GskinSamAudio new];FocusSamPlaybackFixture*p=[FocusSamPlaybackFixture new],*old=[FocusSamPlaybackFixture new];p.delegate=sam;sam.speler=(AVAudioPlayer*)p;sam.toestand=1;
+    [sam audioPlayerDidFinishPlaying:(AVAudioPlayer*)old successfully:YES];
+    if(sam.speler!=(AVAudioPlayer*)p||p.stopped||sam.toestand!=1)return 3;
+    [sam audioPlayerDidFinishPlaying:(AVAudioPlayer*)p successfully:YES];if(sam.speler||p.delegate||!p.stopped||sam.toestand!=2)return 4;
+    p=[FocusSamPlaybackFixture new];p.delegate=sam;sam.speler=(AVAudioPlayer*)p;sam.toestand=1;
+    [sam audioPlayerDecodeErrorDidOccur:(AVAudioPlayer*)p error:nil];if(sam.speler||p.delegate||!p.stopped||sam.toestand!=4)return 5;
     return 0;
 }
 int gskin_sam_audio(int opdracht, const char *identiteit, const unsigned char *audio, size_t lengte, double snelheid, double *gemiddeld, double *piek) {
@@ -99,7 +119,7 @@ int gskin_sam_audio(int opdracht, const char *identiteit, const unsigned char *a
         NSString *sleutel = identiteit ? @(identiteit) : nil;
         if(!sam){sam=[GskinSamAudio new];sam.toestand=4;}
         if (opdracht == 1 && audio && lengte && sleutel.length) {
-            sam.speler.delegate=nil;[sam.speler stop];sam.speler=nil;
+            [sam releasePlayer];
             sam.sleutel=sleutel;sam.toestand=4;sam.stilSinds=0;
             NSError *fout=nil;
             AVAudioPlayer *speler=[[AVAudioPlayer alloc] initWithData:[NSData dataWithBytes:audio length:lengte] error:&fout];
@@ -107,12 +127,12 @@ int gskin_sam_audio(int opdracht, const char *identiteit, const unsigned char *a
             sam.speler=speler;speler.delegate=sam;
             speler.enableRate=YES;speler.meteringEnabled=YES;speler.rate=snelheid;
             sam.toestand=1;
-            if(![speler prepareToPlay]||![speler play])sam.toestand=4;
+            if(![speler prepareToPlay]||![speler play]){sam.toestand=4;[sam releasePlayer];}
             toestand=sam.toestand;
         } else if (sam.sleutel&&(!sleutel||[sam.sleutel isEqualToString:sleutel])) {
             if (opdracht == 2) {
                 if(sam.toestand==1)sam.toestand=3;
-                sam.speler.delegate=nil;[sam.speler stop];sam.speler=nil;
+                [sam releasePlayer];
             }else if(sam.toestand==1){
                 // Delegate is the only success signal. If the device stops
                 // without a callback, allow brief callback delivery, then fail.
@@ -128,7 +148,7 @@ int gskin_sam_audio(int opdracht, const char *identiteit, const unsigned char *a
                 }else{
                     NSTimeInterval now=NSProcessInfo.processInfo.systemUptime;
                     if(!sam.stilSinds)sam.stilSinds=now;
-                    if(now-sam.stilSinds>1.0)sam.toestand=4;
+                    if(now-sam.stilSinds>1.0){sam.toestand=4;[sam releasePlayer];}
                 }
             }
             toestand=sam.toestand;

@@ -397,14 +397,23 @@ impl ScoutRegistration<'_>{
 impl Drop for ScoutRegistration<'_>{fn drop(&mut self){if let Some(id)=self.child.take(){crate::assignment_register::transition(self.owner,&id,"unknown","interrupted");}}}
 pub(crate) fn research_complete(capture:Option<&Value>)->bool{capture.is_some_and(|d|d["beschikbaar"]==true&&d["review_status"]!="gedeeltelijk")}
 pub(crate) async fn answer_capture_registered(account:&str,mode:&str,query:&str,question:&str,capture:&mut Option<Value>,turn:Option<&str>,background:bool,root:Option<&str>)->(String,Value){
+    answer_capture_registered_mode(account,mode,query,question,capture,turn,background,root,false).await
+}
+/// A native owner explicitly asked to replace a confirmed memo with one
+/// article's coherent takeaway. Only the already approved public query goes
+/// to the search provider; the output mode stays local and typed.
+pub(crate) async fn answer_capture_article_revision(account:&str,query:&str,capture:&mut Option<Value>,root:&str)->(String,Value){
+    answer_capture_registered_mode(account,"web",query,"Vat één relevant daadwerkelijk gelezen openbaar artikel samen in eigen woorden met de kernboodschap.",capture,None,true,Some(root),true).await
+}
+async fn answer_capture_registered_mode(account:&str,mode:&str,query:&str,question:&str,capture:&mut Option<Value>,turn:Option<&str>,background:bool,root:Option<&str>,single_article:bool)->(String,Value){
     let mut reg=ScoutRegistration{owner:account,root,child:None,counts:Mutex::new((0,0,0))};
-    let answer=answer_capture_impl(account,mode,query,question,capture,turn,background,&mut reg).await;
+    let answer=answer_capture_impl(account,mode,query,question,capture,turn,background,&mut reg,single_article).await;
     if let Some(id)=reg.child.clone(){let complete=research_complete(capture.as_ref());reg.stage(if complete{"completed"}else{"partial"});
         let saved=reg.root.is_none_or(|root|crate::assignment_register::research_result(account,root,&id,&answer.0.chars().take(1800).collect::<String>(),!complete));
         let (state,evidence)=if complete&&saved{("confirmed","result_ready")}else if capture.as_ref().is_some_and(|d|d["beschikbaar"]==true){("awaiting_daan","partial_result")}else{("failed","work_failed")};
         if !saved{if let Some(data)=capture.as_mut(){data["review_status"]=json!("gedeeltelijk");}}
         let transitioned=crate::assignment_register::transition(account,&id,state,evidence);
-        if saved&&transitioned&&matches!(state,"confirmed"|"awaiting_daan"){if let (Some(root),Some(data))=(reg.root,capture.as_ref()){
+        if !single_article&&saved&&transitioned&&matches!(state,"confirmed"|"awaiting_daan"){if let (Some(root),Some(data))=(reg.root,capture.as_ref()){
             if crate::notes_voice::retain_prepared_research(account,root,&id,query,data,&answer.0){
                 crate::assignment_register::log_event(account,&id,"prepared_product_retained","Gecontroleerde memo-inhoud bewaard","Alleen de bevestigde, al voorbereide openbare documentstructuur is tijdelijk lokaal beschikbaar.",false);
             }
@@ -413,7 +422,7 @@ pub(crate) async fn answer_capture_registered(account:&str,mode:&str,query:&str,
     }
     answer
 }
-async fn answer_capture_impl(account:&str,mode:&str,query:&str,question:&str,capture:&mut Option<Value>,turn:Option<&str>,background:bool,reg:&mut ScoutRegistration<'_>)->(String,Value){
+async fn answer_capture_impl(account:&str,mode:&str,query:&str,question:&str,capture:&mut Option<Value>,turn:Option<&str>,background:bool,reg:&mut ScoutRegistration<'_>,single_article:bool)->(String,Value){
     if !public_parameters(mode,query,question){return (if mode=="weer"{"Noem een openbare stad en nu, vandaag, morgen of de komende zeven dagen.".into()}else{"Gebruik een openbare zoekterm zonder privégegevens; noem zo nodig de openbare plaats of het onderwerp.".into()},json!([]))}
     if scout_probe_args(mode,query,question)||turn.is_some_and(scout_probe_intent){
         if !explicit_scout_probe(mode,query,question,turn)&&!turn.is_some_and(scout_probe_intent){return ("Ik test Scout alleen op jouw expliciete internettoegangsvraag.".into(),json!([]))}
@@ -466,10 +475,10 @@ async fn answer_capture_impl(account:&str,mode:&str,query:&str,question:&str,cap
     let base_deadline=tokio::time::Instant::now();
     let Some(_scout_job)=crate::office::begin(account,"onderzoek")else{return ("Scout is niet beschikbaar voor deze nieuwe openbare zoekopdracht.".into(),json!([]))};if !reg.begin(if query.trim().is_empty(){question}else{query}){return ("Ik kon de Scout-opdracht niet veilig registreren; er is geen bron opgevraagd.".into(),json!([]))}
     let last=RECIPE_CONTEXT.lock().ok().and_then(|r|r.as_ref().filter(|r|r.owner==account&&r.at.elapsed()<Duration::from_secs(3600)).cloned());
-    let (effective,recipe)=if mode=="web"{effective_recipe_query(query,question,turn,last.as_ref())}else{(query.into(),false)};
-    let local_scope=if mode=="web"&&!recipe{turn.and_then(local_review_scope).or_else(||local_review_scope(question)).or_else(||local_review_scope(query))}else{None};
+    let (effective,recipe)=if mode=="web"&&!single_article{effective_recipe_query(query,question,turn,last.as_ref())}else{(query.into(),false)};
+    let local_scope=if mode=="web"&&!recipe&&!single_article{turn.and_then(local_review_scope).or_else(||local_review_scope(question)).or_else(||local_review_scope(query))}else{None};
     let effective=if let Some(scope)=local_scope.as_ref(){let place=scope["plaats"].as_str().unwrap_or("");let wanted=norm_words(place);let words=norm_words(&effective);if !wanted.is_empty()&&!words.windows(wanted.len()).any(|x|x==wanted.as_slice()){format!("{} in {}",effective,place)}else{effective}}else{effective};
-    let deep=background&&mode=="web"&&!recipe&&reg.root.is_some();let deadline=base_deadline+Duration::from_secs(if deep{DEEP_RESEARCH_MAX_SECS-15}else if background{85}else{41});let desired=desired_review_count(turn.unwrap_or(question));
+    let deep=background&&mode=="web"&&!recipe&&reg.root.is_some();let deadline=base_deadline+Duration::from_secs(if deep{DEEP_RESEARCH_MAX_SECS-15}else if background{85}else{41});let desired=if single_article{1}else{desired_review_count(turn.unwrap_or(question))};
     let mut data=if deep{sources_deep_scope(account,&effective,local_scope.as_ref(),desired,reg).await}else{sources_with_scout_scope(mode,&effective,recipe,background||local_scope.is_some(),local_scope.as_ref()).await};
     if deep{data["deep_research"]=json!(true);data["desired_count"]=json!(desired);reg.stage("evaluating");
         let m=&data["research_metrics"];
@@ -489,6 +498,19 @@ async fn answer_capture_impl(account:&str,mode:&str,query:&str,question:&str,cap
     // Scout's page extracts are for local assessment, not verbatim memo
     // contents. Preserve the grounded answer plus actual source titles/links.
     *capture=Some(if data["bron_type"]=="scout"{let mut memo=data.clone();if let Some(items)=memo["items"].as_array_mut(){for item in items{if let Some(o)=item.as_object_mut(){o.remove("broninhoud");o.remove("samenvatting_zoekresultaat");}}}memo}else{data.clone()});
+    if single_article{
+        // Bypass list/comparison generation. One actually read page and a
+        // separately approved paraphrase is the entire requested product.
+        if data["bron_type"]=="scout"&&deadline>tokio::time::Instant::now()+Duration::from_secs(8){
+            if let Some(summary)=tokio::time::timeout_at(deadline,verified_single_source_partial(account,query,&data)).await.ok().flatten(){
+                let answer=summary["samenvatting"].as_str().unwrap_or("").to_owned();
+                if let Some(memo)=capture.as_mut(){memo["review_status"]=json!("beoordeeld");memo["partial_source_summary"]=summary;}
+                return (answer,json!([]))
+            }
+        }
+        if let Some(memo)=capture.as_mut(){memo["review_status"]=json!("gedeeltelijk");}
+        return ("Ik kon geen bruikbare samenvatting van één werkelijk gelezen artikel bevestigen. De bestaande memo blijft ongewijzigd.".into(),json!([]))
+    }
     // Dutch, explicitly requested and complete recipe available from the
     // documented source: read the actual bounded content, skip the model.
     if let Some(spoken)=data["recept_spraak"].as_str().filter(|v|!v.is_empty()&&v.chars().count()<=1180){return (spoken.to_owned(),json!([]))}
@@ -721,7 +743,7 @@ async fn verified_single_source_partial(owner:&str,query:&str,data:&Value)->Opti
     let row=single_read_source(data)?;let excerpt=row["broninhoud"].as_str()?;
     let title=row["titel"].as_str()?;let url=row["url"].as_str()?;
     let input=json!({"beschikbaar":true,"bron_type":"scout","deep_research":true,"bronnen_gevonden":1,"bronnen_gelezen":1,"items":[row.clone()]});
-    let question=format!("Onderwerp: {query}. Geef een zakelijke samenvatting van maximaal 80 woorden in eigen woorden van uitsluitend het daadwerkelijk geraadpleegde gedeelte van deze ene openbare bron. Geen citaten of letterlijk overgenomen zinnen, geen rangschikking of definitieve vergelijking, geen onbevestigde beweringen. Vermeld geen wapen- of uitrustingsdetails, aanvaltijden, tactieken of slachtofferlijsten bij geweldsincidenten. Als het gelezen gedeelte onvoldoende is voor een feitelijke samenvatting, antwoord uitsluitend: Geen bruikbare bevestigde samenvatting.");
+    let question=format!("Onderwerp: {query}. Geef een zakelijke samenvatting van maximaal 80 woorden in eigen woorden van uitsluitend het daadwerkelijk geraadpleegde gedeelte van deze ene openbare bron. Maak duidelijk wat de kernboodschap of belangrijkste onderbouwde bevinding uit dat artikel is, zonder eigen onbevestigde conclusies. Geen citaten of letterlijk overgenomen zinnen, geen rangschikking of definitieve vergelijking, geen onbevestigde beweringen. Vermeld geen wapen- of uitrustingsdetails, aanvaltijden, tactieken of slachtofferlijsten bij geweldsincidenten. Als het gelezen gedeelte onvoldoende is voor een feitelijke samenvatting, antwoord uitsluitend: Geen bruikbare bevestigde samenvatting.");
     let (answer,approved)=analyse_sources_for_owner_reviewed("web",&question,&input,Some(owner),true).await;
     if !approved||!partial_paraphrase_valid(&answer,excerpt)||row["samenvatting_zoekresultaat"].as_str().is_some_and(|s|!partial_paraphrase_valid(&answer,s)){return None}
     crate::office::log_event(owner,"onderzoek","partial_source_summary_verified","Voorlopige bronbevinding","Eén daadwerkelijk gelezen openbare bron is apart inhoudelijk gecontroleerd; geen definitieve vergelijking.",false);
