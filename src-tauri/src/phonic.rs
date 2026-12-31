@@ -131,6 +131,18 @@ fn assignment_already_acted(owner:&str,provided:&str)->bool{
     let rev=ASSIGNMENT_COMPLETED_REV.load(Ordering::Acquire);
     ASSIGNMENT_ACTED.lock().ok().is_some_and(|rows|rows.iter().any(|(o,r,reference)|o==owner&&*r==rev&&assignment_parameter_matches(provided,reference)))
 }
+fn duplicate_retry_reply(raw:&Value,reference:&str)->(&'static str,&'static str,bool){
+ let mut rows=raw["assignments"].as_array().into_iter().flatten().filter(|r|r["parent"].is_null()&&r["kind"]=="research"&&r["reference"].as_str().is_some_and(|r|assignment_parameter_matches(reference,r)));
+ let Some(r)=rows.next()else{return ("information","Ik kan de actuele opdrachtstatus niet bevestigen. Er is niets opnieuw gestart.",true)};
+ if rows.next().is_some(){return ("information","Ik kan de exacte opdracht niet bevestigen. Er is niets opnieuw gestart.",true)}
+ match r["status"].as_str(){
+  Some("running") if r["runtime_active"]==true =>("accepted","Dezelfde opdracht is hervat en loopt. Je hoeft niets opnieuw te bevestigen.",true),
+  Some("awaiting_daan") if r["pending_reason"]=="team_continues"=>("information","Dezelfde opdracht heeft een vervolg ingepland. Er is geen tweede onderzoek gestart.",true),
+  Some("failed")=>("information","De vorige poging is mislukt. Er is nog geen nieuwe herstart bevestigd.",true),
+  Some("confirmed")=>("information","De opdracht staat als afgerond geregistreerd. Ik heb niets opnieuw gestart.",true),
+  _=>("information","Ik kan een nieuwe herstart nog niet bevestigen. Ik start niets dubbel.",true),
+ }
+}
 fn remember_assignment_action(owner:&str,refs:&[String]){
     let rev=ASSIGNMENT_COMPLETED_REV.load(Ordering::Acquire);
     if let Ok(mut rows)=ASSIGNMENT_ACTED.lock(){rows.retain(|(o,r,_)|o==owner&&*r==rev);for reference in refs{if !rows.iter().any(|(_,_,old)|old==reference)&&rows.len()<8{rows.push((owner.into(),rev,reference.clone()))}}}
@@ -2014,7 +2026,9 @@ fn direct_design_revision(owner:&str,turn:&str,reply:bool)->DesignTurn{
 }
 fn direct_reoffer(owner:&str,turn:&str,detached_grant:bool)->bool{
     if !notes_background_ok(owner)||crate::screen_lock::locked(){return false}
-    let Some(reference)=direct_reoffer_reference(turn,&central_candidates(owner),&reoffer_context(owner))else{return false};
+    let candidates=central_candidates(owner);let rev=ASSIGNMENT_COMPLETED_REV.load(Ordering::Acquire);
+    let confirmed=with_assignment_controller(owner,|c|c.retry_confirmation_reference(rev,turn,&candidates)).flatten();
+    let Some(reference)=confirmed.or_else(||direct_reoffer_reference(turn,&candidates,&reoffer_context(owner)))else{return false};
     launch_exact_reoffer(owner,&reference,detached_grant)
 }
 // One local semantic interpretation only when the owner's request has
@@ -2067,7 +2081,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                     DesignTurn::NotRequested=>{}
                 }
             }
-            if assignment_already_acted(&owner,reference){assignment_audit(&owner,"duplicate_decision_suppressed");let active_retry=action=="opnieuw"&&central_candidates(&owner).iter().any(|c|assignment_parameter_matches(reference,&c.reference)&&!c.waiting&&crate::assignment_register::state(&owner,&c.root).as_deref()==Some("running"));if active_retry{reply_status("accepted","Ik heb de opdracht hervat. Je kunt de verbinding sluiten.",None,true);}else{reply_status("already_handled","Deze keuze is al verwerkt.",None,false);}return}
+            if assignment_already_acted(&owner,reference){assignment_audit(&owner,"duplicate_decision_suppressed");if action=="opnieuw"{let (status,answer,speak)=duplicate_retry_reply(&crate::assignment_register::snapshot(&owner),reference);reply_status(status,answer,None,speak);}else{reply_status("already_handled","Deze keuze is al verwerkt.",None,false);}return}
             if !is_remote{if let Some(result)=begin_entity_choice(&owner,spoken,None){match result{Ok(())=>reply_status("accepted","Ik heb de bedoelde openbare bron bevestigd als jouw keuze. Ik vervolg dezelfde opdracht.",None,true),Err(reason)=>reply_status("blocked",reason,None,true)}return}}
             // The true owner can name the latest memo naturally, or answer a
             // scoped clarification about it in the next call. The provider
@@ -2112,7 +2126,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                     if let Some(target)=reoffer_target(spoken,&candidates,&reoffer_context(&owner)){
                         if assignment_already_acted(&owner,&target){
                             assignment_audit(&owner,"duplicate_decision_suppressed");
-                            reply_status("accepted","Ik heb deze opdracht al hervat.",None,true);
+                            let (status,answer,speak)=duplicate_retry_reply(&crate::assignment_register::snapshot(&owner),&target);reply_status(status,answer,None,speak);
                             return;
                         }
                     }
@@ -2124,7 +2138,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                 let (presented,pending)=with_assignment_controller(&owner,|c|(c.context(revision),c.pending(revision).cloned())).unwrap_or_default();
                 let offered:Vec<(String,String)>=candidates.iter().filter_map(|c|crate::assignment_register::presented_output(&owner,&c.root,&c.reference).map(|d|(c.reference.clone(),d))).collect();
                 let choosing_target=pending.as_ref().is_some_and(|p|revision>p.turn&&p.heard&&p.target_choice&&p.action==Action::Retry&&spoken_refs.len()==1&&p.refs.contains(&spoken_refs[0])&&short_retry_target_answer(spoken,&spoken_refs[0]));
-                let intent=if choosing_target{crate::assignment_conversation::Intent::clear(Action::Retry,spoken_refs.clone(),spoken)}else if let Some(fast)=fast_central_intent(spoken,&spoken_refs,hint,&allowed){fast}else{crate::assignment_conversation::classify(spoken,&candidates,&presented,pending.as_ref(),&offered,hint,&hinted).await};
+                let intent=if choosing_target{crate::assignment_conversation::Intent::clear(Action::Retry,spoken_refs.clone(),spoken)}else if pending.as_ref().is_some_and(|p|p.action==Action::Retry&&p.heard&&!p.target_choice&&p.refs.len()==1&&revision>p.turn)&&crate::assignment_conversation::retry_affirmative(spoken){crate::assignment_conversation::Intent::clear(Action::Affirm,vec![],spoken)}else if let Some(fast)=fast_central_intent(spoken,&spoken_refs,hint,&allowed){fast}else{crate::assignment_conversation::classify(spoken,&candidates,&presented,pending.as_ref(),&offered,hint,&hinted).await};
                 if ASSIGNMENT_TURN_REV.load(Ordering::Acquire)!=expected_raw||ASSIGNMENT_SESSION_REV.load(Ordering::Acquire)!=expected_session||!actief()||!crate::verified_work_owner(&owner)||crate::screen_lock::locked(){reply_status("blocked","Wacht op de nieuwe keuze; er is niets gewijzigd.",None,false);return}
                 if intent.grounded(spoken)&&intent.action.product(){
                     let actual:Vec<&crate::assignment_conversation::Candidate>=candidates.iter().filter(|c|spoken_refs.contains(&c.reference)||spoken_refs.is_empty()&&presented.len()==1&&presented[0]==c.reference).collect();
@@ -3128,6 +3142,16 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
         let mut cfg=configuration(&m.start);configure_melding(&mut cfg,&m);
         assert_eq!(cfg["welcome_message"],expected);assert_eq!(m.feiten,input);
         assert!(cfg["system_prompt"].as_str().unwrap().contains("fie-le"));
+    }
+    #[test]
+    fn duplicate_retry_only_reports_actual_durable_state(){
+       let row=|state:&str,active:bool,reason:&str|json!({"assignments":[{"reference":"2026-0014","parent":null,"kind":"research","status":state,"runtime_active":active,"pending_reason":reason}]});
+       assert_eq!(duplicate_retry_reply(&row("running",true,""),"14").0,"accepted");
+       assert_ne!(duplicate_retry_reply(&row("running",false,""),"14").0,"accepted");
+       assert!(duplicate_retry_reply(&row("failed",false,""),"14").1.contains("nog geen nieuwe"));
+       assert!(duplicate_retry_reply(&row("awaiting_daan",false,"team_continues"),"14").1.contains("ingepland"));
+       assert_ne!(duplicate_retry_reply(&row("confirmed",false,""),"14").0,"accepted");
+       assert_ne!(duplicate_retry_reply(&row("running",true,""),"15").0,"accepted");
     }
     #[test] fn retry_blocker_zero_workpackage_is_actionable(){
         let msg=retry_blocker_message("retry_unstarted_intent_missing","4");assert!(msg.contains("Opdracht 4")&&msg.contains("onderwerp")&&msg.contains("nog geen gestart"));

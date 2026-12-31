@@ -830,7 +830,7 @@ def deep_sufficient(rows,scope,desired=5,comparison=False):
             if r.get("plaats")==scope["plaats"] and r.get("aantal",0)>0:names.add(" ".join(words(r.get("naam",""))))
     return len(names)>=desired
 
-def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda *_:None,client_class=None,registry=None,cooldown=provider_backoff,read_page=None,pause=time.sleep,checker=None,tavily_count=0,ask_tavily=None,recipe=False,comparison=False,comparison_attempt=0,known_fingerprints=None,verified_urls=None,refinements=None,tavily_fingerprints=None,attempt_hook=None,discovery_hook=None,known_discovered=None,prior_candidates=None,read_hook=None):
+def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda *_:None,client_class=None,registry=None,cooldown=provider_backoff,read_page=None,pause=time.sleep,checker=None,tavily_count=0,ask_tavily=None,recipe=False,comparison=False,comparison_attempt=0,known_fingerprints=None,verified_urls=None,refinements=None,tavily_fingerprints=None,attempt_hook=None,discovery_hook=None,known_discovered=None,prior_candidates=None,read_hook=None,sustained=False):
     """Search independent enabled providers, then try distinct query variants
     and more results from healthy providers within the same assignment budget.
     Retain verified evidence across rounds and respect all provider backoffs."""
@@ -849,15 +849,16 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
         registry={};client_class=None
     local_review=deep_scope(local_review)
     comparison=comparison is True and not local_review and not recipe
-    prior_fingerprints={v for v in (known_fingerprints or [])[:600] if isinstance(v,str) and re.fullmatch(r"[a-f0-9]{64}",v)} if comparison and isinstance(known_fingerprints,list) else set()
-    known_urls={v for v in (verified_urls or [])[:300] if isinstance(v,str) and len(v)<=700} if comparison and isinstance(verified_urls,list) else set()
-    known_discovered={v for v in (known_discovered or [])[:300] if isinstance(v,str) and len(v)<=700} if comparison and isinstance(known_discovered,list) else set()
+    sustained=(sustained is True or comparison) and not local_review and not recipe
+    prior_fingerprints={v for v in (known_fingerprints or [])[:600] if isinstance(v,str) and re.fullmatch(r"[a-f0-9]{64}",v)} if sustained and isinstance(known_fingerprints,list) else set()
+    known_urls={v for v in (verified_urls or [])[:300] if isinstance(v,str) and len(v)<=700} if sustained and isinstance(verified_urls,list) else set()
+    known_discovered={v for v in (known_discovered or [])[:300] if isinstance(v,str) and len(v)<=700} if sustained and isinstance(known_discovered,list) else set()
     broad_pending=comparison and len(known_discovered)<150
-    max_batches=24 if broad_pending else DEEP_MAX_BATCHES
-    max_candidates=180 if comparison else DEEP_MAX_CANDIDATES
-    max_reads=max_candidates if comparison else DEEP_MAX_READS
+    max_batches=24 if sustained else DEEP_MAX_BATCHES
+    max_candidates=180 if sustained else DEEP_MAX_CANDIDATES
+    max_reads=max_candidates if sustained else DEEP_MAX_READS
     def receipt(rows):
-        if not comparison or not discovery_hook or not rows:return True
+        if not sustained or not discovery_hook or not rows:return True
         metadata=[{k:r.get(k) for k in ("url","titel","bron","brontype","research_lens","datum","bronstatus","read_outcome")} for r in rows]
         return all(discovery_hook(metadata[i:i+10]) for i in range(0,len(metadata),10))
     used_fingerprints=[];provider_failures={};provider_skips={}
@@ -921,11 +922,17 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
             extra += [(name,provider,page,query) for page in (2,3,4,5) for name,provider in engines]
             plans+=extra
         plans=list(dict.fromkeys(plans))
+    if sustained and not comparison:
+        # Broad generic/editorial queries retain their exact topic/date. No
+        # review-park vocabulary is injected. Only genuine additional pages
+        # of enabled providers are tried, fingerprint-deduplicated by root.
+        plans+= [(name,provider,page,q) for page in (2,3,4,5) for q in dict.fromkeys((query,alternate)) for name,provider in engines]
+        plans=list(dict.fromkeys(plans))
     planned_batches=min(max_batches,len(plans))
     rows=[];seen=set();issues=[];used=[];blocked=set();batches=0;successful=0;attempted=0;inspected=0;domain_counts={};stop_reason="planning_uitgeput";attempted_urls=set();lens_attempts={};reused_count=0
     def append_prior(limit):
         nonlocal reused_count
-        if not comparison or not isinstance(prior_candidates,list):return
+        if not sustained or not isinstance(prior_candidates,list):return
         for row in prior_candidates[:180]:
             if reused_count>=limit or len(rows)>=max_candidates:break
             if not isinstance(row,dict):continue
@@ -936,15 +943,15 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
             except Exception:continue
             if row.get("brontype") not in ("primaire_bron","publicatie","ervaringsbericht") or row.get("research_lens") not in ("official","reviews","experiences","provider","general") or not text(row.get("titel"),180):continue
             domain=scout_domain(u)
-            if not comparison and domain_counts.get(domain,0)>=4:continue
+            if not sustained and domain_counts.get(domain,0)>=4:continue
             r={k:row.get(k) for k in ("url","titel","bron","brontype","research_lens","datum")};r["bronstatus"]="zoekfragment"
             rows.append(r);seen.add(u);domain_counts[domain]=domain_counts.get(domain,0)+1;reused_count+=1
     def read_candidates(limit=6):
         nonlocal attempted,inspected
         # First use already received, not-yet-attempted independent candidates
         # before spending more queries. Preserve candidate relevance order.
-        eligible=[r for r in rows if (comparison or r["brontype"]!="ervaringsbericht") and r["url"] not in attempted_urls and r["url"] not in known_urls]
-        if comparison:
+        eligible=[r for r in rows if (sustained or r["brontype"]!="ervaringsbericht") and r["url"] not in attempted_urls and r["url"] not in known_urls]
+        if sustained:
             # A real diverse shortlist, not first-host saturation.
             first=[];rest=[];domains=set()
             for r in eligible:
@@ -953,10 +960,10 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
                 else:rest.append(r)
             eligible=first+rest
             eligible.sort(key=lambda r:r.get("focused_entity_gap") is not True)
-        targets=eligible[:min(limit,3 if comparison else limit,max_reads-attempted)]
+        targets=eligible[:min(limit,3 if sustained else limit,max_reads-attempted)]
         if not targets or deadline-time.monotonic()<.5:return False
         attempted_urls.update(r["url"] for r in targets);out=queue.Queue();slots=threading.Semaphore(3)
-        if comparison:
+        if sustained:
             # Three actual read jobs at a time; write a metadata-only attempt
             # receipt before starting each bounded public-page worker.
             for r in targets:r["read_outcome"]="attempted"
@@ -975,15 +982,15 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
             try:r,value,started=out.get(timeout=max(.01,deadline-time.monotonic()))
             except queue.Empty:break
             if not started:continue
-            if not comparison:attempted+=1
+            if not sustained:attempted+=1
             if value and value.get("bronstatus")=="gelezen":r.update(value);inspected+=1;r["read_outcome"]="read"
             else:r["read_outcome"]="unavailable"
             finished.append(r)
         if not receipt(finished):return False
-        if comparison and read_hook:
+        if sustained and read_hook:
             actual=[r for r in finished if r.get("bronstatus")=="gelezen"]
             if any(not read_hook(actual[i:i+2]) for i in range(0,len(actual),2)):return False
-        if comparison:
+        if sustained:
             linked=[];topic_words={w for w in words(query) if len(w)>=3 and w not in SEARCH_FILLERS and w not in SCOUT_NOISE}
             for r in targets:
                 if r.get("bronstatus")!="gelezen":continue
@@ -1007,9 +1014,10 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
         progress("sources",batches,len(rows),inspected)
         return True
     def sufficient():
+        if sustained:return False
         return any(r.get("recipe_evidence") for r in rows) if recipe else deep_sufficient(rows,local_review,desired,comparison)
-    if comparison and not broad_pending:
-        append_prior(180)
+    if sustained and not broad_pending:
+        append_prior(12)
         # Use the already discovered candidates first, without another search.
         while read_candidates():pass
     deferred={}
@@ -1038,14 +1046,14 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
                 deferred.setdefault(provider,(name,provider,page,q))
             issues.append("zoekdienst_wachttijd")
             continue
-        if page>1 and provider!="tavily" and name not in used and not (comparison and prior_fingerprints):continue
-        if comparison:
+        if page>1 and provider!="tavily" and name not in used and not (sustained and prior_fingerprints):continue
+        if sustained:
             if provider=="tavily" and isinstance(tavily_fingerprints,list) and page<len(tavily_fingerprints) and isinstance(tavily_fingerprints[page],str) and re.fullmatch(r"[a-f0-9]{64}",tavily_fingerprints[page]):fingerprint=tavily_fingerprints[page]
             else:fingerprint=hashlib.sha256((provider+"\x1f"+str(page)+"\x1f"+" ".join(q.lower().split())).encode()).hexdigest()
             if fingerprint in prior_fingerprints or fingerprint in used_fingerprints:continue
         if batches:pause(min(2,max(0,deadline-time.monotonic()-1)))
         if deadline-time.monotonic()<1:stop_reason="tijdslimiet";break
-        if comparison:
+        if sustained:
             if attempt_hook and not attempt_hook(fingerprint):break
             used_fingerprints.append(fingerprint)
         batches+=1
@@ -1075,10 +1083,10 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
         fresh=[]
         for r in candidates:
             domain=scout_domain(r["url"])
-            if r["url"] in seen or domain_counts.get(domain,0)>=(4 if local_review or comparison else 2):continue
+            if r["url"] in seen or domain_counts.get(domain,0)>=(4 if local_review or sustained else 2):continue
             if len(rows)>=max_candidates:break
             seen.add(r["url"]);domain_counts[domain]=domain_counts.get(domain,0)+1
-            if comparison:
+            if sustained:
                 r["research_lens"]=lens_queries.get(q,"provider" if provider=="tavily" else "general")
                 if isinstance(refinements,list) and q in refinements and provider!="tavily":r["focused_entity_gap"]=True
             rows.append(r);fresh.append(r)
@@ -1086,16 +1094,16 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
         progress("batch",batches,len(rows),inspected)
         if broad_pending:
             if len(known_discovered|seen)>=150:break
-        else:read_candidates()
+        elif not sustained:read_candidates()
     # A provider cooldown or exhausted search plan must not discard already
     # received valid candidates. Finish their reads within the existing task
     # deadline and cap, with no new search request and no repeated URL.
-    if comparison:append_prior(180)
+    if sustained:append_prior(180)
     while not sufficient() and read_candidates():pass
     if sufficient():stop_reason="bevestigde_selectie"
     elif deadline-time.monotonic()<.5:stop_reason="tijdslimiet"
     read_domains={scout_domain(r["url"]) for r in rows if r["bronstatus"]=="gelezen"}
-    metrics={"planned_batches":planned_batches,"attempted_batches":batches,"successful_batches":successful,"candidates":len(rows),"read_attempts":attempted,"read_pages":inspected,"candidate_domains":len(domain_counts),"read_domains":len(read_domains),"primary_read":sum(r["bronstatus"]=="gelezen" and r["brontype"]=="primaire_bron" for r in rows),"stop_reason":stop_reason,**({"comparison_lens_attempts":lens_attempts,"reused_candidates":reused_count,"unattempted_candidates":sum(r["url"] not in attempted_urls and r["url"] not in known_urls for r in rows),"new_unique_candidates":len(seen-known_discovered),"provider_failures":provider_failures,"provider_skips":provider_skips} if comparison else {})}
+    metrics={"planned_batches":planned_batches,"attempted_batches":batches,"successful_batches":successful,"candidates":len(rows),"read_attempts":attempted,"read_pages":inspected,"candidate_domains":len(domain_counts),"read_domains":len(read_domains),"primary_read":sum(r["bronstatus"]=="gelezen" and r["brontype"]=="primaire_bron" for r in rows),"stop_reason":stop_reason,**({"comparison_lens_attempts":lens_attempts,"reused_candidates":reused_count,"unattempted_candidates":sum(r["url"] not in attempted_urls and r["url"] not in known_urls for r in rows),"new_unique_candidates":len(seen-known_discovered),"provider_failures":provider_failures,"provider_skips":provider_skips} if sustained else {})}
     if recipe:
         hit=next((r["recipe_evidence"] for r in rows if r.get("recipe_evidence")),None)
         if not hit:return {**failed("Geen volledig gecontroleerd recept met ingrediënten en bereidingsstappen gevonden."),"research_metrics":metrics}
@@ -1116,16 +1124,16 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
     for r in ordered:
         size=len(json.dumps(r,ensure_ascii=False).encode())
         if len(selected)>=22 or wire+size>(65_000 if comparison else 100_000):break
-        selected.append({k:v for k,v in r.items() if k!="read_outcome"} if comparison and discovery_hook else r);wire+=size
-    receipts=[{k:r.get(k) for k in ("url","titel","bron","brontype","research_lens","datum","bronstatus","read_outcome")} for r in rows] if comparison and not discovery_hook else []
-    return {"research_metrics":metrics,"review_comparison":comparison,**({"discovery_receipts":receipts,"query_fingerprints":used_fingerprints} if comparison else {}),"beschikbaar":True,"bron":"Scout: openbare webzoekresultaten via "+", ".join(dict.fromkeys(used)),"bron_type":"scout","opgehaald":now().isoformat(),"bronnen_gevonden":len(rows),"bronnen_gelezen":inspected,"batches":batches,"bronpogingen":list(dict.fromkeys(issues))[:8],"items":selected,"beperking":f"{inspected} van {len(rows)} unieke bronkandidaten hadden leesbare gecontroleerde openbare pagina-inhoud. Overige zijn alleen zoekfragmenten. Een bronkandidaat is geen bevestiging van een feit; noem onzekerheid, datum en bron, geen lange passages."}
+        selected.append({k:v for k,v in r.items() if k!="read_outcome"} if sustained and discovery_hook else r);wire+=size
+    receipts=[{k:r.get(k) for k in ("url","titel","bron","brontype","research_lens","datum","bronstatus","read_outcome")} for r in rows] if sustained and not discovery_hook else []
+    return {"research_metrics":metrics,"review_comparison":comparison,"sustained_search":sustained,**({"discovery_receipts":receipts,"query_fingerprints":used_fingerprints} if sustained else {}),"beschikbaar":True,"bron":"Scout: openbare webzoekresultaten via "+", ".join(dict.fromkeys(used)),"bron_type":"scout","opgehaald":now().isoformat(),"bronnen_gevonden":len(rows),"bronnen_gelezen":inspected,"batches":batches,"bronpogingen":list(dict.fromkeys(issues))[:8],"items":selected,"beperking":f"{inspected} van {len(rows)} unieke bronkandidaten hadden leesbare gecontroleerde openbare pagina-inhoud. Overige zijn alleen zoekfragmenten. Een bronkandidaat is geen bevestiging van een feit; noem onzekerheid, datum en bron, geen lange passages."}
 
-def deep_search(query,local_review=None,desired=5,progress=lambda *_:None,budget=360,tavily_count=0,ask_tavily=None,recipe=False,comparison=False,comparison_attempt=0,known_fingerprints=None,verified_urls=None,refinements=None,tavily_fingerprints=None,attempt_hook=None,discovery_hook=None,known_discovered=None,prior_candidates=None,read_hook=None):
+def deep_search(query,local_review=None,desired=5,progress=lambda *_:None,budget=360,tavily_count=0,ask_tavily=None,recipe=False,comparison=False,comparison_attempt=0,known_fingerprints=None,verified_urls=None,refinements=None,tavily_fingerprints=None,attempt_hook=None,discovery_hook=None,known_discovered=None,prior_candidates=None,read_hook=None,sustained=False):
     if not safe_query(query):return failed("Zoek alleen met korte, openbare trefwoorden zonder privégegevens.")
     query=research_query(query)
     if not query:return failed("Geen bruikbaar openbaar zoekonderwerp meegegeven.")
-    deadline=time.monotonic()+max(8,min(540 if comparison else 360,int(budget)))
-    result=deep_scout_search(query,deadline-(0 if local_review else 4),local_review,desired,progress,tavily_count=tavily_count,ask_tavily=ask_tavily,recipe=recipe,comparison=comparison,comparison_attempt=comparison_attempt,known_fingerprints=known_fingerprints,verified_urls=verified_urls,refinements=refinements,tavily_fingerprints=tavily_fingerprints,attempt_hook=attempt_hook,discovery_hook=discovery_hook,known_discovered=known_discovered,prior_candidates=prior_candidates,read_hook=read_hook)
+    deadline=time.monotonic()+max(8,min(540 if comparison or sustained else 360,int(budget)))
+    result=deep_scout_search(query,deadline-(0 if local_review else 4),local_review,desired,progress,tavily_count=tavily_count,ask_tavily=ask_tavily,recipe=recipe,comparison=comparison,comparison_attempt=comparison_attempt,known_fingerprints=known_fingerprints,verified_urls=verified_urls,refinements=refinements,tavily_fingerprints=tavily_fingerprints,attempt_hook=attempt_hook,discovery_hook=discovery_hook,known_discovered=known_discovered,prior_candidates=prior_candidates,read_hook=read_hook,sustained=sustained)
     if not result.get("beschikbaar") and not local_review and not recipe and not comparison:
         alternate=encyclopedia(query,min(time.monotonic()+4,deadline))
         if alternate:return alternate
@@ -1299,7 +1307,7 @@ def main(d):
             line=sys.stdin.readline(1000)
             try:return json.loads(line).get("ok") is True
             except Exception:return False
-        return deep_search(q,d.get("local_review"),d.get("desired",5),progress,d.get("budget_sec",360),d.get("tavily_count",0),ask_tavily,d.get("recept") is True,d.get("review_comparison") is True,d.get("comparison_attempt",0),d.get("known_fingerprints"),d.get("verified_urls"),d.get("refinements"),d.get("tavily_fingerprints"),attempt_hook if d.get("durable_evidence") is True else None,discovery_hook if d.get("durable_evidence") is True else None,d.get("known_discovered"),d.get("prior_candidates"),read_hook if d.get("durable_evidence") is True else None)
+        return deep_search(q,d.get("local_review"),d.get("desired",5),progress,d.get("budget_sec",360),d.get("tavily_count",0),ask_tavily,d.get("recept") is True,d.get("review_comparison") is True,d.get("comparison_attempt",0),d.get("known_fingerprints"),d.get("verified_urls"),d.get("refinements"),d.get("tavily_fingerprints"),attempt_hook if d.get("durable_evidence") is True else None,discovery_hook if d.get("durable_evidence") is True else None,d.get("known_discovered"),d.get("prior_candidates"),read_hook if d.get("durable_evidence") is True else None,d.get("sustained_search") is True)
     if mode=="verkeer":return traffic(q)
     if mode in ("nieuws","web"):return search(mode,q,d.get("recept") is True,d.get("scout") is True,d.get("budget_sec",25),d.get("local_review"))
     return failed("Onbekende openbare bron.")

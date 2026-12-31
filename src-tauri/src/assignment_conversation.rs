@@ -45,6 +45,13 @@ pub(crate) fn reoffer_request_candidate(turn:&str)->bool{
  if words.len()>90||competing_choices(&words)||has(&["niet","geen","stop","afsluiten","afsluit","annuleer","annuleren","waarom","wanneer","hoe","memo","notitie","briefje","herzien","wijzig","vervang","voorbeeld","stel","misschien","status","afgerond","afgehandeld"]){return false}
  (has(&["opdracht","onderzoek","taak","referentie","nummer"])||has(&["team","scout"])&&has(&["dit","dat","het","hiermee","ermee","hier","daar"]))&&has(&["je","jij","sam","u","jullie","wil","wilt","wilde","wou","kun","kan","kunt","moet","graag","alsjeblieft","opnieuw","weer","nogmaals","team"])
 }
+/// A short affirmative is meaningful only after an exact native retry
+/// question was actually heard. Do not treat status, cancellation,
+/// changed scope or a provider hint as an affirmative retry.
+pub(crate) fn retry_affirmative(turn:&str)->bool{
+ let words=reoffer_words(turn);let joined=words.join(" ");
+ matches!(joined.as_str(),"ja"|"ja graag"|"ja doe maar"|"doe maar"|"ja dat mag"|"akkoord"|"ja akkoord"|"klopt"|"ja dat klopt"|"ja inderdaad"|"inderdaad"|"ja precies"|"ja dat is de bedoeling"|"dat is de bedoeling"|"ja dat wil ik"|"ja doe dat"|"ja graag doen"|"ja hoor"|"zeker"|"ja zeker"|"graag"|"ja dat bedoel ik"|"dat bedoel ik")
+}
 pub(crate) fn explicit_continue_research(turn:&str)->bool{
  let words=reoffer_words(turn);let has=|ws:&[&str]|words.iter().any(|w|ws.contains(&w.as_str()));
  if competing_choices(&words)||has(&["niet","geen","stop","afsluiten","afsluit","annuleer","annuleren","waarom","wanneer","hoe","memo","notitie","briefje","herzien","wijzig","vervang","voorbeeld","stel","misschien","status","afgerond","afgehandeld"]){return false}
@@ -77,6 +84,13 @@ impl Conversation{
  pub(crate) fn set_decision(&mut self,id:String){if let Some(p)=self.pending.as_mut(){p.decision=Some(id)}}
  pub(crate) fn heard(&mut self,turn:u64)->Option<(String,String)>{let p=self.pending.as_mut().filter(|p|p.turn==turn)?;p.heard=true;Some((p.refs.first()?.clone(),p.decision.clone().unwrap_or_default()))}
  pub(crate) fn heard_id(&mut self,id:&str)->Option<(String,Action)>{let p=self.pending.as_mut().filter(|p|p.decision.as_deref()==Some(id))?;p.heard=true;Some((p.refs.first()?.clone(),if p.target_choice{Action::Unclear}else{p.action}))}
+ pub(crate) fn retry_confirmation_reference(&self,turn_no:u64,turn:&str,candidates:&[Candidate])->Option<String>{
+  if !retry_affirmative(turn){return None}
+  let p=self.pending(turn_no).filter(|p|turn_no>p.turn&&p.heard&&!p.target_choice&&p.action==Action::Retry&&p.refs.len()==1)?;
+  let reference=p.refs.first()?;
+  if self.already(turn_no,&p.refs)||!candidates.iter().any(|c|c.reference==*reference&&c.waiting&&c.native){return None}
+  Some(reference.clone())
+ }
  pub(crate) fn remember(&mut self,turn:u64,refs:&[String]){self.handled.retain(|(t,_)|*t==turn);for r in refs{if !self.handled.iter().any(|(_,v)|v==r){self.handled.push((turn,r.clone()))}}self.pending=None;}
  pub(crate) fn already(&self,turn:u64,refs:&[String])->bool{!refs.is_empty()&&refs.iter().all(|r|self.handled.iter().any(|(t,v)|*t==turn&&v==r))}
  fn ask(&mut self,turn:u64,action:Action,refs:Vec<String>,target_choice:bool)->Resolution{
@@ -100,19 +114,10 @@ impl Conversation{
    if eligible(&spoken_refs[0],p.action)&&!matches!(intent.action,Action::Decline){return Resolution::Apply(Applied{refs:spoken_refs.to_vec(),action:p.action,decision:None,confirmation:false})}
   }
   if intent.grounded(turn)&&intent.action==Action::Affirm{
-   // A definite continuation of a locally presented task may use ordinary
-   // assent. A provider hint alone never picks a task or authorizes a write.
-   let local_refs=self.context(turn_no);
-   if !remote&&pending.is_none()&&hint_action==Action::Retry&&spoken_refs.is_empty(){
-    if let [r]=local_refs.as_slice(){
-     if (hint_refs.is_empty()||hint_refs==[r.clone()])&&candidates.iter().any(|c|c.reference==*r&&c.waiting&&c.native){
-      if self.already(turn_no,&local_refs){return Resolution::Wait}
-      return Resolution::Apply(Applied{refs:local_refs,action:Action::Retry,decision:None,confirmation:false})
-     }
-    }
-   }
-
+   // An exact spoken retry requires an audible retry offer on a preceding
+   // turn. A mere status display or provider hint is not that offer.
    if let Some(p)=pending.as_ref().filter(|p|p.heard&&!p.target_choice&&p.action!=Action::Unclear&&p.refs.iter().all(|r|eligible(r,p.action))){
+    if p.action==Action::Retry&&(!retry_affirmative(turn)||p.refs.len()!=1||!spoken_refs.is_empty()&&spoken_refs!=p.refs.as_slice()||!hint_refs.is_empty()&&hint_refs!=p.refs.as_slice()){return Resolution::Blocked("confirmation_not_bound")}
     if self.already(turn_no,&p.refs){return Resolution::Wait}return Resolution::Apply(Applied{refs:p.refs.clone(),action:p.action,decision:p.decision.clone(),confirmation:true})
    }
    return Resolution::Blocked("confirmation_not_bound")
@@ -147,7 +152,7 @@ impl Conversation{
   // Ask only for a target if the actual semantic action was known.
   if action!=Action::Unclear{
    let choices=candidates.iter().filter(|c|eligible(&c.reference,action)).map(|c|c.reference.clone()).take(3).collect::<Vec<_>>();
-   if !choices.is_empty(){return self.ask(turn_no,action,choices,true)}
+   if !choices.is_empty(){let target_choice=action!=Action::Retry||choices.len()>1;return self.ask(turn_no,action,choices,target_choice)}
    if self.asked_turn==Some(turn_no){return Resolution::Wait}self.asked_turn=Some(turn_no);return Resolution::Blocked("target_unclear")
   }
   Resolution::Blocked("intent_unclear")
@@ -261,19 +266,23 @@ pub(crate) async fn revision_plan(turn:&str,prior_query:&str,prior_question:&str
   assert!(matches!(Conversation::default().resolve(1,t,&intent,&[],&candidates,&[],Action::Retry,&[id],false),Resolution::Ask(p) if p.target_choice&&p.refs.len()==2));
  }
  #[test]
- fn assent_to_continue_uses_only_the_locally_presented_task() {
-  let candidates=[c("9"),c("4")];
-  let reference=candidates[0].reference.clone();
-  let other=candidates[1].reference.clone();
-  let turn="Ja, doe maar.";
-  let intent=Intent::clear(Action::Affirm,vec![],turn);
-  let mut conversation=Conversation::default();
-  assert!(matches!(conversation.resolve(1,turn,&intent,&[],&candidates,&[],Action::Retry,&[reference.clone()],false),Resolution::Blocked("confirmation_not_bound")));
+ fn assent_to_continue_uses_only_the_actually_heard_exact_offer() {
+  let candidates=[c("9"),c("4")];let reference=candidates[0].reference.clone();let other=candidates[1].reference.clone();
+  let turn="Ja, dat is de bedoeling.";let intent=Intent::clear(Action::Affirm,vec![],turn);let mut conversation=Conversation::default();
   conversation.presented(vec![reference.clone()],1);
-  assert!(matches!(conversation.resolve(2,turn,&intent,&[],&candidates,&[],Action::Retry,&[other.clone()],false),Resolution::Blocked("confirmation_not_bound")));
-  assert!(matches!(conversation.resolve(2,turn,&intent,&[],&candidates,&[],Action::Retry,&[],false),Resolution::Apply(a) if a.refs==vec![reference.clone()]));
-  conversation.presented(vec![reference,other],2);
-  assert!(matches!(conversation.resolve(3,turn,&intent,&[],&candidates,&[],Action::Retry,&[],false),Resolution::Blocked("confirmation_not_bound")));
+  assert!(matches!(conversation.resolve(2,turn,&intent,&[],&candidates,&[],Action::Retry,&[reference.clone()],false),Resolution::Blocked("confirmation_not_bound")));
+  let ask="Ik wil die opnieuw laten onderzoeken";let initial=Intent::clear(Action::Retry,vec![],ask);
+  let mut fresh=Conversation::default();assert!(matches!(fresh.resolve(1,ask,&initial,&[],&candidates[..1],&[],Action::Retry,&[],false),Resolution::Ask(ref p) if !p.target_choice&&p.refs==vec![reference.clone()]));
+  fresh.set_decision("exact_prompt".into());
+  assert!(fresh.retry_confirmation_reference(2,turn,&candidates).is_none());
+  assert!(fresh.heard_id("wrong_prompt").is_none());assert!(fresh.retry_confirmation_reference(2,turn,&candidates).is_none());
+  assert!(fresh.heard_id("exact_prompt").is_some());assert!(fresh.retry_confirmation_reference(1,turn,&candidates).is_none());assert!(fresh.retry_confirmation_reference(3,turn,&candidates).is_none());
+  assert_eq!(fresh.retry_confirmation_reference(2,turn,&candidates),Some(reference.clone()));
+  assert!(matches!(fresh.resolve(2,turn,&intent,&[],&candidates,&[],Action::Retry,&[other],false),Resolution::Blocked("confirmation_not_bound")));
+  assert!(matches!(fresh.resolve(2,turn,&intent,&[],&candidates,&[],Action::Retry,&[],false),Resolution::Apply(a) if a.refs==vec![reference.clone()]&&a.confirmation));
+  assert!(fresh.retry_confirmation_reference(2,"Ja, sluit die af",&candidates).is_none());
+  let mut failed=candidates.to_vec();failed[0].waiting=false;assert!(fresh.retry_confirmation_reference(2,turn,&failed).is_none());
+  fresh.remember(2,&[reference]);assert!(fresh.retry_confirmation_reference(2,turn,&candidates).is_none());
  }
  #[test]fn conversation_product_and_one_confirmation(){
   let candidates=[c("1"),c("4")];let id="2026-0001".to_string();let mut s=Conversation::default();s.presented(vec![id.clone()],1);

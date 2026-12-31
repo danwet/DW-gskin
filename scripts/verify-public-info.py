@@ -157,6 +157,12 @@ class PublicSources(unittest.TestCase):
         r=m.deep_scout_search("Atlas verblijf reviews",time.monotonic()+15,client_class=object,registry={},checker=f.check_url,cooldown=lambda *_:False,read_page=read,pause=lambda *_:None,comparison=True,known_discovered=[x["url"] for x in prior],prior_candidates=prior,discovery_hook=lambda rows:receipts.extend(rows) or True,read_hook=lambda rows:packets.append(rows) or True)
         self.assertEqual(len(reads),150);self.assertEqual(len(set(reads)),150);self.assertEqual(r["research_metrics"]["read_attempts"],150);self.assertEqual(r["research_metrics"]["read_pages"],130);self.assertEqual(r["research_metrics"]["attempted_batches"],0)
         self.assertEqual(sum(x["read_outcome"]=="attempted" for x in receipts),150);self.assertEqual(sum(x["read_outcome"]=="unavailable" for x in receipts),20);self.assertEqual(sum(x["read_outcome"]=="read" for x in receipts),130);self.assertEqual(sum(len(x) for x in packets),130);self.assertTrue(all(len(x)<=2 for x in packets));self.assertTrue(all("broninhoud" not in x for x in receipts))
+    def test_generic_sustained_article_reads_all_without_review_lenses(self):
+        prior=[{"url":f"https://atlas-{i}-fixture.com/article","titel":"Atlas artikel","bron":f"atlas-{i}-fixture.com","brontype":"publicatie","research_lens":"general","datum":None,"bronstatus":"zoekfragment"} for i in range(80)]
+        reads=[];packets=[]
+        def read(url,deadline,local_review=None):reads.append(url);return {"bronstatus":"gelezen","broninhoud":"Werkelijk gelezen fictieve openbare artikelinformatie."*4}
+        r=m.deep_scout_search("Atlas artikel oud en nieuw",time.monotonic()+15,client_class=object,registry={},checker=f.check_url,cooldown=lambda *_:False,read_page=read,pause=lambda *_:None,sustained=True,known_discovered=[x["url"] for x in prior],prior_candidates=prior,discovery_hook=lambda _:True,read_hook=lambda rows:packets.extend(rows) or True)
+        self.assertFalse(r["review_comparison"]);self.assertTrue(r["sustained_search"]);self.assertEqual(len(set(reads)),80);self.assertEqual(len(packets),80);self.assertEqual(r["research_metrics"]["read_pages"],80);self.assertEqual(r["research_metrics"]["attempted_batches"],0)
     def test_verified_candidate_gap_starts_before_150_and_reads_first(self):
         calls=[];reads=[]
         backend=next(iter(m.SEARCH_ENGINES["text"]));provider=next(iter(m.SEARCH_PROVIDER_KEYS))

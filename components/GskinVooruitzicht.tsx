@@ -993,7 +993,13 @@ function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, it
   useEffect(()=>{if(!memosBeschikbaar&&tab==="Notities"){onthoudenContextTab="Backlog";zetTab("Backlog");}},[memosBeschikbaar,tab]);
   const thuis = useThuisVerbinding(desktop,settingsReady && !!account,settings.hueBrug,settings.hueSleutel,settings.hueLampIds, tab === "Thuis"&&zichtbaar&&!gedimd, account?.email ?? "");
   const hueDebug = useHueDebugAan();
-  const thuisBeschikbaar = !!(thuis?.hue || thuis?.sonos) || hueDebug;
+  const thuisVerbonden = !!(thuis?.hue || thuis?.sonos) || hueDebug;
+  // A configured Home tab must not disappear during a cold device discovery
+  // or a temporary connection failure. The controls themselves still require
+  // an actual connection result, never merely a configured key.
+  const thuisGeconfigureerd = desktop && settingsReady && !!account?.email &&
+    !!settings.hueBrug.trim() && !!settings.hueSleutel.trim() && settings.hueLampIds.length===2;
+  const thuisBeschikbaar = thuisVerbonden || thuisGeconfigureerd;
   useEffect(() => {
     if (thuis && !thuisBeschikbaar && tab === "Thuis") {
       onthoudenContextTab = "Backlog";
@@ -1227,11 +1233,8 @@ function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, it
   return (
     <section className="gskin2-context" aria-label={`Thuis, Backlog, Media, Nieuws${memosBeschikbaar?", Memo’s":""}, Bewaard en Declareren`}>
       <GskinContextTabs navRef={navRef}>
-        <AnimatePresence initial={false}>
         {contextTabs.filter(naam => (naam!=="Thuis"||thuisBeschikbaar)&&(memosBeschikbaar||naam!=="Notities")).map(naam => (
-          <motion.button key={naam} layout="position" type="button" aria-pressed={tab === naam}
-            initial={naam==="Thuis"?{opacity:0,x:-14}:false} animate={{opacity:1,x:0}} exit={{opacity:0,x:-14}}
-            transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
+          <button key={naam} type="button" aria-pressed={tab === naam}
             onClick={() => kiesTab(naam)}>
           {naam==="Notities"?"Memo’s":naam}
           {naam === "Nieuws" && xVideoStatus.id && (
@@ -1264,22 +1267,19 @@ function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, it
               {videoStatus.speelt ? <Play size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" /> : <Pause size={11} strokeWidth={2} fill="currentColor" aria-hidden="true" />}
             </span>
           )}
-          </motion.button>
+          </button>
         ))}
-        </AnimatePresence>
-        <motion.button layout="position" type="button" aria-pressed={tab === "Bewaard"} aria-label="Bewaard" title="Bewaard"
-          transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
+        <button type="button" aria-pressed={tab === "Bewaard"} aria-label="Bewaard" title="Bewaard"
           className="gskin2-context-tab-icoon gskin2-context-archive focus-ring" onClick={() => kiesTab("Bewaard")}>
           <Archive size={15} strokeWidth={1.7} aria-hidden />
-        </motion.button>
-        <motion.button layout="position" type="button" aria-pressed={tab === "Declareren"}
+        </button>
+        <button type="button" aria-pressed={tab === "Declareren"}
           aria-label={declaratieTotaal ? `Declareren, ${declaratieTotaal}` : "Declareren"}
           title={declaratieTotaal ? `Declareren: ${declaratieTotaal}` : "Declareren"}
-          transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
           className="gskin2-context-tab-icoon gskin2-context-euro focus-ring" onClick={() => kiesTab("Declareren")}>
           <Euro size={16} strokeWidth={1.7} aria-hidden />
           {declaratieTotaal && <small className="gskin2-context-teller">{declaratieTotaal}</small>}
-        </motion.button>
+        </button>
       </GskinContextTabs>
       {(tab === "Media" || tab === "Nieuws" || tab === "Declareren") && <div ref={modiRef} className="gskin2-media-modi" role="tablist"
         aria-label={tab === "Media" ? "Volgorde van de video's" : tab === "Nieuws" ? "Nieuws" : "Declaraties en Zorg"}>
@@ -1306,7 +1306,8 @@ function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, it
             </button>)}
       </div>}
       <div ref={inhoudRef} className="gskin2-context-inhoud" inert={gedimd}>
-        {(tab==="Thuis"||thuisBezocht) && thuisBeschikbaar && (thuis || hueDebug) && account?.email && <div key={account.email} hidden={tab!=="Thuis"} inert={tab!=="Thuis"||gedimd||!zichtbaar}><ThuisPaneel verbinding={thuis ?? LEGE_THUIS_VERBINDING} zichtbaar={tab==="Thuis"&&zichtbaar&&!gedimd}/></div>}
+        {tab==="Thuis"&&thuisGeconfigureerd&&!thuisVerbonden&&<p role="status">{thuis?"De thuisverbinding is momenteel niet beschikbaar.":"De thuisverbinding wordt gecontroleerd."}</p>}
+        {(tab==="Thuis"||thuisBezocht) && thuisVerbonden && (thuis || hueDebug) && account?.email && <div key={account.email} hidden={tab!=="Thuis"} inert={tab!=="Thuis"||gedimd||!zichtbaar}><ThuisPaneel verbinding={thuis ?? LEGE_THUIS_VERBINDING} zichtbaar={tab==="Thuis"&&zichtbaar&&!gedimd}/></div>}
         {/* Laat de lijst (en het videoframe) gemonteerd tijdens tabwissels, zodat
             er geen herlading is en een spelende video gewoon doorspeelt. */}
         {(tab === "Media" || mediaBezocht) && <div hidden={tab !== "Media"} className="gskin2-media-lijst">
