@@ -1828,9 +1828,9 @@ button.menubalk-tab {
 .atelier-tools {justify-self:end;gap:14px}
 .atelier-tools [data-topbar-rij] {flex-direction:row-reverse}
 .atelier-tools .glas-balk {background:transparent;box-shadow:none;border:0}
-.atelier-account {width:30px;height:30px;display:grid;place-items:center;border-radius:50%;overflow:hidden;background:var(--atelier-line)}
-.atelier-account img {width:100%;height:100%;object-fit:cover}
-@media (min-width:1024px){.gskin2-dashboard .atelier-hero>.atelier-tools{height:30px;margin-block:-15px}.gskin2-dashboard .atelier-account{position:relative;flex:0 0 30px;pointer-events:auto}.gskin2-dashboard .atelier-account img{display:block;pointer-events:none}}
+.atelier-account {position:relative;flex:0 0 30px;width:30px;height:30px;display:grid;place-items:center;border-radius:50%;overflow:hidden;background:var(--atelier-line);pointer-events:auto}
+.atelier-account img {display:block;width:100%;height:100%;object-fit:cover;pointer-events:none}
+@media (min-width:1024px){.gskin2-dashboard .atelier-hero>.atelier-tools{height:30px;margin-block:-15px}}
 .atelier-hero {display:flex;align-items:center;justify-content:space-between;position:relative;isolation:isolate;overflow:hidden;padding-block:44px 55px}
 @media (min-width:1024px) {
   .gskin2-dashboard > main > .atelier-hero {padding-block-start:var(--gskin2-kop-bovenruimte);margin-block-end:-40px}
@@ -3726,7 +3726,12 @@ button.menubalk-tab {
 .focus-web-sam-inline p {margin:6px 0 0}
 .focus-web-sam-antwoord {max-height:160px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 .gskin2-hero-heading {position:relative}
-.gskin2-dashboard .atelier-hero > .atelier-tools {position:relative;z-index:1}
+/* The agenda rail is pulled into the header by its baseline alignment and
+   has z-index 10. Its empty box must not mask the lower portrait. Keep the
+   header controls above it, without creating a new full-header click mask. */
+.gskin2-dashboard > main > .atelier-hero:has(>.atelier-tools) {z-index:11;pointer-events:none}
+.gskin2-dashboard .atelier-hero > .atelier-tools {position:relative;z-index:1;pointer-events:none}
+.gskin2-dashboard .atelier-hero > .atelier-tools :is(a,button,input,select,textarea,[role="button"]),.gskin2-dashboard .atelier-hero .gskin2-hero-weather {pointer-events:auto}
 .gskin2-datum-pil.atelier-late {color:var(--danger);border-color:color-mix(in srgb,var(--danger) 40%,var(--atelier-line))}
 /* Bonnetjes onder Declareren → Declaraties. */
 .gskin2-bonnetje {border-bottom:1px solid var(--atelier-line)}
@@ -4661,7 +4666,7 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
   /* Alleen de functionele voorgrond blijft aanklikbaar in kaartmodus. Zo kan
      hetzelfde canvas rechtstreeks slepen/zoomen zonder synthetische events. */
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true][data-actief=true]:not([data-afgedekt=true]):not([hidden])) > main{pointer-events:none}
-  .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true][data-actief=true]:not([data-afgedekt=true]):not([hidden])) > main :is(.atelier-hero,.gskin2-context-vak:not([inert]),.atelier-rail,.gskin2-pin,.gskin2-midden-kop button,.focus-kaart-bediening,.focus-kaart-punt,.komend-dag){pointer-events:auto}
+  .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true][data-actief=true]:not([data-afgedekt=true]):not([hidden])) > main :is(.gskin2-context-vak:not([inert]),.atelier-rail,.gskin2-pin,.gskin2-midden-kop button,.focus-kaart-bediening,.focus-kaart-punt,.komend-dag){pointer-events:auto}
 }
 
 /* Silent visual reminder: only the speaker and cross, never the button surface. */
