@@ -29,6 +29,12 @@ impl Trace{
   if !writer&&registry::requires_gate(&self.owner,&self.root,"midpoint"){return registry::review_gate(&self.owner,&self.root,"midpoint","handoff_verified")}
   true
  }
+ pub(crate) fn plan_editorial_quality(&mut self)->Option<String>{
+  let quality=registry::package_once(&self.owner,&self.root,"kwaliteit","quality","Controleer opdracht, bronnen, tekst, ontwerp en werkelijke providerbevestiging")?;self.quality_id=Some(quality);
+  let writer=registry::package_once(&self.owner,&self.root,"schrijven","write","Bewerk de bestaande memo volgens de expliciete opdracht zonder bronfeiten te wijzigen")?;
+  if registry::requires_gate(&self.owner,&self.root,"plan")&&!registry::review_gate(&self.owner,&self.root,"plan","scope_agreed"){return None}
+  self.start_optional(&writer).then_some(writer)
+ }
  pub(crate) fn quality_start(&self)->bool{self.quality_id.as_deref().is_some_and(|id|self.start_optional(id))}
  pub(crate) fn quality_verified(&self){if let Some(id)=self.quality_id.as_deref(){let _=registry::transition(&self.owner,id,"confirmed","result_ready");}}
  pub(crate) fn quality_pending(&mut self,after_write:bool)->bool{

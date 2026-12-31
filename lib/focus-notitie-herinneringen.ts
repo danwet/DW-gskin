@@ -1,17 +1,33 @@
-type TitelMetadata={id:string;title:string};
-type Herinnering=TitelMetadata&{reminderLabel?:string};
+type TitelMetadata={id:string;title:string;reminderLabel?:string};
+type Herinnering=TitelMetadata;
+
+/** Short topic only; prefer the verified stored subject and never invent a different entity. */
+export function compacteMemoLabel(label:string|undefined,titel:string):string{
+ const compact=(raw:string)=>{
+  const clean=raw.trim().replace(/\s+/gu," ").replace(/^[–—:;!?.,\s]+|[;!?.,\s]+$/gu,"");if(!clean||/https?:\/\/|@|[\u0000-\u001f]/u.test(clean))return "";
+  const subject=clean.replace(/^(?:(?:beknopt |uitgebreid )?(?:onderzoek|memo|notitie|overzicht|informatie|vergelijking) (?:naar|over|van) |(?:zoek|vertel|schrijf) (?:naar|over) )/iu,"");
+  let words=subject.split(/\s+/u);const comparison=words.findIndex(w=>/^(?:versus|vs\.?|vergeleken)$/iu.test(w));if(comparison>0){words=words.slice(0,comparison);while(words.length>1&&/^(?:website(?:s)?|ontwikkeltool|software|platform|applicatie|app|product|dienst|systeem|oplossing|programma|tool|vergelijking)$/iu.test(words.at(-1)!))words.pop();}
+  const separator=words.findIndex(w=>/^[–—-]$/u.test(w));if(separator>0)words=words.slice(0,separator);const colon=words.findIndex(w=>w.endsWith(":"));if(colon>=0&&colon<5)words=words.slice(0,colon+1);
+  if(words.length>2&&/^(?:de|het|een)$/iu.test(words[0]))words.shift();
+  const truncated=words.length>5;const out:string[]=[];for(const raw of words.slice(0,5)){const w=raw.replace(/[.,;:!?]+$/u,"");if(!w)continue;if(Array.from([...out,w].join(" ")).length>50)break;out.push(w);}
+  if(truncated){for(let i=out.length-1;i>=3;i--){if(/^(?:met|en|of|zoals|waarbij|voor)$/iu.test(out[i])){out.length=i;break;}}}
+  while(out.length>1&&/^(?:de|het|een|van|voor|over|in|op|bij|naar|met|en|of|te)$/iu.test(out.at(-1)!))out.pop();
+  return out.join(" ");
+ };
+ return (label?compact(label):"")||compact(titel)||"Memo";
+}
 
 /** Fresh owner-verified metadata may repair existing reminder titles, never create
  * reminders. The request-start titles also prevent a late response undoing a
  * more recent confirmed title event. Keep order, URL and all other fields. */
 export function herstelHerinneringTitels<T extends Herinnering>(huidig:T[],voorVerzoek:ReadonlyMap<string,string>,bevestigd:readonly TitelMetadata[]):T[]{
- const titels=new Map(bevestigd.map(n=>[n.id,n.title]));
+ const titels=new Map(bevestigd.map(n=>[n.id,n]));
  let gewijzigd=false;
  const volgend=huidig.map(n=>{
-  const titel=titels.get(n.id);
+  const meta=titels.get(n.id),titel=meta?.title;
   if(!titel||!titel.trim()||titel.length>1000||titel===n.title||voorVerzoek.get(n.id)!==n.title)return n;
   gewijzigd=true;
-  return {...n,title:titel,reminderLabel:titel.trim().slice(0,70)};
+  return {...n,title:titel,reminderLabel:compacteMemoLabel(meta?.reminderLabel,titel)};
  });
  return gewijzigd?volgend:huidig;
 }

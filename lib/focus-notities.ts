@@ -331,10 +331,14 @@ async function readReplaced(s:NotesSession,id:string,blocks:NotesBlock[],expecte
   }
   return null;
 }
-export async function replaceNote(s:NotesSession,id:string,revisionId:string,expectedTitle:string,title:string,subtitle:string,body:NotesBlock[],researchAt?:number,fetcher:typeof fetch=fetch,designValue?:unknown,designSpecValue?:unknown){
+export async function replaceNote(s:NotesSession,id:string,revisionId:string,expectedTitle:string,title:string,subtitle:string,body:NotesBlock[],researchAt?:number,fetcher:typeof fetch=fetch,designValue?:unknown,designSpecValue?:unknown,expectedDate?:unknown){
   const design=notesDesign(designValue),spec=notesSpec(designSpecValue);if(typeof revisionId!=="string"||!revisionId||revisionId.length>300||!titleOK(expectedTitle))fail(400,"Benoem de bestaande notitie en bevestigde revisie.");
   const deadline=Date.now()+45_000,blocks=composeBlocks(title,subtitle,body,researchAt),current=await readDoc(s,id,fetcher);
   if(current.doc.revisionId!==revisionId||current.doc.title!==expectedTitle||current.fileName!==expectedTitle)throw new NotesError(409,"De bestaande memo is intussen gewijzigd. Open haar opnieuw.","replace_preflight");
+  // Editorial revision preserves the actual prior date, never a guessed
+  // date or timestamp. The exact provider preflight remains authoritative.
+  if(expectedDate!==undefined){const date=current.doc.blocks[2];if(typeof expectedDate!=="string"||date?.kind!=="date"||date.text!==expectedDate||!/^((Onderzocht)|(Opgesteld)) op /.test(expectedDate))throw new NotesError(409,"De oorspronkelijke memodatum kon niet worden bevestigd.","replace_preflight");blocks[2]={...date};}
+
   const tabId=current.tabId,oldLength=current.doc.body.length,formatted=formatNote(blocks,tabId,design,spec);
   const requests:any[]=[];
   if(oldLength)requests.push({deleteContentRange:{range:{startIndex:1,endIndex:oldLength+1,tabId}}});

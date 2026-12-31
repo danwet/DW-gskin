@@ -178,7 +178,7 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
       if(c.signal.aborted||(!explicit&&!visible()))return Promise.resolve();
       if(request)return request;
       window.clearTimeout(timer);lastRead=Date.now();zetStatusBezig(true);if(validMonthThrough&&lastRead>=validMonthThrough)setStatus(null);const monthAtStart=phonicResetDatum(displayResetDay,new Date(lastRead)).getTime();
-      request=phonicStatus(owner,displayResetDay,AbortSignal.any([c.signal,AbortSignal.timeout(8000)])).then(s=>{
+      request=phonicStatus(owner,displayResetDay,AbortSignal.any([c.signal,AbortSignal.timeout(8000)]),cfg.limitMinutes).then(s=>{
         if(c.signal.aborted)return;
         const moment=Date.now();
         if(moment>=monthAtStart){setStatus(null);plan(1000);return;}
@@ -191,7 +191,7 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
     const wake=()=>{if(!visible()){window.clearTimeout(timer);return;}failures=0;if(!request){if(Date.now()-lastRead>=1000)void load().catch(()=>{});else plan(1000);}};
     document.addEventListener("visibilitychange",wake);window.addEventListener("focus",wake);void load(true).catch(()=>{});
     return()=>{c.abort();statusRefresh.current=null;window.clearTimeout(timer);document.removeEventListener("visibilitychange",wake);window.removeEventListener("focus",wake);};
-  },[desktop,owner,displayResetDay]);
+  },[desktop,owner,displayResetDay,cfg.limitMinutes]);
   useEffect(()=>{if(vorigeActief.current===state.active)return;vorigeActief.current=state.active;void statusRefresh.current?.().catch(()=>{});},[state.active]);
   useEffect(()=>{setCredential("");setVoices([]);setError("");},[owner]);
   const refresh=async()=>{await statusRefresh.current?.();};
@@ -290,7 +290,7 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
         {status?.daily_history_eligible===true&&status.daily_history_imported!==true&&<button type="button" className={button} disabled={historieBezig} onClick={()=>void vulDagGebruikAan()}>{historieBezig?"Aanvullen…":"Gebruik van vandaag aanvullen"}</button>}
         {historieMelding&&<p role="status" className="text-[11px] text-[var(--muted)]">{historieMelding}</p>}
       </div>
-      <Toggle title="Stil na daglimiet" sub={`Na ${dag?(dag.target/60).toFixed(1).replace(".",","):"14"} minuten alleen een rood knipperend speakertje als Sam iets heeft. Je kunt zelf blijven bellen.`} on={status?.daily_silence_enabled!==false} disabled={dagBeleidBezig||typeof status?.daily_silence_enabled!=="boolean"} onChange={()=>void dagBeleid(status?.daily_silence_enabled===false)}/>
+      <Toggle title="Stil na daglimiet" sub={dag?`Na ${(dag.target/60).toFixed(1).replace(".",",")} minuten alleen een rood knipperend speakertje als Sam iets heeft. Je kunt zelf blijven bellen.`:"Na het dagelijkse doel alleen een rood knipperend speakertje als Sam iets heeft. Je kunt zelf blijven bellen."} on={status?.daily_silence_enabled!==false} disabled={dagBeleidBezig||typeof status?.daily_silence_enabled!=="boolean"} onChange={()=>void dagBeleid(status?.daily_silence_enabled===false)}/>
       <div className="rounded-xl border border-[var(--line)] p-3 space-y-3">
         <div className="flex justify-between gap-2 text-[13px]"><span className="font-medium">Extra credits geregistreerd</span><strong>{typeof status?.topup_registered_cents==="number"?formatDollar(status.topup_registered_cents/100):"—"}</strong></div>
         <p className="text-[12px] text-[var(--muted)]">Reken alleen al gekochte credits mee in Focus. Je koopt ze zelf bij Phonic. Dit is lokale planning, geen werkelijk creditsaldo.</p>

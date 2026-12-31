@@ -98,7 +98,7 @@ pub(crate) async fn preflight(owner:&str,instruction:&str,approved_title:&str,ap
  if !codes.is_empty(){let _=crate::office::record_quality_review(owner,&job.instruction,"te_herzien");}log(owner,"quality_preflight",&codes);
  QualityVerdict{codes,instruction:Some(job.instruction.clone()),preflight:true}
 }
-fn valid_date_block(v:&Value)->bool{if v["kind"]!="date"{return false}let Some(s)=v["text"].as_str()else{return false};let Some(t)=s.strip_prefix("Onderzocht op ").or_else(||s.strip_prefix("Opgesteld op "))else{return false};let parts=t.split_whitespace().collect::<Vec<_>>();parts.len()==3&&parts[0].parse::<u32>().ok().is_some_and(|n|(1..=31).contains(&n))&&["januari","februari","maart","april","mei","juni","juli","augustus","september","oktober","november","december"].contains(&parts[1])&&parts[2].parse::<u32>().ok().is_some_and(|n|(1900..=2200).contains(&n))}
+pub(crate) fn valid_date_block(v:&Value)->bool{if v["kind"]!="date"{return false}let Some(s)=v["text"].as_str()else{return false};let Some(t)=s.strip_prefix("Onderzocht op ").or_else(||s.strip_prefix("Opgesteld op "))else{return false};let parts=t.split_whitespace().collect::<Vec<_>>();parts.len()==3&&parts[0].parse::<u32>().ok().is_some_and(|n|(1..=31).contains(&n))&&["januari","februari","maart","april","mei","juni","juli","augustus","september","oktober","november","december"].contains(&parts[1])&&parts[2].parse::<u32>().ok().is_some_and(|n|(1900..=2200).contains(&n))}
 fn exact_provider(body:&Value,data:&Value)->Vec<&'static str>{
  let mut codes=vec![];let doc=&data["document"];let Some(title)=body["title"].as_str()else{return vec!["ontvangst_onbevestigd"]};
  let Some(id)=doc["id"].as_str().filter(|v|!v.is_empty()&&v.len()<=200&&v.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-'))else{return vec!["ontvangst_onbevestigd"]};
@@ -108,7 +108,7 @@ fn exact_provider(body:&Value,data:&Value)->Vec<&'static str>{
  if actual.len()!=expected.len()+4{add(&mut codes,"structuur_afwijkend");}else{
   let sub=body["subtitle"].as_str().unwrap_or("");let default=if actual[2]["text"].as_str().is_some_and(|s|s.starts_with("Onderzocht op ")){"Onderzoeksnotitie"}else{"Persoonlijke notitie"};let sub=if sub.is_empty(){default}else{sub};
   if actual[0]!=json!({"kind":"title","text":title})||actual[1]!=json!({"kind":"subtitle","text":sub}){add(&mut codes,"titel_afwijkend");}
-  if !valid_date_block(&actual[2])||actual[3]!=json!({"kind":"divider","text":""})||actual[4..]!=expected[..]{add(&mut codes,"structuur_afwijkend");}
+  if !valid_date_block(&actual[2])||body.get("expectedDate").is_some_and(|date|date!=&actual[2]["text"])||actual[3]!=json!({"kind":"divider","text":""})||actual[4..]!=expected[..]{add(&mut codes,"structuur_afwijkend");}
  }
  if body.get("designSpec").is_none_or(|x|!layout_ok(x))||body.get("designSpec")!=data.get("designSpecApplied"){add(&mut codes,"vormgeving_onvoldoende");}
  codes

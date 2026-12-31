@@ -30,6 +30,17 @@ await assert.rejects(()=>m.replaceNote(session,docId,"stale","Fixture titel",new
 await assert.rejects(()=>m.replaceNote({...session,folder:{...session.folder,id:"another-folder-123"}},docId,"rev1","Fixture titel",newTitle,"Fictieve vervanging",newBody,undefined,replaceMock));assert.equal(writes,0);
 const changed=await m.replaceNote(session,docId,"rev1","Fixture titel",newTitle,"Fictieve vervanging",newBody,undefined,replaceMock);assert.equal(changed.id,docId);assert.equal(changed.title,newTitle);assert.deepEqual(changed.blocks,next);assert.equal(writes,2);
 console.log("Same original Docs ID, stale revision and wrong folder denied, exact replacement body+rename verified, no duplicate.");
+// Editorial revision preserves the prior actual research date rather than
+// fabricating a newly researched date or resetting the memo's metadata.
+const oldStoredDate=stored[2].text,oldNextDate=next[2].text,editorialDate="Onderzocht op 3 januari 2027";
+stored[2].text=editorialDate;next[2].text=editorialDate;replaced=false;renamed=false;writes=0;
+await assert.rejects(()=>m.replaceNote(session,docId,"rev1","Fixture titel",newTitle,"Fictieve vervanging",newBody,undefined,replaceMock,undefined,undefined,"Opgesteld op 1 januari 2027"),e=>e.code==="replace_preflight");
+assert.equal(writes,0);
+const editorial=await m.replaceNote(session,docId,"rev1","Fixture titel",newTitle,"Fictieve vervanging",newBody,undefined,replaceMock,undefined,undefined,editorialDate);
+assert.equal(editorial.id,docId);assert.equal(editorial.blocks[2].text,editorialDate);assert.equal(writes,2);
+stored[2].text=oldStoredDate;next[2].text=oldNextDate;
+console.log("Editorial revision: exact original research date confirmed; false prior date rejected before any mutation.");
+
 
 // Metadata archive: direct selected parent, owner-tagged app files only, no Docs reads.
 const otherId="fixture-document-456",newer={...fakeFile,id:otherId,name:"Nieuwere notitie",createdTime:"2027-01-03T00:02:00Z",modifiedTime:"2027-01-03T00:02:00Z"},older={...fakeFile,createdTime:"2026-12-11T08:00:00Z",modifiedTime:"2027-01-04T00:00:00Z"};

@@ -29,8 +29,8 @@ export async function phonicPost<T=any>(pad:string,body:unknown,signaal?:AbortSi
   if(!r.ok)throw Error(typeof d?.error==="string"?d.error:"Lokale Phonic-verbinding niet beschikbaar.");
   return d as T;
 }
-export async function phonicStatus(account:string,resetDay:number,signal?:AbortSignal){
-  const r=await fetch("/native/phonic/status?"+new URLSearchParams({account,reset_day:String(resetDay)}),{cache:"no-store",signal:signal??AbortSignal.timeout(8000)});
+export async function phonicStatus(account:string,resetDay:number,signal?:AbortSignal,limitMinutes?:number){
+  const r=await fetch("/native/phonic/status?"+new URLSearchParams({account,reset_day:String(resetDay),...(limitMinutes===undefined?{}:{limit_minutes:String(limitMinutes)})}),{cache:"no-store",signal:signal??AbortSignal.timeout(8000)});
   if(!r.ok)throw Error("Phonic-status niet beschikbaar.");
   const data=await r.json();if(!data||(typeof data.configured!=="boolean"&&!(data.configured===null&&data.credential_state==="unavailable"))||!data.state||typeof data.state.active!=="boolean")throw Error("Phonic-status niet bevestigd.");
   return data as {configured:boolean|null;credential_state?:"ready"|"locked"|"missing"|"unavailable";usage_available?:boolean;usage_error?:string;used_seconds?:number;connected_seconds?:number;estimated_seconds?:number;daily_connected_seconds?:number;daily_conservative_seconds?:number;daily_notice_id?:string|null;daily_history_eligible?:boolean;daily_history_imported?:boolean;daily_historical_minimum_seconds?:number;daily_history_first_at?:string;daily_history_last_at?:string;daily_history_calls?:number;topup_registered_cents?:number;topup_registered_seconds?:number;topup_next_reset_at?:string;daily_silence_enabled?:boolean;daily_auto_speech_paused?:boolean;daily_estimated_seconds?:number;daily_target_seconds?:number;daily_reset_at?:string;daily_usage_available_since?:string;usage_is_estimate?:boolean;state:PhonicState;model:string;price_per_minute_usd:number;starter_credits_usd:number};

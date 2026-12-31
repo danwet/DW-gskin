@@ -71,7 +71,7 @@ fn work_live_greeting(vraag:&str)->bool{
 }
 fn configure_assignment_decision(cfg:&mut Value){
     let prompt=cfg["system_prompt"].as_str().unwrap_or("");
-    cfg["system_prompt"]=json!(format!("{prompt}\nWanneer Daan expliciet vraagt een eerder vastgelopen openbare opdracht opnieuw te proberen of af te sluiten, vraag zo nodig alleen het korte opdrachtnummer (bijv. opdracht 1); uitsluitend bij echte dubbelzinnigheid ook het jaar en gebruik opdracht_beslis direct na zijn uitgesproken keuze met die referentie, ook zonder jaartal als hij 0001 zegt. Gebruik een natuurlijk antwoord, eis NOOIT een vaste formule, speciale woorden of opnieuw het volledige jaartal. Onthoud de zojuist door de lokale tool getoonde unieke opdracht en zijn volgende expliciete keuze. Stel één korte natuurlijke vraag alleen bij echte onduidelijkheid; herhaal geen vraag die de tool in dezelfde beurt al stelde. Als de lokale tool een exacte referentie ter bevestiging teruggeeft, spreek die vraag letterlijk uit; bij bevestigend antwoord roep dezelfde tool met dezelfde actie en referentie opnieuw aan. Als Daan wil afsluiten, annuleer zegt, of een wachtende, nog niet voltooide opdracht als afgerond wil beschouwen, neerzetten of laten zitten, gebruik ALTIJD actie afsluiten, NOOIT opnieuw. Als de lokale tool vraagt opnieuw onderzoeken OF afsluiten, wacht op de expliciete keuze (ja alleen is onvoldoende) en gebruik de gekozen actie met dezelfde referentie. Bij afsluiten: registreer uitsluitend door gebruiker beëindigd en niet als geslaagd. Als de lokale onderzoeksterugkoppeling vraagt om een memo met briefje of een mondeling antwoord en Daan kiest memo of mondeling, gebruik opdracht_beslis met actie memo of mondeling en dezelfde referentie. Gebruik NIET opnieuw of afsluiten voor die productkeuze. Bij twee afsluitingen in één zin volstaat één toolaanroep; bij verschillende acties één toolaanroep per expliciet genoemde referentie. Actie resultaat leest uitsluitend het opgeslagen resultaat bij die expliciet genoemde referentie; voor iedere vraag of Scout nog bezig is, of een opdracht loopt, wacht of klaar is, gebruik altijd eerst vers focus_overzicht opdrachten. Zeg alleen dat een specialist daadwerkelijk werkt als de tool actief=true meldt. Bij awaiting_daan staat het onderzoek stil en wacht je op Daans keuze, niet op nieuw onderzoek; spreek het korte opdrachtnummer (zoals opdracht 1) en de volgende stap uit; volledige referenties blijven intern. Bij aangeboden resultaat zonder actieve werkfase: wacht op terugkoppeling, niet bezig. Gebruik status_antwoord voor de feitelijke status, nooit een veronderstelling uit een eerder gesprek. Dit herhaalt geen documentmutatie. Geef geen nieuwe opdracht of verzonnen referentie. Als Daan een al bevestigde opdracht of de bijbehorende memo opnieuw wil doen, verbeteren, herschrijven of aanpassen, gebruik opdracht_beslis met actie herzien en het opdrachtnummer. De lokale Sam haalt de exacte memo en het briefje uit het register; vraag nooit de titel of maak een nieuwe memo. Geef de werkelijke inhoudelijke wijziging uit zijn actuele uitspraak ruimte; stel uitsluitend een korte vraag wanneer die wijziging nog niet duidelijk is."));
+    cfg["system_prompt"]=json!(format!("{prompt}\nWanneer Daan expliciet vraagt een eerder vastgelopen openbare opdracht opnieuw te proberen of af te sluiten, vraag zo nodig alleen het korte opdrachtnummer (bijv. opdracht 1); uitsluitend bij echte dubbelzinnigheid ook het jaar en gebruik opdracht_beslis direct na zijn uitgesproken keuze met die referentie, ook zonder jaartal als hij 0001 zegt. Gebruik een natuurlijk antwoord, eis NOOIT een vaste formule, speciale woorden of opnieuw het volledige jaartal. Onthoud de zojuist door de lokale tool getoonde unieke opdracht en zijn volgende expliciete keuze. Stel één korte natuurlijke vraag alleen bij echte onduidelijkheid; herhaal geen vraag die de tool in dezelfde beurt al stelde. Als de lokale tool een exacte referentie ter bevestiging teruggeeft, spreek die vraag letterlijk uit; bij bevestigend antwoord roep dezelfde tool met dezelfde actie en referentie opnieuw aan. Als Daan wil afsluiten, annuleer zegt, of een wachtende, nog niet voltooide opdracht als afgerond wil beschouwen, neerzetten of laten zitten, gebruik ALTIJD actie afsluiten, NOOIT opnieuw. Als de lokale tool vraagt opnieuw onderzoeken OF afsluiten, wacht op de expliciete keuze (ja alleen is onvoldoende) en gebruik de gekozen actie met dezelfde referentie. Bij afsluiten: registreer uitsluitend door gebruiker beëindigd en niet als geslaagd. Als de lokale onderzoeksterugkoppeling vraagt om een memo met briefje of een mondeling antwoord en Daan kiest memo of mondeling, gebruik opdracht_beslis met actie memo of mondeling en dezelfde referentie. Gebruik NIET opnieuw of afsluiten voor die productkeuze. Bij twee afsluitingen in één zin volstaat één toolaanroep; bij verschillende acties één toolaanroep per expliciet genoemde referentie. Actie resultaat leest uitsluitend het opgeslagen resultaat bij die expliciet genoemde referentie; voor iedere vraag of Scout nog bezig is, of een opdracht loopt, wacht of klaar is, gebruik altijd eerst vers focus_overzicht opdrachten. Zeg alleen dat een specialist daadwerkelijk werkt als de tool actief=true meldt. Bij awaiting_daan staat het onderzoek stil en wacht je op Daans keuze, niet op nieuw onderzoek; spreek het korte opdrachtnummer (zoals opdracht 1) en de volgende stap uit; volledige referenties blijven intern. Bij aangeboden resultaat zonder actieve werkfase: wacht op terugkoppeling, niet bezig. Gebruik status_antwoord voor de feitelijke status, nooit een veronderstelling uit een eerder gesprek. Dit herhaalt geen documentmutatie. Geef geen nieuwe opdracht of verzonnen referentie. Als Daan een al bevestigde opdracht of de bijbehorende memo opnieuw wil doen, verbeteren, herschrijven of aanpassen, gebruik opdracht_beslis met actie herzien en het opdrachtnummer. De lokale Sam haalt de exacte memo en het briefje uit het register; vraag nooit de titel of maak een nieuwe memo. Geef de werkelijke inhoudelijke wijziging uit zijn actuele uitspraak ruimte; stel uitsluitend een korte vraag wanneer die wijziging nog niet duidelijk is. Als Scout twee werkelijk verschillende openbare producten of projecten bij dezelfde naam heeft gevonden, vraag één keer welke Daan bedoelt. Bij zijn antwoord met een onderscheidende naam of bron roep opdracht_beslis opnieuw aan voor dezelfde opdracht; maak geen nieuwe opdracht en vraag niet opnieuw naar de hele zoekvraag. Gebruik de gekozen naam uit zijn echte uitspraak, niet een gok."));
     if let Some(tools)=cfg["tools"].as_array_mut(){tools.push(json!({"type":"custom_websocket","tool_schema":{"type":"function","function":{"name":"opdracht_beslis","description":"Op expliciete keuze met de door Daan genoemde exacte opdrachtreferentie: actie opnieuw uitsluitend voor opnieuw onderzoeken; actie afsluiten voor afsluiten, annuleren, laten zitten of als afgerond beschouwen (NOOIT opnieuw); actie resultaat uitsluitend voor opgeslagen resultaat. Na een lokale keuzevraag gebruik de gekozen actie en dezelfde referentie. Actie memo kiest een nieuwe memo met briefje; de lokale Sam autoriseert en voert die uit, nooit de spraakprovider. Actie herzien is uitsluitend revisie van de bestaande, bevestigde memo bij deze opdracht, ook bij opnieuw doen met een gewijzigde inhoud; geen nieuwe memo of resultaat voorlezen. Vraag niet opnieuw na status accepted/already_handled; wacht op de gebruiker bij needs_choice.","parameters":{"type":"object","properties":{"actie":{"type":"string","enum":["opnieuw","afsluiten","resultaat","memo","mondeling","herzien"]},"referentie":{"type":"string","maxLength":24}},"required":["actie","referentie"],"additionalProperties":false},"strict":true}},"execution_mode":"sync","tool_call_output_timeout_ms":50000,"require_speech_before_tool_call":false,"can_run_during_user_speech":false,"uninterruptible":true}));}
 }
 static ASSIGNMENT_PRESENTATION:Mutex<Option<(String,Instant,u64,Vec<String>)>>=Mutex::new(None);
@@ -90,7 +90,7 @@ fn central_candidates(owner:&str)->Vec<crate::assignment_conversation::Candidate
     let raw=crate::assignment_register::snapshot(owner);let Some(rows)=raw["assignments"].as_array()else{return vec![]};
     let all:Vec<&str>=rows.iter().filter(|r|r["parent"].is_null()&&r["kind"]=="research").filter_map(|r|r["reference"].as_str()).collect();
     let mut roots=rows.iter().filter(|r|r["parent"].is_null()&&r["kind"]=="research").collect::<Vec<_>>();roots.sort_by_key(|r|match r["status"].as_str(){Some("awaiting_daan")=>0,Some("running"|"accepted"|"dispatched"|"unknown")=>1,_=>2});
-    roots.into_iter().filter_map(|r|{let reference=r["reference"].as_str()?;Some(crate::assignment_conversation::Candidate{reference:reference.into(),short:short_spoken_reference(reference,&all),root:r["id"].as_str()?.into(),waiting:r["status"]=="awaiting_daan",cancellable:r["can_cancel"]==true,native:r["origin"]=="native",prepared:r["can_prepare_memo"]==true,revisable:r["origin"]=="native"&&r["status"]=="confirmed"&&r["operation_phase"]=="verified"})}).take(16).collect()
+    roots.into_iter().filter_map(|r|{let reference=r["reference"].as_str()?;Some(crate::assignment_conversation::Candidate{reference:reference.into(),short:short_spoken_reference(reference,&all),root:r["id"].as_str()?.into(),waiting:r["status"]=="awaiting_daan",cancellable:r["can_cancel"]==true,native:r["origin"]=="native",prepared:r["can_prepare_memo"]==true,revisable:r["origin"]=="native"&&r["operation_phase"]=="verified"&&r["delivery"]["postit_delivered"]==true})}).take(16).collect()
 }
 fn central_spoken_refs(turn:&str,allowed:&[&str])->Vec<String>{
     let words=assignment_tokens(turn);let mut refs=assignment_explicit_refs(&words,allowed,false);
@@ -578,6 +578,7 @@ extern "C" {
     fn gskin_phonic_import_daily_history(account:*const c_char,day_start:u64,before:u64,samples:u64,calls:u32,first:u64,last:u64)->i32;
     fn gskin_phonic_automatic_budget_permitted(account:*const c_char)->i32;
     fn gskin_phonic_set_daily_policy(account:*const c_char,enabled:i32);
+    fn gskin_phonic_set_meter_limit(account:*const c_char,limit:i32);
     #[cfg(test)] fn gskin_phonic_verify_daily_meter()->i32;
     fn gskin_brein_dictation(start:i32);
     fn gskin_phonic_meter(rms:*mut f64,peak:*mut f64);
@@ -672,7 +673,7 @@ pub fn audio_diagnostics()->Response{
     match serde_json::from_slice::<Value>(&buffer[..n]){Ok(value)=>ok(value),Err(_)=>error(StatusCode::INTERNAL_SERVER_ERROR,"Audio-diagnose kon niet worden gelezen.")}
 }
 pub fn meter()->Response {let(mut gemiddeld,mut piek)=(-160.0,-160.0); if actief(){unsafe{gskin_phonic_meter(&mut gemiddeld,&mut piek)}}ok(json!({"gemiddeld":gemiddeld,"piek":piek}))}
-#[derive(Deserialize)] pub struct Account{pub(crate) account:String,#[serde(default="reset_default")]reset_day:i32}
+#[derive(Deserialize)] pub struct Account{pub(crate) account:String,#[serde(default="reset_default")]reset_day:i32,#[serde(default)]limit_minutes:Option<i32>}
 fn reset_default()->i32{1}
 #[derive(Deserialize)] pub struct Credentials{account:String,#[serde(default)]key:Option<String>,#[serde(default)]remove:bool}
 #[derive(Deserialize)] pub struct Wake{account:String,enabled:bool,#[serde(default)]memory:bool}
@@ -709,7 +710,7 @@ pub fn register_topup(a:RegisterTopup)->Response{
 fn parse_daily_usage(bytes:&[u8])->Option<Value>{
     if bytes.is_empty()||bytes.len()>=2048{return None}
     let out:Value=serde_json::from_slice(bytes).ok()?;
-    if !out.is_object()||out["daily_target_seconds"].as_u64().is_none_or(|n|n<840)||!out["daily_conservative_seconds"].as_f64().is_some_and(|n|n.is_finite()&&n>=0.)||!out["daily_silence_enabled"].is_boolean()||!out["daily_auto_speech_paused"].is_boolean()||!out["daily_reset_at"].is_string(){return None}
+    if !out.is_object()||out["daily_target_seconds"].as_u64().is_none_or(|n|n>900_000)||!out["daily_conservative_seconds"].as_f64().is_some_and(|n|n.is_finite()&&n>=0.)||!out["daily_silence_enabled"].is_boolean()||!out["daily_auto_speech_paused"].is_boolean()||!out["daily_reset_at"].is_string(){return None}
     Some(out)
 }
 static PHONIC_HISTORY_CACHE:Mutex<Option<(String,u64,u64,Option<crate::agent_log::PhonicHistoryMinimum>)>>=Mutex::new(None);
@@ -740,6 +741,7 @@ pub(crate) fn usage_snapshot(account:&str,reset_day:i32)->Option<Value>{
 }
 pub fn status(a:Account)->Response {
     let Some(id)=verified_phonic_identity(&a.account)else{return error(StatusCode::FORBIDDEN,"De lokale accountkoppeling is nog niet bevestigd.")};
+    if let Some(limit)=a.limit_minutes.filter(|n|(1..=428).contains(n)){unsafe{gskin_phonic_set_meter_limit(c(&id).as_ptr(),limit)}}
     let (k,credential_state)=key_read(&id);let configured=k.is_some();drop(k);
     let mut usage=usage_snapshot(&a.account,a.reset_day).unwrap_or_else(||json!({"usage_available":false,"usage_error":"De lokale gebruiksstatistiek is nog niet beschikbaar."}));
     let active_account=ACCOUNT.lock().ok().and_then(|a|a.clone()).as_deref()==Some(&id);
@@ -835,12 +837,12 @@ fn configuration(a:&Start)->Value {
 // the conversation. Reservation seconds are never presented as actual spend.
 /// Soft style choice only: never a transport or permission gate.
 fn dag_spraakmodus(used:Option<f64>,target:Option<f64>)->&'static str{
-    match used.zip(target){Some((u,t)) if u.is_finite()&&t.is_finite()&&u>=0.0&&t>0.0=>if u>=t{"doel_bereikt"}else if u>=t*0.8{"bijna_doel"}else{"normaal"},_=>"onbekend"}
+    match used.zip(target){Some((u,t)) if u.is_finite()&&t.is_finite()&&u>=0.0&&t>=0.0=>if u>=t{"doel_bereikt"}else if u>=t*0.8{"bijna_doel"}else{"normaal"},_=>"onbekend"}
 }
 fn spraakgebruik_projection(raw:&Value,reset_day:i32)->Value{
     let number=|key:&str|raw[key].as_f64().filter(|n|n.is_finite()&&*n>=0.0).map(|n|(n*10.0).round()/10.0);
     let Some(month)=number("estimated_seconds")else{return json!({"beschikbaar":false,"reden":"Het lokale spraakgebruik is niet beschikbaar."})};
-    let day=number("daily_estimated_seconds");let conservative=number("daily_conservative_seconds");let target=number("daily_target_seconds").filter(|n|*n>0.0);
+    let day=number("daily_estimated_seconds");let conservative=number("daily_conservative_seconds");let target=number("daily_target_seconds");
     let topup=raw["topup_registered_cents"].as_u64().unwrap_or(0);let nominal=30.0+topup as f64/100.0;
     let iso=|key:&str|raw[key].as_str().filter(|s|s.len()<=40&&s.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'-'|b':'|b'+'|b'T'|b'Z'|b'.')));
     json!({"beschikbaar":true,"lokale_schatting":true,"dag_geschatte_seconden":day,"dag_conservatieve_seconden":conservative,"dag_verbonden_seconden":number("daily_connected_seconds"),"dag_doel_seconden":target,"dag_spraakmodus":dag_spraakmodus(conservative,target),"stil_na_daglimiet":raw["daily_silence_enabled"].as_bool().unwrap_or(true),"automatische_spraak_gepauzeerd":raw["daily_auto_speech_paused"].as_bool().unwrap_or_else(||raw["daily_silence_enabled"].as_bool().unwrap_or(true)&&dag_spraakmodus(conservative,target)=="doel_bereikt"),"dag_resterende_seconden":conservative.zip(target).map(|(d,t)|(t-d).max(0.0)),"dag_reset":iso("daily_reset_at"),"dag_meting_beschikbaar_sinds":iso("daily_usage_available_since"),"maand_geschatte_seconden":month,"maand_nominaal_budget_usd":nominal,"maand_geregistreerde_topup_cent":topup,"maand_geregistreerde_topup_seconden":number("topup_registered_seconds"),"maand_topup_reset":iso("topup_next_reset_at"),"maand_nominaal_geschat_restant_usd":((nominal-month/60.0*0.07).max(0.0)*100.0).round()/100.0,"maand_verbonden_seconden":number("connected_seconds"),"maand_reset_dag":reset_day.clamp(1,31),"geen_harde_daglimiet":true})
@@ -994,6 +996,7 @@ fn start_kind_inner(a:Start,remote:Option<(u64,mpsc::Sender<Value>)>,prepared:Op
     if !is_work&&!voice_test&&announcement.is_none(){set_brain_owner(a.memory.then(||id.clone()));}
     if let Ok(mut p)=ASSIGNMENT_PRESENTATION.lock(){*p=None;}if let Ok(mut p)=ASSIGNMENT_CONFIRMATION.lock(){*p=None;}if let Ok(mut d)=ASSIGNMENT_TURN_DONE_AT.lock(){*d=None;}if let Ok(mut a)=ASSIGNMENT_ACTED.lock(){a.clear();}ASSIGNMENT_SESSION_REV.fetch_add(1,Ordering::AcqRel);if let Ok(mut c)=ASSIGNMENT_CONTROLLER.lock(){*c=None;}
     if let Ok(mut session)=MEMORY_SESSION.lock(){*session=Some(MemorySession{account:a.account.clone(),identity:id.clone(),enabled:a.memory,id:None,input:String::new(),input_discarded:false,live_turns:Vec::new(),live_complete:true,rule_enabled,rule_done:false,rule_turns:Vec::new()});}
+    unsafe{gskin_phonic_set_meter_limit(c(&id).as_ptr(),a.limit_minutes)};
     let mut cfg=configuration(&a);
     if a.delen&&!voice_test&&announcement.is_none()&&!crate::screen_lock::locked(){
         if let Some(raw)=usage_snapshot(&a.account,a.reset_day){let snapshot=spraakgebruik_projection(&raw,a.reset_day);if snapshot["beschikbaar"]==true{let p=cfg["system_prompt"].as_str().unwrap_or("");cfg["system_prompt"]=json!(format!("{p}\nLokale geschatte spraakstand bij gespreksbegin (uitsluitend voor eigen budgetbewustzijn, niet spontaan voorlezen; bij een vraag opnieuw raadplegen): {snapshot}"));}}
@@ -1420,17 +1423,24 @@ fn work_live_close_detail(cause:&str,metrics:&Value)->(String,String){
 /// Only an explicit owner-grounded and exact existing assignment revision
 /// reaches here. The registry atomically reserves the old artifact/revision;
 /// no search or write can be replayed as a new document.
-fn start_article_revision(owner:&str,reference:&str)->Result<(),&'static str>{
+fn start_article_revision(owner:&str,reference:&str)->Result<(),&'static str>{start_scoped_revision(owner,reference,None)}
+fn start_scoped_revision(owner:&str,reference:&str,scope:Option<&str>)->Result<(),&'static str>{
     let Some(prior)=crate::assignment_register::revision_research(owner,reference)else{assignment_audit(owner,"revision_artifact_unavailable");return Err("De bestaande bevestigde memo is niet vrij voor een nieuwe revisie. Ik maak geen tweede memo.")};
-    if !crate::public_info::public_parameters("web",&prior.query,"Vat één artikel samen")||prior.query.trim().is_empty(){return Err("De oorspronkelijke openbare onderwerpzoekterm ontbreekt. De bestaande memo blijft ongewijzigd.")}
+    let single=scope.is_none();let scope=scope.map(str::trim).map(str::to_owned);
+    let (query,question)=if let Some(scope)=scope.as_deref(){
+        if !crate::public_info::public_parameters("web",scope,"Openbare broncorrectie"){return Err("Ik kan de gecorrigeerde openbare bron nog niet betrouwbaar vaststellen.")}
+        let query=format!("{} {}",scope,prior.query);let question=format!("Herzie de bestaande openbare vergelijking of bevinding met precies deze gecorrigeerde openbare bron of productidentiteit: {scope}. Behoud de oorspronkelijke vraag: {}",prior.question);
+        if !crate::public_info::public_parameters("web",&query,&question){return Err("De gecorrigeerde openbare onderzoeksopdracht is te onduidelijk of te lang; de bestaande memo blijft ongewijzigd.")}(query,question)
+    }else{(prior.query.clone(),"Herzie de bestaande memo tot één artikel met de kernboodschap".into())};
+    if !crate::public_info::public_parameters("web",&query,&question)||query.trim().is_empty(){return Err("De oorspronkelijke openbare onderwerpzoekterm ontbreekt. De bestaande memo blijft ongewijzigd.")}
     let Some(identity)=identity(owner)else{return Err("Geen geautoriseerd account.")};
     let Some(id)=begin_research(&identity,"web")else{return Err("Ik ben nog met een andere opdracht bezig. De memo blijft ongewijzigd.")};
-    if !crate::notes_voice::begin_assignment_revision(owner,id,&prior.query,reference,true){finish_research(id,&identity);return Err("De bestaande memo is gekoppeld, maar de notitiekoppeling is nog niet gereed. Ik wijzig niets.")}
-    let Some(root)=crate::assignment_register::accept_revision(owner,reference,"Herzie de bestaande memo tot één artikel met de kernboodschap")else{crate::notes_voice::cancel_background();finish_research(id,&identity);return Err("Ik kon de revisie niet veilig registreren. Ik wijzig niets.")};
+    if !crate::notes_voice::begin_assignment_revision(owner,id,&query,reference,single){finish_research(id,&identity);return Err("De bestaande memo is gekoppeld, maar de notitiekoppeling is nog niet gereed. Ik wijzig niets.")}
+    let Some(root)=crate::assignment_register::accept_revision_with_scope(owner,reference,"web",&query,&question)else{crate::notes_voice::cancel_background();finish_research(id,&identity);return Err("Ik kon de revisie niet veilig registreren. Ik wijzig niets.")};
     if !crate::assignment_register::transition(owner,&root,"running","work_started"){crate::notes_voice::cancel_background();finish_research(id,&identity);return Err("De revisie is nog niet gestart. De memo blijft ongewijzigd.")}
     let _=crate::notes_voice::extend_background_deep(owner,id);assignment_audit(owner,"revision_accepted");
     let owner=owner.to_owned();tauri::async_runtime::spawn(async move{
-        let mut capture=None;let lookup=crate::public_info::answer_capture_article_revision(&owner,&prior.query,&mut capture,&root);
+        let mut capture=None;let lookup=async{if let Some(scope)=scope.as_deref(){crate::public_info::answer_capture_scoped_revision(&owner,&query,&question,scope,&mut capture,&root).await}else{crate::public_info::answer_capture_article_revision(&owner,&query,&mut capture,&root).await}};
         let answer=tokio::select!{v=tokio::time::timeout(Duration::from_secs(crate::public_info::DEEP_RESEARCH_MAX_SECS),lookup)=>v.ok().map(|(a,_)|a),_=async{while research_current(id,&identity){tokio::time::sleep(Duration::from_millis(100)).await;}}=>None};
         if !finish_research(id,&identity){return}
         let token=if let Some(answer)=answer.as_ref().filter(|_|crate::public_info::research_complete(capture.as_ref())){crate::notes_voice::finish_background(&owner,id,capture.as_ref(),answer,Some(&root)).filter(|(_,pending)|!*pending).map(|(token,_)|token)}else{crate::notes_voice::cancel_background();None};
@@ -1444,12 +1454,46 @@ fn start_article_revision(owner:&str,reference:&str)->Result<(),&'static str>{
 fn explicit_revision_fallback(owner:&str,turn:&str)->Option<(String,bool)>{
     use crate::assignment_conversation::Action;
     let words=assignment_tokens(turn);let has=|ws:&[&str]|words.iter().any(|w|ws.contains(&w.as_str()));
-    if !has(&["opdracht","referentie","nummer"])||!has(&["opnieuw","herzien","wijzig","pas","vervang","herschrijf","aanpassen","verbeter","herhaal"])||has(&["niet","geen","misschien"]){return None}
+    let relative=crate::assignment_conversation::explicit_relative_revision(turn);
+    if !relative&&(!has(&["opdracht","referentie","nummer"])||!has(&["opnieuw","herzien","wijzig","pas","vervang","herschrijf","aanpassen","verbeter","herhaal"])||has(&["niet","geen","misschien"])){return None}
     let candidates=central_candidates(owner);let allowed:Vec<&str>=candidates.iter().map(|c|c.reference.as_str()).collect();let refs=central_spoken_refs(turn,&allowed);
-    if refs.len()!=1||!candidates.iter().any(|c|c.revisable&&c.reference==refs[0]){return None}
-    let article=fast_central_intent(turn,&refs,Action::Revise,&allowed).is_some_and(|i|i.action==Action::ReviseArticle);
-    Some((refs[0].clone(),article))
+    let reference=if refs.len()==1&&candidates.iter().any(|c|c.revisable&&c.reference==refs[0]){refs[0].clone()}else if relative&&refs.is_empty(){crate::assignment_register::latest_verified_memo(owner)?}else{return None};
+    let article=fast_central_intent(turn,&[reference.clone()],Action::Revise,&allowed).is_some_and(|i|i.action==Action::ReviseArticle);
+    Some((reference,article))
 }
+/// A short actual answer must uniquely identify one of the source-backed
+/// alternatives. An unbound yes/ordinal, provider hint or negation is not authority.
+fn entity_choice_index(turn:&str,labels:&[String])->Option<usize>{
+    let words=assignment_tokens(turn);if words.is_empty()||words.len()>30||words.iter().any(|w|matches!(w.as_str(),"niet"|"geen"|"behalve"|"zonder"|"waarom"|"welke"|"misschien"|"sluit"|"annuleer"|"stop"|"waar"|"wat"|"hoe")){return None}
+    let labels:Vec<Vec<String>>=labels.iter().map(|l|assignment_tokens(l)).collect();if labels.len()!=2{return None}if words.len()>7&&!words.iter().any(|w|matches!(w.as_str(),"bedoel"|"bedoelde"|"kies"|"gekozen"|"wil")){return None}
+    let matches:Vec<usize>=labels.iter().enumerate().filter(|(i,l)|l.iter().any(|w|w.len()>=3&&words.contains(w)&&!labels[1-*i].contains(w)&&!matches!(w.as_str(),"project"|"product"|"software"|"platform"|"website"|"bron"|"met"|"een"|"het"|"van"))).map(|(i,_)|i).collect();
+    (matches.len()==1).then(||matches[0])
+}
+fn begin_entity_choice(owner:&str,turn:&str,reference:Option<&str>)->Option<Result<(),&'static str>>{
+    if crate::assignment_conversation::explicit_relative_revision(turn)||revision_context(owner).is_some(){return None}
+    let pending=reference.and_then(|r|crate::assignment_register::pending_ambiguity(owner,r)).or_else(||crate::assignment_register::latest_pending_ambiguity(owner))?;
+    let candidates=central_candidates(owner);let allowed:Vec<&str>=candidates.iter().map(|c|c.reference.as_str()).collect();let actual=central_spoken_refs(turn,&allowed);if !actual.is_empty()&&(actual.len()!=1||actual[0]!=pending.reference){return None}
+    let labels=pending.choices.iter().map(|c|c.label.clone()).collect::<Vec<_>>();let index=entity_choice_index(turn,&labels)?;let selected_scope=labels[index].clone();
+    let identity=identity(owner)?;let id=begin_research(&identity,"web")?;
+    let Some(retry)=crate::assignment_register::choose_ambiguity(owner,&pending.reference,&pending.root_id,index)else{finish_research(id,&identity);return Some(Err("Die bronkeuze kon ik niet veilig bevestigen. Er is niets gewijzigd."))};
+    let note_requested=crate::notes_voice::begin_background_retry(owner,id,&retry);if note_requested{let _=crate::notes_voice::extend_background_deep(owner,id);}
+    let owner=owner.to_owned();tauri::async_runtime::spawn(async move{
+        let mut capture=None;let lookup=crate::public_info::answer_capture_scoped_revision(&owner,&retry.query,&retry.question,&selected_scope,&mut capture,&retry.root_id);
+        let answer=tokio::select!{v=tokio::time::timeout(Duration::from_secs(crate::public_info::DEEP_RESEARCH_MAX_SECS),lookup)=>v.ok().map(|(a,_)|a),_=async{while research_current(id,&identity){tokio::time::sleep(Duration::from_millis(100)).await;}}=>None};
+        if !finish_research(id,&identity){return}
+        let complete=crate::public_info::research_complete(capture.as_ref());let a=answer.as_deref().unwrap_or("De gekozen bron kon ik nog niet bevestigen.");
+        if retry.memo_create{
+            let result=if note_requested&&complete{crate::notes_voice::finish_background(&owner,id,capture.as_ref(),a,Some(&retry.root_id))}else{if note_requested{crate::notes_voice::cancel_background();}None};let mut token=result.filter(|(_,p)|!*p).map(|(t,_)|t);
+            if !complete||token.is_none(){crate::assignment_register::transition(&owner,&retry.root_id,"awaiting_daan","partial_result");}
+            if token.is_none()&&!note_requested&&complete{if let Some(reference)=assignment_reference(&owner,&retry.root_id){if let crate::notes_voice::RetainedMemoClaim::Ready{token:prepared,..}=crate::notes_voice::claim_retained_memo(&owner,id,&reference,&retry.root_id,false){token=Some(prepared)}}}
+            emit_research_with_map(&owner,id,"web","Bevestigde openbare bronkeuze","Onderzoek voor je memo verwerkt.",json!([]),Value::Null,true,token,!complete,false,Some(&retry.root_id));
+        }else{if !complete{crate::assignment_register::transition(&owner,&retry.root_id,"awaiting_daan","partial_result");}emit_research_with_map(&owner,id,"web","Bevestigde openbare bronkeuze",a,json!([]),Value::Null,false,None,!complete,false,Some(&retry.root_id));}
+    });Some(Ok(()))
+}
+static REVISION_CONTEXT:Mutex<Option<(String,String,Instant)>>=Mutex::new(None);
+fn revision_context(owner:&str)->Option<String>{REVISION_CONTEXT.lock().ok().and_then(|v|v.as_ref().filter(|(o,_,t)|o==owner&&t.elapsed()<Duration::from_secs(300)).map(|(_,r,_)|r.clone()))}
+fn remember_revision_context(owner:&str,reference:&str){if let Ok(mut v)=REVISION_CONTEXT.lock(){*v=Some((owner.into(),reference.into(),Instant::now()));}}
+fn clear_revision_context(owner:&str){if let Ok(mut v)=REVISION_CONTEXT.lock(){if v.as_ref().is_some_and(|(o,_,_)|o==owner){*v=None;}}}
 async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expected_session:u64){
             let (Some(tid),Some(generation),Some(action),Some(reference))=(v["id"].as_str().filter(|s|s.len()<=128),v["generation"].as_u64(),v["parameters"]["actie"].as_str(),v["parameters"]["referentie"].as_str())else{return};
             let owner=if is_remote{WORK_LIVE.lock().ok().and_then(|s|s.as_ref().filter(|s|work_live_permitted(s)&&s.pending.is_none()&&s.focus_pending.is_none()&&identity(&s.account).as_deref()==v["account"].as_str()).map(|s|s.account.clone()))}else{LOCAL_START.lock().ok().and_then(|s|s.as_ref().filter(|a|actief()&&identity(&a.account).as_deref()==v["account"].as_str()).map(|a|a.account.clone()))};
@@ -1474,6 +1518,32 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
             if !recognized{assignment_audit(&owner,if assignment_confirm_yes(turn.as_deref().unwrap_or("")){"recognized_confirmation"}else{"recognized_no_action"});}
             let spoken=turn.as_deref().unwrap_or("");
             if assignment_already_acted(&owner,reference){assignment_audit(&owner,"duplicate_decision_suppressed");reply_status("already_handled","Deze keuze is al verwerkt.",None,false);return}
+            if !is_remote{if let Some(result)=begin_entity_choice(&owner,spoken,None){match result{Ok(())=>reply_status("accepted","Ik heb de bedoelde openbare bron bevestigd als jouw keuze. Ik vervolg dezelfde opdracht.",None,true),Err(reason)=>reply_status("blocked",reason,None,true)}return}}
+            // The true owner can name the latest memo naturally, or answer a
+            // scoped clarification about it in the next call. The provider
+            // action alone never grants an edit.
+            if !is_remote{
+                let explicit=explicit_revision_fallback(&owner,spoken);
+                let pending=revision_context(&owner).filter(|_|action=="herzien"&&!assignment_confirm_yes(spoken)&&!assignment_confirm_no(spoken));
+                if let Some((reference,article))=explicit.clone().or_else(||pending.clone().map(|r|(r,false))){
+                    if let Some(prior)=crate::assignment_register::revision_research(&owner,&reference){
+                        use crate::assignment_conversation::{RevisionKind,RevisionPlan};
+                        let plan=if article{RevisionPlan{kind:RevisionKind::Article,scope:spoken.chars().take(180).collect()}}else{crate::assignment_conversation::revision_plan(spoken,&prior.query,&prior.question,explicit.is_none()&&pending.is_some()).await};
+                        if ASSIGNMENT_TURN_REV.load(Ordering::Acquire)!=expected_raw||ASSIGNMENT_SESSION_REV.load(Ordering::Acquire)!=expected_session||!actief()||!crate::verified_work_owner(&owner)||crate::screen_lock::locked(){reply_status("blocked","Wacht op de nieuwe keuze; er is niets gewijzigd.",None,false);return}
+                        match plan.kind{
+                            RevisionKind::Article|RevisionKind::PublicResearch=>{let result=if plan.kind==RevisionKind::Article{start_article_revision(&owner,&reference)}else{start_scoped_revision(&owner,&reference,Some(&plan.scope))};match result{Ok(())=>{clear_revision_context(&owner);remember_assignment_action(&owner,&[reference]);reply_status("accepted","Ik pas dezelfde memo en het briefje inhoudelijk aan. Ik kom terug zodra de correctie bevestigd is.",None,true)},Err(reason)=>reply_status("blocked",reason,None,true)}return},
+                            RevisionKind::Editorial=>{
+                                let Some(root)=crate::assignment_register::accept_editorial_revision(&owner,&reference,&plan.scope)else{reply_status("blocked","Ik kan die tekstwijziging niet veilig registreren. Ik maak geen tweede memo.",None,true);return};
+                                if !crate::assignment_register::transition(&owner,&root,"running","work_started"){reply_status("blocked","De tekstwijziging is niet gestart. De memo blijft ongewijzigd.",None,true);return}
+                                let id=RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1;
+                                let Some(token)=crate::notes_voice::begin_assignment_editorial_revision(&owner,id,&reference,&plan.scope,&root)else{crate::assignment_register::transition(&owner,&root,"awaiting_daan","partial_result");reply_status("blocked","De bestaande memo is gekoppeld, maar de notitiekoppeling is niet gereed. Ik wijzig niets.",None,true);return};
+                                clear_revision_context(&owner);remember_assignment_action(&owner,&[reference]);reply_status("accepted","Ik pas de bestaande memo en het briefje aan zonder opnieuw bronnenonderzoek te doen.",None,true);emit_research_with_map(&owner,id,"web","Redactionele revisie bestaande memo","De gevraagde tekstwijziging wordt verwerkt.",json!([]),Value::Null,true,Some(token),false,false,Some(&root));return
+                            },
+                            RevisionKind::Clarify=>{remember_revision_context(&owner,&reference);with_assignment_controller(&owner,|c|c.presented(vec![reference],ASSIGNMENT_COMPLETED_REV.load(Ordering::Acquire)));reply_status("needs_choice","Ik heb de bestaande memo gevonden. Wat wil je inhoudelijk veranderen?",None,true);return}
+                        }
+                    }else{reply_status("blocked","Ik kan die bestaande memo nu niet veilig aanpassen. Ik maak geen tweede document.",None,true);return}
+                }
+            }
             let mut action=action;
             let mut selected_product=None;
             let mut native_applied=None;
@@ -1519,7 +1589,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                 let a=native_applied.as_ref().unwrap();let Some(reference)=a.refs.first()else{reply_status("blocked","Welke opdracht wil je aanpassen?",None,true);return};
                 if a.action==Action::ReviseArticle&&a.confirmation{reply_status("needs_choice","Wat wil je inhoudelijk veranderen aan die bestaande memo?",None,true);return}
                 if a.action!=Action::ReviseArticle{
-                    with_assignment_controller(&owner,|c|c.presented(vec![reference.clone()],ASSIGNMENT_COMPLETED_REV.load(Ordering::Acquire)));
+                    remember_revision_context(&owner,reference);with_assignment_controller(&owner,|c|c.presented(vec![reference.clone()],ASSIGNMENT_COMPLETED_REV.load(Ordering::Acquire)));
                     reply_status("needs_choice","Ik heb de bestaande memo bij die opdracht. Wat wil je inhoudelijk anders hebben?",None,true);return
                 }
                 match start_article_revision(&owner,reference){
@@ -1733,7 +1803,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
         if let (Some(account),Some(day))=(v["account"].as_str().and_then(crate::verified_work_owner_for_hash),v["notice_id"].as_str().filter(|s|(9..=12).contains(&s.len())&&s.bytes().all(|b|b.is_ascii_digit()))){
             if crate::verified_work_owner(&account){if let Some(window)=crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")){
                 let Some(reset)=v["daily_reset_at"].as_str().filter(|s|s.len()<=40&&s.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'-'|b':'|b'T'|b'Z')))else{return};
-                let Some(target)=v["daily_target_seconds"].as_u64().filter(|n|(840..=900_000).contains(n))else{return};let Some(seconds)=v["daily_conservative_seconds"].as_f64().filter(|n|n.is_finite()&&*n>=target as f64&&*n<=900_000.)else{return};
+                let Some(target)=v["daily_target_seconds"].as_u64().filter(|n|(0..=900_000).contains(n))else{return};let Some(seconds)=v["daily_conservative_seconds"].as_f64().filter(|n|n.is_finite()&&*n>=target as f64&&*n<=900_000.)else{return};
                 let event=json!({"type":"daily_budget_crossed","account":account,"notice_id":day,"daily_reset_at":reset,"daily_conservative_seconds":seconds,"daily_target_seconds":target,"daily_silence_enabled":v["daily_silence_enabled"]==true,"daily_auto_speech_paused":v["daily_auto_speech_paused"]==true});
                 let _=window.eval(format!("window.dispatchEvent(new CustomEvent('gskin:phonic',{{detail:{}}}))",event));
             }}
@@ -1914,8 +1984,10 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                     if matches!(mode,"nieuws"|"web"|"verkeer"|"weer")&&query.chars().count()<=180&&question.chars().count()<=400{
                         if let Some(owner)=identity(&a.account){
                             let current_turn=MEMORY_SESSION.lock().ok().and_then(|s|s.as_ref().filter(|s|s.rule_done&&!s.input_discarded&&s.identity==owner).map(|s|s.input.clone()));
-                            if let Some((reference,article))=current_turn.as_deref().and_then(|turn|explicit_revision_fallback(&a.account,turn)){
-                                let answer=if article{match start_article_revision(&a.account,&reference){Ok(())=>{remember_assignment_action(&a.account,&[reference]);return},Err(reason)=>reason}}else{"Ik heb de bestaande memo bij die opdracht. Wat wil je inhoudelijk aanpassen?"};
+                            if let Some(result)=current_turn.as_deref().and_then(|t|begin_entity_choice(&a.account,t,None)){if let Err(reason)=result{emit_research(&a.account,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,"web","Openbare bronkeuze",reason,json!([]));}return}
+
+                            if let Some((reference,article))=current_turn.as_deref().and_then(|turn|explicit_revision_fallback(&a.account,turn).or_else(||crate::assignment_conversation::explicit_public_source_scope(turn).and_then(|_|revision_context(&a.account).map(|r|(r,false))))){
+                                let scope=current_turn.as_deref().and_then(crate::assignment_conversation::explicit_public_source_scope);let answer=if article||scope.is_some(){match start_scoped_revision(&a.account,&reference,if article{None}else{scope.as_deref()}){Ok(())=>{clear_revision_context(&a.account);remember_assignment_action(&a.account,&[reference]);return},Err(reason)=>reason}}else{remember_revision_context(&a.account,&reference);"Ik heb de bestaande memo bij die opdracht. Wat wil je inhoudelijk aanpassen?"};
                                 emit_research(&a.account,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,"web","Revisie bestaande memo",answer,json!([]));return
                             }
                             let Some(id)=begin_research(&owner,&mode)else{emit_research(&a.account,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,mode,question,"Ik ben nog met andere onderzoeken bezig. Probeer het straks opnieuw.",json!([]));return};
@@ -1935,6 +2007,9 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                                     value=tokio::time::timeout(std::time::Duration::from_secs(budget),lookup)=>value.unwrap_or_else(|_|("De openbare bron reageerde niet op tijd.".into(),json!([]))),
                                     _=async{while research_current(id,&owner){tokio::time::sleep(std::time::Duration::from_millis(100)).await;}}=>{if let Some(root)=root_id.as_deref(){crate::assignment_register::transition(&a.account,root,"unknown","interrupted");}return}
                                 };
+                                if capture.as_ref().is_some_and(|d|d["entity_choices"].is_array()){
+                                    if note_requested{crate::notes_voice::cancel_background();}if finish_research(id,&owner){emit_research_with_map(&a.account,id,&mode,&question,&answer,json!([]),Value::Null,false,None,false,false,root_id.as_deref());}return
+                                }
                                 let kaart=if combined_turn{Value::Null}else{tokio::select!{
                                     value=crate::public_info::research_map_intent(&a.account,&mode,&query,&question,&answer,&items)=>value,
                                     _=async{while research_current(id,&owner){tokio::time::sleep(std::time::Duration::from_millis(100)).await;}}=>{if let Some(root)=root_id.as_deref(){crate::assignment_register::transition(&a.account,root,"unknown","interrupted");}return}
@@ -2036,8 +2111,8 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
             let owner=if !is_remote{LOCAL_START.lock().ok().and_then(|s|s.as_ref().filter(|a|a.delen&&identity(&a.account).as_deref()==v["account"].as_str()).map(|a|a.account.clone()))}else{None};
             let answer=if let Some(owner)=owner{
                 let turn=MEMORY_SESSION.lock().ok().and_then(|s|s.as_ref().filter(|s|s.account==owner&&s.rule_done&&!s.input_discarded).map(|s|s.input.clone()));
-                if let Some((reference,article))=turn.as_deref().and_then(|turn|explicit_revision_fallback(&owner,turn)){
-                    let (status,answer)=if article{match start_article_revision(&owner,&reference){Ok(())=>{remember_assignment_action(&owner,&[reference]);("accepted","Ik herzie dezelfde memo en het briefje. Ik kom terug zodra de wijziging bevestigd is.")},Err(reason)=>("blocked",reason)}}else{("needs_choice","Ik heb de memo bij die opdracht. Wat wil je inhoudelijk aanpassen?")};
+                if let Some((reference,article))=turn.as_deref().and_then(|t|explicit_revision_fallback(&owner,t).or_else(||crate::assignment_conversation::explicit_public_source_scope(t).and_then(|_|revision_context(&owner).map(|r|(r,false))))){
+                    let scope=turn.as_deref().and_then(crate::assignment_conversation::explicit_public_source_scope);let (status,answer)=if article||scope.is_some(){match start_scoped_revision(&owner,&reference,if article{None}else{scope.as_deref()}){Ok(())=>{clear_revision_context(&owner);remember_assignment_action(&owner,&[reference]);("accepted","Ik herzie dezelfde memo en het briefje. Ik kom terug zodra de wijziging bevestigd is.")},Err(reason)=>("blocked",reason)}}else{remember_revision_context(&owner,&reference);("needs_choice","Ik heb de memo bij die opdracht. Wat wil je inhoudelijk aanpassen?")};
                     let payload=c(&json!({"id":tid,"output":{"beschikbaar":status!="blocked","status":status,"antwoord":answer,"speak_once":true,"wait_for_user":status!="accepted"}}).to_string());unsafe{gskin_phonic_tool(payload.as_ptr())};return
                 }
                 match crate::notes_voice::decide(&owner,&v["parameters"]){crate::notes_voice::Decision::Reply(reply)=>reply,crate::notes_voice::Decision::Execute(token)=>{
@@ -2090,7 +2165,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
             // request, research job or socket closure.
             if let Some(id)=v["id"].as_str(){
                 let output=if !is_remote&&actief()&&ACCOUNT.lock().ok().and_then(|a|a.clone()).as_deref()==v["account"].as_str(){
-                    LOCAL_START.lock().ok().and_then(|a|a.clone()).map(|a|crate::specialist_monitor::cached_news(&a.account)).unwrap_or_else(||json!({"beschikbaar":false,"reden":"Er is geen lokale nieuwsstand gekoppeld."}))
+                    LOCAL_START.lock().ok().and_then(|a|a.clone()).map(|a|crate::specialist_monitor::news_for_voice(&a.account,v["verwijzing"].as_str())).unwrap_or_else(||json!({"beschikbaar":false,"reden":"Er is geen lokale nieuwsstand gekoppeld."}))
                 }else{json!({"beschikbaar":false,"reden":"Er is geen actieve lokale nieuwsstand."})};
                 if !is_remote{if let Some(a)=LOCAL_START.lock().ok().and_then(|a|a.clone()).filter(|a|identity(&a.account).as_deref()==v["account"].as_str()&&ACCOUNT.lock().ok().and_then(|a|a.clone())==identity(&a.account)){
                     crate::office::log_event(&a.account,"nieuws",if output["beschikbaar"]==true{"news_cache_read"}else{"news_cache_unavailable"},"Klaargelegd nieuws opgevraagd",if output["beschikbaar"]==true{"De lokale nieuwsstand was beschikbaar."}else{"Geen actuele lokale nieuwsstand beschikbaar."},output["beschikbaar"]!=true);
@@ -2336,7 +2411,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
     }
     #[test] fn soft_daily_voice_budget_changes_style_not_permissions(){
         for (used,expected) in [(0.0,"normaal"),(671.9,"normaal"),(672.0,"bijna_doel"),(839.9,"bijna_doel"),(840.0,"doel_bereikt"),(1020.0,"doel_bereikt")]{assert_eq!(dag_spraakmodus(Some(used),Some(840.0)),expected);}
-        assert_eq!(dag_spraakmodus(None,Some(840.0)),"onbekend");assert_eq!(dag_spraakmodus(Some(10.0),Some(0.0)),"onbekend");
+        assert_eq!(dag_spraakmodus(None,Some(840.0)),"onbekend");assert_eq!(dag_spraakmodus(Some(10.0),Some(0.0)),"doel_bereikt");
         let c=configuration(&sample(true));let p=c["system_prompt"].as_str().unwrap();assert!(p.contains("ook boven de richtwaarde")&&p.contains("Geen automatische budgetwaarschuwing")&&p.contains("complexe of inhoudelijke vragen"));assert!(p.contains("geen spontane gesproken meldingen")&&p.contains("Daan begint zelf een gesprek")&&p.contains("expliciete vragen, verzoeken om voorlezen en lopende antwoorden blijven toegestaan"));assert!(p.contains("Als stil_na_daglimiet uit staat, blijft de normale meldingenregeling gelden"));assert_eq!(c["no_input_end_conversation_sec"],30);assert!(c["tools"].as_array().unwrap().iter().any(|t|t=="natural_conversation_ending"));
     }
     #[test] fn spraakgebruik_is_estimate_and_read_only(){
@@ -2347,6 +2422,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
         let raw=json!({"estimated_seconds":1200.0,"daily_estimated_seconds":700.0,"daily_conservative_seconds":920.0,"daily_target_seconds":960,"topup_registered_cents":1000,"topup_registered_seconds":8571,"topup_next_reset_at":"2027-01-03T00:00:00Z","daily_silence_enabled":true,"daily_auto_speech_paused":false});
         let v=spraakgebruik_projection(&raw,3);assert_eq!(v["dag_doel_seconden"],960.0);assert_eq!(v["dag_resterende_seconden"],40.0);assert_eq!(v["dag_spraakmodus"],"bijna_doel");assert_eq!(v["automatische_spraak_gepauzeerd"],false);assert_eq!(v["maand_nominaal_budget_usd"],40.0);assert_eq!(v["maand_nominaal_geschat_restant_usd"],38.6);assert_eq!(v["maand_geregistreerde_topup_cent"],1000);assert!(configuration(&sample(true))["system_prompt"].as_str().unwrap().contains("actuele dag_doel_seconden"));
     }
+    #[test] fn entity_choice_is_unique_grounded_and_positive(){let labels=vec!["Atlas Open Repository".into(),"Atlas Hosted Service".into()];assert_eq!(entity_choice_index("Ik bedoel de Open Repository",&labels),Some(0));assert_eq!(entity_choice_index("Hosted Service",&labels),Some(1));assert_eq!(entity_choice_index("Atlas",&labels),None);assert_eq!(entity_choice_index("niet Hosted Service",&labels),None);assert_eq!(entity_choice_index("ja",&labels),None);}
     #[test] fn privacy_default(){let c=configuration(&sample(false));assert_eq!(c["model"],"phonic-1.1");assert_eq!(c["default_language"],"nl");assert!(c["background_noise"].is_null());assert_eq!(c["background_noise_level"],0.0);assert!(!c.to_string().contains("focus_overzicht"));assert!(!c.to_string().contains("test@example.invalid"));}
     #[test] fn wake_grant_is_account_bound_and_short_lived(){
         let p=(4,"fixture@example.invalid".into(),std::time::Instant::now());

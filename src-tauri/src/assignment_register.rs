@@ -36,13 +36,16 @@ struct PreparedMemo{child:String,job:Value,stored:u64,partial:bool}
 struct DecisionRecord{id:String,kind:String,allowed:Vec<String>,phase:String,created:u64,updated:u64,delivered_at:Option<u64>,approved_action:Option<String>,approval_evidence:Option<String>,approved_at:Option<u64>}
 #[derive(Clone,Debug)]pub(crate) struct ApprovedOutput{pub decision_id:String,pub memo:bool,pub phase:String,pub operation:Option<String>}
 #[derive(Clone,Debug,Serialize,Deserialize)]#[serde(deny_unknown_fields)]
-struct OperationRecord{id:String,phase:String,updated:u64,job:Option<Value>,job_at:Option<u64>,provider_id:Option<String>,revision:Option<String>,#[serde(default)]postit_at:Option<u64>,#[serde(default)]feedback_at:Option<u64>,#[serde(default)]outbound:Option<Value>,#[serde(default)]outbound_at:Option<u64>}
+struct OperationRecord{id:String,phase:String,updated:u64,job:Option<Value>,job_at:Option<u64>,provider_id:Option<String>,revision:Option<String>,#[serde(default)]postit_at:Option<u64>,#[serde(default)]feedback_at:Option<u64>,#[serde(default)]outbound:Option<Value>,#[serde(default)]outbound_at:Option<u64>,#[serde(default)]verified_at:Option<u64>}
 fn new_output_decision(t:u64)->Option<DecisionRecord>{Some(DecisionRecord{id:random_id()?,kind:"output_choice".into(),allowed:vec!["memo".into(),"spoken".into()],phase:"offered".into(),created:t,updated:t,delivered_at:None,approved_action:None,approval_evidence:None,approved_at:None})}
-fn new_operation(id:&str,t:u64)->OperationRecord{OperationRecord{id:id.into(),phase:"prepared".into(),updated:t,job:None,job_at:None,provider_id:None,revision:None,postit_at:None,feedback_at:None,outbound:None,outbound_at:None}}
+fn new_operation(id:&str,t:u64)->OperationRecord{OperationRecord{id:id.into(),phase:"prepared".into(),updated:t,job:None,job_at:None,provider_id:None,revision:None,postit_at:None,feedback_at:None,outbound:None,outbound_at:None,verified_at:None}}
 #[derive(Clone,Debug,Serialize,Deserialize)]#[serde(deny_unknown_fields)]
-struct RevisionTarget{root:String,reference:String,provider_id:String,revision:String}
+struct RevisionTarget{root:String,reference:String,provider_id:String,revision:String,#[serde(default)]editorial:bool}
+#[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]#[serde(deny_unknown_fields)]pub(crate) struct EntityOption{pub label:String,pub query:String,pub source:String}
+#[derive(Clone,Debug,Serialize,Deserialize)]#[serde(deny_unknown_fields)]struct EntityAmbiguityRecord{child:String,choices:Vec<EntityOption>,created:u64,selected:Option<usize>}
+#[derive(Clone,Debug)]pub(crate) struct EntityAmbiguityPending{pub root_id:String,pub reference:String,pub choices:Vec<EntityOption>}
 #[derive(Clone,Debug,Serialize,Deserialize)]#[serde(deny_unknown_fields)]
-struct Row{id:String,reference:String,parent:Option<String>,role:String,origin:String,kind:String,instruction:String,operation:Option<String>,state:String,evidence:String,created:u64,updated:u64,boot:String,#[serde(default)]gates:Vec<Gate>,#[serde(default)]research:Option<ResearchIntent>,#[serde(default)]retry_of:Option<String>,#[serde(default)]progress:Option<ResearchProgress>,#[serde(default)]result:Option<StoredResearchResult>,#[serde(default)]prepared:Option<PreparedMemo>,#[serde(default)]decision:Option<DecisionRecord>,#[serde(default)]operation_record:Option<OperationRecord>,#[serde(default)]limitation:Option<String>,#[serde(default)]revision_of:Option<RevisionTarget>}
+struct Row{id:String,reference:String,parent:Option<String>,role:String,origin:String,kind:String,instruction:String,operation:Option<String>,state:String,evidence:String,created:u64,updated:u64,boot:String,#[serde(default)]gates:Vec<Gate>,#[serde(default)]research:Option<ResearchIntent>,#[serde(default)]retry_of:Option<String>,#[serde(default)]progress:Option<ResearchProgress>,#[serde(default)]result:Option<StoredResearchResult>,#[serde(default)]prepared:Option<PreparedMemo>,#[serde(default)]decision:Option<DecisionRecord>,#[serde(default)]operation_record:Option<OperationRecord>,#[serde(default)]limitation:Option<String>,#[serde(default)]revision_of:Option<RevisionTarget>,#[serde(default)]entity_ambiguity:Option<EntityAmbiguityRecord>}
 #[derive(Default,Serialize,Deserialize)]#[serde(deny_unknown_fields)]
 struct Ledger{year:u64,sequence:u64,rows:Vec<Row>}
 fn now()->u64{SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()}
@@ -81,19 +84,29 @@ impl Ledger{
   if self.rows.len()>=1024||self.rows.iter().filter(|r|r.parent.is_none()&&!terminal(&r.state)).count()>=64{return None}
   let y=year(t);if y>self.year{self.year=y;self.sequence=0}self.sequence=self.sequence.checked_add(1)?;
   let id=random_id()?;let reference=format!("{}-{:04}",self.year,self.sequence);
-  self.rows.push(Row{id:id.clone(),reference,parent:None,role:"sam".into(),origin:origin.into(),kind:k.into(),instruction:instr,operation:op.map(str::to_owned),state:"accepted".into(),evidence:"accepted".into(),created:t,updated:t,boot:boot()?.into(),gates:Vec::new(),research:None,retry_of:None,progress:None,result:None,prepared:None,decision:None,operation_record:op.map(|id|new_operation(id,t)),limitation:None,revision_of:None});Some(id)
+  self.rows.push(Row{id:id.clone(),reference,parent:None,role:"sam".into(),origin:origin.into(),kind:k.into(),instruction:instr,operation:op.map(str::to_owned),state:"accepted".into(),evidence:"accepted".into(),created:t,updated:t,boot:boot()?.into(),gates:Vec::new(),research:None,retry_of:None,progress:None,result:None,prepared:None,decision:None,operation_record:op.map(|id|new_operation(id,t)),limitation:None,revision_of:None,entity_ambiguity:None});Some(id)
  }
  fn child(&mut self,t:u64,root:&str,r:&str,k:&str,instr:&str)->Option<String>{
   let instr=instruction(instr)?;if !role(r)||!kind(k)||self.rows.len()>=1024{return None}
   let p=self.rows.iter().find(|p|p.id==root&&p.parent.is_none()&&!terminal(&p.state))?;
   let n=self.rows.iter().filter(|c|c.parent.as_deref()==Some(root)).count()+1;if n>99{return None}
   let id=random_id()?;let reference=format!("{}.{n:02}",p.reference);let origin=p.origin.clone();let retry_of=if p.evidence=="research_retry"&&r=="onderzoek"&&k=="research"{self.rows.iter().rev().find(|c|c.parent.as_deref()==Some(root)&&c.role=="onderzoek"&&c.kind=="research").filter(|c|c.state=="failed"||(c.state=="awaiting_daan"&&c.evidence=="partial_result")).map(|c|c.id.clone())}else{None};
-  self.rows.push(Row{id:id.clone(),reference,parent:Some(root.into()),role:r.into(),origin,kind:k.into(),instruction:instr,operation:None,state:"accepted".into(),evidence:"accepted".into(),created:t,updated:t,boot:boot()?.into(),gates:Vec::new(),research:None,retry_of,progress:None,result:None,prepared:None,decision:None,operation_record:None,limitation:None,revision_of:None});Some(id)
+  self.rows.push(Row{id:id.clone(),reference,parent:Some(root.into()),role:r.into(),origin,kind:k.into(),instruction:instr,operation:None,state:"accepted".into(),evidence:"accepted".into(),created:t,updated:t,boot:boot()?.into(),gates:Vec::new(),research:None,retry_of,progress:None,result:None,prepared:None,decision:None,operation_record:None,limitation:None,revision_of:None,entity_ambiguity:None});Some(id)
  }
  fn effective_children<'a>(&'a self,root:&str)->Vec<&'a Row>{self.rows.iter().filter(|r|r.parent.as_deref()==Some(root)&&!self.rows.iter().any(|next|next.parent.as_deref()==Some(root)&&next.retry_of.as_deref()==Some(r.id.as_str()))).collect()}
  fn verified_memo_row(&self,reference:&str)->Option<&Row>{
-  let r=self.rows.iter().find(|r|r.reference==reference&&r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&r.state=="confirmed")?;
-  let o=r.operation_record.as_ref().filter(|o|o.phase=="verified"&&o.postit_at.is_some()&&o.feedback_at.is_some()&&o.provider_id.as_ref().is_some_and(|s|!s.is_empty())&&o.revision.as_ref().is_some_and(|s|!s.is_empty()))?;if r.operation.as_deref()!=Some(o.id.as_str()){return None}Some(r)
+  let r=self.rows.iter().find(|r|r.reference==reference&&r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&!matches!(r.state.as_str(),"cancelled"|"failed"))?;
+  let o=r.operation_record.as_ref().filter(|o|o.phase=="verified"&&o.postit_at.is_some()&&o.provider_id.as_ref().is_some_and(|s|!s.is_empty())&&o.revision.as_ref().is_some_and(|s|!s.is_empty()))?;if r.operation.as_deref()!=Some(o.id.as_str()){return None}Some(r)
+ }
+ // Relative revision language refers to the latest *saved memo*, not the
+ // latest unrelated assignment. Never silently substitute an older memo if
+ // a newer verified receipt is unavailable for editing or is ambiguous.
+ fn latest_verified_memo(&self)->Option<String>{
+  let mut candidates=self.rows.iter().filter(|r|r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&r.operation_record.as_ref().is_some_and(|o|o.phase=="verified"&&o.provider_id.is_some()&&o.revision.is_some())).collect::<Vec<_>>();
+  let time=|r:&&Row|r.operation_record.as_ref().map(|o|o.verified_at.unwrap_or(o.updated)).unwrap_or(0);
+  candidates.sort_by_key(|r|std::cmp::Reverse(time(r)));let newest=*candidates.first()?;
+  if candidates.get(1).is_some_and(|other|time(other)==time(&newest)){return None}
+  self.revision_research(&newest.reference)?;Some(newest.reference.clone())
  }
  fn revision_research(&self,reference:&str)->Option<ResearchRetry>{
   let r=self.verified_memo_row(reference)?;let o=r.operation_record.as_ref()?;let provider=o.provider_id.as_ref()?;let revision=o.revision.as_ref()?;
@@ -102,11 +115,25 @@ impl Ledger{
   if self.rows.iter().any(|other|other.id!=r.id&&other.revision_of.as_ref().is_some_and(|target|target.provider_id==*provider&&target.revision==*revision)&&(!matches!(other.state.as_str(),"failed"|"cancelled")||other.operation_record.as_ref().is_some_and(|op|matches!(op.phase.as_str(),"dispatched"|"unknown"|"verified")))){return None}
   let q=r.research.as_ref()?;if !crate::public_info::public_parameters(&q.mode,&q.query,&q.question){return None}Some(ResearchRetry{root_id:r.id.clone(),mode:q.mode.clone(),query:q.query.clone(),question:q.question.clone(),memo:Some(true),memo_create:false})
  }
- fn accept_revision(&mut self,t:u64,reference:&str,question:&str)->Option<Row>{
-  let old=self.revision_research(reference)?;let r=self.verified_memo_row(reference)?;let o=r.operation_record.as_ref()?;let target=RevisionTarget{root:r.id.clone(),reference:r.reference.clone(),provider_id:o.provider_id.clone()?,revision:o.revision.clone()?};
-  let question=instruction(question)?;if !crate::public_info::public_parameters(&old.mode,&old.query,&question){return None}
+ fn accept_revision(&mut self,t:u64,reference:&str,question:&str)->Option<Row>{let old=self.revision_research(reference)?;self.accept_revision_with_scope(t,reference,&old.mode,&old.query,question)}
+ fn accept_revision_with_scope(&mut self,t:u64,reference:&str,mode:&str,query:&str,question:&str)->Option<Row>{
+  self.revision_research(reference)?;let r=self.verified_memo_row(reference)?;let o=r.operation_record.as_ref()?;let target=RevisionTarget{root:r.id.clone(),reference:r.reference.clone(),provider_id:o.provider_id.clone()?,revision:o.revision.clone()?,editorial:false};
+  let question=instruction(question)?;if !crate::public_info::public_parameters(mode,query,&question){return None}
   let mut d=new_output_decision(t)?;d.phase="approved".into();d.approved_action=Some("memo".into());d.approval_evidence=Some("explicit_owner_revision".into());d.approved_at=Some(t);
-  let id=self.add(t,"native","research",&question,None)?;let row=self.rows.iter_mut().find(|r|r.id==id)?;row.research=Some(ResearchIntent{mode:old.mode,query:old.query,question,memo:true,memo_create:true});row.decision=Some(d);row.revision_of=Some(target);Some(row.clone())
+  let id=self.add(t,"native","research",&question,None)?;let row=self.rows.iter_mut().find(|r|r.id==id)?;row.research=Some(ResearchIntent{mode:mode.into(),query:query.into(),question,memo:true,memo_create:true});row.decision=Some(d);row.revision_of=Some(target);Some(row.clone())
+ }
+ fn accept_editorial_revision(&mut self,t:u64,reference:&str,scope:&str)->Option<Row>{
+  let original=self.revision_research(reference)?;let prior=self.verified_memo_row(reference)?;let intent=prior.research.clone()?;let scope=instruction(scope)?;
+  // Reuse the exact receipt/lineage transaction, but retain the factual
+  // source query and mark the new root as editorial-only.
+  let row=self.accept_revision_with_scope(t,reference,&original.mode,&original.query,&original.question)?;
+  let r=self.rows.iter_mut().find(|r|r.id==row.id)?;r.instruction=scope;r.research=Some(intent);r.revision_of.as_mut()?.editorial=true;r.decision.as_mut()?.approval_evidence=Some("explicit_owner_editorial".into());Some(r.clone())
+ }
+ fn bind_editorial_job(&mut self,t:u64,root:&str,op:&str,job:&crate::notes_voice::Job)->Option<Row>{
+  if !opaque(op)||self.rows.iter().any(|r|r.operation.as_deref()==Some(op)){return None}
+  let crate::notes_voice::Job::Editorial{assignment_ref,known:(id,revision),scope}=job else{return None};let scope=instruction(scope)?;let i=self.rows.iter().position(|r|r.id==root&&r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&r.operation.is_none()&&matches!(r.state.as_str(),"accepted"|"running")&&r.instruction==scope&&r.decision.as_ref().is_some_and(|d|d.approved_action.as_deref()==Some("memo")&&d.phase=="approved"&&d.approval_evidence.as_deref()==Some("explicit_owner_editorial")))?;
+  let target=self.rows[i].revision_of.as_ref().filter(|target|target.editorial&&target.reference==*assignment_ref&&target.provider_id==*id&&target.revision==*revision)?;let prior=self.verified_memo_row(assignment_ref)?;if prior.id!=target.root||!self.effective_children(root).is_empty(){return None}
+  let data=serde_json::to_value(job).ok()?;if serde_json::to_vec(&data).ok()?.len()>160_000{return None}let mut record=new_operation(op,t);record.job=Some(data);record.job_at=Some(t);let r=&mut self.rows[i];r.operation=Some(op.into());r.operation_record=Some(record);let decision=r.decision.as_mut()?;decision.phase="claimed".into();decision.updated=t;r.updated=t;Some(r.clone())
  }
  fn save_initial_research(&mut self,t:u64,root:&str,mut intent:ResearchIntent,fresh_create:bool)->Option<()>{
   if fresh_create&&(!intent.memo||self.rows.iter().any(|r|r.parent.as_deref()==Some(root))){return None}
@@ -120,9 +147,23 @@ impl Ledger{
   }
   row.research=Some(intent);Some(())
  }
+ fn store_ambiguity(&mut self,t:u64,root:&str,child:&str,choices:Vec<EntityOption>)->Option<(Row,Row)>{
+  let i=self.rows.iter().position(|r|r.id==root&&r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&r.revision_of.is_none()&&r.operation.is_none()&&r.prepared.is_none()&&matches!(r.state.as_str(),"running"|"awaiting_daan")&&r.entity_ambiguity.is_none())?;
+  let intent=self.rows[i].research.as_ref()?;if choices.len()!=2||choices[0].label.eq_ignore_ascii_case(&choices[1].label)||choices[0].query.eq_ignore_ascii_case(&choices[1].query)||choices[0].source==choices[1].source{return None}
+  for choice in &choices{if !(3..=100).contains(&choice.label.chars().count())||!crate::public_info::public_parameters("web",&choice.label,"Openbare bronidentiteit")||!crate::public_info::public_parameters(&intent.mode,&choice.query,&intent.question)||choice.source.len()>500{return None}let url=reqwest::Url::parse(&choice.source).ok()?;if url.scheme()!="https"||url.host_str().is_none()||!url.username().is_empty()||url.password().is_some(){return None}}
+  let effective=self.effective_children(root);if effective.len()!=1||effective[0].id!=child||effective[0].role!="onderzoek"||effective[0].kind!="research"||effective[0].result.is_some()||!matches!(effective[0].state.as_str(),"running"|"awaiting_daan"){return None}
+  let c=if effective[0].state=="running"{self.change(t,child,"awaiting_daan","partial_result")?}else{effective[0].clone()};if self.rows[i].state=="running"{self.change(t,root,"awaiting_daan","partial_result")?;}
+  self.rows[i].entity_ambiguity=Some(EntityAmbiguityRecord{child:child.into(),choices,created:t,selected:None});Some((self.rows[i].clone(),c))
+ }
+ fn pending_ambiguity(&self,reference:&str)->Option<EntityAmbiguityPending>{let r=self.rows.iter().find(|r|r.reference==reference&&r.parent.is_none()&&r.origin=="native"&&r.state=="awaiting_daan"&&r.operation.is_none())?;let a=r.entity_ambiguity.as_ref().filter(|a|a.selected.is_none())?;Some(EntityAmbiguityPending{root_id:r.id.clone(),reference:r.reference.clone(),choices:a.choices.clone()})}
+ fn choose_ambiguity(&mut self,t:u64,reference:&str,root:&str,index:usize)->Option<(ResearchRetry,Row)>{
+  let pending=self.pending_ambiguity(reference)?;if pending.root_id!=root{return None}let choice=pending.choices.get(index)?.clone();let i=self.rows.iter().position(|r|r.id==root)?;let a=self.rows[i].entity_ambiguity.as_ref()?;let effective=self.effective_children(root);if effective.len()!=1||effective[0].id!=a.child||effective[0].state!="awaiting_daan"||effective[0].result.is_some(){return None}
+  let intent=self.rows[i].research.as_ref()?;if !crate::public_info::public_parameters(&intent.mode,&choice.query,&intent.question){return None}let retry=ResearchRetry{root_id:root.into(),mode:intent.mode.clone(),query:choice.query.clone(),question:intent.question.clone(),memo:Some(intent.memo),memo_create:intent.memo_create};
+  self.change(t,root,"running","work_started")?;let r=&mut self.rows[i];r.evidence="research_retry".into();r.entity_ambiguity.as_mut()?.selected=Some(index);r.research.as_mut()?.query=choice.query;Some((retry,r.clone()))
+ }
  fn retry_checked(&self,reference:&str)->Result<ResearchRetry,&'static str>{
   let root=self.rows.iter().find(|r|r.parent.is_none()&&r.reference==reference).ok_or("retry_root_missing")?;
-  if root.kind!="research"{return Err("retry_not_research")}if root.revision_of.is_some(){return Err("retry_revision_required")}if root.state!="awaiting_daan"{return Err("retry_not_waiting")}if root.operation.is_some(){return Err("retry_operation_bound")}
+  if root.kind!="research"{return Err("retry_not_research")}if root.entity_ambiguity.as_ref().is_some_and(|a|a.selected.is_none()){return Err("retry_entity_choice_required")}if root.revision_of.is_some(){return Err("retry_revision_required")}if root.state!="awaiting_daan"{return Err("retry_not_waiting")}if root.operation.is_some(){return Err("retry_operation_bound")}
   let children=self.effective_children(&root.id);
   if children.is_empty(){if root.research.is_none(){return Err("retry_unstarted_intent_missing")}}else{
    if children.len()!=1{return Err("retry_workpackage_count")}let child=children[0];if child.role!="onderzoek"||child.kind!="research"{return Err("retry_not_scout")}
@@ -170,6 +211,7 @@ impl Ledger{
   row.research=Some(ResearchIntent{mode:retry.mode,query:retry.query,question:retry.question,memo,memo_create:memo});row.updated=t;Some(row.clone())
  }
  fn offer_output(&mut self,t:u64,root:&str,reference:&str)->Option<DecisionRecord>{
+  if self.rows.iter().any(|r|r.id==root&&r.entity_ambiguity.as_ref().is_some_and(|a|a.selected.is_none())){return None}
   let i=self.rows.iter().position(|r|r.id==root&&r.reference==reference&&r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&r.state=="awaiting_daan"&&r.operation.is_none())?;
   if let Some(record)=self.rows[i].decision.as_ref(){if matches!(record.phase.as_str(),"approved"|"claimed"|"resolved")||matches!(record.phase.as_str(),"offered"|"delivered")&&t.saturating_sub(record.created)<=PREPARED_TTL{return Some(record.clone())}}
   let d=new_output_decision(t)?;self.rows[i].decision=Some(d.clone());Some(d)
@@ -180,6 +222,7 @@ impl Ledger{
   d.phase="delivered".into();d.delivered_at=Some(t);d.updated=t;Some(())
  }
  fn approve_output(&mut self,t:u64,reference:&str,root:&str,decision:Option<&str>,memo:bool,evidence:&str)->Option<Row>{
+  if self.rows.iter().any(|r|r.id==root&&r.entity_ambiguity.as_ref().is_some_and(|a|a.selected.is_none())){return None}
   if !matches!(evidence,"voice_direct"|"voice_confirmation"|"native_ui"|"explicit_owner_choice"|"initial_native"){return None}
   let action=if memo{"memo"}else{"spoken"};let i=self.rows.iter().position(|r|r.id==root&&r.reference==reference&&r.parent.is_none()&&r.origin=="native"&&r.kind=="research")?;
   if let Some(d)=&self.rows[i].decision{
@@ -235,7 +278,7 @@ impl Ledger{
   let i=self.rows.iter().position(|r|r.id==root&&r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&r.operation.is_none()&&matches!(r.state.as_str(),"running"|"awaiting_daan")&&r.research.as_ref().is_some_and(|q|q.memo&&q.memo_create)&&r.decision.as_ref().is_some_and(|d|d.approved_action.as_deref()==Some("memo")&&d.phase=="approved"))?;
   match (&self.rows[i].revision_of,job){
    (None,crate::notes_voice::Job::Create{..})=>{},
-   (Some(target),crate::notes_voice::Job::Replace{assignment_ref:Some(reference),known:Some((id,rev)),..}) if reference==&target.reference&&id==&target.provider_id&&rev==&target.revision=>{let old=self.verified_memo_row(reference)?;let o=old.operation_record.as_ref()?;if old.id!=target.root||o.provider_id.as_ref()!=Some(id)||o.revision.as_ref()!=Some(rev){return None}},
+   (Some(target),crate::notes_voice::Job::Replace{assignment_ref:Some(reference),known:Some((id,rev)),..}) if !target.editorial&&reference==&target.reference&&id==&target.provider_id&&rev==&target.revision=>{let old=self.verified_memo_row(reference)?;let o=old.operation_record.as_ref()?;if old.id!=target.root||o.provider_id.as_ref()!=Some(id)||o.revision.as_ref()!=Some(rev){return None}},
    _=>return None
   }
   let effective=self.effective_children(root);
@@ -247,7 +290,7 @@ impl Ledger{
   let mut operation=new_operation(op,t);operation.job=Some(data);operation.job_at=Some(t);let row=&mut self.rows[i];row.operation=Some(op.into());row.operation_record=Some(operation);let d=row.decision.as_mut()?;d.phase="claimed".into();d.updated=t;row.updated=t;Some((row.clone(),child))
  }
  fn stage_operation(&mut self,t:u64,root:&str,op:&str,job:&crate::notes_voice::Job)->Option<()>{
-  if !opaque(op)||!matches!(job,crate::notes_voice::Job::Create{..}|crate::notes_voice::Job::Replace{..}|crate::notes_voice::Job::Edit{..}){return None}
+  if !opaque(op)||!matches!(job,crate::notes_voice::Job::Create{..}|crate::notes_voice::Job::Replace{..}|crate::notes_voice::Job::Edit{..}|crate::notes_voice::Job::Editorial{..}){return None}
   let data=serde_json::to_value(job).ok()?;if serde_json::to_vec(&data).ok()?.len()>160_000{return None}
   let row=self.rows.iter_mut().find(|r|r.id==root&&r.parent.is_none()&&r.operation.as_deref()==Some(op)&&!terminal(&r.state))?;
   let record=row.operation_record.as_mut().filter(|r|r.id==op&&matches!(r.phase.as_str(),"prepared"|"prewrite_failed"))?;
@@ -255,12 +298,13 @@ impl Ledger{
   record.updated=t;Some(())
  }
  fn stage_outbound(&mut self,t:u64,root:&str,op:&str,body:&Value)->Option<()>{
-  let obj=body.as_object()?;if serde_json::to_vec(body).ok()?.len()>160_000||!obj.get("blocks").is_some_and(Value::is_array)||obj.keys().any(|k|!matches!(k.as_str(),"title"|"subtitle"|"blocks"|"researchAt"|"requestId"|"designSpec"|"action"|"id"|"revisionId"|"expectedTitle")){return None}
+  let obj=body.as_object()?;if serde_json::to_vec(body).ok()?.len()>160_000||!obj.get("blocks").is_some_and(Value::is_array)||obj.keys().any(|k|!matches!(k.as_str(),"title"|"subtitle"|"blocks"|"researchAt"|"requestId"|"designSpec"|"action"|"id"|"revisionId"|"expectedTitle"|"expectedDate")){return None}
   // Only actual create carries this operation ID; replace/edit can be
   // retained for local metadata, never returned as a create receipt query.
   if obj.get("requestId").is_some_and(|r|r.as_str()!=Some(op)){return None}
   let row=self.rows.iter_mut().find(|r|r.id==root&&r.parent.is_none()&&r.operation.as_deref()==Some(op)&&!terminal(&r.state))?;
   let record=row.operation_record.as_mut().filter(|r|r.id==op&&matches!(r.phase.as_str(),"prepared"|"prewrite_failed")&&r.job.is_some())?;
+  if let Some(date)=obj.get("expectedDate"){if !row.revision_of.as_ref().is_some_and(|target|target.editorial)||!date.as_str().is_some_and(|d|d.len()<=120&&!d.chars().any(|c|c.is_control())){return None}}
   if record.phase=="prepared"&&record.outbound.as_ref().is_some_and(|old|old!=body){return None}
   record.outbound=Some(body.clone());record.outbound_at=Some(t);record.updated=t;Some(())
  }
@@ -282,7 +326,7 @@ impl Ledger{
    "dispatched" if matches!(record.phase.as_str(),"prepared"|"prewrite_failed")&&record.job.is_some()&&record.outbound.is_some()=>{},
    "prewrite_failed" if matches!(record.phase.as_str(),"prepared"|"dispatched")=>{},
    "unknown" if record.phase=="dispatched"=>{},
-   "verified" if matches!(record.phase.as_str(),"dispatched"|"unknown")=>{let (id,revision)=receipt?;if id.is_empty()||revision.is_empty()||id.len()>300||revision.len()>300||id.chars().any(|c|c.is_control())||revision.chars().any(|c|c.is_control()){return None}record.provider_id=Some(id.into());record.revision=Some(revision.into());record.job=None;record.job_at=None;record.outbound=None;record.outbound_at=None;row.prepared=None;},
+   "verified" if matches!(record.phase.as_str(),"dispatched"|"unknown")=>{let (id,revision)=receipt?;if id.is_empty()||revision.is_empty()||id.len()>300||revision.len()>300||id.chars().any(|c|c.is_control())||revision.chars().any(|c|c.is_control()){return None}record.provider_id=Some(id.into());record.revision=Some(revision.into());record.verified_at=Some(t);record.job=None;record.job_at=None;record.outbound=None;record.outbound_at=None;row.prepared=None;},
    _=>return None
   }
   record.phase=phase.into();record.updated=t;row.updated=t;Some(row.clone())
@@ -291,7 +335,7 @@ impl Ledger{
   let row=self.rows.iter().find(|r|r.id==root&&r.parent.is_none()&&r.operation.as_deref()==Some(op)&&!terminal(&r.state))?;
   let record=row.operation_record.as_ref().filter(|r|r.id==op&&matches!(r.phase.as_str(),"prepared"|"prewrite_failed"))?;
   let at=record.job_at?;if at>t||t-at>PREPARED_TTL{return None}
-  let job=serde_json::from_value::<crate::notes_voice::Job>(record.job.clone()?).ok()?;matches!(&job,crate::notes_voice::Job::Create{..}|crate::notes_voice::Job::Replace{..}|crate::notes_voice::Job::Edit{..}).then_some(job)
+  let job=serde_json::from_value::<crate::notes_voice::Job>(record.job.clone()?).ok()?;matches!(&job,crate::notes_voice::Job::Create{..}|crate::notes_voice::Job::Replace{..}|crate::notes_voice::Job::Edit{..}|crate::notes_voice::Job::Editorial{..}).then_some(job)
  }
  fn complete_delivered_product(&mut self,t:u64,root:&str)->Option<Row>{
   let r=self.rows.iter().find(|r|r.id==root&&r.parent.is_none())?;let op=r.operation_record.as_ref().filter(|o|o.phase=="verified"&&o.postit_at.is_some()&&o.feedback_at.is_some())?;let _=op;let state=r.state.clone();
@@ -386,7 +430,11 @@ pub(crate) async fn unlock_existing(owner:&str)->Value{
 
 fn audit(owner:&str,r:&Row){crate::agent_log::append_assignment(owner,&r.role,&r.reference,&r.state,&r.evidence);}
 pub(crate) fn verified_memo_artifact(owner:&str,reference:&str)->Option<(String,String)>{let v=read(owner)?;let r=v.verified_memo_row(reference)?;let o=r.operation_record.as_ref()?;Some((o.provider_id.clone()?,o.revision.clone()?))}
+pub(crate) fn latest_verified_memo(owner:&str)->Option<String>{read(owner)?.latest_verified_memo()}
 pub(crate) fn revision_research(owner:&str,reference:&str)->Option<ResearchRetry>{read(owner)?.revision_research(reference)}
+pub(crate) fn accept_editorial_revision(owner:&str,reference:&str,scope:&str)->Option<String>{let row=mutate(owner,|v|v.accept_editorial_revision(now(),reference,scope))?;audit(owner,&row);Some(row.id)}
+pub(crate) fn bind_editorial_job(owner:&str,root:&str,operation:&str,job:&crate::notes_voice::Job)->bool{let Some(row)=mutate(owner,|v|v.bind_editorial_job(now(),root,operation,job))else{return false};audit(owner,&row);true}
+pub(crate) fn accept_revision_with_scope(owner:&str,reference:&str,mode:&str,query:&str,question:&str)->Option<String>{let row=mutate(owner,|v|v.accept_revision_with_scope(now(),reference,mode,query,question))?;audit(owner,&row);Some(row.id)}
 pub(crate) fn accept_revision(owner:&str,reference:&str,question:&str)->Option<String>{let row=mutate(owner,|v|v.accept_revision(now(),reference,question))?;audit(owner,&row);Some(row.id)}
 pub(crate) fn accept(owner:&str,origin:&str,k:&str,instr:&str,operation:Option<&str>)->Option<String>{let (id,new)=mutate(owner,|v|{let old=v.rows.len();let id=v.add(now(),origin,k,instr,operation)?;Some((id,(v.rows.len()>old).then(||v.rows.last().unwrap().clone())))})?;if let Some(r)=new{audit(owner,&r)}Some(id)}
 pub(crate) fn package(owner:&str,root:&str,r:&str,k:&str,instr:&str)->Option<String>{let row=mutate(owner,|v|{v.child(now(),root,r,k,instr)?;v.rows.last().cloned()})?;audit(owner,&row);Some(row.id)}
@@ -415,12 +463,13 @@ fn decision_meta(r:&Row)->Value{r.decision.as_ref().map(|d|json!({"id":d.id,"kin
 fn pending_reason(v:&Ledger,r:&Row)->Option<&'static str>{
  if r.parent.is_some()||terminal(&r.state){return None}if r.operation_record.as_ref().is_some_and(|o|matches!(o.phase.as_str(),"dispatched"|"unknown"))||r.operation.is_some()&&r.operation_record.is_none(){return Some("unknown_write")}
  if r.state!="awaiting_daan"{return None}
+ if r.entity_ambiguity.as_ref().is_some_and(|a|a.selected.is_none()){return Some("awaiting_entity_choice")}
  if v.effective_children(&r.id).iter().any(|c|c.role=="kwaliteit"&&c.state=="awaiting_daan"){return Some("awaiting_qa")}
  if r.decision.as_ref().is_some_and(|d|d.approved_action.as_deref()==Some("memo")){return Some(if v.prepared_valid(now(),r).is_some(){"ready_product"}else{"awaiting_evidence"})}
  if r.decision.as_ref().is_some_and(|d|d.approved_action.as_deref()==Some("spoken")){return Some("awaiting_evidence")}
  Some("awaiting_output_choice")
 }
-fn row_value(v:&Ledger,r:&Row)->Value{json!({"id":r.id,"reference":r.reference,"parent":r.parent,"role":r.role,"origin":r.origin,"kind":r.kind,"instruction":r.instruction,"status":r.state,"evidence":r.evidence,"created":r.created,"updated":r.updated,"research_status":research_meta(v,r),"decision":decision_meta(r),"pending_reason":pending_reason(v,r),"operation_phase":r.operation_record.as_ref().map(|o|o.phase.as_str()).or_else(||r.operation.as_ref().map(|_|"unknown")),"limitation":r.limitation,"delivery":r.operation_record.as_ref().map(|o|json!({"provider_verified":o.phase=="verified","postit_delivered":o.postit_at.is_some(),"feedback_delivered":o.feedback_at.is_some(),"with_limits":v.effective_children(&r.id).iter().any(|c|c.evidence=="authorized_fallback")})),"can_cancel":v.cancel_safe(r),"can_prepare_memo":r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&r.state=="awaiting_daan"&&r.operation.is_none()&&v.prepared_valid(now(),r).is_some(),"gates":r.gates,"retry_of":r.retry_of,"revision_of":r.revision_of.as_ref().map(|t|t.reference.as_str()),"historical_attempt":v.rows.iter().any(|c|c.retry_of.as_deref()==Some(r.id.as_str())),"required_gates":if r.parent.is_none(){v.required_gates(&r.id)}else{Vec::new()}})}
+fn row_value(v:&Ledger,r:&Row)->Value{json!({"id":r.id,"reference":r.reference,"parent":r.parent,"role":r.role,"origin":r.origin,"kind":r.kind,"instruction":r.instruction,"status":r.state,"evidence":r.evidence,"created":r.created,"updated":r.updated,"research_status":research_meta(v,r),"decision":decision_meta(r),"pending_reason":pending_reason(v,r),"entity_ambiguity":r.entity_ambiguity.as_ref().map(|a|json!({"choices":a.choices.iter().map(|c|json!({"label":c.label})).collect::<Vec<_>>(),"selected":a.selected})),"operation_phase":r.operation_record.as_ref().map(|o|o.phase.as_str()).or_else(||r.operation.as_ref().map(|_|"unknown")),"limitation":r.limitation,"delivery":r.operation_record.as_ref().map(|o|json!({"provider_verified":o.phase=="verified","postit_delivered":o.postit_at.is_some(),"feedback_delivered":o.feedback_at.is_some(),"with_limits":v.effective_children(&r.id).iter().any(|c|c.evidence=="authorized_fallback")})),"can_cancel":v.cancel_safe(r),"can_prepare_memo":r.parent.is_none()&&r.origin=="native"&&r.kind=="research"&&r.state=="awaiting_daan"&&r.operation.is_none()&&v.prepared_valid(now(),r).is_some(),"gates":r.gates,"retry_of":r.retry_of,"revision_of":r.revision_of.as_ref().map(|t|t.reference.as_str()),"historical_attempt":v.rows.iter().any(|c|c.retry_of.as_deref()==Some(r.id.as_str())),"required_gates":if r.parent.is_none(){v.required_gates(&r.id)}else{Vec::new()}})}
 pub(crate) fn save_research_with_product(owner:&str,root:&str,mode:&str,query:&str,question:&str,memo:bool,fresh_create:bool)->bool{
  if !crate::public_info::public_parameters(mode,query,question){return false}
  let Some(question)=instruction(question)else{return false};let intent=ResearchIntent{mode:mode.into(),query:query.into(),question,memo,memo_create:false};
@@ -468,6 +517,12 @@ pub(crate) fn mark_operation_postit(owner:&str,operation:&str,provider_id:&str)-
  let Some(completed)=mutate(owner,|v|v.postit_delivered(now(),operation,provider_id))else{return false};if let Some(row)=completed{audit(owner,&row);let _=crate::office::central_product_delivered(owner,operation);}true
 }
 pub(crate) fn mark_operation_feedback(owner:&str,root:&str)->bool{let Some(completed)=mutate(owner,|v|v.feedback_delivered(now(),root))else{return false};if let Some(row)=completed{audit(owner,&row);if let Some(op)=row.operation.as_deref(){let _=crate::office::central_product_delivered(owner,op);}}true}
+pub(crate) fn store_ambiguity(owner:&str,root:&str,child:&str,choices:Vec<EntityOption>)->bool{let Some((row,c))=mutate(owner,|v|v.store_ambiguity(now(),root,child,choices))else{return false};clear_live(owner,child);audit(owner,&c);audit(owner,&row);true}
+pub(crate) fn resolved_ambiguity_scope(owner:&str,root:&str)->Option<String>{let v=read(owner)?;let r=v.rows.iter().find(|r|r.id==root&&r.parent.is_none()&&r.origin=="native"&&r.kind=="research")?;let a=r.entity_ambiguity.as_ref()?;let selected=a.choices.get(a.selected?)?;let intent=r.research.as_ref()?;if intent.query!=selected.query||!crate::public_info::public_parameters(&intent.mode,&intent.query,&intent.question){return None}Some(selected.label.clone())}
+pub(crate) fn ambiguity_resolved(owner:&str,root:&str)->bool{read(owner).is_some_and(|v|v.rows.iter().any(|r|r.id==root&&r.parent.is_none()&&r.entity_ambiguity.as_ref().is_some_and(|a|a.selected.is_some())))}
+pub(crate) fn pending_ambiguity(owner:&str,reference:&str)->Option<EntityAmbiguityPending>{read(owner)?.pending_ambiguity(reference)}
+pub(crate) fn latest_pending_ambiguity(owner:&str)->Option<EntityAmbiguityPending>{let v=read(owner)?;let mut pending=v.rows.iter().filter_map(|r|v.pending_ambiguity(&r.reference));let one=pending.next()?;if pending.next().is_some(){return None}Some(one)}
+pub(crate) fn choose_ambiguity(owner:&str,reference:&str,root:&str,index:usize)->Option<ResearchRetry>{let (retry,row)=mutate(owner,|v|v.choose_ambiguity(now(),reference,root,index))?;audit(owner,&row);Some(retry)}
 pub(crate) fn research_retry_reason(owner:&str,reference:&str)->&'static str{match read_with_status(owner,false){Ok(mut v)=>{v.recover(now());v.retry_checked(reference).map(|_|"retry_eligible").unwrap_or_else(|reason|reason)},Err(reason)=>reason}}
 pub(crate) fn research_retry(owner:&str,reference:&str)->Option<ResearchRetry>{let mut v=read(owner)?;v.recover(now());v.retry(reference)}
 pub(crate) fn begin_research_retry(owner:&str,reference:&str)->Option<ResearchRetry>{let (retry,row)=mutate(owner,|v|{let retry=v.retry(reference)?;let mut row=v.change(now(),&retry.root_id,"running","work_started")?;let r=v.rows.iter_mut().find(|r|r.id==retry.root_id)?;r.evidence="research_retry".into();row.evidence=r.evidence.clone();Some((retry,row))})?;audit(owner,&row);Some(retry)}
@@ -570,10 +625,12 @@ pub(crate) fn snapshot_reference(owner:&str,reference:Option<&str>)->Value{let m
 
 #[test]fn revision_is_exact_linked_and_cannot_create_duplicate(){
  let t=1798675200;let mut v=Ledger::default();let a=v.add(t,"native","research","Openbare feiten over de maan",None).unwrap();v.save_initial_research(t,&a,ResearchIntent{mode:"web".into(),query:"Openbare feiten over de maan".into(),question:"Openbare feiten over de maan".into(),memo:true,memo_create:false},true).unwrap();v.change(t,&a,"running","work_started").unwrap();
- let original=crate::notes_voice::Job::Create{title:"Fictieve memo".into(),label:"Fictief".into(),subtitle:"Bevindingen".into(),blocks:vec![json!({"kind":"paragraph","text":"Fictieve bron"})],research_at:Some(t*1000),media_context:None};let first_op="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";v.bind_fresh_memo_job(t,&a,first_op,&original,false).unwrap();v.stage_outbound(t,&a,first_op,&json!({"blocks":[],"requestId":first_op})).unwrap();v.operation_change(t,&a,first_op,"dispatched",None).unwrap();v.operation_change(t,&a,first_op,"verified",Some(("fixture-doc","revision-one"))).unwrap();let reference=v.rows[0].reference.clone();assert!(v.verified_memo_row(&reference).is_none());v.postit_delivered(t,first_op,"fixture-doc").unwrap();v.feedback_delivered(t,&a).unwrap().unwrap();let old=serde_json::to_value(&v.rows[0]).unwrap();
+ let original=crate::notes_voice::Job::Create{title:"Fictieve memo".into(),label:"Fictief".into(),subtitle:"Bevindingen".into(),blocks:vec![json!({"kind":"paragraph","text":"Fictieve bron"})],research_at:Some(t*1000),media_context:None};let first_op="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";v.bind_fresh_memo_job(t,&a,first_op,&original,false).unwrap();v.stage_outbound(t,&a,first_op,&json!({"blocks":[],"requestId":first_op})).unwrap();v.operation_change(t,&a,first_op,"dispatched",None).unwrap();v.operation_change(t,&a,first_op,"verified",Some(("fixture-doc","revision-one"))).unwrap();let reference=v.rows[0].reference.clone();assert!(v.verified_memo_row(&reference).is_none());assert!(v.latest_verified_memo().is_none());v.postit_delivered(t,first_op,"fixture-doc").unwrap();assert_eq!(v.rows[0].state,"running");assert_eq!(v.latest_verified_memo().as_deref(),Some(reference.as_str()));let unrelated=v.add(t+1,"native","task","Fictieve andere opdracht",None).unwrap();assert_ne!(unrelated,a);assert_eq!(v.latest_verified_memo().as_deref(),Some(reference.as_str()));let old=serde_json::to_value(&v.rows[0]).unwrap();
  let b=v.accept_revision(t+1,&reference,"Vat één artikel over de maan samen").unwrap().id;assert!(v.accept_revision(t+1,&reference,"Nogmaals").is_none());assert_eq!(serde_json::to_value(&v.rows[0]).unwrap(),old);v.change(t+1,&b,"running","work_started").unwrap();let second_op="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";assert!(v.bind_fresh_memo_job(t+1,&b,second_op,&original,false).is_none());
- let make=|rev:&str|crate::notes_voice::Job::Replace{target_title:String::new(),known:Some(("fixture-doc".into(),rev.into())),assignment_ref:Some(reference.clone()),title:"Fictieve revisie".into(),label:"Fictief".into(),subtitle:"Samenvatting".into(),blocks:vec![json!({"kind":"paragraph","text":"Eén fictieve bron"})],research_at:Some(t*1000),media_context:None};assert!(v.bind_fresh_memo_job(t+1,&b,second_op,&make("wrong"),false).is_none());v.bind_fresh_memo_job(t+1,&b,second_op,&make("revision-one"),false).unwrap();v.stage_outbound(t+1,&b,second_op,&json!({"blocks":[],"action":"replace","id":"fixture-doc","revisionId":"revision-one"})).unwrap();v.operation_change(t+1,&b,second_op,"dispatched",None).unwrap();assert!(v.operation_change(t+1,&b,second_op,"verified",Some(("other-doc","revision-two"))).is_none());assert!(v.operation_change(t+1,&b,second_op,"verified",Some(("fixture-doc","revision-one"))).is_none());v.operation_change(t+1,&b,second_op,"verified",Some(("fixture-doc","revision-two"))).unwrap();v.postit_delivered(t+1,second_op,"fixture-doc").unwrap();v.feedback_delivered(t+1,&b).unwrap().unwrap();assert!(v.accept_revision(t+2,&reference,"Verouderde revisie").is_none());assert_eq!(serde_json::to_value(&v.rows[0]).unwrap(),old);let next=v.rows.iter().find(|r|r.id==b).unwrap().reference.clone();assert!(v.accept_revision(t+2,&next,"Volgende correctie").is_some());
+ let make=|rev:&str|crate::notes_voice::Job::Replace{target_title:String::new(),known:Some(("fixture-doc".into(),rev.into())),assignment_ref:Some(reference.clone()),title:"Fictieve revisie".into(),label:"Fictief".into(),subtitle:"Samenvatting".into(),blocks:vec![json!({"kind":"paragraph","text":"Eén fictieve bron"})],research_at:Some(t*1000),media_context:None};assert!(v.bind_fresh_memo_job(t+1,&b,second_op,&make("wrong"),false).is_none());v.bind_fresh_memo_job(t+1,&b,second_op,&make("revision-one"),false).unwrap();v.stage_outbound(t+1,&b,second_op,&json!({"blocks":[],"action":"replace","id":"fixture-doc","revisionId":"revision-one"})).unwrap();v.operation_change(t+1,&b,second_op,"dispatched",None).unwrap();assert!(v.operation_change(t+1,&b,second_op,"verified",Some(("other-doc","revision-two"))).is_none());assert!(v.operation_change(t+1,&b,second_op,"verified",Some(("fixture-doc","revision-one"))).is_none());v.operation_change(t+1,&b,second_op,"verified",Some(("fixture-doc","revision-two"))).unwrap();v.postit_delivered(t+1,second_op,"fixture-doc").unwrap();v.feedback_delivered(t+1,&b).unwrap().unwrap();assert!(v.accept_revision(t+2,&reference,"Verouderde revisie").is_none());assert_eq!(v.rows[0].state,"running");assert_eq!(serde_json::to_value(&v.rows[0]).unwrap(),old);let next=v.rows.iter().find(|r|r.id==b).unwrap().reference.clone();let editorial=v.accept_editorial_revision(t+2,&next,"Maak de stijl bondiger").unwrap().id;assert!(v.accept_revision(t+2,&next,"Volgende correctie").is_none());let editorial_op="cccccccccccccccccccccccccccccccc";let job=crate::notes_voice::Job::Editorial{assignment_ref:next.clone(),known:("fixture-doc".into(),"revision-two".into()),scope:"Maak de stijl bondiger".into()};assert!(v.bind_fresh_memo_job(t+2,&editorial,editorial_op,&original,false).is_none());assert!(v.bind_editorial_job(t+2,&editorial,editorial_op,&job).is_some());assert!(v.effective_children(&editorial).is_empty());assert!(v.bind_editorial_job(t+2,&editorial,editorial_op,&job).is_none());assert_eq!(serde_json::to_value(v.recover_operation(t+2,&editorial,editorial_op).unwrap()).unwrap(),serde_json::to_value(job).unwrap());
 }
+
+#[test]fn ambiguity_keeps_one_durable_product_and_linked_retry(){let t=1798675200;let mut v=Ledger::default();let a=v.add(t,"native","research","Vergelijk fictieve Atlas en Orbit",None).unwrap();v.save_initial_research(t,&a,ResearchIntent{mode:"web".into(),query:"Atlas Orbit".into(),question:"Vergelijk fictieve Atlas en Orbit".into(),memo:true,memo_create:false},true).unwrap();let decision=v.rows[0].decision.as_ref().unwrap().id.clone();v.change(t,&a,"running","work_started").unwrap();let c=v.child(t,&a,"onderzoek","research","Atlas Orbit").unwrap();v.change(t,&c,"running","work_started").unwrap();let choices=vec![EntityOption{label:"Atlas Repo".into(),query:"Atlas Repo Orbit".into(),source:"https://example.invalid/repo".into()},EntityOption{label:"Atlas Service".into(),query:"Atlas Service Orbit".into(),source:"https://example.invalid/service".into()}];v.store_ambiguity(t,&a,&c,choices).unwrap();let reference=v.rows[0].reference.clone();assert!(v.retry_checked(&reference).is_err());assert!(v.offer_output(t,&a,&reference).is_none());let blob=seal(&[9;32],"owner-fixture",&v).unwrap();let mut v=open(&[9;32],"owner-fixture",blob).unwrap();assert!(v.choose_ambiguity(t,&reference,&c,0).is_none());assert!(v.choose_ambiguity(t,&reference,&a,3).is_none());let (r,_)=v.choose_ambiguity(t,&reference,&a,1).unwrap();assert_eq!(r.query,"Atlas Service Orbit");assert!(r.memo_create);assert_eq!(v.rows[0].decision.as_ref().unwrap().id,decision);assert!(v.choose_ambiguity(t,&reference,&a,1).is_none());let c2=v.child(t,&a,"onderzoek","research","Atlas Service Orbit").unwrap();assert_ne!(c,c2);assert_eq!(v.rows.last().unwrap().retry_of.as_deref(),Some(c.as_str()));assert_eq!(v.rows.iter().filter(|r|r.parent.is_none()).count(),1);}
 
 #[test]fn initial_research_and_fresh_product_proof_commit_together(){
  let t=1798675200;let mut v=Ledger::default();let a=v.add(t,"native","research","Openbare feiten over de maan",None).unwrap();let intent=ResearchIntent{mode:"web".into(),query:"Openbare feiten over de maan".into(),question:"Openbare feiten over de maan".into(),memo:true,memo_create:false};

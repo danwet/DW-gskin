@@ -3,9 +3,9 @@ export function phonicDagBudget(value:unknown,now=Date.now()){
   if(!value||typeof value!=="object")return null;
   const s=value as Record<string,unknown>;
   const seconds=s.daily_conservative_seconds,target=s.daily_target_seconds, reset=typeof s.daily_reset_at==="string"?Date.parse(s.daily_reset_at):NaN;
-  if(s.usage_is_estimate!==true||typeof seconds!=="number"||!Number.isFinite(seconds)||seconds<0||typeof target!=="number"||!Number.isFinite(target)||target<840||target>1e9||!Number.isFinite(reset)||reset<=now||reset-now>26*60*60*1000)return null;
+  if(s.usage_is_estimate!==true||typeof seconds!=="number"||!Number.isFinite(seconds)||seconds<0||typeof target!=="number"||!Number.isFinite(target)||target<0||target>1e9||!Number.isFinite(reset)||reset<=now||reset-now>26*60*60*1000)return null;
   const since=typeof s.daily_usage_available_since==="string"?Date.parse(s.daily_usage_available_since):NaN;
-  return {seconds,target,ratio:Math.min(1,seconds/target),reset,availableSince:Number.isFinite(since)&&since<=now?since:null};
+  return {seconds,target,ratio:target===0?1:Math.min(1,seconds/target),reset,availableSince:Number.isFinite(since)&&since<=now?since:null};
 }
 
 /** Refresh both calendars at the first due boundary; active calls update locally. */

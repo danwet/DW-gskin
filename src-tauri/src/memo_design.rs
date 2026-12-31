@@ -36,7 +36,7 @@ fn contrast(accent:&str)->Option<f64>{
     let channel=|i:usize|{let v=u8::from_str_radix(&accent[i..i+2],16).ok()? as f64/255.;Some(if v<=0.04045{v/12.92}else{((v+0.055)/1.055).powf(2.4)})};
     Some(1.05/(0.05+0.2126*channel(1)?+0.7152*channel(3)?+0.0722*channel(5)?))
 }
-fn valid_spec(v:&Value)->bool{
+pub(crate) fn valid_spec(v:&Value)->bool{
     let Some(o)=v.as_object()else{return false};if o.len()!=KEYS.len()||KEYS.iter().any(|k|!o.contains_key(*k))||v["version"].as_i64()!=Some(1){return false}
     let one=|k:&str,values:&[&str]|v[k].as_str().is_some_and(|s|values.contains(&s));
     let number=|k:&str,l:i64,h:i64|v[k].as_i64().is_some_and(|n|(l..=h).contains(&n));

@@ -9,7 +9,7 @@ import {useGskinDocumentvel} from "./GskinDocumentvel";
 import {abonneerSchermLock} from "@/lib/achtergrond-poll";
 import {bevestigdeNotitieMedia,geldigeNotitieMedia,type NotitieMedia} from "@/lib/focus-notitie-media";
 import {memoPapierOpmaak} from "@/lib/focus-notitie-opmaak";
-import {herstelHerinneringTitels,leesHerinneringStaat,ontvangHerinnering,verwijderHerinnering,hangHerinnering,geldigReceipt,verwijderBevestigdPrullenbak,type HerinneringStaat} from "@/lib/focus-notitie-herinneringen";
+import {compacteMemoLabel,herstelHerinneringTitels,leesHerinneringStaat,ontvangHerinnering,verwijderHerinnering,hangHerinnering,geldigReceipt,verwijderBevestigdPrullenbak,type HerinneringStaat} from "@/lib/focus-notitie-herinneringen";
 
 export type FocusNotitie={id:string;title:string;url:string;reminderLabel?:string};
 export type ArchiefNotitie=FocusNotitie&{createdAt:string;modifiedAt:string};
@@ -64,7 +64,7 @@ function ontvangBevestiging(account:string,detail:unknown,metadata?:readonly Foc
  if(d.receiptId!==undefined&&(!geldigReceipt(d.receiptId)||d.url!==`https://docs.google.com/document/d/${d.id}/edit`))return false;
  // Recovered packets are accepted only alongside matching fresh, verified Google metadata.
  if(metadata&&(!geldigReceipt(d.receiptId)||!metadata.some(n=>n.id===d.id&&n.title===d.title&&n.url===d.url)))return false;
- const note:FocusNotitie={id:d.id,title:d.title,url:d.url,reminderLabel:d.reminderLabel?.trim().slice(0,70)};
+ const note:FocusNotitie={id:d.id,title:d.title,url:d.url,reminderLabel:compacteMemoLabel(d.reminderLabel,d.title)};
  const huidig=leesStaat(account),volgend=ontvangHerinnering(huidig,note,d.receiptId as string|undefined);
  if(volgend!==huidig||d.receiptId!==undefined){
   if(bewaarStaat(account,volgend)&&geldigReceipt(d.receiptId))bevestigReceipt(account,d.receiptId);
@@ -128,7 +128,7 @@ export function useFocusNotities(account:string|undefined){
  return account&&staat.account===account?staat.items:LEGE_NOTITIES;
 }
 export function noteActie(note:FocusNotitie):FocusActie{
- return {sleutel:`note:${note.id}`,fase:"week",soort:"Notitie",icoon:"notitie",titel:(note.reminderLabel?.trim()||note.title.trim()).slice(0,70),detail:"Sam",bedrag:"",termijn:"",dringend:false,test:false};
+ return {sleutel:`note:${note.id}`,fase:"week",soort:"Notitie",icoon:"notitie",titel:compacteMemoLabel(note.reminderLabel,note.title),detail:"Sam",bedrag:"",termijn:"",dringend:false,test:false};
 }
 class MemoVerzoekFout extends Error{}
 async function verzoek<T>(query:string,init?:RequestInit):Promise<T>{
@@ -271,7 +271,7 @@ export function FocusNotitieDocument({account,note,native=true}:{account:string;
    {native&&<span className="atelier-acties-rechts"><button type="button" className="focus-ring" disabled={!document||dirty||conflict||bezig} onClick={()=>{if(!document||document.id!==note.id)return;
     const staat=leesStaat(account);
     if(staat.items.some(n=>n.id===note.id)){bewaarStaat(account,verwijderHerinnering(staat,note.id));vel?.sluit();}
-    else {const metadata:FocusNotitie={id:document.id,title:document.title,url:document.url,reminderLabel:document.title.trim().slice(0,70)};bewaarStaat(account,hangHerinnering(staat,metadata));vel?.sluit();}
+    else {const metadata:FocusNotitie={id:document.id,title:document.title,url:document.url,reminderLabel:compacteMemoLabel(document.reminderLabel??(note.title===document.title?note.reminderLabel:undefined),document.title)};bewaarStaat(account,hangHerinnering(staat,metadata));vel?.sluit();}
    }}>{heeftPostit?"Post-it verwijderen":"Briefje ophangen"}</button></span>}
   </fieldset></footer>;
  const status=<>{conflict&&<p role="alert" className="text-[13px]">Google Docs bevat een nieuwere versie. Je lokale concept staat nog in de velden. Kopieer het desgewenst eerst; kies daarna ‘Nieuwste versie’.</p>}{fout&&<p role="alert" className="text-[13px]">{fout}</p>}{melding&&<span className="sr-only" role="status">{melding}</span>}{pdfMelding&&<p role="status" className="text-[13px]">{pdfMelding}</p>}</>;

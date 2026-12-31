@@ -106,6 +106,37 @@ pub(crate) async fn classify(turn:&str,candidates:&[Candidate],presented:&[Strin
  let Some(value)=axum::body::to_bytes(res.into_body(),8192).await.ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()).map(|v|v["waarde"].clone())else{return Intent::unclear()};
  let Ok(intent)=serde_json::from_value::<Intent>(value)else{return Intent::unclear()};if !intent.grounded(t)||intent.refs.len()>2{return Intent::unclear()}intent
 }
+/// A correction plan retains only actual literal user evidence, not an
+/// inferred private query. Separate scope resolution from artifact identity.
+#[derive(Clone,Debug,Deserialize,PartialEq,Eq)]#[serde(rename_all="snake_case")]
+pub(crate) enum RevisionKind{Clarify,Article,PublicResearch,Editorial}
+#[derive(Clone,Debug,Deserialize)]#[serde(deny_unknown_fields)]
+pub(crate) struct RevisionPlan{pub kind:RevisionKind,pub scope:String}
+impl RevisionPlan{
+ pub(crate) fn grounded(&self,turn:&str)->bool{let s=self.scope.trim();self.kind==RevisionKind::Clarify||(!s.is_empty()&&s.chars().count()<=180&&!s.chars().any(|c|c.is_control())&&turn.to_lowercase().contains(&s.to_lowercase()))}
+}
+pub(crate) fn explicit_relative_revision(turn:&str)->bool{
+ let words=turn.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|w|!w.is_empty()).map(str::to_owned).collect::<Vec<_>>();let has=|choices:&[&str]|words.iter().any(|w|choices.contains(&w.as_str()));
+ has(&["memo","notitie","document","opdracht","briefje","resultaat"])&&has(&["laatste","vorige","zojuist","deze","die"])&&has(&["pas","aanpassen","herzien","wijzig","wijzigen","verbeter","verbeteren","herschrijf","herschrijven","corrigeer","corrigeren","opnieuw","vervang","veranderen"])&&!has(&["niet","geen","misschien","welke"])
+}
+/// A short literal provider-and-project clarification is unambiguous in an
+/// already selected revision. No general public search or private data inference.
+pub(crate) fn explicit_public_source_scope(turn:&str)->Option<String>{
+ let words=turn.split_whitespace().collect::<Vec<_>>();if words.len()>32{return None}if words.iter().any(|w|matches!(w.to_lowercase().trim_matches(|c:char|!c.is_alphanumeric()),"niet"|"geen"|"zonder"|"behalve"|"misschien")){return None}
+ for (i,w) in words.iter().enumerate(){let n=w.to_lowercase();if !matches!(n.trim_matches(|c:char|!c.is_alphanumeric()),"github"|"gitlab"|"github-project"|"gitlab-project"|"github-repository"|"gitlab-repository"){continue}
+    let next=*words.get(i+1)?;let token=next.trim_matches(|c:char|!c.is_alphanumeric());if token.chars().count()<3||token.chars().count()>80||!token.chars().any(|c|c.is_alphabetic())||!token.chars().all(|c|c.is_alphanumeric()||matches!(c,'-'|'_'|'.'))||matches!(token.to_lowercase().as_str(),"project"|"repository"|"van"|"waar"|"die"|"het"|"een"|"op"|"voor"|"met"|"mijn"){continue}
+    let scope=format!("{w} {next}");if turn.contains(&scope)&&crate::public_info::public_parameters("web",&scope,"Openbare broncorrectie"){return Some(scope)}
+ }None
+}
+pub(crate) async fn revision_plan(turn:&str,prior_query:&str,prior_question:&str,clarification:bool)->RevisionPlan{
+ let empty=||RevisionPlan{kind:RevisionKind::Clarify,scope:String::new()};if turn.trim().is_empty()||turn.chars().count()>4000{return empty()}
+ if let Some(scope)=explicit_public_source_scope(turn){return RevisionPlan{kind:RevisionKind::PublicResearch,scope}}
+ let schema=json!({"type":"object","properties":{"kind":{"type":"string","enum":["clarify","article","public_research","editorial"]},"scope":{"type":"string","maxLength":180}},"required":["kind","scope"],"additionalProperties":false});
+ let input=json!({"actuele_eigenaar_uitspraak":turn,"eerder_openbaar_onderwerp":prior_query,"eerder_openbare_vraag":prior_question,"antwoord_op_gevraagde_correctie":clarification});
+ let instruction="Je interpreteert uitsluitend de echte actuele eigenaar-uitspraak voor revisie van een reeds exact gekozen bestaand document. Niet het document vervangen door een nieuw document. Kies clarify als geen inhoudelijke correctie is gegeven. article als één gelezen artikel met kern gevraagd is. public_research uitsluitend bij expliciete nieuwe openbare bron/onderwerp/correctie, bijvoorbeeld een ander publiek project of een expliciet genoemde officiële publicatie; scope is exact kort letterlijk fragment uit de eigenaar-uitspraak met de daadwerkelijk positief gekozen openbare naam/bron, nooit een uitgesloten of ontkende bron, zonder privégegevens, uitleg of bevel. editorial uitsluitend wanneer de eigenaar uitdrukkelijk bestaande tekst/indeling/samenvatting wil veranderen zonder nieuw bronnenonderzoek; scope is de letterlijke inhoudelijke wijziging. Alleen als het daadwerkelijk een vervolgantwoord op de exact gebonden correctievraag is, mag de correctie zonder herhaling van het werkwoord. Houd eerdere openbare vraag als context, verzin geen naam of actie. Als geen betrouwbare correctie, kies clarify. Geef alleen JSON.";
+ let r=crate::hermes::kaart_intentie_met_termijnen(crate::hermes::KaartIntentie{instructie:instruction.into(),bron:input.to_string(),schema},1,5).await;
+ if !r.status().is_success(){return empty()};let Some(v)=axum::body::to_bytes(r.into_body(),8192).await.ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()).map(|v|v["waarde"].clone())else{return empty()};let Ok(plan)=serde_json::from_value::<RevisionPlan>(v)else{return empty()};if !plan.grounded(turn){return empty()}plan
+}
 #[cfg(test)]mod tests{
  use super::*;
  fn c(n:&str)->Candidate{Candidate{reference:format!("2026-000{n}"),short:n.into(),root:n.into(),waiting:true,cancellable:true,native:true,prepared:true,revisable:false}}
@@ -134,6 +165,7 @@ pub(crate) async fn classify(turn:&str,candidates:&[Candidate],presented:&[Strin
   assert!(generic_playback_stop("Stop even met voorlezen",&[]));assert!(generic_playback_stop("Stop met voorlezen van opdracht 1",&[id.clone()]));
   let close=Intent::clear(Action::Close,vec![id.clone()],"Sluit opdracht 1 af");assert!(matches!(s.resolve(3,"Sluit opdracht 1 af",&close,&[id.clone()],&candidates,&[],Action::Close,&[id],false),Resolution::Apply(a) if a.action==Action::Close));
  }
+ #[test]fn natural_relative_revision_is_explicit_not_a_read_request(){assert!(explicit_relative_revision("Pas de laatste memo aan"));assert!(explicit_relative_revision("Corrigeer het document van zojuist"));assert!(!explicit_relative_revision("Wat was de laatste memo?"));assert!(!explicit_relative_revision("Pas de laatste memo niet aan"));let p=RevisionPlan{kind:RevisionKind::PublicResearch,scope:"openbaar GitHub-project Atlas".into()};assert!(p.grounded("Ik bedoelde het openbaar GitHub-project Atlas"));assert!(!p.grounded("Ik bedoelde iets anders"));assert_eq!(explicit_public_source_scope("Ik bedoelde het GitHub-project Atlas"),Some("GitHub-project Atlas".into()));assert!(explicit_public_source_scope("GitHub mijn").is_none());}
  #[test]fn completed_memo_revision_stays_exact(){
   let mut done=c("1");done.waiting=false;done.cancellable=false;done.prepared=false;done.revisable=true;
   let candidates=[done,c("4")];let r="2026-0001".to_string();let mut s=Conversation::default();
