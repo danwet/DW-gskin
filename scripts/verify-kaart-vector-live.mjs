@@ -13,7 +13,7 @@ assert.deepEqual(geschatteVliegtuigPositie({...plane,richting:undefined},T+60000
 assert.equal(Math.abs(interpoleerVectorPunt([179,20],[-179,20],.5)[0]),180);
 const layers=new Map([['focus-werkroute-lijn',{id:'focus-werkroute-lijn'}]]),sources=new Map(),images=new Set(),pending=new Map();
 let projection="mercator",center={lng:4.5,lat:52.1};
-let imageUpdates=0,beeldDonker=[];
+let imageUpdates=0,beeldDonker=[],ovDonker=[];
 let time=T,frameId=0,frameTime=0,queryLayer='focus-live-vliegtuigen',addedRadar=0,radarBefore;
 const map={
  addSource(id,config){assert(!sources.has(id));if(config.type==='raster')addedRadar++;sources.set(id,{...config,setData(data){this.data=structuredClone(data)}});},
@@ -27,7 +27,7 @@ const map={
  project([lon,lat]){return {x:lon*10,y:lat*2}},
  getCanvas:()=>({clientWidth:1000,clientHeight:1000,getBoundingClientRect:()=>({left:10,top:20,width:2000,height:2000})})
 };
-const live=maakVectorLiveLagen(map,{nu:()=>time,frame(f){const id=++frameId;pending.set(id,f);return id;},cancel:id=>pending.delete(id),reduce:()=>false,beeld:donker=>{beeldDonker.push(donker);return {width:64,height:64,data:new Uint8Array(64*64*4)};}});
+const live=maakVectorLiveLagen(map,{nu:()=>time,frame(f){const id=++frameId;pending.set(id,f);return id;},cancel:id=>pending.delete(id),reduce:()=>false,beeld:donker=>{beeldDonker.push(donker);return {width:64,height:64,data:new Uint8Array(64*64*4)};},ovBeeld:donker=>{ovDonker.push(donker);return {width:64,height:64,data:new Uint8Array(64*64*4)};}});
 const advance=ms=>{time+=ms;frameTime+=ms;for(const [id,f] of [...pending]){pending.delete(id);f(frameTime);}};
 const coords=id=>sources.get('focus-live-'+id+'-bron').data.features[0].geometry.coordinates;
 live.toonLaag('vliegtuigen',{tijd:T,punten:[plane,{...plane,id:'mil-fixture',label:'Militair vliegtuig',militair:true,lon:4.7}]},'#7dc4f3');
@@ -43,6 +43,7 @@ assert.deepEqual(beeldDonker,[false,false,true,true,false,false]);assert.equal(i
 advance(1000);assert(coords('vliegtuigen')[0]>4.5);assert.deepEqual(sources.get('focus-live-vliegtuigen-bron').data.features[1].geometry.coordinates,[4.7,52.1]);assert(live.ankerPunt(flight).x>before.x);assert.equal(flight.lon,4.5,'selection retains measured longitude');
 projection='globe';center={lng:-175.5,lat:-52.1};assert.equal(live.ankerPunt(flight),null,'back hemisphere cannot hold a moving popup');center={lng:4.5,lat:52.1};assert(live.ankerPunt(flight));projection='mercator';
 live.toonLaag('ov',{tijd:T,punten:[point('bus')]},'#66dac1');
+const ovLayer=layers.get('focus-live-ov');assert.equal(ovLayer.type,'symbol');assert.equal(ovLayer.layout['icon-size'],18/64);assert.equal(ovLayer.layout['icon-rotation-alignment'],'viewport');const ovSource=sources.get('focus-live-ov-bron');live.thema(true);live.thema(false);assert.deepEqual(ovDonker,[false,true,false]);assert.equal(sources.get('focus-live-ov-bron'),ovSource);
 live.toonLaag('ov',{tijd:T+1000,punten:[point('bus',4.6)]},'#66dac1');
 assert.deepEqual(coords('ov'),[4.5,52.1]);advance(325);assert(Math.abs(coords('ov')[0]-4.55)<.00001);
 advance(325);assert.deepEqual(coords('ov'),[4.6,52.1]);queryLayer='focus-live-ov';

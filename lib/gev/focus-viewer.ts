@@ -1,5 +1,6 @@
 // Viewer options adapted from God's Eye View (Bilawal Sidhu, MIT, 2da6ae0).
 // See LICENSE.upstream. Only the keyless map stacks are enabled here.
+import {transportKleuren,ovIcoon,OV_ICON_SIZE} from './kaart-transport-icons';
 import {maakBronnenViewport,bedienKaartbronnen} from './kaart-bronnen';
 import * as C from '@cesium/engine';
 import {maakDagNachtBesturing} from './dag-nacht';
@@ -221,9 +222,12 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
     const canvas=document.createElement('canvas');canvas.width=64;canvas.height=64;
     const ctx=canvas.getContext('2d');if(!ctx)throw Error('Kaarticoon niet beschikbaar');
     const shape=new Path2D('M32 5 C29 5 27 9 27 14 L27 23 L7 39 L7 45 L27 37 L27 49 L20 55 L20 59 L32 55 L44 59 L44 55 L37 49 L37 37 L57 45 L57 39 L37 23 L37 14 C37 9 35 5 32 5 Z');
-    ctx.lineJoin='round';ctx.lineWidth=5;ctx.strokeStyle=militair?(donker?'#253329':'#edf0e9'):'#142332';ctx.stroke(shape);ctx.fillStyle=militair?(donker?'#9cae89':'#425d3e'):'#b8e4ff';ctx.fill(shape);return canvas;
+    ctx.lineJoin='round';ctx.lineWidth=5;ctx.strokeStyle=militair?(donker?'#253329':'#edf0e9'):transportKleuren(donker).contour;ctx.stroke(shape);ctx.fillStyle=militair?(donker?'#9cae89':'#425d3e'):transportKleuren(donker).vulling;ctx.fill(shape);return canvas;
   };
-  let vliegtuigBeeld:HTMLCanvasElement|undefined;
+  let vervoerDonker=document.documentElement.classList.contains('dark');
+  let vliegtuigBeeld:HTMLCanvasElement|undefined,ovCanvas:HTMLCanvasElement|undefined;
+  const vervoerBeeld=()=>ovCanvas??=ovIcoon(vervoerDonker);
+  const civielVliegtuigBeeld=()=>vliegtuigBeeld??=vliegtuigIcon(false,vervoerDonker);
   let militairLicht:HTMLCanvasElement|undefined,militairDonker:HTMLCanvasElement|undefined;
   const militairBeeld=()=>document.documentElement.classList.contains('dark')?(militairDonker??=vliegtuigIcon(true,true)):(militairLicht??=vliegtuigIcon(true,false));
   const webcamIcon=(n=1)=>{
@@ -233,6 +237,8 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
     if(n>1){ctx.fillStyle='#312845';ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(Math.min(n,999)),20,22);}return canvas;
   };
   let webcamBeeld:HTMLCanvasElement|undefined;
+  const vervoerThema=new MutationObserver(()=>{const donker=document.documentElement.classList.contains('dark');if(donker===vervoerDonker)return;vervoerDonker=donker;ovCanvas=undefined;vliegtuigBeeld=undefined;for(const m of actieveLagen.get('ov')?.markers?.values()??[])(m.marker as C.Billboard).setImage('ov-'+donker,vervoerBeeld());for(const m of actieveLagen.get('vliegtuigen')?.markers?.values()??[])(m.marker as C.Billboard).setImage(m.punt.militair?'militair-'+donker:'vliegtuig-'+donker,m.punt.militair?militairBeeld():civielVliegtuigBeeld());viewer.scene.requestRender();});
+  vervoerThema.observe(document.documentElement,{attributes:true,attributeFilter:['class']});
   const waarschuwingIcon=(vulling="#ffdc4c")=>{
     const canvas=document.createElement('canvas');canvas.width=48;canvas.height=48;
     const ctx=canvas.getContext('2d');if(!ctx)throw Error('Kaarticoon niet beschikbaar');
@@ -256,20 +262,19 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
     if(entry?.tijd===snapshot.tijd)return;
     if(!entry?.markers){
       verwijderLaag(id);entry={markers:new Map()};
-      if(isFlight){vliegtuigBeeld??=vliegtuigIcon();entry.iconen=new C.BillboardCollection();viewer.scene.primitives.add(entry.iconen);}
-      else{entry.punten=new C.PointPrimitiveCollection();viewer.scene.primitives.add(entry.punten);}
+      entry.iconen=new C.BillboardCollection();viewer.scene.primitives.add(entry.iconen);if(isFlight)civielVliegtuigBeeld();else vervoerBeeld();
       actieveLagen.set(id,entry);
     }
     const markers=entry.markers!;const now=Date.now();entry.tijd=snapshot.tijd;
     const ids=new Set(snapshot.punten.map(p=>p.id));
-    for(const [key,m] of markers)if(!ids.has(key)){if(isFlight)entry.iconen!.remove(m.marker as C.Billboard);else entry.punten!.remove(m.marker as C.PointPrimitive);markers.delete(key);}
+    for(const [key,m] of markers)if(!ids.has(key)){entry.iconen!.remove(m.marker as C.Billboard);markers.delete(key);}
     for(const p of snapshot.punten){
       const target=C.Cartesian3.fromDegrees(p.lon,p.lat,500),current=markers.get(p.id);
       const detail=isFlight?p.detail:[p.detail,'Laatst gemeten OV-positie'].filter(Boolean).join(' · ');
-      if(current){current.van=C.Cartesian3.clone(current.marker.position);current.doel=target;current.punt=p;current.start=now;current.marker.id={laag:id,sleutel:p.id,label:p.label,detail,callsign:isFlight&&!p.militair?p.label:undefined,lat:isFlight?p.lat:undefined,lon:isFlight?p.lon:undefined,registratie:isFlight?p.registratie:undefined};if(isFlight){const b=current.marker as C.Billboard;b.rotation=-C.Math.toRadians(p.richting??0);b.setImage(p.militair?(document.documentElement.classList.contains('dark')?'militair-donker':'militair-licht'):'vliegtuig',p.militair?militairBeeld():vliegtuigBeeld!);if(p.militair)b.position=target;}}
+      if(current){current.van=C.Cartesian3.clone(current.marker.position);current.doel=target;current.punt=p;current.start=now;current.marker.id={laag:id,sleutel:p.id,label:p.label,detail,callsign:isFlight&&!p.militair?p.label:undefined,lat:isFlight?p.lat:undefined,lon:isFlight?p.lon:undefined,registratie:isFlight?p.registratie:undefined};if(isFlight){const b=current.marker as C.Billboard;b.rotation=-C.Math.toRadians(p.richting??0);b.setImage(p.militair?'militair-'+vervoerDonker:'vliegtuig-'+vervoerDonker,p.militair?militairBeeld():civielVliegtuigBeeld());if(p.militair)b.position=target;}}
       else{
         const initial=isFlight?geschattePositie(p,now):target;
-        const marker:Marker=isFlight?entry.iconen!.add({position:initial,image:p.militair?militairBeeld():vliegtuigBeeld!,width:25,height:25,rotation:-C.Math.toRadians(p.richting??0),alignedAxis:C.Cartesian3.UNIT_Z,disableDepthTestDistance:Number.POSITIVE_INFINITY,id:{laag:id,sleutel:p.id,label:p.label,detail,callsign:p.militair?undefined:p.label,lat:p.lat,lon:p.lon,registratie:p.registratie}}):entry.punten!.add({position:initial,pixelSize:8,color:C.Color.fromCssColorString(p.kleur||kleur),outlineColor:C.Color.BLACK.withAlpha(.6),outlineWidth:1,disableDepthTestDistance:Number.POSITIVE_INFINITY,id:{laag:id,sleutel:p.id,label:p.label,detail}});
+        const marker:Marker=isFlight?entry.iconen!.add({position:initial,image:p.militair?militairBeeld():civielVliegtuigBeeld(),width:25,height:25,rotation:-C.Math.toRadians(p.richting??0),alignedAxis:C.Cartesian3.UNIT_Z,disableDepthTestDistance:Number.POSITIVE_INFINITY,id:{laag:id,sleutel:p.id,label:p.label,detail,callsign:p.militair?undefined:p.label,lat:p.lat,lon:p.lon,registratie:p.registratie}}):entry.iconen!.add({position:initial,image:vervoerBeeld(),width:OV_ICON_SIZE,height:OV_ICON_SIZE,disableDepthTestDistance:Number.POSITIVE_INFINITY,id:{laag:id,sleutel:p.id,label:p.label,detail}});
         markers.set(p.id,{marker,punt:p,van:C.Cartesian3.clone(initial),doel:target,start:now});
       }
     }
@@ -489,7 +494,7 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
     straatProjectie();viewer.scene.requestRender();
   };
   const resize=()=>{if(!stuk){actualiseerWebResolutie();viewer.resize();viewer.scene.requestRender();}};
-  const destroy=()=>{wisStraatOpenen();wheelFrames.stop();if(wereldHost){delete wereldHost.dataset.paletKeuze;delete wereldHost.dataset.paletGereed;delete wereldHost.dataset.paletFout;}wisPaletLaag();tegelWerkrij.stop();ruweTegels.clear();luts.clear();bronBediening.stop();stopStraatProjectie();stopWereldRust();if(wereldHost){delete wereldHost.dataset.wereldRust;wereldHost.style.removeProperty('--kaart-wereldruimte');}themaKijker.disconnect();straatPalet.stop();dagNacht.herstel();verwijderWerkroute();for(const entry of actieveLagen.values()){if(entry.frame!==undefined)cancelAnimationFrame(entry.frame);if(entry.orbitTimer!==undefined)clearInterval(entry.orbitTimer);}stuk=true;generatie++;if(!viewer.isDestroyed())viewer.destroy();bronViewport.remove();};
+  const destroy=()=>{wisStraatOpenen();wheelFrames.stop();if(wereldHost){delete wereldHost.dataset.paletKeuze;delete wereldHost.dataset.paletGereed;delete wereldHost.dataset.paletFout;}wisPaletLaag();tegelWerkrij.stop();ruweTegels.clear();luts.clear();bronBediening.stop();stopStraatProjectie();stopWereldRust();if(wereldHost){delete wereldHost.dataset.wereldRust;wereldHost.style.removeProperty('--kaart-wereldruimte');}themaKijker.disconnect();vervoerThema.disconnect();straatPalet.stop();dagNacht.herstel();verwijderWerkroute();for(const entry of actieveLagen.values()){if(entry.frame!==undefined)cancelAnimationFrame(entry.frame);if(entry.orbitTimer!==undefined)clearInterval(entry.orbitTimer);}stuk=true;generatie++;if(!viewer.isDestroyed())viewer.destroy();bronViewport.remove();};
   const annuleerVlucht=()=>{if(!stuk)viewer.camera.cancelFlight();};
   const webcamViewport=()=>{if(stuk)return null;const r=viewer.camera.computeViewRectangle(viewer.scene.globe.ellipsoid);if(!r)return null;const northLat=C.Math.toDegrees(r.north),eastLon=C.Math.toDegrees(r.east),southLat=C.Math.toDegrees(r.south),westLon=C.Math.toDegrees(r.west);const lat=northLat-southLat,lon=eastLon-westLon;if(lat<=0||lon<=0)return null;return {northLat,eastLon,southLat,westLon,zoom:Math.min(18,Math.floor(Math.min(Math.log2(360/lat),Math.log2(720/lon))))};};
   const volgWebcamViewport=(ontvang:()=>void)=>stuk?()=>{}:viewer.camera.moveEnd.addEventListener(ontvang);
