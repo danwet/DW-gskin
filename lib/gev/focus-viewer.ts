@@ -207,7 +207,7 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
   type LaagEntry={punten?:C.PointPrimitiveCollection;iconen?:C.BillboardCollection;lijnen?:C.PolylineCollection;radar?:C.ImageryLayer;markers?:Map<string,Bewegend>;selectie?:Map<string,Marker>;frame?:number;orbitTimer?:ReturnType<typeof setInterval>;tijd?:number};
   const actieveLagen=new Map<string,LaagEntry>();
   // Local solar shading never changes the imagery stack.
-  const dagNacht=maakDagNachtBesturing(viewer.scene,([x,y,z])=>new C.DirectionalLight({direction:new C.Cartesian3(x,y,z)}));
+  const dagNacht=maakDagNachtBesturing(viewer.scene,([x,y,z])=>new C.DirectionalLight({direction:new C.Cartesian3(x,y,z)}),document.documentElement.classList.contains('dark'));
   const verwijderLaag=(id:string)=>{
     if(id==='dag_nacht'){dagNacht.herstel();return;}
     const old=actieveLagen.get(id);if(!old||stuk)return;
@@ -234,7 +234,7 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
   const militairBeeld=()=>document.documentElement.classList.contains('dark')?(militairDonker??=vliegtuigIcon(true,true)):(militairLicht??=vliegtuigIcon(true,false));
   const webcamIcon=(n=1)=>maakWebcamGlyph('cesium',n);
   let webcamBeeld:HTMLCanvasElement|undefined;
-  const vervoerThema=new MutationObserver(()=>{const donker=document.documentElement.classList.contains('dark');if(donker===vervoerDonker)return;vervoerDonker=donker;ovCanvas=undefined;vliegtuigBeeld=undefined;for(const m of actieveLagen.get('ov')?.markers?.values()??[])(m.marker as C.Billboard).setImage('ov-'+donker,vervoerBeeld());for(const m of actieveLagen.get('vliegtuigen')?.markers?.values()??[])(m.marker as C.Billboard).setImage(m.punt.militair?'militair-'+donker:'vliegtuig-'+donker,m.punt.militair?militairBeeld():civielVliegtuigBeeld());viewer.scene.requestRender();});
+  const vervoerThema=new MutationObserver(()=>{const donker=document.documentElement.classList.contains('dark');dagNacht.thema(donker);if(donker===vervoerDonker)return;vervoerDonker=donker;ovCanvas=undefined;vliegtuigBeeld=undefined;for(const m of actieveLagen.get('ov')?.markers?.values()??[])(m.marker as C.Billboard).setImage('ov-'+donker,vervoerBeeld());for(const m of actieveLagen.get('vliegtuigen')?.markers?.values()??[])(m.marker as C.Billboard).setImage(m.punt.militair?'militair-'+donker:'vliegtuig-'+donker,m.punt.militair?militairBeeld():civielVliegtuigBeeld());viewer.scene.requestRender();});
   vervoerThema.observe(document.documentElement,{attributes:true,attributeFilter:['class']});
   const waarschuwingIcon=(vulling="#ffdc4c")=>{
     const canvas=document.createElement('canvas');canvas.width=48;canvas.height=48;

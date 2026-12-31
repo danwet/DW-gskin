@@ -26,6 +26,8 @@ laag.toon(d('2026-03-20T00:00:00Z').getTime());assert(scene.light.richting[0]>.9
 laag.herstel();assert.equal(scene.light,origineel);assert(!scene.globe.enableLighting);assert(scene.globe.dynamicAtmosphereLightingFromSun);
 laag.herstel();assert.equal(render,3,'refresh and cleanup only');
 laag.toon(NaN);assert.equal(render,3);
+const dusk=d('2026-12-31T16:46:58+01:00');const daylight=d('2026-12-31T16:08:59+01:00');const [lat,lon]=[52,5].map(x=>x*Math.PI/180);const normal=[Math.cos(lat)*Math.cos(lon),Math.cos(lat)*Math.sin(lon),Math.sin(lat)];const shade=t=>{const dot=zonrichtingOpAarde(t).reduce((a,v,i)=>a+v*normal[i],0),x=Math.max(0,Math.min(1,(dot+.105)/.12));return .29*(1-x*x*(3-2*x));};assert.equal(shade(daylight),0);assert(shade(dusk)>.09&&shade(dusk)<.12);
+const licht=maakDagNachtBesturing(scene,richting=>({richting}),false);licht.toon(dusk.getTime());assert.equal(scene.light,origineel);assert(!scene.globe.enableLighting);licht.thema(true);assert(scene.globe.enableLighting);licht.thema(false);assert(!scene.globe.enableLighting);assert.equal(scene.light,origineel);licht.thema(true);assert(scene.globe.enableLighting);licht.herstel();licht.thema(false);licht.thema(true);assert(!scene.globe.enableLighting);
 const oldFetch=globalThis.fetch;
 globalThis.fetch=()=>{throw Error('Dag/nacht mag geen netwerk gebruiken');};
 const snap=await haalKaartlaag('dag_nacht',new AbortController().signal);assert.equal(snap.status,'Actuele zonstand');assert(Math.abs(snap.tijd-Date.now())<1000);assert.deepEqual(snap.punten,[]);

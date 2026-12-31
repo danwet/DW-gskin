@@ -80,7 +80,15 @@ impl Conversation{
  pub(crate) fn already(&self,turn:u64,refs:&[String])->bool{!refs.is_empty()&&refs.iter().all(|r|self.handled.iter().any(|(t,v)|*t==turn&&v==r))}
  fn ask(&mut self,turn:u64,action:Action,refs:Vec<String>,target_choice:bool)->Resolution{
   if self.asked_turn==Some(turn){return Resolution::Wait}
-  self.asked_turn=Some(turn);let p=Prompt{refs,action,turn,at:Instant::now(),heard:false,decision:None,target_choice};self.pending=Some(p.clone());Resolution::Ask(p)
+  self.asked_turn=Some(turn);
+  // A repeated callback for the same unresolved question must not replace
+  // its audible confirmation. Only an exact, still-recent action and target
+  // may carry that proof forward; a different question gets a new identity.
+  if let Some(p)=self.pending.as_mut().filter(|p|turn>p.turn&&turn<=p.turn.saturating_add(1)&&p.at.elapsed()<Duration::from_secs(60)&&p.action==action&&p.refs==refs&&p.target_choice==target_choice){
+   p.turn=turn;
+   return if p.heard{Resolution::Wait}else{Resolution::Ask(p.clone())};
+  }
+  let p=Prompt{refs,action,turn,at:Instant::now(),heard:false,decision:None,target_choice};self.pending=Some(p.clone());Resolution::Ask(p)
  }
  pub(crate) fn resolve(&mut self,turn_no:u64,turn:&str,intent:&Intent,spoken_refs:&[String],candidates:&[Candidate],offered:&[(String,String)],hint_action:Action,hint_refs:&[String],remote:bool)->Resolution{
   if generic_playback_stop(turn,spoken_refs){return Resolution::Blocked("playback_stop_not_task_close")}
@@ -118,6 +126,9 @@ impl Conversation{
   // An untrusted provider suggestion may identify a question, never a write.
   // If the actual words clearly requested a different target, do not use hint.
   let ask_action=if action==Action::Unclear{hint_action}else{action};
+  // Conflicting provider-only hints are not a new owner choice and may not
+  // carry the existing heard question forward to a different target/action.
+  if action==Action::Unclear&&spoken_refs.is_empty()&&pending.as_ref().is_some_and(|p|(!hint_refs.is_empty()&&hint_refs!=p.refs.as_slice())||hint_action!=Action::Unclear&&hint_action!=p.action){self.pending=None;return Resolution::Blocked("target_unclear")}
   let ask_refs=if !refs.is_empty(){refs}else if context_refs.len()==1{context_refs}else if action!=Action::Retry&&hint_refs.len()==1&&candidates.iter().any(|c|c.reference==hint_refs[0]){hint_refs.to_vec()}else{vec![]};
   if ask_refs.len()==1&&eligible(&ask_refs[0],ask_action)&&!matches!(ask_action,Action::Affirm|Action::Decline|Action::Unclear){return self.ask(turn_no,ask_action,ask_refs,false)}
   // Ask only for a target if the actual semantic action was known.
@@ -243,6 +254,26 @@ pub(crate) async fn revision_plan(turn:&str,prior_query:&str,prior_question:&str
   s.remember(3,&[id.clone()]);assert!(matches!(s.resolve(3,"Ja, dat is de bedoeling",&yes,&[],&candidates,&[],Action::Memo,&[id.clone()],false),Resolution::Blocked(_)|Resolution::Wait));
   let direct=Intent::clear(Action::Memo,vec![id.clone()],"Maak daar een memo van");s.presented(vec![id.clone()],4);
   assert!(matches!(s.resolve(5,"Maak daar een memo van",&direct,&[],&candidates,&[],Action::Retry,&[id.clone()],false),Resolution::Apply(a) if a.action==Action::Memo));
+ }
+ #[test]fn heard_revision_question_survives_repeated_callbacks_without_new_authorization(){
+  let mut done=c("9");done.waiting=false;done.revisable=true;
+  let mut other=c("7");other.waiting=false;other.revisable=true;
+  let cs=[done,other];let r=String::from("2026-0009");let q=Intent::unclear();let mut s=Conversation::default();
+  assert!(matches!(s.resolve(1,"onduidelijke woorden",&q,&[],&cs,&[],Action::Revise,&[r.clone()],false),Resolution::Ask(_)));
+  s.set_decision("exact-vraag".into());assert_eq!(s.heard_id("exact-vraag"),Some((r.clone(),Action::Revise)));
+  for turn in 2..=4{assert!(matches!(s.resolve(turn,"nog een onduidelijke vervolguitspraak",&q,&[],&cs,&[],Action::Revise,&[r.clone()],false),Resolution::Wait));}
+  let yes=Intent::clear(Action::Affirm,vec![],"Ja, doe maar");
+  assert!(matches!(s.resolve(5,"Ja, doe maar",&yes,&[],&cs,&[],Action::Revise,&[r.clone()],false),Resolution::Apply(a) if a.refs==vec![r.clone()]&&a.action==Action::Revise&&a.confirmation&&a.decision.as_deref()==Some("exact-vraag")));
+  let mut fresh=Conversation::default();assert!(matches!(fresh.resolve(1,"Ja, doe maar",&yes,&[],&cs,&[],Action::Revise,&[r.clone()],false),Resolution::Blocked("confirmation_not_bound")));
+  let mut s=Conversation::default();assert!(matches!(s.resolve(1,"onduidelijk",&q,&[],&cs,&[],Action::Revise,&[r.clone()],false),Resolution::Ask(_)));s.set_decision("unheard".into());
+  assert!(matches!(s.resolve(2,"onduidelijk",&q,&[],&cs,&[],Action::Revise,&[r.clone()],false),Resolution::Ask(p) if p.decision.as_deref()==Some("unheard")&&!p.heard));
+  assert!(matches!(s.resolve(3,"Ja, doe maar",&yes,&[],&cs,&[],Action::Revise,&[r.clone()],false),Resolution::Blocked("confirmation_not_bound")));
+  assert!(matches!(s.resolve(4,"onduidelijk",&q,&[],&cs,&[],Action::Revise,&[r.clone()],false),Resolution::Ask(_)));s.set_decision("old".into());s.heard_id("old");
+  assert!(matches!(s.resolve(5,"andere opdracht",&q,&[],&cs,&[],Action::Revise,&[String::from("2026-0007")],false),Resolution::Blocked("target_unclear")));
+  assert!(matches!(s.resolve(6,"Ja, doe maar",&yes,&[],&cs,&[],Action::Revise,&[r.clone()],false),Resolution::Blocked("confirmation_not_bound")));
+  assert!(matches!(s.resolve(7,"opdracht 9",&q,&[r.clone()],&cs,&[],Action::Revise,&[r.clone()],false),Resolution::Ask(_)));s.set_decision("new".into());s.heard_id("new");
+  let other=String::from("2026-0007");assert!(matches!(s.resolve(8,"opdracht 7",&q,&[other.clone()],&cs,&[],Action::Revise,&[other.clone()],false),Resolution::Ask(p) if !p.heard&&p.refs==vec![other]));
+  assert!(matches!(s.resolve(9,"Ja, doe maar",&yes,&[],&cs,&[],Action::Revise,&[r],false),Resolution::Blocked("confirmation_not_bound")));
  }
  #[test]fn actual_target_reply_keeps_original_product_choice(){
   let candidates=[c("1"),c("4")];let id="2026-0001".to_string();let mut s=Conversation::default();

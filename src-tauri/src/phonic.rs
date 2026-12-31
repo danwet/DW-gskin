@@ -519,11 +519,20 @@ fn ensure_research_continuation_worker(owner:&str){
                 recovered=true;recovery_errors=0;
                 if let Ok(mut pending)=AUTO_RESEARCH_INTERRUPTED.lock(){pending.retain(|(o,r)|o!=&owner||!observed.contains(r));}
             }
-            let Some((reference,root,product,due))=crate::assignment_register::next_auto_research(&owner)else{break};
+            let Some((reference,root,product,due,redesign))=crate::assignment_register::next_auto_research(&owner)else{break};
             let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
             if due>now{tokio::time::sleep(Duration::from_secs((due-now).min(60))).await;continue}
-            if crate::assignment_register::expire_auto_research(&owner,&root){emit_research_with_map(&owner,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,"web","Onderzoeksuitkomst","Na de beschikbare zoek- en controlepogingen binnen de afgesproken onderzoekstijd kon ik geen betrouwbaar eindresultaat bevestigen.",json!([]),Value::Null,false,None,true,false,Some(&root));continue}
-            if product{
+            if crate::assignment_register::expire_auto_research(&owner,&root){let (question,answer)=if redesign.is_some(){("Vormgeving bestaande memo","Na de afgesproken ontwerppogingen kon ik de vormgeving niet betrouwbaar afronden. De bestaande memo is ongewijzigd.")}else{("Onderzoeksuitkomst","Na de beschikbare zoek- en controlepogingen binnen de afgesproken onderzoekstijd kon ik geen betrouwbaar eindresultaat bevestigen.")};emit_research_with_map(&owner,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,"web",question,answer,json!([]),Value::Null,false,None,true,false,Some(&root));continue}
+            if let Some(expected)=redesign{
+                let id=RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1;
+                if let Some(operation)=crate::assignment_register::claim_auto_redesign(&owner,&reference).filter(|op|op==&expected){
+                    if let crate::notes_voice::RetainedMemoClaim::Ready{token,..}=crate::notes_voice::claim_recovered_operation(&owner,id,&root,&operation,false){
+                        if !emit_research_with_map_checked(&owner,id,"web","Vormgeving bestaande memo","De geregistreerde ontwerpwijziging wordt verwerkt.",json!([]),Value::Null,true,Some(token.clone()),false,false,Some(&root)){
+                            crate::notes_voice::cancel_background();let _=crate::assignment_register::restore_auto_redesign(&owner,&root);
+                        }
+                    }else{let _=crate::assignment_register::restore_auto_redesign(&owner,&root);}
+                }
+            }else if product{
                 let id=RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1;
                 if crate::assignment_register::claim_auto_product(&owner,&reference){
                     if let crate::notes_voice::RetainedMemoClaim::Ready{token,partial}=crate::notes_voice::claim_retained_memo(&owner,id,&reference,&root,false){emit_research_with_map(&owner,id,"web","Bevestigd onderzoeksproduct","Onderzoek voor je memo verwerkt.",json!([]),Value::Null,true,Some(token),partial,false,Some(&root));}
@@ -1857,7 +1866,11 @@ fn direct_design_revision(owner:&str,turn:&str,reply:bool)->DesignTurn{
     let Some(scope)=explicit.or_else(||followup.as_ref().map(|(s,_)|s.clone())).or(feedback).or(pending)else{return DesignTurn::NotRequested};
     if !continuing&&followup.is_none()&&!explicit_memo_word(turn){
         let refers_to_desi=words.iter().any(|w|matches!(w.as_str(),"desi"|"designer"));let bound=reoffer_context(owner);
-        if !crate::assignment_conversation::design_relative_target(turn)||!refers_to_desi&&bound.len()!=1{return DesignTurn::NotRequested}
+        // Clear visual feedback in an already bound memo discussion can
+        // supply the scope without repeating the words memo or assignment.
+        // No known exact artifact means no authority to infer a target.
+        let bound_feedback=observing&&bound.len()==1;
+        if !bound_feedback&&(!crate::assignment_conversation::design_relative_target(turn)||!refers_to_desi&&bound.len()!=1){return DesignTurn::NotRequested}
     }
     let snapshot=crate::assignment_register::snapshot(owner);let Some(rows)=snapshot["assignments"].as_array()else{return DesignTurn::Blocked("Ik kon het opdrachtenregister niet bereiken. Er is nog geen ontwerpwijziging gestart.")};
     let eligible=rows.iter().filter(|r|r["parent"].is_null()&&r["can_redesign"]==true).filter_map(|r|r["reference"].as_str().map(str::to_owned)).collect::<Vec<_>>();
@@ -1873,7 +1886,9 @@ fn direct_design_revision(owner:&str,turn:&str,reply:bool)->DesignTurn{
     let selected=if let Some((_,reference))=followup.as_ref(){
         let allowed=eligible.iter().map(String::as_str).collect::<Vec<_>>();let explicit_refs=explicit_design_refs(turn,&allowed,false);
         if !eligible.contains(reference)||!explicit_refs.is_empty()&&explicit_refs!=vec![reference.clone()]{return DesignTurn::NotRequested}Some(reference.clone())
-    }else{design_revision_reference(turn,&eligible,&presented,latest.as_deref(),&subjects,continuing)};
+    }else{design_revision_reference(turn,&eligible,&presented,latest.as_deref(),&subjects,continuing).or_else(||{
+        if observing&&!explicit_memo_word(turn)&&presented.len()==1&&eligible.contains(&presented[0])&&explicit_design_refs(turn,&eligible.iter().map(String::as_str).collect::<Vec<_>>(),false).is_empty()&&design_topic_refs(turn,&subjects).is_empty(){Some(presented[0].clone())}else{None}
+    })};
     let Some(reference)=selected else{
         if observing{return DesignTurn::NotRequested}
 
@@ -2025,7 +2040,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                         let Some(reference)=p.refs.first()else{reply_status("needs_choice","Welke opdracht bedoel je?",None,true);return};
                         let Some(candidate)=candidates.iter().find(|c|&c.reference==reference)else{reply_status("blocked","Deze opdracht is niet meer beschikbaar.",None,true);return};
                         let mut bytes=[0u8;16];let local_id=if getrandom::fill(&mut bytes).is_ok(){Some(bytes.iter().map(|b|format!("{b:02x}")).collect::<String>())}else{None};
-                        let decision=if p.action.product()&&!p.target_choice{crate::assignment_register::offer_output(&owner,&candidate.root,reference)}else{local_id};
+                        let decision=p.decision.clone().or_else(||if p.action.product()&&!p.target_choice{crate::assignment_register::offer_output(&owner,&candidate.root,reference)}else{local_id});
                         if let Some(d)=decision.as_ref(){with_assignment_controller(&owner,|c|c.set_decision(d.clone()));}
                         let question=if p.target_choice{let shorts:Vec<_>=p.refs.iter().filter_map(|r|candidates.iter().find(|c|&c.reference==r).map(|c|c.short.clone())).collect();format!("Welke opdracht bedoel je: {}?",shorts.join(" of "))}else{match p.action{Action::Memo=>format!("Wil je opdracht {} als memo met briefje opslaan?",candidate.short),Action::Spoken=>format!("Wil je het resultaat van opdracht {} mondeling horen?",candidate.short),Action::Retry=>format!("Wil je opdracht {} opnieuw onderzoeken?",candidate.short),Action::Close=>format!("Wil je opdracht {} afsluiten? Er worden geen documenten verwijderd.",candidate.short),Action::Revise|Action::ReviseArticle=>format!("Wil je de bestaande memo van opdracht {} aanpassen?",candidate.short),_=>format!("Bedoel je opdracht {}?",candidate.short)}};
                         assignment_audit(&owner,"central_choice_requested");reply_status("needs_choice",&question,decision.as_deref(),true);return
@@ -2923,7 +2938,8 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
         assert_eq!(design_revision_reference("negen",&refs,&[],Some(&refs[0]),&subjects,true),Some(refs[0].clone()));
         assert!(design_revision_reference("opdracht 9 of opdracht 4",&refs,&[],Some(&refs[0]),&subjects,true).is_none());
         assert!(crate::assignment_conversation::design_feedback_observation("Ik ben niet tevreden met de vormgeving van die memo.").is_some());
-        assert!(crate::assignment_conversation::design_feedback_followup("Geef dit terug aan je team."));assert!(!crate::assignment_conversation::design_feedback_followup("Je hoeft het niet te doen."));
+        for turn in ["Geef dit terug aan je team.","Leg die opdracht terug in je team.","Pak hem opnieuw op.","Sam leg je opdracht in het team."]{assert!(crate::assignment_conversation::design_feedback_followup(turn),"{turn}")}
+        for turn in ["Je hoeft het niet te doen.","Leg opdracht 4 niet terug in je team.","Waarom pak je hem weer op?"]{assert!(!crate::assignment_conversation::design_feedback_followup(turn),"{turn}")}
     }
     #[test] fn native_research_entry_default_product_and_override(){
       assert!(research_default_product("web",Some("Zoek dit even uit"),false));assert!(research_default_product("nieuws",Some("Onderzoek de achtergrond van dit bericht"),false));assert!(!research_default_product("weer",Some("Zoek dit even uit"),false));assert!(!research_default_product("verkeer",Some("Zoek dit even uit"),false));assert!(!research_default_product("web",Some("Zoek dit uit maar geef alleen een mondeling antwoord"),false));assert!(!research_default_product("web",None,false));assert!(!research_default_product("web",Some("Zoek dit uit"),true));

@@ -92,8 +92,14 @@ pub(crate) async fn preflight(owner:&str,instruction:&str,approved_title:&str,ap
  if codes.is_empty(){let input=json!({"approved_instruction":instruction,"quality_instruction":job.instruction,"title":final_title,"subtitle":final_subtitle,"research":research,"source_scope":"oorspronkelijke bevestigde bronoverdracht; geen nieuwe bronraadpleging","original":original,"prepared":final_blocks,"design":design});
   if input.to_string().chars().count()>13_000{add(&mut codes,"controle_te_omvangrijk");}
   else if budget==0{add(&mut codes,"model_niet_beschikbaar");}
-  else if let Ok(_slot)=crate::hermes::slot().try_lock(){let secs=budget.min(15);match tokio::time::timeout(Duration::from_secs(secs),crate::office::quality_local_spec(PROMPT,input,schema(),secs)).await.ok().flatten().as_ref().and_then(parse){Some(result)=>codes=result,None=>add(&mut codes,"model_niet_beschikbaar")}}
-  else{add(&mut codes,"model_niet_beschikbaar");}
+  else{
+   let started=std::time::Instant::now();let long_redesign=budget>15;let limit=Duration::from_secs(if long_redesign{budget.min(60)}else{budget.min(15)});let wait=Duration::from_secs(if long_redesign{(budget/5).clamp(8,12)}else{(budget/3).clamp(1,4)});
+   let diagnostic=if let Ok(_slot)=tokio::time::timeout(wait,crate::hermes::slot().lock()).await{
+    let remaining=limit.saturating_sub(started.elapsed());let secs=remaining.as_secs();
+    if secs<1{Some("model_slot_budget_exhausted")}else{match tokio::time::timeout(remaining,crate::office::quality_local_spec_checked(PROMPT,input,schema(),secs)).await{Ok(Ok(v))=>if let Some(result)=parse(&v){codes=result;None}else{Some("model_schema_invalid")},Ok(Err(reason))=>Some(reason),Err(_)=>Some("model_request_timeout")}}
+   }else{Some("model_slot_busy")};
+   if let Some(reason)=diagnostic{crate::office::log_event(owner,"kwaliteit","quality_model_unavailable","Lokale kwaliteitsanalyse niet beschikbaar",reason,true);add(&mut codes,"model_niet_beschikbaar");}
+  }
  }
  if !crate::verified_work_owner(owner)||crate::office::specialist_instruction(owner,"kwaliteit").as_deref()!=Some(job.instruction.as_str()){return QualityVerdict::fail("opdracht_onvolledig")}
  // Preflight must not mark final provider receipt confirmed. The existing
@@ -132,6 +138,21 @@ pub(crate) fn postflight(owner:&str,body:&Value,data:&Value,prior:&QualityVerdic
 /// Explicit acceptance is limited to optional review/style/language gaps.
 /// Independently revalidate the actual original handoff even if the local
 /// reviewer failed before preflight. This does not claim QA succeeded.
+// Under an explicit existing-document redesign, an unavailable local QA
+// model is not a factual objection. Sam may take a deterministic manager
+// decision only with the exact original content and independently validated
+// visual/intro/photo proof. No failed factual or editorial code is waived.
+pub(crate) fn redesign_manager_safe(scope:&str,title:&str,subtitle:&str,old:&[Value],final_title:&str,final_subtitle:&str,final_body:&[Value],design:Option<&Value>,photo_verified:bool,verdict:&QualityVerdict)->bool{
+ !verdict.codes.is_empty()&&verdict.codes.iter().all(|c|matches!(*c,"model_niet_beschikbaar"|"controle_te_omvangrijk"))&&redesign_manager_content_safe(scope,title,subtitle,old,final_title,final_subtitle,final_body,design,photo_verified)
+}
+pub(crate) fn redesign_manager_content_safe(scope:&str,title:&str,subtitle:&str,old:&[Value],final_title:&str,final_subtitle:&str,final_body:&[Value],design:Option<&Value>,photo_verified:bool)->bool{
+ if !approved_instruction(scope)||!heading_ok(title,subtitle)||title!=final_title||subtitle!=final_subtitle||!body_structure(old)||!body_structure(final_body)||!design.is_some_and(|d|d["version"]==2&&layout_ok(d)){return false}
+ let mut copy=final_body.to_vec();
+ if !old.iter().any(|b|b["kind"]=="image"){if let Some(i)=copy.iter().position(|b|b["kind"]=="image"){if !photo_verified||!copy.get(i+1).is_some_and(|credit|media_pair(&copy[i],credit)){return false}copy.drain(i..i+2);}}
+ if copy!=old{let Some(intro)=crate::notes_voice::redesign_intro(title,old,scope)else{return false};if copy.first()!=Some(&intro){return false}copy.remove(0);}
+ copy==old
+}
+pub(crate) fn redesign_receipt_safe(body:&Value,data:&Value)->bool{exact_provider(body,data).is_empty()}
 pub(crate) fn original_safe(instruction:&str,title:&str,subtitle:&str,original:&[Value],research:bool)->bool{approved_instruction(instruction)&&heading_ok(title,subtitle)&&editorial_heading_ok(instruction,title)&&continuity(original,original,research).is_empty()}
 pub(crate) fn safe_to_accept(instruction:&str,title:&str,subtitle:&str,original:&[Value],research:bool,verdict:&QualityVerdict)->bool{
  original_safe(instruction,title,subtitle,original,research)&&!verdict.codes.is_empty()&&verdict.codes.iter().all(|c|matches!(*c,"taal_onvoldoende"|"vormgeving_onvoldoende"|"model_niet_beschikbaar"|"controle_te_omvangrijk"))
@@ -146,6 +167,17 @@ pub(crate) fn unresolved(owner:&str,verdict:&QualityVerdict){if crate::verified_
  assert!(editorial_heading_ok("Maak een document met de titel mijn eigen titel","mijn eigen titel"));
 }
 fn style()->Value{json!({"version":1,"titleFont":"Arial","bodyFont":"Lato","titleSize":30,"subtitleSize":12,"headingSize":18,"subheadingSize":13,"bodySize":11,"lineSpacing":120,"paragraphSpace":6,"sectionSpace":14,"accent":"#26384c","titleTreatment":"rule","sectionTreatment":"plain","titleAlignment":"START","imageAlignment":"CENTER"})}
+#[test]fn redesign_manager_fallback_only_for_unavailable_model_and_exact_receipt(){
+ let title="Fictieve memo";let sub="Bevindingen";let scope="Maak een ander ontwerp";let old=vec![json!({"kind":"heading","text":"Bevindingen"}),json!({"kind":"paragraph","text":"Ongeveer 20 deelnemers kunnen meedoen."}),json!({"kind":"source","text":"Bron","url":"https://example.invalid/fixture"})];
+ let mut v=style();v["version"]=json!(2);v["paperTone"]=json!("warm");v["leadTreatment"]=json!("plain");v["detailTreatment"]=json!("plain");v["leadAlignment"]=json!("START");v["inkTone"]=json!("dark");v["photoPlacement"]=json!("opening");v["layout"]=json!("stack");
+ assert!(layout_ok(&v));let unavailable=QualityVerdict::fail("model_niet_beschikbaar");
+ assert!(redesign_manager_safe(scope,title,sub,&old,title,sub,&old,Some(&v),false,&unavailable));
+ let mut bad=old.clone();bad[1]["text"]=json!("21 deelnemers moeten meedoen.");assert!(!redesign_manager_safe(scope,title,sub,&old,title,sub,&bad,Some(&v),false,&unavailable));
+ assert!(!redesign_manager_safe(scope,title,sub,&old,title,sub,&old,Some(&v),false,&QualityVerdict::fail("feiten_afwijkend")));
+ assert!(!redesign_manager_safe(scope,title,sub,&old,title,sub,&old,Some(&style()),false,&unavailable));
+ let body=json!({"id":"fixture-doc","title":title,"subtitle":sub,"blocks":old,"expectedDate":"Onderzocht op 31 december 2026","designSpec":v});let mut actual=vec![json!({"kind":"title","text":title}),json!({"kind":"subtitle","text":sub}),json!({"kind":"date","text":"Onderzocht op 31 december 2026"}),json!({"kind":"divider","text":""})];actual.extend(body["blocks"].as_array().unwrap().clone());let mut data=json!({"document":{"id":"fixture-doc","title":title,"url":"https://docs.google.com/document/d/fixture-doc/edit","revisionId":"rev2","blocks":actual},"designSpecApplied":v});
+ assert!(redesign_receipt_safe(&body,&data));data["designSpecApplied"]=Value::Null;assert!(!redesign_receipt_safe(&body,&data));
+}
 #[test]fn quality_independent_exact_provenance_receipt_fixture(){
  let title="Fictieve memo in Alkmaar";let original=vec![json!({"kind":"heading","text":"Onderzoeksuitkomst"}),json!({"kind":"paragraph","text":"Ongeveer 20 deelnemers kunnen meedoen. De uitkomst is voorlopig."}),json!({"kind":"source","text":"Openbare bron","url":"https://example.invalid/fixture"})];let mut changed=original.clone();changed[1]["text"]=json!("20 deelnemers moeten meedoen. De uitkomst is definitief.");let codes=continuity(&original,&changed,true);assert!(codes.contains(&"onzekerheid_ontbreekt"));changed=original.clone();changed[1]["text"]=json!("Ongeveer 21 deelnemers kunnen meedoen. De uitkomst is voorlopig.");assert!(continuity(&original,&changed,true).contains(&"feiten_afwijkend"));changed=original.clone();changed[2]["url"]=json!("https://example.invalid/andere-bron");assert!(continuity(&original,&changed,true).contains(&"bron_onvoldoende"));assert!(continuity(&original,&original,true).is_empty());assert!(layout_ok(&style()));let mut bad=style();bad["accent"]=json!("#ffffff");assert!(!layout_ok(&bad));assert!(parse(&json!({"deficiencies":[]})).unwrap().is_empty());assert!(parse(&json!({"deficiencies":["verzonnen"]})).is_none());assert!(parse(&json!({"deficiencies":[],"tekst":"model"})).is_none());
  let body=json!({"title":title,"subtitle":"Onderzoeksnotitie","blocks":original,"designSpec":style()});let mut actual=vec![json!({"kind":"title","text":title}),json!({"kind":"subtitle","text":"Onderzoeksnotitie"}),json!({"kind":"date","text":"Onderzocht op 30 december 2026"}),json!({"kind":"divider","text":""})];actual.extend(body["blocks"].as_array().unwrap().clone());let data=json!({"document":{"id":"fixture-123","title":title,"url":"https://docs.google.com/document/d/fixture-123/edit","revisionId":"rev1","blocks":actual},"designSpecApplied":style()});assert!(exact_provider(&body,&data).is_empty());let mut bad=data.clone();bad["document"]["title"]=json!("fictieve memo in Alkmaar");assert!(exact_provider(&body,&bad).contains(&"titel_afwijkend"));bad=data.clone();bad["designSpecApplied"]=Value::Null;assert!(exact_provider(&body,&bad).contains(&"vormgeving_onvoldoende"));assert!(accepted_receipt_safe(&body,&bad));bad=data.clone();bad["document"]["blocks"][5]["text"]=json!("Andere feiten");assert!(exact_provider(&body,&bad).contains(&"structuur_afwijkend"));assert!(!accepted_receipt_safe(&body,&bad));bad=data.clone();bad["document"]["revisionId"]=json!("");assert!(exact_provider(&body,&bad).contains(&"ontvangst_onbevestigd"));assert!(!QualityVerdict::fail("model_niet_beschikbaar").passed());assert!(safe_to_accept("Onderzoek en maak een memo",title,"Onderzoeksnotitie",&original,true,&QualityVerdict::fail("model_niet_beschikbaar")));assert!(!safe_to_accept("Onderzoek en maak een memo",title,"Onderzoeksnotitie",&original[..2],true,&QualityVerdict::fail("model_niet_beschikbaar")));assert!(!safe_to_accept("Onderzoek en maak een memo",title,"Onderzoeksnotitie",&original,true,&QualityVerdict::fail("feiten_afwijkend")));
