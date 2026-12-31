@@ -359,10 +359,16 @@ export function redesignAdditions(original:NotesBlock[],proposed:NotesBlock[],ti
  if(!original.some(b=>b.kind==="image")){
   const image=copy.findIndex(b=>b.kind==="image");if(image>=0){const pair=copy.slice(image,image+2);if(pair.length!==2||!validMediaPair(pair)||pair[1].kind!=="source")return false;copy.splice(image,2);additions++;}
  }
- const recipe=original.some(b=>b.kind==="heading"&&b.text==="Ingrediënten")&&original.some(b=>b.kind==="heading"&&b.text==="Bereiding");
- const sourced=original.some(b=>b.kind==="source");
- const lead=recipe?`Dit recept voor ${title} bevat de ingrediënten en bereidingsstappen uit de vermelde bron.`:`Deze memo over ${title} bevat de bevindingen uit de vermelde bronnen.`;
- if(sourced&&copy[0]?.kind==="paragraph"&&copy[0].text===lead&&!sameBlocks(original,copy)){copy.shift();additions++;}
+ const ingredientHeading=original.findIndex(b=>b.kind==="heading"&&b.text==="Ingrediënten"),prepHeading=original.findIndex(b=>b.kind==="heading"&&b.text==="Bereiding");
+ const firstHeading=original.findIndex(b=>b.kind==="heading");
+ const source=original.some(b=>b.kind==="source"&&b.url?.startsWith("https://"));
+ if(source&&ingredientHeading>=0&&prepHeading>ingredientHeading&&firstHeading>=0&&!original.slice(0,firstHeading).some(b=>b.kind==="paragraph")){
+   const ni=original.slice(ingredientHeading+1,prepHeading).filter(b=>b.kind==="paragraph").length;
+   const tail=original.slice(prepHeading+1);const stop=tail.findIndex(b=>["heading","divider","source"].includes(b.kind));
+   const ns=tail.slice(0,stop<0?tail.length:stop).filter(b=>b.kind==="paragraph"&&/^\d+\. /.test(b.text)).length;
+   const leads=[`Aan de slag met ${title}: ${ni} ingrediënten en benodigdheden, met de bereiding in ${ns} stappen.`,`Voor ${title} vind je hieronder ${ni} ingrediënten en benodigdheden, gevolgd door ${ns} bereidingsstappen.`,`${title} bereiden? Hieronder staan ${ni} ingrediënten en benodigdheden en ${ns} stappen voor de bereiding.`];
+   if(ni>=2&&ns>=2&&copy[0]?.kind==="paragraph"&&leads.includes(copy[0].text)&&!sameBlocks(original,copy)){copy.shift();additions++}
+ }
  return additions<=2&&sameBlocks(original,copy);
 }
 export async function redesignNote(s:NotesSession,id:string,revisionId:string,title:string,subtitle:string,body:NotesBlock[],expectedDate:unknown,designSpecValue:unknown,fetcher:typeof fetch=fetch){

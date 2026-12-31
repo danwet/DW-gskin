@@ -52,9 +52,28 @@ class PublicSources(unittest.TestCase):
         def wiki(host,params,deadline):
             calls.append((host,params["titles"]))
             return {"query":{"pages":{"8":{"title":params["titles"],**({"pageimage":"Exact.jpg"} if host=="nl.wikipedia.org" else {})}}}}
-        with patch.object(m,"wiki",side_effect=wiki),patch.object(m,"verified_commons_photo",return_value={"alt":"Exact"}) as verify:
-            self.assertEqual(m.public_memo_photo("Fictief gerecht","https://nl.wikibooks.org/wiki/Kookboek/Fictief_gerecht","",time.monotonic()+3),{"alt":"Exact"})
+        with patch.object(m,"wiki",side_effect=wiki),patch.object(m,"verified_commons_photo",return_value={"alt":"Exact"}) as verify,patch.object(m,"exact_commons_alternative",return_value=None):
+            self.assertEqual(m.public_memo_photo("Fictief gerecht","https://nl.wikibooks.org/wiki/Kookboek/Fictief_gerecht","",time.monotonic()+5),{"alt":"Exact"})
             self.assertEqual(calls,[("nl.wikibooks.org","Kookboek/Fictief gerecht"),("nl.wikipedia.org","Fictief gerecht")]);self.assertEqual(verify.call_args.args[1:3],("Fictief gerecht",""))
+
+    def test_commons_exact_filename_fallback_and_tracking(self):
+        from unittest.mock import patch
+        import json
+        meta={"Artist":{"value":"Fixture creator"},"LicenseShortName":{"value":"CC BY-SA 3.0"},"LicenseUrl":{"value":"http://creativecommons.org/licenses/by-sa/3.0/"},"ImageDescription":{"value":"Fictief gerecht"}}
+        name="Fictief_gerecht.JPG"
+        info={"size":95000,"width":820,"height":615,"mime":"image/jpeg","url":"https://upload.wikimedia.org/wikipedia/commons/d/d4/"+name+"?utm_source=commons.wikimedia.org&utm_campaign=imageinfo&utm_content=original","descriptionurl":"https://commons.wikimedia.org/wiki/File:"+name,"extmetadata":meta}
+        page={"title":"File:Fictief gerecht.JPG","imageinfo":[info]}
+        unrelated={"title":"File:Persoon met Fictief gerecht.JPG","imageinfo":[info]}
+        packet={"query":{"pages":{"1":unrelated,"2":page}}}
+        with patch.object(m,"get",return_value=json.dumps(packet).encode()):
+            media=m.exact_commons_alternative("Fictief gerecht","",time.monotonic()+3)
+            self.assertEqual(media["creator"],"Fixture creator")
+            self.assertEqual(media["fileUrl"],"https://upload.wikimedia.org/wikipedia/commons/d/d4/"+name)
+            self.assertEqual(media["license"],"CC BY-SA 3.0")
+        info["url"]+="&other=secret"
+        with patch.object(m,"get",return_value=json.dumps(packet).encode()):self.assertIsNone(m.exact_commons_alternative("Fictief gerecht","",time.monotonic()+3))
+        info["url"]=info["url"].split("?")[0];meta.pop("Artist")
+        with patch.object(m,"get",return_value=json.dumps(packet).encode()):self.assertIsNone(m.exact_commons_alternative("Fictief gerecht","",time.monotonic()+3))
 
     def test_structured_recipe_graph_steps_and_access(self):
         import json

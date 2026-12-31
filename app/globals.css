@@ -4188,6 +4188,8 @@ button.menubalk-tab {
 .post-groep > div:last-child::after {content:"";position:absolute;bottom:0;left:calc(-1 * var(--post-groep-gap) - 1px);width:calc(var(--post-groep-gap) + 1px);border-bottom:1px solid var(--atelier-line);pointer-events:none}
 .post-jaar .post-groep {margin:0 0 10px}
 .post-groep .post-marge {padding:14px 0;border-right:1px solid var(--atelier-line);font:650 12px system-ui;color:var(--atelier-accent)}
+/* Memo month labels are ordinary text in dark mode; dates and year stay accented. */
+.dark .post-groep:has(.focus-memo-rij) > .post-marge {color:var(--ink)}
 .post-marge b {display:block;font:22px Georgia,serif}
 .post-groep div>h3 {margin:8px 0 4px;font:650 15px system-ui;letter-spacing:-.02em}
 .postvak .post-rij {position:relative;width:100%;display:flex;gap:12px;align-items:center;text-align:left;
@@ -4220,6 +4222,11 @@ button.menubalk-tab {
 .focus-memo-rij time b{font:normal 22px/1.05 Georgia,serif;letter-spacing:-.025em}
 .focus-memo-rij time span{font:500 11px/1.3 system-ui,sans-serif;letter-spacing:normal}
 .post-aantal,.post-rij :is(.post-tekst,.gskin2-nieuwstekst) small {color:var(--atelier-accent);font:650 11px/1.4 system-ui;letter-spacing:normal}
+.postvak .newsy-rij{align-items:flex-start}
+.postvak .newsy-rij img{margin-top:4px}
+.post-rij .newsy-omschrijving{-webkit-line-clamp:2;color:var(--atelier-muted);font:12px/1.45 system-ui,sans-serif;letter-spacing:normal}
+.newsy-document .newsy-document-foto{display:block;width:100%;height:auto;max-width:100%;object-fit:contain;border-radius:8px}
+.newsy-document .newsy-bronvermelding{color:#606578;font-size:12px}
 .post-extra {color:var(--atelier-muted);font:12px/1.5 system-ui;letter-spacing:normal;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
 .post-bedrag {text-align:right;color:var(--atelier-accent);font-variant-numeric:tabular-nums;white-space:nowrap}
 .post-zoek {width:100%;padding:8px 10px;border:1px solid var(--atelier-line);border-radius:8px;background:transparent;color:inherit}
@@ -4721,11 +4728,14 @@ html.dark .focus-opdracht-register{--op-ok:#9fdfc2;--op-ok-bg:#324d43;--op-wait:
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak{box-shadow:none}
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([data-actief=true]):not([hidden])) .focus-kaart-achtergrond .focus-kaart-rand.links{background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none}
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak::before{content:"";top:calc(var(--gskin2-tabhoogte) + 1px);height:max(0px,calc(var(--gskin2-context-streep,100%) - var(--gskin2-tabhoogte) - 2px));background:color-mix(in srgb,var(--page) 86%,transparent)}
-  .dark .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak::before{background:color-mix(in srgb,var(--page) 96%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+  /* Only the floating dark pane gets the map-matched tint. Keep it through
+     the closing slide; the pinned pane and both original opacities stay put. */
+  .dark .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-columns[data-links-weg="true"] .gskin2-context-vak{--focus-context-tint:#28282c}
+  .dark .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak::before{background:color-mix(in srgb,var(--focus-context-tint,var(--page)) 96%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
   /* In street mode there are no post-its behind the pane: let more cartography
      show through while retaining the same panel bounds and glass treatment. */
   .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true][data-actief=true]:not([hidden])) .gskin2-context-vak::before{background:color-mix(in srgb,var(--page) 55%,transparent)}
-  .dark .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true][data-actief=true]:not([hidden])) .gskin2-context-vak::before{background:color-mix(in srgb,var(--page) 80%,transparent)}
+  .dark .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true][data-actief=true]:not([hidden])) .gskin2-context-vak::before{background:color-mix(in srgb,var(--focus-context-tint,var(--page)) 80%,transparent)}
 
   :root:not(.dark) .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-columns:has(.gskin2-sticky-wall,.focus-postit-anker) .gskin2-context-vak::before{backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
   /* Doorzicht is alleen op het Mac-dashboard en wanneer de kaart echt klaar is. */

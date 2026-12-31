@@ -1813,6 +1813,12 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
             specialist_monitor::poll(a).await
         }
+        (Method::POST,"/native/specialisten/nieuwsarchief") => {
+            let Ok(Json(a))=Json::<specialist_monitor::NewsArchiveRequest>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
+            let Some(page)=specialist_monitor::news_archive_page(&a.account,a.cursor.as_deref())else{return StatusCode::SERVICE_UNAVAILABLE.into_response()};
+            ([(header::CACHE_CONTROL,"no-store")],Json(page)).into_response()
+        }
         (Method::POST,"/native/ochtendbriefing/nieuws") => {
             let Ok(Json(a))=Json::<werkafspraken::Account>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
             let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
@@ -2105,8 +2111,19 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 if all[0]["text"]!=old_title||!memo_quality::valid_date_block(&all[2]){return failure("De oorspronkelijke memotitel of datum is niet bevestigd.")}
                 match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
                 let (new_title,new_subtitle,new_blocks,style)=if redesign{
-                    let Some(designer)=assignment.as_mut().and_then(|a|a.plan_redesign_quality())else{return failure("De vormgevingsopdracht kon niet veilig worden geregistreerd.")};
-                    let mut blocks=all[4..].to_vec();let mut photo_verified=false;if let Some(intro)=notes_voice::redesign_intro(old_title,&blocks,&scope){blocks.insert(0,intro);}
+                    let mut blocks=all[4..].to_vec();let mut photo_verified=false;
+                    let need_intro=notes_voice::redesign_intro_requested(&scope)&&!notes_voice::redesign_has_intro(&blocks);
+                    let designer=if need_intro{
+                        let Some((writer,designer))=assignment.as_mut().and_then(|a|a.plan_redesign_intro())else{return failure("De schrijf- en vormgevingsopdracht kon niet veilig worden geregistreerd.")};
+                        let lead=memo_writer::prepare_redesign_intro(&a.account,old_title,&blocks,&scope,if background{35}else{3}).await;
+                        let Some(lead)=lead.filter(|v|notes_voice::redesign_intro_valid(old_title,&blocks,&scope,v))else{
+                            if assignment.as_mut().is_some_and(|a|a.queue_redesign_intro_retry(&writer)){return Json(json!({"beschikbaar":false,"status":"team_continues","reden":"Writney werkt aan de inleiding; de bestaande memo is nog ongewijzigd."})).into_response()}
+                            return failure("Writney kon de gevraagde inleiding niet uit de bestaande bevestigde inhoud schrijven. De memo blijft ongewijzigd.")
+                        };
+                        match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
+                        if !assignment.as_ref().is_some_and(|a|a.finish_redesign_intro(&writer,&designer)){return failure("De inleiding kon niet veilig aan het vormgevingsteam worden overgedragen. Er is niets gewijzigd.")}
+                        blocks.insert(0,lead);designer
+                    }else{let Some(designer)=assignment.as_mut().and_then(|a|a.plan_redesign_quality())else{return failure("De vormgevingsopdracht kon niet veilig worden geregistreerd.")};designer};
                     let media=notes_voice::redesign_media_context(old_title,&blocks,&scope);
                     let prepared=memo_design::prepare_redesign(&a.account,old_title,old_subtitle,&blocks,old_date.starts_with("Onderzocht op "),prior_style.as_ref(),&scope,media.as_ref().map(|m|m.subject.as_str()),if background{24}else{3}).await;
                     let Some(plan)=prepared else{if let Some(trace)=assignment.as_mut(){trace.design_result(&designer,false,false);}return failure("Ik kon het gevraagde nieuwe ontwerp niet veilig bevestigen. Je bestaande memo blijft ongewijzigd.")};

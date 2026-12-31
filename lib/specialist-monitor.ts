@@ -50,6 +50,7 @@ export function startSpecialisten(account:string,dep:Afhankelijkheden):()=>void{
       if(!response.ok||!toegestaan()||epoch!==lockRevision)return;
       const data:unknown=await response.json();
       if(data&&typeof data==="object"&&"status" in data&&data.status==="instructie gewijzigd"){klok[rol]=now()-(locked?SPECIALIST_LOCKED_INTERVAL[rol]:SPECIALIST_INTERVAL[rol])+30_000;return;}
+      if(rol==="nieuws"&&!locked&&visible()&&data&&typeof data==="object"&&"status" in data&&data.status==="actueel")window.dispatchEvent(new CustomEvent("gskin:newsy-archive-updated",{detail:{account}}));
       if(rol==="route"||!toegestaan()||!dep.announce()||epoch!==lockRevision||!data||typeof data!=="object"||!("alerts" in data)||!Array.isArray(data.alerts))return;
       for(const melding of data.alerts.slice(0,4))if(geldigeSpecialistMelding(melding,rol)&&toegestaan())dep.meld(melding);
     }catch{/* Bron niet bereikbaar: geen ongevraagde foutmelding. */}finally{bezig.delete(rol);}

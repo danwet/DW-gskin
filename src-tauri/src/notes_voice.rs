@@ -186,28 +186,50 @@ fn public_media_context(query:&str,data:&Value,items:&[Value])->Option<MediaCont
  let subject=clean_text(query,90);if subject!=query.trim(){return None}let normalized=norm(&subject);let terms=normalized.split_whitespace().filter(|w|w.len()>=3&&!matches!(*w,"wat"|"wie"|"waar"|"hoe"|"een"|"het"|"voor"|"zoek"|"zoeken"|"over"|"waarom"|"zijn"|"deze"|"welke"));let terms=terms.collect::<Vec<_>>();if terms.is_empty(){return None}
  for source in items{if source["bronstatus"]!="gelezen"&&!(data["bron_type"]=="encyclopedie"&&source["broninhoud"].as_str().is_some_and(|s|!s.is_empty())){continue}let title=norm(source["titel"].as_str().unwrap_or(""));let words=title.split_whitespace().collect::<Vec<_>>();if terms.iter().filter(|w|words.contains(w)).count()<terms.len().min(2){continue}if let Some(ctx)=source["url"].as_str().and_then(|u|media_context(&subject,u,None)){return Some(ctx)}}None
 }
-pub(crate) fn redesign_photo_requested(scope:&str)->bool{let s=scope.to_lowercase();let has=["foto","afbeelding","illustratie","beeldmateriaal"].iter().any(|w|s.contains(w));has&&!["geen foto","zonder foto","geen afbeelding","zonder afbeelding","geen illustratie","zonder illustratie"].iter().any(|w|s.contains(w))}
-/// A revised photo can only come from the already verified public article
-/// identified literally in the actual existing memo, not a private title.
+// A deficiency stated in affirmative redesign feedback ("er ontbreekt een
+// foto") is not a request to omit it. Explicit negative directives win.
+pub(crate) fn redesign_photo_requested(scope:&str)->bool{
+ let s=scope.to_lowercase();let has=["foto","afbeelding","illustratie","beeldmateriaal"].iter().any(|w|s.contains(w));
+ let missing=["ontbreekt","ontbreken","ik mis","er is geen foto","er staat geen foto","ik zie geen foto","er zit geen foto"].iter().any(|w|s.contains(w));
+ has&&(!["geen foto","geen afbeelding","geen illustratie","geen beeldmateriaal"].iter().any(|w|s.contains(w))||missing)&&!["zonder foto","zonder afbeelding","zonder illustratie","geen foto toevoegen","geen afbeelding toevoegen","geen illustratie toevoegen","geen nieuwe foto","geen beeldmateriaal toevoegen","foto weglaten","foto niet toevoegen"].iter().any(|w|s.contains(w))
+}
+pub(crate) fn redesign_intro_requested(scope:&str)->bool{
+ let s=scope.to_lowercase();let missing=["ontbreekt","ontbreken","ik mis","er is geen intro","er staat geen intro","ik zie geen intro","er zit geen intro","er is geen inleiding","er staat geen inleiding"].iter().any(|w|s.contains(w));
+ ["intro","inleiding","introductie"].iter().any(|w|s.contains(w))&&(!["geen intro","geen inleiding"].iter().any(|w|s.contains(w))||missing)&&!["zonder intro","zonder inleiding","geen intro toevoegen","geen inleiding toevoegen","geen nieuwe intro","geen nieuwe inleiding","intro weglaten","inleiding weglaten","intro niet toevoegen"].iter().any(|w|s.contains(w))
+}
+pub(crate) fn redesign_has_intro(blocks:&[Value])->bool{
+ let first=blocks.iter().position(|b|b["kind"]=="heading").unwrap_or(blocks.len());
+ blocks[..first].iter().any(|b|b["kind"]=="paragraph"&&b["text"].as_str().is_some_and(|s|!s.trim().is_empty()))
+}
+/// Actual source label and decoded public article path must identify the
+/// same subject, never a private or unrelated title.
 pub(crate) fn redesign_media_context(title:&str,blocks:&[Value],scope:&str)->Option<MediaContext>{
  if !redesign_photo_requested(scope)||blocks.iter().any(|b|b["kind"]=="image"){return None}
- let recipe=blocks.iter().any(|b|b["kind"]=="heading"&&b["text"]=="Ingrediënten")&&blocks.iter().any(|b|b["kind"]=="heading"&&b["text"]=="Bereiding");
+ let recipe=blocks.iter().any(|b|b["kind"]=="heading"&&norm(b["text"].as_str().unwrap_or(""))=="ingrediënten")&&blocks.iter().any(|b|b["kind"]=="heading"&&norm(b["text"].as_str().unwrap_or(""))=="bereiding");
  for b in blocks.iter().filter(|b|b["kind"]=="source"){
-  let (Some(subject),Some(link))=(b["text"].as_str(),b["url"].as_str())else{continue};if !subject.trim().eq_ignore_ascii_case(title.trim()){continue}
+  let (Some(subject),Some(link))=(b["text"].as_str(),b["url"].as_str())else{continue};if norm(subject)!=norm(title){continue}
   let Ok(url)=reqwest::Url::parse(link)else{continue};if !matches!(url.host_str(),Some("nl.wikibooks.org"|"en.wikibooks.org"|"nl.wikipedia.org"|"en.wikipedia.org"))||!url.path().starts_with("/wiki/")||url.query().is_some(){continue}
-  let exact=subject.replace(' ',"_");let Some(path)=url.path().strip_prefix("/wiki/")else{continue};if path!=exact&&path!=format!("Kookboek/{exact}")&&path!=format!("Cookbook:{exact}"){continue}
+  let exact=subject.replace(' ',"_");
+  let matches_path=["","Kookboek/","Cookbook:"].iter().any(|prefix|reqwest::Url::parse(&format!("https://example.invalid/wiki/{prefix}{exact}")).ok().is_some_and(|candidate|candidate.path().eq_ignore_ascii_case(url.path())));
+  if !matches_path{continue}
   if let Some(ctx)=media_context(subject,link,if recipe{Some(crate::public_info::target_recipe_variant(title).unwrap_or(""))}else{None}){return Some(ctx)}
  }None
 }
-/// A tiny factual introductory sentence is optional only when the owner
-/// actually requests one and the preserved memo has a verified procedure.
-pub(crate) fn redesign_intro(title:&str,blocks:&[Value],scope:&str)->Option<Value>{
- let request=scope.to_lowercase();if !["intro","inleiding","introductie"].iter().any(|w|request.contains(w))||["geen intro","zonder intro","geen inleiding"].iter().any(|w|request.contains(w)){return None}
+/// Grounded opening counts actual existing ingredient rows and numbered
+/// preparation steps, including steps grouped under subheadings.
+pub(crate) fn redesign_intro_options(title:&str,blocks:&[Value],scope:&str)->Option<Vec<String>>{
+ if !redesign_intro_requested(scope)||redesign_has_intro(blocks)||!title_ok(title)||!blocks.iter().any(|b|b["kind"]=="source"&&b["url"].as_str().is_some_and(|u|u.starts_with("https://"))){return None}
  let ingredients=blocks.iter().position(|b|b["kind"]=="heading"&&b["text"]=="Ingrediënten")?;let preparation=blocks.iter().position(|b|b["kind"]=="heading"&&b["text"]=="Bereiding")?;
- if ingredients>=preparation||blocks[..ingredients].iter().any(|b|b["kind"]=="paragraph")||!blocks.iter().any(|b|b["kind"]=="source"&&b["url"].as_str().is_some_and(|u|u.starts_with("https://"))){return None}
- let ni=blocks[ingredients+1..preparation].iter().filter(|b|b["kind"]=="paragraph").count();let ns=blocks[preparation+1..].iter().take_while(|b|!matches!(b["kind"].as_str(),Some("heading"|"divider"|"source"))).filter(|b|b["kind"]=="paragraph"&&b["text"].as_str().is_some_and(|t|t.split_once(". ").is_some_and(|(n,_)|!n.is_empty()&&n.chars().all(|c|c.is_ascii_digit())))).count();
- if ni<2||ns<2||!title_ok(title){return None}Some(json!({"kind":"paragraph","text":format!("Dit recept voor {title} bevat de ingrediënten en bereidingsstappen uit de vermelde bron.")}))
+ if ingredients>=preparation{return None}
+ let ni=blocks[ingredients+1..preparation].iter().filter(|b|b["kind"]=="paragraph").count();
+ let ns=blocks[preparation+1..].iter().take_while(|b|!matches!(b["kind"].as_str(),Some("heading"|"divider"|"source"))).filter(|b|b["kind"]=="paragraph"&&b["text"].as_str().is_some_and(|t|t.split_once(". ").is_some_and(|(n,_)|!n.is_empty()&&n.chars().all(|c|c.is_ascii_digit())))).count();
+ if ni<2||ns<2{return None}
+ Some(vec![format!("Aan de slag met {title}: {ni} ingrediënten en benodigdheden, met de bereiding in {ns} stappen."),format!("Voor {title} vind je hieronder {ni} ingrediënten en benodigdheden, gevolgd door {ns} bereidingsstappen."),format!("{title} bereiden? Hieronder staan {ni} ingrediënten en benodigdheden en {ns} stappen voor de bereiding.")])
 }
+pub(crate) fn redesign_intro_valid(title:&str,blocks:&[Value],scope:&str,lead:&Value)->bool{
+ lead.as_object().is_some_and(|o|o.len()==2)&&lead["kind"]=="paragraph"&&redesign_intro_options(title,blocks,scope).is_some_and(|choices|lead["text"].as_str().is_some_and(|text|choices.iter().any(|c|c==text)))
+}
+#[cfg(test)]fn redesign_intro(title:&str,blocks:&[Value],scope:&str)->Option<Value>{Some(json!({"kind":"paragraph","text":redesign_intro_options(title,blocks,scope)?.first()?.clone()}))}
 pub(crate) fn apply_designer_photo_at(blocks:&mut Vec<Value>,candidate:&Value,style:&Value)->bool{if blocks.iter().any(|b|b["kind"]=="image"){return false}let Some(media)=recipe_media(candidate)else{return false};let credit=format!("Foto: {} | {} | {}",media["creator"].as_str().unwrap_or(""),media["license"].as_str().unwrap_or(""),media["alt"].as_str().unwrap_or(""));let source=media["sourcePage"].as_str().unwrap_or("").to_owned();let i=crate::memo_design::photo_index(blocks,style);blocks.insert(i,json!({"kind":"source","text":credit,"url":source}));blocks.insert(i,json!({"kind":"image","text":"","media":media}));true}
 #[cfg(test)]fn apply_designer_photo(blocks:&mut Vec<Value>,candidate:&Value)->bool{apply_designer_photo_at(blocks,candidate,&Value::Null)}
 fn weather_memo(data:&Value)->Option<Job>{
@@ -564,7 +586,19 @@ pub(crate) fn configure(cfg:&mut Value){let p=cfg["system_prompt"].as_str().unwr
 
 #[test]fn redesign_additions_require_exact_existing_public_proof(){
  let blocks=vec![json!({"kind":"heading","text":"Ingrediënten"}),json!({"kind":"paragraph","text":"200 g bloem"}),json!({"kind":"paragraph","text":"100 ml melk"}),json!({"kind":"heading","text":"Bereiding"}),json!({"kind":"paragraph","text":"1. Meng de ingrediënten."}),json!({"kind":"paragraph","text":"2. Laat rusten."}),json!({"kind":"source","text":"Fictief gerecht","url":"https://nl.wikibooks.org/wiki/Kookboek/Fictief_gerecht"})];
- assert!(redesign_intro("Fictief gerecht",&blocks,"Maak mooier").is_none());assert_eq!(redesign_intro("Fictief gerecht",&blocks,"Maak een intro").unwrap()["text"],"Dit recept voor Fictief gerecht bevat de ingrediënten en bereidingsstappen uit de vermelde bron.");assert!(redesign_media_context("Fictief gerecht",&blocks,"Zonder foto").is_none());assert!(redesign_media_context("Privé titel",&blocks,"Voeg foto toe").is_none());assert_eq!(redesign_media_context("Fictief gerecht",&blocks,"Voeg foto toe").unwrap().subject,"Fictief gerecht");let mut bad=blocks.clone();bad[6]["url"]=json!("https://nl.wikibooks.org/wiki/Kookboek/Andere");assert!(redesign_media_context("Fictief gerecht",&bad,"Voeg foto toe").is_none());
+ assert!(redesign_intro("Fictief gerecht",&blocks,"Maak mooier").is_none());assert_eq!(redesign_intro("Fictief gerecht",&blocks,"Maak een intro").unwrap()["text"],"Aan de slag met Fictief gerecht: 2 ingrediënten en benodigdheden, met de bereiding in 2 stappen.");assert!(redesign_media_context("Fictief gerecht",&blocks,"Zonder foto").is_none());assert!(redesign_media_context("Privé titel",&blocks,"Voeg foto toe").is_none());assert_eq!(redesign_media_context("Fictief gerecht",&blocks,"Voeg foto toe").unwrap().subject,"Fictief gerecht");let mut bad=blocks.clone();bad[6]["url"]=json!("https://nl.wikibooks.org/wiki/Kookboek/Andere");assert!(redesign_media_context("Fictief gerecht",&bad,"Voeg foto toe").is_none());
+}
+#[test]fn redesign_explicit_enrichment_uses_preserved_content(){
+ let title="Fictief gerecht";
+ let source=json!({"kind":"source","text":title,"url":"https://nl.wikibooks.org/wiki/Kookboek/Fictief_gerecht"});
+ let blocks=vec![json!({"kind":"heading","text":"Ingrediënten"}),json!({"kind":"paragraph","text":"200 g bloem"}),json!({"kind":"paragraph","text":"100 ml melk"}),json!({"kind":"heading","text":"Bereiding"}),json!({"kind":"subheading","text":"Voorbereiden"}),json!({"kind":"paragraph","text":"1. Meng de ingrediënten."}),json!({"kind":"subheading","text":"Afronden"}),json!({"kind":"paragraph","text":"2. Laat rusten."}),source];
+ let scope="Verzorg de opmaak, er ontbreekt een inleiding en foto.";
+ let options=redesign_intro_options(title,&blocks,scope).unwrap();assert_eq!(options.len(),3);
+ for text in options{let lead=json!({"kind":"paragraph","text":text});assert!(redesign_intro_valid(title,&blocks,scope,&lead));let mut enriched=blocks.clone();enriched.insert(0,lead);assert!(redesign_has_intro(&enriched));assert!(redesign_intro_options(title,&enriched,scope).is_none());}
+ assert!(!redesign_intro_valid(title,&blocks,scope,&json!({"kind":"paragraph","text":"Heeft 9 ingrediënten."})));
+ assert!(redesign_media_context(title,&blocks,scope).is_some());assert!(!redesign_photo_requested("Maak de opmaak mooi, geen foto"));assert!(!redesign_intro_requested("Maak de opmaak mooi, geen inleiding"));
+ assert!(redesign_photo_requested("Er is geen foto, maak het ontwerp compleet"));
+ assert!(redesign_intro_requested("Ik zie geen intro, maak die graag"));
 }
 #[test]fn recipe_media_capture_fixture(){let media=json!({"fileUrl":"https://upload.wikimedia.org/wikipedia/commons/a/ab/Lasagna.jpg","sourcePage":"https://commons.wikimedia.org/wiki/File:Lasagna.jpg","creator":"Fixture photographer","license":"CC BY-SA 4.0","licenseUrl":"https://creativecommons.org/licenses/by-sa/4.0/","width":350,"height":200,"alt":"Lasagna"});assert!(recipe_media(&media).is_some());let data=json!({"beschikbaar":true,"bron_type":"recept","items":[{"titel":"Lasagna","url":"https://nl.wikibooks.org/wiki/Kookboek/Lasagna","ingrediënten":["test"],"bereiding":["test stap"],"media":media}]});let Some(Job::Create{mut blocks,media_context,..})=research_job("lasagna",&data,"fixture")else{panic!("fixture")};assert!(!blocks.iter().any(|b|b["kind"]=="image"));assert_eq!(media_context.unwrap().subject,"Lasagna");assert!(apply_designer_photo(&mut blocks,&data["items"][0]["media"]));assert_eq!(blocks[0]["kind"],"image");assert_eq!(blocks[1]["kind"],"source");assert_eq!(blocks[1]["text"],"Foto: Fixture photographer | CC BY-SA 4.0 | Lasagna");assert!(block_ok(&blocks[0],false));assert!(!block_ok(&blocks[0],true));let mut wrong=data.clone();wrong["items"][0]["media"]["sourcePage"]=json!("https://commons.wikimedia.org/wiki/File:Other.jpg");assert!(recipe_media(&wrong["items"][0]["media"]).is_none());let Some(Job::Create{blocks,..})=research_job("lasagna",&wrong,"fixture")else{panic!("text-only fallback")};assert!(!blocks.iter().any(|b|b["kind"]=="image"));}
 

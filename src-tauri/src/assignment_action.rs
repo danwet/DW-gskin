@@ -1,6 +1,6 @@
 //! Typed provider mutations use the existing registry; this never dispatches anything.
 use crate::assignment_register as registry;
-pub(crate) struct Trace{owner:String,root:String,operation:String,action:String,combined:bool,awaiting_feedback:bool,dispatched:bool,done:bool,retryable:bool,designer_id:Option<String>,quality_id:Option<String>,style_verified:bool,limited:bool}
+pub(crate) struct Trace{owner:String,root:String,operation:String,action:String,combined:bool,awaiting_feedback:bool,dispatched:bool,done:bool,retryable:bool,designer_id:Option<String>,quality_id:Option<String>,redesign_writer_id:Option<String>,style_verified:bool,limited:bool}
 fn start(owner:&str,id:&str,retry:bool)->bool{
  match registry::state(owner,id).as_deref(){Some("running")=>true,Some("unknown") if retry=>registry::transition(owner,id,"running","prewrite_retry"),_=>registry::transition(owner,id,"running","work_started")}
 }
@@ -10,7 +10,7 @@ impl Trace{
   let combined=registry::kind_of(owner,&root).as_deref()==Some("research");
   if !start(owner,&root,retry){return None}
   let action=if combined{let id=registry::package_once(owner,&root,"sam","save","Gecontroleerde memo opslaan")?;if !start(owner,&id,retry){return None}id}else{root.clone()};
-  let limited=registry::has_optional_fallback(owner,&root);Some(Self{owner:owner.into(),root,operation:operation.into(),action,combined,awaiting_feedback,dispatched:false,done:false,retryable:kind=="memo",designer_id:None,quality_id:None,style_verified:false,limited})
+  let limited=registry::has_optional_fallback(owner,&root);Some(Self{owner:owner.into(),root,operation:operation.into(),action,combined,awaiting_feedback,dispatched:false,done:false,retryable:kind=="memo",designer_id:None,quality_id:None,redesign_writer_id:None,style_verified:false,limited})
  }
  fn start_optional(&self,id:&str)->bool{
   if registry::state(&self.owner,id).as_deref()==Some("unknown")&&self.combined{return registry::resume_optional_prewrite(&self.owner,&self.root,id,&self.operation)}
@@ -41,6 +41,29 @@ impl Trace{
   self.designer_id=Some(designer.clone());
   if registry::requires_gate(&self.owner,&self.root,"plan")&&!registry::review_gate(&self.owner,&self.root,"plan","scope_agreed"){return None}
   self.start_optional(&designer).then_some(designer)
+ }
+ // A requested introduction is a real separate Writer workpackage.
+ // All three specialist packages exist before the planning gate. Desi may
+ // only start after the checked Writer result and the exact midpoint gate.
+ pub(crate) fn plan_redesign_intro(&mut self)->Option<(String,String)>{
+  let quality=registry::package_once(&self.owner,&self.root,"kwaliteit","quality","Controleer opdracht, bronnen, tekst, ontwerp en werkelijke providerbevestiging")?;self.quality_id=Some(quality);
+  let designer=registry::package_once(&self.owner,&self.root,"ontwerp","design","Herontwerp de bestaande bevestigde memo volgens de expliciete opdracht")?;self.designer_id=Some(designer.clone());
+  let writer=registry::package_once(&self.owner,&self.root,"schrijven","write","Schrijf een korte inleiding uitsluitend uit de bestaande bevestigde memo")?;self.redesign_writer_id=Some(writer.clone());
+  if !registry::requires_gate(&self.owner,&self.root,"plan")||!registry::review_gate(&self.owner,&self.root,"plan","scope_agreed"){return None}
+  self.start_optional(&writer).then_some((writer,designer))
+ }
+ pub(crate) fn finish_redesign_intro(&self,writer:&str,designer:&str)->bool{
+  if self.redesign_writer_id.as_deref()!=Some(writer)||self.designer_id.as_deref()!=Some(designer){return false}
+  if !registry::transition(&self.owner,writer,"confirmed","result_ready"){return false}
+  if !registry::requires_gate(&self.owner,&self.root,"midpoint")||!registry::review_gate(&self.owner,&self.root,"midpoint","handoff_verified"){return false}
+  self.start_optional(designer)
+ }
+ pub(crate) fn queue_redesign_intro_retry(&mut self,writer:&str)->bool{
+  if self.dispatched||!self.combined||self.redesign_writer_id.as_deref()!=Some(writer){return false}
+  if !registry::transition(&self.owner,writer,"failed","work_failed"){return false}
+  let Some(designer)=self.designer_id.as_deref()else{return false};
+  if !registry::transition(&self.owner,designer,"awaiting_daan","partial_result"){return false}
+  self.queue_research_quality_retry()
  }
  pub(crate) fn quality_start(&self)->bool{self.quality_id.as_deref().is_some_and(|id|self.start_optional(id))}
  pub(crate) fn quality_verified(&self){if let Some(id)=self.quality_id.as_deref(){let _=registry::transition(&self.owner,id,"confirmed","result_ready");}}

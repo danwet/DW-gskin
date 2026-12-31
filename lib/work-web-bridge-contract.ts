@@ -2,12 +2,12 @@
 import {fysiekAdres} from "./reis-bewaking";
 export const WORK_BRIDGE_LAYERS=['scheepvaart','vliegtuigen','ov','verkeer','aardbevingen','natuurgebeurtenissen','radar','weer','luchtkwaliteit','iss','satellieten'] as const;
 export type WorkBridgeLayer=typeof WORK_BRIDGE_LAYERS[number];
-export type WorkBridgeCapability='status'|'hermes'|'hermes-audio'|'audio'|'kaart-laag'|'route'|'mac-locatie'|'voice-session'|'werkrit'|'phonic-live'|'webcams';
+export type WorkBridgeCapability='status'|'hermes'|'hermes-audio'|'audio'|'kaart-laag'|'route'|'mac-locatie'|'voice-session'|'werkrit'|'phonic-live'|'webcams'|'newsy-archive';
 export type BridgeAudio={mime:'audio/wav';base64:string};
 export type BridgeContext={vraag:string;antwoord:string}[];
 export type BridgeWerkrit={adres:string;dagen:number[];aankomst:string};
 export type BridgeWebcamBBox={northLat:number;eastLon:number;southLat:number;westLon:number;zoom:number};
-export type WorkBridgeOp={capability:'webcam-status'}|({capability:'webcam-clusters'}&BridgeWebcamBBox)|{capability:'webcam-detail';id:string;vernieuw?:boolean}|{capability:'status'}|{capability:'mac-locatie'}|{capability:'route';start:{lat:number;lon:number}}|{capability:'kaart-laag';layer:WorkBridgeLayer}|{capability:'werkrit-lezen'}|{capability:'werkrit-opslaan';schema:BridgeWerkrit|null}|{capability:'voice-session';action:'start'|'end';sessie:string}|{capability:'hermes';vraag:string;recenteGesprek:BridgeContext;spraak?:boolean;sessie?:string}|{capability:'hermes-audio';audio:BridgeAudio;recenteGesprek:BridgeContext;spraak?:boolean;sessie?:string};
+export type WorkBridgeOp={capability:'newsy-archive';cursor:string|null}|{capability:'webcam-status'}|({capability:'webcam-clusters'}&BridgeWebcamBBox)|{capability:'webcam-detail';id:string;vernieuw?:boolean}|{capability:'status'}|{capability:'mac-locatie'}|{capability:'route';start:{lat:number;lon:number}}|{capability:'kaart-laag';layer:WorkBridgeLayer}|{capability:'werkrit-lezen'}|{capability:'werkrit-opslaan';schema:BridgeWerkrit|null}|{capability:'voice-session';action:'start'|'end';sessie:string}|{capability:'hermes';vraag:string;recenteGesprek:BridgeContext;spraak?:boolean;sessie?:string}|{capability:'hermes-audio';audio:BridgeAudio;recenteGesprek:BridgeContext;spraak?:boolean;sessie?:string};
 export type WorkBridgeKaartHint={laag:'verkeer'};
 export type WorkBridgeStatus={online:boolean;capabilities:WorkBridgeCapability[];meldingenWachten?:boolean};
 export const bridgeExact=(v:unknown,keys:string[]):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join(',')===keys.slice().sort().join(',');
@@ -21,7 +21,10 @@ export function leesBridgeWerkrit(v:unknown):BridgeWerkrit|null{
  return {adres:v.adres.trim(),dagen:[...v.dagen].sort((a,b)=>a-b),aankomst:v.aankomst};
 }
 export const geldigeWebcamId=(v:unknown):v is string=>typeof v==='string'&&/^\d{1,18}$/.test(v)&&!/^0+$/.test(v);
+export function geldigNewsyCursor(v:unknown):v is string|null{return v===null||typeof v==='string'&&/^\d{1,12}:[a-f0-9]{64}$/.test(v);}
 export function readWorkBridgeOp(o:unknown):WorkBridgeOp|null{
+ if(bridgeExact(o,['capability','cursor'])&&o.capability==='newsy-archive'&&geldigNewsyCursor(o.cursor))return {capability:'newsy-archive',cursor:o.cursor};
+
  if(bridgeExact(o,['capability'])&&o.capability==='webcam-status')return {capability:'webcam-status'};
  if((bridgeExact(o,['capability','id'])||bridgeExact(o,['capability','id','vernieuw'])&&typeof o.vernieuw==='boolean')&&o.capability==='webcam-detail'&&geldigeWebcamId(o.id))return {capability:'webcam-detail',id:o.id,...(typeof o.vernieuw==='boolean'?{vernieuw:o.vernieuw}:{})};
  if(bridgeExact(o,['capability','northLat','eastLon','southLat','westLon','zoom'])&&o.capability==='webcam-clusters'){
@@ -39,6 +42,6 @@ export function readWorkBridgeOp(o:unknown):WorkBridgeOp|null{
  return null;
 }
 export function readWorkBridgeStatus(v:unknown):WorkBridgeStatus|null{
- if(!(bridgeExact(v,['online','capabilities'])||(bridgeExact(v,['online','capabilities','meldingenWachten'])&&typeof v.meldingenWachten==='boolean'))||typeof v.online!=='boolean'||!Array.isArray(v.capabilities)||v.capabilities.length>11||!v.capabilities.every(c=>['status','hermes','hermes-audio','audio','kaart-laag','route','mac-locatie','voice-session','werkrit','phonic-live','webcams'].includes(c)))return null;
+ if(!(bridgeExact(v,['online','capabilities'])||(bridgeExact(v,['online','capabilities','meldingenWachten'])&&typeof v.meldingenWachten==='boolean'))||typeof v.online!=='boolean'||!Array.isArray(v.capabilities)||v.capabilities.length>12||!v.capabilities.every(c=>['status','hermes','hermes-audio','audio','kaart-laag','route','mac-locatie','voice-session','werkrit','phonic-live','webcams','newsy-archive'].includes(c)))return null;
  return {online:v.online,capabilities:v.online?[...new Set(v.capabilities as WorkBridgeCapability[])]:[],...(typeof v.meldingenWachten==='boolean'?{meldingenWachten:v.online&&v.meldingenWachten}:{})};
 }

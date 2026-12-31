@@ -27,8 +27,8 @@ static TRAFFIC_LOCK:Mutex<()>=Mutex::const_new(());
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]struct Seen{key:String,title:String,version:String,at:u64}
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]struct Prepared{source_at:u64,assessed:bool,#[serde(default)]manager_pending:bool,items:Vec<Value>,fingerprint:String}
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]struct State{attempt:u64,checked:u64,#[serde(default)] instruction_hash:String,#[serde(default)] locked_attempt:bool,seen:Vec<Seen>,#[serde(default)]reported:Vec<Seen>,#[serde(default)]news_archive:Vec<Archived>,prepared:Prepared}
-#[derive(Clone,Debug,Serialize,Deserialize)]struct Archived{key:String,source_at:u64,stamp:u64,source:Value}
-#[derive(Clone,Debug)]struct Item{key:String,title:String,version:String,stamp:u64,source:Value}
+#[derive(Clone,Debug,Serialize,Deserialize)]struct Archived{key:String,source_at:u64,stamp:u64,source:Value,#[serde(default)]foto:Option<String>}
+#[derive(Clone,Debug)]struct Item{key:String,title:String,version:String,stamp:u64,source:Value,foto:Option<String>}
 
 fn now()->u64{SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()}
 fn hash(s:&str)->String{format!("{:x}",Sha256::digest(s.as_bytes()))}
@@ -41,6 +41,11 @@ fn clean(s:&str,n:usize)->String{s.split_whitespace().collect::<Vec<_>>().join("
 fn normalized(s:&str)->String{s.to_lowercase().split(|c:char|!c.is_alphanumeric()).filter(|v|!v.is_empty()).collect::<Vec<_>>().join(" ")}
 fn safe_text(s:&str,n:usize)->Option<String>{let s=clean(s,n);if s.is_empty()||s.contains('@')||s.contains("://"){None}else{Some(s)}}
 fn canonical_nos_url(s:&str)->Option<String>{let url=reqwest::Url::parse(s).ok()?;if url.scheme()!="https"||url.port().is_some()||!matches!(url.host_str(),Some("nos.nl"|"www.nos.nl"))||!url.username().is_empty()||url.password().is_some(){return None}let path=url.path().trim_end_matches('/');if path.is_empty()||path.len()>350{return None}let mut segments=path.split('/').filter(|x|!x.is_empty());let kind=segments.next()?;let id=segments.next()?;let leading=id.split('-').next()?;let key=if matches!(kind,"artikel"|"liveblog"|"collectie"|"video")&&!leading.is_empty()&&leading.bytes().all(|b|b.is_ascii_digit()){format!("{kind}/{leading}")}else{path.to_owned()};Some(key)}
+fn news_photo(url:&str)->Option<String>{
+    let p=reqwest::Url::parse(url).ok()?;
+    if p.scheme()!="https"||p.host_str()!=Some("images.cdn.nos.nl")||p.port().is_some()||!p.username().is_empty()||p.password().is_some()||p.query().is_some()||p.fragment().is_some()||p.path().len()>500||![".webp",".jpg",".jpeg",".png"].iter().any(|e|p.path().to_ascii_lowercase().ends_with(e)){return None}
+    Some(p.to_string())
+}
 fn words(s:&str)->HashSet<String>{normalized(s).split_whitespace().filter(|w|w.len()>2).map(str::to_owned).collect()}
 fn similar(a:&str,b:&str)->bool{
     let numbers=|s:&str|s.split(|c:char|!c.is_ascii_digit()).filter(|v|!v.is_empty()).map(str::to_owned).collect::<HashSet<_>>();
@@ -67,7 +72,7 @@ fn news_item(r:&Value,t:u64)->Option<Item>{
     let key=hash(&id);let version=hash(&format!("{key}:{}",normalized(&title)));
     let mut verified_url=reqwest::Url::parse(url).ok()?;verified_url.set_query(None);verified_url.set_fragment(None);
     let summary=safe_text(r["samenvatting_zoekresultaat"].as_str().unwrap_or(""),500).unwrap_or_default();
-    Some(Item{key,title:title.clone(),version,stamp,source:json!({"titel":title,"bron":"NOS","url":verified_url.as_str(),"samenvatting_zoekresultaat":summary,"datum_lokaal":clean(r["datum_lokaal"].as_str().unwrap_or(""),32),"gepubliceerd_epoch":stamp})})
+    Some(Item{key,title:title.clone(),version,stamp,foto:r["foto"].as_str().and_then(news_photo),source:json!({"titel":title,"bron":"NOS","url":verified_url.as_str(),"samenvatting_zoekresultaat":summary,"datum_lokaal":clean(r["datum_lokaal"].as_str().unwrap_or(""),32),"gepubliceerd_epoch":stamp})})
 }
 fn traffic_item(r:&Value,t:u64)->Option<Item>{
     let id=r["kaart_id"].as_str()?;if id.is_empty()||id.len()>160||id.chars().any(|c|c.is_control()){return None}
@@ -83,7 +88,7 @@ fn traffic_item(r:&Value,t:u64)->Option<Item>{
     let route_key=if locations.is_empty(){id.to_owned()}else{format!("{}:{}",normalized(&roads.join(" ")),normalized(&locations.join(" ")))};
     let key=hash(id);let version=hash(&format!("{route_key}:{stamp}"));
     let title=format!("{} {}",roads.join(" / "),locations.join(" – ")).trim().to_owned();
-    Some(Item{key,title,version,stamp,source:json!({"kaart_id":id,"wegen":roads,"locaties":locations,"lengte_km":km,"vertraging_min":minutes,"begon_epoch":stamp,"begon":clean(r["begon"].as_str().unwrap_or(""),40),"bijgewerkt":clean(r["bijgewerkt"].as_str().unwrap_or(""),40)})})
+    Some(Item{key,title,version,stamp,foto:None,source:json!({"kaart_id":id,"wegen":roads,"locaties":locations,"lengte_km":km,"vertraging_min":minutes,"begon_epoch":stamp,"begon":clean(r["begon"].as_str().unwrap_or(""),40),"bijgewerkt":clean(r["bijgewerkt"].as_str().unwrap_or(""),40)})})
 }
 fn file_name(account:&str,role:&str)->std::io::Result<String>{
     let owner=account.trim().to_ascii_lowercase();
@@ -114,10 +119,37 @@ fn prune(s:&mut State,role:&str,t:u64){
 }
 fn archive_news(s:&mut State,rows:&[Item],source_at:u64,t:u64){
     for row in rows{
-        if let Some(old)=s.news_archive.iter_mut().find(|r|r.key==row.key){old.source_at=source_at;old.stamp=row.stamp;old.source=row.source.clone();}
-        else{s.news_archive.push(Archived{key:row.key.clone(),source_at,stamp:row.stamp,source:row.source.clone()});}
+        if let Some(old)=s.news_archive.iter_mut().find(|r|r.key==row.key){old.source_at=source_at;old.stamp=row.stamp;old.source=row.source.clone();if row.foto.is_some(){old.foto=row.foto.clone();}}
+        else{s.news_archive.push(Archived{key:row.key.clone(),source_at,stamp:row.stamp,source:row.source.clone(),foto:row.foto.clone()});}
     }
     prune(s,"nieuws",t);
+}
+const NEWS_PAGE:usize=80;
+#[derive(Deserialize)]#[serde(deny_unknown_fields)]pub struct NewsArchiveRequest{pub account:String,pub cursor:Option<String>}
+pub(crate) fn valid_news_cursor(cursor:Option<&str>)->bool{cursor.is_none_or(|s|s.split_once(':').is_some_and(|(stamp,key)|stamp.parse::<u64>().is_ok()&&stamp.len()<=12&&key.len()==64&&key.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))))}
+fn archive_page(s:&State,cursor:Option<&str>,t:u64)->Option<Value>{
+    if !valid_news_cursor(cursor){return None}let before=cursor.and_then(|v|v.split_once(':')).and_then(|(stamp,key)|Some((stamp.parse::<u64>().ok()?,key)));
+    let mut articles=s.news_archive.iter().filter(|r|r.stamp<=t+120&&t.saturating_sub(r.stamp)<=NEWS_ARCHIVE_TTL&&before.is_none_or(|(stamp,key)|r.stamp<stamp||r.stamp==stamp&&r.key.as_str()>key)).collect::<Vec<_>>();
+    articles.sort_by(|a,b|b.stamp.cmp(&a.stamp).then_with(||a.key.cmp(&b.key)));
+    let mut used=HashSet::new();let mut items=Vec::new();let mut next=None;
+    for row in articles{
+        let Some(url)=row.source["url"].as_str()else{continue};let Some(canonical)=canonical_nos_url(url)else{continue};
+        if row.key!=hash(&canonical)||!used.insert(row.key.clone())||row.source["bron"]!="NOS"{continue}
+        let Some(titel)=row.source["titel"].as_str().and_then(|s|safe_text(s,180))else{continue};
+        let Some(mut link)=reqwest::Url::parse(url).ok()else{continue};link.set_query(None);link.set_fragment(None);
+        if items.len()==NEWS_PAGE{next=items.last().and_then(|v:&Value|Some(format!("{}:{}",v["stamp"].as_u64()?,v["id"].as_str()?)));break}
+        items.push(json!({"id":row.key,"titel":titel,"bron":"NOS","url":link.as_str(),"samenvatting":row.source["samenvatting_zoekresultaat"].as_str().and_then(|s|safe_text(s,500)).unwrap_or_default(),"stamp":row.stamp,"foto":row.foto.as_deref().and_then(news_photo)}));
+    }
+    Some(json!({"items":items,"nextCursor":next}))
+}
+/// Existing owner-local RSS snapshot only, no source polling, model, speech or
+/// file mutation. Recheck lock epoch before handing data to native/web UI.
+pub(crate) fn news_archive_page(account:&str,cursor:Option<&str>)->Option<Value>{
+    let epoch=crate::screen_lock::epoch();if !crate::verified_work_owner(account)||crate::screen_lock::locked()||!valid_news_cursor(cursor){return None}
+    let dir=PathBuf::from(std::env::var_os("HOME")?).join(".gskin-specialisten");
+    let state=match fs::symlink_metadata(&dir){Ok(m)if m.file_type().is_dir()=>load_at(&dir.join(file_name(account,"nieuws").ok()?)).ok()?,Err(e)if e.kind()==std::io::ErrorKind::NotFound=>State::default(),_=>return None};
+    let page=archive_page(&state,cursor,now())?;
+    (crate::verified_work_owner(account)&&!crate::screen_lock::locked()&&crate::screen_lock::epoch()==epoch).then_some(page)
 }
 fn archive_matches(s:&State,query:&str,t:u64)->Value{
     let q=normalized(query);
@@ -573,4 +605,19 @@ pub(crate) fn news_for_voice(account:&str,reference:Option<&str>)->Value{
  assert_eq!(context_followup(&c,"eerste en tweede artikel")["beschikbaar"],false);
  assert_eq!(context_followup(&c,"derde artikel")["beschikbaar"],false);
  assert_eq!(context_followup(&c,"onbekend onderwerp")["beschikbaar"],false);
+}
+
+#[cfg(test)]mod news_archive_ui_tests{use super::*;
+ #[test]fn archive_pages_dedup_and_public_preview_only(){
+  let t=1_798_500_000;let mut s=State::default();let rows=(1..=82).map(|i|{
+    news_item(&json!({"titel":format!("Fictief bericht {i}"),"bron":"NOS","url":format!("https://nos.nl/artikel/{i}-fixture?tracking=removed"),"gepubliceerd_epoch":t-i,"samenvatting_zoekresultaat":"Fictieve bronbeschrijving","foto":if i==1{"https://images.cdn.nos.nl/fixture.webp"}else{"https://example.invalid/unsafe.webp"}}),t).unwrap()
+  }).collect::<Vec<_>>();
+  archive_news(&mut s,&rows,t,t);archive_news(&mut s,&rows,t+1,t+1);assert_eq!(s.news_archive.len(),82);
+  let page=archive_page(&s,None,t).unwrap();assert_eq!(page["items"].as_array().unwrap().len(),80);
+  assert_eq!(page["items"][0]["foto"],"https://images.cdn.nos.nl/fixture.webp");assert!(page["items"][1]["foto"].is_null());assert!(!page["items"][0]["url"].as_str().unwrap().contains('?'));
+  let older=archive_page(&s,page["nextCursor"].as_str(),t).unwrap();assert_eq!(older["items"].as_array().unwrap().len(),2);assert!(older["nextCursor"].is_null());
+  assert_ne!(page["items"][79]["id"],older["items"][0]["id"]);assert!(archive_page(&s,Some("evil"),t).is_none());
+  assert!(archive_page(&s,None,t+NEWS_ARCHIVE_TTL+10).unwrap()["items"].as_array().unwrap().is_empty());
+  assert!(news_photo("https://images.cdn.nos.nl/fixture.webp?key=private").is_none());
+ }
 }

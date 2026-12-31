@@ -30,6 +30,16 @@ def safe_query(q):
     if not isinstance(q,str) or len(q)>180 or any(ord(c)<32 for c in q): return False
     if re.search(r"@|https?://|\b(?:api[- ]?key|wachtwoord|password|bearer|iban|bsn|pincode)\b|(?:ph_|sk-)[A-Za-z0-9_-]+|\d{7,}",q,re.I):return False
     return True
+def news_enclosure(item):
+    for enclosure in item.findall("enclosure"):
+        url=enclosure.get("url","")
+        try:
+            p=urllib.parse.urlsplit(url)
+            if enclosure.get("type") in ("image/webp","image/jpeg","image/png") and p.scheme=="https" and p.hostname=="images.cdn.nos.nl" and not p.port and not p.username and not p.password and not p.query and not p.fragment and 0<len(p.path)<=500 and re.search(r"\.(?:webp|jpe?g|png)$",p.path,re.I):
+                return url
+        except ValueError: continue
+    return None
+
 def headlines():
     from email.utils import parsedate_to_datetime
     rows=[]; seen=set(); sources=0
@@ -42,7 +52,7 @@ def headlines():
                     published=parsedate_to_datetime(item.findtext("pubDate") or "").astimezone(UTC)
                     if title and link and title not in seen and dt.timedelta(hours=-1)<=now()-published<=dt.timedelta(days=2):
                         description=text(html.unescape(re.sub(r"<[^>]*>"," ",item.findtext("description") or "")),500)
-                        rows.append({"titel":title,"bron":"NOS","url":link,"samenvatting_zoekresultaat":description,"datum_lokaal":local(published),"gepubliceerd":published.isoformat(),"gepubliceerd_epoch":int(published.timestamp())});seen.add(title)
+                        rows.append({"titel":title,"bron":"NOS","url":link,"samenvatting_zoekresultaat":description,"datum_lokaal":local(published),"gepubliceerd":published.isoformat(),"gepubliceerd_epoch":int(published.timestamp()),"foto":news_enclosure(item)});seen.add(title)
                 except (ValueError,TypeError,AttributeError):continue
         except Exception:continue
     rows.sort(key=lambda r:r["gepubliceerd"],reverse=True)
@@ -160,13 +170,13 @@ def recipe_page(host,pageid,deadline):
     return page if 0<len(raw)<=18000 and not raw.rstrip().endswith(("…","...")) else {}
 # Source-bound recipe photo: no model-supplied URL.
 RECIPE_IMAGE_LICENSES={**{f"CC BY {v}":f"https://creativecommons.org/licenses/by/{v}/" for v in ("2.0","3.0","4.0")},**{f"CC BY-SA {v}":f"https://creativecommons.org/licenses/by-sa/{v}/" for v in ("2.0","3.0","4.0")},"CC0 1.0":"https://creativecommons.org/publicdomain/zero/1.0/","Public domain":"https://creativecommons.org/publicdomain/mark/1.0/"}
-def verified_commons_photo(page,subject,variant,deadline):
+def verified_commons_photo(page,subject,variant,deadline,existing=None):
     try:
         name=page.get("pageimage","")
         if not isinstance(name,str) or not re.fullmatch(r"[^/\\?#|<>]{1,180}\.(?:jpg|jpeg|png)",name,re.I) or deadline-time.monotonic()<.8:return None
         fn="File:"+name.replace(" ","_")
         endpoint="https://commons.wikimedia.org/w/api.php?"+urllib.parse.urlencode({"action":"query","format":"json","titles":fn,"prop":"imageinfo","iiprop":"url|size|mime|extmetadata","iiextmetadatafilter":"Artist|LicenseShortName|LicenseUrl|ImageDescription","iiextmetadatalanguage":"en"})
-        data=json.loads(get(endpoint,100_000,min(3.,deadline-time.monotonic()),WIKI_UA));pages=list(data.get("query",{}).get("pages",{}).values())
+        data=json.loads(get(endpoint,100_000,min(3.,deadline-time.monotonic()),WIKI_UA)) if existing is None else {"query":{"pages":{"exact":existing}}};pages=list(data.get("query",{}).get("pages",{}).values())
         if len(pages)!=1 or pages[0].get("title","").replace(" ","_")!=fn:return None
         info=pages[0].get("imageinfo",[])
         if len(info)!=1:return None
@@ -184,6 +194,10 @@ def verified_commons_photo(page,subject,variant,deadline):
         if variant=="vegan" and (not evidence&VEGAN_TERMS or evidence&MEAT_TERMS):return None
         if variant=="" and evidence&(VEG_TERMS|VEGAN_TERMS|MEAT_TERMS):return None
         url=i.get("url","");src=i.get("descriptionurl","");u=urllib.parse.urlsplit(url);d=urllib.parse.urlsplit(src)
+        # Commons imageinfo now appends this exact public analytics tuple.
+        # Remove only these known values; reject any other query parameters.
+        if u.query and sorted(urllib.parse.parse_qsl(u.query,keep_blank_values=True))==sorted([("utm_source","commons.wikimedia.org"),("utm_campaign","imageinfo"),("utm_content","original")]):
+            u=u._replace(query="");url=urllib.parse.urlunsplit(u)
         if u.scheme!="https" or u.netloc!="upload.wikimedia.org" or u.query or u.fragment or not re.fullmatch(r"/wikipedia/commons/[a-f0-9]/[a-f0-9]{2}/[^/]+\.(?:jpg|jpeg|png)",u.path,re.I):return None
         if d.scheme!="https" or d.netloc!="commons.wikimedia.org" or d.query or d.fragment or urllib.parse.unquote(d.path)!="/wiki/"+fn or urllib.parse.unquote(u.path.rsplit("/",1)[-1])!=fn[5:]:return None
         if i.get("mime") not in ("image/jpeg","image/png") or not 1<=i.get("size",0)<=3_000_000:return None
@@ -193,6 +207,27 @@ def verified_commons_photo(page,subject,variant,deadline):
         if min(w,h)<50:return None
         return {"fileUrl":url,"sourcePage":src,"creator":creator,"license":license,"licenseUrl":license_url,"width":w,"height":h,"alt":alt}
     except Exception:return None
+def exact_commons_alternative(subject,variant,deadline):
+    # Source-bound fallback: only exact subject-title files, not unrelated
+    # search hits (people, advertisements, other recipes, etc.). Keep a
+    # single bounded Wikimedia request and the same strict license/creator.
+    if deadline-time.monotonic()<.8:return None
+    try:
+        # Query exact filename variants in one call. Commons title-search
+        # rankings often return unrelated photos of persons and shops.
+        titles="|".join("File:"+subject+ext for ext in (".jpg",".JPG",".jpeg",".png"))
+        params={"action":"query","format":"json","titles":titles,"prop":"imageinfo","iiprop":"url|size|mime|extmetadata","iiextmetadatafilter":"Artist|LicenseShortName|LicenseUrl|ImageDescription","iiextmetadatalanguage":"en"}
+        data=json.loads(get("https://commons.wikimedia.org/w/api.php?"+urllib.parse.urlencode(params),300_000,min(3.,deadline-time.monotonic()),WIKI_UA))
+        pages=list(data.get("query",{}).get("pages",{}).values())
+        for entry in pages[:8]:
+            name=entry.get("title","").removeprefix("File:")
+            stem=re.sub(r"\.(?:jpg|jpeg|png)$","",name,flags=re.I)
+            if stem==name or words(stem)!=words(subject):continue
+            media=verified_commons_photo({"title":subject,"pageimage":name},subject,variant,deadline,existing=entry)
+            if media:return media
+    except Exception:pass
+    return None
+
 def public_memo_photo(subject,source_url,variant,deadline):
     # The caller binds the short public subject to an actual research capture.
     # We never request the passed arbitrary source URL or send private memo text.
@@ -205,8 +240,9 @@ def public_memo_photo(subject,source_url,variant,deadline):
     # Same exact confirmed public subject, never a keyword image search or
     # unrelated free image. The Commons actual variant check still applies.
     attempts.extend((host,subject,False) for host in ("nl.wikipedia.org","en.wikipedia.org") if not direct or host!=src.hostname)
+    alternative_checked=False
     for host,title,from_source in attempts:
-        if deadline-time.monotonic()<.8:break
+        if deadline-time.monotonic()<(.8 if from_source else (1.0 if alternative_checked else 3.2)):break
         try:
             if len(title)>180 or any(ord(c)<32 for c in title):continue
             data=wiki(host,{"action":"query","prop":"pageimages","titles":title,"piprop":"name","pilicense":"free","redirects":"1"},deadline)
@@ -232,8 +268,16 @@ def public_memo_photo(subject,source_url,variant,deadline):
             if media:
                 if variant is None:media["alt"]="Illustratie: "+subject
                 return media
-        except Exception:continue
-    return None
+        except Exception:pass
+        if from_source:
+            alternative_checked=True
+            media=exact_commons_alternative(subject,variant,deadline)
+            if media:
+                if variant is None:media["alt"]="Illustratie: "+subject
+                return media
+    media=None if alternative_checked else exact_commons_alternative(subject,variant,deadline)
+    if media and variant is None:media["alt"]="Illustratie: "+subject
+    return media
 
 def recipe_unsafe_heated_fat(steps):
     # Reject explicitly unsafe directions that tell the reader to heat oil or
@@ -972,7 +1016,7 @@ def scout_connectivity_probe(client_class=None,registry=None,cooldown=provider_b
 def main(d):
     mode=d.get("modus");q=d.get("zoekterm","")
     if mode=="scout_probe":return scout_connectivity_probe()
-    if mode=="memo_media":return public_memo_photo(q,d.get("source_url",""),d.get("variant"),time.monotonic()+7.0) or {}
+    if mode=="memo_media":return public_memo_photo(q,d.get("source_url",""),d.get("variant"),time.monotonic()+10.0) or {}
     if mode=="deep_web":
         def progress(phase,batches,candidates,inspected):print(json.dumps({"progress":{"phase":phase,"batches":batches,"candidates":candidates,"inspected":inspected}},separators=(",",":")),flush=True)
         def ask_tavily(index):

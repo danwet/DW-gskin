@@ -30,6 +30,7 @@ import { useHueDebugAan } from "@/lib/hue/debug";
 
 const LEGE_THUIS_VERBINDING: ThuisVerbinding = { hue: false, sonos: false, lampen: [] };
 import { NieuwsKop } from "./NieuwsKop";
+import {NewsyArchief} from "./NewsyArchief";
 import { atelierActietitel, deadlineLabel, Panel } from "./AtelierList";
 import { useInbox } from "./AgentInbox";
 import { useApp } from "./AppProvider";
@@ -40,7 +41,7 @@ import { overigeMailgroepen } from "@/lib/agent/overig";
 import type { Kijkmodus } from "@/lib/youtube-leren";
 import { leesOntdekking } from "@/lib/youtube-hermes";
 
-type NieuwsModus = "persoonlijk" | "x" | "replies" | "dm";
+type NieuwsModus = "persoonlijk" | "newsy" | "x" | "replies" | "dm";
 type DeclarerenModus = "declaraties" | "zorg";
 import {
   aandachtspunten, datumVooruitzicht,
@@ -1067,12 +1068,12 @@ function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, it
   const [nieuwsModus, zetNieuwsModus] = useState<NieuwsModus>(() => {
     try {
       const opgeslagen = localStorage.getItem("gskin2-nieuws-modus");
-      return opgeslagen === "x" || opgeslagen === "replies" || opgeslagen === "dm" ? opgeslagen : "persoonlijk";
+      return opgeslagen === "newsy" || opgeslagen === "x" || opgeslagen === "replies" || opgeslagen === "dm" ? opgeslagen : "persoonlijk";
     } catch { return "persoonlijk"; }
   });
   const [bezochtNieuws, zetBezochtNieuws] = useState<Set<NieuwsModus>>(() => new Set([nieuwsModus]));
-  const actieveNieuwsModus: NieuwsModus = xGekoppeld ? nieuwsModus : "persoonlijk";
-  const nieuwsTabs: NieuwsModus[] = xGekoppeld ? ["persoonlijk", "x", "replies", "dm"] : ["persoonlijk"];
+  const actieveNieuwsModus: NieuwsModus = nieuwsModus==="newsy"||xGekoppeld ? nieuwsModus : "persoonlijk";
+  const nieuwsTabs: NieuwsModus[] = xGekoppeld ? ["persoonlijk", "newsy", "x", "replies", "dm"] : ["persoonlijk", "newsy"];
   function kiesTab(naam: string) {
     if (naam === tab) return;
     bewaarScroll();
@@ -1317,7 +1318,7 @@ function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, it
                 aria-label={naam === "x" ? "X" : naam === "replies" ? "Replies" : undefined}
                 title={naam === "x" ? "X" : naam === "replies" ? "Replies" : undefined}
                 onClick={() => kiesNieuwsModus(naam)}>
-                {naam === "persoonlijk" ? "Persoonlijk" : naam === "x" ? <XLogo size={11} className="gskin2-subtab-x" /> : naam === "replies" ? <Reply size={14} strokeWidth={1.8} aria-hidden /> : "DM"}
+                {naam === "persoonlijk" ? "Persoonlijk" : naam === "newsy" ? "Newsy" : naam === "x" ? <XLogo size={11} className="gskin2-subtab-x" /> : naam === "replies" ? <Reply size={14} strokeWidth={1.8} aria-hidden /> : "DM"}
                 {stip && <span className="atelier-tab-stip" title={naam === "dm" ? "Ongelezen DM's" : "Ongelezen mail"}><span className="sr-only">{naam === "dm" ? "Ongelezen DM's" : "Ongelezen mail"}</span></span>}
               </button>;
             })
@@ -1341,6 +1342,7 @@ function GskinContextInhoud({ gedimd, zichtbaar=true, memosBeschikbaar=false, it
                   inline={{ open: nieuwsOpen === item.conversationId, wissel: () => zetNieuwsOpen(vorig => vorig === item.conversationId ? null : item.conversationId) }} />}))}/>
               : <div className="gskin-x-leeg gskin-x-leeg-nieuws"><p>Je hebt alles gelezen</p></div>}
           </div>}
+          {account?.email&&(actieveNieuwsModus==="newsy"||bezochtNieuws.has("newsy"))&&<div hidden={actieveNieuwsModus!=="newsy"}><NewsyArchief key={account.email} account={account.email} zichtbaar={tab==="Nieuws"&&actieveNieuwsModus==="newsy"&&zichtbaar&&!gedimd} native={desktop}/></div>}
           {xGekoppeld && (actieveNieuwsModus === "x" || bezochtNieuws.has("x")) && <div hidden={actieveNieuwsModus !== "x"} className="gskin-x-nieuws">
             <XTimeline key={`x-timeline:${account?.email ?? ""}`} />
           </div>}

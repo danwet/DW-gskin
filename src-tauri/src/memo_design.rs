@@ -169,7 +169,7 @@ fn redesign_style(mut style:Value,prior:Option<&Value>,scope:Option<&str>,blocks
 fn ordered_design_constraints(scope:Option<&str>,rules:&str,profile:&str)->(String,Option<bool>,String){
  let lines=scope.into_iter().chain(rules.lines()).chain(profile.lines()).collect::<Vec<_>>();
  let compact=lines.iter().find_map(|s|{let v=s.to_lowercase();if ["niet compact","geen compacte","uitgebreide opmaak","ruime opmaak"].iter().any(|w|v.contains(w)){Some(false)}else if compact_instruction(s){Some(true)}else{None}}).unwrap_or(false);
- let photo=lines.iter().find_map(|s|{let v=s.to_lowercase();if no_photo(s){Some(false)}else if ["altijd een foto","voeg een foto toe","voeg foto toe","met een foto","foto erbij","gebruik een foto","relevante foto toevoegen"].iter().any(|w|v.contains(w)){Some(true)}else{None}});
+ let photo=scope.filter(|s|crate::notes_voice::redesign_photo_requested(s)).map(|_|true).or_else(||lines.iter().find_map(|s|{let v=s.to_lowercase();if no_photo(s){Some(false)}else if ["altijd een foto","voeg een foto toe","voeg foto toe","met een foto","foto erbij","gebruik een foto","relevante foto toevoegen"].iter().any(|w|v.contains(w)){Some(true)}else{None}}));
  let palette=lines.iter().find(|s|{let v=s.to_lowercase();["warme pagina","warme kleur","warm papier","crème","creme","koele pagina","koel papier","blauwgrijs","lichtblauw","groen","olijf","wit papier","witte achtergrond","witte pagina","zonder kleur","zwart-wit","zwart wit","geel","beige"].iter().any(|w|v.contains(w))}).map(|s|s.to_string()).unwrap_or_default();
  let monochrome=["zonder kleur","zwart-wit","zwart wit"].iter().any(|w|palette.to_lowercase().contains(w));
  let constraints=format!("{} {}",if compact{"Altijd compact"}else{""},if monochrome{"zwart-wit"}else{""});

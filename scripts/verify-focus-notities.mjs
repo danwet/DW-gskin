@@ -163,9 +163,11 @@ for(const invalid of [{...richV2,layout:"columns"},{...richV2,paperTone:"#000"},
 console.log("Designer V2: native page background/readback, genuine lead/detail/section panels, exact three media placements, source/link/content invariant, one revision-bound visual correction, separate design choices.");
 // Redesign: actual prior content/ID/date/receipt retained. Style-only path
 // sends no text or image mutations, and only one same-document batch.
-const originalRecipe=[{kind:"heading",text:"Ingrediënten"},{kind:"paragraph",text:"Fictieve ingrediënten"},{kind:"heading",text:"Bereiding"},{kind:"paragraph",text:"Fictieve stappen"},{kind:"source",text:"Fixture",url:"https://example.invalid/fixture"}];
-const groundedLead={kind:"paragraph",text:"Dit recept voor Fixture bevat de ingrediënten en bereidingsstappen uit de vermelde bron."};
+const originalRecipe=[{kind:"heading",text:"Ingrediënten"},{kind:"paragraph",text:"Ingrediënt A"},{kind:"paragraph",text:"Ingrediënt B"},{kind:"heading",text:"Bereiding"},{kind:"subheading",text:"Voorbereiden"},{kind:"paragraph",text:"1. Fictieve stap"},{kind:"subheading",text:"Afronden"},{kind:"paragraph",text:"2. Fictieve stap"},{kind:"source",text:"Fixture",url:"https://example.invalid/fixture"}];
+const groundedLead={kind:"paragraph",text:"Aan de slag met Fixture: 2 ingrediënten en benodigdheden, met de bereiding in 2 stappen."};
 assert(m.redesignAdditions(originalRecipe,[groundedLead,fixturePhoto,fixtureCredit,...originalRecipe],"Fixture"));
+assert(m.redesignAdditions(originalRecipe,[{...groundedLead,text:"Voor Fixture vind je hieronder 2 ingrediënten en benodigdheden, gevolgd door 2 bereidingsstappen."},fixturePhoto,fixtureCredit,...originalRecipe],"Fixture"));
+assert(!m.redesignAdditions(originalRecipe,[{...groundedLead,text:"Voor Fixture vind je hieronder 3 ingrediënten en benodigdheden, gevolgd door 2 bereidingsstappen."},...originalRecipe],"Fixture"));
 assert(!m.redesignAdditions(originalRecipe,[{...groundedLead,text:"Verzonnen detail"},...originalRecipe],"Fixture"));
 assert(!m.redesignAdditions(originalRecipe,[...originalRecipe.slice(0,-1),{...originalRecipe.at(-1),url:"https://example.invalid/other"}],"Fixture"));
 let redesigned=false,redesignWrites=0,redesignMetadata={...metaV2};

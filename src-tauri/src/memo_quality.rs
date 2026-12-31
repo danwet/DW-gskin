@@ -173,9 +173,11 @@ pub(crate) fn redesign_manager_safe(scope:&str,title:&str,subtitle:&str,old:&[Va
 pub(crate) fn redesign_fallback_code(verdict:&QualityVerdict)->Option<&'static str>{if verdict.redesign_scope_disagreement&&model_scope_disagreement(&verdict.codes){Some("quality_scope_disagreement")}else if !verdict.codes.is_empty()&&verdict.codes.iter().all(|c|matches!(*c,"model_niet_beschikbaar"|"controle_te_omvangrijk")){Some("quality_unavailable")}else{None}}
 pub(crate) fn redesign_manager_content_safe(scope:&str,title:&str,subtitle:&str,old:&[Value],final_title:&str,final_subtitle:&str,final_body:&[Value],design:Option<&Value>,photo_verified:bool)->bool{
  if !approved_instruction(scope)||!heading_ok(title,subtitle)||title!=final_title||subtitle!=final_subtitle||!body_structure(old)||!body_structure(final_body)||!design.is_some_and(|d|d["version"]==2&&layout_ok(d)){return false}
+ if crate::notes_voice::redesign_intro_requested(scope)&&!crate::notes_voice::redesign_has_intro(final_body){return false}
+ if crate::notes_voice::redesign_photo_requested(scope)&&!final_body.iter().any(|b|b["kind"]=="image"){return false}
  let mut copy=final_body.to_vec();
  if !old.iter().any(|b|b["kind"]=="image"){if let Some(i)=copy.iter().position(|b|b["kind"]=="image"){if !photo_verified||!copy.get(i+1).is_some_and(|credit|media_pair(&copy[i],credit)){return false}copy.drain(i..i+2);}}
- if copy!=old{let Some(intro)=crate::notes_voice::redesign_intro(title,old,scope)else{return false};if copy.first()!=Some(&intro){return false}copy.remove(0);}
+ if copy!=old{if !copy.first().is_some_and(|intro|crate::notes_voice::redesign_intro_valid(title,old,scope,intro)){return false}copy.remove(0);}
  copy==old
 }
 pub(crate) fn redesign_receipt_safe(body:&Value,data:&Value)->bool{exact_provider(body,data).is_empty()}

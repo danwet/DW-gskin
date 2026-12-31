@@ -104,3 +104,14 @@ assert.equal((await handleWorkBridge(request({capability:'webcam-detail',id:'123
 assert.equal((await handleWorkBridge(request({capability:'webcam-detail',id:'123'}),config,auth,webcamReturn({...webcamResult,width:null,height:null,previewUrl:'https://images-webcams.windy.com/current/preview/123.jpg?token=fixture'}))).status,200);
 for(const liveUrl of ['https://webcams.windy.com/webcams/public/embed/player/456/live','https://webcams.windy.com/webcams/public/embed/player/123/day','https://webcams.windy.com/webcams/public/embed/player/123/live?extra=1'])assert.equal((await handleWorkBridge(request({capability:'webcam-detail',id:'123'}),config,auth,webcamReturn({...officialPlayer,liveUrl}))).status,502);
 console.log('Windy verified modern iframe, intrinsic preview and explicit refresh fixture passes.');
+
+// Native Newsy archive is a public cached, owner-bound read only.
+const newsyOp={capability:'newsy-archive',cursor:null};
+const newsyRow={id:'a'.repeat(64),titel:'Fictief nieuwsbericht',bron:'NOS',url:'https://nos.nl/artikel/123-fixture',samenvatting:'Fictieve RSS-beschrijving',stamp:Math.floor(Date.now()/1000),foto:'https://images.cdn.nos.nl/fixture.webp'};
+const newsyReply=items=>async(_url,opt)=>{const a=openWorkBridge(config.secret,'request',JSON.parse(opt.body));assert.deepEqual(a.op,newsyOp);return Response.json(sealWorkBridge(config.secret,'response',{id:a.id,resultaat:{items,nextCursor:null}}));};
+const newsy=await handleWorkBridge(request(newsyOp),config,auth,newsyReply([newsyRow]));assert.equal(newsy.status,200);assert.deepEqual((await newsy.json()).resultaat.items,[newsyRow]);
+assert.equal((await handleWorkBridge(request({capability:'newsy-archive'}),config,auth,send)).status,400);
+assert.equal((await handleWorkBridge(request({...newsyOp,account:'other@example.test'}),config,auth,send)).status,400);
+for(const row of [{...newsyRow,foto:'https://evil.example.invalid/fixture.webp'},{...newsyRow,url:'https://evil.example.invalid/123'},{...newsyRow,stamp:1},{...newsyRow,secret:'not-public'}])assert.equal((await handleWorkBridge(request(newsyOp),config,auth,newsyReply([row]))).status,502);
+assert.equal((await handleWorkBridge(request(newsyOp),config,auth,newsyReply([newsyRow,newsyRow]))).status,502);
+console.log('Newsy authenticated encrypted archive read: strict cursor, source/photo URLs, retention, dedup and no arbitrary metadata.');

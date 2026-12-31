@@ -1,3 +1,4 @@
+import {leesNewsyPagina} from './newsy-archive';
 import {parseWebcamPreview} from './gev/kaart-webcam-preview';
 import 'server-only';
 import {createCipheriv,createDecipheriv,hkdfSync,randomBytes} from 'node:crypto';
@@ -35,6 +36,7 @@ function base64(v:unknown,max:number){return typeof v==='string'&&v.length<=Math
 const windyError=new Set(['Focus-account niet bevestigd.','Windy-toegang geweigerd.','Ongeldig kaartgebied.','Ongeldige webcam.','Windy wordt al opgehaald. Probeer zo opnieuw.','Windy-opvraging begrensd. Wacht even.','Windy is niet beschikbaar.','Windy-opvraging geweigerd.','Voeg je Windy-sleutel toe op de Mac.','Windy reageert niet.','Windy weigert de sleutel of de toegang.','Windy-antwoord te groot.','Windy gaf een ongeldig antwoord.','Windy gaf een ongeldig kaartantwoord.','Deze openbare webcam is niet beschikbaar.','Webcamtitel niet beschikbaar.','Windy-weblink niet beschikbaar.','Windy geeft geen gratis preview voor deze webcam.','Kies eerst een individuele webcam op de kaart.']);
 const finite=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
 function validatedResult(op:WorkBridgeOp,v:unknown){
+ if(op.capability==='newsy-archive')return leesNewsyPagina(v);
  if(op.capability==='webcam-status')return bridgeExact(v,['configured'])&&typeof v.configured==='boolean'?v:null;
  if(op.capability==='webcam-clusters'||op.capability==='webcam-detail'){
   if(bridgeExact(v,['error'])&&typeof v.error==='string'&&windyError.has(v.error))return v;
