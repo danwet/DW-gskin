@@ -30,7 +30,7 @@ export function memoBlokOpmaak(spec:MemoDesignSpec|undefined,blocks:readonly {ki
  const border=p.borderBottom;
  const stijl:CSSProperties={
    color:rgb(t.foregroundColor.color.rgbColor),backgroundColor:rgb(p.shading.backgroundColor.color.rgbColor),
-   textAlign:p.alignment==="CENTER"?"center":"start",fontFamily:fontStack[t.weightedFontFamily.fontFamily as MemoFont],fontSize:dim(t.fontSize),fontWeight:t.bold===true?700:400,fontStyle:t.italic===true?"italic":"normal",lineHeight:p.lineSpacing/100,
+   textAlign:p.alignment==="CENTER"?"center":p.alignment==="END"?"end":"start",fontFamily:fontStack[t.weightedFontFamily.fontFamily as MemoFont],fontSize:dim(t.fontSize),fontWeight:t.bold===true?700:400,fontStyle:t.italic===true?"italic":"normal",lineHeight:p.lineSpacing/100,
    margin:0,paddingBlockStart:dim(p.spaceAbove),paddingBlockEnd:dim(p.spaceBelow),paddingInlineStart:dim(p.indentStart),paddingInlineEnd:dim(p.indentEnd),
    ...(border?{borderBottom:`${dim(border.width)} solid ${rgb(border.color.color.rgbColor)}`,paddingBlockEnd:dim({magnitude:(p.spaceBelow?.magnitude??0)+(border.padding?.magnitude??0)})}:{}),
    ...(b.kind==="image"?{display:"flex",justifyContent:p.alignment==="CENTER"?"center":"flex-start"}:{})

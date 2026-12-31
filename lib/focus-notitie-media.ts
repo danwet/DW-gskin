@@ -4,7 +4,7 @@ for(const v of ["2.0","3.0","4.0"]){licenses["CC BY "+v]="https://creativecommon
 export function geldigeNotitieMedia(value:unknown):value is NotitieMedia{
  if(!value||typeof value!=="object")return false;
  const v=value as NotitieMedia;
- if(Object.keys(v).sort().join(",")!=="alt,creator,fileUrl,height,license,licenseUrl,sourcePage,width"||typeof v.license!=="string"||!Object.hasOwn(licenses,v.license)||licenses[v.license]!==v.licenseUrl||!Number.isInteger(v.width)||!Number.isInteger(v.height)||v.width<50||v.width>470||v.height<50||v.height>210||![v.creator,v.alt].every(t=>typeof t==="string"&&t===t.trim()&&t.length>0&&t.length<=120&&!/[|\x00-\x1f\x7f]/.test(t)))return false;
+ if(Object.keys(v).sort().join(",")!=="alt,creator,fileUrl,height,license,licenseUrl,sourcePage,width"||typeof v.license!=="string"||!Object.hasOwn(licenses,v.license)||licenses[v.license]!==v.licenseUrl||!Number.isInteger(v.width)||!Number.isInteger(v.height)||v.width<50||v.width>600||v.height<50||v.height>700||![v.creator,v.alt].every(t=>typeof t==="string"&&t===t.trim()&&t.length>0&&t.length<=120&&!/[|\x00-\x1f\x7f]/.test(t)))return false;
  try{
   if(typeof v.fileUrl!=="string"||typeof v.sourcePage!=="string"||v.fileUrl.length>700||v.sourcePage.length>700)return false;
   const u=new URL(v.fileUrl),p=new URL(v.sourcePage),naam=decodeURIComponent(u.pathname.split("/").pop()!);

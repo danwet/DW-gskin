@@ -185,3 +185,66 @@ for(const paperTone of ["white","warm","cool","accent"])for(const inkTone of ["d
  const p=r.filter(x=>x.updateParagraphStyle).map(x=>x.updateParagraphStyle.paragraphStyle.shading.backgroundColor.color.rgbColor),t=r.filter(x=>x.updateTextStyle).map(x=>x.updateTextStyle.textStyle.foregroundColor.color.rgbColor);let i=0;
  for(const [j,b] of v2Rows.entries())if(b.text){const a=lum(p[j]),z=lum(t[i++]);assert((Math.max(a,z)+.05)/(Math.min(a,z)+.05)>=4.5);}
 }
+
+// Approved editorial revision: exact original inline photo+credit pair moves
+// before the lead, measured page width, same actual source and aspect ratio,
+// no full body rewrite or second image. Simulate structural range application.
+const editorialV2={...richV2,paperTone:"warm",leadTreatment:"editorial",detailTreatment:"plain",leadAlignment:"CENTER",inkTone:"dark",photoPlacement:"opening",layout:"stack",titleFont:"Georgia",titleTreatment:"rule",sectionTreatment:"rule",imageWidth:"full",creditStyle:"endSmall"};
+const enlarged={...fixturePhoto,media:{...fixturePhoto.media,width:468,height:351}};
+const oldPhotoRows=m.composeBlocks("Fixture titel","Fictieve subtitel",[v2Body[0],fixturePhoto,fixtureCredit,...v2Body.slice(1)]);
+const newPhotoRows=m.composeBlocks("Fixture titel","Fictieve subtitel",[enlarged,fixtureCredit,...v2Body]);newPhotoRows[2]={...oldPhotoRows[2]};
+const dimPt=magnitude=>({unit:"PT",magnitude});
+const pageGeometry={pageSize:{width:dimPt(612),height:dimPt(792)},marginLeft:dimPt(72),marginRight:dimPt(72)};
+assert.equal(m.measuredMemoContentWidth(pageGeometry,{}),468);
+assert.equal(m.measuredMemoContentWidth({...pageGeometry,marginLeft:undefined},{}),undefined);
+assert.equal(m.measuredMemoContentWidth(pageGeometry,{columnProperties:[{},{}]}),undefined);
+assert(m.verifiedPhotoGeometry(fixturePhoto.media,enlarged.media,468));
+assert(!m.verifiedPhotoGeometry(fixturePhoto.media,{...enlarged.media,height:340},468));
+assert(!m.verifiedPhotoGeometry(fixturePhoto.media,{...enlarged.media,fileUrl:"https://upload.wikimedia.org/wikipedia/commons/a/ab/Other.jpg"},468));
+const rowPositions=(rows)=>{let position=1;return rows.map(b=>{const start=position;position+=b.kind==="image"?2:b.text.length+1;return start})};
+const linear=rows=>rows.map(b=>(b.kind==="image"?"\uFFFC":b.text)+"\n").join("");
+const photoDoc=(rows,spec,revision,geometry=pageGeometry)=>{
+ const req=m.formatNote(rows,"tab_fixture",undefined,spec),paragraphs=req.filter(r=>r.updateParagraphStyle).map(r=>r.updateParagraphStyle.paragraphStyle),texts=req.filter(r=>r.updateTextStyle).map(r=>r.updateTextStyle.textStyle);
+ let ti=0;const pos=rowPositions(rows),objects={};
+ const content=[{startIndex:0,endIndex:1,sectionBreak:{}},...rows.map((b,i)=>{
+  let elements;if(b.kind==="image"){objects.image_fixture={inlineObjectProperties:{embeddedObject:{imageProperties:{sourceUri:b.media.fileUrl},size:{width:dimPt(b.media.width),height:dimPt(b.media.height)}}}};elements=[{inlineObjectElement:{inlineObjectId:"image_fixture"}},{textRun:{content:"\n"}}];}
+  else elements=[{textRun:{content:b.text+"\n",...(b.text?{textStyle:texts[ti++]}:{})}}];
+  return {startIndex:pos[i],endIndex:pos[i]+(b.kind==="image"?2:b.text.length+1),paragraph:{paragraphStyle:paragraphs[i],elements}};
+ })];return {documentId:docId,title:"Fixture titel",revisionId:revision,tabs:[{tabProperties:{tabId:"tab_fixture"},documentTab:{body:{content},inlineObjects:objects,documentStyle:{...geometry,...req.find(r=>r.updateDocumentStyle).updateDocumentStyle.documentStyle}}}]};
+};
+let photoMutated=false,photoPatches=0,photoBatches=0,photoMetadata={...metaV2},noGeometry=false;
+const photoMock=async(raw,opts={})=>{
+ const url=new URL(raw);
+ if(url.hostname==="www.googleapis.com"&&url.pathname.endsWith(docId)&&opts.method==="PATCH"){photoPatches++;const b=JSON.parse(opts.body);assert(!b.name);photoMetadata={...photoMetadata,...b.appProperties};return Response.json({id:docId,name:"Fixture titel"});}
+ if(url.hostname==="www.googleapis.com"&&url.pathname.endsWith(docId))return Response.json({...fakeFile,appProperties:photoMetadata});
+ if(url.hostname==="docs.googleapis.com"&&url.pathname.endsWith(":batchUpdate")){
+  assert(!photoMutated);photoBatches++;const b=JSON.parse(opts.body);assert.equal(b.writeControl.requiredRevisionId,"photo-rev1");let simulated=linear(oldPhotoRows),mediaWrites=0,creditWrites=0,deleted=0;
+  for(const row of b.requests){if(row.deleteContentRange){const {startIndex,endIndex}=row.deleteContentRange.range;assert.equal(simulated.slice(startIndex-1,endIndex-1),"\uFFFC\n"+fixtureCredit.text+"\n");simulated=simulated.slice(0,startIndex-1)+simulated.slice(endIndex-1);deleted++;}
+   if(row.insertText){const {location,text}=row.insertText;assert.equal(text,"\n"+fixtureCredit.text+"\n");simulated=simulated.slice(0,location.index-1)+text+simulated.slice(location.index-1);creditWrites++;}
+   if(row.insertInlineImage){const {location,uri,objectSize}=row.insertInlineImage;assert.equal(uri,fixturePhoto.media.fileUrl);assert.deepEqual(objectSize,{width:dimPt(468),height:dimPt(351)});simulated=simulated.slice(0,location.index-1)+"\uFFFC"+simulated.slice(location.index-1);mediaWrites++;}}
+  assert.equal(deleted,1);assert.equal(creditWrites,1);assert.equal(mediaWrites,1);assert.equal((simulated.match(/\uFFFC/g)||[]).length,1);assert.equal(simulated,linear(newPhotoRows));
+  const para=b.requests.filter(r=>r.updateParagraphStyle).map(r=>r.updateParagraphStyle);assert.deepEqual(para.map(p=>p.range.startIndex),rowPositions(newPhotoRows));const creditIndex=newPhotoRows.findIndex(x=>x.text===fixtureCredit.text);assert.equal(para[creditIndex].paragraphStyle.alignment,"END");const credit=b.requests.find(r=>r.updateTextStyle?.range.startIndex===rowPositions(newPhotoRows)[creditIndex]);assert.equal(credit.updateTextStyle.textStyle.fontSize.magnitude,8);assert.equal(credit.updateTextStyle.textStyle.link.url,fixtureCredit.url);
+  photoMutated=true;return Response.json({});
+ }
+ if(url.hostname==="docs.googleapis.com"&&url.pathname.endsWith(docId))return Response.json(photoDoc(photoMutated?newPhotoRows:oldPhotoRows,photoMutated?editorialV2:richV2,photoMutated?"photo-rev2":"photo-rev1",noGeometry?{}:pageGeometry));
+ throw Error("No duplicate file or other mutation");
+};
+const edit=(rows,revision="photo-rev1")=>m.redesignNote(session,docId,revision,"Fixture titel","Fictieve subtitel",rows.slice(4),oldPhotoRows[2].text,editorialV2,photoMock);
+await assert.rejects(()=>edit(newPhotoRows,"stale"));assert.equal(photoBatches,0);
+const altered=structuredClone(newPhotoRows);altered[6].text="Ongeautoriseerde inhoud";await assert.rejects(()=>edit(altered));assert.equal(photoBatches,0);
+const wrongAspect=structuredClone(newPhotoRows);wrongAspect[4].media.height=300;await assert.rejects(()=>edit(wrongAspect));assert.equal(photoBatches,0);
+noGeometry=true;await assert.rejects(()=>edit(newPhotoRows));assert.equal(photoBatches,0);noGeometry=false;
+const resultPhoto=await edit(newPhotoRows);assert.equal(resultPhoto.id,docId);assert.deepEqual(resultPhoto.blocks,newPhotoRows);assert.equal(resultPhoto.contentWidthPt,468);assert.deepEqual(resultPhoto.designSpecApplied,editorialV2);assert.equal(photoBatches,1);assert.equal(photoPatches,1);
+console.log("Editorial photo redesign: measured page width, preserved ratio, exact one licensed image/credit relocation and revision, no body rewrite or duplicate, right 8pt linked credit, provider receipt.");
+const stepSpec={...editorialV2,detailTreatment:"readableSteps",bodySize:10};
+const stepRows=newPhotoRows,stepReq=m.formatNote(stepRows,"tab_fixture",undefined,stepSpec);
+const stepTypes=stepReq.filter(r=>r.updateTextStyle).map(r=>r.updateTextStyle.textStyle);
+const stepParagraphs=stepReq.filter(r=>r.updateParagraphStyle).map(r=>r.updateParagraphStyle.paragraphStyle);
+const stepIndex=stepRows.findIndex(b=>b.text==="1. Een fictieve stap."),ordinaryIndex=stepRows.findIndex(b=>b.text==="Een inhoudelijk detail.");
+const textIndex=i=>stepRows.slice(0,i).filter(b=>b.text).length;
+assert.equal(stepTypes[textIndex(stepIndex)].fontSize.magnitude,12);assert.equal(stepTypes[textIndex(ordinaryIndex)].fontSize.magnitude,10);
+assert(stepParagraphs[stepIndex].lineSpacing>=130);assert.deepEqual(stepParagraphs[stepIndex].shading,stepParagraphs[ordinaryIndex].shading);
+const stepDoc=photoDoc(stepRows,stepSpec,"step-rev");
+const stepVisual=stepDoc.tabs[0].documentTab.body.content.slice(1).map(p=>p.paragraph);
+assert.deepEqual(m.verifyFlexibleNoteDesign(stepRows,stepVisual,stepSpec,{pageBackground:stepDoc.tabs[0].documentTab.documentStyle.background.color,contentWidthPt:468}),stepSpec);
+console.log("Optional readableSteps: verified larger numbered preparation typesize and spacing, ordinary text smaller, same paper background, no fake columns.");

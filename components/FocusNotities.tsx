@@ -219,7 +219,10 @@ const NotitiePapier=defineComponent({name:"NotitiePapier",description:"Op een be
   if(b.kind==="image"){
    if(!geldigeNotitieMedia(b.media))return null;
    const media=b.media;
-   return <figure key={index} {...attr} className="m-0 flex justify-center"><img src={media.fileUrl} alt={media.alt} width={Math.round(media.width*4/3)} height={Math.round(media.height*4/3)} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="h-auto max-w-full object-contain rounded-md"/></figure>;
+   // This is a closed provider-verified design choice, not arbitrary CSS or
+   // a guess from the image URL. A legacy/natural image retains its own size.
+   const spec=editor?.ontwerp?.spec,full=spec?.version===2&&spec.imageWidth==="full";
+   return <figure key={index} {...attr} data-memo-image-width={full?"full":undefined} className="m-0 flex justify-center"><img src={media.fileUrl} alt={media.alt} width={Math.round(media.width*4/3)} height={Math.round(media.height*4/3)} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="h-auto max-w-full object-contain rounded-md" style={full?{width:"100%",height:"auto"}:undefined}/></figure>;
   }
 
   const bronUrl=b.kind==="source"&&typeof b.url==="string"&&/^https?:\/\//i.test(b.url)?b.url:null;

@@ -19,7 +19,7 @@ export type NotesOwner={id:string;email:string};
 export type NotesFolder={id:string;name:string;url:string};
 export type NotesMedia={fileUrl:string;sourcePage:string;creator:string;license:string;licenseUrl:string;width:number;height:number;alt:string};
 export type NotesBlock={kind:"title"|"subtitle"|"date"|"heading"|"subheading"|"paragraph"|"divider"|"source"|"image";text:string;url?:string;media?:NotesMedia};
-export type NotesDocument={id:string;title:string;body:string;blocks:NotesBlock[];revisionId:string;url:string;designApplied?:NotesDesign;designSpecApplied?:MemoDesignSpec};
+export type NotesDocument={id:string;title:string;body:string;blocks:NotesBlock[];revisionId:string;url:string;contentWidthPt?:number;designApplied?:NotesDesign;designSpecApplied?:MemoDesignSpec};
 export class NotesError extends Error{constructor(public status:number,message:string,public code?:string,public applied?:"body"|"rename"|"unknown"){super(message)}}
 function fail(status:number,message:string):never{throw new NotesError(status,message)}
 export const notesConfigured=()=>Boolean(process.env.AUTH_GOOGLE_ID&&process.env.AUTH_GOOGLE_SECRET&&process.env.AUTH_SECRET);
@@ -118,7 +118,7 @@ function publicSource(v:unknown):v is string{if(typeof v!=="string"||v.length>70
 const imageLicenses:Record<string,string>={"CC0 1.0":"https://creativecommons.org/publicdomain/zero/1.0/","Public domain":"https://creativecommons.org/publicdomain/mark/1.0/"};
 for(const v of ["2.0","3.0","4.0"]){imageLicenses["CC BY "+v]="https://creativecommons.org/licenses/by/"+v+"/";imageLicenses["CC BY-SA "+v]="https://creativecommons.org/licenses/by-sa/"+v+"/";}
 function validMedia(v:any):v is NotesMedia{
- if(!v||Object.keys(v).sort().join(",")!=="alt,creator,fileUrl,height,license,licenseUrl,sourcePage,width"||typeof v.license!=="string"||!Object.hasOwn(imageLicenses,v.license)||imageLicenses[v.license]!==v.licenseUrl||!Number.isInteger(v.width)||!Number.isInteger(v.height)||v.width<50||v.width>470||v.height<50||v.height>210||![v.creator,v.alt].every(t=>typeof t==="string"&&t===t.trim()&&t.length>0&&t.length<=120&&!/[|\x00-\x1f\x7f]/.test(t)))return false;
+ if(!v||Object.keys(v).sort().join(",")!=="alt,creator,fileUrl,height,license,licenseUrl,sourcePage,width"||typeof v.license!=="string"||!Object.hasOwn(imageLicenses,v.license)||imageLicenses[v.license]!==v.licenseUrl||!Number.isInteger(v.width)||!Number.isInteger(v.height)||v.width<50||v.width>600||v.height<50||v.height>700||![v.creator,v.alt].every(t=>typeof t==="string"&&t===t.trim()&&t.length>0&&t.length<=120&&!/[|\x00-\x1f\x7f]/.test(t)))return false;
  try{const u=new URL(v.fileUrl),p=new URL(v.sourcePage);return v.fileUrl.length<=700&&v.sourcePage.length<=700&&u.protocol==="https:"&&u.host==="upload.wikimedia.org"&&!u.username&&!u.password&&!u.search&&!u.hash&&/^\/wikipedia\/commons\/[a-f0-9]\/[a-f0-9]{2}\/[^/]+\.(jpg|jpeg|png)$/i.test(u.pathname)&&p.protocol==="https:"&&p.host==="commons.wikimedia.org"&&!p.username&&!p.password&&!p.search&&!p.hash&&decodeURIComponent(p.pathname)==="/wiki/File:"+decodeURIComponent(u.pathname.split("/").pop()!)&&!/[\/\\?#]/.test(decodeURIComponent(u.pathname.split("/").pop()!))}catch{return false}
 }
 const mediaCredit=(m:NotesMedia)=>"Foto: "+m.creator+" | "+m.license+" | "+m.alt;
@@ -134,7 +134,7 @@ function parseDoc(d:any,id:string){
     const elements=p.paragraph.elements,inline=elements[0]?.inlineObjectElement;
     if(inline){const object=tab.documentTab?.inlineObjects?.[inline.inlineObjectId]?.inlineObjectProperties?.embeddedObject;
       const size=object?.size,ip=object?.imageProperties;
-      if(elements.length!==2||elements[1]?.textRun?.content!=="\n"||elements.some((e:any)=>e.suggestedInsertionIds?.length||e.suggestedDeletionIds?.length)||typeof ip?.sourceUri!=="string"||size?.width?.unit!=="PT"||size?.height?.unit!=="PT"||!Number.isFinite(size.width.magnitude)||!Number.isFinite(size.height.magnitude)||Math.abs(size.width.magnitude-Math.round(size.width.magnitude))>.05||Math.abs(size.height.magnitude-Math.round(size.height.magnitude))>.05||p.startIndex!==undefined&&p.startIndex!==offset)fail(409,"Onbekend beeldobject. Open de notitie in Google Docs.");
+      if(elements.length!==2||elements[1]?.textRun?.content!=="\n"||elements.some((e:any)=>e.suggestedInsertionIds?.length||e.suggestedDeletionIds?.length)||typeof ip?.sourceUri!=="string"||size?.width?.unit!=="PT"||size?.height?.unit!=="PT"||!Number.isFinite(size.width.magnitude)||!Number.isFinite(size.height.magnitude)||p.startIndex!==undefined&&p.startIndex!==offset)fail(409,"Onbekend beeldobject. Open de notitie in Google Docs.");
       images.set(blocks.length,{fileUrl:ip.sourceUri,width:Math.round(size.width.magnitude),height:Math.round(size.height.magnitude)});positions.push(offset);blocks.push({kind:"image",text:""});body+="\uFFFC\n";offset+=2;continue;
     }
     for(const e of p.paragraph.elements){if(typeof e.textRun?.content!=="string"||e.suggestedInsertionIds?.length||e.suggestedDeletionIds?.length||Object.keys(e.textRun.suggestedTextStyleChanges??{}).length)fail(409,"Deze notitie bevat niet-tekstuele onderdelen of suggesties. Open haar in Google Docs.");paragraph+=e.textRun.content;if(e.textRun.content.trim()){const link=e.textRun.textStyle?.link?.url;if(publicSource(link))links.add(link);else hasUnlinked=true;}}
@@ -144,7 +144,18 @@ function parseDoc(d:any,id:string){
   if(!validMediaPair(blocks))fail(409,"Beeldbron niet bevestigd.");
   if(!body.endsWith("\n")||!bodyOK(body.slice(0,-1)))fail(409,"Deze notitie kan Focus niet veilig bewerken.");return {doc:{id,title:d.title,body:body.slice(0,-1),blocks,revisionId:d.revisionId,url:docURL(id)} as NotesDocument,tabId,positions};
 }
-async function readDoc(s:NotesSession,id:string,fetcher:typeof fetch){const f=await noteProvider(()=>file(s.token,id,fetcher));assertNote(f,id,s);const d=await noteProvider(()=>google(`${DOCS}/${id}?includeTabsContent=true&suggestionsViewMode=SUGGESTIONS_INLINE`,s.token,{},fetcher));return {...parseDoc(d,id),fileName:f.name as string,storedDesignSpec:decodeMemoDesignSpec(f.appProperties?.focusMemoDesign),visual:(d.tabs?.[0]?.documentTab?.body?.content??[]).filter((p:any)=>p.paragraph).map((p:any)=>p.paragraph),styleContext:{namedStyles:d.tabs?.[0]?.documentTab?.namedStyles?.styles,pageBackground:d.tabs?.[0]?.documentTab?.documentStyle?.background?.color}};}
+export function measuredMemoContentWidth(style:any,section:any):number|undefined{
+ const val=(v:any)=>v?.unit==="PT"&&typeof v.magnitude==="number"&&Number.isFinite(v.magnitude)&&v.magnitude>=0?v.magnitude:undefined;
+ if(style?.documentFormat?.documentMode==="PAGELESS"||section?.columnProperties?.length>1)return undefined;
+ const width=val(style?.pageSize?.width),left=val(section?.marginLeft??style?.marginLeft),right=val(section?.marginRight??style?.marginRight);
+ if(width===undefined||left===undefined||right===undefined)return undefined;
+ const content=Math.floor(width-left-right);return content>=240&&content<=600?content:undefined;
+}
+async function readDoc(s:NotesSession,id:string,fetcher:typeof fetch){
+ const f=await noteProvider(()=>file(s.token,id,fetcher));assertNote(f,id,s);const d=await noteProvider(()=>google(`${DOCS}/${id}?includeTabsContent=true&suggestionsViewMode=SUGGESTIONS_INLINE`,s.token,{},fetcher));
+ const p=parseDoc(d,id),tab=d.tabs?.[0]?.documentTab,contentWidthPt=measuredMemoContentWidth(tab?.documentStyle,tab?.body?.content?.[0]?.sectionBreak?.sectionStyle);
+ return {...p,doc:{...p.doc,...(contentWidthPt!==undefined?{contentWidthPt}:{})},fileName:f.name as string,storedDesignSpec:decodeMemoDesignSpec(f.appProperties?.focusMemoDesign),visual:(tab?.body?.content??[]).filter((p:any)=>p.paragraph).map((p:any)=>p.paragraph),styleContext:{namedStyles:tab?.namedStyles?.styles,pageBackground:tab?.documentStyle?.background?.color,contentWidthPt}};
+}
 export async function getNote(s:NotesSession,id:string,fetcher:typeof fetch=fetch){const v=await readDoc(s,id,fetcher);return designReceipt(v,detectNoteDesign(v.doc.blocks,v.visual),v.storedDesignSpec);}
 export function noteChanges(before:string,after:string,tabId:string,offset=1){const a=Array.from(before),b=Array.from(after);let prefix=0,suffix=0;while(prefix<a.length&&prefix<b.length&&a[prefix]===b[prefix])prefix++;while(suffix<a.length-prefix&&suffix<b.length-prefix&&a[a.length-1-suffix]===b[b.length-1-suffix])suffix++;const start=offset+a.slice(0,prefix).join("").length,end=offset+before.length-a.slice(a.length-suffix).join("").length,replacement=b.slice(prefix,b.length-suffix).join("");const requests:any[]=[];if(end>start)requests.push({deleteContentRange:{range:{startIndex:start,endIndex:end,tabId}}});if(replacement)requests.push({insertText:{location:{index:start,tabId},text:replacement}});return requests;}
 export function structuredChanges(old:NotesBlock[],next:NotesBlock[],positions:number[],tabId:string){if(!Array.isArray(next)||old.length!==next.length||next.length>120||!validMediaPair(next)||next.some((v,i)=>!validBlock(v)||v.kind!==old[i].kind||v.url!==old[i].url||!sameMedia(v.media,old[i].media)||(["title","date","divider","image"].includes(v.kind)||old[i-1]?.kind==="image")&&v.text!==old[i].text))fail(409,"Bewerk de tekstblokken zonder hun structuur, titel, datum of bronlinks te wijzigen.");const requests:any[]=[];for(let i=old.length-1;i>=0;i--)requests.push(...noteChanges(old[i].text,next[i].text,tabId,positions[i]));return requests;}
@@ -223,7 +234,7 @@ export function verifyNoteDesign(blocks:NotesBlock[],paragraphs:any[],design?:No
  return design;
 }
 export function detectNoteDesign(blocks:NotesBlock[],paragraphs:any[]):NotesDesign|undefined{for(const style of ["compact","onderzoek","recept","weer"] as const){if(verifyNoteDesign(blocks,paragraphs,style))return style;}return undefined;}
-type ProviderStyleContext={namedStyles?:any[];pageBackground?:any};
+type ProviderStyleContext={namedStyles?:any[];pageBackground?:any;contentWidthPt?:number};
 // Google documents represent inherited paragraph/text styles as unset fields.
 // Resolve ONLY the actual returned named-style chain, never the requested
 // appearance as a fallback. A zero magnitude inside an actual PT Dimension
@@ -235,6 +246,7 @@ function effectiveStyle(direct:any,named:any,normal:any,key:string){
 function flexibleDesignMismatch(blocks:NotesBlock[],paragraphs:any[],spec:MemoDesignSpec,context:ProviderStyleContext={}):string|undefined{
  if(!Array.isArray(paragraphs)||paragraphs.length!==blocks.length)return "paragraph_count";
  if(!designPhotoPlaced(blocks,spec))return "photo_placement";
+ if(spec.version===2&&spec.imageWidth==="full"){const media=blocks.find(b=>b.kind==="image")?.media;if(!media||context.contentWidthPt===undefined||media.width!==context.contentWidthPt)return "photo_width";}
  const near=(a:unknown,b:unknown,t=.05)=>typeof a==="number"&&typeof b==="number"&&Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<t;
  const dims=(a:any,b:any)=>!!a&&a.unit===b?.unit&&near(a.magnitude??0,b?.magnitude??0);
  // Google may quantize colors to 8 bit RGB; accept at most one code value.
@@ -353,6 +365,22 @@ async function readReplaced(s:NotesSession,id:string,blocks:NotesBlock[],expecte
 }
 // A redesign may add only a single grounded lead and one validated licensed
 // image/credit pair. Original blocks must remain byte-for-byte, in order.
+export function verifiedPhotoGeometry(before:NotesMedia|undefined,after:NotesMedia|undefined,fullWidth?:number){
+ if(sameMedia(before,after))return true;
+ if(!validMedia(before)||!validMedia(after)||fullWidth===undefined||after.width!==fullWidth||after.height!==Math.round(before.height*fullWidth/before.width))return false;
+ return sameMedia(before,{...after,width:before.width,height:before.height});
+}
+// Compare all non-photo blocks exactly while allowing the existing image
+// pair to move only to the explicitly selected closed style placement.
+function existingPhotoChange(old:NotesBlock[],next:NotesBlock[],spec:MemoDesignSpec,fullWidth?:number){
+ const a=old.findIndex(b=>b.kind==="image"),b=next.findIndex(v=>v.kind==="image");if(a<0||b<0||!validMediaPair(old)||!validMediaPair(next))return null;
+ const oldPhoto=old[a],newPhoto=next[b],oldCredit=old[a+1],newCredit=next[b+1];
+ const width=spec.version===2&&spec.imageWidth==="full"?fullWidth:undefined;
+ if(spec.version===2&&spec.imageWidth==="full"&&(width===undefined||newPhoto.media?.width!==width))return null;
+ if(!sameBlocks([oldCredit],[newCredit])||!verifiedPhotoGeometry(oldPhoto.media,newPhoto.media,width))return null;
+ if(!sameBlocks(old.filter((_,i)=>i!==a&&i!==a+1),next.filter((_,i)=>i!==b&&i!==b+1))||!designPhotoPlaced(next,spec))return null;
+ return {oldIndex:a,newIndex:b,oldPhoto,newPhoto,credit:oldCredit,move:a!==b,resize:!sameMedia(oldPhoto.media,newPhoto.media)};
+}
 export function redesignAdditions(original:NotesBlock[],proposed:NotesBlock[],title:string):boolean{
  if(sameBlocks(original,proposed))return true;
  const copy=[...proposed];let additions=0;
@@ -376,19 +404,35 @@ export async function redesignNote(s:NotesSession,id:string,revisionId:string,ti
  const current=await readDoc(s,id,fetcher),old=current.doc.blocks;
  if(current.doc.revisionId!==revisionId||current.doc.title!==title||current.fileName!==title||old[0]?.text!==title||old[1]?.text!==subtitle||old[2]?.kind!=="date"||old[2].text!==expectedDate||old[3]?.kind!=="divider")throw new NotesError(409,"De bestaande memo is intussen gewijzigd.","replace_preflight");
  const proposed=composeBlocks(title,subtitle,body,undefined);proposed[2]={...old[2]};validateDesignContent(proposed,spec);
- if(!redesignAdditions(old.slice(4),body,title))throw new NotesError(409,"De oorspronkelijke memoinhoud kan niet veilig behouden blijven.","replace_preflight");
- // When an approved intro/photo really changes structure, reuse the exact
- // revision-guarded atomic same-document replacement, never a new file.
- if(!sameBlocks(old,proposed))return replaceNote(s,id,revisionId,title,title,subtitle,body,undefined,fetcher,undefined,spec,expectedDate);
- // Otherwise update style only; no text insertion/deletion or rename.
- const deadline=Date.now()+45_000,requests:any[]=[pageBackgroundRequest(spec,current.tabId)];
- for(const [i,b] of old.entries()){const startIndex=current.positions[i],endIndex=startIndex+(b.kind==="image"?2:b.text.length+1),range={startIndex,endIndex,tabId:current.tabId};const wanted=memoDesignStyles(spec,b.kind,b.url,memoBlockRole(old,i));const fields=[...Object.keys(wanted.paragraph)];if(!wanted.paragraph.borderBottom)fields.push("borderBottom");requests.push({updateParagraphStyle:{range,paragraphStyle:wanted.paragraph,fields:fields.join(",")}});if(b.text.length)requests.push({updateTextStyle:{range:{...range,endIndex:endIndex-1},textStyle:wanted.text,fields:Object.keys(wanted.text).join(",")}});}
- if(current.storedDesignSpec&&encodeMemoDesignSpec(current.storedDesignSpec)===encodeMemoDesignSpec(spec)&&!flexibleDesignMismatch(old,current.visual,spec,current.styleContext))throw new NotesError(409,"Deze vormgeving is al toegepast.","replace_preflight");
+ const same=sameBlocks(old,proposed),photo=existingPhotoChange(old,proposed,spec,current.doc.contentWidthPt);
+ if(spec.imageWidth==="full"&&(!current.doc.contentWidthPt||proposed.find(b=>b.kind==="image")?.media?.width!==current.doc.contentWidthPt))throw new NotesError(409,"De werkelijke papierbreedte voor de foto is niet bevestigd.","replace_preflight");
+ if(!photo&&!redesignAdditions(old.slice(4),body,title))throw new NotesError(409,"De oorspronkelijke memoinhoud kan niet veilig behouden blijven.","replace_preflight");
+ // Newly approved intro/photo content follows the existing atomic exact
+ // replacement; an existing photo resize/relocation never rewrites body text.
+ if(!same&&!photo)return replaceNote(s,id,revisionId,title,title,subtitle,body,undefined,fetcher,undefined,spec,expectedDate);
+ const deadline=Date.now()+45_000,requests:any[]=[pageBackgroundRequest(spec,current.tabId)],tabId=current.tabId;
+ let positions=current.positions;
+ if(photo&&(photo.move||photo.resize)){
+  const start=current.positions[photo.oldIndex];const size=photo.newPhoto.media!;
+  if(photo.move){
+   if(photo.oldIndex+2>=old.length)throw new NotesError(409,"Deze bestaande fotoplaatsing kan niet veilig worden verplaatst.","replace_preflight");
+   const end=current.positions[photo.oldIndex+2];
+   positions=[];let offset=1;for(const b of proposed){positions.push(offset);offset+=b.kind==="image"?2:b.text.length+1;}
+   const target=positions[photo.newIndex];
+   requests.push({deleteContentRange:{range:{startIndex:start,endIndex:end,tabId}}},{insertText:{location:{index:target,tabId},text:"\n"+photo.credit.text+"\n"}},{insertInlineImage:{uri:size.fileUrl,location:{index:target,tabId},objectSize:{width:dim(size.width),height:dim(size.height)}}});
+  }else if(photo.resize){
+   requests.push({deleteContentRange:{range:{startIndex:start,endIndex:start+1,tabId}}},{insertInlineImage:{uri:size.fileUrl,location:{index:start,tabId},objectSize:{width:dim(size.width),height:dim(size.height)}}});
+  }
+ }
+ for(const [i,b] of proposed.entries()){const startIndex=positions[i],endIndex=startIndex+(b.kind==="image"?2:b.text.length+1),range={startIndex,endIndex,tabId};const wanted=memoDesignStyles(spec,b.kind,b.url,memoBlockRole(proposed,i));const namedStyleType=({title:"TITLE",subtitle:"SUBTITLE",heading:"HEADING_1",subheading:"HEADING_2"} as Record<string,string>)[b.kind]??"NORMAL_TEXT";
+  const paragraph=photo?.move?{namedStyleType,...wanted.paragraph}:wanted.paragraph;
+  const fields=[...Object.keys(paragraph)];if(!wanted.paragraph.borderBottom)fields.push("borderBottom");requests.push({updateParagraphStyle:{range,paragraphStyle:paragraph,fields:fields.join(",")}});if(b.text.length){const fields=Object.keys(wanted.text);if(photo?.move&&!wanted.text.link)fields.push("link");requests.push({updateTextStyle:{range:{...range,endIndex:endIndex-1},textStyle:wanted.text,fields:fields.join(",")}});}}
+ if(same&&current.storedDesignSpec&&encodeMemoDesignSpec(current.storedDesignSpec)===encodeMemoDesignSpec(spec)&&!flexibleDesignMismatch(old,current.visual,spec,current.styleContext))throw new NotesError(409,"Deze vormgeving is al toegepast.","replace_preflight");
  try{await google(`${DOCS}/${id}:batchUpdate`,s.token,{method:"POST",body:JSON.stringify({requests,writeControl:{requiredRevisionId:revisionId}})},fetcher)}catch{/* Unknown mutation; only read same file. */}
- const updated=await readReplaced(s,id,old,title,title,fetcher,deadline);
- if(!updated||updated.doc.revisionId===revisionId||flexibleDesignMismatch(old,updated.visual,spec,updated.styleContext))throw new NotesError(409,"De gewijzigde vormgeving kon nog niet volledig worden bevestigd; open dezelfde memo.","replace_confirmation_pending","unknown");
+ const updated=await readReplaced(s,id,proposed,title,title,fetcher,deadline);
+ if(!updated||updated.doc.revisionId===revisionId||flexibleDesignMismatch(proposed,updated.visual,spec,updated.styleContext))throw new NotesError(409,"De gewijzigde vormgeving kon nog niet volledig worden bevestigd; open dezelfde memo.","replace_confirmation_pending","unknown");
  try{await google(`${DRIVE}/files/${id}?fields=id,name`,s.token,{method:"PATCH",body:JSON.stringify({appProperties:{focusMemoDesign:encodeMemoDesignSpec(spec)}})},fetcher)}catch{/* Metadata may be written; read-only reconcile. */}
- const receipt=await readReplaced(s,id,old,title,title,fetcher,deadline);if(!receipt)throw new NotesError(409,"De nieuwe vormgeving is nog niet volledig bevestigd.","replace_confirmation_pending","body");
+ const receipt=await readReplaced(s,id,proposed,title,title,fetcher,deadline);if(!receipt)throw new NotesError(409,"De nieuwe vormgeving is nog niet volledig bevestigd.","replace_confirmation_pending","body");
  const result=designReceipt(receipt,undefined,spec);if(!result.designSpecApplied)throw new NotesError(409,"De nieuwe vormgeving is nog niet volledig bevestigd.","replace_confirmation_pending","body");return result;
 }
 export async function replaceNote(s:NotesSession,id:string,revisionId:string,expectedTitle:string,title:string,subtitle:string,body:NotesBlock[],researchAt?:number,fetcher:typeof fetch=fetch,designValue?:unknown,designSpecValue?:unknown,expectedDate?:unknown){

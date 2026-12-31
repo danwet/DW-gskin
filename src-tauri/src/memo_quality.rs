@@ -29,7 +29,7 @@ fn public_url(s:&str)->bool{s.len()<=700&&reqwest::Url::parse(s).ok().is_some_an
 fn media_pair(image:&Value,credit:&Value)->bool{
  let m=&image["media"];if image["kind"]!="image"||image["text"]!=""||credit["kind"]!="source"||m.as_object().is_none_or(|o|o.len()!=8){return false}
  let (Some(file),Some(page),Some(creator),Some(license),Some(alt),Some(license_url))=(m["fileUrl"].as_str(),m["sourcePage"].as_str(),m["creator"].as_str(),m["license"].as_str(),m["alt"].as_str(),m["licenseUrl"].as_str())else{return false};
- if ![file,page,license_url].iter().all(|u|public_url(u))||!file.starts_with("https://upload.wikimedia.org/")||!page.starts_with("https://commons.wikimedia.org/wiki/File:")||![creator,license,alt].iter().all(|v|!v.is_empty()&&v.len()<=180&&!v.contains('|')&&!v.chars().any(|c|c.is_control()))||!m["width"].as_u64().is_some_and(|x|(50..=470).contains(&x))||!m["height"].as_u64().is_some_and(|x|(50..=210).contains(&x)){return false}
+ if ![file,page,license_url].iter().all(|u|public_url(u))||!file.starts_with("https://upload.wikimedia.org/")||!page.starts_with("https://commons.wikimedia.org/wiki/File:")||![creator,license,alt].iter().all(|v|!v.is_empty()&&v.len()<=180&&!v.contains('|')&&!v.chars().any(|c|c.is_control()))||!m["width"].as_u64().is_some_and(|x|(50..=600).contains(&x))||!m["height"].as_u64().is_some_and(|x|(50..=700).contains(&x)){return false}
  credit["url"]==page&&credit["text"]==format!("Foto: {creator} | {license} | {alt}")
 }
 fn body_structure(body:&[Value])->bool{
@@ -175,10 +175,16 @@ pub(crate) fn redesign_manager_content_safe(scope:&str,title:&str,subtitle:&str,
  if !approved_instruction(scope)||!heading_ok(title,subtitle)||title!=final_title||subtitle!=final_subtitle||!body_structure(old)||!body_structure(final_body)||!design.is_some_and(|d|d["version"]==2&&layout_ok(d)){return false}
  if crate::notes_voice::redesign_intro_requested(scope)&&!crate::notes_voice::redesign_has_intro(final_body){return false}
  if crate::notes_voice::redesign_photo_requested(scope)&&!final_body.iter().any(|b|b["kind"]=="image"){return false}
- let mut copy=final_body.to_vec();
- if !old.iter().any(|b|b["kind"]=="image"){if let Some(i)=copy.iter().position(|b|b["kind"]=="image"){if !photo_verified||!copy.get(i+1).is_some_and(|credit|media_pair(&copy[i],credit)){return false}copy.drain(i..i+2);}}
- if copy!=old{if !copy.first().is_some_and(|intro|crate::notes_voice::redesign_intro_valid(title,old,scope,intro)){return false}copy.remove(0);}
- copy==old
+ let Some(style)=design else{return false};if !crate::memo_design::redesign_style_requirements(scope,style){return false}
+ let mut copy=final_body.to_vec();let mut original=old.to_vec();
+ if let Some(old_i)=old.iter().position(|b|b["kind"]=="image"){
+  let Some(new_i)=copy.iter().position(|b|b["kind"]=="image")else{return false};
+  if old.get(old_i+1)!=copy.get(new_i+1)||!crate::notes_voice::redesign_photo_size_matches(&old[old_i]["media"],&copy[new_i]["media"],style["imageWidth"]=="full"){return false}
+  original.drain(old_i..old_i+2);copy.drain(new_i..new_i+2);
+  if old_i!=new_i&&(crate::memo_design::redesign_photo_placement(scope).is_none()||crate::memo_design::photo_index(&copy,style)!=new_i){return false}
+ }else if let Some(i)=copy.iter().position(|b|b["kind"]=="image"){if !photo_verified||!copy.get(i+1).is_some_and(|credit|media_pair(&copy[i],credit)){return false}copy.drain(i..i+2);}
+ if copy!=original{if !copy.first().is_some_and(|intro|crate::notes_voice::redesign_intro_valid(title,old,scope,intro)){return false}copy.remove(0);}
+ copy==original
 }
 pub(crate) fn redesign_receipt_safe(body:&Value,data:&Value)->bool{exact_provider(body,data).is_empty()}
 pub(crate) fn original_safe(instruction:&str,title:&str,subtitle:&str,original:&[Value],research:bool)->bool{approved_instruction(instruction)&&heading_ok(title,subtitle)&&editorial_heading_ok(instruction,title)&&continuity(original,original,research).is_empty()}
@@ -216,6 +222,18 @@ fn style()->Value{json!({"version":1,"titleFont":"Arial","bodyFont":"Lato","titl
  assert!(!redesign_manager_safe(scope,title,sub,&old,title,sub,&old,Some(&style()),false,&unavailable));
  let body=json!({"id":"fixture-doc","title":title,"subtitle":sub,"blocks":old,"expectedDate":"Onderzocht op 31 december 2026","designSpec":v});let mut actual=vec![json!({"kind":"title","text":title}),json!({"kind":"subtitle","text":sub}),json!({"kind":"date","text":"Onderzocht op 31 december 2026"}),json!({"kind":"divider","text":""})];actual.extend(body["blocks"].as_array().unwrap().clone());let mut data=json!({"document":{"id":"fixture-doc","title":title,"url":"https://docs.google.com/document/d/fixture-doc/edit","revisionId":"rev2","blocks":actual},"designSpecApplied":v});
  assert!(redesign_receipt_safe(&body,&data));data["designSpecApplied"]=Value::Null;assert!(!redesign_receipt_safe(&body,&data));
+}
+#[test]fn quality_redesign_reorders_only_existing_verified_media(){
+ let media=json!({"fileUrl":"https://upload.wikimedia.org/wikipedia/commons/a/ab/Fixture.jpg","sourcePage":"https://commons.wikimedia.org/wiki/File:Fixture.jpg","creator":"Fixture fotograaf","license":"CC BY 4.0","licenseUrl":"https://creativecommons.org/licenses/by/4.0/","width":280,"height":210,"alt":"Fixture foto"});
+ let photo=json!({"kind":"image","text":"","media":media});let credit=json!({"kind":"source","text":"Foto: Fixture fotograaf | CC BY 4.0 | Fixture foto","url":"https://commons.wikimedia.org/wiki/File:Fixture.jpg"});
+ let old=vec![json!({"kind":"paragraph","text":"Fictieve intro."}),photo,credit,json!({"kind":"heading","text":"Fictieve feiten"}),json!({"kind":"paragraph","text":"Er zijn 20 bevestigde stappen."})];
+ let mut v=style();v["version"]=json!(2);v["paperTone"]=json!("warm");v["leadTreatment"]=json!("editorial");v["detailTreatment"]=json!("plain");v["leadAlignment"]=json!("CENTER");v["inkTone"]=json!("dark");v["photoPlacement"]=json!("opening");v["layout"]=json!("stack");v["imageWidth"]=json!("full");v["creditStyle"]=json!("endSmall");
+ let scope="Maak een ander ontwerp met foto vóór de intro over de volle breedte en kleine fotocredit rechts.";
+ let mut after=old.clone();assert!(crate::notes_voice::redesign_existing_photo(&mut after,scope,&v,Some(468)));
+ assert!(redesign_manager_content_safe(scope,"Fictief","Bevindingen",&old,"Fictief","Bevindingen",&after,Some(&v),false));
+ let mut changed=after.clone();changed[4]["text"]=json!("Er zijn 21 stappen.");assert!(!redesign_manager_content_safe(scope,"Fictief","Bevindingen",&old,"Fictief","Bevindingen",&changed,Some(&v),false));
+ let mut bad=after.clone();bad[0]["media"]["height"]=json!(300);assert!(!redesign_manager_content_safe(scope,"Fictief","Bevindingen",&old,"Fictief","Bevindingen",&bad,Some(&v),false));
+ assert!(!redesign_manager_content_safe("Maak een ander ontwerp","Fictief","Bevindingen",&old,"Fictief","Bevindingen",&after,Some(&v),false));
 }
 #[test]fn quality_independent_exact_provenance_receipt_fixture(){
  let title="Fictieve memo in Alkmaar";let original=vec![json!({"kind":"heading","text":"Onderzoeksuitkomst"}),json!({"kind":"paragraph","text":"Ongeveer 20 deelnemers kunnen meedoen. De uitkomst is voorlopig."}),json!({"kind":"source","text":"Openbare bron","url":"https://example.invalid/fixture"})];let mut changed=original.clone();changed[1]["text"]=json!("20 deelnemers moeten meedoen. De uitkomst is definitief.");let codes=continuity(&original,&changed,true);assert!(codes.contains(&"onzekerheid_ontbreekt"));changed=original.clone();changed[1]["text"]=json!("Ongeveer 21 deelnemers kunnen meedoen. De uitkomst is voorlopig.");assert!(continuity(&original,&changed,true).contains(&"feiten_afwijkend"));changed=original.clone();changed[2]["url"]=json!("https://example.invalid/andere-bron");assert!(continuity(&original,&changed,true).contains(&"bron_onvoldoende"));assert!(continuity(&original,&original,true).is_empty());assert!(layout_ok(&style()));let mut bad=style();bad["accent"]=json!("#ffffff");assert!(!layout_ok(&bad));assert!(parse(&json!({"deficiencies":[]})).unwrap().is_empty());assert!(parse(&json!({"deficiencies":["verzonnen"]})).is_none());assert!(parse(&json!({"deficiencies":[],"tekst":"model"})).is_none());

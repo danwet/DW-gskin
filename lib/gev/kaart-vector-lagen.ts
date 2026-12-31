@@ -77,9 +77,14 @@ export function maakVectorGrondlagen(map:MapLibreMap,donker=false){
  };
  const add=(laag:LayerSpecification)=>{if(!map.getLayer(laag.id))map.addLayer(laag);};
  const routeBoven=()=>{
-  // Keep the private route and its confirmed segment overlays readable even
-  // when another public snapshot introduces new layers.
-  for(const id of [...routeLagen.slice(0,2),...fileLagen,...routeLagen.slice(2)])if(map.getLayer(id))map.moveLayer(id);
+  if(!route)return;
+  // The route strokes must not obscure the existing Positron street names
+  // or motorway shields. Anchor the whole stroke group below the FIRST
+  // road-label symbol, retaining the route/congestion order. Endpoints stay
+  // above the overlays as before; no base-label or marker layer is moved.
+  const label=map.getStyle().layers?.find(l=>l.type==="symbol"&&/^(highway-name-|highway-shield-|road_shield_us$)/.test(l.id))?.id;
+  for(const id of [...routeLagen.slice(0,2),...fileLagen])if(map.getLayer(id))map.moveLayer(id,label);
+  for(const id of routeLagen.slice(2))if(map.getLayer(id))map.moveLayer(id);
  };
  const verwijderLaag=(id:string)=>{
   if(stuk)return;

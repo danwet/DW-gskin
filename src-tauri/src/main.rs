@@ -2135,6 +2135,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                         if !notes_voice::apply_designer_photo_at(&mut blocks,&verified,&plan.style){return failure("De beeldbron kon niet veilig worden toegevoegd. Er is niets gewijzigd.")}photo_verified=true;
                     }
                     if notes_voice::redesign_photo_requested(&scope)&&!blocks.iter().any(|b|b["kind"]=="image"){if let Some(trace)=assignment.as_mut(){trace.design_result(&designer,false,false);}return failure("Ik kon de gevraagde foto niet uit een veilige bevestigde, gelicentieerde bron toevoegen. De bestaande memo blijft ongewijzigd.")}
+                    if !notes_voice::redesign_existing_photo(&mut blocks,&scope,&plan.style,doc["contentWidthPt"].as_u64()){if let Some(trace)=assignment.as_mut(){trace.design_result(&designer,false,false);}return failure("Ik kon de werkelijke papierbreedte, beeldverhouding of bestaande bronvermelding niet veilig bevestigen. Je memo blijft ongewijzigd.")}
                     if !memo_design::media_review(&a.account,&plan.photo,&blocks){return failure("De uiteindelijke vormgeving kon niet veilig worden bevestigd. Er is niets gewijzigd.")}
                     if let Some(trace)=assignment.as_mut(){trace.design_result(&designer,true,false);}
                     redesign_original=Some((old_title.into(),old_subtitle.into(),all[4..].to_vec(),scope.clone(),photo_verified,old_date.into(),prior_style.clone()));

@@ -215,6 +215,37 @@ pub(crate) fn redesign_media_context(title:&str,blocks:&[Value],scope:&str)->Opt
   if let Some(ctx)=media_context(subject,link,if recipe{Some(crate::public_info::target_recipe_variant(title).unwrap_or(""))}else{None}){return Some(ctx)}
  }None
 }
+// A redesign may resize only the exact existing licensed media, preserving
+// every other media field and the proportions of the confirmed old image.
+pub(crate) fn redesign_photo_size_matches(before:&Value,after:&Value,full:bool)->bool{
+ let (Some(a),Some(b))=(recipe_media(before),recipe_media(after))else{return false};
+ if a==b{return true}if !full{return false}
+ let (Some(aw),Some(ah),Some(bw),Some(bh))=(a["width"].as_u64(),a["height"].as_u64(),b["width"].as_u64(),b["height"].as_u64())else{return false};
+ if !(240..=600).contains(&bw)||bh!=(ah*bw+aw/2)/aw{return false}
+ let mut normalized=b.clone();normalized["width"]=a["width"].clone();normalized["height"]=a["height"].clone();normalized==a
+}
+/// Only after a verified existing provider read; geometry is provider-derived.
+pub(crate) fn redesign_existing_photo(blocks:&mut Vec<Value>,scope:&str,style:&Value,content_width:Option<u64>)->bool{
+ let Some(i)=blocks.iter().position(|b|b["kind"]=="image")else{return style["imageWidth"]!="full"&&crate::memo_design::redesign_photo_placement(scope).is_none()};
+ if blocks.iter().filter(|b|b["kind"]=="image").count()!=1{return false}
+ let Some(old)=recipe_media(&blocks[i]["media"])else{return false};
+ let Some(credit)=blocks.get(i+1)else{return false};let expected=format!("Foto: {} | {} | {}",old["creator"].as_str().unwrap_or(""),old["license"].as_str().unwrap_or(""),old["alt"].as_str().unwrap_or(""));
+ if credit["kind"]!="source"||credit["text"]!=expected||credit["url"]!=old["sourcePage"]{return false}
+ let mut candidate=old.clone();
+ if style["imageWidth"]=="full"{
+  let Some(w)=content_width.filter(|w|(240..=600).contains(w))else{return false};
+  let (Some(ow),Some(oh))=(old["width"].as_u64(),old["height"].as_u64())else{return false};
+  candidate["width"]=json!(w);candidate["height"]=json!((oh*w+ow/2)/ow);
+  if !redesign_photo_size_matches(&old,&candidate,true){return false}
+ }
+ let move_to=crate::memo_design::redesign_photo_placement(scope);
+ if move_to.is_some_and(|p|style["photoPlacement"]!=p){return false}
+ if move_to.is_some(){
+  let mut pair=blocks.drain(i..i+2).collect::<Vec<_>>();pair[0]["media"]=candidate;
+  let index=crate::memo_design::photo_index(blocks,style);blocks.splice(index..index,pair);
+ }else{blocks[i]["media"]=candidate;}
+ true
+}
 /// Grounded opening counts actual existing ingredient rows and numbered
 /// preparation steps, including steps grouped under subheadings.
 pub(crate) fn redesign_intro_options(title:&str,blocks:&[Value],scope:&str)->Option<Vec<String>>{
@@ -252,7 +283,7 @@ fn weather_memo(data:&Value)->Option<Job>{
 fn recipe_media(v:&Value)->Option<Value>{
     let o=v.as_object()?;if o.len()!=8{return None}
     let file=v["fileUrl"].as_str()?;let page=v["sourcePage"].as_str()?;let creator=v["creator"].as_str()?;let license=v["license"].as_str()?;let license_url=v["licenseUrl"].as_str()?;let width=v["width"].as_u64()?;let height=v["height"].as_u64()?;let alt=v["alt"].as_str()?;
-    if !(50..=470).contains(&width)||!(50..=210).contains(&height)||file.len()>700||page.len()>700||[creator,alt].iter().any(|s|s.trim()!=*s||s.is_empty()||s.chars().count()>160||s.contains('|')||s.chars().any(|c|c.is_control())){return None}
+    if !(50..=600).contains(&width)||!(50..=700).contains(&height)||file.len()>700||page.len()>700||[creator,alt].iter().any(|s|s.trim()!=*s||s.is_empty()||s.chars().count()>160||s.contains('|')||s.chars().any(|c|c.is_control())){return None}
     let license_expected=match license{"CC BY 4.0"=>"https://creativecommons.org/licenses/by/4.0/","CC BY 3.0"=>"https://creativecommons.org/licenses/by/3.0/","CC BY 2.0"=>"https://creativecommons.org/licenses/by/2.0/","CC BY-SA 4.0"=>"https://creativecommons.org/licenses/by-sa/4.0/","CC BY-SA 3.0"=>"https://creativecommons.org/licenses/by-sa/3.0/","CC BY-SA 2.0"=>"https://creativecommons.org/licenses/by-sa/2.0/","CC0 1.0"=>"https://creativecommons.org/publicdomain/zero/1.0/","Public domain"=>"https://creativecommons.org/publicdomain/mark/1.0/",_=>return None};if license_url!=license_expected{return None}
     let f=reqwest::Url::parse(file).ok()?;let p=reqwest::Url::parse(page).ok()?;if f.scheme()!="https"||p.scheme()!="https"||f.host_str()!=Some("upload.wikimedia.org")||p.host_str()!=Some("commons.wikimedia.org")||[&f,&p].iter().any(|u|u.port().is_some()||!u.username().is_empty()||u.password().is_some()||u.query().is_some()||u.fragment().is_some()){return None}
     let parts=f.path().strip_prefix("/wikipedia/commons/")?.split('/').collect::<Vec<_>>();if parts.len()!=3||parts[0].len()!=1||parts[1].len()!=2||!parts[1].starts_with(parts[0])||!parts[1].bytes().all(|b|b.is_ascii_hexdigit())||parts[2].is_empty(){return None}
@@ -587,6 +618,16 @@ pub(crate) fn configure(cfg:&mut Value){let p=cfg["system_prompt"].as_str().unwr
 #[test]fn redesign_additions_require_exact_existing_public_proof(){
  let blocks=vec![json!({"kind":"heading","text":"Ingrediënten"}),json!({"kind":"paragraph","text":"200 g bloem"}),json!({"kind":"paragraph","text":"100 ml melk"}),json!({"kind":"heading","text":"Bereiding"}),json!({"kind":"paragraph","text":"1. Meng de ingrediënten."}),json!({"kind":"paragraph","text":"2. Laat rusten."}),json!({"kind":"source","text":"Fictief gerecht","url":"https://nl.wikibooks.org/wiki/Kookboek/Fictief_gerecht"})];
  assert!(redesign_intro("Fictief gerecht",&blocks,"Maak mooier").is_none());assert_eq!(redesign_intro("Fictief gerecht",&blocks,"Maak een intro").unwrap()["text"],"Aan de slag met Fictief gerecht: 2 ingrediënten en benodigdheden, met de bereiding in 2 stappen.");assert!(redesign_media_context("Fictief gerecht",&blocks,"Zonder foto").is_none());assert!(redesign_media_context("Privé titel",&blocks,"Voeg foto toe").is_none());assert_eq!(redesign_media_context("Fictief gerecht",&blocks,"Voeg foto toe").unwrap().subject,"Fictief gerecht");let mut bad=blocks.clone();bad[6]["url"]=json!("https://nl.wikibooks.org/wiki/Kookboek/Andere");assert!(redesign_media_context("Fictief gerecht",&bad,"Voeg foto toe").is_none());
+}
+#[test]fn redesign_confirmed_photo_geometry_and_order(){
+ let media=json!({"fileUrl":"https://upload.wikimedia.org/wikipedia/commons/a/ab/Fixture.jpg","sourcePage":"https://commons.wikimedia.org/wiki/File:Fixture.jpg","creator":"Fixture fotograaf","license":"CC BY 4.0","licenseUrl":"https://creativecommons.org/licenses/by/4.0/","width":280,"height":210,"alt":"Fixture foto"});
+ let photo=json!({"kind":"image","text":"","media":media});let credit=json!({"kind":"source","text":"Foto: Fixture fotograaf | CC BY 4.0 | Fixture foto","url":"https://commons.wikimedia.org/wiki/File:Fixture.jpg"});
+ let lead=json!({"kind":"paragraph","text":"Fictieve intro."});let body=json!({"kind":"heading","text":"Fictieve bereiding"});
+ let old=vec![lead.clone(),photo.clone(),credit.clone(),body.clone()];let style=json!({"imageWidth":"full","photoPlacement":"opening"});
+ let scope="Foto vóór de intro over de volle breedte.";
+ let mut b=old.clone();assert!(redesign_existing_photo(&mut b,scope,&style,Some(468)));assert_eq!(b[0]["media"]["width"],468);assert_eq!(b[0]["media"]["height"],351);assert_eq!(b[1],credit);assert_eq!(b[2],lead);assert_eq!(b[3],body);assert!(redesign_photo_size_matches(&photo["media"],&b[0]["media"],true));assert!(!redesign_photo_size_matches(&photo["media"],&b[0]["media"],false));
+ let mut bad=b[0]["media"].clone();bad["height"]=json!(300);assert!(!redesign_photo_size_matches(&photo["media"],&bad,true));bad=b[0]["media"].clone();bad["creator"]=json!("Anders");assert!(!redesign_photo_size_matches(&photo["media"],&bad,true));
+ let mut missing=old.clone();assert!(!redesign_existing_photo(&mut missing,scope,&style,None));assert_eq!(missing,old);
 }
 #[test]fn redesign_explicit_enrichment_uses_preserved_content(){
  let title="Fictief gerecht";
