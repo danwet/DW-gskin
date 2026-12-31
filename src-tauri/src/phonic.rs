@@ -492,6 +492,12 @@ fn retry_delivery(memo:Option<bool>,complete:bool,read_aloud:bool,answer:&str)->
     (text.into(),false)
 }
 static AUTO_RESEARCH_WORKER:Mutex<Option<String>>=Mutex::new(None);
+// Only an actual auto worker that lost its captured lock epoch may record
+// a still-running root here. No raw private content, no external action.
+static AUTO_RESEARCH_INTERRUPTED:Mutex<Vec<(String,String)>>=Mutex::new(Vec::new());
+fn remember_interrupted_auto(owner:&str,root:&str){
+    if let Ok(mut pending)=AUTO_RESEARCH_INTERRUPTED.lock(){let entry=(owner.to_owned(),root.to_owned());if !pending.contains(&entry){pending.push(entry);}}
+}
 pub(crate) fn queue_research_continuation(owner:&str,root:&str)->bool{
     if !crate::assignment_register::queue_auto_research(owner,root){return false}
     ensure_research_continuation_worker(owner);true
@@ -500,13 +506,19 @@ fn ensure_research_continuation_worker(owner:&str){
     if !notes_background_ok(owner){return}
     let owner=owner.to_owned();let Ok(mut slot)=AUTO_RESEARCH_WORKER.lock()else{return};if slot.as_deref()==Some(owner.as_str()){return}*slot=Some(owner.clone());drop(slot);
     tauri::async_runtime::spawn(async move{
-        let mut seeded=false;
+        let mut seeded=false;let mut recovered=false;let mut recovery_errors=0;
         loop{
             if ACCOUNT.lock().ok().and_then(|a|a.clone())!=identity(&owner){break}
             if crate::screen_lock::locked(){tokio::time::sleep(Duration::from_secs(30)).await;continue}
             if !notes_background_ok(&owner){break}
             if !seeded{crate::assignment_register::seed_stopped_auto(&owner);seeded=true;}
             if actief()||RESEARCH_JOBS.lock().ok().is_none_or(|j|!j.is_empty()){tokio::time::sleep(Duration::from_secs(30)).await;continue}
+            let observed=AUTO_RESEARCH_INTERRUPTED.lock().ok().map(|p|p.iter().filter(|(o,_)|o==&owner).map(|(_,r)|r.clone()).collect::<Vec<_>>()).unwrap_or_default();
+            if !recovered||!observed.is_empty(){
+                if !crate::assignment_register::recover_interrupted_auto(&owner,&observed){recovery_errors+=1;if recovery_errors>=3{break}tokio::time::sleep(Duration::from_secs(30)).await;continue}
+                recovered=true;recovery_errors=0;
+                if let Ok(mut pending)=AUTO_RESEARCH_INTERRUPTED.lock(){pending.retain(|(o,r)|o!=&owner||!observed.contains(r));}
+            }
             let Some((reference,root,product,due))=crate::assignment_register::next_auto_research(&owner)else{break};
             let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs();
             if due>now{tokio::time::sleep(Duration::from_secs((due-now).min(60))).await;continue}
@@ -955,9 +967,13 @@ fn requested_place_route(turn:&str)->Option<String>{
     let words:Vec<&str>=turn.split_whitespace().collect();
     let normalized:Vec<String>=words.iter().map(|w|w.trim_matches(|c:char|!c.is_alphabetic()).to_lowercase()).collect();
     if normalized.iter().any(|w|matches!(w.as_str(),"niet"|"geen"|"misschien"|"of"|"waarom"|"voorbeeld"|"werk"|"kantoor"|"huis"|"thuis"|"vanaf"|"via"|"fiets"|"fietsen"|"lopen"|"trein"|"wandel")){return None}
-    let marker=normalized.windows(2).position(|w|matches!(w[0].as_str(),"route"|"autoroute")&&w[1]=="naar")?;
-    let start=marker+2;
-    let end=(start..words.len()).find(|&i|matches!(normalized[i].as_str(),"zien"|"tonen"|"tekenen"|"berekenen"|"alsjeblieft"|"alstublieft"|"graag")||
+    let start=normalized.iter().enumerate().find_map(|(i,w)|{
+        if !matches!(w.as_str(),"route"|"autoroute"){return None}
+        if normalized.get(i+1).is_some_and(|x|x=="naar"){return Some(i+2)}
+        if normalized.get(i+1).is_some_and(|x|matches!(x.as_str(),"zien"|"tonen"|"tekenen"|"berekenen"|"weergeven"))&&normalized.get(i+2).is_some_and(|x|x=="naar"){return Some(i+3)}
+        None
+    })?;
+    let end=(start..words.len()).find(|&i|matches!(normalized[i].as_str(),"zien"|"tonen"|"tekenen"|"berekenen"|"weergeven"|"alsjeblieft"|"alstublieft"|"graag")||
         normalized.get(i..i+3).is_some_and(|part|part==["op","de","kaart"])).unwrap_or(words.len());
     let place=words[start..end].join(" ");
     let place=place.trim_end_matches(['.','?','!']);
@@ -1606,9 +1622,14 @@ fn launch_native_retry_mode(owner:String,reference:&str,retry:crate::assignment_
                 let deep=crate::public_info::deep_research_requested(&retry.mode,&retry.query,&retry.question,None);
                 if note_requested&&deep{let _=crate::notes_voice::extend_background_deep(&owner,id);}
                 let acknowledgement=if note_requested{"Ik hervat het onderzoek voor je memo. Je kunt de verbinding sluiten."}else{"Ik hervat de opdracht op de achtergrond. Je kunt de verbinding sluiten."};
+                let research_epoch=crate::screen_lock::epoch();
                 tauri::async_runtime::spawn(async move{let mut capture=None;let lookup=crate::public_info::answer_capture_registered(&owner,&retry.mode,&retry.query,&retry.question,&mut capture,None,true,Some(&retry.root_id));
                     let budget=if deep{crate::public_info::DEEP_RESEARCH_MAX_SECS}else{105};
-                    let (answer,items)=tokio::select!{v=tokio::time::timeout(std::time::Duration::from_secs(budget),lookup)=>v.unwrap_or_else(|_|("De openbare bron reageerde niet op tijd.".into(),json!([]))),_=async{while research_current(id,&identity){tokio::time::sleep(std::time::Duration::from_millis(100)).await;}}=>{if note_requested{crate::notes_voice::cancel_background();}crate::assignment_register::transition(&owner,&retry.root_id,"unknown","interrupted");return}};
+                    let (answer,items)=tokio::select!{v=tokio::time::timeout(std::time::Duration::from_secs(budget),lookup)=>v.unwrap_or_else(|_|("De openbare bron reageerde niet op tijd.".into(),json!([]))),_=async{while research_current(id,&identity){tokio::time::sleep(std::time::Duration::from_millis(100)).await;}}=>{if note_requested{crate::notes_voice::cancel_background();}if automatic{remember_interrupted_auto(&owner,&retry.root_id);}let _=crate::assignment_register::transition(&owner,&retry.root_id,"unknown","interrupted");return}};
+                    if automatic&&crate::screen_lock::epoch()!=research_epoch{
+                        if note_requested{crate::notes_voice::cancel_background();}
+                        remember_interrupted_auto(&owner,&retry.root_id);let _=finish_research(id,&identity);return;
+                    }
                     if !finish_research(id,&identity){return}
                     let complete=crate::public_info::research_complete(capture.as_ref());
                     if capture.as_ref().is_some_and(|d|d["entity_choices"].is_array()){
@@ -2787,6 +2808,9 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
     }
     #[test] fn public_route_uses_actual_spoken_place(){
         assert_eq!(requested_place_route("Laat mij de route naar Antwerpen zien").as_deref(),Some("Antwerpen"));
+        assert_eq!(requested_place_route("Laat me een route zien naar Antwerpen").as_deref(),Some("Antwerpen"));
+        assert_eq!(requested_place_route("Kun je de route tonen naar Bergen op Zoom?").as_deref(),Some("Bergen op Zoom"));
+        assert_eq!(requested_place_route("Laat de route zien naar Antwerpen in België").as_deref(),Some("Antwerpen in België"));
         assert_eq!(requested_place_route("Toon de autoroute naar Antwerpen, België.").as_deref(),Some("Antwerpen, België"));
         assert_eq!(requested_place_route("Toon de route naar Bergen op Zoom op de kaart").as_deref(),Some("Bergen op Zoom"));
         assert_eq!(requested_place_route("Toon de route naar Meir 10, Antwerpen").as_deref(),Some("Meir 10, Antwerpen"));

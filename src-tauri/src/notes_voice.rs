@@ -268,7 +268,9 @@ fn research_job(query:&str,data:&Value,answer:&str)->Option<Job>{
             blocks.push(json!({"kind":"heading","text":heading}));
             let mut step=0;for p in parts{let t=clean_text(p.as_str()?,4000);if t.is_empty(){return None}if t.ends_with(':')&&t.len()<80{blocks.push(json!({"kind":"subheading","text":t.trim_end_matches(':')}));continue}let text=if key=="bereiding"{step+=1;format!("{}. {}",step,t)}else{t};blocks.push(json!({"kind":"paragraph","text":text}));}
         }
-        blocks.push(json!({"kind":"paragraph","text":"Recept uit Wikibooks Kookboek (CC BY-SA)."}));
+        let source_url=reqwest::Url::parse(first["url"].as_str()?).ok()?;let host=source_url.host_str()?;
+        let credit=if matches!(host,"nl.wikibooks.org"|"en.wikibooks.org")&&first["licentie"]=="CC BY-SA"{"Recept uit Wikibooks Kookboek (CC BY-SA).".to_owned()}else{format!("Recept op basis van {host}; bereidingsstappen in eigen woorden gecontroleerd.")};
+        blocks.push(json!({"kind":"paragraph","text":credit}));
     }else{
         blocks.push(json!({"kind":"heading","text":"Onderzoeksuitkomst"}));
         let answer=clean_text(answer,1200);if !answer.is_empty(){blocks.push(json!({"kind":"paragraph","text":answer}));}

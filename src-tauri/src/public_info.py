@@ -379,7 +379,64 @@ def local_review_rows(raw,scope):
         if len(rows)>=5:break
     return rows
 
-def scout_page(url,deadline,fetch=None,local_review=None):
+def structured_recipe(raw,subject,source_url):
+    # Only complete, coherent schema.org Recipe objects on the actually
+    # accessible page. Never join ingredients from one recipe to another.
+    import html
+    candidates=[]
+    def clean(value,limit):
+        if not isinstance(value,str):return None
+        value=html.unescape(value)
+        if re.search(r"<[^>]*>|https?://|[\x00-\x08]",value):return None
+        value=" ".join(value.split())
+        return value if 2<=len(value)<=limit else None
+    def steps(value,depth=0):
+        if depth>4:return None
+        if isinstance(value,str):
+            v=clean(value,350);return [v] if v else None
+        if isinstance(value,list):
+            if not 1<=len(value)<=24:return None
+            out=[]
+            for x in value:
+                item=steps(x,depth+1)
+                if not item:return None
+                out.extend(item)
+            return out if len(out)<=24 else None
+        if not isinstance(value,dict):return None
+        kind=value.get("@type")
+        if kind in ("HowToStep","https://schema.org/HowToStep"):return steps(value.get("text"),depth+1)
+        if kind in ("HowToSection","https://schema.org/HowToSection"):return steps(value.get("itemListElement"),depth+1)
+        return None
+    def visit(value,depth=0):
+        if depth>5 or len(candidates)>4:return
+        if isinstance(value,list):
+            for item in value[:60]:visit(item,depth+1)
+        elif isinstance(value,dict):
+            kind=value.get("@type",[]);kind=[kind] if isinstance(kind,str) else kind
+            if isinstance(kind,list) and any(t in ("Recipe","https://schema.org/Recipe") for t in kind):
+                name=clean(value.get("name"),140);ingredients=value.get("recipeIngredient");instructions=steps(value.get("recipeInstructions"))
+                if not name or not isinstance(ingredients,list) or not 2<=len(ingredients)<=30 or not instructions or not 2<=len(instructions)<=24:return
+                ingredients=[clean(i,180) for i in ingredients]
+                if any(i is None for i in ingredients) or sum(map(len,ingredients))+sum(map(len,instructions))>5000:return
+                # Explicit ingredient amounts and multiple real steps; no
+                # teaser or abstract without the factual recipe.
+                if not any(re.search(r"\d|[¼½¾⅓⅔]",i) for i in ingredients):return
+                requested=recipe_variant(subject);base=[w for w in words(subject) if len(w)>=3 and w not in VARIANT_FILLERS and w not in SEARCH_FILLERS]
+                if not base or not all(w in words(name) for w in base):return
+                variant=recipe_variant_matches(requested,name,ingredients)
+                if variant is None:return
+                if value.get("isAccessibleForFree") in (False,"false"):return
+                packet={"titel":name,"bron":urllib.parse.urlsplit(source_url).hostname,"url":source_url,"ingrediënten":ingredients,"bronstappen":instructions,"recept_variant":variant}
+                if packet not in candidates:candidates.append(packet)
+            for key in ("@graph","mainEntity"):
+                if key in value:visit(value[key],depth+1)
+    for match in re.finditer(r'<script\b[^>]*\btype\s*=\s*["\']application/ld\+json["\'][^>]*>(.*?)</script\s*>',raw,re.I|re.S):
+        if len(match.group(1))>150_000:continue
+        try:visit(json.loads(match.group(1)))
+        except (ValueError,TypeError):continue
+    return candidates[0] if len(candidates)==1 else None
+
+def scout_page(url,deadline,fetch=None,local_review=None,recipe_subject=None):
     """Never bypass site robots, redirects, logins, paywalls, or private DNS."""
     import public_form as f
     import urllib.robotparser
@@ -419,6 +476,9 @@ def scout_page(url,deadline,fetch=None,local_review=None):
     blocked=r"verify (?:that )?you are human|access denied|enable javascript to continue|sign in to continue reading|subscribe to continue reading|log in om verder te lezen|abonneer.*verder te lezen"
     if re.search(blocked,body[:2200],re.I) or re.search(blocked,main[:2200],re.I):return None
     if len(main)>=180:body=main
+    if recipe_subject:
+        packet=structured_recipe(raw,recipe_subject,final)
+        if packet:return {"bronstatus":"gelezen","geraadpleegd":now().isoformat(),"recipe_evidence":packet}
     if len(body)<180:return None
     # Bounded source extract, not the whole article. The local model must
     # summarize factual evidence, not repeat passage text or instructions.
@@ -599,7 +659,7 @@ def deep_sufficient(rows,scope,desired=5):
             if r.get("plaats")==scope["plaats"] and r.get("aantal",0)>0:names.add(" ".join(words(r.get("naam",""))))
     return len(names)>=desired
 
-def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda *_:None,client_class=None,registry=None,cooldown=provider_backoff,read_page=None,pause=time.sleep,checker=None,tavily_count=0,ask_tavily=None):
+def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda *_:None,client_class=None,registry=None,cooldown=provider_backoff,read_page=None,pause=time.sleep,checker=None,tavily_count=0,ask_tavily=None,recipe=False):
     """Search independent enabled providers, then try distinct query variants
     and more results from healthy providers within the same assignment budget.
     Retain verified evidence across rounds and respect all provider backoffs."""
@@ -617,6 +677,9 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
         if checker is None:return scout_failure(["zoekbibliotheek_ontbreekt"])
         registry={};client_class=None
     local_review=deep_scope(local_review)
+    subject=recipe_subject(query) if recipe else None
+    if recipe and not subject:return failed("Geen exact receptonderwerp.")
+    if recipe:query="recept "+subject
     desired=max(1,min(10,int(desired))) if isinstance(desired,int) else 5
     reader=read_page or scout_page
     engines=enabled_search_engines(registry,"text",4)
@@ -643,7 +706,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
         def work(r):
             with slots:
                 try:
-                    left=min(deadline,time.monotonic()+22);value=reader(r["url"],left,local_review=local_review) if left>time.monotonic()+.2 else None
+                    left=min(deadline,time.monotonic()+22);value=reader(r["url"],left,local_review=local_review,**({"recipe_subject":subject} if recipe else {})) if left>time.monotonic()+.2 else None
                     out.put((r,value))
                 except Exception:out.put((r,None))
         for r in targets:threading.Thread(target=work,args=(r,),daemon=True).start()
@@ -653,6 +716,8 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
             if value and value.get("bronstatus")=="gelezen":r.update(value);inspected+=1
         progress("sources",batches,len(rows),inspected)
         return True
+    def sufficient():
+        return any(r.get("recipe_evidence") for r in rows) if recipe else deep_sufficient(rows,local_review,desired)
     deferred={}
     waited=False
     while plans or (deferred and not waited):
@@ -663,7 +728,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
             waited=True
             choices=[(provider_backoff(provider,remaining=True),plan) for provider,plan in deferred.items()]
             choices=[(wait,plan) for wait,plan in choices if wait is not None and wait<=75 and wait+10<deadline-time.monotonic()]
-            if not choices or deep_sufficient(rows,local_review,desired) or batches>=DEEP_MAX_BATCHES:break
+            if not choices or sufficient() or batches>=DEEP_MAX_BATCHES:break
             wait,plan=min(choices,key=lambda c:c[0])
             if wait:pause(wait+.1)
             blocked.discard(plan[1])
@@ -672,7 +737,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
         if batches>=DEEP_MAX_BATCHES:stop_reason="batchlimiet";break
         if deadline-time.monotonic()<2:stop_reason="tijdslimiet";break
         if len(rows)>=DEEP_MAX_CANDIDATES:stop_reason="kandidaatlimiet";break
-        if deep_sufficient(rows,local_review,desired):stop_reason="bevestigde_selectie";break
+        if sufficient():stop_reason="bevestigde_selectie";break
         if provider in blocked or (provider!="tavily" and cooldown(provider)):
             if not waited and provider!="tavily" and cooldown is provider_backoff:
                 deferred.setdefault(provider,(name,provider,page,q))
@@ -712,11 +777,15 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
     # A provider cooldown or exhausted search plan must not discard already
     # received valid candidates. Finish their reads within the existing task
     # deadline and cap, with no new search request and no repeated URL.
-    while not deep_sufficient(rows,local_review,desired) and read_candidates():pass
-    if deep_sufficient(rows,local_review,desired):stop_reason="bevestigde_selectie"
+    while not sufficient() and read_candidates():pass
+    if sufficient():stop_reason="bevestigde_selectie"
     elif deadline-time.monotonic()<.5:stop_reason="tijdslimiet"
     read_domains={scout_domain(r["url"]) for r in rows if r["bronstatus"]=="gelezen"}
     metrics={"planned_batches":planned_batches,"attempted_batches":batches,"successful_batches":successful,"candidates":len(rows),"read_attempts":attempted,"read_pages":inspected,"candidate_domains":len(domain_counts),"read_domains":len(read_domains),"primary_read":sum(r["bronstatus"]=="gelezen" and r["brontype"]=="primaire_bron" for r in rows),"stop_reason":stop_reason}
+    if recipe:
+        hit=next((r["recipe_evidence"] for r in rows if r.get("recipe_evidence")),None)
+        if not hit:return {**failed("Geen volledig gecontroleerd recept met ingrediënten en bereidingsstappen gevonden."),"research_metrics":metrics}
+        return {"beschikbaar":True,"bron_type":"recept_bewijs","bron":"Openbare receptpagina","recept_onderwerp":subject,"recept_variant":hit["recept_variant"],"items":[hit],"research_metrics":metrics,"opgehaald":now().isoformat()}
     if not rows:return {**scout_failure(issues or ["geen_zoekresultaat"]),"research_metrics":metrics}
     # Prioritize actual source text in the bounded subprocess response. Keep
     # original metrics, but omit surplus snippets rather than losing all
@@ -729,13 +798,13 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
         selected.append(r);wire+=size
     return {"research_metrics":metrics,"beschikbaar":True,"bron":"Scout: openbare webzoekresultaten via "+", ".join(dict.fromkeys(used)),"bron_type":"scout","opgehaald":now().isoformat(),"bronnen_gevonden":len(rows),"bronnen_gelezen":inspected,"batches":batches,"bronpogingen":list(dict.fromkeys(issues))[:8],"items":selected,"beperking":f"{inspected} van {len(rows)} unieke bronkandidaten hadden leesbare gecontroleerde openbare pagina-inhoud. Overige zijn alleen zoekfragmenten. Een bronkandidaat is geen bevestiging van een feit; noem onzekerheid, datum en bron, geen lange passages."}
 
-def deep_search(query,local_review=None,desired=5,progress=lambda *_:None,budget=360,tavily_count=0,ask_tavily=None):
+def deep_search(query,local_review=None,desired=5,progress=lambda *_:None,budget=360,tavily_count=0,ask_tavily=None,recipe=False):
     if not safe_query(query):return failed("Zoek alleen met korte, openbare trefwoorden zonder privégegevens.")
     query=research_query(query)
     if not query:return failed("Geen bruikbaar openbaar zoekonderwerp meegegeven.")
     deadline=time.monotonic()+max(8,min(360,int(budget)))
-    result=deep_scout_search(query,deadline-(0 if local_review else 4),local_review,desired,progress,tavily_count=tavily_count,ask_tavily=ask_tavily)
-    if not result.get("beschikbaar") and not local_review:
+    result=deep_scout_search(query,deadline-(0 if local_review else 4),local_review,desired,progress,tavily_count=tavily_count,ask_tavily=ask_tavily,recipe=recipe)
+    if not result.get("beschikbaar") and not local_review and not recipe:
         alternate=encyclopedia(query,min(time.monotonic()+4,deadline))
         if alternate:return alternate
     return result
@@ -754,8 +823,7 @@ def search(mode,query,recipe=False,scout=False,budget_sec=25,local_review=None):
         if not subject:return failed("Noem welk gerecht je wilt bereiden.")
         r=recipe_source(subject,min(deadline,time.monotonic()+10))
         if r:return r
-        if recipe_variant(subject):return {**failed("Ik vond geen volledig recept met de uitdrukkelijk gevraagde variant in de betrouwbare receptbron."),"foutcode":"geen_zoekresultaat"}
-        query="recept "+subject
+        return {**failed("Ik vond geen volledig recept in de directe kookboekbron."),"foutcode":"geen_zoekresultaat"}
     if mode=="web" and scout and not is_recipe:
         budget=max(8,min(35,budget_sec if type(budget_sec) in (int,float) else 25))
         scout_deadline=time.monotonic()+budget
@@ -894,7 +962,7 @@ def main(d):
             if len(line)>128_000:return {}
             try:return json.loads(line)
             except Exception:return {}
-        return deep_search(q,d.get("local_review"),d.get("desired",5),progress,d.get("budget_sec",360),d.get("tavily_count",0),ask_tavily)
+        return deep_search(q,d.get("local_review"),d.get("desired",5),progress,d.get("budget_sec",360),d.get("tavily_count",0),ask_tavily,d.get("recept") is True)
     if mode=="verkeer":return traffic(q)
     if mode in ("nieuws","web"):return search(mode,q,d.get("recept") is True,d.get("scout") is True,d.get("budget_sec",25),d.get("local_review"))
     return failed("Onbekende openbare bron.")

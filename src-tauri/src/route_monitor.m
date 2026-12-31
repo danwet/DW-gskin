@@ -340,6 +340,53 @@ typedef struct {double lat;double lon;double radius;} FocusMapPlace;
 static NSString *normaliseerPubliekePlaats(NSString *s){
     return normaliseer([s stringByFoldingWithOptions:NSDiacriticInsensitiveSearch locale:[NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"]]);
 }
+// Accept the provider's exact municipal locality (not a similarly named street
+// or a province). Filter all candidates first; multiple distinct exact places
+// remain ambiguous. Only geographically equivalent duplicate municipal entries
+// can be coalesced, and the original provider coordinate is returned.
+static BOOL publiekePlaatsKandidaat(CLPlacemark *p,NSArray<NSString*> *parts,NSString *n,NSString **label){
+    NSString *primary=normaliseerPubliekePlaats(parts.firstObject);
+    NSString *candidate=[n isEqualToString:@"land"]?p.country:p.locality;
+    BOOL address=[n isEqualToString:@"routeplaats"]&&p.thoroughfare.length&&p.subThoroughfare.length;
+    if(address){
+        NSString *street=[NSString stringWithFormat:@"%@ %@",p.thoroughfare,p.subThoroughfare];
+        NSString *addressCity=[street stringByAppendingFormat:@" %@",p.locality?:@""];
+        BOOL matchesStreet=[normaliseerPubliekePlaats(street) isEqualToString:primary]&&parts.count>1;
+        BOOL matchesCity=p.locality.length&&[normaliseerPubliekePlaats(addressCity) isEqualToString:primary];
+        if(!(matchesStreet||matchesCity))return NO;
+        candidate=parts.firstObject;
+    }else if(![n isEqualToString:@"land"]&&(p.thoroughfare.length||p.subThoroughfare.length))return NO;
+    if(!candidate.length||![normaliseerPubliekePlaats(candidate) isEqualToString:primary]||!p.location||!CLLocationCoordinate2DIsValid(p.location.coordinate))return NO;
+    NSArray<NSString*> *region=@[normaliseerPubliekePlaats(p.locality?:@""),normaliseerPubliekePlaats(p.subAdministrativeArea?:@""),normaliseerPubliekePlaats(p.administrativeArea?:@""),normaliseerPubliekePlaats(p.country?:@""),normaliseerPubliekePlaats(p.ISOcountryCode?:@""),normaliseerPubliekePlaats(p.postalCode?:@""),normaliseerPubliekePlaats([NSString stringWithFormat:@"%@ %@",p.postalCode?:@"",p.locality?:@""])];
+    for(NSUInteger i=1;i<parts.count;i++){NSString *part=normaliseerPubliekePlaats(parts[i]);if(!part.length||![region containsObject:part])return NO;}
+    if(label)*label=candidate;
+    return YES;
+}
+static NSArray<NSString*> *publiekeIdentiteit(CLPlacemark *p){
+    return @[normaliseerPubliekePlaats(p.locality?:@""),normaliseerPubliekePlaats(p.subAdministrativeArea?:@""),normaliseerPubliekePlaats(p.administrativeArea?:@""),normaliseerPubliekePlaats(p.ISOcountryCode?:p.country?:@""),normaliseerPubliekePlaats(p.thoroughfare?:@""),normaliseerPubliekePlaats(p.subThoroughfare?:@"")];
+}
+static CLPlacemark *publiekePlaatsKies(NSArray<CLPlacemark*> *rows,NSString *q,NSString *n,NSString **label,int *status){
+    NSArray<NSString*> *parts=[q componentsSeparatedByString:@","];
+    CLPlacemark *chosen=nil;NSString *chosenLabel=nil;
+    for(CLPlacemark *p in rows){
+        NSString *candidate=nil;if(!publiekePlaatsKandidaat(p,parts,n,&candidate))continue;
+        if(!chosen){chosen=p;chosenLabel=candidate;continue;}
+        // Exact full identity and near-identical center only, never choose
+        // between different towns merely because one is closer/popular.
+        if(![publiekeIdentiteit(chosen) isEqual:publiekeIdentiteit(p)]||[chosen.location distanceFromLocation:p.location]>250.0){*status=5;return nil;}
+    }
+    if(!chosen&&parts.count==1&&[n isEqualToString:@"routeplaats"]){
+        // Natural speech e.g. "Antwerpen in België": only accept a split
+        // when the same returned candidate verifies both exact components.
+        NSRange separator=[q rangeOfString:@" in " options:NSCaseInsensitiveSearch|NSBackwardsSearch];
+        if(separator.location!=NSNotFound&&separator.location>0&&NSMaxRange(separator)<q.length){
+            NSString *qualified=[NSString stringWithFormat:@"%@, %@",[q substringToIndex:separator.location],[q substringFromIndex:NSMaxRange(separator)]];
+            return publiekePlaatsKies(rows,qualified,n,label,status);
+        }
+    }
+    if(chosen){*label=chosenLabel;*status=1;}else *status=2;
+    return chosen;
+}
 static int publiekePlaatsFout(NSError *error){
     if([error.domain isEqualToString:kCLErrorDomain]&&(error.code==kCLErrorGeocodeFoundNoResult||error.code==kCLErrorGeocodeFoundPartialResult))return 2;
     return 4;
@@ -361,27 +408,15 @@ int focus_map_public_place(const char *query,const char *level,FocusMapPlace *ou
                     BOOL qualified=YES;NSArray<NSString*> *parts=[q componentsSeparatedByString:@","];NSString *region=normaliseer([@[item.placemark.locality?:@"",item.placemark.administrativeArea?:@"",item.placemark.country?:@""] componentsJoinedByString:@" "]);
                     for(NSUInteger i=1;i<parts.count;i++){NSString *part=normaliseer(parts[i]);if(part.length&&![region containsString:part])qualified=NO;}
                     if(qualified)[matches addObject:item];}}
-                if(error){status=publiekePlaatsFout(error);finish(invalid,nil,0);return;}if(matches.count!=1){finish(invalid,nil,0);return;}MKMapItem *item=matches.firstObject;finish(item.placemark.coordinate,item.name,0);
+                if(error){status=publiekePlaatsFout(error);finish(invalid,nil,0);return;}if(matches.count!=1){if(matches.count>1)status=5;finish(invalid,nil,0);return;}MKMapItem *item=matches.firstObject;finish(item.placemark.coordinate,item.name,0);
             }];
         }else{
             geocoder=[CLGeocoder new];
             NSLocale *locale=[n isEqualToString:@"routeplaats"]?[NSLocale localeWithLocaleIdentifier:@"nl_NL"]:nil;
             [geocoder geocodeAddressString:q inRegion:nil preferredLocale:locale completionHandler:^(NSArray<CLPlacemark*> *rows,NSError *error){
-                if(done)return;if(error){status=publiekePlaatsFout(error);finish(invalid,nil,0);return;}if(rows.count!=1){finish(invalid,nil,0);return;}CLPlacemark *p=rows.firstObject;
-                NSArray<NSString*> *parts=[q componentsSeparatedByString:@","];
-                NSString *primary=normaliseerPubliekePlaats(parts.firstObject);
-                NSString *candidate=[n isEqualToString:@"land"]?p.country:p.locality;
-                BOOL address=[n isEqualToString:@"routeplaats"]&&p.thoroughfare.length&&p.subThoroughfare.length;
-                if(address){
-                    NSString *street=[NSString stringWithFormat:@"%@ %@",p.thoroughfare,p.subThoroughfare];
-                    NSString *addressCity=[street stringByAppendingFormat:@" %@",p.locality?:@""];
-                    BOOL matchesStreet=[normaliseerPubliekePlaats(street) isEqualToString:primary]&&parts.count>1;
-                    BOOL matchesCity=p.locality.length&&[normaliseerPubliekePlaats(addressCity) isEqualToString:primary];
-                    if(matchesStreet||matchesCity)candidate=parts.firstObject;
-                }
-                if(!candidate.length||![normaliseerPubliekePlaats(candidate) isEqualToString:primary]){finish(invalid,nil,0);return;}
-                NSArray<NSString*> *region=@[normaliseerPubliekePlaats(p.locality?:@""),normaliseerPubliekePlaats(p.administrativeArea?:@""),normaliseerPubliekePlaats(p.country?:@""),normaliseerPubliekePlaats(p.postalCode?:@""),normaliseerPubliekePlaats([NSString stringWithFormat:@"%@ %@",p.postalCode?:@"",p.locality?:@""])];
-                for(NSUInteger i=1;i<parts.count;i++){NSString *part=normaliseerPubliekePlaats(parts[i]);if(part.length&&![region containsObject:part]){finish(invalid,nil,0);return;}}
+                if(done)return;if(error){status=publiekePlaatsFout(error);finish(invalid,nil,0);return;}
+                NSString *candidate=nil;CLPlacemark *p=publiekePlaatsKies(rows,q,n,&candidate,&status);
+                if(!p){finish(invalid,nil,0);return;}
                 double radius=[p.region isKindOfClass:CLCircularRegion.class]?((CLCircularRegion*)p.region).radius:0;finish(p.location.coordinate,candidate,radius);
             }];
         }

@@ -43,6 +43,20 @@ class PublicSources(unittest.TestCase):
                 self.assertIs(m.search("web",query,False),fixture);self.assertEqual(direct.call_args.args[0],"oliebollen")
         self.assertEqual(m.recipe_subject("vegetarisch lasagnerecept voor morgen"),"vegetarisch lasagne")
 
+    def test_structured_recipe_graph_steps_and_access(self):
+        import json
+        page={"@context":"https://schema.org","@graph":[{"@type":"Recipe","name":"Oliebollen","recipeIngredient":["500 g bloem","300 ml melk"],"recipeInstructions":[{"@type":"HowToSection","itemListElement":[{"@type":"HowToStep","text":"Meng de 500 g bloem met 300 ml melk."},{"@type":"HowToStep","text":"Laat het mengsel 45 minuten rijzen."}]}]}]}
+        def markup(value):return '<main><p>Een openbaar kookrecept met alle ingrediënten en bereidingsstappen.</p></main><script type="application/ld+json">'+json.dumps(value)+'</script>'
+        url="https://example.com/oliebollen"
+        packet=m.structured_recipe(markup(page),"oliebollen",url);self.assertEqual(packet["ingrediënten"],["500 g bloem","300 ml melk"]);self.assertEqual(len(packet["bronstappen"]),2)
+        self.assertIsNone(m.structured_recipe(markup(page),"appelbeignets",url));self.assertIsNone(m.structured_recipe(markup(page),"vegan oliebollen",url))
+        ambiguous={"@graph":page["@graph"]+[{**page["@graph"][0],"recipeIngredient":["600 g bloem","300 ml melk"]}]};self.assertIsNone(m.structured_recipe(markup(ambiguous),"oliebollen",url))
+        incomplete={"@graph":[{**page["@graph"][0],"recipeInstructions":[]}]};self.assertIsNone(m.structured_recipe(markup(incomplete),"oliebollen",url))
+        def fetch(raw,origin,**kw):return raw,("User-agent: *\nAllow: /" if kw.get("robots") else markup(page))
+        result=m.scout_page(url,time.monotonic()+3,fetch=fetch,recipe_subject="oliebollen");self.assertEqual(result["recipe_evidence"],packet)
+        def blocked(raw,origin,**kw):return raw,("User-agent: *\nAllow: /" if kw.get("robots") else markup(page)+'<div class="paywall">Abonneer</div>')
+        self.assertIsNone(m.scout_page(url,time.monotonic()+3,fetch=blocked,recipe_subject="oliebollen"))
+
     def test_scout_relevant_dedup_and_safe_urls(self):
         rows=[{"title":"James Webb infrared astronomy", "href":"https://science.nasa.gov/webb/", "body":"Space telescope observes infrared light"},{"title":"James Webb infrared astronomy", "href":"https://www.nasa.gov/webb/", "body":"NASA telescope measures light"},{"title":"James Webb infrared astronomy", "href":"https://mirror.example.com/webb/", "body":"Space telescope observes infrared light"},{"title":"Infrared science with James Webb", "href":"https://www.esa.int/Science_Exploration/Webb", "body":"European instrument research and observations"},{"title":"James Webb infrared astronomy", "href":"https://127.0.0.1/webb/", "body":"Private"},{"title":"James Webb infrared astronomy", "href":"https://example.com/webb/?token=secret", "body":"Token"},{"title":"James Webb telescope experiences", "href":"https://www.reddit.com/r/space/comments/abc/", "body":"Anecdote"}]
         got=m.scout_candidates(rows,"James Webb infrared astronomy",f.check_url);self.assertEqual(len(got),2);self.assertEqual(got[0]["brontype"],"primaire_bron");self.assertTrue(all(x["bronstatus"]=="zoekfragment" for x in got));self.assertFalse(any("reddit" in x["url"] for x in got));self.assertTrue(any(x["brontype"]=="ervaringsbericht" for x in m.scout_candidates(rows,"James Webb ervaringen",f.check_url)))

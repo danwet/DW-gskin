@@ -384,7 +384,7 @@ async fn werkroute_begrensd(account:&str,start:Option<(f64,f64)>,ingesteld:Optio
 #[repr(C)]struct MapPlace{lat:f64,lon:f64,radius:f64}
 extern "C"{fn focus_map_public_place(query:*const c_char,level:*const c_char,out:*mut MapPlace,label:*mut c_char,size:usize)->i32;}
 static MAP_SLOT:tokio::sync::Mutex<()>=tokio::sync::Mutex::const_new(());
-fn public_place_status(code:i32)->StatusCode{match code{2=>StatusCode::NOT_FOUND,3=>StatusCode::GATEWAY_TIMEOUT,_=>StatusCode::SERVICE_UNAVAILABLE}}
+fn public_place_status(code:i32)->StatusCode{match code{2=>StatusCode::NOT_FOUND,3=>StatusCode::GATEWAY_TIMEOUT,5=>StatusCode::CONFLICT,_=>StatusCode::SERVICE_UNAVAILABLE}}
 extern "C"{fn focus_route_place_polyline(lat:f64,lon:f64,target_lat:f64,target_lon:f64,out:*mut Eta,points:*mut RoutePunt,capacity:usize,count:*mut usize)->i32;}
 pub(crate) async fn route_naar_plaats(account:&str,plaats:&str,epoch:u64)->Result<WerkrouteResultaat,&'static str>{
     let allowed=||crate::verified_work_owner(account)&&crate::screen_lock::permitted(true,epoch);
@@ -397,10 +397,13 @@ pub(crate) async fn route_naar_plaats(account:&str,plaats:&str,epoch:u64)->Resul
             let mut out=MapPlace{lat:0.,lon:0.,radius:0.};
             let mut label=[0 as c_char;256];
             let mut code=unsafe{focus_map_public_place(query.as_ptr(),c"routeplaats".as_ptr(),&mut out,label.as_mut_ptr(),label.len())};
-            if code==2&&!query.as_bytes().iter().any(u8::is_ascii_digit){
-                code=unsafe{focus_map_public_place(query.as_ptr(),c"locatie".as_ptr(),&mut out,label.as_mut_ptr(),label.len())};
+            if matches!(code,2|3|4)&&!query.as_bytes().iter().any(u8::is_ascii_digit){
+                let primary=code;
+                let fallback=unsafe{focus_map_public_place(query.as_ptr(),c"locatie".as_ptr(),&mut out,label.as_mut_ptr(),label.len())};
+                code=if fallback==2&&matches!(primary,3|4){primary}else{fallback};
             }
-            if code!=1||!out.lat.is_finite()||!out.lon.is_finite()||out.lat.abs()>90.||out.lon.abs()>180.{return Err("Apple Maps kon de bestemming niet eenduidig vinden. Noem eventueel ook de stad.")}
+            if code!=1{return Err(match code{2=>"Apple Maps kon de bestemming niet vinden. Noem zo nodig ook het land of een volledig adres.",3=>"Apple Maps reageerde niet op tijd bij het zoeken van de bestemming. Probeer het opnieuw.",5=>"Apple Maps vond meerdere plaatsen met die naam. Noem ook het land of de regio.",_=>"Apple Maps kon de plaatsbepaling tijdelijk niet uitvoeren. Probeer het opnieuw."})}
+            if !out.lat.is_finite()||!out.lon.is_finite()||out.lat.abs()>90.||out.lon.abs()>180.{return Err("Apple Maps gaf geen geldige bestemming terug.")}
             Ok(out)
         }).await.map_err(|_|"De plaatsbepaling is onderbroken.")??
     };
