@@ -4638,7 +4638,7 @@ html.dark .focus-settings-empty-office{background:radial-gradient(ellipse at 50%
   .dark .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-context-vak::before{background:color-mix(in srgb,var(--page) 96%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
   /* In street mode there are no post-its behind the pane: let more cartography
      show through while retaining the same panel bounds and glass treatment. */
-  .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true][data-actief=true]:not([hidden])) .gskin2-context-vak::before{background:color-mix(in srgb,var(--page) 74%,transparent)}
+  .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true][data-actief=true]:not([hidden])) .gskin2-context-vak::before{background:color-mix(in srgb,var(--page) 55%,transparent)}
   .dark .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true][data-actief=true]:not([hidden])) .gskin2-context-vak::before{background:color-mix(in srgb,var(--page) 80%,transparent)}
 
   :root:not(.dark) .gskin2-dashboard:has(>.focus-kaart-achtergrond[data-gereed=true]:not([hidden])) .gskin2-columns:has(.gskin2-sticky-wall,.focus-postit-anker) .gskin2-context-vak::before{backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
