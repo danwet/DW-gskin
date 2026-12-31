@@ -1,5 +1,5 @@
 import type {OfficePerson} from "../components/HermesOffice";
-import {geldigeOpdrachtReferentie,opdrachtStatus,opdrachtSoort} from "./opdrachten-register";
+import {geldigeOpdrachtReferentie,opdrachtStatus,opdrachtSoort,geldigeTeamVoortzetting} from "./opdrachten-register";
 export const officeTijd=(n:number|undefined)=>typeof n==="number"&&Number.isFinite(n)&&n>0?new Date(n*1000).toLocaleString("nl-NL",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Amsterdam"}):null;
 export function officeBron(p:OfficePerson,compact=false){
  const m=p.monitor;if(!m)return [];
@@ -22,6 +22,7 @@ export function officeOpdracht(p:OfficePerson,pendingAvailable:boolean|undefined
  const actual=p.registered_assignment;
  if(actual!==null&&actual!==undefined){
   if(!geldigeOpdrachtReferentie(actual.reference)||!Object.hasOwn(opdrachtStatus,actual.status)||!Object.hasOwn(opdrachtSoort,actual.kind)||!officeTijd(actual.tijd))return {label:"Niet bevestigd",detail:"Opdrachtstatus niet beschikbaar"};
+  if(geldigeTeamVoortzetting(actual))return {label:"Bij team · vervolg gepland",detail:[actual.reference,"Vervolg "+officeTijd(actual.continuationDue)].join(" · ")};
   return {label:opdrachtStatus[actual.status],detail:[actual.reference,officeTijd(actual.tijd)].filter(Boolean).join(" · ")};
  }
 

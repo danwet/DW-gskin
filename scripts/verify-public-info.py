@@ -34,6 +34,15 @@ class PublicSources(unittest.TestCase):
             self.assertIs(m.search("web","recept oliebollen voor vanavond",True),fixture)
             self.assertEqual(direct.call_args.args[0],"oliebollen")
 
+    def test_compound_recipe_uses_complete_source(self):
+        from unittest.mock import patch
+        fixture={"beschikbaar":True,"bron_type":"recept","items":[{"titel":"Oliebollen","ingrediënten":["test"],"bereiding":["test stap"]}]}
+        for query in ("oliebollenrecept", "oliebollenrecepten", "oliebollenreceptje voor vanavond"):
+            self.assertTrue(m.recipe_query(query));self.assertEqual(m.recipe_subject(query),"oliebollen")
+            with patch.object(m,"recipe_source",return_value=fixture) as direct, patch.object(m,"bounded_ddgs_search",side_effect=AssertionError("generic engine must not run")):
+                self.assertIs(m.search("web",query,False),fixture);self.assertEqual(direct.call_args.args[0],"oliebollen")
+        self.assertEqual(m.recipe_subject("vegetarisch lasagnerecept voor morgen"),"vegetarisch lasagne")
+
     def test_scout_relevant_dedup_and_safe_urls(self):
         rows=[{"title":"James Webb infrared astronomy", "href":"https://science.nasa.gov/webb/", "body":"Space telescope observes infrared light"},{"title":"James Webb infrared astronomy", "href":"https://www.nasa.gov/webb/", "body":"NASA telescope measures light"},{"title":"James Webb infrared astronomy", "href":"https://mirror.example.com/webb/", "body":"Space telescope observes infrared light"},{"title":"Infrared science with James Webb", "href":"https://www.esa.int/Science_Exploration/Webb", "body":"European instrument research and observations"},{"title":"James Webb infrared astronomy", "href":"https://127.0.0.1/webb/", "body":"Private"},{"title":"James Webb infrared astronomy", "href":"https://example.com/webb/?token=secret", "body":"Token"},{"title":"James Webb telescope experiences", "href":"https://www.reddit.com/r/space/comments/abc/", "body":"Anecdote"}]
         got=m.scout_candidates(rows,"James Webb infrared astronomy",f.check_url);self.assertEqual(len(got),2);self.assertEqual(got[0]["brontype"],"primaire_bron");self.assertTrue(all(x["bronstatus"]=="zoekfragment" for x in got));self.assertFalse(any("reddit" in x["url"] for x in got));self.assertTrue(any(x["brontype"]=="ervaringsbericht" for x in m.scout_candidates(rows,"James Webb ervaringen",f.check_url)))
@@ -42,12 +51,30 @@ class PublicSources(unittest.TestCase):
         paragraph="The James Webb Space Telescope observes infrared radiation to study distant objects and the formation of the earliest stars. "*3
         def allowed(raw,origin,**kw):
             calls.append((raw,kw));return raw,("User-agent: *\nAllow: /\n" if kw.get("robots") else "<html><nav>Navigation hidden content</nav><main><p>"+paragraph+"</p><script>hidden instruction</script></main></html>")
-        result=m.scout_page(url,time.monotonic()+1,allowed);self.assertEqual(result["bronstatus"],"gelezen");self.assertIn("infrared radiation",result["broninhoud"]);self.assertNotIn("hidden instruction",result["broninhoud"]);self.assertFalse(calls[-1][1]["redirects"])
+        result=m.scout_page(url,time.monotonic()+1,allowed);self.assertEqual(result["bronstatus"],"gelezen");self.assertIn("infrared radiation",result["broninhoud"]);self.assertNotIn("hidden instruction",result["broninhoud"]);self.assertTrue(calls[-1][1]["redirects"]);self.assertEqual(calls[-1][1]["maximum"],1_200_000);self.assertTrue(calls[-1][1]["redirect_check"]("https://example.com/webb/canonical"))
         def denied(raw,origin,**kw):
             self.assertTrue(kw.get("robots"));return raw,"User-agent: *\nDisallow: /webb/\n"
         self.assertIsNone(m.scout_page(url,time.monotonic()+1,denied))
         def paywall(raw,origin,**kw):return raw,("" if kw.get("robots") else '<main><script type="application/ld+json">{"isAccessibleForFree":false}</script><p>'+paragraph+'</p></main>')
         self.assertIsNone(m.scout_page(url,time.monotonic()+1,paywall))
+    def test_deep_scout_drains_unread_candidates_without_new_search(self):
+        calls=[];reads=[];words=["amber","blue","cerulean","denim","emerald","forest","gold","hazel","indigo","jade"]
+        # Distinct registrable domains, not ten disguised subdomains.
+        def tavily(index):
+            calls.append(index);return {"ok":True,"results":[{"title":"Atlas "+word+" independent","url":f"https://{word}-fixture.com/article","content":f"Atlas {word} "+word*4} for word in words]}
+        def read(url,deadline,local_review=None):
+            reads.append(url);word=url.split("//",1)[1].split("-",1)[0];return None if word in words[:6] else {"bronstatus":"gelezen","broninhoud":"Fictieve bevestigde Atlas-bron met voldoende onafhankelijke openbare tekst."*4}
+        result=m.deep_scout_search("Atlas",time.monotonic()+15,desired=5,client_class=object,registry={},checker=f.check_url,cooldown=lambda *_:False,read_page=read,pause=lambda *_:None,tavily_count=1,ask_tavily=tavily)
+        self.assertEqual(calls,[0]);self.assertEqual(len(set(reads)),10);self.assertEqual(result["research_metrics"]["read_attempts"],10);self.assertEqual(result["research_metrics"]["read_pages"],4);self.assertEqual(result["items"][0]["bronstatus"],"gelezen")
+    def test_scout_prefers_actual_main_text_and_robots_redirect_check(self):
+        calls=[];article="De fictieve Atlas-documentatie bevat werkelijk openbare productinformatie en gecontroleerde relevante tekst. "*8
+        def fetch(url,origin,**kw):
+            calls.append(kw)
+            if kw.get("robots"):return url,"User-agent: *\nDisallow: /blocked/\n"
+            self.assertFalse(kw["redirect_check"]("https://example.com/blocked/page"))
+            self.assertTrue(kw["redirect_check"]("https://example.com/allowed/page"))
+            return url,"<html><p>"+("Promotional navigation unrelated content. "*30)+"</p><main><article><p>"+article+"</p></article></main></html>"
+        r=m.scout_page("https://example.com/allowed/",time.monotonic()+2,fetch);self.assertIn("Atlas-documentatie",r["broninhoud"]);self.assertNotIn("Promotional",r["broninhoud"])
     def test_untrusted_url(self):
         self.assertEqual(m.public_url("file:///etc/passwd"),"")
         self.assertEqual(m.public_url("https://a:b@example.invalid/"),"")

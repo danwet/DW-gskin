@@ -214,8 +214,8 @@ fn partial_scout_memo(query:&str,data:&Value,_answer:&str)->Option<Job>{
         let Some(url)=row["url"].as_str()else{continue};let Ok(u)=reqwest::Url::parse(url)else{continue};
         if u.scheme()!="https"||u.host_str().is_none()||!u.username().is_empty()||u.password().is_some()||u.fragment().is_some()||url.len()>700||!seen.insert(url){continue}
         let title=clean_text(row["titel"].as_str().unwrap_or(""),180);if title.is_empty(){continue}
-        let read=row["bronstatus"]=="gelezen";if read{verified+=1}
-        blocks.push(json!({"kind":"subheading","text":title}));
+        let read=row["bronstatus"]=="gelezen";if !read{continue}
+        let before=blocks.len();blocks.push(json!({"kind":"subheading","text":title}));
         if read{
             let summary=&data["partial_source_summary"];
             if summary["beoordeeld"]==true&&summary["url"].as_str()==Some(url){
@@ -228,7 +228,11 @@ fn partial_scout_memo(query:&str,data:&Value,_answer:&str)->Option<Job>{
             let name=clean_text(c["naam"].as_str().unwrap_or(""),100);let place=clean_text(c["plaats"].as_str().unwrap_or(""),80);let score=c["score"].as_f64();let count=c["aantal"].as_u64();let scale=c["schaal"].as_f64();
             if let (Some(score),Some(count),Some(scale))=(score,count,scale){if !name.is_empty()&&!place.is_empty()&&score.is_finite()&&scale==5.&&score>=0.&&score<=scale&&count>0{blocks.push(json!({"kind":"paragraph","text":format!("Bronvermelding: {name}, {place} — {score}/{scale} op basis van {count} beoordelingen. Niet onafhankelijk gecontroleerd.")}));}}
         }}
-        blocks.push(json!({"kind":"paragraph","text":if read{"Bronpagina gedeeltelijk geraadpleegd; geen volledige onafhankelijke controle."}else{"Alleen zoekfragment; nog niet gecontroleerd."}}));
+        // A heading/URL alone is not a deliverable. Only a source with
+        // substantive verified factual evidence belongs in a partial memo.
+        if blocks.len()==before+1{blocks.truncate(before);continue}
+        verified+=1;
+        blocks.push(json!({"kind":"paragraph","text":"Inhoudelijk bevestigde deelbevinding; geen volledige onafhankelijke controle."}));
         blocks.push(json!({"kind":"source","text":title,"url":url}));
     }
     if verified==0{return None}
@@ -533,8 +537,8 @@ pub(crate) fn configure(cfg:&mut Value){let p=cfg["system_prompt"].as_str().unwr
  let data=json!({"beschikbaar":true,"bron_type":"scout","review_status":"gedeeltelijk","items":[a,b],"partial_evidence":[a,b],"review_candidates":[{"naam":"Fictieve kapper A","plaats":"Alkmaar","score":4.3,"aantal":10,"schaal":5,"url":"https://example.invalid/a"},{"naam":"Fictieve kapper B","plaats":"Alkmaar","score":5,"aantal":123,"schaal":5,"url":"https://example.invalid/b"}]});
  let Some(Job::Create{title,subtitle,label,blocks,..})=research_job("Top vijf kappers Alkmaar",&data,"VERZONNEN TOP")else{panic!("missing partial")};
  assert!(!title.contains("Voorlopig:"));assert!(title.contains("Alkmaar"));assert!(!title.to_lowercase().starts_with("top"));assert_eq!(subtitle,"Beoordelingen en bronnen");assert!(!label.to_lowercase().starts_with("top"));assert_eq!(blocks[0]["text"],"Bevindingen");assert_eq!(blocks[blocks.len()-2]["text"],"Bronnen en beperkingen");assert!(blocks.last().unwrap()["text"].as_str().unwrap().contains("geen bevestigde ranglijst"));let out=json!(blocks).to_string();
- assert!(out.contains("4.3/5"));assert!(out.contains("10 beoordelingen"));assert!(out.contains("geen bevestigde ranglijst"));assert!(out.contains("Alleen zoekfragment"));assert!(!out.contains("RAW_FIXTURE"));assert!(!out.contains("123 beoordelingen"));assert!(!out.contains("VERZONNEN TOP"));
- let mut only=data.clone();only["partial_evidence"]=json!([b]);assert!(research_job("Top vijf kappers Alkmaar",&only,"Geen gelezen bron").is_none());
+ assert!(out.contains("4.3/5"));assert!(out.contains("10 beoordelingen"));assert!(out.contains("geen bevestigde ranglijst"));assert!(!out.contains("Fictieve kapper B"));assert!(!out.contains("RAW_FIXTURE"));assert!(!out.contains("123 beoordelingen"));assert!(!out.contains("VERZONNEN TOP"));
+ let mut only=data.clone();only["partial_evidence"]=json!([b]);assert!(research_job("Top vijf kappers Alkmaar",&only,"Geen gelezen bron").is_none());let mut index_only=data.clone();index_only["review_candidates"]=json!([]);assert!(research_job("Openbare feiten",&index_only,"Geen inhoudelijk onderbouwde bevinding").is_none());
  let mut summary=data.clone();summary["partial_source_summary"]=json!({"url":"https://example.invalid/a","beoordeeld":true,"samenvatting":"De fictieve bron vermeldt dat de beoordeling gebaseerd is op tien gepubliceerde recensies."});
  let job=research_job("Fictief onderwerp",&summary,"ONBEVESTIGDE TEKST").unwrap();let rendered=serde_json::to_string(&job).unwrap();assert!(rendered.contains("Uit het geraadpleegde gedeelte van de bron")&&!rendered.contains("ONBEVESTIGDE TEKST"));
  summary["partial_source_summary"]["url"]=json!("https://example.invalid/b");let job=research_job("Fictief onderwerp",&summary,"ONBEVESTIGDE TEKST").unwrap();assert!(!serde_json::to_string(&job).unwrap().contains("Uit het geraadpleegde gedeelte van de bron"));

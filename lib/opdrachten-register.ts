@@ -8,7 +8,7 @@ export type OpdrachtGate={stage:keyof typeof opdrachtGate;tijd:number;evidence:k
 export const onderzoekFase={searching:"Bronnen zoeken",reading:"Bronnen lezen",evaluating:"Bronnen beoordelen",completed:"Onderzoeksresultaat gereed",partial:"Gedeeltelijk resultaat"} as const;
 export type OnderzoekVoortgang={phase:keyof typeof onderzoekFase;batches:number;candidates:number;inspected:number;updated:number};
 export type OnderzoekStatus={progress:OnderzoekVoortgang|null;result_available:boolean;result_partial:boolean|null;result_updated:number|null};
-export type Opdracht={id:string;reference:string;parent:string|null;role:keyof typeof opdrachtRol;origin:"native"|"remote";kind:keyof typeof opdrachtSoort;instruction:string;status:keyof typeof opdrachtStatus;evidence:keyof typeof opdrachtBewijs;created:number;updated:number;can_cancel?:boolean;can_prepare_memo?:boolean;can_retry?:boolean;research_status?:OnderzoekStatus|null;retry_of?:string|null;historical_attempt?:boolean;required_gates?:(keyof typeof opdrachtGate)[];gates?:OpdrachtGate[]};
+export type Opdracht={id:string;reference:string;parent:string|null;role:keyof typeof opdrachtRol;origin:"native"|"remote";kind:keyof typeof opdrachtSoort;instruction:string;status:keyof typeof opdrachtStatus;evidence:keyof typeof opdrachtBewijs;created:number;updated:number;can_cancel?:boolean;can_prepare_memo?:boolean;can_retry?:boolean;agent_name?:string;continuationDue?:number;continuationRole?:"onderzoek"|"sam";research_status?:OnderzoekStatus|null;retry_of?:string|null;historical_attempt?:boolean;required_gates?:(keyof typeof opdrachtGate)[];gates?:OpdrachtGate[]};
 export const geldigeOpdrachtReferentie=(v:unknown):v is string=>typeof v==="string"&&/^[0-9]{4}-[0-9]{4,12}(?:\.[0-9]{2})?$/.test(v);
 const id=(v:unknown):v is string=>typeof v==="string"&&/^[a-f0-9]{32}$/.test(v);
 const key=<T extends object>(o:T,v:unknown):v is keyof T=>typeof v==="string"&&Object.hasOwn(o,v);
@@ -36,7 +36,7 @@ function geldigeOpdracht(v:unknown):v is Opdracht{
 }
 function projecteer(r:Opdracht):Opdracht {
  return {id:r.id,reference:r.reference,parent:r.parent,role:r.role,origin:r.origin,kind:r.kind,instruction:r.instruction,status:r.status,evidence:r.evidence,created:r.created,updated:r.updated,
-  can_cancel:r.can_cancel===true,can_prepare_memo:r.can_prepare_memo===true,can_retry:r.can_retry===true,research_status:leesOnderzoekStatus(r.research_status),retry_of:id(r.retry_of)?r.retry_of:null,historical_attempt:r.historical_attempt===true,
+  can_cancel:r.can_cancel===true,can_prepare_memo:r.can_prepare_memo===true,can_retry:r.can_retry===true,continuationDue:geldigeTeamVoortzetting(r)?r.continuationDue:undefined,continuationRole:geldigeTeamVoortzetting(r)?r.continuationRole:undefined,agent_name:typeof r.agent_name==="string"&&r.agent_name.trim()&&Array.from(r.agent_name).length<=40&&!/[\u0000-\u001f\u007f]/.test(r.agent_name)?r.agent_name.trim():undefined,research_status:leesOnderzoekStatus(r.research_status),retry_of:id(r.retry_of)?r.retry_of:null,historical_attempt:r.historical_attempt===true,
   required_gates:r.required_gates??[],gates:(r.gates??[]).map(g=>({stage:g.stage,tijd:g.tijd,evidence:g.evidence,packages:[...g.packages],members:[...g.members]}))};
 }
 /** A malformed historical row must not conceal unrelated exact valid roots.
@@ -69,9 +69,17 @@ export function opdrachtKanAfsluiten(r:Opdracht){return r.parent===null&&r.can_c
 export function opdrachtAfsluitenBevestigd(data:unknown,reference:string){if(!data||typeof data!=="object")return false;const d=data as {ok?:unknown;status?:unknown;references?:unknown};return d.ok===true&&d.status==="cancelled"&&Array.isArray(d.references)&&d.references.length===1&&d.references[0]===reference;}
 
 /** Availability is server-projected; never reconstruct a memo from historical metadata. */
-export function opdrachtKanMemoMaken(r:Opdracht){return r.parent===null&&r.origin==="native"&&r.kind==="research"&&r.status==="awaiting_daan"&&r.can_prepare_memo===true&&geldigeOpdrachtReferentie(r.reference);}
+export function opdrachtKanMemoMaken(r:Opdracht){return r.parent===null&&r.origin==="native"&&r.kind==="research"&&r.status==="awaiting_daan"&&r.can_prepare_memo===true&&!geldigeTeamVoortzetting(r)&&geldigeOpdrachtReferentie(r.reference);}
 export function opdrachtMemoVoorbereid(v:unknown,root:string):{noteToken:string;assignmentId:string;partial:boolean}|null{if(!v||typeof v!=="object")return null;const p=v as {beschikbaar?:unknown;status?:unknown;noteToken?:unknown;assignmentId?:unknown;partial?:unknown};return p.beschikbaar===true&&p.status==="voorbereid"&&id(p.noteToken)&&id(p.assignmentId)&&p.assignmentId===root&&typeof p.partial==="boolean"?{noteToken:p.noteToken,assignmentId:p.assignmentId,partial:p.partial}:null;}
 
 /** A retry is offered exclusively by the current authenticated register snapshot. */
-export function opdrachtKanOpnieuwAanbieden(r:Opdracht){return r.parent===null&&r.origin==="native"&&r.kind==="research"&&r.status==="awaiting_daan"&&r.can_retry===true&&r.can_prepare_memo!==true&&geldigeOpdrachtReferentie(r.reference)&&!r.reference.includes(".")&&r.historical_attempt!==true;}
+export function opdrachtKanOpnieuwAanbieden(r:Opdracht){return r.parent===null&&r.origin==="native"&&r.kind==="research"&&r.status==="awaiting_daan"&&r.can_retry===true&&!geldigeTeamVoortzetting(r)&&r.can_prepare_memo!==true&&geldigeOpdrachtReferentie(r.reference)&&!r.reference.includes(".")&&r.historical_attempt!==true;}
 export function opdrachtOpnieuwBevestigd(data:unknown,reference:string){if(!data||typeof data!=="object")return false;const d=data as {ok?:unknown;status?:unknown;reference?:unknown};return d.ok===true&&d.status==="running"&&d.reference===reference;}
+
+export const opdrachtAgentNaam=(r:Opdracht)=>r.agent_name||opdrachtRol[r.role];
+export const opdrachtAfgerond=(r:Opdracht)=>["confirmed","cancelled","failed"].includes(r.status);
+export const korteOpdrachtReferentie=(r:Opdracht)=>r.reference.slice(5);
+export function opdrachtZoekMatch(r:Opdracht,query:string){const hay=[r.reference,r.instruction,opdrachtAgentNaam(r),opdrachtRol[r.role],opdrachtSoort[r.kind],opdrachtStatusLabel(r)].join(" ").toLocaleLowerCase("nl-NL");return query.trim().toLocaleLowerCase("nl-NL").split(/\s+/).every(word=>hay.includes(word));}
+
+export function geldigeTeamVoortzetting(r:{status:string;continuationDue?:unknown;continuationRole?:unknown}):boolean{return r.status==="awaiting_daan"&&tijd(r.continuationDue)&&(r.continuationRole==="onderzoek"||r.continuationRole==="sam");}
+export function opdrachtStatusLabel(r:Opdracht):string{return geldigeTeamVoortzetting(r)?"Bij team · vervolg gepland":opdrachtStatus[r.status];}

@@ -84,7 +84,7 @@ pub(crate) fn replacement_variant(target:&str,turn:&str)->Option<&'static str>{
 }
 fn public_recipe_dish(target:&str)->Option<String>{
     if !public_parameters("web",target,"Publiek recept"){return None}
-    let name=norm_words(target);let dish=name.iter().filter(|w|!matches!(w.as_str(),"recept"|"kookboek"|"memo"|"memos"|"notitie"|"vegetarisch"|"vegetarische"|"vleesvrij"|"vleesvrije"|"vegan"|"veganistisch"|"veganistische"|"gewone"|"normale"|"klassieke"|"traditionele"|"bolognese"|"met"|"vlees"|"gehakt"|"de"|"het"|"een"|"van")).cloned().collect::<Vec<_>>().join(" ");
+    let name=norm_words(target);let dish=name.iter().filter(|w|!matches!(w.as_str(),"recept"|"kookboek"|"memo"|"memos"|"notitie"|"vegetarisch"|"vegetarische"|"vleesvrij"|"vleesvrije"|"vegan"|"veganistisch"|"veganistische"|"gewone"|"normale"|"klassieke"|"traditionele"|"bolognese"|"met"|"vlees"|"gehakt"|"de"|"het"|"een"|"van")).map(|w|recipe_compound(w).unwrap_or(w).to_owned()).collect::<Vec<_>>().join(" ");
     (!dish.is_empty()&&dish.len()<=110).then_some(dish)
 }
 pub(crate) fn same_dish_recipe_source(target:&str,data:&Value)->bool{
@@ -107,7 +107,8 @@ fn remember_recipe(account:&str,data:&Value){
     let Some(dish)=data["recept_onderwerp"].as_str().filter(|d|valid("web",d)&&d.chars().count()<=110)else{return};
     if let Ok(mut r)=RECIPE_CONTEXT.lock(){*r=Some(RecipeContext{owner:account.into(),dish:dish.into(),variant:data["recept_variant"].as_str().unwrap_or("").into(),at:Instant::now(),source:Some(data.clone())})}
 }
-fn recipe_intent(mode:&str,query:&str,question:&str)->bool{mode=="web"&&format!("{query} {question}").to_lowercase().split(|c:char|!c.is_alphabetic()).any(|w|matches!(w,"recept"|"recepten"|"receptje"|"recipe"|"recipes"|"ingrediënten"|"bereidingswijze"))}
+fn recipe_compound(w:&str)->Option<&str>{["recepten","receptje","recept"].iter().find_map(|suffix|w.strip_suffix(*suffix).filter(|base|base.chars().count()>=3))}
+fn recipe_intent(mode:&str,query:&str,question:&str)->bool{mode=="web"&&format!("{query} {question}").to_lowercase().split(|c:char|!c.is_alphabetic()).any(|w|matches!(w,"recept"|"recepten"|"receptje"|"recipe"|"recipes"|"ingrediënten"|"bereidingswijze")||recipe_compound(w).is_some())}
 async fn sources_intent(mode:&str,query:&str,recipe:bool)->Value{sources_with_scout(mode,query,recipe,false).await}
 async fn sources_with_scout(mode:&str,query:&str,recipe:bool,scout:bool)->Value{sources_with_scout_scope(mode,query,recipe,scout,None).await}
 async fn sources_with_scout_scope(mode:&str,query:&str,recipe:bool,scout:bool,local_review:Option<&Value>)->Value{
@@ -208,7 +209,7 @@ pub(crate) fn deep_research_requested(mode:&str,query:&str,question:&str,turn:Op
     if mode!="web"||!public_parameters(mode,query,question)||scout_probe_args(mode,query,question)||turn.is_some_and(scout_probe_intent){return false}
     true
 }
-fn tavily_query_variants(query:&str,scope:Option<&Value>)->Vec<String>{
+fn tavily_query_variants(query:&str,scope:Option<&Value>,attempt:u8)->Vec<String>{
     let mut list=vec![query.trim().to_owned()];
     if let Some(scope)=scope{
         if let (Some(place),Some(category))=(scope["plaats"].as_str(),scope["categorie"].as_str()){
@@ -217,6 +218,13 @@ fn tavily_query_variants(query:&str,scope:Option<&Value>)->Vec<String>{
         }
     }else{
         for tail in ["officiële openbare bronnen","onafhankelijke bronnen"]{list.push(format!("{} {tail}",query.trim()));}
+    }
+    // A postponed attempt must try a different method, not simply repeat
+    // the same search terms. The original verified topic is never widened.
+    if attempt>0{
+        let tails=if recipe_intent("web",query,query){["recept ingrediënten bereiding","kookboek stapsgewijze bereiding","recept hoeveelheden voorbereiding"]}else if scope.is_some(){["klantreviews beoordelingen bezoekers","onafhankelijke recensies beoordelingen","lokale bedrijven publieke beoordelingen"]}else{["primaire documentatie bronmateriaal","onafhankelijke achtergrondanalyse","openbare publicaties onderbouwing"]};
+        let offset=usize::from(attempt-1)%tails.len();
+        let mut alternate=vec![format!("{} {}",query.trim(),tails[offset]),format!("{} {}",query.trim(),tails[(offset+1)%tails.len()])];alternate.append(&mut list);list=alternate;
     }
     let mut out:Vec<String>=Vec::new();for q in list{if public_parameters("web",&q,&q)&&!out.iter().any(|old|norm_words(old)==norm_words(&q)){out.push(q);}}
     out.truncate(3);out
@@ -228,7 +236,7 @@ async fn sources_deep_scope(account:&str,query:&str,local_review:Option<&Value>,
     let python=home.join(".cache/focus/web-search/bin/python");let exe=if python.is_file(){python}else{"/opt/homebrew/bin/python3".into()};
     let mut command=Command::new(exe);command.env_clear().env("HOME",&home).env("PATH","/usr/bin:/bin:/opt/homebrew/bin").env("LANG","en_US.UTF-8").arg("-I").arg("-u").arg("-c").arg("import sys,types; m=types.ModuleType('public_form'); exec(sys.argv[1],m.__dict__); sys.modules['public_form']=m; exec(sys.argv[2])").arg(include_str!("public_form.py")).arg(include_str!("public_info.py")).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
     let Ok(mut child)=command.spawn()else{return unavailable("De lokale openbare onderzoeker kon niet starten.")};
-    let variants=if crate::tavily::configured(account).await{tavily_query_variants(query,local_review)}else{Vec::new()};let mut tavily_next=0usize;let mut tavily_blocked=false;
+    let variants=if crate::tavily::configured(account).await{tavily_query_variants(query,local_review,reg.root.map(|root|crate::assignment_register::auto_research_attempt(account,root)).unwrap_or(0))}else{Vec::new()};let mut tavily_next=0usize;let mut tavily_blocked=false;
     let Some(mut stdin)=child.stdin.take()else{return unavailable("Geen lokale broninvoer.")};
     if stdin.write_all(format!("{}\n",json!({"modus":"deep_web","zoekterm":query,"local_review":local_review,"desired":desired,"budget_sec":DEEP_NETWORK_SECS,"tavily_count":variants.len()})).as_bytes()).await.is_err(){return unavailable("De openbare opdracht kon niet worden verwerkt.")}
     let Some(stdout)=child.stdout.take()else{return unavailable("Geen lokale bronuitvoer.")};let mut lines=BufReader::new(stdout);let mut prior=(0u64,0u64,0u64);
@@ -357,7 +365,7 @@ fn request(question:&str,data:&Value,mode:&str)->Value{
     if mode=="verkeer"{let prompt=body["messages"][0]["content"].as_str().unwrap_or("");body["messages"][0]["content"]=json!(format!("{prompt}\n{TRAFFIC_SPEECH_RULE}"));}
     if matches!(mode,"web"|"formulier"){
         let prompt=body["messages"][0]["content"].as_str().unwrap_or("");
-        body["messages"][0]["content"]=json!(format!("{prompt}\nVoor openbare onderzoeken: vergelijk daadwerkelijk ontvangen onafhankelijke bronnen (dezelfde uitgever of herpublicatie is geen tweede bevestiging), geef voorrang aan primaire en actuele bronnen. Bronstatus gelezen is slechts een begrensd werkelijk gelezen fragment, niet het hele artikel; zoekfragment is uitsluitend een zoekresultaat. Reddit en ervaringsberichten zijn persoonlijke ervaringen, geen feitelijke autoriteit. Noem bronkwaliteit, ontbrekende bronnen of tegenstrijdigheden wanneer relevant. Baseer elk concreet antwoord op de meegegeven feiten; geen zekerheid, Google, aantallen of bronpagina's claimen die niet werkelijk geraadpleegd zijn."));
+        body["messages"][0]["content"]=json!(format!("{prompt}\nVoor openbare onderzoeken: vergelijk daadwerkelijk ontvangen onafhankelijke bronnen (dezelfde uitgever of herpublicatie is geen tweede bevestiging), geef voorrang aan primaire en actuele bronnen. Bronstatus gelezen is slechts een begrensd werkelijk gelezen fragment, niet het hele artikel; zoekfragment is uitsluitend een zoekresultaat. Reddit en ervaringsberichten zijn persoonlijke ervaringen, geen feitelijke autoriteit. Noem bronkwaliteit, ontbrekende bronnen of tegenstrijdigheden wanneer relevant. Baseer elk concreet antwoord op de meegegeven feiten; geen zekerheid, Google, aantallen of bronpagina's claimen die niet werkelijk geraadpleegd zijn. Geef Sam alleen de uiteindelijke inhoudelijke beantwoording. Geen zoekresultatenlijst, afzonderlijke pagina-updates, bronkoppen of opsomming van gelezen en ongelezen gedeelten tenzij de gebruiker uitdrukkelijk om een bronnenlijst vraagt. Bij onvoldoende bewijs: één korte eerlijke beperking, geen zoekfragmenten als feiten."));
     }
     if matches!(mode,"web"|"nieuws")&&delegated_editorial_choice(question){
         let prompt=body["messages"][0]["content"].as_str().unwrap_or("");
@@ -569,7 +577,7 @@ async fn answer_capture_impl(account:&str,mode:&str,query:&str,question:&str,cap
         return (answer,json!([]))
     }
     let deep_insufficient=deep&&data["bron_type"]=="scout"&&data["items"].as_array().is_none_or(|rows|{let domains:std::collections::BTreeSet<_>=rows.iter().filter(|r|r["bronstatus"]=="gelezen").filter_map(|r|r["bron"].as_str()).collect();domains.len()<2&&!rows.iter().any(|r|r["bronstatus"]=="gelezen"&&r["brontype"]=="primaire_bron")});
-    let answer=if deep_insufficient{public_review_fallback(mode,&data)}else if role=="onderzoek"{
+    let mut answer=if deep_insufficient{public_review_fallback(mode,&data)}else if role=="onderzoek"{
         match tokio::time::timeout_at(deadline,analyse_sources_for_owner(mode,question,&data,Some(account),background)).await{
             Ok(v)=>v,Err(_)=>{crate::office::record_monitor_problem(account,"onderzoek",false);public_review_fallback(mode,&data)}
         }
@@ -579,9 +587,10 @@ async fn answer_capture_impl(account:&str,mode:&str,query:&str,question:&str,cap
         // One alternative, using the existing actually read source and
         // remaining deadline only. Never copy a failed multi-source answer
         // or bulk article text into the document.
-        let summary=if partial&&reg.root.is_some_and(|root|crate::assignment_register::fresh_memo_output(account,root))&&deadline>tokio::time::Instant::now()+Duration::from_secs(8){
+        let summary=if partial&&reg.root.is_some()&&deadline>tokio::time::Instant::now()+Duration::from_secs(8){
             tokio::time::timeout_at(deadline,verified_single_source_partial(account,query,&data)).await.ok().flatten()
         }else{None};
+        if let Some(s)=summary.as_ref(){if let Some(verified)=s["samenvatting"].as_str(){answer=format!("{verified} Een volledige vergelijking kon ik nog niet voldoende bevestigen.");}}
         if let Some(memo)=capture.as_mut(){memo["review_status"]=json!(if partial{"gedeeltelijk"}else{"beoordeeld"});memo["partial_evidence"]=partial_evidence(&data);if let Some(summary)=summary{memo["partial_source_summary"]=summary;}}
     }
     if let Some(scope)=revision_scope{
@@ -669,13 +678,6 @@ pub(crate) async fn research_map_intent(account:&str,mode:&str,query:&str,questi
     if let Some(value)=fallback{let mut result=proposal;result["fallback_zoekplaats"]=value["waarde"].clone();return result;}
     proposal
 }
-fn scout_source_summary(data:&Value)->String{
-    let rows=data["items"].as_array().map(|a|a.as_slice()).unwrap_or_default();
-    let total=rows.len().min(40);let gelezen=rows.iter().take(40).filter(|r|r["bronstatus"]=="gelezen").count();
-    if total==0{return "Ik kon geen bruikbare openbare bron vinden.".into()}
-    if gelezen==0{return format!("Ik vond {total} openbare zoekresultaten, maar kon geen bronpagina zelf raadplegen.")}
-    format!("Ik vond {total} openbare zoekresultaten en kon van {gelezen} bronpagina's een begrensd gedeelte lezen.")
-}
 fn local_review_candidates(data:&Value)->Vec<Value>{
     let Some(place)=data["local_review"]["plaats"].as_str()else{return vec![]};let mut candidates:Vec<Value>=Vec::new();
     for row in data["items"].as_array().into_iter().flatten().filter(|row|row["bronstatus"]=="gelezen"){
@@ -702,13 +704,8 @@ fn partial_evidence(data:&Value)->Value{
 }
 fn local_review_answer(data:&Value)->Option<(String,bool)>{
     let place=data["local_review"]["plaats"].as_str()?;let candidates=local_review_candidates(data);
-    let mut result=format!("Voor {place}: {} ",scout_source_summary(data));
-    if candidates.is_empty(){
-        let heads:Vec<String>=data["items"].as_array().into_iter().flatten().take(5).filter_map(|r|r["titel"].as_str().map(|t|format!("{} ({})",crate::office::safe_review_fact(t,95),if r["bronstatus"]=="gelezen"{"deels gelezen"}else{"zoekfragment"}))).collect();
-        if !heads.is_empty(){result.push_str(&format!("Deze bronnen vond ik: {}. ",heads.join("; ")))}
-        result.push_str("Daaruit kan ik nog geen vergelijkbare, bevestigde reviews per zaak halen.");
-        return Some((result,false));
-    }
+    let mut result=format!("Voor {place}: ");
+    if candidates.is_empty(){result.push_str("Ik kon nog geen voldoende vergelijkbare, bevestigde beoordelingen per zaak vinden.");return Some((result,false));}
     result.push_str("Deze zaken hebben een concrete openbare beoordeling: ");
     let review:Vec<String>=candidates.iter().map(|r|format!("{}, {} uit vijf bij {} beoordelingen volgens {}",r["naam"].as_str().unwrap_or(""),r["score"].as_f64().unwrap_or(0.).to_string().replace('.',","),r["aantal"].as_u64().unwrap_or(0),r["bron"].as_str().unwrap_or("de bron"))).collect();
     result.push_str(&review.join("; "));let desired=data["desired_count"].as_u64().unwrap_or(5).clamp(1,10);result.push_str(&format!(". Dit is een vergelijking binnen de gevonden bronnen, geen bewezen stadsbrede top {}.",if desired==5{"vijf".into()}else{desired.to_string()}));
@@ -719,9 +716,8 @@ fn local_review_answer(data:&Value)->Option<(String,bool)>{
 fn public_review_fallback(mode:&str,data:&Value)->String{
     if mode=="web"&&data["bron_type"]=="scout"{
         if let Some((answer,_))=local_review_answer(data){return answer}
-        let mut heads:Vec<String>=Vec::new();for r in data["items"].as_array().into_iter().flatten().filter(|r|r["bronstatus"]=="gelezen").take(3).chain(data["items"].as_array().into_iter().flatten().filter(|r|r["bronstatus"]!="gelezen").take(2)){if let Some(title)=r["titel"].as_str(){let title=crate::office::safe_review_fact(title,100);if !title.is_empty(){heads.push(format!("{} ({})",title,if r["bronstatus"]=="gelezen"{"deels gelezen"}else{"zoekfragment"}))}}}
-        let evidence=if heads.is_empty(){String::new()}else{format!(" Gevonden bronnen: {}.",heads.join("; "))};
-        return format!("{}{evidence} De volledige inhoudelijke controle is nog niet afgerond; verdere feiten kan ik niet betrouwbaar bevestigen.",scout_source_summary(data));
+        let gelezen=data["items"].as_array().is_some_and(|rows|rows.iter().any(|r|r["bronstatus"]=="gelezen"));
+        return if gelezen{"Ik kon het gevraagde resultaat nog niet betrouwbaar onderbouwen.".into()}else{"Ik kon geen bronpagina zelf raadplegen en kan daarom het gevraagde resultaat niet betrouwbaar bevestigen.".into()};
     }
     let heads:Vec<String>=data["items"].as_array().into_iter().flatten().take(3).filter_map(|item|item["titel"].as_str().map(|t|crate::office::safe_review_fact(t,110))).filter(|t|!t.is_empty()).collect();
     if heads.is_empty(){return if mode=="verkeer"{"Ik kon de file-informatie niet goed controleren. Ik wil geen onbevestigde gegevens doorgeven.".into()}else{"Ik heb de openbare bron geraadpleegd, maar kon het antwoord niet goed controleren. Ik geef je liever geen onbevestigde details.".into()};}
@@ -804,14 +800,14 @@ fn scout_review_failure(mode:&str,data:&Value,reason:Option<&str>)->String{
 }
 fn deep_evaluation_data(data:&Value)->Value{
     if data["deep_research"]!=true{return data.clone()}
-    let mut result=data.clone();let mut rows=data["items"].as_array().cloned().unwrap_or_default();
+    let mut result=data.clone();let mut rows=data["items"].as_array().cloned().unwrap_or_default();if data["bron_type"]=="scout"{rows.retain(|r|r["bronstatus"]=="gelezen");}
     rows.sort_by_key(|r|(r["bronstatus"]!="gelezen",r["brontype"]!="primaire_bron"));
     // Prioritize one actually read page per publisher before additional pages.
     // Preserve original relevance order within tiers.
     let mut seen=std::collections::BTreeSet::new();let mut unique=Vec::new();let mut additional=Vec::new();
     for row in rows{let publisher=row["bron"].as_str().unwrap_or("").trim_start_matches("www.").to_ascii_lowercase();if seen.insert(publisher){unique.push(row)}else{additional.push(row)}}
-    unique.extend(additional);unique.sort_by_key(|r|r["bronstatus"]!="gelezen");let mut rows=unique;rows.truncate(12);
-    for row in &mut rows{if let Some(obj)=row.as_object_mut(){obj.remove("url");}for (k,max) in [("broninhoud",850),("samenvatting_zoekresultaat",180)]{if let Some(v)=row[k].as_str(){row[k]=json!(v.chars().take(max).collect::<String>());}}}
+    unique.extend(additional);unique.sort_by_key(|r|r["bronstatus"]!="gelezen");let mut rows=unique;rows.truncate(8);
+    for row in &mut rows{if let Some(obj)=row.as_object_mut(){obj.remove("url");if data["bron_type"]=="scout"{obj.remove("samenvatting_zoekresultaat");}}for (k,max) in [("broninhoud",1400),("samenvatting_zoekresultaat",180)]{if let Some(v)=row[k].as_str(){row[k]=json!(v.chars().take(max).collect::<String>());}}}
     result["items"]=json!(rows);result
 }
 fn single_read_source(data:&Value)->Option<Value>{
@@ -899,7 +895,7 @@ async fn analyse_sources_for_owner_reviewed(mode:&str,question:&str,data:&Value,
         let d=json!({"bron_type":"scout","local_review":scope,"items":[{"titel":"Salon A openbare bron","bron":"fixture.example","url":"https://fixture.example/a","bronstatus":"gelezen","review_candidates":[{"naam":"Salon A","plaats":"Alkmaar","score":4.8,"schaal":5,"aantal":14},{"naam":"Ander","plaats":"Utrecht","score":5.0,"schaal":5,"aantal":99}]},{"titel":"Verdere bron","bronstatus":"zoekfragment","review_candidates":[{"naam":"Niet gelezen","plaats":"Alkmaar","score":5,"schaal":5,"aantal":500}]}]});
         let (answer,complete)=local_review_answer(&d).unwrap();assert!(!complete);assert!(answer.contains("Alkmaar")&&answer.contains("Salon A")&&answer.contains("4,8")&&answer.contains("14 beoordelingen")&&answer.contains("geen bewezen stadsbrede top vijf"));assert!(!answer.contains("Ander")&&!answer.contains("Niet gelezen"));assert_eq!(partial_evidence(&d).as_array().unwrap().len(),2);
         let d=json!({"bron_type":"scout","local_review":{"plaats":"Alkmaar","categorie":"HairSalon"},"items":[{"titel":"Openbare kappersbron","bronstatus":"gelezen"},{"titel":"Zoekfragment salon","bronstatus":"zoekfragment"}]});
-        let (answer,complete)=local_review_answer(&d).unwrap();assert!(!complete&&answer.contains("Openbare kappersbron")&&answer.contains("Alkmaar")&&!answer.contains("Wil je"));
+        let (answer,complete)=local_review_answer(&d).unwrap();assert!(!complete&&!answer.contains("Openbare kappersbron")&&!answer.contains("Zoekfragment salon")&&answer.contains("Alkmaar")&&!answer.contains("Wil je"));
     }
     #[test]fn explicit_scout_readiness_probe_is_not_deep_or_team_status(){
         assert!(scout_probe_intent("Kan Scout internet op?"));
@@ -929,9 +925,14 @@ async fn analyse_sources_for_owner_reviewed(mode:&str,question:&str,data:&Value,
         assert!(deep_evaluation_data(&d)["items"][0].get("url").is_none());
         assert_eq!(d["items"][0]["url"],"https://www.knmi.nl/over-het-knmi");
     }
+    #[test]fn compound_recipe_and_retry_queries_keep_subject(){
+        assert!(recipe_intent("web","oliebollenrecept","Zoek dit op"));assert!(recipe_intent("web","lasagnerecepten",""));assert!(!recipe_intent("nieuws","oliebollenrecept",""));
+        assert_eq!(public_recipe_dish("Oliebollenrecept").as_deref(),Some("oliebollen"));
+        let q="vegetarisch oliebollenrecept";let initial=tavily_query_variants(q,None,0);let retry=tavily_query_variants(q,None,1);let later=tavily_query_variants(q,None,2);assert_ne!(initial,retry);assert_ne!(retry,later);assert!(retry.iter().all(|v|v.starts_with(q)));assert!(retry.len()<=3);assert!(retry[0].contains("ingrediënten"));
+    }
     #[test]fn scout_source_claims_remain_grounded(){
         let d=json!({"bron_type":"scout","bronnen_gevonden":99,"bronnen_gelezen":99,"items":[{"titel":"Fictieve bron","bronstatus":"gelezen"},{"titel":"Fictief zoekfragment","bronstatus":"zoekfragment"}]});
-        let fallback=public_review_fallback("web",&d);assert!(fallback.contains("2 openbare zoekresultaten"));assert!(fallback.contains("1 bronpagina"));assert!(!fallback.contains("99"));assert!(fallback.contains("niet betrouwbaar bevestigen"));
+        let fallback=public_review_fallback("web",&d);assert!(!fallback.contains("Fictieve bron"));assert!(!fallback.contains("Fictief zoekfragment"));assert!(!fallback.contains("99"));assert!(fallback.contains("niet betrouwbaar onderbouwen"));
         let snippet=json!({"bron_type":"scout","items":[{"titel":"Fictief","bronstatus":"zoekfragment"}]});assert!(public_review_fallback("web",&snippet).contains("geen bronpagina zelf raadplegen"));
         let q=request("Fictieve openbare vraag",&d,"web");let p=q["messages"][0]["content"].as_str().unwrap();assert!(p.contains("Reddit"));assert!(p.contains("geen feitelijke autoriteit"));assert!(p.contains("geen tweede bevestiging"));
         assert!(!public_parameters("web","mijn huisadres","Fictief"));

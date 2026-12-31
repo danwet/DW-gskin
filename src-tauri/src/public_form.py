@@ -83,7 +83,11 @@ class PinnedHTTPS(http.client.HTTPSConnection):
         super().__init__(host,443,timeout=5,context=ssl.create_default_context())
         self._create_connection = lambda _address, timeout, source_address=None: socket.create_connection((ip,443), timeout, source_address)
 
-def fetch_page(raw, origin=None, *, deadline=None, robots=False, redirects=True):
+def fetch_page(raw, origin=None, *, deadline=None, robots=False, redirects=True, redirect_check=None, maximum=MAX_BODY, timeout_limit=4):
+    # The public Scout reader may use a bounded larger HTML budget; normal
+    # form lookups retain their existing defaults and same-origin rules.
+    maximum=max(1,min(1_200_000,int(maximum)))
+    timeout_limit=max(.1,min(7,float(timeout_limit)))
     for _ in range(4):
         if deadline is not None and time.monotonic()>=deadline:refuse("Openbare brontermijn verstreken.")
         p = check_url(raw)
@@ -95,7 +99,7 @@ def fetch_page(raw, origin=None, *, deadline=None, robots=False, redirects=True)
         # Prefer IPv4 where available, but still validate every DNS answer.
         ip = next((x for x in addresses if ':' not in x), addresses[0])
         c = PinnedHTTPS(p.hostname,ip)
-        if deadline is not None:c.timeout=max(.1,min(4,deadline-time.monotonic()))
+        if deadline is not None:c.timeout=max(.1,min(timeout_limit,deadline-time.monotonic()))
         try:
             path = u.urlunsplit(('', '', p.path, p.query, ''))
             c.request('GET',path,headers={'Accept':'text/plain' if robots else 'text/html,application/xhtml+xml','Accept-Encoding':'identity','User-Agent':'FocusPublicLookup/1.0','Connection':'close'})
@@ -106,6 +110,9 @@ def fetch_page(raw, origin=None, *, deadline=None, robots=False, redirects=True)
                 if not redirect:
                     refuse('De openbare website gaf geen geldige verwijzing.')
                 raw=u.urljoin(p.geturl(),redirect)
+                if redirect_check is not None:
+                    target=check_url(raw,initial=True)
+                    if target.netloc!=origin or not redirect_check(target.geturl()):refuse('De openbare bronverwijzing is niet toegestaan.')
                 continue
             if robots and r.status in (404,410):return p.geturl(),""
             if r.status != 200:
@@ -116,10 +123,15 @@ def fetch_page(raw, origin=None, *, deadline=None, robots=False, redirects=True)
             if content.lower().split(';',1)[0].strip() not in (('text/plain',) if robots else ('text/html','application/xhtml+xml')):
                 refuse('De website gaf geen HTML-resultaat.')
             length=r.getheader('Content-Length')
-            if length and (not length.isdigit() or int(length)>MAX_BODY):
+            if length and (not length.isdigit() or int(length)>maximum):
                 refuse('De openbare pagina is te groot.')
-            body=r.read(MAX_BODY+1)
-            if len(body)>MAX_BODY:
+            body=bytearray()
+            while len(body)<=maximum:
+                if deadline is not None and time.monotonic()>=deadline:refuse('Openbare brontermijn verstreken.')
+                chunk=r.read(min(65536,maximum+1-len(body)))
+                if not chunk:break
+                body.extend(chunk)
+            if len(body)>maximum:
                 refuse('De openbare pagina is te groot.')
             charset=re.search(r'charset\s*=\s*["\']?([\w-]+)',content,re.I)
             encoding=charset.group(1).lower() if charset else 'utf-8'

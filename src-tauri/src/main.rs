@@ -2184,6 +2184,12 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                             if let Some(trace)=assignment.as_mut(){trace.quality_fallback("quality_unavailable");}
                             crate::office::log_event(&a.account,"kwaliteit","quality_authorized_fallback","Oorspronkelijke memo met beperking","De aantoonbaar geautoriseerde voorlopige memo bevat de oorspronkelijke gecontroleerde bronblokken; onafhankelijke redactionele controle is beperkt, geen verzonnen goedkeuring.",true);
                         }else{
+                            if new_research_memo&&assignment.as_mut().is_some_and(|a|a.queue_research_quality_retry()){
+                                // Same approved memo root, proven before provider write;
+                                // the manager owns the next bounded correction, not Daan.
+                                let _=retry_attempt.as_ref().is_some_and(|attempt|attempt.hold_quality(false,false));
+                                return Json(json!({"beschikbaar":false,"status":"team_continues","reden":"De kwaliteitscontrole heeft de volgende teampoging ingepland. Er is niets opgeslagen."})).into_response()
+                            }
                             if new_research_memo&&assignment.as_mut().is_some_and(|a|a.research_quality_failed_before_write()){
                                 return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"Scout heeft bevindingen bewaard. Na één interne correctie kon ik de memo niet inhoudelijk bevestigen. Ik heb het onderzoek afgesloten en geen document opgeslagen."})).into_response()
                             }

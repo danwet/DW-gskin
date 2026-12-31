@@ -45,6 +45,11 @@ impl Trace{
  }
  // The research manager has used its bounded corrective pass and has
  // proof that no provider write was attempted. Record a terminal outcome.
+ pub(crate) fn queue_research_quality_retry(&mut self)->bool{
+  if !self.combined||self.dispatched{return false}
+  if !self.quality_pending(false){return false}
+  crate::phonic::queue_research_continuation(&self.owner,&self.root)
+ }
  pub(crate) fn research_quality_failed_before_write(&mut self)->bool{
   if !self.combined||self.dispatched{return false}
   let Some(quality)=self.quality_id.as_deref()else{return false};

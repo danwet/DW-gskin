@@ -60,7 +60,9 @@ SEARCH_FILLERS=RECIPE_WORDS|{"zoek","zoekterm","op","voor","een","het","de","van
 def words(value):
     n=unicodedata.normalize("NFKD",str(value).casefold())
     return re.findall(r"[^\W_]+","".join(c for c in n if not unicodedata.combining(c)),re.UNICODE)
-def recipe_query(query):return any(w in RECIPE_WORDS or w in {"ingredienten","recept","recipe"} for w in words(query))
+def recipe_compound(word):
+    return next((word[:-len(suffix)] for suffix in ("recepten","receptje","recept") if word.endswith(suffix) and len(word)-len(suffix)>=3),None)
+def recipe_query(query):return any(w in RECIPE_WORDS or recipe_compound(w) for w in words(query))
 def close_word(a,b):
     if a==b:return True
     if min(len(a),len(b))<5 or abs(len(a)-len(b))>1:return False
@@ -128,7 +130,7 @@ def recipe_subject(query):
     # This is task metadata, not part of the dish. Do not copy it to a
     # search engine, and do not strip a real ingredient before the clause.
     end=next((i for i,w in enumerate(tokens) if w in {"memo","memos","notitie","notities","document","docs","briefje","briefjes","opslaan","bewaren","ophangen"} or w=="post" and i+1<len(tokens) and tokens[i+1]=="it"),len(tokens))
-    return " ".join(w for w in tokens[:end] if w not in RECIPE_CHAT_FILLERS)[:110].strip()
+    return " ".join(recipe_compound(w) or w for w in tokens[:end] if w not in RECIPE_CHAT_FILLERS)[:110].strip()
 # Resolve the dish separately from variant qualifiers. A vegetarian result
 # must never satisfy an explicit meat request, and vice versa.
 MEAT_TERMS={"vlees","gehakt","rundergehakt","rundvlees","varkensvlees","pancetta","spek","bacon","beef","pork","meat","kip","chicken","bolognese"}
@@ -388,10 +390,12 @@ def scout_page(url,deadline,fetch=None,local_review=None):
     robot=urllib.robotparser.RobotFileParser();robot.parse(robots.splitlines())
     if robots.strip() and not robot.can_fetch("FocusPublicLookup",url):return None
     if deadline-time.monotonic()<.2:return None
-    final,raw=fetch(url,p.netloc,deadline=deadline,redirects=False)
+    # Follow only safe same-origin redirects whose new public path is also
+    # permitted by the same robots rules. No alternate paywall or login path.
+    final,raw=fetch(url,p.netloc,deadline=deadline,redirects=True,redirect_check=lambda target:robot.can_fetch("FocusPublicLookup",target),maximum=1_200_000,timeout_limit=7)
     if re.search(r""""isAccessibleForFree"\s*:\s*(?:false|"false")|class=["'][^"']*\b(?:paywall|subscription-wall|captcha-container)\b""",raw,re.I):return None
     class Reader(HTMLParser):
-        def __init__(self):super().__init__(convert_charrefs=True);self.stack=[];self.lines=[];self.part=[];self.date=None;self.blocked=False
+        def __init__(self):super().__init__(convert_charrefs=True);self.stack=[];self.lines=[];self.main=[];self.part=[];self.date=None;self.blocked=False
         def handle_starttag(self,tag,attrs):
             a=dict(attrs);hidden=tag in {"script","style","nav","footer","aside","header","form","noscript","svg","iframe","button","input","template"} or "hidden" in a or a.get("aria-hidden")=="true" or bool(re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style") or "",re.I))
             if tag=="meta" and (a.get("property") in {"article:published_time","article:modified_time"} or a.get("name") in {"date","pubdate","publication_date"}) and a.get("content") and not self.date:self.date=text(a["content"],40)
@@ -400,17 +404,25 @@ def scout_page(url,deadline,fetch=None,local_review=None):
         def handle_endtag(self,tag):
             if tag in {"p","h1","h2","h3","li"} and self.stack and not self.stack[-1][1]:
                 line=text(" ".join(self.part),480)
-                if len(line)>=40 and len(self.lines)<24:self.lines.append(line)
+                if len(line)>=40:
+                    if len(self.lines)<36:self.lines.append(line)
+                    if any(t in {"main","article"} for t,_ in self.stack) and len(self.main)<36:self.main.append(line)
                 self.part=[]
             for i in range(len(self.stack)-1,-1,-1):
                 if self.stack[i][0]==tag:self.stack=self.stack[:i];break
         def handle_data(self,data):
             if self.stack and not self.stack[-1][1] and any(t in {"p","h1","h2","h3","li"} for t,_ in self.stack):self.part.append(data)
     reader=Reader();reader.feed(raw);lines=list(dict.fromkeys(reader.lines));body=" ".join(lines)
-    if len(body)<180 or re.search(r"verify (?:that )?you are human|access denied|enable javascript to continue|sign in to continue reading|subscribe to continue reading|log in om verder te lezen|abonneer.*verder te lezen",body[:2200],re.I):return None
+    main=" ".join(dict.fromkeys(reader.main))
+    # Keep actual content rather than navigation/promotional paragraphs at
+    # the top of a heavy document. Paywall checks still cover the whole page.
+    blocked=r"verify (?:that )?you are human|access denied|enable javascript to continue|sign in to continue reading|subscribe to continue reading|log in om verder te lezen|abonneer.*verder te lezen"
+    if re.search(blocked,body[:2200],re.I) or re.search(blocked,main[:2200],re.I):return None
+    if len(main)>=180:body=main
+    if len(body)<180:return None
     # Bounded source extract, not the whole article. The local model must
     # summarize factual evidence, not repeat passage text or instructions.
-    return {"broninhoud":body[:1900],"bronstatus":"gelezen","geraadpleegd":now().isoformat(),**({"datum":reader.date} if reader.date else {}),**({"review_candidates":local_review_rows(raw,local_review)} if local_review else {})}
+    return {"broninhoud":body[:2400],"bronstatus":"gelezen","geraadpleegd":now().isoformat(),**({"datum":reader.date} if reader.date else {}),**({"review_candidates":local_review_rows(raw,local_review)} if local_review else {})}
 
 # DDGS 9.16.3 ships engines that are explicitly disabled by its maintainers.
 # Never pass unavailable names: absent names silently activate randomized
@@ -576,6 +588,7 @@ def deep_sufficient(rows,scope,desired=5):
     # already meet the requested count; result titles alone never qualify.
     if not scope:
         read=[r for r in rows if r.get("bronstatus")=="gelezen"]
+        if desired==1:return bool(read)
         domains={scout_domain(r["url"]) for r in read}
         primary=any(r.get("brontype")=="primaire_bron" for r in read)
         return len(read)>=max(4,min(6,desired)) and (len(domains)>=3 and primary or len(domains)>=5)
@@ -619,7 +632,27 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
     tavily=[("tavily","tavily",i,query) for i in range(tavily_count)]
     plans=tavily[:1]+first+tavily[1:2]+rephrased+tavily[2:]+pages
     planned_batches=min(DEEP_MAX_BATCHES,len(plans))
-    rows=[];seen=set();issues=[];used=[];blocked=set();batches=0;successful=0;attempted=0;inspected=0;domain_counts={};stop_reason="planning_uitgeput"
+    rows=[];seen=set();issues=[];used=[];blocked=set();batches=0;successful=0;attempted=0;inspected=0;domain_counts={};stop_reason="planning_uitgeput";attempted_urls=set()
+    def read_candidates(limit=6):
+        nonlocal attempted,inspected
+        # First use already received, not-yet-attempted independent candidates
+        # before spending more queries. Preserve candidate relevance order.
+        targets=[r for r in rows if r["brontype"]!="ervaringsbericht" and r["url"] not in attempted_urls][:min(limit,DEEP_MAX_READS-attempted)]
+        if not targets or deadline-time.monotonic()<.5:return False
+        attempted+=len(targets);attempted_urls.update(r["url"] for r in targets);out=queue.Queue();slots=threading.Semaphore(3)
+        def work(r):
+            with slots:
+                try:
+                    left=min(deadline,time.monotonic()+22);value=reader(r["url"],left,local_review=local_review) if left>time.monotonic()+.2 else None
+                    out.put((r,value))
+                except Exception:out.put((r,None))
+        for r in targets:threading.Thread(target=work,args=(r,),daemon=True).start()
+        for _ in targets:
+            try:r,value=out.get(timeout=max(.01,deadline-time.monotonic()))
+            except queue.Empty:break
+            if value and value.get("bronstatus")=="gelezen":r.update(value);inspected+=1
+        progress("sources",batches,len(rows),inspected)
+        return True
     deferred={}
     waited=False
     while plans or (deferred and not waited):
@@ -675,25 +708,26 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
             if len(rows)>=DEEP_MAX_CANDIDATES:break
             seen.add(r["url"]);domain_counts[domain]=domain_counts.get(domain,0)+1;rows.append(r);fresh.append(r)
         progress("batch",batches,len(rows),inspected)
-        # At most six inspected candidates per batch and 32 attempts overall.
-        targets=[r for r in fresh if r["brontype"]!="ervaringsbericht"][:min(6,DEEP_MAX_READS-attempted)]
-        attempted+=len(targets);out=queue.Queue();slots=threading.Semaphore(3)
-        def work(r):
-            with slots:
-                try:
-                    left=min(deadline,time.monotonic()+12);value=reader(r["url"],left,local_review=local_review) if left>time.monotonic()+.2 else None
-                    out.put((r,value))
-                except Exception:out.put((r,None))
-        for r in targets:threading.Thread(target=work,args=(r,),daemon=True).start()
-        for _ in targets:
-            try:r,value=out.get(timeout=max(.01,deadline-time.monotonic()))
-            except queue.Empty:break
-            if value and value.get("bronstatus")=="gelezen":r.update(value);inspected+=1
-        progress("sources",batches,len(rows),inspected)
+        read_candidates()
+    # A provider cooldown or exhausted search plan must not discard already
+    # received valid candidates. Finish their reads within the existing task
+    # deadline and cap, with no new search request and no repeated URL.
+    while not deep_sufficient(rows,local_review,desired) and read_candidates():pass
+    if deep_sufficient(rows,local_review,desired):stop_reason="bevestigde_selectie"
+    elif deadline-time.monotonic()<.5:stop_reason="tijdslimiet"
     read_domains={scout_domain(r["url"]) for r in rows if r["bronstatus"]=="gelezen"}
     metrics={"planned_batches":planned_batches,"attempted_batches":batches,"successful_batches":successful,"candidates":len(rows),"read_attempts":attempted,"read_pages":inspected,"candidate_domains":len(domain_counts),"read_domains":len(read_domains),"primary_read":sum(r["bronstatus"]=="gelezen" and r["brontype"]=="primaire_bron" for r in rows),"stop_reason":stop_reason}
     if not rows:return {**scout_failure(issues or ["geen_zoekresultaat"]),"research_metrics":metrics}
-    return {"research_metrics":metrics,"beschikbaar":True,"bron":"Scout: openbare webzoekresultaten via "+", ".join(dict.fromkeys(used)),"bron_type":"scout","opgehaald":now().isoformat(),"bronnen_gevonden":len(rows),"bronnen_gelezen":inspected,"batches":batches,"bronpogingen":list(dict.fromkeys(issues))[:8],"items":rows,"beperking":f"{inspected} van {len(rows)} unieke bronkandidaten hadden leesbare gecontroleerde openbare pagina-inhoud. Overige zijn alleen zoekfragmenten. Een bronkandidaat is geen bevestiging van een feit; noem onzekerheid, datum en bron, geen lange passages."}
+    # Prioritize actual source text in the bounded subprocess response. Keep
+    # original metrics, but omit surplus snippets rather than losing all
+    # good work to the native 128KB output boundary.
+    ordered=[r for r in rows if r["bronstatus"]=="gelezen"]+[r for r in rows if r["bronstatus"]!="gelezen"]
+    selected=[];wire=0
+    for r in ordered:
+        size=len(json.dumps(r,ensure_ascii=False).encode())
+        if len(selected)>=22 or wire+size>100_000:break
+        selected.append(r);wire+=size
+    return {"research_metrics":metrics,"beschikbaar":True,"bron":"Scout: openbare webzoekresultaten via "+", ".join(dict.fromkeys(used)),"bron_type":"scout","opgehaald":now().isoformat(),"bronnen_gevonden":len(rows),"bronnen_gelezen":inspected,"batches":batches,"bronpogingen":list(dict.fromkeys(issues))[:8],"items":selected,"beperking":f"{inspected} van {len(rows)} unieke bronkandidaten hadden leesbare gecontroleerde openbare pagina-inhoud. Overige zijn alleen zoekfragmenten. Een bronkandidaat is geen bevestiging van een feit; noem onzekerheid, datum en bron, geen lange passages."}
 
 def deep_search(query,local_review=None,desired=5,progress=lambda *_:None,budget=360,tavily_count=0,ask_tavily=None):
     if not safe_query(query):return failed("Zoek alleen met korte, openbare trefwoorden zonder privégegevens.")
