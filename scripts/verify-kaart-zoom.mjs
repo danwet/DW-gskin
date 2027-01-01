@@ -16,3 +16,19 @@ assert.match(source,/const mijnOmgeving=\(\)=>\{if\(native\)\{nativeOmgevingLeze
 
 const {bewaarRustCamera,opgeslagenRustCamera,rustCameraDoel,leesRustCamera}=await import('../lib/gev/kaart-rust-freeze.ts');
 assert.equal(opgeslagenRustCamera(owner),null);const camera={lat:48.2,lon:9.1,hoogte:333,richting:27,helling:43,vectorZoom:16.5};assert.deepEqual(bewaarRustCamera(owner,camera),camera);assert.deepEqual(opgeslagenRustCamera(owner.toUpperCase()),camera);assert.equal(opgeslagenRustCamera(other),null);assert.equal(bewaarRustCamera(owner,{...camera,vectorZoom:19}),null);assert.deepEqual(opgeslagenRustCamera(owner),camera);assert.equal(leesRustCamera({...camera,lat:Infinity}),null);assert.equal(leesRustCamera({...camera,helling:-1}),null);assert.equal(leesRustCamera({...camera,richting:361}),null);assert.deepEqual(rustCameraDoel(opgeslagenRustCamera(owner)),{lat:48.2,lon:9.1,hoogte:333,label:'Kaart',rustCamera:{richting:27,helling:43,vectorZoom:16.5}});assert.equal(bewaarRustCamera('',camera),null);disk.set('focus:kaart-rust-freeze:v1:'+other,'invalid');assert.equal(opgeslagenRustCamera(other),null);console.log('Freeze validated exact owner snapshot, malformed storage ignored, bad capture cannot overwrite.');
+
+const thuis={lat:52.63,lon:4.75},werk={lat:52.38,lon:4.9};
+const compositie={...camera,lat:52.64,lon:4.73};
+const meereizend=bewaarRustCamera(owner,compositie,thuis);
+assert.deepEqual(opgeslagenRustCamera(owner),{...compositie,gpsAnker:thuis});
+assert.equal(rustCameraDoel(meereizend,thuis).lat,compositie.lat);
+assert.equal(rustCameraDoel(meereizend,{lat:52.6301,lon:4.7501}).lon,compositie.lon);
+const werkDoel=rustCameraDoel(meereizend,werk);
+const y=lat=>Math.asinh(Math.tan(lat*Math.PI/180));
+assert(Math.abs(werkDoel.lon-4.88)<1e-10);
+assert(Math.abs((y(werkDoel.lat)-y(werk.lat))-(y(compositie.lat)-y(thuis.lat)))<1e-10);
+assert.deepEqual(werkDoel.rustCamera,rustCameraDoel(compositie).rustCamera);
+assert.equal(werkDoel.hoogte,compositie.hoogte);
+assert.equal(rustCameraDoel(meereizend).lat,compositie.lat);
+assert.equal(rustCameraDoel(compositie,werk).lat,compositie.lat);
+console.log('GPS-relative Freeze: exact home composition, same projected offset at work, legacy and unavailable GPS fallback.');

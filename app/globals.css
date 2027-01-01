@@ -4608,13 +4608,14 @@ html.dark .focus-opdracht-register{--op-ok:#9fdfc2;--op-ok-bg:#324d43;--op-wait:
   @keyframes focus-kaart-kop-pop {0%{visibility:hidden;opacity:0;scale:.67} 1%{visibility:visible} 65%{opacity:1;scale:1.07} 100%{visibility:visible;opacity:1;scale:1}}
   @media(prefers-reduced-motion:no-preference){
     .focus-kaart-kop[data-actief=true]>.focus-kaart-status,.focus-kaart-kop[data-actief=true]>.focus-kaart-bediening>button.focus-kaart-knop{animation:focus-kaart-kop-pop 260ms cubic-bezier(.2,.8,.25,1) backwards}
-    .focus-kaart-kop[data-actief=true]>.focus-kaart-bediening>button.focus-kaart-knop:nth-of-type(1){animation-delay:55ms}
-    .focus-kaart-kop[data-actief=true]>.focus-kaart-bediening>button.focus-kaart-knop:nth-of-type(2){animation-delay:110ms}
-    .focus-kaart-kop[data-actief=true]>.focus-kaart-bediening>button.focus-kaart-knop:nth-of-type(3){animation-delay:165ms}
-    .focus-kaart-kop[data-actief=true]>.focus-kaart-bediening>button.focus-kaart-knop:nth-of-type(4){animation-delay:220ms}
-    .focus-kaart-kop[data-actief=true]>.focus-kaart-bediening>button.focus-kaart-knop:nth-of-type(5){animation-delay:275ms}
-    .focus-kaart-kop[data-actief=true]>.focus-kaart-bediening>button.focus-kaart-knop:nth-of-type(6){animation-delay:330ms}
-    .focus-kaart-kop[data-actief=true]>.focus-kaart-bediening>button.focus-kaart-knop:nth-of-type(7){animation-delay:385ms}
+    .focus-kaart-kop[data-actief=true]>.focus-kaart-status{animation-delay:385ms}
+    .focus-kaart-kop[data-actief=true]>.focus-kaart-bediening>button.focus-kaart-knop:nth-of-type(1){animation-delay:330ms}
+    .focus-kaart-kop[data-actief=true]>.focus-kaart-bediening>button.focus-kaart-knop:nth-of-type(2){animation-delay:275ms}
+    .focus-kaart-kop[data-actief=true]>.focus-kaart-bediening>button.focus-kaart-knop:nth-of-type(3){animation-delay:220ms}
+    .focus-kaart-kop[data-actief=true]>.focus-kaart-bediening>button.focus-kaart-knop:nth-of-type(4){animation-delay:165ms}
+    .focus-kaart-kop[data-actief=true]>.focus-kaart-bediening>button.focus-kaart-knop:nth-of-type(5){animation-delay:110ms}
+    .focus-kaart-kop[data-actief=true]>.focus-kaart-bediening>button.focus-kaart-knop:nth-of-type(6){animation-delay:55ms}
+    .focus-kaart-kop[data-actief=true]>.focus-kaart-bediening>button.focus-kaart-knop:nth-of-type(7){animation-delay:0ms}
   }
   .focus-kaart-menu{position:absolute;top:calc(100% + 10px);right:0;width:180px;padding:12px;display:grid;gap:10px;border:1px solid var(--line);background:var(--glass-bg);font-size:13px;border-radius:16px}
   .focus-kaart-menu p{font-size:11px;font-weight:600;color:var(--muted);margin:0}

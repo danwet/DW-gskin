@@ -249,7 +249,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
       if(doel.rustCamera&&!actiefRef.current&&(!zichtbaar.current||vergrendeld.current||webPrivacy.current||document.visibilityState!=='visible')){rustGpsWacht.current=true;return;}
       // A fresh location can arrive during the closing fade. Restore the same
       // frozen camera pose at the latest live centre, without restarting the fade.
-      if(delay>0&&doel.rustCamera&&!actiefRef.current&&rustCamera.current){doel=rustCameraDoel(rustCamera.current);rustGpsDoel.current=doel;}
+      if(delay>0&&doel.rustCamera&&!actiefRef.current&&rustCamera.current){doel=rustCameraDoel(rustCamera.current,locatie.current??laatstBekendeKaart.current);rustGpsDoel.current=doel;}
       // Show the street header only after the actual renderer moveend /
       // completion (or an interrupted camera has stopped). A newer flight or
       // returning to rest invalidates this generation.
@@ -294,8 +294,8 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
     window.addEventListener(KAART_ZOOM_EVENT,wijzig);document.addEventListener('visibilitychange',schedule);schedule();return()=>{window.removeEventListener(KAART_ZOOM_EVENT,wijzig);document.removeEventListener('visibilitychange',schedule);if(frame)cancelAnimationFrame(frame);};
   },[account,klaar,beschikbaar,verborgen,privacyOccluded,actief,label,gps,kaartLocatieVerouderd]);
   // Start the return flight alongside the rest palette transition.
-  const terug=(sluiten=false)=>{const camera=rustCamera.current;const doel=!actiefRef.current&&camera?rustCameraDoel(camera):locatieDoel();if(doel){if(!actiefRef.current&&camera){rustStartUitgevoerd.current=true;rustGpsDoel.current=doel;}if(actiefRef.current&&camera&&geldigPunt(locatie.current??laatstBekendeKaart.current))vlieg({...doel,hoogte:camera.hoogte,rustCamera:{richting:0,helling:0,vectorZoom:camera.vectorZoom}});else if(sluiten&&camera){viewer.current?.annuleerVlucht();vlieg(doel);}else vlieg(doel);}else geefRustVrij();};
-  const bevries=()=>{const v=viewer.current;if(!v||!rendererGereed.current||!actiefRef.current||laagBezig||!beschikbaar||webPrivacy.current||vergrendeld.current||document.visibilityState!=='visible')return;const camera=bewaarRustCamera(account,v.cameraStand());if(camera){rustCamera.current=camera;setFreezeMelding('Rustweergave vastgelegd');}else setFreezeMelding('Rustweergave niet opgeslagen');clearTimeout(freezeTimer.current);freezeTimer.current=setTimeout(()=>setFreezeMelding(''),2400);};
+  const terug=(sluiten=false)=>{const camera=rustCamera.current;const doel=!actiefRef.current&&camera?rustCameraDoel(camera,locatie.current??laatstBekendeKaart.current):locatieDoel();if(doel){if(!actiefRef.current&&camera){rustStartUitgevoerd.current=true;rustGpsDoel.current=doel;}if(actiefRef.current&&camera&&geldigPunt(locatie.current??laatstBekendeKaart.current))vlieg({...doel,hoogte:camera.hoogte,rustCamera:{richting:0,helling:0,vectorZoom:camera.vectorZoom}});else if(sluiten&&camera){viewer.current?.annuleerVlucht();vlieg(doel);}else vlieg(doel);}else geefRustVrij();};
+  const bevries=()=>{const v=viewer.current;if(!v||!rendererGereed.current||!actiefRef.current||laagBezig||!beschikbaar||webPrivacy.current||vergrendeld.current||document.visibilityState!=='visible')return;const camera=bewaarRustCamera(account,v.cameraStand(),locatie.current);if(camera){rustCamera.current=camera;setFreezeMelding('Rustweergave vastgelegd');}else setFreezeMelding('Rustweergave niet opgeslagen');clearTimeout(freezeTimer.current);freezeTimer.current=setTimeout(()=>setFreezeMelding(''),2400);};
   // The initial OS fix may arrive through the unlock/visibility callback
   // before the vector style has loaded. Keep that idle camera intent rather
   // than marking its location as already centred when the engine drops it.
@@ -309,7 +309,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
     // A verified cached fix is usable; without one, wait for the real result
     // (success or failure) so no provisional frozen-centre jump precedes it.
     if(camera&&!locatie.current&&!rustBronAfgerond.current){if(!actiefRef.current)rustGpsWacht.current=true;return;}
-    const doel=camera?rustCameraDoel(camera):locatieDoel();const start=!!camera&&!rustStartUitgevoerd.current;
+    const doel=camera?rustCameraDoel(camera,locatie.current??laatstBekendeKaart.current):locatieDoel();const start=!!camera&&!rustStartUitgevoerd.current;
     const vorig=rustGpsDoel.current;
     if(camera&&doel&&vorig&&!actiefRef.current&&!rustGpsWacht.current&&Math.abs(doel.lat-vorig.lat)<.001&&Math.abs(doel.lon-vorig.lon)<.001)return;
 
@@ -476,7 +476,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
     const mod=module.current;
     if(!wereldTerugWacht.current||verborgen||!beschikbaar||privacyOccluded||actief||!klaar||!v||!mod)return;
     const camera=rustCamera.current;
-    const doel=camera?rustCameraDoel(camera):locatieDoel();
+    const doel=camera?rustCameraDoel(camera,locatie.current??laatstBekendeKaart.current):locatieDoel();
     if(!doel||reduced()){wereldTerugWacht.current=false;return;}
     cancelFlight();
     v.resize();
