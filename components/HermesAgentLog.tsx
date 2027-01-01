@@ -28,6 +28,7 @@ function isEntry(value:unknown):value is LogEntry{
 }
 function eventPresentation(e:LogEntry){
  const k=e.kind.toLowerCase();
+ if(k==="quality_rejected")return {icon:ShieldCheck,tone:'attention',status:'Afgekeurd'} as const;
  if(e.attention)return {icon:AlertCircle, tone:'attention',status:'Vraagt aandacht'} as const;
  if(/bron_niet|source_failed|bron_fout|failed|error|mislukt/.test(k))return {icon:WifiOff,tone:'attention',status:'Niet gelukt'} as const;
  if(/gecorrigeerd|correct(ed|ie)|hercontrole/.test(k))return {icon:ShieldCheck,tone:'success',status:'Gecorrigeerd'} as const;

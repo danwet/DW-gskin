@@ -34,7 +34,8 @@ export function officeOpdracht(p:OfficePerson,pendingAvailable:boolean|undefined
  if(actual!==null&&actual!==undefined){
   if(!geldigeOpdrachtReferentie(actual.reference)||!Object.hasOwn(opdrachtStatus,actual.status)||!Object.hasOwn(opdrachtSoort,actual.kind)||!officeTijd(actual.tijd))return {label:"Niet bevestigd",detail:"Opdrachtstatus niet beschikbaar"};
   if(geldigeTeamVoortzetting(actual))return {label:"Bij team · vervolg gepland",detail:[actual.reference,"Vervolg "+officeTijd(actual.continuationDue)].join(" · ")};
-  return {label:opdrachtStatus[actual.status],detail:[actual.reference,officeTijd(actual.tijd)].filter(Boolean).join(" · ")};
+  const label=actual.status==="failed"&&actual.quality_rejected===true?"Afgekeurd":actual.status==="awaiting_daan"&&actual.pending_reason==="cached_concept_ready"?"Concept gereed · memokeuze":actual.status==="awaiting_daan"&&actual.pending_reason==="cached_evidence_insufficient"?"Bewaarde bronnen onvoldoende":opdrachtStatus[actual.status];
+  return {label,detail:[actual.reference,officeTijd(actual.tijd)].filter(Boolean).join(" · ")};
  }
 
  if(pendingAvailable===true&&typeof p.pending?.count==="number"&&p.pending.count>0)return {label:"Wacht op mij",detail:[officeTijd(p.pending.since),p.pending.context_expired?"Context verlopen":null].filter(Boolean).join(" · ")};

@@ -99,6 +99,24 @@ impl State{
   self.sources.iter().filter(|s|s.read_at.is_some()&&!verified.contains(&s.url)&&!self.analysis.iter().any(|a|a.url==s.url&&a.strategy==IDENTITY_STRATEGY&&(matches!(a.outcome.as_str(),"rejected"|"confirmed")||a.outcome=="temporary"&&a.attempts>=2))).count()
  }
  pub(crate) fn broad_ready(&self)->bool{self.sources.len()>=MIN_DISCOVERY&&self.unattempted_count()==0&&self.coverage().3>=2&&(!self.complete_analysis_required||self.pending_analysis_count()==0)}
+ pub(crate) fn concrete_pair_count(&self,scope:&str)->usize{
+  self.paired_options(scope).len()
+ }
+ pub(crate) fn broad_ready_for(&self,scope:&str)->bool{
+  self.sources.len()>=MIN_DISCOVERY&&self.unattempted_count()==0&&self.concrete_pair_count(scope)>=2&&(!self.complete_analysis_required||self.pending_analysis_count()==0)
+ }
+ fn paired_options(&self,scope:&str)->std::collections::BTreeMap<String,(Vec<&Fact>,Vec<&Fact>)>{
+  let mut options=std::collections::BTreeMap::<String,(Vec<&Fact>,Vec<&Fact>)>::new();
+  let read=|f:&Fact|self.sources.iter().any(|s|s.url==f.url&&s.read_at.is_some());
+  for own in self.facts.iter().filter(|f|f.dimension=="official"&&read(f)&&concrete_comparison_option(f,scope)){
+   let reviews=self.facts.iter().filter(|f|f.dimension=="review"&&read(f)&&same_entity(own,f)).collect::<Vec<_>>();
+   if reviews.is_empty(){continue}
+   let group=options.entry(entity_key(own)).or_default();group.0.push(own);
+   for r in reviews{if !group.1.contains(&r){group.1.push(r)}}
+  }
+  options
+ }
+
  pub(crate) fn completed_analysis_count(&self)->usize{self.analysis.iter().filter(|r|r.strategy==IDENTITY_STRATEGY&&(matches!(r.outcome.as_str(),"rejected"|"confirmed")||r.outcome=="temporary"&&r.attempts>=2)).count()}
  pub(crate) fn counts(&self)->(usize,usize,usize){(self.sources.len(),self.sources.iter().filter(|s|s.read_at.is_some()).count(),self.verified_urls().len())}
  /// A verified entity can receive an official-source search in parallel
@@ -126,25 +144,44 @@ impl State{
  pub(crate) fn retained_rows(&self)->Vec<Value>{let mut out=Vec::new();for source in &self.sources{let claims=self.facts.iter().filter(|f|f.url==source.url).take(4).collect::<Vec<_>>();if claims.is_empty(){continue}out.push(Self::retained_row(source,&claims));}out}
  /// The final bounded context must contain both dimensions of every chosen
  /// entity, rather than arbitrary first sources or diversity-only sorting.
- pub(crate) fn comparison_final_rows(&self)->Vec<Value>{
-  let mut chosen=Vec::<&Fact>::new();let mut entities=BTreeSet::new();let mut urls=Vec::<String>::new();
-  let read=|f:&Fact|self.sources.iter().any(|s|s.url==f.url&&s.read_at.is_some());
-  for own in self.facts.iter().filter(|f|f.dimension=="official"&&read(f)){
-   let key=entity_key(own);if entities.contains(&key){continue}
-   let Some(review)=self.facts.iter().find(|f|f.dimension=="review"&&read(f)&&same_entity(own,f))else{continue};
-   if entities.len()>=3{break}
-   entities.insert(key);for fact in [own,review]{if !urls.contains(&fact.url){urls.push(fact.url.clone());}chosen.push(fact);}
+ pub(crate) fn comparison_final_rows(&self)->Vec<Value>{self.comparison_final_rows_for("")}
+ pub(crate) fn comparison_final_rows_for(&self,scope:&str)->Vec<Value>{
+  let mut options=self.paired_options(scope);
+  if options.len()<2{return Vec::new()}
+  let terms=words(scope).into_iter().filter(|w|w.len()>=4).collect::<HashSet<_>>();
+  let score=|f:&Fact|words(&f.claim).iter().filter(|w|terms.contains(*w)).count();
+  // Rank all concrete matched options by relevant verified claims. First
+  // preserve a real own-source and independent review pair for EVERY option,
+  // then add more evidence fairly. Never silently omit a pair because of the
+  // 10-source document/10k review transport constraint.
+  let mut chosen=Vec::<&Fact>::new();
+  for (own,reviews) in options.values_mut(){
+   own.sort_by_key(|f|std::cmp::Reverse(score(f)));reviews.sort_by_key(|f|std::cmp::Reverse(score(f)));
+   let Some(a)=own.first().copied()else{return Vec::new()};
+   let Some(b)=reviews.iter().copied().find(|r|same_entity(a,r))else{return Vec::new()};
+   if !chosen.contains(&a){chosen.push(a)}if !chosen.contains(&b){chosen.push(b)}
   }
-  if entities.len()<2{return Vec::new()}
-  urls.into_iter().filter_map(|url|{
-   let source=self.sources.iter().find(|s|s.url==url&&s.read_at.is_some())?;
-   let mut claims=chosen.iter().copied().filter(|f|f.url==url).collect::<Vec<_>>();
-   let paired=claims.clone();for fact in self.facts.iter().filter(|f|f.url==url){
-    if claims.len()>=4{break}
-    if !claims.contains(&fact)&&paired.iter().any(|p|p.dimension==fact.dimension&&words(&p.candidate)==words(&fact.candidate)){claims.push(fact);}
+  let pack=|facts:&[&Fact]|->Option<Vec<Value>>{
+   let mut urls=Vec::<String>::new();for f in facts{if !urls.contains(&f.url){urls.push(f.url.clone());}}
+   if urls.len()>10{return None}
+   let mut rows=Vec::new();
+   for url in urls{
+    let source=self.sources.iter().find(|s|s.url==url&&s.read_at.is_some())?;
+    let claims=facts.iter().copied().filter(|f|f.url==url).collect::<Vec<_>>();
+    let len=claims.iter().map(|f|f.candidate.chars().count()+f.dimension.len()+f.claim.chars().count()+7).sum::<usize>();
+    if len>1000{return None}
+    rows.push(Self::retained_row(source,&claims));
    }
-   Some(Self::retained_row(source,&claims))
-  }).collect()
+   if serde_json::to_string(&rows).ok()?.len()>6800{return None}
+   Some(rows)
+  };
+  if pack(&chosen).is_none(){return Vec::new()}
+  // More than the first review can now contribute: choose one extra verified
+  // fact per entity/dimension before revisiting another. The retained answer
+  // still cites every actually provided source.
+  let extras=options.into_values().map(|(a,b)|{let mut all=Vec::new();for i in 0..a.len().max(b.len()){if let Some(f)=a.get(i){all.push(*f)}if let Some(f)=b.get(i){all.push(*f)}}all}).collect::<Vec<_>>();
+  for i in 0..extras.iter().map(Vec::len).max().unwrap_or(0){for group in &extras{if let Some(f)=group.get(i).copied(){if !chosen.contains(&f){chosen.push(f);if pack(&chosen).is_none(){chosen.pop();}}}}}
+  pack(&chosen).unwrap_or_default()
  }
 }
 pub(crate) fn store_generic_proof(owner:&str,root:&str,query:&str,row:&Value,summary:&str,rank:u32)->Option<State>{let epoch=crate::screen_lock::epoch();let src=row_source(row,now())?;if src.read_at.is_none()||rank>1000{return None}let summary=safe(summary,600)?;let mut accepted=false;let state=update(owner,root,query,epoch,|s|{if s.sources.iter().any(|x|x.url==src.url&&x.read_at.is_some())&&!s.generic.iter().any(|g|g.url==src.url)&&s.generic.len()<MAX_FACTS{s.generic.push(GenericProof{url:src.url,summary,rank,verified_at:now()});remember_analysis(s,row,"confirmed",now());accepted=true;}})?;accepted.then_some(state)}
@@ -234,6 +271,23 @@ fn pair_reason(own:&Fact,review:&Fact)->&'static str{
   "property_differs"
  }else if words(&own.candidate)==words(&review.candidate){"exact"}else{"official_brand_unconfirmed"}
 }
+fn concrete_comparison_option(f:&Fact,scope:&str)->bool{
+ let q=words(scope);if q.is_empty(){return true}
+ let term=|v:&str|q.iter().any(|w|w==v);
+ // Explicit chain/provider/brand comparisons remain valid. A request for
+ // parks/locations within a chain is a different entity level.
+ if ["ketens","hotelketens","aanbieders","merken","versus","vs"].iter().any(|v|term(v)){return true}
+ let unit=["park","parken","vakantiepark","vakantieparken","resort","resorts","hotel","hotels","locatie","locaties","vestiging","vestigingen","camping","campings","filiaal","filialen","benelux","verblijf","verblijven","bestemming","bestemmingen"].iter().any(|v|term(v));
+ let brand=proven_fact_brand(f).or_else(||reqwest::Url::parse(&f.url).ok().and_then(|u|registrable_label(u.host_str()?).map(|v|v.replace('-',""))).filter(|v|v.len()>=5&&compact_name(&f.candidate)==*v));
+ let Some(brand)=brand else{return true};
+ let in_query=q.windows(1).chain(q.windows(2)).chain(q.windows(3)).any(|w|w.join("")==brand);
+ let direct_unit=in_query&&["welk","welke","allerleukste"].iter().any(|v|term(v));
+ if !in_query||!unit&&!direct_unit{return true}
+ if compact_name(&f.candidate)==brand{return false}
+ let property=remove_brand(&f.candidate,&brand).unwrap_or_else(||words(&f.candidate).join(" "));
+ let w=words(&property);
+ !w.is_empty()&&!w.iter().all(|v|matches!(v.as_str(),"alle"|"de"|"het"|"een"|"park"|"parken"|"vakantiepark"|"vakantieparken"|"resort"|"resorts"|"hotel"|"hotels"|"locatie"|"locaties"|"vestiging"|"vestigingen"|"camping"|"campings"|"filiaal"|"filialen"|"benelux"|"nederland"|"belgie"|"belgië"|"luxemburg"|"europa"|"duitsland"|"frankrijk"|"belgium"|"netherlands"|"europe"|"in"|"en"|"van"|"verblijven"|"verblijf"))
+}
 fn same_entity(own:&Fact,review:&Fact)->bool{matches!(pair_reason(own,review),"exact"|"descriptor_alias")}
 fn entity_key(f:&Fact)->String{if let Some(b)=proven_fact_brand(f){let n=remove_brand(&f.candidate,&b).unwrap_or_else(||words(&f.candidate).join(" "));format!("{}|{}",b,property_without_descriptor(&n).unwrap_or(n))}else{words(&f.candidate).join(" ")}}
 /// Exact contiguous spans from the normalized, actually shown excerpt.
@@ -303,7 +357,10 @@ async fn verify_batch(owner:&str,root:&str,query:&str,epoch:u64,rows:&[Value],de
  let remaining=deadline.saturating_duration_since(tokio::time::Instant::now()).as_secs();
  if rows.is_empty()||rows.len()>2||remaining<115{return None}
  let wait=remaining.saturating_sub(110).min(120);diag(owner,"model_waiting");
- let Some(slot)=crate::hermes::foreground_slot(Duration::from_secs(wait)).await else{diag(owner,"model_wait_elapsed");return None};
+ // Durable Scout evidence batches are background team work, not a live
+ // conversational turn. Use the same FIFO mutex without advertising a
+ // permanently waiting foreground caller which starves Newsy.
+ let Ok(slot)=tokio::time::timeout(Duration::from_secs(wait),crate::hermes::slot().lock()).await else{diag(owner,"model_wait_elapsed");return None};
  if auth(owner,root,query,epoch).is_none(){return None}
  let Some(scout)=crate::office::begin(owner,"onderzoek")else{diag(owner,"scout_unavailable");return None};
  let spans=evidence_spans(rows);if spans.is_empty(){diag(owner,"no_eligible_evidence_span");return note_analysis(owner,root,query,epoch,rows,&(0..rows.len()).collect(),"rejected")}
@@ -348,11 +405,11 @@ pub(crate) async fn verify_and_store(owner:&str,root:&str,query:&str,data:&Value
  for batch in rows.chunks(2){
   if auth(owner,root,query,epoch).is_none(){return None}
   let remaining=deadline.saturating_duration_since(tokio::time::Instant::now()).as_secs();
-  if remaining<115||state.broad_ready()&&remaining<260{break}
+  if remaining<115||state.broad_ready_for(query)&&remaining<260{break}
   if let Some(verified)=verify_batch(owner,root,query,epoch,batch,deadline).await{state=verified}
   // If the actual coverage gate passed, reserve the final independent
   // recommendation review rather than unnecessarily filling the deadline.
-  if state.broad_ready(){break}
+  if state.broad_ready_for(query){break}
  }
  Some(state)
 }
@@ -384,6 +441,19 @@ pub(crate) async fn verify_and_store(owner:&str,root:&str,query:&str,data:&Value
   let rows=[a,b];let spans=evidence_spans(&rows);let from_b=spans.iter().find(|s|s.source==1).unwrap();assert!(rows[1]["broninhoud"].as_str().unwrap().contains(&from_b.text));assert_eq!(extraction_schema(&spans)["properties"]["facts"]["items"]["properties"]["evidence_id"]["enum"],json!(spans.iter().map(|s|s.id).collect::<Vec<_>>()));
   let wrong=json!({"facts":[{"evidence_id":from_b.id,"candidate":"Atlas verblijf","dimension":"official","claim":"Het verblijf heeft volgens de bron een zwembad."}]});let (accepted,rejected)=accepted_drafts(&rows,&spans,wrong,"Atlas en Fjord verblijf reviews");assert!(accepted.is_empty());assert_eq!(rejected.get("candidate_not_literal"),Some(&1));
   let correct=json!({"facts":[{"evidence_id":from_b.id,"candidate":"Fjord verblijf","dimension":"official","claim":"De sportzaal behoort volgens het aanbod tot de aanwezige voorzieningen."}]});let (accepted,rejected)=accepted_drafts(&rows,&spans,correct,"Atlas en Fjord verblijf reviews");assert!(rejected.is_empty());assert_eq!(accepted.len(),1);assert_eq!(accepted[0].source,1);assert_eq!(accepted[0].literal_evidence,from_b.text);assert_eq!(accepted[0].url,"https://fjord.example/park");
+ }
+ #[test]fn branded_chain_not_a_concrete_park_but_explicit_provider_comparison_allowed(){
+  let mut state=State::default();let t=now();
+  for (i,name) in ["Atlas Parks","Atlas Parks De Fjord","Atlas Parks De Heuvel"].into_iter().enumerate(){
+   for (dimension,domain) in [("official","atlasparks.example"),("review","reviews.example")]{
+    let url=format!("https://{domain}/park-{i}");collect(&mut state,&json!({"items":[source(&url)]}),t);
+    state.facts.push(Fact{url,candidate:name.into(),dimension:dimension.into(),claim:"Werkelijk bevestigde eigen bronparafrase over deze optie.".into(),verified_at:t,brand:(dimension=="official").then(||"atlas parks".into()),observed_brands:vec!["atlas parks".into()]});
+   }
+  }
+  let scope="Welke Atlas Parks vakantieparken in de Benelux zijn beste op basis van reviews?";
+  assert_eq!(state.concrete_pair_count(scope),2);assert_eq!(state.concrete_pair_count("Vergelijk aanbieders Atlas Parks en Fjord"),3);
+  let rows=state.comparison_final_rows_for(scope);assert_eq!(rows.len(),4);assert!(rows.iter().all(|r|!r["url"].as_str().unwrap().ends_with("park-0")));
+  state.facts.retain(|f|!f.candidate.ends_with("De Heuvel"));assert_eq!(state.concrete_pair_count(scope),1);assert!(state.comparison_final_rows_for(scope).is_empty());
  }
  #[test]fn new_comparison_requires_read_source_analysis_but_legacy_contract_survives(){
   let t=now();let mut state=State::default();for n in 0..150{let row=source(&format!("https://atlas.example/park-{n}"));collect(&mut state,&json!({"items":[row.clone()]}),t);if n!=149{remember_analysis(&mut state,&row,"rejected",t);}}

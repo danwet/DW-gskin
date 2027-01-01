@@ -101,7 +101,7 @@ fn set_web_pending(cookie:&str,account:&str,pending:bool)->bool{
 fn bind_work_owner(cookie:&str,email:Option<&str>){
     let mut changed=false;let mut next=None;let mut previous_owner=None;
     if let Ok(mut owner)=VERIFIED_WORK_OWNER.lock(){let previous=owner.as_ref().map(|(_,a)|a.clone());if let Some(email)=email.filter(|s|!s.trim().is_empty()&&!cookie.is_empty()){*owner=Some((cookie_fingerprint(cookie),email.trim().to_ascii_lowercase()));}else if owner.as_ref().is_some_and(|(h,_)|h==&cookie_fingerprint(cookie)){*owner=None;}next=owner.as_ref().map(|(_,a)|a.clone());changed=previous!=next;if changed{previous_owner=previous;WORK_OWNER_GENERATION.fetch_add(1,Ordering::AcqRel);}}
-    if changed{if let Some(old)=previous_owner.as_deref(){memo_retry::clear(old);}notes_voice::invalidate();clear_web_pending();work_web_bridge::revoke_active();hermes::clear_web_context();#[cfg(not(test))]if let Some(account)=next{office::ensure_scout_profile(&account);office::ensure_designer_profile(&account);office::ensure_writer_profile(&account);office::ensure_quality_profile(&account);tauri::async_runtime::spawn(work_web_bridge::activate_from_keychain(account));}}
+    if changed{specialist_monitor::clear_news_schedule();if let Some(old)=previous_owner.as_deref(){memo_retry::clear(old);}notes_voice::invalidate();clear_web_pending();work_web_bridge::revoke_active();hermes::clear_web_context();#[cfg(not(test))]if let Some(account)=next{office::ensure_scout_profile(&account);office::ensure_designer_profile(&account);office::ensure_writer_profile(&account);office::ensure_quality_profile(&account);tauri::async_runtime::spawn(work_web_bridge::activate_from_keychain(account));}}
 }
 fn work_owner_matches(cookie:&str,email:&str)->bool{!cookie.is_empty()&&VERIFIED_WORK_OWNER.lock().ok().is_some_and(|o|o.as_ref().is_some_and(|(h,a)|h==&cookie_fingerprint(cookie)&&a==&email.trim().to_ascii_lowercase()))}
 fn work_owner_generation(cookie:&str,owner:&str)->Option<u64>{let o=VERIFIED_WORK_OWNER.lock().ok()?;let (fingerprint,account)=o.as_ref()?;if cookie.is_empty()||fingerprint!=&cookie_fingerprint(cookie)||account!=&owner.trim().to_ascii_lowercase(){return None}Some(WORK_OWNER_GENERATION.load(Ordering::Acquire))}
@@ -1853,6 +1853,12 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         }
         (Method::POST,"/native/briefing-spraak") => briefing_spraak(&gskin, request).await,
         (Method::POST,"/native/office") => {let Ok(Json(a))=Json::<office::Request>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}if a.is_unlock(){office::unlock_request(a).await}else{office::request(a)}}
+        (Method::POST,"/native/specialisten/config") => {
+            let Ok(Json(a))=Json::<specialist_monitor::NewsScheduleConfig>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            let cookie=gskin.sessie().await.lock().await.clone();
+            if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
+            if specialist_monitor::configure_news_schedule(a){StatusCode::NO_CONTENT.into_response()}else{StatusCode::FORBIDDEN.into_response()}
+        }
         (Method::POST,"/native/specialisten/poll") => {
             let Ok(Json(a))=Json::<specialist_monitor::Poll>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
             // Use existing verified local session proof only; background source
@@ -2330,7 +2336,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                                 crate::office::log_event(&a.account,"kwaliteit","quality_authorized_fallback","Ontwerp door Sam gecontroleerd",if fallback_code==Some("quality_scope_disagreement"){"De onafhankelijke modelcontrole beoordeelde de bestaande titel of bron buiten de vormgevingsscope. Sam bevestigde deterministisch exact behoud van titel, datum, bronblokken en feiten, beperkte toevoegingen en geldige stijl; geen verzonnen onafhankelijke goedkeuring."}else{"De onafhankelijke modelcontrole was niet beschikbaar. Sam controleerde deterministisch de bestaande titel, datum, bronblokken, beperkte toevoegingen en geldige nieuwe stijl; exacte providercontrole blijft verplicht."},true);
                             }else{
                                 if assignment.as_mut().is_some_and(|a|a.queue_research_quality_retry()){return Json(json!({"beschikbaar":false,"status":"team_continues","reden":"De eindcontrole wordt door het team vervolgd. Je bestaande memo is nog ongewijzigd."})).into_response()}
-                                if assignment.as_mut().is_some_and(|a|a.research_quality_failed_before_write()){return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"Na de interne correctie kon ik het ontwerp niet veilig bevestigen. De herziening is afgesloten; je bestaande memo is ongewijzigd."})).into_response()}
+                                if assignment.as_mut().is_some_and(|a|a.research_quality_failed_before_write(&verdict.codes)){return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"Na de interne correctie kon ik het ontwerp niet veilig bevestigen. De herziening is afgesloten; je bestaande memo is ongewijzigd."})).into_response()}
                                 return failure("De eindcontrole van het ontwerp is niet veilig bevestigd. Je bestaande memo blijft ongewijzigd.")
                             }
                         }else if editorial{return failure("De eindcontrole van deze wijziging is niet rond. De bestaande memo blijft ongewijzigd.")}
@@ -2351,7 +2357,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                                 let _=retry_attempt.as_ref().is_some_and(|attempt|attempt.hold_quality(false,false));
                                 return Json(json!({"beschikbaar":false,"status":"team_continues","reden":"De kwaliteitscontrole heeft de volgende teampoging ingepland. Er is niets opgeslagen."})).into_response()
                             }
-                            if new_research_memo&&assignment.as_mut().is_some_and(|a|a.research_quality_failed_before_write()){
+                            if new_research_memo&&assignment.as_mut().is_some_and(|a|a.research_quality_failed_before_write(&verdict.codes)){
                                 return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"Scout heeft bevindingen bewaard. Na één interne correctie kon ik de memo niet inhoudelijk bevestigen. Ik heb het onderzoek afgesloten en geen document opgeslagen."})).into_response()
                             }
                             let pending=assignment.as_mut().is_some_and(|a|a.quality_pending(false))&&retry_attempt.as_ref().is_some_and(|attempt|attempt.hold_quality(false,safe));
@@ -2736,6 +2742,7 @@ fn main() {
         });
         let _ = app.manage(voortgang);
         tauri::async_runtime::spawn(remote_sam::listen(gskin.clone()));
+        tauri::async_runtime::spawn(specialist_monitor::native_news_schedule(app.handle().clone()));
         // Alleen de Mac-app ververst de X-lijsten op de achtergrond (elke 15
         // minuten), ook zonder dat de Nieuws-tab open is. Dit stopt zodra de
         // app wordt afgesloten; mobiel/website doen deze automatische calls niet.

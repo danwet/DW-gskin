@@ -3,7 +3,7 @@ export const SPECIALIST_INTERVAL={nieuws:10*60_000,route:5*60_000} as const;
 export const SPECIALIST_LOCKED_INTERVAL={nieuws:30*60_000,route:15*60_000} as const;
 type Rol=keyof typeof SPECIALIST_INTERVAL;
 type Melding={id:string;tekst:string;bron:string;maxLeeftijdMs:number;kaart_id?:string;kaart_plaatsen?:string[];kaart_nieuws_kop?:string};
-type Afhankelijkheden={enabled:()=>boolean;announce:()=>boolean;meld:(melding:Melding)=>void;fetcher?:typeof fetch;now?:()=>number;visible?:()=>boolean};
+type Afhankelijkheden={nativeNews?:boolean;enabled:()=>boolean;announce:()=>boolean;meld:(melding:Melding)=>void;fetcher?:typeof fetch;now?:()=>number;visible?:()=>boolean};
 export function geldigeFileKaartId(v:unknown):v is string{
   return typeof v==="string"&&v.length>0&&v.length<=160&&v.trim()===v&&!/[\p{Cc}<>@]|:\/\//u.test(v);
 }
@@ -38,6 +38,15 @@ export function startSpecialisten(account:string,dep:Afhankelijkheden):()=>void{
   const klok=nieuweMonitorKlok(),bezig=new Set<Rol>();
   let locked=true,lockRevision=0,lockKnown=false,checkingLock=false,lastLockRead=-Infinity;
   let timer:number|undefined;
+  let configured:boolean|undefined,configuring=false,lastConfigRead=-Infinity;
+  const syncNativeNews=()=>{
+    if(!dep.nativeNews||!account||c.signal.aborted||configuring)return;
+    const enabled=dep.enabled();
+    if(configured===enabled||now()-lastConfigRead<15_000)return;
+    configuring=true;lastConfigRead=now();
+    void fetcher("/native/specialisten/config",{method:"POST",cache:"no-store",credentials:"same-origin",redirect:"error",headers:{"Content-Type":"application/json"},body:JSON.stringify({account,enabled}),signal:AbortSignal.any([c.signal,AbortSignal.timeout(3000)])}).then(r=>{if(r.ok&&!c.signal.aborted)configured=enabled;}).catch(()=>{}).finally(()=>{configuring=false;});
+  };
+
   const toegestaan=()=>!!account&&!c.signal.aborted&&lockKnown&&(locked||visible())&&dep.enabled();
   const poll=async(rol:Rol)=>{
     if(!toegestaan()||bezig.has(rol))return;bezig.add(rol);klok[rol]=now();
@@ -62,7 +71,7 @@ export function startSpecialisten(account:string,dep:Afhankelijkheden):()=>void{
       if(!c.signal.aborted&&lockRevision===initial&&typeof v?.locked==="boolean"){locked=v.locked;lockKnown=true;tick();}
     }).catch(()=>{}).finally(()=>{checkingLock=false;});
   };
-  const tick=()=>{clearTimeout(timer);if(c.signal.aborted)return;readLock();for(const role of verschuldigd(klok,now(),toegestaan(),locked))void poll(role);timer=window.setTimeout(tick,15_000);};
+  const tick=()=>{clearTimeout(timer);if(c.signal.aborted)return;syncNativeNews();readLock();for(const role of verschuldigd(klok,now(),toegestaan(),locked))if(role!=="nieuws"||!dep.nativeNews||locked)void poll(role);timer=window.setTimeout(tick,15_000);};
   const lock=(e:Event)=>{const v=(e as CustomEvent).detail;if(typeof v?.locked==="boolean"){const was=locked;locked=v.locked;lockKnown=true;++lockRevision;if(was&&!locked){klok.nieuws=0;klok.route=0;}tick();}};
   const change=()=>tick();
   const instruction=(e:Event)=>{const v=(e as CustomEvent).detail;if(v?.account!==account||!(v.role==="route"||v.role==="nieuws"))return;klok[v.role as Rol]=0;tick();};

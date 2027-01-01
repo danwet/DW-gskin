@@ -1801,6 +1801,14 @@ fn launch_native_retry_mode(owner:String,reference:&str,retry:crate::assignment_
                 if selected_product==Some(ProductChoice::Memo)&&!note_requested{finish_research(id,&identity);crate::assignment_register::transition(&owner,&retry.root_id,"awaiting_daan","partial_result");assignment_audit(&owner,"product_choice_notes_unavailable");return Err("Je keuze voor de memo met briefje is vastgelegd. De lokale notitiekoppeling is niet beschikbaar; er is niets opnieuw gezocht of opgeslagen.")}
     Ok(launch_claimed_native_research(owner,reference,identity,id,retry,note_requested,automatic))
 }
+/// Explicit local owner action: re-synthesize ONLY the same cached public
+/// evidence. No search provider or old output approval is handed to this job.
+pub(crate) fn repair_cached_memo_ui(owner:&str,reference:&str)->Result<(),&'static str>{
+ let epoch=crate::screen_lock::epoch();if !notes_background_ok(owner)||!crate::screen_lock::permitted(true,epoch)||actief(){return Err("Ontgrendel Focus en rond een lopend gesprek af.")}
+ let identity=identity(owner).ok_or("Geen geautoriseerd account.")?;let id=begin_research(&identity,"web").ok_or("Er zijn nog andere onderzoeken actief.")?;
+ let Some(retry)=crate::assignment_register::start_cached_memo_repair(owner,reference)else{finish_research(id,&identity);return Err("Het bestaande bronbewijs of de niet-verzonden memo kon niet veilig worden bevestigd.")};let owner=owner.to_owned();
+ tauri::async_runtime::spawn(async move{let mut capture=None;let work=crate::public_info::answer_cached_comparison_registered(&owner,&retry.mode,&retry.query,&retry.question,&mut capture,&retry.root_id);let result=tokio::select!{v=tokio::time::timeout(Duration::from_secs(420),work)=>v.ok(),_=async{while research_current(id,&identity)&&crate::screen_lock::permitted(true,epoch){tokio::time::sleep(Duration::from_millis(100)).await;}}=>None};let _=finish_research(id,&identity);if !crate::screen_lock::permitted(true,epoch)||!notes_background_ok(&owner){return}let complete=result.is_some()&&crate::public_info::research_complete(capture.as_ref());let _=crate::assignment_register::finish_cached_memo_repair(&owner,&retry.root_id,complete);});Ok(())
+}
 /// A newly and explicitly submitted local memo uses the same durable Scout,
 /// writer, designer, quality, provider and post-it path as a native retry.
 /// No microphone, fake completed voice turn or conversational provider call.

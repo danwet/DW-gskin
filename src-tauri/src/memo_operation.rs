@@ -6,6 +6,7 @@ pub(crate) struct Lease{owner:String,root:String,operation:String,phase:Phase}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]enum Phase{Prepared,Dispatched,Verified}
 impl Lease{
  pub(crate) fn begin(owner:&str,operation:&str,job:&Job)->Result<Option<Self>,&'static str>{
+  if registry::operation_retired(owner,operation){return Err("Deze eerdere memo-bewerking is afgesloten vóór verzending; maak geen tweede document.")}
   let Some(root)=registry::lookup_operation(owner,operation)else{return Ok(None)};
   if registry::kind_of(owner,&root).as_deref()!=Some("research"){return Ok(None)}
   if !registry::stage_operation(owner,&root,operation,job){return Err("Opdracht of eerder product kon niet veilig worden vastgelegd; er is niets opnieuw opgeslagen.")}

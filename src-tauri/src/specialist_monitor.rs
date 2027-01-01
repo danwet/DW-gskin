@@ -24,6 +24,41 @@ const MAX_NEWS_ARCHIVE:usize=1200;
 static NEWS_LOCK:Mutex<()>=Mutex::const_new(());
 static NEWS_READ_LOCK:Mutex<()>=Mutex::const_new(());
 static TRAFFIC_LOCK:Mutex<()>=Mutex::const_new(());
+// Native cadence is independent of the dashboard/webview. A verified local
+// frontend explicitly mirrors its Hermes toggle; no profile is treated as
+// an opt-in. The grant belongs to the current verified owner only.
+static NEWS_SCHEDULER_OWNER:std::sync::Mutex<Option<String>>=std::sync::Mutex::new(None);
+#[derive(Deserialize)]#[serde(deny_unknown_fields)]pub struct NewsScheduleConfig{pub account:String,pub enabled:bool}
+pub(crate) fn clear_news_schedule(){if let Ok(mut a)=NEWS_SCHEDULER_OWNER.lock(){*a=None}}
+pub(crate) fn configure_news_schedule(a:NewsScheduleConfig)->bool{
+ if !crate::verified_work_owner(&a.account){return false}
+ let Ok(mut configured)=NEWS_SCHEDULER_OWNER.lock()else{return false};
+ if !crate::verified_work_owner(&a.account){return false}
+ *configured=a.enabled.then(||a.account.trim().to_ascii_lowercase());true
+}
+fn schedule_gate(configured:Option<&str>,owner:&str,verified:bool,locked:bool)->bool{verified&&!locked&&configured==Some(owner)}
+fn scheduled_owner()->Option<String>{
+ let owner=NEWS_SCHEDULER_OWNER.lock().ok()?.clone()?;
+ schedule_gate(Some(&owner),&owner,crate::verified_work_owner(&owner),crate::screen_lock::locked()).then_some(owner)
+}
+pub(crate) async fn native_news_schedule(app:tauri::AppHandle){
+ let mut tick=tokio::time::interval(std::time::Duration::from_secs(30));
+ tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+ loop{
+  tick.tick().await;
+  let Some(owner)=scheduled_owner()else{continue};let epoch=crate::screen_lock::epoch();
+  let before=state_path(&owner,"nieuws").ok().and_then(|p|load_at(&p).ok()).map(|s|s.checked);
+  // poll itself retains the account/epoch, per-source lock and durable
+  // 600-second due guard. A busy response is retried at this local cadence;
+  // no extra provider requests or speech are made by this ticker.
+  if !allowed(&owner,epoch)||scheduled_owner().as_deref()!=Some(&owner){continue}
+  let _=poll(Poll{account:owner.clone(),role:"nieuws".into(),announce:false}).await;
+  if !allowed(&owner,epoch)||scheduled_owner().as_deref()!=Some(&owner){continue}
+  let after=state_path(&owner,"nieuws").ok().and_then(|p|load_at(&p).ok()).map(|s|s.checked);
+  if after.is_some()&&after!=before{if let Some(window)=app.get_webview_window("main"){let _=window.eval(format!("window.dispatchEvent(new CustomEvent('gskin:newsy-archive-updated',{{detail:{{account:{}}}}}));",json!(owner)));}}
+ }
+}
+
 
 #[derive(Deserialize)] pub struct Poll{pub account:String,role:String,#[serde(default)]announce:bool}
 #[derive(Clone,Debug,Serialize,Deserialize,Default)]struct Seen{key:String,title:String,version:String,at:u64}
@@ -39,6 +74,7 @@ impl NewsChunkCoverage{fn complete(&self)->bool{self.planned>0&&self.analyzed==s
 
 fn now()->u64{SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()}
 fn hash(s:&str)->String{format!("{:x}",Sha256::digest(s.as_bytes()))}
+#[cfg(test)]#[test]fn native_news_schedule_is_explicit_owner_scoped_and_unlocked(){assert!(!schedule_gate(None,"a@example.invalid",true,false));assert!(schedule_gate(Some("a@example.invalid"),"a@example.invalid",true,false));assert!(!schedule_gate(Some("a@example.invalid"),"b@example.invalid",true,false));assert!(!schedule_gate(Some("a@example.invalid"),"a@example.invalid",false,false));assert!(!schedule_gate(Some("a@example.invalid"),"a@example.invalid",true,true));let s=State{attempt:1000,checked:1000,instruction_hash:"same".into(),..State::default()};for t in (1030..1600).step_by(30){assert!(!due_mode(t,&s,"nieuws",false,"same"));}assert!(due_mode(1600,&s,"nieuws",false,"same"));}
 fn role_ok(role:&str)->bool{matches!(role,"nieuws"|"route")}
 fn interval(role:&str)->u64{if role=="nieuws"{NEWS_INTERVAL}else{TRAFFIC_INTERVAL}}
 fn due(t:u64,attempt:u64,role:&str)->bool{attempt==0||t.saturating_sub(attempt)>=interval(role)}
@@ -564,17 +600,17 @@ async fn editorial_turn(should_yield:impl Fn()->bool,dossier:impl std::future::F
 async fn run_news_editorial(owner:String,epoch:u64){
  let Ok(_read_guard)=NEWS_READ_LOCK.try_lock()else{return};
  loop{
-  if !allowed(&owner,epoch)||crate::screen_lock::locked(){return}
+  if !allowed(&owner,epoch)||crate::screen_lock::locked()||scheduled_owner().as_deref()!=Some(&owner){return}
   editorial_turn(crate::hermes::foreground_waiting,refresh_news_dossiers(owner.clone(),epoch),run_news_read(owner.clone(),epoch)).await;
   let Ok(path)=state_path(&owner,"nieuws")else{return};
   let Some(hidden)=crate::newsy_topic_preferences::snapshot(&owner,epoch)else{return};
   let pending={let Ok(_guard)=tokio::time::timeout(std::time::Duration::from_secs(35),NEWS_LOCK.lock()).await else{return};let Ok(s)=load_at(&path)else{return};let t=now();let blocked=blocked_topic_members(&s,t,&hidden);s.news_archive.iter().any(|r|!blocked.contains(&r.key)&&editorial_pending(r,t))};
   if !pending{if !crate::hermes::foreground_waiting(){refresh_news_dossiers(owner.clone(),epoch).await;}return}
-  tokio::time::sleep(std::time::Duration::from_secs(45)).await;
+  tokio::time::sleep(std::time::Duration::from_secs(if crate::hermes::foreground_waiting(){10}else{45})).await;
  }
 }
 async fn run_news_read(owner:String,epoch:u64){
- if !allowed(&owner,epoch)||crate::screen_lock::locked()||crate::hermes::foreground_waiting(){return}
+ if !allowed(&owner,epoch)||crate::screen_lock::locked()||scheduled_owner().as_deref()!=Some(&owner)||crate::hermes::foreground_waiting(){return}
  let Some(hidden)=crate::newsy_topic_preferences::snapshot(&owner,epoch)else{return};let Ok(path)=state_path(&owner,"nieuws")else{return};let (row,attempts,related)={let Ok(_guard)=tokio::time::timeout(std::time::Duration::from_secs(35),NEWS_LOCK.lock()).await else{return};let Ok(mut s)=load_at(&path)else{return};let t=now();if crate::hermes::foreground_waiting(){return}let blocked=blocked_topic_members(&s,t,&hidden);let Some(i)=next_read_filtered(&s,t,&blocked)else{return};let related=related_candidates(&s,&s.news_archive[i]);let attempts=s.news_archive[i].reading.as_ref().map_or(1,|r|news_read_attempts(r).saturating_add(1));let mut pending=reading_attempt("wacht_op_lezen",attempts,t);if let Some(previous)=s.news_archive[i].reading.as_ref(){pending.history=previous.history.clone();pending.history.push(audit_value(previous));if pending.history.len()>3{pending.history.drain(..pending.history.len()-3);}}s.news_archive[i].reading=Some(pending);s.news_read_attempt_at=t;if !allowed(&owner,epoch)||save_at(&path,&s).is_err(){return}(s.news_archive[i].clone(),attempts,related)};
  let Some(newsy)=crate::office::begin(&owner,"nieuws")else{return};
  let Some(source)=open_read_source(&row)else{return};let Some(url)=row.source["url"].as_str()else{return};let packet=crate::public_info::newsy_read(&owner,source,url).await;if !allowed(&owner,epoch)||crate::screen_lock::locked(){return}
@@ -748,7 +784,7 @@ pub(crate) async fn poll(a:Poll)->Response{
     let Some(instruction)=crate::office::specialist_instruction(&a.account,&a.role)else{return reply("specialist niet ingericht",vec![])};
     let input_hash=hash(&instruction);let locked=epoch&1==1;let t=now();
     if !due_mode(t,&state,&a.role,locked,&input_hash){
-        if a.role=="nieuws"&&!locked{spawn_after_source_round(_guard,run_news_editorial(a.account.clone(),epoch));}
+        if a.role=="nieuws"&&!locked&&scheduled_owner().as_deref()==Some(&a.account){spawn_after_source_round(_guard,run_news_editorial(a.account.clone(),epoch));}
         return reply("nog actueel",vec![])
     }
     let current_instruction=||crate::office::specialist_instruction(&a.account,&a.role).as_deref()==Some(instruction.as_str());
@@ -799,7 +835,7 @@ pub(crate) async fn poll(a:Poll)->Response{
     // The source receipt is durable and Newsy's source-round task is finished.
     // Avoid spending the reader's two-second cache-lock timeout inside RSS IO.
     drop(_job);
-    if !locked{spawn_after_source_round(_guard,run_news_editorial(a.account.clone(),epoch));}
+    if !locked&&scheduled_owner().as_deref()==Some(&a.account){spawn_after_source_round(_guard,run_news_editorial(a.account.clone(),epoch));}
     reply("actueel",vec![])
 
 }

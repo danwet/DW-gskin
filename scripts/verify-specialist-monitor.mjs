@@ -50,5 +50,21 @@ await flush();assert(meld.every(m=>m.account==='a')); // abandoned response cann
 const prior=requests.length;deferRoute=false;
 stop=startSpecialisten('b@example.invalid',{enabled:()=>enabled,announce:()=>true,meld:a=>meld.push({account:'b',...a}),fetcher,now:()=>time,visible:()=>visible});
 await flush();assert(requests.slice(prior).every(r=>r.account==='b@example.invalid'));assert(meld.some(m=>m.account==='b'));assert(meld.every(m=>m.bron==='nieuws-monitor'));assert(requests.filter(r=>r.role==='route').every(r=>r.announce===false));
+stop();
+// Native mode mirrors the actual toggle independently of visibility, and
+// never sends unlocked news source polls from the frontend.
+const configs=[],nativePolls=[];
+const nativeFetch=async(url,opt)=>{
+ if(url==='/native/screen-lock')return new Response(JSON.stringify({locked}));
+ const p=JSON.parse(opt.body);
+ if(url==='/native/specialisten/config'){configs.push(p);return new Response(null,{status:204});}
+ nativePolls.push(p);return new Response(JSON.stringify({status:'actueel',alerts:[]}));
+};
+visible=false;locked=false;enabled=true;time+=60_000;
+stop=startSpecialisten('c@example.invalid',{nativeNews:true,enabled:()=>enabled,announce:()=>false,meld:()=>{},fetcher:nativeFetch,now:()=>time,visible:()=>visible});
+await flush();assert.deepEqual(configs,[{account:'c@example.invalid',enabled:true}]);assert.equal(nativePolls.length,0);
+visible=true;tick();await flush();assert.deepEqual(nativePolls.map(p=>p.role),['route']);
+time+=600_000;tick();await flush();assert(nativePolls.every(p=>p.role==='route'));
+enabled=false;visible=false;time+=15_000;tick();await flush();assert.deepEqual(configs.at(-1),{account:'c@example.invalid',enabled:false});
 stop();globalThis.clearTimeout=oldClear;
 console.log('Specialisten: 10/5m intervallen, lock, hidden, uitgeschakeld, geen dubbele poll, stille Filemon-verzameling, geen generieke spraak, accountwissel en vertraagde response geslaagd.');

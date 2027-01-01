@@ -26,6 +26,12 @@ pub(crate) fn retire_stopped(owner:&str,id:&str){
   }
  }
 }
+// A new cached-only synthesis may retire the exact old prewrite retry
+// record, but never an uncertain/accepted provider mutation. Missing or
+// expired secondary evidence cannot itself prove a write; the central
+// registry independently requires the genuine no-outbound work history.
+pub(crate) fn can_retire_prewrite(owner:&str,id:&str)->bool{if !crate::verified_work_owner(owner)||crate::screen_lock::locked(){return false}let Ok(mut slot)=LAST.lock()else{return false};current(&mut slot,owner).is_none_or(|r|r.id!=id||safe_retry(&r))}
+pub(crate) fn retire_proven_prewrite(owner:&str,id:&str){if let Ok(mut slot)=LAST.lock(){if current(&mut slot,owner).is_some_and(|r|r.id==id&&safe_retry(&r)){if let Some(p)=path(owner){let _=fs::remove_file(p);}*slot=None;}}}
 fn task_title(job:&Job)->Option<String>{match job{Job::Create{title,..}|Job::Replace{title,..}=>Some(title.clone()),Job::Editorial{..}=>Some("Bestaande memo bewerken".into()),_=>None}}
 pub(crate) enum Retry{Ready(Job,String,String),Waiting(String),DecisionPending(String),SavedDecisionPending(String),Dispatched(String),Confirmed(String),Missing}
 pub(crate) fn lookup(owner:&str)->Retry{if !crate::verified_work_owner(owner)||crate::screen_lock::locked(){return Retry::Missing}let Ok(mut slot)=LAST.lock()else{return Retry::Missing};let Some(r)=current(&mut slot,owner)else{return Retry::Missing};match r.phase{Phase::AwaitingDecision=>Retry::DecisionPending(r.title),Phase::ConfirmedQualityPending=>Retry::SavedDecisionPending(r.title),Phase::Confirmed=>Retry::Confirmed(r.title),Phase::Dispatched=>Retry::Dispatched(r.title),_ if safe_retry(&r)=>r.job.map_or(Retry::Missing,|j|Retry::Ready(j,r.id,r.title)),_=>Retry::Waiting(r.title)}}

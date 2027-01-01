@@ -282,6 +282,10 @@ pub fn request(a:Request)->Response{if a.action=="assignment_attention"{return (
  if !crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus om een nieuwe onderzoeksmemo aan te maken.")}
  let Some((query,question,id))=new_research_input(&a)else{return error(StatusCode::BAD_REQUEST,"Bevestig een openbare zoekterm en onderzoeksvraag zonder privégegevens.")};
  return match crate::phonic::new_research_memo_ui(&a.account,query,question,id){Ok((reference,status))=>([(axum::http::header::CACHE_CONTROL,"no-store")],Json(json!({"ok":true,"status":status,"reference":reference,"request_id":id}))).into_response(),Err(message)=>error(StatusCode::CONFLICT,message)}
+ }if a.action=="repair_cached_memo"{
+ if !crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus om dezelfde bewaarde bronnen te herwerken.")}
+ let Some(refs)=cancel_input(a.reference.as_deref(),&a.references,&a.status).filter(|r|r.len()==1&&a.reference.is_some()&&a.references.is_empty())else{return error(StatusCode::BAD_REQUEST,"Kies de exacte bestaande opdracht.")};
+ return match crate::phonic::repair_cached_memo_ui(&a.account,&refs[0]){Ok(())=>([(axum::http::header::CACHE_CONTROL,"no-store")],Json(json!({"ok":true,"status":"cached_repair_running","reference":refs[0]}))).into_response(),Err(message)=>error(StatusCode::CONFLICT,message)}
  }if a.action=="preview_terminal_memo"{
  if !crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus om het geselecteerde concept te lezen.")}
  let Some(refs)=cancel_input(a.reference.as_deref(),&a.references,&a.status).filter(|r|r.len()==1&&a.reference.is_some()&&a.references.is_empty())else{return error(StatusCode::BAD_REQUEST,"Kies de exacte bestaande memo.")};
@@ -507,8 +511,14 @@ pub(crate) async fn news_analysis_local(system:&str,payload:Value,schema:Value,t
     news_analysis_local_bounded(system,payload,schema,termijn,650).await
 }
 pub(crate) async fn news_analysis_local_bounded(system:&str,payload:Value,schema:Value,termijn:u64,max_output:u32)->Result<Value,&'static str>{
-    let _slot=crate::hermes::background_slot(Duration::from_secs(3)).await.ok_or_else(||if crate::hermes::foreground_waiting(){"foreground_pending"}else{"model_busy"})?;
-    local_json_checked(system,payload,schema,termijn,max_output.clamp(80,650)).await
+    // Give the queued background request a fair opportunity, within the
+    // existing local deadline. Live foreground callers still take priority.
+    let started=std::time::Instant::now();
+    let wait=(termijn/3).clamp(3,20);
+    let _slot=crate::hermes::background_slot(Duration::from_secs(wait)).await.ok_or_else(||if crate::hermes::foreground_waiting(){"foreground_pending"}else{"model_busy"})?;
+    let remaining=termijn.saturating_sub(started.elapsed().as_secs());
+    if remaining<8{return Err("model_busy")}
+    local_json_checked(system,payload,schema,remaining,max_output.clamp(80,650)).await
 }
 pub(crate) async fn writer_local_spec(system:&str,payload:Value,schema:Value,termijn:u64)->Option<Value>{local_json(system,payload,schema,termijn,1600).await}
 pub(crate) async fn scout_extraction_checked(system:&str,payload:Value,schema:Value,termijn:u64)->Result<Value,&'static str>{local_json_checked(system,payload,schema,termijn,480).await}

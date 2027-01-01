@@ -25,7 +25,7 @@ export function usePhonicLive(){
   useEffect(()=>{
     if(!desktop||!eigenaar)return;
     verwijderLandelijkeFilemeldingen(eigenaar);
-    return startSpecialisten(eigenaar,{enabled:hermesActief,announce:()=>{const cfg=leesPhonicConfig(eigenaar);return cfg.enabled&&cfg.delen;},meld:melding=>speelSamOnderzoeksresultaat(eigenaar,melding)});
+    return startSpecialisten(eigenaar,{nativeNews:true,enabled:hermesActief,announce:()=>{const cfg=leesPhonicConfig(eigenaar);return cfg.enabled&&cfg.delen;},meld:melding=>speelSamOnderzoeksresultaat(eigenaar,melding)});
   },[desktop,eigenaar]);
   const actueel=useRef({desktop,eigenaar,ready,brief,calendarError,inbox,weather});
   actueel.current={desktop,eigenaar,ready,brief,calendarError,inbox,weather};

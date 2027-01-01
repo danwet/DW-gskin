@@ -88,13 +88,13 @@ impl Trace{
   if !self.quality_pending(false){return false}
   crate::phonic::queue_research_continuation(&self.owner,&self.root)
  }
- pub(crate) fn research_quality_failed_before_write(&mut self)->bool{
+ pub(crate) fn research_quality_failed_before_write(&mut self,codes:&[&str])->bool{
   if !self.combined||self.dispatched{return false}
   let Some(quality)=self.quality_id.as_deref()else{return false};
   if !registry::transition(&self.owner,quality,"failed","work_failed"){return false}
   let _=registry::transition(&self.owner,&self.action,"failed","work_failed");
   let closed=registry::transition(&self.owner,&self.root,"failed","work_failed");
-  if closed{self.done=true}
+  if closed{self.done=true;let _=registry::record_terminal_quality_rejection(&self.owner,&self.root,quality,codes);}
   closed
  }
  pub(crate) fn writing_plan(&mut self)->Option<String>{
