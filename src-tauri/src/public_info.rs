@@ -1054,34 +1054,51 @@ async fn verified_single_source_partial(owner:&str,query:&str,data:&Value)->Opti
     crate::office::log_event(owner,"onderzoek","partial_source_summary_verified","Voorlopige bronbevinding","Eén daadwerkelijk gelezen openbare bron is apart inhoudelijk gecontroleerd; geen definitieve vergelijking.",false);
     Some(json!({"titel":crate::office::safe_review_fact(title,140),"url":url,"samenvatting":answer,"beoordeeld":true}))
 }
+/// Ollama's structured output is only the proposal contract, never an
+/// approval. The existing independent reviewer still evaluates the exact
+/// candidate against the same paired source evidence before delivery.
+fn comparison_synthesis_schema()->Value{json!({"type":"object","properties":{"complete":{"type":"boolean"},"answer":{"type":"string","minLength":20,"maxLength":2200}},"required":["complete","answer"],"additionalProperties":false})}
+#[derive(serde::Deserialize)]#[serde(deny_unknown_fields)]
+struct ComparisonSynthesis{complete:bool,answer:String}
+fn parse_comparison_synthesis(content:&str,done_reason:Option<&str>)->Result<(String,bool),&'static str>{
+    if done_reason==Some("length"){return Err("comparison_output_truncated")}
+    if content.len()>16_000{return Err("comparison_response_too_large")}
+    if content.trim().is_empty(){return Err("comparison_response_empty")}
+    let value:ComparisonSynthesis=serde_json::from_str(content).map_err(|_|"comparison_structured_response_invalid")?;
+    if value.answer.chars().any(|c|c.is_control()&&!c.is_whitespace()){return Err("comparison_prose_invalid")}
+    let prose=value.answer.replace("**","").replace("##","").split_whitespace().collect::<Vec<_>>().join(" ");
+    if !(20..=2200).contains(&prose.chars().count()){return Err("comparison_prose_length_invalid")}
+    Ok((prose,!value.complete))
+}
 async fn analyse_sources_for_owner(mode:&str,question:&str,data:&Value,account:Option<&str>,background:bool)->String{
     analyse_sources_for_owner_reviewed(mode,question,data,account,background).await.0
 }
 async fn analyse_sources_for_owner_reviewed(mode:&str,question:&str,data:&Value,account:Option<&str>,background:bool)->(String,bool){
     let role=match mode{"nieuws"=>"nieuws","verkeer"=>"route","web"|"formulier"=>"onderzoek",_=>""};
     let instruction=account.and_then(|a|crate::office::specialist_instruction(a,role)).filter(|s|role=="onderzoek"||!s.trim().is_empty());
-    let failed=|message:&str|{(if role=="onderzoek"&&instruction.is_some(){if let Some(a)=account{crate::office::record_monitor_problem(a,role,false);}public_review_fallback(mode,data)}else{message.to_owned()},false)};
-    let deep=data["deep_research"]==true;let acquired=if deep&&data["review_comparison"]==true{crate::hermes::foreground_slot(Duration::from_secs(30)).await}else{tokio::time::timeout(Duration::from_secs(if deep{20}else if role=="onderzoek"{8}else{20}),crate::hermes::slot().lock()).await.ok()};let Some(_slot)=acquired else{return failed("Ik heb de bron opgehaald, maar de lokale analyse is nog bezig met een andere taak.")};
-    let Ok(client)=reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(if deep&&data["review_comparison"]==true{65}else if deep{85}else if background&&role=="onderzoek"{32}else if background{60}else{22})).build()else{return failed("De lokale analyse is niet beschikbaar.")};
+    let comparison=data["review_comparison"]==true;
+    let failed=|code:&'static str,message:&str|{(if role=="onderzoek"&&instruction.is_some(){if let Some(a)=account{if comparison{crate::office::log_event(a,role,"comparison_synthesis_failed","Lokale vergelijking niet afgerond",code,false);}crate::office::record_monitor_problem(a,role,false);}public_review_fallback(mode,data)}else{message.to_owned()},false)};
+    let deep=data["deep_research"]==true;let acquired=if deep&&data["review_comparison"]==true{crate::hermes::foreground_slot(Duration::from_secs(30)).await}else{tokio::time::timeout(Duration::from_secs(if deep{20}else if role=="onderzoek"{8}else{20}),crate::hermes::slot().lock()).await.ok()};let Some(_slot)=acquired else{return failed("comparison_model_slot_busy","Ik heb de bron opgehaald, maar de lokale analyse is nog bezig met een andere taak.")};
+    let Ok(client)=reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(if deep&&data["review_comparison"]==true{65}else if deep{85}else if background&&role=="onderzoek"{32}else if background{60}else{22})).build()else{return failed("comparison_model_client_unavailable","De lokale analyse is niet beschikbaar.")};
     let review_data=deep_evaluation_data(data);let mut body=request(question,&review_data,mode);
-    if data["review_comparison"]==true{body["options"]["num_predict"]=json!(420);let prompt=body["messages"][0]["content"].as_str().unwrap_or("").replace("bondig (maximaal 110 woorden)","inhoudelijk, circa 150 tot 200 woorden, in samenhangende natuurlijke zinnen (geen linklijst)");body["messages"][0]["content"]=json!(format!("{prompt}\nDe eigenaar vraagt een vergelijking op basis van openbare reviews. Geef alleen een beargumenteerde voorkeur als minstens twee concreet benoemde vergelijkbare kandidaten uit werkelijk gelezen bronnen blijken, met aantoonbare voor- en nadelen en relevante voorzieningen/voorwaarden uit bronmateriaal, onafhankelijke gebruikerservaringen of beoordelingen, datum/context waar werkelijk zichtbaar. Een zoeklens is alleen een zoekstrategie, nooit een bewijs dat een bron officieel of onafhankelijk is. retained_evidence=true is een eerder daadwerkelijk gelezen en onafhankelijk gecontroleerde eigen bronparafrase met de oorspronkelijke leesdatum, geen nieuw gelezen volledige tekst; gebruik die feiten zonder nieuwe bronclaim. Geef geen verzonnen scores, citaten of reviewranglijst, onderscheid aanbiederclaims en echte onafhankelijke ervaringen. Bij onvoldoende vergelijkbaar bewijs: benoem exact wat wel is onderbouwd en geef geen definitieve voorkeur. Begin uitsluitend met VOLDOENDE: als het antwoord de gewenste echte beargumenteerde vergelijking met voldoende bronbewijs levert; anders begin met ONVOLDOENDE:. Geef daarna het gewone inhoudelijke antwoord. Dit vaste voorvoegsel is alleen voor lokale verwerking."));}
+    if comparison{body["format"]=comparison_synthesis_schema();body["options"]["num_predict"]=json!(550);let prompt=body["messages"][0]["content"].as_str().unwrap_or("").replace("bondig (maximaal 110 woorden)","inhoudelijk, circa 130 tot 170 woorden, in samenhangende natuurlijke zinnen (geen linklijst)");body["messages"][0]["content"]=json!(format!("{prompt}\nDe eigenaar vraagt een vergelijking op basis van openbare reviews. Geef alleen een beargumenteerde voorkeur als minstens twee concreet benoemde vergelijkbare kandidaten uit werkelijk gelezen bronnen blijken, met aantoonbare voor- en nadelen en relevante voorzieningen/voorwaarden uit bronmateriaal, onafhankelijke gebruikerservaringen of beoordelingen, datum/context waar werkelijk zichtbaar. Een zoeklens is alleen een zoekstrategie, nooit een bewijs dat een bron officieel of onafhankelijk is. retained_evidence=true is een eerder daadwerkelijk gelezen en onafhankelijk gecontroleerde eigen bronparafrase met de oorspronkelijke leesdatum, geen nieuw gelezen volledige tekst; gebruik die feiten zonder nieuwe bronclaim. Geef geen verzonnen scores, citaten of reviewranglijst, onderscheid aanbiederclaims en echte onafhankelijke ervaringen. Bij onvoldoende vergelijkbaar bewijs: benoem exact wat wel is onderbouwd en geef geen definitieve voorkeur. Geef precies één JSON-object met complete (boolean) en answer (Nederlandse samenhangende tekst, maximaal 2200 tekens). complete is alleen true als het antwoord de gevraagde echte beargumenteerde vergelijking en voorkeur met voldoende bronbewijs levert; anders false. Neem geen statusvoorvoegsel, bronlijst of markdown op in answer. Houd het onderscheid tussen de aanbiederfeiten en onafhankelijke ervaringen duidelijk. Verzin geen ontbrekende gegevens."));}
     if let Some(instructie)=instruction.as_ref(){
         let prompt=body["messages"][0]["content"].as_str().unwrap_or("");
         let prompt=if role=="onderzoek"{prompt.replacen("Je bent Sam, lokale informatieanalyse van Focus.","Je bent de onderzoeksspecialist voor Sam. Lever uitsluitend het onderbouwde resultaat dat Sam in haar eigen stem kan doorgeven.",1)}else{prompt.to_owned()};
         body["messages"][0]["content"]=json!(format!("{prompt}\nVoer deze opdracht uit als specialist voor Sam volgens de actuele werkinstructie van de eigenaar, uitsluitend binnen de bevestigde openbare bron en vaste read-only grenzen: {}",json!(instructie)));
     }
-    let Ok(response)=client.post("http://127.0.0.1:11434/api/chat").json(&body).send().await else{return failed("De lokale analyse reageerde niet op tijd.")};
-    let Ok(response)=response.error_for_status()else{return failed("Het lokale model kon de informatie niet verwerken.")};
-    let Ok(v)=response.json::<Value>().await else{return failed("Het lokale antwoord is niet leesbaar.")};
-    let normalized=v["message"]["content"].as_str().unwrap_or("").replace("**","").replace("##","").split_whitespace().collect::<Vec<_>>().join(" ");
-    let spoken:String=if data["review_comparison"]==true{
-      // Do not cut a qualification mid-word before independent review.
-      // Keep within the same manager's proven maximum payload.
-      if normalized.chars().count()>2300{return failed("De lokale vergelijking overschreed de controleerbare antwoordlengte.")}normalized
-    }else{normalized.chars().take(1200).collect()};
+    let response=match client.post("http://127.0.0.1:11434/api/chat").json(&body).send().await{Ok(v)=>v,Err(e)=>return failed(if e.is_timeout(){"comparison_model_timeout"}else if e.is_connect(){"comparison_model_connection_unavailable"}else{"comparison_model_transport_error"},"De lokale analyse reageerde niet op tijd.")};
+    if !response.status().is_success(){let code=match response.status().as_u16(){400=>"comparison_model_http_bad_request",404=>"comparison_model_http_not_found",429=>"comparison_model_http_busy",500..=599=>"comparison_model_http_server_error",_=>"comparison_model_http_rejected"};return failed(code,"Het lokale model kon de informatie niet verwerken.")}
+    let Ok(v)=response.json::<Value>().await else{return failed("comparison_model_response_not_json","Het lokale antwoord is niet leesbaar.")};
+    let content=v["message"]["content"].as_str().unwrap_or("");
+    let (spoken,comparison_incomplete)=if comparison{
+        let (prose,incomplete)=match parse_comparison_synthesis(content,v["done_reason"].as_str()){Ok(v)=>v,Err(code)=>return failed(code,"De lokale vergelijking bevat geen verifieerbare, volledige tekst.")};
+        if !incomplete&&data["paired_final_evidence"]!=true{return failed("comparison_paired_evidence_missing","De definitieve vergelijking moet op gecontroleerde, gekoppelde bronnen berusten.")}
+        if let Some(a)=account{crate::office::log_event(a,role,"comparison_synthesis_valid","Lokale vergelijking klaar voor onafhankelijke eindcontrole",if incomplete{"comparison_draft_partial"}else{"comparison_draft_complete"},false);}
+        (prose,incomplete)
+    }else{(content.replace("**","").replace("##","").split_whitespace().collect::<Vec<_>>().join(" ").chars().take(1200).collect(),false)};
     let spoken=if mode=="web"&&data["bron_type"]=="scout"{spoken_public_citations(&spoken,data)}else{spoken};
-    let (spoken,comparison_incomplete)=if data["review_comparison"]==true{if let Some(text)=spoken.strip_prefix("VOLDOENDE:"){(text.trim().to_owned(),false)}else if let Some(text)=spoken.strip_prefix("ONVOLDOENDE:"){(text.trim().to_owned(),true)}else{return failed("De lokale vergelijking bevat geen verifieerbare volledigheidsindicatie.")}}else{(spoken,false)};
-    if spoken.trim().is_empty(){return failed("Ik kon geen bruikbaar antwoord uit de bronnen halen.");}
+    if spoken.trim().is_empty(){return failed("comparison_prose_empty","Ik kon geen bruikbaar antwoord uit de bronnen halen.");}
     if let (Some(a),Some(instruction))=(account,instruction.as_ref()){
         // This is an explicitly requested answer, not a proactive alert. The
         // manager checks and can send back one correction while the same
@@ -1095,6 +1112,16 @@ async fn analyse_sources_for_owner_reviewed(mode:&str,question:&str,data:&Value,
 }
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]fn comparison_synthesis_requires_exact_structured_complete_and_prose(){
+      let valid=json!({"complete":true,"answer":"Twee fictieve opties hebben verschillende bevestigde voorzieningen."}).to_string();
+      assert_eq!(parse_comparison_synthesis(&valid,Some("stop")).unwrap(),("Twee fictieve opties hebben verschillende bevestigde voorzieningen.".into(),false));
+      let partial=json!({"complete":false,"answer":"De bronnen ondersteunen nog geen definitieve voorkeur."}).to_string();assert!(parse_comparison_synthesis(&partial,None).unwrap().1);
+      assert_eq!(parse_comparison_synthesis(&valid,Some("length")).err(),Some("comparison_output_truncated"));
+      for malformed in ["VOLDOENDE: een oude vrije tekst",r#"{"complete":"true","answer":"Geen echte boolean in dit voorstel"}"#,r#"{"answer":"Er ontbreekt een volledigheidsveld"}"#,r#"{"complete":true,"answer":"Extra velden zijn niet toegestaan","extra":1}"#]{assert_eq!(parse_comparison_synthesis(malformed,None).err(),Some("comparison_structured_response_invalid"));}
+      let long=json!({"complete":true,"answer":"a".repeat(2201)}).to_string();assert_eq!(parse_comparison_synthesis(&long,None).err(),Some("comparison_prose_length_invalid"));
+      let empty=json!({"complete":true,"answer":" "}).to_string();assert_eq!(parse_comparison_synthesis(&empty,None).err(),Some("comparison_prose_length_invalid"));
+      assert_eq!(comparison_synthesis_schema()["additionalProperties"],false);
+    }
     #[test]fn paired_final_review_preserves_all_selected_rows_in_exact_order(){
       let rows=(0..4).map(|i|json!({"titel":format!("Bewijs {i}"),"bron":if i%2==0{"provider.example"}else{"review.example"},"bronstatus":"gelezen","brontype":"publicatie","research_lens":if i==0{"general"}else{"official"},"broninhoud":format!("Gecontroleerde parafrase {i}"),"retained_evidence":true})).collect::<Vec<_>>();
       let mut all=rows.clone();all.push(json!({"titel":"Niet beoordeeld","bron":"raw.example","bronstatus":"gelezen","brontype":"primaire_bron","broninhoud":"Onverwerkte bron"}));
