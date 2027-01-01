@@ -1,3 +1,4 @@
+import {RUST_VLUCHT_SEC} from './kaart-rust-overgang';
 import type {Map as MapLibreMap,CameraOptions,ErrorEvent as MapLibreErrorEvent} from 'maplibre-gl';
 import type {KaartRenderer,KaartCameraStand,KaartPixel} from './kaart-viewer-contract';
 import type {KaartDoel,KaartLaag,KaartSelectie} from './focus-viewer';
@@ -31,7 +32,7 @@ export async function maakVectorViewer(container:HTMLElement,credit:HTMLElement,
  let startVlucht=true;
  const handlers=[map.boxZoom,map.dragPan,map.dragRotate,map.keyboard,map.scrollZoom,map.touchZoomRotate];
  let commandWheel:ReturnType<typeof maakKaartCommandWheel>|undefined;
- const interactie=(aan:boolean)=>{if(stuk)return;const waterWijzigt=lichterStraatWater(paletId,donker(),actief)!==lichterStraatWater(paletId,donker(),aan);actief=aan;if(aan){rustZoomVast=false;startVlucht=false;}if(!aan||!zichtbaar)commandWheel?.reset();if(waterWijzigt)pasVectorWaterModusToe(map,paletId,donker(),aan);for(const h of handlers)aan&&zichtbaar?h.enable():h.disable();map.doubleClickZoom.disable();};
+ const interactie=(aan:boolean)=>{if(stuk)return;const waterWijzigt=lichterStraatWater(paletId,donker(),actief)!==lichterStraatWater(paletId,donker(),aan);actief=aan;if(aan){rustZoomVast=false;startVlucht=false;}if(!aan||!zichtbaar)commandWheel?.reset();if(waterWijzigt)pasVectorWaterModusToe(map,paletId,donker(),aan,!aan&&zichtbaar&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches?RUST_VLUCHT_SEC*1000:0);for(const h of handlers)aan&&zichtbaar?h.enable():h.disable();map.doubleClickZoom.disable();};
  interactie(false);
  // The first complete style load is bounded. A failed vector provider never
  // leaves the existing dashboard without the Cesium fallback.

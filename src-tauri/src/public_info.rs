@@ -415,21 +415,28 @@ pub(crate) fn newsy_open_policy(source:&str)->Option<(&'static str,&'static str,
         _=>return None,
     })
 }
-fn newsy_open_url(source:&str,url:&str)->bool{
-    let Some((host,_,_,_))=newsy_open_policy(source)else{return false};
+// Separate permission to read and produce a short attributed summary from
+// explicit permission to retain/reproduce the original text.
+pub(crate) fn newsy_read_policy(source:&str)->Option<(&'static str,&'static str,&'static str,&'static str)>{
+ if source=="Wynia’s Week"{return Some(("www.wyniasweek.nl","Eigen samenvatting (max. 150 woorden)","https://www.wyniasweek.nl/wat-is-wynias-week/","https://www.wyniasweek.nl/wat-is-wynias-week/"))}
+ newsy_open_policy(source)
+}
+pub(crate) fn newsy_open_url(source:&str,url:&str)->bool{
+    let Some((host,_,_,_))=newsy_read_policy(source)else{return false};
     if url.len()>500||url.chars().any(|c|c.is_control()||c.is_whitespace()){return false}
     let Ok(p)=reqwest::Url::parse(url)else{return false};
     p.scheme()=="https"&&p.host_str()==Some(host)&&p.port().is_none()&&p.username().is_empty()&&p.password().is_none()&&p.query().is_none()&&p.fragment().is_none()&&!p.path().is_empty()&& (!matches!(source,"KNMI"|"GOV.UK")||{
         let prefix=if source=="KNMI"{"/over-het-knmi/nieuws/"}else{"/government/news/"};
         p.path().strip_prefix(prefix).map(|v|v.trim_end_matches('/')).is_some_and(|v|v.len()>=2&&v.len()<=276&&v.bytes().next().is_some_and(|b|b.is_ascii_alphanumeric())&&v.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'-'|b'_')))
-    })&& (source!="Rijksoverheid"||{
+    })&& (source!="Wynia’s Week"||p.path().strip_prefix('/').map(|v|v.trim_end_matches('/')).is_some_and(|v|v.len()>=2&&v.len()<=276&&v.bytes().next().is_some_and(|b|b.is_ascii_alphanumeric())&&v.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'-'|b'_'))&&!matches!(v,"wat-is-wynias-week"|"contact"|"privacyverklaring"|"algemene-voorwaarden-vandorp-uitgevers")))&& (source!="Rijksoverheid"||{
         let parts:Vec<&str>=p.path().trim_end_matches('/').split('/').collect();
         parts.len()==7&&parts[0].is_empty()&&parts[1]=="actueel"&&parts[2]=="nieuws"&&parts[3].len()==4&&parts[3].starts_with("20")&&parts[3].bytes().all(|b|b.is_ascii_digit())&&parts[4..6].iter().all(|v|v.len()==2&&v.bytes().all(|b|b.is_ascii_digit()))&&parts[6].len()>=2&&parts[6].len()<=276&&parts[6].bytes().next().is_some_and(|b|b.is_ascii_alphanumeric())&&parts[6].bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'-'|b'_'))
     })
 }
 fn newsy_read_failure(status:&str,reason:&str)->Value{json!({"status":status,"reason":reason})}
-fn newsy_read_validate(source:&str,url:&str,packet:Value)->Option<Value>{
-    let (_,license,license_url,policy_url)=newsy_open_policy(source)?;
+fn newsy_read_validate(source:&str,url:&str,packet:Value)->Option<Value>{newsy_read_validate_age(source,url,packet,120)}
+pub(crate) fn newsy_read_validate_age(source:&str,url:&str,packet:Value,max_age:u64)->Option<Value>{
+    let (_,license,license_url,policy_url)=newsy_read_policy(source)?;
     if !newsy_open_url(source,url){return None}
     let state=packet["status"].as_str()?;
     if state!="volledig"{
@@ -438,13 +445,13 @@ fn newsy_read_validate(source:&str,url:&str,packet:Value)->Option<Value>{
         return Some(newsy_read_failure(state,reason))
     }
     if !(packet.as_object()?.len()==11||packet.as_object()?.len()==12&&packet.get("media_candidate").is_some())||packet["reason"]!="volledige_artikeltekst"||packet["source_url"]!=url||packet["license"]!=license||packet["license_url"]!=license_url||packet["policy_url"]!=policy_url{return None}
-    let author=packet["author"].as_str()?;if author.trim().is_empty()||author.chars().count()>160||author.chars().any(char::is_control)||source!="Global Voices"&&author!=source{return None}
+    let author=packet["author"].as_str()?;if author.trim().is_empty()||author.chars().count()>160||author.chars().any(char::is_control)||!matches!(source,"Global Voices"|"Wynia’s Week")&&author!=source{return None}
     let blocks=packet["paragraphs"].as_array()?;if blocks.is_empty()||blocks.len()>180{return None}
     let mut chars=0;let mut words=0;for v in blocks{let text=v.as_str()?;if text.is_empty()||text.trim()!=text||text.chars().any(char::is_control){return None}chars+=text.chars().count();words+=text.split_whitespace().count();if chars>24_000{return None}}
     if words<18||packet["word_count"].as_u64()!=Some(words as u64)||packet["media_omitted"].as_bool().is_none(){return None}
-    if matches!(source,"Rijksoverheid"|"KNMI"|"GOV.UK")&&!packet["media_candidate"].is_null(){return None}
+    if matches!(source,"Rijksoverheid"|"KNMI"|"GOV.UK"|"Wynia’s Week")&&!packet["media_candidate"].is_null(){return None}
     if !packet["media_candidate"].is_null(){let c:crate::newsy_media::Candidate=serde_json::from_value(packet["media_candidate"].clone()).ok()?;if !crate::newsy_media::candidate_valid(&c){return None}}
-    let stamp=packet["read_at"].as_u64()?;let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();if stamp>now+120||now.saturating_sub(stamp)>120{return None}
+    let stamp=packet["read_at"].as_u64()?;let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();if stamp>now+120||now.saturating_sub(stamp)>max_age{return None}
     Some(packet)
 }
 pub(crate) async fn newsy_read(account:&str,source:&str,url:&str)->Value{
@@ -607,38 +614,75 @@ pub(crate) async fn answer_capture_registered(account:&str,mode:&str,query:&str,
     // use its actual scope and cannot write from unverified ambiguous sources.
     let selected=root.and_then(|id|crate::assignment_register::resolved_ambiguity_scope(account,id));
     if root.is_some_and(|id|crate::assignment_register::ambiguity_resolved(account,id))&&selected.is_none(){return ("Ik kon de eerder gekozen openbare identiteit niet betrouwbaar bevestigen. Er is niets opgeslagen.".into(),json!([]))}
-    answer_capture_registered_mode(account,mode,query,question,capture,turn,background,root,false,selected.as_deref(),false).await
+    answer_capture_registered_mode(account,mode,query,question,capture,turn,background,root,false,selected.as_deref(),false,None).await
 }
 /// A native owner explicitly asked to replace a confirmed memo with one
 /// article's coherent takeaway. Only the already approved public query goes
 /// to the search provider; the output mode stays local and typed.
 pub(crate) async fn answer_capture_article_revision(account:&str,query:&str,capture:&mut Option<Value>,root:&str)->(String,Value){
-    answer_capture_registered_mode(account,"web",query,"Vat één relevant daadwerkelijk gelezen openbaar artikel samen in eigen woorden met de kernboodschap.",capture,None,true,Some(root),true,None,false).await
+    answer_capture_registered_mode(account,"web",query,"Vat één relevant daadwerkelijk gelezen openbaar artikel samen in eigen woorden met de kernboodschap.",capture,None,true,Some(root),true,None,false,None).await
 }
 pub(crate) async fn answer_capture_scoped_revision(account:&str,query:&str,question:&str,scope:&str,capture:&mut Option<Value>,root:&str)->(String,Value){
-    answer_capture_registered_mode(account,"web",query,question,capture,None,true,Some(root),false,Some(scope),false).await
+    answer_capture_registered_mode(account,"web",query,question,capture,None,true,Some(root),false,Some(scope),false,None).await
 }
 /// Re-evaluate only this already-approved root's encrypted verified facts.
 /// This entry point has no source/network fallback: insufficient evidence is
 /// an explicit partial result and cannot create a new prepared memo.
 pub(crate) async fn answer_cached_comparison_registered(account:&str,mode:&str,query:&str,question:&str,capture:&mut Option<Value>,root:&str)->(String,Value){
-    answer_capture_registered_mode(account,mode,query,question,capture,None,true,Some(root),false,None,true).await
+    answer_capture_registered_mode(account,mode,query,question,capture,None,true,Some(root),false,None,true,None).await
 }
-async fn answer_cached_comparison_impl(account:&str,mode:&str,query:&str,question:&str,capture:&mut Option<Value>,reg:&mut ScoutRegistration<'_>)->(String,Value){
+pub(crate) async fn answer_cached_gap_registered(account:&str,mode:&str,query:&str,question:&str,capture:&mut Option<Value>,root:&str,until:u64)->(String,Value){
+    answer_capture_registered_mode(account,mode,query,question,capture,None,true,Some(root),false,None,true,Some(until)).await
+}
+fn gap_result_matches(candidate:&Value,read:&Value)->bool{
+    read.as_object().is_some_and(|o|o.keys().all(|k|matches!(k.as_str(),"url"|"titel"|"bron"|"brontype"|"research_lens"|"datum"|"broninhoud"|"bronstatus"|"page_identity")))&&["url","titel","bron","brontype","research_lens"].iter().all(|k|candidate[*k]==read[*k])&&read["bronstatus"]=="gelezen"&&read["page_identity"]["host"]==candidate["bron"]&&read["broninhoud"].as_str().is_some_and(|s|s.chars().count()>=100&&s.len()<=12_000)
+}
+async fn read_known_gap_page(candidate:&Value)->Option<Value>{
+    let home=std::env::var_os("HOME").map(std::path::PathBuf::from)?;let python=home.join(".cache/focus/web-search/bin/python");let exe=if python.is_file(){python}else{"/opt/homebrew/bin/python3".into()};
+    let mut command=Command::new(exe);command.env_clear().env("HOME",&home).env("PATH","/usr/bin:/bin:/opt/homebrew/bin").env("LANG","en_US.UTF-8").arg("-I").arg("-u").arg("-c").arg("import sys,types; m=types.ModuleType('public_form'); exec(sys.argv[1],m.__dict__); sys.modules['public_form']=m; exec(sys.argv[2])").arg(include_str!("public_form.py")).arg(include_str!("public_info.py")).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+    let mut child=command.spawn().ok()?;let mut stdin=child.stdin.take()?;let req=format!("{}\n",json!({"modus":"known_source_read","source":candidate}));stdin.write_all(req.as_bytes()).await.ok()?;drop(stdin);
+    let out=tokio::time::timeout(Duration::from_secs(30),child.wait_with_output()).await.ok()?.ok()?;if !out.status.success()||out.stdout.len()>32_000{return None}let v=serde_json::from_slice::<Value>(&out.stdout).ok()?;gap_result_matches(candidate,&v).then_some(v)
+}
+/// Exact frozen metadata-only URL list. No provider discovery or link
+/// expansion. Each page is transient and independently checked before the
+/// next one; release the model mutex between page-level reviews. Waves
+/// checkpoint counts; original owner-approved absolute deadline is fixed.
+async fn complete_cached_gaps(account:&str,root:&str,query:&str,reg:&ScoutRegistration<'_>,state:&crate::scout_evidence::State,until:u64,epoch:u64)->Option<crate::scout_evidence::State>{
+    let wall=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();let remaining=until.checked_sub(wall)?.min(14_400);if remaining<300{return Some(state.clone())}
+    let end=tokio::time::Instant::now()+Duration::from_secs(remaining.saturating_sub(260));let _slot=DEEP_SLOT.try_lock().ok()?;
+    let candidates=state.gap_candidates();let total=candidates.len() as u64;let mut done=0u64;let mut wave=0u64;let mut index=0usize;
+    let permit=||crate::verified_work_owner(account)&&crate::screen_lock::permitted(true,epoch);
+    while index<candidates.len()&&end.saturating_duration_since(tokio::time::Instant::now()).as_secs()>=260{
+        if !permit(){return None}wave+=1;let stop=(tokio::time::Instant::now()+Duration::from_secs(720)).min(end);
+        while index<candidates.len()&&stop.saturating_duration_since(tokio::time::Instant::now()).as_secs()>=260{
+            if !permit(){return None}let candidate=&candidates[index];index+=1;let latest=crate::scout_evidence::load(account,root,query)?;
+            if !latest.gap_candidates().iter().any(|r|r["url"]==candidate["url"]){done+=1;continue}
+            let mut attempt=candidate.clone();attempt.as_object_mut()?.remove("focused_entity_gap");attempt["read_outcome"]=json!("attempted");crate::scout_evidence::note_discovery(account,root,query,&json!({"discovery_receipts":[attempt]}))?;
+            reg.progress("reading",0,total,done);
+            let read=read_known_gap_page(candidate).await;if !permit(){return None}
+            if let Some(page)=read{let mut receipt=candidate.clone();receipt.as_object_mut()?.remove("focused_entity_gap");receipt["bronstatus"]=json!("gelezen");crate::scout_evidence::note_discovery(account,root,query,&json!({"discovery_receipts":[receipt]}))?;reg.progress("evaluating",0,total,done);let _=crate::scout_evidence::verify_gap_row(account,root,query,&page,stop).await;}
+            done+=1;reg.progress("reading",0,total,done);
+        }
+        if !permit(){return None}let updated=crate::scout_evidence::load(account,root,query)?;crate::office::log_event(account,"onderzoek","cached_gap_checkpoint","Bewaarde bronadressen beoordeeld",&format!("Golf {wave}; bestaande bronadressen geprobeerd={done}/{total}; open analyses={}; geen nieuwe zoekopdracht.",updated.pending_analysis_count()),false);
+    }
+    crate::scout_evidence::load(account,root,query)
+}
+async fn answer_cached_comparison_impl(account:&str,mode:&str,query:&str,question:&str,capture:&mut Option<Value>,reg:&mut ScoutRegistration<'_>,gap_until:Option<u64>)->(String,Value){
     *capture=None;
     let Some(root)=reg.root else{return ("Geen bevestigde bestaande vergelijkingsopdracht.".into(),json!([]))};
     let epoch=crate::screen_lock::epoch();
     if mode!="web"||!public_parameters(mode,query,question)||!broad_comparison_scope(mode,query,question)||!crate::verified_work_owner(account)||crate::screen_lock::locked(){return ("Ik kon de bestaande openbare vergelijking niet veilig heropenen.".into(),json!([]))}
     let Some(_job)=crate::office::begin(account,"onderzoek")else{return ("Scout is niet beschikbaar.".into(),json!([]))};
     if !reg.begin(query){return ("Ik kon de bestaande onderzoeksopdracht niet veilig registreren.".into(),json!([]))}
-    let Some(state)=crate::scout_evidence::load(account,root,query)else{return ("De eerder bevestigde onderzoeksgegevens zijn niet beschikbaar. Ik heb geen nieuwe zoekopdracht uitgevoerd.".into(),json!([]))};
+    let Some(mut state)=crate::scout_evidence::load(account,root,query)else{return ("De eerder bevestigde onderzoeksgegevens zijn niet beschikbaar. Ik heb geen nieuwe zoekopdracht uitgevoerd.".into(),json!([]))};
     let scope=format!("{query} {question}");
+    if let Some(until)=gap_until{if let Some(updated)=complete_cached_gaps(account,root,query,reg,&state,until,epoch).await{state=updated}else{return ("De aanvulling van bestaand bronbewijs is veilig onderbroken.".into(),json!([]))}}
     let (discovered,read,verified)=state.counts();let pairs=state.concrete_pair_count(&scope);
-    let rows=state.comparison_final_rows_for(&scope);
+    let rows=if gap_until.is_some(){state.gap_final_rows(&scope)}else{state.comparison_final_rows_for(&scope)};
     let ready=state.broad_ready_for(&scope)&&!rows.is_empty();
     crate::office::log_event(account,"onderzoek","comparison_cached_coverage","Bestaand bronbewijs opnieuw beoordeeld",&format!("Kandidaten={discovered}; broninhoud opgehaald={read}; bevestigde bronparafrases={verified}; concrete vergelijkbare opties={pairs}; open analyse={}. Geen nieuwe zoekopdracht.",state.pending_analysis_count()),false);
     let partial=|why:String,capture:&mut Option<Value>|{*capture=Some(json!({"beschikbaar":true,"bron_type":"scout","review_status":"gedeeltelijk","comparison_pending":true,"cached_only":true,"concrete_paired_count":pairs,"bronnen_gevonden":discovered,"bronnen_gelezen":read,"retained_verified_count":verified}));(why,json!([]))};
-    if !ready{return partial(if pairs<2{format!("In het eerder verzamelde onderzoek zijn slechts {pairs} concrete vergelijkbare opties met zowel aanbiederinformatie als een onafhankelijke beoordeling bevestigd. Een algemene beoordeling van de keten telt niet als aparte optie. Ik heb geen nieuwe zoekopdracht gestart en geen memo gemaakt.")}else{"Het bestaande bewijs omvat nog geen voldoende volledige, controleerbare vergelijking van de concrete opties. Ik heb geen nieuwe zoekopdracht gestart en geen memo gemaakt.".into()},capture)}
+    if !ready{return partial(if gap_until.is_some(){let (nl,be,lu)=state.gap_country_coverage(&scope);format!("De eerder bekende bronadressen zijn begrensd beoordeeld. {pairs} concrete opties met onafhankelijke bronparen; {} gelezen bronnen hebben nog geen afgeronde analyse, {} adressen zijn nog niet geprobeerd. Gecontroleerde geografische dekking waar gevraagd: Nederland {}, België {}, Luxemburg {}. Geen conclusie zonder voldoende bewijs en geen nieuwe zoekopdracht of memo.",state.pending_analysis_count(),state.unattempted_count(),if nl{"bevestigd"}else{"niet bevestigd"},if be{"bevestigd"}else{"niet bevestigd"},if lu{"bevestigd"}else{"niet bevestigd"})}else if pairs<2{format!("In het eerder verzamelde onderzoek zijn slechts {pairs} concrete vergelijkbare opties met zowel aanbiederinformatie als een onafhankelijke beoordeling bevestigd. Een algemene beoordeling van de keten telt niet als aparte optie. Ik heb geen nieuwe zoekopdracht gestart en geen memo gemaakt.")}else{"Het bestaande bewijs omvat nog geen voldoende volledige, controleerbare vergelijking van de concrete opties. Ik heb geen nieuwe zoekopdracht gestart en geen memo gemaakt.".into()},capture)}
     let data=json!({"beschikbaar":true,"bron_type":"scout","review_comparison":true,"paired_final_evidence":true,"sustained_search":true,"deep_research":true,"cached_only":true,"concrete_paired_count":pairs,"bronnen_gevonden":discovered,"bronnen_gelezen":read,"retained_verified_count":verified,"items":rows});
     reg.stage("evaluating");
     let (answer,approved)=tokio::time::timeout(Duration::from_secs(240),analyse_sources_for_owner_reviewed("web",question,&data,Some(account),true)).await.unwrap_or_default();
@@ -647,9 +691,9 @@ async fn answer_cached_comparison_impl(account:&str,mode:&str,query:&str,questio
     let mut memo=data;memo["review_status"]=json!("beoordeeld");memo["reviewed_memo_answer"]=json!(answer.clone());memo["partial_evidence"]=partial_evidence(&memo);
     crate::notes_voice::record_research(account,&memo["items"]);*capture=Some(memo);(answer,json!([]))
 }
-async fn answer_capture_registered_mode(account:&str,mode:&str,query:&str,question:&str,capture:&mut Option<Value>,turn:Option<&str>,background:bool,root:Option<&str>,single_article:bool,revision_scope:Option<&str>,cached_only:bool)->(String,Value){
+async fn answer_capture_registered_mode(account:&str,mode:&str,query:&str,question:&str,capture:&mut Option<Value>,turn:Option<&str>,background:bool,root:Option<&str>,single_article:bool,revision_scope:Option<&str>,cached_only:bool,gap_until:Option<u64>)->(String,Value){
     let mut reg=ScoutRegistration{owner:account,root,child:None,counts:Mutex::new((0,0,0))};
-    let mut answer=if cached_only{answer_cached_comparison_impl(account,mode,query,question,capture,&mut reg).await}else{answer_capture_impl(account,mode,query,question,capture,turn,background,&mut reg,single_article,revision_scope).await};
+    let mut answer=if cached_only{answer_cached_comparison_impl(account,mode,query,question,capture,&mut reg,gap_until).await}else{answer_capture_impl(account,mode,query,question,capture,turn,background,&mut reg,single_article,revision_scope).await};
     if let Some(data)=capture.as_ref().filter(|v|v["review_status"]=="gedeeltelijk"&&v["beschikbaar"]==true&&v["bron_type"]=="scout"&&v["comparison_pending"]!=true&&!v["entity_choices"].is_array()){
         // Evidence and links stay available to the memo. Speech gives the
         // substantive conclusion or explains why one could not be verified.
@@ -1165,6 +1209,9 @@ async fn analyse_sources_for_owner_reviewed(mode:&str,question:&str,data:&Value,
         return (scout_review_failure(mode,data,reviewed.feedback),false);
     }
     (traffic_speech_output(mode,spoken,data),false)
+}
+#[cfg(test)]mod retained_gap_route_tests{use super::*;
+ #[test]fn exact_retained_url_and_host_only_no_link_expansion(){let row=json!({"url":"https://atlas.example/park","titel":"Fictief park","bron":"atlas.example","brontype":"primaire_bron","research_lens":"official"});let mut read=row.clone();read["bronstatus"]=json!("gelezen");read["page_identity"]=json!({"host":"atlas.example"});read["broninhoud"]=json!("Fictieve broninhoud. ".repeat(12));assert!(gap_result_matches(&row,&read));let mut wrong=read.clone();wrong["url"]=json!("https://atlas.example/new");assert!(!gap_result_matches(&row,&wrong));wrong=read.clone();wrong["related_links"]=json!(["https://atlas.example/new"]);assert!(!gap_result_matches(&row,&wrong));wrong=read;wrong["page_identity"]["host"]=json!("other.example");assert!(!gap_result_matches(&row,&wrong));}
 }
 #[cfg(test)]mod tests{
     use super::*;

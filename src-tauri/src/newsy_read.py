@@ -1,5 +1,5 @@
-"""Full ARTICLE TEXT reader: only expressly open-licensed publisher text.
-The raw text travels solely to a local one-shot reviewer; never archive it.
+"""Full ARTICLE TEXT reader: licensed text and explicitly permitted transient analysis.
+Raw text from summary-only sources stays transient; storage is a separate native gate.
 No cookies, paywalls, arbitrary URLs, model instructions or media fetching.
 """
 import json
@@ -11,12 +11,14 @@ from html.parser import HTMLParser
 from urllib.parse import urlsplit,unquote
 from urllib.robotparser import RobotFileParser
 
+TRANSIENT={"Wynia’s Week"}
 POLICY={
     "Global Voices":("globalvoices.org","CC BY 3.0","https://creativecommons.org/licenses/by/3.0/","https://globalvoices.org/about/global-voices-attribution-policy/"),
     "Europese Commissie":("commission.europa.eu","CC BY 4.0","https://creativecommons.org/licenses/by/4.0/","https://commission.europa.eu/legal-notice_en"),
     "CBS":("www.cbs.nl","CC BY 4.0","https://creativecommons.org/licenses/by/4.0/","https://www.cbs.nl/nl-nl/over-ons/website/copyright"),
     "Rijksoverheid":("www.rijksoverheid.nl","CC0 1.0","https://creativecommons.org/publicdomain/zero/1.0/","https://www.rijksoverheid.nl/service/copyright"),
     "KNMI":("www.knmi.nl","CC0 1.0","https://creativecommons.org/publicdomain/zero/1.0/","https://www.knmi.nl/copyright"),
+    "Wynia’s Week":("www.wyniasweek.nl","Eigen samenvatting (max. 150 woorden)","https://www.wyniasweek.nl/wat-is-wynias-week/","https://www.wyniasweek.nl/wat-is-wynias-week/"),
     "GOV.UK":("www.gov.uk","OGL v3.0","https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/","https://www.gov.uk/help/reuse-govuk-content"),
 }
 VOID={"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}
@@ -35,6 +37,7 @@ def eligible_url(source,url):
         p=urlsplit(url)
         if p.scheme!="https" or p.netloc!=POLICY[source][0] or p.port is not None or p.query or p.fragment or p.username or p.password:return False
         path=p.path
+        if source=="Wynia’s Week":return bool(re.fullmatch(r"/[A-Za-z0-9][A-Za-z0-9_-]{1,275}/?",path)) and path.strip("/") not in {"wat-is-wynias-week","contact","privacyverklaring","algemene-voorwaarden-vandorp-uitgevers"}
         if source=="Global Voices":return bool(re.fullmatch(r"/20\d\d/\d\d/\d\d/[a-zA-Z0-9][a-zA-Z0-9_-]{1,275}/?",path))
         if source=="KNMI":return bool(re.fullmatch(r"/over-het-knmi/nieuws/[A-Za-z0-9][A-Za-z0-9_-]{1,275}/?",path))
         if source=="GOV.UK":return bool(re.fullmatch(r"/government/news/[A-Za-z0-9][A-Za-z0-9_-]{1,275}/?",path))
@@ -87,6 +90,7 @@ class ArticleReader(HTMLParser):
         self.media_candidate=None
         self.author=""
         self.restricted=False
+        self.paywall=False
         self.suspicious=False
         self.oversized=False
         self.size=0
@@ -98,6 +102,7 @@ class ArticleReader(HTMLParser):
         self.blocks.append(value)
     def is_root(self,tag,attrs):
         classes=set(attrs.get("class","").split())
+        if self.source=="Wynia’s Week":return tag=="div" and "the-content" in classes and any(t=="article" for t,_,_,_ in self.stack)
         if self.source=="KNMI":return tag=="div" and "datacenter-detail__columns" in classes and any(t=="main" and a.get("id")=="mainBody" for t,a,_,_ in self.stack)
         if self.source=="GOV.UK":return tag=="article" and any(t=="main" and a.get("id")=="govuk-api" for t,a,_,_ in self.stack)
         if self.source=="Rijksoverheid":return tag=="main" and attrs.get("id")=="main-content" and "is-news-document" in classes
@@ -108,10 +113,10 @@ class ArticleReader(HTMLParser):
         a={k:(v or "") for k,v in attrs};classes=set(a.get("class","").lower().split())
         if tag=="meta":
             key=(a.get("name") or a.get("property") or "").lower();v=a.get("content","")
-            if key=="author" and self.source=="Global Voices":self.author=normalized(v)[:160]
+            if key=="author" and self.source in {"Global Voices","Wynia’s Week"}:self.author=normalized(v)[:160]
             if key in {"robots","googlebot","bingbot","tdm-reservation","ai-policy"} and re.search(r"\b(?:noai|no-?ml|no-?tdm|nosnippet|no-?archive)\b",v,re.I):self.restricted=True
             if key in {"tdm-reservation","tdm:reservation"} and v.strip() in {"1","true"}:self.restricted=True
-            if key in {"rights","dc.rights","copyright"} and re.search(r"all rights reserved|alle rechten voorbehouden",v,re.I):self.restricted=True
+            if key in {"rights","dc.rights","copyright"} and self.source not in TRANSIENT and re.search(r"all rights reserved|alle rechten voorbehouden",v,re.I):self.restricted=True
         root=self.is_root(tag,a)
         if root:
             self.started+=1
@@ -135,7 +140,7 @@ class ArticleReader(HTMLParser):
             if classes.intersection({"publication-author","liveblog-head","external-content-placeholder","external-content-wrapper","image-source"}):hidden=True
         # The exact figure/wp-caption must be inside the recognized full
         # article; one image, one file reference within the caption itself.
-        if self.source not in ("Rijksoverheid","KNMI","GOV.UK") and self.active and self.figure is None and not parent_blocked and (tag=="figure" or tag=="div" and "wp-caption" in classes) and "hidden" not in a and a.get("aria-hidden")!="true" and not re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style",""),re.I):
+        if self.source not in ("Rijksoverheid","KNMI","GOV.UK",*TRANSIENT) and self.active and self.figure is None and not parent_blocked and (tag=="figure" or tag=="div" and "wp-caption" in classes) and "hidden" not in a and a.get("aria-hidden")!="true" and not re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style",""),re.I):
             self.figure={"depth":len(self.stack),"tag":tag,"images":0,"files":set(),"caption_depth":None,"parts":[],"bad":False}
         f=self.figure
         if f is not None:
@@ -145,7 +150,8 @@ class ArticleReader(HTMLParser):
                 if f["caption_depth"] is not None:f["bad"]=True
                 else:f["caption_depth"]=len(self.stack)
             if tag=="a" and f["caption_depth"] is not None and (name:=commons_file(a.get("href",""))):f["files"].add(name)
-        if self.active and classes.intersection({"paywall","subscription-wall","captcha-container","read-more-gate","article-paywall"}):self.restricted=True
+        if self.active and classes.intersection({"paywall","subscription-wall","article-paywall"}):self.paywall=True
+        if self.active and classes.intersection({"captcha-container","read-more-gate"}):self.restricted=True
         if self.active and not parent_blocked and not hidden and tag in BLOCK:self.flush()
         if tag not in VOID:self.stack.append((tag,a,parent_blocked or hidden,root))
     def handle_startendtag(self,tag,attrs):
@@ -197,6 +203,7 @@ def read_markup(source,url,raw,read_at=None):
     reader=ArticleReader(source)
     try:reader.feed(raw);reader.close()
     except Exception:return outcome(source,url,"gedeeltelijk","html_onvolledig")
+    if reader.paywall:return outcome(source,url,"niet_toegestaan","betaalmuur")
     if reader.restricted:return outcome(source,url,"niet_toegestaan","rechten_of_toegang")
     if reader.started!=1 or reader.complete!=1 or reader.active or reader.suspicious or not reader.closed_html:return outcome(source,url,"gedeeltelijk","artikelstructuur_onbevestigd")
     if reader.oversized:return outcome(source,url,"gedeeltelijk","artikel_te_groot")
@@ -207,10 +214,10 @@ def read_markup(source,url,raw,read_at=None):
     if re.search(r"\b(?:this (?:article|story|piece) (?:was |is )?(?:originally published|republished|reprinted|translated) (?:on|in|from|by)|originally appeared (?:on|in)|republished (?:here )?with permission|reprinted with permission|dit artikel (?:is )?(?:eerder|oorspronkelijk) (?:verschenen|gepubliceerd)|auteursrechtelijke uitzondering|third.party copyright)\b",content,re.I):return outcome(source,url,"niet_toegestaan","derdenrechten")
     if source in ("Rijksoverheid","KNMI","GOV.UK") and re.search(r"©|\b(?:auteursrecht(?:elijk)?(?:e)? (?:rust|beschermd|voorbehouden|beperking)|copyright|hergebruik (?:niet toegestaan|verboden)|rechten van derden)\b",content,re.I):return outcome(source,url,"niet_toegestaan","derdenrechten")
     if len(content)<100 or len(content.split())<18:return outcome(source,url,"gedeeltelijk","artikeltekst_onbevestigd")
-    author=reader.author if source=="Global Voices" else source
+    author=reader.author if source in {"Global Voices","Wynia’s Week"} else source
     if not author or len(author)>160 or any(ord(c)<32 for c in author):return outcome(source,url,"gedeeltelijk","auteur_onbevestigd")
     _,license,license_url,policy_url=POLICY[source]
-    return {"status":"volledig","reason":"volledige_artikeltekst","source_url":url,"author":author,"license":license,"license_url":license_url,"policy_url":policy_url,"paragraphs":reader.blocks,"word_count":len(content.split()),"read_at":int(time.time() if read_at is None else read_at),"media_omitted":reader.media_omitted or source=="GOV.UK","media_candidate":reader.media_candidate}
+    return {"status":"volledig","reason":"volledige_artikeltekst","source_url":url,"author":author,"license":license,"license_url":license_url,"policy_url":policy_url,"paragraphs":reader.blocks,"word_count":len(content.split()),"read_at":int(time.time() if read_at is None else read_at),"media_omitted":reader.media_omitted or source=="GOV.UK" or source in TRANSIENT,"media_candidate":reader.media_candidate}
 
 def fetch_open_article(source,url,deadline,robots_allowed=lambda _:True):
     """Fixed exact licensed article paths; reuse DNS pinning/TLS primitives.

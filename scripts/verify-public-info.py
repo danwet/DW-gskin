@@ -294,6 +294,15 @@ class PublicSources(unittest.TestCase):
             self.assertTrue(kw["redirect_check"]("https://example.com/allowed/page"))
             return url,"<html><p>"+("Promotional navigation unrelated content. "*30)+"</p><main><article><p>"+article+"</p></article></main></html>"
         r=m.scout_page("https://example.com/allowed/",time.monotonic()+2,fetch);self.assertIn("Atlas-documentatie",r["broninhoud"]);self.assertNotIn("Promotional",r["broninhoud"])
+    def test_known_source_read_only_exact_url_no_discovery(self):
+        import urllib.parse
+        from unittest.mock import patch
+        row={"url":"https://atlas.example/park","titel":"Fictief park","bron":"atlas.example","brontype":"primaire_bron","research_lens":"official"};calls=[]
+        def read(url,deadline):
+            calls.append(url)
+            return {"bronstatus":"gelezen","broninhoud":"Fictief gecontroleerd passage. "*8,"page_identity":{"host":"atlas.example"},"related_links":[{"url":"https://atlas.example/new","title":"Never follow"}]}
+        with patch.object(f,"check_url",side_effect=lambda u,initial:urllib.parse.urlsplit(u)), patch.object(m,"deep_search",side_effect=AssertionError("discovery forbidden")):
+            out=m.known_source_read(row,read);self.assertEqual(out["url"],row["url"]);self.assertNotIn("related_links",out);self.assertEqual(calls,[row["url"]]);self.assertEqual(m.known_source_read({**row,"bron":"other.example"},read),{});self.assertEqual(m.known_source_read({**row,"url":row["url"]+"?new=1"},read),{});self.assertEqual(calls,[row["url"]])
     def test_untrusted_url(self):
         self.assertEqual(m.public_url("file:///etc/passwd"),"")
         self.assertEqual(m.public_url("https://a:b@example.invalid/"),"")

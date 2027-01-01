@@ -1873,6 +1873,12 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             let Some(page)=specialist_monitor::news_archive_page(&a.account,a.cursor.as_deref())else{return StatusCode::SERVICE_UNAVAILABLE.into_response()};
             ([(header::CACHE_CONTROL,"no-store")],Json(page)).into_response()
         }
+        (Method::POST,"/native/specialisten/nieuwsbron") => {
+            let Ok(Json(a))=Json::<specialist_monitor::NewsDossierRequest>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
+            let Some(detail)=specialist_monitor::news_source_body(&a.account,&a.id)else{return StatusCode::SERVICE_UNAVAILABLE.into_response()};
+            ([(header::CACHE_CONTROL,"no-store")],Json(detail)).into_response()
+        }
         (Method::POST,"/native/specialisten/nieuwsdossiers") => {
             let Ok(Json(a))=Json::<specialist_monitor::NewsArchiveRequest>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
             let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}

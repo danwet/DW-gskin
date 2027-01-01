@@ -286,6 +286,10 @@ pub fn request(a:Request)->Response{if a.action=="assignment_attention"{return (
  if !crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus om dezelfde bewaarde bronnen te herwerken.")}
  let Some(refs)=cancel_input(a.reference.as_deref(),&a.references,&a.status).filter(|r|r.len()==1&&a.reference.is_some()&&a.references.is_empty())else{return error(StatusCode::BAD_REQUEST,"Kies de exacte bestaande opdracht.")};
  return match crate::phonic::repair_cached_memo_ui(&a.account,&refs[0]){Ok(())=>([(axum::http::header::CACHE_CONTROL,"no-store")],Json(json!({"ok":true,"status":"cached_repair_running","reference":refs[0]}))).into_response(),Err(message)=>error(StatusCode::CONFLICT,message)}
+ }if a.action=="complete_cached_gaps"{
+ if !crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus om dezelfde brononderbouwing aan te vullen.")}
+ let Some(refs)=cancel_input(a.reference.as_deref(),&a.references,&a.status).filter(|r|r.len()==1&&a.reference.is_some()&&a.references.is_empty())else{return error(StatusCode::BAD_REQUEST,"Kies de exacte bestaande opdracht.")};
+ return match crate::phonic::complete_cached_gaps_ui(&a.account,&refs[0]){Ok(())=>([(axum::http::header::CACHE_CONTROL,"no-store")],Json(json!({"ok":true,"status":"cached_gap_running","reference":refs[0]}))).into_response(),Err(message)=>error(StatusCode::CONFLICT,message)}
  }if a.action=="preview_terminal_memo"{
  if !crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus om het geselecteerde concept te lezen.")}
  let Some(refs)=cancel_input(a.reference.as_deref(),&a.references,&a.status).filter(|r|r.len()==1&&a.reference.is_some()&&a.references.is_empty())else{return error(StatusCode::BAD_REQUEST,"Kies de exacte bestaande memo.")};

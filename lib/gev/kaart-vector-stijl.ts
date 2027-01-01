@@ -49,7 +49,12 @@ export function pasVectorPaletToe(map:MapLibreMap,id:KaartPaletId|null,donker:bo
  for(const laag of (positron.layers as unknown as LayerSpecification[]))if(map.getLayer(laag.id))for(const [eigenschap,waarde] of Object.entries(verf(laag,p,donker,id===null)))map.setPaintProperty(laag.id,eigenschap as Parameters<MapLibreMap['setPaintProperty']>[1],waarde);
 }
 
-/** Mode switches update only the two actual basemap water paint properties. */
-export function pasVectorWaterModusToe(map:MapLibreMap,id:KaartPaletId|null,donker:boolean,actief:boolean):void{
- const p=kleurPalet(id,donker,actief);if(map.getLayer('water'))map.setPaintProperty('water','fill-color',p.water);if(map.getLayer('waterway'))map.setPaintProperty('waterway','line-color',p.water);
+/** Fade the two water paints with the camera when returning to rest. */
+export function pasVectorWaterModusToe(map:MapLibreMap,id:KaartPaletId|null,donker:boolean,actief:boolean,duur=0):void{
+ const p=kleurPalet(id,donker,actief);
+ for(const [laag,eigenschap] of [['water','fill-color'],['waterway','line-color']] as const){
+  if(!map.getLayer(laag))continue;
+  map.setPaintProperty(laag,`${eigenschap}-transition`,{duration:duur,delay:0});
+  map.setPaintProperty(laag,eigenschap,p.water);
+ }
 }

@@ -7,7 +7,7 @@ use serde::{Deserialize,Serialize};
 use serde_json::{json,Value};
 use sha2::{Digest,Sha256};
 use std::{collections::{BTreeSet,HashSet},fs,io::Write,os::unix::fs::{OpenOptionsExt,PermissionsExt},path::PathBuf,time::{Duration,SystemTime,UNIX_EPOCH}};
-pub(crate) const MIN_DISCOVERY:usize=150;const MAX_SOURCES:usize=300;const MAX_FINGERPRINTS:usize=600;const MAX_FACTS:usize=100;const MAX_BYTES:usize=400_000;const TTL:u64=48*3600;
+pub(crate) const MIN_DISCOVERY:usize=150;const MAX_SOURCES:usize=300;const MAX_FINGERPRINTS:usize=600;const MAX_FACTS:usize=300;const MAX_GENERIC_FACTS:usize=100;const MAX_BYTES:usize=900_000;const TTL:u64=48*3600;
 static LOCK:std::sync::Mutex<()>=std::sync::Mutex::new(());
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]struct Source{url:String,title:String,publisher:String,kind:String,lens:String,date:String,first_seen:u64,read_at:Option<u64>,#[serde(default)]read_attempts:u8,#[serde(default)]last_attempt:Option<u64>}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]struct Fact{url:String,candidate:String,dimension:String,claim:String,verified_at:u64,#[serde(default)]brand:Option<String>,#[serde(default)]observed_brands:Vec<String>}
@@ -80,6 +80,22 @@ impl State{
    if missing=="official"&&brand.as_ref().is_some_and(|b|label.as_ref()==Some(b))||missing=="review"&&domain_key(&f.url)!=domain_key(&source.url)&&brand.as_ref().is_none_or(|b|label.as_ref()!=Some(b)){return true}
   }
   false
+ }
+ /// Frozen current candidates, not a discovery query. Only previously
+ /// persisted unresolved/cooldown-eligible source URLs can be fetched.
+ pub(crate) fn gap_candidates(&self)->Vec<Value>{self.shortlist_rows()}
+ pub(crate) fn gap_country_coverage(&self,scope:&str)->(bool,bool,bool){
+  if !words(scope).iter().any(|w|w=="benelux"){return (true,true,true)}
+  let country=|claim:&str,terms:&[&str]|{let norm=format!(" {} ",words(claim).join(" "));terms.iter().any(|p|norm.contains(&format!(" {p} ")))};
+  let paired=self.paired_options(scope);let has=|terms:&[&str]|paired.values().any(|(own,_)|own.iter().any(|f|country(&f.claim,terms)));
+  let nl=has(&["in nederland","in the netherlands","in netherlands"]);let be=has(&["in belgie","in belgië","in belgium"]);let lux=has(&["in luxemburg","in luxembourg"])||self.luxembourg_absence_proof().is_some();(nl,be,lux)
+ }
+ fn luxembourg_absence_proof(&self)->Option<&Fact>{self.facts.iter().find(|f|f.dimension=="official"&&proven_fact_brand(f).is_some()&&self.sources.iter().any(|s|s.url==f.url&&s.read_at.is_some())&&{let claim=format!(" {} ",words(&f.claim).join(" "));["geen parken in luxemburg","geen vakantieparken in luxemburg","geen locaties in luxemburg","no parks in luxembourg","no holiday parks in luxembourg","no locations in luxembourg"].iter().any(|p|claim.contains(&format!(" {p} ")))})}
+ pub(crate) fn gap_final_rows(&self,scope:&str)->Vec<Value>{
+  if self.pending_analysis_count()!=0||self.unattempted_count()!=0||!self.broad_ready_for(scope)||self.gap_country_coverage(scope)!=(true,true,true){return Vec::new()}
+  let mut rows=self.comparison_final_rows_for(scope);if rows.is_empty(){return rows}
+  if words(scope).iter().any(|w|w=="benelux"){if let Some(f)=self.luxembourg_absence_proof(){let Some(source)=self.sources.iter().find(|s|s.url==f.url&&s.read_at.is_some())else{return Vec::new()};if let Some(row)=rows.iter_mut().find(|r|r["url"]==f.url){let claim=format!("{} ({}): {}",f.candidate,f.dimension,f.claim);let old=row["broninhoud"].as_str().unwrap_or("");if !old.contains(&claim){let combined=format!("{old} {claim}");if combined.chars().count()>1000{return Vec::new()}row["broninhoud"]=json!(combined);}}else{rows.push(Self::retained_row(source,&[f]));}}}
+  if rows.len()>10||serde_json::to_string(&rows).map_or(true,|v|v.len()>6800){return Vec::new()}rows
  }
  pub(crate) fn discovered_urls(&self)->Vec<String>{self.sources.iter().map(|s|s.url.clone()).collect()}
  pub(crate) fn remaining_credits(&self)->usize{3usize.saturating_sub(self.credit_attempts as usize)}
@@ -184,7 +200,7 @@ impl State{
   pack(&chosen).unwrap_or_default()
  }
 }
-pub(crate) fn store_generic_proof(owner:&str,root:&str,query:&str,row:&Value,summary:&str,rank:u32)->Option<State>{let epoch=crate::screen_lock::epoch();let src=row_source(row,now())?;if src.read_at.is_none()||rank>1000{return None}let summary=safe(summary,600)?;let mut accepted=false;let state=update(owner,root,query,epoch,|s|{if s.sources.iter().any(|x|x.url==src.url&&x.read_at.is_some())&&!s.generic.iter().any(|g|g.url==src.url)&&s.generic.len()<MAX_FACTS{s.generic.push(GenericProof{url:src.url,summary,rank,verified_at:now()});remember_analysis(s,row,"confirmed",now());accepted=true;}})?;accepted.then_some(state)}
+pub(crate) fn store_generic_proof(owner:&str,root:&str,query:&str,row:&Value,summary:&str,rank:u32)->Option<State>{let epoch=crate::screen_lock::epoch();let src=row_source(row,now())?;if src.read_at.is_none()||rank>1000{return None}let summary=safe(summary,600)?;let mut accepted=false;let state=update(owner,root,query,epoch,|s|{if s.sources.iter().any(|x|x.url==src.url&&x.read_at.is_some())&&!s.generic.iter().any(|g|g.url==src.url)&&s.generic.len()<MAX_GENERIC_FACTS{s.generic.push(GenericProof{url:src.url,summary,rank,verified_at:now()});remember_analysis(s,row,"confirmed",now());accepted=true;}})?;accepted.then_some(state)}
 pub(crate) fn defer_generic_proof(owner:&str,root:&str,query:&str,row:&Value)->Option<State>{let epoch=crate::screen_lock::epoch();update(owner,root,query,epoch,|s|remember_analysis(s,row,"temporary",now()))}
 #[derive(Clone,Deserialize,Serialize)]#[serde(deny_unknown_fields)]struct Draft{evidence_id:usize,candidate:String,dimension:String,claim:String}
 #[derive(Clone,Debug,Serialize)]struct Span{id:usize,source:usize,text:String}
@@ -353,7 +369,7 @@ const REVIEW:&str="Je bent Quincy. Beoordeel elk afzonderlijk Scout-feit volledi
 fn diag(owner:&str,code:&'static str){crate::office::log_event(owner,"onderzoek","comparison_evidence_stage","Scout bronbewijzen",code,false)}
 /// Each actual small batch has its own independent proof and durable write.
  /// One malformed or slow batch never discards previously accepted facts.
-async fn verify_batch(owner:&str,root:&str,query:&str,epoch:u64,rows:&[Value],deadline:tokio::time::Instant)->Option<State>{
+async fn verify_batch(owner:&str,root:&str,query:&str,epoch:u64,rows:&[Value],deadline:tokio::time::Instant,gap:bool)->Option<State>{
  let remaining=deadline.saturating_duration_since(tokio::time::Instant::now()).as_secs();
  if rows.is_empty()||rows.len()>2||remaining<115{return None}
  let wait=remaining.saturating_sub(110).min(120);diag(owner,"model_waiting");
@@ -368,7 +384,8 @@ async fn verify_batch(owner:&str,root:&str,query:&str,epoch:u64,rows:&[Value],de
  let source=json!({"public_topic":query,"sources":inputs});
  let remaining=deadline.saturating_duration_since(tokio::time::Instant::now()).as_secs();if remaining<110{return None}
  let all=(0..rows.len()).collect::<BTreeSet<_>>();
- let draft=match crate::office::scout_extraction_checked(EXTRACT,source.clone(),extraction_schema(&spans),65).await{Ok(v)=>v,Err(code)=>{crate::office::log_event(owner,"onderzoek","comparison_extraction_failed","Scout extractie niet afgerond",code,false);return note_analysis(owner,root,query,epoch,rows,&all,"temporary")}};
+ let extract_prompt=if gap{format!("{EXTRACT} Bij een geografisch vergelijkingsgebied benoem de werkelijke vestigingsplaats/het land of een aantoonbare volledige officiële geografische dekking/afwezigheid alleen als dit letterlijk uit dezelfde bewijsinhoud volgt. Vermeld geen land op basis van domein of aanvraag. Geef voorrang aan concrete locatie en relevante voorzieningen/ervaringen.")}else{EXTRACT.to_owned()};
+ let draft=match crate::office::scout_extraction_checked(&extract_prompt,source.clone(),extraction_schema(&spans),65).await{Ok(v)=>v,Err(code)=>{crate::office::log_event(owner,"onderzoek","comparison_extraction_failed","Scout extractie niet afgerond",code,false);return note_analysis(owner,root,query,epoch,rows,&all,"temporary")}};
  let selected=draft["facts"].as_array().into_iter().flatten().filter_map(|d|d["evidence_id"].as_u64().and_then(|i|usize::try_from(i).ok()).and_then(|i|spans.get(i)).map(|s|s.source)).collect::<BTreeSet<_>>();
  let (drafts,rejected)=accepted_drafts(rows,&spans,draft.clone(),query);
  let mut host_rejections=std::collections::BTreeMap::<(String,&'static str),usize>::new();
@@ -388,7 +405,7 @@ async fn verify_batch(owner:&str,root:&str,query:&str,epoch:u64,rows:&[Value],de
  if indices.iter().any(|i|*i>=drafts.len()){diag(owner,"quality_response_invalid");return note_analysis(owner,root,query,epoch,rows,&selected,"temporary")}
  if indices.is_empty(){diag(owner,"quality_no_verified_facts");return note_analysis(owner,root,query,epoch,rows,&selected,"rejected")}
  drop(qa);drop(slot);let t=now();
- let state=update(owner,root,query,epoch,|s|{let approved_sources=indices.iter().map(|i|drafts[*i].source).collect::<BTreeSet<_>>();for i in &selected{if let Some(row)=rows.get(*i){remember_analysis(s,row,if approved_sources.contains(i){"confirmed"}else{"rejected"},t)}}for i in indices{let a=&drafts[i];let d=&a.draft;let url=&a.url;if s.facts.len()<MAX_FACTS&&s.sources.iter().any(|x|x.url==*url&&x.read_at.is_some())&&!s.facts.iter().any(|f|f.url==*url&&f.candidate==d.candidate&&f.claim==d.claim){s.facts.push(Fact{url:url.clone(),candidate:d.candidate.clone(),dimension:d.dimension.clone(),claim:d.claim.clone(),verified_at:t,brand:a.brand.clone(),observed_brands:a.observed_brands.clone()});}}})?;
+ let state=update(owner,root,query,epoch,|s|{let approved_sources=indices.iter().map(|i|drafts[*i].source).collect::<BTreeSet<_>>();let mut saved_sources=BTreeSet::new();for i in indices{let a=&drafts[i];let d=&a.draft;let url=&a.url;if s.sources.iter().any(|x|x.url==*url&&x.read_at.is_some()){if s.facts.iter().any(|f|f.url==*url&&f.candidate==d.candidate&&f.claim==d.claim){saved_sources.insert(a.source);}else if s.facts.len()<MAX_FACTS{s.facts.push(Fact{url:url.clone(),candidate:d.candidate.clone(),dimension:d.dimension.clone(),claim:d.claim.clone(),verified_at:t,brand:a.brand.clone(),observed_brands:a.observed_brands.clone()});saved_sources.insert(a.source);}}}for i in &selected{if let Some(row)=rows.get(*i){if saved_sources.contains(i){remember_analysis(s,row,"confirmed",t)}else if !approved_sources.contains(i){remember_analysis(s,row,"rejected",t)}}}})?;
  diag(owner,"quality_verified_facts_saved");Some(state)
 }
 pub(crate) async fn verify_and_store(owner:&str,root:&str,query:&str,data:&Value,budget:u64)->Option<State>{
@@ -406,12 +423,21 @@ pub(crate) async fn verify_and_store(owner:&str,root:&str,query:&str,data:&Value
   if auth(owner,root,query,epoch).is_none(){return None}
   let remaining=deadline.saturating_duration_since(tokio::time::Instant::now()).as_secs();
   if remaining<115||state.broad_ready_for(query)&&remaining<260{break}
-  if let Some(verified)=verify_batch(owner,root,query,epoch,batch,deadline).await{state=verified}
+  if let Some(verified)=verify_batch(owner,root,query,epoch,batch,deadline,false).await{state=verified}
   // If the actual coverage gate passed, reserve the final independent
   // recommendation review rather than unnecessarily filling the deadline.
   if state.broad_ready_for(query){break}
  }
  Some(state)
+}
+/// Reassess one exact retained unresolved page even if two pairs already
+/// exist. Existing verified/terminal analysis is never repeated; unlike the
+/// ordinary search phase, this path never exits early on minimum coverage.
+pub(crate) async fn verify_gap_row(owner:&str,root:&str,query:&str,row:&Value,deadline:tokio::time::Instant)->Option<State>{
+ let epoch=crate::screen_lock::epoch();auth(owner,root,query,epoch)?;let state=load(owner,root,query)?;let src=row_source(row,now())?;
+ if src.read_at.is_none()||!state.sources.iter().any(|s|s.url==src.url&&s.read_at.is_some())||state.excluded_read_urls().contains(&src.url)||state.facts.len()>=MAX_FACTS{return Some(state)}
+ let raw=row["broninhoud"].as_str()?;if raw.chars().count()<100{return Some(state)}let mut row=row.clone();row["broninhoud"]=json!(crate::office::safe_review_fact(raw,1800));
+ verify_batch(owner,root,query,epoch,&[row],deadline,true).await
 }
 #[cfg(test)]mod tests{use super::*;
  fn source(url:&str)->Value{json!({"url":url,"titel":"Atlas verblijf", "bron":reqwest::Url::parse(url).unwrap().host_str().unwrap(),"brontype":"publicatie","research_lens":"official","bronstatus":"gelezen","broninhoud":"Atlas verblijf heeft een zwembad. Bezoekers kunnen de aparte sportzaal gebruiken. De bron beschrijft de toegankelijke openbare voorzieningen."})}
@@ -441,6 +467,15 @@ pub(crate) async fn verify_and_store(owner:&str,root:&str,query:&str,data:&Value
   let rows=[a,b];let spans=evidence_spans(&rows);let from_b=spans.iter().find(|s|s.source==1).unwrap();assert!(rows[1]["broninhoud"].as_str().unwrap().contains(&from_b.text));assert_eq!(extraction_schema(&spans)["properties"]["facts"]["items"]["properties"]["evidence_id"]["enum"],json!(spans.iter().map(|s|s.id).collect::<Vec<_>>()));
   let wrong=json!({"facts":[{"evidence_id":from_b.id,"candidate":"Atlas verblijf","dimension":"official","claim":"Het verblijf heeft volgens de bron een zwembad."}]});let (accepted,rejected)=accepted_drafts(&rows,&spans,wrong,"Atlas en Fjord verblijf reviews");assert!(accepted.is_empty());assert_eq!(rejected.get("candidate_not_literal"),Some(&1));
   let correct=json!({"facts":[{"evidence_id":from_b.id,"candidate":"Fjord verblijf","dimension":"official","claim":"De sportzaal behoort volgens het aanbod tot de aanwezige voorzieningen."}]});let (accepted,rejected)=accepted_drafts(&rows,&spans,correct,"Atlas en Fjord verblijf reviews");assert!(rejected.is_empty());assert_eq!(accepted.len(),1);assert_eq!(accepted[0].source,1);assert_eq!(accepted[0].literal_evidence,from_b.text);assert_eq!(accepted[0].url,"https://fjord.example/park");
+ }
+ #[test]fn retained_gap_288_candidates_preserves_34_verified_and_requires_all_147_open(){
+  let t=now();let scope="Welke Atlas Parks vakantieparken in de Benelux zijn beste op basis van reviews?";let mut s=State::default();
+  for n in 0..288{let domain=if n%2==0{"atlasparks.example"}else{"reviews.example"};let mut row=source(&format!("https://{domain}/park-{n}"));if n>=275{row["bronstatus"]=json!("zoekfragment");row["read_outcome"]=json!("attempted");}collect(&mut s,&json!({"items":[row.clone()]}),t);if n>=275{s.sources[n].read_attempts=2;}else if (34..128).contains(&n){remember_analysis(&mut s,&row,"rejected",t);}}
+  for n in 0..34{let dim=if n%2==0{"official"}else{"review"};let candidate=if n<2{"Atlas Parks"}else if n<4{"Atlas Parks De Fjord"}else{"Atlas algemene context"};s.facts.push(Fact{url:s.sources[n].url.clone(),candidate:candidate.into(),dimension:if n<4{dim.into()}else{"other".into()},claim:if n==2{"Het verblijf ligt in Nederland.".into()}else{"Een eerdere onafhankelijk bevestigde bronparafrase.".into()},verified_at:t,brand:(dim=="official").then(||"atlas parks".into()),observed_brands:vec!["atlas parks".into()]});}
+  assert_eq!(s.counts(),(288,275,34));assert_eq!(s.pending_analysis_count(),147);assert_eq!(s.concrete_pair_count(scope),1);let earlier=s.facts.clone();let allow=s.gap_candidates();assert_eq!(allow.len(),147);assert!(allow.iter().all(|r|!s.verified_urls().contains(&r["url"].as_str().unwrap().to_owned())));assert!(s.gap_final_rows(scope).is_empty());
+  for (n,dimension,claim,candidate) in [(128,"official","Het verblijf ligt in België.","Atlas Parks De Heuvel"),(129,"review","Gasten waarderen de sportzaal.","Atlas Parks De Heuvel"),(130,"official","De aanbieder heeft geen parken in Luxemburg.","Atlas Parks")]{s.facts.push(Fact{url:s.sources[n].url.clone(),candidate:candidate.into(),dimension:dimension.into(),claim:claim.into(),verified_at:t,brand:(dimension=="official").then(||"atlas parks".into()),observed_brands:vec!["atlas parks".into()]});}
+  assert_eq!(s.concrete_pair_count(scope),2);assert_eq!(s.gap_country_coverage(scope),(true,true,true));assert!(s.gap_final_rows(scope).is_empty());assert_eq!(&s.facts[..34],&earlier);
+  for n in 131..275{let row=source(&s.sources[n].url);remember_analysis(&mut s,&row,"rejected",t);}assert_eq!(s.pending_analysis_count(),0);assert!(!s.gap_final_rows(scope).is_empty());s.facts.pop();assert!(!s.gap_country_coverage(scope).2);assert!(s.gap_final_rows(scope).is_empty());
  }
  #[test]fn branded_chain_not_a_concrete_park_but_explicit_provider_comparison_allowed(){
   let mut state=State::default();let t=now();

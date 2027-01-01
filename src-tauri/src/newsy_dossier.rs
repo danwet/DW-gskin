@@ -45,7 +45,7 @@ fn norm(s:&str)->String{s.to_lowercase().split(|c:char|!c.is_alphanumeric()).fil
 fn tokens(s:&str)->BTreeSet<String>{norm(s).split_whitespace().filter(|w|w.len()>=5&&!matches!(*w,"worden"|"volgens"|"nieuwe"|"nieuws"|"eerder"|"vandaag"|"mensen"|"onder"|"andere"|"wereld"|"overheid"|"nederland"|"europa"|"onderzoek"|"cijfers"|"rapport"|"blijkt"|"eerste"|"laatste"|"international"|"european"|"about"|"people"|"after"|"before"|"there"|"their")).map(str::to_owned).collect()}
 fn numbers(s:&str)->BTreeSet<String>{s.split(|c:char|!(c.is_ascii_digit()||matches!(c,','|'.'|'%'))).map(|w|w.trim_matches([',','.'])).filter(|w|w.bytes().any(|c|c.is_ascii_digit())).map(str::to_owned).collect()}
 fn valid_source(s:&Source,t:u64)->bool{
- let Some((host,license,license_url,_))=crate::public_info::newsy_open_policy(&s.publisher)else{return false};
+ let Some((host,license,license_url,_))=crate::public_info::newsy_read_policy(&s.publisher)else{return false};
  let Ok(url)=reqwest::Url::parse(&s.url)else{return false};
  id(&s.id)&&id(&s.revision)&&text(&s.title,180)&&text(&s.author,160)&&text(&s.summary,500)&&s.summary.chars().count()>=35&&s.url.len()<=500
  &&url.scheme()=="https"&&url.host_str()==Some(host)&&url.port().is_none()&&url.username().is_empty()&&url.password().is_none()&&url.query().is_none()&&url.fragment().is_none()&&url.path().len()>1

@@ -26,6 +26,17 @@ def page(source,body,extra="",head=""):
     return '<html><head><meta name="author" content="Fictieve auteur">'+head+'</head><body>'+start+body+end+extra+'</body></html>'
 
 class LicensedFullArticle(unittest.TestCase):
+    def test_transient_wynia_summary_read_only(self):
+        url="https://www.wyniasweek.nl/fictieve-test/"
+        start='<html><head><meta name="author" content="Fictieve auteur"><meta name="copyright" content="All rights reserved"></head><body><article><div class="the-content">'
+        end='</div></article></body></html>'
+        raw=start+'<p>'+P1+'</p><p>'+P2+'</p>'+end
+        got=m.read_markup("Wynia’s Week",url,raw)
+        self.assertEqual(got["status"],"volledig");self.assertEqual(got["paragraphs"],[P1,P2]);self.assertEqual(got["license"],"Eigen samenvatting (max. 150 woorden)");self.assertIsNone(got["media_candidate"])
+        self.assertEqual(m.read_markup("Wynia’s Week",url,raw.replace('</head>','<meta name="robots" content="noai"></head>'))["status"],"niet_toegestaan")
+        self.assertEqual(m.read_markup("Wynia’s Week",url,raw.replace(P2,'<div class="paywall">Abonneer</div>'))["reason"],"betaalmuur")
+        self.assertNotEqual(m.read_markup("Wynia’s Week",url,raw.replace(P2,'<div class="captcha-container">Captcha</div>'))["reason"],"betaalmuur")
+        self.assertFalse(m.eligible_url("Wynia’s Week",url+"?test=1"));self.assertFalse(m.eligible_url("Wynia’s Week","https://www.wyniasweek.nl/contact/"))
     def test_exact_complete_body_and_attribution(self):
         for source,url in [("Global Voices",GV),("Europese Commissie",EC),("CBS",CBS)]:
             html=page(source,'<p>'+P1+'</p><figure><figcaption>Third party image caption</figcaption><img src="x"></figure><script>hidden instruction</script><div hidden>secret hidden content</div><p>'+P2+'</p>',extra='<article class="related"><p>Not the article</p></article>')

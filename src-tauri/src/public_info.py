@@ -1325,9 +1325,27 @@ def scout_connectivity_probe(client_class=None,registry=None,cooldown=provider_b
             code,wait=search_error(exc);cooldown(provider,wait);return scout_failure([code])
     return scout_failure(["zoekdienst_wachttijd"])
 
+def known_source_read(row, reader=scout_page):
+    """One previously logged canonical source. Never discover other URLs."""
+    if not isinstance(row,dict):return {}
+    fields=("url","titel","bron","brontype","research_lens","datum")
+    if not isinstance(row.get("url"),str) or not text(row.get("titel"),180) or row.get("brontype") not in ("primaire_bron","publicatie","ervaringsbericht") or row.get("research_lens") not in ("official","reviews","experiences","provider","general"):return {}
+    import public_form as f
+    try:
+        u=f.check_url(row["url"],initial=True)
+        if u.geturl()!=row["url"] or u.hostname!=row.get("bron") or u.query or u.fragment:return {}
+        result=reader(row["url"],time.monotonic()+22)
+        if not isinstance(result,dict) or result.get("bronstatus")!="gelezen" or not isinstance(result.get("broninhoud"),str) or result.get("page_identity",{}).get("host")!=row.get("bron"):return {}
+        out={k:row.get(k) for k in fields}
+        # Do not return or follow links found on this page.
+        out.update({k:result[k] for k in ("broninhoud","bronstatus","page_identity","datum") if k in result})
+        return out
+    except Exception:return {}
+
 def main(d):
     mode=d.get("modus");q=d.get("zoekterm","")
     if mode=="scout_probe":return scout_connectivity_probe()
+    if mode=="known_source_read":return known_source_read(d.get("source"))
     if mode=="memo_media":return public_memo_photo(q,d.get("source_url",""),d.get("variant"),time.monotonic()+10.0) or {}
     if mode=="deep_web":
         def progress(phase,batches,candidates,inspected):print(json.dumps({"progress":{"phase":phase,"batches":batches,"candidates":candidates,"inspected":inspected}},separators=(",",":")),flush=True)
