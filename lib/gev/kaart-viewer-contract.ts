@@ -13,7 +13,7 @@ export interface KaartRenderer{
  laag(keuze:KaartLaag):Promise<KaartLaag|null>;
  vlieg(doel:KaartDoel,duration?:number,bevestig?:(ok:boolean)=>void):void;
  annuleerVlucht():void;
- zoom(richting:'in'|'uit'):void;
+ zoom(richting:'in'|'uit',bevestig?:(ok:boolean)=>void):void;
  cameraStand():KaartCameraStand;
  webcamViewport?():WebcamViewport|null;
  volgWebcamViewport?(ontvang:()=>void):()=>void;

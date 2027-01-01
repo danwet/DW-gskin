@@ -59,6 +59,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
   const rendererGereed=useRef(false),rustGpsWacht=useRef(false),rustStartUitgevoerd=useRef(false),rustBronAfgerond=useRef(false),laatstBekendeKaart=useRef<KaartPunt|null>(null);
   const [kaartLocatieVerouderd,setKaartLocatieVerouderd]=useState(false);
   const [klaar,setKlaar]=useState(false),[fout,setFout]=useState(false),[gps,setGps]=useState(false);
+  const straatKopWacht=useRef(false),[straatKopGereed,setStraatKopGereed]=useState(true);
   const webLocatieVersie=useRef(0),webPrivacy=useRef(!!privacyOccluded);
   const webLocatieRustKlik=useRef<{versie:number;vlucht:number}|null>(null);
   const webLocatieGevraagd=useRef(false),webLocatieToegestaan=useRef(false);
@@ -234,6 +235,8 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
   },[verborgen,actief,klaar,host]);
   const flight=useRef<ReturnType<typeof setTimeout>|null>(null);
   const flightVersie=useRef(0),rustVluchtWacht=useRef(false),rustProbe=useRef<ReturnType<typeof setTimeout>|null>(null);
+  const beginStraatKop=(beweegt=true)=>{if(!actiefRef.current&&beweegt){straatKopWacht.current=true;setStraatKopGereed(false);}};
+  const geefStraatKopVrij=(versie:number,v:Viewer|null)=>{if(straatKopWacht.current&&versie===flightVersie.current&&viewer.current===v){straatKopWacht.current=false;setStraatKopGereed(true);}};
   const onRustGereedRef=useRef(onRustGereed);onRustGereedRef.current=onRustGereed;
   const reduced=()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const wisRustProbe=()=>{if(rustProbe.current){clearTimeout(rustProbe.current);rustProbe.current=null;}};
@@ -242,11 +245,15 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
   const vlieg=(doel:KaartDoel,delay=0)=>{
     cancelFlight();setLabel(doel.label??'Kaart');const versie=flightVersie.current;
     flight.current=setTimeout(()=>{flight.current=null;const v=viewer.current;const duur=reduced()?0:RUST_VLUCHT_SEC;
-      if(!v){if(versie===flightVersie.current)geefRustVrij();return;}
+      if(!v){if(versie===flightVersie.current){geefRustVrij();geefStraatKopVrij(versie,v);}return;}
       if(doel.rustCamera&&!actiefRef.current&&(!zichtbaar.current||vergrendeld.current||webPrivacy.current||document.visibilityState!=='visible')){rustGpsWacht.current=true;return;}
       // A fresh location can arrive during the closing fade. Restore the same
       // frozen camera pose at the latest live centre, without restarting the fade.
-      if(delay>0&&doel.rustCamera&&!actiefRef.current&&rustCamera.current){doel=rustCameraDoel(rustCamera.current,locatie.current);rustGpsDoel.current=doel;}
+      if(delay>0&&doel.rustCamera&&!actiefRef.current&&rustCamera.current){doel=rustCameraDoel(rustCamera.current);rustGpsDoel.current=doel;}
+      // Show the street header only after the actual renderer moveend /
+      // completion (or an interrupted camera has stopped). A newer flight or
+      // returning to rest invalidates this generation.
+      if(straatKopWacht.current){v.vlieg(doel,duur,()=>geefStraatKopVrij(versie,v));return;}
       if(!rustVluchtWacht.current||actiefRef.current){v.vlieg(doel,duur);return;}
       const van=v.cameraStand();const actueel=()=>versie===flightVersie.current&&viewer.current===v&&!actiefRef.current&&rustVluchtWacht.current;
       // Actual moveend/complete is the fallback if the camera has not yet
@@ -260,9 +267,9 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
   // hard-coded sleep or the instant a flight merely starts.
   const vliegBevestigd=(doel:KaartDoel,signal:AbortSignal):Promise<boolean>=>new Promise(resolve=>{
     cancelFlight();setLabel(doel.label??'Kaart');
-    const v=viewer.current;if(!v||signal.aborted){resolve(false);return;}
+    const v=viewer.current,versie=flightVersie.current;if(!v||signal.aborted){geefStraatKopVrij(versie,v);resolve(false);return;}
     let klaar=false;let timer:ReturnType<typeof setTimeout>;
-    const finish=(ok:boolean)=>{if(klaar)return;klaar=true;clearTimeout(timer);signal.removeEventListener('abort',cancel);resolve(ok&&!signal.aborted&&!vergrendeld.current&&zichtbaar.current);};
+    const finish=(ok:boolean)=>{if(klaar)return;klaar=true;clearTimeout(timer);signal.removeEventListener('abort',cancel);geefStraatKopVrij(versie,v);resolve(ok&&!signal.aborted&&!vergrendeld.current&&zichtbaar.current);};
     const cancel=()=>{v.annuleerVlucht();finish(false);};
     signal.addEventListener('abort',cancel,{once:true});
     timer=setTimeout(()=>{if(signal.aborted||vergrendeld.current||!zichtbaar.current){finish(false);return;}v.vlieg(doel,reduced()?0:2.1,finish);},0);
@@ -281,13 +288,13 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
       if(pending.veld==='straat'&&(werkrouteInBeeld.current||!(label==='Mijn omgeving'||label==='Kaart'))){zoomWacht.current=null;return;}
       zoomWacht.current=null;cancelFlight();const hoogte=normaleKaartHoogte(zoomVoorkeur.current,voorkeur.current.basis,pending.veld==='straat');
       const doel=pending.veld==='straat'?{...v.cameraStand(),hoogte,label}:{...p,hoogte,label:webLocatieBron.current==='mac'?'Kaart':'Mijn omgeving'};
-      setLabel(doel.label);v.vlieg(doel,0,()=>geefRustVrij());
+      setLabel(doel.label);const versie=flightVersie.current;v.vlieg(doel,0,()=>{geefRustVrij();geefStraatKopVrij(versie,v);});
     };const schedule=()=>{if(!frame)frame=requestAnimationFrame(pasToe);};
     const wijzig=(e:Event)=>{const d=(e as CustomEvent<KaartZoomEvent>).detail;if(d?.account?.trim().toLowerCase()!==account.trim().toLowerCase())return;const oud=zoomVoorkeur.current;zoomVoorkeur.current=d.zoom;const veld=actiefRef.current&&voorkeur.current.basis==='kaart'?'straat':!actiefRef.current?'rust':null;if(veld&&oud[veld]!==d.zoom[veld]){zoomWacht.current={veld,versie:flightVersie.current};schedule();}};
     window.addEventListener(KAART_ZOOM_EVENT,wijzig);document.addEventListener('visibilitychange',schedule);schedule();return()=>{window.removeEventListener(KAART_ZOOM_EVENT,wijzig);document.removeEventListener('visibilitychange',schedule);if(frame)cancelAnimationFrame(frame);};
   },[account,klaar,beschikbaar,verborgen,privacyOccluded,actief,label,gps,kaartLocatieVerouderd]);
   // Start the return flight alongside the rest palette transition.
-  const terug=(sluiten=false)=>{const camera=rustCamera.current;const doel=!actiefRef.current&&camera?rustCameraDoel(camera,locatie.current):locatieDoel();if(doel){if(!actiefRef.current&&camera)rustStartUitgevoerd.current=true;if(actiefRef.current&&camera&&geldigPunt(locatie.current??laatstBekendeKaart.current))vlieg({...doel,hoogte:camera.hoogte,rustCamera:{richting:0,helling:0,vectorZoom:camera.vectorZoom}});else if(sluiten&&camera){viewer.current?.annuleerVlucht();vlieg(doel);}else vlieg(doel);}else geefRustVrij();};
+  const terug=(sluiten=false)=>{const camera=rustCamera.current;const doel=!actiefRef.current&&camera?rustCameraDoel(camera):locatieDoel();if(doel){if(!actiefRef.current&&camera){rustStartUitgevoerd.current=true;rustGpsDoel.current=doel;}if(actiefRef.current&&camera&&geldigPunt(locatie.current??laatstBekendeKaart.current))vlieg({...doel,hoogte:camera.hoogte,rustCamera:{richting:0,helling:0,vectorZoom:camera.vectorZoom}});else if(sluiten&&camera){viewer.current?.annuleerVlucht();vlieg(doel);}else vlieg(doel);}else geefRustVrij();};
   const bevries=()=>{const v=viewer.current;if(!v||!rendererGereed.current||!actiefRef.current||laagBezig||!beschikbaar||webPrivacy.current||vergrendeld.current||document.visibilityState!=='visible')return;const camera=bewaarRustCamera(account,v.cameraStand());if(camera){rustCamera.current=camera;setFreezeMelding('Rustweergave vastgelegd');}else setFreezeMelding('Rustweergave niet opgeslagen');clearTimeout(freezeTimer.current);freezeTimer.current=setTimeout(()=>setFreezeMelding(''),2400);};
   // The initial OS fix may arrive through the unlock/visibility callback
   // before the vector style has loaded. Keep that idle camera intent rather
@@ -302,7 +309,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
     // A verified cached fix is usable; without one, wait for the real result
     // (success or failure) so no provisional frozen-centre jump precedes it.
     if(camera&&!locatie.current&&!rustBronAfgerond.current){if(!actiefRef.current)rustGpsWacht.current=true;return;}
-    const doel=camera?rustCameraDoel(camera,locatie.current):locatieDoel();const start=!!camera&&!rustStartUitgevoerd.current;
+    const doel=camera?rustCameraDoel(camera):locatieDoel();const start=!!camera&&!rustStartUitgevoerd.current;
     const vorig=rustGpsDoel.current;
     if(camera&&doel&&vorig&&!actiefRef.current&&!rustGpsWacht.current&&Math.abs(doel.lat-vorig.lat)<.001&&Math.abs(doel.lon-vorig.lon)<.001)return;
 
@@ -342,7 +349,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
   };
   useEffect(()=>{
     if(native||!klaar)return;
-    if(!beschikbaar||verborgen||privacyOccluded){rustBronAfgerond.current=false;webLocatieVersie.current++;webLocatieBron.current=null;locatie.current=null;setGps(false);setWebLocatieFout(null);setWebLocatieMelding('');if(module.current&&viewer.current){cancelFlight();if(!actiefRef.current&&rustCamera.current){rustGpsWacht.current=true;}else{setLabel('Wereld');viewer.current.vlieg(module.current.kaartWereld(),0,()=>geefRustVrij());}}return;}
+    if(!beschikbaar||verborgen||privacyOccluded){rustBronAfgerond.current=false;webLocatieVersie.current++;webLocatieBron.current=null;locatie.current=null;setGps(false);setWebLocatieFout(null);setWebLocatieMelding('');if(module.current&&viewer.current){cancelFlight();if(!actiefRef.current&&rustCamera.current){rustGpsWacht.current=true;}else{setLabel('Wereld');const v=viewer.current,versie=flightVersie.current;v.vlieg(module.current.kaartWereld(),0,()=>{geefRustVrij();geefStraatKopVrij(versie,v);});}}return;}
     void vraagWebLocatie();
     return()=>{webLocatieVersie.current++;};
   },[native,klaar,beschikbaar,verborgen,privacyOccluded,account]);
@@ -389,7 +396,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
     const had=werkrouteInBeeld.current;werkrouteInBeeld.current=false;setWerkrouteVersie(null);
     const removed=viewer.current?.verwijderWerkroute();
     if(herstelCamera&&(had||removed)&&module.current&&viewer.current){
-      cancelFlight();const doel=locatieDoel();if(doel){setLabel(doel.label??'Kaart');viewer.current.vlieg(doel,0,()=>geefRustVrij());}
+      cancelFlight();const doel=locatieDoel();if(doel){setLabel(doel.label??'Kaart');const v=viewer.current,versie=flightVersie.current;v.vlieg(doel,0,()=>{geefRustVrij();geefStraatKopVrij(versie,v);});}
     }
   };
   useEffect(()=>{if(privacyOccluded)wisWerkroute();},[privacyOccluded]);
@@ -443,14 +450,14 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
     // on an explicit click, even when the current GPS source is unavailable.
     const doel=gps?locatieDoel():bevroren&&geldigPunt(bevroren)?{lat:bevroren.lat,lon:bevroren.lon,hoogte:actieveHoogte(),label:'Kaart'}:null;
     if(doel&&!reduced()&&live.length===0)viewer.current?.verzachtStraatOpenen(2.1);
-    onActief(true);
+    beginStraatKop(!!doel);onActief(true);
     // No frozen orientation/vector zoom belongs to a street entrance.
     if(doel)vlieg({...doel,hoogte:actieveHoogte()});
   };
   const openRustKaart=()=>{if(rustOpen&&!actiefRef.current&&!vergrendeld.current&&zichtbaar.current&&!webPrivacy.current&&document.visibilityState==='visible')open();};
   useEffect(()=>{viewer.current?.interactie(actief&&!verborgen&&!privacyOccluded);},[actief,verborgen,privacyOccluded,klaar]);
   useEffect(()=>{if(!klaar)return;viewer.current?.palet(leesKaartPalet(account));const wijzig=(e:Event)=>{const d=(e as CustomEvent<KaartPaletEvent>).detail;if(d?.account===account)viewer.current?.palet(d.id);};window.addEventListener(KAART_PALET_EVENT,wijzig);return()=>window.removeEventListener(KAART_PALET_EVENT,wijzig);},[klaar,account]);
-  useEffect(()=>{const wasActief=actiefRef.current;actiefRef.current=actief;if(actief){rustGpsWacht.current=false;rustVluchtWacht.current=false;wisRustProbe();}else{if(wasActief)rustVluchtWacht.current=true;setMenu(false);wisWerkroute(false);if(wasActief||rendererGereed.current)terug(wasActief);}},[actief]);
+  useEffect(()=>{const wasActief=actiefRef.current;actiefRef.current=actief;if(actief){rustGpsWacht.current=false;rustVluchtWacht.current=false;wisRustProbe();}else{straatKopWacht.current=false;setStraatKopGereed(true);if(wasActief)rustVluchtWacht.current=true;setMenu(false);wisWerkroute(false);if(wasActief||rendererGereed.current)terug(wasActief);}},[actief]);
   useEffect(()=>{werkRustGpsBij(false);},[klaar,beschikbaar,verborgen,privacyOccluded]);
   useEffect(()=>{
     zichtbaar.current=!verborgen;
@@ -469,7 +476,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
     const mod=module.current;
     if(!wereldTerugWacht.current||verborgen||!beschikbaar||privacyOccluded||actief||!klaar||!v||!mod)return;
     const camera=rustCamera.current;
-    const doel=camera?rustCameraDoel(camera,locatie.current):locatieDoel();
+    const doel=camera?rustCameraDoel(camera):locatieDoel();
     if(!doel||reduced()){wereldTerugWacht.current=false;return;}
     cancelFlight();
     v.resize();
@@ -487,7 +494,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
     return()=>cancelAnimationFrame(frame);
   },[verborgen,beschikbaar,privacyOccluded,actief,klaar]);
   useEffect(()=>{
-    rendererGereed.current=false;rustGpsWacht.current=false;rustGpsDoel.current=null;rustStartUitgevoerd.current=false;rustBronAfgerond.current=false;onGereed(false);setKlaar(false);setFout(false);setBeschikbaar(false);setPunt(null);locatie.current=null;laatstBekendeKaart.current=null;setKaartLocatieVerouderd(false);setGps(false);setLabel('Wereld');werkrouteInBeeld.current=false;setWerkrouteVersie(null);
+    straatKopWacht.current=false;setStraatKopGereed(true);rendererGereed.current=false;rustGpsWacht.current=false;rustGpsDoel.current=null;rustStartUitgevoerd.current=false;rustBronAfgerond.current=false;onGereed(false);setKlaar(false);setFout(false);setBeschikbaar(false);setPunt(null);locatie.current=null;laatstBekendeKaart.current=null;setKaartLocatieVerouderd(false);setGps(false);setLabel('Wereld');werkrouteInBeeld.current=false;setWerkrouteVersie(null);
     const opgeslagen=leesKaartVoorkeur(account);if(native)opgeslagen.lagen=opgeslagen.lagen.filter(id=>kaartLaagBeschikbaar(platform,id));voorkeur.current=opgeslagen;vliegtuigSnapshot.current=null;setVliegtuigZicht(leesVliegtuigZicht(opgeslagen.vliegtuigZicht));setLaag(opgeslagen.basis);setLive(opgeslagen.lagen);setLiveStatus({});
     if(!hostChecked||!account||!canvas.current||!credit.current)return;
     const controller=new AbortController();let disposed=false;let resize:ResizeObserver|null=null;
@@ -576,12 +583,12 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
         if(opdracht.actie==='open'){if(!actief)open();return {beschikbaar:true,resultaat:'Kaart geopend'};}
         if(opdracht.actie==='basis'){const actual=await kies(opdracht.waarde as KaartLaag);return {beschikbaar:actual!==null,resultaat:actual==='kaart'?'Stratenkaart':'Satellietkaart'};}
         if(opdracht.actie==='laag'){const id=opdracht.waarde as LaagId;if(!laagBeschikbaar(id))return {beschikbaar:false,reden:'Deze live laag is niet beschikbaar zonder Focus voor Mac.'};const next=opdracht.aan?[...new Set([...live,id])]:live.filter(x=>x!==id);if(id==='vliegtuigen'&&opdracht.aan&&!live.includes(id)){const z=leesVliegtuigZicht(voorkeur.current.vliegtuigZicht);if(!z.civiel&&!z.militair){voorkeur.current.vliegtuigZicht={civiel:true,militair:true};setVliegtuigZicht(voorkeur.current.vliegtuigZicht);}}voorkeur.current={...voorkeur.current,lagen:next};setLive(next);bewaarKaartVoorkeur(account,voorkeur.current);if(opdracht.aan&&!actief)open();return {beschikbaar:true,resultaat:`Kaartlaag ${opdracht.aan?'ingeschakeld':'uitgeschakeld'}`};}
-        if(opdracht.actie==='wereld'){onActief(true);vlieg(mod.kaartWereld());return {beschikbaar:true,resultaat:'Wereldkaart'};}
-        if(opdracht.actie==='omgeving'){if(!locatie.current)return {beschikbaar:false,reden:'Geen actuele Mac-locatie.'};onActief(true);vlieg({...mod.rustDoel(locatie.current),hoogte:actieveHoogte()});return {beschikbaar:true,resultaat:'Omgeving getoond'};}
-        if(opdracht.actie==='zoom_in'||opdracht.actie==='zoom_uit'){onActief(true);cancelFlight();v.annuleerVlucht();v.zoom(opdracht.actie==='zoom_in'?'in':'uit');return {beschikbaar:true,resultaat:'Zoom aangepast'};}
+        if(opdracht.actie==='wereld'){beginStraatKop();onActief(true);vlieg(mod.kaartWereld());return {beschikbaar:true,resultaat:'Wereldkaart'};}
+        if(opdracht.actie==='omgeving'){if(!locatie.current)return {beschikbaar:false,reden:'Geen actuele Mac-locatie.'};beginStraatKop();onActief(true);vlieg({...mod.rustDoel(locatie.current),hoogte:actieveHoogte()});return {beschikbaar:true,resultaat:'Omgeving getoond'};}
+        if(opdracht.actie==='zoom_in'||opdracht.actie==='zoom_uit'){beginStraatKop();onActief(true);cancelFlight();const versie=flightVersie.current;v.annuleerVlucht();v.zoom(opdracht.actie==='zoom_in'?'in':'uit',()=>geefStraatKopVrij(versie,v));return {beschikbaar:true,resultaat:'Zoom aangepast'};}
         if(opdracht.actie==='file'){
           const data=await haalKaartlaag('verkeer',d.signal,platform);d.signal.throwIfAborted();const p=data.punten.find(x=>x.id===opdracht.waarde&&x.fileGemeld===true);if(!p)return {beschikbaar:false,reden:'Geen bevestigde exacte locatie voor deze file in de actuele kaartbron.'};
-          setLive(prev=>prev.includes('verkeer')?prev:[...prev,'verkeer']);onActief(true);setPunt({label:p.label,detail:p.detail,laag:'verkeer',sleutel:p.id,wachtOpKaart:true});
+          setLive(prev=>prev.includes('verkeer')?prev:[...prev,'verkeer']);beginStraatKop();onActief(true);setPunt({label:p.label,detail:p.detail,laag:'verkeer',sleutel:p.id,wachtOpKaart:true});
           let lat=p.lat,lon=p.lon,hoogte=14000;
           if(p.lijn&&p.lijn.length>=4){const lats=p.lijn.filter((_,i)=>i%2===1),lons=p.lijn.filter((_,i)=>i%2===0);lat=(Math.min(...lats)+Math.max(...lats))/2;lon=(Math.min(...lons)+Math.max(...lons))/2;hoogte=Math.max(8500,Math.min(500000,Math.max(Math.max(...lats)-Math.min(...lats),Math.max(...lons)-Math.min(...lons))*180000));}
           const doel={lat,lon,hoogte,label:p.label};if(opdracht.automatisch){const ok=await vliegBevestigd(doel,d.signal);return ok?{beschikbaar:true,resultaat:'Filelocatie getoond'}:{beschikbaar:false,reden:'Kaartvlucht niet voltooid.'};}vlieg(doel);return {beschikbaar:true,resultaat:'Filelocatie getoond'};
@@ -589,7 +596,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
         if(opdracht.actie==='plaats'){
           const response=await fetch('/native/kaart-plaats',{method:'POST',credentials:'same-origin',cache:'no-store',signal:d.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({plaats:opdracht.waarde,niveau:opdracht.niveau})});
           if(!response.ok)return kaartPlaatsFout(response.status);const raw=await response.json();d.signal.throwIfAborted();if(!mod.geldigPunt(raw)||typeof (raw as Partial<KaartDoel>).hoogte!=='number'||typeof (raw as Partial<KaartDoel>).label!=='string')return {beschikbaar:false,kaart_code:'niet_beschikbaar',reden:'Ongeldige kaartlocatie.'};
-          const p=raw as KaartDoel;if(opdracht.verkeersplaats&&(p.lat<50.6||p.lat>53.7||p.lon<3.2||p.lon>7.3))return {beschikbaar:false,reden:'De fileplaats kon niet eenduidig in Nederland worden gevonden.'};onActief(true);setPunt(null);const ok=await vliegBevestigd(p,d.signal);return ok?{beschikbaar:true,kaart_code:'getoond',resultaat:`${p.label} getoond`}:{beschikbaar:false,kaart_code:'geannuleerd',reden:'Kaartvlucht niet voltooid.'};
+          const p=raw as KaartDoel;if(opdracht.verkeersplaats&&(p.lat<50.6||p.lat>53.7||p.lon<3.2||p.lon>7.3))return {beschikbaar:false,reden:'De fileplaats kon niet eenduidig in Nederland worden gevonden.'};beginStraatKop();onActief(true);setPunt(null);const ok=await vliegBevestigd(p,d.signal);return ok?{beschikbaar:true,kaart_code:'getoond',resultaat:`${p.label} getoond`}:{beschikbaar:false,kaart_code:'geannuleerd',reden:'Kaartvlucht niet voltooid.'};
         }
         return {beschikbaar:false,reden:'Onbekende kaartopdracht.'};
       };void uitvoer().then(d.antwoord).catch(()=>d.antwoord({beschikbaar:false,reden:'Kaartopdracht niet uitgevoerd.'}));
@@ -603,11 +610,11 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
       const v=viewer.current;
       if(!v||!klaar||verborgen||privacyOccluded||vergrendeld.current||document.visibilityState!=='visible'){d.antwoord(false);return;}
       const handmatig=webRouteAbort.current;if(handmatig){webRouteAbort.current=null;handmatig.abort();setWebRouteBezig(false);setWebLocatieMelding('');}
-      cancelFlight();setPunt(null);setMenu(false);werkrouteInBeeld.current=true;onActief(true);setLabel(d.bestemming?`Route naar ${d.bestemming}`:'Route naar je werk');setWerkrouteVersie(++routeTeller.current);
+      beginStraatKop();cancelFlight();const versie=flightVersie.current;setPunt(null);setMenu(false);werkrouteInBeeld.current=true;onActief(true);setLabel(d.bestemming?`Route naar ${d.bestemming}`:'Route naar je werk');setWerkrouteVersie(++routeTeller.current);
       void v.toonWerkroute(d.lijn,reduced()?0:2.1,d.signal).then(ok=>{
-        if(!ok||d.signal.aborted||vergrendeld.current||!zichtbaar.current){wisWerkroute();d.antwoord(false);return;}
+        geefStraatKopVrij(versie,v);if(!ok||d.signal.aborted||vergrendeld.current||!zichtbaar.current){wisWerkroute();d.antwoord(false);return;}
         d.antwoord(true);
-      }).catch(()=>{wisWerkroute();d.antwoord(false);});
+      }).catch(()=>{geefStraatKopVrij(versie,v);wisWerkroute();d.antwoord(false);});
     };
     window.addEventListener(WERKROUTE_EVENT,listener);
     return()=>window.removeEventListener(WERKROUTE_EVENT,listener);
@@ -624,7 +631,7 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
       onPointerCancel={()=>{rustTap.current=null;}} onPointerLeave={()=>{rustTap.current=null;}} onWheelCapture={()=>{rustTap.current=null;}}
       onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.shiftKey)openRustKaart();}}}
       onClick={e=>{const geldig=e.detail===0||rustTap.current?.gereed===true;rustTap.current=null;if(geldig)openRustKaart();}}/>}
-    {klaar&&(actief||inboxStatus)&&<div className="focus-kaart-kop" data-actief={actief}>
+    {klaar&&(actief?straatKopGereed:!!inboxStatus)&&<div className="focus-kaart-kop" data-actief={actief}>
       {actief&&<div className="focus-kaart-label focus-kaart-status"><MapPin size={14}/><span>{label}{losseRouteKop?'':kaartLocatieVerouderd?' · laatst bekende locatie':!gps&&label==='Wereld'?' · locatie onbekend':''}</span></div>}
       <div className="focus-kaart-bediening">
       {!actief?<>{inboxStatus}</>:<>

@@ -132,7 +132,7 @@ export async function maakVectorViewer(container:HTMLElement,credit:HTMLElement,
   }
   startVlucht=false;beweeg(vectorCameraDoel(d,maat()),duration,bevestig);
  };
- const zoom=(richting:'in'|'uit')=>{const s=cameraStand();vlieg({...s,hoogte:richting==='in'?Math.max(1500,s.hoogte*.58):Math.min(75000000,s.hoogte*1.72)},.25);};
+ const zoom=(richting:'in'|'uit',bevestig?:(ok:boolean)=>void)=>{const s=cameraStand();vlieg({...s,hoogte:richting==='in'?Math.max(1500,s.hoogte*.58):Math.min(75000000,s.hoogte*1.72)},window.matchMedia('(prefers-reduced-motion: reduce)').matches?0:.25,bevestig);};
  const laag=async(keuze:KaartLaag)=>keuze==='kaart'&&!stuk?'kaart' as const:null;
  const webcamViewport=()=>{if(stuk)return null;const b=map.getBounds();return {northLat:b.getNorth(),eastLon:b.getEast(),southLat:b.getSouth(),westLon:b.getWest(),zoom:map.getZoom()};};
  const volgWebcamViewport=(ontvang:()=>void)=>{if(stuk)return()=>{};map.on('moveend',ontvang);map.on('resize',ontvang);return()=>{map.off('moveend',ontvang);map.off('resize',ontvang);};};
