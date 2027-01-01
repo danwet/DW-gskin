@@ -1,6 +1,6 @@
 "use client";
 
-import {createContext,useCallback,useContext,useEffect,useRef,useState,type ReactNode} from "react";
+import {Fragment,createContext,useCallback,useContext,useEffect,useRef,useState,type ReactNode} from "react";
 import {createPortal} from "react-dom";
 import {createLibrary,defineComponent,Renderer} from "@openuidev/react-lang";
 import {z} from "zod/v4";
@@ -8,6 +8,7 @@ import type {FocusActie} from "./GskinFocusdashboard";
 import {useGskinDocumentvel} from "./GskinDocumentvel";
 import {abonneerSchermLock} from "@/lib/achtergrond-poll";
 import {bevestigdeNotitieMedia,geldigeNotitieMedia,type NotitieMedia} from "@/lib/focus-notitie-media";
+import {memoInfographics,infographicSvg} from "@/lib/memo-infographic";
 import {memoPapierOpmaak,memoBlokOpmaak,leesRecipeColumns,recipeColumnsOpmaak,type RecipeColumns} from "@/lib/focus-notitie-opmaak";
 import {compacteMemoLabel,onderzoekMemoLabel,herstelHerinneringTitels,herstelOnderzoekHerinneringen,leesHerinneringStaat,ontvangHerinnering,verwijderHerinnering,hangHerinnering,geldigReceipt,verwijderBevestigdPrullenbak,type HerinneringStaat} from "@/lib/focus-notitie-herinneringen";
 
@@ -246,7 +247,10 @@ const NotitiePapier=defineComponent({name:"NotitiePapier",description:"Op een be
  let begin=grens;while(blokken[begin]?.kind==="divider")begin++;
  const flexibel=editor?.ontwerp??null;const ontwerp=flexibel?undefined:bevestigdOntwerp(props.ontwerp);
  const kolommen=editor?.kolommen??null;
- const gewoneBlokken=(start:number,einde:number,fontPt?:number)=>blokken.slice(start,einde).map((b,i)=>teken(b,i+start,fontPt));
+ // The SVG is a local supplemental visual, never a provider receipt. The
+ // original exact metric paragraphs and links remain visible and editable.
+ const infographics=!editor?.editing&&!kolommen&&flexibel?memoInfographics(blokken):[];
+ const gewoneBlokken=(start:number,einde:number,fontPt?:number)=>blokken.slice(start,einde).map((b,i)=>{const index=i+start,graphic=infographics.find(g=>g.headingIndex===index);return graphic?<Fragment key={index}>{teken(b,index,fontPt)}<figure data-memo-infographic="local-preview" className="m-0" style={{marginBlock:"8px"}}><img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(infographicSvg(graphic.metrics,flexibel!.spec.accent))}`} alt={graphic.metrics.map(m=>`${m.label}: ${m.value}`).join("; ")} width={560} height={graphic.metrics.length*102+16} style={{width:"100%",height:"auto",display:"block"}}/><figcaption style={{fontSize:"11px",color:"#596372",textAlign:"right"}}>Focus-infographic · broncijfers hieronder; niet in Google Docs</figcaption></figure></Fragment>:teken(b,index,fontPt);});
  const recept=kolommen?<><>{gewoneBlokken(begin,kolommen.ingredientsStart)}</><div className="focus-memo-recept-scroll" style={{width:"100%",overflowX:"auto"}}><div className="focus-memo-recept-kolommen" data-recipe-columns="verified" style={recipeColumnsOpmaak(kolommen)}><section aria-label="Ingrediënten" style={{minWidth:0,paddingInlineEnd:"12px"}}>{gewoneBlokken(kolommen.ingredientsStart,kolommen.preparationStart,kolommen.leftFontPt)}</section><section aria-label="Bereiding" style={{minWidth:0,paddingInlineStart:"12px"}}>{gewoneBlokken(kolommen.preparationStart,kolommen.endExclusive,kolommen.rightFontPt)}</section></div></div>{gewoneBlokken(kolommen.endExclusive,blokken.length)}</>:gewoneBlokken(begin,blokken.length);
  const koptekst=<>{kop.some(b=>b.kind==="title")?null:<h3>{props.titel}</h3>}{kop.map((b,i)=>b.kind==="date"?null:teken(b,i))}</>;
  return <article className="atelier-mail gskin2-mailpapier focus-notitie-papier" data-memo-ontwerp={ontwerp} data-memo-ontwerp-spec={flexibel?"true":undefined} data-memo-design-version={flexibel?.spec.version} data-memo-title-treatment={flexibel?.spec.titleTreatment} data-memo-section-treatment={flexibel?.spec.sectionTreatment} data-memo-image-alignment={flexibel?.spec.imageAlignment} style={flexibel?.stijl as React.CSSProperties|undefined}><header>{datum&&<small>{datum}</small>}{ontwerp||flexibel?<div className="focus-memo-ontwerp-kop">{koptekst}</div>:koptekst}</header><div className="atelier-content focus-notitie-body">{editor?.status}{recept}</div></article>;

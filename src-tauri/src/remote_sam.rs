@@ -195,13 +195,19 @@ async fn upgrade(h:HeaderMap,ws:WebSocketUpgrade)->Response{
 async fn send(socket:&mut WebSocket,v:Value)->bool{
     tokio::time::timeout(Duration::from_secs(3),socket.send(Message::Text(v.to_string().into()))).await.is_ok_and(|r|r.is_ok())
 }
+// Explicit incoming speech is separate from spontaneous home-speaker output.
+// This gate authorizes only the selected paired voice path; no register, key,
+// document or native dashboard capability is inherited from it.
+fn call_authenticated(kind:&str,private:impl FnOnce()->bool,paired:impl FnOnce()->bool)->bool{
+    match kind{"auth_private"=>private(),"auth"=>paired(),_=>false}
+}
 async fn serve(mut socket:WebSocket,login:String,private:Option<dashboard::Session>){
     let Ok(Some(Ok(Message::Text(text))))=tokio::time::timeout(Duration::from_secs(30),socket.recv()).await else{return};
     let Ok(auth)=serde_json::from_str::<Value>(&text)else{return};
     if auth["type"]!="auth"&&auth["type"]!="auth_private"{return}
     let Some(config)=CONFIG.lock().ok().and_then(|c|c.clone())else{send(&mut socket,json!({"type":"error","message":"Mobiel bellen staat op de Mac uit."})).await;return};
     let token=auth["token"].as_str().unwrap_or("");
-    let authenticated=if auth["type"]=="auth_private"{private.as_ref().is_some_and(|s|s.account==config.account&&s.valid())}else{verify(&config.account,token,&login)};
+    let authenticated=call_authenticated(auth["type"].as_str().unwrap_or(""),||private.as_ref().is_some_and(|s|s.account==config.account&&s.valid()),||verify(&config.account,token,&login));
     if !authenticated{send(&mut socket,json!({"type":"error","message":"Koppeling geweigerd. Controleer de koppelcode en Tailscale-account."})).await;return}
     let id=NEXT.fetch_add(1,Ordering::Relaxed);
     let claimed=BUSY.lock().ok().is_some_and(|mut busy|{if busy.is_some(){false}else{*busy=Some(id);true}});
@@ -249,6 +255,21 @@ pub async fn listen(gskin:std::sync::Arc<crate::Desktop>){
 }
 #[cfg(test)] mod tests{
  use super::*;
+ #[test] fn explicit_paired_voice_is_not_automatic_speech_or_other_access(){
+   // An explicit call must work with a locked epoch as well as an unlocked
+   // epoch, but a failed/revoked credential cannot fall back to another path.
+   for epoch in [0,1]{
+     assert!(crate::screen_lock::permitted(false,epoch));
+     assert!(call_authenticated("auth_private",||true,||panic!("no pairing fallback")));
+     assert!(call_authenticated("auth",||panic!("no session fallback"),||true));
+     assert!(!call_authenticated("auth_private",||false,||true));
+     assert!(!call_authenticated("auth",||true,||false));
+     assert!(!call_authenticated("research",||true,||true));
+     assert!(!call_authenticated("native",||true,||true));
+   }
+   assert!(!crate::screen_lock::permitted(true,1));
+ }
+
  #[tokio::test] async fn health_checks_same_origin_and_private_identity(){let mut h=HeaderMap::new();h.insert(header::ORIGIN,WEB_ORIGIN.parse().unwrap());let denied=health(h.clone()).await;assert_eq!(denied.status(),StatusCode::FORBIDDEN);assert_eq!(denied.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],WEB_ORIGIN);h.insert("tailscale-user-login","fixture@example.invalid".parse().unwrap());let r=health(h.clone()).await;assert_eq!(r.status(),StatusCode::OK);assert_eq!(r.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN],WEB_ORIGIN);h.insert(header::ORIGIN,"https://wrong.example".parse().unwrap());let wrong=health(h).await;assert_eq!(wrong.status(),StatusCode::FORBIDDEN);assert!(wrong.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());}
  #[test] fn exact_private_host_and_serve_only(){
    let host="mac.fixture.ts.net";let status=json!({"BackendState":"Running","Self":{"DNSName":"mac.fixture.ts.net."}});

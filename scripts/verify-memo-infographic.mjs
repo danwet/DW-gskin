@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import {build} from "esbuild";
+const out=await build({entryPoints:["lib/memo-infographic.ts"],bundle:true,format:"esm",platform:"node",write:false});
+const {memoInfographics,infographicSvg}=await import("data:text/javascript;base64,"+Buffer.from(out.outputFiles[0].text).toString("base64"));
+const p=text=>({kind:"paragraph",text}),src=(text,url="https://example.invalid/info")=>({kind:"source",text,url});
+const blocks=[{kind:"heading",text:"Kerncijfers"},p("Afstand: 12,5 km"),src("Bron A"),p("Open & bloot: 25%"),src("Bron B"),{kind:"heading",text:"Conclusie"}];
+const result=memoInfographics(blocks);assert.equal(result.length,1);assert.deepEqual(result[0].metrics.map(x=>[x.label,x.value,x.source]),[["Afstand","12,5 km","Bron A"],["Open & bloot","25%","Bron B"]]);
+const svg=infographicSvg(result[0].metrics,"#403b61");assert(svg.includes("12,5 km")&&svg.includes("25%")&&svg.includes("Open &amp; bloot")&&svg.includes("<ellipse")&&svg.includes("<circle")&&svg.includes("<path"));
+assert(!svg.includes("https://")&&!svg.includes("<script"));
+assert.equal(memoInfographics(blocks.filter((_,i)=>i!==2)).length,0);
+assert.equal(memoInfographics(blocks.map((b,i)=>i===2?src("Bron A","https://localhost/a"):b)).length,0);
+assert.equal(memoInfographics(blocks.map((b,i)=>i===3?p("Open: 10 tot 12 km"):b)).length,0);
+assert.equal(memoInfographics(blocks.map((b,i)=>i===0?{kind:"heading",text:"Bereiding"}:b)).length,0);
+assert.equal(memoInfographics(blocks.map((b,i)=>i===3?p("Afstand: 25% "):b)).length,0);
+console.log("Infographic: exact labels, values, units and sources; private URLs, missing evidence, ranges, and non-metric sections excluded; local SVG only.");
