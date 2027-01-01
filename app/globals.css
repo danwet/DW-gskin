@@ -3742,8 +3742,12 @@ button.menubalk-tab {
 .gskin2-dashboard .gskin2-rail-actions :is(button,a) {pointer-events:auto}
 .gskin-briefing-spraak-melding {position:absolute;right:4%;bottom:5px;color:var(--atelier-ink);font-size:12px}
 /* Informative, neutral Phonic day meter; not a speech control or limit. */
-.gskin-phonic-dagmeter {position:absolute;left:50%;top:min(80%,calc(50% + 37px));transform:translateX(-50%);width:min(112px,42%);height:4px;overflow:hidden;border-radius:4px;background:color-mix(in srgb,var(--atelier-muted) 20%,transparent);pointer-events:none}
-.gskin-phonic-dagmeter>span {display:block;height:100%;border-radius:inherit;background:color-mix(in srgb,var(--atelier-muted) 55%,transparent)}
+.gskin-phonic-dagmeter {position:absolute;left:50%;top:min(80%,calc(50% + 37px));transform:translateX(-50%);width:min(112px,42%);height:4px;border-radius:4px;background:color-mix(in srgb,var(--atelier-muted) 20%,transparent);pointer-events:auto;cursor:default}
+.gskin-phonic-dagmeter::before {content:"";position:absolute;inset:-4px 0}
+.gskin-phonic-dagmeter-vulling {display:block;height:100%;border-radius:inherit;background:color-mix(in srgb,var(--atelier-muted) 55%,transparent);pointer-events:none}
+.gskin-phonic-dagmeter-tooltip {display:none;position:absolute;z-index:3;bottom:10px;left:50%;transform:translateX(-50%);width:max-content;max-width:min(300px,70vw);padding:7px 10px;border:1px solid var(--atelier-line);border-radius:8px;background:var(--atelier-paper);color:var(--atelier-ink);box-shadow:0 3px 12px #0002;font:12px/1.35 system-ui,sans-serif;text-align:center;pointer-events:none;white-space:normal}
+.gskin-phonic-dagmeter:is(:hover,:focus-visible) .gskin-phonic-dagmeter-tooltip {display:block}
+.gskin-phonic-dagmeter:focus-visible {outline:1px solid var(--atelier-accent);outline-offset:3px}
 /* Inline desktop web controls share the existing line area, never a new window. */
 .atelier-hero:has(.focus-web-sam-inline) {overflow:visible;z-index:2}
 .focus-web-sam-inline {position:absolute;z-index:2;pointer-events:auto;left:8%;right:8%;top:63%;padding:8px 10px;border:1px solid var(--atelier-line);border-radius:12px;background:var(--atelier-paper);color:var(--atelier-ink);font-size:12px;box-shadow:0 6px 20px #0001}

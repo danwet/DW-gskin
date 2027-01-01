@@ -9,6 +9,7 @@ import { onthoudSamReactie, type SamContext } from "@/lib/sam-reactie";
 import { kanStopActieveMelding, stopActieveMelding, abonneerSamMute, leesOnderbrokenGesprek, sluitOnderbrokenGesprek } from "@/lib/sam-melding";
 
 import {usePhonicDag} from "@/lib/phonic-dagstatus";
+import {phonicDagQuotaTekst} from "@/lib/phonic-budget";
 
 export const BriefingLijnenPlek = createContext<HTMLElement | null>(null);
 const GEHOORD_SLEUTEL = "focus-sam-gehoorde-briefings-v1";
@@ -44,8 +45,9 @@ const abonneerPhonicConfig = (update:()=>void) => {
   return ()=>window.removeEventListener(PHONIC_CONFIG_EVENT,update);
 };
 
-function PhonicDagMeter({account}:{account:string}){
-  const status=usePhonicDag(),budget=status.owner===account.trim().toLowerCase()?status.budget:null;
+export function PhonicDagMeter({account}:{account:string}){
+  const status=usePhonicDag(),budget=status.owner===account.trim().toLowerCase()&&status.known&&status.budget&&status.budget.reset>Date.now()?status.budget:null;
+  const tekst=phonicDagQuotaTekst(budget);
   const meter=useRef<HTMLDivElement>(null);
   useEffect(()=>{
     const el=meter.current,wave=el?.closest<HTMLElement>("#gskin-briefing-lijnen"),hero=wave?.closest<HTMLElement>(".atelier-hero");if(!el||!wave||!hero)return;
@@ -57,7 +59,7 @@ function PhonicDagMeter({account}:{account:string}){
     const schedule=()=>{if(!frame)frame=requestAnimationFrame(measure);};const ro=new ResizeObserver(schedule);ro.observe(hero);ro.observe(wave);if(line)ro.observe(line);const mo=new MutationObserver(schedule);if(line)mo.observe(line,{attributes:true,attributeFilter:["style","hidden"]});window.addEventListener("resize",schedule);measure();schedule();
     return()=>{if(frame)cancelAnimationFrame(frame);ro.disconnect();mo.disconnect();window.removeEventListener("resize",schedule);};
   },[]);
-  return <div ref={meter} className="gskin-phonic-dagmeter" role="progressbar" aria-label="Lokaal gemeten dagelijks Phonic-verbruik" aria-valuemin={0} aria-valuemax={100} aria-valuenow={budget?Math.round(budget.ratio*100):undefined} aria-valuetext={budget?undefined:"Verbruik nog niet beschikbaar"}>{budget&&<span style={{width:`${budget.ratio*100}%`}}/>}</div>;
+  return <div ref={meter} className="gskin-phonic-dagmeter" role="progressbar" tabIndex={0} aria-label="Lokaal geschat dagelijks Phonic-verbruik" aria-valuemin={0} aria-valuemax={100} aria-valuenow={budget?Math.round(budget.ratio*100):undefined} aria-valuetext={tekst}>{budget&&<span className="gskin-phonic-dagmeter-vulling" style={{width:`${budget.ratio*100}%`}}/>}<span className="gskin-phonic-dagmeter-tooltip" role="tooltip" aria-hidden="true">{tekst}</span></div>;
 }
 
 export function GskinBriefingSpraak({ account, tekst, stemming, desktop, onLezen, onGehoord, legeTekst, berichtSleutel, replayScope, voorbereideAudio, wachtOpBoodschap, actieVoorrang }: {

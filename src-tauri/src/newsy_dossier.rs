@@ -61,10 +61,12 @@ fn prune(s:&mut State,t:u64){s.topics.retain(|d|d.updated_at<=t+120&&t.saturatin
 // reports into independent sources. Actual topic membership comes from the
 // native topic plan, not from the writer's claimed source list.
 fn independent_pair(a:&Source,b:&Source)->bool{
- if a.id==b.id||a.publisher==b.publisher||a.url==b.url||norm(&a.author)==norm(&b.author)||norm(&a.title)==norm(&b.title)||norm(&a.summary)==norm(&b.summary){return false}
+ let aa_author=norm(&a.author);let bb_author=norm(&b.author);
+ let generic=|v:&str|v.split_whitespace().all(|w|matches!(w,"de"|"het"|"our"|"the"|"redactie"|"redactors"|"redacteur"|"redaction"|"redactieleden"|"redactioneel"|"editor"|"editors"|"editorial"|"staff"|"team"|"nieuwsredactie"|"newsroom"|"desk"|"onbekend"|"unknown"));
+ if a.id==b.id||a.publisher==b.publisher||a.url==b.url||aa_author==bb_author&&!generic(&aa_author)||norm(&a.title)==norm(&b.title)||norm(&a.summary)==norm(&b.summary){return false}
  let aa=tokens(&a.summary);let bb=tokens(&b.summary);let union=aa.union(&bb).count();if union>0&&aa.intersection(&bb).count()*100>=union*90{return false}
- let wire=|s:&Source|norm(&s.author).split_whitespace().any(|w|matches!(w,"reuters"|"afp"|"ap"|"anp"));
- !(wire(a)&&wire(b))
+ let wire=|author:&str|{let mut found=author.split_whitespace().filter_map(|w|match w{"reuters"=>Some("reuters"),"afp"=>Some("afp"),"ap"=>Some("ap"),"anp"=>Some("anp"),_=>None}).collect::<HashSet<_>>();if author.contains("associated press"){found.insert("ap");}if author.contains("agence france presse"){found.insert("afp");}if author.contains("algemeen nederlands persbureau"){found.insert("anp");}found};
+ let wa=wire(&aa_author);let wb=wire(&bb_author);wa.is_disjoint(&wb)
 }
 fn publishable_refs(paragraphs:&[Paragraph],sources:&[Source])->bool{
  let cited=paragraphs.iter().flat_map(|p|p.source_ids.iter()).collect::<HashSet<_>>();
@@ -331,7 +333,7 @@ fn initial_review_input(row:&Source,draft:&Draft,spans:&[String])->Value{
  json!({"bron":{"uitgever":row.publisher,"bronkop":row.title,"soort":row.kind,"passages":spans.iter().enumerate().map(|(i,s)|json!({"id":i,"tekst":s})).collect::<Vec<_>>()},"voorstel":{"title":draft.title,"paragraphs":draft.paragraphs.iter().map(|p|json!({"text":p.text,"kind":p.kind})).collect::<Vec<_>>(),"change":draft.change}})
 }
 async fn compact_quality(owner:&str,epoch:u64,row:&Source,draft:&Draft,refs:&[Source],spans:&[String],allow_schema_retry:bool)->Result<InitialReview,&'static str>{
- let slot=crate::hermes::background_slot(Duration::from_secs(5)).await.ok_or_else(||if crate::hermes::foreground_waiting(){"foreground_pending"}else{"model_busy"})?;
+ let slot=crate::hermes::team_slot(Duration::from_secs(90)).await.ok_or_else(||if crate::hermes::foreground_waiting(){"foreground_pending"}else{"model_busy"})?;
  if !owner_ok(owner,epoch){return Err("owner")}
  let job=crate::office::begin(owner,"kwaliteit").ok_or("quality_unconfigured")?;
  let input=initial_review_input(row,draft,spans);
@@ -340,7 +342,7 @@ async fn compact_quality(owner:&str,epoch:u64,row:&Source,draft:&Draft,refs:&[So
  match first{
   Err(reason) if structural_qc(reason)&&allow_schema_retry=>{
    if !owner_ok(owner,epoch){return Err("owner")}
-   let _slot=crate::hermes::background_slot(Duration::from_secs(5)).await.ok_or_else(||if crate::hermes::foreground_waiting(){"foreground_pending"}else{"model_busy"})?;
+   let _slot=crate::hermes::team_slot(Duration::from_secs(90)).await.ok_or_else(||if crate::hermes::foreground_waiting(){"foreground_pending"}else{"model_busy"})?;
    if !owner_ok(owner,epoch){return Err("owner")}
    let _job=crate::office::begin(owner,"kwaliteit").ok_or("quality_unconfigured")?;
    let adapted=format!("{REVIEW_INITIAL} Geef nu decision approved/rejected en reason. Gebruik exact één bezwaarcode bij afwijzing; target -1 titel, anders juiste alinea-index. repairIds zijn werkelijk bestaande bronpassage-ID's. Bij eerdere onduidelijke afwijzing: benoem de concrete reden en het te herzien tekstdeel; keur de oude tekst niet alsnog goed.");
@@ -366,7 +368,7 @@ async fn produce(owner:&str,epoch:u64,row:&Source,cands:&[&Topic],required:Optio
    Err(reason) if retryable_writer_draft(reason)=>{
     fixed_log(owner,"schrijven","dossier_writer_format_retry","Redactionele uitvoer wordt gericht hersteld",reason);
     if !owner_ok(owner,epoch)||!crate::specialist_monitor::dossier_receipt_current(owner,epoch,&row.id,&row.revision){return Err("owner")}
-    let _slot=crate::hermes::background_slot(Duration::from_secs(5)).await.ok_or_else(||if crate::hermes::foreground_waiting(){"foreground_pending"}else{"model_busy"})?;
+    let _slot=crate::hermes::team_slot(Duration::from_secs(90)).await.ok_or_else(||if crate::hermes::foreground_waiting(){"foreground_pending"}else{"model_busy"})?;
     if !owner_ok(owner,epoch){return Err("owner")}
     let _writer=crate::office::begin(owner,"schrijven").ok_or("writer_unconfigured")?;
     let prompt=format!("Je bent Writney. Schrijf uit de ene bevestigde bronsamenvatting een eigen Nederlandse kop tot 95 tekens en een korte lead tot 230 tekens. Alleen als nodig een aanvullende contextzin tot 230 tekens, anders context leeg. Behoud centrale feiten, onzekerheid en duidelijke bronattributie. Geen nieuwe feiten of gekopieerde bronkop. {} Geef uitsluitend title, lead, context als JSON-tekstvelden.",writer_correction(reason));
@@ -392,7 +394,7 @@ async fn produce(owner:&str,epoch:u64,row:&Source,cands:&[&Topic],required:Optio
    InitialReview::Rejected(critique)=>{
     fixed_log(owner,"kwaliteit","dossier_quality_rejected","Redactioneel voorstel afgekeurd",critique.reason);
     if !owner_ok(owner,epoch)||!crate::specialist_monitor::dossier_receipt_current(owner,epoch,&row.id,&row.revision){return Err("owner")}
-    let slot=crate::hermes::background_slot(Duration::from_secs(5)).await.ok_or_else(||if crate::hermes::foreground_waiting(){"foreground_pending"}else{"model_busy"})?;
+    let slot=crate::hermes::team_slot(Duration::from_secs(90)).await.ok_or_else(||if crate::hermes::foreground_waiting(){"foreground_pending"}else{"model_busy"})?;
     if !owner_ok(owner,epoch){return Err("owner")}
     let writer=crate::office::begin(owner,"schrijven").ok_or("writer_unconfigured")?;
     let repair=json!({"bron":initial_source(row),"writer_instruction":writer.instruction,"kwaliteitscorrectie":critique_input(&draft,&critique,&spans)});
@@ -410,7 +412,7 @@ async fn produce(owner:&str,epoch:u64,row:&Source,cands:&[&Topic],required:Optio
    }
   }
  }else{
-  let _slot=crate::hermes::background_slot(Duration::from_secs(5)).await.ok_or_else(||if crate::hermes::foreground_waiting(){"foreground_pending"}else{"model_busy"})?;
+  let _slot=crate::hermes::team_slot(Duration::from_secs(90)).await.ok_or_else(||if crate::hermes::foreground_waiting(){"foreground_pending"}else{"model_busy"})?;
   if !owner_ok(owner,epoch){return Err("owner")}
   let _quality=crate::office::begin(owner,"kwaliteit").ok_or("quality_unconfigured")?;
   let quality_input=json!({"context":input,"draft":draft,"actual_cited_sources":refs.iter().map(source_input).collect::<Vec<_>>()});if quality_input.to_string().len()>28_000{return Err("input_large")}
@@ -429,7 +431,7 @@ pub(crate) async fn refresh(owner:String,epoch:u64,rows:Vec<Source>,plans:Vec<cr
  let mut stale_changed=false;for d in &mut s.topics{let stale=d.sources.iter().any(|r|!rows.iter().any(|x|x.id==r.id&&x.revision==r.revision));if stale!=d.stale{d.stale=stale;stale_changed=true}}if stale_changed&&(!owner_ok(&owner,epoch)||!save(&p,&s)){return}
  let Some(hidden)=crate::newsy_topic_preferences::snapshot(&owner,epoch)else{return};let Some(selected)=selected_topic(&s,&rows,&plans,t,Some(&hidden))else{return};let row=selected.row;
  // Do not reserve or consume a retry slot while foreground work is queued.
- let Some(writer_slot)=crate::hermes::background_slot(Duration::from_secs(5)).await else{return};
+ let Some(writer_slot)=crate::hermes::team_slot(Duration::from_secs(90)).await else{return};
  if !owner_ok(&owner,epoch){return}
  let prior_attempt=s.attempts.iter().find(|a|a.id==row.id&&a.revision==row.revision).cloned();
  let prior=reserve(&mut s,&row,t);if !owner_ok(&owner,epoch)||!save(&p,&s){return}
@@ -489,6 +491,7 @@ pub(crate) async fn refresh(owner:String,epoch:u64,rows:Vec<Source>,plans:Vec<cr
   let mut correction=a.clone();correction.revision=hash("corrected");correction.read_at=t+50;reserve(&mut state,&correction,t+50);assert_eq!(status(&state,&state.topics[0]),"controle_open");
   let c=candidates(&state,&correction);assert!(validate_draft(&correction,&c,Some(&key),draft(&correction,None)).is_none());assert_eq!(state.topics[0].revision,2);
  }
+ #[test]fn independent_generic_byline_and_distinct_wire_not_false_duplicate(){let t=now();let mut a=source("fixture-a","r","CBS",t);let mut b=source("fixture-b","r","Rijksoverheid",t);a.title="Fictief treinstation wordt hersteld".into();a.summary="De fictieve gemeente stelt een ruim budget beschikbaar voor herstel van het treinstation.".into();b.title="Ervaringen rondom renovatie in Teststad".into();b.summary="Bewoners bespreken bereikbaarheid van het perron tijdens renovatie en vragen een tijdelijke busverbinding.".into();a.author="Redactie".into();b.author="Redactie".into();assert!(independent_pair(&a,&b));a.author="AP".into();b.author="AFP".into();assert!(independent_pair(&a,&b));b.author="Associated Press".into();assert!(!independent_pair(&a,&b));a.author="Reporter Fictief".into();b.author="Reporter Fictief".into();assert!(!independent_pair(&a,&b));a.author="Redactie".into();b.author="Redactie".into();b.summary=a.summary.clone();assert!(!independent_pair(&a,&b));}
  #[test]fn dossier_guard_source_claim_and_retry(){let t=now();let a=source("a","r","CBS",t);let mut d=draft(&a,None);d["paragraphs"][0]["kind"]=json!("feit");assert!(validate_draft(&a,&[],None,d).is_none());let mut d=draft(&a,None);d["paragraphs"][0]["text"]=json!("Het kost 20 miljoen euro.");assert!(validate_draft(&a,&[],None,d).is_none());let mut d=draft(&a,None);d["paragraphs"][0]["sourceIds"]=json!([hash("fake")]);assert!(validate_draft(&a,&[],None,d).is_none());let mut s=State::default();reserve(&mut s,&a,t);assert!(selected(&s,&[a.clone()],t+1).is_none());assert!(selected(&s,&[a.clone()],t+1201).is_some());let (valid,refs)=validate_draft(&a,&[],None,draft(&a,None)).unwrap();assert_eq!(verdict(&json!({"decision":"approved","reason":"source","checks":[]}),&valid,&refs),Err("quality_unconfirmed"));assert_eq!(verdict(&json!({"decision":"approved","reason":"verified","checks":[]}),&valid,&refs),Err("quality_evidence"));assert_eq!(verdict(&json!({"decision":"approved","reason":"verified","checks":[{"paragraph":0,"source":0,"evidence":"gemeente Teststad kondigt onderzoek"}]}),&valid,&refs),Ok(()));let mut bad=a;bad.publisher="NOS".into();assert!(!valid_source(&bad,t));}
  #[test]fn initial_writer_diagnostics_and_adapted_shape_preserve_source_facts(){
   let t=now();let a=source("a","r","CBS",t);

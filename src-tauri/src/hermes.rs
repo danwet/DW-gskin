@@ -21,10 +21,35 @@ impl Drop for ForegroundWaiter{fn drop(&mut self){FOREGROUND_WAITERS.fetch_sub(1
 pub(crate) async fn foreground_slot(wait:Duration)->Option<tokio::sync::MutexGuard<'static,()>>{
  let _waiter=ForegroundWaiter::new();tokio::time::timeout(wait,slot().lock()).await.ok()
 }
+async fn wait_model_slot(lock:&Mutex<()>,wait:Duration)->Option<tokio::sync::MutexGuard<'_,()>>{
+ tokio::time::timeout(wait,lock.lock()).await.ok()
+}
 pub(crate) async fn background_slot(wait:Duration)->Option<tokio::sync::MutexGuard<'static,()>>{
  if foreground_waiting(){return None}
- let guard=tokio::time::timeout(wait,slot().lock()).await.ok()?;
+ let guard=wait_model_slot(slot(),wait).await?;
  if foreground_waiting(){drop(guard);None}else{Some(guard)}
+}
+// Team background work joins the same fair FIFO queue as periodic tasks.
+// Each model stage must release its guard before the next stage queues.
+pub(crate) async fn team_slot(wait:Duration)->Option<tokio::sync::MutexGuard<'static,()>>{
+ background_slot(wait).await
+}
+#[cfg(test)]
+#[tokio::test]
+async fn model_queue_hands_off_to_waiting_editor_between_scout_stages(){
+ use std::{future::{Future,poll_fn},task::Poll};
+ let lock=Mutex::new(());
+ let scout_extract=lock.lock().await;
+ let mut news=Box::pin(wait_model_slot(&lock,Duration::from_secs(2)));
+ poll_fn(|cx|{assert!(news.as_mut().poll(cx).is_pending());Poll::Ready(())}).await;
+ let mut scout_quality=Box::pin(wait_model_slot(&lock,Duration::from_secs(2)));
+ poll_fn(|cx|{assert!(scout_quality.as_mut().poll(cx).is_pending());Poll::Ready(())}).await;
+ drop(scout_extract);
+ let news_guard=news.await.expect("editor queued first receives slot");
+ // A subsequent specialist stage cannot run while the editorial call owns it.
+ poll_fn(|cx|{assert!(scout_quality.as_mut().poll(cx).is_pending());Poll::Ready(())}).await;
+ drop(news_guard);
+ assert!(scout_quality.await.is_some());
 }
 #[cfg(test)]
 #[tokio::test]

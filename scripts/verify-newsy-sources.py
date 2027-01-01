@@ -37,3 +37,30 @@ for path,ok in (("/government/news/fixture-test",True),("/government/publication
 for path,ok in (("/over-het-knmi/nieuws/fixture-test",True),("/nederland-nu/weer/fixture-test",False)):
     entry=m.ET.fromstring(f'<item><title>Fictief bericht</title><link>https://www.knmi.nl{path}</link><pubDate>{date}</pubDate></item>')
     row=m.news_row(entry,knmi);assert bool(row)==ok
+
+# Burst: consume the complete bounded RSS, not its first seven headlines.
+burst=("<rss><channel>"+"".join(f"<item><title>Fictief bericht {i}</title><link>https://www.nu.nl/fixture/{i}</link><pubDate>{date}</pubDate></item>" for i in range(20))+"</channel></rss>").encode()
+class BurstFetch:
+    def __init__(self):self.calls=[]
+    def open(self,req,timeout):
+        self.calls.append(req)
+        return Response(burst)
+with tempfile.TemporaryDirectory() as d:
+    m.CACHE=pathlib.Path(d);fake=BurstFetch()
+    with mock.patch.object(m.urllib.request,"build_opener",return_value=fake):
+        rows,receipt=m.news_feed(source);assert len(rows)==20 and receipt["status"]=="opgehaald"
+with tempfile.TemporaryDirectory() as d:
+    m.CACHE=pathlib.Path(d);fake=BurstFetch()
+    with mock.patch.object(m.urllib.request,"build_opener",return_value=fake),mock.patch.object(m,"NEWS_ROW_LIMIT",10):
+        rows,receipt=m.news_feed(source);assert len(rows)==10 and receipt["status"]=="gedeeltelijk" and receipt["reden"]=="feed_itemlimiet"
+        rows,receipt=m.news_feed(source);assert fake.calls[1].get_header("If-none-match") is None
+print("Full bounded RSS burst and incomplete feed has no conditional validator: GREEN (no network)")
+
+# Aggregate archive cap is explicit and fair across publisher feeds.
+other=next(s for s in m.NEWS_SOURCES if s[0]=="TPO")
+def fake_feed(src):
+    host=src[2][0];return ([{"url":f"https://{host}/fixture/{i}","gepubliceerd_epoch":i,"bron":src[0]} for i in range(9)],{"bron":src[0],"status":"opgehaald","aantal":9,"tijd":1})
+with mock.patch.object(m,"NEWS_SOURCES",(source,other)),mock.patch.object(m,"news_feed",side_effect=fake_feed),mock.patch.object(m,"NEWS_ARCHIVE_CAP",12):
+    full=m.headlines();assert len(full["monitor_items"])==12 and len(full["items"])==7
+    assert {r["afgeleverd"] for r in full["bronrondes"]}=={6} and all(r["status"]=="gedeeltelijk" and r["reden"]=="archief_invoerlimiet" for r in full["bronrondes"])
+print("Aggregate archive cap remains fair and reports omissions: GREEN (no network)")

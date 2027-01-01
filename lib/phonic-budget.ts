@@ -8,6 +8,13 @@ export function phonicDagBudget(value:unknown,now=Date.now()){
   return {seconds,target,ratio:target===0?1:Math.min(1,seconds/target),reset,availableSince:Number.isFinite(since)&&since<=now?since:null};
 }
 
+/** Local conservative estimates, never official provider billing figures. */
+export function phonicDagQuotaTekst(budget:ReturnType<typeof phonicDagBudget>){
+  if(!budget)return "Verbruik nog niet beschikbaar";
+  const minuten=(seconden:number)=>{const waarde=Math.round(seconden/60);return `${waarde} ${waarde===1?"minuut":"minuten"}`;};
+  return `${minuten(budget.seconds)} verbruikt van het dynamische dagquotum (${minuten(budget.target)})`;
+}
+
 /** Refresh both calendars at the first due boundary; active calls update locally. */
 export function phonicBudgetRefreshDelay(value:unknown,monthlyReset:number,now:number,active:boolean){
   const daily=phonicDagBudget(value,now);

@@ -126,6 +126,11 @@ class PublicSources(unittest.TestCase):
             reads.append(url);word=url.split("//",1)[1].split("-",1)[0];return None if word in words[:6] else {"bronstatus":"gelezen","broninhoud":"Fictieve bevestigde Atlas-bron met voldoende onafhankelijke openbare tekst."*4}
         result=m.deep_scout_search("Atlas",time.monotonic()+15,desired=5,client_class=object,registry={},checker=f.check_url,cooldown=lambda *_:False,read_page=read,pause=lambda *_:None,tavily_count=1,ask_tavily=tavily)
         self.assertEqual(calls,[0]);self.assertEqual(len(set(reads)),10);self.assertEqual(result["research_metrics"]["read_attempts"],10);self.assertEqual(result["research_metrics"]["read_pages"],4);self.assertEqual(result["items"][0]["bronstatus"],"gelezen")
+    def test_one_read_source_is_eligible_not_a_count_quorum(self):
+        rows=[{"bronstatus":"gelezen","brontype":"publicatie","url":"https://fixture.com/article","broninhoud":"Een daadwerkelijk gelezen inhoudelijk relevante passage."}]
+        self.assertTrue(m.deep_sufficient(rows,None,5,False));self.assertFalse(m.deep_sufficient(rows,None,5,True))
+        self.assertFalse(m.deep_sufficient([dict(rows[0],bronstatus="zoekfragment")],None,5,False))
+        self.assertFalse(m.deep_sufficient([dict(rows[0],broninhoud=" ")],None,5,False))
     def test_generic_review_comparison_never_stops_on_page_count(self):
         calls=[];reads=[]
         names=["amber","blue","cerulean","denim","emerald","forest"]
@@ -206,12 +211,12 @@ class PublicSources(unittest.TestCase):
         self.assertEqual(events[2][0],"query")
         self.assertEqual(r["research_metrics"]["read_pages"],1)
 
-    def test_generic_sustained_article_reads_all_without_review_lenses(self):
+    def test_generic_sustained_article_reads_compact_batch_for_content_review(self):
         prior=[{"url":f"https://atlas-{i}-fixture.com/article","titel":"Atlas artikel","bron":f"atlas-{i}-fixture.com","brontype":"publicatie","research_lens":"general","datum":None,"bronstatus":"zoekfragment"} for i in range(80)]
         reads=[];packets=[]
         def read(url,deadline,local_review=None):reads.append(url);return {"bronstatus":"gelezen","broninhoud":"Werkelijk gelezen fictieve openbare artikelinformatie."*4}
         r=m.deep_scout_search("Atlas artikel oud en nieuw",time.monotonic()+15,client_class=object,registry={},checker=f.check_url,cooldown=lambda *_:False,read_page=read,pause=lambda *_:None,sustained=True,known_discovered=[x["url"] for x in prior],prior_candidates=prior,discovery_hook=lambda _:True,read_hook=lambda rows:packets.extend(rows) or True)
-        self.assertFalse(r["review_comparison"]);self.assertTrue(r["sustained_search"]);self.assertEqual(len(set(reads)),80);self.assertEqual(len(packets),80);self.assertEqual(r["research_metrics"]["read_pages"],80);self.assertEqual(r["research_metrics"]["attempted_batches"],0)
+        self.assertFalse(r["review_comparison"]);self.assertTrue(r["sustained_search"]);self.assertEqual(len(set(reads)),3);self.assertEqual(len(packets),3);self.assertEqual(r["research_metrics"]["read_pages"],3);self.assertEqual(r["research_metrics"]["attempted_batches"],0)
     def test_new_gap_after_older_fingerprints_and_round_20(self):
         import hashlib
         backend=next(iter(m.SEARCH_ENGINES["text"]));provider=next(iter(m.SEARCH_PROVIDER_KEYS));calls=[]
@@ -294,6 +299,22 @@ class PublicSources(unittest.TestCase):
             self.assertTrue(kw["redirect_check"]("https://example.com/allowed/page"))
             return url,"<html><p>"+("Promotional navigation unrelated content. "*30)+"</p><main><article><p>"+article+"</p></article></main></html>"
         r=m.scout_page("https://example.com/allowed/",time.monotonic()+2,fetch);self.assertIn("Atlas-documentatie",r["broninhoud"]);self.assertNotIn("Promotional",r["broninhoud"])
+    def test_targeted_discovery_metadata_only_no_quota_or_repeat(self):
+        calls=[];fingerprints=[];saved=[]
+        backend=next(iter(m.SEARCH_ENGINES["text"]));provider=next(iter(m.SEARCH_PROVIDER_KEYS))
+        class Engine:disabled=False
+        Engine.provider=provider
+        class Client:
+            def __init__(self,**kw):pass
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+            def text(self,q,**kw):
+                self.assert_called=True;calls.append(q)
+                return [{"url":"https://atlas.example/alle-parken","title":"Atlas alle parken","body":"Atlas officiële locaties overzicht"}]
+        opts=dict(client_class=Client,registry={"text":{backend:Engine}},cooldown=lambda *_:False,checker=f.check_url)
+        q="Atlas officiële locaties overzicht";a=m.targeted_discovery(q,"official",time.monotonic()+10,[],[],lambda fp:fingerprints.append(fp) or True,lambda rows:saved.extend(rows) or True,**opts)
+        self.assertEqual(a,{"count":1,"attempts":1});self.assertEqual(len(calls),1);self.assertEqual(saved[0]["url"],"https://atlas.example/alle-parken");self.assertNotIn("samenvatting_zoekresultaat",saved[0]);self.assertNotIn("broninhoud",saved[0]);self.assertEqual(saved[0]["bronstatus"],"zoekfragment")
+        b=m.targeted_discovery(q,"official",time.monotonic()+10,fingerprints,[saved[0]["url"]],lambda fp:False,lambda _:False,**opts);self.assertEqual(b,{"count":0,"attempts":0});self.assertEqual(len(calls),1)
     def test_targeted_inventory_requires_visible_exact_links(self):
         import json
         root="https://atlas.example/alle-parken";a="https://atlas.example/vakantiepark-de-fjord";b="https://atlas.example/vakantiepark-de-heuvel"

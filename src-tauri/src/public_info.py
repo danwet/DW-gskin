@@ -51,7 +51,9 @@ NEWS_SOURCES = (
  ("KNMI", "https://cdn.knmi.nl/knmi/xml/rss/rss_KNMIklimaatberichten.xml", ("www.knmi.nl",), ()),
  ("GOV.UK", "https://www.gov.uk/search/news-and-communications.atom", ("www.gov.uk",), ()),
 )
-NEWS_ROW_LIMIT=7
+NEWS_ROW_LIMIT=256  # explicit structural safety bound, not a reading quota
+NEWS_ARCHIVE_CAP=1200
+NEWS_OUTPUT_BYTES=2_500_000
 NEWS_BYTES=512*1024
 
 def news_url(raw,hosts,photo=False):
@@ -100,56 +102,67 @@ def news_row(item,source):
 def news_feed(source):
     import hashlib, os, tempfile, urllib.error
     label,url,_,_=source
-    base=CACHE/"newsy-rss-v1";path=base/(hashlib.sha256(url.encode()).hexdigest()+".json");old={}
+    base=CACHE/"newsy-rss-v2";path=base/(hashlib.sha256(url.encode()).hexdigest()+".json");old={}
     try:
-        if path.is_file() and not path.is_symlink() and path.stat().st_size<=64*1024:
-            old=json.loads(path.read_text());old=old if isinstance(old,dict) else {}
+        if path.is_file() and not path.is_symlink() and path.stat().st_size<=1024*1024:
+            old=json.loads(path.read_text());old=old if isinstance(old,dict) and old.get("complete") is True else {}
     except (OSError,ValueError):pass
     headers={"User-Agent":"Focus Studio personal RSS reader/3.0","Accept":"application/rss+xml, application/xml, text/xml;q=0.9"}
     for key,header in (("etag","If-None-Match"),("modified","If-Modified-Since")):
         v=old.get(key)
         if isinstance(v,str) and len(v)<=300 and not any(ord(c)<32 for c in v):headers[header]=v
-    rows=[];state="fout";etag=modified=None
+    rows=[];state="fout";etag=modified=None;reason=None
     try:
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
         with opener.open(urllib.request.Request(url,headers=headers),timeout=5) as r:
             parser=ET.XMLPullParser(["end"]);size=0;seen=set();complete=False;deadline=time.monotonic()+5
-            while size<NEWS_BYTES and len(rows)<NEWS_ROW_LIMIT and time.monotonic()<deadline:
+            while size<NEWS_BYTES and time.monotonic()<deadline and reason is None:
                 chunk=r.read(min(16384,NEWS_BYTES-size));size+=len(chunk)
                 if not chunk:parser.close();complete=True;break
                 parser.feed(chunk)
                 for _,item in parser.read_events():
                     if item.tag=="item" or label=="GOV.UK" and item.tag=="{http://www.w3.org/2005/Atom}entry":
                         row=news_row(item,source)
-                        if row and row["url"] not in seen and len(rows)<NEWS_ROW_LIMIT:rows.append(row);seen.add(row["url"])
+                        if row and row["url"] not in seen:
+                            if len(rows)>=NEWS_ROW_LIMIT:reason="feed_itemlimiet";break
+                            rows.append(row);seen.add(row["url"])
                         item.clear()
-            state="opgehaald" if complete or len(rows)>=NEWS_ROW_LIMIT else "gedeeltelijk" if rows else "fout"
+            if not complete and reason is None:reason="feed_bytelimiet" if size>=NEWS_BYTES else "feed_tijdslimiet"
+            state="opgehaald" if complete else "gedeeltelijk" if rows else "fout"
             etag=r.headers.get("ETag");modified=r.headers.get("Last-Modified")
     except urllib.error.HTTPError as e:
-        if e.code==304 and isinstance(old.get("rows"),list):rows=old["rows"][:NEWS_ROW_LIMIT];state="ongewijzigd"
+        if e.code==304 and isinstance(old.get("rows"),list) and len(old["rows"])<=NEWS_ROW_LIMIT:rows=old["rows"];state="ongewijzigd"
     except (OSError,ValueError,ET.ParseError):
-        if rows:state="gedeeltelijk"
-    if state in ("opgehaald","gedeeltelijk"):
+        if rows:state="gedeeltelijk";reason="feed_onvolledig"
+    if state=="opgehaald":
         try:
             base.mkdir(parents=True,exist_ok=True)
             if not base.is_symlink() and not path.is_symlink():
-                with tempfile.NamedTemporaryFile(mode="w",dir=base,prefix=".feed-",delete=False) as f:json.dump({"etag":etag,"modified":modified,"rows":rows},f);temp=f.name
+                with tempfile.NamedTemporaryFile(mode="w",dir=base,prefix=".feed-",delete=False) as f:json.dump({"complete":True,"etag":etag,"modified":modified,"rows":rows},f);temp=f.name
                 os.replace(temp,path)
         except OSError:pass
-    return rows,{"bron":label,"status":state,"aantal":len(rows),"tijd":int(now().timestamp())}
+    return rows,{"bron":label,"status":state,"aantal":len(rows),"tijd":int(now().timestamp()),**({"reden":reason} if reason else {})}
 
 def headlines():
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(max_workers=6) as pool: results=list(pool.map(news_feed,NEWS_SOURCES))
-    rows=[];seen=set();receipts=[]
-    for items,receipt in results:
-        receipts.append(receipt)
-        for row in items:
-            if row.get("url") in seen:continue
-            seen.add(row.get("url"));rows.append(row)
+    rows=[];seen=set();receipts=[receipt for _,receipt in results];size=0
+    # Keep one fair round per feed before accepting extra rows. If the
+    # archive/output resource bound actually hits, report that explicitly.
+    delivered=[0]*len(results);omitted=[0]*len(results)
+    for i in range(max((len(items) for items,_ in results),default=0)):
+        for j,(items,_) in enumerate(results):
+            if i>=len(items):continue
+            row=items[i];url=row.get("url")
+            if url in seen:continue
+            n=len(json.dumps(row,ensure_ascii=False).encode())+2
+            if len(rows)>=NEWS_ARCHIVE_CAP or size+n>NEWS_OUTPUT_BYTES:omitted[j]+=1;continue
+            seen.add(url);rows.append(row);size+=n;delivered[j]+=1
+    for j,n in enumerate(omitted):
+        if n:receipts[j].update(status="gedeeltelijk",reden="archief_invoerlimiet",afgeleverd=delivered[j])
     rows.sort(key=lambda r:r.get("gepubliceerd_epoch",0),reverse=True)
     ok=sum(r["status"]!="fout" for r in receipts)
-    if ok:return {"beschikbaar":bool(rows),"monitor_beschikbaar":True,"bron":"Newsy, openbare uitgeversfeeds","opgehaald":now().isoformat(),"opgehaald_epoch":int(now().timestamp()),"items":rows[:7],"monitor_items":rows[:NEWS_ROW_LIMIT*len(NEWS_SOURCES)],"bronnen_beschikbaar":ok,"bronrondes":receipts}
+    if ok:return {"beschikbaar":bool(rows),"monitor_beschikbaar":True,"bron":"Newsy, openbare uitgeversfeeds","opgehaald":now().isoformat(),"opgehaald_epoch":int(now().timestamp()),"items":rows[:7],"monitor_items":rows,"bronnen_beschikbaar":ok,"bronrondes":receipts}
     result=failed("De actuele nieuwsfeeds waren niet beschikbaar.");result["bronrondes"]=receipts;return result
 # Independent, documented public API; no general private-page crawling,
 # credentials, search-engine access-control bypass, or paid provider.
@@ -835,6 +848,43 @@ def bounded_ddgs_search(query,category,deadline,local_review=None,client_class=N
             code,wait=search_error(exc);issues.append(code);cooldown(provider,wait)
     return results[:20],used,issues
 
+def targeted_discovery(query,lens,deadline,known_fingerprints,known_urls,attempt_hook,discovery_hook,client_class=None,registry=None,cooldown=provider_backoff,checker=None):
+    """One purposeful metadata query, no paid provider or article retrieval.
+    Authorize and persist each provider fingerprint before dispatch. Stop as
+    soon as this query supplies actual new candidate metadata; no quota."""
+    if not safe_query(query) or lens not in ("official","reviews","general"):return {"count":0,"attempts":0}
+    if client_class is None or registry is None:
+        try:
+            from ddgs import DDGS
+            from ddgs.engines import ENGINES
+            client_class=DDGS;registry=ENGINES
+        except ImportError:return {"count":0,"attempts":0}
+    if checker is None:
+        import public_form as f
+        checker=f.check_url
+    known=set(x for x in (known_fingerprints or []) if isinstance(x,str) and re.fullmatch(r"[a-f0-9]{64}",x));urls=set(x for x in (known_urls or []) if isinstance(x,str))
+    count=0;attempts=0
+    for name,provider in enabled_search_engines(registry,"text",2):
+        if deadline-time.monotonic()<1:break
+        fp=hashlib.sha256((provider+"\x1f1\x1f"+" ".join(query.lower().split())).encode()).hexdigest()
+        if fp in known or cooldown(provider):continue
+        if not attempt_hook(fp):continue
+        known.add(fp);attempts+=1
+        try:
+            with client_class(timeout=min(8,max(1,int(deadline-time.monotonic())))) as client:raw=client.text(query,region="nl-nl",max_results=10,backend=name,page=1)
+            if not isinstance(raw,list):raise ValueError("unusable provider result")
+            rows=scout_candidates(raw,query,checker,sustained=True)
+        except Exception as exc:
+            _,wait=search_error(exc);cooldown(provider,wait);continue
+        fresh=[]
+        for row in rows:
+            if row["url"] in urls:continue
+            urls.add(row["url"]);fresh.append({**{k:row.get(k) for k in ("url","titel","bron","brontype","datum","bronstatus")},"research_lens":lens})
+        if fresh:
+            if not discovery_hook(fresh):break
+            count+=len(fresh);break
+    return {"count":count,"attempts":attempts}
+
 def scout_failure(issues):
     # Prefer the actually observed transport/block status over ambiguous
     # empty wrapper results; never infer a rate limit without evidence.
@@ -907,10 +957,9 @@ def deep_sufficient(rows,scope,desired=5,comparison=False):
         return False
     if not scope:
         read=[r for r in rows if r.get("bronstatus")=="gelezen"]
-        if desired==1:return bool(read)
-        domains={scout_domain(r["url"]) for r in read}
-        primary=any(r.get("brontype")=="primaire_bron" for r in read)
-        return len(read)>=max(4,min(6,desired)) and (len(domains)>=3 and primary or len(domains)>=5)
+        # Retrieval is not approval. One relevant read may be enough for
+        # the native independent content review; no arbitrary domain quorum.
+        return any(isinstance(r.get("broninhoud"),str) and r["broninhoud"].strip() for r in read)
     names=set()
     for row in rows:
         if row.get("bronstatus")!="gelezen":continue
@@ -1058,7 +1107,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
             eligible=first+rest
             eligible.sort(key=lambda r:r.get("focused_entity_gap") is not True)
         if pipeline and sustained and deadline-time.monotonic()<145:return False
-        targets=eligible[:min(limit,(2 if comparison else 1) if pipeline and sustained else 3 if sustained else limit,max_reads-attempted)]
+        targets=eligible[:min(limit,(2 if comparison else 3) if pipeline and sustained else 3 if sustained else limit,max_reads-attempted)]
         if not targets or deadline-time.monotonic()<.5:return False
         attempted_urls.update(r["url"] for r in targets);out=queue.Queue();slots=threading.Semaphore(3)
         if sustained:
@@ -1112,7 +1161,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
         progress("sources",batches,len(rows),inspected)
         return True
     def sufficient():
-        if sustained:return False
+        if sustained and comparison:return False
         return any(r.get("recipe_evidence") for r in rows) if recipe else deep_sufficient(rows,local_review,desired,comparison)
     if sustained and not broad_pending:
         if pipeline and refinements and plans:
@@ -1124,7 +1173,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
         else:
             append_prior(12)
             # Use the already discovered candidates first, without another search.
-            while read_candidates():pass
+            while not sufficient() and read_candidates():pass
     deferred={}
     waited=False
     while plans or (deferred and not waited):
@@ -1199,7 +1248,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
         progress("batch",batches,len(rows),inspected)
         if broad_pending:
             if len(known_discovered|seen)>=150:break
-        elif not sustained:read_candidates()
+        elif not sustained or not comparison:read_candidates()
     # A provider cooldown or exhausted search plan must not discard already
     # received valid candidates. Finish their reads within the existing task
     # deadline and cap, with no new search request and no repeated URL.
@@ -1419,7 +1468,7 @@ def main(d):
     if mode=="known_source_read":return known_source_read(d.get("source"))
     if mode=="known_source_inventory":return known_source_inventory(d.get("source"))
     if mode=="memo_media":return public_memo_photo(q,d.get("source_url",""),d.get("variant"),time.monotonic()+10.0) or {}
-    if mode=="deep_web":
+    if mode in ("deep_web","targeted_discovery"):
         def progress(phase,batches,candidates,inspected):print(json.dumps({"progress":{"phase":phase,"batches":batches,"candidates":candidates,"inspected":inspected}},separators=(",",":")),flush=True)
         def ask_tavily(index):
             print(json.dumps({"tavily_request":index},separators=(",",":")),flush=True)
@@ -1442,6 +1491,7 @@ def main(d):
             line=sys.stdin.readline(1000)
             try:return json.loads(line).get("ok") is True
             except Exception:return False
+        if mode=="targeted_discovery":return targeted_discovery(q,d.get("lens"),time.monotonic()+min(25,max(5,int(d.get("budget_sec",20)))),d.get("known_fingerprints"),d.get("known_discovered"),attempt_hook,discovery_hook)
         return deep_search(q,d.get("local_review"),d.get("desired",5),progress,d.get("budget_sec",360),d.get("tavily_count",0),ask_tavily,d.get("recept") is True,d.get("review_comparison") is True,d.get("comparison_attempt",0),d.get("known_fingerprints"),d.get("verified_urls"),d.get("refinements"),d.get("tavily_fingerprints"),attempt_hook if d.get("durable_evidence") is True else None,discovery_hook if d.get("durable_evidence") is True else None,d.get("known_discovered"),d.get("prior_candidates"),read_hook if d.get("durable_evidence") is True else None,d.get("sustained_search") is True,d.get("analysis_pipeline") is True)
     if mode=="verkeer":return traffic(q)
     if mode in ("nieuws","web"):return search(mode,q,d.get("recept") is True,d.get("scout") is True,d.get("budget_sec",25),d.get("local_review"))

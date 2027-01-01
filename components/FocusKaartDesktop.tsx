@@ -293,7 +293,9 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
   // before the vector style has loaded. Keep that idle camera intent rather
   // than marking its location as already centred when the engine drops it.
   const rustGpsDoel=useRef<KaartDoel|null>(null);
+  const wereldTerugWacht=useRef(false);
   const werkRustGpsBij=(gewijzigd:boolean)=>{
+    if(wereldTerugWacht.current)return;
     const camera=rustCamera.current;
     if(camera&&rustVluchtWacht.current&&flight.current!==null)return;
     // Keep the actual initial globe until the existing location read settles.
@@ -450,7 +452,40 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
   useEffect(()=>{if(!klaar)return;viewer.current?.palet(leesKaartPalet(account));const wijzig=(e:Event)=>{const d=(e as CustomEvent<KaartPaletEvent>).detail;if(d?.account===account)viewer.current?.palet(d.id);};window.addEventListener(KAART_PALET_EVENT,wijzig);return()=>window.removeEventListener(KAART_PALET_EVENT,wijzig);},[klaar,account]);
   useEffect(()=>{const wasActief=actiefRef.current;actiefRef.current=actief;if(actief){rustGpsWacht.current=false;rustVluchtWacht.current=false;wisRustProbe();}else{if(wasActief)rustVluchtWacht.current=true;setMenu(false);wisWerkroute(false);if(wasActief||rendererGereed.current)terug(wasActief);}},[actief]);
   useEffect(()=>{werkRustGpsBij(false);},[klaar,beschikbaar,verborgen,privacyOccluded]);
-  useEffect(()=>{zichtbaar.current=!verborgen;setBeschikbaar(!verborgen&&!vergrendeld.current&&document.visibilityState==='visible');if(verborgen){wisWerkroute();if(actiefRef.current)onActief(false);}viewer.current?.zicht(!verborgen&&!vergrendeld.current&&document.visibilityState==='visible');},[verborgen]);
+  useEffect(()=>{
+    zichtbaar.current=!verborgen;
+    const beschikbaarNu=!verborgen&&!vergrendeld.current&&document.visibilityState==='visible';
+    setBeschikbaar(beschikbaarNu);
+    if(verborgen){
+      wereldTerugWacht.current=true;
+      cancelFlight();
+      wisWerkroute();
+      if(actiefRef.current)onActief(false);
+    }
+    viewer.current?.zicht(beschikbaarNu);
+  },[verborgen]);
+  useLayoutEffect(()=>{
+    const v=viewer.current;
+    const mod=module.current;
+    if(!wereldTerugWacht.current||verborgen||!beschikbaar||privacyOccluded||actief||!klaar||!v||!mod)return;
+    const camera=rustCamera.current;
+    const doel=camera?rustCameraDoel(camera,locatie.current):locatieDoel();
+    if(!doel||reduced()){wereldTerugWacht.current=false;return;}
+    cancelFlight();
+    v.resize();
+    v.vlieg(mod.kaartWereld(),0);
+    // Let the restored dashboard paint the globe before beginning the flight.
+    let frame=requestAnimationFrame(()=>{
+      frame=requestAnimationFrame(()=>{
+        if(viewer.current!==v||vergrendeld.current||webPrivacy.current||document.visibilityState!=='visible')return;
+        wereldTerugWacht.current=false;
+        rustGpsWacht.current=false;
+        if(camera){rustStartUitgevoerd.current=true;rustGpsDoel.current=doel;}
+        vlieg(doel);
+      });
+    });
+    return()=>cancelAnimationFrame(frame);
+  },[verborgen,beschikbaar,privacyOccluded,actief,klaar]);
   useEffect(()=>{
     rendererGereed.current=false;rustGpsWacht.current=false;rustGpsDoel.current=null;rustStartUitgevoerd.current=false;rustBronAfgerond.current=false;onGereed(false);setKlaar(false);setFout(false);setBeschikbaar(false);setPunt(null);locatie.current=null;laatstBekendeKaart.current=null;setKaartLocatieVerouderd(false);setGps(false);setLabel('Wereld');werkrouteInBeeld.current=false;setWerkrouteVersie(null);
     const opgeslagen=leesKaartVoorkeur(account);if(native)opgeslagen.lagen=opgeslagen.lagen.filter(id=>kaartLaagBeschikbaar(platform,id));voorkeur.current=opgeslagen;vliegtuigSnapshot.current=null;setVliegtuigZicht(leesVliegtuigZicht(opgeslagen.vliegtuigZicht));setLaag(opgeslagen.basis);setLive(opgeslagen.lagen);setLiveStatus({});
