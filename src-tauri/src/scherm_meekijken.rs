@@ -45,7 +45,7 @@ pub(crate) async fn analyse(question:&str,ocr:&str,jpeg:&str,text_only:bool)->Va
     // Avoid loading a second large model or queueing behind a briefing indefinitely.
     let Ok(_slot)=tokio::time::timeout(Duration::from_secs(5),crate::hermes::slot().lock()).await else{return unavailable("Het lokale model is nog bezig. Vraag het zo nog eens.")};
     let Ok(client)=reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(22)).build() else{return unavailable("Lokale beeldanalyse niet beschikbaar.")};
-    let Ok(response)=client.post("http://127.0.0.1:11434/api/chat").json(&request(question,ocr,jpeg,text_only)).send().await else{return unavailable("Lokale beeldanalyse reageert niet op tijd.")};
+    let Ok(response)=crate::hermes::local_ollama_chat(&client,&request(question,ocr,jpeg,text_only)).send().await else{return unavailable("Lokale beeldanalyse reageert niet op tijd.")};
     let Ok(response)=response.error_for_status()else{return unavailable("Het lokale vision-model kon het beeld niet verwerken.")};
     let Ok(value)=response.json::<Value>().await else{return unavailable("Ongeldig lokaal modelantwoord.")};
     let answer=safe_answer(value["message"]["content"].as_str().unwrap_or(""));

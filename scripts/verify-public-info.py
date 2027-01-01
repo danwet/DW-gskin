@@ -299,6 +299,17 @@ class PublicSources(unittest.TestCase):
             self.assertTrue(kw["redirect_check"]("https://example.com/allowed/page"))
             return url,"<html><p>"+("Promotional navigation unrelated content. "*30)+"</p><main><article><p>"+article+"</p></article></main></html>"
         r=m.scout_page("https://example.com/allowed/",time.monotonic()+2,fetch);self.assertIn("Atlas-documentatie",r["broninhoud"]);self.assertNotIn("Promotional",r["broninhoud"])
+    def test_geographical_inventory_requires_visible_country_or_exact_structured_property(self):
+        import json
+        root="https://atlas.example/parks";a="https://atlas.example/park-de-fjord";b="https://atlas.example/park-bostalsee";c="https://atlas.example/park-unknown"
+        links=[{"url":a,"title":"Park De Fjord"},{"url":b,"title":"Park Bostalsee"},{"url":c,"title":"Park Unknown"}]
+        html=f'<main><h2>Vakantieparken in Nederland</h2><a href="{a}">Park De Fjord</a><h2>Duitsland</h2><a href="{b}">Park Bostalsee</a><h2>Andere locaties</h2><a href="{c}">Park Unknown</a></main>'
+        got=m.catalogue_inventory(html,links,root);countries={x["name"]:x["country"] for x in got["hints"]};self.assertEqual(countries,{"Park De Fjord":"NL","Park Bostalsee":"DE","Park Unknown":""});self.assertIsNone(got["location"])
+        ld={"@type":"Resort","name":"Park Bostalsee","url":b,"address":{"addressCountry":"DE"}}
+        page='<script type="application/ld+json">'+json.dumps(ld)+'</script>'
+        self.assertEqual(m.catalogue_inventory(page,[],b,{"title":"Atlas Park Bostalsee","headings":["Park Bostalsee"]})["location"],{"name":"Park Bostalsee","country":"DE"})
+        self.assertIsNone(m.catalogue_inventory(page,[],c,{"title":"Park Bostalsee","headings":[]})["location"])
+        self.assertIsNone(m.catalogue_inventory(page,[],b,{"title":"Park Unknown","headings":[]})["location"])
     def test_targeted_discovery_metadata_only_no_quota_or_repeat(self):
         calls=[];fingerprints=[];saved=[]
         backend=next(iter(m.SEARCH_ENGINES["text"]));provider=next(iter(m.SEARCH_PROVIDER_KEYS))

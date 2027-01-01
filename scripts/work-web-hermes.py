@@ -67,7 +67,7 @@ def main():
             provider="ollama", requested_provider="ollama", api_mode="chat_completions",
             model="qwen3.5:9b", max_iterations=2, run_budget_seconds=55,
             max_tokens=256, reasoning_config={"enabled": False, "effort": "none"},
-            request_overrides={"extra_body": {"think": False}},
+            request_overrides={"extra_body": {"think": False, "keep_alive": 90}},
             enabled_toolsets=["no_mcp"],
             disabled_toolsets=["memory", "terminal", "file", "web", "search", "browser", "vision",
                                "image_gen", "computer_use", "code_execution", "delegation", "connections",

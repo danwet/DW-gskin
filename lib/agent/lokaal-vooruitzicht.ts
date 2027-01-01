@@ -130,7 +130,7 @@ export function modelVerzoek(engine: Engine, invoer: string, modelnaam = model) 
   const geheugen = samReactie && Array.isArray(recenteUitspraken) && recenteUitspraken.length ? "\n\nVermijd de formuleringen uit deze eerdere uitspraken; gebruik hun feiten nooit opnieuw: " + JSON.stringify(recenteUitspraken) : "";
   const messages = [{ role: "system", content: briefingInstructie + context + geheugen }, { role: "user", content: JSON.stringify(zonderKarakter) }];
   if (engine === "ollama") {
-    return { model: modelnaam, stream: false, messages, format: berichtSchema,
+    return { model: modelnaam, stream: false, keep_alive: 90, messages, format: berichtSchema,
       options: { temperature: samReactie ? 0.65 : 0, num_predict: samReactie ? 140 : 768, num_ctx: karakter.length > 2500 || samReactie && invoer.length > 5000 ? 16384 : 4096 } };
   }
   return {

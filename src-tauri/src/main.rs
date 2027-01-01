@@ -521,7 +521,8 @@ impl Desktop {
         }
         let url = format!("http://127.0.0.1:11434/api/{pad}");
         let tijd = if pad == "show" { 3 } else { 90 };
-        if let Ok(r) = self.client.post(url).timeout(Duration::from_secs(tijd)).json(&body).send().await {
+        let request=if pad=="chat"{ hermes::local_ollama_chat(&self.client,&body) }else{ self.client.post(url).json(&body) };
+        if let Ok(r) = request.timeout(Duration::from_secs(tijd)).send().await {
             let code = r.status();
             if let Ok(bytes) = r.bytes().await {
                 return (code,[(header::CONTENT_TYPE,"application/json")],bytes).into_response();

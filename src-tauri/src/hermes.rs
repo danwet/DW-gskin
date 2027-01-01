@@ -9,6 +9,37 @@ use tokio::{io::AsyncWriteExt, process::Command, sync::Mutex};
 
 const MODEL: &str = "qwen3.5:9b";
 const CONTEXT: u32 = 65_536;
+// Only Focus requests ask Ollama to retain the model for another 90 seconds:
+// enough for successive local tasks, but idle memory is reclaimed soon after
+// Focus quits. Never issue an unload request or stop a shared Ollama server.
+pub(crate) const FOCUS_OLLAMA_KEEP_ALIVE_SECS: u64 = 90;
+pub(crate) fn local_ollama_chat(client:&reqwest::Client,body:&Value)->reqwest::RequestBuilder{
+    let mut body=body.clone();
+    if let Some(fields)=body.as_object_mut(){
+        fields.insert("keep_alive".into(),json!(FOCUS_OLLAMA_KEEP_ALIVE_SECS));
+    }
+    client.post("http://127.0.0.1:11434/api/chat").json(&body)
+}
+#[cfg(test)]
+#[test]
+fn focus_local_ollama_request_has_finite_idle_expiry(){
+    let client=reqwest::Client::new();
+    let body=json!({"model":"fixture","stream":false,"messages":[{"role":"user","content":"fixture"}],"options":{"num_ctx":8192}});
+    let request=local_ollama_chat(&client,&body).build().unwrap();
+    assert_eq!(request.url().as_str(),"http://127.0.0.1:11434/api/chat");
+    assert_eq!(request.method(),reqwest::Method::POST);
+    let sent:Value=serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+    let mut expected=body.clone();expected["keep_alive"]=json!(90);
+    assert_eq!(sent,expected);assert!(body.get("keep_alive").is_none());
+    // An unsolicited zero or forever value in the local proxy cannot trigger
+    // a shared daemon unload or pin the model indefinitely.
+    for keep_alive in [0,-1] {
+        let mut input=body.clone();input["keep_alive"]=json!(keep_alive);
+        let wire=local_ollama_chat(&client,&input).build().unwrap();
+        let data:Value=serde_json::from_slice(wire.body().unwrap().as_bytes().unwrap()).unwrap();
+        assert_eq!(data["keep_alive"],json!(90));
+    }
+}
 static SLOT: OnceLock<Mutex<()>> = OnceLock::new();
 pub(crate) fn slot()->&'static Mutex<()> { SLOT.get_or_init(||Mutex::new(())) }
 // The current local model request is never interrupted. Actual foreground
@@ -494,7 +525,7 @@ pub(crate) async fn kaart_intentie_met_termijnen(v:KaartIntentie,wacht:u64,termi
     if v.instructie.len()>5000||v.bron.len()>18000||!v.schema.is_object()||v.schema.to_string().len()>4000{return fout(StatusCode::BAD_REQUEST,"Ongeldige kaartopdracht")}
     let Ok(_lock)=tokio::time::timeout(Duration::from_secs(wacht.min(8)),slot().lock()).await else{return fout(StatusCode::CONFLICT,"Hermes is bezig")};
     let Ok(client)=reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(termijn.min(40))).build()else{return fout(StatusCode::SERVICE_UNAVAILABLE,"Lokale kaartanalyse niet beschikbaar")};
-    let r=client.post("http://127.0.0.1:11434/api/chat").json(&json!({"model":MODEL,"stream":false,"think":false,"format":v.schema,"options":{"temperature":0,"num_ctx":if termijn>20{8192}else{4096},"num_predict":if termijn>20{260}else{120}},"messages":[{"role":"system","content":v.instructie},{"role":"user","content":v.bron}]})).send().await;
+    let r=local_ollama_chat(&client,&json!({"model":MODEL,"stream":false,"think":false,"format":v.schema,"options":{"temperature":0,"num_ctx":if termijn>20{8192}else{4096},"num_predict":if termijn>20{260}else{120}},"messages":[{"role":"system","content":v.instructie},{"role":"user","content":v.bron}]})).send().await;
     let Ok(response)=r else{return fout(StatusCode::GATEWAY_TIMEOUT,"Lokale kaartanalyse reageert niet")};let Ok(response)=response.error_for_status()else{return fout(StatusCode::BAD_GATEWAY,"Lokale kaartanalyse niet beschikbaar")};let Ok(data)=response.json::<Value>().await else{return fout(StatusCode::BAD_GATEWAY,"Ongeldige kaartanalyse")};
     let Some(tekst)=data["message"]["content"].as_str()else{return fout(StatusCode::BAD_GATEWAY,"Geen kaartopdracht")};let Ok(value)=serde_json::from_str::<Value>(tekst)else{return fout(StatusCode::BAD_GATEWAY,"Ongeldige kaartopdracht")};Json(json!({"waarde":value})).into_response()
 }

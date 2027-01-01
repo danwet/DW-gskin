@@ -629,6 +629,9 @@ try {
 
   const ollama = modelVerzoek("ollama", invoer);
   const llama = modelVerzoek("llama", invoer);
+  assert.equal(ollama.keep_alive, 90);
+  assert.equal(Object.hasOwn(llama, "keep_alive"), false);
+  assert.equal(Object.hasOwn(modelVerzoek("mlx", invoer), "keep_alive"), false);
   assert.deepEqual(ollama.messages, llama.messages);
   assert.deepEqual(ollama.format, llama.response_format.json_schema.schema);
   for (const engine of ["llama", "mlx"]) {

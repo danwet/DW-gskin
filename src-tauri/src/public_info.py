@@ -690,17 +690,17 @@ def scout_page(url,deadline,fetch=None,local_review=None,recipe_subject=None,inv
         except Exception:continue
     identity={"title":reader.page_title,"headings":reader.headings,"site_name":reader.site_name,"host":actual.hostname}
     if inventory:
-        return {"page_identity":identity,"inventory":catalogue_inventory(raw,related,actual.geturl())}
+        return {"page_identity":identity,"inventory":catalogue_inventory(raw,related,actual.geturl(),identity)}
     return {"broninhoud":body[:2400],"bronstatus":"gelezen","geraadpleegd":now().isoformat(),"page_identity":identity,"related_links":related,**({"datum":reader.date} if reader.date else {}),**({"review_candidates":local_review_rows(raw,local_review)} if local_review else {})}
 
-def catalogue_inventory(raw,visible,source_url):
+def catalogue_inventory(raw,visible,source_url,identity=None):
     """Public provider directory, metadata only. Never return page prose or
     infer country/complete catalogue from URLs. Exact visible anchor + URL
     is required for every structured ItemList entry; other links are hints."""
     from html.parser import HTMLParser
     def key(v):return " ".join(re.findall(r"[^\W_]+",str(v).lower(),re.UNICODE))
     by_url={x["url"]:x["title"] for x in visible}
-    directory_re=r"\b(?:alle|all|our|onze|overzicht|overview|destinations|bestemmingen|vakantieparken|holiday parks|resorts|locations|locaties)\b"
+    directory_re=r"\b(?:alle|all|our|onze|overzicht|overview|destinations|bestemmingen|vakantieparken|vakantiehuizen|holiday parks|resorts|locations|locaties)\b"
     dirs=[]; hints=[]
     for link in visible:
         anchor=link["title"]; path=urllib.parse.urlsplit(link["url"]).path
@@ -709,6 +709,37 @@ def catalogue_inventory(raw,visible,source_url):
         elif 3<=len(anchor)<=90 and len(key(anchor).split())<=8 and not re.search(r"\b(?:lees meer|bekijk|discover|view|meer informatie|boek|booking|contact|faq|voorwaarden|privacy|aanbieding|offers|home|terug|back)\b",key(anchor)):
             # Unverified catalogue hints only, never provider inventory proof.
             if len(hints)<60:hints.append({"name":anchor,"url":link["url"],"country":""})
+    country_aliases={"nl":"NL","nederland":"NL","netherlands":"NL","the netherlands":"NL","niederlande":"NL","pays bas":"NL","be":"BE","belgie":"BE","belgië":"BE","belgium":"BE","belgique":"BE","belgien":"BE","lu":"LU","luxemburg":"LU","luxembourg":"LU","de":"DE","duitsland":"DE","germany":"DE","deutschland":"DE","allemagne":"DE","fr":"FR","frankrijk":"FR","france":"FR","frankreich":"FR"}
+    # A country heading is explicit visible content, never a URL suffix. It
+    # associates only exact visible links in its own heading section.
+    class Countries(HTMLParser):
+        def __init__(self):super().__init__(convert_charrefs=True);self.stack=[];self.heading=None;self.sections=[];self.links=[];self.anchor=None
+        def handle_starttag(self,t,attrs):
+            a=dict(attrs);hidden=t in {"nav","footer","aside","header","script","style","form","template","noscript","svg","iframe"} or "hidden" in a or a.get("aria-hidden")=="true" or bool(re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style") or "",re.I))
+            if t not in {"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}:self.stack.append((t,hidden or bool(self.stack and self.stack[-1][1])))
+            if not self.stack or self.stack[-1][1] or not any(tag in {"main","article"} for tag,_ in self.stack):return
+            if re.fullmatch(r"h[1-6]",t):self.heading=(int(t[1]),[])
+            if t=="a":self.anchor=(urllib.parse.urljoin(source_url,a.get("href") or ""),[])
+        def handle_data(self,d):
+            if not self.stack or self.stack[-1][1]:return
+            if self.heading:self.heading[1].append(d)
+            if self.anchor:self.anchor[1].append(d)
+        def handle_endtag(self,t):
+            if self.heading and t=="h"+str(self.heading[0]):
+                level,parts=self.heading;self.heading=None;heading=key(" ".join(parts));self.sections=[(n,c) for n,c in self.sections if n<level]
+                for name,c in country_aliases.items():
+                    if len(name)<=2:continue
+                    if heading in (name,"vakantieparken in "+name,"holiday parks in "+name,"parken in "+name,"parks in "+name,"onze vakantieparken in "+name):self.sections.append((level,c));break
+            if t=="a" and self.anchor:
+                url,parts=self.anchor;self.anchor=None;name=text(" ".join(parts),90)
+                if self.sections and name and url in by_url and key(name)==key(by_url[url]):self.links.append((url,name,self.sections[-1][1]))
+            for i in range(len(self.stack)-1,-1,-1):
+                if self.stack[i][0]==t:self.stack=self.stack[:i];break
+    countries=Countries();countries.feed(raw);heading_countries={}
+    for url,name,country in countries.links:heading_countries.setdefault(url,set()).add(country)
+    for hint in hints:
+        found=heading_countries.get(hint["url"],set())
+        if len(found)==1:hint["country"]=next(iter(found))
     class LD(HTMLParser):
         def __init__(self):super().__init__();self.active=False;self.parts=[];self.data=[]
         def handle_starttag(self,t,a):
@@ -720,7 +751,7 @@ def catalogue_inventory(raw,visible,source_url):
                 self.active=False
                 try:self.data.append(json.loads("".join(self.parts)))
                 except ValueError:pass
-    ld=LD();ld.feed(raw);lists=[]
+    ld=LD();ld.feed(raw);lists=[];locations=[]
     def walk(v,depth=0):
         if depth>9:return
         if isinstance(v,list):
@@ -728,7 +759,13 @@ def catalogue_inventory(raw,visible,source_url):
         elif isinstance(v,dict):
             typ=v.get("@type",[]);typ=[typ] if isinstance(typ,str) else typ
             if isinstance(typ,list) and "ItemList" in typ and isinstance(v.get("itemListElement"),list):lists.append(v)
+            if isinstance(typ,list) and set(typ)&{"Hotel","Resort","LodgingBusiness","TouristAccommodation","Place","LocalBusiness"}:
+                name=text(v.get("name"),90);address=v.get("address");country=country_aliases.get(key(address.get("addressCountry"))) if isinstance(address,dict) and isinstance(address.get("addressCountry"),str) else None
+                url=urllib.parse.urljoin(source_url,v.get("url") or "") if isinstance(v.get("url"),str) else None
+                visible_names=[(identity or {}).get("title","")]+(identity or {}).get("headings",[])
+                if url==source_url and name and country and any(re.search(r"(?:^| )"+re.escape(key(name))+r"(?: |$)",key(x)) for x in visible_names):locations.append({"name":name,"country":country})
             if "@graph" in v:walk(v["@graph"],depth+1)
+            if "mainEntity" in v:walk(v["mainEntity"],depth+1)
     walk(ld.data)
     found=[]
     for value in lists:
@@ -743,11 +780,12 @@ def catalogue_inventory(raw,visible,source_url):
             url=urllib.parse.urljoin(source_url,str(item.get("url") or entry.get("url") or ""));name=text(item.get("name") or entry.get("name"),90)
             if not name or url not in by_url or key(name)!=key(by_url[url]) or url in seen:break
             address=item.get("address");country=text(address.get("addressCountry"),40) if isinstance(address,dict) and isinstance(address.get("addressCountry"),str) else ""
-            entries.append({"name":name,"url":url,"country":country or ""});seen.add(url)
+            heading=heading_countries.get(url,set());inferred=next(iter(heading)) if len(heading)==1 else "";code=country_aliases.get(key(country),"");entries.append({"name":name,"url":url,"country":code or inferred if not(code and inferred and code!=inferred) else ""});seen.add(url)
         if len(entries)==n:found.append({"entries":entries,"label":label})
     # Ambiguous multiple lists are not a complete inventory. Directory
     # completeness and geographic scope are reviewed separately by native.
-    return {"entries":found[0]["entries"] if len(found)==1 else [],"label":found[0]["label"] if len(found)==1 else "","hints":hints,"directory_links":dirs}
+    unique_locations={ (x["name"],x["country"]) for x in locations };location=locations[0] if len(unique_locations)==1 else None
+    return {"entries":found[0]["entries"] if len(found)==1 else [],"label":found[0]["label"] if len(found)==1 else "","hints":hints,"directory_links":dirs,"location":location}
 
 # DDGS 9.16.3 ships engines that are explicitly disabled by its maintainers.
 # Never pass unavailable names: absent names silently activate randomized
