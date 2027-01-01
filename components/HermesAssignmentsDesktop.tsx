@@ -25,6 +25,10 @@ export function HermesAssignments({reference}:{reference?:string}){
  const [designVraag,zetDesignVraag]=useState<{id:string;reference:string;scope:string}|null>(null);
  const [designBezig,zetDesignBezig]=useState<string|null>(null),[designMelding,zetDesignMelding]=useState<{reference:string;text:string}|null>(null);
  const designVerzoek=useRef<AbortController|null>(null);
+ const [nieuw,zetNieuw]=useState<{query:string;question:string;requestId?:string}|null>(null);
+ const [nieuwBezig,zetNieuwBezig]=useState(false),[nieuwMelding,zetNieuwMelding]=useState("");
+ const nieuwVerzoek=useRef<AbortController|null>(null);
+ useEffect(()=>{zetNieuw(null);zetNieuwBezig(false);zetNieuwMelding("");return()=>{nieuwVerzoek.current?.abort();nieuwVerzoek.current=null;};},[owner]);
  useEffect(()=>{zetDesignBezig(null);zetDesignMelding(null);zetDesignVraag(null);return()=>{designVerzoek.current?.abort();designVerzoek.current=null;};},[owner]);
 
  useEffect(()=>{zetRetryBezig(null);zetRetryMelding(null);return()=>{retryVerzoek.current?.abort();retryVerzoek.current=null;};},[owner]);
@@ -42,8 +46,8 @@ export function HermesAssignments({reference}:{reference?:string}){
   const load=()=>{if(!alive||locked||document.visibilityState!=="visible"||c||ontgrendelVerzoek.current)return;const controller=new AbortController();c=controller;setState(s=>s.owner===owner&&s.status==="ready"?s:{owner,rows:[],status:"loading"});
    void fetch("/native/office",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({account:owner,action:"assignments",role:"",name:"",instruction:"",...(geldigeOpdrachtReferentie(reference)?{reference}:{})}),signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])}).then(async r=>{const data=r.ok?await r.json():null;const parsed=r.ok?leesOpdrachtenWeergave(data):null;if(alive&&!controller.signal.aborted&&!locked)setState({owner,rows:parsed?.rows??[],invalidCount:parsed?.invalidCount??0,omittedGroups:parsed?.omittedGroups??0,reason:leesRegisterProbleem(data),status:parsed?"ready":r.ok&&data?.available!==false?"invalid":"unavailable"});}).catch(()=>{if(alive&&!controller.signal.aborted&&!locked)setState({owner,rows:[],status:"unavailable"});}).finally(()=>{if(c===controller)c=null;});
   };
-  const lock=abonneerSchermLock(v=>{locked=v;if(v){clear();memoVerzoek.current?.abort();retryVerzoek.current?.abort();designVerzoek.current?.abort();zetDesignVraag(null);zetDesignMelding(null);zetRetryMelding(null);zetMemoVraag(null);setState({owner,rows:[],status:"locked"});}else load();},()=>{if(alive){clear();setState({owner,rows:[],status:"lock-unavailable"});}});
-  const visibility=()=>{if(document.visibilityState==="visible")load();else{clear();memoVerzoek.current?.abort();retryVerzoek.current?.abort();designVerzoek.current?.abort();zetDesignVraag(null);zetDesignMelding(null);zetRetryMelding(null);zetMemoVraag(null);setState({owner,rows:[],status:"loading"});}};
+  const lock=abonneerSchermLock(v=>{locked=v;if(v){clear();memoVerzoek.current?.abort();retryVerzoek.current?.abort();designVerzoek.current?.abort();nieuwVerzoek.current?.abort();zetDesignVraag(null);zetDesignMelding(null);zetRetryMelding(null);zetMemoVraag(null);setState({owner,rows:[],status:"locked"});}else load();},()=>{if(alive){clear();setState({owner,rows:[],status:"lock-unavailable"});}});
+  const visibility=()=>{if(document.visibilityState==="visible")load();else{clear();memoVerzoek.current?.abort();retryVerzoek.current?.abort();designVerzoek.current?.abort();nieuwVerzoek.current?.abort();zetDesignVraag(null);zetDesignMelding(null);zetRetryMelding(null);zetMemoVraag(null);setState({owner,rows:[],status:"loading"});}};
   document.addEventListener("visibilitychange",visibility);const timer=window.setInterval(load,20_000);
   return()=>{alive=false;clear();lock();window.clearInterval(timer);document.removeEventListener("visibilitychange",visibility);};
  },[owner,desktop,refresh,reference]);
@@ -79,7 +83,7 @@ export function HermesAssignments({reference}:{reference?:string}){
    const product=response.ok?opdrachtMemoVoorbereid(data,r.id):null;
    if(!product){zetMemoMelding({reference:r.reference,text:"Geen actuele voorbereide memo bevestigd. Vernieuw de opdrachtstatus."});return;}
    voorbereid=true;
-   const out=await phonicPost("notes",{account:owner,id:product.noteToken},AbortSignal.any([c.signal,AbortSignal.timeout(95000)]));
+   const out=await phonicPost("notes",{account:owner,id:product.noteToken},AbortSignal.any([c.signal,AbortSignal.timeout(210000)]));
    if(c.signal.aborted)return;
    if(out?.status==="opgeslagen"){
     if(out.reminder?.account===owner&&typeof out.reminder.receiptId==="string")window.dispatchEvent(new CustomEvent("gskin:focus-note-saved",{detail:out.reminder}));
@@ -130,6 +134,22 @@ export function HermesAssignments({reference}:{reference?:string}){
   }catch{if(!c.signal.aborted)zetDesignMelding({reference:r.reference,text:"Vormgevingsherziening niet bevestigd. Controleer de actuele status."});}
   finally{if(designVerzoek.current===c){designVerzoek.current=null;zetDesignBezig(null);if(!c.signal.aborted){setState({owner,rows:[],status:"loading"});setRefresh(n=>n+1);}}}
  };
+ const aanvraagGeldig=(v:typeof nieuw)=>!!v&&v.query.trim().length>0&&Array.from(v.query.trim()).length<=180&&v.question.trim().length>0&&Array.from(v.question.trim()).length<=400&&!/[\u0000-\u001f\u007f]/.test(v.query+v.question);
+ const startOnderzoek=async()=>{
+  if(!owner||!desktop||reference||state.owner!==owner||state.status!=="ready"||!nieuw||!aanvraagGeldig(nieuw)||nieuwVerzoek.current||retryVerzoek.current||designVerzoek.current||memoVerzoek.current||afsluitVerzoek.current)return;
+  const requestId=nieuw.requestId??globalThis.crypto.randomUUID().replace(/-/g,"");const query=nieuw.query.trim(),question=nieuw.question.trim();
+  zetNieuw({query,question,requestId});zetNieuwMelding("");zetNieuwBezig(true);
+  const c=new AbortController();nieuwVerzoek.current=c;
+  const onzeker="De registratie is niet bevestigd. Controleer het register; dezelfde aanvraag kan veilig worden gecontroleerd zonder opnieuw te zoeken.";
+  try{
+   const response=await fetch("/native/office",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({account:owner,action:"new_research_memo",status:"confirmed",query,question,request_id:requestId}),signal:AbortSignal.any([c.signal,AbortSignal.timeout(15000)])});
+   const data=await response.json().catch(()=>null);if(c.signal.aborted)return;
+   if(response.ok&&data?.ok===true&&data.request_id===requestId&&geldigeOpdrachtReferentie(data.reference)&&!data.reference.includes(".")&&["running","already_registered","registered_waiting"].includes(data.status)){
+    const ref=data.reference as string;zetNieuw(null);zetNieuwMelding(data.status==="running"?`Onderzoeksopdracht ${ref} is gestart.`:data.status==="already_registered"?`Aanvraag was al geregistreerd als ${ref}. Er is niet opnieuw gezocht.`:`Onderzoeksopdracht ${ref} is geregistreerd en wacht op vervolg.`);setSelected(ref);setOpenRoots(old=>new Set([...old,ref]));zetZoek("");zetFilter("all");
+   }else zetNieuwMelding(onzeker);
+  }catch{if(!c.signal.aborted)zetNieuwMelding(onzeker);}
+  finally{if(nieuwVerzoek.current===c){nieuwVerzoek.current=null;zetNieuwBezig(false);if(!c.signal.aborted)setRefresh(n=>n+1);}}
+ };
  const herstelToegang=async()=>{
   if(!owner||!desktop||state.owner!==owner||state.reason!=="key_locked_or_denied"||ontgrendelVerzoek.current)return;
   const c=new AbortController();ontgrendelVerzoek.current=c;zetOntgrendelen(true);
@@ -159,6 +179,16 @@ export function HermesAssignments({reference}:{reference?:string}){
   </div>;
  };
  return <section className="focus-settings-stack focus-opdracht-register"><header className="focus-opdracht-toolbar"><p>Bekijk de uitkomst per hoofdopdracht. Klap open voor de werkpakketten van je team.</p><span><ShieldCheck size={15}/> Lokaal bewaard <button type="button" title="Vernieuwen" aria-label="Opdrachten vernieuwen" className="focus-ring" onClick={()=>{herprobeerSchermLock();setRefresh(n=>n+1);}}><RefreshCw size={15}/></button></span></header>
+ {!reference&&owner&&desktop&&current.status==="ready"&&<div className="rounded-xl border border-[var(--line)] p-3">
+  {!nieuw&&<button type="button" className="glass-chip focus-ring rounded-full px-3.5 py-2 text-[13px] font-medium" disabled={nieuwBezig||!!designBezig||!!retryBezig||!!memoBezig||!!afsluitBezig} onClick={()=>{zetNieuw({query:"",question:""});zetNieuwMelding("");}}>Nieuwe onderzoeksmemo</button>}
+  {nieuw&&<div role="group" aria-label="Nieuwe onderzoeksmemo" className="space-y-3">
+   <p className="text-[13px] text-[var(--muted)]">Geef Scout een openbare zoekterm en een onderzoeksvraag, zonder privégegevens. Met Start onderzoek geef je het team ook opdracht een nieuwe memo met briefje te maken.</p>
+   <label className="block text-[13px]">Openbare zoekterm<input aria-label="Openbare zoekterm" className="mt-1 block w-full rounded-lg border border-[var(--line)] bg-transparent p-2" type="text" maxLength={180} value={nieuw.query} disabled={!!nieuw.requestId||nieuwBezig} onChange={e=>zetNieuw(v=>v&&!v.requestId?{...v,query:e.target.value}:v)}/></label>
+   <label className="block text-[13px]">Onderzoeksvraag<textarea aria-label="Onderzoeksvraag" className="mt-1 block w-full rounded-lg border border-[var(--line)] bg-transparent p-2" maxLength={400} rows={3} value={nieuw.question} disabled={!!nieuw.requestId||nieuwBezig} onChange={e=>zetNieuw(v=>v&&!v.requestId?{...v,question:e.target.value.replace(/[\r\n\t]+/g," ")}:v)}/></label>
+   <div className="flex flex-wrap gap-2"><button type="button" className="glass-chip focus-ring rounded-full px-3.5 py-2 text-[13px] font-medium" disabled={nieuwBezig} onClick={()=>{zetNieuw(null);zetNieuwMelding(nieuw.requestId?"Controleer de actuele opdrachtstatus voordat je dezelfde aanvraag opnieuw aanmaakt.":"");}}>{nieuw.requestId?"Formulier sluiten":"Annuleren"}</button><button type="button" className="glass-chip focus-ring rounded-full px-3.5 py-2 text-[13px] font-medium" disabled={nieuwBezig||!!designBezig||!!retryBezig||!!memoBezig||!!afsluitBezig||!aanvraagGeldig(nieuw)} onClick={()=>void startOnderzoek()}>{nieuwBezig?"Onderzoek registreren…":nieuw.requestId?"Controleer dezelfde aanvraag":"Start onderzoek"}</button></div>
+  </div>}
+  {nieuwMelding&&<p role="status" className="mt-2 text-[13px] text-[var(--muted)]">{nieuwMelding}</p>}
+ </div>}
  <div className="focus-opdracht-zoekbalk"><label className="focus-opdracht-zoek"><Search size={16} aria-hidden/><input type="search" aria-label="Zoek opdrachten" placeholder="Zoek op opdracht, nummer, agent…" value={zoek} onChange={e=>wijzigZoek(e.target.value)}/></label><div className="focus-opdracht-filters" role="group" aria-label="Filter opdrachten">{(["all","open","done"] as const).map(f=><button key={f} type="button" aria-pressed={filter===f} onClick={()=>zetFilter(f)}>{f==="all"?"Alles":f==="open"?"Open":"Afgerond"}</button>)}</div></div>
  {current.status==="loading"?<p role="status" className="py-5 text-[var(--muted)]">Opdrachten laden…</p>:current.status==="locked"?<p role="status" className="py-5 text-[var(--muted)]">Het opdrachtenregister is vergrendeld. Ontgrendel de Mac om verder te gaan.</p>:current.status==="lock-unavailable"?<p role="status" className="py-5 text-[var(--muted)]">Focus kon de schermvergrendeling niet bevestigen. Vernieuw de lijst om het opnieuw te proberen.</p>:current.status==="unavailable"?<div className="py-5 text-[var(--muted)]"><p role="status">{current.reason?opdrachtRegisterProbleem[current.reason]:"Het lokale opdrachtenregister is niet beschikbaar. Ontgrendel Focus en probeer opnieuw."}</p>{current.reason==="key_locked_or_denied"&&<><p className="mt-2 text-[12px]">Sta zo nodig zelf de bestaande registersleutel toe in de macOS-sleutelhanger. Er wordt geen sleutel vervangen of uitgelezen naar Focus.</p><button type="button" className="glass-chip focus-ring mt-3 rounded-full px-3.5 py-2 text-[13px] font-medium" disabled={ontgrendelen} onClick={()=>void herstelToegang()}>{ontgrendelen?"Wachten op toestemming…":"Toegang herstellen"}</button></>}</div>:current.status==="invalid"?<p role="status" className="py-5 text-[var(--muted)]">Het opdrachtenregister antwoordde, maar de gegevens konden niet veilig worden weergegeven. Vernieuw de lijst.</p>:<>{typeof current.invalidCount==="number"&&current.invalidCount>0&&<p role="status" className="mb-3 text-[var(--muted)]">{current.invalidCount} registratieregels konden niet veilig worden weergegeven; alleen bevestigde regels staan hieronder.</p>}{selected&&!match&&<p role="status" className="mb-3 text-[var(--muted)]">{current.invalidCount? `Referentie ${selected} kon niet worden bevestigd in deze weergave.`:`Referentie ${selected} is niet gevonden in het bewaarde opdrachtenregister.`}</p>}{current.rows.length===0?<p className="py-5 text-[var(--muted)]">{current.invalidCount?"Geen veilig leesbare opdrachten in deze selectie.":"Nog geen geregistreerde opdrachten."}</p>:<><div className="focus-opdracht-lijstkop"><span>Hoofdopdrachten</span><span>{zichtbareGroepen.length} {zichtbareGroepen.length===1?"opdracht":"opdrachten"}</span></div>{zichtbareGroepen.length>0&&<div className="focus-opdracht-lijst">{zichtbareGroepen.map(g=>row(g.root,g.children))}</div>}{groups.los.length>0&&<p role="status" className="text-[12px] text-[var(--muted)]">{groups.los.length} {groups.los.length===1?"werkpakket kon":"werkpakketten konden"} niet veilig aan een beschikbare hoofdopdracht worden gekoppeld. Deze worden niet los weergegeven.</p>}{!!current.omittedGroups&&<p className="text-[12px] text-[var(--muted)]">{current.omittedGroups} oudere {current.omittedGroups===1?"hoofdopdracht valt":"hoofdopdrachten vallen"} buiten dit begrensde overzicht. Via een exacte referentie in het logboek kun je de bijbehorende groep openen.</p>}{zichtbareGroepen.length===0&&<p role="status" className="focus-opdracht-leeg">Geen opdrachten gevonden.</p>}</>}</>}
  </section>;

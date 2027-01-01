@@ -1774,22 +1774,50 @@ fn launch_native_retry(owner:String,reference:&str,retry:crate::assignment_regis
     launch_native_retry_mode(owner,reference,retry,selected_product,read_aloud,detached_grant,false)
 }
 fn launch_native_retry_mode(owner:String,reference:&str,retry:crate::assignment_register::ResearchRetry,selected_product:Option<ProductChoice>,_read_aloud:bool,detached_grant:bool,automatic:bool)->Result<&'static str,&'static str>{
-    let retry_reference=reference.to_owned();let retry_spoken=spoken_reference(&owner,reference);
-                let identity=identity(&owner).ok_or("Geen geautoriseerd account.")?;let id=begin_research(&identity,&retry.mode).ok_or("Ik ben nog met andere onderzoeken bezig.")?;
+    let identity=identity(&owner).ok_or("Geen geautoriseerd account.")?;let id=begin_research(&identity,&retry.mode).ok_or("Ik ben nog met andere onderzoeken bezig.")?;
                 let Some(retry)=(if automatic{crate::assignment_register::begin_auto_research_retry(&owner,reference)}else{crate::assignment_register::begin_research_retry(&owner,reference)})else{finish_research(id,&identity);return Err("De opdracht is intussen gewijzigd; ik zoek niet dubbel.")};
                 if !automatic{let references=vec![reference.to_owned()];remember_assignment_action(&owner,&references);with_assignment_controller(&owner,|c|c.remember(ASSIGNMENT_COMPLETED_REV.load(Ordering::Acquire),&references));}
                 // Reattach exclusively a durably proven original new-memo
                 // authorization; legacy bool/unknown must not repeat a write.
                 let note_requested=if detached_grant{crate::notes_voice::begin_background_retry_detached(&owner,id,&retry)}else{crate::notes_voice::begin_background_retry(&owner,id,&retry)};
                 if selected_product==Some(ProductChoice::Memo)&&!note_requested{finish_research(id,&identity);crate::assignment_register::transition(&owner,&retry.root_id,"awaiting_daan","partial_result");assignment_audit(&owner,"product_choice_notes_unavailable");return Err("Je keuze voor de memo met briefje is vastgelegd. De lokale notitiekoppeling is niet beschikbaar; er is niets opnieuw gezocht of opgeslagen.")}
+    Ok(launch_claimed_native_research(owner,reference,identity,id,retry,note_requested,automatic))
+}
+/// A newly and explicitly submitted local memo uses the same durable Scout,
+/// writer, designer, quality, provider and post-it path as a native retry.
+/// No microphone, fake completed voice turn or conversational provider call.
+pub(crate) fn new_research_memo_ui(owner:&str,query:&str,question:&str,request_id:&str)->Result<(String,&'static str),&'static str>{
+    let epoch=crate::screen_lock::epoch();
+    if !notes_background_ok(owner)||!crate::screen_lock::permitted(true,epoch)||actief()||!crate::notes_voice::ready(owner){return Err("Ontgrendel Focus, rond het gesprek af en controleer de lokale memokoppeling.")}
+    let identity=identity(owner).ok_or("Geen geautoriseerd account.")?;
+    let query=crate::public_info::preserve_research_scope("web",query,question,None);
+    if !crate::public_info::public_parameters("web",&query,question){return Err("Gebruik een openbare zoekterm en een duidelijke onderzoeksvraag.")}
+    let id=begin_research(&identity,"web").ok_or("Ik ben nog met andere onderzoeken bezig.")?;
+    let Some((retry,reference,created))=crate::assignment_register::accept_ui_research(owner,&query,question,request_id)else{finish_research(id,&identity);return Err("De registratie kon niet worden bevestigd. Controleer het opdrachtenregister voordat je opnieuw aanbiedt.")};
+    if !created{finish_research(id,&identity);return Ok((reference,"already_registered"))}
+    if !crate::screen_lock::permitted(true,epoch){remember_interrupted_auto(owner,&retry.root_id);finish_research(id,&identity);return Ok((reference,"registered_waiting"))}
+    if !crate::notes_voice::begin_background_retry_detached(owner,id,&retry){
+        finish_research(id,&identity);
+        if crate::screen_lock::permitted(true,epoch){let _=crate::assignment_register::transition(owner,&retry.root_id,"awaiting_daan","partial_result");let _=queue_research_continuation(owner,&retry.root_id);}else{remember_interrupted_auto(owner,&retry.root_id);}
+        return Ok((reference,"registered_waiting"))
+    }
+    ensure_research_continuation_worker(owner);
+    launch_claimed_native_research(owner.into(),&reference,identity,id,retry,true,true);
+    Ok((reference,"running"))
+}
+// All callers must already hold the live research slot and an actual durable
+// native registration/claim. Guarded background work is recoverable after a
+// real screen-lock epoch change, without ever bypassing owner access.
+fn launch_claimed_native_research(owner:String,reference:&str,identity:String,id:u64,retry:crate::assignment_register::ResearchRetry,note_requested:bool,guarded_background:bool)->&'static str{
+    let retry_reference=reference.to_owned();let retry_spoken=spoken_reference(&owner,reference);
                 let deep=crate::public_info::deep_research_requested(&retry.mode,&retry.query,&retry.question,None);let detached_budget=crate::public_info::detached_research_budget(&retry.mode,&retry.query,&retry.question,None);
                 if note_requested&&deep{let _=crate::notes_voice::extend_background_deep_budget(&owner,id,detached_budget);}
                 let acknowledgement=if note_requested{"Ik hervat het onderzoek voor je memo. Je kunt de verbinding sluiten."}else{"Ik hervat de opdracht op de achtergrond. Je kunt de verbinding sluiten."};
                 let research_epoch=crate::screen_lock::epoch();
                 tauri::async_runtime::spawn(async move{let mut capture=None;let lookup=crate::public_info::answer_capture_registered(&owner,&retry.mode,&retry.query,&retry.question,&mut capture,None,true,Some(&retry.root_id));
                     let budget=detached_budget;
-                    let (answer,items)=tokio::select!{v=tokio::time::timeout(std::time::Duration::from_secs(budget),lookup)=>v.unwrap_or_else(|_|("De openbare bron reageerde niet op tijd.".into(),json!([]))),_=async{while research_current(id,&identity){tokio::time::sleep(std::time::Duration::from_millis(100)).await;}}=>{if note_requested{crate::notes_voice::cancel_background();}if automatic{remember_interrupted_auto(&owner,&retry.root_id);}let _=crate::assignment_register::transition(&owner,&retry.root_id,"unknown","interrupted");return}};
-                    if automatic&&crate::screen_lock::epoch()!=research_epoch{
+                    let (answer,items)=tokio::select!{v=tokio::time::timeout(std::time::Duration::from_secs(budget),lookup)=>v.unwrap_or_else(|_|("De openbare bron reageerde niet op tijd.".into(),json!([]))),_=async{while research_current(id,&identity){tokio::time::sleep(std::time::Duration::from_millis(100)).await;}}=>{if note_requested{crate::notes_voice::cancel_background();}if guarded_background{remember_interrupted_auto(&owner,&retry.root_id);}let _=crate::assignment_register::transition(&owner,&retry.root_id,"unknown","interrupted");return}};
+                    if guarded_background&&crate::screen_lock::epoch()!=research_epoch{
                         if note_requested{crate::notes_voice::cancel_background();}
                         remember_interrupted_auto(&owner,&retry.root_id);let _=finish_research(id,&identity);return;
                     }
@@ -1819,7 +1847,7 @@ fn launch_native_retry_mode(owner:String,reference:&str,retry:crate::assignment_
                         emit_research_with_map(&owner,id,&retry.mode,&retry.question,&speech,items,Value::Null,false,None,!complete,false,Some(retry.root_id.as_str()));
                     }
                 });
-                Ok(acknowledgement)
+                acknowledgement
 }
 // The actual owner turn grants one continuation of the identified task.
 // A spoken ID wins. Otherwise bind the most recent proven presentation or

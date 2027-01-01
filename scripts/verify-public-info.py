@@ -174,6 +174,24 @@ class PublicSources(unittest.TestCase):
         again=m.deep_scout_search("Atlas verblijf reviews",time.monotonic()+300,verified_urls=list(complete),**args)
         self.assertEqual(len(events),12);self.assertEqual(again["research_metrics"]["read_pages"],0)
 
+    def test_pipeline_reads_retained_focused_gap_before_new_search(self):
+        target="https://atlas.example/de-fjord";events=[]
+        backend=next(iter(m.SEARCH_ENGINES["text"]));provider=next(iter(m.SEARCH_PROVIDER_KEYS))
+        class Engine:disabled=False
+        Engine.provider=provider
+        class Client:
+            def __init__(self,**kw):pass
+            def __enter__(self):return self
+            def __exit__(self,*args):pass
+            def text(self,q,**kw):events.append(("query",q));return []
+        prior=[{"url":target,"titel":"Atlas De Fjord","bron":"atlas.example","brontype":"publicatie","research_lens":"official","datum":None,"bronstatus":"zoekfragment","focused_entity_gap":True}]
+        known=[target]+[f"https://atlas-{i}-fixture.com/park" for i in range(149)]
+        def read(url,deadline,local_review=None):events.append(("read",url));return {"bronstatus":"gelezen","broninhoud":"Fictieve werkelijk gelezen vergelijking."*4}
+        r=m.deep_scout_search("Atlas verblijf reviews",time.monotonic()+300,client_class=Client,registry={"text":{backend:Engine}},checker=f.check_url,cooldown=lambda *_:False,read_page=read,pause=lambda *_:None,comparison=True,known_discovered=known,prior_candidates=prior,refinements=["Atlas De Fjord officiële voorzieningen kenmerken"],discovery_hook=lambda _:True,read_hook=lambda rows: events.append(("analyze",rows[0]["url"])) or True,pipeline=True)
+        self.assertEqual(events[:2],[("read",target),("analyze",target)])
+        self.assertEqual(events[2][0],"query")
+        self.assertEqual(r["research_metrics"]["read_pages"],1)
+
     def test_generic_sustained_article_reads_all_without_review_lenses(self):
         prior=[{"url":f"https://atlas-{i}-fixture.com/article","titel":"Atlas artikel","bron":f"atlas-{i}-fixture.com","brontype":"publicatie","research_lens":"general","datum":None,"bronstatus":"zoekfragment"} for i in range(80)]
         reads=[];packets=[]

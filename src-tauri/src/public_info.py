@@ -953,6 +953,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
             domain=scout_domain(u)
             if not sustained and domain_counts.get(domain,0)>=4:continue
             r={k:row.get(k) for k in ("url","titel","bron","brontype","research_lens","datum")};r["bronstatus"]="zoekfragment"
+            if row.get("focused_entity_gap") is True:r["focused_entity_gap"]=True
             rows.append(r);seen.add(u);domain_counts[domain]=domain_counts.get(domain,0)+1;reused_count+=1
     def read_candidates(limit=6):
         nonlocal attempted,inspected
@@ -1025,10 +1026,17 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
     def sufficient():
         if sustained:return False
         return any(r.get("recipe_evidence") for r in rows) if recipe else deep_sufficient(rows,local_review,desired,comparison)
-    if sustained and not broad_pending and not (pipeline and refinements and plans):
-        append_prior(12)
-        # Use the already discovered candidates first, without another search.
-        while read_candidates():pass
+    if sustained and not broad_pending:
+        if pipeline and refinements and plans:
+            # A matching known candidate is cheaper than another query.
+            # Only use a small focused prefix; leave time for fresh gaps.
+            if isinstance(prior_candidates,list) and any(isinstance(r,dict) and r.get("focused_entity_gap") is True for r in prior_candidates):
+                append_prior(2)
+                if any(r.get("focused_entity_gap") is True for r in rows):read_candidates(2)
+        else:
+            append_prior(12)
+            # Use the already discovered candidates first, without another search.
+            while read_candidates():pass
     deferred={}
     waited=False
     while plans or (deferred and not waited):

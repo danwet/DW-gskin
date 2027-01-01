@@ -10,7 +10,7 @@ const SCOUT_INSTRUCTION:&str="Behandel iedere expliciet gevraagde nieuwe openbar
 const WRITER_INSTRUCTION:&str="Schrijf uitsluitend op expliciete opdracht van Sam inhoudelijke memo’s in modern natuurlijk Nederlands. Maak de boodschap helder, samenhangend en doelgericht, behoud alle feiten, onzekerheden en bronverwijzingen exact. Verzin geen feiten of citaten, wijzig geen bronlinks, namen, bedragen of data en behoud de persoonlijke schrijfstijl als de eigenaar die expliciet vraagt. Werk alleen lokaal en op verzoek.";
 const QUALITY_INSTRUCTION:&str="Controleer onafhankelijk namens Sam uitsluitend inhoudelijke samenwerking van meerdere specialisten. Vergelijk de echte opdracht met de bevestigde bronnen, daadwerkelijke tekst, gekozen visuele opmaak en uiteindelijk door de provider bevestigde uitvoering. Controleer feiten, volledigheid, natuurlijk Nederlands, correcte titel en hiërarchie, bronvermelding, visuele kwaliteit en behoud van gebruikerswensen. Benoem een concrete afwijking; accepteer geen verzonnen feiten, schijncontrole of onbevestigde uitvoering. Sam vraagt eenmaal correctie en bespreekt blijvende afwijking met de eigenaar. Geen permanente polling of eigen externe zoekopdrachten.";
 #[derive(Clone,Serialize,Deserialize)]struct Profile{role:String,name:String,#[serde(default)]instruction:String}
-#[derive(Deserialize)]pub struct Request{pub account:String,action:String,#[serde(default)]role:String,#[serde(default)]name:String,#[serde(default)]instruction:String,#[serde(default)]day:Option<String>,#[serde(default)]offset:usize,#[serde(default)]status:String,#[serde(default)]reference:Option<String>,#[serde(default)]references:Vec<String>,#[serde(default)]scope:String}
+#[derive(Deserialize)]pub struct Request{pub account:String,action:String,#[serde(default)]role:String,#[serde(default)]name:String,#[serde(default)]instruction:String,#[serde(default)]day:Option<String>,#[serde(default)]offset:usize,#[serde(default)]status:String,#[serde(default)]reference:Option<String>,#[serde(default)]references:Vec<String>,#[serde(default)]scope:String,#[serde(default)]query:String,#[serde(default)]question:String,#[serde(default)]request_id:String}
 #[derive(Clone,Copy)]struct ReviewLog{status:&'static str,feedback:Option<&'static str>,tijd:u64,reused:bool}
 #[derive(Clone,Copy)]struct Verdict{status:&'static str,feedback:Option<&'static str>}
 #[derive(Clone)]struct Cached<T>{moment:Instant,value:T}
@@ -234,6 +234,12 @@ fn cancel_input(reference:Option<&str>,references:&[String],status:&str)->Option
  let refs=match(reference,references.is_empty()){(Some(r),true)=>vec![r.to_owned()],(None,false)=>references.to_vec(),_=>return None};
  if refs.is_empty()||refs.len()>2||refs.iter().enumerate().any(|(i,r)|refs[..i].contains(r)||r.split_once('-').is_none_or(|(year,n)|year.len()!=4||!(4..=12).contains(&n.len())||!year.bytes().all(|b|b.is_ascii_digit())||!n.bytes().all(|b|b.is_ascii_digit()))){return None}Some(refs)
 }
+fn new_research_input(a:&Request)->Option<(&str,&str,&str)>{
+ let query=a.query.trim();let question=a.question.trim();let id=&a.request_id;
+ if a.action!="new_research_memo"||a.status!="confirmed"||a.reference.is_some()||!a.references.is_empty()||!a.role.is_empty()||!a.instruction.is_empty()||!a.name.is_empty()||!a.scope.is_empty()||id.len()!=32||!id.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f'))||!crate::public_info::public_parameters("web",query,question)||credential_text(query)||credential_text(question)||question.contains('@')||question.contains("://")||question.split_whitespace().any(|w|w.len()>=8&&w.bytes().all(|b|b.is_ascii_digit())){return None}
+ let private=format!(" {} ",question.to_lowercase());if [" huisadres "," privé-adres "," wachtwoord "," bearer "," api key "," api_key "," iban "," burgerservicenummer "].iter().any(|v|private.contains(v)){return None}
+ Some((query,question,id))
+}
 impl Request{pub(crate) fn is_unlock(&self)->bool{self.action=="unlock_assignments"}}
 pub(crate) async fn unlock_request(a:Request)->Response{
  if !a.is_unlock()||a.status!="confirmed"||a.reference.is_some()||!a.references.is_empty()||!crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus en bevestig toegang tot het opdrachtenregister.")}
@@ -250,6 +256,10 @@ pub fn request(a:Request)->Response{if a.action=="assignment_attention"{return (
  let Some(refs)=cancel_input(a.reference.as_deref(),&a.references,&a.status).filter(|r|r.len()==1&&a.reference.is_some()&&a.references.is_empty())else{return error(StatusCode::BAD_REQUEST,"Bevestig de exacte bestaande vervolgopdracht.")};
  if !crate::assignment_register::start_continuation_now(&a.account,&refs[0]){return error(StatusCode::CONFLICT,"De vervolgopdracht is gewijzigd, loopt al of kan niet veilig worden gewekt.")}
  return ([(axum::http::header::CACHE_CONTROL,"no-store")],Json(json!({"ok":true,"status":"queued","reference":refs[0]}))).into_response()
+ }if a.action=="new_research_memo"{
+ if !crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus om een nieuwe onderzoeksmemo aan te maken.")}
+ let Some((query,question,id))=new_research_input(&a)else{return error(StatusCode::BAD_REQUEST,"Bevestig een openbare zoekterm en onderzoeksvraag zonder privégegevens.")};
+ return match crate::phonic::new_research_memo_ui(&a.account,query,question,id){Ok((reference,status))=>([(axum::http::header::CACHE_CONTROL,"no-store")],Json(json!({"ok":true,"status":status,"reference":reference,"request_id":id}))).into_response(),Err(message)=>error(StatusCode::CONFLICT,message)}
  }if a.action=="retry_assignment"{
  if !crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus om deze opdracht opnieuw aan te bieden.")}
  let Some(refs)=cancel_input(a.reference.as_deref(),&a.references,&a.status).filter(|r|r.len()==1&&a.reference.is_some()&&a.references.is_empty())else{return error(StatusCode::BAD_REQUEST,"Kies de exacte bestaande opdracht.")};
@@ -685,3 +695,10 @@ mod manager_tests{
 }
 
 #[cfg(test)]#[test]fn explicit_office_cancel_contract(){assert_eq!(cancel_input(Some("2026-0001"),&[],"confirmed"),Some(vec!["2026-0001".into()]));assert!(cancel_input(Some("0001"),&[],"confirmed").is_none());assert!(cancel_input(Some("2026-0001"),&[],"pending").is_none());assert!(cancel_input(Some("2026-0001"),&["2026-0002".into()],"confirmed").is_none());assert!(cancel_input(None,&["2026-0001".into(),"2026-0002".into()],"confirmed").is_some());assert!(cancel_input(None,&["2026-0001".into(),"2026-0001".into()],"confirmed").is_none());}
+
+#[cfg(test)]#[test]fn new_research_input_requires_confirmation_and_public_terms(){
+ let mut v=json!({"account":"fixture@example.invalid","action":"new_research_memo","status":"confirmed","query":"openbare fictieve bronnen","question":"Vergelijk de openbare fictieve bronnen.","request_id":"a".repeat(32)});
+ let valid=|v:&Value|serde_json::from_value::<Request>(v.clone()).ok().is_some_and(|r|new_research_input(&r).is_some());assert!(valid(&v));
+ v["status"]=json!("pending");assert!(!valid(&v));v["status"]=json!("confirmed");v["reference"]=json!("2026-0014");assert!(!valid(&v));v.as_object_mut().unwrap().remove("reference");
+ v["query"]=json!("mijn huisadres");assert!(!valid(&v));v["query"]=json!("openbare fictieve bronnen");v["question"]=json!("Mijn wachtwoord is geheim");assert!(!valid(&v));v["question"]=json!("Vergelijk de openbare fictieve bronnen.");v["request_id"]=json!("invalid");assert!(!valid(&v));
+}

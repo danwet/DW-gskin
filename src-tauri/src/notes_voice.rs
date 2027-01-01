@@ -362,6 +362,56 @@ fn one_article_memo(query:&str,data:&Value)->Option<Job>{
  let blocks=vec![json!({"kind":"heading","text":"Kern van het artikel"}),json!({"kind":"paragraph","text":text}),json!({"kind":"divider","text":""}),json!({"kind":"heading","text":"Bron"}),json!({"kind":"source","text":format!("Geraadpleegde bron: {}",u.host_str()?),"url":url}),json!({"kind":"paragraph","text":"De samenvatting is gebaseerd op het daadwerkelijk geraadpleegde gedeelte van dit artikel."})];
  Some(Job::Create{label:label(&title,&title),title,subtitle:"Samenvatting van één artikel".into(),blocks,research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64),media_context:None})
 }
+// Turn the separately reviewed research answer into a readable memo rather
+// than a source-status inventory. Never paraphrase raw pages or infer an
+// attribution: only the already verified retained summaries may appear as
+// additional evidence. Keep the approved answer in full, without cutting
+// through a sentence or a word. Bibliography entries are actual read rows.
+fn research_paragraphs(answer:&str)->Option<Vec<Value>>{
+ let text=answer.split_whitespace().collect::<Vec<_>>().join(" ");
+ if text.is_empty()||text.chars().count()>3600||text.contains("://")||text.contains('@')||text.chars().any(|c|c.is_control()){return None}
+ let mut parts=Vec::new();let mut start=0;
+ // A period inside ratings, dates or abbreviations followed by lowercase
+ // text is not a paragraph break. The words/punctuation stay unchanged.
+ for (i,c) in text.char_indices(){
+  if !matches!(c,'.'|'!'|'?')||!text[i+c.len_utf8()..].starts_with(' '){continue}
+  let rest=&text[i+c.len_utf8()+1..];if !rest.chars().next().is_some_and(char::is_uppercase){continue}
+  let candidate=&text[start..i+c.len_utf8()];let target=if parts.is_empty(){140}else{300};
+  if candidate.trim().chars().count()>=target{parts.push(json!({"kind":"paragraph","text":candidate.trim()}));start=i+c.len_utf8()+1;}
+ }
+ if !text[start..].trim().is_empty(){parts.push(json!({"kind":"paragraph","text":text[start..].trim()}));}
+ (!parts.is_empty()).then_some(parts)
+}
+fn reviewed_scout_document(data:&Value,answer:&str,items:&[Value])->Option<Vec<Value>>{
+ if data["bron_type"]!="scout"||data["review_status"]!="beoordeeld"||data["comparison_pending"]==true{return None}
+ let answer=data["reviewed_memo_answer"].as_str().unwrap_or(answer);
+ let mut blocks=research_paragraphs(answer)?;
+ let mut links=Vec::new();let mut evidence=Vec::new();let mut seen=std::collections::BTreeSet::new();let mut remaining=3000usize;
+ // The broad comparison pipeline already selects the final independently
+ // reviewed evidence rows alongside its answer. Other search memos use only
+ // actually consulted pages, never a search snippet as an evidential link.
+ let retained_only=items.iter().any(|v|v["retained_evidence"]==true);
+ for item in items.iter().filter(|v|v["bronstatus"]=="gelezen"&&(!retained_only||v["retained_evidence"]==true)).take(10){
+  let Some(url)=item["url"].as_str()else{continue};let Ok(u)=reqwest::Url::parse(url)else{continue};
+  if u.scheme()!="https"||u.host_str().is_none()||!u.username().is_empty()||u.password().is_some()||u.fragment().is_some()||url.len()>700||!seen.insert(url){continue}
+  let source_title=clean_text(item["titel"].as_str().unwrap_or(""),180);if source_title.is_empty(){continue}
+  let n=links.len()+1;links.push(json!({"kind":"source","text":format!("[{n}] {source_title}"),"url":url}));
+  // Retained paraphrases have already gone through the source and local
+  // independent review. This flag is native capture data, not a model hint.
+  let summary=if item["retained_evidence"]==true{item["broninhoud"].as_str()}else{None};
+  if let Some(summary)=summary.filter(|s|!s.contains("://")&&!s.contains('@')&&!s.chars().any(|c|c.is_control())){
+   let summary=summary.split_whitespace().collect::<Vec<_>>().join(" ");let len=summary.chars().count();
+   // Whole source summaries only, to avoid losing limitations mid-sentence.
+   if len>=30&&len<=1000&&len<=remaining{remaining-=len;
+    let summary=summary.replace(" (official):", " (informatie van de aanbieder):").replace(" (review):", " (onafhankelijke beoordeling):");
+    evidence.push(json!({"kind":"paragraph","text":format!("{summary} [{n}]") }));}
+  }
+ }
+ if links.is_empty(){return None}
+ if !evidence.is_empty(){blocks.push(json!({"kind":"heading","text":"Onderbouwing"}));blocks.extend(evidence);}
+ blocks.push(json!({"kind":"heading","text":"Bronverantwoording"}));blocks.push(json!({"kind":"paragraph","text":"De bevindingen zijn gebaseerd op werkelijk geraadpleegde openbare bronfragmenten. Informatie van aanbieders en onafhankelijke ervaringen hebben elk hun eigen context; volledigheid van elke publicatie is niet gegarandeerd."}));
+ blocks.extend(links);Some(blocks)
+}
 fn research_job(query:&str,data:&Value,answer:&str)->Option<Job>{
     if data["comparison_pending"]==true{return None}
     if data["beschikbaar"]!=true{return None}
@@ -372,6 +422,11 @@ fn research_job(query:&str,data:&Value,answer:&str)->Option<Job>{
     let first=items.first()?;let recipe=data["bron_type"]=="recept";let scout=data["bron_type"]=="scout";
     let title=if recipe{generated_title(&clean_text(first["titel"].as_str()?,120),true)}else{crate::memo_writer::editorial_title(query)};if !title_ok(&title){return None}
     let mut blocks=Vec::new();
+    if scout&&data["review_status"]=="beoordeeld"{
+        let blocks=reviewed_scout_document(data,answer,items)?;
+        let subtitle=if data["review_comparison"]==true{"Vergelijking en advies"}else{"Onderzoeksbevindingen"};
+        return Some(Job::Create{title:title.clone(),label:label(&title,&title),subtitle:subtitle.into(),blocks,media_context:public_media_context(query,data,items),research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)})
+    }
     if recipe{
         let ingredients=first["ingrediënten"].as_array()?;let instructions=first["bereiding"].as_array()?;
         let count=|items:&Vec<Value>|items.iter().filter(|v|v.as_str().is_some_and(|t|!t.trim_end().ends_with(':'))).count();
@@ -626,6 +681,17 @@ pub(crate) fn configure(cfg:&mut Value){let p=cfg["system_prompt"].as_str().unwr
     let data=json!({"beschikbaar":true,"bron_type":"scout","items":[{"titel":"Fictieve openbare bron","url":"https://example.invalid/bron","bronstatus":"gelezen","broninhoud":"RAW_EXCERPT_FIXTURE"},{"titel":"Fictieve ervaring","url":"https://example.invalid/ervaren","bronstatus":"zoekfragment","brontype":"ervaringsbericht","samenvatting_zoekresultaat":"RAW_SNIPPET_FIXTURE"}]});
     let Some(Job::Create{blocks,..})=research_job("Fictief onderzoek",&data,"Gecontroleerde samenvatting")else{panic!("Geen onderzoeksnotitie")};
     let out=json!(blocks).to_string();assert!(out.contains("Gecontroleerde samenvatting"));assert!(out.contains("Bronpagina gedeeltelijk geraadpleegd"));assert!(out.contains("Alleen zoekfragment"));assert!(out.contains("persoonlijke ervaring"));assert!(!out.contains("RAW_EXCERPT_FIXTURE"));assert!(!out.contains("RAW_SNIPPET_FIXTURE"));assert_eq!(blocks.iter().filter(|b|b["kind"]=="source").count(),2);
+}
+#[test]fn reviewed_scout_memo_has_prose_and_read_evidence_not_a_link_inventory(){
+ let answer="Voor een weekend met een jongvolwassene past een fictief park met actieve recreatie en een rustige verblijfsomgeving beter bij het doel. De bevestigde voorzieningen verschillen per park en de ervaringen van bezoekers zijn niet allemaal positief. Daarom verdient het park met het passende aanbod een voorkeur, zonder een garantie over de actuele beschikbaarheid. Deze afweging is een aanbeveling op basis van de geraadpleegde gegevens, niet een algemene ranglijst.";
+ let d=json!({"beschikbaar":true,"bron_type":"scout","review_status":"beoordeeld","review_comparison":true,"items":[{"titel":"Fictieve aanbieder","url":"https://fixture.invalid/a","bronstatus":"gelezen","retained_evidence":true,"broninhoud":"Park A (official): Het gecontroleerde aanbod bevat een sportvoorziening."},{"titel":"Fictieve onafhankelijke beoordeling","url":"https://reviews.invalid/a","bronstatus":"gelezen","retained_evidence":true,"broninhoud":"Park A (review): Bezoekers meldden wisselende ervaringen met de rust in het park."},{"titel":"Onbeoordeeld fragment","url":"https://fixture.invalid/snippet","bronstatus":"zoekfragment","broninhoud":"UNAPPROVED_RAW"},{"titel":"Onbeoordeelde ruwe pagina","url":"https://fixture.invalid/raw","bronstatus":"gelezen","broninhoud":"UNAPPROVED_PAGE"}]});
+ let Some(Job::Create{blocks,subtitle,..})=research_job("Fictieve parken",&d,answer)else{panic!("missing reviewed memo")};
+ assert_eq!(subtitle,"Vergelijking en advies");assert_eq!(blocks[0]["kind"],"paragraph");
+ let paragraphs=blocks.iter().take_while(|b|b["kind"]=="paragraph").map(|b|b["text"].as_str().unwrap()).collect::<Vec<_>>();assert!(paragraphs.len()>=2);assert_eq!(paragraphs.join(" "),answer);
+ let out=json!(blocks).to_string();assert!(out.contains("sportvoorziening")&&out.contains("onafhankelijke beoordeling")&&out.contains("wisselende ervaringen"));assert!(!out.contains("UNAPPROVED")&&!out.contains("Gevonden bronnen")&&!out.contains("Alleen zoekfragment")&&!out.contains("Bronpagina gedeeltelijk geraadpleegd"));
+ assert_eq!(blocks.iter().filter(|b|b["kind"]=="source").count(),2);assert!(blocks.iter().all(|b|block_ok(b,false)));
+ let mut pending=d.clone();pending["comparison_pending"]=json!(true);assert!(research_job("Fictieve parken",&pending,answer).is_none());
+ let mut full=d.clone();full["reviewed_memo_answer"]=json!(answer);let Job::Create{blocks:full_blocks,..}=research_job("Fictieve parken",&full,"Korte spraakweergave.").unwrap()else{panic!()};assert_eq!(full_blocks,blocks);
 }
 #[cfg(test)]pub(crate) fn verify_combined_recipe_fixture(phrase:&str,data:&Value){assert!(combined_intent(phrase));let Some(Job::Create{title,blocks,..})=research_job(phrase,data,data["recept_spraak"].as_str().unwrap_or(""))else{panic!("no note shape from actual source")};assert!(title.to_lowercase().contains("lasagne"));assert!(blocks.iter().any(|b|b["kind"]=="heading"&&b["text"]=="Ingrediënten"));assert!(blocks.iter().any(|b|b["kind"]=="heading"&&b["text"]=="Bereiding"));assert!(blocks.iter().any(|b|b["kind"]=="source"&&b["url"].as_str().is_some_and(|u|u.starts_with("https://"))));println!("Isolated Docs payload verified: {} body blocks; no Google write",blocks.len());}
 

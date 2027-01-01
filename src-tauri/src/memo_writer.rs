@@ -78,7 +78,7 @@ fn selection(subtitle:&str,blocks:&[Value],research:bool)->Vec<usize>{
     let mut selected=Vec::new();let mut total=0;let mut heading="";
     for (i,b) in blocks.iter().enumerate(){
         if matches!(b["kind"].as_str(),Some("heading"|"subheading")){heading=b["text"].as_str().unwrap_or("");continue}
-        if b["kind"]!="paragraph"||b.get("url").is_some()||b.get("media").is_some()||research&&!matches!(heading,"Onderzoeksuitkomst"|"Samenvatting"|"Inleiding"){continue}
+        if b["kind"]!="paragraph"||b.get("url").is_some()||b.get("media").is_some()||research&&!matches!(heading,""|"Onderzoeksuitkomst"|"Samenvatting"|"Inleiding"){continue}
         let Some(t)=b["text"].as_str()else{continue};let len=t.chars().count();if editable_text(t)&&total+len<=MAX_INPUT{selected.push(i);total+=len;if selected.len()==MAX_SELECTED{break}}
     }
     selected
@@ -132,9 +132,14 @@ fn approved(v:&Value)->bool{v.as_object().is_some_and(|o|o.len()==1)&&v["besluit
 pub(crate) async fn prepare(owner:&str,title:&str,subtitle:&str,blocks:&[Value],research:bool,budget:u64)->Option<Vec<Value>>{
     let research=research||subtitle.to_lowercase().contains("onderzoek")||blocks.iter().any(|b|b["kind"]=="source");
     let selected=selection(subtitle,blocks,research);if selected.is_empty()||budget<2||!crate::verified_work_owner(owner){return None}
-    let job=crate::office::begin(owner,"schrijven")?;let began=Instant::now();let limit=Duration::from_secs(budget.min(20));
-    let _slot=match crate::hermes::slot().try_lock(){Ok(v)=>v,Err(_)=>{crate::office::record_monitor_problem(owner,"schrijven",false);crate::office::log_event(owner,"schrijven","write_failed","Tekstbewerking niet uitgevoerd","Het lokale model was bezet; de bevestigde oorspronkelijke tekst blijft behouden.",true);return None}};
-    let writer_time=(budget.min(20)*2/3).max(1);let proposed=tokio::time::timeout(Duration::from_secs(writer_time),crate::office::writer_local_spec(WRITE,payload(title,subtitle,blocks,&selected,&job.instruction,research),schema(),writer_time)).await.ok().flatten();
+    let job=crate::office::begin(owner,"schrijven")?;let began=Instant::now();let detached=research&&budget>20;let limit=Duration::from_secs(if detached{budget.min(40)}else{budget.min(20)});
+    // Explicitly requested detached research products may wait briefly for
+    // their local model rather than irrecoverably failing the write package
+    // while an unrelated background agent is active. Foreground authoring
+    // still keeps the original short, nonqueued limit.
+    let slot=if detached{crate::hermes::foreground_slot(Duration::from_secs((budget/5).clamp(4,8))).await}else{crate::hermes::slot().try_lock().ok()};
+    let Some(_slot)=slot else{crate::office::record_monitor_problem(owner,"schrijven",false);crate::office::log_event(owner,"schrijven","write_failed","Tekstbewerking niet uitgevoerd","Het lokale model was bezet; de bevestigde oorspronkelijke tekst blijft behouden.",true);return None};
+    let writer_time=(limit.saturating_sub(began.elapsed()).as_secs()*2/3).max(1);let proposed=tokio::time::timeout(Duration::from_secs(writer_time),crate::office::writer_local_spec(WRITE,payload(title,subtitle,blocks,&selected,&job.instruction,research),schema(),writer_time)).await.ok().flatten();
     if !crate::verified_work_owner(owner){return None}let _sam=crate::office::begin(owner,"sam")?;
     let Some(proposed)=proposed else{crate::office::record_monitor_problem(owner,"schrijven",false);crate::office::log_event(owner,"schrijven","write_failed","Tekstbewerking niet uitgevoerd","De lokale schrijver gaf niet tijdig een bevestigd voorstel; de oorspronkelijke tekst blijft intact.",true);return None};
     let Some(result)=apply_plan(blocks,&selected,&proposed,research)else{crate::office::record_writer_review(owner,&job.instruction,"blijvende_afwijking");crate::office::log_event(owner,"schrijven","write_rejected","Tekstvoorstel afgewezen","Sam kon bronfeiten of de bestaande blokstructuur niet veilig bevestigen; de oorspronkelijke tekst blijft intact.",true);return None};

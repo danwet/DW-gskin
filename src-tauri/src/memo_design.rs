@@ -96,7 +96,7 @@ fn fallback_photo(title:&str,subtitle:&str,blocks:&[Value],instruction:&str,publ
     let Some(subject)=public_subject.filter(|s|safe_photo_topic(s,public_subject))else{return PhotoRecommendation::Geen};let (_,procedural,sections)=shape(blocks);
     // Existing public provenance plus a substantive visually meaningful
     // document, not a photo mandate or new private query.
-    let tags=format!("{title} {subtitle}").to_lowercase();let visual=procedural||["recept","architectuur","bezienswaardigheid","landschap","reisgids","kunst","natuur","gebouw","gerecht"].iter().any(|w|tags.contains(w));
+    let tags=format!("{title} {subtitle}").to_lowercase();let visual=procedural||["recept","architectuur","bezienswaardigheid","landschap","reisgids","reisbestemming","vakantiepark","vakantiebestemming","kunst","natuur","gebouw","gerecht"].iter().any(|w|tags.contains(w));
     if visual&&sections>=1{PhotoRecommendation::Zoeken(subject.into())}else{PhotoRecommendation::Geen}
 }
 pub(crate) fn photo_index(blocks:&[Value],style:&Value)->usize{
@@ -210,6 +210,23 @@ fn ordered_design_constraints(scope:Option<&str>,rules:&str,profile:&str)->(Stri
  let visual=[scope.unwrap_or(""),palette.as_str()].iter().filter(|v|!v.is_empty()).copied().collect::<Vec<_>>().join("\n");
  (constraints,photo,visual)
 }
+// A long-form research article is meant to be read as a document, not a
+// dashboard full of colored cards. Apply the established owner preferences
+// to the actual paragraph hierarchy while allowing title, paper, fonts,
+// accent, image inclusion and composition to remain individually designed.
+fn flowing_research_style(mut style:Value,subtitle:&str,blocks:&[Value],scope:Option<&str>,constraints:&str,visual:&str)->Value{
+ if scope.is_some()||style["version"]!=2||!matches!(subtitle,"Vergelijking en advies"|"Onderzoeksbevindingen")||!blocks.first().is_some_and(|b|b["kind"]=="paragraph"){return style}
+ let explicit_panel=["met panelen","gekleurde kaders","hoofdstukken in vlakken"].iter().any(|w|visual.to_lowercase().contains(w));
+ if !explicit_panel||clean_paper_scope(visual){
+  style["layout"]=json!("stack");style["detailTreatment"]=json!("plain");
+  if style["sectionTreatment"]=="tint"{style["sectionTreatment"]=json!("rule");}
+  if style["leadTreatment"]=="callout"{style["leadTreatment"]=json!("editorial");}
+ }
+ if !compact_instruction(constraints){style["bodySize"]=json!(style["bodySize"].as_i64().unwrap_or(11).max(11));style["lineSpacing"]=json!(style["lineSpacing"].as_i64().unwrap_or(125).max(125));style["paragraphSpace"]=json!(style["paragraphSpace"].as_i64().unwrap_or(6).max(6));}
+ // New photos are naturally sized with their verified aspect ratio; right
+ // aligned 8pt credits are applied in the normal provider style path.
+ style["imageWidth"]=json!("natural");style["creditStyle"]=json!("endSmall");style
+}
 async fn prepare_for(owner:&str,title:&str,subtitle:&str,blocks:&[Value],research:bool,public_subject:Option<&str>,prior_style:Option<&Value>,scope:Option<&str>,budget:u64)->Option<PreparedDesign>{
     let job=crate::office::begin(owner,"ontwerp")?;if !crate::verified_work_owner(owner){return None}
     if !valid_blocks(blocks){let _sam=crate::office::begin(owner,"sam")?;crate::office::record_designer_plan_review(owner,&job.instruction,"blijvende_afwijking");crate::office::log_event(owner,"ontwerp","design_failed","Memo-ontwerp niet bevestigd","Sam kon de bestaande documentstructuur niet veilig goedkeuren.",true);return None;}
@@ -231,7 +248,7 @@ async fn prepare_for(owner:&str,title:&str,subtitle:&str,blocks:&[Value],researc
             (if valid_style{spec["designSpec"].clone()}else{fallback(title,subtitle,blocks,&constraints)},proposed_photo.unwrap_or_else(||default_photo.clone()),"gecorrigeerd","Sam stuurde ontwerp of beeldkeuze eenmaal bij binnen de veilige grenzen.")
         }
     }else{(fallback(title,subtitle,blocks,&constraints),default_photo.clone(),"goedgekeurd","Lokale ontwerpanalyse was niet tijdig beschikbaar; Sam controleerde de bij de echte structuur passende opmaak en veilige eventuele beeldkeuze.")};
-    let design=redesign_style(design,prior_style,if visual.is_empty(){scope}else{Some(visual.as_str())},blocks);let photo=if has_image{PhotoRecommendation::Bestaand}else if photo_preference==Some(false){PhotoRecommendation::Geen}else if (scope.is_some()||photo_preference==Some(true))&&public_subject.is_some(){default_photo}else{photo};
+    let design=redesign_style(design,prior_style,if visual.is_empty(){scope}else{Some(visual.as_str())},blocks);let design=flowing_research_style(design,subtitle,blocks,scope,&constraints,&visual);let photo=if has_image{PhotoRecommendation::Bestaand}else if photo_preference==Some(false){PhotoRecommendation::Geen}else if (scope.is_some()||photo_preference==Some(true))&&public_subject.is_some(){default_photo}else{photo};
     if !editorial_quality(&design,&constraints,blocks,research)||scope.is_some_and(|s|!redesign_style_requirements(s,&design)){crate::office::record_designer_plan_review(owner,&job.instruction,"blijvende_afwijking");return None}
     if !crate::office::record_designer_plan_review(owner,&job.instruction,status){return None}
     crate::office::log_event(owner,"ontwerp","design_prepared","Memo-ontwerp gereed",method,false);
@@ -289,6 +306,13 @@ pub(crate) fn application(owner:&str,expected:Option<&Value>,actual:Option<&Valu
    assert_eq!(fallback_photo("Een fictief recept","Bereiding",&b,"Geen foto",Some("Fictief gerecht")),PhotoRecommendation::Geen);assert_eq!(fallback_photo("Een fictief recept","Bereiding",&b,"",Some("Fictief gerecht")),PhotoRecommendation::Zoeken("Fictief gerecht".into()));
    let mut legacy=style.clone();legacy["version"]=json!(1);for key in V2_KEYS{legacy.as_object_mut().unwrap().remove(key);}assert!(valid_spec(&legacy));
    style["paperTone"]=json!("black");assert!(!valid_spec(&style));
+ }
+ #[test]fn reviewed_longform_research_has_continuous_readable_paper_and_discreet_credit(){
+ let blocks=vec![json!({"kind":"paragraph","text":"Een inhoudelijke fictieve aanbeveling."}),json!({"kind":"heading","text":"Onderbouwing"}),json!({"kind":"paragraph","text":"Feitelijke bronparafrase."}),json!({"kind":"heading","text":"Bronverantwoording"})];
+ let mut style=fallback("Fictief onderzoek","Vergelijking en advies",&blocks,"");style["layout"]=json!("panels");style["leadTreatment"]=json!("callout");style["sectionTreatment"]=json!("tint");style["detailTreatment"]=json!("structured");style["bodySize"]=json!(10);
+ let result=flowing_research_style(style.clone(),"Vergelijking en advies",&blocks,None,"","");assert!(valid_spec(&result));assert_eq!(result["layout"],"stack");assert_eq!(result["sectionTreatment"],"rule");assert_eq!(result["leadTreatment"],"editorial");assert_eq!(result["detailTreatment"],"plain");assert_eq!(result["textWidth"],Value::Null);assert_eq!(result["bodySize"],11);assert_eq!(result["creditStyle"],"endSmall");assert!(editorial_quality(&result,"",&blocks,true));
+ assert_eq!(flowing_research_style(style.clone(),"Vergelijking en advies",&blocks,Some("Vormgeving wijzigen"),"",""),style);
+ assert_eq!(flowing_research_style(style.clone(),"Een recept",&blocks,None,"",""),style);
  }
  #[test]fn substantive_editorial_quality_requires_visible_design(){let blocks=vec![json!({"kind":"heading","text":"Fictieve kop"}),json!({"kind":"paragraph","text":"Fictieve inhoud. ".repeat(30)}),json!({"kind":"heading","text":"Fictieve tweede kop"})];let mut spec=fallback("Fictief verhaal","",&blocks,"");assert!(editorial_quality(&spec,"",&blocks,true));spec["accent"]=json!("#111111");spec["titleTreatment"]=json!("plain");spec["sectionTreatment"]=json!("plain");assert!(manager_valid(&spec,""));assert!(!editorial_quality(&spec,"",&blocks,true));assert!(editorial_quality(&spec,"zwart-wit",&blocks,true));}
 
