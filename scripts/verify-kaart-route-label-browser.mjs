@@ -26,6 +26,10 @@ try {
   if(platform==='web'){await cdp('Page.navigate',{url:'http://127.0.0.1:'+server.address().port+'/?web=1'});}
   await wait(`window.proef?.klaar&&document.querySelector('.focus-kaart-label')&&!document.querySelector('button[aria-label="Route naar je werk"]')?.disabled`);
   assert.equal(await js(`!!document.querySelector('[aria-label="Inboxstatus"]')`),false);
+  const controlOrder=await js(`[...document.querySelectorAll('.focus-kaart-bediening > button.focus-kaart-knop')].map(b=>b.getAttribute('aria-label'))`);
+  assert.deepEqual(controlOrder,['Mijn omgeving','Route naar je werk','Freeze · rustweergave vastleggen','Wereld','Kaartlagen','Wissel naar satellietkaart','Terug naar briefjes']);
+  await click('Kaartlagen');await wait(`!!document.querySelector('.focus-kaart-menu')`);await click('Kaartlagen');await wait(`!document.querySelector('.focus-kaart-menu')`);
+
   // The actual route button and typed native/web adapter set the complete tag.
   const short=await geom();check(short);await click('Route naar je werk');await wait('document.querySelector(".focus-kaart-label")?.textContent==="Route naar je werk · 125 min"');const long=await geom();check(long);assert(long.tagWidth>180&&long.tagWidth>short.tagWidth&&long.lines===1,JSON.stringify({short,long}));
   await js("document.querySelector('.gskin2-columns').dataset.linksWeg='false'");const pinned=await geom();check(pinned);assert(pinned.toolbarLeft>=pinned.viewportLeft+426,JSON.stringify(pinned));

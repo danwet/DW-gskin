@@ -568,7 +568,7 @@ pub(crate) fn ensure_research_continuation_worker(owner:&str){
                 recovered=true;
                 if let Ok(mut pending)=AUTO_RESEARCH_INTERRUPTED.lock(){pending.retain(|(o,r)|o!=&owner||!observed.contains(r));}
             }
-            let (reference,root,product,due,redesign)=match crate::assignment_register::next_auto_research(&owner){
+            let (reference,root,product,due,redesign,fresh_operation)=match crate::assignment_register::next_auto_research(&owner){
                 Ok(Some(next))=>{known_pending=true;next},
                 Ok(None)=>{known_pending=false;continuation_gate(&owner,&mut gates,"idle");continuation_wait(60).await;continue},
                 Err(reason)=>{continuation_gate(&owner,&mut gates,reason);continuation_wait(30).await;continue},
@@ -579,7 +579,17 @@ pub(crate) fn ensure_research_continuation_worker(owner:&str){
             if RESEARCH_JOBS.lock().ok().is_none_or(|j|!j.is_empty()){continuation_gate(&owner,&mut gates,"research_active");continuation_wait(30).await;continue}
             if !seed.complete||!recovered{continuation_wait(1).await;continue}
             if crate::assignment_register::expire_auto_research(&owner,&root){let (question,answer)=if redesign.is_some(){("Vormgeving bestaande memo","Na de afgesproken ontwerppogingen kon ik de vormgeving niet betrouwbaar afronden. De bestaande memo is ongewijzigd.")}else{("Onderzoeksuitkomst","Na de beschikbare zoek- en controlepogingen binnen de afgesproken onderzoekstijd kon ik geen betrouwbaar eindresultaat bevestigen.")};emit_research_with_map(&owner,RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1,"web",question,answer,json!([]),Value::Null,false,None,true,false,Some(&root));continue}
-            if let Some(expected)=redesign{
+            if let Some(expected)=fresh_operation{
+                if !crate::notes_voice::ready(&owner){continuation_gate(&owner,&mut gates,"notes_not_ready");continuation_wait(30).await;continue}
+                let id=RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1;
+                if let Some(operation)=crate::assignment_register::claim_fresh_prewrite_handoff(&owner,&reference).filter(|op|op==&expected){
+                    if let crate::notes_voice::RetainedMemoClaim::Ready{token,..}=crate::notes_voice::claim_recovered_operation(&owner,id,&root,&operation,false){
+                        if !emit_research_with_map_checked(&owner,id,"web","Bevestigd onderzoeksproduct","Onderzoek voor je memo verwerkt.",json!([]),Value::Null,true,Some(token),false,false,Some(&root)){
+                           crate::notes_voice::cancel_background();let _=crate::assignment_register::defer_fresh_prewrite_handoff(&owner,&root);
+                        }
+                    }else{let _=crate::assignment_register::defer_fresh_prewrite_handoff(&owner,&root);}
+                }
+            }else if let Some(expected)=redesign{
                 // An owner-approved queued redesign is not a new request.
                 // Do not consume an attempt merely because Docs is still
                 // restoring its previously granted folder connection.
@@ -1826,6 +1836,13 @@ fn launch_claimed_native_research(owner:String,reference:&str,identity:String,id
                     if capture.as_ref().is_some_and(|d|d["entity_choices"].is_array()){
                         if note_requested{crate::notes_voice::cancel_background();}
                         emit_research_with_map(&owner,id,&retry.mode,&retry.question,&answer,json!([]),Value::Null,false,None,false,false,Some(&retry.root_id));return;
+                    }
+                    // A confirmed retained Scout memo already has the exact
+                    // owner-approved body. Hand it off through the durable
+                    // product queue while the root is still running, not a
+                    // second composition or an unacknowledged volatile event.
+                    if complete&&retry.memo_create&&retry.memo==Some(true)&&crate::assignment_register::queue_verified_prepared_product(&owner,&retry.root_id){
+                        crate::notes_voice::release_research_background(&owner,id);wake_research_continuation(&owner);return;
                     }
                     if note_requested{
                         let result=crate::notes_voice::finish_background(&owner,id,capture.as_ref(),&answer,Some(&retry.root_id));let pending=result.as_ref().is_some_and(|(_,p)|*p);let token=result.filter(|(_,p)|!*p).map(|(t,_)|t);

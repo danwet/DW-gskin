@@ -355,12 +355,39 @@ impl Ledger{
   let ids=self.effective_children(root).iter().filter(|c|matches!(c.state.as_str(),"running"|"accepted")).map(|c|c.id.clone()).collect::<Vec<_>>();for id in ids{self.change(t,&id,"unknown","interrupted")?;}
   let r=&mut self.rows[i];r.state="awaiting_daan".into();r.evidence="partial_result".into();r.boot=boot()?.into();r.updated=t;let deadline=r.auto_started?.saturating_add(auto_horizon(r));r.auto_due=Some(t.saturating_add(auto_delay(r)).min(deadline));Some(r.clone())
  }
+ // Recover only the exact already-approved fresh-create operation whose
+ // retained Scout proof is still current and which has never staged a
+ // provider outbound payload. No other document or operation can qualify.
+ fn fresh_prewrite_handoff(&self,t:u64,r:&Row)->Option<String>{
+  if r.parent.is_some()||r.origin!="native"||r.kind!="research"||r.revision_of.is_some()||!r.research.as_ref().is_some_and(|i|i.memo&&i.memo_create)||!r.decision.as_ref().is_some_and(|d|d.phase=="claimed"&&d.approved_action.as_deref()==Some("memo")&&d.approved_at.is_some())||r.entity_ambiguity.as_ref().is_some_and(|a|a.selected.is_none()){return None}
+  let prepared=self.prepared_valid(t,r)?;if prepared.partial||!matches!(serde_json::from_value::<crate::notes_voice::Job>(prepared.job.clone()).ok()?,crate::notes_voice::Job::Create{..}){return None}
+  let children=self.effective_children(&r.id);let [c]=children.as_slice()else{return None};if c.state!="confirmed"||c.evidence!="result_ready"||c.operation.is_some()||c.operation_record.is_some(){return None}
+  let op=r.operation.as_ref()?;if !opaque(op){return None}let o=r.operation_record.as_ref().filter(|o|o.id==*op&&matches!(o.phase.as_str(),"prepared"|"prewrite_failed")&&o.outbound.is_none()&&o.outbound_at.is_none()&&o.provider_id.is_none()&&o.revision.is_none()&&o.verified_at.is_none()&&o.postit_at.is_none()&&o.feedback_at.is_none()&&o.current_base.is_none())?;
+  if let Some(job)=o.job.as_ref(){
+   let at=o.job_at?;if at>t||t-at>PREPARED_TTL{return None}
+   // The original durable bind can differ only in its creation timestamp.
+   // A changed title, facts, sources, media context or other fields rejects.
+   let mut bound=job.clone();let mut retained=prepared.job.clone();
+   bound.get_mut("Create")?.as_object_mut()?.remove("research_at");retained.get_mut("Create")?.as_object_mut()?.remove("research_at");if bound!=retained{return None}
+  }else if o.job_at.is_some(){return None}
+  Some(op.clone())
+ }
+ fn restore_fresh_prewrite_handoff(&mut self,t:u64,root:&str,observed:bool)->Option<Row>{
+  let i=self.rows.iter().position(|r|r.id==root)?;let r=&self.rows[i];if !(r.state=="unknown"&&r.evidence=="interrupted"||observed&&r.state=="running")||r.auto_due.is_some()||r.auto_started.is_none()||auto_expired(r,t){return None}self.fresh_prewrite_handoff(t,r)?;
+  let r=&mut self.rows[i];let prepared=r.prepared.as_ref()?;let record=r.operation_record.as_mut()?;if record.job.is_none(){record.job=Some(prepared.job.clone());record.job_at=Some(prepared.stored)}record.updated=t;r.state="awaiting_daan".into();r.evidence="partial_result".into();r.boot=boot()?.into();r.auto_due=Some(t);r.updated=t;Some(r.clone())
+ }
+ fn claim_fresh_prewrite_handoff(&mut self,t:u64,reference:&str)->Option<(Row,String)>{
+  let r=self.rows.iter().find(|r|r.reference==reference&&r.parent.is_none())?;if r.state!="awaiting_daan"||r.auto_due.is_none_or(|due|due>t)||auto_expired(r,t){return None}let op=self.fresh_prewrite_handoff(t,r)?;let root=r.id.clone();self.change(t,&root,"running","work_started")?;let r=self.rows.iter_mut().find(|r|r.id==root)?;r.auto_due=None;r.updated=t;Some((r.clone(),op))
+ }
+ fn defer_fresh_prewrite_handoff(&mut self,t:u64,root:&str)->Option<Row>{
+  let r=self.rows.iter().find(|r|r.id==root&&r.state=="running"&&r.auto_due.is_none())?;if auto_expired(r,t){return None}self.fresh_prewrite_handoff(t,r)?;let r=self.rows.iter_mut().find(|r|r.id==root)?;r.state="awaiting_daan".into();r.evidence="partial_result".into();r.auto_due=Some(t.saturating_add(30));r.updated=t;Some(r.clone())
+ }
  fn auto_eligible(&self,r:&Row,t:u64)->bool{
   if r.parent.is_some()||r.origin!="native"||r.kind!="research"||r.state!="awaiting_daan"||!auto_budget(r)||r.auto_started.is_some_and(|start|t.saturating_sub(start)>=auto_horizon(r))||r.entity_ambiguity.as_ref().is_some_and(|a|a.selected.is_none()){return false}
   if r.revision_of.is_some(){return self.stopped_redesign(r).is_some()}
   let Some(intent)=r.research.as_ref()else{return false};
   if intent.memo&&(!intent.memo_create||!r.decision.as_ref().is_some_and(|d|d.approved_action.as_deref()==Some("memo")&&d.approved_at.is_some())){return false}
-  if r.operation.is_some()&&self.stopped_memo(r).is_none(){return false}
+  if r.operation.is_some(){if self.fresh_prewrite_handoff(t,r).is_some(){return true}if self.stopped_memo(r).is_none(){return false}}
   self.retry_checked(&r.reference).is_ok()||r.operation.is_none()&&intent.memo_create&&self.prepared_valid(t,r).is_some()
  }
  // Recover only an actual already-claimed automatic public search. An
@@ -426,11 +453,21 @@ impl Ledger{
   // approval, original deadline/operation and worker claim stay unchanged.
   if r.auto_due.is_some_and(|due|due>t){r.auto_due=Some(t);r.updated=t;}Some(r.clone())
  }
+ // Hand off a fully reviewed, already retained new memo before attempting a
+ // volatile WebView token. The live search root is still running; the generic
+ // prepared_available predicate intentionally only accepts waiting roots.
+ fn queue_verified_prepared_product(&mut self,t:u64,root:&str)->Option<Row>{
+  let r=self.rows.iter().find(|r|r.id==root&&r.parent.is_none())?;
+  if r.origin!="native"||r.kind!="research"||r.revision_of.is_some()||r.state!="running"||r.operation.is_some()||r.operation_record.is_some()||r.auto_product_claimed||!r.research.as_ref().is_some_and(|i|i.memo&&i.memo_create)||!r.decision.as_ref().is_some_and(|d|d.phase=="approved"&&d.approved_action.as_deref()==Some("memo")&&d.approved_at.is_some())||!self.prepared_valid(t,r).is_some_and(|p|!p.partial){return None}
+  let child=self.effective_children(root);let [c]=child.as_slice()else{return None};if c.state!="confirmed"||c.evidence!="result_ready"||c.operation.is_some()||c.operation_record.is_some(){return None}
+  self.queue_auto(t,root)?;
+  let r=self.rows.iter_mut().find(|r|r.id==root)?;r.auto_due=Some(t);r.updated=t;Some(r.clone())
+ }
  fn queue_auto(&mut self,t:u64,root:&str)->Option<Row>{
   let i=self.rows.iter().position(|r|r.id==root&&r.parent.is_none())?;
   if self.rows[i].state=="running"{self.change(t,root,"awaiting_daan","partial_result")?;}
   if !self.auto_eligible(&self.rows[i],t){return None}
-  if self.rows[i].auto_due.is_none(){let actionable_local=self.effective_children(root).iter().any(|c|c.role=="kwaliteit"&&c.kind=="quality"&&c.state=="awaiting_daan")&&(self.stopped_memo(&self.rows[i]).is_some()||self.stopped_redesign(&self.rows[i]).is_some());if sustained_root(&self.rows[i]){if self.rows[i].operation.is_some()&&actionable_local{self.rows[i].auto_no_progress=self.rows[i].auto_no_progress.saturating_add(1);if !auto_budget(&self.rows[i]){return None}}let unrecorded=self.effective_children(root).iter().find(|c|c.role=="onderzoek"&&c.kind=="research"&&matches!(c.state.as_str(),"failed"|"awaiting_daan")&&c.comparison_round.is_none()).map(|c|c.id.clone());if let Some(id)=unrecorded{if let Some(c)=self.rows.iter_mut().find(|r|r.id==id){c.comparison_round=Some("no_progress".into());}self.rows[i].auto_no_progress=self.rows[i].auto_no_progress.saturating_add(1);if !auto_budget(&self.rows[i]){return None}}}let progressed=self.rows[i].operation.is_none()&&self.effective_children(root).iter().any(|c|c.role=="onderzoek"&&c.kind=="research"&&matches!(c.comparison_round.as_deref(),Some("progress"|"review_ready"))&&matches!(c.state.as_str(),"awaiting_daan"|"confirmed"));let r=&mut self.rows[i];let initial=if r.revision_of.as_ref().is_some_and(|x|x.design_only){r.decision.as_ref().and_then(|d|d.approved_at).unwrap_or(t).min(t)}else{t};let start=*r.auto_started.get_or_insert(initial);let delay=if actionable_local||progressed&&sustained_root(r){60}else{auto_delay(r)};r.auto_due=Some(t.saturating_add(delay).min(start.saturating_add(auto_horizon(r))));r.updated=t;}
+  if self.rows[i].auto_due.is_none(){let actionable_local=self.effective_children(root).iter().any(|c|c.role=="kwaliteit"&&c.kind=="quality"&&c.state=="awaiting_daan")&&(self.stopped_memo(&self.rows[i]).is_some()||self.stopped_redesign(&self.rows[i]).is_some());if sustained_root(&self.rows[i]){if self.rows[i].operation.is_some()&&actionable_local{self.rows[i].auto_no_progress=self.rows[i].auto_no_progress.saturating_add(1);if !auto_budget(&self.rows[i]){return None}}let unrecorded=self.effective_children(root).iter().find(|c|c.role=="onderzoek"&&c.kind=="research"&&matches!(c.state.as_str(),"failed"|"awaiting_daan")&&c.comparison_round.is_none()).map(|c|c.id.clone());if let Some(id)=unrecorded{if let Some(c)=self.rows.iter_mut().find(|r|r.id==id){c.comparison_round=Some("no_progress".into());}self.rows[i].auto_no_progress=self.rows[i].auto_no_progress.saturating_add(1);if !auto_budget(&self.rows[i]){return None}}}let progressed=self.rows[i].operation.is_none()&&self.effective_children(root).iter().any(|c|c.role=="onderzoek"&&c.kind=="research"&&matches!(c.comparison_round.as_deref(),Some("progress"|"review_ready"))&&matches!(c.state.as_str(),"awaiting_daan"|"confirmed"));let local_review=self.rows[i].operation.is_none()&&self.effective_children(root).iter().any(|c|c.role=="onderzoek"&&c.kind=="research"&&c.comparison_round.as_deref()==Some("local_review")&&matches!(c.state.as_str(),"awaiting_daan"|"confirmed"));let r=&mut self.rows[i];let initial=if r.revision_of.as_ref().is_some_and(|x|x.design_only){r.decision.as_ref().and_then(|d|d.approved_at).unwrap_or(t).min(t)}else{t};let start=*r.auto_started.get_or_insert(initial);let delay=if local_review&&sustained_root(r){15}else if progressed&&sustained_root(r){10}else if actionable_local{60}else{auto_delay(r)};r.auto_due=Some(t.saturating_add(delay).min(start.saturating_add(auto_horizon(r))));r.updated=t;}
   Some(self.rows[i].clone())
  }
  fn expire_auto(&mut self,t:u64,root:&str)->Option<(Vec<Row>,Option<String>)>{
@@ -499,7 +536,7 @@ impl Ledger{
   if !self.effective_children(&parent.id).iter().any(|r|r.id==child){return None}self.rows.iter().position(|r|r.id==child&&r.role=="onderzoek"&&r.kind=="research"&&matches!(r.state.as_str(),"running"|"confirmed"|"awaiting_daan"))
  }
  fn comparison_round(&mut self,root:&str,child:&str,phase:&str)->Option<()>{
-  if !matches!(phase,"progress"|"review_ready"|"no_progress"){return None}let parent=self.rows.iter().find(|r|r.id==root&&r.parent.is_none()&&r.origin=="native"&&r.revision_of.is_none()&&r.operation.is_none()&&r.state=="running")?;let intent=parent.research.as_ref()?;if !crate::public_info::sustained_research_scope(&intent.mode,&intent.query,&intent.question){return None}let i=self.scout_child(root,child)?;let c=&mut self.rows[i];if c.state!="running"||c.comparison_round.is_some(){return None}c.comparison_round=Some(phase.into());let parent=self.rows.iter_mut().find(|r|r.id==root)?;parent.auto_no_progress=if phase=="no_progress"{parent.auto_no_progress.saturating_add(1)}else{0};Some(())
+  if !matches!(phase,"progress"|"review_ready"|"local_review"|"no_progress"){return None}let parent=self.rows.iter().find(|r|r.id==root&&r.parent.is_none()&&r.origin=="native"&&r.revision_of.is_none()&&r.operation.is_none()&&r.state=="running")?;let intent=parent.research.as_ref()?;if !crate::public_info::sustained_research_scope(&intent.mode,&intent.query,&intent.question){return None}let i=self.scout_child(root,child)?;let c=&mut self.rows[i];if c.state!="running"||c.comparison_round.is_some(){return None}c.comparison_round=Some(phase.into());let parent=self.rows.iter_mut().find(|r|r.id==root)?;parent.auto_no_progress=if matches!(phase,"no_progress"|"local_review"){parent.auto_no_progress.saturating_add(1)}else{0};Some(())
  }
  fn progress(&mut self,t:u64,root:&str,child:&str,phase:&str,batches:u32,candidates:u32,inspected:u32)->Option<()>{
   if !matches!(phase,"searching"|"reading"|"evaluating"|"completed"|"partial")||batches>24||candidates>240||inspected>candidates{return None}let i=self.scout_child(root,child)?;
@@ -854,7 +891,7 @@ fn pending_reason(v:&Ledger,r:&Row)->Option<&'static str>{
 }
 fn continuation_meta(v:&Ledger,r:&Row)->Option<(u64,&'static str)>{
  let root=if r.parent.is_none(){r}else{let root=v.rows.iter().find(|p|r.parent.as_ref()==Some(&p.id))?;if !v.effective_children(&root.id).iter().any(|c|c.id==r.id)||if root.revision_of.as_ref().is_some_and(|t|t.design_only){!matches!(r.role.as_str(),"ontwerp"|"kwaliteit")}else{r.role!="onderzoek"}{return None}root};
- let due=root.auto_due.filter(|_|root.state=="awaiting_daan")?;Some((due,if root.revision_of.as_ref().is_some_and(|t|t.design_only){"ontwerp"}else if root.operation.is_none()&&root.research.as_ref().is_some_and(|i|i.memo&&i.memo_create)&&root.prepared.is_some(){"sam"}else{"onderzoek"}))
+ let due=root.auto_due.filter(|_|root.state=="awaiting_daan")?;Some((due,if root.revision_of.as_ref().is_some_and(|t|t.design_only){"ontwerp"}else if v.fresh_prewrite_handoff(now(),root).is_some()||root.operation.is_none()&&root.research.as_ref().is_some_and(|i|i.memo&&i.memo_create)&&root.prepared.is_some(){"sam"}else{"onderzoek"}))
 }
 fn quality_decision_meta(v:&Ledger,r:&Row)->Option<Value>{
  if r.role!="kwaliteit"||r.state!="failed"||r.evidence!="authorized_fallback"{return None}
@@ -945,6 +982,10 @@ pub(crate) fn start_continuation_now(owner:&str,reference:&str)->bool{
  let (kind,label,detail)=if advanced{("research_continuation_advanced","Vervolg vervroegd","De eigenaar vervroegde de bestaande teamopdracht. Hetzelfde opdracht-ID, mandaat, looptijd en pogingbudget blijven behouden.")}else{("research_continuation_woken","Vervolg opnieuw gewekt","De reeds vervallen planning is opnieuw aan dezelfde werker aangeboden. Er is geen nieuwe opdracht of onderzoekspoging gemaakt.")};crate::agent_log::append_with_reference(owner,"sam",&row.reference,kind,label,detail,false);
  crate::phonic::wake_research_continuation(owner);true
 }
+pub(crate) fn queue_verified_prepared_product(owner:&str,root:&str)->bool{
+ let Some(row)=mutate(owner,|v|v.queue_verified_prepared_product(now(),root))else{return false};
+ audit(owner,&row);crate::agent_log::append_with_reference(owner,"sam",&row.reference,"prepared_product_queued","Gecontroleerde memo gaat naar het team","Bevestigde bevindingen gaan direct naar memo-opmaak, zonder nieuwe Scout-zoekopdracht.",false);true
+}
 pub(crate) fn queue_auto_research(owner:&str,root:&str)->bool{
  let Some(row)=mutate(owner,|v|v.queue_auto(now(),root))else{return false};
  crate::agent_log::append_with_reference(owner,"sam",&row.reference,"research_continuation_queued","Onderzoek blijft bij het team","Een begrensde volgende poging is ingepland; de eigenaar hoeft niet opnieuw te bevestigen.",false);true
@@ -974,6 +1015,8 @@ pub(crate) fn seed_stopped_auto(owner:&str)->bool{
 pub(crate) fn recover_interrupted_auto(owner:&str,observed:&[String])->bool{
  let Some(mut v)=read(owner)else{return false};let t=now();v.recover(t);
  let design_roots=v.rows.iter().filter(|r|r.state=="unknown"&&r.evidence=="interrupted"&&r.auto_started.is_some()&&r.auto_attempts>0&&r.auto_due.is_none()&&v.redesign_prewrite(r).is_some()).map(|r|r.id.clone()).collect::<Vec<_>>();for root in design_roots{let Some(row)=mutate(owner,|v|v.restore_auto_redesign(now(),&root,false))else{return false};audit(owner,&row);}
+ let fresh_roots=v.rows.iter().filter(|r|r.state=="unknown"&&r.evidence=="interrupted"&&r.auto_due.is_none()&&r.auto_started.is_some()&&!auto_expired(r,t)&&v.fresh_prewrite_handoff(t,r).is_some()).map(|r|r.id.clone()).collect::<Vec<_>>();
+ for root in fresh_roots{let Some(row)=mutate(owner,|v|v.restore_fresh_prewrite_handoff(now(),&root,false))else{return false};audit(owner,&row);crate::agent_log::append_with_reference(owner,"sam",&row.reference,"prepared_operation_recovered","Voorbereide memo hervat","Dezelfde nog niet verzonden bewerking en bevestigde bevindingen zijn behouden.",false);}
  let roots=v.rows.iter().filter_map(|r|if v.interrupted_auto_eligible(r,observed.contains(&r.id)){Some((r.id.clone(),false))}else if v.interrupted_product_eligible(t,r,observed.contains(&r.id)){Some((r.id.clone(),true))}else{None}).collect::<Vec<_>>();
  for (root,product) in roots{
   let Some((r,child))=mutate(owner,|v|if product{v.restore_interrupted_product(now(),&root,observed.contains(&root)).map(|r|(r,None))}else{v.restore_interrupted_auto(now(),&root,observed.contains(&root))})else{return false};
@@ -982,10 +1025,12 @@ pub(crate) fn recover_interrupted_auto(owner:&str,observed:&[String])->bool{
  }
  true
 }
-pub(crate) type AutoResearchNext=(String,String,bool,u64,Option<String>);
+pub(crate) type AutoResearchNext=(String,String,bool,u64,Option<String>,Option<String>);
 pub(crate) fn next_auto_research(owner:&str)->Result<Option<AutoResearchNext>,&'static str>{
- let v=read_with_status(owner,false)?;let t=now();Ok(v.rows.iter().filter(|r|r.auto_due.is_some()&&(v.auto_eligible(r,t)||(r.auto_started.is_some_and(|start|t.saturating_sub(start)>=auto_horizon(r))||!auto_budget(r))&&r.state=="awaiting_daan")).min_by_key(|r|r.auto_due).and_then(|r|Some((r.reference.clone(),r.id.clone(),r.operation.is_none()&&r.research.as_ref().is_some_and(|i|i.memo&&i.memo_create)&&v.prepared_valid(t,r).is_some(),r.auto_due?,v.stopped_redesign(r).map(str::to_owned)))))
+ let v=read_with_status(owner,false)?;let t=now();Ok(v.rows.iter().filter(|r|r.auto_due.is_some()&&(v.auto_eligible(r,t)||(r.auto_started.is_some_and(|start|t.saturating_sub(start)>=auto_horizon(r))||!auto_budget(r))&&r.state=="awaiting_daan")).min_by_key(|r|r.auto_due).and_then(|r|Some((r.reference.clone(),r.id.clone(),r.operation.is_none()&&r.research.as_ref().is_some_and(|i|i.memo&&i.memo_create)&&v.prepared_valid(t,r).is_some(),r.auto_due?,v.stopped_redesign(r).map(str::to_owned),v.fresh_prewrite_handoff(t,r)))))
 }
+pub(crate) fn claim_fresh_prewrite_handoff(owner:&str,reference:&str)->Option<String>{let (row,op)=mutate(owner,|v|v.claim_fresh_prewrite_handoff(now(),reference))?;audit(owner,&row);Some(op)}
+pub(crate) fn defer_fresh_prewrite_handoff(owner:&str,root:&str)->bool{let Some(row)=mutate(owner,|v|v.defer_fresh_prewrite_handoff(now(),root))else{return false};audit(owner,&row);true}
 pub(crate) fn claim_auto_redesign(owner:&str,reference:&str)->Option<String>{let (row,history,operation)=mutate(owner,|v|v.claim_auto_redesign(now(),reference))?;for old in history{audit(owner,&old)}crate::memo_retry::retire_stopped(owner,&operation);let _=crate::office::resume_team_pending(owner,&operation);audit(owner,&row);Some(operation)}
 pub(crate) fn restore_auto_redesign(owner:&str,root:&str)->bool{let Some(row)=mutate(owner,|v|v.restore_auto_redesign(now(),root,true))else{return false};audit(owner,&row);true}
 pub(crate) fn mark_redesign_manager_fallback(owner:&str,root:&str,child:&str,code:&str,objections:&[&str])->bool{let Some(row)=mutate(owner,|v|v.redesign_manager_fallback(now(),root,child,code,objections))else{return false};audit(owner,&row);true}
@@ -1120,8 +1165,9 @@ pub(crate) fn snapshot_reference(owner:&str,reference:Option<&str>)->Value{let m
 }
 #[test]fn comparison_progress_shortens_only_exact_latest_round(){
  let t=1798675200;let mut v=Ledger::default();let root=v.add(t,"native","research","Vergelijk fictieve verblijven op basis van reviews",None).unwrap();v.rows[0].research=Some(ResearchIntent{mode:"web".into(),query:"fictieve verblijven reviews".into(),question:"Welke is beste op basis van reviews?".into(),memo:false,memo_create:false});v.change(t,&root,"running","work_started").unwrap();let c=v.child(t,&root,"onderzoek","research","Fictieve verblijven").unwrap();v.change(t,&c,"running","work_started").unwrap();v.rows[0].auto_attempts=20;v.rows[0].auto_no_progress=4;v.rows[0].auto_started=Some(t-1000);
+ let mut local_review:Ledger=serde_json::from_value(serde_json::to_value(&v).unwrap()).unwrap();assert!(local_review.comparison_round(&root,&c,"local_review").is_some());assert_eq!(local_review.rows[0].auto_no_progress,5);local_review.change(t,&c,"awaiting_daan","partial_result").unwrap();assert_eq!(local_review.queue_auto(t,&root).unwrap().auto_due,Some(t+15));
  let mut no_progress:Ledger=serde_json::from_value(serde_json::to_value(&v).unwrap()).unwrap();assert!(no_progress.comparison_round(&root,&c,"no_progress").is_some());no_progress.change(t,&c,"awaiting_daan","partial_result").unwrap();assert_eq!(no_progress.queue_auto(t,&root).unwrap().auto_due,Some(t+600));
- assert!(v.comparison_round(&root,&c,"progress").is_some());assert!(v.comparison_round(&root,&c,"review_ready").is_none());v.change(t,&c,"awaiting_daan","partial_result").unwrap();let r=v.queue_auto(t,&root).unwrap();assert_eq!(r.auto_due,Some(t+60));assert_eq!(r.auto_attempts,20);let blob=seal(&[7;32],"fixture",&v).unwrap();let mut v=open(&[7;32],"fixture",blob).unwrap();assert!(v.start_auto_search(t+59,&r.reference).is_none());assert!(v.start_auto_search(t+60,&r.reference).is_some());assert!(v.start_auto_search(t+60,&r.reference).is_none());assert_eq!(v.rows[0].auto_attempts,21);
+ assert!(v.comparison_round(&root,&c,"progress").is_some());assert!(v.comparison_round(&root,&c,"review_ready").is_none());v.change(t,&c,"awaiting_daan","partial_result").unwrap();let r=v.queue_auto(t,&root).unwrap();assert_eq!(r.auto_due,Some(t+10));assert_eq!(r.auto_attempts,20);let blob=seal(&[7;32],"fixture",&v).unwrap();let mut v=open(&[7;32],"fixture",blob).unwrap();assert!(v.start_auto_search(t+9,&r.reference).is_none());assert!(v.start_auto_search(t+10,&r.reference).is_some());assert!(v.start_auto_search(t+10,&r.reference).is_none());assert_eq!(v.rows[0].auto_attempts,21);
 }
 #[test]fn explicit_sustained_retry_renews_only_exact_expired_failed_read_root(){
  let t=1798675200;let mut v=Ledger::default();
@@ -1169,6 +1215,18 @@ pub(crate) fn snapshot_reference(owner:&str,reference:Option<&str>)->Value{let m
  assert!(v.restore_interrupted_auto(t+843,&root,true).is_none());assert!(v.restore_interrupted_auto(t+843,&root,false).is_none());
  v.rows[0].operation=None;v.rows[0].operation_record=None;v.rows[0].auto_attempts=AUTO_BACKOFF.len() as u8;
  v.restore_interrupted_auto(t+843,&root,false).unwrap();assert!(v.start_auto_search(t+843,&reference).is_none());assert!(v.expire_auto(t+843,&root).is_some());assert_eq!(v.rows[0].state,"failed");
+}
+#[test]fn verified_running_scout_handoff_queues_product_without_search_or_second_operation(){
+ let t=1798675200;let mut v=Ledger::default();let root=v.add(t,"native","research","Openbare feiten over de maan",None).unwrap();let reference=v.rows[0].reference.clone();let intent=ResearchIntent{mode:"web".into(),query:"Openbare feiten over de maan".into(),question:"Openbare feiten over de maan".into(),memo:true,memo_create:false};v.save_initial_research(t,&root,intent,true).unwrap();v.change(t,&root,"running","work_started").unwrap();let child=v.child(t,&root,"onderzoek","research","Maan").unwrap();v.change(t,&child,"running","work_started").unwrap();v.result(t,&root,&child,"Fictief geverifieerd resultaat",false).unwrap();v.change(t,&child,"confirmed","result_ready").unwrap();let job=crate::notes_voice::Job::Create{title:"Maan".into(),label:"Maan".into(),subtitle:"Onderzoek".into(),blocks:vec![json!({"kind":"paragraph","text":"Fictief eigen woord"})],research_at:Some(t*1000),media_context:None};v.store_prepared(t,&root,&child,&job).unwrap();
+ let k=[8;32];let fixture=seal(&k,"fixture",&v).unwrap();let mut no_consent=open(&k,"fixture",fixture.clone()).unwrap();no_consent.rows[0].decision=None;assert!(no_consent.queue_verified_prepared_product(t,&root).is_none());let mut bound=open(&k,"fixture",fixture).unwrap();let op="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";bound.rows[0].operation=Some(op.into());bound.rows[0].operation_record=Some(new_operation(op,t));assert!(bound.queue_verified_prepared_product(t,&root).is_none());
+ let row=v.queue_verified_prepared_product(t,&root).unwrap();assert_eq!(row.state,"awaiting_daan");assert_eq!(row.auto_due,Some(t));assert!(v.start_auto_search(t,&reference).is_none());assert!(v.queue_verified_prepared_product(t,&root).is_none());v.claim_auto_product(t,&reference).unwrap();let (actual,partial,_,_)=v.take_prepared(t,&reference,&root,op).unwrap();assert!(!partial);assert_eq!(serde_json::to_value(actual).unwrap(),serde_json::to_value(job).unwrap());assert_eq!(v.effective_children(&root).len(),1);assert!(v.take_prepared(t,&reference,&root,"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb").is_none());assert!(v.queue_verified_prepared_product(t,&root).is_none());
+}
+#[test]fn interrupted_bound_fresh_product_recovers_same_operation_only_before_provider(){
+ let t=1798675200;let mut v=Ledger::default();let root=v.add(t,"native","research","Openbare feiten over de maan",None).unwrap();let reference=v.rows[0].reference.clone();let intent=ResearchIntent{mode:"web".into(),query:"Openbare feiten over de maan".into(),question:"Openbare feiten over de maan".into(),memo:true,memo_create:false};v.save_initial_research(t,&root,intent,true).unwrap();v.change(t,&root,"running","work_started").unwrap();let child=v.child(t,&root,"onderzoek","research","Maan").unwrap();v.change(t,&child,"running","work_started").unwrap();v.result(t,&root,&child,"Fictief geverifieerd resultaat",false).unwrap();v.change(t,&child,"confirmed","result_ready").unwrap();let job=crate::notes_voice::Job::Create{title:"Maan".into(),label:"Maan".into(),subtitle:"Onderzoek".into(),blocks:vec![json!({"kind":"paragraph","text":"Fictief eigen woord"})],research_at:Some(t*1000),media_context:None};v.store_prepared(t,&root,&child,&job).unwrap();let op="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+ // Historical generic bind had reserved operation without staged job.
+ v.rows[0].operation=Some(op.into());v.rows[0].operation_record=Some(new_operation(op,t));v.rows[0].decision.as_mut().unwrap().phase="claimed".into();v.rows[0].auto_started=Some(t);v.rows[0].state="unknown".into();v.rows[0].evidence="interrupted".into();let k=[9;32];let fixture=seal(&k,"fixture",&v).unwrap();
+ for negative in ["no_consent","outbound","dispatched","receipt","changed_job"]{let mut x=open(&k,"fixture",fixture.clone()).unwrap();let r=&mut x.rows[0];match negative{"no_consent"=>r.decision=None,"outbound"=>r.operation_record.as_mut().unwrap().outbound=Some(json!({"requestId":op})),"dispatched"=>r.operation_record.as_mut().unwrap().phase="dispatched".into(),"receipt"=>r.operation_record.as_mut().unwrap().provider_id=Some("fixture-provider".into()),_=>{r.operation_record.as_mut().unwrap().job=Some(json!({"Create":{"title":"Changed"}}));r.operation_record.as_mut().unwrap().job_at=Some(t)}}assert!(x.restore_fresh_prewrite_handoff(t+5,&root,false).is_none(),"{negative}");}
+ let row=v.restore_fresh_prewrite_handoff(t+5,&root,false).unwrap();assert_eq!(row.operation.as_deref(),Some(op));assert_eq!(row.auto_due,Some(t+5));assert_eq!(v.effective_children(&root).len(),1);assert!(v.start_auto_search(t+5,&reference).is_none());let (_,claimed)=v.claim_fresh_prewrite_handoff(t+5,&reference).unwrap();assert_eq!(claimed,op);assert_eq!(serde_json::to_value(v.recover_operation(t+5,&root,op).unwrap()).unwrap(),serde_json::to_value(&job).unwrap());assert!(v.claim_fresh_prewrite_handoff(t+5,&reference).is_none());assert!(v.defer_fresh_prewrite_handoff(t+6,&root).is_some());assert!(v.claim_fresh_prewrite_handoff(t+6,&reference).is_none());assert_eq!(v.claim_fresh_prewrite_handoff(t+36,&reference).unwrap().1,op);
 }
 #[test]fn interrupted_product_claim_restores_only_before_operation_and_within_budget(){
  let t=1798675200;let mut v=Ledger::default();

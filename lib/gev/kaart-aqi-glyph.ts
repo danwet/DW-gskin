@@ -11,11 +11,15 @@ export function weerOffset(laag:WeerIcoonLaag,naast:boolean):number{return naast
 export function maakAqiGlyph(kleur:string):HTMLCanvasElement{
  const c=document.createElement('canvas');c.width=c.height=64;
  const ctx=c.getContext('2d');if(!ctx)throw Error('Kaarticoon niet beschikbaar');
- // A cloud with three particulate marks below: reads as air quality, not wind.
- const wolk=new Path2D('M14 37 C7 37 4 32 4 26 C4 19 10 14 17 15 C19 9 25 6 32 6 C42 6 47 12 49 19 C56 18 60 23 60 29 Q60 37 51 37 Z');
- ctx.lineJoin='round';ctx.lineWidth=4;ctx.strokeStyle='#25333c';ctx.fillStyle=aqiKleur(kleur);ctx.fill(wolk);ctx.stroke(wolk);
- // Solid particles with a dark outline remain distinguishable on light maps.
- for(const [x,y] of [[15,48],[32,55],[49,48]]){ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.fill();ctx.stroke();}
+ // The warm sun is the layer's pictogram, never a weather prediction.
+ // Its little AQI-status badge retains the exact provider colour category.
+ const warm='#f7c75d',outline='#493929';
+ ctx.lineCap='round';ctx.lineJoin='round';
+ const rays=new Path2D('M32 5 V11 M51 13 L47 17 M59 32 H53 M51 51 L47 47 M32 59 V53 M13 51 L17 47 M5 32 H11 M13 13 L17 17');
+ ctx.strokeStyle=outline;ctx.lineWidth=7;ctx.stroke(rays);
+ ctx.strokeStyle=warm;ctx.lineWidth=4;ctx.stroke(rays);
+ ctx.beginPath();ctx.arc(32,32,17,0,Math.PI*2);ctx.fillStyle=warm;ctx.fill();ctx.strokeStyle=outline;ctx.lineWidth=3.5;ctx.stroke();
+ ctx.beginPath();ctx.arc(51,51,7.5,0,Math.PI*2);ctx.fillStyle=aqiKleur(kleur);ctx.fill();ctx.strokeStyle='#25333c';ctx.lineWidth=3;ctx.stroke();
  return c;
 }
 

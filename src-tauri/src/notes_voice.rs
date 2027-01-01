@@ -26,6 +26,10 @@ pub(crate) fn combined_intent(t:&str)->bool{
     memo_intent&&direct&&!recipe_replace_intent(t)&&(compose||words.iter().any(|w|matches!(*w,"zoek"|"zoeken"|"onderzoek"|"onderzoeken"|"vind"|"vinden"|"opzoeken"|"uitzoeken"|"bekijk"|"bekijken"|"haal"|"ophalen"|"vergelijk"|"vergelijken"|"rangschik"|"rangschikken"|"beoordeel"|"beoordelen"|"weer"|"weerbericht"|"weersvoorspelling"|"weersverwachting"))||(words.contains(&"top")&&words.iter().any(|w|matches!(*w,"maak"|"maken"|"geef"|"geven"))))
 }
 pub(crate) fn cancel_background(){CANCEL_GENERATION.fetch_add(1,Ordering::AcqRel);if let Ok(mut b)=BACKGROUND.lock(){*b=None}}
+// Release only the completed research slot after its exact retained memo has
+// been queued durably. Do not revoke unrelated work or provider generations.
+pub(crate) fn release_research_background(owner:&str,id:u64){if let Ok(mut b)=BACKGROUND.lock(){if b.as_ref().is_some_and(|b|b.owner==owner&&b.id==id&&b.claim.is_none()){*b=None}}}
+
 fn explicit_partial_authorization(text:&str)->bool{
  let n=norm(text);["sla ook op wat je vindt","bewaar ook wat je vindt","ook als je niet alles vindt","ook als het onvolledig is","ook als de uitkomst onvolledig is","ook als er maar een deel is"].iter().any(|p|n.contains(p))&&!n.contains("niet opslaan")&&!n.contains("niet bewaren")&&!n.contains("geen memo")
 }
