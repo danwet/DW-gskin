@@ -260,6 +260,17 @@ class PublicSources(unittest.TestCase):
         r=m.deep_scout_search("Atlas verblijf reviews",time.monotonic()+3,client_class=Client,registry={"text":{backend:Engine}},checker=f.check_url,cooldown=lambda *_:False,pause=lambda *_:None,comparison=True)
         self.assertEqual(r["research_metrics"]["attempted_batches"],1);self.assertEqual(r["research_metrics"]["successful_batches"],0)
         self.assertEqual(r["research_metrics"]["provider_failures"],{provider+":zoekdienst_beperking":1})
+    def test_short_batch_keeps_every_successful_eligible_read(self):
+        from unittest.mock import patch
+        rows=[{"url":f"https://fixture{i}.example.invalid/article","brontype":"primaire_bron" if i!=9 else "ervaringsbericht"} for i in range(10)]
+        for local_review in (None,{"plaats":"Teststad","categorie":"HairSalon"}):
+            with patch.object(m,"bounded_ddgs_search",return_value=([],["fixture"],[])) as search, patch.object(m,"scout_candidates",return_value=[dict(r) for r in rows]), patch.object(m,"scout_page",side_effect=lambda url,*a,**kw:{"bronstatus":"gelezen","broninhoud":"Fictieve bevestigde tekst"} if "fixture8." not in url else None) as read:
+                result=m.scout_search("Fictief onderwerp",time.monotonic()+3,local_review)
+                search.assert_called_once()
+                self.assertEqual(read.call_count,9)
+                self.assertEqual(result["bronnen_gelezen"],8)
+                self.assertEqual(sum(r.get("bronstatus")=="gelezen" for r in result["items"]),8)
+                self.assertIsNone(result["items"][9].get("bronstatus"))
     def test_scout_prefers_actual_main_text_and_robots_redirect_check(self):
         calls=[];article="De fictieve Atlas-documentatie bevat werkelijk openbare productinformatie en gecontroleerde relevante tekst. "*8
         def fetch(url,origin,**kw):

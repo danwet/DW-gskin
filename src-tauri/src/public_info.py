@@ -46,6 +46,7 @@ NEWS_SOURCES = (
  ("Global Voices", "https://globalvoices.org/feed/", ("globalvoices.org",), ()),
  ("Europese Commissie", "https://commission.europa.eu/node/29665/rss_en", ("commission.europa.eu",), ()),
  ("CBS", "https://www.cbs.nl/nl-nl/rss-feeds/alle-nieuwsberichten", ("www.cbs.nl",), ()),
+ ("Rijksoverheid", "https://www.rijksoverheid.nl/api/rss?query=%7B%22filters%22%3A%5B%7B%22field%22%3A%22content_type%22%2C%22values%22%3A%5B%22pro%3AnewsDocument%22%5D%2C%22type%22%3A%22all%22%7D%5D%2C%22resultSearchTerm%22%3A%22%22%2C%22pageTitle%22%3A%22Nieuws%22%7D", ("www.rijksoverheid.nl",), ()),
 )
 NEWS_ROW_LIMIT=7
 NEWS_BYTES=512*1024
@@ -76,6 +77,7 @@ def news_row(item,source):
         title=text(item.findtext("title"),180);link=news_url(item.findtext("link"),hosts)
         published=parsedate_to_datetime(item.findtext("pubDate") or "").astimezone(UTC)
         if not title or not link or not dt.timedelta(hours=-1)<=now()-published<=dt.timedelta(days=30):return None
+        if label=="Rijksoverheid" and not re.fullmatch(r"/actueel/nieuws/20\d\d/\d\d/\d\d/[A-Za-z0-9][A-Za-z0-9_-]{1,275}/?",urllib.parse.urlsplit(link).path):return None
         desc=text(html.unescape(re.sub(r"<[^>]*>"," ",item.findtext("description") or "")),350)
         tags={text(c.text,40).lower() for c in item.findall("category")}
         kind="opinie" if tags & {"opinie","opinion","column","editorial","comment"} else "analyse" if tags & {"analyse","analysis"} else "bericht"
@@ -764,9 +766,11 @@ def scout_search(query,deadline,local_review=None):
     results,providers,issues=bounded_ddgs_search(query,"text",deadline,local_review,filter_results=lambda values:scout_candidates(values,query,f.check_url,local_review))
     rows=scout_candidates(results,query,f.check_url,local_review)
     if not rows:return scout_failure(issues or ["geen_zoekresultaat"])
-    # Four candidate reads max, 3 concurrent, only explicit query. Each public
-    # host is checked independently; never read social posts as verified facts.
-    targets=[(i,r) for i,r in enumerate(rows) if r["brontype"]!="ervaringsbericht"][:7 if local_review else 4];q=queue.Queue();slots=threading.Semaphore(3)
+    # The existing short candidate batch and deadline bound this pass. Read
+    # eligible candidates with three concurrent slots; don't discard valid
+    # proof merely because another candidate finished first. Never read
+    # social posts as verified facts.
+    targets=[(i,r) for i,r in enumerate(rows) if r["brontype"]!="ervaringsbericht"];q=queue.Queue();slots=threading.Semaphore(3)
     def work(i,r):
         with slots:
             try:
@@ -778,7 +782,7 @@ def scout_search(query,deadline,local_review=None):
     for _ in targets:
         try:i,value=q.get(timeout=max(.01,deadline-time.monotonic()))
         except queue.Empty:break
-        if value and count<(6 if local_review else 3):rows[i].update(value);count+=1
+        if value:rows[i].update(value);count+=1
     return {"beschikbaar":True,"bron":"Scout: openbare webzoekresultaten via "+", ".join(providers),"bronpogingen":list(dict.fromkeys(issues))[:8],"bron_type":"scout","opgehaald":now().isoformat(),"bronnen_gevonden":len(rows),"bronnen_gelezen":count,"items":rows,"beperking":f"{count} van {len(rows)} unieke bronnen hadden leesbare gecontroleerde openbare pagina-inhoud. Overige zijn alleen zoekfragmenten; institutionele herkomst is geen garantie van juistheid. Vergelijk onafhankelijke feiten en datums, benoem tegenspraak, onzekerheid en ervaringsberichten; citeer geen lange passages."}
 
 DEEP_MAX_BATCHES=7

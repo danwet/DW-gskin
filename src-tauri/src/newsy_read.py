@@ -14,6 +14,7 @@ POLICY={
     "Global Voices":("globalvoices.org","CC BY 3.0","https://creativecommons.org/licenses/by/3.0/","https://globalvoices.org/about/global-voices-attribution-policy/"),
     "Europese Commissie":("commission.europa.eu","CC BY 4.0","https://creativecommons.org/licenses/by/4.0/","https://commission.europa.eu/legal-notice_en"),
     "CBS":("www.cbs.nl","CC BY 4.0","https://creativecommons.org/licenses/by/4.0/","https://www.cbs.nl/nl-nl/over-ons/website/copyright"),
+    "Rijksoverheid":("www.rijksoverheid.nl","CC0 1.0","https://creativecommons.org/publicdomain/zero/1.0/","https://www.rijksoverheid.nl/service/copyright"),
 }
 VOID={"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}
 BLOCK={"p","h1","h2","h3","h4","h5","li","blockquote","dt","dd","tr","div","section","article","main","br"}
@@ -32,6 +33,7 @@ def eligible_url(source,url):
         if p.scheme!="https" or p.netloc!=POLICY[source][0] or p.port is not None or p.query or p.fragment or p.username or p.password:return False
         path=p.path
         if source=="Global Voices":return bool(re.fullmatch(r"/20\d\d/\d\d/\d\d/[a-zA-Z0-9][a-zA-Z0-9_-]{1,275}/?",path))
+        if source=="Rijksoverheid":return bool(re.fullmatch(r"/actueel/nieuws/20\d\d/\d\d/\d\d/[A-Za-z0-9][A-Za-z0-9_-]{1,275}/?",path))
         if source=="Europese Commissie":return bool(re.fullmatch(r"/news-and-media/news/[a-zA-Z0-9][a-zA-Z0-9_-]{1,275}_(?:en|nl)/?",path))
         return bool(re.fullmatch(r"/nl-nl/nieuws/20\d\d/\d{1,2}/[a-zA-Z0-9][a-zA-Z0-9_-]{1,275}/?",path))
     except (ValueError,TypeError):return False
@@ -91,6 +93,7 @@ class ArticleReader(HTMLParser):
         self.blocks.append(value)
     def is_root(self,tag,attrs):
         classes=set(attrs.get("class","").split())
+        if self.source=="Rijksoverheid":return tag=="main" and attrs.get("id")=="main-content" and "is-news-document" in classes
         if self.source=="Global Voices":return tag=="div" and "entry" in classes and any("full-article" in a.get("class","").split() for _,a,_,_ in self.stack)
         if self.source=="Europese Commissie":return tag=="article" and "ecl-card" not in classes and any(t=="main" and a.get("id")=="main-content" for t,a,_,_ in self.stack) and any(a.get("id")=="block-ewcms-theme-main-page-content" for _,a,_,_ in self.stack)
         return tag=="article" and any(t=="main" and a.get("id")=="main" for t,a,_,_ in self.stack)
@@ -110,9 +113,15 @@ class ArticleReader(HTMLParser):
         parent_blocked=bool(self.stack and self.stack[-1][2])
         hidden=tag in IGNORE or tag in MEDIA or "wp-caption" in classes or "hidden" in a or a.get("aria-hidden")=="true" or "visually-hidden" in classes or bool(re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style",""),re.I))
         if self.active and tag in MEDIA:self.media_omitted=True
+        # Only the official news template's text sections are in scope. Never
+        # infer rights for ancillary material; unknown sections fail closed.
+        if self.source=="Rijksoverheid" and self.active and self.stack and self.stack[-1][3]:
+            if tag=="div" and classes.intersection({"meta-data","__cq-feedback-bar"}):hidden=True
+            elif tag in MEDIA:pass
+            elif tag!="div" or not classes.intersection({"intro","rich-text"}):self.suspicious=True;hidden=True
         # The exact figure/wp-caption must be inside the recognized full
         # article; one image, one file reference within the caption itself.
-        if self.active and self.figure is None and not parent_blocked and (tag=="figure" or tag=="div" and "wp-caption" in classes) and "hidden" not in a and a.get("aria-hidden")!="true" and not re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style",""),re.I):
+        if self.source!="Rijksoverheid" and self.active and self.figure is None and not parent_blocked and (tag=="figure" or tag=="div" and "wp-caption" in classes) and "hidden" not in a and a.get("aria-hidden")!="true" and not re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style",""),re.I):
             self.figure={"depth":len(self.stack),"tag":tag,"images":0,"files":set(),"caption_depth":None,"parts":[],"bad":False}
         f=self.figure
         if f is not None:
@@ -172,6 +181,7 @@ def read_markup(source,url,raw,read_at=None):
     # Explicit third-party republication or third-party rights notices.
     # A linked outside source is not auto-visited or copied.
     if re.search(r"\b(?:this (?:article|story|piece) (?:was |is )?(?:originally published|republished|reprinted|translated) (?:on|in|from|by)|originally appeared (?:on|in)|republished (?:here )?with permission|reprinted with permission|dit artikel (?:is )?(?:eerder|oorspronkelijk) (?:verschenen|gepubliceerd)|auteursrechtelijke uitzondering|third.party copyright)\b",content,re.I):return outcome(source,url,"niet_toegestaan","derdenrechten")
+    if source=="Rijksoverheid" and re.search(r"©|\b(?:auteursrecht(?:elijk)?(?:e)? (?:rust|beschermd|voorbehouden|beperking)|copyright|hergebruik (?:niet toegestaan|verboden)|rechten van derden)\b",content,re.I):return outcome(source,url,"niet_toegestaan","derdenrechten")
     if len(content)<100 or len(content.split())<18:return outcome(source,url,"gedeeltelijk","artikeltekst_onbevestigd")
     author=reader.author if source=="Global Voices" else source
     if not author or len(author)>160 or any(ord(c)<32 for c in author):return outcome(source,url,"gedeeltelijk","auteur_onbevestigd")

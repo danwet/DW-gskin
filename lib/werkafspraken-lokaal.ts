@@ -9,7 +9,7 @@ const NATIVE="/native/werkafspraken/";
 const HERMES_INTERVAL=5*60_000;
 const MAX_BATCHES=3;
 export type LokaleRegel={ id:string; tekst:string; status:"pending"|"synced" };
-export type LokaleWerkafspraken={regels:LokaleRegel[];melding:string;canonical:{werkafspraken:string;bijgewerkt:number}|null};
+export type LokaleWerkafspraken={regels:LokaleRegel[];melding:string;canonical:{werkafspraken:string;bijgewerkt:number}|null;effective_canonical?:string|null};
 export type WerkafsprakenSync={ lokaal:LokaleWerkafspraken|null; online:boolean; melding:string };
 type SyncOpties={signaal?:AbortSignal;verstuur?:typeof fetch;alleenPending?:boolean;alleenCanoniek?:boolean};
 const flights=new Map<string,{taak:Promise<WerkafsprakenSync>;modus:"volledig"|"pending"|"canoniek"}>();
@@ -22,7 +22,8 @@ function lokaalAntwoord(v:unknown):LokaleWerkafspraken|null{
   if(!v||typeof v!=="object"||!("regels" in v)||!Array.isArray(v.regels)||!v.regels.every(geldigRegel))return null;
   const canonical="canonical" in v?v.canonical:null;
   if(canonical!==null&&canonical!==undefined&&!(typeof canonical==="object"&&"werkafspraken" in canonical&&geldigeTekst(canonical.werkafspraken)&&"bijgewerkt" in canonical&&typeof canonical.bijgewerkt==="number"&&Number.isFinite(canonical.bijgewerkt)))return null;
-  return {regels:v.regels,melding:"melding" in v&&typeof v.melding==="string"?v.melding:"",canonical:(canonical??null) as LokaleWerkafspraken["canonical"]};
+  const effective="effective_canonical" in v&&geldigeTekst(v.effective_canonical)?v.effective_canonical:undefined;
+  return {regels:v.regels,effective_canonical:effective,melding:"melding" in v&&typeof v.melding==="string"?v.melding:"",canonical:(canonical??null) as LokaleWerkafspraken["canonical"]};
 }
 function signaal(opties:SyncOpties,timeout=10_000){const limiet=AbortSignal.timeout(timeout);return opties.signaal?AbortSignal.any([opties.signaal,limiet]):limiet;}
 async function lokaalPost(pad:string,body:unknown,opties:SyncOpties){
@@ -59,7 +60,7 @@ export function gezamenlijkeWerkafspraken(lokaal:LokaleWerkafspraken|null):strin
   const regels=pending(lokaal);
   if(!lokaal.canonical&&!regels.length)return null;
   const normaliseer=(s:string)=>s.trim().replace(/^[-*+]\s+/,"").normalize("NFC").replace(/\s+/gu," ").toLocaleLowerCase("nl-NL");
-  const basis=lokaal.canonical?.werkafspraken??STANDAARD_WERKAFSPRAKEN;
+  const basis=lokaal.effective_canonical??lokaal.canonical?.werkafspraken??STANDAARD_WERKAFSPRAKEN;
   const bekend=new Set(basis.split(/\r?\n/).map(normaliseer));
   const toevoegingen=regels.filter(r=>{const sleutel=normaliseer(r.tekst);if(bekend.has(sleutel))return false;bekend.add(sleutel);return true;}).map(r=>"- "+r.tekst.trim().replace(/^[-*+]\s+/,""));
   const tekst=basis+(!lokaal.canonical?"\n\n[Focus: De opgeslagen persoonlijke serverafspraken zijn niet bereikbaar. Dit is uitsluitend de ingebouwde basis; de expliciete lokale regels hieronder gelden wel. Beweer niet dat de serverafspraken zijn geladen of opgeslagen.]":"")+(toevoegingen.length?"\n\n## Nieuwe lokale werkafspraken (gelden direct; wachten op synchronisatie)\n"+toevoegingen.join("\n"):"");

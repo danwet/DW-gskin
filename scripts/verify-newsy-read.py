@@ -36,6 +36,17 @@ class LicensedFullArticle(unittest.TestCase):
             self.assertTrue(got["media_omitted"])
             self.assertTrue(got["author"]);self.assertIn("creativecommons.org",got["license_url"])
             self.assertEqual(got["read_at"],123)
+    def test_rijksoverheid_news_only_complete_and_no_media(self):
+        url="https://www.rijksoverheid.nl/actueel/nieuws/2026/12/31/fictieve-test"
+        start='<html><body><main id="main-content" class="main-content narrow-layout-grid is-news-document">'
+        end='</main></body></html>'
+        body='<div class="meta-data">Metadata</div><div class="intro"><div class="rich-text larger-text"><p>'+P1+'</p></div></div><div class="rich-text"><p>'+P2+'</p><figure><img src="x"><figcaption>Fictieve foto <a href="https://commons.wikimedia.org/wiki/File:Fixture.jpg">bron</a> CC BY 4.0.</figcaption></figure></div><div class="__cq-feedback-bar">Niet het artikel</div>'
+        good=m.read_markup("Rijksoverheid",url,start+body+end,read_at=123)
+        self.assertEqual(good["status"],"volledig");self.assertEqual(good["author"],"Rijksoverheid");self.assertEqual(good["license"],"CC0 1.0");self.assertEqual(good["paragraphs"],[P1,P2]);self.assertTrue(good["media_omitted"]);self.assertIsNone(good["media_candidate"])
+        for bad in (start+body+end[:-18],start+body.replace(P2,P2+' © fictieve auteur')+end,start+body.replace('rich-text','onbekend')+end,start+body.replace(P2,P2+' hergebruik niet toegestaan')+end,start+body+end.replace('</main>','<div class="onbekend">onbevestigde volledige tekst</div></main>')):
+            self.assertNotEqual(m.read_markup("Rijksoverheid",url,bad)["status"],"volledig")
+        for wrong in (url.replace('/actueel/nieuws/','/documenten/'),url+'?x=1',url.replace('www.rijksoverheid.nl','government.nl')):
+            self.assertFalse(m.eligible_url("Rijksoverheid",wrong))
     def test_media_candidate_only_same_article_caption(self):
         image='<div class="wp-caption"><img src="https://globalvoices.org/wp-content/uploads/fixture.jpg"><p class="wp-caption-text">Fictieve foto uit <a href="https://commons.wikimedia.org/wiki/File:Fixture.jpg">Wikimedia Commons</a>. CC BY 4.0.</p></div>'
         html=page("Global Voices","<p>"+P1+"</p>"+image+"<p>"+P2+"</p>")
