@@ -147,6 +147,19 @@ export function parseTraffic(xml:string,now=Date.now()):KaartSnapshot{
   const description=(name:string)=>elems(r,name).flatMap(e=>elems(e,'value').map(v=>text(v.textContent,240))).filter(Boolean);
   const comment=description('generalPublicComment'),omleiding=description('reroutingItineraryDescription'),oorzaak=description('causeDescription');
   const max=Number(val(r,'temporarySpeedLimit')), restricted=Number(val(r,'numberOfLanesRestricted'));
+  // NDW describes arrow boards as VehicleObstruction/other with the
+  // public comment "Pijlwagen". Routine generic vehicle points use the
+  // same class/other; the safety-related flag is common to both and does
+  // not, by itself, establish a blocked road. Retain concrete incidents.
+  const pijlwagen=comment.some(v=>/\bpijl[\s-]*wagen\b/i.test(v));
+  if(typ.endsWith('VehicleObstruction')&&(pijlwagen||label==='Voertuig op de weg')){
+   const beperking=val(r,'trafficConstrictionType'),ernst=val(r,'severity');
+   const afsluiting=['roadClosed','roadClosure','carriagewayClosures','laneClosures','roadBlocked','carriagewayBlocked','lanesBlocked','trafficBlocked','noPassage','trafficHeld'].some(v=>v===beperking||v===laneType);
+   const ernstig=['high','highest','serious','severe'].includes(ernst)||['accident','fire','flooding','naturalDisaster'].includes(cause);
+   const tekstBelemmering=[...comment,...oorzaak].some(v=>/\b(?:rijbaan|rijstrook|weg|verkeer)\s+(?:is\s+)?(?:geblokkeerd|afgesloten)|\bgeen doorgang\b|\bvoertuigbrand\b/i.test(v));
+   if(!(afsluiting||ernstig||restricted>0||tekstBelemmering||rerouting==='followDiversionSigns'||network==='followDiversionSigns'))continue;
+   if(label==='Voertuig op de weg')label=ernstig?'Ernstige voertuigbelemmering':'Voertuig belemmert verkeer';
+  }
   const details=[...comment,...omleiding,...oorzaak];
   if(cause==='roadMaintenance'&&!details.some(v=>/werkzaamheden/i.test(v)))details.push('In verband met wegwerkzaamheden');
   if(Number.isFinite(max)&&max>0)details.push(`Maximaal ${Math.round(max)} km/u`);

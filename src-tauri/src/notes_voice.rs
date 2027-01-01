@@ -387,7 +387,7 @@ fn research_paragraphs(answer:&str)->Option<Vec<Value>>{
  (!parts.is_empty()).then_some(parts)
 }
 const MATRIX_HEADING:&str="Vergelijkingsmatrix (bronbewijs)";
-fn exact_matrix_text(v:&Value,max:usize)->Option<&str>{let text=v.as_str()?;(!text.trim().is_empty()&&text.trim()==text&&text.chars().count()<=max&&!text.chars().any(|c|c.is_control())&&!text.contains("://")&&!text.contains('@')).then_some(text)}
+fn exact_matrix_text(v:&Value,max:usize)->Option<&str>{let text=v.as_str()?.trim();(!text.is_empty()&&text.chars().count()<=max&&!text.chars().any(|c|c.is_control())&&!text.contains("://")&&!text.contains('@')).then_some(text)}
 // Native verified comparison groups are evidence, not prose for the writer
 // to summarize away. Preserve each exact numeric row, source scope, method
 // and unit/metric label. Different sections never get merged into a score.
@@ -404,8 +404,9 @@ fn matrix_evidence_blocks(data:&Value,indices:&std::collections::BTreeMap<String
 fn reviewed_scout_document(data:&Value,answer:&str,items:&[Value])->Option<Vec<Value>>{
  if data["bron_type"]!="scout"||data["review_status"]!="beoordeeld"||data["comparison_pending"]==true{return None}let answer=data["reviewed_memo_answer"].as_str().unwrap_or(answer);scout_source_document(data,items,Some(answer))
 }
-fn scout_source_document(data:&Value,items:&[Value],lead:Option<&str>)->Option<Vec<Value>>{
- let mut blocks=if let Some(lead)=lead{research_paragraphs(lead)?}else{Vec::new()};let authoring=data["evidence_only"]==true&&data["editorial_approved"]==false;
+fn scout_source_document(data:&Value,items:&[Value],lead:Option<&str>)->Option<Vec<Value>>{scout_source_document_checked(data,items,lead).ok()}
+fn scout_source_document_checked(data:&Value,items:&[Value],lead:Option<&str>)->Result<Vec<Value>,&'static str>{
+ let mut blocks=if let Some(lead)=lead{research_paragraphs(lead).ok_or("invalid_lead")?}else{Vec::new()};let authoring=data["evidence_only"]==true&&data["editorial_approved"]==false;
 
  let mut links=Vec::new();let mut evidence=Vec::new();let mut seen=std::collections::BTreeSet::new();let mut indices=std::collections::BTreeMap::new();let mut remaining=3000usize;let matrix=data["comparison_matrix_validated"]==true;
  // The broad comparison pipeline already selects the final independently
@@ -414,9 +415,9 @@ fn scout_source_document(data:&Value,items:&[Value],lead:Option<&str>)->Option<V
  let retained_only=items.iter().any(|v|v["retained_evidence"]==true);
  for item in items.iter().filter(|v|v["bronstatus"]=="gelezen"&&(!retained_only||v["retained_evidence"]==true)).take(if matrix||authoring{usize::MAX}else{10}){
   let Some(url)=item["url"].as_str()else{continue};let Ok(u)=reqwest::Url::parse(url)else{continue};
-  if u.scheme()!="https"||u.host_str().is_none()||!u.username().is_empty()||u.password().is_some()||u.fragment().is_some()||url.len()>700||!seen.insert(url){continue}
-  let source_title=clean_text(item["titel"].as_str().unwrap_or(""),180);if source_title.is_empty(){continue}
-  let n=links.len()+1;indices.insert(url.to_owned(),n);links.push(json!({"kind":"source","text":format!("[{n}] {source_title}"),"url":url}));
+  if u.scheme()!="https"||u.host_str().is_none()||!u.username().is_empty()||u.password().is_some()||u.fragment().is_some()||url.len()>700{continue}let normalized=u.to_string();if authoring{if let Some(n)=indices.get(&normalized).copied(){indices.insert(url.to_owned(),n);continue}}else if !seen.insert(url){continue}
+  let source_title=clean_text(item["titel"].as_str().unwrap_or(""),180);let source_title=if source_title.is_empty()&&authoring{"Openbare bron".into()}else if source_title.is_empty(){continue}else{source_title};
+  let n=links.len()+1;indices.insert(url.to_owned(),n);if authoring{indices.insert(normalized,n);}links.push(json!({"kind":"source","text":format!("[{n}] {source_title}"),"url":url}));
   // Retained paraphrases have already gone through the source and local
   // independent review. This flag is native capture data, not a model hint.
   let summary=if item["retained_evidence"]==true{item["broninhoud"].as_str()}else{None};
@@ -428,12 +429,13 @@ fn scout_source_document(data:&Value,items:&[Value],lead:Option<&str>)->Option<V
     evidence.push(json!({"kind":"paragraph","text":format!("{summary} [{n}]") }));}
   }}
  }
- if authoring{let verified=data["verified_facts"].as_array()?;if verified.is_empty()&&data["comparison_matrix_validated"]!=true{return None}for fact in verified{let url=fact["source_url"].as_str()?;let n=*indices.get(url)?;let candidate=exact_matrix_text(&fact["candidate"],160)?;let claim=exact_matrix_text(&fact["claim"],1200)?;let kind=match fact["kind"].as_str()?{"official"=>"informatie aanbieder","review"=>"onafhankelijke beoordeling","provider_context"=>"achtergrond aanbieder",_=>return None};let country=fact["country"].as_str().filter(|v|v.len()==2).unwrap_or("");let location=if country.is_empty(){String::new()}else{format!(" [{country}]")};evidence.push(json!({"kind":"paragraph","text":format!("{candidate}{location} ({kind}): {claim} [{n}]")}));}}
- if links.is_empty(){return None}
+ if authoring{let verified=data["verified_facts"].as_array().ok_or("missing_verified_facts")?;if verified.is_empty()&&data["comparison_matrix_validated"]!=true{return Err("empty_verified_facts")}let mut chunk=String::new();for fact in verified{let url=fact["source_url"].as_str().ok_or("missing_fact_url")?;let n=*indices.get(url).ok_or("unmatched_fact_citation")?;let candidate=exact_matrix_text(&fact["candidate"],160).ok_or("invalid_fact_candidate")?;let claim=exact_matrix_text(&fact["claim"],1200).ok_or("invalid_fact_claim")?;let kind=match fact["kind"].as_str(){Some("official")=>"informatie aanbieder",Some("review")=>"onafhankelijke beoordeling",Some("provider_context")=>"achtergrond aanbieder",_=>return Err("invalid_fact_role")};let country=fact["country"].as_str().filter(|v|v.len()==2).unwrap_or("");let location=if country.is_empty(){String::new()}else{format!(" [{country}]")};let line=format!("{candidate}{location} ({kind}): {claim} [{n}]");if line.encode_utf16().count()>3500{return Err("fact_exceeds_paragraph_capacity")}if !chunk.is_empty()&&chunk.encode_utf16().count()+3+line.encode_utf16().count()>3500{evidence.push(json!({"kind":"paragraph","text":std::mem::take(&mut chunk)}));}if !chunk.is_empty(){chunk.push_str(" • ");}chunk.push_str(&line);}if !chunk.is_empty(){evidence.push(json!({"kind":"paragraph","text":chunk}));}}
+ if links.is_empty(){return Err("missing_source_links")}
  if !evidence.is_empty(){blocks.push(json!({"kind":"heading","text":"Onderbouwing"}));blocks.extend(evidence);}
- blocks.extend(matrix_evidence_blocks(data,&indices)?);
+ blocks.extend(matrix_evidence_blocks(data,&indices).ok_or("invalid_matrix_shape_or_citation")?);
  blocks.push(json!({"kind":"heading","text":"Bronverantwoording"}));blocks.push(json!({"kind":"paragraph","text":"De bevindingen zijn gebaseerd op werkelijk geraadpleegde openbare bronfragmenten. Informatie van aanbieders en onafhankelijke ervaringen hebben elk hun eigen context; volledigheid van elke publicatie is niet gegarandeerd."}));
- blocks.extend(links);if blocks.len()>60||blocks.iter().filter_map(|b|b["text"].as_str()).map(|s|s.encode_utf16().count()).sum::<usize>()>49_000{return None}Some(blocks)
+ if authoring{for key in ["scope_note","criteria_note"]{if let Some(note)=data.get(key){let note=exact_matrix_text(note,1200).ok_or("invalid_scope_note")?;blocks.push(json!({"kind":"paragraph","text":note}));}}if let Some(gaps)=data["country_gaps"].as_array(){let gaps=gaps.iter().map(|g|g.as_str().filter(|v|v.len()==2&&v.chars().all(|c|c.is_ascii_uppercase()))).collect::<Option<Vec<_>>>().ok_or("invalid_country_gap")?;if !gaps.is_empty(){blocks.push(json!({"kind":"paragraph","text":format!("Nog niet onafhankelijk bevestigd voor de gevraagde landen: {}. Dit is geen bewijs dat een optie daar niet bestaat.",gaps.join(", "))}));}}}
+ blocks.extend(links);if blocks.len()>60{return Err("prepared_block_capacity")}if blocks.iter().filter_map(|b|b["text"].as_str()).map(|s|s.encode_utf16().count()).sum::<usize>()>49_000{return Err("prepared_text_capacity")}Ok(blocks)
 }
 fn research_job(query:&str,data:&Value,answer:&str)->Option<Job>{
     if crate::public_info::research_evidence_ready(Some(data)){
@@ -487,10 +489,12 @@ fn research_job(query:&str,data:&Value,answer:&str)->Option<Job>{
 /// actual owner/root/effective child, result receipt and bounded lifetime.
 pub(crate) fn retain_prepared_research(owner:&str,root:&str,child:&str,query:&str,data:&Value,answer:&str)->bool{
     if !crate::verified_work_owner(owner)||crate::screen_lock::locked()||data["bron_type"]!="scout"||data["beschikbaar"]!=true||!matches!(data["review_status"].as_str(),Some("beoordeeld"|"gedeeltelijk"|"bewijs_gereed")){return false}
-    let Some(job)=research_job(query,data,answer)else{return false};
-    let Job::Create{blocks,..}=&job else{return false};
-    if blocks.is_empty()||blocks.len()>80||!blocks.iter().all(|b|block_ok(b,false)){return false}
-    crate::assignment_register::store_prepared(owner,root,child,&job)
+    let diagnose=|code:&str,blocks:usize,bytes:usize|{if data["evidence_only"]==true{let count=|key:&str|data[key].as_array().map(Vec::len).unwrap_or(0);crate::assignment_register::log_event(owner,child,"evidence_packaging", "Overdracht bronbewijs gecontroleerd",&format!("{code}; feiten={}; groepen={}; bronlinks={}; blokken={blocks}; bytes={bytes}",count("verified_facts"),count("comparison_matrix"),count("items")),code!="retained");}};
+    if crate::public_info::research_evidence_ready(Some(data)){if let Some(items)=data["items"].as_array(){if let Err(code)=scout_source_document_checked(data,items,None){diagnose(code,0,0);return false}}}
+    let Some(job)=research_job(query,data,answer)else{diagnose("job_shape",0,0);return false};
+    let Job::Create{blocks,..}=&job else{return false};let bytes=serde_json::to_vec(&job).map(|v|v.len()).unwrap_or(0);
+    if blocks.is_empty()||blocks.len()>80||!blocks.iter().all(|b|block_ok(b,false)){diagnose("invalid_document_block",blocks.len(),bytes);return false}
+    let stored=crate::assignment_register::store_prepared(owner,root,child,&job);diagnose(if stored{"retained"}else{"register_rejected_prepared"},blocks.len(),bytes);stored
 }
 pub(crate) enum RetainedMemoClaim{Ready{token:String,partial:bool},Missing,Blocked}
 /// The exact product choice is already durably authorized by the owner.
@@ -710,6 +714,7 @@ pub(crate) fn configure(cfg:&mut Value){let p=cfg["system_prompt"].as_str().unwr
     let Some(Job::Create{blocks,..})=research_job("Fictief onderzoek",&data,"Gecontroleerde samenvatting")else{panic!("Geen onderzoeksnotitie")};
     let out=json!(blocks).to_string();assert!(out.contains("Gecontroleerde samenvatting"));assert!(out.contains("Bronpagina gedeeltelijk geraadpleegd"));assert!(out.contains("Alleen zoekfragment"));assert!(out.contains("persoonlijke ervaring"));assert!(!out.contains("RAW_EXCERPT_FIXTURE"));assert!(!out.contains("RAW_SNIPPET_FIXTURE"));assert_eq!(blocks.iter().filter(|b|b["kind"]=="source").count(),2);
 }
+#[test]fn large_verified_packet_preserves_every_fact_and_matrix_row_in_prepared_capacity(){let mut items=Vec::new();let mut facts=Vec::new();let mut groups=Vec::new();for i in 0..18{items.push(json!({"titel":format!("Bron {i}"),"url":format!("https://fixture.invalid/{i}"),"bronstatus":"gelezen","retained_evidence":true}));}for i in 0..60{facts.push(json!({"candidate":format!("Optie {}",i%14),"country":"NL","kind":"official","claim":format!("UNIEKFEIT{i:03}: {0}", "Fictieve bevestigde voorziening met specifieke gegevens en omstandigheden. ".repeat(2)),"source_url":format!("https://fixture.invalid/{}",i%18)}));}for group in 0..13{let n=if group<11{7}else{6};let rows=(0..n).map(|i|format!("UNIEKRIJ{group:02}{i:02} [NL]: {} | {}",80+i,100+i)).collect::<Vec<_>>();groups.push(json!({"source_url":format!("https://fixture.invalid/{}",group%2),"section":format!("Onderdeel {group}"),"metrics":["Beoordeling","Aantal"],"method":["Fictieve bezoekersenquête"],"measurement_year":"2026","rows":rows}));}let data=json!({"beschikbaar":true,"bron_type":"scout","review_status":"bewijs_gereed","evidence_only":true,"editorial_approved":false,"comparison_matrix_validated":true,"verified_facts":facts,"items":items,"comparison_matrix":groups});let job=research_job("Fictieve vergelijking",&data,"geen advies").expect("lossless prepared packet");let Job::Create{blocks,..}=&job else{panic!()};let all=json!(blocks).to_string();assert!(blocks.len()<60&&blocks.iter().all(|b|block_ok(b,false)));assert!(serde_json::to_vec(&job).unwrap().len()<64*1024);for i in 0..60{assert!(all.contains(&format!("UNIEKFEIT{i:03}:")));}for g in 0..13{for i in 0..if g<11{7}else{6}{assert!(all.contains(&format!("UNIEKRIJ{g:02}{i:02}")));}}assert_eq!(blocks.iter().filter(|b|b["kind"]=="source").count(),18);assert!(all.len()<28_000);}
 #[test]fn evidence_only_packet_creates_authoring_job_not_approved_prose(){let url="https://fixture.invalid/a";let data=json!({"beschikbaar":true,"bron_type":"scout","review_status":"bewijs_gereed","evidence_only":true,"editorial_approved":false,"review_comparison":true,"comparison_matrix_validated":true,"paired_final_evidence":false,"verified_facts":[{"candidate":"Atlas A","country":"NL","kind":"official","claim":"Bevestigde fictieve voorziening.","source_url":url}],"items":[{"titel":"Fictieve vergelijking","url":url,"bronstatus":"gelezen","retained_evidence":true}],"comparison_matrix":[{"source_url":url,"section":"Bezoekers","metrics":["Beoordeling"],"method":[],"measurement_year":null,"rows":["Atlas A [NL]: 8,6","Atlas B [NL]: 8,2"]}]});let Some(Job::Create{authoring:true,blocks,..})=research_job("Atlas opties",&data,"VERZONNEN ADVIES")else{panic!("evidence only job")};assert_eq!(blocks[0]["kind"],"heading");assert!(!json!(blocks).to_string().contains("VERZONNEN ADVIES"));assert!(json!(blocks).to_string().contains("8,6"));}
 #[test]fn matrix_memo_preserves_exact_metrics_method_year_and_source_links(){
  let first="https://fixture.invalid/nl";let second="https://fixture.invalid/be";let mut data=json!({"beschikbaar":true,"bron_type":"scout","review_status":"beoordeeld","review_comparison":true,"comparison_matrix_validated":true,"items":[{"titel":"Fictieve vergelijking","url":first,"bronstatus":"gelezen","retained_evidence":true},{"titel":"Fictieve vergelijking","url":second,"bronstatus":"gelezen","retained_evidence":true}],"comparison_matrix":[{"source_url":first,"section":"Bezoekers","metrics":["Beoordeling","Aantal"],"method":["Bezoekersmeting"],"measurement_year":"2026","rows":["Alpha [NL]: 8,6 | 107","Beta [NL]: 8,2 | 93"]},{"source_url":second,"section":"Andere meting","metrics":["Beoordeling"],"method":[],"measurement_year":null,"rows":["Gamma [BE]: 86%","Delta [BE]: 72%"]}]});
