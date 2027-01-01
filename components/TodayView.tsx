@@ -106,7 +106,7 @@ function GmailNotice() {
   );
 }
 
-export function TodayView({ openId = null }: { openId?: string | null }) {
+export function TodayView({ openId = null, kaartVerborgen = false }: { openId?: string | null; kaartVerborgen?: boolean }) {
   const { account, setSyncProgress, ready, settings, syncNonce, skinGewijzigd,desktop:native } = useApp();
   const gskin2 = isGskin2(settings.skin);
   const [desktop, zetDesktop] = useState(false);
@@ -876,7 +876,7 @@ export function TodayView({ openId = null }: { openId?: string | null }) {
               {desktop && <div className="gskin2-vooruitzicht">
                 <div ref={documentBestemming} className="gskin2-document-bestemming" aria-hidden="true" />
                 <div className="gskin2-daginhoud" inert={mailOpen} aria-hidden={mailOpen || undefined}>
-                <GskinVooruitzicht
+                <GskinVooruitzicht kaartVerborgen={kaartVerborgen}
                   punten={punten}
                   plan={plan}
                   dashboard={dashboard}

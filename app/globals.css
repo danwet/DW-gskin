@@ -4547,7 +4547,7 @@ html.dark .focus-opdracht-register{--op-ok:#9fdfc2;--op-ok-bg:#324d43;--op-wait:
 
 .focus-log-opdracht{display:inline-flex;align-items:center;gap:4px;margin-top:5px;font-size:12px;color:var(--accent);text-decoration:underline;background:transparent;border:0;padding:0;cursor:pointer}
 
-#app-inhoud.focus-settings-app{padding:0!important;height:100dvh;overflow:hidden}
+.focus-settings-app{padding:0!important;height:100dvh;overflow:hidden}
 
 /* Focus kaart: same board, no replacement of the task or briefing state.
    The original note DOM stays mounted and draggable after the crossfade. */
@@ -4851,8 +4851,7 @@ html.dark .focus-opdracht-register{--op-ok:#9fdfc2;--op-ok-bg:#324d43;--op-wait:
 .newsy-pending-topic{border-bottom:1px solid var(--atelier-line);padding:9px 0}
 .newsy-pending-topic summary{cursor:pointer;list-style:none;display:grid;gap:3px;padding-right:13px;position:relative}
 .newsy-pending-topic summary::-webkit-details-marker{display:none}
-.newsy-pending-topic summary::after{content:"+";position:absolute;right:0;top:14px;color:var(--atelier-muted)}
-.newsy-pending-topic[open] summary::after{content:"−"}
+/* The whole pending topic title is the disclosure control; leave only its separate dismiss X visible. */
 .newsy-pending-topic summary>span{font-size:14px;font-weight:600;line-height:1.35;color:var(--ink)}
 .newsy-pending-topic small{font-size:11px;color:var(--atelier-muted);line-height:1.35}
 .newsy-pending-topic ul{list-style:none;padding:9px 0 0 10px;margin:0;display:grid;gap:8px}

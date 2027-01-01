@@ -12,8 +12,10 @@ static LOCK:std::sync::Mutex<()>=std::sync::Mutex::new(());
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]struct Source{url:String,title:String,publisher:String,kind:String,lens:String,date:String,first_seen:u64,read_at:Option<u64>,#[serde(default)]read_attempts:u8,#[serde(default)]last_attempt:Option<u64>}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]struct Fact{url:String,candidate:String,dimension:String,claim:String,verified_at:u64,#[serde(default)]brand:Option<String>,#[serde(default)]observed_brands:Vec<String>}
 #[derive(Clone,Debug,Serialize,Deserialize)]struct GenericProof{url:String,summary:String,rank:u32,verified_at:u64}
-#[derive(Clone,Debug,Serialize,Deserialize)]pub(crate) struct State{sources:Vec<Source>,fingerprints:Vec<String>,facts:Vec<Fact>,updated:u64,#[serde(default)]credit_attempts:u8,#[serde(default)]analysis:Vec<AnalysisReceipt>,#[serde(default)]generic:Vec<GenericProof>,#[serde(default)]complete_analysis_required:bool}
-impl Default for State{fn default()->Self{Self{sources:Vec::new(),fingerprints:Vec::new(),facts:Vec::new(),updated:0,credit_attempts:0,analysis:Vec::new(),generic:Vec::new(),complete_analysis_required:true}}}
+#[derive(Clone,Debug,Serialize,Deserialize)]pub(crate) struct State{sources:Vec<Source>,fingerprints:Vec<String>,facts:Vec<Fact>,updated:u64,#[serde(default)]credit_attempts:u8,#[serde(default)]analysis:Vec<AnalysisReceipt>,#[serde(default)]generic:Vec<GenericProof>,#[serde(default)]complete_analysis_required:bool,#[serde(default)]targeted:TargetedPlan}
+impl Default for State{fn default()->Self{Self{sources:Vec::new(),fingerprints:Vec::new(),facts:Vec::new(),updated:0,credit_attempts:0,analysis:Vec::new(),generic:Vec::new(),complete_analysis_required:true,targeted:TargetedPlan::default()}}}
+#[derive(Clone,Debug,Serialize,Deserialize,Default)]struct TargetedPlan{inventory_attempts:Vec<String>,inventory:Vec<InventoryEntry>,listing_labels:Vec<String>}
+#[derive(Clone,Debug,Serialize,Deserialize)]struct InventoryEntry{name:String,url:String,country:String,listing:String,structured:bool}
 const IDENTITY_STRATEGY:u8=3;
 #[derive(Clone,Debug,Serialize,Deserialize)]struct AnalysisReceipt{url:String,proof_hash:String,strategy:u8,outcome:String,attempts:u8,at:u64}
 fn analysis_digest(row:&Value)->Option<String>{
@@ -26,7 +28,7 @@ fn remember_analysis(state:&mut State,row:&Value,outcome:&str,t:u64){
  let (Some(url),Some(proof_hash))=(row["url"].as_str().and_then(public_url),analysis_digest(row))else{return};
  if !state.sources.iter().any(|s|s.url==url&&s.read_at.is_some()){return}
  if let Some(a)=state.analysis.iter_mut().find(|a|a.url==url){let attempts=if a.strategy==IDENTITY_STRATEGY&&a.proof_hash==proof_hash{a.attempts.saturating_add(1)}else{1};*a=AnalysisReceipt{url,proof_hash,strategy:IDENTITY_STRATEGY,outcome:outcome.into(),attempts,at:t};}
- else if state.analysis.len()<MAX_SOURCES{state.analysis.push(AnalysisReceipt{url,proof_hash,strategy:IDENTITY_STRATEGY,outcome:outcome.into(),attempts:1,at:t});}
+ else if state.analysis.len()<MAX_SOURCES+80{state.analysis.push(AnalysisReceipt{url,proof_hash,strategy:IDENTITY_STRATEGY,outcome:outcome.into(),attempts:1,at:t});}
 }
 fn note_analysis(owner:&str,root:&str,query:&str,epoch:u64,rows:&[Value],indices:&BTreeSet<usize>,outcome:&str)->Option<State>{
  update(owner,root,query,epoch,|s|{for i in indices{if let Some(row)=rows.get(*i){remember_analysis(s,row,outcome,now())}}})
@@ -55,6 +57,58 @@ pub(crate) fn reserve_credit_attempt(owner:&str,root:&str,query:&str)->bool{
 }
 pub(crate) fn query_fingerprint(provider:&str,query:&str,page:usize)->String{let clean=query.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");format!("{:x}",Sha256::digest(format!("{provider}\x1f{page}\x1f{clean}").as_bytes()))}
 impl State{
+ fn source_row(src:&Source)->Value{json!({"url":src.url,"titel":src.title,"bron":src.publisher,"datum":src.date,"brontype":src.kind,"research_lens":src.lens,"bronstatus":"zoekfragment","focused_entity_gap":true})}
+ fn scoped_brand(scope:&str,host:&str)->bool{let Some(label)=registrable_label(host).map(|v|v.replace('-',""))else{return false};label.len()>=5&&(1..=3).any(|n|words(scope).windows(n).any(|w|w.join("")==label))}
+ fn directory_hint(value:&str)->bool{let w=words(value);w.iter().any(|v|matches!(v.as_str(),"vakantieparken"|"resorts"|"bestemmingen"|"destinations"|"locaties"|"locations"|"overzicht"|"overview"))||["alle parken","all parks","holiday parks","our parks","onze parken"].iter().any(|v|literal_name(v,value))}
+ pub(crate) fn targeted_inventory_sources(&self,scope:&str)->Vec<Value>{
+  let mut sources=self.sources.iter().filter(|s|Self::scoped_brand(scope,&s.publisher)&&!self.targeted.inventory_attempts.contains(&s.url)).collect::<Vec<_>>();
+  sources.sort_by_key(|s|(!Self::directory_hint(&format!("{} {}",s.title,s.url)),!self.facts.iter().any(|f|f.url==s.url&&f.dimension=="official"),s.read_at.is_none()));
+  sources.into_iter().take(6usize.saturating_sub(self.targeted.inventory_attempts.len())).map(Self::source_row).collect()
+ }
+ fn country_relevant(scope:&str,country:&str)->bool{!words(scope).iter().any(|w|w=="benelux")||country.is_empty()||matches!(words(country).join(" ").as_str(),"nl"|"be"|"lu"|"nederland"|"netherlands"|"the netherlands"|"belgie"|"belgië"|"belgium"|"belgique"|"luxemburg"|"luxembourg")}
+ fn targeted_names(&self,scope:&str)->Vec<String>{
+  let mut names=Vec::new();let brands=self.sources.iter().filter(|s|Self::scoped_brand(scope,&s.publisher)).filter_map(|s|registrable_label(&s.publisher).map(|v|v.replace('-',""))).collect::<BTreeSet<_>>();
+  let push=|names:&mut Vec<String>,name:String|{let w=words(&name);let normalized=w.join("");if name.chars().count()>=5&&!brands.contains(&normalized)&&!w.iter().all(|v|matches!(v.as_str(),"alle"|"de"|"het"|"park"|"parken"|"vakantiepark"|"vakantieparken"|"keten"|"resort"|"resorts"|"locatie"|"locaties"|"benelux"|"nederland"|"belgië"|"belgie"|"luxemburg"|"land"|"landen"|"europa"|"in"|"en"|"van"))&&!names.iter().any(|n|words(n)==w){names.push(name)}};
+  for e in &self.targeted.inventory{if Self::country_relevant(scope,&e.country){push(&mut names,e.name.clone());}}
+  for f in &self.facts{if !matches!(f.dimension.as_str(),"official"|"review")||!concrete_comparison_option(f,scope){continue}let brand=proven_fact_brand(f).or_else(||{let brands=self.facts.iter().filter_map(proven_fact_brand).collect::<BTreeSet<_>>();let observed=f.observed_brands.iter().map(|b|compact_name(b)).filter(|b|brands.contains(b)).collect::<BTreeSet<_>>();if observed.len()==1{observed.into_iter().next()}else{None}});let name=brand.as_deref().and_then(|b|remove_brand(&f.candidate,b)).unwrap_or_else(||f.candidate.clone());push(&mut names,property_without_descriptor(&name).unwrap_or(name));}
+  names
+ }
+ fn fact_matches_name(f:&Fact,name:&str)->bool{let candidate=proven_fact_brand(f).as_deref().and_then(|b|remove_brand(&f.candidate,b)).unwrap_or_else(||f.candidate.clone());let candidate=property_without_descriptor(&candidate).unwrap_or(candidate);words(&candidate)==words(name)||literal_name(name,&f.candidate)}
+ pub(crate) fn targeted_candidates(&self,scope:&str)->Vec<Value>{
+  let names=self.targeted_names(scope);let excluded=self.excluded_read_urls().into_iter().collect::<HashSet<_>>();let paired=self.paired_options(scope);
+  let mut selected=Vec::<(usize,&Source)>::new();
+  for s in &self.sources{if excluded.contains(&s.url){continue}let Some(url)=reqwest::Url::parse(&s.url).ok()else{continue};let hint=format!("{} {}",s.title,url.path());let own=Self::scoped_brand(scope,&s.publisher);let mut score=0;
+   for name in &names{let direct=self.targeted.inventory.iter().any(|e|e.url==s.url&&words(&e.name)==words(name));if !direct&&!literal_name(name,&hint){continue}
+    let has_own=self.facts.iter().any(|f|f.dimension=="official"&&Self::fact_matches_name(f,name));let has_review=self.facts.iter().any(|f|f.dimension=="review"&&Self::fact_matches_name(f,name));let paired_name=paired.values().any(|(a,_)|a.iter().any(|f|Self::fact_matches_name(f,name)));
+    // First missing dimension beats additional general coverage. An already
+    // paired park is not automatically reread because its title reappears.
+    if paired_name{continue}let priority=if direct||own&&!has_own{90}else if !own&&!has_review{80}else if !own&&has_own{65}else if own&&has_review{60}else{0};
+    let explicit=if literal_name(name,scope){20}else{0};if priority>0{score=score.max(priority+explicit);}
+   }
+   if score>0{selected.push((score,s));}
+  }
+  selected.sort_by_key(|(score,s)|(std::cmp::Reverse(*score),s.read_at.is_some(),s.first_seen));
+  selected.into_iter().map(|(_,s)|Self::source_row(s)).collect()
+ }
+ pub(crate) fn targeted_summary(&self,scope:&str,shortlist:&[String])->Value{
+  let names=self.targeted_names(scope);let paired=self.paired_options(scope);let candidates=self.targeted_candidates(scope);
+  let entries=names.iter().map(|name|{let matched=paired.values().any(|(a,_)|a.iter().any(|f|Self::fact_matches_name(f,name)));let selected=shortlist.iter().any(|n|words(n)==words(name));let own=self.facts.iter().any(|f|f.dimension=="official"&&Self::fact_matches_name(f,name));let review=self.facts.iter().any(|f|f.dimension=="review"&&Self::fact_matches_name(f,name));let inventory=self.targeted.inventory.iter().find(|e|words(&e.name)==words(name));json!({"naam":name,"land":inventory.map(|e|e.country.as_str()).unwrap_or(""),"inventaris":inventory.is_some_and(|e|e.structured),"status":if selected{"eindvergelijking"}else if matched{"bronpaar_aanwezig_niet_in_korte_eindselectie"}else if own{"onafhankelijke_review_ontbreekt"}else if review{"eigen_aanbiederbron_ontbreekt"}else{"nog_geen_bevestigde_parkfeiten"}})}).collect::<Vec<_>>();
+  let verified=self.verified_urls().into_iter().collect::<HashSet<_>>();let excluded=self.excluded_read_urls().into_iter().collect::<HashSet<_>>();let chosen=candidates.iter().filter_map(|r|r["url"].as_str()).collect::<HashSet<_>>();let mut reason_counts=std::collections::BTreeMap::<&str,usize>::new();for src in &self.sources{if verified.contains(&src.url)||chosen.contains(src.url.as_str()){continue}let hint=format!("{} {}",src.title,reqwest::Url::parse(&src.url).ok().map(|u|u.path().to_owned()).unwrap_or_default());let reason=if excluded.contains(&src.url){"eerder_afgerond_of_tijdelijk_niet_beschikbaar"}else if !names.iter().any(|name|literal_name(name,&hint)){"geen_herkenbare_concrete_optie"}else{"geen_materiele_ontbrekende_brondimensie"};*reason_counts.entry(reason).or_default()+=1}let not_selected=reason_counts.values().sum::<usize>();
+  // Even an exact ItemList is only the publisher's shown list. Unless a
+  // complete geographical inventory is proven separately, do not claim
+  // complete regional coverage or treat an unreviewed option as inferior.
+  json!({"inventaris_bronnen":self.targeted.inventory_attempts.len(),"inventaris_bevestigd":self.targeted.inventory.iter().filter(|e|e.structured).count(),"mogelijk_gevonden_opties":entries.len(),"concrete_bronparen":paired.len(),"gericht_open":candidates.len(),"niet_geselecteerde_bronnen":not_selected,"niet_geselecteerd_per_reden":reason_counts,"niet_geselecteerd_reden":"Geen nog ontbrekende kandidaat-specifieke claim uit huidige metadata, reeds bewijs aanwezig of niet bruikbaar; niet als gelezen/afgekeurd geteld.","scope_volledig_bewezen":false,"opties":entries.iter().take(40).collect::<Vec<_>>(),"overige_opties":entries.len().saturating_sub(40)})
+ }
+ pub(crate) fn targeted_final_rows(&self,scope:&str)->(Vec<Value>,Vec<String>){
+  let pairs=self.paired_options(scope);if pairs.len()<2{return (vec![],vec![])}
+  let terms=words(scope).into_iter().filter(|w|w.len()>=4).collect::<HashSet<_>>();let mut ranked=pairs.iter().map(|(key,(own,reviews))|{let n=own[0];let name=proven_fact_brand(n).as_deref().and_then(|b|remove_brand(&n.candidate,b)).unwrap_or_else(||n.candidate.clone());let name=property_without_descriptor(&name).unwrap_or(name);let score=own.iter().chain(reviews.iter()).map(|f|words(&f.claim).iter().filter(|w|terms.contains(*w)).count()).sum::<usize>();(literal_name(&name,scope),score,key.clone(),name)}).collect::<Vec<_>>();
+  ranked.sort_by_key(|(explicit,score,key,_)|(!*explicit,std::cmp::Reverse(*score),key.clone()));
+  // Compact all available proof if it fits. If not, compare the strongest
+  // evidence-focused shortlist and explicitly disclose the remaining options.
+  let all=self.comparison_final_rows_for(scope);if !all.is_empty(){return(all,ranked.into_iter().map(|r|r.3).collect())}
+  for n in (2..=ranked.len().min(4)).rev(){let keys=ranked.iter().take(n).map(|r|r.2.as_str()).collect::<HashSet<_>>();let mut compact=self.clone();let originals=pairs.iter().filter(|(k,_)|keys.contains(k.as_str())).flat_map(|(_, (a,b))|a.iter().chain(b.iter()).copied()).collect::<Vec<_>>();compact.facts.retain(|f|originals.iter().any(|a|*a==f));let rows=compact.comparison_final_rows_for(scope);if !rows.is_empty(){return(rows,ranked.iter().take(n).map(|r|r.3.clone()).collect())}}
+  (vec![],vec![])
+ }
  pub(crate) fn shortlist_rows(&self)->Vec<Value>{
   let verified=self.excluded_read_urls().into_iter().collect::<HashSet<_>>();
   let mut seen=HashSet::new();let mut first=Vec::new();let mut rest=Vec::new();
@@ -199,6 +253,30 @@ impl State{
   for i in 0..extras.iter().map(Vec::len).max().unwrap_or(0){for group in &extras{if let Some(f)=group.get(i).copied(){if !chosen.contains(&f){chosen.push(f);if pack(&chosen).is_none(){chosen.pop();}}}}}
   pack(&chosen).unwrap_or_default()
  }
+}
+pub(crate) fn record_targeted_inventory(owner:&str,root:&str,query:&str,scope:&str,candidate:&Value,packet:Option<&Value>)->Option<State>{
+ let epoch=crate::screen_lock::epoch();let src=row_source(candidate,now())?;
+ update(owner,root,query,epoch,|state|{
+  if !state.sources.iter().any(|s|s.url==src.url)||!State::scoped_brand(scope,&src.publisher)||state.targeted.inventory_attempts.contains(&src.url)||state.targeted.inventory_attempts.len()>=6{return}
+  state.targeted.inventory_attempts.push(src.url.clone());let Some(packet)=packet else{return};
+  if packet["url"]!=src.url{return}let identity=json!({"url":src.url,"bron":src.publisher,"page_identity":packet["page_identity"]});let Some((title,heads,site))=page_identity(&identity)else{return};
+  let label=registrable_label(&src.publisher).unwrap_or("").replace('-',"");let exact=(1..=3).any(|n|words(scope).windows(n).any(|w|w.join("")==label&&[site.as_str(),title.as_str()].into_iter().chain(heads.iter().map(String::as_str)).any(|x|literal_name(&w.join(" "),x))));if !exact{return}
+  let inventory=&packet["inventory"];if inventory.as_object().is_none_or(|o|o.len()!=4){return}
+  let Some(list)=inventory["entries"].as_array().filter(|v|v.len()<=60)else{return};let Some(hints)=inventory["hints"].as_array().filter(|v|v.len()<=60)else{return};let Some(dirs)=inventory["directory_links"].as_array().filter(|v|v.len()<=12)else{return};
+  if let Some(label)=inventory["label"].as_str().and_then(|v|safe(v,100)){if !label.is_empty()&&!state.targeted.listing_labels.contains(&label){state.targeted.listing_labels.push(label)}}
+  let same_origin=|u:&str|public_url(u).filter(|x|reqwest::Url::parse(x).ok().and_then(|p|p.host_str().map(str::to_owned)).as_deref()==Some(src.publisher.as_str()));
+  for (structured,items) in [(true,list),(false,hints)]{for item in items{
+   if state.targeted.inventory.len()>=80||item.as_object().is_none_or(|x|x.len()!=3){break}
+   let Some(url)=item["url"].as_str().and_then(same_origin)else{continue};let Some(name)=item["name"].as_str().and_then(|s|safe(s,90))else{continue};let country=item["country"].as_str().and_then(|s|safe(s,40)).unwrap_or_default();
+   let Some(path)=reqwest::Url::parse(&url).ok().map(|p|p.path().to_owned())else{continue};if url==src.url||compact_name(&name)==label||State::directory_hint(&name)||name.chars().count()<5||(!structured&&(!literal_name(&name,&path)||!words(&path).iter().any(|w|matches!(w.as_str(),"park"|"vakantiepark"|"resort"|"hotel"|"camping"|"ferienpark")))){continue}
+   let key=property_without_descriptor(&name).unwrap_or(name.clone());if let Some(old)=state.targeted.inventory.iter_mut().find(|e|words(&e.name)==words(&key)&&e.url==url){if structured&&!old.structured{old.structured=true;old.country=country.clone();old.listing=src.url.clone()}}else{state.targeted.inventory.push(InventoryEntry{name:key,url:url.clone(),country,listing:src.url.clone(),structured});}
+   if state.sources.len()<MAX_SOURCES+80&&!state.sources.iter().any(|s|s.url==url){state.sources.push(Source{url,title:name,publisher:src.publisher.clone(),kind:"primaire_bron".into(),lens:"official".into(),date:String::new(),first_seen:now(),read_at:None,read_attempts:0,last_attempt:None});}
+  }}
+  // Directory traversal is at most six total reads, and only actual visible
+  // same-origin links with a catalogue label. No search provider or arbitrary
+  // model-supplied URL is used.
+  for d in dirs{if state.sources.len()>=MAX_SOURCES+80{break}let (Some(url),Some(name))=(d["url"].as_str().and_then(same_origin),d["title"].as_str().and_then(|s|safe(s,100)))else{continue};if url==src.url||!State::directory_hint(&name)||state.sources.iter().any(|s|s.url==url){continue}state.sources.push(Source{url,title:name,publisher:src.publisher.clone(),kind:"primaire_bron".into(),lens:"official".into(),date:String::new(),first_seen:now(),read_at:None,read_attempts:0,last_attempt:None});}
+ })
 }
 pub(crate) fn store_generic_proof(owner:&str,root:&str,query:&str,row:&Value,summary:&str,rank:u32)->Option<State>{let epoch=crate::screen_lock::epoch();let src=row_source(row,now())?;if src.read_at.is_none()||rank>1000{return None}let summary=safe(summary,600)?;let mut accepted=false;let state=update(owner,root,query,epoch,|s|{if s.sources.iter().any(|x|x.url==src.url&&x.read_at.is_some())&&!s.generic.iter().any(|g|g.url==src.url)&&s.generic.len()<MAX_GENERIC_FACTS{s.generic.push(GenericProof{url:src.url,summary,rank,verified_at:now()});remember_analysis(s,row,"confirmed",now());accepted=true;}})?;accepted.then_some(state)}
 pub(crate) fn defer_generic_proof(owner:&str,root:&str,query:&str,row:&Value)->Option<State>{let epoch=crate::screen_lock::epoch();update(owner,root,query,epoch,|s|remember_analysis(s,row,"temporary",now()))}
@@ -515,6 +593,16 @@ pub(crate) async fn verify_gap_row(owner:&str,root:&str,query:&str,row:&Value,de
   let target="https://atlas.example/park-de-rots";let f=Fact{url:"https://reviews.example/de-rots".into(),candidate:"Atlas De Rots".into(),dimension:"review".into(),claim:"Een onafhankelijk gecontroleerd feit.".into(),verified_at:t,brand:None,observed_brands:vec!["atlas".into()]};s.facts.push(f);
   let mut candidate=source(target);candidate["titel"]=json!("Atlas Vakantiepark De Rots");let mut unrelated=source("https://random.example/unrelated");unrelated["titel"]=json!("Een andere plaats");collect(&mut s,&json!({"items":[unrelated,candidate]}),t);
   let shortlisted=s.shortlist_rows();assert_eq!(shortlisted[0]["url"],target);assert_eq!(shortlisted[0]["focused_entity_gap"],true);
+ }
+ #[test]fn targeted_comparison_is_entity_first_without_source_quota(){
+  let t=now();let scope="Welke Atlas vakantieparken in de Benelux zijn het beste voor volwassenen?";let mut s=State::default();
+  let make=|url:&str,title:&str,publisher:&str,kind:&str|json!({"url":url,"titel":title,"bron":publisher,"brontype":kind,"research_lens":"official","bronstatus":"gelezen"});
+  for (url,title,publi,kind) in [("https://atlas.example/park-fjord","Atlas De Fjord","atlas.example","primaire_bron"),("https://review.example/park-fjord","De Fjord review","review.example","ervaringsbericht"),("https://atlas.example/park-heuvel","Atlas De Heuvel","atlas.example","primaire_bron"),("https://review.example/park-heuvel","De Heuvel review","review.example","ervaringsbericht"),("https://atlas.example/vakantiepark-de-meren","Atlas De Meren","atlas.example","primaire_bron"),("https://noise.example/unrelated","Atlas algemene vergelijking","noise.example","publicatie")]{collect(&mut s,&json!({"items":[make(url,title,publi,kind)]}),t);}
+  for (name,slug) in [("Atlas De Fjord","fjord"),("Atlas De Heuvel","heuvel")]{s.facts.push(Fact{url:format!("https://atlas.example/park-{slug}"),candidate:name.into(),dimension:"official".into(),claim:"Het park vermeldt sport en zwemmen voor volwassenen als voorziening.".into(),verified_at:t,brand:Some("atlas".into()),observed_brands:vec!["atlas".into()]});s.facts.push(Fact{url:format!("https://review.example/park-{slug}"),candidate:name.into(),dimension:"review".into(),claim:"Bezoekers waarderen de sportieve recreatie en rust op dit park.".into(),verified_at:t,brand:None,observed_brands:vec!["atlas".into()]});}
+  s.facts.push(Fact{url:"https://review.example/park-fjord".into(),candidate:"Atlas".into(),dimension:"review".into(),claim:"Een algemene ketenbeoordeling is geen afzonderlijke locatie.".into(),verified_at:t,brand:None,observed_brands:vec!["atlas".into()]});
+  assert!(!s.targeted_names(scope).iter().any(|v|compact_name(v)=="atlas"));
+  s.targeted.inventory.push(InventoryEntry{name:"De Meren".into(),url:"https://atlas.example/vakantiepark-de-meren".into(),country:"BE".into(),listing:"https://atlas.example/parken".into(),structured:true});
+  assert!(!s.broad_ready_for(scope));assert!(s.pending_analysis_count()>0);let before=s.facts.clone();let targets=s.targeted_candidates(scope);assert_eq!(targets.len(),1);assert_eq!(targets[0]["url"],"https://atlas.example/vakantiepark-de-meren");let (rows,shortlist)=s.targeted_final_rows(scope);assert!(!rows.is_empty());assert_eq!(shortlist.len(),2);let plan=s.targeted_summary(scope,&shortlist);assert_eq!(plan["scope_volledig_bewezen"],false);assert!(plan["niet_geselecteerde_bronnen"].as_u64().unwrap()>0);assert_eq!(s.facts,before);
  }
  #[test]fn scout_accumulator_receipts_and_no_raw_strings(){let row=source("https://atlas.example/park");let mut s=State::default();let hash=format!("{:x}",Sha256::digest(b"query"));let d=json!({"items":[row.clone()],"discovery_receipts":[row.clone()],"query_fingerprints":[hash]});collect(&mut s,&d,now());collect(&mut s,&d,now());assert_eq!(s.counts(),(1,1,0));assert_eq!(s.remaining_credits(),3);s.credit_attempts=3;assert_eq!(s.remaining_credits(),0);assert_eq!(s.discovered_urls().len(),1);assert_eq!(s.fingerprints.len(),1);assert!(!serde_json::to_string(&s).unwrap().contains("Bezoekers kunnen"));let rows=[row.clone()];let spans=evidence_spans(&rows);assert_eq!(spans[0].source,0);assert!(rows[0]["broninhoud"].as_str().unwrap().contains(&spans[0].text));let draft=json!({"facts":[{"evidence_id":0,"candidate":"Atlas verblijf","dimension":"official","claim":"Het verblijf vermeldt een zwembad als aanwezige voorziening."}]});assert_eq!(accepted_drafts(&rows,&spans,draft.clone(),"Atlas verblijf reviews").0.len(),1);let mut mixed=draft.clone();mixed["facts"].as_array_mut().unwrap().push(json!({"evidence_id":8,"candidate":"Atlas verblijf","dimension":"official","claim":"Een ander bronbewijs is niet toegestaan."}));let (accepted,rejected)=accepted_drafts(&rows,&spans,mixed,"Atlas verblijf reviews");assert_eq!(accepted.len(),1);assert_eq!(rejected.get("evidence_id_invalid"),Some(&1));let mut wrong=draft.clone();wrong["facts"][0]["candidate"]=json!("Onbekend verblijf");let (_,rejected)=accepted_drafts(&rows,&spans,wrong,"Atlas en Fjord verblijf reviews");assert_eq!(rejected.get("candidate_not_literal"),Some(&1));assert!(!s.broad_ready());let mut broad=s.clone();for n in 1..150{collect(&mut broad,&json!({"items":[source(&format!("https://atlas.example/park-{n}"))]}),now())}assert_eq!(broad.counts().0,150);assert!(!broad.broad_ready());for (n,dimension) in [(0,"official"),(0,"review"),(1,"official"),(1,"review")]{broad.facts.push(Fact{url:if dimension=="review"{format!("https://review.example/park-{n}")}else{broad.sources[n].url.clone()},candidate:format!("Fictief verblijf {n}"),dimension:dimension.into(),claim:"Werkelijk bevestigde eigen bronparafrase.".into(),verified_at:now(),brand:None,observed_brands:vec![]});}assert!(!broad.broad_ready());assert!(broad.pending_analysis_count()>0);broad.complete_analysis_required=false;assert!(broad.broad_ready());assert!(canonical_brand_match("Atlas verblijf","www.atlas.example"));assert!(!canonical_brand_match("Atlas verblijf","reviews.example"));let blob=seal(&"a".repeat(64),&[7;32],&s).unwrap();assert!(open(&"b".repeat(64),&[7;32],blob.clone()).is_none());assert_eq!(open(&"a".repeat(64),&[7;32],blob).unwrap().counts(),(1,1,0));}
 }

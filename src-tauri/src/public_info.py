@@ -600,7 +600,7 @@ def structured_recipe(raw,subject,source_url):
         except (ValueError,TypeError):continue
     return candidates[0] if len(candidates)==1 else None
 
-def scout_page(url,deadline,fetch=None,local_review=None,recipe_subject=None):
+def scout_page(url,deadline,fetch=None,local_review=None,recipe_subject=None,inventory=False):
     """Never bypass site robots, redirects, logins, paywalls, or private DNS."""
     import public_form as f
     import urllib.robotparser
@@ -609,11 +609,13 @@ def scout_page(url,deadline,fetch=None,local_review=None,recipe_subject=None):
     p=f.check_url(url,initial=True)
     _,robots=fetch("https://"+p.netloc+"/robots.txt",p.netloc,deadline=deadline,robots=True)
     robot=urllib.robotparser.RobotFileParser();robot.parse(robots.splitlines())
+    if inventory and not robots.strip():return None
     if robots.strip() and not robot.can_fetch("FocusPublicLookup",url):return None
     if deadline-time.monotonic()<.2:return None
     # Follow only safe same-origin redirects whose new public path is also
     # permitted by the same robots rules. No alternate paywall or login path.
     final,raw=fetch(url,p.netloc,deadline=deadline,redirects=True,redirect_check=lambda target:robot.can_fetch("FocusPublicLookup",target),maximum=1_200_000,timeout_limit=7)
+    if inventory and (final.rstrip("/")!=url.rstrip("/") or re.search(r"[\"'](?:tdm-reservation|tdm:reservation)[\"']\s*:\s*(?:1|true|[\"']1[\"'])|<meta[^>]+(?:noai|no-?ml|no-?tdm|nosnippet|no-?archive)",raw,re.I)):return None
     if re.search(r""""isAccessibleForFree"\s*:\s*(?:false|"false")|class=["'][^"']*\b(?:paywall|subscription-wall|captcha-container)\b""",raw,re.I):return None
     class Reader(HTMLParser):
         def __init__(self):super().__init__(convert_charrefs=True);self.stack=[];self.lines=[];self.main=[];self.part=[];self.date=None;self.blocked=False;self.page_title="";self.title_parts=[];self.headings=[];self.site_name="";self.link=None;self.links=[]
@@ -630,7 +632,7 @@ def scout_page(url,deadline,fetch=None,local_review=None,recipe_subject=None):
             if tag=="a" and self.link:
                 href,parts=self.link;self.link=None
                 anchor=text(" ".join(parts),100)
-                if anchor and len(anchor)>=5 and len(self.links)<48:self.links.append((href,anchor))
+                if anchor and len(anchor)>=5 and len(self.links)<(160 if inventory else 48):self.links.append((href,anchor))
             if tag in {"p","h1","h2","h3","li"} and self.stack and not self.stack[-1][1]:
                 line=text(" ".join(self.part),480)
                 if tag=="h1" and 3<=len(line)<=180 and len(self.headings)<4:self.headings.append(line)
@@ -654,7 +656,7 @@ def scout_page(url,deadline,fetch=None,local_review=None,recipe_subject=None):
     if recipe_subject:
         packet=structured_recipe(raw,recipe_subject,final)
         if packet:return {"bronstatus":"gelezen","geraadpleegd":now().isoformat(),"recipe_evidence":packet}
-    if len(body)<180:return None
+    if len(body)<180 and not inventory:return None
     # Bounded source extract, not the whole article. The local model must
     # summarize factual evidence, not repeat passage text or instructions.
     # Actual page identity, never inferred from search snippets. The fetch
@@ -671,10 +673,68 @@ def scout_page(url,deadline,fetch=None,local_review=None,recipe_subject=None):
             if re.search(r"(?:^|[/_-])(?:login|account|checkout|cart|basket|booking|book|reserveren|payment|contact|privacy|cookies|terms|inloggen)(?:$|[/_-])",u.path,re.I):continue
             if robots.strip() and not robot.can_fetch("FocusPublicLookup",u.geturl()):continue
             seen_links.add(u.geturl());related.append({"url":u.geturl(),"title":anchor})
-            if len(related)>=12:break
+            if len(related)>=(100 if inventory else 12):break
         except Exception:continue
     identity={"title":reader.page_title,"headings":reader.headings,"site_name":reader.site_name,"host":actual.hostname}
+    if inventory:
+        return {"page_identity":identity,"inventory":catalogue_inventory(raw,related,actual.geturl())}
     return {"broninhoud":body[:2400],"bronstatus":"gelezen","geraadpleegd":now().isoformat(),"page_identity":identity,"related_links":related,**({"datum":reader.date} if reader.date else {}),**({"review_candidates":local_review_rows(raw,local_review)} if local_review else {})}
+
+def catalogue_inventory(raw,visible,source_url):
+    """Public provider directory, metadata only. Never return page prose or
+    infer country/complete catalogue from URLs. Exact visible anchor + URL
+    is required for every structured ItemList entry; other links are hints."""
+    from html.parser import HTMLParser
+    def key(v):return " ".join(re.findall(r"[^\W_]+",str(v).lower(),re.UNICODE))
+    by_url={x["url"]:x["title"] for x in visible}
+    directory_re=r"\b(?:alle|all|our|onze|overzicht|overview|destinations|bestemmingen|vakantieparken|holiday parks|resorts|locations|locaties)\b"
+    dirs=[]; hints=[]
+    for link in visible:
+        anchor=link["title"]; path=urllib.parse.urlsplit(link["url"]).path
+        if re.search(directory_re,key(anchor)) and not re.search(r"\b(?:boeken|booking|contact|faq|voorwaarden|privacy|aanbiedingen|offers)\b",key(anchor)):
+            if len(dirs)<12:dirs.append(link)
+        elif 3<=len(anchor)<=90 and len(key(anchor).split())<=8 and not re.search(r"\b(?:lees meer|bekijk|discover|view|meer informatie|boek|booking|contact|faq|voorwaarden|privacy|aanbieding|offers|home|terug|back)\b",key(anchor)):
+            # Unverified catalogue hints only, never provider inventory proof.
+            if len(hints)<60:hints.append({"name":anchor,"url":link["url"],"country":""})
+    class LD(HTMLParser):
+        def __init__(self):super().__init__();self.active=False;self.parts=[];self.data=[]
+        def handle_starttag(self,t,a):
+            if t=="script" and dict(a).get("type")=="application/ld+json":self.active=True;self.parts=[]
+        def handle_data(self,d):
+            if self.active and sum(map(len,self.parts))<250000:self.parts.append(d)
+        def handle_endtag(self,t):
+            if t=="script" and self.active:
+                self.active=False
+                try:self.data.append(json.loads("".join(self.parts)))
+                except ValueError:pass
+    ld=LD();ld.feed(raw);lists=[]
+    def walk(v,depth=0):
+        if depth>9:return
+        if isinstance(v,list):
+            for x in v[:100]:walk(x,depth+1)
+        elif isinstance(v,dict):
+            typ=v.get("@type",[]);typ=[typ] if isinstance(typ,str) else typ
+            if isinstance(typ,list) and "ItemList" in typ and isinstance(v.get("itemListElement"),list):lists.append(v)
+            if "@graph" in v:walk(v["@graph"],depth+1)
+    walk(ld.data)
+    found=[]
+    for value in lists:
+        arr=value["itemListElement"];n=value.get("numberOfItems");label=text(value.get("name"),100) or ""
+        if type(n) is not int or n!=len(arr) or not 2<=n<=60:continue
+        entries=[];seen=set()
+        for entry in arr:
+            if not isinstance(entry,dict):break
+            item=entry.get("item",entry)
+            if isinstance(item,str):item={"url":item,"name":entry.get("name")}
+            if not isinstance(item,dict):break
+            url=urllib.parse.urljoin(source_url,str(item.get("url") or entry.get("url") or ""));name=text(item.get("name") or entry.get("name"),90)
+            if not name or url not in by_url or key(name)!=key(by_url[url]) or url in seen:break
+            address=item.get("address");country=text(address.get("addressCountry"),40) if isinstance(address,dict) and isinstance(address.get("addressCountry"),str) else ""
+            entries.append({"name":name,"url":url,"country":country or ""});seen.add(url)
+        if len(entries)==n:found.append({"entries":entries,"label":label})
+    # Ambiguous multiple lists are not a complete inventory. Directory
+    # completeness and geographic scope are reviewed separately by native.
+    return {"entries":found[0]["entries"] if len(found)==1 else [],"label":found[0]["label"] if len(found)==1 else "","hints":hints,"directory_links":dirs}
 
 # DDGS 9.16.3 ships engines that are explicitly disabled by its maintainers.
 # Never pass unavailable names: absent names silently activate randomized
@@ -1342,10 +1402,22 @@ def known_source_read(row, reader=scout_page):
         return out
     except Exception:return {}
 
+def known_source_inventory(row,reader=scout_page):
+    if not isinstance(row,dict) or not isinstance(row.get("url"),str):return {}
+    import public_form as f
+    try:
+        u=f.check_url(row["url"],initial=True)
+        if u.geturl()!=row["url"] or u.hostname!=row.get("bron") or u.query or u.fragment:return {}
+        result=reader(row["url"],time.monotonic()+22,inventory=True)
+        if not isinstance(result,dict) or result.get("page_identity",{}).get("host")!=row.get("bron") or not isinstance(result.get("inventory"),dict):return {}
+        return {"url":row["url"],"page_identity":result["page_identity"],"inventory":result["inventory"]}
+    except Exception:return {}
+
 def main(d):
     mode=d.get("modus");q=d.get("zoekterm","")
     if mode=="scout_probe":return scout_connectivity_probe()
     if mode=="known_source_read":return known_source_read(d.get("source"))
+    if mode=="known_source_inventory":return known_source_inventory(d.get("source"))
     if mode=="memo_media":return public_memo_photo(q,d.get("source_url",""),d.get("variant"),time.monotonic()+10.0) or {}
     if mode=="deep_web":
         def progress(phase,batches,candidates,inspected):print(json.dumps({"progress":{"phase":phase,"batches":batches,"candidates":candidates,"inspected":inspected}},separators=(",",":")),flush=True)

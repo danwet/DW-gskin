@@ -45,7 +45,11 @@ const NAV = [
   { href: "/scan", label: "Document", icon: "scan" as const },
 ];
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({ children, desktopInstellingen, desktopAchtergrondpad }: {
+  children: React.ReactNode;
+  desktopInstellingen?: React.ReactNode;
+  desktopAchtergrondpad?: string;
+}) {
   useHermesBewaking();
   useReisBewaking();
   usePhonicLive();
@@ -61,10 +65,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       window.removeEventListener("keydown", ontgrendel);
     };
   }, []);
-  const pathname = usePathname();
+  const route = usePathname();
+  const pathname = desktopInstellingen ? desktopAchtergrondpad ?? route : route;
   const { account, settings, updateSettings, syncProgress, settingsReady, desktop } = useApp();
   useFocusNotitieWachter(account?.email,desktop);
-  useNativeYoutubeBewaking(account?.email,desktop,pathname);
+  useNativeYoutubeBewaking(account?.email,desktop,route);
   const bredeInstellingen = useBredeInstellingen(desktop);
   const documentNaastWeer = isGskin2(settings.skin);
   const [briefingPlek, zetBriefingPlek] = useState<HTMLDivElement | null>(null);
@@ -301,7 +306,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
   // Geen dashboardkop, documentvel of dubbele navigatie op de Mac. Alle
   // account-, Hermes-, Phonic- en routehooks hierboven blijven gemonteerd.
-  if (bredeInstellingen && pathname.startsWith("/instellingen")) {
+  if (bredeInstellingen && !desktopInstellingen && pathname.startsWith("/instellingen")) {
     return <div id="app-inhoud" className="focus-settings-app">
       {children}
       <NewMailSheet open={nieuweMail} onClose={() => setNieuweMail(false)} />
@@ -354,8 +359,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </Link>
     </div>, gskin2RailActionsTarget,
   ) : null;
-  if (settings.skin !== "cards") return (
-    <div id="app-inhoud" className={`atelier${settings.skin === "minimal" ? " gskin-minimal" : ""}${documentNaastWeer && pathname === "/" ? " gskin2-dashboard" : ""}${zonderBovenbalk ? " gskin2-zonder-bovenbalk" : ""}`}>
+  const paginaMetInstellingen = (pagina: React.ReactNode) => <>
+    {pagina}
+    {desktopInstellingen && <div className="focus-settings-app">{desktopInstellingen}</div>}
+  </>;
+  if (settings.skin !== "cards") return paginaMetInstellingen(
+    <div id="app-inhoud" inert={!!desktopInstellingen} style={desktopInstellingen ? { display: "none" } : undefined} className={`atelier${settings.skin === "minimal" ? " gskin-minimal" : ""}${documentNaastWeer && pathname === "/" ? " gskin2-dashboard" : ""}${zonderBovenbalk ? " gskin2-zonder-bovenbalk" : ""}`}>
       {!desktop&&pathname==="/"&&account?.email&&<MobieleKaartRust key={account.email}/>}
       {documentNaastWeer && pathname === "/" && <div className="gskin2-watermerk" aria-hidden="true" />}
       {!zonderBovenbalk && <header className={pathname === "/bewaren" || pathname === "/afgehandeld" || pathname === "/instellingen" || pathname === "/scan" ? "atelier-kop-plak" : undefined}><nav aria-label="Hoofdnavigatie">
@@ -426,11 +435,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <DraftDialog /><LoopPreview /><PaymentModal />
     </div>
   );
-  return (
+  return paginaMetInstellingen(
     // Op mobiel is de pagina zelf niet scrollbaar: alleen `main` scrolt, en
     // alleen als de inhoud hoger is dan het scherm. Zo kan de kop niet
     // wegvegen op een scherm waar alles al past.
-    <div id="app-inhoud" className="h-[100dvh] overflow-hidden md:flex md:h-screen">
+    <div id="app-inhoud" inert={!!desktopInstellingen} style={desktopInstellingen ? { display: "none" } : undefined} className="h-[100dvh] overflow-hidden md:flex md:h-screen">
       {!desktop&&pathname==="/"&&account?.email&&<MobieleKaartRust cards key={account.email}/>}
       {/* Pinned sidebar (desktop) */}
       {pinned ? (

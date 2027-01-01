@@ -55,9 +55,12 @@ export async function maakVectorViewer(container:HTMLElement,credit:HTMLElement,
  const maat=()=>kaderLaatste?Math.max(kaderLaatste.width,kaderLaatste.height):Math.max(container.clientWidth,container.clientHeight,1);
  const doel=standInit&&geldig(standInit)?standInit:basisDoel;const dpr=()=>Math.min(1.5,Math.max(1,window.devicePixelRatio||1));
  let laatsteDpr=dpr(),laatsteBreedte=container.clientWidth,laatsteHoogte=container.clientHeight;
+ const stijl=maakVectorKaartStijl(paletId,donker());
+ const basis=stijl.sources.openmaptiles;
+ const tegelOrigin=basis.type==='vector'&&basis.url?new URL(basis.url).origin+'/':null;
  const voorlaadTegels=new Set<string>();
  let map:MapLibreMap;
- map=new Map({container,style:maakVectorKaartStijl(paletId,donker()),center:[doel.lon,Math.max(-85,Math.min(85,doel.lat))],zoom:vectorZoomVoorHoogte(doel.hoogte,doel.lat,maat()),bearing:standInit?.richting??0,pitch:Math.max(0,Math.min(60,standInit?.helling??0)),minZoom:-2,maxZoom:18,maxPitch:60,interactive:true,trackResize:false,attributionControl:false,renderWorldCopies:false,fadeDuration:300,pixelRatio:dpr(),maxTileCacheSize:100,cancelPendingTileRequestsWhileZooming:true,canvasContextAttributes:{antialias:true},transformRequest:url=>({url,cache:voorlaadTegels.has(url)?'force-cache':undefined,credentials:'same-origin',referrerPolicy:platform==='native'?'no-referrer':'origin'})});
+ map=new Map({container,style:stijl,center:[doel.lon,Math.max(-85,Math.min(85,doel.lat))],zoom:vectorZoomVoorHoogte(doel.hoogte,doel.lat,maat()),bearing:standInit?.richting??0,pitch:Math.max(0,Math.min(60,standInit?.helling??0)),minZoom:-2,maxZoom:18,maxPitch:60,interactive:true,trackResize:false,attributionControl:false,renderWorldCopies:false,fadeDuration:300,pixelRatio:dpr(),maxTileCacheSize:100,cancelPendingTileRequestsWhileZooming:true,canvasContextAttributes:{antialias:true},transformRequest:(url,soort)=>({url,cache:soort==='Tile'&&(voorlaadTegels.has(url)||tegelOrigin&&url.startsWith(tegelOrigin))?'force-cache':undefined,credentials:'same-origin',referrerPolicy:platform==='native'?'no-referrer':'origin'})});
  // The original startup is a single live renderer. Never capture pixels or
  // hold a second canvas: MapLibre's own redraw supplies each frame.
  let startVlucht=true;

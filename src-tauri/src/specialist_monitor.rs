@@ -216,7 +216,7 @@ fn archive_news(s:&mut State,rows:&[Item],source_at:u64,t:u64){
 }
 const NEWS_READ_RETRIES:u8=3;
 const EDITORIAL_START_INTERVAL:u64=60;
-fn open_read_source(r:&Archived)->Option<&str>{let source=r.source["bron"].as_str()?;let (host,_,_,_)=crate::public_info::newsy_read_policy(source)?;let url=reqwest::Url::parse(r.source["url"].as_str()?).ok()?;(url.scheme()=="https"&&url.host_str()==Some(host)&&url.port().is_none()&&url.username().is_empty()&&url.password().is_none()&&url.query().is_none()&&url.fragment().is_none()).then_some(source)}
+fn open_read_source(r:&Archived)->Option<&str>{let source=r.source["bron"].as_str()?;crate::public_info::newsy_open_url(source,r.source["url"].as_str()?).then_some(source)}
 fn plain_summary(v:&Value,max:usize)->Option<String>{let s=v.as_str()?.trim();if s.is_empty()||s.chars().count()>max||s.chars().any(|c|c.is_control()||matches!(c,'<'|'>'))||s.contains("http:")||s.contains("https:")||s.contains('@'){return None}Some(s.to_owned())}
 fn confirmed_paywall(r:&Archived)->bool{r.reading.as_ref().is_some_and(|a|a.fetch_status=="niet_toegestaan"&&a.fetch_reason.as_deref()==Some("betaalmuur"))}
 fn is_accepted(r:&Archived)->bool{!confirmed_paywall(r)&&r.reading.as_ref().is_some_and(|read|read.status=="volledig"&&read.fetch_status=="volledig"&&read.analysis_reason.as_deref()==Some("bronbewijs_bevestigd")&&read.quality_status=="goedgekeurd"&&read.evidence_count>0&&read.quality_evidence_count>0&&read.manager_verified_at.is_some()&&read.coverage.as_ref().is_none_or(NewsChunkCoverage::complete))&&open_read_source(r).is_some()}
@@ -272,11 +272,11 @@ fn next_read_filtered(s:&State,t:u64,blocked:&HashSet<String>)->Option<usize>{
  let mut candidates=s.news_archive.iter().enumerate().filter(|(_,r)|!blocked.contains(&r.key)&&editorial_candidate(r,t)).collect::<Vec<_>>();
  if candidates.is_empty(){return None}
  let latest=|source:&Value|s.news_archive.iter().filter(|r|&r.source["bron"]==source).filter_map(|r|r.reading.as_ref().map(|x|x.attempted_at)).max().unwrap_or(0);
- let scores=topic_scores(s,t);
- // Within a bounded publisher-fair interval prefer an actual cross-publisher
- // theme over a random isolated long article. Accepted dossier processing
- // keeps separate priority before this reading queue.
- candidates.sort_by_key(|(i,r)|(latest(&r.source["bron"])/1800,std::cmp::Reverse(scores.get(i).copied().unwrap_or(0)),!r.reading.as_ref().is_some_and(|v|v.fetch_status=="volledig"&&v.word_count.is_some_and(|n|n<=500)&&v.history.len()<2),r.reading.is_some(),std::cmp::Reverse(r.stamp),r.reading.as_ref().map_or(0,|x|x.attempts)));candidates.first().map(|(i,_)|*i)
+ let scores=topic_scores(s,t,blocked);
+ // Complete a viable topic's missing publisher before spending work on an
+ // isolated article. Publisher rotation remains fair within equal priorities;
+ // a failed attempt is not evidence that a dossier is closer to publication.
+ candidates.sort_by_key(|(i,r)|(std::cmp::Reverse(scores.get(i).copied().unwrap_or((0,0))),latest(&r.source["bron"])/1800,!r.reading.as_ref().is_some_and(|v|v.fetch_status=="volledig"&&v.word_count.is_some_and(|n|n<=500)&&v.history.len()<2),r.reading.is_some(),std::cmp::Reverse(r.stamp),r.reading.as_ref().map_or(0,|x|x.attempts)));candidates.first().map(|(i,_)|*i)
 }
 // Provisional topic discovery uses display-only RSS title, publication time
 // and exact publisher/URL metadata. It is not corroboration or article analysis.
@@ -354,20 +354,39 @@ fn group_story_id(s:&State,g:&[usize])->String{
 fn dossier_topic_plans(s:&State,t:u64)->Vec<DossierTopicPlan>{
  subject_groups(s,t).into_iter().filter_map(|g|{
   let (subject,_)=topic_subject(s,&g)?;
-  let eligible=g.iter().filter(|i|open_read_source(&s.news_archive[**i]).is_some()).collect::<Vec<_>>();
+  let eligible=g.iter().filter(|i|topic_read_source(&s.news_archive[**i],t).is_some()).collect::<Vec<_>>();
   if eligible.len()<2{return None}
   let publishers=eligible.iter().filter_map(|i|s.news_archive[**i].source["bron"].as_str()).collect::<HashSet<_>>();
   if publishers.len()<2{return None}
-  // Every relevant permitted article must have a genuine source attempt
-  // before the selected topic can move to writing. Failed/inaccessible
-  // articles remain source receipts, not factual inputs.
-  let ready=eligible.iter().all(|i|s.news_archive[**i].reading.as_ref().is_some_and(|r|r.fetch_status!="wacht"))&&eligible.iter().filter(|i|is_accepted(&s.news_archive[***i])).filter_map(|i|s.news_archive[**i].source["bron"].as_str()).collect::<HashSet<_>>().len()>=2;
+  // Two independently verified publisher receipts are sufficient to start
+  // composition. Other candidates may extend a dossier later. The dossier
+  // producer still applies its stricter author/content/independence check.
+  let ready=eligible.iter().filter(|i|is_accepted(&s.news_archive[***i])).filter_map(|i|s.news_archive[**i].source["bron"].as_str()).collect::<HashSet<_>>().len()>=2;
   Some(DossierTopicPlan{id:group_story_id(s,&g),subject,members:g.iter().map(|i|s.news_archive[*i].key.clone()).collect(),ready})
  }).collect()
 }
-fn topic_scores(s:&State,t:u64)->std::collections::HashMap<usize,usize>{
+fn topic_read_source(r:&Archived,t:u64)->Option<&str>{
+ let publisher=open_read_source(r)?;
+ if r.reading.as_ref().is_some_and(|v|v.status=="niet_toegestaan"||v.fetch_status=="niet_toegestaan"){return None}
+ (is_accepted(r)||editorial_pending(r,t)).then_some(publisher)
+}
+fn topic_scores(s:&State,t:u64,blocked:&HashSet<String>)->std::collections::HashMap<usize,(u8,usize)>{
  let mut scores=std::collections::HashMap::new();
- for group in subject_groups(s,t){let publishers=group.iter().filter_map(|i|open_read_source(&s.news_archive[*i])).collect::<HashSet<_>>().len();if publishers>=2{let started=group.iter().any(|i|open_read_source(&s.news_archive[*i]).is_some()&&s.news_archive[*i].reading.is_some());for i in group{if open_read_source(&s.news_archive[i]).is_some(){scores.insert(i,publishers+if started{8}else{0});}}}}scores
+ for group in subject_groups(s,t){
+  let visible=group.iter().copied().filter(|i|!blocked.contains(&s.news_archive[*i].key)).collect::<Vec<_>>();
+  let metadata=visible.iter().filter_map(|i|s.news_archive[*i].source["bron"].as_str()).collect::<HashSet<_>>().len();
+  let publishers=visible.iter().filter_map(|i|topic_read_source(&s.news_archive[*i],t)).collect::<HashSet<_>>();
+  let accepted=visible.iter().filter(|i|is_accepted(&s.news_archive[**i])).filter_map(|i|topic_read_source(&s.news_archive[*i],t)).collect::<HashSet<_>>();
+  for i in visible{
+   let row=&s.news_archive[i];let Some(publisher)=topic_read_source(row,t)else{continue};
+   if is_accepted(row){continue}
+   let priority=if publishers.len()>=2&&accepted.len()==1&&!accepted.contains(publisher){3}
+    else if publishers.len()>=2&&accepted.is_empty(){2}
+    else if metadata>=2||publishers.len()>=2{1}else{0};
+   scores.insert(i,(priority,publishers.len()));
+  }
+ }
+ scores
 }
 fn blocked_topic_members(s:&State,t:u64,hidden:&crate::newsy_topic_preferences::HiddenTopics)->HashSet<String>{
  let mut blocked=s.news_archive.iter().filter(|r|hidden.source_hidden(&r.key)).map(|r|r.key.clone()).collect::<HashSet<_>>();
@@ -1197,6 +1216,37 @@ pub(crate) fn news_for_voice(account:&str,reference:Option<&str>)->Value{
   let matched=make("CBS","https://www.cbs.nl/nl-nl/nieuws/2026/01/fixture","Cuba Havana publiceert nieuwe cijfers");
   let isolated=make("Global Voices","https://globalvoices.org/2026/01/01/fixture/","Fictieve onafhankelijke bibliotheek opent");
   archive_news(&mut s,&[matched.clone(),isolated],t,t);assert_eq!(s.news_archive[next_read(&s,t).unwrap()].key,matched.key);
+ }
+ #[test]fn topic_ready_after_two_verified_publishers_without_waiting_for_other_candidates(){
+  let t=1_798_500_000;
+  let row=|bron:&str,url:&str,title:&str|news_item(&json!({"titel":title,"bron":bron,"url":url,"gepubliceerd_epoch":t,"samenvatting_zoekresultaat":"Fictieve bron"}),t).unwrap();
+  let a=row("CBS","https://www.cbs.nl/nl-nl/nieuws/2026/01/topic-a","Teststad Woningproject huurprijzen cijfers");
+  let b=row("Global Voices","https://globalvoices.org/2026/01/01/topic-b/","Teststad Woningproject huurprijzen bewoners");
+  let c=row("KNMI","https://www.knmi.nl/over-het-knmi/nieuws/topic-c","Teststad Woningproject huurprijzen gemeente");
+  let same=row("CBS","https://www.cbs.nl/nl-nl/nieuws/2026/01/topic-d","Teststad Woningproject huurprijzen onderzoek");
+  let fake=|at|{let mut p=reading_attempt("volledig",1,at);p.fetch_status="volledig".into();p.analysis_reason=Some("bronbewijs_bevestigd".into());p.quality_status="goedgekeurd".into();p.evidence_count=2;p.quality_evidence_count=2;p.manager_verified_at=Some(at);p};
+  let mut s=State::default();archive_news(&mut s,&[a.clone(),b.clone(),c.clone(),same.clone()],t,t);
+  let ia=s.news_archive.iter().position(|r|r.key==a.key).unwrap();let ib=s.news_archive.iter().position(|r|r.key==b.key).unwrap();let ic=s.news_archive.iter().position(|r|r.key==c.key).unwrap();let id=s.news_archive.iter().position(|r|r.key==same.key).unwrap();
+  s.news_archive[ia].reading=Some(fake(t-120));s.news_archive[id].reading=Some(fake(t-120));
+  let plans=dossier_topic_plans(&s,t);assert_eq!(plans.len(),1);assert!(!plans[0].ready);
+  s.news_archive[ib].reading=Some(fake(t-120));assert!(s.news_archive[ic].reading.is_none());assert!(dossier_topic_plans(&s,t)[0].ready);
+  let mut blocked=fake(t-120);blocked.fetch_status="niet_toegestaan".into();blocked.fetch_reason=Some("betaalmuur".into());s.news_archive[ib].reading=Some(blocked);assert!(!dossier_topic_plans(&s,t).iter().any(|p|p.ready));
+  s.news_archive[ic].source["url"]=json!("https://www.knmi.nl/over-het-knmi/copyright");assert!(open_read_source(&s.news_archive[ic]).is_none());assert!(!dossier_topic_plans(&s,t).iter().any(|p|p.ready));
+ }
+ #[test]fn topic_missing_verified_publisher_precedes_isolated_fairness_and_failed_attempts(){
+  let t=1_798_500_000;
+  let row=|bron:&str,url:&str,title:&str|news_item(&json!({"titel":title,"bron":bron,"url":url,"gepubliceerd_epoch":t,"samenvatting_zoekresultaat":"Fictieve bron"}),t).unwrap();
+  let a=row("CBS","https://www.cbs.nl/nl-nl/nieuws/2026/01/topic-a","Teststad Woningproject huurprijzen cijfers");
+  let b=row("Global Voices","https://globalvoices.org/2026/01/01/topic-b/","Teststad Woningproject huurprijzen bewoners");
+  let recent=row("Global Voices","https://globalvoices.org/2026/01/01/recent/","Losse Fictieve Inspectie bibliotheek");
+  let isolated=row("GOV.UK","https://www.gov.uk/government/news/isolated-fixture","Afzonderlijke fictieve weerswaarschuwing");
+  let mut s=State::default();archive_news(&mut s,&[a.clone(),b.clone(),recent.clone(),isolated.clone()],t,t);
+  let ia=s.news_archive.iter().position(|r|r.key==a.key).unwrap();let ib=s.news_archive.iter().position(|r|r.key==b.key).unwrap();let ir=s.news_archive.iter().position(|r|r.key==recent.key).unwrap();
+  let mut p=reading_attempt("volledig",1,t-120);p.fetch_status="volledig".into();p.analysis_reason=Some("bronbewijs_bevestigd".into());p.quality_status="goedgekeurd".into();p.evidence_count=2;p.quality_evidence_count=2;p.manager_verified_at=Some(t-120);s.news_archive[ia].reading=Some(p);
+  s.news_archive[ir].reading=Some(reading_attempt("niet_beschikbaar",1,t-120));
+  let scores=topic_scores(&s,t,&HashSet::new());assert_eq!(scores[&ib].0,3);assert_eq!(s.news_archive[next_read(&s,t).unwrap()].key,b.key);
+  let mut failed=reading_attempt("niet_beschikbaar",1,t-120);failed.analysis_reason=Some("bronbewijs_onbevestigd".into());s.news_archive[ia].reading=Some(failed);assert_eq!(topic_scores(&s,t,&HashSet::new())[&ib].0,2);
+  assert!(next_read_filtered(&s,t,&HashSet::from([b.key.clone()])).is_none_or(|i|s.news_archive[i].key!=b.key));
  }
  #[test]fn long_article_chunks_are_complete_and_do_not_fake_coverage(){
   let p=vec![json!((0..400).map(|i|format!("woord{i}")).collect::<Vec<_>>().join(" ")),json!((400..750).map(|i|format!("woord{i}")).collect::<Vec<_>>().join(" "))];

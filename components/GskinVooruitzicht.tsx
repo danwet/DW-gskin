@@ -587,7 +587,7 @@ function voegDagenToe(dag: string, aantal: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, error, verouderd, items, klok, onHeeftActies, onKaartOpen, mailOpen = false }: {
+export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, error, verouderd, items, klok, onHeeftActies, onKaartOpen, mailOpen = false, kaartVerborgen = false }: {
   punten: Aandachtspunt[];
   plan: ReturnType<typeof dagBriefing>;
   dashboard: ReturnType<typeof dagContext>;
@@ -599,6 +599,7 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
   klok: number;
   onHeeftActies?: (heeft: boolean) => void;
   onKaartOpen?: () => void;
+  kaartVerborgen?: boolean;
   mailOpen?: boolean;
 }) {
   const { account, settings, desktop } = useApp();
@@ -763,7 +764,7 @@ export function GskinVooruitzicht({ punten, plan, dashboard, profiel, loading, e
     {/* The desktop header animation must remain mounted even if Supabase or
         inbox data is unavailable. The briefing still rejects unconfirmed data. */}
     {account?.email && (desktop || !(loading && !plan && !leegBekend) && !error) && <BriefBubble key={account.email} account={account.email} dashboard={dashboard} punten={punten} klok={klok} acties={acties} bevestigd={!loading && !error && !verouderd} />}
-    {kaartBreed && account?.email && <FocusKaart account={account.email} verborgen={false} privacyOccluded={mailOpen} rustKlikVrij={!bordGeblokkeerd&&rustKaartVrij} actief={kaartActief} onActief={wijzigKaartActief} onGereed={wijzigKaartGereed} onRustGereed={rustKaartGereed} inboxStatus={kaartGereed?inboxStatus:undefined} />}
+    {kaartBreed && account?.email && <FocusKaart account={account.email} verborgen={kaartVerborgen} privacyOccluded={mailOpen} rustKlikVrij={!bordGeblokkeerd&&rustKaartVrij} actief={kaartActief} onActief={wijzigKaartActief} onGereed={wijzigKaartGereed} onRustGereed={rustKaartGereed} inboxStatus={kaartGereed?inboxStatus:undefined} />}
     {!kaartGereed && inboxStatus}
     <motion.div className="focus-kaart-bordlaag" data-kaart-gereed={kaartGereed} data-kaart-focus={kaartFocus} data-kaart-afgedekt={bordDiep&&bordUit} data-bord-diepte={bordGeblokkeerd} style={bordStijl} inert={bordGeblokkeerd} aria-hidden={kaartFocus || undefined}>
     {notities.length===0&&loading && !plan && !leegBekend ? <p role="status">Vooruitblik laden…</p> : notities.length===0&&error ? (

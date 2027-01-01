@@ -294,6 +294,17 @@ class PublicSources(unittest.TestCase):
             self.assertTrue(kw["redirect_check"]("https://example.com/allowed/page"))
             return url,"<html><p>"+("Promotional navigation unrelated content. "*30)+"</p><main><article><p>"+article+"</p></article></main></html>"
         r=m.scout_page("https://example.com/allowed/",time.monotonic()+2,fetch);self.assertIn("Atlas-documentatie",r["broninhoud"]);self.assertNotIn("Promotional",r["broninhoud"])
+    def test_targeted_inventory_requires_visible_exact_links(self):
+        import json
+        root="https://atlas.example/alle-parken";a="https://atlas.example/vakantiepark-de-fjord";b="https://atlas.example/vakantiepark-de-heuvel"
+        links=[{"url":a,"title":"De Fjord"},{"url":b,"title":"De Heuvel"}]
+        items=[{"item":{"url":a,"name":"De Fjord","address":{"addressCountry":"NL"}}},{"item":{"url":b,"name":"De Heuvel","address":{"addressCountry":"BE"}}}]
+        def markup(items,n):return '<html><script type="application/ld+json">'+json.dumps({"@type":"ItemList","name":"Alle vakantieparken","numberOfItems":n,"itemListElement":items})+'</script></html>'
+        valid=m.catalogue_inventory(markup(items,2),links,root);self.assertEqual(len(valid["entries"]),2);self.assertEqual(valid["entries"][1]["country"],"BE")
+        self.assertEqual(m.catalogue_inventory(markup(items,3),links,root)["entries"],[])
+        self.assertEqual(m.catalogue_inventory(markup(items,2),links[:1],root)["entries"],[])
+        self.assertEqual(m.catalogue_inventory(markup(items,2),[{"url":a,"title":"Een andere locatie"},links[1]],root)["entries"],[])
+        self.assertEqual(m.catalogue_inventory(markup(items,2),links,root)["label"],"Alle vakantieparken")
     def test_known_source_read_only_exact_url_no_discovery(self):
         import urllib.parse
         from unittest.mock import patch

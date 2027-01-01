@@ -25,15 +25,24 @@ html.classList.add("glas-safari");
 function Pagina() {
   const pad = usePathname();
   const open = useSearchParams().get("open");
-  switch (pad) {
-    case "/scan": return <ScanView />;
-    case "/bewaren": return <BewarenView openId={open} />;
-    case "/afgehandeld": return <HandledView openId={open} />;
-    case "/gemist": return <GemistView />;
-    case "/agent": return <AgentView />;
-    case "/instellingen": return <InstellingenView />;
-    default: return <TodayView openId={open} />;
+  const instellingen = pad === "/instellingen";
+  const vorigePagina = useRef({ pad, open });
+  useEffect(() => {
+    if (!instellingen) vorigePagina.current = { pad, open };
+  }, [instellingen, pad, open]);
+  const pagina = instellingen ? vorigePagina.current : { pad, open };
+  let inhoud;
+  switch (pagina.pad) {
+    case "/scan": inhoud = <ScanView />; break;
+    case "/bewaren": inhoud = <BewarenView openId={pagina.open} />; break;
+    case "/afgehandeld": inhoud = <HandledView openId={pagina.open} />; break;
+    case "/gemist": inhoud = <GemistView />; break;
+    case "/agent": inhoud = <AgentView />; break;
+    case "/instellingen": inhoud = null; break;
+    default: inhoud = <TodayView openId={pagina.open} kaartVerborgen={instellingen} />;
   }
+  return <AppShell desktopInstellingen={instellingen ? <InstellingenView /> : null}
+    desktopAchtergrondpad={pagina.pad}>{inhoud}</AppShell>;
 }
 
 type Verbinding = { status: "aangemeld" | "uitgelogd" | "offline"; sessie: boolean; bezig?: boolean; melding?: string };
@@ -68,7 +77,7 @@ function Desktop() {
     {verbinding.status === "offline" && <div role="status" className="fixed inset-x-0 bottom-0 z-[70] bg-[var(--card)] px-4 py-2 text-center text-sm">
       Gskin kan de server niet bereiken. Mail, agenda en synchronisatie zijn tijdelijk beperkt.
     </div>}
-    <AppProvider desktop><InboxProvider><AppShell><Pagina /></AppShell></InboxProvider></AppProvider>
+    <AppProvider desktop><InboxProvider><Pagina /></InboxProvider></AppProvider>
   </>;
 
   return <main className="grid min-h-screen place-items-center px-6">
