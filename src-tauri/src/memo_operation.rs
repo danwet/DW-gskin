@@ -6,6 +6,7 @@ pub(crate) struct Lease{owner:String,root:String,operation:String,phase:Phase}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]enum Phase{Prepared,Dispatched,Verified}
 impl Lease{
  pub(crate) fn begin(owner:&str,operation:&str,job:&Job)->Result<Option<Self>,&'static str>{
+  if matches!(job,Job::Create{authoring:true,..}){let root=registry::stage_authoring_operation(owner,operation,job).ok_or("De exacte eerder goedgekeurde auteursbewerking kon niet veilig worden vastgelegd. Er is niets opgeslagen.")?;return Ok(Some(Self{owner:owner.into(),root,operation:operation.into(),phase:Phase::Prepared}))}
   if registry::operation_retired(owner,operation){return Err("Deze eerdere memo-bewerking is afgesloten vóór verzending; maak geen tweede document.")}
   let Some(root)=registry::lookup_operation(owner,operation)else{return Ok(None)};
   if registry::kind_of(owner,&root).as_deref()!=Some("research"){return Ok(None)}
