@@ -5,6 +5,7 @@
 @property(nonatomic,readonly) NSString *voice;
 @property(nonatomic,readonly) double openedAt;
 - (instancetype)initWithVoice:(NSString*)voice;
+- (instancetype)initWithVoice:(NSString*)voice samStyle:(BOOL)samStyle;
 - (NSDictionary*)sessionUpdate;
 - (NSDictionary*)audioAppend:(NSData*)audio;
 - (NSDictionary*)handle:(NSDictionary*)event monotonic:(double)now;

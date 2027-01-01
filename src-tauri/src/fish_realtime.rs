@@ -6,7 +6,7 @@ use std::{ffi::{CStr,CString,c_char},sync::{Mutex,atomic::{AtomicBool,Ordering}}
 const SERVICE:&str="me.danwet.gskin.fish-realtime";
 const MAX_SECONDS:u32=300;
 const LOCAL_TEST_LIMIT:u64=3_000; // $1 cumulative explicit test maximum, not provider balance.
-#[derive(Deserialize)]#[serde(deny_unknown_fields)]pub struct Request {pub account:String,pub action:String,pub key:Option<String>,pub voice:Option<String>,pub consent:Option<bool>,pub duration_seconds:Option<u32>}
+#[derive(Deserialize)]#[serde(deny_unknown_fields)]pub struct Request {pub account:String,pub action:String,pub key:Option<String>,pub voice:Option<String>,pub consent:Option<bool>,pub duration_seconds:Option<u32>,pub sam_style:Option<bool>}
 #[derive(Default,Serialize,Deserialize)]struct Usage {confirmed:u64,uncertain:u64,reserved:u32,voice:Option<String>}
 struct Permit {owner:String,owner_generation:u64,screen:u64,mute:u64,phase:&'static str,cancelled:bool,usage:Usage}
 static SESSION:Mutex<Option<Permit>>=Mutex::new(None);
@@ -14,7 +14,7 @@ static LAST:Mutex<Option<(String,&'static str)>>=Mutex::new(None);
 static CONFIG_BUSY:AtomicBool=AtomicBool::new(false);
 struct ConfigGuard;impl Drop for ConfigGuard{fn drop(&mut self){CONFIG_BUSY.store(false,Ordering::Release);}}
 fn config_guard()->Option<ConfigGuard>{CONFIG_BUSY.compare_exchange(false,true,Ordering::AcqRel,Ordering::Acquire).ok().map(|_|ConfigGuard)}
-extern "C"{fn gskin_fish_start(token:*const c_char,voice:*const c_char,duration:u32);fn gskin_fish_stop();}
+extern "C"{fn gskin_fish_start(token:*const c_char,voice:*const c_char,duration:u32,sam_style:i32);fn gskin_fish_stop();}
 fn ok(v:Value)->Response {(StatusCode::OK,[(header::CACHE_CONTROL,"no-store")],Json(v)).into_response()}
 fn error(code:StatusCode,text:&str)->Response{(code,[(header::CACHE_CONTROL,"no-store")],Json(json!({"error":text}))).into_response()}
 fn identity(o:&str)->String{format!("{:x}",Sha256::digest(o.as_bytes()))}
@@ -43,7 +43,7 @@ pub async fn handle(a:Request,owner_generation:u64)->Response{let owner=a.accoun
  let mut pending=PendingStart{owner:owner.clone(),handed_off:false};
  if focus_fish_allowed()!=1{return error(StatusCode::FORBIDDEN,"Fish-proef geannuleerd.")}
  let response=async{let client=reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(12)).build().ok()?;let http=client.post("https://api.fish.audio/v1/auth/tokens").bearer_auth(k).json(&json!({"scopes":["realtime:write"],"ttl_seconds":120,"max_session_duration_seconds":duration,"single_use":true})).send().await.ok()?;if !http.status().is_success(){return None}let v=http.json::<Value>().await.ok()?;let token=v["token"].as_str().filter(|t|t.starts_with("ek-fish-")&&t.len()<=1024&&t.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_'))?;if v["single_use"]!=true||v["max_session_duration_seconds"].as_u64()!=Some(duration as u64)||v["scopes"]!=json!(["realtime:write"]){return None}Some(token.to_owned())}.await;
- let Some(token)=response.filter(|_|focus_fish_allowed()==1)else{return error(StatusCode::BAD_GATEWAY,"Fish-token geweigerd of proef geannuleerd. Geen automatische herhaling.")};let (Ok(t),Ok(v))=(CString::new(token),CString::new(voice))else{return error(StatusCode::BAD_GATEWAY,"Ongeldige Fish-configuratie.")};pending.handed_off=true;unsafe{gskin_fish_start(t.as_ptr(),v.as_ptr(),duration)};ok(json!({"started":true}))
+ let Some(token)=response.filter(|_|focus_fish_allowed()==1)else{return error(StatusCode::BAD_GATEWAY,"Fish-token geweigerd of proef geannuleerd. Geen automatische herhaling.")};let (Ok(t),Ok(v))=(CString::new(token),CString::new(voice))else{return error(StatusCode::BAD_GATEWAY,"Ongeldige Fish-configuratie.")};pending.handed_off=true;unsafe{gskin_fish_start(t.as_ptr(),v.as_ptr(),duration,i32::from(a.sam_style==Some(true)))};ok(json!({"started":true}))
 }
 trait MissingOk{fn is_ok_or_missing(self)->bool;}impl MissingOk for Result<(),security_framework::base::Error>{fn is_ok_or_missing(self)->bool{self.is_ok()||self.err().is_some_and(|e|e.code()==-25300)}}
 
