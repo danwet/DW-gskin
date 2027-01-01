@@ -3,6 +3,7 @@ The raw text travels solely to a local one-shot reviewer; never archive it.
 No cookies, paywalls, arbitrary URLs, model instructions or media fetching.
 """
 import json
+import html
 import re
 import sys
 import time
@@ -15,9 +16,11 @@ POLICY={
     "Europese Commissie":("commission.europa.eu","CC BY 4.0","https://creativecommons.org/licenses/by/4.0/","https://commission.europa.eu/legal-notice_en"),
     "CBS":("www.cbs.nl","CC BY 4.0","https://creativecommons.org/licenses/by/4.0/","https://www.cbs.nl/nl-nl/over-ons/website/copyright"),
     "Rijksoverheid":("www.rijksoverheid.nl","CC0 1.0","https://creativecommons.org/publicdomain/zero/1.0/","https://www.rijksoverheid.nl/service/copyright"),
+    "KNMI":("www.knmi.nl","CC0 1.0","https://creativecommons.org/publicdomain/zero/1.0/","https://www.knmi.nl/copyright"),
+    "GOV.UK":("www.gov.uk","OGL v3.0","https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/","https://www.gov.uk/help/reuse-govuk-content"),
 }
 VOID={"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}
-BLOCK={"p","h1","h2","h3","h4","h5","li","blockquote","dt","dd","tr","div","section","article","main","br"}
+BLOCK={"p","h1","h2","h3","h4","h5","li","blockquote","dt","dd","tr","td","th","div","section","article","main","br"}
 MEDIA={"figure","figcaption","img","picture","video","audio","svg","iframe","embed","object","canvas"}
 IGNORE={"script","style","nav","footer","aside","header","form","noscript","button","input","template","select"}
 MAX_TEXT=24000
@@ -33,6 +36,8 @@ def eligible_url(source,url):
         if p.scheme!="https" or p.netloc!=POLICY[source][0] or p.port is not None or p.query or p.fragment or p.username or p.password:return False
         path=p.path
         if source=="Global Voices":return bool(re.fullmatch(r"/20\d\d/\d\d/\d\d/[a-zA-Z0-9][a-zA-Z0-9_-]{1,275}/?",path))
+        if source=="KNMI":return bool(re.fullmatch(r"/over-het-knmi/nieuws/[A-Za-z0-9][A-Za-z0-9_-]{1,275}/?",path))
+        if source=="GOV.UK":return bool(re.fullmatch(r"/government/news/[A-Za-z0-9][A-Za-z0-9_-]{1,275}/?",path))
         if source=="Rijksoverheid":return bool(re.fullmatch(r"/actueel/nieuws/20\d\d/\d\d/\d\d/[A-Za-z0-9][A-Za-z0-9_-]{1,275}/?",path))
         if source=="Europese Commissie":return bool(re.fullmatch(r"/news-and-media/news/[a-zA-Z0-9][a-zA-Z0-9_-]{1,275}_(?:en|nl)/?",path))
         return bool(re.fullmatch(r"/nl-nl/nieuws/20\d\d/\d{1,2}/[a-zA-Z0-9][a-zA-Z0-9_-]{1,275}/?",path))
@@ -93,6 +98,8 @@ class ArticleReader(HTMLParser):
         self.blocks.append(value)
     def is_root(self,tag,attrs):
         classes=set(attrs.get("class","").split())
+        if self.source=="KNMI":return tag=="div" and "datacenter-detail__columns" in classes and any(t=="main" and a.get("id")=="mainBody" for t,a,_,_ in self.stack)
+        if self.source=="GOV.UK":return tag=="article" and any(t=="main" and a.get("id")=="govuk-api" for t,a,_,_ in self.stack)
         if self.source=="Rijksoverheid":return tag=="main" and attrs.get("id")=="main-content" and "is-news-document" in classes
         if self.source=="Global Voices":return tag=="div" and "entry" in classes and any("full-article" in a.get("class","").split() for _,a,_,_ in self.stack)
         if self.source=="Europese Commissie":return tag=="article" and "ecl-card" not in classes and any(t=="main" and a.get("id")=="main-content" for t,a,_,_ in self.stack) and any(a.get("id")=="block-ewcms-theme-main-page-content" for _,a,_,_ in self.stack)
@@ -119,9 +126,16 @@ class ArticleReader(HTMLParser):
             if tag=="div" and classes.intersection({"meta-data","__cq-feedback-bar"}):hidden=True
             elif tag in MEDIA:pass
             elif tag!="div" or not classes.intersection({"intro","rich-text"}):self.suspicious=True;hidden=True
+        if self.source=="KNMI" and self.active:
+            if self.stack and self.stack[-1][3]:
+                if tag=="div" and classes.intersection({"datacenter-detail__main","content-blocks"}):pass
+                elif tag=="div" and classes.intersection({"columns","wrapper","padding-top-20"}):hidden=True
+                elif tag=="div" and not classes:hidden=True
+                else:self.suspicious=True;hidden=True
+            if classes.intersection({"publication-author","liveblog-head","external-content-placeholder","external-content-wrapper","image-source"}):hidden=True
         # The exact figure/wp-caption must be inside the recognized full
         # article; one image, one file reference within the caption itself.
-        if self.source!="Rijksoverheid" and self.active and self.figure is None and not parent_blocked and (tag=="figure" or tag=="div" and "wp-caption" in classes) and "hidden" not in a and a.get("aria-hidden")!="true" and not re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style",""),re.I):
+        if self.source not in ("Rijksoverheid","KNMI","GOV.UK") and self.active and self.figure is None and not parent_blocked and (tag=="figure" or tag=="div" and "wp-caption" in classes) and "hidden" not in a and a.get("aria-hidden")!="true" and not re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style",""),re.I):
             self.figure={"depth":len(self.stack),"tag":tag,"images":0,"files":set(),"caption_depth":None,"parts":[],"bad":False}
         f=self.figure
         if f is not None:
@@ -168,6 +182,16 @@ class ArticleReader(HTMLParser):
 def read_markup(source,url,raw,read_at=None):
     if not eligible_url(source,url):return outcome(source,url,"niet_toegestaan","bron_of_pad")
     if not isinstance(raw,str) or len(raw)>1_200_000 or "\ufffd" in raw:return outcome(source,url,"gedeeltelijk","html_onvolledig")
+    if source=="GOV.UK":
+        # Explicit official read-only Content API: exact live press release.
+        # No arbitrary document type, withdrawn content, media or attachments.
+        try:
+            packet=json.loads(raw);details=packet["details"];body=details["body"];description=packet["description"]
+            if packet.get("base_path")!=urlsplit(url).path or packet.get("schema_name")!="news_article" or packet.get("document_type")!="press_release" or packet.get("locale")!="en" or packet.get("withdrawn_notice") or not isinstance(body,str) or not isinstance(description,str) or not body.strip():raise ValueError("schema")
+            if re.search(r"©|\b(?:third.party copyright|all rights reserved|used with permission|reproduced with permission|not (?:covered|licensed) under)\b",body,re.I):return outcome(source,url,"niet_toegestaan","derdenrechten")
+            raw='<html><main id="govuk-api"><article><p>'+html.escape(description)+'</p>'+body+'</article></main></html>'
+        except (ValueError,TypeError,KeyError):return outcome(source,url,"gedeeltelijk","artikelstructuur_onbevestigd")
+
     if re.search(r'''["']isAccessibleForFree["']\s*:\s*(?:false|["']false["'])''',raw,re.I):return outcome(source,url,"niet_toegestaan","betaalmuur")
     if re.search(r'''["'](?:tdm-reservation|tdm:reservation)["']\s*:\s*(?:1|["']1["']|true)''',raw,re.I):return outcome(source,url,"niet_toegestaan","rechten_voorbehouden")
     reader=ArticleReader(source)
@@ -181,12 +205,12 @@ def read_markup(source,url,raw,read_at=None):
     # Explicit third-party republication or third-party rights notices.
     # A linked outside source is not auto-visited or copied.
     if re.search(r"\b(?:this (?:article|story|piece) (?:was |is )?(?:originally published|republished|reprinted|translated) (?:on|in|from|by)|originally appeared (?:on|in)|republished (?:here )?with permission|reprinted with permission|dit artikel (?:is )?(?:eerder|oorspronkelijk) (?:verschenen|gepubliceerd)|auteursrechtelijke uitzondering|third.party copyright)\b",content,re.I):return outcome(source,url,"niet_toegestaan","derdenrechten")
-    if source=="Rijksoverheid" and re.search(r"©|\b(?:auteursrecht(?:elijk)?(?:e)? (?:rust|beschermd|voorbehouden|beperking)|copyright|hergebruik (?:niet toegestaan|verboden)|rechten van derden)\b",content,re.I):return outcome(source,url,"niet_toegestaan","derdenrechten")
+    if source in ("Rijksoverheid","KNMI","GOV.UK") and re.search(r"©|\b(?:auteursrecht(?:elijk)?(?:e)? (?:rust|beschermd|voorbehouden|beperking)|copyright|hergebruik (?:niet toegestaan|verboden)|rechten van derden)\b",content,re.I):return outcome(source,url,"niet_toegestaan","derdenrechten")
     if len(content)<100 or len(content.split())<18:return outcome(source,url,"gedeeltelijk","artikeltekst_onbevestigd")
     author=reader.author if source=="Global Voices" else source
     if not author or len(author)>160 or any(ord(c)<32 for c in author):return outcome(source,url,"gedeeltelijk","auteur_onbevestigd")
     _,license,license_url,policy_url=POLICY[source]
-    return {"status":"volledig","reason":"volledige_artikeltekst","source_url":url,"author":author,"license":license,"license_url":license_url,"policy_url":policy_url,"paragraphs":reader.blocks,"word_count":len(content.split()),"read_at":int(time.time() if read_at is None else read_at),"media_omitted":reader.media_omitted,"media_candidate":reader.media_candidate}
+    return {"status":"volledig","reason":"volledige_artikeltekst","source_url":url,"author":author,"license":license,"license_url":license_url,"policy_url":policy_url,"paragraphs":reader.blocks,"word_count":len(content.split()),"read_at":int(time.time() if read_at is None else read_at),"media_omitted":reader.media_omitted or source=="GOV.UK","media_candidate":reader.media_candidate}
 
 def fetch_open_article(source,url,deadline,robots_allowed=lambda _:True):
     """Fixed exact licensed article paths; reuse DNS pinning/TLS primitives.
@@ -206,9 +230,10 @@ def fetch_open_article(source,url,deadline,robots_allowed=lambda _:True):
         conn=public_form.PinnedHTTPS(p.hostname,address)
         conn.timeout=max(.1,min(7.,remaining))
         try:
-            conn.request("GET",p.path,headers={"Accept":"text/html,application/xhtml+xml","Accept-Encoding":"identity","User-Agent":"FocusPublicLookup/1.0","Connection":"close"})
+            conn.request("GET",("/api/content"+p.path if source=="GOV.UK" else p.path),headers={"Accept":"application/json" if source=="GOV.UK" else "text/html,application/xhtml+xml","Accept-Encoding":"identity","User-Agent":"FocusPublicLookup/1.0","Connection":"close"})
             r=conn.getresponse()
             if r.status in (301,302,307,308):
+                if source=="GOV.UK":raise ValueError("redirect")
                 redirect=r.getheader("Location")
                 if not redirect:raise ValueError("redirect")
                 url=urllib.parse.urljoin(url,redirect)
@@ -219,7 +244,7 @@ def fetch_open_article(source,url,deadline,robots_allowed=lambda _:True):
                 return url,None
             if r.getheader("Content-Encoding","identity").lower() not in ("identity","") or r.getheader("Content-Disposition"):raise ValueError("encoding")
             content_type=r.getheader("Content-Type","")
-            if content_type.split(";",1)[0].strip().lower() not in ("text/html","application/xhtml+xml"):raise ValueError("content_type")
+            if content_type.split(";",1)[0].strip().lower() not in (("application/json",) if source=="GOV.UK" else ("text/html","application/xhtml+xml")):raise ValueError("content_type")
             length=r.getheader("Content-Length")
             if length and (not length.isdigit() or int(length)>1_200_000):raise ValueError("length")
             data=bytearray()
@@ -247,7 +272,7 @@ def read_article(source,url,fetch=None,deadline=None):
         # Explicit unreadable/empty policy: no automated fetch without proof.
         if not robots.strip():return outcome(source,url,"niet_beschikbaar","robots_onbevestigd")
         evaluator=RobotFileParser();evaluator.parse(robots.splitlines())
-        if not evaluator.can_fetch("FocusPublicLookup",url):return outcome(source,url,"niet_toegestaan","robots")
+        if not evaluator.can_fetch("FocusPublicLookup",url) or source=="GOV.UK" and not evaluator.can_fetch("FocusPublicLookup","https://www.gov.uk/api/content"+urlsplit(url).path):return outcome(source,url,"niet_toegestaan","robots")
         final,html=fetch(url,origin,deadline=deadline,redirects=True,redirect_check=lambda target:eligible_url(source,target) and evaluator.can_fetch("FocusPublicLookup",target),maximum=1_200_000,timeout_limit=7) if fetch else fetch_open_article(source,url,deadline,lambda target:evaluator.can_fetch("FocusPublicLookup",target))
         if html is None:return outcome(source,url,"niet_toegestaan","rechten_voorbehouden")
         # No article replacement, consent wall or cross-host fallback.

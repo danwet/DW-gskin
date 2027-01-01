@@ -410,6 +410,8 @@ pub(crate) fn newsy_open_policy(source:&str)->Option<(&'static str,&'static str,
         "Europese Commissie"=>("commission.europa.eu","CC BY 4.0","https://creativecommons.org/licenses/by/4.0/","https://commission.europa.eu/legal-notice_en"),
         "CBS"=>("www.cbs.nl","CC BY 4.0","https://creativecommons.org/licenses/by/4.0/","https://www.cbs.nl/nl-nl/over-ons/website/copyright"),
         "Rijksoverheid"=>("www.rijksoverheid.nl","CC0 1.0","https://creativecommons.org/publicdomain/zero/1.0/","https://www.rijksoverheid.nl/service/copyright"),
+        "KNMI"=>("www.knmi.nl","CC0 1.0","https://creativecommons.org/publicdomain/zero/1.0/","https://www.knmi.nl/copyright"),
+        "GOV.UK"=>("www.gov.uk","OGL v3.0","https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/","https://www.gov.uk/help/reuse-govuk-content"),
         _=>return None,
     })
 }
@@ -417,7 +419,10 @@ fn newsy_open_url(source:&str,url:&str)->bool{
     let Some((host,_,_,_))=newsy_open_policy(source)else{return false};
     if url.len()>500||url.chars().any(|c|c.is_control()||c.is_whitespace()){return false}
     let Ok(p)=reqwest::Url::parse(url)else{return false};
-    p.scheme()=="https"&&p.host_str()==Some(host)&&p.port().is_none()&&p.username().is_empty()&&p.password().is_none()&&p.query().is_none()&&p.fragment().is_none()&&!p.path().is_empty()&& (source!="Rijksoverheid"||{
+    p.scheme()=="https"&&p.host_str()==Some(host)&&p.port().is_none()&&p.username().is_empty()&&p.password().is_none()&&p.query().is_none()&&p.fragment().is_none()&&!p.path().is_empty()&& (!matches!(source,"KNMI"|"GOV.UK")||{
+        let prefix=if source=="KNMI"{"/over-het-knmi/nieuws/"}else{"/government/news/"};
+        p.path().strip_prefix(prefix).map(|v|v.trim_end_matches('/')).is_some_and(|v|v.len()>=2&&v.len()<=276&&v.bytes().next().is_some_and(|b|b.is_ascii_alphanumeric())&&v.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'-'|b'_')))
+    })&& (source!="Rijksoverheid"||{
         let parts:Vec<&str>=p.path().trim_end_matches('/').split('/').collect();
         parts.len()==7&&parts[0].is_empty()&&parts[1]=="actueel"&&parts[2]=="nieuws"&&parts[3].len()==4&&parts[3].starts_with("20")&&parts[3].bytes().all(|b|b.is_ascii_digit())&&parts[4..6].iter().all(|v|v.len()==2&&v.bytes().all(|b|b.is_ascii_digit()))&&parts[6].len()>=2&&parts[6].len()<=276&&parts[6].bytes().next().is_some_and(|b|b.is_ascii_alphanumeric())&&parts[6].bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'-'|b'_'))
     })
@@ -437,7 +442,7 @@ fn newsy_read_validate(source:&str,url:&str,packet:Value)->Option<Value>{
     let blocks=packet["paragraphs"].as_array()?;if blocks.is_empty()||blocks.len()>180{return None}
     let mut chars=0;let mut words=0;for v in blocks{let text=v.as_str()?;if text.is_empty()||text.trim()!=text||text.chars().any(char::is_control){return None}chars+=text.chars().count();words+=text.split_whitespace().count();if chars>24_000{return None}}
     if words<18||packet["word_count"].as_u64()!=Some(words as u64)||packet["media_omitted"].as_bool().is_none(){return None}
-    if source=="Rijksoverheid"&&!packet["media_candidate"].is_null(){return None}
+    if matches!(source,"Rijksoverheid"|"KNMI"|"GOV.UK")&&!packet["media_candidate"].is_null(){return None}
     if !packet["media_candidate"].is_null(){let c:crate::newsy_media::Candidate=serde_json::from_value(packet["media_candidate"].clone()).ok()?;if !crate::newsy_media::candidate_valid(&c){return None}}
     let stamp=packet["read_at"].as_u64()?;let now=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();if stamp>now+120||now.saturating_sub(stamp)>120{return None}
     Some(packet)
@@ -463,6 +468,13 @@ pub(crate) async fn newsy_read(account:&str,source:&str,url:&str)->Value{
     use super::*;
     #[test]fn licensed_reader_only_exact_source_and_complete_ephemeral_packet(){
         assert!(!newsy_open_url("NOS","https://nos.nl/artikel/123"));
+        assert!(newsy_open_url("KNMI","https://www.knmi.nl/over-het-knmi/nieuws/fictieve-test"));
+        assert!(!newsy_open_url("KNMI","https://www.knmi.nl/nederland-nu/weer/fictieve-test"));
+        assert!(newsy_open_url("GOV.UK","https://www.gov.uk/government/news/fictieve-test"));
+        assert!(!newsy_open_url("GOV.UK","https://www.gov.uk/api/content/government/news/fictieve-test"));
+        assert!(!newsy_open_url("GOV.UK","https://www.gov.uk/government/publications/fictieve-test"));
+        assert!(!newsy_open_url("GOV.UK","https://www.gov.uk/government/news/fictieve-test?x=1"));
+
         assert!(!newsy_open_url("CBS","https://www.cbs.nl.evil.invalid/test"));
         assert!(!newsy_open_url("CBS","https://www.cbs.nl/test?account=private"));
         assert!(newsy_open_url("Rijksoverheid","https://www.rijksoverheid.nl/actueel/nieuws/2026/12/31/fictieve-test"));

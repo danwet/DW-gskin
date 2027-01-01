@@ -2314,7 +2314,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                     // original body, not invented claims or new web content.
                     if !redesign&&!verdict.passed()&&memo_quality::needs_corrective_review(&verdict,blocks!=original,deep_memo){
                         if blocks!=original{*blocks=original.clone();}
-                        verdict=memo_quality::preflight(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),*research,if deep_memo{90}else if background&&new_research_memo{18}else if background{5}else{1}).await;
+                        verdict=if deep_memo{memo_quality::clarify_preflight(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),*research,&verdict,90).await}else{memo_quality::preflight(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),*research,if background&&new_research_memo{18}else if background{5}else{1}).await};
                     }
                     match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
                     if !verdict.passed(){

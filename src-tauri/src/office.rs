@@ -282,6 +282,10 @@ pub fn request(a:Request)->Response{if a.action=="assignment_attention"{return (
  if !crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus om een nieuwe onderzoeksmemo aan te maken.")}
  let Some((query,question,id))=new_research_input(&a)else{return error(StatusCode::BAD_REQUEST,"Bevestig een openbare zoekterm en onderzoeksvraag zonder privégegevens.")};
  return match crate::phonic::new_research_memo_ui(&a.account,query,question,id){Ok((reference,status))=>([(axum::http::header::CACHE_CONTROL,"no-store")],Json(json!({"ok":true,"status":status,"reference":reference,"request_id":id}))).into_response(),Err(message)=>error(StatusCode::CONFLICT,message)}
+ }if a.action=="preview_terminal_memo"{
+ if !crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus om het geselecteerde concept te lezen.")}
+ let Some(refs)=cancel_input(a.reference.as_deref(),&a.references,&a.status).filter(|r|r.len()==1&&a.reference.is_some()&&a.references.is_empty())else{return error(StatusCode::BAD_REQUEST,"Kies de exacte bestaande memo.")};
+ return match crate::assignment_register::terminal_memo_preview(&a.account,&refs[0]){Some(preview)=>([(axum::http::header::CACHE_CONTROL,"no-store")],Json(preview)).into_response(),None=>error(StatusCode::CONFLICT,"Het geselecteerde concept is niet meer veilig beschikbaar.")}
  }if a.action=="retry_assignment"{
  if !crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus om deze opdracht opnieuw aan te bieden.")}
  let Some(refs)=cancel_input(a.reference.as_deref(),&a.references,&a.status).filter(|r|r.len()==1&&a.reference.is_some()&&a.references.is_empty())else{return error(StatusCode::BAD_REQUEST,"Kies de exacte bestaande opdracht.")};

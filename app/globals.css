@@ -4736,14 +4736,14 @@ html.dark .focus-opdracht-register{--op-ok:#9fdfc2;--op-ok-bg:#324d43;--op-wait:
      same subtle idle watermark and active vignette; no raster invert/blur. */
   .focus-kaart-achtergrond .focus-kaart-canvas.maplibregl-map{position:absolute}
   .focus-kaart-achtergrond[data-vector=true] .focus-kaart-canvas{background:var(--page)}
-  :root:not(.dark) .focus-kaart-achtergrond[data-vector=true]:not([data-actief=true]) .focus-kaart-canvas{filter:grayscale(1) invert(0) contrast(1) saturate(.98) brightness(1.28) var(--kaart-mail-blur,blur(0px));opacity:.13;mix-blend-mode:normal}
-  .dark .focus-kaart-achtergrond[data-vector=true]:not([data-actief=true]) .focus-kaart-canvas{filter:grayscale(1) invert(0) contrast(1) saturate(.98) brightness(.92) var(--kaart-mail-blur,blur(0px));opacity:.26;mix-blend-mode:normal}
+  :root:not(.dark) .focus-kaart-achtergrond[data-vector=true]:not([data-actief=true]) .focus-kaart-canvas{filter:grayscale(1) invert(0) contrast(.96) saturate(.98) brightness(1.28) var(--kaart-mail-blur,blur(0px));opacity:.13;mix-blend-mode:normal;transition-duration:2.1s,2.1s;transition-timing-function:ease-in-out}
+  .dark .focus-kaart-achtergrond[data-vector=true]:not([data-actief=true]) .focus-kaart-canvas{filter:grayscale(1) invert(0) contrast(.96) saturate(.98) brightness(.92) var(--kaart-mail-blur,blur(0px));opacity:.26;mix-blend-mode:normal}
   .focus-kaart-achtergrond[data-vector-fout=true][data-actief=true]::after{content:"Vectorkaart tijdelijk niet beschikbaar · rasterkaart";position:absolute;left:var(--kaart-kader-links);bottom:calc(var(--kaart-kader-onder) + 18px);font-size:11px;color:var(--muted);pointer-events:none}
   /* A selected palette remains mounted in both modes. Keep the actual camera
      visible throughout the eased transition, even if a new style is loading. */
   :root:not(.dark) .focus-kaart-achtergrond[data-laag=kaart][data-palet-keuze]:not([data-actief=true]) .focus-kaart-canvas{mix-blend-mode:normal}
   .dark .focus-kaart-achtergrond[data-laag=kaart][data-palet-keuze]:not([data-actief=true]) .focus-kaart-canvas{mix-blend-mode:normal}
-  .dark .focus-kaart-achtergrond[data-laag=kaart][data-palet-gereed=dark]:not([data-actief=true]) .focus-kaart-canvas{filter:grayscale(1) invert(0) contrast(1) saturate(.98) brightness(.92) var(--kaart-mail-blur,blur(0px))}
+  .dark .focus-kaart-achtergrond[data-laag=kaart][data-palet-gereed=dark]:not([data-actief=true]) .focus-kaart-canvas{filter:grayscale(1) invert(0) contrast(.96) saturate(.98) brightness(.92) var(--kaart-mail-blur,blur(0px))}
   /* A previously unseen palette or theme may still be loading. Neutralize
      its actual moving image, but never pause the camera or hide its flight. */
   :root:not(.dark) .focus-kaart-achtergrond[data-actief=true][data-laag=kaart][data-palet-keuze]:not([data-palet-gereed=light]) .focus-kaart-canvas,

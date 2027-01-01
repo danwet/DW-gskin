@@ -47,6 +47,22 @@ class LicensedFullArticle(unittest.TestCase):
             self.assertNotEqual(m.read_markup("Rijksoverheid",url,bad)["status"],"volledig")
         for wrong in (url.replace('/actueel/nieuws/','/documenten/'),url+'?x=1',url.replace('www.rijksoverheid.nl','government.nl')):
             self.assertFalse(m.eligible_url("Rijksoverheid",wrong))
+    def test_knmi_full_intro_and_body_no_related(self):
+        url="https://www.knmi.nl/over-het-knmi/nieuws/fictieve-test"
+        raw='<html><main id="mainBody"><div class="datacenter-detail__columns"><div class="datacenter-detail__main"><p class="intro">'+P1+'</p></div><div class="content-blocks"><p>'+P2+'</p></div><div class="wrapper"><p>Not the article</p></div></div></main></html>'
+        got=m.read_markup("KNMI",url,raw)
+        self.assertEqual(got["status"],"volledig");self.assertEqual(got["paragraphs"],[P1,P2]);self.assertEqual(got["license"],"CC0 1.0");self.assertIsNone(got["media_candidate"])
+        self.assertNotEqual(m.read_markup("KNMI",url,raw.replace(P2,P2+" © third party"))["status"],"volledig")
+        self.assertNotEqual(m.read_markup("KNMI",url,raw.replace("content-blocks","unknown"))["status"],"volledig")
+    def test_govuk_exact_press_release_api(self):
+        import json
+        url="https://www.gov.uk/government/news/fictieve-test"
+        doc={"base_path":"/government/news/fictieve-test","schema_name":"news_article","document_type":"press_release","locale":"en","withdrawn_notice":{},"description":P1,"details":{"body":"<p>"+P2+"</p>","images":[{"url":"external"}]}}
+        got=m.read_markup("GOV.UK",url,json.dumps(doc))
+        self.assertEqual(got["status"],"volledig");self.assertEqual(got["paragraphs"],[P1,P2]);self.assertEqual(got["license"],"OGL v3.0");self.assertTrue(got["media_omitted"]);self.assertIsNone(got["media_candidate"])
+        for changed in ({**doc,"document_type":"speech"},{**doc,"withdrawn_notice":{"explanation":"withdrawn"}},{**doc,"base_path":"/government/news/another"},{**doc,"details":{"body":P2+" © third party"}}):
+            self.assertNotEqual(m.read_markup("GOV.UK",url,json.dumps(changed))["status"],"volledig")
+        self.assertFalse(m.eligible_url("GOV.UK",url+"?x=1"))
     def test_media_candidate_only_same_article_caption(self):
         image='<div class="wp-caption"><img src="https://globalvoices.org/wp-content/uploads/fixture.jpg"><p class="wp-caption-text">Fictieve foto uit <a href="https://commons.wikimedia.org/wiki/File:Fixture.jpg">Wikimedia Commons</a>. CC BY 4.0.</p></div>'
         html=page("Global Voices","<p>"+P1+"</p>"+image+"<p>"+P2+"</p>")

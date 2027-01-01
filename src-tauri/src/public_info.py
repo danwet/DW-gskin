@@ -47,6 +47,9 @@ NEWS_SOURCES = (
  ("Europese Commissie", "https://commission.europa.eu/node/29665/rss_en", ("commission.europa.eu",), ()),
  ("CBS", "https://www.cbs.nl/nl-nl/rss-feeds/alle-nieuwsberichten", ("www.cbs.nl",), ()),
  ("Rijksoverheid", "https://www.rijksoverheid.nl/api/rss?query=%7B%22filters%22%3A%5B%7B%22field%22%3A%22content_type%22%2C%22values%22%3A%5B%22pro%3AnewsDocument%22%5D%2C%22type%22%3A%22all%22%7D%5D%2C%22resultSearchTerm%22%3A%22%22%2C%22pageTitle%22%3A%22Nieuws%22%7D", ("www.rijksoverheid.nl",), ()),
+ ("KNMI", "https://cdn.knmi.nl/knmi/xml/rss/rss_KNMInieuwsberichten.xml", ("www.knmi.nl",), ()),
+ ("KNMI", "https://cdn.knmi.nl/knmi/xml/rss/rss_KNMIklimaatberichten.xml", ("www.knmi.nl",), ()),
+ ("GOV.UK", "https://www.gov.uk/search/news-and-communications.atom", ("www.gov.uk",), ()),
 )
 NEWS_ROW_LIMIT=7
 NEWS_BYTES=512*1024
@@ -74,11 +77,21 @@ def news_row(item,source):
     from email.utils import parsedate_to_datetime
     label,_,hosts,photo_hosts=source
     try:
-        title=text(item.findtext("title"),180);link=news_url(item.findtext("link"),hosts)
-        published=parsedate_to_datetime(item.findtext("pubDate") or "").astimezone(UTC)
+        atom="{http://www.w3.org/2005/Atom}"
+        if label=="GOV.UK" and item.tag==atom+"entry":
+            links=[n.get("href") for n in item.findall(atom+"link") if n.get("rel")=="alternate" and n.get("type")=="text/html"]
+            title=text(item.findtext(atom+"title"),180);link=news_url(links[0],hosts) if len(links)==1 else None
+            published=dt.datetime.fromisoformat(item.findtext(atom+"updated").replace("Z","+00:00")).astimezone(UTC)
+            description=item.findtext(atom+"summary") or ""
+        else:
+            title=text(item.findtext("title"),180);link=news_url(item.findtext("link"),hosts)
+            published=parsedate_to_datetime(item.findtext("pubDate") or "").astimezone(UTC)
+            description=item.findtext("description") or ""
         if not title or not link or not dt.timedelta(hours=-1)<=now()-published<=dt.timedelta(days=30):return None
         if label=="Rijksoverheid" and not re.fullmatch(r"/actueel/nieuws/20\d\d/\d\d/\d\d/[A-Za-z0-9][A-Za-z0-9_-]{1,275}/?",urllib.parse.urlsplit(link).path):return None
-        desc=text(html.unescape(re.sub(r"<[^>]*>"," ",item.findtext("description") or "")),350)
+        if label=="KNMI" and not re.fullmatch(r"/over-het-knmi/nieuws/[A-Za-z0-9][A-Za-z0-9_-]{1,275}/?",urllib.parse.urlsplit(link).path):return None
+        if label=="GOV.UK" and not re.fullmatch(r"/government/news/[A-Za-z0-9][A-Za-z0-9_-]{1,275}/?",urllib.parse.urlsplit(link).path):return None
+        desc=text(html.unescape(re.sub(r"<[^>]*>"," ",description)),350)
         tags={text(c.text,40).lower() for c in item.findall("category")}
         kind="opinie" if tags & {"opinie","opinion","column","editorial","comment"} else "analyse" if tags & {"analyse","analysis"} else "bericht"
         return {"titel":title,"bron":label,"url":link,"samenvatting_zoekresultaat":desc,"datum_lokaal":local(published),"gepubliceerd":published.isoformat(),"gepubliceerd_epoch":int(published.timestamp()),"foto":news_enclosure(item,photo_hosts),"soort":kind}
@@ -106,7 +119,7 @@ def news_feed(source):
                 if not chunk:parser.close();complete=True;break
                 parser.feed(chunk)
                 for _,item in parser.read_events():
-                    if item.tag=="item":
+                    if item.tag=="item" or label=="GOV.UK" and item.tag=="{http://www.w3.org/2005/Atom}entry":
                         row=news_row(item,source)
                         if row and row["url"] not in seen and len(rows)<NEWS_ROW_LIMIT:rows.append(row);seen.add(row["url"])
                         item.clear()

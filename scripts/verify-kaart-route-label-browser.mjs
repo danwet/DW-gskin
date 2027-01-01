@@ -59,11 +59,18 @@ try {
   await js('window.fixtureGps={lat:53.2,lon:5.2};document.dispatchEvent(new Event("visibilitychange"))');if(platform==='native'){await wait(`window.vluchten.at(-1)?.lat===53.2`);assert.equal(await js('window.vluchten.at(-1).rustCamera.helling'),43);}
   if(platform==='native'){
     await click('Kaart bekijken');await wait('window.proef.actief');
-    // Change GPS while the existing 180ms close fade is still pending.
-    await js('window.proef.onActief(false);setTimeout(()=>{window.fixtureGps={lat:54.2,lon:5.3};document.dispatchEvent(new Event("visibilitychange"))},35)');
+    // Close starts immediately with the palette fade, not after 180ms.
+    // A next-frame GPS change still updates the frozen camera's live centre.
+    await js('window.closeProbe=null;const before=window.flightTrace.length;window.proef.onActief(false);setTimeout(()=>{window.closeProbe=window.flightTrace.length>before},150);setTimeout(()=>{window.fixtureGps={lat:54.2,lon:5.3};document.dispatchEvent(new Event("visibilitychange"))},35)');
+    await wait('window.closeProbe!==null');assert.equal(await js('window.closeProbe'),true,'return flight starts before the former 180ms delay');
     await wait('!window.proef.actief&&window.vluchten.at(-1)?.lat===54.2&&window.vluchten.at(-1)?.rustCamera?.helling===43');
     assert.equal(await js('window.flightTrace.at(-1).duration'),2.1);
   }
+  // Use real CSS cascade in the same isolated browser; renderer stand-in
+  // normally omits data-vector, so give a temporary neutral test pane that attribute.
+  const fade=await js(`(()=>{const h=document.createElement('div');h.className='focus-kaart focus-kaart-achtergrond';h.dataset.vector='true';h.dataset.laag='kaart';const c=document.createElement('div');c.className='focus-kaart-canvas';h.append(c);document.body.append(h);const html=document.documentElement;const old=html.classList.contains('dark');const read=(dark,active)=>{html.classList.toggle('dark',dark);h.dataset.actief=String(active);const s=getComputedStyle(c);return {duration:s.transitionDuration,property:s.transitionProperty,timing:s.transitionTimingFunction}};try{return {light:read(false,false),street:read(false,true),dark:read(true,false)}}finally{h.remove();html.classList.toggle('dark',old)}})()`);
+  assert.deepEqual(fade.light,{duration:'2.1s, 2.1s',property:'filter, opacity',timing:'ease-in-out'});assert.equal(fade.street.duration,'0.68s, 0.68s');assert.equal(fade.dark.duration,'0.68s, 0.68s');
+
   await cdp('Page.navigate',{url:'http://127.0.0.1:'+server.address().port+'/?rest=1&delayed=1'+(platform==='web'?'&web=1':'')});await wait(`window.proef?.klaar&&!window.proef.actief&&window.vluchten.at(-1)?.rustCamera?.vectorZoom===16.5&&window.vluchten.at(-1)?.lat===52.1`);assert.equal(await js('window.vluchten.at(-1).rustCamera.helling'),43);await new Promise(r=>setTimeout(r,300));const trace=await js('window.flightTrace');assert.equal(trace.length,1,JSON.stringify(trace));assert.equal(trace[0].from.hoogte,18000000);assert.equal(trace[0].duration,2.1);assert.equal(trace[0].target.lat,52.1);assert.equal(trace[0].target.rustCamera.vectorZoom,16.5);
   await cdp('Page.navigate',{url:'http://127.0.0.1:'+server.address().port+'/?rest=1&nogps=1&delayed=1'+(platform==='web'?'&web=1':'')});await wait(`window.proef?.klaar&&!window.proef.actief&&window.vluchten.at(-1)?.rustCamera?.vectorZoom===16.5&&window.vluchten.at(-1)?.lat===48.2`);assert.equal(await js('window.vluchten.at(-1).rustCamera.helling'),43);await new Promise(r=>setTimeout(r,300));const traceFallback=await js('window.flightTrace');assert.equal(traceFallback.length,1,JSON.stringify(traceFallback));assert.equal(traceFallback[0].from.hoogte,18000000);assert.equal(traceFallback[0].duration,2.1);assert.equal(traceFallback[0].target.lat,48.2);
   // With only the actual saved decorative fallback center, opening streets
