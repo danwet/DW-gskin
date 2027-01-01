@@ -3,13 +3,13 @@ export type VerkeersGlyph=VerkeersErnst|'file';
 // The NDW source only sets fileGemeld for current, explicitly confirmed abnormal traffic.
 export const verkeersGlyph=(punt:{fileGemeld?:boolean;fileErnst?:VerkeersErnst}):VerkeersGlyph|undefined=>punt.fileGemeld&&punt.fileErnst==='rood'?'file':punt.fileGemeld?punt.fileErnst:undefined;
 /** Both map renderers use exactly the same artwork and screen-pixel size. */
-export const waarschuwingMaat=(ernst?:VerkeersGlyph)=>ernst==='oranje'?15:24;
+export const waarschuwingMaat=(ernst?:VerkeersGlyph)=>ernst==='file'?27.6:ernst==='oranje'?15:24;
 export function maakWaarschuwingGlyph(ernst?:VerkeersGlyph):HTMLCanvasElement{
  const canvas=document.createElement('canvas');canvas.width=48;canvas.height=48;
  const ctx=canvas.getContext('2d');if(!ctx)throw Error('Kaarticoon niet beschikbaar');
  if(ernst==='file'){
   // Original miniature artwork: three independently recognizable front-facing cars.
-  // Draw rear first to preserve the diagonal queue and visible windshields at 24px.
+  // Draw rear first to preserve the diagonal queue and visible windshields at small map-marker size.
   const car=(x:number,y:number,color:string)=>{
    ctx.save();ctx.translate(x,y);ctx.lineJoin='round';ctx.lineWidth=1.5;
    ctx.fillStyle='#28303b';ctx.fill(new Path2D('M1 14h5v6H2Q1 20 1 19z M20 14h5v5Q25 20 24 20h-4z'));

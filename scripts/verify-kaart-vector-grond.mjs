@@ -31,7 +31,7 @@ const traffic={tijd:now,punten:[red,orange,crossing,incident]};
 const d=vectorGrondData('verkeer',traffic,'#f4a451');
 assert.equal(d.punten.size,4);assert.equal(d.features.filter(f=>f.geometry.type==='Point').length,4);
 assert.ok(d.features.some(f=>f.properties.sleutel==='road'&&f.properties.icoon?.endsWith('geel')));
-const pointScale=id=>d.features.find(f=>f.geometry.type==='Point'&&f.properties.sleutel===id).properties.icoonSchaal;assert.equal(pointScale('red'),pointScale('road'));assert.equal(pointScale('red'),24/48);assert.equal(pointScale('orange'),15/48);const icon=id=>d.features.find(f=>f.geometry.type==='Point'&&f.properties.sleutel===id).properties.icoon;assert.ok(icon('red').endsWith('file'));assert.ok(icon('orange').endsWith('oranje'));assert.ok(icon('road').endsWith('geel'));
+const pointScale=id=>d.features.find(f=>f.geometry.type==='Point'&&f.properties.sleutel===id).properties.icoonSchaal;assert.equal(pointScale('road'),24/48);assert.equal(pointScale('red'),27.6/48);assert.equal(pointScale('orange'),15/48);const icon=id=>d.features.find(f=>f.geometry.type==='Point'&&f.properties.sleutel===id).properties.icoon;assert.ok(icon('red').endsWith('file'));assert.ok(icon('orange').endsWith('oranje'));assert.ok(icon('road').endsWith('geel'));
 assert.ok(d.features.some(f=>f.properties.sleutel==='red'&&f.properties.soort==='file'&&f.properties.kleur==='#ff4545'));
 const v=maakVectorGrondlagen(map);v.toonLaag('verkeer',traffic,'#f4a451');
 assert.ok(layers.has('focus-grond-verkeer-punt'));assert.equal(images.size,4);
