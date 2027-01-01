@@ -321,6 +321,12 @@ class PublicSources(unittest.TestCase):
         incomplete=m.catalogue_inventory(cards.replace("2 parken","3 parken"),visible,be);self.assertEqual(incomplete["entries"],[]);self.assertTrue(all(not x["country"] for x in incomplete["hints"]))
         self.assertEqual(m.catalogue_inventory(cards.replace("Vakantieparken België","Bekijk onze parken"),visible,be)["entries"],[])
         self.assertEqual(m.catalogue_inventory(cards.replace('href="'+mer+'"','href="https://other.example/park-de-meren"'),visible,be)["entries"],[])
+    def test_bare_country_anchor_and_title_count_excludes_explicit_geography_links(self):
+        root="https://atlas.example/overview";be="https://atlas.example/co_vakantiepark-belgie";nl="https://atlas.example/co_vakantiepark-nederland";a="https://atlas.example/be/fp_a_vakantiepark-port-zelande";b="https://atlas.example/be/fp_b_vakantiepark-de-meren";city="https://atlas.example/de_vakantiepark-lommel"
+        overview=f'<main><h1>Ontdek onze vakantieparken</h1><a href="{be}">België</a><a href="{nl}">Nederland</a></main>'
+        x=m.catalogue_inventory(overview,[{"url":be,"title":"België"},{"url":nl,"title":"Nederland"}],root,{"title":"Ontdek onze vakantieparken"});self.assertEqual({d["country"] for d in x["directory_links"]},{"NL","BE"});self.assertFalse(x["entries"])
+        card=f'<main><h1>Vakantieparken België</h1><h3>Port Zélande</h3><a href="{a}">Port Zélande</a><a class="cartouche-geoLink" href="{city}">Lommel</a><h3>De Meren</h3><a href="{b}">De Meren</a></main>'
+        visible=[{"url":a,"title":"Port Zélande"},{"url":b,"title":"De Meren"},{"url":city,"title":"Lommel"}];got=m.catalogue_inventory(card,visible,be,{"title":"2 Vakantieparken in België – In de natuur"});self.assertEqual({x["url"] for x in got["entries"]},{a,b});self.assertEqual(got["label"],"Vakantieparken België");self.assertFalse(any(h["url"]==city for h in got["hints"]));self.assertFalse(m.catalogue_inventory(card,visible,be,{"title":"3 Vakantieparken in België"})["entries"]);self.assertFalse(m.catalogue_inventory(card,visible,be,{"title":"2 Vakantieparken in Nederland"})["entries"])
     def test_targeted_discovery_metadata_only_no_quota_or_repeat(self):
         calls=[];fingerprints=[];saved=[]
         backend=next(iter(m.SEARCH_ENGINES["text"]));provider=next(iter(m.SEARCH_PROVIDER_KEYS))

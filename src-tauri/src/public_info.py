@@ -698,7 +698,10 @@ def catalogue_inventory(raw,visible,source_url,identity=None):
     infer country/complete catalogue from URLs. Exact visible anchor + URL
     is required for every structured ItemList entry; other links are hints."""
     from html.parser import HTMLParser
-    def key(v):return " ".join(re.findall(r"[^\W_]+",str(v).lower(),re.UNICODE))
+    def key(v):
+        import unicodedata
+        v="".join(c for c in unicodedata.normalize("NFKD",str(v).lower()) if not unicodedata.combining(c))
+        return " ".join(re.findall(r"[^\W_]+",v,re.UNICODE))
     by_url={x["url"]:x["title"] for x in visible}
     directory_re=r"\b(?:alle|all|our|onze|overzicht|overview|destinations|bestemmingen|vakantieparken|vakantiehuizen|holiday parks|resorts|locations|locaties)\b"
     dirs=[]; hints=[]
@@ -710,16 +713,28 @@ def catalogue_inventory(raw,visible,source_url,identity=None):
             # Unverified catalogue hints only, never provider inventory proof.
             if len(hints)<60:hints.append({"name":anchor,"url":link["url"],"country":""})
     country_aliases={"nl":"NL","nederland":"NL","netherlands":"NL","the netherlands":"NL","niederlande":"NL","pays bas":"NL","be":"BE","belgie":"BE","belgië":"BE","belgium":"BE","belgique":"BE","belgien":"BE","lu":"LU","luxemburg":"LU","luxembourg":"LU","de":"DE","duitsland":"DE","germany":"DE","deutschland":"DE","allemagne":"DE","fr":"FR","frankrijk":"FR","france":"FR","frankreich":"FR"}
+    # Exact visible country navigation on a genuine catalogue page is only
+    # a directory lead, never evidence that a property is in that country.
+    if re.search(directory_re,key((identity or {}).get("title",""))) or any(re.search(directory_re,key(h)) for h in (identity or {}).get("headings",[])):
+        for link in visible:
+            name=key(link["title"]);code=country_aliases.get(name)
+            if code and len(name)>2 and len(dirs)<12 and not any(x["url"]==link["url"] for x in dirs):
+                dirs.append({**link,"country":code})
     # A country heading is explicit visible content, never a URL suffix. It
     # associates only exact visible links in its own heading section.
     class Countries(HTMLParser):
-        def __init__(self):super().__init__(convert_charrefs=True);self.stack=[];self.heading=None;self.sections=[];self.links=[];self.anchor=None;self.country_h1=None;self.declared_counts=set();self.h1_text="";self.after_h1=0
+        def __init__(self):super().__init__(convert_charrefs=True);self.stack=[];self.heading=None;self.sections=[];self.links=[];self.anchor=None;self.country_h1=None;self.declared_counts=set();self.h1_text="";self.after_h1=0;self.geographic_urls=set()
         def handle_starttag(self,t,attrs):
             a=dict(attrs);hidden=t in {"nav","footer","aside","header","script","style","form","template","noscript","svg","iframe"} or "hidden" in a or a.get("aria-hidden")=="true" or bool(re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style") or "",re.I))
             if t not in {"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}:self.stack.append((t,hidden or bool(self.stack and self.stack[-1][1])))
             if not self.stack or self.stack[-1][1] or not any(tag in {"main","article"} for tag,_ in self.stack):return
             if re.fullmatch(r"h[1-6]",t):self.heading=(int(t[1]),[])
-            if t=="a":self.anchor=(urllib.parse.urljoin(source_url,a.get("href") or ""),[])
+            if t=="a":
+                url=urllib.parse.urljoin(source_url,a.get("href") or "")
+                # Explicit geographic links in property cards point to the
+                # surrounding town/region, not another property.
+                if any(re.search(r"(?:^|[-_])geo(?:graphic)?[-_]?link$",c,re.I) for c in (a.get("class") or "").split()):self.geographic_urls.add(url)
+                self.anchor=(url,[])
         def handle_data(self,d):
             if not self.stack or self.stack[-1][1]:return
             if self.heading:self.heading[1].append(d)
@@ -734,7 +749,7 @@ def catalogue_inventory(raw,visible,source_url,identity=None):
                     if len(name)<=2:continue
                     if heading in (name,"vakantieparken in "+name,"vakantieparken "+name,"holiday parks in "+name,"holiday parks "+name,"parken in "+name,"parken "+name,"parks in "+name,"onze vakantieparken in "+name):
                         self.sections.append((level,c))
-                        if level==1:self.country_h1=c;self.h1_text=heading;self.after_h1=0
+                        if level==1:self.country_h1=c;self.h1_text=text(" ".join(parts),100);self.after_h1=0
                         break
             if t=="a" and self.anchor:
                 url,parts=self.anchor;self.anchor=None;name=text(" ".join(parts),90)
@@ -792,13 +807,22 @@ def catalogue_inventory(raw,visible,source_url,identity=None):
             address=item.get("address");country=text(address.get("addressCountry"),40) if isinstance(address,dict) and isinstance(address.get("addressCountry"),str) else ""
             heading=section_countries.get(url,set());inferred=next(iter(heading)) if len(heading)==1 else "";code=country_aliases.get(key(country),"");entries.append({"name":name,"url":url,"country":code or inferred if not(code and inferred and code!=inferred) else ""});seen.add(url)
         if len(entries)==n:found.append({"entries":entries,"label":label})
+    if countries.country_h1:
+        # Actual document title supplies a count only if it explicitly names
+        # the same country as the visible H1; it cannot alone prove coverage.
+        title=key((identity or {}).get("title",""))
+        match=re.match(r"^(\d{1,2}) (?:vakantieparken|holiday parks|parken) (?:in )?(.+)$",title)
+        if match and any(code==countries.country_h1 and len(name)>2 and (match.group(2)==name or match.group(2).startswith(name+" ")) for name,code in country_aliases.items()):countries.declared_counts.add(int(match.group(1)))
     if not found and countries.country_h1 and len(countries.declared_counts)==1:
         declared=next(iter(countries.declared_counts));entries=[];seen=set()
         for hint in hints:
             url=hint["url"];name=hint["name"];path=key(urllib.parse.urlsplit(url).path.replace("_"," "));n=key(name)
-            if heading_countries.get(url,set())!={countries.country_h1} or url in seen or not re.search(r"\b(?:vakantiepark|park|resort|hotel|camping|ferienpark)\b",path) or not re.search(r"(?:^| )"+re.escape(n)+r"(?: |$)",path):continue
+            if heading_countries.get(url,set())!={countries.country_h1} or url in seen or url in countries.geographic_urls or not re.search(r"\b(?:vakantiepark|park|resort|hotel|camping|ferienpark)\b",path) or not re.search(r"(?:^| )"+re.escape(n)+r"(?: |$)",path):continue
             entries.append({"name":name,"url":url,"country":countries.country_h1});seen.add(url)
         if 2<=declared<=60 and len(entries)==declared:found.append({"entries":entries,"label":countries.h1_text})
+    if countries.country_h1:
+        hints=[h for h in hints if h["url"] not in countries.geographic_urls]
+    hints=[h for h in hints if not any(d["url"]==h["url"] for d in dirs)]
     # Ambiguous multiple lists are not a complete inventory. Directory
     # completeness and geographic scope are reviewed separately by native.
     unique_locations={ (x["name"],x["country"]) for x in locations };location=locations[0] if len(unique_locations)==1 else None
