@@ -241,6 +241,10 @@ fn list_at(dir: &Path, role: &str, day: Option<&str>, offset: usize, timestamp: 
     Ok(json!({"entries":entries,"has_more":false,"available":true}))
 }
 /// Native account ownership must be checked before invoking this method.
+// Fixed legacy writer rejection may classify a proven, not-yet-dispatched
+// operation for one corrective continuation; it is not authorization.
+fn writer_format_failure_at(dir:&Path,reference:&str,at:u64)->bool{let Ok(meta)=fs::symlink_metadata(day_path(dir,at/DAY))else{return false};if !meta.file_type().is_file()||meta.len()>MAX_FILE_BYTES{return false}let Ok(file)=File::open(day_path(dir,at/DAY))else{return false};let mut failures=0;let mut exact=false;let mut rejection=false;for line in BufReader::new(file).lines(){let Ok(line)=line else{return false};if line.len()>4096{continue}let Ok(e)=serde_json::from_str::<Entry>(&line)else{continue};if e.role!="schrijven"||e.tijd.abs_diff(at)>2{continue}if e.kind=="assignment_transition"&&e.detail=="failed: work_failed"{failures+=1;exact|=e.assignment_ref.as_deref()==Some(reference);}if (e.kind=="write_rejected"&&e.label=="Adviesconcept niet veilig"&&e.detail=="Bronverwijzingen, cijfers of tekstvorm konden niet veilig worden bevestigd.")||e.kind=="write_format_rejected"&&e.label=="Adviesconcept niet veilig"{rejection=true;}}exact&&failures==1&&rejection}
+pub(crate) fn writer_format_failure(account:&str,reference:&str,at:u64)->bool{if !crate::verified_work_owner(account)||crate::screen_lock::locked()||at>now()||now()-at>3600{return false}let Ok(_lock)=LOCK.lock()else{return false};account_dir(account).is_ok_and(|dir|writer_format_failure_at(&dir,reference,at))}
 pub(crate) fn list(account: &str, role: &str, day: Option<&str>, offset: usize) -> Value {
     let result = LOCK.lock().map_err(|_|io::Error::other("Logboek bezet")).and_then(|_lock|account_dir(account).and_then(|dir|list_at(&dir,role,day,offset,now())));
     result.unwrap_or_else(|_|json!({"entries":[],"has_more":false,"available":false,"error":"Lokaal logboek niet beschikbaar"}))
@@ -308,6 +312,7 @@ mod tests {
     use super::*;
     struct Temp(PathBuf);
     impl Temp { fn new() -> Self { let path = std::env::temp_dir().join(format!("focus-log-fixture-{}-{}",std::process::id(),SEQUENCE.fetch_add(1,Ordering::Relaxed))); private_dir(&path).unwrap(); Self(path) } }
+    #[test] fn exact_legacy_writer_format_rejection_is_not_generic_failure(){let d=Temp::new();let at=1798675200;let mut fail=make_entry("schrijven","assignment_transition","Opdrachtstatus","failed: work_failed",true,at).unwrap();fail.assignment_ref=Some("2026-0014.61".into());append_at(&d.0,&fail).unwrap();assert!(!writer_format_failure_at(&d.0,"2026-0014.61",at));let e=make_entry("schrijven","write_rejected","Adviesconcept niet veilig","Bronverwijzingen, cijfers of tekstvorm konden niet veilig worden bevestigd.",true,at).unwrap();append_at(&d.0,&e).unwrap();assert!(writer_format_failure_at(&d.0,"2026-0014.61",at));assert!(!writer_format_failure_at(&d.0,"2026-0014.62",at));fail.assignment_ref=Some("2026-0014.62".into());append_at(&d.0,&fail).unwrap();assert!(!writer_format_failure_at(&d.0,"2026-0014.61",at));}
     impl Drop for Temp { fn drop(&mut self) { let _=fs::remove_dir_all(&self.0); } }
     fn add(dir:&Path, role:&str, time:u64, attention:bool) { append_at(dir,&make_entry(role,"test","Fictieve taak","Bron gecontroleerd",attention,time).unwrap()).unwrap(); }
     #[test] fn persistence_filters_pages_and_retention() {

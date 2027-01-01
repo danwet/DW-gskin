@@ -2,6 +2,7 @@
 // See LICENSE.upstream. Only the keyless map stacks are enabled here.
 import {aqiKleur,maakAqiGlyph,maakWindGlyph,weerIcoonLaag,plaatsWeerIconen,WEER_ICON_SIZE,WEER_ICON_AFSTAND} from './kaart-aqi-glyph';
 import {maakWebcamGlyph} from './kaart-webcam-glyph';
+import {maakWaarschuwingGlyph,waarschuwingMaat,verkeersGlyph} from './kaart-waarschuwing-glyph';
 import {transportKleuren,ovIcoon,OV_ICON_SIZE} from './kaart-transport-icons';
 import {maakBronnenViewport,bedienKaartbronnen} from './kaart-bronnen';
 import * as C from '@cesium/engine';
@@ -254,13 +255,6 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
   let webcamBeeld:HTMLCanvasElement|undefined;
   const vervoerThema=new MutationObserver(()=>{const donker=document.documentElement.classList.contains('dark');dagNacht.thema(donker);if(donker===vervoerDonker)return;vervoerDonker=donker;ovCanvas=undefined;vliegtuigBeeld=undefined;for(const m of actieveLagen.get('ov')?.markers?.values()??[])(m.marker as C.Billboard).setImage('ov-'+donker,vervoerBeeld());for(const m of actieveLagen.get('vliegtuigen')?.markers?.values()??[])(m.marker as C.Billboard).setImage(m.punt.militair?'militair-'+donker:'vliegtuig-'+donker,m.punt.militair?militairBeeld():civielVliegtuigBeeld());for(const marker of actieveLagen.get('wind')?.selectie?.values()??[])(marker as C.Billboard).setImage('wind-'+donker,windBeeld(donker));viewer.scene.requestRender();});
   vervoerThema.observe(document.documentElement,{attributes:true,attributeFilter:['class']});
-  const waarschuwingIcon=(vulling="#ffdc4c")=>{
-    const canvas=document.createElement('canvas');canvas.width=48;canvas.height=48;
-    const ctx=canvas.getContext('2d');if(!ctx)throw Error('Kaarticoon niet beschikbaar');
-    const tri=new Path2D('M24 4 Q26 4 28 8 L44 38 Q46 42 41 43 L7 43 Q2 43 4 38 L20 8 Q22 4 24 4 Z');
-    ctx.lineJoin='round';ctx.lineWidth=3.5;ctx.strokeStyle='#282519';ctx.fillStyle=vulling;ctx.fill(tri);ctx.stroke(tri);
-    ctx.fillStyle='#272519';ctx.fillRect(22,15,4,14);ctx.beginPath();ctx.arc(24,35,2.4,0,Math.PI*2);ctx.fill();return canvas;
-  };
   let waarschuwingBeeld:HTMLCanvasElement|undefined,fileOranjeBeeld:HTMLCanvasElement|undefined,fileRoodBeeld:HTMLCanvasElement|undefined;
   const fileKleuren=(ernst:"rood"|"oranje")=>({color:C.Color.fromCssColorString(ernst==='rood'?'#ff4545':'#ff9b36'),outlineColor:C.Color.fromCssColorString(ernst==='rood'?'#681a22':'#784015')});
   // Predict only the public map representation, from measured track/speed; never past the next expected sample.
@@ -399,11 +393,12 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
       for(const p of snapshot.punten){const marker=iconen.add({position:C.Cartesian3.fromDegrees(p.lon,p.lat,500),image:id==='wind'?windBeeld(vervoerDonker):aqiBeeld(p.kleur||kleur),width:WEER_ICON_SIZE,height:WEER_ICON_SIZE,id:{laag:id,sleutel:p.id,label:p.label,detail:p.detail}});entry.selectie!.set(p.id,marker);}
       viewer.scene.primitives.add(iconen);entry.iconen=iconen;
     }else if(snapshot.punten.length&&id==='verkeer'){
-      const iconen=new C.BillboardCollection(),lines=new C.PolylineCollection();waarschuwingBeeld??=waarschuwingIcon();
+      const iconen=new C.BillboardCollection(),lines=new C.PolylineCollection();waarschuwingBeeld??=maakWaarschuwingGlyph();
       for(const p of snapshot.punten){
         const ernst=p.fileGemeld?p.fileErnst:undefined;
-        const beeld=ernst==='rood'?(fileRoodBeeld??=waarschuwingIcon('#ff4545')):ernst==='oranje'?(fileOranjeBeeld??=waarschuwingIcon('#ff9b36')):waarschuwingBeeld;
-        const icoonMaat=ernst?15:24; // Alleen het gele incidenticoon; file-ernstmarkering blijft ongewijzigd.
+        const glyph=verkeersGlyph(p);
+        const beeld=glyph==='file'?(fileRoodBeeld??=maakWaarschuwingGlyph('file')):glyph==='oranje'?(fileOranjeBeeld??=maakWaarschuwingGlyph('oranje')):waarschuwingBeeld;
+        const icoonMaat=waarschuwingMaat(glyph);
         const marker=iconen.add({position:C.Cartesian3.fromDegrees(p.lon,p.lat,500),image:beeld,width:icoonMaat,height:icoonMaat,
           disableDepthTestDistance:Number.POSITIVE_INFINITY,id:{laag:id,sleutel:p.id,label:p.label,detail:p.detail}});entry.selectie!.set(p.id,marker);
         if(ernst&&p.fileKaartLijn&&p.fileKaartLijn.length>=4){
