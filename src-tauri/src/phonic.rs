@@ -687,7 +687,8 @@ fn emit_research_with_map_checked(account:&str,id:u64,mode:&str,question:&str,an
     if matches!(mode,"nieuws"|"verkeer"){
         if let Ok(mut p)=RESEARCH_MAP_PENDING.lock(){p.push((id,owner.clone()));while p.len()>32{p.remove(0);}}
     }
-    let event=json!({"type":"research_result","account":account,"id":id.to_string(),"modus":mode,"vraag":question,"antwoord":answer,"items":items,"kaart":kaart,"noteRequested":note_requested,"noteToken":note_token,"notePartial":note_partial,"notePending":note_pending,"assignmentId":root_id,"assignmentProductChoice":product_offer_for_event(account,root_id,id)});
+    let note_authoring_remaining=note_token.as_deref().and_then(|token|crate::notes_voice::authoring_claim_remaining(account,token));
+    let event=json!({"type":"research_result","account":account,"id":id.to_string(),"modus":mode,"vraag":question,"antwoord":answer,"items":items,"kaart":kaart,"noteRequested":note_requested,"noteToken":note_token,"noteAuthoringRemaining":note_authoring_remaining,"notePartial":note_partial,"notePending":note_pending,"assignmentId":root_id,"assignmentProductChoice":product_offer_for_event(account,root_id,id)});
     crate::HOOFD_APP.get().and_then(|app|app.get_webview_window("main")).is_some_and(|window|window.eval(format!("window.dispatchEvent(new CustomEvent('gskin:phonic',{{detail:{}}}))",event)).is_ok())
 }
 
@@ -1676,7 +1677,7 @@ pub(crate) fn prepare_product_ui(owner:&str,reference:&str)->Value{
     if !crate::assignment_register::prepared_available(owner,reference,root)||!crate::assignment_register::approve_output(owner,root,reference,None,true,"native_ui"){return fail()}
     let id=RESEARCH_IDS.fetch_add(1,Ordering::AcqRel)+1;
     match crate::notes_voice::claim_retained_memo(owner,id,reference,root,false){
-        crate::notes_voice::RetainedMemoClaim::Ready{token,partial}=>{clear_product_offer(owner,root);assignment_audit(owner,"prepared_product_ui_claimed");json!({"beschikbaar":true,"status":"voorbereid","noteToken":token,"assignmentId":root,"partial":partial})},
+        crate::notes_voice::RetainedMemoClaim::Ready{token,partial}=>{let authoring_remaining=crate::notes_voice::authoring_claim_remaining(owner,&token);clear_product_offer(owner,root);assignment_audit(owner,"prepared_product_ui_claimed");json!({"beschikbaar":true,"status":"voorbereid","noteToken":token,"assignmentId":root,"partial":partial,"authoringRemaining":authoring_remaining})},
         _=>fail()
     }
 }
@@ -2010,6 +2011,7 @@ fn reoffer_context(owner:&str)->Vec<String>{
 }
 /// Explicit native owner click in the existing assignment register; same
 /// atomic claim and existing authorized output, never a new assignment.
+pub(crate) fn renew_authoring_product_ui(owner:&str,reference:&str,expected_updated:u64)->Result<(),&'static str>{if !notes_background_ok(owner)||crate::screen_lock::locked(){return Err("De lokale eigenaarstoegang is niet beschikbaar.")}if actief(){return Err("Rond het huidige gesprek eerst af; er is niets opnieuw gestart.")}if !crate::assignment_register::renew_authoring_product(owner,reference,expected_updated){return Err("Dezelfde bewaarde auteursopdracht kan niet veilig opnieuw worden geautoriseerd; er is niets opnieuw gezocht of opgeslagen.")}Ok(())}
 pub(crate) fn retry_assignment_ui(owner:&str,reference:&str)->Result<&'static str,&'static str>{
     if !notes_background_ok(owner)||crate::screen_lock::locked(){return Err("De lokale eigenaarstoegang is niet beschikbaar.")}
     if actief(){return Err("Rond het huidige gesprek eerst af; er is niets opnieuw gestart.")}
