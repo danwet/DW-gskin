@@ -83,7 +83,9 @@ export function HermesAssignments({reference}:{reference?:string}){
    const product=response.ok?opdrachtMemoVoorbereid(data,r.id):null;
    if(!product){zetMemoMelding({reference:r.reference,text:"Geen actuele voorbereide memo bevestigd. Vernieuw de opdrachtstatus."});return;}
    voorbereid=true;
-   const out=await phonicPost("notes",{account:owner,id:product.noteToken},AbortSignal.any([c.signal,AbortSignal.timeout(210000)]));
+   // The confirmed native memo operation outlives this register popup.
+   // Native owner/lock/operation guards still decide whether work may continue.
+   const out=await phonicPost("notes",{account:owner,id:product.noteToken},AbortSignal.timeout(210000));
    if(c.signal.aborted)return;
    if(out?.status==="opgeslagen"){
     if(out.reminder?.account===owner&&typeof out.reminder.receiptId==="string")window.dispatchEvent(new CustomEvent("gskin:focus-note-saved",{detail:out.reminder}));

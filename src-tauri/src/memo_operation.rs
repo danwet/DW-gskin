@@ -31,7 +31,7 @@ impl Lease{
  }
 }
 impl Drop for Lease{fn drop(&mut self){match self.phase{
- Phase::Prepared=>{if registry::mark_operation_prewrite_failed(&self.owner,&self.root,&self.operation){let _=registry::transition(&self.owner,&self.root,"awaiting_daan","partial_result");}},
+ Phase::Prepared=>{if registry::mark_operation_prewrite_failed(&self.owner,&self.root,&self.operation){let _=registry::transition(&self.owner,&self.root,"awaiting_daan","partial_result");if !crate::screen_lock::locked()&&crate::verified_work_owner(&self.owner)&&registry::restore_interrupted_memo_prewrite(&self.owner,&self.root){crate::phonic::wake_research_continuation(&self.owner);}}},
  Phase::Dispatched=>{let _=registry::mark_operation_unknown(&self.owner,&self.root,&self.operation);},
  Phase::Verified=>{}
 }}}
