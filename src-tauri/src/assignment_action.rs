@@ -19,6 +19,7 @@ impl Trace{
  pub(crate) fn has_limit(&self)->bool{self.limited}
  pub(crate) fn quality_previously_limited(&self)->bool{self.quality_id.as_deref().is_some_and(|id|registry::child_optional_fallback(&self.owner,id))}
  pub(crate) fn instruction(&self)->Option<String>{registry::instruction_of(&self.owner,&self.root)}
+ pub(crate) fn quality_instruction(&self)->Option<String>{registry::quality_instruction_of(&self.owner,&self.root)}
  pub(crate) fn needs_quality(&self,substantive:bool)->bool{self.combined||substantive}
  pub(crate) fn plan_quality(&mut self,writer:bool)->bool{
   let Some(quality)=registry::package_once(&self.owner,&self.root,"kwaliteit","quality","Controleer opdracht, bronnen, tekst, ontwerp en werkelijke providerbevestiging")else{return false};
