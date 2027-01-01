@@ -1,5 +1,6 @@
 // Viewer options adapted from God's Eye View (Bilawal Sidhu, MIT, 2da6ae0).
 // See LICENSE.upstream. Only the keyless map stacks are enabled here.
+import {aqiKleur,maakAqiGlyph,maakWindGlyph,weerIcoonLaag,weerLocatie,weerOffset,WEER_ICON_SIZE} from './kaart-aqi-glyph';
 import {maakWebcamGlyph} from './kaart-webcam-glyph';
 import {transportKleuren,ovIcoon,OV_ICON_SIZE} from './kaart-transport-icons';
 import {maakBronnenViewport,bedienKaartbronnen} from './kaart-bronnen';
@@ -204,8 +205,17 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
   };
   type Marker=C.Billboard|C.PointPrimitive;
   type Bewegend={marker:Marker;punt:import('./focus-layer-data').KaartPuntData;van:C.Cartesian3;start:number;doel:C.Cartesian3};
-  type LaagEntry={punten?:C.PointPrimitiveCollection;iconen?:C.BillboardCollection;lijnen?:C.PolylineCollection;radar?:C.ImageryLayer;markers?:Map<string,Bewegend>;selectie?:Map<string,Marker>;frame?:number;orbitTimer?:ReturnType<typeof setInterval>;tijd?:number};
+  type LaagEntry={punten?:C.PointPrimitiveCollection;iconen?:C.BillboardCollection;lijnen?:C.PolylineCollection;radar?:C.ImageryLayer;markers?:Map<string,Bewegend>;selectie?:Map<string,Marker>;weerLocaties?:Map<string,string>;frame?:number;orbitTimer?:ReturnType<typeof setInterval>;tijd?:number};
   const actieveLagen=new Map<string,LaagEntry>();
+  const weerBeelden=new Map<string,HTMLCanvasElement>();
+  const windBeeld=(donker:boolean)=>{const k="wind-"+donker;let c=weerBeelden.get(k);if(!c){c=maakWindGlyph(donker);weerBeelden.set(k,c);}return c;};
+  const aqiBeeld=(kleur:string)=>{const k=aqiKleur(kleur);let c=weerBeelden.get(k);if(!c){c=maakAqiGlyph(k);weerBeelden.set(k,c);}return c;};
+  const weerOpzij=()=>{
+    for(const laag of ['wind','luchtkwaliteit'] as const){
+      const entry=actieveLagen.get(laag);const ander=new Set(actieveLagen.get(laag==='wind'?'luchtkwaliteit':'wind')?.weerLocaties?.values()??[]);
+      for(const [sleutel,locatie] of entry?.weerLocaties??[]){const marker=entry?.selectie?.get(sleutel);if(marker)(marker as C.Billboard).pixelOffset=new C.Cartesian2(weerOffset(laag,ander.has(locatie)),0);}
+    }
+  };
   // Local solar shading never changes the imagery stack.
   const dagNacht=maakDagNachtBesturing(viewer.scene,([x,y,z])=>new C.DirectionalLight({direction:new C.Cartesian3(x,y,z)}),document.documentElement.classList.contains('dark'));
   const verwijderLaag=(id:string)=>{
@@ -217,7 +227,7 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
     if(old.iconen)viewer.scene.primitives.remove(old.iconen);
     if(old.lijnen)viewer.scene.primitives.remove(old.lijnen);
     if(old.radar)viewer.imageryLayers.remove(old.radar,true);
-    actieveLagen.delete(id);if(id==='satellieten')viewer.scene.screenSpaceCameraController.maximumZoomDistance=23_000_000;viewer.scene.requestRender();
+    actieveLagen.delete(id);if(weerIcoonLaag(id))weerOpzij();if(id==='satellieten')viewer.scene.screenSpaceCameraController.maximumZoomDistance=23_000_000;viewer.scene.requestRender();
   };
   // One shared north-facing aircraft silhouette; Cesium rotates by verified track.
   const vliegtuigIcon=(militair=false,donker=false)=>{
@@ -234,7 +244,7 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
   const militairBeeld=()=>document.documentElement.classList.contains('dark')?(militairDonker??=vliegtuigIcon(true,true)):(militairLicht??=vliegtuigIcon(true,false));
   const webcamIcon=(n=1)=>maakWebcamGlyph('cesium',n);
   let webcamBeeld:HTMLCanvasElement|undefined;
-  const vervoerThema=new MutationObserver(()=>{const donker=document.documentElement.classList.contains('dark');dagNacht.thema(donker);if(donker===vervoerDonker)return;vervoerDonker=donker;ovCanvas=undefined;vliegtuigBeeld=undefined;for(const m of actieveLagen.get('ov')?.markers?.values()??[])(m.marker as C.Billboard).setImage('ov-'+donker,vervoerBeeld());for(const m of actieveLagen.get('vliegtuigen')?.markers?.values()??[])(m.marker as C.Billboard).setImage(m.punt.militair?'militair-'+donker:'vliegtuig-'+donker,m.punt.militair?militairBeeld():civielVliegtuigBeeld());viewer.scene.requestRender();});
+  const vervoerThema=new MutationObserver(()=>{const donker=document.documentElement.classList.contains('dark');dagNacht.thema(donker);if(donker===vervoerDonker)return;vervoerDonker=donker;ovCanvas=undefined;vliegtuigBeeld=undefined;for(const m of actieveLagen.get('ov')?.markers?.values()??[])(m.marker as C.Billboard).setImage('ov-'+donker,vervoerBeeld());for(const m of actieveLagen.get('vliegtuigen')?.markers?.values()??[])(m.marker as C.Billboard).setImage(m.punt.militair?'militair-'+donker:'vliegtuig-'+donker,m.punt.militair?militairBeeld():civielVliegtuigBeeld());for(const marker of actieveLagen.get('wind')?.selectie?.values()??[])(marker as C.Billboard).setImage('wind-'+donker,windBeeld(donker));viewer.scene.requestRender();});
   vervoerThema.observe(document.documentElement,{attributes:true,attributeFilter:['class']});
   const waarschuwingIcon=(vulling="#ffdc4c")=>{
     const canvas=document.createElement('canvas');canvas.width=48;canvas.height=48;
@@ -376,6 +386,10 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
       const iconen=new C.BillboardCollection();webcamBeeld??=webcamIcon();
       for(const p of snapshot.punten){const n=p.clusterSize??1;const marker=iconen.add({position:C.Cartesian3.fromDegrees(p.lon,p.lat,500),image:n>1?webcamIcon(n):webcamBeeld,width:n>1?30:24,height:n>1?30:24,disableDepthTestDistance:Number.POSITIVE_INFINITY,id:{laag:id,sleutel:p.id,label:p.label,detail:p.detail,clusterSize:n,lat:p.lat,lon:p.lon}});entry.selectie!.set(p.id,marker);}
       viewer.scene.primitives.add(iconen);entry.iconen=iconen;
+    }else if(snapshot.punten.length&&weerIcoonLaag(id)){
+      const iconen=new C.BillboardCollection();entry.weerLocaties=new Map();
+      for(const p of snapshot.punten){const marker=iconen.add({position:C.Cartesian3.fromDegrees(p.lon,p.lat,500),image:id==='wind'?windBeeld(vervoerDonker):aqiBeeld(p.kleur||kleur),width:WEER_ICON_SIZE,height:WEER_ICON_SIZE,id:{laag:id,sleutel:p.id,label:p.label,detail:p.detail}});entry.selectie!.set(p.id,marker);entry.weerLocaties.set(p.id,weerLocatie(p));}
+      viewer.scene.primitives.add(iconen);entry.iconen=iconen;
     }else if(snapshot.punten.length&&id==='verkeer'){
       const iconen=new C.BillboardCollection(),lines=new C.PolylineCollection();waarschuwingBeeld??=waarschuwingIcon();
       for(const p of snapshot.punten){
@@ -401,7 +415,7 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
       viewer.scene.primitives.add(points);viewer.scene.primitives.add(lines);entry.punten=points;entry.lijnen=lines;
     }
     if(snapshot.radar){const r=snapshot.radar;const provider=new C.UrlTemplateImageryProvider({url:r.host+r.pad+'/256/{z}/{x}/{y}/2/1_1.png',maximumLevel:7,credit:new C.Credit('Weather data by <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>')});entry.radar=viewer.imageryLayers.addImageryProvider(provider);entry.radar.alpha=.32;entry.radar.brightness=1.25;}
-    actieveLagen.set(id,entry);viewer.scene.requestRender();
+    actieveLagen.set(id,entry);if(weerIcoonLaag(id))weerOpzij();viewer.scene.requestRender();
   };
   // A separate volatile private overlay. Public layers keep their own lifecycle
   // and cannot cache, replace or serialize these route coordinates.
@@ -473,6 +487,7 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
     const raak=C.IntersectionTests.rayEllipsoid(ray,C.Ellipsoid.WGS84);
     if(raak&&raak.start<afstand-1)return null;
     const scherm=C.SceneTransforms.worldToWindowCoordinates(viewer.scene,pos);
+    if(scherm&&weerIcoonLaag(punt.laag))scherm.x+=(marker as C.Billboard).pixelOffset.x;
     if(!scherm||!Number.isFinite(scherm.x)||!Number.isFinite(scherm.y))return null;
     const c=viewer.scene.canvas,r=c.getBoundingClientRect();
     if(!(c.clientWidth>0&&c.clientHeight>0))return null;

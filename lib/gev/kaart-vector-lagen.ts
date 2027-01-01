@@ -6,13 +6,13 @@ import type {KaartSnapshot,KaartPuntData} from './focus-layer-data';
 import type {KaartSelectie} from './focus-viewer';
 import {valideerWerkroute,werkrouteKader,type WerkrouteLijn} from './werkroute-kaart';
 import {matchWerkrouteFiles} from './werkroute-files';
-import {maakVectorLiveLagen} from './kaart-vector-live';
+import {maakVectorLiveLagen,VECTOR_LIVE_LAGEN} from './kaart-vector-live';
 import {maakWebcamGlyph} from './kaart-webcam-glyph';
 
 type Pos=[number,number];
 type Props=Record<string,string|number>;
 type F=Feature<Geometry,Props>;
-const liveIds=new Set(['vliegtuigen','ov','scheepvaart','wind','radar']);
+const liveIds=new Set<string>(VECTOR_LIVE_LAGEN);
 const grondId=(id:string)=>'focus-grond-'+id;
 const routeId='focus-werkroute';
 const fileId='focus-werkroute-files';

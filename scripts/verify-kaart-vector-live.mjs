@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
+import {validateStyleMin} from '@maplibre/maplibre-gl-style-spec';
 const b=await build({entryPoints:['lib/gev/kaart-vector-live.ts'],bundle:true,format:'esm',platform:'node',write:false,logLevel:'silent'});
 const {maakVectorLiveLagen,geschatteVliegtuigPositie,interpoleerVectorPunt,vliegtuigKleuren}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
 // Pure synthetic data and fake MapLibre. No browser/GPU/real locations or providers.
@@ -27,7 +28,7 @@ const map={
  project([lon,lat]){return {x:lon*10,y:lat*2}},
  getCanvas:()=>({clientWidth:1000,clientHeight:1000,getBoundingClientRect:()=>({left:10,top:20,width:2000,height:2000})})
 };
-const live=maakVectorLiveLagen(map,{nu:()=>time,frame(f){const id=++frameId;pending.set(id,f);return id;},cancel:id=>pending.delete(id),reduce:()=>false,beeld:donker=>{beeldDonker.push(donker);return {width:64,height:64,data:new Uint8Array(64*64*4)};},ovBeeld:donker=>{ovDonker.push(donker);return {width:64,height:64,data:new Uint8Array(64*64*4)};}});
+const live=maakVectorLiveLagen(map,{nu:()=>time,frame(f){const id=++frameId;pending.set(id,f);return id;},cancel:id=>pending.delete(id),reduce:()=>false,beeld:donker=>{beeldDonker.push(donker);return {width:64,height:64,data:new Uint8Array(64*64*4)};},ovBeeld:donker=>{ovDonker.push(donker);return {width:64,height:64,data:new Uint8Array(64*64*4)};},windBeeld:()=>({width:64,height:64,data:new Uint8Array(64*64*4)}),aqiBeeld:()=>({width:64,height:64,data:new Uint8Array(64*64*4)})});
 const advance=ms=>{time+=ms;frameTime+=ms;for(const [id,f] of [...pending]){pending.delete(id);f(frameTime);}};
 const coords=id=>sources.get('focus-live-'+id+'-bron').data.features[0].geometry.coordinates;
 live.toonLaag('vliegtuigen',{tijd:T,punten:[plane,{...plane,id:'mil-fixture',label:'Militair vliegtuig',militair:true,lon:4.7}]},'#7dc4f3');
@@ -54,6 +55,23 @@ assert.deepEqual(coords('scheepvaart'),[4.7,52.1],'AIS index must not become a t
 live.toonLaag('wind',{tijd:T,punten:[{...point('weer'),richting:90}]},'#90cbd9');
 assert.equal(layers.get('focus-live-wind').type,'symbol');
 assert.equal(layers.get('focus-live-wind').layout['icon-image'],'focus-live-wind-beeld');
+assert.equal(layers.get('focus-live-wind').layout['icon-size'],18*1.15/64);
+const windFeature=()=>sources.get('focus-live-wind-bron').data.features[0];
+assert.equal(windFeature().properties.naast,false);
+live.toonLaag('luchtkwaliteit',{tijd:T,punten:[{...point('station-andere-id'),label:'AQI 52',kleur:'#e4cb74'},{...point('buiten',4.6),kleur:'#82bb89'}]},'#82bb89');
+const aqiFeatures=()=>sources.get('focus-live-luchtkwaliteit-bron').data.features;
+assert.equal(layers.get('focus-live-luchtkwaliteit').type,'symbol');
+assert.equal(images.has('focus-live-aqi-e4cb74'),true);
+const weatherStyle={version:8,sources:Object.fromEntries(['wind','luchtkwaliteit'].map(id=>['focus-live-'+id+'-bron',{type:'geojson',data:sources.get('focus-live-'+id+'-bron').data}])),layers:['wind','luchtkwaliteit'].map(id=>layers.get('focus-live-'+id))};
+assert.deepEqual(validateStyleMin(weatherStyle).map(x=>x.message),[],'weather icon offsets and AQI colour expression are valid MapLibre style');
+assert.equal(windFeature().properties.naast,true);
+assert.deepEqual(aqiFeatures().map(f=>[f.geometry.coordinates,f.properties.naast,f.properties.kleur]),[[[4.5,52.1],true,'#e4cb74'],[[4.6,52.1],false,'#82bb89']]);
+queryLayer='focus-live-luchtkwaliteit';
+const aqi=live.kiesPunt({x:57,y:104});assert.equal(aqi.label,'AQI 52');assert(live.ankerPunt(aqi).x>100);
+queryLayer='focus-live-wind';const wind=live.kiesPunt({x:33,y:104});assert(live.ankerPunt(wind).x<100);
+live.verwijderLaag('wind');assert.equal(aqiFeatures()[0].properties.naast,false);assert.equal(live.ankerPunt(aqi).x,100);
+live.toonLaag('wind',{tijd:T+1,punten:[{...point('weer'),richting:90}]},'#90cbd9');assert.equal(aqiFeatures()[0].properties.naast,true);
+live.verwijderLaag('luchtkwaliteit');assert.equal(windFeature().properties.naast,false);
 const radar={tijd:T,punten:[],radar:{host:'https://tilecache.rainviewer.com',pad:'/v2/radar/fixture'}};
 live.toonLaag('radar',radar,'#71aeea');live.toonLaag('radar',{...radar,tijd:T+1},'#71aeea');
 assert.equal(addedRadar,1);assert.equal(radarBefore,'focus-werkroute-lijn');assert.equal(layers.get('focus-live-radar').paint['raster-opacity'],.32);
