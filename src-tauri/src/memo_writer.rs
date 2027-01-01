@@ -75,7 +75,8 @@ fn editable_text(s:&str)->bool{
 }
 fn selection(subtitle:&str,blocks:&[Value],_research:bool)->Vec<usize>{
     if blocks.is_empty()||blocks.len()>110||no_rewrite_document(subtitle,blocks){return Vec::new()}
-    blocks.iter().enumerate().filter_map(|(i,b)|{
+    let mut matrix=false;blocks.iter().enumerate().filter_map(|(i,b)|{
+        if b["kind"]=="heading"{matrix=b["text"]=="Vergelijkingsmatrix (bronbewijs)";return None}if matrix{return None}
         if b["kind"]!="paragraph"||b.get("url").is_some()||b.get("media").is_some(){return None}
         b["text"].as_str().filter(|t|editable_text(t)).map(|_|i)
     }).collect()
@@ -348,6 +349,7 @@ pub(crate) async fn prepare_redesign_intro(owner:&str,title:&str,blocks:&[Value]
  let mut blocks=Vec::new();for i in 0..12{blocks.push(json!({"kind":"heading","text":format!("Park {i}")}));blocks.push(json!({"kind":"paragraph","text":"De fictieve locatie biedt een rustige omgeving en verschillende mogelijkheden voor de bezoekers. De beschreven activiteiten en keuzegronden volgen uit de bevestigde informatie."}));}
  blocks.push(json!({"kind":"source","text":"Bron","url":"https://example.invalid/fixture"}));let selected=selection("Vergelijking en advies",&blocks,true);assert_eq!(selected.len(),12);let chunks=writing_chunks(&blocks,&selected);assert_eq!(chunks.into_iter().flatten().collect::<Vec<_>>(),selected);assert_eq!(protected_marks("85% en € 20 [3]"),vec!["%","€","[3]"]);assert!(!validate_edit("We kunnen 20 mensen bereiken [3].","We kunnen 20 mensen bereiken [4].",true));
 }
+#[test]fn matrix_evidence_is_not_editorial_prose(){let prose="De fictieve locatie biedt een rustige omgeving en verschillende mogelijkheden voor de bezoekers. De beschreven activiteiten en keuzegronden volgen uit de bevestigde informatie.";let blocks=vec![json!({"kind":"paragraph","text":prose}),json!({"kind":"heading","text":"Vergelijkingsmatrix (bronbewijs)"}),json!({"kind":"paragraph","text":format!("{prose} Alpha [NL]: 8,6 [1]")}),json!({"kind":"heading","text":"Afweging"}),json!({"kind":"paragraph","text":prose})];assert_eq!(selection("Vergelijking en advies",&blocks,true),vec![0,4]);}
 #[test]fn explicit_editorial_preserves_source_and_facts(){
  let blocks=vec![json!({"kind":"heading","text":"Bevindingen"}),json!({"kind":"paragraph","text":"Indien het plan slaagt, kan de organisatie 20 bomen planten."}),json!({"kind":"paragraph","text":"De organisatie maakt ook een openbare tuin."}),json!({"kind":"source","text":"Bron","url":"https://example.invalid/fixture"})];
  let title="Stadsparken";let sub="Openbare bronnen";

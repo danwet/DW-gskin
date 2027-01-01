@@ -386,20 +386,35 @@ fn research_paragraphs(answer:&str)->Option<Vec<Value>>{
  if !text[start..].trim().is_empty(){parts.push(json!({"kind":"paragraph","text":text[start..].trim()}));}
  (!parts.is_empty()).then_some(parts)
 }
+const MATRIX_HEADING:&str="Vergelijkingsmatrix (bronbewijs)";
+fn exact_matrix_text(v:&Value,max:usize)->Option<&str>{let text=v.as_str()?;(!text.trim().is_empty()&&text.trim()==text&&text.chars().count()<=max&&!text.chars().any(|c|c.is_control())&&!text.contains("://")&&!text.contains('@')).then_some(text)}
+// Native verified comparison groups are evidence, not prose for the writer
+// to summarize away. Preserve each exact numeric row, source scope, method
+// and unit/metric label. Different sections never get merged into a score.
+fn matrix_evidence_blocks(data:&Value,indices:&std::collections::BTreeMap<String,usize>)->Option<Vec<Value>>{
+ if data["comparison_matrix_validated"]!=true{return Some(Vec::new())}let groups=data["comparison_matrix"].as_array()?;if groups.is_empty(){return None}
+ let mut blocks=vec![json!({"kind":"heading","text":MATRIX_HEADING})];
+ for g in groups{let url=g["source_url"].as_str()?;let n=*indices.get(url)?;let section=exact_matrix_text(&g["section"],500)?;let metrics=g["metrics"].as_array()?;if metrics.is_empty(){return None}let metrics=metrics.iter().map(|m|exact_matrix_text(m,240)).collect::<Option<Vec<_>>>()?.join(" | ");let methods=g["method"].as_array()?.iter().map(|m|exact_matrix_text(m,500)).collect::<Option<Vec<_>>>()?;let year=if g["measurement_year"].is_null(){"niet vermeld"}else{exact_matrix_text(&g["measurement_year"],30)?};let method=if methods.is_empty(){"niet vermeld".into()}else{methods.join(" | ")};let header=format!("{section}. Maatstaven (in deze volgorde): {metrics}. Methode: {method}. Meetjaar: {year}. ");let suffix=format!(" [{n}]");let rows=g["rows"].as_array()?;if rows.len()<2{return None}let mut text=header.clone();let mut count=0;
+  for row in rows{let row=exact_matrix_text(row,2000)?;let separator=if count==0{""}else{"; "};if text.encode_utf16().count()+separator.len()+row.encode_utf16().count()+suffix.len()>5600{if count==0{return None}text.push_str(&suffix);blocks.push(json!({"kind":"paragraph","text":text}));text=header.clone();count=0;if text.encode_utf16().count()+row.encode_utf16().count()+suffix.len()>5600{return None}}
+   if count>0{text.push_str("; ");}text.push_str(row);count+=1;
+  }if count>0{text.push_str(&suffix);blocks.push(json!({"kind":"paragraph","text":text}));}
+ }
+ Some(blocks)
+}
 fn reviewed_scout_document(data:&Value,answer:&str,items:&[Value])->Option<Vec<Value>>{
  if data["bron_type"]!="scout"||data["review_status"]!="beoordeeld"||data["comparison_pending"]==true{return None}
  let answer=data["reviewed_memo_answer"].as_str().unwrap_or(answer);
  let mut blocks=research_paragraphs(answer)?;
- let mut links=Vec::new();let mut evidence=Vec::new();let mut seen=std::collections::BTreeSet::new();let mut remaining=3000usize;
+ let mut links=Vec::new();let mut evidence=Vec::new();let mut seen=std::collections::BTreeSet::new();let mut indices=std::collections::BTreeMap::new();let mut remaining=3000usize;let matrix=data["comparison_matrix_validated"]==true;
  // The broad comparison pipeline already selects the final independently
  // reviewed evidence rows alongside its answer. Other search memos use only
  // actually consulted pages, never a search snippet as an evidential link.
  let retained_only=items.iter().any(|v|v["retained_evidence"]==true);
- for item in items.iter().filter(|v|v["bronstatus"]=="gelezen"&&(!retained_only||v["retained_evidence"]==true)).take(10){
+ for item in items.iter().filter(|v|v["bronstatus"]=="gelezen"&&(!retained_only||v["retained_evidence"]==true)).take(if matrix{usize::MAX}else{10}){
   let Some(url)=item["url"].as_str()else{continue};let Ok(u)=reqwest::Url::parse(url)else{continue};
   if u.scheme()!="https"||u.host_str().is_none()||!u.username().is_empty()||u.password().is_some()||u.fragment().is_some()||url.len()>700||!seen.insert(url){continue}
   let source_title=clean_text(item["titel"].as_str().unwrap_or(""),180);if source_title.is_empty(){continue}
-  let n=links.len()+1;links.push(json!({"kind":"source","text":format!("[{n}] {source_title}"),"url":url}));
+  let n=links.len()+1;indices.insert(url.to_owned(),n);links.push(json!({"kind":"source","text":format!("[{n}] {source_title}"),"url":url}));
   // Retained paraphrases have already gone through the source and local
   // independent review. This flag is native capture data, not a model hint.
   let summary=if item["retained_evidence"]==true{item["broninhoud"].as_str()}else{None};
@@ -413,8 +428,9 @@ fn reviewed_scout_document(data:&Value,answer:&str,items:&[Value])->Option<Vec<V
  }
  if links.is_empty(){return None}
  if !evidence.is_empty(){blocks.push(json!({"kind":"heading","text":"Onderbouwing"}));blocks.extend(evidence);}
+ blocks.extend(matrix_evidence_blocks(data,&indices)?);
  blocks.push(json!({"kind":"heading","text":"Bronverantwoording"}));blocks.push(json!({"kind":"paragraph","text":"De bevindingen zijn gebaseerd op werkelijk geraadpleegde openbare bronfragmenten. Informatie van aanbieders en onafhankelijke ervaringen hebben elk hun eigen context; volledigheid van elke publicatie is niet gegarandeerd."}));
- blocks.extend(links);Some(blocks)
+ blocks.extend(links);if blocks.len()>60||blocks.iter().filter_map(|b|b["text"].as_str()).map(|s|s.encode_utf16().count()).sum::<usize>()>49_000{return None}Some(blocks)
 }
 fn research_job(query:&str,data:&Value,answer:&str)->Option<Job>{
     if data["comparison_pending"]==true{return None}
@@ -685,6 +701,10 @@ pub(crate) fn configure(cfg:&mut Value){let p=cfg["system_prompt"].as_str().unwr
     let data=json!({"beschikbaar":true,"bron_type":"scout","items":[{"titel":"Fictieve openbare bron","url":"https://example.invalid/bron","bronstatus":"gelezen","broninhoud":"RAW_EXCERPT_FIXTURE"},{"titel":"Fictieve ervaring","url":"https://example.invalid/ervaren","bronstatus":"zoekfragment","brontype":"ervaringsbericht","samenvatting_zoekresultaat":"RAW_SNIPPET_FIXTURE"}]});
     let Some(Job::Create{blocks,..})=research_job("Fictief onderzoek",&data,"Gecontroleerde samenvatting")else{panic!("Geen onderzoeksnotitie")};
     let out=json!(blocks).to_string();assert!(out.contains("Gecontroleerde samenvatting"));assert!(out.contains("Bronpagina gedeeltelijk geraadpleegd"));assert!(out.contains("Alleen zoekfragment"));assert!(out.contains("persoonlijke ervaring"));assert!(!out.contains("RAW_EXCERPT_FIXTURE"));assert!(!out.contains("RAW_SNIPPET_FIXTURE"));assert_eq!(blocks.iter().filter(|b|b["kind"]=="source").count(),2);
+}
+#[test]fn matrix_memo_preserves_exact_metrics_method_year_and_source_links(){
+ let first="https://fixture.invalid/nl";let second="https://fixture.invalid/be";let mut data=json!({"beschikbaar":true,"bron_type":"scout","review_status":"beoordeeld","review_comparison":true,"comparison_matrix_validated":true,"items":[{"titel":"Fictieve vergelijking","url":first,"bronstatus":"gelezen","retained_evidence":true},{"titel":"Fictieve vergelijking","url":second,"bronstatus":"gelezen","retained_evidence":true}],"comparison_matrix":[{"source_url":first,"section":"Bezoekers","metrics":["Beoordeling","Aantal"],"method":["Bezoekersmeting"],"measurement_year":"2026","rows":["Alpha [NL]: 8,6 | 107","Beta [NL]: 8,2 | 93"]},{"source_url":second,"section":"Andere meting","metrics":["Beoordeling"],"method":[],"measurement_year":null,"rows":["Gamma [BE]: 86%","Delta [BE]: 72%"]}]});
+ let Some(Job::Create{blocks,..})=research_job("Fictieve opties",&data,"De cijfers hebben een verschillende herkomst; deze vergelijking houdt de maatstaven afzonderlijk.")else{panic!("missing matrix memo")};let matrix=blocks.iter().position(|b|b["text"]==MATRIX_HEADING).unwrap();assert_eq!(blocks[matrix+1]["text"],"Bezoekers. Maatstaven (in deze volgorde): Beoordeling | Aantal. Methode: Bezoekersmeting. Meetjaar: 2026. Alpha [NL]: 8,6 | 107; Beta [NL]: 8,2 | 93 [1]");assert_eq!(blocks[matrix+2]["text"],"Andere meting. Maatstaven (in deze volgorde): Beoordeling. Methode: niet vermeld. Meetjaar: niet vermeld. Gamma [BE]: 86%; Delta [BE]: 72% [2]");let links=blocks.iter().filter(|b|b["kind"]=="source").collect::<Vec<_>>();assert_eq!(links[0]["url"],first);assert_eq!(links[1]["url"],second);assert_eq!(matrix_evidence_blocks(&data,&std::collections::BTreeMap::new()),None);data["comparison_matrix"][1]["source_url"]=json!("https://unknown.invalid/");assert!(research_job("Fictieve opties",&data,"De cijfers hebben een verschillende herkomst; deze vergelijking houdt de maatstaven afzonderlijk.").is_none());
 }
 #[test]fn reviewed_scout_memo_has_prose_and_read_evidence_not_a_link_inventory(){
  let answer="Voor een weekend met een jongvolwassene past een fictief park met actieve recreatie en een rustige verblijfsomgeving beter bij het doel. De bevestigde voorzieningen verschillen per park en de ervaringen van bezoekers zijn niet allemaal positief. Daarom verdient het park met het passende aanbod een voorkeur, zonder een garantie over de actuele beschikbaarheid. Deze afweging is een aanbeveling op basis van de geraadpleegde gegevens, niet een algemene ranglijst.";

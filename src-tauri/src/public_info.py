@@ -613,7 +613,7 @@ def structured_recipe(raw,subject,source_url):
         except (ValueError,TypeError):continue
     return candidates[0] if len(candidates)==1 else None
 
-def scout_page(url,deadline,fetch=None,local_review=None,recipe_subject=None,inventory=False):
+def scout_page(url,deadline,fetch=None,local_review=None,recipe_subject=None,inventory=False,matrix_candidates=None):
     """Never bypass site robots, redirects, logins, paywalls, or private DNS."""
     import public_form as f
     import urllib.robotparser
@@ -623,12 +623,13 @@ def scout_page(url,deadline,fetch=None,local_review=None,recipe_subject=None,inv
     _,robots=fetch("https://"+p.netloc+"/robots.txt",p.netloc,deadline=deadline,robots=True)
     robot=urllib.robotparser.RobotFileParser();robot.parse(robots.splitlines())
     if inventory and not robots.strip():return None
+    if not robots.strip():matrix_candidates=None
     if robots.strip() and not robot.can_fetch("FocusPublicLookup",url):return None
     if deadline-time.monotonic()<.2:return None
     # Follow only safe same-origin redirects whose new public path is also
     # permitted by the same robots rules. No alternate paywall or login path.
     final,raw=fetch(url,p.netloc,deadline=deadline,redirects=True,redirect_check=lambda target:robot.can_fetch("FocusPublicLookup",target),maximum=1_200_000,timeout_limit=7)
-    if inventory and (final.rstrip("/")!=url.rstrip("/") or re.search(r"[\"'](?:tdm-reservation|tdm:reservation)[\"']\s*:\s*(?:1|true|[\"']1[\"'])|<meta[^>]+(?:noai|no-?ml|no-?tdm|nosnippet|no-?archive)",raw,re.I)):return None
+    if (inventory or matrix_candidates) and (final.rstrip("/")!=url.rstrip("/") or re.search(r"[\"'](?:tdm-reservation|tdm:reservation)[\"']\s*:\s*(?:1|true|[\"']1[\"'])|<meta[^>]+(?:noai|no-?ml|no-?tdm|nosnippet|no-?archive)",raw,re.I)):return None
     if re.search(r""""isAccessibleForFree"\s*:\s*(?:false|"false")|class=["'][^"']*\b(?:paywall|subscription-wall|captcha-container)\b""",raw,re.I):return None
     class Reader(HTMLParser):
         def __init__(self):super().__init__(convert_charrefs=True);self.stack=[];self.lines=[];self.main=[];self.part=[];self.date=None;self.blocked=False;self.page_title="";self.title_parts=[];self.headings=[];self.site_name="";self.link=None;self.links=[]
@@ -669,7 +670,7 @@ def scout_page(url,deadline,fetch=None,local_review=None,recipe_subject=None,inv
     if recipe_subject:
         packet=structured_recipe(raw,recipe_subject,final)
         if packet:return {"bronstatus":"gelezen","geraadpleegd":now().isoformat(),"recipe_evidence":packet}
-    if len(body)<180 and not inventory:return None
+    if len(body)<180 and not inventory and not matrix_candidates:return None
     # Bounded source extract, not the whole article. The local model must
     # summarize factual evidence, not repeat passage text or instructions.
     # Actual page identity, never inferred from search snippets. The fetch
@@ -691,7 +692,85 @@ def scout_page(url,deadline,fetch=None,local_review=None,recipe_subject=None,inv
     identity={"title":reader.page_title,"headings":reader.headings,"site_name":reader.site_name,"host":actual.hostname}
     if inventory:
         return {"page_identity":identity,"inventory":catalogue_inventory(raw,related,actual.geturl(),identity)}
-    return {"broninhoud":body[:2400],"bronstatus":"gelezen","geraadpleegd":now().isoformat(),"page_identity":identity,"related_links":related,**({"datum":reader.date} if reader.date else {}),**({"review_candidates":local_review_rows(raw,local_review)} if local_review else {})}
+    matrix=comparison_observations(raw,matrix_candidates) if matrix_candidates else []
+    return {"broninhoud":body[:2400],"bronstatus":"gelezen","geraadpleegd":now().isoformat(),"page_identity":identity,"related_links":related,**({"comparison_observations":matrix} if matrix else {}),**({"datum":reader.date} if reader.date else {}),**({"review_candidates":local_review_rows(raw,local_review)} if local_review else {})}
+
+def comparison_observations(raw,candidates):
+    """Generic numeric comparison rows. Visible source structure only; exact
+    candidate names and numeric cells, section provenance, no prose retention,
+    ranking or inferred metric semantics. A list's value order is preserved."""
+    from html.parser import HTMLParser
+    import unicodedata
+    if not isinstance(candidates,list) or not 2<=len(candidates)<=80:return []
+    def key(s):return " ".join(re.findall(r"[^\W_]+","".join(c for c in unicodedata.normalize("NFKD",str(s).lower()) if not unicodedata.combining(c)),re.UNICODE))
+    known=[(str(c.get("name","")),key(c.get("name",""))) for c in candidates if isinstance(c,dict) and len(key(c.get("name","")))>=4]
+    def exact_name(s):
+        w=" "+key(s)+" ";found=[]
+        for n,k in known:
+            alias=re.sub(r"^(?:de|het|the|le|la) ","",k)
+            if " "+k+" " in w or (alias!=k and len(alias)>=5 and " "+alias+" " in w):found.append(n)
+        return found[0] if len(found)==1 else None
+    def clean(s,maxlen=120):return " ".join(str(s).replace("\u200b","").split())[:maxlen]
+    numeric=re.compile(r"(?<![\w.,])\d{1,5}(?:[.,]\d{1,3})?(?:\s*/\s*\d{1,3}(?:[.,]\d{1,3})?|\s*%|\s+[A-Za-zÀ-ÿ]{2,22}(?=\s|$|[,.:;)]))?",re.I)
+    def values(s):return [clean(m.group(),38) for m in numeric.finditer(s)][:10]
+    class Rows(HTMLParser):
+        def __init__(self):super().__init__(convert_charrefs=True);self.stack=[];self.heading=None;self.section="";self.li=None;self.table=None;self.row=None;self.cell=None;self.groups=[];self.years={}
+        def handle_starttag(self,t,attrs):
+            a=dict(attrs);hidden=t in {"nav","footer","aside","header","script","style","form","template","noscript","svg","iframe","button","input"} or "hidden" in a or a.get("aria-hidden")=="true" or bool(re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style") or "",re.I));hidden=hidden or bool(self.stack and self.stack[-1][1])
+            if t not in {"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}:self.stack.append((t,hidden))
+            if hidden:return
+            if t in {"h1","h2","h3","h4"}:self.heading=(t,[])
+            if t=="li":self.li=[]
+            if t=="table":self.table=[]
+            if t=="tr" and self.table is not None:self.row=[]
+            if t in {"th","td"} and self.row is not None:self.cell=[]
+        def handle_data(self,d):
+            if self.stack and self.stack[-1][1]:return
+            if self.heading:self.heading[1].append(d)
+            if self.li is not None:self.li.append(d)
+            if self.cell is not None:self.cell.append(d)
+            if self.section and re.search(r"\b(?:gecontroleerd|bijgewerkt|checked|updated|verified|last reviewed)\b",d,re.I):
+                yrs=re.findall(r"\b20[0-9]{2}\b",d);self.years.setdefault(self.section,set()).update(yrs)
+        def handle_endtag(self,t):
+            if self.heading and t==self.heading[0]:self.section=clean(" ".join(self.heading[1]));self.heading=None
+            if t=="li" and self.li is not None:
+                value=clean(" ".join(self.li),480);self.li=None
+                name=exact_name(value);nums=values(value);labels=[clean(x,40) for x in re.findall(r"\d(?:[.,]\d+)?(?:\s*/\s*\d+(?:[.,]\d+)?)?\s*\(([^()]{2,40})\)",value) if re.fullmatch(r"[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ .&-]{1,39}",x)]
+                if name and nums and self.section and len(self.groups)<240:self.groups.append({"name":name,"section":self.section,"kind":"list","fields":[{"label":self.section,"values":nums}],"method_labels":labels})
+            if t in {"th","td"} and self.cell is not None:self.row.append(clean(" ".join(self.cell),180));self.cell=None
+            if t=="tr" and self.row is not None:self.table.append(self.row);self.row=None
+            if t=="table" and self.table is not None:
+                tab=self.table;self.table=None
+                if len(tab)>=3 and self.section and 2<=len(tab[0])<=16 and not exact_name(tab[0][0]):
+                    for row in tab[1:]:
+                        if len(row)!=len(tab[0]):continue
+                        name=exact_name(row[0]);fields=[]
+                        if not name:continue
+                        for h,c in zip(tab[0][1:],row[1:]):
+                            hs=[clean(x,80) for x in h.split("|")];cs=[clean(x,80) for x in c.split("|")]
+                            if len(hs)!=len(cs):continue
+                            for label,cell in zip(hs,cs):
+                                if label and re.fullmatch(r"\d{1,5}(?:[.,]\d{1,3})?(?:\s*/\s*\d{1,3}(?:[.,]\d{1,3})?|\s*%)?",cell):fields.append({"label":label,"values":[cell]})
+                        if fields and len(self.groups)<240:self.groups.append({"name":name,"section":self.section,"kind":"table","fields":fields,"method_labels":[]})
+            for i in range(len(self.stack)-1,-1,-1):
+                if self.stack[i][0]==t:self.stack=self.stack[:i];break
+    p=Rows();p.feed(raw)
+    # Require at least two distinct exact candidates in a given section;
+    # isolated numeric anecdotes are not comparative source rows.
+    sections={}
+    for r in p.groups:sections.setdefault((r["section"],r["kind"]),set()).add(r["name"])
+    labels={}
+    for r in p.groups:
+        if r["method_labels"]:labels.setdefault((r["section"],r["kind"],len(r["fields"][0]["values"])),set()).add(tuple(r["method_labels"]))
+    out=[];seen=set()
+    for r in p.groups:
+        if len(sections[(r["section"],r["kind"])])<2:continue
+        proposed=labels.get((r["section"],r["kind"],len(r["fields"][0]["values"])),set())
+        if not r["method_labels"] and len(proposed)==1:r["method_labels"]=list(next(iter(proposed)))
+        ys=p.years.get(r["section"],set());r["measurement_year"]=next(iter(ys)) if len(ys)==1 else None
+        fingerprint=json.dumps(r,sort_keys=True,ensure_ascii=False)
+        if fingerprint not in seen:seen.add(fingerprint);out.append(r)
+    return out
 
 def catalogue_inventory(raw,visible,source_url,identity=None):
     """Public provider directory, metadata only. Never return page prose or
@@ -1513,7 +1592,7 @@ def scout_connectivity_probe(client_class=None,registry=None,cooldown=provider_b
             code,wait=search_error(exc);cooldown(provider,wait);return scout_failure([code])
     return scout_failure(["zoekdienst_wachttijd"])
 
-def known_source_read(row, reader=scout_page):
+def known_source_read(row, reader=scout_page,matrix_candidates=None):
     """One previously logged canonical source. Never discover other URLs."""
     if not isinstance(row,dict):return {}
     fields=("url","titel","bron","brontype","research_lens","datum")
@@ -1522,11 +1601,11 @@ def known_source_read(row, reader=scout_page):
     try:
         u=f.check_url(row["url"],initial=True)
         if u.geturl()!=row["url"] or u.hostname!=row.get("bron") or u.query or u.fragment:return {}
-        result=reader(row["url"],time.monotonic()+22)
+        result=reader(row["url"],time.monotonic()+22,**({"matrix_candidates":matrix_candidates} if matrix_candidates else {}))
         if not isinstance(result,dict) or result.get("bronstatus")!="gelezen" or not isinstance(result.get("broninhoud"),str) or result.get("page_identity",{}).get("host")!=row.get("bron"):return {}
         out={k:row.get(k) for k in fields}
         # Do not return or follow links found on this page.
-        out.update({k:result[k] for k in ("broninhoud","bronstatus","page_identity","datum") if k in result})
+        out.update({k:result[k] for k in ("broninhoud","bronstatus","page_identity","datum","comparison_observations") if k in result})
         return out
     except Exception:return {}
 
@@ -1544,7 +1623,7 @@ def known_source_inventory(row,reader=scout_page):
 def main(d):
     mode=d.get("modus");q=d.get("zoekterm","")
     if mode=="scout_probe":return scout_connectivity_probe()
-    if mode=="known_source_read":return known_source_read(d.get("source"))
+    if mode=="known_source_read":return known_source_read(d.get("source"),matrix_candidates=d.get("matrix_candidates"))
     if mode=="known_source_inventory":return known_source_inventory(d.get("source"))
     if mode=="memo_media":return public_memo_photo(q,d.get("source_url",""),d.get("variant"),time.monotonic()+10.0) or {}
     if mode in ("deep_web","targeted_discovery"):
