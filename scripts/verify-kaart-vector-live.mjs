@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {validateStyleMin} from '@maplibre/maplibre-gl-style-spec';
-const b=await build({entryPoints:['lib/gev/kaart-vector-live.ts'],bundle:true,format:'esm',platform:'node',write:false,logLevel:'silent'});
-const {maakVectorLiveLagen,geschatteVliegtuigPositie,interpoleerVectorPunt,vliegtuigKleuren}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
+const b=await build({stdin:{resolveDir:process.cwd(),contents:"export * from './lib/gev/kaart-vector-live';export {parseWeather} from './lib/gev/focus-layer-data';"},bundle:true,format:'esm',platform:'node',write:false,logLevel:'silent'});
+const {maakVectorLiveLagen,geschatteVliegtuigPositie,interpoleerVectorPunt,vliegtuigKleuren,parseWeather}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
 // Pure synthetic data and fake MapLibre. No browser/GPU/real locations or providers.
 const T=1770000000000;
 const point=(id,lon=4.5,lat=52.1)=>({id,lon,lat,label:'Fictieve positie '+id,detail:'Testbron'});
@@ -35,6 +35,9 @@ live.toonLaag('vliegtuigen',{tijd:T,punten:[plane,{...plane,id:'mil-fixture',lab
 assert.equal(layers.get('focus-live-vliegtuigen').layout['icon-size'],25/64);
 const flight=live.kiesPunt({x:45,y:104});assert.equal(flight.callsign,plane.label);assert.equal(flight.lon,4.5);
 const before=live.ankerPunt(flight);assert.deepEqual(before,{x:100,y:228.4});
+// AQI categories are still presented as text beside the true numeric value.
+const sourceAqi=parseWeather([40,41,61,81].map((aqi,i)=>({latitude:52+i/10,longitude:4.5,current:{european_aqi:aqi,time:new Date(T).toISOString().slice(0,19)}})),'luchtkwaliteit',T);
+assert.deepEqual(sourceAqi.punten.map(p=>[p.label,p.kleur,p.detail]),[['AQI 40','#82bb89','Europees model · CAMS · kleurklasse groen (≤ 40)'],['AQI 41','#e4cb74','Europees model · CAMS · kleurklasse geel (40–60)'],['AQI 61','#e1a45c','Europees model · CAMS · kleurklasse oranje (60–80)'],['AQI 81','#d87667','Europees model · CAMS · kleurklasse rood (> 80)']]);
 assert.equal(vliegtuigKleuren(false).vulling,'#505887');assert.equal(vliegtuigKleuren(true).vulling,'#c2c7ee');
 assert.notEqual(vliegtuigKleuren(false).contour,vliegtuigKleuren(false).vulling);assert.notEqual(vliegtuigKleuren(true).contour,vliegtuigKleuren(true).vulling);
 const aircraftSource=sources.get('focus-live-vliegtuigen-bron');
@@ -69,6 +72,12 @@ assert.deepEqual(aqiFeatures().map(f=>[f.geometry.coordinates,f.properties.naast
 queryLayer='focus-live-luchtkwaliteit';
 const aqi=live.kiesPunt({x:57,y:104});assert.equal(aqi.label,'AQI 52');assert(live.ankerPunt(aqi).x>100);
 queryLayer='focus-live-wind';const wind=live.kiesPunt({x:33,y:104});assert(live.ankerPunt(wind).x<100);
+const windCenter=live.ankerPunt(wind).x,aqiCenter=live.ankerPunt(aqi).x;
+const gap=(aqiCenter-windCenter)/2-18*1.15; // fixture renders at 2x CSS scale
+assert(Math.abs(100-(windCenter+aqiCenter)/2)<1e-8,'same station remains midpoint');
+assert(gap>=12.5,'same-station marker boxes have at least twelve pixels of breathing room');
+assert.deepEqual(layers.get('focus-live-wind').layout['icon-offset'],['case',['get','naast'],['literal',[-52,0]],['literal',[0,0]]]);
+assert.deepEqual(layers.get('focus-live-luchtkwaliteit').layout['icon-offset'],['case',['get','naast'],['literal',[52,0]],['literal',[0,0]]]);
 live.verwijderLaag('wind');assert.equal(aqiFeatures()[0].properties.naast,false);assert.equal(live.ankerPunt(aqi).x,100);
 live.toonLaag('wind',{tijd:T+1,punten:[{...point('weer'),richting:90}]},'#90cbd9');assert.equal(aqiFeatures()[0].properties.naast,true);
 live.verwijderLaag('luchtkwaliteit');assert.equal(windFeature().properties.naast,false);

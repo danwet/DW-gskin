@@ -524,6 +524,7 @@ fn retry_delivery(memo:Option<bool>,complete:bool,read_aloud:bool,answer:&str)->
     (text.into(),false)
 }
 static AUTO_RESEARCH_WORKER:Mutex<Option<String>>=Mutex::new(None);
+static CONTINUATION_START_GATE:Mutex<Option<(String,&'static str)>>=Mutex::new(None);
 static CONTINUATION_WAKE:tokio::sync::Notify=tokio::sync::Notify::const_new();
 pub(crate) fn wake_research_continuation(owner:&str){if notes_background_ok(owner){CONTINUATION_WAKE.notify_one();ensure_research_continuation_worker(owner);}}
 pub(crate) fn wake_current_research_continuation(){let owner=ACCOUNT.lock().ok().and_then(|a|a.clone()).and_then(|hash|crate::verified_work_owner_for_hash(&hash));if let Some(owner)=owner{wake_research_continuation(&owner);}}
@@ -548,8 +549,16 @@ impl ContinuationSeed{
     fn exhausted(&self)->bool{self.errors>=3}
 }
 pub(crate) fn ensure_research_continuation_worker(owner:&str){
-    if !notes_background_ok(owner){return}
+    if !notes_background_ok(owner){
+        // Startup can restore the legitimate owner grant before the Phonic
+        // identity activation. Record the fixed gate once for diagnostics,
+        // never bind or impersonate the missing identity.
+        if crate::verified_work_owner(owner){let changed=CONTINUATION_START_GATE.lock().ok().is_some_and(|mut g|{if g.as_ref().is_some_and(|(o,r)|o==owner&&*r=="identity_not_ready"){false}else{*g=Some((owner.into(),"identity_not_ready"));true}});if changed{crate::office::log_event(owner,"sam","research_continuation_start_gate","Onderzoeksplanner nog niet gestart","identity_not_ready",false);}}
+        return
+    }
     let owner=owner.to_owned();let Ok(mut slot)=AUTO_RESEARCH_WORKER.lock()else{return};if slot.as_deref()==Some(owner.as_str()){return}*slot=Some(owner.clone());drop(slot);
+    if let Ok(mut g)=CONTINUATION_START_GATE.lock(){*g=None;}
+    crate::office::log_event(&owner,"sam","research_continuation_started","Onderzoeksplanner gestart","verified_owner_identity",false);
     tauri::async_runtime::spawn(async move{
         let mut seed=ContinuationSeed::default();let mut recovered=false;let mut gates=ContinuationGate::default();let mut known_pending=false;
         loop{

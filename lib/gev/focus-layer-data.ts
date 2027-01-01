@@ -180,7 +180,7 @@ export function parseWeather(d:any,id:'wind'|'onweer'|'luchtkwaliteit',now=Date.
   const idp=lat+':'+lon;
   if(id==='wind'){const w=num(c.wind_speed_10m),dir=num(c.wind_direction_10m);if(w!==null&&dir!==null)punten.push({id:idp,lat,lon,label:Math.round(w)+' km/u',detail:'Wind · weermodel',richting:(dir+180)%360});}
   else if(id==='onweer'){const code=num(c.weather_code);if(code===95||code===96||code===99)punten.push({id:idp,lat,lon,label:'Onweer mogelijk',detail:'Weermodel, geen gemeten bliksem'});}
-  else {const aqi=num(c.european_aqi);if(aqi!==null)punten.push({id:idp,lat,lon,label:'AQI '+Math.round(aqi),detail:'Europees model · CAMS',kleur:aqi<=40?'#82bb89':aqi<=60?'#e4cb74':aqi<=80?'#e1a45c':'#d87667'});}
+  else {const aqi=num(c.european_aqi);if(aqi!==null){const klasse=aqi<=40?'groen (≤ 40)':aqi<=60?'geel (40–60)':aqi<=80?'oranje (60–80)':'rood (> 80)';punten.push({id:idp,lat,lon,label:'AQI '+Math.round(aqi),detail:'Europees model · CAMS · kleurklasse '+klasse,kleur:aqi<=40?'#82bb89':aqi<=60?'#e4cb74':aqi<=80?'#e1a45c':'#d87667'});}}
  }
  if(!tijd)throw Error('Verouderde modelgegevens');return {punten,tijd};
 }
