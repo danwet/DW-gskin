@@ -27,7 +27,8 @@ try {
   await wait(`window.proef?.klaar&&document.querySelector('.focus-kaart-label')&&!document.querySelector('button[aria-label="Route naar je werk"]')?.disabled`);
   assert.equal(await js(`!!document.querySelector('[aria-label="Inboxstatus"]')`),false);
   const controlOrder=await js(`[...document.querySelectorAll('.focus-kaart-bediening > button.focus-kaart-knop')].map(b=>b.getAttribute('aria-label'))`);
-  assert.deepEqual(controlOrder,['Mijn omgeving','Route naar je werk','Freeze · rustweergave vastleggen','Wereld','Kaartlagen','Wissel naar satellietkaart','Terug naar briefjes']);
+  assert.deepEqual(controlOrder,['Freeze · rustweergave vastleggen','Mijn omgeving','Route naar je werk','Wereld','Wissel naar satellietkaart','Kaartlagen','Terug naar briefjes']);
+  assert.equal(await js(`!!document.querySelector('[aria-label="Freeze · rustweergave vastleggen"] svg.lucide-save')`),true);assert.equal(await js(`!!document.querySelector('[aria-label="Freeze · rustweergave vastleggen"] svg.lucide-snowflake')`),false);
   await click('Kaartlagen');await wait(`!!document.querySelector('.focus-kaart-menu')`);await click('Kaartlagen');await wait(`!document.querySelector('.focus-kaart-menu')`);
 
   // The actual route button and typed native/web adapter set the complete tag.
@@ -49,7 +50,7 @@ try {
   await new Promise(r=>setTimeout(r,200));assert.equal(await js(`!!document.querySelector('.focus-kaart-label')`),false);
   await js(`window.deferEntrance=false;window.pendingEntrance(true);window.pendingEntrance=null`);await wait(`!!document.querySelector('.focus-kaart-kop[data-actief=true]')`);
   const delays=await js(`(()=>{const all=[document.querySelector('.focus-kaart-status'),...document.querySelectorAll('.focus-kaart-bediening>button.focus-kaart-knop')];return all.map(x=>Math.round(parseFloat(getComputedStyle(x).animationDelay)*1000))})()`);assert.deepEqual(delays,[385,330,275,220,165,110,55,0]);
-  assert.equal(await js(`(()=>{const b=document.querySelector('[aria-label="Mijn omgeving"]');if(getComputedStyle(b).visibility!=='hidden')return true;b.focus();return document.activeElement!==b})()`),true);
+  assert.equal(await js(`(()=>{const b=document.querySelector('[aria-label="Freeze · rustweergave vastleggen"]');if(getComputedStyle(b).visibility!=='hidden')return true;b.focus();return document.activeElement!==b})()`),true);
   await click('Terug naar briefjes');await wait('!window.proef.actief&&!!document.querySelector(".focus-kaart-rust-open")');
   // A stale completion after closing must not display controls or interfere with rest.
   await js('window.deferEntrance=true;window.pendingEntrance=null');await click('Kaart bekijken');await wait('window.proef.actief&&typeof window.pendingEntrance==="function"');await js('window.proef.onActief(false)');await wait('!window.proef.actief&&!!document.querySelector(".focus-kaart-rust-open")');await js('window.deferEntrance=false;window.pendingEntrance(true);window.pendingEntrance=null');assert.equal(await js(`!!document.querySelector('.focus-kaart-label')`),false);

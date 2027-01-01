@@ -299,7 +299,7 @@ fn weather_memo(data:&Value)->Option<Job>{
         blocks.push(json!({"kind":"subheading","text":date}));blocks.push(json!({"kind":"paragraph","text":format!("{condition}. Minimum {}, maximum {}; neerslagkans {}; wind {}.",val(min," °C"),val(max," °C"),val(rain,"%"),val(wind," km/u"))}));
     }
     blocks.push(json!({"kind":"paragraph","text":"Dit is een weersverwachting; de uitkomsten kunnen nog wijzigen."}));blocks.push(json!({"kind":"source","text":"Open-Meteo, openbare weergegevens","url":"https://open-meteo.com/"}));
-    Some(Job::Create{title,label:label(&format!("Weer in {place}"),&place),subtitle:"Zevendaagse verwachting • Open-Meteo".into(),blocks,media_context:media_context(&place,"https://open-meteo.com/",None),research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)})
+    Some(Job::Create{authoring:false,title,label:label(&format!("Weer in {place}"),&place),subtitle:"Zevendaagse verwachting • Open-Meteo".into(),blocks,media_context:media_context(&place,"https://open-meteo.com/",None),research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)})
 }
 // A real licensed recipe photo can enter a memo only from Scout's verified
 // recipe capture. Recheck the narrow Wikimedia Commons metadata boundary;
@@ -350,7 +350,7 @@ fn partial_scout_memo(query:&str,data:&Value,_answer:&str)->Option<Job>{
     }
     if verified==0{return None}
     blocks.push(json!({"kind":"divider","text":""}));blocks.push(json!({"kind":"heading","text":"Bronnen en beperkingen"}));blocks.push(json!({"kind":"paragraph","text":limitation}));
-    let title=crate::memo_writer::editorial_title(&subject);Some(Job::Create{label:label(&title,&title),title,subtitle:if ranking{"Beoordelingen en bronnen".into()}else{"Openbare bronnen en bevindingen".into()},blocks,media_context:None,research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)})
+    let title=crate::memo_writer::editorial_title(&subject);Some(Job::Create{authoring:false,label:label(&title,&title),title,subtitle:if ranking{"Beoordelingen en bronnen".into()}else{"Openbare bronnen en bevindingen".into()},blocks,media_context:None,research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)})
 }
 // A requested single article must be exactly one independently reviewed
 // paraphrase of a genuinely read source, not a list or multi-source answer.
@@ -364,7 +364,7 @@ fn one_article_memo(query:&str,data:&Value)->Option<Job>{
  let text=summary["samenvatting"].as_str()?.trim();if !(30..=600).contains(&text.chars().count())||text.contains("http")||text.chars().any(|c|c.is_control()){return None}
  let title=crate::memo_writer::editorial_title(query);if !title_ok(&title){return None}
  let blocks=vec![json!({"kind":"heading","text":"Kern van het artikel"}),json!({"kind":"paragraph","text":text}),json!({"kind":"divider","text":""}),json!({"kind":"heading","text":"Bron"}),json!({"kind":"source","text":format!("Geraadpleegde bron: {}",u.host_str()?),"url":url}),json!({"kind":"paragraph","text":"De samenvatting is gebaseerd op het daadwerkelijk geraadpleegde gedeelte van dit artikel."})];
- Some(Job::Create{label:label(&title,&title),title,subtitle:"Samenvatting van één artikel".into(),blocks,research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64),media_context:None})
+ Some(Job::Create{authoring:false,label:label(&title,&title),title,subtitle:"Samenvatting van één artikel".into(),blocks,research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64),media_context:None})
 }
 // Turn the separately reviewed research answer into a readable memo rather
 // than a source-status inventory. Never paraphrase raw pages or infer an
@@ -395,22 +395,24 @@ fn matrix_evidence_blocks(data:&Value,indices:&std::collections::BTreeMap<String
  if data["comparison_matrix_validated"]!=true{return Some(Vec::new())}let groups=data["comparison_matrix"].as_array()?;if groups.is_empty(){return None}
  let mut blocks=vec![json!({"kind":"heading","text":MATRIX_HEADING})];
  for g in groups{let url=g["source_url"].as_str()?;let n=*indices.get(url)?;let section=exact_matrix_text(&g["section"],500)?;let metrics=g["metrics"].as_array()?;if metrics.is_empty(){return None}let metrics=metrics.iter().map(|m|exact_matrix_text(m,240)).collect::<Option<Vec<_>>>()?.join(" | ");let methods=g["method"].as_array()?.iter().map(|m|exact_matrix_text(m,500)).collect::<Option<Vec<_>>>()?;let year=if g["measurement_year"].is_null(){"niet vermeld"}else{exact_matrix_text(&g["measurement_year"],30)?};let method=if methods.is_empty(){"niet vermeld".into()}else{methods.join(" | ")};let header=format!("{section}. Maatstaven (in deze volgorde): {metrics}. Methode: {method}. Meetjaar: {year}. ");let suffix=format!(" [{n}]");let rows=g["rows"].as_array()?;if rows.len()<2{return None}let mut text=header.clone();let mut count=0;
-  for row in rows{let row=exact_matrix_text(row,2000)?;let separator=if count==0{""}else{"; "};if text.encode_utf16().count()+separator.len()+row.encode_utf16().count()+suffix.len()>5600{if count==0{return None}text.push_str(&suffix);blocks.push(json!({"kind":"paragraph","text":text}));text=header.clone();count=0;if text.encode_utf16().count()+row.encode_utf16().count()+suffix.len()>5600{return None}}
+  for row in rows{let row=exact_matrix_text(row,2000)?;let separator=if count==0{""}else{"; "};if text.encode_utf16().count()+separator.len()+row.encode_utf16().count()+suffix.len()>3500{if count==0{return None}text.push_str(&suffix);blocks.push(json!({"kind":"paragraph","text":text}));text=header.clone();count=0;if text.encode_utf16().count()+row.encode_utf16().count()+suffix.len()>3500{return None}}
    if count>0{text.push_str("; ");}text.push_str(row);count+=1;
   }if count>0{text.push_str(&suffix);blocks.push(json!({"kind":"paragraph","text":text}));}
  }
  Some(blocks)
 }
 fn reviewed_scout_document(data:&Value,answer:&str,items:&[Value])->Option<Vec<Value>>{
- if data["bron_type"]!="scout"||data["review_status"]!="beoordeeld"||data["comparison_pending"]==true{return None}
- let answer=data["reviewed_memo_answer"].as_str().unwrap_or(answer);
- let mut blocks=research_paragraphs(answer)?;
+ if data["bron_type"]!="scout"||data["review_status"]!="beoordeeld"||data["comparison_pending"]==true{return None}let answer=data["reviewed_memo_answer"].as_str().unwrap_or(answer);scout_source_document(data,items,Some(answer))
+}
+fn scout_source_document(data:&Value,items:&[Value],lead:Option<&str>)->Option<Vec<Value>>{
+ let mut blocks=if let Some(lead)=lead{research_paragraphs(lead)?}else{Vec::new()};let authoring=data["evidence_only"]==true&&data["editorial_approved"]==false;
+
  let mut links=Vec::new();let mut evidence=Vec::new();let mut seen=std::collections::BTreeSet::new();let mut indices=std::collections::BTreeMap::new();let mut remaining=3000usize;let matrix=data["comparison_matrix_validated"]==true;
  // The broad comparison pipeline already selects the final independently
  // reviewed evidence rows alongside its answer. Other search memos use only
  // actually consulted pages, never a search snippet as an evidential link.
  let retained_only=items.iter().any(|v|v["retained_evidence"]==true);
- for item in items.iter().filter(|v|v["bronstatus"]=="gelezen"&&(!retained_only||v["retained_evidence"]==true)).take(if matrix{usize::MAX}else{10}){
+ for item in items.iter().filter(|v|v["bronstatus"]=="gelezen"&&(!retained_only||v["retained_evidence"]==true)).take(if matrix||authoring{usize::MAX}else{10}){
   let Some(url)=item["url"].as_str()else{continue};let Ok(u)=reqwest::Url::parse(url)else{continue};
   if u.scheme()!="https"||u.host_str().is_none()||!u.username().is_empty()||u.password().is_some()||u.fragment().is_some()||url.len()>700||!seen.insert(url){continue}
   let source_title=clean_text(item["titel"].as_str().unwrap_or(""),180);if source_title.is_empty(){continue}
@@ -418,14 +420,15 @@ fn reviewed_scout_document(data:&Value,answer:&str,items:&[Value])->Option<Vec<V
   // Retained paraphrases have already gone through the source and local
   // independent review. This flag is native capture data, not a model hint.
   let summary=if item["retained_evidence"]==true{item["broninhoud"].as_str()}else{None};
-  if let Some(summary)=summary.filter(|s|!s.contains("://")&&!s.contains('@')&&!s.chars().any(|c|c.is_control())){
+  if !authoring{if let Some(summary)=summary.filter(|s|!s.contains("://")&&!s.contains('@')&&!s.chars().any(|c|c.is_control())){
    let summary=summary.split_whitespace().collect::<Vec<_>>().join(" ");let len=summary.chars().count();
    // Whole source summaries only, to avoid losing limitations mid-sentence.
    if len>=30&&len<=1000&&len<=remaining{remaining-=len;
     let summary=summary.replace(" (official):", " (informatie van de aanbieder):").replace(" (review):", " (onafhankelijke beoordeling):");
     evidence.push(json!({"kind":"paragraph","text":format!("{summary} [{n}]") }));}
-  }
+  }}
  }
+ if authoring{let verified=data["verified_facts"].as_array()?;if verified.is_empty()&&data["comparison_matrix_validated"]!=true{return None}for fact in verified{let url=fact["source_url"].as_str()?;let n=*indices.get(url)?;let candidate=exact_matrix_text(&fact["candidate"],160)?;let claim=exact_matrix_text(&fact["claim"],1200)?;let kind=match fact["kind"].as_str()?{"official"=>"informatie aanbieder","review"=>"onafhankelijke beoordeling","provider_context"=>"achtergrond aanbieder",_=>return None};let country=fact["country"].as_str().filter(|v|v.len()==2).unwrap_or("");let location=if country.is_empty(){String::new()}else{format!(" [{country}]")};evidence.push(json!({"kind":"paragraph","text":format!("{candidate}{location} ({kind}): {claim} [{n}]")}));}}
  if links.is_empty(){return None}
  if !evidence.is_empty(){blocks.push(json!({"kind":"heading","text":"Onderbouwing"}));blocks.extend(evidence);}
  blocks.extend(matrix_evidence_blocks(data,&indices)?);
@@ -433,6 +436,11 @@ fn reviewed_scout_document(data:&Value,answer:&str,items:&[Value])->Option<Vec<V
  blocks.extend(links);if blocks.len()>60||blocks.iter().filter_map(|b|b["text"].as_str()).map(|s|s.encode_utf16().count()).sum::<usize>()>49_000{return None}Some(blocks)
 }
 fn research_job(query:&str,data:&Value,answer:&str)->Option<Job>{
+    if crate::public_info::research_evidence_ready(Some(data)){
+      let items=data["items"].as_array()?;let title=crate::memo_writer::editorial_title(query);if !title_ok(&title){return None}let blocks=scout_source_document(data,items,None)?;if blocks.is_empty()||!blocks.iter().any(|b|b["kind"]=="source"){return None}
+      return Some(Job::Create{authoring:true,title:title.clone(),label:label(&title,&title),subtitle:"Vergelijking en advies".into(),blocks,media_context:None,research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)})
+    }
+
     if data["comparison_pending"]==true{return None}
     if data["beschikbaar"]!=true{return None}
     if data["bron_type"]=="weer"{return weather_memo(data)}
@@ -445,7 +453,7 @@ fn research_job(query:&str,data:&Value,answer:&str)->Option<Job>{
     if scout&&data["review_status"]=="beoordeeld"{
         let blocks=reviewed_scout_document(data,answer,items)?;
         let subtitle=if data["review_comparison"]==true{"Vergelijking en advies"}else{"Onderzoeksbevindingen"};
-        return Some(Job::Create{title:title.clone(),label:label(&title,&title),subtitle:subtitle.into(),blocks,media_context:public_media_context(query,data,items),research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)})
+        return Some(Job::Create{authoring:false,title:title.clone(),label:label(&title,&title),subtitle:subtitle.into(),blocks,media_context:public_media_context(query,data,items),research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)})
     }
     if recipe{
         let ingredients=first["ingrediënten"].as_array()?;let instructions=first["bereiding"].as_array()?;
@@ -472,13 +480,13 @@ fn research_job(query:&str,data:&Value,answer:&str)->Option<Job>{
     let links:Vec<_>=items.iter().take(if scout{10}else{5}).filter_map(|v|{let url=v["url"].as_str()?;let u=reqwest::Url::parse(url).ok()?;if u.scheme()!="https"||u.host_str().is_none()||!u.username().is_empty()||u.password().is_some()||u.fragment().is_some()||url.len()>700{return None}let t=clean_text(v["titel"].as_str().unwrap_or("Openbare bron"),180);Some(json!({"kind":"source","text":t,"url":url}))}).collect();
     if links.is_empty(){return None}
     blocks.push(json!({"kind":"divider","text":""}));blocks.push(json!({"kind":"heading","text":"Bronnen"}));blocks.extend(links);
-    Some(Job::Create{title:title.clone(),label:if recipe{label(&format!("Recept {title}"),&title)}else{label(&title,&title)},subtitle:if recipe{"Recept • ingrediënten en bereiding".into()}else{"Openbare bronnen en bevindingen".into()},blocks,media_context:public_media_context(query,data,items),research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)})
+    Some(Job::Create{authoring:false,title:title.clone(),label:if recipe{label(&format!("Recept {title}"),&title)}else{label(&title,&title)},subtitle:if recipe{"Recept • ingrediënten en bereiding".into()}else{"Openbare bronnen en bevindingen".into()},blocks,media_context:public_media_context(query,data,items),research_at:Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)})
 }
 /// Retain only an already composed and verified Scout document structure,
 /// never page extracts or the user's transient speech. The ledger verifies the
 /// actual owner/root/effective child, result receipt and bounded lifetime.
 pub(crate) fn retain_prepared_research(owner:&str,root:&str,child:&str,query:&str,data:&Value,answer:&str)->bool{
-    if !crate::verified_work_owner(owner)||crate::screen_lock::locked()||data["bron_type"]!="scout"||data["beschikbaar"]!=true||!matches!(data["review_status"].as_str(),Some("beoordeeld"|"gedeeltelijk")){return false}
+    if !crate::verified_work_owner(owner)||crate::screen_lock::locked()||data["bron_type"]!="scout"||data["beschikbaar"]!=true||!matches!(data["review_status"].as_str(),Some("beoordeeld"|"gedeeltelijk"|"bewijs_gereed")){return false}
     let Some(job)=research_job(query,data,answer)else{return false};
     let Job::Create{blocks,..}=&job else{return false};
     if blocks.is_empty()||blocks.len()>80||!blocks.iter().all(|b|block_ok(b,false)){return false}
@@ -528,7 +536,7 @@ pub(crate) fn finish_background(owner:&str,id:u64,data:Option<&Value>,answer:&st
     let Some(mut job)=data.and_then(|d|if b.replace.as_ref().is_some_and(|r|r.single_article){one_article_memo(&b.query,d)}else{research_job(&b.query,d,answer)})else{*slot=None;drop(slot);note_background_problem(owner,"notes_source_unconfirmed");return None};
     if let Some(target)=b.replace.clone(){
         if target.assignment_ref.is_none()&&!data.is_some_and(|d|d["bron_type"]=="recept"&&d["recept_variant"].as_str()==Some(target.variant.as_str())){*slot=None;drop(slot);note_background_problem(owner,"notes_variant_mismatch");return None}
-        job=match job{Job::Create{title,label,subtitle,blocks,research_at,media_context}=>Job::Replace{target_title:target.title,known:target.known,assignment_ref:target.assignment_ref,title,label,subtitle,blocks,research_at,media_context},_=>{*slot=None;drop(slot);note_background_problem(owner,"notes_source_unconfirmed");return None}};
+        job=match job{Job::Create{authoring:false,title,label,subtitle,blocks,research_at,media_context}=>Job::Replace{target_title:target.title,known:target.known,assignment_ref:target.assignment_ref,title,label,subtitle,blocks,research_at,media_context},_=>{*slot=None;drop(slot);note_background_problem(owner,"notes_source_unconfirmed");return None}};
     }
     let approved_research_memo=matches!(&job,Job::Create{..})&&root_id.is_some_and(|root|crate::assignment_register::fresh_memo_output(owner,root));
     if data.is_some_and(|d|d["review_status"]=="gedeeltelijk")&&!approved_research_memo&&!b.allow_partial&&!b.replace.as_ref().is_some_and(|r|r.single_article&&r.assignment_ref.is_some()){
@@ -592,13 +600,13 @@ fn news_job(data:&Value,proposed_title:&str,turn:&str)->Option<Job>{
     blocks.push(json!({"kind":"paragraph","text":"Broninformatie: de door Newsy gelezen NOS-koppen en beschikbare feedbeschrijvingen. Dit is geen volledige artikeltekst."}));
     if !links.is_empty(){blocks.push(json!({"kind":"divider","text":""}));blocks.push(json!({"kind":"heading","text":"Bronnen"}));blocks.extend(links);}
     let research_at=data["opgehaald_epoch"].as_u64().map(|t|t*1000).or_else(||Some(SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_millis() as u64));
-    Some(Job::Create{title:title.clone(),label:label(if items.len()==1{&title}else{"Laatste nieuws"},&title),subtitle:"Newsy • bevestigd nieuws".into(),blocks,research_at,media_context})
+    Some(Job::Create{authoring:false,title:title.clone(),label:label(if items.len()==1{&title}else{"Laatste nieuws"},&title),subtitle:"Newsy • bevestigd nieuws".into(),blocks,research_at,media_context})
 }
 
 pub(crate) fn record_research(owner:&str,items:&Value){if !ready(owner){return}if let Ok(mut n)=NEWS_READ.lock(){*n=None;}let sources=items.as_array().into_iter().flatten().filter_map(|v|{let url=v["url"].as_str()?;let u=reqwest::Url::parse(url).ok()?;if u.scheme()!="https"||u.host_str().is_none()||!u.username().is_empty()||u.password().is_some()||u.fragment().is_some()||url.len()>700{return None}let title=v["titel"].as_str().unwrap_or("Openbare bron").split_whitespace().collect::<Vec<_>>().join(" ").chars().take(180).collect::<String>();Some(json!({"kind":"source","text":title,"url":url}))}).take(5).collect();if let Ok(mut r)=RESEARCH.lock(){*r=Some(Research{owner:owner.into(),at:SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64,age:Instant::now(),sources})}}
 #[derive(Clone,Deserialize)]#[serde(deny_unknown_fields)]struct Input{actie:String,titel:String,subtitel:String,#[serde(rename="reminderLabel")]label:String,onderzoek:bool,blocks:Vec<Value>}
 fn false_bool(v:&bool)->bool{!*v}
-#[derive(Clone,Serialize,Deserialize)]pub(crate) enum Job{Editorial{assignment_ref:String,known:(String,String),scope:String,#[serde(default,skip_serializing_if="false_bool")]design_only:bool},Retry{request_id:String,job:Box<Job>},Resolve{title:String},Create{title:String,label:String,subtitle:String,blocks:Vec<Value>,research_at:Option<u64>,media_context:Option<MediaContext>},Edit{id:String,revision:String,blocks:Vec<Value>},Replace{target_title:String,known:Option<(String,String)>,#[serde(default,skip_serializing_if="Option::is_none")]assignment_ref:Option<String>,title:String,label:String,subtitle:String,blocks:Vec<Value>,research_at:Option<u64>,media_context:Option<MediaContext>}}
+#[derive(Clone,Serialize,Deserialize)]pub(crate) enum Job{Editorial{assignment_ref:String,known:(String,String),scope:String,#[serde(default,skip_serializing_if="false_bool")]design_only:bool},Retry{request_id:String,job:Box<Job>},Resolve{title:String},Create{#[serde(default,skip_serializing_if="false_bool")]authoring:bool,title:String,label:String,subtitle:String,blocks:Vec<Value>,research_at:Option<u64>,media_context:Option<MediaContext>},Edit{id:String,revision:String,blocks:Vec<Value>},Replace{target_title:String,known:Option<(String,String)>,#[serde(default,skip_serializing_if="Option::is_none")]assignment_ref:Option<String>,title:String,label:String,subtitle:String,blocks:Vec<Value>,research_at:Option<u64>,media_context:Option<MediaContext>}}
 #[derive(Default)]struct State{owner:String,epoch:u64,turn:u64,text:String,done:bool,used:bool,target:Option<(String,String,String,Vec<Value>,u64)>,proposal:Option<(Job,u64,Instant)>,claim:Option<(String,Job,Instant)>}
 static SLOT:Mutex<Option<State>>=Mutex::new(None);
 pub(crate) fn reset(owner:Option<&str>){if let Ok(mut slot)=SLOT.lock(){*slot=owner.map(|owner|State{owner:owner.into(),epoch:crate::screen_lock::epoch(),..Default::default()})}}
@@ -683,7 +691,7 @@ pub(crate) fn decide(owner:&str,args:&Value)->Decision{let Ok(mut slot)=SLOT.loc
             return Decision::Reply(json!({"beschikbaar":false,"reden":"Newsy heeft nog geen bevestigde recente nieuwsstand voor die notitie. Vraag welke bron of welk bericht de gebruiker wil bewaren."}))
         }
         let Some(mut blocks)=clean_blocks(&input.blocks,true)else{return Decision::Reply(reject())};let research_at=if input.onderzoek{RESEARCH.lock().ok().and_then(|r|r.as_ref().filter(|r|r.owner==owner&&r.age.elapsed()<Duration::from_secs(3600)).map(|r|{if !r.sources.is_empty(){blocks.push(json!({"kind":"heading","text":"Bronnen"}));blocks.extend(r.sources.clone())}r.at}))}else{None};
-        let title=generated_title(&input.titel,explicitly_named_title(&s.text,&input.titel));proposal(s,Job::Create{title:title.clone(),label:label(&input.label,&title),subtitle:input.subtitel.trim().into(),blocks,research_at,media_context:None},&title)
+        let title=generated_title(&input.titel,explicitly_named_title(&s.text,&input.titel));proposal(s,Job::Create{authoring:false,title:title.clone(),label:label(&input.label,&title),subtitle:input.subtitel.trim().into(),blocks,research_at,media_context:None},&title)
     },
     "lees_wijzig" if intended(&s.text,true)&&title_ok(&input.titel)&&norm(&s.text).contains(&norm(&input.titel))=>claim(s,Job::Resolve{title:input.titel.trim().into()}),
     "bewerk" if intended(&s.text,true)=>{let Some((id,rev,title,old,turn))=s.target.take()else{return Decision::Reply(reject())};if turn!=s.turn||title!=input.titel{return Decision::Reply(reject())}let Some(blocks)=clean_blocks(&input.blocks,false)else{return Decision::Reply(reject())};if blocks.len()!=old.len()||blocks.iter().zip(&old).any(|(b,a)|b["kind"]!=a["kind"]||b["url"]!=a["url"]||matches!(b["kind"].as_str(),Some("title"|"date"|"divider"))&&b["text"]!=a["text"]){return Decision::Reply(json!({"beschikbaar":false,"reden":"Behoud de bestaande blokken, titel, datum en bronlinks; verander alleen tekst in de wijzigbare blokken."}))}proposal(s,Job::Edit{id,revision:rev,blocks},&title)},
@@ -702,6 +710,7 @@ pub(crate) fn configure(cfg:&mut Value){let p=cfg["system_prompt"].as_str().unwr
     let Some(Job::Create{blocks,..})=research_job("Fictief onderzoek",&data,"Gecontroleerde samenvatting")else{panic!("Geen onderzoeksnotitie")};
     let out=json!(blocks).to_string();assert!(out.contains("Gecontroleerde samenvatting"));assert!(out.contains("Bronpagina gedeeltelijk geraadpleegd"));assert!(out.contains("Alleen zoekfragment"));assert!(out.contains("persoonlijke ervaring"));assert!(!out.contains("RAW_EXCERPT_FIXTURE"));assert!(!out.contains("RAW_SNIPPET_FIXTURE"));assert_eq!(blocks.iter().filter(|b|b["kind"]=="source").count(),2);
 }
+#[test]fn evidence_only_packet_creates_authoring_job_not_approved_prose(){let url="https://fixture.invalid/a";let data=json!({"beschikbaar":true,"bron_type":"scout","review_status":"bewijs_gereed","evidence_only":true,"editorial_approved":false,"review_comparison":true,"comparison_matrix_validated":true,"paired_final_evidence":false,"verified_facts":[{"candidate":"Atlas A","country":"NL","kind":"official","claim":"Bevestigde fictieve voorziening.","source_url":url}],"items":[{"titel":"Fictieve vergelijking","url":url,"bronstatus":"gelezen","retained_evidence":true}],"comparison_matrix":[{"source_url":url,"section":"Bezoekers","metrics":["Beoordeling"],"method":[],"measurement_year":null,"rows":["Atlas A [NL]: 8,6","Atlas B [NL]: 8,2"]}]});let Some(Job::Create{authoring:true,blocks,..})=research_job("Atlas opties",&data,"VERZONNEN ADVIES")else{panic!("evidence only job")};assert_eq!(blocks[0]["kind"],"heading");assert!(!json!(blocks).to_string().contains("VERZONNEN ADVIES"));assert!(json!(blocks).to_string().contains("8,6"));}
 #[test]fn matrix_memo_preserves_exact_metrics_method_year_and_source_links(){
  let first="https://fixture.invalid/nl";let second="https://fixture.invalid/be";let mut data=json!({"beschikbaar":true,"bron_type":"scout","review_status":"beoordeeld","review_comparison":true,"comparison_matrix_validated":true,"items":[{"titel":"Fictieve vergelijking","url":first,"bronstatus":"gelezen","retained_evidence":true},{"titel":"Fictieve vergelijking","url":second,"bronstatus":"gelezen","retained_evidence":true}],"comparison_matrix":[{"source_url":first,"section":"Bezoekers","metrics":["Beoordeling","Aantal"],"method":["Bezoekersmeting"],"measurement_year":"2026","rows":["Alpha [NL]: 8,6 | 107","Beta [NL]: 8,2 | 93"]},{"source_url":second,"section":"Andere meting","metrics":["Beoordeling"],"method":[],"measurement_year":null,"rows":["Gamma [BE]: 86%","Delta [BE]: 72%"]}]});
  let Some(Job::Create{blocks,..})=research_job("Fictieve opties",&data,"De cijfers hebben een verschillende herkomst; deze vergelijking houdt de maatstaven afzonderlijk.")else{panic!("missing matrix memo")};let matrix=blocks.iter().position(|b|b["text"]==MATRIX_HEADING).unwrap();assert_eq!(blocks[matrix+1]["text"],"Bezoekers. Maatstaven (in deze volgorde): Beoordeling | Aantal. Methode: Bezoekersmeting. Meetjaar: 2026. Alpha [NL]: 8,6 | 107; Beta [NL]: 8,2 | 93 [1]");assert_eq!(blocks[matrix+2]["text"],"Andere meting. Maatstaven (in deze volgorde): Beoordeling. Methode: niet vermeld. Meetjaar: niet vermeld. Gamma [BE]: 86%; Delta [BE]: 72% [2]");let links=blocks.iter().filter(|b|b["kind"]=="source").collect::<Vec<_>>();assert_eq!(links[0]["url"],first);assert_eq!(links[1]["url"],second);assert_eq!(matrix_evidence_blocks(&data,&std::collections::BTreeMap::new()),None);data["comparison_matrix"][1]["source_url"]=json!("https://unknown.invalid/");assert!(research_job("Fictieve opties",&data,"De cijfers hebben een verschillende herkomst; deze vergelijking houdt de maatstaven afzonderlijk.").is_none());

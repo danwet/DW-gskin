@@ -3473,8 +3473,8 @@ button.menubalk-tab {
   .gskin2-regel .atelier-actions :is(a,button) {min-height:26px;padding:4px 8px;font-size:12px}
   .gskin2-regel figure {margin-top:10px}
   /* Geef de animatie rechts extra ruimte en houd de inbox op kolombreedte. */
-  .gskin2-inbox-venster {--inbox-uitloop:45px;display:block;position:absolute;inset:0 calc(-1 * var(--inbox-uitloop)) 0 0;z-index:4;overflow:clip;pointer-events:none}
-  .gskin2-inbox {display:flex;flex-direction:column;position:absolute;inset:0 var(--inbox-uitloop) 0 0;min-width:0;background:var(--page);
+  .gskin2-inbox-venster {--inbox-uitloop:45px;display:block;position:absolute;inset:0 calc(-1 * var(--inbox-uitloop)) var(--gskin2-inbox-onderruimte,0px) 0;z-index:4;overflow:clip;pointer-events:none}
+  .gskin2-inbox {display:flex;flex-direction:column;position:absolute;inset:0 var(--inbox-uitloop) 0 0;min-width:0;background:transparent;
     transform:translateX(100%);visibility:hidden;transition:transform .2s linear,visibility 0s .2s}
   .gskin2-inbox[data-open=true] {transform:translateX(0);visibility:visible;transition-delay:0s;pointer-events:auto}
   .gskin2-inbox>section {display:flex;flex:1;min-height:0;flex-direction:column}
@@ -3748,6 +3748,8 @@ button.menubalk-tab {
 .gskin-phonic-dagmeter-tooltip {display:none;position:absolute;z-index:3;bottom:10px;left:50%;transform:translateX(-50%);width:max-content;max-width:min(300px,70vw);padding:7px 10px;border:1px solid var(--atelier-line);border-radius:8px;background:var(--atelier-paper);color:var(--atelier-ink);box-shadow:0 3px 12px #0002;font:12px/1.35 system-ui,sans-serif;text-align:center;pointer-events:none;white-space:normal}
 .gskin-phonic-dagmeter:is(:hover,:focus-visible) .gskin-phonic-dagmeter-tooltip {display:block}
 .gskin-phonic-dagmeter:focus-visible {outline:1px solid var(--atelier-accent);outline-offset:3px}
+/* The transparent inbox still replaces the resting dashboard controls. */
+.gskin2-dashboard:has(.gskin2-inbox[data-open=true]) .gskin-phonic-dagmeter {display:none}
 /* Inline desktop web controls share the existing line area, never a new window. */
 .atelier-hero:has(.focus-web-sam-inline) {overflow:visible;z-index:2}
 .focus-web-sam-inline {position:absolute;z-index:2;pointer-events:auto;left:8%;right:8%;top:63%;padding:8px 10px;border:1px solid var(--atelier-line);border-radius:12px;background:var(--atelier-paper);color:var(--atelier-ink);font-size:12px;box-shadow:0 6px 20px #0001}

@@ -236,6 +236,7 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
     const as=asRef.current;
     const venster=vak.current;
     const kolommen=venster?.closest(".gskin2-columns");
+    const midden=venster?.closest<HTMLElement>(".gskin2-midden");
     const context=kolommen?.querySelector<HTMLElement>(".gskin2-context-inhoud");
     const contextVak=context?.closest<HTMLElement>(".gskin2-context-vak") ?? context;
     const rail=kolommen?.querySelector(".atelier-rail");
@@ -254,6 +255,14 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
       if(contextVak){
         const vakBoven=contextVak.getBoundingClientRect();
         contextVak.style.setProperty("--gskin2-context-streep",`${Math.max(0,(y-vakBoven.top)/zoom)}px`);
+      }
+
+      // The inbox overlays the map, but its scrolling window ends at this
+      // same physical timeline rule. Convert viewport pixels back to the
+      // panel's own CSS pixels, also when the dashboard is zoomed.
+      if(midden&&midden.offsetHeight){
+        const kader=midden.getBoundingClientRect(),schaal=kader.height/midden.offsetHeight;
+        if(Number.isFinite(schaal)&&schaal>0)midden.style.setProperty("--gskin2-inbox-onderruimte",`${Math.max(0,Math.min(midden.offsetHeight,(kader.bottom-y)/schaal))}px`);
       }
 
       const laatsteBestelling=rail.querySelector(".bestellingen-lijst > li:last-child");
@@ -289,7 +298,7 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
     pasAan();
     const obs=new ResizeObserver(pasAan);
     const railScroll=rail.querySelector<HTMLElement>(".atelier-rail-scroll");
-    for (const element of [kolommen,context,rail,railScroll,as,venster]) if(element) obs.observe(element);
+    for (const element of [kolommen,context,rail,railScroll,as,venster,midden]) if(element) obs.observe(element);
     const tabs=new MutationObserver(pasAan);
     if(context.parentElement) tabs.observe(context.parentElement,{childList:true});
     tabs.observe(document.documentElement,{attributes:true,attributeFilter:["class"]});
@@ -307,6 +316,7 @@ export function KomendeActies({klok,mailOpen}:{klok:number;mailOpen:boolean}) {
       tabs.disconnect();
       context.style.removeProperty("--gskin2-context-hoogte");
       contextVak?.style.removeProperty("--gskin2-context-streep");
+      midden?.style.removeProperty("--gskin2-inbox-onderruimte");
       if(herMeetRef.current===pasAan) herMeetRef.current=null;
       window.removeEventListener("resize",pasAan);
       window.removeEventListener("scroll",pasAan,true);

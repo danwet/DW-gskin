@@ -270,7 +270,7 @@ pub(crate) async fn unlock_request(a:Request)->Response{
  let result=crate::assignment_register::unlock_existing(&a.account).await;
  ([(axum::http::header::CACHE_CONTROL,"no-store")],Json(result)).into_response()
 }
-pub fn request(a:Request)->Response{if a.action=="assignment_attention"{return ([(axum::http::header::CACHE_CONTROL,"no-store")],Json(crate::assignment_register::assignment_attention(&a.account))).into_response()}if a.action=="cancel_assignment"{
+pub async fn request(a:Request)->Response{if a.action=="assignment_attention"{return ([(axum::http::header::CACHE_CONTROL,"no-store")],Json(crate::assignment_register::assignment_attention(&a.account))).into_response()}if a.action=="cancel_assignment"{
  if !crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus om deze opdracht af te sluiten.")}
  let Some(refs)=cancel_input(a.reference.as_deref(),&a.references,&a.status)else{return error(StatusCode::BAD_REQUEST,"Bevestig de exacte opdrachtreferentie.")};;
  if !crate::assignment_register::cancel_references(&a.account,&refs){return error(StatusCode::CONFLICT,"De geselecteerde opdracht is gewijzigd of kan niet veilig worden afgesloten. Er zijn geen documenten gewijzigd.")}
@@ -313,6 +313,10 @@ pub fn request(a:Request)->Response{if a.action=="assignment_attention"{return (
  if !crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus om de opgegeven bronpagina’s te vergelijken.")}
  let Some(refs)=cancel_input(a.reference.as_deref(),&a.references,&a.status).filter(|r|r.len()==1&&a.reference.is_some()&&a.references.is_empty())else{return error(StatusCode::BAD_REQUEST,"Kies de exacte bestaande opdracht.")};let Some(updated)=a.expected_updated.filter(|t|*t>0)else{return error(StatusCode::BAD_REQUEST,"Bevestig de actuele versie van deze opdracht.")};if !a.official_url.is_empty()||!(1..=2).contains(&a.comparison_urls.len())||!a.comparison_urls.iter().all(|u|crate::assignment_register::valid_official_hint(u)){return error(StatusCode::BAD_REQUEST,"Geef één of twee verschillende openbare HTTPS-bronpagina’s zonder inloggegevens, query of fragment.")}
  return match crate::phonic::comparison_pages_ui(&a.account,&refs[0],updated,&a.comparison_urls){Ok(())=>([(axum::http::header::CACHE_CONTROL,"no-store")],Json(json!({"ok":true,"status":"comparison_pages_running","reference":refs[0]}))).into_response(),Err(message)=>error(StatusCode::CONFLICT,message)}
+ }if a.action=="authoring_evidence"{
+ if !crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus om Writney met het bewaarde bronbewijs te laten schrijven.")}
+ let Some(refs)=cancel_input(a.reference.as_deref(),&a.references,&a.status).filter(|r|r.len()==1&&a.reference.is_some()&&a.references.is_empty())else{return error(StatusCode::BAD_REQUEST,"Kies de exacte bestaande opdracht.")};let Some(updated)=a.expected_updated.filter(|t|*t>0)else{return error(StatusCode::BAD_REQUEST,"Bevestig de actuele versie van deze opdracht.")};if !a.official_url.is_empty()||!a.comparison_urls.is_empty(){return error(StatusCode::BAD_REQUEST,"Deze auteursfase leest geen nieuwe bronnen.")}
+ let result=crate::phonic::authoring_evidence_ui(&a.account,&refs[0],updated).await;return ([(axum::http::header::CACHE_CONTROL,"no-store")],Json(result)).into_response()
  }if a.action=="preview_cached_evidence"{
  if !crate::verified_work_owner(&a.account)||crate::screen_lock::locked(){return error(StatusCode::FORBIDDEN,"Ontgrendel Focus om het bewaarde bronbewijs te bekijken.")}
  let Some(refs)=cancel_input(a.reference.as_deref(),&a.references,&a.status).filter(|r|r.len()==1&&a.reference.is_some()&&a.references.is_empty())else{return error(StatusCode::BAD_REQUEST,"Kies de exacte bestaande opdracht.")};let Some(updated)=a.expected_updated.filter(|t|*t>0)else{return error(StatusCode::BAD_REQUEST,"Bevestig de actuele versie van deze opdracht.")};if !a.official_url.is_empty(){return error(StatusCode::BAD_REQUEST,"Deze inzage opent geen nieuwe bron.")}
@@ -569,6 +573,7 @@ pub(crate) async fn news_analysis_local_bounded(system:&str,payload:Value,schema
 }
 pub(crate) async fn writer_local_spec(system:&str,payload:Value,schema:Value,termijn:u64)->Option<Value>{local_json(system,payload,schema,termijn,1600).await}
 pub(crate) async fn scout_extraction_checked(system:&str,payload:Value,schema:Value,termijn:u64)->Result<Value,&'static str>{local_json_checked(system,payload,schema,termijn,480).await}
+pub(crate) async fn evidence_writer_local_spec_checked(system:&str,payload:Value,schema:Value,termijn:u64)->Result<Value,&'static str>{local_json_checked_ctx(system,payload,schema,termijn,1600,16384).await}
 pub(crate) async fn writer_local_spec_checked(system:&str,payload:Value,schema:Value,termijn:u64)->Result<Value,&'static str>{local_json_checked(system,payload,schema,termijn,900).await}
 pub(crate) async fn dossier_quality_local_spec_checked(system:&str,payload:Value,schema:Value,termijn:u64)->Result<Value,&'static str>{local_json_checked(system,payload,schema,termijn,650).await}
 pub(crate) async fn dossier_writer_initial_checked(system:&str,payload:Value,schema:Value,termijn:u64)->Result<Value,&'static str>{local_json_checked(system,payload,schema,termijn,320).await}

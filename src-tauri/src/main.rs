@@ -1854,7 +1854,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             (status, [(header::CACHE_CONTROL, "no-store")], Json(data)).into_response()
         }
         (Method::POST,"/native/briefing-spraak") => briefing_spraak(&gskin, request).await,
-        (Method::POST,"/native/office") => {let Ok(Json(a))=Json::<office::Request>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}if a.is_unlock(){office::unlock_request(a).await}else{office::request(a)}}
+        (Method::POST,"/native/office") => {let Ok(Json(a))=Json::<office::Request>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}if a.is_unlock(){office::unlock_request(a).await}else{office::request(a).await}}
         (Method::POST,"/native/specialisten/config") => {
             let Ok(Json(a))=Json::<specialist_monitor::NewsScheduleConfig>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
             let cookie=gskin.sessie().await.lock().await.clone();
@@ -2193,7 +2193,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             if matches!(&job,notes_voice::Job::Editorial{..})&&central_operation.is_none(){return failure("Ik kon de oorspronkelijke geregistreerde revisie niet veilig bevestigen. Er is niets gewijzigd.")}
             let retry_attempt=match memo_retry::begin(&a.account,&request_id,&job,background,retrying,central_operation.is_some()){Ok(attempt)=>attempt,Err(_)=>return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"Ik kon de eerdere opdracht niet veilig bewaren of herhalen. Er is niets opgeslagen."})).into_response()};
             if retry_attempt.as_ref().is_some_and(|a|a.resumed())&&central_operation.as_ref().is_some_and(|op|!op.resume_proven_prewrite()){return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"De eerdere voorbereiding kon niet veilig worden hervat. Er is niets opgeslagen."})).into_response()}
-            let authorized_partial=central_operation.as_ref().is_some_and(|op|op.authorized_partial());
+            let authoring=matches!(&job,notes_voice::Job::Create{authoring:true,..});if authoring&&(!background||central_operation.is_none()){return failure("De auteursfase vereist dezelfde expliciet geautoriseerde bronopdracht. Er is niets opgeslagen.")}let authorized_partial=!authoring&&central_operation.as_ref().is_some_and(|op|op.authorized_partial());
             let Some(package)=gskin.notes_package(&a.account).await else{return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"De gekoppelde Google Drive-map kon niet worden bevestigd. De eerdere memo-opdracht blijft bewaard; er is niets opgeslagen."})).into_response()};
             let refresh=|current:String,previous:&mut String|{if *previous!=current{crate::office::log_event(&a.account,"sam","notes_session_refreshed","Bevestigde Focus-sessie vernieuwd","Dezelfde geverifieerde eigenaar en mapmachtiging bleven geldig.",false);}*previous=current;};
             match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
@@ -2280,21 +2280,24 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             // chooses a flexible visual spec. Keep within the existing request
             // deadline: detached creates can use more local analysis time.
             let media_context=match &job{notes_voice::Job::Create{media_context,..}|notes_voice::Job::Replace{media_context,..}=>media_context.clone(),_=>None};let public_subject=media_context.as_ref().map(|m|m.subject.as_str());
-            let quality_waived=retry_attempt.as_ref().is_some_and(|attempt|attempt.quality_accepted());
+            let quality_waived=retry_attempt.as_ref().is_some_and(|attempt|attempt.quality_accepted());if authoring&&quality_waived{return failure("Een nieuw geschreven advies vereist onafhankelijke kwaliteitscontrole. Er is niets opgeslagen.")}
             let qa_baseline=match &job{notes_voice::Job::Create{title,subtitle,blocks,research_at,..}|notes_voice::Job::Replace{title,subtitle,blocks,research_at,..} if editorial||memo_quality::eligible(title,subtitle,blocks,research_at.is_some())=>Some((title.clone(),subtitle.clone(),blocks.clone(),editorial_research||research_at.is_some())),_=>None};
             let quality_required=qa_baseline.is_some()&&assignment.as_ref().is_some_and(|a|a.needs_quality(true));
             // Detached, explicitly bound fresh research memos get realistic
             // local specialist budgets; ordinary interactive notes keep
             // their existing short latency limits.
             let deep_memo=background&&central_operation.is_some()&&matches!(&job,notes_voice::Job::Create{research_at:Some(_),..});
-            let writer_eligible=!editorial&&!quality_waived&&qa_baseline.as_ref().is_some_and(|(_,sub,blocks,_)|memo_writer::eligible(sub,blocks));
+            if authoring&&!quality_required{return failure("De onafhankelijke controle ontbreekt. Er is niets opgeslagen.")}let writer_eligible=!editorial&&!quality_waived&&(authoring||qa_baseline.as_ref().is_some_and(|(_,sub,blocks,_)|memo_writer::eligible(sub,blocks)));
             if !editorial&&quality_required&&!quality_waived&&!assignment.as_mut().is_some_and(|a|a.plan_quality(writer_eligible)){return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"De kwaliteitsopdracht kon niet veilig worden gepland. Er is niets opgeslagen."})).into_response()}
             let mut quality_review=None;let mut quality_limited=assignment.as_ref().is_some_and(|a|a.has_limit());
             // A substantive memo goes to Schrijver before Designer. Typed
             // deterministic data, recipe steps, partial findings and sources
             // are excluded; the original evidence is retained on QA failure.
             if let notes_voice::Job::Create{title,subtitle,blocks,research_at,..}|notes_voice::Job::Replace{title,subtitle,blocks,research_at,..}=&mut job{
-                if !editorial&&!quality_waived&&memo_writer::eligible(subtitle,blocks){
+                if authoring{
+                    let Some(question)=assignment.as_ref().and_then(|a|a.quality_instruction())else{return failure("De oorspronkelijke opdracht ontbreekt. Er is niets opgeslagen.")};let Some(writer)=assignment.as_mut().and_then(|a|a.writing_plan())else{return failure("Writney kon niet veilig starten. Er is niets opgeslagen.")};let draft=memo_writer::prepare_authoring(&a.account,&question,title,blocks,None,300).await;if let Some(trace)=assignment.as_mut(){trace.writing_result(&writer,draft.is_some(),false);}let Some((new_title,verified))=draft else{return failure("Writney heeft nog geen veilig advies geschreven. Het bronbewijs blijft bewaard; er is niets opgeslagen.")};*title=new_title;*blocks=verified;
+                    match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
+                }else if !editorial&&!quality_waived&&memo_writer::eligible(subtitle,blocks){
                     if let Some(writer)=assignment.as_mut().and_then(|a|a.writing_plan()){
                         let writing=memo_writer::prepare(&a.account,title,subtitle,blocks,research_at.is_some(),if deep_memo{210}else if background&&research_at.is_some(){35}else if background{8}else{3}).await;
                         if let Some(trace)=assignment.as_mut(){trace.writing_result(&writer,writing.is_some(),authorized_partial&&writing.is_none());}if authorized_partial&&writing.is_none(){quality_limited=true;}
@@ -2328,14 +2331,17 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 if !prior_limited&&!trace.quality_start(){return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"Kwaliteitscontrole kon niet veilig starten. Er is niets opgeslagen."})).into_response()}
                 if let notes_voice::Job::Create{title,subtitle,blocks,..}|notes_voice::Job::Replace{title,subtitle,blocks,..}=&mut job{
                     if prior_limited{*blocks=original.clone();quality_limited=true;}else{
-                    let mut verdict=if let Some((ot,os,ob,scope,photo,date,prior_style))=redesign_original.as_ref(){memo_quality::preflight_redesign(&a.account,scope,ot,os,date,ob,prior_style.as_ref(),title,subtitle,blocks,design.as_ref().map(|d|&d.style),*photo,if background{55}else{3}).await}else{memo_quality::preflight(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),*research,if deep_memo{150}else if background&&new_research_memo{45}else if background{12}else{3}).await};
+                    let mut verdict=if authoring{memo_quality::preflight_authored(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),210).await}else if let Some((ot,os,ob,scope,photo,date,prior_style))=redesign_original.as_ref(){memo_quality::preflight_redesign(&a.account,scope,ot,os,date,ob,prior_style.as_ref(),title,subtitle,blocks,design.as_ref().map(|d|&d.style),*photo,if background{55}else{3}).await}else{memo_quality::preflight(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),*research,if deep_memo{150}else if background&&new_research_memo{45}else if background{12}else{3}).await};
                     // One real corrective handoff: restore the verified
                     // original body, not invented claims or new web content.
-                    if !redesign&&!verdict.passed()&&memo_quality::needs_corrective_review(&verdict,blocks!=original,deep_memo){
+                    if !authoring&&!redesign&&!verdict.passed()&&memo_quality::needs_corrective_review(&verdict,blocks!=original,deep_memo){
                         if blocks!=original{*blocks=original.clone();}
                         verdict=if deep_memo{memo_quality::clarify_preflight(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),*research,&verdict,90).await}else{memo_quality::preflight(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),*research,if background&&new_research_memo{18}else if background{5}else{1}).await};
                     }
                     match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
+                    if authoring&&!verdict.passed()&&design.is_some()&&verdict.codes.iter().any(|c|matches!(*c,"opdracht_onvolledig"|"bron_onvoldoende"|"feiten_afwijkend"|"onzekerheid_ontbreekt"|"titel_afwijkend"|"taal_onvoldoende")){
+                        if let Some(prefix_len)=blocks.len().checked_sub(original.len()).filter(|n|*n>0&&blocks[*n..]==original[..]){let prior=blocks[..prefix_len].to_vec();if let Some((new_title,revised))=memo_writer::prepare_authoring(&a.account,&instruction,approved_title,original,Some((&prior,&verdict.codes)),180).await{*title=new_title;*blocks=revised;match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}verdict=memo_quality::preflight_authored(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),150).await;}}
+                    }
                     if !verdict.passed(){
                         memo_quality::unresolved(&a.account,&verdict);
                         // An editorial replacement must be the exact
@@ -2352,7 +2358,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                                 if assignment.as_mut().is_some_and(|a|a.research_quality_failed_before_write(&verdict.codes)){return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"Na de interne correctie kon ik het ontwerp niet veilig bevestigen. De herziening is afgesloten; je bestaande memo is ongewijzigd."})).into_response()}
                                 return failure("De eindcontrole van het ontwerp is niet veilig bevestigd. Je bestaande memo blijft ongewijzigd.")
                             }
-                        }else if editorial{return failure("De eindcontrole van deze wijziging is niet rond. De bestaande memo blijft ongewijzigd.")}
+                        }else if editorial{return failure("De eindcontrole van deze wijziging is niet rond. De bestaande memo blijft ongewijzigd.")}else if authoring{if let Some(trace)=assignment.as_mut(){let _=trace.research_quality_failed_before_write(&verdict.codes);}return failure("Quincy kon het nieuwe advies nog niet bevestigen. Het bronbewijs blijft bewaard; er is niets opgeslagen.")}
                         else{
 
                         let safe=memo_quality::safe_to_accept(&instruction,approved_title,approved_subtitle,original,*research,&verdict);
