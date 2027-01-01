@@ -310,6 +310,17 @@ class PublicSources(unittest.TestCase):
         self.assertEqual(m.catalogue_inventory(page,[],b,{"title":"Atlas Park Bostalsee","headings":["Park Bostalsee"]})["location"],{"name":"Park Bostalsee","country":"DE"})
         self.assertIsNone(m.catalogue_inventory(page,[],c,{"title":"Park Bostalsee","headings":[]})["location"])
         self.assertIsNone(m.catalogue_inventory(page,[],b,{"title":"Park Unknown","headings":[]})["location"])
+    def test_official_country_directory_declared_count_exact_visible_links(self):
+        root="https://atlas.example/overview";nl="https://atlas.example/co_vakantiepark-nederland";be="https://atlas.example/co_vakantiepark-belgie";fjord="https://atlas.example/be/fp_fj_vakantiepark-de-fjord";mer="https://atlas.example/be/fp_mer_vakantiepark-de-meren";outside="https://atlas.example/de/fp_x_vakantiepark-buiten"
+        overview=f'<main><h1>Ontdek onze vakantieparken</h1><h2>Nederland</h2><a href="{nl}">Ontdek de Nederlandse parken</a><h2>België</h2><a href="{be}">Ontdek de Belgische parken</a></main>'
+        links=[{"url":nl,"title":"Ontdek de Nederlandse parken"},{"url":be,"title":"Ontdek de Belgische parken"}]
+        got=m.catalogue_inventory(overview,links,root);self.assertEqual({x["url"] for x in got["directory_links"]},{nl,be})
+        cards=f'<main><h1>Vakantieparken België</h1><p>2 parken</p><nav><a href="{outside}">Park Buiten</a></nav><h3>De Fjord</h3><a href="{fjord}">De Fjord</a><h3>De Meren</h3><a href="{mer}">De Meren</a></main>'
+        visible=[{"url":fjord,"title":"De Fjord"},{"url":mer,"title":"De Meren"},{"url":outside,"title":"Park Buiten"}]
+        got=m.catalogue_inventory(cards,visible,be);self.assertEqual({x["url"] for x in got["entries"]},{fjord,mer});self.assertTrue(all(x["country"]=="BE" for x in got["entries"]))
+        incomplete=m.catalogue_inventory(cards.replace("2 parken","3 parken"),visible,be);self.assertEqual(incomplete["entries"],[]);self.assertTrue(all(not x["country"] for x in incomplete["hints"]))
+        self.assertEqual(m.catalogue_inventory(cards.replace("Vakantieparken België","Bekijk onze parken"),visible,be)["entries"],[])
+        self.assertEqual(m.catalogue_inventory(cards.replace('href="'+mer+'"','href="https://other.example/park-de-meren"'),visible,be)["entries"],[])
     def test_targeted_discovery_metadata_only_no_quota_or_repeat(self):
         calls=[];fingerprints=[];saved=[]
         backend=next(iter(m.SEARCH_ENGINES["text"]));provider=next(iter(m.SEARCH_PROVIDER_KEYS))

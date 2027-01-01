@@ -624,11 +624,10 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
       onPointerCancel={()=>{rustTap.current=null;}} onPointerLeave={()=>{rustTap.current=null;}} onWheelCapture={()=>{rustTap.current=null;}}
       onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(!e.repeat&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&!e.shiftKey)openRustKaart();}}}
       onClick={e=>{const geldig=e.detail===0||rustTap.current?.gereed===true;rustTap.current=null;if(geldig)openRustKaart();}}/>}
-    {klaar&&(actief||inboxStatus)&&<div className="focus-kaart-kop" data-route={losseRouteKop}>
-      {losseRouteKop&&<div className="focus-kaart-label focus-kaart-route-status"><MapPin size={14}/><span>{label}</span></div>}
+    {klaar&&(actief||inboxStatus)&&<div className="focus-kaart-kop" data-actief={actief}>
+      {actief&&<div className="focus-kaart-label focus-kaart-status"><MapPin size={14}/><span>{label}{losseRouteKop?'':kaartLocatieVerouderd?' · laatst bekende locatie':!gps&&label==='Wereld'?' · locatie onbekend':''}</span></div>}
       <div className="focus-kaart-bediening">
       {!actief?<>{inboxStatus}</>:<>
-        {!losseRouteKop&&<div className="focus-kaart-label"><MapPin size={14}/><span>{label}{kaartLocatieVerouderd?' · laatst bekende locatie':!gps&&label==='Wereld'?' · locatie onbekend':''}</span></div>}
         <button className="glass-float focus-ring focus-kaart-knop" title="Mijn omgeving" aria-label="Mijn omgeving" disabled={native&&(!beschikbaar||verborgen||!!privacyOccluded)} onClick={mijnOmgeving}><LocateFixed size={17}/></button>
         <button className="glass-float focus-ring focus-kaart-knop" title="Route naar je werk" aria-label="Route naar je werk" disabled={webRouteBezig||!beschikbaar} onClick={()=>void vraagWerkroute()}><Route size={17}/></button>
         <button type="button" className="glass-float focus-ring focus-kaart-knop" title="Freeze · rustweergave vastleggen" aria-label="Freeze · rustweergave vastleggen" disabled={!beschikbaar||laagBezig||!!privacyOccluded} onClick={bevries}><Snowflake size={17}/></button>

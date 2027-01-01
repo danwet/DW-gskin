@@ -713,7 +713,7 @@ def catalogue_inventory(raw,visible,source_url,identity=None):
     # A country heading is explicit visible content, never a URL suffix. It
     # associates only exact visible links in its own heading section.
     class Countries(HTMLParser):
-        def __init__(self):super().__init__(convert_charrefs=True);self.stack=[];self.heading=None;self.sections=[];self.links=[];self.anchor=None
+        def __init__(self):super().__init__(convert_charrefs=True);self.stack=[];self.heading=None;self.sections=[];self.links=[];self.anchor=None;self.country_h1=None;self.declared_counts=set();self.h1_text="";self.after_h1=0
         def handle_starttag(self,t,attrs):
             a=dict(attrs);hidden=t in {"nav","footer","aside","header","script","style","form","template","noscript","svg","iframe"} or "hidden" in a or a.get("aria-hidden")=="true" or bool(re.search(r"display\s*:\s*none|visibility\s*:\s*hidden",a.get("style") or "",re.I))
             if t not in {"area","base","br","col","embed","hr","img","input","link","meta","param","source","track","wbr"}:self.stack.append((t,hidden or bool(self.stack and self.stack[-1][1])))
@@ -724,21 +724,31 @@ def catalogue_inventory(raw,visible,source_url,identity=None):
             if not self.stack or self.stack[-1][1]:return
             if self.heading:self.heading[1].append(d)
             if self.anchor:self.anchor[1].append(d)
+            if self.country_h1 and not self.heading and self.after_h1<500:
+                self.after_h1+=len(d);match=re.fullmatch(r"\s*(\d{1,2})\s+(?:vakantie)?parken\s*",d,re.I)
+                if match:self.declared_counts.add(int(match.group(1)))
         def handle_endtag(self,t):
             if self.heading and t=="h"+str(self.heading[0]):
                 level,parts=self.heading;self.heading=None;heading=key(" ".join(parts));self.sections=[(n,c) for n,c in self.sections if n<level]
                 for name,c in country_aliases.items():
                     if len(name)<=2:continue
-                    if heading in (name,"vakantieparken in "+name,"holiday parks in "+name,"parken in "+name,"parks in "+name,"onze vakantieparken in "+name):self.sections.append((level,c));break
+                    if heading in (name,"vakantieparken in "+name,"vakantieparken "+name,"holiday parks in "+name,"holiday parks "+name,"parken in "+name,"parken "+name,"parks in "+name,"onze vakantieparken in "+name):
+                        self.sections.append((level,c))
+                        if level==1:self.country_h1=c;self.h1_text=heading;self.after_h1=0
+                        break
             if t=="a" and self.anchor:
                 url,parts=self.anchor;self.anchor=None;name=text(" ".join(parts),90)
-                if self.sections and name and url in by_url and key(name)==key(by_url[url]):self.links.append((url,name,self.sections[-1][1]))
+                if self.sections and name and url in by_url and key(name)==key(by_url[url]):self.links.append((url,name,self.sections[-1][1],self.sections[-1][0]))
             for i in range(len(self.stack)-1,-1,-1):
                 if self.stack[i][0]==t:self.stack=self.stack[:i];break
-    countries=Countries();countries.feed(raw);heading_countries={}
-    for url,name,country in countries.links:heading_countries.setdefault(url,set()).add(country)
+    countries=Countries();countries.feed(raw);heading_countries={};section_countries={}
+    for url,name,country,level in countries.links:
+        heading_countries.setdefault(url,set()).add(country)
+        if level>=2:section_countries.setdefault(url,set()).add(country)
+        wanted={"NL":{"ontdek de nederlandse parken","ontdek de vakantieparken in nederland"},"BE":{"ontdek de belgische parken","ontdek de vakantieparken in belgië","ontdek de vakantieparken in belgie"},"DE":{"ontdek de duitse parken"},"FR":{"ontdek de franse parken"},"LU":{"ontdek de luxemburgse parken"}}.get(country,set())
+        if key(name) in wanted and len(dirs)<12 and not any(x["url"]==url for x in dirs):dirs.append({"url":url,"title":name})
     for hint in hints:
-        found=heading_countries.get(hint["url"],set())
+        found=section_countries.get(hint["url"],set())
         if len(found)==1:hint["country"]=next(iter(found))
     class LD(HTMLParser):
         def __init__(self):super().__init__();self.active=False;self.parts=[];self.data=[]
@@ -780,8 +790,15 @@ def catalogue_inventory(raw,visible,source_url,identity=None):
             url=urllib.parse.urljoin(source_url,str(item.get("url") or entry.get("url") or ""));name=text(item.get("name") or entry.get("name"),90)
             if not name or url not in by_url or key(name)!=key(by_url[url]) or url in seen:break
             address=item.get("address");country=text(address.get("addressCountry"),40) if isinstance(address,dict) and isinstance(address.get("addressCountry"),str) else ""
-            heading=heading_countries.get(url,set());inferred=next(iter(heading)) if len(heading)==1 else "";code=country_aliases.get(key(country),"");entries.append({"name":name,"url":url,"country":code or inferred if not(code and inferred and code!=inferred) else ""});seen.add(url)
+            heading=section_countries.get(url,set());inferred=next(iter(heading)) if len(heading)==1 else "";code=country_aliases.get(key(country),"");entries.append({"name":name,"url":url,"country":code or inferred if not(code and inferred and code!=inferred) else ""});seen.add(url)
         if len(entries)==n:found.append({"entries":entries,"label":label})
+    if not found and countries.country_h1 and len(countries.declared_counts)==1:
+        declared=next(iter(countries.declared_counts));entries=[];seen=set()
+        for hint in hints:
+            url=hint["url"];name=hint["name"];path=key(urllib.parse.urlsplit(url).path.replace("_"," "));n=key(name)
+            if heading_countries.get(url,set())!={countries.country_h1} or url in seen or not re.search(r"\b(?:vakantiepark|park|resort|hotel|camping|ferienpark)\b",path) or not re.search(r"(?:^| )"+re.escape(n)+r"(?: |$)",path):continue
+            entries.append({"name":name,"url":url,"country":countries.country_h1});seen.add(url)
+        if 2<=declared<=60 and len(entries)==declared:found.append({"entries":entries,"label":countries.h1_text})
     # Ambiguous multiple lists are not a complete inventory. Directory
     # completeness and geographic scope are reviewed separately by native.
     unique_locations={ (x["name"],x["country"]) for x in locations };location=locations[0] if len(unique_locations)==1 else None
