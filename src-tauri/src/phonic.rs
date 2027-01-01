@@ -1401,7 +1401,8 @@ pub fn cancel_melding(a:MeldingStop)->Response{
     ok(json!({"cancelled":true}))
 }
 pub fn stop_automatic_melding(){let cb=CALLBACK_ACTIVE.lock().ok().and_then(|mut s|s.take());if let Some(p)=cb{CALLBACK_REV.fetch_add(1,Ordering::AcqRel);callback_missed(&p.owner);unsafe{gskin_phonic_stop(1)};}if AUTOMATIC_OFFER.swap(false,Ordering::AcqRel){OFFER_TURN_REV.fetch_add(1,Ordering::AcqRel);unsafe{gskin_phonic_stop(1)};}if let Some((_,_,rid,true))=MELDING_SLOT.lock().ok().and_then(|s|s.clone()){stop_remote(rid);}}
-pub async fn melding(mut m:Melding)->Response{
+pub async fn melding(m:Melding)->Response{melding_inner(m,false).await}
+async fn melding_inner(mut m:Melding,greeting:bool)->Response{
     let epoch=crate::screen_lock::epoch();let mute_epoch=crate::screen_lock::mute_epoch();let allowed=||crate::screen_lock::speech_permitted(m.automatisch,epoch,mute_epoch);
     if !allowed(){return error(StatusCode::CONFLICT,"Scherm vergrendeld; automatische melding gepauzeerd.")}
     let Some(owner)=identity(&m.start.account)else{return error(StatusCode::BAD_REQUEST,"Geen geldig Focus-account.")};
@@ -1448,8 +1449,39 @@ pub async fn melding(mut m:Melding)->Response{
     // The full returned transcript is the best evidence of what was emitted.
     // The exact welcome is a known intended literal, not a guessed paraphrase.
     let actual=if !transcript.trim().is_empty(){safe_melding(&transcript,1200)}else if m.exact{tekst.clone()}else{String::new()};
-    if m.automatisch&&(!m.budget_expliciet||m.aandacht_bevestigd){crate::sam::prepare_melding_receipt(&m.start.account,&m.id,&wav,&actual,epoch);}
+    if greeting&&(!crate::greeting_cache::exact_transcript(&transcript)||!crate::greeting_cache::valid_wav(&wav)){return error(StatusCode::BAD_GATEWAY,"Begroeting niet exact bevestigd.")}
+    if !greeting&&m.automatisch&&(!m.budget_expliciet||m.aandacht_bevestigd){crate::sam::prepare_melding_receipt(&m.start.account,&m.id,&wav,&actual,epoch);}
     ok(json!({"audio":STANDARD.encode(wav),"tekst":tekst,"voice":m.start.voice}))
+}
+/// A single locally authorized exact greeting; no live owner audio or context.
+pub async fn greeting(mut a:Start)->Response{
+    use crate::greeting_cache as cache;
+    let epoch=crate::screen_lock::epoch();let mute_epoch=crate::screen_lock::mute_epoch();
+    let allowed=||crate::verified_work_owner(&a.account)&&crate::screen_lock::speech_permitted(true,epoch,mute_epoch)&&automatic_budget_permitted(&a.account);
+    if !allowed()||!a.delen||actief()||SCREEN_PENDING.load(Ordering::Acquire)||crate::sam::actuele_spraak(){return error(StatusCode::CONFLICT,"Begroeting wacht op contact.")}
+    let Some(owner)=identity(&a.account)else{return error(StatusCode::BAD_REQUEST,"Geen geldig account.")};
+    if ACCOUNT.lock().ok().and_then(|v|v.clone()).as_deref()!=Some(&owner)||a.voice.is_empty()||a.voice.len()>100||!a.voice.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-')||!(1..=428).contains(&a.limit_minutes)||!(1..=31).contains(&a.reset_day){return error(StatusCode::BAD_REQUEST,"Begroeting niet beschikbaar.")}
+    let Some(path)=cache::owner_dir(&owner)else{return error(StatusCode::CONFLICT,"Begroeting niet beschikbaar.")};
+    let used=unsafe{gskin_phonic_used_seconds(c(&owner).as_ptr(),a.reset_day)};
+    let monthly_ok=used+8<=a.limit_minutes*60+unsafe{gskin_phonic_topup_seconds(c(&owner).as_ptr(),a.reset_day)};
+    if !monthly_ok{return error(StatusCode::CONFLICT,"Phonic-maandlimiet bijna bereikt.")}
+    let slot=cache::begin(&path,&a.voice,allowed()).unwrap_or(cache::Slot::Unavailable);
+    if !allowed(){return error(StatusCode::CONFLICT,"Begroeting gepauzeerd.")}
+    match slot{
+       cache::Slot::Ready(wav)=>ok(json!({"audio":STANDARD.encode(wav),"tekst":cache::TEXT,"voice":a.voice,"model":cache::MODEL,"cached":true})),
+       cache::Slot::Unavailable=>error(StatusCode::CONFLICT,"Begroeting niet beschikbaar; geen nieuwe betaalde poging."),
+       cache::Slot::Generate=>{
+          let account=a.account.clone();let voice=a.voice.clone();a.karakter.clear();a.tijd.clear();a.memory=false;a.wake=false;a.wake_id=None;a.melding_vraag=false;a.ochtend_vraag=false;a.ochtend_met_meldingen=false;
+          let mut rnd=[0u8;16];if getrandom::fill(&mut rnd).is_err(){return error(StatusCode::CONFLICT,"Begroeting niet beschikbaar.")}
+          let hex=rnd.iter().map(|b|format!("{b:02x}")).collect::<String>();let id=format!("{}-{}-{}-{}-{}",&hex[..8],&hex[8..12],&hex[12..16],&hex[16..20],&hex[20..]);
+          let result=melding_inner(Melding{start:a,id,feiten:cache::TEXT.into(),exact:true,recent:vec![],automatisch:true,onderzoek:false,budget_expliciet:false,aandacht_bevestigd:false},true).await;
+          if !result.status().is_success(){return result}
+          let Ok(body)=axum::body::to_bytes(result.into_body(),600_000).await else{return error(StatusCode::BAD_GATEWAY,"Begroeting niet beschikbaar.")};
+          let Some(wav)=serde_json::from_slice::<Value>(&body).ok().and_then(|v|v["audio"].as_str().and_then(|s|STANDARD.decode(s).ok()))else{return error(StatusCode::BAD_GATEWAY,"Begroeting niet beschikbaar.")};
+          if !crate::verified_work_owner(&account)||!crate::screen_lock::speech_permitted(true,epoch,mute_epoch)||cache::complete(&path,&voice,&wav).is_err(){return error(StatusCode::CONFLICT,"Begroeting niet opgeslagen; geen nieuwe poging.")}
+          ok(json!({"audio":STANDARD.encode(wav),"tekst":cache::TEXT,"voice":voice,"model":cache::MODEL,"cached":false}))
+       }
+    }
 }
 pub async fn test_voice(mut a:Start,generated:bool)->Response{
     let epoch=VOICE_PREVIEW_EPOCH.load(Ordering::Acquire);

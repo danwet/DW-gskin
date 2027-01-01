@@ -1,14 +1,13 @@
 "use client";
 
 import { speelNotificatieGeluid } from "./geluid";
-import { isSamAudioSpelend, isSamSpraakBezig, leesSamAccount, speelSam } from "./sam-stem";
+import { isSamAudioSpelend, isSamSpraakBezig, leesSamAccount, speelSam, speelBegroeting } from "./sam-stem";
 import { formuleerSamReactie, onthoudSamReactie, samMailFeiten, type SamContext } from "./sam-reactie";
 import type { MailAssessment } from "./agent/types";
 import type { SamHerinnering } from "./sam-bewaking";
 import {hermesActief,leesHermesMomentopname} from "./sam-hermes";
 import {SETTINGS_KEY} from "./settings";
-import {leesPhonicConfig,phonicPost,leesPhonicState,zetPhonicState} from "./phonic-live";
-import {leesSamKarakter} from "./sam-karakter";
+import {leesPhonicConfig,leesPhonicState} from "./phonic-live";
 import {registreerOchtend,ochtendWacht,ochtendDatum,ochtendGehoord,bereidOchtendbriefing,ochtendPlanFeiten,bundelOchtendDelen,spreekVandaag,type OchtendPlan,type OchtendDeel} from "./ochtendbriefing";
 import {bedienKaartMetHermes} from "./gev/kaart-bediening";
 import {haalKaartlaag} from "./gev/focus-layer-data";
@@ -41,6 +40,8 @@ function retryResearch(){if(failedResearch.length)wachtrij.unshift(...failedRese
 
 let goedkeuring=false;
 let aandacht:AandachtBatch|null=null,catchupSpontaan=false;
+let begroetingBootGedaan=false,begroetingStop:(()=>void)|undefined;
+function stopBegroeting(){begroetingStop?.();begroetingStop=undefined;}
 // Routine catch-up is visual until an explicit owner request. Reopening an
 // app, screen, account or mute state is not consent to start a paid call.
 let ochtendVoorbereiding:{account:string;dag:string;controller:AbortController;belofte:Promise<OchtendPlan>;plan?:OchtendPlan;klaar?:number}|undefined;
@@ -126,7 +127,7 @@ export function registreerOchtendbriefing(account:string,nu=new Date()){
 function lokaalDag(t:number){return new Date(t).toLocaleDateString("sv-SE",{timeZone:"Europe/Amsterdam"});}
 export function zetMeldingAccount(account:string){
   if(owner===account)return;
-  annuleerOchtendVoorbereiding();
+  annuleerOchtendVoorbereiding();stopBegroeting();begroetingBootGedaan=false;
   if(actief){const t=actief;actief=null;t.controller.abort();t.stop?.();const restore=(t as typeof t & {restore?:()=>void}).restore;if(restore)restore();else t.verplicht?.afgerond(false);}
   for(const t of [...wachtrij.splice(0),...bewaard.splice(0)])t.verplicht?.afgerond(false);failedResearch.splice(0);
   pendingSent=null;pendingDesired=null;
@@ -149,6 +150,7 @@ function zetPauze(next:boolean){
   if(locked===next)return;
   const was=locked;locked=next;
   if(next){
+    stopBegroeting();
     catchup=true;aandacht=null;catchupSpontaan=false;goedkeuring=false;wachtrij.unshift(...bewaard.splice(0));for(const t of wachtrij)if(t.onderzoek&&!autonomeMelding(t))t.wachtOpEigenaar=true;if(onderbroken)hersteldOnderbroken=true;clearTimeout(timer);timer=undefined;
     if(actief){const t=actief;actief=null;t.controller.abort();t.stop?.();const restore=(t as typeof t & {restore?:()=>void}).restore;if(restore)restore();else {if(t.onderzoek&&!autonomeMelding(t))t.wachtOpEigenaar=true;wachtrij.unshift(t);}}
   }else if(was){catchup=catchup||wachtrij.length>0;verwerk();}
@@ -327,23 +329,28 @@ const sleutelMelding=(t:Melding)=>t.owedId?"owed:"+t.owedId:t.onderzoek?"researc
 const onderbrokenAandacht=()=>onderbroken&&!onderbroken.offered&&!onderbroken.remote&&!onderbroken.waiting?"interrupted:"+onderbroken.moment:null;
 function aandachtSleutels(){return [...wachtrij,...bewaard,...failedResearch].filter(t=>t.account===owner).map(sleutelMelding).concat(onderbrokenAandacht()?[onderbrokenAandacht()!]:[]);}
 function magDezeMelding(key:string){return goedkeuring||aandachtToegestaan(aandacht,owner,lockEpoch,key);}
+function speelLokaleAandacht(account:string,epoch:number){
+  if(begroetingStop)return;
+  begroetingStop=speelBegroeting(account,status=>{
+    if(status==="spreekt")return;
+    begroetingStop=undefined;
+    if(owner!==account||lockEpoch!==epoch)return;
+    aandacht=eindeAandacht(aandacht,account,epoch);verversMuteAandacht();
+  });
+}
 function vraagSpontaneAandacht(key:string){
   if(magDezeMelding(key))return true;
   aandacht=behoudActueleAandacht(aandacht,owner,lockEpoch,aandachtSleutels());
-  if(aandacht||locked||!lockKnown||phonicDagStil(owner))return false;
+  if(aandacht||begroetingStop||locked||!lockKnown||phonicDagStil(owner))return false;
   if(isSamSpraakBezig()){later();return false;}
   const account=owner,cfg=leesPhonicConfig(account);if(!account||!cfg.enabled||!cfg.delen)return false;
   const epoch=lockEpoch;
   aandacht=beginAandacht(account,epoch,[key,...aandachtSleutels()]);
-  zetPhonicState({state:"connecting",active:true,armed:cfg.wake});
-  // Start only the proven native attention offer, never pending message facts.
-  // This offer is attempted once per actual pending batch, not a retry loop.
-  void phonicPost("start",{account,voice:cfg.voice,karakter:leesSamKarakter(),delen:cfg.delen,memory:false,limit_minutes:cfg.limitMinutes,reset_day:cfg.resetDay,melding_vraag:true,ochtend_vraag:false,ochtend_met_meldingen:false,tijd:new Date().toLocaleString("nl-NL",{timeZone:"Europe/Amsterdam"})}).catch(()=>{
-    if(owner!==account||lockEpoch!==epoch)return;
-    aandacht=eindeAandacht(aandacht,account,epoch);
-    if(leesPhonicState().state==="connecting")zetPhonicState({state:"idle",active:false,armed:cfg.wake});
-    verversMuteAandacht();
-  });
+  // The actual fixed greeting is generated once natively and then reused.
+  // No paid live session is opened to listen for a generic answer; use the
+  // existing local Hey Sam wake phrase or explicit call control to respond.
+  begroetingBootGedaan=true;
+  speelLokaleAandacht(account,epoch);
   return false;
 }
 export function leesBewaardeMeldingen(account:string,automatisch=false){
@@ -505,7 +512,12 @@ function verwerk() {
   if(goedkeuring){leesSamenvatting();return;}
   // Stored morning/catch-up facts remain visible and are read only after an
   // explicit request. Fresh events may still request attention normally.
-  if(!wachtrij.length||wachtrij.every(t=>t.wachtOpEigenaar))return;
+  if(!wachtrij.length||wachtrij.every(t=>t.wachtOpEigenaar)){
+    if(!begroetingBootGedaan&&!begroetingStop&&!isSamSpraakBezig()&&!phonicDagStil(owner)&&ochtendActueel()){
+      begroetingBootGedaan=true;speelLokaleAandacht(owner,lockEpoch);
+    }
+    return;
+  }
   const versIndex=wachtrij.findIndex(t=>!t.wachtOpEigenaar);if(versIndex>0)wachtrij.unshift(wachtrij.splice(versIndex,1)[0]);
   if(wachtrij[0].voorbereideAandachtTekst&&!vraagSpontaneAandacht(sleutelMelding(wachtrij[0])))return;
   if (isSamSpraakBezig()) {

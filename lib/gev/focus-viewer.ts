@@ -1,6 +1,6 @@
 // Viewer options adapted from God's Eye View (Bilawal Sidhu, MIT, 2da6ae0).
 // See LICENSE.upstream. Only the keyless map stacks are enabled here.
-import {aqiKleur,maakAqiGlyph,maakWindGlyph,weerIcoonLaag,weerLocatie,weerOffset,WEER_ICON_SIZE} from './kaart-aqi-glyph';
+import {aqiKleur,maakAqiGlyph,maakWindGlyph,weerIcoonLaag,plaatsWeerIconen,WEER_ICON_SIZE,WEER_ICON_AFSTAND} from './kaart-aqi-glyph';
 import {maakWebcamGlyph} from './kaart-webcam-glyph';
 import {transportKleuren,ovIcoon,OV_ICON_SIZE} from './kaart-transport-icons';
 import {maakBronnenViewport,bedienKaartbronnen} from './kaart-bronnen';
@@ -205,17 +205,25 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
   };
   type Marker=C.Billboard|C.PointPrimitive;
   type Bewegend={marker:Marker;punt:import('./focus-layer-data').KaartPuntData;van:C.Cartesian3;start:number;doel:C.Cartesian3};
-  type LaagEntry={punten?:C.PointPrimitiveCollection;iconen?:C.BillboardCollection;lijnen?:C.PolylineCollection;radar?:C.ImageryLayer;markers?:Map<string,Bewegend>;selectie?:Map<string,Marker>;weerLocaties?:Map<string,string>;frame?:number;orbitTimer?:ReturnType<typeof setInterval>;tijd?:number};
+  type LaagEntry={punten?:C.PointPrimitiveCollection;iconen?:C.BillboardCollection;lijnen?:C.PolylineCollection;radar?:C.ImageryLayer;markers?:Map<string,Bewegend>;selectie?:Map<string,Marker>;frame?:number;orbitTimer?:ReturnType<typeof setInterval>;tijd?:number};
   const actieveLagen=new Map<string,LaagEntry>();
   const weerBeelden=new Map<string,HTMLCanvasElement>();
   const windBeeld=(donker:boolean)=>{const k="wind-"+donker;let c=weerBeelden.get(k);if(!c){c=maakWindGlyph(donker);weerBeelden.set(k,c);}return c;};
   const aqiBeeld=(kleur:string)=>{const k=aqiKleur(kleur);let c=weerBeelden.get(k);if(!c){c=maakAqiGlyph(k);weerBeelden.set(k,c);}return c;};
   const weerOpzij=()=>{
+    const markers=new Map<string,C.Billboard>();const punten=[];
     for(const laag of ['wind','luchtkwaliteit'] as const){
-      const entry=actieveLagen.get(laag);const ander=new Set(actieveLagen.get(laag==='wind'?'luchtkwaliteit':'wind')?.weerLocaties?.values()??[]);
-      for(const [sleutel,locatie] of entry?.weerLocaties??[]){const marker=entry?.selectie?.get(sleutel);if(marker)(marker as C.Billboard).pixelOffset=new C.Cartesian2(weerOffset(laag,ander.has(locatie)),0);}
+      for(const [sleutel,m] of actieveLagen.get(laag)?.selectie??[]){
+        const marker=m as C.Billboard,key=laag+':'+sleutel;markers.set(key,marker);
+        const q=C.SceneTransforms.worldToWindowCoordinates(viewer.scene,marker.position);
+        if(q&&q.x>=-WEER_ICON_AFSTAND&&q.y>=-WEER_ICON_AFSTAND&&q.x<=viewer.canvas.clientWidth+WEER_ICON_AFSTAND&&q.y<=viewer.canvas.clientHeight+WEER_ICON_AFSTAND)punten.push({key,laag,x:q.x,y:q.y});
+      }
     }
+    const offsets=plaatsWeerIconen(punten);let changed=false;
+    for(const [key,marker] of markers){const x=offsets.get(key)??0;if(Math.abs(marker.pixelOffset.x-x)>.25){marker.pixelOffset=new C.Cartesian2(x,0);changed=true;}}
+    if(changed)viewer.scene.requestRender();
   };
+  const stopWeerOpzij=viewer.scene.postRender.addEventListener(weerOpzij);
   // Local solar shading never changes the imagery stack.
   const dagNacht=maakDagNachtBesturing(viewer.scene,([x,y,z])=>new C.DirectionalLight({direction:new C.Cartesian3(x,y,z)}),document.documentElement.classList.contains('dark'));
   const verwijderLaag=(id:string)=>{
@@ -387,8 +395,8 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
       for(const p of snapshot.punten){const n=p.clusterSize??1;const marker=iconen.add({position:C.Cartesian3.fromDegrees(p.lon,p.lat,500),image:n>1?webcamIcon(n):webcamBeeld,width:n>1?30:24,height:n>1?30:24,disableDepthTestDistance:Number.POSITIVE_INFINITY,id:{laag:id,sleutel:p.id,label:p.label,detail:p.detail,clusterSize:n,lat:p.lat,lon:p.lon}});entry.selectie!.set(p.id,marker);}
       viewer.scene.primitives.add(iconen);entry.iconen=iconen;
     }else if(snapshot.punten.length&&weerIcoonLaag(id)){
-      const iconen=new C.BillboardCollection();entry.weerLocaties=new Map();
-      for(const p of snapshot.punten){const marker=iconen.add({position:C.Cartesian3.fromDegrees(p.lon,p.lat,500),image:id==='wind'?windBeeld(vervoerDonker):aqiBeeld(p.kleur||kleur),width:WEER_ICON_SIZE,height:WEER_ICON_SIZE,id:{laag:id,sleutel:p.id,label:p.label,detail:p.detail}});entry.selectie!.set(p.id,marker);entry.weerLocaties.set(p.id,weerLocatie(p));}
+      const iconen=new C.BillboardCollection();
+      for(const p of snapshot.punten){const marker=iconen.add({position:C.Cartesian3.fromDegrees(p.lon,p.lat,500),image:id==='wind'?windBeeld(vervoerDonker):aqiBeeld(p.kleur||kleur),width:WEER_ICON_SIZE,height:WEER_ICON_SIZE,id:{laag:id,sleutel:p.id,label:p.label,detail:p.detail}});entry.selectie!.set(p.id,marker);}
       viewer.scene.primitives.add(iconen);entry.iconen=iconen;
     }else if(snapshot.punten.length&&id==='verkeer'){
       const iconen=new C.BillboardCollection(),lines=new C.PolylineCollection();waarschuwingBeeld??=waarschuwingIcon();
@@ -506,7 +514,7 @@ export async function maakFocusViewer(container:HTMLElement,credit:HTMLElement,p
     straatProjectie();viewer.scene.requestRender();
   };
   const resize=()=>{if(!stuk){actualiseerWebResolutie();viewer.resize();viewer.scene.requestRender();}};
-  const destroy=()=>{wisStraatOpenen();wheelFrames.stop();if(wereldHost){delete wereldHost.dataset.paletKeuze;delete wereldHost.dataset.paletGereed;delete wereldHost.dataset.paletFout;}wisPaletLaag();tegelWerkrij.stop();ruweTegels.clear();luts.clear();bronBediening.stop();stopStraatProjectie();stopWereldRust();if(wereldHost){delete wereldHost.dataset.wereldRust;wereldHost.style.removeProperty('--kaart-wereldruimte');}themaKijker.disconnect();vervoerThema.disconnect();straatPalet.stop();dagNacht.herstel();verwijderWerkroute();for(const entry of actieveLagen.values()){if(entry.frame!==undefined)cancelAnimationFrame(entry.frame);if(entry.orbitTimer!==undefined)clearInterval(entry.orbitTimer);}stuk=true;generatie++;if(!viewer.isDestroyed())viewer.destroy();bronViewport.remove();};
+  const destroy=()=>{wisStraatOpenen();wheelFrames.stop();if(wereldHost){delete wereldHost.dataset.paletKeuze;delete wereldHost.dataset.paletGereed;delete wereldHost.dataset.paletFout;}wisPaletLaag();tegelWerkrij.stop();ruweTegels.clear();luts.clear();bronBediening.stop();stopStraatProjectie();stopWereldRust();stopWeerOpzij();if(wereldHost){delete wereldHost.dataset.wereldRust;wereldHost.style.removeProperty('--kaart-wereldruimte');}themaKijker.disconnect();vervoerThema.disconnect();straatPalet.stop();dagNacht.herstel();verwijderWerkroute();for(const entry of actieveLagen.values()){if(entry.frame!==undefined)cancelAnimationFrame(entry.frame);if(entry.orbitTimer!==undefined)clearInterval(entry.orbitTimer);}stuk=true;generatie++;if(!viewer.isDestroyed())viewer.destroy();bronViewport.remove();};
   const annuleerVlucht=()=>{if(!stuk)viewer.camera.cancelFlight();};
   const webcamViewport=()=>{if(stuk)return null;const r=viewer.camera.computeViewRectangle(viewer.scene.globe.ellipsoid);if(!r)return null;const northLat=C.Math.toDegrees(r.north),eastLon=C.Math.toDegrees(r.east),southLat=C.Math.toDegrees(r.south),westLon=C.Math.toDegrees(r.west);const lat=northLat-southLat,lon=eastLon-westLon;if(lat<=0||lon<=0)return null;return {northLat,eastLon,southLat,westLon,zoom:Math.min(18,Math.floor(Math.min(Math.log2(360/lat),Math.log2(720/lon))))};};
   const volgWebcamViewport=(ontvang:()=>void)=>stuk?()=>{}:viewer.camera.moveEnd.addEventListener(ontvang);

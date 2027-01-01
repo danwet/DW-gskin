@@ -1,5 +1,5 @@
 import {RUST_VLUCHT_SEC} from './kaart-rust-overgang';
-import type {Map as MapLibreMap,CameraOptions,ErrorEvent as MapLibreErrorEvent} from 'maplibre-gl';
+import type {Map as MapLibreMap,CameraOptions,VectorTileSource,ErrorEvent as MapLibreErrorEvent} from 'maplibre-gl';
 import type {KaartRenderer,KaartCameraStand,KaartPixel} from './kaart-viewer-contract';
 import type {KaartDoel,KaartLaag,KaartSelectie} from './focus-viewer';
 import type {KaartPlatform} from './kaart-platform';
@@ -20,19 +20,50 @@ const geldig=(d:KaartDoel)=>Number.isFinite(d.lat)&&Number.isFinite(d.lon)&&Numb
 const donker=()=>document.documentElement.classList.contains('dark');
 const sinus=(t:number)=>.5-.5*Math.cos(Math.PI*t);
 
+// Warm the same HTTP cache used by the basemap. Start with the destination,
+// then a few coarser levels so that the live renderer can keep parent tiles.
+function wereldVluchtTegels(template:string,center:[number,number],zoom:number,minzoom:number,maxzoom:number,scheme:string):string[]{
+ if(!['{z}','{x}','{y}'].every(part=>template.includes(part)))return [];
+ const urls=new Set<string>();
+ const lat=Math.max(-85,Math.min(85,center[1]))*Math.PI/180;
+ const eind=Math.min(maxzoom,Math.floor(zoom));
+ for(const z of new Set([eind,eind-1,eind-2,eind-4,eind-6])){
+  if(z<minzoom||z<0)continue;
+  const n=2**z,x=Math.floor((center[0]+180)/360*n),y=Math.floor((1-Math.asinh(Math.tan(lat))/Math.PI)/2*n);
+  for(const [dx,dy] of [[0,0],[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]]){
+   const rij=y+dy;if(rij<0||rij>=n)continue;
+   urls.add(template.replaceAll('{z}',String(z)).replaceAll('{x}',String(((x+dx)%n+n)%n)).replaceAll('{y}',String(scheme==='tms'?n-1-rij:rij)));
+  }
+ }
+ return [...urls];
+}
+async function laadWereldVluchtTegels(urls:string[],signal:AbortSignal,platform:KaartPlatform){
+ let volgende=0;
+ await Promise.all(Array.from({length:Math.min(6,urls.length)},async()=>{
+  while(!signal.aborted&&volgende<urls.length){
+   const url=urls[volgende++];
+   try{
+    const response=await fetch(url,{signal,cache:'force-cache',credentials:'same-origin',referrerPolicy:platform==='native'?'no-referrer':'origin'});
+    if(response.ok)await response.arrayBuffer();
+   }catch{/* The live source can still request missing tiles. */}
+  }
+ }));
+}
+
 export async function maakVectorViewer(container:HTMLElement,credit:HTMLElement,platform:KaartPlatform,id:KaartPaletId|null,kaderInit:KaartKader|null,standInit?:KaartCameraStand,signal?:AbortSignal):Promise<KaartRenderer>{
  const {Map,LngLat}=await laadVectorEngine();signal?.throwIfAborted();const host=container.closest<HTMLElement>('.focus-kaart-achtergrond');let stuk=false,zichtbaar=true,actief=false,rustZoomVast=false,kaderLaatste=kaderInit,paletId=id;
  const maat=()=>kaderLaatste?Math.max(kaderLaatste.width,kaderLaatste.height):Math.max(container.clientWidth,container.clientHeight,1);
  const doel=standInit&&geldig(standInit)?standInit:basisDoel;const dpr=()=>Math.min(1.5,Math.max(1,window.devicePixelRatio||1));
  let laatsteDpr=dpr(),laatsteBreedte=container.clientWidth,laatsteHoogte=container.clientHeight;
+ const voorlaadTegels=new Set<string>();
  let map:MapLibreMap;
- map=new Map({container,style:maakVectorKaartStijl(paletId,donker()),center:[doel.lon,Math.max(-85,Math.min(85,doel.lat))],zoom:vectorZoomVoorHoogte(doel.hoogte,doel.lat,maat()),bearing:standInit?.richting??0,pitch:Math.max(0,Math.min(60,standInit?.helling??0)),minZoom:-2,maxZoom:18,maxPitch:60,interactive:true,trackResize:false,attributionControl:false,renderWorldCopies:false,fadeDuration:300,pixelRatio:dpr(),maxTileCacheSize:100,cancelPendingTileRequestsWhileZooming:true,canvasContextAttributes:{antialias:true},transformRequest:url=>({url,credentials:'same-origin',referrerPolicy:platform==='native'?'no-referrer':'origin'})});
+ map=new Map({container,style:maakVectorKaartStijl(paletId,donker()),center:[doel.lon,Math.max(-85,Math.min(85,doel.lat))],zoom:vectorZoomVoorHoogte(doel.hoogte,doel.lat,maat()),bearing:standInit?.richting??0,pitch:Math.max(0,Math.min(60,standInit?.helling??0)),minZoom:-2,maxZoom:18,maxPitch:60,interactive:true,trackResize:false,attributionControl:false,renderWorldCopies:false,fadeDuration:300,pixelRatio:dpr(),maxTileCacheSize:100,cancelPendingTileRequestsWhileZooming:true,canvasContextAttributes:{antialias:true},transformRequest:url=>({url,cache:voorlaadTegels.has(url)?'force-cache':undefined,credentials:'same-origin',referrerPolicy:platform==='native'?'no-referrer':'origin'})});
  // The original startup is a single live renderer. Never capture pixels or
  // hold a second canvas: MapLibre's own redraw supplies each frame.
  let startVlucht=true;
  const handlers=[map.boxZoom,map.dragPan,map.dragRotate,map.keyboard,map.scrollZoom,map.touchZoomRotate];
  let commandWheel:ReturnType<typeof maakKaartCommandWheel>|undefined;
- const interactie=(aan:boolean)=>{if(stuk)return;const waterWijzigt=lichterStraatWater(paletId,donker(),actief)!==lichterStraatWater(paletId,donker(),aan);actief=aan;if(aan){rustZoomVast=false;startVlucht=false;}if(!aan||!zichtbaar)commandWheel?.reset();if(waterWijzigt)pasVectorWaterModusToe(map,paletId,donker(),aan,!aan&&zichtbaar&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches?RUST_VLUCHT_SEC*1000:0);for(const h of handlers)aan&&zichtbaar?h.enable():h.disable();map.doubleClickZoom.disable();};
+ const interactie=(aan:boolean)=>{if(stuk)return;const waterWijzigt=lichterStraatWater(paletId,donker(),actief)!==lichterStraatWater(paletId,donker(),aan);actief=aan;if(aan){rustZoomVast=false;startVlucht=false;}if(!aan||!zichtbaar)commandWheel?.reset();if(waterWijzigt)pasVectorWaterModusToe(map,paletId,donker(),aan,zichtbaar&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches?RUST_VLUCHT_SEC*1000:0);for(const h of handlers)aan&&zichtbaar?h.enable():h.disable();map.doubleClickZoom.disable();};
  interactie(false);
  // The first complete style load is bounded. A failed vector provider never
  // leaves the existing dashboard without the Cesium fallback.
@@ -48,8 +79,8 @@ export async function maakVectorViewer(container:HTMLElement,credit:HTMLElement,
  const thema=()=>{if(!stuk){const dark=donker();pasVectorPaletToe(map,paletId,dark,actief);grondlagen.thema(dark);ruimte.thema(dark);}};const themaKijker=new MutationObserver(thema);themaKijker.observe(document.documentElement,{attributes:true,attributeFilter:['class']});
  const palet=(nieuw:KaartPaletId|null)=>{if(stuk||paletId===nieuw)return;paletId=nieuw;thema();};
  let klaarVlucht:((ok:boolean)=>void)|undefined;
- let wachtStart:{frame:number;bevestig?:((ok:boolean)=>void)}|null=null;
- const annuleerVlucht=()=>{if(wachtStart){const wacht=wachtStart;wachtStart=null;cancelAnimationFrame(wacht.frame);wacht.bevestig?.(false);}klaarVlucht?.(false);if(!stuk)map.stop();};
+ let wachtStart:{frame:number;tegels:AbortController;bevestig?:((ok:boolean)=>void)}|null=null;
+ const annuleerVlucht=()=>{if(wachtStart){const wacht=wachtStart;wachtStart=null;cancelAnimationFrame(wacht.frame);wacht.tegels.abort();wacht.bevestig?.(false);}klaarVlucht?.(false);if(!stuk)map.stop();};
  commandWheel=maakKaartCommandWheel(map.getCanvasContainer(),()=>!stuk&&actief&&zichtbaar,(dx,dy)=>{annuleerVlucht();map.jumpTo(commandKaartCamera(map.getPitch(),map.getBearing(),dx,dy));});
  const cameraStand=():KaartCameraStand=>{const p=map.getCenter();return {lat:p.lat,lon:p.lng,hoogte:vectorHoogteVoorZoom(map.getZoom(),p.lat,maat()),richting:map.getBearing(),helling:map.getPitch(),vectorZoom:map.getZoom()};};
  const stelCamera=(stand:KaartCameraStand)=>{if(stuk||!geldig(stand))return;annuleerVlucht();const lat=Math.max(-85,Math.min(85,stand.lat));map.jumpTo({center:[stand.lon,lat],zoom:vectorZoomVoorHoogte(stand.hoogte,lat,maat()),bearing:stand.richting??0,pitch:Math.max(0,Math.min(60,stand.helling??0))});};
@@ -65,14 +96,35 @@ export async function maakVectorViewer(container:HTMLElement,credit:HTMLElement,
   rustZoomVast=!actief&&d.rustCamera?.vectorZoom!==undefined;
   if(startVlucht&&!actief&&zichtbaar&&duration>0){
    annuleerVlucht();let vorigeMaat='',stabiel=0;
-   const wacht={frame:0,bevestig};wachtStart=wacht;
+   const wacht={frame:0,tegels:new AbortController(),bevestig};wachtStart=wacht;
    const begin=()=>{if(wachtStart!==wacht||stuk||!zichtbaar||actief){if(wachtStart===wacht){wachtStart=null;bevestig?.(false);}return;}
     // Let the actual initial dashboard dimensions commit before the single
     // old easeTo. A changing frame defers only this not-yet-started flight.
     resize();const afmeting=`${container.clientWidth}:${container.clientHeight}:${maat()}:${dpr()}`;
     stabiel=afmeting===vorigeMaat?stabiel+1:0;vorigeMaat=afmeting;
     if(stabiel<1||!container.clientWidth||!container.clientHeight){wacht.frame=requestAnimationFrame(begin);return;}
-    wachtStart=null;startVlucht=false;beweeg(vectorCameraDoel(d,maat()),duration,bevestig);
+    const doel=vectorCameraDoel(d,maat());
+    const bron=map.getSource<VectorTileSource>('openmaptiles');
+    const template=bron?.tiles?.[0];
+    const urls=template&&bron&&doel.zoom-map.getZoom()>1
+     ?wereldVluchtTegels(template,doel.center,doel.zoom,bron.minzoom,bron.maxzoom,bron.scheme):[];
+    const vertrek=()=>{
+     if(wachtStart!==wacht||stuk||!zichtbaar||actief)return;
+     wachtStart=null;startVlucht=false;
+     const vorigeAnnulering=map.cancelPendingTileRequestsWhileZooming;
+     map.cancelPendingTileRequestsWhileZooming=false;
+     beweeg(vectorCameraDoel(d,maat()),duration,ok=>{
+      map.cancelPendingTileRequestsWhileZooming=vorigeAnnulering;
+      bevestig?.(ok);
+     });
+    };
+    if(urls.length===0){vertrek();return;}
+    voorlaadTegels.clear();for(const url of urls)voorlaadTegels.add(url);
+    const limiet=setTimeout(()=>wacht.tegels.abort(),1700);
+    void laadWereldVluchtTegels(urls,wacht.tegels.signal,platform).finally(()=>{
+     clearTimeout(limiet);
+     vertrek();
+    });
    };wacht.frame=requestAnimationFrame(begin);return;
   }
   startVlucht=false;beweeg(vectorCameraDoel(d,maat()),duration,bevestig);

@@ -1,6 +1,6 @@
 // The street-vector view consumes the same vetted snapshots as the globe.
 // No additional source reads, identity tracking, or provider selection.
-import {AQI_KLEUREN,maakAqiGlyph,maakWindGlyph,weerIcoonLaag,weerLocatie,weerOffset,WEER_ICON_SIZE,WEER_ICON_OFFSET} from './kaart-aqi-glyph';
+import {AQI_KLEUREN,maakAqiGlyph,maakWindGlyph,weerIcoonLaag,plaatsWeerIconen,WEER_ICON_SIZE,WEER_ICON_AFSTAND} from './kaart-aqi-glyph';
 import {transportKleuren,ovBeeld,OV_ICON_SIZE} from './kaart-transport-icons';
 import type {GeoJSONSource,Map as MapLibreMap} from 'maplibre-gl';
 import type {KaartPuntData,KaartSnapshot} from './focus-layer-data';
@@ -138,7 +138,7 @@ function maakVliegtuigCanvas(map:MapLibreMap,beeld:(donker:boolean,militair?:boo
 type Entry={id:LiveId;source:string;layer:string;tijd:number;kleur:string;markers:Map<string,Marker>;radarUrl?:string;aircraft?:VliegtuigCanvas;writing?:boolean;dirty?:boolean};
 const ovImage=prefix+"ov-marker";
 type Deps={nu:()=>number;frame:(f:(t:number)=>void)=>number;cancel:(id:number)=>void;reduce:()=>boolean;beeld:(donker:boolean,militair?:boolean)=>ImageData;ovBeeld:(donker:boolean)=>ImageData;aqiBeeld:(kleur:string)=>ImageData;windBeeld:(donker:boolean)=>ImageData};
-type LiveFeature={type:'Feature';geometry:{type:'Point';coordinates:P};properties:{sleutel:string;kleur:string;richting:number;militair:boolean;naast:boolean}};
+type LiveFeature={type:'Feature';geometry:{type:'Point';coordinates:P};properties:{sleutel:string;kleur:string;richting:number;militair:boolean;naast:boolean;weerOffset:number[]}};
 type Collection={type:'FeatureCollection';features:LiveFeature[]};
 const leeg:Collection={type:'FeatureCollection',features:[]};
 function selectie(e:Entry,m:Marker):KaartSelectie{
@@ -164,20 +164,32 @@ export function maakVectorLiveLagen(map:MapLibreMap,dep:Partial<Deps>={},donkerI
  const ids=(id:LiveId)=>({source:prefix+id+'-bron',layer:prefix+id});
  const liveId=(id:string):id is LiveId=>(VECTOR_LIVE_LAGEN as readonly string[]).includes(id);
  const stopFrame=()=>{if(animatie!==undefined){cancel(animatie);animatie=undefined;}laatsteFrame=-Infinity;laatsteVluchtFrame=-Infinity;};
- const weerTegenhanger=(id:string)=>entries.get(id==='wind'?'luchtkwaliteit':'wind');
- function naast(e:Entry,m:Marker):boolean{
-  return weerIcoonLaag(e.id)&&!!weerTegenhanger(e.id)&&[...weerTegenhanger(e.id)!.markers.values()].some(p=>weerLocatie(p.punt)===weerLocatie(m.punt));
+ const weerSleutel=(e:Entry,m:Marker)=>e.id+':'+m.punt.id;
+ let weerOffsets=new Map<string,number>(),weerFrame:number|undefined;
+ const weerEntries=()=>[...entries.values()].filter(e=>weerIcoonLaag(e.id));
+ function updateWeer(force=false){
+  const punten=weerEntries().flatMap(e=>[...e.markers.values()].flatMap(m=>{
+   const q=map.project(m.positie),c=map.getCanvas();
+   if(q.x< -WEER_ICON_AFSTAND||q.y< -WEER_ICON_AFSTAND||q.x>c.clientWidth+WEER_ICON_AFSTAND||q.y>c.clientHeight+WEER_ICON_AFSTAND)return [];
+   if(map.getProjection?.().type==='globe'&&map.getZoom()<6){const centrum=map.getCenter();if(!vectorPuntVoorzijde(m.positie,[centrum.lng,centrum.lat]))return [];}
+   return [{key:weerSleutel(e,m),laag:e.id as 'wind'|'luchtkwaliteit',x:q.x,y:q.y}];
+  }));
+  const next=plaatsWeerIconen(punten);let changed=next.size!==weerOffsets.size;
+  for(const [k,v] of next)if(Math.abs((weerOffsets.get(k)??Infinity)-v)>.25){changed=true;break;}
+  if(force||changed){weerOffsets=next;for(const e of weerEntries())schrijf(e);}
  }
- function updateWeerTegenhanger(id:string){if(weerIcoonLaag(id)){const ander=weerTegenhanger(id);if(ander)schrijf(ander);}}
+ const weerVerplaatst=()=>{if(stuk||!zichtbaar||!weerEntries().length||weerFrame!==undefined)return;weerFrame=frame(()=>{weerFrame=undefined;updateWeer();});};
+ map.on?.('move',weerVerplaatst);map.on?.('resize',weerVerplaatst);
+ const weerOpzij=(e:Entry,m:Marker)=>weerOffsets.get(weerSleutel(e,m))??0;
  function verwijderLaag(id:string){
   if(!liveId(id))return;const e=entries.get(id),n=e??ids(id);
   entries.delete(id);e?.aircraft?.destroy();
   if(map.getLayer(n.layer))map.removeLayer(n.layer);
   if(map.getSource(n.source))map.removeSource(n.source);
-  if(!entries.has('vliegtuigen')&&!entries.has('ov'))stopFrame();updateWeerTegenhanger(id);
+  if(!entries.has('vliegtuigen')&&!entries.has('ov'))stopFrame();if(weerIcoonLaag(id))updateWeer(true);
  }
  function collectie(e:Entry):Collection{
-  return {type:'FeatureCollection',features:[...e.markers.values()].map(m=>({type:'Feature',geometry:{type:'Point',coordinates:m.positie},properties:{sleutel:m.punt.id,kleur:m.punt.kleur||e.kleur,militair:m.punt.militair===true,naast:naast(e,m),richting:m.richting??(Number.isFinite(m.punt.richting)?koers(m.punt.richting!):0)}}))};
+  return {type:'FeatureCollection',features:[...e.markers.values()].map(m=>({type:'Feature',geometry:{type:'Point',coordinates:m.positie},properties:{sleutel:m.punt.id,kleur:m.punt.kleur||e.kleur,militair:m.punt.militair===true,naast:weerOpzij(e,m)!==0,weerOffset:[weerOpzij(e,m)*64/WEER_ICON_SIZE,0],richting:m.richting??(Number.isFinite(m.punt.richting)?koers(m.punt.richting!):0)}}))};
  }
  function schrijf(e:Entry){
   if(e.aircraft){e.aircraft.teken(e.markers);return;}
@@ -198,11 +210,11 @@ export function maakVectorLiveLagen(map:MapLibreMap,dep:Partial<Deps>={},donkerI
    if(!map.hasImage(vliegtuigImage))map.addImage(vliegtuigImage,beeld(donker));if(!map.hasImage(militairImage))map.addImage(militairImage,beeld(donker,true));
    map.addLayer({id:e.layer,type:'symbol',source:e.source,layout:{visibility:zichtbaar?'visible':'none','icon-image':['case',['get','militair'],militairImage,vliegtuigImage],'icon-size':25/64,'icon-rotate':['get','richting'],'icon-rotation-alignment':'map','icon-pitch-alignment':'viewport','icon-allow-overlap':true,'icon-ignore-placement':true}});
   }else if(e.id==='wind'){
-   map.addLayer({id:e.layer,type:'symbol',source:e.source,layout:{visibility:zichtbaar?'visible':'none','icon-image':windImage,'icon-size':WEER_ICON_SIZE/64,'icon-offset':['case',['get','naast'],['literal',[-WEER_ICON_OFFSET,0]],['literal',[0,0]]],'icon-rotation-alignment':'viewport','icon-pitch-alignment':'viewport','icon-allow-overlap':true,'icon-ignore-placement':true}});
+   map.addLayer({id:e.layer,type:'symbol',source:e.source,layout:{visibility:zichtbaar?'visible':'none','icon-image':windImage,'icon-size':WEER_ICON_SIZE/64,'icon-offset':['array','number',2,['get','weerOffset']],'icon-rotation-alignment':'viewport','icon-pitch-alignment':'viewport','icon-allow-overlap':true,'icon-ignore-placement':true}});
    if(!map.hasImage(windImage))map.addImage(windImage,windAfbeelding(donker));
   }else if(e.id==='luchtkwaliteit'){
    for(const kleur of AQI_KLEUREN){const key=aqiImage(kleur);if(!map.hasImage(key))map.addImage(key,aqiAfbeelding(kleur));}
-   map.addLayer({id:e.layer,type:'symbol',source:e.source,layout:{visibility:zichtbaar?'visible':'none','icon-image':['match',['get','kleur'],AQI_KLEUREN[0],aqiImage(AQI_KLEUREN[0]),AQI_KLEUREN[1],aqiImage(AQI_KLEUREN[1]),AQI_KLEUREN[2],aqiImage(AQI_KLEUREN[2]),AQI_KLEUREN[3],aqiImage(AQI_KLEUREN[3]),aqiImage(AQI_KLEUREN[0])],'icon-size':WEER_ICON_SIZE/64,'icon-offset':['case',['get','naast'],['literal',[WEER_ICON_OFFSET,0]],['literal',[0,0]]],'icon-rotation-alignment':'viewport','icon-pitch-alignment':'viewport','icon-allow-overlap':true,'icon-ignore-placement':true}});
+   map.addLayer({id:e.layer,type:'symbol',source:e.source,layout:{visibility:zichtbaar?'visible':'none','icon-image':['match',['get','kleur'],AQI_KLEUREN[0],aqiImage(AQI_KLEUREN[0]),AQI_KLEUREN[1],aqiImage(AQI_KLEUREN[1]),AQI_KLEUREN[2],aqiImage(AQI_KLEUREN[2]),AQI_KLEUREN[3],aqiImage(AQI_KLEUREN[3]),aqiImage(AQI_KLEUREN[0])],'icon-size':WEER_ICON_SIZE/64,'icon-offset':['array','number',2,['get','weerOffset']],'icon-rotation-alignment':'viewport','icon-pitch-alignment':'viewport','icon-allow-overlap':true,'icon-ignore-placement':true}});
   }else if(e.id==='ov'){
    if(!map.hasImage(ovImage))map.addImage(ovImage,ovAfbeelding(donker));
    map.addLayer({id:e.layer,type:'symbol',source:e.source,layout:{visibility:zichtbaar?'visible':'none','icon-image':ovImage,'icon-size':OV_ICON_SIZE/64,'icon-rotation-alignment':'viewport','icon-pitch-alignment':'viewport','icon-allow-overlap':true,'icon-ignore-placement':true}});
@@ -285,7 +297,7 @@ export function maakVectorLiveLagen(map:MapLibreMap,dep:Partial<Deps>={},donkerI
     volgend.set(punt.id,{punt,van:positie,positie,start:vorige?tijd:tijd-650});
    }
   }
-  e.tijd=snapshot.tijd;e.kleur=kleur;e.markers=volgend;schrijf(e);updateWeerTegenhanger(id);
+  e.tijd=snapshot.tijd;e.kleur=kleur;e.markers=volgend;if(weerIcoonLaag(id))updateWeer(true);else schrijf(e);
   if(bewegend){laatsteFrame=-Infinity;planFrame();}
  }
  function kiesPunt(pos:{x:number;y:number}):KaartSelectie|null{
@@ -312,14 +324,14 @@ export function maakVectorLiveLagen(map:MapLibreMap,dep:Partial<Deps>={},donkerI
    const centrum=map.getCenter();if(!vectorPuntVoorzijde(m.positie,[centrum.lng,centrum.lat]))return null;
   }
   const pos=e.aircraft?e.aircraft.anker(punt.sleutel):map.project(m.positie),c=map.getCanvas(),r=c.getBoundingClientRect();
-  if(pos&&weerIcoonLaag(e.id))pos.x+=weerOffset(e.id,naast(e,m));
+  if(pos&&weerIcoonLaag(e.id))pos.x+=weerOpzij(e,m);
   if(!pos||!Number.isFinite(pos.x)||!Number.isFinite(pos.y)||!(c.clientWidth>0&&c.clientHeight>0&&r.width>0&&r.height>0)||pos.x<0||pos.y<0||pos.x>c.clientWidth||pos.y>c.clientHeight)return null;
   return {x:r.left+pos.x*r.width/c.clientWidth,y:r.top+pos.y*r.height/c.clientHeight};
  }
  function zicht(aan:boolean){
   if(stuk||zichtbaar===aan)return;zichtbaar=aan;
   for(const e of entries.values()){if(e.aircraft)e.aircraft.zicht(aan);else if(map.getLayer(e.layer))map.setLayoutProperty(e.layer,'visibility',aan?'visible':'none');}
-  if(!aan)stopFrame();else{beweeg(nu());for(const e of entries.values())if(e.dirty&&!e.writing)schrijf(e);planFrame();}
+  if(!aan){stopFrame();if(weerFrame!==undefined){cancel(weerFrame);weerFrame=undefined;}}else{updateWeer(true);beweeg(nu());for(const e of entries.values())if(e.dirty&&!e.writing)schrijf(e);planFrame();}
  }
  function thema(nieuwDonker:boolean){
   if(stuk||donker===nieuwDonker)return;donker=nieuwDonker;
@@ -328,7 +340,7 @@ export function maakVectorLiveLagen(map:MapLibreMap,dep:Partial<Deps>={},donkerI
   if(map.hasImage(vliegtuigImage))map.updateImage(vliegtuigImage,beeld(donker));if(map.hasImage(militairImage))map.updateImage(militairImage,beeld(donker,true));if(map.hasImage(ovImage))map.updateImage(ovImage,ovAfbeelding(donker));if(map.hasImage(windImage))map.updateImage(windImage,windAfbeelding(donker));
  }
  function destroy(){
-  if(stuk)return;stuk=true;stopFrame();for(const id of [...entries.keys()])verwijderLaag(id);
+  if(stuk)return;stuk=true;stopFrame();if(weerFrame!==undefined)cancel(weerFrame);map.off?.('move',weerVerplaatst);map.off?.('resize',weerVerplaatst);for(const id of [...entries.keys()])verwijderLaag(id);
   if(map.hasImage(vliegtuigImage))map.removeImage(vliegtuigImage);if(map.hasImage(militairImage))map.removeImage(militairImage);if(map.hasImage(ovImage))map.removeImage(ovImage);if(map.hasImage(windImage))map.removeImage(windImage);for(const kleur of AQI_KLEUREN){const key=aqiImage(kleur);if(map.hasImage(key))map.removeImage(key);}
  }
  return {toonLaag,verwijderLaag,kiesPunt,ankerPunt,zicht,thema,destroy};

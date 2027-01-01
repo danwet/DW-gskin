@@ -33,7 +33,7 @@ function decodeAudio(value:unknown){
   if(b.length<44||new TextDecoder().decode(b.slice(0,4))!=="RIFF")throw Error("Ongeldige Phonic-audio.");
   return b.buffer;
 }
-export function speelSam(tekst:string,account:string,meld:(status:SamStatus,uitleg?:string,audio?:VoorbereideSamAudio)=>void,opties:{exact?:boolean;herhaal?:VoorbereideSamAudio;automatisch?:boolean;budgetExpliciet?:boolean;aandachtBevestigd?:boolean;onderzoek?:boolean;voorAfspelen?:(signal:AbortSignal)=>Promise<void>}={}):()=>void{
+export function speelSam(tekst:string,account:string,meld:(status:SamStatus,uitleg?:string,audio?:VoorbereideSamAudio)=>void,opties:{exact?:boolean;herhaal?:VoorbereideSamAudio;automatisch?:boolean;budgetExpliciet?:boolean;alleenHerhaal?:boolean;aandachtBevestigd?:boolean;onderzoek?:boolean;voorAfspelen?:(signal:AbortSignal)=>Promise<void>}={}):()=>void{
   const cfg=leesPhonicConfig(account),id=crypto.randomUUID(),controller=new AbortController();
   let timer:number|undefined,afgesloten=false;
   actieveSpraak++;
@@ -59,6 +59,7 @@ export function speelSam(tekst:string,account:string,meld:(status:SamStatus,uitl
     const feiten=veiligeMeldingsFeiten(tekst);if(!feiten)throw Error("Geen actuele boodschap.");
     let audio=opties.herhaal;
     if(!audio||audio.account!==account||audio.voice!==cfg.voice||audio.tekst!==tekst){
+      if(opties.alleenHerhaal)throw Error("Lokale begroeting niet beschikbaar.");
       const r=await fetch("/native/phonic/melding",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,account,voice:cfg.voice,karakter:leesSamKarakter().slice(0,6000),delen:cfg.delen,memory:false,limit_minutes:cfg.limitMinutes,reset_day:cfg.resetDay,feiten,exact:!!opties.exact,automatisch:!!opties.automatisch,budget_expliciet:!!opties.budgetExpliciet,aandacht_bevestigd:!!opties.aandachtBevestigd,onderzoek:!!opties.onderzoek}),signal:controller.signal});
       if(!r.ok)throw Error((await r.json().catch(()=>null))?.error??"Phonic kon de melding niet genereren.");
       const d=await r.json();controller.signal.throwIfAborted();if(d.voice!==cfg.voice)throw Error("De melding gebruikt niet de gekozen Phonic-stem.");
@@ -73,4 +74,18 @@ export function speelSam(tekst:string,account:string,meld:(status:SamStatus,uitl
     controller.signal.throwIfAborted();zetSamAudio(id,stil,true);meld("spreekt",undefined,audio);void volg();
   }
   void speel().catch(fout);return stop;
+}
+
+/** The native fixed greeting cache has a single durable generation grant.
+ * No browser/provider fallback; playback never marks a notification heard. */
+export function speelBegroeting(account:string,meld:(status:SamStatus)=>void):()=>void{
+  const cfg=leesPhonicConfig(account),controller=new AbortController();let stop:(()=>void)|undefined;
+  if(!account||!cfg.enabled||!cfg.delen){queueMicrotask(()=>meld("fout"));return ()=>{};}
+  void fetch("/native/phonic/greeting",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({account,voice:cfg.voice,karakter:"",delen:true,memory:false,limit_minutes:cfg.limitMinutes,reset_day:cfg.resetDay}),signal:AbortSignal.any([controller.signal,AbortSignal.timeout(45_000)])}).then(async r=>{
+    if(!r.ok)throw Error("Begroeting niet beschikbaar.");const d=await r.json();controller.signal.throwIfAborted();
+    const now=leesPhonicConfig(account);if(eigenaar!==account||!now.enabled||!now.delen||now.voice!==cfg.voice||d.voice!==cfg.voice||d.model!=="phonic-1.1"||d.tekst!=="Hé Daan?"||typeof d.audio!=="string"||d.audio.length>520_000)throw Error("Begroeting niet bevestigd.");
+    if(isSamSpraakBezig())throw Error("Sam spreekt al.");
+    stop=speelSam(d.tekst,account,s=>meld(s),{herhaal:{tekst:d.tekst,account,voice:cfg.voice,buffer:decodeAudio(d.audio),uitgesproken:d.tekst},alleenHerhaal:true,exact:true,automatisch:true});
+  }).catch(()=>{if(!controller.signal.aborted)meld("fout");});
+  return ()=>{controller.abort();stop?.();};
 }

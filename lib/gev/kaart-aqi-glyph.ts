@@ -10,6 +10,31 @@ export function weerIcoonLaag(id:string):id is WeerIcoonLaag{return id==='wind'|
 export function aqiKleur(kleur?:string){return AQI_KLEUREN.find(k=>k===kleur)??AQI_KLEUREN[0];}
 export function weerLocatie(p:{lon:number;lat:number}):string{return p.lon+':'+p.lat;}
 export function weerOffset(laag:WeerIcoonLaag,naast:boolean):number{return naast?(laag==='wind'?-1:1)*WEER_ICON_OFFSET*WEER_ICON_SIZE/64:0;}
+/** Separate visually conflicting weather grids, never their actual positions.
+ * Start with screen-space overlap components, lay mixed components out along
+ * the x axis, then merge any neighbouring component displaced into conflict.
+ * A lone layer or a nonconflicting point stays centered. */
+export const WEER_ICON_AFSTAND=2*WEER_ICON_OFFSET*WEER_ICON_SIZE/64;
+export type WeerProjectie={key:string;laag:WeerIcoonLaag;x:number;y:number};
+export function plaatsWeerIconen(punten:WeerProjectie[]):Map<string,number>{
+ const offsets=new Map<string,number>();
+ if(!punten.some(p=>p.laag==='wind')||!punten.some(p=>p.laag==='luchtkwaliteit'))return offsets;
+ const p=punten.filter(q=>Number.isFinite(q.x)&&Number.isFinite(q.y)).sort((a,b)=>a.x-b.x||(a.laag===b.laag?0:a.laag==='wind'?-1:1)||a.y-b.y||a.key.localeCompare(b.key));
+ let groups=p.map((_,i)=>({ids:[i],mix:false}));
+ const overlap=(a:number,b:number,x:number[])=>Math.abs(p[a].y-p[b].y)<WEER_ICON_AFSTAND&&Math.abs(x[a]-x[b])<WEER_ICON_AFSTAND-.001;
+ const layout=()=>{const x=p.map(q=>q.x);for(const g of groups){if(!g.mix)continue;const ids=[...g.ids].sort((a,b)=>a-b),mid=ids.reduce((sum,i)=>sum+p[i].x,0)/ids.length;ids.forEach((i,j)=>{x[i]=mid+(j-(ids.length-1)/2)*WEER_ICON_AFSTAND;});}return x;};
+ // A mixed collision initiates each local cluster; subsequent collisions
+ // against an adjacent marker merge into that cluster before recomputing.
+ for(let pass=0;pass<p.length;pass++){
+  const x=layout();let merged=false;
+  outer:for(let i=0;i<groups.length;i++)for(let j=i+1;j<groups.length;j++){
+   const a=groups[i],b=groups[j];if(!a.ids.some(k=>b.ids.some(l=>(a.mix||b.mix||p[k].laag!==p[l].laag)&&overlap(k,l,x))))continue;
+   groups[i]={ids:[...a.ids,...b.ids],mix:true};groups.splice(j,1);merged=true;break outer;
+  }
+  if(!merged)break;
+ }
+ const x=layout();p.forEach((q,i)=>{const off=x[i]-q.x;if(Math.abs(off)>.001)offsets.set(q.key,off);});return offsets;
+}
 export function maakAqiGlyph(_kleur:string):HTMLCanvasElement{
  const c=document.createElement('canvas');c.width=c.height=64;
  const ctx=c.getContext('2d');if(!ctx)throw Error('Kaarticoon niet beschikbaar');

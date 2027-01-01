@@ -1,10 +1,16 @@
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {validateStyleMin} from '@maplibre/maplibre-gl-style-spec';
-const b=await build({stdin:{resolveDir:process.cwd(),contents:"export * from './lib/gev/kaart-vector-live';export {parseWeather} from './lib/gev/focus-layer-data';"},bundle:true,format:'esm',platform:'node',write:false,logLevel:'silent'});
-const {maakVectorLiveLagen,geschatteVliegtuigPositie,interpoleerVectorPunt,vliegtuigKleuren,parseWeather}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
+const b=await build({stdin:{resolveDir:process.cwd(),contents:"export * from './lib/gev/kaart-vector-live';export {parseWeather} from './lib/gev/focus-layer-data';export {plaatsWeerIconen,WEER_ICON_AFSTAND} from './lib/gev/kaart-aqi-glyph';"},bundle:true,format:'esm',platform:'node',write:false,logLevel:'silent'});
+const {maakVectorLiveLagen,geschatteVliegtuigPositie,interpoleerVectorPunt,vliegtuigKleuren,parseWeather,plaatsWeerIconen,WEER_ICON_AFSTAND}=await import('data:text/javascript;base64,'+Buffer.from(b.outputFiles[0].text).toString('base64'));
 // Pure synthetic data and fake MapLibre. No browser/GPU/real locations or providers.
 const T=1770000000000;
+// A nearby third station must not become a new collision after moving the pair.
+const stations=[{key:'w1',laag:'wind',x:100,y:100},{key:'a1',laag:'luchtkwaliteit',x:100,y:112},{key:'w2',laag:'wind',x:130,y:109},{key:'a2',laag:'luchtkwaliteit',x:300,y:100}];
+const shifts=plaatsWeerIconen(stations);assert.equal(shifts.has('a2'),false);assert.deepEqual(plaatsWeerIconen([...stations].reverse()),shifts);
+for(let i=0;i<stations.length;i++)for(let j=i+1;j<stations.length;j++){const a=stations[i],b=stations[j];if(Math.abs(a.y-b.y)<WEER_ICON_AFSTAND)assert(Math.abs(a.x+(shifts.get(a.key)??0)-b.x-(shifts.get(b.key)??0))>=WEER_ICON_AFSTAND-.001);}
+assert.equal(plaatsWeerIconen(stations.filter(p=>p.laag==='wind')).size,0);
+
 const point=(id,lon=4.5,lat=52.1)=>({id,lon,lat,label:'Fictieve positie '+id,detail:'Testbron'});
 const plane={...point('XTEST'),gemetenOp:T,snelheidKmh:600,richting:90};
 assert.deepEqual(geschatteVliegtuigPositie(plane,T-1000),[4.5,52.1]);
@@ -61,14 +67,14 @@ assert.equal(layers.get('focus-live-wind').layout['icon-image'],'focus-live-wind
 assert.equal(layers.get('focus-live-wind').layout['icon-size'],18*1.15/64);
 const windFeature=()=>sources.get('focus-live-wind-bron').data.features[0];
 assert.equal(windFeature().properties.naast,false);
-live.toonLaag('luchtkwaliteit',{tijd:T,punten:[{...point('station-andere-id'),label:'AQI 52',kleur:'#e4cb74'},{...point('buiten',4.6),kleur:'#82bb89'}]},'#82bb89');
+live.toonLaag('luchtkwaliteit',{tijd:T,punten:[{...point('station-andere-id'),label:'AQI 52',kleur:'#e4cb74'},{...point('buiten',10.5),kleur:'#82bb89'}]},'#82bb89');
 const aqiFeatures=()=>sources.get('focus-live-luchtkwaliteit-bron').data.features;
 assert.equal(layers.get('focus-live-luchtkwaliteit').type,'symbol');
 assert.equal(images.has('focus-live-aqi-e4cb74'),true);
 const weatherStyle={version:8,sources:Object.fromEntries(['wind','luchtkwaliteit'].map(id=>['focus-live-'+id+'-bron',{type:'geojson',data:sources.get('focus-live-'+id+'-bron').data}])),layers:['wind','luchtkwaliteit'].map(id=>layers.get('focus-live-'+id))};
 assert.deepEqual(validateStyleMin(weatherStyle).map(x=>x.message),[],'weather icon offsets and AQI colour expression are valid MapLibre style');
 assert.equal(windFeature().properties.naast,true);
-assert.deepEqual(aqiFeatures().map(f=>[f.geometry.coordinates,f.properties.naast,f.properties.kleur]),[[[4.5,52.1],true,'#e4cb74'],[[4.6,52.1],false,'#82bb89']]);
+assert.deepEqual(aqiFeatures().map(f=>[f.geometry.coordinates,f.properties.naast,f.properties.kleur]),[[[4.5,52.1],true,'#e4cb74'],[[10.5,52.1],false,'#82bb89']]);
 queryLayer='focus-live-luchtkwaliteit';
 const aqi=live.kiesPunt({x:57,y:104});assert.equal(aqi.label,'AQI 52');assert(live.ankerPunt(aqi).x>100);
 queryLayer='focus-live-wind';const wind=live.kiesPunt({x:33,y:104});assert(live.ankerPunt(wind).x<100);
@@ -76,11 +82,18 @@ const windCenter=live.ankerPunt(wind).x,aqiCenter=live.ankerPunt(aqi).x;
 const gap=(aqiCenter-windCenter)/2-18*1.15; // fixture renders at 2x CSS scale
 assert(Math.abs(100-(windCenter+aqiCenter)/2)<1e-8,'same station remains midpoint');
 assert(gap>=12.5,'same-station marker boxes have at least twelve pixels of breathing room');
-assert.deepEqual(layers.get('focus-live-wind').layout['icon-offset'],['case',['get','naast'],['literal',[-52,0]],['literal',[0,0]]]);
-assert.deepEqual(layers.get('focus-live-luchtkwaliteit').layout['icon-offset'],['case',['get','naast'],['literal',[52,0]],['literal',[0,0]]]);
+assert.deepEqual(layers.get('focus-live-wind').layout['icon-offset'],['array','number',2,['get','weerOffset']]);
+assert.deepEqual(layers.get('focus-live-luchtkwaliteit').layout['icon-offset'],['array','number',2,['get','weerOffset']]);
 live.verwijderLaag('wind');assert.equal(aqiFeatures()[0].properties.naast,false);assert.equal(live.ankerPunt(aqi).x,100);
 live.toonLaag('wind',{tijd:T+1,punten:[{...point('weer'),richting:90}]},'#90cbd9');assert.equal(aqiFeatures()[0].properties.naast,true);
 live.verwijderLaag('luchtkwaliteit');assert.equal(windFeature().properties.naast,false);
+// The two model APIs can return different grid centers even at one requested site.
+live.toonLaag('luchtkwaliteit',{tijd:T+2,punten:[{...point('nearby'),lat:52.25,label:'AQI 42',kleur:'#e4cb74'}]},'#82bb89');
+assert.deepEqual(aqiFeatures()[0].geometry.coordinates,[4.5,52.25]);assert.deepEqual(windFeature().geometry.coordinates,[4.5,52.1]);
+assert.equal(aqiFeatures()[0].properties.naast,true);assert.equal(windFeature().properties.naast,true);
+assert(Math.abs(aqiFeatures()[0].properties.weerOffset[0]-windFeature().properties.weerOffset[0])>=103.99);
+live.verwijderLaag('luchtkwaliteit');assert.deepEqual(windFeature().properties.weerOffset,[0,0]);
+
 const radar={tijd:T,punten:[],radar:{host:'https://tilecache.rainviewer.com',pad:'/v2/radar/fixture'}};
 live.toonLaag('radar',radar,'#71aeea');live.toonLaag('radar',{...radar,tijd:T+1},'#71aeea');
 assert.equal(addedRadar,1);assert.equal(radarBefore,'focus-werkroute-lijn');assert.equal(layers.get('focus-live-radar').paint['raster-opacity'],.32);
@@ -138,7 +151,7 @@ const canvasCtx={putImageData(){},setTransform(){},clearRect(){drawn=[];rotated=
 globalThis.document={createElement(type){assert.equal(type,'canvas');return {width:0,height:0,style:{},setAttribute(){},getContext:()=>canvasCtx,remove(){removed++;}};}};
 globalThis.window={devicePixelRatio:2};
 map.getCanvasContainer=()=>({appendChild(c){assert.match(c.style.cssText,/pointer-events:none/);appended++;}});
-map.getBearing=()=>0;map.getPitch=()=>0;map.on=(event,callback)=>listeners.set(event,callback);map.off=(event,callback)=>{assert.equal(listeners.get(event),callback);listeners.delete(event);};
+map.getBearing=()=>0;map.getPitch=()=>0;map.on=(event,callback)=>{if(!listeners.has(event))listeners.set(event,new Set());listeners.get(event).add(callback);};map.off=(event,callback)=>{assert(listeners.get(event).delete(callback));if(!listeners.get(event).size)listeners.delete(event);};const emit=event=>{for(const callback of [...(listeners.get(event)??[])])callback();};
 map.project=([lon,lat])=>({x:lon*10+cameraOffset,y:lat*2});
 time=T;frameTime=0;projection='mercator';center={lng:4.5,lat:52.1};
 const direct=maakVectorLiveLagen(map,{nu:()=>time,frame(f){const id=++frameId;pending.set(id,f);return id;},cancel:id=>pending.delete(id),reduce:()=>false,beeld:dark=>{iconTheme.push(dark);return {width:64,height:64,data:new Uint8Array(64*64*4)};}},true);
@@ -148,11 +161,11 @@ const directFlight=direct.kiesPunt({x:45,y:104});assert.equal(directFlight.calls
 let x=drawn[0].x;
 for(let i=0;i<30;i++){advance(17);assert(drawn[0].x>x,'direct frame advances, without source changes');x=drawn[0].x;}
 assert.equal(sources.size,0);assert(direct.ankerPunt(directFlight).x>a0.x);
-cameraOffset=100;listeners.get('move')();assert(Math.abs(drawn[0].x-x-100)<1e-8);assert(direct.ankerPunt(directFlight).x>a0.x+200);
-projection='globe';center={lng:-175.5,lat:-52.1};listeners.get('move')();assert.equal(drawn.length,0);assert.equal(direct.ankerPunt(directFlight),null);
-center={lng:4.5,lat:52.1};projection='mercator';listeners.get('move')();assert(drawn.length);
+cameraOffset=100;emit('move');assert(Math.abs(drawn[0].x-x-100)<1e-8);assert(direct.ankerPunt(directFlight).x>a0.x+200);
+projection='globe';center={lng:-175.5,lat:-52.1};emit('move');assert.equal(drawn.length,0);assert.equal(direct.ankerPunt(directFlight),null);
+center={lng:4.5,lat:52.1};projection='mercator';emit('move');assert(drawn.length);
 direct.thema(false);assert.deepEqual(iconTheme,[true,true,false,false]);assert.equal(sources.size,0);
-direct.zicht(false);const stopped=clears;advance(5000);listeners.get('move')();assert.equal(clears,stopped);assert.equal(direct.kiesPunt({x:145,y:104}),null);assert.equal(pending.size,0);
+direct.zicht(false);const stopped=clears;advance(5000);emit('move');assert.equal(clears,stopped);assert.equal(direct.kiesPunt({x:145,y:104}),null);assert.equal(pending.size,0);
 direct.zicht(true);assert(drawn.length);advance(200000);const staleDraws=clears;advance(1000);assert.equal(clears,staleDraws);assert.equal(pending.size,0);
 direct.destroy();assert.equal(removed,1);assert.equal(listeners.size,0);assert.equal(sources.size,0);delete globalThis.document;delete globalThis.window;map.project=origProject;
 console.log('Vector live: bestaande vliegtuigiconen, bounded voorspelling, gemeten OV, statische AIS/wind, radar URL/ordering, selectie/anker, hide/destroy zonder provider of GPU: OK');

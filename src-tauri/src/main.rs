@@ -7,6 +7,7 @@ mod assignment_action;
 mod sam;
 mod hermes;
 mod phonic;
+mod greeting_cache;
 mod hue_voice;
 mod agenda_voice;
 mod notes_voice;
@@ -2104,6 +2105,11 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
         (Method::POST,"/native/phonic/test-connection") => {
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
             let Ok(Json(a))=Json::<phonic::Start>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::test_connection(a).await
+        }
+        (Method::POST,"/native/phonic/greeting") => {
+            let Ok(Json(a))=Json::<phonic::Start>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            let cookie=gskin.sessie().await.lock().await.clone();if !work_owner_matches(&cookie,&a.account){return StatusCode::FORBIDDEN.into_response()}
+            phonic::greeting(a).await
         }
         (Method::POST,"/native/phonic/melding") => {
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
