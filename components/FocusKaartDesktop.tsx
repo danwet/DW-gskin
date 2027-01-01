@@ -239,11 +239,14 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
   const wisRustProbe=()=>{if(rustProbe.current){clearTimeout(rustProbe.current);rustProbe.current=null;}};
   const cancelFlight=()=>{flightVersie.current++;wisRustProbe();if(flight.current){clearTimeout(flight.current);flight.current=null;}};
   const geefRustVrij=()=>{if(!rustVluchtWacht.current||actiefRef.current)return;rustVluchtWacht.current=false;wisRustProbe();onRustGereedRef.current?.();};
-  const vlieg=(doel:KaartDoel,delay=0,direct=false)=>{
+  const vlieg=(doel:KaartDoel,delay=0)=>{
     cancelFlight();setLabel(doel.label??'Kaart');const versie=flightVersie.current;
-    flight.current=setTimeout(()=>{flight.current=null;const v=viewer.current;const duur=reduced()||direct?0:RUST_VLUCHT_SEC;
+    flight.current=setTimeout(()=>{flight.current=null;const v=viewer.current;const duur=reduced()?0:RUST_VLUCHT_SEC;
       if(!v){if(versie===flightVersie.current)geefRustVrij();return;}
       if(doel.rustCamera&&!actiefRef.current&&(!zichtbaar.current||vergrendeld.current||webPrivacy.current||document.visibilityState!=='visible')){rustGpsWacht.current=true;return;}
+      // A fresh location can arrive during the closing fade. Restore the same
+      // frozen camera pose at the latest live centre, without restarting the fade.
+      if(delay>0&&doel.rustCamera&&!actiefRef.current&&rustCamera.current){doel=rustCameraDoel(rustCamera.current,locatie.current);rustGpsDoel.current=doel;}
       if(!rustVluchtWacht.current||actiefRef.current){v.vlieg(doel,duur);return;}
       const van=v.cameraStand();const actueel=()=>versie===flightVersie.current&&viewer.current===v&&!actiefRef.current&&rustVluchtWacht.current;
       // Actual moveend/complete is the fallback if the camera has not yet
@@ -283,8 +286,8 @@ export function FocusKaart({account,verborgen,privacyOccluded,rustKlikVrij=true,
     const wijzig=(e:Event)=>{const d=(e as CustomEvent<KaartZoomEvent>).detail;if(d?.account?.trim().toLowerCase()!==account.trim().toLowerCase())return;const oud=zoomVoorkeur.current;zoomVoorkeur.current=d.zoom;const veld=actiefRef.current&&voorkeur.current.basis==='kaart'?'straat':!actiefRef.current?'rust':null;if(veld&&oud[veld]!==d.zoom[veld]){zoomWacht.current={veld,versie:flightVersie.current};schedule();}};
     window.addEventListener(KAART_ZOOM_EVENT,wijzig);document.addEventListener('visibilitychange',schedule);schedule();return()=>{window.removeEventListener(KAART_ZOOM_EVENT,wijzig);document.removeEventListener('visibilitychange',schedule);if(frame)cancelAnimationFrame(frame);};
   },[account,klaar,beschikbaar,verborgen,privacyOccluded,actief,label,gps,kaartLocatieVerouderd]);
-  // Preserve the existing close fade before restoring the frozen position.
-  const terug=(sluiten=false)=>{const camera=rustCamera.current;const doel=!actiefRef.current&&camera?rustCameraDoel(camera,locatie.current):locatieDoel();if(doel){if(!actiefRef.current&&camera)rustStartUitgevoerd.current=true;if(actiefRef.current&&camera&&geldigPunt(locatie.current??laatstBekendeKaart.current))vlieg({...doel,hoogte:camera.hoogte,rustCamera:{richting:0,helling:0,vectorZoom:camera.vectorZoom}});else if(sluiten&&camera){viewer.current?.annuleerVlucht();vlieg(doel,680,true);}else vlieg(doel);}else geefRustVrij();};
+  // Let the existing close fade begin before flying to the frozen position.
+  const terug=(sluiten=false)=>{const camera=rustCamera.current;const doel=!actiefRef.current&&camera?rustCameraDoel(camera,locatie.current):locatieDoel();if(doel){if(!actiefRef.current&&camera)rustStartUitgevoerd.current=true;if(actiefRef.current&&camera&&geldigPunt(locatie.current??laatstBekendeKaart.current))vlieg({...doel,hoogte:camera.hoogte,rustCamera:{richting:0,helling:0,vectorZoom:camera.vectorZoom}});else if(sluiten&&camera){viewer.current?.annuleerVlucht();vlieg(doel,180);}else vlieg(doel);}else geefRustVrij();};
   const bevries=()=>{const v=viewer.current;if(!v||!rendererGereed.current||!actiefRef.current||laagBezig||!beschikbaar||webPrivacy.current||vergrendeld.current||document.visibilityState!=='visible')return;const camera=bewaarRustCamera(account,v.cameraStand());if(camera){rustCamera.current=camera;setFreezeMelding('Rustweergave vastgelegd');}else setFreezeMelding('Rustweergave niet opgeslagen');clearTimeout(freezeTimer.current);freezeTimer.current=setTimeout(()=>setFreezeMelding(''),2400);};
   // The initial OS fix may arrive through the unlock/visibility callback
   // before the vector style has loaded. Keep that idle camera intent rather

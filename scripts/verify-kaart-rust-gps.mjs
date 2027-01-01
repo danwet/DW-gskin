@@ -12,8 +12,9 @@ assert.deepEqual(beslisRustGps({...rust,gereed:true,gewijzigd:true}),{wacht:fals
 assert.deepEqual(beslisRustGps({...rust,gereed:true,zichtbaar:false,wacht:true}),{wacht:true,vlieg:false});
 assert.deepEqual(beslisRustGps({...rust,gereed:true,actief:true,wacht:true}),{wacht:false,vlieg:false});
 assert.deepEqual(beslisRustGps({...rust,gereed:true,geldig:false,wacht:true}),{wacht:false,vlieg:false});
-const s=readFileSync('components/FocusKaartDesktop.tsx','utf8');assert.match(s,/locatie\.current=p;laatstBekendeKaart\.current=null;setKaartLocatieVerouderd\(false\);setGps\(true\);bevestigd=true;\s*werkRustGpsBij\(moved\)/);assert.match(s,/rendererGereed\.current=!!actual;[^\n]+werkRustGpsBij\(false\)/);assert.match(s,/if\(actief\)\{rustGpsWacht\.current=false;rustVluchtWacht\.current=false;wisRustProbe\(\);\}else\{if\(wasActief\)rustVluchtWacht\.current=true;setMenu\(false\);wisWerkroute\(false\);terug\(\);\}/);assert.match(s,/else werkRustGpsBij\(true\)/);
-console.log('OK: startup GPS before/after renderer ready, same fix flush once, lock/visibility, active cancellation and invalid GPS fallback. Existing active-to-rest path unchanged.');
+const s=readFileSync('components/FocusKaartDesktop.tsx','utf8');assert.match(s,/locatie\.current=p;laatstBekendeKaart\.current=null;setKaartLocatieVerouderd\(false\);setGps\(true\);bevestigd=true;rustBronAfgerond\.current=true;\s*werkRustGpsBij\(moved\)/);assert.match(s,/rendererGereed\.current=!!actual;[^\n]+werkRustGpsBij\(false\)/);assert.match(s,/if\(actief\)\{rustGpsWacht\.current=false;rustVluchtWacht\.current=false;wisRustProbe\(\);\}else\{if\(wasActief\)rustVluchtWacht\.current=true;setMenu\(false\);wisWerkroute\(false\);if\(wasActief\|\|rendererGereed\.current\)terug\(wasActief\);\}/);assert.match(s,/else werkRustGpsBij\(true\)/);
+assert.match(s,/if\(delay>0&&doel\.rustCamera&&!actiefRef\.current&&rustCamera\.current\)\{doel=rustCameraDoel\(rustCamera\.current,locatie\.current\);rustGpsDoel\.current=doel;\}/);
+console.log('OK: startup GPS before/after renderer ready, same fix flush once, lock/visibility, active cancellation and invalid GPS fallback. Active-to-rest restores the frozen camera after the configured fade.');
 
 // Settings navigation unmounts the board, not the signed-in native session.
 // A theme-independent session fix survives, but not logout, lock or expiry.

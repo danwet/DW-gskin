@@ -57,6 +57,13 @@ try {
   await click('Mijn omgeving');await wait(`window.vluchten.at(-1)?.rustCamera?.vectorZoom===16.5`);assert.deepEqual(await js(`(()=>{const v=window.vluchten.at(-1);return [v.lat,v.lon,v.rustCamera.richting,v.rustCamera.helling]})()`),[52.1,4.9,0,0]);
   await click('Terug naar briefjes');await wait(`window.vluchten.at(-1)?.lat===52.1&&window.vluchten.at(-1)?.rustCamera?.helling===43`);await js('document.documentElement.classList.add("dark")');assert.equal(await js('window.vluchten.at(-1).lat'),52.1);
   await js('window.fixtureGps={lat:53.2,lon:5.2};document.dispatchEvent(new Event("visibilitychange"))');if(platform==='native'){await wait(`window.vluchten.at(-1)?.lat===53.2`);assert.equal(await js('window.vluchten.at(-1).rustCamera.helling'),43);}
+  if(platform==='native'){
+    await click('Kaart bekijken');await wait('window.proef.actief');
+    // Change GPS while the existing 180ms close fade is still pending.
+    await js('window.proef.onActief(false);setTimeout(()=>{window.fixtureGps={lat:54.2,lon:5.3};document.dispatchEvent(new Event("visibilitychange"))},35)');
+    await wait('!window.proef.actief&&window.vluchten.at(-1)?.lat===54.2&&window.vluchten.at(-1)?.rustCamera?.helling===43');
+    assert.equal(await js('window.flightTrace.at(-1).duration'),2.1);
+  }
   await cdp('Page.navigate',{url:'http://127.0.0.1:'+server.address().port+'/?rest=1&delayed=1'+(platform==='web'?'&web=1':'')});await wait(`window.proef?.klaar&&!window.proef.actief&&window.vluchten.at(-1)?.rustCamera?.vectorZoom===16.5&&window.vluchten.at(-1)?.lat===52.1`);assert.equal(await js('window.vluchten.at(-1).rustCamera.helling'),43);await new Promise(r=>setTimeout(r,300));const trace=await js('window.flightTrace');assert.equal(trace.length,1,JSON.stringify(trace));assert.equal(trace[0].from.hoogte,18000000);assert.equal(trace[0].duration,2.1);assert.equal(trace[0].target.lat,52.1);assert.equal(trace[0].target.rustCamera.vectorZoom,16.5);
   await cdp('Page.navigate',{url:'http://127.0.0.1:'+server.address().port+'/?rest=1&nogps=1&delayed=1'+(platform==='web'?'&web=1':'')});await wait(`window.proef?.klaar&&!window.proef.actief&&window.vluchten.at(-1)?.rustCamera?.vectorZoom===16.5&&window.vluchten.at(-1)?.lat===48.2`);assert.equal(await js('window.vluchten.at(-1).rustCamera.helling'),43);await new Promise(r=>setTimeout(r,300));const traceFallback=await js('window.flightTrace');assert.equal(traceFallback.length,1,JSON.stringify(traceFallback));assert.equal(traceFallback[0].from.hoogte,18000000);assert.equal(traceFallback[0].duration,2.1);assert.equal(traceFallback[0].target.lat,48.2);
   // With only the actual saved decorative fallback center, opening streets
