@@ -6,6 +6,9 @@
 #import <stdatomic.h>
 #import <math.h>
 #import "phonic_aec.h"
+#import "FishRealtime.h"
+extern int focus_fish_allowed(void);
+extern void focus_fish_event(const char *, unsigned);
 #import "scherm_meekijken.h"
 
 // All state and network callbacks are serialized on the main queue. The audio
@@ -515,6 +518,8 @@ static id takePhonicSendUnit(NSMutableArray *queue){
 
 @interface GskinPhonic : NSObject <NSURLSessionTaskDelegate>
 @property BOOL armed,live,ready,ending,speechEnded,wakeStopped,connecting,dictating,remote,workLive,workAnswerAllowed;
+@property(nonatomic,strong) FocusFishRealtime *fish;
+@property BOOL fishRearm;
 @property unsigned remoteVoiceRun;
 @property uint64_t workCaptureFrames,workVoiceFrames,workProviderTurns;
 @property double workMicPeak;
@@ -680,6 +685,7 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
     if(!self.idleListenTimer)[self armIdleListenTimer:idleListenSeconds];
 }
 - (void)syncDailyUsage:(BOOL)force {
+    if(self.fish)return;
     if(!self.live||!self.billingOpened||!self.meterWall||!self.activeAccount.length)return;
     double now=NSProcessInfo.processInfo.systemUptime,elapsed=now-self.meterTick;
     if(elapsed<=0||(!force&&elapsed<1.0))return;
@@ -689,6 +695,7 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
     self.meterWall=[self.meterWall dateByAddingTimeInterval:elapsed];self.meterTick=now;
 }
 - (void)billingSync {
+    if(self.fish)return;
     BOOL silent=self.ready&&!self.userSpeaking&&![self.state isEqual:@"speaking"];
     [self syncDailyUsage:(silent!=(self.billingSilenceSince>0))];
     if(!self.live||!self.ready||!self.billingOpened)return;
@@ -713,6 +720,7 @@ static NSTimeInterval localIdleRemaining(NSTimeInterval now,NSTimeInterval voice
 - (void)setPhase:(NSString*)phase message:(NSString*)message {
     BOOL same=[self.state isEqualToString:phase];self.state=phase;
     [self billingSync];[self updateIdleListenTimer];
+    if(self.fish){focus_fish_event(phase.UTF8String,0);return;}
     if(same&&!message.length)return;
     NSMutableDictionary *event=[@{@"type":@"state",@"state":phase,@"message":message?:@"",@"active":@(self.live),@"armed":@(self.armed),@"remote":@(self.remote)} mutableCopy];
     if(!self.remote)event[@"callback"]=@(self.callbackCall&&self.live);
@@ -1030,8 +1038,8 @@ static AVAudioPCMBuffer *unplayedSuffix(AVAudioPCMBuffer *b,AVAudioFrameCount co
     NSInteger result=[self.sender enqueue:unit];
     if(result<0){self.closeCause=@"send_queue_full";[self stop:YES reason:@"De spraakbuffer raakte vol. Probeer opnieuw."];}
 }
-- (void)send:(NSDictionary*)object {[self sendUnit:object];}
-- (void)sendPCM:(NSData*)pcm {[self sendUnit:pcm];}
+- (void)send:(NSDictionary*)object {if(self.fish&&![object[@"type"] isEqual:@"session.update"])return;[self sendUnit:object];}
+- (void)sendPCM:(NSData*)pcm {if(self.fish){if(!focus_fish_allowed()){[self stop:NO reason:nil];return;}NSDictionary*m=[self.fish audioAppend:pcm];if(m)[self sendUnit:m];return;}[self sendUnit:pcm];}
 - (BOOL)startAudio {
     atomic_store(&lastReceivedPeak,0);atomic_store(&lastMixerPeak,0);atomic_store(&lastReceivedFrames,0);atomic_store(&lastMixerFrames,0);
     atomic_store(&lastMicFrames,0);atomic_store(&lastSentFrames,0);atomic_store(&lastMutedFrames,0);atomic_store(&lastMicPeak,0);atomic_store(&lastUserTurns,0);atomic_store(&lastAudibleFrames,0);atomic_store(&lastQuietFrames,0);atomic_store(&lastReferenceFrames,0);atomic_store(&lastAECFrames,0);atomic_store(&lastCleanPeak,0);atomic_store(&localCaptureFrames,0);atomic_store(&lastEchoDelayMs,0);atomic_store(&lastEchoOnlyFrames,0);atomic_store(&lastPlaybackGaps,0);atomic_store(&lastPlaybackGapMs,0);atomic_store(&lastNoiseGateFrames,0);atomic_store(&lastIdleOutputFrames,0);atomic_store(&lastNoiseGateGain,1);atomic_store(&lastNoiseFloorDb,-65);FocusNoiseGate gate;focus_noise_gate_reset(&gate);self.captureGate=gate;self.captureNoiseProcessor=self.calibrating?NULL:focus_webrtc_noise_new();atomic_store(&lastDenoiseActive,self.captureNoiseProcessor?1:0);self.outputNoiseProcessor=self.calibrating?NULL:focus_webrtc_output_new();atomic_store(&lastOutputDenoiseActive,self.outputNoiseProcessor?1:0);atomic_store(&lastOutputDenoiseFrames,0);atomic_store(&lastLiveGain,1);atomic_store(&lastMaxGain,1);atomic_store(&lastStreamLocked,0);atomic_store(&lastConfirmedInterrupts,0);atomic_store(&lastCancelledInputs,0);
@@ -1262,6 +1270,7 @@ static AVAudioPCMBuffer *unplayedSuffix(AVAudioPCMBuffer *b,AVAudioFrameCount co
     emit(@{@"type":@"offer_playback_complete",@"account":self.activeAccount?:@""});
 }
 - (void)confirmAssignmentPromptPlayback {
+    if(self.fish)return;
     if(self.remote||!self.assignmentPromptID||!self.assignmentPromptRendered||!self.speechEnded||self.pendingFrames>0)return;
     NSString *prompt=self.assignmentPromptID;self.assignmentPromptID=nil;self.assignmentPromptRendered=NO;
     emit(@{@"type":@"assignment_prompt_played",@"account":self.activeAccount?:@"",@"confirmation_id":prompt});
@@ -1347,9 +1356,21 @@ static BOOL playbackDrainDue(double now,double deadline,double lastChunk,double 
     [socket receiveMessageWithCompletionHandler:^(NSURLSessionWebSocketMessage *msg,NSError *err){
         onMain(^{
             GskinPhonic *p=weak; if(!p||p.socket!=socket)return;
-            if(err){[p stop:YES reason:@"Phonic-verbinding gesloten."];return;}
+            if(err){[p stop:YES reason:p.fish?@"Fish-verbinding gesloten.":@"Phonic-verbinding gesloten."];return;}
             NSData *data=msg.string?[msg.string dataUsingEncoding:NSUTF8StringEncoding]:msg.data;
             NSDictionary *j=data.length<1024*1024?[NSJSONSerialization JSONObjectWithData:data options:0 error:nil]:nil;
+            if(p.fish){
+                if(!focus_fish_allowed()||![j isKindOfClass:NSDictionary.class]){[p stop:NO reason:@"Fish-test afgesloten."];return;}
+                NSDictionary *action=[p.fish handle:j monotonic:NSProcessInfo.processInfo.systemUptime];NSString*kind=action[@"kind"];
+                if([kind isEqual:@"fail"]){[p stop:YES reason:@"Fish-testconfiguratie of protocol geweigerd."];return;}
+                if([kind isEqual:@"send"])[p send:action[@"message"]];
+                else if([kind isEqual:@"ready"]){p.ready=YES;[p setPhase:@"listening" message:nil];}
+                else if([kind isEqual:@"interrupt"]){p.userSpeaking=YES;p.awaitingReply=NO;[p interrupt];[p setPhase:@"listening" message:nil];}
+                else if([kind isEqual:@"thinking"]){p.userSpeaking=NO;p.awaitingReply=YES;[p setPhase:@"thinking" message:nil];}
+                else if([kind isEqual:@"audio"]){[p play:action[@"delta"]];}
+                else if([kind isEqual:@"drain"]){p.awaitingReply=NO;[p finishOutputNoise];p.speechEnded=YES;if(!p.pendingFrames)[p setPhase:@"listening" message:nil];else [p checkPlaybackDrain];}
+                [p receive];return;
+            }
             if([j isKindOfClass:NSDictionary.class]){
                 NSString *type=j[@"type"];
                 if([type isEqual:@"conversation_created"]){
@@ -1688,6 +1709,20 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
     if(elapsed<4.0||self.zeroRecoveryAttempted)return;
     self.zeroRecoveryAttempted=YES;self.zeroRecoveryRequested=YES;[self refreshAudioRoute];
 }
+- (void)startFish:(NSString*)token voice:(NSString*)voice duration:(unsigned)duration {
+    if((duration!=60&&duration!=180&&duration!=300)||self.live||self.connecting||self.dictating||self.calibrating||localVoiceTest||!focus_fish_allowed()){focus_fish_event("busy",0);return;}
+    FocusFishRealtime *protocol=[[FocusFishRealtime alloc]initWithVoice:voice];if(!protocol){focus_fish_event("error",0);return;}
+    self.fish=protocol;self.fishRearm=self.armed;self.armed=NO;self.remote=NO;self.workLive=NO;self.activeAccount=nil;self.offerQuestion=NO;self.sayWelcomeAwaiting=NO;self.sayWelcomePending=NO;self.screenHandoff=nil;self.assignmentPromptID=nil;self.assignmentPromptRendered=NO;self.pendingTools=nil;self.interactiveCaptureGuard=YES;
+    self.live=YES;self.connecting=YES;self.ready=NO;self.ending=NO;self.userSpeaking=NO;self.awaitingReply=NO;self.lastLocalVoiceAt=0;self.lastCaptureAt=0;self.speechEnded=NO;NSUInteger g=++self.generation;[self stopAudio];[self setPhase:@"connecting" message:nil];
+    [self micPermission:^(BOOL ok){if(!self.fish||self.generation!=g)return;if(!ok||!focus_fish_allowed()){[self stop:YES reason:@"Microfoontoegang ontbreekt."];return;}
+        [self waitForWakeRelease:g until:NSProcessInfo.processInfo.systemUptime+3 completion:^(BOOL released){if(!self.fish||self.generation!=g)return;if(!released||!focus_fish_allowed()||![self startAudio]){[self stop:YES reason:@"Audioapparaat niet beschikbaar."];return;}
+            [self waitForCapture:g until:NSProcessInfo.processInfo.systemUptime+1.5 then:^{if(!self.fish||self.generation!=g)return;if(!focus_fish_allowed()){[self stop:YES reason:@"Fish-test geannuleerd."];return;}
+                NSMutableURLRequest*r=[NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"wss://api.fish.audio/v1/realtime?model=realtime-1-mini"]];[r setValue:[@"Bearer " stringByAppendingString:token] forHTTPHeaderField:@"Authorization"];NSOperationQueue*q=[NSOperationQueue new];q.maxConcurrentOperationCount=1;self.session=[NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration delegate:self delegateQueue:q];self.socket=[self.session webSocketTaskWithRequest:r];NSURLSessionWebSocketTask*socket=self.socket;__weak GskinPhonic*weak=self;self.sender=[[FocusPhonicSender alloc]initWithSocket:socket failure:^{onMain(^{GskinPhonic*p=weak;if(p&&p.fish&&p.socket==socket&&p.generation==g)[p stop:YES reason:@"Fish-verbinding onderbroken."];});}];double started=NSProcessInfo.processInfo.systemUptime;[self.socket resume];[self receive];
+                self.timer=[NSTimer scheduledTimerWithTimeInterval:.25 repeats:YES block:^(NSTimer*t){GskinPhonic*p=weak;if(!p||!p.fish||p.generation!=g){[t invalidate];return;}double elapsed=NSProcessInfo.processInfo.systemUptime-started;if(!focus_fish_allowed()||elapsed>=duration){[p stop:YES reason:nil];return;}if(!p.ready&&elapsed>12){[p stop:YES reason:@"Fish reageert niet."];return;}if(!p.routeRefreshQueued)[p refreshAudioRoute];[p updateIdleListenTimer];}];
+            }];
+        }];
+    }];
+}
 - (void)start:(NSString*)key config:(NSDictionary*)config account:(NSString*)account limit:(NSInteger)limit resetDay:(NSInteger)resetDay remote:(BOOL)remote offer:(BOOL)offer wakeWanted:(BOOL)wakeWanted sayWelcome:(BOOL)sayWelcome {
     if(self.live||self.dictating||self.calibrating)return;
     self.interactiveCaptureGuard=sayWelcome&&!remote&&!offer;self.captureHasNonzero=NO;self.readyCaptureNonzero=NO;self.zeroRecoveryAttempted=NO;self.zeroRecoveryRequested=NO;self.zeroCaptureSince=0;
@@ -1749,6 +1784,8 @@ static BOOL toolResultMatches(NSDictionary *pending,NSString *tid,id resultGener
     if(self.remote)connect(YES);else [self micPermission:connect];
 }
 - (void)stop:(BOOL)rearm reason:(NSString *)reason {
+    if(self.fish){NSUInteger billed=[self.fish finishAt:NSProcessInfo.processInfo.systemUptime];BOOL restore=self.fishRearm&&rearm; ++self.generation;self.live=NO;self.ready=NO;self.connecting=NO;self.userSpeaking=NO;self.awaitingReply=NO;self.ending=NO;[self.idleListenTimer invalidate];self.idleListenTimer=nil;[self.timer invalidate];self.timer=nil;[self.sender close];self.sender=nil;NSURLSessionWebSocketTask *socket=self.socket;self.socket=nil;[socket cancelWithCloseCode:NSURLSessionWebSocketCloseCodeNormalClosure reason:nil];[self.session finishTasksAndInvalidate];self.session=nil;[self stopAudio];self.fish=nil;self.fishRearm=NO;self.armed=restore;self.state=@"idle";focus_fish_event(reason.length?"error":"ended",(unsigned)billed);if(restore)[self beginWake];return;}
+
     if(self.calibrating){self.armed=rearm&&self.armed;[self finishCalibration:@"Kalibratie gestopt."];return;}
     [self syncDailyUsage:YES];
     BOOL wasLive=self.live,engineRunning=self.engine.isRunning;NSString*cause=safeCloseCause(reason,self.closeCause);
@@ -1913,8 +1950,10 @@ static void start_phonic(const char *key,const char *config,const char *account,
     BOOL offer=[c[@"focus_notification_offer"] boolValue],wakeWanted=[c[@"focus_rearm_wake"] boolValue],sayWelcome=[c[@"focus_live_say_welcome"] boolValue],callback=!remote&&[c[@"focus_live_callback"] boolValue];NSMutableDictionary*provider=[c mutableCopy];[provider removeObjectForKey:@"focus_notification_offer"];[provider removeObjectForKey:@"focus_rearm_wake"];[provider removeObjectForKey:@"focus_live_say_welcome"];[provider removeObjectForKey:@"focus_live_callback"];
     BOOL wakeTriggered=!remote&&[c[@"focus_wake_trigger"] boolValue];
     [provider removeObjectForKey:@"focus_wake_trigger"];
-    onMain(^{if((offer&&!focus_phonic_offer_allowed())||(callback&&!focus_phonic_callback_allowed())){emit(@{@"type":@"state",@"state":@"idle",@"active":@NO,@"armed":@(instance().armed)});return;}GskinPhonic*p=instance();if(work&&(p.live||p.dictating||p.calibrating)){emit(@{@"type":@"state",@"state":@"error",@"active":@NO,@"remote":@YES,@"remote_id":@(workId),@"cause":@"local_busy"});return;}if(!p.live&&!p.dictating&&!p.calibrating)p.wakeTriggered=wakeTriggered;p.callbackCall=callback;p.callbackResumed=NO;[p setWorkLive:work];[p setWorkLiveId:workId];[p setWorkAnswerAllowed:work];[p setRemoteVoiceRun:0];[p setWorkSayId:nil];[p setWorkSayText:nil];[p setWorkSayInFlight:NO];[p setWorkAudioSeen:NO];[p start:k config:provider account:a limit:limit resetDay:resetDay remote:remote offer:offer wakeWanted:wakeWanted sayWelcome:sayWelcome];});
+    onMain(^{if((offer&&!focus_phonic_offer_allowed())||(callback&&!focus_phonic_callback_allowed())){emit(@{@"type":@"state",@"state":@"idle",@"active":@NO,@"armed":@(instance().armed)});return;}GskinPhonic*p=instance();if(p.fish){return;}if(work&&(p.live||p.dictating||p.calibrating)){emit(@{@"type":@"state",@"state":@"error",@"active":@NO,@"remote":@YES,@"remote_id":@(workId),@"cause":@"local_busy"});return;}if(!p.live&&!p.dictating&&!p.calibrating)p.wakeTriggered=wakeTriggered;p.callbackCall=callback;p.callbackResumed=NO;[p setWorkLive:work];[p setWorkLiveId:workId];[p setWorkAnswerAllowed:work];[p setRemoteVoiceRun:0];[p setWorkSayId:nil];[p setWorkSayText:nil];[p setWorkSayInFlight:NO];[p setWorkAudioSeen:NO];[p start:k config:provider account:a limit:limit resetDay:resetDay remote:remote offer:offer wakeWanted:wakeWanted sayWelcome:sayWelcome];});
 }
+void gskin_fish_start(const char*token,const char*voice,unsigned duration){NSString*t=token?@(token):@"",*v=voice?@(voice):@"";onMain(^{[instance() startFish:t voice:v duration:duration];});}
+void gskin_fish_stop(void){onMain(^{if(instance().fish)[instance() stop:YES reason:nil];});}
 void gskin_phonic_start(const char *key,const char *config,const char *account,int limit,int resetDay){start_phonic(key,config,account,limit,resetDay,NO,NO,0);}
 void gskin_phonic_remote_start(const char *key,const char *config,const char *account,int limit,int resetDay){start_phonic(key,config,account,limit,resetDay,YES,NO,0);}
 void gskin_phonic_work_live_start(const char *key,const char *config,const char *account,int limit,int resetDay,uint64_t workId){start_phonic(key,config,account,limit,resetDay,YES,YES,workId);}

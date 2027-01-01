@@ -4,6 +4,7 @@ import {AudioLines, ExternalLink, Mic, MicOff, ShieldCheck, Wallet, Radio} from 
 import {useApp} from "./AppProvider";
 import {openAudioContext} from "@/lib/geluid";
 import {leesSamKarakter} from "@/lib/sam-karakter";
+import FishRealtimeSettings from "@/components/FishRealtimeSettings";
 import {leesPhonicBilling,phonicBillingDisplay,PHONIC_BILLING_EVENT} from "@/lib/phonic-billing";
 import {leesPhonicConfig,bewaarPhonicConfig,PHONIC_CONFIG_EVENT,PHONIC_DEFAULT,phonicPost,phonicRemotePost,phonicStatus,budgetPhonic,phonicResetDatum,startPhonic,stopPhonic,usePhonicState,isPhonicActief,type PhonicConfig} from "@/lib/phonic-live";
 
@@ -224,6 +225,7 @@ export function PhonicInstellingenPaneel({desktop,owner,view}:{desktop:boolean;o
   const blocked=!desktop||!owner;
   return <section className="space-y-3" aria-label="Phonic-1.1">
     <p className={label+" px-1"}>Live spraak · Focus 3.0</p>
+    {gesprekView&&<FishRealtimeSettings owner={owner} desktop={desktop}/>}
     <div className={card+" p-4 space-y-3"}>
       <div className="flex items-start gap-3">
         <div className="grid size-11 shrink-0 place-items-center rounded-xl border border-[var(--line)]" style={{color:accent}}><AudioLines size={22}/></div>

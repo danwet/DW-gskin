@@ -11,6 +11,12 @@ use std::time::{Duration,Instant};
 
 const SERVICE:&str="me.danwet.gskin.phonic";
 static ACTIVE:AtomicBool=AtomicBool::new(false);
+static FISH_RESERVED:AtomicBool=AtomicBool::new(false);
+static VOICE_LEASE:Mutex<()>=Mutex::new(());
+pub(crate) fn reserve_fish_lease()->bool{if DICTATING.load(Ordering::Acquire)||crate::sam::actuele_spraak()||unsafe{gskin_phonic_calibrating()}!=0||unsafe{gskin_phonic_test_voice_active()}!=0{return false}let Ok(_lease)=VOICE_LEASE.lock()else{return false};if ACTIVE.load(Ordering::Acquire)||DICTATING.load(Ordering::Acquire){return false}FISH_RESERVED.store(true,Ordering::Release);ACTIVE.store(true,Ordering::Release);true}
+pub(crate) fn release_fish_lease(){if let Ok(_lease)=VOICE_LEASE.lock(){if FISH_RESERVED.swap(false,Ordering::AcqRel){ACTIVE.store(false,Ordering::Release);}}wake_current_research_continuation();}
+fn reserve_phonic_lease()->bool{let Ok(_lease)=VOICE_LEASE.lock()else{return false};if FISH_RESERVED.load(Ordering::Acquire)||DICTATING.load(Ordering::Acquire){return false}!ACTIVE.swap(true,Ordering::AcqRel)}
+
 // An explicit, successful OS approval is valid for this running app only.
 static KEY_CACHE:Mutex<Option<(String,String)>>=Mutex::new(None);
 static REMOTE:Mutex<Option<(u64,mpsc::Sender<Value>)>>=Mutex::new(None);
@@ -853,7 +859,7 @@ fn reset_default()->i32{1}
 pub fn dictation(a:Dictation)->Response{
     if identity(&a.account).is_none(){return error(StatusCode::BAD_REQUEST,"Geen geldig account.")}
     if a.start&&(actief()||crate::sam::actuele_spraak()){return error(StatusCode::CONFLICT,"Wacht tot Sam klaar is met spreken.")}
-    if a.start&&DICTATING.swap(true,Ordering::AcqRel){return error(StatusCode::CONFLICT,"Dicteren is al actief.")}
+    if a.start{let Ok(_lease)=VOICE_LEASE.lock()else{return error(StatusCode::CONFLICT,"Audio niet beschikbaar.")};if ACTIVE.load(Ordering::Acquire)||DICTATING.swap(true,Ordering::AcqRel){return error(StatusCode::CONFLICT,"Dicteren of een gesprek is al actief.")}}
     unsafe{gskin_brein_dictation(a.start as i32)};ok(json!({"ok":true}))
 }
 fn verified_phonic_identity(account:&str)->Option<String>{if !crate::verified_work_owner(account){return None}identity(account)}
@@ -1254,7 +1260,7 @@ fn start_kind_inner(a:Start,remote:Option<(u64,mpsc::Sender<Value>)>,prepared:Op
     if DICTATING.load(Ordering::Acquire){return Err((StatusCode::CONFLICT,"Stop eerst het dicteren in Het Brein."));}
     if crate::sam::actuele_spraak(){return Err((StatusCode::CONFLICT,"Wacht tot de lokale briefing klaar is."));}
     if prepared.as_ref().is_some_and(|(g,_)|!screen_job_current(*g)){return Err((StatusCode::CONFLICT,"Schermvraag geannuleerd."));}
-    if ACTIVE.swap(true,Ordering::AcqRel){return Err((StatusCode::CONFLICT,"Er loopt al een gesprek."));}
+    if !reserve_phonic_lease(){return Err((StatusCode::CONFLICT,"Er loopt al een gesprek."));}
     let rev=CALLBACK_REV.fetch_add(1,Ordering::AcqRel);
     if callback.as_ref().is_some_and(|p|p.rev!=rev||!crate::screen_lock::speech_permitted(true,p.screen,p.mute)){ACTIVE.store(false,Ordering::Release);return Err((StatusCode::CONFLICT,"Terugbelpoging verlopen."));}
     let is_callback=callback.is_some();if let Ok(mut slot)=CALLBACK_ACTIVE.lock(){*slot=callback.map(|mut p|{p.rev=rev.wrapping_add(1);p});}
@@ -2561,6 +2567,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
             }}
         }return;
     }
+    if FISH_RESERVED.load(Ordering::Acquire){return}
     if !work_event_current(expected,incoming,kind){return}
     let is_remote=v["remote"]==true||incoming.is_some()||REMOTE.lock().ok().is_some_and(|r|r.is_some());
     if v["type"]=="remote_text"{
@@ -3119,7 +3126,7 @@ async fn handle_assignment_decision(v:Value,is_remote:bool,expected_raw:u64,expe
                 }}}
             }
             if !active&&!is_remote{if let Some(p)=CALLBACK_ACTIVE.lock().ok().and_then(|mut p|p.take()){callback_missed(&p.owner);}}
-            let previous=ACTIVE.swap(active,Ordering::AcqRel);if previous&&!active{wake_current_research_continuation();}
+            let previous={let Ok(_lease)=VOICE_LEASE.lock()else{return};if FISH_RESERVED.load(Ordering::Acquire){return}ACTIVE.swap(active,Ordering::AcqRel)};if previous&&!active{wake_current_research_continuation();}
             if !is_remote&&active&&(!previous||v["state"]=="connecting"){crate::meld_sam_video_demping(true,Some("phonic"));}
             else if !is_remote&&!active&&previous&&!crate::sam::actuele_spraak(){crate::meld_sam_video_demping(false,None);}
             if let Ok(mut state)=STATE.lock(){*state=Some(v.clone());}

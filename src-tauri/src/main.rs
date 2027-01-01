@@ -7,6 +7,7 @@ mod assignment_action;
 mod sam;
 mod hermes;
 mod phonic;
+mod fish_realtime;
 mod greeting_cache;
 mod hue_voice;
 mod agenda_voice;
@@ -2135,6 +2136,11 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             if gskin.sessie().await.lock().await.is_empty(){return StatusCode::FORBIDDEN.into_response();}
             let Ok(Json(a))=Json::<phonic::Start>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};phonic::test_voice(a,true).await
         }
+        (Method::POST,"/native/fish-realtime") => {
+            let Ok(Json(a))=Json::<fish_realtime::Request>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
+            let cookie=gskin.sessie().await.lock().await.clone();let Some(generation)=work_owner_generation(&cookie,&a.account)else{return StatusCode::FORBIDDEN.into_response()};if screen_lock::locked(){return StatusCode::FORBIDDEN.into_response()}
+            fish_realtime::handle(a,generation).await
+        }
         (Method::POST,"/native/phonic/start") => {
             let Ok(Json(a))=Json::<phonic::Start>::from_request(request,&gskin).await else{return StatusCode::BAD_REQUEST.into_response()};
             if a.explicit_notes_call(){let cookie=gskin.sessie().await.lock().await.clone();if let Some(owner)=gskin.notes_owner(&cookie).filter(|o|o==&a.account.trim().to_ascii_lowercase()){gskin.ensure_notes_ready(&owner,&cookie).await;}}
@@ -2331,7 +2337,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 if !prior_limited&&!trace.quality_start(){return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"Kwaliteitscontrole kon niet veilig starten. Er is niets opgeslagen."})).into_response()}
                 if let notes_voice::Job::Create{title,subtitle,blocks,..}|notes_voice::Job::Replace{title,subtitle,blocks,..}=&mut job{
                     if prior_limited{*blocks=original.clone();quality_limited=true;}else{
-                    let mut verdict=if authoring{memo_quality::preflight_authored(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),210).await}else if let Some((ot,os,ob,scope,photo,date,prior_style))=redesign_original.as_ref(){memo_quality::preflight_redesign(&a.account,scope,ot,os,date,ob,prior_style.as_ref(),title,subtitle,blocks,design.as_ref().map(|d|&d.style),*photo,if background{55}else{3}).await}else{memo_quality::preflight(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),*research,if deep_memo{150}else if background&&new_research_memo{45}else if background{12}else{3}).await};
+                    let mut authored_objections=Vec::new();let mut verdict=if authoring{let review=memo_quality::preflight_authored(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),assignment_register::authoring_product_remaining(&a.account,&request_id).unwrap_or(0)).await;if !memo_writer::retain_authoring_review(&a.account,&request_id,&instruction,original,title,blocks,design.as_ref().map(|d|&d.style),&review){return failure("De exacte onafhankelijke auteurscontrole kon niet veilig worden bewaard. Er is niets opgeslagen.")}authored_objections=review.objections;review.verdict}else if let Some((ot,os,ob,scope,photo,date,prior_style))=redesign_original.as_ref(){memo_quality::preflight_redesign(&a.account,scope,ot,os,date,ob,prior_style.as_ref(),title,subtitle,blocks,design.as_ref().map(|d|&d.style),*photo,if background{55}else{3}).await}else{memo_quality::preflight(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),*research,if deep_memo{150}else if background&&new_research_memo{45}else if background{12}else{3}).await};
                     // One real corrective handoff: restore the verified
                     // original body, not invented claims or new web content.
                     if !authoring&&!redesign&&!verdict.passed()&&memo_quality::needs_corrective_review(&verdict,blocks!=original,deep_memo){
@@ -2339,8 +2345,8 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                         verdict=if deep_memo{memo_quality::clarify_preflight(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),*research,&verdict,90).await}else{memo_quality::preflight(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),*research,if background&&new_research_memo{18}else if background{5}else{1}).await};
                     }
                     match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
-                    if authoring&&!verdict.passed()&&design.is_some()&&verdict.codes.iter().any(|c|matches!(*c,"opdracht_onvolledig"|"bron_onvoldoende"|"feiten_afwijkend"|"onzekerheid_ontbreekt"|"titel_afwijkend"|"taal_onvoldoende")){
-                        if let Some(prefix_len)=blocks.len().checked_sub(original.len()).filter(|n|*n>0&&blocks[*n..]==original[..]){let prior=blocks[..prefix_len].to_vec();if let Some((new_title,revised))=memo_writer::prepare_authoring_correction(&a.account,&instruction,title,original,(&prior,&verdict.codes),assignment_register::authoring_product_remaining(&a.account,&request_id).unwrap_or(0)).await{*title=new_title;*blocks=revised;match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}verdict=memo_quality::preflight_authored(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),150).await;}}
+                    if authoring&&!verdict.passed()&&design.is_some()&&!authored_objections.is_empty()&&authored_objections.iter().any(|o|matches!(o.code.as_str(),"opdracht_onvolledig"|"bron_onvoldoende"|"feiten_afwijkend"|"onzekerheid_ontbreekt"|"titel_afwijkend"|"taal_onvoldoende")){
+                        if let Some(prefix_len)=blocks.len().checked_sub(original.len()).filter(|n|*n>0&&blocks[*n..]==original[..]){let prior=blocks[..prefix_len].to_vec();if let Some((new_title,revised))=memo_writer::prepare_authoring_correction(&a.account,&request_id,&instruction,title,original,(&prior,&authored_objections),assignment_register::authoring_product_remaining(&a.account,&request_id).unwrap_or(0)).await{*title=new_title;*blocks=revised;match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}let review=memo_quality::preflight_authored(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),assignment_register::authoring_product_remaining(&a.account,&request_id).unwrap_or(0)).await;if !memo_writer::retain_authoring_review(&a.account,&request_id,&instruction,original,title,blocks,design.as_ref().map(|d|&d.style),&review){return failure("De onafhankelijke controle van de bewaarde correctie kon niet veilig worden bevestigd. Er is niets opgeslagen.")}verdict=review.verdict;}}
                     }
                     if !verdict.passed(){
                         memo_quality::unresolved(&a.account,&verdict);
