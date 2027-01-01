@@ -1918,13 +1918,17 @@ fn reoffer_context(owner:&str)->Vec<String>{
 }
 /// Explicit native owner click in the existing assignment register; same
 /// atomic claim and existing authorized output, never a new assignment.
-pub(crate) fn retry_assignment_ui(owner:&str,reference:&str)->Result<(),&'static str>{
+pub(crate) fn retry_assignment_ui(owner:&str,reference:&str)->Result<&'static str,&'static str>{
     if !notes_background_ok(owner)||crate::screen_lock::locked(){return Err("De lokale eigenaarstoegang is niet beschikbaar.")}
     if actief(){return Err("Rond het huidige gesprek eerst af; er is niets opnieuw gestart.")}
     let raw=crate::assignment_register::snapshot_reference(owner,Some(reference));
+    if raw["assignments"].as_array().is_some_and(|rows|rows.iter().any(|r|r["reference"]==reference&&r["parent"].is_null()&&r["can_resume_prewrite_memo"]==true)){
+        if crate::assignment_register::resume_terminal_memo_prewrite(owner,reference){return Ok("queued")}
+        return Err("Dezelfde memo kan niet veilig worden hervat; er is niets opnieuw gezocht of opgeslagen.")
+    }
     if !raw["assignments"].as_array().is_some_and(|rows|rows.iter().any(|r|r["reference"]==reference&&r["parent"].is_null()&&r["can_retry"]==true)){return Err("Dezelfde opdracht is intussen gewijzigd of heeft al een voorbereid resultaat.")}
     let retry=crate::assignment_register::research_retry(owner,reference).ok_or("De oorspronkelijke opdracht kan niet veilig worden hervat.")?;
-    launch_native_retry(owner.to_owned(),reference,retry,None,false,true).map(|_|())
+    launch_native_retry(owner.to_owned(),reference,retry,None,false,true).map(|_|"running")
 }
 fn completed_reoffer_turn(s:&MemorySession,partial_turn:bool)->Option<&str>{
     (s.rule_done&&!s.input_discarded&&!partial_turn&&!s.input.trim().is_empty()).then_some(s.input.as_str())

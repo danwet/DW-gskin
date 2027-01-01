@@ -455,7 +455,7 @@ def scout_type(link):
     if domain in SCOUT_SOCIAL:return "ervaringsbericht"
     if any(host==x or host.endswith("."+x) for x in SCOUT_PRIMARY) or host.endswith((".gov",".gov.uk",".gc.ca")):return "primaire_bron"
     return "publicatie"
-def scout_candidates(results,query,check,local_review=None):
+def scout_candidates(results,query,check,local_review=None,sustained=False):
     terms={w for w in words(query) if len(w)>=3 and w not in SEARCH_FILLERS and w not in SCOUT_NOISE}
     experience=bool(set(words(query))&{"ervaring","ervaringen","review","reviews","reddit","mening","meningen","gebruikers","praktijkervaring","forum"})
     rows=[]
@@ -480,6 +480,17 @@ def scout_candidates(results,query,check,local_review=None):
         rank=(matches/max(1,len(terms)),kind=="primaire_bron",-position)
         rows.append((rank,domain,{"titel":title,"bron":text(urllib.parse.urlsplit(link).hostname,100),"url":link,"datum":date,"samenvatting_zoekresultaat":snippet,"bronstatus":"zoekfragment","brontype":kind}))
     rows.sort(key=lambda x:x[0],reverse=True);out=[];domains={};signatures=[]
+    if sustained:
+        # Distinct park pages can share a provider and syndicated/overlapping
+        # reports can have useful differences. Only canonical URL duplicates
+        # are safely recognizable at discovery; diversify before filling.
+        first=[];rest=[];seen_urls=set();seen_domains=set()
+        for _,domain,row in rows:
+            if row["url"] in seen_urls:continue
+            seen_urls.add(row["url"])
+            (rest if domain in seen_domains else first).append(row)
+            seen_domains.add(domain)
+        return (first+rest)[:10]
     for _,domain,row in rows:
         signature=set(words(row["titel"]+" "+row["samenvatting_zoekresultaat"]))
         if domains.get(domain,0)>=(2 if local_review else 1) or any(len(signature&old)/max(1,len(signature|old))>.76 for old in signatures):continue
@@ -1096,7 +1107,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
             successful+=1
             if raw:used.append(name)
             else:issues.append("geen_zoekresultaat");failure(provider,"geen_zoekresultaat")
-            candidates=scout_candidates(raw[:10],q if comparison and isinstance(refinements,list) and q in refinements else query,checker,local_review)
+            candidates=scout_candidates(raw[:10],q if comparison and isinstance(refinements,list) and q in refinements else query,checker,local_review,sustained=sustained)
         except Exception as exc:
             code,wait=search_error(exc);issues.append(code);failure(provider,code);blocked.add(provider);
             if provider!="tavily":cooldown(provider,wait)
@@ -1104,7 +1115,7 @@ def deep_scout_search(query,deadline,local_review=None,desired=5,progress=lambda
         fresh=[]
         for r in candidates:
             domain=scout_domain(r["url"])
-            if r["url"] in seen or domain_counts.get(domain,0)>=(4 if local_review or sustained else 2):continue
+            if r["url"] in seen or not sustained and domain_counts.get(domain,0)>=(4 if local_review else 2):continue
             if len(rows)>=max_candidates:break
             seen.add(r["url"]);domain_counts[domain]=domain_counts.get(domain,0)+1
             if sustained:
@@ -1153,7 +1164,7 @@ def deep_search(query,local_review=None,desired=5,progress=lambda *_:None,budget
     if not safe_query(query):return failed("Zoek alleen met korte, openbare trefwoorden zonder privégegevens.")
     query=research_query(query)
     if not query:return failed("Geen bruikbaar openbaar zoekonderwerp meegegeven.")
-    deadline=time.monotonic()+max(8,min(540 if comparison or sustained else 360,int(budget)))
+    deadline=time.monotonic()+max(8,min(660 if sustained and pipeline else 540 if comparison or sustained else 360,int(budget)))
     result=deep_scout_search(query,deadline-(0 if local_review else 4),local_review,desired,progress,tavily_count=tavily_count,ask_tavily=ask_tavily,recipe=recipe,comparison=comparison,comparison_attempt=comparison_attempt,known_fingerprints=known_fingerprints,verified_urls=verified_urls,refinements=refinements,tavily_fingerprints=tavily_fingerprints,attempt_hook=attempt_hook,discovery_hook=discovery_hook,known_discovered=known_discovered,prior_candidates=prior_candidates,read_hook=read_hook,sustained=sustained,pipeline=pipeline)
     if not result.get("beschikbaar") and not local_review and not recipe and not comparison:
         alternate=encyclopedia(query,min(time.monotonic()+4,deadline))

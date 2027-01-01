@@ -103,6 +103,20 @@ class PublicSources(unittest.TestCase):
         self.assertIsNone(m.scout_page(url,time.monotonic()+1,denied))
         def paywall(raw,origin,**kw):return raw,("" if kw.get("robots") else '<main><script type="application/ld+json">{"isAccessibleForFree":false}</script><p>'+paragraph+'</p></main>')
         self.assertIsNone(m.scout_page(url,time.monotonic()+1,paywall))
+    def test_sustained_discovery_keeps_distinct_provider_pages_and_overlapping_reports(self):
+        rows=[{"title":"Atlas park voorzieningen","url":f"https://atlas.example/park-{n}","body":"Atlas park zwembad en sportzaal."} for n in range(4)]
+        rows += [{"title":"Atlas park voorzieningen","url":"https://reviews.example/atlas","body":"Atlas park zwembad en sportzaal."},dict(rows[0])]
+        got=m.scout_candidates(rows,"Atlas park reviews",f.check_url,sustained=True)
+        self.assertEqual(len(got),5)
+        self.assertEqual({r["bron"] for r in got[:2]},{"atlas.example","reviews.example"})
+        self.assertEqual(len(m.scout_candidates(rows,"Atlas park reviews",f.check_url)),1)
+    def test_sustained_pipeline_deadline_matches_native_budget(self):
+        from unittest.mock import patch
+        with patch.object(m.time,"monotonic",return_value=100),patch.object(m,"deep_scout_search",return_value={"beschikbaar":True}) as run:
+            m.deep_search("Atlas park reviews",budget=660,sustained=True,pipeline=True)
+            self.assertEqual(run.call_args.args[1],756)
+            m.deep_search("Atlas park reviews",budget=900,sustained=True,pipeline=False)
+            self.assertEqual(run.call_args.args[1],636)
     def test_deep_scout_drains_unread_candidates_without_new_search(self):
         calls=[];reads=[];words=["amber","blue","cerulean","denim","emerald","forest","gold","hazel","indigo","jade"]
         # Distinct registrable domains, not ten disguised subdomains.

@@ -233,7 +233,7 @@ async fn prepare_for(owner:&str,title:&str,subtitle:&str,blocks:&[Value],researc
     let owner_rules=crate::werkafspraken::designer_context(owner);let (constraints,photo_preference,visual)=ordered_design_constraints(scope,&owner_rules,&job.instruction);
     let has_image=blocks.iter().any(|b|b["kind"]=="image");let mut default_photo=fallback_photo(title,subtitle,blocks,&constraints,public_subject);if (scope.is_some()||photo_preference==Some(true))&&!has_image{default_photo=public_subject.filter(|s|safe_photo_topic(s,public_subject)&&photo_preference!=Some(false)).map_or(PhotoRecommendation::Geen,|s|PhotoRecommendation::Zoeken(s.into()));}
     let mut context=model_context(title,subtitle,blocks,research,&job.instruction,public_subject);context["leading_owner_workagreements"]=json!(owner_rules);if let Some(scope)=scope{context["current_owner_design_request"]=json!(scope);context["prior_verified_design"]=json!(prior_style);}
-    let deadline=tokio::time::Instant::now()+Duration::from_secs(budget);let wait=(budget/3).min(4);
+    let deadline=tokio::time::Instant::now()+Duration::from_secs(budget);let wait=if research&&budget>60{(budget/4).clamp(8,30)}else{(budget/3).min(4)};
     let model_attempt=if budget>0{match tokio::time::timeout(Duration::from_secs(wait),crate::hermes::slot().lock()).await{
         Ok(_slot)=>{let remaining=deadline.saturating_duration_since(tokio::time::Instant::now()).as_secs().max(1);match tokio::time::timeout_at(deadline,crate::office::designer_local_spec_checked(PROMPT,context,schema(),remaining)).await{Ok(result)=>result,Err(_)=>Err("model_timeout")}},Err(_)=>Err("model_slot_busy")}
     }else{Err("model_budget_unavailable")};

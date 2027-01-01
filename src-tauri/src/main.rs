@@ -2264,6 +2264,10 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             let quality_waived=retry_attempt.as_ref().is_some_and(|attempt|attempt.quality_accepted());
             let qa_baseline=match &job{notes_voice::Job::Create{title,subtitle,blocks,research_at,..}|notes_voice::Job::Replace{title,subtitle,blocks,research_at,..} if editorial||memo_quality::eligible(title,subtitle,blocks,research_at.is_some())=>Some((title.clone(),subtitle.clone(),blocks.clone(),editorial_research||research_at.is_some())),_=>None};
             let quality_required=qa_baseline.is_some()&&assignment.as_ref().is_some_and(|a|a.needs_quality(true));
+            // Detached, explicitly bound fresh research memos get realistic
+            // local specialist budgets; ordinary interactive notes keep
+            // their existing short latency limits.
+            let deep_memo=background&&central_operation.is_some()&&matches!(&job,notes_voice::Job::Create{research_at:Some(_),..});
             let writer_eligible=!editorial&&!quality_waived&&qa_baseline.as_ref().is_some_and(|(_,sub,blocks,_)|memo_writer::eligible(sub,blocks));
             if !editorial&&quality_required&&!quality_waived&&!assignment.as_mut().is_some_and(|a|a.plan_quality(writer_eligible)){return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"De kwaliteitsopdracht kon niet veilig worden gepland. Er is niets opgeslagen."})).into_response()}
             let mut quality_review=None;let mut quality_limited=assignment.as_ref().is_some_and(|a|a.has_limit());
@@ -2273,7 +2277,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
             if let notes_voice::Job::Create{title,subtitle,blocks,research_at,..}|notes_voice::Job::Replace{title,subtitle,blocks,research_at,..}=&mut job{
                 if !editorial&&!quality_waived&&memo_writer::eligible(subtitle,blocks){
                     if let Some(writer)=assignment.as_mut().and_then(|a|a.writing_plan()){
-                        let writing=memo_writer::prepare(&a.account,title,subtitle,blocks,research_at.is_some(),if background&&research_at.is_some(){35}else if background{8}else{3}).await;
+                        let writing=memo_writer::prepare(&a.account,title,subtitle,blocks,research_at.is_some(),if deep_memo{210}else if background&&research_at.is_some(){35}else if background{8}else{3}).await;
                         if let Some(trace)=assignment.as_mut(){trace.writing_result(&writer,writing.is_some(),authorized_partial&&writing.is_none());}if authorized_partial&&writing.is_none(){quality_limited=true;}
                         if let Some(verified)=writing{*blocks=verified;}
                         match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
@@ -2281,7 +2285,7 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 }
             }
             let designer_assignment=if !editorial&&matches!(&job,notes_voice::Job::Create{..}|notes_voice::Job::Replace{..}){assignment.as_mut().and_then(|a|a.designer())}else{None};
-            let design=if let Some(style)=editorial_style{let photo=if matches!(&job,notes_voice::Job::Replace{blocks,..} if blocks.iter().any(|b|b["kind"]=="image")){memo_design::PhotoRecommendation::Bestaand}else{memo_design::PhotoRecommendation::Geen};Some(memo_design::PreparedDesign{style,photo})}else{match (designer_assignment.as_ref(),&job){(Some(_),notes_voice::Job::Create{title,subtitle,blocks,research_at,..})=>memo_design::prepare(&a.account,title,subtitle,blocks,research_at.is_some(),public_subject,if background{24}else{3}).await,(Some(_),notes_voice::Job::Replace{title,subtitle,blocks,research_at,..})=>memo_design::prepare(&a.account,title,subtitle,blocks,research_at.is_some(),public_subject,if background{8}else{3}).await,_=>None}};
+            let design=if let Some(style)=editorial_style{let photo=if matches!(&job,notes_voice::Job::Replace{blocks,..} if blocks.iter().any(|b|b["kind"]=="image")){memo_design::PhotoRecommendation::Bestaand}else{memo_design::PhotoRecommendation::Geen};Some(memo_design::PreparedDesign{style,photo})}else{match (designer_assignment.as_ref(),&job){(Some(_),notes_voice::Job::Create{title,subtitle,blocks,research_at,..})=>memo_design::prepare(&a.account,title,subtitle,blocks,research_at.is_some(),public_subject,if deep_memo{120}else if background{24}else{3}).await,(Some(_),notes_voice::Job::Replace{title,subtitle,blocks,research_at,..})=>memo_design::prepare(&a.account,title,subtitle,blocks,research_at.is_some(),public_subject,if background{8}else{3}).await,_=>None}};
             if let (Some(a),Some(id))=(&mut assignment,&designer_assignment){a.design_result(id,design.is_some(),authorized_partial&&design.is_none());}if authorized_partial&&designer_assignment.is_some()&&design.is_none(){quality_limited=true;}
             match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
             // Designer decides IF a visual adds value. Scout may retrieve only
@@ -2305,12 +2309,12 @@ async fn lokaal(State(gskin): State<Arc<Desktop>>, request: Request) -> Response
                 if !prior_limited&&!trace.quality_start(){return Json(json!({"beschikbaar":false,"status":"niet_opgeslagen","reden":"Kwaliteitscontrole kon niet veilig starten. Er is niets opgeslagen."})).into_response()}
                 if let notes_voice::Job::Create{title,subtitle,blocks,..}|notes_voice::Job::Replace{title,subtitle,blocks,..}=&mut job{
                     if prior_limited{*blocks=original.clone();quality_limited=true;}else{
-                    let mut verdict=if let Some((ot,os,ob,scope,photo,date,prior_style))=redesign_original.as_ref(){memo_quality::preflight_redesign(&a.account,scope,ot,os,date,ob,prior_style.as_ref(),title,subtitle,blocks,design.as_ref().map(|d|&d.style),*photo,if background{55}else{3}).await}else{memo_quality::preflight(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),*research,if background&&new_research_memo{45}else if background{12}else{3}).await};
+                    let mut verdict=if let Some((ot,os,ob,scope,photo,date,prior_style))=redesign_original.as_ref(){memo_quality::preflight_redesign(&a.account,scope,ot,os,date,ob,prior_style.as_ref(),title,subtitle,blocks,design.as_ref().map(|d|&d.style),*photo,if background{55}else{3}).await}else{memo_quality::preflight(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),*research,if deep_memo{150}else if background&&new_research_memo{45}else if background{12}else{3}).await};
                     // One real corrective handoff: restore the verified
                     // original body, not invented claims or new web content.
-                    if !redesign&&!verdict.passed()&&blocks!=original&&verdict.codes.iter().any(|c|matches!(*c,"feiten_afwijkend"|"onzekerheid_ontbreekt"|"bron_onvoldoende"|"structuur_afwijkend"|"taal_onvoldoende")){
-                        *blocks=original.clone();
-                        verdict=memo_quality::preflight(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),*research,if background&&new_research_memo{18}else if background{5}else{1}).await;
+                    if !redesign&&!verdict.passed()&&memo_quality::needs_corrective_review(&verdict,blocks!=original,deep_memo){
+                        if blocks!=original{*blocks=original.clone();}
+                        verdict=memo_quality::preflight(&a.account,&instruction,approved_title,approved_subtitle,original,title,subtitle,blocks,design.as_ref().map(|d|&d.style),*research,if deep_memo{90}else if background&&new_research_memo{18}else if background{5}else{1}).await;
                     }
                     match gskin.notes_write_cookie(&a.account,original_owner,original_cancel,epoch,&package,background).await{Ok(current)=>refresh(current,&mut cookie),Err(code)=>return memo_guard_failure(&a.account,code)}
                     if !verdict.passed(){
